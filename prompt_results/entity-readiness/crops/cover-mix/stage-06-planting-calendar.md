@@ -1,6 +1,6 @@
 # Stage 6 — Planting calendar: right, too early, too late
 
-**Stage question:** Are the Sep 1 – Oct 5 window and the establishment gate real, is the final-planting logic coherent for a null-yield crop, and does a replant produce a new stand?
+**Stage question:** Is the Sep 1 – Oct 5 window real, do the planting-timing factors apply to a null-yield crop coherently, and does a replant produce a new stand?
 
 ## Gate verdicts
 
@@ -16,28 +16,24 @@
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Window Sep 1 – Oct 5 | `cover_mix.json` `planting.window`; `catalog/crops.ts:113` | source-verified | confirmed |
-| No optimum | `cover_mix.json` `optimal_window:null` | source-verified | confirmed |
-| Planting slopes | `timing-curves.ts:142-149` | source-verified | confirmed |
-| Soil gate | `timing-curves.ts:142` (`minSoilTempC:4`) | source-verified | 4 °C vs 0 °C |
-| Final planting day 278 | `timing-curves.ts:968-970` | source-verified | confirmed |
-| `finalPlantingCoverage` / void factor | `timing-curves.ts:1018`, `:1032` | source-verified | confirmed |
-| Null-yield crop still plants | `registry-work-order-planting.ts:662-665` | source-verified | confirmed |
-| Replant work order | `registry-work-order-planting.ts` replant path | source-verified | not exhaustively traced |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Window Sep 1 – Oct 5, no optimum | `src/farmbench/catalog/data/crops/cover_mix.json` `planting.window`, `optimal_window: null` | source-verified | confirmed |
+| Planting slopes exist (optimal day 258, 0.001 early / 0.003 late, 4 °C gate) | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.cover_mix` (lines 142-149) | source-verified | confirmed |
+| Calibrated planting factors consume the same table | `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`, `#calibratedPlantingSoilTempGate` | source-verified | confirmed |
+| Final planting day 278 is published | `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS` (`NON_RMA_FINAL_PLANTING_DAYS.cover_mix: 278`, line 970) | source-verified | confirmed |
+| Void factor 0.7 | `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | source-verified | confirmed |
+| Yield factors are inert for a null-yield crop | `plantingDateYieldFactor` multiplies yield; `cover_mix` has `yield_ceiling: null` | source-verified | **partial by design** |
+| Planting fitness still reaches stand quality | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` folds date/herbicide/carryover into planting fitness | source-verified | confirmed |
+| Replant is a real work order path | `src/farmbench/engine/timing-curves.ts#replantTriggered`; planting tool replant flow | source-verified | confirmed (not re-probed) |
+| Insurance prevented-planting uses the same calendar | `finalPlantingDayForCrop` is the canonical reader | source-verified | confirmed |
 
-## Full trace
+## Trace
 
-`plant_crop`/`plant_intercrop` → planting slopes + soil gate → final-planting coverage (advisory for a non-RMA cover) → stand/intercrop created.
-
-## Source-verified specifics
-
-- For a null-yield cover, `plantingDateYieldFactor` has no yield to scale but still feeds the fitness/establishment path; the final-planting deadline is advisory (no prevented-planting insurance exists for a null-price ecological crop, per the source comment at `timing-curves.ts:968`).
-- Too-early (warm soil, excess autumn biomass) and too-late (insufficient GDD before dormancy) are expressed through the GDD fraction and biomass, not a hard block.
+`plant_crop{cover_mix}` → catalog window check → `plantingDateYieldFactor`/soil gate from `PLANTING_SLOPES` → `finalPlantingCoverage('cover_mix', day)` returns `covered` before day 278 and `void_uninsured` after, applying `FINAL_PLANTING_VOID_FACTOR = 0.7` to fitness → `applyPlantCompletion` persists the stand with fitness. Because the crop has null yield and no price, the date factors only move stand fitness/biomass, never a cash figure.
 
 ## Gaps
 
-- **CM-GATE-L1:** gate is 4 °C, not the 0 °C GDD base.
-- Replant rebinding of seed/machine was not traced end to end.
-- No runtime probe.
+- The yield-slope semantics are economically inert; the real consequence of late planting is biomass/N-credit loss via fitness, which is coherent but indirect (documented, not a defect).
+- The soil gate is 4 °C while the catalog GDD base is 0 °C (CM-09).
+- No runtime probe; replant rebinding is source-verified only.

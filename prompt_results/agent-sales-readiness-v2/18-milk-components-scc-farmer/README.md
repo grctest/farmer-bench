@@ -1,42 +1,30 @@
-# Milk-components-SCC farmer audit
+# Milk components / SCC farmer readiness audit
 
-Lens: components, SCC tiers and cold-chain breaks decide saleable milk value.
-Entity: dairy herd → bulk tank → milk product sale.
+Sales-readiness audit of the milk-quality chain: do butterfat, protein, SCC tiers, grade and cold-chain breaks actually decide the milk check, and can an agent see and manage them?
 
-## Verdict
+**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes; runtime outcomes are marked *not re-probed*, and findings rest on file/symbol evidence with live-caller chains.
 
-- **Overall: Fully functional.**
-- **Technical support: Fully functional.** Every priced term the prompt lists
-  (`milkComponentPricing`, `milkSettlementMultiplier`, `sccPriceAdjustmentCentsPerCwt`,
-  `milkSpoilageShare`, `milkAndBlock`) has a live caller on the product-sale path, and caller
-  prices/quality labels are rejected or ignored.
-- **Economic result: Fully functional with minor calibration gaps.** Components and SCC move
-  the settled amount; spoilage and tank dump reduce it; the grade string is a label over the
-  same multiplier rather than a second discount.
+**Verdict:** READY WITH DEFECTS. Components and SCC reach cash through a live settlement multiplier, grade is a deliberate label rather than a second price, and spoilage/cold-chain penalties are real - but two conflicting cold-chain gates make the partial tank-dump discount unreachable at sale, and the agent cannot see milk components or the settlement multiplier before selling.
 
-No dispatcher probe was run; all claims are source-derived and marked not re-probed.
+## Index
 
-## Enhancement pass
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 | [01-orientation.md](01-orientation.md) | Partial: SCC/tank visible, components/multiplier not |
+| 2 | [02-component-pricing.md](02-component-pricing.md) | Works: fat/protein change the multiplier and cash |
+| 3 | [03-scc-adjustment.md](03-scc-adjustment.md) | Works: SCC tiers reach the multiplier |
+| 4 | [04-milk-grade.md](04-milk-grade.md) | Works as label: grade not priced twice |
+| 5 | [05-spoilage.md](05-spoilage.md) | Works with defect: cold-chain discount partly unreachable |
+| 6 | [06-product-sale.md](06-product-sale.md) | Works: engine quote, caller prices ignored |
+| 7 | [07-milk-and-block.md](07-milk-and-block.md) | Works: milk is saleable; cheese/butter separate lines |
+| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, persisted lot truth, standing |
 
-- **Verdict:** original verdict Fully functional -> enhanced verdict Fully functional
-  (unchanged; the Medium F18-5 was invalidated, which strengthens rather than weakens it).
-- **Counts:** 4 confirmed / 0 corrected / 1 invalidated / 0 new.
-- F18-1's scope now covers both hard-coded SCC limits (`registry-livestock-sales.ts:900` and
-  `registry-livestock.ts:1663`). See [findings-and-fixes.md](findings-and-fixes.md) and
-  [verification.md](verification.md).
+## Severity summary
 
-## Stage documents
+| Severity | Count | Ids |
+| --- | --- | --- |
+| High | 0 | - |
+| Medium | 2 | F-18-01, F-18-02 |
+| Low | 3 | F-18-03, F-18-04, F-18-05 |
 
-| Stage | File | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Component pricing | [stage-2-component-pricing.md](stage-2-component-pricing.md) | Functional |
-| 3 SCC adjustment | [stage-3-scc-adjustment.md](stage-3-scc-adjustment.md) | Functional |
-| 4 Milk grade | [stage-4-milk-grade.md](stage-4-milk-grade.md) | Functional (label) |
-| 5 Spoilage | [stage-5-spoilage.md](stage-5-spoilage.md) | Functional |
-| 6 Product sale | [stage-6-product-sale.md](stage-6-product-sale.md) | Functional |
-| 7 Milk and block | [stage-7-milk-and-block.md](stage-7-milk-and-block.md) | Functional |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | Functional (magnitude not probed) |
-
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).

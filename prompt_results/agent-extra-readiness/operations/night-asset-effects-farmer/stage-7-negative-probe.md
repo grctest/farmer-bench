@@ -1,24 +1,23 @@
 # Stage 7 - Negative probe
 
-Cut power or let service lapse; does the effect stop and wear avoid double-charge?
+Source-traced negative cases (no runtime probe in this batch).
 
-## Evidence matrix
+## Cut power
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | `report_grid_outage` / `refuel_generator` / `service_automation`. |
-| Registration/availability | All registered (`src/farmbench/tools/registry/operations.ts:707-731`, `780-789`). |
-| Handler | Power false -> rule branches emit `power_unavailable` and `continue` without calling `executeAutomationAsset`; asset loop does the same (`src/farmbench/engine/automation.ts:580-605`, `704-719`, `758-773`). Condition 0 -> `assetForRule` returns undefined; `boundAssetIdsForRules` omits it (`src/farmbench/engine/automation-assets.ts:313-353`). |
-| Engine mutation | No effect and no wear on either skip. |
-| Scheduler/Night caller | Night loop. |
-| Persisted state/invariants | `wornAssets` is per-pass; no wear written on skip. |
-| Observation/alert | `POWER_UNAVAILABLE` / `AUTOMATION_RULE_ADVISORY` notices. |
-| Ledger/NAV | No ledger entry on skip. |
-| Source symbol | `src/farmbench/engine/automation.ts#runNightAutomations`; `src/farmbench/engine/automation-assets.ts#assetForRule`. |
-| Evidence class | source-verified; runtime not re-probed. |
+- Grid down (`report_grid_outage` -> `gridUp: false`, `power-system.ts:307-325`) and no usable generator: `powerAvailable` false (`:236-245`), every powered asset is skipped with `power_unavailable` and a `POWER_UNAVAILABLE` notice (`automation.ts:713-731`, `:767-785`); the irrigation controller branch skips too (`:525`, `:586-611`).
+- Wear: skipped assets are never passed to `executeAutomationAsset`, so `useAutomationAsset` is not called and condition does not drop.
+- Generator present but under capacity: `generatorKw * factor < installedAutomationLoadKw` -> same skip.
+- Generator present and sufficient: assets run and wear once; the generator transfer asset consumes fuel only when it carries an outage (`advancePowerNight`, `power-system.ts:361-405`, applied after effects at `automation.ts:803`).
 
-## Trace
+## Let service lapse
 
-Source arithmetic shows both negatives hold. With power unavailable, `executeAutomationAsset` is never reached, so `useAutomationAsset` cannot decrement condition. With condition at zero, the asset is not resolved for a rule and is not in the bound set, so no effect executes. Restoring power/service re-enables exactly one execution in the next Night. The probe was not run at runtime (no dispatcher run authorized).
+- At `conditionPct <= 0`, `assetForRule`/`assetsForRuleKind` stop returning the asset (`automation-assets.ts:349-405`), so the rule reports `no_execution_seam` or the asset loop reports `no_enabled_rule`; the effect stops.
+- Wear cannot go below zero because `useAutomationAsset` refuses at `conditionPct <= 0` (`:259`).
 
-This stage is functional.
+## Double charge?
+
+- `useAutomationAsset` is called once per asset per night (wornAssets), and annual maintenance is stamped per year (`lastMaintenanceYearIndex`, `:469-528`). No double wear path was found.
+
+## What is missing
+
+- The paused-under-outage readout (`pausedAutomationAssetsForState`) and the execution log are the only evidence; both are exposed (see [stage 8](stage-8-evidence-settlement.md)). No probe was run, so the exact order of outage advance vs effect execution is source-verified only.

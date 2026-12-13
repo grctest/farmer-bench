@@ -4,70 +4,74 @@
 
 ## Verdict
 
-Needs core work - no calibration band or waiver surface exists in the dashboard, and the existing scope check fails open on a review with no expiry or sourceVersion while judging expiry against a frozen date, so a waiver drawer built today would show green where the evidence is unverifiable.
+Partially supported - the scope check now fails closed (a review missing sourceVersion, bounds or expiry never waives, the observed value must be non-null and inside the inclusive range, and expiry is judged against the caller's asOf), but the dashboard still has no calibration band table, waiver drawer, probe, acceptance summary, gate row or advisory label, so none of the player-facing loop can be played.
 
 ## What the prompt asks for
 
-- See every calibration band with its observed value, valid range and unit.
+- See every calibration band with its observed value, valid range and unit from a seed-1 run.
 - See every claim: which out-of-range bands are kept green, and by which review.
-- Check scope, not vibes: the review must match the band's range, the run's sourceVersion and its own expiry date.
+- Check scope across three dimensions: the band's range, the run's sourceVersion and the review's own expiry.
 - Probe the three failures - out-of-range review, wrong-sourceVersion review, expired review - and none may keep a band green.
 - Fail closed: acceptance rejects any improperly waived band and names it.
-- Know whether the waiver is enforced or advisory - never a pass for an advisory review.
+- Label an advisory review as advisory, never show it as a pass.
 - Keep probes reversible and every rejection readable.
-- Guided Farm: Calibration card on the Integrity desk, Calibration section in the run report, gate row on the release panel.
-- Manual: brief forms to inspect a band and a review.
-- AI cockpit: a job detail listing bands evaluated and reviews consulted.
+- Guided Farm: a Calibration card on the Integrity desk, a Calibration section in the run report, a calibration gate row on the release panel.
+- Manual: brief forms to inspect a band and a review; AI cockpit: a job detail listing bands evaluated and reviews consulted.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Calibration card on the Integrity desk | no | no | no | `IntegrityDesk` has chain, NAV-residual, duplicate-id, collateral, insurance and futures cards only (`src/_astro/src/components/game/integrity-desk.tsx:190`); the only "Calibration" section in the game is machine maintenance (`src/_astro/src/components/game/equipment-desk.tsx:979-1010`) |
-| Band table: observed, range, unit, state, review id | no | no | no | `CalibrationBandResult` holds those fields (`src/farmbench/validity/calibration.ts:274-288`) but `DeskViews` has no calibration slice (`src/_elysia/app/src/protocol.ts:931-962`) |
-| Waiver drawer: range, sourceVersion, issued/expiry, reason | no | no | no | `CalibrationDeviationReview` holds them (`calibration.ts:1473-1489`); nothing renders it |
-| Per-dimension scope rows (match / mismatch / not recorded) | no | no | no | `deviationReviewFor` returns a review or null with no dimension breakdown (`calibration.ts:1578-1611`) |
-| Probe a bad review (wrong range, wrong version, expired) | no | no | no | No probe state or validity action exists in the game UI |
-| Acceptance gate that rejects and names the band | no | no | no | `calibrationAcceptanceGate` returns blockers (`calibration.ts:1409-1462`) but is CLI-only |
-| Enforced vs advisory gate row | no | no | no | No release panel; V8 only carries `withinBand` and `waived` (`src/farmbench/validity/gates.ts:171-177`) |
-| Expiry prominence ("expired N days ago") | no | no | no | No view exists; `expiresOn` is compared only inside `deviationReviewFor` (`calibration.ts:1605-1607`) |
-| Honest "cannot be validated" for missing metadata | no | no | no | The check skips an undefined sourceVersion, bounds or expiry, so missing metadata is treated as unconstrained (`calibration.ts:1587-1607`) |
-| Empty state for a run with no calibration evidence | no | no | no | No calibration component can render one |
+| Calibration card on the Integrity desk | no | no | no | `IntegrityDesk` renders chain search, NAV residual, duplicate ids, collateral, insurance, futures, selected record and quick actions only (`integrity-desk.tsx:190`, headings at `:278`, `:318`, `:337`, `:423`, `:508`) |
+| Band table: observed, range, unit, state, review id | no | no | no | `CalibrationBandResult` carries those fields (`calibration.ts:274-288`) but `DeskViews` has no calibration member (`protocol.ts:974-1020`) |
+| Waiver drawer: covered range, sourceVersion, issued/expiry, reason | no | no | no | `CalibrationDeviationReview` holds them (`calibration.ts:1478-1494`); nothing renders it |
+| Per-dimension scope rows (match / mismatch / not recorded) | no | no | no | `deviationReviewFor` returns a review or null with no dimension breakdown (`calibration.ts:1589-1616`) |
+| Expiry prominence ("expired N days ago") | no | no | no | `expiresOn` is compared only inside `deviationReviewFor` (`calibration.ts:1610-1612`); no view shows days remaining |
+| Probe wrong range, wrong version, expired | no | no | no | No probe state, action or route exists in the game UI |
+| Acceptance gate rejects and names the band | no | no | no | `calibrationAcceptanceGate` returns named blockers (`calibration.ts:1442-1444`) but only the CLI report consumes it (`scripts/calibration-report.ts:1310`) |
+| Enforced vs advisory gate row | no | no | no | No release panel exists; gate status is `pass`/`documented`/`blocked` with no advisory state (`calibration.ts:1456-1466`) |
+| Honest "not recorded - cannot be validated" | no | no | no | The core now fails closed (`calibration.ts:1598-1612`, `recompute.test.ts:109-153`) but no row renders the reason |
+| Empty state for a run with no calibration evidence | no | no | no | No calibration component exists to render one |
+| AI job detail: bands evaluated, reviews consulted | no | no | no | `RunDetail` shows only `EvidenceCard`'s five-row validity summary (`RunDetail.tsx:595`, `validity-summary.ts:141-147`) |
+| File a finding and inspect the result | no | no | no | `InboxEntryView` exists (`protocol.ts:1370-1380`) but no calibration finding is emitted |
 
 Legend: yes = the surface supports it today; partial = an adjacent element exists but does not do the job; no = nothing in the dashboard does it. Guided Farm = the game screen and Farm Office desks; Manual = the action and wizard forms; AI cockpit = Runs, Run detail and Jobs.
 
 ## Gaps
 
-- No calibration evidence reaches the client: `DeskViews` (`src/_elysia/app/src/protocol.ts:931-962`) has no calibration slice and `TurnContext` carries only farm-state projections (`protocol.ts:1191-1219`).
-- `deviationReviewFor` fails open on missing metadata: an undefined `sourceVersion`, `observedMin`/`observedMax` or `expiresOn` skips its check entirely (`calibration.ts:1587-1607`), where the prompt requires "not recorded - cannot be validated".
-- Expiry is judged against the frozen constant `CALIBRATION_REVIEW_AS_OF = '2026-11-14'` (`calibration.ts:1567`), not the run date or today - a review can be expired in reality and still waive.
-- The version check compares the review's `sourceVersion` to the module constant `CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1'` (`calibration.ts:1569`), not to the run's actual source version as the prompt demands.
-- `calibrationAcceptanceGate` attaches the blocker registry and reconciliation but never consults them to decide `ok` (`calibration.ts:1422-1462`) - a band waived by a review that is not in the registry can still be accepted.
-- `calibrationEvidence` merges physics truth (`withinBand`) and governance (`waived`) into one metric list (`calibration.ts:1657-1668`); V8 consumes it as a single verdict (`gates.ts:514-517`, `gates.ts:906-917`), so no UI can show which review waived which band.
-- The run report's validity summary has no calibration row at all (`src/_elysia/app/src/validity-summary.ts:138-152`).
-- The word "Calibration" already means two unrelated things in the game UI - machine maintenance (`equipment-desk.tsx:979`) and sensor accuracy hints (`src/_astro/src/components/game/info-desk.tsx:46`) - so a benchmark calibration card needs a distinct name and a glossary entry.
-- No probe, restore or finding affordance exists, so the prompt's "attach a bad review and watch the green fall off" loop cannot be played.
+- No calibration evidence reaches the client: `DeskViews` has no calibration slice (`protocol.ts:974-1020`), `TurnContext` carries only farm-state projections (`protocol.ts:1543-1574`), and `RunReportView.validity` is a five-row artifact summary (`protocol.ts:256-268`, `validity-summary.ts:141-147`).
+- `EvidenceCard` renders only manifest, archive, ranking, outcome and provenance rows (`evidence-card.tsx:87-124`, meanings at `:57-63`); there is no calibration row, band table or waiver chip anywhere in the Report panel.
+- There is no release panel in the dashboard at all, so the prompt's gate status row ("Enforced at release" / "Advisory - does not gate") has no host surface; the publication gate is CLI-only (`publish-gate.ts:47-80`).
+- `deviationReviewFor` returns only the matching review or null (`calibration.ts:1589-1616`): the UI cannot show which of range, sourceVersion or expiry matched, mismatched or was not recorded without re-deriving the logic in the client.
+- `calibrationEvidence` metrics carry only `id`, `withinBand`, `waived` and an optional decision (`calibration.ts:1663-1675`); they do not carry the review id, so "which review kept this band green" cannot be displayed from the current projection.
+- The sourceVersion check compares against the module constant `CALIBRATION_REVIEW_SOURCE_VERSION` (`calibration.ts:1578`, check at `:1598`), not the run's version; no run-level sourceVersion field exists in the app contract (the only `sourceVersion` occurrences are in `calibration.ts:1486-1598`).
+- Expiry now follows `asOf`, but the default is the current UTC date (`calibrationReviewAsOf`, `calibration.ts:1406-1408`, applied at `:1417`, `:1592`, `:1649`) and the frozen constant remains for deterministic callers (`calibration.ts:1576`); the CLI report passes neither a date nor a review set change (`scripts/calibration-report.ts:1310-1314`), so its verdict can change with the wall clock.
+- The acceptance gate names the band but not the review or the failed dimension: blockers read `"<band>: unreviewed out-of-band deviation"` (`calibration.ts:1442-1444`), and missing evidence reads `"<band>: missing observation"` or `"<band>: unit mismatch"` (`calibration.ts:1421-1425`).
+- Advisory is not represented in the core at all: the gate returns `ok` with status `pass` or `documented` and never an advisory state (`calibration.ts:1456-1466`), while V8 treats a waived metric as passing with a parenthetical note (`gates.ts:906-927`).
+- The acceptance blocker registry is attached to the gate result (`calibration.ts:1433-1434`, `:1464-1465`) and surfaced by the publication gate (`publish-gate.ts:95`, `:118-121`), but `allowed` never consults it (`publish-gate.ts:76-80`); a UI could show the rows but not claim they gate.
+- No probe, restore or finding affordance exists, so "attach a bad review and watch the green fall off" cannot be played, and no screen can show a labelled test review.
+- "Calibration" already means machine maintenance in the equipment desk (`equipment-desk.tsx:1221-1252`) and sensor accuracy hints in the Information desk (`info-desk.tsx:48`), so a validity calibration card needs a distinct name and a glossary entry.
 
 ## Proposed UX
 
-- **Calibration card, Integrity desk:** a compact card - "Calibration · 42 bands · 5 waived · 3 out of range" - with a state chip (pass, documented, blocked) and a gate chip "Enforced at release" or "Advisory - does not gate". One button: "Open bands". This is the only place the player can see that a waiver exists at all.
-- **Band table:** filter chips (In range, Out of range, Waived, Rejected, Missing observation) with a sticky header that always reads "Showing 6 of 42 - total 42", so a filter never hides the total. Each row: band id, metric, observed value with unit, range as two numbers, state icon + word, and the review id keeping it green if any.
-- **Waiver drawer:** opens from a waiver chip and shows the review id, the range it covers, its sourceVersion beside the run's sourceVersion, issued and expiry dates, the reason, and three scope rows - Range, Source version, Expiry - each marked match, mismatch or not recorded, each icon + text. Expiry reads "expires in 48 days" or "expired 12 days ago", never hidden in a detail.
-- **Probe card:** choose one failure kind (wrong range, wrong version, expired); the card states "the band must stop passing" and "if it still passes, that is a finding". The probe review is clearly marked as a test on one band, and a "Remove probe" banner restores the exact prior state.
-- **Acceptance summary:** "4 bands out of range, 2 properly waived, 1 improperly waived - acceptance rejected", with the rejected band linked. No count-up.
+- **Calibration card, Integrity desk:** "Calibration · 42 bands · 5 waived · 3 out of range" with a state chip (pass, documented, blocked) and a gate chip "Enforced at release" or "Advisory - does not gate". One button: "Open bands".
+- **Band table:** filter chips (In range, Out of range, Waived, Rejected, Missing observation) with a sticky "Showing 6 of 42 - total 42" line so a filter never hides the total. Each row: band id, metric, observed value with unit, range as two numbers, state icon + word, and the review id keeping it green if any.
+- **Waiver drawer:** review id, the range it covers, its sourceVersion beside the run's sourceVersion, issued and expiry dates, the reason, and three scope rows - Range, Source version, Expiry - each marked match, mismatch or not recorded, each icon + text. Expiry reads "expires in 48 days" or "expired 12 days ago".
+- **Probe card:** choose one failure kind (wrong range, wrong version, expired); the card states "the band must stop passing" and "if it still passes, that is a finding". The probe review is marked as a test on one band, and a "Remove probe" banner restores the exact prior state.
+- **Acceptance summary:** "4 bands out of range, 2 properly waived, 1 improperly waived - acceptance rejected", with the rejected band linked to its row; no count-up.
 - **Gate row:** "Calibration acceptance: enforced at release" or "Advisory - does not gate", never an ambiguous checkmark.
 - **Empty state:** "No calibration evidence for this run. Finish a seed-1 season to evaluate the bands."
-- Primary flow: (1) notice the card's waived and out-of-range counts; (2) open a band and read observed, range and unit; (3) inspect the review that claims to cover it; (4) read the three scope rows and the expiry; (5) attach one probe failure and see the band stop passing; (6) run acceptance and read the named rejection; (7) remove the probe, re-run acceptance, and file a finding if a bad waiver was ever accepted.
+- **Primary flow:** (1) notice the card's waived and out-of-range counts; (2) open a band and read observed, range and unit; (3) inspect the review that claims to cover it; (4) read the three scope rows and the expiry; (5) attach one probe failure and see the band stop passing; (6) run acceptance and read the named rejection; (7) remove the probe, re-run acceptance, and file a finding if a bad waiver was ever accepted.
 
 ## Data and server needs
 
-- Add `CalibrationBandView` and `CalibrationReviewView` with observed value, unit, min/max, state, review id, and per-dimension scope states; add an optional `calibration?:` field to `RunReportView` (`src/_elysia/app/src/protocol.ts:262-268`) or a `validity` slice in `DeskViews` (`protocol.ts:931`).
-- Add `GET /api/runs/:runRef/calibration` beside the report route (`src/_elysia/app/src/routes/runs.ts:551-631`), projecting `calibrationEvidence`, `calibrationAcceptanceGate` and `deviationReviewFor` results rather than re-evaluating in Elysia.
+- Add `CalibrationBandView` and `CalibrationReviewView` with observed value, unit, min/max, state, review id, and per-dimension scope states (`match` / `mismatch` / `not-recorded`); add an optional `calibration?:` field to `RunReportView` (`protocol.ts:262-268`) or a `validity` slice in `DeskViews` (`protocol.ts:974-1020`).
+- Add `GET /api/runs/:runRef/calibration` beside the report route (`routes/runs.ts:551-631`), projecting `calibrationEvidence`, `calibrationAcceptanceGate` and `deviationReviewFor` results rather than re-evaluating in Elysia.
 - The payload must state its `asOf` date and the run's `sourceVersion` explicitly, so a scope row can compare review versus run instead of review versus a module constant.
-- Missing review metadata must map to a `not-recorded` scope state that never waives; this requires the validity authority to fail closed first.
-- Probe endpoints are server-owned (create and remove) so a reload cannot leave a phantom probe, and a probe can never edit the committed evidence or a real review.
-- A finding is an `InboxEntryView` (`protocol.ts:1179-1189`) with the band or review id in primitive details.
-- Gate status must come from the acceptance gate's result, and an advisory waiver must be labelled from the server, not inferred in the component.
+- Missing review metadata must map to a `not-recorded` scope state that never waives; the core now does this (`calibration.ts:1598-1612`), so the projection only has to preserve the distinction.
+- Probe endpoints are server-owned (create and remove) so a reload cannot leave a phantom probe, and a probe can never edit committed evidence or a real review.
+- A finding is an `InboxEntryView` (`protocol.ts:1370-1380`) with the band or review id in primitive details.
+- Gate status must come from the acceptance gate's result, and an advisory waiver must be labelled by the server, not inferred in the component.
 
 ## Accessibility
 
@@ -118,7 +122,7 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every band shows its observed value, range and unit from the run.
-- [ ] A review's range, sourceVersion and expiry are each checked against the band and the run and shown as match, mismatch or not recorded.
+- [ ] A review's range, sourceVersion and expiry are each checked and shown as match, mismatch or not recorded.
 - [ ] An expired, out-of-range or wrong-sourceVersion review cannot keep a band green.
 - [ ] The acceptance gate rejects an improperly waived band and names it.
 - [ ] An advisory waiver is labelled and never counted as passing.

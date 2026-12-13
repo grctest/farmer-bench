@@ -1,33 +1,57 @@
-# Certified-organic + ecosystem-services farmer audit
+# Certified-organic + ecosystem-services farmer - agentic readiness audit (v6)
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour: **not re-probed** (source-only audit; no dispatcher probe authorized).
+Prompt: `prompts/scenario-prompts/09-certified-organic-ecosystem-farmer.md`
 
-## Overall verdict: Partially functional -> Partially functional (verdict unchanged)
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified
+farm", horizon 365 days. **Runtime not re-probed** (no dispatcher probe authorized).
+Claims are **source-verified** unless marked otherwise.
 
-Technical support for certification, records, certified sale, ecosystem credits and FSA/CRP programs is largely implemented and wired. The narrow strategy is only partly functional because the flagship multi-year `organic` certification cannot complete inside a 365-day run; only the reduced-premium `organic_transitional` profile pays in-season.
+## Overall verdict
 
-- **Technical result:** certification enrolment, record filing, seeded audit, premium resolution across every crop outlet, ecosystem enrolment/verification/settlement/NAV and FSA/CRP Night settlement all trace to live handlers and Night callers (source-verified). A critical economic defect was not found in this loop; two Medium and two Low were.
-- **Economic result:** not established. Source arithmetic proves the 18% organic premium is unreachable this run. Transitional organic (9%) and ecosystem credits are the only in-season levers. No fixed-seed 365-day profitability run was executed.
+**Partially functional.**
 
-Enhancement pass: F09-01 and F09-02 were re-confirmed against current source; two new findings were added in the ecosystem clawback path (NEW-01: the cancel handler and the pending-clawback preview disagree on years held; NEW-02: a no-op cancellation is reported as cancelled). Counts: **2 confirmed / 0 corrected / 0 invalidated / 2 new**. Runtime not re-probed.
+- **Technical support: partially functional.** Certification, records, audits,
+  ecosystem credits and programs are real in source: `apply_certification` is a
+  closed-schema tool with a state-derived practice gate and a `CONFIRM_REQUIRED`
+  warning for multi-year transitions (`src/farmbench/tools/registry/certification.ts:81`),
+  the Night audit runs from `settlementSweepsNight`
+  (`src/farmbench/engine/finance/lending-night.ts`), completed work orders auto-log
+  (`src/farmbench/engine/scheduler/index.ts:2464`), ecosystem verification and
+  settlement are wired (`advanced-systems.ts:2095`, `ecosystem-markets.ts`), and FSA
+  payment/CRP rental run at Night (`lending-night.ts:132`, `finance-system.ts:189`).
+  The headline limitation is arithmetic: USDA Organic's 3-year transition cannot
+  complete in a 365-day horizon, so only the 9% transitional claim is reachable.
+- **Economic viability: not established.** No fixed-seed certified + ecosystem run
+  exists or was executed; premiums, credit payments and program income are not
+  reconciled to capital in any engine view.
 
-## Stages
+## Index
 
-| # | Stage | Verdict | Document |
-|---|-------|---------|----------|
-| 1 | Orientation | Fully functional | [stage-1-orientation.md](./stage-1-orientation.md) |
-| 2 | Certification | Partially functional | [stage-2-certification.md](./stage-2-certification.md) |
-| 3 | Records | Fully functional | [stage-3-records.md](./stage-3-records.md) |
-| 4 | Certified sale | Fully functional | [stage-4-certified-sale.md](./stage-4-certified-sale.md) |
-| 5 | Ecosystem credits | Partially functional (clawback accounting; enhancement pass) | [stage-5-ecosystem-credits.md](./stage-5-ecosystem-credits.md) |
-| 6 | Programs and filings | Fully functional | [stage-6-programs-and-filings.md](./stage-6-programs-and-filings.md) |
-| 7 | Profit | Partially functional | [stage-7-profit.md](./stage-7-profit.md) |
+| Document | Contents |
+|---|---|
+| `stage-1-orientation.md` | Stage 1 - discovery surfaces |
+| `stage-2-certification.md` | Stage 2 - certification and audit |
+| `stage-3-records.md` | Stage 3 - records and logbook |
+| `stage-4-certified-sale.md` | Stage 4 - premium sale gates |
+| `stage-5-ecosystem-credits.md` | Stage 5 - ecosystem markets |
+| `stage-6-programs-filings.md` | Stage 6 - programs, FSA, CRP, disaster aid |
+| `stage-7-profit.md` | Stage 7 - reconciliation, repeatability |
+| `findings-and-fixes.md` | Ranked findings with exact fixes and regressions |
+| `verification.md` | Fixed setup, verified / not verified, queries, environment |
 
-## Findings summary
+## Finding counts
 
-- Critical: 0
-- High: 0
-- Medium: 2 (F09-01, NEW-01)
-- Low: 2 (F09-02, NEW-02)
+Critical 0 - High 0 - Medium 1 - Low 2
 
-See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+## Prior finding IDs re-checked
+
+- F09-01: **re-confirmed (Medium)** - `organic` has `transition_years: 3`
+  (`src/farmbench/catalog/data/certifications/certifications.json`), and
+  `certificationUnreachableThisRun` is `3 * 365 > 365 - day` all season; the catalog
+  description itself says the 18% premium is carryover-only. `organic_transitional`
+  (0 years, 9%) is reachable.
+- Prior stale values: `pollinator_friendly` is now 0 years / 6% in the catalog (the
+  earlier 3-year/18% note was stale).
+- Resolved per current source: `auditCertificationsNight` is called from
+  `settlementSweepsNight`; `recordCompletedWorkOrder` is called from the scheduler;
+  the `executeCommand` auto-log path is intentionally dead.

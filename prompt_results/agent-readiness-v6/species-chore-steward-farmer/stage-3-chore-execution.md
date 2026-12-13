@@ -1,58 +1,25 @@
 # Stage 3 - Chore execution
 
-Goal: trace `perform_species_chore` for brooder, litter, egg, hoof, parasite
-and guardian-walk chores, including phase locks, species compatibility, cash
-checks, repeat intervals and labour/cash posting.
+Does `perform_species_chore herdId choreId|chore` run `check_brooder`, `manage_litter`, `collect_eggs`, `hoof_check`, `parasite_check`, `walk_guardian_dogs` (and `mortality_pickup`) with phase locks, species compatibility, cash checks, interval behaviour and direct postings?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | One entry, phase `M/A/E`, but the description lists only 7 chore ids and omits `repair_yard`/`water_yard` that `SPECIES_CHORES` accepts (`src/farmbench/tools/registry/species-husbandry.ts:47-48`; `species-husbandry.ts:177-241`) |
-| Reachable | Partial | Requires a qualified operator (`stockOperatorQualified`) though `operatorId` is not in the description (`species-husbandry.ts:53-67`) |
-| Executed | Pass | Handler validates chore id then calls `performSpeciesChore` (`:68-74`) |
-| Effective | Pass | Each branch writes state and posts a balanced labour/cash ledger entry (`species-husbandry.ts:538-554`) |
-| Observable/recoverable | Pass | Specific codes: `UNKNOWN_TASK`, `UNKNOWN_HERD`, `WRONG_SPECIES`, `PRECONDITION_FAILED`, `INSUFFICIENT_FUNDS`, `WITHDRAWAL_BLOCKED`, `INSUFFICIENT_PRODUCTION` |
-| Settled/durable | Pass | Stamps persist in `speciesDetail`, `care`, `productUnits`, `inventory` |
-| Repeatable/economical | Partial | Same-tick and same-day guards exist; direct labour debit bypasses work-order capacity |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- Tool/schema: `perform_species_chore`, args `herdId`/`herd_id`,
-  `choreId`/`chore`, optional `operatorId`/`operator_id`
-  (`species-husbandry.ts:51-53`).
-- Handler: operator qualification gate (`:55-67`), `isSpeciesChoreId`
-  (`:68-70`), then `performSpeciesChore(state, herdId, choreId, state.clock)`
-  (`:71`).
-- Engine mutation per chore (`species-husbandry.ts:329-518`):
-  - `check_brooder`: writes `brooderTempC` and check stamp.
-  - `manage_litter`: raises `litterConditionPct` by 20 (cap 100) and records
-    `bedding` care.
-  - `collect_eggs`: draws persisted egg units, creates an `EGG-CHORE-*` lot,
-    records dozens and clears floor-egg state.
-  - `hoof_check`: stamp + `foot_trim` care.
-  - `parasite_check`: stamp + `deworm` care.
-  - `walk_guardian_dogs`: requires live head, stamps species detail and (only
-    if a `predation` seam exists) the predation walk stamp.
-  - `mortality_pickup`: stamp only, gated to detail kinds.
-- Cash/repeat guards: same-tick duplicate rejected (`:296-303`);
-  mortality once per day (`:304-311`); cash check (`:312-314`); collect_eggs
-  same-day guard (`:347-352`).
-- Ledger: debit `labor`, credit `cash` (`:538-554`); cash balance re-derived
-  from the ledger (`:562-565`).
-- Scheduler/Night: Night pass in `advanceSpeciesChoresNight`
-  (`species-husbandry.ts:928`), called from
-  `labor-system.ts:514` inside `runNightDomainPasses`.
-- Source symbols: `#SPECIES_CHORES`, `#performSpeciesChore`,
-  `#isSpeciesChoreId`.
-- Evidence class: source-verified.
+| Gate | Tool/action | Engine | Persisted | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `perform_species_chore herdId choreId/chore operatorId` | `speciesHusbandryToolEntries` order 94.7, phase `M/A/E` | - | - | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` | source-verified |
+| Operator | `operatorId` | `stockOperatorQualified` -> `OPERATOR_NOT_QUALIFIED` with `manage_workforce`; caller `skill` echoed | - | - | `src/farmbench/tools/registry/species-husbandry.ts` | source-verified |
+| Valid chore | - | `isSpeciesChoreId` -> `UNKNOWN_TASK` | - | - | `src/farmbench/engine/species-husbandry.ts#isSpeciesChoreId` | source-verified |
+| Species | - | `detailKindFor` -> `WRONG_SPECIES`; `mortality_pickup` exempt | - | - | `#performSpeciesChore` | source-verified |
+| Cash | - | `cashCents < costCents` -> `INSUFFICIENT_FUNDS` | - | debit `labor` / credit `cash` | same | source-verified |
+| Same-tick repeat | - | same chore in the same phase tick -> `PRECONDITION_FAILED` | - | - | same | source-verified |
+| Interval | - | **not enforced at execution**: `intervalDays` is read only by `speciesChoreAlerts` and `advanceSpeciesChoresNight` | - | - | `#SPECIES_CHORES`, `#speciesChoreAlerts`, `#advanceSpeciesChoresNight` | source-verified |
+| Chore branches | all | `check_brooder`, `manage_litter`, `collect_eggs`, `hoof_check`, `parasite_check`, `walk_guardian_dogs`, `repair_yard`, `water_yard` | per branch | cost posted for every call | `#performSpeciesChore` | source-verified |
+| Mortality pickup | `mortality_pickup` | **no branch**: pays 1,200 cents, stamps `lastChore*`, no care task, no head/carcass change | `speciesDetail` | cost posted | `#performSpeciesChore`, `#SPECIES_CHORES` | source-verified |
 
-## Findings (details in findings-and-fixes.md)
+## Findings
 
-- S3-1 (Medium) hidden operator qualification.
-- S3-2 (Medium) `mortality_pickup` advertised "any registered species" but
-  `detailKindFor` returns null for non-detail species.
-- S3-3 (Low) tool description omits `repair_yard`/`water_yard` and says
-  `collect_eggs` is "counting only, no saleable lot" while the engine creates
-  a saleable lot.
-- S3-4 (Medium) direct-charge capacity bypass.
+- **F1 (High): `mortality_pickup` is a paid no-op.** It is advertised as "Collect and dispose of mortalities", charges 1,200 cents, and writes only a stamp. It does not record a `dispose` care task, retire dead individual rows, or clear `DEADSTOCK_NOT_SALEABLE`, so an agent can pay it and remain blocked. Fix: route it through the real disposal path (`recordCareTask(..., 'dispose')` plus the dead-individual retirement used by `husbandry_task task=dispose`) and only charge when dead stock exists.
+- **F2 (Medium): intervals are advisory at execution.** A chore can be repeated every phase while paying its cost and stacking `healthDelta` (e.g., `parasite_check` +3 health four times per day) and clearing neglect faster than the published interval. Only the same-tick duplicate is guarded. Fix: enforce `lastChoreOrdinal + intervalDays` in `performSpeciesChore` (with an explicit override for `mortality_pickup`'s once-per-day rule).
+- Correct: phase lock `M/A/E`, species compatibility, cash check, direct labour/cash posting, and same-tick idempotency are all real.

@@ -1,50 +1,38 @@
-# Stage 4 — Impact bands
+# Stage 4 - Impact bands
 
-Do magnitude bands map to real stress on development, flowering and yield
-rather than a notice-only message?
+Question: do magnitude bands map to real stress on development, flowering and yield, or a notice-only message?
 
-## What works
+## What the event carries
 
-- When a dome is active, `agronomy.ts` reads `activeDome.impactBandMidpoint`
-  (`agronomy.ts:1564-1570`) and, for flowering stands above the crop heat
-  threshold, multiplies `floweringHeatFactor` by `(1 - domeLossPerDay)`
-  (`agronomy.ts:1811-1822`). The midpoint derives from
-  `extremeSeverityMidpoint('heat_dome','cornPollinationLossPerDay')` =
-  `(0.05 + 0.1)/2 = 0.075`.
-- `floweringHeatFactor` feeds `thermalQuality` (`agronomy.ts:2013-2024`) which
-  is consumed by `advanceFieldCrop` and ultimately yield, so the effect is real
-  state mutation, not a notice.
-- `thermalQuality` also folds `frostSurvivalFactor`, `gradedFrostFactor` and
-  `floweringHeatFactor` through `compoundFactor` (`agronomy.ts:2023`).
+Every dome record (weather-triggered, campaign step, or tool-armed) carries:
 
-## What is broken or missing for an AI agent
+- `impactBandMidpoint = extremeSeverityMidpoint('heat_dome', 'cornPollinationLossPerDay')` = `(0.05+0.1)/2` = **0.075**, plus
+- `tMaxUpliftC = round((5 + 4 * severityMagnitude) * 10)/10` (9.0 for catalog `high`, 7.8 for `medium`, 6.6 for `low`).
 
-- **The band is a single fixed midpoint.** Every dome uses 0.075/day regardless
-  of severity; the `severityBands` low/high (0.05–0.1) and the
-  `EVENT_MAGNITUDES.heat_dome` band (0.7–1.3) never reach agronomy. A high-
-  severity dome is indistinguishable from a low one.
-- **Only flowering stands are affected.** `domeLossPerDay` is applied solely in
-  the `stage === 'flowering'` branch. Vegetative heat stress uses the generic
-  `heatStressFactor`, and grain-fill has no dome term, so a dome outside the
-  flowering window is agronomically inert (except through the separate kill
-  gate).
-- **Livestock heat mortality is declared but not wired to the dome.** The band
-  `livestockHeatMortality: [0.015, 0.015]` exists in `CALIBRATED_EXTREMES` but no
-  code path reads it for the dome event.
-- **The kill gate is independent of the dome and uses one hot day.**
-  `agronomy.ts:1902-1913` sets `failedStand = true, killCause = 'heat'` whenever a
-  flowering stand exceeds the crop threshold and `floweringHotDays >=
-  HEAT_DOME_REQUIRED_HOT_DAYS` (=1), regardless of whether a dome event is
-  active. The inline comment claims "at least five consecutive days", which the
-  code does not implement.
+`tMaxUpliftC` has exactly one reader, the `get_extreme_outlook` tool (`tools/registry/events.ts`). No weather, crop, livestock or apiary system reads it (HD-01). The event therefore has no physical heat footprint; it does not inject multi-day temperatures into `dailyWeather`/`applyClimateRegime`.
 
-## Fix
+## What actually reaches stress
 
-1. Compute `domeLossPerDay` from the event's own magnitude:
-   `extremeSeverityMidpoint(...) * eventMagnitude('heat_dome', severity)` bounded
-   by the band, instead of a fixed midpoint.
-2. Add a dome term to grain-fill and vegetative thermal quality (e.g. a lighter
-   per-day loss) so the event matters outside anthesis.
-3. Wire `livestockHeatMortality` into the livestock heat-load system.
-4. Gate the flowering heat-kill on an active dome (or a multi-day streak) and
-   make the comment match the code.
+`impactBandMidpoint` is read by `agronomy.ts` (`activeDome` lookup) and passed as `domeLossPerDay` to `evaluateCropKillGates` for whole fields and to `advanceAllZones` for zoned stands. In `crop-kill-gates.ts#evaluateCropKillGates` the dome term applies only when:
+
+- `stage === 'flowering'`,
+- the crop has a `FLOWERING_HEAT_RULES` entry (`floweringHeatGroup`),
+- `tMaxC >` that crop's flowering threshold, and
+- `floweringHotDays >= floweringHeatMinimumHotDays(heatGroup)`.
+
+When it applies, `floweringHeatFactor *= (1 - 0.075)`. That factor then enters `thermalQuality`, which enters `dailyQualityProduct`. At Night the day's quality samples are averaged (`phenology.ts#meanDailyQuality`) and appended to `qualityHistory`; `seasonQualityIndex` rolls them into `cumulativeQuality`, which drives `biologicalYieldPerAcre` and harvest.
+
+So the dome's stress is **real but narrow**: flowering-only, a fixed 7.5% relative cut on the thermal channel, and only while the stand survives.
+
+## What does not happen
+
+- **Severity does not scale the loss (HD-03).** The applied 0.075 is the band midpoint for every dome, and `EVENT_MAGNITUDES.heat_dome` (0.7-1.3) is never consulted on the stress path - only `summarizeEventBreadth` reads it for display. A campaign dome with `rawSeverity: 1` applies the same 0.075 as a low-severity one.
+- **Development is untouched.** GDD uses `gddForDay` with crop base/upper temperatures; the dome adds no degree days, no ET, no water demand.
+- **No livestock or apiary effect (HD-06).** The `livestockHeatMortality` severity band is unread, and livestock thermal stress reads the day's tMax, not the dome.
+- **Kill gate can pre-empt the band.** `FLOWERING_HEAT_RULES.minimumHotDays` is 1 for corn and 2 for pumpkin, so corn flowering on a hot night is killed (`killCause: 'heat'`) on the first hot day; the dome multiplier then has no marginal effect on that stand. Soybean (min 4) can take some dome loss before its kill.
+- **Zone stands get no compound factor** (see stage 5), though they do get `domeLossPerDay`.
+- **Naming debt.** In `crop-kill-gates.ts` the local `heatDomeTriggerC` actually holds the *crop's* flowering threshold (`FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC`), not a dome constant. The behavior is correct post-remediation but the name still implies a dome coupling.
+
+## Stage verdict
+
+Impact bands map to real stress: partially - one flowering quality channel, fixed magnitude, surviving stands only. Magnitude bands do not map to stress at all, and the advertised temperature and livestock impacts are dead.

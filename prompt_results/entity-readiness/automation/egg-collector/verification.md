@@ -1,32 +1,38 @@
-# Verification - egg collector
+# Verification - egg collector (`egg_collector`)
 
-## Method
+## Scope and method
 
-Source-first audit of the current tree. Verified in this session:
+Source-first audit of the current tree. No app run, dispatcher probe, provider, test suite or check chain. Fixed setup if a probe were authorised: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days.
 
-- Profile: 3,200,000c / 200,000c / 2 kW / 1.25 h saved / 0.5 h hands / min 200 head / layer only / rule `overnight_work_continuation` (`automation-profiles.ts`).
-- `autoEggCollection` (`automation-effects.ts:160-255`): layer scoping, `AUTO-EGG-<year>-<day>` once-per-day guard, cap `head * AUTO_EGG_DOZENS_PER_HEAD (0.08) * 12`, `collectableEggUnits` with broken %, contamination flag, floor-egg/broody resets, catalog-derived `EGG_CENTS_PER_DOZEN`, balanced ledger pair, lot `grade` and `storageQuality` but no `origin`.
-- Manual collect lot (`registry-livestock.ts#collectLivestock`) uses `eggLotGrade(herd, state)` and stamps `origin`.
-- Shared purchase gates, Night advisory/power, wear/service, load and observation.
+Evidence classes: **source-verified** (all findings), **committed-artifact** (not used for current status), **runtime-probed** (none), **historical** (none).
+
+## Files read
+
+Engine: `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `automation-profiles.ts`, `power-system.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `tick.ts`, `clock.ts`, `ledger.ts`, `food-safety.ts`, `poultry.ts`, `species-husbandry.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `state/invariants-sensing-marketing-water.ts`, `direct-channels.ts`.
+
+Tools/runner: `tools/registry/operations.ts`, `tools/registry/species-husbandry.ts`, `tools/registry/markets-specialty.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `tools/livestock/registry-livestock.ts`.
+
+Docs: `lat.md/scheduler.md`, `scoring.md`, `land-water.md`, `providers.md` plus `lat search`/`lat locate`; `README.md`/`CHANGELOG.md` as shared batch context.
+
+## Key checks
+
+- Profile numbers vs the prompt (exact match); 200-head layer scale.
+- Purchase gates and single posting; failure leaves state untouched.
+- Collection bounded by accrued production, catalog-derived value, day-scoped lot id.
+- Contaminated lot vs `eggLotContaminationShare` and `dispose_contaminated_eggs` (EG-M1).
+- Wear/service/alert constants; 2 kW load; `report_grid_outage` schema.
+- Live callers of the observation helpers (test-only suspicion refuted).
+- NAV/forced liquidation/resale; invariants and year-boundary persistence.
+
+## Committed artifacts
+
+`docs/reference/tools/*.json` (2026-11-27) predate the registry sources (2026-12-10/11) and were not used for current schemas.
 
 ## Not verified
 
-- Any runtime execution or economic outcome (no probe).
-- Asset resale.
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited.
+- Runtime execution, 365-day profitability, second season.
+- Live dispatcher purchase/collection path (not authorised).
 
-## Enhancement pass
+## Environment
 
-Re-verified in this pass (source-verified, no runtime probe; fixed setup if one were authorised: seed 42, current ruleset, "standard diversified farm", 365 days):
-
-- `autoEggCollection`: `src/farmbench/engine/automation-effects.ts:160-253`; daily lot id guard 171-174; cap 188-194; contamination/grade 227-243; `AUTO_EGG_DOZENS_PER_HEAD = 0.08` (43); `EGG_CENTS_PER_DOZEN` (52-55).
-- Manual contrast: `src/farmbench/tools/livestock/registry-livestock.ts:1135-1156` (`eggLotGrade`), 1739-1771 (catalog value + inventory/livestock_sales pair), 1947-1993 (lot with grade and origin).
-- Sale pricing: `src/farmbench/tools/livestock/registry-livestock-sales.ts:217-274` (`eggLotShellMultiplier`, `eggShellQualityMultiplier`), 557-583 (`gradeMultiplier` composition).
-- Profile and gates: `automation-profiles.ts:136-147`; `automation-assets.ts:146-239`.
-- Rule binding: `assetForRule` (`automation-assets.ts:313-328`); `set_automation` (`tools/registry/operations.ts:358-495`); Night asset pass (`automation.ts:745-783`).
-
-Queries used: `eggLotGrade`, `eggShellQualityMultiplier`, `collectableEggUnits`, `AUTO-EGG`, `ruleKind`, plus direct reads of the files above.
-
-Could not re-verify: runtime execution and the economic result (no probe). The flock-size gate at 200 layers was read, not exercised.
-
-Evidence-class summary: all enhancement findings are source-verified; none is runtime-probed or committed-artifact.
+No I/O errors occurred in this audit.

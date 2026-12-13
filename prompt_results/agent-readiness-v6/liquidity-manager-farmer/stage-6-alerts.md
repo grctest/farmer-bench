@@ -1,35 +1,46 @@
-# Stage 6 — Alerts
+# Stage 6 - Alerts
 
-`buildObservation`, payable/deadline alerts, finance notices, credit denials,
-overdraft/distress warnings.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | observation is part of every dispatch result |
-| Reachable | Pass | source-verified | always |
-| Executed | Pass | source-verified | `buildObservation` `src/farmbench/engine/observe.ts` |
-| Effective | Pass | source-verified | payable items, deadlines, credit denial reasons |
-| Observable | Pass | source-verified | `get_upcoming_obligations` returns `planningDeadlines`, `deadlineBasis` (`finance.ts:987-1005`) |
-| Settled/durable | Pass | source-verified | derived each call |
-| Repeatable | Pass | source-verified | pure |
+| Trace field | Value |
+|---|---|
+| Observation builder | `buildObservation` (`src/farmbench/engine/observe.ts`) |
+| Alerts | payable/deadline alerts from `upcomingObligationItems` and `upcomingNamedDeadlines`, credit denials (`CREDIT_DENIED` with `enablingTool`), covenant notices, overdraft/distress, `MANDATORY_PAYMENT_FAILURE` markers |
+| Truncation | `boundToolResultData` (`src/farmbench/runner/dispatcher.ts`) and the observation prompt-budget path |
+| Rejection paths | finance handlers return codes with unchanged state on validation failure (`finance.ts:400-470,520-620`) |
 
-## Trace
+## Alert-to-tool chains traced
 
-- Sources: `upcomingObligationItems`
-  (`src/farmbench/engine/finance/obligations-night.ts`), `commercialDenialReason`
-  `src/farmbench/engine/calibrated-finance.ts`, `applyOverdraftDistress`
-  `src/farmbench/engine/credit.ts`.
-- Next-tool hints: `enablingTool: 'get_credit_status'` / `'get_lender_status'`
-  (`finance.ts:239-243,311,362,381`).
-- Truncation: payables are horizon-sorted by `upcomingObligationItems`; the
-  projection's `critical` flag (`finance.ts:1067`) preserves the highest-severity
-  cash signal even when the item list is large.
-- Rejection paths: credit denials are non-destructive reads.
-- Gap: a clamped `repay_operating_line` (insufficient cash, `finance.ts:333`)
-  returns silently with no notice; the deadline alerts are the only signal.
-- Source symbols: `src/farmbench/engine/observe.ts#buildObservation`.
+| Alert / rejection | Next tool (source) |
+|---|---|
+| `LOAN_LIMIT_EXCEEDED` | `get_lender_status` (`finance.ts:400-420`) |
+| `CREDIT_DENIED` | `creditDenialEnablingTool` -> `clear_supplier_hold`, `request_credit`, `file_lender_package`, `build_structure`, `get_credit_status` (`finance-credit.ts:150-168`) |
+| `DUPLICATE_CREDIT_REQUEST` | `get_credit_status` (`finance-credit.ts:213-220`) |
+| `LEAD_TIME_EXCEEDS_HORIZON` | `request_credit` with next application day (`finance-credit.ts:389-408`) |
+| `INSUFFICIENT_FUNDS` | `borrow_operating_line` (`finance.ts:1600` region) |
+| `NOT_ELIGIBLE` (emergency micro) | `get_insolvency_status` (`finance.ts:565-575`) |
+| `BANKRUPT` | terminal; blocked calls refused (`dispatcher.ts:1175-1190`) |
 
-Stage verdict: **fully functional** (source-verified); one minor observability
-gap on silent repayment clamping.
+## Truncation and severity
+
+The dispatcher bounds tool result payloads (`boundToolResultData`,
+`dispatcher.ts:979-985`). The observation is assembled by `buildObservation`
+with its own budget; no code was found that sorts cash warnings below other
+content in the finance observation. This was checked at the builder level, not
+by running a truncated observation - the highest-severity retention is
+**not runtime-verified**.
+
+## Rejection state preservation
+
+Finance handlers validate before mutating and return the unchanged `state`
+(e.g. `borrow_operating_line` limit refusal `finance.ts:400-420`,
+`request_credit` denials `finance-credit.ts:340-390`). The dispatcher commits
+`result.state`, which is the input state on those paths.
+
+## Stage verdict
+
+**Fully functional (source-verified)** for alert-to-tool chains and
+non-destructive rejections; truncation priority is not runtime-verified.

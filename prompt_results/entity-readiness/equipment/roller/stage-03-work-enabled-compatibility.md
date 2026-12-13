@@ -1,38 +1,23 @@
-# Stage 03 — Work enabled and compatibility
+# Stage 3: Work enabled and compatibility
 
-**Stage question:** Is `roll` a real work-order operation that admits a roller hitched to a compatible 75 hp-class tractor, rejects an unmatched/missing power unit, charges 0.5 h attach and 8 kph travel, binds an operator, and cannot claim rolling while leased out, laid up, grounded or committed elsewhere?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `start_work_order` (`src/farmbench/tools/registry/scheduler.ts:336-363`)
+with `operation:'roll'` → `createOperationWorkOrder`
+(`src/farmbench/tools/registry-work-orders.ts`) → `configure_machine`
+(`src/farmbench/tools/registry/machinery-configure.ts:225`) →
+`checkMachineConfigure` (`src/farmbench/engine/machinery.ts:885`) →
+`activate_work_order` (`src/farmbench/tools/registry-work-order-activation.ts`) →
+`machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:124`)
+→ dispatch.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| `roll` in work-order operations | `engine/scheduler/work-orders.ts:70` | source-verified | true |
-| 75 hp floor via `required_power_hp` | `engine/machinery.ts:885-900`; `equipment.json:554-578` | source-verified | true |
-| Roll requires mounted implement | `registry-work-order-activation.ts:1281-1307`; `machine-capability.ts:563-583` | source-verified | true |
-| Attach 0.5 h, switch travel 8 kph | `engine/machinery.ts:761`, `:766` | source-verified | true |
-| Laid-up machine blocked | `registry-work-order-activation.ts:1351-1360` | source-verified | true |
-| Grounded/out-of-service blocked | `registry-work-order-activation.ts:200-212` | source-verified | true |
-| Operator qualification gate | `registry-work-order-activation.ts:445-500` | source-verified | true |
-
-## Trace
-
-`start_work_order(operation='roll')` -> `createOperationWorkOrder` (capacity from 6.1 m) -> `activate_work_order` -> `resolveMachineBinding` -> `checkMachineConfigure` (75 hp) -> scheduler `machine-capability` re-check -> persisted order binding.
-
-## Specifics and gaps
-
-- A roller cannot be leased out and used simultaneously: a machine has one binding and `boundMachineIds` blocks sale/auction while bound.
-- No shadow `roll` registration found.
+| Admits a roller hitched to a compatible 75 hp-class tractor | `machine-capability.ts:844-878`; `required_power_hp:75` | Under-75 hp → `IMPLEMENT_INCOMPATIBLE` with the hp reason | source-verified |
+| Rejects unmatched/missing power unit | mounted-operation gate `machine-capability.ts:1074-1096` (`roll` is in the mounted set) | Bare tractor refused | source-verified |
+| Attach 0.5 h and travel 8 kph accrue | `ATTACH_SWITCH_HOURS` `machinery.ts:814`; `SWITCH_TRAVEL_KMH` `819`; `FALLBACK_TRAVEL_SPEED_KMH` `835`; `machinery-configure.ts:622-640` | Matches | source-verified |
+| Operator qualification and crew-hours bound or queued | `activate_work_order` operator gate; `operatorQualifiedForOperation` (`src/farmbench/engine/scheduler/index.ts`) | Bound when available, queued otherwise with activation path | source-verified |
+| 6.1 m width sets real field capacity | `working_width_m:6.1`; `planForZoneRequest` (`src/farmbench/tools/registry-work-order-zones.ts:235-261`) | Geometric ≈7.2 ac/h at 6 kph × 0.8 | source-verified (formula) |
+| Cannot claim rolling while leased out/laid up/grounded/committed | lease-expired, laid-up and grounded refusals `machine-capability.ts:160-197`; `MACHINE_BUSY` `registry-work-order-activation.ts:1033-1048` | Yes | source-verified |

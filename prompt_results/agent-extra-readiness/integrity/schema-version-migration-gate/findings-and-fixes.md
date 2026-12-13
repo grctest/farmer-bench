@@ -1,53 +1,122 @@
-# Findings and fixes - schema version migration gate
+# Findings and fixes - schema-version migration gate (re-run)
 
-Ranked Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, Low 2 (1 original Low + 1 enhancement-pass finding).
+Fresh audit of current source. Ranked Critical/High/Medium/Low. Evidence class: source-verified
+(file:line) unless noted. No runtime probe was authorized by the re-run rules.
 
-## FB11-M1 (Medium, corrected: no version assertion at all) - Snapshot row parser accepts a null state hash without a v5 version check
-
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` (lines 328-350); `#readSnapshotImpl` (361-377); `#readWatermarks` (111-...)
-- Why: The v5 watermark is enforced only where rows are *appended* (`readSchemaVersion(db) >= 5`, line 149) and at store open (`run-store.ts:305-311`). `parseSnapshotRow` never consults the version: `const stored = row.state_hash ?? null; if (stored !== null && stored !== recomputed) {...}`. A null hash is treated as "genuinely old" and the row is returned after only invariant validation. `readSnapshotImpl` takes a raw `Database`, so any caller that obtains a connection without going through `openRunStore` (a test harness, an ops script, a future helper) can read pre-v5 rows without the `>= 5` gate. The doc claim that the watermark gate protects reads is therefore only true transitively.
-- Exact fix: thread the schema version into `parseSnapshotRow` (or have it read `PRAGMA user_version` itself) and throw a `PersistedDataError` when `state_hash` is null and `version < 5`. Alternatively make `readSnapshotImpl` assert `readSchemaVersion(db) >= 5` before selecting rows. Add a test that a v4 store with a null hash cannot be read via the low-level helper.
-- Positive regression scenario: open a v4 row set through the low-level reader; expect a version error, not a parsed state.
-- Negative regression scenario: a fully migrated v10 store reads normally, and a legacy store opened via `openRunStore` (which migrates) also reads normally.
-- Corrected (scope): `parseSnapshotRow` performs no version check at all (`snapshot-storage.ts:328-350`, source-verified), so the same hole exists for a *future* store: a row from a newer schema is parsed and invariants-checked as if it were current. `readOpeningStateImpl` also funnels `run_opening` rows through it (`run-store.ts:918-930`). The null-hash/v5 case is one instance of a missing lower-and-upper version gate, not the whole finding.
-- Improved fix: assert the version is inside `[5, MIGRATIONS latest]` (not just `>= 5`) in `parseSnapshotRow` or in every raw-`Database` reader, and share the bound with FB11-L1's `assertSupportedSchemaVersion`. Coordinate with postcommit-immutability F-06-1/F-06-3: failing closed on a null hash requires the row-hash backfill to land first.
-
-## FB11-L1 - `readSchemaVersion` is a published helper with no self-contained supported-version gate
-
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/persistence/snapshot-storage.ts#readSchemaVersion` (lines 23-27)
-- Why: It returns the raw `PRAGMA user_version` and relies on every caller to compare against `MIGRATIONS`' last version. The comparison is duplicated in `migrate` (`run-store.ts:823-828`) and `assertCurrentSchema` (`861-871`), and the watermark callers compare only lower bounds (`>= 5`, `>= 10`). A new caller can easily forget the upper-bound check. This is the "published helper without its own enforced contract" pattern.
-- Exact fix: add `assertSupportedSchemaVersion(db)` (or an optional `{ max }` argument to `readSchemaVersion`) and route `migrate`/`assertCurrentSchema`/watermark reads through it so "supported" has one definition.
-- Positive regression scenario: a store at version 999 is rejected by every helper.
-- Negative regression scenario: a store at the latest version passes.
-- Re-verified: `readSchemaVersion` is still the raw PRAGMA read (`snapshot-storage.ts:23-27`, source-verified) and the comparison is still duplicated in `migrate` (`run-store.ts:821-828`) and `assertCurrentSchema` (`859-872`).
+Summary: Critical 0, High 0, Medium 3, Low 3.
 
 ---
 
-## New findings (enhancement pass)
+## SVM-01 - `MIGRATIONS` has no integrity assertion and the version comes from fields, not indexes
 
-## NEW-01 (Low) - v10 adds `row_hash` without backfilling existing ledger/event rows
-
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/persistence/migrations.ts` (192-204); `src/farmbench/persistence/snapshot-storage.ts#parseHashedRow` (233-248); `src/farmbench/persistence/run-store.ts#migrate` (830-855).
-- Why: the forward migration adds the `row_hash` columns and dedup indexes but never computes a digest for rows written before v10, and `parseHashedRow` accepts a null digest (`snapshot-storage.ts:239`). A migrated legacy store therefore reports schema v10 while its ledger/event evidence stays unverifiable. Only `state_snapshot.state_hash` is backfilled (`run-store.ts:971-995`).
-- Fix: add a v11 migration that recomputes each ledger/event `row_hash` from its payload, then treat a null digest as an error. This is the same root cause as postcommit-immutability-farmer F-06-1: define the fix once (canonical owner F-06-1) and cross-link, do not implement two different backfills.
-- Regression: positive - a migrated legacy row with a tampered payload is rejected after the backfill. Negative - an untouched legacy row still reads back identical and the latest version is still `MIGRATIONS`' last entry.
+- **Severity:** Medium
+- **File/symbol:** `src/farmbench/persistence/migrations.ts#MIGRATIONS`;
+  `src/farmbench/persistence/run-store.ts#migrate`, `#assertCurrentSchema`
+- **Why:** the docs say the array index is the schema version
+  (`lat.md/persistence-formats.md#Migrations module`), but `latestVersion` is
+  `MIGRATIONS[MIGRATIONS.length - 1]?.version` (`run-store.ts:823`, `861`) and each
+  `PRAGMA user_version` is set from a hand-written `migration.version` (`:827-850`). A
+  duplicated, skipped or reordered version would make `latestVersion` wrong and record a
+  non-contiguous version, after which the `>= 5` / `>= 10` feature gates
+  (`snapshot-storage.ts:149`, `163`) misread the schema.
+- **Exact fix:** at module load, assert versions are exactly `1..N` ascending and unique;
+  in `migrate`, assert `migration.version === index + 1` (or write `index + 1`).
+- **Positive regression scenario:** a normal store migrates 1..10 and `user_version` is 10.
+- **Negative regression scenario:** inserting a second `{ version: 5 }` entry throws at module
+  load instead of silently skipping v6.
 
 ---
 
-## Enhancement pass summary
+## SVM-02 - Legacy backfills bless unverified state instead of rejecting it
 
-| ID | Disposition |
-| --- | --- |
-| FB11-M1 | Corrected: no version assertion at all (also affects future-version rows and `run_opening`); severity unchanged (Medium); fix improved to a shared lower+upper bound |
-| FB11-L1 | Confirmed (`snapshot-storage.ts:23-27`, `run-store.ts:821-872`) |
-| NEW-01 | New Low: v10 row-hash backfill gap; canonical ID F-06-1 in postcommit-immutability-farmer |
+- **Severity:** Medium
+- **File/symbol:** `src/farmbench/persistence/run-store.ts#backfillStateHashes`,
+  `#backfillOpeningStates`
+- **Why:** `backfillStateHashes` (`run-store.ts:972-995`) hashes whatever `parsePersistedState`
+  accepts and never runs `assertStateInvariants`; `backfillOpeningStates` (`:937-969`) writes
+  the earliest snapshot as the immutable opening after the same shape-only parse. Both run
+  inside the v5/v8 migrations (`:834-848`), the last moment at which the absence of an original
+  hash could be handled honestly. Afterwards a tampered legacy row is indistinguishable from
+  legitimate data.
+- **Exact fix:** validate each row with `assertStateInvariants` and abort the migration with a
+  `PersistedDataError` naming the snapshot id on failure; optionally mark the run
+  `legacyUnverified` instead of silently blessing it.
+- **Positive regression scenario:** a clean v4 store migrates and reads identically.
+- **Negative regression scenario:** a v4 store with an out-of-range field fails migration and
+  leaves `user_version` at 4.
 
-Counts: confirmed 1, corrected 1, invalidated 0, superseded 0, needs-runtime 0,
-new 1. Fixed setup: seed 42, current ruleset, "standard diversified farm",
-365 days; runtime not re-probed.
+---
+
+## SVM-03 - v10 adds `row_hash` columns without backfilling historical rows
+
+- **Severity:** Medium
+- **File/symbol:** `src/farmbench/persistence/migrations.ts#MIGRATIONS` (v10);
+  `src/farmbench/persistence/snapshot-storage.ts#parseHashedRow`
+- **Why:** migration 10 (`migrations.ts:195-205`) only adds columns and indexes;
+  `parseHashedRow` returns the payload unverified when `row_hash` is NULL
+  (`snapshot-storage.ts:234-255`). Every pre-v10 posting and event is therefore unverifiable
+  forever, although the schema is described as tamper-evident.
+- **Exact fix:** add v11 that backfills `row_hash` from `payload_json` (a JS backfill like
+  `backfillStateHashes`), then treat NULL as a mismatch at `>= 11`.
+- **Positive regression scenario:** a v9 store migrates and all ledger/event rows verify on read.
+- **Negative regression scenario:** a NULLed hash after v11 raises `ROW_HASH_MISMATCH`.
+
+---
+
+## SVM-04 - Migration test coverage is partial
+
+- **Severity:** Low
+- **Evidence class:** committed-artifact
+- **File/symbol:** `tests/unit/persistence/run-store.test.ts:113` (versions 1, 2, 4 only);
+  `:282-293` (future version, writable only); `:295-317` (read-only legacy only)
+- **Why:** versions 3 and 5-9 - the ones carrying the backfills and the watermark/row-hash
+  gates - are not exercised, and neither is a read-only future store. A regression in the v7
+  JSON backfill or the v8 opening backfill would not fail a test.
+- **Exact fix:** parameterize the legacy test over versions 1..9 and add a read-only future
+  case expecting `newer than supported`.
+- **Positive regression scenario:** all versions migrate to 10 and the read-only future path
+  rejects.
+- **Negative regression scenario:** a deliberately broken v7 statement fails the v7 case.
+
+---
+
+## SVM-05 - Raw `db` handle bypasses the version gate
+
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/persistence/run-store.ts` (`RunStore.db`);
+  `src/farmbench/runner/dispatcher.ts#invokeToolCore`
+- **Why:** the gate protects the typed API, but `db` is exposed (`run-store.ts:117`) and handed
+  to tools (`dispatcher.ts:1466-1469`), so any caller with the handle can query rows regardless
+  of version. The handle only exists after a successful open, so this is defense-in-depth.
+- **Exact fix:** keep `db` internal to the persistence layer or hand tools a narrow read-only
+  interface.
+- **Positive regression scenario:** tools keep working through the narrow helpers.
+- **Negative regression scenario:** no code can prepare arbitrary SQL against the run store
+  without an explicit operator-only escape hatch.
+
+---
+
+## SVM-06 - WAL pragmas run before the future-version check
+
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/persistence/run-store.ts#openRunStore`
+- **Why:** `PRAGMA journal_mode = WAL` and `synchronous = FULL` (`run-store.ts:309-310`)
+  mutate the database before `migrate` rejects a newer schema (`:823-828`). Opening an
+  unsupported store read-write should be side-effect free.
+- **Exact fix:** read the version (or run an `assertCurrentSchema`-style precheck) before
+  executing journal/synchronous pragmas.
+- **Positive regression scenario:** normal stores still open in WAL with `synchronous=FULL`.
+- **Negative regression scenario:** opening a v999 store leaves its bytes and file set
+  unchanged.
+
+---
+
+## Verified working (not re-reported)
+
+- Forward migrations apply in order, transactionally, resumable after failure
+  (`run-store.ts:821-856`).
+- Future versions are rejected on read-write and read-only paths (`:823-828`, `:859-872`).
+- Read-only access never migrates (`:305-307`; test `run-store.test.ts:295-317`).
+- Watermark and row-hash gates are schema-driven (`snapshot-storage.ts:147-183`).
+- Snapshot rows are re-hashed and invariant-checked on read (`snapshot-storage.ts:321-350`).
+- The state `schemaVersion` gate rejects anything but 1 (`engine/state/invariants.ts:122`, `215`).

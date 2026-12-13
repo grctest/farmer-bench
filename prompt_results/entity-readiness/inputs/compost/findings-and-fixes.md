@@ -1,91 +1,79 @@
 # Findings and fixes: `compost`
 
-Counts: **Critical 0 · High 0 · Medium 3 · Low 4**.
-All findings are source-verified. Runtime behaviour is **not re-probed**.
+Counts: **Critical 0 · High 1 · Medium 2 · Low 5**.
+All findings are source-verified. Runtime behaviour is **not re-probed** (no probe authorized).
 
----
+| ID | Severity | Title |
+|---|---|---|
+| C-1 | High | `OUT_OF_WINDOW` rejection is an unregistered code → HARNESS_ERROR |
+| C-2 | Medium | Expired amendment records never pruned; record cap becomes permanent |
+| C-3 | Low | Duplicate price authority (profile vs catalog) |
+| C-4 | Low | `MISSING_INVENTORY` is an unregistered code (latent) |
+| C-5 | Low | Partial inventory ignored in favour of a full cash charge |
+| C-6 | Low | No acre or zone scoping |
+| C-7 | Medium | Economics not evidenced |
+| C-8 | Low | `apply_soil_amendment` fallback schema over-advertises keys |
 
-## C-1 (Medium) Application tool bypasses the purchase/inventory stage
+## C-1 (High) `OUT_OF_WINDOW` rejection is an unregistered code → HARNESS_ERROR
 
-- **Evidence class:** source-verified.
-- **Where:** [[../../../src/farmbench/tools/registry/soil-amendments.ts]]:34-39 calls `applySoilAmendment(state, fieldId, amendmentId, clock)` with no `requireInventory`/`inventoryLotId`; [[../../../src/farmbench/engine/soil-amendments.ts]]:279-300 charges cash when no valued lot is found.
-- **Re-verified:** the handler still passes no options (`registry/soil-amendments.ts:34-39`); a full-coverage lot is consumed (`soil-amendments.ts:279-292`), a partial lot is not (`:154`), and `MISSING_INVENTORY` (`:290-292`) stays unreachable from the public tool. (source-verified)
-- **Why it matters:** an agent can apply compost it never bought, so the purchase and inventory gates are optional. Worse, if a lot covers less than `field.acres`, `consumed` is `null`, the full cash price is charged, and the lot is stranded (soil-amendments.ts:154, 285-289).
-- **Exact fix:** require inventory (pass `requireInventory: true`), or accept an explicit `inventoryLotId` and charge cash only when the caller chooses the cash path; when a partial lot exists, consume it and charge only the shortfall.
-- **Positive regression:** no compost lot → `MISSING_INVENTORY`; a 5-acre lot applying to 8 acres → consumes 5 and charges cash for 3.
-- **Negative regression:** a full 8-acre lot → consumes inventory and posts no cash.
+- **Evidence:** `applySoilAmendment` returns `OUT_OF_WINDOW` (`src/farmbench/engine/soil-amendments.ts:102-111, 235-237`); the literal is absent from `src/farmbench/tools/tool-codes.ts`; the dispatcher maps unknown handler codes to `HARNESS_ERROR` and records them in `session.harnessErrors` (`src/farmbench/runner/dispatcher.ts:1495-1512`).
+- **Why it matters:** applying compost to a flowering/mature stand is a normal agent mistake but is scored as a harness fault, distorting failure attribution.
+- **Exact fix:** register `OUT_OF_WINDOW` in `TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES` (`src/farmbench/tools/tool-codes.ts`) or return `STAGE_WINDOW`.
+- **Positive regression:** apply at `grain_fill` → status `rejected`, code `OUT_OF_WINDOW`, `harness: false`.
+- **Negative regression:** apply at vegetative stage → `OK`, no harness error.
 
-## C-6 (Medium) Economics not evidenced
+## C-2 (Medium) Expired amendment records never pruned; record cap becomes permanent
 
-- **Evidence class:** source-verified (absence).
-- **Where:** provisional profile magnitudes ([[../../../lat.md/crops.md]]:81); no committed compost benchmark.
-- **Re-verified:** no committed compost-response benchmark was found; the profile's efficacy band is declared provisional at [[../../../src/farmbench/engine/soil-amendments.ts]]:26-27 (the `lat.md/crops.md:81` overview describes the profiles but does not label the magnitudes). (source-verified absence)
-- **Why it matters:** 4,200 ¢/acre cannot be shown to pay back (see stage 8 arithmetic), and one seed would not establish it.
-- **Exact fix:** add a committed fixed-seed compost-vs-control benchmark with a published band, or mark the entity non-evaluable economically.
-- **Positive regression:** committed report reproduces net return for seed 42.
-- **Negative regression:** the untreated control returns less by the documented margin.
+- **Evidence:** records are only appended (`src/farmbench/engine/soil-amendments.ts:355, 473`); the cap is checked first (`:246-249`); no removal exists anywhere in `src/`.
+- **Why it matters:** six lifetime applications permanently disable amendments on that field, even though all six are expired and contribute nothing.
+- **Exact fix:** prune expired records (or exclude them from the cap count) before the `MAX_AMENDMENTS_PER_FIELD` check, preserving any record with a still-pending alert window.
+- **Positive regression:** six expired records + one new application → accepted.
+- **Negative regression:** six active records → still `RECORD_CAP_EXCEEDED`.
 
-## C-7 (Medium) No hand-written schema or required-args contract for `apply_soil_amendment`
+## C-3 (Low) Duplicate price authority (profile vs catalog)
 
-- **Evidence class:** source-verified (structural).
-- **Where:** the tool definition has no `inputSchema` ([[../../../src/farmbench/tools/registry/soil-amendments.ts]]:20-44) and is absent from `REQUIRED_TOOL_ARGS` ([[../../../src/farmbench/tools/registry.ts]]:276-298), so it falls back to `fallbackInputSchema` (registry.ts:259-273).
-- **Why it matters:** the provider-visible argument surface is only as complete as the generated table; a missing `amendmentId` alias would make the tool unusable while it still advertises success. The exact key set could not be enumerated from the minified JSON.
-- **Re-verified:** the tool object still has no `inputSchema` (`registry/soil-amendments.ts:17-45`), `apply_soil_amendment` is still absent from `REQUIRED_TOOL_ARGS` (`registry.ts:276-390`), and the fallback schema remains the dispatch-only path (`registry.ts:259-273`). (source-verified)
-- **Exact fix:** add a hand-written closed schema with `fieldId|field_id`, `amendmentId|amendment_id` and add the required-args groups.
-- **Positive regression:** an empty call → `VALIDATION_ERROR` naming the missing field, not `UNKNOWN_FIELD` with an empty id.
-- **Negative regression:** a valid call with snake_case aliases → `OK`.
+- **Evidence:** `AMENDMENT_PROFILES.compost.costCentsPerAcre` (`src/farmbench/engine/soil-amendments.ts:32`) is not read by settlement, which uses `catalogAmendmentPriceCentsPerAcre` (`:91-100, 239-278`); the catalog row is `soil_amendment.json:24`.
+- **Why it matters:** two numbers can drift; a reader of the profile would quote a price the engine does not charge.
+- **Exact fix:** delete `costCentsPerAcre` from the profiles or make the catalog the sole source with an assertion that they match.
+- **Positive regression:** changing the catalog price changes the charge and the reported cost.
+- **Negative regression:** unchanged catalog → identical behavior.
 
-## C-2 (Low) "Catalog SKU never consumes inventory" is not reproducible
+## C-4 (Low) `MISSING_INVENTORY` is an unregistered code (latent)
 
-- **Evidence class:** source-verified.
-- **Where:** `consumeAmendmentInventory` consumes `acre` lots and pro-rates value ([[../../../src/farmbench/engine/soil-amendments.ts]]:113-155); `applySoilAmendment` uses it when the lot value is positive (279-289).
-- **Why it matters:** the prior caveat would otherwise be re-reported as open.
-- **Re-verified:** `consumeAmendmentInventory` still matches `productId` + `acre`, pro-rates value and requires full coverage (`soil-amendments.ts:113-155`); `applySoilAmendment` still accepts it when `valueCents > 0` (`:279-289`). The claim remains **not reproducible**. (source-verified)
-- **Exact fix:** none; retire the caveat after C-1 makes consumption mandatory.
-- **Positive regression:** buying then applying consumes the lot and posts no extra cash.
-- **Negative regression:** applying with no lot charges cash (until C-1 is fixed).
+- **Evidence:** returned at `src/farmbench/engine/soil-amendments.ts:290-292` when `requireInventory` is true; absent from `src/farmbench/tools/tool-codes.ts`; the current tool never passes the option (`src/farmbench/tools/registry/soil-amendments.ts:63-68`).
+- **Why it matters:** future inventory-required callers would produce `HARNESS_ERROR`.
+- **Exact fix:** register the code (or reuse `INSUFFICIENT_INVENTORY`).
+- **Positive regression:** a future `requireInventory` call with no stock → clean rejection.
+- **Negative regression:** stocked call → unchanged.
 
-## C-3 (Low) "No application-window gate" is not reproducible
+## C-5 (Low) Partial inventory ignored in favour of a full cash charge
 
-- **Evidence class:** source-verified.
-- **Where:** `AMENDMENT_OUT_OF_WINDOW_STAGES` and `amendmentApplicationInWindow` ([[../../../src/farmbench/engine/soil-amendments.ts]]:102-111, 235-237).
-- **Why it matters:** the gate exists; only a calendar/expiry window is absent.
-- **Re-verified:** `AMENDMENT_OUT_OF_WINDOW_STAGES` and the `OUT_OF_WINDOW` return are unchanged (`soil-amendments.ts:102-111`, `:235-237`). (source-verified)
-- **Exact fix:** none required; optionally add a calendar window.
-- **Positive regression:** applying at grain fill → `OUT_OF_WINDOW`.
-- **Negative regression:** applying pre-plant → accepted.
+- **Evidence:** `consumeAmendmentInventory` returns `null` unless the full acreage is covered (`src/farmbench/engine/soil-amendments.ts:113-155`); the handler then charges full cash and consumes nothing (`:279-300`).
+- **Why it matters:** bought-but-partial inventory is stranded while the agent pays again.
+- **Exact fix:** consume available inventory and charge cash only for the shortfall, or refuse with `INSUFFICIENT_INVENTORY` naming the shortfall.
+- **Positive regression:** 20 acre-units stocked, 40-acre field → 20 consumed + cash for 20.
+- **Negative regression:** full stock → today's inventory-only posting.
 
-## C-4 (Low) Duplicated compost price authority
+## C-6 (Low) No acre or zone scoping
 
-- **Evidence class:** source-verified.
-- **Where:** `AMENDMENT_PROFILES.compost.costCentsPerAcre` 4200 ([[../../../src/farmbench/engine/soil-amendments.ts]]:32) versus catalog `base_price` 4200 ([[../../../src/farmbench/catalog/data/products/soil_amendment.json]]:25); the charge uses the catalog (soil-amendments.ts:239-245, 276-278).
-- **Why it matters:** the profile constant can drift silently.
-- **Re-verified:** the profile literal at `soil-amendments.ts:32` still has no reader; the charge still comes from the catalog (`:91-100`, `:239-245`, `:276-278`). (source-verified)
-- **Exact fix:** remove `costCentsPerAcre` from the profile or derive the profile from the catalog.
-- **Positive regression:** changing the catalog price changes the charge.
-- **Negative regression:** the reported profile price equals the catalog price.
+- **Evidence:** charge and record use `field.acres` unconditionally (`src/farmbench/engine/soil-amendments.ts:277, 282`).
+- **Why it matters:** a zone or partial-field treatment cannot be expressed.
+- **Exact fix:** accept bounded `acres`/`zoneId` and scale the charge and N credit accordingly.
+- **Positive regression:** 10 of 40 acres → quarter charge, quarter credit.
+- **Negative regression:** omitted acres → whole field.
 
-## C-5 (Low, number corrected) Amendment window is inclusive at the end
+## C-7 (Medium) Economics not evidenced
 
-- **Evidence class:** source-verified.
-- **Where:** `isActiveAmendment` uses `now <= amendmentEndOrdinal` ([[../../../src/farmbench/engine/soil-amendments.ts]]:200-209); the N credit stops only when `now > end` ([[../../../src/farmbench/engine/crop-nutrients.ts]]:54-56).
-- **Why it matters:** the credit runs one extra **day** past the authored duration, not one tick: the agronomy pass applies `amendmentNitrogenCreditPerTick` every tick (`agronomy.ts:1363`) and a day has 4 ticks (`crop-nutrients.ts:35`, `TICKS_PER_DAY`). The credited total can therefore exceed the published 18 kg/ha by `4 / (durationDays × 4)` = 1/365 of the credit (≈0.05 kg/ha for compost), not by a single tick's share.
-- **Exact fix:** use `now < end` consistently, or document the inclusive convention.
-- **Positive regression:** total credited N over the window equals exactly 18 kg/ha.
-- **Negative regression:** a record at the boundary is still active on its final tick under the chosen convention.
+- **Evidence:** provisional efficacy bands (`src/farmbench/engine/soil-amendments.ts:28-65`); no committed fixed-seed compost-response benchmark.
+- **Why it matters:** profitability cannot be claimed from source.
+- **Exact fix:** add a committed fixed-seed compost-response benchmark with a published band, or mark the entity non-evaluable economically.
+- **Positive regression:** the committed report reproduces the same net return for seed 42.
+- **Negative regression:** untreated control returns less by a documented margin.
 
-## Enhancement pass summary
+## C-8 (Low) `apply_soil_amendment` fallback schema over-advertises keys
 
-Fix assessments: C-1 is **valid as written** and is the canonical fix for the shared `applySoilAmendment` handler - it **collides with biochar NEW-01, biologicals NEW-01 and compost-windrow**, so implement it once with contract tests for all four amendment ids. C-6 (benchmark), C-7 (schema + required args), C-4 (remove dead price) and C-5 (`now < end`) are **valid as written**. C-2 and C-3 carry no fix (retire the stale caveats).
-
-| ID | Disposition |
-|---|---|
-| C-1 | Confirmed (partial-lot and no-requireInventory behaviour re-verified) |
-| C-6 | Corrected (secondary citation) — substance confirmed; provisional-band citation moved from `lat.md/crops.md:81` to `soil-amendments.ts:26-27` |
-| C-7 | Confirmed (no `inputSchema`, absent from `REQUIRED_TOOL_ARGS`) |
-| C-2 | Confirmed as "not reproducible" |
-| C-3 | Confirmed as "not reproducible" |
-| C-4 | Confirmed |
-| C-5 | Corrected — excess is one day (4 ticks), not one tick |
-
-Counts: **5 confirmed · 2 corrected · 0 invalidated · 0 new**. Evidence classes after the pass: source-verified (all); committed-artifact 0; runtime-probed 0 (runtime not re-probed: seed 42, current ruleset, "standard diversified farm", 365 days).
+- **Evidence:** `schemaWithExtraArgs` merges `fallbackArgKeysFor` including `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/registry/schema-extras.ts:20-46`; `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`).
+- **Why it matters:** the model sees keys the handler never reads (F-I4).
+- **Exact fix:** add an explicit `apply_soil_amendment` key list to `TOOL_ARG_KEYS_BY_NAME`.
+- **Positive regression:** schema keys equal the handler surface (`tests/unit/tool-schema-parity.test.ts`).
+- **Negative regression:** legacy camelCase aliases still validate.

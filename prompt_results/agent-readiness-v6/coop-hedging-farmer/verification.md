@@ -1,66 +1,35 @@
-# Verification: co-op and price-hedging farmer
+# Verification
 
-## What was verified
+## Scope and header
 
-- Co-op postings have live Night callers: `settleDueCoopCapitalCalls` (`coop-system.ts:341`) and `writeDownCoopFailure` (`coop-system.ts:465`) in `lending-night.ts:129-132`; `patronageNight` (`transfers-night.ts:54`) in `finance-system.ts:181`.
-- Patronage is once per year via `lastPatronageYearIndex` (`transfers-night.ts:66`) and a 50/50 cash/equity split (`coop.ts:14`).
-- Forward contracts are engine-priced (`marketing-contracts.ts:135-148`, `395`) and settle in Night (`market-system.ts:435` -> `settleDueForwardContracts`, `marketing-contracts.ts:812`).
-- Options settle at expiry through `financial-lifecycle.ts:86` <- `lifecycle-night.ts:39`; futures have a real margin-call deadline (`market-system.ts:1243-1257`) and `FUTURES_MARGIN_CURE_DAYS = 3`.
-- Negotiation uses a seeded hidden reservation (`negotiation.ts:181`) and an engine-mark price band (`negotiation.ts:116`, enforced `advanced-systems.ts:625`).
-- Reputation multipliers feed live prices and terms (`reputation.ts:109`, `115`; `buyer-standing.ts:83`, `131`).
+- Prompt: `prompts/scenario-prompts/21-coop-hedging-farmer.md`
+- Ruleset: `realism_v1` (sole ruleset)
+- Opening: canonical standard opening
+- Horizon: 365 days
+- Seed: fixed seed 1 designated; no run executed
+- Runtime: **not re-probed**. Source-only audit with no dispatcher probe authorization. No full test suite, check chain or live model provider was run.
 
-## What was not verified
+## Evidence classes
 
-- No runtime probe: seed 42 / 365-day terminal state and full dispatcher acceptance are **not re-probed**.
-- Economic viability (profit from hedging/co-op) is not established.
-- Production agronomy was out of scope beyond producing a sellable lot.
-
-## Search queries used
-
-- `grep PATRONAGE_CASH_PCT|coopEquityValueCents|capitalCallCents|settleDueCoopCapitalCalls|writeDownCoopFailure|patronageNight`
-- `grep FORWARD_PREMIUM_BPS|signForwardContract|settleDueForwardContracts|BUYER_DEFAULT_HAIRCUT_PCT|FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT`
-- `grep FUTURES_INITIAL_MARGIN_RATE|futuresSettlementEntries|depositFuturesMargin|FUTURES_MARGIN_CURE_DAYS|settleOptionPosition|shouldExerciseOption`
-- `grep createNegotiationSession|seededReservationPriceCents|counterQuoteForRound|submitNegotiationOffer|negotiatedSalePriceWithinBand|reputationPriceMultiplier|reputationTermsMultiplier|recordSaleReputation|recordDefaultReputation`
-- `grep advanceFinancialLifecycles|createMarketSystem`
-- `grep marginCallDeadlineDay`
-- `grep TOOL_ARG_KEYS_BY_NAME|availableToolsForState|validateToolArgs|normalizeToolArgKeys|invokeTool|providerVisibleTools|exportToolSchemas`
-
-## Evidence summary
-
-| Claim | Evidence class |
+| Class | Use in this audit |
 | --- | --- |
-| Co-op/patronage settle once in Night | source-verified (`transfers-night.ts:66`, `lending-night.ts:129-132`) |
-| Options/futures settle with margin enforcement | source-verified (`financial-lifecycle.ts:86`, `market-system.ts:1243-1257`) |
-| Negotiation subject lot is caller-overridable | source-verified (`advanced-systems.ts:601`) |
-| Sale quantity can come from caller input | source-verified (`advanced-systems.ts:606-609`) |
-| Persona profitability | not established |
+| `source-verified` | Every matrix row: read from current `src/farmbench` and `lat.md` in this workspace. |
+| `committed-artifact` | Prior prompt notes in the prompt text (F21-01/02/03) used only as leads, then re-derived from source. |
+| `runtime-probed` | None. |
+| `historical` | None used to establish current status. |
 
-## Fixed setup
+## What was read
 
-Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime: not re-probed.
+- `lat.md/` non-test sections relevant to the persona: `community-welfare`, `marketing-channels`, `enterprise-economics`, `events-markets`, `finance`, `finance-night`, `scoring`, `catalog-domains`, `state-model`, `state-seams`, `invariants`, `tool-catalog`, `tool-plumbing`, `tools`, `tool-domains`, `season-workflows`; plus `README.md`, `CHANGELOG.md` and `lat.md/lat.md`.
+- Source: `engine/coop.ts`, `engine/coop-system.ts` (call/failure windows), `engine/finance/transfers-night.ts`, `engine/finance/lending-night.ts`, `engine/marketing-contracts.ts` (sign, HTA, settlement, shortfall, default), `engine/options.ts`, `engine/negotiation.ts`, `engine/reputation.ts`, `engine/market-system.ts` (futures settlement/margin), `engine/financial-lifecycle.ts`, `tools/registry/finance.ts` (co-op tools), `tools/registry/markets.ts` (contracts/futures), `tools/registry/advanced-systems.ts` (negotiation/options/roll/cancel/force-majeure), `tools/registry/community.ts`, `tools/registry/market-rhythm.ts`, `tools/registry/foundation.ts`, `engine/state/invariants.ts` (co-op), `engine/scoring.ts` (co-op NAV bucket).
 
-## Enhancement pass
+## Verdict basis
 
-Re-verified against current source:
+- **Technical: Partially functional.** Every section-3 stage has a registered entry, a live handler, an engine mutation and (where applicable) a Night caller; two Low defects remain and no stage is runtime-proven.
+- **Economic: Not verifiable.** No fixed-seed 365-day run was executed; persona profitability is neither claimed nor assumed.
 
-- C-01 (Medium): `settle_negotiated_sale` still derives the subject lot from
-  caller `lotId` before `session.subjectId` and prices the band off that lot
-  (`advanced-systems.ts:601-635`). Confirmed.
-- C-02 (Low): quantity still falls back to caller input when the accepted offer
-  has none (`advanced-systems.ts:606-609`). Confirmed.
-- C-03 (Low): the four prompt-named docs are still absent from `lat.md/`;
-  archived copies exist in `latest_plans/archive/`. Confirmed.
+## Limitations
 
-Corrected: none. Invalidated: none. New: none.
-
-Not re-verified: runtime settlement, Night callers, 365-day economics, terminal
-NAV. No `bun test`, harness, provider or lat CLI was run.
-
-Queries used: direct reads of `tools/registry/advanced-systems.ts:540-700`;
-globs `lat.md/*.md`, `lat.md/**/agent-readiness.md`,
-`lat.md/**/remediation-state.md`, `lat.md/**/navigation.md`,
-`latest_plans/archive/**/*agent-readiness*`, `latest_plans/**/*remediation*`.
-
-Evidence classes: all enhancement claims source-verified; no committed-artifact,
-runtime-probed or historical claim added. Setup unchanged: seed 42,
-`realism_v1`, "standard diversified farm", 365 days (runtime not re-probed).
+- Static reading cannot prove a dispatcher path succeeds; only that the wiring exists and the guards are present.
+- No state hashes, NAV figures or profit numbers are reported because none were produced.
+- The two findings are source-derived defect hypotheses with exact locations; they were not reproduced at runtime.

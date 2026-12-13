@@ -1,34 +1,31 @@
-# Thermal-index early-warning farmer — environmental readiness audit
+# Thermal-index early warning - agentic readiness audit
 
-Narrow-lens audit of FarmBench agentic readiness for an early-warning herd manager: an AI agent playing a full 365-day season through the public tool surface, computing THI and wind-chill from daily weather, watching danger thresholds before heat or cold losses land, and acting on warnings. Ration design, breeding programmes and marketing are out of scope except where a warning changes them.
+Lens: can an AI agent run a 365-day season through the public tool surface
+while THI and wind-chill flag dangerous herd conditions before losses land -
+computing the indices from daily weather, watching the danger thresholds, and
+acting on warnings? And do the warnings reach the agent at all?
 
-Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
+Fresh source-only audit. No runtime probe, dispatcher probe or live model
+provider was run (RULES.md), so runtime behavior is **not re-probed**. The
+earlier run in this folder was re-read and replaced; every carried finding was
+re-checked against the current tree.
+
+## Documents
+
+| Doc | Stage | Main sources |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Daily weather, THI, wind chill, thresholds, herd exposure | `livestock-depth.ts:254-305`, `observe-views.ts:3548-3570` |
+| [02-heat-index.md](02-heat-index.md) | `heatStressIndex`, heat danger band from tMax | `livestock-depth.ts:261-282`, `livestock-breeding.ts#thiConceptionPenalty` |
+| [03-cold-index.md](03-cold-index.md) | `coldStressIndex`, wind-chill danger band | `livestock-depth.ts:284-296`, `livestock-tick.ts:241-252` |
+| [04-danger-flags.md](04-danger-flags.md) | `stressIsDangerous`, threshold crossings, when warnings fire | `livestock-depth.ts:298-305`, `HEAT_DANGER_THI`, `COLD_DANGER_WINDCHILL_C` |
+| [05-delivery.md](05-delivery.md) | Do indices and flags reach the agent before losses? | `observe.ts#buildObservation`, `foundation.ts:567-598`, `observe-alerts.ts` |
+| [06-response.md](06-response.md) | Do warning-driven actions mutate herd state? | `livestock-tick.ts#thermalReserveForHerd`, `manage_livestock` microclimate/shelter |
+| [07-profit.md](07-profit.md) | Is early response rewarded or are indices cosmetic? | `runner/lifecycle-drivers-environmental.ts`, `livestock-ration.ts#heatFactorForHerd` |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and exact fixes | all of the above |
+| [verification.md](verification.md) | Method, evidence classes, limits | - |
 
 ## Verdict
 
-**Pass with caveats.** The thermal indices are live and delivered: `heatStressIndex` and `coldStressIndex` are invoked at runtime (cold in the Night tick penalty, heat in breeding penalties and observation), the per-herd observation carries `thi`, `windChillC`, `heatDanger`, `coldDanger` and `thermalThreshold`, and cold danger really adds a wind-driven health/mortality penalty that shelter mitigates. The main gaps are that danger booleans are observation-only with no enabling tool, heat danger has two different definitions (`stressIsDangerous(...,'heat')` at THI 80 vs `heatStressDanger` at the humidity-derived threshold, and the former has no runtime caller), and only the cold index feeds the live thermal-loss path directly.
+**Partially ready.** The index helpers are live: THI and wind chill are computed in the tick, the herd observation and `get_herd_status`, cold danger drives a real wind-chill mortality/health add-on, and THI drives a conception penalty. But the broiler heat-window alert can throw past year end and crash the observation, the published THI-80 heat threshold has no live caller (a temperature rule is used instead), the danger booleans carry no enabling tool, and the thermal counterfactual is an unlabelled herd-state proxy.
 
-## Index
-
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-heat-index.md](stage-2-heat-index.md)
-- [stage-3-cold-index.md](stage-3-cold-index.md)
-- [stage-4-danger-flags.md](stage-4-danger-flags.md)
-- [stage-5-delivery.md](stage-5-delivery.md)
-- [stage-6-response.md](stage-6-response.md)
-- [stage-7-profit.md](stage-7-profit.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Severity summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 4 |
-
-Enhancement pass: 3 confirmed · 2 corrected · 0 invalidated · 1 new. Verdict unchanged:
-**Pass with caveats**. (M1 and L1 were corrected against current source; NEW-01 is a dead
-duplicate threshold constant.)
+Counts: **1 High, 2 Medium, 3 Low** - see [findings-and-fixes.md](findings-and-fixes.md).

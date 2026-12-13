@@ -1,31 +1,19 @@
 # Stage 2 - Harness invocation
 
-Run `scripts/validity-gates.ts --nightly`; are `NIGHTLY_EXAMPLE_COUNT` examples and
-`NIGHTLY_DRIVER_SAMPLES` driver samples actually executed?
+Question: are `NIGHTLY_EXAMPLE_COUNT` examples and `NIGHTLY_DRIVER_SAMPLES` driver samples actually executed?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `runNightlyHarness({ masterSeed, examples, driverSamples, days, requireMinimums })`. |
-| Registration/availability | Called by `runNightly` (`validity-gates.ts:195-201`) and by `runReleaseNightlyHarness` (`nightly-harness.ts:359-382`). |
-| Handler | `runRandomizedExamples` over the seed stream; driver loop over `LIFECYCLE_DRIVERS`. |
-| Engine mutation | End-to-end sample creates two runs and ends phases (`nightly-harness.ts:178-227`). |
-| Scheduler/Night caller | Release nightly step. |
-| Persisted state/invariants | `seedSetHash = canonicalHash({ seeds, exploitSeeds })` (`:355`). |
-| Observation/alert | Counts echoed in JSON scope (`validity-gates.ts:203-212`). |
-| Ledger/NAV | Driver `navCents` sampled. |
-| Source symbol | `src/farmbench/validity/nightly-harness.ts#runNightlyHarness`, `#generateHarnessSeeds` |
-| Evidence class | source-verified |
+`runNightlyHarness` defaults `examples` to `NIGHTLY_EXAMPLE_COUNT` (20,000) and `driverSamples` to `NIGHTLY_DRIVER_SAMPLES` (2) (`src/farmbench/validity/nightly-harness.ts:66-69`, `:260-261`), generates deterministic seeds via `generateHarnessSeeds`, runs the four randomized probe families (`runRandomizedExamples`), runs each day driver twice per seed and compares terminal hashes plus the driver's own opening NAV (`nightly-harness.ts:313-330`), folds in exploit margin samples, metamorphic failures and an end-to-end create/advance/score check (`nightly-harness.ts:280-318`).
 
-## Trace
+The release path uses `runReleaseNightlyHarness` (`nightly-harness.ts:355-380`), which forces `requireMinimums: true` and throws if the executed counts or distinct sampled seeds fall below the published minimums. It is called by `collectVerifiedNightlyEvidence` (`src/farmbench/validity/evidence.ts:238`), which `createProductionVerifiers` invokes (`src/farmbench/validity/production-verifiers.ts:94`).
 
-With defaults, 20,000 randomized examples and two driver seeds are generated and executed.
-The driver filter (`nightly-harness.ts:310-313`) keeps only `granularity === 'day'` drivers
-unless `includeYearDrivers` is set, and the release caller sets neither `includeYearDrivers`
-nor a multi-day horizon (`days: 1`). So the *counts* are honoured but the *scope* is one day
-and day drivers only.
+## What is broken
 
-## Result
+Nothing: production counts are executed on the release path. The plain `--nightly` script path passes `days: 1` and does not force minimums unless `--require-minimums` is given (`scripts/validity-gates.ts:180-197`), but that is the documented smoke mode.
 
-Functional for the published counts; scope limitation recorded as NHG-01 (Medium).
+## Fix
+
+None required for the gate; see stage 1 for the smoke/gate labelling suggestion.
+
+Runtime: not re-probed.

@@ -1,25 +1,64 @@
 # Stage 9 - Profit, invariants and repeatability
 
-## Evidence matrix
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
-| Item | Detail | Source | Evidence |
-|---|---|---|---|
-| Margin asset in NAV | `futuresMarginAssetCents` -> `margin` bucket | `engine/market-system.ts:1349-1351`; `engine/scoring.ts:611`, `:643`, `:695`, `:717` | source-verified |
-| Ledger posting | balanced entries via `postLedgerEntry` | `engine/ledger.ts`; `market-system.ts:1281-1286` | source-verified |
-| Invariants | `assertStateInvariants` runs on state transitions | `engine/state/invariants.ts` | source-verified |
-| Cash sync | `finance.cashCents` recomputed from the ledger after each posting | `market-system.ts:1290-1293`, `markets.ts:1170-1173` | source-verified |
-| Year boundary | absolute `expiryYearIndex` and `marginCallYearIndex` | `markets.ts:1140-1143`; `market-system.ts:1242-1245` | source-verified |
-| Second year | positions carry over by absolute year index; no reset found | `market-system.ts:1768-1773` | source-verified |
-| 365-day run | not executed | - | not re-probed |
+## No executed run
 
-## Trace
+No fixed-seed 365-day year was run for this audit (source-only rules). The prompt's persona
+(fixed seed, ruleset, opening scenario, horizon) is recorded as **not executed**; no
+`committed-artifact` futures-specific evidence exists in the repository to reconcile against.
 
-Margin is an asset at par and a position liability is realized only through P&L at close/expiry/liquidation, so NAV and cash reconcile through the ledger. The unpaid-loss `accounts_payable` credit is a ledger liability; whether NAV counts it depends on `computeNav`'s payables reader, which is outside this instrument trace and was not re-probed. Absolute year indices make the position and a pending margin call survive a year boundary.
+## Invariants
+
+- Ledger: every futures posting (margin, fee, settlement, deposit) goes through
+  `postLedgerEntry`, which requires balanced entries; the settlement helper is balanced in
+  every branch (stage 3).
+- Cash parity: `finance.cashCents` is re-derived from the ledger after each posting
+  (`accountBalanceCents(ledger,'cash')`), and the invariant hub requires ledger cash to equal
+  `finance.cashCents` (`state/invariants.ts#assertUniqueIds`/hub cross-checks).
+- Margin asset: `futuresMarginAssetCents` reads the `margin` account, and `computeNav`
+  includes it at par (`scoring.ts` margin bucket). No double count: the position itself is
+  not separately valued in NAV.
+- Notice uniqueness: `state.notices` ids must be unique. The margin liquidation notice uses
+  `NOTICE-MARGIN-<position.id>` without a day or uniqueness helper, so a reused position id
+  can fail this invariant (FUT-04).
+- Market invariants validate prices, profiles, close history and forward contracts, but do
+  **not** validate futures position ids or fields (`state/invariants.ts#assertMarket`). That
+  is why the duplicate id is not caught at the phase boundary.
+- Year boundary: expiry uses `expiryYearIndex` explicitly; margin call uses
+  `marginCallYearIndex`; the deadline day can exceed 365 (FUT-06).
+
+## Repeatability
+
+- A second position cycle is structurally possible: open, mark, cure/close or expire, then
+  open again. No persisted "season" counter blocks a second year.
+- Persistence across a tick: positions live in `MarketState`, marked in place; expiring
+  positions are removed, so standing and open positions survive the tick and year boundary
+  in the same state object.
+- Guard paths: insufficient funds, unknown position, invalid deposit and bushel-only crops
+  fail closed without state change.
 
 ## Economics
 
-Not established. There is no seed-42 run. Futures P&L is zero-sum against the engine mark plus a carry term, so one seed or a scripted price path cannot establish entity profitability. Technical support is partial (observability gaps above); economic viability is unproven.
+- Technical support: partially supported (see verdict).
+- Economic viability: **not established**. The instrument is a zero-sum hedge against the
+  same market series minus carry and fees; whether it improves a season's outcome depends on
+  the seed's price path and the agent's hedge ratio. No futures-specific reference artifact
+  or counterfactual proves a positive expected effect, and one seed would not establish
+  entity profitability anyway.
 
-## Stage verdict
+## Evidence matrix
 
-**Partially functional / not verifiable economically.** Invariants and durability are source-supported; repeatability and profitability are not re-probed.
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Balanced postings | `#futuresSettlementEntries`, `#postLedgerEntry` | source-verified |
+| Margin counted in NAV | `scoring.ts` margin bucket, `#futuresMarginAssetCents` | source-verified |
+| Notice uniqueness can fail on reused id | `#enforceFuturesMaintenance` notice id; `#assertUniqueIds` | source-verified (code path) |
+| Futures positions are not invariant-validated | `#assertMarket` (contracts only) | source-verified |
+| No futures economics evidence | no committed futures artifact found in `docs/reference` | source-verified (absence) |
+
+## Verdict
+
+Partially functional: settlement and NAV reconciliation are sound, repeatability is
+structurally open, but identity and cure-state defects limit durability guarantees. Economics
+not established.

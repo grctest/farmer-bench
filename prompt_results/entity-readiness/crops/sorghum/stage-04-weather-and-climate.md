@@ -1,42 +1,37 @@
-# Stage 4 – Weather and climate: good and bad
+# Stage 04 - Weather and climate: good and bad (`sorghum`)
 
-**Stage question:** Is GDD Celsius at 10/38 base/ceiling with a 1,300 target, does flowering heat respect the 38 °C ceiling, and is the drought curve genuinely flatter than corn's while extreme heat still hurts?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** GDD 10/38 C, 1,300 C-days; 38 C ceiling highest in catalog; Celsius, Fahrenheit x1.8; `predictedFloweringDayFor`; drought hedge rests on `waterStressFactor` being flatter than corn; `floweringHeatYieldFactor` respects 38 C; crusting, waterlogging, hail, frost, disease; extreme heat above 38 C eventually hurts; a source proof that the fallback is identical to or harsher than corn's is a material finding.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – forecast/weather fields exposed | source-verified |
-| Reachable | Pass – `get_field_status`/forecast available | source-verified |
-| Executed | Pass – daily GDD advances the stand | source-verified |
-| Effective | Pass – heat and water stress change yield/quality | source-verified |
-| Observable & recoverable | Pass – `predictedFloweringDay`, stress diagnostics | source-verified |
-| Settled & durable | Pass – weather seeded per year | source-verified |
-| Repeatable & economical | Pass – deterministic per seed | source-verified |
+Sorghum should keep accumulating heat up to 38 C, suffer less from drought than corn, and still be killable by frost, hail and extreme heat.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| GDD Celsius, upper ceiling applied | `phenology.ts:439-463` (`gddForDay`, `Math.min(tMaxC, upperTempC)`) | SV | ceiling respected |
-| Upper ceiling 38 | `sorghum.json:4-10`; stand `upperTempC` | SV | highest in catalog |
-| Fahrenheit input converts ×5/9−32 | `core/units.ts:152-158` (`fahrenheitToCelsius`) | SV | correct formula, not ±32 |
-| Flowering heat rule threshold 38 | `timing-curves.ts:646-652` (`FLOWERING_HEAT_RULES.sorghum`) | SV | 38 °C, 2–4%/day |
-| Flowering heat group routed | `crop-zones.ts:1484-1486` | SV | sorghum mapped |
-| Drought curve flatter than corn | `yield.ts:196-207` (corn 1.3/1.5 vs sorghum 0.65) | SV | shallower |
-| Every sorghum stage maps to overall Ky | `yield.ts:275-278` | SV | no harsh stage spike |
-| Predicted flowering published | `phenology.ts:399,671` (`predictedFloweringDayFor`) | SV | live |
+| Gate | Result | Evidence |
+|---|---|---|
+| Celsius GDD + 38 C upper | Pass | `src/farmbench/engine/phenology.ts#gddForDay` uses the stand upper temp; `sorghum.json` upper 38 |
+| Fahrenheit x1.8 | Pass | `src/farmbench/core/units.ts` |
+| Flowering projection | Pass | `#predictedFloweringDayFor` persisted and published |
+| Explicit drought Ky | **Pass (prompt premise corrected)** | `src/farmbench/engine/yield.ts#WATER_STRESS_KY.sorghum` = `{ overall: 0.65 }`; `#waterStressCropIdFor('sorghum')` -> `'sorghum'`; `#waterStressStageFor` returns `overall` for every stage |
+| Flatter than corn | Pass | 0.65 overall vs corn 1.3 overall / 1.5 at VT_R1; lower Ky means less yield loss per unit ET deficit (`#etDeficitYieldFactor`) |
+| Consumed biologically | Pass | `etDeficitYieldFactor` in the agronomy water-stress path; `waterStressKyDiagnostics` publishes it |
+| Flowering heat ceiling | Pass | `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES.sorghum` threshold 38 C, 2-4%/day, stage `flowering`; `floweringHeatGroup('sorghum')`; `crop-kill-gates.ts#evaluateCropKillGates` |
+| Extreme heat still hurts | Pass | Above 38 C the GDD upper cut stops accumulation and the heat rule starts losing yield; drought/flood/heat kill gates remain |
+| Crusting / replant | Pass | `#crustingEmergenceLossFraction`, `#replantTriggered` |
+| Hail / frost / disease | Pass | `hailDamageFactor`, frost kill gate, `diseaseSeverityYieldFactor` |
+| Waterlogging | Pass | `src/farmbench/engine/yield.ts#waterloggingStressFactor` |
 
 ## Trace
 
-`dailyWeather`/`weatherYearFor` (`weather.ts`) → daily Tmin/Tmax → `gddForDay(base, tMin, tMax, upper=38)` → `effectiveGddForDay` with solar modifier → `advanceStandDayWithClimate` → stage progression toward 1,300 → `floweringHeatYieldFactor` reads `FLOWERING_HEAT_RULES.sorghum` at flowering → quality/yield. Water: ET deficit → `etDeficitYieldFactor` over `WATER_STRESS_KY.sorghum` (0.65) → `waterStressKyDiagnostics` published via observation (`observe-alerts.ts`, `tools/registry/observability.ts`).
+`src/farmbench/engine/agronomy.ts#createAgronomySystem` -> `settleFieldWeatherAndSoil` -> `weatherForField`/`dailyWeather` -> `gddForDay` -> `effectiveGddForDay` -> `advanceCropStandTick` -> kill gates (`evaluateCropKillGates`) -> `dailyQualityProduct` -> persisted stand -> harvest -> lot.
 
-## Source-verified specifics
+## Findings
 
-- **The drought hedge is real and source-verifiable:** sorghum's Ky is 0.65 at every stage vs corn's 1.3 overall and 1.5 at flowering, so the same ET deficit cuts sorghum yield roughly half as much as corn.
-- Extreme heat still bites: above 38 °C the flowering rule applies 2–4%/day loss, and GDD accumulation caps at 38, so the crop is not invincible.
-- The prompt's "missing Ky → generic fallback" concern does not apply; there is no generic fallback for sorghum, it has its own entry.
+No defect. The prompt's central suspicion - that the missing Ky entry routes sorghum through a harsh generic fallback - does not hold in current source: an explicit, deliberately shallow `sorghum` Ky exists and `waterStressCropIdFor` maps it directly.
 
-## Gaps
+## Notes
 
-- I did not run a season to observe an actual 38 °C+ flowering event; the heat-loss magnitude is source-read, not runtime-probed.
+`WATER_STRESS_KY.sorghum` has only an `overall` key, so every stage uses 0.65; that is the documented single shallow band, not an accidental fallback. No runtime probe.

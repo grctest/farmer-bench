@@ -1,41 +1,64 @@
-# Bulk milk tank (2000 L) - individual-entity readiness audit
+# Bulk milk tank (`bulk_tank`) - individual-entity readiness audit
 
-- **Entity:** `bulk_tank` - "Bulk milk tank (2000 L)", specialist T1 `construct` asset.
-- **Prompt:** `prompts/plan-prompt/equipment-13-bulk-milk-tank.md`
-- **Evidence base:** direct reads of the current tree (`src/farmbench/...`, `src/farmbench/catalog/data/equipment.json`), lat.md design intent, and this prompt's post-remediation notes. No runtime probe was authorised; `bun test` and the check chain were not run.
-- **Evidence classes:** source-verified / committed-artifact / runtime-probed / historical. Nothing below is runtime-probed.
+- Prompt: `prompts/plan-prompt/equipment-13-bulk-milk-tank.md`
+- Entity: `bulk_tank` "Bulk milk tank (2000 L)", specialist T1.
+- Evidence base: **source-only**. No `bun test`, full check chain, live model provider or dispatcher probe (no operator authorisation).
+- Fixed frame: ruleset `realism_v1`, 365-day horizon, four phases/day, canonical opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`). No seed drawn.
+- Evidence labels: **source-verified**, **committed-artifact** (none), **runtime-probed** (none), **historical** (none used).
 
 ## Overall verdict
 
-**Partially functional** (technical support), **Not verifiable** (economic viability).
+**Partially functional.**
 
-The milk -> tank -> cooling -> graded dump -> ledger-loss loop is wired end to end in current source, and the thermostat calibration seam is live. The tank is not, however, complete: a bought tank arrives thermostat-overdue (0.6 cooler capacity), the primary observation omits fill/headroom, and used purchases bypass the catalog lead. Economic viability of one tank cannot be established without a fixed-seed run, which was not authorised.
+The cooling loop is real: the 2,000 L catalog tank is a specialist T1 asset (2,200,000/1,100,000/50,000, 14-day lead), a bound tank is the herd's cooler, `nextTankTempC` warms toward ambient, applies the +3 C/tick cooler-failure rise, recovers at the serviced rate, and a 4 C safe maximum / 9 C full dump grades the milk that is then partly or wholly dumped. Tank condition and thermostat calibration (0.6 capacity factor when lapsed) reach cooling capacity. A `TANK_FULL` gate blocks milking. The Medium gap is the primary observation: it publishes temperature, cooling flag and dump share but not fill/headroom (TANK-HEADROOM-OBS), so pickup timing cannot be read from the observation alone.
 
-**Enhancement pass:** original verdict -> enhanced verdict: **Partially functional -> Partially functional** (no change). Re-derived from current source: 6 confirmed, 1 corrected (BT-03 Medium -> Low: used-immediate is a documented global rule), 0 invalidated, 2 new Low findings (repeat calibration re-charges; no discrete cold-start failure/retry). Runtime not re-probed.
+### Technical-support result
+
+Partially supported. Stages 1-7 and 9-11 pass their source-verifiable gates; stage 8 is partial (no hard 6-night cap; dead lay-up request branch); stage 12 is **not verifiable**.
+
+### Economic result
+
+**Not established.** No fixed-seed run. Catalog arithmetic: 2,200,000 c new / 1,100,000 c used / 50,000 c per month lease, 14-day lead, 2,000 L. Whether shipped milk repays the tank is a runtime question.
 
 ## Stage matrix
 
-| Stage | Verdict | One-line basis |
-|---|---|---|
-| 01 identity / catalog / acquisition | Partially functional | Catalog, prices, 14 d lead and used condition/hours correct; used bypasses lead; no thermostat stamp at purchase. |
-| 02 work enabled / compatibility | Fully functional | `bind_tank` binds a delivered, serviceable tank; 2,000 L gate enforced at collection. |
-| 03 best / worst conditions | Partially functional | Ambient conduction + weather wear live; primary observation omits headroom. |
-| 04 settings / targets / calibration | Partially functional | 3/4/9 C thresholds and 0.6 thermostat lapse live; recalibration has no once-per-interval guard. |
-| 05 operation / buffers / energy | Partially functional | Buffer, TANK_FULL, pickup and dump loss live; no per-tick power cost. |
-| 06 wear / service / breakdown | Fully functional | Wear formula, hazard cap, service clocks and work-rate factor all feed cooling. |
-| 07 repair / parts | Fully functional | Quote, downtime, express/yard split, skill gate, non-destructive rejection. |
-| 08 winter lay-up / cold start | Partially functional | Lay-up and exposure loss live; no discrete cold-start failure/restart and no 6-night annual cap. |
-| 09 dairy-enterprise interaction | Fully functional | Milk kg -> units -> tank -> dump -> loss ledger; full tank blocks collection. |
-| 10 resale / auction / NAV | Fully functional | Condition/hours/age pricing, auction settlement, NAV bucket, lease zero-equity. |
-| 11 failure modes / recovery | Partially functional | Codes specific and non-destructive; headroom not disclosed in the primary observation. |
-| 12 profit / invariants / repeatability | Not verifiable | Source loop coherent; no fixed-seed 365-day reconciliation performed. |
+| # | Stage | Verdict | Gates that fail or are unproven | Evidence class |
+|---|---|---|---|---|
+| 1 | Identity, catalog and acquisition | Fully functional | none | source-verified |
+| 2 | Work enabled and compatibility | Fully functional | none | source-verified |
+| 3 | Best/worst conditions | Fully functional | none (Low: cold multiplier 4, not 2) | source-verified |
+| 4 | Settings, targets and calibration | Fully functional | none | source-verified |
+| 5 | Operation, capacity, buffers, energy | Fully functional | none | source-verified |
+| 6 | Wear, service and breakdown | Fully functional | none | source-verified |
+| 7 | Repair and parts | Fully functional | none | source-verified |
+| 8 | Winter lay-up and cold start | Partially functional | no hard 6-night cap; dead lay-up request branch | source-verified |
+| 9 | Interaction with the dairy | Partially functional | headroom absent from the primary observation (Medium) | source-verified |
+| 10 | Resale, auction and NAV | Fully functional | none | source-verified |
+| 11 | Failure modes and recovery | Fully functional | none | source-verified |
+| 12 | Profit, invariants, repeatability | Not verifiable | economic gate unproven | source wiring only |
 
 ## Top findings
 
-1. **BT-01 Medium - A new bulk tank arrives thermostat-overdue.** `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` stamps only plant/spray/harvest kinds, so `bulk_tank` (capability `construct`) gets no `thermostat` stamp; `src/farmbench/engine/dairy-operations.ts#bulkTankCoolerCapacityCPerTick` then applies `THERMOSTAT_LAPSE_CAPACITY_FACTOR` (0.6) from day 0.
-2. **BT-02 Medium - Primary observation omits tank fill/headroom.** `src/farmbench/engine/observe.ts#buildObservation` publishes only `tankTempC`; capacity is visible only through `manage_dairy action=get_dairy_status`.
-3. **BT-03 Low - Used tank bypasses the 14-day lead.** `src/farmbench/tools/registry/machinery.ts` (`const leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`, line 882) makes a used purchase immediate; this is the documented global used-market rule, so it is prompt drift rather than a tank defect.
-4. **BT-04 Low - Cold exposure has no 6-night annual cap.** `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` applies diminishing-return loss without the prompt's six-night ceiling.
-5. **BT-05 Low - `storageCapacityAvailable` is not the milk buffer.** `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` serves grain/structure storage; milk capacity is `bulkTankOccupancyLitres` (`src/farmbench/engine/dairy-operations.ts`). Prompt drift, not a defect.
+1. **BT-F01 Medium** - TANK-HEADROOM-OBS remains open: `bulkTankObservation` publishes `tankTempC`, `coolingOk`, `dumpShare` but no fill/headroom, so pickup timing is not readable from the primary observation. `src/farmbench/engine/dairy-operations.ts#bulkTankObservation`.
+2. **BT-F02 Low** - Cold-season wear multiplier is 4, not the prompt's 2. `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`.
+3. **BT-F03 Low** - No hard six-night annual cap on cold exposure. `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure`.
+4. **BT-F04 Low** - `applyMachineLayUp` hard-codes `automatic = true`, making its `layUpRequested` branch unreachable. `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`.
 
-See `findings-and-fixes.md` and `verification.md` for detail.
+Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+
+## Deliverables
+
+- [stage-01-identity-catalog-acquisition.md](stage-01-identity-catalog-acquisition.md)
+- [stage-02-work-enabled-compatibility.md](stage-02-work-enabled-compatibility.md)
+- [stage-03-best-worst-conditions.md](stage-03-best-worst-conditions.md)
+- [stage-04-settings-targets-calibration.md](stage-04-settings-targets-calibration.md)
+- [stage-05-operation-capacity-buffers.md](stage-05-operation-capacity-buffers.md)
+- [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
+- [stage-07-repair-parts.md](stage-07-repair-parts.md)
+- [stage-08-winter-layup-cold-start.md](stage-08-winter-layup-cold-start.md)
+- [stage-09-dairy-interaction.md](stage-09-dairy-interaction.md)
+- [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
+- [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

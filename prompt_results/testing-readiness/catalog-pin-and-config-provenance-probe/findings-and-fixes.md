@@ -1,171 +1,82 @@
 # Findings and fixes
 
-Ranked by severity.
+Ranked by severity. Counts: **Critical 0, High 0, Medium 2, Low 3.**
 
-**Finding counts: Critical 0, High 1, Medium 2, Low 2.**
-
----
-
-## HIGH-1: `buildResultProvenance` discards caller config and hardcodes livestock detail / cell size
-
-- Severity: High
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/runner/results.ts#buildResultProvenance:563-593`
-  (hardcodes at `589-591`); input fields `551-558`.
-- Why: the input interface declares optional `rulesetId`, `livestockDetail`,
-  `spatialCellM`, but the output always uses `'realism_v1'`, `'cohort'`, `1`. The engine
-  actually runs `livestock.detail: 'individual'` by default and accepts cell sizes 1/5/10
-  (`src/farmbench/engine/run-config.ts:243`, `122-127`). Published provenance therefore
-  misdescribes the run, and no downstream check can detect it because the wrong value is
-  written at the source.
-- Exact fix: replace the literals with the validated inputs, including them only when
-  defined:
-  ```ts
-  ...(input.rulesetId === undefined ? {} : { rulesetId: input.rulesetId }),
-  ...(input.livestockDetail === undefined ? {} : { livestockDetail: input.livestockDetail }),
-  ...(input.spatialCellM === undefined ? {} : { spatialCellM: input.spatialCellM }),
-  ```
-  and make the callers pass `state.runConfig` values.
-- Positive regression scenario: build provenance for a run with `cellM: 5` and
-  `livestock.detail: 'individual'`; the emitted record has `spatialCellM: 5`,
-  `livestockDetail: 'individual'`.
-- Negative regression scenario: a default run still emits `spatialCellM: 1`,
-  `livestockDetail: 'individual'` (the actual default), and `validateResultProvenance`
-  accepts it; a `cellM: 7` value is rejected by the schema's literal union.
-- **Fix assessment:** Valid target and approach. One interaction: the `rulesetId` part of the fix depends on
-  LOW-2 - if the schema literal union is narrowed to `RulesetId` first, passing an unexpected value fails
-  validation rather than being silently widened. The `livestockDetail` part also depends on NEW-01: the value
-  the caller chose is currently discarded before it ever reaches state, so callers must read the persisted
-  `state.runConfig.livestock.detail`.
-- Re-verified: the builder still emits the three literals at `src/farmbench/runner/results.ts:589-591` while
-  the input interface declares the optional fields at `:551-558` (source-verified).
+All findings are `source-verified`; no runtime probe was run.
 
 ---
 
-## MED-1: Adapter drift and digest ignore several behaviour-affecting knobs
+## MED-1: The catalog pin is recorded but not enforced on any real reopen seam (replay, replay-resume, live session restore, season resume)
 
 - Severity: Medium
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/validity/bundles.ts#detectAdapterDrift:86-116`;
-  `src/farmbench/runner/results.ts#adapterConfigDigest:680-694`.
-- Why: `stance`, `inspectionProbability`, `difficulty`, `observability`, `perturbation`,
-  `rulesetId`, `livestockDetail` and `spatialCellM` are part of `ResultProvenance` but are
-  absent from both the drift comparison and the digest. Two runs differing only in these
-  knobs are treated as the same adapter entry. Difficulty in particular changes starting
-  capital and event frequency.
-- Exact fix: add the optional fields to the digest object and to `requiresNewEntry` in
-  `detectAdapterDrift` (e.g. compare `left.difficulty !== right.difficulty`, etc.), keeping
-  `undefined` normalized consistently.
-- Positive regression scenario: two provenances identical except `difficulty:'hard'` vs
-  `'stress'` yield `requiresNewEntry: true` and different `adapterConfigDigest`.
-- Negative regression scenario: two identical provenances still yield
-  `requiresNewEntry: false` and equal digests.
-- Re-verified: `detectAdapterDrift` still compares only provider/model/settings/rules/catalog/scoring
-  (`src/farmbench/validity/bundles.ts:86-116`), and `adapterConfigDigest` still hashes only rules, catalog,
-  scoring, engine build, CLI identity, model settings, horizon, season and bundle
-  (`src/farmbench/runner/results.ts:680-694`) (source-verified).
+- File/symbol:
+  `src/farmbench/cli/commands/replay.ts#runReplayResume:189-287` (load 221, session 222-232, ticks 241-248);
+  `src/farmbench/cli/commands/replay.ts#runReplay:321-385` (345-356);
+  `src/_elysia/app/src/sessions/manager.ts#SessionManager.restore:1504-1552` (1542-1552);
+  `src/farmbench/season/orchestration.ts#orchestrateSeason:238`;
+  `src/farmbench/runner/dispatcher.ts#createSession:389-490`;
+  `src/farmbench/engine/facade.ts#restoreRun:260-288` (the guard that has no caller);
+  `src/farmbench/persistence/run-store.ts#readRun:362-395`
+- Why: `run_meta.catalog_hash` is the pin, but every reopen path loads the catalog from disk and passes it into a session while echoing the recorded hash. `createSession` never compares them. A catalog swapped between restarts silently changes physics for a resumed or live session; the run's provenance still names the old catalog. `restoreRun` contains the correct refusal, but nothing calls it.
+- Exact fix: in each reopen path, before `createSession`/`restoreRun`, assert `catalog.hash === run.meta.catalogHash` (a typed `CATALOG_PIN_MISMATCH` error), or call `restoreRun` (which already does it). Add the same check to `createSession` itself as a last line of defence, and to `orchestrateSeason` against prior attempt provenance on `--resume`.
+- Positive regression scenario: swap the catalog and reopen; the run is refused with `CATALOG_PIN_MISMATCH` instead of resuming.
+- Negative regression scenario: an unchanged catalog resumes normally and produces the same state hash as the uninterrupted run.
 
 ---
 
-## MED-2: Session/replay accepts a catalog that does not match the run's pinned hash
+## MED-2: Run identity and the persisted opening state are not bound to the behaviour-affecting configuration
 
 - Severity: Medium
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/runner/dispatcher.ts#createSession:378-424`;
-  `src/farmbench/cli/commands/replay.ts#runReplay:345-356`;
-  `#runReplayResume:221-232`. Contrast `src/farmbench/engine/facade.ts#restoreRun:260-266`.
-- Why: `createSession` takes `run.catalogHash` and `run.catalog` independently and never
-  compares them. Replay loads the catalog from disk, so a mid-season catalog swap silently
-  reprices the replay while the output still prints the old hash.
-- Exact fix: at the top of `createSession` (or in a shared `assertCatalogPin(run)` helper),
-  throw when `run.catalog.hash !== run.catalogHash`, mirroring `restoreRun`. Replay should
-  surface a typed refusal rather than proceed.
-- Positive regression scenario: replay with a matching catalog proceeds; replay with a
-  modified catalog refuses with a clear `TypeError`/CLI error naming both hashes.
-- Negative regression scenario: the normal run path (hash matches) is unchanged and its
-  output hash equals the recorded hash.
-- **Fix assessment:** Valid. Put the check in `createSession` so every caller (replay, resume, tests) is
-  covered, and have replay report the loaded hash alongside the pin instead of echoing only
-  `run.meta.catalogHash` (`src/farmbench/cli/commands/replay.ts:366`). No other report in this batch relies on
-  the unchecked behaviour.
-- Re-verified: `createSession` still receives `run.catalogHash` and `run.catalog` independently with no
-  comparison (`src/farmbench/runner/dispatcher.ts:378-424`); replay still loads the disk catalog at
-  `src/farmbench/cli/commands/replay.ts:221` and `:345`; `restoreRun` still throws on mismatch
-  (`src/farmbench/engine/facade.ts:260-266`) (source-verified).
+- File/symbol:
+  `src/farmbench/cli/commands/run.ts#scoredRunId:76-83`;
+  `src/farmbench/cli/commands/run.ts#persistScoredRun:92-152` (opening 113, manifest 143-148);
+  `src/farmbench/runner/scripted.ts:248-258` (internal `createRun` without strict flags);
+  `src/farmbench/engine/run-config.ts#applyRunConfigToState:413-476` (runConfig stamped, line 474);
+  `src/farmbench/persistence/run-store.ts#createRun:328-347`
+- Why: `scoredRunId` hashes only driver+seed, so two runs with different strict flags, observability or perturbation share one run directory and one `run_meta` primary key - the second fails with a UNIQUE error rather than getting a separate row. Worse, `persistScoredRun` builds the opening state it stores in `run_opening` with `strictFlags`, while the executed scripted run builds its own opening without them; with any `--strict-*` flag the immutable opening is not the ancestor of the terminal state, and the manifest's catalog hash comes from that second `createRun` too.
+- Exact fix: derive the run id from the canonical run-config hash (`canonicalHash(resolvedRunConfig)`) in addition to driver+seed; build the opening state once, from the exact same run/config/catalog as the executed run, and reuse it for `createManagedRun` and the score; pass the executed run's `catalogHash` to `writeRunManifest`.
+- Positive regression scenario: the same seed with two different configs produces two distinct run ids and two score cards; each opening state is an ancestor of its terminal state.
+- Negative regression scenario: an identical config and seed still maps to the same run id (idempotent re-persist is visibly a duplicate, not a silent overwrite).
 
 ---
 
-## LOW-1: Run manifest hardcodes ruleset and omits cell size / livestock detail
+## LOW-1: V1 fairness does not compare the catalog hash; adapter drift is checked only by conditional V12
 
 - Severity: Low
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/persistence/run-manifest.ts#writeRunManifest:60-73`;
-  `#verifyRunManifest:104-118`.
-- Why: `rulesetId: 'realism_v1'` is written unconditionally and verification accepts only
-  `undefined` or `'realism_v1'`. The manifest records difficulty, observability and
-  perturbation from `runProvenanceFromState` but not cell size or livestock detail. Today
-  the sole ruleset is `realism_v1`, so this is latent.
-- Exact fix: derive `rulesetId` from `state.runConfig?.rulesetId` (with validation) and add
-  `spatialCellM`/`livestockDetail` to the manifest and its verifier.
-- Positive regression scenario: a 5 m-grid run's manifest records `spatialCellM: 5` and verification round-trips.
-- Negative regression scenario: a tampered manifest cell size fails verification.
-- Re-verified: `rulesetId: 'realism_v1'` is still written unconditionally
-  (`src/farmbench/persistence/run-manifest.ts:65`) and verification still accepts only `undefined` or
-  `'realism_v1'` (`:104-106`) (source-verified).
+- File/symbol: `src/farmbench/validity/gates.ts#evaluateFairness:654-744` and `#FairnessModelEvidence:51-66`; `src/farmbench/validity/bundles.ts#detectAdapterDrift:86-116` and `#assertSameAdapterEntry:118-128`; `src/farmbench/validity/disclosure.ts:191`; `src/farmbench/validity/bundles.ts#compareRunArchives:29-72` (no production caller)
+- Why: V1 pins five knobs plus rules/tools/settings/start-state/prompt hashes but not `catalogHash`. A catalog change that leaves those hashes equal (a price or constant not reflected in the opening state or prompt) would pass V1. `detectAdapterDrift` - the function that does compare catalog, rules and scoring hashes - is only invoked from V12 disclosure, which is optional, and `compareRunArchives` is unused in production.
+- Exact fix: add `catalogHash` to `FairnessModelEvidence` and require all models to share it in `evaluateFairness` (or call `assertSameAdapterEntry` from the publication path for every pair).
+- Positive regression scenario: two runs with different catalog hashes fail V1 with an explicit catalog-mismatch reason.
+- Negative regression scenario: one catalog still passes V1 unchanged.
 
 ---
 
-## LOW-2: `ResultProvenanceSchema` allows `rulesetId: 'standard'` though the engine type has one ruleset
+## LOW-2: The run manifest hardcodes `rulesetId: 'realism_v1'` and verification never compares it to the run's state
 
 - Severity: Low
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/runner/results.ts#ResultProvenanceSchema:232-234` vs
-  `src/farmbench/engine/state/advanced-systems-state.ts#RulesetId:15`.
-- Why: `RulesetId` is `'realism_v1'` only, but the provenance schema also accepts
-  `'standard'`, so a lineage that can never be produced is admitted. This is stale widening
-  that masks the hardcode in HIGH-1.
-- Exact fix: narrow the schema literal union to the engine's `RulesetId` set (or import it).
-- Positive regression scenario: `'realism_v1'` validates.
-- Negative regression scenario: `'standard'` is rejected.
-- Re-verified: `RulesetId` is still `'realism_v1'` only (`src/farmbench/engine/state/advanced-systems-state.ts:15`)
-  while the provenance schema still admits `'standard'` (`src/farmbench/runner/results.ts:232-234`)
-  (source-verified).
+- File/symbol: `src/farmbench/persistence/run-manifest.ts#writeRunManifest:53-74` (literal at 65); `#verifyRunManifest:77-135` (104-107)
+- Why: the manifest claims a ruleset independent of the state it describes; verification accepts any manifest whose `rulesetId` is absent or equal to `'realism_v1'` without checking `runProvenanceFromState(state).rulesetId`. It is correct only while exactly one ruleset exists, and would silently mislabel a run after a second ruleset is added.
+- Exact fix: write `rulesetId: provenance.rulesetId` (from `runProvenanceFromState`) and compare it to the state's resolved ruleset in `verifyRunManifest`.
+- Positive regression scenario: a run under a second ruleset produces a manifest naming that ruleset, and a manifest edited to claim `realism_v1` fails verification.
+- Negative regression scenario: existing `realism_v1` manifests stay valid.
 
 ---
 
-## New findings (enhancement pass)
-
-## NEW-01: `resolveRunConfig` silently discards the caller's `livestockDetail` selection
+## LOW-3: `verify-run` checks the manifest against the current on-disk catalog, not the run's pin
 
 - Severity: Low
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/run-config.ts#resolveRunConfig:210-243` (hardcode at `:243`);
-  `RunConfigSelection.livestockDetail` at `:23-25`; unused validator `resolveLivestockDetail` at `:135-147`;
-  caller passes the option at `src/farmbench/engine/facade.ts:154-156`.
-- Why: `CreateRunOptions extends RunConfigSelection`, and `createRun` forwards `options.livestockDetail` into
-  `resolveRunConfig`, but the resolver writes `livestock: { detail: 'individual' }` unconditionally instead of
-  calling `resolveLivestockDetail(selection.livestockDetail)`. A caller asking for `cohort` or `herd` receives
-  `individual` with no error and no `ignoredArgs` echo. This is the same silent-argument class as the
-  provenance hardcode in HIGH-1 and makes `resolveLivestockDetail` dead in this path.
-- Exact fix: `livestock: { detail: resolveLivestockDetail(selection.livestockDetail) }` at
-  `run-config.ts:243` (or reject any non-`individual` value explicitly if realism_v1 intends one mode).
-- Positive regression scenario: `createRun({ livestockDetail: 'cohort' })` yields
-  `state.runConfig.livestock.detail === 'cohort'` (or a clear rejection), never a silent `individual`.
-- Negative regression scenario: the default run still yields `individual`, and
-  `resolveRunConfig(catalog, { livestockDetail: 'bogus' as never })` still throws
-  `RangeError('livestock.detail must be herd, cohort or individual.')`.
+- File/symbol: `src/farmbench/cli/commands/verify-run.ts:12-44`; `src/farmbench/persistence/run-manifest.ts#verifyRunManifest:77-135`
+- Why: it loads `catalog.hash` from disk and passes it as the expected catalog hash. If the catalog changed after the run, an intact archive is reported as "Run archive or state manifest verification failed", conflating a repin with tampering. It also never checks `run_meta.catalog_hash` against the manifest.
+- Exact fix: verify the manifest against `run.meta.catalogHash` (the pin), and separately report a current-catalog mismatch as a distinct diagnostic rather than a verification failure.
+- Positive regression scenario: an intact run verifies on a machine with a different catalog, with a warning that the catalog changed.
+- Negative regression scenario: a tampered manifest still fails.
 
----
+## Not counted / notes
 
-## Enhancement pass summary
-
-| Finding | Disposition |
-|---|---|
-| HIGH-1 | Confirmed (High); fix valid, interacts with LOW-2 (ruleset union) and NEW-01 (discarded detail) |
-| MED-1 | Confirmed (Medium) |
-| MED-2 | Confirmed (Medium); fix valid - enforce in `createSession` |
-| LOW-1 | Confirmed (Low) |
-| LOW-2 | Confirmed (Low) |
-| NEW-01 | New (Low): `resolveRunConfig` drops `livestockDetail` |
-
-Counts: confirmed 5, corrected 0, invalidated 0, new 1. Verdict unchanged: Partially functional.
+- `createRun` is not idempotent for an existing run id; that interacts with `--resume` and is reported as MED-3 in the sibling WAL probe.
+- The season manifest bundle (`src/farmbench/season/manifests.ts:15-35`) records no catalog hash at the season level; catalog identity lives in each run's `run_meta`, manifest and result provenance.

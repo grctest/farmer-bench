@@ -1,61 +1,43 @@
-# Findings and fixes — honey-grade-buyer-bands farmer
+# Findings and fixes - honey grade / buyer bands
 
-No Critical, High or Medium findings: grade and buyer band both change price and capacity on the
-live honey sale.
+Severity: **High** = wrong money or blocked loop; **Medium** = price/capacity wrong or hidden; **Low** = redundancy/reporting. Evidence is source-level with live-caller chains; no runtime probe was run (rerun rules).
 
-## F20-1 Stored `BuyerStanding.premiumPct` has no reader (Low)
+## F-20-01 - Medium - Reliable-band capacity is granted with a 0% premium when no standing is persisted
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/apiary-quality.ts:454, 535-539`; sale recomputes from band at
-  `src/farmbench/tools/livestock/registry-livestock-sales.ts:1001-1008`; observation at
-  `src/farmbench/engine/observe-views.ts:1220-1222`.
-- **Why it matters:** a persisted field that nothing reads can drift from `BUYER_BAND_PREMIUM_PCT`
-  and mislead a reader into trusting it.
-- **Fix:** drop the field from the persisted record, or derive it lazily from the band everywhere.
-- **Regression (positive):** changing the stored premiumPct by hand does not change the sale price.
-- **Regression (negative):** changing the band from reliable to preferred does raise the price.
-- **Re-verified:** the stored field is set at `apiary-quality.ts:535-539`; the sale reads the band
-  table instead (`registry-livestock-sales.ts:1001-1008`) and the observation does the same
-  (`observe-views.ts:1220-1222`) (source-verified). `buyerStandingPriceMultiplier` callers pass a
-  freshly derived `premiumPct`, never the persisted record (`registry-livestock-bees-actions.ts:1636-1652`).
+**Evidence.** `src/farmbench/tools/livestock/registry-livestock-sales.ts:1104-1134`: with no persisted bands, `worst` defaults to `reliable` and `authoritativeBand` resolves to `reliable` (capacity 500 lb), but `buyerPremiumPct = bands.length === 0 ? 0 : buyerStandingPremiumPct(authoritativeBand)` returns 0 instead of 2. The price multiplier from the same gate is applied at line 1241.
 
-## F20-2 Suspended gate multiplier contradicts the band table (Low)
+**Impact.** A new farm is paid 2% less than its own band implies; band and premium disagree inside one code path.
 
-- **Evidence class:** source-verified.
-- **Where:** `apiary-quality.ts#buyerChannelGate:972-979` returns `priceMultiplier: 0.5`, while
-  `BUYER_BAND_PREMIUM_PCT.suspended` is -15 (0.85).
-- **Why it matters:** the 0.5 is unreachable today because the sale returns on `allowed: false`,
-  but if a future caller used the multiplier it would pay a 50% haircut that no table justifies.
-- **Fix:** return `buyerStandingPriceMultiplier('suspended')` for consistency, or document 0.5 as
-  the stock-dump rate.
-- **Regression (positive):** a suspended band gate reports the same multiplier as the band table.
-- **Regression (negative):** a preferred band still reports 1.06.
-- **Re-verified:** `apiary-quality.ts:972-979` returns the hard-coded `0.5`, and the sale returns
-  immediately on `allowed: false` (`registry-livestock-sales.ts:1010-1021`), so the value is
-  unreachable today (source-verified). The band table is `apiary-quality.ts:463-470`.
+**Fix.** `const buyerPremiumPct = buyerStandingPremiumPct(authoritativeBand);` - the empty case is already covered by the band default.
 
-## F20-3 Band caps diverge from the published default (Low)
+## F-20-02 - Medium - Channel capacity bands are enforced but never previewed
 
-- **Evidence class:** source-verified.
-- **Where:** sale caps `registry-livestock-sales.ts:995-1000` (2000/500/100) vs
-  `apiary-quality.ts#DEFAULT_BUYER_CHANNEL_LB` (500) and `lat.md/enterprise-economics.md:25`
-  ("other bands clear up to ... 500 lb").
-- **Why it matters:** the doc and the default suggest one cap, while the live sale gives a
-  preferred buyer 4× and a watch buyer 1/5×.
-- **Fix:** publish the per-band cap table as a named constant and cite it from the doc.
-- **Regression (positive):** a watch-band buyer refuses a 150 lb sale.
-- **Regression (negative):** a preferred-band buyer clears a 1,500 lb sale.
-- **Re-verified:** the sale caps are `registry-livestock-sales.ts:995-1000`; the engine default is
-  `DEFAULT_BUYER_CHANNEL_LB = 500` (`apiary-quality.ts:26`), also used as the upkeep tool's default
-  cap (`registry-apiary-upkeep.ts:308`) (source-verified).
+**Evidence.** Caps 2,000/500/100 lb are set at `registry-livestock-sales.ts:1126-1131` and enforced by `buyerChannelGate` (1153-1165). Observation publishes only grade and premium (`src/farmbench/engine/observe-views.ts:1291-1302`), and `manage_bees standing` (`registry-livestock-bees-actions.ts:1630-1689`) publishes neither cap nor a no-settle quote.
 
-## Enhancement pass summary
+**Impact.** The agent plans a sale blind and learns the cap only from a refusal.
 
-| Finding | Disposition |
-|---|---|
-| F20-1 | Confirmed Low; re-verified that the persisted `premiumPct` has no reader. |
-| F20-2 | Confirmed Low; the 0.5 suspended multiplier is unreachable at the sale. |
-| F20-3 | Confirmed Low; the 500 lb default is also the upkeep cap default. |
+**Fix.** Publish `channelCapacityLb` in the apiary slice and add a `quote` action that runs `buyerChannelGate` without settling.
 
-Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. No finding was superseded and no
-runtime probe was run.
+## F-20-03 - Low - `BuyerStanding.premiumPct` is redundant, not unused; persisted records omit it
+
+**Evidence.** `apiary-quality.ts#buyerStanding:535` computes it; `registry-livestock-bees-actions.ts:1665` reads it in the standing readout; the honey sale re-derives it with `buyerStandingPremiumPct(band)` (`registry-livestock-sales.ts:1133`). The harvest-persisted standing (`registry-apiary-harvest.ts:331-342`) stores score/band/counters but not `premiumPct`/`inspectionFrequency`; `withDerivedApiaryStanding` (`specialty-contracts.ts:174-183`) stores the full record.
+
+**Impact.** Two ways to get the same number; a stale persisted field is harmless today only because the sale ignores it.
+
+**Fix.** Either delete the field and always derive, or persist and document it as a display cache.
+
+## F-20-04 - Low - `honeyQualityMultiplier` does not exist; two grade-multiplier tables agree by value only
+
+**Evidence.** Grep over `src/farmbench/**` finds no `honeyQualityMultiplier`. `apiary-quality.ts#honeyGrade:164-169` has a local `multipliers` table; `grade-discounts.ts#GRADE_DISCOUNTS` is the canonical table used at sale (`registry-livestock-sales.ts:1587` through `productGrade`). Values currently match (A 1, B 0.9, C 0.72, processing 0.4).
+
+**Impact.** No price error today; a future edit to either table silently splits the booked value from the sale price.
+
+**Fix.** Make `honeyGrade` read `GRADE_DISCOUNTS` (or `GRADE_MULTIPLIERS`) instead of a local table.
+
+## F-20-05 - Low - Observation shows the lead hive's honey grade, settlement uses the worst
+
+**Evidence.** `observe-views.ts:1270-1282` grades `state.apiary[0]`; `registry-livestock-sales.ts#honeyStateGrade:226-241` takes `worstGrade` over every apiary entry (and a declared grade may only lower it).
+
+**Impact.** The displayed grade can be better than the grade that will settle, so the agent may commit a lot expecting a higher price.
+
+**Fix.** Use `worstGrade` over all entries in the observation, as the sale does.

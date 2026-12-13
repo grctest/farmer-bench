@@ -1,43 +1,66 @@
-# Nitrogen-MRTN steward farmer audit
+# Nitrogen-MRTN steward - agentic readiness audit (re-run)
 
-Narrow strategy: nitrogen-efficiency specialist (MRTN corn rates, legume/soybean credits, fall-anhydrous timing, uptake-shaped demand, harvest export accounting). Source-only audit; runtime not re-probed.
+Source-only audit of the narrow fertility-math persona (MRTN corn rates, legume,
+nitrate and manure credits, fall-anhydrous and wet-spring timing, uptake-shaped
+demand, harvest export) against current source. No runtime probe was run.
 
-## Fixed evidence setup
+## Fixed setup
 
-| Field | Value |
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` ("One scripted farm year",
+  `src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed** (no public-dispatcher probe authorized)
+
+## Verdict
+
+**Partially functional.** Technical support and economics are reported
+separately.
+
+- **Technical support:** the public read/order surface exists and is wired:
+  `get_corn_mrtn_n_rate_band` and `get_soybean_nitrogen_guidance` are
+  registered (`src/farmbench/tools/registry/observe.ts:686,1566`), the MRTN band
+  and credited-rate builder are shared by the readout and `fertilise_field`
+  (`src/farmbench/engine/nutrient-recommendations.ts#authoritativeCreditedNRecommendation`),
+  fall-anhydrous gating and split-N efficacy reach persisted work orders, and
+  beta uptake shapes have live agronomy callers. Gaps: the fall-adjusted rate is
+  unreachable and `fallPlan` is an accepted-but-ignored schema key; the
+  wet-spring retention inputs (inhibitor flag, spring rainfall) are
+  caller-trusted; urea loss is bypassed when `incorporation_planned` is omitted;
+  the nitrate credit differs between the readout and the builder; cover-crop and
+  cereal-rye credits cannot be reached from any tool; and several published
+  credit-band constants have no consumer.
+- **Economic viability:** **not established**. Right-rate/right-time economics
+  cannot be concluded from source, and no fixed-seed 365-day run exists in this
+  re-run. Source can show the reward/penalty channels (burn, retention,
+  leaching, harvest export, NAV) but not that the persona is profitable.
+
+## Documents
+
+| Document | Covers |
 |---|---|
-| seed | 42 |
-| rulesetId | current repo ruleset |
-| opening scenario | standard diversified farm |
-| horizon | 365 days |
-| runtime | not re-probed |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
+| [stage-2-guidance.md](stage-2-guidance.md) | MRTN / soybean guidance |
+| [stage-3-application.md](stage-3-application.md) | Soil test, inputs, fertilise, lime |
+| [stage-4-timing.md](stage-4-timing.md) | Fall anhydrous, wet spring, split-N, cutoffs |
+| [stage-5-uptake-export.md](stage-5-uptake-export.md) | Uptake, quality, harvest export |
+| [stage-6-manure-overlap.md](stage-6-manure-overlap.md) | Manure credit and reachability |
+| [stage-7-profit.md](stage-7-profit.md) | Reward/penalty channels, NAV, repeat |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, fixes, regressions |
+| [verification.md](verification.md) | Verified/not verified, queries, limits |
 
-## Overall verdict
+## Evidence labels
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. Every
+claim in these documents is `source-verified` unless stated otherwise; no
+runtime probes were run.
 
-- Technical support: the nutrient tech tree is exposed and wired in source. `get_corn_mrtn_n_rate_band` is a real provider-visible entry (`src/farmbench/tools/registry/observe.ts:686`), `cornMRTNNitrogenBand` is called by its handler (`:715`), the read tool and the fertilizer work-order builder share `authoritativeCreditedNRecommendation` (`observe.ts:787`, `registry-work-orders.ts:1484`), `nitrateCreditDecay` is called by the builder (`registry-work-orders.ts:1457`), and beta uptake shapes feed crop nutrient draw (`crop-nutrients.ts:201`). The prior lead V29-04 (MRTN unreachable / final credited rate not surfaced) is **not reproducible** in current source: the tool is reachable and the shared credited rate is returned (`observe.ts:840-841`). The enhancement pass keeps that invalidation but records a narrower read/write divergence in the nitrate input (NEW-01) and two dead credit-band constants (NEW-02).
-- Economic viability: **Not verifiable** without a fixed-seed run.
+## Severity counts
 
-### Enhancement pass
-
-| Disposition | Count |
+| Severity | Count |
 |---|---|
-| Confirmed | 2 (P29-01, `nitrateCreditDecay` wired) |
-| Corrected | 1 (credit-band constants) |
-| Invalidated | 1 (V29-04 as stated) |
-| New | 2 (NEW-01 Medium, NEW-02 Low) |
-
-## Index
-
-| Stage | Doc | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (source) |
-| 2 Guidance | [stage-2-guidance.md](stage-2-guidance.md) | Fully functional (source) |
-| 3 Application | [stage-3-application.md](stage-3-application.md) | Fully functional (source) |
-| 4 Timing | [stage-4-timing.md](stage-4-timing.md) | Fully functional (source) |
-| 5 Uptake and export | [stage-5-uptake-export.md](stage-5-uptake-export.md) | Partially functional (source) |
-| 6 Manure overlap | [stage-6-manure-overlap.md](stage-6-manure-overlap.md) | Partially functional (source) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (economic) |
-
-Counts: Critical 0, High 0, Medium 1 (NEW-01), Low 2 (P29-01, NEW-02). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| Critical | 0 |
+| High | 1 |
+| Medium | 5 |
+| Low | 4 |

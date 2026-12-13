@@ -1,50 +1,40 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Does a fixed-seed 365-day year reward synchronising sensitive stages with light
-and thermal time through yield, or is day length cosmetic?
+Does a fixed-seed 365-day year reward synchronising sensitive stages with light and
+thermal time through yield, or is day length cosmetic?
 
-## What is supposed to happen
+**Status: not closable in-year for the light-sensitive crop; day-neutral crops are paced
+by temperature only.**
 
-A light-paced operation should be able to plant so that flowering lands in a
-favourable light/thermal window and see that choice in harvested yield and
-revenue.
+## Source trace
 
-## What the code does
-
-- Development feeds `yieldPotential` indirectly: GDD sets stage, stage gates
-  stresses, stresses fold into `dailyQualityProduct`, and
-  `biologicalYield(potential, dailyQualityProduct)` sets the lot
-  (`src/farmbench/engine/yield.ts`).
-- Planting-date yield penalties are `timing-curves.ts#calibratedPlantingYieldFactor`.
-- Revenue settles at the engine quote (`markets.ts#spotQuoteForLot`).
+- Yield: harvest uses `yieldPotentialPerAcre x cumulativeQuality`
+  (`lat.md/crops.md#Yield and harvest`); `cumulativeQuality` includes the thermal and
+  stage-driven channels from `phenology.ts#dailyQualityProduct`.
+- Timing losses: `src/farmbench/engine/timing-curves.ts#floweringHeatFactor`,
+  `#frostKillFactor`, `#shatterLossFactor`, `#calibratedPlantingYieldFactor` price
+  planting and stage timing.
+- Cost: planting, field work and harvest orders post ledger entries; a stand that never
+  matures never returns a harvest lot.
+- Season driver: `farmbench run --driver scripted_farm_year` with the published
+  `docs/reference/scripted-year-baseline.json`. Not run here.
 
 ## What works
 
-- Because stage gates heat/Ky/pest, solar/vernalization changes do propagate to
-  yield in principle.
-- Planting-date penalties give an immediate, readable cost to a bad sowing date.
+- Where a crop matures in-year (spring-planted day-neutral crops), stage timing changes
+  quality and yield, so a better calendar should pay.
+- For day-neutral crops, however, solar radiation does not enter GDD (L-2), so the
+  "light" half of the edge reduces to temperature and day length is not used at all.
 
-## Gaps for an AI agent
+## What cannot be claimed here
 
-- **Inherited Critical: a light-sensitive crop cannot mature in-year on seed 1,
-  and no light-driven counterfactual exists.** If a stand's `gddTarget` exceeds
-  the season's accrued GDD (or vernalization never completes), it stays
-  vegetative/grain_fill through day 365 and is harvested immature, so there is
-  no profitable "light-paced" year to reward. This audit could not run seed 1 to
-  confirm the exact crop, but the mechanism (vernalization hold + fixed stage
-  ladder + finite 365-day GDD) is present in
-  `phenology.ts#stageForStandGdd` and `agronomy.ts#quarterlyCropGdd`
-  (finding S-01).
-- There is no A/B harness that runs the same seed with and without solar or
-  photoperiod gating, so the agent cannot attribute a profit difference to the
-  light edge.
-- Profitability is dominated by the other quality channels; with nutrient/water
-  stress already near zero, the marginal value of optimal stage timing is small
-  and invisible.
+- The winter-wheat cycle cannot complete in 365 days (L-1): plant in fall, harvest next
+  July. An agent following the light-paced persona with winter wheat ends the year with
+  an immature stand, sunk cost and no revenue.
+- No measured profit delta between light-aware and light-blind play exists; the
+  scripted driver is a regression driver, not an AI evaluation, and no runtime probe is
+  allowed in this rerun.
 
-## Fix direction
+## Verdict
 
-- Add a light-driven counterfactual run (solar/vernalization disabled) to the
-  verification harness and compare harvested yield on the same seed.
-- Publish a per-channel quality breakdown so the agent can see how much of the
-  loss is light/thermal vs other stress.
+The thermal half of the edge is real for in-year crops. The light half cannot be monetized until L-1 and L-2 are fixed.

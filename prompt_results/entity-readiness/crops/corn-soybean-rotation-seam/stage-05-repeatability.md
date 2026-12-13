@@ -1,40 +1,28 @@
-# Stage 5 – Repeatability
+# Stage 5 - Repeatability
 
-**Stage question:** Does corn→soy→corn repeat twice, with missing or out-of-order history failing non-destructively and invariants holding at every hand-off?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass – idempotent writers | source-verified |
-| Effective | Pass – bounded history, no dup rows | source-verified |
-| Observable & recoverable | Pass – rejection is non-destructive | source-verified |
-| Settled & durable | Pass – invariants module present | source-verified |
-| Repeatable & economical | **Technical pass; economic unproven** | SV / not re-probed |
+Verdict: **Not established** for a full replay; the source supports non-destructive failure and stable invariants.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Bounded 4-row history | `field-history.ts:23-40` | SV | repeat-safe |
-| Once-per-year guard | `field-history.ts:43,82,444` | SV | no dup |
-| Missing history is neutral | `yearsSinceHistoryCrop` returns null (`field-history.ts:100-118`) | SV | intervalPenalty 0 |
-| Out-of-order / consecutive handled | `rotationAcceptance` consecutive scan (`field-history.ts:160-200`) | SV | penalty, not crash |
-| Strict rejection non-destructive | `registry-work-order-planting.ts:1420-1442` | SV | returns state |
-| Invariants | `state/invariants.ts:117` (`assertStateInvariants`) | SV | live |
-| Ledger posts once | `ledger.ts:147` (`postLedgerEntry`) | SV | live |
+| Claim | Evidence class | Exact source |
+|---|---|---|
+| History is bounded to four seasons, so a corn-soy-corn-soy sequence survives intact | source-verified | `src/farmbench/engine/field-history.ts:48`; invariant cap `src/farmbench/engine/state/invariants-extra.ts:2147-2154` |
+| Missing history is tolerated: `yearsSince` is null and no penalty is applied | source-verified | `field-history.ts:120-132`, `:186-196` |
+| Out-of-order/duplicate years are impossible in persisted state | source-verified | `invariants-extra.ts:2150-2170` (sorted, unique years) |
+| Strict rotation failure is non-destructive | source-verified | `registry-work-order-planting.ts:1457-1480` returns a code without mutation |
+| The continuous-corn ladder saturates at four-plus years | source-verified | `yield.ts:341-355` |
+| A second corn-to-soybean cycle re-runs the same helpers | source-verified | same symbols, history-driven |
+| A fixed-seed 365-day double-cycle run reaches terminal state | **not established** | no run executed |
 
-## Trace
+## Complete trace
 
-Year 1 corn harvest → history [corn] → year 2 soybean plant/harvest → history [corn, soybean] + 40 lb N → year 3 corn plant: `consecutiveCornSeasons` sees soybean break, factor 1.0; `refinedRotationQualityFactor` grants +2% legume credit → history [corn, soybean, corn] → repeat year 4 soybean within the 4-row window.
+- **Public tools**: planting and harvest workflows.
+- **Handler -> engine**: history and yield helpers as above.
+- **Scheduler/Night caller**: scheduler completes orders across years.
+- **Persisted state and invariants**: history rows and soil pools survive the year boundary by construction (`FieldState` is persisted); invariants re-run each tick.
+- **Observation/alert**: field readouts.
+- **Ledger/NAV settlement**: yield and legume credit flow into inventory value and future fertility.
 
-## Source-verified specifics
+## Notes
 
-- A missing history (`yearsSince === null`) yields no interval penalty and a neutral 1.0, so a first soybean year cannot crash.
-- History is capped at four rows, so a long sequence drops the oldest record but never corrupts the streak count (which only scans the tail).
-
-## Gaps
-
-- Two full corn→soy→corn cycles were **not** executed; durability across the year boundary and the economic outcome are unproven. No probe.
+A source-level replay (corn Y -> soybean Y+1 -> corn Y+2 -> soybean Y+3) keeps four rows; after that the oldest row drops but the last four still describe the rotation. The continuous-corn count can only overcount if the current year row already exists when yield is read; source order shows it does not. No runtime replay was performed.

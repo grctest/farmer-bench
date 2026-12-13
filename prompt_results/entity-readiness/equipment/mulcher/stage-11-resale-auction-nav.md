@@ -1,34 +1,29 @@
-# Stage 11 — Resale, auction and NAV
+# Stage 11: Resale, auction and NAV
 
-**Question:** Do resale and auction consume persisted condition/hours, apply fees, and does scoring count the asset or proceeds once?
+Verdict: **Functional**, with the used-basis caveat.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass — sale/auction price from the hours-aware realistic basis; one display field is hours-blind | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Trace: `resaleValueAtCondition` (`src/farmbench/engine/machinery.ts:541`) →
+`realisticResaleValueCents` (`618`) → `scoreFarmRun` NAV
+(`src/farmbench/engine/scoring.ts:814-817`) → auction tools
+(`src/farmbench/tools/registry/machinery-auction.ts`) →
+`auctionRealisedGrossCents` (`2032`) → `auctionSettlement` (`2183`).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Resale from condition (display field) | `resaleValueAtCondition` `machinery.ts:488` | source-verified | **Condition only (display)** |
-| Private sale quote is hours-aware | `machineSaleQuoteCents` `machinery.ts:1773` -> `realisticResaleValueCents` `:565`; `sell_machine` `registry/machinery.ts:1495` | source-verified | Pass |
-| Realistic resale includes hours | `realisticResaleValueCents` `:565` | source-verified | Pass |
-| Auction fees/noise/floor/relist | `auctionRealisedGrossCents` `:1822`; constants `:1689-1705` | source-verified | Pass |
-| Scoring counts machines once | `scoring.ts:574` | source-verified | Pass |
-| Lease return has zero NAV | leased `resaleValueCents: 0` | source-verified | Pass |
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Prices from persisted condition and hours | `machinery.ts:541-553`; `src/farmbench/engine/transaction-friction.ts:127-142` | Condition once, then hours/age and haircut | source-verified |
+| 3% + 15,000¢ transport | `machinery.ts:1899-1901, 2183-2202` | Matches | source-verified |
+| 4%/yr, 0.4 floor, ±10% noise, 7,500¢ relist | `machinery.ts:1904-1915, 2065-2078`; `machinery-auction.ts:364` | Matches | source-verified |
+| Separate narrow helpers, each with a live caller | resale `resaleValueAtCondition`; repair `repairQuoteCents`; auction `auctionRealisedGrossCents` | Callers: NAV/sale, `repair_machine`, auction tools | source-verified |
+| Private sale, auction and relist share condition truth | `resaleValueAtCondition` / `realisticResaleValueCents` used by NAV and sale; auction gross takes book | Yes | source-verified |
+| Cash/inventory post once | `postLedgerEntry` (`src/farmbench/engine/ledger.ts`); once-keyed settlement | One posting | source-verified |
+| NAV counts asset or proceeds, never both | `sellMachine` removes the machine (`equipment-acquisition.ts:90`); proceeds hit cash | No double count | source-verified |
 
-## Trace
+## Findings
 
-Sale/auction tool → quote helpers → settlement → ledger → machine removed → `scoreFarmRun`.
-
-## Specifics and gaps
-
-- MULCHER-05 corrected (Medium -> Low): private resale does not ignore hours. `sell_machine` settles on `machineSaleQuoteCents` (`registry/machinery.ts:1495`) -> `realisticResaleValueCents` (`machinery.ts:1773-1778`, `:565`), which applies hours and age; only the informational `conditionAtResaleCents`/`conditionAppliedCents` fields use the hours-blind `resaleValueAtCondition` (`registry/machinery.ts:807`, `:1567`).
+- **USED-BASIS** (Medium): used cost 630,000¢ vs NAV
+  `1,200,000 × 0.58 = 696,000`; wear 0.4 + age 0.1 → ×0.5 = 348,000; ×0.75 =
+  **261,000¢** (loss ≈369,000¢). Fix: price used listings from the appraisal
+  basis. Positive: used NAV ≈ paid price minus a stated margin. Negative: no used
+  flip mint.

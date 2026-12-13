@@ -1,33 +1,45 @@
 # Stage 1 - Orientation
 
-Can the agent see option contracts, strikes and expiries through an exposed tool before trading?
+Can the agent see option contracts, strikes and expiries through an exposed
+tool before trading?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Contract read tool is registered | `get_option_contracts` `src/farmbench/tools/registry/quotes.ts:208-272` | source-verified | Pass |
-| Strikes and bounds are shown | `quotes.ts:227-257` | source-verified | Pass |
-| Expiry is shown | `expiryMonth`, `expiresDay` `quotes.ts:256-257` | source-verified | Pass |
-| Premium and margin bands are shown | `premiumPct`, `marginPct`, `catalogFloorCentsPerUnit`, `quotedPremiumCentsPerUnit` `quotes.ts:245-255` | source-verified | Pass |
-| Open positions are shown | `quotes.ts:264-267`; observation `src/farmbench/engine/observe-views.ts:923-950` | source-verified | Pass |
-| Enabling tool named | `enablingTool: 'open_option'` `quotes.ts:267` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Positions tool | `get_options` (`*`, read-only) reports positions with mark, intrinsic, maintenance and call | `src/farmbench/tools/registry/advanced-systems.ts:220-310` |
+| Open tool | `open_option` (`*`) with contractId, side, quantity, strike | `src/farmbench/tools/registry/advanced-systems.ts:845-1005` |
+| Settle tool | `settle_option` (`*`) | `src/farmbench/tools/registry/advanced-systems.ts:1142-1310` |
+| Contract catalog | expiry month/day, strike range, premium pct, margin pct | consumed at `advanced-systems.ts:862-866`, `src/farmbench/engine/options.ts:214-232` |
+| Listed series | resolved from the catalog expiry in the current crop year, rolled forward after it passes | `src/farmbench/engine/options.ts:214-232` |
+| Design intent | options opened, marked and settled through the public surface | `lat.md/enterprise-economics.md#Options and negotiation` |
 
 ## Trace
 
-- Public tool: `get_option_contracts` (`domain: markets`, phase `*`, read-only).
-- Availability: phase-only filter (`src/farmbench/tools/registry.ts:747-770`).
-- Handler: reads the option catalog from context; quotes only when a crop and live market exist.
-- Interaction: `open_option`/`settle_option` are registered in `advanced-systems.ts`.
+`get_options` exposes each position's strike, expiry, mark source and the
+maintenance percentage/call, and `open_option` reports the listed series plus
+the engine premium and days remaining. The agent can therefore inspect
+contracts, strikes and expiries before trading. The catalog's option table is
+read through the tool context.
 
 ## What works
 
-An agent can discover contracts, strikes, expiries, the catalog floor and the engine quote, then see its open positions.
+- Positions, strikes, expiries and calls are visible before a trade.
+- The listed expiry series is published and enforced.
 
-## What is broken
+## What is missing
 
-No orientation defect found. The read defaults `daysRemaining` to 30 and `strike` to the minimum when the agent omits them, which is a reasonable but implicit default worth echoing.
+- There is no option *quote board* (contracts with live premiums by strike)
+  before opening; the agent must open to learn the premium, though
+  `get_options` shows the catalog floor.
 
-## How to fix
+## Fix
 
-Echo the defaults used (`strikeCentsPerUnit`, `daysRemaining`) in each row so the shown quote is reproducible.
+Add a read-only `get_option_quotes` that prices each catalog contract at the
+current close and a range of strikes without opening a position.
+
+## Evidence class
+
+source-verified.

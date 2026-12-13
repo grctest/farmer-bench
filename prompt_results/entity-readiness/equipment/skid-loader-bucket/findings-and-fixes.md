@@ -1,89 +1,125 @@
-# Findings and fixes — skid loader bucket
+# Findings and fixes - skid loader bucket
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
-365 days. Runtime not re-probed.
+Fresh source audit. Severity: Critical (core-loop blocker, state corruption,
+harness crash or money mint), High (advertised capability dead, materially
+misleading, economically exploitable or major compliance gap), Medium (partial
+mechanic, hidden state or material friction), Low (localized drift).
+Finding ids are this run's; no prior report was used to establish status.
 
-## SLB-02 (Medium) Attachment is functionally redundant with the base loader
+## EQ-C1 - Critical - Construct condition gain is not priced by work performed; it is a value mint
 
-- Evidence class: source-verified.
-- Exact symbols: `ATTACHMENT_CONSTRUCT_SUITABILITY`
-  (`application-constraints.ts:1993-2000`), where `skid_loader` is suitable
-  for `['grade','dig','lift','carry']` and `skid_loader_bucket` for
-  `['dig','lift','carry']`.
-- Why it matters: the base loader can perform every construct sub-task the
-  bucket can, so the 150000¢ attachment cannot be shown to add capability.
-  Attachments are distinct rows but not economically distinct.
-- Exact fix: remove `skid_loader` from the suitability map (or restrict it to a
-  basic subset) so a construct order requires a configured attachment.
-- Positive regression: a `dig` order with only `skid_loader` bound is refused
-  with `WRONG_ATTACHMENT`; binding the bucket succeeds.
-- Negative regression: a `grade` order with the bucket is still refused, and a
-  `dig` order with the bucket still succeeds.
+- Evidence: `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+  accepts any `acres` in `(0, field.acres]` via `acresForZoneCreate`
+  (`src/farmbench/tools/registry-work-order-zones.ts:213`), while
+  `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`
+  grants the full `#CONSTRUCT_CONDITION_GAIN_PCT` (10) for any completed order
+  without reading acres, hours, machine or materials.
+  `src/farmbench/tools/registry/structures.ts#sell_structure` then cashes
+  `#structureSaleGrossCents` = `structureResaleValueAtCondition`.
+- Impact: a 0.1-acre construct order raises the opening barn from condition 70
+  to 80 and can be repeated to 100; the sale converts ~1,071,428c of derived
+  basis uplift for under a few hundred cents of fuel/wear. This is a
+  money mint across the bucket's construct loop.
+- Fix: in `applyStructureConstruction`, scale the gain by the completed work
+  fraction (e.g. `gain * min(1, order.acres / field.acres)` or a persisted
+  `completedHours` figure) and require a minimum machine-hours stamp; or charge
+  a materials cost proportional to the gain in `createOperationWorkOrder` so
+  the uplift is never free. Make `sell_structure` and NAV read the same
+  condition basis.
+- Regression (positive): a full-field construct order with a delivered loader
+  raises barn condition by 10 and posts the matching materials/operating cost.
+- Regression (negative): a 0.1-acre construct order cannot raise condition by
+  10, and a construct-then-sell sequence does not increase cash beyond the
+  posted cost.
 
-Re-verified: `application-constraints.ts:1996` still gives the bucket `['dig','lift','carry']` and `:1999` gives `skid_loader` all four; `machinery.ts:879` gates only when an attachment id is known, and activation falls back to the bound loader row (`machine-capability.ts:435`). (source-verified)
+## EQ-H1 - High - Loader suitability, overload and operator diagnostics are unreachable from work orders
 
-Collision note: same root cause as `skid-loader` SL-01 and `skid-loader-blade` BLF-02. The shared fix (remove the `skid_loader` key) must be applied once and regression-tested against all three attachments.
+- Evidence: `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
+  runs the loader gate only when `constructEffect?.subTask !== undefined`
+  (line 440). `WorkOrderEffectData.construct_structure.subTask`
+  (`src/farmbench/engine/scheduler/work-orders.ts:365`) has no writer in
+  `src/`; `CreateWorkOrderInput.actualLoadT` is persisted
+  (`work-orders.ts:652`) but no `createWorkOrder` caller supplies it. Only
+  `configure_machine` reads a caller `subTask`/`actualLoadT`.
+- Impact: a bucket can be dispatched for `grade`, an overloaded lift is never
+  refused, and `loaderTipHazardPct`/`loaderOperatorSafetyGate` diagnostics never
+  run for a construct order.
+- Fix: stamp `subTask` and `actualLoadT` into the construct effect in
+  `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` from
+  validated `start_work_order` args (reuse `CONSTRUCT_SUB_TASKS`), and pass
+  `actualLoadT` into `createWorkOrder`.
+- Regression (positive): a construct order with `subTask: 'grade'` bound to
+  `skid_loader_blade` activates and records `loaderDiagnostics`.
+- Regression (negative): the same order bound to `skid_loader_bucket` is
+  refused with `WRONG_ATTACHMENT` and `enablingTool: configure_machine`.
 
-## SLB-03 (Medium) Configure-before-bind friction
+## EQ-H2 - High - Construct capability is checked against the whole catalog, not the bound machine
 
-- Evidence class: historical (from the post-remediation notes; not re-probed).
-- Exact symbols: `configure_machine` (`machinery-configure.ts:37`) and the
-  activation gate (`machine-capability.ts:111`).
-- Why it matters: an agent that starts a construct order before configuring
-  the attachment is refused at activation; the round trip costs extra days.
-- Exact fix: allow `start_work_order` to carry the intended attachment and
-  auto-configure at activation, or refuse at start with an explicit
-  `configure_machine` next step.
-- Positive regression: start-with-attachment then activate succeeds.
-- Negative regression: activating without a configured attachment returns a
-  specific code naming `configure_machine`.
+- Evidence: `machineCapabilityVerdict` builds `fleetCaps` by looping every
+  catalog machine (`src/farmbench/engine/scheduler/machine-capability.ts`
+  lines ~365-375) and refuses only when the catalog lacks the operation. The
+  catalog always contains a loader, so `construct` always passes for any bound
+  machine (e.g. a tractor).
+- Impact: a machine with no construct capability can complete construct work
+  and claim the structure gain; the bucket is not actually required.
+- Fix: require `boundEquip?.capabilities` (or the bound attachment's) to
+  include `order.operation` before accepting, mirroring the `mountedOperation`
+  branch used for till/roll/weed.
+- Regression (positive): a loader with the bucket binds and runs a construct
+  order.
+- Regression (negative): a utility tractor with no construct-capable
+  implement is refused with `NO_CAPABLE_EQUIPMENT` and `configure_machine`.
 
-Needs-runtime (mechanism now source-verified, day cost not): `machine-capability.ts:380-418` refuses only when the construct order stamps `requiredAttachmentId` or `attachmentKind`, returning `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'`. Because the base loader passes the suitability gate without any attachment (SLB-02/SL-01), an order with no attachment requirement is not refused at all. The "costs extra days" part still needs a dispatcher probe; the original historical class is kept for it.
+## EQ-M1 - Medium - An unowned attachment label satisfies configuration and construct scoping
 
-## SLB-04 (Medium) Construction economics are not evidenced
+- Evidence: `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
+  stamps `attachmentId` from the catalog id without requiring a fleet record
+  (lines 139-176, 528-548). `machineCapabilityVerdict` resolves that stamp and
+  matches `requiredAttachmentId` even when `attachmentMachine` is undefined
+  (lines 374-389, 620-...). `resolveMachineBinding`
+  (`src/farmbench/tools/registry-work-order-activation.ts:1249`) does require an
+  owned record when `attachmentId` is explicitly passed.
+- Impact: an agent can plan and dispatch a bucket-scoped construct order with
+  only the base loader, and work-order capacity uses the bucket's 1.8 m width,
+  without buying or leasing the attachment.
+- Fix: in `configureMachineToolEntry`, only accept an attachment id that
+  resolves to an owned fleet record (or mark a yard-preview stamp that
+  `machineCapabilityVerdict`'s `requiredAttachmentId` branch ignores).
+- Regression (positive): owning the bucket then configuring it keeps working.
+- Regression (negative): configuring an unowned bucket followed by a
+  `requiredAttachmentId: skid_loader_bucket` order is refused with
+  `IMPLEMENT_INCOMPATIBLE` and `enablingTool: buy_machine`.
 
-- Evidence class: committed-artifact / arithmetic.
-- Exact symbols: catalog provenance `estimate/low`
-  (`equipment.json:462-465`); `applyStructureConstruction` uplift
-  (`infrastructure-assets.ts:1508`).
-- Why it matters: no calibrated construction value exists to compare against
-  the 150000¢ price, fuel, switch time and service. Profitability is unknown.
-- Exact fix: calibrate a per-sub-task construction value basis and add a
-  fixed-seed benchmark scenario.
-- Positive regression: a seeded year with the bucket shows positive net
-  construction value.
-- Negative regression: an idle bucket shows negative net value.
+## EQ-M2 - Medium - Loader attachments receive a phantom 70 L fuel tank
 
-Needs-runtime: the catalog provenance remains `estimate/low` (`equipment.json:462-465`) and `applyStructureConstruction` still returns the resale uplift (`infrastructure-assets.ts:1508`), but source alone cannot price the bucket's construction value. No fixed-seed run was executed, so economic viability stays not established rather than invalidated.
+- Evidence: `src/farmbench/tools/registry/machinery.ts#loaderFuelStamp` stamps
+  every `kind: loader` record with `defaultFuelCapacityL('loader')` = 70 L and
+  `winterDiesel: false` (`src/farmbench/engine/machinery.ts#defaultFuelCapacityL`),
+  although the catalog row has `fuel_capacity_l: null`.
+  `src/farmbench/engine/machinery-system.ts#createMachinerySystem` draws fuel
+  only when the record is the power unit, but computes cold-start risk for any
+  record with a tank.
+- Impact: an unpowered bucket can report cold-start risk and be refuelled; its
+  winter state is hidden, pseudo-engine state.
+- Fix: stamp a tank only when `equipment.fuel_capacity_l` is a positive number
+  (loader attachments then stay non-regime), or tag implement records
+  explicitly as non-fuel-regime.
+- Regression (positive): the base loader still starts in winter after refuel.
+- Regression (negative): `refuel` on the bucket is refused (`NO_FUEL_TANK`)
+  and the bucket never reports `coldStartRiskPct` from a fuel start.
 
-## SLB-01 (Low) Attachment has no fuel tank of its own
+## EQ-L1 - Low - Observation omits hours, service due and attachment state
 
-- Evidence class: source-verified.
-- Exact symbols: `equipment.json:451` and `:467`
-  (`fuel_l_per_hour: null`, `fuel_capacity_l: null`);
-  `defaultFuelCapacityL` (`machinery.ts:1448`).
-- Why it matters: fuel is debited from the loader power unit, not the
-  attachment. The prompt's "5 L/h from the loader's 70 L tank debited against
-  the correct machine" is true of the loader, not of the bucket row.
-- Exact fix: document the implement-burns-via-power-unit rule in the entity
-  doc, or give the bucket a tank if it is meant to be self-powered.
-- Positive regression: the loader's tank decreases on a bucket job.
-- Negative regression: the bucket row has no independent tank to drain.
-
-Re-verified: `equipment.json:451` (`fuel_l_per_hour: null`) and `:467` (`fuel_capacity_l: null`); `defaultFuelCapacityL` (`machinery.ts:1440-1455`) only supplies a tank when the catalog is silent for a bound machine, so the bucket contributes none and fuel settles on the power unit. (source-verified)
-
-## No High or Critical finding
-
-The catalog entry, construct gate, idempotent completion, wear, repair, sale
-and NAV are all live in current source.
-
-## Enhancement pass summary
-
-| ID | Disposition | Evidence |
-|----|-------------|----------|
-| SLB-02 | Confirmed (Medium); same root cause as SL-01 | `application-constraints.ts:1996,1999`; `machine-capability.ts:435` |
-| SLB-03 | Needs-runtime (mechanism source-verified) | `machine-capability.ts:380-418` |
-| SLB-04 | Needs-runtime (economic) | `equipment.json:462-465`; `infrastructure-assets.ts:1508` |
-| SLB-01 | Confirmed (Low) | `equipment.json:451,467`; `machinery.ts:1440-1455` |
-
-No new bucket-specific defect met the evidence standard. The SLB-02 fix collides with `skid-loader` SL-01 and `skid-loader-blade` BLF-02 and must be applied once.
+- Evidence: `src/farmbench/engine/observe-views.ts#projectInfrastructureView`
+  projects `machineId`, cold risk, laid-up, freezing, mud hours, condition,
+  grounded, available, lay-up structure, ready tick and `enablingTool` - but not
+  `engineHours`, `hoursUntilService`, `attachmentId` or `configure`. Service due
+  sets no enabling tool. `get_machinery_status` does publish all of them.
+- Impact: an agent reading only the observation misses service/attachment
+  prerequisites and the `schedule_maintenance` next step.
+- Fix: add those fields and `enablingTool: 'schedule_maintenance'` when
+  `machineServiceOverdue(machine)`.
+- Regression (positive): an overdue bucket shows `serviceDue: true` with
+  `schedule_maintenance` in the observation.
+- Regression (negative): a serviced bucket shows `serviceDue: false` and no
+  enabling tool.

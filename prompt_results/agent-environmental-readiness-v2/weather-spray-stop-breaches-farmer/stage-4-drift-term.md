@@ -1,31 +1,25 @@
-# Stage 4 — Drift term
+# Stage 4 - Drift term: does deposition physically cause violations?
 
-Does deposition physically cause violations? `applySprayTicketDriftTerm`, `driftDepositionFactor`.
+## What works (source-verified)
 
-## Evidence matrix
+- `driftDepositionFactor` is real geometry: it computes the bearing from source to target, tapers with cos^2 alignment to the wind direction, decays with distance (bounded by a max distance), scales with wind (`0.4 + 0.6 * min(1, windMs/12)`), and returns 0 inside the buffer
+  (`src/farmbench/engine/weather.ts#driftDepositionFactor`).
+- The spray completion path resolves the field's drift factor and uses it for efficacy and complaint odds (`src/farmbench/engine/crop-operations.ts`), the neighbour complaint path recomputes exposure per neighbour from geometry and seeds the complaint roll (`src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`), and the bee path uses the same deposition for pollinator exposure (`src/farmbench/engine/bees.ts`).
+- Ticket precision adjusts complaint probability: complete + read-back halves it, specified quarters it, vague tickets add rework hours (`src/farmbench/engine/spray-ticket-terms.ts#applySprayTicketDriftTerm`, `#sprayTicketDriftMultiplier`).
+- `sprayDriftDecision` is the single hold/proceed authority shared with the community path (`src/farmbench/engine/application-constraints.ts#sprayDriftDecision`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Partial | multiplier is used; wrapper is not |
-| Reachable | Yes | `driftDepositionFactor` has four live callers |
-| Executed | Yes | geometry computed on completed spray |
-| Effective | Yes | scales drift-complaint odds and bee exposure |
-| Observable | Partial | not previewed before booking |
-| Settled | Yes | complaint → standing → terms |
-| Repeatable | Yes | seeded exposure roll |
+## What is broken or missing
 
-## Trace
+- The drift geometry uses the seeded spray-pass geometry, so the deposition is deterministic per order/field/day but not tied to the same weather record as the stop check (both derive from seed and day, but through different helpers).
+- The complaint `magnitude` passed to `recordDriftComplaint` is its own `sprayComplaintMagnitude`, separate from the deposition factor, so the priced complaint and the physical exposure are not one number.
+- A drift complaint is filed only if the neighbour is drift-exposed and the seeded roll hits; there is no observation of the per-neighbour exposure before spraying.
 
-- Tool/schema: ticket fields `mapRef`, `bufferM`, `stopRule`, `rateCardId`, `readBack` (`src/farmbench/engine/spray-ticket-terms.ts:35`).
-- Handler: `sprayTicketDriftMultiplier` (`:169`) returns 0.5 for a complete read-back ticket, 0.75 for a specified ticket, the vague-hours multiplier for a vague one, else 1. `applySprayTicketDriftTerm` (`:188`) wraps it with range validation but **has no live caller**. Deposition is `driftDepositionFactor` (`src/farmbench/engine/weather.ts:1586`): zero when the target is inside the buffer or upwind beyond 60°, else directional × distance decay × wind push.
-- Engine mutation: the multiplier is applied at `src/farmbench/engine/crop-operations.ts:1163` and passed into both `priceSprayStopBreach` and `applySprayDriftComplaints`.
-- Scheduler/Night caller: spray completion; drift complaints route through `applySprayDriftComplaints` (`src/farmbench/engine/crop-interventions.ts:342`).
-- Persisted state/invariants: drift complaint chain on the neighbour (`DriftComplaintChain`, `src/farmbench/engine/community.ts:805`).
-- Observation/alert: `SPRAY_DRIFT_COMPLAINT` notices; field views expose drift risk via `observe-views.ts:625`.
-- Ledger/NAV: indirect through standing/terms; no direct drift ledger line.
-- Source symbols: `src/farmbench/engine/spray-ticket-terms.ts:169`, `:188`; `src/farmbench/engine/weather.ts:1586`; `src/farmbench/engine/crop-interventions.ts:287`, `:342`.
-- Evidence class: `source-verified`.
+## How to fix
 
-## Notes
+1. Use one weather/geometry record for stop checks and drift deposition.
+2. Derive the complaint magnitude from the deposition factor so the price matches the physics.
+3. Publish a pre-spray per-neighbour drift preview with the buffer and wind.
 
-`driftDepositionFactor` is genuinely physical: it consumes source/target geometry, wind direction and label buffer, and is shared by crop spray, bees and observation. The ticket multiplier is a coarse three-band discount on complaint odds rather than a continuous function of how well the ticket was written. `applySprayTicketDriftTerm` is dead (Low, FB53-L1).
+## Note
+
+The drift mechanism is real (source-verified); this stage's gap is consistency, not absence.

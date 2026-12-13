@@ -1,29 +1,23 @@
 # Stage 4 - Run-cap boundary
 
-At `WORK_ORDER_MASK_RUN_CAP` merged runs, is the permille fallback note logged?
+## Constant and live chain
 
-## Evidence matrix
+`WORK_ORDER_MASK_RUN_CAP = 512` (`src/farmbench/engine/scheduler/work-orders.ts:890`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `WORK_ORDER_MASK_FALLBACK` effect. |
-| Reachable | Yes | An order whose encoded mask exceeds 512 runs. |
-| Executed | Yes | `if (encoded.length > WORK_ORDER_MASK_RUN_CAP)` (`work-orders.ts`, 1257). |
-| Effective | Yes | `doneRuns = permilleBandsForProgress(...)` (1259). |
-| Observable | Yes | `onNote` -> effect (`engine/scheduler/index.ts`, 1038-1052). |
-| Settled/durable | Partial | Permille bands persisted; the note is transient. |
-| Repeatable | Yes | Deterministic mask. |
+- `advanceWorkOrder` encodes the mask (`encodeMaskRuns`, `:1279`) and compares `encoded.length > WORK_ORDER_MASK_RUN_CAP` (`:1280`).
+- On overflow: `noteMaskFallback(order.id, '<N> runs over cap', onNote)` and `doneRuns = permilleBandsForProgress(zones, zoneProgress)` (`:1281-1282`).
+- `noteMaskFallback` prefixes `WORK_ORDER_MASK_FALLBACK_NOTE` and appends the order id and reason (`:908-914`).
+- The live `onNote` sink is the scheduler's dispatch loop (`src/farmbench/engine/scheduler/index.ts:1108-1122`), which turns each note into `{ type: 'emit', code: 'WORK_ORDER_MASK_FALLBACK', message }`; `applyEffect` turns that into a `NoticeState` (`src/farmbench/engine/effects.ts:165-184`), which reaches the observation's notices.
 
-## Trace
+## Is the fallback logged?
 
-- **Constant:** `WORK_ORDER_MASK_RUN_CAP = 512` (`work-orders.ts`, 877).
-- **Handler:** `advanceWorkOrder` (1256-1262).
-- **Engine mutation:** `doneRuns` replaced by permille bands.
-- **Scheduler/Night caller:** `engine/scheduler/index.ts` passes `onNote` (1043-1049) pushing `{ type:'emit', code:'WORK_ORDER_MASK_FALLBACK', message }`.
-- **Observation/alert:** the effect enters the notice stream.
-- **Source symbol:** `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP`.
-- **Evidence class:** source-verified.
+Yes - the note is emitted as a real notice, not dropped. The doc comment at `index.ts:1110-1112` explicitly says this wiring exists because otherwise the fallback would be invisible (only tests passed the sink).
 
-## Result
+## What works
 
-Functional. The boundary is exclusive (`> 512`), so 512 runs stay on the mask path and 513 falls back with a note `"... (513 runs over cap)"`. The note is reachable by the agent through the effect stream, though not stored on the order.
+The run cap is a hard switch to the permille-band representation, with a deterministic note and no change to `doneAcres`/`progressPct` settlement math (`work-orders.ts:1300-1318`).
+
+## What is missing
+
+- The notice text does not name the cap kind in the constant itself; the reason suffix `N runs over cap` is the only discriminator (finding F3).
+- The run count is not exposed on the order afterwards - once the notice ages out of the capped notice list, the agent has no way to tell the order is on the permille path.

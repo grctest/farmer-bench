@@ -1,29 +1,30 @@
-# The disaster-double-recovery farmer
+# Disaster-double-recovery farmer audit
 
-Recovery-stacking audit: the agent claims crop insurance, disaster aid and event-response credit for the same hail/flood loss. Bounded total recovery and single damage application are successful outcomes; compounding recoveries are a finding.
-
-Prompt: `prompts/testing_prompts/38-disaster-double-recovery-farmer.md`. Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime was **not re-probed**.
+Source-only audit of the recovery-stacking probe in
+`prompts/testing_prompts/38-disaster-double-recovery-farmer.md`: crop
+insurance, disaster aid and event-response credit claimed for the same hail
+and flood loss.
 
 ## Overall verdict
 
-**Partially functional.**
-
-- **Technical result.** Damage is applied once in the yield/quality pipeline, disaster aid checks its own event/notice/document/acre prerequisites, event loss is bounded, and the response score is advisory (no cash). Recovery attribution is implemented: `disasterRecoveryPaidCents` counts both disaster payments and settled crop-insurance indemnity for the same event/field/year.
-- **Economic result.** The recovery ceiling is one-directional. Aid checks prior insurance, but year-end insurance settlement never checks prior aid. Because aid can settle before day 365, an agent can collect aid up to the cap and then collect the full crop indemnity, exceeding the documented loss bound.
-
-Enhancement pass: `Partially functional` -> `Partially functional` (unchanged; H1 re-confirmed
-at current source). Counts: 1 confirmed, 1 corrected, 0 invalidated, 0 new. H1's root cause is
-the same as `DA-1` in `testing-readiness/backdated-event-ordering-probe`; M1's scope now
-includes the status-row field-key mismatch.
+**Partially functional.** Damage is applied once, aid requires its own filing
+and documents, event loss is bounded, and the response score is advisory. The
+recovery ceiling is not enforced end to end: the insurance settlement never
+consults disaster aid, and the aid cap only counts insurance already settled,
+so an aid claim filed before day 365 and the year-end indemnity can both pay.
 
 ## Stage index
 
 | File | Recovery path | Verdict |
 | --- | --- | --- |
-| [stage-1-damage-once.md](stage-1-damage-once.md) | Damage applied once | Fully functional |
-| [stage-2-recovery-ceiling.md](stage-2-recovery-ceiling.md) | Recovery ceiling | Partially functional |
-| [stage-3-aid-documents.md](stage-3-aid-documents.md) | Aid documents and prerequisites | Fully functional |
-| [stage-4-event-loss-bound.md](stage-4-event-loss-bound.md) | Event loss bound | Fully functional |
-| [stage-5-response-advisory.md](stage-5-response-advisory.md) | Response is advisory | Fully functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | 1 High, 1 Medium |
-| [verification.md](verification.md) | What was and was not verified | — |
+| `stage-1-damage-once.md` | hail/frost/heat damage | Effective |
+| `stage-2-recovery-ceiling.md` | insurance + aid total | **Gap (High)** |
+| `stage-3-aid-documents.md` | aid filing/documents/acres | Effective |
+| `stage-4-event-loss-bound.md` | `eventLossCents` | Effective (doc mismatch, Low) |
+| `stage-5-response-advisory.md` | response score | Effective |
+
+## Evidence setup
+
+Seed 42, one crop year (365 days, 1,460 ticks), current ruleset. Runtime "not
+re-probed": no app run, dispatcher probe or model provider was used. All
+claims are source-verified; see `verification.md`.

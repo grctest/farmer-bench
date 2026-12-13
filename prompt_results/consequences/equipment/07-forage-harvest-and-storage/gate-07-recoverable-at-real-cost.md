@@ -1,13 +1,31 @@
 # Gate 7 — Recoverable at real cost
 
-Verdict: **Partial**.
+**Gate verdict: PARTIAL.** Rake/re-bale, move storage, test, repair and custom hire are reachable; wet-bale drying, dust cleanup and fouling cleanout are not.
 
-| Recovery | Reachable | Cost | Symbol | Evidence |
+## Recovery comparison (source-verified)
+
+| Recovery | Tool | Cost | Bounded effect | Once guard |
 |---|---|---|---|---|
-| Re-bale / move storage | yes | forage costs | `baleForage` (`src/farmbench/engine/forage.ts:1282`) | source-verified |
-| Test | yes | `FORAGE_TEST_COST_CENTS` | `testForageLot` (`:1329`) | source-verified |
-| Sell/feed | yes | market | `sell_forage`/feed path | source-verified (referenced in notice) |
-| Repair machine | yes | repair quote | `repair_machine` (`tools/registry/machinery-repair.ts:47`) | source-verified |
-| Clean dust (combustion structures) | **no live caller** | cleanup constant | `cleanStorageStructure` (`engine/infrastructure-assets.ts:2103`) | source-verified |
+| Re-rake | `manage_forage` rake | order hours | +2 quality | per order |
+| Re-bale | `manage_forage` bale | storage cost per kg | lot minted | lot sequence |
+| Move storage | `manage_forage` move | destination cost | re-homes lot | capacity gate |
+| Lab test | `manage_forage` test | 4,500c | RFV revaluation (0.6..1.2) | pending-test record |
+| Sell | `sell_forage` | none | removes lot | sale posting |
+| Supplemental feed | `manage_forage` budget + Night closure | purchased hay/silage | covers shortfall | notice id per year |
+| Repair | `repair_machine` | quote | bounded gain | once-key |
+| Custom hire | `hire_contractor` | pool rate | parallel capacity | booking window |
+| Lay-up | `lay_up_machine` | 8,500c | protects from cold | year stamp |
+| Dry wet bales | **no action** | n/a | n/a | n/a |
+| Clean structure | **no action** | n/a | n/a | n/a |
+| Clean implement | **no action** | n/a | n/a | n/a |
 
-The dead `cleanStorageStructure` means the N8 recovery ("cleanup cost and isolation post once") cannot be exercised by an agent; this is finding F1.
+## Bypass check
+
+- Caller grade/moisture labels are ignored: bale pricing reads the windrow and lot state; `sell_forage` reads the persisted lot and RFV.
+- A wet bale cannot be relabeled dry to pass the sale block.
+- A bale block requeues the order and reverses its posted costs, so a failed bale cannot book a phantom lot.
+- Testing is once per pending record; a replay of the Night result does not double-revalue.
+
+## Evidence
+
+Source-verified; integer kg/cents.

@@ -1,42 +1,20 @@
-# Stage 3 - Best and worst field conditions
+# Stage 3 - Best and worst field conditions (trafficability, mud, frost, wear, fuel)
 
-## Stage question
+**Verdict: Fully functional** (source-verified; one Low documentation drift).
 
-Under mud/frozen/forced conditions, does `applyMachineWear` apply the multipliers per truck, does `machineGrounded` stop travel, and is fuel debited from distance at 0.35 L/km against each tank (so two trucks double the fuel line)?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Wear `min(5, hours x wearFactor x 0.1 x weatherMultiplier x (1 + overload))` | `src/farmbench/engine/machinery.ts#applyMachineWear` | source-verified |
+| Mud x2.5 (water >= 0.85), frozen x1.6 (< 2 C), forced x1.5 | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | source-verified |
+| Cold wear factor | `src/farmbench/engine/machinery-system.ts` (`freezing ? COLD_WEAR_MULTIPLIER : 0.5`); `#COLD_WEAR_MULTIPLIER` = 4 | source-verified |
+| Grounding | `src/farmbench/engine/machinery.ts#machineGrounded`, `#GROUNDED_CONDITION` (40) | source-verified |
+| Distance fuel 0.35 L/km for this unit | `src/farmbench/engine/machinery-system.ts#roadHaulBurnL` (per machine `equipmentId`) | source-verified |
+| Tank draw and stall | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Weather from route seam. |
-| Reachable | Pass | source-verified | Trafficability disclosed. |
-| Executed | Pass | source-verified | Night pass runs per machine. |
-| Effective | Pass | source-verified | Each truck's condition and tank change independently. |
-| Observable & recoverable | Pass | source-verified | Notices per machine. |
-| Settled & durable | Pass | source-verified | Persisted per machine. |
-| Repeatable & economical | Pass (technical) | source-verified | Deterministic per machine id. |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Wear formula per machine | `src/farmbench/engine/machinery.ts:276-306` | source-verified | Confirmed |
-| Mud/frozen/forced | `machinery.ts:173-216` | source-verified | Confirmed |
-| Cold multiplier 4 | `machinery.ts:181`; `machinery-system.ts:449-451` | source-verified | Confirmed (prompt says 2) |
-| Distance fuel per machine | `machinery-system.ts:800-835` | source-verified | Wired |
-| 300 L tank | `equipment.json:301` | committed-artifact | Confirmed |
-
-## Full trace
-
-- Engine mutation: the Night `map` runs for every machine, so each truck draws its own tank and accrues its own wear.
-- Observation: per-machine notices.
-- Ledger/NAV: fuel posting per order.
-
-## Source-verified specifics
-
-- Two trucks each burn their own 0.35 L/km line, so the fuel cost genuinely doubles with tonnage (subject to the one-way gap).
-
-## Gaps
-
-- **S2-F02 (Medium)**: one-way distance per load.
-- **S2-F05 (Low)**: cold multiplier 4; no 6-exposure cap.
+- Each truck is worn, fuelled and grounded from its own `MachineState`; two trucks therefore double the fuel line only when both actually run (the prompt's "double the fuel line, not just the tonnage" is structurally true).
+- **S25-F04 (Low)**: cold wear factor is 4 in source, not the prompt's 2.
+- No weather scenario was probed at runtime.

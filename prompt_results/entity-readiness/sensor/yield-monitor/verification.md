@@ -1,73 +1,59 @@
-# Verification - `yield_monitor`
+# Verification
 
-## Fixed setup
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
-- Seed: 42
-- Ruleset: current (`src/farmbench` as checked out)
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed**. No dispatcher probe, `bun test`, full check chain, model provider or
-  lat CLI was run (the brief forbids them without authorisation; `rg` and the lat CLI are not
-  installed in this environment).
+## Fixed evidence setup
 
-## What was verified (source-verified)
+- Seed: 42. Ruleset: current/standard. Opening scenario: default `buildOpeningState`
+  (`src/farmbench/engine/scenario.ts`). Horizon: 365 days.
+- Recorded for a future authorized probe; no claim here depends on a runtime result.
 
-- Catalog identity and price authority: `SENSOR_CATALOG` (info-sensors.ts:34-95),
-  `sensorDefinition` (:108-114), `buy_sensor` (info-economy.ts:279-406).
-- Install/binding and duplicate guard: `createInstalledSensor` (info-sensors.ts:129-153),
-  `sensorAppliesToField` (:117-126), `duplicateActiveSensor` (:171-182), call sites
-  info-economy.ts:304-374.
-- Noise authority: `sensorNoiseMultiplier` (info-sensors.ts:185-202), `sensorKindsForFocus`
-  (:205-216), `scoutingSensorMultiplier` (:219-231); call sites field-work.ts:830,
-  info-economy.ts:642-651, :944-955; plot error strip-trials.ts:464.
-- Settlement/NAV: `payCash` (info-common.ts:55-81), `toSensorState` (info-records.ts:28-51),
-  `sensorResidualCents` (info-sensors.ts:254-266), `sensorCapitalCents` (scoring.ts:231-239).
-- Invariants: `assertSensors` (invariants-sensing-marketing-water.ts:71, :84-...).
-- Schema surface: `TOOL_ARG_ALIASES` (registry-types.ts:287-356), fallback keys for
-  `buy_sensor`/`get_sensors`/`run_strip_trial`/`get_trial_results` (input-schema-fallbacks.json),
-  dispatch validation (runner/tool-validation.ts:106-160).
+## Evidence classes used
 
-## What could not be verified
-
-- Actual per-pass yield improvement and payback - requires a fixed-seed run (not authorised).
-- Dispatcher runtime success of any path - source can prove wiring, not execution.
-- Whether an aged sensor is ever removed - no code path exists (finding YM-01/YM-02).
-
-## Queries used
-
-`grep` for: `buy_sensor|get_sensors|subscribe|get_subscriptions`,
-`sensorResidualCents|duplicateActiveSensor|createInstalledSensor`,
-`state.sensors`, `activeSensors|pruneExpiredSensors`, `publishedSensorNoiseMultiplier`,
-`stripTrialEstimate|stripTrialVarietyDecision`, plus `read` of the named files.
-(`rg` unavailable; the repository `grep` tool was used instead.)
-
-## Evidence-class summary
-
-| Class | Use |
-| --- | --- |
-| source-verified | all matrix rows and all findings |
-| committed-artifact | none relied on |
+| Class | Use here |
+|---|---|
+| source-verified | every finding, trace and line reference |
+| committed-artifact | none relied on; the previous run in this folder was replaced |
 | runtime-probed | none |
-| historical | prompt "current implementation notes" caveat that `duplicateActiveSensor` has no live caller - contradicted by info-economy.ts:329-342 |
+| historical | the prompt's "resolved" list, re-checked |
 
-## Enhancement pass
+## Prompt caveat re-check
 
-Re-verified against the current tree (source-verified, read-only):
+The prompt says `duplicateActiveSensor` has no live caller. Current source disagrees: `buy_sensor`
+calls it (`src/farmbench/tools/registry/info-economy.ts:330-343`). Re-derived: `stripTrialEstimate`
+publishes noisy means/bands, not the local `trueYieldA/trueYieldB` (`strip-trials.ts:172-233`,
+`440-500`); `publishedSensorNoiseMultiplier` is consumed by `moistureNoiseMultiplier`
+(`sensor-irrigation.ts:187`); residual equals purchase cost, so buying is book-NAV-neutral
+(`scoring.ts:385-407`) though the forced basis applies a 0.5 haircut.
 
-- `engine/info-sensors.ts` whole file: catalog `:34-95`, `activeSensors` `:156-169`,
-  `duplicateActiveSensor` `:171-182`, `sensorNoiseMultiplier` `:185-202`,
-  `sensorResidualCents` `:254-266`; `catalog/sensors.ts` + `catalog/data/sensors/sensors.json`
-  (yield_monitor 220,000¢, soil_moisture_probe 45,000¢, no market_terminal).
-- `tools/registry/info-economy.ts:269-447` (buy/get), `:625-651` (scouting kinds),
-  `:944-955` (trial noise); `tools/registry/info-records.ts:28-51`;
-  `engine/scoring.ts:234-240`, `:609`, `:693`, `:811`;
-  `engine/sensor-irrigation.ts:169`; `runner/tool-validation.ts:110`;
-  `tools/registry-types.ts:251-262`, `:274-351`.
+## Documents read
 
-Could not re-verify: per-pass yield improvement/payback (needs a fixed-seed run; not authorised);
-whether `sensor_id` is literally listed in `buy_sensor`'s fallback (minified JSON exceeds the read
-tool's line truncation and the grep tool's record limit) - YM-04 is therefore narrowed to the
-certain `sensor` gap.
+- `lat.md/information-programs.md` (Sensors and subscriptions), `lat.md/catalog-domains.md` (Water,
+  sensors, and contracts), `lat.md/crops.md` (yield/harvest context), `README.md`/`CHANGELOG.md`
+  sensor entries.
+- Missing in this checkout: `lat.md/plan-prompts.md`, `lat.md/agent-readiness.md`,
+  `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`
+  (not among the 58 files under `lat.md/`). The prompt's "Land and water entities" contract could
+  not be read locally; recorded as a documentation-availability limitation, not a source finding.
 
-Evidence classes: source-verified for all enhanced claims; committed-artifact none; runtime-probed
-none; historical none relied on. Enhancement counts: confirmed/corrected/invalidated/new = 5/1/0/0.
+## Source files read
+
+`engine/info-sensors.ts`, `info-state.ts`, `strip-trials.ts`, `scouting.ts`, `pests.ts`,
+`sensor-irrigation.ts`, `harvest.ts`, `harvest-summary.ts`, `crop-completion-harvest.ts`,
+`scoring.ts`, `state/invariants-sensing-marketing-water.ts`, `state/types.ts`,
+`state/sensing-state.ts`, `tools/registry/info-economy.ts`, `info-value.ts`, `info-common.ts`,
+`info-records.ts`, `field-work.ts`, `tools/registry.ts`, `tools/registry-types.ts`,
+`tools/input-schema-fallbacks.ts(.json)`, `runner/dispatcher.ts`, `runner/tool-validation.ts`,
+`providers/prompt.ts`, `catalog/sensors.ts`, `catalog/data/sensors/sensors.json`,
+`public/catalog.ts`.
+
+## Environment limitations
+
+- `lat locate` / `lat search` returned no sections; direct reads were used.
+- No EIO was encountered; no path was skipped.
+
+## Method limits
+
+Source-derived arithmetic proves the NAV and noise relationships but not runtime success. Economic
+viability is reported separately and is not demonstrated.

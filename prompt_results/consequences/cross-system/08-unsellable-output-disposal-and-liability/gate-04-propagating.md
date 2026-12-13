@@ -1,14 +1,21 @@
-# Gate 04 — Propagating
+# Gate 4 — Propagating
 
-A refusal or spill reaches sibling lots, herd, food-bank intake, neighbours, water/soil,
-processor capacity, insurance markers and NAV via real callers.
+A refusal or spill reaches sibling lots, the herd, food-bank intake, neighbours, water/soil, processor capacity, insurance markers and NAV through real callers. Evidence class: **source-verified**.
 
-- Shared-outlet parity reaches donation, neighbour sale, insurance and water
-  (`community.ts:294,423`, `insurance.ts:99`, `water-rights.ts:409`).
-- Food-bank intake is a bounded shared seam (`FOOD_BANK_DAILY_INTAKE_CAP_UNITS`, asserted by
-  `assertFoodBankIntake`; reset preserves history, `community.ts:341-357`).
-- Waste liability reaches the ledger and obligations (`finance/obligations-night.ts:289`).
-- Processing capacity and head removal are ledger-keyed
-  (`livestock-processing.ts#processorCapacityGate`, `livestock-value.ts#removeHeadAndValue`).
+| Source | Spread path | Real caller | Persisted evidence |
+|---|---|---|---|
+| Uncontained spill | soil/water liability + neighbour complaint notice | `advanceWasteNightTick` → `postLedgerEntry` fines/cash; `COMMUNITY_COMPLAINT` notice | `applications` stamp, ledger posting |
+| Uncollected carcass | higher predation risk and disease introduction | `predationRisk` reads `uncollectedCarcassCount`; `predationIntroductionMultiplier` feeds `advanceHerdDisease` | death movements, care tasks |
+| Unsafe forage | feed refusal across all feed outlets | `unsafeForageConsumptionBlock` → `lotConsumptionBlock`; Night disposal charge | lot grade/price factor, applications stamp |
+| Contaminated eggs | every outlet for that lot | `lotGradeHoldQuarantineBlock` in `lotConsumptionBlock` and `sharedOutletLotBlock` | `eggContaminationPct` |
+| Food-bank gift | daily intake capacity is farm-wide; standing receipt | `commitDonation` decrements `remainingUnits`, adds `donations`, mirrors neighbour standing | `FoodBankIntakeState` |
+| Expired finished good | graded/finished-good gates at every outlet | `gradedLotSaleGate`, `finishedGoodSaleGate` | batch output lot, shelf-life stamp |
+| Insurance claim | policy markers and year pool | `preventedPlantingClaimKey` / `PaidKey` / `CumulativeKey` | `programsState.funds` |
+| Processor head | daily slot ledger across herds | `processorDeliveryAcceptance` + `withProcessorSlotBooking` | `processorSlotLedger` |
+| NAV | environmental-quality bucket is signed and neutral when absent | `environmentalQualityBreakdown`; `computeNav` | none extra |
 
-Verdict: **pass** (source-verified coupling). Cross-entity runtime not probed.
+Donation standing is deliberately *not* a NAV gain: `environmentalQualityBreakdown` neutralises the donated standing so a gift cannot book a free credit. The food-bank capacity is shared, so one large gift reduces what another lot can donate that day; the history (`donations`) survives the nightly reset.
+
+## Verdict
+
+Gate 4 passes: each spread has a named caller and persisted evidence, and no path routes an unsound lot into a paying channel.

@@ -3,33 +3,37 @@
 Is a caller-supplied signal price rejected in favour of the engine-derived
 quote?
 
-**Verdict: Fully functional.**
+**Verdict: Functional.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Sale price | engine quote; no caller price field | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:274-282` |
-| Caller cap | any caller mark capped at twice the authoritative quote | `src/farmbench/engine/markets.ts:763-814` |
-| Signal ref | resolved from persisted state only | `src/farmbench/engine/market-advice.ts:475-498` |
-| Basis/HTA | applied value derived from signal and engine price | `market-advice.ts:577-656` |
-| Forged values | never read from caller | `markets.ts:487-545` |
+| Signal input | `sell_spot` accepts only `signalRef` | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:155-193` |
+| Resolution | signal looked up in persisted state, freshness and cap re-derived | `src/farmbench/engine/market-advice.ts:490-548` |
+| Cap clamp | caller cap can only tighten the published 100 bps | `src/farmbench/engine/market-advice.ts:551-558` |
+| Sale price args | finished-good price keys rejected/echoed | `src/farmbench/tools/registry/markets.ts:141-149`, `src/farmbench/tools/input-schema-fallbacks.ts:770-780` |
+| Dispatcher echo | source-derived price args echoed as `ignoredArgs` | `src/farmbench/runner/dispatcher.ts:162-188` |
 
 ## Trace
 
-The caller may pass `signalRef` but not the signal's value, band, accuracy or
-multiplier. `adviceSaleDecision` looks the ref up in `deliveredSignals` and
-rejects unknown or expired refs. The multiplier is computed by the engine.
+The advice multiplier is computed from the persisted signal value and the
+engine quote; nothing the caller passes can set it. A caller-supplied
+`priceCents` on the sale is rejected or echoed, and an unknown `signalRef`
+returns `UNKNOWN_ID`/`STALE_ADVICE` before any cash moves.
 
 ## What works
 
-- No caller-supplied advice value can move a price.
-- Unknown/stale refs fail with specific codes (`UNKNOWN_ID`, `STALE_ADVICE`)
-  before state changes.
+- No caller mark reaches settlement through the advice path.
+- The cap is server-owned and clamped.
 
-## What is broken
+## What is missing
 
-- Nothing material.
+- Nothing for this stage.
+
+## Fix
+
+None.
 
 ## Evidence class
 

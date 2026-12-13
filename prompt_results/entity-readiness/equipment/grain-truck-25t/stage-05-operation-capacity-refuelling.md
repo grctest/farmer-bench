@@ -1,46 +1,21 @@
 # Stage 5 - Operation, capacity, buffers and refuelling
 
-## Stage question
+**Verdict: Partially functional** (source-verified).
 
-Does the truck burn 0.35 L/km from a 300 L tank, is elevator queue wait a real time cost, does `refuel` draw from the 2,000 L yard tank with a 5 L reserve, are the diesel quote and bulk tiers applied, and is a fuel outage gated with an actionable refuel path while litres/km/cents stay integers?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Tank 300 L, 0.35 L/km road rate | `src/farmbench/catalog/data/equipment.json`; `src/farmbench/engine/machinery-system.ts#roadHaulBurnL` | source-verified |
+| 5 L unreachable reserve floor; a dry tank stalls the order | `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`, `#fuelBurnAgainstReserve` | source-verified |
+| Refuel from 2,000 L yard tank (FIFO lots), pump premium +20 c/L | `src/farmbench/tools/registry/machinery-logistics.ts` (`refuel`); `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L`, `#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` | source-verified |
+| Diesel quote 120 c/L base + 15 c/L delivery; bulk 2% at 500 L, 5% at 1,000 L | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`; `src/farmbench/engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L`, `#FUEL_DELIVERY_FEE_CENTS_PER_L`, `#FUEL_BULK_DISCOUNT_TIERS` | source-verified |
+| Elevator queue: wait hours from queued bu / 500 bu/h, deferral gate | `src/farmbench/engine/elevator.ts#elevatorQueueWaitHours`, `#elevatorQueueCost`, `#unifiedQueueIdleCostCents`; `src/farmbench/tools/registry/logistics.ts#unifiedReceivingQueue` | source-verified |
+| Integer litres/km/cents; no caller price | refuel and haul handlers parse and clamp numeric args; price comes from the engine quote | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `refuel` registered once. |
-| Reachable | Pass | source-verified | 300 L tank; yard tank in opening. |
-| Executed | Pass | source-verified | Night draws distance fuel; refuel mutates. |
-| Effective | **Partial** | source-verified | Distance fuel charges one-way per load. |
-| Observable & recoverable | Pass | source-verified | `FUEL_RESERVE_LOW`; dry pause. |
-| Settled & durable | Pass | source-verified | Persisted. |
-| Repeatable & economical | Pass (technical) | source-verified | Integer quantities. |
+## Findings
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| 0.35 L/km, 300 L | `equipment.json:261,274` | committed-artifact | Confirmed |
-| Distance burn | `src/farmbench/engine/machinery-system.ts:800-835` | source-verified | Wired |
-| Queue cost live | `src/farmbench/engine/elevator.ts:173` (`elevatorQueueCost`), consumed `registry/logistics.ts:1069`; `markets-tool-sell-spot.ts:698` | source-verified | Wired |
-| `elevatorQueueWaitMinutes` dead | `src/farmbench/engine/storage-logistics.ts:745` (no production caller) | source-verified | Dead helper |
-| Reserve 5 L / yard 2,000 L | `src/farmbench/engine/machinery.ts:1298,1292` | source-verified | Confirmed |
-| Diesel quote/bulk | `machinery.ts:1276-1360` | source-verified | Wired |
-
-## Full trace
-
-- Public tool: `refuel`, `haul_load`, `sell_spot`.
-- Handler: shared diesel quote; yard FIFO + delivery; queue cost at the elevator.
-- Engine mutation: tank write on progress; queue wait priced against the offer.
-- Scheduler/Night: dry tank pauses.
-- Observation: `FUEL_RESERVE_LOW`.
-- Ledger/NAV: diesel postings; freight.
-
-## Source-verified specifics
-
-- The live queue math is `elevatorQueueCost`/`elevatorQueueWaitHours` in `elevator.ts`, which computes wait from queued bushels and the unloading rate and charges idle cost.
-
-## Gaps
-
-- **T25-F01 (Medium)**: distance fuel is one-way per load; the return trip is not charged.
-- **T25-F03 (Low)**: `elevatorQueueWaitMinutes` duplicates the queue concept with no caller.
+- **T25-F03 (Medium)**: `haul_load` computes `queueIdleCents` and returns it, and `settle_elevator` uses the queue only as a `DELIVERY_DEFERRED` gate; neither posts the idle charge to the ledger. Only `sell_spot` posts `queueIdleCostCents` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts`). The queue wait is therefore a throughput constraint and a quoted figure, not a settled time cost on the truck's haul path.
+- **T25-F01 (Medium)**: `roadHaulBurnL` charges `distance x rate x loads` where distance is the one-way destination distance (`haulDistanceKmForDest`). A multi-load haul pays the outbound leg once per load but never the return leg.
+- Refuel is otherwise complete: a yard shortfall schedules a next-morning delivery, tank overfill is refused (`TANK_OVERFILL`), and winter grade clears the cold-start stamp.
+- No runtime refuel or queue probe was performed.

@@ -1,18 +1,25 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-**Verdict: Pass (source-verified).**
+Water deficit/excess, drought, freeze/burst, wear and debt worsen under explicit
+clamps and integer settlement.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Any irrigation pass; drought event |
-| Handler | `applyIrrigateCompletion` (`water-rights.ts:1594`), `wellCapacityMm` (`:283`) |
-| Engine mutation | `appliedMm = max(0, min(effectData.mm, remainingRightMm, remainingCapacityMm))` (`:1680`); `retainedMm = min(fieldCapacity, water+effective) - water` (`:1764`) |
-| Scheduler / Night caller | drought event state (`droughtSeverityForState`, `:307`) |
-| Persisted state | soil water clamped to `fieldCapacityMm`; `wastedWaterMm` recorded on the event |
-| Observation | `IRRIGATION_OVERAPPLICATION` (`:1872`); `IRRIGATION_CAPACITY_CLAMPED` (`:1686`) |
-| Recovery action | none needed; bounded by clamps |
-| Ledger / NAV | energy priced on `appliedMm`, whole safe-integer cents (`irrigationEnergyCostCents`, `:800`) |
-| Exact source symbol | `wellCapacityMm`, `irrigationEnergyCostCents` |
-| Evidence class | source-verified |
+## Bounded curves (source-verified)
 
-Drought, freeze/burst and wear all worsen under explicit clamps: drought scales capacity by `1 - 0.25*severity`; soil water saturates at field capacity; burst window is 21 days. Integer settlement is enforced (`Number.isSafeInteger(cost)`, `:812`).
+- Irrigation depth is caller-bounded to (0, 100] mm and clamped to the remaining
+  annual right (`applyIrrigateCompletion`), with over-allocation recorded as a
+  violation, not unlimited water.
+- `wellCapacityMm` converts flow x 1440 x condition x drought discount into mm,
+  clamped and finite (`water-rights.ts`).
+- Pivot uniformity factor floors delivered depth at 0.5 for a clogged pivot
+  (`pivotUniformityFactor`).
+- Stage weights are bounded (0.5-1.5, `IRRIGATION_STAGE_WEIGHTS`).
+- Burst repair cost is a published constant with a 21-day disabled window.
+- Soil water is bounded by field capacity / saturation through
+  `updateSoilWithFlux`; over-application is noticed and the excess is not
+  retained.
+- Machine wear capped at 5 points/pass; breakdown hazard capped 0.25/0.6.
+- Deferred upkeep capped per year.
+
+## Verdict
+
+Progressive and bounded; no unbounded water or cost path was found.

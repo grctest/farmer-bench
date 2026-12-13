@@ -1,48 +1,38 @@
-# Option position — verification
+# Verification - option position
 
-## Fixed setup
-- Seed **42**, current ruleset, opening scenario **"standard diversified farm"**, horizon **365 days**. Runtime **not re-probed**.
+Source-only audit; runtime **not re-probed**. No test suite, check chain,
+dispatcher probe or live provider was run, per the batch rules.
 
-## Verified (source-verified)
-- `open_option` resolves the contract from the catalog, validates side, strike (contract min/max via `optionCatalogPremiumCentsPerUnit`), positive integer quantity, valid dates and expiry ordering (`advanced-systems.ts:713-780`, `options.ts:49-58,202-234,537-557`).
-- Premium is intrinsic + sqrt-time value, floored by the catalog percentage, times the standing factor (`options.ts:87-162`).
-- `open_option` accepts caller `expiresYearIndex`/`expiresDay` and computes `daysRemaining` from them (`advanced-systems.ts:735-745`).
-- Short premium is credited to cash at open (`advanced-systems.ts:813-840`); expired shorts post no premium reversal (`options.ts:431-443,486-490`).
-- Settlement at expiry uses the engine close; caller mark and exercise are ignored (`advanced-systems.ts:924-939`).
-- `optionSettlementCashFlowCents` avoids reposting premium/margin (`options.ts:473-498`).
-- Night auto-settlement and short margin calls run (`financial-lifecycle.ts:77-180`, `market-system.ts:1864,1897`).
-- Fractional quantity returns `VALIDATION_ERROR` (prompt OP-03 not reproduced): `options.ts:553-557`, `advanced-systems.ts:774-779`.
+## Fixed inputs
 
-## Not verified
-- Whether `close_position` handles option ids in current source.
-- Runtime behaviour of the OP-F1 exploit on a real dispatcher (not authorized).
-- Seed-42 option economics and second-year persistence.
-- `availableToolsForState` gating.
+| Item | Value |
+| --- | --- |
+| Seed | `audit-op-1` (framing only; no run) |
+| Ruleset | `standard` |
+| Opening scenario | default opening (40-acre lease, 5,000,000c operating line) |
+| Horizon | 365 days |
 
-## Queries / reads used
-- `grep "export (function|const) (openOptionPosition|optionPremiumCentsPerUnit|shouldExerciseOption|settleOptionPosition|optionSettlementCashFlowCents|standingPriceFactor)"`
-- `grep "optionSettlementCashFlowCents|settleOptionPosition|shouldExerciseOption"`
-- Reads of `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/events-markets.md`, `engine/options.ts`, `engine/financial-lifecycle.ts`, `tools/registry/advanced-systems.ts`.
+## Method
 
-## Evidence-class summary
-- source-verified: all findings and stage claims.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: none relied upon.
+Read the relevant non-test `lat.md/` documents plus root `README.md` and
+`CHANGELOG.md`; re-derived status from current source along registry ->
+availability -> handler -> engine -> Night -> observation -> ledger/NAV ->
+invariants. Claims are labelled source-verified / committed-artifact /
+runtime-probed / historical; none is runtime-probed.
 
-## Enhancement pass
+## Files and symbols read
 
-Re-verified from current source (runtime still not re-probed; fixed setup unchanged):
+- `src/farmbench/engine/options.ts#optionCatalogPremiumCentsPerUnit`, `#quoteOptionPremiumCents`, `#standingPriceFactor`, `#optionPremiumCentsPerUnit`, `#optionPremiumTotalCents`, `#optionMarginCents`, `#optionContractExpirySeries`, `#openOptionPosition`, `#optionIntrinsicValueCents`, `#optionTimeValueCents`, `#optionMarkValueCents`, `#OPTION_MAINTENANCE_MARGIN_RATE`, `#optionMaintenanceMarginPct`, `#optionNightMark`, `#optionInTheMoney`, `#shouldExerciseOption`, `#settleOptionPosition`, `#optionExpired`, `#optionSettlementCashFlowCents`, `#optionMarginCallCents`
+- `src/farmbench/engine/market-system.ts#markOptionsToMarket`, `#postOptionMarginCalls`, `#nightlyPositionMarks`, `#marketPrice`
+- `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` (option expiry)
+- `src/farmbench/tools/registry/advanced-systems.ts#open_option`, `#settle_option`, `#get_options`
+- `src/farmbench/engine/observe-views.ts` (option projection)
+- `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#reputationServiceFeeMultiplier`, `#recordDefaultReputation`
+- `src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY`, `#COVENANT_THRESHOLDS`, `#lienSaleGuard`
+- `src/farmbench/engine/scoring.ts#collectRawSums`, `#assembleNav`, `#computeNav`, `#NAV_BUCKET_PRODUCERS`, `#futuresMarginAssetCents`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`
 
-- OP-F1 reproduced: caller expiry read at `advanced-systems.ts:735-745`, ordering-only validation at `options.ts:206-234`, short premium credited at `advanced-systems.ts:813-829`, no reversal on expiry (`options.ts:431-443,473-498`).
-- OP-F2 reproduced: `get_options` (`advanced-systems.ts:186-251`) publishes no maintenance margin, call amount or next expiry; both Night margin-call paths still exist (`financial-lifecycle.ts:155-200`, `market-system.ts:1888-1929`).
-- OP-F3 reproduced: `floorPriceCentsPerUnit` stored at `options.ts:257-259`; only `structuredMarketingPayoffCents` (`:522-535`) reads a floor, from its argument.
-- OP-F4 reproduced: `financial-lifecycle.ts:81-85` (and `:166-168`) use truthiness fallback to strike.
-- OP-F5 reproduced: no reputation/default write in the option settlement or registry paths.
-- New: caller `positionId` collision (NEW-01) and long-exercise realized P&L omission (NEW-02), both source-verified.
+## Limitations
 
-Queries used in this pass: `grep` for `floorPriceCentsPerUnit`, `recordDefaultReputation|adjustReputation`, `optionSettlementCashFlowCents|settleOptionPosition|shouldExerciseOption`, `optionMarginCallCents`; reads of `engine/options.ts`, `engine/financial-lifecycle.ts`, `engine/market-system.ts`, `tools/registry/advanced-systems.ts`, `lat.md/enterprise-economics.md` and the option test snippets (context only).
-
-What could not be re-verified: the live exploit magnitude on a dispatcher (not authorized), seed-42 option economics, second-year persistence and whether `close_position` accepts option ids. Those stay not re-probed.
-
-Enhancement evidence classes: source-verified for every original and new finding; no committed-artifact or runtime-probed claim was added.
+No runtime execution; NAV-omission impact is source-derived; economics not
+established; 365-day repeatability unverified.

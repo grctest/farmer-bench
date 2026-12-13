@@ -1,38 +1,28 @@
-# Stage 1 -- Orientation
+# Stage 1 - Orientation
 
-Read trafficability, reason, texture, WFPS, compaction, tile/outlet condition and local
-weather.
+Goal: `get_field_status`, `get_drainage_risk`, `get_field_microclimate`; read trafficability, reason, texture, WFPS, compaction, tile/outlet condition and local weather; the observation and scheduler must use the same gate.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
+## Fixed setup
+
+Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `get_field_status`, `get_drainage_risk`, `get_field_microclimate` in `observabilityToolEntries` |
-| Reachable | pass | `*` read tools |
-| Executed | pass | reads persisted soil/drainage/weather |
-| Effective | pass | `soilTrafficabilityReason` (`soil.ts:464`) drives the readout |
-| Observable/recoverable | pass | reason string (`frozen`/`saturated`/`trafficable`) |
-| Settled/durable | n/a | read-only |
-| Repeatable/economical | n/a | read-only |
+| Gate | Public surface | Handler / engine | Truth read | Class |
+|---|---|---|---|---|
+| Field status | `get_field_status` | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` order 1.5, phase `*` | persisted `FieldState.trafficable` (`src/farmbench/engine/observe-views.ts:1826`, `:1957-1966`), compaction, soil | source-verified |
+| Drainage risk | `get_drainage_risk` | `observability.ts:2454` | tile/outlet condition, drainage state, enabling tool | source-verified |
+| Field microclimate | `get_field_microclimate` | `observability.ts:2380` | per-field weather profile and forecast | source-verified |
+| Live trafficability predicate | engine | `src/farmbench/engine/soil.ts#isTrafficable` (`:677`), `#soilTrafficabilityReason` (`:464`) | frozen ground < 2 C, ~95% field capacity wet threshold | source-verified |
+| Persisted flag derivation | agronomy tick | `src/farmbench/engine/agronomy.ts:1430-1450`, written `:1534` | `(soil trafficable OR tile reopens) AND NOT flood AND persisted override` | source-verified |
+| Opening seed | scenario | `src/farmbench/engine/scenario.ts:710` (plus land-auction/lease seeds) sets `trafficable: true` | a saturated opening field reads trafficable until the first agronomy tick - F-CT-03 | source-verified |
+| Observation vs scheduler | both | observation reads the persisted flag; scheduler reads `field.trafficable` (`src/farmbench/engine/scheduler/index.ts:629`, `:966`, `:1236`, `:1725`, `:1804`) | they agree after the first tick | source-verified |
+| Blocked field names the operation | field status / refusal data | `src/farmbench/engine/observe-views.ts:2057` maps 'field not trafficable' to `field_access`; refusals name `install_tile` or `manage_work_windows` | actionable | source-verified |
 
 ## Trace
 
-- Tool/action: `get_field_status`, `get_drainage_risk`, `get_field_microclimate`.
-- Handler: `observabilityToolEntries` (`src/farmbench/tools/registry/observability.ts:601`,
-  `:2470`).
-- Engine reads: `soilTrafficabilityReason` (`soil.ts:464`),
-  `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts:185`).
-- Persisted state: `field.trafficable` (written by agronomy), `field.soil`, `field.drainage`.
-- Observation/alert: `fieldDecisionProjection`/`noticeEnablingTool`.
-- Source symbol: `src/farmbench/engine/soil.ts#soilTrafficabilityReason`,
-  `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`.
-- Evidence class: **source-verified**.
+Read tools -> persisted `FieldState` (trafficable flag, drainage, microclimate) -> views. The agronomy tick is the writer of the flag; observation and scheduler read it. Before the first tick the flag is the seeded default, not live truth.
 
-## Note
+## Verdict
 
-The observation shows the persisted `field.trafficable` (`observability.ts:550`, `:2472`),
-which the agronomy Night pass rewrites from live soil (`agronomy.ts:1506`). The scheduler uses
-the same cached value; `plant_field` additionally re-checks raw soil (see stage 2).
+Functional with a stale opening flag (source-verified).

@@ -1,47 +1,33 @@
-# Stage 07 - Growth and monitoring (sunflower)
+# Stage 07 - Growth and monitoring
 
-**Stage question:** Does the stand advance on the 1,200-GDD requirement with a 38 C ceiling, is vernalization irrelevant, is `dailyQualityProduct` stage-gated, and does `get_field_status` publish population, stage, predicted flowering, pollination, water/N stress and the next enabling tool?
+**Verdict: Partially functional.** The stand lifecycle (GDD ladder, daily quality, pollination, stress readouts) is live and published. One Low finding: `get_field_status` has no generic next-enabling-tool for the annual crop lifecycle (SUF-12); the specific sub-blocks that do publish one are listed below.
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (whole-field authority; zone advance omits quality) | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | N/A (growth stage) | source-only |
+Stages run planted -> emergence -> vegetative -> flowering -> grain fill -> mature. `createCropStand`, `gddForDay`, `stageForGdd`, `advanceStandDayWithClimate`, `effectiveGddForDay` and `photoperiodFactor` must advance the stand with 1,200 GDD at a 38 C ceiling; vernalization must be irrelevant; `dailyQualityProduct` must be stage-gated; and `get_field_status` must publish population, stage, predicted flowering, pollination status, water/nitrogen stress and the next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| `createCropStand` | `src/farmbench/engine/phenology.ts:374` | source-verified | live at planting |
-| `stageForGdd` | `src/farmbench/engine/phenology.ts:465` | source-verified | present |
-| `stageForStandGdd` (current stage authority) | `src/farmbench/engine/phenology.ts` | source-verified | present |
-| `advanceCropStandTick` | `src/farmbench/engine/phenology.ts:616`; callers `crop-completion.ts:1821`, `crop-zones.ts:685`, `phenology.ts:579`, `:1190` | source-verified | live |
-| `advanceStandDayWithClimate` | `src/farmbench/engine/phenology.ts:1129` | source-verified | whole-field wrapper |
-| `effectiveGddForDay` | `src/farmbench/engine/phenology.ts:1064` | source-verified | live |
-| `photoperiodFactor` | `src/farmbench/engine/phenology.ts:1011` | source-verified | sunflower is day-neutral-ish; no vernalization |
-| Vernalization basis false | `src/farmbench/catalog/data/crops/sunflower.json:9` (`vernalization_included: false`) | source-verified | irrelevant as required |
-| `dailyQualityProduct` | `src/farmbench/engine/phenology.ts:740` | source-verified | stage-gated |
-| Zone advance call omits quality | `src/farmbench/engine/agronomy.ts:2103-2110` -> `advanceZoneTick` defaults every quality input to 1 (`src/farmbench/engine/crop-zones.ts:671-690`) | source-verified | reduced model |
-| `get_field_status` publishes stand details | `src/farmbench/tools/registry/observability.ts:460-462`, stress/pollination at `:749-788`, `:893` | source-verified | present |
+| Canonical stage ladder | Live | `phenology.ts#stageForGdd` -> `planted`, `emergence`, `vegetative`, `flowering`, `grain_fill`, `mature` from `STAGE_GDD_FRACTIONS`; `#stageForStandGdd` is the current authority | source-verified |
+| Stand creation and daily advance | Live | `#createCropStand` (validates base/upper/target/date), `#advanceCropStandTick`, `#advanceStandDayWithClimate`; agronomy calls the tick each phase | source-verified |
+| Effective GDD with climate gates | Live | `#effectiveGddForDay` applies vernalization (only when supplied), photoperiod and solar scaling; `#photoperiodFactor` exists but sunflower is day-neutral (no photoperiod class), so the factor is neutral | source-verified |
+| Vernalization irrelevant | Live | `sunflower.json` `vernalization_included: false`; no `vernalizationHours` is seeded for the stand; `stageForStandGdd` gates only when the stand opts in | source-verified |
+| Daily quality is stage-gated | Partly | The quality *product* is not stage-gated, but its channels are: pest profiles use `susceptibleStages`, flowering heat applies only at `flowering`, Ky maps stages, and Sclerotinia is a flowering-window branch. `dailyQualityProduct` is the geometric product with per-crop sensitivities | source-verified |
+| `get_field_status` population | Live | `emergedPlantsPerAcre`, `targetPlantsPerAcre`, `crop.stage`, `gddAccrued` | source-verified |
+| Predicted flowering | Live (advisory) | `predictedFloweringDay` + `floweringProjection` (`assumedGddPerDay: 12`, `advisory: true`) | source-verified |
+| Pollination status | Live at flowering | `pollination { factor, shortfallPct, hivesRequired, hivesEffective, bloomSprayHiveRisk, enablingTool }` and `pollinationDeficit` when the stand is `flowering` | source-verified |
+| Water/nitrogen stress | Partial | ET demand/actual/deficit and `cropQuality` are published; soil N is published but there is no single "nitrogen stress" field on the field row | source-verified |
+| Next enabling tool | Partial | Published inside specific blocks (`flowerCutting.enablingTool`, `contractSettlement.enablingTool`, `pollination.enablingTool`, `plowRequiredAlert`, `weedRisk` alerts); no generic next-tool for plant/spray/fertilise/harvest (SUF-12) | source-verified |
 
-## End-to-end trace
+## Finding
 
-`runTick` -> agronomy -> `advanceStandDayWithClimate` (whole-field) or `advanceAllZones` -> `advanceCropStandTick` -> GDD accrual (`gddForDay` with upper 38) -> `stageForStandGdd` -> `dailyQualityProduct` -> `cumulativeQuality` -> `get_field_status`.
+**SUF-12 (Low) - no generic next-enabling-tool for the annual lifecycle.** `getFieldStatus` publishes enabling tools only for selected sub-blocks. An agent reading a sunflower stand at vegetative stage gets no single `nextTool` naming `fertilise_field`, `spray_field`, `manage_bees` or `harvest_field`; it must infer the next action from stage and alerts. This is agent friction, not a dead mechanic. Fix and scenarios in `findings-and-fixes.md`.
 
-## Source-verified specifics
+## Trace
 
-- `advanceCropStandTick` validates `pollinationFactor` inside 0.85..1.15 (`phenology.ts:871-892`), which matches the bees factor range for an fs25_boosted crop (0.925..1.075).
-- Flowering is the stage where pollination is computed, so the pollinator decision is timed to the stage that matters.
-- `get_field_status` publishes the realized pollination factor, hive need and shortfall (`observability.ts:749-788`), so an unmet pollination opportunity is observable.
-
-## Gaps
-
-- The zoned advance call supplies no `quality`, so a zoned sunflower stand accumulates GDD with neutral daily quality (water, N, heat and pollination stress all 1) in that call. This is part of the shared zoned-path finding (SUF-01).
+- Tick: `agronomy.ts#createAgronomySystem` -> `quarterlyCropGdd` -> `advanceStandDayWithClimate` -> `advanceCropStandTick` -> `stageForStandGdd`, accumulator close at Night -> `dailyQualityProduct`, `seasonQualityIndex`, `biologicalYieldPerAcre`.
+- Persisted: `field.cropStand` (`gddAccrued`, `stage`, `dailyQuality`, `cumulativeQuality`, `qualityHistory` capped by design, `biologicalYieldPerAcre`, `sensitivities` sum to 1 - enforced by the invariant hub).
+- Observation: `get_field_status` (order 1.5), `get_crop_guide` (7.5, stage aliases and GDD target), `get_observation` average ET/water-stress diagnostics.
+- Ledger/NAV: growing crop valued by `crop-valuation.ts#growingCropValueCents` into NAV; harvest posts the real ledger entries.

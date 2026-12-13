@@ -1,2 +1,2 @@
-v6:6e74933a99079fa7902eda84d3cb5077796b973a
-{"path":"src/farmbench/tools/registry/harvest-logistics.ts","symbols":[{"name":"harvestLogisticsToolEntries","kind":"const","startLine":21,"endLine":133,"signature":"const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4316169999983686,"hashMs":0.03346899999996822,"cacheReadMs":2.190730000000258,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0532299999995303}}
+v6:2fa2411860f21e741485bce12ea12e99ca925bc3
+{"path":"src/farmbench/tools/registry/harvest-logistics.ts","symbols":[{"name":"harvestLogisticsToolEntries","kind":"const","startLine":22,"endLine":138,"signature":"const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.9205089999995835,"hashMs":0.0585800000008021,"cacheReadMs":2.0313220000025467,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.027115999997477}}

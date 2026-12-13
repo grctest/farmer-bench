@@ -1,62 +1,33 @@
 # Grid-snapshot-replay farmer audit
 
-Lens: whether grid snapshots round-trip through a real SQLite commit and replay.
+Lens: grid snapshots round-trip through a real SQLite commit and replay.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime **not re-probed** (no dispatcher probe authorized; `bun test` and
-the lat CLI were not run).
+**Verdict: PARTIAL** (0 High, 2 Medium, 2 Low)
 
-## Overall verdict
+The persisted chain is live in source: `commitSessionPhase` passes a grid-snapshot callback to `runStore.commitPhase`, `snapshot-storage` writes the rows, `readLatestGridSnapshots` verifies their hashes, and the replay CLI restores them into a fresh world. What is missing is an agent-dispatchable replay path and a loud failure when no grid rows exist; runtime replay fidelity was **not re-probed** in this audit.
 
-**Partially functional** -> **Partially functional** (unchanged after re-verification).
-Commit, persisted read, checksum validation and a seeded replay
-resume that compares state hashes are all real. But the persisted record stores the full base
-rasters *and* per-layer deltas, so the delta encoding adds bytes instead of saving them, the
-resume path never applies or validates those deltas, and the resume comparison cannot actually
-advance (see NEW-01).
-
-### Enhancement pass
-
-Re-verified against current source: 4 confirmed, 0 corrected, 0 invalidated, 1 new
-(`NEW-01`, Medium). No severity changed. Two material claims were corrected: the resume
-report never advances phases (its target is always the newest snapshot), and state-hash
-equality does not by itself cover the session grid world. Runtime not re-probed (seed 42,
-current ruleset, "standard diversified farm", 365 days recorded; no dispatcher probe
-authorized). See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
-
-## Technical result
-
-- `commitSessionPhase` passes `snapshotSessionGrid(session)` into `commitPhase`
-  (`runner/session-commit.ts:84-103`); `writeSnapshotImpl` writes the rows via
-  `persistGridSnapshots` (`persistence/snapshot-storage.ts:103-105`).
-- `readLatestGridSnapshots` binds to the newest `state_snapshot`, orders by `field_id`, and
-  rejects a `record_hash` mismatch (`persistence/grid-snapshots.ts:86-114`).
-- `replay --resume` restores the session and compares the resumed state hash with the
-  uninterrupted snapshot hash (`cli/commands/replay.ts:203-274`) - but it does not advance:
-  `resumeAt` is the newest snapshot and `run.state` is that same snapshot, so the
-  `end_phase` loop runs zero phases; `--until-day` can only select an earlier snapshot,
-  which then makes `equal` false by construction (NEW-01).
-- `get_grid_status` exposes snapshot id, per-layer dirty chunk ids and live grid telemetry
-  (`tools/registry/grid.ts`).
-
-## Economic result
-
-Replay fidelity protects a run's evidence, not its profit. A bad restore could silently
-change harvest quality and therefore NAV, but the current base-raster restore does not
-directly guard the grid: `stateHash` covers `FarmState` only, while the rasters live in
-`session.gridWorld`, and the reported grid checksums are not asserted. A wrong grid is caught
-only indirectly, if it perturbs state before the compared tick.
+Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider, per `_rerun/RULES.md`.
 
 ## Documents
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-snapshot.md](stage-02-snapshot.md)
-- [stage-03-in-memory-round-trip.md](stage-03-in-memory-round-trip.md)
-- [stage-04-delta-encoding.md](stage-04-delta-encoding.md)
-- [stage-05-sqlite-commit.md](stage-05-sqlite-commit.md)
-- [stage-06-persisted-read.md](stage-06-persisted-read.md)
-- [stage-07-replay.md](stage-07-replay.md)
-- [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: snapshot ids, checksums, replay path |
+| [stage-2-snapshot.md](stage-2-snapshot.md) | `snapshotFieldGrid` |
+| [stage-3-in-memory-round-trip.md](stage-3-in-memory-round-trip.md) | `restoreFieldGrid` and tamper rejection |
+| [stage-4-delta-encoding.md](stage-4-delta-encoding.md) | `encodeFieldDelta` determinism |
+| [stage-5-sqlite-commit.md](stage-5-sqlite-commit.md) | Live caller of `persistGridSnapshots` |
+| [stage-6-persisted-read.md](stage-6-persisted-read.md) | `readLatestGridSnapshots` |
+| [stage-7-replay.md](stage-7-replay.md) | Stop and replay from the persisted record |
+| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | Method and coverage limits |
+
+## Core reading
+
+- `lat.md/spatial-realism.md#Grid snapshots`
+- `lat.md/persistence-formats.md#Grid snapshots`, `#Snapshot storage module`
+- `lat.md/architecture.md#Run lifecycle`
+- `lat.md/simulation.md`
+- `src/farmbench/engine/spatial/grid-tick.ts`, `src/farmbench/engine/spatial/io.ts`
+- `src/farmbench/persistence/grid-snapshots.ts`, `src/farmbench/runner/session-commit.ts`, `src/farmbench/cli/commands/replay.ts`

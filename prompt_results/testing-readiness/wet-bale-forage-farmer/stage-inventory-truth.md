@@ -1,28 +1,28 @@
 # Stage: inventory truth
 
-Design intent: quantity and quality must be integer-safe and conserved after the loss.
+Design intent: the prompt asks that quantity and quality stay integer-safe and conserved after the loss.
 
 ## Evidence matrix
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| Exposed | Yes | forage lots and inventory lots. |
-| Reachable | Yes | Night pass. |
-| Executed | Yes | loss applied via `consumeInventoryQuantity` (`src/farmbench/engine/forage.ts:727-729`). |
-| Effective | Yes | integer floor bounds both trackedKg and lossKg (`:716-726`). |
-| Observable/recoverable | Yes | lot and inventory views. |
-| Settled/durable | Yes | lot quantity set to remaining (`:730`). |
-| Repeatable/economical | Yes | per-night. |
+| Exposed | Yes | `manage_forage` status and inventory reads expose lot/inventory quantities. |
+| Reachable | Yes | Night passes run for every stored lot. |
+| Executed | Yes | `consumeInventoryQuantity` is the single write for both spoilage and combustion (`src/farmbench/engine/forage.ts:727-729`, `:759-761`). |
+| Effective | Yes | inventory quantity and value are reduced together (`src/farmbench/engine/storage-logistics.ts:902-917`). |
+| Observable/recoverable | Yes | `depleted` lots are pruned from both the inventory and the forage record (`forage.ts:811`, `:867`). |
+| Settled/durable | Yes | lot and inventory are returned in the same next state (`:856-873`). |
+| Repeatable/economical | Partial | per-day flooring drops sub-unit losses (F-M2). |
 
 ## Per-stage trace
 
-- **Arithmetic:** `trackedKg = min(max(0, lot.quantityKg), max(0, held.quantity))`; `lossKg = floor(trackedKg * rate)` (`:716-726`). This normalises a desynced lot down to the real inventory.
-- **Inventory mutation:** `consumeInventoryQuantity(inventory, held.id, lossKg)` (`:728`).
-- **Ledger:** ordinary spoilage posts no `losses`/`inventory` entry; only combustion does. NAV reads `state.inventory` values so it falls correctly, but the ledger `inventory` account is not reduced by spoilage (F-L2).
-- **Moisture threshold:** Night uses `> 22` (`:712`), the crop-quality analog uses `>= 22` (`src/farmbench/engine/crop-quality.ts:1339`) (F-L3).
-- **Source symbol:** `src/farmbench/engine/forage.ts#advanceForageNight`.
+- **Clamp:** `trackedKg` is bounded by both the lot record and the held inventory quantity (`:716-719`), so a provenance drift cannot consume more than the lot holds.
+- **Integer loss:** `lossKg` is floored twice (`:720-726`); `remainingKg` can be fractional when the inventory lot is fractional.
+- **Conservation:** `consumeInventoryQuantity` throws on a missing lot or an over-draw and otherwise subtracts exactly `lossKg` (`storage-logistics.ts:885-901`).
+- **Invariants:** `assertForageState` validates the seam (`lat.md/crops.md#Forage enterprise`).
+- **Source symbol:** `src/farmbench/engine/forage.ts#advanceForageNight`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`.
 - **Evidence class:** source-verified.
 
 ## Notes
 
-Quantity is conserved between the forage lot and its inventory lot in the normal path. The ledger divergence is bookkeeping-only.
+Quantity is conserved (lot = inventory minus loss). Value is conserved for the physical loss but not for quality decay (the lot `qualityPct` falls while the inventory value stays), and the spoilage does not reach the ledger (F-M1). Small lots never lose because of the floor (F-M2).

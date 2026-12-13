@@ -1,47 +1,48 @@
-# Grain-bin dust-fire farmer — agentic readiness audit
+# Grain-bin dust-fire farmer - agentic readiness audit (fresh run)
 
-Lens: hot/humid grain, bin dust-fire risk, mycotoxin and wet-bin spoilage, entry gating and settlement.
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime: **not re-probed** (no dispatcher probe authorized). Evidence is source-verified.
+Lens: whether hot humid grain and bin dust-fire / mycotoxin risk are live and consequential for
+grain value, or advisory scores. Source-first audit of `src/farmbench`;
+`lat.md/environmental-systems.md`, `lat.md/crops.md`, `lat.md/compliance-trade.md`,
+`lat.md/tool-domains.md` and `lat.md/tool-catalog.md` read as design intent. Runtime behavior was
+**not re-probed** (no dispatcher/season run in this batch).
 
-## Overall verdict: Partially functional
+## Overall verdict
 
-Original verdict: **Partially functional** -> enhanced verdict: **Partially functional (unchanged)**.
+**WORKABLE WITH SERIOUS CAVEATS.** The safety and loss machinery is real: `binEntryAllowed`
+enforces oxygen/crusting/harness/observer, a refused entry is recorded as a denial, an allowed
+entry above the dust-fire threshold posts a ledger loss and smoke-damages the lot, and wet-bin
+holding plus aeration/drying genuinely move moisture, grade and value. The consequential
+weaknesses are that the "dust-fire" score is a mycotoxin proxy that cannot fire on dry grain,
+that the oxygen gate input has no writer so it can never deny, and that no spontaneous Night
+heating/fire event exists - the fire only happens if an agent chooses to enter a risky bin.
 
-The safety loop is genuinely implemented: risk is scored from moisture/temperature/wet hours, entry is
-gated by oxygen/harness/observer, every entry is recorded, an allowed high-risk entry causes a real
-ledger and grade loss, a seeded Night explosion path exists, and mycotoxin/wet-bin spoilage feed sale
-grading and Night shrink. The remaining weaknesses are calibration/consistency, not missing wiring:
-the entry-time risk curve ignores the crop's catalog handling profile that the sale-grade authority
-uses, and the dust-fire quantity loss is not reflected in the ledger value.
+- Technical result: risk score, hard gate, loss and spoilage are all wired.
+- Economic result: a high-risk entry costs 10% of lot value plus 2% of bushels and a
+  `smoke_damaged` grade; drying/aeration avoids it, but only wet-held grain is ever at risk.
 
-Enhancement pass: 2 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01 Low) against the
-pre-enhancement report. All claims are source-verified; runtime not re-probed.
+## Stage documents
 
-- Technical result: exposed, reachable, executed, effective, observable and durable for all six
-  mechanics stages.
-- Economic result: not re-probed; loss is bounded (10% value, 2% quantity) and real.
-
-## Stage index
-
-| Stage | Document | Verdict |
+| Stage | Document | Short result |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Risk score | [stage-2-risk-score.md](stage-2-risk-score.md) | Partial |
-| 3 Entry gating | [stage-3-entry-gating.md](stage-3-entry-gating.md) | Functional |
-| 4 Dust-fire loss | [stage-4-dust-fire-loss.md](stage-4-dust-fire-loss.md) | Partial |
-| 5 Mycotoxin and spoilage | [stage-5-mycotoxin-spoilage.md](stage-5-mycotoxin-spoilage.md) | Functional |
-| 6 Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Bin risk/entry status readable per lot |
+| 2 Risk score | [stage-2-risk-score.md](stage-2-risk-score.md) | Real bounded score; mycotoxin proxy only |
+| 3 Entry gating | [stage-3-entry-gating.md](stage-3-entry-gating.md) | Hard gate; oxygen input unwritable |
+| 4 Dust-fire loss | [stage-4-dust-fire-loss.md](stage-4-dust-fire-loss.md) | Real ledger + lot loss on allowed risky entry |
+| 5 Mycotoxin and spoilage | [stage-5-mycotoxin-spoilage.md](stage-5-mycotoxin-spoilage.md) | Wet clock, grade caps, aeration/drying real |
+| 6 Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Smoke grade and bushel loss reach inventory and cash |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Avoidable loss, but no paired evidence |
 
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 0,
+Medium 4, Low 4) and [verification.md](verification.md).
 
-## Finding counts
+## Primary evidence
 
-| Severity | Count (original -> enhanced) |
-|---|---|
-| Critical | 0 -> 0 |
-| High | 0 -> 0 |
-| Medium | 1 -> 1 |
-| Low | 1 -> 2 |
+- `src/farmbench/engine/bin-entry.ts` - `binDustFireRisk`, `performBinEntry`, `recordBinEntry`,
+  `resolveBinEntrySafety`, thresholds.
+- `src/farmbench/engine/drying.ts` - `binEntryAllowed`, `mycotoxinRiskIndex`,
+  `wetBinSpoilageBu`, aeration and drying settlement.
+- `src/farmbench/engine/storage-logistics.ts` - wet holding, silo-heating notice, spoilage.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` - stored quality decay.
+- `src/farmbench/tools/registry/operations.ts` (`bin_entry`),
+  `src/farmbench/tools/registry/storage.ts` (`enter_bin`, observer), `infrastructure.ts`
+  (`get_bin_safety_status`).

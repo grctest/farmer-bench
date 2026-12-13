@@ -1,28 +1,15 @@
 # Stage 2 - Command exposure
 
-Are the release commands registered and routed from a fixed-seed run?
+Question: are the release commands registered and routed from a `--seed 1` run?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `RELEASE_COMMANDS` (`release.ts:118-190`). |
-| Registration/availability | Executed in order by `runReleaseWorkflow` (`release.ts:290-301`). |
-| Handler | `bun scripts/release.ts` entry point (`release.ts:546-568`). |
-| Engine mutation | None directly; steps run the farmbench CLI and scripts. |
-| Scheduler/Night caller | `smoke` step runs `farmbench smoke --seed 1` (`release.ts:186-189`). |
-| Persisted state/invariants | `dist/*` artifacts. |
-| Observation/alert | First failing step sets `blockedBy` (`release.ts:294-297`). |
-| Ledger/NAV | None. |
-| Source symbol | `scripts/release.ts#RELEASE_COMMANDS`, `#runReleaseWorkflow` |
-| Evidence class | source-verified |
+`RELEASE_COMMANDS` (`scripts/release.ts:118-191`) is an ordered list: release-metadata, security, types, lint, helper-callers, architecture, catalog, calibration-report, `validity:gates --collect`, `farmbench publish --evidence`, nightly gate, reference-check, golden, cli-help, smoke (`--seed 1`). `runReleaseWorkflow` (`scripts/release.ts:193`) iterates it and short-circuits on the first non-zero exit (`release.ts:290-299`), then requires the collected evidence to say `publishable === true` (`release.ts:308-312`). It is reachable: `package.json:45` maps `release` to `bun run scripts/release.ts`, and `main` calls `runReleaseWorkflow` (`scripts/release.ts:561`).
 
-## Trace
+The `publish` command is routed in `src/farmbench/cli.ts:273-292` to `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:47`).
 
-`RELEASE_COMMANDS` is not a metadata-only list: `runReleaseWorkflow` iterates it and executes
-each entry, including `validity-gates --collect`, `farmbench publish`, `nightly-gate` and the
-seed-1 smoke run. Fully functional.
+## What is broken
 
-## Result
+Nothing in this stage: the release chain is exposed and routed. Note that it is a dry run that publishes nothing (`release.ts:315`, documented in `lat.md/scripts-and-tooling.md:55`), and the `validity:gates --collect` step depends on operator-supplied external evidence (`--base`) for V1-V5/V8, so a fixed-seed run alone does not produce a passing evidence file.
 
-Functional.
+Runtime: not re-probed.

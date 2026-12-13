@@ -1,13 +1,30 @@
 # Gate 10 — Repeatable and economical
 
-Verdict: **Partial**.
+**Gate verdict: PARTIAL.** The storage/drying loop terminates and guards fail closed; unreachable cleanup and dryer service leave permanent failure states.
 
-Repeatability: the storage loop is stateless-per-run and deterministic; a second season re-uses the same helpers. Prep stamps are year-scoped so the same bin can be prepped again next year. Pest/co-storage stamps refresh every Night.
+## Repeatability (source-derived)
 
-Economy issues (source-verified):
-- Drying fuel is charged only when `state.dryer` exists: `fuelCostCents = persistedDryer === undefined ? 0 : dryerFuelCostCents(...)` (`tools/registry/storage.ts:998`). The opening scenario defines no dryer (`engine/scenario.ts:119` structures list), and the enhancement pass found no production code path that ever creates one (`DryerAssetState` is only read or disposed; tests build it directly), so on-farm drying is always fee-only, understating support cost.
-- Dryer service recovery is unreachable (F1), so a dryer that becomes `outOfService` is a permanent dead end within a run.
-- Dust cleanup recovery is unreachable (F1), so explosion risk cannot be reduced by the agent.
-- `NO_DRYER_FUEL` names `refuel_generator` (`tools/registry/storage.ts:994`, `:1097`), which refuels the backup generator, not the dryer (NEW-01).
+- Drying batches are bounded per call and persisted; a second season can dry again.
+- Storage lots persist across the year; a failed structure can be repaired through `repair_infrastructure_asset`.
+- Guard paths fail closed: capacity, failed structure, non-grain profile, unsafe mix, no dryer fuel/cash, dust refusal at entry.
+- No unbounded loop found in the storage, drying or infrastructure Night paths.
 
-No harness faults are asserted; nothing was executed. Guards reject safely (capacity, mixing, funds, custom codes) rather than mutating state.
+## Economics
+
+| Item | Effect | Source |
+|---|---|---|
+| Opening hopper bin | 1,000 bu, condition 70, 800,000c | scenario |
+| Bin prep | 2,500c + 2 owner hours, halves spoilage for 180 days | storage-logistics |
+| Bait | 4,000c, 90-day fresh stamp | storage-logistics |
+| Drying fee | catalog handling rate per bu | storage tool |
+| Drying fuel | `0.02 gal/bu/point` at delivered diesel price | calibrated-livestock, machinery |
+| Commercial drying | base + per-point + handling | [[src/farmbench/engine/drying.ts#commercialDryingFeeCents]] |
+| Explosion | 5–25 condition points, up to 10% lot loss, 25,000c liability | infrastructure-assets |
+| Dust cleanup | 7,500c published but unreachable | infrastructure-assets |
+| Dryer service | 15,000c published but unreachable | infrastructure-assets |
+
+Support cost is separate from economic result. The economic result is positive for timely prep/dry and negative if dust accumulates to refusal.
+
+## Evidence
+
+Source-verified. Second-season execution: **not re-probed**.

@@ -1,59 +1,48 @@
 # Crash-consistent write-ahead replay probe
 
 Durability audit: a hard process death in the middle of a Night pass must not
-double-post, lose a committed pass, or break the state/row-hash chain.
+double-post a ledger entry, lose an effect that was already committed, or break
+the state / row-hash / manifest chain.
 
 ## Verdict
 
-**Partially functional.** Crash *durability* is real: SQLite runs in WAL with
-`synchronous = FULL`, phase commits are single transactions, ledger/event rows are
-content-addressed with append watermarks, snapshots dedupe on `(run_id, tick, state_hash)`,
-and manifests/archives verify the chain. But the probe's specific premise - a
-**write-ahead journal entry per Night pass** that is replayed exactly once - is not
-implemented. The unit of atomicity is the phase commit; an interrupted Night pass is
-*discarded and deterministically recomputed* from the last checkpoint, not replayed from a
-journal.
-
-## Technical result
-
-- Committed Night effects are exactly-once: watermarks + content-addressed rows + snapshot
-  dedupe prevent re-posting on retry (`persistence/snapshot-storage.ts:142-160`,
-  `run-store.ts:1178-1211`).
-- An uncommitted Night pass leaves no durable trace; on reopen the run resumes from the
-  newest snapshot and re-runs deterministically from the seed.
-- Row hashes and grid checksums are re-verified on read; manifest/archive verification
-  re-derives roots.
-
-## Economic result
-
-No double-posted ledger entry, indemnity, wage or upkeep charge survives a crash: the
-watermark logic re-scans and inserts idempotently. The economic cost of an interrupted
-pass is recomputation, not duplication. Runtime outcome not re-probed.
+**Partially functional.** Crash *consistency* is real and source-verified:
+SQLite runs in WAL with `synchronous = FULL`, one phase commit is one
+transaction, ledger/event rows are content-addressed behind append watermarks,
+snapshots dedupe on `(run_id, tick, state_hash)`, and manifests/archives
+re-derive their hashes on read. The probe's literal premise - a **per-Night-pass
+write-ahead journal entry replayed exactly once** - is not implemented. The
+durability unit is the phase commit; an in-flight Night pass is discarded and
+recomputed from the last committed snapshot, which is crash-consistent but is
+not journal replay. The replay-resume verification path is also broken: it
+compares hashes from two different hash families, so `--strict` can never pass
+when it actually advances.
 
 ## Evidence setup
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm",
-horizon 365 days. Runtime **not re-probed**.
+- Seed: 1 (as suggested by the brief; runtime not re-probed).
+- Ruleset: current (`realism_v1`). Opening: canonical standard opening. Horizon: 365 days.
+- Runtime: **not re-probed**. No process kill, no test suite, no check chain, no
+  model provider. Every claim below is `source-verified` only.
+- Design docs read: `README.md` plus the non-test `lat.md/*.md` pages; the
+  load-bearing ones for this probe are `persistence`, `persistence-formats`,
+  `provenance-integrity` (Snapshot integrity), `finance-night` and
+  `state-model`.
 
-## Stages
+## Interruption points covered
 
-- [stage-journal-exists.md](stage-journal-exists.md)
-- [stage-exactly-once-posting.md](stage-exactly-once-posting.md)
-- [stage-no-lost-pass.md](stage-no-lost-pass.md)
-- [stage-chain-validity.md](stage-chain-validity.md)
-- [stage-replay-determinism.md](stage-replay-determinism.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Interruption point | Objective |
+| --- | --- | --- |
+| [01-interruption-during-night-fold.md](01-interruption-during-night-fold.md) | Kill inside the Night fold, before any commit | 1. Journal exists |
+| [02-interruption-during-phase-commit.md](02-interruption-during-phase-commit.md) | Kill inside the phase-commit transaction | 2. Exactly-once posting |
+| [03-interruption-after-commit-before-resume.md](03-interruption-after-commit-before-resume.md) | Kill after a commit, before the next pass / on reopen | 3. No lost pass |
+| [04-interruption-and-chain-validity.md](04-interruption-and-chain-validity.md) | Kill before manifest/archive seal; read-back chain | 4. Chain validity |
+| [05-interruption-and-replay-determinism.md](05-interruption-and-replay-determinism.md) | Resume verification vs a fresh seeded run | 5. Replay determinism |
+| [06-interruption-provider-and-progress-journals.md](06-interruption-provider-and-progress-journals.md) | Kill during inference-request / season-progress journal writes | journal completeness |
+| [07-interruption-batch-rollback.md](07-interruption-batch-rollback.md) | Kill between in-memory rollback and durable truncate | exactly-once under rollback |
 
 ## Findings
 
-Medium 1, Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Enhancement pass
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional** (unchanged after re-verification against current source).
-
-Counts: confirmed 3, corrected 0, invalidated 0, new 0. MED-1, LOW-1 and LOW-2
-all reproduce at the cited locations. See `findings-and-fixes.md` and
-`verification.md`.
+Critical 0, High 0, Medium 4, Low 5. See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

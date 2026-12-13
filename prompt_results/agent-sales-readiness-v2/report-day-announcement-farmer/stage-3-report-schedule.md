@@ -1,26 +1,27 @@
-# Stage 3 — Report schedule
+# Stage 3 - Report schedule
 
-Gate: **Fully functional**.
+Question: does `MARKET_REPORTS` define exactly four fixed report days with bounded bands?
 
-Does `MARKET_REPORTS` define exactly four fixed report days with bounded bands?
+## Verdict
+
+Fully functional. Exactly four reports are declared, each with a fixed day, affected crops and a positive band in basis points.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `manage_markets action=calendar` |
-| Handler | `MARKET_REPORTS` (`market-rhythm.ts:17-32`) |
-| Engine mutation | none |
-| Scheduler/Night caller | `advanceMarketRhythmNight` filters by `report.day === clock.day` (`market-rhythm.ts:90-94`) |
-| Persisted state | `appliedReports` keyed `${id}@${yearIndex}` |
-| Observation/alert | returned by calendar |
-| Ledger/NAV settlement | none |
-| Source symbol | `src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Report table | `market-rhythm.ts#MARKET_REPORTS` (21-36) | source-verified | Pass |
+| Count | Four entries | source-verified | Pass |
+| Days | planting intentions 90; crop progress 190; livestock on feed 210; supply/demand 250 | source-verified | Pass |
+| Bands | 90 / 120 / 140 / 180 bps | source-printed from source | Pass |
+| Crops | corn/soybean; corn/soybean; cattle/hog; corn/soybean/wheat | source-verified | Pass |
+| Day validity | Each day is 1..365; market profiles exist for every named crop (`DEFAULT_PRICE_PROFILES`) | source-verified | Pass |
+| Sorted order | The array is 90,190,250,210 - not sorted by day | source-verified | Cosmetic (RD-04) |
 
 ## Trace
 
-Exactly four entries: `planting_intentions` day 90 (90 bps), `crop_progress`
-day 190 (120 bps), `supply_demand` day 250 (180 bps), `livestock_on_feed`
-day 210 (140 bps). Each carries crops and a band. The `id@yearIndex` marker
-(`market-rhythm.ts:92-93`, `120-123`) makes each report pay at most once a year.
+`MARKET_REPORTS` is the single schedule authority: the calendar tool prints it, `advanceMarketRhythmNight` filters it by exact clock day and unapplied year key, and `marketRhythmAlerts` windows it to seven days ahead. Every named crop has a price profile, so a report can always move a quote. The array is declared in id order rather than day order, which does not affect any consumer (they filter or sort), but it is a trap for a future caller that indexes it positionally.
+
+## Findings
+
+- **RD-04 (Low)** - uncalibrated bands and unsorted schedule. See [findings-and-fixes.md](./findings-and-fixes.md#rd-04).

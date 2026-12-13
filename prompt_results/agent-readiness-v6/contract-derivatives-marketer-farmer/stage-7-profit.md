@@ -1,24 +1,44 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Whether the 365-day year rewards locked prices and punishes shortfalls,
-defaults, rolls, cancellations and adverse hedges through real postings.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. Mechanics source-verified; **economics not
+established**.
 
-## Evidence matrix
+## Reward channels (source-verified)
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Rewards locked price | Pass (mechanism) | source-verified | contract price fixed at signing `marketing-contracts.ts:542-583` |
-| Punishes shortfall | Pass (mechanism) | source-verified | buyback at spot + adder `:1584-1587` |
-| Punishes default | Pass (mechanism) | source-verified | blacklist + appeal path `:479-490` |
-| Punishes rolls/cancels | Pass (mechanism) | source-verified | roll fee / cancel fee `:1517,1584-1594` |
-| Punishes adverse hedge | Pass (mechanism) | source-verified | signed intrinsic/time value `options.ts:264-317` |
-| Second cycle | Not verified | — | no runtime probe |
-| Terminal ledger/receivables/margin/NAV | Not verified at runtime | source-verified invariants | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+- Forward/HTA locks at the engine offer (`marketing-contracts.ts:395-410,564`).
+- Min-price floors are bounded but can sit above the offer up to the band
+  (`:575-590`).
+- Basis locks a bounded basis over spot (`:592-600`).
+- Options settle at engine intrinsic/time value (`options.ts:266-330`).
 
-## Separation
+## Penalty channels (source-verified)
 
-- Technical: contract and option rails are live; hedge constraint unenforced.
-- Economic: unknown; seed 42 alone would not prove it.
+- Roll carry fee and cancel shortfall buyback plus fee
+  (`marketing-contracts.ts:1522-1680`).
+- Delivery shortfall, buyer default haircut and write-off
+  (`marketing-contracts.ts:838-990`).
+- Futures/options margin calls, forced Night liquidation on maintenance breach
+  after cure days (`market-system.ts:1197-1410,2090-2180`).
+- Adverse P&L posts to `marketing` and unpaid margin to `accounts_payable`
+  (`market-system.ts:1197-1240`).
 
-Stage verdict: **not verifiable** economically; **partially functional**
-technically.
+## Repeat and durability
+
+- A second contract/option cycle is structurally available (contracts persist by
+  status, positions by id, margin accounts persist).
+- Terminal NAV and score: `computeNav` (`src/farmbench/engine/scoring.ts:1063-1069`),
+  `scoreFarmRun` (`:1334`); invariants guard every mutation.
+- No runtime evidence of a completed second cycle exists in this re-run.
+
+## Why profitability is not concluded
+
+Source proves price-locking and hedging post real cash and real liabilities; it
+cannot prove a 365-day marketing policy nets positive returns. Because the
+hedge constraint is unenforced (M35-R1), a policy could also drift into
+speculation whose result source cannot predict.
+
+## Stage verdict
+
+**Not verifiable (economics).** Technical support is broad; persona
+profitability is unproven.

@@ -1,23 +1,18 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Does `buildObservation` surface machine condition, book value and resale estimate before a sale?
+Question: does `buildObservation` surface machine condition, book value and resale estimate before a sale?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Machine sale slice | `observe-views.ts` `assetSales.machines` (1366-1376) | source-verified | Partial |
-| Resale quote | 1371 `realisticResaleValueCents(machine, condition, clock)` | source-verified | Works |
-| Book value | 1372 `machineBookValueCents(machine)` | source-verified | Works |
-| Enabling tool | 1373 `'sell_machine'` | source-verified | Correct |
-| Condition / in-use / lien / delivered | not included in the slice | source-verified | Missing (delivered status added by enhancement NEW-01) |
+- `buildObservation` publishes an `assetSales.machines` slice with, per machine, `machineId`, `quoteCents` (`realisticResaleValueCents(machine, machine.condition, clock)`), `bookCents` (`machineBookValueCents(machine)`) and `enablingTool: sell_machine` (`src/farmbench/engine/observe-views.ts:1445-1455`; declared in `src/farmbench/engine/observe.ts:2109-2137`).
+- `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts:650+`) publishes condition, engine hours, out-of-service, maintenance status, hours until service, odometer and lease/fuel state, so condition and hours are visible outside the NAV slice too.
+- The auction listing mark is also published from `machineBookValueCents` for auction observation (`lat.md/machinery-labor.md`, acquisition paragraph).
 
-## Trace
+## What is broken or missing
 
-Each machine is listed with `quoteCents` and `bookCents` and the correct enabling tool. The slice does not include `condition`, whether the machine is bound to a work order, `leased`, or lien state.
+- The observation `bookCents` calls `machineBookValueCents(machine)` with no equipment-ledger balance, while the sale handler calls `machineBookValueCents(machine, accountBalanceCents(state.ledger, 'equipment'))` (`src/farmbench/tools/registry/machinery.ts:1518-1520`). The agent's pre-sale book value can therefore differ from the book value used for the posted gain/loss. See FB-48-03.
+- The observation quote is the same as the sale gross, but the net proceeds (after 3% commission and 15,000c transport) are not shown; the auction settlement view is only visible after calling the tool.
 
-## Agent view
+## Fix
 
-- **Works:** the agent sees what a sale would quote and the carrying value, and the tool name is real.
-- **Broken:** it cannot see the condition driving the quote, nor that a sale would be refused for work-order binding or lien until it tries.
-- **Fix:** add `condition`, `inUse` (from `boundMachineIds`), `leased` and `lien` to the slice.
+Pass the equipment ledger balance into the observation book value (or share one `machineSaleBookValueCents(machine, ledger)` helper), and include `netProceedsCents` from `auctionSettlement(quoteCents)` in the asset-sales slice.

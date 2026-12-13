@@ -1,46 +1,180 @@
-# Findings and fixes
+# Findings and fixes - multi-enterprise pivot
 
-Ranked by severity. All source-verified; no runtime probe was run (runtime not re-probed).
+Ranked Critical / High / Medium / Low. Every finding is source-verified by
+`file:symbol` with its live-caller chain. No dispatcher probe was run in this
+batch (runtime not re-probed); the fixed-seed probe design is in
+`08-evidence-and-settlement.md`. Fixed setup for any future probe: `--seed 1`,
+standard realism ruleset, standard farm, 365 days, pivot calls as listed there.
 
-## MEP-M1 (Medium) — no `land` domain, so `buy_land` cannot grow the domain set
+Counts: 0 Critical, 0 High, 2 Medium, 5 Low.
 
+---
+
+## MP-01 - No land domain: the land leg of the pivot is invisible to the domain projection
+
+- **Severity:** Medium
 - **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/active-domains.ts:11-35` (`activeDomains`) and `:49-107` (`domainCapabilityMap`); purchase at `src/farmbench/tools/registry/leases.ts:738`.
-- **Why:** `activeDomains` inspects `livestock`, `apiary`, `machinery`, `structures`, the manure plan and aquaculture ponds, but never `state.land.parcels`. A land purchase therefore changes holdings and NAV but not the published domain or capability set, so the agent's status view cannot see the pivot's land component.
-- **Exact fix:** In `activeDomains`, push `'land'` when owned acreage exceeds the opening holding (or when a purchase marker is present), and add a `land` row to `domainCapabilityMap` keyed on `state.land.parcels.length`.
-- **Regression scenario:**
-  - Positive: after `buy_land`, `get_observation().domains` includes `land` and `capabilities` shows a `land` entry with `enabled && present`.
-  - Negative: a legacy run with only leased/opening parcels does not spuriously report an owned-land domain.
-- **Re-verified:** `active-domains.ts:11-35` still never reads `state.land`; `buy_land` still mutates parcels and tenure (`leases.ts:738`, `:893-914+`) (source-verified).
+- **Location:** `src/farmbench/engine/active-domains.ts:11-37` (`activeDomains`),
+  `49-108` (`domainCapabilityMap`); land mutation
+  `src/farmbench/tools/registry/leases.ts:940-1030`; doc
+  `lat.md/state-model.md:39-45`.
+- **Why:** `activeDomains` reports only farm, livestock, apiary/bees, machinery,
+  storage, manure and aquaculture. `buy_land` adds parcels, fields, leases and
+  ledger entries but cannot change any domain or capability, so an agent told
+  to re-check domains after a pivot has no way to confirm the land leg. Live
+  readers of the projection: `tools/registry.ts:967`, `974`;
+  `runner/dispatcher.ts:1188`; `engine/observe.ts:3668-3669`;
+  `engine/facade.ts:220`, `280`, `338`.
+- **Exact fix:** add `land` to `activeDomains` (for example when
+  `state.land.parcels.length > 0`, or distinguish owned from leased) and a
+  matching entry to `domainCapabilityMap` with `present` from
+  `Array.isArray(state.land?.parcels)`. If land is deliberately core-only,
+  remove the land leg from the audit contract and document that in
+  `lat.md/state-model.md`.
+- **Positive regression:** after `buy_land`, the observation's `domains`
+  includes `land` and `capabilities` has an enabled `land` row.
+- **Negative regression:** with no land change, the domain list is byte-identical
+  to today.
 
-## MEP-M2 (Medium) — `domainCapabilityMap` omits `bees`, and `bees` has no consumer
+---
 
+## MP-02 - `Observation.systems` is state-derived, not the live tick set
+
+- **Severity:** Medium
 - **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/active-domains.ts:16-18` (`activeDomains` pushes `apiary`, `bees`) vs `:54-106` (`domainCapabilityMap` rows).
-- **Why:** After `manage_bees establish`, `activeDomains` returns both `apiary` and `bees`, but the capability map has only an `apiary` row. No tool declares `prerequisite: 'bees'` (grep of `prerequisite:` shows only `livestock`, `milking_parlor`, `water_system`, `ration inventory lot`), so `bees` is a published domain value with no reader.
-- **Exact fix:** Either add a `bees` capability row (present = apiary colonies exist) or drop `bees` from `activeDomains` and use `apiary` everywhere.
-- **Regression scenario:**
-  - Positive: `capabilities` contains a row for every value in `domains` (bees included) and `enabled` implies `present`.
-  - Negative: removing the `bees` alias does not change any tool's availability.
-- **Re-verified:** `active-domains.ts:16-18` still pushes `apiary` and `bees`; the map (`:54-106`) still has no `bees` row; no tool declares `prerequisite: 'bees'` (source-verified). Same root cause as F01-3 in the domain-activation report; keep both because each report's fix touches its own scope.
+- **Location:** `src/farmbench/engine/observe.ts:3120-3132`
+  (`observedSystemNames`), `3670` (projection), `2901` (`systemNames` option),
+  `724-726` (fingerprint); live caller `src/farmbench/tools/registry/observe.ts:315-350`
+  (`get_observation`), plus `runner/play.ts:175`, `runner/delegation.ts:126`;
+  real set `src/farmbench/runner/dispatcher.ts:414-447`,
+  `src/farmbench/engine/systems.ts:142-231`.
+- **Why:** the observation list is rebuilt from state presence, while the tick set
+  is built from catalog options and always contains livestock/apiary when their
+  catalogs load. Before the bee pivot the agent is told apiary is not a system
+  though it runs every tick; after the pivot it is told apiary appeared though
+  the tick set did not change. `competitors`/`supplyShocks` are omitted even
+  when assembled. The `systemNames` override that would fix it has no caller.
+- **Exact fix:** pass the session's `expectedSystems` into `buildObservation`
+  at the call sites above (option already exists), or derive
+  `observedSystemNames` from the same `StandardSystemOptions` the dispatcher
+  passes to `createStandardSystems`.
+- **Positive regression:** the observation's `systems` equals
+  `session.expectedSystems` before and after the pivot.
+- **Negative regression:** prompt fingerprints stay stable because the option is
+  already part of the cache key (`observe.ts:724-726`).
 
-## MEP-L1 (Low) — system-set invariance is asserted only at the next tick
+---
 
+## MP-03 - `bees` domain has no capability entry
+
+- **Severity:** Low
 - **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/tick.ts:94-96` (`assertSameSystemSet` call site); `src/farmbench/engine/systems.ts:163` (`createStandardSystems`).
-- **Why:** `assertSameSystemSet` runs inside `runTick`, not inside the pivot tools. Invariance holds today because systems are built from immutable options (`dispatcher.ts:410`, `434-435`), but a pivot-time regression would only be caught on the next `endPhase`, and a session that ends without another tick would not catch it.
-- **Exact fix:** Optionally have mutating enterprise tools (or a post-purchase hook) assert `assertSameSystemSet(sessionSystems, sessionExpectedSystems)` before returning, so a state-dependent system set fails at pivot time.
-- **Regression scenario:**
-  - Positive: a pivot that accidentally rebuilt systems from state throws immediately with the missing/extra names.
-  - Negative: a normal pivot returns `OK` and the next tick still passes.
-- **Re-verified:** `tick.ts:94-96` is still the only `assertSameSystemSet` call site, reached only through `runTick`, whose sole caller is `facade.ts:344` (source-verified).
+- **Location:** `src/farmbench/engine/active-domains.ts:17` (`domains.push('apiary', 'bees')`)
+  vs `49-108` (no `bees` row).
+- **Why:** a domain is published to the agent (`observe.ts:3668-3669`) but is not
+  covered by the enabled/present validation or the capability alerts
+  (`observe-alerts.ts:1723`).
+- **Exact fix:** add a `bees` capability row with enabled from
+  `activeDomains` and present from `Array.isArray(state.apiary)` (or drop
+  `bees` from `activeDomains` if `apiary` is the canonical name).
+- **Positive regression:** establishing bees yields both `apiary` and `bees` rows.
+- **Negative regression:** with no apiary, both rows are disabled and the
+  observation is unchanged apart from the added stable row.
 
-## Enhancement pass summary
+---
 
-- MEP-M1: Confirmed - no `land` domain is derived from land holdings.
-- MEP-M2: Confirmed - `bees` is published but has no capability row or tool consumer.
-- MEP-L1: Confirmed - system-set invariance is asserted only on the next tick.
-- Invalidated: none. Corrected: none. New findings: none (the pivot tools,
-  plan re-baselining and system assembly were re-read; no additional defect met
-  the evidence standard).
-- Counts: confirmed 3, corrected 0, invalidated 0, new 0.
+## MP-04 - `buy_land` creates a partial field in the always-on realism mode
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/leases.ts:986-1012` (new field);
+  opening-field contract `src/farmbench/engine/scenario.ts:701-740`;
+  invariant tolerance `src/farmbench/engine/state/invariants-advanced-systems.ts:231-330`;
+  doc `lat.md/architecture.md:29-33`.
+- **Why:** the bought field has no `zones`, `gridRef`, `microclimate` or
+  `parcelFeatures`, while the single realism mode is documented as always
+  materializing zones and grid. The invariant gate tolerates absence, so nothing
+  fails, but zone-scoped tools, per-zone truth and the grid tick do not apply to
+  the field until the agent defines zones. Dispatcher post-tool validation
+  (`runner/dispatcher.ts:1540`) cannot catch it because it is not invalid.
+- **Exact fix:** create the field through the same pipeline as opening fields
+  (`buildOpeningStripZonesForField`, `attachRealismZonesToField`,
+  `openingZoneSoilsForField`) or call `createFieldZones` immediately after the
+  purchase; otherwise stamp `zonesPending: true` and surface it in
+  `get_field_status`/`get_management_zones`.
+- **Positive regression:** after `buy_land`, the new field has 1-6 zones summing
+  to its acres and a `gridRef`.
+- **Negative regression:** field count, acreage and ledger entries are unchanged
+  from today's purchase.
+
+---
+
+## MP-05 - Same-year re-plan refusal carries no recovery hint
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/farm-plan.ts:51-57`;
+  `src/farmbench/engine/farm-plan.ts:109-118`.
+- **Why:** both "plan already filed, use amend" and "amend without a plan"
+  return `PRECONDITION_FAILED` with `data: {}`. The documented recovery
+  (`amend: true`, `lat.md/runner-scripts.md:81`) is not surfaced, and the agent
+  cannot tell the two cases apart.
+- **Exact fix:** return
+  `data: { reason: 'plan already filed for this year', amend: true, enablingTool: 'record_farm_plan' }`
+  and a distinct reason for amend-without-plan.
+- **Positive regression:** the second non-amend call names `amend: true`.
+- **Negative regression:** a first filing and a valid amendment are unchanged.
+
+---
+
+## MP-06 - Plan variance re-derives absolute-day arithmetic
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/farm-plan.ts:180-182`; authority
+  `src/farmbench/core/calendar.ts:94-102`; doc `lat.md/simulation.md:47`.
+- **Why:** a local `absoluteDay = year * 365 + day` duplicates
+  `absoluteRunDay`. Values match today, but the docs pin one authority to avoid
+  exactly this drift.
+- **Exact fix:** `const from = absoluteRunDay(plan.yearIndex, 1); const to = absoluteRunDay(plan.yearIndex, 365);`
+  (import from `../core/calendar.ts`).
+- **Positive regression:** existing plan-variance tests keep the same numbers.
+- **Negative regression:** an unknown plan id still returns `null`.
+
+---
+
+## MP-07 - Most active domains gate no tool decision
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** tool prerequisite consumers
+  `src/farmbench/tools/registry.ts:967`, `974`;
+  `src/farmbench/runner/dispatcher.ts:1188`; the only tool-level prerequisite
+  value is `livestock` (for example `tools/livestock/livestock.ts:99`,
+  `tools/registry/animal-care.ts:349`); `active-domains.ts:11-37`.
+- **Why:** growing `apiary`, `bees`, `machinery`, `storage`, `manure` or
+  `aquaculture` changes display and the capability assertion but no tool
+  availability - the "metric that cannot change a decision" the prompt asks to
+  record. Only `livestock` is consulted, and it is already active at the
+  opening.
+- **Exact fix:** either attach real prerequisites to enterprise tools
+  (apiary/machinery/manure/aquaculture), or re-scope `activeDomains` as a
+  display-only projection and update `lat.md/state-model.md:41-45` so it no
+  longer claims to guard enterprise tools.
+- **Positive regression:** if gated, the apiary tools disappear when the last
+  colony is sold.
+- **Negative regression:** with the display-only re-scope, no tool availability
+  changes.
+
+---
+
+## Non-findings / verified sound
+
+- All four pivot tools are registered, ungated and have real mutating handlers
+  (stage 3).
+- `assertSameSystemSet` is live on every tick and the expected set is
+  catalog-derived, so a pivot cannot change the tick set
+  (`tick.ts:94-96`, `127-141`; `dispatcher.ts:445-446`).
+- The plan baseline and amendment chain persist and resolve correctly
+  (`farm-plan.ts:94-157`, `204-224`; `tools/registry/farm-plan.ts`).
+- Post-tool invariant validation is live (`dispatcher.ts:1530-1549`).

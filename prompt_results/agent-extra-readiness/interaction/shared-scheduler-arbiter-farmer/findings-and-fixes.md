@@ -1,108 +1,186 @@
-# Findings and fixes
+# Findings and fixes - shared-scheduler arbiter farmer
 
-Ranked by severity. Counts: Critical 0, High 0, Medium 1, Low 3.
-Evidence classes: source-verified unless stated. Runtime: not re-probed.
+Severity-ranked, source-verified. No dispatcher probe was run, so no finding rests
+on runtime output.
 
----
-
-## F02-1 (Medium, scope corrected): Operator-only active orders can never be preempted
-
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scheduler/index.ts#preemptQueuedOrder`, `src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority`
-- Why: `preemptForHigherPriority` accepts `machineId` *or* `operatorId`
-  (`work-orders.ts:1576-1585`), but the live caller filters candidates to
-  `order.machineId !== null` and passes only `machineId`
-  (`index.ts:1490-1508`). An active order holding only an operator (for example a
-  hand-work order) cannot be displaced by a higher-priority order, so
-  "preempts lower-priority active orders" is only half wired.
-- Exact fix: in `preemptQueuedOrder`, also consider active candidates with
-  `operatorId !== null` (and truck-bound haul orders), passing the held
-  `operatorId`/truck id through to `preemptForHigherPriority`.
-- Positive regression: an active operator-only order of priority 0 is displaced
-  when a priority 5 queued order cannot get an operator.
-- Negative regression: an equal-or-higher-priority active order is never
-  displaced, and a preempted order returns to `queued` (not `paused`).
-
-Re-verified: `preemptQueuedOrder` still filters `order.machineId !== null` and passes only `machineId` (`src/farmbench/engine/scheduler/index.ts:1490-1508`); `preemptForHigherPriority` still accepts `operatorId` (`src/farmbench/engine/scheduler/work-orders.ts:1576-1585`) (source-verified).
-
-Correction (truck sub-claim): truck-bound haul orders are **already** machine-bound. A truck is a machine (`isTruckMachine`, `src/farmbench/engine/scheduler/capacity.ts:219-231`) and haul/transport orders hold a truck slot through `order.machineId` (`boundTruckSlots`, `src/farmbench/engine/scheduler/index.ts:518-555`). So they are already eligible preemption candidates; only operator-only orders are missed. The original "truck id is not passed" sentence is invalidated.
-
-Improved fix: in `preemptQueuedOrder`, build candidates from active orders that hold either a machine **or** an operator, and pass both held ids (`machineId: candidate.machineId`, `operatorId: candidate.operatorId`) into `preemptForHigherPriority`. Prefer candidates that hold the resource the incoming order actually lacks (capable machine, qualified operator) so a preemption is never wasted. Positive regression: a priority-0 hand-work (operator-only) active order is displaced when a priority-5 order cannot get an operator; a truck-only haul order is still displaceable via its truck `machineId`. Negative regression: equal-or-higher priority active orders are untouched and the displaced order re-queues with its `createdTick` intact (so its starvation age survives).
+Counts: **1 high, 3 medium, 2 low**.
 
 ---
 
-## F02-2 (Low, citation corrected): Enterprise identity defaults to field id
+## F1 - HIGH - "Enterprise" identity on work orders is never populated; the fairness unit is the field
 
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`
-  (line 608), `#sortWorkOrders` (line 1489), `#selectNextQueuedOrder` (lines 1665-1666)
-- Why: `enterpriseId: input.enterpriseId ?? input.fieldId`. Only the
-  diversification tool passes an explicit `enterpriseId`
-  (`tools/registry/diversification.ts:655`), so fairness rotation and the
-  starvation tie-break group orders by field, not by enterprise. Two enterprises
-  working the same field collapse into one queue; one enterprise spread over
-  many fields is split into many queues.
-- Exact fix: stamp the owning enterprise at order creation in every work-order
-  tool handler (or derive it from the operation/field's enterprise), and keep
-  `fieldId` as a separate routing key.
-- Positive regression: orders from two enterprises on one field rotate
-  round-robin.
-- Negative regression: a single enterprise with several fields is treated as one
-  fairness queue.
+**Evidence**
 
-Re-verified: `enterpriseId: input.enterpriseId ?? input.fieldId` is still at `src/farmbench/engine/scheduler/work-orders.ts:608`; sort bucket key `order.enterpriseId ?? order.fieldId` at `:1489`; selection tie-break at `:1665-1666` (source-verified).
+- `src/farmbench/engine/scheduler/work-orders.ts:608` (`createWorkOrder`):
+  `enterpriseId: input.enterpriseId ?? input.fieldId`.
+- `CreateWorkOrderInput.enterpriseId` exists (`work-orders.ts:528`) but no caller
+  passes it: `src/farmbench/tools/registry-work-orders.ts:1098`,
+  `src/farmbench/tools/registry/scheduler.ts:829`, `:967`,
+  `src/farmbench/engine/animal-enterprises.ts:781`,
+  `src/farmbench/engine/automation.ts:642`,
+  `src/farmbench/engine/agronomy-field-weather.ts:237`.
+- No work-order tool accepts an `enterpriseId`/`enterprise_id` argument: grep
+  under `src/farmbench/tools` matches only `retire_enterprise`
+  (`registry/diversification.ts:657`) and the schema alias table
+  (`input-schema-fallbacks.ts:286`, `:922`).
+- The fairness code consumes exactly that identity:
+  `sortWorkOrders` (`work-orders.ts:1531`), `selectNextQueuedOrder`
+  (`:1706-1708`).
 
-Correction (citation): `tools/registry/diversification.ts:655` is the `enterpriseId` input alias of `retire_enterprise`, not a work-order creation stamp. A current grep finds no caller that passes `enterpriseId` into `createWorkOrder` at all (`enterpriseId:` appears in source only at `work-orders.ts:608` and `observe-views.ts:3216`), so the defect is stronger than stated: *every* order, not most, gets `fieldId` as its enterprise id.
+**Impact**
 
-Improved fix: stamp `enterpriseId` in all six `createWorkOrder` call sites, not only tool handlers: `tools/registry-work-orders.ts:1098`, `tools/registry/scheduler.ts:826,964`, `engine/animal-enterprises.ts:801`, `engine/agronomy-field-weather.ts:237`, `engine/automation.ts:636`. Derive it from the producing subsystem (herd id for livestock, crop/field enterprise for field work, asset id for automation) and keep `fieldId` as the routing key. Add a contract test that every created order has a non-field `enterpriseId` when the producer is not field-scoped. Positive regression: two enterprises on one field rotate round-robin; negative regression: one enterprise across several fields is one fairness queue.
+The prompt's arbitration unit - the enterprise - is never represented. Orders
+from two enterprises on one field share a bucket; one enterprise across several
+fields is split into several "competitors". The round-robin still prevents
+field-level starvation, but it cannot arbitrate enterprises.
 
----
+**Fix**
 
-## F02-3: Starvation threshold is undocumented (Low)
-
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scheduler/work-orders.ts#STARVATION_WAIT_TICKS`
-- Why: the fairness override uses a private 40-tick constant (`:1638`) that does
-  not appear in `lat.md/scheduler.md#Scheduling loop` or `#Carry-over and resume`.
-  An operator cannot predict when the low-priority order will jump the queue.
-- Exact fix: publish the threshold in `lat.md/scheduler.md` (and ideally expose
-  it as a named exported constant with a comment), or make it part of the
-  documented carry-over policy.
-- Positive regression: docs state the wait threshold and the override behaviour.
-- Negative regression: no behavioural change to dispatch.
-
-Re-verified: `const STARVATION_WAIT_TICKS = 40;` is private at `src/farmbench/engine/scheduler/work-orders.ts:1638`, consumed at `:1656`; `lat.md/scheduler.md` still never names the threshold or the starvation override in `#Scheduling loop` or `#Carry-over and resume` (source-verified).
+- Add an optional `enterpriseId` argument to the work-order creation tools, or
+  derive it from the field/enterprise assignment at booking, and pass it into
+  `createWorkOrder`.
+- Validate it against the enterprise registry (or a known set) and include it in
+  `WorkOrderObservation` (already typed, `observe.ts:1665`).
+- Add a unit test that two orders from different enterprises on one field land in
+  different round-robin buckets.
 
 ---
 
-## New findings (enhancement pass)
+## F2 - MEDIUM - Priority is zero for every order at creation; only manual reorder and overdue bumps differentiate it
 
-## NEW-01 (Low): Preemption candidates ignore whether the freed machine can serve the incoming order
+**Evidence**
 
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scheduler/index.ts#preemptQueuedOrder` (`:1490-1515`), `#runScheduler` preemption retry (`:1216-1289`), `src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority` (`:1564-1604`)
-- Why: `preemptQueuedOrder` sorts every active machine-bound order by priority and preempts the lowest one, without checking that the freed machine is in `capableMachineIds(incoming)` (or that its operator is qualified for the incoming operation). When the incoming order is blocked on a specific machine type, the first preemption can free an unusable machine; the retry (`:1238-1260`) still finds no capable machine, emits `CAPACITY_SHORTFALL` and `continue`s (`:1264-1289`), while the innocent active order has been re-queued, marked `stale` and unbound for nothing. `queueWorkOrder` preserves `createdTick` and progress, so this is churn rather than data loss, hence Low.
-- Fix: filter preemption candidates to orders holding a resource the incoming order can actually use - `candidate.machineId` in `capableMachineIds(incoming)` (or `operatorQualifiedForOperation(state, candidate.operatorId, incoming.operation, incoming)`) - before sorting by priority. Positive regression: an incoming combine order preempts the combine-bound order, never a lower-priority tractor order. Negative regression: when no candidate holds a usable resource, nothing is preempted and the order stays queued with one `CAPACITY_SHORTFALL` notice.
+- `src/farmbench/engine/scheduler/work-orders.ts:630`: `priority: input.priority ?? 0`;
+  no creator passes `priority` (same six call sites as F1).
+- Only writers: `reorder_work_order` (`src/farmbench/tools/registry/scheduler.ts:539-580`,
+  `reorderWorkOrder` in `src/farmbench/engine/scheduler/carry-over.ts:496-505`)
+  and the nightly overdue bump (`src/farmbench/engine/scheduler/index.ts:2348-2355`,
+  cap `OVERDUE_BUMP_CAP` = 7 at `carry-over.ts:123`).
 
-## Enhancement pass summary
+**Impact**
 
-| ID | Disposition | Note |
-| --- | --- | --- |
-| F02-1 | Corrected | Core confirmed at `index.ts:1490-1508`; truck sub-claim invalidated (trucks bind via `machineId`); fix extended to pass both held ids |
-| F02-2 | Corrected | Core confirmed at `work-orders.ts:608`; `diversification.ts:655` citation wrong; no caller stamps enterprise id; fix extended to all 7 creation sites |
-| F02-3 | Confirmed | `STARVATION_WAIT_TICKS = 40` private at `work-orders.ts:1638`; undocumented in `lat.md/scheduler.md` |
-| NEW-01 | New (Low) | Capability-blind preemption candidate selection churns active orders |
+Priority arbitration exists but is dormant unless the agent manually reorders.
+The comparator, preemption and aging all key off a value that is almost always
+equal, so "prioritized without starvation" in practice means "FIFO with
+round-robin and a 40-tick bypass".
 
-Confirmed 1, corrected 2, invalidated 0 (the truck sub-claim alone, folded into F02-1's correction), new 1. Runtime not re-probed (no dispatcher probe authorized).
+**Fix**
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+Accept a bounded integer `priority` on work-order creation (validated in the
+dispatcher schema and `createWorkOrder`), defaulting to 0, and document its range
+and meaning. Keep overdue bumps additive and capped.
 
-Related fixes have been implemented in source since this report was written:
+---
 
-- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+## F3 - MEDIUM - Documentation does not match the implemented comparator or the fairness policy
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+**Evidence**
+
+- `lat.md/scheduler.md#Scheduling loop` says only "Dispatch order comes from
+  deterministic `sortWorkOrders` priority" and that `selectNextQueuedOrder`
+  chooses orders.
+- `src/farmbench/engine/scheduler/carry-over.ts:494` ("resume order follows
+  priority, age, then id") and the `reorder_work_order` description
+  (`registry/scheduler.ts:539`) omit the due-day key and the enterprise
+  round-robin implemented in `compareWorkOrderUrgency`
+  (`work-orders.ts:1494-1510`) and `sortWorkOrders` (`:1526-1553`).
+- `STARVATION_WAIT_TICKS` = 40 (`work-orders.ts:1681-1688`) appears nowhere in
+  `lat.md/`.
+
+**Impact**
+
+An agent reading the docs cannot predict the observed dispatch order, cannot
+know that equal-priority work is interleaved by owner, and cannot know that a
+40-tick bypass exists.
+
+**Fix**
+
+Add a short "Fairness" paragraph to `lat.md/scheduler.md#Scheduling loop`
+stating: priority desc, due asc, age asc, id; enterprise round-robin within a
+band; 40-tick aging bypass; overdue +1/night to a cap of 7. Update the
+carry-over sentence and the tool description to match.
+
+---
+
+## F4 - MEDIUM - Whole-farm plan is advisory: it never becomes queued orders, priorities or enterprise identities
+
+**Evidence**
+
+- `record_farm_plan` (`src/farmbench/tools/registry/farm-plan.ts:17-68`) calls
+  `recordFarmPlan` and returns `{ plan, budget }`; `src/farmbench/engine/farm-plan.ts`
+  writes only plan records (no `workOrders` write in the file).
+- `lat.md/runner-scripts.md:79`: the plan "never reveals hidden yields or prices
+  and never changes scoring."
+
+**Impact**
+
+The prompt's stage 2 ("does a whole-farm plan convert enterprise intentions into
+real queued orders with a priority and an enterprise identity?") is answered no.
+The plan's `acreageByEnterprise` is stored but never joined to the queue. This is
+consistent with the documented advisory scope, but the documentation never says
+that explicitly, and an agent could reasonably expect the plan to feed the
+scheduler.
+
+**Fix**
+
+Minimum: state in `lat.md/runner-scripts.md#Whole-farm planning and budgeting`
+that plans are advisory and generate no work orders. Optional design change: an
+opt-in materialization of proposed orders per enterprise.
+
+---
+
+## F5 - LOW - Preemption is only explained through a free-text `pausedReason`
+
+**Evidence**
+
+`src/farmbench/engine/scheduler/work-orders.ts:1638-1643`: the preempted order is
+re-queued with `pausedReason: "preempted by higher-priority order <id> (day ...)"`
+and `stale: true`. There is no structured `preemptedBy` field on
+`WorkOrderState`, and `WorkOrderObservation` (`observe.ts:1653-1682`) exposes only
+`pausedReason`/`stale`.
+
+**Fix**
+
+Add `preemptedBy?: string` (order id) and `preemptedTick?: number` to
+`WorkOrderState` and the observation, and keep the human-readable reason.
+
+---
+
+## F6 - LOW - The aging bypass uses `createdTick` and is not agent-visible; weather-blocked orders consume the bypass
+
+**Evidence**
+
+- `queueWaitTicks` = `currentTick - order.createdTick`
+  (`work-orders.ts:1649-1658`), used by `longestWaitingQueued` (`:1660-1687`)
+  and `selectNextQueuedOrder` (`:1689-1716`).
+- `STARVATION_WAIT_TICKS` is a private, non-exported constant (`:1681`), and no
+  observation reports queue wait (carry-over reports overdue days, not wait).
+
+**Impact**
+
+An order waiting on weather for 40 ticks gains the same bypass advantage as one
+blocked by contention, and neither the agent nor an auditor can see the wait.
+Because the bypass order is removed from the local pending list after failing
+its gates, other orders are still considered in the same tick, so this is a
+fairness-priority distortion, not a deadlock.
+
+**Fix**
+
+Track "ready-but-queued" ticks separately from total wait, or reset the aging
+counter when an order's gates are unsatisfied. Export the constant and add
+`queueWaitTicks` to the work-order observation.
+
+---
+
+## What works (no finding)
+
+- `sortWorkOrders` is the live comparator (`scheduler/index.ts:764`, `:1648`,
+  `:1683`, `:1786`; `carry-over.ts:511` via `sortPausedOrdersForResume`).
+- `selectNextQueuedOrder` is live (`scheduler/index.ts:1228`) and shares the
+  comparator.
+- `preemptForHigherPriority` is live through `preemptQueuedOrder`
+  (`scheduler/index.ts:1296`, `:1567-1601`).
+- `runScheduler` is the body of the registered `scheduler` tick system
+  (`scheduler/index.ts:2216-2260`, `:2452`; `systems.ts:171-185`).
+- Starvation is bounded by the 40-tick bypass, the round-robin, the overdue bump
+  cap and the 21-day auto-cancel (`carry-over.ts:114`, `:123`, `:571`).

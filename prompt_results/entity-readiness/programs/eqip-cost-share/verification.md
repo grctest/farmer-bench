@@ -1,62 +1,65 @@
 # Verification - `eqip`
 
-## Fixed evidence setup
+How this audit was produced and what was not executed. No runtime probe was
+performed.
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365
-days. No dispatcher probe, test run or provider.
+## Environment
 
-## Commands / queries used
+- Workspace: `/workspace/farmer-bench`, readable throughout; no EIO.
+- Target folder: `prompt_results/entity-readiness/programs/eqip-cost-share/`.
+  The previous run's files were replaced by this audit.
+- Nothing outside the target folder was written.
 
-`rg` unavailable; the built-in content-search tool and direct reads were used. Patterns:
-`COST_SHARE_DEFINITIONS`, `evaluateExtendedProgram`, `allocateExtendedPrograms`,
-`CALIBRATED_PROGRAMS|eqip`, `grantReceiptsNight|grant_payment`,
-`programStackingAllowed|programStackingConflict`.
+## Executed
 
-Reads: `src/farmbench/engine/programs.ts:1-140,470-696`,
-`src/farmbench/tools/registry/programs.ts:40-163,260-695,944-1009,1288-1436`,
-`src/farmbench/engine/calibrated-finance.ts:330-425`,
-`src/farmbench/engine/finance/transfers-night.ts:215-290`.
+Static reads of `src/farmbench/tools/registry/programs.ts`,
+`src/farmbench/engine/programs.ts`,
+`src/farmbench/engine/calibrated-finance.ts`,
+`src/farmbench/engine/infrastructure-service.ts`,
+`src/farmbench/engine/finance/transfers-night.ts`,
+`src/farmbench/runner/tool-validation.ts` and
+`src/farmbench/tools/input-schema-fallbacks.ts`.
+Caller searches for `program_practice_cost`, `allocateExtendedPrograms`,
+`fieldInfrastructureServiceFactor`, `eqipReimbursementLagDays`,
+`eqipCoverCropRateCentsPerAcre` and `eqipWorkOrderCostCents`.
 
-## Verified
+## Not executed
 
-- The eqip definition, preapproval record, conservation gate, `eqip:crp` conflict and pool
-  cap are live (`programs.ts:134-149`, `:506-695`, `:944-1009`).
-- Payment posts to a receivable and settles once in `grantReceiptsNight`
-  (`transfers-night.ts:224-287`).
-- The per-acre rate is the calibrated band midpoint (`calibrated-finance.ts:371-376`).
-- The payment lag is the band minimum, not the midpoint (`programs.ts:141` vs
-  `calibrated-finance.ts:339-344`).
+- `bun test`, the check chain and `lat check` (out of scope per RULES.md).
+- No dispatcher probe, app run or live model provider.
 
-## Not verified
+## Stage coverage
 
-- Whether a fixed-seed 365-day run reaches preapproval, application and settlement
-  (runtime not re-probed).
-- Full pool exhaustion across multiple applications (second application is blocked).
-- Generated provider-schema parity (full check chain not run).
+| Prompt stage | Document | Verdict |
+|---|---|---|
+| 1 Program identity | `stage-01-program-identity.md` | definition live; rate/lag presentation drift |
+| 2 Preapproval | `stage-02-preapproval.md` | ordering not enforced (EQ-03) |
+| 3 Conservation gate | `stage-03-conservation-gate.md` | narrow conservation; loose cost basis |
+| 4 Stacking conflict | `stage-04-stacking-conflict.md` | CRP conflict enforced, not parcel/year scoped |
+| 5 Payment and provenance | `stage-05-payment-and-provenance.md` | share and lag live; provenance loose |
 
-## Evidence-class summary
+## Prior-caveat disposition
 
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all stage gates and findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+- EQ-01 (published rate band): **partially open** as EQ-01 (dead lag midpoint,
+  midpoint-only rate, unpersisted contract).
+- EQ-02 (caller-declared practice cost): **changed, still open** as EQ-02 - the
+  caller `eligibleCostCents` is now ignored for EQIP, but the basis is an
+  unrelated work-order cost or a synthesized fallback, shareable across
+  practices.
 
-## Enhancement pass
+## Independent checks
 
-- **Re-verified against current source**: every EQ finding was re-derived from
-  `tools/registry/programs.ts` (definition, apply_grant, preapproval, stacking),
-  `engine/programs.ts` (`programStackingConflict`, `evaluateExtendedProgram`,
-  `extendedProgramPaymentCents`, `allocateExtendedPrograms`),
-  `engine/calibrated-finance.ts` and `engine/finance/transfers-night.ts`.
-- **Could not be re-verified**: runtime reachability of preapproval -> application ->
-  settlement (no probe; fixed setup seed 42, current ruleset, "standard diversified
-  farm", 365 days), and full pool exhaustion.
-- **Queries used**: `programStackingAllowed`, `allocateExtendedPrograms|eqipReimbursementLagDays|eqipCoverCropRateCentsPerAcre`,
-  `cashCents|Math.min` in `tools/registry/programs.ts`, plus direct reads of the cited
-  ranges.
-- **Evidence-class summary**: source-verified - all re-checked and new findings;
-  committed-artifact - 0; runtime-probed - 0; historical - 0.
-- **Dispositions**: 6 confirmed, 1 corrected, 0 invalidated, 2 new (NEW-01, NEW-02).
-- **Enhanced counts**: 0 Critical, 2 High, 3 Medium, 4 Low (9 findings).
+- Duplicate registration: one definition, one application tool, one preapproval tool.
+- Caller-forged values: rate and share are not caller-settable; cost is derived
+  (loosely) from state.
+- Units: cents, integer via `Math.round`.
+- Idempotence: per field/practice/year marker; grant receipt once key.
+- Invariants: the receivable and scheduled item pass the state invariant check.
+- Repeatability: distinct practices on one field can each claim.
+
+## Overall verdict
+
+**Partially functional.** The definition, share, lag and once-only settlement
+are real; preapproval ordering, cost basis and allocation are material gaps.
+Economics are bounded by the aggregate cap and not established without a
+runtime probe.

@@ -1,19 +1,19 @@
-# Gate 5 — Persistent
+# Gate 5 - Persistent
 
-**Verdict: Pass (source-verified).**
+Condition, failure/overdue stamps, blockage, escape liability, drift, outage
+debt and damaged output survive documented boundaries.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Any infrastructure/automation/sensor/power action across rollover |
-| Handler | Persisted `InfrastructureAssetState`, `field.*ServiceFactor`, `power`, `SensorState.drift`, `HerdState.predation` |
-| Engine mutation | none cleared at year boundary; `normalizeWater` touches only `WaterState` |
-| Scheduler / Night caller | rollover |
-| Persisted state | condition, failed, dueDay, registration year, blockage stamps, drift, predation events |
-| Observation | status rows |
-| Recovery action | same tools |
-| Buyer / disposal gate | resale by condition |
-| Ledger / NAV | no silent reset |
-| Exact source symbol | `infrastructureOverdueDays` |
-| Evidence class | source-verified |
+## Evidence (source-verified)
 
-Escape liability (predation events/movements) and outage debt persist on herd/power records.
+- Asset `conditionPct`, `failed`, due/inspection/notice stamps persist on the infrastructure seam and are invariant-checked.
+- Drainage blockage/controlled-retention stamps persist on the field.
+- Runoff stamps persist FIFO-capped.
+- Sensor `drift` + last drift day persist on the sensor record.
+- Power outage days, generator fuel and automation condition persist.
+- Energy site records, meters and decommission liability persist.
+- Year boundary: `infrastructureOverdueDays` anchors on registration/inspection year; nothing clears failure or drift at day 365 in source.
+- No 730-day replay was executed.
+
+## Verdict
+
+Persistent in source; runtime not re-probed.

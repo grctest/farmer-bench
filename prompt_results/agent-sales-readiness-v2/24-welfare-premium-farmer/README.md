@@ -1,44 +1,45 @@
 # 24 - Welfare-premium farmer
 
-Lens: welfare above 65 pays a premium, below 50 penalises, including processor acceptance.
+Lens: welfare above 65 pays a premium, below 50 penalizes, including processor acceptance.
 
-## Verdict
+**Verdict: works with gaps.** The welfare score is derived, care actions move it, the premium/penalty is multiplied into product and processor payouts, and the processor rejects below the floor. The gaps are calibration and transparency: the 8% maximum is unreachable, the published thresholds are not in the observation, and product lots price on current herd welfare rather than the welfare at production.
 
-**Fully functional.** (original verdict -> enhanced verdict: Fully functional -> Fully
-functional, confirmed.)
+## Method
 
-- **Technical result:** `welfarePremiumMultiplier` is live and reaches cash in
-  `sellLivestockProduct` (`registry-livestock-sales.ts:953-954`, `:1102-1109`), in processor
-  transport settlement (`livestock-processing.ts:1136-1141`) and in the processor acceptance
-  gate (`:1014-1016`). `WELFARE_MINIMUM_STANDARD` (=50) is enforced at processor delivery
-  (`:973-974`), in processor-pickup welfare refusal risk (`livestock-health.ts:420`, `:451`) and
-  at the depth outlet (`registry-livestock-depth.ts:582-594`). `sellLivestockProduct` rejects
-  caller price args (`registry-livestock-sales.ts:435-447`).
-- **Economic result:** the 65-floor premium (max 8%) and the sub-50 discount both change settled
-  cash, so the band is real. The acceptance multiplier is echo-only at the main processor outlet
-  (F24-1, now Low - welfare is already paid through transport settlement). No dispatcher probe
-  was run, so the year-end cash delta is **not re-probed**.
+Source-only audit. No runtime probe, no dispatcher run, no full test/check chain (batch rules). Claims are file/symbol traces; runtime behaviour is "not re-probed". Docs read: `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`, `README.md`.
 
-## Enhancement pass
+## Documents
 
-Re-verified against current source: 2 confirmed (F24-2, F24-3), 1 corrected (F24-1,
-Medium -> Low), 0 invalidated, 1 new (NEW-01, processed-lot welfare snapshot overridden by a live
-herd). F24-1 collides with report 21's F21-2 - the same wrong fix would double-count welfare if
-applied twice. Details in [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+| # | Stage | Document |
+|---|-------|----------|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) |
+| 2 | Care actions | [02-care-actions.md](02-care-actions.md) |
+| 3 | Premium helper | [03-premium-helper.md](03-premium-helper.md) |
+| 4 | Penalty band | [04-penalty-band.md](04-penalty-band.md) |
+| 5 | Minimum standard | [05-minimum-standard.md](05-minimum-standard.md) |
+| 6 | Processor acceptance | [06-processor-acceptance.md](06-processor-acceptance.md) |
+| 7 | Public sale | [07-public-sale.md](07-public-sale.md) |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
 
-## Files
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-care-actions.md](stage-02-care-actions.md)
-- [stage-03-premium-helper.md](stage-03-premium-helper.md)
-- [stage-04-penalty-band.md](stage-04-penalty-band.md)
-- [stage-05-minimum-standard.md](stage-05-minimum-standard.md)
-- [stage-06-processor-acceptance.md](stage-06-processor-acceptance.md)
-- [stage-07-public-sale.md](stage-07-public-sale.md)
-- [stage-08-settlement.md](stage-08-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Scorecard
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime behaviour is **not re-probed**.
+| Stage | Exposed | Reachable | Functional |
+|-------|---------|-----------|------------|
+| 1 Orientation | yes (`welfare.score/band/premiumMultiplier`) | yes | partial - 65/50 thresholds not published |
+| 2 Care actions | yes (`husbandry_task`) | yes | yes - moves bedding, care, health, procedure components |
+| 3 Premium helper | yes | yes | yes - live in product and processor settlement |
+| 4 Penalty band | yes | yes | yes but shallow (0.2% at 49) |
+| 5 Minimum standard | yes | yes | yes - per-herd delivery rejection |
+| 6 Processor acceptance | yes | yes | yes - rejects below 50, reprices by welfare |
+| 7 Public sale | yes (`sell_spot`, direct channel) | yes | yes - caller price refused |
+| 8 Settlement/evidence | partial | yes | premium lands in payout/receivable; no welfare line in reports |
+
+## Severity summary
+
+- High: 0
+- Medium: 3
+- Low: 4
+
+See [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,75 +1,42 @@
-# Verification - 31
-
-## Fixed evidence setup
-
-- Seed: 42. Ruleset: current. Scenario: "standard diversified farm". Horizon: 365 days.
-- No harness run. Runtime behaviour **not re-probed**.
-
-## Verified (source-verified)
-
-- `receivingCapacityBu` and `remainingReceivingBu` expose per-buyer slots (logistics.ts:135-191).
-- `schedule_delivery` rejects overbooking with `SLOT_FULL` and a next available day (1313-1342).
-- `haul_load` requires a covering same-day booking (`SLOT_REQUIRED`, 1044-1056), consumes it (1113-1133) and charges freight (1057-1066, 1194-1210).
-- `rankHaulDestinations` has four live callers and changes the destination (442, 1028-1037, markets-tool-sell-spot.ts:307/317).
-- `elevatorQueueThroughput` is computed at haul/settle but only feeds idle cost (elevator.ts:577, logistics.ts:1070-1071, 1575-1576).
-- `applyDeliveryWindowMisses` is called on the Night phase (market-system.ts:439) and docks standing + 8c/bu (889-949).
-- `deliveryWindowStandingDelta` and persisted standing feed the quote multiplier (direct-channels.ts:199-205, market-system.ts:993, 1340-1341).
-
-## Not verified
-
-- Year-end cash/standing after a real haul cycle.
-- Whether the queue should be temporal; the code today is cost-only.
-
-## Queries used
-
-- `schedule_delivery|haul_load|rankHaulDestinations|ELEVATOR_DAILY_BU_CAP|scheduleHaulBooking|bookedDeliveryBu|effectiveDeliveryEnforcement` in logistics.ts
-- `deliveryEnforcement|applyDeliveryWindowMisses|elevatorQueueThroughput` across src
-- `deliveryWindowStandingDelta|StandingDelta` in direct-channels.ts
-- `counterpartyStanding` across tools
-
-## Evidence-class summary
-
-- source-verified: 12.
-- committed-artifact: 0.
-- runtime-probed: 0.
+# Verification - 31 haul booking queue farmer
 
 ## Verdict
 
-Overall **Partially functional**. Technical: booking/haul/miss chain works. Economic: queue wait is cost-only; cap premise stale.
+**Functional with material defects** - 0 High, 6 Medium, 4 Low, 0 Critical. All findings are source-verified; none is a runtime observation from this batch.
 
-## Enhancement pass
+## Evidence classes used
 
-Re-read all six report documents, the source prompt (prompts/sales-prompts/31-haul-booking-queue-farmer.md) and the named design docs (lat.md/events-markets.md, lat.md/marketing-channels.md), then re-derived each finding from current source with read/grep only.
+| Class | Meaning |
+| --- | --- |
+| Source-verified (chain) | `file.ts#symbol` plus the live-caller chain from a registered tool or Night tick. |
+| Source-verified (scan) | Single-pass reference scan over `src/**/*.ts`. |
+| Checked-in artifact | `docs/reference/scripted-year-baseline.json`, read as text and not regenerated. |
+| Arithmetic | Pure arithmetic over published constants (`elevator.ts`, `competitor-arena.ts`, `reputation.ts`). |
 
-### Re-verified against current source
+## What was read
 
-- Receiving capacity: logistics.ts:110, 119-144, 153-191.
-- Booking and haul gates: logistics.ts:1038-1071, 1113-1133, 1194-1210, 1310-1342.
-- Ranking callers: logistics.ts:1028-1037, markets-tool-sell-spot.ts:307/317.
-- Queue wait consumers (grep `queueWaitHours`): elevator.ts:662, logistics.ts:1071/1576, markets-tool-sell-spot.ts:788 - idle-cost/reporting only.
-- Miss sweep: market-system.ts:436-439, 889-997.
-- Standing delta and all callers: direct-channels.ts:199-205; market-system.ts:921; markets-tool-sell-spot.ts:845; community.ts:768-770.
+- Design docs: `README.md`; `lat.md/events-markets.md`, `lat.md/marketing-channels.md`, `lat.md/machinery-labor.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/scoring.md`, `lat.md/crops.md` (sale sections), `lat.md/runner-scripts.md`.
+- Source: `src/farmbench/tools/registry/logistics.ts` (haul booking, haul, settle, matrix), `src/farmbench/engine/elevator.ts`, `src/farmbench/engine/crop-haul.ts`, `src/farmbench/engine/competitor-arena.ts`, `src/farmbench/engine/market-system.ts` (delivery misses and Night), `src/farmbench/engine/direct-channels.ts`, `src/farmbench/engine/buyer-standing.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/observe-views.ts` (sales and elevator slices), `src/farmbench/tools/registry/foundation.ts` (`get_elevator_slots`), `src/farmbench/tools/registry/market-channels.ts` (`get_market_standing`), `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `src/farmbench/tools/registry.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/runner/scripted.ts`, `src/farmbench/catalog/data/grain-handling/receiving.json`, `src/farmbench/catalog/data/markets/markets.json`, `src/farmbench/catalog/data/competitors/competitors.json`, `src/farmbench/catalog/data/equipment.json`.
+- Tests read as evidence (not run): `tests/unit/contractmarket-fixes-elevator-slots.test.ts`, `tests/unit/sales-tails-delivery.test.ts`.
 
-### Corrections
+The non-test `lat.md` corpus is about 1.15 MB; this audit read the three focus docs plus the directly relevant sections of the rest and grepped all of them for haul/elevator/slot/queue references. No claim depends on an unread document.
 
-- H31-3: the finding says the on-time +2 branch has no caller. The co-op delivery path (community.ts:768-770) calls the helper with `daysLate = 0` when no missed-window funds are recorded, so the branch is reachable there (and mirrored to the neighbour at 813-817). The claim remains true for the elevator/spot paths. Severity unchanged (Low).
-- stage-7-8-standing-settlement.md updated to add the co-op caller and narrow the claim.
+## What was deliberately not done (batch rules)
 
-### Added
+- No test runner (`bun test`, `vitest`, `npm test`), not even one file.
+- No dispatcher probe, app start or live model provider.
+- No `lat check` or full check chain. `lat search` returned no results (no embedding key configured); direct reads were used.
+- No source, test, catalog, configuration or `lat.md/` edit.
+- No EIO path errors occurred, so no path was skipped for that reason.
 
-- None.
+## Runtime status
 
-### Could not re-verify
+The 365-day, fixed-seed end-to-end behaviour is **not re-probed**. The checked-in reference baseline is seed 1 and 365 days, but it asserts nothing about slot caps, queue deferral or missed-window standing; the unit tests that do cover those are single-call and were not executed. [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) lists the acceptance criteria a future probe must satisfy.
 
-- Year-end cash/standing after a real haul cycle. No harness run; runtime not re-probed. Fixed setup for a future probe: seed 42, current ruleset, "standard diversified farm", 365 days.
+## Reproducing the findings without running the game
 
-### Queries used in this pass (grep/read)
-
-- `queueWaitHours`, `queueIdleCostCents|idleCostCents`
-- `deliveryWindowStandingDelta\(` across src
-- reads of logistics.ts:95-204, 430-549, 1010-1249; elevator.ts:100-209, 540-679; direct-channels.ts:180-215; market-system.ts:420-459, 870-1004
-
-### Evidence-class summary (enhancement pass)
-
-- source-verified: 12 re-checked claims.
-- runtime-probed: 0.
+1. Compare `remainingReceivingBu` (`logistics.ts:154-169`), `get_elevator_slots` (`foundation.ts:994-1013`), the observation slice (`observe-views.ts:1508-1521`) and the booking gate (`logistics.ts:1354-1357`).
+2. Follow `elevatorQueueThroughput` (`elevator.ts:579-616`) into `settle_elevator`'s deferred gate (`logistics.ts:1618-1632`) and the queue post (`:1946-1966`).
+3. Read the two loops in `applyDeliveryWindowMisses` (`market-system.ts:1070-1097`) to see the marker net to zero.
+4. Map every standing write and read (`market-system.ts`, `logistics.ts`, `markets.ts`, `buyer-standing.ts`, `direct-channels.ts`, `reputation.ts`).
+5. Compare `haulLoadGate`'s 56 lb/bu conversion (`crop-haul.ts:412-423`) with the catalog test weights.

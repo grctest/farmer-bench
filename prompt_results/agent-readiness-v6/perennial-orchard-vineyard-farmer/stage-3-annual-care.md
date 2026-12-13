@@ -1,30 +1,32 @@
-# Stage 3 — Annual care
+# Stage 3 - Annual care
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
-Tools: `prune_perennial_block`, `thin_perennial_fruit`.
+Tools: `prune_perennial_block`, `thin_perennial_fruit`
+(`src/farmbench/tools/registry/perennial-blocks.ts:238-333`). Engine:
+`#pruneBlock` (513-564), `#thinFruit` (567-610), `#applyBlockWork` (612-646).
 
 ## Evidence matrix
 
-| Gate | Source symbol | Evidence class | Result |
-| --- | --- | --- | --- |
-| Wrap-around window | `src/farmbench/engine/perennial-blocks.ts#inWindow` (lines 322-325) | source-verified | Handles start>end dormancy windows. |
-| Prune handler | `src/farmbench/engine/perennial-blocks.ts#pruneBlock` (line 431) | source-verified | Dormant-window check, cash cost, annual stamp, clears frost injury. |
-| Thin handler | `src/farmbench/engine/perennial-blocks.ts#thinFruit` (line 478) | source-verified | Crop-load bounds, window, cash cost. |
-| Once-per-year | `lastPruneYearIndex` consumed in `perennialBlockFactor:1286` | source-verified | Missing prune year applies a 0.85 drag. |
-| Missed-window alerts | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` (line 1395) | source-verified | Alerts on care windows. |
-| Retry safety | registry `prune_perennial_block`/`thin_perennial_fruit` | source-verified | Rejected outside window / when stamped; no duplicate charge on rejection. |
+| Gate | Result | Detail | Source symbol | Evidence |
+| --- | --- | --- | --- | --- |
+| Exposed | Pass | one entry each, phase `M/A/E`; thin has a closed schema requiring `cropLoadPct` and `fieldId`/`field_id` | tools `241-308` | source-verified |
+| Reachable | Pass | block required (`NO_PERENNIAL_BLOCK`); unknown crop `UNKNOWN_PRODUCT` | `perennial-blocks.ts:521-524,576-579` | source-verified |
+| Reachable | Pass | wrap-around dormant window (e.g. apple 350-70) evaluated inclusively; thin window (e.g. 100-160) separately | `perennial-blocks.ts:355-358,525-527,583-585` | source-verified |
+| Reachable | Pass | once per care season: prune keys on the season start year (wrap-aware), thin on the calendar year; duplicate returns `PRECONDITION_FAILED` before cash | `perennial-blocks.ts:528-536,586-588`; `#careSeasonStartYear` (367-375); `#lastPruneSeasonStartYear` (377-396) | source-verified |
+| Reachable | Pass | cash gate for `acres x cost/acre` (`INSUFFICIENT_FUNDS`) | `perennial-blocks.ts:537-543,589-595` | source-verified |
+| Executed | Pass | owner-hour capacity gate before the action and one charge after success (`OWNER_HOURS_EXCEEDED` with `end_day`) | tools `43-90`; `PERENNIAL_OWNER_HOURS` (34-38) | source-verified |
+| Effective | Pass | prune stamps year/day/season start and clears persisted frost injury (paid recovery) | `perennial-blocks.ts:544-563` | source-verified |
+| Effective | Pass | thin sets `cropLoadPct` (0..100 validated, rounded) and stamps the year/day | `perennial-blocks.ts:580-608` | source-verified |
+| Effective | Partial | a missed prune multiplies quality by 0.85; a crop load above target is penalized up to 25%. A crop load **below** target has no effect, so thinning is only a penalty-avoidance lever (PB-01) | `perennial-blocks.ts:1487-1491`; `harvestBlock` 1014-1022 | source-verified |
+| Settled | Pass | one `labor` debit / `cash` credit posting per successful pass | `perennial-blocks.ts:625-632` | source-verified |
+| Observable | Pass | overdue prune/thin alerts carry window, lateness, severity, next open day/year and enabling tool | `perennial-blocks.ts:1679-1718` | source-verified |
+| Recoverable | Pass | a retry after a refusal (wrong window, already done, no cash) never double charges | `perennial-blocks.ts:525-543,583-595` | source-verified |
 
-## Trace
+## Notes
 
-- Exposed: one entry per action.
-- Reachable: block required; inside published window; cash for the per-acre cost.
-- Executed: mutates block stamps and posts ledger cash for the pass.
-- Effective: prune clears frost injury and restores the factor; thin adjusts crop load.
-- Observable: window and precondition codes.
-- Repeatable: annual stamps reset per year; wrap-around handled by `inWindow`.
-
-## Verdict
-
-**Fully functional (source-supported).** Windows, annual gates, cash costs and load
-bounds are enforced. Runtime not re-probed.
+- Wrap-around seasons are handled with a season-start-year identity rather than
+  a naive day comparison, so a January prune and a December prune of the same
+  dormancy are distinguished.
+- No care action was executed.

@@ -1,36 +1,31 @@
-# Stage 2 - Accepted grades
+# Stage 2 - Accepted grades: is an off-grade bunch blocked at the dispatcher?
 
-Does a bunch lot carry a real grade the channel accepts, and is an off-grade bunch blocked rather
-than priced as top grade?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, harvest a flower lot, persist a `cull` grade (or force vase-life decay), then call `sell_direct { channel: 'florist_direct', crop: 'cut_flowers', lotId: '<cull lot>', quantity: 10 }`. Expected under the lens: rejection. No observed result is claimed here.
 
-**Fully functional** for the block; **partially functional** because two grade resolvers disagree.
+## Source inspected
 
-## Evidence matrix
+- Grade derivation: `market-channels.ts#directSaleEffectiveGrade` (`:164-200`) reads persisted lot grade, flower-quality snapshot (`persistedFlowerSaleGrade`), fusarium/mycotoxin gates; caller `grade`/`gradeId` are ignored (`:915-925`).
+- Grade filter: `market-channels.ts:660-675`:
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Grade ladder | florist_a/b/c, cull | `src/farmbench/engine/flower-contract.ts:33-38` | source-verified |
-| Accepted list | florist_a/b/c, cull | `src/farmbench/catalog/data/markets/markets.json:109`, `:126` | source-verified |
-| Acceptance | `channelAcceptsGrade`; cull only at a cull channel | `src/farmbench/engine/direct-channels.ts:63-73`; `market-channels.ts:615-627` | source-verified |
-| Re-check of chosen lot | `if (!gradeAccepted(lot))` -> `UNACCEPTED_GRADE` | `src/farmbench/tools/registry/market-channels.ts:715-738` | source-verified |
-| Direct grade resolver | raw `lot.grade ?? ''` after mycotoxin check | `market-channels.ts:126-150` | source-verified |
-| Flower grade resolver | stamped -> snapshot -> `cull` floor | `src/farmbench/engine/flower-quality.ts:240-255` | source-verified |
-| Cull disposal | uses `persistedFlowerSaleGrade` | `market-channels.ts:184-195`, `:655-657` | source-verified |
+```
+const gradeAccepted = (candidate) => {
+  const grade = gradeOf(candidate);
+  if (grade === CULL_GRADE && !isCullChannel(channel)) return false;
+  ...
+  return channelAcceptsGrade(channel, grade);
+};
+const eligibleLots = matchingLots.filter(gradeAccepted);
+const lot = requestedLot ?? eligibleLots[0];
+```
 
-## What works
+`channelAcceptsGrade` and `isCullChannel` are in `engine/direct-channels.ts:63-80`.
 
-- A named off-grade lot is rejected after selection, so naming a lot id cannot bypass the gate.
-- A cull bunch is refused by the florist channel and routed to the cull outlet/disposal.
+## Finding (F1, high)
 
-## What is broken
+When the caller names `lotId`, `requestedLot` wins over `eligibleLots[0]` and is **never re-checked by `gradeAccepted`**. A cull/off-grade flower lot therefore enters `florist_direct`: `settledLotPriceCents` applies the grade haircut but the 18% channel premium is still applied, so a cull bunch can realize more than the cull channel's -60% (roughly 0.77x vs 0.40x of base). The accepted-grade list is authoritative only for the unnamed-lot path.
 
-- `directSaleEffectiveGrade` returns `lot.grade ?? ''` while `persistedFlowerSaleGrade` falls back
-  to the storage-quality snapshot and floors to `cull`. A lot whose grade exists only in the
-  snapshot is treated differently by the acceptance gate and the disposal check (F59-03).
+Fix: after resolving `requestedLot`, refuse unless `gradeAccepted(requestedLot)`; return `GRADE_NOT_ACCEPTED` with `enablingTool: 'sell_direct'` (or the cull channel id) and leave balances unchanged.
 
-## Fix
-
-Use one resolver: `persistedFlowerSaleGrade` for all flower lots inside
-`directSaleEffectiveGrade`.
+Runtime: not re-probed.

@@ -1,32 +1,21 @@
 # Stage 7 - Publication attempt
 
-Publish with the untagged constant through the public tool surface; is it rejected?
+Question: publish with the untagged constant through the public tool surface; is it rejected?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `farmbench publish --evidence <file>` -> `evaluatePublicationGate` (`validity/publish-gate.ts:47`). |
-| Registration/availability | Registered in the release sequence as `validity-publish` (`release.ts:158-169`). |
-| Handler | `validityReleaseReport(evidence, verifiers)` plus `validityEvidenceComplete`. |
-| Engine mutation | None at publish; it reads supplied evidence. |
-| Scheduler/Night caller | Release workflow. |
-| Persisted state/invariants | Report is only written when every gate passes (`reports.ts:321-330`). |
-| Observation/alert | Non-zero exit when not allowed. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`, `src/farmbench/season/reports.ts#writeSeasonReport` |
-| Evidence class | source-verified |
+`writeSeasonReport` (`src/farmbench/season/reports.ts`) re-checks the stored `catalogProvenance` against `hashCatalogProvenance()` (`reports.ts:619-623`) and refuses a mismatch, and `assertPublishableValidity` (`reports.ts:601-603`) rejects a report whose stored validity differs from the release. `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:47`) refuses unless every gate and verifier passes plus evidence is complete (`publish-gate.ts:74-92`).
 
-## Trace
+## What is broken
 
-The publish gate evaluates V1-V13 evidence only. It never receives the catalog bundle or
-its provenance hash, so an untagged constant cannot surface as a gate failure. Separately,
-the season-report writer *does* compare `catalogProvenance`, but the season CLI calls
-`writeSeasonReport(reportPath, report)` with no validity and the report's provenance is
-computed from the unchanged register (`season/cli.ts:245-275`, `reports.ts:198`, `:331`),
-so the untagged constant passes that check too.
+- The season-report check compares registers only. An untagged catalog price does not alter `hashCatalogProvenance`, so the check passes (stage 6).
+- `evaluatePublicationGate` never receives or compares a catalog hash. `MANDATORY_GATE_IDS` (`src/farmbench/validity/gates.ts:287-298`) contains V1-V9 and V13, none of which is a catalog-provenance gate.
+- Operator-evidence integrity is additive, not required: `publish-gate.ts:96` reads it and `:122-125` includes it only when present *and* valid; an absent report is silently omitted from the result and cannot fail the gate. `operatorEvidenceIntegrityValid` (`gates.ts:414`) also shape-checks only (it trusts `verified === matches`, not the evidence file).
 
-## Result
+So a run built from a catalog with an injected price constant can be published; the only provenance evidence on the artifact is a digest that is blind to the injection.
 
-Partially functional: publication is gated on validity evidence, not on constant tagging.
-Finding CPR-04 (Medium).
+## Fix
+
+Add a mandatory publication gate that recomputes `hashCatalogBundle` against the expected catalog digest for the release (or re-derives the constant-to-register map and requires totality), and make `operatorEvidenceIntegrity` required-and-verified rather than optional-additive.
+
+Runtime: not re-probed.

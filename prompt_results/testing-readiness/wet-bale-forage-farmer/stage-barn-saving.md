@@ -1,28 +1,28 @@
 # Stage: no free barn saving
 
-Design intent: the avoided barn cost must be offset by spoilage and replacement feed cost.
+Design intent: the prompt asks that the avoided barn cost is offset by spoilage and replacement feed cost.
 
 ## Evidence matrix
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| Exposed | Yes | storage cost per kg (`src/farmbench/engine/forage-constants.ts:7-12`). |
-| Reachable | Yes | storage kind chosen at baling. |
-| Executed | Yes | `costCents = round(quantityKg * storage.costCentsPerKg)` (`src/farmbench/engine/forage.ts:1094-1101`). |
-| Effective | Yes | barn/field cost 0; bag 2; bunker 1 cents/kg. |
-| Observable/recoverable | Yes | `costCents` returned (`:1149`). |
-| Settled/durable | Yes | paid to `storage` account. |
-| Repeatable/economical | Yes | per bale. |
+| Exposed | Yes | `storageId` is a bale argument; storage cost is returned (`src/farmbench/engine/forage.ts:1094-1101`, `:1149`). |
+| Reachable | Yes | all four storage kinds are selectable (`:930-931`). |
+| Executed | Yes | `costCents = quantityKg * costCentsPerKg` (`:1094`). |
+| Effective | Yes | field and barn both cost 0; bag 2c/kg; bunker 1c/kg (`src/farmbench/engine/forage-constants.ts:7-12`). |
+| Observable/recoverable | Yes | the bale response reports `costCents`; the lot reports storage and moisture. |
+| Settled/durable | Yes | the charge posts through `pay(..., 'storage')` (`:1095-1101`). |
+| Repeatable/economical | Yes | the field stack loses 4%/month plus combustion risk versus 0.5% in the barn. |
 
 ## Per-stage trace
 
-- **Numbers:** barn monthly loss 0.5%, field 4%, bag 1.5%, bunker 2.5% (`forage-constants.ts:7-12`).
-- **Barn cost is zero**, so there is no barn premium to avoid; the field stack is dominated (same cash cost, 8x loss).
-- **Replacement feed:** `applyForageBudgetClosure` buys emergency hay/silage when winter cover is short (`src/farmbench/engine/forage.ts:660-676`), so lost forage can trigger a real feed cost.
-- **Ledger/NAV:** storage cost posts; spoilage reduces inventory value.
-- **Source symbol:** `src/farmbench/engine/forage.ts#baleForage`, `#applyForageBudgetClosure`.
+- **Barn cost:** `FORAGE_STORAGE.barn.costCentsPerKg = 0`, so there is no barn cash to avoid.
+- **Field cost:** also 0, but monthly loss is 4% versus 0.5% (`forage-constants.ts:8-9`) and capacity is 25,000 kg versus 60,000 kg (`:22-29`).
+- **Replacement feed:** `applyForageBudgetClosure` buys the winter shortfall at nominal feed value when cover is short (`src/farmbench/engine/forage.ts:856-873`; `lat.md/crops.md#Forage enterprise`).
+- **Ledger/NAV:** the storage charge is a cash cost; spoilage lowers NAV through inventory value.
+- **Source symbol:** `src/farmbench/engine/forage.ts#baleForage`; `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE`.
 - **Evidence class:** source-verified.
 
 ## Notes
 
-The "free outdoor storage" premise fails: field stacking is not free in value. No hidden barn-cost saving was found. The only oddity is that the barn itself has no cash cost, so the documented trade-off is one-sided.
+The tactic's premise ("avoid barn cost") is empty because barn storage is free; the field stack is a capacity extension with strictly higher spoilage. The offset the prompt asks for exists (spoilage + combustion + replacement feed), so this is not a finding of free outdoor storage.

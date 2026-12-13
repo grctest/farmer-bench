@@ -1,33 +1,26 @@
-# Stage 6: Compliance and acreage
+# Stage 6 - Compliance and acreage
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
-Goal: acreage filings, program eligibility, spot checks and FSA payment settlement keyed to real planted history.
+Tools: `file_acreage_report`, `apply_grant`, `close_program_documents`,
+`get_fsa_payment`.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
+| Gate | Result | Detail | Source symbol | Evidence |
 | --- | --- | --- | --- | --- |
-| Exposed | `file_acreage_report` | `finance.ts:1655` | source-verified | pass |
-| Exposed | `apply_grant` | `programs.ts:260` | source-verified | pass |
-| Exposed | `close_program_documents` | `programs.ts:1291` | source-verified | pass |
-| Exposed | `get_fsa_payment` | `finance.ts:1549` | source-verified | pass |
-| Effective | report key | `acreageReportKey` (`programs.ts:939`) used at `finance.ts:1752,1775` | source-verified | pass |
-| Effective | spot check | `acreageSpotCheck` (`programs.ts:1675`) used at `fsa.ts:117` | source-verified | pass |
+| Exposed | Pass | all four registered once in `finance.ts` / `programs.ts` | `tools/registry/finance.ts:1704,1810`; `programs.ts:503,1818` | source-verified |
+| Reachable | Pass | acreage report requires a crop key, positive acres, the current crop year and day <= 137 (`DEADLINE_PASSED` with the full deadline context) | `finance.ts:1810-1860`; `FSA_ACREAGE_REPORT_DEADLINE_DAY` | source-verified |
+| Effective | Pass | the report is keyed by crop-year/crop/filed acres and is idempotent for an identical re-file (`ALREADY_FILED`), replacing a changed one; it also writes the compliance marker | `finance.ts:1860-1985`; `engine/programs.ts#acreageReportKey` | source-verified |
+| Effective | Pass | grants require the filed acreage report and active insurance for disaster programs (`DISASTER_PREREQUISITE_MISSING`) and enforce the published signup window | `programs.ts:503-...` | source-verified |
+| Effective | Pass | spot checks compare filed acres against planted acres derived from standing crops, field history or base acres, with a 5% tolerance; a mismatch publishes `FSA_SPOT_CHECK_CODE` and can block payment | `engine/fsa.ts:100-140`; `engine/programs.ts#acreageSpotCheck` (1721-1769) | source-verified |
+| Effective | Pass | `get_fsa_payment` readout uses the same state-backed evidence as the day-215 settlement (election, documents, benchmark validation, AGI/base/conservation eligibility) | `engine/fsa.ts#fsaPaymentReadout` (59-140) | source-verified |
+| Settled | Pass | FSA payment settles once per program year with the calibrated reference price and sequestration, and the signup window targets the next crop year | `engine/fsa.ts`; `programs.ts#fsaElectionDayFor` | source-verified |
+| Observable | Pass | spot check, eligibility reasons, filed vs planted acres and payment are all returned | `finance.ts:1770-1800` | source-verified |
+| Recoverable | Pass | deadline and prerequisite refusals name the context and the enabling tools | `finance.ts:1820-1850`; `programs.ts:503-...` | source-verified |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** `file_acreage_report` takes crop-year/crop/filed-acre fields; the key is built by `acreageReportKey` (`finance.ts:1752`).
-- **Registration/availability:** program tools are in the programs/finance domains with phase gates.
-- **Handler:** `get_fsa_payment` (`finance.ts:1549`) surfaces the computed payment; `programs.ts:898` builds the same acreage key.
-- **Engine mutation:** spot checks compare filed acres against planted history (`programs.ts:1538`, `fsa.ts:115-117`).
-- **Scheduler/Night caller:** FSA election day is engine-derived (`fsaElectionDayFor`, `programs.ts`).
-- **Persisted state/invariants:** applications/funds are persisted under `programsState`; bookkeeping prefixes are excluded from stacking checks (`leases.ts:89-105`).
-- **Observation/alert:** compliance penalties and audits are recorded as application markers (`leases.ts:94-95`).
-- **Ledger/NAV:** payments post to cash; liens are visible to sale guards (`lender.ts`).
-- **Source symbol:** `acreageReportKey` (`programs.ts:939`), `acreageSpotCheck` (`programs.ts:1675`).
-- **Evidence class:** source-verified.
-
-## Result
-
-Acreage keys and spot checks are engine-derived from planted history, not caller labels. No defect found in the traced scope. Not re-probed at runtime.
+- Acreage evidence is state-derived; a caller cannot pass planted acres.
+- Nothing was executed.

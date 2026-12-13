@@ -1,37 +1,32 @@
-# Stage 4 — Close update
+# Stage 4 - Close update
 
-Gate: **Partially functional** (the prompt's premise is false).
+Question: does `stepMarketPrices` apply the event bump to a new, persistent evening close?
 
-Does `stepMarketPrices` apply the event bump to a new, persistent evening close?
+## Verdict
+
+Partially functional. `stepMarketPrices` has no event input at all; the bump is applied afterwards as an overlay on `pricesCents` while `basePricesCents` stays unshocked. The overlay survives past event expiry and is not a persisted close.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | none; internal |
-| Handler | `stepMarketPrices` (`markets.ts:498-572`) |
-| Engine mutation | rewrites `pricesCents`, `basePricesCents`, `lastClose` (`markets.ts:566-571`) |
-| Scheduler/Night caller | `market-system.ts:341-347` |
-| Persisted state | `basePricesCents` is **unshocked** by design (`markets.ts:69-72`) |
-| Observation/alert | `PRICE_SPIKE_CLOSE` only when `newClose` (`market-system.ts:348-352`, `394-412`) |
-| Ledger/NAV settlement | none |
-| Source symbol | `src/farmbench/engine/markets.ts#stepMarketPrices` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Stepper event input | `markets.ts#stepMarketPrices` (574-648) reads no events | source-verified | None |
+| Evening-only step | Returns early outside evening (587) | source-verified | Pass |
+| Writes the close | `pricesCents`, `basePricesCents`, `lastClose` together (642-647) | source-verified | Pass |
+| Event overlay | `market-system.ts:500-513`: `pricesCents = basePrices * spikeMultiplier`, `spikeMultiplier` stamped; `basePricesCents` untouched | source-verified | Overlay |
+| Overlay persisted | Stored in `state.market.pricesCents` (515-520) | source-verified | Pass |
+| Overlay cleared at expiry | No: after expiry the multiplier is 1 and the stepper is a no-op outside evening, so the bumped `pricesCents` persists until the next evening recompute | source-verified | **Gap - F04-2** |
+| State/observation agreement | `spikeMultiplier` is 1 and `active` is false while `pricesCents` is still bumped | source-verified | **Gap - F04-2** |
+| Close history records | `recordMarketClose(marketAfterEvent, ...)` stores the overlaid prices | source-verified | **Gap - F04-5** |
 
 ## Trace
 
-`stepMarketPrices` has **no event awareness**: it computes the unshocked close
-from the seasonal target and shocks (`markets.ts:535-565`). The spike is applied
-afterwards in `market-system.ts:369-383` by multiplying `basePricesCents` into
-`pricesCents`. That overlay is recomputed on every tick from the unshocked base,
-and when the event expires `pricesCents` reverts to the base. So there is no
-"new, persistent evening close" carrying the spike; there is a transient
-per-tick overlay. See `findings-and-fixes.md#F04-2`.
+On the evening close the stepper advances the mean-reverting path and writes the unshocked close to both the visible and base prices. The market system then multiplies the visible prices by the spike multiplier and stamps it, leaving the base price pure. During the spike that is exactly the desired tradable bump. After the event expires, the next tick has multiplier 1 but the stepper only runs in the evening, so the visible prices stay bumped while the flags say the spike is over - a hidden-state mismatch that also feeds the recorded close history with a transient overlay.
 
-**Correction (enhancement pass):** the overlay is *not* recomputed on every tick
-and does *not* revert at expiry. `stepMarketPrices` returns early outside evening
-(`markets.ts:511-514`), and with `spikeMultiplier` back to 1 the system keeps the
-lingering `steppedMarket.pricesCents` (`market-system.ts:371-383`). The bumped
-quote therefore survives from activation until the next evening close (morning
-spike: through the afternoon; evening spike: through the night), while
-`spikeMultiplier` already reads 1. This is corrected in `F04-2` (High -> Medium).
+## Findings
+
+- **F04-2 (Medium)** - spike is an overlay, not a persisted close, and it outlives the event.
+- **F04-5 (Low)** - overlay leaks into the recorded close history.
+- **PS-04 (Low)** - the end notice claims prices return immediately (see stage 5).
+
+See [findings-and-fixes.md](./findings-and-fixes.md).

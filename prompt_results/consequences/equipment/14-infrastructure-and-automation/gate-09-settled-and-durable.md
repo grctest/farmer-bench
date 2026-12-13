@@ -1,19 +1,22 @@
-# Gate 9 — Settled and durable
+# Gate 9 - Settled and durable
 
-**Verdict: Pass (source-verified).**
+Repairs, maintenance, energy/liability entries, receivables and NAV post once
+and survive replay/year rollover.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Repairs, annual maintenance, energy settlement, sensor service |
-| Handler | `postLedgerEntry`; `chargeAutomationAnnualMaintenance` (`automation-assets.ts:401`); `settleEnergyContracts` (`diversified-enterprises.ts`) |
-| Engine mutation | balanced entries; cash from ledger |
-| Scheduler / Night caller | Night maintenance and energy ticks |
-| Persisted state | ledger postings |
-| Observation | posted flags/once keys |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | repairs/utilities/fuel debit, cash credit |
-| Exact source symbol | `postLedgerEntry`, `chargeAutomationAnnualMaintenance` |
-| Evidence class | source-verified |
+## Once-only evidence (source-verified)
 
-Annual maintenance is charged from persisted install/condition state; replay guards exist for the fuel-leak and drift keys. Energy-contract settlement was not traced end to end (see verification).
+- Balanced postings with monotonic ids; fire/spill/repair once keys.
+- Construct condition gain idempotent by work-order id.
+- Storm/flood event stamps.
+- Automation annual maintenance once per asset per year; Night wear once per asset per Night.
+- Energy and biogas settlements once-keyed; export once per meter credit sequence.
+- Sensor drift stamped once per day.
+- `assertStateInvariants` runs on validated ticks and reads.
+
+## Not verified
+
+Replay identity and 730-day cycles were not executed; fixed-seed replay is recommended.
+
+## Verdict
+
+Source-level single-posting holds; runtime not re-probed.

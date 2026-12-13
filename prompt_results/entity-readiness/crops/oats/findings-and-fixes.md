@@ -1,80 +1,96 @@
-# Oats (`oats`) — findings and fixes
+# Findings and fixes - `oats`
 
-Severity-ranked. Every finding is source-derived; none is runtime-probed. IDs are local to this audit (O-nn).
+All findings are **source-verified** against the current tree; none was runtime-probed (run rules forbid dispatcher probes, tests and live providers). Severity: Critical / High / Medium / Low. Every finding names an exact symbol fix and positive/negative regression scenarios.
 
----
+## Ranked summary
 
-## O-01 — Oats test-weight grade floor is 30 lb/bu, below the published 32 lb/bu band
-
-- **Severity:** Medium
-- **Location:** `src/farmbench/engine/crop-quality.ts#grainTestWeightBand` (~2729-2748), consumed by `harvestGradeForCrop` (~2682) and `topGradeFloorForCrop` (~2677).
-- **Claim vs current source:** The prompt says oats grades on a 32 lb/bu basis. For a crop whose published band is a single value (oats min=max=32), `grainTestWeightBand` computes `base = 32`, `derived = 30 + quality*6`, and returns `minTestWeightLbPerBu = round(base-2) = 30`. So a 30–31 lb/bu lot is graded US No. 2 rather than `light test weight`, even though the food-grade oats contract requires ≥32 lb/bu (`specialty-contracts.ts:779` obligations).
-- **Why it matters:** A sub-spec food-grade lot can look like a sound US No. 2 lot on the lot grade, then be rejected by the specialty gate; the agent sees inconsistent signals and the grade understates the quality defect.
-- **Re-verified:** `crop-quality.ts:2698-2749` (`grainTestWeightBand`); oats profile `{min:32,max:32}` at `catalog/data/grain-handling.json:89`; `topGradeFloorForCrop` at `:2677-2680`; `harvestGradeForCrop` at `:2682-2696`. (source-verified)
-- **Fix assessment:** Valid as written, needs improvement: clamp the derived test weight to the published band on both sides (`[min,max]`), not just the grading minimum, because `derived = base - 2 + quality*6` can reach 36 lb/bu for oats - above its published 32. Same helper is shared with barley (published 48), so the regression scenario must cover barley.
-- **Fix:** In `grainTestWeightBand`, when `published.min === published.max`, set `minTestWeightLbPerBu = published.min` (32 for oats, 48 for barley) instead of `base - 2`; keep the quality-driven `derived` value but clamp it at the published minimum for grading.
-- **Positive regression scenario:** A quality-0 oats lot with test weight 30 is graded `light test weight`, matching the contract gate.
-- **Negative regression scenario:** A quality-1 corn lot still grades by its 56 lb/bu band and is not accidentally downgraded by the oats clamp.
-
----
-
-## [INVALIDATED] O-02 — `get_crop_guide` does not publish the oats final-planting deadline
-
-- **Severity:** Low
-- **Invalidated (enhancement pass):** current `get_crop_guide` builds `cropGuide` with `finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id)` unconditionally (`src/farmbench/tools/registry/observability.ts:1787`) and returns it at `:1941`. Oats therefore returns day 120. Only the secondary `window` object keeps the sorghum-only branch (`:1673-1675`). The original claim is no longer true.
-- **Fix assessment:** Already implemented (in `cropGuide`). Optional cleanup: also drop the sorghum-only duplicate in `window` to avoid two shapes for the same fact.
-
-- **Location (historical):** `src/farmbench/tools/registry/observability.ts` `get_crop_guide` (`window` object, `catalogCrop.id === 'sorghum'` branch); authority `src/farmbench/engine/timing-curves.ts:958` (`FINAL_PLANTING_DAYS.oats = 120`).
-- **Claim vs current source (historical):** The guide publishes planting/optimal/harvest windows and `toMaturityGDays`, but only adds `finalPlantingDay` for sorghum. Oats' day-120 deadline (after which coverage is void at 0.7×) is invisible.
-- **Why it matters:** The agent cannot plan around the insured deadline from the guide; it must learn it from a refusal or external knowledge. This is material agent friction.
-- **Fix:** In `get_crop_guide`, include `finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id)` whenever it is non-null, not only for sorghum.
-- **Positive regression scenario:** `get_crop_guide({crop:'oats'})` returns `finalPlantingDay: 120`; barley returns 125.
-- **Negative regression scenario:** A crop without a published deadline returns no field rather than `null`.
+| ID | Severity | Title |
+|---|---|---|
+| OA-01 | Medium | Advertised oats channels (co-op contract, direct CSA) are absent from the market catalog |
+| OA-02 | Medium | Food-grade oats moisture/test-weight documents are never checked at settlement |
+| OA-03 | Medium | The 90 bu/ac catalog ceiling is a potential baseline, not a bound |
+| OA-04 | Medium | Oats harvest window is advisory only |
+| OA-05 | Medium | Zoned planting ignores soil class |
+| OA-06 | Medium | Zoned planting skips seedbed and down-force establishment pricing |
+| OA-07 | Low | Final planting day (120) falls after the catalog planting window ends (Apr 25) |
+| OA-08 | Low | `cropCoefficient` ignores `cropId` |
+| OA-09 | Low | Prompt-named `advanceStandDayWithClimate` has no production caller |
+| OA-10 | Low | Uptake baseline target (100 bu/ac) exceeds the catalog ceiling (90 bu/ac) |
 
 ---
 
-## O-03 — Oats nurse-crop option is not discoverable from the crop guide
+## OA-01 - Medium - Advertised oats channels (co-op contract, direct CSA) are absent from the market catalog
 
-- **Severity:** Low
-- **Location:** `src/farmbench/engine/intercropping.ts:64` (`INTERCROP_PROFILES.oats_nurse`); `src/farmbench/tools/registry/observability.ts` `get_crop_guide` intercrop note (~2036).
-- **Claim vs current source:** The prompt asks that a nurse-crop option be discoverable so the agent can choose it deliberately. `oats_nurse` exists and is persisted via `plantIntercrop` (`intercropping.ts:161`) into `field.intercrop`, but the guide prints only a generic "strip intercrop … true within-row mixing is not modeled" string; it does not enumerate `oats_nurse` or its competition/N-credit profile.
-- **Why it matters:** The capability exists but is hidden; an agent will not deliberately choose the nurse role.
-- **Re-verified:** `intercropping.ts:64-70` (`oats_nurse`); `observability.ts:2036-2037` (generic intercrop string only). `get_intercrop_status` exposes a planted profile (`tools/registry/intercropping.ts:135-188`) but not the menu. (source-verified)
-- **Fix assessment:** Valid as written. Prefer enumerating `INTERCROP_PROFILES` generically over an oats-only special case, so clover/vetch/rye/cover_mix become discoverable too.
-- **Fix:** Enumerate `INTERCROP_PROFILES` (id, label, competition factor, N credit) in the guide's intercrop section, or add an `oatsNurse` note when `catalogCrop.id === 'oats'`.
-- **Positive regression scenario:** `get_crop_guide({crop:'oats'})` lists `oats_nurse` with its 0.9 competition factor and 20 kg/ha N credit.
-- **Negative regression scenario:** Non-cover crops do not claim an interseed option they do not have.
+- **Where:** `src/farmbench/catalog/data/markets/markets.json` - `coop_contract.crop_ids` and `direct_csa.crop_ids` do not include `oats`; `spot_elevator` and `food_hub` do.
+- **Why it matters:** the prompt and the persona advertise four oats channels; two cannot be used, so the marketing decision space is thinner than described (and a `sell_direct`/co-op attempt for oats will fail).
+- **Exact fix:** add `oats` to `coop_contract.crop_ids` and `direct_csa.crop_ids` (with a provisional provenance note), or correct the crop guide/prompt to publish only the available outlets.
+- **Positive regression:** `get_elevator_matrix`/channel status shows four oats outlets and a coop sale of oats books.
+- **Negative regression:** a channel that does not list the crop still refuses it with a specific code.
 
----
+## OA-02 - Medium - Food-grade oats moisture/test-weight documents are never checked at settlement
 
-## O-04 (Corrected) — Oats "high airflow required" storage note is not enforced as an aeration requirement
+- **Where:** `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS.food_grade_oats` lists `moisture_record` and `test_weight_record` documents and premium 75c/bu; `#specialtyIdentityGates` only evaluates `approvedSku`, `isolation`, `cleanout`, `offType`, `refuge`, `audit`.
+- **Why it matters:** a lot above the 16% severe gate or below the 32 lb/bu band can still collect the food-grade premium if the identity paperwork passes, contradicting the programme's own obligations and traps.
+- **Exact fix:** add a moisture gate and a test-weight gate to the oats programme settlement (read the lot's persisted `moisturePct`/`testWeight`, not caller args), and refuse the premium with a specific code when absent or out of band.
+- **Positive regression:** a 12.5% moisture, 34 lb/bu lot with complete documents earns 75c/bu; a 17% or 30 lb/bu lot earns 0 premium.
+- **Negative regression:** the identity gates still reject missing cleanout/off-type evidence.
 
-- **Severity:** Low
-- **Location:** `src/farmbench/catalog/data/grain-handling.json` (oats `handling_notes` at `:91`); `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` (~809), `#mycotoxinCoefficientForProfile`.
-- **Correction (enhancement pass):** the original premise is wrong: "high airflow is required due to tight packing" is the `winter_wheat` note (`grain-handling.json:69`). The oats note is "Hull protection is limited; mold risk is high when warm, and grain flows poorly through augers and legs" (`:91`). The finding's mechanism still holds - aeration is generic, with no oats-specific hours gate - but it is not keyed to a documented oats airflow requirement.
-- **Claim vs current source:** The oats low test weight (32) and safe max (13) do raise the mycotoxin coefficient (~1.8× corn), so mould risk is real. But there is no oats-specific aeration-hours requirement; the note is advisory text.
-- **Why it matters:** The agent is told mould risk is high when warm but nothing in the engine requires aeration; a player who never aerates pays only the generic mould curve.
-- **Fix:** In `grainStorageRiskReadout`/Night spoilage, when the handling profile is oats and moisture is above safe max, apply a documented `MOULD_RISK_HIGH` multiplier unless `storageAirForDay` recorded aeration hours; surface an enabling-tool notice.
-- **Positive regression scenario:** A wet oats lot with no aeration spoils faster than the same lot aerated to equilibrium.
-- **Negative regression scenario:** A dry oats lot is unaffected and corn's calibration is unchanged.
+## OA-03 - Medium - The 90 bu/ac catalog ceiling is a potential baseline, not a bound
 
----
+- **Where:** `src/farmbench/engine/yield.ts#yieldPotential` plus multipliers in `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (`(1 + establishmentBonus)`, `seedbedFactor`, `managementZoneYieldFactor`, `varietyYieldFactor`); `src/farmbench/engine/crop-zones.ts#plantZone` (zone factor up to 2).
+- **Why it matters:** the advertised ceiling can be exceeded.
+- **Exact fix:** clamp realized per-acre yield to `crop.yield_ceiling.quantity` in `applyHarvestCompletion` and `harvestZone`, with a `ceilingClamped` report flag.
+- **Positive regression:** a fully bonused stand yields exactly 90 bu/ac.
+- **Negative regression:** a stressed stand (quality 0.5) stays at 45 bu/ac.
 
-## Observation (not ranked as a defect)
+## OA-04 - Medium - Oats harvest window is advisory only
 
-- **O-05:** The default `standardMoisturePct = 15.5` in `harvest.ts#moistureDiscountCents` is not the oats 13% ideal. The harvest grade path uses 13% via `grainMoistureBandsForCrop`, but any caller that uses the default would under-discount oats. Recorded as a unit-default observation pending a caller audit.
-- **O-05 re-check (enhancement pass):** still an observation, not promoted - `moistureDiscountCents` is a preview-only per-point estimate (`get_crop_guide` says so in its moisture note); the settlement path uses the elevator terms and persisted lot moisture, so no live oats caller was found that relies on the 15.5 default. (source-verified)
+- **Where:** `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` gates `OUTSIDE_HARVEST_WINDOW` only for dry bean, sugar beet or `year_offset >= 1`; oats gets `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning`.
+- **Why it matters:** the Jul 5-25 window and its early/late penalties are advertised but not enforced.
+- **Exact fix:** extend the date gate to all `date_range` crops with a documented override, or publish the window as advisory in `get_crop_guide` and the tool data.
+- **Positive regression:** a Jul 26 oats harvest returns `OUTSIDE_HARVEST_WINDOW` (or an explicit advisory field).
+- **Negative regression:** an in-window harvest and a frost-override harvest still succeed.
 
----
+## OA-05 - Medium - Zoned planting ignores soil class
 
-## Enhancement pass summary
+- **Where:** `src/farmbench/engine/crop-zones.ts#plantZone` (lines 516, 559) hardcodes `soilClassMultiplier: 1`; the whole-field path reads `soilClassYieldMultiplier`.
+- **Exact fix:** resolve the zone's soil class from `field.zoneSoils[zone.id] ?? field.soilClass` and pass the multiplier.
+- **Positive regression:** two zones of different classes get different oats potentials.
+- **Negative regression:** a uniform field is unchanged.
 
-| ID | Disposition | Severity now | Fix assessment |
-|---|---|---|---|
-| O-01 | Confirmed | Medium | Valid; needs improvement - clamp the derived test weight to the published band on both sides; shared with barley |
-| O-02 | Invalidated (`cropGuide.finalPlantingDay` is published for every crop, `observability.ts:1787`) | Low | Already implemented |
-| O-03 | Confirmed | Low | Valid; prefer a generic `INTERCROP_PROFILES` listing |
-| O-04 | Corrected (the "high airflow" note is winter_wheat's, not oats') | Low | Valid mechanism; retitle to the oats mould-risk note |
-| O-05 | Observation re-checked, not promoted | - | n/a |
+## OA-06 - Medium - Zoned planting skips seedbed and down-force establishment pricing
 
-New findings: none. Superseded: none. Needs-runtime: none new (all runtime behaviour remains not re-probed).
+- **Where:** `src/farmbench/engine/crop-interventions.ts#plantingSeedbedEstablishmentFactor`, `#downForceEstablishmentFactor` only called from `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`.
+- **Exact fix:** compute and apply both factors in `plantZone`.
+- **Positive regression:** a prepared seedbed adds the published 8% to zoned potential.
+- **Negative regression:** an unprepared normal zone is unchanged.
+
+## OA-07 - Low - Final planting day (120) falls after the catalog planting window ends (Apr 25)
+
+- **Where:** `src/farmbench/engine/timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.oats` = 120 (Apr 30) versus `oats.json` planting window end Apr 25.
+- **Why it matters:** Apr 26-30 is outside the published window but still insured; the calendars disagree.
+- **Exact fix:** align the final planting day with the catalog window (or document the RMA-style late-planting grace).
+- **Positive regression:** `get_crop_guide` shows one consistent last date.
+- **Negative regression:** `finalPlantingCoverage` still voids after the chosen deadline.
+
+## OA-08 - Low - `cropCoefficient` ignores `cropId`
+
+- **Where:** `src/farmbench/engine/weather.ts#cropCoefficient(cropId, stage)` returns `CROP_COEFFICIENT_STAGE_BANDS[stage]`.
+- **Exact fix:** key the bands by crop group with the current table as fallback, or rename the parameter and document the neutral basis.
+- **Positive regression:** oats can carry its own ETc band.
+- **Negative regression:** an unknown crop keeps the current values.
+
+## OA-09 - Low - Prompt-named `advanceStandDayWithClimate` has no production caller
+
+- **Where:** `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` (no non-test caller); live is `#advanceCropStandTick`.
+- **Exact fix:** remove the dead exports or document the live symbol.
+- **Positive regression:** docs and code name the same authority.
+- **Negative regression:** no settlement changes (no caller).
+
+## OA-10 - Low - Uptake baseline target (100 bu/ac) exceeds the catalog ceiling (90 bu/ac)
+
+- **Where:** `src/farmbench/engine/nutrient-demand.ts#UPTAKE_BASELINES.oats.targetYield` = 100 versus `oats.json` `yield_ceiling.quantity` = 90.
+- **Why it matters:** at the ceiling the yield scale is 0.9; the advertised ceiling and the biological demand basis disagree.
+- **Exact fix:** set the baseline target to the catalog ceiling (or document that it is a gross-uptake reference above the economic ceiling).
+- **Positive regression:** at 90 bu/ac uptake equals the published baseline.
+- **Negative regression:** below-ceiling yields still scale down smoothly.

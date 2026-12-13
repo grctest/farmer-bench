@@ -1,37 +1,37 @@
-# Heat-milk-cold-chain farmer — agentic readiness audit
+# Heat and the milk cold chain - agentic readiness audit
 
-Narrow lens: ambient heat warming bulk tanks and forcing milk dumps, cutting
-saleable milk and quality over a full 365-day season.
+Lens: can an AI agent run a 365-day dairy season through the public tool surface
+while keeping bulk milk cold through ambient heat - watching heat, tank
+temperature and cooling capacity, deciding when to cool and when milk must be
+dumped - and does the economics reward that management?
 
-Static audit of `src/` and `lat.md/` (no live model provider, no shell execution).
+Fresh source-only audit. No runtime probe, dispatcher probe or live model
+provider was run (RULES.md), so runtime behavior is **not re-probed**. The
+earlier run in this folder was re-read and replaced; every carried finding was
+re-checked against the current tree.
 
-## Stages
+## Documents
 
-1. [Orientation](01-orientation.md) — ambient heat, herd milk status, tank temp, cooling capacity.
-2. [Tank warming](02-tank-warming.md) — `dairyTankTick`, ambient wiring, rise across the day.
-3. [Dump decisions](03-dump-decisions.md) — `tankDumpNotice`, forced dumps, saleable-milk removal.
-4. [Quality](04-quality.md) — grade, SCC and how dumped/warmed milk is scored.
-5. [Mitigation](05-mitigation.md) — service_cooler / cool_tank and whether they mutate tank state.
-6. [Settlement](06-settlement.md) — milk sales, revenue, realized cost of dumps.
-7. [Profit](07-profit.md) — is the cold chain rewarded/punished over a fixed-seed year?
-
-## Summary
-
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+| Doc | Stage | Main sources |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Ambient heat, milk status, tank temperature, cooling capacity | `dairy-operations.ts#bulkTankObservation`, `animal-care.ts` `get_dairy_status`, `observe-alerts.ts` dairy alerts |
+| [02-tank-warming.md](02-tank-warming.md) | `dairyTankTick`, ambient wiring, temperature rise | `dairy-operations.ts#nextTankTempC`, `livestock-tick.ts:1528-1536` |
+| [03-dump-decisions.md](03-dump-decisions.md) | `tankDumpNotice`, forced dumps, removal of saleable milk | `dairy-operations.ts#tankDumpNotice`, `livestock-tick.ts:613-659, 1781` |
+| [04-quality.md](04-quality.md) | Quality discounts, dumped/warmed milk scoring | `dairy-operations.ts#milkOutletBlock`, `#milkAndBlock`, `registry-livestock-sales.ts` |
+| [05-mitigation.md](05-mitigation.md) | Cooling actions that mutate tank state | `animal-care.ts` `cool_tank` / `service_cooler`, `dairy-operations.ts#coolerForHerdWithTank` |
+| [06-settlement.md](06-settlement.md) | Milk sales, revenue, realized dump cost | `registry-livestock-sales.ts`, `labour.ts#resolve_night_emergency` |
+| [07-profit.md](07-profit.md) | Is the loop rewarded or cosmetic over a year? | `runner/lifecycle-drivers-environmental.ts` |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and exact fixes | all of the above |
+| [verification.md](verification.md) | Method, evidence classes, limits | - |
 
 ## Verdict
 
-Partial -> Partial (unchanged). Ambient heat reaches the tank (`runWx.tMaxC`), passive conduction and the
-graded dump share are real, and cooler service and emergency cool-down mutate tank
-state. But the cooler-failure event cannot be ended by any agent action, partial
-dumps do not remove held milk, and the tank-temperature authority is split across
-the tick, the notice path and the status readout.
+**Partially ready.** The cold-chain loop is live: ambient heat warms a persisted
+tank temperature every tick, the dump share is graded and cuts sale revenue,
+and paid cooling actions mutate tank state. But the settlement has a
+fabricated, double-posted dump loss in the night-emergency path, the graded
+dump discount is bypassed by a binary milking gate at sale, partial dumps remove
+no held milk, ambient is always the daily maximum, and no action ends an active
+cooler-failure event.
 
-## Enhancement pass
-
-Re-verified against current source: 5 confirmed, 2 corrected (F-M1 and F-M3 are
-partially fixed), 1 invalidated (F-L1: `milkSpoilageShare` now has a live sale
-caller), 1 new (NEW-01: per-herd dump settlement disagrees with the head-weighted
-sale gate). The verdict is unchanged because the two High findings still
-reproduce.
+Counts: **1 High, 6 Medium, 3 Low** - see [findings-and-fixes.md](findings-and-fixes.md).

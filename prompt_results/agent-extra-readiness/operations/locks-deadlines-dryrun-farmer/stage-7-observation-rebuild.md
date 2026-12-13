@@ -1,30 +1,14 @@
 # Stage 7 - Observation rebuild
 
-Does `buildObservation` reflect deadline/lock state after each call?
+`src/farmbench/engine/observe.ts#buildObservation` (`observe.ts:3336`) is a pure projection of `FarmState` plus options; it recomputes deadlines (`publishedDeadlines`, `observe.ts:3608-3692`) and work orders on every call. Round and lock state are added outside it by `withObservationRounds` (`dispatcher.ts:1559`).
 
-## Evidence matrix
+## What works
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Observation fields. |
-| Reachable | Yes | Rebuilt per round by the provider loop. |
-| Executed | Yes | `observe.ts#buildObservation` (2485, 3520). |
-| Effective | Partial | Deadlines yes; locks only through `get_observation` telemetry. |
-| Observable | Partial | `deadlines`, `alerts`, `notices`; `phaseLocks` only via `withObservationRounds`. |
-| Settled/durable | N/A | Read-only. |
-| Repeatable | Yes | Deterministic. |
+- Because the dispatcher rebuilds the observation per `get_observation` call from the current state, deadline and lock views cannot go stale after a call.
+- The observation cache is identity-keyed by state object and keyed by options incl. rounds and transcript (`src/farmbench/engine/observe.ts#observationCacheKey`, `observe.ts:730`), so a new state gets a fresh view; `cachedObservation` (`:744`) never mixes two states.
+- Named deadline enabling tools are re-validated against the live registry on each build (`observe-alerts.ts:512-560`; `enabling-tool-integrity.ts:158`).
 
-## Trace
+## What is missing
 
-- **Tool/schema:** `get_observation`.
-- **Handler:** `buildObservation`.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** N/A.
-- **Persisted state/invariants:** reads state.
-- **Observation/alert:** `deadlines` from `observe-views.ts` 3459-3475 and `observe.ts` 3180-3198.
-- **Source symbol:** `src/farmbench/engine/observe.ts#buildObservation`.
-- **Evidence class:** source-verified.
-
-## Result
-
-Partial. Deadlines are rebuilt from state every call. Failure locks live in the session, not in `FarmState`, so `buildObservation` cannot see them; `withObservationRounds` bridges session telemetry into only the `get_observation` payload (`dispatcher.ts`, 1539-1545; `tool-codes.ts`, 121-143). Finding F10-3.
+- `phaseLocks` is not part of `buildObservation`; only `get_observation` gets it through the dispatcher wrapper. A tool result that changes lock state (a third failure) is visible in the next `get_observation` rounds payload, not in the failing call's own `data` beyond `lockedUntilPhase`/`clearingPhase`. This is acceptable but worth documenting for the agent.
+- No stage-specific defect found in the rebuild path.

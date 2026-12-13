@@ -1,22 +1,36 @@
-# Stage 7 — Frost, winterisation and burst pipe
+# Stage 7 - Frost, winterisation and burst pipe
 
-**Verdict: Fully functional.** Dated, gated, persisted, priced, recoverable.
+**Stage question:** Are the winterisation deadline, frost gates, burst outcome, repair window and recovery live, dated and recoverable rather than advisory text?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Deadline | day 280 | `engine/water-rights.ts:927` | source-verified |
-| Status | winterised/overdue/dueDay | `engine/water-rights.ts:959` | source-verified |
-| Completion | stamps; live callers | `engine/water-rights.ts:1139`; `engine/crop-completion.ts:1698`; `tools/registry-work-orders.ts:2411` | source-verified |
-| Fee | 6,000¢ once | `engine/water-rights.ts:938`; `tools/registry-work-orders.ts:2340` | source-verified |
-| Frost planting gate | 0.65/0.3 risk; override | `engine/water-rights.ts:1230`; `tools/registry-work-order-planting.ts:137` | source-verified |
-| Frost protection | 18,000¢; lift 0.35/0.2 | `engine/water-rights.ts:1290`, `:1335` | source-verified |
-| Frost Night | arms resolved | `engine/water-operations.ts:417`; `engine/labor-system.ts:512` | source-verified |
-| Burst | 65,000¢, 21 days | `engine/water-rights.ts:991`, `:941`, `:944` | source-verified |
-| Burst write/bill | Night stamp + one charge | `engine/agronomy-field-weather.ts:253`; `engine/agronomy-charges.ts:44` | source-verified |
-| Gate/repair | `PIPE_BURST_ACTIVE`; repair clears without double charge | `engine/water-rights.ts:1093`, `:1051`; `tools/registry/infrastructure.ts:599` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Deadline day 280; status is year-scoped | `src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY`, `#winterisationStatus` (997-1020) | source-verified | confirmed |
+| Winterise completion stamps the current year and posts 6,000¢ | `#applyWinteriseCompletion`; `#WINTERISATION_COST_CENTS` (958) | source-verified | confirmed |
+| Burst charges 65,000¢ and disables irrigation for 21 days | `#burstPipeOutcome` (1046-1070), `#BURST_PIPE_REPAIR_COST_CENTS` (963), `#BURST_REPAIR_WINDOW_DAYS` (966) | source-verified | confirmed |
+| The burst stamp is persisted by Night and gates order and settlement | `#applyBurstToField` (1073-1085), `#burstActive` (1088-1096), `#applyBurstFromField` (1140-1165); `agronomy-field-weather.ts` (253-302) | source-verified | confirmed |
+| `repair_burst_pipe` clears the stamp and posts once | `#clearBurstFromField` (1099-1112); tool `src/farmbench/tools/registry/water.ts` | source-verified | confirmed |
+| Frost planting gate: severe ≤0 °C 0.65 failure risk else 0.3 | `#frostPlantingGate`; `#FROST_TENDER_CROPS` | source-verified | confirmed |
+| Frost protection costs 18,000¢ and lifts survival 0.35/0.2 | `#frostProtectionOutcome`, `#FROST_PROTECTION_COST_CENTS` | source-verified | confirmed |
+| Water-ops arms and resolves frost protection at Night | `src/farmbench/engine/water-operations.ts#armFrostProtection`, `#advanceWaterOpsNight` (456) | source-verified | confirmed |
 
 ## Trace
 
-Any held right (or pivot uniformity state) counts as an irrigation system (`engine/water-rights.ts:1114`). After day 280 on a freeze, an unwinterised system bursts at Night; the bill posts once; the repair tool detects `burstCostPosted` and only clears. Irrigation is refused with the registered code until repaired.
+Day > 280 without a winterised stamp + cold snap → burst stamped with absolute until-day → irrigation blocked with `PIPE_BURST_ACTIVE` → `repair_burst_pipe` posts 65,000¢ once and clears → irrigation resumes. Frost: tender crop + forecast freeze → explicit override or refuse; armed protection resolves at Night.
+
+## Gaps
+
+- None source-verified.

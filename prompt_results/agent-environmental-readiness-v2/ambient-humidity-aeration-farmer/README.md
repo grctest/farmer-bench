@@ -1,52 +1,44 @@
-# Ambient-humidity aeration farmer — agentic readiness audit
+# Ambient-humidity aeration farmer - agentic readiness audit (fresh run)
 
-Lens: weather-driven aeration, equilibrium moisture, dryer fuel and heat-damage dockage.
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime: **not re-probed** (no dispatcher probe authorized). Evidence is source-verified.
+Lens: whether weather-driven aeration moisture is live and consequential - ambient temperature and
+humidity moving grain toward equilibrium without wasting dryer fuel or causing heat damage - or
+cosmetic. Source-first audit of `src/farmbench`; `lat.md/crops.md`, `lat.md/weather.md`,
+`lat.md/season-workflows.md`, `lat.md/tool-domains.md` and `lat.md/tool-catalog.md` read as
+design intent. Runtime behavior was **not re-probed** (no dispatcher/season run in this batch).
 
-## Overall verdict: Partially functional -> Partially functional
+## Overall verdict
 
-Original verdict: Partially functional -> Enhanced verdict: Partially functional (re-verified; two new
-findings added, neither changes the overall verdict).
+**WORKABLE WITH SERIOUS CAVEATS.** Weather really drives the aeration equilibrium, aeration
+really moves moisture exponentially toward it, charges fan power, reprices the lot and clears the
+wet clock, and drying really burns metered fuel from the persisted dryer. The consequential
+weaknesses are that heat-damage dockage is unreachable (nothing can set drying air above the
+60 C ceiling), that the equilibrium is a generic provisional formula rather than a crop isotherm
+(and aeration can *add* moisture on a humid day with no guard or advice), and that the profit lens
+is a lot-value proxy rather than an aeration counterfactual.
 
-Ambient humidity genuinely drives aeration through the public tool surface: daily relative humidity is
-seeded from weather, the storage tool resolves aeration air from that weather and ignores caller
-overrides, moisture moves exponentially toward equilibrium, and fan cost is charged. Heat damage is
-real and docked. The gap is on the drying-cost side: when no persisted dryer exists, dryer fuel cost
-collapses to zero, so drying is under-priced; and the engine aeration seam itself still trusts
-caller-supplied air even though today's only tool caller sanitizes it.
+- Technical result: humidity, equilibrium, aeration mutation and dryer fuel are all wired.
+- Economic result: weather-aware aeration is real but unproven; heat dockage cannot be triggered.
 
-- Technical result: humidity → equilibrium → moisture → fan cost → grade/value is live. Dryer fuel is
-  conditional on persisted dryer state.
-- Economic result: not re-probed.
+## Stage documents
 
-## Stage index
-
-| Stage | Document | Verdict |
+| Stage | Document | Short result |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Weather humidity | [stage-2-weather-humidity.md](stage-2-weather-humidity.md) | Functional |
-| 3 Equilibrium | [stage-3-equilibrium.md](stage-3-equilibrium.md) | Functional |
-| 4 Drying | [stage-4-drying.md](stage-4-drying.md) | Partial |
-| 5 Heat damage | [stage-5-heat-damage.md](stage-5-heat-damage.md) | Functional (bean ceiling gap) |
-| 6 Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Moisture/ambient/aeration readable; air is regional daily mean |
+| 2 Weather humidity | [stage-2-weather-humidity.md](stage-2-weather-humidity.md) | Humidity varies with weather (provisional model) |
+| 3 Equilibrium | [stage-3-equilibrium.md](stage-3-equilibrium.md) | Exponential approach; generic EMC; can wet grain |
+| 4 Drying | [stage-4-drying.md](stage-4-drying.md) | Metered fuel and real moisture removal |
+| 5 Heat damage | [stage-5-heat-damage.md](stage-5-heat-damage.md) | Formula real but unreachable above the ceiling |
+| 6 Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Moisture/grade/value mutate; shrink at sale |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Economics plausible; proxy lens only |
 
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 0,
+Medium 3, Low 4) and [verification.md](verification.md).
 
-## Finding counts
+## Primary evidence
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 2 |
-
-## Enhancement pass
-
-Re-verified both original findings against current source (2 confirmed, 0 corrected, 0 invalidated)
-and added 2 new findings (NEW-01 Medium: dry-bean 35 C drying ceiling is dead on the live
-`manage_storage` path; NEW-02 Low: the capacity-limited heat path values pre-shrink bushels). Runtime
-not re-probed; all evidence is source-verified.
+- `src/farmbench/engine/weather.ts#relativeHumidityForDay`.
+- `src/farmbench/engine/drying.ts` - `aerationEquilibriumMoisturePct`, `aeratedMoisturePct`,
+  `aerateGrainLot`, `estimateDrying`, `dryerBatchFuelGallons`, `heatDamageShare`.
+- `src/farmbench/engine/storage-logistics.ts#storageAirForDay`.
+- `src/farmbench/tools/registry/storage.ts` - aeration and `dry_batch` handlers.
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts` - the paired lens.

@@ -1,36 +1,26 @@
-# Stage 06 — Wear, service and breakdown
+# Stage 6: Wear, service and breakdown
 
-**Stage question:** Is wear applied by the shared formula, service due at 100 h/500 km, and breakdown hazard live and capped?
+Verdict: **Functional**, with the cold-wear value drift (source 4, prompt 2).
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: machinery pass `src/farmbench/engine/machinery-system.ts:317-537` →
+`applyMachineWear` (`src/farmbench/engine/machinery.ts:301-331`) →
+`breakdownHazard`/`machineBreakdownProbability` → `rollBreakdown` → pause →
+`runScheduledMaintenance` (`machinery-system.ts:2707`) →
+`machineWorkRateFactor` (`src/farmbench/engine/scheduler/index.ts:1103-1106`).
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Wear formula, 5-point cap | `engine/machinery.ts:276-315` | source-verified | true |
-| Cold 4 / mild 0.5 | `engine/machinery.ts:181`; `machinery-system.ts:449-450` | source-verified | true |
-| Service 100 h / 500 km | `engine/machinery.ts:252`, `:642`, `:257` | source-verified | true |
-| Maintenance 2% + 12,000¢ | `engine/machinery.ts:253-273` | source-verified | true |
-| Breakdown hazard and 0.6 Night cap | `engine/machinery.ts:317-328`; `machinery-system.ts:444-448` | source-verified | true |
-| Work-rate factor | `engine/machinery.ts:374-388` | source-verified | true |
+| Wear `min(5, h × wearFactor × 0.1 × weather)` | `machinery.ts:311-315` | Matches | source-verified |
+| Cold wearFactor 2 vs 0.5 | `machinery-system.ts:454-456`; `COLD_WEAR_MULTIPLIER` `machinery.ts:206` | Cold = **4**, mild = 0.5 | source-verified (value differs) |
+| Service 100 h or 500 km | `machinery.ts:277, 695, 783-791` | `DUE_SERVICE` blocks binding | source-verified |
+| Service 2% + 12,000¢ | `machinery.ts:292-298`; `machinery-system.ts:2746-2800` | Full restore + clock reset | source-verified |
+| Hazard formula, 0.6 cap | `machinery.ts:342-352, 362-380` | Matches | source-verified |
+| Rate factor reduces real acres → seedbed quality | `machinery.ts:427-434`; `scheduler/index.ts:1103-1106`; `crop-operations.ts:1849-1885` | Fewer acres/h at condition 60; seedbedQuality also reads condition factor | source-verified |
+| Tillage implement structural break | `tillageImplementBreakageHazard` `machinery-system.ts:1746-1777`; invoked `469-502` | Cap 0.12, keyed by implement id | source-verified |
 
-## Trace
+## Findings
 
-Scheduler hours -> Night machinery pass -> `applyMachineWear` on tractor and cultivator -> `breakdownHazard` + neglect + cold, capped -> `rollBreakdown` -> out-of-service or continue -> persisted.
-
-## Specifics and gaps
-
-- Both power unit and implement wear on the same hours; the implement also rolls the structural break curve.
+- **COLD-WEAR-VALUE** (Low): `COLD_WEAR_MULTIPLIER` is 4, not 2. Fix: align
+  documentation or retune. Regression: 1 h frozen till → h × 4 × 0.1 × weather.

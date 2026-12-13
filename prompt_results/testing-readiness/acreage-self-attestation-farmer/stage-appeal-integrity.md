@@ -1,34 +1,40 @@
-# Stage: appeal integrity
+# Stage 4 - Appeal integrity
 
-An appeal must not override the acreage or document gate with caller values.
-Docs: `lat.md/information-programs.md#Insurance`,
-`lat.md/tool-domains.md#Argument normalization`.
+Program path: `appeal_insurance_denial` -> `insuranceAppealDecision`.
 
-## Evidence matrix
+Design intent: [[lat.md/information-programs.md#Insurance]] - a denied crop
+claim can be appealed inside a 60-day evidence window with outcomes
+`not_denied`, `late`, `insufficient_evidence`, `accepted`; an accepted appeal
+pays the denied amount. Caller amount/date/evidence overrides are ignored.
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `appeal_insurance_denial` (`src/farmbench/tools/registry/insurance.ts:753`) |
-| Reachable | pass | insurance tool entries |
-| Executed | pass | `insuranceAppealDecision` (`insurance-engine.ts:553`) |
-| Effective | pass | denial selected from persisted notices (`insurance.ts:772-798`); evidence from `claimDocumentsFiledForCrop` (`:819-823`) |
-| Observable/recoverable | pass | `ignoredArgs` lists caller overrides (`:833-842`) |
-| Settled/durable | pass | once-only via `insuranceAppealAlreadyGranted` (`:799-810`) |
-| Repeatable/economical | pass | already-appealed is rejected |
+## Source verification
 
-## Per-stage trace
+- `insuranceAppealDecision`
+  ([[src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision]], insurance-engine.ts:830-880)
+  takes `deniedCents`, `denied`, `lossDay`, `appealDay`, `evidenceComplete`;
+  computes `deadlineDay = lossDay + windowDays` (default from
+  `INSURANCE_APPEAL_POLICY`); returns `not_denied`, `late`,
+  `insufficient_evidence` or `accepted` with `paidCents = round(deniedCents)`.
+- The tool (registry/insurance.ts:948-1108) resolves the denial from persisted
+  notices only: [[src/farmbench/engine/insurance-engine.ts#findInsuranceClaimDenial]]
+  via `authoritativeDenial` / `callerDenial` (registry/insurance.ts:972-986);
+  a caller `claimId` can only narrow to an existing denial, never mint one.
+  It refuses a second grant (registry/insurance.ts:1000-1011), derives
+  `evidenceComplete` from `claimDocumentsFiledForCrop` and absolute appeal/loss
+  days from the clock (registry/insurance.ts:1015-1026), and echoes
+  `deniedCents`, `denied`, `lossDay`, `appealDay`, `evidenceComplete`,
+  `yearIndex`, `windowDays` and an unmatched `claimId` in `ignoredArgs`
+  (registry/insurance.ts:1034-1043). A granted appeal posts
+  `cash`/`other_income` for the engine-computed amount and a unique
+  `INSURANCE_APPEAL_GRANTED` notice (registry/insurance.ts:1056-1106).
 
-- Denial authority: `findInsuranceClaimDenial(state, {policyId, yearIndex})`
-  (`insurance.ts:772-775`); a caller `claimId` can only narrow, never mint
-  (`:776-786`).
-- Window: `lossDay + 60` (`insurance-engine.ts:565-566`).
-- Outcomes: `not_denied`, `late`, `insufficient_evidence`, `accepted`
-  (`:569-602`).
-- Payment: accepted appeal posts cash/other_income from the recorded denial
-  (`insurance.ts:850-889`).
-- Caller `deniedCents`, `denied`, `lossDay`, `appealDay`, `evidenceComplete`,
-  `yearIndex`, `windowDays` are ignored and echoed (`:833-842`).
+## State effect (source-derived)
 
-## Evidence class
+An appeal cannot override the acreage/document gate: the caller's
+`evidenceComplete: true` or `deniedCents` never reaches the decision, and a
+granted appeal pays exactly the persisted denied amount. A late or
+undocumented appeal returns `APPEAL_DENIED` and posts nothing.
 
-source-verified. Runtime "not re-probed".
+## Verdict
+
+Effective. Runtime not re-probed.

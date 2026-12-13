@@ -1,83 +1,65 @@
-# Verification
+# Verification - fuel reserve gating
 
-## What was verified
+## What was verified (source-verified)
 
-- Fuel burn is physical: `machineFuelBurnL` (engine/machinery.ts:1458-1489)
-  called at machinery-system.ts:414 and inputs.ts:968, with the tank written
-  back at machinery-system.ts:528-530.
-- Reserve floor is live: `FUEL_TANK_RESERVE_L` (machinery.ts:1298) consumed by
-  `fuelBurnAgainstReserve` (1410), `lowFuelReserveObservation` (1375-1391) and
-  the activation gate (scheduler/machine-capability.ts:285-300).
-- Work gating refuses dry tanks with `FUEL_EMPTY` and `enablingTool: 'refuel'`
-  (machine-capability.ts:285-300); a dry mid-pass pauses the order
-  (machinery-system.ts:514-520).
-- Cost is litres-based, not flat hourly: `postWorkOrderCosts`
-  (scheduler/index.ts:1924-2001), called by `runScheduler` (2375-2382).
-- Bulk tiers price deliveries (fuel-pricing.ts:15-55) and burn
-  (machinery.ts:1276-1287).
-- Refuel uses `refuelTank` (machinery-logistics.ts:899, 986) rather than
-  re-implementing the clamp.
+- Pricing and delivery: `src/farmbench/engine/fuel-pricing.ts:13-58`,
+  `271-322`; callers `tools/registry/machinery-logistics.ts:1052`, `1310`,
+  `1411`, `engine/drying.ts:1053`, `engine/power-system.ts:377`,
+  `engine/automation-effects.ts:677`, `tools/registry/storage.ts:672`,
+  `tools/registry/infrastructure.ts:761`.
+- Tank and reserve: `engine/machinery.ts:651-681` (`refuelTank`),
+  `1461` (`FUEL_TANK_RESERVE_L`), `1538-1582` (`lowFuelReserveObservation`,
+  `fuelBurnAgainstReserve`), `1621-1650` (`machineFuelBurnL`), `1406-1450`
+  (`fuelConsumptionPosting`, `deliveredFuelPriceCentsPerL`).
+- Burn and draw: `engine/machinery-system.ts:395-432`, `518-522`, `598-606`,
+  `880-941`; `engine/scheduler/index.ts:2472-2500`.
+- Cost posting: `engine/scheduler/index.ts:2053-2130`; chart
+  `engine/ledger.ts:94-95`.
+- Gating: `engine/scheduler/machine-capability.ts:280-325`;
+  `engine/scheduler/index.ts:1203-1222`;
+  `engine/scheduler/capacity.ts` (`fuel-buffer` constraint);
+  `tools/registry/scheduler.ts:1530-1549`.
+- Refuel tool: `tools/registry/machinery-logistics.ts:900-1205`.
+- Observation: `engine/observe.ts:228-254`; `engine/observe-views.ts:2004`,
+  `2018`, `4281-4317`, `4504-4506`; `engine/machinery-system.ts:2360-2375`.
+- Tests consulted (not run): `tests/unit/engine/p1-fuel-refuel.test.ts`,
+  `tests/unit/w3-fuel.test.ts`.
 
 ## What was not verified
 
-- No dispatcher probe, `bun test`, model provider or lat CLI; no fixed-seed run.
-- The economic magnitude of reserve management on throughput was not measured.
-- 12-F1 was proven by source arithmetic (fractional space vs integer-only
-  helper), not by executing a call.
+- No dispatcher probe, no fixed-seed run: source-only batch, runtime **not
+  re-probed**.
+- No full test suite and no `lat check`.
+- Actual litre-level deltas over a season were not computed; FR-01 and FR-02 are
+  derived from the source formulas and their call sites.
+- Whether the double expense is intentional (two accounts for two views) was not
+  confirmed by an author; the account chart shows both are expense accounts.
 
-## Queries run
+## Queries and reads used
 
-- grep `machineFuelBurnL|refuelTank|FUEL_TANK_RESERVE_L|fuelDeliveryCostCents|runScheduler`
-  over `src/farmbench`.
-- grep `fuel_expense` and `fuel` over `src/farmbench`.
-- grep `function workOrderFuelBurnL|workOrderFuelBurnL`.
-- File reads of machinery.ts, machinery-system.ts, fuel-pricing.ts,
-  scheduler/index.ts, scheduler/capacity.ts, scheduler/machine-capability.ts,
-  machinery-logistics.ts, storage.ts, infrastructure.ts.
+- `grep` for
+  `machineFuelBurnL|refuelTank|FUEL_TANK_RESERVE_L|fuelDeliveryCostCents`,
+  `fuel_expense`, `fuelConsumptionPosting`, `postFuelTankLeakCostOnce`,
+  `workOrderFuelBurnL`, `fuelTankL` over `src/` and `tests/`.
+- `read` of `fuel-pricing.ts` (full), `machinery.ts:1455-1660`,
+  `machinery-system.ts:395-432`, `518-525`, `880-942`, `2200-2260`,
+  `2360-2375`; `scheduler/index.ts:2050-2130`, `2460-2510`;
+  `machine-capability.ts:280-325`; `machinery-logistics.ts:900-1210`;
+  `inputs.ts:960-1030`; `observe.ts:215-260`; `observe-views.ts:4500-4520`;
+  `tools/registry/scheduler.ts:1160-1230`, `1520-1555`;
+  `tests/unit/engine/p1-fuel-refuel.test.ts:30-60`;
+  `tests/unit/w3-fuel.test.ts:85-115`.
+- `lat.md` reads: `machinery-labor.md` (fuel and logistics, inputs and upkeep),
+  `scheduler.md` (scheduling loop, capacity), `simulation.md`, `tool-domains.md`.
 
 ## Evidence summary
 
-- `machineFuelBurnL` -> engine/machinery.ts:1458
-- `refuelTank` -> engine/machinery.ts:598-628
-- `FUEL_TANK_RESERVE_L` -> engine/machinery.ts:1298
-- `fuelDeliveryCostCents` -> engine/fuel-pricing.ts:42
-- `runScheduler` -> engine/scheduler/index.ts:663
-- `postWorkOrderCosts` -> engine/scheduler/index.ts:1924
-- `fuelConsumptionPosting` -> engine/machinery.ts:1243
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: **not re-probed**.
-
-## Enhancement pass
-
-Re-verified against the current tree:
-
-- 12-F1: `fuelDeliveryCostCents` still rejects non-safe-integer litres
-  (`fuel-pricing.ts:46-48`); the yard refuel path still computes a fractional
-  `shortfall` from a 2-dp tank and calls it unguarded
-  (`machinery-logistics.ts:846-862`, `:897-904`, `:960`, `:984-991`).
-- 12-F2: pump purchase still debits `fuel_expense`/credits `cash`
-  (`machinery-logistics.ts:876-892`), yard purchase debits
-  `fuel_expense`/credits `inventory` (`:1001-1017`), and burn debits
-  `fuel`/credits `inventory` (`machinery.ts:1268-1271`,
-  `scheduler/index.ts:1964-1986`).
-- NEW-01: pump `costCents = fill * price` is unrounded
-  (`machinery-logistics.ts:864-865`), while `postLedgerEntry` requires a positive
-  safe integer (`ledger.ts:565-568`); `fill` can be fractional because the tank is
-  persisted at 2 dp (`machinery.ts:1412`).
-
-Queries/reads used: grep `fuelDeliveryCostCents`, `fuel_expense`,
-`fuel_delivery`, `consumeDiesel`, `postLedgerEntry` over `src/farmbench`; reads
-of `engine/fuel-pricing.ts`, `engine/machinery.ts`,
-`tools/registry/machinery-logistics.ts`, `engine/scheduler/index.ts`,
-`engine/machinery-system.ts`, `engine/ledger.ts`.
-
-Could not re-verify: any runtime refuel/burn/ledger observation (no dispatcher
-probe authorized; runtime not re-probed). The economic magnitude of reserve
-management remains unmeasured.
-
-Evidence-class summary: 12-F1, 12-F2 and NEW-01 are **source-verified**
-(source arithmetic for NEW-01); none are runtime-probed. Counts: confirmed 2,
-corrected 0, invalidated 0, new 1.
+| Claim | Evidence | Class |
+|---|---|---|
+| Reserve is a real floor with five consumers | `machinery.ts:1461`, `1562-1582`; `machine-capability.ts:293-305`; `observe.ts:228-254` | source-verified |
+| Dispatch refuses a dry tank | `machine-capability.ts:293-305` | source-verified |
+| Tank draw is capped by the reserve | `machinery-system.ts:416-430` | source-verified |
+| Charge uses the full theoretical burn | `scheduler/index.ts:2477-2495` | source-verified |
+| Fuel expensed at refuel and at burn | `machinery-logistics.ts:1122-1145`; `scheduler/index.ts:2072-2115` | source-verified |
+| Resume paths ignore fuel | `tools/registry/scheduler.ts:1530-1549`; `scheduler/index.ts:1710-1810` | source-verified |
+| Season-level evidence | not run | runtime not re-probed |

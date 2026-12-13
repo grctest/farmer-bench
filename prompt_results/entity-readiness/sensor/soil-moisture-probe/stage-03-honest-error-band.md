@@ -1,39 +1,45 @@
-# Stage 3 — Honest error band
+# Stage 3 - Honest error band
 
-The published band is honest: advice error is `(draw*2-1) * 12 mm * noise`, and `noise` comes from the
-catalog's published multiplier, never from the hidden moisture value. The defect is on the
-maintenance side: because the published multiplier always exists, the sensor's `drift` and
-`accuracy` fields are never used by advice, so the live Night drift accrual and the priced
-recalibration curve are invisible to the decision.
+The advice error band is derived from the published accuracy (0.62), never from
+the hidden moisture draw - but drift and expiry never enter that band.
 
 ## Evidence matrix
 
-| Item | Exact source symbol | Evidence |
+| Attribute | Value | Evidence |
 |---|---|---|
-| Published multiplier authority | `publishedSensorNoiseMultiplier` `info-sensors.ts:101-105` | source-verified |
-| Advice noise source | `moistureNoiseMultiplier` `sensor-irrigation.ts:162-193`, esp. `187-189`: `published ?? clamp(accuracy)` | source-verified |
-| Error formula (published band, hidden truth only as base) | `sensorIrrigationAdvice` `sensor-irrigation.ts:197-226` (`errorMm` 211, `observedMoistureMm` 212) | source-verified |
-| Drift generation | `accrueSensorDrift` `sensor-irrigation.ts:71-80`; `SENSOR_DRIFT_ACCRUAL_PER_DAY = 0.02` `63` | source-verified |
-| Drift Night caller | `advanceSensorDriftNight` `sensor-irrigation.ts:96-150`; called `machinery-system.ts:685` under `clock.phase === 'night'` | source-verified |
-| Recalibration curve | `sensorRecalibrationEffect` `sensor-irrigation.ts:241-254`; `recalibrateSensor` `286-351` | source-verified |
-| Recalibration reachability | `SENSOR_RECALIBRATION_ENABLING_TOOL = 'recalibrate_sensor'` `86`; no registry entry anywhere (grep `recalibrate_sensor` in `src`) | source-verified |
-| Observation-side handle | `sensorRecalibrationAction` `371-391`; no caller in `src` | source-verified |
+| Band authority | `moistureNoiseMultiplier` | source-verified `src/farmbench/engine/sensor-irrigation.ts:162-196` |
+| Published lookup | `publishedSensorNoiseMultiplier(sensor.sensorId)` | source-verified `sensor-irrigation.ts:187-190`, `src/farmbench/engine/info-sensors.ts:101-103` |
+| Fallback | `sensor.accuracy` only when no catalog row exists | source-verified `sensor-irrigation.ts:188-190` |
+| Effective multiplier | product of every matching active sensor, floor 0.15 | source-verified `sensor-irrigation.ts:167-192` |
+| Error draw | seeded uniform per year/field/day, scaled by the band | source-verified `sensor-irrigation.ts:197-230` |
+| Hidden moisture | the true soil water is the centre of the band, never returned | source-verified `sensor-irrigation.ts:204-221` |
+| Drift accrual | Night, 0.02/day, capped 1 | source-verified `sensor-irrigation.ts:55-77`, `:96-150` |
+| Drift caller | machinery Night system | source-verified `src/farmbench/engine/machinery-system.ts:690`
+| Drift read in band | none - published value always wins | source-verified `sensor-irrigation.ts:187-190` |
+| Drift notice enabler | `recalibrate_sensor` | source-verified `sensor-irrigation.ts:83-86`, `:130-148` |
+| Registered tool | none named `recalibrate_sensor` | source-verified (grep across `src/farmbench/tools`) |
+| Recovery engine | `recalibrateSensor` / `sensorRecalibrationAction` with no caller | source-verified `sensor-irrigation.ts:286-340`, `:371-395` |
+| Expiry check | none in the band - only `active` and outage | source-verified `sensor-irrigation.ts:169-186` |
+| Mirror expiry | absent from `SensorState` | source-verified `src/farmbench/engine/state/sensing-state.ts:17-43` |
+| Scouting band | `sensorNoiseMultiplier` uses `activeSensors` (expiry-aware) and dedupes | source-verified `info-sensors.ts:160-205` |
 
 ## Trace
 
-- Public action: `schedule_irrigation { fieldId }` (advice read); `buy_sensor`.
-- Handler: `crop-animal-expansion.ts:293-347` calls `sensorIrrigationAdvice(field, state.sensors, ...)`.
-- Engine mutation: none in advice (read-only).
-- Scheduler/Night: `advanceSensorDriftNight` writes `drift`, `lastDrift*` and a `SENSOR_DRIFT_DUE`
-  notice whose `enablingTool` is the unregistered `recalibrate_sensor` (`sensor-irrigation.ts:135-148`).
-- Persisted state/invariants: `drift` and `accuracy` are unit-interval checked
-  (`invariants-sensing-marketing-water.ts:102-103`).
-- Observation/alert: drift notice names an enabling tool that cannot be called.
-- Ledger/NAV: recalibration would post 3,500¢ to repairs/cash (`sensor-irrigation.ts:310-326`), but no
-  tool reaches it.
-- Evidence class: source-verified.
+`schedule_irrigation` -> `sensorIrrigationAdvice` -> `moistureNoiseMultiplier`
+multiplies each active probe's published 0.62 (floor 0.15), then a seeded
+uniform draw within `+/- BASE_MOISTURE_ERROR_MM x band` is added to the true
+soil water before the deficit is computed. At Night `advanceSensorDriftNight`
+stamps `drift` and emits a `SENSOR_DRIFT_DUE` notice naming
+`recalibrate_sensor`, but neither the band nor any tool consumes `drift`; no
+tool exists to clear it.
 
-## Verdict
+## Gates
 
-**Partially functional.** The honest-band requirement passes; the drift/recalibration loop fails both
-"Effective" and "Observable and recoverable". Findings SMP-01 (High) and SMP-02 (High).
+- Exposed: **pass** - the advice is live.
+- Reachable: **pass**.
+- Executed: **pass** - the band is consumed.
+- Effective: **partial** (SMP-01, SMP-02) - the band is honest at purchase but
+  never widens with drift or expiry, and the advertised recovery is unreachable.
+- Observable: **partial** - drift is noticed, but nothing reports the current
+  band or a recovery action the agent can invoke.
+- Durable: **pass** - the sensor record persists.

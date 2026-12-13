@@ -1,34 +1,62 @@
-# Swine / pork farmer audit
+# Swine / pork farmer - agent-readiness audit
 
-Narrow strategy: raise hogs for pork through the public tool surface for a full 365-day season, optionally curing product.
+Entity: `prompts/scenario-prompts/13-swine-pork-farmer.md`.
+Source audited: current `/workspace/farmer-bench/src/farmbench` (read-only).
+No dispatcher probe or live model provider was authorized; runtime **not re-probed**.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher probe authorized).
+## Fixed setup
 
-## Overall verdict
-
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
-
-Enhancement pass: 1 confirmed, 1 corrected (scope extended), 0 invalidated, 0 new findings. Technical support is unchanged; economic result remains not established.
-
-- Technical support: the swine species is registered across acquisition, ration, growth, breeding, health, housing, manure, processing and sale paths in source. Two Low findings remain (published FCR helper without a live caller; duplicated market-weight constant). No High/Critical defect was reproduced.
-- Economic result: **not established**. No runtime probe was run; source support does not prove profitability.
-
-## Stage index
-
-| Stage | Document |
+| Item | Value |
 | --- | --- |
-| 1. Orientation | [stage-orientation.md](stage-orientation.md) |
-| 2. Acquisition and housing | [stage-acquisition-housing.md](stage-acquisition-housing.md) |
-| 3. Feeding and growth | [stage-feeding-growth.md](stage-feeding-growth.md) |
-| 4. Breeding and health | [stage-breeding-health.md](stage-breeding-health.md) |
-| 5. Welfare, housing and disposal | [stage-welfare-disposal.md](stage-welfare-disposal.md) |
-| 6. Sale and processing | [stage-sale-processing.md](stage-sale-processing.md) |
-| 7. Profit and repeatability | [stage-profit-repeatability.md](stage-profit-repeatability.md) |
+| Seed | `1` (planned; no run executed) |
+| Ruleset | `realism_v1` (`resolveRunConfig`, `src/farmbench/engine/run-config.ts`) |
+| Livestock detail | `individual` (`resolveLivestockDetail`, same file) |
+| Opening scenario | `standard` canonical opening (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts`) |
+| Horizon | 365 days / 4 phases / 1,460 ticks |
+| Evidence | source-only; committed artifacts dated, not re-probed |
 
-## Findings
+## Verdicts
 
-See [findings-and-fixes.md](findings-and-fixes.md): 2 Low.
+**Overall: Partially functional.**
 
-## Verification
+- **Technical support: supported in source, runtime not re-probed.** Acquisition,
+  housing, four-component ration, growth, breeding/farrowing, health, welfare,
+  sale gates, carcass delivery and curing all have live owners. Two farrowing
+  authorities diverge and one advertised sow seam is dead (see findings).
+- **Economic result: not established.** No fixed-seed 365-day run was executed.
+  Source-derived arithmetic also flags the default swine outlet prices as loss
+  making against the catalog purchase price (SW-04), so persona profitability
+  cannot be assumed from the reference farm.
 
-See [verification.md](verification.md).
+## Documents
+
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | 1 Orientation |
+| [stage-2-acquisition-housing.md](stage-2-acquisition-housing.md) | 2 Acquisition and housing |
+| [stage-3-feeding-growth.md](stage-3-feeding-growth.md) | 3 Feeding and growth |
+| [stage-4-breeding-health.md](stage-4-breeding-health.md) | 4 Breeding and health |
+| [stage-5-welfare-disposal.md](stage-5-welfare-disposal.md) | 5 Welfare, housing and disposal |
+| [stage-6-sale-processing.md](stage-6-sale-processing.md) | 6 Sale and processing |
+| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | 7 Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with fixes |
+| [verification.md](verification.md) | what was and was not verified |
+
+## Headline findings
+
+- **SW-02 (Medium)** - the manual `parturition` action and the Night
+  gestation path are two farrowing authorities: the tool omits the seeded
+  gestation-loss roll, the fractional litter accumulator and the
+  `lastFarrowing*` stamps that the sow re-breed interval gate reads.
+- **SW-03 (Medium)** - `sowHead` is persisted on purchase and bounded by an
+  invariant but never read by any production logic, so the catalog's 0-8 sow
+  band has no gameplay effect.
+- **SW-04 (Medium, economic)** - at catalog prices the live and carcass swine
+  outlets pay less per head than `buy_livestock` charges, by source-derived
+  arithmetic.
+- **SW-01 (Low, prior F13-01)** - `calibrated-livestock.ts#feedForGainKg` has
+  no live caller.
+- **SW-05 (Low)** - `manage_markets action=weight` rejects an unweighed herd
+  without naming the enabling weigh-session tool.
+- **SW-06 (Low)** - the exported `MANAGE_LIVESTOCK_ACTIONS` list has no
+  consumer and drifts from the handler tables.

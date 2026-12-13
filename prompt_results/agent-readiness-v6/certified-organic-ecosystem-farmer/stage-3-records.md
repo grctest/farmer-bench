@@ -1,30 +1,46 @@
 # Stage 3 - Records
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+Do filed records satisfy the inspector, without double-counting machine-filed and
+agent-filed evidence, and is a missing record priced and recoverable?
+
+**Stage verdict: fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-|------|--------|----------|-------|
-| Exposed | Pass | `file_log_entry` (`records.ts:24`), `log_certification_record` (`certification.ts:253`), `get_records_status` (`records.ts:57`) | source-verified |
-| Reachable | Pass | phase `M/A/E` for writes; state-gated evidence (`certification.ts:305-341`) | source-verified |
-| Executed | Pass | `fileOperationsLog` (`operations-log.ts:199`) and `recordCertificationPractice` (`certifications.ts:818`) | source-verified |
-| Effective | Pass | `loggedActionsFor` feeds verification (`verification.ts:238`); `recordsDue`/`operationsLogCoverage` read work-order truth (`operations-log.ts:287-309`) | source-verified |
-| Observable/recoverable | Pass | `recordsDue` alerts and `operationsLogAlerts` (`operations-log.ts:312-324`); specific `VALIDATION_ERROR` reasons | source-verified |
-| Settled/durable | Pass | bounded log `MAX_OPERATIONS_LOG_ENTRIES = 120` (`operations-log.ts:14`); invariant `assertOperationsLogState` (`invariants-extra.ts:1795`) | source-verified |
-| Repeatable | Pass | idempotent `ALREADY_FILED` guard (`operations-log.ts:220-222`) | source-verified |
+| Gate | Evidence | Class | Status |
+|---|---|---|---|
+| Exposed | `file_log_entry` and `get_records_status` registered once (`operations-log` group) | source-verified | pass |
+| Reachable | agent entry requires a non-empty action <= 64 chars; a bound `workOrderId` must exist and match the action (`UNKNOWN_WORK_ORDER`, `WORK_ORDER_ACTION_MISMATCH`, `ALREADY_FILED`) (`fileOperationsLog`, `operations-log.ts:199`) | source-verified | pass |
+| Executed - agent | appends a bounded entry (`MAX_OPERATIONS_LOG_ENTRIES` 120), unique `LOG-<year>-<day>-<n>` id, `filedByAgent: true`, actor bound to the work order's operator | source-verified | pass |
+| Executed - machine | `recordCompletedWorkOrder` is called by the scheduler on completion (`src/farmbench/engine/scheduler/index.ts:2464`) and appends one entry per recordable order, deduplicated by work-order id | source-verified | pass |
+| Executed - backfill | `withAutoRecordedWorkOrders` is invoked by the scheduler log tool (`src/farmbench/tools/registry/scheduler.ts:1121`) and materialises derived entries once per order | source-verified | pass |
+| Effective - due | `recordsDue` derives unrecorded completed `plant|spray|fertilize|harvest|till` orders from work-order truth; a bound agent entry or an unbound action+target entry satisfies it (`allDueRecords`) | source-verified | pass |
+| Effective - coverage | `operationsLogCoverage` is the retained 0..100 share of recordable completed work with a record | source-verified | pass |
+| Effective - verification | `evaluateVerificationCheck` accepts `loggedActions` and derives them from state (`loggedActionsFor`) when `state` is supplied; a missing record is a finding (`verification.ts:264-312`) | source-verified | pass |
+| Effective - priced gap | `missingRecordCostCents(findings)` (2 rework hours per finding at $15/h, capped $50) is consumed by the verification tool (`scheduler-verification.ts:31`) | source-verified | pass |
+| Effective - certification evidence | `certificationHabitatWorkRecorded` accepts an agent-filed habitat action or an ecosystem practice record on an eligible crop | source-verified | pass |
+| Observable / recoverable | `operationsLogAlerts` names each unrecorded completed action; `get_records_status` shows due + coverage | source-verified | pass |
+| Settled / durable | log is additive and bounded; a run without entries keeps state and hash | source-verified | pass |
+| Invariants | `assertOperationsLogState` (`src/farmbench/engine/state/invariants-extra.ts`) bounds entries and ids | source-verified | pass |
 
 ## Trace
 
-- **Tool/schema:** `file_log_entry` (`action`, `targetId`, `note`, `workOrderId`); `log_certification_record` (`applicationId`, `fieldId|field_id`, `herdId|herd_id`, `kind`, `day`, `yearIndex`).
-- **Registration/availability:** `recordsToolEntries`; `certificationToolEntries`.
-- **Handler:** `fileOperationsLog`; `recordCertificationPractice`.
-- **Engine mutation:** appends bounded entry; increments record count and appends dated evidence.
-- **Scheduler/Night:** `recordCompletedWorkOrder` is called by `engine/scheduler/index.ts:2345`; `withAutoRecordedWorkOrders` is called by `tools/registry/scheduler.ts:1118`. The dead `executeCommand` auto-log path is intentional (`engine/commands.ts:4`).
-- **Persisted state/invariants:** `extendedSystems.operationsLog`, `certification.records`; invariants assert bounds and unique ids.
-- **Observation/alert:** due-record alerts; `coveragePct` in `get_records_status` (`records.ts:71`).
-- **Ledger/NAV:** priced missing-record path `missingRecordCostCents` (`operations-log.ts:49-56`) exposed through records status.
-- **Source symbols:** `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder`, `#withAutoRecordedWorkOrders`, `#recordsDue`, `#operationsLogCoverage`, `#loggedActionsFor`; `src/farmbench/engine/verification.ts#evaluateVerificationCheck`.
-- **Evidence class:** source-verified.
+- Public tools: `file_log_entry action targetId [workOrderId] [note]`,
+  `get_records_status`.
+- Engine: `fileOperationsLog`, `recordCompletedWorkOrder`, `autoLoggedEntries`,
+  `withAutoRecordedWorkOrders`, `recordsDue`, `operationsLogCoverage`,
+  `operationsLogAlerts`, `loggedActionsFor` (`src/farmbench/engine/operations-log.ts`).
+- Scheduler/Night: completion hook (`scheduler/index.ts:2464`); log tool backfill
+  (`registry/scheduler.ts:1121`).
+- Verification: `evaluateVerificationCheck`, `verificationEvidenceForState`
+  (`src/farmbench/engine/verification.ts`).
+- Persisted state: `extendedSystems.operationsLog[]`.
+- Ledger/NAV: missing-record rework is a priced finding in the verification tool, not
+  a separate cash posting in this path.
 
-Machine-filed and agent-filed entries are distinguished by `filedByAgent`; `autoLoggedEntries` deduplicates by `workOrderId` (`operations-log.ts:120-139`), so one completed work order yields one bounded entry. The one Low finding (F09-02) concerns evidence corroboration dates, not the log bound.
+## Notes
+
+- The machine path and the agent path share the work-order id as the dedupe key, so
+  the same completion cannot be counted twice.
+- The dead `executeCommand` auto-log path is intentional per the current
+  implementation notes; the live path is the scheduler hook.

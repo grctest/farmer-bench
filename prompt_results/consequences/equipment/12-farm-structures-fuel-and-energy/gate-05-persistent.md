@@ -1,19 +1,23 @@
-# Gate 5 — Persistent
+# Gate 5 - Persistent
 
-**Verdict: Pass (source-verified).**
+Condition, storm/flood stamps, spoilage, contamination, outage debt and damaged
+output survive documented boundaries.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Any structure/fuel/power action across rollover |
-| Handler | `StructureState` (`state/storage-state.ts`), inventory lot, `extendedSystems.power` |
-| Engine mutation | none reset these at year rollover; `normalizeWater` only touches `WaterState` (`water-rights.ts:119`) |
-| Scheduler / Night caller | year rollover |
-| Persisted state | condition, `stormDamagePct`, `floodProtected`, `fuelGrade`, `fuelContaminationPct`, `outageDaysRemaining`/`gridUp` |
-| Observation | status rows |
-| Recovery action | repair/refuel |
-| Buyer / disposal gate | resale/outlet gates read same records |
-| Ledger / NAV | no silent reset |
-| Exact source symbol | `StructureState` |
-| Evidence class | source-verified |
+## Evidence (source-verified)
 
-Damaged output (spoiled lots, contaminated diesel) persists in lot state rather than being reset by the year boundary.
+- Structure `condition`, `resaleValueCents`, `stormDamagePct`,
+  `lastStormDamageEventId`, `infrastructureAssetId` persist.
+- Stored lots persist grade, moisture, `storageLossPct`, pest and heat stamps.
+- Fuel lot grade/contamination stamps and tank condition persist; cleanup does
+  not clear a contamination stamp.
+- Power `gridUp`, `outageDaysRemaining`, `generatorFuelL`, automation load persist.
+- Protected structures persist in `extendedSystems.protectedStructures` and
+  `state.structures`; greenhouse climate fault windows use absolute day
+  ordinals.
+- Year boundary: nothing clears condition, storm stamps, spoilage,
+  contamination, outage debt or protected-structure records in source.
+- No 730-day replay was executed.
+
+## Verdict
+
+Persistent in source; runtime carryover not re-probed.

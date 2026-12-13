@@ -1,66 +1,40 @@
-# Consequence audit — beef cow and calf
+# Beef cow-calf consequence audit
 
-Scope: the `beef_cow_calf` enterprise and only the shared systems that couple to it
-(reserves, disease, care, grazing/housing, sale gate, processing, disposal, ledger/NAV).
+**Overall verdict: Partially functional.** The source-verified chain from neglect/omission to persisted herd damage, sale refusal and ledger settlement exists and is wired through public tools. The gaps are in propagation fidelity (shared-water contact is not passed), observation of pre-death hunger tiers at herd detail, and two disposal-settlement defects, one of which was fixed since the prior audit.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | 1 (repeat 2, 3 not re-probed) |
-| Ruleset | standard |
-| Opening scenario | standard diversified farm |
-| Observability / detail | full / herd (individual gets a full beef table) |
-| Perturbation / difficulty / stance | baseline / standard / pragmatist |
-| Horizon | 365 days (730 for carry-over) |
-
-Runtime is **not re-probed**. No fixed-seed dispatcher probe was authorized for this
-audit. All reachability statements below are source-derived; they can prove an
-impossibility (e.g. a window outside the horizon) but cannot prove a dispatcher path
-succeeds at runtime.
+| Seed | `1` (repeat `2`, `3` for determinism claims) |
+| Ruleset | `standard` as requested; this repo now ships a single mode whose baseline is the former `realism_v1` physics (`docs/rulesets.md`, `README.md` §Rulesets) |
+| Opening scenario | `buildStartingState`: one layer herd `H-001` (60 head); no beef herd is seeded (`src/farmbench/engine/scenario.ts#LIVESTOCK`) |
+| Observability / detail | `full` / `herd` as requested; note `resolveRunConfig` resolves `individual` in the shipped single mode (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Perturbation | `baseline` |
+| Difficulty / stance | `standard` / `pragmatist` |
+| Horizon | 365 days (730 days for year-boundary carry-over) |
+| Runtime | **Not re-probed** in this re-run. All claims are source-verified or committed-artifact unless labelled otherwise. |
 
 ## Evidence classes
 
-- **source-verified** — read directly in current source, with `file:line`.
-- **committed-artifact** — taken from `lat.md/` design text, not rechecked in source.
-- **runtime-probed** — none in this audit.
-- **historical** — prior audit knowledge only.
+- **source-verified** - read from the current source at the cited symbol.
+- **committed-artifact** - read from committed docs/catalog (`lat.md/`, `animals.json`).
+- **historical** - an earlier `prompt_results/` report, used only as a lead.
+- **runtime-probed** - none in this re-run.
 
-## Overall verdict
+`survivorsAfterDays` is advisory and is never credited with a death or sale (`src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays`).
 
-**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional).
+## Technical support result
 
-- **Technical support: Partial.** The live herd tick, reserve/hunger/thirst, condition and
-  mortality settlement, disease introduction and quarantine, care-ledger penalties,
-  the authoritative sale gate, cull/grade pricing and the ledger are implemented and
-  wired. Several advertised consequences are advisory, opt-in, or only disclosed rather
-  than enforced (see findings).
-- **Economic result: Partial.** Cull value is condition-discounted
-  (`livestock-breeding.ts:108`) and welfare/procedure-adjusted at every outlet
-  (`livestock-sale-gate.ts:428`), and livestock is scored at a 0.85 forced-sale haircut
-  (`scoring.ts:798`). But no beef herd is seeded at opening (`scenario.ts:228-242`), so the
-  enterprise must be bought before any consequence is reachable, and the disposal
-  compounding seam does not match its documented opt-in contract.
+Supported. `buy_livestock` creates a persisted beef herd with a generated `herd.id`, starter reserves and a purchase movement (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`); `advanceHerdForTick` runs feed/water sufficiency, condition drift, disease, dystocia, mortality and settlement every phase, with the Night-only branches doing the heavy work (`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`). Every live and product outlet I traced funnels through `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`).
 
-## Enhancement pass
+## Economic result
 
-Re-verified all 3 findings against current source: 3 confirmed, 0 corrected, 0 invalidated,
-2 new (NEW-01, NEW-02, both in the shared disposal-compounding settlement). The verdict is
-unchanged. F-01's fix is shared with `02-feedlot-cattle` and `03-dairy-cow-and-milk` F-01;
-there is one canonical owner of that fix (`finance/lifecycle-night.ts`), not three.
+Not verifiable from source alone. Beef feed cost is 12 kg/head/day against a 150,000-cent purchase price and a state-derived cull value; whether a season is profitable depends on pasture share, weight gain and sale timing that require a runtime run. No runtime claim is made.
 
 ## Coverage caveats
 
-- Opening `LIVESTOCK` contains only layer `H-001`; a beef herd must be bought via
-  `buy_livestock` and its generated `herd.id` read from state. No generated ids are
-  invented here.
-- `survivorsAfterDays` (`calibrated-livestock.ts`) is advisory and is **never** credited
-  with a death or sale.
-- The full feedlot/dairy-specific handlers are out of scope except as coupling paths.
-
-## Files
-
-- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
-- `causal-chain-matrix.md`
-- `findings-and-fixes.md`
-- `verification.md`
+- Only `lat.md/*.md` (excluding `tests/` and `.cache/`), root `README.md` and `CHANGELOG.md` were used as design evidence; `plans/` and `deferred/` were not used as current truth.
+- `prompt_results/` prior text was read only as a historical lead.
+- Some catalog weights for beef are `estimate`/`low` confidence (`src/farmbench/catalog/data/animals/animals.json`), so magnitudes are provisional by the project's own admission.
+- No tests, lint, typecheck, `lat check` or providers were run.

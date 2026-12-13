@@ -1,40 +1,36 @@
-# White mould (`white_mould`) entity-readiness audit
+# white_mould entity audit
 
-- **Entity:** `white_mould` disease (soybean), profile at `src/farmbench/engine/pests.ts:392`.
-- **Profile values (source-verified):** 5/28 °C band, 380 degree-days, 16 h leaf-wetness, 2,800¢/acre control, 0.55 efficacy, 0.22 max loss, susceptible stages `flowering`,`grain_fill`.
-- **Fixed evidence setup:** seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days. **Runtime behaviour: not re-probed** (source-only audit; no dispatcher probe authorised).
-- **Docs read:** non-test `lat.md/*.md` (notably `precision-agronomy.md`), `README.md`, `CHANGELOG.md`.
+Entity: `white_mould` (`src/farmbench/engine/pests.ts:392-406`) - soybean white mould, disease, host soybean, 5/28 °C, 380 degree-days, leaf-wetness threshold 16 h, action 0.2, 2,800 c/acre control, 0.55 efficacy, 0.22 max loss, susceptible stages flowering/grain_fill.
 
-## Overall verdict: **Partially functional**
+## Fixed evidence setup
 
-(original verdict -> enhanced verdict: **Partially functional -> Partially
-functional**)
+- Seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm" (soybean block), horizon 365 days.
+- Evidence classes: source-verified, committed-artifact, historical, runtime-probed (none).
+- Runtime behaviour **not re-probed**: no dispatcher probe, no app/provider, no test suite. See `verification.md`.
 
-**Enhancement pass:** 5 confirmed, 2 corrected, 0 invalidated, 0 new findings.
-WM-3's mechanism (the persisted id is retained from any earlier Night, not only
-the last) and WM-4's location (`pestEconomics` is stored on the harvested lot,
-not in `harvestReport`) were corrected. All claims re-derived from current
-source; runtime was not re-probed (fixed setup: seed 42, current ruleset,
-"standard diversified farm", 365 days).
+## Overall verdict
 
-The wetness/degree-day infection pressure is computed from real weather (`crop-zones.ts` → `diseaseInfectionPressure`) and reaches persisted stand quality and the harvested soybean lot. But the white-mould loop is not fully exposed/observable: soybean has **no crop-bound fungicide window** (no `CROP_SPRAY_WINDOWS` entry, so no deadline alert), the `scout_field` pressure channel is a generic seeded figure rather than the persisted infection pressure that settles the loss, and the harvest-stage profile gate can drop `white_mould` at maturity.
+**Partially functional.**
 
-## Results separated
+- **Technical support: Partially functional.** Profile, weather-driven infection pressure, persisted stand telemetry, harvest disease factor, quality-path loss, same-mode resistance, threshold alert and spray gates are source-verified live. Defects: no soybean fungicide window (Medium); the agent-visible scouting pressure is a generic seeded scalar rather than white-mould infection pressure, and the persisted infection pressure is last-tick (zeroed at mature stage), so harvest disease settlement can vanish (Medium); harvest profile resolution can fall back to the 0.25 default instead of white mould's 0.22 (Medium). Low: pest economics metadata is not a settlement input, advisory helpers, profile cost, alert value/guild.
+- **Economic result: Not established.** No fixed-seed season was run. At full infection pressure the disease band (0.22) can cost more than the 2,800 c/acre-labeled spray, but wetness and stage decide whether pressure is ever that high, and the harvest-settlement gaps make the realized number unreliable. One seed cannot establish profitability.
 
-- **Technical support:** Partial. Pressure model, live quality path, resistance, beneficial/wildlife interaction and settlement factor exist; observation and profile-selection gaps remain (see findings WM-1..WM-7).
-- **Economic viability:** **Not verifiable.** No fixed-seed 365-day run was executed; the 2,800¢/acre figure is an advisory profile cost, not a charge the ledger posts (the spray charges actual product cost). Generic reference profitability does not establish entity profitability.
+## Documents
 
-## Files
-
-- [stage-01-02-identity-and-pressure.md](stage-01-02-identity-and-pressure.md) — stages 1–2 (identity/profile, pressure & infection model).
-- [stage-03-04-advisory-vs-live-settlement.md](stage-03-04-advisory-vs-live-settlement.md) — stages 3–4 (advisory-only trap, live settlement path).
-- [stage-05-08-economics-treatment-resistance-beneficials.md](stage-05-08-economics-treatment-resistance-beneficials.md) — stages 5–8 (economic threshold/treatment, crop loss & quality, resistance, beneficial/wildlife).
-- [stage-09-11-observation-failure-profit.md](stage-09-11-observation-failure-profit.md) — stages 9–11 (observation/alerts, failure/recovery, profit/invariants/repeatability).
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios.
-- [verification.md](verification.md) — what was verified, queries used, evidence-class summary, fixed setup.
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-pressure-infection.md](stage-02-pressure-infection.md)
+- [stage-03-advisory-only-trap.md](stage-03-advisory-only-trap.md)
+- [stage-04-live-settlement.md](stage-04-live-settlement.md)
+- [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md)
+- [stage-06-crop-loss-quality.md](stage-06-crop-loss-quality.md)
+- [stage-07-resistance.md](stage-07-resistance.md)
+- [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md)
+- [stage-09-observation-alerts.md](stage-09-observation-alerts.md)
+- [stage-10-failure-recovery.md](stage-10-failure-recovery.md)
+- [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
 ## Finding counts
 
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 3 | 4 |
+Critical 0 | High 0 | Medium 3 | Low 5

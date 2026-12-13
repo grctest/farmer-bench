@@ -1,19 +1,15 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-**Verdict: Pass (source-derived); runtime not re-probed.**
+A second season terminates without harness faults; guard paths fail safely and
+support cost is separate from economic viability.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | A second season of the same water tools |
-| Handler | All water entries are optional/augmentation-safe (`WaterOpsState` optional, `water-operations.ts:104-115`) |
-| Engine mutation | none that traps the harness |
-| Scheduler / Night caller | `advanceWaterOpsNight` returns state unchanged when no arms are due (`:427`); `advanceSensorDriftNight` returns unchanged when not Night (`sensor-irrigation.ts:100`) |
-| Persisted state | optional seams default to empty (`waterOpsFor`, `:149`) |
-| Observation | n/a |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | guard paths return typed codes (`INSUFFICIENT_FUNDS`, `ALREADY_CONTAINED`, `UNKNOWN_FIELD`) without mutation |
-| Exact source symbol | `waterOpsFor`, `advanceWaterOpsNight` |
-| Evidence class | source-derived (committed-artifact + source) |
+## Assessment
 
-Guard paths fail safely: e.g. `armFrostProtection` rejects duplicate same-night arms (`ALREADY_CONTAINED`, `:364`) and caps at 4 (`:366`); `installTroughHeater` caps at 16 (`:504`). Support cost is kept separate from economic viability because the seam is opt-in and inert when absent. No harness fault was identified; the actual two-season termination is not runtime-verified.
+- **Termination:** bounded irrigation/zone fan-out and Night passes; no unbounded loop found.
+- **Fail safely:** missing right/well/pump, expired right, insufficient cash and frozen ground return codes without partial writes (except the Night burst bill, F3).
+- **Second season:** winterisation renews per year; burst stamps clear on repair; rights expire and must be renewed.
+- **Economical:** no run executed. Pivot capital 12M cents, service 6,000c, winterisation 6,000c vs burst 65,000c is an explicit asymmetric trade-off (`lat.md/land-water.md`), but actual returns are not measured.
+
+## Verdict
+
+Repeatable in source structure; economic viability not verifiable without a run.

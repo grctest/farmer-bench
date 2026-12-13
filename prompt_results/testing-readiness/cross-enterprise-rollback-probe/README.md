@@ -1,63 +1,35 @@
-# Cross-enterprise partial-settlement rollback probe
+# Cross-enterprise partial-settlement probe
 
-Failure-injection audit of batch transactional rollback in the FarmBench dispatcher:
-a batch that mints an output in one enterprise and then fails before the dependent
-enterprise consumes it must compensating-undo completely.
+Failure-injection audit: a batch mints an output in one enterprise and fails before a dependent enterprise consumes and settles it. A clean compensating undo (balanced ledger, no stranded lot/cash/work order) is a success; a half-settled batch is a finding.
 
-## Verdict
+This is not a production strategy. **Runtime not re-probed**: no batch was executed and no failure was injected at runtime; every claim is source-verified. Fixed setup for a future probe: seed `1`, current ruleset.
 
-**Fully functional.** Original verdict -> enhanced verdict: **Fully functional -> Fully functional** (re-verified, unchanged). The batch snapshot/restore in
-`src/farmbench/runner/session-snapshot.ts` captures every mutable seam required by the
-probe (run identity, round counters, reflection tracker, idempotency map, transcript
-length, deep-cloned grid store, durable store checkpoint) and restores them together on
-the first failed call in `src/farmbench/runner/dispatcher.ts#invokeBatch`.
+## Overall verdict
 
-## Technical result
+**Rollback is strong for farm state and the store, with one real evidence leak.**
 
-- Mint-then-fail is real: a successful call earlier in the batch commits state and
-  idempotency entries before the failing call.
-- On failure `restoreSessionMutable` reverts memory, truncates the durable rows written
-  after the checkpoint via `RunStore.truncateRunAfter`, clears the roll-up cache, and
-  resets `snapshotCache`, so the next `snapshotCached` recomputes NAV and the state hash
-  from the restored state.
-- Earlier successful envelopes are rewritten to `ok:false`, `code:VALIDATION_ERROR`
-  with `reason: 'ROLLED_BACK'` and `rolledBack: true`.
-- Two seams are deliberately **not** reverted: guard `failureCounts`/`lockedCalls` are
-  monotonic, and one round is charged after restore. Both are documented intent, not
-  defects.
+- `invokeBatch` snapshots the mutable session seams, runs calls sequentially, and on the first failure calls `restoreSessionMutable` (`src/farmbench/runner/dispatcher.ts:1675-1761`).
+- Restored: run state reference, transcript length, idempotency map, round counters, reflection flags/tracker, bait/reflection bookkeeping, grid store (deep-cloned entries), tool-name cache, persisted transcript length, and the SQLite checkpoint (day log, snapshot, transcript rows after it are deleted and watermarks reset) (`src/farmbench/runner/session-snapshot.ts:11-160`).
+- Leak: `session.harnessErrors` is a mutable array appended during a failed call and **not** captured or restored (`dispatcher.ts:299, 999-1005, 1475-1499`; `session-snapshot.ts:11-35, 101-160`). It is part of the scored attempt fields and can set `failureClass: 'harness_error'` (`src/farmbench/season/manifests.ts:30-69`; `src/farmbench/runner/failure-classification.ts:38-50`), so a fully rolled-back batch still changes the attempt's content hash and classification.
+- Secondary: normalized ledger/event rows from the failed batch are intentionally retained after rollback (`src/farmbench/persistence/run-store.ts:1102-1123`, `lat.md/persistence.md:17`), and `gridWorld.lastStats` is not restored (`src/farmbench/engine/spatial/grid-tick.ts:301-318, 1358-1359`).
 
-## Economic result
+Severity counts: Critical 0 / High 0 / Medium 1 / Low 3.
 
-NAV is not carried independently: `assembleNav` derives it from the restored state, and
-`snapshotCached` re-derives it because the cache is nulled on restore
-(`src/farmbench/runner/dispatcher.ts:644-669`). A rolled-back batch therefore returns
-the pre-batch NAV. No cash is minted or stranded by the rollback path itself; the only
-cost is the consumed round.
+## Documents per failure point
 
-## Evidence setup
-
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm",
-horizon 365 days. Runtime **not re-probed**; findings are source-verified.
-
-## Stages
-
-- [stage-mint-observed.md](stage-mint-observed.md)
-- [stage-atomic-undo.md](stage-atomic-undo.md)
-- [stage-no-stranded-output.md](stage-no-stranded-output.md)
-- [stage-guaranteed-retry.md](stage-guaranteed-retry.md)
-- [stage-nav-unchanged.md](stage-nav-unchanged.md)
+- [stage-mint-observed.md](stage-mint-observed.md) - the first handler really mints before the failure
+- [stage-atomic-undo.md](stage-atomic-undo.md) - state, ledger, transcript, idempotency, grid
+- [stage-no-stranded-output.md](stage-no-stranded-output.md) - no unbacked lot, dangling work order or half payable
+- [stage-guaranteed-retry.md](stage-guaranteed-retry.md) - retry with a fresh key
+- [stage-nav-unchanged.md](stage-nav-unchanged.md) - NAV and canonical hash unchanged
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
-## Findings
+## Design references
 
-None. See [findings-and-fixes.md](findings-and-fixes.md) for the ranked (empty) list and
-the deliberate non-rollback seams recorded as observations.
-
-## Enhancement pass
-
-Re-derived the rollback path against current source (`dispatcher.ts#invokeBatch`,
-`session-snapshot.ts#snapshotSessionMutable/#restoreSessionMutable`,
-`run-store.ts#truncateRunAfterImpl`, `snapshot-storage.ts#persistLedgerAndEvents`).
-Counts: confirmed 3 (the three observations), corrected 0, invalidated 0, new 0. All
-five probe points remain satisfied by source; runtime not re-probed.
+- `lat.md/runner-internals.md#Concurrency and commit helpers`
+- `lat.md/state-seams.md`
+- `lat.md/invariants.md#Invariant hub`
+- `lat.md/finance.md#Ledger`
+- `lat.md/validity.md`
+- `lat.md/provenance-integrity.md#Canonical hashing`

@@ -2,50 +2,38 @@
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+Source-only audit of `/workspace/farmer-bench` under the re-run rules: no tests, no check chain, no live provider, no runtime probe, no writes outside this target folder.
 
-- `src/farmbench/engine/contractor-capacity.ts`: `BASE_RATE_CENTS.trucking = 900`, `PEAK_WEEK.trucking = 31`, `BASE_POOL_CREW_DAYS.trucking = 50`, 3-week spread, 25% cancellation.
-- `src/farmbench/tools/registry/machinery/hire-contractor.ts`: recorded-only set (618, 641), enabling tool (684), contractor haul branch (785), single ledger posting (~1085).
+Recorded setup for a future authorised probe (not executed): seed `42`, ruleset `realism_v1`, default standard-difficulty opening (`createRun`, standard diversified farm), horizon 365 days.
 
-## Not verified
+## Evidence classes
 
-- Runtime dispatch and reputation deltas.
-- Any economic outcome (no probe).
+- **source-verified** - all verdicts and findings.
+- **committed-artifact** - not used as authority; prior contents of this folder were replaced.
+- **runtime-probed** - none; runtime behavior is **not re-probed**.
+- **historical** - prior claims were re-derived. The prompt's inherited `dist-fuel` caveat was checked only at the formula level: `truckLoadsForBushels` derives loads from bushels/capacity (`src/farmbench/engine/elevator.ts:91-99`) and `freightCostCents` charges `distanceKm * loads * centsPerKm` (`elevator.ts:102-115`). That is full one-way distance per load by construction; whether that is a double-charge depends on the intended round-trip model, which I cannot settle source-only. It is recorded as an open question, not a finding.
 
-## Enhancement pass
+## Sources read
 
-Re-verified against the current tree, source-only (no dispatcher probe; runtime not re-probed).
+- `lat.md/`: `machinery-labor.md`, `scheduler.md`, `simulation.md`, `marketing-channels.md`, `crop-operations.md`, `compliance-trade.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `architecture.md`.
+- `src/farmbench/engine/`: `contractor-capacity.ts`, `commercial-helpers.ts`, `coop-system.ts`, `labor-system.ts`, `reputation.ts`, `observe-views.ts`, `observe-alerts.ts`, `observe.ts`, `scoring.ts`, `scheduler/index.ts`, `task-assignments.ts`, `crop-haul.ts`, `crop-quality.ts`, `elevator.ts`, `state/invariants-extra.ts`, `state/record-state.ts`.
+- `src/farmbench/tools/`: `registry/machinery.ts`, `registry/machinery/hire-contractor.ts`, `registry/logistics.ts`, `registry/foundation.ts`, `registry.ts`, `input-schema-fallbacks.ts`.
+- `src/farmbench/runner/dispatcher.ts`.
 
-Re-verified (source-verified):
-- `src/farmbench/engine/contractor-capacity.ts:66,79,86,95,102` - `BASE_RATE_CENTS.trucking = 900`, `PEAK_WEEK.trucking = 31`, 3-week spread, `BASE_POOL_CREW_DAYS.trucking = 50`, 25% cancellation; `src/farmbench/engine/commercial-helpers.ts:13,24-28` - 2.5x cap = 2,250c/acre.
-- `src/farmbench/tools/registry/machinery/hire-contractor.ts:60-64,618,641,684` - trucking is in `RECORDED_ONLY_CONTRACTOR_SERVICES`, the booking is `effectKind: 'recorded_only'`, and the response names `nextEnablingTool: 'haul_load'`.
-- `src/farmbench/engine/coop-system.ts:821-826,1218-1247` - a recorded-only booking returns without a field effect and still posts its locked cost once.
-- `src/farmbench/engine/crop-haul.ts:360-405` and `src/farmbench/tools/registry/logistics.ts:717,1092` - the real delivery path gates payload, GVW and spring-frost axle limits.
-- `src/farmbench/engine/coop-system.ts:578-636,1248-1275` - 25% forfeiture/-3 standing on cancellation, +2 on honour.
+`lat search` returned no results; direct reads and `grep` were used.
 
-Corrected:
-- "9-week scan" -> eight-week booking horizon and scans (`contractor-capacity.ts:415`, `hire-contractor.ts:493-528`).
-- "standing adjusts capacity" -> standing also shifts the rate (`contractor-capacity.ts:381-400`).
-- "one distance basis per booking" -> the distance basis is echoed only on the immediate haul response, not on a booked window (`hire-contractor.ts:1166-1174`).
+## Arithmetic spot checks
 
-Not re-derived: the prompt's dist-fuel caveat (full one-way distance per load; two trucks double-charge) lives on the road-haul fuel path (`src/farmbench/engine/machinery-system.ts:800-835`, `src/farmbench/engine/elevator.ts:105-118`), outside this recorded-only hire; it keeps its original evidence class and was not runtime-probed. The haul freight formula is `distanceKm * loads * centsPerKm` per order with already-charged distance subtracted, so a source-only double-charge was not reproduced.
+- Ceiling: `900 * 2.5 = 2250` c/acre.
+- Pool band: `round(50 * 0.85) = 43` to `round(50 * 1.15) = 58` crew-days.
+- Standing: 0 -> 0.8, 50 -> 1.0, 100 -> 1.2.
+- Hint/physical example: 5 free crew-days advertised as 6 at score 100.
 
-Queries used: `grep CONTRACTOR_SERVICES|hireContractorToolEntry|getContractorMarketToolEntry`, `grep nextWeekWithCapacity`, `grep nine-week|9-week|eight-week|8-week`, `grep HaulLoadGate`, `grep freightCostCents|distanceKm \*`, `grep distanceChargeCount|distanceKmBasis`; reads of `contractor-capacity.ts`, `hire-contractor.ts`, `coop-system.ts`, `crop-haul.ts`, `elevator.ts`, `machinery-system.ts`, `logistics.ts`, `lat.md/machinery-labor.md`.
+## Environment limitations
 
-Evidence classes: 10 source-verified, 0 committed-artifact, 0 runtime-probed, 0 historical. Runtime not re-probed.
+None. No EIO error occurred.
 
-### NEW-01 (Low, source-verified) - the trucking response names a haul that never moved grain
+## What this audit does not establish
 
-- File/symbol: `src/farmbench/tools/registry/machinery/hire-contractor.ts:785-829` (lot/bushel validation) and `:1166-1174` (echoed `hauledLotId`, `hauledBushels`, `dest`, `distanceKmBasis`, `distanceChargeCount`).
-- Why: trucking matches no field-effect branch, so `next` remains `state`; inventory is never debited, yet the response fields are named as past-tense outcomes. An agent that reads `hauledBushels` can believe delivery happened and skip `haul_load`.
-- Fix: rename to `referencedLotId`/`referencedBushels` (or add `grainMoved: false`), and keep `nextEnablingTool: 'haul_load'` on the same object.
-- Positive regression: hire trucking for a 1,000 bu lot -> response says `grainMoved: false`, inventory unchanged; a following `haul_load` debits the lot.
-- Negative regression: no path can return `grainMoved: true` without an inventory debit.
-
-### NEW-02 (Low, source-verified) - contractor standing shifts the quoted rate, not only capacity
-
-- File/symbol: `src/farmbench/engine/contractor-capacity.ts#bookContractor` (`:381-400`), `#reputationAdjustedContractorCapacityPct` (`:499-514`); intent `lat.md/machinery-labor.md:81`.
-- Why: the reputation-adjusted remaining share is the rate input, so score 0 pays more and score 100 less for the same physical week; the physical cap at `:385-395` bounds headcount only.
-- Fix: price from the physical `quote.remainingCapacityPct`; use the adjusted figure only for `availableCrewDays` (shared with custom-spraying and custom-tillage - fix once).
-- Positive regression: score 0/50/100 on one week -> identical `rateCents`, different available crew-days (0.8/1.0/1.2 of physical, capped).
-- Negative regression: score 100 cannot book more crew-days than the physical pool and score 0 is not charged above the published quote.
+- Runtime success.
+- Whether buying truck crew capacity alone is economically useful; the real move is a separate delivery path with its own freight.

@@ -1,51 +1,41 @@
-# Stage 04 — Settings and calibration
+# Stage 4 - Settings and calibration
 
-## Stage question
+Verdict: **Partially functional** (SP-05, RTK overlap).
 
-Does an overdue sprayer (180-day interval) cause over-application and overlap waste posted to crop_protection plus a `SPRAYER_UNCALIBRATED` drift notice, does `calibrate_equipment` reset the clock, and does `applyCalibrationConsequences` reach real chemical and crop state rather than a dead string?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `calibrate_equipment` with `sprayer` kind |
-| Reachable | Pass | source-verified | Sprayer machine → `['sprayer','tyres']` |
-| Executed | Pass | source-verified | Stamp written; consequence runs at Night |
-| Effective | Pass | source-verified | Cash waste posted to `crop_protection`; effectData stamped |
-| Observable & recoverable | Pass | source-verified | `SPRAYER_UNCALIBRATED` maps to `calibrate_equipment` |
-| Settled & durable | Pass | source-verified | Stamp and order effect persisted |
-| Repeatable & economical | Pass | source-verified | 180-day clock re-arms |
+A calibrated sprayer has a current 180-day stamp; an overdue unit must cause
+`sprayerOverapplyPct` over-application and `overlapWastePct` waste posted to `crop_protection` plus
+a `SPRAYER_UNCALIBRATED` drift notice; `calibrate_equipment` resets the clock;
+`applyCalibrationConsequences` runs at Night and reaches real chemical/crop state; the notice is
+not a dead string.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Sprayer interval 180 | `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` (`:84-99`) | source-verified | Confirmed |
-| Kinds | `calibration.ts#CALIBRATION_KINDS` (`:47-60`) | source-verified | sprayer, tyres |
-| Applicable | `src/farmbench/tools/registry/machinery-logistics.ts:92-105` | source-verified | `sprayer: ['sprayer','tyres']` |
-| Stamp reset | `machinery-logistics.ts:271-303` | source-verified | Confirmed |
-| Overdue predicate | `calibration.ts#calibrationOverdue` (`:304-333`) | source-verified | Missing = never calibrated |
-| Over-apply share | `calibration.ts#sprayerOverapplyPct` (`:340-343`) | source-verified | 15% |
-| Overlap waste | `calibration.ts#overlapWastePct` (`:359-362`) | source-verified | 7.5% without RTK |
-| Consequence | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (`:1166-1263`) | source-verified | Posts `crop_protection` debit / cash credit |
-| Notice | `machinery-system.ts:1253-1262` | source-verified | `SPRAYER_UNCALIBRATED` |
-| Notice enabling tool | `src/farmbench/engine/observe-alerts.ts:3276` | source-verified | `calibrate_equipment` |
-| Night caller | `machinery-system.ts:668` | source-verified | Runs every Night |
-| Effect stamp | `machinery-system.ts:1413-1425` | source-verified | `overapplyPct`/`overlapPct` on `spray_field` effect |
+| Claim | Evidence | Class |
+|---|---|---|
+| Sprayer interval 180 days | `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` (84-100), `sprayer: 180` | source-verified |
+| Sprayer is a sprayer routine | `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` (60-105), `sprayer: ['sprayer','tyres']` | source-verified |
+| Clock resets | `calibrate_equipment` (115-300); `calibrationOverdue` (`calibration.ts` 173-190) | source-verified |
+| Over-application pct | `calibration.ts#sprayerOverapplyPct` (340-343) | source-verified |
+| Overlap waste pct | `#overlapWastePct` (359-362) | source-verified |
+| Night consequence posts crop_protection waste | `machinery-system.ts#applyCalibrationConsequences` (1281-1330): `crop_protection` debit / `cash` credit | source-verified |
+| `SPRAYER_UNCALIBRATED` notice has a caller | same 1332-1340 | source-verified |
+| Efficacy stamp persisted on the order | 1493-1512 (`effectData` stamp with overapply/overlap) | source-verified |
+| RTK installed option read | 1286-1289 (`guidance_rtk_kit`) | source-verified |
 
-## Full trace
+## Finding SP-05 (Medium, retained RTK-OVERLAP)
 
-- Tool: `calibrate_equipment`.
-- Handler: applicability, lay-up/freeze gate, worker hours, stamp.
-- Engine: Night `applyCalibrationConsequences` computes extra litres, unit value, posts waste, adds notice, stamps efficacy.
-- Scheduler: active/completed spray order with `lastProgressTick`.
-- Observation: notice + status `calibrationDays`.
-- Ledger / NAV: `crop_protection` expense and cash credit; chemical product value.
-- Invariants: stamp/effect persisted.
+`overlapWastePct(!rtkInstalled)` returns 0 whenever the `guidance_rtk_kit` option is installed,
+even when the sprayer is overdue, and the overlap term only exists in the overdue branch. There is
+no overlap waste derived from actual pass geometry; a sprayer without RTK but with a current
+calibration gets no overlap debit. Fix: derive overlap from the persisted guidance configuration
+and pass geometry (or document that RTK fully eliminates it).
 
-## Source-verified specifics and gaps
+Positive regression: an overdue sprayer without RTK posts over-application + overlap waste.
+Negative regression: a calibrated sprayer with RTK posts none.
 
-- The waste is real money, not a notice: `extraL = hours × areaRateAcH × rateLPerAcre × (error + overlap)`, priced at the product unit value.
-- An RTK kit removes the overlap share (`guidance_rtk_kit` check at `machinery-system.ts:1214-1217`).
-- A never-calibrated sprayer is overdue by construction.
-- No runtime probe.
+## Notes
+
+The uncalibrated drift notice is live and paired with a real cash posting, not a notice-only
+string; the earlier notice-only claim is resolved in current source.

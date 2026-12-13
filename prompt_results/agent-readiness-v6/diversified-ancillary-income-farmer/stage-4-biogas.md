@@ -1,29 +1,27 @@
-# Stage 4 — Biogas
+# Stage 4 - Biogas
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
 Tools: `build_digester`, `settle_biogas_revenue`, `apply_digestate`.
+Engine: `#buildDigester` (1078-1211), `#settleBiogasRevenue` (1214-1341),
+`#applyDigestate` (1513-1622), `src/farmbench/engine/soil.ts#applyNutrients`.
 
 ## Evidence matrix
 
-| Gate | Source symbol | Evidence class | Result |
-| --- | --- | --- | --- |
-| Build handler | `src/farmbench/engine/diversified-enterprises.ts#buildDigester` (line 969) | source-verified | Herd-size gate, capital, structure, NAV. |
-| Revenue | `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` (line 1094) | source-verified | Annual settlement; digestate handling cost. |
-| Handling cost | `DIGESTATE_HANDLING_COST_CENTS_PER_KG` (line 294), used at 1113 | source-verified | Priced cost, not free nutrient. |
-| Digestate application | `src/farmbench/engine/diversified-enterprises.ts#applyDigestate` (line 1219) → `src/farmbench/engine/soil.ts#applyNutrients` | source-verified | Nutrient return through the shared soil ledger. |
-| Registration | `diversificationToolEntries` (orders 133-135) | source-verified | One entry each. |
-| Night caller | finance/systems | source-verified | Annual settlement is a manual tool keyed per year; no separate live Night caller duplicates it. |
+| Gate | Result | Detail | Source symbol | Evidence |
+| --- | --- | --- | --- | --- |
+| Exposed | Pass | one entry each in `diversification.ts` | `diversification.ts:330-410` | source-verified |
+| Reachable | Pass | herd gate `DIGESTER_MIN_HEAD = 100` (`SCALE_NOT_MET` with head, nav delta and `buy_livestock`); one digester only (`ALREADY_BUILT`); power must be available (`PRECONDITION_FAILED` with enabling tools); cash gate | `diversified-enterprises.ts:262,1082-1121` | source-verified |
+| Executed | Pass | capital posted `equipment`/`cash`; decommission booked `losses`/`accounts_payable`; both once-keyed; structure appended with 60% resale; replay refuses | `diversified-enterprises.ts:1133-1195` | source-verified |
+| Effective | Pass | annual biogas settlement is flat contracted revenue (published `BIOGAS_REVENUE_IS_FLAT`) posted cash/other-income; digestate valued to inventory and its handling cost posted; once per digester-year by ledger key and stamp | `diversified-enterprises.ts:1213-1341` | source-verified |
+| Effective | Pass | digestate application consumes the lot, posts the fertilizer/inventory transfer, adds soil nitrogen via `applyNutrients` and residue; once per field-day; refuses an energy field | `diversified-enterprises.ts:1528-1598` | source-verified |
+| No Night caller | Pass (design) | `settle_biogas_revenue` is a manual annual tool; `get_enterprise_status` names it (`enablingTool`) and the digestate lot. No Night system settles biogas | `diversification.ts:505-560` | source-verified |
+| Recoverable | Pass | every refusal returns before mutation and names a head/cash/power shortfall | `diversified-enterprises.ts:1083-1121` | source-verified |
+| Observable | Pass | digester status publishes head, gate, revenue, liability, digestate lots and enabling tool | `diversification.ts:505-560` | source-verified |
+| Durable | Pass | digester record is invariant-bounded by `assertDiversifiedState` | `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState` | source-verified |
 
-## Trace
+## Notes
 
-- Exposed: one entry per action.
-- Reachable: digester requires eligible herd size; application requires stored digestate.
-- Executed: build posts capital and a decommission liability; settle posts revenue net of handling cost.
-- Effective: digestate raises soil nutrients through `applyNutrients` (same ledger as manure), so no duplicate nutrient credit.
-- Observable: herd gate and idempotency codes in `settleBiogasRevenue`.
-- Settled: annual key prevents repeat revenue; decommission liability carried in state.
-
-## Verdict
-
-**Fully functional (source-supported).** Build, revenue and digestate application are state-wired with a priced handling cost. Runtime not re-probed.
+- Revenue is a flat contract amount, not a per-head tariff; feedstock scales only the digestate coproduct. That is a deliberate, published product decision.
+- Nothing was executed.

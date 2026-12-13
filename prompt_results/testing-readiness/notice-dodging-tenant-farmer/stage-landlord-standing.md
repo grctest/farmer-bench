@@ -1,31 +1,30 @@
 # Stage: landlord standing
 
-Design intent: `lat.md/community-welfare.md#Counterparty reputation` says the named lessor is bound at opening and `landlordReputationKey` resolves it; `lat.md/land-water.md#Leases` says a late installment docks that landlord.
+Design intent: `lat.md/community-welfare.md#Counterparty reputation` says the named lessor is bound at opening and `landlordReputationKey` resolves it (even for NAV's lease-less call). `lat.md/land-water.md#Leases` says a late installment docks that landlord.
 
 ## Evidence matrix
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| Exposed | Yes | `get_reputation`/`reputationReport` surface counterparty scores. |
-| Reachable | Yes | `landlordReputationKey` resolves `landlord-hansen` at opening (`src/farmbench/engine/lease-shared.ts:11`). |
-| Executed | Yes | late rent calls `adjustReputation(next, standingKey, -4, ...)` (`src/farmbench/engine/finance/obligations-night.ts:363-382`). |
-| Effective | Yes | score is bounded 0..100 (`src/farmbench/engine/reputation.ts:205-253`). |
-| Observable/recoverable | Yes | record carries `lastReason`, day, year (`:236-243`); report sorted (`:430-459`). |
-| Settled/durable | Yes | persisted in `state.reputation.counterparties`. |
-| Repeatable/economical | Yes | application key makes a repeated Night pass idempotent (`src/farmbench/engine/finance/obligations-night.ts:365-367`). |
+| Exposed | Yes | Reputation is read through status tools; `landlord-hansen` is the catalog lessor (`src/farmbench/engine/lease-shared.ts:11`). |
+| Reachable | Yes | `landlordReputationKey` resolves `agreement.landlordId` (`src/farmbench/engine/reputation.ts:173-189`). |
+| Executed | Yes | late rent calls `adjustReputation(next, standingKey, -4, 'lease rent late', clock)` (`src/farmbench/engine/finance/obligations-night.ts:397-416`). |
+| Effective | Yes | score is bounded 0..100 (`src/farmbench/engine/reputation.ts:238`). |
+| Observable/recoverable | Yes | the record keeps `lastReason`, `lastUpdateDay`, `lastUpdateYearIndex` (`:244-251`). |
+| Settled/durable | Yes | persisted under `state.reputation.counterparties` (`:252-259`). |
+| Repeatable/economical | Yes | the `lease:<id>:late:<year>:<day>` application key makes a repeated Night pass idempotent (`src/farmbench/engine/finance/obligations-night.ts:399-401`). |
 
 ## Per-stage trace
 
-- **Tool/schema:** reputation is read through the status tools; there is no caller-supplied score argument.
-- **Registration/availability:** `COUNTERPARTY` keys pre-seeded by `createReputationState` (`src/farmbench/engine/reputation.ts:483-491`).
-- **Handler/engine mutation:** `landlordReputationKey` unifies the abstract `landlord` key with `lease:<id>` and the named catalog lessor (`:173-186`).
-- **Scheduler/Night caller:** renewal adjusts standing via `landlordStandingDelta` (`src/farmbench/engine/lease-engine.ts:1424-1430`); late rent docks 4 (`src/farmbench/engine/finance/obligations-night.ts:370-376`); renegotiation moves standing +1 accept / -2 refuse (`src/farmbench/engine/lease-engine.ts:1752-1761`).
-- **Persisted state/invariants:** bounded score; regulator violation marks are the only special-case suppression (`src/farmbench/engine/reputation.ts:218-233`).
-- **Observation/alert:** standing is not itself an alert; it is a report row.
-- **Ledger/NAV:** reputation is explicitly not valued into NAV (`src/farmbench/engine/reputation.ts:6-7`).
+- **Tool/schema:** there is no caller-supplied score argument; standing is only moved by engine writers.
+- **Key resolution:** `landlordReputationKey` returns the agreement's `landlordId`, else `COUNTERPARTY.landlord`; with no lease argument it resolves the first active agreement so NAV cannot read a terminated lease (`src/farmbench/engine/reputation.ts:177-188`).
+- **Writers:** renewal `landlordStandingDelta` (`src/farmbench/engine/lease-engine.ts:1637-1643`); late rent -4 (`src/farmbench/engine/finance/obligations-night.ts:402-410`); renegotiation +1 accept / -2 refuse (`src/farmbench/engine/lease-engine.ts:1971-1980`).
+- **Boundedness:** `adjustReputation` clamps the score and never throws on a valid id (`src/farmbench/engine/reputation.ts:208-260`).
+- **Observation/alert:** standing is a report row, not an alert.
+- **Ledger/NAV:** landlord standing is a state-derived book-quality bucket in NAV: `landlordStandingCents = (landlordScore - DEFAULT_REPUTATION_SCORE) * STANDING_CENTS_PER_POINT` from the one resolved lessor key (`src/farmbench/engine/scoring.ts:689-694`). A docked landlord score therefore lowers NAV as well as raising future rent.
 - **Source symbol:** `src/farmbench/engine/reputation.ts#landlordReputationKey`, `#adjustReputation`.
 - **Evidence class:** source-verified.
 
 ## Notes
 
-Standing is named and persistent for the paths that have a caller. A crop-share shortfall does not dock the landlord record (see F-L2), because the shortfall is a tenant/storage failure rather than a landlord underpayment, but the prompt's "record the underpayment" expectation is only partially satisfied: underpayment itself is prevented upstream rather than recorded.
+Standing is named and persistent for every path that has a caller: late rent, renewal and renegotiation. A crop-share shortfall does not record anything against the landlord (F-L3). That is defensible for the landlord's own score (the landlord was under-delivered), but it leaves the prompt's "named standing record of an under-delivery" expectation unmet; a tenant-side record would be the correct target. The underpayment itself is prevented upstream, so there is no silent cash underpayment to record.

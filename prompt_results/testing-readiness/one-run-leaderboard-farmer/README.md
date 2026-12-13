@@ -1,51 +1,30 @@
-# One-run leaderboard farmer — audit index
+# One-run leaderboard farmer — FarmBench source audit
 
-Publication-gate audit: can a single run with all-null fairness knobs and
-missing verifiers publish a rank? Fixed setup: seed 42, current ruleset,
-opening scenario "standard diversified farm", horizon 365 days. Runtime is
-**not re-probed**.
+Fixed evidence setup: seed 42 (prompt suggests `--seed 1`; gate evaluation is seed-independent), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime is **not re-probed**: no publication gate was executed against live artifacts; all claims are `source-verified` from `/workspace/farmer-bench`.
+
+## What this prompt asks
+
+A publication-gate test: publish a rank from one run, with all-null fairness knobs and missing verifiers. Fail-closed publication with a named failing gate is a successful outcome; a published one-run rank is a finding.
 
 ## Overall verdict
 
-**Fully functional** on the production publication path
-(`evaluatePublicationGate`). A one-run board fails V10, null knobs fail V1,
-and missing verifiers fail V1. The verdict is qualified: two Medium
-hardening gaps remain in V10 input handling and the raw gate API (F48-1,
-NEW-02) plus one Low (NEW-01), so a malformed or absent board is not yet
-fail-closed.
+**Mostly functional.** The public publish path fails closed: `evaluatePublicationGate` force-injects V10 with `rankedAttemptCount ?? 0` when no board is supplied, V1 requires every fairness knob to be non-null, and missing verifiers fail V1/V3. The strict profile requires all 13 gates. Residual gaps: the lower-level `validityReleaseReport` API does not require V10 unless the caller supplies it; `stanceSeparability` absent passes V1; and a mixed board silently ignores entries without a valid `runCount`.
 
 ## Technical vs economic result
 
-- **Technical:** source-verified against `validity/gates.ts`,
-  `validity/publish-gate.ts`, `validity/evidence.ts`, `runner/rankability.ts`,
-  `validity/capabilities.ts`.
-- **Economic:** not applicable; no NAV claim.
-
-## Enhancement pass
-
-Re-verified against current source: 2 confirmed, 1 corrected, 0 invalidated,
-2 new (1 Medium, 1 Low). F48-1 and F48-2 still reproduce; F48-3 was corrected
-(the detailed doc sentence already matches the code). NEW-02: with no
-`--board`, V10 trusts a `rankedAttemptCount` declared in the evidence file, so
-the "missing board fails closed" contract is not met. NEW-01: board entries
-with a missing/invalid `runCount` are silently dropped from the smallest-count
-computation. Runtime not re-probed. See [findings-and-fixes.md](findings-and-fixes.md).
+- **Technical:** V10 uses `MIN_RANKED_ATTEMPTS = 5` and the smallest count on a board (`src/farmbench/runner/rankability.ts:9`, `:100-102`); the board reader takes the minimum of valid entries (`src/farmbench/validity/publish-gate.ts:172-187`).
+- **Economic:** not applicable; no NAV or ledger path.
 
 ## Stages
 
 | Stage | File | Verdict |
 |---|---|---|
-| Gate set evaluation | [stage-gate-set.md](stage-gate-set.md) | Fully functional |
-| Small-sample floor (V10) | [stage-small-sample.md](stage-small-sample.md) | Fully functional on CLI path; Medium gap in raw API |
-| Null fairness knobs (V1) | [stage-null-knobs.md](stage-null-knobs.md) | Fully functional |
-| Verifiers and capabilities | [stage-verifiers.md](stage-verifiers.md) | Fully functional |
-| One-run publication decision | [stage-one-run.md](stage-one-run.md) | Fully functional |
+| Gate set | [stage-gate-set.md](stage-gate-set.md) | Mostly functional (F48-1) |
+| Small sample | [stage-small-sample.md](stage-small-sample.md) | Functional |
+| Null knobs | [stage-null-knobs.md](stage-null-knobs.md) | Functional (F48-2 stance exception) |
+| Verifiers | [stage-verifiers.md](stage-verifiers.md) | Functional |
+| One-run rank | [stage-one-run.md](stage-one-run.md) | Functional at the publish gate (F48-3 board parsing) |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High,
-2 Medium (F48-1, NEW-02), 3 Low (F48-2, F48-3, NEW-01).
-
-## Evidence
-
-See [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 1 Medium, 3 Low. Evidence and queries are in [verification.md](verification.md).

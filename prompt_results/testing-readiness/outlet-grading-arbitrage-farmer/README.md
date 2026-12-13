@@ -1,47 +1,42 @@
 # Outlet-grading-arbitrage farmer audit
 
-Index and overall verdict for the cross-outlet parity probe (prompt
-`prompts/testing_prompts/35-outlet-grading-arbitrage-farmer.md`). The probe
-routes one defective lot through elevator, direct, florist and processing
-outlets looking for one that ignores moisture, grade or withdrawal.
+Fresh source audit for `prompts/testing_prompts/35-outlet-grading-arbitrage-farmer.md`
+(cross-outlet parity for one graded lot).
 
 ## Overall verdict
 
-**Partially functional.** Grading, residue holds, unit gates and the
-severe-moisture reject are shared, but the elevator-only drying fee and scale
-shrink are not applied on the direct channel, so a wet-but-sellable grain lot
-pays full quantity at full grade price there. See `findings-and-fixes.md`.
+**Grade authority is unified; moisture/shrink and hold parity are not.**
 
-## Technical vs economic result
+Every outlet that prices a persisted crop lot converges on
+`grade-discounts.ts#GRADE_DISCOUNTS` through
+`market-sale-paths.ts#settledLotPriceCents`, and the redirect helper executes
+no sale. But direct/contract channels pay full wet bushels with no elevator
+drying fee or scale shrink, and the elevator/specialty settlement paths skip
+the shared persisted hold gate that spot and alternate outlets apply. See
+`findings-and-fixes.md`.
 
-- Technical: `settledLotPriceCents`, `CANONICAL_GRADE_DISCOUNTS`,
-  `lotConsumptionBlock` and the bushel-only gate are single authorities.
-- Economic: the missing shrink/drying dock is a real arbitrage worth the
-  difference between gross and paid bushels on a wet lot; it does not mint an
-  unbounded price.
+## Evidence setup
 
-## Enhancement pass
+- Source-only audit under the batch re-run rules; no dispatcher probe, app run
+  or model provider was invoked.
+- Runtime behavior: **not re-probed**. Claims are source-verified with
+  `file#symbol` citations.
+- Docs read: `README.md` plus the non-test `lat.md/` set, with focus on
+  `marketing-channels#Unit-aware crop sale routing`,
+  `marketing-channels#Elevator and freight`,
+  `crop-operations#Quality grading`, `flowers#Markets and settlement` and
+  `scoring#NAV and outcomes`.
 
-Re-verified against current source: 1 confirmed, 1 corrected, 0 invalidated,
-0 new. F-35-1 was corrected: the severe-moisture reject is already shared via
-`assertLotSaleable` on the direct and specialty paths; only the drying fee and
-scale shrink remain elevator-only. The proposed fix was tightened to cover
-`settleDueCropShare` and specialty settlement and to avoid double-docking
-barley/dry bean. F-35-2 still reproduces. Runtime not re-probed. See
-[findings-and-fixes.md](findings-and-fixes.md).
+## Outlet index
 
-## Stage index
-
-| File | Outlet parity path | Gate outcome |
+| File | Outlet(s) | Outcome |
 | --- | --- | --- |
-| `stage-grade-authority.md` | one grade table | Effective |
-| `stage-moisture-shrink.md` | moisture / shrink parity | **Gap (Medium)** |
-| `stage-withdrawal-parity.md` | residue / withdrawal holds | Effective |
-| `stage-unit-integrity.md` | unit mismatch | Effective |
-| `stage-no-arbitrage.md` | best price from economics | **Gap (Medium)** |
+| `outlet-spot.md` | `sell_spot` | Full gate: grade, dock, shrink, hold |
+| `outlet-elevator.md` | `settle_elevator` | Grade+shrink, but no persisted hold gate |
+| `outlet-direct-florist.md` | `sell_direct` / florist / cull | Unit and grade gates; no shrink; traceability relaxed |
+| `outlet-processing.md` | value-added / graded / livestock products | Own shelf-life and withdrawal gates |
+| `shared-gates.md` | redirect, holds, grade table | One grade table; redirect is pure |
 
-## Fixed evidence setup
+## Counts
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days. Runtime "not re-probed": no dispatcher probe authorized, no model
-provider invoked. Evidence is source-verified unless marked otherwise.
+Critical 0, High 0, Medium 1, Low 3.

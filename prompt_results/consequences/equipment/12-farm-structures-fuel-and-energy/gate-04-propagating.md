@@ -1,19 +1,27 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
 
-**Verdict: Pass for stored grain, herds, machines, power; Partial for protected crops (source-verified).**
+Real callers reach stored contents, livestock, covered machines, automation,
+water, energy, neighbours and shared capacity.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Failed bin, failed barn, storm, outage, fuel leak |
-| Handler | `failedStorageSpoilageFactor` (`infrastructure-assets.ts:1172`), `barnCapacityLossHead` (`:1141`), `powerAvailable` (`power-system.ts:215`), `applyYardTankLeak` (`machinery-system.ts:2130`) |
-| Engine mutation | Night grain shrink (`market-system.ts:527`); housing capacity; automation stop; diesel lot draw |
-| Scheduler / Night caller | Night ticks |
-| Persisted state | lot quality/quantity, structure condition, power state |
-| Observation | spoilage via market status; outage status; leak notice |
-| Recovery action | repair, refuel, generator service |
-| Buyer / disposal gate | storage-related buyer refusal via lot quality |
-| Ledger / NAV | inventory and structure write-down |
-| Exact source symbol | `failedStorageSpoilageFactor`, `powerAvailable` |
-| Evidence class | source-verified |
+## Verified propagation (source-verified)
 
-Stored contents, livestock shelter, covered machines, automation, water and energy propagate. Protected-crop yield does **not** propagate from its structure's condition (F12-1).
+- **Structure -> contents:** failed bin/silo raises lot spoilage (`market-system.ts`
+  and storage paths consume `failedStorageSpoilageFactor`), downgrading grain.
+- **Structure -> livestock:** failed barn removes head capacity; failed housing
+  refuses moves.
+- **Shed -> machines:** `layUpCoverActive` and `SHED_SQ_FT_PER_IMPLEMENT` gate
+  covered lay-up; a lost shed exposes machines to cold/storm loss.
+- **Power -> automation/irrigation/cooling/milking:** `powerAvailable` gates
+  dependent systems; `POWER_LOAD_SHEDDING_MODE` sheds loads; a dairy tank cooler
+  warms without power.
+- **Water system -> crops/livestock:** `waterSystemStatus` and freeze state.
+- **Fence -> livestock:** failed enclosure feeds predation risk.
+- **Energy sites -> NAV/export:** metered export settles through
+  `settlePowerExport` with a grid-up requirement.
+- **Neighbours:** spills/runoff and storage explosion liability.
+
+## Verdict
+
+Propagation is real across structures, contents, livestock, machines, power and
+water. Protected cultivation's benefit does not propagate its structure damage
+(F1).

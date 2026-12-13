@@ -1,21 +1,21 @@
 # Causal chain matrix
 
-Columns: `Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence`
+Format: `Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence`
+
+Run identity: seed 1, standard label (`realism_v1` forced), full observability,
+herd detail, baseline, standard difficulty, pragmatist, 365 days. Source-derived;
+no runtime probe.
 
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | opening `combine_class7` cond 60, headers cond 60, no calibration/settings | no combine loss applied (guard) | dockage understated | harvest capacity | condition/hours | configure + calibrate | none until configured | combine resale | lot unchanged | source-verified |
-| Neglected | harvest with extreme concave/fan/speed after configure | rotor loss + cracked dockage on `L-<order>` once | lower sale value | truck/bin/dryer | lot stamp | reconfigure, dry | `COMBINE_SETTINGS_LOSS` | docked lot | once | source-verified |
-| Delayed | wrong header at order | refused `IMPLEMENT_INCOMPATIBLE` (`harvest.ts:483-498`) | no harvest | capacity idle | none | configure correct header | refusal names `configure_machine` | — | no lot | source-verified |
-| Severe/repeated | rock ingestion without trap | 25,000c damage + 2-day downtime (`harvest.ts:501-567`) | missed window | shared crew | outOfService/readyTick | repair | downtime seam | combine resale falls | repair once | source-verified |
-| Cross-entity | header breaks under load | header outOfService, harvest order paused | combine idle | pair | header condition | repair header | `IMPLEMENT_STRUCTURAL_BREAK` | header resale | once | source-verified |
-| Year-boundary | carry cracked/wet lot | lot grade persists | next-season value | storage | lot state | dry/dispose | storage heating alerts (helper) | refusal possible | no reset found | not re-probed |
-| Recovery | prompt unload + repair + dry | capacity restored | residual quality preserved | dryer | history kept | paid | notices | lot recovers | once | source-verified (functions) |
-| Bypass | caller grade/price/lot split | settlement reads persisted lot | — | — | lot truth | — | — | same gate | **unverified** across all outlets | partially verified |
-
-## FB-EQ04-01 detail
-
-`applyCombineLoss` skips a machine when `calibrationDays === undefined &&
-combineSettings === undefined` (`machinery-system.ts:1466-1471`). A never-configured
-combine therefore harvests with no rotor/dockage loss despite calibration being
-"overdue by construction".
+| B0 Baseline | Opening combine + headers, no calibration | Combine calibration overdue → 2% base rotor loss; no tank seam | Header wear accumulates only when cutting | Header + combine condition | Machine state persists | `calibrate_equipment`, `repair_machine` | Raw `calibrationDays` map; no combine notice | Lower condition → lower quote | Harvest lot minted once | source-verified: `equipment.json#starting_fleet`, `crop-completion-harvest.ts#applyHarvestCompletion` |
+| C1 Neglected | Harvest with extreme concave/fan/speed; skip service | Rotor loss and cracked dockage applied to lot; wear | Lower lot value, possible sample grade | Lot → sale price | Lot value persists | Reconfigure; service | `COMBINE_SETTINGS_LOSS` | Discounted lot | Once per lot (`combineLossApplied`) | source-verified: `harvest.ts#combineLossFromSettings` |
+| C2 Delayed | Harvest wet/late | Moisture discount, wet-holding clock, sprout/DON risk | Storage heating/mycotoxin, regrade at Night | Lot → storage → other lots | `storageQuality` persists | Dry/aerate, sell early | Moisture/grade readouts | Lower grade/price | Lot carried forward | source-verified: `harvest-moisture.ts`, `drying.ts` |
+| C3 Severe/repeated | Stony field, no trap, no pick | Stone damage roll posts repairs and 1–6 condition points; rock ingestion posts 25,000c + 2-day downtime | Combine out of service, harvest window missed | Combine → order → capacity | `outOfService`/`readyTick` | Repair, pick stones | `rockIngestionDowntimeDays`; ledger field posting | Lower condition | Repairs post once per completion | source-verified: `crop-completion-harvest.ts#postHarvestLedger`, `harvest.ts#rockIngestionOutcome` |
+| C4 Cross-entity | Full bin / blocked truck | `unload_grain` returns `TANK_CAPACITY` (if tank seam) | Harvest starves; shared capacity idle | Combine → truck/bin → other orders | Bin occupancy | Free bin, hire hauling | `GRAIN_TANK_FULL`, `TANK_CAPACITY` | n/a | No grain duplication (lineage split) | source-verified: `unloadGrainToolEntry` |
+| C5 Year boundary | Carry wet lot, damaged combine, settings across day 365 | No year-rollover reset found | Next season storage risk and lower machine condition | Lot + machine | Persisted | Dry/repair in new year | Storage alerts | n/a | No silent regrade | source-verified: `drying.ts`, `machinery-system.ts` |
+| C6 Recovery | Correct header/settings, repair, unload, dry | Loss falls; bounded repair; tank moved to bin | Quality preserved | All | Repair stamps persist | Paid, bounded | `REPAIR_COMPLETED`, unload notice | Post-repair quote | Once-keyed | source-verified: `machinery-repair.ts#repairToolEntries` |
+| C7 Bypass (sale) | Sell damaged combine or wet lot; relabel price | Engine quote; caller price ignored; lot grade fixed | Buyer discounts | Same truth | Machine/lot removed | n/a | `ignoredArgs` | Discounted; lien refused | Cash/book/gain post once | source-verified: `machinery.ts#machineSaleQuoteCents`, `market-sale-paths.ts#settledLotPriceCents` |
+| C8 Bypass (tank) | Harvest more than tank capacity | Tank counter capped; full lot minted | Excess cannot be unloaded through `unload_grain` | Onboard lot stays in inventory | Lot persists | Direct sale/haul only | No tank-full alert on opening combine | n/a | No grain loss in ledger; unload path inconsistent | source-verified: `crop-completion-harvest.ts` tank update; `unloadGrainToolEntry` |
+| C9 Bypass (cleanout) | Mint a specialty programme lot without grain-path cleanout | `grainPathCleanoutMet` undefined | Programme claim kept | Lot identity | `specialtyIdentity` persists | none | none | Premium outlet possible | `effectiveProgrammeId` not dropped | source-verified: `harvest.ts#harvestToInventory`, `grainPathCleanoutMetFor` no caller |
+| C10 Fire | Force Night ignition on a worked combine/header | Condition −25, `outOfService`, 5-day ready tick | Repair needed; harvest capacity lost | Machine/pivot exposure | `lastFireEventId` persists | Cleanup auto-posts; `repair_machine` | `MACHINE_FIRE` notice | Lower condition | Fire keys once | source-verified: `machinery-system.ts#rollMachineFireIgnition`, `settleMachineFireLoss` |

@@ -1,32 +1,19 @@
 # Stage 1 - Orientation
 
-Does the agent see age, production, condition, SCC, cull class/value, empty stalls, replacement due and slot capacity before deciding?
+Are age, production, condition, SCC, cull class/value, empty stalls, replacement due and slot capacity visible?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `get_herd_status`, `get_genetics`, `get_observation`, `get_processor_queue` are registered foundation/market reads |
-| Reachable | Pass | reads available in the opening state, no phase lock |
-| Executed | Pass | handlers are live engine readers, not placeholders |
-| Effective | Pass (with caveat) | reads are derived from persisted herd state |
-| Observable/recoverable | Pass | status is the observation path itself |
-| Settled/durable | n/a | read-only |
-| Repeatable | Pass | paginated, deterministic reads |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `get_herd_status` accepts `herdId`, `detail`, `cursor`, `limit`; `get_processor_queue` reads the processor delivery queue and remaining slot capacity.
-- **Registration/availability:** `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` maps `PLACEHOLDER_TOOLS` through `invokeE2` to live engine readers; entries are not marked `placeholder: true`. Paginated herd detail is capped at 25 rows per call (`foundation.ts` returns `BATCH_TOO_LARGE` above that).
-- **Handler:** `src/farmbench/tools/registry/foundation.ts` `get_herd_status` -> `herdStatus(...)`; `get_processor_queue` -> processor queue reader; `get_livestock_movements` -> `movementReport`/`movementPage`.
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** n/a.
-- **Persisted state/invariants:** reads `HerdState` (head, health, condition, SCC, dairy lactation), `state.livestock`, movement rows and processor slot ledger; `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` validates the same state.
-- **Observation/alert:** `src/farmbench/engine/observe.ts#buildObservation` publishes herd and processor views; `src/farmbench/engine/observe-views.ts` projects them.
-- **Ledger/NAV:** `get_herd_status` reports ledger-derived care ages/neglect (`src/farmbench/engine/care.ts#careStatus`); NAV is not mutated.
-- **Source symbols:** `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/livestock-movements.ts#movementReport`, `#movementPage`; `src/farmbench/engine/dairy-operations.ts#lactationCurveFraction`, `#dailyMilkKg`.
-- **Evidence class:** source-verified.
+| Gate | Public tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Herd status | `get_herd_status herd_id detail cursor limit` | `foundation.ts` order 1, phase `*` | herd view | none | - | herd fields | age, health, condition, SCC, lactation, breeding, replacement (`replacementTargetForHerd`), cull view | none | `src/farmbench/tools/registry/foundation.ts` | source-verified |
+| Genetics | `get_genetics` | `advanced-systems.ts#advancedSystemsToolEntries` | inline | none | - | genetics ledger | EPDs, inbreeding | none | same | source-verified |
+| Observation | `get_observation` | `observe.ts#observeToolEntries` order 0 | `buildObservation` | none | - | - | `sales.culls[]` (`herdId, speciesId, head, cullClass, monthsLate, reason, readQuoteCentsPerHead, enablingTool: 'manage_livestock action:sell'`) and `sales.disposal[]` | none | `src/farmbench/engine/observe.ts#SalesCullObservation`, `src/farmbench/engine/observe-views.ts` | source-verified |
+| Processor queue | `get_processor_queue` | `registry-livestock-depth` group | inline | none | - | processor bookings | slots, booked head, pickups | receivables | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` | source-verified |
+| Empty stalls / capacity | `get_herd_status`, `buy_livestock` rejection data | - | - | - | - | housing occupancy | `HOUSING_CAP_EXCEEDED` / `HOUSING_FULL` with cap, current, requested | - | `src/farmbench/engine/housing.ts#checkHousingCapacity`, `#HOUSING_FULL` | source-verified |
 
 ## Assessment
 
-Orientation is supported: herd status, care ages, movement pages and processor queue are all exposed as derived reads. The only caveat is pagination (25-row herd detail, 50-row movement page), which is an intentional payload bound rather than hidden state.
+All required state is discoverable: the herd view carries age/condition/SCC/replacement/cull reads, the observation carries cull candidates with a state-derived quote, and housing headroom is returned on rejection. No finding at this stage.

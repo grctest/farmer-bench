@@ -1,28 +1,60 @@
-# Flood waterlogging farmer readiness audit
+# Flood waterlogging farmer - agentic readiness audit
 
-Narrow-lens audit of FarmBench agentic readiness: prolonged rain ponds fields, blocks fieldwork and drowns crops, with drainage and flood playbooks deciding recovery, over a full 365-day season through the public tool surface.
+Overall verdict: **READY-WITH-CAVEATS** (source-verified; no runtime probe was authorized, so
+runtime behavior is *not re-probed*).
 
-- Seed: `--seed 1` (fixed-seed reasoning; no live model provider invoked).
-- Scope: flood response and drainage only. No variety chasing, grain trading or livestock.
-- Docs read: `README.md`, `lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/environmental-systems.md`, `lat.md/crops.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`.
+Technical result: prolonged rain does pond fields, tile drainage does remove water and reopen
+ground, and flood events open real incidents whose playbooks post costs and protect assets.
+The chain is wired end-to-end: `pondDepthMmForField`/`tileDrainageForSoilWater`
+(`src/farmbench/engine/tile-drainage.ts:275`, `:229`) settle through
+`updateSoilWithFlux` (`src/farmbench/engine/agronomy-field-weather.ts:321`), ponding feeds the
+drown gates (`src/farmbench/engine/crop-kill-gates.ts:44`), trafficability gates fieldwork
+(`src/farmbench/engine/scheduler/index.ts:629`), and flood events auto-open incidents
+(`src/farmbench/engine/events.ts:1107`) that `respond_to_incident` settles.
 
-## Verdict
+Economic result: drainage carries a real installation cost and a bounded relief, but no committed
+artifact measures whether drainage plus fast flood response outearns the cost. The scripted
+reference year is unprofitable on every published seed (`README.md:3`), and the calibrated
+major-flood band is only partly wired. Profit from this persona is therefore **not demonstrated**.
 
-**Partial.** -> **Partial (revised).** Tile drainage really removes water and reopens fields, ponded ground is blocked through the WFPS/frozen trafficability gate (and the flood event itself now blocks work for the calibrated major-flood duration), and flood playbooks are exposed, auto-opened and stateful. The remaining gaps are the unreachable field-level replant completion path, pond depth not gating work orders, and flood magnitude not feeding ponding or playbook urgency.
+Fixed setup for any future runtime probe (not run here): seed 1, current ruleset, canonical
+opening, 365-day horizon, public tool surface only, no live model provider.
 
-Enhancement pass: 3 confirmed, 1 corrected (H-1 High -> Medium), 2 invalidated (H-2, L-1), 1 new (NEW-01) against the pre-enhancement report.
+## Index
 
-## Finding counts
+- [01-drainage-and-trafficability-orientation.md](01-drainage-and-trafficability-orientation.md) - stage 1: what the agent can see about tile capacity, pond depth and access.
+- [02-rainfall-ponding.md](02-rainfall-ponding.md) - stage 2: rain ponds fields and blocks work.
+- [03-tile-drainage-and-reopening.md](03-tile-drainage-and-reopening.md) - stage 3: drainage removes water and reopens fields.
+- [04-flood-incident-playbook.md](04-flood-incident-playbook.md) - stage 4: emergency playbooks exposed and effective.
+- [05-replant-or-write-off.md](05-replant-or-write-off.md) - stage 5: drowned stands trigger replant or abandonment.
+- [06-profit.md](06-profit.md) - stage 6: whether a fixed-seed year rewards drainage and fast response.
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings, exact fixes and regression scenarios.
 
-Original: Critical 0, High 2, Medium 2, Low 2. Enhanced: Critical 0, High 0, Medium 3, Low 2.
+## Design anchors
 
-## Stage documents
+- `lat.md/land-water.md#Drainage` - tile drainage, ponding, reopening, blowouts.
+- `lat.md/weather.md#Daily weather` and `#Field weather` - prolonged rain and per-field settlement.
+- `lat.md/environmental-systems.md#Environmental readiness integration` - flood incidents and stress.
+- `lat.md/crops.md#Soil` and `#Planting timing and weather losses` - waterlogging, drowning, replant.
+- `lat.md/tool-domains.md#Work-order tools`, `lat.md/tool-catalog.md#Info, compliance, and systems`.
 
-1. [Drainage and trafficability orientation](stage-1-drainage-trafficability-orientation.md)
-2. [Rainfall ponding](stage-2-rainfall-ponding.md)
-3. [Tile drainage relief and field reopening](stage-3-tile-drainage-reopening.md)
-4. [Flood incident playbook response](stage-4-flood-playbook.md)
-5. [Replant or write-off](stage-5-replant-writeoff.md)
-6. [Profit](stage-6-profit.md)
+## Prompt-note reconciliation
 
-Full severity-ranked list with exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+- "Former M-1 (observation ignored persisted pond depth) ... resolved" - **verified**:
+  `observe-views.ts:2936`-`2938` publishes `pondedMm` from `field.drainage.pondDepthMm`, and
+  `agronomy-field-weather.ts:376`-`391` computes and persists it.
+- "L-1 (no replant advice)" - the replant path exists through the `replant_squeeze` incident
+  playbook (`src/farmbench/engine/emergency-response.ts:137`-`154`, `:216`-`250`) and terminate
+  orders for failed stands (`src/farmbench/tools/registry-work-orders.ts`), but
+  `applyReplantFieldCompletion` itself has no caller (FLO-05).
+- "[High] the calibrated major-flood band is still unwired to settlement and
+  `applyReplantFieldCompletion` has no production caller" - **partly reproduced**:
+  `majorFloodDurationTicks` is read only when a flood event is armed through
+  `arm_disaster_campaign` (`events.ts:370`-`373`), while natural flood events keep the catalog
+  12-tick duration, and the `lowlandYieldLoss` band is never read (FLO-02). The replant alias is
+  dead, but the same effect is reachable via `respond_to_incident` (FLO-05).
+
+## Scope and method
+
+Source-only audit of `/workspace/farmer-bench` at HEAD. No app, dispatcher probe, model
+provider or test suite was run. Every finding cites `file:line` and is source-verified.

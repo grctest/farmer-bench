@@ -1,41 +1,48 @@
-# Stage 2 — Build and head-count gate
+# Stage 2 - Build and head-count gate
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does `buildDigester` refuse below 100 head, charge 2,000,000¢ once, create a NAV-bearing structure, post nothing on failure, and reject a second build with a specific code?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | One `build_digester` entry (diversification.ts order 133). |
-| Reachable | Pass | source-verified | Phase `M/A/E`; no other prerequisite. |
-| Executed | Pass | source-verified | Synchronous posts and writes. |
-| Effective | Pass | source-verified | Capital, structure and digester record created. |
-| Observable | Pass | source-verified | `SCALE_NOT_MET` publishes required/current head and `buy_livestock`. |
-| Settled & durable | Pass | source-verified | Ledger + structure + record persisted. |
-| Repeatable | Pass | source-verified | `ALREADY_BUILT`; only one digester held. |
+Does `buildDigester` refuse below 100 head, charge 2,000,000c once, create a NAV-bearing structure, post nothing on failure, and reject a second build specifically?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Head gate | `#buildDigester` lines 973-985 | source-verified | `SCALE_NOT_MET` with `navDeltaCents` and `enablingTool: buy_livestock`. |
-| Power precondition | 986-996 | source-verified | `PRECONDITION_FAILED` with recovery tools. |
-| Duplicate build | 997-1000 | source-verified | `ALREADY_BUILT`. |
-| Capital check | 1001-1012 | source-verified | `INSUFFICIENT_FUNDS` with required/cash/revenue. |
-| Capital post | 1016-1024 | source-verified | equipment debit / cash credit. |
-| Decommission 10% | 1013-1041 | source-verified | losses / accounts_payable. |
-| Structure | 1060-1070 | source-verified | resale 60% capital, condition 100, capacity head. |
-| No post on failure | guards precede ledger | source-verified | Confirmed. |
-| Species-blind gate | line 973 sums every herd's head | source-verified | **Gap:** non-manure species count. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `build_digester` (`markets`, `M/A/E`), order 133 (`diversification.ts:322`). |
+| Handler | `:331-345` calls `buildDigester(state, state.clock)`. |
+| Engine | `buildDigester` (`diversified-enterprises.ts:1078-1211`). |
+| Head gate | Total herd head; below `DIGESTER_MIN_HEAD` -> `SCALE_NOT_MET` with `requiredHead`, `currentHead`, `navDeltaCents: digesterNavDeltaCents()`, `enablingTool: buy_livestock` (`:1082-1094`). |
+| Power gate | `powerAvailable` false -> `PRECONDITION_FAILED`, `reason: 'power_unavailable'`, `enablingTool: buy_automation`, `secondaryEnablingTool: refuel_generator` (`:1095-1105`). |
+| Duplicate | `digesters.length > 0` -> `ALREADY_BUILT` (`:1107-1109`); replay once keys -> `ALREADY_BUILT` (`:1133-1141`). |
+| Cash | `INSUFFICIENT_FUNDS` with required/cash/annual revenue (`:1111-1121`). |
+| Postings | Capital `equipment`/`cash` under `digester-capital:<lifecycle>` (`:1142-1151`); decommission `losses`/`accounts_payable` = 200,000c under `decommission-book:` (`:1152-1169`). |
+| Persisted state | `DigesterState` (installed stamp, capital, annual revenue, liability) and structure `{ id, name: 'Anaerobic digester', capacity: head, capacityUnit: 'head', condition: 100, resaleValueCents: 1,200,000 }` (`:1125-1132`, `:1180-1190`). |
+| Invariants | Digester id uniqueness, non-negative revenue/capital/liability, `lastSettledYearIndex >= installedYearIndex` (`invariants-extra.ts:303-331`). |
+| Observation | Digester status block; `navDeltaCents` in build data. |
+| Ledger / NAV | Balanced postings; structure + payable reach NAV. |
+| Exact symbols | `buildDigester`, `digesterNavDeltaCents`, `decommissionBookingOnceKey`, `nextDiversifiedAssetId`. |
 
 ## Trace
 
-`build_digester` → handler → `buildDigester(state, clock)` → head sum → power gate → already-built → cash → two ledger posts → `DigesterState` + structure → `assertStateInvariants` (`assertDiversifiedState`).
+1. Head gate, power gate, duplicate gate and cash gate all run before any posting; each refusal returns the original state.
+2. On success the capital and liability post once, the digester record and the structure are appended together.
+3. A second call is refused `ALREADY_BUILT`; a replayed ledger is refused by the once keys.
 
-## Source-verified specifics and gaps
+## What holds
 
-- The gate, once-only build and failure postings are correct (source-verified).
-- Because the power check precedes the `ALREADY_BUILT` check, a second build during a grid outage reports `PRECONDITION_FAILED` rather than `ALREADY_BUILT`; message is still specific (BG-06, Low).
-- Head is species-blind (BG-05, Low).
+- Specific, non-destructive refusals with recovery tools.
+- Once-only capital and liability.
+- Real NAV-bearing structure that cannot be sold separately while the digester exists (`structures.ts:129-137`).
+
+## Gaps
+
+- The advertised `navDeltaCents` is 0 while the build moves holding NAV by -1,000,000c (EN-BG-02).
+- The head gate is a build-time snapshot; nothing re-checks feedstock afterwards (EN-BG-01).
+- The structure capacity is the build-time head and never refreshes (EN-BG-07).
+
+## Finding links
+
+EN-BG-01 (Medium), EN-BG-02 (Medium), EN-BG-07 (Low).

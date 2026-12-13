@@ -1,42 +1,41 @@
-# Stage 10 — Sale economics by florist grade and bunch price (`cut_flowers`)
+# Stage 10 — Sale economics by florist grade and bunch price
 
-## Stage question
-Does every outlet price persisted bunch truth, does grade A earn strictly more than B/C/cull, and can no caller inject a price or lift cull to A?
+**Stage question:** Is the price per bunch, does the persisted grade price every outlet, and can no buyer override grade or price?
 
 ## Gate verdicts
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | Pass | source-verified | `sell_direct`, `settle_florist_demand`, `get_flower_enterprise_budget` |
-| Reachable | Pass | source-verified | requires cooler + inventory + grade |
-| Executed | Pass | source-verified | handlers call settlement helpers |
-| Effective | Pass | source-verified | grade discounts reach cash |
-| Observable & recoverable | Pass | source-verified | refusal codes + enabling tools |
-| Settled & durable | Pass | source-verified | ledger posting, cash balance |
-| Repeatable & economical | Partial | source-verified | demand cap limits repeatability (stage 13) |
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Partial (demand cap) | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact location | Class | Verdict |
-|-------|----------------|-------|---------|
-| Grade haircuts A<B<C<cull | `src/farmbench/engine/grade-discounts.ts:61-64` (`florist_a:0`, `b:0.08`, `c:0.22`, `cull:0.65`) | source-verified | true |
-| Settlement uses lot truth | `src/farmbench/engine/market-sale-paths.ts:474-560` (`settledLotPriceCents`), `:368` (`GRADE_DISCOUNTS`) | source-verified | true |
-| Persisted grade authority | `src/farmbench/engine/flower-quality.ts:240-255` (`persistedFlowerSaleGrade`) | source-verified | true |
-| Florist settlement prices by grade | `src/farmbench/engine/flower-enterprise.ts:313-366` | source-verified | true |
-| Caller price ignored | `src/farmbench/tools/registry/diversification.ts:626-634` (`ignoredArgs` includes price/headroom) | source-verified | true |
-| Cull-only inventory refused at florist | `flower-enterprise.ts:324-329` (`QUALITY_REFUSED`, enabling `sell_direct`) | source-verified | true |
-| Florist + cull channels | `src/farmbench/catalog/data/markets/markets.json:104-132` (`florist_direct` accepted a/b/c; `flower_cull` accepted cull, −60%) | committed-artifact | true |
-| Cooler gate at sale | `src/farmbench/tools/registry/market-channels.ts:683-700` | source-verified | true |
-| Lien + moisture gates | `market-channels.ts:716-760` | source-verified | true |
-| Spot is bushel-only (flowers rejected) | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:136-149` | source-verified | true |
-| Per-bunch market unit | `src/farmbench/engine/markets.ts:255-256,382-394` | source-verified | true |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Base price is 650¢ per bunch | `cut_flowers.json#base_price` (`unit: "bunch"`) | source-verified | confirmed |
+| Engine quote authority | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | source-verified | confirmed |
+| Grade discounts | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` (florist grades) | source-verified | confirmed |
+| Settlement ticket | `src/farmbench/engine/elevator.ts#buildSettlementTicket` | source-verified | confirmed |
+| Florist demand settlement prices persisted grade | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` (~500-600) | source-verified | confirmed |
+| Demand cap 120–480 bunches per crop-year | `#FLORIST_DEMAND_MIN_BUNCHES`, `#FLORIST_DEMAND_MAX_BUNCHES`, `#floristDemandCapBunches` | source-verified | **CF-01 (High, economic)** |
+| Surplus goes to cull at a discount | `settleFloristDemand` (leftover culled, `grade: 'cull'`) | source-verified | confirmed |
+| Cull outlet via `sell_direct` | `enablingTool: 'sell_direct'` in the QUALITY_REFUSED refusal | source-verified | confirmed |
+| Paid disposal for refused lots | `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot`, `#FLOWER_DISPOSAL_COST_CENTS_PER_BUNCH` | source-verified | confirmed |
+| Caller cannot pass price or grade | `settledLotPriceCents` input grade is `effectiveSaleGrade(lot)`, price from market state | source-verified | confirmed |
+| Failed cooler forces cull sale grade | `#flowerLotHoldingFailed` | source-verified | confirmed |
+| Spot outlet refuses ornamental lots | `src/farmbench/engine/markets.ts#spotQuoteForLot` (`bushelOnlyLotBlock`) | source-verified | confirmed |
 
-## End-to-end trace
-`sell_direct`/`settle_florist_demand` → channel/grade gate → `flowerCoolingGate` → `settledLotPriceCents(grade, marketPrice)` → revenue → `postLedgerEntry` cash/crop_sales → `finance.cashCents` → NAV via inventory+ledger.
+## Trace
 
-## Source-verified specifics
-- A cull bunch cannot be relabeled: grade comes from the persisted lot snapshot, and cull-only inventory is refused at the florist with an enabling tool.
-- The oilseed/spot bushel path explicitly rejects a flower bunch (`FLOWER_BUNCH_ONLY`/`NON_BUSHEL_LOT`).
+Cut → bunch lot with persisted grade → `settleFloristDemand` takes up to the demand cap at the grade-adjusted engine quote → leftover culled → cull lot sold via `sell_direct` or disposed at a per-bunch cost → ledger posts revenue/cull loss. Caller arguments cannot set the price.
 
 ## Gaps
-- None material; economic scale is stage 13.
+
+- CF-01: demand cap far below production capacity makes the premium channel scarce by design. Whether that is intended scarcity or a calibration defect is an economic judgment; arithmetic says one acre at the 12,000 bunch ceiling is 25–100× the annual florist cap while the cooler holds 2,400 bunches.
+- No runtime probe.

@@ -1,37 +1,18 @@
-# Stage 5 - Late liability
+# Stage 5 - Late liability: does a late job debit cash or standing?
 
-`customWorkLateLiabilityCents`: does a late job debit cash or standing?
+## Intended
 
-## Gate verdict
+A late custom job should carry a liability claim and a standing hit, so over-accepting jobs is net negative.
 
-**Partially functional.** A reported late job does debit cash and reduce counterparty reputation,
-but lateness is a caller label and the liability is capped by income actually recorded.
+## Source
 
-## Evidence matrix
+- `customWorkLateLiabilityCents` (`ancillary-income.ts:152-166`) = promised x (0.25 + 0.1 x min(daysLate, 10)); zero when on time.
+- `record_ancillary_income` (`finance.ts:2915-2922`): `liabilityCents = min(recordedCents, lateLiability)`; net cash is reduced by it and a `losses` debit is posted (`:2965-2990`).
+- `accept_custom_job` (`custom-job-market.ts:405-455`): liability = min(revenue, lateLiability + 0.25 x promised when not completed); posts `losses`/`cash` for it.
+- Standing: `customWorkStandingHit(daysLate, completed)` (`ancillary-income.ts:169-179`) is called at `finance.ts:3080`; `customJobStanding` (`custom-job-market.ts:110-134`) posts reputation and neighbour standing.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Helper | scales promised value by `0.25 + 0.1*min(daysLate,10)` | `src/farmbench/engine/ancillary-income.ts:152-166` | source-verified |
-| Caller | `daysLate` from input, default 0 | `src/farmbench/tools/registry/finance.ts:2608-2611` | source-verified |
-| Completion | `completed = input.completed !== false` (default true) | `finance.ts:2612` | source-verified |
-| Neighbour check | required only when late/incomplete | `finance.ts:2618-2635` | source-verified |
-| Liability | `min(recordedCents, helper)` | `finance.ts:2636-2639` | source-verified |
-| Cash | liability folded into `netCents`, debited/credited | `finance.ts:2648`, `:2671-2688` | source-verified |
-| Losses | liability debited to `losses` | `finance.ts:2734-2742` | source-verified |
-| Standing | reputation hit when late/incomplete | `finance.ts:2787-2796` | source-verified |
-| Unused helper | `postCustomWorkLateLiability` (cash then A/P) | `src/farmbench/engine/finance.ts:142-194` | source-verified |
+## Assessment
 
-## What works
+Cash and standing effects are real. But `daysLate` and `completed` are **caller-supplied** in both tools (`finance.ts:2800-2805`, `market-channels.ts:1418-1424`), and the offer's published `deadlineDay`/`deadlineYearIndex` (`custom-job-market.ts:230-235`) is never compared to the clock. An agent can report 0 days late for a late job and avoid the liability and hit (F2, medium). Fix: derive lateness from `state.clock` versus the offer deadline (and the work order's completion date), and treat a mismatch between the claim and the derived value as a validation error.
 
-- When lateness is reported, the cash and losses entries are real and balanced.
-- A late job must name a real neighbour or is rejected `UNKNOWN_NEIGHBOUR`.
-
-## What is broken
-
-- Omitting `daysLate` avoids all liability (F57-03).
-- If the phase cap zeroes income, the liability is zeroed too (F57-07).
-
-## Fix
-
-Derive lateness from a persisted deadline and always post the full liability through
-`postCustomWorkLateLiability`.
+Runtime: not re-probed.

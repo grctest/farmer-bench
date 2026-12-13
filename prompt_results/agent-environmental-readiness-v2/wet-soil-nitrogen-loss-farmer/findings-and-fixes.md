@@ -1,93 +1,118 @@
-# Findings and fixes — wet-soil nitrogen loss farmer
+# Findings and fixes - wet-soil nitrogen loss
 
-Severity-ranked. Each finding cites the exact file/symbol and a concrete fix.
+Severity-ranked, source-verified findings with exact file/symbol fixes and
+regression scenarios. Runtime claims are `not re-probed`.
+
+## Critical
+
+None (the mass-balance assertion prevents silent pool corruption).
 
 ## High
 
-### F-1: Wet-spring retention is not derived from the season's rain
-At fertiliser booking, `fallNitrogenOrderCheck` builds retention from `springPrecipMm`, supplied only by the caller and defaulting to 0 (`src/farmbench/tools/work-order-planning.ts:388-429`; passed at `src/farmbench/tools/registry-work-orders.ts:1631-1645`). The state-derived helpers `precipMmBeforeDay` / `wetSpringRetentionFromHistory` (`src/farmbench/engine/nutrient-timing.ts:65-100`) have no production caller. A wet spring is therefore free unless the agent volunteers the number.
+### H-1 Daily N process rates run on every quarter-day tick
 
-**Fix:** at order creation, derive `springPrecipMm` from persisted field weather history (`wetSpringRetentionFromHistory(app, history, 90)`) and pass it as the fourth argument into the fertilize effect, overriding any caller value (caller input echoed in `ignoredArgs`). Persist the factor on the work order as today.
+- **Where:** `src/farmbench/engine/agronomy-field-weather.ts:321-328`
+  (`updateSoilWithFlux` with `hours: 6`), `src/farmbench/engine/soil.ts:528`
+  and `546` (`hoursScale` scales only gravity drainage),
+  `soil.ts:590-610` (mineralization, denitrification, leaching), helpers at
+  `soil.ts:839-939`.
+- **What:** the agronomy field pass runs in all four phases. Each tick
+  computes a full daily mineralization and denitrification rate and applies
+  it to the pools. A day therefore applies roughly 4x the published daily
+  rate; the mineralization draw on the active organic pool is four times the
+  stated rate and can exhaust it well before the documented horizon.
+- **Fix:** scale the process rates by `hoursScale` (pass `hours` into
+  `dailyNitrogenMineralizationKgHa` / `dailyDenitrificationLossKgHa` or multiply
+  their results by `hours/24` inside `updateSoilWithFlux`), and keep the
+  leaching basis on the same scale. Add a test that four 6-hour updates equal
+  one 24-hour update for the same soil and weather.
+- **Positive regression:** after a full day of four ticks, the nitrate,
+  ammonium and active organic pools equal the one-tick 24-hour result within
+  tolerance, and the ledger totals equal the daily formula once.
+- **Negative regression:** a single 24-hour update is bit-identical to today.
 
-Re-verified: `fallNitrogenOrderCheck` still defaults `springPrecipMm` to 0 (`work-order-planning.ts:422`) and the registry still forwards only the caller's value (`registry-work-orders.ts:1642-1644`); `wetSpringRetentionFromHistory`/`precipMmBeforeDay` have no live caller (`nutrient-timing.ts:65-100`; the only caller of `precipMmBeforeDay` is the equally uncalled `ureaIncorporationEfficacyFromHistory` at `:106-126`) (source-verified). The persisted `nitrogenRetentionFactor` IS consumed at completion now (`crop-operations.ts:516-529`), so the defect is the caller-only source of the factor, not a dropped factor.
+### H-2 Tile drainage ignores the quarter-day hours
 
-**Improved fix:** there is no persisted daily precipitation history in state - a field carries only `seasonPrecipMm` and `rainMmLast24h` (`field-state.ts:269-271`), so `wetSpringRetentionFromHistory` cannot be fed as written. Two workable options: (a) reconstruct the 90-day history at booking from the deterministic seeded weather (`dailyWeather(context.seed, day)` for the prior 90 days - the weather is a pure function of seed and day), or (b) persist a rolling `DailyPrecipObservation[]` on the field in agronomy settlement and read it at booking. Either way, echo any caller `springPrecipMm` in `ignoredArgs` so the override is visible. Regression: a booking made after a 300 mm spring derives retention < 1 without any caller input, while a caller-supplied value is ignored and echoed.
+- **Where:** `src/farmbench/engine/agronomy-field-weather.ts:312-320`
+  (`tileDrainageForSoilWater` without `hours`),
+  `src/farmbench/engine/tile-drainage.ts:206-221`, `229-245`.
+- **What:** `dailyTileDrainageMm` applies `min(excess, coefficient * min(1, hours/24))`, but the caller omits hours so the full daily coefficient is available on all four ticks - up to 4x design drainage per day. That changes WFPS, denitrification and leaching timing.
+- **Fix:** pass `hours: 6` (the same tick hours used by `updateSoilWithFlux`) at the call site.
+- **Positive regression:** a day of four ticks drains no more than the effective daily coefficient, and the drained total matches `dailyTileDrainageMm(field, excess, 24)`.
+- **Negative regression:** a field with no tile is unchanged.
 
-### F-2 (High; scope corrected): `get_nitrogen_balance` reports a different flux than settlement
-The read recomputes denitrification/leaching from the current pool (`src/farmbench/tools/registry/observability.ts:2639-2668`), hardcodes `anaerobicGateOpen: wfps > 0.6` (`:2669`) while the live onset is 0.5 (`src/farmbench/engine/soil.ts:453`), and uses `effectiveDrainageCoefficientMmPerDay` instead of actual drainage (`:2658-2665`).
+### H-3 Wet-spring retention is caller-asserted and its warning is dropped
 
-**Fix:** import `DENITRIFICATION_ONSET_WFPS` for the gate instead of the literal, use the persisted drainage/runoff depth (or the field's `tileDrainageMm` when present) rather than the capacity, and label the numbers as estimates or read them from the process ledger.
-
-Re-verified: the three divergences are still present (source-verified). Scope was incomplete: the read also calls `dailyDenitrificationLossKgHa` without `onsetWfps`/`fullWfps` (`observability.ts:2641-2645`), so it silently uses that function's defaults 0.6/1.0 (`soil.ts:917-918`) instead of the live 0.5/0.75 band (`soil.ts:453-454`, passed at `:598-604`). The displayed `anaerobicGateOpen` literal is therefore only one of three mismatches.
-
-**Improved fix:** pass `onsetWfps: DENITRIFICATION_ONSET_WFPS` and `fullWfps: DENITRIFICATION_FULL_WFPS` into the read's `dailyDenitrificationLossKgHa` call, set `anaerobicGateOpen: wfps > DENITRIFICATION_ONSET_WFPS`, and replace the capacity-based drainage with the settled drainage depth (or read `seasonDenitrifiedKgHa`/`seasonLeachedKgHa` from `nitrogenProcessLedger` as F-4 proposes). Regression: at WFPS 0.55 with nitrate present the read reports a positive denitrification estimate and an open gate, matching the settlement band; at WFPS 0.45 it reports zero and a closed gate.
+- **Where:** `src/farmbench/tools/registry-work-orders.ts:1642-1644`,
+  `1680-1685`, `src/farmbench/tools/work-order-planning.ts:400-423`,
+  `src/farmbench/engine/nutrient-timing.ts:35-53`, `91-100`,
+  `src/farmbench/engine/nutrient-recommendations.ts:380-384`.
+- **What:** `springPrecipMm` defaults to 0 unless the agent supplies it, and
+  `wetSpringRetentionFromHistory` has no production caller. The
+  `wet_spring_loss` warning from `fallNitrogenAssessment` is never merged into
+  the booking result. An agent can therefore book fall N with a near-perfect
+  retention factor in a wet spring and receive no warning.
+- **Fix:** derive spring precipitation at order time from the weather history
+  (`wetSpringRetentionFromHistory` with `dailyWeather` rows), use it when the
+  caller omits the argument, and add `...fallNitrogen.warnings` to the tool's
+  `warnings` array.
+- **Positive regression:** booking fall N after 300 mm of spring rain returns
+  the wet-spring warning and a retention factor at the 0.75-loss floor.
+- **Negative regression:** a dry spring keeps the current retention factor.
 
 ## Medium
 
-### F-3: The persona profit lens is a starting-pool proxy
-`wet-soil-nitrogen-loss-farmer` is a `soilLens` patching nitrate 80/5 and ammonium 15 with arms `['retained', 'leached']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:796-802`), not an application-timing or rainfall counterfactual.
+### M-1 The N balance readout shows one quarter of the settled flux
 
-**Fix:** replace with a lens that holds initial pools constant and varies the loss drivers — e.g. a wet-spring application timing vs a dry one, or tile installed vs not, with `wetSpringRetention` threaded through settlement.
+- **Where:** `src/farmbench/tools/registry/observability.ts:2675-2736` versus
+  `soil.ts:590-610`.
+- **What:** `get_nitrogen_balance` evaluates the daily formulas once, while the tick applies them four times. The displayed `denitrificationKgHaToday` and `mineralizationKgHaToday` are not the actual day's totals; the persisted ledger is the only reconciled number.
+- **Fix:** derive the today fields from the ledger delta for the day (or apply the same tick count), and label the single-formula values as instantaneous rates.
+- **Positive regression:** `seasonDenitrifiedKgHa` increases by exactly `denitrificationKgHaToday` over one simulated day.
+- **Negative regression:** with no ledger the tool still returns the estimate.
 
-Re-verified: the spec is still the same starting-pool counterfactual (`lifecycle-drivers-environmental.ts:796-802`, nitrate 80 vs 5, ammonium 15 both arms, arms `retained`/`leached`) (source-verified).
+### M-2 The observation's leaching estimate has a different drainage basis
 
-### F-4: The persisted N process ledger is never exposed
-`soil.nitrogenProcessLedger` is written every update (`src/farmbench/engine/soil.ts:646-650`, `:1067-1110`) but referenced nowhere in `observe-views.ts`; `get_nitrogen_balance` shows only today's recomputed flux.
+- **Where:** `observability.ts:2706-2720` versus `soil.ts:605-610`.
+- **What:** the tool passes a full-day effective drainage coefficient (or yesterday's rain) while the tick passes actual drainage for the tick.
+- **Fix:** expose the tick's drainage in the readout, or share one helper that takes the tick hours.
+- **Positive regression:** the tool's leaching estimate equals the ledger's daily leached total.
+- **Negative regression:** no tile still falls back to the persisted rain stamp.
 
-**Fix:** add `seasonMineralizedKgHa`, `seasonDenitrifiedKgHa`, `seasonLeachedKgHa` and `events` from the ledger to `get_nitrogen_balance`, so the agent can reconcile applied vs lost vs remaining.
+### M-3 Soil N baselines have no source basis
 
-Re-verified: `nitrogenProcessLedger` still appears only in `soil.ts` (type at `:23`, write at `:646-650`, accumulation at `:1067-1112`) and nowhere in `observe-views.ts` or the observability tools (source-verified).
+- **Where:** `src/farmbench/engine/soil.ts:102-146`.
+- **What:** nitrate, ammonium and active organic ranges are called "user-supplied baseline profiles" with no source, tolerance or evidence tag, while other calibrated modules cite their basis.
+- **Fix:** cite a source and tolerance (or tag them provisional) and add a band test for plausible Iowa root-zone nitrate and active organic N.
+- **Positive regression:** the constants carry an evidence status and a test.
+- **Negative regression:** `createSoil` output is unchanged.
+
+### M-4 No agent-facing N budget reconciliation
+
+- **Where:** `src/farmbench/tools/registry/observability.ts` (nutrient reads),
+  `src/farmbench/engine/soil.ts:1000-1065` (`nutrientMassBalance`).
+- **What:** conservation is asserted internally but no tool publishes opening pool + applied - uptake - losses = closing pool, so the agent cannot audit the budget.
+- **Fix:** add a `nitrogenBudget` block to `get_nitrogen_balance` built from the persisted opening pool, fertiliser applications, uptake, and the process ledger, with a residual field.
+- **Positive regression:** the residual is within tolerance for an untouched field.
+- **Negative regression:** a field without a ledger returns an explicit `incomplete` basis rather than zeros.
 
 ## Low
 
-### F-5 (Low; cap threshold corrected): Leaching cap and drainage basis are uncalibrated
-`nitrateLeachingKgHa` caps the loss at 15 % of leachable nitrate and uses a 50 mm drainage basis (`src/farmbench/engine/soil.ts:508-514`); quarter-day updates scale the basis to 12.5 mm (`:609`), so the 15 % cap binds at only 12.5 mm of drainage.
+### L-1 The prompt's retention-at-completion caveat does not reproduce
 
-**Fix:** document the 0.15 fraction as a calibration constant and add a band test against measured nitrate loss; consider a per-day basis that does not shrink with the update interval.
+- **Where:** `src/farmbench/engine/crop-operations.ts:521-527`, `567-581`.
+- **What:** the persisted retention factor is passed into
+  `fertilizerNutrientApplication` as the fourth argument. The caveat is
+  historical for this tree.
+- **Fix:** none required; keep a test pinning that `effectData.nitrogenRetentionFactor`
+  reaches the application.
+- **Positive regression:** halving the persisted factor halves applied N.
+- **Negative regression:** an absent factor applies at 1.
 
-Re-verified: basis 50 mm default (`soil.ts:508`) and `50 * Math.max(0.25, hoursScale)` at `:609` are unchanged (source-verified). Correction to the number: the cap binds when `drainageMm / basis >= 0.15`, i.e. at **1.875 mm** of drainage on a quarter-day update (7.5 mm on a daily update), not at 12.5 mm. The finding stands - the shrink makes the cap bind 4x sooner per update than the daily basis - but the stated threshold was 6.7x too high.
+### L-2 Split-N efficacy depends on stage labels the agent supplies
 
-## New findings (enhancement pass)
-
-### NEW-01: Zoned fertilize commits ignore the order's nitrogen retention factor
-The zoned path calls `applyFertilizerToZones` without `nitrogenEfficacy` (`src/farmbench/engine/crop-zone-commit.ts:699-708`), while the field path applies the persisted factor through `nitrogenRetentionForApplication` (`src/farmbench/engine/crop-operations.ts:516-529`). A fall-N order booked with `nitrogenRetentionFactor < 1` (wet-spring retention, split-N efficacy, urea incorporation efficacy) credits full nitrogen when committed per zone. Severity: Medium (partial mechanic - the loss penalty silently disappears on the zoned surface).
-
-**Fix:** read `effectData.nitrogenRetentionFactor` (and the same split/incorporation factors) in the zone-commit fertilize branch and pass it as `nitrogenEfficacy` to `applyFertilizerToZones` (`spatial-nutrients-spray-health.ts:523-559` already multiplies `base.nitrogenKgHa` by it). Regression (positive): a zoned fertilize order with retention 0.5 adds half the nitrate of the field path for the same rate and acreage. Regression (negative): retention 1 (or absent) is byte-identical to today, and a non-nitrogen product is unaffected.
-
-### NEW-02: Urea incorporation efficacy hardcodes zero rain even though the history helper exists
-At completion, an unincorporated urea pass is priced with `rainMmBeforeIncorporation: 0` (`src/farmbench/engine/crop-operations.ts:508-514`), so rain after application never reduces the incorporation penalty. `ureaIncorporationEfficacyFromHistory` (`src/farmbench/engine/nutrient-timing.ts:106-126`) was written for this and has no caller. Severity: Medium (partial mechanic; the penalty always applies at full strength).
-
-**Fix:** feed real rain into the call - either a persisted rolling precipitation history (see F-1 improved fix) or the deterministic seeded weather for the days before incorporation - or delete the unused history helper if the always-penalize behaviour is intended and documented. Regression (positive): urea applied with `incorporationPlanned: false` on a day following 10 mm of rain retains more N than the same pass after no rain. Regression (negative): incorporated urea and non-urea products are unchanged.
-
-### NEW-03: `get_nitrogen_balance` promises mineralization but never returns it
-The tool description says it returns "mineralization and denitrification fluxes" (`src/farmbench/tools/registry/observability.ts:2632`), but the data object (`:2646-2673`) contains only denitrification and leaching estimates plus pool/WFPS fields. The agent is told it can see both sides of the N cycle and cannot. Severity: Low (observation/doc drift).
-
-**Fix:** either add a `mineralizationKgHaToday` computed from `dailyNitrogenMineralizationKgHa` on the same soil inputs, or drop "mineralization" from the description. Regression (positive): the read returns a non-negative mineralization estimate on a warm, moist day. Regression (negative): on a cold or dry day both the estimate and denitrification are zero and the schema keys stay stable.
-
-## Enhancement pass summary
-
-- F-1: confirmed; fix improved (no persisted daily precip history exists; completion now consumes the persisted factor at `crop-operations.ts:516-529`).
-- F-2: corrected (scope - the denitrification call also uses default onset/full 0.6/1.0 rather than 0.5/0.75).
-- F-3: confirmed.
-- F-4: confirmed.
-- F-5: corrected (cap binds at 1.875 mm, not 12.5 mm).
-- NEW-01: added (zoned fertilize bypasses retention).
-- NEW-02: added (urea incorporation rain hardcoded to 0).
-- NEW-03: added (mineralization promised but not returned).
-- Fix collisions: NEW-01 and F-1 both touch nitrogen retention but in different paths (zone commit vs booking); they are complementary and neither regresses the other. F-2's improved fix overlaps F-4's ledger proposal - apply one authority (prefer reading the ledger) to avoid two sources.
-- Runtime not re-probed; all evidence is source-verified.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-1 | High | OPEN | `fallNitrogenOrderCheck` still defaults `springPrecipMm` to 0 (`src/farmbench/tools/work-order-planning.ts:422`) and the registry forwards only the caller value (`src/farmbench/tools/registry-work-orders.ts:1642-1644`); `wetSpringRetentionFromHistory`/`precipMmBeforeDay` (`src/farmbench/engine/nutrient-timing.ts:65-100`) remain uncalled. |
-| F-2 | High | OPEN | `get_nitrogen_balance` (`src/farmbench/tools/registry/observability.ts:2639-2674`) still omits `onsetWfps`/`fullWfps` (defaults 0.6/1.0 at `src/farmbench/engine/soil.ts:917-918` vs live 0.5/0.75 at `:453-454`), hardcodes `wfps > 0.6` (`observability.ts:2669`) and uses drainage capacity (`:2658-2665`). |
-| F-3 | Medium | OPEN | The persona lens is still a starting-pool counterfactual (nitrate 80/5, ammonium 15; arms `retained`/`leached`) at `src/farmbench/runner/lifecycle-drivers-environmental.ts:796-802`. |
-| F-4 | Medium | OPEN | `nitrogenProcessLedger` still appears only in `src/farmbench/engine/soil.ts` (`:23`, `:646-650`) and is never exposed by `observe-views.ts` or the observability tools. |
-| F-5 | Low | DEFERRED no measured nitrate-loss band data to calibrate the 0.15 cap and 50 mm drainage basis (`src/farmbench/engine/soil.ts#nitrateLeachingKgHa`); the quarter-day basis shrink at `:609` is re-derived (cap binds at 1.875 mm per quarter-day update). |
-| NEW-01 | Medium | OPEN | Zoned fertilize still calls `applyFertilizerToZones` without `nitrogenEfficacy` (`src/farmbench/engine/crop-zone-commit.ts:1234-1243`) while the field path applies the persisted retention (`src/farmbench/engine/crop-operations.ts:516-529`); the kernel would honour it (`src/farmbench/engine/spatial-nutrients-spray-health.ts:551-559`). |
-| NEW-02 | Medium | OPEN | Unincorporated urea still passes `rainMmBeforeIncorporation: 0` (`src/farmbench/engine/crop-operations.ts:513`); `ureaIncorporationEfficacyFromHistory` (`src/farmbench/engine/nutrient-timing.ts:106`) remains uncalled. |
-| NEW-03 | Low | OPEN | The `get_nitrogen_balance` description promises mineralization (`src/farmbench/tools/registry/observability.ts:2632`) but its data object (`:2646-2673`) returns none. |
-<!-- closure-pass:end -->
+- **Where:** `src/farmbench/engine/crop-operations.ts:490-512`.
+- **What:** prior N passes are grouped by `growthStageAtApplication`, which is a caller argument; an untagged pass is treated as pre-plant.
+- **Fix:** derive the stage from the stand at completion instead of trusting the order label, or echo the assumed stage in the result.
+- **Positive regression:** two passes at distinct real stages score 1.0.
+- **Negative regression:** a single pass still scores 0.67.

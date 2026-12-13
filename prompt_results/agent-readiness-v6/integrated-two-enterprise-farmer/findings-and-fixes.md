@@ -1,50 +1,91 @@
-# Findings and fixes
+# Findings and fixes - integrated two-enterprise farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Counts: **Medium 1, Low 2**. No Critical or High established in source.
 
-Ranked Critical / High / Medium / Low. No Critical, High or Medium findings were proven.
+---
 
-## F19-A (Low) — Forage budget alert hides the computed head-day shortfall
+## F19-02 (Medium, preserved) - Forage budget alert is a static projection
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/forage.ts#forageAlerts` (lines 1639-1648); `#forageBudgetClosure` (lines 1511-1592)
-- **Why:** `forageBudgetClosure` already computes `coverShortfallHeadDays`,
-  `coverHeadDays`, `targetHeadDays`, `emergencyHayKg` and `emergencySilageKg`, but
-  the alert message is the generic "Usable hay/silage stock is below the winter
-  feed budget". An agent cannot see how short it is or which feed is missing from
-  the alert stream alone, even though the numbers exist.
-- **Exact fix:** In `forageAlerts`, include the closure numbers in the message and
-  payload, e.g. `coverShortfallHeadDays`, `emergencyHayKg`, `emergencySilageKg`,
-  and `enablingTool: 'manage_forage'`.
-- **Positive regression:** set a winter budget above usable stock; the alert
-  reports the exact shortfall head-days and the hay/silage kg needed.
-- **Negative regression:** with stock above budget, no cover alert is emitted and
-  `coverShortfallHeadDays` is 0.
+**Evidence class:** source-verified.
 
-Re-verified: `forageBudgetClosure` computes all five values (`src/farmbench/engine/forage.ts:1511-1592`) and `forageAlerts` still emits the generic message at `1645`, keyed only on `closure.emergencyFeedKg > 0` at `1641` (source-verified).
+`forageBudgetClosure` (`src/farmbench/engine/forage.ts:1523-1592`) computes
+winter stored-forage demand from `winterStoredForageDemand`
+(`:1486-1509`), which uses `dailyWinterStoredForageRationKgPerHead`
+(`src/farmbench/engine/livestock-nutrition.ts:45-59`) - a fixed mid-winter
+day, range housing and -2 °C - multiplied by head. It does not read the herd's
+persisted ration (`feedLot.components`), reserve (`feedReserveKg`) or pasture
+intake, and `forageAlerts` (`forage.ts:1595-1650`) raises one generic
+"below the winter feed budget" alert from it. The budget is therefore a
+what-if for a representative winter, not a read of what these herds will eat.
 
-Fix assessment: needs improvement - the alert return type has no payload or `enablingTool` field (`src/farmbench/engine/forage.ts:1595-1600`), the alert is spread into observation alerts (`src/farmbench/engine/observe-views.ts:3411`), and `registry-work-order-forage.ts:347` reduces it to ids. Extend the alert shape (and its consumers) or add a bounded `details` object; `manage_forage` is a registered tool (`registry-work-order-forage.ts:38`), so the suggested enabling tool is correct.
+**Fix:** derive the demand from the herd's persisted ration and remaining
+reserve (or from `winterRationForHousing` with the actual clock day, housing
+and forecast temperature), and publish the basis fields used. Keep the
+head-day comparison but label it `advisory-projection`.
 
-## Resolved / not reproducible
+**Positive regression:** a herd fed a hay-only ration with a large reserve
+does not trigger the emergency-feed alert; a herd with no reserve does.
+**Negative regression:** `set_forage_budget` still refuses an unsafe
+emergency feed quantity or ledger value.
 
-- **F19-02 (forage head-day budget alerts not bound to herd consumption):** current
-  `forageBudgetClosure` derives demand from `winterStoredForageDemand` (ration
-  hay/silage per head-day × head) and the alert keys on `emergencyFeedKg`. It binds
-  to herd consumption now. Confirmed in source.
-- **F19-01 (pollination settlement at harvest):** `agronomy.ts:1242,2047` and
-  `crop-completion-harvest.ts:1200` both read `effectiveHives` for the pollination
-  factor. Confirmed at the current symbol owner.
+---
 
-Re-verified: F19-02 - `winterStoredForageDemand` (`src/farmbench/engine/forage.ts:1486-1509`) drives `forageBudgetClosure` and the alert gate at `1641` (source-verified). F19-01 - the hives are counted at `src/farmbench/engine/agronomy.ts:1242` and the resulting `pollination` field is written at `2047`, with the harvest path at `src/farmbench/engine/crop-completion-harvest.ts:1200-1207`; `rentedHivesForField` is added on both paths (`bees.ts:805-829`) (source-verified).
+## IG-01 (Low) - Forage alerts omit enablingTool and basis markers
 
-Correction: `agronomy.ts:2047` is the `pollinationFactor` field on the advanced stand, not a direct `effectiveHives` read - the count is computed at `1242` and consumed at `2047`. The resolution conclusion is unchanged.
+**Evidence class:** source-verified.
 
-## Enhancement pass summary
+`forageAlerts` returns `{id, kind, message, severity}` only
+(`src/farmbench/engine/forage.ts:1595-1650`), while the alert contract used by
+neighbouring owners includes `enablingTool` (e.g.
+`src/farmbench/engine/perennial-blocks.ts:1649-1661`) and advisory producers
+mark `basis`/`settlementInput` (e.g. `observe-alerts.ts:1033-1064`). A
+bale-combustion or budget alert therefore tells the agent what is wrong but
+not which tool to call.
 
-| Finding | Disposition | Severity |
-| --- | --- | --- |
-| F19-A | Confirmed (fix improved) | Low |
-| F19-02 | Confirmed resolved | - |
-| F19-01 | Corrected (citation role at 2047) | - |
+**Fix:** add `enablingTool` (`manage_forage`, `sell_forage`,
+`set_forage_budget` or `buy_input`) and `basis: 'advisory-projection'`,
+`settlementInput: false` to each alert.
 
-Counts: confirmed 2, corrected 1, invalidated 0, new 0. No new defect was proven in the two-enterprise seam; runtime not re-probed.
+**Positive regression:** every `forageAlerts` entry carries a registered tool name.
+**Negative regression:** the alerts stay non-mutating and are still merged into observation.
+
+---
+
+## IG-02 (Low) - Manure application has no labour or machinery cost
+
+**Evidence class:** source-verified.
+
+`apply_manure` (`src/farmbench/tools/registry/manure.ts:216-800`) applies
+nutrients, sets organic matter, draws the herd pool and storage, and enforces
+setbacks/winter/MMP gates - but posts no labour, machinery or cash cost. Its
+own description says "application labor, machinery, and cost are not
+modeled" (`manure.ts:851-856`). The nutrient return is therefore free, which
+favours the cattle+crop loop economically.
+
+**Fix:** price the application from persisted equipment and labour (spreader
+machine hours, fuel, and operator hours at the catalog wage) as a balanced
+ledger entry, consistent with other field operations.
+
+**Positive regression:** applying manure posts a nonzero fuel/labour cost and the field still receives the calculated nutrients.
+**Negative regression:** an unsafe winter application is still recorded with reduced efficacy and a violation, and a caller cannot zero the cost.
+
+---
+
+## Re-verified resolved
+
+- **F19-01 (pollination settlement)** - current owner consumes the effect:
+  `canonicalPollinationFactor` (`engine/agronomy-field-weather.ts:8-30`) is
+  called in the flowering-stage stand advance with on-farm plus rented hives
+  (`engine/agronomy.ts:1369-1379`; `engine/bees.ts#effectiveHives`,
+  `#rentedHivesForField`, `#pollinationFactor`), and the realized factor is
+  persisted in `qualityHistory.pollinationFactor` (`engine/phenology.ts:690-730`)
+  and published in observations (`observe-alerts.ts:3595-3615`).
+
+## Verified strengths
+
+- Both domains coexist in one state and advance in one canonical system set.
+- One scheduler, one labour pool and one machinery fleet serve both enterprises.
+- Manure returns through one nutrient ledger with unit validation and compliance gates.
+- Forage lots are real inventory with one feed path.
+- Sales are lot-scoped, gate-consistent and caller-price-resistant.
+- Combined NAV includes both enterprises once.

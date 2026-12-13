@@ -1,35 +1,22 @@
 # Stage 6 - Field payoff
 
-Verify earlier trafficability and work windows reach real field operations, yield, erosion/sediment loss and harvest.
+Verify earlier trafficability and work windows reach real field operations, yield, erosion/sediment loss, and harvest rather than only a status field.
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Field status, work-window alerts and agronomy expose trafficability. |
-| Reachable | Pass | A tiled wet field. |
-| Executed | Pass | `tileReopensField` is called in the agronomy soil gate; `drainedWaterloggingFactor` is in the quality path. |
-| Effective | Partial | Tile water removal and trafficability are live, but ponding relief ignores blowout/blocked/condition. |
-| Observable/recoverable | Pass | Work-window alerts name `install_tile`; field status shows water. |
-| Settled/durable | Pass | Soil water is persisted by the flux; trafficability gain persists on drainage. |
-| Repeatable/economical | Partial | Physical benefit is real; economic benefit is not shown. |
+| Channel | Live caller | Class |
+|---|---|---|
+| Trafficability | `src/farmbench/engine/agronomy.ts:1430-1444`: `soilTrafficable = isTrafficable(soil) || (field.drainage !== undefined && tileReopensField(...))`; `trafficable` then gates field work dispatch (`src/farmbench/engine/scheduler/index.ts:1220-1230`) and is published by field status. | source-verified |
+| Waterlogging quality | `drainedWaterloggingFactor(wfps, field.drainage, ...)` in the physical-quality product (`agronomy.ts:1765-1785`), feeding cumulative quality and harvest. The undrained path uses `waterloggingStressFactor`. | source-verified |
+| Soil water / nitrogen | `tileDrainageMm` reduces the water pool in `updateSoilWithFlux` (`src/farmbench/engine/soil.ts:550-587`), lowering WFPS-driven denitrification and leaching (`agronomy-field-weather.ts:299-317`). | source-verified |
+| Ponding | `pondDepthMmForField` persisted into `drainage.pondDepthMm` by agronomy and by the Night automation (`agronomy-field-weather.ts:339-360`; `automation.ts:330-345`) - two writers with different inputs (D-09). | source-verified |
+| Erosion/sediment | `waterwaySedimentLossForField` (conveyance into the sediment curve, `tile-drainage.ts:648-671`); `runoffForField` provides slope/cover. | source-verified |
+| Harvest | Quality and yield reach harvest settlement through the stand's cumulative quality (`src/farmbench/engine/crop-completion-harvest.ts`). | source-verified |
+| Work windows | `src/farmbench/engine/work-windows.ts#assessWorkWindow` reads trafficability/weather; drainage changes the field's trafficable state that feeds it. | source-verified |
 
 ## Trace
 
-- **Tool/schema:** no new tool; agronomy and work windows.
-- **Registration/availability:** agronomy system and work-window gate in `src/farmbench/engine/work-windows.ts`.
-- **Handler/engine mutation:** `tileDrainageForSoilWater` removes excess above field capacity adjusted by retention, capped by effective coefficient (`src/farmbench/engine/tile-drainage.ts:229-245`). `tileReopensField` requires the 0.95 trafficability threshold to clear within design capacity; frozen soil (<2 C) never reopens (`387-428`). `drainedWaterloggingFactor` relieves WFPS by `0.05 * reliefShare` (`293-330`). `drainageTrafficabilityGain` caps at 0.25 (`368-380`).
-- **Scheduler/Night caller:** agronomy per tick; Night drainage effects via automation.
-- **Persisted state/invariants:** soil water, `trafficabilityGain`, `pondDepthMm`.
-- **Observation/alert:** work-window alerts for trafficability name `install_tile` (`src/farmbench/engine/work-windows.ts:249`, `275`, `293`).
-- **Ledger/NAV:** none directly.
-- **Source symbol:** `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater`; `#tileReopensField`; `#drainedWaterloggingFactor`; `#wetSpotPondingDays`.
-- **Evidence class:** source-verified.
-
-## Ponding-relief defect
-
-`wetSpotPondingDays` computes `drainedShare` from `field.tile.drainageCoefficientMmPerDay` rather than `effectiveDrainageCoefficientMmPerDay(field)` (`src/farmbench/engine/tile-drainage.ts:346-354`). A blown-out tile (15% effective), blocked outlet (25%) or failed infrastructure asset therefore gets the same ponding relief as a fully working design. This is IC-63-2.
-
-## Stage result
-
-The main trafficability and yield-quality paths are live and bounded. Ponding relief is not consistent with the effective drainage coefficient.
+- Wet day -> tile flux removes surplus -> lower WFPS -> better waterlogging factor and less denitrification -> earlier `tileReopensField` -> work orders dispatch -> crop planted/harvested on time -> higher quality and yield.
+- No drainage: identical run except the drain terms are absent (`field.drainage === undefined` keeps the plain stress curve), so the effect is attributable.

@@ -1,49 +1,43 @@
-# Stage 2 — Planting for thermal time
+# Stage 2 - Planting for thermal time
 
-Are planting work orders settled into stands whose development accumulates GDD
-from the correct sowing date?
+Are planting work orders settled into stands whose development accumulates GDD from the
+correct sowing date?
 
-## What is supposed to happen
+**Status: works.**
 
-`lat.md/season-workflows.md` and `lat.md/crops.md` → "Planting timing and weather
-losses": a planting order creates a stand stamped with the sowing day and a
-GDD target; development counts thermal time from that day (with the planting
-slope penalties for early/late sowing).
+## Source trace
 
-## What the code does
-
-- Stands are opened by `src/farmbench/engine/phenology.ts#createCropStand`, and
-  plant orders settle through
-  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` /
-  `applyCropWorkOrderCompletion`.
-- `CropStand` carries `plantingDay`, `baseTempC`, `upperTempC`, `gddTarget`,
-  `gddAccrued`, `plantingFitness` and the vernalization fields consumed by
-  `quarterlyCropGdd`.
-- Planting timing penalties are `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`
-  and `calibratedPlantingYieldFactor` (see `lat.md/crops.md`).
+- `plant_field` in `src/farmbench/tools/registry/field-work.ts` ->
+  `src/farmbench/tools/registry-work-order-planting.ts` creates the order;
+  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` opens the stand with
+  `src/farmbench/engine/phenology.ts#createCropStand`.
+- `createCropStand` validates `baseTempC`, optional `upperTempC`, `gddTarget`, and
+  `plantingDay`/`plantingYear`, sets `stage: 'planted'`, `gddAccrued: 0`, and stamps
+  `predictedFloweringDay` from `#predictedFloweringDayFor` at
+  `#CALIBRATED_DAILY_GDD` (advisory, not a weather-updated forecast).
+- The catalog supplies per-crop `base_c`, `upper_c`, `to_maturity_c_days` and
+  `vernalization_included` (e.g. `src/farmbench/catalog/data/crops/winter_wheat.json`:
+  base 0 C, upper 25 C, 1650 GDD, vernalization included).
+- Planting-window and soil-temperature gates come from
+  `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` and
+  `#calibratedPlantingSoilTempGate`, so a cold seedbed is reported and can refuse
+  planting when predicted seed quality is zero.
 
 ## What works
 
-- The stand persists its sowing day, and `chillingHoursSincePlanting`
-  (`agronomy.ts#chillingHoursSincePlanting`) wraps the day difference modulo
-  365, so a stand planted late in the year still accrues thermal time across
-  the year boundary.
-- `plantingFitness` folds into both `yieldPotential` and the nutrient biomass
-  fraction, so a poor planting date is felt downstream, not just logged.
+- The stand's planting day/year is persisted, and the daily GDD path reads the stand's
+  own base and upper temperatures, so heat units accrue from the sowing date rather
+  than a calendar default.
+- The stand starts at zero GDD, so a later planting cannot inherit earlier heat.
 
-## Gaps for an AI agent
+## Gaps
 
-- `chillingHoursSincePlanting` uses an *elapsed-day proxy* (`elapsedDays * 24 *
-  hourlyRate`) whenever the persisted `vernalizationHours` is absent
-  (agronomy.ts:1164-1166). Two stands with the same elapsed days but different
-  cold exposure can read the same chill until the night tick has persisted the
-  counter, so early-season orientation can be misleading (finding S-04).
-- The agent is not shown the crop's `gddTarget` against the remaining-season GDD
-  in the planting decision payload; `varieties.ts#remainingSeasonGddForDay`
-  exists but is used for advice/replant economics, not surfaced at plant time.
+- `predictedFloweringDayFor` assumes a fixed daily GDD and is published as advisory;
+  the field status marks it advisory, but an agent can still mistake it for a
+  weather-aware forecast. It should be labelled beside the realized GDD fraction in
+  every read that publishes it (minor; already partly done).
+- No defect found in the settlement of planting into a stand in this pass.
 
-## Fix direction
+## Verdict
 
-- Always seed `vernalizationHours` at planting so the proxy is never the
-  authority.
-- Surface `remainingSeasonGddForDay` vs `gddTarget` in the planting response.
+Exposed, reachable and functional.

@@ -1,19 +1,15 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-**Verdict: Pass (source-derived); runtime not re-probed.**
+A second season reaches terminal state without harness faults; guard paths fail
+safely and support cost is separate from economic viability.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Second season with the same implements |
-| Handler | All seams are persisted field scalars with clamps |
-| Engine mutation | none traps the harness |
-| Scheduler / Night caller | Night agronomy tick returns cleanly with no weed/stone orders |
-| Persisted state | bounded 0..1 / 0..3 |
-| Observation | n/a |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | guard paths return typed codes (`HOE_NON_ROW_CROP`, `WEED_TOO_LARGE_FOR_MECHANICAL`) without throwing |
-| Exact source symbol | `weedToolDecision` |
-| Evidence class | source-derived |
+## Assessment
 
-Guard paths fail safely: a bad tool/crop combination settles a bounded injury instead of crashing. Support cost (calibration/repair) is separate from economic viability. Two-season termination is not runtime-verified.
+- **Termination:** bounded field loops, seedbank clamps, one stone class per pass; no unbounded loop found.
+- **Fail safely:** wrong tool, no implement, below stone ceiling, saturated/frozen ground and broken machine return coded outcomes without partial writes.
+- **Second season:** seedbank, resistance, compaction and stone load carry; a second season terminates by the same bounds.
+- **Economical:** no run executed. Implement capital (stone picker 1.5M, weeder 0.9M, hoe 0.4M cents) plus 75 hp tractor vs dockage/injury avoided is not measured.
+
+## Verdict
+
+Repeatable in source structure; economic viability not verifiable without a run.

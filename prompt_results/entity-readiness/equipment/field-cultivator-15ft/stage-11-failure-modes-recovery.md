@@ -1,38 +1,29 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11: Failure modes and recovery
 
-**Stage question:** Are the enumerated failures specific and non-destructive, with a disclosed next tool and no double-charge on retry?
-
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Verdict: **Functional**. Refusals are coded, non-destructive and name recovery.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Failure | Code / source | Destructive? | Recovery |
 |---|---|---|---|
-| Underpowered -> specific hp reason | `engine/machinery.ts:885-900` | source-verified | true |
-| No-till -> `TILLAGE_SYSTEM_CONFLICT` | `tools/registry-work-orders.ts:531-540` | source-verified | true |
-| No-till lacks `enablingTool` | same | source-verified | gap |
-| Missing operator -> `NO_OPERATOR` | `registry-work-order-activation.ts:182` | source-verified | true |
-| Grounded/broken -> `MACHINE_OUT_OF_SERVICE` | `registry-work-order-activation.ts:200-212` | source-verified | true |
-| Rejected repair debits nothing | `machinery-repair.ts:47` | source-verified | true |
-| Failed auction -> `not_sold` then relist | `machinery-auction.ts` | source-verified | true |
+| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` `src/farmbench/engine/machinery.ts:949-963`; `machine-capability.ts:870-880` | No | Bind a ≥150 hp tractor |
+| No-till refusal | `TILLAGE_SYSTEM_CONFLICT` `src/farmbench/tools/registry-work-orders.ts:531-541` | No | Change the field system or field |
+| Wet field | `FIELD_NOT_TRAFFICABLE` (field-work gate) | No order | Dry out, or `trafficOverride:true` |
+| Frozen field | pause `frozen_ground` + `FROZEN_GROUND` `machinery-system.ts:300-310, 539-548, 634-645` | Order paused | Resume after thaw |
+| Missing operator | activation gate; `OPERATOR_EXHAUSTED` on resume (`src/farmbench/engine/scheduler/carry-over.ts`) | No | Hire/assign or wait |
+| Grounded/broken cultivator | `MACHINE_OUT_OF_SERVICE` `machine-capability.ts:124-131, 186-197`; pause `machinery-system.ts:567-578`; structural notice `658-670` | Order paused | `repair_machine` / `schedule_maintenance` |
+| Failed cold start | `COLD_START_REFUSED` `machine-capability.ts:286-300` | No | `refuel` winter diesel / thaw |
+| Rejected repair | `VALIDATION_ERROR`/`NO_OPERATOR` `machinery-repair.ts:136-260` | No | Fix args or assign a hand |
+| Failed auction | reserve not met `machinery.ts:2091`; relist fee `machinery-auction.ts:364` | Machine retained | Relist or sell elsewhere |
 
-## Trace
+## Recovery integrity
 
-Guards run before order append or `applyEffects`; rejection returns the input state. `buildObservation` surfaces machinery alerts with `enablingTool`.
+- No double fuel/till on retry: fuel/wear are charged per progressed tick; a
+  refused order has no progress and completion effects are order-id keyed.
+- Repair retries are once-keyed (`repairCompletionKey`).
+- No rejected order changes soil, weeds or cash: booking gates precede creation.
 
-## Specifics and gaps
+## Notes
 
-- No-till refusal lacks an explicit enabling tool (FC-03).
-- A retry creates a new order id, so no double-till or double-fuel.
+- `assertTillageSystem` (`src/farmbench/engine/state/invariants-extra.ts:2056`)
+  also rejects a persisted order that breaks the field's policy.

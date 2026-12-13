@@ -1,37 +1,20 @@
-# Stage 03 - Best and worst conditions
+# Stage 3 - Best and worst conditions
 
-**Stage question:** Is the +3 C/tick warming model driven by real tick and ambient state; do `weatherWearMultiplier` mud x2.5, frozen x1.6 and forced x1.5 apply; does `buildObservation` show temperature and headroom before a pickup decision?
+**Verdict: Fully functional** (source-verified; one Low documentation drift).
 
-## Gate verdicts
+## Required trace
 
-| Gate | Verdict | Evidence class |
+| Element | Exact source symbol | Evidence |
 |---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+| Ambient-driven warming (passive conduction toward ambient) | `src/farmbench/engine/dairy-operations.ts#nextTankTempC` (`TANK_PASSIVE_CONDUCTIVITY`, `TANK_MAX_PASSIVE_RISE_C`) | source-verified |
+| Cooler-failure +3 C/tick rise | `nextTankTempC` (`TANK_TEMP_RISE_PER_TICK_C` when `coolerFailure`) | source-verified |
+| Recovery at serviced capacity | `nextTankTempC` (`TANK_TEMP_RECOVERY_PER_TICK_C`), `#bulkTankCoolerCapacityCPerTick` | source-verified |
+| Mud x2.5, frozen x1.6, forced x1.5 | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | source-verified |
+| Cold factor (source 4) vs warm 0.5 | `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | source-verified |
+| Temperature/headroom disclosure | `src/farmbench/engine/observe.ts#buildObservation` (`bulkTank`) | source-verified (temperature; headroom missing - BT-F01) |
 
-## Evidence matrix
+## Notes
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Target 3 C, safe max 4 C, full dump 9 C, rise 3 C/tick, ambient 20 C | `src/farmbench/engine/dairy-operations.ts` lines 183-197 | source-verified | Confirmed |
-| Ambient conduction per tick, capped at 4 C | `src/farmbench/engine/dairy-operations.ts#nextTankTempC` (lines 205-246) | source-verified | Confirmed |
-| Live ambient comes from the run weather | `src/farmbench/engine/livestock-tick.ts` line 1529 (`ambientC: runWx.tMaxC`) | source-verified | Confirmed |
-| Mud x2.5, frozen x1.6, forced x1.5 | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` (lines 193-216) | source-verified | Confirmed |
-| Weather context resolved from persisted soil | `src/farmbench/engine/machinery-system.ts#workWeatherContext` (lines 155-200) | source-verified | Confirmed |
-| Observation shows tank temperature | `src/farmbench/engine/observe.ts#buildObservation` (lines 303-312, 553-562) | source-verified | Confirmed |
-| Observation does not show fill/headroom | same symbols | source-verified | Gap |
-
-## Trace
-
-Night weather -> `weatherForRunDay(...).tMaxC` -> `dairyTankTick({ambientC})` -> `nextTankTempC` passive gain `min(4, (ambient - temp) * 0.12)` -> stored `herd.tankTempC` -> `tankDumpShare`. Field work -> `workWeatherContext` (waterFraction, temperature, trafficOverride) -> `applyMachineWear(... weatherMultiplier)` and `terrainFuelUplift`.
-
-## Source-verified specifics and gaps
-
-- The warming model is real and weather-driven: a faulted cooler adds a flat +3 C/tick and removes no heat; a healthy cooler removes up to its serviced capacity; passive ambient gain is capped at 4 C.
-- Mud/frozen/forced multipliers are exact and applied to wear (source-verified).
-- `buildObservation` discloses temperature but not tank fill or pickup headroom (BT-02). `manage_dairy action=get_dairy_status` does publish capacity, so the information exists through a secondary tool rather than the primary observation.
+- Best: shaded, ventilated, sealed, 20 C ambient, working compressor -> temperature held near the 3 C target. Worst: hot ambient, open lid, failing compressor -> warming toward 4 C and then the graded dump.
+- **BT-F02 (Low)**: cold wear factor is 4 in source, not the prompt's 2.
+- No weather scenario was probed.

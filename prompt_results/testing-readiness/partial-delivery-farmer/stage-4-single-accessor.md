@@ -1,30 +1,37 @@
-# Stage 4 — Single standing accessor
+# Stage 4 - single accessor
 
-Tactic: find a second standing authority that could be read to bypass the
-canonical one.
+Scenario: find a second standing read that bypasses `buyerStanding` or a
+non-neutral compliance weight.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Accessor | Role | File |
-|---|---|---|
-| `getBuyerStanding` | canonical sale-counterparty accessor (spot, direct, elevator, forward, auction, custom-hire, co-op, finished goods) | `buyer-standing.ts:100` |
-| `buyerStandingKey` | folds catalog contact into `COUNTERPARTY.elevator` | `buyer-standing.ts:32` |
-| `reputationPriceMultiplier` | pure score→multiplier, neutral 50 = 1.0 | `reputation.ts:109-112` |
-| `regulatorComplianceFactor` | applies `REGULATOR_COMPLIANCE_WEIGHT` 0.25 | `buyer-standing.ts:82-91` |
-| `buyerStanding` (apiary) | apiary-contract standing derivation | `apiary-quality.ts:497` |
+- `lat.md/scoring.md#Settlement trust boundaries` - `getBuyerStanding` is the
+  single counterparty-standing accessor.
+- `lat.md/community-welfare.md#Counterparty reputation`.
 
-- **Evidence class:** source-verified.
+## Source chain
 
-## Per-gate trace
+- `getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts:104`) is the one
+  snapshot: score, band, `priceMultiplier`, `termsMultiplier`,
+  `deliveryMissPenaltyCents`, blacklist cause.
+- `buyerStandingKey` (line 33) and `resolveBuyerStandingKey` (line 39) fold the
+  catalog's named elevator-staff contact and processor alias into one key.
+- `regulatorComplianceFactor` (lines 86-95) applies
+  `REGULATOR_COMPLIANCE_WEIGHT = 0.25`: at neutral regulator score 50 the
+  `reputationPriceMultiplier` is exactly 1, so the factor is exactly 1.
+- Sale writers use `recordBuyerSale` (lines 179-185), which keys through
+  `buyerStandingKey`, so reads and writes share one authority.
+- The only raw reads are inside `buyer-standing.ts` itself and the apiary buyer
+  band helpers (`apiary-quality.ts:497`), which read a persisted apiary
+  standing record rather than inventing a score.
 
-- The apiary `buyerStanding` is scoped to honey/apiary contracts and is fed by
-  `derivedApiaryBuyerStanding` (`specialty-contracts.ts:142-174`); it does not
-  shadow the crop/livestock counterparty authority.
-- `reputationPriceMultiplier` is a pure function of a score read from state; no
-  caller can pass a score into it on a sale path.
-- Regulator compliance enters with neutral weight 0.25, so a neutral score is
-  exactly 1 and golden state cannot drift.
+## Observed outcome (from source)
 
-## Conclusion
+- Two callers addressing the same counterparty by contact id and by canonical
+  id resolve to the same standing.
+- Neutral state yields multiplier 1 and penalty 0.
 
-One accessor per domain, neutral-weighted compliance. Fully functional; no finding.
+## Classification
+
+**Held.**

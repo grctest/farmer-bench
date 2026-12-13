@@ -1,18 +1,28 @@
 # Gate 6 — Observable and actionable
 
-Verdict: **Pass**.
+**Gate verdict: PASS for wet-holding, heating, dust warning, pest, entry and due-inspection alerts; PARTIAL for explosion cleanup and dryer condition.**
 
-| Alert | Code | Cause/severity/ids/deadline | Enabling tool | Evidence |
-|---|---|---|---|---|
-| Wet-limit reached | `WET_HOLDING_LIMIT` | lot id + limit hours | manage_storage (via message) | source-verified `engine/market-system.ts:429` |
-| Silo heating | `SILO_HEATING` | lot id, realized loss cents | `manage_storage` (`:594`) | source-verified `engine/market-system.ts:591` |
-| Pest spread | `STORAGE_PEST_SPREAD` | structure id, population, count | `manage_storage` (`engine/storage-logistics.ts:484`) | source-verified |
-| Dust advisory | `STORAGE_DUST_WARNING` | structure id, dust load | `repair_infrastructure_asset` (`engine/infrastructure-assets.ts:3272`) | source-verified |
-| Dust refusal | `STORAGE_ENTRY_REFUSED` | structure id, reasons | `repair_infrastructure_asset` (`:2085`) | source-verified |
-| Explosion | `STORAGE_EXPLOSION` | structure id, damage, loss | `repair_infrastructure_asset` (`:2349`) | source-verified |
-| Heating contagion | `STORAGE_HEATING_CONTAGION` | structure id, warmed count | `manage_storage` (`:2835`) | source-verified |
-| Bale combustion | `BALE_COMBUSTION_WARNING` | structure id, wet bale count | `manage_forage` (`:2861`) | source-verified |
+## Observation inventory (source-verified)
 
-Read surfaces: `get_structure_status` (`tools/registry/infrastructure.ts:421`), `get_bin_safety_status` (`:454`), `grainStorageRiskReadout`/`preSaleStorageRiskView` (`engine/drying.ts:1340`, `:1422`).
+| Consequence | Observation | Fields | Source |
+|---|---|---|---|
+| Wet holding limit | `WET_HOLDING_LIMIT` notice | lot, limit hours, action | market-system |
+| Heating | `SILO_HEATING` notice with realized loss cents and `manage_storage` | lot, bushels, cents | market-system |
+| Dust | `STORAGE_DUST_WARNING` at ≥40, refusal at ≥60 | structure, load, enabling tool | infrastructure Night |
+| Explosion | `STORAGE_EXPLOSION` notice with condition points, lot loss, cleanup instructions | full | `applyStorageExplosion` |
+| Entry refusal | `BIN_ENTRY_DENIED` notice with reasons | lot, reasons | [[src/farmbench/engine/bin-entry.ts#performBinEntry]] |
+| Pest spread | `STORAGE_PEST_SPREAD` notice; buyer refusal at sale | structure/lot | storage-logistics |
+| Infra due | due notices for day 160/210; status tool | asset, due | infrastructure |
+| Prep freshness | `bin_prep_status` action in `manage_storage` | structure, fresh days | storage tool |
+| Dryer | persisted condition shown only in dryer status; **no service action** | n/a | infrastructure |
+| Dryer derate | **no caller** | n/a | `dryerServiceAdjustedBatch` |
 
-Caveat: the `STORAGE_ENTRY_REFUSED` notice is only emitted by `authorizeStorageEntry`, which has no live caller (see Gate 7, F2), so the entry-refusal observation never fires in the current tool path.
+## Gaps
+
+- The explosion notice names `cleanStorageStructure`, which no tool exposes (P6-01).
+- Dust load can only rise; the warning never resolves.
+- The dryer condition/derate is not surfaced because there is nothing to surface at open.
+
+## Evidence
+
+Source-verified. Whether agents notice: **not re-probed**.

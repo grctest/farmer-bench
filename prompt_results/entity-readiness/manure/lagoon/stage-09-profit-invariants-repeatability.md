@@ -1,39 +1,44 @@
-# Stage 9 - Profit, invariants and repeatability (`lagoon`)
+# Stage 9 - Profit, invariants and repeatability
 
-Setup: seed 42, current ruleset, "standard diversified farm", horizon 365.
-Runtime **not re-probed**.
+**Verdict: Partially functional.**
+**Evidence class: source-verified arithmetic; no runtime probe was performed.**
 
-## Verdict: not verifiable (runtime); technical invariants present
+## Question
 
-Mass/cash invariants exist and persist, but no fixed-seed 365-day run was
-executed, so repeatability, terminal state and entity profitability cannot be
-claimed.
+Can a fixed-seed lagoon year be reconciled through facility cost, hauling, fees and fines against nutrients returned, and does a second season persist mass and due dates?
 
 ## Evidence matrix
 
-| Item | Source symbol (file:line) | Evidence |
-| --- | --- | --- |
-| Mass conservation | `assertManureStorageMassConservation` - `state/manure-invariants.ts:322-361` | source-verified |
-| Storage invariants | `assertManureStorageState` - `state/invariants-extra.ts:1138-1238`; asserted `state/invariants.ts:187-188` | source-verified |
-| MMP plan invariant | `assertManureManagementPlanState` - `state/manure-invariants.ts:127-320`; asserted `invariants.ts:592-596` | source-verified |
-| Facility NAV asset | `manureFacilityNavValueCents` - `scoring-nav-helpers.ts:58-70`; included `scoring.ts:623,653` | source-verified |
-| Filing-fee liability | `complianceLiabilityNavValueCents` - `scoring-nav-helpers.ts:81-91`; obligations `scoring.ts:624-626` | source-verified |
-| Haul revenue | `MANURE_PROVISIONAL_CENTS_PER_KG=1.2` `manure-storage.ts:720`; freight `elevator.ts:105-117` | source-verified |
+| Trace item | Evidence |
+|---|---|
+| Facility cost | `capacityKg x 0.8` (`src/farmbench/engine/manure-storage.ts:317-339`); NAV `cost x condition` (`src/farmbench/engine/scoring-nav-helpers.ts:58-70`), condition worn 0.5/month (`finance/structure-wear-night.ts:42-48`). |
+| Overflow fine | 18,000c per episode (`manure-storage.ts:89-93`, `:592-598`). |
+| MMP fees | 25,000c initial + 15c/AU/yr (1,500-50,000) and a 25,000c construction-review fee at 1,000 AU (`manure-management.ts:17-25`, `:386-398`). |
+| Haul economics | Freight by loads; sale at the catalog/provisional price (`manure-storage.ts:781-784`). |
+| Nutrients returned | `calculateManureNutrients` into soil with the efficacy factor (`tools/registry/manure.ts`). |
+| Invariants | Mass conservation and year-scaled haul caps (`state/manure-invariants.ts:322-350`); ledger/power invariants through `runTick`. |
+| Year boundary | Facilities, ledger, marks, hauls and MMP stamps persist; the haul allowance is year-stamped. |
+| Exact symbols | `registerManureFacility`, `advanceManureStorageNight`, `haulManure`, `applyFinishedCompost`, `mmpCadenceView`, `assertManureStorageMassConservation`. |
 
-## Source-derived economics (not a run)
+## Reconciliation (arithmetic example)
 
-- Registration: 0.8c/kg capacity for a lagoon, e.g. 20,000 kg = 160,000c.
-- Overflow: 18,000c per facility per overflow episode (largest kind).
-- Haul: revenue 1.2c/kg; ~22,680 kg/load at 18 km yields ~27,216c revenue
-  against ~3,330c freight.
-- Construction review: at 1,000 AU (20,000 kg lagoon capacity) a $250 permit
-  fee applies on filing, and a 25,000c penalty accrues if no review is recorded
-  90 days after filing.
-- MMP: 25,000c initial filing plus 1,500-50,000c/year annual fee; 10% late
-  penalty capped at 45,000c.
+- Register a 20,000 kg lagoon: 16,000c out, NAV 16,000 at condition 100.
+- Design capacity 800 AU: MMP required (> 500), construction review not required (< 1,000).
+- Register a 25,000 kg lagoon: 20,000c, 1,000 AU -> construction review and 25,000c permit fee.
+- Overflow: 18,000c once per episode.
+- Haul and sell 20,000 kg: gross at the provisional 1.2c/kg minus freight.
+- Net season = nutrient value + haul revenue - fines - fees - freight; no seed run is claimed.
 
-## What is unproven
+## What holds
 
-- A fixed-seed 365-day run reaching a terminal state without harness faults
-  (not probed); LAG-01 is a concrete fault path.
-- Whether returned nutrients offset facility, hauling, fee and fine costs.
+- Costs are published constants used once; mass is conserved; a second season is reachable.
+
+## Gaps
+
+- Ongoing overflow under-priced (MNP-LAG-02).
+- Provider schema blocks core actions for a native caller (MNP-LAG-01).
+- Economics not established: nutrients are not monetised and no seed was run.
+
+## Finding links
+
+MNP-LAG-01 (High), MNP-LAG-02 (Medium), MNP-LAG-03 (Medium).

@@ -1,28 +1,17 @@
 # Stage 3 - Report build
 
-Trace building the season leaderboard; does it consume settled, rankable results?
+Question: does building the season leaderboard consume settled, rankable results?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `buildSeasonLeaderboard(manifests, options)` (`reports.ts:126`). |
-| Registration/availability | Called by `buildSeasonReport` (`reports.ts:187`, `:189`), the leaderboard CLI (`cli/commands/leaderboard.ts:65`) and the seasons route. |
-| Handler | Filters by `isRankable` unless `includeExcluded`. |
-| Engine mutation | None. |
-| Scheduler/Night caller | Season orchestration. |
-| Persisted state/invariants | Throws `RangeError` when nothing is rankable (`reports.ts:138-142`). |
-| Observation/alert | Caller must surface the throw; season CLI does (`season/cli.ts:251-270`). |
-| Ledger/NAV | NAV comes from the settled attempt records. |
-| Source symbol | `src/farmbench/season/reports.ts#buildSeasonLeaderboard` |
-| Evidence class | source-verified |
+`buildSeasonLeaderboard` (`src/farmbench/season/reports.ts:241-268`) filters manifests through `isRankable` unless `includeExcluded` is set (`reports.ts:251-254`), throws when nothing is rankable (`reports.ts:255-259`), refuses adapter drift across the ranked set (`reports.ts:260-262`, `assertNoAdapterDrift` at `:276`), and passes `publication: true` to the underlying `buildLeaderboard` when requested (`reports.ts:263-267`) so the V10 ranked-sample minimum applies. `buildSeasonReport` (`reports.ts:303`) ranks only when at least one manifest is rankable (`reports.ts:331-335`), builds the all-attempts audit board separately, and computes NAV audits from result records.
 
-## Trace
+## What is broken
 
-The ranked board consumes only rankable manifests; the audit board is built separately with
-`includeExcluded: true` (`reports.ts:186-191`). A fully failed season throws instead of
-fabricating ranks. Fully functional.
+The report builder accepts `options.validity` (`reports.ts:368`) but no production caller supplies it: the season CLI (`src/farmbench/season/cli.ts:281-288`) passes only pricing, timestamp, errata and publication flags; the Elysia season route calls `buildSeasonReport(bundle.attempts)` with no options (`src/_elysia/app/src/routes/seasons.ts:206`). So the report structure can carry validity evidence, but the only path that produces a season report does not.
 
-## Result
+## Fix
 
-Functional.
+Have `buildSeasonReport` require a `ValidityReleaseReport` (or a `validity` evidence section) for `publication: true` reports, so the type system prevents an ungated published report.
+
+Runtime: not re-probed.

@@ -1,72 +1,130 @@
 # Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding cites a file/symbol pair with its live-caller chain. No dispatcher probe is authorized; evidence is source-verified.
+Ranked Critical / High / Medium / Low. Every finding is source-verified with a
+live-caller chain; no runtime probe was run in this pass (batch rules), so
+runtime behavior is **not re-probed**.
 
-## F1 — Medium — Weather advice read publishes the exact truth input (`minTempC`)
+No Critical findings.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/info-advice.ts` (`invoke`), read field `minTempC` at `:621-623`; truth from `weatherAdviceGround` at `:104-153` consumed at `:522-524`; observation built at `:596`.
-- Why: For topics `weather`, `cold` and `frost` the truth is `forecast.point.tMinC`. The same number is stored on the `AdviceRead` as `minTempC` and returned to the agent. The agent can compute `value - minTempC` exactly, which is the realized error the module documents as never published. `lat.md/information-programs.md#Advice and rumours` promises the published form omits truth. The value is also reachable from the free `get_weather_forecast`, so no engine state is newly exposed, but `get_advice` itself breaks its own guarantee.
-- Exact fix: do not persist `minTempC` on the read; replace `:621-623` with a coarse, published-parameter-derived band, or drop the field entirely. If a frost gate needs a temperature, pass the already-public forecast through the same `sanitizedAdviceTopicData` allow-list instead of the exact point value.
-- Positive regression scenario: buy a frost read on a seeded day; assert the returned object has no field equal to the truth used to build `observation.value`, and that `value - any published number` is not the exact error.
-- Negative regression scenario: a price read still returns `value` and coarse `errorBand`, and a valid frost gate still reports `frostGate`/`frostRequiresOverride`/`frostQualityRisk`.
-- Re-verified: `minTempC` is still persisted from `weather.forecast.point.tMinC` (`src/farmbench/tools/registry/info-advice.ts:621-623`) while the advice truth for `weather`/`cold`/`frost` is that same `minTempC` (`:128-152`, consumed at `:522-524`); `value = truth * (1 + bias) + noise * (1 - accuracy) * |truth|` (`src/farmbench/engine/info-network.ts:444-447`), so with published `accuracy`/`bias` the exact error `|value - truth|` is recoverable (source-verified).
-- Improved fix: dropping `minTempC` alone does not close the path. The same response also returns `forecast: published` (`info-advice.ts:797`), and `publishedForecast` only tightens `confidence` while leaving `point` (including `point.tMinC`) exact (`:187-211`); `adviceReads` in the free read returns the full `AdviceRead` objects including `minTempC` (`:405`). Remove/coarsen `minTempC` from every published projection, sanitize the published `point` (or omit tMinC), and keep an internal, non-serialized value for the frost gate at `tools/registry-work-orders.ts:681-684` (or derive a `frostGate` field instead). Also note the truth is already reachable through the free weather forecast, which bounds the real-world impact to a contract violation rather than new hidden-state disclosure. Positive: a frost read returns no field from which `value - truth` is exact, in the immediate response and in `adviceReads`; negative: the frost gate still works and price reads are unchanged.
+## AD-01 - High - The published run seed makes the advice noise draw - and therefore the concealed truth - recomputable
 
-## F2 — Low — `errorBand` cannot be used as a confidence interval
+- **Evidence class:** source-verified.
+- **Where:**
+  - Seed publication: `src/farmbench/engine/facade.ts:217` ->
+    `src/farmbench/engine/run-config.ts#publishWeatherSeed` (401-405); returned by
+    `get_run_config` (`src/farmbench/tools/registry/foundation.ts:882-890`,
+    dispatched at 1210-1211; tool declared at 205).
+  - Seed into tools: `src/farmbench/runner/dispatcher.ts:630`.
+  - Draw: `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`
+    (579-596) -> `src/farmbench/core/rng.ts#uniform` (96-120) and
+    `rngPhaseCoordinate` (107-120).
+  - Inversion target: `src/farmbench/engine/info-network.ts#adviceObservation`
+    (445-484).
+  - Other published factors: `lagDays` (info-advice.ts:750-751),
+    `observationFidelity` (772), `marketSensorMultiplier` (773).
+- **Why:** `uniform` is a stateless hash of `(seed, stream, day, phase, index)`.
+  The agent is given the seed, the clock (day/yearIndex/phase), the source id and
+  the fidelity, so it can recompute `u`, then
+  `noise = (2u-1) * fidelity * (1 + lagDays*0.15)`, then solve
+  `truth = rounded / (1 + bias + noise*(1-accuracy))` for a positive truth. The
+  delayed signal reuses the same captured noise
+  (`src/farmbench/engine/market-advice.ts:115-117`, 384-389), so waiting does not
+  help. This defeats the lens guarantee even though `errorBand` itself is
+  non-invertible. Exploitability requires the agent to know the RNG addressing;
+  the seed being public is what removes the last secret.
+- **Exact fix:** derive the advice noise from a run-private salt that is never
+  published (persist it in engine-private state so replay stays deterministic),
+  or stop publishing the run seed through `get_run_config` (expose a derived,
+  non-invertible handle instead), or hash the seed with a server-only pepper
+  before the `advice` stream. Keep `errorBand` unchanged.
+- **Positive regression scenario:** with the same public run config, an agent
+  implementing `uniform` cannot reproduce a source read's noise, while two runs
+  with the same persisted state replay bit-identically.
+- **Negative regression scenario:** `forecastWeatherWithConfidence`,
+  `dailyWeather` and every other weather consumer that legitimately needs the
+  seed keep working unchanged.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/info-network.ts#adviceObservation` (`:451-460`), documented at `:403` and `:427`.
-- Why: The band is a coarse scale from published parameters, not a bound on the noise envelope. An agent that treats `value ± errorBand` as an interval will sometimes exclude the truth. This is intentional anti-leak design but is a usability limit for decision-making.
-- Exact fix: add an explicit `errorBandIsBound: false` field (or rename to `errorScale`) so the semantics are machine-readable, and document the recommended alternative (use `accuracy`/`bias` to discount rather than to bound).
-- Positive regression scenario: assert the published object declares the band is not a bound.
-- Negative regression scenario: no extra precision is added and the band is still not derived from the noise draw.
-- Re-verified: `errorBand` is still `ceil(((|bias| + spread) * max(1, |value|) * 1.5 * fidelity) * 4) / 4` from published parameters (`src/farmbench/engine/info-network.ts:451-460`), and the interface still documents it as "not an error bound" (`:403`, `:410-411`, `:427`) (source-verified). Fix valid as written; it is additive and changes no precision.
+## AD-04 - Medium - No automated evidence that the concealed truth cannot be reconstructed
 
-## Notes (no finding)
+- **Evidence class:** source-verified (test coverage search).
+- **Where:** the only advice-band test is
+  `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts:375-379`
+  (asserts fidelity scaling by `MIN_ADVICE_ERROR_BAND_MULTIPLIER`). No test
+  references the seed-based reconstruction, and no test pins which run-config
+  fields may be published.
+- **Why:** the guarantee is currently enforced by prose and by the band formula;
+  the value equation's secrecy assumption (unknown noise) is untested, which is
+  why AD-01 survives.
+- **Exact fix:** add a unit test that, for a fixed seed and known coordinates,
+  asserts `adviceObservation` output cannot be inverted with only published
+  fields - i.e. it must fail until AD-01 is fixed - plus a test that
+  `runConfigReport` does not expose the advice draw seed (or that the advice
+  draw is salted). Do not weaken the existing band test.
+- **Positive regression scenario:** the reconstruction test passes only when
+  the draw is salted/unpublished.
+- **Negative regression scenario:** band-fidelity and determinism tests keep
+  passing.
 
-- `adviceQualityMultiplier` and `adjustedRiskRate` have live callers (`info-advice.ts:564-565`, `quote.ts:72`) and only adjust fidelity.
-- `adviceSaleMemo` writes only `value±errorBand` into the ledger (`market-advice.ts:501-503`).
+## AD-02 - Low - The documented equipment handoff says `adviceReadId`, but `buy_machine` reads only `recommendationId`, and `get_advice` accepts an ignored `recommendationId`
 
-## New findings (enhancement pass)
+- **Evidence class:** source-verified.
+- **Where:** description at
+  `src/farmbench/tools/registry/info-advice.ts:272` ("consumed by buy_machine
+  through adviceReadId"); the response publishes `adviceReadId` (762) and
+  `recommendation` (769-771). Consumer:
+  `src/farmbench/tools/registry/machinery.ts:1016-1061` reads
+  `recommendationId` only. Alias table maps only
+  `recommendation_id: 'recommendationId'` (`src/farmbench/tools/registry-types.ts:317`).
+  Fallback schema adds `recommendationId` as a `get_advice` handler key
+  (`src/farmbench/tools/input-schema-fallbacks.ts:1383`) but the handler reads
+  only `adviceReadId`/`read_id` (info-advice.ts:275-279).
+- **Why:** an agent following the published instruction passes `adviceReadId` to
+  `buy_machine`, which does not read that key; conversely `get_advice` accepts
+  `recommendationId` and silently ignores it (falls through to free guidance).
+  The intended advice-to-purchase path is only expressible by copying the
+  `adviceReadId` value into `recommendationId`.
+- **Exact fix:** accept `adviceReadId`/`advice_read_id` as aliases in
+  `buy_machine` (in addition to `recommendationId`), or rename the published
+  field and handoff text to `recommendationId`; remove `recommendationId` from
+  the `get_advice` fallback keys or map it to `adviceReadId` in the handler.
+- **Positive regression scenario:** `buy_machine` with `adviceReadId` equal to a
+  persisted fresh equipment read applies the recommendation and validates
+  machine and new/used match.
+- **Negative regression scenario:** an expired read still returns
+  `STALE_ADVICE`; a mismatched machine still returns `VALIDATION_ERROR`.
 
-## NEW-01 — Low — Owned sensors are not surfaced in the observation infoView
+## AD-03 - Low - `AdviceRead.errorBand` is documented as an upper bound although the producer says it is not a bound
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/observe.ts#buildObservation` infoView (`:3025-3074`); sensor read `src/farmbench/tools/registry/info-value.ts:124`.
-- Why: the infoView publishes active subscriptions, their noise multiplier, covered sources, the subscription catalog, active advice reads and pending advice, but never the agent's installed sensors. Sensors directly tighten advice precision (`sensorNoiseMultiplier`, `info-advice.ts:543-548`), so an agent planning a paid read cannot see from observation which sensor coverage it already owns. This is the claim stage 1 already recorded as "F3" but was missing from this file. Mitigation: `get_sensors` (`info-economy.ts:410-429`) and `get_value_of_information` (`info-value.ts:124`) expose the same list, so this is agent friction, not a dead capability.
-- Exact fix: add `sensors: activeSensors(readInfo(state).sensors, current)` (id, fieldId, kind, installed/expires dates) to the infoView, mirroring `info-value.ts:124`; import `activeSensors` from `engine/info-sensors.ts` and `readInfo` from `info-common.ts`.
-- Positive regression scenario: after `buy_sensor`, the observation's infoView lists the active sensor with its field and expiry.
-- Negative regression scenario: with no sensors the infoView gains an empty list and no other observation field changes.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/info-state.ts#AdviceRead` (181-182) says
+  "Fidelity-scaled published upper bound on plausible error"; the producer
+  `src/farmbench/engine/info-network.ts#adviceObservation` (417-433, 463-474)
+  says it "is not a guaranteed upper bound: a large noise draw can exceed it".
+- **Why:** an agent reading the retained-read contract may treat the band as a
+  hard bound and discard the true value when reasoning, which is exactly the
+  wrong trust calibration. The producers' own doc is authoritative.
+- **Exact fix:** reword the `AdviceRead.errorBand` comment to "coarse published
+  error scale; not a guaranteed bound".
+- **Positive regression scenario:** documentation states one consistent
+  meaning; no behavior change.
+- **Negative regression scenario:** none - comment-only change.
 
-## Enhancement pass summary
+## Notes (not findings)
 
-| ID | Original severity | Disposition | Evidence |
-|---|---|---|---|
-| F1 | Medium | Confirmed | `info-advice.ts:621-623`; `info-network.ts:444-447` source-verified |
-| F2 | Low | Confirmed | `info-network.ts:403,427,451-460` source-verified |
-| NEW-01 | Low | New | `observe.ts:3025-3074`; `info-value.ts:124` source-verified |
-
-Counts: confirmed 2, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 1. Fixes: F1 needs improvement (published `forecast.point` and `adviceReads` also carry the truth input), F2 valid as written. No fix collides with another report's fix in this batch. Runtime not re-probed; no advice was bought or delivered.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F1 | Medium | OPEN | `minTempC` is still persisted from `weather.forecast.point.tMinC` (`src/farmbench/tools/registry/info-advice.ts:621-623`) while weather/cold/frost truth is that same value (`:128-152`, `:522-524`), and `value = truth*(1+bias) + noise*(1-accuracy)*|truth|` (`src/farmbench/engine/info-network.ts:444-447`), so the exact error is recoverable; `forecast.point` (`info-advice.ts:797`, `:187-211`) and `adviceReads` (`:405`) also carry it. `FIX-INFOVALUE` is unrelated (parcel-sale throw). |
-| F2 | Low | BY-DESIGN | `errorBand` is deliberately a coarse published-parameter scale, documented as "not an error bound" (`src/farmbench/engine/info-network.ts:403,410-411,427`; `lat.md/information-programs.md:15`), so reading it as a confidence interval is a misuse rather than a source defect. |
-| NEW-01 | Low | DUPLICATE `prompt_results/agent-extra-readiness/information/owned-sensor-noise-farmer/findings-and-fixes.md#F4` | The `infoView` in `src/farmbench/engine/observe.ts:3025-3074` still lists subscriptions/advice but no owned sensors or multipliers; the same gap is tracked as F4 (still OPEN) in the sensor-focused report, with sensors readable via `src/farmbench/tools/registry/info-value.ts:138` and tightening advice at `src/farmbench/tools/registry/info-advice.ts:543-548`. |
-<!-- closure-pass:end -->
+- For weather topics the concealed value is the same forecast point the tool
+  publishes in the same response (`publishedForecast` / `forecast.point`, and
+  `storm` via `sanitizedAdviceTopicData`, info-advice.ts:167-184, 603-607, 794-798),
+  and `get_weather_forecast` publishes the point for free
+  (`src/farmbench/tools/registry/observe.ts:496`). The withholding is vacuous
+  there but not a hidden-truth leak.
+- `errorBandBeforeSensor`/`errorBandAfterSensor` (info-advice.ts:774-787) are
+  bands computed from already-published quantities; redundant but not a leak.
+- The no-source response republishes raw `AdviceRead` records
+  (info-advice.ts:405) including `minTempC`; public via the free forecast tool,
+  so not a hidden-truth leak, but it bypasses the sanitized projection.
+- `PUBLISHED_ADVICE_SOURCES` redaction, bias/conflict helpers, delivered-signal
+  freshness and the sale memo were re-checked and found sound.
+- The older run's finding that an unsupported topic with no source silently
+  returns free guidance is **not reproducible in the current source**: topic
+  validation (info-advice.ts:344-360) now precedes the no-source return
+  (388-434), so `get_advice { topic: 'nonsense' }` returns `INVALID_TOPIC`.

@@ -1,39 +1,49 @@
-# Stage 7 — NAV, decommission and resale
+# Stage 7 - NAV, decommission and resale
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Do the energy structure, the decommission liability and the capacity factor reach `computeNav`/`computeDetailedNav` exactly once, and does a converted field remove its crop NAV without double counting?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | NAV via `get_nav_breakdown` / `get_observation`; decommission total in status. |
-| Reachable | Pass | source-verified | Standard scoring path on every read. |
-| Executed | Pass | source-verified | `computeNav` reads `state.structures` and `accounts_payable`. |
-| Effective | Partial | source-verified | Structure basis is applied, but the advertised `navDeltaCents` does not match it. |
-| Observable | Pass | source-verified | `structures` bucket and `obligations` are in the NAV breakdown. |
-| Settled & durable | Pass | source-verified | NAV recomputed from persisted state each tick. |
-| Repeatable | Pass | source-verified | Stateless computation. |
+Do the 60% resale share, the decommission payable and the capacity factor reach `computeNav`/`computeDetailedNav` exactly once, and does converting a field remove its crop NAV without double-counting the structure?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Structure resale enters NAV | `src/farmbench/engine/scoring.ts#collectRawSums` lines 584-590; `assembleNav` line 682, 704 | source-verified | Uses `structureNavBasisCents` = `resaleValueCents` (lines 277-283). |
-| Decommission payable reduces NAV | `#outstandingObligationsCents` lines 1274-1304 includes `accounts_payable`; total lines 700-722 subtracts obligations | source-verified | Confirmed. |
-| Capacity factor is applied to settlement | `settleEnergyContracts` line 808 | source-verified | Yes for kWh, not for NAV basis. |
-| Capacity factor is applied to NAV | not found | source-verified | **Gap:** NAV uses `structureWriteDownCents` from condition, not `energyCapacityFactor`. Documented as SO-02, remains Low. |
-| Detail report reconciles | `#computeDetailedNav` lines 1647-1662 | source-verified | `...base` plus zone/lot/head lines; totals unchanged. |
-| Reported `navDeltaCents` | `energyNavDeltaCentsPerAcre` lines 384-400 | source-verified | `resale + annualRevenue − capital − decommission`; includes one year of revenue as if it were an asset. |
-| Disposal proceeds helper | `#diversifiedDisposalProceedsCents` lines 419-431 | source-verified | Prices resale × capacity factor. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `convert_field_to_energy` (book), `retire_enterprise` target `energy` (discharge), `get_nav_breakdown` (read). |
+| NAV authority | `computeNav` / `computeDetailedNav` (`src/farmbench/engine/scoring.ts`); structure sum at `:824-830`; condition write-down at `:603-611`; obligations at `:1575-1606`; assembly at `:918-1035`. |
+| Resale share | `DIVERSIFIED_RESALE_SHARE = 0.6` (`diversified-enterprises.ts:268`); structure written at `round(capital x 0.6)` (`:764`). |
+| Disposal quote | `diversifiedDisposalProceedsCents` returns `structures[].resaleValueCents` once, no second condition factor (`:425-432`). |
+| Decommission | Booked `capital x 0.1` to `accounts_payable` (`:723-740`); NAV reads it through `outstandingObligationsCents` (pooled payable); discharged only by `retireDiversifiedEnterprise` under `decommission-discharge:` once keys (`:1436-1464`), refused `INSUFFICIENT_FUNDS` when cash + proceeds cannot cover it (`:1398-1412`). |
+| Capacity factor | `energyCapacityFactor` is used by `settleEnergyContracts` (`:901`) and by `uptimeConditionAdjustment` for automation assets (`scoring.ts:1225-1236`) - **not** by structure NAV. |
+| Crop NAV removal | Conversion requires `field.cropStand === undefined` (`:651`), so growing-crop NAV for the field is already zero; the perennial/pond/enterprise NAV is not touched (stage 2). |
+| Structure condition | `applyStructureConditionWrite` stamps `fullResaleValueCents` and recomputes resale; NAV prices the full basis and one write-down, netting to recorded resale (`scoring.ts:449-481`; `machinery.ts:574-586`). |
+| Forced basis | `FORCED_LIQUIDATION_HAIRCUTS.structures = 0.5` applies to the energy structure; the payable is not haircut. |
+| Observation | `get_nav_breakdown` publishes bucket bases and labels (`NAV_BUCKET_BASES`, `navBasisLabels`). |
+| Exact source symbols | `computeNav`, `computeDetailedNav`, `environmentalQualityBreakdown`, `outstandingObligationsCents`, `diversifiedDisposalProceedsCents`, `retireDiversifiedEnterprise`. |
 
 ## Trace
 
-`convertFieldToEnergy` → structure `{resaleValueCents: 0.6 × capital}` + `accounts_payable += 0.1 × capital` → Night `structuresWearNight` (every 30 days, −0.5 condition) and fire damage via `applyStructureConditionWrite` (recomputes resale, keeps full basis) → `computeNav` → `structureNavBasisCents` + `structureWriteDownCents` → structures bucket; `outstandingObligationsCents` → obligations; `total = cash + … + structures + … − obligations` → `computeDetailedNav` → `get_nav_breakdown` / observation.
+1. Conversion: cash -capital; structures +0.6 capital; payable +0.1 capital -> holding NAV change = -0.45 capital per acre (-450,000c/acre for solar).
+2. NAV prices the structure from its recorded resale basis (or full basis plus one write-down) and the payable once inside obligations. No energy-specific NAV bucket exists, so nothing is counted twice.
+3. Wear/wear-storms lower condition; resale and the write-down move together, so the net stays the recorded resale.
+4. Retirement: proceeds +resale cash; each asset's payable discharged once; structure and site removed; `energyUse` cleared. Disposing at book value and discharging the payable is NAV-neutral (committed test `enh-energy-lifecycle.test.ts` asserts the identity).
+5. If cash cannot cover the payable the retirement is refused, so no unattributed payable survives its asset.
 
-## Source-verified specifics and gaps
+## What holds
 
-- Net NAV effect of one 1-acre solar conversion at full condition: `−900,000 (cash) + 540,000 (structure) − 90,000 (payable) = −450,000¢`. The tool reports `navDeltaCents = −330,000¢` (`energyNavDeltaCentsPerAcre` × 1). The 120,000¢ difference is the annual revenue that the helper treats as an asset but `computeNav` never books (finding EN-SOL-05, Low; same class as documented SO-02).
-- The converted field cannot carry a crop stand (stage 2), so growing-crop NAV for that field is already zero. A perennial/pond/enterprise field is the exception and can double count (EN-SOL-03).
-- `retire_enterprise` target `energy` pays the decommission payable but posts **no resale proceeds**, although NAV carried 60% of capital as resale. The digester branch does post `diversifiedDisposalProceedsCents` (diversification.ts lines 800-819). This asymmetry means energy resale value is unrecoverable (finding EN-SOL-09, Medium).
+- The payable reaches NAV once and has one discharge path.
+- The structure is a real NAV asset with the same id as the site, and it cannot be sold separately while the site lives.
+- Crop NAV cannot double-count because conversion requires an empty stand.
+- Disposal proceeds are condition-adjusted once.
+
+## Gaps
+
+- **Capacity factor never reaches NAV.** Generation derates linearly with condition; NAV follows the resale basis. Both are condition-derived but they are different curves, and the status tool publishes `conditionFactor` as if it priced the asset. The prompt's SO-02 remains a Low (documented inconsistency, no double count). EN-SOL-06.
+- **Non-crop NAV persists after conversion** (perennial block, pond, easement...). EN-SOL-01.
+- The conversion response's `navDeltaCents` (-330,000/acre) is not the NAV delta computed above (-450,000/acre): it adds one year's revenue as an asset. EN-SOL-05.
+
+## Finding links
+
+EN-SOL-01 (Medium), EN-SOL-05 (Low), EN-SOL-06 (Low).

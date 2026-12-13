@@ -1,297 +1,145 @@
-# Heat-dome extreme farmer — findings and fixes
+# Findings and fixes - heat-dome-extreme farmer
 
-Severity: **Critical** blocks the audit goal, **High** materially misleads or
-unbalances, **Medium** limits fidelity, **Low** polish.
+Severity-ranked. Evidence classes: **source-verified** (file/symbol read in this tree), **committed-artifact** (declared scenario/lens/reference data), **not re-probed** (runtime claim not executed this run). No runtime probes were authorized.
 
-Summary: 2 Critical, 3 High, 4 Medium, 1 Low.
+Counts: **High 5, Medium 5, Low 5.**
 
----
-
-## H-01 [Critical] Single hot day satisfies the "multi-day" dome trigger
-
-- **Where:** `src/farmbench/engine/events.ts:531`
-  (`HEAT_DOME_REQUIRED_HOT_DAYS = 1`), consumed at `events.ts:787-788` and
-  `agronomy.ts:1816, 1906`.
-- **Evidence:** The declared extreme is "above 35 C for at least 5 July days"
-  (`calibrated-weather.ts:351`) and the persona is a *multi-day* dome, but the
-  live gate fires after one day at ≥32 °C.
-- **Impact:** The agent faces a one-day heat event, not a multi-day dome;
-  planning and trigger-band stages are misleading.
-- **Fix:** Set `HEAT_DOME_REQUIRED_HOT_DAYS` to the calibrated multi-day count
-  (5 for the declared trigger), keep `HEAT_DOME_TRIGGER_TEMP_C` consistent with
-  the band, and update `heatDomeTriggerBand()` and the docs.
-- **Re-verified:** `events.ts:531` still reads `1`; the consumers are still
-  `events.ts:787-788` and `agronomy.ts:1816,1906`. `lat.md/events-markets.md`
-  still documents a "five-hot-day streak gate" for the dome (source-verified).
-- **Improved fix (collision):** do not raise the shared constant directly.
-  `agronomy.ts:1816,1906` use the same constant for the flowering heat-kill
-  gate, so raising it also changes crop damage (see H-05, and the
-  drought-heat-at-bloom `F34-03` / flowering-heat-shatter `F-02` reports).
-  Split the concepts: keep a dome-arming threshold (`HEAT_DOME_REQUIRED_HOT_DAYS
-  = 5`) and introduce a separate per-crop heat-kill threshold driven by
-  `FLOWERING_HEAT_RULES`. Regression: a 1-day 33 °C spell must neither arm the
-  dome nor kill a flowering stand; a 5-day 33 °C spell must arm it; a 1-day
-  36 °C spell must still follow the per-crop flowering rule, not the dome rule.
-
-## H-02 [Critical] Heat dome re-arms every qualifying night (duplicate events)
-
-- **Where:** `src/farmbench/engine/events.ts:783-806` (no active-dome guard),
-  `events.ts:909-915` (compound stamping), `events.ts:1395` (`activeHazardCount`).
-- **Evidence:** Each night with `hotDayStreak >= 1` and an armed year appends a
-  new event id; nothing checks for an existing active dome.
-- **Impact:** Overlapping duplicates inflate the hazard count and compound
-  factor up to 2×, multiplying losses for a single physical event.
-- **Fix:** Before pushing, `if (state.events.some(e => e.eventId ===
-  'heat_dome' && e.startTick <= clock.ticks && clock.ticks < e.expiresAtTick))
-  continue;` or use one stable per-year event id.
-- **Re-verified:** `events.ts:783-806` still has no active-dome guard;
-  `activeHazardCount` keys on `event:${event.id}` (`events.ts:1404-1417`), so
-  every nightly duplicate is counted separately, and `compoundEventFactor`
-  caps at 2 (`events.ts:1442-1447`) (source-verified).
-- **Improved fix:** use `isEventActive(state.events, 'heat_dome', clock.ticks)`
-  (`events.ts:460-471`) as the guard and give the dome one stable id per year
-  (`EV-${yearIndex}-heat-dome`) so replay/reflection and `activeHazardCount`
-  agree. Regression: five consecutive hot nights produce exactly one dome and
-  `activeHazardCount` stays 1; after expiry a later re-arm is allowed.
-
-## H-03 [High] `tMaxUpliftC` is never applied to weather
-
-- **Where:** set at `src/farmbench/engine/events.ts:849-853` and `:898`, surfaced
-  at `src/farmbench/tools/registry/events.ts:153-155`; no reader applies it.
-- **Evidence:** A repository-wide search for `tMaxUpliftC` finds only the two
-  writers and the tool surfacing; `applyClimateRegime`/`dailyWeather` never
-  consume it.
-- **Impact:** The dome does not raise temperature; it only observes whatever
-  heat already happened. The advertised uplift is dead metadata.
-- **Fix:** Apply the uplift in the weather resolver while a dome is active
-  (e.g. `weatherForStateRead` adds `event.tMaxUpliftC` for active domes), or
-  remove it from the event payload and tool output if it is intentionally
-  descriptive.
-- **Re-verified:** six occurrences of `tMaxUpliftC` remain: writers
-  `events.ts:63, 391, 849-853, 898`, reader `registry/events.ts:153-155`; none in
-  `weather.ts` or `agronomy.ts` (source-verified).
-- **Improved fix:** do not inject the uplift inside `weatherForRunDay` /
-  `applyClimateRegime`. `hotDayStreak` (`events.ts:619-638`) and the observation
-  view read that same function, so uplift would feed back into the trigger that
-  created it and could extend its own streak. Apply it at the consumption layer
-  (agronomy `localWeather`, livestock heat load) as an explicit
-  `activeDomeUpliftC`, or mark it display-only and drop it from the event
-  payload. Regression: weather for a fixed seed/day is byte-identical with and
-  without an active dome, while the field-level tMax is higher by exactly the
-  uplift.
-
-## H-04 [High] Observation reports `armed: false` while engine has the dome enabled
-
-- **Where:** `src/farmbench/engine/observe-views.ts:1700-1706` uses
-  `state.climate?.enabledExtremePack ?? []`; compare
-  `registry/events.ts:117` and `events.ts:759`.
-- **Evidence:** The engine falls back to `DEFAULT_ENABLED_EXTREME_PACK`, the
-  observation falls back to an empty pack.
-- **Impact:** The agent may believe the dome cannot fire when it can.
-- **Fix:** Use the same `?? runConfig ?? DEFAULT_ENABLED_EXTREME_PACK` chain.
-- **Re-verified:** `observe-views.ts:1700-1706` still ends in `?? []`, while
-  `events.ts:759-762` and `registry/events.ts:117-120` use the full chain
-  (source-verified).
-
-## H-05 [High] Flowering heat-kill fires on one hot day, independent of the dome
-
-- **Where:** `src/farmbench/engine/agronomy.ts:1902-1913`.
-- **Evidence:** Conditions are `stage === 'flowering' && heatGroup !== undefined
-  && tMaxC > heatDomeTriggerC && floweringHotDays >= HEAT_DOME_REQUIRED_HOT_DAYS`;
-  no `activeDome` check. The comment says "at least five consecutive days".
-- **Impact:** A single hot afternoon can wipe a flowering stand even when no
-  heat dome is active or armed, so the agent is punished by heat it was never
-  warned about, and the dome event is not the cause of the worst loss.
-- **Fix:** Require an active `heat_dome` (or a multi-day streak with the raised
-  threshold), and correct the comment.
-- **Re-verified:** `agronomy.ts:1902-1913` is unchanged: no dome check,
-  `HEAT_DOME_REQUIRED_HOT_DAYS` is 1, and the comment at 1908-1910 still claims
-  five consecutive days (source-verified).
-- **Improved fix:** gate on `isEventActive(state.events, 'heat_dome', ticks)`
-  **and** a per-crop hot-day threshold from `FLOWERING_HEAT_RULES`; do not reuse
-  the dome-arming constant (H-01 collision). Regression: a flowering stand on a
-  36 °C day with no dome takes band loss but is not killed; with an active dome
-  the graded band applies and the kill requires the per-crop streak.
-
-## H-06 [Medium] (scope expanded) Impact band is a fixed midpoint; severity never reaches agronomy
-
-- **Where:** `src/farmbench/engine/agronomy.ts:1570, 1811-1822`.
-- **Evidence:** `domeLossPerDay = activeDome.impactBandMidpoint` (constant
-  0.075); `EVENT_MAGNITUDES.heat_dome` (0.7–1.3) and the 0.05–0.1 severity band
-  are unused here.
-- **Impact:** Low and high severity domes are identical.
-- **Fix:** Derive the per-day loss from `eventMagnitude('heat_dome', severity,
-  rawSeverity)` scaled into the severity band.
-- **Correction (scope):** the fixed midpoint is applied only in the flowering
-  branch (`agronomy.ts:1810-1822`); vegetative and grain-fill stands get no dome
-  term, and `livestockHeatMortality` (`calibrated-weather.ts:355`) has no reader
-  anywhere in `src/farmbench` (source-verified). `EVENT_MAGNITUDES.heat_dome`
-  (`events-breadth.ts:20`) is consumed only by disclosure helpers.
-- **Improved fix:** populate `rawSeverity` on the event at creation and derive
-  the per-day loss as `band.low + (band.high - band.low) *
-  eventMagnitude('heat_dome', severity, rawSeverity)`. Without `rawSeverity`,
-  `eventMagnitude` returns the band midpoint (1.0) regardless of severity, so
-  the original fix alone would not differentiate domes. Wire
-  `livestockHeatMortality` into the livestock heat-load path or remove the band.
-  Regression: low/medium/high domes produce three distinct losses, and a
-  non-flowering stand still feels a bounded dome effect.
-
-## H-07 [Medium] `get_extreme_outlook.triggered` reports any historical dome
-
-- **Where:** `src/farmbench/tools/registry/events.ts:121-124`.
-- **Evidence:** `triggered = dome !== undefined`, regardless of `startTick`/
-  `expiresAtTick` or year.
-- **Impact:** A dome from a prior year or an expired window reads as triggered.
-- **Fix:** Use `isEventActive(state.events, 'heat_dome', state.clock.ticks)`.
-- **Re-verified:** `registry/events.ts:121-124` is unchanged;
-  `isEventActive` (`events.ts:460-471`) is the correct inclusive-start,
-  exclusive-expiry check (source-verified).
-
-## H-08 [Medium] Dome probability ignores the shock-frequency multiplier
-
-- **Where:** `src/farmbench/engine/events.ts:768-773`.
-- **Evidence:** `heat_dome` uses `extremeAnnualProbability` directly; every other
-  event is scaled by `shockFrequencyMultiplier`.
-- **Impact:** Dome frequency does not respond to scenario shock settings,
-  unlike all other hazards.
-- **Fix:** Multiply the arm probability by `shockFrequencyMultiplier` or document
-  the exemption.
-- **Re-verified:** `events.ts:768-773` still special-cases the dome;
-  `shockFrequencyMultiplierFor` lives in `run-config.ts:374-387`
-  (source-verified).
-- **Improved fix:** add a multiplier argument to `heatDomeArmedForYear`
-  (`events.ts:641-651`) and thread `shockFrequencyMultiplierFor(state.runConfig)`
-  at all three call sites (`events.ts:786`, `observe-views.ts:1702`,
-  `registry/events.ts:131`) so engine and observation agree. Regression: a 0.5
-  multiplier halves the arm probability everywhere, and `armed` in the
-  observation equals the engine's arm decision for the same state.
-
-## H-09 [Medium] Month restriction is opt-in and off by default
-
-- **Where:** `src/farmbench/engine/events.ts:811-816`,
-  `liveHazardTriggersEnabledFor`.
-- **Evidence:** Without the flag, the dome can fire outside July.
-- **Impact:** A warm spring day can trigger a "heat dome".
-- **Fix:** Make the July band part of the trigger rather than an opt-in check.
-- **Re-verified:** `events.ts:810-816` gates only when
-  `liveHazardTriggersEnabledFor` is true, and `run-config.ts:318-320` defaults it
-  off (source-verified). `lat.md/weather.md` documents the opt-in as deliberate,
-  but the default run still permits an out-of-July dome, and
-  `get_extreme_outlook` does not disclose whether the live month gate is on.
-- **Improved fix:** include `liveHazardTriggersEnabled` and `HEAT_DOME_LIVE_MONTHS`
-  in the outlook output so the agent can tell which band is in force, then make
-  the July gate the default for new runs (keeping the flag for legacy replay).
-
-## H-10 [Low] (citation corrected) Claim/catalog probability duplication can drift
-
-- **Where:** `src/farmbench/catalog/data/events/events.json` versus
-  `calibrated-weather.ts:315`.
-- **Evidence:** Two hand-maintained `1/6` values with no cross-check.
-- **Fix:** Add an invariant test asserting they are equal.
-- **Correction:** the heat-dome return interval is at `calibrated-weather.ts:352`
-  (the original cited the array start at 315). The catalog value is `0.1667`
-  (`events.json:170`) while the calibrated value is exactly `1/6 = 0.1666…`
-  (`extremeAnnualProbability`, `calibrated-weather.ts:436-444`), so they are not
-  equal and an equality test would fail as written. For the dome the catalog
-  value is also dead: `events.ts:768-773` reads only the calibrated probability
-  (source-verified).
-- **Improved fix:** assert `Math.abs(catalog - calibrated) < 1e-3`, or make one
-  value the authority and derive the other, and document that the catalog entry
-  is unused for the dome.
-
----
-
-## New findings (enhancement pass)
-
-## NEW-01 [Low] Heat dome has no staged watch/warning and its onset notice names no enabling tool
-
-- **Severity:** Low.
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/events.ts:313` (skip in
-  `stagedEventNotices`), `events.ts:1055-1067` (onset notice).
-- **Evidence:** `stagedEventNotices` explicitly skips `heat_dome` (and theft),
-  so unlike every other catalog event the dome never emits an
-  `EVENT_WATCH`/`EVENT_WARNING` with days-to-onset. When it fires, the
-  `NOTICE-${event.id}` notice carries a code and message but no `enablingTool`
-  (only fire gets one).
-- **Impact:** the agent cannot be warned through the notice channel for the
-  headline hazard; it must poll `get_extreme_outlook` and infer from
-  `hotDayStreak`. Material friction, not a dead end.
-- **Fix:** emit a dome watch/warning from the outlook state (armed year plus
-  streak to threshold) with `enablingTool: 'get_extreme_outlook'`, and add an
-  `enablingTool` to the heat-dome onset notice.
-- **Regression:** positive: on the night before the streak reaches the
-  threshold in an armed year a warning notice appears; negative: an unarmed year
-  produces no dome notice.
-
-## NEW-02 [Low] `get_extreme_outlook` mixes `eventId`-specific and heat-dome-specific fields
-
-- **Severity:** Low.
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/events.ts:108-155`.
-- **Evidence:** `eventId` selects `enabled`, `annualProbability` and
-  `triggerBasis`, but `armedThisYear`, `triggerTempC`, `requiredHotDays`,
-  `hotDayStreak`, `pollinationLossPerDayPct`, `triggered`, `impactBandMidpoint`
-  and `tMaxUpliftC` are always heat-dome values, and `triggered` looks up
-  `heat_dome` regardless of the requested id.
-- **Impact:** a caller passing another extreme id receives heat-dome data
-  presented under that id.
-- **Fix:** branch every field on `eventId`, or reject ids other than
-  `heat_dome` with a `VALIDATION_ERROR`.
-- **Regression:** positive: `eventId: 'derecho'` returns derecho fields (or a
-  validation error) and never heat-dome arming; negative: the default
-  `heat_dome` response is byte-identical.
-
----
-
-## Enhancement pass summary
-
-| ID | Original | Disposition |
+| Id | Severity | Summary |
 |---|---|---|
-| H-01 | Critical | Confirmed (fix collides with H-05; improved) |
-| H-02 | Critical | Confirmed |
-| H-03 | High | Confirmed (fix improved to avoid trigger feedback) |
-| H-04 | High | Confirmed |
-| H-05 | High | Confirmed (fix collides with H-01; improved) |
-| H-06 | Medium | Corrected (scope expanded; fix improved) |
-| H-07 | Medium | Confirmed |
-| H-08 | Medium | Confirmed (fix improved) |
-| H-09 | Medium | Confirmed (documented opt-in; fix improved) |
-| H-10 | Low | Corrected (citation and invariant tolerance) |
-| NEW-01 | — | New (Low) |
-| NEW-02 | — | New (Low) |
+| HD-01 | High | Dome temperature uplift is published but never applied |
+| HD-02 | High | Duplicate dome records stack on consecutive qualifying nights |
+| HD-03 | High | Severity/magnitude bands never scale the applied dome loss; only flowering is affected |
+| HD-04 | High | Realized dome rate is far below the calibrated 1-in-6 and unpublished |
+| HD-05 | High | Compound-event notice id collides within one day and can fail the notice invariant |
+| HD-06 | Medium | Livestock/apiary impact bands and `affected_systems` have no consumer |
+| HD-07 | Medium | No forage disaster aid for `heat_dome` |
+| HD-08 | Medium | Observation armed flag uses a different extreme-pack fallback |
+| HD-09 | Medium | Declared/aspirational trigger hidden from the default outlook |
+| HD-10 | Medium | No watch/warning stage and no multi-day window in the briefing |
+| HD-11 | Low | Hot-day streak cannot cross the year boundary |
+| HD-12 | Low | `compoundLossFactor` is first-match, not maximum |
+| HD-13 | Low | `get_extreme_outlook` echoes fields from expired event records |
+| HD-14 | Low | Heat-dome profit lens is a synthetic crop-yield proxy |
+| HD-15 | Low | `heat_dome_response` driver's shock multiplier does not affect dome probability |
 
-Counts: 8 confirmed, 2 corrected, 0 invalidated, 2 new.
+## HD-01 - Dome temperature uplift is published but never applied
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+- **Evidence:** source-verified. `src/farmbench/engine/events.ts#EventState` declares `tMaxUpliftC` (line 63); it is stamped at 391-395 (tool arming), 858-862 (weather trigger) and 907 (campaign). The only reader is `src/farmbench/tools/registry/events.ts#eventsToolEntries` (165-167).
+- **Why it matters:** a heat dome with no temperature footprint is a label plus a flowering multiplier. `weather.ts#applyClimateRegime` shifts weather for climate regimes only and knows nothing about events, so the dome cannot drive ET, water stress, heat stress, livestock load or work windows.
+- **Exact fix:** add one owner in `engine/events.ts`, e.g. `activeHeatDomeUpliftC(state, tick)` returning the maximum `tMaxUpliftC` over active `heat_dome` records (0 when none), and apply it exactly once in `weather.ts#weatherForStateRead`/`resolveWeatherForDay` after the regime is applied (or once per tick in `settleFieldWeatherAndSoil`). Do not add it to both regime appliers, and do not sum overlapping records.
+- **Positive regression:** with an armed dome on a fixed day, the field's local `tMaxC` equals the no-dome baseline plus the published uplift, and the flowering heat factor, ET and heat-stress channels all move in the expected direction.
+- **Negative regression:** no uplift when the event is not started or expired; overlapping dome records apply once (max, not sum); a run without a dome is byte-identical.
 
-Related fixes have been implemented in source since this report was written:
+## HD-02 - Duplicate dome records stack on consecutive qualifying nights
 
-- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+- **Evidence:** source-verified. `src/farmbench/engine/events.ts#createEventSystem` (791-873) creates `EV-<year>-<day>-<phase>-heat_dome` every qualifying Night. There is no guard against an active dome, in contrast to the campaign guard at 885 (`state.events.some((event) => event.id === id)`).
+- **Why it matters:** a six-day dome window and a seven-day heat wave produce multiple overlapping records. Each record re-applies `impactBandMidpoint` in agronomy and each counts in `activeHazardCount`, inflating `compoundEventFactor` (0.25 per extra record, capped at 2) for the rest of the year's overlapping events.
+- **Exact fix:** before pushing the dome, skip when an active one exists:
+  `if (isHeatDome && state.events.some((e) => e.eventId === 'heat_dome' && e.startTick <= clock.ticks && clock.ticks < e.expiresAtTick)) continue;`
+  (or extend the existing record's `expiresAtTick` instead of creating a new one).
+- **Positive regression:** a long heat wave yields exactly one `heat_dome` record and one hazard count.
+- **Negative regression:** a later heat wave after the first expires still triggers; a campaign dome and a weather dome on the same day do not double-count.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+## HD-03 - Severity/magnitude bands never scale the applied dome loss; only flowering is affected
 
-<!-- closure-pass:start -->
-## Closure pass
+- **Evidence:** source-verified. `events.ts` stamps a fixed `impactBandMidpoint` (854-857, 905-912) from `extremeSeverityMidpoint('heat_dome','cornPollinationLossPerDay')` = 0.075. `events-breadth.ts#EVENT_MAGNITUDES.heat_dome` (0.7-1.3) is only read by display/summary helpers (`eventMagnitude`), and campaign `rawSeverity` never reaches stress. `crop-kill-gates.ts#evaluateCropKillGates` (182-195) applies the loss only at `stage === 'flowering'`.
+- **Why it matters:** a calibrated magnitude band that never changes the applied loss is cosmetic; a low-severity and a high-severity dome settle identically. Outside flowering the dome does nothing at all.
+- **Exact fix:** persist a severity-scaled per-day loss, e.g. `impactBandMidpoint: extremeSeverityMidpoint(...) * eventMagnitude('heat_dome', severity, rawSeverity)` (clamped to the band), and apply generic heat stress outside flowering once HD-01 gives the dome a temperature. Keep the per-crop hot-day gate.
+- **Positive regression:** at the same stage, a higher-severity dome produces a strictly larger quality loss than a lower-severity one.
+- **Negative regression:** a non-flowering stand does not receive the pollination-specific multiplier; no double count with generic heat stress.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| H-01 | Critical | FIXED | FIX-HEAT-SPLIT: `HEAT_DOME_REQUIRED_HOT_DAYS` is now 5 (`events.ts:536`), `heatDomeTriggerBand` publishes it (`events.ts:548-559`), and flowering heat-kill is decoupled to per-crop rules; test `tests/unit/engine/enh-heat-thresholds.test.ts`. |
-| H-02 | Critical | OPEN | Still no active-dome guard before push (`events.ts:792-797`); the id is per night (`events.ts:835`) and `activeHazardCount` keys `event:${event.id}` (`events.ts:1412-1426`), so overlapping domes inflate compounding. No register fix. |
-| H-03 | High | OPEN | `tMaxUpliftC` still has only writers (`events.ts:63, 391, 858, 907`) and the tool readout (`registry/events.ts:153-155`); no weather or agronomy reader applies it. |
-| H-04 | High | OPEN | `observe-views.ts:1700-1706` still resolves the pack as `state.climate?.enabledExtremePack ?? []`, while `events.ts:768-771` and `registry/events.ts:117-120` use the full fallback chain. |
-| H-05 | High | FIXED | FIX-HEAT-SPLIT: the kill gate now uses `floweringHeatMinimumHotDays` per crop (`agronomy.ts:1810, 1920-1931`), not the dome-arming constant; `enh-heat-thresholds.test.ts` covers soybean surviving one hot day and corn's calibrated one-day minimum. Dome independence is now explicit by design (`agronomy.ts:1926-1928`). |
-| H-06 | Medium | OPEN | `domeLossPerDay` is still `activeDome?.impactBandMidpoint` (`agronomy.ts:1585`), the fixed 0.075 midpoint; event severity/magnitude never reaches agronomy, and `livestockHeatMortality` still has no reader. |
-| H-07 | Medium | OPEN | `registry/events.ts:121-124` still sets `triggered = dome !== undefined` with no active-window or year check. |
-| H-08 | Medium | OPEN | `events.ts:776-782` still special-cases the dome to `extremeAnnualProbability('heat_dome')`, not scaled by `shockFrequencyMultiplier`. |
-| H-09 | Medium | BY-DESIGN | Opt-in July gate is documented deliberate behaviour: `lat.md/weather.md:15` ("Live-hazard enforcement is opt-in"); the flag defaults off at `run-config.ts:318-320`. Residual: `get_extreme_outlook` does not disclose whether the gate is on. |
-| H-10 | Low | OPEN | `events.json:170` is `0.1667` versus exact `1/6` from `calibrated-weather.ts:352, 436-444`; no invariant test, and the catalog value is unused for the dome (`events.ts:776-782`). |
-| NEW-01 | Low | OPEN | `stagedEventNotices` still skips `heat_dome` (`events.ts:313`); the onset notice still carries no `enablingTool` except fire (`events.ts:1064-1076`). |
-| NEW-02 | Low | OPEN | `registry/events.ts:108-155` still branches only `enabled`/`annualProbability`/`triggerBasis` on `eventId`; arming, streak, impact band and `triggered` remain heat-dome values for any requested id. |
+## HD-04 - Realized dome rate is far below the calibrated 1-in-6 and unpublished
 
-Counts: 12 dispositioned - 2 fixed, 0 duplicate, 1 by-design, 0 deferred, 9 open, 0 needs-runtime.
-<!-- closure-pass:end -->
+- **Evidence:** source-verified mechanism, **not re-probed** for rate. `events.ts#heatDomeArmedForYear` (650-660) draws 1-in-6 per year, but `createEventSystem` (792-798) requires a 5-day >= 32 C streak at Night. July normal tMax is 30 C (`weather.ts#MONTHLY_NORMALS`), the heat spike is 5%/day (+5..9 C) applied only by the regime appliers, and a heat regime (+2.5 C) is an 8% year. The catalog `annual_probability` 0.1667 is therefore an arming rate, not the realized rate.
+- **Why it matters:** the persona assumes the dome is a catalogued extreme that happens on a season-scale run; the realized probability is `1/6 x P(5-day streak)` and no readout discloses it.
+- **Exact fix:** either arm the event directly from the annual draw on a seeded July day (`seededEventStartDay`-style) and keep the streak as escalation, or publish the composite realized probability (calibrated from seeds) beside the arm rate. Add a many-seed reachability check.
+- **Positive regression:** across N fixed seeds with the pack enabled, the dome fires at the documented rate and every trigger day has a 5-day >= 32 C streak.
+- **Negative regression:** with the pack disabled zero domes fire; the dome never fires outside its armed year.
+
+## HD-05 - Compound-event notice id collides within one day and can fail the notice invariant
+
+- **Evidence:** source-verified. `events.ts` (1077-1087) appends `NOTICE-COMPOUND-<yearIndex>-<day>` with no phase component and no existence check. `state/invariants.ts` (1298-1301) requires unique notice ids.
+- **Why it matters:** if two phases of one day both trigger events while hazards are already active (e.g. an active dome plus an afternoon storm plus an evening event, or elevated shock frequency), the second notice duplicates the first id and the Night invariant throws, aborting the run.
+- **Exact fix:** include the phase in the id (`NOTICE-COMPOUND-${yearIndex}-${day}-${clock.phase}`) and/or guard with `if (!base.notices.some((n) => n.id === id))`. Prefer `core/ids.ts#stableNoticeId` keyed on the full event key.
+- **Positive regression:** two compound phases in one day produce two distinct notices and the Night invariant passes.
+- **Negative regression:** a repeated notice in the same phase is not duplicated; no notice when the factor is 1.
+
+## HD-06 - Livestock/apiary impact bands and `affected_systems` have no consumer
+
+- **Evidence:** source-verified. `calibrated-weather.ts#CALIBRATED_EXTREMES` declares `livestockHeatMortality: [0.015, 0.015]`; `events.json` lists `livestock` and `apiary` for `heat_dome`. A code search finds no reader of the band and no dome consumption in livestock or apiary modules.
+- **Why it matters:** the catalog advertises effects that never settle; livestock heat stress reads the day's tMax only, and hives read weather.
+- **Exact fix:** either consume the band in livestock health/mortality settlement (keyed on an active dome, after HD-01) and in apiary forage/water stress, or delete the band and trim `affected_systems` to `weather`/`agronomy`.
+- **Positive regression:** an active dome raises livestock thermal mortality and cuts hive forage by the published fractions.
+- **Negative regression:** no livestock/apiary effect when the dome is inactive; no double count with generic tMax stress.
+
+## HD-07 - No forage disaster aid for `heat_dome`
+
+- **Evidence:** source-verified. `disaster-aid.ts#FORAGE_DISASTER_EVENTS` (12-19) contains `heat_wave` but not `heat_dome`; `events.ts#CAMPAIGN_STEP_EVENT_IDS` maps the heat campaign step to `heat_dome`.
+- **Why it matters:** a farmer who loses forage to a dome cannot file the aid a generic heat wave allows, and the scripted heat campaign produces the ineligible id.
+- **Exact fix:** add `'heat_dome'` to `FORAGE_DISASTER_EVENTS` (keep `heat_wave` for compatibility), or normalize the campaign step to an aid-eligible id.
+- **Positive regression:** a dome covering the claimed loss day with required documents pays the capped aid.
+- **Negative regression:** a claim on a non-covered day is refused; one event/field/year pays once (`disasterRecoveryKey`).
+
+## HD-08 - Observation armed flag uses a different extreme-pack fallback
+
+- **Evidence:** source-verified. `observe-views.ts#projectWeatherView` (1779-1785) calls `heatDomeArmedForYear(..., state.climate?.enabledExtremePack ?? [])`, whereas `events.ts#createEventSystem` (768-771) and `tools/registry/events.ts` (118-121) fall back to `state.runConfig?.enabledExtremePack ?? DEFAULT_ENABLED_EXTREME_PACK`.
+- **Why it matters:** on a state without the climate seam (fixtures, pre-tick reads) the briefing reports `armed: false` for a year the engine arms, and a run-config pack is ignored.
+- **Exact fix:** use the same three-step fallback in `projectWeatherView`.
+- **Positive regression:** observation and `get_extreme_outlook` agree on `armed` for the same seed/year.
+- **Negative regression:** with a pack that explicitly excludes `heat_dome`, both report false.
+
+## HD-09 - Declared/aspirational trigger hidden from the default outlook
+
+- **Evidence:** source-verified. `tools/registry/events.ts#eventsToolEntries` includes `declaredTrigger`, `triggerBasis`, `aspirational` and `liveBand` only when `includeDeclaredTrigger === true` (112-115, 170-185). The calibrated trigger is 35 C x 5 July days; the live band is 32 C x 5 days.
+- **Why it matters:** an agent reading the default output plans on the live band believing it is calibrated.
+- **Exact fix:** always publish `declaredTrigger`, `aspirational` and a one-line `basis` note; keep `liveBand` optional.
+- **Positive regression:** the default payload names both bands and which one is live.
+- **Negative regression:** no trigger constant or state hash changes.
+
+## HD-10 - No watch/warning stage and no multi-day window in the briefing
+
+- **Evidence:** source-verified. `events.ts#stagedEventNotices` explicitly skips `heat_dome` (313); `observe-views.ts` day events are filtered to `event.day === clock.day`, so a six-day dome appears only on its start day.
+- **Why it matters:** the dome has no advance notice unlike other catalog events, and an agent must query `get_events` to see an active window and its expiry.
+- **Exact fix:** stage the dome (e.g. warning when armed and `hotDayStreak >= HEAT_DOME_REQUIRED_HOT_DAYS - 2`) with a unique notice id, and/or include active events with `daysRemaining` in the observation.
+- **Positive regression:** a notice precedes onset, and the active multi-day window is visible every day it is active.
+- **Negative regression:** no notice when the year is not armed; no duplicate notice ids.
+
+## HD-11 - Hot-day streak cannot cross the year boundary
+
+- **Evidence:** source-verified. `events.ts#hotDayStreak` (636-645) loops `for (let current = day; current >= 1; current -= 1)` and stops at day 1.
+- **Why it matters:** a late-December or New-Year warm run is truncated, under-reporting the streak (low impact in Iowa, wrong near year end).
+- **Exact fix:** when `current < 1` and `yearIndex > 0`, continue with `yearIndex - 1` and `day = 365`.
+- **Positive regression:** a streak spanning Dec 31-Jan 1 counts every day.
+- **Negative regression:** ordinary mid-year streaks are unchanged.
+
+## HD-12 - `compoundLossFactor` is first-match, not maximum
+
+- **Evidence:** source-verified. `events.ts#compoundLossFactor` (1435-1448) returns the first active event's `compoundFactor`.
+- **Why it matters:** a stale lower factor on an earlier record can shadow a higher one, understating compound loss.
+- **Exact fix:** reduce active events with `Math.max`.
+- **Positive regression:** the highest active factor wins regardless of record order.
+- **Negative regression:** no active factor returns 1.
+
+## HD-13 - `get_extreme_outlook` echoes fields from expired event records
+
+- **Evidence:** source-verified. `tools/registry/events.ts` (123-130, 160-167) uses `state.events.find((event) => event.eventId === eventId)` without an active-window filter, then publishes `impactBandMidpoint`/`tMaxUpliftC`.
+- **Why it matters:** after a dome ends, the outlook can still show its uplift while `triggered` is false; with duplicates it shows an arbitrary one.
+- **Exact fix:** filter the matching event by `startTick <= ticks && ticks < expiresAtTick`, or publish an `eventActive` flag and echo fields only when active.
+- **Positive regression:** an expired dome publishes no uplift/midpoint; an active one does.
+- **Negative regression:** the `triggered` flag and other fields are unchanged.
+
+## HD-14 - Heat-dome profit lens is a synthetic crop-yield proxy
+
+- **Evidence:** committed-artifact plus source-verified. `runner/lifecycle-drivers-environmental.ts` (846-849) is `cropLens('heat-dome-extreme-farmer', 'growing crops yield', 160, 40, ...)`; `cropLens` (528-542) applies a `cropTransform` yield, never a heat-dome event. The `heat-dome-response-year`/`heat-dome-year` scenarios use the `heat_dome_response` driver.
+- **Why it matters:** the published lens measures a generic yield contrast, so no evidence asserts a dome-versus-baseline NAV delta.
+- **Exact fix:** add a reference check that arms a dome on fixed seeds through `arm_disaster_campaign eventId=heat_dome` and asserts the signed NAV delta against a no-dome control, recording both terminal hashes.
+- **Positive regression:** a published dome-versus-control delta.
+- **Negative regression:** the control run without a dome is unchanged.
+
+## HD-15 - `heat_dome_response` driver's shock multiplier does not affect dome probability
+
+- **Evidence:** source-verified. `lifecycle-drivers.ts` (845-849) sets `shockFrequencyMultiplier: 2`; `events.ts` (777-782) bypasses the multiplier for `heat_dome` and uses the 1-in-6 arm directly.
+- **Why it matters:** the driver's description says it makes dome arming reach settlement, but it changes every other event's rate and not the dome's; the scenario does not reliably contain a dome.
+- **Exact fix:** have the driver force a heat regime and/or arm a dome explicitly (`startDisasterCampaign`/climate override) instead of relying on the shock multiplier.
+- **Positive regression:** the scenario reliably opens with an active dome.
+- **Negative regression:** other scenarios and the base driver band are unchanged.

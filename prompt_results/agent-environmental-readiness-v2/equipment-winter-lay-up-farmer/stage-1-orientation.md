@@ -1,34 +1,24 @@
-# Stage 1 — Orientation (`get_machinery_status`)
+# Stage 1 - Orientation
 
-The agent must see which machines are idle and their lay-up state.
+Question: does the agent see which machines are idle and their lay-up state?
 
-## Evidence matrix
+Evidence class: source-verified. Runtime: not re-probed.
 
-| Check | Result | Evidence |
-|---|---|---|
-| Tool registered | Yes | `src/farmbench/tools/registry/machinery.ts:628` |
-| Lay-up fields | `laidUp`, `layUpYearIndex`, `layUpDay`, `sprayerLayUp` | `src/farmbench/tools/registry/machinery.ts:763-766` |
-| Cold fields | `freezing`, `winterDiesel`, `coldStartRiskPct`, `coldExposureApplicable` | `:719-748` |
-| Machine busy/idle | Inferred from `outOfService`, `readyTick`; no direct idle flag | `:688-716` |
-| Missing fields | `layUpThroughYearIndex`, `layUpStructureId`, cover-active | not projected |
-| Observation alert | Laid-up alert names `unlay_machine` | `src/farmbench/engine/observe-alerts.ts:1528-1535` |
-| Ledger/NAV | None (read-only) | |
-| Evidence class | source-verified | |
+## What works
 
-## Per-stage trace
+- **`get_machinery_status`** (`src/farmbench/tools/registry/machinery.ts:655-848`) publishes per machine `laidUp`, `layUpYearIndex`, `layUpDay`, `sprayerLayUp`, `winterDiesel`, `fuelTankL`, `freezing`, `freezingBasis`, `coldStartRiskPct`, `coldExposureApplicable` and low-fuel state. `layUpStructureId` and `layUpThroughYearIndex` are persisted but not published (`src/farmbench/engine/machinery-system.ts:2550-2560`).
+- **The `laid-up` gate is visible in work-order status**: a laid-up machine is excluded from dispatch and the status reports it; `lay_up_machine` itself refuses an already-laid-up machine with `ALREADY_LAID_UP` (`machinery-logistics.ts:1618-1626`).
+- **The observation surfaces the state**: `observe-views.ts` publishes machine rows including the lay-up fields and cold risk.
+- **Idle vs busy is inferable** from the work-order list (`get_work_orders`) and the machine row's `readyTick`/`availableDay`.
 
-- **Tool/schema:** `get_machinery_status`, read-only, `phase: '*'`.
-- **Registration/availability:** standard registry.
-- **Handler:** projects machine state (`registry/machinery.ts:685-768`).
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** reads the lay-up stamps on `MachineState`.
-- **Observation/alert:** laid-up machines raise an informative alert pointing at `unlay_machine`.
-- **Ledger/NAV:** none.
-- **Source symbol file:line:** `src/farmbench/tools/registry/machinery.ts:685-768`.
-- **Evidence class:** source-verified.
+## What is broken or missing
 
-## Verdict
+1. **The Night pass decides for the agent.** `applyMachineLayUp` is private and begins with `const automatic = true` (`src/farmbench/engine/machinery-system.ts:2476-2479`), so every eligible machine is laid up and charged 8,500 cents inside the calendar freeze window whether or not the agent asked. `layUpRequested` is only ever set to `false` by writers, so the explicit-request branch is dead code. The tool exists but cannot pre-empt or veto the automatic policy (EWL-01).
+2. **No "idle" flag or lay-up recommendation in the status row.** The agent must infer idleness from work orders; there is no field like `layUpEligible`/`layUpRecommended`, and no indication of whether the automatic pass will store this machine tonight.
+3. **No cover-protectiveness readout.** `layUpStructureId` is shown, but not whether the shed is intact or has free space (EWL-04).
 
-**Functional, with partial fields.** The agent sees lay-up state and the current year, but not whether the
-referenced shed still provides cover or how long protection lasts. Finding F6.
+## Fixes
+
+- Publish `layUpEligible`, `layUpProtective` and `autoLayUpScheduledTonight` in `get_machinery_status` from the same helpers (`layUpCoverActive`, `coveredShedForNightLayUp`).
+- Make the automatic policy explicit in the tool description and add a per-machine `skipAutoLayUp` flag, or gate the Night pass on the agent's `layUpRequested` (EWL-01).
+- Add an idle flag derived from work orders to the machine row.

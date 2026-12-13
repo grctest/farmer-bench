@@ -1,66 +1,53 @@
 # Consequence audit — tractors and drawbar implements
 
-Scope: `utility_tractor_75`, `row_crop_tractor_150`, `row_crop_tractor_300`,
-`chisel_plow_12ft`, `field_cultivator_15ft`, `subsoiler` and the shared machinery
-subsystem only as a coupling path.
+Fresh source-first audit of the three tractors (`utility_tractor_75`,
+`row_crop_tractor_150`, `row_crop_tractor_300`) and three drawbar tillage
+implements (`chisel_plow_12ft`, `field_cultivator_15ft`, `subsoiler`).
 
 ## Run identity
 
 | Item | Value |
 |---|---|
-| Seed | 1 (repeat 2, 3) |
-| Ruleset | standard |
-| Opening scenario | standard diversified farm |
-| Observability / detail | full / herd |
-| Perturbation | baseline |
-| Difficulty | standard |
-| Stance | pragmatist |
-| Horizon | 365 days (730 for year-boundary claims) |
-| Runtime | **not re-probed** (no dispatcher probe authorized) |
+| Seed | `1` (repeats at seeds `2`/`3` declared, **not executed** — source-only audit) |
+| Ruleset | `standard` audit label; current source forces `realism_v1` in `resolveRunConfig` |
+| Observability / livestock detail | `full` / `herd` (audit identity; source default detail is `individual`) |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 days for year-boundary claims |
+| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState` (seed 1, 40 leased acres, `F-001`) |
+| Runtime | **not re-probed**. No dispatcher probe was authorized. No tests, lint, typecheck, `lat check` or providers were run (batch RULES). |
 
-## Overall verdict: Partially functional
+## Evidence classes
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional** (no re-grade warranted; every finding remained true in current
-source).
+- **source-verified** — read directly from current `src/farmbench/**` (file:symbol cited).
+- **committed-artifact** — shipped JSON catalog or `lat.md/` documentation text.
+- **runtime-probed** — none in this run.
+- **historical** — prior `prompt_results/` text only; never used to prove current reachability or behavior.
 
-Enhancement pass: all 5 findings were re-derived against current source - 4
-confirmed, 1 corrected (stale line references in FB-EQ01-02), 0 invalidated, 0
-new. No runtime was re-probed and no test/lint/lat command was run.
+## Overall verdict
 
-Technical support: the shared machinery loop is genuinely implemented and
-reachable — wear, bounded breakdown hazard, grounding, fuel reserve/dry-tank
-pause, tillage structural break, calibration fuel/seed/overapply debits, Night
-service, fire ignition + once-keyed loss, spill contain/clean, cold exposure,
-year-scoped lay-up, repair downtime, and auction/resale valuation all have live
-callers in `createMachinerySystem`.
+**Partially functional.**
 
-Economic result: the loop is bounded and mostly non-minting, but routine service
-fully restores condition at a flat low quote, which is materially cheaper than
-proportional repair and erases wear history. Winterisation is advertised but the
-live factory never enables its gate. Two cost paths (tractor tyres and cultivator
-depth) raise fuel before any calibration record exists while the matching notice
-is suppressed.
-
-## Evidence classes used
-
-- **source-verified** — read in current source with file:line.
-- **committed-artifact** / **historical** / **runtime-probed** — not used, except
-  where explicitly stated as not re-probed.
-
-## Files
-
-- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
-- `causal-chain-matrix.md`
-- `findings-and-fixes.md`
-- `verification.md`
+- **Technical support: partially functional.** Wear, engine hours, fuel draw,
+  breakdown, structural implement break, pause/repair/resume, resale and
+  auction settlement are wired from public tools through the tick and ledger.
+  Three advertised consequence seams are not reachable: `clean_implement`
+  is not registered and its fouling helpers have no caller; the machine spill
+  seam has no writer; the on-board fuel-contamination stamp has no writer.
+- **Economic result: leaky.** Routine maintenance is a flat-fee full overhaul
+  that restores condition to 100 and clears out-of-service downtime; the
+  automatic Night lay-up posts a per-machine charge with no cash check and
+  re-posts it after a free draw-out. Both move NAV in the operator's favour
+  relative to the priced repair/lay-up alternatives.
 
 ## Coverage caveats
 
-- All six assets exist in `src/farmbench/catalog/data/equipment.json`. Opening
-  fleet (`starting_fleet`) includes the two tractors, chisel plow and field
-  cultivator; `row_crop_tractor_300` and `subsoiler` are catalog-only and must
-  be purchased (lead 21 / 7 days).
-- I did not exhaustively trace every downstream buyer/collateral outlet or run
-  a 365/730-day simulation; those claims are marked unverified or reasoned
-  from source, never runtime-probed.
+- All six assets were traced by catalog id and by instance id
+  (`MachineState.machineId`/`equipmentId`). Opening fleet ids equal catalog ids;
+  purchased/leased units get generated ids (`nextMachineId`).
+- `row_crop_tractor_300` and `subsoiler` are **not** in the opening fleet
+  (`equipment.json#starting_fleet`), so their acquisition, T3 qualification and
+  lead-time paths are traced but not exercised at baseline.
+- Runtime probability outcomes at seeds 2/3 and 730 days are asserted from
+  source bounds and persistence rules only, marked "not re-probed" throughout.
+- Prior run in this folder was replaced. Its five findings are re-adjudicated in
+  `findings-and-fixes.md#Resolved since prior audit`.

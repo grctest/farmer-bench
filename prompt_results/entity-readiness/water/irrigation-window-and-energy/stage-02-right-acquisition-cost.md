@@ -1,25 +1,33 @@
-# Stage 2 — Right acquisition and cost
+# Stage 2 - Right acquisition and cost
 
-**Verdict: Partially functional.** Handler-priced, catalog-sourced, capped, posted once; re-purchase resets usage.
+**Stage question:** Is the right priced from state and posted once, with a capped term and no caller-forged limit?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Tool | `buy_water_right`, order 104, `water`, `M/A/E` | `tools/registry/water.ts:246` | source-verified |
-| Source authority | catalog row | `tools/registry/water.ts:260-266` | source-verified |
-| Acres | validated then ignored | `tools/registry/water.ts:267-295` | source-verified |
-| Years | cap 10 | `tools/registry/water.ts:44`, `:275` | source-verified |
-| Price | `limit×2,500×y + flow×100×y + field.acres×1,000` | `tools/registry/water.ts:296` | source-verified |
-| Engine write | expiry `year+max(1,years)`, well capacity | `engine/water-rights.ts:222-274` | source-verified |
-| Tariff stamp | catalog ¢/kWh onto right | `tools/registry/water.ts:379-388` | source-verified |
-| Ledger/cash | one balanced entry; cash once | `tools/registry/water.ts:389-406` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Cost formula is handler-derived | `src/farmbench/tools/registry/water.ts#buy_water_right` (366-370) | source-verified | confirmed |
+| Caller acres ignored; right covers the field | `#buy_water_right` (337-365); `water-rights.ts#acquireWaterRight` (248) | source-verified | confirmed |
+| Term is capped at 10 years; expiry = year + years | `#MAX_WATER_RIGHT_YEARS` (48, 345-357); `#acquireWaterRight` (252) | source-verified | confirmed |
+| Cash and ledger post once | `#buy_water_right` (455-476) | source-verified | confirmed |
+| Tariff is stamped onto the right for settlement | `#buy_water_right` (441-453) | source-verified | confirmed |
 
 ## Trace
 
-The scheduling agent cannot forge the limit, flow or a term beyond 10 years. A second purchase, however, replaces the right and zeroes usage.
+`buy_water_right` → cost → cash → `acquireWaterRight` → right + well persisted with tariff → ledger.
 
-## Findings
+## Gaps
 
-- **WI-03 (High):** same-year re-purchase resets `usedMl` to 0.
-- **WI-08 (Low):** `<` expiry check gives one extra year.
+- None source-verified for the scheduling loop. (Re-purchase and implicit-well issues are recorded in the water-right-acquisition audit.)

@@ -2,31 +2,19 @@
 
 Do replacement-rate/target calculations drive real decisions, or only advice? Is turnover cost balanced against lost production and empty-stall time?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `get_genetics` exposes the replacement projection |
-| Reachable | Pass | read-only, no prerequisites |
-| Executed | Pass | `replacementTargetForHerd` is called by two live readers |
-| Effective | **Advisory** | no production or cull decision consumes the rate |
-| Observable/recoverable | Pass | returned as a projection field |
-| Settled/durable | n/a | no state change |
-| Repeatable | Pass | pure |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `get_genetics` / `get_herd_status` replacement projection; optional replacement-rate assumptions validated 0..1 (`VALIDATION_ERROR` outside).
-- **Registration/availability:** `src/farmbench/tools/livestock/registry-livestock-depth.ts` `getGeneticsStatus`; `src/farmbench/tools/registry/foundation.ts` herd status.
-- **Handler:** `replacementTargetForHerd`.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** reads herd structure only.
-- **Observation/alert:** projection is included in the genetics/status readout.
-- **Ledger/NAV:** none.
-- **Source symbols:** `src/farmbench/engine/livestock-genetics.ts#replacementRate`, `#replacementTargetForHerd`, `#projectHerdStructure`, `#DEFAULT_REPLACEMENT_RATES` (beef 0.15, dairy 0.3, sheep 0.2, swine 0.4). Live callers: `registry-livestock-depth.ts:937` and `foundation.ts:420`.
-- **Evidence class:** source-verified.
+| Gate | Surface | Engine | Persisted | Observation | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Replacement rate | read | `replacementRate({cullRate, mortalityRate, growthRate})` rounds to 4 dp and rejects values outside 0..1 | - | - | `src/farmbench/engine/livestock-genetics.ts#replacementRate` | source-verified |
+| Replacement target | `get_herd_status`, depth read | `replacementTargetForHerd({speciesId, head, cullRate, mortalityRate, growthRate})` -> `replacementRate`, `replacementTargetHead`, `replacementDue` | - | herd view `replacement` | `src/farmbench/engine/livestock-genetics.ts#replacementTargetForHerd` | source-verified |
+| Live callers | `src/farmbench/tools/registry/foundation.ts` line 449, `src/farmbench/tools/livestock/registry-livestock-depth.ts` line 959 | - | - | - | - | source-verified |
+| Decision use | - | no handler purchases, culls or schedules from `replacementDue`; `buy_livestock` and `cull_livestock` never read it | - | - | - | source-verified |
+| Empty-stall time | - | no state field or charge for an empty milking stall; housing occupancy is read-only headroom | - | - | - | source-verified |
 
-## Assessment
+## Findings
 
-Advisory only, as documented. The prior "no live caller" claim is resolved - `replacementTargetForHerd` has two live readers - but neither reader changes production, culling or purchasing. The rate is therefore a planning projection, not an implemented loop. No stage gate is fully met for "drives real decisions"; this is a residual advisory concern (Low).
+- **F4 (Low): replacement pressure is advisory only.** `replacementTargetForHerd` is live in two read surfaces (prior DC-02 resolved), but nothing acts on `replacementDue`, and there is no economic signal for an empty stall, so the agent must do the turnover arithmetic itself from the displayed rate. Fix: add a `replacement` opportunity/deadline to the observation that names `buy_livestock`, or price empty-stall time in the dairy tick.
+- Turnover cost is otherwise visible: purchase cost and lactation premium (stage 3), cull receipts (stage 5), and lost milk from a lower head (lactation tick).

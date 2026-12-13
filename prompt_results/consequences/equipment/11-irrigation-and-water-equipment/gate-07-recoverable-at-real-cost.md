@@ -1,19 +1,23 @@
-# Gate 7 — Recoverable at real cost
+# Gate 7 - Recoverable at real cost
 
-**Verdict: Pass with caveat (source-verified).**
+Irrigation, winterization, pivot/well/pump repair, burst repair and drainage
+are reachable, bounded and charged once without erasing history.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | `repair_burst_pipe`, `winterise_irrigation`, `servicePivot`, `buy_water_right`, `test_well`, `repair_infrastructure_asset`, `repair_structure`, trough heater |
-| Handler | `tools/registry/infrastructure.ts:599`; `createWinteriseIrrigationWorkOrder` (`registry-work-orders.ts:2277`); `servicePivot` (`water-operations.ts:600`) |
-| Engine mutation | clears burst stamp + marker (`clearBurstFromField`, `water-rights.ts:1051`); stamps winterised (`:1139`); raises uniformity (`water-operations.ts:627`) |
-| Scheduler / Night caller | recharge via `postLedgerEntry` |
-| Persisted state | stamp/marker removed; winterised year; uniformity |
-| Observation | result `data` names `settledFrom` and `enablingTool` (`infrastructure.ts:686-690`) |
-| Recovery action | listed above |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | winterise 6,000¢; burst 65,000¢ once; pivot 6,000¢; well test 25,000¢; trough heater 3,500¢ |
-| Exact source symbol | `clearBurstFromField`, `applyWinteriseCompletion` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-Bounded and once-only: `repair_burst_pipe` skips charging when `burstCostPosted` (`infrastructure.ts:634-647`); `clearBurstWithSpillContainment` is replay-idempotent by deterministic spill id (`water-operations.ts:892`). History is retained (`winterisedYearIndex`, spill record). Caveat: the Night charge itself is not funds-guarded (F11-3).
+- Irrigation run, pivot service (6,000c), winterisation (6,000c before day 280),
+  burst repair (65,000c, once-keyed at Night), well/pump/asset repair
+  (`repair_infrastructure_asset`), structure repair (`repair_structure`),
+  trough heating (3,500c), frost arm (18,000c), pivot fire cleanup.
+- `postOnceKeyedLedgerEntry` keys the Night burst bill by field-year; the tool
+  skips the ledger when `burstCostPosted`.
+- Lay-up/winterisation is year-scoped, so a new season requires a new close-out.
+
+## Gaps
+
+- The Night burst bill has no affordability guard (F3) and the interactive tool
+  recomputes rather than reading the posted cost (F4).
+
+## Verdict
+
+Recovery is priced and once-only; affordability authority is inconsistent.

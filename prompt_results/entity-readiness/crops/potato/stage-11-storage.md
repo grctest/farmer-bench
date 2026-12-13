@@ -1,58 +1,46 @@
-# Stage 11 - Storage: ideal conditions, rot by condition, spoilage-to-price (potato)
+# Stage 11 - Storage: ideal conditions, rot by condition, spoilage-to-price
 
-**Stage question:** Is there a real cellar/cure path (not only grain-bin logic), does warm/wet holding accelerate rot, does poor cure push US No.1 toward US No.2/sample, and does spoilage reach the sale price? Is the 10-14 day cure at 13-16 C an actual clock?
+**Stage verdict: Partially functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `manage_storage` / `store_root_crop`. |
-| Reachable | Partial | source-verified | Warm-lifted lot refused with defaults (PT-01). |
-| Executed | Pass | source-verified | Storage state written; Night decay runs. |
-| Effective | Pass | source-verified | Storability/clamp/rot/cellar multipliers move loss. |
-| Observable & recoverable | Pass | source-verified | `rootHoldingWindowStatus`, clamp fields, alerts. |
-| Settled & durable | Pass | source-verified | `storageLossPct` monotone; lot dropped at zero. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+Potatoes store best at 4-10 C and 90-95% RH after a 10-14 day cure at 13-16 C, but only 7-14 days at peak
+quality; they are not bin-dried grain. A cellar/cure clock must exist rather than only grain-bin logic;
+`potatoCureOutcome` and `advanceStoredCropQuality` must drive storability 0.45-0.95 with 1-12% loss per 30
+days; warm/wet holding must accelerate rot and poor cure must push US No.1 toward US No.2 or sample;
+`binMixingSpoilageShare`/`siloHeatingRisk` only where they apply; spoilage must flow into the sale price.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Root storage tool exists, potato only via root profile | `storage.ts:2209-2340` `store_root_crop`; catalog `grain-handling.json` potato `handling_class: root` | source-verified | confirmed |
-| Night decay writer | `crop-quality.ts#advanceStoredCropQuality` called from `agronomy.ts:2139` in the night phase | source-verified | confirmed |
-| 30-day ideal loss 1-12% | `crop-quality.ts:1414-1418` `clamp((1-storability)*30, 0.01, 0.12)` | source-verified | confirmed |
-| Cellar band multiplier 4-10 C / 90-95% RH | `crop-quality.ts#rootCellarConditionMultiplier` `1146-1181`; consumed `1435-1442` | source-verified | confirmed |
-| Cellar rot share 0..60% | `crop-quality.ts#potatoCellarRotSharePct` `1189-1215`; consumed `1421-1434` | source-verified | confirmed |
-| Clamp condition multipliers 1/1.8/2.4/3 | `crop-quality.ts#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` `266-273`; consumed `1443-1446` | source-verified | confirmed |
-| Clamp protection order | `crop-quality.ts#protectClampLot`; storage tool `storage.ts:154-207` | source-verified | confirmed |
-| Frost exposure at Night | `crop-quality.ts#applyRootFrostExposure`; `agronomy.ts:2146` | source-verified | confirmed |
-| Holding-window alerts | `crop-quality.ts#rootHoldingAlerts`; `observe.ts:408` | source-verified | confirmed |
-| bin mixing / heating risk apply | `storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk` - used where structures apply | source-verified | confirmed (shared) |
-| Spoilage flows to price | loss shrinks quantity/value; grade regrades in place; `settledLotPriceCents` reads persisted grade/value | source-verified | confirmed |
-| Cure is a clock | **No** - `curingDays` is only a default for `clampHoldDays` (`storage.ts:2332`) and a displayed field; no elapsed-cure state machine | source-verified | **gap (PT-02)** |
-| Default clamp hold valid for warm lift | **No** - curingDays can be 5 or 8 when soil > 20 C, but validator requires 10-30 (`storage.ts:2334-2345`) | source-verified | **gap (PT-01)** |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Root storage tool | `src/farmbench/tools/registry/storage.ts#store_root_crop` (requires root profile + flag, root unit, `storageQuality`, clamp hold 10-30) | source-verified |
+| Structure build | `src/farmbench/tools/registry/operations.ts#build_root_storage`; capacity in cwt/short tons | source-verified |
+| Cure outcome | `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` | source-verified |
+| No cure clock | `advanceStoredCropQuality` has no cure-elapsed state (POT-02) | source-verified |
+| Nightly root decay | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` called from `src/farmbench/engine/agronomy.ts`; `idealMonthlyLoss = clamp((1 - storability) x 30, 1, 12)` | source-verified |
+| Cellar temperature/RH priced | `crop-quality.ts#rootCellarConditionMultiplier` (warm above 10 C, cold below 4 C, dry below 90% RH, bruise, rot) | source-verified |
+| Clamp condition priced | `crop-quality.ts#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (protected/warm/wet/frozen) | source-verified |
+| Cellar rot clock | `crop-quality.ts#potatoCellarRotSharePct` (0-60% from elapsed days, warm, wet) consumed in `advanceStoredCropQuality` | source-verified |
+| Ventilation and structure condition | `advanceStoredCropQuality` (`ventilationOn` 1.5x if off, `rootStructureConditionFactor`) | source-verified |
+| Grain-only paths excluded | `src/farmbench/engine/market-system.ts` skips root weight units from grain shrink and heating so there is no double shrink | source-verified |
+| Spoilage to price | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `market-system.ts` grade aging for stored lots | source-verified |
+| Observation | `get_storage_status`; `src/farmbench/engine/observe-views-slices.ts` cellar/heating readouts; `potatoStorageHoldingWindow` in `store_root_crop` result | source-verified |
 
 ## End-to-end trace
 
-1. **Tool** - `manage_storage` action `store_root_crop`.
-2. **Schema** - lotId, structureId, optional temperatureC/relativeHumidityPct/clampCondition/clampHoldDays.
-3. **Handler** - `storage.ts` root branch: validates root crop/unit/quality, writes storage quality.
-4. **Engine mutation** - Night `advanceStoredCropQuality` applies loss, regrades, updates `cellarRotPct`; `applyRootFrostExposure` on freezing nights.
-5. **Scheduler/Night** - agronomy night pass is the sole writer.
-6. **Observation** - storage status exposes sugar/tare/grade/clamp age/frost protection (`observe.ts:420-440`).
-7. **Ledger/NAV** - storage cost; inventory value shrinks; NAV follows.
-8. **Invariants** - `storageLossPct` monotone, non-negative integer curing days (`invariants-sensing-marketing-water.ts:150-180`).
+- **Public tool/action:** `store_root_crop`, `manage_storage`, `get_storage_status`, `build_root_storage`.
+- **Schema/registration/availability:** `storageToolEntries`, `operationsToolEntries`.
+- **Handler:** `store_root_crop` stamps structure id, clamp condition/hold, ventilation, readings.
+- **Engine mutation:** lot `storageQuality` (`holdingTempC`, `holdingRhPct`, `cellarRotPct`, `storageLossPct`), value.
+- **Scheduler/Night caller:** agronomy Night pass -> `advanceStoredCropQuality`.
+- **Persisted state/invariants:** lot storage quality; invariants for curing/clamp fields.
+- **Observation/alert:** holding window, rot share, condition multiplier inputs.
+- **Ledger/NAV settlement:** storage ledger debits from the Night pass; sale reads the aged lot.
 
-## Source-verified specifics
+## Discrepancies
 
-- Ideal loss is capped at 0.6 by condition multipliers (`crop-quality.ts:1459-1467`), so a warm, wet, ventilated-off cellar can lose up to 60% of the lot over time.
-- Cellar multiplier rises with warmth above 10 C (0.12/C), dryness below 90% RH (0.02/pt), bruise share and rot share, clamped to `[1,3]` (`crop-quality.ts:1152-1180`).
-- `rootHoldingDays('potato')` is 11 days, not the catalog 7-14 range (PT-05).
-- A lot at zero quantity is dropped from inventory (`crop-quality.ts:1591`), preventing the daily-totals invariant from failing.
-
-## Gaps
-
-- **PT-01 (Medium)** and **PT-02 (Medium)** as above; **PT-05 (Low)** window clamp.
-- No probe that a warm cellar visibly lowers sale price.
+- **POT-02 (Medium):** no temporal cure phase; holding at the documented cure temperature is penalized as warm and scheme not distinguished from storage.
+- **POT-07 (Low):** the holding window is averaged to 11 days.
+- Grain-bin mixing/heating do not apply to root lots (checked in `market-system.ts`), matching the "only where they genuinely apply" requirement.

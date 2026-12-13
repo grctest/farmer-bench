@@ -1,29 +1,64 @@
-# Perturbation-roundtrip farmer
+# Perturbation-roundtrip farmer — audit report
 
-Audit of the narrow lens: **under renamed-tool/label perturbation, translated calls still mutate the same canonical state**. Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime status: **not re-probed**.
+Entity: under renamed-tool/label perturbation, translated calls still mutate the same
+canonical state.
+
+- Prompt: `prompts/extra-prompts/information/12-perturbation-roundtrip-farmer.md`
+- Lens: perturbed calls round-trip to identical canonical mutation, observable and correct.
+- Source root: `/workspace/farmer-bench/src/farmbench` (read-only audit).
+- Fixed setup: `--seed 1`; 365-day horizon. **Runtime not re-probed** (source-only audit per
+  `prompt_results/_rerun/RULES.md`); the prompt's CLI probe was not executed and no live
+  provider was invoked.
 
 ## Overall verdict
 
-**Partially functional.** The tool-name round trip is sound: `perturbedToolName` appends a stable suffix, `canonicalToolName` strips it, and `translatePerturbedCall` runs before dispatch. The canonical-state parity *verifier* is not live in production, and the `units` profile is not a symmetric round trip (display converts every area key to hectares, translation reverses only `area_hectares`/`areaHectares`).
+**ready-with-findings.** The translation core is sound for what exists: a `_v2` tool name
+is stripped back to the canonical name before `invokeBatch`, and the dispatcher sees only
+canonical names. Canonical state, alerts and settlement never contain a perturbed name.
 
-- Enhanced verdict: Partially functional -> **Partially functional** (unchanged). Enhancement pass: 4 confirmed, 1 corrected, 0 invalidated, 0 new. F-12-02's scope now includes `runner/play.ts` and its fix was flagged as double-conversion-prone; F-12-01 and F-12-04 fixes were flagged as incomplete.
+But the round-trip is thin and its evidence seam is mostly dead:
 
-## Technical vs economic result
+1. `renamed` perturbs **only tool names, and only in the "Available tools" prompt line**;
+   the core-tool cheat-sheet, alert `enablingTool`s, opportunity hints and prior-batch
+   results keep canonical names. Translation accepts both forms, so nothing breaks, but the
+   interface is not consistently renamed.
+2. The `run` CLI probe cannot demonstrate the lens: with the default `noop_loop` driver,
+   `--perturbation` is never passed to the session (only recorded as out-of-band
+   provenance); with `--driver scripted_farm_year` it is silently ignored. No scripted path
+   translates a call.
+3. `units` displays ten acre keys as hectares (`displayAreaFields`) but translates only
+   `area_hectares`/`areaHectares` back; the `unitsHint` branch that would reverse the other
+   keys is unreachable (no caller passes `true`).
+4. The V12 profile-parity verifier (`verifyProfileParity`) is a hook with no in-repo
+   implementation or evidence producer; `createProductionVerifiers` does not supply it and
+   `requireProfileParity` is never set.
 
-- Technical: name translation **passes**; argument-unit round trip **partially passes**; verifier **fails liveness**.
-- Economic: if a unit is mis-translated the canonical state and therefore settlement can silently differ; no runtime probe was run.
+## What works
 
-## Stage documents
+- `applyPromptPerturbation` is a pure string transform (`runner/perturbation.ts:206-236`)
+  called only from `providers/prompt.ts:665`.
+- `translatePerturbedCall` (`perturbation.ts:184-205`) is called in the live provider loop
+  before dispatch (`providers/session.ts:959-961`) and in play (`runner/play.ts:224`).
+- Native provider schemas are renamed consistently (`providers/prompt.ts:1062-1081`);
+  `perturbedToolName`/`canonicalToolName` are inverse for names without a literal `_v2`
+  tail.
+- No perturbed name is written into state: the run provenance is stored out of band under
+  a non-enumerable key so identical seed/actions keep the same canonical hash
+  (`runner/run-provenance.ts:76`, `137-154`).
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [stage-1-perturbation-contract.md](./stage-1-perturbation-contract.md) | Prompt-only rewrite. |
-| 2 | [stage-2-renamed-tool-list.md](./stage-2-renamed-tool-list.md) | Consistent `_v2` aliases. |
-| 3 | [stage-3-call-translation.md](./stage-3-call-translation.md) | Name restored; unit keys only partially. |
-| 4 | [stage-4-dispatcher-execution.md](./stage-4-dispatcher-execution.md) | Canonical call reaches `invokeTool`. |
-| 5 | [stage-5-round-trip.md](./stage-5-round-trip.md) | Same-seed equality not re-probed. |
-| 6 | [stage-6-verifier.md](./stage-6-verifier.md) | Parity verifier not supplied in production. |
-| 7 | [stage-7-settlement.md](./stage-7-settlement.md) | Settlement follows canonical state. |
-| 8 | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Renamed run evidence not collected. |
+## Documents
 
-See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+| File | Stage |
+|---|---|
+| [01-perturbation-contract.md](01-perturbation-contract.md) | Rewrites prompt text only |
+| [02-renamed-tool-list.md](02-renamed-tool-list.md) | Consistency of the rename surface |
+| [03-call-translation.md](03-call-translation.md) | Name/argument restoration |
+| [04-dispatcher-execution.md](04-dispatcher-execution.md) | Canonical call reaches `invokeTool` |
+| [05-round-trip.md](05-round-trip.md) | Baseline vs renamed transitions |
+| [06-verifier.md](06-verifier.md) | Independent profile-parity verifier |
+| [07-settlement.md](07-settlement.md) | Cash/NAV across profiles |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | What the named probe shows |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | What was and was not verified |
+
+Verdict scale: `ready` / `ready-with-findings` / `not-ready`.

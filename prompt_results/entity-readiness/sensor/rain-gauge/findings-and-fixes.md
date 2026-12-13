@@ -1,102 +1,141 @@
-# Findings and fixes — rain gauge
+# Findings and fixes
 
-Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
+Ten findings: **0 Critical · 0 High · 5 Medium · 5 Low**. Every entry names an exact source symbol
+and a positive and negative regression scenario. No source, test, catalog, config or `lat.md` file
+was modified by this audit.
 
----
+Severity key: Critical = core-loop blocker/state corruption/money mint; High = advertised capability
+dead, materially misleading or economically exploitable; Medium = partial mechanic, hidden state or
+material agent friction; Low = localized schema/document/helper drift.
 
-## RG-10 · Medium · Rain gauge is aliased to the `soil_moisture` kind and reaches irrigation advice
+## RG-01 (Medium) — Moisture scope has three disagreeing authorities
 
-- Evidence: **source-verified**
-- Where: `src/farmbench/tools/registry/info-records.ts#toSensorState` (`29-38`), `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`171-173`), `src/farmbench/engine/info-sensors.ts#sensorKindsForFocus` (`209-211`), `#sensorResidualCents` (`254-266`).
-- Why it matters: the catalog kind is `field_sensor` (rainfall/canopy wetness), but the public `SensorState.kind` is `soil_moisture`, and the irrigation-advice multiplier accepts `soil_moisture`. An 18,000¢ gauge therefore narrows the soil-moisture irrigation recommendation by 0.72, a soil-probe function, and `sensorKindsForFocus('moisture')` also includes `field_sensor` for scouting. The kind alias is also what makes `sensorResidualCents` key the gauge under `soil_moisture`, coupling valuation and advice to a misleading name.
-- Exact fix: give the gauge an explicit public kind (e.g. add `'rain_gauge'` to `SensorState['kind']`, or map it to a non-moisture kind), exclude it from `moistureNoiseMultiplier` unless rainfall is deliberately an input, and key `sensorResidualCents` off the catalog id rather than the aliased kind.
-- Positive regression: after buying a gauge, irrigation advice `noiseMultiplier` is unchanged (no probe/station), while pest scouting noise falls.
-- Negative regression: a soil probe still lowers irrigation advice noise; the gauge still lowers pest scouting noise.
-- Re-verified: `info-records.ts:29-38` (rain_gauge -> `soil_moisture`), `sensor-irrigation.ts:171-173` (accepts `soil_moisture`), `info-sensors.ts:209-211` (`moisture` includes `field_sensor`), `:254-266` (residual keyed by kind) (source-verified).
-- Fix assessment: **valid as written**; the `sensorId`-keyed residual also fixes MT-03's fragile remap in the same change, so land them together.
+- Evidence: `sensorKindsForFocus('moisture')` includes `field_sensor` (`info-sensors.ts:209-211`);
+  `scout_field_visit`'s inline selector excludes it for moisture (`info-economy.ts:648-652`);
+  `toSensorState` maps `rain_gauge → 'soil_moisture'` (`info-records.ts:36-38`) and
+  `moistureNoiseMultiplier` accepts `soil_moisture` (`sensor-irrigation.ts:171-176`).
+- Impact: the same purchased gauge sharpens moisture scouting in one path, not in another, and
+  sharpens irrigation advice through a hidden kind alias. The entity contract says the gauge covers
+  pest/weed/stand but not moisture.
+- Fix: make one authority. In `scout_field_visit` call
+  `sensorKindsForFocus(focus)` instead of the inline ternary; decide in `sensorKindsForFocus` whether
+  `field_sensor` belongs to `moisture`; if not, remove it there and give the rain gauge a distinct
+  `SensorState.kind` (e.g. a rainfall kind) or exclude `soil_moisture` in
+  `moistureNoiseMultiplier`/`RECALIBRABLE_SENSOR_KINDS` for gauge-derived records.
+- Positive regression: with one gauge installed, `scout_field_visit(focus:'moisture')` and the
+  irrigation advice agree on whether the gauge reduced noise (both report the same multiplier).
+- Negative regression: installing only a rain gauge must not change `weatherSensorMultiplier`
+  (weather truth), and `get_sensors` must still report the gauge as active.
 
----
+## RG-02 (Medium) — `get_sensors` advertises a per-focus multiplier it never returns
 
-## RG-11 · Medium · Expired gauge stays active for advice and NAV
+- Evidence: description at `info-economy.ts:418-419` promises "the current observation-noise
+  multiplier by focus"; the returned data at `info-economy.ts:425-445` has no such field.
+- Impact: an agent cannot observe the band it paid for; it must buy a scouting visit.
+- Fix: in the `get_sensors` handler compute
+  `Object.fromEntries(['pest','weed','nutrient','moisture','stand'].map(f => [f, scoutingSensorMultiplier(info.sensors, f, fieldId, current)]))`
+  (a per-field object when `fieldId` is supplied) or delete the promise from the description.
+- Positive regression: `get_sensors` output contains a `focusNoiseMultipliers` key whose values are
+  ≤ 1 and equal `sensorKindsForFocus`-derived products for installed sensors.
+- Negative regression: with no sensors installed every focus multiplier is exactly 1.
 
-- Evidence: **source-verified**
-- Where: `src/farmbench/tools/registry/info-records.ts#toSensorState` (`39-50`), `src/farmbench/engine/scoring.ts#sensorCapitalCents` (`234-240`), `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`162-193`), `src/farmbench/engine/info-sensors.ts#activeSensors` (`156-169`).
-- Why it matters: the 1,825-day lifetime is enforced only on `info.sensors`; `state.sensors.active` is never cleared, so an expired gauge still contributes to advice and NAV, and a replacement can be bought and stack.
-- Exact fix: persist/derive expiry on `SensorState` and filter both readers; add a Night expiry pass or a derived predicate.
-- Positive regression: advance past day 1,825; gauge excluded from multipliers and NAV.
-- Negative regression: day 1,824 still included.
-- Re-verified: `info-records.ts:39-50` (`active: true`), `scoring.ts:234-240`, `sensor-irrigation.ts:162-193`, `info-sensors.ts:156-169` (source-verified).
-- Fix collision: same root cause as WST-13 and MT-02; one fix in the shared sensor owner.
+## RG-03 (Medium) — The 40-sensor cap is a lifetime cap over unpruned expired records
 
----
+- Evidence: `MAX_SENSORS = 40` (`info-economy.ts:111`); the check counts `info.sensors` including
+  expired entries (`344-350`); `activeSensors` filters for use but nothing removes records
+  (`info-sensors.ts:156-169`); there is no sensor disposal tool (`sellAutomationAsset` covers only
+  automation, `automation-assets.ts`).
+- Impact: after 40 lifetime purchases every `buy_sensor` returns `LIMIT_REACHED` even when all
+  devices have expired; a long run permanently loses the sensor market.
+- Fix: count only `activeSensors(info.sensors, current)` for the cap (or prune expired records in the
+  handler before the check), and optionally add a disposal action.
+- Positive regression: with 40 expired gauges, a new `buy_sensor` succeeds while
+  `installedSensorCount` stays bounded.
+- Negative regression: with 40 active gauges, `buy_sensor` still returns `LIMIT_REACHED` and state is
+  unchanged.
 
-## RG-12 · Medium · `quantity > 1` bypasses duplicate guard and stacks moisture noise
+## RG-04 (Medium) — `quantity > 1` bypasses the duplicate-sensor guard
 
-- Evidence: **source-verified**
-- Where: `src/farmbench/tools/registry/info-economy.ts` (`295-374`), `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor` (`171-182`), `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`167-191`).
-- Why it matters: one guard runs before up to ten gauges are created. `sensorNoiseMultiplier` dedupes by sensor id/field, but `moistureNoiseMultiplier` does not, so two gauges give `0.72² = 0.5184` on irrigation advice; NAV also counts each record.
-- Exact fix: validate uniqueness per generated unit, or reject `quantity > 1` for sensors; dedupe `moistureNoiseMultiplier` by `${sensorId}:${fieldId ?? '*'}`.
-- Positive regression: second gauge on the same field in one call → `DUPLICATE_SENSOR`.
-- Negative regression: gauges on two different fields each apply once.
-- Re-verified: `info-economy.ts:295-302` (quantity 1..10), `:329-342` (one guard), `:367-374` (loop), `info-sensors.ts:171-182`, `sensor-irrigation.ts:167-191` (no dedupe) (source-verified).
-- Fix collision: same root cause as WST-14 and MT-06; one fix, one test.
+- Evidence: `duplicateActiveSensor` is called once (`info-economy.ts:330-343`) before the loop that
+  creates `quantity` records (`369-376`).
+- Impact: two identical active gauges can be installed on the same field in one call, consuming cash,
+  owner hours and NAV capacity for a second unit that adds no precision (the `seen` set in
+  `sensorNoiseMultiplier:192-200` dedupes by sensorId+field).
+- Fix: check duplicates per unit (e.g. reject when `quantity > 1` for field devices already present,
+  or run `duplicateActiveSensor` inside the loop against the growing array).
+- Positive regression: `buy_sensor {sensorId:'rain_gauge', fieldId:F, quantity:2}` returns
+  `DUPLICATE_SENSOR` (or installs one and reports the rest) and cash moves at most once per unit.
+- Negative regression: `quantity: 2` on two distinct fields still installs two records.
 
----
+## RG-05 (Low) — Handler aliases `sensor`/`sensor_id` are rejected at the boundary
 
-## RG-13 · Medium · Published `coverageAcres` never constrains the benefit
+- Evidence: handler reads `stringArgAny(input,'sensorId','sensor','sensor_id')`
+  (`info-economy.ts:282`); `TOOL_ARG_ALIASES` has no sensor entry (`registry-types.ts`); the
+  generated schema declares only `sensorId` (`input-schema-fallbacks.json` `tools.buy_sensor`).
+- Impact: a caller using a documented handler alias gets `VALIDATION_ERROR` with `unsupportedArgs`.
+- Fix: add `sensor_id: 'sensorId'` (and `field: 'fieldId'` if intended) to `TOOL_ARG_ALIASES` or drop
+  the aliases from the handler.
+- Positive regression: `buy_sensor {sensor_id:'rain_gauge', fieldId:F}` behaves exactly like
+  `sensorId`.
+- Negative regression: `buy_sensor {sensor_id:'nope', fieldId:F}` returns `UNKNOWN_ID`.
 
-- Evidence: **source-verified**
-- Where: `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG` (`41`, `coverageAcres: 80`), `#createInstalledSensor` (`150`), `#sensorNoiseMultiplier` (`185-202`), `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`162-193`).
-- Why it matters: 80 covered acres are advertised but never compared with field acres; one gauge fully benefits a 160-acre field.
-- Exact fix: pass field acres and scale the benefit by `min(1, coverageAcres / acres)` (or refuse install when coverage is below field acres).
-- Positive regression: gauge on a 160-acre field gets half the nominal benefit.
-- Negative regression: a field at or below 80 acres gets the full 0.72.
-- Re-verified: `coverageAcres: 80` is `SENSOR_CATALOG` `info-sensors.ts:41` and is copied at `createInstalledSensor` `:150`, but neither `sensorNoiseMultiplier` `:185-202` nor `moistureNoiseMultiplier` `sensor-irrigation.ts:162-193` reads it (source-verified).
+## RG-06 (Medium) — Two public sensor catalogs disagree in price and content
 
----
+- Evidence: bundled `src/farmbench/catalog/data/sensors/sensors.json` has no `rain_gauge` row and
+  prices soil moisture probe 45,000¢, weather station 180,000¢, yield monitor 220,000¢; the debited
+  authority `SENSOR_CATALOG` prices them 24,000¢, 65,000¢, 42,000¢ (`info-sensors.ts:34-95`). Both
+  are exported (`public/catalog.ts:133`; `get_sensors` `catalogAuthority`).
+- Impact: an agent reading the public catalog gets a different hardware market than the tool surface.
+- Fix: regenerate the bundled JSON from `SENSOR_CATALOG` (or label the bundled catalog explicitly as
+  non-settlement reference data and include the rain gauge row with matching prices).
+- Positive regression: a test asserts every `SENSOR_CATALOG` id exists in the bundled catalog with
+  equal `cost_cents`.
+- Negative regression: an unknown id in the bundled catalog still fails `parseSensorCatalog`.
 
-## RG-14 · Low · Purchase schema omits handler aliases
+## RG-07 (Low) — `list_sensors` advertises accuracy/outage fields it does not return
 
-- Evidence: **source-verified**
-- Where: `info-economy.ts:281`; generated `input-schema-fallbacks.json` `"buy_sensor"`; `registry-types.ts:274-351` (no `sensor_id`).
-- Why it matters: handler accepts `sensor`/`sensor_id`; the closed schema admits only `sensorId`.
-- Exact fix: add `buy_sensor: ['sensor','sensor_id']` to `CROSSFIX_HANDLER_ARG_KEYS` or read only `sensorId`.
-- Positive regression: `{ sensor: 'rain_gauge', fieldId }` validates.
-- Negative regression: unknown id still `UNKNOWN_ID`.
-- Re-verified: `info-economy.ts:281` reads the aliases; `TOOL_ARG_ALIASES` `registry-types.ts:274-351` has no `sensor`/`sensor_id` key (source-verified).
-- Fix collision: same alias gap as WST-15 and MT-04; fix the alias table once.
+- Evidence: description at `info-value.ts:53-54`; the tool spreads `get_sensors`
+  (`info-value.ts:46-56`) whose data has no accuracy or outage fields.
+- Fix: return the `SensorState` mirror fields (accuracy, outageUntil) from `get_sensors`, or narrow
+  the description.
+- Positive regression: `list_sensors` output includes `accuracy` and `outageUntil` for a gauge with
+  an outage record.
+- Negative regression: a healthy gauge reports no outage fields.
 
----
+## RG-08 (Low) — Owner hours silently vanish without a wellbeing record
 
-## RG-15 · Low · Stale prompt/doc references and stale duplicate-guard caveat
+- Evidence: `addOwnerHours` returns the state unchanged when `extendedSystems.wellbeing` is
+  undefined (`info-common.ts:39-51`); `buy_sensor` reports `ownerHours` regardless
+  (`info-economy.ts:402`).
+- Fix: create the wellbeing record when absent, or fail `NO_OPERATOR` when the labour ledger cannot
+  be updated.
+- Positive regression: a save without wellbeing still records `workedHoursToday` after install.
+- Negative regression: a save at the 16-hour cap still returns `NO_OPERATOR`.
 
-- Evidence: **source-verified** / **committed-artifact**
-- Where: prompt `sensor-03-rain-gauge.md` lines 7, 44, 73; `lat.md/agent-readiness.md`, `remediation-state.md`, `plan-prompts.md`, `navigation.md` absent; `duplicateActiveSensor` is called at `info-economy.ts:330`.
-- Why it matters: the prompt says the duplicate helper has no caller; it does. The stage-3 text says the gauge does not cover moisture, while `sensorKindsForFocus('moisture')` includes `field_sensor` and the public kind is `soil_moisture`. The named implementation-map files do not exist.
-- Exact fix: correct the caveat and stage text, and update the `lat.md` index references.
-- Positive regression: every path and scope statement in the prompt matches source.
-- Negative regression: a wrong path is reported missing.
-- Re-verified: `duplicateActiveSensor` called at `info-economy.ts:330`; `sensorKindsForFocus('moisture')` includes `field_sensor` (`info-sensors.ts:209-211`) and the public kind is `soil_moisture` (`info-records.ts:29-38`); `lat.md/` has no `agent-readiness.md`, `remediation-state.md`, `plan-prompts.md` or `navigation.md` (source-verified / committed-artifact).
+## RG-09 (Low) — `info.sensors` is outside invariant coverage
 
----
+- Evidence: `assertInfoNetworkExtendedState` validates subscriptions and advice reads only
+  (`invariants-sensing-marketing-water.ts:579-620`); `assertSensors` covers `state.sensors` only
+  (`84-126`).
+- Fix: validate `info.sensors` (bounded array, unique ids, valid dates, known sensorId) in
+  `assertInfoNetworkExtendedState`.
+- Positive regression: a corrupted `info.sensors` entry (duplicate id) fails fast at the invariant.
+- Negative regression: a valid install of one gauge passes both invariants.
 
-## Resolved / not re-reported
+## RG-10 (Low) — Economic result not demonstrated
 
-- RG-01: `publishedSensorNoiseMultiplier` feeds irrigation advice instead of a separate constant.
-- RG-02/RG-03: public field scope matches the focus map and residual uses the installed public kind
-  (the residual/scope coupling itself is RG-10's naming concern, not a re-report of the resolved drift).
-- Field existence is validated before cash and install ids are unique.
+- Evidence: `FORCED_LIQUIDATION_HAIRCUTS.sensors = 0.5` (`scoring.ts:1097`); purchase 18,000¢ cash
+  for a 18,000¢ book / 9,000¢ forced asset (`scoring.ts:385-407`, `918-940`).
+- Fix (evidence, not code): a committed fixed-seed artifact comparing treatment outcomes with and
+  without the gauge would establish payback; none exists in this folder.
+- Positive regression scenario: a 365-day fixed-seed run with a gauge shows a strictly better
+  pest-treatment decision count or profit than the same seed without it.
+- Negative regression: a run with no scouting visits shows identical profit with and without the
+  gauge.
 
-## Enhancement pass summary
+## Cross-entity note
 
-| Finding | Disposition |
-|---|---|
-| RG-10 | **Confirmed** - `info-records.ts:29-38`, `sensor-irrigation.ts:171-173`, `info-sensors.ts:209-211`. |
-| RG-11 | **Confirmed** - same root cause as WST-13/MT-02. |
-| RG-12 | **Confirmed** - same root cause as WST-14/MT-06. |
-| RG-13 | **Confirmed** - coverage stored at `info-sensors.ts:150`, read by no multiplier. |
-| RG-14 | **Confirmed** - same alias gap as WST-15/MT-04. |
-| RG-15 | **Confirmed** - stale prompt caveat and stage text; four lat.md files absent. |
-
-Counts: confirmed 6 · corrected 0 · invalidated 0 · new 0. Runtime not re-probed; all dispositions are
-source-verified.
+RG-01/RG-02/RG-03/RG-06/RG-09 live in the shared sensor owner (`info-sensors.ts`,
+`info-economy.ts`, `info-records.ts`, `sensor-irrigation.ts`, `catalog/data/sensors`), so the same
+root causes will reappear in the yield-monitor and market-terminal audits as their own IDs; fix once
+in the shared owner.

@@ -1,38 +1,37 @@
 # Stage 6 - Tool route
 
-Do `open_option` and `settle_option` dispatcher actions mutate real state and post cash?
+Do `open_option` and `settle_option` dispatcher actions mutate real state and
+post cash?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| `open_option` is registered once | `src/farmbench/tools/registry/advanced-systems.ts:699-878` | source-verified | Pass |
-| It appends a position | `advanced-systems.ts:858-862` | source-verified | Pass |
-| It posts premium | `advanced-systems.ts:793-830` | source-verified | Pass |
-| It posts short margin | `advanced-systems.ts:831-849` | source-verified | Pass |
-| It gates cash | `advanced-systems.ts:783-791` | source-verified | Pass |
-| `settle_option` is registered once | `advanced-systems.ts:880-1037` | source-verified | Pass |
-| It settles and posts cash | `advanced-systems.ts:940-1006` | source-verified | Pass |
-| It updates the position status | `advanced-systems.ts:1015-1022` | source-verified | Pass |
-| It refuses a repeat | `advanced-systems.ts:902-908` | source-verified | Pass |
-| It blocks early short settlement | `advanced-systems.ts:909-923` | source-verified | Pass |
-| Aliases are admitted | `src/farmbench/tools/registry.ts:357-362` (`positionId` -> `position`) | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| `open_option` | posts premium and short margin, charges the exchange fee, appends the position | `src/farmbench/tools/registry/advanced-systems.ts:1018-1125` |
+| `settle_option` | posts settlement cash, releases margin, charges the fee, updates status | `src/farmbench/tools/registry/advanced-systems.ts:1191-1305` |
+| Exchange fee | once-keyed per side | `src/farmbench/engine/markets.ts:184-206`, `src/farmbench/tools/registry/advanced-systems.ts:1107-1113`, `:1266-1272` |
+| Id minting | sequence scanned from taken ids, collision-checked | `src/farmbench/tools/registry/advanced-systems.ts:830-843`, `:900-925` |
+| Phase | both `*` | `src/farmbench/tools/registry/advanced-systems.ts:848`, `:1145` |
 
 ## Trace
 
-- Public tools: `open_option` (`domain: options`, phase `*`), `settle_option` (phase `*`).
-- Availability: phase-only; no domain prerequisite (`src/farmbench/tools/registry.ts:747-770`).
-- Mutation: `options.positions`, `ledger`, `finance.cashCents`.
-- Observation: `get_option_contracts` shows open positions; the sales slice shows marks.
+Both routes mutate state: `open_option` writes `state.options.positions` and the ledger/cash; `settle_option` replaces the position with its settled form and posts cash. Ids are minted by scanning existing positions (unlike the futures path, this is collision-safe). The exchange fee is idempotent by `onceKey`.
 
 ## What works
 
-Both routes are exposed, reachable by phase, state-mutating and ledger-posting. Repeats and illegal early short settlement return specific codes.
+- Exposed, reachable and state-mutating on both sides.
+- Short margin released only at settlement.
 
-## What is broken
+## What is missing
 
-No route defect found. The missing risk controls are engine-side (stage 5), not routing.
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Nothing at the route layer.
+None.
+
+## Evidence class
+
+source-verified.

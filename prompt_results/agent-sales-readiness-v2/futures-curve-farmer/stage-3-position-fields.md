@@ -1,31 +1,43 @@
 # Stage 3 - Position fields
 
-Does `FuturesPosition` store an expiry that settlement can distinguish?
+Does `FuturesPosition` actually store an expiry that settlement can
+distinguish?
+
+**Verdict: Functional, with an id-integrity defect.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Expiry day/year are stored | `FuturesPosition` `src/farmbench/engine/markets.ts:101-122` | source-verified | Pass |
-| Expiry is set from the trade | `src/farmbench/tools/registry/markets.ts:1123-1148` | source-verified | Pass |
-| Expiry settlement filters on it | `settleExpiredFutures` `src/farmbench/engine/market-system.ts:1763-1773` | source-verified | Pass |
-| Marks use remaining time to expiry | `futuresMarkPriceCents` `markets.ts:680-692` | source-verified | Pass |
-| Roll rewrites the expiry | `src/farmbench/tools/registry/advanced-systems.ts:1290-1302` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Expiry fields | `expiryDay`, `expiryYearIndex` | `src/farmbench/engine/markets.ts:102-104` |
+| Entry/margin | `entryPriceCents`, `marginCents` | `src/farmbench/engine/markets.ts:110-111` |
+| Mark reads expiry | `futuresMarkPriceCents` uses the stored expiry | `src/farmbench/engine/markets.ts:750-777` |
+| Expiry settlement | settles when the stored expiry is reached | `src/farmbench/engine/market-system.ts:2000-2035` |
+| Id | `FUT-<year>-<day>-<positions.length+1>` | `src/farmbench/tools/registry/markets.ts:1202`, `src/farmbench/tools/registry/advanced-systems.ts:1596` |
+| Id consumer | close/deposit/roll look positions up by id | `src/farmbench/tools/registry/markets.ts:1277-1286`, `src/farmbench/engine/market-system.ts:1280-1284`, `src/farmbench/tools/registry/advanced-systems.ts:1490-1498` |
 
 ## Trace
 
-- `expiryDay` is 1..365 and `expiryYearIndex` is the crop-year index; both are persisted.
-- `futuresMarkPriceCents` computes `remaining = (expiryYear - year) * 365 + expiryDay - day`.
-- Expiry settlement compares `expiryYearIndex` then `day >= expiryDay`.
+The expiry is stored and every mark/settlement path reads it, so contracts are
+distinguishable by expiry. The id, however, is derived from the current array
+length: after closing one of two positions the length drops, and the next open
+reuses an existing id. `findIndex` then resolves to the older position, so a
+close/deposit/roll can target the wrong contract (FC-1, Medium).
 
 ## What works
 
-The expiry is a first-class persisted field used by marks, settlement and roll.
+- Expiry-aware marks and settlement.
+- Margin and entry price are persisted.
 
 ## What is broken
 
-No defect found: a contract cannot be confused with a spot position because the expiry is always present.
+- Duplicate position ids after a close (FC-1).
 
-## How to fix
+## Fix
 
-Nothing.
+Use a monotonic counter or a collision-checked suffix (like
+`uniqueNoticeId`) for position ids in both `buy_futures` and `roll_futures`.
+
+## Evidence class
+
+source-verified.

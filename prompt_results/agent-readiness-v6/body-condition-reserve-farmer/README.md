@@ -1,56 +1,25 @@
-# Body-condition and reserve farmer — agentic readiness audit
+# Body-condition and reserve farmer - readiness audit (v6 re-run)
 
-Narrow strategy: a **condition watcher** whose edge is early warning (score body
-condition, trend it, keep feed and water reserves above the mortality line through
-freezes and shortages). This audit asks whether that condition tech tree works
-end-to-end through the public tool surface over a 365-day season.
+Persona: a condition watcher whose edge is early warning - scoring body condition, trending it, and keeping feed and water reserves above the mortality line through freezes and shortages.
+Prompt: `prompts/scenario-prompts/66-body-condition-reserve-farmer.md`.
+Fixed setup for any cited run: seed 1 (or the artifact's recorded seed), current ruleset, opening scenario "standard diversified farm", herd detail `standard` unless a claim names `realism_v1` cohort/individual detail, horizon 365 days. Runtime was **not re-probed**; every claim is **source-verified**, **committed-artifact** or **historical**.
 
-## Overall verdict
+## Overall verdict: Partially functional
 
-**Partially functional -> Partially functional** (verdict unchanged).
+- Technical support: **partially functional (source-verified)**. Condition scoring, the tracked BCS history and trend, reserve cover days, freeze effects, proportional shortage allocation, condition drift, mortality and forage budget/status are all wired, and cull value now prices condition. The remaining gap is disclosure: the standard herd status does not show the worst hunger/thirst tier or how many heads are affected, so an agent sees days remaining but not the severity distribution.
+- Economic result: **not established**. No fixed-seed 365-day run was executed; survival, production and NAV across watched/neglected/frozen/under-fed herds are unmeasured.
 
-- **Technical support: Partially functional.** Condition scoring, reserves,
-  shortage allocation, Night mortality and forage budgeting are implemented and
-  run. One observability link is still source-verified dead: the worst
-  hunger/thirst tier is computed by helpers with no caller (BC-02). Two further
-  observability gaps were added in the enhancement pass: reserve-cover alerts use
-  fixed per-head needs rather than species needs (NEW-01), and the published
-  condition score carries no basis tag (NEW-02).
-- **Economic result: Not verifiable.** No fixed-seed 365-day run was re-probed.
+## Stage documents
 
-Enhancement pass: the former BC-03 ("body condition never reaches cull value")
-was **invalidated** on current source - the live sale and cull paths do pass
-`herd.conditionScore` through `defaultCullPriceCentsPerHead` to
-`cullValueCents`. BC-02 was re-confirmed. Counts: **1 confirmed / 0 corrected /
-1 invalidated / 2 new**. Runtime not re-probed (seed 42, current ruleset,
-standard diversified farm, 365 days).
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
+| 2 Scoring | [stage-2-scoring.md](stage-2-scoring.md) | Functional |
+| 3 Reserves | [stage-3-reserves.md](stage-3-reserves.md) | Functional |
+| 4 Shortage tiers | [stage-4-shortage-tiers.md](stage-4-shortage-tiers.md) | Partial (tiers not in status) |
+| 5 Mortality | [stage-5-mortality.md](stage-5-mortality.md) | Functional |
+| 6 Recovery | [stage-6-recovery.md](stage-6-recovery.md) | Functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
 
-## Fixed evidence setup
-
-| Item | Value |
-| --- | --- |
-| Seed | 42 |
-| Ruleset | current ruleset |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Livestock detail | standard (herd) — `realism_v1` cohort/individual where noted |
-| Runtime | **not re-probed** |
-
-## Stage index
-
-| Stage | Document | Status |
-| --- | --- | --- |
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Source-supported |
-| 2 | [stage-2-scoring.md](stage-2-scoring.md) | Implemented |
-| 3 | [stage-3-reserves.md](stage-3-reserves.md) | Implemented |
-| 4 | [stage-4-shortage-tiers.md](stage-4-shortage-tiers.md) | Partial (tiers not surfaced) |
-| 5 | [stage-5-mortality.md](stage-5-mortality.md) | Implemented |
-| 6 | [stage-6-recovery.md](stage-6-recovery.md) | Implemented |
-| 7 | [stage-7-profit.md](stage-7-profit.md) | Condition -> value live; economic not established |
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Evidence classes
-
-Claims are labelled **source-verified**, **committed-artifact**,
-**runtime-probed** or **historical**. Nothing here is runtime-probed.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) - Critical 0, High 0, Medium 1, Low 2.
+Method: [verification.md](verification.md).

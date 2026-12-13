@@ -1,34 +1,30 @@
-# Stage 10 - Resale, auction and NAV
+# Stage 10: Resale, auction and NAV
 
-**Stage question:** Does `resaleValueAtCondition` price the T2 planter from condition/hours; does the auction apply depreciation/noise and settlement; does NAV count it; does a lease return remove it; can it post twice?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `resaleValueAtCondition` (`src/farmbench/engine/machinery.ts:541`) →
+`realisticResaleValueCents` (`machinery.ts:618`) → `scoreFarmRun` machinery NAV
+(`src/farmbench/engine/scoring.ts:814-817`) → `list_machine_auction`/
+`settle_machine_auction`/`relist_machine_auction`
+(`src/farmbench/tools/registry/machinery-auction.ts`) → `auctionRealisedGrossCents`
+(`machinery.ts:2032`) → `auctionSettlement` (`machinery.ts:2183`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Condition resale | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` (488-500) | source-verified | Confirmed |
-| Realistic basis | `#realisticResaleValueCents` (565-580) | source-verified | Confirmed |
-| Auction gross/noise | `#auctionRealisedGrossCents` (1822-1878) | source-verified | Confirmed |
-| Settlement | `#auctionSettlement` (1973-1992) | source-verified | Confirmed |
-| NAV | `src/farmbench/engine/scoring.ts` (574-577) | source-verified | Confirmed |
-| Lease return | `src/farmbench/engine/machinery-system.ts#repossessExpiredLeases` | source-verified | Confirmed |
+| Resale prices from real condition and hours | `resaleValueAtCondition` `machinery.ts:541-553`; `realisticResaleValueCents` `618-633` | Condition applied once, then hours/age appraisal and the 0.25 haircut | source-verified |
+| Auction 3% commission + 15,000¢ transport | `AUCTION_COMMISSION_RATE` `machinery.ts:1899`; `AUCTION_TRANSPORT_CENTS` `1901`; `auctionSettlement` `2183-2202` | Matches; net floored at 0 | source-verified |
+| 4%/yr depreciation, 0.4 floor | `AUCTION_AGE_DEPRECIATION_PER_YEAR` `1913`; `AUCTION_MIN_AGE_FACTOR` `1915`; `auctionRealisedGrossCents` `2065-2069` | Matches | source-verified |
+| ±10% market noise | `AUCTION_MARKET_NOISE_PCT` `1904`; `2077-2078` on the `machinery.auction` stream | Matches | source-verified |
+| 7,500¢ relist on failed sale | `AUCTION_RELIST_COST_CENTS` `1907`; `machinery-auction.ts:364` | Charged only when relisting a not-sold case | source-verified |
+| Implement counted in NAV | `scoring.ts:814-817` sums `machine.resaleValueCents` | Yes, including the planter | source-verified |
+| Lease return removes it | `realisticResaleValueCents` returns 0 when leased (`machinery.ts:623`); `repossessExpiredLeases` removes the unit (`machinery-system.ts:1641-1679`) | No NAV for leased kit; removal at expiry | source-verified |
+| Leased kit barred from auction | `machinery-auction.ts:49-53, 395-403` | Refused with a return-at-expiry reason | source-verified |
+| No double sale post | Auction settle path once-keyed by order/settlement state; `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry` (`src/farmbench/engine/ledger.ts`) shared guard | No second posting for the same settlement | source-verified |
 
-## Trace
+## Notes
 
-`sell_machine`/`auction_machine` -> quote -> settlement -> ledger. NAV -> `scoreFarmRun`.
-
-## Source-verified specifics and gaps
-
-- Disposal truth and NAV are consistent (source-verified). No finding.
+- Auction gross is below book by construction (condition × hours × age × noise),
+  so a worn planter cannot mint NAV at sale; that is intentional per
+  `withRecomputedResale` documentation.

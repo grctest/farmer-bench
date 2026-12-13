@@ -1,17 +1,40 @@
-# Stage 5 — Hygiene
+# Stage 5 - Hygiene
 
 Barn hygiene, penalty settlement, and whether hygiene actions mutate state.
 
 ## What works
 
-- `checkBarnHygiene` ([[src/farmbench/engine/predation.ts#checkBarnHygiene]]) charges a real cost, records the `bedding` and `clean` care tasks, sets `beddingConditionPct = 95`, stamps `lastHygieneDay` and refreshes the pest count. It is a genuine state mutation reached through `manage_predation`.
-- Bedding dryness feeds the cold/wet newborn and bedding-staleness penalties ([[src/farmbench/engine/livestock-husbandry.ts#herdDiscipline]]), and predation pressure feeds disease introduction.
+- `checkBarnHygiene` (`predation.ts:789-824`) is a real paid mutation:
+  it refuses on unknown herd or short cash, posts the ledger entry, stamps
+  bedding and clean care tasks, and writes `beddingConditionPct: 95` and a
+  seeded `pestCount` (0..5) to the herd's predation seam with
+  `lastHygieneDay`.
+- `applyPenRemediation` (`livestock-husbandry.ts:2178+`) is a second paid
+  remediation that stamps `clean` care and restores bedding to
+  `PEN_REMEDIATION_BEDDING_PCT` = 95 for `PEN_REMEDIATION_FEE_CENTS` = 3,500.
+- Stale bedding feeds the cold-wet newborn assessment and
+  `assessColdWetNewborn` notices (`livestock-husbandry.ts:565-589`), and the
+  predation seam feeds predator introduction risk.
 
 ## What is broken or missing
 
-- The hygiene round does not reduce the fly or lameness penalties it is advertised against (see stage 3). `pestCount` is a fresh random draw `floor(uniform * 6)`, unrelated to prior pests or bedding, so the pest outcome is cosmetic and a cleaned barn can roll more pests than a dirty one.
-- There is no hygiene-driven path into `programmePenalties`; the `housingCheck` leg is driven only by the parasite programme stamp.
+1. **Hygiene does not feed the fly/lameness penalties.** The bedding and pest
+   state written here is never read by `lamenessScoreForHerd` or
+   `herdDiscipline` (stage 3), so the action the lens sells has no effect on
+   the penalties the lens measures. Severity: Medium.
+2. **Two paid hygiene actions overlap without one authority.** `checkBarnHygiene`
+   (predation tool) and `applyPenRemediation` (husbandry task) both restore
+   bedding to 95 at different prices (the hygiene round is
+   `BARN_HYGIENE_COST_CENTS` plus care costs; remediation is 3,500) - an agent
+   can pay both on the same day with no dedupe.
+3. **`pestCount` is seeded noise, not a state the agent can inspect** in the
+   herd observation; only predation risk consumes it.
 
-## How to fix
+## Fixes
 
-Derive `pestCount` from bedding condition, density and season, and feed `lastHygieneDay` into the fly/lameness pressure. See F-M1 and F-L1.
+- Feed `beddingConditionPct` and `pestCount` into the lameness score and
+  discipline penalty, then let one paid round clear both.
+- Give the two actions one authority (or make remediation refuse when a hygiene
+  round already ran that day) and publish the cheaper valid action.
+- Expose bedding condition and pest count in the herd observation with an
+  enabling tool.

@@ -1,34 +1,25 @@
-# Stage 07 - Repair and parts
+# Stage 7: Repair and parts
 
-**Stage question:** Do the repair helpers/tools deliver the published quote/downtime/express/yard split; does a rejected repair debit nothing; can a sprayer under repair spray; does it post once?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts:51`)
+→ `machineRepairQuote` (`src/farmbench/engine/machinery.ts:1180`) →
+`repairQuoteCents`/`repairDowntimeDays` → `outOfService`/`readyTick` →
+`completeReadyRepairs` (`src/farmbench/engine/machinery-system.ts:1071`) →
+`applyIdempotentRepair` (`machinery.ts:2655`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Parts delay 0/5/2 | `src/farmbench/engine/machinery.ts#repairPartsDelayDays` (980-986) | source-verified | Confirmed |
-| Downtime/express/yard | `#repairDowntimeDays` (994-1022) | source-verified | Confirmed |
-| Express 1.5x | `#repairQuoteCents` (1025-1037) | source-verified | Confirmed |
-| Yard half cash + skill + crew | `src/farmbench/tools/registry/machinery-repair.ts` (136-202, 279-302) | source-verified | Confirmed |
-| Non-destructive rejection | early returns | source-verified | Confirmed |
-| Under repair cannot spray | `machinery-repair.ts` (305); `scheduler.ts` (738) | source-verified | Confirmed |
+| 2 or 4 downtime days + parts delay | `repairDowntimeDays` `machinery.ts:1047-1075`; `repairPartsDelayDays` `1033-1039` | base 2/4, +0 stocked, +5 peak, +2 otherwise, min 1 | source-verified |
+| Express 1.5× | `REPAIR_EXPRESS_MULTIPLIER` `machinery.ts:1030` | 1.5 and one day shorter | source-verified |
+| Yard half cash, skill ≥0.5, 4 crew-hours | `REPAIR_YARD_LABOUR_HOURS` `machinery-repair.ts:39`; half-labour `machinery.ts:1215-1218`; gates `machinery-repair.ts:177, 223`; hours `489` | Matches | source-verified |
+| Rejected repair debits nothing | gates before posting (`machinery-repair.ts:136-260` vs `416`) | No ledger write | source-verified |
+| Sprayer under repair cannot spray | `outOfService` gate `machine-capability.ts:124-131`; wear pass skip `machinery-system.ts:357-359` | Blocked and order paused | source-verified |
+| Quote/condition post once | `repairCompletionKey`/`applyIdempotentRepair` `machinery.ts:2620-2671`; `repairResumeWorkOrderIds` | Duplicate returns unchanged | source-verified |
 
-## Trace
+## Notes
 
-`repair_machine` -> guards -> vendor -> `outOfService` -> post -> `completeReadyRepairs`.
-
-## Source-verified specifics and gaps
-
-- Full seam; no finding.
+- The repair downtime authority (0/5/2 parts days) is distinct from the shop's
+  `partsLeadDays` (2/14/7); only the former prices `repair_machine`.

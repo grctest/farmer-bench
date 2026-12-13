@@ -1,30 +1,17 @@
-# Stage 12 — Profit and repeatability
+# Stage 12 - Profit and repeatability
 
-**Gate verdict: Not verifiable (economic) / Fully functional (technical repeatability, source-verified).**
+Verdict: **Not established** (no seeded run).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Trace | Evidence |
 |---|---|---|
-| Second year offers | Pass | `yearIndex` advances and one-contract-per-year rule holds (`registry-apiary-contracts.ts:154-162`). |
-| Fresh offers with new `yearIndex` | Pass | Same code path; settled contracts still occupy the year (`159-161`). |
-| Guard paths fail safely | Pass | See stage 5 / stage 8 codes. |
-| Profit reconciled | Not verifiable | No runtime probe; fee is quality-scaled (BK-2) and pollination gain is bounded by `+15%·sensitivity` (`bees.py` equivalent `bees.ts:711-714`). |
-
-## Trace
-
-- **Tool / schema:** `offers` / `accept_contract` across years.
-- **Handler / engine:** year bump in offer generation.
-- **Scheduler / Night:** settlement per contract year.
-- **Persisted state / invariants:** one accepted contract per `yearIndex`.
-- **Observation / alert:** `inspect_contracts` shows settled history.
-- **Ledger / NAV:** see stage 10.
-- **Source symbols:** `pollinationOffers`, `pollinationFactor`.
-- **Evidence class:** source-verified for mechanics; economic result not
-  established.
+| Fixed-seed reconciliation of the fee vs yield gain | not performed: no run allowed; no probe authorised | runtime-probed: none |
+| Second year gets fresh offers | offer year is the current year (or next when a contract exists); ids embed the year | source-verified: `src/farmbench/tools/livestock/registry-apiary-contracts.ts:136-165` |
+| One-contract-per-year rule holds | offer year bumping and `DUPLICATE_YEAR` | source-verified: `registry-apiary-contracts.ts:155-165,330-380` |
+| Opportunity cost counted | rented colonies are excluded from on-farm contribution during the window | source-verified: `src/farmbench/engine/bees.ts:816-840` |
+| Economic inference avoided | no scripted reference or single seed used | source-verified: n/a |
 
 ## Notes
 
-Source arithmetic can show the per-hive fee against the bounded yield gain but
-cannot establish a profitable seed. Neither the scripted reference nor one seed
-would prove entity profitability. Reported as not verifiable.
+- The fee is income (rent-out) under `custom_work`, not a cost, so "profit" is income minus lost on-farm pollination/honey and colony opportunity cost. No run measures that.

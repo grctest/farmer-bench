@@ -1,35 +1,36 @@
-# Stage 11 - Failure modes and recovery
+# Stage 11: Failure modes and recovery
 
-**Stage question:** For underpowered tractor, high wind/rain, untrafficable field, missing/unlabelled chemical, expired PHI/REI/plant-back, missing pollinator notification, overdue calibration, grounded/broken sprayer, failed cold start, rejected repair and failed auction: is each code specific and non-destructive; does `buildObservation` disclose the next tool; does a retry rebind without double-charging or double-spraying; does no rejected job create pest control, cash or a residue record?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+Verdict: **Functional**. Each refusal is coded, non-destructive and names a
+recovery where source defines one.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Failure | Code / source | Destructive? | Recovery |
 |---|---|---|---|
-| Label violation code | `src/farmbench/engine/application-constraints.ts#LABEL_VIOLATION_CODE` (19) | source-verified | Confirmed |
-| Strict vs standard policy | `#sprayLabelPolicy` (189); `work-order-label-checks.ts` (270-333) | source-verified | Confirmed |
-| Duplicate spray window | `#DUPLICATE_SPRAY` (1144), `#DUPLICATE_SPRAY_WINDOW_DAYS` (1146) | source-verified | Confirmed |
-| Underpowered rejected | `src/farmbench/tools/registry-work-orders.ts` (2556-2600) | source-verified | Confirmed |
-| Out-of-service refused | `src/farmbench/tools/registry/scheduler.ts` (738) | source-verified | Confirmed |
-| Repair/auction failure paths | `machinery-repair.ts`; `#auctionMeetsReserve` | source-verified | Confirmed |
+| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` `machinery.ts:949-963`; `machine-capability.ts:870-880` | No | Bind a ≥75 hp tractor |
+| High wind / inversion / rainfast | `LABEL_VIOLATION` in strict mode; violation record in standard (`src/farmbench/tools/work-order-label-checks.ts`) | No chemical consumed on a strict refusal | Wait for a safe window |
+| Untrafficable field | `FIELD_NOT_TRAFFICABLE` (shared field-work gate) | No order | Dry out, or `trafficOverride:true` (priced wear) |
+| Missing/unlabelled chemical | `UNKNOWN_ID`/`VALIDATION_ERROR` `registry-work-orders.ts:1805-1835`; `QUEUED` + `INSUFFICIENT_INVENTORY` `1985-2005` | No consumption | `order_input` (named) |
+| Expired PHI/REI/plant-back | `LABEL_VIOLATION` with blocks `registry-work-orders.ts:2030-2080` | No | Wait out the interval |
+| Missing pollinator notification | Standard: violation + 10% efficacy cut (`crop-operations.ts:1063-1073`, `compliance.ts:785-813`); strict: block | Standard still books | `manage_sprayer notify` |
+| Overdue calibration | `SPRAYER_UNCALIBRATED` notice; 15% over-rate `machinery-system.ts:1280-1334` | Non-blocking, consumes extra chemical | `calibrate_equipment {kind:'sprayer'}` |
+| Grounded/broken sprayer | `MACHINE_OUT_OF_SERVICE` `machine-capability.ts:124-131, 186-197`; breakdown pause `machinery-system.ts:567-578` | Order paused | `repair_machine` / `schedule_maintenance` |
+| Failed cold start | `COLD_START_REFUSED` `machine-capability.ts:286-300` | No | `refuel` winter diesel / thaw |
+| Rejected repair | `VALIDATION_ERROR`/`NO_OPERATOR` `machinery-repair.ts:136-260` | No cash/condition change | Fix args or assign a hand |
+| Failed auction | reserve not met (`auctionMeetsReserve` `machinery.ts:2091`); relist fee `machinery-auction.ts:364` | Machine retained | Relist or sell elsewhere |
 
-## Trace
+## Recovery integrity
 
-Booking validation -> typed code, no chemical consumed. Activation -> capability/power. Completion -> only on success.
+- A retry does not double-spray: chemical consumption happens once at order
+  completion (`crop-operations.ts:881-925`) keyed by the order id.
+- A retry does not double-repair: `repairCompletionKey`/`applyIdempotentRepair`
+  (`machinery.ts:2620-2671`).
+- A rejected booking creates no work order, no residue and no cash: gates run
+  before `createOperationWorkOrder` and before any completion effect.
+- `buildObservation` carries enabling tools on refusals (`order_input`,
+  `refuel`, `repair_machine`, `manage_sprayer notify`, `calibrate_equipment`).
 
-## Source-verified specifics and gaps
+## Notes
 
-- Codes are specific and non-destructive (source-verified). A rejected job consumes no chemical and creates no efficacy record.
-- No discrete failed-cold-start recovery path (shared).
+- Standard-mode label cuts are deliberately recorded rather than blocking; only
+  `strict`/`strictLabelMode` turns them into pre-consumption refusals.

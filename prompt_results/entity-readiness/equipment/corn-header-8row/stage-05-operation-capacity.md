@@ -1,34 +1,28 @@
-# Stage 05 - Operation and capacity
+# Stage 5 - Operation and capacity
 
-**Stage question:** Does a harvest work order bind a qualified operator and configured combine, queue with an actionable path when busy, consume the switch hours, and keep integer bushel accounting with an idempotent, rollback-safe completion?
+Verdict: **Fully functional** (source-verified).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
-
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Operator/machine binding with queue path | src/farmbench/engine/scheduler/machine-capability.ts; scheduler/index.ts | source-verified | Confirmed |
-| Switch hours consumed | src/farmbench/engine/machinery.ts#checkMachineConfigure (832); configure handler | source-verified | Confirmed |
-| Integer bushel accounting | src/farmbench/engine/crop-completion-harvest.ts#harvestToInventory (1290+); harvest.ts | source-verified | Confirmed |
-| Rejected order rolls back without crediting grain | src/farmbench/tools/registry-work-order-harvest.ts guards return `{ state, code }` | source-verified | Confirmed |
-| Idempotent completion | src/farmbench/engine/scheduler/index.ts#applyCropWorkOrderCompletion (2495) | source-verified | Confirmed |
+6.1 m at 8 kph sets a real harvest ceiling bounded by the combine tank, unloading and operator hours. A harvest order binds a qualified operator and configured combine, queues with an actionable activation path, consumes switch hours between the grain and corn headers, accounts whole bushels (56 lb/bu test weight where the crop requires it), completes idempotently and rolls back on rejection.
 
 ## Trace
 
-create harvest order -> bind combine/operator -> queue if busy -> active -> progress -> applyCropWorkOrderCompletion -> harvestToInventory -> bin. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+| Element | Evidence | Class |
+|---|---|---|
+| Capacity from header | `src/farmbench/tools/registry-work-orders.ts` 930-980: header row is capacity row (6.1 m, 8 kph); `planForZoneRequest` -> `areaRateAcH`; `src/farmbench/engine/physics.ts` 75-98 | source-verified |
+| Caller geometry ignored | Same block; requested width/speed only used with no catalog row | source-verified |
+| Operator qualification | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` (certification, skill floor, specialty, shift cap) | source-verified |
+| Binding | `activate_work_order` (registry-work-order-activation.ts) resolves machine/operator/header and stamps them; switch hours become `switchHoursPending` | source-verified |
+| Queue + path | `activateWorkOrder` + `withActivationView` (`src/farmbench/tools/work-order-planning.ts`); `WORK_ORDER_REASSIGNED` notice | source-verified |
+| Switch consumed | `scheduler/index.ts` 1084-1095 subtracts pending switch hours from field hours | source-verified |
+| Whole bushels | `harvestToInventory` (`harvest.ts` 806+) rejects non-safe-integer quantity; `applyCombineLoss` floors kept bushels | source-verified |
+| Test weight | `src/farmbench/engine/crop-quality.ts#grainTestWeightBand` 2702+ reads the grain-handling profile per crop (sorghum clamped to its 56 lb/bu grade band; corn's 56 is an advisory reference), persisted on the lot | source-verified |
+| Idempotent completion | Lot id `L-<order.id>`, `hasCombineLossApplied`, order-keyed completion, idempotent `commitZone` | source-verified |
+| Rejection rollback | Every refusal branch returns the unchanged `state` (e.g. `COMBINE_SETTINGS_OUT_OF_BOUNDS`, `IMPLEMENT_INCOMPATIBLE`) | source-verified |
 
-## Source-verified specifics and gaps
+## Notes
 
-- The 6.1 m width and 8 kph rating set the harvest ceiling; the combine tank and operator hours are the binding constraints.
-- A rejected order leaves cash and inventory unchanged.
+- The combine's 350 bu tank and truck slots are the downstream constraints; the header sets the field rate.
+- Partial unload splits one onboard lot (`GrainLotUnloadSplit`) so bushels cannot exist in both tank and bin.
+- No runtime dispatch was probed.

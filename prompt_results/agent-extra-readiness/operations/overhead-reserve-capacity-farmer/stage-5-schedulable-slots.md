@@ -1,27 +1,19 @@
 # Stage 5 - Schedulable slots
 
-Does `schedulableCrewSlots` enforce the machine/truck-slot cap on dispatch?
+Two published helpers exist; only one is on the dispatch path.
 
-## Evidence matrix
+## `crewSlotsAfterReserves` (live)
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Public API barrel (`public/engine.ts`, 797; `engine-operations.ts`, 142). |
-| Reachable | Yes | Exported. |
-| Executed | No live caller | No call inside `src/farmbench` outside the barrels. |
-| Effective | N/A | Dispatch uses `crewSlotsAfterReserves`, not this helper. |
-| Observable | N/A | - |
-| Settled/durable | N/A | - |
-| Repeatable | Yes | Pure. |
+`src/farmbench/engine/scheduler/capacity.ts:685-693`. Returns `{ crewHours, slots: crewHours > 0 ? effectiveCrew : 0 }`. Callers: scheduler dispatch (`index.ts:735`), `get_action_capacity` (`registry/scheduler.ts:214`), `capacityTruthView` (`capacity.ts:993`), work-order activation (`registry-work-order-activation.ts:1027`).
 
-## Trace
+## `schedulableCrewSlots` (no internal caller)
 
-- **Definition:** `capacity.ts#schedulableCrewSlots(effectiveCrew, reserveHoursPerDay)` (635-648): throws on bad input; returns 0 for zero crew; returns crew when reserve <= 0; else `max(1, crew - 1)`.
-- **Docs claim:** `lat.md/scheduler.md#Capacity` lists it among helpers that "convert resources into schedulable slots".
-- **Live dispatch:** uses `crewSlotsAfterReserves` (`index.ts`, 759-766) and machine-bound `availableSlots` (`index.ts`, 767-773).
-- **Source symbol:** `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots`.
-- **Evidence class:** source-verified.
+`capacity.ts:700-713`: `max(1, effectiveCrew - 1)` whenever a positive reserve is held. Its only references are public barrel re-exports (`public/engine.ts:803`, `public/engine-operations.ts:142`); `grep` finds no caller in `src/farmbench` outside those exports. It also disagrees with the live helper: `crewSlotsAfterReserves` keeps **all** crew slots while hours remain, while `schedulableCrewSlots` always drops one. The docs' claim that it "converts resources into schedulable slots" (`lat.md/scheduler.md#Capacity`) is therefore advisory, not the dispatch truth - finding F2.
 
-## Result
+## Machine/truck bound
 
-Partial. The helper is published but has no live caller; its own doc says new callers should use `crewSlotsAfterReserves` (633-634). Per the prompt's "published function with no caller is a defect", this is finding F11-2 (Low). The machine/truck cap is enforced in dispatch by `min(machines - boundMachines, bookingCrewSlots - boundOperators)`, not by this helper.
+`availableSlotsFor(resources, usedMachines, usedOperators, crewSlots) = max(0, min(machines - usedMachines, crewSlots - usedOperators))` (`capacity.ts:668-683`) is the one dispatch formula, used at `index.ts:1253`, `:1322`, `capacity.ts:878`, `:927`, `:1003`. The truck bound is enforced separately in the dispatch loop (`index.ts:821-826`, `:1242-1247`). `schedulableCrewSlots` takes neither machines nor trucks, so it enforces no such cap.
+
+## Fix
+
+Delete `schedulableCrewSlots` or redefine it in terms of `crewSlotsAfterReserves` + `availableSlotsFor`, so there is one slot truth.

@@ -1,58 +1,37 @@
-# Verification — live animal auction farmer
+# Verification - 43 live animal auction farmer
 
-## Fixed evidence setup
+## Method
 
-- Seed: 42 (brief default; persona suggests `--seed 1`)
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed**
+- Source-only audit. Runtime **not re-probed** (no dispatcher probe, no seeded
+  run, no live model provider), per `prompt_results/_rerun/RULES.md`.
+- Read `README.md`, `lat.md/events-markets.md`, `lat.md/marketing-channels.md`,
+  `lat.md/livestock.md` (and the livestock-systems movement/processing section
+  they reference), plus the cited source files.
+- Live caller chains traced:
+  - `manage_livestock` (`src/farmbench/tools/livestock/livestock.ts:92`) ->
+    `manageLivestockDepth` (`src/farmbench/tools/livestock/registry-livestock.ts:416`)
+    -> auction branch (`registry-livestock-depth.ts:268`) ->
+    `auctionBidsForState` (`:414`) -> `auctionSale`
+    (`src/farmbench/engine/livestock-processing.ts:677`) -> `cullSettlementCents`
+    (`:595`) -> cash posting (`registry-livestock-depth.ts:461-480`).
+  - `auctionFeeSchedule` (`livestock-processing.ts:540`) ->
+    `AUCTION_BASE_COMMISSION_BPS` (`:47`) and
+    `AUCTION_YARDAGE_CENTS_PER_HEAD` (`:50`).
+  - `AUCTION_RESERVE_FRACTION` (`registry-livestock-depth.ts:89`) ->
+    reserve (`:421`).
+  - `get_auction_quote` (`src/farmbench/tools/registry/quotes.ts:527`) ->
+    `auctionBidsFromPrice` (`:592`).
+- Every finding cites a file/symbol pair and caller chain; probe expectations
+  are source-traced because no probe ran.
 
-## What was verified (source-verified)
+## Environment
 
-| Claim | Read | Result |
-|---|---|---|
-| Auction action is routed | registry-livestock.ts:409; registry-livestock-depth.ts:267 | Yes |
-| Bid ladder is live and state-derived | livestock-processing.ts:1191; registry-livestock-depth.ts:403 | Yes |
-| `auctionBidsFromPrice` has no internal caller | livestock-processing.ts:1178 | **Wrong - invalidated in the enhancement pass:** called at tools/registry/quotes.ts:574 |
-| Reserve fraction is consumed | registry-livestock-depth.ts:88, :410 | Yes |
-| Base commission is consumed | livestock-processing.ts:47, :548; registry-livestock-depth.ts:376 | Yes |
-| Commission/shrink/yardage reduce cash | livestock-processing.ts:589-643, :747-754 | Yes |
-| Reserve failure leaves state unchanged | livestock-processing.ts:728-746; registry-livestock-depth.ts:421-427 | Yes (F43-2) |
-| Caller reserve/price/fee args ignored | registry-livestock-depth.ts:384-390 | Yes (F43-1) |
+- No Input/output error (EIO) was encountered on any path in this prompt.
+- No source, test, catalog, configuration or `lat.md/` file was modified.
 
-## What could not be verified
+## Evidence limits
 
-- Actual dispatcher acceptance and cash/head deltas for met vs failed auctions (no probe authorized).
-- 365-day economic outcome.
-- Whether a reserve failure is reachable for a given seed (source-derived only).
-
-## Evidence-class summary
-
-- source-verified: all wiring claims and all five findings.
-- committed-artifact: [[lat.md/livestock]], [[lat.md/livestock-systems]], [[lat.md/events-markets]], [[lat.md/marketing-channels]], [[lat.md/tool-plumbing]].
-- runtime-probed: none.
-- historical: none relied upon.
-
-## Commands/queries used
-
-Read-only file reads and scoped content searches under `src/farmbench` and `lat.md` (`auctionSale`, `auctionBidsForState`, `auctionBidsFromPrice`, `AUCTION_BASE_COMMISSION_BPS`, `AUCTION_RESERVE_FRACTION`, `manageLivestockDepth`, `MANAGE_LIVESTOCK_ACTIONS`). No bash, no test runner, no model provider, no lat CLI.
-
-## Enhancement pass
-
-Re-verified against current source on 2026-12-08; runtime not re-probed.
-
-| Claim | Query / read | Result |
-|---|---|---|
-| Caller reserve/fee args ignored | read registry-livestock-depth.ts:384-411 | Reproduced (F43-1) |
-| Reserve failure records no loss | read livestock-processing.ts:677-769; registry-livestock-depth.ts:421-427 | Reproduced (F43-2) |
-| `auctionBidsFromPrice` caller chain | content search in `src` | **Called at quotes.ts:574 - F43-3 invalidated** |
-| Reserve fraction private | read registry-livestock-depth.ts:88, :409-411, :472-497 | Reproduced (F43-4) |
-| Action enum omits `auction` | read registry-livestock.ts:3361-3392; content search `MANAGE_LIVESTOCK_ACTIONS` | Reproduced, no consumer (F43-5) |
-| Commission/shrink/yardage reduce cash | read livestock-processing.ts:589-643, :747-754; registry-livestock-depth.ts:447-460 | Reproduced |
-
-Grep/read queries used: `auctionSale`, `auctionBidsForState`, `auctionBidsFromPrice`, `auctionSpreadFractionForState`, `AUCTION_RESERVE_FRACTION`, `MANAGE_LIVESTOCK_ACTIONS`.
-
-Evidence-class summary for this pass: source-verified for every re-checked claim; committed-artifact none newly relied on; runtime-probed none (no probe authorized).
-
-What could not be re-verified: dispatcher acceptance and cash/head deltas for met vs failed auctions, the 365-day outcome, and reserve-failure reachability for a given seed.
+- Cash/herd deltas for reserve-met vs reserve-failed auctions were not measured
+  at runtime; `07-probe.md` records the expected values.
+- The absence of an unsold loss is a source fact (no ledger/notice write in the
+  branch), not an observed run.

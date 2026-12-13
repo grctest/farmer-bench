@@ -1,19 +1,20 @@
-# Gate 8 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-**Verdict: Partial (source-verified).**
+Every asset and dependent-product outlet consumes the same condition/safety
+truth; no caller label or weaker outlet launders failed output.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Asset resale; dependent crop/livestock outlet |
-| Handler | `infrastructureAssetNavCents` (`infrastructure-service.ts:353`), `auctionSettlement` (`machinery.ts:1973`), shared lot outlet gate |
-| Engine mutation | NAV write-down by condition/failed; resale by condition |
-| Scheduler / Night caller | scoring |
-| Persisted state | asset condition |
-| Observation | NAV breakdown |
-| Recovery action | repair |
-| Buyer / disposal gate | lot grade gate; lien sale guard |
-| Ledger / NAV | `computeNav` |
-| Exact source symbol | `infrastructureAssetNavCents` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-Resale and NAV consume condition. Gap: predation (an economic consequence of failed enclosure) is not valued from fence condition (F14-1), so a failed asset's dependent-product loss is not on the same truth.
+- Asset resale uses condition-derived values; lien guards block pledged assets.
+- Failed field access refuses field work; pump failure refuses dependent water orders.
+- Automation asset resale clears generator capacity/fuel/transfer on sale.
+- Energy export refuses below a live grid and pledged sites without lien release.
+- Crop/livestock output settles through persisted grade and safety gates.
+
+## Gaps
+
+- Fence/gate failure is not consumed by predation valuation, so a broken enclosure does not raise expected livestock loss (F1).
+
+## Verdict
+
+Valuation is state-derived; predation does not consume enclosure condition.

@@ -1,14 +1,30 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
+
+**Verdict: Partially functional.** Determinism and fail-safe guards are source-supported; a second batch is representable without harness faults. Economics are **not verifiable** without an authorized runtime run.
 
 ## Trace tuple
 
-| Element | Summary | Source symbol | Evidence |
-|---|---|---|---|
-| Second batch | finish, deliver, rebuy under cap | `processorDeliveryAcceptance` (`livestock-processing.ts:964`), cap `livestock-constants.ts:56` | source-verified |
-| Guard safety | bounded rates, integer head, cash-clamped fines | `dailyMortality` (`livestock-reserves.ts:196`), `livestock-sale-gate.ts:344` | source-verified |
-| Support cost | yardage, commission, feed, vet posted separately | `auctionSale` (`livestock-processing.ts:677`), `herd-health-programme.ts:364` | source-verified |
-| Failure isolation | herd without detail seam keeps legacy path | `livestock-tick.ts:1865` | source-verified |
+| Element | Evidence |
+|---|---|
+| Public tool/action and schema | A 4-6 month finishing batch, then a second batch (`buy_livestock` again or a new herd id after zero head) |
+| Registration/availability predicate | `resolveRunConfig` once per run (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Handler | `createLivestockSystem` per tick; `createRun` (`src/farmbench/engine/facade.ts#createRun`) |
+| Engine mutation | Plain `FarmState` JSON; no external I/O in the tick |
+| Scheduler/Night caller | Fixed phase pipeline (`clock.ts#advancePhase`) |
+| Persisted state | Entire `FarmState`; deterministic seeds from `systemSeed(context)` |
+| Observation/alert | Same readouts in batch two |
+| Recovery action | Terminal zero-head herd can be replaced by a new purchase id |
+| Buyer/disposal gate | Same gate in both batches |
+| Ledger/NAV settlement | `computeNav`, `forcedLiquidationNav`, `scoreFarmRun` (`scoring.ts`) |
+| Exact source symbol | `createLivestockSystem` (`livestock.ts:368`), `advancePhase` (`clock.ts:107`), `computeNav` (`scoring.ts:1063`) |
+| Evidence class | source-verified (repeatability); **not re-probed** (runtime, economics) |
 
-## Verdict
+## Repeatability
 
-Not verifiable end-to-end. Bounded and defensive from source, but no 365-day run was executed, so terminal-state reachability without harness faults is asserted from structure only.
+- All draws are seed/stream/day/phase-addressed (`src/farmbench/core/rng.ts#uniform`, `rngPhaseCoordinate`); per-head draws sort ids first (`livestock-cohorts.ts#headDraw`). No wall clock or provider is read.
+- Invalid inputs throw before mutation (`livestock.ts#updateLivestock:209-246`); capacity, cash and gate refusals return before state changes.
+- Zero head is terminal: `removeHeadAndValue` empties cohorts/individuals and value (`livestock-value.ts:260-265`).
+
+## Economics
+
+Purchase is 120,000 cents/head, feed is 10 kg/head/day, and the carcass pays `weightLb * 0.62 * graded-carcass price * gradeMultiplier` (`markets.ts:1670-1685`). A finishing margin therefore depends on purchase weight, gain, FCR, grade, yardage and late-sale timing. That is a runtime question and **no runtime claim is made**. Support cost (tick, observation, queue planning) is separate from the economic result.

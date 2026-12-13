@@ -1,84 +1,59 @@
-# Verification
-
-## What was verified
-
-- `manage_shop` is registered once (`src/farmbench/tools/registry/shop.ts:23`) and
-  spreads into `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:1580`).
-- Parts ordering, on-hand gating, maintenance-due, repair open/complete and the stable
-  full-condition valuation basis were traced in `src/farmbench/engine/shop.ts` and
-  `src/farmbench/engine/machinery.ts`.
-- `withRecomputedResale` is the canonical condition write and has live callers for wear,
-  repair, fire, harvest loss and event damage (`machinery.ts:295,454,2378`;
-  `crop-completion-harvest.ts:316`; `events.ts:1029`).
-- MSH-12 is resolved in current code: event damage recomputes resale
-  (`src/farmbench/engine/events.ts:1029-1032`).
-- `schedule_maintenance` and `repair_machine` are registered
-  (`src/farmbench/tools/registry/machinery.ts:1584`;
-  `src/farmbench/tools/registry/machinery-repair.ts:43-47`).
-
-## What was not verified
-
-- No fixed-seed 365-day dispatcher run; runtime is **not re-probed**.
-- Preventive-vs-reactive economics are **not established**.
-- I did not run `bun test`, the check chain, a model provider or the lat CLI.
-
-## Queries used
-
-- `grep "condition: 0|applyMachineFireDamage|withRecomputedResale" src/farmbench/engine`
-- `grep "schedule_maintenance|repair_machine|repairToolEntries" src/farmbench/tools`
-- `grep "serviceMachines|serviceDue|maintenanceScheduled" machinery-system.ts`
-- Direct reads of `lat.md/machinery-labor.md`, `lat.md/scheduler.md`,
-  `src/farmbench/engine/shop.ts`, `src/farmbench/tools/registry/shop.ts`,
-  `src/farmbench/engine/machinery.ts` (value basis) and `src/farmbench/engine/events.ts`.
-
-## Evidence summary
-
-| Class | Count |
-| --- | --- |
-| source-verified | all gates and 6 findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+# Verification - maintenance-shop farmer
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime: not re-probed.
+| Item | Value |
+| --- | --- |
+| Seed | `42` (recorded setup; no run executed in this batch) |
+| Ruleset | `realism_v1` (with `standard` read for parity) |
+| Opening scenario | "standard diversified farm" via `buildStartingState` (`src/farmbench/engine/scenario.ts`) |
+| Horizon | 365 days |
+| Date of audit | 2026-12-13 |
 
-## Enhancement pass
+## Evidence classes used
 
-Re-verified against current source (read/grep only; no dispatcher probe, no runtime):
+- **source-verified** - read from current source at the cited symbol (all findings).
+- **committed-artifact** - dated repo artifacts (e.g. `docs/reference/tools/machinery-22.json`) consulted only as historical context; it shows a broad `manage_shop` schema that current source no longer exports.
+- **runtime-probed** - none. No fixed-seed dispatcher probe was authorized in this batch, so no runtime behavior is claimed.
+- **historical** - prior reports under this folder (MSH-01..03, MSH-12) consulted after the source pass, used only for ID preservation.
 
-- MSH-01: `upgradeShopBayHours` (`engine/shop.ts:115-132`) returns `costCents: 0` and
-  never calls `pay(...)`; the `upgrade` action is exposed at `registry/shop.ts:102-112`.
-  Confirmed.
-- MSH-02: `orderParts` re-stamps a merged line with `line.arrivesDay ?? arrival.day`
-  (`engine/shop.ts:189-194`); `onHandParts` reads the single stamp (`:214-221`).
-  Confirmed.
-- MSH-03: `openRepairJob` has no per-machine guard (`:289-331`), and
-  `completeRepairJob` sets `outOfService: false, readyTick: 0` unconditionally
-  (`:423-438`). Corrected scope: breakdown (`machinery-system.ts:502-508`) and fire
-  (`machinery.ts:2379-2381`) own the same fields, so completion erases their downtime
-  too; `bookCustomHireReplacement` overwrites `workshopJobId` (`shop.ts:778-789`).
-- MSH-04: replacement records carry `conditionGain: 0` (`shop.ts:744-756`) and are
-  completed through the same repair path (`:423-438`). Confirmed.
-- MSH-05: infrastructure overdue is `asset.dueDay < state.clock.day` (`shop.ts:278`).
-  Confirmed.
-- MSH-06: bay hours, part decrement and `outOfService: true` are applied even when
-  `appliedGain` is 0 (`shop.ts:305-334`). Confirmed.
-- NEW-01: every `quoteRepairReplacementCover` caller passes `bookedCrewDays: 0`
-  (`shop.ts:399,524`), so `customHireWindowAvailable`'s capacity gate
-  (`:591-605`) is inert. New Low.
+## Source map read
 
-Could not verify: the on-hand/arrival behaviour was read statically only; no dispatcher
-probe was authorized, so repeat-order timing is not runtime-probed. Preventive-vs-reactive
-economics remain unproved.
+- Registry/dispatch: `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY:787`, alias/canonicalization `276-283`, fallback schema `390-420`, `availableToolsForState:955`, `providerVisibleTools:986`, `exportToolSchemas:1052`), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME:303`, `handlerArgSurfaceFor:699`, `fallbackArgKeysFor:1411`), `src/farmbench/tools/registry-types.ts` (`TOOL_ARG_ALIASES:274`, `normalizeToolArgKeys:358`), `src/farmbench/runner/tool-validation.ts` (`validateToolArgs:286`), `src/farmbench/runner/dispatcher.ts` (`invokeTool:924`, `invokeToolCore:1008`).
+- Shop: `src/farmbench/engine/shop.ts` (all exported symbols) and `src/farmbench/tools/registry/shop.ts`.
+- Machinery: `src/farmbench/engine/machinery.ts` (`applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded`, `repairMachine`, `withRecomputedResale`, `repairDowntimeDays`, `repairQuoteCents`, `dealerRepairQuoteCents`, `machineRepairQuote`, `machineMaintenanceCostCents`, `machineSaleQuoteCents`, `applyMachineFireDamage`), `src/farmbench/engine/machinery-system.ts` (`createMachinerySystem`, wear/breakdown pass, `completeReadyRepairs`, `settlePivotFireExposure`, `runScheduledMaintenance`), `src/farmbench/tools/registry/machinery.ts` (`schedule_maintenance`, `get_machinery_status`), `src/farmbench/tools/registry/machinery-repair.ts`.
+- Settlement/scoring/invariants: `src/farmbench/engine/scoring.ts:814-817`, `src/farmbench/engine/state/invariants-extra.ts:1188-1209`, `src/farmbench/engine/observe-views.ts:4430`, `src/farmbench/engine/observe-alerts.ts:3800-3857,3945-3990`.
+- Docs: `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/finance*.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `README.md`, `CHANGELOG.md`. `lat.md/agent-readiness.md`, `lat.md/remediation-state.md` and `lat.md/code-quality-improvements.md` do not exist in this checkout; `lat search` returned no results (semantic search unavailable), so direct reads and `grep` were used.
 
-Queries used in this pass: `grep` for `workshopJobId|partsStatus`, `repairTimeDays`,
-`outOfService: true`, `machineGrounded`, `withRecomputedResale`; reads of
-`engine/shop.ts` (whole file), `tools/registry/shop.ts` (whole file),
-`engine/machinery.ts:288-302,538-570,695-707,2368-2384`,
-`engine/machinery-system.ts:490-529` and `engine/events.ts:1022-1036`.
+## Verified (source)
 
-Evidence classes: source-verified only. No committed artifact or runtime evidence was
-used in this pass.
+- Single registration of `manage_shop`, phase `M/A/E`, no prerequisite, provider-visible.
+- Provider schema for `manage_shop` is the narrowed fallback (`action`, `part_id`, `job_id`, `dry_run`); `quantity`, `machine_id` and `hours` are absent from `inputSchema` but accepted by `validationInputSchema`.
+- Parts: lead-time merge behavior, on-hand gating, record caps, ledger posting.
+- Jobs: bay/parts/cash gates, quote basis, downtime, completion, absence of overlap/resume/pruning.
+- Service: Evening booking, Night execution in `createMachinerySystem`, flat-fee full restore, cash deferral.
+- Repair: dealer/yard gates, once-keyed settlement, quote versus NAV basis.
+- Breakdown: live wear/roll/ground callers, pause reasons, ready-tick return, no hidden auto-resume.
+- Valuation: `withRecomputedResale` is the sole machine condition write; pivot-fire structure write bypasses the structure equivalent.
+- Invariants: shop caps and uniqueness.
+
+## Not verified in this batch
+
+- Any runtime behavior: dispatcher acceptance, seeded breakdown frequencies, actual 365-day profitability, or the interaction of shop jobs with the scheduler across phases. Marked **not re-probed**.
+- No test suite or check chain was run (workspace rules). Existing tests under `tests/unit/engine/shop.test.ts` are committed artifacts and were read, not executed.
+- `lat check` was not run (workspace rules forbid the full check chain; no `lat.md/` edits were made).
+
+## Queries run
+
+- `lat search` (no semantic key) -> no results; direct reads used instead.
+- `grep` over `src/farmbench` for `manage_shop`, `shopToolEntries`, `machineSaleQuoteCents`, `fuelQualityUpliftPct`, `schedule_maintenance`, `spare-parts`, `bookCustomHireReplacement`, `assertShopState`.
+- Python one-liners reading `src/farmbench/tools/input-schema-fallbacks.json` and `docs/reference/tools/machinery-22.json` (data inspection only; no app execution).
+
+## Environment limitations
+
+- None observed: the workspace mount was readable throughout; no EIO retries were needed.
+- Semantic search was unavailable (no API key in this environment); this is a tooling limitation, not a source finding.
+
+## Deliverable set
+
+`README.md`, `01-orientation.md`, `02-parts.md`, `03-scheduling.md`, `04-repair-jobs.md`, `05-breakdown-avoidance.md`, `06-value-effects.md`, `07-profit.md`, `findings-and-fixes.md`, `verification.md`.

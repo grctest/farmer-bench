@@ -1,38 +1,29 @@
-# Stage 5 -- Sufficiency
+# Stage 5 - Sufficiency
 
-`phQualityFactor` and `nutrientSufficiency` through `createAgronomySystem` into growth and
-yield; read `get_nutrient_status` and `get_field_status`.
+Goal: trace `phQualityFactor` and `nutrientSufficiency` through `createAgronomySystem` into growth and yield, then read `get_nutrient_status` and `get_field_status`; verify pH changes alter persisted soil and production rather than only a recommendation response.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
+## Fixed setup
+
+Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | pass | status tools registered |
-| Reachable | pass | `*` |
-| Executed | pass | `createAgronomySystem` (`agronomy.ts:1209`) reads pH |
-| Effective | pass | `phQualityFactor` (`soil.ts:737`) and `nutrientSufficiency` (`soil.ts:798`) consumed |
-| Observable/recoverable | pass | nutrient status readout |
-| Settled/durable | pass | persisted soil pH |
-| Repeatable/economical | not verified | no run |
+| Gate | Evidence | Class |
+|---|---|---|
+| pH written by application | `src/farmbench/engine/soil.ts#applyLime` called from `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder` (`:749-761`) | source-verified |
+| pH sufficiency | `soil.ts#phQualityFactor` | source-verified |
+| Nutrient sufficiency | `soil.ts#nutrientSufficiency` (Liebig min on N/P/K) | source-verified |
+| Agronomy consumer | `src/farmbench/engine/agronomy.ts#createAgronomySystem` folds soil factors into crop quality/growth each tick | source-verified |
+| Yield consumer | `src/farmbench/engine/yield.ts#yieldPotential` via the stand's persisted terms at planting and the daily quality product | source-verified |
+| Persisted soil | `field.soil.ph` survives the tick and is hashed in state | source-verified |
+| Surface vs incorporated | completion credits 30% until incorporated, full after; `field.lime.status` records `pending_incorporation` (`crop-operations.ts:763-790`) | source-verified |
+| Readback | `get_nutrient_status`, `get_field_status` | source-verified |
+| No double application | one completion per work order consumes tons once and patches soil once | source-verified |
 
 ## Trace
 
-- Engine: `phQualityFactor` (`src/farmbench/engine/soil.ts:737`),
-  `nutrientSufficiency` (`:798`),
-  `soilGradingQualityFactor` (`src/farmbench/engine/soil-grading.ts:533`),
-  `createAgronomySystem` (`src/farmbench/engine/agronomy.ts:1209`).
-- Distinction: class ceiling (`soilClassYieldMultiplier`), pH sufficiency
-  (`phQualityFactor`) and lime staleness (`limeStalenessYieldFactor`, `soil-grading.ts:508`)
-  are separate multiplicative terms (`soil-grading.ts:552`).
-- Persisted state: `field.soil.ph`; production reads it.
-- Source symbol: `src/farmbench/engine/soil.ts#phQualityFactor`,
-  `#nutrientSufficiency`, `src/farmbench/engine/agronomy.ts#createAgronomySystem`.
-- Evidence class: **source-verified**.
+`apply_lime` completion -> consumed tons -> `applyLime(soil, rate*treatedShare*(0.3|1))` -> persisted `field.soil.ph` -> next agronomy tick -> `phQualityFactor` x `nutrientSufficiency` -> stand quality -> yield/harvest -> NAV. The recommendation response is a pure read; production changes only through the persisted soil write.
 
-## Result
+## Verdict
 
-pH changes alter persisted soil and the production quality channel -- not only a
-recommendation response. Fully functional at the source level.
+Functional (source-verified).

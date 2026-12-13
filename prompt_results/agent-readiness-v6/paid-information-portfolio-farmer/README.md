@@ -1,25 +1,26 @@
-# Paid-information-portfolio farmer - FarmBench audit
+# Paid-information-portfolio farmer - agent-readiness v6 audit
 
-Narrow strategy: buy sensors/subscriptions, submit forecasts and run strip trials to convert information into better marketing and agronomy decisions.
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** against current `src/farmbench`.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behavior was **not re-probed** (no dispatcher probe authorized).
+## Overall verdict: Partially functional
 
-## Overall verdict: Partially functional -> Partially functional (enhanced verdict unchanged)
+- **Technical support: Partially functional.** Sensors, subscriptions, advice and strip trials are state-bound, catalog-priced and once-charged; fidelity multipliers really reach scouting noise, advice noise and trial noise. The information edge has no engine-settled marketing payoff, and the strip-trial variety recommendation is written but never read by the planting handler.
+- **Economic viability: Not established.** No fixed-seed 365-day run was executed; the information spend versus realized gain was not measured.
 
-Enhancement pass: 3 confirmed (F110-01, F110-02, F110-03), 0 corrected, 0 invalidated, 0 new.
+Finding counts: Critical 0, High 0, Medium 1, Low 1.
 
-Technical result: information assets are purchasable, priced, persisted and noise-reducing, and forecasts are scored. Economic result: the improved view has **no settled payoff** - no handler turns sensor/subscription fidelity or strip-trial confidence into a state-priced sale-timing or input decision, so the portfolio cannot be shown to beat its cost.
+## Index
 
-## Documents
+| Document | Scope |
+| --- | --- |
+| [01-portfolio-purchase.md](./01-portfolio-purchase.md) | Stage 1: sensors/feeds cost cash and bind |
+| [02-fidelity.md](./02-fidelity.md) | Stage 2: each asset tightens only its band |
+| [03-forecast-skill.md](./03-forecast-skill.md) | Stage 3: submitted forecast scored against realised |
+| [04-trial-inference.md](./04-trial-inference.md) | Stage 5/4: strip-trial confidence interval into a decision |
+| [05-settlement.md](./05-settlement.md) | Stage 5: costs and decisions post once, NAV reconcile |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, fixes, regression scenarios |
+| [verification.md](./verification.md) | Verified/not verified, queries, environment |
 
-- [stage-1-portfolio-purchase.md](stage-1-portfolio-purchase.md) - buying and binding sensors/subscriptions
-- [stage-2-fidelity.md](stage-2-fidelity.md) - noise multipliers change the view, not truth
-- [stage-3-forecast-skill.md](stage-3-forecast-skill.md) - forecast submission and scoring
-- [stage-4-trial-inference.md](stage-4-trial-inference.md) - strip-trial confidence interval
-- [stage-5-settlement.md](stage-5-settlement.md) - cost posting, NAV reconciliation and payoff
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings
-- [verification.md](verification.md) - what was and was not verified
+## Prior-audit state
 
-## Finding counts
-
-Critical 0 - High 1 - Medium 1 - Low 1.
+The prompt's guard says the single `infoEconomyToolEntries` registry view, catalog-priced state-bound purchases, centralized fidelity and strip-trial Night settlement are resolved; current source confirms each. F110-01 is re-derived below as INF-01 with current evidence.

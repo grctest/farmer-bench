@@ -1,32 +1,57 @@
-# Stage 5: Payment, permanence and stacking
+# Stage 5 - Payment, permanence and stacking (`eco-water-quality`)
 
-`ecosystemCreditPaymentCents` must pay once in the program's own unit with no caller price, `ecosystemPermanenceClawback` must debit a reversal inside the three-year term, and `programStackingAllowed` must prevent an overlapping carbon or biodiversity claim on the same acre-year.
+Whether payment happens once in the program's own unit with no caller price,
+whether the clawback debits a reversal inside the term, and whether an
+overlapping carbon or biodiversity claim on the same acre-year is prevented.
+Evidence setup: seed 42, ruleset `standard`, opening scenario "standard
+diversified farm", horizon 365 days; **no runtime probe**.
 
 ## Evidence matrix
 
-| Trace item | Value | Source symbol | Evidence |
+| Trace item | Value | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Payment | catalog `credit_price_cents` * persisted credits | `engine/ecosystem-markets.ts:761-769`; `tools/registry/advanced-systems.ts:1821-1824` | source-verified |
-| No caller price | handler reads `recordId` only | `tools/registry/advanced-systems.ts:1796-1824` | source-verified |
-| Once guard | verified + note guard -> `ALREADY_SETTLED` | `tools/registry/advanced-systems.ts:1804-1809`, `1845` | source-verified |
-| Credit yield | kind rate `water_quality: 12`, independent of catalog | `engine/ecosystem-markets.ts:40-47`, `129-149` | source-verified |
-| Unit | `lb-N-reduced` string is never used in arithmetic | catalog row; `engine/ecosystem-markets.ts:129-149` | source-verified |
-| Permanence math | breach -> 2x paid; reversal -> paid*reversalPct | `engine/ecosystem-markets.ts:784-823` | source-verified |
-| Permanence term | from `record.permanenceYears` (1 on season path) | `engine/ecosystem-markets.ts:188`, `793-806` | source-verified |
-| Clawback debit | fines/cash, uncapped by cash | `tools/registry/programs.ts:1232-1249` | source-verified |
-| Ecosystem stacking | `ecosystemStackingConflict`, start-year-only | `engine/ecosystem-markets.ts:287-298` | source-verified |
-| `programStackingAllowed` | FSA program-id stacking (arc/crp/eqip), **not** ecosystem records | `engine/programs.ts:78-115`; callers `tools/registry/leases.ts:2049`, `tools/registry/programs.ts:816`, `327` | source-verified |
-| NAV | verified-unsettled value minus fee; no clawback netting | `engine/ecosystem-markets.ts:581-598`, `772-781`; `engine/scoring.ts:155` | source-verified |
-| Pending clawback observation | `get_ecosystem_markets` | `tools/registry/advanced-systems.ts:271-291` | source-verified |
+| Payment formula | `round(credits * catalog price 900c)` | `ecosystem-markets.ts#ecosystemCreditPaymentCents` (`:762-770`) |
+| Credits per acre-year | `acres x 1 x 12` (water-quality rate), net of uncertainty | `ecosystem-markets.ts:129-149`, `:478-483` |
+| Unit | `lb-N-reduced`, copied from the catalog | `programs.json`; `ecosystem-markets.ts:178`, `:397` |
+| Caller price | none | `advanced-systems.ts:2060-2071`, `:2131-2138` | source-verified |
+| Manual settle | `settle_ecosystem_credits`, guards status and note | `advanced-systems.ts:2131-2208` | source-verified |
+| Night auto-settle | at term end, from the recorded quote | `ecosystem-markets.ts:667-759`; caller `compliance.ts:319-321` | source-verified |
+| Clawback rule | inside permanence: 2x paid and cancelled; else `reversalPct` | `ecosystem-markets.ts#ecosystemPermanenceClawback` (`:785-824`) | source-verified |
+| Clawback ledger | debit `fines`, credit cash/`accounts_payable` | `registry/programs.ts:1740-1783` | source-verified |
+| Pending clawback preview | per record and total | `advanced-systems.ts:305-312`; `ecosystem-markets.ts:844-855` | source-verified |
+| Stacking helper (actual) | `ecosystemStackingConflict`: same field, `startedYearIndex === current year`, any program | `ecosystem-markets.ts:288-299`; used `registry/programs.ts:1585-1601`, `:537-550` | source-verified |
+| `programStackingAllowed` in the ecosystem path | **no caller** - it is the FSA/CRP/EQIP stacking helper | `programs.ts:108-115`; callers only in `registry/programs.ts` FSA/EQIP branches and `leases.ts` |
+| NAV bucket | verified unsettled credits at `payment - fee` | `ecosystem-markets.ts:582-599`; `scoring.ts:941-942`, `:1023` | source-verified |
+| Verification deadline visibility | `endsYearIndex`/`endsDay` returned per record | `advanced-systems.ts:294-312` | source-verified |
 
 ## Trace
-After a soil-test-backed verification issues one year of credits, `settle_ecosystem_credits` pays catalog price * credits once, guarded by a note. Cancellation computes a clawback (2x paid if the permanence term is not held) and debits fines/cash. Stacking at enrollment uses `ecosystemStackingConflict`, which only compares `startedYearIndex`, so a multi-year water-quality record does not block a carbon record started in a later year on the same field.
 
-The prompt names `programStackingAllowed` as the stacking gate; that function handles FSA program-id pairs (`arc:crp`, `eqip:crp`, ...) and has no ecosystem caller. The real ecosystem guard is `ecosystemStackingConflict`.
+Credits are `acres x 12` for one verified year, priced at the catalog
+900c per `lb-N-reduced`; the caller cannot set either the units or the price.
+A 40-acre enrollment is 480 units = 432,000c per year, against a 10,000c fee.
+The flat 12 lb/acre rate is not tied to any measured N reduction, so the
+payment is fixed per acre once evidence exists (economic observation, not a
+correctness defect).
 
-The unit `lb-N-reduced` is descriptive only: credits are `acres * 12` (kind rate), and payment is `credits * 900`, with no unit conversion or validation against the catalog `credit_unit`.
+Settlement is once per record-year (`lastVerificationYearIndex`) and once per
+record (`note`/settled fields). The cross-record acre-year gate is
+`ecosystemStackingConflict`, keyed on the **enrollment** year rather than the
+verified acre-year; two active same-field records from one earlier year can
+both verify and settle in a later year (EW-01, High).
+
+The prompt attributes the carbon/biodiversity overlap guard to
+`programStackingAllowed`, but that helper has no ecosystem caller. The actual
+guard is `ecosystemStackingConflict`, and it is checked only by the season
+enrollment tool and at verification - the catalog-term tool can create
+overlapping records (EW-06).
+
+Clawback: cancelling inside the permanence window debits twice the payment
+through the real ledger; on the season path permanence is only 1 year because
+of the term override (EW-02).
 
 ## Gate classification
-- Exposed/Reachable/Executed: **pass**.
-- Effective: **partial** - stacking is start-year-only and the unit is not modeled.
-- Settled/durable: **partial** - NAV omits the pending clawback; cash clawback is uncapped.
+
+- **Executed: pass** - real payment and clawback ledger paths.
+- **Effective: partial** - unit and price are state-derived; the acre-year gate is keyed wrong.
+- **Settled and durable: pass** - NAV bucket and settled guards survive ticks.
+- **Observable: pass** - NAV, pending clawback and term end are reported.

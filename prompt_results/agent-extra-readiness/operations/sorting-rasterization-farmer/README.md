@@ -1,29 +1,34 @@
 # Sorting-rasterization farmer audit
 
-Narrow lens: deterministic work-order sorting, preemption, and the two bounded coverage-mask caps (512 encoded runs / 100,000 cells) are live, observable and correct through the public surface and a 365-day season.
+Narrow lens: deterministic order sorting, preemption and the two coverage-mask caps (512 encoded runs, 100,000 cells) work as documented.
 
 - Prompt: `prompts/extra-prompts/operations/05-sorting-rasterization-farmer.md`
-- Source: `src/farmbench/engine/scheduler/work-orders.ts`, `.../scheduler/index.ts`
-- Design docs: `lat.md/scheduler.md`, `lat.md/spatial-internals.md`
-- Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher probe authorized; bash not used for this audit).
+- Declared setup for the persona walk: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon; the persona enqueues orders at several priorities and coverage cell sizes, watches dispatch order and masks, and would drive the exported scheduler symbols from a `bun` probe with an `onNote` sink to capture fallback messages.
+- Runtime: **not re-probed**. The batch rules forbid runtime probes, so this audit did NOT run the requested `bun` probe script; the persona walk is a source-level trace and every runtime result is marked unverified.
+- Design docs read: `lat.md/scheduler.md#Scheduling loop`, `lat.md/scheduler.md#Coverage and zones`, `lat.md/scheduler.md#Coverage encoding and zone commits`, `lat.md/spatial-internals.md#Cell addressing and hashing`, `lat.md/simulation.md#Tick ordering`, `README.md`.
 
-## Overall verdict: **Partially functional** -> **Partially functional** (unchanged)
+## Overall verdict: **Sorting and preemption hold; caps are live and noted; observability and the column cap are weak**
 
-### Enhancement pass
-Re-verified every finding against current source: 6 confirmed, 0 corrected, 0 invalidated, 2 new (both Low). The original verdict stands; the two new findings are rasterization edge cases (overlapping zone column slices; a persisted polygon freezing later masks), not loop blockers. Counts: 6/0/0/2.
-
-The core machinery is real and wired: `sortWorkOrders` is deterministic and dispatched from the live scheduler; `preemptForHigherPriority` is reached from `preemptQueuedOrder` and releases bindings; `rasterizeOrderCoverage` recomputes the mask from total progress; both caps are enforced in `advanceWorkOrder` with a caller-fed fallback note. The gaps are observability and boundary semantics, not a dead loop.
+`sortWorkOrders` is deterministic (priority desc, then due, created tick, id) and has live callers in dispatch, resume, carry-over and queue selection. `preemptForHigherPriority` releases the preempted order's bindings through `queueWorkOrder` and marks it `stale`. `rasterizeOrderCoverage` recomputes a per-zone column mask on every advance, and both mask caps are enforced with the fallback note wired into the live effect stream. Gaps: `MAX_COVERAGE_COLS` is exported but never used (and the doc gives it the wrong value), `cellM = 1` hits the cell cap for orders over ~24.7 acres, and the fallback has no durable per-order record.
 
 ### Technical result
-- Sorting, preemption, rasterization and cap enforcement: source-verified live paths.
-- Mask-cap reason and `doneRuns`/`committedZones` are not exposed to the agent: Medium.
-- `cellM = 1` crosses the cell cap for any field over ~24.7 acres, so the true 1 m mask path is unavailable on realistic fields: Medium.
-- A non-standard `cellM` produces a silent permille fallback with no note: Medium.
+
+- `sortWorkOrders` deterministic + live callers: **verified**.
+- `preemptForHigherPriority` pauses/stales/releases: **verified**.
+- `rasterizeOrderCoverage` recomputes from total progress: **verified**.
+- Run cap 512 -> note + permille bands: **verified**.
+- Cell cap 100,000 -> `coverageGridForOrder` null + advance-path note: **verified**.
+- `cellM = 1` alone never triggers fallback: **false above ~24.71 acres** (`FB-05-02`).
+- `assertCoverageInvariants` sorted/non-overlapping: **verified** (plus cap checks).
+- `MAX_COVERAGE_COLS` enforced: **no** (`FB-05-01`).
+- Durable fallback observability: **no** (`FB-05-03`).
 
 ### Economic result
-This is not a profitability audit. The permille fast path keeps acres-exact progress on both paths, so a cap fallback does not by itself block a profitable year; it only degrades mask fidelity. No economic loss was measured.
+
+Not a profitability audit. The 1 m cap interaction is a spatial-fidelity limitation, not a measured cash loss.
 
 ## Stage index
+
 1. [Orientation](stage-1-orientation.md)
 2. [Sort](stage-2-sort.md)
 3. [Preemption](stage-3-preemption.md)
@@ -34,3 +39,5 @@ This is not a profitability audit. The permille fast path keeps acres-exact prog
 8. [Evidence and settlement](stage-8-evidence-settlement.md)
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification: [verification.md](verification.md)
+
+Finding counts: Critical 0 · High 0 · Medium 0 · Low 3.

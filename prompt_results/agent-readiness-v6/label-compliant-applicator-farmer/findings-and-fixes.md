@@ -1,78 +1,78 @@
-# Findings and fixes
+# Findings and fixes - label-compliant applicator farmer
 
-Ranked. Every finding is source-verified in the current tree. No source was modified.
+All findings **source-verified**; no runtime probe. Re-audit guard in `README.md`.
 
-## L-A (High, confirmed) — Activation label re-check trusts caller timing values
+## New findings
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry-work-order-activation.ts:711-733` (`activateOperationWorkOrder`), feeding `src/farmbench/tools/work-order-label-checks.ts:363-512` (`checkZoneSprayBlocks`).
-- **Re-verified:** activation still builds the `legal` context only from `args` (`registry-work-order-activation.ts:710-724`) and passes it to `checkStandardSprayBlocks` (`:725-733`), which delegates to `checkZoneSprayBlocks` with the field id as the only zone (`work-order-label-checks.ts:514-530`). `checkZoneSprayBlocks` still prefers `legal.plantBackElapsedDays` over the persisted stamp (`:440-446`), `legal.distanceToSensitiveM` over `field.distanceToWaterM` (`:426-427`), and only includes `harvestDay`/`hoursSinceApplication` when the caller supplies them (`:474-479`). (source-verified)
-- **Why:** at activation the `legal` context is built **only** from `args` (`harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `distanceToSensitiveM`). `checkZoneSprayBlocks` prefers `legal.plantBackElapsedDays` over the field's persisted plant-back stamp (`work-order-label-checks.ts:440-446`) and `legal.distanceToSensitiveM` over `field.distanceToWaterM` (`:426-427`). A caller can therefore pass a large elapsed-days or distance to clear a `PLANT_BACK`/`BUFFER` block that creation would have raised, or omit `harvestDay`/`hoursSinceApplication` so the PHI/REI label cuts are not evaluated at activation. (The separate REI entry gate at `:747` still blocks worker entry.)
-- **Exact fix:** in `activateOperationWorkOrder`, build the legal context with the same state-first helper used at creation (`sprayLegalContextWithBuffer` in `src/farmbench/tools/work-order-planning.ts:442`), merging caller hints only where state supplies no authority; or reject caller-supplied timing fields at activation and always derive them from the order/field.
-- **Positive regression:** order created with an active plant-back stamp; caller activates with `plantBackElapsedDays = 9999`; activation must still return `LABEL_VIOLATION` for `PLANT_BACK`.
-- **Negative regression:** no stamp and no pending harvest; caller supplies a legitimate `harvestDay`; activation proceeds and the PHI cut is evaluated exactly once.
+### LA-1 - High - caller-supplied `bufferM` replaces the label buffer
 
-## L-B (Medium, confirmed) — Strict label policy is the default despite no public setter
+`spray_field`'s provider schema admits `bufferM`/`buffer_m` (`input-schema-fallbacks.json`), `sprayLegalContextWithBuffer` sets `bufferM: bufferRaw` whenever the caller supplies it (`work-order-planning.ts:534`), and `checkZoneSprayBlocks` overwrites the product label's buffer (`work-order-label-checks.ts`, productLabel spread). A caller can pass `bufferM: 0` and the BUFFER block - a legal-mirror refusal - never fires. The other four prior numeric overrides are now derived-first, so this is the surviving half of L-02.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/work-order-label-checks.ts:337-348` (`strictLabelPolicy`), consumed at `:463-464`.
-- **Re-verified:** `strictLabelPolicy` still returns `true` when neither `legal.labelPolicy` nor `runConfig.labelPolicy` is configured (`work-order-label-checks.ts:341-347`), and a grep for `labelPolicy` over `src/farmbench` still finds only this file (declaration at `:332`, reads at `:342-344`), i.e. no writer. (source-verified)
-- **Why:** when neither `legal.labelPolicy` nor `runConfig.labelPolicy` is set, the function returns `true` (strict). A grep over `src/farmbench` finds no writer of `runConfig.labelPolicy`, so ordinary bookings run with the strict blocking set (`STAGE_CUTOFF`, `POLLINATOR`, `MAX_RATE`, `ANNUAL_RATE`, `RUP_UNCERTIFIED`, `WIND_SPEED`, `DRIFT_OFF_TARGET`, `RAINFAST`, `INVERSION`) even though `spray_field`'s description (`registry/field-work.ts:357`) says standard mode prices these and still books. This is compliance-conservative, but it silently removes the advertised priced path and the remediation note's "standard still defaults to opt-in" is not what the code does.
-- **Exact fix:** return `false` when no policy is configured (standard is the documented default), or publish a `labelPolicy` setter/argument and document strict as opt-in. Keep the legal-mirror set always blocking.
-- **Positive regression:** default booking of a pollinator-hazard spray at bloom succeeds, returns a `bloom_spray` warning, and records a `spray_pollinator` violation.
-- **Negative regression:** `strict: true` returns `LABEL_VIOLATION` with `POLLINATOR` and books nothing.
+- Fix: clamp the effective buffer to at least the product label's `bufferM` (caller may only raise it), or drop caller `bufferM` from the schema and derive the ticket setback from state.
+- Positive regression: `bufferM: 0` on a field 5 m from water with a 15 m label still returns a `BUFFER` block.
+- Negative regression: a caller `bufferM` above the label raises the required setback.
 
-## L-C (Medium, confirmed) — L/acre rate is fed into lb/acre label fields
+### LA-2 - Medium - strict policy is the default while the published policy says standard
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/application-constraints.ts:219-222` and `:264-265` (`ProductLabel.maxRateLbPerAcre`, `ApplicationConditions.rateLbPerAcre`), fed at `src/farmbench/tools/work-order-label-checks.ts:177` and `:488`.
-- **Re-verified:** the interfaces still name lb/acre (`application-constraints.ts:219-222,264-267`), the checker still passes `input.rateLPerAcre` into `rateLbPerAcre` (`work-order-label-checks.ts:488`) and the field's L-based total into `annualAppliedLbPerAcre` (`:489-490`), while the catalog and tool use litres (`crop_protection.json:9`, `spray_field rate_l_ac`). (source-verified)
-- **Why:** the catalog and the public tool use **L/ac** (`crop_protection.json` unit `L`, `spray_field` `rate_l_ac`), but the checker parameter is named lb/ac and the same raw number is used for both. Rate and annual-rate ceilings are therefore only correct because both sides share the same (misnamed) unit; a future lb/ac product or a unit conversion would silently mis-gate. Annual accounting (`field.sprayRateByProduct`) is likewise unit-ambiguous.
-- **Exact fix:** rename to `rateLPerAcre`/`maxRateLPerAcre` throughout `ProductLabel`/`ApplicationConditions`, or convert explicitly (density per product) at the boundary and assert the unit in the tool schema.
-- **Positive regression:** a 2.6 L/ac order on a 2.5 L/ac label returns `LABEL_RATE_EXCEEDED` / `MAX_RATE` with the unit echoed.
-- **Negative regression:** a 2.4 L/ac order books and the annual counter increases by 2.4.
+`strictLabelPolicy` (`work-order-label-checks.ts:337-348`) returns `true` when neither `legal.labelPolicy` nor `runConfig.labelPolicy` is set, and no engine path sets `runConfig.labelPolicy`. The gate therefore always applies `STRICT_BLOCKING_LABEL_REASONS` (stage, pollinator, max rate, annual rate, RUP, wind, drift, rainfast, inversion), while `sprayLabelPolicy('standard')` and `lat.md` describe those as priced rather than blocked. The caller can only add `strict`, never remove it.
 
-## L-D (Low, confirmed; examples corrected) — Catalog crop-protection notes contradict engine labels
+- Fix: default to `false` unless the policy is explicitly `strict` (or document realism_v1 as strict and make `sprayLabelPolicy` report the effective mode).
+- Positive regression: with no policy configured, `MAX_RATE` books with a warning instead of `LABEL_VIOLATION`.
+- Negative regression: `strict: true` still blocks.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/catalog/data/products/crop_protection.json:6-54` vs `src/farmbench/engine/application-constraints.ts:696-769`.
-- **Re-verified/corrected:** the broadleaf note (`crop_protection.json:12`) explicitly says "recommended rate 1.5 L/ac, engine label maximum 2.5 L/ac", so it does **not** contradict the engine on rate; its real contradiction is "Requires sprayer_applicator cert" while `herbicide-broadleaf` sets no `restrictedUse` (`application-constraints.ts:698-711`). The confirmed rate mismatches are `insecticide-generic` 0.5 vs engine 0.75 (`json:32` vs `constraints:727`) and `fungicide-generic` 0.75 vs engine 1.0 (`json:42` vs `constraints:742`). The `fungicide-blight` note matches the engine (1.2 L/ac, 7-day PHI, 4 h rainfast, 20 m buffer; `json:52` vs `constraints:754-768`). (source-verified)
-- **Why:** notes quote rates and certification requirements that differ from the engine table. Notes are not consumed by any gate, so they cannot override rules, but an agent reading the catalog is misinformed.
-- **Exact fix:** generate the notes from `CROP_PROTECTION_LABELS`, or delete the numeric claims and point at `get_crop_protection_label`.
-- **Positive regression:** every catalog note's rate equals the engine maximum.
-- **Negative regression:** editing a note cannot change a booking decision.
+### LA-3 - Medium - per-zone checks use the field stand stage
 
-## L-E (Low, confirmed) — Prompt-referenced lat docs are absent
+`checkZoneSprayBlocks` sets `const stage = fieldStage` for every target zone (comment: per-zone stands land with the D-track contract fold-in). A field whose zones have different stages is judged by the field stage for stage cut-off, stage window, bloom and pollinator.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `lat.md/` (glob).
-- **Re-verified:** a glob of `lat.md/*.md` returns none of `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or `navigation.md`. (source-verified)
-- **Why:** these four files do not exist in the current tree, though the prompt treats them as the implementation map.
-- **Exact fix:** restore the docs or update the references to the current map files (`tools.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`).
-- **Positive regression:** all referenced lat docs resolve.
-- **Negative regression:** a stale reference is reported by `lat check`.
+- Fix: read `plot.cropStand?.stage` (or the zone stand map) per zone with the field stage as fallback.
+- Positive regression: a flowering zone on a vegetative field is judged flowering (pollinator/stage).
+- Negative regression: zones without their own stand keep the field stage.
 
-## New findings (enhancement pass)
+### LA-4 - Medium - annual-rate cap ignores queued/active orders
 
-## NEW-01 (Medium) - Annual rate cap is checked against completed sprays only, so queued orders can exceed the label's annual maximum
+`annualAppliedLbPerAcre` reads only the persisted per-zone/field `sprayRateByProduct`, which is written at completion. Two spray orders booked before either completes both see the old cumulative rate and can together exceed `annualMaxRateLPerAcre`.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/work-order-label-checks.ts:422-423` and `:489-490` (annual total read from `field.sprayRateByProduct`); `src/farmbench/engine/crop-operations.ts:927,1057-1064` (`sprayRateByProduct` is incremented only at completion); `src/farmbench/engine/application-constraints.ts:564-573` (`ANNUAL_RATE` cut).
-- **Why:** both the booking and activation gates read the field's annual applied total from `field.sprayRateByProduct`, which is written only when a spray order completes (`crop-operations.ts:1060-1064`). Open or queued spray orders contribute nothing, so an agent can book and activate several orders that individually pass the remaining annual headroom and then complete them all, exceeding `annualMaxRateLPerAcre`. The label reason is priced/blocked at booking time only against already-completed history, and completion does not re-check the cap. This is an over-application compliance gap that needs deliberate queuing to trigger.
-- **Exact fix:** reserve the ordered rate at work-order creation (add open-order rates per field/product to `annualAppliedLbPerAcre`), or enforce the annual cap at completion with a refusal/rollback and release the reservation on cancel. Keep the per-zone plot accounting in the reservation.
-- **Positive regression:** annual max 5.0, 4.0 already applied, one open order at 0.6: a second order at 0.6 is refused with `ANNUAL_RATE` until the first completes or is cancelled.
-- **Negative regression:** a single order at 0.6 with 4.0 applied still books and completes, and the counter becomes 4.6; cancelling an open order releases its reservation.
+- Fix: add the planned rate of non-terminal spray orders on the same field/zone when evaluating ANNUAL_RATE (or reserve the rate at booking).
+- Positive regression: the second order is blocked (or reduced) once the first booking already uses the cap.
+- Negative regression: a single order is unaffected.
 
-## Enhancement pass summary
+### LA-5 - Low - REI supervisor id is not roster-validated
 
-| Finding | Disposition | Basis |
+`reiAcknowledgedBy` accepts any non-empty string; `reiOverrideConsequence` only requires non-blank. Any string is logged as the supervisor.
+
+- Fix: resolve the id against employed workers/foremen (or `W-owner`) before granting the override.
+- Positive regression: an unknown id returns `VALIDATION_ERROR`.
+- Negative regression: a real foreman id grants the override with the same consequences.
+
+### LA-6 - Low - unit-name drift in the label type
+
+`ProductLabel.maxRateLbPerAcre` (and `annualMaxRateLbPerAcre`) receive L/ac values from `protectionProductLabel`, and the gate compares a caller rate in L/ac. The names claim pounds.
+
+- Fix: rename to `maxRateLPerAcre` or convert with the product density.
+- Positive regression: the published label and the gate use the same unit field name.
+- Negative regression: the numeric comparison is unchanged.
+
+### LA-7 - Low - REI is a hardcoded 12 h for every product
+
+`protectionProductLabel` sets `reiHours: 12` regardless of the product, while `ProtectionLabel` has no REI field. The persona's "honours REI" edge is therefore one shared constant.
+
+- Fix: add per-product `reiHours` to `ProtectionLabel` and read it.
+- Positive regression: two products with different published REIs produce different `reiUntilTick` values.
+- Negative regression: the default remains 12 h when unspecified.
+
+### LA-8 - Low - `reiEntryOutcome` is an unwired duplicate of the activation gate
+
+`crop-interventions.ts#reiEntryOutcome` (line 455) has no caller; `registry-work-order-activation.ts` implements the same decision inline through `reiEntryBlocked`/`reiOverrideConsequence`.
+
+- Fix: call the shared helper from activation, or remove it.
+- Positive regression: activation and the helper produce the same outcome for the same inputs.
+- Negative regression: no behaviour change for a clean field.
+
+## Severity summary
+
+| Severity | Count | Ids |
 | --- | --- | --- |
-| L-A | Confirmed (High) | `registry-work-order-activation.ts:710-733`; `work-order-label-checks.ts:426-427,440-446,474-479,514-530` |
-| L-B | Confirmed (Medium) | `work-order-label-checks.ts:337-348`; no writer of `labelPolicy` |
-| L-C | Confirmed (Medium) | `application-constraints.ts:219-222,264-267`; `work-order-label-checks.ts:488-490` |
-| L-D | Corrected (Low; examples) | `crop_protection.json:6-54`; `application-constraints.ts:696-769` |
-| L-E | Confirmed (Low) | `lat.md/*.md` glob |
-| NEW-01 | New (Medium) | `work-order-label-checks.ts:422-423,489-490`; `crop-operations.ts:927,1057-1064` |
-
-Counts: 4 confirmed, 1 corrected, 0 invalidated, 1 new. Runtime not re-probed.
+| Critical | 0 | - |
+| High | 1 | LA-1 |
+| Medium | 3 | LA-2, LA-3, LA-4 |
+| Low | 4 | LA-5, LA-6, LA-7, LA-8 |

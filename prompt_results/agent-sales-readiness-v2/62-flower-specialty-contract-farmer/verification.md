@@ -2,60 +2,62 @@
 
 ## Fixed evidence setup
 
-- Seed: 42 (prompt suggests `--seed 1`; no run was made).
-- Ruleset: current working tree.
-- Opening scenario: "standard diversified farm".
-- Horizon: 365 days.
-- Runtime statements are "not re-probed".
+- Seed: `1` (the prompt's fixed seed). No run was made under the source-only batch rules.
+- Ruleset: current working tree at `/workspace/farmer-bench`.
+- Horizon for the intended probe: 365 days.
+- Runtime statements are "not re-probed"; no runtime ledger delta is claimed.
 
 ## What was verified (source-verified)
 
-- Florist terms row, unit, slots, premium and shortfall: `src/farmbench/engine/specialty-contracts.ts:1010-1037`.
-- Terms/sign/file/sample/settle tools: `src/farmbench/tools/registry/markets-specialty.ts:765`, `:372`, `:560`, `:625`, `:811`.
-- Slot validation at signing and persistence: `markets-specialty.ts:414-517`.
-- Delivery booking creation and cleanup prefix: `markets-specialty.ts:518`, `:1845`.
-- Miss detector quantity filter: `src/farmbench/engine/market-system.ts:896`.
-- Identity derivation and weak variety gate: `markets-specialty.ts:258`, `:312`, `:327`; `specialty-contracts.ts:1131`, `:1212`.
-- Shortfall pricing and payable subtraction: `markets-specialty.ts:1390-1405`; `specialty-contracts.ts:1106`.
-- Caller marks ignored: `markets-specialty.ts:1325`, `:1358`.
-- Tool registration: `src/farmbench/tools/registry.ts:167`.
-- Cash/inventory posting: `markets-specialty.ts:1596`, `:1782`.
+- Florist terms row, unit, slots, recurring, premium and shortfall:
+  `src/farmbench/engine/specialty-contracts.ts:998-1032`.
+- Terms readers: `specialty-contracts.ts:1036-1117`.
+- Tool exposure/routing: `src/farmbench/tools/registry.ts:82, :171`.
+- Slot validation and booking creation: `src/farmbench/tools/registry/markets-specialty.ts:414-443, :461-535`.
+- Slot/due-day never read at settlement: search over `markets-specialty.ts`; only
+  `:102-126` and `observe-alerts.ts:577-594` read `deliveryDay`.
+- Booking leak: `markets-specialty.ts:518, :1863`.
+- Miss detector quantity filter: `src/farmbench/engine/market-system.ts:1030-1033`.
+- Identity derivation and variety gate: `markets-specialty.ts:258-364, :1369-1383`;
+  `specialty-contracts.ts:1125-1133, :1194-1267`.
+- Premium without contract: `markets-specialty.ts:1079-1085, :1149-1161, :1363-1417`.
+- Shortfall: `markets-specialty.ts:1401-1417`; only caller
+  `specialty-contracts.ts:1100-1117`.
+- Cash/inventory posting: `markets-specialty.ts:1564-1570, :1613-1624, :1800-1822`.
 
 ## What could not be verified
 
-- Any ledger delta or standing change over a 365-day run: the dispatcher probe is not authorized and the harness was not run.
-- Whether a late delivery actually pays the full premium at runtime: concluded from the absence of any date check in the settlement code, not executed.
-- Whether the leaked `SPEC-DELIVERY-` item causes an invariant failure at year boundary: the scheduled list accepts it, but no run was made.
+- Any ledger delta, NAV, receivable or standing change over a 365-day run: dispatcher
+  probes are forbidden in this batch.
+- Whether a late or wrong-slot delivery actually pays the premium at runtime: concluded
+  from the absence of any slot/date check in the settlement source, not executed.
+- Whether the leaked `SPEC-DELIVERY-` item trips a scheduled-list cap or invariant at
+  year boundary: the code path is read, no run was made.
 
 ## Commands/queries used
 
-No shell was available. Directory-scoped `grep` (include `*.ts`, path `src/farmbench`) plus direct `read` of the files above. Some grep calls returned no match for strings that were later read in the file, so every load-bearing symbol was confirmed by `read`.
+- `read` of the source files and line ranges above.
+- Content searches over `src/farmbench` for `SPEC-DELIVERY|SPEC-DELIV-|committedQuantity|
+  shortfall|deliverySlot`, `signedSpecialtyContracts`, `identityPreservedSettlementCents|
+  contractSettlementCents|specialtyIdentityGates|...`, `isFlowerLot|FLOWER_SALE_UNIT|
+  FLOWER_GRADES|bushelOnlyLotBlock`, `kind === 'delivery'`.
+- `read` of `lat.md/compliance-trade.md` (Specialty contracts and identity preservation),
+  `lat.md/marketing-channels.md` (Specialty contracts, Forward contracts and
+  collections), `lat.md/events-markets.md` (Contracts and futures) and the project
+  `README.md`.
 
 ## Evidence-class summary
 
-- source-verified: 5 findings.
+- source-verified: 11 findings (F62-01 .. F62-11).
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: none.
 
-## AGENTS.md checklist
+## Environment limitations
 
-`lat.md`, source and tests were not modified (audit brief), and `lat check` could not run (lat CLI not installed, no shell). All output is confined to this directory.
-
-## Enhancement pass
-
-Re-verified against the current tree (read/grep/glob only; no dispatcher probe, no model provider, no lat CLI):
-
-- `F62-1` slot/due-day inert and booking leak: `markets-specialty.ts:498`, `:504-505`, `:518-535`, `:1390-1393`, `:1845`; `market-system.ts:896`.
-- `F62-2` weak variety gate: `markets-specialty.ts:310-312`, `:327`; `specialty-contracts.ts:1131-1139`, `:1212`.
-- `F62-3` optional committed quantity: `markets-specialty.ts:513-515`, `:1390-1397`; `specialty-contracts.ts:1106-1123`.
-- `F62-4` florist programme exists: `specialty-contracts.ts:1010-1038`.
-- `F62-5` private `deriveIdentityRecord`: `markets-specialty.ts:258`, caller `:1149`.
-- New `NEW-01`: premium eligibility without a contract: `markets-specialty.ts:674-680`, `:1008-1043`, `:1076-1082`, `:1154-1158`, `:1234`, `:1352-1357`, `:1373-1377`.
-- New `NEW-02`: `markets-specialty.ts:1123-1144` vs `flower-quality.ts:240-255`.
-
-What could not be re-verified: any ledger delta, standing change or runtime code for a late/florist delivery - a dispatcher probe is not authorized. NEW-01 is derived from the control flow (identity-only settlement path) and the gate table, not executed.
-
-Queries used: `grep` in `src/farmbench` for `deliveryDay|deliverySlot|SPEC-DELIV|varietyMet|passedSpec|shortfallPenaltyCents|ALREADY_SETTLED`, plus direct `read` of the line ranges above.
-
-Evidence-class summary: source-verified 5 findings + 2 new; committed-artifact 0; runtime-probed 0; historical 0.
+- The `lat` CLI/MCP is rooted at the session working directory (`/workspace/board_game`)
+  and did not resolve FarmerBench sections; the FarmerBench `lat.md` files were read
+  directly instead. No `lat check` was run (forbidden by the batch rules and out of
+  scope for this read-only audit).
+- No source, test, catalog, configuration or `lat.md` file was modified. All writes are
+  confined to this directory.

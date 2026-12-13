@@ -1,24 +1,25 @@
 # Stage 3 - Power gate
 
-Does `powerAvailable` gate the night effect for powered assets only?
+`src/farmbench/engine/power-system.ts#powerAvailable` (`power-system.ts:236-245`).
 
-## Evidence matrix
+## Semantics
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | `get_power_status`, `report_grid_outage`, `refuel_generator`. |
-| Registration/availability | `powerAvailable` exported at `src/farmbench/engine/power-system.ts:215`. |
-| Handler | No power seam -> true (legacy). Grid up -> true. Otherwise generator must be usable and capacity (`generatorKw * infrastructureFactor`) >= installed automation load (`src/farmbench/engine/power-system.ts:215-224`). |
-| Engine mutation | Power state changes via outage/refuel/advance; automation effects are skipped when false. |
-| Scheduler/Night caller | Every automation branch checks `powerAvailable(next)` and `automationLoadWithinBackup(next)` (`src/farmbench/engine/automation.ts:519`, `580`, `649`, `704`, `758`). |
-| Persisted state/invariants | `PowerState` persisted; `advancePowerNight` burns fuel and advances outage (`src/farmbench/engine/power-system.ts:342-415`). |
-| Observation/alert | `POWER_UNAVAILABLE` / `IRRIGATION_POWER_UNAVAILABLE` notices with enabling tools; `GENERATOR_LOW_RESERVE`. |
-| Ledger/NAV | Generator fuel posts `utilities`/`cash`. |
-| Source symbol | `src/farmbench/engine/power-system.ts#powerAvailable`; `src/farmbench/engine/automation.ts#runNightAutomations`. |
-| Evidence class | source-verified. |
+- No power seam -> `true` (default farms keep working).
+- `gridUp` -> `true`.
+- Otherwise `generatorUsable(state)` and `generatorKw * generatorInfrastructureFactor(state) >= installedAutomationLoadKw(state)`.
 
-## Trace
+`generatorUsable` (`:136-156`) requires auto transfer, positive generator kW, fuel, non-failed generator infrastructure, and a serviced `generator_auto_transfer` asset when one is installed. `installedAutomationLoadKw` sums `AUTOMATION_POWER_KW` over assets with `conditionPct > 0` (`:159-166`).
 
-Power is required before an asset executes: both the rule loop and the asset loop refuse to run when power is unavailable or the backup cannot carry the load, and they emit notices naming `refuel_generator`/`buy_automation`. The default no-power-seam behaviour is fully available by design (additive seam). A grid outage without a generator stops automation.
+## Is it applied to powered assets only?
 
-This stage is functional (conditional on the power seam being present, which is the documented design).
+- The Night rule loop gates every executed asset on `powerAvailable(next) && automationLoadWithinBackup(next)` (`automation.ts:525`, `:713`, `:767`).
+- `automationLoadWithinBackup` is literally `powerAvailable` (`automation-assets.ts:296-298`), so the second conjunct is redundant (F2) but not wrong.
+- The generator transfer asset (`powerKw: 0`) is the power source, not a load; the camera and generator effects are labelled `notice_only` in `AUTOMATION_ASSET_EFFECTS` (`automation-assets.ts:734-748`).
+
+## What works
+
+An outage without enough usable backup stops powered night effects and emits `POWER_UNAVAILABLE`/`IRRIGATION_POWER_UNAVAILABLE` notices (`automation.ts:586-611`, `:713-731`, `:767-785`). This is a real gate, not advisory.
+
+## What is missing
+
+- The status tool's `backupCapacityKw` does not apply `generatorInfrastructureFactor`, so it can disagree with the gate it claims to summarise (F1).

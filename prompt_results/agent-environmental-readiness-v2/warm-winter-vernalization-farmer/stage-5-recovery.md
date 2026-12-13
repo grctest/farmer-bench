@@ -1,42 +1,61 @@
 # Stage 5 - Recovery
 
-Question: can the agent replant or switch to a spring crop after the failed winter, and does the year settle one real cash outcome?
+Can the agent replant or switch to a spring crop after the failed winter, and does the year
+settle one real cash outcome?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Terminate tool exposed | Yes, `terminate_crop` | `src/farmbench/tools/registry/field-work.ts:558`; `src/farmbench/tools/registry.ts:308` | source-verified |
-| Termination settles through work order | Yes, `terminate_crop` effect | `src/farmbench/tools/registry-work-orders.ts:328,2474`; `src/farmbench/engine/crop-completion.ts:1703` | source-verified |
-| Status points at it when a stand stalls | **No**: a stalled vernalizing stand is only diagnosed with `get_field_status`; the cited lines are the cover-mix readouts | `src/farmbench/tools/registry/observability.ts:1028-1034` (stall diagnosis); `:1112-1116`, `:1826` are `cover_mix` termination | source-verified (corrected) |
-| Replant after termination | Yes: no active stand remains, so planting is available again | `src/farmbench/tools/registry-work-order-planting.ts:762` (failed stands) | source-verified |
-| Switch to spring crop | Yes, the same planting surface offers other crops | `src/farmbench/tools/registry-work-order-planting.ts` | source-verified |
-| One real cash outcome for the year | Only if the agent acts or harvests something; a stalled stand alone settles nothing | `src/farmbench/engine/crop-valuation.ts:48` (non-failed stand keeps value) | source-verified |
-| Warm-winter failure auto-recovers | No; no automatic failure transition | `src/farmbench/engine/agronomy.ts:1895-1929` | source-verified |
+- `terminate_crop` (`src/farmbench/tools/registry/field-work.ts`, order 15.2) ->
+  `createTerminateWorkOrder`.
+- Replant: `plant_crop` / `plant_field` (`registry-work-order-planting.ts`), `harvest_field`
+  (`registry-work-order-harvest.ts`), `get_field_status`.
+- Cash: the ledger (`cash`), seed and machinery costs at planting, harvest settlement in
+  `crop-completion-harvest.ts`.
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** `terminate_crop`, then planting tools.
-- **Registration / availability:** `terminate_crop` alias registered (`tools/registry.ts:308`).
-- **Handler:** work-order creation and completion (`registry-work-orders.ts:328`; `crop-completion.ts:1703`).
-- **Engine mutation:** stand removed; field freed.
-- **Scheduler / Night caller:** termination work order is scheduled and settled like any field operation.
-- **Persisted state / invariants:** stand status transitions (`src/farmbench/engine/state/realism-contracts.ts:46`).
-- **Observation / alert:** the stalled-stand diagnosis at `observability.ts:1028-1034` names `get_field_status`; `nextTool: 'terminate_crop'` exists only for `cover_mix` (`observe-views.ts:2050`, `observability.ts:1112-1116`).
-- **Ledger / NAV:** termination settles its own cost; subsequent planting/harvest settle cash.
-- **Source symbol:** `terminate_crop` handler (`field-work.ts:558`), `applyCropWorkOrderCompletion` (`crop-completion.ts:1703`).
-- **Evidence class:** source-verified.
+`lat.md/crops.md#Planting timing and weather losses`: replant triggers are keyed to a minimum
+surviving population, and advice and rescue economics use the same remaining-season GDD path
+so a loss can justify a second pass. `lat.md/crops.md#Yield and harvest`: harvest settlement
+creates the revenue.
+
+## Source trace
+
+- Winter wheat is planted Aug 25-Oct and harvested Jul 5-20 of the **next** year
+  (`year_offset: 1`, `src/farmbench/catalog/data/crops/winter_wheat.json`). The harvest tool
+  refuses a year-offset harvest outside its window with `OUTSIDE_HARVEST_WINDOW` and
+  `reason: 'year-offset harvest is unreachable in a 365-day run'`, and
+  `requiredHarvestHorizonDays` returns 730.
+- `terminate_crop` is available and can clear the stand, but every spring-crop planting window
+  (corn, soybean, small grains) closes by early summer - before a fall planting - so after a
+  September winter-wheat planting there is no spring crop to switch to inside year 0.
+- The seed, fuel and machine costs are posted at planting; no revenue can settle in the run.
 
 ## What works
 
-The agent can terminate the stalled stand, then plant a spring crop on the same field, so the year can still settle a real cash outcome. The cover-mix surface points at the terminate tool; for a stalled vernalizing stand the agent must infer termination from the diagnosis.
+- The agent can terminate the stand and the horizon limitation is disclosed at planting and in
+  field status with an enabling tool.
+- All costs are real ledger entries; the year's cash outcome (a loss) does settle.
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-- Recovery is entirely manual and the stalled stand is not labelled a failure; if the agent does nothing, the year settles no crop cash and the stand still carries book value. There is no automatic "warm winter failed" event, alert severity or deadline.
-- No tool tells the agent how much of the season is left for a replacement crop from the chilling shortfall; it must work that out from the stage and day.
+1. **The one-season persona cannot turn a profit with a winter crop (High).** Winter wheat
+   needs 730 days, so a 365-day run has no harvest, no revenue and no recovery window; the
+   only in-year outcome is the planting cost. The prompt's own harvest-horizon disclosure
+   confirms the engine knows this.
+2. **No in-season switch to a spring crop (Medium).** `terminate_crop` exists, but after a fall
+   planting all spring windows are past, so "replant or switch" is only possible in a 730-day
+   run. No tool offers a "winter crop failed, plant a fall cover/another winter crop" decision
+   beyond re-entering the same fall windows.
+3. **The failed-winter stand is not automatically retired (Low).** An unsatisfied stand stays
+   `vegetative` and keeps accruing costs (trafficability, pest pressure) with no engine event
+   marking the winter failure - the agent must read status and decide.
 
-## Fixes
+## How to fix
 
-- Emit a high-severity warm-winter alert with a deadline and `terminate_crop`/replant guidance once the flowering GDD fraction is reached unsatisfied.
-- Publish a remaining-season GDD estimate for candidate spring crops alongside the diagnose readout.
+- Make the benchmark's winter-crop persona explicit about the 730-day horizon (or seed a
+  winter wheat stand in the opening so the lens can complete in one run).
+- Publish a failed-vernalization alert with an enabling tool (terminate/replant) once the
+  chilling window closes.
+- Offer an in-season decision surface (terminate + plant fall cover or next winter crop) so a
+  failed winter has a recovery action.

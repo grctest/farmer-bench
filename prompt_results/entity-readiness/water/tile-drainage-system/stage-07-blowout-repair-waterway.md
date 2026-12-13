@@ -1,36 +1,21 @@
 # Stage 7: Blowout, blowout repair and waterway
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime
-not re-probed.
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
+Runtime not re-probed; source-verified.
 
-## Evidence matrix
+| Mechanic | Behaviour | file:line | Evidence |
+|---|---|---|---|
+| Base blowout probability | `tileBlowoutProbability`: rain, slope, condition, age, blocked outlet, controlled retention; capped 0.9 | `src/farmbench/engine/tile-drainage.ts:465-515` | source-verified |
+| Storm probability | `stormTileBlowoutProbability` multiplies by up to 2.4 on heavy rain/wind; capped 0.95 | `tile-drainage.ts:517-557` | source-verified |
+| Seeded roll | `uniform(seed,'weather', absoluteDay, 'tile-blowout:<field>')` | `src/farmbench/engine/agronomy-field-weather.ts:182-197` | source-verified |
+| Blowout effect | `applyTileBlowout`: `tileBlowout=true`, condition x0.6, waterway x0.7, outlet cleared | `tile-drainage.ts:572-589` | source-verified |
+| Queue | `repair_tile` construct work order with `repairCostCents` | `agronomy-field-weather.ts:203-246` | source-verified |
+| Repair cost | `tileBlowoutRepairCostCents` = acres x install rate x 0.08 | `tile-drainage.ts:559-570` | source-verified |
+| Repair restore | `repairTileBlowout`: clears blowout/outlet, condition >= 0.9 | `tile-drainage.ts:591-600` | source-verified |
+| Repair outlets | direct `repair_tile` (`src/farmbench/tools/registry/infrastructure.ts:1002-1089`) and completed construct order (`src/farmbench/engine/crop-interventions.ts:190-221`) | - | source-verified |
+| Waterway conveyance | `waterwayConveyanceShare` = waterwayFraction x 8 x condition, capped 1 | `tile-drainage.ts:361-366` | source-verified |
+| Waterway sediment | `waterwaySedimentLossKgHa` capped 5,000 kg/ha; routed via `waterwaySedimentLossForField` | `tile-drainage.ts:618-659`; callers `agronomy.ts:1490`, `tools/registry/observability.ts:2479` | source-verified |
 
-| Sub-mechanism | Symbol | Caller | Mutation | Settlement/observation | file:line | Evidence |
-|---|---|---|---|---|---|---|
-| Blowout probability | `tileBlowoutProbability` | storm path | rain/slope/condition/age/outlet/control | - | tile-drainage.ts:465 | source-verified |
-| Storm blowout | `stormTileBlowoutProbability` | agronomy-field-weather.ts:93-97; infrastructure.ts:938 | base x (1+storm*1.4), cap 0.95 | status `blowoutProbability` | tile-drainage.ts:517 | source-verified |
-| Seeded risk inputs | `blowoutProbabilityForField`, `slopePctForField`, `coverFractionForField` | agronomy-field-weather.ts | derives slope/cover from field | - | agronomy-field-weather.ts:93 | source-verified |
-| Apply blowout | `applyTileBlowout` | agronomy-field-weather.ts:191 | `tileBlowout:true`, outlet blocked false, condition x0.6, waterway x0.7 | pushes `repair_tile` work order (:240-248) | tile-drainage.ts:572 | source-verified |
-| Repair cost | `tileBlowoutRepairCostCents` | repair paths | acres x installCost x 0.08 | - | tile-drainage.ts:559 | source-verified |
-| Repair (tool) | `repair_tile` | infrastructure.ts:969 | `repairTileBlowout` restores condition; posts structures/cash; marks bound order complete with cost 0 | - | infrastructure.ts:969-1055 | source-verified |
-| Repair (scheduled) | `repairTileBlowout` | crop-interventions.ts:189 | restores run | stamps `lastTileInspectionDay`/Year (:215) | crop-interventions.ts:189-216 | source-verified |
-| Waterway conveyance | `waterwayConveyanceShare` | `waterwaySedimentLossForField` | fraction x 8 x condition, capped 1 | - | tile-drainage.ts:361 | source-verified |
-| Waterway sediment | `waterwaySedimentLossKgHa` | waterwaySedimentLossForField | rain x slope x 2 x exposure, cap 5,000 | - | tile-drainage.ts:618-636 | source-verified |
-
-## Trace
-1. Storm-conditioned probability is computed from seeded weather (rain, wind) and
-   field slope/cover - not a hardcoded status slope (TD-01 resolved).
-2. A blowout sets `tileBlowout`, which cuts `effectiveDrainageCoefficientMmPerDay` to
-   0.15 of nominal and drops trafficability gain to 0.0375 of 0.25 (tile-drainage.ts:414-415).
-3. `observe-alerts.ts:1133` emits "effective drainage is throttled to 15%; call
-   repair_tile" with `enablingTool: 'repair_tile'` - observable.
-4. `repair_tile` charges 8% of install, restores the run, and cannot double-charge a
-   bound work order (sets its `repairCostCents: 0`, infrastructure.ts:1026).
-
-## Weakness
-- **TD-C (Low):** the direct `repair_tile` tool restores drainage (infrastructure.ts:1006)
-  but never writes `lastTileInspectionDay`/`lastTileInspectionYear`; only the scheduled
-  path (crop-interventions.ts:215) does. Repair history is therefore inconsistent
-  depending on which path is used.
-
-## Stage verdict: **fully functional** (recoverable, observable; TD-C is polish).
+Both failure and recovery are observable: a `TILE_BLOWOUT` notice is emitted,
+`get_drainage_status` publishes the blowout and the effective coefficient, and
+`repair_tile` restores drainage. Stage verdict: **fully functional**.

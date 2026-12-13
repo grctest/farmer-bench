@@ -2,76 +2,48 @@
 
 ## Fixed evidence setup
 
-- Seed: **42**
-- Ruleset: **current / standard**
-- Opening scenario: **"standard diversified farm"**
-- Horizon: **365 days**
-- Runtime: **not re-probed** (no authorized dispatcher probe, no test harness, no live model, no `lat` CLI).
+- Seed: **42**; ruleset **`realism_v1`** (the only ruleset); opening scenario **`standard`** diversified farm (`buildStartingState`); horizon **365 days** (`yearIndex 0`, days 1–365).
+- Runtime: **not re-probed.** No `bun test`, no full check chain, no model provider, no dispatcher probe, no app run. No runtime success or failure is claimed.
+
+## Evidence classes used
+
+- **source-verified** — read from current `src/` (all matrix rows unless marked otherwise).
+- **committed-artifact** — checked-in tests cited without executing them (`tests/unit/asset-fixes-infrastructure.test.ts`, `tests/unit/final-assets-infrastructure.test.ts`, `lat.md/*`).
+- **runtime-probed** / **historical** — none.
 
 ## What was verified (source-verified)
 
-- `generator` kind, due day 100, bounded invariant state, and registration installing 20 kW/100 L (stage 1).
-- Inspection formula/stream and stamp updates; Night risk roll and `−15` loss (stage 2).
-- Night failure/due notices, `advancePowerNight`, 0.05 L/kW-night burn, exhaustion notice and low-reserve alert (stage 3).
-- `powerAvailable`/`generatorUsable` as real execution gates for automation (stage 4).
-- Repair/construct idempotency and cash safety; repair-then-refuel recovery (stage 5).
-- Generator condition consumed by the power seam (stage 6).
-- Weather damage feeding the same condition book and disabling power below 20 (stage 7).
-- Status/observation/power status and reserve alert (stage 8).
-- NAV asset bucket and the conditional power-continuity bucket (stage 9).
-- Specific non-destructive failures and no condition/cash mint on rejection (stage 10).
-- Persisted durability and invariant validation (stage 11).
+- `generator` is one of 13 `INFRASTRUCTURE_ASSET_KINDS`; due day 100; registration 100,000c; repair 15,000c.
+- Registration posts one ledger pair and calls `installGenerator` (+20 kW, +100 L, autoTransfer true); caller condition/due/repair arguments are ignored and echoed; duplicate ids are rejected without keeping the posting.
+- `assertInfrastructureState` bounds assets (≤100, condition 0–100, due day 1–365, unique ids, real fields, complete dates) and runs from the invariant hub.
+- Inspection and Night use the exact published formulas with the `machinery` stream, apply −15 on failure, stamp the inspection date on a pass, and post specific notices with enabling tools.
+- The physical-to-power bridge exists: `generatorInfrastructureFactor` → `generatorUsable`/`powerAvailable`/`derivePowerAvailabilityFactor`; a failed or ≤20-condition generator disables backup and pauses automation during an outage, and repair restores it.
+- `advancePowerNight` runs at Night at 0.05 L/kW-night (1 L at 20 kW), posts fuel through utilities/cash, ends the outage, and emits `OUTAGE_FUEL_EXHAUSTED`; `GENERATOR_LOW_RESERVE` (2 nights) is surfaced with `refuel_generator`.
+- Storm (cap 40) and flood (cap 15 + 10 runoff) feed the same condition/`failed` book; the storm stamp is keyed by catalog event id (H-02).
+- NAV prices the asset once inside structures from the registration basis, condition and a failed repair-cost write-down, in both bases, with the audit sub-bucket excluded from totals. The power-continuity NAV bucket is an opt-in producer, neutral by default.
+- Observation includes `assets`, `power`, the low-reserve alert, and the asset-watch row; `get_power_status` and `get_infrastructure_status` cover fuel and due dates.
+
+## Defects established
+
+H-01, H-02, M-01, M-02, M-03, L-01, L-02, L-03, L-04, L-05 (see [findings-and-fixes.md](findings-and-fixes.md)).
 
 ## What could not be verified
 
-- Actual dispatcher success for any tool path (no probe).
-- A 365-day run to terminal state, second-cycle repeatability, harness-fault freedom (no run).
-- Economic viability: no fixed-seed generator economics artifact.
-- Grid-outage arrival and fuel-endurance in a live season (source only).
+- Any runtime dispatcher path (register → outage → automation pause → repair), a 365-day run or a second-year run.
+- Generator profitability (automation revenue at risk).
+- Whether committed tests currently pass (not executed).
 
-## Queries used
+## Queries / commands used
 
-- `grep` over `src/farmbench` for: `lowGeneratorReserveAlert`, `refuel_generator`, `generatorBurnForNight`, `installGenerator`, `powerAvailabilityBucketEnabled`, `generatorInfrastructureFactor`, `generatorUsable`, `powerAvailable`, `advancePowerNight`, `infrastructureServiceFactor`, `failedInfrastructureKinds`, `assertInfrastructureState`.
-- Direct reads of `power-system.ts`, `infrastructure-assets.ts`, `infrastructure-service.ts`, `automation.ts`, `automation-assets.ts`, `automation-profiles.ts`, `run-config.ts`, `events.ts`, `observe-views.ts`, `scoring.ts`, `scoring-nav-helpers.ts`, `structure-wear-night.ts`, `housing.ts`, `registry/infrastructure.ts`, `registry-work-orders.ts`.
+`rg` was unavailable; the repository grep tool and `grep` were used over `src/`, `tests/` and `lat.md/`. Patterns:
 
-## Evidence-class summary
+- `generatorInfrastructureFactor|generatorUsable|powerAvailable|advancePowerNight|installGenerator|GENERATOR_REGISTRATION`
+- `lowGeneratorReserveAlert|generator_refuel|refuel_generator|'refuel'|automationLoadWithinBackup`
+- `applyPowerAvailabilityBucket|derivePowerAvailabilityFactor|uptimeConditionAdjustment`
+- `infrastructureKindFactor|infrastructureServiceFactor|advanceInfrastructureNight|applyStructureWeatherDamage|lastStormDamageEventId`
+- `ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND|ASSET_WATCH_AFFECTS_BY_KIND`
+- `pump`/`generator` in `power-system.ts` and `scenario.ts`
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | used only to compare prompt notes, never as current status |
+## Environment limitations
 
-## Enhancement pass
-
-Re-verified all nine findings against current source (no bash, no harness, no lat CLI;
-runtime not re-probed).
-
-- **Re-verified in source:** G-01 (`power-system.ts:98-99,456-500`;
-  `registry/infrastructure.ts:178-185`; `automation-assets.ts:231-237`;
-  `automation-profiles.ts:148-152`; `infrastructure-service.ts:93`), G-02
-  (`infrastructure-service.ts:103-115`), G-03 (`power-system.ts:120-152,215-224`), G-04
-  (`structure-wear-night.ts:24-52`), G-05 (`infrastructure-assets.ts:902-913,3108,3123-3130`),
-  G-06 (`registry/infrastructure.ts:370-415`; `observe-views.ts:1873-1881`), G-07
-  (`power-system.ts:198-211`; `run-config.ts:311-316`), G-08
-  (`infrastructure-assets.ts:122,125`), G-09 (`infrastructure-assets.ts:3134-3146,3163-3225`).
-- **Could not be re-verified:** dispatcher success, 365-day terminal state, second-cycle
-  repeatability, generator economics and live outage/fuel endurance (unchanged; no probe
-  authorized).
-- **Queries used:** Grep for `installGenerator`, `generatorInfrastructureFactor`,
-  `infrastructureOverdueFactor|infrastructureOverdueDays`, `powerAvailabilityBucketEnabled`,
-  `applyPowerAvailabilityBucket`, `infrastructureServiceFactor`; direct reads of
-  `power-system.ts`, `structure-wear-night.ts`, `infrastructure-assets.ts`,
-  `infrastructure-service.ts`, `registry/infrastructure.ts`, `run-config.ts`,
-  `automation-assets.ts`, `automation-profiles.ts`, `observe-views.ts`.
-- **Evidence-class summary:** source-verified 9; committed-artifact 0; runtime-probed 0;
-  historical 0. Dispositions: confirmed 9, corrected 0, invalidated 0, new 0.
-- **Cross-report collision:** G-02 and gate F-03 are the same `infrastructureOverdueDays`
-  defect; fix the shared helper once.
-
-## Caveats on prompt premises
-
-- `get_infrastructure_status` does **not** expose generator fuel (G-06).
-- The prompt's "no producer" note for `availabilityFactor` is stale in one direction: a producer exists but is opt-in (G-07).
-- The prompt's note that the infrastructure projection has no `assets` array is stale (`observe-views.ts:1873`).
+None: every workspace path was readable (no EIO).

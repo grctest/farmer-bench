@@ -1,30 +1,30 @@
-# 61 - flower-bouquet-value-added-farmer
+# Flower-bouquet-value-added farmer audit (prompt 61)
 
-Lens: bouquets and wreaths as value-added finished goods with a published price, bounded shelf life, preserved source grade and spoilage rejection.
+Narrow lens: bouquets and wreaths as value-added finished goods with a published price, bounded shelf life, preserved source grade and spoilage rejection.
 
-## Overall verdict: Partially functional
+Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed* and no observed ledger delta is claimed. Each stage names the probe that would be run, the fixed seed, and the source symbols inspected.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**.
+## Verdict
 
-- **Technical result:** Partially functional. The bouquet/wreath/dried lines exist, the nightly shelf-life write-down runs, the expired-lot sale gate fires on the cash outlets, and caller price/grade keys are echoed as ignored. The source grade is inherited onto the finished lot but is never used to price it at any sale outlet, so the advertised grade-preservation mechanic is cosmetic.
-- **Economic result:** Bouquet cash is reachable through `sell_product` at the engine register price. Because every finished florist grade settles at the same price, a `florist_c` bouquet earns what a `florist_a` bouquet earns; the grade premium is not realized.
+**Works with findings.** The current tree already has the flower-specific wiring the prompt suspected missing: `PROCESSING_LINES` contains `bouquet`, `wreath` and `dried_flowers` with published yields, costs, prices and shelf lives; `process_value_added_batch`, `advanceProcessingNight`, `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate` and the finished-good sale all have live callers; source flower grade is inherited by the output lot; expired lots are written down and refused at sale. The remaining gap is that finished-good outlets skip the shared hold/quarantine/unsound-lot gate.
 
-Fixed evidence: seed 42 (prompt suggests `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was run (not authorized); all claims are source-verified or committed-artifact.
-
-Enhancement pass: re-verified all 6 findings against current source - 5 confirmed, 1 corrected (F61-4 scope), 0 invalidated, 2 new (NEW-01, NEW-02, both Medium). The finished-good `sell_direct` path is worse than originally reported: it is unit-blocked, unpriced at `sellSpotLot`, and capped at booked cost. Verdict unchanged because `sell_product` still settles.
+Severity counts: **0 high, 1 medium, 2 low** (plus 2 informational).
 
 ## Stage documents
 
-- [Stage 1 - Orientation](stage-1-orientation.md)
-- [Stage 2 - Finishing lines](stage-2-finishing-lines.md)
-- [Stage 3 - Grade preservation](stage-3-grade-preservation.md)
-- [Stage 4 - Published price](stage-4-published-price.md)
-- [Stage 5 - Shelf life and spoilage](stage-5-shelf-life-spoilage.md)
-- [Stage 6 - Sale tool](stage-6-sale-tool.md)
-- [Stage 7 - Caller price](stage-7-caller-price.md)
-- [Stage 8 - Settlement and evidence](stage-8-settlement.md)
+| Stage | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Finishing lines | [stage-02-finishing-lines.md](stage-02-finishing-lines.md) |
+| 3 Grade preservation | [stage-03-grade-preservation.md](stage-03-grade-preservation.md) |
+| 4 Published price | [stage-04-published-price.md](stage-04-published-price.md) |
+| 5 Shelf life and spoilage | [stage-05-shelf-life-spoilage.md](stage-05-shelf-life-spoilage.md) |
+| 6 Sale tool | [stage-06-sale-tool.md](stage-06-sale-tool.md) |
+| 7 Caller price | [stage-07-caller-price.md](stage-07-caller-price.md) |
+| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
 
-## Findings and method
+Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+## Grounding
+
+Design docs: `README.md`, `lat.md/marketing-channels.md`, `lat.md/crops.md#Yield and harvest`, `lat.md/compliance-trade.md#Food safety`, `lat.md/catalog-domains.md#Products, markets, and finance`, `lat.md/enterprise-economics.md#Chains and sale paths`, `lat.md/flowers.md`. Source roots: `src/farmbench/engine/value-added-processing.ts`, `engine/market-sale-paths.ts`, `engine/food-safety.ts`, `engine/markets.ts`, `tools/registry/{markets,market-channels,value-added-processing}.ts`, `catalog/data/products/`.

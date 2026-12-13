@@ -1,32 +1,28 @@
 # Stage 4 - Buyer block
 
-`buyerStandingBlock` must refuse a suspended buyer and return an enabling alternative.
-
-## Evidence matrix
-
-| Gate | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | Pass | Sale, processing, co-op and contract tools are provider-visible. | source-verified |
-| Reachable | Pass | A blacklisted band (<15) or persisted blacklist triggers the block. | source-verified |
-| Executed | Pass | `buyerStandingBlock` returns `BUYER_SUSPENDED` with `appeal_contract_default` at `src/farmbench/engine/buyer-standing.ts:148-155`. | source-verified |
-| Effective | Pass | Callers check before quoting or settling: spot `markets-tool-sell-spot.ts:201`, elevator Night `market-system.ts:1436`, contracts `marketing-contracts.ts:1077`, co-op `community.ts:560`, processor `markets.ts:1315`, direct channels `market-channels.ts:436`. | source-verified |
-| Observable/recoverable | Pass | Denial code names the enabling appeal tool; `get_market_standing` exposes the blacklist. | source-verified |
-| Settled/durable | Pass | Blacklist and standing are persisted in `marketSalePaths`; a granted appeal removes the blacklist marker (`market-channels.ts:306-345`). | source-verified |
-| Repeatable/economical | Not re-probed | No runtime probe authorized. | not re-probed |
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard
+diversified farm", horizon 365 days. Runtime not re-probed.
 
 ## Trace
 
-- Public tool/action: every priced outlet's sale action; `appeal_contract_default` is the documented recovery.
-- Registration/availability: `appeal_contract_default` is registered in `market-channels.ts:218`.
-- Handler: `buyerStandingBlock` (`buyer-standing.ts:148`); appeal handler (`market-channels.ts:224`).
-- Engine mutation: blacklist list and `counterpartyStanding` in `marketSalePaths` (`market-channels.ts:306-345`).
-- Scheduler/Night caller: Night limit-order gate (`market-system.ts:1436`).
-- Persisted state/invariants: `extendedSystems.marketSalePaths.blacklistedBuyers`.
-- Observation/alert: `get_market_standing`; alert text at `src/farmbench/engine/observe-alerts.ts:2863`.
-- Ledger/NAV: appeal fee posts to `marketing`/`cash` (`market-channels.ts:285-301`).
-- Source symbol: `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`.
-- Evidence class: source-verified.
+| Link | Symbol | Evidence |
+|---|---|---|
+| Block authority | [[src/farmbench/engine/buyer-standing.ts#buyerStandingBlock]] (`buyer-standing.ts:163-176`) | source-verified |
+| Standing blend | [[src/farmbench/engine/buyer-standing.ts#getBuyerStanding]] (`buyer-standing.ts:104-155`) | source-verified |
+| Callers | `markets-tool-sell-spot.ts:202`, `:323`; `market-system.ts:1435`; `markets.ts:164`, `:1347`; `market-channels.ts:482`; `logistics.ts:1550`; `advanced-systems.ts:717`; `community.ts:564`; `marketing-contracts.ts:1099` | source-verified (11 call sites) |
 
-## Stage verdict
+## Assessment
 
-**Fully functional at source level for the block itself.** The durability of the default behind it is assessed in stage 5. Runtime not re-probed.
+- Exposed/reachable: the block is enforced at every checked sale outlet, using
+  the persisted blacklist (`marketSalePaths.blacklistedBuyers`) or the score
+  band, and returns `BUYER_SUSPENDED`.
+- Observable: the block names an enabling tool - `appeal_contract_default` if
+  the buyer is on the persisted list, otherwise `get_market_standing`.
+- Recoverable: for a listed buyer the appeal path exists and requires real
+  evidence (see stage 5). For a score-band blacklist (score < 15 with no list
+  entry) the code's own doc says there is no appeal path today
+  (`buyer-standing.ts:157-162`); the only recovery would be positive standing
+  events with that buyer, but sales to that buyer are exactly what is blocked.
+  Finding REP-M2 (Medium - remediation gap).
+- Not verified: whether every sale outlet (auction, processor delivery, direct
+  channels) calls the block; 11 call sites were found across the main ones.

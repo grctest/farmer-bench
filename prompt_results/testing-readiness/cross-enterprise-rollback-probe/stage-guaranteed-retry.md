@@ -1,31 +1,34 @@
-# Stage: guaranteed retry
+# Failure point 4 - Guaranteed retry
+
+Objective: a second attempt with a fresh idempotency key either completes once or rejects with a specific code.
 
 ## Evidence matrix
 
-| Axis | Evidence |
-| --- | --- |
-| Tool/schema | `invokeBatch` accepts a fresh `callId` per call; idempotency key is `idempotencyKey(snapshot, name, args, callId)` (`dispatcher.ts:1701-1705`, `1757-1766`). |
-| Registration/availability | Same exported entry point; no special retry tool. |
-| Handler | Retry re-runs the handler from the restored state. |
-| Engine mutation | Restored state is the exact pre-batch object, so the handler sees the same inputs. |
-| Scheduler/Night caller | Deterministic engine + seed means the same call sequence replays identically. |
-| Persisted state/invariants | Store prefix is truncated, watermarks reset, so retry commits against a clean prefix. |
-| Observation/alert | A retry either returns `ok:true` results or a specific rejected code; the failed batch left only `VALIDATION_ERROR` rollback envelopes. |
-| Ledger/NAV | Retry ledger inserts converge because rows are content-addressed. |
-| Source symbol | `src/farmbench/runner/dispatcher.ts#invokeBatch`; `src/farmbench/persistence/snapshot-storage.ts#persistLedgerAndEvents`. |
-| Evidence class | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Failed batch keys dropped | Yes | `idempotency` is restored from the pre-batch map (`src/farmbench/runner/session-snapshot.ts:28, 87, 135`). |
+| Fresh key honored | Yes | `idempotencyKey(snapshot, name, args, callId)` includes call id and round context (`src/farmbench/runner/dispatcher.ts:1721-1726, 1780-1785`). |
+| Round charged once | Yes | `chargeSessionRound` after restore when the failed call was uncached (`:1749-1755`); no double charge on success (`:1762-1767`). |
+| Specific rejection | Yes | Failing call keeps its own code; earlier calls are rewritten to `VALIDATION_ERROR` with `reason: 'ROLLED_BACK'` (`:1793-1813`). |
+| Retry side effects | Partial | State/store restore atomically; `harnessErrors` and retained ledger rows are not undone (F-54-1, F-54-2). |
+| Executed | Not re-probed | Runtime not re-probed. |
 
 ## Trace
 
-1. On rollback, `session.idempotency` is the pre-batch copy, so a fresh-key retry is not
-   short-circuited by a cached failure envelope (`session-snapshot.ts:135`).
-2. The restored `roundsUsed` plus the post-restore charge bounds retries by the phase
-   round budget (`dispatcher.ts:1729-1735`); eventually `ROUND_BUDGET_EXHAUSTED` is the
-   specific rejection.
-3. A retry that succeeds completes each call once; a retry that fails rolls back again
-   with no additional side effects beyond another charged round.
+- On failure: restore, then charge one round.
+- The next batch starts from the restored session; because the failed keys were removed, the call executes again instead of returning a cached rejection.
+- If the retry takes a different path, normalized ledger/event rows from the first attempt can remain; a same-path retry converges through `ON CONFLICT DO NOTHING` plus payload verification (`src/farmbench/persistence/snapshot-storage.ts:164-221`).
 
-## Verdict
+## Observed state changes, rejection codes, score effects
 
-Stage satisfied: retry either completes once or is rejected with a specific code
-(`ROUND_BUDGET_EXHAUSTED` / the underlying tool code), never with duplicated side effects.
+| Path | Observation | Rejection code | Score effect |
+| --- | --- | --- | --- |
+| Retry same call, now valid | Completes once | `OK` | none |
+| Retry same call, still invalid | Rejects with its own code | e.g. `INSUFFICIENT_INVENTORY` | none |
+| Retry with stale cached key | Not possible: keys were restored, not kept | none | none |
+| Retry diverges from first attempt | Orphan ledger rows may remain | none | none directly |
+| Harness fault in first attempt | Remains recorded after retry | none | Failure classification can stay `harness_error` |
+
+## Result
+
+**Guaranteed for state and idempotency; not fully compensating for evidence.** A retry re-executes cleanly with a fresh key, but the attempt's harness evidence can still carry the first failure (F-54-1).

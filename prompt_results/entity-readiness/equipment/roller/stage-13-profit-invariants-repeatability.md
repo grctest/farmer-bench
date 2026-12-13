@@ -1,36 +1,23 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13: Profit, invariants and repeatability
 
-**Stage question:** Does a fixed-seed 365-day run reconcile purchase/lease, diesel, attach/travel hours, maintenance, breakdowns, repair parts, lay-up and resale through receivables and NAV, and does a second season persist condition/hours/service memory with safe guard paths?
+Verdict: **Not verifiable** (source-only audit). Technical support is
+source-verified; economic viability is not established.
 
-**Evidence base:** source-verified wiring; economic reconciliation **not performed**.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | **Not verifiable** | not re-probed |
+Declared replay identity (not executed): seed `farmer-bench-audit-roller`,
+ruleset `standard`, opening scenario `default` (40-acre starting lease), horizon
+365 days.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Night tick runs machinery | `engine/tick.ts:87` | source-verified | true |
-| Ledger single cash mutation | `engine/ledger.ts:147` | source-verified | true |
-| Invariants on post-invoke state | `engine/state/invariants.ts:117` | source-verified | true |
-| NAV includes machinery | `engine/scoring.ts:574` | source-verified | true |
-| Condition/hours/service persist | `engine/state/types.ts` machine fields; `engine/machinery-system.ts` | source-verified | true |
+| Purchase/lease/diesel/attach-travel/maintenance/repair/lay-up/resale post once | `machinery.ts:1267-1285`; scheduler fuel post; `machinery-system.ts:2746-2800`; `machinery-repair.ts:416`; `machinery-system.ts:2530-2545`; auction settle | Balanced per event | source-verified |
+| Receivables and NAV reconcile | `scoreFarmRun` `src/farmbench/engine/scoring.ts:1320`; machinery `814-817` | From persisted state | source-verified |
+| Second-season persistence of condition/hours/service memory | `MachineState` persisted fields (`lastServiceEngineHours`, `odometerKm`, condition) | Fields persist; no second season executed | source-verifiable, not proven |
+| Guard paths fail safely | see stage 12 | Source-verified contracts | source-verified |
+| Entity profitability | none | Not provable from the scripted reference or one seed | not established |
 
-## Trace
+## Technical vs economic
 
-`runTick` -> machinery Night pass -> ledger -> `assertStateInvariants` -> `scoreFarmRun` -> snapshot -> next season.
-
-## Specifics and gaps
-
-- **Economic: not verified.** No run performed; no profitability inferred from the reference scenario or one seed.
-- **Technical:** settlement and persistence seams are wired; no double-post found in source.
+- Technical: the roller is supported end to end in source (buy/lease, attach, capacity, fuel, wear, service, repair, lay-up, crust/firming effect, resale) with the cold-cap gap.
+- Economic: the 6.1 m pass is cheap per acre, but it only pays when the crust/firming window is hit; a mis-timed or wet pass costs yield. Whether owning beats hiring a roller in a fixed-seed season needs the declared run; it was not executed.

@@ -1,75 +1,50 @@
-# Manure stockpile (`stockpile`) entity audit
+# Manure stockpile (`stockpile`) - individual-entity readiness audit
 
-Source-first audit of the `stockpile` manure-storage facility in FarmBench,
-following `prompts/plan-prompt/manure-03-manure-stockpile.md`. No source, test,
-catalog, config or `lat.md` file was modified.
+**Entity:** one `stockpile` manure storage facility (solid stockpile, the cheapest capacity and smallest overflow fine).
+**Prompt:** `prompts/plan-prompt/manure-03-manure-stockpile.md`
+**Repo:** `/workspace/farmer-bench` (TypeScript under `src/farmbench`).
+**Evidence base:** current source, `lat.md/` design docs, committed tests as artifacts. No runtime probe was authorised or performed; runtime behaviour is "not re-probed".
 
-## Fixed evidence setup
-
-- Seed: 42
-- Ruleset: current ruleset in `src/farmbench`
-- Opening scenario: "standard diversified farm" (`configId: 'standard'`)
-- Horizon: 365 days
-- Runtime: **not re-probed**. No harness, `bun test`, model provider or
-  dispatcher probe was run. All claims are source-derived unless labelled
-  otherwise.
+**Persona record (declared, not executed):** seed `stockpile-audit-0`, ruleset `standard`, opening scenario `standard` with a herd, horizon 365 days plus a second season. The agent registers a stockpile, tracks mass, hauls or composts, spreads through the gated application path and verifies costs and penalties. Recorded for reproducibility only.
 
 ## Overall verdict
 
-**Partially functional** (technical support). Original verdict -> enhanced verdict:
-**Partially functional -> Partially functional** (unchanged; no defect found in the
-enhancement pass changes the technical-support level).
+**Partially functional.**
 
-`stockpile` is a real, priced, mass-balanced storage kind: it is the cheapest
-capacity (0.4 ¢/kg) with the smallest overflow fine (8,000 ¢), the Night fill
-path is live, the mass-conservation invariant is enforced, and hauling /
-composting / land return all move real mass and post real ledger entries. The
-full 365-day loop is held back by the shared compost-path defects, an
-unreachable freeboard alert, a decorative `manure_storage` waste duty, a latent
-MMP-filing invariant fault, and the absence of any spreading cost or spreader
-capacity gate.
+A stockpile is a priced, mass-balanced facility (`capacityKg x 0.4c`), filled nightly from the herd pool, fined 8,000c on overflow, and drained through haul/compost/apply; field spreading from stored manure runs the setback and winter gates; and its design capacity feeds the shared AU authority behind MMP and construction review. It is not fully functional because `manage_manure`'s provider schema omits most of the required handler arguments, and ongoing overflow is fined only once per episode.
 
-- Technical result: **partially functional**.
-- Economic result: **not established**. Source arithmetic shows the stockpile is
-  cheap to register relative to pit/lagoon, but no fixed-seed 365-day run was
-  executed, so entity profitability is unproven.
+- **Technical support:** **Partially functional.**
+- **Economic viability:** **Not established.** 0.4c/kg is the cheapest capacity, but nutrient value is not monetised and no seed was run.
 
-## Documents
+## Severity counts
 
-- [stage-01-identity-registration.md](stage-01-identity-registration.md)
-- [stage-02-daily-generation-storage.md](stage-02-daily-generation-storage.md)
-- [stage-03-hauling-composting-land-return.md](stage-03-hauling-composting-land-return.md)
-- [stage-04-compliance-deadlines.md](stage-04-compliance-deadlines.md)
-- [stage-05-application-gates-setbacks.md](stage-05-application-gates-setbacks.md)
-- [stage-06-live-path-vs-advisory.md](stage-06-live-path-vs-advisory.md)
-- [stage-07-observation-alerts.md](stage-07-observation-alerts.md)
-- [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md)
-- [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**Critical 0 / High 1 / Medium 2 / Low 2** (5 findings).
 
-## Finding counts
+## Stage matrix
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 1 |
-| Medium | 6 |
-| Low | 4 |
+| # | Stage | Verdict | Evidence class |
+|---|---|---|---|
+| 1 | Identity and registration | Fully functional | source-verified |
+| 2 | Daily generation and storage dynamics | Fully functional | source-verified |
+| 3 | Hauling, composting and land return | Partially functional | source-verified |
+| 4 | Compliance and deadlines | Fully functional | source-verified |
+| 5 | Application gates and setbacks | Fully functional | source-verified |
+| 6 | Live path versus advisory | Fully functional | source-verified |
+| 7 | Observation and alerts | Fully functional | source-verified |
+| 8 | Failure modes and recovery | Fully functional | source-verified |
+| 9 | Profit, invariants and repeatability | Partially functional | source-verified |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for ids and fixes. The MMP
-filing invariant fault is owned by the management-plan audit (MP-01, Critical);
-here it is recorded as a medium cross-entity risk because registering storage
-capacity usually keeps `animalUnitCapacity` above the threshold.
+## Findings (summary)
 
-## Enhancement pass
+1. **MNP-STK-01 (High)** - `manage_manure` provider schema drops `kind`, `capacityKg`, `kg`, `distanceKm`, `feedstockKg` and `fieldId` through description-based narrowing.
+2. **MNP-STK-02 (Medium)** - overflow fined once per facility episode (mark clears below 90% fill), so a full stockpile is unpriced after the first 8,000c fine.
+3. **MNP-STK-03 (Medium)** - turn labour reported as zero, deferred to cure, and the same hours charged as owner-hour capacity.
+4. **MNP-STK-04 (Low)** - clamped overflow mass carries only the flat fine: no liability, no violation, no enabling tool on the notice.
+5. **MNP-STK-05 (Low)** - the prompt premise that three tables all load `stockpile` is stale; the authorities are separate.
 
-Re-verified against current `src/farmbench` (read/grep/glob only; runtime not
-re-probed). Original findings: 11 -> **9 confirmed, 1 corrected, 0 invalidated,
-0 new**; SP-09 is retained with its provider-schema half unresolved because
-`tools/input-schema-fallbacks.json` is not readable with the audit's read-only
-toolset. Cross-report collisions: SP-05 = WD-04 (waste-duty audit), SP-07 = MP-01
-(management-plan audit), SP-01 shares the `applyFinishedCompost` fix with the
-compost-windrow audit. Details in
-[findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+## Files
+
+- `README.md`
+- `stage-01-identity-and-registration.md` ... `stage-09-profit-invariants-repeatability.md`
+- `findings-and-fixes.md`
+- `verification.md`

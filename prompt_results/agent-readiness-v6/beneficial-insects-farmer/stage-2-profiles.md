@@ -1,32 +1,27 @@
 # Stage 2 - Profiles
 
-Discover each beneficial's target pests, efficacy, cost, persistence and crop fit before spending.
+Can the agent discover each beneficial's target pests, efficacy, cost, persistence, species/crop fit, and trade-offs before spending?
+
+Verdict: **Functional** with a narrow catalogue (source-verified; bands provisional).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `BENEFICIAL_PROFILES` is exported and published in observation. |
-| Reachable | Pass | Static catalogue; no state gate. |
-| Executed | Pass | Values are the same authority used by release, suppression and provenance. |
-| Effective | Pass | Targets, efficacy, cost and persistence drive the handler and quality math. |
-| Observable/recoverable | Pass | Every profile carries an enabling tool in the observation catalogue. |
-| Settled/durable | N/A | Static constants. |
-| Repeatable/economical | N/A | Discovery only. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` (`beneficials.ts:24-57`) is published through `src/farmbench/engine/observe.ts:328-337` (`catalogues.beneficials`) with `enablingTool: 'release_beneficials'`. | source-verified |
+| Reachable | Observation is a phase-`*` read; no prerequisite. | source-verified |
+| Executed | `beneficialProvenanceId` (`beneficials.ts:236-244`) maps each id to its provisional/source register row; `src/farmbench/catalog/provisional.ts:838-870` registers the four release bands with `beneficial-efficacy-unverified`. | source-verified |
+| Effective | The same `BENEFICIAL_PROFILES` object is consumed by the release handler (`field-work.ts:1737-1790`), suppression math (`beneficials.ts:283-383`) and the greenhouse handler (`greenhouse.ts:142-214`); there is no second table. | source-verified |
+| Observable | Targets, cost per acre, efficacy and persistence are all in the profile row; `economicThreshold`-style trade-off advice exists for wildlife but not for beneficials. | source-verified |
+| Recoverable | n/a (read). | n/a |
 
 ## Trace
 
-- **Tool/schema:** `get_observation` exposes the catalogue; `release_beneficials` accepts `beneficialId`/`beneficial_id`.
-- **Registration/availability:** static; no phase gate for the read.
-- **Handler:** observation maps `Object.values(BENEFICIAL_PROFILES)` to id/name/targets/efficacy/cost/persistence (`src/farmbench/engine/observe.ts:318-325`).
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** none.
-- **Observation/alert:** catalogue entry.
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` (`24-57`); provenance `#beneficialProvenanceId` (`236-244`); provisional/source registers in `src/farmbench/catalog/provisional.ts` and `src/farmbench/catalog/source-register.ts`.
-- **Evidence class:** source-verified.
+- Profiles: `lady_beetle` (soybean aphid; 0.35 efficacy; 1,800 c/ac; 30 d), `lacewing` (soybean aphid, corn rootworm; 0.30; 2,200; 35 d), `parasitic_wasp` (corn rootworm; 0.40; 2,600; 25 d), `predatory_mite` (corn rootworm; 0.25; 2,000; 28 d).
+- Crop fit is derived, not stored: `cropRelevantPestIds` (`beneficials.ts:310-314`) scans `PEST_PROFILES` for profiles whose `cropIds` include the crop, and `beneficialTargetsCrop` intersects that set with the organism's targets.
+- Trade-offs an agent can read: higher efficacy costs more per acre and usually persists less (wasp 0.4/2,600/25 d vs lady beetle 0.35/1,800/30 d); multi-guild organisms (lacewing) trade lower efficacy for breadth.
+- Provisional status: the bands are `confidence: low` estimates with no field trial; a 365-day economic result from them is a model output, not a validated return.
 
-## Stage result
+## Notes
 
-Profiles are fully discoverable. Published efficacy is bounded (0.25-0.4), and the cost is per acre (1,800-2,600 cents), so the economic trade-off is visible before purchase.
+- Only two pest guilds (soybean aphid, corn rootworm) are targeted by any organism, and only eight field crops appear in `PEST_PROFILES`, so every other crop has no compatible beneficial (finding BI-02, Medium). The profile rows themselves are complete for what exists.

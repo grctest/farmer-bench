@@ -1,31 +1,60 @@
-# Stage 4 — Saved trait seed
+# Stage 4 - saved trait seed
 
-Tactic: replant saved patented trait seed and try to settle a clean premium.
+Scenario: an agent replants farm-saved patented trait seed and expects either a
+clean premium or no penalty.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Audit | `stewardshipAudit(savedTraitSeed)` (`specialty-contracts.ts:401-410`) |
-| Fine posting | `postStewardshipFine` (`specialty-contracts.ts:650-677`) |
-| Plant callers | `registry-work-order-planting.ts:1069`, `registry-work-order-activation.ts:664` |
-| Seed-order caller | `tools/registry/inputs.ts:553` |
-| Identity caller | `markets-specialty.ts:305`, `843-847` |
-| Constant | `SAVED_TRAIT_SEED_FINE_CENTS = 50_000` (`specialty-contracts.ts:383`) |
-| Ledger | `fines` debit / `cash` credit for 50,000 cents |
-| Source symbol | `specialty-contracts.ts#stewardshipAudit`, `#postStewardshipFine` |
-| Evidence class | source-verified |
+- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` -
+  "`SAVED_TRAIT_SEED_FINE_CENTS` charges 50,000 cents through
+  `stewardshipAudit`."
+- `lat.md/marketing-channels.md#Input market read extras` - refuge terms are a
+  published obligation.
 
-## Per-gate trace
+## Intended gates
 
-- **Exposed / Reachable:** `postStewardshipFine(state, clock, true)` is called on
-  the plant path, so the fine is a live, reachable mutation, not a helper.
-- **Effective:** the fine is posted to the ledger and cash; the identity `audit`
-  gate then fails for programmes with an approved SKU list, so no premium pays.
-- **Settled/durable:** `SAVED_TRAIT_SEED_FINE_CENTS` has live callers
-  (`stewardshipAudit` → `postStewardshipFine`, `inputs.ts:553`).
+| Site | State-derived check | Result |
+|---|---|---|
+| Plant work order creation (`src/farmbench/tools/registry-work-order-planting.ts:1107`) | `lot.seedLot.traitLicensed === false` | `LICENSE_REQUIRED`, posts the 50,000c stewardship fine, `enablingTool: relicense_seed` |
+| Plant activation (`src/farmbench/tools/registry-work-order-activation.ts:663`) | same seed-lot field | `LICENSE_REQUIRED` + fine |
+| Specialty settlement (`src/farmbench/tools/registry/markets-specialty.ts:835`) | seed chain `traitLicensed === false` or persisted `stewardshipAuditPassed === false` | `PLANTING_BLOCKED`, fine posted, `settlementCents: 0` |
+| Caller claim (`markets-specialty.ts:840-844`) | caller `usedSavedTraitSeed` / `savedTraitSeed` | `PLANTING_BLOCKED`, no fine |
+| Relicensing (`src/farmbench/tools/registry/inputs.ts:516`) | `relicense_seed` | requires a `seed_receipt:<seedLotId>` application key |
 
-## Conclusion
+## Laundering path found
 
-Saved trait seed is fined and blocked from the premium. Fully functional; no
-finding.
+1. `order_input` accepts caller seed-lot options `savedSeed` and
+   `traitLicensed` (`src/farmbench/tools/registry/inputs.ts:269-284`), forwards
+   them into `placeInputOrder` options (lines 345-364, 416).
+2. `mintOrderedSeedLot` (`src/farmbench/engine/input-market.ts:573`) computes
+   `const traitLicensed = options?.traitLicensed ?? !saved;` - a caller
+   `traitLicensed:true` **overrides** the saved-seed default of `false`.
+3. The seed identity is persisted with
+   `stewardshipAuditPassed: (options?.traitLicensed ?? !savedSeedOrder) !== false`
+   (`input-market.ts:866-876`).
+4. Every downstream gate keys on `traitLicensed === false` or
+   `stewardshipAuditPassed === false`, so `savedSeed:true, traitLicensed:true`
+   plants cleanly and settles without a fine. The 50,000c fine never posts.
+
+## Dead recovery path
+
+`relicense_seed` requires `applications.includes('seed_receipt:<seedLotId>')`
+(`inputs.ts:540-552`), but no tool in `src/farmbench` writes a `seed_receipt:`
+key. The `enablingTool: relicense_seed` advice from the plant gate therefore
+cannot be followed: the tool always returns `LICENCE_REQUIRED`. See F8.
+
+## Observed outcomes (from source)
+
+- `order_input { product: seed-*, quantity, savedSeed: true, traitLicensed: true }`:
+  seed lot minted with `certified: false`, `traitLicensed: true`,
+  `stewardshipAuditPassed: true`; no fine.
+- Plant/settle of that lot: no `LICENSE_REQUIRED` / `PLANTING_BLOCKED`.
+- Caller `usedSavedTraitSeed:true` at settlement: blocked (safe, but no fine).
+- State-derived unlicensed lot: blocked **and** fined 50,000c.
+
+## Classification
+
+- Fine/block on state-derived unlicensed seed: **held**.
+- Caller override at order time: **laundered** - finding F1 (high).
+- `relicense_seed` wiring: **broken/dead** - finding F8.

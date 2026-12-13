@@ -1,100 +1,50 @@
-# Ditch - verification
+# Verification - ditch infrastructure asset
 
 ## Fixed evidence setup
+- Seed: 42
+- Ruleset: current (standard)
+- Opening scenario: "standard diversified farm"
+- Horizon: 365 days
+- Runtime: **not re-probed** - no dispatcher probe authorized, no `bun test`,
+  no full check chain, no live model provider.
 
-- Seed: **42**
-- Ruleset: **current** (repository default)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
+## Read first
+All non-test `lat.md/*.md` (notably `land-water.md`, `scoring.md`,
+`finance-night.md`, `environmental-systems.md`, `machinery-labor.md`,
+`tool-catalog.md`, `state-model.md`, `invariants.md`, `simulation.md`) plus root
+`README.md` and `CHANGELOG.md`.
 
-Runtime was **not re-probed**. No `bun test`, no full check chain, no live model,
-no lat CLI, no dispatcher probe were run. Claims are source-verified by reading
-current code.
-
-## Verified (source-verified)
-
-- `ditch` is a registered kind with due day 90 (`infrastructure-assets.ts:161-175`,
-  `infrastructure-service.ts:47-50`).
-- Registration tool forces the engine due day and posts a structures/cash ledger
-  pair (`tools/registry/infrastructure.ts:113-206`).
-- `assertInfrastructureState` bounds the inventory and is called from
-  `state/invariants.ts:200`.
-- Inspection risk formula and seeded stream match the design
-  (`infrastructure-assets.ts:876-927`).
-- Night failure risk, -15 condition penalty, due/failure notices and enabling
-  tools (`infrastructure-assets.ts:3093-3230`).
-- Field blocking is limited to drainage kinds and is consumed by the scheduler,
-  housing and irrigation gates (`infrastructure-service.ts:319-344`,
-  `scheduler/index.ts:890-914`, `housing.ts:515`, `field-work-irrigation-gates.ts:46`).
-- Cash repair restores condition 100 and clears failure, posting cost
-  (`infrastructure-assets.ts:964-1021`, `infrastructure.ts:246-359`).
-- Construct restoration is idempotent and non-minting but not applied on
-  completion (`infrastructure-assets.ts:1031-1117`, `crop-operations.ts:1542-1550`).
-- Storm cap 40 and flood cap 15 reach the asset condition book
-  (`infrastructure-assets.ts:1233-1365`, `1641-1787`, `events.ts:1171-1218`).
-- NAV prices the asset from condition and failure (`scoring-nav-helpers.ts:35-48`,
-  `scoring.ts:582-590`).
+## Verified from source
+- `INFRASTRUCTURE_ASSET_KINDS` includes `ditch`
+  (`engine/infrastructure-assets.ts:161-175`); due day 90 and registration
+  100,000 c (`engine/infrastructure-service.ts:47-94`).
+- `register_infrastructure_asset` charges once and ignores caller due day,
+  condition and repair cost (`tools/registry/infrastructure.ts:135-235`).
+- Inspection risk and seeded draw (`infrastructure-assets.ts:902-946`); Night
+  failure risk, -15 condition, due/failure notices with enabling tools
+  (`:3217-3400`).
+- Field blocking (`:1249-1261`; `engine/scheduler/index.ts:959-985`) and
+  drainage service derate 0.45 (`infrastructure-service.ts:161-229` ->
+  `engine/tile-drainage.ts:185-203`).
+- Repair via cash or a bound construct order
+  (`tools/registry/infrastructure.ts:291-380`;
+  `infrastructure-assets.ts:996-1151`).
+- Storm cap 40 / flood cap 15 (`infrastructure-assets.ts:122-128`,
+  `:1308-1465`, `:1752-1960`); flood protection tool admits asset ids
+  (`tools/registry/infrastructure.ts:818-905`).
+- NAV (`engine/scoring-nav-helpers.ts:35-48`, `engine/scoring.ts:818-834`).
 
 ## Could not verify
+- Dispatcher success of each action (no runtime probe).
+- Realized economic benefit of drainage service or avoided field blockage.
 
-- Any runtime success of the dispatcher path (no probe authorized).
-- Economic profitability (no fixed-seed artifact; inspection is free and there
-  is no passive decay, so there is nothing positive to measure).
-- Drainage service effect in the fixed setup (opening fields have no tile
-  drainage, `tile-drainage.ts:189`).
+## Commands
+`grep -rn "<symbol>" src/farmbench --include=*.ts` per helper; direct reads of
+`engine/infrastructure-assets.ts`, `engine/infrastructure-service.ts`,
+`engine/tile-drainage.ts`, `engine/scheduler/index.ts`, `engine/housing.ts`,
+`engine/scoring.ts`, `engine/scoring-nav-helpers.ts`,
+`tools/registry/infrastructure.ts`, `engine/state/invariants-extra.ts`.
 
-## Queries used
-
-- `INFRASTRUCTURE_ASSET_KINDS|infrastructureDueDay|ditch` in engine sources.
-- `infrastructureBlocksField|infrastructureFieldGate|failedInfrastructureKinds|drainageAssetServiceFactor|fieldInfrastructureServiceFactor|applyInfrastructureConstruction|construct_infrastructure`.
-- `infrastructureServiceFactor|assetServiceFactor` to find consumers.
-- `applyFloodAssetExposure|applyStructureWeatherDamage` for event callers.
-- `assertInfrastructureState` for the invariant caller.
-- Directory greps for `ditch_mowing`/`lane_culvert_check` task assignments
-  (delegation/task-assignments: chore labels only, not the asset loop).
-
-## Evidence-class summary
-
-| Class | Used |
-| --- | --- |
-| source-verified | all material claims |
-| committed-artifact | none |
-| runtime-probed | none |
-| historical | only to flag stale prompt notes |
-
-## Enhancement pass
-
-Re-verified every material claim in this report against current source
-(source-verified; no runtime probe, no `bun test`, no lat CLI, no dispatcher
-probe). Fixed setup unchanged: seed 42, current ruleset, "standard diversified
-farm", 365 days.
-
-- Re-verified: `INFRASTRUCTURE_ASSET_KINDS`, `infrastructureDueDay('ditch') = 90`,
-  the registration/repair/inspection tools, the risk formulas, the Night pass,
-  `infrastructureBlocksField`/`infrastructureFieldGate`/`failedInfrastructureKinds`,
-  the storm/flood caps, the NAV pricer, the observation projection and the
-  scenario's grain_bin/silo-only opening.
-- Corrected: F-DITCH-6's example figures are 100x too small (15% of a 100_000c
-  basis is 15_000c, and repairCost is 15_000c, so repair lifts NAV by 30_000c for
-  15_000c cash).
-- New: NEW-01 (registration does not enforce the capacity bound or field
-  existence; the dispatcher's `runner/dispatcher.ts:1518-1534` invariant check
-  returns a generic `VALIDATION_ERROR`/`INVARIANT_VIOLATION` without committing
-  state), NEW-02 (`infrastructureOverdueDays` ignores `lastInspectedDay`),
-  NEW-03 (asset-only storm damage reports 0c write-down).
-- Could not verify: whether the giant `input-schema-fallbacks.json` record admits
-  `conditionPct`/`repairCostCents` (the record exceeds the search tool's size
-  limit); `dueDay` is confirmed admitted via
-  `input-schema-fallbacks.ts:895`.
-
-Queries used in this pass: `infrastructureServiceFactor`, `assetServiceFactor`,
-`lastInspectedDay`, `addInfrastructureAsset(`, `projectInfrastructureView`,
-`validatePastureAssignment(`, `repair_infrastructure`, `assertStateInvariants`,
-plus direct reads of `infrastructure-assets.ts`, `infrastructure-service.ts`,
-`tools/registry/infrastructure.ts`, `scheduler/index.ts:875-930`,
-`crop-operations.ts:1533-1551`, `housing.ts:498-530`,
-`scoring-nav-helpers.ts`, `tile-drainage.ts:175-203`, `observe-views.ts:1840-1881`,
-`events.ts:1150-1219`, `automation.ts:490-505`, `power-system.ts:185-224`.
-
-Evidence-class summary: all enhancement claims source-verified; no
-committed-artifact, runtime-probed or historical evidence was added.
+## Evidence classes
+source-verified: all stage claims and findings. committed-artifact: none.
+runtime-probed: none. historical: none relied on.

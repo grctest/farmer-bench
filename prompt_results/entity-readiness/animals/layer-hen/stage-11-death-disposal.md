@@ -1,33 +1,43 @@
 # Stage 11 - Death, disposal and disease failure
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Entity:** `layer`. **Scenario:** 60 hens, seed `farmer-seed-11`, `realism_v1`, 365 days (chosen, not simulated). Source-verified.
+
+**Stage verdict: Fully functional.** Mortality settles head and book value through one path, HPAI depopulation removes the herd and pays indemnity from source truth once, control-zone sale blocks exist, and invariants reject invalid poultry state.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Baseline mortality | `SPECIES_LIFECYCLE_BASELINES.layer.dailyMortalityRate = 0.0002`, applied by `settleMortality` (`src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`) | source-verified |
-| Head removal | Tick updates `head` and records a death movement; individual animals get dead state | source-verified |
-| Depopulation | `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` removes the herd and computes indemnity from removed value | source-verified |
-| Deadstock sale | `DEADSTOCK_REJECTION_CODE` -> `DEADSTOCK_NOT_SALEABLE`, shared by `manage_livestock sell` and `animalCareEntries` (`src/farmbench/tools/registry/animal-care.ts#animalCareEntries`) | source-verified |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` delegates livestock rules to `invariants-livestock.ts` and manure rules to `manure-invariants.ts`; `herd.housingId` is validated to name a housing entry | source-verified |
+| Exposed | PASS | Depopulate action, disposal via `remove_manure`/deadstock path; `assertStateInvariants` runs at the run boundary.
+| Reachable | PASS | Requires a reportable standstill for depopulation; ordinary mortality needs no action.
+| Executed | PASS | `settleMortality` removes integer head with debt; `removeHeadAndValue` for depopulation; `depopulateFollowup` posts indemnity.
+| Effective | PASS | Dead head leaves herd and saleable output; depopulated herd is removed; control zone blocks movement/sale.
+| Observable | PASS | `DEPOPULATION_ORDER` notice, death movements, deadstock sale refusal.
+| Settled / durable | PASS | Mortality write-off and indemnity post once; herd state persists.
+| Repeatable | PASS | Further deaths and a second depopulation call on another herd work.
 
 ## Trace
 
-Disease/heat/predation -> extra loss rate -> `settleMortality` -> head decrement + death movement -> batch `birdCount` unchanged -> `layerProductionFactor` clamps `layingHead` to live `herd.head`. Depopulation -> herd removed -> indemnity ledger entry once.
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Background mortality | engine | every herd | `settleMortality` | integer head loss + debt from daily loss, disease, thermal, overstock, predation | `advanceHerdForTick` | `head`, `tickMortalityDebt`, death movement | death rows | write-off | `livestock-tick-helpers.ts#settleMortality` | source-verified |
+| HPAI order | `report_disease` | livestock owned | `reportDiseaseFollowup` -> `orderStandstill` | quarantine, 6.2-mile control zone | n/a | `herd.disease.controlZoneMiles` | standstill status | none | `livestock-reportable.ts#orderStandstill` | source-verified |
+| Depopulate | `depopulate {head or all, reason}` | reportable standstill | `depopulateFollowup` | `removeHeadAndValue`, ledger write-off + indemnity | n/a | herd removed/reduced; deadstock none | notice | cash/gov_payments at `DEPOPULATION_INDEMNITY_RATE` | `registry-livestock-followups.ts#depopulateFollowup` | source-verified |
+| Control zone | sale/movement gates | any herd inside radius | `insideControlZone` | refuses movement/sale | n/a | reads persisted radius | gate code | none | `livestock-reportable.ts#insideControlZone` | source-verified |
+| Invariants | run boundary | always | `assertStateInvariants` -> `assertLivestock` + `assertPoultryState` | throws on invalid batches, negative molt, duplicate ids, missing broiler age | n/a | whole state | harness error | n/a | `state/invariants-livestock.ts#assertPoultryState` | source-verified |
 
-## Findings
+## Findings in this stage
 
-### LH-F10 - Batch bird counts are not reconciled with herd head (Medium)
+None specific. (Natural HPAI does not auto-order the catastrophe; see L-F04 in Stage 5.)
 
-`settleMortality` reduces `herd.head`, but `poultryCycle.batches[*].birdCount` is only changed by placement and (for seeds) registration. `layerProductionFactor` defensively computes `layingHead = min(herd.head, totalBirds)`, so no extra eggs are minted, but the batch rows keep stale bird counts: shell-quality weighting (`eggLotGrade` and `eggShellQualityMultiplier` average over batch `birdCount`) reads the stale cohort. No invariant compares the sum of batch `birdCount` with `herd.head`.
+## Positive evidence
 
-- Fix: decrement batch `birdCount` proportionally on mortality in the herd tick (or in a Night reconciler in `poultry.ts`), and add a poultry invariant asserting `sum(batch.birdCount where phase in rearing/laying) <= herd.head`.
-- Positive regression: set 100 hens with a 100-bird batch, force 10% mortality -> batch birdCount drops to 90 and shell weighting uses 90.
-- Negative regression: hatchery placement still raises both head and birdCount exactly once.
+- Indemnity is `round(valueRemovedCents * DEPOPULATION_INDEMNITY_RATE)`, with `indemnityRate` echoed as an ignored argument; a caller cannot set it.
+- A movement-evasion marker forfeits the indemnity (`movementEvasionFromHerd`), so the unreported-movement escape is priced rather than free.
+- `depopulate` refuses a missing head count instead of defaulting to all head; `all: true` is the explicit spelling.
+- A dead or depopulated hen cannot remain in inventory: head is removed in the same operation and the herd record is dropped at zero head.
 
-Enhancement-pass correction (source-verified): a poultry invariant does exist - `validatePoultryCycle` at `src/farmbench/engine/state/invariants-livestock.ts:249-294` - but it checks bounds, unique ids, phase/kind validity, photoperiod and the broiler age stamp, not `birdCount` against `herd.head`. The stale count is read by `src/farmbench/tools/livestock/registry-livestock.ts:1135-1147` and `registry-livestock-sales.ts:229-249`; `poultryFlockObservation` and molt eligibility select batches by phase, not by count, so the earlier claim that they read the stale cohort was wrong. Improved fix: `withUpdatedBatchCounts` (`src/farmbench/engine/livestock-value.ts:90-134`) already apportions batch counts on every `removeHeadAndValue`; `updateLivestock` calls that helper only to read `valueCents` and discards the returned herd (`src/farmbench/engine/livestock.ts:334-338`). Propagate the returned herd's `poultryCycle`, then extend `validatePoultryCycle` with the head reconciliation.
+## Negative evidence / gaps
 
-### LH-F08b (repeat)
-
-Natural HPAI does not itself order a standstill/depopulation (see stage 5). Scope corrected there: the natural disease state already blocks sale and already permits depopulation; the missing piece is the explicit order that stamps the control zone.
+- `insideControlZone` requires a caller-supplied `distanceMiles`; the engine does not derive premises distance, so the zone is only enforced where a caller/mainline passes a distance.
+- Disposal of routine dead stock is a paid task; compounding is opt-in via `enableDisposalCompounding` (off by default), but the always-on charge toward the cap remains.

@@ -1,26 +1,54 @@
 # Stage 9 - Profit, invariants and repeatability
 
-## Evidence matrix
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
-| Item | Detail | Source | Evidence |
-|---|---|---|---|
-| Revenue posting | delivered lots -> cash/receivables | `marketing-contracts.ts:1160-1320` | source-verified |
-| Receivable collection | deferred payment posts cash once | `marketing-contracts.ts:834-893` | source-verified |
-| Contract invariant | payment day validity and ordering | `engine/state/invariants.ts:1649-1661` | source-verified |
-| Ledger balance | `postLedgerEntry` | `engine/ledger.ts` | source-verified |
-| NAV | contracts valued through market/scoring readers | `engine/scoring.ts:1647` (`computeDetailedNav`) | source-verified |
-| Year boundary | absolute delivery/payment year indices | `marketing-contracts.ts:492-518` | source-verified |
-| Second year | contract persists until settled; no reset found | `marketing-contracts.ts:1063-1070` | source-verified |
-| 365-day run | not executed | - | not re-probed |
+## No executed run
 
-## Trace
+No fixed-seed 365-day year was run (source-only rules). The persona is recorded as **not
+executed**; no committed forward-specific artifact exists to reconcile against.
 
-Each contract settles once: the due filter requires `status === 'open'`, and settlement writes a new status. Receivables are credited exactly when paid. Absolute year indices preserve contracts across the year boundary, and the invariant validates payment day 1..365 and payment not before delivery.
+## Invariants
+
+- Every posting (delivery revenue, deferred receivable, shortfall buyback, fee, haircut)
+  goes through `postLedgerEntry`, which rejects unbalanced entries; the branches reconcile
+  (stage 3).
+- `finance.cashCents` is re-derived from the ledger after each posting.
+- `assertMarket` validates contract shape: unique ids, positive quantity/price, bounded
+  dates, status-specific fields (`open` has zero delivery/settlement; `pending_payment` is
+  deferred-pay and fully delivered with a positive receivable; `settled` is fully delivered
+  with a settlement; `defaulted` has a shortfall and a settlement; excused statuses are
+  handled), and gross - shrink = delivered within 1e-8.
+- Deferred-pay receivable is a `receivables` ledger asset included in `computeNav` at par.
+- The buyer-default branch writes `receivableCents: 0` and a settled status, so it cannot
+  pay twice - if it were reachable.
+- Year boundary: delivery/payment year indices are explicit; the deadline wall uses absolute
+  ordinals.
+
+## Repeatability
+
+- A second contract cycle is possible: contracts are retained and new ids keep growing.
+- Guard paths fail safely (stage 8).
+- A terminal state is reachable in principle; no harness fault was found on the static path.
 
 ## Economics
 
-Not established. No seed-42 run. Contract margin depends on delivery price, shortfall penalties and buyer defaults; a scripted single seed cannot establish entity profitability.
+- Technical support: partially supported.
+- Economic viability: **not established**. The forward premium (+4.5% over spot) and the
+  0.8 fallback for uncontracted discounted crops give a structural incentive to contract,
+  but shortfall buyback, fees and standing effects can reverse it; no run or reference
+  artifact proves a positive expected result, and one seed would not establish it.
 
-## Stage verdict
+## Evidence matrix
 
-**Partially functional / not verifiable economically.** Durability and single posting are source-supported; repeatability and profit are not re-probed.
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Balanced postings | `#postLedgerEntry`; settlement branches | source-verified |
+| Contract invariants exist | `invariants.ts#assertMarket` | source-verified |
+| Receivable in NAV | `scoring.ts` `receivables` bucket | source-verified |
+| No forward economics artifact | absence in `docs/reference` | source-verified (absence) |
+
+## Verdict
+
+Partially functional: settlement and NAV reconciliation are durable, repeatability is open,
+but the dead buyer-default branch and mispriced roll limit the instrument. Economics not
+established.

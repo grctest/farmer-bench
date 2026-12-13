@@ -1,39 +1,39 @@
-# Stage 8 — Failure modes and recovery
+# Stage 8 - Failure modes and recovery
 
-## Stage question
+**Verdict: Fully functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Are the named failures specific, non-destructive and recoverable without minting cash: no meter, caller-supplied kWh, duplicate settlement, caller-supplied price, grid outage, lien-blocked payout, missing enabling tool?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | All codes registered in `tool-codes.ts`. |
-| Reachable | Pass | source-verified | Each guard is on the real path. |
-| Executed | Pass | source-verified | Returns before mutation. |
-| Effective | Pass | source-verified | No cash/meter change on rejection. |
-| Observable | Pass | source-verified | Specific codes and enabling tools. |
-| Settled & durable | Pass | source-verified | State unchanged. |
-| Repeatable | Pass | source-verified | Retry gives the same result. |
+Are no-meter, caller kWh, duplicate settlement, caller price, grid outage, lien-blocked payout and missing enabling tool each rejected specifically, non-destructively and recoverably?
 
 ## Evidence matrix
 
-| Failure | Location | Code / recovery | Evidence class | Verdict |
-|---|---|---|---|---|
-| No meter | `settlePowerExport` 656-665 | `NO_POWER_EXPORT`, `settle_energy_contracts` | source-verified | Specific. |
-| Caller kWh | handler 107-109 | echoed `ignoredArgs` | source-verified | Ignored. |
-| Duplicate | 635-655 | `ALREADY_SETTLED` or `NO_POWER_EXPORT` | source-verified | Pays nothing. |
-| Caller price | 107-109 | echoed `ignoredArgs` | source-verified | Ignored. |
-| Grid outage | 624-634 | `GRID_DOWN` → `PRECONDITION_FAILED`, `get_power_status` | source-verified | **Partial:** bypassed with a usable generator (PE-01). |
-| Lien-blocked | `diversification.ts` 83-96, 119-125 | `SALE_REQUIRES_LIEN_RELEASE`, `release_lien` | source-verified | Specific; fires even with no balance (PE-04). |
-| Missing enabling tool | registry lookup | all advertised names resolve (`release_lien`, `settle_energy_contracts`, `get_power_status` exist) | source-verified | No dead reference. |
+| Failure | Code and data | Destructive? | Recovery |
+|---|---|---|---|
+| No meter / empty balance | `NO_POWER_EXPORT` (canonical) with `enablingTool: settle_energy_contracts`, `exportMeterKwh: 0`; alias `NOTHING_TO_SETTLE` (`power-system.ts:695-704`; `diversification.ts:136-138`) | No | Settle an energy contract first |
+| Caller-supplied kWh | No authoritative kWh key; `exportKwh` echoed in `ignoredArgs` (`diversification.ts:106-108`) | No | none |
+| Duplicate settlement | `ALREADY_SETTLED` with last/current sequence (`power-system.ts:675-694`) | No | none |
+| Caller-supplied price | `priceCents`/`tariffCentsPerKwh` echoed in `ignoredArgs` | No | none |
+| Grid outage | `GRID_DOWN` -> `PRECONDITION_FAILED`, `enablingTool: get_power_status`, meter and cash intact (`:661-671`) | No | Wait for grid or read status |
+| Lien-blocked payout | `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool: release_lien` (`diversification.ts:82-95`) | No | Release the lien |
+| Missing enabling tool | The empty-meter refusal names `settle_energy_contracts` | No | Follow the tool |
 
 ## Trace
 
-Dispatcher → `findTool` → phase → available filter → arg validation → handler → lien check → engine guards → rejection envelope with original state → `toolStatusForCode` → failure counter/lock.
+1. Order in the handler: lien -> engine grid gate -> once-key gate -> empty-meter gate -> posting. No path mutates state before a successful posting.
+2. Every code is a registered tool/domain code, so none is classified as a harness error.
+3. Recovery is a named tool or waiting.
 
-## Source-verified specifics and gaps
+## What holds
 
-- Rejections are specific and non-destructive (source-verified).
-- PE-01 is the only case where an intended failure is not enforced.
-- PE-04: the lien rejection is returned before the balance check, so an agent with a pledged site and no meter is told to release a lien instead of being told there is nothing to settle.
+- All refusals are specific and non-destructive; no cash is minted.
+- The duplicate guard is ledger-based.
+
+## Gaps
+
+- The canonical empty-meter code and its alias differ (EN-PE-04) - a cosmetic inconsistency, not a recovery failure.
+
+## Finding links
+
+EN-PE-04 (Low).

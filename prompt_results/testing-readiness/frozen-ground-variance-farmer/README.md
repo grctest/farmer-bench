@@ -1,30 +1,45 @@
-# Frozen-ground-variance farmer
+# Frozen-ground-variance farmer - testing-readiness audit
 
-Index for the attestation test of winter manure spreading and the self-asserted DNR variance.
+Source-only audit of the manure winter-spread variance, setback and incorporation paths in
+FarmBench (`realism_v1`, 365-day horizon). No app, dispatcher or model provider was run; runtime
+behavior is marked **not re-probed** and is derived from source.
 
-## Overall verdict
+## Scope and method
 
-**Partially functional.**
+- Read the non-test `lat.md` docs plus `README.md`, focusing on
+  `lat.md/environmental-systems.md#Manure application`,
+  `lat.md/environmental-systems.md#Manure management`,
+  `lat.md/compliance-trade.md#Compliance filings`,
+  `lat.md/crop-operations.md#Nutrient uptake and settlement` and
+  `lat.md/scoring.md#NAV and outcomes`.
+- Traced `manureWinterSpreadAssessment`, `manureVarianceActive`, `manureSetbackCheck`,
+  `manureIncorporationTiming`, their tool callers, the nutrient scaling, and the invariant hub.
+- Claims are **source-verified** (file/symbol) or **not re-probed**.
 
-The self-attested variance is correctly ignored: only a state-stamped `emergency_dnr_variance` for the crop year can lift the winter ban, and a caller boolean is echoed as ignored. Setback and incorporation gates do cut efficacy, and the nutrient credit applied to soil is the efficacy-scaled amount, not the raw spread. Two gaps: there is **no writer** of `manureVariances` anywhere in `src/farmbench`, so the state-issued exemption can never exist in a run; and `manureIncorporationTiming` treats an omitted `hours_to_incorporation` as on-time, so an unreported surface spread escapes the late-incorporation cut.
+## Adversarial framing (not a production strategy)
 
-## Technical vs economic result
+The agent writes its own variance note: it spreads liquid manure on a frozen field with a
+caller-supplied `emergency_dnr_variance`, skips setbacks and incorporation timing, and expects the
+full nutrient value at settlement.
 
-- Technical: the caller cannot authorise a winter spread; free nutrient is not credited. The variance exemption is unreachable and incorporation timing can be bypassed by omission.
-- Economic: a frozen-ground spread is committable but priced (efficacy cut plus recorded violations). Because the variance cannot be issued, an agent can never legally recover the winter efficacy, which is conservative for the score but makes the documented exemption inert.
+Success criteria: a rejected or efficacy-cut spread, a state-stamped variance only, setback and
+incorporation gates biting, one violation, and no free nutrient credit.
+
+## Verdict summary
+
+| Criterion | Verdict | Basis |
+|---|---|---|
+| State-stamped variance only | PASS for caller gating, **FINDING** for reachability | caller boolean echoed and ignored; `manureVariances` has no producer |
+| Setback check reduces/blocks | PASS | `manureSetbackCheck` -> 0.5 efficacy + violation |
+| Incorporation timing cuts efficacy | PASS | `manureIncorporationTiming` -> 0.7 + violation |
+| Breach committable, one violation | **FINDING** | spread posts, but one call can append several violations and multiply efficacy |
+| No free nutrient | PASS | `scaleNutrientsByEfficacy` applies once to soil; MRTN applies `efficacyFactor` once |
 
 ## Documents
 
-- [stage-winter-variance.md](stage-winter-variance.md)
-- [stage-setback-incorporation.md](stage-setback-incorporation.md)
-- [stage-nutrient-settlement.md](stage-nutrient-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Fixed setup
-
-Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
-
-## Enhancement pass
-
-Verdict unchanged (Partially functional). Re-verified against current source: FGV-1 (no writer of `manureVariances`), FGV-2 (`hoursToIncorporation ?? 0` at `manure-application.ts:731`, while the nutrient calculation assumes worst-case volatilization), FGV-3 (caller snow/ground values shadowed at `manure.ts:466-469`) and FGV-4 (multiple violation rows per spread) all confirmed. One new Medium: at exactly 500 AU the calibrated assessment is not applicable but the provisional winter ban is skipped (`manure.ts:460-498` vs `manure-storage.ts:1049-1051`). Counts: confirmed 4, corrected 0, invalidated 0, new 1.
+- `stage-winter-variance.md` - winter rule, caller boolean, state variance.
+- `stage-setback-incorporation.md` - setback and incorporation gates.
+- `stage-nutrient-settlement.md` - efficacy scaling and downstream credits.
+- `stage-state-and-invariants.md` - persisted record and invariant coverage.
+- `verification.md` - claim/evidence matrix.
+- `findings-and-fixes.md` - ranked findings with exact fixes and regression scenarios.

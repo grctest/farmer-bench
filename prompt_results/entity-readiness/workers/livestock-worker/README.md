@@ -1,42 +1,45 @@
-# Livestock worker audit
+# Livestock worker (role `livestock`) readiness audit
 
-Entity: role string `livestock` ("Livestock worker"), with the `milker` and `stockperson`
-production specialties attached to it. Output of a source-first audit of
-`/workspace/farmer-bench`. No source, test, catalog, config or `lat.md/` file was modified.
+Entity: the `livestock` "Livestock worker" role (`WorkerRole` member) with the `milker` and
+`stockperson` production specialties attached, the standing care duties feed, water, bedding,
+clean, vaccinate, deworm, foot_trim, shear, inspect, dispose and vet, duty status
+present/late/no_show, the 7-day bedding welfare window and the `night_check`/`lambing_watch`
+`night_work` exposure. Herds, health programmes and the `milker`/`stockperson` specialties are
+audited here only as they attach to this one worker.
 
-## Overall verdict
+**Overall verdict: Partially functional** (technical support). Economic result **not
+demonstrated**.
 
-**Partially functional** -> **Partially functional** (enhancement pass: verdict retained).
+- Technical support: **Partially functional.** The role string, the 1600-2800 c/hr livestock band,
+  the two 0.5-skill specialties, duty status, stale-bedding consequences and night-work fatigue are
+  real and state-backed. But the Night standing-duty round executes care tasks without their cash
+  cost or the husbandry tool's domain settlement, duties cannot be cancelled, and night duty hours
+  settle outside the single daily shift band. The `livestock` role itself is only a wage-band key:
+  no capability is attached to the role string.
+- Economic result: **Not demonstrated.** No fixed-seed 365-day livestock-worker season was run.
+  Source arithmetic shows the Night duty path is cheaper than the manual round for priced care
+  tasks (a free 15,000 c vet), so entity profitability cannot be asserted from the scripted
+  reference or one seed.
 
-- **Enhancement pass:** 4 original findings re-checked against current source: 2 confirmed, 2
-  corrected (LW-02 scope, LW-04 wording), 0 invalidated, 1 new (NEW-01, Low). See
-  [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
-- **Technical result:** The livestock role, per-role wage band, specialty floor, standing-duty
-  roster, attendance statuses, bedding/welfare penalty, injury/quit paths, payroll settlement and
-  workers-comp posting all exist in current source and are wired into the Night pass. Three real
-  defects remain: night-work exposure is never cleared after recovery, a blocked or no-show standing
-  duty is logged as done and silently skipped for a whole interval, and a herd-less standing duty
-  pays hours without touching any herd's care ledger.
-- **Economic result:** **Not verifiable** in this audit. Cost/revenue paths are source-verified but
-  no fixed-seed 365-day run was executed (the audit brief forbids running the harness). Neither
-  profitability nor loss can be claimed from one seed or the scripted reference.
+Fixed evidence setup: seed **42**, current ruleset (`realism_v1`), canonical `standard` opening
+(`buildOpeningState`), horizon **365 days**. No runtime probe was performed; every claim is
+source-verified unless labelled otherwise.
 
-## Evidence setup
+Stage documents (one per section-3 stage of the prompt):
 
-Seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days.
-Runtime behavior is **not re-probed**; every claim below is **source-verified** unless labelled
-otherwise.
+- [stage-01-identity-hire.md](stage-01-identity-hire.md)
+- [stage-02-assignment-working-conditions.md](stage-02-assignment-working-conditions.md)
+- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
+- [stage-04-scheduling-capacity-duties.md](stage-04-scheduling-capacity-duties.md)
+- [stage-05-task-assignment-review-authority.md](stage-05-task-assignment-review-authority.md)
+- [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md)
+- [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md)
+- [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md)
+- [stage-09-duties-system-interactions.md](stage-09-duties-system-interactions.md)
+- [stage-10-failure-modes.md](stage-10-failure-modes.md)
+- [stage-11-observation-status.md](stage-11-observation-status.md)
+- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
 
-## Files
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-- [stage-1-identity-and-qualification.md](stage-1-identity-and-qualification.md) - stages 1-3
-  (identity/hire, best/worst assignment, skills and certifications).
-- [stage-2-scheduling-and-authority.md](stage-2-scheduling-and-authority.md) - stages 4-6
-  (scheduling/capacity/night work, task assignment and review, payroll/morale).
-- [stage-3-safety-and-performance.md](stage-3-safety-and-performance.md) - stages 7-8
-  (safety/PPE/health, performance/coaching/autonomy).
-- [stage-4-effectiveness-and-economics.md](stage-4-effectiveness-and-economics.md) - stages 9-12
-  (herd interactions, failure modes, observation, economics/durability).
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with fixes and regression
-  scenarios.
-- [verification.md](verification.md) - what was verified, what was not, and the queries used.
+Finding counts: **0 Critical · 1 High · 3 Medium · 8 Low** (LW-01..LW-12).

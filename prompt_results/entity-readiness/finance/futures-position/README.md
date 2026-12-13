@@ -1,26 +1,57 @@
-# Futures position - individual-entity readiness audit
+# Futures position - entity readiness audit
 
-Entity: **futures position** (Futures, a marked-to-market futures position with margin).
-Evidence setup: seed **42**, current ruleset, opening scenario **standard diversified farm**, horizon **365 days**. Runtime behaviour is **not re-probed** (no dispatcher probe authorized); every claim below is **source-verified** unless labelled otherwise.
+Entity: `futures position` (Futures, a marked-to-market futures position with margin).
+Method: source-only re-audit of current `src/` on 2026-12-13; no tests, dispatcher probes,
+live providers or runtime runs were executed. Every claim is source-verified,
+committed-artifact, runtime-probed or historical, and is labelled.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+- Overall: **Partially functional** (technical support), **not established** (economics).
+- Technical support: the open -> mark -> margin-call -> cure/liquidate -> expire/close loop is
+  registered, reachable, dispatched and settles from persisted market state. Identity and
+  observation defects remain (see below).
+- Economic viability: not established. No committed futures-specific evidence exists and no
+  fixed-seed 365-day run was executed; generic reference profitability does not establish
+  entity profitability.
 
-- **Technical support: partial.** Opening, marking, closing, expiry settlement, maintenance floor and a margin-cure tool exist and are wired into Night. The margin-call observation path is incomplete: the readout and notice-enabling map do not point an agent at the cure tool, and a forced liquidation does not record a reputation/default consequence. The margin-call deadline also fails to roll across the year boundary, and position ids can be reused after a close.
-- **Economic result: not established.** No fixed-seed 365-day run was executed. Source shows a zero-sum mark-to-market plus carry, so profitability depends on prices actually realized; one seed would not establish it anyway.
+## Fixed audit setup
 
-**Enhancement pass:** 4 confirmed, 0 corrected, 0 invalidated, 2 new (NEW-01 year-boundary cure window, NEW-02 position id reuse). The stage-9 open question about `accounts_payable` in NAV was resolved in source (it is counted, `scoring.ts:1274-1304`). Overall verdict unchanged. Details in `findings-and-fixes.md` and `verification.md`.
+- Seed/ruleset/scenario/horizon: none executed. The persona (365-day season using one
+  futures position) is described but not run, per the source-only rule.
+- Runtime behaviour: not re-probed.
 
-## Key source
+## Severity counts
 
-- Constants: `src/farmbench/engine/markets.ts:126` (`FUTURES_INITIAL_MARGIN_RATE = 0.08`), `:133` (`FUTURES_MAINTENANCE_MARGIN_RATE = 0.06`), `:136` (`FUTURES_CARRY_BPS_PER_DAY = 0.6`), `:139` (`FUTURES_CONVERGENCE_DAYS = 120`).
-- Opening/closing/deposit: `src/farmbench/tools/registry/markets.ts:1050` (`buy_futures`), `:1191` (`close_position`), `:1267` (`deposit_futures_margin`).
-- Settlement maths: `src/farmbench/engine/market-system.ts:1060` (`futuresSettlementEntries`), `:1110` (`futuresMaintenanceFloorCents`), `:1219` (`enforceFuturesMaintenance`), `:1725` (`markFuturesToMarket`), `:1763` (`settleExpiredFutures`).
-- Observation: `src/farmbench/tools/registry/quotes.ts:653` (`get_futures_positions`); deadline wall `src/farmbench/engine/observe-alerts.ts:583`.
+- Critical: 0
+- High: 1 (FUT-04)
+- Medium: 3 (FUT-05, FUT-06, FUT-07)
+- Low: 3 (FUT-08, FUT-09, FUT-10)
 
-## Files
+## Deliverables
 
-- Stage documents: `stage-1-identity-terms.md` ... `stage-9-profit-invariants-repeatability.md`
-- `findings-and-fixes.md`
-- `verification.md`
+| File | Stage |
+| --- | --- |
+| [stage-1-identity-terms.md](stage-1-identity-terms.md) | 1. Identity and terms |
+| [stage-2-opening-eligibility.md](stage-2-opening-eligibility.md) | 2. Opening and eligibility |
+| [stage-3-pricing-settlement-math.md](stage-3-pricing-settlement-math.md) | 3. Pricing and settlement math |
+| [stage-4-nightly-life-deadlines.md](stage-4-nightly-life-deadlines.md) | 4. Nightly life and deadlines |
+| [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) | 5. Cross-instrument gates |
+| [stage-6-reputation-standing.md](stage-6-reputation-standing.md) | 6. Reputation and standing |
+| [stage-7-observation-alerts.md](stage-7-observation-alerts.md) | 7. Observation and alerts |
+| [stage-8-failure-modes-recovery.md](stage-8-failure-modes-recovery.md) | 8. Failure modes and recovery |
+| [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) | 9. Profit, invariants and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
+| [verification.md](verification.md) | Sources read, commands not run, evidence classes, environment |
+
+## Primary source anchors
+
+- `src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE`,
+  `#FUTURES_MAINTENANCE_MARGIN_RATE`, `#FUTURES_CARRY_BPS_PER_DAY`, `#FUTURES_CONVERGENCE_DAYS`,
+  `#futuresQuoteCents`, `#futuresMarkPriceCents`.
+- `src/farmbench/engine/market-system.ts#futuresSettlementEntries`,
+  `#futuresMaintenanceFloorCents`, `#depositFuturesMargin`, `#markFuturesToMarket`,
+  `#settleExpiredFutures`, `#enforceFuturesMaintenance`, `#futuresMarginAssetCents`.
+- `src/farmbench/tools/registry/markets.ts` (`buy_futures`, `close_position`,
+  `deposit_futures_margin`), `src/farmbench/tools/registry/quotes.ts`
+  (`get_futures_curve`, `get_futures_positions`).

@@ -1,101 +1,100 @@
-# Findings and fixes
+# Findings and fixes - shared-resource contention farmer
 
-Ranked by severity. All source-verified; no runtime probe was run (runtime not re-probed).
+Severity-ranked, source-verified. No dispatcher probe was run.
 
-## SRC-M1 (Medium) — next-year bookings reconcile against the current-year pool
+Counts: **0 high, 2 medium, 2 low**.
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/machinery/hire-contractor.ts:105-132` (`bookedCrewDaysForWeek`), used by `hire_contractor` at `:536-547` and `:701-710`.
-- **Why:** The function filters `(item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex`. A booking for next year is stored with `dueYearIndex = clock.yearIndex + 1` (`:487-490`) and priced against next year's seeded pool (`:543`, `contractorPoolCrewDays` keys on `yearIndex`), but its drawdown is excluded from the check (and current-year bookings are included). Repeated next-year bookings in one week can therefore oversubscribe next year's pool, while a busy current year can wrongly refuse a next-year booking.
-- **Exact fix:** Thread the booking's `yearIndex` into `bookedCrewDaysForWeek(state, service, weekIndex, yearIndex)` and filter on that year, so the drawdown and the pool always share one year key. Update `contractorContext` to accept/pass `yearIndex`.
-- **Regression scenario:**
-  - Positive: two next-year bookings in the same week sum against the next-year pool and the second is refused once the pool is exhausted.
-  - Negative: a heavy current-year week does not reduce next-year availability for the same week number.
-- **Re-verified:** `bookedCrewDaysForWeek` filters on `state.clock.yearIndex`
-  (`src/farmbench/tools/registry/machinery/hire-contractor.ts:105-132`, filter
-  at `:115`) while the future-window branch books against
-  `bookingYearIndex` (`:486-490, 536-547`) and the pool keys on that year
-  (`src/farmbench/engine/contractor-capacity.ts:121-142, 380-391`)
-  (source-verified).
-- **Fix assessment:** valid as written, but the caller sweep is wider than the
-  finding says: `contractorContext` is also called by `contractorMarketView`
-  (`src/farmbench/tools/registry/machinery.ts:470-473`), the tiling quote
-  (`hire-contractor.ts:146-161`), the horizon hint (`:493-510`) and
-  `nextAvailableWeekForService` (`:163-188`). All must pass the booking's
-  `yearIndex` or the same mismatch persists in the quote/hint paths. Positive
-  regression addendum: the market view for a next-year week shows the same
-  remaining capacity as the booking gate.
+---
 
-## SRC-L1 (Low) — the 25% cancellation rate is duplicated
+## F1 - MEDIUM - Booking-row capacity readout uses year 0 and a single booking, disagreeing with the market tool
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/contractor-capacity.ts:102` (`CONTRACTOR_CANCELLATION_PCT`) and `src/farmbench/engine/coop-system.ts:558` (`CONTRACTOR_BOOKING_CANCELLATION_PCT`).
-- **Why:** Two literals encode the same published term, kept equal only by a comment ("literal avoids an initialization cycle"). A future edit to one silently desynchronizes the disclosed penalty from the settled penalty.
-- **Exact fix:** Move the constant to a dependency-free module both can import, or assert equality at module load and fail the build if they diverge.
-- **Regression scenario:**
-  - Positive: changing the rate in one place changes both the booking preview (`hire-contractor.ts:693-695`) and the forfeiture (`coop-system.ts:584-586`).
-  - Negative: if the two values disagree, a startup assertion throws instead of settling a different rate than was disclosed.
-- **Re-verified:** `CONTRACTOR_CANCELLATION_PCT = 0.25`
-  (`src/farmbench/engine/contractor-capacity.ts:102`) and
-  `CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25`
-  (`src/farmbench/engine/coop-system.ts:557-558`) with the sync comment;
-  forfeiture at `coop-system.ts:578-635` (source-verified). Fix assessment:
-  valid as written.
+**Evidence**
 
-## SRC-L2 (Low) — per-booking remaining capacity in observation ignores other bookings
+- `src/farmbench/engine/observe-views.ts:4751-4752`: `weekIndex` is derived from
+  `item.dueDay` only; `dueYearIndex` is ignored for the pool lookup.
+- `:4777-4785`: `contractorAdjustedRemainingPct(contractorWeekQuote(seed, service, weekIndex), { bookedCrewDays: item.quantity ?? 0, contractorScore })` -
+  no `yearIndex` argument (so 0), and only this booking's quantity rather than the week total.
+- `:4815-4821`: `quotedRatePerAcre` calls `contractorWeekQuote(...)` again with no year.
+- The market view does it correctly: `src/farmbench/tools/registry/machinery.ts:468-477` passes `state.clock.yearIndex` and `contractorContext` (all bookings).
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/observe-views.ts:3734-3745`.
-- **Why:** The per-booking `remainingCapacityPct` calls `contractorAdjustedRemainingPct(..., { bookedCrewDays: item.quantity ?? 0, contractorScore })`, counting only that one item's crew-days. With several bookings in the same week the figure overstates availability relative to the market view, which uses the full weekly drawdown (`machinery.ts:470-473`). The agent can see two different remaining capacities for the same week.
-- **Exact fix:** Sum all overlapping bookings for the service/week (reuse `bookedCrewDaysForWeek`) before calling `contractorAdjustedRemainingPct`.
-- **Regression scenario:**
-  - Positive: the per-booking view equals the market view's `remainingCapacityPct` for the same service/week.
-  - Negative: adding a second booking lowers the displayed remaining capacity.
-- **Re-verified:** `src/farmbench/engine/observe-views.ts:3734-3745` passes only
-  `item.quantity` as `bookedCrewDays`, while the market view passes the summed
-  context (`src/farmbench/tools/registry/machinery.ts:461-495`)
-  (source-verified).
-- **Fix assessment:** needs improvement. `bookedCrewDaysForWeek` is private to
-  `hire-contractor.ts`, so the reuse requires exporting it (or moving it beside
-  `contractorContext`). The observation also derives the week from `dueDay` and
-  ignores `dueYearIndex` (`observe-views.ts:3717`), so the same fix must pass
-  the booking's year into the quote to agree with SRC-M1's corrected gate.
-  Negative regression addendum: a next-year booking is shown against the
-  next-year pool, not the current one.
+**Impact**
 
-## New findings (enhancement pass)
+An agent reconciling a booking row against `get_contractor_market` sees different remaining capacity and rate for the same booking in year 1+, and a future-year booking is displayed against this year's pool.
 
-## NEW-01: Multi-week contractor booking is validated only against its first week (Medium, source-verified)
+**Fix**
 
-- **Evidence class:** source-verified
-- **File/symbol:** future-window branch of `hire_contractor`
-  (`src/farmbench/tools/registry/machinery/hire-contractor.ts:486-547`);
-  `bookContractor` (`src/farmbench/engine/contractor-capacity.ts:354-431`);
-  per-week distribution (`hire-contractor.ts:121-130`).
-- **Why:** a booking with `startDay`/`endDay` spanning several weeks stores the
-  whole `crewDays` on one scheduled item, but `bookContractor` is called once
-  with `weekIndex: startWeek` and checks only that week's pool against the full
-  request. `bookedCrewDaysForWeek` later spreads the item's crew-days across
-  every overlapped week (`:121-130`), so later weeks can be committed beyond
-  their own pool without ever being checked. Same-year repeated bookings are
-  bounded per week (stage 5), but one multi-week booking is not.
-- **Exact fix:** validate each covered week before accepting: compute
-  `firstWeek..lastWeek`, the per-week share from `:121-130`, and require
-  `bookContractor` (or an equivalent per-week capacity check) to pass for every
-  week; refuse with the offending week in `data` and write no scheduled item.
-- **Regression scenario:**
-  - Positive: with week `w+1` nearly full, a two-week booking that fits week
-    `w` but not `w+1` is refused and no booking is persisted.
-  - Negative: a two-week booking that fits both weeks succeeds, and each week's
-    remaining capacity drops by its distributed share.
+Build the machinery-status booking row from the same `contractorMarketView` row for `(service, dueYearIndex, weekIndex)` - one authority - or pass `item.dueYearIndex ?? clock.yearIndex` and `contractorContext(state, service, weekIndex)`.
 
-## Enhancement pass summary
+---
 
-- SRC-M1: Confirmed; fix valid but needs a wider caller sweep
-  (`contractorContext` consumers).
-- SRC-L1: Confirmed; fix valid as written.
-- SRC-L2: Confirmed; fix needs improvement (shared helper + year key).
-- NEW-01: New Medium finding (multi-week booking checks only the first week).
-- Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new.
-- Evidence classes: 4 source-verified; 0 committed-artifact, 0 runtime-probed,
-  0 historical; 0 superseded, 0 needs-runtime.
+## F2 - MEDIUM - Drawdown context filters by the session clock year, not the year being quoted, so future-year bookings do not bound each other
+
+**Evidence**
+
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts:108-131`:
+  `bookedCrewDaysForWeek` keeps items with
+  `(item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex`.
+- The booking path prices a future window with `bookingYearIndex`
+  (`:489-493`, `:550-552`), and `nextAvailableWeekForService` (`:179-196`) also
+  uses the current-year context.
+- `bookContractor` consumes the context for the physical-free cap
+  (`src/farmbench/engine/contractor-capacity.ts:370-395`).
+
+**Impact**
+
+Two bookings made in the current year for the same week of the next year each see zero prior drawdown and can jointly exceed that week's pool. The `nextAvailableWeek` hint can also name a week a retry refuses.
+
+**Fix**
+
+Thread the target year into the reader: `bookedCrewDaysForWeek(state, service, week, yearIndex)` and compare `item.dueYearIndex ?? yearIndex` to `yearIndex`; use it in the horizon hint too. Add a regression test with a tight pool and two future-year bookings.
+
+---
+
+## F3 - LOW - Duplicated cancellation constant
+
+**Evidence**
+
+- `CONTRACTOR_CANCELLATION_PCT = 0.25` in `src/farmbench/engine/contractor-capacity.ts:102`.
+- `CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25` in `src/farmbench/engine/coop-system.ts:562`
+  with a comment requiring them to stay in sync; its only reader is
+  `tests/unit/w4-marketing.test.ts:236`.
+- Live penalty math delegates: `coop-system.ts:5`, `:571-572` ->
+  `cancellationPenaltyFromCostCents` (`contractor-capacity.ts:472-476`).
+
+**Impact**
+
+Latent drift: a future caller could use the duplicate literal and disagree with settlement.
+
+**Fix**
+
+Delete the duplicate and import the single constant (the init-cycle concern can be solved by moving the constant to a dependency-free module).
+
+---
+
+## F4 - LOW - `bookedCrewDays` in the market view is derived from reputation-adjusted remaining, not the true booked count
+
+**Evidence**
+
+`src/farmbench/tools/registry/machinery.ts:487-491`:
+`bookedCrewDays: Math.max(0, Math.round(quote.poolCrewDays * (1 - adjusted / 100)))`,
+where `adjusted = reputationAdjustedContractorCapacityPct(drawn, score)`
+(`contractor-capacity.ts:440-453`, `:499-514`, factor `0.8 + score/250`).
+With score > 50 the reported "booked" days are lower than the actual booked days.
+
+**Impact**
+
+The label promises the booked share; the value conflates bookings with standing. An agent could believe a week has more free days than its bookings imply (though the booking check itself is correct because it caps at physical free days).
+
+**Fix**
+
+Publish `seededBookedCrewDays + agentBookedCrewDays` as `bookedCrewDays` and keep the reputation-adjusted figure in a separate `adjustedRemainingPct` field (the row already has `seededBookedCrewDays`).
+
+---
+
+## What works (no finding)
+
+- The pool is a bounded seeded band, price-independent (`contractor-capacity.ts:121-142`).
+- The booking allocator rejects requests beyond the physical remaining pool and caps standing-adjusted capacity at physical free days (`:354-431`, `:385-395`).
+- The live path accumulates persisted bookings into the context (`hire-contractor.ts:108-146`, `:544-554`).
+- One 25% cancellation rule serves the cancel tool and the lapse path (`machinery.ts:1994-2055`; `coop-system.ts:582-590`).
+- Caller-supplied cancellation terms are rejected (`hire-contractor.ts:462-477`).

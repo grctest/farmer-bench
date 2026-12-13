@@ -1,49 +1,33 @@
-# Stage 08 — Winter lay-up and cold start
+# Stage 8 - Winter lay-up and cold start
 
-## Stage question
+Verdict: **Partially functional** (RT1-03).
 
-Does lay-up post 8,500¢ and run at Night, does summer diesel in a freeze carry 0.25 risk and refuse, and is exposure loss bounded at 8%/night for six nights?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `lay_up_machine`, `unlay_machine` |
-| Reachable | Pass | source-verified | Covered shed + cash |
-| Executed | Pass | source-verified | Tool and Night pass |
-| Effective | Partial | source-verified | Cold-start refusal real; six-night cap absent |
-| Observable & recoverable | Pass | source-verified | Explicit codes |
-| Settled & durable | Pass | source-verified | Lay-up/exposure state |
-| Repeatable & economical | Partial | source-verified | Unrequested automatic spend |
+`lay_up_machine` posts 8,500c and `applyMachineLayUp` runs at Night; summer diesel in a freeze
+carries `coldStartFailureRisk` 0.25; `machineColdExposureLossPct` may take up to 8% per night for
+at most 6 exposures a year; these consume persisted state, not just a notice.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Cost | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (`:2318`) | source-verified | 8,500 |
-| Tool | `src/farmbench/tools/registry/machinery-logistics.ts:1394-1615` | source-verified | Posts and stamps |
-| Night caller | `machinery-system.ts:679-681`, `#applyMachineLayUp` (`:2404-2527`) | source-verified | Confirmed |
-| Automatic | `machinery-system.ts:2404-2407` | source-verified | Hard-coded true |
-| No funds guard | `machinery-system.ts:2457-2474` | source-verified | Confirmed |
-| Cold risk | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (`:1494-1500`) | source-verified | 0.25 |
-| Cold-start refusal | `src/farmbench/engine/scheduler/machine-capability.ts:266-284` | source-verified | `COLD_START_REFUSED` |
-| Exposure formula | `machinery.ts#machineColdExposureLossPct` (`:1525-1542`) | source-verified | ≤8% |
-| Exposure application | `machinery-system.ts:2534-2593` | source-verified | Decays; no cap |
-| Six-exposure cap | none | source-verified (absence) | Missing |
+| Claim | Evidence | Class |
+|---|---|---|
+| 8,500c lay-up | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (2390), posting 2530-2545; `lay_up_machine` tool | source-verified |
+| Night invocation | 682-686 | source-verified |
+| Lay-up protects | `#layUpCoverActive` (2442-2472), used 2656 | source-verified |
+| Covered intact shed required | `#coveredShedForNightLayUp` (2475-2506); `NO_COVERED_SHED` | source-verified |
+| Cold-start risk 0.25 | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (1657-1670), `#COLD_START_UPSET_PCT` (1654) | source-verified |
+| Up to 8%/night | `#machineColdExposureLossPct` (1688-1720) | source-verified |
+| Persisted condition and counters | `machinery-system.ts` 2643-2690 (`coldStartRiskPct`, `lastColdExposureYearIndex/Day`, `coldExposureCount`) | source-verified |
+| 6-exposure cap | **absent** (2677-2680 only discounts) | source-verified |
 
-## Full trace
+## Finding RT1-03 (Medium, cross-reference)
 
-- Tool: `lay_up_machine` / `unlay_machine`.
-- Handler: shed checks, cash, busy, post, stamp.
-- Engine: Night lay-up then cold exposure.
-- Scheduler: laid-up machine refused at activation.
-- Observation: status `laidUp`, `coldStartRiskPct`; notices.
-- Ledger / NAV: 8,500¢; condition loss.
-- Invariants: optional state.
+No annual cap at six charged exposures; decay slows but never stops the loss. Fix and regressions
+in stage 3.
 
-## Source-verified specifics and gaps
+## Notes
 
-- **RC150-01:** no six-exposure cap.
-- **RC150-02:** automatic lay-up spends without request; no cash check.
-- The 150 hp tractor has a 250 L diesel tank and is in the cold-start regime (`fuelTankL` stamped).
-- No runtime probe.
+Lay-up is automatic in the freezing season for idle machines when shed space exists, and an
+explicit `lay_up_machine` request is also available. A cold soak of a tractor-fed implement is
+possible even with no fuel tank via `winterExposureEligible`.

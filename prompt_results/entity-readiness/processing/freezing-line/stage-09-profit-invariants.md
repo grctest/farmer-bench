@@ -1,44 +1,51 @@
 # Stage 9 - Profit, invariants and repeatability
 
-The line and stock are NAV-bearing and durable, and settlement posts once. Register economics are strongly positive; direct-channel economics are break-even at best. Not runtime-probed.
+**Prompt claim.** Reconcile a fixed-seed year for `freezing` through 5,600,000c capital, processing labour, spoilage and the 1,500c/kg sale, repeat a second season to prove lines and stock persist, and report technical support and economics separately.
 
-## Evidence matrix
+**Stage verdict: Partial - technically repeatable, economically positive only through `sell_product`.**
 
-| Gate | Evidence | Source symbol (file:line) | Class |
-|---|---|---|---|
-| Capital | 5,600,000 ¢ | `value-added-processing.ts:107` | source-verified |
-| NAV line once | structures | `scoring.ts:584-590` | source-verified |
-| NAV stock | inventory value | `scoring.ts:565-569` | source-verified |
-| NAV liabilities | debt/obligations | `scoring.ts:618-640` | source-verified |
-| Persistence | extendedSystems + inventory + structures | `persistence/persisted-json.ts:128-150` | source-verified |
-| Year boundary | ordinal expiry | `value-added-processing.ts:931-938` | source-verified |
-| Post once | spoilage guard + keyed disposal | `value-added-processing.ts:933-940`, `:1043-1050` | source-verified |
-| Repeat season | `batchSequence` high-water | `value-added-processing.ts:475-477`, `:780-784` | source-verified |
+## Economic reconciliation (source-derived, not a run)
 
-## Profit arithmetic (source-derived, not runtime-probed)
+Basis: potato 26.455c/kg, labour 6 min/kg at 25c/min (`value-added-processing.ts:110`, `:404`), energy 480c/kg (`:111`), yield 0.97 (`:112`), register 1,500c/kg (`:127`).
 
-Per kg raw produce consumed (r = raw ¢/kg, illustrative r = 20):
-
-| Item | Formula | Value |
+| Component (per kg produce) | As shipped (`/60`) | As named (per minute) |
 |---|---|---|
-| labour | 6 × 25/60 | 2.5 |
-| energy | 480 | 480 |
-| total cost | labour + energy | 482.5 |
-| output kg | 1 × 0.97 | 0.97 |
-| book per output kg | (482.5 + r)/0.97 | ~518 |
-| sell_product price | register | 1,500 |
-| sell_direct price | min(book, register) | ~518 |
+| Raw input | 26.455 | 26.455 |
+| Labour | 2.500 | 150.000 |
+| Energy | 480.000 | 480.000 |
+| Total cost | 508.955 | 656.455 |
+| Revenue (0.97 x 1,500) | 1,455.000 | 1,455.000 |
+| Net | **+946.045** | **+798.545** |
+| Net per kg frozen | +975.30 | +823.24 |
+| Net per day at 300 kg capacity | +283,813.5 | +239,563.5 |
+| Break-even register | 564.9c/kg | 729.4c/kg |
 
-At 300 kg/day (291 kg output):
-- `sell_product`: gross ~436,500 ¢/day, cash cost ~144,750 ¢/day, raw ~6,000 ¢/day, economic margin ~285,750 ¢/day; simple payback ~20 days. At r = 200 ¢/kg the margin is ~231,750 ¢/day (payback ~24 days).
-- `sell_direct`: gross ~150,738 ¢/day = raw + cash cost, so economic margin ~0 (cash-basis recovery ~6,000 ¢/day).
+| Outlet | Shipped labour | Named labour |
+|---|---|---|
+| `sell_product` | +283,813.5c/day | +239,563.5c/day |
+| `sell_direct` (FZ-02) | 0 margin (pays book 524.7c/kg) | 0 margin (pays book 676.76c/kg) |
 
-One-seed arithmetic only; not entity profitability. The large register margin is recorded as F-FREEZING-02.
+Capital recovery at 5,600,000c: 19.7 days shipped, 23.4 days named (full capacity, no spoilage, no idle days, before the cost of growing the potato). Transformation margins only; one arithmetic case does not establish entity profitability.
 
-## Invariants
+## Invariants and durability
 
-`assertValueAddedState` omits batch-id uniqueness, sequence monotonicity, output-lot existence and spoiled-lot value consistency (`invariants-extra.ts:846-880`). F-FREEZING-08 (Low).
+| Requirement | Evidence | Class | Result |
+|---|---|---|---|
+| Invariants each tick | `tick.ts#runTick` -> `assertStateInvariants` (`invariants.ts:152`) -> `assertValueAddedState` (`invariants-extra.ts:941-993`) | source-verified | PASS |
+| Caps/ids/bounds/sequence | `invariants-extra.ts:944-993` | source-verified | PASS |
+| Batch references validated | not checked | source-verified | GAP - FZ-10 |
+| Cash reconciles | `:698-701`, `:962-965` | source-verified | PASS |
+| NAV counts the line once | `scoring.ts:824-831` | source-verified | PASS |
+| Persists across tick/phase/year | no year-boundary clear | source-verified | PASS |
+| Second season reuses the line | day-keyed capacity; line retained | source-verified | PASS |
+| No id reuse | `activeProcessingBatches` (`:629-639`), `batchSequence` (`:971`) | source-verified | PASS |
 
-## Stage verdict
+## Repeatability
 
-Partially functional: durability strong; economics outlet-dependent with a very large register margin.
+The line, structure and sequence persist, so a second season can run more batches. A fixed-seed 365-day run reaching terminal state without harness faults is **not re-probed**.
+
+## Findings
+
+- FZ-01 (High): labour unit defect.
+- FZ-02 (High): direct outlet capped at book value.
+- FZ-10 (Low): shallow value-added invariants.

@@ -1,35 +1,37 @@
-# Root-crop frost cellar-loss farmer - environmental readiness audit
+# Root-crop frost cellar-loss farmer - agentic readiness audit
 
-Narrow lens: **sub-zero nights after harvest shrink and regrade unprotected potato and sugar-beet root lots in storage.** This lens is about harvested inventory, not standing crops or work windows.
-
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime was **not re-probed** (no test/check/provider/dispatcher probe authorized). Evidence is source-verified plus committed docs.
+Prompt: `prompts/environmental-prompts/62-root-crop-frost-cellar-loss-farmer.md`
+Lens: sub-zero nights after harvest shrinking and regrading unprotected potato and sugar-beet root lots in storage.
+Evidence basis: source-verified static audit of current `src/farmbench`; runtime not re-probed (no dispatcher probe, no live model provider, no full test suite). Fixed setup if runtime were used: `--seed 1`, current ruleset, "standard diversified farm", 365-day horizon.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partial.** The Night writer is real: `applyRootFrostExposure` shrinks quantity/value and can regrade persisted root lots. But it runs only while the randomly rolled `frost` catalog event is active, protection is a persisted label (not a physical store), and the per-lot cellar readings it depends on are free caller claims.
 
-Enhancement pass: original verdict `Partially functional` -> enhanced verdict
-`Partially functional` (unchanged). Counts after re-verification: confirmed 2,
-corrected 1 (stage-5 Profit verdict overclaimed), invalidated 0, new 3.
+## Technical result
 
-- **Technical result:** the loop is implemented. `rootFrostExposureLossPct` derives a bounded one-night loss from the night minimum temperature and the protected-clamp flag (`crop-quality.ts:471-477`). The agronomy Night pass calls `applyRootFrostExposure`, which shrinks both `quantity` and `valueCents`, regrades the lot and accumulates `storageLossPct`, and emits a `ROOT_FROST_EXPOSURE` notice (`agronomy.ts:2146-2152`, `crop-quality.ts:480-534`). This is a real persisted mutation, not a notice-only seam. Protection is a paid persisted state (`protectClampLot`, `storage.ts:159-207`). One Medium seam: the frost notice points the agent at `configure_root_store`, which cannot set clamp protection.
-- **Economic result:** unprotected root lots lose up to 5% of quantity and value per sub-zero night (only on nights when the seeded `frost` event is active - NEW-03), then decay further through the cellar condition and clamp-condition multipliers; a protected clamp skips the frost loss entirely. The regraded lot settles through the same grade/price path as any other lot. No fixed-seed NAV counterfactual was run.
+- Live path: agronomy Night tick calls `applyRootFrostExposure` (`src/farmbench/engine/agronomy.ts:2156-2164`), which prices `rootFrostExposureLossPct` (0.5%/sub-zero degree, cap 5%; `src/farmbench/engine/crop-quality.ts:471-477`), writes quantity/value/grade/storageLossPct (`480-534`) and emits a `ROOT_FROST_EXPOSURE` notice.
+- Reachability: `active` is `isEventActive(state.events, 'frost', ticks)` (`src/farmbench/engine/agronomy.ts:1250-1254`); the `frost` event is a random roll with annual probability 0.18, one-day duration and no temperature condition (`src/farmbench/catalog/data/events/events.json:14-21`, `src/farmbench/engine/events.ts:781-815`).
+- Protection: `store_root_crop` accepts `clampCondition`/`frostProtection` and defaults to `protected` for free (`src/farmbench/tools/registry/storage.ts:2841-2848`); `manage_storage` `protect_clamp` charges 1,200 cents to set protection and +0.1 storability (`src/farmbench/tools/registry/storage.ts:273-361`, `2386`; `src/farmbench/engine/crop-quality.ts:2504-2529`).
+- Decay: `rootCellarConditionMultiplier` and `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` price cellar condition in the same Night sweep (`src/farmbench/engine/crop-quality.ts:1146-1181`, `266-273`, `1435-1464`).
+- Broken/partial: event-gated exposure rather than temperature (RC-1); the frost notice points at a tool that cannot protect (RC-2); `clampHoldDays` is dead state (RC-3); protection and cellar readings are labels (RC-4, RC-5); no frost threshold/forecast readout and unrecorded lots are immune (RC-6); no once-key on the frost lot write (RC-7); a single capped frost night cannot cross the regrade threshold (RC-8).
 
-## Stage index
+## Economic result
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2. Exposure | [stage-2-exposure.md](stage-2-exposure.md) | Fully functional |
-| 3. Night writer | [stage-3-night-writer.md](stage-3-night-writer.md) | Fully functional |
-| 4. Protection | [stage-4-protection.md](stage-4-protection.md) | Partially functional |
-| 5. Profit | [stage-5-profit.md](stage-5-profit.md) | Not verifiable |
+Runtime not re-probed, so no measured profit or counterfactual. Statically: one frost night is capped at 5% quantity/value, while the `frozen` clamp multiplier (3x) and warm/wet multipliers (1.8x/2.4x) compound monthly decay; ideal cellar readings are free. An agent that books protection and records the ideal band faces almost no frost cost; an agent that does neither can lose value on one event night and additional value every night from decay. The spread is large and unmeasured.
 
-## Findings and evidence
+## Document index
 
-- [findings-and-fixes.md](findings-and-fixes.md) - 0 Critical, 0 High, 3 Medium, 2 Low.
-- [verification.md](verification.md) - what was verified, what was not, rg queries, evidence summary.
+| File | Stage |
+|---|---|
+| [01-orientation.md](01-orientation.md) | Orientation: lot temperature, clamp condition, frost threshold |
+| [02-exposure.md](02-exposure.md) | Loss derivation from night minimum and protection |
+| [03-night-writer.md](03-night-writer.md) | Night application, regrade and idempotency |
+| [04-protection.md](04-protection.md) | Clamp/heated store effects and costs |
+| [05-profit.md](05-profit.md) | Regraded lot settlement and counterfactual |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+| [verification.md](verification.md) | What was verified, how, and what was not |
 
-## Design references
+## Finding counts
 
-`lat.md/crops.md#Crop quality and rotation memory`, `lat.md/crops.md#Yield and harvest`, `lat.md/weather.md#Daily weather`, `lat.md/environmental-systems.md`.
+Critical 0, High 1, Medium 4, Low 3 (see [findings-and-fixes.md](findings-and-fixes.md)).

@@ -1,28 +1,35 @@
-# Stage 3 — Feasibility gates
+# Stage 3 - Feasibility gates
 
-**Verdict: Partially functional.** Every code is present, specific and non-destructive; the free legacy right and missing enabling tools are the gaps.
+**Stage question:** Are `parcelSupportsIrrigation`, `checkIrrigationFeasibility` and every rejection code specific, non-destructive and paired with an actionable next tool?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Gate | Condition | Code | Symbol (file:line) | Evidence |
-|---|---|---|---|---|
-| Parcel capability | `irrigation_pivot`/`home_yard` | → `NO_WATER_RIGHT` if unsupported | `engine/water-rights.ts:108`, `:196` | source-verified |
-| Purchased right | an existing right short-circuits the capability check | (bypasses gate; NEW-01) | `engine/water-rights.ts:194-198`; `tools/registry/water.ts:252-274` | source-verified |
-| Free legacy | supported parcel, no right → synthesized 25 ML/3,000 LPM | (bypasses gate) | `engine/water-rights.ts:139`, `:154`, `:197` | source-verified |
-| Burst | live stamp | `PIPE_BURST_ACTIVE` (+ tool) | `engine/water-rights.ts:655`, `:1093` | source-verified |
-| No right | undefined resolution | `NO_WATER_RIGHT` | `engine/water-rights.ts:678` | source-verified |
-| Saturated | at field capacity | `SOIL_SATURATED` | `engine/water-rights.ts:690` | source-verified |
-| Below wilting | bare field below wilting | `BELOW_WILTING_POINT` | `engine/water-rights.ts:702` | source-verified |
-| Acreage | `acres > right.acres` | `WATER_RIGHT_ACREAGE_EXCEEDED` | `engine/water-rights.ts:719` | source-verified |
-| Volume | `mm > remainingRightMm` | `WATER_RIGHT_EXCEEDED` | `engine/water-rights.ts:731` | source-verified |
-| Capacity | `mm > capacityMm` | `WELL_CAPACITY_EXCEEDED` | `engine/water-rights.ts:746` | source-verified |
-| Order gate | shared by three tools | mirrors codes | `tools/registry/field-work-irrigation-gates.ts:32` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| A parcel supports irrigation only with `irrigation_pivot` or `home_yard` unless a right already exists | `src/farmbench/engine/water-rights.ts#parcelSupportsIrrigation` (111-119); `#ensureFieldWater` (198-201) | source-verified | confirmed |
+| Feasibility gates, in order: burst, no right, saturated, below wilting, acreage, annual limit, well capacity | `#checkIrrigationFeasibility` (643-760) | source-verified | confirmed |
+| Every named code is returned with detail: `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`, `SOIL_SATURATED`, `BELOW_WILTING_POINT` | `#checkIrrigationFeasibility` (658-760) | source-verified | confirmed |
+| Capacity rejection names remedies and an enabling tool | `#checkIrrigationFeasibility` (735-760) | source-verified | confirmed |
+| Order-time gate shared by irrigate, schedule_irrigation and schedule_fertigation | `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` (60-140) | source-verified | confirmed |
+| Settlement re-reads the same burst gate | `#applyBurstFromField` (1670-1707); `#applyIrrigateCompletion` (1692-1707) | source-verified | confirmed |
+| Rejections are non-destructive: no state change on refusal | `field-work-irrigation-gates.ts` (returns `state` unchanged per code); `water-rights.ts` (1670-1742) | source-verified | confirmed |
 
 ## Trace
 
-Failures return the original state unchanged: no work order, no water/cash/soil write. The order gate calls the same `checkIrrigationFeasibility` used at settlement, so the codes agree on both sides.
+Order creation → `assertIrrigationOrderGates` → `checkIrrigationFeasibility` (burst → right → soil → acreage → limit → capacity) → refusal with code and enabling tool, or `water` persisted on the order. Completion re-checks burst and clamps to remaining limit/capacity with a disclosure notice.
 
-## Findings
+## Gaps
 
-- **WA-01 (High):** the parcel-capability branch grants rather than rejects.
-- **WA-04 (Medium):** no `enablingTool` on the returned codes (except burst).
+- None source-verified.

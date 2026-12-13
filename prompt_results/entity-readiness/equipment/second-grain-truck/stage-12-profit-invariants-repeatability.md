@@ -1,41 +1,25 @@
 # Stage 12 - Profit, invariants and repeatability
 
-## Stage question
+**Verdict: Not verifiable** (source wiring verified; no fixed-seed run).
 
-Can a fixed-seed 365-day year with and without the second truck be reconciled (purchase/lease, doubled fuel, maintenance, repair, lay-up, disposal) against the extra bushels delivered before harvest closed; do hours, km, condition and the 500 km clock persist independently; and do invariants and scoring include both assets?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Invariants post-invoke | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts` | source-verified |
+| Both trucks scored | `src/farmbench/engine/scoring.ts` machinery bucket reduces all `state.machinery.machines` | source-verified |
+| Per-unit persistence across year boundary | `MachineState` fields (`engineHours`, `odometerKm`, `lastServiceEngineHours`, condition) | source-verified |
+| Tick/Night ordering | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | source-verified |
+| Ledger once | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `#repairCompletionKey` | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | All tools present. |
-| Reachable | Pass | source-verified | With crew and shed capacity. |
-| Executed | Pass | source-verified | Wiring traced. |
-| Effective | Partial | source-verified | Distance fuel under-charges the return leg. |
-| Observable & recoverable | Pass | source-verified | Notices and status. |
-| Settled & durable | Pass | source-verified | Invariants at dispatch/tick; scoring prices both machines. |
-| Repeatable & economical | **Not verifiable** | none | The parallelisation payoff is economic. |
+## With/without comparison sketch (source arithmetic, not a run)
 
-## Evidence matrix
+- With the second truck: +4,500,000 c (or 2,362,500 used / 101,250 per month lease) capital, +1 truck slot, +0.35 L/km x distance x loads when it runs, +service/repair/lay-up, and +haul receipts only if the elevator queue and dryer accept them.
+- Without: one truck slot, unchanged queue throughput.
+- The marginal benefit is bushels delivered before the harvest window closes; the marginal cost is the capital plus doubled running costs. Neither side is measured without a run.
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Invariants include machines | `state/invariants-foundation.ts:330-345` | source-verified | Wired |
-| Dispatch-boundary invariants | `runner/dispatcher.ts:1520` | source-verified | Wired |
-| Scoring sums both resales | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Wired |
-| Per-unit 500 km clock | `machine.odometerKm`; `applyMachineOdometer` | source-verified | Wired |
-| Parallelisation payoff | requires a run | none | Unproven |
+## Why not verifiable
 
-## Full trace
-
-- Cash out: second purchase/lease, doubled fuel, maintenance, repair, lay-up. Cash in: extra freight before harvest closes, plus disposal. NAV: both trucks + receivables.
-- Each leg has a source-verified writer.
-
-## Source-verified specifics
-
-- Each truck carries its own odometer/hours/condition, so a second season persists independently.
-
-## Gaps
-
-- The parallelisation claim is **economic and unproven**: crew hours, the elevator queue and the dryer are shared and unchanged by the second truck. A fixed-seed run with an authorised provider is required.
-- The distance-fuel gap (S2-F02) biases any profit estimate in the trucks' favour.
+- RULES.md forbids running the suite or a dispatcher probe in this batch, so no fixed-seed 365-day run with and without the second truck was executed.
+- Technical support (distinct identity, per-unit state, second truck slot, double-booking refusal) is source-verified. Economic viability of the parallelisation claim is **not established**.
+- Guard paths (mud, frost, overweight, empty tank, one-unit breakdown, cold start) are source-verified code paths, not exercised.

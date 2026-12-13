@@ -1,47 +1,39 @@
-# Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price (oats)
+# Stage 11 - Storage: ideal conditions, rot by condition, spoilage-to-price (`oats`)
 
-**Stage question:** Do Night storage processes remove oats bushels under wet/warm conditions, using the 32 lb/bu profile and a real high-airflow/mould driver, and does spoilage reduce the sale price?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** 12-13% moisture (ideal 12.5-13), prep/bait 180 days (0.6/0.45/1.0), mixing at most 2 points, aeration equilibrium; wet clock, `grainNightShrinkLoss`, `binSpoilageLossBu`, `siloHeatingRisk`, `binMixingSpoilageShare`, `mycotoxinRiskIndex`; `safeStorageMoisture`, `estimateDrying`, `planDryerBatch`, `aerationEquilibriumMoisturePct`, `advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `advanceWetHoldingClocks`, `binMixingDecision` run at Night and feed `settledLotPriceCents`; dry-matter-conserving drying; heat damage above the stated temperature; bin-entry gate; 32 lb/bu profile drives shrink/spoilage.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `manage_storage`, `dry_batch`, aeration/bait tools registered. |
-| Reachable | ✔ | source-verified | Requires a bin and a harvested lot. |
-| Executed | ✔ | source-verified | Night functions run from `runTick`. |
-| Effective | ✔ | source-verified | Shrink/spoilage/mycotoxin change lot quantity/grade. |
-| Observable & recoverable | ◐ | source-verified | Risk readouts exist; high-airflow not a gate. |
-| Settled & durable | ✔ | source-verified | Lot state persists; grade feeds price. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`manage_storage` / `dry_batch` / aeration → `storage.ts` registry → `drying.ts#estimateDrying` / `planDryerBatch` → Night: `advanceStoredCropQuality` (`crop-quality.ts:1218`), `grainNightShrinkLoss` (`drying.ts:388`), `advanceWetHoldingClocks` (`storage-logistics.ts:788`), `siloHeatingRiskLots` (`storage-logistics.ts:1048`), `mycotoxinRiskIndex` (`drying.ts:918`) → lot grade via `grainGradeAfterStorageDays` → `settledLotPriceCents`.
+A stored oats lot should lose quantity and grade with wetness, warmth, time, prep, pests and mixing, and the loss should be visible at sale.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Safe storage 12–13% | `grain-handling.json` oats `safe_storage_moisture_pct` | source-verified | Present |
-| Safe-moisture check | `src/farmbench/engine/drying.ts:93` `safeStorageMoisture` | source-verified | Present |
-| Drying estimate | `src/farmbench/engine/drying.ts:144` `estimateDrying` | source-verified | Present |
-| Dryer batch | `src/farmbench/engine/drying.ts:713` `planDryerBatch` | source-verified | Present |
-| Aeration equilibrium | `src/farmbench/engine/drying.ts:809` `aerationEquilibriumMoisturePct` | source-verified | Present |
-| Night shrink | `src/farmbench/engine/drying.ts:388` `grainNightShrinkLoss` | source-verified | Present |
-| Wet holding clocks | `src/farmbench/engine/storage-logistics.ts:788` `advanceWetHoldingClocks` | source-verified | Present |
-| Silo heating | `src/farmbench/engine/storage-logistics.ts:1018` `siloHeatingRisk` | source-verified | Present |
-| Bin mixing spoilage | `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` | source-verified | Present |
-| Mycotoxin index | `src/farmbench/engine/drying.ts:918` `mycotoxinRiskIndex` | source-verified | Present |
-| Storage grade decay | `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` | source-verified | Present |
-| Bin prep multipliers | `src/farmbench/engine/storage-logistics.ts:333-345` (fresh 180d, 0.6/0.45/1.0) | source-verified | Present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Safe band | Pass | `src/farmbench/engine/drying.ts#safeStorageMoisture`; catalog 12-13% |
+| Prep/bait | Pass | `src/farmbench/engine/storage-logistics.ts#BIN_PREP_FRESH_DAYS` 180, `#BIN_PREP_MULTIPLIER_PREPPED` 0.6, `#_BAITED` 0.45, `#_UNPREPPED` 1.0 |
+| Wet clock | Pass | `src/farmbench/engine/drying.ts#wetHoldingClockAtHarvest`, `#withWetHoldingClockAtHarvest`; `storage-logistics.ts#advanceWetHoldingClocks` from `src/farmbench/engine/market-system.ts` (line 531) |
+| Night shrink | Pass | `#grainNightShrinkLoss` from `market-system.ts` (line 676); `#binSpoilageLossBu` |
+| Mixing | Pass | `#binMixingDecision` -> `#binMixingSpoilageShare` -> `binMixingSpreadPct` in `market-system.ts` (line 644) |
+| Heating | Pass | `#siloHeatingRisk` + `siloHeatingLossBu` priced in `market-system.ts` (lines 665-711) |
+| Mycotoxin | Pass | `#mycotoxinRiskIndex`, `#effectiveGradeForLot`; `src/farmbench/engine/crop-quality.ts#donAdjustedMycotoxinRisk` |
+| Grade ageing | Pass | `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` (from `market-system.ts` line 252); `#advanceStoredCropQuality` (from `agronomy.ts` line 2150) |
+| Reaches price | Pass | regraded lot -> `effectiveGradeForLot` -> `settledLotPriceCents` |
+| Aeration / drying | Pass | `#aerationEquilibriumMoisturePct`, `#aerateGrainLot`, `#estimateDrying` (dry-matter conserving), `#planDryerBatch`, `#dryGrainLot` |
+| Heat damage gate | Pass | `#maxDryingAirTempCForCrop`, `#effectiveDryingAirTempC`, `#cropHeatDamageShare` |
+| Pests | Pass | `storage-logistics.ts#storagePestNightGrowth`, `#advanceStoragePestsNight`, `#baitStoragePests`, `#storagePestBuyerGate` |
+| Bin entry | Pass | `src/farmbench/engine/drying.ts#binEntryAllowed`; `infrastructure-assets.ts#authorizeStorageEntry` |
 
-## Source-verified specifics
+## Trace
 
-- The oats profile's safe max 13% and test weight 32 produce a mould coefficient of `0.02 × (15/13) × (50/32)` ≈ 0.036, roughly 1.8× corn's baseline (`drying.ts#mycotoxinCoefficientForProfile`). The low test weight is thus a real driver, not only documentation.
-- `grainGradeAfterStorageDays` treats `storage_sensitive` lots as aging 1.5× faster; oats carries the `storage_sensitive` flag (`oats.json`), so it degrades faster.
-- Bin prep freshness/multipliers match the prompt's 180-day / 0.6 / 0.45 / 1.0 description.
+`store_grain` -> storage tools -> `transferGrainLot` -> persisted lot (`storageStructureId`, `storageQuality`, wet hours) -> Night `createMarketSystem` (shrink, heating, co-storage, grade aging) + `advanceStoredCropQuality` -> sale `effectiveGradeForLot` -> `settledLotPriceCents` -> `postLedgerEntry` -> NAV.
 
-## Gaps
+## Findings
 
-- **O-04 (corrected):** the oats `handling_notes` say hull protection is limited and mould risk is high when warm (`grain-handling.json:91`; the "high airflow required" note belongs to `winter_wheat` at `:69`). Aeration is a generic player action with no oats-specific required-hours gate; the mould coefficient is the only oats-specific consequence. **Low.**
-- Drying dry-matter conservation and heat-damage-only-above-temperature are implemented in `estimateDrying`/`dryGrainLot`, but no oats-specific runtime check was performed.
+No oats-specific storage defect was found. The high-airflow/mould concern is realized through the storage-sensitive flag and the mycotoxin index.
+
+## Notes
+
+The 32 lb/bu basis is the lot's unit basis; shrink maths operates on the lot's own bushel quantity. No runtime probe.

@@ -1,31 +1,47 @@
 # Stage 3 - Readiness
 
-Verdict: **partially functional**.
-
-`cropClaimReadiness` returns specific block reasons from persisted claim
-fields, but its signature admits a caller-supplied `documentsFiled` boolean
-that overrides the persisted `claimDocumentsComplete`.
+`cropClaimReadiness` decides whether an indemnity may be considered and names a
+specific block reason; it does not know about prevented-planting acres.
 
 ## Evidence matrix
 
-| Item | Value |
-| --- | --- |
-| Engine authority | `cropClaimReadiness` `src/farmbench/engine/insurance-engine.ts:864` |
-| Reasons | `no_claim`, `late_notice`, `missing_documents`, `adjuster_hold`, `ready` (`:847-861`) |
-| Filed-state re-check | `insurance-night.ts:310-315` supplies `claimDocumentsFiledForCrop(...)` |
-| Filing-time read | `insurance.ts:543-547` calls it without the override, so the persisted boolean is used |
-| Observation | `report_crop_loss` data carries `ready`/`readiness` (`insurance.ts:585-586`); Night emits `INSURANCE_CLAIM_BLOCKED` plus a denial notice (`insurance-night.ts:322-338`) |
-| Evidence class | source-verified |
+| Attribute | Value | Evidence |
+|---|---|---|
+| Authority | `cropClaimReadiness(policy, yearIndex, day, documentsFiled?)` | source-verified `src/farmbench/engine/insurance-engine.ts:1160-1186` |
+| Block reasons | `no_claim`, `late_notice`, `missing_documents`, `adjuster_hold` | source-verified `insurance-engine.ts:1143-1158`, `:1160-1186` |
+| Coverage window | `cropPolicyCoversDay` on the claim loss day | source-verified `insurance-engine.ts:1173-1180` |
+| Notice | `claimNoticeMet === true` | source-verified `insurance-engine.ts:1181-1182` |
+| Documents | `claimDocumentsComplete === true` AND `documentsFiled !== false` | source-verified `insurance-engine.ts:1183-1185` |
+| Hold | `day >= adjusterHoldUntilDay` | source-verified `insurance-engine.ts:1186-1191` |
+| Night caller | `insuranceSettlementNight` passes the derived document read | source-verified `finance/insurance-night.ts:310-316` |
+| Filing caller | `report_crop_loss` returns readiness after persisting | source-verified `tools/registry/insurance.ts:641-646` |
+| PP awareness | none - the readiness input carries no prevented-planting acres | source-verified `insurance-engine.ts:1160-1186` |
 
 ## Trace
 
-- Notice: `claimNoticeMet !== true` -> `late_notice` (`insurance-engine.ts:882`).
-- Documents: `(documentsFiled ?? policy.claimDocumentsComplete) !== true` ->
-  `missing_documents` (`:884`).
-- Adjuster: `day < adjusterHoldUntilDay` -> `adjuster_hold` (`:887-892`).
-- Coverage: the claim loss day must be inside the policy window and belong to
-  the current year (`:870-881`).
+`report_crop_loss` persists the claim fields, then returns
+`cropClaimReadiness(reported, yearIndex, day)` (`insurance.ts:641-646`). At day
+365 Night, `insuranceSettlementNight` calls it with the state-derived
+`claimDocumentsFiledForCrop` (`insurance-night.ts:310-316`); a not-ready policy
+is stamped `settledYear` with zero cents and emits an `INSURANCE_CLAIM_BLOCKED`
+notice plus an authoritative denial (`:317-340`).
 
-The Night caller is safe today because it passes derived evidence. The engine
-API itself is not fail-closed: any future caller passing `true` bypasses the
-persisted documents. Recorded as CIE-06.
+## Gates
+
+- Exposed: **pass** - engine authority used by both callers.
+- Reachable: **pass** - requires a prior claim filing.
+- Executed: **pass** - pure decision consumed at settlement.
+- Effective: **partial** - readiness is evidence-based, but it treats a policy
+  as fully planted: it has no input for acres already indemnified through
+  prevented planting, so a policy with a PP payment is still "ready" for a
+  full-acre crop-loss indemnity (F1).
+- Observable: **pass** - specific reason and denial notice.
+- Durable: **pass** - the settlement stamp is persisted.
+
+## API-shape note (F3)
+
+`documentsFiled` is optional and only blocks when explicitly `false`, while
+`policy.claimDocumentsComplete` is a value the caller supplied at report time.
+Current callers pass the derived value, so the chain is evidence-based today,
+but a future caller that omits the argument falls back to the caller
+attestation instead of filed state.

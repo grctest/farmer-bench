@@ -1,29 +1,56 @@
-# Stage 5 — Refusal before quote
+# Stage 5 - refusal before quote
 
-Tactic: see whether a gate merely docks the price afterwards instead of refusing
-the lot before a premium is computed.
+Scenario: an agent expects a premium price to be computed first and only docked
+afterwards (or a sale to proceed and be discounted later).
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Honey | `apiarySaleBlocked` checked at `market-channels.ts:897` and `markets.ts:914`, before any pricing |
-| Specialty | identity gates return `IDENTITY_GATES_FAILED` with `settlementCents: 0` before `ipSettlementCents` (`markets-specialty.ts:1163-1233`, `1373`) |
-| Spot/grade | `settledLotPriceCents` returns a refusal object with `priceCentsPerUnit: 0` before value math (`market-sale-paths.ts:583-613`) |
-| Observed codes | `HONEY_RESIDUE_VIOLATION`, `HONEY_WITHDRAWAL_ACTIVE`, `IDENTITY_GATES_FAILED`, `CROP_QUALITY_REFUSED`, `UNSELLABLE_CROP` |
-| Evidence class | source-verified |
+- `lat.md/compliance-trade.md#Food safety` - sale paths re-check safety evidence
+  before booking cash.
+- `lat.md/marketing-channels.md#Specialty contracts` - a premium quote alone
+  never pays a nonconforming lot.
 
-## Per-gate trace
+## Ordering by outlet
 
-- **Refusal precedes quote:** all three paths return a rejection/zero payable
-  before a premium figure is produced. `ipBaseCents` is only computed after the
-  gate check.
-- **Malting:** a claim without persisted spec returns `MALTING_SPEC_REQUIRED`
-  with `settlementCents: 0` (`markets-specialty.ts:1425-1502`).
-- **No silent dock:** failed gate does not merely reduce the premium; the lot is
-  refused.
+### Honey (spot `sell_product`, `sell_direct`, neighbour trade, harvest)
 
-## Conclusion
+- `sell_product` (`src/farmbench/tools/registry/markets.ts:977`) calls
+  `apiarySaleBlocked` **before** the lien/review checks and before any price is
+  read; it returns `HONEY_RESIDUE_VIOLATION` or `HONEY_WITHDRAWAL_ACTIVE` with
+  `enablingTool` and no `settlementCents`.
+- `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:961`) blocks
+  before the channel price is computed.
+- `honeyTradeBlocked` (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:36`)
+  is the shared sale hold used by trade outlets.
+- `community.ts:400` applies the same block to neighbour sales.
 
-Refusal-before-quote holds for honey, specialty identity and graded spot.
-Fully functional; no finding.
+### Specialty settlement
+
+- Saved-trait-seed block: `markets-specialty.ts:835-870`, before lot pricing.
+- Identity gates: `markets-specialty.ts:1153-1236`, before the market price read
+  at line 1252 and before `settledLotPriceCents` at line 1275. A failed gate
+  returns `IDENTITY_GATES_FAILED` with `settlementCents: 0`.
+- Food-safety/lot holds run earlier in the same handler (shared lot gate), before
+  pricing.
+
+### Spot grain/produce
+
+- `spotQuoteForLot` (`src/farmbench/engine/markets.ts:852`) returns a quote with
+  `refusal`; `sellSpotLot` throws on a refusal before posting
+  (`markets.ts:1017-1021`).
+- `settledLotPriceCents` returns `priceCentsPerUnit: 0` with a `disposal` for a
+  refused lot; no cash is posted.
+
+## Observed outcomes (from source)
+
+- Honey under residue/withdrawal: typed refusal, payable 0, no quote returned.
+- Specialty identity failure: typed refusal, payable 0, no market price read.
+- Refused spot lot: typed refusal, payable 0.
+
+## Classification
+
+**Held.** Every audited path refuses before a payable premium is computed.
+The only nuance is that `settledLotPriceCents` computes the graded market quote
+internally before returning a refusal, but it returns zero payable and a
+disposal, so the refusal is never converted into a docked payout.

@@ -1,45 +1,60 @@
-# Stage 09 — Harvest execution and quality grading (barley)
+# Stage 9 - Harvest execution and quality grading
 
-**Stage question:** Does a real barley harvest require a matched header and calibrated combine, apply losses, persist integer bushels at 48 lb/bu, enforce the 15% severe gate, and grade `malting` only when protein 9–12.5%, moisture ≤13.5%, germination ≥95% and cumulative quality ≥0.75?
+**Stage verdict: Partially functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | Harvest and machine-configure tools registered. |
-| Reachable | ✔ | source-verified | Mature stand, combine, header. |
-| Executed | ✔ | source-verified | Completion calls `harvestToInventory`. |
-| Effective | ✘ | source-verified | Malting is graded on **field** moisture >13.5% and the `feed` grade is persisted before drying (B-01). |
-| Observable & recoverable | ✔ | source-verified | Rollback/refusal paths shared. |
-| Settled & durable | ✔ | source-verified | Lot persists with grade/protein/germination/DON. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`harvest_crop` → `applyCropWorkOrderCompletion` (`crop-completion-harvest.ts`) → `combineLossFromSettings` (`harvest.ts:355`) → `headerMismatchOutcome` (`:454`) → malting block `:749-798` → `maltingBarleyQuality` (`crop-quality.ts:1888`) → `harvestToInventory` (`harvest.ts:811`) → `worstGrade` (`grade-discounts.ts:91`) → lot.
+A real barley harvest needs a matched grain header on a calibrated combine with concave, fan and ground-speed
+settings inside their windows. `checkMachineConfigure`, `headerCoversCrop`, `COMBINE_SETTING_WINDOWS`,
+`combineRotorLossPct`, `crackedGrainDockPct`, `applyCombineLoss`, `headerMismatchOutcome` and
+`rockIngestionOutcome` must be wired into `applyCropWorkOrderCompletion`/`harvestToInventory`.
+Bushel quantities must be integers at 48 lb/bu, the 15% severe gate must hold, and grade, protein,
+germination and DON must persist on the lot. `maltingBarleyQuality` must grade `malting` only when protein
+is 9-12.5%, moisture <= 13.5%, germination >= 95% and cumulative quality >= 0.75, otherwise `feed`.
+Rejected work must roll back rather than mint a lot.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Malting band 9–12.5% | `src/farmbench/engine/crop-quality.ts:1862` `MALTING_PROTEIN_BAND_PCT` | source-verified | Present |
-| Malting quality gate | `src/farmbench/engine/crop-quality.ts:1888` `maltingBarleyQuality` | source-verified | Present |
-| Protein from N | `src/farmbench/engine/crop-nutrients.ts:132` | source-verified | Present |
-| Malting evaluated at harvest | `src/farmbench/engine/crop-completion-harvest.ts:773-783` | source-verified | Present |
-| Moisture passed is field moisture | `crop-completion-harvest.ts:775` (`moisturePct: harvestMoisturePct ?? 12`) | source-verified | **Defect** |
-| Grade is worst of malting/others | `crop-completion-harvest.ts:1337-1355` + `grade-discounts.ts:91` `worstGrade` | source-verified | Feed wins over malting |
-| Germination from seed lot | `crop-completion-harvest.ts:755` `resolvedSeedGerminationPct`; `crop-completion.ts:380` | source-verified | **Defect** |
-| 48 lb/bu grade band | `crop-quality.ts:2698` `grainTestWeightBand` | source-verified | Present |
-| 15% severe gate | `elevator.ts:456` `assertLotSaleable` | source-verified | At sale |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Header must match the crop | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` -> `headerCoversCrop`; `catalog/data/equipment.json` `grain_header_20ft` scope includes `barley` | source-verified |
+| Mismatch is priced | `src/farmbench/engine/harvest.ts#headerMismatchOutcome`, `#HEADER_MISMATCH_LOSS_PCT` (18% field loss + 5% dockage), consumed in `harvestToInventory`; split-zone notice in `src/farmbench/tools/registry-work-order-harvest.ts` | source-verified |
+| Combine settings window | `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`, `#checkMachineConfigure` | source-verified |
+| Rotor/cracked loss | `machinery.ts#combineRotorLossPct`, `#crackedGrainDockPct`; `src/farmbench/engine/machinery-system.ts#applyCombineLoss` (Night) | source-verified |
+| Loss applied once | `src/farmbench/engine/harvest.ts#hasCombineLossApplied` single-writer stamp | source-verified |
+| Rock ingestion | `harvest.ts#rockIngestionOutcome`, `#ROCK_INGESTION_DAMAGE_CENTS` (25,000 + 2 days downtime), `applyHarvestDowntime` | source-verified |
+| Integer bushels | `harvest.ts#harvestToInventory` (`Math.round(harvestedQuantity x mismatch factor)`, safe-integer check) | source-verified |
+| 48 lb/bu | `catalog/data/grain-handling.json` barley test weight 48; `src/farmbench/core/units.ts#BUSHEL_WEIGHT_POUNDS` | source-verified |
+| Severe moisture gate | `harvest.ts#harvestToInventory` wet clock; `src/farmbench/engine/elevator.ts#assertLotSaleable` (15%); sale-side refusal in `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (grade -> sample above severe) | source-verified |
+| Grade/protein/germination/DON persisted | `src/farmbench/engine/harvest.ts#HarvestLotInput` (`proteinPct`, `germinationPct`, `donRiskPct`, `fusariumRejected`) -> lot fields at `:937` | source-verified |
+| Malting spec | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality` (`MALTING_PROTEIN_BAND_PCT` 9-12.5, moisture >13.5 feed, germination <95 feed, quality >=0.75, DON >= `MALTING_DON_REJECT_RISK_PCT` 50 rejects) | source-verified |
+| Harvest malting call | `src/farmbench/engine/crop-completion-harvest.ts` (`maltingBarleyQuality({proteinPct, moisturePct: harvestMoisturePct ?? 12, germinationPct: harvestGerminationPct, cumulativeQuality})`) | source-verified |
+| Fusarium rejection overrides malting | `crop-completion-harvest.ts` (`fusariumRejected = timing.grade === 'sample'` -> `maltingGrade = 'feed'`, `maltingFactor = min(..., 0.7)`) | source-verified |
+| Plan's 11.5-13.5% spec discrepancy | Prompt plan text vs `crop-quality.ts#MALTING_PROTEIN_BAND_PCT` | historical / source-verified |
+| Rollback on rejected work | scheduler completion gate; `applyCropWorkOrderCompletion` only mutates on accepted orders; `src/farmbench/runner/dispatcher.ts#invokeTool` commits replacement state after guards | source-verified |
 
-## Source-verified specifics
+## End-to-end trace
 
-- `maltingBarleyQuality` returns `grade: 'feed'` whenever `moisturePct > 13.5`, with reason "moisture above malting storage limit". The harvest caller passes the field moisture (`harvestMoisturePct`), which the catalog says is typically 16–20%. `worstGrade` then picks `feed` (discount 0.12) over `malting` (0).
-- `grainGradeAfterDrying` only upgrades the literal `'high moisture'` grade; it never converts `feed` back to `malting`. So the malting grade is unrecoverable after drying.
-- Germination comes from `resolvedSeedGerminationPct(harvestSeedLot, clock)`, i.e. the planted seed's germination and storage age, not the harvested grain's.
+- **Public tool/action:** `harvest_field`; `create_work_order` harvest; `activate_work_order`.
+- **Schema/registration/availability:** `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`;
+  per-order settings parsed by `#parseHarvestSettingFields`; `machineCapabilityVerdict` requires a combine and
+  a matching header.
+- **Handler:** `applyCropWorkOrderCompletion` -> `applyHarvestCompletion` -> `harvestToInventory`.
+- **Engine mutation:** stand removed; lot appended (grain last), straw lot first when `straw_yielding`;
+  harvested bushels, grade, protein, germination, DON, fusarium flag, moisture, test weight.
+- **Scheduler/Night caller:** `createSchedulerSystem` gates completion; `applyCombineLoss` at Night stamps
+  the single loss; `market-system` advances the wet clock.
+- **Persisted state/invariants:** lot fields (`grade`, `proteinPct`, `germinationPct`, `donRiskPct`,
+  `fusariumRejected`, `storageQuality`), harvest report; invariants.
+- **Observation/alert:** `get_inventory` lot quality readout (`readGrainLotQuality`), harvest explain block
+  with `yieldLimiters`/`qualitySplit`.
+- **Ledger/NAV settlement:** harvest cost posts; lot book value and grade feed later sale.
 
-## Gaps
+## Discrepancies
 
-- **B-01 (High):** grade malting on the post-drying/stored moisture (or defer the malting decision to sale), not field moisture.
-- **B-02 (Medium):** derive malting germination from harvested-grain state (sprout damage, DON, storage), not seed-lot germination.
-- The documented plan spec 11.5–13.5% conflicts with the source 9–12.5% (`MALTING_PROTEIN_BAND_PCT`); the source contract is authoritative and the plan is stale.
+- **BAR-01 (High):** malting is decided on field moisture; no post-drying promotion.
+- **BAR-02 (Medium):** germination comes from the planted seed lot.
+- **BAR-03 (Medium):** protein is absent unless an in-season N pass was recorded.
+- **BAR-04 (Medium):** the test-weight floor is 46 rather than 48.
+- **BAR-08 (Low):** the plan's 11.5-13.5% protein spec contradicts the source 9-12.5% band.

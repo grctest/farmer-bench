@@ -1,61 +1,55 @@
 # Winter wheat (`winter_wheat`) - individual-entity readiness audit
 
-- **Prompt:** `prompts/plan-prompt/crops-04-winter-wheat.md`
-- **Entity:** `winter_wheat` ("Winter wheat"), the only crop with `vernalization_included: true` and the only crop with a `year_offset: 1` harvest window.
-- **Evidence base:** source-only audit of the current tree; no runtime probe was authorized. Every claim is labelled `source-verified`, `committed-artifact`, `runtime-probed` or `historical`.
-- **Repository state:** heavily refactored tree; prompt citations were re-derived against current symbols (see `verification.md`).
+- **Entity:** `winter_wheat` field crop, display name `Winter wheat`.
+- **Prompt:** `prompts/plan-prompt/crops-04-winter-wheat.md`.
+- **Evidence base:** source-only. Material claims are labelled **source-verified**, **committed-artifact**, **runtime-probed** or **historical**; nothing here is runtime-probed. No fixed-seed run, test suite, dispatcher probe or model provider was executed (run rules forbid them). Audit context recorded for a future probe: seed `farmbench`, ruleset `standard`, opening scenario `buildStartingState(catalog)` (40-acre leased field, two opening zones), horizon 365 days for the default and 730 days for the cross-year path.
+- **Authoritative source:** current `/workspace/farmer-bench` tree; catalog JSON under `src/farmbench/catalog/data/`.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+**Partially functional.**
 
-Enhancement pass: 24 findings across the report re-verified (24 confirmed / 0 corrected / 0 invalidated / 0 new). The Critical cluster (WW-C01 zoned vernalization bypass, WW-C02 zoned harvest settlement bypass, WW-01 year-offset horizon) and the High cluster (WW-H01 insurance, WW-H02 zone invisibility, WW-H04 straw, WW-H05 zoned window, WW-H06 zoned coverage) all reproduce against current source. Details in `findings-and-fixes.md` (Enhancement pass summary) and `verification.md`.
+Winter wheat is a real catalog entity with a genuine vernalization gate, the only long-day crop, a live small-grain N recommendation, live beta uptake/export, sprout-damage pricing, DON/mycotoxin grading, straw byproduct minting, Night storage rot and state-priced sale outlets. But the crop is defined with `year_offset = 1` and its whole-field harvest window check mis-computes the window end ordinal, and the default 365-day horizon cannot reach the harvest at all. The entity is therefore not end-to-end playable in the default benchmark horizon, and even a 730-day whole-field harvest is blocked by the ordinal bug (the zoned path bypasses the window instead).
 
-- **Technical support: Partially functional.** The catalog identity, the whole-field phenology (vernalization scaling + flowering gate), harvest settlement (moisture, sprout, Fusarium, combine loss, straw lot, nutrient export) and the storage subsystem are substantial and live. But the shipped opening field always carries zones, and the zoned plant/advance/harvest path bypasses vernalization, photoperiod, stress channels, the harvest date window, final-planting coverage and the winter-wheat quality/risk settlement (`WW-C01`, `WW-C02`). The cross-year harvest is also outside the default 365-day horizon and needs a 730-day run (`WW-01`).
-- **Economic result: Not established.** No runtime probe was performed, so no profitability claim is made. Source-derived: with the default 365-day season (`src/farmbench/season/manager.ts:9`) an autumn-planted winter wheat incurs costs in year one and can only realize revenue at absolute days 492-507 in year two - structurally cost-only within that horizon. At the catalog ceiling the gross grain value would be `80 bu/ac x 600c/bu x 40 ac = $19,200` (arithmetic only, not a forecast). Winter wheat cannot be insured, has no straw outlet, and its seed SKU is a provisional 1-cent-per-seed floor.
+## Results
+
+**Technical support - partially supported.** The autumn establishment, vernalization, growth, storage and sale systems are implemented and cross the Day-365 boundary in persisted state. The harvest completion of the whole-field path is blocked by the window arithmetic; the zoned path can complete but ignores the window. Identity/vernalization/N/storage/unsellable stages are strong.
+
+**Economic result - not established.** No run was performed. Source arithmetic: 80 bu/ac x 600c = $480/ac ceiling; `seed-winter_wheat` at 1c/seed x 1,350,000 seeds/ac = $13,500/ac, 28x the ceiling. The default plant path charges the catalog variety cost ($38/ac) or a 10% provisional share, so the SKU is a trap, not the only path.
 
 ## Stage matrix
 
 | Stage | Verdict | Key evidence |
 |---|---|---|
-| 1. Identity, catalog and discovery | Partially functional | Catalog row complete and unique (`winter_wheat.json`); straw lot minted but not sellable (WW-H04); no wheat specialty programme (WW-L02) |
-| 2. Site and soil: best/worst ground | Partially functional | Soil class/pH/compaction/stone priced on the field path; zone path hardcodes `soilClassMultiplier: 1` and skips pH (WW-C01); no heave model (WW-M06) |
-| 3. Nutrition | Partially functional | 90 lb/ac catalog reference published; beta uptake and harvest export live on the field path; zone stands draw/export nothing (WW-C01) |
-| 4. Weather and vernalization | Partially functional | Field stand: chill credited, GDD scaled, flowering hard-gated. Zone stand: none (WW-C01). No Fusarium alert for wheat (WW-H03) |
-| 5. Management practices | Partially functional | Seedbed/downforce/plate/mulch/final-planting factors on the whole-field path; absent in zone commit (WW-H06); no-till till refusal works |
-| 6. Planting calendar | Partially functional | Window/optimum/day-290/slopes live; void factor whole-field only; prevented-planting insurance unreachable (WW-H01); needs a 730-day horizon (WW-01) |
-| 7. Growth and monitoring | Partially functional | Field stand advances across Day 365; zone stands never vernalize and are not published (WW-C01, WW-H02) |
-| 8. Harvest timing | Partially functional | Whole-field window + moisture + sprout; zoned path has no date window, moisture or sprout (WW-H05, WW-C02) |
-| 9. Harvest execution and grading | Partially functional | Whole-field grading/straw/nutrients; zone harvest is a reduced lot (WW-C02) |
-| 10. Sale economics by grade | Partially functional | One settlement authority across outlets; no `direct_csa` for wheat, no wheat protein/DON, no straw outlet (WW-M01, WW-H04) |
-| 11. Storage and spoilage-to-price | Partially functional | Storage/logistics fully wired (prep, mixing, heating, aeration, dryer, bin entry); zone lots carry no moisture/storage quality so rot cannot price them (WW-C02) |
-| 12. Unsellable and failed output | Partially functional | Shared refusal/cap/disposal works; severe gate unreachable on zone lots; wheat has no DON refusal (WW-M01) |
-| 13. Profit, invariants, repeatability | Partially functional; economics not established | Boundary/invariants neutral; 730-day support advertised but not runtime-probed; no wheat scenario ships |
+| 01 Identity, catalog and discovery | Fully functional | [stage-01](stage-01-identity-catalog-discovery.md) - catalog row, `CROP_IDS`, vernalization flag, year-offset disclosed |
+| 02 Site and soil | Partially functional | [stage-02](stage-02-site-and-soil.md) - soil/pH/trafficability/rotation live; `plantZone` hardcodes `soilClassMultiplier: 1` |
+| 03 Nutrition | Fully functional | [stage-03](stage-03-nutrition.md) - 90 lb/ac small-grain recommendation, beta uptake, export, denitrification |
+| 04 Weather and climate | Fully functional | [stage-04](stage-04-weather-and-climate.md) - vernalization + photoperiod + Ky + heat/hail/frost/disease + Fusarium timing |
+| 05 Management practices | Partially functional | [stage-05](stage-05-management-practices.md) - whole-field seedbed/down-force; absent in `plantZone`; no-till refusal live |
+| 06 Planting calendar | Partially functional | [stage-06](stage-06-planting-calendar.md) - autumn window and day-290 deadline live; cross-year harvest is not in the default horizon |
+| 07 Growth and monitoring | Partially functional | [stage-07](stage-07-growth-and-monitoring.md) - stand persists across Day-365; harvest lies beyond it |
+| 08 Harvest timing | Partially functional | [stage-08](stage-08-harvest-timing.md) - sprout/DON/moisture live; whole-field window arithmetic is wrong |
+| 09 Harvest execution and grading | Partially functional | [stage-09](stage-09-harvest-execution-and-grading.md) - combine/header/lot/straw live; 80 bu/ac ceiling not bound |
+| 10 Sale economics by grade | Partially functional | [stage-10](stage-10-sale-economics.md) - all four channels, one quote authority; no protein/milling grade |
+| 11 Storage | Fully functional | [stage-11](stage-11-storage.md) - wet clock, prep/bait, mixing, heating, mycotoxin/DON, grade ageing, bin entry |
+| 12 Unsellable and failed output | Fully functional | [stage-12](stage-12-unsellable-and-failed-output.md) - severe gate, sample grade, 0.8 fallback, zero-pay refusals |
+| 13 Profit, invariants and repeatability | Partially functional | [stage-13](stage-13-profit-invariants-repeatability.md) - bookkeeping spans two years; no run, economic result not established |
 
 ## Top findings
 
-1. **WW-C01 (Critical)** - Zoned winter-wheat stands never vernalize and are harvested on raw GDD. `src/farmbench/engine/crop-zones.ts:653-693` (`advanceZoneTick`), `704-708` (`isZoneMature`).
-2. **WW-C02 (Critical)** - Zoned harvest settlement bypasses moisture, sprout, Fusarium, combine loss, straw and nutrient export. `src/farmbench/engine/crop-zone-commit.ts:433-580`, `src/farmbench/engine/crop-zones.ts:991-1200`.
-3. **WW-01 (Critical, prior)** - `year_offset: 1` harvest falls outside the default 365-day horizon; 730 days required. `src/farmbench/engine/run-config.ts:103-115`, `src/farmbench/season/manager.ts:9`.
-4. **WW-H01 (High)** - Winter wheat cannot be insured, so the day-290 prevented-planting path is unreachable. `src/farmbench/engine/calibrated-finance.ts:134-210`, `src/farmbench/tools/registry/insurance.ts:233-248`.
-5. **WW-H02 (High)** - Zone stands are invisible to `get_field_status`/`get_observation` (stage, vernalization, population, stress). `src/farmbench/tools/registry/observability.ts:640-1052`, `src/farmbench/engine/observe-views.ts:721-745`.
+| ID | Severity | Title |
+|---|---|---|
+| WW-01 | Critical | `year_offset: 1` harvest is unreachable in the default 365-day horizon while planting is allowed |
+| WW-02 | High | `seed-winter_wheat` integer-cent floor prices seed 28x above maximum gross revenue |
+| WW-03 | High | Whole-field harvest window end ordinal omits the 365-day year offset, so even a 730-day harvest is refused |
+| WW-04 | Medium | Zoned winter-wheat harvest ignores the catalog harvest window (readiness = mature only) |
+| WW-05 | Medium | The 80 bu/ac catalog ceiling is a potential baseline, not a bound |
+| WW-06 | Medium | No winter-wheat Fusarium spray window/alert (`CROP_SPRAY_WINDOWS` covers barley, not wheat) |
+| WW-07 | Medium | No protein/milling grade for winter wheat |
+| WW-08 | Medium | Zoned planting ignores soil class (`soilClassMultiplier: 1`) |
+| WW-09 | Medium | Zoned planting skips seedbed and down-force establishment pricing |
+| WW-10 | Low | `cropCoefficient` ignores `cropId` |
+| WW-11 | Low | Prompt-named `advanceStandDayWithClimate` has no production caller |
+| WW-12 | Low | Harvest refusal names `end_day` as the enabling tool; it cannot extend the horizon |
 
-Full list with fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
-
-## Stage documents
-
-- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
-- [stage-02-site-soil.md](stage-02-site-soil.md)
-- [stage-03-nutrition.md](stage-03-nutrition.md)
-- [stage-04-weather-vernalization.md](stage-04-weather-vernalization.md)
-- [stage-05-management-practices.md](stage-05-management-practices.md)
-- [stage-06-planting-calendar.md](stage-06-planting-calendar.md)
-- [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md)
-- [stage-08-harvest-timing.md](stage-08-harvest-timing.md)
-- [stage-09-harvest-execution-grading.md](stage-09-harvest-execution-grading.md)
-- [stage-10-sale-economics.md](stage-10-sale-economics.md)
-- [stage-11-storage.md](stage-11-storage.md)
-- [stage-12-unsellable-failed.md](stage-12-unsellable-failed.md)
-- [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md)
-
-Method and limits: [verification.md](verification.md).
+The full ranked list with fixes and regression scenarios is in [findings-and-fixes.md](findings-and-fixes.md); method and unverified claims are in [verification.md](verification.md).

@@ -1,38 +1,32 @@
-# Stage 09 — Interaction with the crop enterprise it serves
+# Stage 9: Interaction with the crop enterprise it serves
 
-**Stage question:** Is the subsoil-to-field loop real (persisted deep compaction, drainage, rooting), does a subsequent crop see the improvement, is a no-till field refused, and does a worn subsoiler relieve less?
+Verdict: **Functional**, with a mechanism nuance: the crop benefit of a deep
+pass reaches harvest through the soil-grading factor, not directly through
+water/nutrient uptake.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `till` order completes → `applyFieldOperationCompletion`
+(`src/farmbench/engine/crop-operations.ts:1585`) → deep branch `1903-1945` →
+persisted `deepCompaction`/`rootingDepthCm` (`1966-2016`) → `get_soil_report`
+and harvest settlement `soilGradingQualityFactor`
+(`src/farmbench/engine/soil-grading.ts:533-555`) consumed at
+`src/farmbench/engine/crop-completion-harvest.ts:700`.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| `deepCompaction` and `rootingDepthCm` persisted | `engine/crop-operations.ts:1828-1838`, `:1876-1905` | source-verified | true |
-| Rooting/deep terms feed yield factor | `engine/soil-grading.ts:548-551` | source-verified | true |
-| Deep compaction feeds NAV sub-bucket | `engine/scoring.ts:404-415` | source-verified | true |
-| Carryover over seasons | `engine/soil-grading.ts:158-173`; `engine/observe-alerts.ts:2418` | source-verified | true |
-| No-till forbids `till` | `engine/tillage-policy.ts:75-83`; `tools/registry-work-orders.ts:531-540` | source-verified | true |
-| Worn implement relieves less | `engine/crop-operations.ts:1760-1788` | source-verified | **Corrected: shallow only** - `conditionFactor` affects `compactionRetention`, not `deepRelief` (`:1795-1832`, NEW-01) |
-| Deep relief is condition-blind | `engine/crop-operations.ts:1812-1832` | source-verified | **NEW-01: worn and fresh relieve the same deep compaction** |
+| Subsoil-to-field loop is not record-only | `crop-operations.ts:1903-2016` | Deep compaction, rooting depth, compaction, residue, weed seedbank written | source-verified |
+| Subsequent crop sees the improvement | `soil-grading.ts:549-551` `1 − deepCompaction×0.08 + (rootingDepthCm−60)×0.0005`; consumer `crop-completion-harvest.ts:700` | Yes, as a grading/quality factor at harvest | source-verified |
+| Improvement is specifically water/nutrient uptake | searched `rootingDepthCm`/`deepCompaction` consumers | No uptake reader: soil water/N pools are not changed by the pass, only organic matter bumps | source-verified (absence) |
+| No-till field refuses the order | `tillage-policy.ts:81-110`; `registry-work-orders.ts:531-541` | `TILLAGE_SYSTEM_CONFLICT` | source-verified |
+| High fuel cost charged against benefit | `deepTillFuelUpliftPct` `machinery-system.ts:972-1035`; fuel post in scheduler | Yes | source-verified |
+| Worn subsoiler relieves less | `conditionFactor` in `crop-operations.ts:1856-1885`; `machineWorkRateFactor` | Worn unit retains more compaction and works fewer acres/h | source-verified |
 
-## Trace
+## Findings
 
-`start_work_order(till, deep args)` -> completion -> `deepCompaction` down, `rootingDepthCm` up -> persisted -> `soilGradingQualityFactor` at crop valuation -> yield and NAV -> carryover alerts.
-
-## Specifics and gaps
-
-- The benefit is real and reaches yield/NAV, not just a counter.
-- Because the deep branch requires deep arguments (SS-01), an ordinary till pass with the same implement yields only shallow relief.
+- **UPTAKE-CLAIM-NUANCE** (Low): the brief promises water/nutrient uptake; the
+  real consequence is the harvest soil-grading factor plus an observation
+  carryover alert (`src/farmbench/engine/observe-alerts.ts:2575-2608`). Fix:
+  document the grading path, or wire rooting depth into water/N uptake if that
+  is intended. Positive: a deeper root zone raises available water uptake.
+  Negative: a shallow pass leaves uptake unchanged.

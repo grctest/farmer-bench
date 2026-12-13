@@ -1,30 +1,40 @@
 # Stage 1 - Recompute on mutation
 
+Objective: after an in-place mutation of a persisted field in the in-memory session, `stateHash` (and any cached canonical hash) must reflect the mutation, not a cached value.
+
+Design references: `lat.md/design-decisions.md#Immutable state`, `lat.md/provenance-integrity.md#Canonical hashing`, `lat.md/persistence.md#Canonical state and persistence`.
+
 ## Evidence matrix
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| Exposed | Yes | `stateHash` is a public facade export (`src/farmbench/engine/facade.ts:447`). |
-| Reachable | Yes | `snapshot` calls it (`facade.ts:439`); persistence calls `writeSnapshotImpl`. |
-| Executed | Not re-probed | Runtime not re-probed; source path traced. |
-| Effective | Yes | `stateHash` calls uncached `canonicalHash` (`facade.ts:448`). |
-| Observable/recoverable | Yes | A mismatch surfaces as `STATE_HASH_MISMATCH` through `PersistedDataError`. |
-| Settled/durable | Yes | Hash and JSON are written in one snapshot row. |
-| Repeatable/economical | Yes | One serialization feeds JSON and digest in `writeSnapshotImpl`. |
+| Exposed | Yes | `stateHash` is a facade export used by `snapshot` and CLI/season code (`src/farmbench/engine/facade.ts:447-449`). |
+| Reachable | Yes | `snapshot` calls it (`facade.ts:439`); snapshot writes go through `commitPhase` -> `writeSnapshotImpl` (`src/farmbench/persistence/run-store.ts:1179-1211`). |
+| Executed | Not re-probed | Runtime not re-probed; the code path was traced by reading source. |
+| Effective | Yes for `stateHash` / snapshot write | `stateHash` returns uncached `canonicalHash(state)` (`facade.ts:448`); `writeSnapshotImpl` serializes once with uncached `canonicalStringify` and hashes those bytes (`src/farmbench/persistence/snapshot-storage.ts:72-73`). |
+| Observable/recoverable | Yes | A changed `state_json` against the stored digest raises `PersistedDataError` code `STATE_HASH_MISMATCH` on read (`snapshot-storage.ts:328-350`); covered by `tests/unit/persistence/integrity.test.ts:60-95`. |
+| Settled/durable | Yes | JSON and digest are written in the same snapshot row and transaction. |
+| Repeatable/economical | Yes | One serialization feeds both stored JSON and digest; no hash cache is consulted. |
 
-## Trace
+## Trace (source-verified)
 
-- Tool/schema: no agent tool; internal facade export.
-- Registration/availability: exported from `engine/facade.ts`; documented at `lat.md/design-decisions.md:35`.
-- Handler: `stateHash(state)` -> `canonicalHash(state)` (`facade.ts:447-448`).
-- Engine mutation: none; read-only.
-- Scheduler/Night caller: snapshot writes happen through `commitPhase` -> `writeSnapshotImpl` (`src/farmbench/persistence/run-store.ts:345`, `:493`, `:1202`).
-- Persisted state/invariants: `writeSnapshotImpl` uses `canonicalStringify(state)` (uncached) and `sha256HexUtf8` (`src/farmbench/persistence/snapshot-storage.ts:69-73`), so an in-place mutation cannot yield a cached digest.
-- Observation/alert: hash mismatch on read is wrapped as `PersistedDataError`.
-- Ledger/NAV: no direct effect.
-- Source symbol: `src/farmbench/engine/facade.ts#stateHash`, `src/farmbench/core/canonical.ts#canonicalHash`, `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`.
-- Evidence class: source-verified.
+- Tool/schema: internal facade export, no agent tool.
+- Handler: `src/farmbench/engine/facade.ts#stateHash` -> `src/farmbench/core/canonical.ts#canonicalHash` (domain prefix `farmbench-canonical-json-v1` + NUL, then SHA-256).
+- Persistence: `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` computes `stateHash = sha256HexUtf8(stateJson)` from the same `canonicalStringify(state)` string used for `state_json` (lines 72-73).
+- Envelope: `src/farmbench/runner/dispatcher.ts#envelopeStateHash` (lines 648-652) deliberately reproduces the facade framing with the uncached stringifier; comment says it "stays byte-identical to `stateHash`".
+- Cached variant: `src/farmbench/core/canonical.ts#canonicalHashCached` (lines 72-76) uses `canonicalStringifyCached` (lines 39-46), whose WeakMap cache is verified only under `FARMBENCH_VERIFY_CACHE=1` (`canonical.ts:120-131`).
+
+## Observed state changes, rejection codes, score effects
+
+| Path | Change | Rejection code | Score effect |
+| --- | --- | --- | --- |
+| `stateHash` after in-place mutation | Digest recomputed from current bytes | none | none (hash is provenance, not a score input) |
+| Snapshot read of tampered `state_json` | Mismatch detected | `PersistedDataError('STATE_HASH_MISMATCH')` | none |
+| Ledger/event row tampered | Mismatch detected | `PersistedDataError('ROW_HASH_MISMATCH')` | none |
+| `canonicalHashCached` after in-place mutation of a cached subtree | Stale digest (cache hit) unless verify flag throws | `CanonicalCacheMutationError` (code `CANONICAL_CACHE_MUTATION`) only under `FARMBENCH_VERIFY_CACHE=1` | none |
 
 ## Result
 
-Pass. The hash is recomputed from current state on both the facade and persistence paths. `canonicalHashCached` (`src/farmbench/core/canonical.ts:72`) is documented as cached, but it has no live caller in `src/farmbench` (only its definition matches). The design-decisions doc correctly explains that `stateHash` deliberately uses the uncached path; `lat.md/persistence.md:33` still claims the opposite (see finding F-50-1).
+**Pass** for the required paths: `stateHash` and the snapshot writer recompute from current state, so an in-place mutation followed by a hash read yields a changed digest.
+
+Caveat: `canonicalHashCached` is the one canonical hash that can return a stale value after in-place mutation, and it has no production caller in `src/farmbench` (only tests, e.g. `tests/unit/zz-todo-v3-contracts.test.ts:1059-1067`). It is a trap rather than a live defect; see F-50-6.

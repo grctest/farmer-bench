@@ -1,31 +1,62 @@
-# Observability-fidelity farmer
+# Observability-fidelity farmer — audit report
 
-Audit of the narrow lens: **fidelity levels edit only the prompt/read view and never canonical state or settled values**. Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime status: **not re-probed** (no dispatcher probe authorized in this environment).
+Entity: fidelity levels change only what the agent sees, never canonical state or settlement.
+
+- Prompt: `prompts/extra-prompts/information/10-observability-fidelity-farmer.md`
+- Lens: fidelity is view-only, observable and correct.
+- Source root audited: `/workspace/farmer-bench/src/farmbench` (current tree, read-only audit).
+- Fixed setup: `--seed 1` as pinned by the prompt's cross-level comparison; canonical
+  `standard` opening; 365-day season. **Runtime not re-probed** (source-only audit per
+  `prompt_results/_rerun/RULES.md`); every claim below is source-verified, never a runtime claim.
 
 ## Overall verdict
 
-**Partially functional.** The view-only guarantee for canonical state holds on every traced path: `applyObservability` and `applyAgentObservability` are pure, return new objects, and are only consumed by prompt building and read-result projection. Two presentation defects were found: the `delayed` level leaves `noticeCount` stale, and the `full` level emits no `observability.reportKey`, so fidelity-grouped results cannot identify full runs. Read-tool payloads are fidelity-projected by design (documented), so the stricter "byte-identical payloads" expectation is not met even though canonical state is untouched.
+**ready-with-findings.** The hard guarantee holds: the fidelity transforms are pure
+functions over agent-facing data, they are only applied at the prompt/read boundary
+(`providers/prompt.ts#buildDayPrompt`, `runner/dispatcher-transcript.ts#observationWithSessionContext`),
+and canonical `FarmState` is never passed through them. No fidelity-derived value is
+written into a tool mutation envelope, a settled field, or the ledger.
 
-### Enhancement pass
+The defects are in fidelity *semantics* and *evidence*, not in state leakage:
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional**. All five original findings re-derived from current source and confirmed (5 confirmed, 1 corrected scope on F-10-01, 0 invalidated, 1 new Low: `missing` omits records per tick so delta mode reports phantom changes). F-10-02's proposed metadata-on-`full` option would change prompt goldens; a side channel is the safe fix. See [findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary) and [verification.md](./verification.md#enhancement-pass).
+1. `delayed` hides live, actionable alerts while retaining expired ones, and the two
+   fidelity implementations disagree about what `delayed`/`missing` mean.
+2. The run-config fidelity knobs (`noisePct`, `delayHours`, `missingRecordPct`,
+   `ambiguousAlertPct`) are persisted and invariant-checked but never read by either
+   transform; all magnitudes are hardcoded.
+3. There is no cross-fidelity equivalence evidence: no test or artifact compares canonical
+   state after identical calls at each level, `missing` is downgraded to `full` on the
+   scenario path, and `ResultProvenance` cannot even represent `missing`.
+4. `get_advice` (the only `readOnly: false` `get_*` tool) bypasses fidelity projection
+   entirely, so a paid read returns identical exact truth at every level.
 
-## Technical vs economic result
+## What works
 
-- Technical: canonical-state fidelity isolation **passes**; prompt/read-view consistency **partially passes** (2 Medium/Low defects).
-- Economic: settled cash/NAV are derived from `FarmRun.state` and are never read back from a projected observation, so fidelity cannot change settlement. Not re-probed at runtime.
+- `applyObservability` is deterministic, seed-addressed and pure: `full` returns the input
+  unchanged; every other level returns new arrays/objects (`runner/observability.ts:185`).
+- `applyAgentObservability` is applied only to read-only results at the dispatcher
+  boundary, and `isReadOnlyTool` honours an explicit `readOnly: false`
+  (`tools/registry-types.ts:128`, `runner/dispatcher-transcript.ts:70`).
+- `buildObservation` is canonical-state derived with no fidelity parameter at all
+  (`engine/observe.ts:2256`, `ObservationOptions`); the engine layer cannot import the
+  runner transform (`engine/observe.ts` has no runner import).
+- Mutation tool results are not projected, and `session.run.state` is never projected.
+- Scoring and settlement never read `observability`; the level is provenance only
+  (`runner/results.ts:216`, `persistence/run-manifest.ts:25`).
 
-## Stage documents
+## Documents
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [stage-1-canonical-baseline.md](./stage-1-canonical-baseline.md) | Baseline state is canonical; fidelity applied after observation build. |
-| 2 | [stage-2-prompt-view.md](./stage-2-prompt-view.md) | `applyObservability` is pure and prompt-only. |
-| 3 | [stage-3-observation-build.md](./stage-3-observation-build.md) | `buildObservation` has no fidelity input; applied at presentation. |
-| 4 | [stage-4-tool-payloads.md](./stage-4-tool-payloads.md) | Read payloads projected by design; mutation payloads untouched. |
-| 5 | [stage-5-alerts.md](./stage-5-alerts.md) | Alerts are transformed/withheld; critical-alert remedy kept in prompt window. |
-| 6 | [stage-6-round-trip.md](./stage-6-round-trip.md) | Identical calls mutate identical canonical state; projection is post-commit. |
-| 7 | [stage-7-settlement.md](./stage-7-settlement.md) | Cash/NAV come from state, not projection. |
-| 8 | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Fixed-seed year evidence not re-probed; source evidence documented. |
+| File | Stage |
+|---|---|
+| [01-canonical-baseline.md](01-canonical-baseline.md) | Canonical state before any fidelity transform |
+| [02-prompt-view.md](02-prompt-view.md) | `applyObservability` is a view transform |
+| [03-observation-build.md](03-observation-build.md) | `buildObservation` then fidelity |
+| [04-tool-payloads.md](04-tool-payloads.md) | Which tool payloads may differ |
+| [05-alerts.md](05-alerts.md) | Alert behavior under each level |
+| [06-round-trip.md](06-round-trip.md) | Identical call, identical canonical mutation |
+| [07-settlement.md](07-settlement.md) | Cash/NAV match across levels |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Fixed-seed evidence of view-only fidelity |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+| [verification.md](verification.md) | What was and was not verified |
 
-See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+Verdict scale: `ready` / `ready-with-findings` / `not-ready`.

@@ -1,76 +1,30 @@
-# Findings and fixes – corn/soybean rotation seam
+# Findings and fixes - corn -> soybean rotation seam
 
-No Critical or High defect was found. The seam's core hand-offs are wired. The items below are Medium/Low.
+Source-only audit of the current tree. No source, test, catalog, config or `lat.md` file was modified. Every finding names the exact symbol and a proposed positive and negative regression scenario.
 
----
+## CS-01 (High) - Rotation establishment quality is dead in production
 
-## SEAM-01 – Soybean fixation is not applied at harvest settlement; the legume credit is a separate bank
+- Where: `src/farmbench/engine/field-history.ts#plantingRotationQuality` (`:660-679`) and `#withPlantingHistoryQuality` (`:681-700`), the only writer of `initialQuality` (`:696`).
+- Evidence: repository-wide grep finds no production caller; the only references outside `field-history.ts` are `tests/field-history.test.ts` and `tests/helper-wiring.test.ts`. The planting tool consults `rotationAcceptance` only for the strict-mode verdict (`src/farmbench/tools/registry-work-order-planting.ts:1452-1480`), and `strictPolicyFromInput` defaults to advisory (`src/farmbench/tools/registry-work-orders.ts:127-143`). The advisory `penaltyFactor` has no other reader.
+- Impact: the corn -> soybean hand-off gives the soybean year no establishment bonus and a corn-after-corn year no quality penalty in a default run. Only an explicit `rotationPolicy: 'strict'` caller sees any rotation consequence, and that consequence is a refusal, not a quality difference.
+- Fix: in the planting path, before the stand is created, call `withPlantingHistoryQuality(field, cropId, yearIndex)` (or apply `plantingRotationQuality` to the new stand's initial quality) so the factor is persisted.
+- Positive regression: soybean after corn starts at 1.02x base quality; corn after corn starts at `1 - 0.04 x consecutiveYears` (bounded 0.7).
+- Negative regression: a strict-mode corn-after-corn planting is still rejected with `ROTATION_REJECTED`; a field with no history keeps quality 1.
 
-- **Severity:** Medium (mechanism/documentation mismatch; possible N double-count, unproven)
-- **Location:** `src/farmbench/engine/crop-nutrients.ts:347` (`settleCropNutrientsAtHarvest` credits fixation only for `alfalfa`); `crop-nutrients.ts:247` (fixation reduces daily soil uptake); `crop-completion-harvest.ts:617-640` (soybean 40 lb/ac credit added to soil)
-- **Claim vs current source:** The prompt states `settleCropNutrientsAtHarvest` debits corn N/P/K and `cropNitrogenFixationFraction` credits soybean nitrogen. In source, harvest settlement never applies soybean fixation; instead a separate 40 lb/ac residue credit is banked after settlement, while fixation already spared soil N during growth.
-- **Why it matters:** If the growth-time sparing and the residue credit both represent the same fixed N, the pool could be over-credited across a corn→soy→corn sequence; if they represent different N (uptake vs residue), the model is fine but the documentation is wrong. Either way the hand-off is not what the prompt describes.
-- **Exact fix:** Either (a) document the two mechanisms explicitly and add an invariant that soil N after a soybean year equals `before − cornRemoval + fixedResidue`, or (b) if double-counting is confirmed, subtract the fixation-spared amount from the residue credit in `crop-completion-harvest.ts` before `applyNutrients`.
-- **Positive regression scenario:** Run corn→soy→corn twice with a fixed seed; soil N after each soybean year changes by exactly the documented residue credit, and the following corn's sufficiency reflects it.
-- **Negative regression scenario:** A consecutive soybean year must not stack a second credit (`crop-completion-harvest.ts:621` guard); assert the second soybean year adds 0 lb/ac.
-- **Re-verified:** `settleCropNutrientsAtHarvest` still credits fixation only for `alfalfa` (`crop-nutrients.ts:346-347`); the soybean 40 lb/ac residue credit is still banked separately after settlement (`crop-completion-harvest.ts:621-640`) (source-verified).
+## CS-02 (Low) - Flat legume credit decoupled from the N balance
 
----
+- Where: `src/farmbench/engine/crop-completion-harvest.ts:618-640` (credit) versus `src/farmbench/engine/crop-nutrients.ts:331-420` (harvest debit) and `:242-251` (fixation-reduced uptake).
+- Evidence: the credit is `nitrogen_credit_lb_ac` (40 lb/ac, `src/farmbench/catalog/data/crops/soybean.json:63`) independent of yield, while the harvest debit is yield-scaled removal minus soil uptake.
+- Impact: at high soybean yield the N exported exceeds the credited 40 lb/ac; at low yield the credit over-compensates. The soil balance still reconciles (no cash or negative pool), so this is a calibration gap, not a mint.
+- Fix: derive the credit from the settled fixed-N fraction (`removal - soilUptake`) with the catalog constant as a floor, or document the flat estimate.
+- Positive regression: a higher-yield soybean year credits more N.
+- Negative regression: a consecutive soybean year still credits zero, and the pool never goes negative.
 
-## SEAM-02 – Planting-time rotation-quality helper is dead code
+## CS-03 (Low) - Cover crop invisible in the rotation history
 
-- **Severity:** Low
-- **Location:** `src/farmbench/engine/field-history.ts:644` (`plantingRotationQuality`), `:669` (`withPlantingHistoryQuality`), `:631` (`PlantingQualityField.initialQuality`)
-- **Claim vs current source:** The prompt's stage 3 implies `plantingRotationQuality` gives the soybean year an establishment bonus. It has no caller outside `field-history.ts`; `initialQuality` is never consumed. The live rotation quality is `refinedRotationQualityFactor` (`crop-quality.ts:640`) plus `zonedRotationPenaltyFactor` (`field-history.ts:538`) in `agronomy.ts:2031-2045`.
-- **Why it matters:** The capability is covered by the agronomy path, but the dead helper misleads readers and the prompt's stage-3 claim is only partly true.
-- **Exact fix:** Remove `plantingRotationQuality`, `withPlantingHistoryQuality` and `initialQuality`, or wire them into planting and delete the agronomy duplicate.
-- **Positive regression scenario:** Rotation quality still shifts management quality after planting via the agronomy path.
-- **Negative regression scenario:** Removal must not change persisted `FieldState`; a before/after snapshot should be identical.
-- **Re-verified:** `plantingRotationQuality` (`field-history.ts:644`) and `withPlantingHistoryQuality` (`:669`) still have no caller outside their own file (source-verified).
-
----
-
-## SEAM-03 – Prompt caveat CS-01 is stale (continuous-corn penalty now wired)
-
-- **Severity:** Low
-- **Location:** `yield.ts:62-90`; `crop-completion-harvest.ts:603-608`
-- **Claim vs current source:** The caveat lists CS-01 as open ("no live harvest caller"). Source shows `harvestedYield` receives rotation context and applies `continuousCornFactorForHistory`.
-- **Why it matters:** An auditor could waste effort re-proving a resolved item; recorded in `verification.md` as a prior item checked.
-- **Exact fix:** Update the caveat/documentation.
-- **Positive regression scenario:** A second consecutive corn year yields `< 1.0 ×` the first with identical inputs.
-- **Negative regression scenario:** A soybean year between two corn years must restore the factor to 1.0.
-- **Re-verified:** `harvestedYield` still applies `continuousCornFactorForHistory` when rotation context is passed (`yield.ts:62-86`), and harvest still passes it (`crop-completion-harvest.ts:603-608`) (source-verified).
-
----
-
-## Not re-reported (resolved, no regression)
-
-- `withFieldHistory` bounds history to four rows (`field-history.ts:23-40`).
-- `settleCropNutrientsAtHarvest` debits corn removal (verified; the soybean-credit half is SEAM-01).
-- `FINAL_PLANTING_DAYS` merges canonical RMA profiles (`timing-curves.ts:940-980`).
-
-## Enhancement pass summary
-
-Re-verified against current source; no runtime probe was performed.
-
-| ID | Disposition | Evidence |
-|---|---|---|
-| SEAM-01 | Confirmed | `crop-nutrients.ts:346-347`; `crop-completion-harvest.ts:621-640` |
-| SEAM-02 | Confirmed | `field-history.ts:644`, `:669`; no external caller |
-| SEAM-03 | Confirmed | `yield.ts:62-86`; `crop-completion-harvest.ts:603-608` |
-
-Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. The overall verdict is unchanged (Partially functional; economic viability not established).
-
-Fixes reviewed: SEAM-01's two alternatives are both valid (document + invariant, or de-duplicate the credit); SEAM-02 and SEAM-03 are cleanup/documentation fixes with no cross-report collision.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-FIELDHIST` - Same-year double crop accepted; ordering still enforced. Source: `engine/field-history.ts; engine/state/invariants-extra.ts`. Test: `tests/unit/engine/enh-field-history-invariant.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- Where: `src/farmbench/engine/field-history.ts#withFieldHistory` (`:27-49`, year-authoritative) with the cover-termination writer `src/farmbench/engine/crop-operations.ts:1490` and the cash-crop harvest writer `src/farmbench/engine/crop-completion-harvest.ts:161`.
+- Evidence: terminating a cover writes a `cover_mix` row for the current year; harvesting the cash crop the same year replaces that row because the year key is authoritative. `yearsSinceHistoryCrop` and `rotationAcceptance` then never see the cover.
+- Impact: a cover crop cannot break a disease interval in the history-based checks even though it was grown.
+- Fix: keep per-zone/double-crop rows (the zone history already allows `cropId:yearIndex` pairs) or record the cover in a separate bounded series consulted by interval logic.
+- Positive regression: corn after a terminated cover sees the cover as the predecessor.
+- Negative regression: the one-row-per-year invariant still holds for the merged field series.

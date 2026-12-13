@@ -1,52 +1,44 @@
-# Verification — skid loader blade
+# Verification - skid loader blade
 
-## Fixed evidence setup
+Source-only audit; runtime **not re-probed**. No test suite, check chain,
+dispatcher probe or live provider was run, per the batch rules.
 
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed**
+## Fixed inputs
 
-## Evidence classes
+| Item | Value |
+| --- | --- |
+| Seed | `audit-slb-2` (framing only; no run) |
+| Ruleset | `standard` |
+| Opening scenario | default opening (40-acre lease, 5,000,000c operating line, barn/machine shed) |
+| Horizon | 365 days |
 
-| Class | Notes |
-|---|---|
-| source-verified | catalog row, construct gate, completion, wear, repair, sale, NAV |
-| committed-artifact | construction economics note |
-| runtime-probed | none |
-| historical | configure-before-bind friction |
+## Method
 
-## Queries used
+Read the relevant non-test `lat.md/` documents plus root `README.md` and
+`CHANGELOG.md`; then re-derived status from current source: catalog row ->
+`TOOL_REGISTRY` entry -> availability -> handler -> engine mutation ->
+scheduler/Night -> observation -> ledger/NAV -> invariants. Claims are labelled
+source-verified / committed-artifact / runtime-probed / historical; none is
+runtime-probed.
 
-- `skid_loader_bucket|skid_loader_blade|skid_loader_forks|flower_cutter`
-- `constructAttachmentGate|CONSTRUCT_CONDITION_GAIN_PCT|ATTACH_SWITCH_HOURS|SWITCH_TRAVEL_KMH`
-- `USED_MACHINE_HOURS|USED_MACHINE_CONDITION`
-- `ATTACHMENT_CONSTRUCT_SUITABILITY`
+## Files and symbols read
 
-## Verified
+- `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#MachineSchema`, `#EQUIPMENT_OPERATIONS`
+- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`
+- `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `#weatherWearMultiplier`, `#applyMachineWear`, `#machineGrounded`, `#machineHoursUntilService`, `#repairQuoteCents`, `#coldStartFailureRisk`, `#defaultFuelCapacityL`, `#machineFuelBurnL`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#machineSaleQuoteCents`, `#auctionSettlement`, `#auctionRealisedGrossCents`, `#withRecomputedResale`, `#machineLaidUpForYear`
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyMachineOdometer`, `#applyMachineLayUp`
+- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
+- `src/farmbench/engine/application-constraints.ts#constructAttachmentGate`, `#ATTACHMENT_CONSTRUCT_SUITABILITY`
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`, `#CONSTRUCT_CONDITION_GAIN_PCT`
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
+- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding`
+- `src/farmbench/tools/registry/machinery.ts#get_machinery_status`, `#buy_machine`, `#lease_machine`, `#sell_machine`, `#loaderFuelStamp`, `#duplicateEquipmentAcquisition`
+- `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`; `machinery-auction.ts#auctionToolEntries`; `machinery-logistics.ts#lay_up_machine`; `structures.ts#sell_structure`
+- `src/farmbench/engine/observe-views.ts#projectInfrastructureView`, `#projectAssetWatch`
+- `src/farmbench/engine/scoring.ts#collectRawSums`, `#assembleNav`, `#computeNav`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`
 
-- Distinct T1 `construct` row, 2.1 m, 180000/90000/4800, 0-day lead
-  (`equipment.json:470-497`).
-- Used mint 58/2000 h (`machinery.ts:639`; `tools/registry/machinery.ts:1154-1156`).
-- 0.5 h switch, 8 kph (`machinery.ts:761`, `:766`).
-- `grade` suitability and refusal of other sub-tasks
-  (`application-constraints.ts:1997`, `:2028-2036`).
-- Idempotent construct completion (`infrastructure-assets.ts:1466-1507`).
-- Sale/NAV (`machinery.ts:488-580`, `scoring.ts:801`).
+## Limitations
 
-## Not verified
-
-- No runtime probe of configure→construct→repair→sale.
-- Economic value given base-loader redundancy.
-- Configure-before-bind behaviour in the current dispatcher.
-
-## Enhancement pass
-
-Re-checked the four findings against current source (read/grep only; runtime not re-probed).
-
-- **Re-verified (source-verified):** BLF-02 (`application-constraints.ts:1997,1999`; `machinery.ts:879`; `machine-capability.ts:435`), BLF-01 (`equipment.json:480,496`; `machinery.ts:1440-1455`), catalog row `equipment.json:470-497`, used mint `machinery.ts:639` / `tools/registry/machinery.ts:1154-1156`, switch `machinery.ts:761,766`.
-- **Needs-runtime:** BLF-03 (the `IMPLEMENT_INCOMPATIBLE` + `configure_machine` refusal exists at `machine-capability.ts:380-418`, but the extra-day cost is unproven) and BLF-04 (economic).
-- **Corrected:** none. **Invalidated:** none. **New:** none.
-- **Queries used:** grep `suitableConstructTasks`, `requiredAttachmentId|WRONG_ATTACHMENT|construct`; direct reads of `application-constraints.ts:1950-2056`, `machine-capability.ts:360-514`, `machinery.ts:820-959,1400-1455`, `catalog/data/equipment.json:470-497`.
-- **Evidence-class summary:** source-verified for catalog/gate claims; committed-artifact for the economics note; historical for BLF-03's day cost; runtime-probed: none. Stage documents were left unchanged because no stage verdict or material claim is now wrong.
+No runtime execution; economics are source-derived arithmetic; 365-day
+repeatability is unverified.

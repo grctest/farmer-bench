@@ -1,24 +1,21 @@
 # Gate 4 — Propagating
 
-**Verdict: pass.**
+Damage reaches neighbouring fields, blocks, water/pumps, stored lots, herds, structures and shared capacity via real callers. Evidence class: **source-verified**.
 
-Damage reaches neighbouring fields, blocks, water/pumps, stored lots, herds and shared capacity through real callers.
+| Source | Spread | Real caller | Persisted evidence |
+|---|---|---|---|
+| Hail swath | in-swath fields damaged, out-of-swath spared | `hailSwathIntensity` uses per-field `fieldLocationFromId`; `hailDamageForField` | stand quality per field |
+| Storm / flood | structures, stored lots, power, incidents | event → `openIncident`; structure damage `applyStructureWeatherDamage`; power outage | structure condition, incident, power state |
+| Drought regime | ET uplift, water demand, irrigation need | `applyClimateRegime`, soil water flux | soil water, `climate` regime |
+| Drainage failure | failed ditch/culvert/lane lowers drainage coefficient; waterlogged neighbours | `drainageAssetServiceFactor` → `effectiveDrainageCoefficientMmPerDay` | infrastructure asset condition |
+| Pest pressure | inter-zone spillover and rotation inoculum | `spreadPestZoneToZone` (capped 0.05/tick), `rotationPathogenPressure` | field/zone pressure, field history |
+| Herd heat/cold | health and condition into welfare, milk, sale gate | livestock tick → `herdWelfare`, `saleGateForHerd` | herd health/condition |
+| Shared water | one pump serves fields and stock water | `waterSystemStatus`, `checkStockWater` | water ops state |
+| Capacity | damaged machine/worker lowers slots | `capacityResourcesForState` | machine/worker state |
+| NAV | structural bucket and habitat/quality buckets | `environmentalQualityBreakdown`, `computeNav` | signed NAV buckets |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | campaign tool; irrigation, drainage, harvest tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/weather.ts#hailSwathIntensity` (seeded band: fields outside the swath stay undamaged), `#driftDepositionFactor`; `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` (tile drainage, ponding) |
-| Scheduler/Night caller | agronomy tick per field |
-| Persisted state | per-field soil/drainage/stand; shared pump/water state |
-| Observation/alert | pest/disease alerts, drainage and burst notices |
-| Recovery action | repair, drain, replant |
-| Buyer/disposal gate | grade |
-| Ledger/NAV settlement | per-field and shared repairs |
-| Exact source symbol | `src/farmbench/engine/weather.ts#hailSwathIntensity`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` (consumed at `crop-quality.ts:672`) |
-| Evidence class | source-verified |
+Neighbour separation is real: hail geometry is per-field position, and microclimate identity is per `parcelId:fieldId` (`microclimateForIdentity`) with `microclimateCentroidGapM` disclosing that the two hash bases differ.
 
-Notes: hail is spatially selective (band geometry from field id), so a swath can hit
-one field and spare a neighbour. Rotation pathogen/weed pressure is folded into
-the yield-quality factor and also surfaced by the observability read tool.
+## Verdict
+
+Gate 4 passes.

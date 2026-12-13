@@ -1,85 +1,37 @@
 # Verification - waterhemp
 
-## Fixed evidence setup
+## Method
 
-- Seed: 42
-- Ruleset: current
-- Opening scenario: standard diversified farm
-- Horizon: 365 days
-- Runtime behaviour: **not re-probed**. No `bun test`, harness probe, model
-  provider or lat CLI was run.
+- Source-only audit. Evidence setup: seed 42, `realism_v1` (`src/farmbench/engine/run-config.ts:241`), standard diversified farm, 365-day horizon.
+- Docs: non-test Markdown directly under `lat.md/`, `README.md`, `CHANGELOG.md`. No `plans/` or `deferred/` status.
+- No full test suite, check chain, dispatcher probe or live model provider. Runtime **not re-probed**.
+- All claims source-verified; none runtime-probed.
 
-## What was verified
+## Independent re-derivation of prior ids
 
-- `waterhemp` profile fields and host crops.
-- Deterministic profile selection and tie-break order.
-- Degree-day and weed growth path; the disease-only guard in
-  `diseaseInfectionPressure`.
-- Every production caller of `pestDegreeDayPressure`, `pestDailyGrowth`,
-  `pestLossBand`, `projectResistanceTrajectory`, `pestTreatmentDecision`,
-  `advancePestPressure`, `advanceWeedSeedbank`, `weedToolDecision`,
-  `WEED_TOOL_ECONOMICS`, `resistanceFactorAfterSpray`, `beneficialSuppression`,
-  `cropRelevantBeneficialSuppression`, `wildlifeFieldFactor`.
-- Weed completion charge resolution and `settledPestProfileId` persistence.
-- Harvest pest-value guard and the quality-floor semantics.
+| Prior id | Re-derived | Current status |
+|---|---|---|
+| W-01 | Yes: `agronomy.ts:1073-1078`, `crop-completion-harvest.ts:1242-1250` | Open (Medium) |
+| W-02 | Yes: `agronomy.ts:797-811` | Open (Medium) |
+| W-03 | Yes: `pests.ts:655-677`, `field-work.ts:915-940` | Open (Medium) |
+| W-04 | Yes: `pests.ts:295-302`, `application-constraints.ts:1600-1610`; prompt note contradicted | Open (Low) |
+| W-05 | Yes: `pests.ts:876-879` | Open as premise note (Low) |
 
-## What could not be verified
+## New in this pass
 
-- Runtime success of any dispatcher path (not probed).
-- Entity profitability over 365 days (one seed, no runtime).
-- Invariant survival across the year boundary.
+- W-06 (species seed-return chain dead), W-07 (pressure independent of seedbank).
 
-## Queries / reads used
+## Prompt premises re-checked
 
-- Grep: `advancePestPressure|diseaseInfectionPressure|...|pestAdvisoryPressure`
-- Grep: `pestDailyGrowth|pestDegreeDayPressure|pestLossBand|projectResistanceTrajectory|pestTreatmentDecision|economicThresholdPressure`
-- Grep: `resistanceFactorAfterSpray|beneficialSuppression|cropRelevantBeneficialSuppression|wildlifeFieldFactor|advanceWeedSeedbank|weedSpeciesTreatmentChargeCents|weedToolDecision|WEED_TOOL_ECONOMICS|carryoverPlantBackMet|weedChargeMemo|sprayDriftDecision`
-- Grep: `pestTreatmentChargeCents|weedSpeciesTreatmentChargeCents|ledgerRecordsWeedCharge|weedChargeMemo`
-- Direct reads: `engine/pests.ts`, `engine/agronomy.ts`, `engine/crop-completion-harvest.ts`,
-  `engine/crop-zones.ts`, `engine/beneficials.ts`, `engine/wildlife.ts`,
-  `engine/application-constraints.ts`, `engine/phenology.ts`,
-  `tools/registry/field-work.ts`, `tools/registry/field-work-advisory.ts`,
-  `tools/registry/field-work-resistance.ts`, `tools/registry/info-economy.ts`,
-  `tools/registry-work-orders.ts`, `lat.md/precision-agronomy.md`.
+- "First-match crop path is deterministic (e.g. potato blight precedes PVY/blackleg)": deterministic, but the example is a potato artifact (`pests.ts:535-559`). For corn the tie-break is insertion order among corn_rootworm, gray_leaf_spot and waterhemp.
+- "`pestLossBand` has no production caller": stale; `pestSettlementEconomics` consumes it (`pests.ts:730`).
+- "The weed-ladder charge is now priced by `weedSpeciesTreatmentChargeCents`": contradicted; the helper is dead (W-04).
 
-## Evidence-class summary
+## Environment limitations
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+None. No EIO was observed.
 
-## Enhancement pass
+## Not checked
 
-Re-verified against current source:
-
-- Profile and selection: `pests.ts:473-486`, `:514-561`.
-- Pressure/quality: `pestPressureComponents` (`agronomy.ts:873-981`),
-  `fieldPestQuality` (`:984-1090`), quality floor (`pests.ts:287-293`),
-  seedbank update (`agronomy.ts:1425-1436`).
-- Charges and settlement: `weedCompletionCharges` (`agronomy.ts:770-812`),
-  persisted profile (`:2059-2073`), harvest guard
-  (`crop-completion-harvest.ts:1245-1253`).
-- Weed tools/resistance: `weedToolDecision` (`application-constraints.ts:911`,
-  callers `crop-operations.ts:1616`,
-  `spatial-nutrients-spray-health.ts:757`), `WEED_TOOL_ECONOMICS` (`:1620-1630`),
-  `resistanceFactorAfterSpray` (`:1793-1826`), `fieldMoaResistance`
-  (`agronomy.ts:617-726`), invariants (`state/invariants.ts:637`).
-
-What changed: one stage claim was corrected - `cropRelevantPestIds` includes
-waterhemp, but no beneficial profile targets it, so no release can suppress this
-weed. All five findings were confirmed. The prompt's "resolved" claim about
-`weedSpeciesTreatmentChargeCents`/`weedChargeMemo` is contradicted by source
-(W-04).
-
-Queries used (grep/read only): `advanceWeedSeedbank|weedToolDecision|WEED_TOOL_ECONOMICS`;
-`weedSpeciesTreatmentChargeCents|weedChargeMemo|ledgerRecordsWeedCharge`;
-`operation.*weed|weed.*operation`; `'weed'` across `src/farmbench`.
-
-Evidence-class summary for this pass: source-verified for every claim;
-committed-artifact 0; runtime-probed 0 (runtime not re-probed); historical 0.
-
-Could not verify: runtime dispatcher success, 365-day terminal state,
-entity profitability and invariant survival across the year boundary.
+- No fixed-seed run: profitability, terminal state and multi-season repeatability unverified.
+- Dispatcher schema parity asserted from registry source only.

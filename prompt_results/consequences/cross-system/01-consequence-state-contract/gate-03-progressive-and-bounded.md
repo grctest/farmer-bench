@@ -1,30 +1,28 @@
-# Gate 3 — Progressive and bounded
+# Gate 03 — Progressive and bounded
 
-**Verdict: Fully functional (source-verified).**
-
-Severity and clocks worsen with exposure under published clamps, with no unbounded integer
-or arbitrary reset.
+Severity and clocks worsen with exposure under published clamps; no unbounded integer and no arbitrary reset.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `husbandry_task`, `manage_storage`, `manage_livestock` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeTool` |
-| Engine mutation | `care.ts#careStatus` (penalty per day), `drying.ts#mycotoxinRiskIndex`, `drying.ts#wetBinSpoilageBu` |
-| Scheduler / Night caller | `tick.ts#runTick` |
-| Persisted state | `HerdState.healthPct`, `InventoryLotState.wetHoldingHours`, `FieldState.weedSeedbank` |
-| Observation / alert | `livestock-reserves.ts#conditionTrendIsFalling`, `drying.ts#grainStorageRiskReadout` |
-| Recovery action | feed/water/vet, aeration/drying |
-| Buyer / disposal gate | `effectiveGradeForLot` (`sample` at risk ≥ 50) |
-| Ledger / NAV settlement | `postLedgerEntry`, `computeNav` |
-| Exact source symbol | `src/farmbench/engine/livestock-reserves.ts#dailyMortality` |
-| Evidence class | source-verified |
 
-## Notes
-- `careStatus` clamps feed penalty to 2/day, water to 3/day, bedding to 0.25/day (`care.ts:410-421`).
-- `dailyMortality` clamps the rate to 1 and head loss to `[0, head]` (`livestock-reserves.ts:261-269`).
-- `mycotoxinRiskIndex` clamps to 0..100 (`drying.ts:945-954`).
-- `missedMilkingFactor` floors at 0 (`dairy-operations.ts:167-172`).
-No reset path was found that clears these without a paid action or a documented safe-moisture condition
-(`clearWetClockIfDry`, `drying.ts:119`).
+- **Public tool/action and schema**: all state-changing tools plus every Night tick.
+- **Registration / availability**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler / engine mutation**: progression helpers below.
+- **Scheduler/Night caller**: `agronomy`, `livestock`, `storage` paths in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
+- **Persisted state**: `FieldState.weedSeedbank`, `FieldState.herbicideCarryover`, `FieldState.compaction`, `HerdState.missedMilkings`, `InventoryLotState.wetHoldingHours`, `InventoryLotState.qualityGrade`.
+- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]] (deadline horizon).
+- **Recovery action**: dry, treat, till/terminate, cleanup.
+- **Buyer/disposal gate**: [[src/farmbench/engine/drying.ts#effectiveGradeForLot]].
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
+- **Exact source symbols**: [[src/farmbench/engine/soil.ts#advanceWeedSeedbank]], [[src/farmbench/engine/soil.ts#decayHerbicideCarryover]], [[src/farmbench/engine/soil-grading.ts#compactionUplift]], [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]], [[src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+- Soil pressures are clamped to 0..1 by the invariant hub: [[src/farmbench/engine/state/invariants.ts#assertFieldChemicalState]] bounds `weedSeedbank`, `herbicideCarryover` and work-order-derived `sprayResistance`. Progression is monotone under exposure and decays under cover/herbicide half-life.
+- `wetHoldingHours` advances by elapsed hours and refuses non-finite growth (`storage-logistics.ts:830-852`); the lot's `wetHoldingLimitHours` is a published bound.
+- `missedMilkings` increments on a missed milking and is reset only by a completed milking ([[src/farmbench/engine/livestock-tick.ts]]), not by an arbitrary caller flag.
+- `healthPct` is 0..100 and enforced by [[src/farmbench/engine/state/invariants-livestock.ts#assertLivestock]].
+
+No unbounded counter or arbitrary reset was found in the audited seams. Care-stamp arithmetic has a bounded-input caveat (F4): a future or partial stamp disables rather than worsens the penalty.
+
+**Result: PASS with Low caveat F4.**

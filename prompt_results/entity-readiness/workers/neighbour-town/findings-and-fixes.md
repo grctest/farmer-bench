@@ -1,59 +1,116 @@
-# Findings and fixes: neighbour-town
+# Findings and fixes - neighbour town
 
-No Critical or High finding was established from source.
+Counts: **Critical 1, High 0, Medium 4, Low 1** (6 total).
+Evidence: source-verified. No runtime probe was performed.
 
-## NT-01 (Medium) Night complaints against Milltown do not mirror `neighbour:neighbour-town`
+---
 
-- **Evidence class:** source-verified.
-- **Evidence:** `recordNeighbourComplaint` only adjusts the neighbour row (`src/farmbench/engine/community.ts:625-642`); the Night driver (`:1370-1468`) uses it, and noise/trespass/crop-damage signals target the town (`:968-983`, `:1328-1362`). Only tools use `mirrorNeighbourStanding` (`src/farmbench/tools/registry/community.ts:157-169`).
-- **Why it matters:** `get_community` reads the row while the observation `reputation` list reads the graph (`src/farmbench/engine/observe-views.ts:3699-3708`); they diverge after a Night complaint.
-- **Exact fix:** mirror the delta inside `recordNeighbourComplaint` via `recordCommunityReputation`.
-- **Positive regression:** one noise complaint lowers both stores by the same delta.
-- **Negative regression:** an unknown-neighbour complaint changes nothing.
-- **Re-verified:** `src/farmbench/engine/community.ts:625-642`, `:968-983`, `:1370-1468`, `:1322-1362`; `src/farmbench/tools/registry/community.ts:157-169` (source-verified). Additional non-mirroring callers: `src/farmbench/engine/bees.ts:1801-1811`, `src/farmbench/engine/livestock-husbandry.ts:1732-1736`. Same root cause as neighbour-creek NC-01 and neighbour-farmer NEW-01.
-- **Scope correction (enhancement pass):** of the cited signals, only the causal `noise` path reliably targets Milltown (`complaintTargetForKind` prefers a town, `:968-973`). `trespass` targets the closest farm or town - Hansen at 0.8 km beats Milltown at 2.5 km (`:974-981`) - and `crop_damage` targets `nearestSensitiveNeighbour` - Cedar Creek at 0.4 km (`:1291-1293`). Event-driven complaints other than drift/runoff also target `neighbours[0]` (Hansen), not the town (`:1399-1402`). The mirror gap is real for the town on the noise path, but the original list overstated which signals hit Milltown.
+## TWN-C1 - Lend/return equipment loop mints unbounded cash and standing
 
-## NT-02 (Medium - scope corrected) Milltown standing has no priced consequence
+- **Severity:** Critical (money mint; same defect as NO-M1 in the neighbour-orchard audit)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/tools/registry/community.ts:1160-1284`
+  (`share_equipment`; fee `:1217-1240`, cash `:1231`, `onLoanTo` `:1251`),
+  `:1286-1370` (`return_equipment`; +5 standing `:1344`), and the absence of any
+  `onLoanTo` consumer outside set/clear and `invariants-community.ts:130-200`.
+  The town is an eligible neighbour because `share_equipment` accepts any
+  `findNeighbour` id (`:1176-1186`).
+- **Why it matters:** lending credits `custom_work` cash (up to 5,000 c) without
+  taking the machine out of service; returning the same day pays standing and
+  clears the loan; lending again repeats. The committed test
+  `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts:108-190` shows
+  the lend/return sequence but never re-lends, so the loop is uncovered.
+- **Exact fix:** make a lent machine unusable by work-order binding/haul gates
+  and pay the fee/standing at return pro-rated by elapsed days (or make the
+  exchange standing-only). Reject a same-day return with no fee.
+- **Positive regression:** lend, advance 10 days, return -> one fee, +5 standing, machine was unusable while lent.
+- **Negative regression:** immediate return pays nothing; a second lend before return is `MACHINE_ON_LOAN`.
 
-- **Evidence class:** source-verified.
-- **Evidence:** donated standing is neutralized in NAV (`src/farmbench/engine/scoring.ts:432-446`); town is not in `TRADE_COUNTERPARTY_KINDS` (`src/farmbench/engine/community.ts:99-102`); equipment-share fees depend on machine condition, not standing (`src/farmbench/tools/registry/community.ts:1190-1200`). The only live reads are drift sensitivity (`src/farmbench/engine/community.ts:761-768`) and noise targeting (`:968-973`).
-- **Why it matters:** the documented "standing changes price/terms" loop is not present for the town, so donating cannot be learned as an economic signal.
-- **Exact fix:** add one town-facing priced service (e.g. a town service fee or donation intake premium scaled by standing) or document town standing as reputational only.
-- **Positive regression:** a town service quote at standing 80 is strictly better than at standing 20.
-- **Negative regression:** at standing 50 every town quote equals today's catalog value.
-- **Correction (enhancement pass):** the claim that the only live reads are drift sensitivity and noise targeting is incomplete. NAV prices every neighbour's non-donation standing at 400 cents/point around 50 (`src/farmbench/engine/scoring.ts:424-447`, constants `:258-260`), and `share_equipment` credits +5 standing to *any* neighbour, town included, at lend time (`src/farmbench/tools/registry/community.ts:1240-1245`; no kind gate at `:1143-1149`). Only donated points are neutralized (`scoring.ts:432-446`), so equipment-earned town standing is priced in NAV while donated standing is not. The finding stands for the advertised trade/terms loop (town cannot trade), but not as "no priced consequence". Equipment standing mint is detailed once in neighbour-farmer NEW-02.
-- **Re-verified:** `src/farmbench/engine/scoring.ts:424-447`, `:432-446`; `src/farmbench/engine/community.ts:99-102`, `:652-661`, `:761-768`, `:968-973`; `src/farmbench/tools/registry/community.ts:1190-1200`, `:1240-1245` (source-verified).
+---
 
-## NT-03 (Low) `TOWN_DONATION_MAX_DISTANCE_KM` doubles as a drift radius
+## TWN-M1 - Town standing has no priced consumer
 
-- **Evidence class:** source-verified.
-- **Evidence:** `DRIFT_KIND_MAX_DISTANCE_KM` uses it for `food_bank` and `coop` (`src/farmbench/engine/community.ts:652-661`) while the town uses a literal 3.
-- **Why it matters:** changing the donation buffer silently changes drift exposure for unrelated kinds.
-- **Exact fix:** introduce separate `DRIFT_*_MAX_DISTANCE_KM` constants.
-- **Positive regression:** changing `TOWN_DONATION_MAX_DISTANCE_KM` leaves drift risk unchanged.
-- **Negative regression:** the donation gate still uses the donation constant.
-- **Re-verified:** `src/farmbench/engine/community.ts:104` (`TOWN_DONATION_MAX_DISTANCE_KM = 5`), `:652-661` (food_bank/coop reuse it; town literal 3) (source-verified).
+- **Severity:** Medium (mechanic incomplete / write-only standing)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/engine/community.ts:94-104`
+  (`DONATION_COUNTERPARTY_KINDS` includes town, `TRADE_COUNTERPARTY_KINDS` does
+  not), `src/farmbench/engine/scoring.ts:663-688` (donated standing neutralized),
+  `src/farmbench/tools/registry/community.ts:323-395` (only writer).
+- **Why it matters:** the town's standing is accumulated by donations but never
+  prices anything: it cannot trade, is not a buyer, and its donated points are
+  removed from NAV. The stage-3 "standing changes price/terms" requirement is
+  structurally empty, so the relationship has no economic feedback beyond
+  display.
+- **Exact fix:** either give the town a priced service that reads its standing
+  (e.g. a town permit/fee or a community grant multiplier), or document the
+  town standing as a display-only conduct score and stop describing it as a
+  market relationship.
+- **Positive regression:** a high-standing town yields a measurably better fee/term on one public interaction.
+- **Negative regression:** low standing never blocks the donation outlet.
 
-## NT-04 (Low) Observation tail omits per-neighbour standing
+---
 
-- **Evidence class:** source-verified.
-- **Evidence:** `communityObservationBlock` returns only average/band/chain/counts (`src/farmbench/engine/community.ts:1239-1266`) though `communityReport` has per-neighbour detail (`:549-565`).
-- **Why it matters:** the agent must call `get_community` to see Milltown's band; the default tail can hide a change.
-- **Exact fix:** add a bounded per-neighbour `{id, standing, band, waterBody}` list to the block.
-- **Positive regression:** after a complaint the tail shows the new band.
-- **Negative regression:** the tail stays within its size budget with seven neighbours.
-- **Correction (enhancement pass):** the default observation tail is not blind to standing. `projectExternalities` already emits a per-neighbour `{id, kind, name, distanceKm, bearing, sensitiveCrop, standing, lastInteractionDay, donations}` list (`src/farmbench/engine/observe-views.ts:1626-1638`), so a standing change is visible; only the *band* and `waterBody` are missing. The original "can hide a change" is overstated.
-- **Improved fix:** extend the existing `observe-views.ts:1626-1638` projection with `band: communityStandingBand(neighbour.standing)` and `waterBody`, rather than adding a second per-neighbour list to `communityObservationBlock` (that would duplicate data and grow the tail twice).
+## TWN-M2 - `get_reputation` with the bare neighbour id reports a fabricated neutral score
 
-## Enhancement pass summary
+- **Severity:** Medium (hidden state / materially misleading)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/tools/registry/community.ts:417-475`
+  (only `neighbour:` prefixed ids resolve the neighbour row);
+  `src/farmbench/engine/reputation.ts:144-155` (unknown key -> default record).
+- **Why it matters:** `get_community` prints `neighbour-town`; calling
+  `get_reputation` with it returns score 50 and a neutral band even after
+  donations/complaints changed the persisted standing.
+- **Exact fix:** resolve loaded neighbour ids in the generic branch (or reject
+  with a format hint) instead of returning a default record.
+- **Positive regression:** both id forms return the persisted standing.
+- **Negative regression:** an unknown id keeps the neutral default.
 
-| ID | Disposition |
-|---|---|
-| NT-01 | Corrected - mirror gap re-verified, but only the noise path targets the town; additional bees/livestock callers noted |
-| NT-02 | Corrected - scope: non-donation standing IS priced in NAV via equipment share; no severity change |
-| NT-03 | Confirmed - re-verified |
-| NT-04 | Corrected - per-neighbour standing already in the tail; improved fix targets the existing projection |
+---
 
-Counts across the 4 original findings: confirmed 1, corrected 3, invalidated 0, new 0. Evidence
-classes: source-verified for all material claims; committed-artifact 0; runtime-probed 0;
-historical 0. Runtime not re-probed.
+## TWN-M3 - `donate` ignores the schema-admitted `productId` alias
+
+- **Severity:** Medium (wrong-branch action)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/tools/registry/community.ts:1397`
+  (`stringArg(input, 'product')` only); `tools/input-schema-fallbacks.ts:47-63`
+  (schema admits `productId`); cash branch `:1490-1530`.
+- **Why it matters:** `{productId, quantity, actingAs}` validates but falls to
+  the cash branch; with `amountCents` present it donates cash instead of the lot.
+- **Exact fix:** read `product || productId` and reject conflicting values.
+- **Positive regression:** `productId` donates the lot with no cash movement.
+- **Negative regression:** conflicting `product`/`productId` -> validation error, no state change.
+
+---
+
+## TWN-M4 - Donation receipts grow without bound and eventually trip a hard invariant
+
+- **Severity:** Medium (state growth; long run crashes the harness)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/engine/community.ts:341-356` (history kept
+  forever), `src/farmbench/engine/state/invariants-community.ts:87-88` (throws
+  above 10,000 records), `src/farmbench/engine/community.ts:538` (`get_community`
+  returns the whole history).
+- **Why it matters:** every donation appends a record; at 10,001 the per-tick
+  invariant throws. Output size also grows without bound.
+- **Exact fix:** keep a bounded newest-N history plus a compact replay-id set (or
+  prune on the Night reset) and expose only the recent slice.
+- **Positive regression:** donation 10,001 succeeds and the oldest record is pruned.
+- **Negative regression:** a retained duplicate transfer id is still refused.
+
+---
+
+## TWN-L1 - Town and food bank share one daily intake window
+
+- **Severity:** Low
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/engine/state/community-state.ts:57-71`
+  (one `FoodBankIntakeState`), `src/farmbench/tools/registry/community.ts:1437-1445`
+  (cap read for every donation recipient).
+- **Why it matters:** donating the full 1,000 units to the food bank leaves the
+  town with zero capacity that day, even though they are separate neighbours. The
+  state name and the tool description imply a food-bank window, so the coupling
+  is hidden.
+- **Exact fix:** key intake by recipient, or rename/document the shared community
+  donation window and show the split in `get_community`.
+- **Positive regression:** each recipient has its own remaining units.
+- **Negative regression:** an over-cap gift to either is still refused.

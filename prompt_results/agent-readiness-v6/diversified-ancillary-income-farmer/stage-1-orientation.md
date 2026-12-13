@@ -1,30 +1,29 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
-Tools: `get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, `get_profit_levers`.
+Tools: `get_enterprise_status`, `get_non_crop_insurance`,
+`get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`,
+`get_profit_levers`.
 
 ## Evidence matrix
 
-| Concern | Source symbol | Evidence class | Result |
-| --- | --- | --- | --- |
-| Offerings | `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` (line 33) | source-verified | Published seasons, head caps, prices, labour. |
-| Decommission liability | `src/farmbench/engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents` (lines 402-416) | source-verified | Sum over live energy sites + digesters. |
-| Power quote | `src/farmbench/engine/power-system.ts#powerExportQuoteCents` (line 575) | source-verified | Meter-derived kWh/tariff. |
-| Non-crop policies | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` (`get_non_crop_insurance`, order 32) | source-verified | Read-only policy view. |
-| Obligations | `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified | Payable wall from state. |
-| Profit levers | `src/farmbench/engine/profit-opportunities.ts` (line 639 reads energySites) | source-verified | Levers reflect current sites. |
+| Gate | Result | Tool | Registration | Readout | Prerequisites / capital disclosed | Source symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Exposed | Pass | `get_enterprise_status` | one entry, domain `markets` | diversified events/sites/digesters, apiary, energy economics and weather, energy site status, digester status, decommission liability total, agritourism offerings | energy payback and NAV delta per acre; digester head gate and enabling tools | `src/farmbench/tools/registry/diversification.ts:424-580` | source-verified |
+| Exposed | Pass | `get_non_crop_insurance` | one entry | policies, coverage, renewal | property prerequisites for agritourism cover | `tools/registry/insurance.ts:1113` | source-verified |
+| Exposed | Pass | `get_upcoming_obligations` | one entry | payables within a horizon | loan, rent, premium, payroll, program items | `tools/registry/finance.ts:1010`; `engine/finance/obligations-night.ts:67-290` | source-verified |
+| Exposed | Pass | `get_nav_breakdown` | one entry | per-bucket NAV | discloses structures, inventory, liabilities | `tools/registry/observability.ts:1452`; `engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | Pass | `get_power_status` | one entry | grid state, meter, load shedding | names settlement tools | `tools/registry/operations.ts:877`; `engine/power-system.ts` | source-verified |
+| Exposed | Pass | `get_profit_levers` | one entry | opportunity list sorted by relevance | phantom tools dropped | `tools/registry/profit-levers.ts:21`; `engine/profit-opportunities.ts:1031-1066` | source-verified |
+| Effective | Pass | capital and liability disclosure | energy site status publishes `decommissionLiabilityCents`, `enablingTool: settle_energy_contracts`; digester status publishes head gate, flat revenue, decommission liability, `enablingTool` | - | before investing | `diversification.ts:470-560` | source-verified |
+| Effective | Pass | decommission total | `diversifiedDecommissionLiabilityCents` sums energy sites and digesters | - | - | `engine/diversified-enterprises.ts:402-416` | source-verified |
+| Observable | Pass | offering catalogue | `AGRITOURISM_OFFERINGS` published with price, head cap, season, labour per head | - | - | `diversified-enterprises.ts:35-76` | source-verified |
 
-## Trace
+## Notes
 
-- Read-only tools; no caller-authoritative economics.
-- Registration: one entry each.
-- Engine mutation: none.
-- Observation: `buildObservation` reports `energySites`, digesters, offerings and
-  decommission liability (observe.ts:3438).
-- Ledger/NAV: read-only projection.
-
-## Verdict
-
-**Fully functional (source-supported).** The agent can inspect offerings, sites,
-policies, capital needs and decommission liabilities before investing. Runtime not re-probed.
+- Orientation is complete: the agent can see the offering catalogue, the energy
+  economics, the digester head gate and the decommission liability before
+  spending.
+- All reads are source-verified; none was executed.

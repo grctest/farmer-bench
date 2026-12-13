@@ -1,100 +1,108 @@
-# Curing line - findings and fixes
+# Findings and fixes - curing line
 
-Ranked Critical / High / Medium / Low. Each finding is source-verified unless labelled otherwise.
+Fresh ids for this run. All findings are source-verified; none is a runtime result.
 
-## CUR-01 - Raw lot quality is discarded at curing
-- Severity: Medium
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:845-853`
-- Why: the cured lot grade is `source.grade` only for flower lots; every meat/produce lot becomes `profile.grade` (`cured`). A premium graded carcass and a plain lot yield the same grade, so the raw lot's postharvest quality is not consequential.
-- Fix: derive the finished grade from the source lot's persisted grade/storage quality (e.g. a `curedGradeFromLot(source, profile.grade)` helper), and persist the source grade on the batch.
-- Positive regression: process a `prime` carcass and a `standard` carcass on the same line; assert the finished lot grades are ordered and differ.
-- Negative regression: a caller-supplied `grade: 'prime'` arg on `process_value_added_batch` must not change the output grade (assert `ignoredArgs` contains `grade` and the stored grade equals the state-derived value).
-- Re-verified: `src/farmbench/engine/value-added-processing.ts:844-850`; caller grade echoed at `src/farmbench/tools/registry/value-added-processing.ts:133-138` (source-verified).
+## CU-01 - High - Labour cost divides a per-minute rate by 60
 
-## CUR-05 (Medium -> Low) - Register price can sit below the booked output basis
-- Severity: Medium -> **Low** (re-graded: the arithmetic threshold is not reachable at current catalog prices; kept as guard arithmetic)
-- Evidence: source-verified arithmetic, not runtime-probed
-- Location: `src/farmbench/engine/value-added-processing.ts:128-151,734-773`
-- Why: output is booked at `consumedValue + labour + energy`; sale is `3_000 c/kg * outputKg`. For a raw meat basis above ~1,610 c/kg the sale realises a loss on the batch even at full capacity.
-- Re-verified: `src/farmbench/engine/value-added-processing.ts:128-151`, `:734-773` (source-verified). Break-even is `0.72 × 3_000 − (22 × 25/60 + 540) ≈ 1,611 ¢/kg` raw. The highest catalog meat product is `graded-carcass` at 210 ¢/lb ≈ 463 ¢/kg (`src/farmbench/catalog/data/products/livestock.json:162-177`), and per-head lots (`cull-cow`, `beef-calf`, `spent-hens`) cannot pass the kg gate at all (`rawLotQuantityKg` has no `head` unit, `:257-261`, `:641-643`). So the loss case is not reachable in the fixed setup; the arithmetic guard is still correct.
-- Fix: either calibrate `salePriceCentsPerKg` to the input basis band or cap the capitalised basis; add a status readout of expected margin.
-- Positive regression: a raw lot at 1,200 c/kg, full 90 kg capacity, sold within shelf life, yields positive margin.
-- Negative regression: a raw lot at 4,000 c/kg must surface a negative expected margin in `get_value_added_status` rather than silently booking a loss.
+- **Where:** `value-added-processing.ts#processValueAddedBatch` (`:847-852`), `#VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25` (`:404`); same pattern `postharvest.ts:527-531`.
+- **What:** 22 min/kg is charged as 9.17c/kg instead of 550c/kg - 60x understated; `DIRECT_LABOUR_CENTS_PER_HOUR = 1,800` divides by 60 because it is per hour.
+- **Impact:** costs understated for every line; curing drops from +904.65c to +1,445.49c per kg of meat.
+- **Fix:** remove `/ 60` in both labour expressions (or rename the constant to per-hour).
+- **Regression scenarios:** positive - 1 kg meat on curing charges 550c labour; negative - a caller `labourCents` cannot lower it.
 
-## CUR-02 - Finished output is fractional kilograms
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:734-735`
-- Why: `outputKg = floor(consumedKg * yield * 1000)/1000` yields a three-decimal quantity, contradicting the "integer kilograms" premise.
-- Fix: round to an integer kilogram (or document the fractional unit) and reject a zero after rounding.
-- Positive regression: 90 kg input mints an integer output quantity.
-- Negative regression: a tiny input that rounds to 0 kg returns `INVALID_QUANTITY` rather than a zero-quantity lot.
-- Re-verified: `src/farmbench/engine/value-added-processing.ts:734-735`; fractional kg is explicitly allowed at `src/farmbench/engine/markets.ts:1059-1066` and documented at `lat.md/crop-operations.md:96`, so this is premise drift, not a code defect (source-verified).
+## CU-02 - High - Direct-channel settlement capped at book value
 
-## CUR-03 - Packaging buys shelf life with no price signal
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:750-752,799-805`; schema `src/farmbench/tools/input-schema-fallbacks.ts:248`
-- Why: `packaged=true` is reachable and adds 7 shelf-life days for 3 c/kg, but the sale price is flat, so packaging is pure cost with no modelled quality outcome.
-- Fix: make the packaged batch carry a price or spoilage benefit, or document packaging as a shelf-life-only option.
-- Positive regression: a packaged batch survives past the unpackaged shelf life.
-- Negative regression: packaging cost is posted exactly once and appears in `get_value_added_status`.
-- Re-verified: `src/farmbench/engine/value-added-processing.ts:296`, `:750-752`, `:799-805`; `src/farmbench/tools/input-schema-fallbacks.ts:245-250`, `:1038`; `src/farmbench/tools/registry/value-added-processing.ts:115` (source-verified).
+- **Where:** `market-channels.ts:1130-1160`, `market-sale-paths.ts:666-690`, versus `markets.ts:171-262`.
+- **What:** `sell_direct` passes `valueCents`, so payable = `min(book, quote)`; `sell_product` pays the 3,000c/kg register.
+- **Impact:** the direct premium cannot produce a margin; outlets disagree.
+- **Fix:** omit `valueCents` for finished goods (as the flower-grade branch does), or add `bookValueIsCostBasisOnly`.
+- **Regression scenarios:** positive - book 1,743.5c/kg with a 2,850c/kg quote settles 2,850c/kg; negative - caller price still ignored.
 
-## CUR-04 - Ambiguous cap rejection
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:555-557,695-697`
-- Why: both the line cap and the batch cap return `RECORD_CAP_EXCEEDED`.
-- Fix: return distinct codes (`LINE_CAP_EXCEEDED`, `BATCH_CAP_EXCEEDED`) or include the limit name in `data`.
-- Positive regression: the 7th line build returns `LINE_CAP_EXCEEDED`.
-- Negative regression: the 25th active batch returns `BATCH_CAP_EXCEEDED` without dropping an existing batch.
-- Re-verified: `src/farmbench/engine/value-added-processing.ts:555-557`, `:695-697` both return `RECORD_CAP_EXCEEDED` (source-verified).
+## CU-03 - Medium - `cured` grade missing from `GRADE_DISCOUNTS`
 
-## CUR-06 - No duplicate-batch idempotency
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:619-915`
-- Why: a retried call on a partially consumed lot mints a second batch; there is no idempotency key.
-- Fix: accept an optional idempotency key and return the existing batch for a repeat.
-- Positive regression: two identical calls with the same key produce one batch.
-- Negative regression: two calls without a key on a fully consumed lot return `INVALID_QUANTITY`.
-- Re-verified: `src/farmbench/engine/value-added-processing.ts:619-915` has no dedupe key (source-verified).
+- **Where:** `grade-discounts.ts:26-74`, default `:84`; `market-sale-paths.ts:380-405`.
+- **What:** the processing grade is not a table entry, so `sell_direct` applies the 5% unknown-grade haircut.
+- **Impact:** silent 5% loss; inconsistent with `sell_product`.
+- **Fix:** add the processing grades at 0 (or map them to `A`).
+- **Regression scenarios:** positive - zero-premium curing settles at the full quote; negative - `cull` still 0.65.
 
-## New findings (enhancement pass)
+## CU-04 - Medium - Raw meat quality is not propagated
 
-## NEW-01 - `sell_direct` caps cured lots at book value, so only `sell_product` pays the register
-- Severity: High
-- Evidence: source-verified (arithmetic)
-- Location: `src/farmbench/tools/registry/market-channels.ts:1054-1055`, `:1100-1135`; `src/farmbench/engine/market-sale-paths.ts:687-690`; contrast `src/farmbench/tools/registry/markets.ts:215-231`.
-- Why: stage 05 claimed both outlets price from the register, but `settledLotPriceCents` pays `min(bookPerKg, gradeAdjustedMarketPriceCents)`. At `graded-carcass` = 210 ¢/lb ≈ 463 ¢/kg, book/kg = (463 + 22 × 25/60 + 540) / 0.72 ≈ 1,406 ¢ against the 3,000 ¢ register, so the direct outlet realises less than half the register. This is the same canonical defect as F-BUTTER-01, F-CHEESE-01 and F-CANNING-01.
-- Fix: for finished goods, skip the book-value cap in `settledLotPriceCents` (or pass a `finishedGood` flag) and settle from the engine register, still applying channel premium, certification and counterparty terms.
-- Positive regression: sell equal quantities of one cured batch via both outlets on a zero-premium channel; assert equal per-kg prices.
-- Negative regression: a caller price is ignored and echoed; an ordinary crop lot still hits the book cap.
+- **Where:** `value-added-processing.ts:735-782`, `:890-910`, `:936-960`.
+- **What:** the carcass/meat grade is discarded; the finished lot is always `cured` at a flat register.
+- **Impact:** quality has no consequence for production or price.
+- **Fix:** derive a bounded finished grade from persisted source grade; never a caller label.
+- **Regression scenarios:** positive - prime carcass yields a higher finished grade priced above `select`; negative - a caller `grade` is echoed as ignored.
 
-## NEW-02 - Labour rate is published per minute but charged per hour
-- Severity: Medium
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:305`, `:743-748`; same pattern `src/farmbench/engine/postharvest.ts:193`, `:527-532`.
-- Why: the constant is documented as cents per minute but the formula divides by 60, so curing labour is 9.17 ¢/kg raw instead of 550 ¢/kg. `DIRECT_LABOUR_CENTS_PER_HOUR = 1_800` (30 ¢/min) matches `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30`, indicating the per-minute reading is intended. Book values, margins and CUR-05's threshold all move.
-- Fix: remove `/ 60` from both labour formulas (or rename both constants to `..._PER_HOUR` and re-document), then recalibrate `salePriceCentsPerKg`.
-- Positive regression: 60 kg consumed at 1 min/kg charges 1,500 ¢ at 25 ¢/min.
-- Negative regression: the post-harvest band still charges 30 ¢/min and the two bands stay independent.
+## CU-05 - Medium - No idempotency guard on `process_value_added_batch`
 
-## Enhancement pass summary
+- **Where:** `value-added-processing.ts:884-889`; tool `tools/registry/value-added-processing.ts:108-166`.
+- **What:** an identical retried call consumes another slice and posts another cost with a new batch id.
+- **Impact:** double consumption on retry.
+- **Fix:** optional `clientBatchId` with a once-keyed ledger entry, or a last-batch key returning `ALREADY_APPLIED`.
+- **Regression scenarios:** positive - same client id twice yields one batch; negative - distinct ids yield two.
 
-Re-derived against current source on the fixed setup (seed 42, `standard` opening, 365-day horizon); runtime not re-probed.
+## CU-06 - Medium - `sell_product` sells the first matching lot, no lot selector
 
-| Disposition | Findings |
-|---|---|
-| Confirmed | CUR-01, CUR-02, CUR-03, CUR-04, CUR-06 |
-| Corrected | CUR-05 (Medium -> Low, reachability) |
-| Invalidated | none |
-| Superseded | none |
-| Needs-runtime | none |
-| New | NEW-01 (High), NEW-02 (Medium) |
+- **Where:** `markets.ts:179-180`, gate `:228-239`.
+- **What:** a spoiled first lot blocks a fresh one; no `lotId` argument.
+- **Impact:** fresh inventory can be stranded.
+- **Fix:** accept `lotId` or pick the first lot passing the gate.
+- **Regression scenarios:** positive - fresh lot sells with an expired one present; negative - only expired lots still refuse.
 
-Counts: **5 confirmed / 1 corrected / 0 invalidated / 2 new.**
+## CU-07 - Medium - Oversized direct sale throws instead of rejecting
 
-Shared root causes: NEW-01 is the canonical direct-outlet book cap reported as F-BUTTER-01/F-CHEESE-01/F-CANNING-01; NEW-02 is shared by all four processing-line reports.
+- **Where:** `market-channels.ts:601-607`, `markets.ts:1009-1011`.
+- **What:** quantity above the first lot's quantity throws `RangeError` -> dispatcher `HARNESS_ERROR`.
+- **Impact:** caller mistake misclassified as a harness fault.
+- **Fix:** check `lot.quantity >= quantity` and return `INSUFFICIENT_INVENTORY`.
+- **Regression scenarios:** positive - oversized request returns `INSUFFICIENT_INVENTORY`; negative - valid quantity settles.
+
+## CU-08 - Low - `sell_direct` schema admits `product_id`, handler reads `crop`/`cropId`
+
+- **Where:** `market-channels.ts:474-476`; `input-schema-fallbacks.ts:1216-1275`.
+- **What:** `product_id` is silently ignored.
+- **Impact:** ignored-argument policy violation.
+- **Fix:** resolve `product`/`productId` as a `crop` alias, or narrow the schema.
+- **Regression scenarios:** positive - `product_id` resolves the same lot; negative - caller price still ignored.
+
+## CU-09 - Low - `sourceHerdId` missing on collect lots; lineage helper unused
+
+- **Where:** `registry-livestock.ts:2055-2065`, `food-safety.ts#lotSourceHerdIds` (`:104-131`), `value-added-processing.ts:759-782`.
+- **What:** the withdrawal probe reads `sourceHerdId` only, so it falls back to species-wide and the persisted tick is the max over all herds.
+- **Impact:** conservative, not a bypass; clean herds can be blocked by unrelated treatments.
+- **Fix:** use `lotSourceHerdIds(source, state.inventory)`.
+- **Regression scenarios:** positive - treated herd's meat blocked; negative - clean herd's meat not blocked by another herd.
+
+## CU-10 - Low - Status readout gaps
+
+- **Where:** `tools/registry/value-added-processing.ts:232-290`; `observe-alerts.ts:2188-2203`.
+- **What:** healthy lots have no `enablingTool`; finished-lot rows omit `sourceLotId`.
+- **Impact:** minor agent friction.
+- **Fix:** add sale/process hints and `sourceLotId`.
+- **Regression scenarios:** positive - fresh lot reports a sale tool and source; negative - spoiled lot still reports disposal.
+
+## CU-11 - Low - `assertValueAddedState` is shallow
+
+- **Where:** `invariants-extra.ts:941-993`.
+- **What:** no batch-to-line/lot references, kind consistency or capacity checks.
+- **Impact:** malformed persisted batches can pass.
+- **Fix:** add reference and capacity assertions.
+- **Regression scenarios:** positive - batch naming a missing line throws; negative - well-formed batch passes.
+
+## CU-12 - Medium - `sell_structure` can decapitalise an owned line while leaving the line record
+
+- **Where:** `src/farmbench/tools/registry/structures.ts#structuresToolEntries` `sell_structure` (`structures.ts:176-215`), `#structureInUse` (`:56-130`); line structure at `value-added-processing.ts:684-697`.
+- **What:** the line's structure is sellable; the sale removes NAV and pays cash, but `extendedSystems.valueAdded.lines` persists, so processing continues at full capacity with no capital and a rebuild is refused `ALREADY_INSTALLED`.
+- **Impact:** state inconsistency and an economic exploit.
+- **Fix:** have `structureInUse` refuse structures that back a value-added/post-harvest line (or remove the line atomically on sale).
+- **Regression scenarios:** positive - an unrelated barn still sells; negative - a live curing-line structure is refused and posts nothing.
+
+## Severity summary
+
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 0 | - |
+| High | 2 | CU-01, CU-02 |
+| Medium | 6 | CU-03, CU-04, CU-05, CU-06, CU-07, CU-12 |
+| Low | 4 | CU-08, CU-09, CU-10, CU-11 |

@@ -1,23 +1,23 @@
-# Verification - farm lender
+# Verification
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+- Source-only audit under `prompt_results/_rerun/RULES.md`: no test suite, no check chain, no dispatcher probe, no live model provider.
+- Docs read: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md` (the lender-relevant ones: `finance.md`, `finance-night.md`, `enterprise-economics.md`, `catalog.md`, `catalog-loaders.md`, `compliance-trade.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scheduler.md`, `scoring.md`, `providers.md`).
+- Source read: `engine/lender.ts`, `engine/credit.ts`, `tools/registry/finance-credit.ts`, the lender/credit sections of `tools/registry/finance.ts`, `engine/finance/lending-night.ts`, `engine/finance.ts#settleDueCreditDisbursements`, `engine/consultation.ts#resolveProjectionArtifact`, `engine/observe.ts#lenderObservation`, `engine/scoring.ts` liability reads, `engine/state/invariants.ts`, `tools/registry.ts`, `runner/dispatcher.ts` context wiring, `catalog/finance.ts`, `catalog/data/realism/lenders.json`.
+- Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. **Not executed**; no runtime claim is made.
 
-- `src/farmbench/engine/lender.ts`: `REVIEW_WINDOW_OPEN_DAY = 1` (38), `REVIEW_WINDOW_CLOSE_DAY = 30` (41), `OPERATING_LINE_DUE_DAY = 275` (44); day-275 rollover package logic (`operatingLineRollover` 881-911, `rolloverOperatingLine` 1126-1161).
-- `src/farmbench/engine/info-network.ts`: `farm_lender` advice row (0.72, 0.15, 0c, 2 days, 0.5 h, no sale conflict) at 95-104.
-- Credit/lien machinery (`src/farmbench/engine/credit.ts`, `lender.ts#lienSaleGuard`) was read in earlier passes.
+## Evidence classes used
 
-## Not verified
+- source-verified: 100% of the material claims in this audit.
+- committed-artifact / runtime-probed / historical: only the prompt premise and prior reports, which were not used to establish current status.
 
-- The exact operating-line draw/repay mechanics and covenant test details in this session.
-- Any economic outcome (no probe).
+## What was not verified
 
-## Enhancement pass
+- Runtime dispatcher behaviour, RNG, and terminal state over 365 days (not re-probed).
+- Economic viability of the credit relationship (no run).
+- Exhaustive per-outlet sale-gate behaviour (call sites enumerated, not exercised).
 
-Re-verified: the three review/rollover constants, the advice row, `lenderReviewWindowOpen` (which reopens at day 275), the six-document package and seven-covenant tables, `lienSaleGuard`, `guaranteePricingCents`, the credit-tool surface (`finance-credit.ts`) and the `get_lender_status`/`get_credit_status` readouts. Also re-checked the identity claim: `lenders.json` is no longer a stub - it names two counterparties and `get_lender_status` publishes the primary one (`namedLenderFromCatalog`, `catalog/finance.ts:102-106`; `finance.ts:1268, 1403-1419`).
-Could not re-verify: actual draw/settlement behaviour across a season and any economic outcome - no dispatcher probe was authorized, so runtime is not re-probed (a fixed run would be seed 42, `realism_v1`, "standard diversified farm", 365 days).
-Queries used: grep `lender_consent`, `new_debt_without_consent`, `COVENANT_NEW_DEBT_MARKER`, `lender_spread_step_up_pts`, `lender_line_spread`, `borrowOperatingLine`, `settleDueCreditDisbursements`, `namedLenderFromCatalog`, `lenders.json`, `get_lender_status`, `baseRateBps`; reads of lender.ts, credit.ts, finance-credit.ts, finance.ts (borrow/readout sections), lending-night.ts and lenders.json.
-Evidence-class summary: all enhancement findings are **source-verified**; no runtime or committed-artifact evidence was added.
-Findings: NEW-01 (High) permanent, year-unscoped covenant/consent markers force an uncurable breach and default; NEW-02 (Medium) Night's negative-cash sweep bypasses the persisted package limit; NEW-03 (Low) `get_lender_status` silently ignores `baseRateBps` outside `whatIf`.
-Cross-report note: NEW-01 touches the same `programsState.applications` marker seam used by other finance reports; any fix must keep the `capex_cents` reset (`lending-night.ts:168-177`) and the `commercial_denial:` / `credit_rating:` readers working. No other assigned report proposes a conflicting change to these markers.
+## Environment
+
+- The workspace was readable throughout; no EIO retry or skipped path occurred.

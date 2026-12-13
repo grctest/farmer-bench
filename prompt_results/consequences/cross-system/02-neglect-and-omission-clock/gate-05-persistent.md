@@ -1,28 +1,32 @@
-# Gate 5 — Persistent
+# Gate 05 — Persistent
 
-**Verdict: Partially functional (source-verified).**
-
-Ages, service hours, missed sessions and debt survive their boundaries, but the exactly-once
-care guard is backed by a bounded log.
+Ages, overdue stamps, wear hours, missed sessions, debt and grade survive their documented boundaries.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `husbandry_task` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | `care.ts#recordCareTask` appends and slices `recentTasks` |
-| Scheduler / Night caller | `tick.ts#runTick` |
-| Persisted state | `HerdCareState.recentTasks`, `MachineState.hours`/`odometer`, `missedMilkings` |
-| Observation / alert | `namedDeadlines` |
-| Recovery action | chore/service |
-| Buyer / disposal gate | `livestockSaleGate` |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Exact source symbol | `src/farmbench/engine/care.ts#MAX_CARE_TASK_RECORDS` |
-| Evidence class | source-verified |
 
-## Notes
-- `MAX_CARE_TASK_RECORDS = 20` and the slice at `care.ts:579` mean the claim guards at `:480-511` only
-  see the last 20 records. See `findings-and-fixes.md` F1.
-- Service hours and odometer are persistent machine fields; repair does not rewind them (see gate 7).
-- `missedMilkings` is a herd counter that survives phase/tick/year because it is written on `HerdState`.
+- **Public tool/action and schema**: `end_phase`, year rollover, sale.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: [[src/farmbench/engine/facade.ts#endPhase]].
+- **Engine mutation**: clock advance only.
+- **Scheduler/Night caller**: `clock` slot in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
+- **Persisted state**: `HerdState.care` stamps (yearIndex/day), `missedMilkings`, `MachineState.engineHours`/`lastServiceEngineHours`, `WorkOrderState.pausedDay`/`pausedYearIndex`, `WasteState.lastCollectionDay`/`lastCollectionYearIndex`, `OwnerWellbeingState`.
+- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]] with `daysUntilYearDay`.
+- **Recovery action**: n/a.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]] at boundary.
+- **Exact source symbols**: [[src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision]] (`pausedDays` uses absolute run days, documented at `scheduler/index.ts:2283-2285`).
+- **Evidence class**: source-verified.
+
+## Assessment
+
+All audited clocks store absolute year/day pairs or monotone counters:
+
+- Care stamps are `(yearIndex, day)` pairs read by ordinal arithmetic (`daysSince`, `care.ts:712-719`).
+- Work-order pause TTL uses absolute run days and explicitly spans the year boundary (`scheduler/index.ts:2283-2286`).
+- Waste collection compares `lastCollectionYearIndex` to the current year and keys the miss marker on `yearIndex:dueDay` (`waste-system.ts:483-505`).
+- Machine hours are cumulative and never reset by rollover; only `lastServiceEngineHours` moves at repair.
+- `missedMilkings` recomputes from the last milking ordinal, so a year boundary does not zero it.
+
+One caveat: a future-dated care stamp produces a negative age and disables the penalty (F4), which is a corrupt-input path, not a rollover reset.
+
+**Result: PASS with Low caveat F4.**

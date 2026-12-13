@@ -1,58 +1,67 @@
-# Verification record — solo do-it-yourself farmer
+# Verification
+
+## Fixed evidence setup
+
+- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified
+  farm". Horizon: 365 days.
+- No dispatcher probe, harness run, `bun test`, full check chain or live model provider was
+  used. Runtime behaviour is **not re-probed**; every claim is **source-verified** from the
+  current tree.
+- No mount errors were encountered while reading this project.
 
 ## What was verified
 
-- Owner-only crew derivation: `capacityResourcesForState` sets `crew: 1 + employed` (`engine/scheduler/capacity.ts:331-372`).
-- Fatigue bounds capacity: `fatigueCapacityMultiplier` floors at 0.5 (`capacity.ts:103-119`); `phaseCapacity` applies it to crew hours (`:446-477`).
-- `ownerHoursForState` exposes budget 10 (`SUSTAINABLE_DAILY_HOURS`), catalog cap and overtime (`capacity.ts:522-540`).
-- Operator pauses are never auto-resumed; past-cap orders cancel with priced sunk cost (`engine/scheduler/carry-over.ts:640-749`); zero-cost cancels leave the ledger untouched (`:751-757`).
-- `schedulableCrewSlots` (`:635-648`) can return 1 at zero productive hours, diverging from `crewSlotsAfterReserves` (`:620-628`); it has no internal dispatch caller and is publicly exported (`public/engine.ts:797`).
-- `capacityResourcesForState` falls back to `base.machines = 1` for a zero-machine farm (`:374-377`, `:78-82`).
+- Phase clock and windows: `src/farmbench/engine/clock.ts:20-60`.
+- Dispatcher day advance and horizon: `src/farmbench/runner/dispatcher.ts:1290-1450`;
+  `src/farmbench/runner/phase-controller.ts:26-110`.
+- Owner wellbeing and status: `src/farmbench/engine/wellbeing-system.ts:12`, `:389-450`;
+  `src/farmbench/engine/labor-system.ts:130-175`, `:390-430`, `:641`, `:1193`.
+- Owner hours and capacity: `src/farmbench/engine/scheduler/capacity.ts:362-440`,
+  `:500-585`, `:700-735`; `src/farmbench/engine/labor.ts:488-494`;
+  `src/farmbench/engine/scheduler/index.ts:1890-1935`.
+- Resume/cancel: `src/farmbench/engine/scheduler/carry-over.ts:640-830`;
+  `src/farmbench/engine/scheduler/index.ts:2140-2460`.
+- Work-order activation: `src/farmbench/tools/registry-work-orders.ts:2485-2635`.
+- Crew hint: `src/farmbench/engine/labour-management.ts:159-170`.
+- Observation/owner payload: `src/farmbench/engine/observe.ts:3779`, `:4042-4050`;
+  `src/farmbench/tools/registry/observe.ts:1510`, `:1703`.
 
-## What was NOT verified
+## What could not be verified
 
-- No dispatcher probe, model provider, `bun test`, check chain or `lat` CLI. Runtime **not re-probed**.
-- Full multi-day fatigue cascade, sleep/wake clamping, and a complete solo season.
-- Persona economics (SOLO-01 historical).
+- The actual seed-1 solo run: hours worked, fatigue, cash, NAV. No runtime probe was authorized.
+- Machine acquisition lead times and owner installation hours.
+- The exact slip-risk consequence of fatigue.
+- Round truncation in a real plan.
+- The scripted farm-year economics.
 
-## rg / grep queries used
+## Queries used
 
-- `schedulableCrewSlots|OWNER_OPERATOR_BANDS|SUSTAINABLE_DAILY_HOURS`
-- direct reads of `engine/scheduler/capacity.ts` and `engine/scheduler/carry-over.ts`
-- `export function autoResumeDecision`
+- `grep` over `src/farmbench` for `PHASE_WINDOWS`, `parseSleepRequest`,
+  `MAX_END_DAY_TRANSITIONS`, `invokeToolCore`, `clockToolEntries`, `laborToolEntries`,
+  `advanceOwnerWellbeing`, `ownerStatusPayload`, `OWNER_OPERATOR_BANDS`,
+  `capacityResourcesForState`, `ownerHoursForState`, `schedulableCrewSlots`,
+  `autoResumeDecision`, `applyResumeCancel`, `runScheduler`, `availableToolsForState`,
+  `fieldWorkToolEntries`, `buildObservation`, `visibleProfitOpportunities`,
+  `postLedgerEntry`, `assertStateInvariants`, `scoreFarmRun`, `runScriptedFarmYears`,
+  `sunkCostPerAcre`, `crewHint`.
+- Direct reads of the cited files and of the listed `lat.md` sections.
+- `lat search` / `lat locate` returned no sections in this workspace during the run, so
+  direct reads and `grep` were used instead.
 
-## Evidence summary
+## Evidence-class summary
 
-| Class | Use |
-|---|---|
-| source-verified | crew derivation, fatigue bounds, resume policy, helper divergence, machine fallback |
-| committed-artifact | `lat.md/scheduler.md`, `lat.md/simulation.md`, `lat.md/machinery-labor.md` |
-| runtime-probed | none |
-| historical | SOLO-01 |
+| Class | Count |
+| --- | --- |
+| source-verified | all 4 findings |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
 
-## Fixed setup
+## Prior-audit notes checked
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe; `bun test`, harness, model provider and lat CLI were not run):
-
-- SOLO-A: **confirmed**. `schedulableCrewSlots` still returns `Math.max(1, effectiveCrew - 1)`
-  (`capacity.ts:635-648`) while `crewSlotsAfterReserves` returns `0` at zero crew hours
-  (`:620-628`); public exports at `public/engine.ts:797` and `public/engine-operations.ts:142`,
-  no internal dispatch caller.
-- SOLO-B: **corrected**. The zero-machine fallback remains (`capacity.ts:374-377`, `:78-82`),
-  but the comment at `:321-324` now explicitly documents `base` as a no-machine fallback, so
-  only the "undocumented intent" part was stale.
-- SOLO-C: **confirmed**. `lat.md/` does not contain `agent-readiness.md`, `remediation-state.md`,
-  `code-quality-improvements.md` or `navigation.md`; archived copies are under
-  `latest_plans/archive/`.
-
-Grep/read queries used in this pass: `schedulableCrewSlots` over `src/farmbench` and
-`public/engine.ts`; direct reads of `engine/scheduler/capacity.ts:60-110`, `:320-390`,
-`:600-680`; directory read of `lat.md/`; globs for `latest_plans/**/*{agent-readiness,
-remediation-state,code-quality-improvements,navigation}*`.
-
-Could not re-verify: the full multi-day fatigue cascade and a complete solo season (need a
-runtime probe). Evidence classes: all enhancement claims are **source-verified**.
+- `capacityResourcesForState` and `autoResumeDecision` exist (`capacity.ts:362`,
+  `carry-over.ts:665`).
+- `ownerStatusPayload` publishes workload fields (SOLO-02 resolved half).
+- `crewHint` is honest advice: it states a solo run is viable and hiring is optional
+  (`labour-management.ts:159-170`).
+- SOLO-01 (no fixed-seed no-hire margin) remains open.

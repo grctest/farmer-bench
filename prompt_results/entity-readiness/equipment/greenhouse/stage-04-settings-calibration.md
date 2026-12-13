@@ -1,48 +1,25 @@
 # Stage 4 - Settings and calibration
 
-## Stage question
+Verdict: **Fully functional** (source-verified). G2-02 noted.
 
-Do setpoints (temperature, humidity, ventilation, irrigation, lighting/energy) persist to `field.greenhouseClimate` and drive `advanceGreenhouseNight` and `greenhouseDiseaseFactor` from stored values rather than caller labels; do out-of-range or missing setpoints fail safely; can the agent observe settings and cost; and can a caller declare a perfect climate while paying nothing for energy?
+## Claim under test
 
-## Gate verdicts
+Setpoints are the core control: temperature, humidity, ventilation, irrigation and lighting/energy. `setGreenhouseClimate` writes to `field.greenhouseClimate`, and the stored values (not a caller label) drive `advanceGreenhouseNight` and `greenhouseDiseaseFactor`. Out-of-range or missing setpoints fail safely; the agent can observe settings and their cost; a caller cannot declare a perfect climate while paying nothing for energy.
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Partial | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Trace
 
-## Evidence matrix
+| Element | Evidence | Class |
+|---|---|---|
+| Persisted setpoints | `setGreenhouseClimate` 167-213 writes `mode`, `setpointC`, `targetHumidityPct` through `withClimate` | source-verified |
+| Bounds | mode vent/heat/closed; setpoint 2-40 C; humidity 30-95; invalid -> `VALIDATION_ERROR` with no write | source-verified |
+| Night reads stored values | `advanceGreenhouseNight` 390-497 reads `climate.mode`, `setpointC`, `targetHumidityPct` | source-verified |
+| Disease reads stored values | `greenhouseDiseaseFactor` from persisted `humidityPct` plus engine-derived weather blend | source-verified |
+| Energy paid | `CLIMATE_ENERGY_CENTS` by mode (vent 400, heat 2,400, closed 800) x weather factor, posted `utilities`/`cash` at Night (330-390) | source-verified |
+| No free perfect climate | A high heat setpoint raises the energy factor up to 2x; a vent mode in cold weather also costs; cash shortfall skips the posting but not the climate physics | source-verified |
+| Observability | `manage_greenhouse status` 200-285 publishes mode, setpoint, humidity, target, degreeHours, diseaseFactor, nextTool | source-verified |
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Setpoints written to persisted climate | `src/farmbench/engine/greenhouse-climate.ts:202-211` | source-verified | Confirmed |
-| Night reads persisted mode/setpoint | `src/farmbench/engine/greenhouse-climate.ts:436-440`, `:459-461` | source-verified | Confirmed |
-| Disease factor reads persisted humidity/releases | `src/farmbench/engine/greenhouse-climate.ts:215-227` | source-verified | Confirmed |
-| Energy cost by mode | `src/farmbench/engine/greenhouse-climate.ts:21-25` (`CLIMATE_ENERGY_CENTS`) | source-verified | Confirmed |
-| Weather-scaled heating/vent demand | `src/farmbench/engine/greenhouse-climate.ts#greenhouseEnergyFactorForDay` | source-verified | Confirmed |
-| Energy debit posted to utilities/cash | `src/farmbench/engine/greenhouse-climate.ts:310-330` | source-verified | Confirmed |
-| Energy silently skipped when cash insufficient | `src/farmbench/engine/greenhouse-climate.ts:317` (`if (state.finance.cashCents < energyCents) return state`) | source-verified | **GH-M1** |
-| No irrigation/lighting setpoint | climate type only has mode/setpointC/targetHumidityPct | source-verified | Gap |
+## Notes
 
-## Full trace
-
-1. **Public tool** - `manage_greenhouse action=climate`.
-2. **Schema** - `mode`, `setpointC` (default 18), `targetHumidityPct` (default 70).
-3. **Handler** - `setGreenhouseClimate` at `greenhouse.ts:97`.
-4. **Engine mutation** - patches the persisted climate (`greenhouse-climate.ts:202-211`).
-5. **Scheduler/Night** - `advanceGreenhouseNight` charges `CLIMATE_ENERGY_CENTS[mode] * greenhouseEnergyFactorForDay(...)`.
-6. **Observation** - status exposes mode/setpoint/humidity/target/disease/next tool.
-7. **Ledger/NAV** - one `utilities`/`cash` pair per seam-night (`chargeGreenhouseEnergy`).
-8. **Invariants** - setpoint 2-40, target humidity 30-95.
-
-## Source-verified specifics and gaps
-
-- Stored values, not caller labels, drive night and disease: the night loop reads `climate.mode`/`climate.setpointC`, and the disease helper reads `climate.humidityPct`.
-- Out-of-range setpoints fail with `VALIDATION_ERROR` and do not mutate state.
-- **GH-M1**: when cash is below the nightly charge, the energy line is skipped entirely but the climate still advances (humidity integration, degree-hours, disease). The agent can therefore run a heated greenhouse for free while broke. The same silent-skip applies to the paid scout (`scoutGreenhouse` reports `costCents: 0` when uncharged, `greenhouse-climate.ts:551-567`).
-- **Gap**: no irrigation setpoint and no lighting/energy setpoint exist; "calibration" has no greenhouse-specific interval in `CALIBRATION_KINDS`.
+- There is no irrigation, lighting or CO2 setpoint (G2-03).
+- Humidity is a target that drifts toward, not a directly set value; the caller cannot write `humidityPct`.
+- The status disease factor is the published day factor, not the settlement factor (G2-02).

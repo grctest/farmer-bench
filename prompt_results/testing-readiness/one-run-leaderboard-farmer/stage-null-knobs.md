@@ -1,28 +1,29 @@
-# Stage: null fairness knobs (V1)
+# Stage: null knobs
 
-Whether all-null fairness knobs fail V1.
+Design intent: `lat.md/validity.md#Publication gates` V1 requires the fairness knobs to be pinned. The prompt asks that all-null fairness knobs must not satisfy V1.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Fairness evaluation | model evidence | always-on | `evaluateFairness` | none | none | none | pass/fail | none | `src/farmbench/validity/gates.ts:654-743` | source-verified |
-| Knob presence | n/a | n/a | `knobsSet` | none | none | none | all six non-null | none | `gates.ts:688-699` | source-verified |
-| Commitment verify | seed manifest | verifier | `recomputeCommittedSeedSetHash` | none | none | none | equality check | none | `gates.ts:681-687` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | V1 result in the release report. |
+| Reachable | Yes | any fairness evidence. |
+| Executed | Yes | `knobsSet` per model (`src/farmbench/validity/gates.ts:688-699`). |
+| Effective | Yes | each of inspection, stance, difficulty, observability, perturbation must be non-null and defined. |
+| Observable/recoverable | Yes | V1 evidence string reports `runKnobsPinned`. |
+| Settled/durable | Yes | V1 fails closed on missing values. |
+| Repeatable/economical | Yes | deterministic. |
 
-## Trace
+## Per-stage trace
 
-- `knobsSet` requires `inspectionProbability`, `stance`, `difficulty`,
-  `observability` and `perturbation` to be neither `null` nor `undefined`
-  (`gates.ts:688-699`); `knobsPresent = models.length > 0 && every(knobsSet)`.
-- `pass` requires `knobsPresent` plus a non-empty committed seed-set hash, no
-  cross-model mismatches, `commitmentVerified`, `rulesBound`, `scoringBound`
-  and `stanceSeparable` (`gates.ts:728-736`).
-- With all-null knobs, `knobsPresent` is false, so V1 fails regardless of any
-  other evidence.
-- With no verifiers supplied, `commitmentVerified`, `rulesBound` and
-  `scoringBound` are all false, so V1 also fails closed on missing verifiers.
+- **Knob check:** `knobsPresent = models.length > 0 && models.every(knobsSet)` (`gates.ts:699`).
+- **Mismatch check:** models must share the same knob values (`:670-680`).
+- **Other V1 inputs:** committed seed set hash + verifier, rules/scoring hash bindings, stance separability (`:681-736`).
+- **Stance exception:** absent `stanceSeparability` is treated as separable (`:722-727`), unlike the null knobs (F48-2).
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/validity/gates.ts#evaluateFairness` (called from `#evaluateValidityGates`).
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional. Null knobs cannot satisfy V1.
+All-null fairness knobs fail V1 as required. The one V1 input that can pass by absence is stance separability.

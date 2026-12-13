@@ -1,34 +1,20 @@
-# Stage 6 - Interaction with the enterprise it serves
+# Stage 6: Interaction with the enterprise it serves
 
-Verdict: **partially functional**. A condition-derived drainage derate exists,
-but its reach is narrow and one persisted factor has no consumer.
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
+Runtime not re-probed; source-verified.
 
-## Evidence matrix
+`structureProvidesService` is called only for barns/sheds and
+`failedStorageSpoilageFactor` only for linked bins/silos, so neither reads a
+culvert. The live culvert consequence is drainage service:
 
-| Element | Surface / symbol | Evidence | Result |
-| --- | --- | --- | --- |
-| Condition-derived service | `infrastructureServiceFactor` (0 at <=20%, linear to 1) - infrastructure-service.ts:124-152 | source-verified | pass |
-| Kind floor | `INFRASTRUCTURE_SERVICE_DERATES.culvert = 0.55` - infrastructure-service.ts:161-177 | source-verified | pass |
-| Drainage combine | `drainageAssetServiceFactor` multiplies all four drainage kinds - infrastructure-service.ts:212-225 | source-verified | pass |
-| Persisted to field | `applyInfrastructureServiceDerates` writes `field.drainage.assetServiceFactor` - infrastructure-service.ts:259-288 | source-verified | pass |
-| Drainage consumer | `effectiveDrainageCoefficientMmPerDay` multiplies `assetServiceFactor` - tile-drainage.ts:185-202 | source-verified | pass |
-| Consumer requires tile | returns 0 when `!tileInstalled || tile===null` - tile-drainage.ts:189 | source-verified | **narrow** |
-| General factor | `field.infrastructureServiceFactor` written - infrastructure-service.ts:274-279 | source-verified | **no reader** |
-| structureProvidesService | only barn/shed (condition threshold) - infrastructure-assets.ts:1150-1154 | source-verified | n/a for culvert |
-| failedStorageSpoilageFactor | only grain_bin/silo/flower_cooler - infrastructure-assets.ts:1172-1200 | source-verified | n/a for culvert |
+| Link | file:line | Evidence |
+|---|---|---|
+| `DRAINAGE_ASSET_KINDS = [ditch, culvert, lane, field_entrance]` | `src/farmbench/engine/infrastructure-service.ts:180-185` | source-verified |
+| `drainageAssetServiceFactor` multiplies each kind's factor | `infrastructure-service.ts:212-229` | source-verified |
+| persisted to `drainage.assetServiceFactor` | `infrastructure-service.ts:265-290` | source-verified |
+| consumed by `effectiveDrainageCoefficientMmPerDay` -> tile drainage -> waterlogging/trafficability | `src/farmbench/engine/tile-drainage.ts:185-203`, `:229-243`, `:293-331`, `:387-426` | source-verified |
 
-## Trace
-
-A culvert's condition feeds `infrastructureKindFactor('culvert')`, which multiplies
-into `drainageAssetServiceFactor`, persisted onto each field's drainage seam and
-consumed by the tile-drainage coefficient. There is therefore a genuine
-condition -> persisted service -> production path, but it only matters once tile
-drainage is installed; the standard opening scenario has no tile drainage, so a
-failed culvert there changes production only through field-work blocking. A
-separate general `field.infrastructureServiceFactor` is written for every
-matching kind but is never read.
-
-## Notes
-
-- In the fixed setup, the drainage interaction is inert until `install_tile`.
-- The general field derate is dead state. See F-CULVERT-3.
+A failed culvert drops to the published 0.55 floor
+(`INFRASTRUCTURE_SERVICE_DERATES.culvert`, `infrastructure-service.ts:161-177`);
+lower condition lowers it proportionally. This changes persisted field water,
+not just a notice. Stage verdict: **fully functional**.

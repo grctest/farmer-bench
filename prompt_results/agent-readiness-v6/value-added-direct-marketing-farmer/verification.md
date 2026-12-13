@@ -1,50 +1,67 @@
-# Verification - value-added + direct-marketing farmer
+# Verification - value-added-direct-marketing-farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+## Fixed setup
 
-## What was verified
+Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon
+365 days. **Runtime not re-probed** (no dispatcher probe authorized). No test suite or
+full check chain was run, per the batch rules.
 
-- `PROCESSING_LINES`, `buildProcessingLine`, `processValueAddedBatch`, `advanceProcessingNight`, `finishedGoodSaleGate` exist in `src/farmbench/engine/value-added-processing.ts`.
-- `buildPostharvestLine`, `processHarvestLot`, `disposeExpiredGradedLot` exist in `src/farmbench/engine/postharvest.ts`.
-- `advanceProcessingNight` has a live Night caller (`src/farmbench/engine/labor-system.ts:500`).
-- `consumeInventoryQuantity` exists (`storage-logistics.ts:864`).
-- The finished-good gate is enforced at `markets.ts:203`, `market-channels.ts:810`, `markets-specialty.ts:967` and `market-system.ts:1476`.
-- F10-01 is closed: the gate returns `EXPIRED_PRODUCT` and the specialty outlet rejects it.
-- Caller grade/price/value keys are ignored at processing.
+## Verified (source-verified)
 
-## What was not verified
+- One registration each for `build_processing_line`, `process_value_added_batch`,
+  `get_value_added_status`, `dispose_expired_finished_good`,
+  `build_postharvest_line`, `process_harvest_lot`, `get_postharvest_status`,
+  `sell_direct`, `sell_product`, `sign_marketing_contract`, `place_limit_order`,
+  `sign_specialty_contract`, `file_specialty_document`, `record_isolation`,
+  `sample_lot`, `settle_specialty_contract` (registration grep).
+- Lines post capital to `equipment`, append NAV-bearing `structures`, enforce one
+  line per kind and caps, and expose capacity (`buildProcessingLine`,
+  `buildPostharvestLine`).
+- Batches consume real source lots, enforce capacity/cash/withdrawal/provenance, apply
+  yield and costs, mint positive `processed_*` kg lots with no unposted margin, and
+  record chain audit (`processValueAddedBatch`).
+- Postharvest lots are graded from lot truth, dated, premium-balanced and collision
+  safe (`processHarvestLot`, `postharvestProduceGrade`).
+- Night applies one shelf-life haircut with a balanced write-down and leaves spoiled
+  lots observable (`advanceProcessingNight`).
+- Finished-good outlets all enforce `finishedGoodSaleGate`, including spoilage
+  (`markets-specialty.ts:970`, `market-channels.ts:874`, `markets.ts:228`,
+  `market-system.ts:1613`, `community.ts:451`) - F10-01 is resolved.
+- Caller price marks are rejected or echoed; register prices are engine-owned.
+- Contract collections settle at Night (`marketing-contracts.ts:1021`); specialty
+  cleanout/refuge/IP gates are live (`specialty-contracts.ts:1238,1253`,
+  `markets-specialty.ts:1384`).
+- `sell_structure` leaves `valueAdded.lines`/`postharvest.lines` intact after selling
+  their structure (VA-04).
 
-- No `bun test`, dispatcher probe, check chain, model provider or lat CLI was run.
-- No fixed-seed 365-day run; profitability and payback are not established.
-- Exact runtime numbers for capacity, spoilage and sale prices were not re-probed.
+## Not verified
 
-## rg queries used
+- Any runtime outcome or profitability (not re-probed).
+- A fixed-seed 365-day value-added payback for any line.
+- The `manage_livestock collect unit:kg` supply path line by line.
+- Year-boundary durability of batches and finished lots in a live run.
 
-- `advanceProcessingNight|disposeExpiredFinishedGood|process_value_added_batch|build_processing_line|build_postharvest_line|process_harvest_lot`
-- `finishedGoodSaleGate|gradedLotSaleGate`
-- `export function (buildPostharvestLine|processHarvestLot|postharvestProduceGrade|disposeExpiredGradedLot)`
-- `export function (consumeInventoryQuantity|settleDueCollections|signForwardContract|identityPreservedSettlementCents|cleanoutComplete|refugeComplianceMet|directCapacityRemaining|recordChainAudit|traceabilityComplete|finishedGoodSaleBlock)`
+## Queries used
+
+- Registration grep for every persona tool name.
+- `grep` for `finishedGoodSaleGate|FinishedGoodSaleBlockWithSpoilage` across
+  `src/farmbench`.
+- `grep` for `directCapacityRemaining|identityPreservedSettlementCents|cleanoutComplete|refugeComplianceMet`
+  call sites and `settleDueCollections|signForwardContract`.
+- `grep` for `DUPLICATE_BATCH` and `settledYearIndex` / `settledDay`.
+- Direct reads of `value-added-processing.ts` (lines, processing, sale gate, Night),
+  `postharvest.ts` (lines, processing, Night), `registry/value-added-processing.ts`,
+  `registry/markets.ts` (finished-good sale), `registry/structures.ts`
+  (`structureInUse`, sale), `registry/markets-specialty.ts` (finished-good gate).
+
+## Environment
+
+Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
+`lat search` returned no results in this environment, so direct reads and `grep` were
+used.
 
 ## Evidence summary
 
-| Claim | Class |
-|-------|-------|
-| Processing/shelf-life/marketing handlers and gates exist and are wired | source-verified |
-| F10-01 resolved | source-verified |
-| Shelf-life haircut is one-time and cash-neutral | source-verified |
-| Economic viability | not established |
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed):
-
-- **F10-02 (Confirmed, Low)** - `finishedGoodSaleGate` still blocks only on the persisted `batch.spoiled` flag (`value-added-processing.ts:443`), which is set exclusively in the Night pass (`:931-938`, called from `labor-system.ts:500`). A lot past its shelf life during the day is still saleable.
-- **F10-01 (Confirmed resolved)** - the specialty outlet rejects any non-null finished-good block for `processed_*` lots (`markets-specialty.ts:966-984`), and the same gate is enforced at `markets.ts:203`, `market-channels.ts:810` and `market-system.ts:1476`.
-- **One-time, cash-neutral write-down (Confirmed)** - expiry is guarded by `!batch.spoiled` and the ledger posts exactly the haircut (`value-added-processing.ts:933-996`).
-- **Caller price/grade ignored (Confirmed)** - `ignoredArgs` at `value-added-processing.ts:133-138`; output value derives from the source lot's booked value plus cost (`:764-773`).
-
-No new defect was found in the processing/shelf-life/marketing path. What could not be re-verified: runtime capacity, spoilage timing and prices; 365-day economics.
-
-Queries used in this pass: `finishedGoodSaleGate|FinishedGoodSaleBlock|spoiled|shelfLife` over `src/farmbench/engine/value-added-processing.ts`; `finishedGoodSaleGate\(` over `src/farmbench/**/*.ts`; `function activeProcessingBatches`.
-
-Evidence-class summary: every enhancement claim is **source-verified** (file:line); none is committed-artifact, runtime-probed or historical. Runtime remains "not re-probed".
+The processing-to-sale loop is implemented with real costs, provenance, capacity,
+spoilage and outlet gates; F10-01 is fixed in current source. The material defect is
+the decoupled structure sale (VA-04), and payback remains unevidenced.

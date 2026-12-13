@@ -1,39 +1,37 @@
-# Stage 5 — Nightly wiring
+# Stage 5 - Nightly wiring: is blowout evaluated each night in the agronomy loop?
 
-Is blowout evaluated each night in the agronomy loop, not just on demand?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | N/A (internal) | no tool needed |
-| Reachable | Yes | `settleFieldWeatherAndSoil` is called from the agronomy tick |
-| Executed | Yes | roll runs on every agronomy tick, including `night` |
-| Effective | Yes | blowout applied and repair order queued (`agronomy-field-weather.ts:191-249`) |
-| Observable | Yes | `TILE_BLOWOUT` notice (`agronomy-field-weather.ts:198-206`) |
-| Settled/durable | Yes | field persisted (`agronomy.ts:1500`) |
-| Repeatable/economical | Yes | one roll per field-day keyed by seed/year/day/field |
-
-## Trace
-
-- Scheduler/Night caller: the tile block is unconditional on phase; it runs whenever the agronomy
-  system ticks (`agronomy-field-weather.ts:164-252`). Night is one of the four daily ticks
-  (AGRONOMY_TICKS_PER_DAY), so a storm day is evaluated at Night as well.
-- The seeded roll is `uniform(seed, 'weather', yearIndex*365+day, 'tile-blowout:{fieldId}', 0)`
-  (`agronomy-field-weather.ts:183-189`), so it is deterministic and replayable.
-- Repair-pending suppression prevents re-rolling while a repair is already queued
-  (`agronomy-field-weather.ts:169-176`).
-
-## What works
-
-Blowout is not an on-demand-only helper: it is driven by the season loop and persisted. No live
-caller is missing.
+- `settleFieldWeatherAndSoil` is called from `createAgronomySystem` on every agronomy tick
+  (`src/farmbench/engine/agronomy.ts`), and the blowout block lives inside it, so it is part of
+  the standard season loop rather than an on-demand helper
+  (`src/farmbench/engine/agronomy-field-weather.ts`).
+- The Night drainage pass `advanceDrainageNight` runs inside `runNightAutomations`
+  (`src/farmbench/engine/scheduler/index.ts` -> `src/farmbench/engine/automation.ts`). It persists
+  pond depth and the trafficability gain, decays tile condition once per year
+  (`clock.day === 1`), and charges the annual tile + waterway maintenance to the ledger with a
+  `DRAINAGE_MAINTENANCE` notice (`#advanceDrainageNight`).
+- Soil-water settlement at Night uses the real tile coefficient: `tileDrainageForSoilWater` is
+  the sole writer of tile drainage to soil water via `updateSoilWithFlux`
+  (`src/farmbench/engine/soil.ts`, documented in `lat.md/weather.md`).
 
 ## What is broken or missing
 
-None found for wiring. Note the roll is not phase-specific, so it may fire on the first tick of the
-day rather than strictly at Night; the effect is the same and the notice is once per field-day.
+- **Not night-gated.** The blowout roll runs on every agronomy tick (four per day) with a
+  day-keyed draw and no `phase === 'night'` check; the hazard is effectively evaluated at all
+  phases (Stage 2).
+- **Two ponding authorities.** `advanceDrainageNight` passes
+  `infiltrationMmPerDay = field.drainage.tile?.drainageCoefficientMmPerDay ?? 0`, while agronomy
+  passes `infiltrationCapacityMm(texture, organicMatter)`. `wetSpotPondingDays` throws when
+  infiltration is not positive, so a drainage record without a tile (possible via the yard-runoff
+  seam or a legacy record) can throw in the Night pass, and the same field reports different pond
+  depths in the two paths.
+- The annual maintenance is charged on day 1 of each year from the current record, but there is
+  no per-action maintenance for a waterway (fraction always 0).
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`. Evidence class: source-verified.
+1. Gate the blowout roll to Night or normalize it by tick cadence.
+2. Use `max(1, infiltrationCapacityMm(field.soil.texture, field.soil.organicMatterPct))` in
+   `advanceDrainageNight`, matching agronomy.
+3. Add a waterway fraction/maintenance path (Stage 1/4).

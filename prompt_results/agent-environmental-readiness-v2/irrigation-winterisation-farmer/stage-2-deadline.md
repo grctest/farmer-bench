@@ -1,39 +1,31 @@
-# Stage 2 — Deadline
+# Stage 2 - Deadline: is the close-out window tracked and enforced?
 
-Are `WINTERISATION_DEADLINE_DAY` and `winterisationStatus` real and enforced?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `dueDay` in status tool (`infrastructure.ts:549`, `576`) |
-| Reachable | Yes | consumed by the Night burst check (`agronomy-field-weather.ts:263-272`) |
-| Executed | Yes | `overdue = !winterised && day > 280` (`src/farmbench/engine/water-rights.ts:970-974`) |
-| Effective | Yes | burst requires `overdue` (`water-rights.ts:998`) |
-| Observable | Yes | `get_winterisation_status`, alert |
-| Settled/durable | Yes | read from persisted `winterisedYearIndex`/`winterisedDay` |
-| Repeatable/economical | Yes | deterministic |
-
-## Trace
-
-- `WINTERISATION_DEADLINE_DAY = 280` (`water-rights.ts:927`).
-- `winterisationStatus` marks winterised when the stamp is for the current or a later year and the
-  stamped day is not in the future (`water-rights.ts:965-969`).
-- Enforcement: `burstPipeOutcome` returns failure only when `!winterised && overdue && coldSnap`
-  (`water-rights.ts:998`).
-- The Night caller passes `overdue` from `winterisationStatus` (`agronomy-field-weather.ts:263-279`).
-
-## What works
-
-The deadline is a real gate, not a label: no burst can occur before day 280 or after a valid
-winterisation stamp.
+- `WINTERISATION_DEADLINE_DAY = 280` is a published constant
+  (`src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY`).
+- `winterisationStatus` is crop-year scoped: it counts a stamp only when
+  `winterisedYearIndex === yearIndex` and `winterisedDay <= day`, and reports `overdue` once
+  `day > 280` (`#winterisationStatus`).
+- The deadline is enforced by the burst rule, not merely displayed: `burstPipeOutcome` requires
+  `overdue`, and the Night block passes `overdue` from that status
+  (`src/farmbench/engine/agronomy-field-weather.ts`).
+- The close-out tool warns when booking late: `winterisation_overdue:complete_before_the_next_freeze`
+  (`src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder`), and the
+  pivot-service action publishes `pivot_service_does_not_winterise` with the correct enabling
+  tool when overdue (`src/farmbench/engine/water-operations.ts#servicePivot` caller).
 
 ## What is broken or missing
 
-The window is tracked per crop year via persisted stamps; no defect found. (A future-year stamp
-suppresses the check; see F-50-L1.)
+- The deadline is a single fixed day with no staged reminders in the observation beyond the
+  alert; no `watch`/`warning` before day 280.
+- Winterisation is per field and per crop year, but the fee is flat and the deadline is global;
+  nothing distinguishes a field that was never irrigated this year from one with active use.
+- A stamp from a later day in the same year (clock rollback) is treated as not winterised, which
+  is correct, but the status does not explain why.
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY`,
-`src/farmbench/engine/water-rights.ts#winterisationStatus`. Evidence class: source-verified.
+1. Add staged notices (for example day 250 watch, day 270 warning) with the enabling tool.
+2. Include the year/day of the existing stamp in the status readout.
+3. Keep the crop-year scoping but explain a rejected stamp (future day, prior year).

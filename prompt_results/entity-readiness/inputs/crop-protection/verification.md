@@ -1,65 +1,47 @@
-# Verification — crop protection
+# Verification: crop protection SKUs
 
 ## Fixed evidence setup
 
-- Seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime behaviour: **not re-probed**.
+- Seed: **42**; ruleset: **current (`realism_v1`)**; opening scenario: **"standard diversified farm"**; horizon: **365 days**.
+- No dispatcher probe was authorized. Nothing was executed; there are **no runtime-probed** claims.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- `crop_protection.json` supplies 5 SKUs, all priced per `L`, all present in `CROP_PROTECTION_LABELS`.
-- `spray_field` validates product category/unit, rate, max-rate, duplicates, drift and thresholds before booking.
-- `createSprayWorkOrder` reserves inventory, queues on shortage with `order_input` recovery, and refuses expired stock.
-- `applySprayWorkOrderCore` consumes `L` inventory, posts the ledger once, and stamps REI/plant-back/carryover/damage/resistance.
-- `resistanceFactorAfterSpray` has live callers (pests, agronomy).
-- Harvest inside PHI is downgraded and recorded.
+- Catalog identity and price authority: `src/farmbench/catalog/data/products/crop_protection.json`; `src/farmbench/engine/input-market.ts:661, 751-831`.
+- Purchase → delivery → inventory: `src/farmbench/engine/input-market.ts:595-932, 1048-1133`.
+- Label table and gates: `src/farmbench/engine/application-constraints.ts:685-818, 1142-1861`; `src/farmbench/tools/work-order-label-checks.ts:328-510`; `src/farmbench/tools/registry/field-work.ts:366-465`; `src/farmbench/tools/registry/field-work-resistance.ts:100-273`.
+- Booking and settlement: `src/farmbench/tools/registry-work-orders.ts:1790-2130`; `src/farmbench/engine/crop-operations.ts:209, 852-1364`; `src/farmbench/engine/crop-completion.ts:1710`.
+- Agronomy efficacy/resistance: `src/farmbench/engine/agronomy.ts:500-730`.
+- Observation/NAV/invariants: `src/farmbench/tools/registry/w3-read-tools.ts:224-260`; `src/farmbench/engine/observe.ts:339`; `src/farmbench/engine/observe-alerts.ts`; `src/farmbench/engine/scoring.ts:69-116`.
 
-## Not verified
+## What could not be verified
 
-- Runtime pest-pressure and yield response, and per-SKU payback.
-- Second-season persistence of spray residues.
-- Zone-level spray path (`applySprayToZones`, `engine/spatial-nutrients-spray-health.ts:812`) beyond existence.
+- Actual dispatcher success for any path (no probe).
+- Economic return for seed 42 (no calibration, no run).
+- Terminal-state reachability and second-season replay (no run).
+- Full provider-schema key coverage for `spray_field` (the generated fallback table was not enumerated key by key).
 
-## Queries / reads used
+## Queries used
 
-- `grep "applySprayWorkOrder|createSprayWorkOrder|resistanceFactorAfterSpray|export function applySpray"`
-- `grep "CROP_PROTECTION_LABELS"`
-- `grep "reiHours|rei_hours"`
-- Reads: `catalog/data/products/crop_protection.json`, `engine/application-constraints.ts:640-799`, `tools/registry/field-work.ts:250-530`, `tools/registry-work-orders.ts:1790-2030`, `engine/crop-operations.ts:780-1140`, `engine/crop-completion-harvest.ts:640-700`, `tools/registry.ts:586-640,740-860`.
+File reads by path; content searches for `spray_field`, `createSprayWorkOrder`, `applySprayWorkOrder`, `resistanceFactorAfterSpray`, `resistanceStampAfterPass`, `CROP_PROTECTION_LABELS`, `CROP_PROTECTION_LABELS_BY_CROP`, `labeledProtectionProductsForCrop`, `annualMaxRateLPerAcre`, `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `INCOMPLETE_TICKET`, `expiredStockOverride`, `changeoverReason`, `recordSprayResidue`, `sprayThresholdBlock`.
 
 ## Evidence-class summary
 
-- source-verified: all findings.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: prompt "applySpray" premise and standard-vs-strict note, cross-checked against current source.
+| Class | Used |
+|---|---|
+| source-verified | all findings and stage claims |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | only to name prior caveats (F-02, F-03, F-I4) that were re-checked against today's source |
 
-## Enhancement pass
+## Correction of prior caveats
 
-Same fixed setup (seed 42, current ruleset, "standard diversified farm", 365 days); runtime **not re-probed**.
+- **`applySpray` premise**: stale; live handlers are `applySprayWorkOrder`, `createSprayWorkOrder` and `resistanceFactorAfterSpray` (PRO-1/PRO-2 audit those).
+- **F-02 (strict/label mode opt-in)**: still true by design; standard mode prices pollinator/high-wind exposure while strict mode blocks.
+- **F-03 (no SKU-attributable economics)**: still true (PRO-5).
+- **"Max-rate hard-blocked in every mode"**: not reproducible for the `rate_l_ac` alias (PRO-1).
 
-### Re-verified against current source
+## Environment notes
 
-- CP-01: strict mode still opt-in (`field-work.ts:357`); standard bloom pricing (`crop-operations.ts:1011-1026`); PHI is dockage (`crop-completion-harvest.ts:642-666`).
-- CP-02: single `crop_protection` ledger account (`crop-operations.ts:883-919`); no per-SKU P&L tool.
-- CP-03: 5 catalog SKUs, 5 labels (`application-constraints.ts:696-769`); an undefined label still skips max-rate, PHI and over-rate/sub-label logic (`field-work.ts:405-421`, `crop-completion-harvest.ts:657-658`, `crop-operations.ts:924-949`).
-- CP-04: `reiHours = 12` at completion (`crop-operations.ts:1044-1046`); adapter hard-codes 12 (`application-constraints.ts:813`); `ProtectionLabel` has no REI field (`:671-693`).
-- CP-05: `createSprayWorkOrder` (`registry-work-orders.ts:1790`), `applySprayWorkOrder` (`crop-operations.ts:1277`) and `resistanceFactorAfterSpray` (`application-constraints.ts:1805`) all exist; no bare `applySpray` export.
-- New: the adapter copies L/ac rates into `*LbPerAcre` fields (`application-constraints.ts:815`, `:818`) → NEW-01.
-- New: the expired-stock gate matches a lot-id substring and never reads a date (`registry-work-orders.ts:2013-2026`); `lotIdIsExpiredStock` (`application-constraints.ts:1369-1375`) has no caller, and purchased chemical lots carry no `expiryDay` (`input-market.ts:1097-1112`, `storage-state.ts:198`) → NEW-02.
-
-### Could not be verified
-
-- Runtime pest-pressure/yield response, per-SKU payback, second-season residue persistence, zone spray path beyond existence, dispatcher success (no probe).
-
-### Queries / reads used in this pass
-
-- Grep: `reiHours`, `maxRateLbPerAcre`, `annualMaxRate`, `phiDays`, `pesticidePhiUntil`, `export function applySpray`, `EXPIRED`, `lotIdIsExpiredStock|EXPIRED_LOT_MARKER`, `expiryDay:`.
-- Reads: `engine/application-constraints.ts:640-840,1790-1829`, `engine/crop-operations.ts:860-1117,1268-1287`, `engine/crop-completion-harvest.ts:625-684`, `tools/registry/field-work.ts:320-447`, `tools/registry-work-orders.ts:1780-1799`, `catalog/data/products/crop_protection.json`.
-
-### Evidence-class summary after the pass
-
-- source-verified: all findings and stage claims.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: prompt premises only.
+- `lat check` was not run: the batch rules forbid the full check chain and `lat.md/` must not be edited.
+- No Input/output error was encountered on any path read for this prompt.

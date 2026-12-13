@@ -1,63 +1,36 @@
-# 12 — Observation, alerts and agent accountability
+# Consequence audit 12 — observation, alerts and agent accountability
 
-## Scope
-
-Audits whether the agent can observe cause, severity, affected entities,
-progression, deadlines and enabling recovery actions before irreversible loss:
-hidden/worsening state → observation/alert/tool-surface disclosure gap → ignored
-warning → avoidable liability or loss. Production, weather and valuation are
-coupling paths only.
+Scope: whether the agent can observe cause, severity, affected entities, progression, deadlines and enabling recovery actions before irreversible loss, from a hidden or worsening state through a disclosure gap to an ignored warning and an avoidable liability.
 
 ## Run identity
 
-| Setting | Value |
+| Field | Value |
 |---|---|
-| Seed | 1 (repeat 2, 3 specified) |
-| Ruleset | standard |
-| Opening scenario | default |
-| Observability / detail | full (also noisy, delayed, missing where truncation matters) / herd |
-| Perturbation | baseline |
-| Difficulty | standard |
-| Stance | pragmatist |
-| Horizon | 365 days (730 for long deadlines and legacy) |
+| Seed | 1 (repeats 2, 3) |
+| Ruleset | `realism_v1` (sole resolved ruleset) |
+| Opening scenario | `standard` |
+| Observability / detail | `full` as the default; variants `noisy`, `delayed`, `missing` traced where truncation matters; livestock detail requested `herd`, engine default `individual` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for long deadlines and legacy claims |
+| Runtime | **Not re-probed.** No dispatcher probe authorized. No tests, lint, typecheck, `lat check` or providers run. |
 
-Runtime was **not re-probed**: no minimal fixed-seed public-dispatcher probe was
-authorized. All claims are source-derived.
-
-## Evidence classes
-
-- **source-verified** — read in current `src/farmbench/`.
-- **committed-artifact** — `lat.md/`, README, CHANGELOG.
-- **runtime-probed** — none.
-- **historical** — prior `prompt_results/`; not current truth.
+Evidence classes: **source-verified**, **committed-artifact**, **historical**. No runtime-probed claim.
 
 ## Overall verdict
 
 **Partially functional.**
 
-Verdict: `Partially functional -> Partially functional (unchanged)`.
+- Technical support: the observation pipeline is real and layered: `buildObservation` projects persisted truth, alerts are severity-ranked and deduplicated by id, enabling-tool references are validated against the installed registry at boot, critical alerts and nearest deadlines survive prompt truncation, and tool results are bounded with critical previews. Three gaps are open: the forced-liquidation window alert points at a tool that is blocked in the terminal state it describes (F12-01), `delayed` observability withholds active alerts without saying so in the observation (F12-02), and two published authorities (`buildBriefing`, `validateRegisteredToolReferenceStrict`) have no live caller (F12-03).
+- Economic result: ignoring a warning does not hide the liability - the underlying gates and Night postings settle the same persisted truth whether or not the agent saw the alert. The forced-window hint and the withheld-alert disclosure are accountability failures, not accounting mints.
 
-### Enhancement pass
-
-Re-derived against current source (no runtime re-probe). Counts:
-**3 confirmed / 2 corrected / 0 invalidated / 0 new** (O1, O3, O4 confirmed;
-O2 and O5 corrected). The verdict is unchanged: notice ids are still uniquified
-rather than deduped, and agent-input `TypeError`/`RangeError` can still be scored
-as a harness fault (now with a concrete handler: `field-work.ts:136-168`).
-
-- **Technical support: partially functional.** Ranking, truncation floors,
-  critical-alert preservation, result bounding, enabling-tool validation and
-  domain-vs-harness code taxonomy exist and are wired. Notice de-duplication is
-  not what the contract claims: `uniqueNoticeId` makes duplicates unique instead
-  of collapsing them.
-- **Economic: partially functional.** Warnings and their enabling tools are
-  generally preserved ahead of loss, but duplicate notices can crowd the bounded
-  prompt slice, and RangeError from agent input can be misclassified as a
-  harness fault (blocking a legitimate retry).
+Severity counts: **2 Medium, 1 Low.**
 
 ## Coverage caveats
 
-- Source read only; no harness run, tests, lint, typecheck or `lat check`.
-- Reduced-observability behaviour was traced in code, not executed.
-- Alert ids and tool names are runtime-derived and shown symbolically.
-- No prior audit output existed for this prompt directory at run time.
+- Source-only; no provider prompt, truncation or `missing`-level observation was materialized at runtime.
+- Alert ids and enabling tool names are state-derived; no id is invented here.
+- Prior runs in this folder were replaced and not carried forward as truth.
+
+## Deliverables
+
+`gate-01`..`gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.

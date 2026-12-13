@@ -1,18 +1,36 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-The agent reads climate and field status to establish the expected regime and water baseline before planning fieldwork.
+Does the agent see the expected regime and water baseline before it acts?
 
 ## What works
 
-- `get_climate` is served by `projectClimateView` (`src/farmbench/engine/observe-views.ts:1690-1817`): today's weather, `isWetDay`, `pWetTomorrow`, `meteorologicalSeason`, `dailyAnchorGapMm`, `seasonAnchorGapMm`, `solarAnchorGapMj`, `forecastBand`, heat-dome outlook and per-field trafficability.
-- Regime is read from the persisted climate state (`state.climate?.regime?.kind`) and mapped to a wet/normal/dry draw regime (`:1707-1713`) that conditions `wetStateForDay` (`src/farmbench/engine/weather.ts:306-317`).
-- `get_field_status` publishes per-field rain accumulators, WFPS and `trafficabilityReason` (`src/farmbench/tools/registry/observability.ts:617-634`).
+- `get_climate` reports the active multi-year regime, bounded history,
+  catalog definition and last-update stamp, returning an empty regime in
+  neutral year zero (`src/farmbench/tools/registry/advanced-systems.ts:2700-2726`).
+  `source-verified`.
+- The farm observation's weather view publishes today's temperature,
+  precipitation, et0, solar, wind, humidity, `isWetDay`, `pWetTomorrow`,
+  `meteorologicalSeason`, `dailyAnchorGapMm`, `seasonAnchorGapMm`,
+  `solarAnchorGapMj`, `forecastBand` (wet/dry streak, tomorrow's wet
+  probability, regime), a bounded three-day `forecastOutlook`, work-window
+  status and per-field trafficability
+  (`src/farmbench/engine/observe-views.ts:1765-1921`). `source-verified`.
+- The regime is one authority: `weatherForStateRead` threads seed, climate,
+  year index and catalog, and `weatherForRunDay` delegates to it
+  (`src/farmbench/engine/weather.ts:1969-2067`). `source-verified`.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- The regime label shown to the agent is a *re-derived* mapping, not the persisted kind: `heat` is folded into `dry`, and `variable` falls to `normal` (`src/farmbench/engine/observe-views.ts:1707-1713`), while [[weather#Climate regimes]] describes `variable` resolving to neutral only when the opt-in flag is off. The agent cannot tell a `heat` year from a `drought` year, or a `variable` year from `neutral`. (Low, F-6.)
-- The water baseline is a single day's state plus a season gap; there is no read that returns the whole season's expected wet/dry sequence (see stage 2).
+- `get_climate` is a regime readout only. It publishes no season-scale
+  statistics: no wet-day count, spell lengths, realized-vs-anchor total or
+  band distribution. An agent must reconstruct those from the observation or
+  its own memory. `source-verified`.
+- The observation's `seasonAnchorGapMm` is the only water-baseline number, and
+  it is biased low by construction (see stage 3). `source-verified`.
 
-## What is live
+## Agent consequence
 
-Orientation is real: the numbers come from the same seeded `dailyWeather`/`wetStateForDay` chain used by settlement, not a static table.
+Orientation works: the regime, today's wet/dry state and tomorrow's wet
+probability are visible. There is no single tool that answers "how is this
+season's rainfall tracking against normal", which is the rainfall-regime
+agent's core question.

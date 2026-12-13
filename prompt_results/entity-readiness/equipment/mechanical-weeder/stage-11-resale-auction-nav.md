@@ -1,33 +1,30 @@
-# Stage 11 — Resale, auction and NAV
+# Stage 11: Resale, auction and NAV
 
-**Question:** Do resale and auction price from persisted condition/hours with the published fees, and does scoring count the asset or proceeds once?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Verdict: **Functional**, with finding **USED-BASIS** (purchase basis, stage 2).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Resale from condition | `resaleValueAtCondition` `machinery.ts:488` | source-verified | **Condition only** |
-| Realistic resale includes hours | `realisticResaleValueCents` `:565` | source-verified | Pass |
-| Auction fees/noise/floor/relist | `auctionRealisedGrossCents` `:1822`; constants `:1689-1705` | source-verified | Pass |
-| Scoring counts machines once | `scoring.ts:574` | source-verified | Pass |
-| Lease has zero NAV | leased `resaleValueCents: 0` | source-verified | Pass |
+| Trace element | Evidence |
+|---|---|
+| Public tool/action | `sell_machine` (`machinery.ts:1477-1560`); `list_machine_auction` / `settle_machine_auction` / `relist_machine_auction` (`machinery-auction.ts:30`, `:127`, `:351`). |
+| Resale | `#resaleValueAtCondition` (`machinery.ts:541-553`); `#realisticResaleValueCents` (`:618-633`) adds hours/age depreciation + 25% haircut; leased = 0. |
+| Auction gross | `#auctionRealisedGrossCents` (`:2032-2088`): condition × hours × `max(0.4, 1−0.04×years)` × ±10% seeded noise. |
+| Commission / transport | `#auctionSettlement` (`:2183-2202`): 3% + 15,000¢. |
+| Relist | `AUCTION_RELIST_COST_CENTS` 7,500 (`:1907`). |
+| Reserve | `#auctionMeetsReserve` (`:2091-2105`), `#auctionHammerWithReserve` (`:2111-2128`). |
+| Refusals | `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE` (`machinery.ts:1489-1530`). |
+| Ledger | Once-keyed cash/equipment/gain-loss posting. |
+| NAV | `src/farmbench/engine/scoring.ts:814-815` sums machine resale; the sold machine is removed in the same mutation. |
+| Observation | `get_machinery_status` resale/book/sale/age readouts. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-Sale/auction → quote/settlement → ledger → machine removed → `scoreFarmRun`.
+All outlets read the same persisted condition and hours; caller prices are
+ignored and echoed; auction applies the published depreciation, floor, noise,
+commission, transport and relist fee; a leased weeder cannot be sold.
 
-## Specifics and gaps
+## Gap
 
-- WEEDER-06 [INVALIDATED in the enhancement pass]: `sell_machine` prices through `machineSaleQuoteCents` -> `realisticResaleValueCents` (`machinery.ts:1773-1778`; handler `registry/machinery.ts:1495-1497`), which includes hours/age. `resaleValueAtCondition` is only the condition component of that quote, not the sale authority.
+**USED-BASIS**: the used purchase price (472,500¢) is far above the stamped NAV
+(195,750¢), so the resale basis never reflected what was paid (stage 2).

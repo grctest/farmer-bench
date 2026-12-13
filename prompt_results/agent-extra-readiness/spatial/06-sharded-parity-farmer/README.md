@@ -1,55 +1,36 @@
 # Sharded-parity farmer audit
 
-Lens: whether the reference/sharded Night-close parity harness actually compares two
-implementations and publishes a trustworthy result.
+Lens: the reference/sharded night-close parity harness actually compares two implementations and publishes a trustworthy result.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime **not re-probed** (no dispatcher probe authorized; `bun test` and
-the lat CLI were not run).
+**Verdict: PARTIAL** (1 High, 2 Medium, 3 Low)
 
-## Overall verdict
+Premise corrections:
+- `nightCloseShardedInline` does **not** hard-code one shard. It reads `input.shardCount ?? 1` (`src/farmbench/engine/spatial/parallel/pool.ts:66-75`) and the harness exercises 1, 2, 4 and 8 (`NIGHT_CLOSE_PARITY_SHARD_COUNTS`, `src/farmbench/validity/performance.ts:210`).
+- `src/farmbench/engine/spatial/io.ts#benchNightClose` does not exist in this source. The parity work lives in `validity/performance.ts#runPerformanceProfile`.
 
-**Partially functional** -> **Partially functional** (unchanged after re-verification).
-The harness does run both implementations at shard counts
-1, 2, 4 and 8, publishes per-count digests on the `grid_night_close` sample and feeds a
-release gate. But it exercises only a one-layer synthetic input, and the live tick's parity
-notice feeds a shape that does not match the kernel's contract.
+The real defect is in the comparison's coverage: the sharded grid kernel strides by `layers` from each shard's start offset, so multi-layer parity is only correct when shard boundaries are layer-aligned. The synthetic input uses `layers: 1`, so the harness cannot see the error.
 
-### Enhancement pass
-
-Re-verified against current source: 3 confirmed, 0 corrected, 0 invalidated, 2 new
-(`NEW-01`, `NEW-02`, both Low). No severity changed; the verdict stands. Runtime not
-re-probed (seed 42, current ruleset, "standard diversified farm", 365 days setup recorded,
-no dispatcher probe authorized). See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
-
-## Technical result
-
-- `nightCloseSync` is the reference (`engine/spatial/parallel/pool.ts:47`); it calls
-  `referenceNightClose` (`kernels.ts:60`).
-- `nightCloseShardedInline` takes a caller shard count, plans shards, and recombines through
-  one sorted merge (`pool.ts:66-104`, `:107`). It is **not** hard-coded to one shard.
-- `runPerformanceProfile` compares the two at `NIGHT_CLOSE_PARITY_SHARD_COUNTS = [1,2,4,8]`
-  with `Object.is`, records `parity`/`parities` on the `grid_night_close` sample, and
-  `comparePerformanceProfile` fails the profile on any mismatch
-  (`validity/performance.ts:210`, `:432-474`, `:629-637`).
-- Neither close touches canonical run state; they are pure benchmark computations
-  (`pool.ts` header; `lat.md/validity.md:59`).
-
-## Economic result
-
-No direct economic effect: parity is a release-gate input, not a farming decision. A false
-parity pass could let a sharding regression through, but it does not change NAV by itself.
+Evidence policy: source-only audit. No harness run, app run, full test suite or live model provider, per `_rerun/RULES.md`. Runtime behavior is **not re-probed**.
 
 ## Documents
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-reference-close.md](stage-02-reference-close.md)
-- [stage-03-sharded-close.md](stage-03-sharded-close.md)
-- [stage-04-single-shard.md](stage-04-single-shard.md)
-- [stage-05-caller-trace.md](stage-05-caller-trace.md)
-- [stage-06-cell-fingerprint.md](stage-06-cell-fingerprint.md)
-- [stage-07-run-state-effect.md](stage-07-run-state-effect.md)
-- [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: which close path a run uses, worker knob |
+| [stage-2-reference-close.md](stage-2-reference-close.md) | `nightCloseSync` and `hashF32` |
+| [stage-3-sharded-close.md](stage-3-sharded-close.md) | `nightCloseShardedInline` bit-identity |
+| [stage-4-single-shard.md](stage-4-single-shard.md) | Is the sharded path single-shard? |
+| [stage-5-caller-trace.md](stage-5-caller-trace.md) | Live callers of both paths |
+| [stage-6-cell-fingerprint.md](stage-6-cell-fingerprint.md) | `hashF32` digests across paths |
+| [stage-7-run-state-effect.md](stage-7-run-state-effect.md) | Do the close paths mutate run state? |
+| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Is the published verdict trustworthy? |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | Method and coverage limits |
+
+## Core reading
+
+- `lat.md/spatial-realism.md#Parallel determinism and caching`
+- `lat.md/spatial-internals.md#Shards and reference close`
+- `lat.md/validity.md#Nightly harness`, `#Performance profile evidence`
+- `src/farmbench/engine/spatial/parallel/pool.ts`, `shards.ts`, `kernels.ts`
+- `src/farmbench/validity/performance.ts`

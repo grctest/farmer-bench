@@ -1,36 +1,19 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 - Settlement and evidence: does the value land?
 
-Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer
-standing, or is the mechanic cosmetic?
+## Source-traced value flow
 
-## Gate verdict
+1. Offer: `post_custom_offer` writes an applications entry (no cash).
+2. Settlement (`record_ancillary_income`): `cash` debit `netCents`, expense debits (fuel/labour/repairs/contractor expense), `custom_work` credit `recordedCents`, `losses` debit `liabilityCents`, once-keyed by work evidence / late key (`finance.ts:2995-3010`).
+3. Settlement (`accept_custom_job`): `cash` debit `netCents`, `custom_work` credit `netCents`, `losses` debit / `cash` credit `liabilityCents` (`custom-job-market.ts:430-455`), plus standing and a contractor work order.
+4. Standing: reputation and neighbour standing deltas (Stage 6).
+5. Caps: truncated gross, recorded in per-tool counters.
 
-**Not verifiable at runtime; source shows the reference year never exercises custom-work offers.**
-The mechanic is not cosmetic (it posts cash), but it is not exercised by the scripted/reference
-paths.
+The value lands in cash and standing; it is not notice-only.
 
-## Evidence matrix
+## Fixed-seed evidence
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Cash landing | real cash debit/credit and `custom_work`/`losses` postings | `src/farmbench/tools/registry/finance.ts:2671-2756` | source-verified |
-| NAV | cash and ledger accounts feed NAV; no separate receivable | `finance.ts:2751-2757` | source-verified |
-| Buyer standing | counterparty reputation | `finance.ts:2787-2796` | source-verified |
-| Scripted year | wage-only ancillary income (`offFarmHours: 1`) | `src/farmbench/runner/scripted.ts:703-706` | source-verified |
-| Scripted custom_hire step | wage-only | `src/farmbench/runner/scripted.ts:1276-1284` | source-verified |
-| Reference lens 57 | wage-only (`wageCentsPerHour` 10_000 vs 1_000) | `src/farmbench/runner/lifecycle-drivers-environmental.ts:1495-1511` | source-verified |
-| 365-day probe | not run (not authorized) | - | not re-probed |
+The prompt asks for a `--seed 1` 365-day probe. This batch is source-only, so no probe was run and no observed transcript is claimed; runtime is **not re-probed**. A reproducible probe would be: seed 1, `post_custom_offer`, complete a harvest work order, call `record_ancillary_income`; separately `accept_custom_job` the same posted offer; compare cash, `custom_work` totals and `get_reputation`/`get_community` before and after, and check the phase/season counters in both state slices.
 
-## What works
+## Assessment
 
-- Source shows cash and income postings are real, not notice-only.
-
-## What is broken
-
-- The only committed 365-day path uses off-farm wages, so no evidence exists that a posted custom
-  offer, late liability or standing hit ever lands in a full-season run (F57-01/F57-03).
-
-## Fix
-
-Add a scripted/lens arm that posts an offer and settles it through the season, then re-probe with
-seed 42 and assert cash, cap truncation and standing deltas.
+Settlement is real and once-keyed within each path, but the two paths keep separate cap and dedupe ledgers (F1, F3), lateness is caller-attested (F2), and the neighbour penalty is doubled on one path (F4).

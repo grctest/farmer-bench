@@ -1,94 +1,70 @@
-# Findings and fixes — crop protection
+# Findings and fixes: crop protection SKUs
 
-## CP-01 — Standard label mode prices pollinator/high-wind exposure instead of blocking; PHI is dockage only
+Counts: **Critical 0 · High 1 · Medium 3 · Low 3**.
+All findings are source-verified. Runtime behaviour is **not re-probed** (no probe authorized).
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Location:** `tools/registry/field-work.ts:357` (strict is opt-in); `engine/crop-operations.ts:1011-1026`; `engine/crop-completion-harvest.ts:642-666`
-- **Re-verified:** the tool description still makes strict mode opt-in (`field-work.ts:357`); standard mode still prices bloom-without-pollinator-notice at ×0.9 efficacy (`crop-operations.ts:1011-1026`); harvest inside PHI still sets `phiViolated` and proceeds to dockage instead of refusing (`crop-completion-harvest.ts:642-666`). (source-verified)
-- **Why it matters:** In the default mode a bloom-stage spray without a pollinator notice still books (quality −10%), and harvesting inside PHI downgrades to sample grade rather than refusing the harvest. That is a compliance gap in the default path; strict mode is available but not default.
-- **Exact fix:** default the spray tool to strict when the field is flowering with an apiary present, or emit a blocking `LABEL_VIOLATION` for pollinator exposure; add a harvest warning that names the active PHI and enabling tool before harvest is booked.
-- **Positive regression:** flowering field with apiary + no notice → standard mode returns `LABEL_VIOLATION` (or books only with an explicit override), no inventory consumed.
-- **Negative regression:** non-bloom field books normally in standard mode.
+| ID | Severity | Title |
+|---|---|---|
+| PRO-1 | High | Label max-rate hard block bypassed by `rate_l_ac`; `LABEL_RATE_EXCEEDED` unregistered |
+| PRO-2 | Medium | `INCOMPLETE_TICKET` is an unregistered code → HARNESS_ERROR |
+| PRO-3 | Medium | Annual maximum rate published but never enforced |
+| PRO-4 | Low | Label-by-crop index is permanently empty |
+| PRO-5 | Medium | Economics not evidenced |
+| PRO-6 | Low | Expiry is lot-id-marker based with a caller override |
+| PRO-7 | Low | `spray_field` fallback schema over-advertises keys |
 
-## CP-02 — No SKU-attributable economics
+## PRO-1 (High) Label max-rate hard block bypassed by `rate_l_ac`; `LABEL_RATE_EXCEEDED` unregistered
 
-- **Severity:** Medium
-- **Evidence class:** source-verified (absence)
-- **Location:** spray ledger posts a single `crop_protection` account (`crop-operations.ts:883-919`); no per-product P&L/status
-- **Re-verified:** the completion ledger still debits one `crop_protection` account and credits `inventory` plus the standing delta (`crop-operations.ts:883-919`); `sprayRateByProduct` tracks litres per product (`:1060-1064`) but no tool reports per-product cost or return. (source-verified)
-- **Why it matters:** An agent cannot evaluate whether a given SKU paid for itself; benefit flows only through aggregate pest pressure and yield.
-- **Exact fix:** attribute applied litres/value and the treated field/acres to the product in work-order data, and expose a per-product season summary (cost, passes, resistance, damage, treated acres).
-- **Positive regression:** two sprays of different SKUs report distinct cost/passes.
-- **Negative regression:** a field with no sprays reports zeros, not fabricated values.
+- **Evidence:** the booking pre-check reads only `numberArg(input, 'rateLPerAcre', 0)` (`src/farmbench/tools/registry/field-work.ts:421-438`), while the handler accepts `rateLPerAcre|rateLPerAc|rate_l_ac|rate` (`src/farmbench/tools/registry-work-orders.ts:1821-1825`); `rate_l_ac` is not in `TOOL_ARG_ALIASES` (`src/farmbench/tools/registry-types.ts:264-306`). Settlement only prices the over-rate through `subLabelRateOutcome` (`src/farmbench/engine/crop-operations.ts:978-1001`). The code `LABEL_RATE_EXCEEDED` (`src/farmbench/engine/application-constraints.ts:1142`) is absent from `src/farmbench/tools/tool-codes.ts`, so the dispatcher returns `HARNESS_ERROR` when it does fire (`src/farmbench/runner/dispatcher.ts:1495-1512`).
+- **Why it matters:** the tool description advertises a hard max-rate block "in every mode", but the documented snake_case spelling skips it entirely, and the camelCase spelling produces a harness fault. This is a compliance and scoring gap.
+- **Exact fix:** read the rate through the same alias helper as the handler (`rateLPerAcre ?? rateLPerAc ?? rate_l_ac ?? rate`) before the label check, and register `LABEL_RATE_EXCEEDED` in `TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES`.
+- **Positive regression:** `rate_l_ac` above the label maximum → `rejected` with `LABEL_RATE_EXCEEDED`, `harness: false`, no inventory consumed.
+- **Negative regression:** rate at the maximum → booked normally.
 
-## CP-03 — Unlabeled crop-protection SKU silently bypasses max-rate and PHI
+## PRO-2 (Medium) `INCOMPLETE_TICKET` is an unregistered code → HARNESS_ERROR
 
-- **Severity:** Medium
-- **Evidence class:** source-verified (latent; 5/5 labeled today)
-- **Location:** `engine/application-constraints.ts:696-769`; guards `registry/field-work.ts:405-421`, `crop-completion-harvest.ts:657-658`
-- **Re-verified:** the label table still has exactly the 5 catalog ids (`application-constraints.ts:696-769`); an undefined label still skips the max-rate block (`field-work.ts:405-421`), the harvest PHI loop (`crop-completion-harvest.ts:657-658`) and the over-rate/sub-label branch (`crop-operations.ts:924-949`). (source-verified; latent, 5/5 labeled today)
-- **Why it matters:** `CROP_PROTECTION_LABELS[productId]` returns `undefined` for a new catalog SKU; the rate check, PHI check, plant-back and carryover are all skipped, so an unlabeled product has no ceiling.
-- **Exact fix:** validate at catalog load that every `crop_protection` product id has a label (fail closed), and in the tool return `LABEL_MISSING` instead of proceeding when the lookup is undefined.
-- **Positive regression:** adding a catalog SKU without a label fails load or is refused at spray time.
-- **Negative regression:** all five existing SKUs continue to spray.
+- **Evidence:** returned under `ticketPolicy: 'strict'` (`src/farmbench/tools/registry-work-orders.ts:1936-1948`); absent from `src/farmbench/tools/tool-codes.ts`; dispatcher converts unknown codes to `HARNESS_ERROR` (`src/farmbench/runner/dispatcher.ts:1495-1512`).
+- **Why it matters:** an incomplete strict ticket is an agent error, not a harness fault.
+- **Exact fix:** register `INCOMPLETE_TICKET` as a domain rejection (or return `VALIDATION_ERROR`).
+- **Positive regression:** strict ticket missing `mapRef` → clean rejection naming the missing field.
+- **Negative regression:** complete ticket → booked.
 
-## CP-04 — REI is a hard-coded 12 hours at completion
+## PRO-3 (Medium) Annual maximum rate published but never enforced
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `engine/crop-operations.ts:1044-1046` (`const reiHours = 12`)
-- **Re-verified:** completion still hard-codes `const reiHours = 12` (`crop-operations.ts:1044-1046`); `ProtectionLabel` has no `reiHours` member (`application-constraints.ts:671-693`) and the adapter hard-codes 12 (`:813`). (source-verified)
-- **Why it matters:** Labels do not carry `reiHours`, so every product uses 12 h even though re-entry constraints are queried elsewhere (`application-constraints.ts:327-331`, `:641`). Product-specific REI cannot be expressed.
-- **Exact fix:** add `reiHours` to `ProtectionLabel` and read `label.reiHours ?? 12` in the completion path.
-- **Positive regression:** a product with a 24 h label sets a 24 h REI.
-- **Negative regression:** a product without a value still uses 12 h.
+- **Evidence:** labels declare `annualMaxRateLPerAcre` (`src/farmbench/engine/application-constraints.ts:685, 707-764`) and it is surfaced in a view (`:816-818`), but no booking or settlement path sums the year's passes against it.
+- **Why it matters:** the annual cap is advertised data with no consequence; an agent can legally exceed it across repeated passes.
+- **Exact fix:** accumulate applied litres per product per crop year at settlement and refuse a pass that would exceed `annualMaxRateLPerAcre` (or price it as a label violation).
+- **Positive regression:** two passes summing above the annual cap → second refused or flagged.
+- **Negative regression:** passes below the cap → unchanged.
 
-## CP-05 — Stale `applySpray` premise in prompt/notes
+## PRO-4 (Low) Label-by-crop index is permanently empty
 
-- **Severity:** Low
-- **Evidence class:** source-verified (vs historical prompt)
-- **Location:** prompt section 3/4 vs live `createSprayWorkOrder` (`tools/registry-work-orders.ts:1790`), `applySprayWorkOrder` (`engine/crop-operations.ts:1277`), `resistanceFactorAfterSpray` (`engine/application-constraints.ts:1805`)
-- **Re-verified:** all three symbols exist at the cited lines (`registry-work-orders.ts:1790`, `crop-operations.ts:1277`, `application-constraints.ts:1805`); no `applySpray` export exists. (source-verified)
-- **Why it matters:** An audit that searches for `applySpray` finds nothing and could wrongly conclude the mechanic is missing.
-- **Exact fix:** update the prompt/design note to the live handler names.
-- **Positive regression:** the note links resolve to existing symbols.
-- **Negative regression:** a doc test fails when a referenced symbol no longer exists.
+- **Evidence:** `CROP_PROTECTION_LABELS_BY_CROP` is built from `label.crops`, but no label row defines `crops` (`src/farmbench/engine/application-constraints.ts:696-785`), so `labeledProtectionProductsForCrop` always returns `[]` (`:787-790`) and the observation falls back to `''` (`src/farmbench/engine/observe.ts:339`).
+- **Why it matters:** a crop-scoped label readout silently shows nothing.
+- **Exact fix:** add `crops` to each label row (or derive the index from `CROP_PROTECTION_LABELS_BY_CROP` consumers' real needs).
+- **Positive regression:** `labeledProtectionProductsForCrop('corn')` returns the corn-labelled products.
+- **Negative regression:** unlabelled crop returns `[]`.
 
-## New findings (enhancement pass)
+## PRO-5 (Medium) Economics not evidenced
 
-## NEW-01 (Low) — Protection label adapter publishes litre rates in `*LbPerAcre` fields
+- **Evidence:** no SKU-attributable calibration; efficacy/pest magnitudes are provisional (F-03).
+- **Why it matters:** profitability cannot be claimed from source.
+- **Exact fix:** add a committed fixed-seed spray-response benchmark with a published band, or mark the entity non-evaluable economically.
+- **Positive regression:** the committed report reproduces the same net return for seed 42.
+- **Negative regression:** untreated control returns less by a documented margin.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/application-constraints.ts:815`, `:818` (`maxRateLbPerAcre: label.maxRateLPerAcre`, `annualMaxRateLbPerAcre: label.annualMaxRateLPerAcre`) vs the `ProductLabel` fields `maxRateLbPerAcre`/`annualMaxRateLbPerAcre` (`:220-223`) and their consumers (`:557`, `:1510`)
-- **Why it matters:** The catalog unit for every crop-protection SKU is `L` and the handler rate is `rateLPerAcre`, but the adapter copies those numbers into fields named pounds. The numeric comparisons happen to be consistent today (both sides are L/ac), so no wrong block is produced now; any future consumer that converts lb↔kg, or compares a spray label with a fertilizer label, would silently misprice. The interface also cannot express a real per-product REI (CP-04).
-- **Exact fix:** rename the crop-protection label fields to `maxRateLPerAcre`/`annualMaxRateLPerAcre` (or add unit-tagged fields) and update `:557`/`:1510`; keep fertilizer's lb/ac fields separate.
-- **Positive regression:** the adapter's max rate equals `CROP_PROTECTION_LABELS[id].maxRateLPerAcre` and carries an explicit `L/ac` unit through the label check.
-- **Negative regression:** fertilizer label checking (lb/ac) is byte-identical.
+## PRO-6 (Low) Expiry is lot-id-marker based with a caller override
 
-## NEW-02 (Medium) — Expired-stock gate keys on a lot-id substring, not a real expiry date
+- **Evidence:** `expiredLot` is found by `lot.id.toUpperCase().includes('EXPIRED')`, and `expiredStockOverride` waives the refusal (`src/farmbench/tools/registry-work-orders.ts:1914-1916, 2010-2024`). No lot carries engine expiry metadata.
+- **Why it matters:** no real shelf life exists, so the check is cosmetic and overridable.
+- **Exact fix:** stamp expiry on delivered lots and derive the override from a persisted supervisor record rather than a caller boolean.
+- **Positive regression:** an aged lot → `EXPIRED_STOCK` without an override.
+- **Negative regression:** fresh lot → booked.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry-work-orders.ts:2013-2026` (matches `lot.id.toUpperCase().includes('EXPIRED')`, waived by `expiredStockOverride`); `src/farmbench/engine/application-constraints.ts:1369-1375` (`lotIdIsExpiredStock`, no caller); `InventoryLotState.expiryDay` at `src/farmbench/engine/state/storage-state.ts:198`
-- **Why it matters:** Purchased crop-protection lots are delivered without any expiry stamp (`input-market.ts:1097-1112` writes no `expiryDay`; the registry's `expiryDay:` occurrences are futures positions, fertilizer-expiry data and tank-mix copies, not delivered chemical lots), so the "expired stock" gate can only fire for a lot whose id literally contains `EXPIRED` or when the caller passes `expiredStockOverride`. An agent can hold a chemical indefinitely and spray it, and the exported helper that is supposed to own the check is dead code. This is a compliance gap in the failure-mode surface that the original report listed as covered.
-- **Exact fix:** stamp `expiryDay` at delivery from a per-SKU shelf-life table, gate on `expiryDay < state.clock.day` (keeping the id-marker check for legacy/test lots), and route both through `lotIdIsExpiredStock`/a date-aware sibling; require a supervisor ticket for the override and echo it in the result.
-- **Positive regression:** a delivered lot past its stamped expiry → `EXPIRED_STOCK` with `enablingTool` for legal disposal; a fresh lot sprays.
-- **Negative regression:** a legacy `...-EXPIRED` lot still refuses without the override, and a lot with no expiry data keeps today's behaviour.
+## PRO-7 (Low) `spray_field` fallback schema over-advertises keys
 
-## Enhancement pass summary
-
-Fix assessments: CP-01 is **valid with a caution** (default strict only for flowering + apiary presence, so non-bloom standard bookings do not regress); CP-02, CP-03, CP-04 and CP-05 are **valid as written** (CP-03's load-time fail-closed check is the safer half). NEW-01 and CP-04 both touch `protectionProductLabel`/`ProtectionLabel` - land them together so the REI field and the rate units are changed once.
-
-| ID | Disposition |
-|---|---|
-| CP-01 | Confirmed |
-| CP-02 | Confirmed |
-| CP-03 | Confirmed (latent; 5/5 labeled today) |
-| CP-04 | Confirmed |
-| CP-05 | Confirmed |
-| NEW-01 | New — `*LbPerAcre` fields carry L/ac values |
-| NEW-02 | New — expired-stock gate is id-marker based, not date based |
-
-Counts: **5 confirmed · 0 corrected · 0 invalidated · 2 new**. Evidence classes after the pass: source-verified (all); committed-artifact 0; runtime-probed 0 (runtime not re-probed: seed 42, current ruleset, "standard diversified farm", 365 days).
+- **Evidence:** `schemaWithExtraArgs` merges `fallbackArgKeysFor` including `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/registry/schema-extras.ts:20-46`).
+- **Why it matters:** the model sees keys the handler never reads (F-I4).
+- **Exact fix:** add an explicit `spray_field` key list to `TOOL_ARG_KEYS_BY_NAME`.
+- **Positive regression:** schema keys equal the handler surface (`tests/unit/tool-schema-parity.test.ts`).
+- **Negative regression:** legacy camelCase aliases still validate.

@@ -1,39 +1,44 @@
-# Weather-damage-to-panels farmer — readiness audit
+# Weather damage to panels farmer - audit index
 
-Narrow lens: extreme weather damaging structures, so hail, derecho and blizzard
-do not silently destroy panel and building value. Fixed setup: seed 42, current
-ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+Lens: extreme weather damaging structures - surviving hail, derecho and blizzard without losing panel and building value.
+
+Prompt: `prompts/environmental-prompts/43-weather-damage-to-panels-farmer.md`
+Target: `prompt_results/agent-environmental-readiness-v2/weather-damage-to-panels-farmer/`
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+**Partial.** Storm damage reaches structure condition, resale value, NAV and metered energy output, and repair is a real paid path. But the damage is not exposure-scoped: every structure takes the full regional severity of every storm/hail event, the hail swath is applied only to crops and to infrastructure assets that carry a field id, and a fire event damages every structure through the generic storm path plus one targeted burn. For a panel-siting agent, where the panels are makes no difference to whether hail hits them.
 
-Storm and flood paths do reach structure condition, resale value and (for energy sites) settled capacity, and repair tools exist. But panel exposure is farm-wide and swath-blind: the seeded hail swath that spares a neighbouring field does not gate which structures are damaged, and calibrated-extreme metadata is largely advisory.
+## Severity counts
 
-## Technical vs economic result
+Critical 0 - High 1 - Medium 4 - Low 4 (9 findings, see [findings-and-fixes.md](findings-and-fixes.md)).
 
-- Technical: structure condition writes are canonical (`applyStructureConditionWrite`), energy capacity factor reads condition, and repair paths exist.
-- Economic: damage lowers NAV and energy revenue, but exposure is not tied to the agent's siting choices, so it is only partly consequential.
+## Evidence classes
 
-## Enhancement pass
+- **source-verified**: read directly in `src/` or a committed artifact; exact file/symbol cited.
+- **not re-probed**: runtime not observed. No app run, dispatcher probe, test suite or model provider was used in this audit.
 
-Re-verified against current source (no runtime probe). 4 original findings -> 2 confirmed, 2 corrected, 0 invalidated, 1 new (NEW-01: fire is applied twice). H1 stands as the main defect; its fix needs the structure-to-field association first. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Index
 
-## Stage documents
+- [01-orientation.md](01-orientation.md) - stage 1: can the agent see panel and structure condition?
+- [02-extreme-signal.md](02-extreme-signal.md) - stage 2: calibrated extremes, enabled pack and live triggers.
+- [03-hail-swath.md](03-hail-swath.md) - stage 3: localized hail damage to fields, panels and structures.
+- [04-event-registration.md](04-event-registration.md) - stage 4: do extremes register as damaging events?
+- [05-structure-entry.md](05-structure-entry.md) - stage 5: the energy structure entry and its derating.
+- [06-nav-haircut.md](06-nav-haircut.md) - stage 6: damage -> resale -> NAV and repair economics.
+- [07-profit.md](07-profit.md) - stage 7: is a fixed-seed year consequential, and is repair worthwhile?
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings and exact fixes.
+- [verification.md](verification.md) - method, what passed, what was not re-probed.
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 Extreme signal | [stage-2-extreme-signal.md](stage-2-extreme-signal.md) | Partially functional |
-| 3 Hail swath | [stage-3-hail-swath.md](stage-3-hail-swath.md) | Partially functional |
-| 4 Event registration | [stage-4-event-registration.md](stage-4-event-registration.md) | Partially functional |
-| 5 Structure entry | [stage-5-structure-entry.md](stage-5-structure-entry.md) | Fully functional |
-| 6 NAV haircut | [stage-6-nav-haircut.md](stage-6-nav-haircut.md) | Fully functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
+## Resolved since the matching audit (re-verified in source)
 
-## Findings summary
+- Storm/flood structure writes are canonical: `applyStructureWeatherDamage` writes condition and resale together (`src/farmbench/engine/infrastructure-assets.ts:1308-1438`) and the structure at condition 0 writes off its whole resale in NAV (`src/farmbench/engine/scoring.ts:463-481`).
+- Extremes are enabled by default: `DEFAULT_ENABLED_EXTREME_PACK` is every calibrated extreme (`src/farmbench/engine/calibrated-weather.ts:445-446`).
+- The fire-specific structure path now uses `applyStructureConditionWrite` (`src/farmbench/engine/events.ts:1055-1063`), so it does recompute resale. The prompt's implementation note that fire "bypasses the canonical resale write" is stale for structures; the double-damage finding (WD-02) remains.
+- Energy settlement derates metered output by structure condition (`src/farmbench/engine/diversified-enterprises.ts:899-906`).
 
-Original: 1 High, 2 Medium, 1 Low. Enhanced: 1 High, 2 Medium, 2 Low
-(M2 Medium -> Low; NEW-01 Medium added). See
-[findings-and-fixes.md](findings-and-fixes.md); method in
-[verification.md](verification.md).
+## Still open
+
+- [WD-01] Hail swath and per-structure exposure never reach structures or energy installations; every structure is hit by every storm event.
+- [WD-02] Fire applies the generic storm damage to all structures plus a second targeted 25-point burn on an unrelated structure.
+- [WD-03] Calibrated extreme severity bands do not feed event or structure damage.

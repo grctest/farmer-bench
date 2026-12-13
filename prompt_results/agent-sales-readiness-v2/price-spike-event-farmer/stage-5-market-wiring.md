@@ -1,30 +1,30 @@
-# Stage 5 — Market wiring
+# Stage 5 - Market wiring
 
-Gate: **Fully functional** (the overlay reaches the sale path while active).
+Question: does `createMarketSystem` carry the event-adjusted close onto the live sale path?
 
-Does `createMarketSystem` carry the event-adjusted close onto the live sale
-path?
+## Verdict
+
+Partially functional. The overlaid prices are written into farm state and every sale quotes that state, so the bump is live. The lifecycle notices are now phase-independent, but the end notice asserts an immediate reversion the code does not perform.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | none; internal |
-| Handler | `createMarketSystem` (`market-system.ts:305-864`) |
-| Engine mutation | sets `pricesCents = basePrices × spikeMultiplier` while active (`market-system.ts:369-383`) |
-| Scheduler/Night caller | system registered `systems.ts:207` |
-| Persisted state | `market.pricesCents`, `spikeMultiplier` |
-| Observation/alert | `PRICE_SPIKE_CLOSE` |
-| Ledger/NAV settlement | via `sell_spot` / limit fills reading `pricesCents` |
-| Source symbol | `src/farmbench/engine/market-system.ts#createMarketSystem` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Overlay written into state | `market-system.ts:500-520` | source-verified | Pass |
+| Sale reads the state | `markets.ts#spotQuoteForLot` uses `state.market.pricesCents` | source-verified | Pass |
+| Start notice independent of phase | `priceSpikeLifecycleNotices` (391-430) runs every tick; `PRICE_SPIKE_START` when active | source-verified | Pass (F04-4 resolved) |
+| End notice | `PRICE_SPIKE_END` after expiry when START exists | source-verified | Pass |
+| End notice accuracy | Message says "prices return to the unshocked close", but the visible quote stays bumped until the next evening close | source-verified | **Gap - PS-04** |
+| Bounded notices | `appendBoundedMarketNotices` with a 24/day cap and stable ids (524-528) | source-verified | Pass |
+| Event readout | `marketEventReadout` start/end/daysRemaining | source-verified | Pass |
 
 ## Trace
 
-While the event window is active, `pricesCents` carries the multiplier and
-`sell_spot` prices from `counterpartySalePriceCents` → `marketPrice` →
-`pricesCents` (`market-system.ts:1321-1342`,
-`markets-tool-sell-spot.ts:266-270`). Night limit fills use
-`spotQuoteForLot`, which also reads `pricesCents` (`market-system.ts:1604-1608`).
-So the wiring to the sale path exists during the window; the problem is the
-window length (stage 6).
+The market system is the only place the spike meets prices: it reads the active spike windows, computes the multiplier, applies it over the unshocked base, and stores the result. Sales in any later phase read that open-market object, so an evening spike is still sellable the next morning (and, with the four-tick duration, through its own evening). Notices are keyed by event id so replay cannot duplicate them. The remaining defect is the END notice's claim: because the overlay persists until the next evening recompute, "prices return to the unshocked close" is false at the moment it is emitted.
+
+## Findings
+
+- **PS-04 (Low)** - `PRICE_SPIKE_END` message misstates the reversion timing.
+- **F04-2 (Medium)** - the persistence itself is the underlying defect.
+
+See [findings-and-fixes.md](./findings-and-fixes.md#ps-04).

@@ -1,37 +1,26 @@
-# NPC-competitor benchmark farmer — audit index
+# NPC-competitor benchmark farmer - agent-readiness v6 audit
 
-Narrow strategy: run a season while scripted NPC competitors consume shared elevator slots and contractor capacity, and try to beat their published NAV and standing. Competitors are scripted actors with no access to live farm state.
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Competitors are scripted actors with no access to live farm state, agent seed or private archives. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** against current `src/farmbench`.
 
-## Overall verdict: Partially functional -> Partially functional (enhanced verdict unchanged)
+## Overall verdict: Partially functional
 
-Enhancement pass: 2 confirmed (F109-01, F109-03), 0 corrected, 0 invalidated, 1 new (NEW-01). F109-02 remains resolved.
+- **Technical support: Partially functional.** The arena opens from catalog state, advances once per day, books shared elevator slots that really gate deliveries, and reports relative rank beside the farm without touching the official score. NPC contractor-capacity contention is only published: the shared-pool helper has no production caller in the booking path.
+- **Economic viability: Not established.** No fixed-seed 365-day run was executed.
 
-- Technical result: the arena is created at run open from catalog + shared seed, ticks once per tick, books elevator units without double booking, and relative rank is reported beside the farm and kept out of the official board. Contractor-capacity contention is published but not applied to actual contractor bookings (F109-01). One Low observability attribution issue (F109-03).
-- Economic result: **not re-probed**. No dispatcher probe authorized; beating competitor NAV is not measured.
+Finding counts: Critical 0, High 1, Medium 0, Low 1.
 
-## Fixed setup
+## Index
 
-- Seed: 42
-- Ruleset: current single ruleset
-- Opening scenario: standard diversified farm
-- Horizon: 365 days
-- Competitors: scripted, deterministic from catalog + seed, never read agent seed or private archives (`src/farmbench/runner/competitors.ts:1-9`).
-- Runtime: not re-probed.
+| Document | Scope |
+| --- | --- |
+| [01-opening.md](./01-opening.md) | Stage 1: opening economics and booked units seed once |
+| [02-tick.md](./02-tick.md) | Stage 2: arena advances once, no double booking |
+| [03-contention.md](./03-contention.md) | Stage 3: agent slots/hours shrink under NPC booking |
+| [04-choice.md](./04-choice.md) | Stage 4: route around contention with an enabling tool |
+| [05-reporting.md](./05-reporting.md) | Stage 5: relative rank disclosed, kept off the board |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, fixes, regression scenarios |
+| [verification.md](./verification.md) | Verified/not verified, queries, environment |
 
-## Stage documents
+## Prior-audit state
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Opening | [stage-opening.md](stage-opening.md) | Fully functional |
-| 2 Tick | [stage-tick.md](stage-tick.md) | Fully functional |
-| 3 Contention | [stage-contention.md](stage-contention.md) | Partially functional (F109-01) |
-| 4 Choice | [stage-choice.md](stage-choice.md) | Partially functional (F109-01) |
-| 5 Reporting | [stage-reporting.md](stage-reporting.md) | Fully functional |
-
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High (F109-01), 1 Medium (NEW-01), 1 Low (F109-03). F109-02 is resolved (single canonical return table).
-
-## Verification
-
-See [verification.md](verification.md).
+The prompt's guard says the live tick, elevator-slot contention and official-score separation are resolved; current source confirms all three. F109-01 (contractor contention not applied) is confirmed below as NPC-01. F109-02 (two `DAILY_RETURN_BPS` tables) is not present in current source: there is one canonical table in `competitor-arena.ts`, re-exported by the runner and validity modules.

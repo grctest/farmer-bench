@@ -1,32 +1,23 @@
 # Stage 1 - Orientation
 
-Discover vertebrate pressure, staleness, installed controls and enabling tools without hidden draws.
+Trace `get_wildlife_status`, `get_field_status`, and `get_observation`: can the agent see noisy observed pressure, staleness, controls, and enabling tools without hidden draws?
+
+Verdict: **Functional** with a disclosure gap (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `get_wildlife_status`, `get_field_status`, `get_observation` and `scout_wildlife`/`install_wildlife_control` are registered. |
-| Reachable | Pass | Status is phase `*`; field status is phase `*`. |
-| Executed | Pass | Status handler reads fresh observations, controls, damage factor and recommendations. |
-| Effective | Partial | Noisy observed pressure is shown, but hidden pressure remains authoritative after scouting and is not exposed. |
-| Observable/recoverable | Pass | Status names stale observations and enabling tools; recommendations are state-derived. |
-| Settled/durable | N/A | Read-only. |
-| Repeatable/economical | N/A | Read-only. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `get_wildlife_status` is registered once in `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` (`wildlife.ts:161-266`), domain `field_work`, phase `*`, `readOnly: true`. | source-verified |
+| Reachable | Pure read; no cash, inventory or enabling tool. | source-verified |
+| Executed | Handler reads the field, `src/farmbench/engine/wildlife.ts#observedWildlifePressureStatus` (`wildlife.ts:641-...`), `freshWildlifeObservation` (`:543-...`), `controlEfficacy` (`:300-...`) and `wildlifeFieldFactor` (`:506-...`). | source-verified |
+| Effective | The status read and the damage path share `wildlifeFieldFactor` and the freshness bound `WILDLIFE_OBSERVATION_MAX_AGE_DAYS` (30), so a stale sighting is labelled stale instead of shown as current. | source-verified |
+| Observable | Status returns `observedPressure`, `observationAgeDays`, `staleObservation`, `lastObservation`, `seamActive`, `fieldDamageFactor`, an activation notice, per-control efficacy/payback and (with no active controls) per-control recommendations (`src/farmbench/tools/registry/wildlife.ts:190-262`). The field observation adds a `wildlifeObservation` block with pressure, age, confidence and stale flag (`src/farmbench/engine/observe-alerts.ts:3486-3524`). | source-verified |
+| Recoverable | Unknown field returns `UNKNOWN_FIELD`; enabling tools are named (`get_wildlife_status`, `install_wildlife_control`). | source-verified |
 
 ## Trace
 
-- **Tool/schema:** `get_wildlife_status` (`*`, read-only) at `src/farmbench/tools/registry/wildlife.ts:160-265`; `get_field_status` and `get_observation` in the observation groups.
-- **Registration/availability:** `wildlifeToolEntries` order 91.3; no `available` predicate.
-- **Handler:** reads one field by `fieldId`/`field_id`, then returns `observedPressure`, `observationAgeDays`, `staleObservation`, `lastObservation`, `seamActive`, `fieldDamageFactor`, activation notice, per-control recommendations and installed-control efficacy/payback data (`src/farmbench/tools/registry/wildlife.ts:170-262`).
-- **Engine mutation:** none. Calls `observedWildlifePressureStatus`, `freshWildlifeObservation`, `wildlifeFieldFactor`, `wildlifeTreatmentDecision` and `controlEfficacy` (`src/farmbench/engine/wildlife.ts:273-404`, `506-603`).
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** reads `field.wildlife.controls/observations`; caps in `MAX_WILDLIFE_CONTROLS_PER_FIELD` and `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD` (`src/farmbench/engine/wildlife.ts:138-142`).
-- **Observation/alert:** high fresh pressure raises `wildlife:<field>` with `install_wildlife_control` or `scout_wildlife`; high pressure also raises a crop-damage complaint alert (`src/farmbench/engine/wildlife.ts:807-858`).
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries`; `src/farmbench/engine/wildlife.ts#observedWildlifePressureStatus`.
-- **Evidence class:** source-verified.
-
-## Stage result
-
-Orientation is usable: stale sightings are labelled, controls and recommendations are visible, and the damage factor is published. The model still hides the seeded pressure that drives the factor (IC-62-1).
+- Static catalogue: farm observation publishes `catalogues.wildlife` with every control (targets, cost, efficacy, persistence, habituation), every species (crops, peak/spread days, vulnerable window, damage per animal-day) and a per-species economic threshold (`src/farmbench/engine/observe.ts:602-631`).
+- Per-field read: `get_wildlife_status { fieldId }` -> pressure status (null when stale), controls with remaining efficacy, damage factor and recommendations.
+- Hidden state: the seeded per-species pressure is never published; only a noisy sighting and the aggregate damage factor are. This is the core disclosure gap (W-01).
+- No seam: status returns `seamActive: false`, null pressure, factor 1.

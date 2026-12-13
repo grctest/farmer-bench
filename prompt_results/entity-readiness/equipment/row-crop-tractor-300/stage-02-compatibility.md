@@ -1,46 +1,34 @@
-# Stage 02 — Work enabled and compatibility
+# Stage 2 - Work enabled and compatibility
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with one Low note (RT3-08).
 
-Does the 300 hp tractor carry `transport_machine`, power T3 implements, refuse under-powered pairings, charge switch time, and warn (or refuse) when a T1/T2 implement is wastefully attached?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `configure_machine` registered |
-| Reachable | Pass | source-verified | Tractor and implement owned/delivered |
-| Executed | Pass | source-verified | Configure check and switch charge |
-| Effective | Partial | source-verified | Minimum power enforced; over-power not warned |
-| Observable & recoverable | Pass | source-verified | `IMPLEMENT_INCOMPATIBLE` |
-| Settled & durable | Pass | source-verified | Pairing persisted |
-| Repeatable & economical | Partial | source-verified | No efficiency signal for mismatch |
+The tractor carries `transport_machine` and powers T3 implements; `checkMachineConfigure`
+enforces the T3 power ceiling; attach 0.5 h / header 1 h at 8 kph switch travel; no implement
+silently binds to an under-powered tractor; a compatible implement drives a persisted outcome.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| 300 hp tractor | `src/farmbench/catalog/data/equipment.json:59-83` | source-verified | `power_hp: 300` |
-| T3 implement 200 hp | `equipment.json` `beet_defoliator_lifter` (`:897`) | source-verified | Accepted (300 ≥ 200) |
-| Minimum-power refusal | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (`:896-910`) | source-verified | Confirmed |
-| No over-power branch | `machinery.ts:896-910` | source-verified | 75 hp implement accepted silently |
-| Switch hours | `machinery.ts:760-763, 938-944` | source-verified | 0.5 / 1 |
-| Catalog speed | `machinery.ts#travelSpeedKphFor` (`:790-801`) | source-verified | 30 kph |
-| Switch charged | `src/farmbench/tools/registry/machinery-configure.ts:590-653` | source-verified | Confirmed |
-| Persisted pairing | `machinery-configure.ts:514-560` | source-verified | Confirmed |
+| Claim | Evidence | Class |
+|---|---|---|
+| `transport_machine` | catalog capabilities; `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | source-verified |
+| Power ceiling | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (885-1000) | source-verified |
+| At configure / activation | `src/farmbench/tools/registry/machinery-configure.ts` 225; `src/farmbench/tools/registry-work-order-activation.ts` 1482-1512 | source-verified |
+| Attach 0.5 / header 1 | `#ATTACH_SWITCH_HOURS` (814), `#HEADER_SWITCH_HOURS` (816), 970-974 | source-verified |
+| Switch travel | `#SWITCH_TRAVEL_KMH` (819), `#travelSpeedKphFor` (843-860) | source-verified |
+| Capability/mount gates | 940-968 | source-verified |
+| Persisted outcome | `src/farmbench/engine/crop-operations.ts`, `crop-completion.ts` keyed by order id | source-verified (call path) |
 
-## Full trace
+## Finding RT3-08 (Low)
 
-- Tool: `configure_machine`.
-- Handler: catalog resolution → header scope → power/capability check → options/settings → stamp → switch charge.
-- Engine: machine config; order distance/hours.
-- Scheduler: activation checks delivery/grounding/service/cold.
-- Observation: status.
-- Ledger / NAV: options only.
-- Invariants: config persisted.
+The check enforces only a ceiling (`powerHp < requiredPowerHp`). A 300-hp tractor happily accepts a
+75-hp implement with no warning about wasted capacity, which the brief asks to check. Fix: add a
+bounded `OVERPOWERED_IMPLEMENT` advisory (not a refusal) when the tractor's power greatly exceeds
+the implement requirement. Positive regression: a T1 implement on the 300-hp unit returns the
+advisory. Negative regression: a matching implement returns none and still binds.
 
-## Source-verified specifics and gaps
+## Notes
 
-- The 300 hp tractor can pull every catalog tractor implement, so the minimum-power gate never refuses a valid implement; the only failure is a non-existent or header-mismatched attachment.
-- **RC300-05:** no warning when a 75 hp implement is attached to a 300 hp unit, contrary to the prompt's "not wastefully accepted without warning".
-- No runtime probe.
+An under-powered or mismatched implement is refused with `IMPLEMENT_INCOMPATIBLE` before switch
+hours are charged.

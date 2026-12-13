@@ -1,28 +1,64 @@
-# Livestock cold-winter-ration farmer readiness audit
+# Livestock cold-winter-ration farmer - agentic readiness audit (v2)
 
-Audit of whether cold winters and wind-chill (feed demand, bedding, housing, reserves, mortality) work end-to-end through FarmBench's public tool surface over a 365-day season. Prompt: `prompts/environmental-prompts/23-livestock-cold-winter-ration-farmer.md`.
+Lens: cold winter and wind-chill - how freezing weather raises feed demand, bedding need
+and dangerous wind-chill, and how housing and rations decide survival over a 365-day
+season. Workspace: `/workspace/farmer-bench`, current tree. Prompt:
+`prompts/environmental-prompts/23-livestock-cold-winter-ration-farmer.md`.
 
-## Verdict
+Evidence discipline: source-only audit. No app run, dispatcher probe, test suite or live
+model provider was used. Claims are source-verified (`file#symbol`) or
+committed-artifact; runtime behaviour is **not re-probed**.
 
-**Partially ready -> Partially ready (unchanged).** Cold uplifts, winter rations, bedding multipliers, wind-chill danger and reserve coverage are implemented and consumed by the night tick. The largest remaining gaps are the season-gated cold uplift (a mid-season cold snap misses the feed uplift but still carries thermal mortality) and the bedding-window / never-bedded inconsistencies. The confined-housing heated-water default is a latent helper bug, not a live capability gap: the live water path already uses the real heater state (`livestock-tick-helpers.ts:206-215`, `livestock-reserves.ts:321-323,789`, `effectiveWaterHeated` at `livestock-husbandry.ts:728-738`), and `winterRationForHousing`'s water outputs are consumed nowhere.
+## Overall verdict
 
-> Enhancement pass: confirmed 3, corrected 1 (H1 High -> Low), invalidated 2, new 1. See [findings-and-fixes.md](findings-and-fixes.md).
+**Partial.** The cold chain is real in code: `thermalBandsForDay` imposes cold health and
+mortality bands, `coldStressIndex`/`stressIsDangerous` detect dangerous wind-chill, shelter
+relief cuts the cold leg, `winterRationForHousing` raises hay/silage demand with species
+cold uplifts, bedding demand rises 1.5x in winter, and `dailyMortality` prices shortages.
+Housing and shelter actions mutate persisted state.
 
-## Documents
+The chain has a serious inconsistency: the winter ration projection assumes confined
+herds have heated water, while the live tick freezes the trough unless a heater was bought
+(High). Around it, the cold uplift is calendar-windowed and binary, wind-chill never raises
+feed demand, bedding shortfalls only harm poultry, the status water read is regime-blind
+with a warm fallback, and no forecast cold alert exists.
 
-| File | Stage |
-|---|---|
-| [01-orientation.md](01-orientation.md) | Orientation: cold forecast, reserves, housing capacity |
-| [02-cold-uplift.md](02-cold-uplift.md) | `RUMINANT_COLD_UPLIFT`, `MONOGASTRIC_COLD_UPLIFT` |
-| [03-winter-ration-housing.md](03-winter-ration-housing.md) | `winterRationForHousing`, housing, state mutation |
-| [04-bedding.md](04-bedding.md) | `WINTER_BEDDING_MULTIPLIER`, consumption and allocation |
-| [05-wind-chill-danger.md](05-wind-chill-danger.md) | `coldStressIndex`, `stressIsDangerous` |
-| [06-reserves-mortality.md](06-reserves-mortality.md) | Cover days and cold-driven mortality |
-| [07-profit.md](07-profit.md) | Whether winter preparation is rewarded |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with file/symbol fixes |
-| [verification.md](verification.md) | Verification record and residual uncertainty |
+- Technical result: all six links exist; the plan and the settlement disagree on water,
+  and several links are cosmetic for the species the lens is about.
+- Economic result: under-feeding and frozen water can kill stock, and preparation costs
+  cash, so the trade-off exists; the modeling gaps distort it. Profitability is not
+  established.
+- Runtime result: **not re-probed**.
+
+## Stage documents
+
+| Stage | Document | Short result |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Cold/wind-chill readable; water read regime-blind; no forecast alert |
+| 2 Cold uplift | [stage-2-cold-uplift.md](stage-2-cold-uplift.md) | Species uplift live but winter-windowed and binary |
+| 3 Winter ration and housing | [stage-3-winter-ration-housing.md](stage-3-winter-ration-housing.md) | Ration real; confined heated-water assumption contradicts tick |
+| 4 Bedding | [stage-4-bedding.md](stage-4-bedding.md) | Demand real; consequence poultry-only; null age inconsistent |
+| 5 Wind-chill danger | [stage-5-wind-chill.md](stage-5-wind-chill.md) | Detected and priced; not fed into demand |
+| 6 Reserves and mortality | [stage-6-reserves-mortality.md](stage-6-reserves-mortality.md) | Cold demand draws reserves and drives loss; cover read uses baseline |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Preparation has real stakes; net payoff not demonstrated |
+
+Findings: [findings-and-fixes.md](findings-and-fixes.md) - Critical 0, High 1, Medium 5,
+Low 3.
 
 ## Primary evidence
 
-- Docs: `lat.md/livestock-systems.md`, `lat.md/community-welfare.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/weather.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`.
-- Code: `src/farmbench/engine/grazing.ts`, `src/farmbench/engine/livestock-depth.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-reserves.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe-alerts.ts`.
+- `src/farmbench/engine/grazing.ts` - `RUMINANT_COLD_UPLIFT`, `MONOGASTRIC_COLD_UPLIFT`,
+  `WINTER_BEDDING_MULTIPLIER`, `winterRationForHousing`.
+- `src/farmbench/engine/livestock-depth.ts` - `coldStressIndex`, `stressIsDangerous`,
+  `COLD_DANGER_WINDCHILL_C`.
+- `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd`, cold uplift in the
+  feed-need block.
+- `src/farmbench/engine/livestock-reserves.ts` - `reserveCoverageDays`, `dailyMortality`,
+  `conditionDrift`, `waterFreezeFraction`.
+- `src/farmbench/engine/livestock.ts` - bedding need/draw, `updateLivestock`.
+- `src/farmbench/engine/livestock-husbandry.ts` - `herdDiscipline`, `beddingDryFor`,
+  `beddingAgeDays`, `winterBeddingShortfall`.
+- `src/farmbench/engine/water-operations.ts#waterSystemStatus`.
+- `src/farmbench/tools/registry/foundation.ts#herdStatus`,
+  `src/farmbench/tools/registry/field-work.ts` (`get_winter_ration`),
+  `src/farmbench/tools/registry/housing.ts` (`create_housing`, `move_herd`).

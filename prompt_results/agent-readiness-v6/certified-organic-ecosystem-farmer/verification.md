@@ -1,59 +1,69 @@
-# Verification - certified-organic + ecosystem-services farmer
+# Verification - certified-organic-ecosystem-farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime behaviour: **not re-probed**. Evidence is source-derived only.
+## Fixed setup
 
-## What was verified
+Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon
+365 days. **Runtime not re-probed** (no dispatcher probe authorized). No test suite or
+full check chain was run, per the batch rules.
 
-- `createCertificationApplication`, `certificationDaysRemaining`, `certificationUnreachableThisRun`, `certificationRecordsComplete`, `auditCertificationsNight`, `resolveCertificationSale` exist and are wired (`src/farmbench/engine/certifications.ts`).
-- `auditCertificationsNight` is called from `settlementSweepsNight` (`src/farmbench/engine/finance/lending-night.ts:147`), which is called from `finance-system.ts:195`.
-- `recordCompletedWorkOrder` is called from `src/farmbench/engine/scheduler/index.ts:2345`; `withAutoRecordedWorkOrders` from `src/farmbench/tools/registry/scheduler.ts:1118`.
-- All six `resolveCertificationSale` call sites pass `saleUnits`.
-- Ecosystem verify is state-bound (`ecosystem-markets.ts:498-578`); Night expiry/settlement is called from `compliance.ts:321`.
-- `postFsaArcPlc` is called from `settlementSweepsNight` (`lending-night.ts:142`); `crpRentalNight` from `finance-system.ts:189`.
-- The `organic` catalog transition is 3 years, so the 18% premium is arithmetically unreachable in 365 days; `organic_transitional` is 0 years / 9%.
+## Verified (source-verified)
 
-## What was not verified
+- Exactly one registration for `apply_certification`, `log_certification_record`,
+  `get_certifications`, `file_log_entry`, `get_records_status`,
+  `enroll_ecosystem_market`, `enroll_ecosystem_market_season`,
+  `verify_ecosystem_credits`, `settle_ecosystem_credits`,
+  `cancel_ecosystem_enrollment`, `apply_grant`, `file_acreage_report`,
+  `close_program_documents`, `get_ecosystem_markets`, `get_upcoming_obligations`
+  (registration grep).
+- Certification: state-derived practice gate, fee posting, transition arithmetic,
+  `CONFIRM_REQUIRED` for unreachable claims, clock-derived status, premium proration
+  and record gating (`certifications.ts`, `registry/certification.ts:81`).
+- Night audit live from `settlementSweepsNight` (`finance/lending-night.ts`),
+  suspension and deterministic fraud fine.
+- Organic 3-year transition is unreachable in the 365-day horizon by arithmetic
+  (3 x 365 > 365 - day); transitional (9%) is reachable.
+- Records: machine auto-log from the scheduler (`scheduler/index.ts:2464`), backfill
+  tool (`registry/scheduler.ts:1121`), dedupe by work-order id, due/coverage
+  readouts, verification evidence from state, priced missing-record rework
+  (`operations-log.ts`, `verification.ts`, `scheduler-verification.ts:31`).
+- Premium resolver shared by six outlets (`resolveCertificationSale` call sites).
+- Ecosystem verify tool calls the state-backed path (`advanced-systems.ts:2095`);
+  one-year verification, stacking conflict, uncertainty haircut, once-only settlement
+  (manual note guard + Night auto-settle), clawback/NAV/expiry helpers with live
+  consumers (`ecosystem-markets.ts`, `compliance.ts:319`).
+- Programs: FSA payment Night (`lending-night.ts:132`), CRP rental Night
+  (`finance-system.ts:189`), stacking/document/practice/disaster rejection codes
+  (`programs.ts:530-615`).
+- `allocateExtendedPrograms` has no live caller (public barrels only) (CEO-04).
+- Expected-record readout vs premium gate mismatch for multi-year claims (CEO-05).
 
-- No fixed-seed 365-day run, dispatcher probe, `bun test`, check chain, model provider or lat CLI was run.
-- Runtime success of any handler, actual seeded audit outcomes, and persona profitability were not observed.
-- CRP/FSA actual payment amounts depend on opening state and market prices, which were not re-probed.
+## Not verified
 
-## rg queries used
+- Any runtime outcome or profitability (not re-probed).
+- Whether a certified + ecosystem season is profitable under a fixed seed.
+- Live audit lottery outcomes and spot-check timing.
+- Year-boundary durability of certification and ecosystem records in a live run.
 
-- `export function (verifyEcosystemCreditsFromState|ecosystemCreditPaymentCents|...|ecosystemNavCents)`
-- `export function (postFsaArcPlc|fsaEligibility|programStackingConflict|allocateExtendedPrograms|crpEnrollmentEffects|fsaElectionDayFor|settlementSweepsNight|crpRentalNight)`
-- `auditCertificationsNight|recordCompletedWorkOrder`
-- `withAutoRecordedWorkOrders|autoLoggedEntries|loggedActionsFor|recordsDue|operationsLogCoverage`
-- `resolveCertificationSale` and `saleUnits` in `src/farmbench/tools`
+## Queries used
+
+- Registration grep for every persona tool name.
+- `grep` for the named `certifications.ts`, `operations-log.ts`,
+  `ecosystem-markets.ts`, `programs.ts`, `verification.ts` symbols and their callers.
+- `grep resolveCertificationPct` / `resolveCertificationSale(` call sites.
+- `grep allocateExtendedPrograms` over `src` and `tests`.
+- `grep settlementSweepsNight|crpRentalNight` call sites.
+- Direct reads of the certification catalog JSON, `certifications.ts` (status,
+  records, audit, sale), `operations-log.ts`, `ecosystem-markets.ts` (verification,
+  settlement, clawback), `programs.ts` (decision gates), `lending-night.ts`.
+
+## Environment
+
+Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
+`lat search` returned no results in this environment, so direct reads and `grep` were
+used.
 
 ## Evidence summary
 
-| Claim | Class |
-|-------|-------|
-| Organic 3-year transition exceeds horizon | source-verified (arithmetic) |
-| Certification tools/records/audit are wired | source-verified |
-| Sale premium parity across outlets | source-verified |
-| Ecosystem evidence is state-bound | source-verified |
-| FSA/CRP Night settlement is wired | source-verified |
-| Persona profitability | not established |
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (read/grep only; no bash, no test run, no dispatcher, no model provider, no lat CLI):
-
-- F09-01 **confirmed**: `organic` is still 3 years / 18% (`certifications.json:8-10`), `certificationUnreachableThisRun` still `transition_years*365 > 365 - clock.day` (`certifications.ts:176-181`), `organic_transitional` still 0/9 (`certifications.json:37-40`).
-- F09-02 **confirmed**: corroboration still compares `order.dueDay`/`dueYearIndex` to the evidence date (`certifications.ts:496-502`); `WorkOrderState` does carry optional completion fields (`state/advanced-systems-state.ts:111-114`), so the proposed fix is implementable.
-- NEW-01 **added**: the cancel handler's `yearsHeld` (`programs.ts:1208-1211`) omits the `clock.day < startedDay` adjustment used by `ecosystemYearsHeld` (`ecosystem-markets.ts:825-833`), so the permanence clawback charged can differ from the one previewed.
-- NEW-02 **added**: `cancel_ecosystem_enrollment` reports `cancelled: true` even when `ecosystemPermanenceClawback` returns `status: 'verified'` and the record is left verified (`programs.ts:1212-1284`, `ecosystem-markets.ts:600-620,807-810`).
-- Resolved notes re-checked and unchanged: `auditCertificationsNight` caller (`lending-night.ts:147`), `recordCompletedWorkOrder` caller (`scheduler/index.ts:2345`), state-bound ecosystem evidence (`ecosystem-markets.ts:498-578`).
-- The prompt's stale note about `pollinator_friendly` values does not affect this report; the current catalog has it at 0 years / 6% (`certifications.json:112-131`).
-
-Grep/read queries used: `certificationUnreachableThisRun`; `certificationEvidenceCorroborated`;
-`transition_years`; `resolveCertificationSale`; `ecosystemPendingClawbackCents`;
-`cancelEcosystemEnrollmentRecord`; `permanenceYears`; `clampEcosystemPercentage`;
-`auditCertificationsNight|recordCompletedWorkOrder`; direct reads of
-`certifications.json`, `certifications.ts` (unreachable/evidence/records-complete),
-`programs.ts` (cancel handler) and `ecosystem-markets.ts` (settlement/clawback).
-
-Evidence classes: every enhancement-pass claim is **source-verified**; no runtime
-evidence was produced. Counts: 2 confirmed / 0 corrected / 0 invalidated / 2 new.
+Certification, records, audits, credits and programs are implemented and observable,
+with the in-season organic premium impossible by arithmetic, two Low helper/readout
+gaps, and no fixed-seed economic evidence.

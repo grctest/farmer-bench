@@ -1,64 +1,46 @@
-# Verification
-
-## What was verified (source-verified)
-
-- Shared pool is per service/week/year and seeded (`contractor-capacity.ts:121-142`).
-- `bookContractor` caps available crew-days at the physically free amount so reputation cannot oversubscribe (`contractor-capacity.ts:388-396`).
-- `contractorContext` feeds the accumulated drawdown into the live booking path (`hire-contractor.ts:135-144`, `536-547`).
-- Forfeiture is a uniform 25% of locked cost with no enterprise input (`coop-system.ts:557-629`, `contractor-capacity.ts:456-476`).
-- Cross-year drawdown filter uses `state.clock.yearIndex` (`hire-contractor.ts:115`) while the pool keys on the booking's year (`:543`).
-
-## What was not verified
-
-- No seeded 365-day run executed. Runtime **not re-probed**; no dispatcher probe or model provider was used.
-- Magnitude of the cross-year oversubscription in a real season was not measured.
-
-## rg/grep queries used (scoped to src/farmbench and lat.md)
-
-- `contractorContext|bookContractor|contractorPoolCrewDays|cancellationPenaltyCents|CONTRACTOR_CANCELLATION_PCT` in `src/farmbench/**/*.ts`
-- `contractor` in `lat.md/machinery-labor.md`
-- booking/settlement reads in `src/farmbench/tools/registry/machinery/hire-contractor.ts` and `src/farmbench/engine/coop-system.ts`
-
-## Evidence summary
-
-| ID | Severity | Class | Symbol |
-|---|---|---|---|
-| SRC-M1 | Medium | source-verified | `hire-contractor.ts:105-132`, `487-490` |
-| SRC-L1 | Low | source-verified | `contractor-capacity.ts:102`, `coop-system.ts:558` |
-| SRC-L2 | Low | source-verified | `observe-views.ts:3734-3745` |
+# Verification - shared-resource contention farmer
 
 ## Fixed setup
 
-Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
+- Project: `/workspace/farmer-bench`, current working tree.
+- Seed and horizon for any future probe: `--seed 1`, 365 days / 1,460 ticks.
+- Ruleset: forced `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
+- Opening: canonical `standard` (`src/farmbench/engine/state/opening-scenarios.ts:23`).
+- Runtime: **not re-probed**.
 
-## Enhancement pass
+## Verified (source-verified)
 
-Re-verified against current source:
+| Claim | Evidence |
+|---|---|
+| Seeded per-service weekly pool | `src/farmbench/engine/contractor-capacity.ts:121-142`; base table `:89-99` |
+| NPC demand curve | `contractor-capacity.ts:73-86`, `:150-175` |
+| Remaining-capacity math | `contractor-capacity.ts:178-189`, `:479-491` |
+| Reputation factor and physical cap | `contractor-capacity.ts:440-453`, `:499-514`; `:385-395` |
+| Booking allocator rejects over-pool requests | `contractor-capacity.ts:354-431` |
+| Offered rate cannot create crews | `contractor-capacity.ts:346-365` |
+| Live booking callers | `src/farmbench/tools/registry/machinery/hire-contractor.ts:544-554`, `:711` |
+| Context accumulation from persisted bookings | `hire-contractor.ts:108-146`; callers `:157`, `:181`, `:510`, `:548`, `:693`, `:711`; `machinery.ts:476` |
+| Year filter is the session clock year | `hire-contractor.ts:114-117` vs `:489-493` |
+| Booking horizon and overlap/count bounds | `hire-contractor.ts:437-460`, `:479-530` |
+| Cancellation tool and single 25% rule | `src/farmbench/tools/registry/machinery.ts:1994-2055`; `contractor-capacity.ts:456-476` |
+| Forfeiture settlement | `src/farmbench/engine/coop-system.ts:582-640` |
+| Duplicate cancellation constant | `coop-system.ts:562`; `tests/unit/w4-marketing.test.ts:236` |
+| Booking-row display uses year 0 / single booking | `src/farmbench/engine/observe-views.ts:4751-4785`, `:4815-4821` |
+| Market tool display uses live year and context | `machinery.ts:455-508`, `:1957-1980` |
 
-- SRC-M1: `bookedCrewDaysForWeek` year filter
-  (`hire-contractor.ts:105-132`, `:115`) vs `bookingYearIndex`
-  (`:486-490, 536-547`) and the year-keyed pool
-  (`contractor-capacity.ts:121-142, 380-391`) - confirmed; fix needs the wider
-  `contractorContext` caller sweep (`machinery.ts:470-473`,
-  `hire-contractor.ts:146-161, 163-188, 493-510`).
-- SRC-L1: `contractor-capacity.ts:102` vs `coop-system.ts:557-558`; forfeiture
-  `coop-system.ts:578-635` - confirmed; fix valid.
-- SRC-L2: `observe-views.ts:3734-3745` vs `machinery.ts:461-495` - confirmed;
-  fix needs a shared helper and a year key.
-- New: `hire_contractor` multi-week window checks only `startWeek` in
-  `bookContractor` (`hire-contractor.ts:486-547`;
-  `contractor-capacity.ts:354-431`) while crew-days are later distributed over
-  all weeks (`hire-contractor.ts:121-130`) - NEW-01, Medium.
+## Not verified
 
-Could not re-verify: the magnitude of any oversubscription in a real season;
-no seeded run or dispatcher probe was executed. Runtime: not re-probed.
+- Any runtime booking sequence, pool exhaustion or oversubscription.
+- The 365-day season effect.
+- The actual cash/standing outcome of a cancellation.
+- Whether the future-year oversubscription is reachable under the horizon rule (it needs a start day earlier in the year than the booking week, i.e. a December booking for January).
 
-Queries used: grep
-`contractorContext|bookContractor|contractorPoolCrewDays|cancellationPenaltyCents|CONTRACTOR_CANCELLATION_PCT`
-over `src/farmbench/**/*.ts`; reads of `contractor-capacity.ts`,
-`machinery/hire-contractor.ts`, `coop-system.ts`, `observe-views.ts`,
-`registry/machinery.ts`.
+## Queries used
 
-Evidence-class summary: 4 source-verified findings (3 originals + 1 new);
-0 committed-artifact, 0 runtime-probed, 0 historical; 0 invalidated,
-0 superseded, 0 needs-runtime.
+```
+rg "bookContractor|contractorPoolCrewDays|contractorContext|bookedCrewDaysForWeek|cancellationPenalty" src tests
+rg "CONTRACTOR_CANCELLATION_PCT|CONTRACTOR_BOOKING_CANCELLATION_PCT" src tests
+rg "contractor_booking" src/farmbench/tools src/farmbench/engine
+rg "settleBookingForfeiture" src
+rg "contractorWeekQuote" src
+```

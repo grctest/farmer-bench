@@ -1,22 +1,20 @@
 # Gate 4 — Propagating
 
-**Verdict: pass.**
+Recovery and residual damage reach sibling lots, cohorts, machines, fields, buyers, insurance and NAV through real callers. Evidence class: **source-verified**.
 
-Recovery and residual damage reach sibling lots, cohorts, machines, fields, buyers, insurance and NAV through real callers.
+| Source | Spread | Caller | Persisted evidence |
+|---|---|---|---|
+| One treated herd | product lots of that species blocked without lineage; scoped animals only with ids | `matchingWithdrawalActive`, `lotWithdrawalProbe`, `saleGateForHerd` | treatments, per-head stamps |
+| One contaminated machine | field-wide contamination used as fallback; cleaning recomputes strongest remaining machine | `contaminationFactor`, `cleanSprayer` | machine map + field map |
+| One repaired machine | capacity slot restored; paused orders resumed | `capacityResourcesForState`, `completeReadyRepairs` | machine state, resume list |
+| One dried lot | post-dry grade at every outlet | `effectiveGradeForLot`, `settledLotPriceCents` | lot moisture/grade |
+| One replanted field | new stand under planting-day fitness; prior history stays | `applyPlantCompletion`, `field-history.ts` | field history, stand |
+| One culled herd | cohort re-apportionment; movement record | `removeHeadAndValue`, `appendHerdMovement` | herd head/value |
+| One residue result | NAV bucket across lots, capped | `environmentalQualityBreakdown` | lot result |
+| One insurance marker | policy/year pool | `preventedPlantingClaimKey`, `PaidKey` | funds keys |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | sale, insurance, cull, clean tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `sprayer-hygiene.ts#contaminationFactor` (per-machine field debit survives cleaning another machine); `food-safety.ts#matchingWithdrawalActive` (lineage-scoped); `livestock-value.ts#removeHeadAndValue` (proportional value across remaining head); `scoring.ts#environmentalQualityBreakdown` |
-| Scheduler/Night caller | Night settlement of custom work and prevented planting |
-| Persisted state | contaminationByMachine/ByField, herd treatments, lot lineage, herd value, residue bucket |
-| Observation/alert | pest/herd/residue alerts |
-| Recovery action | clean, treat, cull, dispose |
-| Buyer/disposal gate | `settledLotPriceCents`; `lienSaleGuard` |
-| Ledger/NAV settlement | residue NAV bucket (signed, capped) |
-| Exact source symbol | `src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` |
-| Evidence class | source-verified |
+Recovery is bounded per asset: cleaning one machine cannot clear another machine's debit because `cleanSprayer` recomputes the field value from the remaining machines rather than zeroing it. The documented exception is the unwired sale-side residue refusal (F11-02).
 
-Notes: `contaminationFactor(state, fieldId, machineId)` returns the per-machine debit first, then the field debit, so cleaning machine A cannot erase machine B's field debit.
+## Verdict
+
+Gate 4 passes.

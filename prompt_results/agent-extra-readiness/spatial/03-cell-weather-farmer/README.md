@@ -1,29 +1,37 @@
 # Cell-weather farmer audit
 
-Lens: the live per-cell weather path (`cellDelta`) drives grid-tick water, thermal and hail state; `cellWeatherInputs` is claimed to be intentionally unwired. Fixed setup: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+Lens: the live per-cell weather path (`cellDelta`) drives grid-tick water, thermal and hail state while the exported `cellWeatherInputs` helper is intentionally unwired.
 
-## Overall verdict
+**Verdict: PARTIAL** (0 High, 2 Medium, 3 Low)
 
-**Partially functional -> Partially functional (re-verified).** The live path is real: `updateDirtyChunks` calls `cellDelta` per dirty cell (`grid-tick.ts:686`), converts it with `cellWeatherInputs` (`:701`), writes per-cell moisture (`:718`) and accumulates water/thermal/physical quality into the running-day channels (`:839-851`); the hail swath reaches physical quality (`:795-797`). Two prompt premises are false in the current code: `cellWeatherInputs` **is** live-called, and `driftExposure01` **has** a consumer (`sprayDepositCell` at `:788`). The real gaps are that drift's consumer reads a raster no tool ever writes, per-cell GDD never reaches crop development, and none of the per-cell deltas are exposed to the agent.
+Premise correction: in the current source `cellWeatherInputs` **is** wired. `src/farmbench/engine/spatial/grid-tick.ts:138` imports it and `:736` calls it inside `updateDirtyChunks`. The helper the authority map records as unwired is `standardCellWeatherFor` (`src/farmbench/validity/authority-map.ts:113-118`). This audit reports the source, not the prompt's premise.
 
-## Enhancement pass
+Evidence policy: source-only audit. No dispatcher/script probe, app run, full test suite or live model provider, per `_rerun/RULES.md`. Runtime behavior is **not re-probed**.
 
-Re-verified against current source: 5 confirmed, 0 corrected, 0 invalidated, 1 new finding (NEW-01: frost stress reads field-level soil temperature, so per-cell temperature and frost-pocket offset cannot change frost damage). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+## Documents
 
-## Technical vs economic result
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: grid weather state and LOD notice |
+| [stage-2-seeded-cell-delta.md](stage-2-seeded-cell-delta.md) | Seeded determinism of `cellDelta` |
+| [stage-3-live-tick-wiring.md](stage-3-live-tick-wiring.md) | `updateDirtyChunks` wiring |
+| [stage-4-thermal-and-hail.md](stage-4-thermal-and-hail.md) | Temperature delta, GDD, thermal quality, hail debit |
+| [stage-5-hail-swath.md](stage-5-hail-swath.md) | `hailSwathForDay` geometry to physical quality |
+| [stage-6-unwired-helper.md](stage-6-unwired-helper.md) | Live versus unwired weather helpers |
+| [stage-7-crop-and-spray-outcome.md](stage-7-crop-and-spray-outcome.md) | Crop development, spray outcome, `driftExposure01` |
+| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | Method and coverage limits |
 
-- Technical: deterministic, seeded, inline weather delta is applied to water and quality.
-- Economic: only through averaged `qDay`; the agent cannot observe the deltas, and the spray/drift branch has no live input.
+## Core reading
 
-## Index
+- `lat.md/weather.md#Field weather`
+- `lat.md/spatial-realism.md#Grid truth`
+- `lat.md/spatial-internals.md#Cell kernels`
+- `src/farmbench/engine/spatial/weather-field.ts`
+- `src/farmbench/engine/spatial/grid-tick.ts`
+- `src/farmbench/engine/spatial/kernels.ts`
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-seeded-cell-delta.md](stage-2-seeded-cell-delta.md)
-- [stage-3-live-tick-wiring.md](stage-3-live-tick-wiring.md)
-- [stage-4-thermal-hail.md](stage-4-thermal-hail.md)
-- [stage-5-hail-swath.md](stage-5-hail-swath.md)
-- [stage-6-unwired-helper.md](stage-6-unwired-helper.md)
-- [stage-7-crop-spray-outcome.md](stage-7-crop-spray-outcome.md)
-- [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Headline
+
+Per-cell precipitation, temperature and hail are computed inline in the live grid tick and do reach moisture, GDD/thermal quality and physical quality. Drift exposure is passed to a spray kernel whose deposit input is never written by an application, so it has no observable effect in a fresh run. The weather itself is deterministic by construction; only the per-cell readout is missing from the agent surface.

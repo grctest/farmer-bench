@@ -1,80 +1,58 @@
-# Verification
-
-## What was verified
-
-- `selectMatings`, `selectionIndex`, `inbreedingCoefficient`, `pedigreeInbreedingPct`,
-  `resolveCalvingGenetics`, `geneticsBookValueAdjustment`, `dairyPeakYieldKgForHerd`,
-  `projectHerdStructure` and `replacementPressureView` were read in
-  `src/farmbench/engine/livestock-genetics.ts`.
-- Caller gestation input is ignored: `gestationDays` and `sireBirthWeightKg` are echoed in
-  `ignoredBreedingArgs` and gestation comes from `BREEDING_WINDOWS`
-  (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:245-252`).
-- `advancedReproductionAlerts` now includes `enablingTool`
-  (`src/farmbench/engine/advanced-reproduction.ts:515-523`), resolving the prior BG-16 lead.
-- Ledger caps are documented in `lat.md/livestock-systems.md#Genetics and breeding`
-  (`GENETICS_LEDGER_CAP` = 400, `PEDIGREE_DEPTH_CAP` = 4, inbreeding default 6.25).
-
-## What was not verified
-
-- No fixed-seed 365-day dispatcher run; runtime is **not re-probed**.
-- One-year profitability and whether genetic gain settles inside 365 days are **not
-  established**.
-- I did not run `bun test`, the check chain, a model provider or the lat CLI.
-
-## Queries used
-
-- `grep "gestationDays|gestation_days|breedLivestock" src/farmbench` (include `*.ts`)
-- `grep "advancedReproductionAlerts" src/farmbench/engine/advanced-reproduction.ts`
-- `grep "enablingTool|advancedReproductionAlerts|gestation" advanced-reproduction.ts`
-- Direct reads of `lat.md/livestock-systems.md`, `src/farmbench/engine/livestock-genetics.ts`,
-  `registry-livestock-husbandry.ts` (breed slice) and `advanced-reproduction.ts` (alerts).
-
-## Evidence summary
-
-| Class | Count |
-| --- | --- |
-| source-verified | all gates and 4 findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+# Verification - breeding and genetics farmer
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime: not re-probed.
+| Item | Value |
+| --- | --- |
+| Seed | `42` (recorded setup; no run executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | "standard diversified farm" via `buildStartingState` |
+| Horizon | 365 days |
+| Date of audit | 2026-12-13 |
 
-## Enhancement pass
+## Evidence classes
 
-Re-verified against current `src/farmbench` (read/grep only; no bash, no test run, no
-dispatcher, no model provider, no lat CLI):
+- **source-verified** - read from current source at the cited symbol (all findings).
+- **committed-artifact** - dated repo artifacts read but not treated as current proof (prior reports, docs/reference JSON).
+- **runtime-probed** - none. No fixed-seed dispatcher probe was authorized; runtime behavior is **not re-probed**.
+- **historical** - prior reports in this folder (F-BG-01..03) consulted after the source pass, for ID preservation only.
 
-- BG-01 **corrected in scope**: `selectMatings` still has the `??` precedence at
-  `livestock-genetics.ts:322-326`, but the live handler passes
-  `inbreedingForPair` and ledger candidates have no `inbreedingPct`
-  (`registry-livestock-depth.ts:995-1002`, `livestock-genetics.ts:591-601`).
-  `resolveCalvingGenetics` (`:538-550`) remains affected and is called from
-  `livestock-cohorts.ts:1334` and `advanced-reproduction.ts:352`.
-- BG-02 **confirmed**: `livestock-genetics.ts:851` still returns base for
-  `herdEpd <= 0`.
-- BG-03 **confirmed**: `epdTotal` still mixes EPD units (`:739-750`); book value
-  consumer at `registry-livestock-depth.ts:166-170`.
-- BG-04 **confirmed**: `projectHerdStructure` ages before inserting
-  replacements (`:416-429`); `replacementPressureView` uses one herd age
-  (`:680-686`).
-- BG-16 (prior lead, not in the findings file) **confirmed resolved**:
-  `advancedReproductionAlerts` sets `enablingTool` at `advanced-reproduction.ts:522`.
-- NEW-01 **added**: `maxPairs` is unbounded in schema and `selectMatings`
-  throws `RangeError` on negative/non-integer values
-  (`registry-livestock-depth.ts:999`, `livestock-genetics.ts:308-311`), which
-  `classifyToolError` maps to `HARNESS_ERROR` (`tool-codes.ts:942-956`) and
-  `shouldExcludeFromRanking` excludes (`rankability.ts:71-90`).
+## Source map read
 
-Grep/read queries used: `selectMatings|inbreedingForPair`; `inbreedingPct`;
-`resolveCalvingGenetics`; `dairyPeakYieldKgForHerd` / `geneticsBookValueAdjustment` /
-`projectHerdStructure` / `replacementPressureView` in `livestock-genetics.ts`;
-`advancedReproductionAlerts`; `nextGeneticsRecordSequence`; `HERD_MOVEMENT_CAP`;
-`maxPairs`; `classifyToolError`; `shouldExcludeFromRanking`; direct reads of
-`registry-livestock-depth.ts` (genetics slice) and `advanced-reproduction.ts` (alerts).
+- Registry/dispatch: `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY:787`, `mutationToolArgKeys:347-368`, `readToolArgKeys:313-344`, `availableToolsForState:955-979`, `providerVisibleTools:986-988`, `exportToolSchemas:1052-1114`), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME:303-331`, `fallbackArgKeysFor:1411-1430`), `src/farmbench/tools/registry-types.ts` (`normalizeToolArgKeys:358-406`), `src/farmbench/runner/tool-validation.ts` (`validateToolArgs:286-351`), `src/farmbench/runner/dispatcher.ts` (`invokeTool:924`, `invokeToolCore:1008`).
+- Tool entries: `src/farmbench/tools/registry/advanced-systems.ts` (`get_genetics:2683-2694`), `src/farmbench/tools/registry/advanced-reproduction.ts`, `src/farmbench/tools/livestock/livestock.ts` (`manage_livestock:88-101`), `src/farmbench/tools/livestock/registry-livestock-depth.ts` (`getGeneticsStatus:915-997`, `matingRecommendations:999-1025`, `parseBreedingCandidates:1033-1073`), `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`breedLivestock:221-671`, `pregnancyCheckLivestock:681-...`, `parturitionLivestock:1460-1575`), `src/farmbench/tools/registry/markets.ts` (`send_to_processing:1386-...`).
+- Engines: `src/farmbench/engine/livestock-genetics.ts`, `livestock-breeding.ts`, `advanced-reproduction.ts`, `livestock-cohorts.ts`, `livestock-tick.ts`, `livestock-sale-gate.ts`, `livestock-ration.ts`, `labor-system.ts:545`.
+- State/invariants: `src/farmbench/engine/state/advanced-systems-state.ts`, `herd-state.ts`, `src/farmbench/engine/state/invariants.ts`.
+- Docs: `lat.md/livestock-systems.md`, `livestock.md`, `nutrient-herd-detail.md`, `finance.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `README.md`, `CHANGELOG.md`. `lat.md/agent-readiness.md`, `remediation-state.md` and `code-quality-improvements.md` do not exist in this checkout; `lat search` returned no results (semantic search unavailable), so direct reads and `grep` were used.
 
-Evidence classes: every enhancement-pass claim is **source-verified**; no runtime
-evidence was produced. Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new.
+## Verified (source)
+
+- Single registration, phase and prerequisite for `get_genetics`, `get_advanced_reproduction_status`, `schedule_sync_protocol`, `transfer_embryo`, `manage_livestock`.
+- Genetics advisory is ledger-sourced; caller candidates are hypothetical-only; index, pair inbreeding precedence, dam gates.
+- Breed handler: species windows, rebreeding gate, readiness, natural/AI conception authority, semen fee and tank draw, forecast-only birth row, Night gestation with loss and litter accumulator.
+- Manual parturition divergence from the Night path.
+- Sync protocol scheduling, Night resolution, missing sire/semen persistence and missing straw fee.
+- Embryo transfer gates, cost, success, donor stamp persistence and leak, forecast row arithmetic.
+- Outlet pricing differences for genetics and welfare adjustments.
+- Genetics ledger cap/pruning and pedigree dependence.
+- Sale gate application across sell/auction/processing.
+
+## Not verified in this batch
+
+- Any runtime behavior (dispatcher acceptance, seeded conception rates, 365-day genetic gain) - **not re-probed**.
+- No test suite or check chain was run (workspace rules); test files were not executed.
+- `lat check` was not run; no `lat.md/` edits were made.
+
+## Queries run
+
+- `lat search` -> no results (no semantic key); direct reads and `grep` for the named symbols (`selectMatings`, `pedigreeInbreedingPct`, `breedingReady`, `advanceHerdGestation`, `scheduleSyncProtocol`, `advanceReproductionNight`, `transferEmbryo`, `embryoDonorGenetics`, `resolveCalvingGenetics`, `geneticsBookValueAdjustment`, `appendGeneticsRecord`, `GENETICS_LEDGER_CAP`, `livestockSaleGate`).
+- Python one-liners reading `src/farmbench/tools/input-schema-fallbacks.json` (data inspection only).
+
+## Environment limitations
+
+- None observed: the workspace mount was readable; no EIO retries were needed.
+- Semantic search unavailable (no API key); tooling limitation, not a source finding.
+
+## Deliverable set
+
+`README.md`, `01-orientation.md`, `02-mate-selection.md`, `03-breeding-windows.md`, `04-assisted-reproduction.md`, `05-culling.md`, `06-ledger-bounds.md`, `07-profit.md`, `findings-and-fixes.md`, `verification.md`.

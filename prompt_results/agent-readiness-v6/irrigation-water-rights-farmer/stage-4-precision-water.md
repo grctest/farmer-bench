@@ -1,35 +1,21 @@
-# Stage 4 — Precision water
+# Stage 4 - Precision water (VRI and fertigation)
 
-Tools: `set_variable_irrigation` (`M/A/E`), `schedule_fertigation` (`M/A/E`). Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Bounded per-zone multipliers and paired irrigation/fertilizer orders, including rollback if the fertilizer leg cannot be booked. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | VRI setter and fertigation scheduling registered through field-work/expansion groups | source-verified | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:70`; `field-work.ts#fieldWorkToolEntries` |
-| Reachable | Field must have zones; factors bounded 0.5-1.5 | source-verified | `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation:136-159` |
-| Executed | Settlement maps zones; work-order creators exist for both legs | source-verified | `variable-irrigation.ts#settleVariableIrrigation:100`; `registry-work-orders.ts#createIrrigateWorkOrder`, `#createFertilizerWorkOrder:1190` |
-| Effective | VRI factors change effective mm per zone | source-verified | `variable-irrigation.ts:113-123`; `water-rights.ts:1749-1760` |
-| Observable/recoverable | Invalid zone/rate refused with `VALIDATION_ERROR`; unknown field `UNKNOWN_FIELD` | source-verified | `variable-irrigation.ts:143-158` |
-| Settled/durable | Settlement persisted on field seam; cleared on new VRI rates | source-verified | `variable-irrigation.ts#withIrrigationSettlement:127`; `:162` |
-| Repeatable/economical | Per-zone maps can be reset; sensor advice noisy | source-verified / not re-probed | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice:197` |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Exposed | `set_variable_irrigation` and `schedule_fertigation` registered once in the crop/animal expansion group (`M/A/E`) | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | source-verified | Pass |
+| VRI bounds | 1..`MAX_VRI_ZONES` distinct zones, each a real zone id with a finite factor 0.5..1.5; else `VALIDATION_ERROR` | `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation` (`:136-180`) | source-verified | Pass |
+| VRI persistence | Stores `field.variableIrrigation` and clears any stale `vriSettlement` | `variable-irrigation.ts:169-174` | source-verified | Pass |
+| VRI settlement | `settleVariableIrrigation` returns per-zone `effectiveMm = appliedMm x factor` and acres | `variable-irrigation.ts#settleVariableIrrigation` (`:100-120`) | source-verified | Pass |
+| Caller zone maps | A caller cannot supply a zone soil-water or moisture map; zone soil water is read from persisted zones and only updated by settlement | `water-rights.ts:1900-1925` | source-verified | Pass |
+| Water accounting mismatch | Soil receives the acreage-weighted zone `effectiveMm`, while the permit `usedMl` and pumping energy use `appliedMm` over the whole field. Equal zones at 0.5 waste half the paid water; equal zones at 1.5 deliver 1.5x water while charging 1x | `water-rights.ts:1835,1848-1858,1879-1893`; `variable-irrigation.ts:100-120` | source-verified | F27-01 (High) |
+| Fertigation pairing | `schedule_fertigation` creates both an irrigation and a fertilizer order through the shared work-order creators; if the fertilizer leg is refused the pair is not committed | `src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder`, `#createFertilizerWorkOrder`; `crop-animal-expansion.ts` (`schedule_fertigation`) | source-verified | Pass |
+| Inventory/cash | The fertilizer leg requires input inventory/cash; refusal leaves no irrigation order (paired rollback) | `createFertilizerWorkOrder` | source-verified | Pass |
+| Sensor uncertainty | Sensor advice is advisory and does not fabricate hidden moisture | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice` | source-verified | Pass |
 
-## Trace
+## Notes
 
-- **Tool/schema:** zoneId + factor list; fertigation pairs an irrigation and fertilizer order.
-- **Registration/availability:** `M/A/E`; requires management zones.
-- **Handler:** `setVariableIrrigation`; `scheduleFertigation` creates both work orders.
-- **Engine mutation:** field `variableIrrigation` rates; `vriSettlement`.
-- **Scheduler/Night caller:** irrigation completion settles VRI; fertilizer leg via crop completion.
-- **Persisted state/invariants:** zone factors and settlement; cleared on re-set.
-- **Observation/alert:** sensor advice is explicitly noisy and not hidden truth.
-- **Ledger/NAV:** fertilizer cost posts on the second leg.
-- **Source symbol:** `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`, `#settleVariableIrrigation`.
-
-## Defects
-
-- **F27-01:** VRI factors below 1 reduce delivered soil water while the permit/energy charge stays on the full applied mm.
-
-## Verdict
-
-**Partially functional.** VRI is bounded and persisted and caller zone maps cannot fabricate moisture; the accounting mismatch is the defect.
+- F27-01 remains in current source. The mismatch is two-sided: it over-charges when multipliers average below 1 and under-charges (free water) when they average above 1. Exact fix and regressions are in [findings-and-fixes.md](findings-and-fixes.md).

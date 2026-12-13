@@ -1,45 +1,44 @@
-# Solar-radiation generation farmer — readiness audit
+# Solar-radiation generation farmer - audit index
 
-Narrow lens: sunlight-driven energy, from daily solar radiation and its
-forecast to settled electricity revenue. Fixed setup: seed 42, current ruleset,
-"standard diversified farm", 365 days. Runtime **not re-probed**.
+Lens: sunlight-driven energy - daily solar radiation and its forecast turned into settled electricity revenue over a 365-day season.
+
+Prompt: `prompts/environmental-prompts/42-solar-radiation-generation-farmer.md`
+Target: `prompt_results/agent-environmental-readiness-v2/solar-radiation-generation-farmer/`
 
 ## Overall verdict
 
-**Partially functional -> Partially functional.** Solar radiation is real, seeded, anchor-calibrated and
-flows into metered kWh and settled cash. But the economic loop is loose:
-settlement reads a full 365-day season regardless of the current day, payback
-is a flat ratio that ignores metered output, and the agent's on-screen profit
-signal is a single-day solar reading.
+**Partly live: radiation reaches settlement, but the accounting around it is broken.** Solar `solarMj` is a real daily series anchored to the Ames climate (`AMES_ANCHOR`), forecast with a confidence band, converted to metered kWh from installed capacity and performance ratio, and settled into cash at the engine tariff. Three defects dominate: settlement has no day gate and always sums the full 365-day season (a day-1 call collects the year with hindsight and locks the site), payback is computed from flat published economics rather than metered output, and the persona counterfactual is a power-availability proxy plus a static electricity lot - not a solar or energy-revenue comparison.
 
-Enhancement pass: H1, H2 and L1 were re-confirmed against current source; M1 was
-corrected (the contracted floor is ~20% of the constant at the 50% export
-share, not 40%) and downgraded to Low; one new Low finding was added (the
-metered basis persisted by settlement is not shown in the status view). No
-runtime probe was run.
+## Severity counts
 
-## Technical vs economic result
+Critical 0 - High 3 - Medium 5 - Low 3 (11 findings, see [findings-and-fixes.md](findings-and-fixes.md)).
 
-- Technical: daily solar, forecast bands, conversion and settlement are all
-  source-verified live and radiation-driven.
-- Economic: revenue scales with seasonal radiation above a 40% contracted
-  floor, so high-radiation years do pay more, but payback and the status view
-  do not reflect that metering.
+## Evidence classes
 
-## Stage documents
+- **source-verified**: read directly in `src/` or a committed artifact; exact file/symbol cited.
+- **not re-probed**: runtime behavior not observed. No app run, dispatcher probe, test suite or model provider was used in this audit.
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 Radiation signal | [stage-2-radiation-signal.md](stage-2-radiation-signal.md) | Fully functional |
-| 3 Calibration | [stage-3-calibration.md](stage-3-calibration.md) | Fully functional |
-| 4 Conversion | [stage-4-conversion.md](stage-4-conversion.md) | Fully functional |
-| 5 Settlement | [stage-5-settlement.md](stage-5-settlement.md) | Partially functional |
-| 6 Payback | [stage-6-payback.md](stage-6-payback.md) | Partially functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
+## Index
 
-## Findings summary
+- [1-orientation.md](1-orientation.md) - can the agent see capacity, contract terms and today's solar?
+- [2-radiation-signal.md](2-radiation-signal.md) - daily solar series and forecast confidence.
+- [3-calibration.md](3-calibration.md) - is solar tied to the Ames anchor?
+- [4-conversion.md](4-conversion.md) - field-to-energy conversion and metering profile.
+- [5-settlement.md](5-settlement.md) - settlement, floor, export meter and once keys.
+- [6-payback.md](6-payback.md) - does the capital pay back over a season?
+- [7-profit.md](7-profit.md) - is there a fixed-seed 365-day solar/energy profit comparison?
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact fixes.
+- [verification.md](verification.md) - method, what passed, what was not re-probed.
 
-2 High, 0 Medium, 3 Low. Dispositions: confirmed 3, corrected 1, invalidated 0,
-new 1. See [findings-and-fixes.md](findings-and-fixes.md); method in
-[verification.md](verification.md).
+## Resolved since the matching audit (re-verified in source)
+
+- Weather seed is published for settlement: `energyWeatherSeedForState` prefers `runConfig.weatherSeed` (`src/farmbench/engine/diversified-enterprises.ts:133-142`).
+- Solar fallback is Ames-anchored: `fallbackClearSkySolarMj` (`src/farmbench/engine/diversified-enterprises.ts:720-735`).
+- Conversion and settlement are real state changes with ledger postings (`src/farmbench/engine/diversified-enterprises.ts:638-796,855-1025`).
+- `acres` is a declared conversion argument in the hand-written schema (`src/farmbench/tools/registry/diversification.ts:201-231`).
+
+## Still open
+
+- [SR-01] Settlement has no day gate: full-year sum on any call, once per year, no proration by install day.
+- [SR-02] `energyPaybackYears` ignores metered kWh, condition and tariffs.
+- [SR-03] No 365-day solar/energy profit comparison; the persona lens is a power-availability proxy.

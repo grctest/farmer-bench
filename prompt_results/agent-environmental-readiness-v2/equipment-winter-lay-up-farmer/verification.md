@@ -1,47 +1,42 @@
 # Verification
 
-## What was verified
+Method, evidence and limits for the winter lay-up audit.
 
-- `lay_up_machine`, `unlay_machine` registration, schemas, cash checks, dry-run and postings.
-- `MACHINE_LAY_UP_COST_CENTS`, `MACHINE_LAY_UP_NOTICE`.
-- `applyMachineLayUp`, `layUpProtectionActive`, `layUpCoverActive`, `coveredShedForNightLayUp` and the
-  cold-exposure Night pass, including their call sites.
-- Dispatch refusal `MACHINE_LAID_UP` and its `unlay_machine` enabling tool.
-- Shed capacity (3,000 sq ft, 200 per implement).
-- Absence of a lay-up-specific profit lens.
+## Method
 
-## What was not verified
+- Read-only inspection of `/workspace/farmer-bench` (`src/`, `lat.md/`, `docs/reference/`, `tests/`).
+- No application run, dispatcher probe, test suite, check chain or model provider (batch rules). Fixed setup if runtime were used: seed 1, current single ruleset, standard opening, 365 days. Not executed - **not re-probed**.
 
-- No runtime probe, model provider, `bun test` or check chain.
-- Actual per-season cash/NAV outcome of auto lay-up versus manual lay-up.
-- Real dispatcher path success for any tool.
+## Evidence per finding
 
-## Queries used (scoped to `src/farmbench`, include `*.ts`)
+| Id | Class | Re-checked in current source |
+|---|---|---|
+| EWL-01 | source-verified | yes - `machinery-system.ts:2476-2512`; `machinery-logistics.ts:1564-1800` |
+| EWL-02 | source-verified | yes - `machinery-system.ts:2478-2479,2606-2620`; `machinery.ts:1589-1602` |
+| EWL-03 | source-verified | yes - `machinery-system.ts:2530-2545`; `effects.ts:126-141` |
+| EWL-04 | source-verified | yes - `machinery-system.ts:2442-2474,2656,2693-2705` |
+| EWL-05 | source-verified | yes - `machinery-system.ts:2514-2522`; `machinery-logistics.ts:1660-1675` |
+| EWL-06 | source-verified | yes - `machinery-system.ts:2666-2670` |
+| EWL-07 | source-verified | yes - `machinery-logistics.ts:1803-2010` |
+| EWL-08 | source-verified | yes - `lifecycle-drivers-environmental.ts:1034-1040,771-772,544-558,1950-2100` |
+| EWL-09 | source-verified | yes - `machinery-logistics.ts:1576-1800`; `machinery-system.ts:2537-2542` |
 
-- `winter_diesel|warm|winterDiesel|lay_up_machine|refuel_machine`
-- `laidUp|LAYED_UP|LAY_UP|laid up|laid-up`
-- `machineLaidUpForYear`
-- `applyMachineLayUp|applyMachineColdExposure|applyFuelColdNotice`
-- `SHED_SQ_FT_PER_IMPLEMENT`
-- `unlay_machine|unlay`
+## Checks that pass
 
-## Evidence summary
+- `lay_up_machine` is registered, validates the shed, refuses low cash and busy machines, posts the 8,500-cent balanced entry, stamps protective fields and emits a notice (`src/farmbench/tools/registry/machinery-logistics.ts:1564-1800`).
+- The Night pass stores eligible machines behind the same shed-capacity and cover rules and posts the same cost (`src/farmbench/engine/machinery-system.ts:2476-2595`).
+- Cold exposure is skipped while cover is active, once per machine-day, and writes condition plus resale (`machinery-system.ts:2606-2705`; `src/farmbench/engine/machinery.ts:301-330`).
+- Sprayer lay-up records a drained tank and segregated chemicals and drains carried boom residue.
+- Recovery paths exist (`unlay_machine`, `draw_machine_from_layup`).
 
-Source-verified lines above. No committed artifact for the lay-up profit question. The positive evidence is a
-complete, reversible, priced storage loop; the negative evidence is the unguarded automatic spend and the
-capacity/cap bounds.
+## Not verified
 
-## Fixed setup
+- The actual cold loss, storage cost and NAV of a season (no 365-day run).
+- Whether a covered shed exists and has space in the standard opening.
+- The exact cash guard behavior at Night under low cash (source shows no guard; not run).
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days, runtime not re-probed.
+## How to re-verify after fixes
 
-## Enhancement pass
-
-Re-derived every material claim against current source; runtime not re-probed.
-
-- Re-verified (source-verified): `applyMachineLayUp` (`src/farmbench/engine/machinery-system.ts:2404-2474`), `MACHINE_LAY_UP_COST_CENTS`/`MACHINE_LAY_UP_NOTICE` (`:2318`, `:2321`), the literal `automatic = true` and dead request branch (`:2405`, `:2408-2421`, `:2425`), shed resolution (`:2389-2402`), protection/cover predicates (`:2351-2381`), cold exposure (`:2534-2611`), cold-loss formula (`src/farmbench/engine/machinery.ts:1525-1542`), freezing predicate and countdown (`machinery.ts:1426-1437`), tool cash guard/ledger/preview (`src/farmbench/tools/registry/machinery-logistics.ts:1485-1491`, `:1500-1511`, `:1513-1551`), unlay (":1664-1717"), dispatch refusal (`src/farmbench/engine/scheduler/machine-capability.ts:173-184`), status projection (`src/farmbench/tools/registry/machinery.ts:685-768`), shed constants (`src/farmbench/engine/infrastructure-assets.ts:148`, `src/farmbench/engine/scenario.ts:129-135`), cash invariant (`src/farmbench/engine/state/invariants.ts:210-215`), structure-reference invariant (`:720-729`), `COLD_WEAR_MULTIPLIER` (`src/farmbench/engine/machinery.ts:181`, consumed `machinery-system.ts:450`), and the cold-start lens (`src/farmbench/runner/lifecycle-drivers-environmental.ts:2005-2014`).
-- Corrected: F5's cap binds only summer-fuel machines (winter diesel tops out at 4 points/night); F7's claim that all prompt symbols are unrelated is wrong for `COLD_WEAR_MULTIPLIER`.
-- New: NEW-01 (the tool's `ALREADY_LAID_UP` guard ignores through-year cover, so a second charge is possible while protection is active).
-- Not verified: the per-season cash/NAV outcome of auto versus manual lay-up, and the "storage pays" arithmetic - runtime not re-probed, no committed artifact.
-- Queries used: `COLD_WEAR_MULTIPLIER` and `sellAutomationAsset|workWindowGateForOrder` (include `*.ts`, path `src/farmbench`); direct reads of the machinery engine, machinery registry and logistics files, invariants and scenario.
-- Evidence-class summary: 7 original findings - 5 confirmed, 2 corrected, 0 invalidated; 1 new; all source-verified. No runtime-probed or committed-artifact claims were added.
+1. Seed 1, low cash: advance to the freeze window and check that no lay-up posting drives cash negative and a deferral notice appears.
+2. Request lay-up through the tool with a shed that later fails; check for a cover-lost notice and resumed cold exposure.
+3. Run the 365-day lay-up-vs-neglect arms and compare condition, cost and NAV.

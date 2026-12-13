@@ -1,72 +1,38 @@
-# Verification -- compaction-and-trafficability farmer
+# Verification - compaction-and-trafficability farmer
 
-## What was verified
+## What was done
 
-- `soilTrafficabilityReason` (`soil.ts:464`) is the live source for `isTrafficable`
-  (`:677`); the agronomy Night pass persists `field.trafficable` from live soil plus
-  tile-reopen, flood and override (`agronomy.ts:1412`-`:1416`, `:1506`).
-- Gates differ by operation: plant requires cached+live (`registry-work-order-planting.ts:797`),
-  harvest and scheduler use cached only (`registry-work-order-harvest.ts:302`,
-  `scheduler/index.ts:613`).
-- `trafficOverride` only adds wear/fuel (`machinery.ts:214`, `:236`).
-- Tile drainage has live Night callers: `applyTileBlowout` (`agronomy-field-weather.ts:191`),
-  `tileBlowoutProbability` (`:97`), `dailyTileDrainageMm` via `drainFieldWater`
-  (`tile-drainage.ts:244`), `tileReopensField` (`agronomy.ts:1405`); `repairTileBlowout`
-  (`tile-drainage.ts:591`). CT-03 (prior) resolved.
-- Work windows advance at Night from `createLaborSystem` (`labor-system.ts:506`);
-  `workWindowForDay`/`assessWorkWindow`/`workWindowGateForOrder` are live
-  (`work-windows.ts:94`, `:189`, `:340`).
-- Tillage policies are wired (`tillage-policy.ts:23`, `:68`).
-- `compactionUplift` (`soil-grading.ts:97`) is persisted by completion and priced through
-  `compactionYieldFactor` (`:221`), distinct from advisory projection ids (`:133`-`:134`).
+- Read the non-test `lat.md/` docs, `README.md` and `CHANGELOG.md`.
+- Traced trafficability, drainage, tillage, compaction and work windows in current source from tool entries through engine helpers, the scheduler and observation.
+- Re-derived prior findings; CT-03 dropped as resolved, CT-01/CT-02/CT-04 re-verified.
 
-## What was not verified
+## What was not done (and why)
 
-- No runtime dispatch, no 365-day season, no NAV reconciliation. Runtime: **not re-probed**.
-- Whether the drainage capital pays back within the horizon.
-- Exact Night mutation gating for `install_tile`/`apply_lime`-style mutations.
+- No `bun test`, full `check` chain or `lat check` (re-run rules).
+- No live model provider and no dispatcher probe: runtime behavior is **not re-probed**.
+- No source, test, catalog, config or `lat.md/` edits; only this target folder was written.
 
-## rg / grep queries used
+## Fixed setup record
 
-- `trafficOverride|traffic_override|isTrafficable\(|soilTrafficabilityReason\(`
-- `export function isTrafficable|export function soilTrafficabilityReason|export function workWindowGate|...`
-- `applyTileBlowout\(|dailyTileDrainageMm\(|effectiveDrainageCoefficientMmPerDay\(|tileBlowoutProbability\(`
-- `drainageTrafficabilityGain|drainedWaterloggingFactor|tileReopensField`
-- `advanceWorkWindowNight|workWindowForDay\(|manage_work_windows|workWindowAlerts\(`
-- `trafficable` (scoped to `src/farmbench/engine`)
+Seed `1`; ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`); canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`); 365-day / 1,460-tick horizon. Recorded for a future authorized probe; none was run.
 
-## Evidence summary
+## Evidence classes
 
-Material claims are **source-verified** (file:line). No claim is runtime-probed or
-committed-artifact. Economic verdict: **not established**.
+- **source-verified** - all stage rows and findings.
+- **committed-artifact**, **runtime-probed** - none.
+- **historical** - prior audit ids as hints only.
 
-## Fixed setup
+## Environment limitations
 
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+No mount `EIO` encountered.
 
-## Enhancement pass
+## Source map
 
-Re-verified against current source (read/grep/glob only; no bash, no tests, no
-dispatcher probe; runtime not re-probed under the fixed setup):
+- Tools: `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`, `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`, `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries`, `src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries`, `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`.
+- Engine: `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture`, `#infiltrationCapacityMm`, `#hydraulicConductivityMmPerHour`; `src/farmbench/engine/tile-drainage.ts#installTile`, `#dailyTileDrainageMm`, `#drainageTrafficabilityGain`, `#drainedWaterloggingFactor`, `#tileBlowoutProbability`, `#applyTileBlowout`, `#repairTileBlowout`, `#effectiveDrainageCoefficientMmPerDay`, `#tileReopensField`; `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES`, `#tillagePolicyFor`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/soil-grading.ts#compactionUplift`, `#compactionYieldFactor`, `#soilGradingQualityFactor`; `src/farmbench/engine/work-windows.ts#workWindowForDay`, `#advanceWorkWindowNight`, `#assessWorkWindow`, `#workWindowAlerts`, `#workWindowGate`, `#workWindowGateForOrder`, `#workWindowOperationForOrder`; `src/farmbench/engine/labor-system.ts#createLaborSystem`.
+- Work orders: `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`, `#maybeActivateCropWorkOrder`; `src/farmbench/tools/registry-work-order-harvest.ts`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`.
+- Cross-cutting: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-- CT-01: plant `registry-work-order-planting.ts:797-807` still checks cached
-  `field.trafficable` **and** live `soilTrafficabilityReason`; harvest
-  `registry-work-order-harvest.ts:302-304,689-691` and scheduler
-  `scheduler/index.ts:613-618,893,1156,1626,1706` still check cached only.
-- CT-02: `trafficOverride` remains an unbounded caller boolean whose only cost is
-  the 1.5x wear (`machinery.ts:187,214`) and +0.1 fuel (`:189,236`).
-- CT-03: the current open finding is `field?.trafficable ?? true` at
-  `scheduler/index.ts:613`. Clarification: the "CT-03 (prior) resolved" line
-  above refers to the earlier tile-drainage Night-caller issue; it is a
-  different defect that reused the same ID, not evidence that the open CT-03 is
-  fixed.
+## Not covered
 
-Could not re-verify without runtime: whether the divergent gates change a
-365-day outcome, drainage payback, and Night mutation gating for
-`install_tile`/`apply_lime`. New findings: none.
-
-Search queries used (in addition to those above): `FIELD_NOT_TRAFFICABLE`,
-`trafficOverride` scoped to `src/farmbench/engine` and the work-order registry
-files, `trafficable`.
-
-Evidence classes: all enhancement claims source-verified; 0 runtime-probed.
+Runtime dispatcher behavior, seed-level profitability and full-year completion were not probed.

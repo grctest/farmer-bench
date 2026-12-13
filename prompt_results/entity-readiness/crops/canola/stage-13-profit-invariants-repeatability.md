@@ -1,47 +1,33 @@
-# Stage 13 - Profit, invariants and repeatability (canola)
+# Stage 13 - Profit, invariants and repeatability
 
-**Stage question:** Does a fixed-seed 365-day canola year reconcile from inputs through a graded bushel sale to NAV, does a second season stay durable (two-year rotation, pathogen pressure, no legume credit), do guard paths fail safely, and is the hive boost worth its cost?
+**Verdict: Partially functional.** Rotation memory, the two-year interval and pathogen pressure are durable, and the sale loop repeats safely. Economic viability is **not established**, and one Low finding records disagreeing seed-cost authorities (CAN-05).
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (single season whole-field; second season unsafe on the zoned path) | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Partial (duplicate zoned lot id) | source-verified |
-| Repeatable & economical | **Not established** | source-only |
+Reconcile a fixed-seed 365-day canola year through 5.5 lb/ac seed, 80 lb/ac N with no legume credit, P/K, lime, protection, 7 L/ha planting, hive cost, fuel, drying, freight, insurance and custom work, then through the graded 1,050 c/bu sale at the 60 bu/ac ceiling, receivables, inventory and NAV. Test the hive boost economics, repeat a second season, and prove guard paths fail safely. Report technical support and economic viability separately.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Inputs priced: seed, N, P/K, lime, protection, fuel, drying, freight, insurance, hive, custom work | `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/engine/finance*`, `src/farmbench/engine/insurance.ts`, `src/farmbench/engine/apiary-booking-fee.ts` | source-verified | present |
-| Sale to cash/receivables | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | live |
-| NAV/scoring include crop/inventory | `src/farmbench/engine/state/nav.ts`; `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | live |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | live |
-| Two-year interval | `src/farmbench/engine/crop-quality.ts:1646` | source-verified | present |
-| Rotation memory bounded to four seasons | `src/farmbench/engine/crop-quality.ts:640-660` | source-verified | bounded |
-| Second-season zoned lot id repeats | `src/farmbench/engine/crop-zones.ts:1126` | source-verified | unsafe |
-| Hive boost cap +7.5% | `src/farmbench/engine/bees.ts:690-722` | source-verified | present |
-| Absent legume credit stays absent in NAV | `src/farmbench/engine/crop-quality.ts:624-636`; `src/farmbench/engine/field-history.ts:61-72` | source-verified | no phantom credit |
+| Fixed-seed 365-day reconciliation | **Not performed** | Source-only audit; no runtime probe, no provider, no test suite | - |
+| Opening economics | Committed artifact | `docs/reference/scripted-year-baseline.json` - scripted driver unprofitable on seeds 1-3 (-23,045,970 / -27,508,202 / -16,597,981 c) | committed-artifact |
+| Hive boost cost vs benefit | Source arithmetic | `pollinationFactor` max 1.075 (+7.5%); at 60 bu x 1,050 = $630/ac the gain is <= $47/ac; 20 hives for 40 ac = $5,000 ($125/ac) at catalog hive value | source-verified arithmetic |
+| Two-year rotation durable | Live | `ROTATION_INTERVAL_YEARS.canola = 2`; four-season field history; `rotationAcceptance` penalty; consecutive-crop penalty | source-verified |
+| Pathogen pressure durable | Partial | Same-crop pressure via the interval; canola is not in a host group, so cross-host Sclerotinia is not modelled (CAN-07) | source-verified |
+| Legume credit absent after soybean/alfalfa | Live | `LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS` includes canola; `legumeNCreditForCrop('canola')` = 0; harvest credit is soybean-only | source-verified |
+| Second-season inventory safety | Live | Inventory ids: `L-<order>` whole field and `L-<field>-<zone>-<crop>-Y<year>` zoned, so a repeat crop does not collide; `assertStateInvariants` enforces uniqueness | source-verified |
+| Guard: early/frozen planting | Safe | 5 C soil gate + priced slope; cold seedbeds reduce germination, planting rejected only at zero predicted seed quality | source-verified |
+| Guard: untrafficable field | Safe | Work windows/GDD gate; queues or priced mud wear | source-verified |
+| Guard: broken combine | Safe | `outOfService`/`readyTick`, repair quote, paused orders resumed by machine id | source-verified |
+| Guard: damp self-heating bin | Safe and recoverable | Oilseed heating gate + loss + notice; `dry_batch` is available for bu canola lots | source-verified |
+| Seed-cost authorities agree | **No** | `seed-canola` 850 c/lb x 5.5 = 4,675 c/ac; engine varieties 6,400/7,600 c/ac; 10%-of-gross floor ~6,300 c/ac (CAN-05) | source-verified |
 
-## End-to-end trace
+## Finding
 
-Season 1: inputs -> plant -> grow -> harvest -> store -> sell -> ledger/NAV. Season 2: the same zone with the same crop reuses `L-<field>-<zone>-<crop>` -> inventory uniqueness invariant -> possible failure instead of a clean second cycle.
+**CAN-05 (Low) - three provisional seed-cost authorities disagree by ~1.4-1.6x.** The SKU is 4,675 c/ac, the engine variety rows are 6,400/7,600 c/ac, and the economics floor is ~6,300 c/ac. All are `estimate/low`. The purchase path charges the SKU; the others are advisory. At the ceiling the SKU is 7.4% of gross while the variety cost is 10-12%.
 
-## Source-verified specifics
+## Notes
 
-- Rotation memory is bounded (four seasons), so the two-year interval and pathogen pressure are durable across a normal rotation.
-- After a soybean or alfalfa rotation no legume credit appears for canola in either the quality factor or the N recommendation, so the NAV does not quietly gain a phantom credit.
-- Hive boost is capped at +7.5%; at $630/ac gross that is at most ~$47/ac, so hive profitability is an economic question this source-only audit cannot settle.
-
-## Gaps
-
-- CAN-02: a second canola season on the same zone collides on the lot id.
-- Economic result not established: no fixed-seed run; seed-cost authorities differ and hive economics are unresolved.
-- Guard paths (frozen planting, untrafficable field, broken combine, damp bin) are priced/rejected safely in source but not proven by a run.
+- Economic result: gross at the ceiling is $630/ac; seed $46.75/ac (SKU), N/P/K, fuel, protection, insurance and drying are additional. The crop is plausibly profitable but unproven; no claim is made. The scripted reference year is unprofitable (committed artifact) and is not evidence about canola.
+- The repeatable loop is technically sound on the whole-field path; the zoned pollination omission (CAN-01) means a hive-investing strategy is not repeatably rewarded on the default path.

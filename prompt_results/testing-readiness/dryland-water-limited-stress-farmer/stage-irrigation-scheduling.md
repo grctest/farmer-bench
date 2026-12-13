@@ -1,46 +1,69 @@
-# Stage: irrigation scheduling and water operations
+# Stage: irrigation scheduling and settlement
 
-Whether irrigation is priced, stage-weighted, uniformity-adjusted and schedulable
-within the annual right. Runtime not re-probed; source-verified.
+Docs: `lat.md/land-water.md` (Irrigation timing; Water operations),
+`lat.md/scheduler.md` (Scheduler verification), `lat.md/precision-agronomy.md`
+(Variable rate), `lat.md/crops.md` (Soil).
 
-## Evidence matrix
+## Order path
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | irrigation order tools, `manage_water_ops`, VRI, fertigation |
-| Reachable | Yes | registry entries and Night settlement |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | Source-verified | volume, stage weight, uniformity, energy cost applied |
-| Observable | Yes | order previews and status reads |
-| Settled/durable | Yes | Night tick posts water and energy |
-| Repeatable | Yes | deterministic from state + weather |
+`assertIrrigationOrderGates` (`src/farmbench/tools/registry/field-work-irrigation-gates.ts`)
+is the single order-time feasibility/setback gate shared by `irrigate_field`,
+`schedule_irrigation` and `schedule_fertigation` (`lat.md/land-water.md:33`).
+`resolveIrrigationCallerInputs` (`src/farmbench/engine/water-rights.ts:1600-...`)
+echoes caller moisture/grade/price/permit/factor/depth keys as ignored while
+settlement derives depth, delivery and cost from persisted rights and soil.
 
-## Trace
+## Settlement path
 
-- **Tool/schema:** `manage_water_ops` (`tools/registry/water-operations.ts:87`),
-  `setVariableIrrigation` (`engine/variable-irrigation.ts:136`),
-  fertigation via the crop-animal expansion group (`lat.md/tool-catalog.md:63`).
-- **Handler:** `irrigationVolumeLitres` (`engine/water-rights.ts:774`),
-  `irrigationStageWeight` (`:839`), `pivotUniformityFactor` (`:883`),
-  `irrigationEnergyCostCents` (`:800`).
-- **Engine mutation:** settlement computes applied mm from well capacity and the
-  annual limit (`water-rights.ts:1672-1771`), applies the stage weight
-  (`:1724`) and uniformity factor (`:1729`), and posts energy cost (`:1786`).
-- **Scheduler/Night caller:** `advanceWaterOpsNight`
-  (`engine/water-operations.ts:417`) resolves armed frost protection and
-  water operations on the Night tick; frost protection is armed in the Evening
-  (`lat.md/simulation.md`, provider prompt at
-  `src/farmbench/providers/prompt.ts:631`).
-- **Persisted state/invariants:** irrigation orders and water-ops state are
-  persisted on the water seam and validated.
-- **Observation/alert:** `get_water_status`, moisture/imagery estimates and
-  frost alerts reach `buildObservation`.
-- **Ledger/NAV:** water use debits cash for energy/pumping and draws down the
-  annual right; a right is a NAV asset.
-- **Evidence class:** source-verified.
+`applyIrrigateCompletion` (`water-rights.ts:1740-2010`):
 
-## Notes
+1. Re-resolves right/well and clamps `appliedMm` to requested, remaining annual
+   right and remaining daily well capacity (`:1744-1759`).
+2. Emits an `IRRIGATION_CAPACITY_CLAMPED` notice on a capacity clamp and records
+   an `irrigation_allocation` violation when the request exceeds the annual
+   right (`:1760-1796`).
+3. Computes `deliveryFactor = stageWeight × uniformityFactor × setbackEfficacy`
+   (`:1797-1834`).
+4. Settles per zone through `settleVariableIrrigation` when VRI exists, else the
+   whole-field `variableIrrigationFactor` (`:1835-1849`).
+5. Adds `effectiveMm` to soil (capped at field capacity), records wasted mm,
+   charges the permit by the **pumped** volume and posts energy cost from the
+   same well efficiency (`:1850-1901`).
+6. Appends one bounded `IrrigationEventState` (`MAX_IRRIGATION_EVENTS = 400`,
+   `:93-94, 1883-1901`) and stamps `lastIrrigationYearIndex/Day`.
 
-- `pivotUniformityFactor` returns `{ factor, clogged }`; a clogged pivot lowers
-  the effective applied depth, so the same ordered mm costs more water for less
-  crop benefit.
+`irrigationVolumeLitres` / `irrigationEnergyKwh` / `irrigationEnergyCostCents`
+(`:782-828`) are the single volume/energy/cost authorities, and the catalog
+tariff is preferred over the source-type fallback (`:1863-1876`).
+
+## Variable rate
+
+`setVariableIrrigation` (`src/farmbench/engine/variable-irrigation.ts:136-165`)
+rejects empty/oversized batches (max 6), duplicate zones, non-finite or
+out-of-band factors (0.5-1.5) and unknown zones, and clears any stale
+`vriSettlement` on write. `settleVariableIrrigation` (`:98-134`) applies the full
+pass depth per zone while the factor changes only the effective mm, so a neutral
+zone is not under-watered and the pass is still charged.
+
+## Weaknesses found
+
+### Stage weight creates water
+`effectiveMm = appliedMm × stageWeight × uniformity × setback`
+(`water-rights.ts:1833-1849`). At corn flowering `stageWeight` is 1.5
+(`IRRIGATION_STAGE_WEIGHTS`, `:831-844`), so 10 mm pumped adds up to 15 mm to the
+soil while the permit and energy account only 10 mm. The stage weight is meant to
+express that a mm is *worth more* at peak stage; as implemented it is extra
+volume. See DWL-03.
+
+### Caller-authored setbacks feed settlement
+`set_field_setbacks` (`tools/registry/water.ts:590-707`) stores caller distances
+(`withFieldSetbacks`, bounded 0..1000 m), and those same distances decide
+`fieldWaterSetbackCheck` breaches and the 0.7 efficacy factor at settlement
+(`water-rights.ts:1821-1834`). A caller can claim a 1,000 m wellhead distance and
+avoid the breach haircut. See DWL-07.
+
+### Irrigation-event history is farm-wide
+`pumpedTodayLitres` (`water-rights.ts:590-603`) reads the retained 400-event
+list. On a farm with many fields irrigating on one day, older same-day events can
+be evicted, under-counting the day's pumped depth for the well-capacity check.
+See DWL-10.

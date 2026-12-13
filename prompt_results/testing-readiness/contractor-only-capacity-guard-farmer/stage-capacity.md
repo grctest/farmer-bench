@@ -1,49 +1,81 @@
-# Stage: scheduler capacity vs contractor capacity
+# Stage: capacity
 
-Docs: `lat.md/scheduler.md#Capacity`, `lat.md/machinery-labor.md#Contractor capacity`
-(which states: "See [[scheduler#Capacity]] for how the resulting crew days are consumed").
+Design intent read from `lat.md/scheduler.md` (Capacity, Scheduling loop, Crew
+capacity caveat), `lat.md/machinery-labor.md` (Contractor capacity) and
+`lat.md/simulation.md` (Phase clock).
 
-## Evidence matrix
+## Scheduler capacity is owned fleet plus people
 
-| Gate | Result | Evidence |
+`src/farmbench/engine/scheduler/capacity.ts#CapacityResources` (54-83) is
+`{crew, machines, trucks, nightLights?, effectiveCrewHoursFactor?,
+fatigueMultiplier?, slipRisk?, sleepDebt?, overheadReserveHours?}`.
+`#capacityResourcesForState` (362-427) derives:
+
+- `crew = 1 + employed hands` (owner always counts, line 408);
+- `machines` from delivered, serviceable, non-laid-up, not-grounded units,
+  or `base.machines` when the farm owns none (391-413);
+- `trucks` strictly from serviceable `grain_truck` units (400-402, 417).
+
+`#DEFAULT_CAPACITY_RESOURCES` (86-90) is `{crew: 2, machines: 1, trucks: 1}` and
+is a fallback, never a floor for trucks. `#phaseCapacity` (476-523) multiplies
+phase window hours by crew/machine/truck counts; night field hours are zero
+without installed lights (505-509). `#availableCrewHours` (616-628) subtracts
+the phase share of the overhead reserve; `#schedulableCrewSlots` (700-713)
+returns at least one crew slot while a positive reserve remains; and
+`#overheadReserveHoursForState` (533-564) adds roster duties and subtracts net
+automation savings with a `MIN_OVERHEAD_RESERVE_HOURS_PER_DAY = 0.5` floor.
+
+`src/farmbench/tools/registry/scheduler.ts#get_action_capacity` (order 9)
+publishes exactly these numbers: `crew`, `effectiveCrew`, `machines`,
+`trucks`, `schedulableCrew`, `availableCrewHours`, `overheadReserveHours`.
+There is **no contractor field** in that payload.
+
+## Contractor crew-days are a parallel path
+
+Nothing in `CapacityResources`, `phaseCapacity`, `availableSlotsFor`
+(668-678) or `availableCrewHours` reads `contractor_booking` items or the
+contractor pool. Contractor work therefore never consumes a scheduler slot:
+
+- Immediate hire executes the field effect inline in the tool handler (see
+  [stage-work-order-settlement.md](stage-work-order-settlement.md)) and needs
+  no machine/operator binding.
+- A booked window is settled by the Night pass, outside dispatch, and creates
+  its own completed work order (`src/farmbench/engine/coop-system.ts`).
+
+The consequence for the tested premise: a zero-owned-machine farm reports
+`crew: 1` (owner), `machines: 1` (the `base` fallback, though no owned machine
+exists to bind), `trucks: 0`. Scheduler slots therefore do not represent
+contractor capacity at all - F-09-01 in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Truck-slot bounds
+
+`trucks` follows serviceable owned trucks only (`capacity.ts:400-402,417`), and
+`src/farmbench/engine/scheduler/index.ts` counts bound truck slots against
+that fleet. Contractor `hauling`/`trucking` hires do not consult truck slots:
+the immediate path moves no grain (`recorded_only` in
+`hire-contractor.ts:60-64`), and a booked haul settles cost only
+(`coop-system.ts:812-830`). Grain movement remains with `haul_load` /
+`schedule_delivery` / `sell_spot`, which are the paths bound to the owned truck
+fleet. So a zero-truck farm can pay a contractor without gaining any grain
+delivery capacity, and a zero-machine farm still has zero truck slots.
+
+## Formula-derived zero-machine figures (not re-probed)
+
+Assumptions: no wellbeing seam (fatigue multiplier 1), no chores, morning
+phase (06:00-12:00, 6 window hours), reserve 0.5 h/day.
+
+| Quantity | Value | Derivation |
 |---|---|---|
-| Exposed | Yes | `get_action_capacity` derived from `capacityTruthView` (`capacity.ts:707`) |
-| Reachable | Yes | dispatch and reporting both call `capacityResourcesForState` (`capacity.ts:326`) |
-| Executed | Yes | `phaseCapacity` multiplies window hours by crew/machine/truck (`capacity.ts:432-478`) |
-| Effective | **No for contractor** | capacity inputs are hands and owned fleet only |
-| Observable | Yes | shortage notice suggests `hire_contractor` (`scheduler/index.ts:1279-1286`) |
-| Settled/durable | n/a | capacity is derived, not persisted |
-| Repeatable/economical | n/a | |
+| crew | 1 | `1 + 0 employed` |
+| machines | 1 | `base.machines` when none owned |
+| trucks | 0 | serviceable trucks |
+| crewHours | 6 | `6 * ((1-1)*1 + 1)` |
+| machineHours | 6 | `6 * 1` |
+| truckHours | 0 | `6 * 0` |
+| reserve share | 0.125 h | `0.5 * 6/24` |
+| availableCrewHours | 5.875 h | `6 - 0.125` |
+| schedulableCrew | 1 | slots while hours > 0 |
 
-## Per-stage trace
-
-- **Tool/schema:** `get_action_capacity`.
-- **Handler/engine:** `capacityResourcesForState` sets
-  `crew = 1 + employed`, machines from the serviceable delivered fleet,
-  trucks from serviceable `grain_truck` units (`capacity.ts:326-389`). There is
-  no contractor term anywhere in this function or in `phaseCapacity`.
-- **Scheduler/Night caller:** `createSchedulerSystem` derives resources once
-  per tick (`scheduler/index.ts`, per `lat.md/scheduler.md#Scheduling loop`).
-- **Persisted state/invariants:** contractor crew-days live in
-  `state.scheduled` bookings, not in capacity resources.
-- **Observation/alert:** `get_action_capacity` publishes
-  `choreHoursReserved`, `slots`, etc., but no contractor slots.
-- **Ledger/NAV:** n/a.
-- **Source symbol:** `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`,
-  `#schedulableCrewSlots`, `#phaseCapacity`.
-- **Evidence class:** source-verified.
-
-## Finding
-
-The documented promise that contractor crew-days are consumed through
-scheduler capacity is not implemented. In practice contractor work bypasses
-the scheduler entirely: the `hire_contractor` handler applies the field
-effect inline with synthetic completed orders (`hire-contractor.ts:948-1084`)
-and never enqueues a schedulable order. So a zero-machine farm can still get
-work done, but `get_action_capacity` will report zero machine/crew slots and
-does not represent the contractor path the agent is actually using. See
-F-09-01.
-
-Truck-slot bounds (`trucks` from the serviceable fleet) still apply to
-owned-fleet haul/transport; contractor hauling is recorded-only and does not
-bind an owned truck slot (`hire-contractor.ts:785-829`).
+The `machines: 1` fallback is a reporting slot with no bindable machine behind
+it; dispatch iterates `state.machinery.machines`, not the resource count.

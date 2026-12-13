@@ -1,48 +1,51 @@
-# Biogas digester — individual-entity readiness audit
+# Biogas digester - individual-entity readiness audit
 
-**Entity:** one `digester` (anaerobic biogas) facility.
+**Entity:** one on-farm anaerobic `digester` (biogas).
 **Prompt:** `prompts/plan-prompt/energy-03-biogas-digester.md`
 **Repo:** `/workspace/farmer-bench` (TypeScript under `src/farmbench`).
-**Evidence base:** current source; `lat.md/` design docs; committed tests as artifacts (not executed). No runtime probe authorised or performed.
-**Fixed persona record (declared, not executed):** seed `biogas-audit-0`, ruleset `standard`, opening scenario `standard` with 100+ head and funded cash, horizon 365 days. Recorded for reproducibility only.
+**Evidence base:** current source read directly, `lat.md/` design docs, committed tests as artifacts (never executed). No runtime probe was authorised or performed; runtime behaviour is "not re-probed".
+
+**Persona record (declared, not executed):** seed `digester-audit-0`, ruleset `standard`, opening scenario `standard` with a 150-head herd (above the 100-head gate), horizon 365 days plus a second year. The agent checks the head gate, pays capital, settles flat biogas revenue once a year, applies digestate to land and tracks NAV. Recorded for reproducibility only.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+**Partially functional.**
 
-Enhancement pass: 6 findings re-verified plus 1 new (6 confirmed / 0 corrected / 0 invalidated / 1 new). BG-01's NAV arithmetic reproduces (`digesterNavDeltaCents()` = +200,000 vs an actual build NAV change of -1,000,000), as do the manual-only settlement, the overstated cash readout, the constant-gated observation slice, the species-blind head gate and the masked duplicate-build code. The new finding is the orphaned decommission payable left behind by `retire_enterprise`. Details in `findings-and-fixes.md` (Enhancement pass summary) and `verification.md`.
+A digester can be built once against a real head-count gate, carries a NAV structure and a decommission payable, settles a flat annual payment once per year behind ledger once keys, produces a digestate inventory lot, and applies digestate to soil through a real field mutation. It is not fully functional because the flat payment continues after the herd is gone, the advertised `navDeltaCents` (0) disagrees with the NAV the build actually moves (-1,000,000c), digestate bypasses the manure setback/winter gates that compost honours, and the revenue report overstates net cash.
 
-The digester is a real gated capital asset: `build_digester` enforces the 100-head gate, posts 2,000,000¢ capital and a 10% decommission liability, creates a NAV-bearing structure; `settle_biogas_revenue` pays a flat annual amount with a once-per-year guard and books a real digestate inventory lot with a matching production cost; `apply_digestate` moves that lot into soil nutrients. The loop is wired. It is not fully functional because the advertised `navDeltaCents` does not describe the actual NAV change and has no `computeNav` caller, settlement is manual with no deadline, the `energyExport` observation slice is gated on a constant, and a few readouts overstate cash.
+- **Technical support:** **Partially functional.** The build -> settle -> digestate -> apply -> retire loop exists; the gaps are gates and report honesty.
+- **Economic viability:** **Not established by this audit.** Source arithmetic: 2,000,000c capital for 1,000,000c/yr flat, resale 1,200,000c, decommission 200,000c. If the contract keeps paying, ~3-4 years recover the net capital at risk (800,000c); that is arithmetic on declared constants, not a run, and it depends on the flat-contract decision.
 
-## Technical support vs economics (separately)
+## Severity counts
 
-- **Technical support:** **Partially functional.** Build, settle and apply tools are registered once and mutate state; the NAV readout and observation gating are the gaps.
-- **Economic viability:** **Not established by this audit.** Source arithmetic: capital 2,000,000¢, flat revenue 1,000,000¢/yr, decommission 200,000¢, digestate gross value 10 kg/head × 2¢ (2,000¢ at 100 head) against 1,000¢ handling. A 100-head digester has a simple payback of roughly 2 years before decommission; larger herds add digestate value linearly. Arithmetic only, not a seeded result.
+**Critical 0 / High 0 / Medium 3 / Low 4** (7 findings; see `findings-and-fixes.md`).
 
 ## Stage matrix
 
 | # | Stage | Verdict | Evidence class |
 |---|---|---|---|
 | 1 | Identity and profile | Fully functional | source-verified |
-| 2 | Build and head-count gate | Fully functional | source-verified |
+| 2 | Build and head-count gate | Partially functional | source-verified |
 | 3 | Flat revenue and settlement | Partially functional | source-verified |
-| 4 | Digestate byproduct | Fully functional | source-verified |
+| 4 | Digestate byproduct | Partially functional | source-verified |
 | 5 | NAV and decommission | Partially functional | source-verified |
 | 6 | Observation and alerts | Partially functional | source-verified |
 | 7 | Failure modes and recovery | Fully functional | source-verified |
 | 8 | Profit, invariants and repeatability | Partially functional | source-verified |
 
-## Top findings
+## Findings (summary)
 
-1. **BG-01 (Medium)** `digesterNavDeltaCents()` reports +200,000¢ but never reaches `computeNav`; the actual build NAV change is −1,000,000¢ (cash −2,000,000, structure +1,200,000, payable −200,000). `src/farmbench/engine/diversified-enterprises.ts#digesterNavDeltaCents` (927-933), used only in tool data (981, 1080) and an observation gate (`observe-views.ts`:1268).
-2. **BG-02 (Medium)** Biogas settlement is manual only: no Night/scheduler caller and no settlement deadline alert. `#settleBiogasRevenue` has one caller (`diversification.ts`:358).
-3. **BG-03 (Low)** `settle_biogas_revenue` publishes `flatCashCents = 1,000,000` and `revenueCents = 1,000,000`, while actual cash rises by `1,000,000 − digestateValue − handlingCost`. `src/farmbench/tools/registry/diversification.ts` (362-378).
-4. **BG-04 (Low)** The `energyExport` observation slice is always emitted because it is gated on the constant `digesterNavDeltaCents() > 0`. `src/farmbench/engine/observe-views.ts` (1268).
-5. **BG-05 (Low)** The 100-head gate counts all species (e.g. 100 poultry qualify) and is not re-checked at settlement.
+1. **EN-BG-01 (Medium)** - the 100-head gate exists only at build; the flat 1,000,000c contract keeps paying after the herd is sold (digestate floors at 1 kg), so the Payment survives its feedstock.
+2. **EN-BG-02 (Medium)** - `digesterNavDeltaCents()` returns exactly 0 and is advertised as the build's NAV delta, while `computeNav` on the built state falls by `2,000,000 - 1,200,000 - 200,000 = 1,000,000c`; the quote is materially misleading.
+3. **EN-BG-03 (Medium)** - `applyDigestate` writes nutrients directly (`applyNutrients`) with no manure setback, winter-spread or application-window gate, while `applyFinishedCompost` (also a manure product) runs `applySoilAmendment` plus `manureSetbackCheck`/winter assessment.
+4. **EN-BG-04 (Low)** - the `settle_biogas_revenue` tool overrides the engine's net `revenueCents` (999,000) with the gross 1,000,000 although cash rises by 997,000, and digestate value is expensed to `fertilizer` both at production and again at application.
+5. **EN-BG-05 (Low)** - annual settlement has no Night caller, no deadline alert and no year-end warning; a skipped year is silently forfeited (`lastSettledYearIndex` has no catch-up).
+6. **EN-BG-06 (Low)** - the digester-only farm never gets the `energyExport` observation slice because its gate disjunct `digesterNavDeltaCents() > 0` is always false.
+7. **EN-BG-07 (Low)** - the structure's `capacity` is stamped with the herd size at build and never refreshed, so it can disagree with the current head gate the status reports.
 
-## Files written
+## Files
 
 - `README.md`
-- `stage-01-identity-and-profile.md` … `stage-08-profit-invariants-repeatability.md`
+- `stage-01-identity-and-profile.md` ... `stage-08-profit-invariants-repeatability.md`
 - `findings-and-fixes.md`
 - `verification.md`

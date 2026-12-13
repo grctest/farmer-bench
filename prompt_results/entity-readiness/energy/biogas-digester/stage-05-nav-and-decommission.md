@@ -1,38 +1,43 @@
-# Stage 5 — NAV and decommission
+# Stage 5 - NAV and decommission
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does `digesterNavDeltaCents` reach `computeNav`/`computeDetailedNav` once, and is the digester not double counted with power or environmental-quality NAV buckets?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | NAV read tools registered. |
-| Reachable | Pass | source-verified | Standard scoring path. |
-| Executed | Pass | source-verified | `computeNav` reads structures and payables. |
-| Effective | Partial | source-verified | The digester's structure and payable are priced, but the advertised delta is not used. |
-| Observable | Pass | source-verified | `structures` and obligations appear in the breakdown. |
-| Settled & durable | Pass | source-verified | Recomputed from persisted state each read. |
-| Repeatable | Pass | source-verified | Pure. |
+Does `digesterNavDeltaCents` reach `computeNav`/`computeDetailedNav` once, and is the digester priced once - not double-counted with the power or environmental-quality buckets?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| `digesterNavDeltaCents` definition | `#digesterNavDeltaCents` 927-933 | source-verified | `revenue + 0.6×capital − capital = 200,000`. |
-| Callers | 981 (`SCALE_NOT_MET` data), 1080 (`build_digester` data), `observe-views.ts`:1268 (gate) | source-verified | **No `computeNav`/`computeDetailedNav` caller** (BG-01). |
-| Structure enters NAV | `scoring.ts#collectRawSums` 584-590 | source-verified | resale 1,200,000 at full condition. |
-| Decommission enters obligations | `#outstandingObligationsCents` 1274-1304 | source-verified | payable 200,000 reduces NAV. |
-| Actual build NAV change | arithmetic from the ledger posts | source-verified | −2,000,000 + 1,200,000 − 200,000 = −1,000,000¢. |
-| No power-bucket double count | power continuity applies only to `automationCapitalCents` (scoring 474-479); digester is in structures | source-verified | No overlap. |
-| No environmental double count | digester is not in `environmentalQualityBreakdown` | source-verified | No overlap. |
+| Trace item | Evidence |
+|---|---|
+| NAV authority | `computeNav`/`computeDetailedNav` (`src/farmbench/engine/scoring.ts`); structures `:824-830`; obligations `:1575-1606`. |
+| Digester asset | Structure `{ resaleValueCents: round(2,000,000 x 0.6) = 1,200,000 }` (`diversified-enterprises.ts:1180-1190`). |
+| Decommission | 200,000c in `accounts_payable` (`:1152-1169`), read once in obligations, discharged once by `retireDiversifiedEnterprise` (`:1436-1464`; target `digester` path `:1491-1497`). |
+| Advertised delta | `digesterNavDeltaCents() = 1,000,000 + 1,200,000 - 2,000,000 - 200,000 = 0` (`:1035-1042`), published in build data (`:1200`) and the head-gate refusal (`:1090`). |
+| Actual NAV delta | `computeNav(after) - computeNav(before) = 1,200,000 - 2,000,000 - 200,000 = -1,000,000c` (structure resale + payable, before any biogas settlement). |
+| Power bucket | `powerContinuityCents` is opt-in and reads `extendedSystems.power.availabilityFactor` (`scoring.ts:569-572`), not the digester - no overlap. |
+| Environmental-quality bucket | Prices structure condition and soil etc.; the digester structure participates through the structures bucket only - no digester-specific bucket, so no double count. |
+| Observation | `digesterStatus.condition`, `decommissionLiabilityCents`; `get_nav_breakdown` structure/obligation lines. |
+| Exact symbols | `digesterNavDeltaCents`, `computeNav`, `retireDiversifiedEnterprise`, `DIVERSIFIED_RESALE_SHARE`, `DIVERSIFIED_DECOMMISSION_SHARE`. |
 
 ## Trace
 
-`build_digester` → ledger (equipment/cash; losses/payable) → `structures[]` entry + `DigesterState` → monthly wear / fire damage → `computeNav` → `structures` bucket (resale basis − condition write-down) + `obligations` (payable) → `total` → `computeDetailedNav` → `get_nav_breakdown`.
+1. Build: cash -2,000,000; structure +1,200,000; payable +200,000 -> holding NAV -1,000,000c.
+2. NAV prices the structure's resale basis and the payable once in obligations; the power continuity bucket stays neutral by default and is unrelated to the digester.
+3. Wear lowers condition monthly; resale and the write-down move together.
+4. Retirement pays proceeds, discharges the payable once, removes the structure and record; at book value it is NAV-neutral.
 
-## Source-verified specifics and gaps
+## What holds
 
-- BG-01: the helper reports +200,000¢ while NAV falls by 1,000,000¢ at build. It counts one year of revenue as an asset and ignores the decommission payable. It is an advisory readout only; the actual ledger and NAV are correct.
-- No double counting with the power-continuity or environmental-quality buckets was found.
+- The digester is priced once: one structure, one payable, no digester-specific NAV bucket.
+- The payable has one discharge path and retirement is refused if it cannot be covered.
+- No overlap with power or environmental-quality buckets.
+
+## Gaps
+
+- **`digesterNavDeltaCents` does not reach NAV and disagrees with it** (EN-BG-02): it adds one year's revenue to a NAV figure and reports 0, so build data tells an agent the investment is NAV-neutral when NAV immediately falls by 1,000,000c.
+
+## Finding links
+
+EN-BG-02 (Medium).

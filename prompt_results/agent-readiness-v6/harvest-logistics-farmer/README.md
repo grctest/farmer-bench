@@ -1,46 +1,68 @@
-# Harvest-logistics farmer audit (V33)
+# Harvest-logistics farmer - agentic readiness audit (re-run)
 
-Persona: harvest-operations coordinator whose edge is logistics (grain-cart
-assignment, custom crews in non-overlapping windows, straw fate). Scope: the
-harvest-coordination tech tree over a 365-day season through the public tools.
+Source-only audit of the harvest-operations-coordinator persona (grain-cart
+assignment, custom crews, contractor market, straw fate) against current
+source. No runtime probe was run.
 
-## Fixed evidence setup
+## Fixed setup
 
-- seed: `42`
-- rulesetId: current ruleset (repo default; not re-probed)
-- opening scenario: `standard diversified farm`
-- horizon: `365` days
-- runtime: **not re-probed** (no dispatcher probe authorized)
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed** (no public-dispatcher probe authorized)
 
 ## Verdict
 
-**Overall: Partially functional.** (Enhanced: Partially functional -> Partially functional, unchanged. Enhancement pass: confirmed 5, corrected 1, invalidated 0, new 0.)
+**Partially functional.** Technical support and economics are reported
+separately.
 
-- Technical: **Partially functional.** Crew booking is wired into hand-harvest
-  gating and posts cash; cart starvation and straw fate are advisory records with
-  no production/settlement caller.
-- Economic: **Not verifiable.** No fixed-seed 365-day run.
+- **Technical support:** the tools exist and route to real handlers, the
+  contractor market is regional and reputation-aware with Night settlement, and
+  a booked crew now gates hand harvest. But two advertised coordination levers
+  are inert: cart assignment produces only an alert (never throughput), and
+  straw fate is stored but consumed by nothing. Custom-crew booking also charges
+  cash without becoming scheduler capacity, and the same hand-harvest labour is
+  charged again at completion.
+- **Economic viability:** **not established**. No fixed-seed 365-day run exists
+  in this re-run.
 
-## Stage index
+## Documents
 
-| Stage | Document | Summary |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Reads + `manage_harvest status` |
-| 2 Grain carts | [stage-2-grain-carts.md](stage-2-grain-carts.md) | Alert-only starvation |
-| 3 Custom crews | [stage-3-custom-crews.md](stage-3-custom-crews.md) | Priced booking, gates hand harvest |
-| 4 Standing effects | [stage-4-standing.md](stage-4-standing.md) | Reputation paths |
-| 5 Straw fate | [stage-5-straw-fate.md](stage-5-straw-fate.md) | Stored, unconsumed |
-| 6 Cost settlement | [stage-6-cost-settlement.md](stage-6-cost-settlement.md) | Immediate vs scheduled |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Economics unproved |
+| Document | Covers |
+|---|---|
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
+| [stage-2-grain-carts.md](stage-2-grain-carts.md) | Grain carts and starvation |
+| [stage-3-custom-crews.md](stage-3-custom-crews.md) | Custom crews vs contractor market |
+| [stage-4-standing-effects.md](stage-4-standing-effects.md) | Reputation and community |
+| [stage-5-straw-fate.md](stage-5-straw-fate.md) | Straw fate |
+| [stage-6-cost-settlement.md](stage-6-cost-settlement.md) | Cost settlement and ledger |
+| [stage-7-profit.md](stage-7-profit.md) | Profit, repeat, durability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, fixes, regressions |
+| [verification.md](verification.md) | Verified/not verified, queries, limits |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) ·
-Method: [verification.md](verification.md)
+## Evidence labels
 
-## Counts
+`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. Every
+claim here is `source-verified` unless stated otherwise.
 
-- Critical 0, High 2, Medium 3, Low 1.
+## Prior-finding status re-derived from source
 
-Enhancement pass (source re-verification, runtime not re-probed): H1, H2,
-M1-M3 re-confirmed; L1 scope corrected (year-blindness also affects the
-hand-harvest gate and the horizon end). No new finding met the evidence bar.
-Tally unchanged.
+- V33-01 (cart starvation alert-only) - **still open**: no consumer of cart
+  records outside alerts/observation (grep `harvestLogistics|starvationRisk`).
+- V33-02 (crew booking gates hand harvest) - **verified**: 
+  `handHarvestCrewCovers` gates the harvest order
+  (`src/farmbench/tools/registry-work-order-harvest.ts:173-190,579-608`).
+- V33-03 (straw fate unreachable and unconsumed) - **partially re-derived**:
+  `manage_harvest action=straw` is reachable and writes `field.strawFate`
+  (`src/farmbench/engine/harvest-logistics.ts:207-224`), but no engine reader
+  consumes it beyond display (`observe-views.ts:2854`).
+
+## Severity counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 2 |
+| Medium | 2 |
+| Low | 2 |

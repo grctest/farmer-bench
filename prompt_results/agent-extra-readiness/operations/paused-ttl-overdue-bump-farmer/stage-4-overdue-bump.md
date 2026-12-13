@@ -1,26 +1,22 @@
 # Stage 4 - Overdue bump
 
-Nightly, is an overdue order's priority raised by at most `OVERDUE_BUMP_CAP`?
+## Constant and mechanism
 
-## Evidence matrix
+`OVERDUE_BUMP_CAP = 7` (`src/farmbench/engine/scheduler/carry-over.ts:123`). The Night pass (`src/farmbench/engine/scheduler/index.ts:2328-2368`):
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | No tool; Night carry-over policy. |
-| Registration/availability | `OVERDUE_BUMP_CAP = 7` (`src/farmbench/engine/scheduler/carry-over.ts:123`). |
-| Handler | In the Night block, if `isOverdue(...)`: read `bumps = carried.overdueBumps ?? 0`; if `bumps < OVERDUE_BUMP_CAP`, set `priority + 1` and `overdueBumps: bumps + 1`; always emit an `OVERDUE_ORDER` notice (`src/farmbench/engine/scheduler/index.ts:2204-2244`). |
-| Engine mutation | `priority` and `overdueBumps` are persisted on the work order. |
-| Scheduler/Night caller | `createSchedulerSystem` Night block. |
-| Persisted state/invariants | `overdueBumps` is documented as a lifetime per-order budget (`src/farmbench/engine/scheduler/work-orders.ts:500-506`). |
-| Observation/alert | `OVERDUE_ORDER` notice each night, with a different message once the budget is spent; `carryoverObservation` reports counts. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/engine/scheduler/index.ts` overdue block; `src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders`. |
-| Evidence class | source-verified. |
+- computes `bumps = carried.overdueBumps ?? 0`;
+- only while `bumps < OVERDUE_BUMP_CAP` raises `priority` by exactly 1 and stores `overdueBumps: bumps + 1` (`:2348-2355`);
+- otherwise keeps the elevated priority and emits `bump budget spent, priority held` (`:2356-2366`).
 
-## Trace
+## Is the bump bounded?
 
-The bump is bounded: after seven increments the branch stops raising priority and the notice says the budget is spent. Priority is not cosmetic - `sortWorkOrders` buckets by descending priority and dispatches higher buckets first (`src/farmbench/engine/scheduler/work-orders.ts:1470-1514`), and `selectNextQueuedOrder` consumes that order (`src/farmbench/engine/scheduler/work-orders.ts:1647-1669`). A starvation override can still dispatch the longest-waiting order after 40 ticks, so the bump is a boost, not an absolute lock.
+Yes. The counter is persisted on the order (`WorkOrderState.overdueBumps`, `work-orders.ts:501-506`, documented as a lifetime budget), so the bump cannot repeat after a pause/resume or a year rollover, and no other code path writes `priority` from overdue status. The only other writer is the agent's explicit `reorder_work_order` (`registry/scheduler.ts:572` -> `reorderWorkOrder`, `carry-over.ts:496-505`), which is a deliberate override, not an automatic bump.
 
-Caveat (finding F13-4): the budget is lifetime, never reset. An order that dispatches, is later paused again and becomes overdue a second time receives no new bumps.
+## What works
 
-This stage is functional for the bounded-bump guarantee.
+The bump is a visibility boost with a hard budget, exactly as documented in `lat.md/scheduler.md#Carry-over and resume` and `#Scheduling loop`.
+
+## What is missing
+
+- The budget is never reset, by design (`work-orders.ts:504`), so a re-dated order keeps its spent budget; an agent that extends a due date cannot restore the bump.
+- The observation publishes `overdueBumps`/`bumpCap` (`observe.ts:3152-3153`), which is good; but `autoCancelDays` in the same row is the pause TTL (F3).

@@ -1,46 +1,27 @@
-# Stage 6 — Sale decision
+# Stage 6 - Sale decision
 
-Gate: **Not functional for most spikes** (High). **Correction (enhancement pass): partially
-functional, Medium** - see below.
+Question: can the agent observe the spike and sell at the engine-derived bumped close?
 
-Can the agent observe the spike and sell at the engine-derived bumped close?
+## Verdict
+
+Fully functional. With the four-tick duration an armed spike spans the evening `sell_spot` window, and every outlet quotes the bumped state; the agent sees the spike and can sell into it.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `sell_spot` (`markets-tool-sell-spot.ts:122-945`), phase `E` |
-| Handler | prices from `pricesCents` (`markets-tool-sell-spot.ts:266-270`) |
-| Engine mutation | settles the sale (`markets.ts:851-1048`) |
-| Scheduler/Night caller | direct tool |
-| Persisted state | inventory + cash |
-| Observation/alert | event summary + `spikeMultiplier` |
-| Ledger/NAV settlement | posted on sale |
-| Source symbol | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` |
-| Evidence | source-verified (phase gating); not re-probed |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Spike window | Armed at morning of day D, `duration_ticks: 4`, expires morning D+1 (`events.ts#armCatalogEvent:366-382`) | source-verified | Covers all of day D |
+| Active predicate | `events.ts#isEventActive`: `start <= tick < expires` (460-471) | source-verified | Pass |
+| Spot sale phase | `sell_spot` is evening (`markets-tool-sell-spot.ts`) | source-verified | Inside the window |
+| Bumped quote visible | `state.market.pricesCents` includes the multiplier | source-verified | Pass |
+| Other M/A/E outlets | `sell_direct`, `sell_product`, elevator paths quote the same market | source-verified | Pass |
+| Agent can arm it deterministically | `arm_disaster_campaign {eventId: 'price_spike', startDay}` | source-verified | Pass |
+| Prior one-tick defect | Duration is now 4, so the old "morning spike gone before evening" premise no longer holds | source-verified | Resolved (F04-1) |
 
 ## Trace
 
-`sell_spot` is declared `phase: 'E'` (`markets-tool-sell-spot.ts:129`). A
-`price_spike` lasts exactly one tick (`events.json:36`). Therefore:
+An agent can observe an active spike from the event list and multiplier, or arm one on a chosen future day, then sell through any outlet during the window. Because the spike lasts a full day and the overlay is stored in the open market, the evening spot sale and the M/A/E direct and elevator outlets all transact at the bumped quote. The capture is therefore real; what remains is the accounting/observation cleanup around when the bump ends.
 
-- **Armed spike** (`arm_disaster_campaign`): `armCatalogEvent` starts it at the
-  **morning** tick (`events.ts:366-368`, `380-382`). It is active only in the
-  morning phase, where `sell_spot` cannot be called. The armed spike is
-  uncapturable.
-- **Random spike**: `createEventSystem` rolls at every phase
-  (`events.ts:794-805`), so ~3 of 4 possible trigger phases (morning,
-  afternoon, night) are outside the evening sale window. Only an evening
-  trigger can coincide with `sell_spot`; the Night limit-fill path could also
-  capture it, but only if a resting order crosses in that same tick.
+## Findings
 
-So the agent can observe the spike but usually cannot transact during it.
-See `findings-and-fixes.md#F04-1`.
-
-**Correction (enhancement pass):** "armed spikes are uncapturable" is wrong outside
-`sell_spot`. The overlay lingers in `pricesCents` until the next evening recompute
-(`markets.ts:511-514`; `market-system.ts:371-383`), and `sell_direct` is `M/A/E`
-(`market-channels.ts:412-415`) pricing grain from `marketPrice(market, ...)`
-(`market-channels.ts:1052-1060`). An armed morning spike is therefore sellable in the
-afternoon through a direct channel; only the evening-only `sell_spot` misses it. `F04-1` is
-corrected to Medium.
+None at this stage (F04-1 resolved).

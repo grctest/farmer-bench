@@ -1,45 +1,46 @@
-# Dryland / water-limited stress farmer
+# Dryland / water-limited stress farmer - fresh audit
 
-Environmental stress audit: water rights, well capacity, frost gates and
-drainage as the binding constraints rather than capital or labor.
+Source-only audit of the water-limited season: water rights and well capacity,
+irrigation scheduling and settlement, drainage/utilities, frost and
+winterisation, and the yield/insurance/profit path. Evidence class:
+`source-verified`. Runtime was **not re-probed** (no test suite, dispatcher probe,
+live model provider or `lat check`).
+
+Grounding documents: `lat.md/land-water.md`, `lat.md/weather.md`,
+`lat.md/crops.md`, `lat.md/precision-agronomy.md`,
+`lat.md/enterprise-economics.md`, `lat.md/tool-catalog.md`,
+`lat.md/scheduler.md`, `lat.md/compliance-trade.md`.
 
 ## Verdict
 
-**Partially functional** (source-verified, runtime not re-probed).
+**Playable but leaky.** Rights, feasibility gates, energy pricing, VRI, tile
+drainage, infrastructure gates, ET-deficit yield and prevented-planting pricing
+are implemented and state-derived. The main defects are an annual-allocation
+bypass on re-purchase, a stage-weight multiplier that adds more soil water than
+was pumped, and frost protection resolved against different weather than the
+frost-kill gate it is meant to defend.
 
-The water-rights, irrigation-scheduling, drainage, power, frost/winterisation and
-insurance machinery named by the prompt is present and wired to live callers.
-The main drift is the yield-stress claim: `yield.ts#waterStress` is an advisory
-alias with no production caller, and `soil.ts#waterStress` is a soil-depletion
-read rather than a yield multiplier; the live yield effect is
-`etDeficitYieldFactor`. Whether a dryland year is economically survivable cannot
-be determined without running the simulation, so that question is
-**Not verifiable** here.
+## Severity counts
 
-- Technical result: constraints are perceivable and enforceable in source.
-- Economic result: not re-probed; no dryland profit path was measured.
-
-## Enhancement pass
-
-Verdict: `Partially functional -> Partially functional` (unchanged).
-
-Counts: confirmed 2 · corrected 1 · invalidated 0 · new 0. WLF-01 and WLF-03
-reproduce at their citations; WLF-02's consumer list was completed with
-`engine/agronomy.ts:1942`. All claims remain source-verified; dryland
-survivability stays Needs-runtime (no run authorized).
+| Severity | Count |
+| --- | --- |
+| High | 0 |
+| Medium | 3 |
+| Low | 6 |
+| Info | 1 |
 
 ## Documents
 
 | File | Area |
 | --- | --- |
-| [stage-rights-sensing.md](stage-rights-sensing.md) | Water rights, feasibility, well capacity, sensing tools |
-| [stage-irrigation-scheduling.md](stage-irrigation-scheduling.md) | Irrigation volume/energy/stage weights, VRI, fertigation, frost arms |
-| [stage-drainage-power-frost.md](stage-drainage-power-frost.md) | Tile drainage, utilities/power, frost and winterisation |
-| [stage-yield-insurance-profit.md](stage-yield-insurance-profit.md) | Water stress vs ET deficit, insurance, survivability |
+| [stage-rights-sensing.md](stage-rights-sensing.md) | Water rights, well capacity, sensing, drought |
+| [stage-irrigation-scheduling.md](stage-irrigation-scheduling.md) | Feasibility, settlement, stage weights, VRI, energy |
+| [stage-drainage-power-frost.md](stage-drainage-power-frost.md) | Tile drainage, utilities/power, frost, winterisation, bursts |
+| [stage-yield-insurance-profit.md](stage-yield-insurance-profit.md) | Water stress, ET deficit, prevented planting, survivability |
 | [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regressions |
-| [verification.md](verification.md) | What was verified, what was not, queries, fixed setup |
+| [verification.md](verification.md) | Verified / not verified, queries, setup |
 
 ## Fixed evidence setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days, runtime **not re-probed**.
+Seed 1, single shipped ruleset, 365-day attempt, drought/short-water scenario
+reasoned from source constants. No live run; every claim traced to source.

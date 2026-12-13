@@ -1,30 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Read-only discovery tools: `get_field_status`, `get_soil_status`, `get_crop_guide`, `get_weather_forecast`, `get_profit_levers`. Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Grounding root-crop windows, price units, rotation pressure and storage prerequisites. Evidence **source-verified**; runtime not re-probed.
+
+Audit header: ruleset `realism_v1`, canonical standard opening, 365-day horizon, fixed seed 1 designated, no run executed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | Projection read tools exported through the registry; field status projects weed/resistance/carryover alerts | source-verified | `src/farmbench/tools/registry/observability.ts`, `src/farmbench/engine/observe-views.ts`; `lat.md/crops.md` |
-| Reachable | `availableToolsForState` read tools are phase-free (`*`); no inventory/cash prerequisite | source-verified | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Executed | Pure projections; no mutation | source-verified | `src/farmbench/engine/observe.ts#buildObservation` |
-| Effective | `get_field_status` exposes planting-window, rotation, storage and root-lot outlook fields | source-verified | `src/farmbench/engine/observe-views.ts`; `lat.md/crop-operations.md` |
-| Observable/recoverable | Advisory only; explicitly marked advisory where forecasts are assumed-rate | source-verified | `lat.md/crops.md` (predicted flowering marked advisory) |
-| Settled/durable | N/A (read-only) | — | — |
-| Repeatable/economical | N/A (read-only) | — | — |
+| Tool | Registration | Availability | Handler behaviour | Evidence | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `get_field_status` | `src/farmbench/tools/registry/observability.ts:500` (`observe`, `*`) | always advertised | Per-field stand, soil and history projection | `#observabilityToolEntries` | Functional read |
+| `get_soil_status` | `observability.ts:2297` (`observe`, `*`) | always advertised | Soil pH/nutrients/water from persisted field soil | `#observabilityToolEntries` | Functional read |
+| `get_crop_guide` | `src/farmbench/tools/registry/observability.ts#getCropGuide` (7.5, `*`) | always advertised | Catalog GDD targets/stages, alias map and per-crop prose; potato/sugar-beet guidance available when the catalog defines them | `#getCropGuide`; `lat.md/tool-domains.md` | Functional read |
+| `get_weather_forecast` | `src/farmbench/tools/registry/observe.ts:496` (`observe`, `*`) | always advertised | Seeded forecast with published skill band for work windows and blight-favourable weather | `#observeToolEntries` | Functional read |
+| `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21` | always advertised | Read-only levers with prerequisite tools | `#profitLeversToolEntries` | Functional read |
 
-## Trace
+## Notes
 
-- **Tool/schema:** read-only tools; no caller economics.
-- **Registration/availability:** all `*` phase; provider-visible through the registry.
-- **Handler:** observation builders in `engine/observe*.ts`; no engine mutation.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** none written.
-- **Observation/alert:** this stage *is* the observation surface; alerts name enabling tools.
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts`.
-
-## Verdict
-
-Fully functional as a discovery stage. It cannot establish persona economics, and per the brief reference guidance is not proof of this farm's profitability.
+- Root price units are weight units (`cwt`, `t`, `short_ton`), converted by `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt`; orientation tools do not convert or relabel them (source-verified).
+- Storage prerequisites are discoverable from `store_root_crop` rejections: `NO_ROOT_QUALITY`, `INVALID_ROOT_UNIT`, `CAPACITY_EXCEEDED` with `enablingTool: build_root_storage` (source-verified).
+- Rotation pressure is visible through field history in `get_field_status`; acceptance is enforced at planting (`src/farmbench/engine/field-history.ts#rotationAcceptance`).

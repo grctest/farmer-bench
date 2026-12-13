@@ -1,34 +1,31 @@
-# Stage 10 - Interaction with the crop and enterprise served
+# Stage 10: Interaction with the crop enterprise
 
-**Stage question:** Do `potatoCureOutcome` and `potatoBlightQuality` consume persisted stone/bruise/disease state at settlement, book the lift, and survive into sale?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Verdict: **Partial**, with finding **HARV-03** (stone shapes the cure forecast but not the settled cure).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| potatoCureOutcome computes grade/storability from soil temp, delay, blight, quality | src/farmbench/engine/crop-quality.ts#potatoCureOutcome (136) | source-verified | Confirmed |
-| Harvest overlay consumes it with bruise ceiling and excess-N factor | src/farmbench/engine/crop-quality.ts#harvestQualityOverlay (809), #potatoExcessNitrogenGradeFactor (117) | source-verified | Confirmed |
-| potatoBlightQuality is consumed by agronomy quality | src/farmbench/engine/agronomy.ts (1677) | source-verified | Confirmed |
-| Forecast is disclosed before the lift | src/farmbench/engine/observe-views.ts#potatoFieldCureForecast (2103) | source-verified | Confirmed |
-| The lot and quality survive into storage/sale | src/farmbench/engine/crop-completion-harvest.ts#harvestToInventory (1290+) | source-verified | Confirmed |
+| Trace element | Evidence |
+|---|---|
+| Lift | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`: biological yield from `yieldPotentialPerAcre × cumulativeQuality`, quality factors and lot mint (`:1295`). |
+| Bruise | `bruisePct` derived from rock damage and delay (`crop-completion-harvest.ts:1132-1140`); bruise grade ceiling US No. 2 at ≥10, sample at ≥25 (`:1155-1170`). |
+| Stone dockage | `stoneBruiseDockagePct(stoneLoad) × sensitivity` applied to harvested quantity (`:690-710`, `:1315`). |
+| Harvester strike | Seeded damage roll, 8,500¢ × load repair and condition loss (`:269-315`). |
+| Cure (settlement) | `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` called at `:917` with soil temp, delay, blight, cumulative quality, excess N and days-before-maturity; **no stone/bruise input**. |
+| Cure (forecast) | `#potatoFieldCureForecast` (`crop-quality.ts:214-245`) **folds stone** into delay (+2 days/class), blight (+0.05/class) and quality (−0.05/class) before calling the same cure function. |
+| Blight quality | `#potatoBlightQuality(pressure)` (`:106-109`); no stone input. |
+| Grade assembly | Bruise ceiling combined with cure grade in `produceHoldingLoss` (`:917-940`). |
+| Observation | Harvest explain block (`observe-views.ts#harvestExplainView`), field status stone/bruise risk (stone audit), alerts `observe-alerts.ts:1433`. |
+| Persisted state | Lot `bruisePct`, `storageQuality`, grade; stand cumulative quality. |
+| Ledger / NAV | Lot value at settlement; stone strike repair posting. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-harvest order -> harvestQualityOverlay -> potatoCureOutcome -> lot grade/storability -> storage decay -> sale. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+The lift is consequential: stone load cuts harvested quantity, can strike the machine, and sets a bruise grade ceiling; cure storability and grade are booked into the lot and survive into sale. A stony or frosted field really does produce a grade haircut, not just a notice.
 
-## Source-verified specifics and gaps
+The parity gap is that the read-only cure forecast charges stone while the settled cure does not: an agent that trusts `potatoFieldCureForecast` will expect a lower grade than settlement can deliver (except through the separate bruise ceiling). One authority should own the stone term.
 
-- Cure grade, bruise ceiling and excess-N penalty are source-verified and consumed at settlement.
-- The forward cure forecast is disclosed before the agent commits to the lift.
+## Gaps
+
+- **HARV-03** (Medium): pass persisted stone into the settlement cure or remove it from the forecast.
+- Related: `potatoBlightQuality` remains a pure pressure curve (same class as STONE-01 on the stone picker); noted, not double-counted.

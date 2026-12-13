@@ -1,45 +1,25 @@
 # Stage 11 - Failure modes and recovery
 
-## Stage question
+**Verdict: Fully functional** (source-verified; codes are specific and non-destructive).
 
-Are breakdown, empty tank, overweight axle, GVW breach, out-of-exemption distance, spring frost axle limit, elevator queue delay, muddy approach, cold-start refusal, missing parts and lien-blocked sale each specific, non-destructive and actionable; and does a rejected haul roll back without moving grain or minting cash?
+## Enumerated failure modes
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Basis |
+| Mode | Rejection code | Recovery tool named | Evidence |
 |---|---|---|---|
-| Exposed | Pass | source-verified | Named codes. |
-| Reachable | Pass | source-verified | Real-state failures. |
-| Executed | Pass | source-verified | Rejections return unchanged state. |
-| Effective | Pass | source-verified | `enablingTool` where recovery exists. |
-| Observable & recoverable | Pass | source-verified | See matrix. |
-| Settled & durable | Pass | source-verified | No write on rejection. |
-| Repeatable & economical | Pass (technical) | source-verified | No crash path found. |
+| Payload over 25 short tons | `PAYLOAD_EXCEEDED` | `reduce_bushels` | `src/farmbench/engine/crop-haul.ts#haulLoadGate`; `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict` |
+| GVW over 80,000 lb | `GVW_BREACH` | `reduce_bushels` | same |
+| Spring axle frost (Feb-Apr) | `SPRING_FROST_AXLE_LIMIT` / `AXLE_FROST_LIMIT` | `reschedule` | same; `src/farmbench/tools/registry-work-order-activation.ts` |
+| Past 150-mile CDL exemption without a CDL | `REGULATORY_BLOCK` | `manage_workforce` / `train_worker` | `src/farmbench/engine/task-assignments.ts#cdlGateForHaul`; activation gate |
+| Empty tank | order paused (`dry`), `FUEL_RESERVE_LOW` alert | `refuel` | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`, `#lowFuelReserveObservation` |
+| Breakdown | machine `outOfService`, order paused | `repair_machine`, `schedule_maintenance` | `src/farmbench/engine/machinery-system.ts` breakdown branch |
+| Missing parts | `partsStatus: ordered` | `repair_machine` (dealer queue) | same |
+| Muddy/frozen approach | weather wear multiplier, frozen pause | reschedule / override with priced uplift | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` |
+| Cold start | `coldStartRiskPct` | `refuel` winter grade or `lay_up_machine` | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` |
+| Lien-blocked sale | lien code | `release_lien` | `src/farmbench/engine/lender.ts#lienSaleGuard` |
+| Elevator queue | `DELIVERY_DEFERRED` | reschedule / smaller load | `src/farmbench/tools/registry/logistics.ts` (`settle_elevator`) |
 
-## Evidence matrix
+## Notes
 
-| Failure | Code | Location | Recovery |
-|---|---|---|---|
-| Overweight | `PAYLOAD_EXCEEDED` | `crop-haul.ts:409-415` | smaller load |
-| GVW | `GVW_BREACH` | `crop-haul.ts:417-428` | smaller load |
-| Axle frost | `SPRING_FROST_AXLE_LIMIT` | `crop-haul.ts:430-446` | wait / smaller load |
-| Out-of-exemption | CDL gate | `registry-work-order-activation.ts:558` | shorter route |
-| Empty tank | dry pause | `machinery-system.ts:591-603` | `refuel` |
-| Mud/frozen | `FROZEN_GROUND` | `machinery-system.ts:629-640` | reschedule |
-| Cold start | risk 0.25 | `machinery.ts:1494` | winter fuel / lay-up |
-| Missing parts | `partsStatus` | `machinery-system.ts:507` | wait / shop |
-| Lien sale | `SALE_REQUIRES_LIEN_RELEASE` | `registry/machinery.ts:1478` | `release_lien` |
-| Queue delay | priced wait | `elevator.ts:173` | different buyer/time |
-
-## Full trace
-
-- Rejected calls return `{ state, code, data }` with the original state.
-- `applyHaulWorkOrder` checks the receipt id and the source lot before moving anything.
-
-## Source-verified specifics
-
-- A rejected haul consumes no grain and posts no fee because the settlement runs only on the completed order.
-
-## Gaps
-
-- No runtime probe.
+- Rejected activation returns before the freight post: `haul_load` returns the activation code with the booking unconsumed, so a rejected haul cannot move grain, mint cash or consume the slot.
+- A haul whose source lot is empty posts `HAUL_SOURCE_UNAVAILABLE` and no received lot; freight is not refunded (it was charged at booking), which is disclosed in the notice.
+- No failure path was exercised at runtime; codes and rollback order are source-verified.

@@ -1,53 +1,49 @@
-# Verification
+# Verification - perennial orchard / vineyard farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+## Fixed setup
 
-## What was verified
+Seed `1`, ruleset `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. No run executed; runtime **not re-probed**.
 
-- Named symbols exist: `perennialBlockToolEntries`, `PERENNIAL_PROFILES`,
-  `TRAINING_SYSTEM_FACTORS`, `establishBlock`, `perennialBlockValueCents`,
-  `pruneBlock`, `thinFruit`, `perennialBlockAlerts`, `recordBlockYield`,
-  `harvestBlock`, `perennialBlockFactor`, `sellPerennialFruitLot`, `removeBlock`,
-  `perennialStandValueCents`, `perennialPaybackAlerts`, `PerennialBlockState`.
-- Read `perennial-blocks.ts` profiles (85-171), establishment/value (246-340),
-  harvest (849-990), sale (992-1100), exit (1192-1272), factor (1274-1290).
-- Read `perennial-blocks.ts` registry (137-256, 473-582).
-- Confirmed `harvestBlock` juvenile gate arithmetic and `PERENNIAL_PROFILES`
-  bearing ages → four crops unreachable in-year.
+## Verified in source
 
-## What was not verified
+| Check | Result |
+| --- | --- |
+| Eight block tools registered once | `src/farmbench/tools/registry/perennial-blocks.ts:137-613` |
+| Profile bearing ages and costs | `src/farmbench/engine/perennial-blocks.ts:114-200` |
+| Training factors | `perennial-blocks.ts:243-253` |
+| Establishment capital, structure, NAV asset | `perennial-blocks.ts:399-510` |
+| Duplicate establishment guards | `perennial-blocks.ts:413-435` |
+| Occupancy guard scope (PB-02) | `perennial-blocks.ts:425-435` vs `animal-enterprises.ts:339-349` |
+| Annual plant refusal on a block field | `src/farmbench/tools/registry/field-work.ts:308-320` |
+| Wrap-aware prune window and annual stamps | `perennial-blocks.ts:355-396,513-564` |
+| Thin window, bounds and stamp | `perennial-blocks.ts:567-610` |
+| Crop-load yield effect (PB-01) | `perennial-blocks.ts:1014-1022,1488-1491` |
+| Advisory yield record (F17-02) | `src/farmbench/tools/registry/perennial-blocks.ts:395-433` |
+| Harvest juvenile/duplicate/lot gates | `perennial-blocks.ts:968-1008` |
+| Harvest quantity, grade, value | `perennial-blocks.ts:1010-1086` |
+| Sale price authority, lien, grade refusal, disposal | `perennial-blocks.ts:1135-1328` |
+| Removal salvage, same-year charge, field release | `perennial-blocks.ts:1339-1467` |
+| Horizon disclosure | `perennial-blocks.ts:111`; `observe-alerts.ts:1033-1064`; `tools/registry/perennial-blocks.ts:494-506,555-606` |
+| Alerts reach observation | `observe-views.ts:4416-4417`; `observe.ts:3783` |
+| Winter injury stamped on Night | `engine/agronomy.ts:1342` |
+| NAV structure/inventory buckets | `src/farmbench/engine/scoring.ts:805-840,1085-1120` |
+| Invariants for blocks | `src/farmbench/engine/state/invariants-extra.ts:505-530` |
 
-- No dispatcher probe, no `bun test`, no check chain, no model provider, no lat CLI.
-- No 365-day run; no seed-42 economic outcome.
-- Prune/thin cost arithmetic, biennial quality factor and NAV bucket reconciliation
-  were read at the cited symbols but not executed.
+## Not verified
 
-## rg / grep queries used
+- No dispatcher probe or 365-day run.
+- No harvest, sale or removal was executed.
+- Whether a strawberry strategy is profitable is unproven.
+- The PB-02 consequences (what a block on a pasture/intercrop field would do) are inferred from the missing check, not observed.
 
-- `perennialBlockToolEntries|PERENNIAL_PROFILES|TRAINING_SYSTEM_FACTORS|establishBlock|perennialBlockValueCents|pruneBlock|thinFruit|perennialBlockAlerts|recordBlockYield|harvestBlock|perennialBlockFactor|sellPerennialFruitLot|removeBlock|perennialStandValueCents|perennialPaybackAlerts|PerennialBlockState`
-- `paybackBeyondHorizon|yearsToBearing|firstHarvest`
+## Environment limitations
+
+- `lat` CLI not on `PATH`; docs read directly.
+- Batch rules forbid the test suite and check chain.
 
 ## Evidence summary
 
-- source-verified: 1 High finding (F17-A) plus all stage wiring.
-- committed-artifact: none consulted.
-- runtime-probed: none.
-- historical: prior note F17-01 treated as a lead and re-confirmed from source.
-
-## Enhancement pass
-
-Re-verified (source-verified, no runtime):
-
-- F17-A juvenile-gate arithmetic: `perennial-blocks.ts:85-171` (bearing ages 4/3/3/5/1), `:863-864` (`age = yearIndex - establishedYearIndex + 1`, `NOT_BEARING` while `age < bearingAgeYears`), `engine/clock.ts:76-78` (`initialClock` is year 0), `engine/state/opening-scenarios.ts:71-81` (canonical opening keeps the clock). One 365-day season plays only year 0, so woody blocks are age 1 throughout. Confirmed.
-- F17-02: `recordBlockYield` (`perennial-blocks.ts:560-600`) excludes `advisory`/`skipped` entries from the biennial mean; the registry validates `[0,1]` (`tools/registry/perennial-blocks.ts:403-431`). Confirmed resolved.
-- Pre-commitment disclosure: `get_perennial_profiles` already returns `noMonetizationPath` and `inHorizonSaleOutlet` (`tools/registry/perennial-blocks.ts:495-497`); `get_perennial_status` returns `paybackBeyondHorizon` and a warning (`:556-572`); `establish_perennial_block` accepts `dry_run` through `withDryRunEntries` (`tools/registry.ts:590-594`).
-- New: `costVsRealizableValue` is realizable minus salvage but the warning says "minus establishment cost" (`tools/registry/perennial-blocks.ts:548-555`, `:570`).
-- New: `perennialBlockView.nextTool` ignores `yearsToBearing` (`engine/perennial-blocks.ts:1348-1366`).
-
-Stale references found and fixed: `stage-7-profit-boundary.md` cited `perennial-blocks.ts#perennialBlockStatus` (1334-1354); that symbol does not exist. Current owner is `perennialBlockView` (`engine/perennial-blocks.ts:1327-1367`) plus `get_perennial_status` (`tools/registry/perennial-blocks.ts:518-587`). The stage doc was corrected; the stage verdict is unchanged.
-
-Could not be re-verified: any runtime harvest/sale/exit outcome, seed-42 profitability, and dispatcher acceptance - no probe was authorized. Prune/thin cost arithmetic and the biennial quality factor were read but not executed.
-
-Queries used: `perennialBlockStatus`, `perennialBlockView`, `costVsRealizableValue`, `paybackBeyondHorizon`, `perennialPaybackAlerts`, `harvestBlock`, `PERENNIAL_PROFILES`, `withDryRunEntries`, `toolAcceptsDryRun`, `initialClock`, `buildOpeningState`.
-
-Evidence-class summary: source-verified 1 High + 2 Low; committed-artifact 0; runtime-probed 0; historical 0 (F17-01 lead re-derived).
+Strongest: bearing-age arithmetic versus the horizon, and the caller-resistant
+sale/exit accounting. Weakest: runtime behavior and the load-side thinning
+mechanic.

@@ -1,32 +1,23 @@
 # Stage 2 - Balancing
 
-Does `manage_livestock action=minerals` (aliases `mineral`, `mineral_supplement`, `supplement_minerals`) validate the inventory lot and positive quantity, accept only `mineral-mix`/`sheep-mineral`, debit inventory, settle `clearDeficiencies`, change health and feed Night reserve consumption?
+Does `manage_livestock action=minerals` (aliases `mineral`, `mineral_supplement`, `supplement_minerals`) honour `inventoryLotId`, positive `quantityKg`, accepted products, inventory debit, `clearDeficiencies` behaviour, health change and Night reserve consumption?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | four action aliases |
-| Reachable | Pass | herd + inventory lot required |
-| Executed | Pass | `mineralsFollowup` |
-| Effective | Pass | inventory/value and mineral state mutate |
-| Observable/recoverable | Pass | specific rejections; caller clears ignored |
-| Settled/durable | Pass | lot quantity/value persist |
-| Repeatable | Pass | multiple doses |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `minerals` (`inventoryLotId`, `quantityKg`, `clearDeficiencies`).
-- **Registration/availability:** `registry-livestock-followups.ts` action table (`:1528-1534`); advertised enum in `registry-livestock.ts` (`:220-223`).
-- **Handler:** `mineralsFollowup` (`:625-819`).
-- **Engine mutation:** `supplementMinerals` (`:209`), `mineralBalancingDose` (`:285`), `setMineralDeficiencies` (`:241`), `applyCopperPoisoning` for sheep/cattle-bag.
-- **Scheduler/Night caller:** `applyMineralTick` consumes reserve on Night (`:134`).
-- **Persisted state/invariants:** inventory lot and `herd.minerals`.
-- **Observation/alert:** result includes `minerals` and `balance`.
-- **Ledger/NAV:** copper vet cost posts veterinary/cash.
-- **Source symbols:** `src/farmbench/engine/livestock-nutrition.ts#supplementMinerals`, `#mineralBalancingDose`, `#applyMineralTick`; `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup`.
-- **Evidence class:** source-verified (read `registry-livestock-followups.ts:624-819`).
+| Gate | Tool/action and schema | Handler | Engine | Persisted | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `manage_livestock action=minerals|mineral|mineral_supplement|supplement_minerals` | `registry-livestock-followups.ts#mineralsFollowup` | - | - | - | `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups` | source-verified |
+| Lot | `inventoryLotId`/`lotId` | looks up `state.inventory` | - | - | - | same | source-verified |
+| Product | only `mineral-mix` or `sheep-mineral`, `unit: 'kg'` | else `INSUFFICIENT_INVENTORY` with `accepted` list | - | - | - | same | source-verified |
+| Quantity | finite, > 0, <= lot quantity | else `VALIDATION_ERROR` with `availableKg` | - | - | - | same | source-verified |
+| Inventory debit | - | consumes `quantityKg` and prorated `valueCents` from the lot | `state.inventory` | no cash posting (already paid at purchase) | same | source-verified |
+| Supplement | - | `supplementMinerals(herd, quantityKg, clock)`: inventoryKg += dose, lastSupplemented date, `healthPct + 0.5` (max 100) | `herd.minerals`, `herd.healthPct` | - | `src/farmbench/engine/livestock-nutrition.ts#supplementMinerals` | source-verified |
+| Clear deficiencies | caller `clearDeficiencies` | **ignored and echoed**; cleared flags come from `mineralBalancingDose` (one oldest flag) | `herd.minerals.deficiencyFlags` | - | `#mineralBalancingDose` | source-verified |
+| Night consumption | `livestock-tick.ts` line 329 | `applyMineralTick({minerals, head, night})`: eats daily need per tick (`/4`), sets `minerals low`, clears the oldest flag at night when covered | `herd.minerals` | - | `src/farmbench/engine/livestock-nutrition.ts#applyMineralTick` | source-verified |
+| Repeatability | - | the lot is consumed proportionally; a second dose needs a second lot | - | - | same | source-verified |
 
 ## Assessment
 
-Functional. Invalid lot/product/unit returns `INSUFFICIENT_INVENTORY`; non-positive or over-lot quantity returns `VALIDATION_ERROR`; `clearDeficiencies` is echoed as `ignoredArgs` and never settles - only the balancing rule can clear one oldest flag.
+The dose path is state-driven: products whitelisted, quantity bounded by the lot, inventory debited proportionally, health nudged, deficiency clearing state-derived (one flag per dose), and the Night tick consumes reserves and clears flags. Caller clear lists are echoed, never settled. No finding at this stage.

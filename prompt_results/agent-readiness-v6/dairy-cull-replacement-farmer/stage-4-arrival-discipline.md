@@ -1,32 +1,20 @@
 # Stage 4 - Arrival discipline
 
-Do purchase movements, the six-day arrival standstill, quarantine, withdrawal and movement-certificate prerequisites apply before resale or processing?
+Do purchase movements, the six-day arrival standstill, quarantine, withdrawal and movement-certificate prerequisites gate resale/processing?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | gates reported by every live outlet through `livestockSaleGate` |
-| Reachable | Pass | purchase writes a movement row that the gate reads |
-| Executed | Pass | `arrivalStandstill` evaluated in the gate before withdrawal/certificate |
-| Effective | Pass | standstill is state-derived from the purchase row |
-| Observable/recoverable | Pass | `STANDSTILL_BLOCK` returns `daysRemaining` and an enabling tool |
-| Settled/durable | Pass | earliest purchase row is retained under the cap |
-| Repeatable | Pass | clears after six days |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** every sale/processing tool forwards to the gate (`cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock action=auction|processor_delivery|sell`, `sell_product`).
-- **Registration/availability:** `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` is the single authority.
-- **Handler:** gate is called from `sellLivestock`, `liveHeadSaleGateBlock`, `send_to_processing` (`markets.ts:1419`), auction/processor depth, and animal-care cull.
-- **Engine mutation:** none on rejection; gate returns the input state (evasion fine excepted and posted once).
-- **Scheduler/Night caller:** the arrival clock is the calendar ordinal (`yearIndex*365+day`).
-- **Persisted state/invariants:** `herd.movements`, `herd.purchaseOnFile`, `herd.quarantineUntilDay`, treatment records; `appendHerdMovement` keeps the earliest purchase row when trimming to `HERD_MOVEMENT_CAP` 256.
-- **Observation/alert:** `src/farmbench/engine/observe-alerts.ts` surfaces arrival standstill; enabling tool is `manage_livestock action:standstill_status`.
-- **Ledger/NAV:** no ledger write on rejection.
-- **Source symbols:** `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `#ARRIVAL_STANDSTILL_DAYS` (6); `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (arrival at `:450`); `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`.
-- **Evidence class:** source-verified.
+| Gate | Outlet | Engine | Persisted | Observation / code | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Purchase movement | `buy_livestock` | `appendHerdMovement({kind:'purchase'})` with premises and counterparty | `herd.movements` | - | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified |
+| Arrival standstill | every live outlet via the shared gate | `arrivalStandstill(herd, clockOrdinal)`; `ARRIVAL_STANDSTILL_DAYS` = 6; `STANDSTILL_BLOCK` with `daysRemaining` | purchase movements | `enablingTool: manage_livestock action:standstill_status` | `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `#ARRIVAL_STANDSTILL_DAYS`, `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Quarantine | same | `QUARANTINE_BLOCK` while `quarantineUntilDay` is active | herd quarantine | same | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Withdrawal | same | `WITHDRAWAL_BLOCKED` / `WITHDRAWAL_ACTIVE` / `COHORT_MIXED_WITHDRAWAL` via `saleGateForHerd` | treatments | same | `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`, `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` | source-verified |
+| Certificate | same | `CERTIFICATE_REQUIRED` when movements exist without a certificate; `TRACEABILITY_INCOMPLETE` for lots | `movements[].certificateId` | `enablingTool: manage_livestock action:movement` | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (`certificateForHerd`) | source-verified |
+| All outlets | live sale, auction, processor, product lot, carcass | the gate is called by `liveHeadSaleGateBlock` and the product-lot paths | - | identical codes | `src/farmbench/tools/livestock/registry-livestock.ts#liveHeadSaleGateBlock` | source-verified |
 
 ## Assessment
 
-Fully functional. The gate checks clinical sickness, arrival standstill, disease quarantine, bought-in quarantine, material-vector exposure, HPAI standstill/control zone, withdrawal, deadstock and certificate in a deliberate order. Rejections are non-destructive and name recovery tools.
+The six-day standstill exists and is enforced by the one shared gate that every outlet calls, together with quarantine, withdrawal, certificate and deadstock checks. Rejections are specific and non-destructive (they return before cash or inventory moves). No finding at this stage.

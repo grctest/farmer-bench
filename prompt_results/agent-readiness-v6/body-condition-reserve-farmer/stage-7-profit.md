@@ -1,43 +1,24 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Compare watched, neglected, frozen and under-fed herds through survival,
-production, cull/sale condition, inventory, cash and NAV.
+Compare watched, neglected, frozen, and under-fed herds through survival, production, cull/sale condition, inventory, cash, and NAV.
+
+Verdict: **Not established** (source-verified economics only; no run).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Status, reserves, forage, sale tools |
-| Reachable | Pass (source) | Cash/inventory for top-ups |
-| Executed | Pass (source) | Survival/production and cull/sale valuation traced |
-| Effective | **Pass (source)** | Body condition reaches cull value (corrected in enhancement pass) |
-| Observable/recoverable | Pass (source) | Status and alerts |
-| Settled/durable | Pass (source) | NAV includes live head; dead head removed |
-| Repeatable/economical | **Not established** | No 365-day run |
+| Gate | Evidence | Class |
+|---|---|---|
+| Survival | Mortality from sufficiency, condition and health (`src/farmbench/engine/livestock-reserves.ts:196-270`; `src/farmbench/engine/livestock-tick-helpers.ts:363-470`). |
+| Production | Health and condition feed lactation/egg/gain factors in the livestock tick; a shortfall reduces them. |
+| Cull value | `cullValueCents` applies `0.6 + ((condition-1)/4)*0.4`, and `cull_livestock` passes the herd condition (`src/farmbench/engine/livestock-breeding.ts:90-110`; `src/farmbench/tools/registry/animal-care.ts:1040-1080`). BC-03 from the prior audit is **not reproduced** - the factor is live. |
+| Inventory/cash | Feed purchases are real ledger debits; reserves are inventory value. |
+| NAV | Herd value plus inventory plus structures (`src/farmbench/engine/scoring.ts:805-856`). |
+| Terminal 365-day state | No run executed. |
 
-## Trace
+## Sketch (source-derived, not a run)
 
-- **Money path.** Feed/water purchases debit inventory/credit cash; mortality
-  removes head value; sale settles revenue.
-- **Condition → value.** `cullValueCents` (`livestock-breeding.ts:90`) applies a
-  `conditionFactor` (108). Its same-file wrapper `defaultCullPriceCentsPerHead`
-  (`:148`, calling at `:166`) IS live: `sellLivestock` prices through
-  `liveSaleListedPriceCentsPerHead` (`registry-livestock.ts:2484-2532`) at
-  `:2694`, passing `herd.conditionScore`; the economic-cull handler does the same
-  (`animal-care.ts:1078-1086`); calf/processing quotes also pass condition
-  (`livestock-processing.ts:1080`, `quotes.ts:440,571`, `observe-views.ts:1047`).
-  Corrected: the earlier "wrapper has no external callers" claim is false on
-  current source.
-- **NAV.** `scoreFarmRun` values live herds at book `herd.valueCents`
-  (`zone-observability.ts:306-321`), so condition adjusts realized sale value,
-  not the NAV book figure - a valuation-policy gap, not the original BC-03.
-- **Source symbols.** `cullValueCents` (`livestock-breeding.ts:90`),
-  `defaultCullPriceCentsPerHead` (`:148`), `liveSaleListedPriceCentsPerHead`
-  (`registry-livestock.ts:2484`), `scoreFarmRun` (`scoring.ts`).
-- **Evidence class.** source-verified.
+A watched herd that keeps reserves at one day avoids the largest mortality terms (water shortfall 0.035 x head/day); the cost is feed bought earlier. A neglected herd pays with head loss and lower cull value, but its feed bill is smaller. Which wins depends on the seeded weather and reserve prices, so no conclusion is drawn without a run.
 
-## Result
+## What a run would need
 
-**Technical:** survival and production respond to reserves, and cull/sale value
-responds to body condition. **Economic:** not established. Whether watching beats
-neglect cannot be measured without a fixed-seed 365-day run.
+Seed 1, current ruleset, "standard diversified farm", 365 days, four herds matched by species: (a) watched with pre-freeze top-ups, (b) neglected, (c) frozen water without a heater, (d) under-fed. Metrics: head surviving, production kg/eggs/milk, condition at cull, feed and heater cash, inventory, NAV, and mortality movements.

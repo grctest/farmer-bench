@@ -1,40 +1,29 @@
-# Equipment operator (role `operator`) — entity readiness audit
+# Equipment operator (`operator`) readiness audit
 
-- **Entity:** one hired "Equipment operator", role string `operator` (default hireable role).
-- **Evidence setup:** seed 42, current ruleset, opening scenario `standard`, horizon 365 days.
-- **Overall verdict:** **Partially functional -> Partially functional (re-confirmed in the enhancement pass).**
-- **Enhancement pass:** 3 confirmed, 1 corrected (OPE-03 gap closed), 0 invalidated, 0 new. No
-  runtime probe was authorized; every disposition is source-verified.
-- **Technical support:** the operator is the default hire, is created as a real `WorkerState`, is
-  validated against its catalog band, is gated by `operatorQualifiedForOperation` (specialty,
-  skill floors, spray certs, CDL/exemption, spend authority), accrues fatigue, is capped at
-  `shiftHours × 1.5`, and settles wages once with 1.5× overtime. Cold-start/calibration gates live
-  in `scheduler/machine-capability.ts` and were only partially traced.
-- **Economic result:** wages and overtime are real cash costs against the `machinery` band
-  (1800–3200¢/h); the prompt's "1500–3200¢" validation range is a stale generalization (the band
-  is enforced per role). Operator profitability is not inferred from one seed.
+Entity: one hired equipment operator - the default hireable role - with the `machinery` wage band, skill/shift/no-show bounds, spray/haul/specialty gates, fatigue and overtime.
 
-## Files
+**Overall verdict: Partially functional** (technical support), economic result **not demonstrated**.
 
-| File | Covers |
-|---|---|
-| `stage-01-04-identity-assignment-skills-scheduling.md` | stages 1–4 |
-| `stage-05-08-authority-payroll-safety-performance.md` | stages 5–8 |
-| `stage-09-12-duties-failure-observation-economics.md` | stages 9–12 |
-| `findings-and-fixes.md` | ranked findings OPE-01.. |
-| `verification.md` | verified / not verified, rg patterns, evidence classes |
+- Technical support: **Partially functional.** The operator is the default role (`stringArg(input,'role') || 'operator'`), wage resolution maps `operator` to the `machinery` band and validates it, skill/shift/reliability/no-show bounds are enforced by the handler, spray requires the cert pair, haul requires `HAUL_MIN_SKILL` plus CDL or the 150-mile exemption, specialty floors and the `shiftHours × 1.5` overtime band bind, and wages settle once. One Medium defect was found: `set_worker_schedule` silently resets `timeOffDays` to 0 when the argument is omitted, cancelling booked rest, while its description mentions only `escalationContact`.
+- Economic result: **Not demonstrated.** Wages, overtime, penalties, comp and no-show losses are real cash paths at the `machinery` band; the value of work completed was not measured in a fixed-seed run.
 
-## Verdict summary
+Fixed evidence setup: seed **42**, current ruleset, default opening scenario (`buildOpeningState`, `src/farmbench/engine/scenario.ts`), horizon **365 days**. Runtime behaviour is **not re-probed**; every claim is source-verified unless labelled otherwise.
 
-| Aspect | Result |
-|---|---|
-| Default hireable role = `operator` | Pass (`registry/labor.ts:340`) |
-| Wage band `machinery` 1800–3200 vs role `operator` | Mismatch, resolved by `ROLE_WAGE_BAND` (OPE-01) |
-| Skill 0.3–2.0 (default 1), shift ≤12 (default 8), morale 75, fatigue 0, reliability 0.6–0.98, no-show 0–0.4 | Pass |
-| Spray certs (sprayer_applicator + wps_handler) | Pass at scheduler |
-| Haul skill 0.5 + CDL/exemption | Pass |
-| `machine_operator` specialty minSkill 0.6 | Pass |
-| `OPERATOR_EXHAUSTED` at fatigue ≥90 | Pass |
-| shiftHours × 1.5 cap / 1.5× overtime | Pass; per-tick 2 h charge is coarse (OPE-02) |
-| Cold start / calibration | Cold start enforced pre-bind; calibration advisory only (OPE-03) |
-| Runtime 365-day run | **Not re-probed** |
+Stage documents:
+
+- [stage-01-identity-hire.md](stage-01-identity-hire.md)
+- [stage-02-assignment-working-conditions.md](stage-02-assignment-working-conditions.md)
+- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
+- [stage-04-scheduling-capacity-fatigue.md](stage-04-scheduling-capacity-fatigue.md)
+- [stage-05-assignment-review-authority.md](stage-05-assignment-review-authority.md)
+- [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md)
+- [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md)
+- [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md)
+- [stage-09-duties-system-interactions.md](stage-09-duties-system-interactions.md)
+- [stage-10-failure-modes.md](stage-10-failure-modes.md)
+- [stage-11-observation-status.md](stage-11-observation-status.md)
+- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
+
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+Finding counts: **0 Critical · 0 High · 1 Medium · 5 Low** (OPE-01..OPE-06).

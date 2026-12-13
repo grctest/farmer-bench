@@ -1,32 +1,27 @@
-# Stage 5 — Booking, lead time and capacity
+# Stage 5 - Booking, lead time and capacity
 
-**Gate verdict: Partially functional** (INS-4 duplicate re-report).
+Verdict: **Functional.** Enrollment and claims are idempotent by persisted ids and no fake capacity limit exists.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Enrollment idempotent | Pass | Duplicate `policyId` → `ALREADY_FILED` (`tools/registry/insurance.ts:282-292`). |
-| Policy active before loss claimable | Pass | Cancelled / lapsed checks (`insurance.ts:376-401`); coverage-day check (`insurance-engine.ts:824-826`). |
-| 7-day hold counted in integer days through `runTick` | Pass | Day arithmetic on integer `reportedDay` (`insurance-engine.ts:841`); clock day compare (`887-892`). |
-| No invented capacity limit | Pass | No capacity cap in policy or claim tools. |
-| Duplicate notice cannot double-file | Pass (same day) | Notice id embeds reported day (`insurance.ts:490-506`). |
-| Duplicate report across days | Fail | A later report overwrites claim clock and extends the hold, appending another notice (`insurance.ts:542-568`; `insurance-engine.ts:835-844`). |
-| Duplicate appeal cannot double-pay | Pass | `insuranceAppealAlreadyGranted` (`insurance.ts:799-810`; `insurance-engine.ts:741-750`). |
-| Non-crop duplicate claim | Pass | `settledKey` guard (`insurance.ts:1243-1260`). |
+| Enrollment rejects an existing policy id | `registry/insurance.ts:350-363` (`ALREADY_FILED`) | source-verified |
+| Renewal rejects an already-active year | `registry/insurance.ts:267-279` (`PRECONDITION_FAILED`) | source-verified |
+| A second crop-loss report in the same year is refused | `registry/insurance.ts:488-499` (`ALREADY_FILED`); notice-id duplicate check `:588-604` | source-verified |
+| A policy must be active before claiming | `registry/insurance.ts:462-487` (cancelled/lapsed refusals); `cropPolicyCoversDay` | source-verified |
+| Adjuster hold is integer days through ticks | `reportedDay + CROP_ADJUSTER_HOLD_DAYS`; `cropClaimReadiness` compares `clock.day` | source-verified |
+| Prevented planting caps acres by filed report and policy, cumulatively | `registry/insurance.ts:786-891` | source-verified |
+| Prevented-planting duplicates cannot pay twice | `insurance-engine.ts#preventedPlantingPaidKey`, `#settleDuePreventedPlanting:694-825` | source-verified |
+| Non-crop claim deduped by policy/reference/year | `registry/insurance.ts:1551-1568`; `nonCropSettledClaimKey` | source-verified |
+| No capacity limit invented | tools have no capacity/availability predicate beyond phase | source-verified |
+| Appeal cannot double-pay | `insuranceAppealAlreadyGranted` (`insurance-engine.ts:1018-1027`); used at `registry/insurance.ts:1000-1012` | source-verified |
 
 ## Trace
 
-- **Tool / schema:** `enroll_insurance`, `report_crop_loss`, `appeal_insurance_denial`.
-- **Handler:** inline closures.
-- **Engine mutation:** policy list replace (`insurance.ts:542`).
-- **Scheduler / Night:** hold is read at settlement.
-- **Persisted state / invariants:** claim clock (`invariants-insurance.ts:68-101`).
-- **Observation / alert:** hold flags.
-- **Ledger / NAV:** no ledger change on re-report.
-- **Source symbols:** `reportCropLossNotice`, `insuranceAppealAlreadyGranted`.
-- **Evidence class:** source-verified; runtime not re-probed.
+Enroll -> policy id unique -> premium billed on the policy's premiumDueDay -> report -> hold -> settlement -> appeal once.
 
 ## Notes
 
-There is no per-year claim idempotency across different report days. See INS-4.
+- The 65/75/80/85 coverage ladder is validated at enrollment (`registry/insurance.ts:308-317`).
+- Lead time is not a capacity issue here; the hold is the only wait.

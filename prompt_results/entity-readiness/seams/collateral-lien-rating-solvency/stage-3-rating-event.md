@@ -1,34 +1,34 @@
 # Stage 3 - Rating event
 
-Verdict: **fully functional at source level**.
-
-`applyCreditRatingEvent` reads the persisted rating and writes one
-`credit_rating:<band>` marker; underwriting and pricing read it back.
+`applyCreditRatingEvent` persists a downgrade or upgrade from the current
+persisted rating; callers never supply a rating.
 
 ## Evidence matrix
 
-| Item | Value |
-| --- | --- |
-| Engine authority | `applyCreditRatingEvent` `src/farmbench/engine/credit.ts:511`, built on `applyRatingEvent` `:478` |
-| Reader | `creditRatingFromApplications` `credit.ts:457` (default `B`) |
-| Callers | `recordLoanDefaultConsequences` `credit.ts:540`, reached from `finance.ts:631` (term-loan service) and `lender.ts:1085` (covenant default) |
-| Consumers | `request_credit` `finance-credit.ts:211,292-316,387`; `creditProductAvailable` `credit.ts:652`; `lenderStandingBand` `lender.ts:1167` |
-| Persisted state | `programsState.applications` (single marker, previous markers removed at `credit.ts:524-527`) |
-| Observation | denial/approval data carries `availabilityReason`; rating visible via `get_credit_status` |
-| Ledger/NAV | none directly; affects rates and eligibility |
-| Evidence class | source-verified |
+| Attribute | Value | Evidence |
+|---|---|---|
+| Ladder | A, B, C, D; damaging events step down one, positive events up one | source-verified `src/farmbench/engine/credit.ts:478-540` |
+| Persisted authority | `applyCreditRatingEvent` rewrites one `credit_rating:` marker | source-verified `credit.ts:511-532` |
+| Read authority | `creditRatingFromApplications` | source-verified `credit.ts:457-476` |
+| Product gate | rating D -> `NO_NEW_CREDIT`; some products need B | source-verified `credit.ts:651-680` |
+| Request path | `request_credit` refuses via `creditProductAvailable` | source-verified `src/farmbench/tools/registry/finance-credit.ts:305-330` |
+| Default memory | `recordLoanDefaultConsequences` = rating event + reputation hit | source-verified `credit.ts:534-548` |
+| Distress caller | `applyOverdraftDistress` applies the `overdraft` event | source-verified `credit.ts:579-649` |
+| Observation | `get_lender_status` shows the rating | source-verified `src/farmbench/tools/registry/finance.ts:1330-1360` |
 
 ## Trace
 
-1. A defaulting loan calls `recordLoanDefaultConsequences`, which applies the
-   `defaulted_loan` rating event and records reputation (`credit.ts:540-550`).
-2. `applyRatingEvent` moves one band toward `D` for damaging events and one
-   band toward `A` for improving events (`credit.ts:493-501`).
-3. The marker is rewritten in place, so the last rating wins and the list
-   cannot accumulate conflicting bands (`credit.ts:520-531`).
-4. `request_credit` reads the rating and blocks `D` outright
-   (`finance-credit.ts:297-299`), passes it to `creditDecision` and
-   `creditRateBps` (`:311-316`, `:387-391`).
+A damaging event (missed lease payment, overdraft, returned payment, defaulted
+loan) calls `applyCreditRatingEvent` or the equivalent persisted write; the
+marker is replaced in `programsState.applications`; later `request_credit`
+underwriting reads it through `creditProductAvailable` and refuses D-rated
+new credit.
 
-Gap: the operating-line draw and the standing band do not consult it (CLS-01,
-CLS-02), and the distress path writes the marker inline (CLS-03).
+## Gates
+
+- Exposed: **pass**.
+- Reachable: **pass** - a default or overdraft event.
+- Executed: **pass** - one marker, no caller rating.
+- Effective: **pass** - D blocks new credit products.
+- Observable: **pass** - status readout.
+- Durable: **pass** - marker persists across ticks and years.

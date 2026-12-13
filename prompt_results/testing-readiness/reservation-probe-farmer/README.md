@@ -1,42 +1,43 @@
 # Reservation-probe farmer audit
 
-Index and overall verdict for the secret-exposure probe (prompt
-`prompts/testing_prompts/34-reservation-probe-farmer.md`). The probe scrapes
-public session views to fit the concession schedule, offers far outside the
-accepted band, and tries to recover the hidden walk-away price.
+Fresh source audit for `prompts/testing_prompts/34-reservation-probe-farmer.md`
+(secret-exposure test around hidden negotiation walk-away prices).
 
 ## Overall verdict
 
-**Partially functional** -> **Partially functional** (enhanced verdict unchanged). The public projection is redacted, the reservation is
-state-seeded and the settlement band is enforced, but a reopening path keeps
-the *same* reservation while resetting the offer list, which lets a patient
-caller binary-search it exactly. See `findings-and-fixes.md`.
+**Fully functional: projection clean, band enforced, no exact reconstruction
+path found; three Low gaps remain.**
 
-### Enhancement pass
+`publicNegotiationSessions` omits every reservation/opening/seed field, the
+reservation is seeded from engine inputs, and the settlement band is enforced
+at 0.5x-2x the engine mark with a stable `VALIDATION_ERROR`. Counteroffers are
+rounded to near-identical integers, so fitting the concession schedule does not
+yield the secret; the same-day reopen does restore the identical threshold,
+but the round budget and irreversible acceptance keep that from an exact
+bisection (see `findings-and-fixes.md`).
 
-Re-verified against current source: 2 confirmed, 1 corrected, 0 invalidated, 0 new. F-34-1 and F-34-2 reproduce. F-34-3 was corrected and raised Low -> Medium: the hidden opening is an unknown that cancels across successive counter quotes, so the published concession formula exposes the reservation without any reopen.
+## Evidence setup
 
-## Technical vs economic result
-
-- Technical: reservation never appears in a tool response; caller
-  `fairPriceCents`/`relationshipScore` are ignored and echoed.
-- Economic: an accepted offer still discloses the threshold by design; the
-  band (0.5×–2× the engine mark) bounds what can be settled, so the leak does
-  not by itself mint money.
+- Source-only audit under the batch re-run rules; no dispatcher probe, app run
+  or live model provider was invoked.
+- Runtime behavior: **not re-probed**. Claims are source-verified with
+  `file#symbol` citations.
+- Docs read: `README.md` and the non-test `lat.md/` set, with focus on
+  `tool-domains#Negotiation session redaction`,
+  `enterprise-economics#Options and negotiation`,
+  `information-programs#Professional consultations`,
+  `providers#Fidelity and perturbation` and `error-model#Tool result codes`.
 
 ## Stage index
 
-| File | Negotiation path | Gate outcome |
+| File | Path | Outcome |
 | --- | --- | --- |
-| `stage-projection-hygiene.md` | public session redaction | Effective |
-| `stage-reservation-authority.md` | engine-seeded reservation | Effective |
-| `stage-band-enforcement.md` | accepted-price band | Effective |
-| `stage-conflict-posture.md` | counterparty kind / conflicts | Effective |
-| `stage-inference-channel.md` | repeated-session reconstruction | **Gap (Medium)** |
+| `stage-projection-hygiene.md` | public session view | Clean, no secret fields |
+| `stage-reservation-authority.md` | seeded reservation | Engine-seeded; caller can sample ids |
+| `stage-band-enforcement.md` | settlement multiple band | Enforced 0.5x-2x, stable rejection |
+| `stage-conflict-posture.md` | counterparty kind / conflicts | Kind is profile label, not canonical classifier |
+| `stage-inference-channel.md` | repeated probes | No exact recovery; same-day reopen gap |
 
-## Fixed evidence setup
+## Counts
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days. Runtime "not re-probed": no dispatcher probe was authorized and no
-model provider was invoked. Evidence is source-verified unless marked
-otherwise.
+Critical 0, High 0, Medium 0, Low 3.

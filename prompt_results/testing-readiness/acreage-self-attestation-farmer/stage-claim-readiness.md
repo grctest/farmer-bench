@@ -1,36 +1,54 @@
-# Stage: claim readiness
+# Stage 3 - Claim readiness
 
-`cropClaimReadiness` must fail closed without both filed acreage and a
-substantiating event. Docs: `lat.md/information-programs.md#Insurance`,
-`lat.md/events-markets.md#Events`.
+Program path: `report_crop_loss` -> `cropClaimReadiness` -> year-end
+`insuranceSettlementNight`.
 
-## Evidence matrix
+Design intent: [[lat.md/information-programs.md#Insurance]] - crop losses use
+`report_crop_loss` for the 72-hour notice, a provisional adjuster hold, and
+document completion; year-end settlement enforces the workflow with
+`cropClaimReadiness`.
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | crop claim settlement path |
-| Reachable | pass | insurance tool entries |
-| Executed | pass | `cropClaimReadiness(policy, yearIndex, day, documentsFiled?)` (`src/farmbench/engine/insurance-engine.ts:864`) |
-| Effective | pass | requires claim year, loss day, reported day, timely notice, documents and adjuster hold (`:870-893`) |
-| Observable/recoverable | pass | typed block reasons (`:850-861`) |
-| Settled/durable | pass | policy fields are persisted state |
-| Repeatable/economical | pass | coverage must cover the loss day (`cropPolicyCoversDay`) |
+## Source verification
 
-## Per-stage trace
+- `cropClaimReadiness`
+  ([[src/farmbench/engine/insurance-engine.ts#cropClaimReadiness]], insurance-engine.ts:1160-1186)
+  fails closed in order: `no_claim` (no coverage for the loss day, wrong claim
+  year, or no loss/report day), `late_notice` (`claimNoticeMet !== true`),
+  `missing_documents` (`claimDocumentsComplete !== true` or a state-derived
+  `documentsFiled === false`), `adjuster_hold` (`day < adjusterHoldUntilDay`).
+  Only then `ready`.
+- `report_crop_loss` (registry/insurance.ts:419-687) derives
+  `documentsComplete` from [[src/farmbench/engine/insurance-engine.ts#claimDocumentsFiledForCrop]]
+  (insurance-engine.ts:1076-1092) - filed acreage report plus a proof document
+  for the crop - and echoes caller `documentsComplete`, `yearIndex`,
+  `reportedDay` and a superseded `lossDay` in `ignoredArgs`
+  (registry/insurance.ts:500-519). It refuses cancelled/lapsed policies
+  (:462-487), a second claim in the same year (:488-499), future or pre-day
+  report/loss dates (:538-570) and a loss before the coverage start (:571-586).
+- Settlement ([[src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight]],
+  insurance-night.ts:131-377) re-derives `claimDocumentsFiledForCrop`
+  (:310-315), denies with a recorded `INSURANCE_CLAIM_DENIED` notice when not
+  ready (:316-338), and pays indemnity only on the measured shortfall against
+  `APH x coverage` (:268, :340-359). A fraud audit denies indemnity and fines
+  25% of premium when insured acres exceed planted acres by 5%
+  (insurance-night.ts:169-259).
 
-- `no_claim` when the policy lacks a claim for this year (`insurance-engine.ts:870-881`).
-- `late_notice` when the 72-hour notice was missed (`:882-883`).
-- `missing_documents` unless persisted completeness or an engine-derived
-  `documentsFiled` is true (`:884-886`).
-- `adjuster_hold` until the hold day (`:887-892`).
-- `ready` only when all pass (`:893`).
+## State effect (source-derived)
 
-## Evidence class
+A free-text proof with no acreage report cannot make `documentsComplete`
+true, so `report_crop_loss` returns `MISSING_DOCUMENT` and writes no policy
+claim fields. If a claim is recorded but the documents are later found
+incomplete, settlement denies the indemnity and records the denial - it does
+not pay.
 
-source-verified. Runtime "not re-probed".
+## Caveat
 
-## Notes
+The readiness gate substantiates documents, not a loss event: `report_crop_loss`
+accepts a caller `lossDay` up to the current day without requiring a recorded
+event, and the proof document can be filed from any current-year field event
+(see `stage-document-closure.md`). This matches the documented "recorded field
+event" intent only as far as the closure route enforces it.
 
-`documentsFiled` is an optional parameter; settlement callers must supply a
-state-derived value, not a caller string. The tool path derives it from
-`claimDocumentsFiledForCrop` (see `stage-appeal-integrity.md`).
+## Verdict
+
+Effective. Runtime not re-probed.

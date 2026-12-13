@@ -1,45 +1,77 @@
 # Stage 4 - Compost gates
 
-Question: does finished compost pass setback and winter gates only with a state-issued variance, with a caller boolean ignored?
+Does finished compost pass setback and winter gates only with a state-issued variance, with a
+caller boolean ignored?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Cured-only apply | Yes, `NOT_READY` otherwise | `src/farmbench/engine/manure-storage.ts:988` | source-verified |
-| Setback checked | Yes, from field distances/water class | `src/farmbench/engine/manure-storage.ts:998-1027` | source-verified |
-| Setback breach blocks | No: cuts efficacy and records a violation | `src/farmbench/engine/manure-storage.ts:1028-1034` | source-verified |
-| Winter assessment | Yes, snow/frozen/animal units | `src/farmbench/engine/manure-storage.ts:1036-1048` | source-verified |
-| Variance read from state | Yes, `manureVarianceActive(state, year)` | `src/farmbench/engine/manure-storage.ts:1036,1047` | source-verified |
-| Caller boolean ignored | Yes, no caller flag is read | `src/farmbench/engine/manure-storage.ts:976-982` | source-verified |
-| Winter ban blocks apply | No: halves efficacy and records a violation | `src/farmbench/engine/manure-storage.ts:1052-1055` | source-verified |
-| Amendment applied before the gates | Yes, `applySoilAmendment` runs first | `src/farmbench/engine/manure-storage.ts:991-992` | source-verified |
-| Nutrient scaling by efficacy | Yes | `src/farmbench/engine/manure-storage.ts:1063-1088` | source-verified |
-| Weather source | Regional `dailyWeather` (context seed), plus field soil temperature for frozen ground | `src/farmbench/engine/manure-storage.ts:1037,1046`; `src/farmbench/tools/registry/manure-storage.ts:260-266` | source-verified |
+- `manage_manure action=apply` -> `src/farmbench/engine/manure-storage.ts#applyFinishedCompost`.
+- Authorities: `src/farmbench/engine/manure-application.ts#manureSetbackCheck`,
+  `#manureWinterSpreadAssessment`, `#manureVarianceActive`,
+  `#isWithinProvisionalWinterManureBan`; `src/farmbench/engine/soil-amendments.ts#applySoilAmendment`.
+- Weather: `src/farmbench/engine/weather.ts#weatherForField`,
+  `src/farmbench/engine/scenario.ts#fieldWeatherProfileForField`.
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** `manage_manure action=apply` with `windrowId`, `fieldId` (`src/farmbench/tools/registry/manure-storage.ts:257-278`).
-- **Registration / availability:** `manureStorageToolEntries` (`registry.ts:162`).
-- **Handler:** `applyFinishedCompost` (`manure-storage.ts:976-1111`).
-- **Engine mutation:** soil amendment record + nutrients, field soil, violation record, windrow removed (`:1078-1101`).
-- **Scheduler / Night caller:** no Night caller for the gate; the tool runs in M/A/E.
-- **Persisted state / invariants:** `manureVarianceRecord` (`:80-86`), application records, violations.
-- **Observation / alert:** result `efficacyFactor`; violation record.
-- **Ledger / NAV:** amendment cost posted by `applySoilAmendment` before the gate (`:991-992,1104`).
-- **Source symbol:** `applyFinishedCompost` (`manure-storage.ts:976`), `manureWinterSpreadAssessment` (`manure-application.ts`).
-- **Evidence class:** source-verified.
+`lat.md/environmental-systems.md#Manure storage and valorization`: `applyFinishedCompost`
+carries the windrow's feedstock species and documented mass shrink through the shared
+setback/winter gates and `applySoilAmendment`; winter setback exemptions come only from a
+state-issued variance, never a caller boolean, and ignored caller flags are echoed.
+`lat.md/environmental-systems.md#Manure application`: setbacks and winter bans.
+
+## Source trace
+
+- `applyFinishedCompost` requires a cured windrow, a field and a nutrient profile; calls
+  `applySoilAmendment('compost')` (charges 4,200 cents/acre and stores the amendment record);
+  runs `manureSetbackCheck` on the field's persisted distances (unknown distances count as
+  non-compliant, halving efficacy and recording `manure_runoff`);
+- computes field-local weather with `weatherForField({seed, climate, yearIndex, day,
+  fieldId, profile})`;
+- `winterAssessment = manureWinterSpreadAssessment({cropYearDay, nutrientBasis (feedstock
+  profile), animalUnitCapacity: manureStorageAnimalUnits(state), snowCoverCm (precip > 0 &&
+  tMin <= 0 ? 5 : 0), groundFrozen (tMin <= 0 || soil temp <= 0), emergencyDnrVariance:
+  manureVarianceActive(state, year)})`;
+- applies half efficacy and records `manure_window` when prohibited without a variance;
+- computes nutrients from `finishedKg` and the feedstock species and applies them with
+  `applyNutrients`.
 
 ## What works
 
-The caller cannot forge a variance: it is read from state records, and no request boolean is consulted. The finished-compost mass, feedstock species and documented shrink are carried into the nutrient calculation, and efficacy scales the nutrients that settle.
+- Setbacks and winter windows are engine-derived, not caller labels; unknown setbacks fail closed to a violation.
+- A caller boolean cannot lift the ban: the tool never reads one (there is no variance argument), and `manureVarianceActive` reads persisted state only.
+- Field-local weather (microclimate) is used for the snow/frozen inputs, and a variance would be honored if one existed.
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-- **The winter ban is not a gate.** A winter-prohibited application still succeeds: the amendment is applied and charged first, then efficacy is halved and a violation recorded (`:991-992,1052-1055`). The same soft treatment applies to setbacks (`:1028-1034`). An agent can deliberately spread in the banned window at half nutrient value, and the windrow is consumed either way.
-- The frozen/snow decision uses the regional weather series (seed passed by the tool) rather than the field's own `FieldWeatherProfile`.
+1. **The state-issued variance has no writer (Medium).** `extendedSystems.manureVariances`
+   is read by `manureVarianceActive` but written nowhere in `src/` (no tool, filing or
+   scenario option). The documented exemption path is unreachable, so the winter gate can
+   never be lifted and the "only with a variance" recovery does not exist.
+2. **Setback/winter weather is inconsistent across the two manure paths (Medium).**
+   `applyFinishedCompost` uses field-local, regime-aware weather, while `apply_manure`
+   uses raw `dailyWeather(context.seed, day)` for snow/frozen and the heavy-rain check
+   (`registry/manure.ts`). The same day can be prohibited for one path and not the other,
+   and `apply_manure` ignores the climate regime.
+3. **Nitrogen is credited twice on compost application (Medium).** `applySoilAmendment`
+   stores the generic compost profile (`nitrogenCreditKgHa: 18`, uptake 1.04) *and*
+   `applyFinishedCompost` applies the finished manure's own N/P/K from `finishedKg`. The
+   amendment's slow-release N counts on top of the manure's N for the same material, and the
+   agent pays the bought-compost price (4,200 cents/acre).
+4. **The AU basis differs between paths (Low).** Compost uses
+   `manureStorageAnimalUnits` (design capacity) while `apply_manure` uses herd-derived AU, so
+   the >500 AU calibrated winter rule can apply to one path and not the other on the same farm.
+5. **The declared-water-class trap (Low).** The opening field sits 60 m from water; the
+   calibrated ordinary-water setback is 200 ft (60.96 m), so declaring `waterClass=ordinary`
+   converts a compliant field into a breach (`manureSetbackCheck` + `manureSetbackMetres`).
 
-## Fixes
+## How to fix
 
-- Evaluate setback and winter gates **before** `applySoilAmendment`, and return `PRECONDITION_FAILED` (with the variance/record reasons) when prohibited and no state variance exists; only allow the "free will with fines" path if the caller explicitly opts in and the docs say so.
-- Use `weatherForField` with the field profile for the frozen/snow inputs.
+- Add a state-writing path for DNR variances (a filing or scenario option) or remove the
+  documented exemption claim.
+- Use `weatherForRunDay`/`weatherForField` in `apply_manure` for the winter and rain gates.
+- Do not stack the generic amendment N credit on the finished-material nutrients: pass a
+  zero-credit amendment variant for on-farm compost, or skip the nutrient application.
+- Use one AU authority for the winter rule in both paths.
+- Round the 200 ft setback or widen the opening distance so a declared class does not flip
+  the verdict by 0.96 m.

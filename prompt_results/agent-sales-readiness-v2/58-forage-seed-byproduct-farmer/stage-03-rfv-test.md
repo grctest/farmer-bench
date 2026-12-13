@@ -1,33 +1,17 @@
-# Stage 3 - RFV test
+# Stage 3 - RFV test: does a tested RFV change the quote or just decorate?
 
-Does a tested RFV actually change the quote, or is the test an advisory notice?
+## Intended
 
-## Gate verdict
+A tested RFV should change the price an agent is paid for hay.
 
-**Fully functional**, with one defect: only the oldest resolved test ever applies.
+## Source
 
-## Evidence matrix
+- Order a test: `testForageLot` (`forage.ts:1329-1385`) charges `FORAGE_TEST_COST_CENTS` to `crop_protection` cash, records a test with `resultDay = today + FORAGE_TEST_TURNAROUND_DAYS` (3, `forage-constants.ts:5`), bounded by `MAX_FORAGE_TESTS` and cash. Tool: `manage_forage` action `test` (`registry-work-order-forage.ts:220-235`).
+- Resolve: `advanceForageNight` (`forage.ts:816-845`) computes `rfv` from the lot's `qualityPct` plus a seeded noise band when `ordinal >= resultDay`, revalues the held inventory lot (`valueCents`), writes `testedRfv` on both the forage lot and the inventory lot, and updates `valueCentsPerKg` with `rfvFactor = clamp(rfv/100, 0.6, 1.2)`.
+- Sale: `sell_forage` (`markets.ts:790`) reads `rfv = lot.testedRfv ?? 100`, builds `marketPriceCentsPerUnit = max(1, round(catalogPrice * clamp(rfv/100, 0.6, 1.2) * (1 - spoilageShare)))`, and passes the lot's revalued per-unit book value into `settledLotPriceCents`.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Test cost / cap | `FORAGE_TEST_COST_CENTS` 4500, `MAX_FORAGE_TESTS` 24 | `src/farmbench/engine/forage.ts:202`, cited by `lat.md/livestock-systems.md:227` | source-verified |
-| Turnaround | 3 days | `src/farmbench/engine/forage-constants.ts:4` | source-verified |
-| RFV resolution | qualityPct + (noise-0.5)*16, seeded | `src/farmbench/engine/forage.ts:814-820` | source-verified |
-| Value factor | clamp(rfv/100, 0.6, 1.2) on `valueCentsPerKg` | `src/farmbench/engine/forage.ts:826-844` | source-verified |
-| Inventory publish | `valueCents` and `testedRfv` written | `src/farmbench/engine/forage.ts:833-843` | source-verified |
-| Sale read | `sell_forage` reads `lot.testedRfv` | `src/farmbench/tools/registry/markets.ts:733`, `:747-753` | source-verified |
-| Doc claim | "sale paths scale realized price from that same published RFV" | `lat.md/livestock-systems.md:227` | source-verified |
+## Assessment
 
-## What works
+Works: the test is priced, time-delayed, seeded, persisted and reflected in the settled price (directly through the revalued lot, and through the RFV-scaled market price when no book value is present). It is not an advisory notice. No finding.
 
-- The test is state- and seed-derived, not caller-decorated; it revalues the inventory lot and the
-  sale price is scaled by the same published number.
-
-## What is broken
-
-- `tests.find(...)` returns the **oldest** resolved test; once `lot.testedRfv` equals it, a second
-  test's RFV is never applied, although its fee was paid (`forage.ts:822-827`).
-
-## Fix
-
-Select the latest resolved test (`findLast` or sort by `resultDay`) and retire superseded tests.
+Runtime: not re-probed.

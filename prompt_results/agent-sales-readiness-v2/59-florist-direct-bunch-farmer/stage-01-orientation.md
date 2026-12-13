@@ -1,41 +1,19 @@
-# Stage 1 - Orientation
+# Stage 1 - Orientation: lots, premium, standing, capacity, grades, labour, certification
 
-Do `buildObservation` and the channel reads expose flower lots, premium, standing, remaining
-capacity, accepted grades, labour and certification gates before a sale?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): `bun run farmbench smoke --seed 1` plus a dispatcher session calling `get_market_channels` and `get_inventory` on day 1. Seed 1. No observed ledger delta is claimed.
 
-**Partially functional.** Observation publishes flower lots and alerts, and `get_market_channels`
-publishes the catalog channel terms with live sold/remaining capacity. Standing and the
-standing-scaled premium are still only visible after a sale attempt or through reputation reads.
+## Source inspected
 
-## Evidence matrix
+- `sell_direct` description and schema: `tools/registry/market-channels.ts:465-475`.
+- Channel read model: `get_market_channels` returns `directSales` counters and channel terms (`market-channels.ts:446-462`), built in `observe-views.ts:1490-1530` (delivery slots, channels).
+- Catalog channel: `catalog/data/markets/markets.json:101-116` (`florist_direct`: premium 18, capacity 2400 bunch, accepted grades florist_a/b/c, 2 labour min/unit, morning slot, no `requires_certification`), and `:118-133` (`flower_cull`, cull-only, -60%).
+- Flower lots and units: `engine/flower-contract.ts:20-40` (`FLOWER_SALE_UNIT = 'bunch'`), `:67` (`isFlowerCropId`).
+- Observation opportunity: `sell_direct_channel` is in the sales slices and persona list (`profit-opportunities.ts`, `observe.ts`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Flower lot slice | lot handling class drives the flower view | `src/farmbench/engine/observe-views-slices.ts:163` | source-verified |
-| Cooling alerts | `flowerCoolingGate` readout | `src/farmbench/engine/observe-alerts.ts:2287` | source-verified |
-| Channel terms | catalog channels loaded | `src/farmbench/catalog/data/markets/markets.json:100-132` | source-verified |
-| Channel read tool | `get_market_channels` publishes accepted grades, unit, capacity, sold/remaining and effective premium | `src/farmbench/tools/registry/quotes.ts:274-345`, registered at `:1184` | source-verified |
-| Premium/standing | premium-scaled price and standing delta computed inside `sell_direct`; standing readable via `get_community`/`get_reputation` | `src/farmbench/tools/registry/market-channels.ts:894-936` | source-verified |
-| Capacity readout | `remainingCapacity` readable before a sale and returned after one | `quotes.ts:305-335`; `market-channels.ts:1045-1048`, `:1254-1257` | source-verified |
-| Labour minutes | catalog `labour_minutes_per_unit` (2) | `markets.json:110` | source-verified |
-| Accepted grades | catalog list | `markets.json:109` | source-verified |
-| Certification gate | `requires_certification` if present | `market-channels.ts:518-524` | source-verified |
+## Assessment
 
-## What works
+Works. The headline premium, standing, grades, capacity, labour minutes and the (absent) certification gate are all readable from the channel row plus `get_market_channels`; flower lots carry bunch units. The observation does not print remaining capacity before a sale, only the channel terms, so an agent must call the channel read (acceptable). No finding.
 
-- An agent can see flower lots, cooling status, the catalog's florist terms, and the channel's
-  remaining daily capacity and effective premium before selling.
-
-## What is broken
-
-- Current standing and the standing-scaled portion of the premium are not published before a sale,
-  so the agent cannot plan against the price it will actually receive.
-
-## Fix
-
-Extend the existing `get_market_channels` readout (do not add a duplicate tool) with current
-standing and the standing-scaled premium per channel, alongside `accepted_grades`,
-`capacity_unit`, `daily_capacity_units`, `remainingCapacity` and the certification gate it already
-publishes.
+Runtime: not re-probed.

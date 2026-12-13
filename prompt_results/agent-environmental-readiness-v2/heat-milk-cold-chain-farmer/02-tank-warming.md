@@ -1,18 +1,44 @@
-# Stage 2 — Tank warming
+# Stage 2 - Tank warming
 
 `dairyTankTick`, ambient heat wiring, and temperature rise across the day.
 
 ## What works
 
-- Ambient heat is wired: the Night tick calls `dairyTankTick` with `ambientC: runWx.tMaxC` ([[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]]), where `runWx` is the single regime-aware `weatherForRunDay` source.
-- `nextTankTempC` ([[src/farmbench/engine/dairy-operations.ts#nextTankTempC]]) models passive conduction `(ambient - tank) * 0.12` capped at 4 C/tick, adds a flat 3 C/tick on failure, subtracts cooler capacity, and floors at the 3 C target.
-- Cooler capacity is state-derived: `coolerForHerdWithTank` folds the bound tank's condition, thermostat calibration and serviceability into the removal rate ([[src/farmbench/engine/dairy-operations.ts#bulkTankCoolerCapacityCPerTick]]).
+- `dairyTankTick` (`dairy-operations.ts:668-686`) is a real tick: non-dairy
+  herds hold 3 C, dairy herds advance `nextTankTempC` and return the graded
+  `dumpShare`.
+- Ambient IS wired into the Night pass: `livestock-tick.ts:1528-1536` calls
+  `dairyTankTick({ ambientC: runWx.tMaxC, coolerCapacityCPerTick: cooler.working ? cooler.capacityCPerTick : 0 })`,
+  and `runWx` is the regime-aware `weatherForRunDay` (`livestock.ts:400-406`).
+  The earlier "ambientC not wired" concern does not reproduce.
+- `nextTankTempC` (`dairy-operations.ts:209-250`) models passive conduction
+  (`0.12` per degree gap, capped at 4 C/tick), a 3 C/tick failure rise, cooler
+  removal, and the target/ambient clamp; `coolerForHerdWithTank` applies tank
+  condition and thermostat lapse to removal capacity.
 
 ## What is broken or missing
 
-- The final value is `Math.min(ambient, ...)`, so when the day's `tMaxC` is below the 3 C target the tank is pushed below target to ambient. There is no milk-freezing floor or penalty, so a winter night can "cool" milk below its freezing point for free.
-- `ambientC` is the day's maximum, applied as the tank's ambient every tick. A hot afternoon is treated as the whole-day ambient, biasing warming upward on the shoulder hours.
+1. **Ambient is the daily maximum in every phase.** The tick passes
+   `runWx.tMaxC` even at Night and dawn (`livestock-tick.ts:1534`), while
+   `dailyWeather` publishes only daily min/max. Warming and production loss are
+   therefore overstated outside the afternoon. Severity: Medium.
+2. **A healthy default cooler cannot hold the target in summer.**
+   With `COOLER_DEFAULT_CAPACITY_C_PER_TICK = 1.5` and
+   `TANK_PASSIVE_CONDUCTIVITY = 0.12`, at 30 C ambient the passive gain is
+   3.24 C/tick, so the tank climbs ~1.74 C/tick toward the 9 C full-dump line
+   without paid service. That may be the intended lever, but there is no
+   insulation/shade upgrade and the warning threshold equals the target.
+   Severity: Medium.
+3. **The rise continues during a cooler-failure event even after service.**
+   `nextTankTempC` sets removal to 0 whenever `coolerFailure` is true
+   (`dairy-operations.ts:237-244`), so a serviced cooler cannot remove heat
+   until the event expires (see stage 5).
 
-## How to fix
+## Fixes
 
-Floor the tank at a milk-freezing minimum and add a freezing-quality penalty; use a diurnal ambient or the tick-hour temperature rather than `tMaxC`. See F-M4 and F-L2.
+- Pass a phase-aware ambient (for example
+  `tMinC + (tMaxC - tMinC) * diurnalWeight(phase)`) into `dairyTankTick`.
+- Either clamp passive gain to cooler capacity while the cooler works, or add
+  a shade/insulation upgrade that lowers `TANK_PASSIVE_CONDUCTIVITY`, plus a
+  pre-warm alert band at 3.5 C.
+- Suppress the failure rise once a paid service is recorded for that event.

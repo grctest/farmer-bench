@@ -1,47 +1,43 @@
-# River surface right (`river_surface_right`) — FarmBench entity audit
+# river_surface_right audit index
 
-Entity: the `river_surface_right` water source (surface, 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML at 11¢/kWh) and the `WR-<fieldId>` right/acreage gate it draws.
+- **Entity:** `river_surface_right` - surface source, 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML at 11¢/kWh (`src/farmbench/catalog/data/water/water.json:16-24`).
+- **Prompt:** `prompts/plan-prompt/water-02-river-surface-right.md`
+- **Target:** `prompt_results/entity-readiness/water/river-surface-right/` (this folder, replacing the earlier run)
+- **Evidence base:** current `src/farmbench` tree, `lat.md/*.md` as intent only. No runtime probe, no `bun test`, no check chain, no provider. Runtime **not re-probed**.
+- **Overall verdict:** **Partially functional** (technical) / **Not verifiable** (economic)
+- **Technical support:** catalog identity, right purchase with a drought refusal, reliable flow, status readout, stage weighting, energy posting, setbacks, frost/winterisation/burst recovery and settlement exist. The gap is the drought cutoff: it gates selection and purchase but not delivery from a held right.
+- **Economic result:** Not established; no fixed-seed run, and the energy term is negligible at the published rate.
+- **Seed / ruleset / scenario / horizon:** none executed (see `verification.md`).
 
-## Overall verdict
+## Stage matrix
 
-**Partially functional.**
+| # | Stage | Verdict | Gate summary |
+|---|-------|---------|--------------|
+| 1 | Identity, catalog and discovery | Functional | loads once; 315 LPM reliable flow; cutoff visible |
+| 2 | Right acquisition and cost | Partially functional | priced, expired, capped; implicit well (RS-02) |
+| 3 | Feasibility gates | Functional | all named codes specific and non-destructive |
+| 4 | Source selection under drought | Partially functional | deterministic; cutoff not applied to delivery (RS-01) |
+| 5 | Volume, energy and stage weights | Partially functional | same mismatch (RS-01); energy negligible (RS-03) |
+| 6 | Yield effect and uniformity | Functional | live soil water stress; uniformity factors |
+| 7 | Frost, winterisation and burst pipe | Functional | dated, gated, repairable |
+| 8 | Setbacks and environmental gates | Functional | order warning; 0.7 efficacy at settlement; doc drift (RS-04) |
+| 9 | Drainage interaction | Functional | same field water state |
+| 10 | Observation and alerts | Functional | limit, cut, deadline, enabling tools |
+| 11 | Ledger, NAV and settlement | Functional | integer litres/cents; denial posts nothing |
+| 12 | Profit, invariants and repeatability | Not verifiable | no runtime |
 
-- **Technical support: Partially functional.** Identity, acquisition, acreage/volume gates, energy tariff, frost/winterisation/burst, drainage and posting are implemented. The material defect is that the surface drought cutoff used by selection and status is **not** the cut used at settlement, so a surface right keeps pumping during a severe drought that should shut it off.
-- **Economic result: Not verifiable (source-only).** Deterministic costs are computable; yield response and one-seed profitability are not established without a runtime probe (not authorized).
+## Findings summary
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+| Severity | Count |
+|----------|-------|
+| Critical | 0 |
+| High | 1 |
+| Medium | 1 |
+| Low | 2 |
 
-## Deterministic economics (source-verified constants, 40-acre field, 1 year)
+1. **RS-01 (High)** - The surface drought cutoff (0.475) is not applied to a held right's feasibility or settlement; only the 25% well cut is. `src/farmbench/engine/water-rights.ts#wellCapacityMm` (286-301), `#checkIrrigationFeasibility` (735-760), `#applyIrrigateCompletion` (1747-1758); `src/farmbench/catalog/water.ts#waterSourceDroughtAvailability` (70-90).
+2. **RS-02 (Medium)** - A free implicit 25 ML / 3,000 LPM well bypasses the surface right on feature parcels. `src/farmbench/engine/water-rights.ts#ensureFieldWater` (180-216), `#defaultWell` (157-166).
+3. **RS-03 (Low)** - Energy economics are negligible at 0.9 kWh/ML and 11¢/kWh (≈0.06¢/acre-mm). `src/farmbench/catalog/data/water/water.json:16-24`.
+4. **RS-04 (Low)** - Doc drift: `fieldWaterBudgetView`/`frostGuardActiveOn` are live though the prompt says they have no callers; `yield.ts#waterStressFactor` is advisory. `src/farmbench/tools/registry/observability.ts` (637), `src/farmbench/engine/water-operations.ts` (456).
 
-- Right purchase: `80×2,500 + 420×100 + 40×1,000 = 282,000¢` = $2,820 (`src/farmbench/tools/registry/water.ts:296`).
-- Settled pumping energy for 80 ML: `80 × (0.9/0.65) × 11 ≈ 1,218¢` = $12.18 (`src/farmbench/engine/water-rights.ts:785`, `:800`).
-- Winterisation 6,000¢; frost night 18,000¢; burst 65,000¢ (`src/farmbench/engine/water-rights.ts:938`, `:1290`, `:941`).
-
-The purchase dominates; under drought the surface right's *advertised* availability can be zero while settlement still delivers.
-
-## Deliverables
-
-- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
-- [stage-02-right-acquisition-cost.md](stage-02-right-acquisition-cost.md)
-- [stage-03-feasibility-gates.md](stage-03-feasibility-gates.md)
-- [stage-04-source-selection-drought.md](stage-04-source-selection-drought.md)
-- [stage-05-volume-energy-stage-weights.md](stage-05-volume-energy-stage-weights.md)
-- [stage-06-yield-effect-uniformity.md](stage-06-yield-effect-uniformity.md)
-- [stage-07-frost-winterisation-burst.md](stage-07-frost-winterisation-burst.md)
-- [stage-08-setbacks-environmental.md](stage-08-setbacks-environmental.md)
-- [stage-09-drainage-interaction.md](stage-09-drainage-interaction.md)
-- [stage-10-observation-alerts.md](stage-10-observation-alerts.md)
-- [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md)
-- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Finding counts
-
-High 3 · Medium 4 · Low 4.
-
-## Enhancement pass
-
-- Verdict: `Partially functional -> Partially functional` (unchanged).
-- Counts: 11 confirmed / 0 corrected / 0 invalidated / 0 new. Every finding, including RS-05 (`selectWaterSource` ignores drought-deliverable annual volume), reproduces in current source.
-- Runtime not re-probed. Details in [verification.md](verification.md).
+See `findings-and-fixes.md` and `verification.md`.

@@ -1,32 +1,29 @@
 # Stage 1 - Orientation
 
-Discover pest guilds, field pressure, active releases, remaining persistence and the next enabling tool from public reads.
+Can the agent discover target pest guilds, field pressure, active releases, remaining persistence, and the next enabling tool from public reads rather than hidden constants?
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `get_observation`, `get_field_status`, `get_crop_guide` and `release_beneficials` are registered reads/actions. |
-| Reachable | Pass | Observation and field status are phase `*`; no hidden state needed. |
-| Executed | Pass | `buildObservation` publishes the beneficial catalogue and active release view. |
-| Effective | Partial | Pressure and persistence are visible; the advisory suppression can be optimistic about which guilds are present. |
-| Observable/recoverable | Pass | Catalogue entries carry `enablingTool: release_beneficials`; field rows carry active releases. |
-| Settled/durable | N/A | Read-only. |
-| Repeatable/economical | N/A | Read-only. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `get_field_status` and farm observation are registered reads; no dedicated beneficial tool needed. Release view is projected into `get_field_status` via `src/farmbench/engine/observe-alerts.ts:3455` (`beneficialReleases: activeBeneficialReleaseView(field, state.clock)`). | source-verified |
+| Reachable | Pure reads, phase `*`; no cash, inventory or enabling tool required. | source-verified |
+| Executed | `src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView` filters by `isActiveBeneficialRelease` and maps id, beneficialId, targetPestIds, daysRemaining, suppression, enablingTool (`beneficials.ts:250-279`). | source-verified |
+| Effective | The view is the same active-window predicate settlement uses (`isActiveBeneficialRelease`, `beneficials.ts:78-87`), so an expired release is never advertised. | source-verified |
+| Observable | Static profiles and the active-release cap are in the observation catalogue: `src/farmbench/engine/observe.ts:328-337` maps `BENEFICIAL_PROFILES` with `enablingTool: 'release_beneficials'` and `MAX_BENEFICIAL_RELEASES_PER_FIELD`. `profit-opportunities.ts:115-117` lists the `beneficials` opportunity with tool `release_beneficials`. | source-verified |
+| Recoverable | A release response carries `provenanceId` and the suppression factor (`src/farmbench/tools/registry/field-work.ts:1774-1793`); rejections carry specific codes (`UNKNOWN_PRODUCT`, `NO_ACTIVE_CROP`, `INCOMPATIBLE_BENEFICIAL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED`). | source-verified |
+| Settled/durable | No settlement in this stage. | n/a |
 
 ## Trace
 
-- **Tool/schema:** `get_observation` (order 0), `get_field_status` (1.5), `get_crop_guide` (7.5), `release_beneficials` (24.6).
-- **Registration/availability:** observation tools are phase `*`; `release_beneficials` is `M/A/E` (`src/farmbench/tools/registry/field-work.ts:1695-1703`).
-- **Handler:** `buildObservation` publishes `BENEFICIAL_PROFILES` as a static catalogue with an enabling tool (`src/farmbench/engine/observe.ts:318-325`). Field observation includes `beneficialReleases` from `activeBeneficialReleaseView` (`src/farmbench/engine/observe-alerts.ts:3030`).
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** none for the read.
-- **Persisted state/invariants:** reads `field.beneficials` and `greenhouseClimate.beneficialReleaseRecords`.
-- **Observation/alert:** `activeBeneficialReleaseView` reports id, beneficial id, targets, days remaining, suppression and `enablingTool` (`src/farmbench/engine/beneficials.ts:250-279`). Greenhouse alerts raise the sticky-card threshold path with `manage_greenhouse action=beneficials` (`src/farmbench/engine/greenhouse-climate.ts:704-706`).
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView`; `src/farmbench/engine/observe.ts#buildObservation`.
-- **Evidence class:** source-verified.
+- Public read: `get_field_status` -> `{ beneficialReleases: [{ id, beneficialId, targetPestIds, daysRemaining, suppression, enablingTool }] }`; the greenhouse status action publishes `beneficialReleases` as a count and `diseaseFactor` (`src/farmbench/tools/registry/greenhouse.ts:215-278`).
+- Catalogue read: farm observation `catalogues.beneficials` (static profiles) and `catalogues.wildlife` style siblings; the release tool response also republishes the profile's target list and provenance id.
+- Pest-guild target truth is public through `PEST_PROFILES` mirrored in observation/advice reads; a release is only accepted when `beneficialTargetsCrop` finds a published guild of the planted crop (`src/farmbench/engine/beneficials.ts:310-326`).
+- Hidden state: none required to orient. `daysRemaining` is `max(0, untilDay - clock.day)` and suppression is recomputed live, not stored.
 
-## Stage result
+## Notes
 
-Orientation is live: the agent can enumerate profiles and see active releases. The per-release `suppression` value is computed from only the first target pest (`src/farmbench/engine/beneficials.ts:272-276`), so it can describe a different guild than the one on the field (IC-61-3).
+- `activeBeneficialReleaseView` reports suppression for only `profile.targetPestIds[0]` (`beneficials.ts:275`), so for a multi-guild organism (lacewing: soybean aphid and corn rootworm) one number cannot describe both guilds (finding BI-03, Low). It is still discoverable, just incomplete.
+- The greenhouse status reports a raw release count rather than per-record remaining days; a field-level read has the dated details.

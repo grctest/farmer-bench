@@ -1,56 +1,49 @@
-# Open-air staged-grain exposure farmer
+# Open-air staged-grain exposure farmer - agentic readiness audit
 
-Audit of the harvest-logistics loop for grain staged outdoors overnight: open-air exposure, wet-bin holding, Night shrink posting, and the profit counterfactual.
+Source audit of one narrow environmental lens: harvested grain left staged outdoors
+overnight should suffer uncovered and vermin multipliers plus wet-bin spoilage rather than
+sitting inert between field and bin. Drydown is covered elsewhere; this audit covers
+staging exposure.
 
-## Fixed setup
-
-- Seed: `42`
-- Ruleset: current single ruleset (`realism_v1`)
-- Opening scenario: `standard diversified farm`
-- Horizon: `365` days
-- Runtime: **not re-probed** (no dispatcher probe authorized; source and committed artifacts only)
-
-Evidence labels used below: `source-verified`, `committed-artifact`, `runtime-probed`, `historical`.
-
-## Overall verdict
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional**
-(no change; every finding was re-verified in current source).
-
-**Partially functional.**
-
-The Night shrink path is live and the lot value/ledger/NAV chain is coherent, but the staged-grain control loop is incomplete: there is no staged-lot cover state or covering tool, the uncovered and vermin multipliers are unconditional, a staged wet lot bypasses wet-bin spoilage, and wet-bin loss is priced for one hour per Night rather than the elapsed hours. The covered counterfactual therefore cannot be run.
-
-## Enhancement pass
-
-Re-verified all 5 original findings against current source: 5 confirmed, 0 corrected,
-0 invalidated, 0 new. Evidence is source-verified only; no runtime was re-probed.
-See `verification.md` and `findings-and-fixes.md`.
+**Overall verdict: PASS WITH FINDINGS, one High caveat confirmed.** The Night shrink is
+live: `grainNightShrinkLoss` is called by the market Night pass, it applies
+`OPEN_AIR_UNCOVERED_MULTIPLIER` and `OPEN_AIR_VERMIN_MULTIPLIER` to every unstored grain
+lot, it mutates quantity, value and grade, and it posts one realized loss to the ledger.
+The High defect is that there is no staged-lot cover or vermin state and no tool to change
+either: the multipliers are hard-wired constants, not persisted stage state. Staged lots
+are also weather- and duration-blind, and the agent-facing risk readout disagrees with the
+Night writer.
 
 ## Technical vs economic result
 
-- **Technical:** Harvest lots carry moisture and a wet-holding clock; unstored grain enters the open-air branch; Night shrink posts a `losses`/`inventory` entry and regrades the lot. The branch is reachable and mutates real state.
-- **Economic:** The agent cannot reduce the uncovered multiplier by covering, cannot reduce the vermin multiplier by staging controls, and gets no rain signal. Wet-bin spoilage is under-priced by the one-hour call. No fixed-seed profit delta was runtime-probed.
+- **Technical:** reachable and mutating. Findings: 1 High, 3 Medium, 3 Low, all
+  source-verified.
+- **Economic:** every unstored grain lot loses about 0.21% of quantity per Night
+  (0.001 exposure rate x 1.5 uncovered x 1.4 vermin), rounded to whole bushels. No rain
+  dependence and no covered counterfactual exist, and runtime was **not re-probed**.
 
-## Stage index
+## Fixed setup
 
-| Stage | Document | Verdict | Summary |
-|---|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | Moisture and wet hours are visible on saleable lots; cover is not a state field at all. |
-| 2. Exposure | [stage-2-exposure.md](stage-2-exposure.md) | Partially functional | Open-air loss applies, but from constants rather than persisted stage state. |
-| 3. Wet bin | [stage-3-wet-bin.md](stage-3-wet-bin.md) | Partially functional | Clock advances by elapsed hours; spoilage prices one hour and is skipped while staged. |
-| 4. Night writer | [stage-4-night-writer.md](stage-4-night-writer.md) | Fully functional | One shrink calculation, ledger posting and regrade in the Night pass. |
-| 5. Profit | [stage-5-profit.md](stage-5-profit.md) | Not verifiable | Covered counterfactual has no action; no runtime profit probe. |
+Seed 1 (as suggested), current ruleset, standard opening, 365-day horizon, read from source
+only. No live model provider, no dispatcher probe, no game run.
 
-## Findings
+## Index
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+| Document | Stage | Headline |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Orientation | No staged-lot cover field; staged vs stored not distinguished; next-day spoilage estimate is wrong for staged lots |
+| [02-exposure.md](02-exposure.md) | Exposure | Multipliers applied, but hard-wired constants rather than persisted stage state; no covering or baiting path |
+| [03-wet-bin.md](03-wet-bin.md) | Wet bin | Hourly wet-bin rate works for stored lots; staged damp grain bypasses it |
+| [04-night-writer.md](04-night-writer.md) | Night writer | Loss is posted once per Night, lot is regraded; readout does not agree with the writer |
+| [05-profit.md](05-profit.md) | Profit | Real bushel loss reachable; rain/covered counterfactual impossible; small lots round to zero |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 7 findings: 1 High, 3 Medium, 3 Low |
+| [verification.md](verification.md) | Verification | What was checked, how, and what was not re-probed |
+
+## Findings by severity
 
 - Critical: 0
-- High: 2
-- Medium: 2
-- Low: 1
-
-## Verification
-
-See [verification.md](verification.md).
+- High: 1 (OAS-01 no staged cover/vermin state or tool)
+- Medium: 3 (OAS-02 rain not priced; OAS-03 damp staged grain bypasses wet-bin; OAS-04
+  readout disagrees with Night writer and staged lots are unlabelled)
+- Low: 3 (OAS-05 hours staged ignored; OAS-06 sub-bushel rounding; OAS-07 no covering
+  counterfactual / no staged-lot staging delay)

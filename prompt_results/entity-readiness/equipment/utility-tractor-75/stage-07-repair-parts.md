@@ -1,50 +1,38 @@
-# Stage 07 — Repair and parts
+# Stage 7 - Repair and parts
 
-## Stage question
+Verdict: **Fully functional** (source-verified).
 
-Does `repair_machine` price through the shared quote helpers, apply 2/4-day downtime plus parts delays with express and yard modifiers, require a spare-parts lot and a skilled worker for a yard repair, and debit NAV once?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `repair_machine` registered once |
-| Reachable | Pass | source-verified | Machine must exist, cash available, yard path needs parts + worker |
-| Executed | Pass | source-verified | Handler computes downtime/quote, stamps `readyTick`, posts ledger |
-| Effective | Pass | source-verified | Condition gain, out-of-service until `readyTick`, parts inventory consumed |
-| Observable & recoverable | Pass | source-verified | Returns `costCents`, `publishedQuoteCents`, `valueGainCents`, `netNavCents`; refusals name the missing prerequisite |
-| Settled & durable | Pass | source-verified | `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus` persisted |
-| Repeatable & economical | Pass | source-verified | Express/yard multipliers deterministic; no double post |
+`repair_machine` quotes through `repairQuoteCents` and `repairNetNavCents`; downtime is 2 or 4
+days plus a parts delay of 0 in stock / 5 at peak / 2 otherwise, -1 express and -1 yard, floored
+at 1; express costs 1.5x; yard repair costs half the cash quote and needs a spare-parts lot plus a
+worker of skill >= 0.5 for 4 crew-hours; NAV debits the true cost once.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Downtime formula | `src/farmbench/engine/machinery.ts#repairDowntimeDays` (`:994-1022`) | source-verified | Base 2 if gain ≤20 else 4; + parts delay; −1 express; −1 yard; floor 1 |
-| Parts delay | `machinery.ts#repairPartsDelayDays` (`:980-986`) | source-verified | 0 stocked, 5 peak, 2 otherwise |
-| Quote | `machinery.ts#repairQuoteCents` (`:1025-1037`) | source-verified | % of resale × gain; ×1.5 express |
-| NAV delta | `machinery.ts#repairNetNavCents` (`:1082-1090`) | source-verified | Value gain − cost |
-| Handler wiring | `src/farmbench/tools/registry/machinery-repair.ts:244-321` | source-verified | Uses all helpers; sets `readyTick` |
-| Yard parts lot | `machinery-repair.ts:205-243` | source-verified | `PARTS_UNAVAILABLE` without `spare-parts` |
-| Yard worker skill ≥ 0.5 | `machinery-repair.ts:182-188` | source-verified | `INSUFFICIENT_SKILL` |
-| Yard crew hours | `machinery-repair.ts:289-302`; `REPAIR_YARD_LABOUR_HOURS` | source-verified | Charged through labour |
-| Yard half cash quote | `machinery-repair.ts:279-282` | source-verified | `quotedCents / 2` plus parts value |
-| One ledger post | `machinery-repair.ts:346-372` | source-verified | `repairs` debit = cost + parts; cash credit = cost; inventory credit = parts |
-| Readiness from days | `machinery.ts#readyTickAfterDays` (`:1093-1101`) | source-verified | 4 phases per day |
+| Claim | Evidence | Class |
+|---|---|---|
+| Cash quote | `src/farmbench/engine/machinery.ts#repairQuoteCents` (1078-1096): `round(resale * gain / 100)`, express x1.5 (`REPAIR_EXPRESS_MULTIPLIER` 1030) | source-verified |
+| NAV delta | `#repairNetNavCents` (1135-1145) = value gain - cost | source-verified |
+| Downtime | `#repairDowntimeDays` (1047-1076): base 2 (gain <= 20) or 4 + parts delay - express - yard, floor 1 | source-verified |
+| Parts delay 0/5/2 | `#repairPartsDelayDays` (1033-1040), `#isPeakRepairSeason` (1042-1045) | source-verified |
+| Yard half cash + stocked parts + skill gate | `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts`) 177-190, 246-260; `#machineRepairQuote` (1180-1238) labour half, parts leg | source-verified |
+| Resume paused orders from persisted list | `#pausedWorkOrderIdsForMachine` (1239-1254); tool 301-315 | source-verified |
+| One posting | `machineRepairQuote.totalCents = partsCents + labourCents`; tool posts exactly that (428-489) | source-verified |
 
-## Full trace
+## Trace
 
-- Public tool: `repair_machine` (`machinery-repair.ts:47`).
-- Schema / registration: machinery domain, phase gating per registry; `vendor`, `express`, `workerId` accepted with aliases.
-- Handler: machine lookup, bound-operator resolution, skill/fatigue gates, yard parts consumption, downtime and quote, cash check, condition write.
-- Engine mutation: `withRecomputedResale` via `repairMachine`; `outOfService`, `readyTick`, `repairTimeDays`, `partsStatus`.
-- Scheduler / Night: order pauses on `outOfService`; readiness clears at `readyTick` (`machinery-system.ts:1038-1054`).
-- Observation: `get_machinery_status` exposes `repairTimeDays`, `repairVendor`, `partsStatus`, `readyTick`.
-- Ledger / NAV: one balanced posting; `netNavCents` reports the asset uplift minus cash.
-- Invariants: `readyTick` and repair fields are typed persisted state.
+- Tool: `repair_machine` (`machinery-repair.ts` 55), phase-gated machinery tool.
+- Handler -> engine: `machineRepairQuote` -> `repairMachine`/`withRecomputedResale` -> condition and
+  resale; `outOfService` and `readyTick` stamped with the downtime.
+- Persisted state/invariants: machine condition, `partsStatus`, `repairResumeWorkOrderIds`;
+  machinery invariants in `assertStateInvariants`.
+- Observation: `get_machinery_status` publishes the quote fields (`repairTimeDays`,
+  `repairVendor`, `partsStatus`).
+- Ledger/NAV: repairs debit (parts inventory credit for yard); NAV moves via the resale basis.
 
-## Source-verified specifics and gaps
+## Notes
 
-- A yard repair consumes a whole spare-parts unit and credits its value out of inventory; the `repairs` debit equals cash + parts so the posting balances.
-- Express and yard are mutually meaningful: yard already subtracts a day and halves cash, express still applies its 1.5× quote.
-- No runtime probe was performed.
+No defect found in the repair arithmetic: the quote shown and the debit posted are one record, and
+a yard repair cannot be taken without a stocked part and a skilled worker.

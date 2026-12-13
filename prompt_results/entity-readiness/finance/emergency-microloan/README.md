@@ -1,19 +1,62 @@
-# Emergency microloan — entity audit
+# Emergency microloan - entity readiness audit
 
-**Entity:** the capped emergency micro-credit draw, its 10-day flat period charge, due-day servicing and default consequences.
-**Overall verdict:** original verdict **Not functional** -> enhanced verdict **Not functional** (unchanged; EM-01 still reproduces in current source).
-**Technical result:** the draw, cap, unique-id, Night accrual and due-day servicing code exists and is wired, but `request_emergency_micro` refuses exactly the distressed farms it is meant to serve and allows solvent farms to draw.
-**Economic result:** not viable as intended. A distressed farm cannot obtain the loan; a healthy farm can borrow at 8% per 10 days (≈292% APR) with capitalized interest - and the draw response's `annualEquivalentBps` discloses only 292 bps (2.92%), 100x too low (NEW-01).
+Entity: the emergency microloan (capped distress draw, flat 10-day period charge, due-day
+repayment, single solvency effect).
 
-**Enhancement pass:** 5 confirmed, 1 corrected (EM-05 Medium -> High), 0 invalidated, 1 new (NEW-01). Details in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Method: source-only re-audit of current `src/` on 2026-12-13; no tests, dispatcher probes,
+live providers or runtime runs were executed.
 
-**Fixed evidence setup:** seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days. Runtime behaviour is **not re-probed**.
+## Verdict
 
-## Documents
-- [stage-1-identity-and-cap.md](stage-1-identity-and-cap.md)
-- [stage-2-eligibility.md](stage-2-eligibility.md)
-- [stage-3-periodic-interest.md](stage-3-periodic-interest.md)
-- [stage-4-repayment-and-default.md](stage-4-repayment-and-default.md)
-- [stage-5-solvency-and-nav.md](stage-5-solvency-and-nav.md)
-- [findings-and-fixes.md](findings-and-fixes.md) — 1 Critical / 2 High / 4 Medium / 1 Low
-- [verification.md](verification.md)
+- Overall: **Partially functional** (technical support), **not established** (economics).
+- Technical support: the distress-gated, capped draw is live with a unique id, a due day, a
+  once-per-period Night charge and due-day servicing with remembered default. The loan row
+  publishes a zero rate, the debt counter is not synced, and the cap is per draw with no
+  aggregate limit.
+- Economic viability: not established. The charge is 8% per 10 days (292% annual
+  equivalent), provisional. No fixed-seed 365-day run was executed.
+
+## Fixed audit setup
+
+- Seed/ruleset/scenario/horizon: none executed (source-only). Runtime: not re-probed.
+
+## Severity counts
+
+- Critical: 0
+- High: 0
+- Medium: 3 (EM-05, EM-06, EM-07)
+- Low: 0
+
+## Prior caveats re-checked
+
+- EM-01 (distress gate): **resolved** - `emergencyMicroDistressReason` is called by the draw
+  tool, which returns `NOT_ELIGIBLE` with `enablingTool: get_insolvency_status`.
+- EM-02 (rate disclosure): **resolved** - the response publishes `periodRatePct`,
+  `periodDays`, `annualEquivalentPct`/`Bps` and `interestChargedPerPeriodCents`.
+- EM-04 (same-day id reuse after repayment): **resolved in current source** - the id suffix
+  is a persisted monotonic `emergency_micro_seq`, never the loan-array length, so a repaid
+  loan's id cannot be reused.
+
+## Deliverables
+
+| File | Stage |
+| --- | --- |
+| [stage-1-identity-cap.md](stage-1-identity-cap.md) | 1. Identity and cap |
+| [stage-2-eligibility.md](stage-2-eligibility.md) | 2. Eligibility |
+| [stage-3-periodic-interest.md](stage-3-periodic-interest.md) | 3. Periodic interest |
+| [stage-4-repayment-default.md](stage-4-repayment-default.md) | 4. Repayment and default |
+| [stage-5-solvency-nav.md](stage-5-solvency-nav.md) | 5. Solvency and NAV |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
+| [verification.md](verification.md) | Sources read, commands not run, evidence classes |
+
+## Primary source anchors
+
+- `src/farmbench/engine/credit.ts#EMERGENCY_MICRO_LOAN_CAP_CENTS`,
+  `#EMERGENCY_MICRO_LOAN_PREFIX`, `#EMERGENCY_MICRO_PERIOD_PCT`,
+  `#EMERGENCY_MICRO_PERIOD_DAYS`, `#emergencyMicroDistressReason`,
+  `#emergencyMicroLoanInterestCents`, `#emergencyMicroLoanDrawCents`.
+- `src/farmbench/engine/finance.ts#requestEmergencyMicro`,
+  `#accrueEmergencyMicroInterest`, `#serviceDueTermLoans`, `#issueTermLoan`,
+  `#accrueTermLoanInterest`.
+- `src/farmbench/tools/registry/finance.ts#request_emergency_micro`;
+  `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`.

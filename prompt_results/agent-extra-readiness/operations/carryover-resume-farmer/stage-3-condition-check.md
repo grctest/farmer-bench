@@ -1,20 +1,26 @@
-# Stage 3: Condition check
+# Stage 3 - Condition check
 
 Does `resumeConditionsMet` gate auto-resume on real state?
 
-**Verdict: Functional.**
+## What works
 
-| Trace field | Evidence |
-|---|---|
-| Tool/schema | `resumeConditionsMet(order, observed)` (`carry-over.ts:228-272`) |
-| Registration/availability | exported; callers `autoResumeDecision` (`:733`), `predictedClearTick` (`:507`), `commercial-helpers.ts:114` |
-| Handler | compares observed soil temp/moisture, wind, rain, smoke and lightning against the order's gates |
-| Engine mutation | none (pure predicate) |
-| Scheduler/Night caller | through `autoResumeDecision` in the Night plan (`scheduler/index.ts:2272-2289`) |
-| Persisted state/invariants | observed conditions come from `observedConditionsForOrder(state, order, clock, seed)` |
-| Observation/alert | hold reason `resume conditions are not met` (`carry-over.ts:731-740`) |
-| Ledger/NAV | none |
-| Source symbol | `src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet` |
-| Evidence class | source-verified |
+- `resumeConditionsMet` (`src/farmbench/engine/scheduler/carry-over.ts:228-272`) compares each attached gate against observed values: soil temperature, moisture, wind, rain forecast, smoke index, lightning window. An order with no gates passes; gates without observed conditions are refused by `requireObserved` (`:234`).
+- `autoResumeDecision` calls it whenever the order carries gates and observed state is supplied (`:749-765`), and holds (`FIELD_NOT_TRAFFICABLE`, "resume conditions are not met") otherwise.
+- Live callers supply observed state from engine truth, not caller answers: the Night resume loops pass `observedConditionsForOrder(state, order, completedClock, seed)` (`src/farmbench/engine/scheduler/index.ts:1745-1760,1848-1860`), and the tool resume path passes `resumeContextFor(...)` which builds it the same way (`src/farmbench/tools/registry/scheduler.ts:1530-1545`). The resume tool rejects caller-supplied observed keys (`hasCallerObserved`, `:1508-1518,1330-1345`).
+- `predictedClearTick` (`carry-over.ts:520-535`) reuses the same predicate over a forecast; `get_night_resume_plan` and `resume_work_order` expose the resulting decision.
 
-An order with no gates returns `true` (only window/bindings constrain it). If gates exist but `observed` is undefined, `autoResumeDecision` holds rather than resuming (`:724-730`), so a missing observation cannot silently pass a gate. Observed inputs are required finite (`requireObserved`, `:875-891`).
+## What is broken or missing
+
+- If an order carries gates but a caller omits `observed`, the decision holds with code `FIELD_NOT_TRAFFICABLE` and **no enabling tool**, so the agent is told nothing about how to obtain a re-validation. The live paths do supply observed, so this is a latent message-quality gap.
+- `smoke_index_max` and `lightning_clear` are checked against optional observed fields defaulting to 0/false (`:259-270`), so a caller that omits smoke/lightning observed data passes those gates - fail-open for those two gates only.
+
+## How to fix
+
+- In the missing-observed branch, return `enablingTool: 'get_work_order_resume'` or `end_phase`.
+- Require smoke/lightning observed fields when the corresponding gate is set (fail closed), or document the defaults.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/carry-over.ts:228-272,520-535,749-765`; `src/farmbench/engine/scheduler/index.ts:1745-1760,1848-1860`; `src/farmbench/tools/registry/scheduler.ts:1330-1345,1508-1545`.
+- `lat.md/scheduler.md#Carry-over and resume`.
+- Runtime: not re-probed.

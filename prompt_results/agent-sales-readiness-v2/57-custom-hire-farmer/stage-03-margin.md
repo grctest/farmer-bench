@@ -1,36 +1,22 @@
-# Stage 3 - Margin
+# Stage 3 - Margin: is `customWorkMarginCents` posted to cash or only displayed?
 
-`customWorkMarginCents`: is the margin basis posted to cash, or only displayed?
+## Intended
 
-## Gate verdict
+Revenue minus direct costs (fuel, labour, wear, travel) should reach cash, not just a readout.
 
-**Partially functional.** The margin value reaches cash, but it is computed from a synthetic
-rate/units pair rather than the offer, so the reported margin is not the offer margin.
+## Source
 
-## Evidence matrix
+`record_ancillary_income` (`finance.ts:2905-2995`):
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Helper | `customWorkMarginCents({rateCents, units, fuel, labor, wear, travel})` | `src/farmbench/engine/ancillary-income.ts:132-143` | source-verified |
-| Revenue | `customWorkRevenueCents` = round(rate x units) | `ancillary-income.ts:107-114` | source-verified |
-| Cost | `customWorkCostCents` = sum of four cost fields | `ancillary-income.ts:117-129` | source-verified |
-| Live caller | `rateCents: 1`, `units: recordedCents` | `src/farmbench/tools/registry/finance.ts:2640-2647` | source-verified |
-| Cash effect | `netCents = margin - liability` debited to cash | `finance.ts:2648`, `:2671-2688` | source-verified |
-| Cost accounts | fuel/labor/repairs/contractor_expense debits | `finance.ts:2689-2724` | source-verified |
+- `costCents = fuelCents + laborCents + wearCents + travelCents` from caller arguments.
+- `marginCents = customWorkMarginCents({ rateCents: 1, units: recordedCents, ...costs })` = `recordedCents - costCents`.
+- `netCents = marginCents - liabilityCents`.
+- Ledger entries: cash debit `netCents` when positive (or cash credit `-netCents` when negative), expense debits for fuel/labour/repairs/contractor expense, `custom_work` credit `recordedCents`, `losses` debit `liabilityCents`. Cash is then recomputed from the ledger (`accountBalanceCents`).
 
-## What works
+`customWorkMarginCents` (`ancillary-income.ts:132-143`) is a pure formula but its result is the cash line of the posting, so the margin basis is settled, not merely displayed.
 
-- Costs are posted to real expense accounts and netted into cash; the ledger stays balanced
-  (debits = credits = recordedCents when solvent).
+## Assessment
 
-## What is broken
+Works. Note (F7, informational): the cost components are caller-supplied and unverified; inflating them only reduces the agent's own cash, so it is not a mint, but the margin is only as honest as the self-reported costs. Fix if desired: derive machine fuel/wear from the bound work order and machine instead of accepting them.
 
-- With `rateCents: 1` and `units: recordedCents`, the helper degenerates to
-  `recordedCents - costs`, ignoring the actual offer rate and units (F57-10).
-- Cost fields are caller-supplied (`finance.ts:2591-2607`), so the margin can be shaped by the
-  agent rather than measured from machine hours, fuel or wear.
-
-## Fix
-
-Call the helper with the offer's `rateCents`/`units` and engine-derived costs (fuel burn, operator
-hours, wear) rather than caller cents.
+Runtime: not re-probed.

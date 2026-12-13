@@ -1,46 +1,30 @@
-# Verification
+# Verification - drought and heat at bloom
 
-## Fixed evidence setup
+Source-only verification of the symbols the prompt names. No app, dispatcher
+probe or model provider was run.
 
-- Seed 42; current ruleset; opening scenario "standard diversified farm"; 365 days.
-- Runtime: **not re-probed** (no dispatcher probe, no model provider, no `bun test`).
+| Prompt symbol | Status | Evidence |
+| --- | --- | --- |
+| `weather.ts#applyClimateRegime` | Live mutation, but not the live regime path | 1354-1410 scales temp/precip/ET0/solar/wind and recomputes humidity with a seed; `weatherForStateRead` calls `applyClimateRegimeState` (1927-1980) when a persisted regime exists (1995-2015) |
+| `agronomy.ts#createAgronomySystem` | Applied | Calls `evaluateCropKillGates` with `droughtActive`, `heatGroup`, `floweringHotDays`, `domeLossPerDay` (1813-1873); folds `floweringHeatFactor` into quality (1983) |
+| `timing-curves.ts#floweringHeatFactor` | Live wrapper | 275-290 delegates to `floweringHeatYieldFactor('corn', ...)` |
+| `timing-curves.ts#floweringHeatYieldFactor` | Live | 699-728; per-crop rules 624-696; consumed by kill gates 174-193 |
+| `calibrated-weather.ts#CALIBRATED_EXTREMES` | Metadata | 315-...; declared triggers vs live bands are split by `extremeTriggerBasis` (413) and `aspirationalExtremeIds` (430) |
+| Drought/heat -> apiary honey gain | Drought yes, heat no | `droughtDesiccationFactor` in `forageIndex` (`apiary-quality.ts` 106-110, 435) feeds `forageWeather` (`bees.ts` 1295-1318); no heat term |
+| Drought/heat -> pollination settlement | Drought yes, heat no | `bees.ts` 1728-1749 uses `forageIndex` with `droughtSeverity`; no heat factor |
+| `observe.ts#buildObservation` risk surface | Partial | flowering heat alert (`observe-alerts.ts` 1263-1271); no apiary heat/drought alert |
+| `input-schema-fallbacks.*` | Present | `manage_bees` carries `tMaxC`, `tMinC`, `blooming`, `smokeIndex`, `precipMm`, `windMs`; heat/drought are state-derived, not caller-settable |
 
-## What was verified
+## Prompt-claim checks
 
-- `applyClimateRegime` is live and mutates temperature, precipitation, ET0, solar and wind, and recomputes humidity (`src/farmbench/engine/weather.ts:1309-1390`).
-- It is invoked from the daily weather resolver, not from a tool (`:1946-1977`).
-- `droughtDesiccationFactor` feeds `forageIndex` (`src/farmbench/engine/apiary-quality.ts:107-110`, `:435`).
-- `nectarFlow` has no drought term (`src/farmbench/engine/bees.ts:1213-1223`).
-- Flowering heat yield factor is live (`src/farmbench/engine/timing-curves.ts:699-717`; caller `src/farmbench/engine/agronomy.ts:1804`).
-- Flowering kill gate and `HEAT_DOME_REQUIRED_HOT_DAYS = 1` (`agronomy.ts:1902-1913`; `events.ts:531`).
-- Pollination contract settlement scales by `forageScale` (`bees.ts:1627-1648`).
-
-## What was not verified
-
-- The audit seed's actual peak tMax and whether it crosses 32 °C during any field's flowering.
-- Realized profit differences between hedged and unhedged seasons.
-- Whether the heat kill actually fires at seed 42.
-
-## rg / grep queries used
-
-- `applyClimateRegime|applyClimateRegimeState|apply_climate_regime|climateRegime`.
-- `floweringHeatFactor|floweringHeatYieldFactor|FLOWERING_HEAT_RULES|HEAT_DOME_TRIGGER_TEMP_C`.
-- `CALIBRATED_EXTREMES|HEAT_DOME_REQUIRED_HOT_DAYS|DROUGHT_DEARTH_SEVERITY`.
-- `droughtDesiccationFactor`.
-
-## Evidence summary
-
-| Class | Used |
-|---|---|
-| source-verified | Yes (all findings) |
-| committed-artifact | events/climate catalog JSON |
-| runtime-probed | None |
-| historical | None |
-
-## Enhancement pass
-
-Re-verified against current source: `applyClimateRegime`/`applyClimateRegimeState` split (`weather.ts:1309-1390`, `:1871-1925`, `:1946-1977`); no climate-regime tool in `tools/registry/events.ts`; `droughtDesiccationFactor` and `forageIndex` (`apiary-quality.ts:107-110`, `:398-448`); honey accrual including `forageWeather` (`bees.ts:426-431`, `:1200-1233`); flowering heat rules and kill gate (`timing-curves.ts:275-287`, `:624-717`; `agronomy.ts:1791-1822`, `:1902-1913`); `HEAT_DOME_REQUIRED_HOT_DAYS = 1` (`events.ts:529-531`); declared vs live heat-dome trigger (`calibrated-weather.ts:350-362`).
-
-Queries: `HEAT_DOME_REQUIRED_HOT_DAYS|HEAT_DOME_TRIGGER_TEMP_C`; `floweringHeatFactor|floweringHeatYieldFactor|FLOWERING_HEAT_RULES|minimumHotDays`; `droughtDesiccationFactor|nectarFlow|nectarFactor`; `applyClimateRegime|applyClimateRegimeState|climateRegimeForYear`; `forageWeather`; `droughtSeverity|DROUGHT_DEARTH_SEVERITY` (all scoped to `src/farmbench`).
-
-Dispositions: F34-01 confirmed; F34-02 corrected (Medium -> Low; honey is already drought-scaled via `forageWeather`, so the proposed fix would double-count); F34-03 confirmed; F34-04 confirmed; F34-05 confirmed. Not re-probed: actual seed-42 tMax crossing, heat-kill firing, realized profit. Evidence classes: source-verified for every claim; no runtime probe.
+- "35 C corn flowering-heat threshold": current source has corn `thresholdC:
+  32` and `minimumHotDays: 1` (`timing-curves.ts` 627-633). The caveat is
+  stale for this tree.
+- "five-day streak addressed by the heat-threshold split": confirmed -
+  `HEAT_DOME_REQUIRED_HOT_DAYS` is documented as dome-arming only
+  (`events.ts` 530-536) and the crop gate reads
+  `floweringHeatMinimumHotDays` (`crop-kill-gates.ts` 92-97, 163).
+- "drought desiccation floors at 0.30/0.44": `droughtDesiccationFactor` floors
+  at 0 (`apiary-quality.ts` 109); the 0.30 is the bloom dearth floor and 0.44
+  is consistent with other forage factor products. The desiccation term itself
+  can reach 0 at severity 0.8.

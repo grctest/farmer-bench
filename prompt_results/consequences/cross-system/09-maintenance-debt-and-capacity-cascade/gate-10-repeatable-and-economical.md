@@ -1,36 +1,19 @@
 # Gate 10 — Repeatable and economical
 
-**Verdict: partial.**
+A second season reaches a terminal state without harness faults; support-cost evidence is separate from economic viability. Evidence class: **source-verified** plus **committed-artifact**; no runtime.
 
-The chain is deterministic from persisted state and seed-keyed RNG, but the maintenance economics are not honest, and a second season is only reachable if the deferred debt is actually paid.
-
-| Field | Trace |
+| Claim | Evidence |
 |---|---|
-| Public tool/action and schema | all machinery tools; Night pass |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/machinery.ts#rollBreakdown` (seeded `machinery` stream), `#auctionRealisedGrossCents` (seeded `machinery.auction` stream); `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
-| Scheduler/Night caller | Night maintenance, cold exposure, lay-up, lease return, spill and tank-leak passes |
-| Persisted state | all machinery, shop, ledger and accrual markers above |
-| Observation/alert | service, grounding, fuel, cold, maintenance-deferred notices |
-| Recovery action | service/repair/replace |
-| Buyer/disposal gate | resale/auction/lien |
-| Ledger/NAV settlement | balanced postings; annual deferred accrual cap |
-| Exact source symbol | `src/farmbench/engine/finance-upkeep.ts#UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP`; `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` |
-| Evidence class | source-verified |
+| Horizon fixed, terminal outcomes reachable | 365-day calendar; `bankruptcyReason`; `scoreFarmRun` |
+| Multi-year supported | `runDispatcherNoopYears`, scripted `--years` |
+| Guard paths fail safely | Repair tool returns typed codes (`UNKNOWN_MACHINE`, `MACHINE_AT_FULL_CONDITION`, `REPAIR_ALREADY_PENDING`, `INSUFFICIENT_CASH`, `PARTS_UNAVAILABLE`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED`, `INSUFFICIENT_SKILL`) instead of throwing; `completeRepairJob` returns `NOT_READY`/`ALREADY_CONTAINED` |
+| Bounded integer settlement | wear ≤ 5 points/pass; hazard ≤ 0.6; debt cap 53 weeks; repair quote integer cents |
+| Support cost separate from viability | repair/upkeep postings are expenses; the score keeps NAV bases and profit; the committed scripted reference year is unprofitable on seeds 1–3 (README, committed-artifact) |
 
-## Findings
+## Economic caveat
 
-- **G10-1 (Medium, corrected in enhancement pass)** Deferred-upkeep accrual is
-  documented as "realism_v1 only" in `finance-upkeep.ts` and the prompt's matrix,
-  but `src/farmbench/engine/finance/obligations-night.ts:608-610` runs it
-  unconditionally on every Night, immediately followed by
-  `postUpkeepTimeWeightedAccrual`. Correction: the two postings do **not**
-  double-count - `upkeep.ts:394-405` posts only `weighted - base`, explicitly
-  subtracting the base accrual. The remaining gap is that the time-weighted leg
-  has no per-tick marker and no annual cap, so a replayed Night can post it
-  twice; the 53-week cap bounds only the first leg.
-- **Economical:** support cost is real (service fee, parts, labour, downtime), but
-  the flat-fee full restore (G3-1) makes neglect-then-service cheaper than honest
-  upkeep, so the economic result is not trustworthy even though the technical
-  plumbing is deterministic.
+The repair-price degeneracy (F09-01) and the flat-fee full service (F09-02) make the maintenance loop economically generous exactly when the machine is most degraded. That does not cause a harness fault, but it weakens the "repair vs replace" economics this prompt audits.
+
+## Verdict
+
+Gate 10 passes for terminal/repeatability; economic integrity is qualified by F09-01/F09-02.

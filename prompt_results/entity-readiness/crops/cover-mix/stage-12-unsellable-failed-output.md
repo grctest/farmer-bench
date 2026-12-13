@@ -1,6 +1,6 @@
-# Stage 12 — Unsellable and failed output (explicit)
+# Stage 12 — Unsellable and failed output, explicitly
 
-**Stage question:** Is it stated and enforced that a terminated/failed cover mix produces no sellable lot, that `CONTRACT_FALLBACK_FACTOR`/`contractSettlementMode` never apply to a null-price crop, and that failure paths reduce the service/N credit rather than mint cash or silently grant the full 5,000¢/ac?
+**Stage question:** Does the benchmark state that a terminated cover produces no cash crop, and do invariants/refusals prevent the mix from becoming money, with failure paths reducing credit rather than minting it?
 
 ## Gate verdicts
 
@@ -9,35 +9,32 @@
 | Exposed | Pass | source-verified |
 | Reachable | Pass | source-verified |
 | Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
+| Effective | **Fail** | source-verified |
 | Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
+| Settled & durable | Partial | source-verified |
 | Repeatable & economical | Partial | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Unsellable stated in bulletin | `observability.ts:1826-1840` (`unsellable:true`, `harvestMeans:'termination_or_grazing'`) | source-verified | confirmed |
-| Null-price refusal | `market-sale-paths.ts:596-605` | source-verified | confirmed |
-| Contract fallback not applied to null price | `settledLotPriceCents` returns refusal before contract terms; `contractSettlementMode('')` | source-verified | confirmed |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
-| N credit scales with biomass (crop path) | `crop-operations.ts:1426-1430` | source-verified | confirmed |
-| N credit flat (intercrop path) | `intercropping.ts:72-78`, `:456` | source-verified | **not reduced by biomass** |
-| Service credit requires a real cover stand | `crop-operations.ts:1467` | source-verified | confirmed |
-| **Hay lot defeats unsellability** | `forage.ts:1109-1141` + `markets.ts:631` | source-verified | **defect** |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Unsellable identity is published to the agent | `get_field_status.coverMix.unsellable`, `harvestMeans`, `economicLoop`; guide `coverMixBulletin` (`observability.ts`) | source-verified | confirmed |
+| `harvestToInventory` refuses | `src/farmbench/engine/harvest.ts#harvestToInventory` | source-verified | confirmed |
+| `assertStateInvariants` runs | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Contract fallback does not apply | `CONTRACT_DISCOUNTED_CROPS` excludes cover_mix (`src/farmbench/engine/timing-curves.ts`) | source-verified | confirmed |
+| Winterkill / failed stand reduces credit | failed stand → `coverMixBiomassKgHa` returns 0 → N credit 0; service credit is still posted in full if terminated | source-verified | **partial / defect (CM-03)** |
+| Poor biomass reduces credit | N credit biomass-scaled; service credit not | source-verified | **defect (CM-03)** |
+| Late termination is priced | only through the shared calendar; no cover-specific penalty | source-verified | partial |
+| **Hay outlet converts the cover into cash** | `forage.ts#baleForage`, `markets.ts` `sell_forage` | source-verified | **defect (CM-01)** |
+| Grazing returns feed/manure value | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | source-verified | confirmed |
+| Double sale of one lot is prevented | one inventory lot per bale; `sell_forage` checks quantity | source-verified | confirmed |
 
-## Full trace
+## Trace
 
-Failed/thin cover → `stage:'failed'` or low GDD fraction → biomass fraction low → smaller N credit (crop path) → no service credit unless terminated with a cover stand → invariants. Defect: any bale → hay lot → cash.
-
-## Source-verified specifics
-
-- The service credit is guarded to a cover stand that was not already credited, so a failed termination does not silently grant the full credit on the cropStand path.
-- The N credit on the cropStand path is proportional to biomass, so a poor stand earns less.
+Failure modes: failed stand (cropStand.stage 'failed') → zero biomass → zero N credit at termination, but a terminating work order on a failed stand still posts the 5,000¢/ac service credit because the guard only checks `isCoverMix` and the field-year watermark. Winterkill and poor biomass therefore do not reduce the headline credit, contrary to the prompt's intended failure pricing.
 
 ## Gaps
 
-- The intercrop termination path grants a flat N credit even for a failed/thin cover (CM-BIOMASS-M1).
-- The hay path lets a failed cover still be sold as hay if enough biomass exists to bale (CM-HAY-H1).
+- CM-03: failure paths do not reduce the service credit.
+- CM-01: the hay outlet is a second cash path.
 - No runtime probe.

@@ -1,86 +1,68 @@
-# Verification - crop-insurance evidence/indemnity
+# Verification
 
-## Fixed setup
+## Fixed evidence setup
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm",
-  horizon 365 days.
-- Runtime behaviour: **not re-probed**. No public-dispatcher probe was run.
+- Seed: **42**
+- Ruleset: **current** repository source (`realism_v1` where configurable)
+- Opening scenario: **standard diversified farm**
+- Horizon: **365 days**
+- Runtime: **not re-probed** - no dispatcher probe, no test run, no model provider.
 
-## Verified in source
+## Design documents read
 
-- `insurance-engine.ts#cropClaimReadiness` (:864), `#claimDocumentsFiledForCrop`
-  (:780), `#indemnityCents` (:254), `#indemnityCentsFromPolicy` (:264),
-  `#settleDuePreventedPlanting` (:447), `#preventedPlantingClaimKey` (:438),
-  `#preventedPlantingPaidKey` (:425), `#aphYieldFromHistory` (:317).
-- `finance/insurance-night.ts#insuranceSettlementNight` (:131) - day-365 gate,
-  fraud audit, coverage-void gate, readiness gate, single balanced posting,
-  `settledYear`/`settledCents` stamps.
-- `finance/lending-night.ts:126` calls `settleDuePreventedPlanting` in the
-  settlement sweep.
-- `tools/registry/insurance.ts` - `report_crop_loss` (:334), `claim_prevented_planting`
-  (:596), + `MISSING_DOCUMENT` refusal (:512).
-- `engine/state/invariants-insurance.ts:116-127` - paid-without-covered-claim check.
+All 57 non-test Markdown files directly under `lat.md/`, plus root `README.md`
+and `CHANGELOG.md`, with focus on `enterprise-economics.md#Upkeep, insurance, and lending`,
+`compliance-trade.md#Documents and label constraints`,
+`information-programs.md#Insurance`, and `finance-night.md#Insurance and payroll`.
 
-## Could not verify
+## What was verified (source-verified)
 
-- Whether a real seed-42 run reaches a state where both a PP payment and a
-  crop-loss indemnity are payable (CIE-04 is a source-level structural gap, not
-  a demonstrated payout on that seed).
-- Any NAV delta or year-boundary behaviour at runtime (no probe).
-- SM-03 NAV-delta mismatch caveat: not reproducible from source alone; no
-  evidence of a mismatch in the insurance paths read.
+- `enroll_insurance` policy authority (`tools/registry/insurance.ts:181-420`).
+- `claimDocumentsFiledForCrop` (`insurance-engine.ts:1076-1092`) and the
+  `report_crop_loss` refusal path (`tools/registry/insurance.ts:419-690`).
+- `cropClaimReadiness` (`insurance-engine.ts:1160-1186`) and both callers.
+- `indemnityCents`/`indemnityCentsFromPolicy` (`insurance-engine.ts:373-411`).
+- Day-365 settlement `insuranceSettlementNight`
+  (`finance/insurance-night.ts:131-365`) and its ordering in
+  `finance-system.ts:176`.
+- Prevented planting filing (`tools/registry/insurance.ts:693-940`) and
+  settlement (`insurance-engine.ts:681-827`, called from
+  `finance/lending-night.ts:116`).
+- NAV fold (`scoring.ts:1063-1068`).
 
-## Queries used (rg patterns)
+## What could not be verified
 
-- `export function (cropClaimReadiness|claimDocumentsFiledForCrop|indemnityCents|...|aphYieldFromHistory)`
-- `indemnityCentsFromPolicy|settleDuePreventedPlanting|indemnityCents\(`
-- `cropClaimReadiness`, `claimDocumentsFiledForCrop`, `reportCropLossNotice`
-- `insurance|margin|collateral|futures` in `state/invariants.ts`
+- Any runtime behaviour: whether a seeded 365-day run produces a PP + crop-loss
+  pair, the exact fine amount a run would post, whether the fraud branch or the
+  double payment occurs in practice. Source arithmetic shows both are possible;
+  it cannot show a dispatcher path succeeds.
+- Calibration of APH, coverage and PP factors (provisional per source notes).
+- The full invariant set for insurance state (read, not executed).
+
+## Commands / queries used
+
+`grep` tool and `grep -rn`/`sed` reads:
+
+```text
+cropClaimReadiness|claimDocumentsFiledForCrop|indemnityCents|indemnityCentsFromPolicy
+settleDuePreventedPlanting|preventedPlantingClaimKey|preventedPlantingPaidKey|preventedPlantingAcresKey
+preventedPlantingCumulativeKey|preventedPlantingPolicyAcresKey|preventedPlantingDedupeKey
+insuranceSettlementNight|settlementSweepsNight|settledYear|pp_paid
+coverageVoidForFilings|plantedAcres|insuredAcres
+```
+
+No `bun test`, no check chain, no dispatcher or model-provider run, no `lat check`.
 
 ## Evidence-class summary
 
-- source-verified: all stage facts and all four findings.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: the prompt's "resolved" notes for CIE-01/02/03 were treated as
-  historical; the current source was re-read and agrees that evidence gates
-  payment and that the payout is policy-derived.
+| Class | Use |
+|---|---|
+| source-verified | all stage facts and all four findings |
+| committed-artifact | none relied on |
+| runtime-probed | none |
+| historical | the prompt's resolved notes (CIE-01/02/03, one day-365 posting) were re-checked against current source |
 
-## Enhancement pass
+## lat.md
 
-Re-verified from current source (seed 42 setup unchanged; runtime not
-re-probed):
-
-- CIE-04: `preventedPlantingClaimKey` (`insurance-engine.ts:438-444`),
-  `settleDuePreventedPlanting` (`:447-549`), `indemnityCentsFromPolicy`
-  (`:264-292`), `insurance-night.ts:268-291`; Night ordering
-  `finance-system.ts:176` before `:195`.
-- CIE-05: `settleDuePreventedPlanting` has no `coverageVoidForFilings` call;
-  the crop-loss path does at `insurance-night.ts:277-308`; policy status is
-  also ignored at settlement.
-- CIE-06: `cropClaimReadiness` (`insurance-engine.ts:864-894`, override at
-  `:884`); callers `insurance-night.ts:310-315`, `tools/registry/insurance.ts:543-547`.
-- CIE-07: `reportCropLossNotice` (`insurance-engine.ts:799-845`, `:834`);
-  `invariants-insurance.ts:116-127`; `tools/registry/insurance.ts:507-532`.
-- NEW-01: per-event PP identity (`insurance-engine.ts:438-444`, `:92-100`) and
-  per-claim acre caps (`tools/registry/insurance.ts:650-706`) with no cumulative
-  policy-year acre tracking.
-
-Could not verify: whether two PP events are simultaneously eligible on seed 42
-(no dispatcher probe), and the dollar impact of NEW-01/CIE-04 on the opening
-scenario. Source-verified facts only.
-
-Queries/reads used: `grep` for
-`settleDuePreventedPlanting|indemnityCentsFromPolicy|insuranceSettlementNight|coverageVoidForFilings`,
-`export function (cropClaimReadiness|...)`,
-`PREVENTED_PLANTING_EVENT_IDS|PREVENTED_PLANTING_KIND`,
-`interface ProgramsState|programsState?:`; direct reads of
-`insurance-engine.ts:240-340,390-549,760-935`,
-`finance/insurance-night.ts:120-377`, `finance/lending-night.ts:110-159`,
-`finance-system.ts:130-208`, `invariants-insurance.ts:90-129`,
-`tools/registry/insurance.ts:100-219,490-799`. No bash, no test/harness/lat CLI
-run.
-
-Evidence-class summary for the enhancement pass: source-verified - all
-re-verifications and NEW-01; committed-artifact - none; runtime-probed - none;
-historical - the original prompt's resolved notes (unchanged).`
+No `lat.md/` change was made; this audit only writes reports inside its target
+folder.

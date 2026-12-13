@@ -1,26 +1,45 @@
-# Rumour-reliability farmer
+# Rumour-reliability farmer - fresh audit
 
-Lens: rumours carry a usable trust signal and event knowledge flags actually change decisions.
+Lens: rumours carry a usable trust signal and event knowledge flags actually
+change decisions.
 
-## Overall verdict
+Method: source-only audit against `lat.md` (non-test docs) and the current
+source tree. No app run, no dispatcher probe, no live provider: every claim is
+file/symbol-verified with a live-caller chain, and runtime behavior is marked
+**not re-probed** (batch rules forbid running the suite or the game). The
+persona is an AI agent playing a fixed-seed 365-day season through tool calls,
+reading seeded briefing rumours, weighting them by reliability, attending events
+and checking whether the flags change a real risk rate or work order.
 
-**Partially functional.** Rumours are generated deterministically and delivered in the observation with a per-tag reliability band, and knowledge flags are persisted and do reach a live consumer. The trust signal is weaker than advertised (`evidenceStrength` is a raw uniform draw, not a calibrated truth rate), and knowledge flags only tighten advice-observation fidelity; they never change a "relevant risk rate" or a work order despite the `attend_event` description. Evidence is source-verified only; the fixed-seed season was not re-probed.
+Target: `prompt_results/agent-extra-readiness/information/rumour-reliability-farmer/`
 
-- Technical result: rumour generation, reliability metadata, event attendance and flag persistence are live; flag effect is narrow and misdescribed.
-- Economic result: attending an event costs cash and owner hours; its payoff is limited to advice noise. Not re-probed at runtime.
-- Enhanced verdict: Partially functional -> **Partially functional** (unchanged). Enhancement pass: 3 confirmed, 1 corrected, 0 invalidated, 0 new. F4 was corrected (`rumourTruthRate` has one caller, `info-network.ts:236`; `:295` is `rumourReliability`); the F1/F2/F3 fixes were flagged as incomplete.
+## Verdict
 
-## Stage index
+The rumour trust signal is delivered and readable, and event attendance is a
+real paid, hour-consuming state mutation that grants a flag. Two limits matter:
+the flag's only live consumer is advice precision (no work order, risk gate or
+settlement reads it), and the price-rumour truth draw is recomputable from the
+published run seed, which bypasses the reliability band for an RNG-aware agent.
 
-1. [Orientation](./stage-1-orientation.md)
-2. [Seeded generation](./stage-2-seeded-generation.md)
-3. [Trust signal](./stage-3-trust-signal.md)
-4. [Tool exposure](./stage-4-tool-exposure.md)
-5. [Event flags](./stage-5-event-flags.md)
-6. [Flag effect](./stage-6-flag-effect.md)
-7. [Decision and settlement](./stage-7-decision-and-settlement.md)
-8. [Evidence and settlement](./stage-8-evidence-and-settlement.md)
+## Stage documents
 
-Plus [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | partial - rumour items only via get_observation |
+| 2 Seeded generation | [02-seeded-generation.md](02-seeded-generation.md) | works |
+| 3 Trust signal | [03-trust-signal.md](03-trust-signal.md) | works, bypassable via seed |
+| 4 Tool exposure | [04-tool-exposure.md](04-tool-exposure.md) | works |
+| 5 Event flags | [05-event-flags.md](05-event-flags.md) | works |
+| 6 Flag effect | [06-flag-effect.md](06-flag-effect.md) | partial - advice fidelity only |
+| 7 Decision and settlement | [07-decision-and-settlement.md](07-decision-and-settlement.md) | partial - no work-order effect |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial - no automated evidence |
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+Findings: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Shared context
+
+- Rumour engine: `src/farmbench/engine/info-network.ts#seededBriefingRumours`
+- Rumour delivery: `src/farmbench/tools/registry/observe.ts:347` (get_observation)
+- Event tool: `src/farmbench/tools/registry/info-events.ts#infoEventsToolEntries`
+- Flag consumer: `src/farmbench/tools/registry/info-advice.ts:566`
+- Design doc: `lat.md/information-programs.md#Advice and rumours`

@@ -1,77 +1,56 @@
-# Verification
-
-## What was verified
-
-- Labour-compliance and PPE engine source: `src/farmbench/engine/labour-compliance.ts`
-  (filings, obligations, PPE stock, hazard factor, Night sweep).
-- Night injury inputs: `src/farmbench/engine/labor-system.ts:215-276,789-809` uses actual
-  worked hours, live weather heat factor and `ppeStatus(state).factor`.
-- Safety rates: `src/farmbench/engine/safety-system.ts` (`safetyIncidentRate`,
-  `heatInjuryFactor`, `ergonomicInjuryRate`, `workerStrainExposure`).
-- Confined-space entry is caller-independent: `src/farmbench/engine/bin-entry.ts:51-78`
-  ignores caller oxygen/harness/observer attestations.
-- No opening-scenario initializer creates `extendedSystems.labourCompliance` (grep over
-  `src/farmbench/engine`), which is the basis of WSP-01.
-- WSP-7 lead: the opportunity catalog now has `safety_training` and `buy_ppe` conditions
-  (`src/farmbench/engine/profit-opportunities.ts:692-704`), so the prior "no safety/PPE
-  opportunity" note is stale.
-
-## What was not verified
-
-- No fixed-seed 365-day dispatcher run; runtime is **not re-probed**.
-- Protected-vs-unprotected crew economics are **not established**.
-- I did not run `bun test`, the check chain, a model provider or the lat CLI.
-
-## Queries used
-
-- `grep "labourCompliance" src/farmbench/engine`
-- `grep "workerStrainExposure|ergonomicInjuryRate|heatInjuryFactor" src/farmbench`
-- `grep "safety|ppe|PPE|certif" profit-opportunities.ts` (scoped follow-up read)
-- Direct reads of `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`,
-  `labour-compliance.ts`, `safety-system.ts` and `labor-system.ts` slices.
-
-## Evidence summary
-
-| Class | Count |
-| --- | --- |
-| source-verified | all gates and 5 findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+# Verification - worker safety / PPE
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime: not re-probed.
+| Item | Value |
+| --- | --- |
+| Seed | `42` (recorded setup; no run executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | "standard diversified farm" via `buildStartingState` |
+| Horizon | 365 days |
+| Date of audit | 2026-12-13 |
 
-## Enhancement pass
+## Evidence classes
 
-Re-verified against current source (runtime **not re-probed**, no dispatcher probe authorized):
+- **source-verified** - read from current source at the cited symbol (all findings).
+- **committed-artifact** - dated repo artifacts read but not treated as current proof (`tests/unit/engine/shop.test.ts`, `docs/reference/tools/*.json`).
+- **runtime-probed** - none. No fixed-seed dispatcher probe was authorized; runtime behavior is **not re-probed**.
+- **historical** - prior reports in this folder (WS-01, WS-02) consulted after the source pass, for ID preservation only.
 
-- WSP-01 confirmed: `labour-compliance.ts:360-362`; Night caller `labor-system.ts:522`; no
-  opening-state initializer for `labourCompliance` (grep). Fix flagged Needs improvement because
-  an unconditional sweep changes every scenario's cash after day 60 and breaks the module's
-  byte-identical contract (`labour-compliance.ts:1-7`).
-- WSP-02 confirmed: `labour-compliance.ts:172-189`; scope extended to `sprayPPEStocked`
-  (`:198-205`), `flowerCutPPEStocked` (`:207-213`) and the bin-entry harness gate
-  (`bin-entry.ts:78-82`).
-- WSP-03 confirmed: `labour-compliance.ts:496-512`.
-- WSP-04 confirmed: `safety-system.ts:42-67` vs `labor-system.ts:231`, `:781-809`.
-- WSP-05 corrected: the Night sweep charges once (`labour-compliance.ts:408-416`), but filing
-  later collects the grown remainder (`:286-304`), so "no further liability" is incomplete.
-- NEW-01: `isSafetyCertified` accepts any safety cert (`safety.ts:39-41`) and `rollInjury`
-  applies the 0.5 discount regardless of task (`labor-system.ts:228`).
+## Source map read
 
-Could not be re-verified without a run: the economics of protected vs unprotected crews and the
-dispatcher acceptance of every alias.
+- Registry/dispatch: `src/farmbench/tools/registry.ts` (`orderedTools:133`, `TOOL_REGISTRY:787`, uniqueness assert `851-860`, `availableToolsForState:955-979`, `providerVisibleTools:986-988`, `exportToolSchemas:1052-1114`), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME:303-331`, `handlerArgSurfaceFor:699-717`, `fallbackArgKeysFor:1411-1430`), `src/farmbench/tools/registry-types.ts` (`TOOL_ARG_ALIASES:274-351`, `normalizeToolArgKeys:358-406`), `src/farmbench/runner/tool-validation.ts` (`validateToolArgs:286-351`), `src/farmbench/runner/dispatcher.ts` (`invokeTool:924`, `invokeToolCore:1008`, boundary `1268-1303`, invariants `1538-1555`).
+- Safety/PPE/compliance: `src/farmbench/engine/safety.ts`, `safety-system.ts`, `labour-compliance.ts`, `labour-management.ts`, `lavor-system.ts` (injury/payroll/comp), `finance/payroll-night.ts`, `workforce.ts` (`attemptCertification`), `task-assignments.ts` (`cdlGateForHaul`).
+- Bin entry: `src/farmbench/engine/bin-entry.ts`, `drying.ts#binEntryAllowed`, `storage-logistics.ts#storageAirForDay`, `src/farmbench/tools/registry/operations.ts`, `storage.ts`, `infrastructure.ts`.
+- Observation/scoring/invariants: `src/farmbench/engine/observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `scoring.ts`, `state/invariants.ts`, `state/invariants-extra.ts`.
+- Docs: `lat.md/environmental-systems.md`, `compliance-trade.md`, `machinery-labor.md`, `community-welfare.md`, `finance-night.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `README.md`, `CHANGELOG.md`. `lat.md/agent-readiness.md`, `remediation-state.md` and `code-quality-improvements.md` do not exist in this checkout; `lat search` returned no results (semantic search unavailable), so direct reads and `grep` were used.
 
-Queries used: `labourCompliance`; `advanceLabourComplianceNight`;
-`certifiedRateMultiplier|isSafetyCertified|SAFETY_CERT`;
-`WORKERS_COMP_PREMIUM_RATE|compPremium|workersComp`; `workersCompPremiumCents|workersCompClaimCents`.
-Direct reads of `engine/labour-compliance.ts`, `engine/safety-system.ts`, `engine/safety.ts`,
-`engine/labor-system.ts:205-295,500-525,780-820,960-1120`, `engine/labour-management.ts:770-840`,
-`engine/bin-entry.ts`, `tools/registry/labor-payroll.ts:1-220`, and
-`prompts/scenario-prompts/46-worker-safety-ppe-farmer.md`.
+## Verified (source)
 
-Evidence-class summary: source-verified for every disposition; no new committed-artifact,
-runtime-probed or historical claims.
+- Exact single registration and phase of the four orientation tools, `buy_ppe`, `file_labour_compliance`, `pay_payroll`, `set_worker_schedule`, `rest_worker`, `train_worker`, `manage_workforce`, `bin_entry`, `manage_storage`, `get_bin_safety_status`.
+- Provider-schema narrowing for `set_worker_schedule`, `buy_ppe`, `manage_workforce`, `manage_storage` (static derivation from `fallbackInputSchema` + `mutationToolArgKeys`; no app execution).
+- Certification: closed ids, exam cost, seeded draw, pass/fail settlement, duplicate and cooldown gates, enforcement at spray/haul activation.
+- PPE: purchase, hazard factor, coverage math, consumers in injury and machinery breakdown rolls, no depletion.
+- Heat/ergonomics: live weather factor, strain rate inputs, injury roll, fatigue and recovery, availability gates.
+- Bin entry: shared `performBinEntry`, ignored caller attestations, persisted harness/observer, absent oxygen writer, dust/fire loss, record cap and invariants, air-basis divergence.
+- Employment: filing penalties, two Night authorities, payroll deadline/penalty, comp premium and claim settlement.
+
+## Not verified in this batch
+
+- Any runtime behavior (dispatcher acceptance, seeded injury frequency, 365-day profitability) - **not re-probed**.
+- No test suite or check chain was run (workspace rules). `tests/` files were read only as committed artifacts.
+- `lat check` was not run; no `lat.md/` edits were made.
+
+## Queries run
+
+- `lat search` -> no results (no semantic key); direct reads and `grep` over `src/farmbench` for the named symbols (`attemptCertification`, `ppeHazardFactor`, `sprayPPEStocked`, `heatInjuryFactor`, `rollInjury`, `performBinEntry`, `binEntrySafety`, `fileLabourFiling`, `advanceLabourComplianceNight`, `workersCompPremiumCents`, `machineSaleQuoteCents`).
+- Python one-liners reading `src/farmbench/tools/input-schema-fallbacks.json` (data inspection only).
+
+## Environment limitations
+
+- None observed: the workspace mount was readable; no EIO retries were needed.
+- Semantic search unavailable (no API key); tooling limitation, not a source finding.
+
+## Deliverable set
+
+`README.md`, `01-orientation.md`, `02-certification.md`, `03-ppe.md`, `04-heat-ergonomics.md`, `05-bin-entry.md`, `06-employment.md`, `07-profit.md`, `findings-and-fixes.md`, `verification.md`.

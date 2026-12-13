@@ -1,18 +1,37 @@
-# Stage 3: Tank bound
+# Stage 3 - Tank bound
+
+`refuelTank` must respect tank capacity and the 5 L reserve, and an overfill must fail cleanly without minting litres.
+
+**Verdict: Partial.**
 
 ## Evidence matrix
 
-| Gate | Observation | Symbol (file:line) | Evidence class |
+| Gate | Status | Evidence class | Exact source evidence |
 | --- | --- | --- | --- |
-| Machine tank | `space = capacity − tankBefore`; `TANK_FULL` when none | `tools/registry/machinery-logistics.ts:844-859` | source-verified |
-| Fill bounded | `fill = min(litres, space)` (winter swap bounded by capacity) | `machinery-logistics.ts:860-862` | source-verified |
-| Yard tank | `onHand + incoming + litres ≤ 2000` else `TANK_CAPACITY` | `machinery-logistics.ts:1267-1286` | source-verified |
-| Refuel clamp | `refuelTank` clamps to capacity | `engine/machinery.ts:615-628` | source-verified |
-| Overflow result | `withResult:true` returns `TANK_OVERFILL` + overflow litres | `machinery.ts:582-627` | source-verified |
-| Reserve | `FUEL_TANK_RESERVE_L = 5` | `machinery.ts:1297-1298` | source-verified |
+| Capacity is never exceeded | Pass | source-verified | `src/farmbench/engine/machinery.ts#refuelTank:668-681` returns `min(capacity, current + amount)` |
+| Overfill is reported | **Fail at the tool** | source-verified | `withResult: true` yields `TANK_OVERFILL` (`machinery.ts:677-680`), but no caller uses it; the tool computes `fill = min(litres, space)` and returns `OK` (`src/farmbench/tools/registry/machinery-logistics.ts:948-950`, `1172-1205`) |
+| Full tank is rejected | Pass | source-verified | `TANK_FULL` when `space <= 0` and no winter swap (`machinery-logistics.ts:940-947`) |
+| Yard tank cap | Pass | source-verified | `TANK_CAPACITY` when on-hand + incoming + requested exceeds 2,000 L (`machinery-logistics.ts:1037-1051`, `1390-1410`; `machinery.ts#YARD_TANK_CAPACITY_L`) |
+| Reserve is kept | Pass | source-verified | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve:1562-1582` never burns below `FUEL_TANK_RESERVE_L`; `#lowFuelReserveObservation:1538-1554` publishes usable litres |
+| No litres are minted | Pass | source-verified | Every write goes through `refuelTank`, which caps at capacity |
+| No litres are destroyed | **Fail** | source-verified | On a full tank with `grade: winter`, `fill` is charged/consumed (`machinery-logistics.ts:948-950`, `986-997`, `1103`) while the tank is written as `refuelTank(0, tankBefore, capacity) = tankBefore` (`:986-993`, `1103-1108`) |
 
-An overfill is prevented before charging: `fill` is the smaller of the request and free space, and the yard order checks the cap including incoming deliveries. No litres are minted.
+## Full trace
 
-Caveat: the refuel tool calls `refuelTank` without `withResult` (`machinery-logistics.ts:899-904,986-991`), so the overflow branch is not used; the clamp is silent. Because `fill` is already bounded, this does not lose or create litres today, but a future caller passing an unbounded amount would be silently truncated rather than told `TANK_OVERFILL`.
+- **Public tool:** `refuel` (`machinery-logistics.ts:828-1208`).
+- **Handler:** `refuel` invoke (`:837-1206`).
+- **Mutation:** `machinery.machines[i].fuelTankL`, `winterDiesel`, `coldStartRiskPct` (`:982-998`, `1092-1121`); inventory consumption (`:1064-1067`); scheduled delivery (`:1149-1169`).
+- **Night caller:** `deliverDueFuel` (`src/farmbench/engine/machinery-system.ts:1146-1220`).
+- **Observation:** `fuelTankL`, `usableL`, `fuelReserveL`, `litres`, `delivery` (`machinery-logistics.ts:1172-1205`).
+- **Ledger effect:** pump `fuel_expense`/`cash` (`:965-981`); yard `fuel_expense`/`inventory` for consumed value (`:1122-1141`); delivery `prepaid_expenses`/`cash` (`:1320-1332`).
+- **Source symbols:** `refuelTank`, `RefuelTankResult`, `TANK_OVERFILL_CODE`, `fuelBurnAgainstReserve`, `YARD_TANK_CAPACITY_L`, `FUEL_TANK_RESERVE_L`.
+- **Evidence class:** source-verified.
 
-**Stage 3 verdict: Fully functional** (with latent clamp caveat DIE-02).
+## Analysis
+
+The physical cap holds everywhere, and the yard tank has an explicit rejection. The machine tank does not: an overfill request is quietly shrunk to the available space, so an agent sees `OK` with fewer litres than it asked for rather than a named refusal. Worse, the winter-swap branch deliberately bypasses the space check and then writes the tank back at its old level while consuming yard stock or cash for the requested litres. The litres leave inventory (or cash) and enter nothing - the tank is unchanged. That is a conservation defect, not a cosmetic one.
+
+## Stage findings
+
+- **D-01 (High):** the full-tank winter swap charges/consumes litres without adding any.
+- **D-03 (Medium):** overfill is silently clamped instead of rejected.

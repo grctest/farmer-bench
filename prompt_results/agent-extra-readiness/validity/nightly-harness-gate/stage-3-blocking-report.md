@@ -1,29 +1,17 @@
 # Stage 3 - Blocking report
 
-Inspect `blocked`, `exampleFailures`, `metamorphicFailures`, `exploitViolations`,
-`driverSamples` and the seed-set hash in the emitted JSON.
+Question: inspect `blocked`, `exampleFailures`, `metamorphicFailures`, `exploitViolations`, `driverSamples` and the seed-set hash in the emitted JSON.
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `BlockingReport` (`nightly-harness.ts:42-58`). |
-| Registration/availability | Produced by `runNightlyHarness`; serialized in `runNightly` (`validity-gates.ts:252-265`). |
-| Handler | `blocked` = any of zero counts, below minimums, example/metamorphic/end-to-end failures, exploit margin failure, non-deterministic or out-of-band driver (`nightly-harness.ts:335-343`). |
-| Engine mutation | None. |
-| Scheduler/Night caller | Release nightly step. |
-| Persisted state/invariants | Artifact includes `reportHash = canonicalHash(report)` (`:422-431`). |
-| Observation/alert | `blocked` drives exit code (`validity-gates.ts:271`). |
-| Ledger/NAV | `driverSamples[].navCents`. |
-| Source symbol | `src/farmbench/validity/nightly-harness.ts#BlockingReport`, `#runNightlyHarness` |
-| Evidence class | source-verified |
+`BlockingReport` (`src/farmbench/validity/nightly-harness.ts:42-64`) carries `examples`, `exampleFailures`, `driverSamples`, `exploitSamples`, `metamorphicFailures`, `endToEndFailures`, `blocked`, `driversSampled`, `horizonsSampled`, `yearDriversIncluded` and `seedSetHash`. `blocked` is computed from all failure channels plus non-determinism and out-of-band drivers (`nightly-harness.ts:332-348`). The `nightly_gate` JSON emits `blocked`, `reportHash`, `exampleFailures` (first 20), `metamorphicFailures`, flattened `exploitViolations`, `driverSamples` and the full artifact (`scripts/validity-gates.ts:252-266`). The seed-set hash is `canonicalHash({seeds, exploitSeeds})` (`nightly-harness.ts:349`).
 
-## Trace
+## What is broken
 
-All named fields are populated: `exampleFailures` (capped to 20 in the JSON), `metamorphicFailures`,
-flattened `exploitViolations` (`validity-gates.ts:258-263`), `driverSamples` and `seedSetHash`
-(via scope and `artifact.report.seedSetHash`). Fully functional.
+The seed-set hash is emitted but not consumed by the gate: `nightlyEvidenceFrom` (`nightly-harness.ts:384-410`) returns only `blocked`, `baselinePass`, `examples` and distinct driver sample count, and `evaluateNightly` (`src/farmbench/validity/gates.ts:583-610`) checks only those fields. A change in the sampled seed set that still passes the harness is invisible to V11. `--check` can compare `reportHash`/`seedSetHash` against a prior artifact (`scripts/validity-gates.ts:213-249`), but the release workflow does not pass `--check` (see stage 7).
 
-## Result
+## Fix
 
-Functional.
+Carry `seedSetHash` (and `reportHash`) into `nightlyEvidenceFrom` and have `evaluateNightly` compare them against an expected baseline artifact.
+
+Runtime: not re-probed.

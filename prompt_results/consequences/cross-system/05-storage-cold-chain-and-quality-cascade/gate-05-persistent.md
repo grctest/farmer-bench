@@ -2,17 +2,25 @@
 
 Grade, hold, residue, wet clock and shrink survive their documented boundaries.
 
-- The clock rollover only increments `yearIndex` and resets `day` to 1; it clears no state
-  (`clock.ts:122-130`). There is no year-boundary wipe of `InventoryLotState`.
-- Wet clock is cleared only when drying/aeration actually reaches the catalog safe moisture:
-  `clearWetClockIfDry` returns the lot unchanged when no profile safe limit exists
-  (`drying.ts:119-140`), so an unprofiled lot keeps its clock.
-- Hold: `lotHoldActive` reads `lotHoldUntilTick` against `clock.ticks` (`food-safety.ts:467`,
-  `:556`).
-- Residue: `residueTestResult` is persisted and validated by `assertFoodSafetyState`
-  (`storage-state.ts:181-187`).
-- Heat-damage stamp survives a safe re-dry as a residual dock (`drying.ts:536-570`).
-- Slow-moving lot products may still be in a structure across the boundary because the lot
-  record, not the year, owns them.
+## Trace tuple
 
-Verdict: **pass** (source-verified persistence design). 730-day continuation not re-probed.
+- **Public tool/action and schema**: `end_phase`, rollover, lot split.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: [[src/farmbench/engine/facade.ts#endPhase]].
+- **Engine mutation**: clock advance.
+- **Scheduler/Night caller**: `clock`.
+- **Persisted state**: `wetHoldingHours`, `heatDamageApplied`, `lotHoldUntilTick`, `residueTestResult`, `storageQuality.*` with `storedYearIndex`/`storedDay`, `lastFlowerDecayOrdinal`, `donRiskPct`, `expiryDay`.
+- **Observation/alert**: cross-year deadlines.
+- **Recovery action**: n/a.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
+- **Exact source symbols**: [[src/farmbench/engine/state/storage-state.ts#InventoryLotState]], [[src/farmbench/engine/state/storage-state.ts#InventoryStorageQualityState]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+Lot damage fields are persisted objects/scalars with absolute day/year stamps or monotone ordinals. `lastFlowerDecayOrdinal` prevents a repeated Night from decaying the same bunch twice. Splits copy the quality/heat/hold fields (`crop-haul.ts:608-661`). Holds are tick ordinals, so they survive rollover. `expiryDay`/`productExpiryDay` are persisted deadlines.
+
+No silent reset was found. No replay was executed.
+
+**Result: PASS.**

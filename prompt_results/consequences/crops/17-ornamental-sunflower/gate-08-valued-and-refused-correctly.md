@@ -1,15 +1,18 @@
 # Gate 8 — Valued and refused correctly
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+**Verdict: Met with one settlement-truth defect.** Source-verified; runtime not re-probed.
 
-1. Grade: `flowerHarvestGrade`/`evaluateFlowerQuality`; lot grade `flowerLotGrade`
-   (`flower-quality.ts:225`).
-2. Sale grade: `persistedFlowerSaleGrade` → stamped, snapshot, else `cull`
-   (`flower-quality.ts:240`).
-3. Settlement: `settleFloristDemand` prices each bunch via `settledLotPriceCents`
-   on the persisted grade (`flower-enterprise.ts:313`); cull/failed-holding excluded.
-4. Only-cull: `QUALITY_REFUSED`, `enablingTool: sell_direct` (`flower-enterprise.ts:328`).
-5. Cap: `CAPACITY_EXCEEDED` beyond headroom (`flower-enterprise.ts:297`).
-6. **No oilseed conversion:** bunch-only unit (`flower-contract.ts:46`); no bushel/test-weight path on a bunch lot.
+## Trace tuple
 
-**Verdict: pass (source-verified).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | `settle_florist_demand`, `sell_direct` on florist/cull channels, `sell_spot_lot` |
+| Handler | `settleFloristDemand`, `channelAcceptsGrade`/`directSaleEffectiveGrade`, `settledLotPriceCents` |
+| Grade truth | `persistedFlowerSaleGrade(lot)` prefers the stamped lot grade, which `advanceStoredCropQuality` updates from the decayed snapshot; a failed cooler forces cull via `flowerLotHoldingFailed` |
+| Demand cap | `FLORIST_DEMAND_MIN_BUNCHES = 120` .. `MAX = 480`, per crop/year, `CAPACITY_EXCEEDED` above headroom |
+| Cull exclusion | `settleFloristDemand` refuses cull-only inventory (`QUALITY_REFUSED`, enabling `sell_direct`); `flower_cull` is the cull channel |
+| Defect | A zero-priced settlement still records an `ok: true` row and blocks same-day retry (OS-03) |
+| Exact source symbol | `settleFloristDemand`, `persistedFlowerSaleGrade` |
+| Evidence class | source-verified |
+
+No caller label was found that lifts cull to a premium grade at an outlet.

@@ -1,35 +1,19 @@
-# Stage 09 - Interaction with the crop enterprise
+# Stage 9 - Interaction with the crop enterprise it serves
 
-**Stage question:** Does a `plant` order flow through `applyFieldOperationCompletion`/`applyCropWorkOrderCompletion` into persisted stand, population, depth and field history; does an uncalibrated planter change the stand; are `no_till_coulter` and `precision_seed_meter` real options that require `plant` and change field state; does implement weight feed compaction?
+**Verdict: Fully functional** (source-verified).
 
-## Gate verdicts
+## Required trace
 
-| Gate | Verdict | Evidence class |
+| Element | Exact source symbol | Evidence |
 |---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+| Planting completion writes stand/population/depth/field history | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Calibration changes the actual stand | `crop-completion.ts` (`planterPopulationFactor`, `seedQuality` from `planterSeedErrorPct`/`unevenEmergencePenaltyPct`) | source-verified |
+| Zone stand parity | `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` | source-verified |
+| `no_till_coulter` (250 kg, 45,000 c) and `precision_seed_meter` (40 kg, 85,000 c) are real options requiring `plant` | `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS`, `#factoryOptionCapabilityMismatch`, `#factoryOptionsAdjustments`; `src/farmbench/tools/registry/machinery-configure.ts` | source-verified |
+| Implement weight feeds compaction | `crop-completion.ts` (`implementWeightKg` from configure), `src/farmbench/engine/crop-operations.ts` (`machinePhysicsForOrder`), `src/farmbench/engine/machinery-system.ts` | source-verified |
+| Options priced and persisted | `configure_machine` (option price posted, `installedOptions` stamped) | source-verified |
 
-## Evidence matrix
+## Notes
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Stand/population/quality written at completion | `src/farmbench/engine/crop-completion.ts` lines 882-965 | source-verified | Confirmed |
-| Calibration changes population and quality | same, lines 911-941 | source-verified | Confirmed |
-| `precision_seed_meter` supplies a precision plate | same, lines 947-965 (`PRECISION_METER_ESTABLISHMENT_FACTOR`) | source-verified | Confirmed |
-| Options require `plant` capability | `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS` (1126-1140); `#factoryOptionCapabilityMismatch` (1188-1197) | source-verified | Confirmed |
-| Implement weight feeds compaction | `src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder` (389-445); `src/farmbench/engine/crop-completion.ts#compactionUplift` call (line 1187) | source-verified | Confirmed |
-| `no_till_coulter` has no no-till effect | only weight/price in `MACHINE_FACTORY_OPTIONS`; not read in `crop-completion.ts` | source-verified | Gap |
-
-## Trace
-
-`plant` order -> `applyFieldOperationCompletion` -> `applyCropWorkOrderCompletion` -> `calibrationSource` -> population/quality factors -> field stand/history. Configure -> `configure_machine` stamps `installedOptions` and `implementWeightKg` -> completion -> `compactionUplift`.
-
-## Source-verified specifics and gaps
-
-- The plant-to-stand loop is not record-only: stand, population and quality are persisted and the uncalibrated penalty is real (source-verified).
-- `no_till_coulter` is a real priced option but only adds 250 kg of weight (which increases compaction) and has no no-till residue/capability effect (P8-03, Medium).
+- The loop is not a planted-acres counter: the calibration-driven population factor and seed quality are persisted into the stand, and implement weight reaches the compaction physics.
+- A caller cannot name an option the attachment's capability does not support (`IMPLEMENT_INCOMPATIBLE`).

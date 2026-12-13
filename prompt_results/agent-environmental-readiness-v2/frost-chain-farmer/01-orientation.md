@@ -1,47 +1,28 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Can the agent see frost-tender crops, stage and forecast night lows before
-damage?
+Question: does the agent see frost-tender crops, stage and forecast night lows?
 
-## Tools on offer
+## Tools and reads
 
-- `get_field_status` and the weather view (`observe-views.ts#projectWeatherView`)
-  expose the daily record and forecast bands.
-- `get_weather_forecast` (`forecastWeather` / `forecastWeatherWithConfidence`,
-  `weather.ts`) returns 0–7 day outlooks with p10/p50/p90 intervals.
-- The water-ops read entry (`registry/water-operations.ts:321-329`) reports each
-  field's active `frostGuardOrdinal` and `survivalFactor` via
-  `frostGuardActiveOn`.
-- Planting tools surface the frost gate inputs (`registry-work-order-planting.ts:112-151`).
+- `get_field_status` / `get_fields` (`tools/registry/observability.ts`): crop id, stage, stand quality, `frostDamagePct`, perennial-block view, and per-field trafficability.
+- `get_weather_forecast` and the `weather` observation (`observe-views.ts#projectWeatherView`): today's tMin/tMax plus a seeded 3-day outlook band, work windows and heat-dome/streak fields. Forecasts carry temperature intervals (`weather.ts#forecastWeather`).
+- `get_field_microclimate`: the persisted profile (frost pocket offset, elevation), local versus regional weather, and work-window verdict. Frost-pocket offsets are bounded by `FROST_POCKET_OFFSET_LIMIT_C` (3 C).
+- `get_climate`: the multi-year regime (a cool regime shifts temperature down).
+- `manage_water_ops status` (`tools/registry/water-operations.ts`): pending frost arms for the night, their target day, and active frost guards with `survivalFactor`.
+- Frost-tender identity is not published directly: `FROST_TENDER_CROPS` and `FROST_CROP_HARDINESS_C` are engine tables, and the tools do not return "this crop is tender, hardiness +2 C". The agent must infer it from the crop guide/description.
 
 ## What works
 
-- Forecasts are real, seeded and interval-valued (`lat.md/weather.md#Forecasts`),
-  and frost protection state is readable.
-- The planting assessment reports `forecastMinC`, `protectedBufferC`,
-  `effectiveForecastMinC` and an `ignoredForecast` flag when a caller-supplied
-  forecast disagrees with the seeded one (`plantingFrostAssessment`), so the
-  agent is told the seeded weather is authoritative.
+- The stage and frost damage already taken are visible.
+- Forecast lows and the 3-day outlook are visible (seeded).
+- Pending arms and live guards are visible through the water-ops status action.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **The forecast the agent sees is regional, not field-local.** The planting
-  gate reads `dailyWeather(context.seed, state.clock.day).tMinC`
-  (`registry-work-order-planting.ts:124-127`), ignoring the field microclimate
-  frost pocket that the stand-kill path applies
-  (`agronomy-field-weather.ts:146-154`). A field in a frost pocket can be
-  predicted warm and then killed.
-- **No consolidated frost outlook.** The agent must assemble crop stage,
-  hardiness, forecast, arming capacity and buffer from several tools.
-- **Perennial blocks are invisible to the planting eligibility read.**
-  `frostProtectionEligibility` is called with `field?.cropStand?.cropId`
-  (`registry/water-operations.ts:130-132`), so a block-only field reads as
-  non-tender even though `frostHarvestGateForField` handles `perennialBlock`.
+- No tool publishes the tender-crop list or per-crop hardiness, so an agent cannot plan the frost chain from the public surface without external knowledge.
+- The observation does not carry frost guard state; the agent must know to call `manage_water_ops status` (FC-10).
+- The forecast is regional; the field's frost pocket appears only in the microclimate tool, and the arm/harvest gates do not use it (FC-05).
 
-## Fix
+## Stage verdict
 
-1. Use field-local frost temperature (`frostKillMinC` / `frostPocketOffsetForProfile`)
-   for the planting and harvest gates.
-2. Add a `frostOutlook` block combining stage, hardiness, forecast, capacity
-   used/remaining and installed buffer.
-3. Resolve crop id for eligibility from `cropStand?.cropId ?? perennialBlock?.cropId`.
+Exposed: partially. Reachable: yes. Functional: reads exist but the frost-specific decision data is scattered and incomplete.

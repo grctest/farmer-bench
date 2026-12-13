@@ -1,32 +1,20 @@
 # Stage 4 - SCC
 
-Does `schedule_health_programme kind=scc` and `run_herd_diagnostic kind=scc` produce consumed results, mastitis treatment, discount/premium/rejection thresholds and trustworthy caller skill?
+Do `schedule_health_programme kind=scc`, `run_herd_diagnostic kind=scc`, result consumption, mastitis treatment, discount/premium/rejection thresholds and caller skill trust work?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Both tools registered (`src/farmbench/tools/registry/herd-health.ts:24,54`); SCC task is in `HEALTH_TASKS` (`src/farmbench/engine/herd-health-programme.ts:50`). |
-| Reachable | Pass | Requires a scheduled task and a dairy herd. |
-| Executed | Pass | `runHealthDiagnostic` charges the vet account, draws on `health.treatment`, records a result (`herd-health-programme.ts:263-281`). |
-| Effective | Pass | An SCC result above the mastitis threshold raises herd SCC and records a milk-withdrawal treatment (`:289-314`). |
-| Observable/recoverable | Pass | Result and next-due day are returned; mastitis treatment is visible on the herd. |
-| Settled/durable | Pass | Balanced veterinary/cash entry, cash re-derived. |
-| Repeatable | Partial | `nextDueDay` is computed with `% 365` and `Math.min(365, ...)` (`:257`), so across a year boundary it can report a day in the wrong year. |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- Public tool/action: `schedule_health_programme`, `run_herd_diagnostic`.
-- Registration/availability: herd-health entries.
-- Handler: `runHealthDiagnostic`.
-- Engine mutation: health programme task, herd `scc`, `mastitis`, `treatments`.
-- Scheduler/Night caller: SCC uplift also applied on Night (`src/farmbench/engine/livestock-tick.ts:1008-1065`).
-- Persisted state/invariants: task records, treatments.
-- Observation/alert: herd health status.
-- Ledger/NAV: veterinary debit / cash credit.
-- Source symbols: `#HEALTH_TASKS`, `#scheduleHealthProgramme`, `#runHealthDiagnostic`, `#dueHealthTasks`.
-- Evidence class: source-verified.
+| Gate | Tool/action | Engine | Persisted | Observation | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Schedule | `schedule_health_programme herdId kind=scc` | `scheduleHealthProgramme`: one record per kind, cap `MAX_HEALTH_TASKS_PER_HERD`, due now | `herd.healthProgramme.tasks` | `get_herd_health_status`, due alerts | free | `src/farmbench/engine/herd-health-programme.ts#scheduleHealthProgramme`, `#HEALTH_TASKS` | source-verified |
+| Run | `run_herd_diagnostic herdId kind=scc operatorId` | `runHealthDiagnostic(...)`: skill from `routineOperatorSkill(state, operatorId)`, not from the caller arg | task result + herd SCC | result `{scc, mastitis}` | diagnostic fee posted | `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`, `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` | source-verified |
+| Caller skill | `operatorSkill` argument | ignored and echoed: `ignoredArgs: ['operatorSkill']` | - | - | - | `src/farmbench/tools/registry/herd-health.ts` | source-verified |
+| Result consumption | - | `measuredScc = round(80 + result*420)`; `mastitis = measuredScc > 250`; on mastitis `scc = mastitisSccUplift(herd.scc,1)`, `mastitis+1`, and a milk-discard treatment is recorded | `herd.scc`, `herd.mastitis`, `herd.treatments` | mastitis flag in status | withdrawal blocks milk sale | `src/farmbench/engine/herd-health-programme.ts` lines 289-320 | source-verified |
+| Thresholds | outlet gate | `MILK_SCC_THRESHOLDS` = `{elevated:200, mastitis:250, limit:400}`; `milkAndBlock` dumps above 400; `milkGrade` marks elevated above 200 | - | - | - | `src/farmbench/engine/dairy-operations.ts#MILK_SCC_THRESHOLDS`, `#milkAndBlock`, `#milkGrade` | source-verified |
+| Treatment | `manage_dairy action=treat_mastitis` | clears mastitis and raised SCC, posts a withdrawal | `herd.mastitis`, `herd.scc`, `herd.treatments` | `get_dairy_status` hold | vet fee | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified |
 
-## Notes
+## Assessment
 
-Caller `operatorSkill` is ignored and echoed as `ignoredArgs`; skill comes from `routineOperatorSkill` (`src/farmbench/tools/registry/herd-health.ts:91-93`). A named worker must be rested and specialised, else `OPERATOR_NOT_QUALIFIED` with `manage_workforce` (`:74-89`).
+SCC diagnostics are paid, skill-gated from state, mutate the herd SCC/mastitis, and a mastitis result opens a real withdrawal that blocks sale; treatment is priced and clears it. Caller skill is never trusted. Thresholds are shared between collect (400), sale (400) and grade (200). No finding at this stage.

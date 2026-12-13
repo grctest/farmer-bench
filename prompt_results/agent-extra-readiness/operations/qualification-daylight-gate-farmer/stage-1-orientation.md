@@ -1,24 +1,17 @@
 # Stage 1 - Orientation
 
-Does the agent see operator skill, authority, fatigue and daylight windows before binding orders?
+## What the agent can see before binding
 
-## Evidence matrix
+- `get_observation` -> `Observation.workOrders` (`src/farmbench/engine/observe.ts:2868`) with `WorkOrderObservation` fields including `operatorQualified`, `operatorFatigue`, `daylightLegal` (`observe.ts:1651-1685`). These are filled by `observe-views.ts` from live engine state: `operatorQualifiedForOperation` at `observe-views.ts:1654`, `daylightLegal` from `phaseCapacity(...).fieldHours > 0` at `:1662-1665`.
+- `readiness` view per employed hand: role, skill, fatigue and certifications (`lat.md/tools.md#Observations`; `crewReadiness`).
+- `get_action_capacity` publishes `schedulableCrew`, `effectiveCrew`, `boundMachines`, owner-hours status and paused-order `predictedClearTick` (`src/farmbench/tools/registry/scheduler.ts:262-340`).
+- `get_workforce` / `manage_workforce` status publishes skill floors and specialties (`registry/workforce.ts` via `workforceToolEntries`).
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | `get_action_capacity`, `get_scheduler_status`, worker/owner status tools. |
-| Registration/availability | Capacity tool publishes `daylightHours` through `PhaseCapacity` (`src/farmbench/engine/scheduler/capacity.ts:424-469`); status publishes owner status and paused orders (`src/farmbench/tools/registry/scheduler.ts:323-332`). |
-| Handler | `capacityResourcesForState` derives crew/fleet; `phaseCapacity` derives daylight; `ownerStatusPayload` reports fatigue/workload. |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Same derived capacity used by dispatch and by `get_action_capacity` (`lat.md/scheduler.md#Scheduling loop`). |
-| Persisted state/invariants | Reads labour workers, machinery fleet and wellbeing seams. |
-| Observation/alert | Capacity readout, work-window observation, owner status. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity`; `#capacityResourcesForState`. |
-| Evidence class | source-verified. |
+## What works
 
-## Trace
+Qualification, fatigue and daylight truth is projected into the observation rather than being hidden state, so the agent can check a binding before it happens.
 
-Before binding, the agent can read how many crew and machine slots exist, how many daylight hours the phase has, and owner fatigue. Worker injury/illness/time-off appear through the worker readouts that `workerAvailable` consults. Work windows (smoke, lightning, trafficability) are exposed through the weather/work-window observation.
+## What is missing
 
-This stage is functional.
+- `daylightLegal` is a boolean per order, not a per-operator window; the agent cannot see the sunrise/sunset hours directly (F3 note in [findings-and-fixes.md](findings-and-fixes.md)).
+- The owner's wellbeing score gate used by activation is not shown alongside `operatorQualified` (F2).

@@ -1,43 +1,31 @@
-# Variety-selection farmer audit
+# Variety-selection farmer - readiness audit
 
-Narrow strategy: a seed-variety matcher whose edge is fit -- ranking varieties against
-field stress and market destination, then planting the right genetics on the right acres.
+Persona: a seed-variety matcher whose edge is fit - ranking varieties against field stress and market destination, ordering seed with refuge compliance, and planting matched genetics without saved-trait violations.
+Prompt: `prompts/scenario-prompts/56-variety-selection-farmer.md`.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime behavior: **not re-probed** (source-only audit; no dispatcher
-probe authorized).
+## Fixed setup record
 
-## Overall verdict
+- Seed: `1`. Ruleset: `realism_v1` (the only ruleset).
+- Opening: canonical `standard` opening; crop/field domains active.
+- Horizon: 365 days / 1,460 ticks.
+- No runtime probe was authorized or run. Runtime behavior is **not re-probed**.
 
-**Partially functional.**
+## Overall verdict: Partially functional
 
-Enhancement pass (source re-verification): original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**. Counts: confirmed 4, corrected 1, invalidated 0, new 0. See [findings-and-fixes.md](findings-and-fixes.md).
-
-- Technical support: the ranking, seed-ordering, planting, soil-interaction and settlement
-  paths exist and are wired through the public registry. `get_variety_ranking` is a live
-  read tool that now consumes an optional `fieldId` (soil-class multiplier) and ranks
-  engine + catalog varieties. `order_input` and `plant_field` are live mutations with
-  deposit, stock caps, supplier shocks, refuge checks, variety identity and seed debit.
-- Economic result: **not established.** No 365-day run was performed. Whether variety fit
-  converts to profit cannot be proven from source alone, and neither seed 1 nor a generic
-  reference year would establish it.
+- Technical support: **partially functional (source-verified)**. The planting chain is real: the ranking tool exists and applies soil class when a field is named, ordering validates crop/variety compatibility and persists variety identity on the seed lot, planting clamps the GDD target to the catalog band and applies variety yield/tolerance traits to the stand, and the seed lot's variety must match the requested one. The weak links are decision support and stewardship evidence: the ranking consumes only soil class (not the other persisted stress reads) and no destination price, and refuge compliance ultimately rests on the caller's own attestation persisted on the seed lot rather than measured planted refuge.
+- Economic result: **not established**. No fixed-seed 365-day run was executed.
 
 ## Stage documents
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (read surface) |
-| 2 Ranking | [stage-2-ranking.md](stage-2-ranking.md) | Partially functional -- advisory only, no persisted decision |
-| 3 Ordering | [stage-3-ordering.md](stage-3-ordering.md) | Partially functional -- refuge requirement skipped for variety-encoded SKUs |
-| 4 Planting | [stage-4-planting.md](stage-4-planting.md) | Fully functional (auto-bind now exists) |
-| 5 Stewardship | [stage-5-stewardship.md](stage-5-stewardship.md) | Partially functional -- order vs planting gate asymmetry |
-| 6 Soil interaction | [stage-6-soil-interaction.md](stage-6-soil-interaction.md) | Fully functional (source-verified factors) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable -- economic result requires a run |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source-verified) |
+| 2 Ranking | [stage-2-ranking.md](stage-2-ranking.md) | Partially functional - soil class only, no destination |
+| 3 Ordering | [stage-3-ordering.md](stage-3-ordering.md) | Functional with dead stock paths |
+| 4 Planting | [stage-4-planting.md](stage-4-planting.md) | Functional - auto-bind present |
+| 5 Stewardship | [stage-5-stewardship.md](stage-5-stewardship.md) | Partially functional - attestation-based refuge |
+| 6 Soil interaction | [stage-6-soil.md](stage-6-soil.md) | Functional (source-verified) |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) -- 0 Critical, 0 High, 2 Medium, 3 Low.
-Verification: [verification.md](verification.md).
-
-## Evidence labels
-
-Every material claim is labelled **source-verified** (file:line), **committed-artifact**,
-**runtime-probed**, or **historical**. No claim here is runtime-probed.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) - **Critical 0, High 0, Medium 2, Low 3**.
+Method: [verification.md](verification.md).

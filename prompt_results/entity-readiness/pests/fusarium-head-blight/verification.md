@@ -1,58 +1,45 @@
-# Fusarium head blight (`fusarium_head_blight`) — verification
+# Verification - fusarium head blight
 
-## Fixed evidence setup
-- Seed: `42`; Ruleset: current; Opening scenario: "standard diversified farm"; Horizon: 365 days.
-- **Runtime behaviour: not re-probed.** No `bun test`, full check chain, live provider, `lat` CLI, or dispatcher probe.
+## Method
 
-## What was verified (source-verified)
-- `PEST_PROFILES.fusarium_head_blight` values, hosts and stage gate (`pests.ts:407-421`).
-- Pressure math (`pests.ts:749-902`) and weather caller (`crop-zones.ts:1617-1658`).
-- Advisory-vs-live classification of the five named helpers.
-- Wheat/barley harvest branch, grade mapping, DON stamping (barley only), malting rejection (`crop-completion-harvest.ts:936-1078`, `:1170-1176`, `:1330`).
-- `fusariumTimingAdjustment` hardcoded curve (`crop-quality.ts:1964-1989`).
-- Mycotoxin consumers (`drying.ts:918-960`, `crop-quality.ts:2641-2662`).
-- Resistance and beneficial/wildlife live paths (`application-constraints.ts:1794-1824`, `agronomy.ts:617-726`, `beneficials.ts:283-356`, `wildlife.ts:330`, `:506`).
-- Spray gates and rejection codes.
-- `CROP_SPRAY_WINDOWS` barley entry vs absent winter-wheat entry (`pests.ts:1250-1282`).
+- Source-only audit of `/workspace/farmer-bench` (shared context under `/workspace/board_game` is not involved).
+- Evidence setup: seed 42, `realism_v1` (`src/farmbench/engine/run-config.ts:241`), standard diversified farm, 365-day horizon.
+- Docs read: non-test Markdown directly under `lat.md/`, `README.md`, `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` excluded; `plans/` and `deferred/` not used for status.
+- No `bun test`, no full check chain, no dispatcher probe, no live model provider. Runtime behaviour is **not re-probed**.
+- Every claim is labelled source-verified, committed-artifact, runtime-probed or historical. No runtime claim is made.
 
-## What could not be verified
-- 365-day economics (grade/DON saved vs 2,400¢/acre and resistance carryover) — needs a dispatcher run, not authorised.
-- Second-season persistence end-to-end.
-- Whether spray cash is posted at creation or execution (only beneficial/winterisation funds checks confirmed).
-- Full downstream sale-outlet enforcement (lot truth confirmed; every buyer not traced).
+## Evidence classes used
 
-## Queries / commands used
-- `grep` across `src` for the named helpers, `diseaseSeverityYieldFactor|donRiskPct|mycotoxinRiskIndex|fusariumRejected|fusariumTimingAdjustment|potatoBlightTimingAdjustment|sclerotiniaTimingGrade`, `settledPestProfileId`, `blightPressure`, `diseaseGrade`.
-- Direct `read` of the cited ranges.
-- `rg` unavailable (`rg: command not found`); grep tool used instead.
+| Class | Where |
+|---|---|
+| source-verified | All findings and stage rows (file/symbol citations) |
+| committed-artifact | `lat.md/` descriptions treated as design intent, not proof of current behaviour |
+| runtime-probed | none |
+| historical | prior-run ids reused for matching findings; status re-derived |
 
-## Evidence-class summary
-- source-verified: all findings FB-1..FB-5.
-- committed-artifact: `lat.md/precision-agronomy.md` intent statements.
-- runtime-probed: none.
-- historical: prior V-03/V-04/V-05 IDs; not relied on.
+## Independent re-derivation
 
-## Overall verdict
-**Partially functional.** Technical support partial (barley strong, winter wheat incomplete); economic viability **not verifiable** from source.
+| Prior id | Independently re-derived in current source | Current status |
+|---|---|---|
+| FB-1 | Yes (`crop-completion-harvest.ts:973-979` vs `crop-zone-commit.ts:531-532`) | Open (Medium; zoned path is correct) |
+| FB-2 | Yes (`pests.ts:1250-1282` has dry_bean/barley/potato only) | Open (Medium) |
+| FB-3 | Yes (`crop-quality.ts:1968-1993`) | Open (Medium) |
+| FB-4 | Prior item was the harvest-stage profile gate; `profileForCropState` honours `persistedProfileId` (`pests.ts:543`) and the harvest path passes it (`crop-completion-harvest.ts:1232-1241`) | Resolved, not re-reported |
+| FB-5 | Yes (`observe-views.ts:4426`, `pests.ts:593`) | Open (Low) |
+| NEW-01 | Yes (`crop-completion-harvest.ts:973-979`) | Open (Medium) |
+| NEW-02..05 | New in this pass | Open (3 Medium, 1 Low) |
 
-## Enhancement pass
+## Resolved premises from the prompt's implementation notes
 
-Re-verified against current source (no runtime re-probe): profile and stage gate
-(`pests.ts:407-421`), DON stamping for barley only and the lot carrier
-(`crop-completion-harvest.ts:973-978`, `:1329`), `mycotoxinRiskIndex` and its
-consumers (`drying.ts:918-960`, `crop-quality.ts:2641-2662`), the hardcoded
-head-timing curve (`crop-quality.ts:1964-1989`), the missing winter-wheat
-window (`pests.ts:1237-1282`), the constant-value live alert
-(`observe-views.ts:3428`, `pests.ts:593`), and the persisted-profile threading
-at harvest (`crop-completion-harvest.ts:1235-1244`, `pests.ts:539-543`).
+- "All helpers advisory-only" is stale: `pestLossBand` has a settlement consumer through `pestSettlementEconomics` (`pests.ts:730`), `pestObservationAlerts` is wired (`observe-views.ts:4426`) and the resistance path is live (`agronomy.ts:620`, `spatial-nutrients-spray-health.ts:861`).
+- V-04: alert crop value still falls back to a constant because the live call passes no catalog (FB-5), even though the settlement stamp uses `pestCropValueCentsPerAcre` (`crop-completion-harvest.ts:1284`).
+- V-05: `pestSettledValueFactor` is applied only for non-disease profiles (`crop-completion-harvest.ts:1242-1250`); for fusarium the loss settles through `fusariumTimingAdjustment`.
 
-Not re-verified: 365-day economics, second-season persistence and any
-dispatcher outcome; no probe was authorised.
+## Environment limitations
 
-Queries/reads used: grep `fusarium_head_blight`, `donRiskPct|mycotoxinRiskIndex`,
-`fusariumTimingAdjustment|sclerotiniaTimingGrade|potatoBlightTimingAdjustment`,
-`settledPestProfileId`, `CROP_SPRAY_WINDOWS`, `pestObservationAlerts`; direct
-reads of the cited ranges.
+None. No EIO was observed on the audited paths.
 
-Evidence-class summary: source-verified for all enhancement dispositions; 0
-committed-artifact, 0 runtime-probed, 0 historical.
+## What was not checked
+
+- No fixed-seed 365-day run was executed, so profitability and terminal state are unverified.
+- The dispatcher surface was not probed; exported-schema parity is asserted from the registry source only.

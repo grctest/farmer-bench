@@ -1,63 +1,62 @@
-# Verification — Stone picker
+# Verification: Stone picker (`stone_picker`)
 
-## Method
+## Run identity
 
-Source-first audit of the current tree (`/workspace/farmer-bench`) with direct reads and grep. Traced the `stone_pick` tool → work order → activation/binding → machinery Night → completion → field stone state → harvest quality → scoring/invariants. No `bun test`, no full check chain, no live provider, no dispatcher probe.
+| Item | Value |
+|---|---|
+| Entity | `stone_picker` |
+| Seed | `farmer-bench-audit-stone-picker` (declared, not executed) |
+| Ruleset | `standard` |
+| Opening scenario | `default` |
+| Horizon | 365 days |
+| Replay executed | **No** |
 
-## Sources read
+No run was executed. The identity is recorded so a later fixed-seed run can be
+compared against this audit, not to claim results.
 
-- `src/farmbench/catalog/equipment.ts`, `catalog/data/equipment.json`
-- `src/farmbench/engine/machinery.ts`, `machinery-system.ts`, `equipment-acquisition.ts`, `crop-operations.ts`, `crop-quality.ts`, `soil-grading.ts`, `scheduler/work-orders.ts`, `scheduler/index.ts`, `scoring.ts`, `calibration.ts`
-- `src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-repair.ts`, `registry-work-orders.ts`, `registry-work-order-activation.ts`, `registry/scheduler.ts`
-- `lat.md/` docs (machinery-labor, land-water, crops, crop-operations, scheduler)
+## What was verified
 
-## Evidence classes used
+- Read the design docs: `lat.md/machinery-labor.md`, `scheduler.md`,
+  `land-water.md`, `crops.md`, `crop-operations.md`, `weather.md`, `finance.md`,
+  `tool-plumbing.md`, `tools.md`, and the root README/CHANGELOG context.
+- Read source end to end for the stone-pick trace: `catalog/equipment.ts`,
+  `catalog/data/equipment.json`, `engine/machinery.ts`,
+  `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`,
+  `engine/scheduler/machine-capability.ts`, `engine/scheduler/index.ts`,
+  `engine/scheduler/work-orders.ts`, `engine/scheduler/zone-commit.ts`,
+  `engine/crop-operations.ts`, `engine/crop-completion-harvest.ts`,
+  `engine/crop-quality.ts`, `engine/soil-grading.ts`, `engine/scoring.ts`,
+  `engine/observe-views.ts`, `engine/observe-alerts.ts`,
+  `tools/registry/machinery.ts`, `tools/registry/machinery-repair.ts`,
+  `tools/registry/machinery-configure.ts`, `tools/registry-work-orders.ts`,
+  `tools/registry-work-order-lime.ts`, `engine/calibration.ts`,
+  `engine/transaction-friction.ts`, `engine/fuel-pricing.ts`.
+- Checked every named helper for a live caller: `weatherWearMultiplier`,
+  `machineWorkRateFactor`, `machineGrounded`, `breakdownHazard`,
+  `machineBreakdownProbability`, `machineFuelBurnL`, `fuelBurnAgainstReserve`,
+  `machineHoursUntilService`, `repairQuoteCents`, `repairDowntimeDays`,
+  `resaleValueAtCondition`, `auctionRealisedGrossCents`, `auctionSettlement`,
+  `coldStartFailureRisk`, `machineColdExposureLossPct`, `applyMachineLayUp`,
+  `runScheduledMaintenance`, `applyCalibrationConsequences`,
+  `applyFieldOperationCompletion`, `potatoBlightQuality`.
 
-- **source-verified** for all cited claims.
-- **runtime-probed:** none.
-- **committed-artifact / historical:** prior prompt notes only as leads.
+## Evidence classes
 
-## Prior-audit items checked
+| Class | Used |
+|---|---|
+| source-verified | yes — every claim in stages 1-12 |
+| committed-artifact | no new artifact relied on |
+| runtime-probed | **none** |
+| historical | only the prompt's own remediation notes, which were re-checked against source |
 
-| Item | Status |
-|------|--------|
-| COMMON-06 buy schema | Resolved. |
-| COMMON-08 lay-up | Resolved. |
-| Post-invoke invariants | Resolved. |
-| F-EQ-02 odometer | Resolved. |
-| COMMON-03 alias / BELOW_STONE_CEILING | Resolved: `BELOW_STONE_CEILING` gate exists (`registry-work-orders.ts:523`). |
-| STONE-01 | **Open:** stone affects dockage/bruise overlay, not `potatoBlightQuality`. |
-| STONE-02 | **Re-scoped:** the gate is not skipped; undefined is coerced to 0 and refused. |
+## Not verified (environment/harness limits)
 
-## Not verified / not performed
+- No fixed-seed 365-day run, so stage 13 profitability and repeatability are
+  **not verifiable**.
+- No dispatcher probe, so no claim is made that a tool call succeeds at
+  runtime; source reachability is the strongest claim made.
+- No full test suite or check chain was run, per the batch rules.
 
-- No runtime of buy/lease/work-order/harvest/auction.
-- Potato grade outcome from stone reduction is not run.
-- Economics not established; catalog prices are `estimate`/`low`.
+## Environment notes
 
-## Enhancement pass
-
-Re-verified against the current tree (read/grep only, no dispatcher):
-
-- Catalog literals: `equipment.json:608-634` (T1, tractor, 75 hp, 2.4 m, 3 ac/h,
-  `stone_pick`, 1500000/787500/33750, lead 0, null fuel).
-- Stone ceiling gate: `registry-work-orders.ts:517-527` (`BELOW_STONE_CEILING`,
-  `stoneCeilingByCrop` `soil-grading.ts:370-374`).
-- Stone removal and trample: `crop-operations.ts:1922-1945`; zoned path
-  `scheduler/zone-commit.ts:154-164`.
-- Harvest consumers: `crop-quality.ts:851-871`, `:106`;
-  `crop-completion-harvest.ts:268-282`, `:692-708`; `soil-grading.ts:336-344`,
-  `:383-394`.
-- Sale pricing: `tools/registry/machinery.ts:1445-1576`;
-  `machinery.ts:488-500`, `:565-580`, `:1773-1778`, `:1822-1878`.
-- Calibration mapping: `machinery-logistics.ts:67-106`; `calibration.ts:47-99`.
-- Cold wear: `COLD_WEAR_MULTIPLIER` `machinery.ts:181`, consumed at
-  `inputs.ts:1005` and `machinery-system.ts:450`.
-
-Queries used: `stone_picker`, `stoneLoad|potatoBlightQuality`,
-`stoneLoad|stone_pick|BELOW_STONE_CEILING`, `machineSaleQuoteCents|auctionSettlement`,
-`calibrationKindsForMachine`, `COLD_WEAR_MULTIPLIER`.
-
-Evidence-class summary: all re-checked claims source-verified; one finding
-corrected (STONE-01 severity), one invalidated (STONE-06), one scope-corrected
-(STONE-03). No runtime probe was performed.
+No I/O errors (EIO) were encountered on the paths read for this audit.

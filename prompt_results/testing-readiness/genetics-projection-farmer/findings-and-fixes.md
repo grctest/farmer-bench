@@ -1,31 +1,95 @@
-# Findings and fixes: genetics-projection farmer
+# Findings and fixes - genetics-projection farmer
 
-Ranked by severity.
+Ranked by severity. Runtime is **not re-probed**; findings are source-derived. No finding here
+grants a scoring advantage - the helpers are unreachable from settlement - but two are real logic
+defects in advisory code.
 
-## GPF-1 (Medium, source-verified) — Pair inbreeding is ignored when candidates carry individual values
+---
 
-- **File/symbol:** `src/farmbench/engine/livestock-genetics.ts#selectMatings` (`322-326`), `BreedingCandidate.inbreedingPct` (`63`).
-- **Why:** `sire.inbreedingPct ?? dam.inbreedingPct ?? input.inbreedingForPair?.(...) ?? inbreedingCoefficient(...)` short-circuits on the first defined value. Individual inbreeding is almost always present, so the pair-specific coefficient (the value that actually reflects the sire×dam relationship) is never computed. A closely-related pair can be scored with a low individual percentage and accepted under `maxInbreedingPct`.
-- **Exact fix:** Resolve the pair first: `input.inbreedingForPair?.(sire.id, dam.id) ?? Math.max(sire.inbreedingPct ?? 0, dam.inbreedingPct ?? 0) ?? inbreedingCoefficient(...)`, and use the result for the `>= maxInbreedingPct` rejection.
-- **Positive regression:** A sire and dam sharing a recent ancestor are rejected even when each has a low individual inbreeding percentage.
-- **Negative regression:** An unrelated pair with a legitimate pair coefficient of 0 is still accepted.
-- **Re-verified:** `src/farmbench/engine/livestock-genetics.ts:322-326` (resolution order) and `:63` (`inbreedingPct`), with `inbreedingForPair` supplied by the live tool at `src/farmbench/tools/livestock/registry-livestock-depth.ts:1000-1001` (source-verified).
-- **Improved fix:** The proposed expression still ends in `Math.max(...) ?? inbreedingCoefficient(...)`, but `Math.max` always returns a number, so the ancestor coefficient would be dead. Use a conservative maximum instead: `const inbreeding = Math.max(input.inbreedingForPair?.(sire.id, dam.id) ?? 0, sire.inbreedingPct ?? 0, dam.inbreedingPct ?? 0, inbreedingCoefficient(sire.ancestors, dam.ancestors));` and compare that to `maxInbreedingPct`. Positive regression: a closely related pair is rejected even when the pair callback is absent and individual values are low. Negative regression: an unrelated pair with all-zero inputs is still accepted and the reported `inbreedingPct` is unchanged for pairs that already exceeded the ceiling.
+## F1 - LOW - `projectHerdStructure` merges replacements into the aged youngest cohort instead of opening an age-0 cohort
 
-## [INVALIDATED] GPF-2 (Low, source-verified) — Projected head is published without an advisory tag
+**Evidence**
 
-Invalidated: `registry-livestock-depth.ts:970-972` publishes `replacementTargetForHerd` fields (`replacementRate`, `replacementTargetHead`, `replacementDue`), not `ReplacementPressureView.projectedHead`; `replacementPressureView` (`livestock-genetics.ts:648`) has no caller in `src/farmbench` (grep), so `projectedHead` is never published and the advisory tag has no publication path. The proposed fix targets the wrong consumer and is unnecessary as written.
+`src/farmbench/engine/livestock-genetics.ts#projectHerdStructure`:
 
-- **File/symbol:** `src/farmbench/engine/livestock-genetics.ts#replacementPressureView` (`700-722`); `src/farmbench/tools/livestock/registry-livestock-depth.ts` genetics status (`970-972`).
-- **Why:** `projectedHead` is a projection but is returned alongside real `replacementTargetHead` and `replacementRate` without the `advisoryOnly` marker that `cohortSurvivorProjection` uses (`calibrated-livestock.ts:183-190`). A reader could treat it as a settled head count.
-- **Exact fix:** Add `advisoryOnly: true` (and a `basis` note) to `ReplacementPressureView`, and label it in the tool data.
-- **Positive regression:** The status response carries the advisory tag.
-- **Negative regression:** The numeric value is unchanged.
+- every cohort is mapped to `ageYears + 1`;
+- then `replacements` are added to `cohorts[0]`, which is now at least one year old;
+- a new `{ ageYears: 0, head: replacements }` is pushed only when `cohorts[0]` is undefined.
 
-## Enhancement pass summary
+So after year 1 no newborn cohort exists, and the youngest row mixes yearlings with this year's
+replacements. The projection therefore overstates the age of replacement stock and understates
+future breeding females.
 
-- GPF-1 - Confirmed (Medium); fix improved (the proposed `Math.max(...) ?? ...` makes the ancestor coefficient unreachable).
-- GPF-2 - Invalidated (Low): the cited tool lines publish `replacementTargetForHerd`, not `ReplacementPressureView`; the view has no caller.
-- New findings: none.
+**Fix**
 
-Counts: confirmed 1, corrected 0, invalidated 1, new 0.
+In the replacement step, always unshift a fresh cohort:
+`cohorts = [{ ageYears: 0, head: replacements }, ...cohorts]` (optionally merging with an existing
+age-0 cohort if one can exist). Also validate each input cohort's `head` as a non-negative safe
+integer before mapping.
+
+**Regression scenarios**
+
+- Positive: a single `{ ageYears: 0, head: 100 }` cohort with cull 0.2 and `years: 1` yields a
+  snapshot whose age-0 row equals the replacement count and whose older row is 80.
+- Negative: summing head across ages must stay stable absent culls (no head created or lost by
+  the merge).
+
+---
+
+## F2 - LOW - `selectMatings` prefers one candidate's own inbreeding value over the actual pair coefficient
+
+**Evidence**
+
+`src/farmbench/engine/livestock-genetics.ts#selectMatings`:
+
+```ts
+const inbreeding =
+  sire.inbreedingPct ?? dam.inbreedingPct ??
+  input.inbreedingForPair?.(sire.id, dam.id) ??
+  inbreedingCoefficient(sire.ancestors, dam.ancestors);
+```
+
+`sire.inbreedingPct ?? dam.inbreedingPct` short-circuits the pair calculation whenever either
+individual has a value. Individual inbreeding is not the offspring's coefficient.
+
+**Fix**
+
+Resolve the pair first and use the individual values only as a fallback:
+`input.inbreedingForPair?.(sire.id, dam.id) ?? inbreedingCoefficient(sire.ancestors, dam.ancestors)`
+with `?? Math.max(sire.inbreedingPct ?? 0, dam.inbreedingPct ?? 0)` as the final fallback.
+
+**Regression scenarios**
+
+- Positive: a sire and dam each with `inbreedingPct: 1` but unrelated ancestors are accepted with
+  a low pair coefficient.
+- Negative: a sire/dam pair sharing a grandsire is rejected even when both individuals carry a
+  low `inbreedingPct`.
+
+---
+
+## F3 - LOW - Misleading empty-result error and unlabelled caller assumptions on `get_genetics`
+
+**Evidence**
+
+- `registry-livestock-depth.ts` line ~258 returns
+  `VALIDATION_ERROR` "genetics requires sire and dam candidates" whenever the ledger yields no
+  pairs - but caller candidate arrays are deliberately ignored
+  (`ledgerBreedingCandidates` puts them in `hypotheticalSires`/`hypotheticalDams`, which
+  `selectMatings` never receives).
+- `#getGeneticsStatus` forwards caller `cullRate`/`mortalityRate`/`growthRate` into
+  `replacementTargetForHerd` and returns `replacementRate`/`replacementTargetHead`/`replacementDue`
+  without a basis label, so a caller can present an assumption as state-derived status.
+
+**Fix**
+
+- Change the empty message to name the real fix: "no breeding-age sire/dam records in the
+  genetics ledger; record animals or use breeding tools first".
+- Add `replacementAssumptions: { cullRate, mortalityRate, growthRate, source:
+  'caller' | 'default' }` beside the replacement fields, or label the fields
+  `replacementBasis: 'assumption'`.
+
+**Regression scenarios**
+
+- Positive: a caller passing `cullRate: 0.9` sees the assumption echoed and labelled, while the
+  herd record is unchanged.
+- Negative: default calls still report the species default rates and no new state key.

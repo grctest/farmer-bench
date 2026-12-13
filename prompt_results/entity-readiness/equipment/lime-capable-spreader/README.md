@@ -1,34 +1,56 @@
-# Entity audit: `lime_capable_spreader` ("Lime-capable spreader", T1 spreader)
+# Entity audit: Lime-capable spreader (`lime_capable_spreader`)
 
-Fixed evidence setup: seed `42`, current ruleset, opening scenario "standard diversified
-farm", horizon `365` days. Runtime is **not re-probed**; no dispatcher probe was
-authorised and none was run.
+Overall verdict: **Partially functional**.
 
-## Overall verdict: Partially functional
+Technical support: the spreader is a real T1 tractor-drawn `fertilize` implement
+with one catalog identity, a seven-day lead, cash/lease/used acquisition, a real
+`lime_spreader_kit` factory option, a priced lime work-order variant that moves
+persisted soil pH through consumed lime inventory, and the shared
+wear/service/repair/lay-up/resale machinery. Gaps: the lime order is planned at
+the legacy 6 m width rather than the spreader's published 12.2 m, the 400 kg
+hopper is metadata rather than a per-pass cap, lime inventory is not reserved
+between orders, the six-night cold-exposure cap is absent and used NAV is far
+below the paid price. Economic viability: **not established** (source-only
+audit).
 
-Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged).
+## Scope and method
 
-### Enhancement pass
+- Entity: `lime_capable_spreader` ("Lime-capable spreader"), T1, spreader,
+  tractor mount, 75 hp required, 12.2 m, capability `fertilize`, purchase
+  2,400,000¢, used 1,260,000¢, lease 54,000¢/month, lead 7 days.
+- Evidence classes: **source-verified**, **committed-artifact**,
+  **historical**. **runtime-probed**: none.
+- Declared replay identity (recorded, not executed): seed
+  `farmer-bench-audit-lime-spreader`, ruleset `standard`, opening scenario
+  `default`, horizon 365 days.
+- Runtime behavior is **not re-probed**: no probe, no test suite, no live
+  provider.
 
-5 findings confirmed (LS-01..LS-05), 0 corrected, 0 invalidated, 1 new (NEW-01: zone-scoped lime discloses a full-field expected pH delta). Runtime not re-probed.
+## Stage index
 
-The machine is catalog-real, acquirable (buy/lease with a 7-day lead), configurable with
-the `lime_spreader_kit`, usable for a spreader-gated lime work order, and the lime pass
-actually moves persisted soil pH, consumes lime inventory and posts the expense. The
-hopper capacity is disclosure only and the agronomic-sufficiency/staleness check is not a
-booking gate.
+| # | Stage | Document | Verdict |
+|---|-------|----------|---------|
+| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
+| 2 | Acquisition: cash, lease, lead and used | stage-02-acquisition-cash-lease-lead-used.md | Functional (USED-BASIS) |
+| 3 | Factory option and compatibility | stage-03-factory-option-compatibility.md | Functional |
+| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
+| 5 | Settings and calibration | stage-05-settings-calibration.md | Functional (no fake calibration) |
+| 6 | Operation, capacity, buffers and refuel | stage-06-operation-capacity-buffers-refuel.md | Partial (LIME-WIDTH-CAPACITY) |
+| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
+| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
+| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
+| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Partial (LIME-HOPPER-CAP, LIME-INVENTORY-OVERSOLD) |
+| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
+| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
+| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
 
-## Technical vs economic result
+Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Verification record: [verification.md](verification.md).
 
-- **Technical support: Partial.** The lime loop is wired and settles; the 400 kg hopper
-  does not cap a pass and a sufficient-pH field is not refused below 7.0.
-- **Economic viability: Not established.** No 365-day reconciliation was run.
+## Blockers
 
-## Files
-
-- [stage-01-03-identity-acquisition.md](stage-01-03-identity-acquisition.md)
-- [stage-04-06-conditions-settings-operation.md](stage-04-06-conditions-settings-operation.md)
-- [stage-07-09-wear-repair-layup.md](stage-07-09-wear-repair-layup.md)
-- [stage-10-13-enterprise-resale-failures.md](stage-10-13-enterprise-resale-failures.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- None that stop the lime loop in source.
+- The 12.2 m capacity gap makes every lime pass roughly twice as expensive in
+  machine hours as its published width implies.
+- Economic viability of owning or leasing the spreader is unproven without a
+  fixed-seed 365-day run.

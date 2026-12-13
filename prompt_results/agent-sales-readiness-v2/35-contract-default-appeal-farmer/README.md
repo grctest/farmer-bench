@@ -1,30 +1,33 @@
-# 35 — Contract default and appeal farmer
+# 35 - Contract default appeal farmer
 
-Lens: defaults take a fifty percent haircut and blacklist the buyer; appeal must clear markers.
+Sales/valuation audit of the default-and-appeal lens: **defaults take a 50% haircut and blacklist the buyer; an appeal must clear markers**.
 
 ## Overall verdict
 
-**Not functional** (original verdict -> enhanced verdict: **Not functional -> Not functional**, unchanged).
+**Not reachable end-to-end without injected state** - source-verified; no runtime probe was run in this batch.
 
-**Enhancement pass:** 3 findings confirmed (F35-1, F35-3, F35-5), 1 corrected (F35-4, Medium -> Low: the default marker is observable in the observation contracts slice; only scheduled collections are hidden), 1 invalidated (F35-2: `file_force_majeure` and the safety-inspection tools are registered and do write the evidence), 1 new (NEW-01: appeal evidence is not scoped to the appealed buyer). The verdict is unchanged because the `buyer_default:` marker still has no writer, so no buyer can be blacklisted and the appeal remains unreachable. No runtime probe was run.
+- The machinery is written and internally consistent: when a `buyer_default:<contract>` marker exists, deferred-payment settlement pays half the receivable, blacklists the buyer, lowers standing and reputation, and books a notice (`src/farmbench/engine/marketing-contracts.ts:853-1019`); `appeal_contract_default` gates on evidence, charges a 25,000 c fee, clears the marker and blacklist, and restores standing and reputation (`src/farmbench/tools/registry/market-channels.ts:263-436`).
+- But **no production code writes the `buyer_default:` marker** (reference scan across `src/`), so the haircut, blacklist and appeal gate never occur in a real run. Every checked-in test of them injects the marker into `programsState.applications` (`tests/unit/engine/p0-contracts-integrity.test.ts:170-296`; `tests/unit/engine/markets-lien-buyer-default.test.ts:200-273`). The docs acknowledge this (`lat.md/marketing-channels.md`: "no current public workflow writes that marker, so buyer nonpayment is not yet a reachable end-to-end event").
+- Totals: **1 High, 4 Medium, 2 Low, 0 Critical**. See [findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical result:** the haircut code and the appeal handler exist, but the loop is not reachable end-to-end. The `buyer_default:<contractId>` marker that gates the haircut branch is never written, so the buyer-default branch (which is the only writer of the buyer blacklist) never runs. `appeal_contract_default` requires a blacklisted buyer, so it is unreachable too.
-- **Economic result:** a seller shortfall does post a real buyback, a lien and a reputation hit. The advertised buyer-default haircut/blacklist/appeal economy is unreachable and cannot move cash or standing.
+## Stage documents
 
-No runtime probe was run (audit brief). See [[verification]].
+| Stage (prompt section 3) | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Collection | [stage-02-collection.md](stage-02-collection.md) |
+| 3 Haircut and delay | [stage-03-haircut-and-delay.md](stage-03-haircut-and-delay.md) |
+| 4 Blacklist | [stage-04-blacklist.md](stage-04-blacklist.md) |
+| 5 Reputation | [stage-05-reputation.md](stage-05-reputation.md) |
+| 6 Appeal gate | [stage-06-appeal-gate.md](stage-06-appeal-gate.md) |
+| 7 Probe | [stage-07-probe.md](stage-07-probe.md) |
+| 8 Settlement and evidence | [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) |
 
-## Evidence setup
+## Supporting documents
 
-Seed 42 (audit brief), current ruleset, "standard diversified farm", 365 days. Nothing executed.
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact file/symbol fixes.
+- [verification.md](verification.md) - evidence classes and batch limitations.
 
-## Documents
+## Fixed evidence setup
 
-| Stage | Document |
-|---|---|
-| 1 Orientation, 2 Collection | [stage-1-2-orientation-and-collection.md](stage-1-2-orientation-and-collection.md) |
-| 3 Haircut and delay, 4 Blacklist, 5 Reputation | [stage-3-4-5-haircut-delay-blacklist-reputation.md](stage-3-4-5-haircut-delay-blacklist-reputation.md) |
-| 6 Appeal gate, 7 Probe | [stage-6-7-appeal-gate-and-probe.md](stage-6-7-appeal-gate-and-probe.md) |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
+The prompt asks for a fixed seed (for example `--seed 1`) and a dispatcher probe. This batch's rules forbid running the app, dispatcher probes, tests or a live model provider, so **no probe was run and no runtime result is claimed**. Seed 1 is the intended reproduction seed (`docs/reference/scripted-year-baseline.json`, `scenarioSeed: 1`). See [verification.md](verification.md).

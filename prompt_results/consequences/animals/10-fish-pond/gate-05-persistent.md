@@ -1,16 +1,25 @@
 # Gate 5 - Persistent
 
-Pond condition, residue, past stocking year, water stamps, mortality debt and lot grade must survive
-documented boundaries.
+Pond condition, residue, past stocking year, water stamps, mortality debt and lot
+grade must survive documented boundaries.
 
-| Trace item | Evidence |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Durable pond fields | `installedYearIndex/Day`, `stockedYearIndex/Day`, `growthDays`, `residueLb`, `worstNightDeaths*`, `conditionPct` (animal-enterprises.ts:197-235). |
-| Structure | `structures[]` condition persists and is priced into NAV (1007-1031). |
-| Residue | Harvest sets `residueLb = surviving * POND_RESIDUE_LB_PER_FISH` and retains it (1453-1459); restock does not clear it (1271-1282). |
-| Lot grade | Harvest stamps grade on the lot (1388-1399); a later pond change cannot alter it (comment 1550-1556). |
-| Mortality debt | Disposal cost posted at Night (1034-1047); `worstNightDeaths` stamped (989-999). |
-| Leak | Harvest clears cycle fields but **not** `stockedYearIndex/stockedDay` (1406-1452), which `pondActionInSeason` later reads as carry-over evidence (453-463). |
+| Public tool/action and schema | Night pass; `harvest_fish_pond`; `sell_fish` |
+| Registration/availability predicate | Pond exists |
+| Handler | `advanceAquacultureNight`, `harvestFishPond` |
+| Engine mutation | `installedYearIndex/Day` immutable; `conditionPct` persists; `residueLb` stamped at harvest; lot `grade` frozen at harvest |
+| Scheduler/Night caller | `createAquacultureSystem` |
+| Persisted state | `FishPondState` fields, structure condition, lot grade/value |
+| Observation/alert | Status readout and pond notices |
+| Recovery action | Repair condition; no action for residue |
+| Buyer/disposal gate | Harvested lot keeps its grade (`fishLotConsumptionBlock`) |
+| Ledger/NAV settlement | Structure write-down persists in NAV |
+| Exact source symbol | `animal-enterprises.ts#harvestFishPond` (:1386-1444) |
+| Evidence class | source-verified |
 
-## Verdict: Mostly functional
-Pond condition, residue, lot grade and mortality history persist. The leaked `stockedYearIndex/Day` is a persistence leak that also weakens the season gate (F6).
+## Assessment
+
+**Partial.** Pond install stamps, condition, residue and lot grade persist across years, and a carry-over pond may finish early next season. But harvest does **not** clear `stockedYearIndex`/`stockedDay`, so `pondActionInSeason` treats a freshly restocked pond before the season as an earlier-year carry-over (F6). `conditionPct` is a mirror of the structure and is persisted but never read by production (FISH-N1).

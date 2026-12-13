@@ -1,47 +1,21 @@
-# Stage 2 - Work enabled and compatibility (payload, GVW, axle, CDL)
+# Stage 2 - Work enabled and compatibility
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Does the truck carry `haul`/`unload_grain`/`transport_machine`, bind only to haul/unload work, and does a haul order check 25-short-ton payload, 80,000 lb GVW, the Feb-Apr 15,000 lb spring axle limit and the 150-mile CDL exemption before binding; and does a legal load move bushels while an over-weight or out-of-exemption order is refused?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Truck carries `haul`, `unload_grain`, `transport_machine` | `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | source-verified |
+| Configure binds implements/headers only; no header may mount on a non-combine | `src/farmbench/engine/machinery.ts#checkMachineConfigure` | source-verified |
+| Haul load gate: catalog `haul` capability, 25-short-ton payload (892 bu at 56 lb/bu), 80,000 lb GVW, Feb-Apr 15,000 lb per-axle limit | `src/farmbench/engine/crop-haul.ts#haulLoadGate`, `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_MACHINERY`, `#axleLimitLb` | source-verified |
+| Activation-time repeat of GVW/axle/payload and the 150-mile CDL exemption | `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict`, `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| Legal load moves bushels to buyer storage and increments elevator tickets | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder`; `src/farmbench/tools/registry/logistics.ts` (`haul_load`) | source-verified |
+| Elevator unload resolves lots and settlement | `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog`; `src/farmbench/tools/registry/logistics.ts` (`settle_elevator`) | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `haul_load` registered once (`registry/logistics.ts:939`). |
-| Reachable | Pass | source-verified | Opening truck is delivered. |
-| Executed | Pass | source-verified | `haulLoadGate` runs before the order; CDL check at activation. |
-| Effective | Pass | source-verified | Payload/GVW/axle refusals are real; settlement moves grain. |
-| Observable & recoverable | Pass | source-verified | `PAYLOAD_EXCEEDED`, `GVW_BREACH`, `SPRING_FROST_AXLE_LIMIT` are specific. |
-| Settled & durable | Pass | source-verified | Deterministic receipt lot id. |
-| Repeatable & economical | Pass (technical) | source-verified | Idempotent haul receipt. |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Payload 25 t | `equipment.json:263` | committed-artifact | Confirmed |
-| Haul gate payload/GVW/axle | `src/farmbench/engine/crop-haul.ts:384-452` (`haulLoadGate`) | source-verified | Wired |
-| GVW 80,000 lb | `MACHINERY_LIMITS.grossVehicleWeightLb` (`crop-haul.ts:417`) | source-verified | Wired |
-| Feb-Apr axle 15,000 lb | `src/farmbench/engine/calibrated-livestock.ts:538,577-581` (`axleLimitLb`) | source-verified | Wired |
-| CDL 150 miles | `src/farmbench/engine/task-assignments.ts:214` (`FARM_CDL_EXEMPT_MILES`); `registry-work-order-activation.ts:558`; `scheduler/index.ts:382` | source-verified | Wired |
-| Haul settlement | `crop-haul.ts:464` (`applyHaulWorkOrder`) | source-verified | Wired |
-
-## Full trace
-
-- Public tool: `haul_load` (`registry/logistics.ts:939`).
-- Handler: `haulLoadGate` (payload/GVW/axle) before booking; activation checks the CDL distance exemption.
-- Engine mutation: `applyHaulWorkOrder` moves the lot and posts the handling fee; `applyHaulWorkOrder` in the elevator path settles grade/moisture.
-- Scheduler/Night: distance/fuel posting on progress.
-- Observation: ticket fields; refusal codes.
-- Ledger/NAV: freight/handling; received lot.
-- Invariants: lot quantity conserved.
-
-## Source-verified specifics
-
-- The axle check uses 3 axles and `ceil(loadLb / 3)` versus the seasonal limit.
-- The CDL exemption is a distance check, not a license item.
-
-## Gaps
-
-- **T25-F02 (Medium)**: `loadLb = bushels * DEFAULT_BUSHEL_WEIGHT_LB` (56) for every crop, so a heavy grain is under-weighed.
+- Over-limit orders are refused with specific codes (`PAYLOAD_EXCEEDED`, `GVW_BREACH`, `SPRING_FROST_AXLE_LIMIT` / `AXLE_FROST_LIMIT`) and an enabling tool (`reduce_bushels`, `reschedule`), not silently split or hauled.
+- For this machine the payload cap (892 bu) binds before GVW (1,428 bu at 56 lb/bu); the spring axle cap (803 bu) binds first during months 2-4.
+- `unload_grain` is the combine-tank-to-bin tool and requires `grainTankCapacityBu`; the truck has no grain tank, so it is correctly not a valid target for that action. The truck's own haul path is `haul_load` -> `settle_elevator`.
+- The CDL gate derives distance from the persisted destination, not a caller `distanceKm`; a caller value is echoed as `ignoredArgs`.

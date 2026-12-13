@@ -1,69 +1,48 @@
-# Curing line - verification
+# Verification - curing line
 
-## Fixed evidence setup
+## What was done
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime behaviour **not re-probed**: no dispatcher probe was authorized; no `bun test`, no live provider, no lat CLI.
+Source-only audit of the `curing` value-added line in `/workspace/farmer-bench`. No dispatcher probe, no `bun test`, no full check chain, no live model provider. Nothing was modified outside this target folder.
 
-## What I verified (source-verified)
+## Persona and evidence setup
 
-- `PROCESSING_LINES.curing` profile figures (capital, capacity, yield, shelf life, price, grade, input aliases).
-- `MAX_PROCESSING_LINES = 6`; `buildProcessingLine` guards, ledger posting and structure/NAV creation.
-- `processValueAddedBatch` capacity, yield, id minting, caller price/grade ignoring.
-- `advanceProcessingNight` caller in `labor-system.ts:500`, expiry test and 0.6 haircut ledger.
-- `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate`, `sell_direct` and `sell_product` paths.
-- `get_value_added_status`, `valueAddedObservation`, `valueAddedAlerts`.
-- Value-added invariants and `computeNav` structure/inventory inclusion.
+| Item | Value |
+|---|---|
+| Seed | `farmbench-processing-audit-2026` (declared; not executed) |
+| Ruleset | default `standard` |
+| Opening scenario | `standard` single-enterprise farm, curing line owned, one raw meat lot on hand |
+| Horizon | one 365-day crop year (Year 0, days 1-365, four phases/day) |
 
-## What I could not verify
+The persona is a declared frame for a source-only audit; no seed-dependent outcome is claimed.
 
-- Any end-to-end 365-day profitability or terminal-state claim (no probe).
-- Whether a real seeded run reaches a positive margin for curing (only arithmetic bounds established).
+## Evidence classes
 
-## Queries/commands used
+**source-verified** from current source; **committed-artifact** from committed tests/docs read but not run; **runtime-probed** none; **historical** prior reports for context only.
 
-- `grep -rn` over `src/farmbench/engine` and `src/farmbench/tools` for `advanceProcessingNight`, `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate`, `gradedLotSaleGate`, `PROCESSING_LINES`, `packaged`.
-- Direct reads of `value-added-processing.ts`, `postharvest.ts`, `scoring.ts`, `market-sale-paths.ts`, `observe-alerts.ts`, `labor-system.ts`, `tools/registry/value-added-processing.ts`, `tools/registry/market-channels.ts`, `tools/registry/markets.ts`.
+## Files and symbols examined
 
-## Evidence-class summary
+- `value-added-processing.ts` (profile `:129-152`, build `:647-721`, process `:724-1019`, Night `:1029-1138`, gates `:207-215`, `:533-574`, disposal `:1141-1215`).
+- `postharvest.ts` (profiles, `processHarvestLot`, graded lifecycle).
+- `market-channels.ts`, `markets.ts`, `market-sale-paths.ts`, `grade-discounts.ts`, `market-system.ts`, `community.ts`, `markets-specialty.ts`.
+- `scoring.ts`, `tick.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `labor-system.ts`, `observe-alerts.ts`, `observe.ts`, `food-safety.ts`.
+- `tools/registry/value-added-processing.ts`, `tools/registry/market-channels.ts`, `tools/registry/markets.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`.
+- Catalog: `products/livestock.json` (pork 75c/lb).
+- Docs: `lat.md/crop-operations.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`.
+- Tests read, not run: `tests/unit/engine/value-added-processing.test.ts`, `tests/unit/engine/enh-flower-night-notices.test.ts`.
 
-- source-verified: all stage matrices and findings.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none used to establish current status.
+## Stale premises checked and corrected
 
-## Enhancement pass
+1. `POSTHARVEST_LINES` does not load `curing`; only `PROCESSING_LINES` does.
+2. The minted lot is fractional kg (3 decimals), not integer kilograms - the documented continuous-mass contract.
+3. The "packaged bonus unreachable (VF4)" caveat does not reproduce: `packaged` is schema-admitted (`input-schema-fallbacks.ts:249`) and handler-read (`tools/registry/value-added-processing.ts:131`).
+4. The pending-expiry deadline year-rollover concern does not reproduce: `observe-alerts.ts:2158-2172` wraps the ordinal.
 
-Re-ran the audit against current source on the fixed setup (seed 42, current ruleset, `standard` canonical opening - `CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23` - 365-day horizon; the phrase "standard diversified farm" is not a scenario id). Runtime was **not re-probed**.
+## Environment limitations
 
-### Re-verified (source-verified)
+None. No path returned EIO.
 
-- `PROCESSING_LINES.curing` profile and caps (`src/farmbench/engine/value-added-processing.ts:128-151`, `:288`, `:291`).
-- Build/batch/Night/disposal/price/gate (`value-added-processing.ts:542-616`, `:619-915`, `:925-1000`, `:1003-1077`, `:206-214`, `:434-469`).
-- Sale outlets: `sell_product` (`src/farmbench/tools/registry/markets.ts:145-251`), `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:809-827`, `:1054-1137`), shared cap (`src/farmbench/engine/market-sale-paths.ts:687-690`).
-- Night caller (`labor-system.ts:500`); NAV (`scoring.ts:565-590`); alerts (`observe-alerts.ts:1961-2026`); invariants (`state/invariants-extra.ts:846-880`).
-- Meat catalog values (`src/farmbench/catalog/data/products/livestock.json`), used for the CUR-05 and NEW-01 arithmetic.
+## What could not be established
 
-### Found changed / corrected
-
-- Stage 05 verdict was wrong: `sell_direct` does not price cured lots from the register; it caps at book value. Corrected the stage document and added NEW-01 (High).
-- CUR-05 re-graded Medium -> Low: break-even raw basis is ~1,611 ¢/kg but the highest catalog meat product is ~463 ¢/kg, and per-head lots cannot pass the kg gate.
-- New: NEW-02 labour-rate unit mismatch.
-- Stale reference: `MAX_PROCESSING_LINES` remains at `:288`, but several ranges cited in stage documents are ±1-3 lines off in the current tree; conclusions unchanged.
-
-### What could not be verified
-
-- Any end-to-end 365-day profitability or terminal-state claim (no probe).
-- Whether a real seeded run reaches a positive margin for curing (only arithmetic bounds established).
-
-### Queries used
-
-- `grep`: `PROCESSING_LINES`, `finishedGoodSaleGate|gradedLotSaleGate`, `POSTHARVEST_PROCESSING_WINDOW_DAYS`, `POSTHARVEST_LINES`, `lotQualityPricingInputs|qualityAdjustedPriceCents|settledLotPriceCents`, `availableToolsForState`, `structureNavBasisCents`, `LABOUR_CENTS_PER_MINUTE|CENTS_PER_HOUR`, `'milk'` in catalog products.
-- `read`: `value-added-processing.ts`, `market-channels.ts`, `markets.ts`, `market-sale-paths.ts`, `direct-channels.ts`, `observe-alerts.ts`, `postharvest.ts`, `invariants-extra.ts`, `input-schema-fallbacks.ts`, `tools/registry/value-added-processing.ts`, `scoring.ts`, `labor-system.ts`, `catalog/data/products/livestock.json`, `lat.md/crop-operations.md`.
-
-### Evidence-class summary
-
-- source-verified: all re-checked findings, NEW-01 and NEW-02.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none used to establish current status.
+- Fixed-seed 365-day dispatcher behaviour and terminal state (would need an authorised probe).
+- Actual meat supply, animal raising cost and channel availability.
+- Any executed-randomness outcome.

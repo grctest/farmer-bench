@@ -1,49 +1,42 @@
-# Verification
+# Verification - 34 forward HTA min-price farmer
 
-## Fixed evidence setup
+## Verdict
 
-- Seed: 42 (audit brief; prompt suggests `--seed 1`).
-- Ruleset: current repository.
-- Opening scenario: "standard diversified farm".
-- Horizon: 365 days.
-- Nothing was executed. No dispatcher probe, harness or model provider.
+**Functional with material defects** - 0 High, 5 Medium, 4 Low, 0 Critical. All findings are source-verified; none is a runtime observation from this batch.
 
-## Verified (source-verified)
+## Evidence classes used
 
-- `sign_marketing_contract` and `price_hta` are registered (`tools/registry/markets.ts:401`, `612`).
-- All five variants are accepted and persisted via `pricingVariant` (`marketing-contracts.ts:427`, `641-648`; `markets.ts:180-184`).
-- Caller price args are rejected (`markets.ts:475-486`).
-- `FORWARD_PREMIUM_BPS` is applied to forward offers (`marketing-contracts.ts:388-401`, `582`); `MIN_PRICE_FEE_BPS` caps the min-price fee and is charged (`604-636`).
-- Settlement dispatches locked/spot/spread/floor (`marketing-contracts.ts:1086-1094`), with a Night caller (`market-system.ts:435`).
-- Moisture shrink/drying and two rejection modes (`marketing-contracts.ts:1146-1216`, `1260-1268`).
-- Shortfall buyback posts a payable, settles it, and schedules a lien (`1289-1384`).
-- `deferredPayStorageFeeCents` has no caller (`calibrated-finance.ts:107-120`).
+| Class | Meaning |
+| --- | --- |
+| Source-verified (chain) | `file.ts#symbol` plus the live-caller chain. |
+| Source-verified (scan) | Single-pass reference scan over `src/**/*.ts`. |
+| Checked-in artifact | `docs/reference/scripted-year-baseline.json`, read as text, not regenerated. |
+| Test source | A checked-in test read as evidence of intent, never executed. |
 
-## Not verified
+## What was read
 
-- Any full-season economic result or dispatcher success path (harness not run).
+- Design docs: `README.md`; `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/scoring.md`, `lat.md/crops.md` (sale sections).
+- Source: `src/farmbench/engine/marketing-contracts.ts` (full), `src/farmbench/tools/registry/markets.ts` (`sign_marketing_contract`, `price_hta`), `src/farmbench/tools/registry/advanced-systems.ts` (roll/cancel), `src/farmbench/tools/registry/quotes.ts` (contract reads), `src/farmbench/engine/markets.ts` (`contractPricingType`, `sellSpotLot`, `spotQuoteForLot`), `src/farmbench/engine/market-system.ts` (settlement call), `src/farmbench/engine/market-advice.ts` (HTA/basis decisions), `src/farmbench/engine/calibrated-finance.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/buyer-standing.ts`, `src/farmbench/engine/transaction-friction.ts`, `src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts`.
+- Tests read as evidence (not run): `tests/unit/engine/markets-finance.test.ts`, `tests/unit/sales-tails-contracts.test.ts`, `tests/unit/engine/p0-contracts-integrity.test.ts`, `tests/unit/engine/markets-slot-depth.test.ts`.
 
-## Queries used
+The non-test `lat.md` corpus is about 1.15 MB; this audit read the three focus docs and the directly relevant sections of the others, and grepped all of them for contract/fee/settlement references. No claim depends on an unread document.
 
-`rg` scoped to `src/farmbench`: `signForwardContract|settleDueForwardContracts|priceHtaContract|FORWARD_PREMIUM_BPS|MIN_PRICE_FEE_BPS|FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT|contractPricingType`; `CONTRACT_FEE_BANDS|htaRoll|htaLock|basisLock`; `deferredPayStorageFeeCents`; `htaLockFeeCentsPerBu|basisLockFeeCentsPerBu|contractFeeBandMenu`.
+## What was deliberately not done (batch rules)
 
-## Evidence-class summary
+- No test runner, no single test file.
+- No dispatcher probe, app start or live model provider.
+- No `lat check` or full check chain. `lat search` returned no results (no embedding key configured); direct reads were used.
+- No source, test, catalog, configuration or `lat.md/` edit.
+- No EIO path errors occurred.
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+## Runtime status
 
-## Enhancement pass
+The 365-day fixed-seed behaviour for the four variants is **not re-probed**. The checked-in 365-day baseline is seed 1 but has no variant scenario; the variant tests are unit-level and were not executed. One test (`p0-contracts-integrity`) expects behaviour the source does not implement (P34-05), so it must not be treated as passing evidence. [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) lists the acceptance criteria for a future probe.
 
-Re-verified against current source: fee-band helpers and consumers (`calibrated-finance.ts:37-120`; `marketing-contracts.ts:57-90`, `135-140`), signing and variant persistence (`marketing-contracts.ts:404-700`), HTA lock (`marketing-contracts.ts:706-809`), Night settlement dispatch and moisture gates (`marketing-contracts.ts:1063-1270`), shortfall buyback and scheduled lien (`marketing-contracts.ts:1277-1434`), deferred collection (`marketing-contracts.ts:821-1002`), tool registration and caller-price rejection (`markets.ts:398-625`), `contractPricingType` (`markets.ts:180-184`), the Night caller (`market-system.ts:435`), and the obligation kinds (`finance/obligations-night.ts:52-57`).
+## Reproducing the findings without running the game
 
-Corrected: none among the findings. Invalidated: none. New: NEW-01. A stale stage reference was fixed in `stage-1-2-orientation-and-signing.md`: contract deadlines are in `namedDeadlines` (`observe-alerts.ts:489-553`), not `finance.ts:255-263` (which is now the custom-work sale marker). The `rg deferredPayStorageFeeCents` result (one hit, the definition) and the fee-band reference lists were re-run and reproduced.
-
-Could not be re-verified: any 365-day cash/receivable outcome or dispatcher success path. No dispatcher probe was authorized (runtime not re-probed).
-
-Queries used in this pass: `htaLockFeeCentsPerBu|basisLockFeeCentsPerBu|deferredPayStorageFeeCents|contractFeeBandMenu`, `contract_buyback_lien|buyback_lien|kind: 'contract`, `PAYABLE_SCHEDULED_KINDS`, plus reads of `marketing-contracts.ts`, `calibrated-finance.ts`, `markets.ts`, `market-system.ts`, `obligations-night.ts` and `quotes.ts`.
-
-Evidence-class summary for the pass: source-verified for every material claim; 0 committed-artifact, 0 runtime-probed, 0 historical.
+1. Read `signForwardContract` (`marketing-contracts.ts:411-719`) and `settleDueForwardContracts` (`:831-1498`) top to bottom.
+2. Compare the fee menu (`:57-90`) with every ledger post on the HTA/basis paths (`:592-599`, `:725-828`).
+3. Follow the moisture loop (`:1188-1206`) into the excuse arithmetic (`:1299-1310`).
+4. Trace the shortfall payable (`:1328-1372`) and the scheduled lien (`:1408-1423`) to consumers.
+5. Read `sellSpotLot`'s sample override (`markets.ts:1031-1038`).

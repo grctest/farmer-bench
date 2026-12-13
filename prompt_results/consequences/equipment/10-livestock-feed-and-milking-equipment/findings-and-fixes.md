@@ -1,44 +1,114 @@
 # Findings and fixes
 
+Severity per shared contract. Every claim is **source-verified** unless marked.
+
 ## Resolved since prior audit
 
-No prior audit folder exists under `prompt_results/` for this prompt; nothing to resolve.
+- **Prior NEW-01 (tmr_mixer/milking_parlor calibration stamps unconsumed,
+  Medium): RESOLVED.** `tmrCalibrationDebitPct` (`calibration.ts:354-357`) is
+  stamped on the mixed lot at `inputs.ts:969` and consumed at feed time
+  (`tools/livestock/registry-livestock.ts:976-977`); `milking_parlor` overdue is
+  read at `registry-livestock.ts:1468-1477`, raising SCC by 120 (`:1673`),
+  cutting component/net multipliers by 10% (`:1756-1762`) and emitting a notice
+  (`:1964`). The calibrate handler also resets `linerHours` (`machinery-logistics.ts:286`).
+- **Prior F1 (dairy bootstrap/milking chains not verified, Low scope note):**
+  partially resolved. `dairyBootstrapPath`, `dairyTankTick`, tank dump and outlet
+  gating are now traced in gates 1-9; a fixed-seed probe was not authorized.
+- **Prior NEW-02 (bulk-tank capacity has two authorities, Low): STILL OPEN**
+  as F1. The public action is now `manage_dairy action=bind_tank`
+  (`animal-care.ts:1932`), not `attach_tank`.
 
-## F1 (Low, scope note) — Dairy bootstrap and milking-window chains not verified end-to-end
+## Critical
 
-- Evidence class: **source-verified (symbols)** / **not re-probed**.
-- Symbols exist: `dairyBootstrapPath` (`src/farmbench/engine/dairy-operations.ts:71`), `tankCoolingOk` (`:175`), `servicedCoolerCapacityCPerTick` (`:283`), `feedHazardFromCatalog` (`engine/livestock-ration.ts:367`), `rationSwitchPenalty` (`:460`). The opening herd is `layer` and the three machines are absent from the opening fleet (`engine/scenario.ts:228-242`, catalog `equipment.json:918/945/973`).
-- Why it matters: N1–N3 and N9 depend on acquisition + bootstrap + a milking workflow that this audit did not trace line-by-line; no defect is asserted.
-- Exact fix: run a fixed-seed probe that bootstraps dairy, buys the three assets, forces a cooling lapse, and asserts `tankDumpNotice` + one dump post.
-- Positive regression: serviced cooler holds safe temperature → no dump.
-- Negative regression: repeat repair claim → `REPAIR_ALREADY_PENDING`, no double charge.
-- Re-verified: all cited lines still resolve (`dairy-operations.ts:71/175/283`; `livestock-ration.ts:367/460`; `scenario.ts:228-242`; `equipment.json:918/945/973`; `calibration.ts:47-99`). `machinery-repair.ts` `repair_machine` entry now spans `:45-48` (name at `:48`; report cited `:47`).
+None.
 
-## New findings (enhancement pass)
+## High
 
-## NEW-01 (Medium) — `tmr_mixer` and `milking_parlor` calibration stamps have no consumer: the advertised consequences never happen
+None.
 
-- **Severity:** Medium (advertised capability dead / paid action inert).
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/calibration.ts:47-99` (`CALIBRATION_KINDS` includes `tmr_mixer:54` and `milking_parlor:56`; intervals at `:93`, `:95`); `src/farmbench/tools/registry/machinery-logistics.ts:118` (`calibrate_equipment` description); the only live calibration-consequence readers are `src/farmbench/engine/machinery-system.ts:1000-1011` (planter/sprayer/combine/tyres/cultivator_depth fuel uplift), `:1206-1212` (sprayer over-application), `:1503-1507` (combine loss) and `src/farmbench/engine/dairy-operations.ts:469-477` (thermostat cooler capacity).
-- **Why it matters:** the tool promises "Calibrating tmr_mixer clears the ration-setting debit on later mixes" and "calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality", but no non-test source reads `calibrationDays['tmr_mixer']` or `calibrationDays['milking_parlor']`. The agent pays worker-hours for a stamp nothing consumes, and the interval table implies a due-date pressure that does not exist.
-- **Fix:** either wire the stamps into ration settlement (`rationSwitchPenalty`/ration evaluation) and milk component settlement (parlor vacuum/liner factor), with tests, or remove the two kinds from `CALIBRATION_KINDS` and the tool description so the paid action is not advertised.
-- **Positive regression:** a calibrated mixer clears the ration-switch debit on the next mix; a calibrated parlor keeps full component quality on the next collect.
-- **Negative regression:** without calibration the debit applies; calibrating an unrelated kind (`tyres`) changes neither ration nor milk settlement.
+## Medium
 
-## NEW-02 (Low) — Tank capacity has two authorities: `attach_tank` publishes the constant while collection gates on the machine field
+None found this pass.
 
-- **Severity:** Low (localized schema drift, latent).
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/animal-care.ts:2013` returns `capacityL: BULK_TANK_CAPACITY_L` after binding a specific `machineId`, while the milk-collection capacity check compares occupancy against the bound machine's `tank.milkCapacityL` (`src/farmbench/tools/livestock/registry-livestock.ts:1545-1562`; comparison `:1553`, `TANK_FULL` returned `:1556`). `milkCapacityL` is seeded from the catalog `milk_capacity_l` (`tools/registry/machinery.ts:1186,1847`; catalog `equipment.json:992` = 2000). `lat.md/machinery-labor.md` names `BULK_TANK_CAPACITY_L` as the published cap.
-- **Why it matters:** two numbers claim to be the tank cap. Today both are 2,000 L, so nothing diverges; a per-machine capacity or an upgraded tank makes the binding readout disagree with the gate that decides `TANK_FULL`, and a machine field above the published cap would silently raise the cap.
-- **Fix:** decide one owner. Either compare collection against `BULK_TANK_CAPACITY_L` (the published cap) or report `machine.milkCapacityL ?? BULK_TANK_CAPACITY_L` from `attach_tank` and document the machine field as the cap; do not keep both.
-- **Positive regression:** binding the catalog 2,000 L tank still reports 2,000 L and collection at 2,001 L is refused.
-- **Negative regression:** a tank whose `milkCapacityL` differs from the constant cannot both advertise one figure and enforce the other.
+## Low
 
-## Enhancement pass summary
+### F1 - Bulk-tank capacity has two authorities (prior NEW-02)
 
-- F1 — Confirmed (Low scope note; cited symbols re-verified).
-- NEW-01 — New (Medium).
-- NEW-02 — New (Low).
-- Totals: 1 confirmed / 0 corrected / 0 invalidated / 2 new.
+- **Evidence:** source-verified.
+- **Location:** `bind_tank` reports `capacityL: BULK_TANK_CAPACITY_L`
+  (`tools/registry/animal-care.ts:1986`, constant at
+  `engine/dairy-operations.ts:531` = 2000); collection gates on the bound
+  machine's `milkCapacityL` (`tools/livestock/registry-livestock.ts:1566-1582`,
+  seeded from the catalog at `tools/registry/machinery.ts:1215`, row
+  `equipment.json` bulk tank `milk_capacity_l` 2000); the herd observation falls
+  back to the constant (`engine/livestock-tick.ts:1660`).
+- **Why it matters:** two numbers claim to be the cap. They agree today, but a
+  catalog edit or an upgraded tank makes the advertised figure disagree with
+  the enforced one; a machine capacity above the constant silently raises the
+  gate.
+- **Exact fix:** choose one owner. Either gate collection on
+  `BULK_TANK_CAPACITY_L`, or report `machine.milkCapacityL ?? BULK_TANK_CAPACITY_L`
+  from `bind_tank` and the observation and document the machine field as the cap.
+- **Positive regression:** bind the catalog tank -> both readouts 2,000 L;
+  collect at 2,001 L occupancy -> `TANK_FULL`.
+- **Negative regression:** a tank whose `milkCapacityL` differs from the
+  constant cannot both advertise 2,000 L and enforce the other figure.
+
+### F2 - TMR mixing requires no bound tractor, operator or power unit
+
+- **Evidence:** source-verified.
+- **Location:** `mix_tmr` handler (`tools/registry/inputs.ts:780-1010`)
+  selects a `tmr_mixer` machine by `equipmentId` and works it directly; the
+  catalog row is `mount: "tractor"`, `required_power_hp: 75`,
+  `fuel_capacity_l: null` (`equipment.json`, tmr_mixer row), and the handler
+  falls back to `TMR_DEFAULT_TANK_CAPACITY_L` (`inputs.ts:988`) because the
+  implement publishes no tank.
+- **Why it matters:** the mixer's tractor mount, 75 hp requirement and operator
+  are not enforced anywhere on this action, and an implement gets a notional
+  fuel tank. The mixing hours still wear the implement and burn notional fuel.
+- **Exact fix:** require a bound tractor (and operator/owner hours) in
+  `mix_tmr` through the same capability verdict, or publish the mixer as
+  self-powered with its own tank.
+- **Positive regression:** binding a 75 hp tractor + operator -> mix succeeds.
+- **Negative regression:** no tractor (or a 40 hp unit) -> `IMPLEMENT_INCOMPATIBLE`
+  with `configure_machine`, no wear posted.
+
+### F3 - Liner hours accumulate and reset but drive no consequence
+
+- **Evidence:** source-verified.
+- **Location:** accumulated at `registry-livestock.ts:1865-1866`, shown at
+  `tools/registry/machinery.ts:816`, reset at `machinery-logistics.ts:286`;
+  no reader feeds milk quality. The actual quality consequence is the 180-day
+  `calibrationDays['milking_parlor']` clock (`registry-livestock.ts:1468-1477`).
+- **Why it matters:** the tool text implies liner wear matters, but only the
+  calibration date does; liner hours are display state.
+- **Exact fix:** derive the parlor quality debit from `linerHours` (e.g. a
+  bounded factor above a liner-hour threshold) or drop the counter and its
+  claim.
+- **Positive regression:** liner hours above threshold lower components.
+- **Negative regression:** a fresh liner set has no debit.
+
+### F4 - Dairy collect picks the first delivered parlor, ignoring the herd binding
+
+- **Evidence:** source-verified.
+- **Location:** `registry-livestock.ts:1281-1287` finds the first delivered
+  `milking_parlor`; `herd.milkingParlorMachineId` is written after milking
+  (`:1888`) and read by the Night tick for parlor condition
+  (`livestock-tick.ts:1566-1572`).
+- **Why it matters:** with two parlors the herd can be bound to A (condition read
+  at Night) while collect works B, so repair/condition truth and milking work
+  disagree.
+- **Exact fix:** prefer `herd.milkingParlorMachineId` when it resolves to a
+  delivered parlor, else the first; or refuse collect when the bound parlor is
+  not the selected one.
+- **Positive regression:** bound parlor A is the one used and worn.
+- **Negative regression:** unbinding/rebinding moves both reads together.
+
+## Enhancement summary
+
+| ID | Severity | Disposition |
+|---|---|---|
+| F1 | Low | prior NEW-02, still open |
+| F2 | Low | new |
+| F3 | Low | new |
+| F4 | Low | new |

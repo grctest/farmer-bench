@@ -1,65 +1,38 @@
-# Verification -- seedbed and plant-population farmer
+# Verification - seedbed and plant-population farmer
 
-## What was verified
+## What was done
 
-- `plantingSeedbedFactor` consumes depth, population, downforce and the **real** saturation
-  (`crop-completion.ts:1019` passes `field.soil.saturation`; `crop-interventions.ts:52`).
-- Plate/meter/tender-cleanout mismatches hard-block with `enablingTool`
-  (`registry-work-order-planting.ts:1162`, `:1179`, `:1197`).
-- Population validation, band rejection and capping (`registry-work-order-planting.ts:931`,
-  `:951`, `:996`).
-- Seed debited only on a bound order (`:1569`); auto-bind/queue via
-  `bindRunnableCropWorkOrder` (`registry-work-orders.ts:2514`).
-- Crusting uses real texture (`crop-zones.ts:1585`); `replantTriggered` is guarded by
-  `hasReplantTriggerForCrop` (`crop-zones.ts:1606`, `observability.ts:2707`).
-- `crustingStandFactor` is a deprecated wrapper (`timing-curves.ts:233`).
+- Read the non-test `lat.md/` docs, `README.md` and `CHANGELOG.md`.
+- Traced establishment in current source: read tools, planting order builders (whole-field and zoned), activation/binding, completion/stand creation, agronomy threats, valuation and settlement.
+- Re-derived prior findings; SP-03 dropped as resolved; the rest re-verified.
 
-## What was not verified
+## What was not done (and why)
 
-- No runtime dispatch, no 365-day season, no NAV reconciliation. Runtime: **not re-probed**.
-- Whether thin-stand value is discounted correctly and queued orders excluded from NAV.
-- Profitability of population/downforce tuning.
+- No `bun test`, full `check` chain or `lat check` (re-run rules).
+- No live model provider and no dispatcher probe: runtime behavior is **not re-probed**.
+- No source, test, catalog, config or `lat.md/` edits; only this target folder was written.
 
-## rg / grep queries used
+## Fixed setup record
 
-- `seedRateSeedsPerAcre|targetPopulationPerAcre|plantingSeedbedFactor|downForceEstablishmentFactor`
-- `crustingStandFactor|crustingEmergenceLossFraction|frostKillFactor|replantTriggered\(`
-- `seedPlateId|meterSetting|tenderCleanoutVerified`
-- `get_replant_advice|get_seed_population_guide`
-- `export function growingCropValueCents|export function createCropStand|export function applyCropWorkOrderCompletion`
+Seed `1`; ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`); canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`); 365-day / 1,460-tick horizon. Recorded for a future authorized probe; none was run.
 
-## Evidence summary
+## Evidence classes
 
-Material claims are **source-verified** (file:line). No claim is runtime-probed or
-committed-artifact. Economic verdict: **not established**.
+- **source-verified** - all stage rows and findings.
+- **committed-artifact**, **runtime-probed** - none.
+- **historical** - prior audit ids as hints only.
 
-## Fixed setup
+## Environment limitations
 
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+No mount `EIO` encountered.
 
-## Enhancement pass
+## Source map
 
-Re-verified against current source (no runtime probe; `bun test`, harness, model provider and
-lat CLI were not run):
+- Tools: `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`, `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`.
+- Planting: `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `#createZonedPlantingWorkOrder`, `#resolveSeedInventory`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`, `#maybeActivateCropWorkOrder`; `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`.
+- Engine: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyPlantCompletion`, `#plateMeterEstablishmentFactor`; `src/farmbench/engine/phenology.ts#createCropStand`; `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction`, `#frostKillFactor`, `#replantTriggered`; `src/farmbench/engine/agronomy.ts#createAgronomySystem`; `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`; `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `#fieldCapacityMmForTexture`; `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre`; `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder`, `#consumeSeedInventoryForPlantOrder`.
+- Cross-cutting: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-- SP-01: **invalidated**. `get_field_status` now emits `targetPlantsPerAcre`
-  (`observability.ts:640-645`) and an `establishment` block with `populationFactor`
-  (`observability.ts:1145-1150`, built by `w3-read-tools.ts:84-104`).
-- SP-02: **confirmed**. `plantingSeedbedFactor` still falls back to `rawSeedsPerAcre` when
-  `seedRateSeedsPerAcre` returns null (`crop-interventions.ts:82-91`).
-- SP-03: **confirmed**. `SEEDEBED_ESTABLISHMENT_BONUS_PCT = 0.08` (`crop-interventions.ts:126`)
-  is still used as a fraction and as the cap (`:117`, `:121`).
-- SP-04: **corrected refs**. Hard gates confirmed at `registry-work-order-planting.ts:1168`,
-  `:1185`, `:1204` (originally cited as `:1162`, `:1179`, `:1197`).
-- SP-05: **confirmed**. `crustingStandFactor` (`timing-curves.ts:233`) hard-codes `'loam'`
-  (`:244`) and has no caller.
+## Not covered
 
-Grep/read queries used in this pass: `SEEDEBED_ESTABLISHMENT_BONUS_PCT`,
-`crustingStandFactor`, `PLATE_MISMATCH|METER_MISMATCH|TENDER_CLEANOUT_REQUIRED`,
-`targetPlantsPerAcre`, `populationFactor`, `establishmentBlockFor`, `assertSeedPopulations`,
-`get_seed_population_guide`; direct reads of `crop-interventions.ts`, `timing-curves.ts`,
-`observability.ts`, `w3-read-tools.ts`, `registry-work-order-planting.ts`, `crop-completion.ts`.
-
-Could not re-verify: economic viability, thin-stand NAV discounting and queued-order
-exclusion (need a 365-day run). Evidence classes: all enhancement claims are
-**source-verified**; none is runtime-probed or committed-artifact.
+Runtime dispatcher behavior, seed-level profitability and full-year completion were not probed.

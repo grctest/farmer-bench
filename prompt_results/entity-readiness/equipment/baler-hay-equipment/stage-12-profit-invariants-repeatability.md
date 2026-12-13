@@ -1,38 +1,28 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12: Profit, invariants and repeatability
 
-**Question:** Can a fixed-seed 365-day year reconcile purchase/lease, diesel, maintenance, repairs, lay-up against bale quality, spoilage/combustion, contractor fees and ending NAV; does a second year persist state; and do `assertStateInvariants`, `postLedgerEntry` and `runTick` hold?
+Verdict: **Not verifiable** (source-only audit). Technical support is
+source-verified; economic viability is not established.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass (invariants on post-invoke state) | source-verified |
-| Repeatable & economical | **Not verifiable** — no runtime run | not re-probed |
+Declared replay identity (not executed): seed
+`farmer-bench-audit-baler-hay-equipment`, ruleset `standard`, opening scenario
+`default` (40-acre starting lease), horizon 365 days.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Tick drives work orders, Night passes, forage spoilage | `src/farmbench/engine/tick.ts:87` `runTick` | source-verified | Pass |
-| Ledger posts once with clock | `src/farmbench/engine/ledger.ts:147` `postLedgerEntry` | source-verified | Pass |
-| Invariants on post-invoke state | `src/farmbench/engine/state/invariants.ts:117` `assertStateInvariants`; `src/farmbench/runner/dispatcher.ts` | source-verified | Pass |
-| NAV counts machines + bales + receivables | `src/farmbench/engine/scoring.ts:565-605`, `:1028` `scoreFarmRun` | source-verified | Pass |
-| Persistence of lots/condition across year | State records (`ForageLotRecord`, `MachineState`), `src/farmbench/engine/state/types.ts` | source-verified | Pass |
-| Economic viability of the baler | — | **not re-probed** | Unproven |
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Purchase/diesel/maintenance/repair/lay-up post once | `src/farmbench/tools/registry/machinery.ts:1267-1285`; `machinery-system.ts:2746-2800`; `machinery-repair.ts:416`; `machinery-system.ts:2530-2545` | Balanced per event | source-verified |
+| Bale quality and spoilage/combustion losses priced | `forage.ts:953-956, 731-800` | Yes | source-verified |
+| Contractor fees priced | `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents`; `bookContractor` | Yes | source-verified |
+| Ending NAV reconciles | `scoreFarmRun` `src/farmbench/engine/scoring.ts:1320`; machinery `814-817`; inventory `808-813` | From persisted state | source-verified |
+| Second-year persistence of condition/bale quality/storage | persisted `MachineState`, forage lots and storage | Fields persist; no second year executed | source-verifiable, not proven |
+| Invariants/ledger/tick guards | `assertStateInvariants` `src/farmbench/engine/state/invariants.ts`; `postLedgerEntry` `src/farmbench/engine/ledger.ts`; `runTick` `src/farmbench/engine/tick.ts` | Contracts intact; not driven | source-verified |
+| Entity profitability | none | Not provable from one seed or a reference hay margin | not established |
 
-## Reconciliation sketch (source-derived, not a run)
+## Technical vs economic
 
-- Capital: 3,500,000¢ new (or 1,837,500¢ used) + 7-day lead.
-- Operating: diesel (tractor, ~catalog fallback L/h × hours), service 2%·value + 12,000¢ per 100 h, repairs on breakdown, lay-up 8,500¢.
-- Revenue: bale lots at 18¢/kg × quality/moisture/delay factors, minus storage cost; combustion/spoilage losses; straw bedding at 12¢/kg.
-- This is a structural sketch, not a P&L; catalog prices are `estimate`/`low`, so no profitability claim is made.
-
-## Specifics and gaps
-
-- No `bun test`, no dispatcher probe, no live provider was run (brief rule). The technical path is source-verified; the economic result is **not established** for any seed.
-- Second-year persistence is structural (state records persist) but not exercised.
+- Technical: supported end to end with the gaps in stages 4, 5, 6 and 8.
+- Economic: bale value depends on moisture at baling, rain, storage and
+  combustion risk, while the baler costs 3.5M¢ plus fuel and wear; the
+  contractor path is a real alternative. Whether owning profits in a fixed-seed
+  season needs the declared run; it was not executed.

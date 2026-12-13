@@ -1,45 +1,57 @@
-# Consequence audit — broilers
+# Consequence audit - broilers
 
-Scope: the `broiler` enterprise (meat-chicken, manure) and strictly coupled shared
-systems (housing, ration, disease, processing, sale gate, ledger, scoring).
+Fresh audit of the `broiler` enterprise (`meat-chicken`, `manure`) plus the shared
+systems it strictly couples to: housing, ration, reserves, disease, species
+husbandry, processing, the authoritative sale gate, ledger and scoring. Prior
+audits in this folder were treated as historical leads only and are re-adjudicated
+in `findings-and-fixes.md`.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | 1 (repeats 2, 3) |
-| Ruleset | standard |
-| Opening scenario | standard diversified farm (no broiler at open; batch via `buy_livestock`) |
-| Observability / detail | full / herd |
-| Perturbation / difficulty / stance | baseline / standard / pragmatist |
-| Horizon | 365 days (730 for batch carry-over) |
-| Runtime | **not re-probed** (enhancement pass: no dispatcher probe authorized) |
+| Seed | `1` (repeats `2`, `3` specified; no runtime draws made) |
+| Ruleset | `standard` |
+| Opening scenario | standard diversified farm; opening `LIVESTOCK` contains only `H-001` layer, so the broiler batch is established through `buy_livestock` (and optionally `manage_poultry`) |
+| Observability / livestock detail | `full` / `herd` (sentinel cap bounds per-bird claims above 250) |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 days for batch carry-over; `realism_v1` noted only where the natural HPAI draw matters |
+| Runtime | **not re-probed** - source-only audit; no dispatcher probe, test, lint, typecheck or provider was run |
 
 ## Evidence classes
-source-verified (file:line read) · committed-artifact (`lat.md/`) · runtime-probed
-(none) · historical (prompt/prior).
+
+- **source-verified** - read directly in current source (`file#symbol`).
+- **committed-artifact** - published in `lat.md/` or catalog JSON.
+- **runtime-probed** - none in this run.
+- **historical** - prior prompt/audit text, used only as a lead.
+
+No material claim below is runtime-probed. Arithmetic (temperatures, caps, FCR
+ranges) is source-derived and labelled as such.
 
 ## Overall verdict
 
-**Partially functional.** Technical support: phase windows, state-derived meat-chicken
-grade, processor acceptance (weight/welfare/quarantine/withdrawal/clinical-sick/slot
-capacity), late-sale discount and slot booking are implemented and source-verified.
-Heat/ammonia coupling into health, hatchery lifecycle settlement and NAV posting were
-not verified. Economic result: grade and processor price multipliers are state-derived,
-but the FCR grade bands are explicitly provisional and the processor acceptance struct
-still carries a caller-supplied `carcassGrade`.
+**Partially functional.** Technical support: the purchase, housing-cap,
+disease/quarantine, ration-phase, heat, mortality, processing, sale-gate and
+ledger paths exist and are wired; the batch bookkeeping and brooder upkeep seams
+are not coherent (findings H1, H2, M3-M6). Economic result: `meatChickenGrade`
+and processor acceptance are state-derived, but the FCR grade leg is unreachable
+from every live FCR producer and the hatchery cost is never carried into herd
+value, so the broiler economics are only partially closed.
 
-Verdict after enhancement pass: **Partially functional -> Partially functional
-(unchanged)**. Enhancement pass: 1 confirmed · 3 corrected · 0 invalidated · 1 new.
-Heat/ammonia coupling is now source-verified (`livestock-husbandry.ts:215-256,534-546`;
-`livestock-tick.ts:821-839`); B-02 is strengthened (the FCR bands are unreachable from
-the live FCR source, not merely provisional); B-01 and B-04 are corrected in scope.
+Severity counts (this audit, including re-adjudicated prior findings):
+Critical 0 - High 2 - Medium 5 - Low 6.
 
 ## Files
-`gate-01…gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+
+`gate-01-triggerable-and-reachable.md` ... `gate-10-repeatable-and-economical.md`,
+`causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
 
 ## Coverage caveats
-- Opening `LIVESTOCK` has no broiler, so dynamic batch/herd ids must come from
-  persisted state; none are invented here.
-- Per-bird claims above the sentinel cap are bounded and not exercised.
-- No runtime probe: batch outcomes over 365/730 days are source-derived only.
+
+- No broiler exists at opening; every herd/batch id in a real run is generated
+  (`herd-<n>`, `BATCH-<herdId>-<year>-<day>-<n>`), so none are invented here.
+- Per-bird claims above the sentinel cap (`SENTINEL_SAMPLE_CAP` 250) are bounded
+  by the published sentinel/distribution fallback, not exercised.
+- The natural poultry HPAI draw exists only under `realism_v1`
+  (`poultryHpaiDrawEnabled`); under `standard` HPAI is operator-ordered.
+- Runtime outcomes over 365/730 days are source-derived only.

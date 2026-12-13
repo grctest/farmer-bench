@@ -1,57 +1,45 @@
-# Stage 04 - Weather and climate: good and bad (potato)
+# Stage 4 - Weather and climate: good and bad
 
-**Stage question:** Does potato grow on its 7.2/29 C GDD basis to 1,350 C-days, gate on 7.2 C soil, suffer crusting, waterlogging, ET deficit, heat, hail and humid-canopy late blight, and can the agent see a flowering date and a real blight spray window?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Weather/forecast in observation; `get_field_status`. |
-| Reachable | Pass | source-verified | phase `'*'`. |
-| Executed | Pass | source-verified | Weather advances stand daily. |
-| Effective | Pass | source-verified | Stress and blight reach quality/yield. |
-| Observable & recoverable | Pass | source-verified | Blight pressure and spray alert surfaced. |
-| Settled & durable | Pass | source-verified | Daily quality product persists on stand. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+Potato GDD is 7.2/29 C with 1,350 C-days and no vernalization; the 7.2 C soil gate applies. Good seasons are
+cool with steady rain and no prolonged wet foliage; bad seasons bring post-plant crusting, waterlogging and
+tuber rot, ET deficit, heat, hail and humid leaf-wetness hours driving late blight. GDD must be Celsius with
+Fahrenheit scaled x1.8, and a blight spray date must be plannable around the flowering forecast. Late
+blight/PVY/blackleg windows should be real gates.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| GDD basis 7.2/29, 1,350 | `potato.json:4-11` | source-verified | confirmed |
-| Daily GDD | `src/farmbench/engine/phenology.ts#gddForDay` | source-verified | confirmed |
-| Stage from GDD | `#stageForGdd`; current authority `#stageForStandGdd` (post-remediation note) | source-verified | confirmed |
-| Stand advances with climate | `#advanceStandDayWithClimate`; `#effectiveGddForDay`; `#photoperiodFactor` | source-verified | confirmed |
-| GDD is Celsius, F scaled x1.8 | `lat.md/core-primitives.md#Units` (canonical Celsius-days) | source-verified (doc) | confirmed; numeric conversion not re-probed |
-| Soil-temp gate 7.2 C | `timing-curves.ts:395-404` `PLANTING_SLOPES.potato.minSoilTempC`; `soilTemperatureGate` | source-verified | confirmed |
-| Crusting loss | `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction`, `#crustingStandFactor`, `#replantTriggered`, `#replantEconomics`; `CRUSTING_EMERGENCE` | source-verified | confirmed |
-| Water stress (live) | `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`; advisory `#waterStressFactor` (no production caller) | source-verified | confirmed (live path is ET deficit) |
-| Heat/frost | `agronomy.ts` `heatStressFactor`/`frostStressFactor` on stand upper temp | source-required | confirmed |
-| Late-blight pressure | `src/farmbench/engine/crop-quality.ts#potatoBlightPressure`; called `agronomy.ts:1485-1499`, persisted `fieldCropQuality` at 1511-1514, folded into quality at 1675-1677 | source-verified | confirmed |
-| Blight spray window | `src/farmbench/engine/pests.ts:1274-1280` `CROP_SPRAY_WINDOWS.potato` (10 d before to 14 d after flowering, pressure 0.3); `#cropSprayWindowAlert` | source-verified | confirmed |
-| Flowering projection | `src/farmbench/engine/phenology.ts#predictedFloweringDayFor` (advisory, `CALIBRATED_DAILY_GDD`) | source-verified | confirmed |
-| Blight/PVY/blackleg profiles exist | `src/farmbench/engine/pests.ts:422-461` | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| GDD basis, no vernalization | `catalog/data/crops/potato.json`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` -> `phenology.ts#createCropStand` | source-verified |
+| Celsius, x1.8 for F | `src/farmbench/core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY`, `#fahrenheitDaysToCelsiusDays` | source-verified |
+| 7.2 C gate | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.potato.minSoilTempC = 7.2`, `#CALIBRATED_PLANTING_WINDOWS.potato.minSoilTempC = 7.2`, `#calibratedPlantingSoilTempGate` | source-verified |
+| Crusting / replant | `timing-curves.ts#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#crustingStandFactor`; `#REPLANT_TRIGGERS.potato` (10,560 / 17,600 / day 125); `#replantTriggered`, `#replantFeasibleForDay` | source-verified |
+| Waterlogging / rot | `src/farmbench/engine/soil.ts#waterStress`, `#isTrafficable`; `src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor` | source-verified |
+| ET deficit | `src/farmbench/engine/yield.ts#WATER_STRESS_KY.potato` (1.1 overall, 1.25 tuber initiation bulking), `#waterStressCropIdFor` maps potato, `#etDeficitYieldFactor` | source-verified |
+| Hail | `src/farmbench/engine/weather.ts#hailDamageForField`; `src/farmbench/engine/crop-kill-gates.ts#HAIL_BACKGROUND_INTENSITY_SHARE` | source-verified |
+| Blight humidity/leaf wetness | `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` (mean 10-30 C envelope, precip, stage canopy, prior potato seasons) consumed in `src/farmbench/engine/agronomy.ts`; `pests.ts#PEST_PROFILES.potato_late_blight` (leaf-wetness 10 h), `#leafWetnessHours` | source-verified |
+| Flowering forecast | `src/farmbench/engine/phenology.ts#predictedFloweringDayFor`; blight window `predictedFloweringDay - 10 .. +14` in `get_field_status` | source-verified |
+| Blight spray window is a gate | `src/farmbench/engine/pests.ts#CROP_SPRAY_WINDOWS.potato`, `#cropSprayWindowAlert`; `crop-quality.ts#potatoBlightProtectantWindow`, `#potatoBlightTimingAdjustment` | source-verified |
+| PVY / blackleg | `pests.ts#PEST_PROFILES.potato_pvy`, `#potato_blackleg` (advisory, provisional) | source-verified (POT-06) |
+| Heat | upper 29 C caps GDD; no potato heat rule | source-verified (POT-09) |
 
 ## End-to-end trace
 
-1. **Tool** - `get_field_status` / `get_observation`; `spray_field` for the blight window.
-2. **Schema** - weather reads and spray order schema.
-3. **Handler** - field-status projection; spray work order.
-4. **Engine mutation** - daily weather -> `advanceStandDayWithClimate`; blight pressure persisted on the field.
-5. **Scheduler/Night** - nightly blight computation and spray alert.
-6. **Observation** - `potatoFieldCureForecast` (`observe-views.ts:2103`) and blight alert.
-7. **Ledger/NAV** - spray costs post.
-8. **Invariants** - quality in `[0,1]` clamped in `phenology.ts`.
+- **Public tool/action:** `plant_field`, `spray_field`, `harvest_field`; reads `get_field_status`, `get_crop_guide`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`; work-window refusal `WORK_WINDOW_CLOSED`.
+- **Handler:** `applyPlantCompletion`, per-tick `agronomy`, `applyHarvestCompletion`.
+- **Engine mutation:** GDD, stage, quality product, `blightPressure`, leaf wetness/infection pressure, crust loss, hail.
+- **Scheduler/Night caller:** agronomy system; work-window Night cache.
+- **Persisted state/invariants:** `CropStand`, `field.cropQuality.blightPressure`.
+- **Observation/alert:** blight pressure, protectant window with `enablingTool: spray_field`, spray-window alert, weather bands.
+- **Ledger/NAV settlement:** losses fold into yield/quality and lot value.
 
-## Source-verified specifics
+## Discrepancies
 
-- Blight pressure is 0 outside a 10-30 C mean envelope, peaks at 15-25 C, scales with precipitation/4 mm, weights flowering at 1.0, and adds up to 0.25 for prior potato seasons (`crop-quality.ts:63-102`).
-- `potatoBlightQuality = clamp(1 - 0.6*pressure, 0.4, 1)` (`crop-quality.ts:106-108`).
-- `waterStressFactor` is explicitly advisory with no production caller; the live path is the ET deficit. This matches the post-remediation note that water stress diagnostics are published from observation.
-
-## Gaps
-
-- The Fahrenheit x1.8 scaling is documented but was not executed; no runtime probe.
-- No potato-specific heat/hail defect found; those are shared weather paths.
+- **POT-06 (Medium):** PVY/blackleg are advisory-only; no spray window or grade channel.
+- **POT-09 (Low):** no heat rule at tuber bulking.

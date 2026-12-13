@@ -1,28 +1,17 @@
 # Stage 5 - Artifact wrapping
 
-Is `buildNightlyArtifact` called anywhere to produce a reviewable content-hashed artifact?
+Question: is `buildNightlyArtifact` called anywhere to produce a reviewable content-hashed artifact?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `buildNightlyArtifact(masterSeed, report)` (`nightly-harness.ts:422`). |
-| Registration/availability | Called by `runNightly` (`validity-gates.ts:202`). |
-| Handler | Returns `{ schemaVersion: 1, masterSeed, reportHash, report }`. |
-| Engine mutation | None. |
-| Scheduler/Night caller | Release nightly step writes `dist/nightly-report.json` via `--out`. |
-| Persisted state/invariants | `reportHash = canonicalHash(report)` (`:429`). |
-| Observation/alert | Embedded in the printed JSON and in `dist/release.json` (`release.ts:507-514`). |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/validity/nightly-harness.ts#buildNightlyArtifact` |
-| Evidence class | source-verified |
+`buildNightlyArtifact` (`src/farmbench/validity/nightly-harness.ts:422-431`) returns `{schemaVersion: 1, masterSeed, reportHash: canonicalHash(report), report}`. It is called in `runNightly` at `scripts/validity-gates.ts:202`, embedded in the `nightly_gate` output (`validity-gates.ts:266`), and written to `dist/nightly-report.json` when the release step passes `--out` (`scripts/release.ts:171-182`, artifact constant at `release.ts:20`). `dist/release.json` then records `nightly.blocked` and `nightly.reportHash` (`release.ts:507-514`). So the builder is not dead.
 
-## Trace
+## What is broken
 
-Not dead code: `runNightly` calls it and writes the full artifact to the `--out` path. The
-release step's `--out dist/nightly-report.json` is subsequently read and summarized into
-`dist/release.json`. Fully functional.
+"Reviewable" is thin: the artifact is written and its hash is copied into the release record, but nothing reads the artifact back to compare against a prior nightly. `--check` (`scripts/validity-gates.ts:213-249`) is the only consumer of a prior artifact and the release workflow never passes it. There is no committed nightly artifact in the repository to check against (no `*nightly*` artifact outside source/docs).
 
-## Result
+## Fix
 
-Functional.
+Commit a known-good nightly artifact and pass `--check dist/nightly-baseline.json` from the release step, so a changed report or seed set fails the gate.
+
+Runtime: not re-probed.

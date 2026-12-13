@@ -1,21 +1,35 @@
-# Stage 5 — No duplicate validation
+# Stage 5 - No duplicate validation
 
-Requirement: the check must not fire twice or accept the reference after a reload.
+Authority path: repeated registry installation and repeated reference checks.
 
-## Evidence matrix
+Design intent: the check must fire once per reference and must not start
+accepting a reference after a registry reload.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `validateRegisteredToolReference`, `installedRegisteredToolNames` (`src/farmbench/engine/enabling-tool-integrity.ts:100-171`) | source-verified |
-| Reachable | Many observation sites call the validator (`engine/observe.ts`, `observe-alerts.ts`, `observe-views.ts`, `tools/registry/*`) | source-verified |
-| Executed | Each call is a pure function over the installed set | source-verified |
-| Effective | No side effect is duplicated by repeated calls; the first failure short-circuits the hint to a fallback in callers (`observe-alerts.ts:3500-3508`) | source-verified |
-| Observable | Same deterministic result each call | source-verified |
-| Settled/durable | Installation is a module-global set (`enabling-tool-integrity.ts:93`) | source-verified |
-| Repeatable/economical | **Nuance:** a module reload resets `installedToolNames` to `undefined`, restoring pass-through until the registry reinstalls names | source-verified |
+## Source verification
 
-## Trace
+- `installRegisteredToolNames` (enabling-tool-integrity.ts:100-104) replaces the
+  set wholesale; reinstalling the same registry is idempotent in value.
+- `validateToolReference` (enabling-tool-integrity.ts:58-85) is pure over
+  `(reference, toolSource)`: no memo, no mutation, so a repeat check returns the
+  same verdict and cannot "fire twice" with an effect.
+- `parseToolReference` (enabling-tool-integrity.ts:32-43) is deterministic; the
+  embedded action is not stored in any cache.
+- The only cache-like state is the module-level `installedToolNames`
+  (enabling-tool-integrity.ts:93), overwritten - not merged - on each install,
+  so a reload with the same registry cannot widen the accepted set.
 
-The validator has no counter or state mutation, so calling it twice cannot "fire twice" in a harmful sense; it returns the same structured result. `noticeEnablingTool` resolves once and callers fall back when it fails (`src/farmbench/engine/observe-alerts.ts:3497-3510`). The installation set is process-global (`enabling-tool-integrity.ts:93-104`); a reload of the module creates a fresh `undefined` set, so validation passes through again until `installRegisteredToolNames` runs. Session boot's `assertRegisteredToolsInstalled` is what restores fail-closed behaviour (`enabling-tool-integrity.ts:113-131`). This matches the documented boot contract but is the one way a "reload" can temporarily accept a reference.
+## State effect (source-derived)
 
-Finding: **L1** in [findings-and-fixes.md](findings-and-fixes.md).
+After a reload an unknown reference is still `UNKNOWN_TOOL`; no reference is
+promoted to accepted. Nothing is posted or mutated by validation.
+
+## Note (Low)
+
+The installed set is process-global. Two registries in one process (tests,
+dashboard plus CLI) share the last installed set; callers that need isolation
+should pass an explicit `toolSource` to `validateToolReference` (already
+supported) rather than rely on the module default.
+
+## Verdict
+
+Effective. Runtime not re-probed.

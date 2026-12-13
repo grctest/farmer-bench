@@ -1,52 +1,29 @@
-# Consequence audit — apple orchard block (`apple`)
+# Consequence audit — apple orchard block
 
-## Scope
-One `apple` perennial block established on a field: profile, care (prune/thin),
-bearing gate, harvest, fruit lot sale and block removal. `apple` is an engine
-`PERENNIAL_PROFILES` id, **not** a catalog `CROP_IDS` entry; there is no annual
-plant path for it.
+Fresh source audit of one `apple` perennial block. An orchard id is an engine `PERENNIAL_PROFILES` block id, **not** a catalog `CROP_IDS` entry; no annual crop id or plant path is invented. Replaces the earlier run. Runtime behavior was **not re-probed**; claims are **source-verified** unless labelled `committed-artifact` or `historical`.
 
 ## Run identity
-- seed `1` (2, 3); `standard`; "standard diversified farm"; `full`; `herd`; `baseline`; `standard`; `pragmatist`
-- horizon `365` days (`730` for multi-year/bearing/removal); `realism_v1` where weather matters
-- **Runtime behaviour: not re-probed.** No probe/tests/lint/typecheck/lat CLI.
+
+| Field | Value |
+|---|---|
+| Seed / ruleset | 1 (seeds 2 and 3 declared, not re-probed) / `standard` |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for bearing/removal claims |
+| Realism seam | `realism_v1` where weather/frost seams are named |
+| Evidence classes | source-verified, committed-artifact, historical; no runtime-probed evidence |
 
 ## Overall verdict
-**Partially functional -> Partially functional** (enhancement pass re-verified the verdict; no finding was invalidated and a new High issue was added).
 
-The block model is real and well-bounded: profile facts are present
-(`PERENNIAL_PROFILES.apple`, `src/farmbench/engine/perennial-blocks.ts:86`),
-establishment and care are priced and windowed (`pruneBlock` `:431`,
-`thinFruit` `:478`, `applyBlockWork` `:524`), the bearing gate rejects a
-juvenile block (`:864`, `:869`), the quality/care/biennial factor is a clamped
-0.6–1.2 product (`perennialBlockFactor` `:1275`), harvest mints one graded lot
-per year (`:947`), sale consumes the lot at book value with a lien guard
-(`sellPerennialFruitLot` `:1058`), refusal of `sample` lots is enforced
-(`FRUIT_REFUSED_GRADES`, `:267`, `:1055`), and removal salvages only the
-depreciated structure resale (`removeBlock` `:1213`).
+**Partially functional.**
 
-Key caveat: **bearing age is 4 years** (`:93`), so a 365-day / even a 730-day
-run cannot harvest a newly established apple block. This is by design and is
-disclosed by `get_perennial_status` (`yearsToBearing`, `perennialBlockView`
-`:1354`), but it means the apple economic loop is not exercisable inside the
-default horizon.
+- **Technical support:** Partially functional. Establishment, NAV structure, prune/thin windows, owner-hour cap, harvest grading, biennial history, skipped-year backfill, paid removal and instant-sale fruit settlement are implemented and reachable. Gaps: the mandated annual thin has no bearing benefit (load starts at target and only an above-target load is penalised), disease pressure has no live acquisition path after establishment, and advisory yield entries can evict real history.
+- **Economic result:** Partially functional. A juvenile block cannot monetise inside a 365-day run (apple bears at year 4); the capital exit returns structure resale, and a refused `sample` grade can only be disposed at a flat cost. A bearing block sells at quality-adjusted book value with no caller price.
+- **Not fully functional** because the thin/owner-hour/disease seams leave the care contract incomplete and no runtime probe was authorized.
 
-Prompt-vs-source drift: the prompt says no disease state exists and
-`ROTATION_PATHOGEN_HOST_GROUPS` has no `apple`; in current source
-`apple: 'orchard_replant'` is present (`src/farmbench/engine/crop-quality.ts:1635`),
-`recordBlockDiseasePressure` exists (`perennial-blocks.ts:702`), and removal
-writes a history row carrying disease pressure (`:1225`).
+## Coverage caveats
 
-## Enhancement pass
-Re-derived from current source on 2026-12-08. Dispositions: **2 confirmed, 1 corrected, 0 invalidated, 6 new** (see `findings-and-fixes.md`). New High: the block's `PERENNIAL-<fieldId>` structure can be sold while the block stays live, after which removal throws on a zero-amount ledger posting. Runtime not re-probed.
-
-## Technical-support result
-Fully functional -> **Partially functional** for establishment, care, factor, harvest, sale and removal: the block structure is sellable out from under a live block and removal then throws (`NEW-01`), and removal bypasses the lien guard (`NEW-02`).
-
-## Economic result
-Partially functional: correct but not realisable within the default horizon for a
-new block; NAV/salvage are sound. A 730-day run also cannot bear fruit (first harvest year 3,
-day 1096+), so both default horizons end before any apple revenue.
-
-## Files
-`gate-01..gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+- `apple` is absent from `CROP_IDS`; `isPerennialCropId` is the identity guard and `get_perennial_profiles` is the surface.
+- Salvable NAV structure id is `PERENNIAL-<fieldId>`.
+- Fruit lots settle through `sell_perennial_fruit` only; there is no cooler or cold-chain seam for fruit (instant-sale basis is disclosed on every lot).
+- Owner hours are enforced only when the `wellbeing` seam exists; it is present in the default scenario (`src/farmbench/engine/scenario.ts`), and the gate otherwise discloses `ownerHourGate: 'advisory'`.

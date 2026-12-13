@@ -1,45 +1,30 @@
-# 14 - Moisture-shrink-drying farmer
+# Moisture / shrink / drying farmer readiness audit
 
-Audit of the moisture-to-money lens: do shrink and drying charges reach cash, and
-are the published moisture-discount helpers live or advisory?
+Sales-readiness audit of the wet-grain value chain: can an AI agent observe moisture, choose dry-vs-wet, and reconcile the elevator ticket against cash over a 365-day season?
 
-## Verdict
+**Method:** source-only trace of `src/farmbench/**` plus the non-test `lat.md` design docs, as required by the rerun rules. No dispatcher, app or model probes were run; every runtime claim below is marked *not re-probed* and every finding is backed by a file/symbol pair and its live-caller chain.
 
-**Partially functional -> Partially functional (unchanged).**
+**Verdict:** READY WITH DEFECTS. The shrink and drying money path is real and reaches cash on the spot, elevator-settlement, co-op and forward-contract outlets, but the two published moisture-discount helpers are preview-only and the drying-fee rate disagrees between the ranking preview and `settle_elevator`.
 
-> **Enhancement pass:** re-verified against current source. Counts:
-> confirmed 4, corrected 1, invalidated 0, new 2 (NEW-01 Medium: the pre-sale
-> quote omits shrink/drying despite claiming the exact settlement chain;
-> NEW-02 Low: buyer-terms moisture discount is ranking-only). Runtime
-> magnitudes remain not re-probed.
+## Index
 
-- **Technical result:** the money-moving path works. `sell_spot` computes scale
-  shrink (`elevatorScaleShrink`) and a drying fee (`elevatorDryingFeeCents`) from
-  the catalog grain profile, reduces paid bushels and subtracts the fee before
-  posting cash (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:520-564`,
-  `src/farmbench/engine/markets.ts:950-1043`). The `dry_batch` action is live and
-  regrades a wet lot (`storage.ts:1847`, `crop-quality.ts:2756`). The advisory
-  seam is real: `moistureDiscountCents` and `drydownMoisture` reach only
-  `moistureSettlementPreview`, which is a read-only preview in observation and
-  the elevator-comparison readout, never cash.
-- **Economic result:** shrink and drying fees genuinely reduce proceeds and the
-  dryer cost genuinely reduces cash; the per-point moisture-discount helper does
-  not. Not re-probed at runtime.
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 | [01-orientation.md](01-orientation.md) | Partial: moisture visible, shrink/drying terms not previewed pre-sale |
+| 2 | [02-harvest-moisture.md](02-harvest-moisture.md) | Works: calibrated harvest moisture, observable via field explain |
+| 3 | [03-published-discount-helpers.md](03-published-discount-helpers.md) | Broken: `moistureDiscountCents` / `drydownMoisture` have preview-only callers |
+| 4 | [04-drying-decision.md](04-drying-decision.md) | Works: `estimateDrying` reachable, `dry_batch` pays and regrades |
+| 5 | [05-shrink-and-fees.md](05-shrink-and-fees.md) | Works with defect: shrink settles everywhere; drying rate drifts |
+| 6 | [06-ticket-reconciliation.md](06-ticket-reconciliation.md) | Partial: reconciled only on `settle_elevator` |
+| 7 | [07-dry-versus-wet-choice.md](07-dry-versus-wet-choice.md) | Works: both routes settle real cash (analysis only, not probed) |
+| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash + persisted ticket + buyer standing |
 
-## Files
+## Severity summary
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-harvest-moisture.md](stage-02-harvest-moisture.md)
-- [stage-03-discount-helpers.md](stage-03-discount-helpers.md)
-- [stage-04-drying-decision.md](stage-04-drying-decision.md)
-- [stage-05-shrink-and-fees.md](stage-05-shrink-and-fees.md)
-- [stage-06-ticket-reconciliation.md](stage-06-ticket-reconciliation.md)
-- [stage-07-dry-vs-wet.md](stage-07-dry-vs-wet.md)
-- [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Severity | Count | Ids |
+| --- | --- | --- |
+| High | 1 | F-14-03 |
+| Medium | 4 | F-14-01, F-14-02, F-14-04, F-14-05 |
+| Low | 4 | F-14-06, F-14-07, F-14-08, F-14-09 |
 
-## Fixed evidence setup
-
-seed 42, current ruleset, "standard diversified farm", 365 days, runtime
-**not re-probed**.
+Full detail, evidence chains and symbol-level fixes: [findings-and-fixes.md](findings-and-fixes.md). Environment and non-probe notes: [verification.md](verification.md).

@@ -1,69 +1,56 @@
-# Insurance adjuster claim relationship — FarmBench entity audit
+# Insurance adjuster (`insurance_adjuster`) - individual-entity readiness audit
 
-**Overall verdict: Partially functional.**
+Prompt: `prompts/plan-prompt/contractors-18-insurance-adjuster.md`
+Evidence base: **source-verified** only; no runtime probe, no test suite, no live provider. Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. No fixed-seed run was executed, so run-outcome claims are "not re-probed".
 
-Verdict history: **Partially functional -> Partially functional** (unchanged by
-the enhancement pass).
+## Overall verdict
 
-The adjuster relationship is a real, code-driven counterparty: crop and
-non-crop policy tools are registered, the 72-hour notice, 7-day adjuster hold
-and 60-day appeal review all exist, four appeal outcomes are implemented,
-prevented-planting event IDs are gated on live events, and premium/indemnity
-post through the ledger with year-end settlement. Two material defects remain:
-claim timing is caller-controlled (a loss can be backdated into the notice
-window), and the appeal window is measured from the loss day rather than the
-denial day, which makes a successful appeal unreachable for most year-end
-denials.
+**Partially functional (technical).** The claim relationship is real: crop policies, 72-hour notice, 7-day adjuster hold, document gates, year-end indemnity settlement, four appeal outcomes, prevented planting with cumulative caps, and non-crop enroll/renew/claim all exist and are wired. The main gaps are the indemnity calculation averaging over all planted acres (INS-01), denial/appeal timing (INS-02), two sales-closing calendars (INS-03), and total-loss settlement edge cases (INS-04/05).
 
-- **Technical result:** Partially functional.
-- **Economic result:** Not established. Source-only audit; premium vs indemnity
-  profitability across a season was not simulated.
+**Economic result: not established.** Premium versus indemnity across a season was not measured; no run was performed.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime **not re-probed**.
+Identity note: the prompt premise "there is no named adjuster person" is outdated. `src/farmbench/engine/insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE` now carries `namedAdjuster: { name: 'Dale Ringwald', contact, serviceArea, responseBandDays }` and `get_insurance_status` publishes it (`src/farmbench/tools/registry/observe.ts:1253`). It is a static descriptor - no adjuster state, capacity or standing - and all behaviour is code-driven in `insurance-engine.ts`.
 
-## Enhancement pass
+## Stage matrix
 
-Re-verified against current source on this pass. Counts: **confirmed 4 ·
-corrected 2 · invalidated 0 · new 2** (see
-[findings-and-fixes.md](findings-and-fixes.md)). The appeal finding (INS-2) is
-now stronger: the denial is written at day-365 Night and is not discoverable in
-the next year, so an appeal of a settlement denial cannot even reach the `late`
-branch. Two new findings were added: prevented-planting pays once per event with
-no cumulative acre cap (NEW-01, High), and the lender `insurance_maintained`
-covenant fails after the premium due day even when the premium is paid (NEW-02,
-Medium). Current finding counts: Critical 0 · High 3 · Medium 3 · Low 2.
+| # | Stage | Verdict | Key evidence |
+|---|---|---|---|
+| 1 | Identity, service ID, discovery | Partially functional | named adjuster constant exposed (`INSURANCE_ADJUSTER_SERVICE`); 9 insurance tools registered once, no placeholders |
+| 2 | Does vs records | Functional | claim report mutates policy; settlement pays/denies from persisted policy (`insurance-night.ts#insuranceSettlementNight`) |
+| 3 | Best time to engage | Functional | 72-hour notice (`CROP_CLAIM_NOTICE_DAYS`), deadlines from `RMA_DEADLINES` exposed in `get_insurance_status` |
+| 4 | Worst time and deadlines | Partially functional | late notice recorded but denial only at settlement (INS-02); hold can pass day 365 (INS-05) |
+| 5 | Booking, lead time, capacity | Functional | idempotent policy ids and claims; no invented capacity |
+| 6 | Pricing and reputation | Partially functional | caller rates ignored; indemnity averages over uninsured acres (INS-01) |
+| 7 | Service quality and gates | Functional | four appeal outcomes reachable; seven prevented-planting event ids gated on active events |
+| 8 | Cancellation, penalties, failure | Functional | cancel blocked after a claim; specific codes; settlement denials recorded |
+| 9 | Interactions | Functional | claim touches policy/loss/ledger only; shared lot-outlet gate used for inventory evidence |
+| 10 | Settlement, ledger, NAV | Partially functional | indemnity/premium post once; total-loss edge case denies (INS-04) |
+| 11 | Standing and reputation | Functional (neutral, documented) | `standingNeutral: true`; no cosmetic band invented (INS-07) |
+| 12 | Profit and repeatability | Not established | no fixed-seed run |
+| 13 | Invariants and durability | Functional | `invariants-insurance.ts#assertInsuranceState` covers claim clock, hold, settled cents |
 
-## Index
+## Findings summary
 
-| Document | Stage |
-|---|---|
-| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Identity, service ID and discovery |
-| [stage-02-what-it-does.md](stage-02-what-it-does.md) | What it does vs what it records |
-| [stage-03-best-time.md](stage-03-best-time.md) | Best time to engage |
-| [stage-04-worst-time.md](stage-04-worst-time.md) | Worst time and deadline consequences |
-| [stage-05-booking-capacity.md](stage-05-booking-capacity.md) | Booking, lead time and capacity |
-| [stage-06-pricing-reputation.md](stage-06-pricing-reputation.md) | Pricing and reputation |
-| [stage-07-service-quality.md](stage-07-service-quality.md) | Service quality and gates |
-| [stage-08-cancellation-failure.md](stage-08-cancellation-failure.md) | Cancellation, penalties, failure modes |
-| [stage-09-interactions.md](stage-09-interactions.md) | Fields, herds, machines, staff |
-| [stage-10-settlement-ledger-nav.md](stage-10-settlement-ledger-nav.md) | Settlement, ledger and NAV |
-| [stage-11-standing-reputation.md](stage-11-standing-reputation.md) | Standing and reputation |
-| [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | Profit and repeatability |
-| [stage-13-invariants-durability.md](stage-13-invariants-durability.md) | Invariants, guards, 365-day durability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | What was and was not verified |
+| ID | Severity | Title |
+|---|---|---|
+| INS-01 | High | Indemnity averages actual yield over all planted acres, insured or not |
+| INS-02 | Medium | Denial is recorded only at day-365 settlement while the appeal window runs from the loss day |
+| INS-03 | Medium | Enrollment gate (RMA day 74) is later than the coverage-voiding sales-closing filing (day 15) with no warning |
+| INS-04 | Medium | A total loss with no stand and no harvest record is treated as "nothing planted" |
+| INS-05 | Medium | The 7-day adjuster hold can expire after day 365, making late claims unsettleable |
+| INS-06 | Low | Late-notice outcome is named two ways |
+| INS-07 | Low | Standing is explicitly neutral; no claim outcome moves reputation |
+| INS-08 | Low | The named adjuster is a static display descriptor |
 
-## Finding counts
+Full detail: `findings-and-fixes.md`.
 
-Critical 0 · High 3 · Medium 3 · Low 2. See
-[findings-and-fixes.md](findings-and-fixes.md).
+## Evidence legend
 
-## Design context read
+- **source-verified** - read from current source in this workspace.
+- **committed-artifact** - a checked-in document or baseline, not current behaviour by itself.
+- **runtime-probed** - an authorized dispatcher run; **none in this audit**.
+- **historical** - an older report or prompt premise; used only as a pointer.
 
-Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with
-emphasis on `finance.md`, `finance-night.md`, `compliance-trade.md`,
-`validity-evidence.md`, `events-markets.md`, `weather.md`,
-`catalog-loaders.md`, `providers.md`, `tool-catalog.md`, `tool-domains.md`,
-`tool-plumbing.md`, `scheduler.md`, `scoring.md`, `invariants.md`. Semantic `lat
-search` was unavailable; navigation used direct reads.
+## Files
+
+`README.md` (index), `stage-01-identity-discovery.md` ... `stage-13-invariants-durability.md`, `findings-and-fixes.md`, `verification.md`.

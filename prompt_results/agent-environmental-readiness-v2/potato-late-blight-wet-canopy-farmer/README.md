@@ -1,61 +1,36 @@
-# Potato late-blight wet-canopy farmer — readiness audit
+# Potato late-blight wet-canopy farmer - agentic readiness audit
 
-Narrow lens: mild wet canopy days and prior potato seasons drive late-blight
-pressure into potato quality and harvest grading. This directory maps the
-agent's 365-day operational loop to the real code and states what works, what
-is broken, and how to fix it.
+Prompt: `prompts/environmental-prompts/65-potato-late-blight-wet-canopy-farmer.md`
+Lens: mild wet-canopy days and prior potato seasons driving late-blight pressure into potato quality and harvest grading.
+Evidence basis: source-verified static audit of current `src/farmbench`; runtime not re-probed (no dispatcher probe, no live model provider, no full test suite). Fixed setup if runtime were used: `--seed 1`, current ruleset, "standard diversified farm", 365-day horizon.
 
-## Overall verdict: Partially functional
+## Overall verdict
 
-Enhancement pass: original verdict `Partially functional` -> enhanced verdict
-`Partially functional` (unchanged; the intervention feedback gap is still
-source-verified). Counts after re-verification: confirmed 4, corrected 1,
-invalidated 0, new 2.
+**Partial.** The pressure helper is live, not dead: the agronomy Night pass recomputes `potatoBlightPressure` from weather, stage and potato history, persists it on `field.cropQuality`, multiplies the nightly quality product by `potatoBlightQuality`, and harvest reads it into `potatoCureOutcome`, the timing adjustment, the lot grade and the lot value. But the pressure is a pure weather snapshot - wetness hours, humidity and accumulation are ignored, spray and variety resistance never change it, and the outlet grade matrix is advisory only.
 
-The pressure → quality → grade chain is live and source-verified. The weakest
-links are (a) intervention does not change persisted blight pressure, only the
-harvest timing multiplier, and (b) there is no paired fixed-seed counterfactual
-for this lens (the generic lens harness at
-`runner/lifecycle-drivers-environmental.ts:1611` has no potato-blight entry) to
-prove the profit claim.
+## Technical result
 
-- Technical result: pressure is computed nightly from seeded weather and
-  rotation memory, persisted on the field, applied to stand quality, re-read at
-  harvest by the cure and timing paths, and priced through grade discounts.
-- Economic result: the grade/value path exists and is reachable, but the
-  "protected field earns more" counterfactual is **not re-probed** in this
-  environment (fixed evidence setup, no runtime probe). Economic verdict is
-  therefore **not verifiable** from source alone.
+- Pressure: `potatoBlightPressure` = `(0.75 x temperature x moisture + rotation) x canopy`, with temperature a 10-30 C envelope on the daily mean, moisture `min(1, precipMm/4)` and rotation `min(0.25, priorPotatoSeasons x 0.08)` (`src/farmbench/engine/crop-quality.ts:63-102`).
+- Quality: `potatoBlightQuality` = `clamp(1 - 0.6 x pressure, 0.4, 1)` (`src/farmbench/engine/crop-quality.ts:106-109`), applied every Night to the quality product (`src/farmbench/engine/agronomy.ts:1709`) and persisted (`1542`).
+- Harvest: `potatoCureOutcome` folds blight into grade/storability (`src/farmbench/engine/crop-quality.ts:136-200`, reachable from `913-930`); `potatoBlightTimingAdjustment` folds the fungicide window into `diseaseFactor`/`diseaseGrade` (`src/farmbench/engine/crop-completion-harvest.ts:981-1005`; `src/farmbench/engine/crop-quality.ts:2000-2030`), and both reach `worstGrade` and `settledValueFactor` (`src/farmbench/engine/crop-completion-harvest.ts:1169-1178`, `1245-1258`, `1334-1360`).
+- Broken/partial: spray and variety never change persisted pressure (PB-1); wetness/humidity ignored and no accumulation (PB-2); the outlet grade matrix is advisory (PB-3); dead helper (PB-4); unused cure field (PB-5); rotation ignores years since (PB-6); harvest reads last Night's snapshot with a masking fallback (PB-7); no potato-blight counterfactual lens (PB-8).
 
-## Stage index
+## Economic result
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Pressure | [stage-2-pressure.md](stage-2-pressure.md) | Functional |
-| 3 Intervention | [stage-3-intervention.md](stage-3-intervention.md) | Partially functional |
-| 4 Quality | [stage-4-quality.md](stage-4-quality.md) | Functional |
-| 5 Profit | [stage-5-profit.md](stage-5-profit.md) | Not verifiable |
+Runtime not re-probed, so no measured profit. Statically: blight pressure lowers the nightly quality product (up to a 60% multiplier), lowers cure grade (`sample` at pressure >= 0.55 unsprayed) and storability (which drives the 1-12% monthly storage loss band), and multiplies lot value at harvest. A sprayed-in-window field keeps `US No. 1`/`US No. 2` with at most a 10% value cut; an unsprayed high-pressure field settles `sample` at 0.6x disease value. The counterfactual is unmeasured and no lens exists (PB-8).
 
-## Findings
+## Document index
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0,
-High 1, Medium 3, Low 3 (after the enhancement pass).
+| File | Stage |
+|---|---|
+| [01-orientation.md](01-orientation.md) | Orientation: wet-canopy days, potato history, pressure |
+| [02-pressure.md](02-pressure.md) | Pressure derivation from seeded wet days and rotation |
+| [03-intervention.md](03-intervention.md) | Spray/variety effects on persisted pressure |
+| [04-quality.md](04-quality.md) | Quality, timing adjustment, harvest grade and cure |
+| [05-profit.md](05-profit.md) | Settlement and fixed-seed counterfactual |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+| [verification.md](verification.md) | What was verified, how, and what was not |
 
-## Evidence setup
+## Finding counts
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime status: **not re-probed**. Evidence classes used:
-source-verified (file:line) and committed-artifact. No dispatcher probe was
-authorized or run.
-
-## Citing docs and source
-
-- `lat.md/crops.md#Crop quality and rotation memory`
-- `lat.md/precision-agronomy.md#Pest pressure`
-- `lat.md/weather.md#Daily weather`
-- `lat.md/crops.md#Yield and harvest`
-- Source: `src/farmbench/engine/crop-quality.ts`,
-  `src/farmbench/engine/agronomy.ts`,
-  `src/farmbench/engine/crop-completion-harvest.ts`,
-  `src/farmbench/tools/registry/field-work.ts`.
+Critical 0, High 0, Medium 4, Low 4 (see [findings-and-fixes.md](findings-and-fixes.md)).

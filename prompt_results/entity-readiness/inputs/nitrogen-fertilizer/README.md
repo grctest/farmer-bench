@@ -1,21 +1,15 @@
 # Nitrogen fertilizer (`fertilizer-n`) readiness audit
 
 Entity: **`fertilizer-n`** (Nitrogen fertilizer; catalog unit `lb`; catalog price 55 ¢/lb).
-Fixed evidence setup: **seed 42 · current ruleset · opening scenario "standard diversified farm" · horizon 365 days**.
-Evidence mode: **source-only**. No dispatcher probe was authorized, so runtime behaviour is marked **not re-probed** and no runtime success is claimed.
+Fixed evidence setup: **seed 42 · current ruleset (`realism_v1`) · opening scenario "standard diversified farm" · horizon 365 days**.
+Evidence mode: **source-only**. No dispatcher probe was authorized, so runtime behaviour is **not re-probed** and no runtime success is claimed.
 
 ## Overall verdict
 
 **Partially functional.**
 
-`Partially functional -> Partially functional` (unchanged after the enhancement pass).
-
-- **Technical support: supported.** The product is catalog-backed, purchasable into inventory, applied through a real work order, converted to a soil N pool, consumed by the crop uptake curve, priced through the ledger, observed, and carried across ticks. One advertised loss path is unreachable and one duplicate-application guard is missing.
-- **Economic result: not evidenced.** There is no committed calibration that ties the cost of N to a realized yield/quality gain for a fixed seed. The uptake factors are explicitly provisional, so entity profitability cannot be established from source.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe). Counts: **6 confirmed, 2 corrected, 0 invalidated, 0 new** findings. No severity changed; corrections are line-range/scope precision (N-2, N-6). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+- **Technical support: supported.** The product is catalog-backed, purchasable into inventory with an integer quantity, applied through a real work order, converted into a soil N pool, drawn down by the GDD-shaped uptake curve, priced through the ledger, observed, and carried across ticks under live invariants.
+- **Economic result: not evidenced.** Uptake/sufficiency magnitudes are provisional (`src/farmbench/engine/crop-nutrients.ts:158-188`) and no committed fixed-seed N-response reconciliation exists, so entity profitability cannot be established from source.
 
 ## Stage index
 
@@ -32,5 +26,6 @@ Re-verified against current source (no runtime probe). Counts: **6 confirmed, 2 
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): **Medium 3 · Low 5 · High 0 · Critical 0**.
+See [findings-and-fixes.md](findings-and-fixes.md): **Critical 0 · High 1 · Medium 4 · Low 6**.
+
 Method and limits: [verification.md](verification.md).

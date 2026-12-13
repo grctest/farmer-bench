@@ -1,25 +1,30 @@
-# Stage 7 — Profit
+# Stage 7 - Profit: does a fixed-seed year reward good neighbourship?
 
-Does a fixed-seed 365-day year reward good neighbourship and punish complaints, or are they cosmetic?
+## What works (source-verified)
 
-## Evidence matrix
+- A complaint has a real cost: standing falls (NAV at 400c/point), neighbour trade prices move,
+  and the agent can pay a priced mitigation to restore standing
+  (`src/farmbench/engine/community.ts`, `src/farmbench/engine/scoring.ts`,
+  `src/farmbench/tools/registry/community.ts#respond_to_complaint`).
+- Causal complaints come from real operations (spills, erosion, night work, escapes), so the
+  standing loss is attributable to farm decisions rather than a coin flip.
+- The paired lens for this prompt is registered as a neighbour-standing patch in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts`.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | standing, terms, cash all visible |
-| Reachable | Yes | tool and Night paths |
-| Executed | Not re-probed | no dispatcher probe authorized |
-| Effective | Source-supported | multipliers applied |
-| Observable | Yes | band + multiplier readouts |
-| Settled | Yes | persisted standing, priced trades |
-| Repeatable | Yes | deterministic |
+## What is broken or missing
 
-## Trace
+- The economic lever is small: +/-5% on neighbour trades and 400c per point of NAV, so a few
+  complaints cost a few thousand cents - unlikely to change a season's profit or a decision.
+- The most direct operational consequence (spray cost) is advisory only (Stage 4/6).
+- The paired lens patches standing rather than running a whole season of good vs bad
+  neighbourship, so the profit claim is not evidenced.
+- Complaint magnitudes and dedup make the realized penalty depend on notice bookkeeping rather
+  than on the underlying nuisance.
 
-- Standing changes price/terms by ≤5% on neighbour channels and can gate access (donation eligible counterparties only).
-- Source symbols: `src/farmbench/engine/community.ts:142`, `:150`; `src/farmbench/tools/work-order-planning.ts:546`.
-- Evidence class: source-verified for mechanism; not re-probed for the year delta.
+## How to fix
 
-## Result
-
-The complaint → standing → price chain is live, so complaints are not cosmetic. But the magnitude is modest and confined to neighbour-gated channels, and the season-level profit delta was not probed. Good neighbourship is economically rewarded in direction; whether it dominates a year is not established here.
+1. Add a paired driver/test: same seed, mitigate complaints vs ignore them; assert terminal NAV
+   and cash.
+2. Make at least one settled cost (spray, custom work) depend on standing.
+3. Widen the standing band or increase the NAV weight so the conduct channel is economically
+   meaningful.

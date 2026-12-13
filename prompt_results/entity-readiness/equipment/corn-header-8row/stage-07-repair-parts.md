@@ -1,33 +1,27 @@
-# Stage 07 - Repair and parts
+# Stage 7 - Repair and parts
 
-**Stage question:** Does repair restore condition and clear grounding for a real price and delay, is the path exposed for a combine-mounted header, and does a second claim fail safely?
+Verdict: **Fully functional** (source-verified). Finding GH-05 (Low, prompt drift).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
-
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Repair downtime from persisted damage | src/farmbench/engine/machinery.ts#repairDowntimeDays (994) | source-verified | Confirmed |
-| Header repair is `repair_machine` in repairToolEntries | src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries (43) | source-verified | Confirmed |
-| repairStructureToolEntries is structure-only | src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (558) | source-verified | Drift (Low) |
-| Parts/labour debited once | repair_machine handler; ledger | source-verified | Confirmed |
-| Second claim in a tick fails safely | src/farmbench/engine/machinery.ts#repairCompletionKey (2410), #applyIdempotentRepair (2445) | source-verified | Confirmed |
+Repair restores condition and clears grounding for a real price and delay, is reachable when the header is broken, is observable, and a second claim in the same tick fails safely. The prompt names `repairStructureToolEntries`; the real path must be established.
 
 ## Trace
 
-repair_machine -> quote -> ledger -> workshop job -> Night completeReadyRepairs -> condition/grounded cleared. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+| Element | Evidence | Class |
+|---|---|---|
+| Repair tool | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` includes `repair_machine` (order 46), which looks up any fleet machine, headers included | source-verified |
+| Downtime | `src/farmbench/engine/machinery.ts#repairDowntimeDays` 1047+ from condition gain, express, parts stock, peak season, vendor; consumed by `repairMachine` 1203 | source-verified |
+| Price | `machineRepairQuote` (parts + labour), posted once `repairs`/`cash` | source-verified |
+| Reachable when grounded | No running precondition; grounding is condition < 40 and the tool accepts a low-condition header | source-verified |
+| Double claim | `REPAIR_ALREADY_PENDING` when `outOfService && readyTick > clock.ticks` (machinery-repair.ts 155-170) | source-verified |
+| Observable | `get_machinery_status` publishes condition, `outOfService`, `readyTick`, `partsStatus`, `repairTimeDays`, `repairVendor`, `repairResumeWorkOrderIds` (machinery.ts 718-755) | source-verified |
 
-## Source-verified specifics and gaps
+## GH-05 (Low): `repairStructureToolEntries` is structure-only
 
-- The prompt names `repairStructureToolEntries` as the header repair path, but that filtered list is structure-only; the header is repaired by `repair_machine` from the same `repairToolEntries` array, so the capability exists under a different symbol (Low prompt drift).
+`machinery-repair.ts` 646-657 filters to exactly `repair_structure`; it has no implement-repair role or fleet-header caller. The header capability lives under `repair_machine` in `repairToolEntries`. Fix: documentation - correct the prompt/tool map. Positive regression: the filtered list has one `repair_structure`. Negative: it has no `repair_machine`.
+
+## Notes
+
+- Yard repair needs a stocked spare part and a skilled hand; dealer repair needs cash and a longer queue. Both apply to a header.
+- Repair resumes paused operator-held orders from `repairResumeWorkOrderIds`.

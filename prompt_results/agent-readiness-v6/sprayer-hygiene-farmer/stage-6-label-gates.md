@@ -1,51 +1,50 @@
-# Stage 6 — Label gates
+# Stage 6 - Label gates
 
-Trace `spray_field` label checks (rate/crop/stage/drift/buffer/wind/REI/PHI/plant-back/
-resistance), blocking reasons, advisory priced violations, reservation, activation,
-completion, and sale/harvest outlet parity.
-
-## Tools
-
-- `spray_field` → `src/farmbench/tools/registry/field-work.ts:349-448`
-- Creation gate → `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`
-- Label authority → `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`,
-  `#applicationViolationReasons`
-- Blocking taxonomy → `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`,
-  `#isBlockingLabelReason`, `#checkZoneSprayBlocks`, `#checkStandardSprayBlocks`
-- Resistance → `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `spray_field` single entry (order 15, phase `M/A/E`) | source-verified |
-| Reachable | requires inventory, machine, operator certs; work-window and drift checks first | source-verified |
-| Executed | `createSprayWorkOrder` validates rate/stage/plant-back/zones then books/queues | source-verified |
-| Effective | Settlement mutates weed seedbank, damage, carryover, REI, plant-back stamps | source-verified |
-| Observable | Specific codes: `LABEL_VIOLATION` with per-reason `blocks`, `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `SPRAYER_SETUP_OUT_OF_BOUNDS`, `TANK_MIX_*` | source-verified |
-| Settled/durable | Spray effect persisted on order; PHI/plant-back stamps on field | source-verified |
-| Repeatable | Duplicate-window refusal; resistance threshold refusal | source-verified |
+| Trace field | Value |
+|---|---|
+| Tool | `spray_field` (`src/farmbench/tools/registry/field-work.ts:...`) |
+| Phase | `M/A/E` |
+| Handler | `createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1790-...`) |
+| Label authority | `CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `LABEL_VIOLATION_CODE`, `CROP_STAGE_LADDER`, `stageAllowed`, `DRIFT_MIN_WIND_MPH`, `bufferMet`, `reiUntilTickFromHours`, `resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP` (`src/farmbench/engine/application-constraints.ts`) |
+| Blocking taxonomy | `applySprayLabelChecks`, `checkZoneSprayBlocks`, `checkStandardSprayBlocks`, `BLOCKING_LABEL_REASONS`, `isBlockingLabelReason` (`src/farmbench/tools/work-order-label-checks.ts:276-313`) |
+| Resistance tool gate | `sprayThresholdBlock` (`src/farmbench/tools/registry/field-work-resistance.ts:118`), called at `field-work.ts:417` |
+| Drift | `driftDepositionFactor` (`src/farmbench/engine/weather.ts:1624`), `sprayDriftDecision` (`application-constraints.ts`), used at `crop-operations.ts:1040` |
+| Completion | `applySprayWorkOrder` (`crop-operations.ts:1327-1367`) with contamination/residue writes |
+| Inventory | spray requires matching `L` lots; missing returns `QUEUED` with `enablingTool: order_input` (`registry-work-orders.ts:1988-2020`) |
 
-## Trace
+## Gates traced
 
-- **Rate hard block:** `field-work.ts:406-421` refuses `LABEL_RATE_EXCEEDED` above catalog max.
-- **Legal-mirror blocks:** `checkStandardSprayBlocks`/`checkZoneSprayBlocks` refuse
-  PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED (plus strict additions) at
-  `registry-work-orders.ts:2040-2084`. Only current blocking reasons refuse
-  (`isBlockingLabelReason`, `work-order-label-checks.ts:305-313`).
-- **Advisory cuts:** other reasons are recorded as violations exactly once per reason via
-  `applySprayLabelChecks` (`work-order-label-checks.ts:194-213`).
-- **Plant-back authority:** `checkZoneSprayBlocks` derives elapsed days from persisted
-  `plantBackAppliedDay/Year` so a caller cannot erase an active interval
-  (`work-order-label-checks.ts:440-462`).
-- **Inventory reservation:** insufficient inventory returns `QUEUED` with
-  `enablingTool: order_input` (`registry-work-orders.ts:1998-2012`).
-- **Expired stock:** blocked unless `expiredStockOverride` (`:2013-2026`).
-- **Sale/harvest parity:** PHI stamps read by harvest/sale gates
-  (`crop-completion-harvest.ts:652,894`).
+- **Rate:** over-rate is priced (standard) or refused (strict)
+  (`work-order-label-checks.ts:291-313`).
+- **Crop/stage:** `CROP_UNLABELED` and `STAGE_CUTOFF` are checked against the
+  persisted stand stage (`work-order-label-checks.ts:130-180`).
+- **Drift/buffer/wind:** weather-derived wind and drift deposition with the
+  neighbour geometry; `BUFFER` is blocking, `WIND_SPEED`/`DRIFT_OFF_TARGET` are
+  priced in standard runs.
+- **REI/PHI/plant-back:** blocking (`BLOCKING_LABEL_REASONS`), persisted on the
+  effect and enforced at harvest/sale.
+- **Resistance:** same-mode streak raises resistance; `sprayThresholdBlock`
+  refuses at the trip threshold.
+- **Advisory priced violations post once:** violation records are appended per
+  order (id-keyed by order/date).
+- **Later creation/activation failure restores pristine state:** refusal
+  returns the input state before inventory reservation.
 
-## Assessment
+## Findings
 
-**Functional (source).** Rate, stage, plant-back, buffer, PHI/REI and zone blocks are
-enforced from persisted field state; advisory cuts are priced, not silently dropped;
-rejections are typed and non-destructive. Runtime success is not claimed (not re-probed).
+- **S36-R5 (Low):** the label checker resolves weather with
+  `dailyWeather(seed, day)` (`work-order-label-checks.ts:127-131`), which
+  ignores the run climate and year index (`src/farmbench/engine/weather.ts:374-395`),
+  while other field paths use `weatherForRunDay`. In a non-normal climate or
+  after year 1 the wind/temperature a label decision sees can differ from the
+  run's weather.
+
+## Stage verdict
+
+**Fully functional (source-verified)** for the blocking taxonomy and
+state-derived gates, with a weather-source drift at multi-year scale.

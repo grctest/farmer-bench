@@ -1,39 +1,82 @@
-# Stage: stream isolation, canonical hashing and call-pattern invariance
+# Stage: stream isolation and canonical hashing
 
-Docs: `lat.md/simulation.md#Determinism`, `lat.md/state-model.md`,
-`lat.md/provenance-integrity.md`.
+Design intent from `lat.md/simulation.md` (Determinism),
+`lat.md/design-decisions.md` (Determinism first, Hash order, Resource
+discipline) and `lat.md/state-model.md` (Canonical envelopes).
 
-## Evidence matrix
+## Stateless, seed-addressed draws
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `uniform`, `canonicalHash` |
-| Reachable | Yes | engine-wide |
-| Executed | Yes | every stochastic draw and every state hash |
-| Effective | Yes | stateless draws, UTF-16 key order |
-| Observable | Yes | `finalHash`, snapshot hashes |
-| Settled/durable | Yes | persisted hashes |
-| Repeatable/economical | Yes | |
+`src/farmbench/core/rng.ts`:
 
-## Per-stage trace
+- `#RNG_STREAMS` (7-86) is a fixed literal list of ~80 domain names (weather,
+  markets, agronomy.pest, livestock, spray.hygiene, grid.soil,
+  herd.individual, markets.report ...). A draw cannot consume another domain's
+  sequence because the stream is part of the address, not a shared cursor.
+- `#uniform` (96-104) delegates to `drawUniform(seed, stream, day, phase,
+  index)`: the domain tag `farmbench-rng-v2-blake2b-64`, seed and stream are
+  length-framed into a prefix and hashed with the day/phase/index suffix by
+  BLAKE2b; the high 53 bits map to `[0,1)`. There is no mutable generator state.
+- `#rngPhaseCoordinate` (107-120) packs `[yearIndex, phase, entityType,
+  entityId]` as JSON so entity identity is part of the coordinate and rejects
+  empty parts.
 
-- **Streams:** `RNG_STREAMS` is a closed union (`core/rng.ts:7-86`);
-  `uniform(seed, stream, day, phase, index)` is stateless
-  (`core/rng.ts:96-104`); `rngPhaseCoordinate` folds `[yearIndex, phase,
-  entityType, entityId]` into the phase (`:107-120`). One domain cannot read
-  another's stream, so a weather change cannot perturb markets.
-- **Hashing:** `canonicalHash` prefixes `farmbench-canonical-json-v<N>` and
-  serialises with `compareCodeUnits` (UTF-16), never `localeCompare`
-  (`core/canonical.ts:56-60`, `:213`).
-- **Call-pattern invariance:** `idempotencyKey` is content-addressed
-  (`dispatcher.ts:890-908`). In a multi-call batch, a failed call triggers
-  `restoreSessionMutable(session, snapshot)` which rolls back the whole batch
-  (`dispatcher.ts:1728-1739`), so earlier successful calls in the same batch
-  are undone. Invariance therefore holds for all-successful batches only
-  (F-12-02).
-- **Write-only cache:** `rememberRawCallId` stores under `raw-call-id:<id>`
-  but no code reads that key (`dispatcher.ts:877-887`) (F-12-04).
-- **Source symbol:** `src/farmbench/core/rng.ts#uniform`,
-  `src/farmbench/core/canonical.ts#canonicalHash`,
-  `src/farmbench/runner/dispatcher.ts#invokeBatch`.
-- **Evidence class:** source-verified.
+Two bounded memo caches sit on top and are memo-only:
+
+- `prefixCache` (126-170) is capped at `MAX_PREFIX_CACHE_ENTRIES = 1024`,
+  keyed by `JSON.stringify([seed, stream])`, evicting oldest first. The cached
+  bytes are exactly the per-draw framing, so eviction cannot change a digest.
+- `uniformCache` (172+) is capped at 2,048 entries and can be disabled with
+  `FARMBENCH_DISABLE_RNG_CACHE=1` (176); it returns the same value a fresh draw
+  would.
+
+Because a draw is a pure function of its five-part address, changing one
+domain's draws (for example weather) cannot perturb markets: they address
+different streams and different day/phase/index coordinates. This is verified
+by construction in source, and `tests/unit/rng-isolation.test.ts` is the
+in-tree evidence per `lat.md/testing.md`. The metamorphic suite does *not*
+contain a weather-vs-markets isolation relation (finding D-12-04).
+
+## Canonical JSON and hashing
+
+`src/farmbench/core/canonical.ts`:
+
+- `#canonicalStringify` (11-13) walks values with an active-path set.
+- Numbers: non-finite throws, unsafe integers throw, `-0` normalizes to `0`
+  (98-108).
+- Objects: plain prototypes only, no symbol keys, no accessors, no reserved
+  `$farmbenchType` key, keys sorted by `#compareCodeUnits` (163-190).
+- `Map` entries and `Set` values are sorted and type-tagged (140-161).
+- Cycles throw (116-118).
+- `#canonicalHash` (56-64) prefixes the payload with
+  `farmbench-canonical-json-v1\0` before SHA-256 (@noble/hashes), so a digest
+  from another format version cannot be reused.
+- `#compareCodeUnits` (213-215) is raw UTF-16 comparison; `localeCompare` is
+  never used on a hash path, so hashes are independent of host ICU/locale.
+- `#canonicalStringifyCached`/`#canonicalHashCached` (39-76) reuse an
+  identity-keyed `WeakMap`; `FARMBENCH_VERIFY_CACHE=1` re-encodes a cache hit
+  with a fresh serializer and throws `CanonicalCacheMutationError` on drift
+  (120-131). Default bytes are unchanged.
+
+`src/farmbench/engine/state/canonical.ts#toCanonical`/`#hashCanonical`
+(17-32) wrap a payload in `{version, kind, payload}`; `#model-canonical.ts`
+specializes the same codec for 14 state models. Both are opt-in: per
+`lat.md/state-model.md` (Canonical envelopes, Model canonicalization) no
+production seam calls them - they are exercised by property tests. The live
+boundary serializer is the core canonical path above, used by
+`facade.stateHash`, snapshot storage and archive roots.
+
+## Cross-process identity
+
+Nothing on these paths reads wall-clock time, locale, environment-dependent
+formatting or insertion order:
+
+- `canonicalHash` sorts keys by code units and rejects unstable values.
+- The RNG prefix key is a JSON pair; the cache is a speed optimization only.
+- Archive `rootHash` is `canonicalHash({runId, entries: [{path, size, hash}]})`
+  with entries sorted by path (`persistence/archive.ts:149-157`).
+- The golden canary pins the catalog hash, opening state hash, final clock and
+  24 consecutive state hashes (`tests/golden/canary-hashes.ts`), regenerated by
+  `scripts/generate_noop_golden.ts` on seed `farmbench-noop-golden-v1`.
+
+No divergence was found in source. Whether two processes actually produce the
+same bytes is a runtime claim and was not re-probed.

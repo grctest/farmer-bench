@@ -1,10 +1,18 @@
 # Gate 10 — Repeatable and economical
 
-Run identity: seed 1 (2, 3), standard, 730-day horizon. Runtime not re-probed.
+**Verdict: Partially met.** Source-verified; runtime not re-probed.
 
-- Four cuts per year: `expectedCutsPerYear: 4` (`cut_flowers.json:6`); the stand resets after each non-final cut (`crop-completion.ts:1577`).
-- Second season allowed; rotation host-group pressure applies (`crop-quality.ts:1629`).
-- Guard paths fail safely: cut outside window/exhausted → `TypeError`/refusal (`crop-completion.ts:1397`); no cooler → queued, stand intact (`:1447`); cull → `QUALITY_REFUSED` (`flower-enterprise.ts:328`).
-- Support cost separate: seed, 12 labour h/ac (`labor.ts:20`), cooler energy, hive.
+## Trace tuple
 
-A 365-day run reaches terminal state within the four windows. **Verdict: pass (source-verified; not re-probed).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | Second-season planting and four cuts; demand settlement; year rollover |
+| Handler | `createFlowerCuttingState`, `flowerCutCycleForYear`, `applyFlowerHarvestCompletion` |
+| Second season reaches terminal state | Yes: after four in-window cuts the stand is cleared and history written; a fresh stand can be planted next year. But an unfinished one-year stand is not expired and gets a renewed four-cut allowance (CF-01) |
+| Guard paths fail safely | Cutting outside the window or after four cuts is refused at booking and re-checked at completion; holding without a serviceable cooler is refused; over-capacity is refused; settlement above headroom is refused |
+| Support cost vs viability | Seed, cut labour (worker + PPE), cooler capital/energy, disposal; the per-year seeded demand cap (120–480 bunches) is far below one acre's 12,000-bunch ceiling, so the capped outlet alone cannot absorb a commercial planting |
+| Harness faults | None found in source |
+| Exact source symbol | `flowerHarvestReady`, `flowerCutCycleForYear` |
+| Evidence class | source-verified |
+
+The season is repeatable. The economical seam is the mismatch between the tiny seeded florist-demand cap and the bunch ceiling, plus the second-season cut allowance for a one-year stand.

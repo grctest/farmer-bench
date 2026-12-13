@@ -1,33 +1,17 @@
 # Stage 6 - Baseline gate
 
-Is baseline regression evidence evaluated and does it feed the V1-V9 decision via
-`evaluateValidityGates`?
+Question: is baseline regression evidence evaluated and does it feed the V1-V9 decision via `evaluateValidityGates`?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)` (`validity-gates.ts:628`, `:390`). |
-| Registration/availability | Called in `--collect` when `--baseline` supplied; the release command passes `--baseline committed` (`release.ts:153`). |
-| Handler | Recomputes from committed seeds instead of trusting supplied NAV/hashes (`validity-gates.ts:626-628`). |
-| Engine mutation | Runs reference simulations. |
-| Scheduler/Night caller | Release validity step. |
-| Persisted state/invariants | `baselineGate` stored in the collection artifact (`:680`) and copied to `release.json` (`release.ts:503-505`). |
-| Observation/alert | Non-zero exit when `!baselineGate.pass` (`validity-gates.ts:687`). |
-| Ledger/NAV | Baseline NAV is recomputed. |
-| Source symbol | `src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate` |
-| Evidence class | source-verified |
+The release's validity collection step passes `--baseline committed` (`scripts/release.ts:141-158`), which loads `COMMITTED_BASELINE_GATE_INPUT` and recomputes it through `evaluateRecomputedBaselineReleaseGate` (`scripts/validity-gates.ts:614-637`). The collection exits 1 when the baseline gate fails (`validity-gates.ts:687`), and the release loop aborts on a nonzero step (`release.ts:290-299`). Baseline evidence is documented as operator/heuristic evidence with independent recomputation (`lat.md/validity-evidence.md:7-11`, `src/farmbench/validity/baselines.ts`).
 
-## Trace
+## What is broken
 
-The baseline gate is evaluated on the release path and its failure makes the script exit 1.
-It is, however, **not** folded into the `publishable` field: `publishable` is
-`report.publishable && verifiersSatisfied && performanceParity.pass` (`validity-gates.ts:667-668`).
-So `dist/validity-evidence-collection.json` can say `publishable: true` while the process
-exited 1 on the baseline. Release stops on the exit code, but any downstream consumer of the
-artifact would be misled. V11 (nightly) is separately folded in through the verifier, not
-through this baseline.
+The baseline gate is not part of the `publishable` flag written to the collection artifact: `const publishable = report.publishable && verifiersSatisfied && performanceParity.pass` (`scripts/validity-gates.ts:665-667`) ignores `baselineGate.pass`, and `release.ts:308-312` checks only `validityCollection['publishable']`. It blocks only because the script's exit code is nonzero, i.e. via process wiring rather than the artifact. A caller that reads the artifact (for example `writeReleaseJson`, `release.ts:459-466`) sees `publishable: true` even when the baseline failed.
 
-## Result
+## Fix
 
-Partially functional. Finding NHG-03 (Low).
+Fold `baselineGate.pass` into `publishable` (and surface `baselineGate` reason) so the artifact and the exit code agree; keep the exit-code check.
+
+Runtime: not re-probed.

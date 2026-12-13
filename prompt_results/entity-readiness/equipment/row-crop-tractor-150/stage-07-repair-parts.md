@@ -1,46 +1,26 @@
-# Stage 07 — Repair and parts
+# Stage 7 - Repair and parts
 
-## Stage question
+Verdict: **Fully functional** (source-verified).
 
-Does `repair_machine` use the shared downtime/quote helpers, apply parts delays and express/yard modifiers, require parts and a skilled worker for yard repairs, and debit NAV once?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `repair_machine` |
-| Reachable | Pass | source-verified | Cash; yard needs parts + worker |
-| Executed | Pass | source-verified | Handler computes and posts |
-| Effective | Pass | source-verified | Condition gain, downtime, parts consumed |
-| Observable & recoverable | Pass | source-verified | Quote/NAV fields; specific refusals |
-| Settled & durable | Pass | source-verified | `readyTick` etc. |
-| Repeatable & economical | Pass | source-verified | Deterministic multipliers |
+`repair_machine` quotes through `repairQuoteCents`/`repairNetNavCents`; downtime is 2 or 4 days
+plus parts 0/5/2, -1 express, -1 yard, floor 1; express 1.5x; yard is half cash plus a stocked
+spare-parts lot and a skill >= 0.5 worker for 4 crew-hours; NAV debits the true cost once.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Downtime | `src/farmbench/engine/machinery.ts#repairDowntimeDays` (`:994-1022`) | source-verified | 2/4 + parts − express − yard, floor 1 |
-| Parts delay | `machinery.ts#repairPartsDelayDays` (`:980-986`) | source-verified | 0/5/2 |
-| Quote | `machinery.ts#repairQuoteCents` (`:1025-1037`) | source-verified | ×1.5 express |
-| NAV | `machinery.ts#repairNetNavCents` (`:1082-1090`) | source-verified | Gain − cost |
-| Handler | `src/farmbench/tools/registry/machinery-repair.ts:244-321` | source-verified | Confirmed |
-| Yard parts | `machinery-repair.ts:205-243` | source-verified | `PARTS_UNAVAILABLE` |
-| Worker skill | `machinery-repair.ts:182-188` | source-verified | `INSUFFICIENT_SKILL` |
-| Yard half quote | `machinery-repair.ts:279-282` | source-verified | Confirmed |
-| One post | `machinery-repair.ts:346-372` | source-verified | Balanced |
+| Claim | Evidence | Class |
+|---|---|---|
+| Cash quote + express 1.5x | `src/farmbench/engine/machinery.ts#repairQuoteCents` (1078-1096), `#REPAIR_EXPRESS_MULTIPLIER` (1030) | source-verified |
+| Net NAV | `#repairNetNavCents` (1135-1145) | source-verified |
+| Downtime | `#repairDowntimeDays` (1047-1076) | source-verified |
+| Parts 0/5/2 | `#repairPartsDelayDays` (1033-1040), `#isPeakRepairSeason` (1042-1045) | source-verified |
+| Yard split + gates | `src/farmbench/tools/registry/machinery-repair.ts` 145-260; `#machineRepairQuote` (1180-1238) | source-verified |
+| Resume list persisted | `#pausedWorkOrderIdsForMachine` (1239-1254); tool 301-315 | source-verified |
+| One posting | quote record `partsCents + labourCents`; tool 428-489 | source-verified |
 
-## Full trace
+## Notes
 
-- Tool: `repair_machine`.
-- Handler: machine, worker, yard parts, downtime, quote, cash, condition.
-- Engine: `repairMachine` + resale recompute; `readyTick`.
-- Scheduler: readiness clears at tick; orders pause while out.
-- Observation: `repairTimeDays`, `repairVendor`, `partsStatus`.
-- Ledger / NAV: one balanced post.
-- Invariants: persisted fields.
-
-## Source-verified specifics and gaps
-
-- A 150 hp row-crop tractor repair is materially more expensive than the utility tractor's because the quote scales with the machine's value.
-- No runtime probe.
+The published quote and the posted debit are one record (`MachineRepairQuote`), so there is no
+quote/posting divergence. A yard repair is refused without a stocked part or a skilled worker.

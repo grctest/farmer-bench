@@ -1,47 +1,44 @@
 # Verification
 
-## Fixed setup
-- Seed: 42
-- Ruleset: `realism_v1`
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe authorized; bash not used).
+How this audit was produced, what was checked, and what was not.
 
-## What was verified
-- Night runner live caller and ordering: `scheduler/index.ts:2100-2133`; `automation.ts:492-812`.
-- Rule-kind set and asset mapping: `advanced-systems-state.ts:371-378`; `automation-profiles.ts:68-170`.
-- All asset kinds handled: `automation-effects.ts:567-600`.
-- Tick wiring and system order: `tick.ts:33-50,87-120`.
-- Scheduler Night ordering (automation → carryover → resume → dispatch): `scheduler/index.ts:2100-2320`.
-- Observability gap: `operations.ts:736-777`; `observe.ts:1401-1405`.
+## Scope and setup
 
-## What was not verified
-- That a registered rule actually fires on a given Night and its effect changes a downstream decision in a 365-day run.
-- Capital payback or any economic outcome.
-- Power-outage interaction with a real generator.
+- Prompt: `prompts/extra-prompts/operations/08-night-passes-farmer.md`.
+- Target: `prompt_results/agent-extra-readiness/operations/night-passes-farmer/`.
+- Declared setup: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon.
 
-## Search queries used
-- `runNightAutomations|AUTOMATION_RULE_KINDS|applyAutomationEffect` over `src/farmbench`.
-- `ruleKind|AUTOMATION_ASSET_PROFILES|overnight_work_continuation|frost_heater|auto_feeder|security|set_milking|irrigation_timer` with `include=automation-profiles.ts`.
-- `case '|export function applyAutomationEffect|AutomationAssetKind` with `include=automation-effects.ts`.
-- `get_automation_status|set_automation` over `src/farmbench/tools`.
+## Method
 
-## Evidence summary
-All findings are source-verified with file:line. The ordering and timing observations follow from `runTick` setting `completedClock` to the pre-advance clock and from the literal call order in `createSchedulerSystem`; they do not depend on runtime state.
+- Read the permitted design docs (all non-test `lat.md` docs plus `README.md`), with emphasis on `lat.md/scheduler.md#Standing night automations` and `lat.md/scheduler.md#Capital automation`.
+- Traced source: `engine/automation.ts` (`runNightAutomations`, `executeAutomationAsset`, the rule loop, the asset loop, notices, wear), `engine/automation-effects.ts#applyAutomationEffect`, `engine/automation-assets.ts` (`assetForRule`, `boundAssetIdsForRules`, `AUTOMATION_ASSET_EFFECTS`, `automationRuleAssets`), `engine/automation-profiles.ts` (`AUTOMATION_ASSET_PROFILES`), `engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS`, `engine/scheduler/index.ts` (Night pass and ordering), `engine/tick.ts#runTick`, `tools/registry/operations.ts` (`set_automation`, `buy_automation`, `service_automation`, `get_automation_status`), `engine/observe.ts`, `engine/observe-views.ts`, `providers/prompt.ts`.
+- Checked live callers with source greps: `runNightAutomations` has exactly one caller (the scheduler system); `applyAutomationEffect` is reached through `executeAutomationAsset`; `assetForRule`/`boundAssetIdsForRules` are reached from the Night rule/asset loops.
 
-## Enhancement pass
+## What was NOT done (and why)
 
-What was re-verified (all source-verified; runtime **not re-probed**):
+- **No runtime probes** (no fixed-seed dispatcher probe), per the batch rules; behavior is source-derived and marked not re-probed.
+- **No test suite or check chain** was run.
+- **No edits** to source, tests, catalogs, configuration or `lat.md/`; only this target folder was written.
 
-- FB-08-01: `get_automation_status` still omits `state.automation.rules` (`tools/registry/operations.ts:736-777`). The observation view moved to `engine/observe-views.ts:1586-1588` (the old `observe.ts:1401-1405` citation is stale). `get_power_status` now publishes `lastAutomationNight` (`operations.ts:877-878`); `set_automation` echoes the written rule (`operations.ts:491`).
-- FB-08-02: `lat.md/scheduler.md:61` (rules first) still contradicts `:80` ("after the scheduler pass"); code order is `scheduler/index.ts:2100-2133`.
-- FB-08-03: `automation.ts:682-739` still routes non-irrigation kinds through a bound asset with `no_execution_seam` only when none is serviced.
-- FB-08-04: `tick.ts:98-105` still captures `completedClock` before `advancePhase`; the scheduler gates on `completedClock.phase === 'night'` (`scheduler/index.ts:2100-2107`).
-- FB-08-05 (corrected): the write also requires `next.extendedSystems?.power !== undefined` (`automation.ts:798-810`).
-- NEW-01: `set_automation`'s description lists five kinds (`operations.ts:366`) while `AUTOMATION_RULE_KINDS` has six (`advanced-systems-state.ts:371-378`).
+## Environment
 
-What could not be verified: whether a registered rule fires on a given Night in a 365-day run and changes a downstream decision; capital payback; a real generator outage. No dispatcher probe was authorized.
+- The workspace mount was fully readable; no EIO errors were encountered on any path used here.
 
-Queries used: `runNightAutomations|lastAutomationNight`; `AUTOMATION_RULE_KINDS|AutomationRuleState`; `automation` over `observe*.ts`; `get_automation_status|set_automation` over `tools/registry/operations.ts`; direct reads of `tick.ts`, `scheduler/index.ts:2070-2330`, `automation.ts:485-812`, `lat.md/scheduler.md`.
+## Confirmation summary
 
-Evidence-class summary: 5 original findings and 1 new finding are source-verified; none are runtime-probed or committed-artifact.
+| Guarantee | Status |
+| --- | --- |
+| Rules/status visible before Night | Via tool, not observation (`FB-08-04`) |
+| `AUTOMATION_RULE_KINDS` complete | Verified in source (6 = unique profile ruleKinds) |
+| Night runner fires every rule in order | Verified in source (array order, single caller) |
+| Night runner wired at the correct phase | Verified in source (scheduler system, Night close) |
+| Capital rules produce real effects | 7/9 asset kinds real; 2 notice-only (`FB-08-01`) |
+| Scheduler passes after standing rules | Verified in source (code order) |
+| Most rule kinds emit advisory instead of work | True for 5/6 kinds when uncapitalised; by design |
+| Multi-asset unbound rule binds exactly one | **False** - `FB-08-02` |
+| Execution log proves state change | **No** - `FB-08-03` |
+| Year-level automation evidence retained | **No** - only the last Night is persisted |
+
+## Limits
+
+Source reading cannot prove runtime behavior. The Night-pass ordering is read from the code layout of `createSchedulerSystem`; a fixed-seed dispatcher probe would be the next step if the batch rules allowed one.

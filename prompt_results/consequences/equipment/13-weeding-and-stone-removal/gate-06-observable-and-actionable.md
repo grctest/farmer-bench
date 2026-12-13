@@ -1,19 +1,23 @@
-# Gate 6 — Observable and actionable
+# Gate 6 - Observable and actionable
 
-**Verdict: Pass with caveat (source-verified).**
+`weedManagementAlerts`, field/scouting observations, `get_machinery_status` and
+`get_upkeep` disclose cause, ids, deadline and recovery in time.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | `get_field_status`/scouting, `get_machinery_status`, `get_upkeep`, market status |
-| Handler | `weedManagementAlerts` (`observe-alerts.ts:2107`), `observe-views.ts:2067` stone ceiling/risk |
-| Engine mutation | read-only |
-| Scheduler / Night caller | notices on mutation |
-| Persisted state | notices |
-| Observation | stone load, ceiling, bruise risk, after-pick projection; resistance notice names `manage_sprayer` (`crop-operations.ts:1665`); projected `hoeInjuryRisk` (`observe-views.ts:2148-2161`) |
-| Recovery action | named in notices |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | n/a |
-| Exact source symbol | `weedManagementAlerts`, `observe-views.ts:2067` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-Cause, ids and recovery are disclosed for stone and resistance. Gap: weed-pass crop injury is written but not surfaced (F13-3). Enhancement pass correction: the earlier `observe-alerts.ts:1404` citation was wrong - that line is a potato/pumpkin handling-risk alert; the weed alert owner is `weedManagementAlerts` at `observe-alerts.ts:2107`.
+- `weedManagementAlerts` publishes seedbank, same-mode resistance and carryover alerts with `scout_field`/`get_crop_guide`.
+- Field status publishes `hoeInjuryRisk` before the pass (`observe-views.ts:2961`).
+- Post-pass `WEED_PASS_INJURY` and `WEED_RESISTANCE_STAMPED` notices name cause, resulting `sprayDamage`/factor and an enabling tool.
+- `WEED_TOOL_REJECTED` names the decision detail and `spray_field`.
+- `STONE_PICK_POOR_CONDITION` names the conditions and `manage_work_windows`.
+- Harvest summary/report carries `bruisePct`, stone-related dockage and `stoneLoad` context.
+- Machinery status shows condition, service due and calibration.
+
+## Gaps
+
+- No notice or projection for the zoned path's missing consequences (F2).
+- Calibration is refused, so no stale-depth alert exists for these implements (F3).
+
+## Verdict
+
+Actionable for implemented losses.

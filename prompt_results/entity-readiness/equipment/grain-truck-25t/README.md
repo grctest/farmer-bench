@@ -10,49 +10,44 @@
 
 **Partially functional.**
 
-The grain truck's core loop is wired: catalog identity, acquisition (new/used/lease, 7-day new lead), the `haul_load` compliance gate (payload, 80,000 lb GVW, Feb-Apr 15,000 lb spring axle, 150-mile CDL exemption through the scheduler), distance-based fuel at 0.35 L/km, elevator queue cost, wear/service/breakdown, repair, lay-up/cold, storage/dryer interaction, sale/auction and NAV. Two documented fuel/payload gaps and one dead helper keep it below fully functional, and the economic gate is not established without a run.
+The truck's core loop is wired in current source: catalog identity, new/used/lease acquisition with a 7-day new lead, the `haul_load` compliance gate (25-short-ton payload, 80,000 lb GVW, Feb-Apr 15,000 lb spring axle, 150-mile CDL farm exemption), distance fuel at 0.35 L/km from the 300 L tank, elevator queue throughput, wear/service/breakdown, repair, lay-up/cold exposure, storage/dryer interaction, sale/auction and NAV. Three Medium gaps (one-way road fuel, 56 lb/bu payload weight, unposted elevator queue idle) keep it below fully functional, and no fixed-seed run was executed.
 
 ### Technical-support result
 
-Partially supported. Stages 1-4 and 6-12 pass their source-verifiable gates; stage 5 is partial because of the distance-fuel gap; stage 12's Repeatable & economical gate is **not verifiable**.
+Partially supported. Stages 1-4 and 6-7 and 9-11 pass their source-verifiable gates; stage 5 is partial (queue idle quoted but not settled; one-way distance fuel); stage 8 is partial (no hard 6-exposure cap; unreachable `layUpRequested` branch); stage 12's repeatable-and-economical gate is **not verifiable**.
 
 ### Economic result
 
-**Not established.** No fixed-seed run was executed. Catalog arithmetic: 4,000,000 c new / 2,100,000 c used / 90,000 c per month lease, 0.35 L/km, 25 short tons, 300 L tank. Whether a hauling year clears the purchase is a runtime question.
+**Not established.** No fixed-seed 365-day run was executed. Catalog arithmetic only: 4,000,000 c new / 2,100,000 c used / 90,000 c per month lease, 7-day lead, 0.35 L/km, 25 short tons, 300 L tank, 2,200,000 c starting resale at condition 60 / 6,500 h. Whether a hauling year clears the purchase is a runtime question.
 
 ## Stage matrix
 
 | # | Stage | Verdict | Gates that fail or are unproven | Evidence class |
 |---|---|---|---|---|
-| 1 | Identity, catalog and acquisition | Fully functional | none (Low: `validateMachine` private) | source-verified |
+| 1 | Identity, catalog and acquisition | Fully functional | none | source-verified |
 | 2 | Work enabled and compatibility | Fully functional | none | source-verified |
-| 3 | Best/worst field conditions | Fully functional | none (Low: cold multiplier 4 vs 2) | source-verified |
+| 3 | Best/worst field conditions | Fully functional | none (Low: cold multiplier 4, not 2) | source-verified |
 | 4 | Settings and calibration | Fully functional | none | source-verified |
-| 5 | Operation, capacity, refuelling | Partially functional | distance fuel charges one-way per load | source-verified |
+| 5 | Operation, capacity, refuelling | Partially functional | queue idle cost quoted but not posted; one-way distance fuel | source-verified |
 | 6 | Wear, service and breakdown | Fully functional | none | source-verified |
 | 7 | Repair and parts | Fully functional | none | source-verified |
-| 8 | Winter lay-up and cold start | Partially functional | "at most 6 exposures" not implemented as a cap | source-verified |
-| 9 | Interaction with storage/handling | Fully functional | none (dryer is a real bottleneck) | source-verified |
+| 8 | Winter lay-up and cold start | Partially functional | no hard 6-exposure cap; `layUpRequested` branch unreachable | source-verified |
+| 9 | Interaction with storage/handling | Fully functional | none | source-verified |
 | 10 | Resale, auction and NAV | Fully functional | none | source-verified |
 | 11 | Failure modes and recovery | Fully functional | none | source-verified |
-| 12 | Profit, invariants, repeatability | Not verifiable | Repeatable & economical gate unproven | source-verified wiring only |
+| 12 | Profit, invariants, repeatability | Not verifiable | repeatable-and-economical gate unproven | source wiring only |
 
 ## Top findings
 
-1. **T25-F01 Medium** - Road haul fuel charges the progressed one-way distance times the load count, not a round trip; a multi-load haul under-charges the return leg. `src/farmbench/engine/machinery-system.ts:800-835`.
-2. **T25-F02 Medium** - Payload/GVW/axle math uses a 56 lb/bu default for every crop, so heavier grains (e.g. wheat at ~60 lb/bu) are under-weighed and can pass an overweight gate. Scope (enhancement pass): also `registry-work-order-activation.ts:590-594`, `scheduler/index.ts:452`, `observe-views.ts:3006` and `truckLoadsForBushels` (`elevator.ts:94-102`, fixed 25-ton payload). `src/farmbench/engine/crop-haul.ts:405-416`.
-3. **T25-F03 Low** - `elevatorQueueWaitMinutes` is exported with no production caller; the live queue cost is `elevatorQueueCost` in `elevator.ts`. `src/farmbench/engine/storage-logistics.ts:745`.
-4. **T25-F04 Low** - Cold-season wear multiplier is 4, not the prompt's 2. `src/farmbench/engine/machinery.ts:181`.
-5. **T25-F05 Low** - No hard 6-exposure annual cap on cold exposure. `src/farmbench/engine/machinery-system.ts:2574-2593`.
+1. **T25-F01 Medium** - Road-haul fuel charges the one-way distance times the load count, so a multi-load haul never pays the return leg. `src/farmbench/engine/machinery-system.ts#roadHaulBurnL`.
+2. **T25-F02 Medium** - Payload/GVW/axle math uses the 56 lb/bu default for every crop, so heavier grain is under-weighed at the gate. `src/farmbench/engine/crop-haul.ts#haulLoadGate`.
+3. **T25-F03 Medium** - The elevator queue idle/demurrage figure is computed and returned by `haul_load` and `settle_elevator` but never posted on that path; only `sell_spot` posts it. `src/farmbench/tools/registry/logistics.ts` (`haul_load`, `settle_elevator`).
+4. **T25-F04 Low** - Cold-season wear multiplier is 4 (`COLD_WEAR_MULTIPLIER`), not the prompt's 2. `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`.
+5. **T25-F05 Low** - No hard 6-exposure annual cap: cold loss is attenuated by `coldExposureCount`, never capped. `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure`.
+6. **T25-F06 Low** - `applyMachineLayUp` hard-codes `automatic = true`, so its `layUpRequested` branch is unreachable. `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`.
+7. **T25-F07 Low** - `truckCapacityBu` rounds 892.86 up to 893 while `haulLoadGate` floors to 892; freight load count and gate capacity disagree by one bushel. `src/farmbench/engine/elevator.ts#truckCapacityBu`, `src/farmbench/engine/crop-haul.ts#haulLoadGate`.
 
 Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method and limits: [verification.md](verification.md).
-
-## Enhancement pass
-
-Verdict unchanged (Partially functional; economic result not established). Re-verified: 4
-confirmed (T25-F01, T25-F03, T25-F04, T25-F05), 1 corrected (T25-F02 scope), 0 invalidated, 0
-new. The catalog-absent no-op in `haulLoadGate` was examined and rejected as a finding because
-`lat.md/crop-operations.md` documents it as intentional. No runtime probe was performed.
 
 ## Deliverables
 

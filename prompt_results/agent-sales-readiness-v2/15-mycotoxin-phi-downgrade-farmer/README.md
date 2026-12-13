@@ -1,52 +1,30 @@
-# 15 - Mycotoxin-phi-downgrade farmer
+# Mycotoxin / PHI downgrade farmer readiness audit
 
-Audit of the contamination-to-price lens: do PHI breaches, wet holding / mould
-risk and residue failures change grade, acceptance and cash?
+Sales-readiness audit of the contamination-penalty chain: does harvesting inside a spray interval or holding wet grain actually change grade, buyer acceptance and cash, and is a flagged lot recoverable?
 
-## Verdict
+**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes were run; runtime outcomes are marked *not re-probed* and findings rest on file/symbol evidence with live-caller chains.
 
-**Partially functional -> Partially functional (unchanged).**
+**Verdict:** READY WITH DEFECTS. PHI breaches, mycotoxin risk and residue failures are all real and priced, but a residue-failed lot becomes permanently unsaleable inventory with no lawful disposal, and PHI is priced on whole-field harvest while being a hard block on zoned harvest.
 
-> **Enhancement pass:** re-verified against current source. Counts:
-> confirmed 2, corrected 1, invalidated 1, new 1 (NEW-01 Medium: residue fine
-> skipped when cash is short, no payable). Correction to the technical result
-> above: a PHI breach **does** persist a `spray_label` violation
-> (`crop-completion-harvest.ts:1632-1636`), so F15-1 is invalidated; zoned
-> harvest is PHI-blocked rather than unpunished (F15-2 downgraded to Low).
-> Runtime magnitudes remain not re-probed.
+## Index
 
-- **Technical result:** three real mechanisms exist and are wired to price.
-  (1) A harvest inside a spray's pre-harvest interval forces the lot to
-  `sample` grade (`src/farmbench/engine/crop-completion-harvest.ts:642-666`,
-  `:1337`), and `sample` takes a 15% haircut at settlement
-  (`src/farmbench/engine/market-sale-paths.ts:562`;
-  `src/farmbench/engine/grade-discounts.ts:21`). (2) `mycotoxinRiskIndex` is live
-  at sale and caps a suspect lot to `sample` (`src/farmbench/engine/drying.ts:918`,
-  `:970`; `markets-tool-sell-spot.ts:571-603`). (3) Residue testing rejects
-  livestock/finished-good sales and posts a 30,000-cent fine
-  (`src/farmbench/engine/food-safety.ts:198`, `:178`;
-  `tools/livestock/registry-livestock-sales.ts:689-739`). Weaknesses: the PHI
-  breach itself is only a single grade step (no reservation/violation persisted),
-  zoned harvest hardcodes `phiViolated = false`, and the mycotoxin readouts use
-  different input contexts.
-- **Economic result:** downgrade penalties are real money (15% for sample, plus
-  residue fines), not cosmetic. The exact seeded-year magnitude is not
-  re-probed.
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 | [01-orientation.md](01-orientation.md) | Works: PHI, wet-held lots, residue status visible |
+| 2 | [02-phi-breach.md](02-phi-breach.md) | Works with inconsistency: priced downgrade vs zone block |
+| 3 | [03-mycotoxin-risk.md](03-mycotoxin-risk.md) | Works: risk reaches sample grade at settlement |
+| 4 | [04-grade-downgrade.md](04-grade-downgrade.md) | Works: `GRADE_DISCOUNTS` prices the settled lot |
+| 5 | [05-traceability.md](05-traceability.md) | Partial: hard gate for livestock/processed, advisory for grain |
+| 6 | [06-residue-test.md](06-residue-test.md) | Works with defect: failure rejects + fines, no cure path |
+| 7 | [07-avoidance-payoff.md](07-avoidance-payoff.md) | Works: penalties are real money (analysis only) |
+| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, fine, standing, persisted results |
 
-## Files
+## Severity summary
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-phi-breach.md](stage-02-phi-breach.md)
-- [stage-03-mycotoxin-risk.md](stage-03-mycotoxin-risk.md)
-- [stage-04-grade-downgrade.md](stage-04-grade-downgrade.md)
-- [stage-05-traceability.md](stage-05-traceability.md)
-- [stage-06-residue-test.md](stage-06-residue-test.md)
-- [stage-07-avoidance-payoff.md](stage-07-avoidance-payoff.md)
-- [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Severity | Count | Ids |
+| --- | --- | --- |
+| High | 0 | - |
+| Medium | 2 | F-15-01, F-15-02 |
+| Low | 3 | F-15-03, F-15-04, F-15-05 |
 
-## Fixed evidence setup
-
-seed 42, current ruleset, "standard diversified farm", 365 days, runtime
-**not re-probed**.
+Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).

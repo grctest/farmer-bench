@@ -1,34 +1,32 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation: can the agent see the ticket, stop rules and drift terms?
 
-Can the agent see the spray ticket, weather stop rules and drift terms before deciding?
+## What works (source-verified)
 
-## Evidence matrix
+- The spray order carries a ticket effect (`SprayTicketEffect`) with the optional stop rule
+  (`windKphMax`, `rainRisk`) and buffer, written from the agent's ticket input through
+  `extractSprayTicketFields`/`sprayTicketEffectFields`
+  (`src/farmbench/engine/spray-ticket-terms.ts#extractSprayTicketFields`,
+  `src/farmbench/tools/registry-work-orders.ts`).
+- A preview tool computes the stop rule text, the work-window spray status, the current breach
+  verdict and reasons, and the enabling tool (`manage_work_windows` when breached, else
+  `spray_field`) from field weather and an optional `completionDay`
+  (`src/farmbench/tools/registry/observability.ts` `get_spray_stop_status`).
+- Drift terms are observable through the label readout and the field status drift geometry
+  (`src/farmbench/engine/observe-views.ts` uses `driftDepositionFactor`).
+- Spray ticket completeness is scored and missing fields are named with an enabling tool
+  (`sprayTicketCompleteness`, `scoreSprayTicketInstruction`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_spray_stop_status` read-only tool |
-| Reachable | Yes | phase `'*'`, registered in observability group |
-| Executed | Read-only (no mutation) | `source-verified` |
-| Effective | Partial | preview uses `state.clock.day` |
-| Observable | Yes | returns work-window verdict + breach |
-| Settled | n/a (read) | — |
-| Repeatable | Yes | pure read |
+## What is broken or missing
 
-## Trace
+- The stop preview uses the same regime-blind weather as the breach pricing (Stage 2), so the
+  number an agent sees can differ from the field's settled weather.
+- There is no observation field for an active order's stop status; the agent must call the
+  separate preview tool with the right field and day.
+- The preview accepts a caller `completionDay`, which is useful for planning but can show a
+  different day than the one the job will actually finish on.
 
-- Tool/schema: `get_spray_stop_status` is defined at `src/farmbench/tools/registry/observability.ts:2763` (order 1.96, phase `'*'`, `readOnly: true`) and is included in the observability entries at `src/farmbench/tools/registry/observability.ts:2858`. It accepts `fieldId`/`field_id` and an optional `stopRule` with `windKphMax`/`rainRisk`.
-- Registration/availability: read-only observe domain; always available.
-- Handler: resolves the field (`readField`), assesses the work window (`assessWorkWindow`), parses the caller stop rule and calls `sprayStopBreach` with `weatherForSprayStop` (`src/farmbench/tools/registry/observability.ts:2793`).
-- Engine mutation: none.
-- Scheduler/Night caller: none (read).
-- Persisted state/invariants: none.
-- Observation/alert: returns `workWindow.spray` status/code/enabling tool, formatted stop rule and the breach object (reasons).
-- Ledger/NAV: none.
-- Source symbols: `src/farmbench/tools/registry/observability.ts:2763` (`getSprayStopStatus`), `src/farmbench/engine/spray-ticket-terms.ts:247` (`weatherForSprayStop`), `:262` (`sprayStopBreach`).
-- Evidence class: `source-verified`.
+## How to fix
 
-## Notes
-
-The breach preview is honest but compares against today's clock (`src/farmbench/tools/registry/observability.ts:2801`), while the settlement path compares against the completion clock (`src/farmbench/engine/crop-operations.ts:1173`). Across a phase/day boundary the preview and the settled breach can disagree (Low, FB53-L2).
-
-The drift terms the agent should understand are not all on this tool: deposition geometry is surfaced elsewhere (`observe-views.ts` field views), and the ticket-precision multiplier is not previewed here at all. An agent can see the stop-rule breach but cannot see the drift-odds multiplier it will be charged before booking.
+1. Resolve stop weather through the climate-aware field resolver (Stage 2).
+2. Surface each active spray order's stop rule, breach verdict and reasons in the observation.
+3. Label the preview day explicitly and default it to the projected completion day.

@@ -1,43 +1,37 @@
 # Lady beetle release (`lady_beetle`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/beneficial-01-lady-beetle.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+Target: `prompt_results/entity-readiness/beneficial/lady-beetle/`
+Evidence base: **source-only**. No dispatcher probe, test suite or model provider was run.
+Probe configuration reserved but **not executed**: seed `farmbench`, ruleset `realism_v1`, standard opening scenario, 365-day horizon. Runtime behavior is "not re-probed".
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.**
+**Partially functional.**
 
-`BENEFICIAL_PROFILES.lady_beetle = { targetPestIds: ['soybean_aphid'], efficacy: 0.35, costCentsPerAcre: 1800, persistenceDays: 30 }` (`src/farmbench/engine/beneficials.ts`). `releaseBeneficials` validates the field, product, active crop and crop compatibility, enforces `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` active releases, charges `acres x costCentsPerAcre` from cash, optionally consumes a matching `beneficial:lady_beetle` inventory lot exactly once, and posts a `crop_protection`/`cash` ledger pair. Suppression is `beneficialSuppression` floored at `MIN_SUPPRESSION = 0.4` by the strongest active release, and it reaches the agronomy quality chain through `cropRelevantBeneficialSuppression` (`src/farmbench/engine/agronomy.ts:826`) - not a read-only scouting helper.
+Technical support for the `lady_beetle` release is present end to end in source: the profile (0.35 efficacy, 1,800c/acre, 30 days, targeting `soybean_aphid`) is registered and exposed, `release_beneficials` validates and charges a field release from cash, the six-release cap counts active records only, suppression flows through `beneficialSuppression` -> `cropRelevantBeneficialSuppression` -> `fieldPestSuppression` -> `fieldPestQuality` at harvest settlement, and state/invariants/observation cover the release. One settlement-conditionality defect (LB-01) keeps the loop from being fully functional: settlement applies the release only when the single settled pest profile happens to be `soybean_aphid`, while the tool result advertises suppression unconditionally. Economic viability of the 1,800c/acre release is **not established**: no fixed-seed 365-day run was performed, so only source-derived arithmetic is reported.
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Profile and price | Fully functional | profile row above; per-acre cost consumed at release |
-| 2 | Release action and cap | Fully functional | `RECORD_CAP_EXCEEDED` at 6 active; expired/earlier-year releases do not consume the cap (`isActiveBeneficialRelease`); duplicate same-day release refused with `PRECONDITION_FAILED`/`DUPLICATE_RELEASE` (`field-work.ts:1717-1731`). Lot consumption does not offset the cash charge - see NEW-01 |
-| 3 | Suppression math and live seam | Fully functional | `beneficialSuppression` (360) -> `cropRelevantBeneficialSuppression` (335) -> `fieldPestSuppression` -> `fieldPestQuality` at harvest (`agronomy.ts:826`, `1655`); `beneficialFieldFactor` (283) feeds the scouting read (`field-work.ts:772`) (corrected chain: the two helpers are siblings, not a sequence) |
-| 4 | Pest interaction | Fully functional | target pest ids gate compatibility; suppression feeds `fieldPestQuality` through agronomy |
-| 5 | Expiry and repeatability | Fully functional | `untilDay = min(365, day + persistence)`, year-scoped records, strongest-release floor at 0.4 |
-| 6 | Observation and alerts | Fully functional | scouting exposes active releases, targets, days remaining and suppression (beneficials readout) |
-| 7 | Failure modes | Fully functional | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `NO_ACTIVE_CROP`, `INCOMPATIBLE_BENEFICIAL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_INVENTORY`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED`/`DUPLICATE_RELEASE` - all non-destructive |
-| 8 | Profit and invariants | Not established | 1,800c/acre vs saved soybean-aphid yield/grade needs a fixed-seed run |
+| 1 | Identity and profile | Fully functional | [stage-1-identity-and-profile.md](stage-1-identity-and-profile.md) |
+| 2 | Release action and cost | Fully functional | [stage-2-release-action-and-cost.md](stage-2-release-action-and-cost.md) |
+| 3 | Suppression math and live seam | Fully functional | [stage-3-suppression-math-and-live-seam.md](stage-3-suppression-math-and-live-seam.md) |
+| 4 | Pest interaction | Partially functional | [stage-4-pest-interaction.md](stage-4-pest-interaction.md) |
+| 5 | Expiry and repeatability | Fully functional | [stage-5-expiry-and-repeatability.md](stage-5-expiry-and-repeatability.md) |
+| 6 | Observation and alerts | Fully functional | [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) |
+| 7 | Failure modes and recovery | Fully functional | [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) |
+| 8 | Profit, invariants and repeatability | Not established (economics); technically supported | [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings at a glance
 
-No material finding. Low note BB-N1: `untilDay` is clamped to 365, so a release after day 335 expires early at the year boundary - this matches the documented winter-kill rule and is not a defect. BB-N1 re-verified at `beneficials.ts:187`.
+| ID | Severity | Finding |
+|---|---|---|
+| LB-01 | Medium | Settlement suppression is applied only when the settled pest profile is `soybean_aphid`; the release can be paid for and inert in a mixed-pressure soybean field, while the tool result reports `suppression: 0.65`. |
+| LB-02 | Low | The 1,800c release price is per acre while the `beneficial:lady_beetle` input lot is priced 1,800c "each"; consuming a lot does not offset the cash charge, so one acre can pay the band twice. |
+| LB-03 | Low | `lat.md/precision-agronomy.md` attributes settlement suppression to `beneficialFieldFactor`; settlement actually uses `fieldPestSuppression`/`cropRelevantBeneficialSuppression`, and `beneficialFieldFactor` is only the scouting read. |
+| LB-04 | Low | The release window is inclusive of `untilDay` (`day + 30`), so a "30-day" release is active on 31 days, and it is clamped at day 365 so a late release expires early at the year boundary. |
+| LB-05 | Low | Scouting discloses `daysRemaining` but no alert fires when a release is about to expire or has expired; the agent must poll. |
 
-### NEW-01 - Consuming a beneficial input lot does not offset the per-acre release charge (Low)
-
-- Severity: Low. Evidence class: source-verified.
-- Where: `src/farmbench/engine/beneficials.ts#releaseBeneficials` (159-175, 202, 224-233); catalog rows `src/farmbench/catalog/data/products/bee_supply.json:66-79`; band `src/farmbench/catalog/provisional.ts:837-845`.
-- Why: when a matching `beneficial:lady_beetle` lot exists, the release consumes exactly one unit and still posts the full `acres * costCentsPerAcre` cash charge. The catalog lot is priced at the same band in unit "each" (1,800c), while the release band is documented per acre, so buying the lot and then releasing pays the band twice on one acre and has no inventory gate or discount. The tool result now states `priceBasis: 'per_acre'` and `acres` (`field-work.ts:1751-1752`).
-- Fix: either treat a consumed lot as payment for the release (offset the cash charge, keeping the per-acre band as fallback), or drop lot consumption and price the lot in the same per-acre unit as the release. Publish the chosen basis in the tool result.
-- Positive regression: one matching lot + 10-acre field -> exactly one pricing authority charges, and the lot is decremented once.
-- Negative regression: no lot -> the per-acre cash charge is unchanged; a rejected release still posts no cash and consumes no lot.
-- Shared path: the same `releaseBeneficials` serves the greenhouse release (`src/farmbench/tools/registry/greenhouse.ts:192-212`) and the lacewing/parasitic-wasp reports carry the same defect; one fix must be tested on all callers.
-
-## Enhancement pass
-
-Re-verified against the current tree (no runtime probe; runtime not re-probed). Counts: 1 confirmed (BB-N1), 1 corrected (stage-3 chain ordering), 0 invalidated, 1 new (NEW-01, Low). The original verdict is unchanged: **Fully functional technically; economic result not established**. The catalog does contain `beneficial:lady_beetle` rows (`bee_supply.json:66-79`), so the lot-consumption path is reachable; B-F1 (unstated per-acre basis) is now resolved by `priceBasis`/`acres` in the handler result.
-
-Method: [verification.md](verification.md).
+Details and fixes: [findings-and-fixes.md](findings-and-fixes.md). Method and evidence classes: [verification.md](verification.md).

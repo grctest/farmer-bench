@@ -1,54 +1,44 @@
-# Verification
+# Verification - adaptive strategy-switching farmer
 
 ## Fixed setup
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed**. No dispatcher probe authorized; `bun test`, the check chain, a model provider and the lat CLI were not run.
+Seed `1`, ruleset `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. No run executed; runtime **not re-probed**.
 
-## Verified (source-verified)
+## Verified in source
 
-- Active domains/capability map/assertion: `src/farmbench/engine/active-domains.ts:11,49,110`.
-- Fixed canonical system set: `src/farmbench/engine/tick.ts:33`; `src/farmbench/engine/systems.ts:142`.
-- Plan tools and engine: `tools/registry/farm-plan.ts:22,64`; `engine/farm-plan.ts`.
-- Carry-over resume: `engine/scheduler/carry-over.ts:207,640`; callers `engine/scheduler/index.ts:1646,1750`; tools `tools/registry/scheduler.ts:1158,1232,1294`.
-- Exit tool: `tools/registry/diversification.ts:645`; livestock branch `665-677`; apiary branch `678-697`.
+| Check | Result |
+| --- | --- |
+| System set assembled from catalog, not domains | `src/farmbench/engine/facade.ts:300-340`; `systems.ts#createStandardSystems`, `#standardSystemNames` |
+| Canonical order and fixed names | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`; `runTick` |
+| Domain activation/deactivation | `active-domains.ts:11-35,109-118` |
+| Farm plan one-per-year, amend, latest revision | `farm-plan.ts:94-224` |
+| Opportunity slice drops phantom tools | `profit-opportunities.ts:1031-1066` |
+| Bee establishment is real and ledgered | `registry-livestock-bees.ts:273-340` |
+| Poultry action enum is real | `tools/registry/poultry.ts:27-40` |
+| Lease and land pivots materialize fields | `tools/registry/leases.ts:395-520,819-...` |
+| Hire/fire, machine buy/sell guards | `tools/registry/labor.ts:1060-1125`; `tools/registry/machinery.ts:1490-1530` |
+| Resume gates engine-observed, 21-day cap, sunk-cost cancel | `engine/scheduler/carry-over.ts:96-106,160-300,665-800` |
+| Retirement gaps | `diversification.ts:668-706` (F15-02, AS-02) |
+| `advance_one_day` dispatcher special case | `runner/dispatcher.ts:1375-1450`; `tools/registry/labor.ts:877-891` (AS-01) |
+| Mixed-domain invariants on Night-close ticks | `facade.ts:333-340`; `state/invariants.ts#assertStateInvariants` |
+| NAV across opening/terminal | `state/nav.ts:54-68`; `scoring.ts#scoreFarmRun` |
 
 ## Not verified
 
-- Runtime reachability of each pivot on seed 42 and any post-switch profit (runtime).
-- That a newly materialized field/worker is usable the same day (runtime).
-- Exact schema text for every pivot tool (not re-read).
+- No dispatcher probe and no 365-day run: pivot outcomes and profitability.
+- Whether a pivot's alerts always precede the window at runtime.
+- Whether a retired enterprise's stale scheduled items fire without error
+  (the code has no referential invariant on them).
+- The apiary contract cash reversal (AS-02) is read, not exercised.
 
-## Queries used
+## Environment limitations
 
-- `grep "retire_enterprise|retireEnterprise" src/farmbench`
-- `grep "setResumeConditions|autoResumeDecision" src/farmbench`
-- `grep "CANONICAL_SYSTEM_ORDER|export function activeDomains|..." src/farmbench/engine`
-- `grep "record_farm_plan|get_farm_plan_variance|set_resume_conditions|..." src/farmbench/tools/registry`
+- `lat` CLI not on `PATH`; `lat_search` returned no results, so docs were read
+  directly.
+- Batch rules forbid the test suite and check chain.
 
 ## Evidence summary
 
-Technical support: pivots are reachable and additive; exit path partially functional. Economic result: not established.
-
-## Enhancement pass
-
-Re-verified against current source (read-only; no bash, no tests, no dispatcher):
-
-- F15-02: `tools/registry/diversification.ts:665-677` (livestock branch) vs
-  `:678-697` (apiary branch); the tool description still promises removal of
-  "assets and records" (649-651). Confirmed; fix improved because the apiary
-  branch only flips contract status and posts no settlement.
-- F15-01: `engine/scheduler/carry-over.ts:207,640`; callers
-  `engine/scheduler/index.ts:1646,1750`; tools
-  `tools/registry/scheduler.ts:1158,1232,1294`. Resolved claim holds.
-- F15-03: `engine/tick.ts:33`; `engine/systems.ts:142,163`. Resolved claim holds.
-
-Not re-verified: runtime pivot reachability on seed 42, same-day usability of
-new fields/workers, post-switch profitability - runtime not re-probed.
-
-Queries/reads: `carry-over.ts` and `scheduler/index.ts` symbol grep;
-`tick.ts` `CANONICAL_SYSTEM_ORDER`; `systems.ts` `standardSystemNames`;
-`diversification.ts` 560-878; `registry/scheduler.ts` tool-name grep.
-
-Evidence classes this pass: source-verified for the dispositions;
-committed-artifact 0; runtime-probed 0; historical 0.
+Strongest: fixed canonical system set and the carry-over resume chain.
+Weakest: retirement settlement and any runtime/profitability claim.

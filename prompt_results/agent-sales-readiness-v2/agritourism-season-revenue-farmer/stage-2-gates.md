@@ -1,24 +1,47 @@
-# Stage 2 — Gates
+# Stage 2 - Gates
 
-Is an out-of-season event, or more than 20 heads without an encoded non-crop policy, refused?
+Is an out-of-season event, or more than 20 heads without an encoded non-crop policy,
+refused?
 
-**Result: works (with a weak policy predicate).**
+- Probe command (intended): `bun run farmbench smoke --seed 1`, host `u_pick` on day 100
+  (out of season), then 30 heads with no policy, then 30 heads after
+  `enroll_non_crop_policy`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured.
+- `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` :501-636 - season
+  gate :517-522, insurance gate :523-530, daily caps :531-564, event cap :565-567.
+- `src/farmbench/engine/programs.ts#nonCropCoverageForAgritourism` :1102-1126,
+  `AGRITOURISM_LIABILITY_CENTS_PER_HEAD` :1094.
+- `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy` :415-453,
+  `#decodeNonCropPolicy` :456-496, `#policyActive` :166-195,
+  `#nonCropReEnrolledDay` :735-751, `#settleDueNonCropPremiums` :767-812.
+- `src/farmbench/tools/registry/insurance.ts#enroll_non_crop_policy` :1270-1360.
 
-## Evidence matrix
+## Verdict: works with a policy-lapse caveat
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| Out-of-season event refused | `OUT_OF_SEASON` in `hostAgritourism` | src/farmbench/engine/diversified-enterprises.ts:449-454 | source-verified |
-| >20 heads requires an active non-crop policy | `nonCropCoverageForAgritourism` | src/farmbench/engine/programs.ts:1102-1122 | source-verified |
-| Gate checks policy active (renewal/lapse/re-enroll) | `policyActive` in the same helper | src/farmbench/engine/programs.ts:1113-1121 | source-verified |
-| Rejection names the enabling tool | `INSURANCE_REQUIRED` data | src/farmbench/engine/diversified-enterprises.ts:456-462 | source-verified |
-| Per-event and per-day head/owner-hour caps enforced | `CAPACITY_EXCEEDED` | src/farmbench/engine/diversified-enterprises.ts:442-448, 480-496 | source-verified |
+Works:
 
-## Trace notes
+- Out-of-season is refused with `OUT_OF_SEASON` (day outside the offering's window).
+- More than 20 heads without cover is refused with `INSURANCE_REQUIRED` and
+  `enablingTool: 'enroll_non_crop_policy'`; the check decodes the persisted policy string
+  and requires `sumInsuredCents >= heads * 25,000` cents plus an active policy, so the
+  headcount requirement is engine-encoded from state, not caller-attested at the event.
+- Per-offering max heads, aggregate daily heads (80), aggregate owner hours (8) and the
+  event cap (40) all refuse with `CAPACITY_EXCEEDED`/`RECORD_CAP_EXCEEDED`.
+- The policy is a persisted `noncrop_policy:` applications string written by
+  `enroll_non_crop_policy` after validating a real asset id and a derived rate.
 
-Season, policy and capacity gates are all enforced in the engine (not caller-attested), and the insurance refusal names `enroll_non_crop_policy`. The weakness is the predicate: `nonCropCoverageForAgritourism` accepts **any** active non-crop policy on **any** asset, regardless of sum insured or whether it covers public liability. A minimal policy on a tractor therefore unlocks an arbitrarily large event. See F66-1.
+Caveat (F66-02): `nonCropCoverageForAgritourism` calls
+`policyActive(renewalDay, clock.day, reEnrolledDay)` **without** the year context that
+`settleDueNonCropPremiums` and the claim paths pass (`non-crop-insurance.ts:786-790`).
+`nonCropReEnrolledDay` returns only a day-of-year, so a re-enrolment recorded in a prior
+year can keep a lapsed policy "active" for this year's event gate while the premium path
+treats it as lapsed.
+
+Fix: pass `{yearIndex, lapsedYearIndex, reEnrolledYearIndex}` at the agritourism gate
+exactly as the premium path does.
+
+Findings: F66-02.

@@ -1,42 +1,48 @@
-# Regenerative no-till / cover-crop farmer audit
+# Regenerative no-till / cover-crop farmer - agentic readiness audit
 
-Fixed setup: **seed 42**, ruleset `realism_v1`, opening scenario **standard diversified farm**, horizon **365 days**.
-Runtime behavior: **not re-probed** (source-only audit; no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Technical support and economic viability are reported separately.
 
-## Overall verdict
+- **Technical result:** the no-till policy, cover-crop, amendment, nutrient and rotation paths are registered, dispatched, consumed by live agronomy callers and validated by invariants (source-verified). Two Medium defects remain. No runtime probe was run, so no dispatcher path is claimed to succeed end-to-end.
+- **Economic result:** **Not verifiable** from source alone. No fixed-seed 365-day run was executed; persona profitability is not claimed.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
-functional - unchanged; the enhancement pass confirmed all three Low findings and added one Medium
-finding.)
+## Audit header
 
-- **Technical support:** tillage policy, intercropping, soil amendments, cover N credit, rotation memory, nutrient uptake/settlement and harvest grading are all implemented with live consumers in source. The only defects found are Low: one cover N-credit leak and one stale prompt finding.
-- **Economic viability:** not established. No fixed-seed 365-day run was executed; one seed or the reference opening does not prove this persona profitable.
+| Field | Value |
+| --- | --- |
+| Prompt | `prompts/scenario-prompts/22-regenerative-no-till-cover-crop-farmer.md` |
+| Ruleset | `realism_v1` (sole ruleset) |
+| Opening scenario | Canonical standard opening |
+| Horizon | 365 crop days, 4 phases/day |
+| Seed | Fixed seed 1 designated; **no run executed** |
+| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
+| Evidence classes | `source-verified`; `committed-artifact` (prior finding ids as leads only); no `runtime-probed` |
 
-## Stage index
+## Documents
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | supported in source |
-| 2 Policy and plan | [stage-2-policy-plan.md](stage-2-policy-plan.md) | supported in source |
-| 3 Inputs and planting | [stage-3-inputs-planting.md](stage-3-inputs-planting.md) | supported in source |
-| 4 Tending | [stage-4-tending.md](stage-4-tending.md) | supported in source |
-| 5 Termination | [stage-5-termination.md](stage-5-termination.md) | defect R-03 |
-| 6 Harvest and sale | [stage-6-harvest-sale.md](stage-6-harvest-sale.md) | supported in source |
-| 7 Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | economic result not established |
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
+| [stage-2-policy-plan.md](stage-2-policy-plan.md) | Tillage policy and crop plan |
+| [stage-3-inputs-planting.md](stage-3-inputs-planting.md) | Inputs, planting, amendments |
+| [stage-4-tending.md](stage-4-tending.md) | Scouting, spraying, fertilising, irrigation |
+| [stage-5-termination.md](stage-5-termination.md) | Cover termination and N credit |
+| [stage-6-harvest-sale.md](stage-6-harvest-sale.md) | Harvest, storage, sale |
+| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regressions |
+| [verification.md](verification.md) | Coverage, evidence classes, limitations |
 
-## Findings summary
+## Severity summary
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 0 | - |
-| Medium | 1 | NEW-01 |
-| Low | 3 | R-01, R-02, R-03 |
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 0 |
 
-## Enhancement pass
+Findings: `F22-A` (plan-vs-ledger variance counts only field-attributed harvest repair postings) and `F22-B` (companion termination banks full N credit after grazing removed the biomass).
 
-Re-verified against current source (no runtime probe). Counts: **3 confirmed, 0 corrected,
-0 invalidated, 1 new** (Medium). The original verdict is unchanged. See
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Blockers
 
-Full detail: [findings-and-fixes.md](findings-and-fixes.md). Evidence and limits: [verification.md](verification.md).
+- No runtime evidence: a fixed-seed public-dispatcher probe is required to upgrade any stage to runtime-probed.
+- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.

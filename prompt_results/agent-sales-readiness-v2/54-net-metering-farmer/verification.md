@@ -1,72 +1,26 @@
-# Verification - 54 net-metering farmer
+# Verification - prompt 54
 
-## Fixed evidence setup
+## Mode
 
-- Seed: **42**
-- Ruleset: **current**
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime behaviour: **not re-probed**.
+Source-only audit under `_rerun/RULES.md`. No app, dispatcher probe, test suite, or model provider was run; runtime behavior is marked **not re-probed**. No source, tests, config or lat.md files were modified.
 
-## What was verified (source-verified)
+## Read
 
-- Power tools: `src/farmbench/tools/registry/operations.ts:637-892` (`buy_automation`, `report_grid_outage`, `get_power_status`).
-- Generator refuel: `src/farmbench/tools/registry/infrastructure.ts:699-769`.
-- Availability consumers: `src/farmbench/engine/automation.ts`, `farm-security.ts`, `herd-work.ts`, `scoring.ts`, `diversified-enterprises.ts`.
-- Outage and night mutation: `src/farmbench/engine/power-system.ts:227-306, 342-415`.
-- Export meter and sale: `src/farmbench/engine/power-system.ts:503-544, 575-719`.
-- Export tools and price rejection: `src/farmbench/tools/registry/diversification.ts:100-145, 299-322`.
-- Electricity catalog row: `src/farmbench/catalog/data/products/utility.json:5-16`.
-- Irrigation energy cost: `src/farmbench/engine/water-rights.ts:800-816, 1770-1806`.
-- Design intent: `lat.md/machinery-labor.md:111-119`, `lat.md/land-water.md:27-33`.
+- `README.md`
+- `lat.md/land-water.md` (Irrigation timing, Farm utilities), `lat.md/enterprise-economics.md` (energy enterprises, final energy settlement guards, energy lifecycle), `lat.md/catalog-domains.md`, `lat.md/machinery-labor.md` (export metering section)
+- `src/farmbench/engine/power-system.ts` (full), `src/farmbench/engine/diversified-enterprises.ts` (energy sections), `src/farmbench/engine/water-rights.ts` (energy/irrigation sections), `src/farmbench/engine/observe.ts` and `observe-views.ts` (power/export projections), `src/farmbench/engine/{scoring,automation,farm-security,herd-work,events,automation-assets,fuel-pricing}.ts` (grep + windows)
+- `src/farmbench/tools/registry/{operations,diversification,water,inputs,infrastructure,finance-credit}.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/validity/authority-map.ts`
+- `src/farmbench/catalog/data/products/utility.json`, `manifest.json`, `src/farmbench/catalog/data/water/water.json`
 
-## What could not be verified
+## Not run
 
-- Actual cash trajectory over a season (no harness run).
-- Whether the 54 benchmark lens produces a scored outcome (no dispatcher probe).
+- `--seed 1` 365-day dispatcher probe (batch rule: no runtime probes)
+- Full test suite / `lat check` chain (batch rule)
 
-## Queries used
+## Environment limitations
 
-- `rg "settlePowerExport|creditPowerExportMeter|powerExportQuoteCents|powerAvailable|reportGridOutage|advancePowerNight" src/farmbench`
-- `rg "get_power_status|report_grid_outage|refuel_generator|buy_automation" src/farmbench/tools/registry`
-- `rg "irrigationEnergyCostCents" src/farmbench`
+None encountered: no EIO on any read path during this prompt.
 
-## Evidence-class summary
+## Corroboration
 
-| Class | Count |
-| --- | --- |
-| source-verified | all findings and stage claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-## Enhancement pass
-
-Re-derived from current source; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days would be the fixed setup if a probe were authorized).
-
-What was re-verified:
-
-- `powerAvailable`, outage reporting and night advance: `src/farmbench/engine/power-system.ts:130-224, 227-415`.
-- Export meter credit, quote and settlement: `src/farmbench/engine/power-system.ts:503-544, 566-719`.
-- Export tools, alias and caller-price rejection: `src/farmbench/tools/registry/diversification.ts:98-145, 299-322`.
-- Power tools and status readout: `src/farmbench/tools/registry/operations.ts:780-893`.
-- Electricity catalog row: `src/farmbench/catalog/data/products/utility.json`.
-- Electricity price constants: `src/farmbench/engine/water-rights.ts:88`; `src/farmbench/engine/power-system.ts:51-82`.
-- Benchmark lens mapping: `src/farmbench/runner/lifecycle-drivers-environmental.ts:609-646, 1468-1478`.
-
-What could not be verified:
-
-- Actual cash trajectory over a season (no harness run).
-- Whether the 54 benchmark lens produces a scored outcome (no dispatcher probe).
-- Whether a live session can reach the `standaloneSurplus` path with a nonzero `generatedKwh` and observe the advertised tool failing (no dispatcher probe); the source reading is that `creditStandalonePowerSurplus` has no caller.
-
-Queries used (tool-level grep, not `rg` shell commands): `54-net-metering-farmer|net-metering`; `53-solar-wind|55-biogas|56-ecosystem-credit`; `settleEnergyContracts|settleBiogasRevenue|creditPowerExportMeter|creditStandalonePowerSurplus|settlePowerExport|powerExportQuoteCents`; `convert_field_to_energy`.
-
-Evidence-class summary for this pass:
-
-| Class | Count |
-| --- | --- |
-| source-verified | all re-checked findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 (not authorized) |
-| historical | 0 |
+Behavior claims are source-traced; where a test exists it is named only as corroboration (`tests/unit/sales-tails-energy.test.ts` for the standalone surplus helper), never as runtime evidence.

@@ -1,72 +1,97 @@
-# Postharvest lines - findings and fixes
+# Findings and fixes - postharvest lines
 
-## PH-A - Graded-lot sale gate is not enforced at every outlet
-- Severity: High
-- Evidence: source-verified
-- Location: `src/farmbench/tools/registry/market-channels.ts:784-803` (gated) vs `src/farmbench/tools/registry/markets-tool-sell-spot.ts:734` and `src/farmbench/engine/elevator.ts` (ungated)
-- Why: `gradedLotSaleGate` is called only by `sell_direct` and `community.ts:437`. `sell_spot`, the elevator and `sell_product`'s crop redirect never check `gradedSpoiled` or the withdrawal, so an expired or held graded lot can still be sold.
-- Re-verified: the only `gradedLotSaleGate` call sites are `market-channels.ts:787` and `community.ts:437`; `sell_spot` settles via `settledLotPriceCents` (`markets-tool-sell-spot.ts:607-650`) and `elevator.ts` has no graded-lot gate (source-verified).
-- Fix: call `gradedLotSaleGate` in `sellSpotLot` (or in a shared pre-sale helper used by spot/elevator/logistics/Night) and return `EXPIRED_PRODUCT`/`WITHDRAWAL_ACTIVE` with an enabling tool.
-- Fix assessment: Valid as written, with one addition - the `sell_product` crop redirect (`markets.ts:853-913`) hands the lot to the crop tools, so gating `sellSpotLot` covers spot but the elevator and any logistics/Night settlement path must be included in the shared helper.
-- Positive regression: a `gradedSpoiled` lot is rejected on `sell_spot`, `sell_direct` and elevator with the same code.
-- Negative regression: a fresh graded lot still sells at `gradedLotPriceCentsPerKg` on every outlet.
+Fresh ids for this run. All findings are source-verified; none is a runtime result.
 
-## PH-B (Medium -> Low) - The 7-day processing window is conflated with shelf life
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/engine/postharvest.ts:160-185`
-- Why: `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` is a capacity day-key retention window capped to 3 keys (`POSTHARVEST_MAX_RETAINED_DAY_KEYS`), while shelf life is `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7`. Treating them as one constant hides that capacity history is truncated to 3 days.
-- Correction: current source already keeps them distinct and documents each: `POSTHARVEST_PROCESSING_WINDOW_DAYS` (`postharvest.ts:162-167`) feeds only `pruneProcessedDays` (`:294-321`), `POSTHARVEST_GRADED_SHELF_LIFE_DAYS` (`:179-185`) is stamped on graded lots (`:592`) and read by Night/spoilage (`:676-697`; `observe-alerts.ts:2078-2081`), and the 3-key prune is an intentional invariant bound (`invariants-extra.ts:138-146`). The conflation was in the prompt, not the code. The residual gap is readout only: neither window constant is exposed by `get_postharvest_status`.
-- Fix: rename or document the two constants distinctly; expose both in `get_postharvest_status`.
-- Positive regression: capacity counters older than 3 day keys are pruned without affecting the 7-day graded shelf life.
-- Negative regression: a graded lot at day 7 still spoils even though its capacity day key was pruned.
+## PH-01 - High - Graded-lot expiry is enforced only at `sell_direct`/community, not at spot/elevator/logistics
 
-## PH-C - Premium is recognised as income before sale
-- Severity: Medium
-- Evidence: source-verified
-- Location: `src/farmbench/engine/postharvest.ts:557-560,618-630`
-- Why: processing debits inventory and credits `other_income` for the premium, so NAV/equity rises even if the lot later spoils or sells below book.
-- Re-verified: `premiumCents = processedValue - valuePerKg*keptKg` (`postharvest.ts:557-560`) and the ledger credits `other_income` for it at processing time (`:618-631`) (source-verified).
-- Fix: capitalise the premium into inventory only, and recognise income at sale; or reverse the premium on spoilage.
-- Positive regression: a graded lot sold above book realises the premium once.
-- Negative regression: a graded lot that spoils posts a write-down that includes the premium, leaving no residual income.
+- **Where:** `value-added-processing.ts#gradedLotSaleGate` (`:444-470`), used at `market-channels.ts:851-870` and `community.ts:437-457`; `postharvest.ts#advancePostharvestNight` stamps `gradedSpoiled` (`:676-742`); `markets.ts#sellSpotLot` (`:940-1110`) and `market-system.ts` sale-ticket path (`:1611-1623`) do not read the graded stamps.
+- **What:** an expired graded potato lot (value written down 60%, stamped `gradedSpoiled`) is still an ordinary kg potato lot for `sell_spot`, `settle_elevator` and haul/logistics. `grep gradedSpoiled` finds readers only in the graded gate, observation and the post-harvest module.
+- **Impact:** the dated shelf life is not enforced at every outlet; expired produce can still be sold. Contradicts the "single graded gate shared by spot, elevator, logistics and Night" premise in the prompt notes.
+- **Fix:** call `gradedLotSaleGate` (or a shared `gradedLotSettlementBlock`) from `sellSpotLot`/the elevator ticket path and from `lotConsumptionBlock`, so every outlet reads the same persisted stamps.
+- **Regression scenarios:** positive - a fresh graded lot sells at spot; negative - an expired `-GRADED` lot is refused at spot and elevator with `EXPIRED_PRODUCT` and the disposal tool named.
 
-## [INVALIDATED] PH-D - Shelf-life age is not in the status payload
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/tools/registry/crop-animal-expansion.ts:142-180`; `src/farmbench/engine/observe-alerts.ts:2049-2092`
-- Why: aged graded lots are only surfaced through alerts.
-- Invalidated: `get_postharvest_status` now returns a `gradedLots` array with `gradeAgeDays`, `shelfLifeDays`, `spoiled` and `enablingTool` (`crop-animal-expansion.ts:168-193`), so a caller polling only status does see age and shelf life. Reason: fixed in current source.
-- Residual: the payload does not print the grade label or the remaining days (only age and shelf life), which the enhanced FG-E in the flower-grading report still tracks.
+## PH-02 - High - Labour cost divides a per-minute rate by 60
 
-## PH-E - The line family has five kinds, not four
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/engine/postharvest.ts:45-101`
-- Why: `flower_grading` is a fifth `POSTHARVEST_LINES` kind sharing the 8-line cap, so the cap does not bound only the four prompt lines.
-- Re-verified: five kinds at `postharvest.ts:45-101`; the single 8-line cap is at `:160,367-369` (source-verified).
-- Fix: document the fifth kind or split its cap.
-- Positive regression: the eight-line cap counts all five kinds correctly.
-- Negative regression: building eight lines including `flower_grading` is accepted; the ninth is rejected.
+- **Where:** `postharvest.ts#processHarvestLot` (`:527-531`), `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30` (`:193`); same pattern in `value-added-processing.ts:847-852`.
+- **What:** `(minutesPerKg * kg * 30) / 60` charges 0.5c per labour-minute, i.e. 30c/hour instead of 30c/minute. `DIRECT_LABOUR_CENTS_PER_HOUR = 1,800` shows only per-hour rates divide by 60.
+- **Impact:** 60x understated labour; the post-harvest lines look profitable when they are not.
+- **Fix:** remove `/ 60` in both files (or rename the constants to per-hour).
+- **Regression scenarios:** positive - 1 kg through wash_pack charges 24c labour; negative - a caller cost/labour argument cannot lower it.
 
-## New findings (enhancement pass)
+## PH-03 - High - Expired/spoiled graded lots are accepted by value-added processing
 
-## NEW-01 - Labour rate is documented per minute but applied per hour (÷60)
-- Severity: Medium
-- Evidence class: source-verified
-- Location: `src/farmbench/engine/postharvest.ts:187-193` (constant doc) vs `:527-532` (formula)
-- Why: `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30` is documented as cents per minute, but `labourCents = labourMinutesPerKg × consumedKg × 30 / 60`. For `wash_pack` (0.8 min/kg) the line charges 0.4 ¢/kg instead of 24 ¢/kg - a 60× understatement. This can flip the line's economics: `wash_pack`'s premium is 18% of lot value (e.g. 18 ¢/kg on 100 ¢/kg produce), which is below the documented-rate labour of 24 ¢/kg but far above the charged 0.4 ¢/kg. The same ÷60 pattern exists in value-added processing (`value-added-processing.ts:298-305,743-748`), so this shares a root cause with the freezing-line report's NEW-01; a fix must change both or neither.
-- Fix: Either rename both constants to `..._CENTS_PER_HOUR` (keeping the ÷60) or drop the ÷60 and recalibrate the rates/premiums so a conforming pass stays in the documented band. Add one unit test pinning the formula.
-- Positive regression: a 1,000 kg `wash_pack` pass at 0.8 min/kg posts labour = 1,000 × 0.8 × 30 = 24,000 ¢ at the documented per-minute rate.
-- Negative regression: energy stays `energyCentsPerKg × consumedKg`; zero consumed kg posts zero labour; changing the postharvest rate does not move the value-added band.
+- **Where:** `value-added-processing.ts#processValueAddedBatch` (`:735-758`); graded lifecycle `postharvest.ts:590-593`, `:676-742`.
+- **What:** the canning/freezing (and flower) lines accept a `-GRADED` lot by product id even after it expired and was stamped spoiled, minting a fresh finished good with a long shelf life.
+- **Impact:** expiry laundering across the post-harvest/value-added boundary.
+- **Fix:** refuse graded lots that are spoiled or past `gradedAt + gradedShelfLifeDays` with `EXPIRED_PRODUCT` (or reuse `gradedLotSaleGate`).
+- **Regression scenarios:** positive - a fresh graded lot still processes; negative - a spoiled graded lot is refused non-destructively.
 
-## Enhancement pass summary
+## PH-04 - Medium - The flower grading bench preserves the source grade instead of sorting it
 
-- PH-A: **Confirmed** (High). Gate still only on `sell_direct`/`community`; fix assessment adds elevator/logistics scope.
-- PH-B: **Corrected** (Medium -> Low). Constants are already distinct and documented; only the status readout gap remains.
-- PH-C: **Confirmed** (Medium). Premium still credited to `other_income` at processing.
-- PH-D: **Invalidated**. Status now reports graded-lot age, shelf life, spoiled and enabling tool (`crop-animal-expansion.ts:168-193`).
-- PH-E: **Confirmed** (Low). Five kinds share the 8-line cap.
-- NEW-01: **New** (Medium). Labour unit ÷60, shared with the freezing-line report.
-- Original 5 findings: 3 confirmed, 1 corrected, 1 invalidated. Enhanced counts (active): Critical 0 - High 1 - Medium 2 - Low 2 (5 findings; PH-D retained in the document as invalidated).
-- Evidence classes: source-verified for every disposition. No runtime probe; economic result stays not verifiable.
+- **Where:** `postharvest.ts#processHarvestLot` (`:583-587`), `POSTHARVEST_LINES.flower_grading` (`:91-101`).
+- **What:** for flower lots the output grade is `lot.grade ?? snapshot.grade ?? 'florist_c'`; the line's own `grade: 'florist_a'` is never applied and no a/b/c sorting happens at the bench. Grading occurs at harvest (`flower-quality.ts#flowerHarvestGrade`, `:56-79`).
+- **Impact:** a "grading bench" does not grade; bunches keep whatever grade they arrived with, and a cull can be run through the line (and pay a premium) only to remain unsaleable at premium outlets.
+- **Fix:** refuse a cull at intake (`CULL_LOT`), and either rename the line to a packing bench or implement a persisted stem-quality sort at the bench.
+- **Regression scenarios:** positive - a mixed florist_b bunch lot is sorted to its persisted grade; negative - a cull lot is refused at intake rather than consuming labour.
+
+## PH-05 - Medium - The value premium does not cover labour at catalog produce prices
+
+- **Where:** `POSTHARVEST_LINES` premium/labour bands (`postharvest.ts:45-102`), labour charge (`:527-531`).
+- **What:** the premium is a percentage of lot value while labour is a fixed per-kg charge. Break-even input values are 143.2c/kg (wash_pack), 92.6 (hydro), 106.1 (forced air), 61.6 (grader). Potato is 26.455c/kg, pumpkin 8.818c/kg, sugar beet 4.8c/kg.
+- **Impact:** every line loses money on the catalog's bulk produce at the named labour rate; only high-value crops clear it.
+- **Fix:** calibrate the premium bands (or the labour minutes) against the catalog crop values, or publish the minimum viable lot value in the tool description.
+- **Regression scenarios:** positive - a high-value crop lot yields a positive net premium; negative - a 26c/kg potato lot reports the negative net in the result rather than hiding it.
+
+## PH-06 - Medium - Line condition is dead state
+
+- **Where:** `postharvest.ts#PostharvestLineState.conditionPct` (`:133`), written 100 at build (`:378`), read at `:442`, never updated.
+- **What:** no wear, breakdown or maintenance path changes the line's condition, so the serviceability check never fires and resale value is static.
+- **Impact:** maintenance has no consequence; the state field is cosmetic.
+- **Fix:** wear on processed kg (like `applyMachineWear`), a repair path, and condition-driven capacity/resale.
+- **Regression scenarios:** positive - processing degrades condition and lowers capacity; negative - a repaired line returns to full capacity.
+
+## PH-07 - Low - No idempotency key on `process_harvest_lot`
+
+- **Where:** `postharvest.ts:483-520`, `:565-578`.
+- **What:** a retried call on a partially consumed raw lot grades more of it into a second `-GRADED` lot; nothing keys the call.
+- **Impact:** bounded double-spend of labour and capacity on retry.
+- **Fix:** optional `clientBatchId` echoed in the graded id or a once-keyed premium posting.
+- **Regression scenarios:** positive - same client id twice yields one graded lot; negative - distinct ids yield two.
+
+## PH-08 - Low - Prompt/symbol drift for this seam
+
+- **Where:** prompt stages 2-5 versus `crop-animal-expansion.ts:70-134`, `postharvest.ts:355-663`.
+- **What:** the prompt names `buildProcessingLine`, `processValueAddedBatch`, `VAL-LOT`/`VAL-BATCH`, integer kilograms and `finishedGoodPriceCentsPerKg`, but the post-harvest seam uses `buildPostharvestLine`, `processHarvestLot`, `-GRADED` ids, preserved product/unit and `gradedLotPriceCentsPerKg`.
+- **Impact:** documentation drift only; the implemented seam is complete.
+- **Fix:** update the prompt/spec text to the post-harvest vocabulary.
+
+## PH-09 - Low - Two day-key formats across sibling seams
+
+- **Where:** `postharvest.ts:437` uses `${yearIndex}:${day}`; `value-added-processing.ts:783` uses `${yearIndex}-${day}`.
+- **What:** the capacity ledgers of the two processing seams use different key formats.
+- **Impact:** cosmetic/internal; both parse correctly in their own module, but a shared reader would misparse.
+- **Fix:** one shared day-key helper.
+
+## PH-10 - Low - `sell_direct` schema admits `product_id`, handler reads `crop`/`cropId`
+
+- **Where:** `market-channels.ts:474-476`; `input-schema-fallbacks.ts:1216-1275`.
+- **What:** `product_id` is silently ignored.
+- **Impact:** ignored-argument policy violation.
+- **Fix:** resolve `product`/`productId` as a `crop` alias, or narrow the schema.
+
+## PH-11 - Medium - `sell_structure` can decapitalise an owned line while leaving the line record
+
+- **Where:** `src/farmbench/tools/registry/structures.ts#structuresToolEntries` `sell_structure` (`structures.ts:176-215`), `#structureInUse` (`:56-130`); line structure at `postharvest.ts:411-424`.
+- **What:** the post-harvest line's structure is sellable; the sale removes NAV and pays cash, but `extendedSystems.postharvest.lines` persists, so processing continues at full capacity with no capital and a rebuild is refused `ALREADY_INSTALLED`.
+- **Impact:** state inconsistency and an economic exploit.
+- **Fix:** have `structureInUse` refuse structures that back a post-harvest or value-added line (or remove the line atomically on sale).
+- **Regression scenarios:** positive - an unrelated barn still sells; negative - a live wash/pack structure is refused and posts nothing.
+
+## Severity summary
+
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 0 | - |
+| High | 3 | PH-01, PH-02, PH-03 |
+| Medium | 4 | PH-04, PH-05, PH-06, PH-11 |
+| Low | 4 | PH-07, PH-08, PH-09, PH-10 |

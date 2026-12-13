@@ -1,46 +1,33 @@
-# Stage 4 — Dust-fire loss
+# Stage 4 - Dust-fire loss: does a fire truly destroy or smoke-damage grain?
 
-Do `BIN_DUST_FIRE_LOSS_THRESHOLD` / `BIN_DUST_FIRE_LOSS_SHARE` actually destroy or smoke-damage grain?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | threshold and share are read by the entry path |
-| Reachable | Yes | `bin_entry` / `manage_storage` on an allowed high-risk lot |
-| Executed | Yes | `recordBinEntry` applies the consequence (`src/farmbench/engine/bin-entry.ts:344-393`) |
-| Effective | Yes | 10% value loss, 2% quantity loss, grade `smoke_damaged`, ledger entry |
-| Observable | Yes | `BIN_DUST_FIRE_LOSS` notice (`bin-entry.ts:378-391`) |
-| Settled/durable | Yes | `losses` debit / `inventory` credit (`:356-364`); inventory updated (`:365-377`) |
-| Repeatable/economical | Yes | each qualifying entry |
-
-## Trace
-
-- Constants: `BIN_DUST_FIRE_LOSS_THRESHOLD = 60`, `BIN_DUST_FIRE_LOSS_SHARE = 0.1`
-  (`bin-entry.ts:141-146`); private quantity share 0.02 (`:148`).
-- Consequence fires only when the entry is allowed and risk > threshold (`:344-347`).
-- Seeded Night path: `applyStorageExplosion` draws on the `events` stream and destroys a bounded share
-  of every resident lot when dust load is at refusal (`src/farmbench/engine/infrastructure-assets.ts:2177-2260`),
-  invoked from the Night infrastructure pass (`:3277-3287`), plus `applyStorageCombustionNight`
-  (`:3288-3291`).
-
-## What works
-
-A dust/fire event is not advisory: it posts a real ledger loss, cuts lot quantity, overwrites grade and
-emits a notice. There is also a seeded Night explosion path.
+- `recordBinEntry` applies a real consequence only to an **allowed** entry whose risk exceeds
+  `BIN_DUST_FIRE_LOSS_THRESHOLD` (60): it destroys
+  `BIN_DUST_FIRE_QUANTITY_LOSS_SHARE` (2%) of bushels, takes
+  `BIN_DUST_FIRE_LOSS_SHARE` (10%) of lot value plus the destroyed bushels' book value, posts a
+  balanced `losses`/`inventory` ledger entry, and sets the grade to `smoke_damaged`
+  (`src/farmbench/engine/bin-entry.ts#recordBinEntry`).
+- The entry record keeps the risk index and reasons (bounded history), and a `BIN_DUST_FIRE_LOSS`
+  notice is emitted.
+- Drying and aeration lower moisture and clear the wet clock, which lowers the score
+  (`src/farmbench/engine/drying.ts` aeration settlement).
 
 ## What is broken or missing
 
-The 2% quantity loss reduces `lot.quantity` but the ledger only records the 10% `valueCents` loss
-(`bin-entry.ts:350-364`), so the unit value of the remaining grain rises and the inventory account is
-not credited for the destroyed bushels. See F-51-L1.
+- **No spontaneous dust fire.** The loss is only reachable through an agent calling `bin_entry` or
+  `enter_bin` on a high-risk lot. There is no seeded Night heating -> fire event: the
+  `SILO_HEATING_EVENT_PROPOSAL` in `src/farmbench/engine/storage-logistics.ts` is a proposal
+  constant, not a registered event, and the existing silo-heating notice applies a shrink loss
+  but never smoke-damages or fires. A hot bin left alone never burns.
+- **No cooldown.** Each allowed high-risk entry re-applies the same 10% + 2% loss; repeated entries
+  can consume a lot with no once-per-event guard.
+- The loss is only applied when the entry is *allowed*; a denied entry has no dust-fire loss
+  (correct, since no one entered) but the risk stays.
 
-## Fix
+## How to fix
 
-Value the destroyed quantity at the lot's unit price and include it in `lossCents` (or post a separate
-inventory write-down) so the ledger reconciliation matches the physical reduction.
-
-## Source symbols
-
-`src/farmbench/engine/bin-entry.ts#recordBinEntry`,
-`src/farmbench/engine/infrastructure-assets.ts#applyStorageExplosion`. Evidence class: source-verified.
+1. Implement the proposed `silo_heating` event (or a dust-fire event) so risk can convert to loss
+   at Night without an agent choice.
+2. Add a per-lot/per-day once-key or a risk reset after a fire event so one event is charged once.
+3. Publish the post-event lot state in the notice (bushels lost, value lost, grade).

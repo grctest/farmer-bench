@@ -1,33 +1,27 @@
-# Stage 7: Profit and repeatability
+# Stage 7 - Profit and repeatability
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
-
-Goal: reconcile rent, inputs, labour, crop sales, liabilities and tenant NAV through day 365, and repeat a lease cycle without owned land.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
-| --- | --- | --- | --- | --- |
-| Settled | detailed NAV | `computeDetailedNav` (`scoring.ts:1647`) | source-verified | pass |
-| Settled | NAV across states | `assessNavAcrossStates` (`state/nav.ts:48`) | source-verified | pass |
-| Effective | owned land only valued | `landMarketValueCents` (`scoring.ts:1223-1233`) | source-verified | pass |
-| Effective | remaining fixed/grazing rent | `contractedLeaseRentCents` (`scoring.ts:1240-1263`) | source-verified | **defect T-01** |
-| Repeatable | renewal / second cycle | `renewLeasesOnNoticeDay` (`lease-engine.ts:1392`) | source-verified | pass |
-| Invariants | state invariants | `assertStateInvariants` (`invariants.ts`) | source-verified | pass |
+| Gate | Result | Check | Detail | Source symbol | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| Reconciliation | Pass | rent, inputs, labour, crop sales and liabilities settle through one ledger with once keys | rent (`obligations-night.ts:353-461`), sales (`market-sale-paths.ts#settledLotPriceCents`), inputs (`postLedgerEntry`) | - | source-verified |
+| Tenant NAV | Pass | only owned land is valued; leased possession is not an asset, while remaining fixed rent is a liability line | `scoring.ts:1524-1534,1541-1565` | - | source-verified |
+| NAV double count | Pass | the uncovered rent obligation lives in accounts payable and `contractedLeaseRentCents` treats past-due installments as paid, so the same rent is not counted twice | `scoring.ts:1541-1565`; `obligations-night.ts:294-350` | - | source-verified |
+| Renewal cycle | Pass (mechanically) | day-185 renewal rolls the term; a timely notice terminates; renegotiation updates rent | `lease-engine.ts:1586-1710,1940-2020` | - | source-verified |
+| Second lease cycle | Partial | a new lease can be created after the first, but terminated leases keep their fields (T-02), so "possession" is never cleanly released |
+| Guard paths | Partial | most refusals are specific and non-destructive; the missing settlement tool (T-03) leaves an advisory with no recovery |
+| Terminal run | Not verified | no fixed-seed 365-day run |
+| Profitability | Not established | no run; T-01/T-02 would overstate tenant profit |
 
-## Per-stage trace
+## Assessment
 
-- **Tool/schema:** `get_nav_breakdown` (`observability.ts:1409`) exposes the detailed NAV.
-- **Registration/availability:** read-only.
-- **Handler:** `computeDetailedNav` aggregates assets and liabilities.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** NAV is recomputed from persisted state each read.
-- **Persisted state/invariants:** terminal NAV is compared across states by `assessNavAcrossStates` (`state/nav.ts:48`).
-- **Observation/alert:** profit levers are exposed by `get_profit_levers` (`profit-levers.ts:21`).
-- **Ledger/NAV:** leased land is not valued as owned (`scoring.ts:1225`); remaining fixed/grazing rent is a liability (`scoring.ts:1302`); pending flex/crop-share rent is omitted (T-01).
-- **Source symbol:** `computeDetailedNav` (`scoring.ts:1647`).
-- **Evidence class:** source-verified; economic outcome **not established** (no fixed-seed run).
+Technically **Partially functional**: production on leased acres, share
+settlement, notice/renewal and acreage compliance are solid; rent timing and
+lease exit are not.
 
-## Result
-
-The tenant NAV identity is structurally sound for owned assets and fixed rent, but understates liabilities for flex/crop-share leases (T-01). Economic viability for this persona is not established by source alone.
+Economically **not established**. The source shows two ways a tenant can
+under-pay rent (T-01) or keep possession after termination (T-02), so any
+future profitability result must be read with those defects in mind.

@@ -1,37 +1,32 @@
-# Stage 5 — Neighbour exposure
+# Stage 5 - Neighbour exposure
 
-Does downwind distance and direction drive a neighbour exposure and complaint
-risk signal?
+Question: does downwind distance and direction drive a neighbour exposure and complaint risk signal?
+
+## Path (`community.ts#driftComplaintRisk`)
+
+For each neighbour passing `neighbourIsDriftExposed`:
+
+- sensitivity: water body 1, sensitive crop or beekeeper 0.9, farm 0.7, town 0.5;
+- proximity: `1 / (1 + distanceKm^2)`;
+- alignment: `max(0, cos(bearing - downwind))` where `downwind = (windDirectionDeg + 180) % 360`, or 0.5 when direction is unknown;
+- wind factor: `min(1.5, windMs / 5)`;
+- contribution: `0.6 * sensitivity * proximity * (0.4 + 0.6*windFactor) * alignment`.
+
+Total is capped at 0.9 and rounded to three decimals.
 
 ## What works
 
-- `driftComplaintRisk` (`community.ts:743-781`) is continuous:
-  `windFactor = clamp(windMs/5, 0, 1.5)`, `proximity = 1/(1 + distanceKm^2)`,
-  `alignment = max(0, cos(delta))` between the neighbour bearing and the
-  downwind direction, summed over drift-exposed neighbours and capped at 0.9.
-  Distance and direction both matter, so it is not a binary gate.
-- `neighbourIsDriftExposed` filters to sensitive recipients (water body,
-  beekeeper, sensitive crop, town), so exposure is recipient-aware.
-- `complaintLikely` (`application-constraints.ts:472`) is an independent binary
-  check: toward-sensitive, wind ≥ 5 mph, and distance < 2× buffer.
+- Continuous in wind speed, direction and distance - not a binary gate.
+- Only drift-exposed neighbours count: food bank and co-op are excluded, farms only when the sprayed crop matches, towns and water bodies included.
+- Distance uses a smooth `1/(1+d^2)` falloff.
+- The result feeds both the booking decision and the complaint settlement probability.
 
-## What is broken or missing for an AI agent
+## Problems
 
-- **Geometry is farm-level, not source-field-level.** The risk uses the
-  neighbour's bearing from the farm origin (`NEIGHBOUR_BEARING_DEG`), not the
-  bearing from the sprayed field. `applySprayDriftComplaints` builds a
-  field-source target for deposition (`crop-interventions.ts:380-386`) but then
-  calls `driftComplaintRisk` without that geometry, so the probability and the
-  risk use different geometry.
-- **`complaintLikely` and `driftComplaintRisk` disagree by construction**:
-  one is binary on 5 mph + 2×buffer, the other continuous with a 0.25/0.35
-  tolerance. The agent gets two different "will there be a complaint" answers.
-- **Unknown direction overstates risk** (alignment forced to 1).
-- **The risk is capped at 0.9**, so even a direct downwind hit at close range never reports certainty.
+- **WD-01 - wind convention.** The `+180` here means the risk peaks opposite to `driftDepositionFactor`, which compares the bearing directly with the documented "toward" direction. `windTowardSensitiveFromBearing` shares the `+180`.
+- **Nonzero calm baseline.** At `windMs = 0` the wind factor is 0 but the `(0.4 + 0.6*windFactor)` base keeps a 0.4 share, so a calm day still carries exposure risk (and deposition, same 0.4 base). This may be deliberate (inversion conditions are risky), but it is undisclosed and means wind speed is not the sole driver.
+- **Distance is in km from a coarse neighbour record** while geometry elsewhere uses metres; the readout exposes km under a metres name (WD-05).
 
-## Fix
+## Stage verdict
 
-1. Compute per (sprayed field, neighbour) bearing and distance and use it for
-   both deposition and risk.
-2. Retire `complaintLikely` or make it a thin wrapper over the continuous risk.
-3. Flag unknown direction; reconsider the 0.9 cap.
+Continuous and directional: yes. Direction correct and consistent: no.

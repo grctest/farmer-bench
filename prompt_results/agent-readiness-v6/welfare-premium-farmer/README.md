@@ -1,57 +1,30 @@
-# Welfare-premium farmer - agentic readiness audit
+# Welfare-premium farmer (welfare-certified seller) - agent-readiness v6 re-audit
 
-Persona: a welfare-certified seller whose edge is the premium - meeting welfare standards, humane
-stocking, gentle transport and documented husbandry so every sale earns the top band - played for a
-full 365-day season through the public tool surface.
+Persona: an agent whose edge is the premium - meeting welfare standards, stocking humanely, transporting gently and documenting husbandry so every sale earns the top band.
 
-## Overall verdict
+Fixed setup for every claim: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (`buildStartingState`), horizon 365 days. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified**, **committed-artifact** or **historical**, as labeled.
 
-**Partially functional -> Partially functional (unchanged).**
+## Overall verdict: Partially functional
 
-- **Technical result:** the welfare tech tree is exposed and effective as a *price signal*.
-  `herdWelfare` derives a score from persisted space, housing, health, bedding, SCC, care and
-  procedure signals; `welfarePremiumMultiplier` prices every major outlet; `transportWelfare` drives
-  shrink, mortality and a processor welfare floor; care ledgers, housing capacity and dystocia Night
-  paths are live. The minimum standard is not, however, a sale gate at the primary live-head and
-  product outlets - only the price multiplier applies there.
-- **Economic result:** **not verifiable** from source. The premium is capped at +8% and the
-  below-standard penalty bottoms at -10%, so the economic edge is narrow relative to care/housing
-  cost; a profitable welfare season was not probed (no dispatcher probe authorized).
+- **Technical support: Partially functional.** The welfare loop is live: `get_welfare_report` derives per-herd and farm scores from persisted state, the same score drives the price multiplier, housing kinds feed the score, care ledgers and neglect flow into it, stocking density has real condition/mortality penalties in the Night tick, transport welfare prices shrink and mortality on sale, the processor applies a hard welfare floor, and the sale gate is shared. Material defects remain: a herd below the buyer minimum still sells at 0.9-1.0 on non-processor outlets, the auction does not record a transport welfare violation that the other outlets do, and caller-declared transport condition/hours price the sale with no distance-derived authority.
+- **Economic result: Not established.** No 365-day run was executed; the premium ceiling is 8% (`WELFARE_MAX_PREMIUM`) while the cost of welfare inputs (housing, bedding, care, pasture) is not measured against it here.
 
-## Fixed evidence setup
+## Index
 
-- Seed: 42 (not re-probed)
-- Ruleset: current ruleset in the workspace
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (source-only; no `bun test`, check chain, provider, or dispatcher).
+| Document | Scope |
+| --- | --- |
+| [01-orientation.md](./01-orientation.md) | Stage 1: welfare orientation reads |
+| [02-care-ledgers.md](./02-care-ledgers.md) | Stage 2: care tasks, standing duties, neglect |
+| [03-housing-stocking.md](./03-housing-stocking.md) | Stage 3: housing, pasture and stocking |
+| [04-husbandry.md](./04-husbandry.md) | Stage 4: calving, procedures, shearing |
+| [05-transport.md](./05-transport.md) | Stage 5: transport welfare across outlets |
+| [06-premium-settlement.md](./06-premium-settlement.md) | Stage 6: multipliers, floors and settlement |
+| [07-profit.md](./07-profit.md) | Stage 7: profit and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](./verification.md) | Source map, evidence classes, limitations |
 
-## Stage documents
+Finding counts (this re-audit): **Critical 0, High 0, Medium 4, Low 2**.
 
-| # | Stage | Document | Result |
-|---|-------|----------|--------|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 | Care ledgers | [stage-2-care-ledgers.md](stage-2-care-ledgers.md) | Functional |
-| 3 | Housing and stocking | [stage-3-housing-stocking.md](stage-3-housing-stocking.md) | Functional |
-| 4 | Husbandry | [stage-4-husbandry.md](stage-4-husbandry.md) | Functional |
-| 5 | Transport | [stage-5-transport.md](stage-5-transport.md) | Functional |
-| 6 | Premium settlement | [stage-6-premium-settlement.md](stage-6-premium-settlement.md) | Partially functional |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (source) |
+## Prior-audit state
 
-## Findings summary
-
-Ranked detail in [findings-and-fixes.md](findings-and-fixes.md).
-
-| Severity | Count |
-|----------|-------|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 -> 3 |
-| Low | 2 |
-
-## Enhancement pass
-
-All four original findings re-verified against current source: 3 confirmed, 1 corrected
-(WP-50-D: the farm flag is an all-herds minimum, not a head-weighted average), 0 invalidated,
-1 new (NEW-01 Medium: welfare space score ignores assigned housing capacity). Verdict
-unchanged; runtime not re-probed.
+WP-03 (a local `PROCESSOR_WELFARE_MINIMUM` duplicating the canonical floor) is **resolved**: `DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD` (`livestock-processing.ts:481`, imported from `livestock-welfare.ts`/`livestock-constants.ts`). WP-01 (care feed inventory-backed) is confirmed in current source: `husbandry_task` feed requires a real kg ration lot (`animal-care.ts:544-580`).

@@ -1,19 +1,21 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
 
-**Verdict: Pass (source-verified).**
+Real callers reach later implements/harvesters, adjacent fields, stored lots,
+buyers/field value, neighbours and shared capacity.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Stony/weedy field worked by shared equipment |
-| Handler | Harvest dockage (`crop-completion-harvest.ts:692`), resistance carrier (`crop-operations.ts:234`), compaction (`soil-grading.ts:97`) |
-| Engine mutation | lot quality/value; receiving-field resistance; compaction scalar |
-| Scheduler / Night caller | harvest completion; weed completion |
-| Persisted state | stored lot grade, per-field resistance, compaction |
-| Observation | scouting resistance pressure (`scoutingVisibleResistance`, `application-constraints.ts:1896`) |
-| Recovery action | clean implement, treatment |
-| Buyer / disposal gate | commodity market/harvest |
-| Ledger / NAV | lot value, repair |
-| Exact source symbol | `crossFieldResistanceUplift`, `stoneBruiseDockagePct` |
-| Evidence class | source-verified |
+## Verified propagation (source-verified)
 
-Spread reaches later implements/harvesters (stone damage), adjacent fields sharing uncleaned steel (resistance), stored lots (dockage) and field value (compaction/rotation pressure). Species-level seedbank spread is limited by F13-2.
+- **Later implements/harvesters:** stone load feeds harvest stone dockage and stone-strike repair/condition loss; compaction feeds yield factor.
+- **Adjacent fields via shared equipment:** resistance carries through an uncleaned shared machine (`crossFieldResistanceUplift`, `weedResistanceForOrder`), not adjacency alone.
+- **Stored lots:** harvest lot grade/moisture persists into storage and sale.
+- **Buyers/field value:** land NAV reads soil quality and field state; crop sale reads lot grade.
+- **Neighbours:** drift/weed complaints through community standing.
+- **Shared capacity:** orders consume crew/tractor slots; a broken implement pauses them.
+
+## Gap
+
+Zoned passes do not accrue resistance or injury, so the shared-machine spread is understated on zoned fields (F2).
+
+## Verdict
+
+Propagation is real; zoned path is incomplete.

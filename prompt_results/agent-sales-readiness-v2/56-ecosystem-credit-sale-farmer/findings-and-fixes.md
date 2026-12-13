@@ -1,103 +1,51 @@
-# Findings and fixes - 56 ecosystem-credit-sale farmer
+# Findings and fixes - ecosystem-credit-sale farmer (prompt 56)
 
-Ranked Critical / High / Medium / Low. No Critical findings.
+Severity: high = value flow unreachable/wrong; medium = reachable but wrong or lossy; low = polish/consistency. Source-only run; runtime not re-probed.
 
-Enhancement pass (source re-verification only, no runtime probe): every finding below was re-derived from current source. Dispositions are listed in the summary at the end.
+Counts: **1 high, 2 medium, 3 low, 1 informational.**
 
-Fix assessment: F56-1's fix is valid (one persisted-quote authority for every path); F56-2 to F56-5 are valid as written; NEW-01's fix is valid and reuses the existing `ecosystemYearsHeld` helper.
+## High
+
+### F1 - Clawback is advisory only: no cash debit, no standing change, no tool
+
+- Evidence: `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback` (`:785`) and `#cancelEcosystemEnrollmentRecord` (`:602`) are pure; the only consumer is `#ecosystemPendingClawbackCents` (`:844`) in `get_ecosystem_markets` (`tools/registry/advanced-systems.ts:307`). `advanced-systems.ts` registers only `enroll_ecosystem_market`, `verify_ecosystem_credits`, `settle_ecosystem_credits`, `get_ecosystem_markets`; no `buyerStanding`/counterparty call exists in `ecosystem-markets.ts`.
+- Impact: a permanence breach or reversal never recovers paid credits and never affects standing; the preview advertises a liability that cannot be settled.
+- Fix: register `cancel_ecosystem_enrollment` calling `cancelEcosystemEnrollmentRecord`, post `other_income` debit / `cash` credit for `clawbackCents` (or an `accounts_payable` leg when cash is short), stamp a once key (`ecosystem-clawback:<record>:<year>`), and record a reputation/standing hit through the existing standing authority if a buyer is intended.
 
 ## Medium
 
-### F56-1 (Medium, corrected: incomplete scope) - Two automatic settlement paths use different valuation authorities
+### F2 - A settled record can never settle again after later-year re-verification
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Evidence:** path A settles from `settlementQuoteCents` (`engine/ecosystem-markets.ts:690-707`); path B recomputes `ecosystemCreditPaymentCents` from the programme (`engine/financial-lifecycle.ts:253-278`). Both are Night-driven (`compliance.ts:321`; `financial-lifecycle.ts:242-325`).
-- **Why it matters:** the same record can be worth different amounts depending on which sweep reaches it first. Dedupe by note prevents double payment but not inconsistent payment.
-- **Exact fix:** make one authority (persisted quote) used by all settlement paths, or delete path B's settlement leg and let it only expire.
-- **Positive regression:** run both sweeps in either order on one record and assert the posted amount equals the recorded quote once.
-- **Negative regression:** a settled record is never paid again by the other sweep.
-- Correction: the split is not only between two automatic paths. The **manual** `settle_ecosystem_credits` tool also recomputes `ecosystemCreditPaymentCents(program, creditsIssued)` (`src/farmbench/tools/registry/advanced-systems.ts:1821-1824`), so there are three settlement paths and two authorities: persisted quote (path A) versus recomputed programme price (path B and manual). The dedupe claim is confirmed: path A checks `ecosystemCreditsSettled` (`engine/ecosystem-markets.ts:359-365, 683-687`), path B and the manual tool check `note === 'credits settled'` (`engine/financial-lifecycle.ts:249-252`; `advanced-systems.ts:1807-1809`).
+- Evidence: `settle_ecosystem_credits` (`advanced-systems.ts:2160`) and both auto paths check `note === 'credits settled'`; `verifyEcosystemCredits`/`verifyEcosystemCreditsForYear` spread the record and preserve `note` while overwriting `creditsIssued` (`ecosystem-markets.ts:369-406`, `:484-493`). `ecosystemCreditsSettled` (`:360`) also hides the record from NAV.
+- Impact: on a multi-year contract, year-2 credits can be verified but never paid and never scored.
+- Fix: make settlement stamps per-verification (use `settledYearIndex`/`settledDay` compared to `lastVerificationYearIndex`, or clear `note` when new credits are issued) instead of a permanent note.
 
-### F56-2 - Sales observation hides payment terms and evidence
+### F4 - `get_ecosystem_markets` NAV double-counts settled credits
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Evidence:** `engine/observe-views.ts:1287-1288` sets `settlementQuoteCents: 0` and `evidenceLogged: 0` for every record, although the record carries real `settlementQuoteCents` and evidence.
-- **Why it matters:** the agent cannot compare the credit quote or see whether evidence is logged before deciding to sell, verify or wait.
-- **Exact fix:** publish `record.settlementQuoteCents ?? 0` and a real evidence count (e.g. logged operations linked to the field).
-- **Positive regression:** a verified record shows its actual quote in the slice.
-- **Negative regression:** an unverified record shows 0 quote and is not marketed as sellable.
-- Re-verified: `src/farmbench/engine/observe-views.ts:1280-1298` still hardcodes both fields to 0 and advertises `enablingTool: 'settle_ecosystem_credits'` for every record, including unverified ones.
+- Evidence: `advanced-systems.ts:303` calls `ecosystemNavCents(record, program)` for every verified record, while scoring uses `ecosystemCreditsNavCents` (`ecosystem-markets.ts:582`) which filters `!ecosystemCreditsSettled`.
+- Impact: after a manual or auto sale, the read tool still reports the credit NAV next to the cash, overstating total assets; the observation/scoring disagree with the tool.
+- Fix: export `ecosystemCreditsSettled` and filter settled records in the read tool (or call `ecosystemCreditsNavCents` per record).
 
 ## Low
 
-### F56-3 - Prompt premise "no scored NAV bucket" is stale
+### F3 - Observation hardcodes payment and evidence fields to zero
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Evidence:** `ecosystemCreditsNavCents` is folded into scoring with a 0.5 haircut bucket (`engine/scoring.ts:151-172, 814-815, 843, 1135`).
-- **Why it matters:** an audit premised on invisibility would wrongly report a dead end.
-- **Exact fix:** update the prompt/design assumption; no source change.
-- **Positive regression:** a verified unsettled credit changes NAV.
-- **Negative regression:** a settled credit does not.
-- Re-verified: `defaultEcosystemCreditsCents` (`src/farmbench/engine/scoring.ts:151-172`) reads `ecosystemCreditsNavCents` and the `ecosystemCredits`/`ecosystemCreditsNavCents` haircut entries are 0.5 (`:814-815`).
+- Evidence: `observe-views.ts:1365-1366` sets `settlementQuoteCents: 0` and `evidenceLogged: 0` although the record carries `settlementQuoteCents` and verification/evidence state.
+- Impact: an agent cannot see the sale term or evidence status before selling.
+- Fix: project `record.settlementQuoteCents ?? 0`, and an evidence status from `lastVerificationYearIndex`/`rejectionReason`.
 
-### F56-4 - `verifyEcosystemCredits` is not the live tool path
+### F5 - Manual settlement does not stamp typed settlement fields
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Evidence:** the live tool calls `verifyEcosystemCreditsFromState` (`tools/registry/advanced-systems.ts:1751`); the bare `verifyEcosystemCredits` is called only by the scripted runner (`runner/scripted.ts:1075`) and internally by `verifyEcosystemCreditsForYear` (`engine/ecosystem-markets.ts:469`).
-- **Why it matters:** the prompt names a helper that is not the dispatcher entry point; a naive trace could miss the real authority chain.
-- **Exact fix:** document the chain FromState -> ForYear -> verify in `lat.md`.
-- **Positive regression:** n/a (documentation only).
-- **Negative regression:** n/a.
-- Re-verified: `src/farmbench/tools/registry/advanced-systems.ts:1751` and `src/farmbench/runner/scripted.ts:1075`.
+- Evidence: `settle_ecosystem_credits` stores only `note: 'credits settled'` (`advanced-systems.ts:2203`); `lat.md/marketing-channels.md:69` says settlement stamps typed year/day fields alongside the note.
+- Impact: readouts that key on `settledYearIndex`/`settledDay` cannot date a manual sale; dedupe still works via the note.
+- Fix: stamp `settledYearIndex`/`settledDay` in the manual tool, matching the auto path.
 
-### F56-5 - Manual settlement stamps only the note, not the settled year/day
+### F6 - Two auto-settlement paths with different price bases
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Evidence:** manual settle sets `note: 'credits settled'` (`tools/registry/advanced-systems.ts:1845`) while auto path A also sets `settledYearIndex`/`settledDay` (`engine/ecosystem-markets.ts:722-727`).
-- **Why it matters:** dedupe relies on a string note for the manual path; two records with the same note convention but different settlement provenance are harder to audit.
-- **Exact fix:** set the settled year/day stamps in the manual tool too.
-- **Positive regression:** manual settle writes both stamps.
-- **Negative regression:** a retry still returns `ALREADY_SETTLED`.
-- Re-verified: `src/farmbench/tools/registry/advanced-systems.ts:1845` still writes only the note; `ecosystemCreditsSettled` accepts either the stamps or the note (`src/farmbench/engine/ecosystem-markets.ts:359-365`).
+- Evidence: `expireEcosystemRecordsForState` pays `settlementQuoteCents` (`ecosystem-markets.ts:691-696`); `advanceFinancialLifecycles` recomputes from the catalog (`financial-lifecycle.ts:257`). Both run nightly (`compliance.ts:319`; `finance/lifecycle-night.ts:39`).
+- Impact: no double pay (note dedupe), but if a verified record lacks a quote the compliance sweep can mark it expired unpaid and the lifecycle sweep then skips it.
+- Fix: use one settlement authority (the quote or the catalog price) in both sweeps, and only expire after a successful payment or an explicit zero-payment decision.
 
-## New findings (enhancement pass)
+## Informational
 
-### NEW-01 (Medium) - Cancellation charges a different clawback than the published pending-clawback projection
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Evidence:** `cancel_ecosystem_enrollment` computes `yearsHeld = max(0, clock.yearIndex - record.startedYearIndex)` (`src/farmbench/tools/registry/programs.ts:1208-1211`), ignoring the day of year. The projection the agent can read, `ecosystemPendingClawbackCents` (published as `pendingClawbackCents` by `get_ecosystem_markets`, `src/farmbench/tools/registry/advanced-systems.ts:273-277`), uses `ecosystemYearsHeld`, which subtracts one year when `clock.day < record.startedDay` (`src/farmbench/engine/ecosystem-markets.ts:825-847`). A permanence breach pays `paid * 2` (`:793-805`).
-- **Why it matters:** between day 1 and the contract anniversary day, the projection can report a 2x clawback while the cancel tool sees one more whole year and charges nothing (or a different reversal). The agent's decision to cancel or hold is made on a number that is not the number it will be charged.
-- **Exact fix:** export and use `ecosystemYearsHeld` in the cancel tool (or have the tool call `ecosystemPermanenceClawback` directly) so projection and charge share one year-count authority.
-- **Positive regression:** cancel on the day before the anniversary; the clawbackCents returned equals `ecosystemPendingClawbackCents` computed immediately before.
-- **Negative regression:** cancel after the anniversary still charges once and the record is not cancelled twice; a non-breaching cancel with `reversalPct: 0` charges zero.
-
-## Enhancement pass summary
-
-| ID | Disposition | Note |
-| --- | --- | --- |
-| F56-1 | Corrected | Medium; three settlement paths, two authorities (quote vs recomputed), not only the two auto paths |
-| F56-2 | Confirmed | Medium; observation slice still hardcodes quote/evidence to 0 |
-| F56-3 | Confirmed | Low; scored NAV bucket exists |
-| F56-4 | Confirmed | Low; live chain is FromState -> ForYear -> verify |
-| F56-5 | Confirmed | Low; manual settle stamps only the note |
-| NEW-01 | New | Medium; cancel-tool yearsHeld disagrees with the pending-clawback projection at the anniversary boundary |
-
-Counts: confirmed 4 / corrected 1 / invalidated 0 / new 1. No finding was invalidated; none was runtime-probed (runtime not re-probed).
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-ECO-CLAWBACK` - Eco clawback caps at cash, accrues payable, day-adjusted years-held. Source: `engine/ecosystem-markets.ts; tools/registry/programs.ts; engine/land-enterprises.ts`. Test: `tests/unit/engine/enh-eco-clawback.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- **F7 - No buyer standing exists for ecosystem credits.** The sale has no counterparty, so the prompt's "reduce buyer standing" cannot happen; if buyer standing is desired, a named buyer/registry entity must be added to the record and settled through the standing authority.

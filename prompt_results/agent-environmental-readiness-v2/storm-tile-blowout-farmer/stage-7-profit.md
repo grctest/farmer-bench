@@ -1,43 +1,37 @@
-# Stage 7 — Profit
+# Stage 7 - Profit: is a fixed-seed 365-day year made consequential by drainage repairs?
 
-Does a fixed-seed 365-day year make drainage repairs consequential, or is blowout advisory-only?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | repair cost in tool data (`infrastructure.ts:1050`) |
-| Reachable | Yes | `repair_tile` |
-| Executed | Yes | ledger posted on repair (`infrastructure.ts:990-1001`) |
-| Effective | Partial | repair cost real; waterway damage irreversible |
-| Observable | Yes | `repairCostCents`, `restoredDrainageMmPerDay` |
-| Settled/durable | Yes | ledger + cash updated |
-| Repeatable/economical | Partial | cost per blowout vs ongoing sediment loss |
-
-## Trace
-
-Repair cost is `acres * installCostCentsPerAcre * 0.08` (`tile-drainage.ts:559-568`). With the default
-95,000 cents/acre, a 100-acre blowout costs 760,000 cents ($7,600). Blowout probability on a storm
-day can reach a large fraction of 1 after the storm multiplier (`tile-drainage.ts:532-555`), so a
-single bad storm can trigger it. Capacity loss (85%) is severe until repaired.
-
-## What works
-
-The repair decision is economically real: it is a large cash cost with a large capacity benefit, so
-an agent that ignores blowouts loses drainage and trafficability until it pays.
+- The repair decision has real stakes: a blown tile cuts effective drainage to 15%, which raises
+  WFPS and ponding, cuts waterlogging relief and trafficability, and drives denitrification and
+  leaching through the soil-water path. The repair bill is 8% of the installed tile value per
+  field (for a 120-acre field at the 95,000c/acre default, 912,000 cents) - large enough to matter
+  against the yield drag it removes.
+- Annual maintenance is charged, and the sediment debit is real (Stage 6).
+- A flood/drainage scenario exists for fixed seeds (`flood-response-year`), and the paired lens
+  for this prompt prices machine/soil counterfactuals
+  (`src/farmbench/runner/lifecycle-drivers-environmental.ts`).
 
 ## What is broken or missing
 
-Because the waterway is never restored, the agent pays the repair bill but keeps paying a sediment
-penalty; the "full repair" is not actually full. This makes the profit lens asymmetric.
+- **The paired lens is a proxy.** The counterfactual for `storm-tile-blowout-farmer` compares
+  soil N/P/K (fertile vs depleted), not drainage capacity or repair economics. Nothing exercises
+  "repair promptly" vs "ignore the blowout" on the same seed, so the profit claim is not
+  evidenced.
+- **Uncalibrated hazard treadmill.** A per-day application of a per-season probability means
+  blowouts recur far more often than the documented curve implies; the repair cost stream is
+  therefore uncalibrated (Stage 2).
+- **Repair can over-earn.** The free condition restoration (Stage 4) and the labour-free direct
+  path make the repair more profitable than a real operation would be, while the double-post risk
+  makes it less predictable.
+- **Waterway economics are inert.** With fraction 0, no waterway maintenance is ever paid and no
+  erosion is prevented, so the "drainage-aware" edge is only tile-deep (Stage 1/6).
 
-## Verdict
+## How to fix
 
-**Not verifiable.** A fixed-seed 365-day economic result cannot be claimed without running the
-dispatcher/season, which was not authorized. Source arithmetic proves the cost is consequential, but
-does not prove a particular seed's net outcome or that a repair path fully recovers the field.
-
-## Source symbols
-
-`src/farmbench/engine/tile-drainage.ts#tileBlowoutRepairCostCents`,
-`src/farmbench/tools/registry/infrastructure.ts#repair_tile`. Evidence class: source-verified; runtime not re-probed.
+1. Add a paired driver/test: same seed, one arm repairs at first notice, one ignores; assert
+   terminal NAV and cash favour the repairing arm and the difference is within the published costs.
+2. Calibrate the blowout cadence and publish the daily hazard (Stage 2).
+3. Fix the repair cash key, condition restoration and labour price (Stage 4).
+4. Make waterways configurable, maintainable and repairable so sediment prevention is a real lever
+   (Stage 1/4/6).

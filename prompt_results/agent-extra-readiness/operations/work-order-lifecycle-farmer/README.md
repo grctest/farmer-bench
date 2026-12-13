@@ -1,50 +1,45 @@
-# Work-order-lifecycle farmer
+# Work-order-lifecycle farmer audit
 
-Audit lens: status transitions are legal and terminal orders cannot be rebound.
+Narrow lens: status transitions are legal and terminal orders cannot be rebound - is the work-order lifecycle live, observable and correct through the public tool surface and the 365-day season?
 
-Fixed evidence setup (audit brief): seed 42, ruleset `realism_v1`, opening scenario "standard
-diversified farm", horizon 365 days. No dispatcher probe was run (not authorized); runtime is
-**not re-probed** and findings are source-verified.
+- Prompt: `prompts/extra-prompts/operations/03-work-order-lifecycle-farmer.md`
+- Declared setup for the persona walk: seed `1`, ruleset `realism_v1`, standard diversified opening, one 365-day horizon; the persona creates orders, drives statuses, and attempts illegal transitions and rebinding of completed/cancelled orders.
+- Runtime: **not re-probed** (source-only batch; no dispatcher probe executed).
+- Design docs read: `lat.md/scheduler.md#Work orders`, `lat.md/simulation.md#Tick ordering`, `lat.md/simulation.md#Farm state and invariants`, `lat.md/architecture.md#Rulesets and comparability`, `README.md`.
 
-## Overall verdict
+## Overall verdict: **Lifecycle is real; the transition authority is not universal**
 
-**Partially functional** -> **Partially functional** (unchanged)
+`WORK_ORDER_STATUSES` and `WORK_ORDER_OPERATIONS` are the typed runtime vocabulary, `assertTransition` is a clean domain error (the suspected `TypeError` seam is **refuted** - it throws `FarmBenchError('LIMIT_REACHED')`), and terminal orders cannot be rebound to a new field or operation through any tool I could find. The real gap is the opposite of the suspicion: several engine/tool paths write terminal or queued status **directly**, bypassing `assertTransition` and `completeWorkOrder`, so completion is not the single settlement path and terminal status is not strictly immutable. A second, smaller gap is that `activate_work_order` cannot resume a `paused_zone_blocked` order even though it advertises resume and `resume_work_order` can.
 
-### Enhancement pass
-Re-verified the three findings against current source: 2 confirmed, 1 corrected (F03-2 now counts four terminal-set copies, not three), 0 invalidated, 1 new (Medium: three tool paths write `status: 'complete'` directly, bypassing `completeWorkOrder`). Counts: 2/1/0/1. The original verdict stands.
+### Technical result
 
-The status and operation vocabularies are authoritative, the transition table is closed at terminal states, every status write routes through
-`assertTransition`, and `completeWorkOrder` settles idempotently. One agent-reachable fault
-remains: `completeWorkOrder` throws a raw `TypeError` when progress is below 100%, which the
-tool boundary classifies as a harness fault instead of a clean domain error.
+- Status vocabulary is the authoritative set (invariants + types): **verified**.
+- Operation vocabulary is the compile-time authority; runtime check in `start_work_order` + invariants: **verified**.
+- Legal transitions move along `ALLOWED` for the helper-based paths: **verified**.
+- Illegal transitions via `assertTransition` are domain errors (`LIMIT_REACHED`): **verified**.
+- Terminal rebinding to a new field/operation: **no path found**.
+- Direct status writes outside the lifecycle authority: **defect** (`FB-03-01`).
+- `completeWorkOrder` as the single completion path: **false** (`FB-03-01`).
+- `activate_work_order` resume parity: **gap** (`FB-03-02`).
+- TypeError-based guards: latent harness-fault risk, currently guarded (`FB-03-03`).
+- Terminal immutability under `reorder_work_order`: **not enforced** (`FB-03-04`).
+- Orientation: status visible, legal next steps not published (`FB-03-05`).
 
-## Technical vs economic result
+### Economic result
 
-- Technical: lifecycle vocabulary, legal edges, terminal immutability and single settlement are
-  wired. Illegal-transition errors are typed domain errors.
-- Economic: not assessed (out of lens).
+Not a profitability audit. The bypasses are integrity seams (audit trail, binding release, settlement idempotency), not measured cash losses.
 
 ## Stage index
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Status vocabulary | [stage-2-status-vocabulary.md](stage-2-status-vocabulary.md) | Functional |
-| 3 Operation vocabulary | [stage-3-operation-vocabulary.md](stage-3-operation-vocabulary.md) | Functional |
-| 4 Legal transitions | [stage-4-legal-transitions.md](stage-4-legal-transitions.md) | Functional |
-| 5 Illegal transitions | [stage-5-illegal-transitions.md](stage-5-illegal-transitions.md) | Functional |
-| 6 Terminal rebinding | [stage-6-terminal-rebinding.md](stage-6-terminal-rebinding.md) | Functional |
-| 7 Completion | [stage-7-completion.md](stage-7-completion.md) | Partial |
-| 8 Evidence and settlement | [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Partial |
+1. [Orientation](stage-1-orientation.md)
+2. [Status vocabulary](stage-2-status-vocabulary.md)
+3. [Operation vocabulary](stage-3-operation-vocabulary.md)
+4. [Legal transitions](stage-4-legal-transitions.md)
+5. [Illegal transitions](stage-5-illegal-transitions.md)
+6. [Terminal rebinding](stage-6-terminal-rebinding.md)
+7. [Completion](stage-7-completion.md)
+8. [Evidence and settlement](stage-8-evidence-settlement.md)
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification:
-[verification.md](verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification: [verification.md](verification.md)
 
-## Finding summary
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 2 |
+Finding counts: Critical 0 · High 0 · Medium 1 · Low 4.

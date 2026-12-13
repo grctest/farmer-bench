@@ -1,32 +1,43 @@
 # Stage 8 - Settlement and evidence
 
-Fixed evidence: seed 42 (prompt suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days. Ledger delta: **not re-probed**.
-Status: **partially works**.
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or
+buyer standing, or is the mechanic cosmetic?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1` plus the holiday sale loop
+  twice (state-derived vs forged inputs), diffing cash, inventory, NAV and standing.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
+  the posting code.
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Sale settles from engine quote | `settledLotPriceCents` with `marketPriceCentsPerUnit` | `src/farmbench/engine/market-sale-paths.ts:474` | source-verified |
-| Cash posted | `sellSpotLot` | `src/farmbench/tools/registry/market-channels.ts:1148` | source-verified |
-| Inventory debited | `sellSpotLot` consumes the lot | `src/farmbench/tools/registry/market-channels.ts:1148` | source-verified |
-| Florist demand posts cash | ledger cash/crop_sales | `src/farmbench/engine/flower-enterprise.ts:404` | source-verified |
-| Holiday pulse reaches proceeds | only a negligible pre-harvest bump (Stage 3) | `src/farmbench/engine/markets.ts:471` | source-verified |
-| Unsold stock written down | Night decay shrinks value | `src/farmbench/engine/crop-quality.ts:1313` | source-verified |
-| 365-day evidence | would require a dispatcher probe | - | not re-probed |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/engine/market-system.ts#createMarketSystem` :436-570 - evening step,
+  event overlay, Night drivers (processing, cooler cost, delivery misses, futures, limit
+  orders).
+- `src/farmbench/tools/registry/market-channels.ts:1189-1235` - direct settlement and
+  standing write-back.
+- `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight` :1029-1110.
+- `src/farmbench/engine/crop-quality.ts:1218-1320`.
+- `src/farmbench/engine/flower-enterprise.ts:534-599` - florist demand settlement.
 
-A flower sale prices the current evening close (capped by capacity and lot value) and posts cash while consuming the lot. Unsold lots are decayed nightly. The holiday component of the close is near zero at any harvestable day, so realized proceeds are essentially the ordinary seasonal-plus-noise close.
+## Verdict: works with caveats
 
-## What works
+Works:
 
-Cash and inventory move together, capacity binds, and unsold stock is written down.
+- The evening step writes a real close for the flower crop, and every outlet prices from
+  that close through `settledLotPriceCents`; cash is posted and inventory debited in the
+  same call.
+- Standing is written back on the direct-channel sale, and capacity, labour and
+  certification are charged.
+- Unsold inventory loses quantity and value through the Night decay, and processed goods
+  post a matching write-down.
 
-## What is broken
+Caveats:
 
-The holiday-demand story is not economically realized (F64-1, F64-2). No 365-day ledger evidence was produced.
+- The holiday pulse is the generic +4% pre-harvest curve, not a modelled holiday demand
+  (F64-01); whether the spike is economically meaningful is unproven without a run.
+- The peak-day timing has no catalog provenance (F64-02).
+- No runtime run was made, so the realized 365-day P&L direction is asserted from source,
+  not observed.
 
-## Fix
-
-Close F64-1 and F64-2, then probe two seeds: a sale on a holiday day inside the cut window must post more than the same sale one week earlier, and unsold bunches held past vase life must show a lower NAV than the post-sale cash plus written-down remainder.
+Findings: F64-01, F64-02.

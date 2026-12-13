@@ -1,52 +1,37 @@
-# Operating line — verification
+# Verification - operating line of credit
 
-## Fixed setup
-- Seed **42**, current ruleset, opening scenario **"standard diversified farm"**, horizon **365 days**.
-- No dispatcher probe was authorized, so all runtime behaviour is **not re-probed**.
+Source-only audit; runtime **not re-probed**. No test suite, check chain,
+dispatcher probe or live provider was run, per the batch rules.
 
-## Verified (source-verified)
-- `borrowOperatingLine` posts balanced cash/operating_loan entries and increments `debtCents` (`src/farmbench/engine/finance.ts:273-311`).
-- `repayOperatingLine` clamps to cash and debt and posts the reverse entry (`finance.ts:319-364`).
-- `accrueInterest` prices from persisted debt and a caller-free rate derived in Night (`finance.ts:367-410`, `finance/lending-night.ts:71-99`).
-- `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:783`) and `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000` (`credit.ts:94`) are exported and consumed.
-- Standing factor is applied to line spread and term rate (`lending-night.ts:85-98`, `finance.ts:436-445`).
-- Day-275 rollover freezes the line non-destructively when the package/breaches fail (`lender.ts:1126-1160`).
-- Covenant check at day 306 with 500000c / 0.6 / 1.2 / 200000c thresholds and waiver remedy (`lender.ts:90-98,540-558,972-1071`).
-- Lien gate: pledged collateral cannot be sold without a release, and release requires a payoff artifact (`lender.ts:767-825`, `tools/registry/finance-credit.ts:889-949`).
-- NAV includes operating debt and term-loan balances (`scoring.ts:618-622`).
-- Registry entries exist once for `borrow_operating_line`, `repay_operating_line`, `request_emergency_micro`, `get_credit_status`, `get_lender_status` (`tools/registry/finance.ts:329,437,471,1078,1261`).
+## Fixed inputs
 
-## Not verified
-- `availableToolsForState` gating per phase (not traced).
-- Any runtime 365-day path, solvency, or profitability for seed 42.
-- Whether the opening scenario actually supplies a non-zero `operatingLineCents` (opening-state values were not inspected).
-- Second-cycle persistence was reasoned from year-scoped markers, not executed.
+| Item | Value |
+| --- | --- |
+| Seed | `audit-ol-1` (framing only; no run) |
+| Ruleset | `standard` |
+| Opening scenario | default opening (40-acre lease, 5,000,000c operating line, 0 debt) |
+| Horizon | 365 days |
 
-## Queries / reads used
-- `glob lat.md/*.md`, `glob src/farmbench/**/*.ts`
-- `grep "export function (borrowOperatingLine|issueTermLoan|...)"`
-- `grep "export (const|function) (DEFAULT_PRIME_PCT|lenderStandingTermFactor|...)"`
-- Direct reads of `lat.md/finance.md`, `lat.md/finance-night.md`, `engine/finance.ts`, `engine/credit.ts`, `engine/lender.ts`, `engine/finance/lending-night.ts`, `engine/reputation.ts`, `engine/scoring.ts`, `tools/registry/finance.ts`, `tools/registry/finance-credit.ts`.
+## Method
 
-## Evidence-class summary
-- source-verified: all findings and stage claims above.
-- committed-artifact: none used.
-- runtime-probed: none.
-- historical: none relied upon.
+Read the relevant non-test `lat.md/` documents plus root `README.md` and
+`CHANGELOG.md`; re-derived status from current source along registry ->
+availability -> handler -> engine -> Night -> observation -> ledger/NAV ->
+invariants. Claims are labelled source-verified / committed-artifact /
+runtime-probed / historical; none is runtime-probed.
 
-## Enhancement pass
+## Files and symbols read
 
-Re-verified from current source (runtime still not re-probed; fixed setup unchanged):
+- `src/farmbench/engine/credit.ts#DEFAULT_PRIME_PCT`, `#EMERGENCY_MICRO_LOAN_CAP_CENTS`, `#EMERGENCY_MICRO_PERIOD_PCT`, `#EMERGENCY_MICRO_PERIOD_DAYS`, `#creditDecision`, `#creditRateBps`, `#creditRateSpreadPct`, `#lenderStandingTermFactor`, `#creditProductAvailable`, `#hasPendingCreditDisbursement`, `#recordLoanDefaultConsequences`, `#applyOverdraftDistress`, `#pledgedCollateralValueCents`, `#pledgedCollateralHeadroomCents`, `#creditPledgeView`
+- `src/farmbench/engine/finance.ts#borrowOperatingLine`, `#repayOperatingLine`, `#accrueInterest`, `#issueTermLoan`, `#accrueTermLoanInterest`, `#accrueEmergencyMicroInterest`, `#serviceDueTermLoans`, `#requestEmergencyMicro`, `#settleDueCreditDisbursements`
+- `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`, `#settlementSweepsNight`, `#covenantsNight`
+- `src/farmbench/engine/lender.ts#OPERATING_LINE_DUE_DAY`, `#COVENANT_CHECK_DAY`, `#COVENANT_THRESHOLDS`, `#checkLenderCovenants`, `#covenantRemedy`, `#rolloverOperatingLine`, `#lienSaleGuard`, `#lienSaleStatusForLot`, `#borrowingBaseCents`
+- `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#LENDER_REPUTATION_KEY`, `#DEFAULT_REPUTATION_SCORE`, `#reputationTermsMultiplier`, `#reputationPriceMultiplier`, `#reputationServiceFeeMultiplier`, `#recordDefaultReputation`, `#REPUTATION_TRUSTED_MIN_SCORE`
+- `src/farmbench/tools/registry/finance.ts#borrow_operating_line`, `#repay_operating_line`, `#request_emergency_micro`, `#get_credit_status`, `#refinance_loan`
+- `src/farmbench/tools/registry/finance-credit.ts#request_credit`, `#pledge_collateral`, `#release_lien`, `#pay_off_lien`
+- `src/farmbench/engine/scoring.ts#collectRawSums`, `#assembleNav`, `#computeNav`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`
 
-- OL-F1 reproduced: `get_credit_status` data (`finance.ts:1199-1253`) has no `operatingLineCents`, `debtCents` or standing factor, while `get_lender_status` publishes them (`finance.ts:1395-1494`).
-- OL-F2 reproduced with corrected scope: `accrueInterest` (`finance.ts:367-410`) increments both `debtCents` and `accrued_interest`, and `repayOperatingLine` (`:319-364`) debits only `operating_loan`. The two ledger liabilities still sum to `debtCents`; the defect is that `operating_loan` can go negative while `accrued_interest` remains, and `pay_off_lien` reads `operating_loan` (`finance-credit.ts:990`).
-- OL-F3 reproduced: inline standing factor at `lending-night.ts:85-98`; helper at `credit.ts:777-780`; both equal 1.0 at score 50.
-- OL-F4 reproduced: no opening tool, `operatingLineCents` from opening state, `lenderLineLimitCents` null until filed (`lender.ts:416-424`).
-- OL-F5 reproduced: `requestEmergencyMicro` wraps the due date without a horizon check (`finance.ts:691-722`).
-- New: `new_debt_without_consent`/`lender_consent:new_debt` are never cleared and are not year-stamped (`finance.ts:387-415`, `lender.ts:953,981-987`) → NEW-01; `repay_operating_line` reports the requested amount rather than the clamped payment (`finance.ts:437-466`) → NEW-02.
+## Limitations
 
-Queries used in this pass: `grep` for `new_debt_without_consent|lender_consent:new_debt|COVENANT_NEW_DEBT_MARKER`, `recordDefaultReputation|adjustReputation`, `lenderLineLimitCents|rolloverOperatingLine|OPERATING_LINE_DUE_DAY`; reads of `engine/finance.ts`, `engine/effects.ts`, `engine/ledger.ts`, `engine/lender.ts`, `engine/reputation.ts`, `engine/finance/lending-night.ts`, `tools/registry/finance.ts` and `lat.md/finance.md`.
-
-What could not be re-verified: any runtime 365-day path, solvency or profitability; whether the permanent covenant markers are an intentional lifetime sanction. Those remain not re-probed / product-decision.
-
-Enhancement evidence classes: source-verified for every original and new finding; no runtime-probed or committed-artifact claim was added.
+No runtime execution; economics not established; 365-day repeatability unverified.

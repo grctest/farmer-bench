@@ -1,33 +1,40 @@
-# Verification - generator auto transfer
+# Verification - generator auto-transfer (`generator_auto_transfer`)
 
-## Method
+## Scope and method
 
-Source-first audit of the current tree. Verified in this session:
+Source-first audit of the current tree. No app run, dispatcher probe, provider, test suite or check chain. Fixed setup if a probe were authorised: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days.
 
-- Profile: 2,800,000c / 160,000c / generation 20 kW / fuel 200 L / powerKw 0 / rule `security` (`src/farmbench/engine/automation-profiles.ts`).
-- `applyAutomationEffect` case `generator_auto_transfer` returns a notice only (`automation-effects.ts` ~599-610), explicitly stating no state change and pointing at purchase-installed capacity/fuel.
-- `buyAutomationAsset` calls `installGenerator` where applicable (`automation-assets.ts`).
-- `automationLoadWithinBackup` uses `power.generatorKw` when the grid is down; `powerAvailable` gates Night automation.
-- `lowGeneratorReserveAlert` has live callers in `operations.ts`/`observe-views.ts`.
+Evidence classes: **source-verified** (all findings), **committed-artifact** (not used for current status), **runtime-probed** (none), **historical** (none).
+
+## Files read
+
+Engine: `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `automation-profiles.ts`, `power-engine.ts`/`power-system.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `tick.ts`, `clock.ts`, `ledger.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `direct-channels.ts`, `infrastructure-assets.ts`.
+
+Tools/runner: `tools/registry/operations.ts`, `tools/registry/infrastructure.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`.
+
+Docs: `lat.md/scheduler.md`, `scoring.md`, `land-water.md`, `environmental-systems.md`, `providers.md` plus `lat search`/`lat locate`; `README.md`/`CHANGELOG.md` as shared batch context.
+
+## Key checks
+
+- Profile numbers vs the prompt (exact match), including 0 kW/0 h saved and minScale 0.
+- Purchase: single posting plus `installGenerator(20,200)`; no install on failure; duplicate refused.
+- Distinction from the infrastructure `generator` asset (`generatorInfrastructureFactor`).
+- `generatorUsable`/`powerAvailable`, 0.05 L/kW-night burn, 2-night reserve alert, exhaustion notice.
+- Notice-only Night effect honestly labelled; wear only on carried outage nights.
+- `security` rule sharing with the camera and hidden `assetId`.
+- `report_grid_outage` schema.
+- Live callers of the observation helpers (test-only suspicion refuted).
+- NAV/resale (power fields cleared on sale) and year-boundary persistence.
+
+## Committed artifacts
+
+`docs/reference/tools/*.json` (2026-11-27) predate the registry sources (2026-12-10/11) and were not used for current schemas.
 
 ## Not verified
 
-- Any runtime execution, outage sequence or economic outcome (no probe).
-- Fuel burn on an outage was taken from the effect notice and power subsystem design, not exercised.
-- Asset resale.
+- Runtime execution, 365-day profitability, second season.
+- Live dispatcher purchase/outage path (not authorised).
 
-## Enhancement pass
+## Environment
 
-Re-verified in this pass (source-verified, no runtime probe; fixed setup if one were authorised: seed 42, current ruleset, "standard diversified farm", 365 days):
-
-- Profile and install: `src/farmbench/engine/automation-profiles.ts:148-160`; `automation-assets.ts:146-239` (`installGenerator` at 231-236).
-- Power gates: `src/farmbench/engine/power-system.ts:84-108,132-152,215-224,313-335,342-415,456-500,776-799`.
-- Notice-only effect: `src/farmbench/engine/automation-effects.ts:599-609`; wear only on a carried outage (`automation.ts:201-217`).
-- Observation: `tools/registry/operations.ts:733-779,822-894`; `engine/observe-views.ts:3391,3431`.
-- Resale: `tools/registry/operations.ts:685-705` -> `automation-assets.ts#sellAutomationAsset` 505-572; the power-clearing block is 538-547 (GN-N2). Infrastructure generator registration also calls `installGenerator` (`tools/registry/infrastructure.ts:180-183`).
-
-Queries used: `installGenerator`, `generatorKw`, `sellAutomationAsset`, `generatorUsable`, `lowGeneratorReserveAlert`, plus direct reads of the files above.
-
-Could not re-verify: an actual outage sequence, fuel burn, and the economic result (no dispatcher probe authorised).
-
-Evidence-class summary: the new GN-N2 finding is source-verified; no claim in this pass is runtime-probed or committed-artifact.
+No I/O errors occurred in this audit.

@@ -1,49 +1,29 @@
 # Stage 6 - Wear, service and breakdown
 
-## Stage question
+Verdict: **Partially functional** (source-verified). Finding G2-06.
 
-Can heaters, vents, pumps and sensors fail, turning a good setpoint into a bad climate; does a failure remove the affected control from `setGreenhouseClimate`; does `advanceGreenhouseNight` then drive climate off-target and disease upward; does `buildObservation` report the fault with a specific code; and is service a reachable path with cost and time?
+## Claim under test
 
-## Gate verdicts
+Heaters, vents, pumps and sensors can fail, turning a good setpoint into a bad climate. A failure path must remove the affected control from `setGreenhouseClimate`, `advanceGreenhouseNight` must then drive the climate off-target and `greenhouseDiseaseFactor` upward, and `buildObservation` must report the fault with a specific code. Service must be a reachable work order with cost and time, and a broken controller must not still report ideal conditions.
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Trace
 
-## Evidence matrix
+| Element | Evidence | Class |
+|---|---|---|
+| Fault seeding | `GREENHOUSE_FAULT_CHANCE_PER_NIGHT` 0.004, kind heater/vent/sensor, 7-day duration (`advanceGreenhouseNight` 400-440) | source-verified |
+| Control blocked | `setGreenhouseClimate` 178-196: sensor fault or setting the faulted component's mode -> `CONTROLLER_FAULT` | source-verified |
+| Off-target climate | Faulted inside temperature is `outside + 3` (not setpoint), humidity gets +6 (430-460) | source-verified |
+| Disease rises | Higher humidity feeds `greenhouseDiseaseFactor`; degree-hours continue to accrue from the faulted inside temperature | source-verified |
+| Status | `greenhouseAlerts` fault alert (high) with `manage_greenhouse action=service`; status publishes the fault object and nextTool | source-verified |
+| Service | `serviceGreenhouseClimate` 610-663: 2,500c, once per day (`ALREADY_SERVICED`), requires an active fault, posts one repairs/cash pair, clears it | source-verified |
+| Unrepaired expiry | After 7 days the fault self-clears and a 1,500c residual is posted when cash covers it (`GREENHOUSE_FAULT_CLEARED_UNREPAIRED`) | source-verified |
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Seeded fault chance per seam-night | `src/farmbench/engine/greenhouse-climate.ts:35` (`0.004`), rolled at `:410-430` | source-verified | Confirmed |
-| Fault kinds heater/vent/sensor | `src/farmbench/engine/greenhouse-climate.ts:426-428` | source-verified | Confirmed |
-| Fault lasts 7 absolute days | `:37` (`GREENHOUSE_FAULT_DURATION_DAYS = 7`), `:428` | source-verified | Confirmed |
-| Fault blocks the matching control | `src/farmbench/engine/greenhouse-climate.ts:179-191` (`CONTROLLER_FAULT`) | source-verified | Confirmed |
-| Faulted night drives inside temp to outside+3 | `src/farmbench/engine/greenhouse-climate.ts:434-435` | source-verified | Confirmed |
-| Fault raises humidity +6 | `src/farmbench/engine/greenhouse-climate.ts:451` | source-verified | Confirmed |
-| Service clears the fault for 2,500 c | `src/farmbench/engine/greenhouse-climate.ts:610-662` (`GREENHOUSE_SERVICE_COST_CENTS`) | source-verified | Confirmed |
-| Service is idempotent per day | `src/farmbench/engine/greenhouse-climate.ts:617-620` (`ALREADY_SERVICED`) | source-verified | Confirmed |
-| Unrepaired expiry books residual 1,500 c | `src/farmbench/engine/greenhouse-climate.ts:52-56`, `:332-388`, `:473-475` | source-verified | Confirmed |
-| Fault surfaced with enabling tool | `greenhouseAlerts` at `:690-699`; status `nextTool` at `greenhouse.ts:242-247` | source-verified | Confirmed |
+## G2-06 (Medium): a heater fault does not freeze or kill the crop
 
-## Full trace
+With a heater fault, `inside = outside + 3` and the field keeps its protected frost buffer (`frostBufferC`, `protected-cultivation.ts`), so a cold night under a failed heater raises humidity/disease but does not produce a freeze loss on the crop. The prompt requires "advanceGreenhouseNight can freeze a crop when heat fails". The climate math is real, but its consequence is disease-only.
 
-1. **Public tool** - `manage_greenhouse action=service`.
-2. **Schema** - `fieldId`.
-3. **Handler** - `serviceGreenhouseClimate` (`greenhouse.ts:76`).
-4. **Engine mutation** - clears `fault`, stamps `lastServiceOrdinal`.
-5. **Scheduler/Night** - fault roll, expiry and residual debit in `advanceGreenhouseNight`.
-6. **Observation** - high-severity fault alert plus status fault object.
-7. **Ledger/NAV** - one `repairs`/`cash` pair (2,500) on service; 1,500 on unrepaired expiry.
-8. **Invariants** - fault kind/untilDay validated (`invariants-extra.ts`).
+Fix: when heat mode is faulted and inside temperature falls below the crop's frost threshold, apply the same frost-kill/quality path as an unprotected field (bounded by the remaining buffer) and publish a freeze alert. Positive regression: a -10 C night with a heater fault kills or discounts a tender transplant. Negative: a serviced heater keeps the crop.
 
-## Source-verified specifics and gaps
+## Notes
 
-- The fault genuinely changes the climate: inside temperature collapses to outside+3 and humidity rises, both feeding disease.
-- Waiting out a fault is strictly more expensive in climate terms and adds the residual debit; servicing is the cheaper recovery.
-- No physical wear/condition counter exists for greenhouse equipment; failure is a seeded event, not a wear curve. This is by design in the current source.
+- The fault mechanic is otherwise complete: seeded, bounded, observable, priced, idempotent, and worse if ignored.

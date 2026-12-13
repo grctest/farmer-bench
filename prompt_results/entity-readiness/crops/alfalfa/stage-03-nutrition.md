@@ -1,41 +1,37 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 3 - Nutrition: good and bad
 
-**Stage question:** With N credit and N reference both null, does the benchmark avoid inventing an N bill for alfalfa while still moving P/K into the stand and debiting removal at each cut?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass (nutrient flux invariant) | source-verified |
-| Repeatable & economical | n/a | — |
+Alfalfa has null N credit and null N reference: it fixes its own nitrogen, so the benchmark must not invent an N bill or an automatic credit that other crops receive. `applyCropNutrientUptake` and the beta curve must still move P/K into the stand and harvest settlement must debit removal at each cutting. Good practice is lime plus P/K maintenance; bad practice is assuming a large N application helps, stale lime, or fall nutrients on wet ground.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Null N credit/reference preserved | `src/farmbench/catalog/data/crops/alfalfa.json`; published at `src/farmbench/tools/registry/observability.ts:1764-1765` | source-verified | confirmed |
-| P/K uptake applied to stand | `src/farmbench/engine/crop-nutrients.ts:192` (`applyCropNutrientUptake`) | source-verified | confirmed |
-| Beta uptake shape | `src/farmbench/engine/nutrient-demand.ts:617` (`cumulativeBetaUptake`), `:683` (`betaUptakePeak`) | source-verified | confirmed |
-| pH factor in nutrient demand | `src/farmbench/engine/nutrient-demand.ts:760` (`phQuality`) | source-verified | confirmed |
-| Denitrification loss live | `src/farmbench/engine/soil.ts` (`denitrificationLossKgHa`), `dailyDenitrificationLossKgHa` | source-verified | confirmed |
-| Alfalfa N credit for a *following* crop is a recommendation input, not a credit to alfalfa | `lat.md/nutrient-herd-detail.md:25` (`ALFALFA_NITROGEN_CREDIT_BANDS`) | source-verified | confirmed |
-| Manure setbacks | `src/farmbench/engine/manure-application.ts` | source-verified | confirmed (not exhaustively traced) |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Null N reference/credit | `catalog/data/crops/alfalfa.json` | source-verified |
+| Uptake baseline and beta shape | `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes`, `#cropUptakeBaseline` (alfalfa entry), `#cumulativeBetaUptake`, `#betaUptakePeak` | source-verified |
+| Per-tick uptake with fixation | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` (`cropNitrogenFixationFraction(stand.cropId, soil.nitrogenKgHa)`) from `agronomy.ts` | source-verified |
+| Fixation fraction | `src/farmbench/engine/nutrient-demand.ts#cropNitrogenFixationFraction` (baseline fraction, suppressed above 60 kg/ha soil N) | source-verified |
+| Harvest export per cut | `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` called on each perennial cut | source-verified |
+| N stress responds | `src/farmbench/engine/yield.ts#nitrogenStressFactor` | source-verified |
+| Product -> soil and pH | `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`; `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` -> `src/farmbench/engine/soil.ts#applyNutrients`, `acidificationPhDelta` | source-verified |
+| Denitrification / mass balance | `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | source-verified |
 
-## Full trace
+## End-to-end trace
 
-`plant_crop`/`fertilise_field` → fertilizer work order (`registry-work-order-planting.ts`) → `applyCropNutrientUptake` per stand day (`crop-nutrients.ts:192`) → `cumulativeBetaUptake` demand curve (`nutrient-demand.ts:617`) → soil nutrient pool → `settleCropNutrientsAtHarvest` at each cut → nutrient mass-balance invariant (`nutrientMassBalance`).
+- **Public tool/action:** `fertilise_field`, `apply_lime`, `get_soil_report`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`.
+- **Handler:** `applyFertilizerWorkOrder`, `applyLimeWorkOrder`.
+- **Engine mutation:** soil P/K/N and pH; stand uptake.
+- **Scheduler/Night caller:** agronomy uptake; harvest settlement per cut.
+- **Persisted state/invariants:** soil pools, stand uptake; mass balance.
+- **Observation/alert:** nutrient sufficiency; stand age.
+- **Ledger/NAV settlement:** input inventory consumed; lot value.
 
-## Source-verified specifics
+## Discrepancies
 
-- Because the catalog N fields are null, alfalfa is not handed a soybean-style N credit at planting and no N bill is fabricated for the plant. The alfalfa N credit that exists (`ALFALFA_NITROGEN_CREDIT_BANDS`) belongs to the *following* corn recommendation, which is correct agronomy.
-- P/K removal is settled through the same uptake/settlement functions used by other crops, so a multi-cut stand removes nutrients per cut.
-
-## Gaps
-
-- "Good practice" (lime to pH, P/K maintenance) is only partially observable: lime and P/K orders exist, but the audit did not prove the yield response of lime on an acidic alfalfa stand end to end.
-- No runtime probe of `settleCropNutrientsAtHarvest` across four cuts.
+- **ALF-12 (Low):** harvest settlement computes fixation without soil N, unlike the uptake path.
+- No invented N bill was found: alfalfa's catalog N reference is null and the fixation fraction supplies its N credit.

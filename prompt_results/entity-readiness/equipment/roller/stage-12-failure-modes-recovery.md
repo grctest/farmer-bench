@@ -1,38 +1,24 @@
-# Stage 12 — Failure modes and recovery
+# Stage 12: Failure modes and recovery
 
-**Stage question:** For each guard (non-trafficable field, missing tractor, unqualified operator, out-of-fuel, grounded condition, overdue service, mid-winter cold start, rejected sale), is the rejection specific, non-destructive and disclosed, with no cash mint, asset duplication, partial rollback or stranded order, and do invariants hold across retry?
-
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Verdict: **Functional**. Each guard is coded, non-destructive and leaves a disclosed next tool.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Guard | Code / source | Destructive? | Next enabling tool |
 |---|---|---|---|
-| `ROLL_WINDOW_CLOSED` with window data | `registry-work-order-activation.ts:231-262` | source-verified | true |
-| Missing machine -> `VALIDATION_ERROR`; missing operator -> `NO_OPERATOR` | `registry-work-order-activation.ts:174-182` | source-verified | true |
-| Grounded/broken -> `MACHINE_OUT_OF_SERVICE` | `registry-work-order-activation.ts:200-212` | source-verified | true |
-| Laid-up -> `MACHINE_LAID_UP` | `registry-work-order-activation.ts:1351-1360` | source-verified | true |
-| Dry tank pauses rather than completes | `engine/machinery-system.ts:400-420` | source-verified | true |
-| Sale/auction guards (`MACHINE_IN_USE`, `LEASED_MACHINE`, lien) | `tools/registry/machinery.ts:1445`; `machinery-auction.ts` | source-verified | true |
-| Invariants on post-invoke state | `engine/state/invariants.ts:117`; `runner/dispatcher.ts` | source-verified | true |
+| Non-trafficable field | `FIELD_NOT_TRAFFICABLE` (`src/farmbench/tools/registry/field-work.ts:195-205`) | No order | Dry out / `trafficOverride` |
+| Missing tractor | `NO_CAPABLE_EQUIPMENT`/`IMPLEMENT_INCOMPATIBLE` (`machine-capability.ts:1074-1096`) | No | `configure_machine` |
+| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` (`machinery.ts:949-963`) | No | Bind a ≥75 hp tractor |
+| Unqualified operator | operator gate; `OPERATOR_EXHAUSTED` on resume (`src/farmbench/engine/scheduler/carry-over.ts`) | No | Hire/train/assign |
+| Out of fuel | `FUEL_EMPTY` (`machine-capability.ts:302-316`); dry-tank pause (`machinery-system.ts:596-608`) | No | `refuel` |
+| Grounded condition | `MACHINE_OUT_OF_SERVICE` (`machine-capability.ts:186-197`); pause (`machinery-system.ts:346-355`) | Order paused | `repair_machine`/`schedule_maintenance` |
+| Overdue service | `DUE_SERVICE` (`machine-capability.ts:207-219`) | No | `schedule_maintenance` |
+| Mid-winter cold start | `COLD_START_REFUSED` (`machine-capability.ts:286-300`) | No | Winter diesel/thaw |
+| Rejected sale | reserve not met (`machinery.ts:2091`); relist fee (`machinery-auction.ts:364`) | Machine retained | Relist/sell elsewhere |
 
-## Trace
+## Recovery integrity
 
-Each guard returns the input state before mutation; order/auction retries create new ids or reuse the same listing safely; `assertStateInvariants` runs after invocation.
-
-## Specifics and gaps
-
-- No path was found that mints cash or duplicates the asset on rejection.
-- A queued order without resources keeps an activation path via `activate_work_order`.
+- No path mints cash or duplicates the asset: sale removes the machine once; buy refuses a duplicate; ledger entries are balanced and once-keyed.
+- No partial rollback of a work order: progress and effects are committed per tick by the dispatcher.
+- No stranded queued order: queued orders carry `enablingTool`/activation hints and `autoResumeDecision`.
+- `assertStateInvariants` runs on every post-invoke state (`src/farmbench/runner/dispatcher.ts`).

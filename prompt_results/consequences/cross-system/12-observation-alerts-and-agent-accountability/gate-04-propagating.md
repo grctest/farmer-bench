@@ -1,23 +1,22 @@
 # Gate 4 — Propagating
 
-**Verdict: pass.**
+Alerts and projections name all affected entities reached by the real coupling path. Evidence class: **source-verified**.
 
-Alerts and projections name the affected entities reached by the real coupling path.
+| Alert family | Affected ids named | Evidence |
+|---|---|---|
+| Zone/pen critical wake alerts | zone / pen ids, withdrawal holds | `realism/zone-observation.ts#criticalWakeAlerts`, `shouldWakeEarlyForAlerts` |
+| Poultry next actions | flock / batch ids | `poultry.ts#poultryNextActions`, `observe.ts#observationPoultryNextActions` |
+| Pest and weed alerts | field / zone ids, profile id | `pestForecastAlerts`, `weedManagementAlerts`, `pestProfileDisclosure` |
+| Postharvest / value-added | lot / batch ids | `postharvestAlerts`, `valueAddedAlerts` |
+| Perennial | block / field ids | `perennialPaybackAlerts` |
+| Fish outlet refusal | pond id, code | `fishOutletRefusalAlerts` |
+| Forage feed safety | lot ids | `forageFeedSafetyAlerts` |
+| Deep compaction | field ids | `deepCompactionCarryoverAlerts` |
+| Deadlines | contract / specialty / option / insurance ids | `namedDeadlines` |
+| Forced window | `nav:insolvent:<n>`, `cash:negative:<n>`, loan/payment ids capped at 8 | `forcedWindowDeadline` |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | `get_observation`; domain read tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#herdDecisionProjection`, `#pestForecastAlerts`, `#postharvestAlerts`, `#perennialPaybackAlerts` |
-| Scheduler/Night caller | observation per phase |
-| Persisted state | affected field/herd/lot ids |
-| Observation/alert | alerts carry affected ids in `data` |
-| Recovery action | enabling tool per alert |
-| Buyer/disposal gate | sale gate reads the same ids |
-| Ledger/NAV settlement | n/a |
-| Exact source symbol | `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` |
-| Evidence class | source-verified |
+Every list is bounded (prompt floors, `MAX_ASSET_WATCH_ROWS`, `MAX_FORCED_WINDOW_IDS = 8`), and a capped list is a documented truncation rather than a silent one where the alert publishes a count (e.g., inventory lists).
 
-Notes: decision projections are per-entity (`fieldDecisionProjection`,
-`herdDecisionProjection`) rather than a single aggregate row.
+## Verdict
+
+Gate 4 passes: each alert family names ids from the persisted records it projects, and the coupling (herd → lots, field → zones, machine → order) is the same one settlement reads.

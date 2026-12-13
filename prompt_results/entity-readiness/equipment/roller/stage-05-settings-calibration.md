@@ -1,36 +1,19 @@
-# Stage 05 — Settings and calibration
+# Stage 5: Settings, calibration: best and worst
 
-**Stage question:** Does the roller avoid a fake planter/sprayer/combine calibration, while the tyre seam and any ballast/track setting are checked where the model exposes them, and are stale settings disclosed?
+Verdict: **Functional**. The roller has no fake calibration, and the earlier ROLL-NO-CALIBRATION caveat is resolved.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts:225`)
+→ `calibrate_equipment` (`src/farmbench/tools/registry/machinery-logistics.ts:112`)
+→ `calibrationKindsForMachine` (`machinery-logistics.ts:69-110`) →
+`calibrationKindsForMachine` returns `[]` for a roller →
+`CALIBRATION_NOT_APPLICABLE`.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Calibration kinds: planter 365, sprayer 180, combine 365, tyres 365, cultivator_depth 365 | `engine/calibration.ts:47-52`, `:84-91` | source-verified | true |
-| No roller-specific fake kind | `engine/calibration.ts:47-52` | source-verified | true |
-| Tyre fuel uplift when overdue | `engine/calibration.ts:363-365`; `engine/machinery-system.ts:1000-1030` | source-verified | true |
-| Calibration consequences run on a real tick | `engine/machinery-system.ts:668`, `:1166` | source-verified | true |
-| Configured options/ballast stored | `tools/registry/machinery-configure.ts:37` | source-verified | true |
-
-## Trace
-
-`configure_machine` (`machinery-configure.ts:37`) stamps attachment/options -> `calibrate_equipment` (`machinery-logistics.ts:113`) stamps `calibrationDays` -> Night `applyCalibrationConsequences` (`machinery-system.ts:1166`) reads overdue kinds -> fuel/behaviour -> persisted.
-
-## Specifics and gaps
-
-- The roller has no seed/chemical calibration; the only live shared seam is `tyres`.
-- No stale-setting observation specific to the roller was found; the tyre debit surfaces through fuel cost.
+| No planter/sprayer/combine calibration applied to the roller | `calibrationKindsForMachine` `machinery-logistics.ts:69-110`: `byKind` has no `roller` | Returns `[]`; calibrate refuses with `CALIBRATION_NOT_APPLICABLE` and a reason | source-verified |
+| Published intervals unchanged | `CALIBRATION_INTERVAL_DAYS` `src/farmbench/engine/calibration.ts:86-99` | planter 365, sprayer 180, combine 365, tyres 365 | source-verified |
+| Tyre pressure / ballast settings reach the model where exposed | `configure` seam `src/farmbench/engine/state/land-state.ts`; `machinePhysicsForOrder` reads `configure.tyrePressureKpa`/`implementWeightKg`/`trafficLaneId` (`src/farmbench/engine/crop-operations.ts:390-446`); `MACHINE_FACTORY_OPTIONS` ballast (`src/farmbench/engine/machinery.ts:1311-1316`) | Yes for compaction physics |
+| Stale setting disclosed through observation, not only yield loss | field status publishes compaction/water; notices carry enabling tools | Yes |
+| `applyCalibrationConsequences` changes real state only for genuine kinds | `machinery-system.ts:1260-1500` | Roller has no kind, so no consequence fires for it |

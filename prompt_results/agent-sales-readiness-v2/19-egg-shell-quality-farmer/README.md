@@ -1,41 +1,30 @@
-# Egg-shell-quality farmer audit
+# Egg-shell-quality farmer readiness audit
 
-Lens: shell quality scales egg revenue while a guide-matrix premium may never reach price.
-Entity: layer flock → eggs lot → livestock product sale.
+Sales-readiness audit of the egg-quality chain: does shell quality scale egg revenue, does housing-guide compliance pay, and is the range premium live at settlement rather than only on paper?
 
-## Verdict
+**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes; runtime outcomes are marked *not re-probed*, and findings rest on file/symbol evidence with live-caller chains.
 
-- **Overall: Fully functional.**
-- **Technical support: Fully functional.** `eggShellQualityMultiplier`, the lot `gradeMultiplier`
-  and the housing guide premium all have live callers that feed the same revenue number.
-- **Economic result: Fully functional.** Free-range housing pays a 1.12 egg premium and shell
-  quality and lot grade scale the payable price. One published alias (`RANGE_EGG_PREMIUM_PCT`)
-  has no caller, and the shell default of 96% quietly caps flocks without a recorded shell value.
+**Verdict:** READY WITH DEFECTS. Shell quality and the free-range housing premium both reach cash, but a B-grade egg lot is discounted twice through two disagreeing grade tables, the range premium is not aggregated worst-case across contributing lots, and `RANGE_EGG_PREMIUM_PCT` itself is only used by the test fixture.
 
-No dispatcher probe was run; all claims are source-derived.
+## Index
 
-## Enhancement pass
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 | [01-orientation.md](01-orientation.md) | Partial: shell quality visible, sale terms not |
+| 2 | [02-shell-quality.md](02-shell-quality.md) | Works: multiplier reaches paid price and output |
+| 3 | [03-grade-multiplier.md](03-grade-multiplier.md) | Broken: egg grade discounted twice |
+| 4 | [04-housing-guide.md](04-housing-guide.md) | Works: matrix premium live via `eggHousingPremiumMultiplier` |
+| 5 | [05-range-premium.md](05-range-premium.md) | Works with defect: constant test-only, premium first-lot |
+| 6 | [06-public-sale.md](06-public-sale.md) | Works: engine quote, caller prices ignored |
+| 7 | [07-quality-payoff.md](07-quality-payoff.md) | Works: real gap (analysis only) |
+| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, lot value removal, standing |
 
-- **Verdict:** original verdict Fully functional -> enhanced verdict Fully functional
-  (unchanged; the economic transmission still holds).
-- **Counts:** 2 confirmed / 0 corrected / 1 invalidated / 1 new.
-- F19-1 is invalidated: `RANGE_EGG_PREMIUM_PCT` is read at `grazing.ts:1010`. NEW-01 adds a
-  Medium: `eggShellQualityMultiplier(state)` prices every egg sale from *all* stored egg lots
-  (`registry-livestock-sales.ts:557-558`), not the lots being sold. See
-  [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Severity summary
 
-## Stage documents
+| Severity | Count | Ids |
+| --- | --- | --- |
+| High | 0 | - |
+| Medium | 2 | F-19-01, F-19-02 |
+| Low | 3 | F-19-03, F-19-04, F-19-05 |
 
-| Stage | File | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Shell quality | [stage-2-shell-quality.md](stage-2-shell-quality.md) | Functional |
-| 3 Grade multiplier | [stage-3-grade-multiplier.md](stage-3-grade-multiplier.md) | Functional |
-| 4 Housing guide | [stage-4-housing-guide.md](stage-4-housing-guide.md) | Functional |
-| 5 Range premium | [stage-5-range-premium.md](stage-5-range-premium.md) | Functional (alias dead) |
-| 6 Public sale | [stage-6-public-sale.md](stage-6-public-sale.md) | Functional |
-| 7 Quality payoff | [stage-7-quality-payoff.md](stage-7-quality-payoff.md) | Functional (source-derived) |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | Functional (magnitude not probed) |
-
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).

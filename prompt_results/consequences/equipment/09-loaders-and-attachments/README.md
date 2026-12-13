@@ -1,27 +1,56 @@
-# Loaders and attachments consequence audit
+# Consequence audit - loaders and attachments
 
-Scope: `skid_loader`, `skid_loader_bucket`, `skid_loader_blade`, `skid_loader_forks`, plus the construct-operation infrastructure they build.
+Scope: `skid_loader`, `skid_loader_bucket`, `skid_loader_blade`,
+`skid_loader_forks`. Constructed infrastructure assets (ditches, culverts, lanes,
+entrances, fences), fields, crops, workers and markets are coupling paths.
 
-Run identity: seed 42, `standard`, "standard diversified farm", 365 days (730 for infrastructure persistence), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed.**
+## Run identity
+
+| Item | Value |
+|---|---|
+| Seed | 1 (repeats 2, 3) |
+| Ruleset | standard (`realism_v1` for zoned field access) |
+| Opening scenario | standard diversified farm |
+| Observability / detail | full / herd |
+| Perturbation | baseline |
+| Difficulty | standard |
+| Stance | pragmatist |
+| Horizon | 365 days; 730 days for infrastructure persistence |
+| Runtime | **not re-probed** (no dispatcher probe authorized) |
 
 ## Overall verdict: Partially functional
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+Technical support: **Partially functional**. Attachment fitting, overload
+refusal at configuration, construct condition gain, storm/flood damage,
+inspection/repair, fire and spill seams exist. But the loader suitability,
+overload wear and tip hazard are computed and echoed, never settled; the
+construct order carries no sub-task, so the suitability gate does not run on
+the work order; and the booked load is a caller argument.
 
-- Technical support: **Partially functional**. Attachment compatibility, overload wear uplift, tip hazard, operator safety gate and infrastructure inspect/repair are implemented (`src/farmbench/engine/application-constraints.ts:2021`, `:2063`, `:2081`; `engine/labor.ts:650`; `tools/registry/infrastructure.ts`). Full construct-defect and fire/spill chains were not traced.
-- Economic result: **Not verifiable**. No run was executed.
+Economic result: **Partially functional**. Repair costs, asset condition,
+crop and structure damage are priced against persisted state, but misuse and
+overload have no economic consequence, so a reckless construct is free.
 
-## Enhancement pass
+## Evidence classes
 
-Enhancement pass (source re-verification, runtime not re-probed): 1 confirmed, 0 corrected, 0 invalidated, 1 new. The new finding NEW-01 (Medium) records that loader misuse uplift and tip/rollover hazard are computed but never settled, and that the overload gate trusts a caller-declared load (`application-constraints.ts:2063,2081,2100`; `machine-capability.ts:436-511`). F1 remains a Low scope note with all cited symbols re-verified. Details in `findings-and-fixes.md` and `verification.md`.
+source-verified (all findings), committed-artifact (catalog rows),
+historical (prior 09 run only as a lead), runtime-probed (none).
 
-## Evidence
+## Premises corrected from the prompt
 
-- Catalog ids present: `skid_loader:412`, `skid_loader_bucket:441`, `skid_loader_blade:470`, `skid_loader_forks:499` (`src/farmbench/catalog/data/equipment.json`).
-- `constructAttachmentGate` (`application-constraints.ts:2021`), `loaderOverloadWearUpliftPct` (`:2063`), `loaderTipHazardPct` (`:2081`), `loaderOperatorSafetyGate` (`engine/labor.ts:650`).
+- There is no opening skid loader or attachment in `starting_fleet`
+  (`equipment.json:1001+`); every unit is purchased, and a purchased
+  attachment gets a generated `machineId` with a stamped fuel tank (F4).
+- The prior 09 run existed and its NEW-01 is re-assessed below, not re-asserted.
 
 ## Files
 
-`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`,
+`verification.md`.
 
-Caveats: no tests/lint/typecheck/lat/provider; horizon nominal.
+## Caveats
+
+No tests, lint, typecheck, `lat check`, full checks or providers were run. The
+`lat.md` documents named by the prompt as the implementation map
+(`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`,
+`navigation.md`) do not exist in this tree.

@@ -2,73 +2,67 @@
 
 ## Fixed evidence setup
 - Seed: 42
-- Ruleset: current
+- Ruleset: current (standard)
 - Opening scenario: "standard diversified farm"
 - Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe was authorized; no `bun test`, no
-  full check chain, no live model provider, no lat CLI).
+- Runtime: **not re-probed** - no dispatcher probe was authorized, no
+  `bun test`, no full check chain, no live model provider.
 
-## What I verified (source-verified)
-- `WINTERISATION_DEADLINE_DAY = 280`, `WINTERISATION_COST_CENTS = 6_000`,
-  `BURST_PIPE_REPAIR_COST_CENTS = 65_000`, `BURST_REPAIR_WINDOW_DAYS = 21`,
-  `FROST_PROTECTION_COST_CENTS = 18_000` and the frost survival cap (0.85/0.70).
-- `winterisationStatus`, `burstPipeOutcome`, `applyBurstToField`, `burstActive`,
-  `clearBurstFromField`, `applyBurstFromField`/`pipeBurstIrrigationGate`,
-  `applyWinteriseCompletion`, `frostPlantingGate`, `frostProtectionOutcome`,
-  `frostGuardActiveOn`, `fieldWaterBudgetView` in `engine/water-rights.ts`.
-- Shared burst gate between `checkIrrigationFeasibility` and settlement; all seven
-  rejection codes present and non-destructive.
-- Night burst write is sole stamp writer (`agronomy.ts:2127-2136`); billing is once
-  (`settleAgronomyCharges`, marker `burstCostPosted`); `repair_burst_pipe` is cost-once.
-- Winterisation tool posts 6,000 c once and rejects already-winterised / no-system /
-  insufficient funds (`registry-work-orders.ts:2277-2427`).
-- Frost arm tool, capacity cap 4, Night resolution against seeded `tMinC`, guard not
-  overwritten when stronger.
-- `fieldWaterBudgetView` is called at `observability.ts:597` (contradicts the "no
-  caller" premise).
+## Read first
+`lat.md/land-water.md`, `catalog-domains.md`, `weather.md`, `crops.md`,
+`information-programs.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`,
+`tool-domains.md`, `tool-plumbing.md`, `invariants.md`, root `README.md` and
+`CHANGELOG.md`. Test sections under `lat.md/tests/**` were excluded.
 
-## What I could not verify
-- Exact mm-level drainage/irrigation interaction magnitude (not re-probed).
-- Per-source electricity tariffs from `water.json` (not re-read in full).
-- Realized yield/economic effect of frost guard or burst outage over a season
-  (requires a run; not authorized).
-- Dispatcher success of each tool path (source-only audit cannot prove it).
+## What was verified from source
+- Hazard constants and state: `WINTERISATION_DEADLINE_DAY = 280`,
+  `WINTERISATION_COST_CENTS = 6_000`, `BURST_PIPE_REPAIR_COST_CENTS = 65_000`,
+  `BURST_REPAIR_WINDOW_DAYS = 21`, `FROST_PROTECTION_COST_CENTS = 18_000`,
+  `WINTERISATION`/burst field seams (`engine/water-rights.ts:951-1191`,
+  `engine/state/field-state.ts:213-272`).
+- One shared burst gate: `checkIrrigationFeasibility:658` and
+  `applyIrrigateCompletion:1692` both call `applyBurstFromField`.
+- Night is the sole burst-stamp writer (`engine/agronomy.ts:2134-2147`); the
+  bill posts once (once-key `engine/agronomy-charges.ts:12-23,78-81` + marker
+  `burstCostPosted`); `repair_burst_pipe` cannot double-charge
+  (`tools/registry/infrastructure.ts:626-729`).
+- Winterisation tool and completion stamp
+  (`tools/registry-work-orders.ts:2277-2427`,
+  `engine/crop-completion.ts:1715-1717`).
+- Frost arm tool validates eligibility (`tools/registry/water-operations.ts:104-163`),
+  Night resolves against seeded `tMinC` with a capacity of 4
+  (`engine/water-operations.ts:344-512`).
+- Guard reaches the kill gate and thermal quality (`engine/agronomy.ts:1818-1832`,
+  `:1981-1988`, `engine/crop-kill-gates.ts:198-201`).
+- `fieldWaterBudgetView` has a live read-only caller
+  (`tools/registry/observability.ts:637`); `frostGuardActiveOn` is called at
+  `engine/water-operations.ts:456` and `tools/registry/water-operations.ts:378`.
+
+## What could not be verified
+- Dispatcher success of each tool path (no runtime probe).
+- Realized season yield/economic effect of the frost guard, the burst outage or
+  winterisation (requires a run).
+- Exact mm-level drainage/irrigation interaction magnitude.
+- Whether the catalog would ever ship a `reclaimed` source (only two sources
+  exist today).
 
 ## Commands / queries used
-- `grep -rn "<symbol>" src/farmbench --include=*.ts` for each named helper and stage
-  symbol; `grep -n "export function|export const|export interface|export type"` on
-  `water-rights.ts` and `water-operations.ts` to enumerate the surface.
-- Direct file reads of `engine/water-rights.ts`, `engine/water-operations.ts`,
-  `engine/agronomy-field-weather.ts`, `engine/agronomy-charges.ts`, `engine/agronomy.ts`,
-  `catalog/water.ts`, `tools/registry/{water,water-operations,infrastructure,field-work,observability}.ts`,
-  `tools/registry-work-orders.ts`, `tools/registry-work-order-planting.ts`,
-  `lat.md/land-water.md`.
-- `rg` was unavailable in the environment; the grep tool was used instead.
+- `grep -rn "<symbol>" src/farmbench --include=*.ts` for each named helper
+  (`frostPlantingGate`, `frostProtectionOutcome`, `frostGuardActiveOn`,
+  `burstPipeOutcome`, `burstUntilDay`, `burstCostPosted`, `waterStressFactor`,
+  `pivotUniformityPct`, `fieldWaterBudgetView`, `settleAgronomyCharges`, ...).
+- `grep -n "export function|export const|..." engine/water-rights.ts` to
+  enumerate the surface.
+- Direct reads of `engine/water-rights.ts`, `engine/water-operations.ts`,
+  `engine/agronomy.ts`, `engine/agronomy-field-weather.ts`,
+  `engine/agronomy-charges.ts`, `engine/tile-drainage.ts`,
+  `engine/crop-kill-gates.ts`, `catalog/water.ts`,
+  `tools/registry/{water,water-operations,infrastructure,field-work,observability}.ts`,
+  `tools/registry-work-orders.ts`, `tools/registry-work-order-planting.ts`.
 
 ## Evidence-class summary
-- source-verified: majority of claims.
+- source-verified: all claims in the stage documents and findings.
 - committed-artifact: none relied on.
 - runtime-probed: none.
-- historical: prior finding ids only (WF-01), re-derived from source before use.
-
-## Enhancement pass
-
-Re-verified against the current tree (source-verified, read-only):
-
-- `engine/water-rights.ts`: `frostPlantingGate` `:1230-1282`; `FROST_PROTECTION_COST_CENTS`
-  `:1290`; `frostProtectionEligibility` `:1316-1332`; `frostProtectionOutcome` `:1335-1348`;
-  `fieldWaterSetbackCheck` `:1363-1399`; burst outcome/stamp/gate `:991-1107`;
-  `frostGuardActiveOn` `:1959-1968`.
-- `engine/water-operations.ts:104-157` (`WaterOpsState` seam), `:299-319` (`pay`),
-  `:322-414` (`armFrostProtection`), `:417-490` (Night resolution), `:718-750`
-  (`frostHarvestGateForField`); `engine/labor-system.ts:512`; `engine/agronomy.ts:1824-1848`.
-- `tools/registry/water-operations.ts:95-163`, `:310-330`;
-  `tools/registry/water.ts:267-300`; `tools/registry/observability.ts:597`;
-  `tools/registry-work-order-harvest.ts:537`; `tools/registry-work-orders.ts:682`.
-
-Could not re-verify: mm-level drainage/irrigation interaction magnitude, realized yield
-effect of frost guard or burst outage, dispatcher success of each path (no runtime probe
-authorised).
-
-Evidence classes: source-verified for all enhanced claims; committed-artifact none; runtime-probed
-none; historical none relied on. Enhancement counts: confirmed/corrected/invalidated/new = 4/1/0/0.
+- historical: prior finding ids (WF-01, FW-01..FW-04) were re-derived from
+  current source before reuse; FW-01 (new medium) and FW-06..FW-09 are new.

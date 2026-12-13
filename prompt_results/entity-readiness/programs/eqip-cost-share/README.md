@@ -1,54 +1,63 @@
-# Entity audit: conservation cost-share program `eqip`
+# EQIP cost-share (`eqip`) readiness audit
 
-Narrow-entity audit of the EQIP cost-share program and its preapproval / payment path,
-source-first, with no runtime probe.
+Entity: `eqip` - the Environmental Quality Incentives Program cost-share on
+conservation practices, with practice preapproval, a 50% share, a per-acre rate
+cap and a CRP stacking conflict.
+Scope: program identity, preapproval, conservation gate, stacking conflict,
+payment and provenance.
 
-- **Fixed evidence setup**: seed 42, current ruleset, opening scenario "standard
-  diversified farm", horizon 365 days.
-- **Runtime behaviour**: *not re-probed*. All claims are **source-verified** unless
-  labelled otherwise.
+## Evidence setup
+
+- Seed 42, ruleset `standard`, opening scenario "standard diversified farm",
+  horizon 365 days, persona: an AI agent auditing this one entity through the
+  public tool surface.
+- **No runtime probe was performed.** Claims are `source-verified`,
+  `committed-artifact`, `historical`, or explicitly source-derived arithmetic.
+- The previous run's folder contents were replaced by this audit.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional** (unchanged).
+**Partially functional.**
 
-- **Technical support**: EQIP now runs through the shared extended-program gate with a
-  year-scoped preapproval record, a conservation gate, a `eqip:crp` stacking conflict, a
-  pool cap, and a scheduled receivable settled once by `grantReceiptsNight`. The
-  unresolved gaps are that the "eligible cost" is synthesized as `acres × rate cap`
-  rather than the actual practice cost (the caller cost is deliberately ignored), the
-  payment lag uses the band minimum (60 days) while the calibrated midpoint is 90, one
-  yearly preapproval unlocks any field/practice, and a second EQIP application in the
-  same year is refused as a self-conflict even for a different field.
-- **Economic result**: pays `min(acres × 3800 × 50%, acres × 3800)` = 1,900 c/acre from a
-  45,000,000 c pool, which is generous and bounded, but it is not a share of real
-  practice cost and cannot be repeated across fields in one season.
+Separate results:
 
-## Enhancement pass
+- **Technical support:** the definition is live (`evaluateExtendedProgram`),
+  the claim requires a bound preapproval, a completed practice work order or a
+  recorded practice cost, a conservation check, and it posts a once-only
+  receivable settled by `grantReceiptsNight`. CRP stacking is rejected. Gaps:
+  preapproval can be obtained **after** the practice work, so a retroactive
+  application succeeds; the cost basis can be an unrelated work order's
+  expenses or a synthesized per-acre fallback; one work order cost can back
+  multiple practice claims; `allocateExtendedPrograms` is not the live
+  allocation; and the named service-factor authority has no EQIP caller.
+  Runtime behavior is **not re-probed**.
+- **Economic result:** the payment is `min(eligibleCost x 50%, acres x 3,800c)`
+  against a 45,000,000c aggregate cap. The rate band is 3,400-4,200c/acre; the
+  live cap uses the midpoint. Actual profitability is **not re-probed**.
 
-Re-verified against current source (no runtime probe): 6 confirmed, 1 corrected,
-0 invalidated, 2 new. The verdict is unchanged, but the new High finding NEW-01 is
-material: the EQIP payment is not bound to a field, a practice or any work evidence -
-`acres` is caller-declared and uncapped except by the pool - so the "generous and
-bounded" economic result is bounded only by the pool, not by the farm. EQ-06's line
-range was corrected. See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+## Gate summary
 
-## Stage documents
-
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Program identity | [stage-1-program-identity.md](stage-1-program-identity.md) | Fully functional |
-| 2 Preapproval | [stage-2-preapproval.md](stage-2-preapproval.md) | Partially functional |
-| 3 Conservation gate | [stage-3-conservation-gate.md](stage-3-conservation-gate.md) | Partially functional |
-| 4 Stacking conflict | [stage-4-stacking-conflict.md](stage-4-stacking-conflict.md) | Fully functional |
-| 5 Payment and provenance | [stage-5-payment-and-provenance.md](stage-5-payment-and-provenance.md) | Partially functional |
+| Gate | Status | Basis |
+|---|---|---|
+| Exposed | Pass | one definition, one application tool, one preapproval tool |
+| Reachable | Pass | field + practice + preapproval + completed work or cost |
+| Executed | Pass | state-bound markers and scheduled receipt |
+| Effective | Partial | preapproval ordering, cost basis, multi-practice sharing |
+| Observable and recoverable | Pass with note | specific codes and ignoredArgs |
+| Settled and durable | Pass | receivable -> cash once at Night |
+| Repeatable and economical | Partial | per field/practice/year guard; shared cost basis |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 2 High,
-3 Medium, 4 Low** (9 findings after the enhancement pass).
+Counts: **Critical 0 - High 1 - Medium 3 - Low 3** (7 findings).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Verification
+## Files
 
-See [verification.md](verification.md).
+- `stage-01-program-identity.md`
+- `stage-02-preapproval.md`
+- `stage-03-conservation-gate.md`
+- `stage-04-stacking-conflict.md`
+- `stage-05-payment-and-provenance.md`
+- `findings-and-fixes.md`
+- `verification.md`

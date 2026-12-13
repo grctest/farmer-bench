@@ -1,126 +1,51 @@
-# Findings and fixes - IPM scout farmer
+# Findings and fixes - IPM threshold scout
 
-Ranked Critical / High / Medium / Low. Counts after the enhancement pass:
-Critical 0, High 1, Medium 2, Low 3 (original: Critical 0, High 1, Medium 1, Low 3).
+## IPM-01 - Medium - Threshold decision is not re-checked when a spray is activated or resumed
 
-## F-40-1 (High, confirmed; scope corrected) - Resistance gate is mode-blind, blocking rotation
-
-- Severity: **High**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/field-work-resistance.ts#sprayResistanceDecision` (`:31-34`) and `#sprayThresholdBlock` (`:256-268`); `src/farmbench/engine/agronomy.ts#fieldMoaResistance` (`:617-726`).
-- Re-verified: `sprayResistanceDecision` still takes no product, returns the all-mode peak and blocks at `SPRAY_RESISTANCE_GATE = 0.9` (`field-work-resistance.ts:24,31-34`); `sprayThresholdBlock` calls it without the booked product (`:256-268`); `fieldMoaResistance` still returns the peak over every mode (`agronomy.ts:721-725`). (source-verified)
-- Scope correction: the same all-mode peak is not only the booking gate. It also drives the spray-efficacy penalty in the Night quality pass (`agronomy.ts:1653`, `Math.min(0.5, fieldMoaResistance(...))`), the weed-labelled alerts in `weedRiskView` (`src/farmbench/tools/registry/observability.ts:408,421-432`, codes `WEED_RESISTANCE_LIMIT`/`WEED_RESISTANCE_BUILDING` even for insecticide/fungicide modes), the observation alert (`src/farmbench/engine/observe-alerts.ts:2148-2162`) and the field invariant (`src/farmbench/engine/state/invariants.ts:637-640`). A rotated program is therefore penalised at every read, not just at booking.
-- Why: `fieldMoaResistance` returns the peak factor over every mode, and the gate
-  blocks when that peak is >= 0.9 without considering which product the agent is
-  about to apply. A field with high resistance in mode A is refused for mode B,
-  so the persona's core strategy - rotate modes before resistance bites - fails
-  exactly when it is needed. It also gives a misleading `enablingTool:
-  'scout_field'` for a problem scouting cannot fix.
-- Exact fix: pass the booked product into the decision, derive its mode via
-  `productMode`/`sprayModeOfAction`, and evaluate resistance for that mode only
-  (e.g. `fieldMoaResistanceForMode(workOrders, fieldId, mode)`); keep the peak as
-  an advisory field, and return `RESISTANCE_LIMIT` with `enablingTool` naming a
-  non-chemical alternative when the booked mode itself is saturated.
-- Improved fix: also make the non-booking consumers mode-aware or mode-neutral.
-  Expose per-mode factors (and the peak) from `fieldMoaResistance`, use the
-  chemistry actually applied (or the settled profile's guild) for the
-  `fieldPestQuality` efficacy penalty instead of the peak, and stop publishing
-  `WEED_RESISTANCE_*` codes for non-weed resistance in `weedRiskView`. Keep the
-  peak readout for advisory display and the invariant band check.
-- Positive regression: field with mode A at 0.95 can still book a mode B spray.
-- Negative regression: a mode A spray is still refused at 0.95, and a rotated
-  program cannot drive any single mode past the gate unnoticed.
-
-## F-40-2 (Medium, confirmed) - Beneficial releases do not stack
-
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/beneficials.ts#beneficialSuppression` (`:360-383`), `#beneficialFieldFactor` (`:283-303`), `#MAX_BENEFICIAL_RELEASES_PER_FIELD` (`:63`).
-- Re-verified: both helpers still take `Math.max` of efficacy across active releases (`beneficials.ts:377,298`), so a second release against the same pest changes the factor by zero. The six-release cap is still active-only (`:63,156`). (source-verified)
-- Why: suppression returns `max(efficacy)` across active releases, so a second
-  release against the same pest costs cash and consumes an inventory lot while
-  changing the damage factor by zero. The six-release cap implies stacking was
-  intended.
-- Exact fix: combine efficacies multiplicatively
-  (`factor *= 1 - efficacy`) before the floor, or refuse a redundant release with
-  a specific code naming the already-active release.
-- Fix assessment: valid as written, but it collides with F-40-3 - once efficacies
-  combine multiplicatively, `MIN_SUPPRESSION` becomes binding and the two fixes
-  should land together. The same helper feeds `fieldPestSuppression`
-  (`agronomy.ts:814-832`), `activeBeneficialReleaseView` (`beneficials.ts:250-279`)
-  and the release tool's returned `suppression` (`tools/registry/field-work.ts:1759-1765`),
-  so the regression suite must cover all three consumers, not only settlement.
-- Positive regression: two distinct beneficials targeting the same pest yield a
-  lower damage factor than either alone.
-- Negative regression: releases targeting different pests do not cross-suppress,
-  and the active cap still counts only active records.
-
-## F-40-3 (Low, confirmed) - `MIN_SUPPRESSION` floor is non-binding
-
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` (`:66`) with the profile table (`:24-57`).
-- Re-verified: the largest published efficacy is still 0.4 (`parasitic_wasp`, `beneficials.ts:45`), so the helper never returns below `1 - 0.4 = 0.6`, above the 0.4 floor (`:382`). (source-verified)
-- Why: the largest published efficacy is 0.4, so `1 - 0.4 = 0.6`, always above
-  the 0.4 floor. The constant can never change a result, which hides intent and
-  makes a later efficacy edit silently clamp.
-- Exact fix: either delete the floor or set it from the documented maximum
-  suppression policy and add a test that exercises an efficacy above 0.6.
-- Fix assessment: valid, but the floor only becomes exercisable after the F-40-2
-  stacking fix; land them together.
-- Positive regression: a profile with efficacy 0.7 returns the intended floored factor.
-- Negative regression: current profiles keep their exact factors.
-
-## F-40-4 (Low, confirmed) - Dead `advisory` option in `pestPressureComponents`
-
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/agronomy.ts#pestPressureComponents` (`:873-890`).
-- Re-verified: `advisory` is declared in the options type (`agronomy.ts:883`) and never read in the function body (`:896-981`); a grep for `advisory:` across `src/farmbench` finds no caller passing it to this function. (source-verified)
-- Why: `options.advisory` is declared but never read, and no caller passes it
-  (grep over `src/farmbench` finds only the declaration). It advertises a
-  behavior that does not exist.
-- Exact fix: remove the field, or implement the intended advisory scaling and
-  wire it from the scouting path.
-- Positive regression: advisory reads differ from settlement reads in the documented way.
-- Negative regression: settlement reads are unchanged.
-
-## F-40-5 (Low, confirmed) - Stale remediation note: H-40-1 is not reproducible
-
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: prompt note versus `src/farmbench/engine/pests.ts:936`, `src/farmbench/tools/registry/field-work-advisory.ts:232`, `src/farmbench/engine/observe-alerts.ts:1930`, `src/farmbench/engine/crop-zones.ts:1645`, `src/farmbench/engine/agronomy.ts:1973`.
-- Re-verified: `pestDegreeDayPressure` has three callers (`pests.ts:936` inside `pestAdvisoryPressure`, `field-work-advisory.ts:232`, `observe-alerts.ts:1930`), and `diseaseInfectionPressure` is called from `crop-zones.ts:1648` with its result written to stand telemetry at `agronomy.ts:1973-1975`. The prompt's "Still open (High): H-40-1" note (`prompts/scenario-prompts/40-ipm-scout-farmer.md:82`) is stale. (source-verified)
-- Why: the note claims `pestDegreeDayPressure` has no caller and advisory
-  pressure never reaches stand infection state. Current source shows three
-  callers and a separate live `diseaseInfectionPressure` -> telemetry path.
-  Keeping the stale note misleads the next agent into re-fixing a resolved issue.
-- Exact fix: update the remediation state entry to resolved with the current
-  owner symbols; do not change engine code.
-- Positive regression: a future audit reading the note is pointed at live code.
-- Negative regression: no engine behavior changes (documentation only).
-
-## New findings (enhancement pass)
-
-## NEW-01 (Medium) - Persisted stand `infectionPressure` is never cleared, so a past peak drives advice, quality and harvest forever
-
-- **Severity:** Medium
 - **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/agronomy.ts:1973-1975` (telemetry only written when `infectionPressure > 0`); `src/farmbench/engine/crop-zones.ts#withStandTelemetry` (`:1533-1545`, merges only defined keys); consumers `src/farmbench/tools/registry/field-work-advisory.ts:164` (`input.stand.infectionPressure ?? pestAdvisoryPressure(...)`), `src/farmbench/engine/agronomy.ts:1610-1613,1669` (disease quality factor), and `src/farmbench/engine/crop-completion-harvest.ts:962-965,1008-1012` (Fusarium/DON and corn/soybean disease grade).
-- **Why:** the Night pass spreads `infectionPressure` into the telemetry object only when it is strictly positive, and `withStandTelemetry` writes only the keys present in the patch. Nothing else ever removes or decays the field (grep over `src/farmbench` finds writers and readers, no clearer). Once a single infection event sets it, the last positive value survives for the life of the stand: the scouting advisory prefers it over the fresh degree-day/wetness model, the quality pass takes `Math.max(model, persisted)`, and harvest reads it for DON risk and grade. A wet week early in the season can therefore force a head-blight/DON outcome after weeks of dry weather, and the agent cannot see that the read is stale.
-- **Exact fix:** write the field unconditionally (including `0`) in the telemetry patch, or teach `withStandTelemetry` to clear telemetry-managed keys when the patch omits them; alternatively persist `{ value, day }` and have every consumer ignore it after a bounded freshness window. Keep the harvest readers on the same freshness rule.
-- **Positive regression:** pressure rises to 0.6 on day N, then the model returns 0 on day N+1; the persisted stand value returns to 0 and advice/quality/harvest stop using 0.6.
-- **Negative regression:** while the model pressure stays at 0.4, the value persists across ticks and is still consumed by the advisory, quality and harvest paths; a new stand starts with no inherited value.
+- **Where:** `sprayThresholdBlock` is called only from `spray_field` (`src/farmbench/tools/registry/field-work.ts:417`); activation (`src/farmbench/tools/registry-work-order-activation.ts:725`) and resume (`src/farmbench/tools/registry/scheduler.ts:1297-1400`) run only label/weather/resource checks.
+- **Why:** `SPRAY_SCOUT_FRESHNESS_DAYS = 45` (`field-work-resistance.ts:18`). A spray booked with a fresh above-threshold read can be paused by weather and resumed weeks later, after the scout expired or after a newer below-threshold read. The gate that gives the persona its whole edge is only enforced at booking.
+- **Fix:** call `sprayThresholdBlock(state, order.fieldId, order.effectData?.productId)` in the activation/resume path for `spray` orders before binding capacity, returning the same `ENABLING_TOOL_REQUIRED` / `BELOW_ACTION_THRESHOLD` / `RESISTANCE_LIMIT` codes.
+- **Positive regression:** book a spray on a fresh treat read, re-scout below threshold, activate → expect `BELOW_ACTION_THRESHOLD`, no machine or operator bound, no inventory consumed.
+- **Negative regression:** fresh above-threshold scout → activation succeeds and completion consumes the same product once.
 
-## Enhancement pass summary
+## IPM-02 - Medium - Zone-scoped scout persists a field-level pressure record
 
-| Finding | Disposition | Basis |
-| --- | --- | --- |
-| F-40-1 | Corrected (scope; High retained) | `field-work-resistance.ts:31-34,256-268`; `agronomy.ts:721-725,1653`; `observability.ts:408,421-432` |
-| F-40-2 | Confirmed | `beneficials.ts:283-303,360-383` |
-| F-40-3 | Confirmed | `beneficials.ts:24-57,66,382` |
-| F-40-4 | Confirmed | `agronomy.ts:873-890,883`; no caller passes `advisory` |
-| F-40-5 | Confirmed | `pests.ts:936`; `field-work-advisory.ts:232`; `observe-alerts.ts:1930`; `crop-zones.ts:1648`; `agronomy.ts:1973-1975` |
-| NEW-01 | New (Medium) | `agronomy.ts:1973-1975`; `crop-zones.ts:1533-1545`; `field-work-advisory.ts:164`; `crop-completion-harvest.ts:962-965,1008-1012` |
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/field-work.ts:709-756` (zone scope and `pressureOverride`), `:930-946` (record without a zone field).
+- **Why:** `scout_field zoneId=...` replaces all three pressure components with the zone's values and writes one field-history entry. `sprayThresholdBlock` (`field-work-resistance.ts:118-221`) and `pestObservationAlerts` (`pests.ts:634-700`) read that entry as whole-field truth, so a hot zone can justify spraying the whole field and a cool zone can block a justified whole-field spray.
+- **Fix:** persist `zoneId` on the scouting entry and either require a whole-field entry for the spray gate or map zone coverage to the sprayed area.
+- **Positive regression:** scout one zone at high pressure, attempt a whole-field spray → refused (or restricted to that zone), and the alert names the zone.
+- **Negative regression:** whole-field scout above threshold → spray allowed and the alert names the field.
 
-Counts: 4 confirmed, 1 corrected, 0 invalidated, 1 new. Runtime not re-probed.
+## IPM-03 - Low - Alert uses a 7-day peak while the booking gate uses the latest read
+
+- **Evidence class:** source-verified.
+- **Where:** `pestScoutingAccumulatedPressure` (`pests.ts:249-275`) with `PEST_SCOUTING_WINDOW_DAYS = 7` (`:25`) feeds `pestObservationAlerts` (`:634-700`); `sprayThresholdBlock` reads only the newest matching record (`field-work-resistance.ts:164-221`).
+- **Why:** after a high read followed by a low re-scout, the alert still says "exceeds the economic threshold; scout_field then spray_field" while the gate refuses with `BELOW_ACTION_THRESHOLD`, or the reverse when the latest record lacks a treatment block. Contradictory guidance is material friction.
+- **Fix:** have the alert evaluate the same latest treatment/pressure decision as the gate (or include the peak's day and a "latest read below threshold" qualifier).
+- **Positive regression:** high read on day 10, low read on day 11 → no spray alert on day 11.
+- **Negative regression:** high read on day 10 with no newer read → alert persists for 7 days.
+
+## IPM-04 - Low - Implementation-map documents named by the prompt are absent
+
+- **Evidence class:** source-verified (directory listing of `lat.md/`).
+- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` do not exist.
+- **Fix:** restore the maps or point the prompts at the current documents.
+- **Positive regression:** every `lat.md/...` path in the prompt resolves.
+- **Negative regression:** removing a referenced map fails the prompt-lint check.
+
+## IPM-05 - Low - Scouting-history pressure ignores the weather input used at settlement
+
+- **Evidence class:** source-verified.
+- **Where:** `scout_field` calls `pestPressureComponents` with no options (`field-work.ts:745-751`); harvest settlement passes `{ weather: pestWeatherInputFor(localWeather) }` (`agronomy.ts:1625-1637`).
+- **Why:** the recorded `pressure` (consumed by alerts and the fallback threshold block) can diverge from the pressure that settles the loss, and from the advisory `epidemiology` block in the same tool result, which uses live weather.
+- **Fix:** pass the field weather input into the scout's `pestPressureComponents` call, the same way settlement does.
+- **Positive regression:** on a wet day the recorded pressure equals the advisory's component pressures within the noise band.
+- **Negative regression:** on a dry day both remain at the seeded baseline.
+
+## Notes
+
+- H-40-1 does not reproduce as stated and is not carried as a finding: `pestDegreeDayPressure` has live callers and stand infection is persisted by the crop-zone path through `diseaseInfectionPressure`; the advisory-only role is documented design.
+- No Critical or High finding: no dead advertised capability, money mint or state corruption was established.
+- All runtime behaviour is not re-probed.

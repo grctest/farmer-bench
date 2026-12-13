@@ -1,48 +1,29 @@
 # Stage 3 - Best and worst conditions
 
-## Stage question
+Verdict: **Partially functional** (source-verified). Finding G2-02.
 
-Does `greenhouseDiseaseFactor` rise from persisted humidity/temperature/wetness and actually reduce yield or quality, does `advanceGreenhouseNight` apply overnight temperature and disease progression, and does `buildObservation` publish setpoints, current climate, disease pressure and the next enabling tool before the crop is lost?
+## Claim under test
 
-## Gate verdicts
+Best is a stable warm, humid, ventilated climate with adequate light/CO2 and low `greenhouseDiseaseFactor`; worst is a cold night, heat spike, sustained humidity, stuck vent or unchecked pest outbreak. `greenhouseDiseaseFactor` must rise from persisted humidity/temperature/wetness and actually reduce yield or quality; `advanceGreenhouseNight` must apply overnight temperature and disease progression; `buildObservation` must publish setpoints, current climate, disease pressure and the next tool before loss.
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Trace
 
-## Evidence matrix
+| Condition | Live path | Class |
+|---|---|---|
+| Humidity disease | `greenhouseDiseaseFactor` 215-232: 1 at/below 78% RH, rising to 2 above, minus up to 0.5 for beneficial releases | source-verified |
+| Day/weather blend | `greenhouseDiseaseFactorForDay` 234-262 blends stored humidity with outside RH (vent 0.35, else 0.12) | source-verified |
+| Settlement | `greenhouseSettlementDiseaseFactor` 265-290 adds `min(1, heatingLoad) * degreePressure * 0.25`, consumed in the agronomy yield math (`agronomy.ts` 1694-1701) | source-verified |
+| Night progression | `advanceGreenhouseNight` 390-497: inside temperature from mode/setpoint/outside or fault, humidity drift, degree-hour integration, energy charge, fault roll/expiry | source-verified |
+| Energy by weather | `greenhouseEnergyFactorForDay` 292-320: heating demand `(setpoint - outside)/10` capped at 1; vent demand similarly | source-verified |
+| Status | tool `status` publishes mode, setpoint, humidity, target, degreeHours, stickyCount, releases, fault, `diseaseFactor` from `greenhouseDiseaseFactorForDay`, nextTool | source-verified |
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Disease factor rises above 78% humidity | `src/farmbench/engine/greenhouse-climate.ts:215-227` (`MOLD_HUMIDITY_THRESHOLD = 78`) | source-verified | Confirmed |
-| Beneficial releases reduce the factor | same, `biological = min(0.5, releases*0.15)` | source-verified | Confirmed |
-| Night integrates outside weather and drifts humidity | `src/farmbench/engine/greenhouse-climate.ts:432-453` | source-verified | Confirmed |
-| Degree-hours accumulate | `src/farmbench/engine/greenhouse-climate.ts:469` | source-verified | Confirmed |
-| Disease factor feeds harvest quality | `src/farmbench/engine/agronomy.ts:1664` (`greenhouseSettlementDiseaseFactor` inside `fieldPestQuality`) | source-verified | Confirmed |
-| Disease factor feeds transplant health | `src/farmbench/engine/transplants.ts:449` (`advanceTransplantNight`) | source-verified | Confirmed |
-| Status publishes disease factor and next tool | `src/farmbench/tools/registry/greenhouse.ts:234-251` | source-verified | Confirmed |
-| Status and settlement use different factor functions | status `greenhouseDiseaseFactorForDay`; settlement `greenhouseSettlementDiseaseFactor` (`greenhouse-climate.ts:265-289`) | source-verified | **Mismatch (GH-M2)** |
+## G2-02 (Medium): the published status disease factor omits the cold-night/degree-hour term that settlement applies
 
-## Full trace
+The status readout (`greenhouse.ts` 238-250) calls `greenhouseDiseaseFactorForDay` (humidity + weather only), while settlement calls `greenhouseSettlementDiseaseFactor`, which adds a heating-load x degree-hour term (up to +0.25). An agent watching status sees a lower disease pressure than the yield settlement will charge - exactly on cold heat-mode nights, when the extra term is largest. The stored-curve helper is deliberately kept as the published curve (`greenhouse-climate.ts` 265-275), but the observation is then not the settlement truth.
 
-1. **Public tool** - `manage_greenhouse action=status`; night is engine-driven.
-2. **Schema** - status reads no arguments except optional field scoping (status returns all fields).
-3. **Handler** - status maps seams at `greenhouse.ts:219-253`.
-4. **Engine mutation** - `advanceGreenhouseNight` rewrites humidity, degree-hours, fault and release records (`greenhouse-climate.ts:390-495`).
-5. **Scheduler/Night** - called from `labor-system.ts:510`; transplant health advances separately in `advanceTransplantNight`.
-6. **Observation** - `greenhouseAlerts` (humidity/fault/pest/scout) plus status fields.
-7. **Ledger/NAV** - energy debit per night (see stage 4); disease itself has no ledger line, its effect is quality/quantity at harvest.
-8. **Invariants** - humidity 0-100, degree-hours >= 0, sticky 0-40.
+Fix: publish the settlement factor (or both, labelled) in `manage_greenhouse status`, and surface `degreeHours` pressure. Positive regression: a cold heating night shows the same factor in status and settlement. Negative: a mild vented night shows both equal at the humidity factor.
 
-## Source-verified specifics and gaps
+## Notes
 
-- Best case (warm, ventilated, low humidity, beneficials active) lowers the disease factor; worst case (closed/heat, high humidity, pest outbreak) raises it and reduces grade/quantity through the quality path.
-- `greenhouseDiseaseFactor` is **not** cosmetic: it multiplies `fieldPestQuality`, which feeds crop quality, and it drains transplant health nightly.
-- **Gap GH-M2**: the status tool does not include the degree-hour/cold-night term that settlement applies, so the agent sees a lower disease pressure than is actually charged at harvest. This is the prompt's documented G2-02 caveat, still open.
-- No wetness term exists; the factor is humidity plus degree-hours only.
+- Humidity is the primary persisted driver; beneficial releases reduce the pressure up to 0.5.
+- The heat-spike side is only weakly modelled: there is no upper-temperature crop-stress term (see G2-06).

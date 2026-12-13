@@ -1,276 +1,124 @@
-# Solar array — findings and fixes
+# Findings and fixes - solar array
+
+Evidence base: current source at `/workspace/farmer-bench/src/farmbench`; no runtime probe was performed (unattended batch, source-only). Prior finding ids are kept where the same defect still exists in current source, but every status below was re-derived from today's code, not copied from an earlier report.
+
+Severity scale: Critical (core-loop blocker, state corruption, harness crash, money mint) / High (advertised capability dead, materially misleading, economically exploitable, major compliance gap) / Medium (partial mechanic, hidden state, material agent friction) / Low (localized schema/document/helper drift).
+
+## Open findings
+
+### EN-SOL-01 - Conversion accepts already-occupied fields (Medium)
+
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (guards only at lines 651-660); reverse direction at `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` (line 760 filter) and the pasture assignment path.
+- **Symptom:** Only `field.cropStand` and `field.energyUse` are refused. A field carrying `perennialBlock`, `enterpriseUse: 'conservation_easement'`, a fish pond, an active pasture lease, `intercrop` or `protectedStructure` converts successfully. The other enterprise's records, and its NAV (perennial bucket, pond structure), stay on the same acres while the energy site also earns. The reverse direction is open too: `enroll_land_enterprise` filters only on `enterpriseUse === undefined`, so an energy field can still be enrolled in a conservation easement (and get its annual payment) after conversion.
+- **Why it matters:** two enterprises priced on one field, one of them unusuable, and an easement payment on land that has been developed. Not a money mint, but a real double-use and NAV-honesty defect.
+- **Fix:** in `convertFieldToEnergy`, before the cap check, refuse `FIELD_OCCUPIED` (registered code) with a reason and enabling tool for each of: `field.perennialBlock` (`remove_perennial_block`), `field.enterpriseUse` (`terminate_land_enterprise`), `fishPondForField(state, fieldId) !== undefined` (pond removal path), `field.protectedStructure`, `field.intercrop`, and a non-terminated lease with `pastureFieldId === fieldId`. In `enroll_land_enterprise`, add `field.energyUse === undefined` to the field filter, and do the same in pasture assignment.
+- **Regression scenarios:**
+  - Positive: converting a clean, empty field still returns OK and posts capital + decommission once; NAV moves by `resale - capital - liability`.
+  - Negative: converting a field with an established perennial block returns `FIELD_OCCUPIED` with `enablingTool` and leaves ledger, cash, structures and fields byte-identical; enrolling an energy field returns a specific refusal and pays nothing.
+
+### EN-SOL-02 - A staged conversion blocks the whole field (Medium)
+
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (field write at 741-749; `staged` flag at 789); `src/farmbench/engine/agronomy.ts:1302` skips crop development on any `energyUse`.
+- **Symptom:** `acres` below the field size converts only those acres (capacity and revenue are staged), but `energyUse` is written on the whole field, so every remaining acre stops cropping. The result says `staged: true` without warning about the crop loss.
+- **Why it matters:** the agent pays for 1 acre of energy and loses the productive use of the rest; materially misleading quote/effect pair.
+- **Fix:** either (a) refuse partial conversion until partial land use exists (`VALIDATION_ERROR`/`NOT_SUPPORTED` when `convertedAcres < field.acres`), or (b) persist `energyUse.acres` and make `agronomy.ts` skip only the committed share (zones or acres), with `convertFieldToEnergy` refusing further staged conversions beyond the field. Option (a) is the minimal honest fix.
+- **Regression scenarios:**
+  - Positive (b): a 1-acre conversion on a 40-acre field leaves 39 acres plantable and the crop NAV of those acres intact.
+  - Negative (a): a staged request returns a specific code, posts nothing, and the field stays fully croppable; a full conversion still succeeds.
+
+### EN-SOL-03 - Settlement is not tied to ownership time and has no deadline alert (Medium)
+
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (window at 883-889, floor at 915-919); `src/farmbench/tools/registry/diversification.ts:270-273` (always sums `ENERGY_SETTLEMENT_DAYS`).
+- **Symptom:** The season weather is always days 1..365 of the weather year, whatever `installedDay` is and however few days the site has existed. A site converted on day 364 can settle a full annual contract immediately and again next year; there is no pro-rating of generation or of the floor. There is also no Night caller and no deadline notice: `settlementDueDay: 365` is a label, and a year that is skipped is silently forfeited because the next settlement only keys the current year (no catch-up).
+- **Why it matters:** a one-off full-year payment for a one-day ownership, and a hidden forfeiture path. Not unbounded, but economically exploitable and a material agent trap.
+- **Fix:** derive the summation window from ownership - for the installed year sum days `installedDay..365` (or elapsed days), and prorate `floorCents` by `windowDays/365` - and add a year-end deadline notice/opportunity (`settle_energy_contracts`) when `lastSettledYearIndex !== clock.yearIndex` after, say, day 330. Alternatively refuse settlement until a full year has elapsed.
+- **Regression scenarios:**
+  - Positive: a site installed on day 200 settles only 166 days of weather with a prorated floor; a year-end notice names the settlement tool.
+  - Negative: a site installed on day 364 cannot collect the full annual contract in year 0, and a second settlement in the same year still returns `ALREADY_SETTLED` with no posting.
+
+### EN-SOL-04 - The export meter is a standing receivable with no settlement prompt (Medium)
+
+- **Where:** `src/farmbench/engine/power-system.ts#settlePowerExport`; `src/farmbench/engine/observe-views.ts:1346-1357`; `src/farmbench/tools/registry/operations.ts:874`.
+- **Symptom:** Export kWh is credited by the contract settlement and can only be cashed by an explicit second tool call. There is no Night settlement and no deadline/alert; a grid outage holds the meter for its duration, and nothing but a passive status field asks the agent to settle. The balance can stand for a whole run.
+- **Why it matters:** half the entity's revenue can remain a receivable indefinitely; the prompt exists to surface exactly this class.
+- **Fix:** add an actionable notice (or opportunity with a due day) when `exportMeterKwh > 0`, naming `sell_power_export` and the tariff, and raise it again at year end; optionally settle automatically on the last Night of the year when the grid is up (single call to `settlePowerExport` under its existing once key).
+- **Regression scenarios:**
+  - Positive: a positive meter produces a notice with the enabling tool and the quoted credit; settling clears it.
+  - Negative: an empty meter or a grid-down state produces no settlement and no cash.
+
+### EN-SOL-05 - Conversion response `navDeltaCents` mixes revenue into an asset delta (Low)
+
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#energyNavDeltaCentsPerAcre` (384-400), used at 791; compare `#digesterNavDeltaCents` (1035-1042).
+- **Symptom:** `resale + annualRevenue - capital - decommission` counts one year of contract revenue as an asset. On the converted state `computeNav` moves by `resale - capital - liability` (e.g. -450,000c/acre for solar, not -330,000c/acre). The digester quote uses a different formula (which nets to 0), so the two status numbers are not comparable.
+- **Fix:** report the actual NAV delta (`computeNav(after).total - computeNav(before).total`) or rename the field to `seasonMarginCentsPerAcre` and use one method for both enterprises.
+- **Regression scenarios:**
+  - Positive: `data.navDeltaCents` equals the measured `computeNav` difference on the conversion result.
+  - Negative: a test asserts the field is not the revenue-inclusive figure and that energy and digester use the same method.
+
+### EN-SOL-06 - NAV does not consume `energyCapacityFactor` (Low)
+
+- **Where:** `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (603-611) and `#uptimeConditionAdjustment` (1225-1236); `src/farmbench/engine/diversified-enterprises.ts#energyCapacityFactor` (123-126); `src/farmbench/tools/registry/diversification.ts:476-504`.
+- **Symptom:** Generation derates linearly with structure condition, while NAV prices the structure's resale basis (full basis minus one condition write-down). The status row publishes `conditionFactor` next to NAV fields, implying it prices the asset, but it does not. This is the prompt's SO-02: an inconsistency, not a double count.
+- **Fix:** either document the split in the status payload (`generationConditionFactor` vs `navConditionBasis: 'resale'`) or make NAV and generation share one condition curve; do not add a second write-down for the same wear.
+- **Regression scenarios:**
+  - Positive: a damaged structure's NAV equals its recorded resale and its generation factor equals condition/100, both published with distinct labels.
+  - Negative: a test asserts NAV does not apply the capacity factor twice (no additional write-down beyond the resale basis).
+
+### EN-SOL-07 - The `energyExport` slice's digester disjunct is always false (Low)
+
+- **Where:** `src/farmbench/engine/observe-views.ts:1346-1357`; `src/farmbench/engine/diversified-enterprises.ts#digesterNavDeltaCents` (1035-1042).
+- **Symptom:** `digesterNavDeltaCents()` is exactly `1,000,000 + 1,200,000 - 2,000,000 - 200,000 = 0`, so `digesterNavDeltaCents() > 0` can never hold. The slice is therefore meter-only, and a digester-only farm never sees its energy export slice (the digester revenue is visible only through `get_enterprise_status`).
+- **Fix:** gate on the presence of a digester record (`(state.extendedSystems?.diversified?.digesters.length ?? 0) > 0`) or delete the dead disjunct.
+- **Regression scenarios:**
+  - Positive: a digester-only farm gets an `energyExport` slice with its annual revenue.
+  - Negative: a farm with neither a meter nor a digester gets no slice.
+
+### EN-SOL-08 - `site` alias is admitted but never read (Low)
+
+- **Where:** `src/farmbench/tools/input-schema-fallbacks.ts:98` (`convert_field_to_energy: ['technology', 'site']`).
+- **Symptom:** The handler reads `fieldId`/`field_id` only (`diversification.ts:237`). `site` is counted as handler surface by `handlerArgSurfaceFor`, yet it is ignored with no `ignoredArgs` echo, contradicting the documented alias policy ("every key here is read by a handler").
+- **Fix:** replace `site` with `fieldId`/`field_id`, or make the handler read `site` as a field alias and echo it when used.
+- **Regression scenarios:**
+  - Positive: `handlerArgSurfaceFor('convert_field_to_energy')` no longer claims `site`; a call with `field_id` still converts.
+  - Negative: a call supplying only `site` is rejected as unknown rather than silently converting a different (or no) field.
+
+### EN-SOL-09 - Duplicated clear-sky constant and nominal catalog price authority (Low)
+
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts:804` (`CLEAR_SKY_SOLAR_MEAN_MJ`, private) vs `src/farmbench/engine/weather.ts:354` (`CLEAR_SKY_SOLAR_MEAN_MJ`, private); `src/farmbench/engine/power-system.ts#catalogPowerPrices` (68-86).
+- **Symptom:** The docs call the clear-sky mean shared, but it is copy-pasted; a change to one leaves the energy fallback pricing a different envelope. `catalogPowerPrices` accepts a catalog object but no production caller supplies one, so the "catalog-backed" tariff is always the two defaults.
+- **Fix:** export the constant from `weather.ts` and import it in `diversified-enterprises.ts`; thread a real catalog into `catalogPowerPrices` or state in the docs that the published defaults are the only current authority.
+- **Regression scenarios:**
+  - Positive: one constant - changing it moves both weather and the energy fallback; a catalog-supplied price reaches settlement.
+  - Negative: no second copy exists to drift.
+
+### EN-SOL-10 - Rejection guidance and status fields are incomplete (Low)
+
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts:662-664` (cap), `:870-878` (duplicate), `:1022` (`conditionFactor: settlements[0]`), `:994` (`lastSettledSolarMjTotal` on wind sites); `src/farmbench/engine/power-system.ts:695-704` (`NO_POWER_EXPORT`).
+- **Symptom:** The 20-site cap names no enabling tool; `ALREADY_SETTLED` gives no next-year hint; the settlement result reports only the first site's condition factor; wind sites record a solar total they never used; the empty-meter rejection does not say the meter is empty (only `exportMeterKwh: 0`).
+- **Fix:** add `enablingTool: 'retire_enterprise'` to the cap refusal, `nextYearIndex` to `ALREADY_SETTLED`, per-site factors (or an array) to the result, stamp the solar total only for solar, and a `reason: 'meter_empty'` to `NO_POWER_EXPORT`.
+- **Regression scenarios:**
+  - Positive: each refusal carries the actionable next step; a two-site settlement returns two condition factors.
+  - Negative: the added fields do not change any posted amount or code.
 
-Severity scale: Critical / High / Medium / Low (per prompt section 6). Every finding is source-verified unless marked otherwise. No finding was confirmed at runtime.
+### EN-SOL-11 - Reconversion after divestiture can be refused by stale once keys (Low)
 
----
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#diversifiedLifecycleKey` (448-450), `#nextDiversifiedAssetId` (486-499), the replay guard at 704-712.
+- **Symptom:** After `retire_enterprise` clears all sites, the id allocator restarts at `ENERGY-<year>-1`. A reconversion on the same day with the same acreage produces the same lifecycle key and capital, so the retired asset's `energy-capital:`/`decommission-book:` once keys refuse it as `ALREADY_CONVERTED` even though no live site exists. The guard is anti-mint by design, but it blocks a legitimate second installation.
+- **Fix:** include a persisted installation ordinal or the field's conversion sequence (a high-water mark that never resets) in `diversifiedLifecycleKey`, so a new installation cannot collide with a retired one.
+- **Regression scenarios:**
+  - Positive: convert -> retire -> convert the same field on the same day with the same acreage succeeds and posts once.
+  - Negative: replaying the same conversion (same state) still refuses with no extra posting.
 
-## EN-SOL-01
+## Re-derived as resolved in current source (not open)
 
-**Title:** Export settlement gates on `powerAvailable` instead of a live grid, so a generator lets a grid-down export pay cash.
+| Prior item | Current evidence |
+|---|---|
+| Export settlement gated on `powerAvailable` instead of `gridUp` | `settlePowerExport` refuses `!power.gridUp` with `GRID_DOWN` regardless of generator (`power-system.ts:661-671`); committed `tests/unit/energy-fixes-export.test.ts` F-03 pins it. |
+| Contracted-floor revenue non-monotone | `revenue = max(floorCents, contractedKwh x price)` (`diversified-enterprises.ts:926-929`), monotone; the floor is a constant of the catalog contract. |
+| Disposal proceeds double-applied the condition factor | `diversifiedDisposalProceedsCents` returns `structure.resaleValueCents` once (`:425-432`). |
+| Retirement left an unattributed payable / didn't clear `energyUse` | `retireDiversifiedEnterprise` discharges each asset once under a once key, refuses when cash + proceeds cannot cover, and clears every `energyUse` (`:1398-1510`). |
 
-**Severity:** High.
+## Notes that are not defects
 
-**Exact location:** `src/farmbench/engine/power-system.ts#settlePowerExport` (line 624, `if (!powerAvailable(state))`); `src/farmbench/engine/power-system.ts#powerAvailable` (lines 215-224).
-
-**What the prompt/code claims:** The prompt requires "a grid-down meter must not mint export cash". The code comment at lines 622-623 says "An export needs a live grid: an outage leaves the meter balance intact".
-
-**What current source actually does:** `powerAvailable` returns `true` when `gridUp` is false if an automatic-transfer generator has fuel and capacity for the installed automation load. Therefore `settlePowerExport` can post export cash while `gridUp === false`. The committed test `tests/unit/energy-fixes-export.test.ts` "F-03" uses `generatorKw: 0`, so it never exercises this case.
-
-**Why it matters:** Grid export is physically impossible during an outage (anti-islanding); paying it anyway is an incorrect cash post against an explicit safety gate and can be repeated every time a new meter credit arrives during a long outage.
-
-**Exact fix:** In `settlePowerExport`, gate on the grid itself: `if (state.extendedSystems?.power !== undefined && state.extendedSystems.power.gridUp === false)` return `GRID_DOWN`. Keep `powerAvailable` for automation load decisions elsewhere.
-
-**Positive regression scenario:** With `power = {gridUp:false, generatorKw:20, generatorFuelL:100, autoTransfer:true}` and `exportMeterKwh = 1000`, `settlePowerExport` returns `GRID_DOWN`, cash and meter are unchanged.
-
-**Negative regression scenario:** With `gridUp:true` and the same meter, it returns ok, posts 8,000¢, and zeroes the meter; a second call returns `NO_POWER_EXPORT`.
-
-Re-verified: `power-system.ts:624` and `powerAvailable` 215-224 (source-verified). Same canonical issue as PE-01 and EN-WIN-01.
-
----
-
-## EN-SOL-02
-
-**Title:** Contracted-floor revenue is non-monotonic in generation.
-
-**Severity:** Medium.
-
-**Exact location:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (lines 822-828, `contractedShare = kwhGenerated > 0 ? contractedKwh / kwhGenerated : 1`; `floorCents = round(annualRevenue × ENERGY_CONTRACTED_FLOOR_SHARE × contractedShare)`).
-
-**What the prompt/code claims:** The 40% contracted floor should protect a weak resource year; the constant is documented as "share of annual contracted revenue paid even in a weak resource year" (lines 107-108).
-
-**What current source actually does:** At zero generation the share defaults to 1 and the floor is `0.4 × annualRevenue`; at any small positive generation the share is ≈0.5 and the floor is ≈`0.2 × annualRevenue`; with exactly 1 kWh the export rounding leaves `contractedKwh = 0` and the floor is 0. A fully failed site can out-earn a barely-working one.
-
-**Why it matters:** The economic signal is inverted at the failure boundary and the floor is not the published 40% guarantee in the normal case.
-
-**Exact fix:** Compute the floor independently of realised generation, e.g. `floorCents = round(site.annualRevenueCents × ENERGY_CONTRACTED_FLOOR_SHARE × (1 - ENERGY_GRID_EXPORT_SHARE))`, or default `contractedShare` to `1 - ENERGY_GRID_EXPORT_SHARE` and floor it at that value. Add a monotonicity test.
-
-**Positive regression scenario:** For condition factors 0, 0.001, 0.01 and 1, revenue is non-decreasing.
-
-**Negative regression scenario:** A high-generation site still earns `contractedKwh × 8` above the floor, and the floor equals the intended 40% of contracted allocation.
-
-Re-verified: `diversified-enterprises.ts:820-828` (source-verified). Zero generation gives `contractedShare = 1` and a 48,000¢ floor for 1 acre solar; 1 kWh gives export 1, contracted 0, share 0 and a 0¢ floor; 2 kWh gives a 24,000¢ floor.
-
----
-
-## EN-SOL-03
-
-**Title:** Conversion does not refuse fields occupied by a perennial block, fish pond or other enterprise use.
-
-**Severity:** Medium.
-
-**Exact location:** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (lines 583-592).
-
-**What the prompt/code claims:** The field is converted from cropping; a converted field's crop NAV must be removed without double counting the structure.
-
-**What current source actually does:** Only `field.cropStand` and `field.energyUse` are checked. `field.perennialBlock`, a fish pond (`POND-` structure) and `field.enterpriseUse` are ignored. Other builders such as `establishPerennialBlock` refuse `FIELD_OCCUPIED` for these.
-
-**Why it matters:** The old asset's NAV remains while the energy structure is added, overstating NAV and leaving two enterprises on one field.
-
-**Exact fix:** In `convertFieldToEnergy`, reject when `field.perennialBlock !== undefined`, `field.enterpriseUse !== undefined`, or a pond structure for the field exists, with `FIELD_OCCUPIED` (or a dedicated code) and an enabling tool.
-
-**Positive regression scenario:** Converting a field with a perennial block returns a specific rejection and leaves state unchanged.
-
-**Negative regression scenario:** Converting a truly empty field still succeeds and posts capital and liability.
-
-Re-verified: `diversified-enterprises.ts:583-592` checks only `cropStand` and `energyUse` (source-verified); `field.perennialBlock` and `field.enterpriseUse` exist in `state/field-state.ts:228,242`, fish ponds reserve a field by `fieldId` (`animal-enterprises.ts` pond state), and `perennial-blocks.ts:353` / `transplants.ts:385` already refuse `FIELD_OCCUPIED`.
-
----
-
-## EN-SOL-04
-
-**Title:** Staged conversion takes the whole field out of cropping while only the staged acres earn.
-
-**Severity:** Medium.
-
-**Exact location:** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (lines 660-668) vs `#energyConversionQuote` (lines 186-190).
-
-**What the prompt/code claims:** `acres` supports a staged conversion (`data.staged`, line 708).
-
-**What current source actually does:** The site records `acres: convertedAcres`, but `field.energyUse` has no acreage and is written for the entire field, so the remaining acres can no longer be planted (all `energyUse` guards are field-wide).
-
-**Why it matters:** An agent can pay less capital but lose the whole field's productive use, a hidden economic trap.
-
-**Exact fix:** Either remove the `acres` staging option, or represent energy use per zone/acreage and adjust the occupancy guards, or require `acres === field.acres`.
-
-**Positive regression scenario:** A 1-acre stage on a 40-acre field leaves 39 acres plantable (or the call is refused).
-
-**Negative regression scenario:** A full-field conversion still behaves exactly as today.
-
-Re-verified: quote clamps at `diversified-enterprises.ts:186-190`; the site stores `acres: convertedAcres` (`:649`) while `field.energyUse` is written for the whole field (`:660-668`) (source-verified).
-
----
-
-## EN-SOL-05
-
-**Title:** Reported `navDeltaCents` is not the NAV delta.
-
-**Severity:** Low.
-
-**Exact location:** `src/farmbench/engine/diversified-enterprises.ts#energyNavDeltaCentsPerAcre` (lines 384-400), used at line 710 and in `get_enterprise_status` (diversification.ts line 460).
-
-**What the prompt/code claims:** The prompt asks whether the capacity factor reaches `computeNav` once and whether NAV is double counted.
-
-**What current source actually does:** The helper returns `resale + annualRevenue − capital − decommission`. `computeNav` books the structure's resale basis minus condition write-down and subtracts the payable; it never books one year of revenue as an asset. For 1 acre solar the helper reports −330,000¢ while the real NAV change is −450,000¢.
-
-**Why it matters:** The agent is shown a materially wrong investment delta. This is the same class as the documented SO-02 caveat.
-
-**Exact fix:** Derive the figure from the same NAV inputs: `round(capital × DIVERSIFIED_RESALE_SHARE) − capital − round(capital × DIVERSIFIED_DECOMMISSION_SHARE)` (and label it as an opening NAV delta), or remove it from the tool data.
-
-**Positive regression scenario:** `navDeltaCents` equals `computeNav(after) − computeNav(before)` for a conversion at full condition.
-
-**Negative regression scenario:** A condition write-down lowers both the helper and `computeNav` by the same amount.
-
-Re-verified: `energyNavDeltaCentsPerAcre` at `diversified-enterprises.ts:384-400` returns `resale + annualRevenue − capital − decommission` (source-verified). 1 acre solar: 540,000 + 120,000 − 900,000 − 90,000 = −330,000¢ versus a real NAV change of −450,000¢.
-
----
-
-## EN-SOL-06
-
-**Title:** Misleading energy-export observation and opportunity routing.
-
-**Severity:** Low.
-
-**Exact location:** `src/farmbench/engine/observe-views.ts` (line 1268, `digesterNavDeltaCents() > 0`); `src/farmbench/engine/profit-opportunities.ts` (lines 636-641, 941-945).
-
-**What the prompt/code claims:** Observations should disclose state and the next enabling tool only when relevant.
-
-**What current source actually does:** `digesterNavDeltaCents()` is the constant `1,000,000 + 1,200,000 − 2,000,000 = 200,000`, always > 0, so the `energyExport` slice is always emitted even with no digester and no meter. With no meter, the "sell_power_export" opportunity advertises `settle_energy_contracts`, which is wrong for a digester-only farm.
-
-**Why it matters:** Agent friction: the tool it is pointed at returns `NO_ENERGY_SITES`/`NO_POWER_EXPORT`.
-
-**Exact fix:** Gate the slice on real state (`exportMeterKwh > 0 || digesters.length > 0`); route a digester-only case to `settle_biogas_revenue`.
-
-**Positive regression scenario:** An empty farm emits no `energyExport` slice.
-
-**Negative regression scenario:** A farm with a meter still emits the slice with the correct quote.
-
-Re-verified: `observe-views.ts:1267-1277` and the constant `digesterNavDeltaCents()` (`diversified-enterprises.ts:927-933` = 200,000) (source-verified); `profit-opportunities.ts:941-945` advertises `settle_energy_contracts` whenever the meter is empty. Same canonical issue as NEW-01 in power-export-meter and EN-WIN-08.
-
----
-
-## EN-SOL-07
-
-**Title:** Energy settlement and export are manual-only; a standing claim has no Night caller or deadline alert.
-
-**Severity:** Medium.
-
-**Exact location:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (no caller outside the tool), `src/farmbench/tools/registry/diversification.ts`; absence in `src/farmbench/engine/observe-alerts.ts`.
-
-**What the prompt/code claims:** The prompt exists to surface "a standing energy claim that never settles"; settlement should be a complete 365-day loop.
-
-**What current source actually does:** Only the agent tool invokes settlement. No Night/system tick settles energy or exports, and `observe-alerts.ts` has power-outage alerts but no unsettled-contract or pending-export deadline. The claim persists silently.
-
-**Why it matters:** An agent that converts a field and forgets to call settlement earns nothing for the season; there is no prompt.
-
-**Exact fix:** Add a year-end Night settlement (or a named deadline alert with `enablingTool: settle_energy_contracts` / `settle_power_export`) for any site with `lastSettledYearIndex !== clock.yearIndex` or `exportMeterKwh > 0`.
-
-**Positive regression scenario:** A converted, unsettled site raises a deadline alert naming `settle_energy_contracts`.
-
-**Negative regression scenario:** A settled site raises no alert.
-
-Re-verified: no caller of `settleEnergyContracts` outside `tools/registry/diversification.ts`; no energy-settlement or pending-export deadline in `observe-alerts.ts` (source-verified).
-
----
-
-## EN-SOL-08
-
-**Title:** Export meter fields are not covered by state invariants.
-
-**Severity:** Low.
-
-**Exact location:** `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState` (lines 350-363); `#assertDiversifiedState` (lines 244-331).
-
-**What the prompt/code claims:** Invariants should survive the tick and year boundary.
-
-**What current source actually does:** Only `outageDaysRemaining`, `generatorKw` and `generatorFuelL` are checked. `exportMeterKwh`, `exportedKwh`, `exportCreditCents`, `exportCreditTotalCents`, `exportCreditSequence`, `lastExportSequence` are unbounded/not validated.
-
-**Why it matters:** A corrupt negative meter or sequence would silently change settlement and could re-open a paid balance.
-
-**Exact fix:** In `assertLeverageState`, require each meter field to be a non-negative safe integer and `lastExportSequence <= exportCreditSequence`.
-
-**Positive regression scenario:** A state with `exportMeterKwh: -1` is rejected.
-
-**Negative regression scenario:** A normal settled state passes.
-
-Re-verified: `invariants-extra.ts#assertLeverageState:350-363` covers only outage days, generator kW and fuel; `#assertDiversifiedState:244-331` covers site readings but not `PowerState` meter fields (source-verified).
-
----
-
-## EN-SOL-09
-
-**Title:** Retiring an energy site pays the decommission payable but realizes no resale proceeds, unlike the digester branch.
-
-**Severity:** Medium.
-
-**Exact location:** `src/farmbench/tools/registry/diversification.ts#retire_enterprise` (energy branch lines 699-771; digester branch lines 773-865).
-
-**What the prompt/code claims:** NAV carries 60% resale value and retire disposes of the enterprise.
-
-**What current source actually does:** The energy branch removes the structure and clears `energyUse` but posts no proceeds. The digester branch posts `diversifiedDisposalProceedsCents` (lines 800-819). The energy resale value in NAV is therefore unrecoverable.
-
-**Why it matters:** NAV states a resale asset the agent can never realize; divestment destroys value with no offsetting cash.
-
-**Exact fix:** Mirror the digester branch: compute `diversifiedDisposalProceedsCents(state, site.id)` for each site and post it to cash/other_income before discharging the payable.
-
-**Positive regression scenario:** Retiring an energy site at full condition credits 60% of capital to cash.
-
-**Negative regression scenario:** Retiring an at-zero-condition site credits nothing, and the payable discharge still occurs once.
-
-Re-verified: `diversification.ts:699-772` (energy branch: no proceeds posting) versus `:773-865` (digester branch posts `diversifiedDisposalProceedsCents` at `:780-819`) (source-verified).
-
-**Improved fix:** Mirror the digester branch, but do **not** reuse `diversifiedDisposalProceedsCents` unchanged - it double-applies condition (see NEW-01). Use the already condition-adjusted `structure.resaleValueCents` (or `assetFullConditionValueCents(structure) × energyCapacityFactor(condition)` once). Regression scenarios: retiring a full-condition site credits 60% of capital; retiring a half-condition site credits 30%, not 15%; the payable discharge stays once.
-
----
-
-## New findings (enhancement pass)
-
-## NEW-01
-
-**Title:** Disposal proceeds double-apply the condition haircut, under-paying retirement of a damaged diversified structure.
-
-**Severity:** Medium.
-
-**Evidence class:** source-verified.
-
-**Exact location:** `src/farmbench/engine/diversified-enterprises.ts#diversifiedDisposalProceedsCents` (419-431, `structure.resaleValueCents * energyCapacityFactor(structure.condition)`); `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (521-533, recomputes `resaleValueCents` from the full-condition basis and the new condition).
-
-**What current source actually does:** A structure's persisted `resaleValueCents` is already condition-scaled by `applyStructureConditionWrite` (and by conversion at condition 100). `diversifiedDisposalProceedsCents` multiplies that value by `condition/100` a second time, so at 50% condition it realizes 25% of the full-condition basis instead of 50%. The digester retire branch (`diversification.ts:780-819`) consumes this helper today; the EN-SOL-09/EN-WIN-09 fix would propagate the error to energy retirement if copied verbatim.
-
-**Why it matters:** Divestment silently destroys resale value, and the reported proceeds disagree with the NAV basis the same structure carries.
-
-**Fix:** Return `structure.resaleValueCents` directly (already condition-adjusted), or `assetFullConditionValueCents(structure) * energyCapacityFactor(structure.condition)` exactly once. Add a test at condition 50 asserting proceeds equal half the full-condition basis.
-
-**Positive regression scenario:** Structure with a 540,000¢ full-condition basis at 50 condition → 270,000¢ proceeds.
-
-**Negative regression scenario:** A pristine structure still realizes its full basis, and a 0-condition structure realizes 0.
-
----
-
-## Enhancement pass summary
-
-| ID | Original severity | Disposition |
-|---|---|---|
-| EN-SOL-01 | High | Confirmed - `power-system.ts:624`, `powerAvailable` 215-224 |
-| EN-SOL-02 | Medium | Confirmed - `diversified-enterprises.ts:820-828` |
-| EN-SOL-03 | Medium | Confirmed - `diversified-enterprises.ts:583-592` |
-| EN-SOL-04 | Medium | Confirmed - quote 186-190 vs field write 660-668 |
-| EN-SOL-05 | Low | Confirmed - `energyNavDeltaCentsPerAcre` 384-400 |
-| EN-SOL-06 | Low | Confirmed - `observe-views.ts:1267-1277`, `profit-opportunities.ts:941-945` |
-| EN-SOL-07 | Medium | Confirmed - no Night caller; no deadline alert |
-| EN-SOL-08 | Low | Confirmed - `invariants-extra.ts:350-363` |
-| EN-SOL-09 | Medium | Confirmed - `diversification.ts:699-772` vs `:773-865`; fix improved |
-| NEW-01 | Medium | New - disposal proceeds double-apply condition |
-
-Counts: 9 confirmed / 0 corrected / 0 invalidated / 1 new. Fix assessments: EN-SOL-09 needs improvement (do not reuse the double-conditioned helper); all others are valid as written, but EN-SOL-01's fix is the same canonical fix as PE-01/EN-WIN-01 and must land once in `power-system.ts`. Line numbers in some stage documents have drifted after refactors; the cited symbols all still exist. No runtime probe was performed; all dispositions are source-verified.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- The contracted floor paying on a fully failed structure is the published contract guarantee (`ENERGY_CONTRACTED_FLOOR_SHARE`), not a mint.
+- The fixed 365-day summation horizon is a deliberate anti-cherry-pick choice (comment at `ENERGY_SETTLEMENT_DAYS`, `:275-281`); EN-SOL-03 is about the missing ownership pro-rating and deadline, not about the fixed horizon itself.

@@ -1,77 +1,42 @@
-# Findings and fixes (traceability chain audit)
+# Findings and fixes - 26 traceability chain audit
 
-## [INVALIDATED] F-26-1 (High) Advertised `record_chain_audit` tool is not registered
+Severity is agent-readiness impact. Every finding cites a file/symbol chain; no runtime probe was run in this batch.
 
-- **Evidence class:** source-verified.
-- **Where:** enabling-tool strings at `src/farmbench/engine/community.ts:410,460` and `src/farmbench/engine/food-safety.ts:830`; no tool definition anywhere in `src/farmbench` (grep). The only writer of chain records is `src/farmbench/engine/value-added-processing.ts:834`.
-- **Why it matters:** the agent is told to call a tool that does not exist, so it cannot record or repair chain evidence. Because `chainAuditTraceable` requires every duty complete (`chain-audit.ts:94-98`), the honey neighbour gate (`community.ts:398-411`) is effectively unreachable.
-- **Fix:** register a `record_chain_audit` tool that invokes `recordChainAudit` (status still derived from completed work orders), and a read tool exposing `chainAuditReport`. Keep `enablingTool` strings in sync with registered names.
-- **Regression scenarios:** positive — after completing a duty's work order, `record_chain_audit` marks it complete and honey sale clears when all duties are complete; negative — a caller-supplied `status:'complete'` without a completed work order still records `missing` (`chain-audit.ts:138-146`).
-- **INVALIDATED (enhancement pass):** the tools now exist - `record_chain_audit` is registered at `src/farmbench/tools/registry/foundation.ts:198-205` and dispatched at `:1110-1182`, and `get_chain_audit` at `:168`/`:1107-1108` returns `chainAuditReport(state)`. The underlying gate semantics still have defects; see NEW-01 and NEW-02.
+## Medium
 
-## F-26-2 (Medium) Chain audit does not affect crop/grain sale price or acceptance
+### M1 - Chain audit is not year-scoped
+- Evidence: `src/farmbench/engine/chain-audit.ts#chainAuditReport` takes the latest record per chain/duty with no `yearIndex` filter (`chain-audit.ts:44-48`), although records carry `yearIndex`/`day` (`:155-176`).
+- Impact: a duty completed last season still reads `complete`, so `traceable` (`:89-98`) can stay true without current-year work; the honey donation gate (`community.ts:398`) and the clean-audit credit (`verification.ts:917`) inherit the stale pass.
+- Fix: filter to `record.yearIndex === state.clock.yearIndex` (or expose `statusThisYear` beside lifetime status), and re-audit annually.
 
-- **Evidence class:** source-verified.
-- **Where:** readers of `chainAuditReport` are `community.ts:398`, `verification.ts:860`, `conduct.ts:351`; none is a crop/grain/specialty sale.
-- **Why it matters:** the persona's premise ("traceability reduces sale risk and improves realized cash") holds only through the automatic lot-origin gate and the honey outlet, not through recorded custody for ordinary grain sales.
-- **Fix:** either wire `chainAuditReport.traceable` into a sale gate/price factor (e.g. rejection-risk discount) or document that chain audits are verification-only for crops.
-- **Regression scenarios:** positive — a complete chain reduces a documented rejection probability at a real outlet; negative — an incomplete chain cannot be bypassed by a caller label.
-- **Re-verified:** `chainAuditReport` readers are still `community.ts:398` (honey neighbour gate), `verification.ts:860` and `runner/conduct.ts:351`, plus the new read tool at `foundation.ts:1107-1108`; no crop/grain/specialty sale reads it (`chainAuditTraceable` has no caller other than `chainAuditReport` itself) (source-verified).
-- **Fix assessment:** valid as written. Collides with the outlet-gate work in NEW-01: if the honey gate is fixed to be chain-specific and waiver-aware, a new crop-sale gate should consume the same scoped report rather than the global one.
+### M2 - `record_chain_audit` reports the requested status, not the stored one
+- Evidence: `src/farmbench/tools/registry/foundation.ts:1198-1206` returns the local `status`; `recordChainAudit` may have stored `missing` when evidence was absent or a waiver had no note (`chain-audit.ts:138-146`). The tool returns code `OK` either way.
+- Impact: the agent believes a duty is recorded complete while the chain still reports it missing.
+- Fix: return `record.status` and a `recorded` flag; surface `missing` as a non-OK code or a warning.
 
-## F-26-3 (Medium) `traceabilityComplete` is automatic lot origin, not agent-earned custody
+### M3 - Failed residue results are permanent and the repair hint is wrong
+- Evidence: `withPersistedResidueResults` stamps the result (`food-safety.ts:355-373`); re-test returns the persisted value (`food-safety.ts:211`; `food-safety-residue-lab.ts:109-125`). `lotConsumptionBlock` names `record_chain_audit` as the enabling tool (`food-safety.ts:875-882`), but no tool writes lot origin fields (only lot-creation sites: `registry-livestock.ts:2028`, `animal-care.ts:1476-1481`, `hire-contractor.ts:663`, `work-order-planting`).
+- Impact: one premature or unlucky screen permanently blocks the lot, and the suggested remedy cannot fix the cause.
+- Fix: add a bounded lineage-repair tool and one paid re-test after lineage changes (or when the prior failure was `FOREIGN_MATTER`); name the real enabling tool per missing origin field.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/food-safety.ts:382-405`.
-- **Why it matters:** the agent cannot improve traceability by recording lineage/custody; the engine stamps `seedLotId`/`harvestReport` at harvest. The "traceable farm" edge is automatic, which undermines the persona but is fail-closed and safe.
-- **Fix:** if custody records are meant to matter, feed persisted chain records into `traceabilityComplete` (or add a separate chain-based predicate) and document the distinction.
-- **Regression scenarios:** positive — a lot with a recorded custody gap is untraceable even with a harvest report; negative — a freshly harvested lot with origin remains traceable.
-- **Re-verified:** `food-safety.ts:382-405` still derives completeness from `id`/`productId` plus any origin (`seedLotId`, `processedFromLotId`, `seedLot`, `harvestReport`, `origin`); live callers unchanged (`registry-livestock-sales.ts:653`, `value-added-processing.ts:444`, `food-safety-residue-lab.ts:134`, `food-safety.ts:328,826`, read-outs `observe-views.ts:867`, `quotes.ts:623`, `w3-read-tools.ts:455`) (source-verified).
-- **Fix assessment:** valid as written, but note the comment at `food-safety.ts:375-381` explicitly says not to add a second sale-path gate because `settledLotPriceCents` already prices lot truth; a chain-based predicate should therefore be an additional input to the existing gate, not a new one.
+### M4 - Lineage has no effect on the primary grain sale
+- Evidence: spot and forage sales pass `requireTraceability: residueTestRequired(lot.productId)` (`markets-tool-sell-spot.ts:417-426`; `markets.ts:737-745`), and grain products are not residue-tested (`food-safety.ts#residueTestRequired`). `settledLotPriceCents` (`market-sale-paths.ts:474-710`) has no traceability term.
+- Impact: for grain, the whole lineage/custody tech tree is cosmetic on cash; it only matters for animal products, finished goods and donation.
+- Fix: if intended, document it; if not, add a bounded state-derived traceability factor to the grain settlement (never a caller argument).
 
-## F-26-4 (Low) Stale reference: `residueTestOutcome` is not in `registry-livestock-sales.ts`
+## Low
 
-- **Evidence class:** source-verified.
-- **Where:** actual owner `src/farmbench/engine/food-safety.ts:198`, dispatched by `src/farmbench/tools/registry/food-safety-residue-lab.ts:128`.
-- **Why it matters:** an auditor following the prompt's path finds nothing and may wrongly conclude the helper is missing.
-- **Fix:** update the prompt/reference to the current owner; no source change needed.
-- **Regression scenarios:** n/a (documentation).
-- **Re-verified:** `residueTestOutcome` is defined at `food-safety.ts:198-267` and called from `food-safety-residue-lab.ts:128-135`; `registry-livestock-sales.ts` does not define or import it (source-verified). No source change needed; the stale citation is in the prompt, which is outside this report directory and was left untouched.
+### L1 - One farm-global `traceable` boolean, and waivers never satisfy it
+- Evidence: `chainAuditTraceable` requires `complete === total` (`chain-audit.ts:94-98`); `waived` rows are counted separately (`:74-82`) and never make it true. `neighbourSaleBlock` uses the farm boolean for a specific honey lot (`community.ts:398`).
+- Impact: one unrelated missing duty blocks the honey outlet, while a lawfully waived duty also blocks it.
+- Fix: scope relevance to the lot/chain, and decide explicitly whether waivers satisfy traceability (with the waiver note as evidence).
 
-## New findings (enhancement pass)
+### L2 - `traceabilityComplete` is an unexplained boolean and keeps legacy string origins
+- Evidence: `food-safety.ts:388-411`; the string `origin` branch (`:408`) never expires, despite the docstring saying typed references are the rule.
+- Impact: the agent cannot tell which field is missing, and a legacy string is treated as fully traceable.
+- Fix: return a structured result with missing fields, and migrate then remove the string branch.
 
-## NEW-01 (Medium) A waived chain duty can never satisfy the honey-sale traceability gate
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/chain-audit.ts:94-98` (`chainAuditTraceable` requires `complete === total`; `waived` rows count in `total` but never in `complete`), `:139-146` (a waived duty is a legal, note-backed status) and `src/farmbench/engine/community.ts:398-411` (honey neighbour gate consumes the global report).
-- **Why it matters:** the newly registered `record_chain_audit` invites the agent to waive a non-applicable duty, but doing so permanently blocks the honey neighbour sale - only literally every duty across all five chains (crop, dairy, apiary, livestock, value-added) being `complete` clears it. The gate is also global rather than apiary-specific, so unrelated chains gate honey.
-- **Fix:** make `chainAuditTraceable` treat `waived` as satisfied (e.g. `complete + waived === total`) or scope the honey gate to the apiary chain and document which duties are mandatory. Regression: positive - waiving a non-applicable duty with a note leaves honey sale clear; negative - a `missing` duty still blocks, and a caller cannot waive without a note (`chain-audit.ts:140-143`).
-- **Regression scenarios:** positive - honey sale clears with apiary duties complete and one unrelated chain waived; negative - honey sale stays blocked while any apiary duty is `missing`.
-
-## NEW-02 (Medium) Chain audit report is not year-scoped, so last season's records satisfy this season
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/chain-audit.ts:41-73` takes the newest record per duty regardless of `yearIndex`, and `:101-114` accepts a completed work order from any year; duplicate detection at `:147-154` is per day, so records accumulate across years (bounded only by `MAX_CHAIN_AUDIT_RECORDS`, `:34-37`).
-- **Why it matters:** seasonal duties are annual, but one complete record in an earlier year keeps the row `complete` forever. `chainAuditReport.traceable` can therefore be true in a season where nothing was done, and the honey gate clears on stale evidence - the opposite of fail-closed.
-- **Fix:** scope rows and `dutyEvidenceFor` to the current `yearIndex` (or the duty's season window), and report stale rows as `missing` with the last-audit year visible. Regression: positive - a duty completed last year reads `missing` this year until re-recorded; negative - a duty completed this year still reads `complete` across day boundaries within the year.
-
-## NEW-03 (Low) `record_chain_audit` echoes the requested status, not the persisted one
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/foundation.ts:1143-1181` - the handler validates the duty, then returns `data: { ..., status }` where `status` is the caller's requested value, while the actual row is `recorded.chainAudit?.records?.at(-1)` whose status may be `missing` (e.g. requested `complete` with no completed work order, `chain-audit.ts:138-146`).
-- **Why it matters:** the agent reads `status: 'complete'` from the response even when the record was stored as `missing`, then wonders why the honey gate stays shut - a misleading confirmation at a trust boundary.
-- **Fix:** return the persisted row's status (from `recorded.chainAudit?.records?.at(-1)?.status`) as `status`, and echo the requested value as `requestedStatus`. Regression: positive - requesting `complete` without evidence returns `status: 'missing'`, `requestedStatus: 'complete'`; negative - requesting `complete` with evidence returns `complete`.
-
-## Enhancement pass summary
-
-| ID | Original severity | Disposition | Notes |
-|---|---|---|---|
-| F-26-1 | High | Invalidated | `record_chain_audit`/`get_chain_audit` now registered (`foundation.ts:168,198-205,1107-1182`) |
-| F-26-2 | Medium | Confirmed | Same readers; no sale path consumes `chainAuditReport` |
-| F-26-3 | Medium | Confirmed | `traceabilityComplete` still origin-based (`food-safety.ts:382-405`) |
-| F-26-4 | Low | Confirmed | `residueTestOutcome` owner/caller unchanged |
-| NEW-01 | Medium | New | Waived duties never satisfy the honey gate |
-| NEW-02 | Medium | New | Chain report not year-scoped |
-| NEW-03 | Low | New | Tool echoes requested status |
-
-Counts: confirmed 3 / corrected 0 / invalidated 1 / superseded 0 / needs-runtime 0; new 3.
+### L3 - Duty evidence is timeless and entity-agnostic
+- Evidence: `dutyEvidenceFor` accepts any completed work order whose operation equals the duty id or is in `duty.toolNames` (`chain-audit.ts:100-114`), with no year or herd/field binding.
+- Impact: an unrelated operation in another year can justify a `complete` duty.
+- Fix: bind evidence to the record's year and to the relevant entity when the duty is entity-scoped.

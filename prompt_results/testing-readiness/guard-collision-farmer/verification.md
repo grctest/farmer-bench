@@ -2,74 +2,42 @@
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. **Runtime not re-probed:** no provider, test suite, check chain
-or `lat` CLI was run.
+- Seed 42 (prompt suggests `--seed 1`; guard logic is seed-independent), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+- Runtime: **not re-probed**. No dispatcher run, scripted run, model provider or test chain. Evidence is source + committed artifacts only.
 
 ## What was verified
 
-- Both `invokeTool` (`dispatcher.ts:961`) and `invokeDirectTool`
-  (`scripted.ts:1370`) call `invokeToolCore`.
-- Actual guard order in `invokeToolCore`: budget → serializability → payload →
-  unknown tool/3-strike → declared phase → external labor → dry_run →
-  undefined args → Night phase → prerequisite → bankrupt → availability →
-  lock.
-- `isTerminatedCallBlocked` exempts `reflect` and `get_*`
-  (`invoke-guards.ts:18-20`).
-- `assertStateInvariants` is called after commit (`dispatcher.ts:1520`), in
-  `runTick` (`tick.ts:117`), and at facade boundaries (`facade.ts:218,278,337`).
-- `classifyFailure` precedence: harness → interrupted → provider → agent →
-  prompt mismatch → malformed+empty → no-action → agent_failure
-  (`failure-classification.ts:47-65`).
-- `canonicalToolCode` normalizes canonical codes and legacy aliases, passing
-  unknown strings through (`tool-codes.ts:898-903`).
-- `validateToolArgs` normalizes keys, rejects unsupported `dry_run`, and uses
-  the shared Ajv instance (`tool-validation.ts:106-157`).
+- `invokeToolCore` is the shared guard core (`src/farmbench/runner/dispatcher.ts:1008`), called by the dispatcher (`:972`) and the scripted agent (`src/farmbench/runner/scripted.ts:1411`).
+- The implemented guard order is budget, args, payload, unknown tool, declared phase, labor gate, validation, Night phase, prerequisite, bankruptcy, session availability, failure lock (`dispatcher.ts:1017-1266`).
+- `invoke-guards.ts:3-9` publishes a different order (`TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED`).
+- `rejectedToolEnvelope` charges a round but writes no farm state (`dispatcher.ts:743-753`).
+- The third identical unknown call returns `LIMIT_REACHED` with `lockedUntilPhase` (`:1070-1088`).
+- `endPhase` returns the run unchanged when bankrupt and otherwise ticks (`src/farmbench/engine/facade.ts:301-345`); `bankruptcyReason` is the single bankruptcy authority (`src/farmbench/engine/scoring.ts:1817-1834`).
+- `canonicalToolCode` maps legacy aliases to the canonical set (`src/farmbench/tools/tool-codes.ts:900-905`), and `classifyFailure` classifies without guessing (`src/farmbench/runner/failure-classification.ts:57-80`).
 
 ## What was not verified
 
-- No collision state was actually constructed and invoked; the winning code is
-  reasoned from source order, not observed.
-- Batch rollback was read from docs and the snapshot module's contract, not
-  executed.
-- Ledger-unchanged-on-rejection is inferred from the guard-return structure, not
-  measured.
+- No collision state was executed; the winning code is inferred from the ordered returns.
+- No invariant sweep was executed after a rejected call; the no-write claim is read from the guard branches.
+- No provider run, so session round charge and lock clearing were not measured.
 
-## rg queries used
+## Queries used (rg/grep equivalents)
 
-- `ROUND_BUDGET|PAYLOAD_TOO_LARGE|UNKNOWN_TOOL|TOOL_NOT_AVAILABLE|BANKRUPT|PHASE_NOT_ALLOWED|LIMIT_REACHED|invokeToolCore|isTerminatedCallBlocked` in `runner/dispatcher.ts`.
-- `export function endPhase|runTick|bankruptcyReason|assertStateInvariants|canonicalToolCode|classifyFailure|validateToolArgs`.
-- `assertStateInvariants` across `src/farmbench`.
+- `invokeToolCore|PHASE_NOT_ALLOWED|BANKRUPT|TOOL_NOT_AVAILABLE|UNKNOWN_TOOL|LIMIT_REACHED` in `src/farmbench/runner/dispatcher.ts`.
+- `ROUND_BUDGET_EXHAUSTED|TOOL_NOT_AVAILABLE|BANKRUPT|PHASE_NOT_ALLOWED` in `src/farmbench/runner/invoke-guards.ts`.
+- `bankruptcyReason|isBankrupt` in `src/farmbench/engine/scoring.ts`.
+- `canonicalToolCode|isKnownToolCode` in `src/farmbench/tools/tool-codes.ts`.
+- `classifyFailure` in `src/farmbench/runner/failure-classification.ts`.
+- `endPhase|runTick` in `src/farmbench/engine/facade.ts` and `src/farmbench/engine/tick.ts`.
 
 ## Evidence summary
 
-| Class | Count |
-|---|---|
-| source-verified | 3 findings; parity/integrity/recovery stages |
-| committed-artifact | design docs |
-| runtime-probed | 0 |
-| historical | 0 |
+| Claim | Class | Location |
+| --- | --- | --- |
+| Guards share one core for dispatcher and scripted paths | source-verified | `src/farmbench/runner/dispatcher.ts:972`, `src/farmbench/runner/scripted.ts:1411` |
+| Published precedence differs from code | source-verified | `src/farmbench/runner/invoke-guards.ts:3-9`; `src/farmbench/runner/dispatcher.ts:1100-1217` |
+| Rejections do not write farm state | source-verified | `src/farmbench/runner/dispatcher.ts:743-753` |
+| Facade path has no guard codes | source-verified | `src/farmbench/engine/facade.ts:301-345` |
+| Third unknown call is locked | source-verified | `src/farmbench/runner/dispatcher.ts:1070-1088` |
 
-## Verdict
-
-Partially functional. 1 Medium, 2 Low.
-
-## Enhancement pass
-
-Re-verified against current source in the enhancement batch:
-
-- Read `src/farmbench/runner/invoke-guards.ts` (whole file, 20 lines),
-  `src/farmbench/runner/dispatcher.ts:990-1650` (`invokeToolCore` guard order,
-  handler invocation, post-commit invariant, failure bookkeeping),
-  `lat.md/runner-internals.md:23-37` and `lat.md/tools.md:17-24`.
-- Greps: `invokeToolCore`, `isTerminatedCallBlocked`, `splitGate`-style symbol
-  lookups on the dispatcher (the environment's grep is intermittently flaky, so
-  each hit was confirmed by a direct read).
-- F47-1 was **corrected**: the mismatch is real but documentation-only, so it
-  was re-graded Medium -> Low. F47-2 and F47-3 were **confirmed** at the cited
-  lines. No new defect was found in the guard ordering, parity, mutation or
-  recovery paths.
-- Evidence classes: all re-checked claims `source-verified`; `runtime-probed`
-  0; `committed-artifact` only for the design-doc contract text.
-- Not re-probed: an actual four-condition collision call; the winning-code
-  claim remains reasoned from source order.
+Evidence classes: source-verified for all findings; runtime-probed none; committed-artifact none; historical none.

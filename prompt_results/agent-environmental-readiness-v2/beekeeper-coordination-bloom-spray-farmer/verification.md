@@ -1,61 +1,24 @@
-# Verification
+# Verification - beekeeper coordination and bloom spray
 
-## Fixed evidence setup
+Source-only verification of the symbols the prompt names. No app, dispatcher
+probe or model provider was run.
 
-- Seed 42; current ruleset; opening scenario "standard diversified farm"; 365 days.
-- Runtime: **not re-probed** (no dispatcher probe, no model provider, no `bun test`).
+| Prompt symbol | Status | Evidence |
+| --- | --- | --- |
+| `application-constraints.ts#pollinatorAllowed` | Live, coarse inputs | 447-457; label `bloomRestricted` (232, 675-758) and conditions from `work-order-label-checks.ts` 174-175 |
+| `application-constraints.ts#driftOffTarget` | Live | 463-471; called at 531-537, 1495 |
+| `bees.ts#createApiarySystem` spray-adjacent exposure | Applied | 1210-1255 (drift roll, 5 health points, coordinated suppression), 1528-1549 (siting hazard, value) |
+| `apiary-quality.ts#beekeeperFallout` | Docks standing indirectly | 1009-1026 returns hit 12 / dock 0.25; `bees.ts` 1929-1943 converts to a beekeeper complaint (`community.ts` 650-678, -12) and 1707-1749 docks the contract fee |
+| `crop-quality.ts#beeHazardYieldFactor` | Live but flat | 2040-2047; caller `crop-completion-harvest.ts` 1084-1099 passes a boolean derived from live colonies |
+| `sprayer-hygiene.ts#notifyPollinators` | Real record, not a no-op | 775-810; consumed by `pollinatorNoticeActive` 867-884 in `bees.ts` 1207-1209 and 1707-1727 |
+| `observe.ts#buildObservation` spray/coordination surface | Partial | `driftGeometry` and apiary alerts (`observe-views.ts` 3698-3748, 4414); no notice/foraging readout |
+| `input-schema-fallbacks.*` | Present | `coloniesForaging` is an accepted key for spray tools (863, 1446); `manage_sprayer` exposes the `notify` action (`registry/sprayer-hygiene.ts` 136-167) |
 
-## What was verified
+## Explicit checks
 
-- `pollinatorAllowed` and `driftOffTarget` exist, are enforced in the application-constraints gate (`src/farmbench/engine/application-constraints.ts:531`, `:618`, `:1495`, `:1550`), and are exported publicly.
-- `spray_adjacent` placement produces the smallest standoff (90 m) and the highest drift exposure (`src/farmbench/engine/bees.ts:187-191`, `:1115-1164`).
-- Drift health loss and siting hazard reduce colony health and nectar (`bees.ts:1150`, `:1218-1258`).
-- `beekeeperFallout` docks standing and fee only when uncoordinated (`src/farmbench/engine/apiary-quality.ts:1009-1026`; callers `bees.ts:1151`, `:1622`).
-- `notifyPollinators` persists a notice and `pollinatorNoticeActive` is consumed nightly (`src/farmbench/engine/sprayer-hygiene.ts:775-883`).
-- `beeHazardYieldFactor` is called with booleans only (`src/farmbench/engine/crop-completion-harvest.ts:1090-1099`).
-- `certificationLowDriftTicketRecorded` uses `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M = 15` (`src/farmbench/engine/certifications.ts:303-329`).
-
-## What was not verified
-
-- Realized 365-day profitability at seed 42 for coordinated vs careless policies.
-- The actual frequency of drift draws and standing hits in a season.
-
-## rg / grep queries used
-
-- `export function pollinatorAllowed|export function driftOffTarget|export function beekeeperFallout|export function beeHazardYieldFactor|export function notifyPollinators|POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`.
-- `beeHazardYieldFactor|pollinatorAllowed|driftOffTarget|notifyPollinators|beekeeperFallout`.
-- `pollinatorNoticeActive`.
-
-## Evidence summary
-
-| Class | Used |
-|---|---|
-| source-verified | Yes (all findings) |
-| committed-artifact | apiary catalog |
-| runtime-probed | None |
-| historical | None |
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (source-verified, no runtime):
-
-- F36-01: `beeHazardYieldFactor` still boolean-only, constant 0.88 (`crop-quality.ts:2036-2042`);
-  caller passes booleans (`crop-completion-harvest.ts:1090-1099`).
-- F36-02: contract path still `hivesAdjacent: true` (`bees.ts:1622-1626`).
-- F36-03: `notifyPollinators` validates the field only and stores `apiaryId` verbatim
-  (`sprayer-hygiene.ts:783-796`).
-- F36-04: `pollinatorNoticeActive` matches field and date, never `apiaryId`
-  (`sprayer-hygiene.ts:867-883`).
-- F36-05: `bloomSpray` still ORs field flowering with `inNectarSeason` (`bees.ts:1153-1156`).
-- NEW-01: `coloniesForaging` is global apiary presence (`work-order-label-checks.ts:175`, `:486`),
-  consumed by `pollinatorAllowed` (`application-constraints.ts:448-456`).
-
-Not re-verified: realized 365-day profitability and drift draw frequency (runtime not re-probed;
-fixed setup would be seed 42, current ruleset, "standard diversified farm", 365 days).
-
-Queries used: `requiredHivesPerAcre`; `coloniesForaging`; `pollinationForageWeather` (earlier
-report's cross-check not needed here); `beeHazardYieldFactor|pollinatorAllowed|driftOffTarget|notifyPollinators|beekeeperFallout`;
-`pollinatorNoticeActive`.
-
-Evidence classes: 6 source-verified (5 confirmed, 1 new); committed-artifact apiary catalog;
-0 runtime-probed; 0 historical.
+- Notices as coordination: they suppress drift health loss and the fee dock,
+  so not notice-only; they do not change legality or timing (F36-03).
+- Bee-hazard factor: receives live colony state, but only as a boolean, and it
+  prices crop yield, not bee outcomes (F36-02).
+- `get_bee_treatment_guard`: not a current symbol; treatment guard state is in
+  `manage_bees treat` refusals and `get_apiary_quality` mite dynamics.

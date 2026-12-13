@@ -1,34 +1,34 @@
-# Stage 7 -- Profit
+# Stage 7 - Profit
 
-Corrected-pH sufficiency and yield against spend across the season and a second application
-cycle.
+Goal: measure corrected-pH sufficiency and yield against spend across the season and a second application cycle; the three-season staleness window may exceed the 365-day horizon, reported separately. Technical support and economic viability are separate.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
+## Fixed setup
 
-## Evidence matrix
+Seed `1`, `realism_v1`, canonical opening, 365-day horizon. No probe run: runtime not re-probed, no seed-level profit claimed.
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | pass | settlement tools registered |
-| Reachable | pass | market/ledger paths |
-| Executed | pass | `postLedgerEntry`, `computeNav` callers exist |
-| Effective | not verified | no run |
-| Observable/recoverable | pass | price readouts |
-| Settled/durable | pass (source) | ledger + NAV |
-| Repeatable/economical | **not verifiable** | requires a 365-day run |
+## Evidence matrix (technical support)
 
-## Trace
+| Effect | Settlement symbol | Result | Class |
+|---|---|---|---|
+| Lime spend | `applyLimeWorkOrder` fertilizer/inventory posting (`src/farmbench/engine/crop-operations.ts:763-787`) | cash/inventory out | source-verified |
+| pH gain | `applyLime` (`src/farmbench/engine/soil.ts`) | persisted soil pH up, capped by the model | source-verified |
+| Sufficiency return | `phQualityFactor` x `nutrientSufficiency` -> agronomy -> yield | quality/yield response | source-verified |
+| Retest credit | `settleSoilTestNitrateCredits` (`src/farmbench/engine/soil-test.ts`) | N credit once | source-verified |
+| Stale drag | `limeStalenessYieldFactor` 0.97 without retest (`src/farmbench/engine/soil-grading.ts:508-510`) | 3% yield drag retained | source-verified |
+| Class ceiling | `soilClassYieldMultiplier` | liming cannot lift a class ceiling | source-verified |
+| NAV | `src/farmbench/engine/scoring.ts#computeNav` | soil/stand/cash marks | source-verified |
+| Horizon arithmetic | `LIME_STALE_SEASONS` 3 (1,095 days) vs 365-day run; live default `LIME_STALE_DAYS_WITHIN_HORIZON` 274 | three-season rule cannot mature in one run | source-verified |
+| Year boundary | absolute-day ordinals for lime stamps and tests (`src/farmbench/core/calendar.ts#absoluteRunDay`) | staleness ages across rollover | source-verified |
+| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | soil/lime/test shapes validated | source-verified |
 
-- Staleness: `LIME_STALE_SEASONS = 3` (`soil-grading.ts:397`), horizon-scoped default
-  `LIME_STALE_DAYS_WITHIN_HORIZON = 274` (`:408`), `PAYBACK_BEYOND_HORIZON` disclosure (`:462`).
-- Yield channel: `phQualityFactor` (`soil.ts:737`), `limeStalenessYieldFactor` (`:508`).
-- Settlement: `postLedgerEntry` (`ledger.ts`), `computeNav` (`scoring.ts`).
-- Source symbol: `src/farmbench/engine/scoring.ts#computeNav`.
-- Evidence class: **source-verified** for wiring; economic result **not verified**.
+## Repeat cycle
 
-## Result
+A second lime application is possible while pH stays under the 7 ceiling, and the VRA path can book per-zone orders; inventory and spreader capacity bound it. The stale-lime penalty resets with a fresh test or application. No runtime evidence proves a second cycle completes without a harness fault; **not re-probed**.
 
-Not verifiable in a source-only audit. A three-season staleness window exceeds the 365-day
-horizon; the code discloses this via `PAYBACK_BEYOND_HORIZON` rather than silently claiming
-payback. Profitability is not established by source, seed 1, or the generic reference year.
+## Economic viability
+
+Source-derived: lime cost (tons x per-ton price), spreader and fuel/wear, operator time, test fees; returns only through pH sufficiency and the class ceiling. The 274-day within-horizon staleness window is shorter than the three-season rule, so a run can end before the published rule matures. Whether liming pays on seed `1` is **not established** and requires an authorized fixed-seed run.
+
+## Verdict
+
+Technical support: wired and reconcilable (source-verified). Economic result: **not established**.

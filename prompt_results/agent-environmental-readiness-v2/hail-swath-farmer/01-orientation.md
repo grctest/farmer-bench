@@ -1,52 +1,29 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Can the agent see wind direction, field locations and a hail threat before
-impact?
+Question: does the agent see wind direction, field locations and a hail threat before impact?
 
-## Tools on offer
+## Tools
 
-- `get_field_status` and the weather view (`observe-views.ts#projectWeatherView`)
-  expose `windMs`, `windDirectionDeg` and the daily record.
-- `get_weather_forecast` (`forecastWeather`) gives 0–7 day outlooks with
-  intervals.
-- `get_events` (`registry/events.ts`) lists recorded events with stage; the
-  hail event is a catalog event (`lat.md/weather.md#Seed and rate authority`,
-  hail annual rate 0.20).
-- Per-field microclimate is readable and writable via
-  `set_field_microclimate` (`registry/quotes.ts:982`) and is reflected in
-  `fieldWeatherProfileForField`.
+- `get_field_status` / `get_fields` (`tools/registry/observability.ts`, `registry/observe.ts`): per-field stand read including `hailDamagePct`, `hailReplantRecommended`, `deathCause`, stage and quality. It does not show the storm geometry.
+- `get_field_microclimate` (`tools/registry/observability.ts`, order 1.9x, read-only): returns each field's persisted `profile` (resolved `locationM`, `hailRiskMultiplier`, frost pocket, elevation, drydown), local versus regional rain/temperature/wind and the work-window verdict. It does not report swath position or hail exposure.
+- `get_weather_forecast` / `weather` observation (`observe-views.ts#projectWeatherView`): temperature, precipitation, wind and work windows. **No hail probability or threat is forecast.**
+- `get_climate` (`tools/registry/advanced-systems.ts`): the multi-year regime only.
+- `get_events` / `get_events_summary`: recorded hail events with stage/magnitude once they exist.
+- `get_replant_advice` (`tools/registry/observability.ts`): publishes `hailReplantRecommended` from persisted stand damage.
 
-## What works
+## What the agent can know
 
-- Wind speed and direction are first-class daily values
-  (`DailyWeather`, `weather.ts`), so the agent has the inputs that orient a
-  swath.
-- Field centroids are deterministic from the field id
-  (`fieldLocationFromId`, `weather.ts:1499`), so "where is this field" is
-  answerable.
-- The hail event is catalogued and its severity maps to a regional intensity
-  band (`HAIL_EVENT_INTENSITY`, `crop-zones.ts:1441`).
-- Alerts: hail damage is surfaced through `observe-alerts` (the prompt notes
-  H-04 hail damage alert as resolved).
+1. Wind direction for the day is visible through the weather read (`windMs`, `windDirectionDeg` in the observation/forecast path) and is the same seeded direction the swath uses by default.
+2. Field locations are visible as the resolved microclimate `locationM` (hash-derived from the field id unless set), so an agent can reason about relative positions.
+3. A hail event is visible only once it exists: `get_events` shows the active record (2-tick window), and the hail alert/inbox notice appears after the hit.
+4. The only forward warning is the staged watch/warning notice from `events.ts#stagedEventNotices`; for a 2-tick event its lead is `max(4, ceil(2*0.25)) = 4` ticks = one day. There is no hail field in the 7-day forecast.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **No swath threat read.** Nothing in the observation surface reports the
-  swath's perpendicular offset, width or the field's position relative to it;
-  the agent would have to recompute `hailSwathIntensity` itself from seed and
-  day, which it cannot (the seed is not a tool argument in the observation).
-- **Wind direction defaults to 90° when absent.** `hailSwathIntensity` uses
-  `windDirectionDeg ?? 90`, so a missing direction silently orients every swath
-  east–west rather than reporting uncertainty.
-- **Field location is hidden by default.** The centroid is derived, not
-  surfaced in `get_field_status`; the agent only sees it indirectly.
+- No hail threat in the forecast (HS-06): an agent cannot pre-position a crew or delay a vulnerable planting more than a day ahead.
+- `get_field_microclimate` is the tool the hail alert points at, but it does not publish swath geometry or a hail exposure number (HS-11).
+- The per-field `hailDamagePct` readout is unit-inconsistent (HS-01), so the orientation read can overstate damage by 100x and always looks severe.
 
-## Fix
+## Stage verdict
 
-1. Add a `hailOutlook` block to the weather observation: active hail severity,
-   swath centre/width in metres, per-field `swathIntensity01`, and the wind
-   vector used.
-2. Require an explicit direction (or expose "unknown") instead of defaulting to
-   90°.
-3. Surface each field's resolved `locationM` and `hailRiskMultiplier` in
-   `get_field_status`.
+Exposed: wind and field location yes; hail threat only after the event or one day ahead. Reachable: yes. Functional: partially.

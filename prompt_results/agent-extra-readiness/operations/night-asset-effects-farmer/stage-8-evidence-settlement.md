@@ -1,26 +1,18 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year show one effect and one wear charge per night in settled state?
+## Is one effect + one wear charge visible in settled state?
 
-## Evidence matrix
+- Wear is a persisted `conditionPct` write in `extendedSystems.automationAssets.assets` (`useAutomationAsset`, `automation-assets.ts:249-272`), not a log-only event.
+- Effects settle into real state sections (herd feed/milk/eggs, dryer, pivot tuning, etc.) through `applyAutomationEffect` (`automation-effects.ts:801-847`).
+- The Night execution log is persisted as `extendedSystems.lastAutomationNight = { yearIndex, day, executions }` (`automation.ts:812-821`) and read by `get_power_status` (`operations.ts:930`).
+- Condition/service state is projected to the observation and to `get_automation_status` (`automation-assets.ts:668-710`; `operations.ts:779-830`).
+- Outage state advances after the effects (`advancePowerNight`, `automation.ts:803`; `power-system.ts:361-405`), so the night that is logged is the night that was powered.
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | No dedicated tool; evidence is persisted asset condition, `lastAutomationNight`, notices and effect state. |
-| Registration/availability | Scheduler is in the standard system set (`src/farmbench/engine/systems.ts:171-185`). |
-| Handler | Effects and wear are real state transitions. |
-| Engine mutation | Condition, inventory, herds, dryer lots and ledger change. |
-| Scheduler/Night caller | Once per Night tick. |
-| Persisted state/invariants | `lastAutomationNight` written only if executions exist **and** a power seam exists (`src/farmbench/engine/automation.ts:798-809`). |
-| Observation/alert | `AUTOMATION_EXECUTED` notices are emitted by the scheduler for each execution regardless of the power seam (`src/farmbench/engine/scheduler/index.ts:2109-2133`). |
-| Ledger/NAV | Fuel/maintenance/labour postings as described. |
-| Source symbol | `src/farmbench/engine/automation.ts#runNightAutomations`. |
-| Evidence class | source-verified; runtime not re-probed. |
+## What is not proven here
 
-## Trace
+- No fixed-seed 365-day run was executed in this batch, so "one effect and one wear charge per night over a season" is **not re-probed**. The once-per-night argument is structural (`wornAssets` + `didWork` guard) and source-verified.
+- The execution log keeps only the latest night, so a wear discrepancy from an earlier night cannot be reconstructed from it (F4).
 
-Wear is exactly one point per asset per executed Night by construction, and the effect runs once. A fixed-seed year would settle condition downward at that rate and replay deterministically (canonical hash + golden/reference checks, `README.md:3`), but this audit did not execute it and cannot report realized counts.
+## Verdict
 
-Observability gap (F15-4): the structured `lastAutomationNight` execution log is dropped on a farm with no power seam, which is the default. Notices still carry the executions, but the compact per-night log the agent could diff is missing exactly in the common case.
-
-This stage is partially functional.
+The automation slice is functional and observable, not cosmetic: unpowered/unserviced assets stop, and wear is single-charged per night. Remaining items are low-severity readout/economics details.

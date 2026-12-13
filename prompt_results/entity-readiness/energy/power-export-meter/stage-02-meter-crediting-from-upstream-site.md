@@ -1,38 +1,37 @@
-# Stage 2 — Meter crediting from upstream site
+# Stage 2 - Meter crediting from upstream site
 
-## Stage question
+**Verdict: Fully functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does `creditPowerExportMeter` get called by `settleEnergyContracts` for solar/wind with the metered kWh share, can the same kWh be credited twice, and can a caller supply kWh or share through a tool?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Credit is an engine helper reached through `settle_energy_contracts`. |
-| Reachable | Pass | source-verified | A converted site that settles credits the meter. |
-| Executed | Pass | source-verified | Called on the settlement path. |
-| Effective | Pass | source-verified | `exportMeterKwh` increases by `round(kWh × 0.5)`. |
-| Observable | Pass | source-verified | `exportKwh` returned; meter visible in status. |
-| Settled & durable | Pass | source-verified | Persisted with a sequence stamp. |
-| Repeatable | Pass | source-verified | One credit per site per year. |
+Does `settleEnergyContracts` credit the meter with the metered export share, can the same kWh be credited twice, and can a caller supply a kWh or share through the tool?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Share applied | `settleEnergyContracts` line 820 | source-verified | `Math.round(kwhGenerated × ENERGY_GRID_EXPORT_SHARE)`. |
-| Meter credited | lines 907-909 | source-verified | `creditPowerExportMeter(settledState, exportKwh)` when > 0. |
-| No double credit from settlement | once-per-year guard 773-785 | source-verified | A second same-year settlement pays/credits nothing. |
-| Sequence increments | `creditPowerExportMeter` line 537 | source-verified | `exportCreditSequence + 1`. |
-| No public direct credit tool | registry search | source-verified | Neither `creditPowerExportMeter` nor `creditStandalonePowerSurplus` is a tool; the latter is advisory (diversification.ts 545-552). |
-| Caller kWh/share ignored | export handler 107-109; settlement handler has no kWh args | source-verified | Confirmed. |
+| Trace item | Evidence |
+|---|---|
+| Upstream tool | `settle_energy_contracts` (`src/farmbench/tools/registry/diversification.ts:259-296`). |
+| Crediting | `settleEnergyContracts` computes `exportKwh = round(kwhGenerated x ENERGY_GRID_EXPORT_SHARE)` and calls `creditPowerExportMeter(settledState, exportKwh)` (`src/farmbench/engine/diversified-enterprises.ts:909`, `:1008-1011`). |
+| Other callers | `creditStandalonePowerSurplus` (`power-system.ts:587-593`) also calls it, but is advisory with no public tool caller (documented at `enterprise-economics#Final energy settlement guards`); no other production caller exists. |
+| Double-credit guard | The site-year once key on the contract settlement (`energy-settlement:`) means the export share is credited at most once per site-year; the meter sequence increments per credit and the export settlement once key binds (year, sequence) (`power-system.ts:619-624`). |
+| Caller input | The tool's handler passes no kWh; `creditPowerExportMeter` is engine-only. The export tool echoes `exportKwh` as ignored (`diversification.ts:106-108`). |
+| Persisted state | `exportMeterKwh` and `exportCreditSequence` (`power-system.ts:542`, `:558`). |
+| Exact symbols | `creditPowerExportMeter`, `ENERGY_GRID_EXPORT_SHARE`, `energySettlementOnceKey`. |
 
 ## Trace
 
-`settle_energy_contracts` → `settleEnergyContracts` → per-site kWh → export share → `creditPowerExportMeter` → `extendedSystems.power.exportMeterKwh += round(exportKwh)`, `exportCreditSequence += 1` → returned state.
+1. The contract settlement is the single production source of metered export kWh.
+2. Its once key makes the credit exactly-once per site-year; a replay pays nothing and credits nothing.
+3. The meter stores the share, not the full generation; the contracted share never touches the meter.
+4. No tool argument reaches `creditPowerExportMeter`.
 
-## Source-verified specifics and gaps
+## What holds
 
-- The meter consumes the site's persisted settlement, not a caller label (source-verified).
-- One credit per site per year is guaranteed by the year guard; the sequence stamp lets a later credit re-open settlement (stage 4).
-- No gap in this stage.
+- One authority for the upstream kWh.
+- Exactly-once crediting per site-year.
+- No caller kWh or share.
+
+## Gaps
+
+None. (The meter's later lifecycle is stage 7/9.)

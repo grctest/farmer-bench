@@ -1,55 +1,34 @@
 # Stage 3 - Shock record
 
-Does `createSupplyShockRecord` produce a real commodity-specific record with
-magnitude and duration?
+Question: does `createSupplyShockRecord` produce a real commodity-specific record with magnitude and duration?
 
-**Verdict: Partially functional.** The record is real and persisted, but the
-recorded `severity` (magnitude) never affects economics.
+## Verdict
+
+Partially functional. The record is real, persisted, category-specific and dated, and its magnitude and duration come from the catalog. But `severity` is stored and never prices anything, and every shock created on the same day shares one duration draw.
 
 ## Evidence matrix
 
-| Element | Detail | Evidence |
-|---|---|---|
-| Factory | builds a record from a catalog definition | `src/farmbench/engine/supply-shocks.ts:21-73` |
-| Duration | seeded draw inside `[min,max]` catalog band | `supply-shocks.ts:33-48` |
-| Expiry | `addDays` from start + duration | `supply-shocks.ts:48` |
-| Magnitude stored | `severity = clamp(override ?? definition.severity)` | `supply-shocks.ts:58-61` |
-| Price magnitude | `priceMultiplier: definition.price_multiplier` | `supply-shocks.ts:62` |
-| Rationing magnitude | `rationingPct: definition.rationing_pct` | `supply-shocks.ts:63` |
-| Product specificity | `affectedProductIds` from catalog categories | `supply-shocks.ts:65-71`, `:315-322` |
-| Persisted state | `SupplyShockRecordState` | `src/farmbench/engine/state/advanced-systems-state.ts:326-353` |
-| Caller | `advanceSupplyShocks` | `supply-shocks.ts:310-326` |
-| Invariants | record validation | `src/farmbench/engine/state/invariants-advanced-systems.ts:985` |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Function | `supply-shocks.ts#createSupplyShockRecord` (20-71) | source-verified | Pass |
+| Category-specific | `category: definition.category`, `affectedProductCategories`, resolved `affectedProductIds` (52-60) | source-verified | Pass |
+| Magnitude | `priceMultiplier`, `rationingPct` copied from the definition (53-55) | source-verified | Pass |
+| Severity stored | `severity: clamp(severityOverride ?? definition.severity, 0, 1)` (57-61) | source-verified | Pass |
+| Duration seeded within the catalog band | `min + floor(draw * (max - min + 1))` (33-45) | source-verified | Pass |
+| Duration draw independent per shock | Coordinate is `'duration'` with no shock id | source-verified | **Gap - NEW-01** |
+| Expiry date | `addDays(...)` (46-48) | source-verified | Pass |
+| Invalid date rejected | `RangeError` (27-29) | source-verified | Pass |
+| Persisted | `SupplyShockRecordState` in `state.supplyShocks.records` (`advanced-systems-state.ts:329-360`) | source-verified | Pass |
+| Severity used in price | `supplyShockPriceMultiplier` (112-123) ignores it | source-verified | **Gap - SS-2** |
+| Severity used in rationing | `supplyShockRationingPct` (141-156) ignores it | source-verified | **Gap - SS-2** |
 
 ## Trace
 
-Records carry `shockId`, `category`, `status`, start/expiry dates, `severity`,
-`priceMultiplier`, `rationingPct`, `substitutes`, `affectedProductCategories` and
-resolved `affectedProductIds`. Expiry is per-record via `expireSupplyShocks`
-(`supply-shocks.ts:99-108`).
+A record carries a stable id, the catalog shock id, its category, active status, start and expiry dates, severity, multiplier, rationing cap, substitutes and the resolved product ids. It is appended to persisted state by the annual advance. The duration is drawn once per created shock from the `supply.shocks` stream, but because the coordinate omits the shock id, two different shocks created the same day draw the same uniform and only their catalog bands differ. Severity is exposed to readers but no pricing or rationing formula reads it, and no caller passes an override.
 
-## What works
+## Findings
 
-- Real commodity-specific records bound to products from the catalog.
-- Duration is seeded and within the catalog band.
-- Records expire on their own date, so a past shortage cannot tax quotes forever.
+- **SS-2 (Medium)** - severity never affects price or rationing.
+- **NEW-01 (Low)** - duration draw omits the shock id.
 
-## What is broken
-
-- `severity` and `severityOverride` are stored but never read by
-  `supplyShockPriceMultiplier` (uses `record.priceMultiplier` only,
-  `supply-shocks.ts:118-122`) or by `supplyShockRationingPct` (uses
-  `rationingPct`, `:147-152`). No caller passes `severityOverride` either. A
-  "magnitude" field with no effect is a hidden-state trap: the agent sees a
-  severity that does not price anything.
-
-## Fix
-
-Either fold severity into the effective multiplier/rationing
-(`1 + (multiplier-1)*severity`) in `supplyShockPriceMultiplier` and
-`supplyShockRationingPct`, or delete `severityOverride` and document `severity`
-as display-only.
-
-## Evidence class
-
-source-verified.
+See [findings-and-fixes.md](./findings-and-fixes.md).

@@ -1,55 +1,61 @@
-# Verification - stockperson
+# Verification
 
-## Evidence setup
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
-- Seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days.
-- Runtime **not re-probed** (no harness run authorized).
+## Fixed evidence setup
 
-## Verified from source
+- Seed 42, current ruleset (`realism_v1`), canonical `standard` opening, 365-day horizon.
+- Persona: an AI agent running herds with a stockperson-specialised hand for one season.
 
-- `WORKER_SPECIALTIES.stockperson` label and `minSkill 0.5`; specialty (not role) assignment.
-- Specialty gates on health-sensitive care tasks, mutating herd-work sessions and herd-health
-  diagnostics.
-- `stockOperatorQualified` availability + specialty gate; routine-procedure skill floors.
-- BCS history, FEC/drench, trim sessions, quarantine stamp, movement/sale gate, deadstock disposal
-  clock and costs.
-- Injury/quit/payroll/comp and performance/coaching/autonomy paths.
-- Observation of specialty, duty status, standing duties, bedding and care ages.
+## Evidence classes used
 
-## Not verified
+| Class | Use here |
+|---|---|
+| source-verified | every finding and trace |
+| committed-artifact | none relied on; the previous run was replaced |
+| runtime-probed | none |
+| historical | the prompt's "resolved" list, re-checked |
 
-- Any 365-day run, treatment-cost economics, or second-season persistence.
-- Generated fallback schema parity for livestock/workforce tools (minified JSON table not
-  inspectable without a shell) - unconfirmed, not found missing.
-- Runtime success of any dispatcher path.
+## Prompt caveat re-check
 
-## Queries used
+- Per-role wage bands and the overtime multiplier hold; no stockperson band exists (labour.json:3-24).
+- `orderHours = 0` at Night (labor-system.ts:774) - true, but duty hours are not bounded the same way.
+- Certification gates exist (`vet_assistant` for vaccinate/preg_check when certifications are supplied).
+- `MAX_SPEND_AUTHORITY_CENTS` present (workforce.ts:68); `regulatorStandingView`,
+  `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `workWindowGateForOrder` present, not re-audited in depth.
 
-- `grep`: `stockperson|WORKER_SPECIALTIES|minSkill`, `bcs|bodyCondition|quarantine|deadstock|dispose`,
-  `ppeStatus|PPE_REQUIRED|buy_ppe`, `stockOperatorQualified|ROUTINE_HUSBANDRY_SPECIALTY`,
-  `performHusbandryProcedure|routineProcedure`.
-- `glob`: engine and registry TypeScript lists, labour catalogue.
-- `lat_search` returned no results, so `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
-  `lat.md/community-welfare.md` and `lat.md/machinery-labor.md` were read directly alongside
-  source.
+## Documents read
 
-## Evidence-class summary
+`lat.md/machinery-labor.md`, `scheduler.md`, `simulation.md`, `core-primitives.md`,
+`state-model.md`, `invariants.md`, `livestock.md`, `nutrient-herd-detail.md`, plus
+README/CHANGELOG. Other topic pages were not read in full; source was authoritative.
+`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and
+`navigation.md` are absent in this checkout - a documentation-availability limitation.
 
-- source-verified: all matrix rows and all three findings.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+## Source files read
 
-## Enhancement pass
+`engine/workforce.ts`, `labor.ts`, `labor-system.ts`, `labour-management.ts`,
+`task-assignments.ts`, `routine-husbandry.ts`, `herd-work.ts`,
+`herd-health-programme.ts`, `livestock-husbandry.ts`, `livestock.ts`, `livestock-tick.ts`,
+`livestock-tick-helpers.ts`, `livestock-welfare.ts`, `dairy-operations.ts`,
+`scheduler/index.ts`, `scheduler/capacity.ts`, `delegation.ts`, `worker-performance.ts`,
+`crew-morale.ts`, `care.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `observe.ts`,
+`observe-views.ts`, `state/invariants.ts`, `state/invariants-extra.ts`,
+`state/foundation-seams.ts`, `state/invariants-foundation.ts`, `state/invariants-livestock.ts`,
+`tools/registry/labor.ts`, `labor-payroll.ts`, `labor-performance.ts`, `workforce.ts`,
+`delegation.ts`, `animal-care.ts`, `herd-health.ts`, `herd-work.ts`,
+`tools/livestock/livestock.ts`, `registry-livestock-parasites.ts`,
+`registry-livestock-sales.ts`, `registry-livestock-followups.ts`,
+`catalog/data/labour/labour.json`.
 
-Re-verified from current source (no runtime, no dispatcher probe, no lat CLI):
+## Environment limitations
 
-- SP-01: `quarantineHerd` still has no operator/specialty check (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1551-1593`); `dispose` still has no `SPECIALTY_FOR_CARE_TASK` entry (`src/farmbench/engine/care.ts:128-133`); non-invasive procedures still check skill only (`src/farmbench/engine/routine-husbandry.ts:236-243`) - **confirmed**.
-- SP-02: `routineProcedureQualified` still accepts the safety certificate OR the stockperson specialty (`src/farmbench/engine/routine-husbandry.ts:164-180`) while `stockOperatorQualified` requires the specialty (`:144-162`) - **confirmed**.
-- SP-03: core claim confirmed (`src/farmbench/tools/registry/animal-care.ts:669-796` reads no PPE), but two citations were stale: the PPE gates are at `src/farmbench/tools/registry-work-order-activation.ts:494-528` and `src/farmbench/engine/labor.ts:252-257`; `ppeStatus` is consumed at `src/farmbench/engine/labor-system.ts:229`, `src/farmbench/tools/registry/compliance.ts:940` and `src/farmbench/tools/registry/labor.ts:2066` - **corrected, severity unchanged**.
+- No EIO encountered; no path skipped.
+- `lat check` not run (batch rules forbid the full check chain).
+- No fixed-seed season run; economic viability not demonstrated.
 
-Also checked and found live: `WORKER_SPECIALTIES.stockperson` (`workforce.ts:31`), `SPECIALTY_TASK_REQUIREMENTS` (`task-assignments.ts:453`), `moraleBand`/`resignationRisk` (`crew-morale.ts:6,13`), performance tools (`worker-performance.ts:41,132,163,191`), `payrollPenaltyCents`/`workersCompPremiumCents` (`labour-management.ts:776,792`), `trainWorker` (`labour-management.ts:514`), and no stockperson wage band in the labour catalog.
+## Method limits
 
-Queries/reads used: `stockperson`, `SPECIALTY_FOR_CARE_TASK|careTaskBlocker`, `ppeStatus`, `PPE_REQUIRED`, `rollInjury`, `payrollPenaltyCents|workersCompPremiumCents`, `trainWorker`, `WorkerRole`; direct reads of the cited handlers and `routine-husbandry.ts`.
-
-Evidence-class summary (enhancement pass): source-verified 3; corrected 1 (SP-03 citations); invalidated 0; new 0; committed-artifact 0; runtime-probed 0; historical 0. Runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days would be the fixed setup if probed).
+Source-only evidence proves the defects above, not that a dispatcher path succeeds. No
+opening-scenario variant was compared.

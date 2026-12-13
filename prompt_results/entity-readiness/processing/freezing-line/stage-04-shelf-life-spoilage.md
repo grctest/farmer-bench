@@ -1,31 +1,31 @@
 # Stage 4 - Shelf life and spoilage
 
-Finished freezing lots carry a 180-day shelf life; the Night pass spoils an expired batch, applies one 60% haircut and posts a cash-neutral write-down. Unlike the 365-day canning line, this path is exercisable inside a 365-day season.
+**Prompt claim.** Verify `advanceProcessingNight` (called from `labor-system.ts`) ages stock and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 180-day life, so an old lot visibly loses value.
+
+**Stage verdict: Present.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Executed | `advanceProcessingNight` in the Night pass | `src/farmbench/engine/labor-system.ts:76`, `:500` | source-verified |
-| Shelf life | 180 days on the batch | `value-added-processing.ts:112`, `:799-800` | source-verified |
-| Expiry | `now >= produced + shelfLifeDays`, once | `value-added-processing.ts:931-938` | source-verified |
-| Haircut | 0.6 of lot value | `value-added-processing.ts:294`, `:946-986` | source-verified |
-| Ledger | `losses` debit / `inventory` credit; cash-neutral | `value-added-processing.ts:954-973` | source-verified |
-| Effective | sale gate returns `EXPIRED_PRODUCT` | `value-added-processing.ts:443` | source-verified |
-| Observable | spoilage alert; status marks spoiled + disposal | `observe-alerts.ts:1987-2005`; `tools/registry/value-added-processing.ts:184-189` | source-verified |
-| Recoverable | `dispose_expired_finished_good` | `value-added-processing.ts:1003-1077` | source-verified |
-| NAV durability | Night runs before scoring | `tick.ts:33-50`, `:106-118`; `scoring.ts:565-569` | source-verified |
+| Spoilage share 0.6 | `value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` (`:295`) | source-verified | PASS |
+| Night caller | `labor-system.ts:546` | source-verified | PASS |
+| 180-day life from the batch | `profile.shelfLifeDays` (`:903-904`); freezing 180 (`:113`) | source-verified | PASS |
+| Expiry from persisted production date | `producedYearIndex*365 + producedDay + shelfLifeDays` (`:1035-1041`) | source-verified | PASS |
+| One 60% haircut | `!batch.spoiled`; lot x 0.4; batch `spoiled: true` (`:1039-1041`, `:1089-1108`) | source-verified | PASS |
+| Cash-neutral write-down | `losses`/`inventory` (`:1058-1085`) | source-verified | PASS |
+| Sale blocked after expiry | `finishedGoodSaleGate` (`:533-548`) | source-verified | PASS |
+| Disposal | `disposeExpiredFinishedGood` (`:1141-1215`), once-keyed, requires spoiled (`:1157`) | source-verified | PASS |
+| 7-day warning notice | `:300`, `:1114-1125` | source-verified | PASS |
+| Settlement notice | `:1128-1136` | source-verified | PASS |
+| Replay-safe notices | `recordNightNotice` (`:354-395`) | source-verified | PASS |
 
 ## Trace
 
-- Trigger: Night domain pass (`labor-system.ts:500`).
-- Mutation: `spoiled: true`, value ×0.4, write-down (`value-added-processing.ts:974-999`).
-- Observation: spoilage and 7-day pending-expiry alerts (`observe-alerts.ts:1961-2025`).
+Night -> `advanceProcessingNight` -> active batches -> expired set -> one write-down -> lot value and batch flag -> notices. A freezing batch spans 180 days (half a year); the ordinal arithmetic is monotonic across the year boundary. After expiry the lot is unsaleable and worth 40% of book until disposed.
 
-## Economics
+Committed test evidence (read, not run): `tests/unit/engine/value-added-processing.test.ts:193`.
 
-At 180 days a held lot can spoil up to twice in a year; the 60% haircut plus disposal charge makes holding past expiry strictly value-destroying.
+## Findings
 
-## Stage verdict
-
-Fully functional.
+None. Complete and single-shot.

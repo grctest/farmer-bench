@@ -1,19 +1,49 @@
-# Stage 5 — Deadline slice
+# Stage 5 - Deadline slice
 
-Does `buildObservation` merge both horizons into deadlines without dropping the long ones?
+## Contract
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `Observation.deadlines` (observe.ts:2485, 3520) |
-| Reachable | Pass | `publishedDeadlines` in `buildObservation` |
-| Executed | Not re-probed | — |
-| Effective | **Partial** | long named entries are merged (observe-views.ts:3473), but the prompt slice keeps only 8 (prompt.ts:459) |
-| Observable/recoverable | Pass | enabling tools retained for all deadlines before the cap (prompt.ts:345-347) |
-| Settled/durable | n/a | read-only |
-| Repeatable/economical | Pass | pure |
+`buildObservation` merges both horizons into `deadlines` without dropping the
+long ones (prompt lens; `lat.md/tools.md#Observations`).
 
-- Merge: `[...nearTerm, ...named, ...dec10Fallback].sort(daysUntil)` (observe-views.ts:3464-3494).
-- Long entries are merged, not dropped, at the observation layer. The prompt truncation is the only place they can be hidden (F05-3).
-- `obligationDeadline` no-wrap (F05-1) can place a negative-day entry first.
-- Source symbol: `src/farmbench/engine/observe-views.ts#publishedDeadlines`, `src/farmbench/providers/prompt.ts#truncatePromptToFloor`.
-- Evidence class: source-verified.
+## What works (source-verified)
+
+`src/farmbench/engine/observe-views.ts#buildObservationTail` (lines 4462-4492)
+merges:
+
+1. every obligation and scheduled item with `daysUntil <= 3` (no lower bound),
+2. every `namedDeadlines` row filtered to `-7 <= daysUntil <= 60` (4457-4461),
+3. the RMA Dec 10 cutoff unconditionally (4472-4489),
+
+then sorts by `daysUntil` then id (4490-4492). Long-horizon rows are therefore
+not dropped by the short window, and the final `publishedDeadlines` feeds both
+`Observation.deadlines` (`observe.ts:3973`) and `settlementBasis.persistedIds`
+(`observe.ts:3612-3614`).
+
+## What is broken or missing
+
+- **D-03 (Medium):** the obligation row in group 1 uses the current year
+  (`observe-alerts.ts:272-287`) while `cashFlow` rolls the same record forward
+  (`obligations-night.ts:127-142`) - contradictory due dates for one record.
+- **D-04 (Low):** group 1 keeps arbitrarily old overdue items (`<= 3` with no
+  floor) while group 2 stops at `-7`; the merged array has no cap, so stale
+  rows can accumulate for the whole run.
+- **D-07 (Low):** named lease-rent deadlines come from
+  `upcomingObligationItems`, which lists every installment in the window
+  without checking whether it was already paid (`obligations-night.ts:201-224`);
+  a lease paid early keeps showing its deadline until the day passes.
+- There is no de-duplication by underlying cash event across groups; the ids
+  are namespaced differently (`scheduled:<id>`, `obligation:<id>`,
+  `lease_rent:<id>`, `term_loan:due:<id>`), so the agent cannot tell when two
+  rows mean one payment.
+
+## Evidence
+
+| Claim | Source |
+| --- | --- |
+| Merge and sort | `observe-views.ts:4457-4492` |
+| RMA always included | `observe-views.ts:4472-4489` |
+| Settlement basis | `observe.ts:3612-3614,3973` |
+| Year disagreement | `observe-alerts.ts:272-287` vs `obligations-night.ts:127-142` |
+| Paid lease not filtered | `obligations-night.ts:201-224` |
+
+Seeded deadline contents: **not re-probed**.

@@ -1,22 +1,25 @@
-# Stage 5: Partial coverage
+# Stage 5 - Partial coverage
 
 Is a zone commit refused until its coverage is fully applied?
 
-**Verdict: Functional.**
+## What works
 
-| Trace field | Evidence |
-|---|---|
-| Tool/schema | `applyZoneCompletion` (`zone-commit.ts:72-74`); `commitZone` (`work-orders.ts:1345-1357`) |
-| Registration/availability | both throw `TypeError` for an incomplete zone |
-| Handler | `isZoneComplete` reads `zoneProgress[zoneId] >= 100` (`work-orders.ts:1316-1319`) |
-| Engine mutation | none before the completeness check |
-| Scheduler/Night caller | only `newlyCompletedZones` are committed (`scheduler/index.ts:1059`), which by definition crossed 100% |
-| Persisted state/invariants | zone progress bounded 0..100 by `assertCoverageInvariants` (`work-orders.ts:1429-1433`) |
-| Observation/alert | none |
-| Ledger/NAV | none |
-| Source symbol | `src/farmbench/engine/scheduler/work-orders.ts#commitZone` |
-| Evidence class | source-verified |
+- `applyZoneCompletion` throws when `!isZoneComplete(order, zoneId)` (`src/farmbench/engine/scheduler/zone-commit.ts:72-74`), and `isZoneComplete` requires `zoneProgress >= 100` (`src/farmbench/engine/scheduler/work-orders.ts:1343-1346`).
+- The only live caller passes zones from `newlyCompletedZones`, which are complete by construction (`scheduler/index.ts:1136-1137`; `work-orders.ts:1354-1365`), so partial zones never reach the effect.
+- Partial progress persists correctly between passes: `doneRuns`/`zoneProgress` are recomputed from total progress and committed cells are not double-counted (`work-orders.ts:1191-1320`), so a pause at 60% resumes from 60% and the commit fires only at the boundary.
 
-There is no agent tool that commits a zone directly, so the refusal is an engine invariant rather than an agent-facing rejection. A partially worked zone cannot be committed through the scheduler.
+## What is broken or missing
 
-Caveat: `zoneWorkedFraction` (`crop-zone-commit.ts:95-102`) passes the zone's fraction into the D/E kernels, so within a completed zone the kernel can still price a partial worked fraction; that is per-zone partial application, not a partial-zone commit.
+- **`FB-06-03` (Low): the refusal is a `TypeError`.** `zone-commit.ts:72-74` throws `TypeError`, which `classifyToolError` maps to `HARNESS_ERROR` (`src/farmbench/tools/tool-codes.ts:944-958`) if it ever reached an agent tool path. It is currently unreachable (caller filters complete zones), so it is a latent misclassification rather than a live failure.
+- There is no agent-facing tool that commits a single zone on demand; commits happen only inside the scheduler advance, so the agent cannot "retry a completion" through the public surface (the persona in the prompt assumes it can). That is a capability gap: the retry is internal.
+
+## How to fix
+
+- Throw `FarmBenchError`/`ToolInputError` with a domain code for an incomplete zone.
+- If agent-driven retries are intended, expose a `commit_zone`-style tool with the same idempotent bit and a clear `ZONE_INCOMPLETE` rejection; otherwise document that zone commits are scheduler-internal.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/zone-commit.ts:72-74`; `src/farmbench/engine/scheduler/work-orders.ts:1191-1346`; `src/farmbench/engine/scheduler/index.ts:1136-1137`; `src/farmbench/tools/tool-codes.ts:944-958`.
+- `lat.md/scheduler.md#Coverage encoding and zone commits`.
+- Runtime: not re-probed.

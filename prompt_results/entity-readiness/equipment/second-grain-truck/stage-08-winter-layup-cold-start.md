@@ -1,43 +1,19 @@
 # Stage 8 - Winter lay-up and cold start
 
-## Stage question
+**Verdict: Partially functional** (source-verified).
 
-Does `lay_up_machine` on the second ID post 8,500 c and get applied at Night per laid-up unit, does summer diesel in a freeze carry 0.25 risk, does cold exposure take up to 8%/night for at most 6 exposures from per-truck state, and does the Feb-Apr axle restriction apply to both?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Lay-up cost 8,500 c, one ledger line, per machine | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS`; `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` | source-verified |
+| Night lay-up pass runs per machine | `#applyMachineLayUp` in `#createMachinerySystem` Night pass | source-verified |
+| Cold-start risk 0.25 on summer fuel | `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `#COLD_START_UPSET_PCT` | source-verified |
+| Overnight loss up to 8%, persisted per truck | `#machineColdExposureLossPct`; `#applyMachineColdExposure` (`coldStartRiskPct`, `coldExposureCount`, last-exposure stamps, `withRecomputedResale`) | source-verified |
+| Feb-Apr axle frost applies to both | `src/farmbench/engine/calibrated-livestock.ts#axleLimitLb` (stage 2 gates) | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `lay_up_machine` provider-visible. |
-| Reachable | Pass | source-verified | Shed space is finite (`SHED_SQ_FT_PER_IMPLEMENT`), so laying up both may need capacity. |
-| Executed | Pass | source-verified | Tool + Night loop. |
-| Effective | Pass | source-verified | Laid-up unit takes zero cold loss. |
-| Observable & recoverable | Pass | source-verified | Notices; `unlay_up_machine`. |
-| Settled & durable | Pass | source-verified | Per-unit counters. |
-| Repeatable & economical | **Partial** | source-verified | No hard 6-exposure cap. |
+## Findings
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| 8,500 c | `src/farmbench/engine/machinery-system.ts:2318` | source-verified | Confirmed |
-| Night lay-up per machine | `machinery-system.ts:2424-2525` | source-verified | Wired |
-| Shed capacity gate | `src/farmbench/tools/registry/machinery-logistics.ts:1460-1471` | source-verified | Wired |
-| Cold risk 0.25 / 8% | `src/farmbench/engine/machinery.ts:1491-1542` | source-verified | Confirmed |
-| Decay, no 6-cap | `machinery-system.ts:2574-2593` | source-verified | Implemented as decay |
-| Axle frost limit | `src/farmbench/engine/calibrated-livestock.ts:577-581`; `src/farmbench/engine/crop-haul.ts:429-446` | source-verified | Wired |
-
-## Full trace
-
-- Public tool: `lay_up_machine {machineId}`.
-- Handler: checks shed free space and cash, posts the cost, stamps that machine.
-- Engine mutation: per-unit `laidUp`/`layUpYearIndex`.
-- Observation: `MACHINE_LAY_UP_NOTICE`.
-
-## Source-verified specifics
-
-- The machine shed is finite, so laying up two trucks plus other kit can hit `SHED_FULL`; the agent must manage space.
-
-## Gaps
-
-- **S2-F05 (Low)**: no 6-exposure annual cap.
+- **S25-F05 (Low)**: no hard six-exposure annual cap; loss attenuates with `coldExposureCount` but is not capped.
+- **S25-F06 (Low)**: `applyMachineLayUp` hard-codes `automatic = true`, leaving its `layUpRequested` branch unreachable. The explicit tool lays up directly.
+- Lay-up is per machine ID and needs shed floor space; a second truck consumes another `SHED_SQ_FT_PER_IMPLEMENT` of the same shed, so the second unit can be refused with `SHED_FULL` while the first is covered. That is a real shared limit, not a defect.

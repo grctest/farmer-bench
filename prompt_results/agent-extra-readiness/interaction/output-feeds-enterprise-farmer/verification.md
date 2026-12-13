@@ -1,85 +1,61 @@
-# Verification
+# Verification - output feeds enterprise
 
-## What was verified
+## What was verified (source-verified)
 
-- Tool registration and handlers for `build_processing_line`,
-  `process_value_added_batch`, `get_value_added_status`,
-  `dispose_expired_finished_good` (tools/registry/value-added-processing.ts),
-  `process_harvest_lot` (tools/registry/crop-animal-expansion.ts) and the
-  diversified tools (tools/registry/diversification.ts).
-- Source consumption through `consumeInventoryQuantity`, including unknown-lot,
-  non-positive and over-draw rejection (engine/storage-logistics.ts:864-909).
-- Mint-once guards: `processedFromLotId`/`sourceLotId` and the alias gate
-  (engine/value-added-processing.ts:644-653, 837-856;
-  engine/postharvest.ts:455-468).
-- Zero-quantity removal and active-batch pruning (storage-logistics.ts:881-884;
-  value-added-processing.ts:524-534).
-- Night callers for processing and post-harvest ageing
-  (engine/labor-system.ts:500-501).
-- Sale gates: `finishedGoodSaleGate`, `gradedLotSaleGate`, `byproductSaleGate`
-  wired into market tools (engine/market-system.ts:1414, 1476;
-  tools/registry/market-channels.ts:787, 810).
+- Value-added processing: `src/farmbench/engine/value-added-processing.ts:1-300`
+  (profiles, raw-input map), `400-600` (sale gates, batch state),
+  `629-641` (active batches), `724-1009` (process), `1010-1215` (night and
+  disposal); tool `src/farmbench/tools/registry/value-added-processing.ts`.
+- Post-harvest: `src/farmbench/engine/postharvest.ts:45-160` (profiles),
+  `433-650` (process), `650-818` (night); tool
+  `src/farmbench/tools/registry/crop-animal-expansion.ts:75-170`.
+- Diversified: `src/farmbench/engine/diversified-enterprises.ts:639-760`
+  (conversion), `825-950` (energy weather and settlement),
+  `1214-1335` (biogas), `1370-1510` (retirement), `1513-1622` (digestate);
+  tools `src/farmbench/tools/registry/diversification.ts:190-560`.
+- Inventory consumption: `src/farmbench/engine/storage-logistics.ts:885-925`;
+  callers enumerated with `grep consumeInventoryQuantity` (11 sites).
+- Sale consumption: `src/farmbench/engine/markets.ts:940-1070`
+  (`sellSpotLot`), `tools/registry/markets.ts:200-240`, `market-channels.ts:840-890`,
+  `engine/community.ts:430-460`, `engine/market-system.ts:1789`,
+  `engine/marketing-contracts.ts:1262`.
+- Sale gates: `value-added-processing.ts:442-572`; post-harvest shelf life
+  `postharvest.ts:650-730`; zero-lot cleanup `engine/crop-quality.ts:1591`.
+- Power export once keys: `src/farmbench/engine/power-system.ts:596-700`.
 
 ## What was not verified
 
-- No dispatcher probe, no `bun test`, no model provider and no lat CLI. The
-  fixed-seed run was not executed, so dispatcher success is unproven.
-- Economic calibration (prices and yields) was not assessed against markets.
+- No dispatcher probe and no fixed-seed run: source-only batch, so runtime
+  behaviour is **not re-probed**.
+- No full test suite and no `lat check`.
+- The exact lot-value vs ledger delta after a post-harvest pass was not
+  executed; OF-02 is derived from the arithmetic in the source.
+- Season profitability of the enterprises was not assessed.
 
-## Queries run
+## Queries and reads used
 
-- grep `processValueAddedBatch|processHarvestLot|applyDigestate|convertFieldToEnergy|consumeInventoryQuantity`
-  over `src/farmbench`.
-- grep `advanceProcessingNight|advancePostharvestNight` over `src/farmbench`.
-- grep `finishedGoodSaleGate|gradedLotSaleGate|byproductSaleGate` over
-  `src/farmbench`.
-- File reads of the processing, post-harvest, diversified and storage modules
-  and the value-added tool registry.
+- `read` of the four engine files above (targeted ranges), their tool registry
+  files, `markets.ts:940-1070`, `tools/registry/markets.ts:200-260`,
+  `market-channels.ts:840-890`, `community.ts:430-460`,
+  `power-system.ts:590-700`, `crop-quality.ts:1218-1420`, `1591`,
+  `state/invariants-foundation.ts:140-170`.
+- `grep` for `processValueAddedBatch|processHarvestLot|applyDigestate|convertFieldToEnergy`,
+  `consumeInventoryQuantity`, `EXPIRED_PRODUCT`, `gradedLotSaleGate|finishedGoodSaleGate`,
+  `quantity: 0`, `settlePowerExport|powerExport`, `DIGESTATE_PRODUCT_ID`,
+  `rawInputProductId`, `lastDigestateDay`.
+- `lat.md` reads: `crop-operations.md` (value-added, post-harvest, hauling),
+  `enterprise-economics.md` (diversified), `simulation.md`, `state-seams.md`,
+  plus targeted greps across all documented `lat.md` files.
 
 ## Evidence summary
 
-- `processValueAddedBatch` -> engine/value-added-processing.ts:619
-- `processHarvestLot` -> engine/postharvest.ts:433
-- `applyDigestate` -> engine/diversified-enterprises.ts:1219
-- `convertFieldToEnergy` -> engine/diversified-enterprises.ts:571
-- `consumeInventoryQuantity` -> engine/storage-logistics.ts:864
-- Night ageing -> engine/labor-system.ts:500-501
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: **not re-probed**.
-
-## Enhancement pass
-
-Re-verified every finding against current source:
-
-- 09-F3: `settleBiogasRevenue` (`engine/diversified-enterprises.ts:1131-1164`)
-  and `applyDigestate` (`:1276-1295`); account types from `engine/ledger.ts:66,87,90`.
-  Confirmed twice-expensed at account level, but the matching `other_income`
-  credit leaves net income unchanged and NAV is not overstated - corrected
-  Medium -> Low; the original fix is improved (it would double the inventory asset).
-- 09-F1: `tools/registry/value-added-processing.ts:180-183` vs
-  `engine/value-added-processing.ts:434-468` and sale refusal
-  `tools/registry/markets.ts:203-214` - confirmed.
-- 09-F2: `tools/registry/value-added-processing.ts:168-169` vs graded mints
-  `engine/postharvest.ts:564-595` and `gradedLotPriceCentsPerKg`
-  `engine/value-added-processing.ts:327-333` - confirmed.
-- New: `processHarvestLot` trim-loss value is dropped from lot rows with no
-  ledger loss (`engine/postharvest.ts:538-560, 597-633`), while the working
-  capital covenant reads ledger inventory (`engine/lender.ts:935-939`) - NEW-01.
-
-Could not re-verify: anything requiring a dispatcher run. No `bun test`, no
-harness, no model provider and no lat CLI were run; runtime is marked not
-re-probed.
-
-Queries used: grep `finishedGoodPriceCentsPerKg|finishedGoodSaleGate|gradedLotSaleGate`
-over `src/farmbench`; grep `weanedPremiumCentsFromLot`; grep
-`accountBalanceCents\([^)]*'inventory'`; grep `DIGESTER_ANNUAL_REVENUE_CENTS|DIGESTATE_`;
-reads of `engine/diversified-enterprises.ts`, `engine/value-added-processing.ts`,
-`engine/postharvest.ts`, `engine/storage-logistics.ts`, `engine/ledger.ts`,
-`tools/registry/value-added-processing.ts`, `tools/registry/diversification.ts`.
-
-Evidence-class summary: 4 source-verified findings (3 original dispositions +
-1 new); 0 committed-artifact, 0 runtime-probed, 0 historical; 0 invalidated,
-0 superseded, 0 needs-runtime.
+| Claim | Evidence | Class |
+|---|---|---|
+| Every named helper has a live tool caller | stages 2-5 tables | source-verified |
+| Full consumption removes the lot | `storage-logistics.ts:906-908` | source-verified |
+| Output cannot be re-processed | `value-added-processing.ts:248-256`, `748-757` | source-verified |
+| Settlements are once-keyed | `diversified-enterprises.ts:855-950`, `1214-1255` | source-verified |
+| Energy conversion ignores zone/perennial stands | `diversified-enterprises.ts:645-651` | source-verified |
+| Trim loss is unposted | `postharvest.ts:538-620` | source-verified (derived) |
+| Graded gate missing at elevator | `tools/registry/markets.ts:228` vs `value-added-processing.ts:442-470` | source-verified |
+| Season-level evidence | not run | runtime not re-probed |

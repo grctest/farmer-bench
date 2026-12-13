@@ -1,6 +1,6 @@
 # Stage 9 — Harvest execution and "grading"
 
-**Stage question:** With no combine and no quality grade, does termination/grazing deposit biomass and residue, does `harvestToInventory` refuse to mint a saleable lot for `cover_crop` class, and does rejected termination roll back rather than grant the service credit?
+**Stage question:** With no combine and no quality grade, does termination/grazing deposit biomass and residue, does `harvestToInventory` refuse to mint a saleable lot for `cover_crop`, and does rejected termination roll back rather than grant the service credit?
 
 ## Gate verdicts
 
@@ -16,31 +16,26 @@
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| `harvestToInventory` refuses cover_crop / null price | `src/farmbench/engine/harvest.ts:811-816` (`UNSELLABLE_CROP`) | source-verified | confirmed |
-| `harvest_field` refuses cover_mix (null base price) | `src/farmbench/tools/registry-work-order-harvest.ts:309-320` (`UNPRICED_CROP`) | source-verified | confirmed |
-| Termination deposits residue | `crop-operations.ts:1450-1455`; `intercropping.ts:462-466` | source-verified | confirmed |
-| Service credit posts once per field-year | `crop-operations.ts:1461-1507` | source-verified | confirmed (on cropStand path) |
-| Failed termination does not post credit | `crop-operations.ts:1467` requires `isCoverMix` stand and `!coverCreditAlreadyPosted` | source-verified | confirmed |
-| **Forage path mints a saleable hay lot** | `forage.ts:80-106` (`FORAGE_CROPS.cover_mix`), `forage.ts:1109-1141` (inventory row `productId:'hay'`, `valueCents`), `forage.ts:1223` (`applyForageWorkOrderCompletion`) | source-verified | **defect** |
-| **Hay is sellable** | `src/farmbench/tools/registry/markets.ts:631` (`sell_forage`), `catalog/data/products/feed.json:165` (`hay` 18¢/kg) | source-verified | **defect** |
-| `manage_forage` accepts cover_mix | `forage.ts:105` (`isForageCropId` true), `registry-work-order-forage.ts:126-132` | source-verified | **defect** |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| `harvestToInventory` refuses `cover_crop` / null price | `src/farmbench/engine/harvest.ts#harvestToInventory` (~813-821, `UNSELLABLE_CROP`) | source-verified | confirmed |
+| `harvest_field` refuses cover_mix | `src/farmbench/tools/registry-work-order-harvest.ts` (~313, `UNPRICED_CROP`) | source-verified | confirmed |
+| Termination deposits residue | `src/farmbench/engine/crop-operations.ts#applyCoverTermination` (`residueKgHa + biomass × 0.6`) | source-verified | confirmed |
+| Service credit posts once per field-year | `applyCoverTermination` (~1527-1558) guarded by `hasHistoryRecordForCropYear` | source-verified | confirmed (cropStand path) |
+| Failed termination does not post credit | guard requires `isCoverMix` stand and `!coverCreditAlreadyPosted` | source-verified | confirmed |
+| Zoned termination posts neither service credit nor soil N | `src/farmbench/engine/crop-zone-commit.ts` (`terminate_cover` case → `terminateZoneCover` only); scheduler skips whole-field completion for zoned D/E ops (`src/farmbench/engine/scheduler/index.ts` ~2600-2650) | source-verified | **defect (CM-04, High)** |
+| Zoned N-credit lookup is keyed to planting year, not termination year | `src/farmbench/engine/crop-zones.ts#terminateZoneCover` (`yearIndex: zone.plantingYear`), read in `crop-operations.ts#zonedCoverTerminationNitrogenKgHa` (`entry.yearIndex === clock.yearIndex`) | source-verified | **defect (CM-04)** |
+| Forage path mints a saleable hay lot | `src/farmbench/engine/forage.ts#FORAGE_CROPS.cover_mix` (line 95), `#baleForage` (inventory `productId: 'hay'`, `valueCents`), `src/farmbench/tools/registry/markets.ts` `sell_forage` | source-verified | **defect (CM-01, Critical)** |
+| Hay has a sale price | `src/farmbench/catalog/data/products/feed.json` (`hay` 18¢/kg) | source-verified | confirmed |
 
-## Full trace (the defect)
+## Full trace of the Critical defect
 
-`plant_crop(cover_mix)` (allowed: `registry-work-order-planting.ts:662-665`) → `manage_forage{operation:'mow_forage',cropId:'cover_mix'}` → `beginForageCut` (`forage.ts:489`) → `manage_forage{operation:'bale_forage'}` → `baleForage` (`forage.ts:906`) → inventory lot `productId:'hay'`, `valueCents = quantityKg * valueCentsPerKg` (`forage.ts:1114-1141`) → `sell_forage` (`markets.ts:631`) → `settledLotPriceCents` with the 18¢/kg hay catalog price → cash.
+`plant_crop(cover_mix)` → `manage_forage{operation:'mow_forage', cropId:'cover_mix'}` → `beginForageCut` (`forage.ts` ~476; `forageSourceMatches` accepts a cover_mix stand) → `manage_forage{operation:'bale_forage'}` → `baleForage` (~908) → inventory lot `productId:'hay'` with `valueCents = quantityKg × valueCentsPerKg` (~1080-1146) → `sell_forage` (`markets.ts` ~688) → cash.
 
-The `harvestToInventory` guard is bypassed because the forage baler builds its own inventory row rather than calling `harvestToInventory`.
-
-## Source-verified specifics
-
-- The intended "grading" of a cover is the measured N credit, weed-pressure reduction and residue return, all of which exist.
-- But the same stand can also be turned into ordinary `hay` inventory and sold for cash, in addition to (or instead of) the service credit. This directly contradicts "unsellable-by-design".
-- `FORAGE_CROPS.cover_mix` already acknowledges its bands are provisional because the handling row is a zero-day `cover_crop` (`forage.ts:73-79`), which is further evidence the hay path was not meant to be a real sale.
+The `harvestToInventory` guard is bypassed because the forage baler builds its own inventory row instead of calling `harvestToInventory`. The same stand can thus earn the service credit *and* hay revenue.
 
 ## Gaps
 
-- **CM-HAY-H1 (Critical/High):** seal the forage path for `cover_crop`-class crops, or refuse `sell_forage` for hay lots whose provenance crop is `cover_mix`.
-- Grazing does not create a hay lot (it removes forage), so only the bale path is affected.
+- CM-01 (Critical): seal the forage path for `cover_crop`-class crops or refuse `sell_forage` on hay lots whose provenance crop is `cover_mix`.
+- CM-04 (High): zoned termination has no service credit and loses the N credit across a year boundary.
 - No runtime probe.

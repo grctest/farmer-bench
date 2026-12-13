@@ -1,19 +1,38 @@
-# Stage 7 — Feedback
+# Stage 7 - Feedback
 
-Once an obligation is discharged, does the deadline slice update?
+## Contract
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | deadlines recomputed each round from state |
-| Reachable | Pass | `buildObservation` per round |
-| Executed | Not re-probed | — |
-| Effective | Pass (source) | deadlines are recomputed from state each round; `state.scheduled` rows are removed at settlement |
-| Observable/recoverable | Pass | observation rebuilt from settled state, cached by state identity (runner-internals.md:87-93) |
-| Settled/durable | Pass | ledger postings persist |
-| Repeatable/economical | Pass | memoized per state |
+Once an obligation is discharged, the deadline slice should update.
 
-- Because `Observation` is a pure projection of settled state and the cache is keyed by state object identity (observe.ts `cachedObservation`, runner-internals.md:91-93), a settled scheduled item disappears on the next state object.
-- Correction: `FarmCore.obligations` has no writer in current source (the standard scenario seeds `[]`, engine/scenario.ts:787), so "paid items are removed/advanced by Night settlement" holds for `state.scheduled`, not for `state.obligations` (see F05-1).
-- Not re-probed: the exact removal semantics were not exercised in a live run.
-- Source symbol: `src/farmbench/engine/observe.ts#cachedObservation`.
-- Evidence class: source-verified (projection), runtime not probed.
+## What works (source-verified)
+
+- Obligations and scheduled items are state records: when settlement removes
+  them, `obligationDeadline`/`scheduledDeadline` no longer produce a row, and
+  the immutable state means the next observation is rebuilt
+  (`observe.ts#cachedObservation:741-760`).
+- `cashFlow` is recomputed from current obligations each build
+  (`observe-views.ts:4627`), so `critical` and `runwayDays` react to payment.
+- The critical cash-flow alert disappears when `critical` turns false
+  (`observe-views.ts:4653-4663`).
+
+## What is broken or missing
+
+- **D-07 (Low):** a named lease-rent deadline does not clear on early payment:
+  the 60-day obligation report lists every installment without a paid check
+  (`obligations-night.ts:201-224`), and `observe-alerts.ts:740-750` pushes them
+  all. The agent pays and still sees the deadline.
+- **D-03 (Medium):** because the obligation's year is ambiguous, a payment or
+  rollover can move a row between "overdue" and "next year" representations
+  rather than removing it.
+- The RMA cutoff and per-policy dates are annual and remain by design; the
+  observation does not mark them as "annual, not this year's instance".
+
+## Evidence
+
+| Claim | Source |
+| --- | --- |
+| State-based disappearance | `observe.ts:741-760`; `observe-alerts.ts:272-287,471-495` |
+| Cash-flow recompute | `observe-views.ts:4627-4663` |
+| Lease not cleared | `obligations-night.ts:201-224`; `observe-alerts.ts:740-750` |
+
+Live post-payment feedback: **not re-probed**.

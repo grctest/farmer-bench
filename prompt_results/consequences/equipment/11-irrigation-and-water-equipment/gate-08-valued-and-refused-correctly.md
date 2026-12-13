@@ -1,19 +1,29 @@
-# Gate 8 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-**Verdict: Fail at live outlets (source-verified).** Intended gate exists but is advisory only.
+Every crop/water-dependent outlet consumes the same persisted moisture,
+drought-damage and safety truth; no caller label or weaker outlet launders it.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | `sell_spot`, donation, feed diversion, custom work, insurance, salvage, collateral |
-| Handler | `resolveDroughtOutlets` (`water-rights.ts:527`) → `droughtOutletLotBlock` (`:403`) |
-| Engine mutation | none — "advisory-only decision set ... without changing settlement" (`:521-526`) |
-| Scheduler / Night caller | n/a |
-| Persisted state | lot grade not updated; no dock persisted |
-| Observation | `data.droughtOutletAdvisory` (`markets-tool-sell-spot.ts:862`) |
-| Recovery action | n/a |
-| Buyer / disposal gate | `sharedOutletLotBlock` is consulted inside the advisory, not by the sale price |
-| Ledger / NAV | sale settles at `unitPrice`/`effectivePrice` (`:873-876`), not `payableMultiplier` → NAV overstated for damaged lots |
-| Exact source symbol | `droughtOutletLotBlock`, `resolveDroughtOutlets` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-At `severity >= 1` `droughtLotGradeCeiling` returns `condemned` (`water-rights.ts:364`), yet the spot sale still quotes `unitPrice`. F11-1 records the fix. Caller override keys *are* echoed (`ignoredWaterOutletArgs`, `:340`), so grade/price relabelling through arguments is resisted; the gap is that the drought decision itself is not consumed.
+- Crop lots settle through `settledLotPriceCents` from persisted grade,
+  moisture and refusal evidence; shared consumption outlets gate bushel-only
+  lots.
+- Pivot/well/structure resale uses condition-derived resale and
+  `auctionSettlement`; lien guards block pledged assets.
+- Irrigation permit/well gates refuse at order time, so water cannot be used
+  without a right.
+- `resolveWaterCallerInput`/`WATER_CALLER_INPUT_HANDLING` classify caller
+  moisture, right, depth, grade and price.
+
+## Gaps
+
+- `droughtOutletLotBlock` computes dock/refusal/zero-payable but the sale
+  handler prices independently (F1), so a condemned lot can still sell.
+- Caller `uniformityPct` at `inspect_pivot` and `irrigate_field` can still set
+  the persisted delivery factor (F2), contradicting the published 'refused'
+  classification.
+
+## Verdict
+
+Valuation is state-derived, but the drought gate and caller uniformity are not
+fully closed.

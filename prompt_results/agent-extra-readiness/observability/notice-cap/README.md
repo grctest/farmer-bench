@@ -1,31 +1,52 @@
-# Notice-cap farmer audit
+# Notice-cap audit
 
-Lens: notice truncation and id-sort semantics keep the agent's view stable and honest.
+Prompt source: `prompts/extra-prompts/observability/02-notice-cap-farmer.md`.
+Lens: notice truncation, id-sort semantics and counts keep the agent's view
+stable and honest.
+
+## Method
+
+Source-only audit. Per `prompt_results/_rerun/RULES.md` no dispatcher probe,
+live provider, app run or test suite was executed; every finding cites a
+`file#symbol` with its caller chain, and runtime behaviour is marked **not
+re-probed**. Docs read: non-test `lat.md` only (`core-primitives.md#Identifiers`,
+`tools.md#Observations`, `runner-internals.md#Observation and result caching`)
+plus `README.md`.
 
 ## Verdict
 
-**Partially functional -> Partially functional (unchanged by the enhancement pass).** The 100-notice bound exists and is actionable-first, the retained list is id-sorted, and `noticeCount` reports the total. However, notices carry no severity, so once more than 100 actionable notices exist the dropped ones are chosen by id-tail order rather than importance; synthetic cold-exposure notices are appended after the cap, so the cap and its counts can disagree; and unpadded dedup suffixes make the id order stable but not numeric.
+PASS WITH FINDINGS. The engine-side cap is real and honest: exactly 100 notices
+survive, the visible list is id-sorted, `noticeCount` is the full merged total
+and `noticesDropped = noticeCount - visible`. The defects are in *how* the slice
+is chosen and what happens after it: the priority protection is pond-only and
+unbounded (so a pond burst can hide a withdrawal notice), and the provider
+prompt then re-trims the id-sorted list to its last 25 without updating the
+reported drop counts.
 
-## Technical vs economic result
+Severity counts: **1 High, 2 Medium, 4 Low** (7 findings).
 
-- Technical: source-verified cap, sort and count paths. See `stage-*.md`.
-- Economic: a `--seed 1` 365-day run was **not re-probed**; no claim is made about whether the drops cost profit, only that the agent cannot tell which dropped notice mattered.
-
-## Index
+## Documents
 
 | File | Stage |
 | --- | --- |
-| `stage-1-tool-exposure.md` | observe tool registered/routed |
-| `stage-2-notice-production.md` | emitters and `uniqueNoticeId` |
-| `stage-3-cap-mechanics.md` | last-100 vs actionable-first slice |
-| `stage-4-id-sort-semantics.md` | stable id ordering |
-| `stage-5-count-integrity.md` | `noticeCount` vs truncated list |
-| `stage-6-enabling-tool-loss.md` | dropped notices may carry a tool |
-| `stage-7-dedup.md` | id collision and fan-out |
-| `stage-8-evidence-settlement.md` | 365-day evidence |
-| `findings-and-fixes.md` | ranked findings |
-| `verification.md` | what was and was not verified |
+| `stage-01-tool-exposure.md` | 1. Tool exposure |
+| `stage-02-notice-production.md` | 2. Notice production |
+| `stage-03-cap-mechanics.md` | 3. Cap mechanics |
+| `stage-04-id-sort-semantics.md` | 4. Id-sort semantics |
+| `stage-05-count-integrity.md` | 5. Count integrity |
+| `stage-06-enabling-tool-loss.md` | 6. Enabling-tool loss |
+| `stage-07-dedup.md` | 7. Dedup |
+| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
+| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
+| `verification.md` | Evidence trail and environment limitations |
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+## Key source anchors
 
-Enhancement pass: all three original findings re-derived from current source and confirmed; 0 corrected, 0 invalidated, 1 new Low finding (pre-cap `actionableNotices` count has no retained counterpart). Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed.
+- `src/farmbench/engine/observe-views.ts#MAX_OBSERVED_NOTICES` (line 31)
+- `src/farmbench/engine/observe-views.ts#buildObservationTail` (line 4246;
+  notices at 4526-4576)
+- `src/farmbench/engine/observe.ts#buildObservation` (line 3336)
+- `src/farmbench/core/ids.ts#uniqueNoticeId` (line 198),
+  `#stableNoticeId` (line 185), `#uniqueId` (line 134)
+- `src/farmbench/providers/prompt.ts#buildDayPrompt` (line 494; notice trim at
+  693-700)

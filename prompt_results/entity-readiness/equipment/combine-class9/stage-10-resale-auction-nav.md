@@ -1,41 +1,27 @@
 # Stage 10 - Resale, auction and NAV value
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with C9-01 on the used basis.
 
-Do the four disposal tools net 3% commission + 15,000 c transport, depreciate ~4%/yr to 0.4 with +/-10% noise, charge 7,500 c to relist and honour the lien gate, posting cash and NAV once with no buyer price?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Four tools registered. |
-| Reachable | Pass | source-verified | Owned, unbound, unencumbered. |
-| Executed | Pass | source-verified | Handlers price from the engine. |
-| Effective | Pass | source-verified | Hammer formula and net settlement. |
-| Observable & recoverable | Pass | source-verified | Specific codes. |
-| Settled & durable | Pass | source-verified | Listing status persists. |
-| Repeatable & economical | Pass (technical) | source-verified | Reserve path fails safely. |
+`sell_machine`/`list_machine_auction`/`settle_machine_auction`/`relist_machine_auction` price
+through `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents` and
+`auctionSettlement`; 3% + 15,000c; 4%/yr floor 0.4; +/-10% noise; 7,500c relist; lien gate; posts
+once; no caller price.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Commission/transport | `src/farmbench/engine/machinery.ts:1689-1691,1973-1992` | source-verified | Confirmed |
-| Depreciation/noise | `machinery.ts:1703-1705,1866-1875` | source-verified | Confirmed |
-| Relist fee | `machinery.ts:1697`; `machinery-auction.ts:445-476` | source-verified | Wired |
-| Lien gate | `machinery-auction.ts:177-192,412-427` | source-verified | Wired |
-| NAV | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Wired |
+| Claim | Evidence | Class |
+|---|---|---|
+| Resale/realistic | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` (541-559), `#realisticResaleValueCents` (618-634) | source-verified |
+| Auction gross | `#auctionRealisedGrossCents` (2032-2090) | source-verified |
+| Age/floor/noise | `#AUCTION_AGE_DEPRECIATION_PER_YEAR` (1913), `#AUCTION_MIN_AGE_FACTOR` (1915), `#AUCTION_MARKET_NOISE_PCT` (1904) | source-verified |
+| Commission/transport | `#AUCTION_COMMISSION_RATE` (1899), `#AUCTION_TRANSPORT_CENTS` (1901), `#auctionSettlement` (2183-2210) | source-verified |
+| Relist 7,500 | `#AUCTION_RELIST_COST_CENTS` (1907); `src/farmbench/tools/registry/machinery-auction.ts#relist_machine_auction` (351-495) | source-verified |
+| Lien gate | `machinery-auction.ts` 183-196, 415-428 via `src/farmbench/engine/lender.ts#lienSaleGuard` | source-verified |
+| Leased barred | `machinery-auction.ts` 49-53, 395-403 | source-verified |
+| No caller price | no price argument; hammer from persisted identity/seed | source-verified |
 
-## Full trace
+## Notes
 
-- Public tool: `sell_machine`, `list/settle/relist_machine_auction`.
-- Handler: `machineSaleQuoteCents` + `auctionSettlement`; auction draws the `machinery.auction` stream.
-- Ledger/NAV: cash + equipment + gain/loss; asset removed.
-
-## Source-verified specifics
-
-- High engine hours depress the hammer through `hoursFactor = 1/(1+h/4000)`; a 4,100 h class-9 used unit sells well below book.
-
-## Gaps
-
-- None material.
+C9-01: the used price (12,600,000c) exceeds the day-0 NAV basis (5,220,000c), so resale cannot recover it. See stage 1.

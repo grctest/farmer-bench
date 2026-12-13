@@ -1,47 +1,74 @@
 # Stage 3 - Night integration
 
-Question: does the Night pass blend outside relative humidity and allow drift past the 78% mould threshold?
+Does the Night pass blend outside relative humidity and allow drift past the 78% mould
+threshold?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Outside RH consumed | Yes, `dailyWeather(seed, day).relativeHumidityPct` | `src/farmbench/engine/greenhouse-climate.ts:432,441`; `src/farmbench/engine/weather.ts:443-447` | source-verified |
-| RH is a real generated value | Yes, bounded 30-98 with neutral 65 fallback | `src/farmbench/engine/weather.ts:467-498` | source-verified |
-| Blend depends on mode | Yes, exchange 0.35 vent, 0.12 otherwise | `src/farmbench/engine/greenhouse-climate.ts:443,450` | source-verified |
-| Target setpoint pulls humidity | Yes, 25% toward `targetHumidityPct` per night | `src/farmbench/engine/greenhouse-climate.ts:442,448-449` | source-verified |
-| Drift can exceed 78 | Yes - e.g. outside 95%, inside 70, vent: 70+0.35*25 = 78.75; fault adds 6 | `src/farmbench/engine/greenhouse-climate.ts:444-453` arithmetic | source-verified (arithmetic) |
-| Humidity bounded | Yes, clamped 30-98 | `src/farmbench/engine/greenhouse-climate.ts:444-453` | source-verified |
-| Mould threshold actual | 78, strict `>` | `src/farmbench/engine/greenhouse-climate.ts:28,219,682` | source-verified |
-| Field microclimate used | No - only regional `dailyWeather`, not `fieldWeather` | `src/farmbench/engine/weather.ts:843-899`; greenhouse lines above | source-verified |
-| Alert on high humidity | Yes, medium severity | `src/farmbench/engine/greenhouse-climate.ts:682-689` | source-verified |
-| Persisted across save | Yes, `humidityPct` on field seam | `src/farmbench/engine/state/field-state.ts:57` | source-verified |
+- `src/farmbench/engine/labor-system.ts#runNightDomainPasses` ->
+  `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` (shared by owner-only
+  and hired-labour farms).
+- Downstream: `src/farmbench/engine/transplants.ts#advanceTransplantNight`,
+  `src/farmbench/engine/agronomy.ts` (settlement).
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** no direct tool; the pass is automatic after a mode is set.
-- **Registration / availability:** runs inside the labor system (`src/farmbench/engine/systems.ts:204`).
-- **Handler:** `advanceGreenhouseNight` (`src/farmbench/engine/greenhouse-climate.ts:390-495`).
-- **Engine mutation:** writes `humidityPct`, `degreeHours`, `beneficialReleaseRecords`, `fault` via `withClimate` (`:465-472`).
-- **Scheduler / Night caller:** `runNightDomainPasses` -> `advanceGreenhouseNight` (`src/farmbench/engine/labor-system.ts:510`).
-- **Persisted state / invariants:** humidity must be 0-100 (`src/farmbench/engine/state/invariants-extra.ts:1020-1021`); the pass clamps to 30-98.
-- **Observation / alert:** humidity alert when `> 78` (`src/farmbench/engine/greenhouse-climate.ts:682-689`); field view publishes `humidityPct` and a disease factor (`src/farmbench/engine/observe-views.ts:2302-2314`).
-- **Ledger / NAV:** energy posted in the same pass (`src/farmbench/engine/greenhouse-climate.ts:454-462`).
-- **Source symbol:** `advanceGreenhouseNight` (`src/farmbench/engine/greenhouse-climate.ts:390`), `dailyWeather` (`src/farmbench/engine/weather.ts:369`).
-- **Evidence class:** source-verified; runtime not re-probed.
+`lat.md/crops.md#Greenhouse climate and IPM`: each night the seam integrates outside weather,
+drifts humidity and charges mode-scaled energy; above 78% disease pressure rises by up to 1.0,
+reduced by 0.15 per active beneficial release (cap 0.5); a controller fault hits 0.4% of
+seam-nights, lasts seven days and costs 2,500 cents to service.
+
+## Source trace
+
+- `humidity = clamp(humidity + (target - humidity) × 0.25 + (outsideRH - humidity) × exchange
+  + (faulted ? 6 : 0), 30, 98)`, `exchange` 0.35 venting / 0.12 otherwise.
+- `inside = faulted ? outside + 3 : mode heat ? max(outside, setpoint) : vent ? min(outside,
+  setpoint) : outside + 3`.
+- `degreeHours = degreeHours + max(0, inside - 10)` - a monotone accumulator (see stage 5).
+- Fault: a seeded draw on `machinery.breakdown` at 0.004/night, kind heater/vent/sensor,
+  `untilDay = ordinal + 7`; service clears it for 2,500 cents; an unrepaired expiry posts a
+  1,500-cent residual.
+- Releases: `activeGreenhouseBeneficialReleases` filters dated records by ordinal and writes
+  the active count back; the 28-day persistence is `GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS`.
+- Transplants: `advanceTransplantNight` reads the updated climate and lowers batch health by
+  `(greenhouseDiseaseFactorForDay - 1) × TRANSPLANT_DISEASE_HEALTH_LOSS_PER_PRESSURE`, or
+  recovers health when pressure clears.
 
 ## What works
 
-The pass is a genuine state integration: outside humidity enters with a mode-dependent exchange rate, the target setpoint pulls the inside value, a fault adds 6 points, and the result persists and drives the disease factor and the humidity alert. Closed and heat modes still exchange 12% with outside air, so a humid outside day raises inside humidity even without venting.
+- Outside RH is genuinely blended into inside humidity, and the 30-98 clamp permits drift
+  well past the 78% threshold (e.g. closed mode with outside RH 95 converges high).
+- The mould threshold drives disease pressure through `greenhouseDiseaseFactor`, reduced by
+  active releases.
+- Faults are seeded, bounded, repairable and leave a residual cost; releases expire; nursery
+  batch health consumes the same climate.
+- The Night pass runs for owner-only farms.
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-1. **Regional, not field weather.** The greenhouse site's own microclimate (elevation/frost pocket, `fieldWeatherProfileForField`, `src/farmbench/engine/weather.ts:901-913`) is never applied; only the regional `dailyWeather` is read at lines 243, 277, 300 and 432. A greenhouse in a cold pocket gets the same outside RH as one on a ridge.
-2. **Alert is not actionable.** The humidity alert has no `enablingTool`, unlike the fault and pest alerts (`src/farmbench/engine/greenhouse-climate.ts:683-688` vs 691-707), even though `manage_greenhouse action=climate` (vent / lower target) is the fix.
-3. **Degree-hours accrue in every mode** (`:469`, `inside - 10`) but are priced only in heat mode at settlement (line 280). An agent can bank degree-hours cheaply in vent/closed mode and then switch to heat for one cold night to realize the maximum degree pressure, which is the opposite of the intended "heating protects the crop" incentive.
+1. **Degree-hours never reset (High).** `degreeHours` accumulates every night for the whole
+   run; neither `advanceGreenhouseNight` nor any tool resets or decays it. Both the settlement
+   heat term (`greenhouseSettlementDiseaseFactor`) and sticky-card pressure
+   (`scoutGreenhouse`) divide by `DEGREE_HOUR_PRESSURE_SCALE` (600) and clamp to 1, so after
+   the first ~600 degree-hours (a few warm weeks) the pressure is permanently 1. Summer heat
+   then raises winter disease and sticky counts, and a mild heat night pays the same as a
+   severe one.
+2. **Outside weather is not regime-aware or field-local (Medium).** `advanceGreenhouseNight`
+   uses `dailyWeather(seed, clock.day)`; the persisted climate regime and the greenhouse
+   site's microclimate (`lat.md/weather.md#Field weather`) are never read, unlike the rest of
+   the weather-dependent settlement.
+3. **Fault duration is 8 nights (Low).** `untilDay = ordinal + 7` and `activeFault` keeps the
+   fault while `ordinal <= untilDay`, so it is active on the set day plus seven more; the docs
+   say seven days.
+4. **Humidity alerts are not actionable (Low).** `greenhouseAlerts` emits the high-humidity
+   alert with no `enablingTool` (the fix is `manage_greenhouse action=climate` with venting)
+   and the scouting-due alert with none.
 
-## Fixes
+## How to fix
 
-- Resolve the greenhouse's own `FieldWeatherProfile` and pass it through `weatherForField` before blending, so outside RH/temperature reflect the site.
-- Add `enablingTool: 'manage_greenhouse action=climate'` to the humidity alert.
-- Accrue degree-hours only while in heat mode, or reset/clamp them when the mode changes, so vent-mode warmth cannot be converted into heat-night disease pressure.
+- Reset or decay `degreeHours` per day (e.g. `degreeHours × 0.5 + tonight` or store a rolling
+  window) so the pressure reflects the current night; keep the scale constant.
+- Use `weatherForRunDay({seed: state.runConfig?.weatherSeed ?? seed, climate: state.climate,
+  yearIndex, day})` and `weatherForField` with the field id.
+- Set `untilDay = ordinal + GREENHOUSE_FAULT_DURATION_DAYS - 1` or use an exclusive bound.
+- Add enabling tools to the humidity and scouting alerts.

@@ -1,47 +1,47 @@
-# Roller — entity readiness audit
+# Entity audit: Roller (`roller`)
 
-- **Entity:** `roller` ("Roller"), class `roller` T1, tractor-mounted, `roll`, 75 hp, 6.1 m, zero-day lead.
-- **Prompt:** `/workspace/farmer-bench/prompts/plan-prompt/equipment-21-roller.md`
-- **Evidence base:** direct source reads of the current tree (no `lat` CLI, no `bun test`, no model provider, no dispatcher probe). Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No runtime probe was authorised; runtime behaviour is **not re-probed**.
-- **Fixed-context record for any probe (not executed):** seed `farmbench`, ruleset `realism`, opening scenario `catalog starting_fleet`, horizon 365 days.
+Overall verdict: **Partially functional**.
+Technical support: the roller is a real T1 tractor-drawn `roll` implement. A
+post-sowing, in-window, fit-soil pass firms the seedbed, breaks a crust and raises
+yield potential 2.5%; a wet pass adds crust loss. It has no fake calibration, it
+wears/services/repairs/lays up/resells like the rest of the fleet and it refuses
+a second purchase. Gaps: the six-night annual cold-exposure cap is absent and the
+cold-wear constant differs from the brief. Economic viability: **not
+established** (source-only audit).
 
-## Overall verdict: Partially functional
+## Scope and method
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional**.
+- Entity: `roller`, 6.1 m, 75 hp requirement, sole operation `roll`, T1,
+  zero-day lead.
+- Evidence classes: **source-verified**, **committed-artifact**,
+  **runtime-probed** (none), **historical**.
+- Declared replay identity (not executed): seed `farmer-bench-audit-roller`,
+  ruleset `standard`, opening scenario `default` (40-acre starting lease),
+  horizon 365 days.
 
-- **Technical support:** the roller's loop is wired: catalog identity, acquisition/lease, 75 hp tractor binding, 0.5 h attach and 8 kph travel, a post-sowing roll window, a real crust/emergence settlement path, weather-aware wear, tractor-paid diesel, service/breakdown/repair, lay-up and condition-based resale/auction/NAV. Gaps are applicability and documentation issues.
-- **Economic viability:** **not verified** (no fixed-seed run performed).
+## Stage index
 
-### Enhancement pass
+| # | Stage | Document | Verdict |
+|---|-------|----------|---------|
+| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
+| 2 | Acquisition: cash, lease, used condition | stage-02-acquisition-cash-lease-used.md | Functional |
+| 3 | Work enabled and compatibility | stage-03-work-enabled-compatibility.md | Functional |
+| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
+| 5 | Settings, calibration | stage-05-settings-calibration.md | Functional (no fake calibration) |
+| 6 | Operation, capacity, buffers, refuel | stage-06-operation-capacity-buffers-refuel.md | Functional |
+| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
+| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
+| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
+| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Functional |
+| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
+| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
+| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
 
-Re-verified every finding against the current tree (no runtime probe, no `bun test`, no lat CLI): **3 confirmed, 1 corrected, 0 invalidated, 1 new**. RL-01 has zero callers (dead alias), RL-02 was N-A but cold exposure actually applies to the roller (Low -> Medium), RL-03/RL-04 hold, and NEW-01 records the automatic Night lay-up charge.
+Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Verification record: [verification.md](verification.md).
 
-## Stage matrix
+## Blockers
 
-| Stage | Verdict | One-line reason |
-|---|---|---|
-| 01 Identity, catalog, discovery | Functional | one row, 700,000/367,500/15,750, 75 hp, 6.1 m, `roll` |
-| 02 Acquisition, cash, lease, used | Functional | single debit, lease obligation, used condition 58; second buy refused (not in starting fleet) |
-| 03 Work enabled, compatibility | Functional | roll needs mounted implement; 75 hp floor; attach/travel charged |
-| 04 Best/worst field conditions | Functional | mud/frozen multipliers; trafficability gate |
-| 05 Settings, calibration | Functional | no fake roller calibration kinds; tyres seam applies |
-| 06 Operation, capacity, refuel | Functional | 6.1 m capacity; diesel pricing; dry tank pauses |
-| 07 Wear, service, breakdown | Functional | formula, service interval, hazard, work-rate |
-| 08 Repair and parts | Functional | downtime/parts/express/yard |
-| 09 Winter lay-up, cold start | Partial | lay-up live; cold start N-A (no tank) but cold exposure applies through the water-freeze branch (RL-02) |
-| 10 Crop-enterprise interaction | Functional | in-window roll halves crust loss, updates emergence; window gate |
-| 11 Resale, auction, NAV | Functional | condition-priced resale, auction fees, NAV |
-| 12 Failure modes, recovery | Functional | `ROLL_WINDOW_CLOSED`, out-of-service, fuel, sale guards |
-| 13 Profit, invariants, repeatability | Not verifiable (economic) | wired; no runtime reconciliation |
-
-## Top findings
-
-1. **RL-01 (Low)** `crustingStandFactor` remains a deprecated alias of `crustingEmergenceLossFraction` (`src/farmbench/engine/timing-curves.ts:233-245`); it has no callers, so ROLLER-R-02 is dead code, not a live dual-name seam.
-2. **RL-02 (Low -> Medium)** Cold exposure is NOT exempt for the tankless roller: `winterExposureEligible` is true, so the sprayer water-freeze risk (0.25) applies in both the cold-soak and breakdown passes (`src/farmbench/engine/machinery-system.ts:2555-2573, 378-383`); only cold start is inapplicable.
-3. **RL-03 (Low)** no hard six-night cold-exposure cap; loss decays with count (`src/farmbench/engine/machinery-system.ts:2574-2582`).
-4. **RL-04 (Info)** ROLLER-R-01 (second roller purchase) **appears resolved** in current source: the roller is not in `starting_fleet`, so `duplicateEquipmentAcquisition` refuses a second buy (`src/farmbench/tools/registry/machinery.ts:602-614`).
-5. **NEW-01 (Low)** automatic Night lay-up charges 8,500 c per idle machine without a `lay_up_machine` request (`src/farmbench/engine/machinery-system.ts:2405, 2457-2474`).
-
-## Files
-
-`README.md`, `stage-01-…` through `stage-13-…`, `findings-and-fixes.md`, `verification.md`.
+- None that stop the roll loop in source.
+- Economic viability of owning vs hiring a roller is unproven without a
+  fixed-seed run.

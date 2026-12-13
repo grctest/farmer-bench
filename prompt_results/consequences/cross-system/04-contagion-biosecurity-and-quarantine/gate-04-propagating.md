@@ -1,33 +1,24 @@
-# Gate 4 — Propagating
+# Gate 04 — Propagating
 
-**Verdict: Partially functional (source-verified).**
-
-Spread reaches cohorts, premises, lots, processors, neighbours and buyers through persisted ids,
-except two hops that depend on caller inputs.
+Spread reaches cohorts, premises, lots, processors, neighbours and buyers through persisted ids.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `move_herd`, `sell_product`, processor delivery |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | movement records; disease state |
-| Scheduler / Night caller | Night disease pass |
-| Persisted state | `HerdState.movements`, `disease.controlZoneMiles`/`standstillRadiusMiles`, `materialLotId` |
-| Observation / alert | `herdDecisionProjection` |
-| Recovery action | treatment, standstill, cull |
-| Buyer / disposal gate | `livestockSaleGate`, `processorDeliveryAcceptance` |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Exact source symbol | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Evidence class | source-verified |
 
-## Notes
-- **Solid hops**: disease → quarantine block; material-vector lot → quarantine block
-  (`activeMaterialVectorEpisode`, `livestock-sale-gate.ts:491-526`); withdrawal → every outlet.
-- **Gap hop 1**: `persistedZoneDistanceMiles` returns `undefined` for unlinked herds, and non-avian
-  species are not blocked when distance is unresolved (`:385-398,567-580`).
-- **Gap hop 2**: `processorDeliveryAcceptance` reads caller booleans (`livestock-processing.ts:964-999`).
-  (Enhancement pass: both callers run `livestockSaleGate` first and return on refusal
-  (`markets.ts:1419`, `registry-livestock-depth.ts:517`) and neither passes these booleans, so this
-  is defense-in-depth drift, not an open hop; F1 is downgraded to Low.)
-See `findings-and-fixes.md` F1, F2.
+- **Public tool/action and schema**: movement, feed, contact, sale.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: movement/feeding handlers.
+- **Engine mutation**: destination herd/lot state.
+- **Scheduler/Night caller**: `livestock`, `markets`.
+- **Persisted carrier → live reader**: `HealthEpisodeState.herdId` → [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]]; `InventoryLotState.sourceHerdId`/`origin` → [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]]; `HerdState.movements` → [[src/farmbench/engine/livestock-sale-gate.ts#persistedZoneDistanceMiles]]; `materialLotId` → sale-gate episode check.
+- **Observation/alert**: quarantine/standstill notice.
+- **Recovery action**: isolate/clear.
+- **Buyer/disposal gate**: `livestockSaleGate`, `lotConsumptionBlock`.
+- **Ledger/NAV settlement**: evasion fine, treatment cost.
+- **Exact source symbols**: [[src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd]], [[src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+Cross-herd spread is carried by movements, premises ids and material-lot ids, and each has a reader in the sale gate or food-safety gate. Pen-level rows are reasoned at herd detail; per-pen isolation is documented in `livestock-cohorts.ts` (one infected pen must not degrade a clean pen). One partial hop: zone distance (F1).
+
+**Result: PARTIAL — F1.**

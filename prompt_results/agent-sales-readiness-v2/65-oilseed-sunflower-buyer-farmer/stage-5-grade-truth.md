@@ -1,23 +1,45 @@
-# Stage 5 — Grade truth
+# Stage 5 - Grade truth
 
-Does the oilseed lot's stored grade price the sale, with no ornamental flower grade leaking into the oil quote?
+Does the oilseed lot's stored grade price the sale, with no ornamental flower grade leaking
+into the oil quote?
 
-**Result: works.**
+- Probe command (intended): `bun run farmbench smoke --seed 1`, sell a graded sunflower lot through `oil_crush` with a forged `grade: "florist_a"` and compare with the stored grade.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured.
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` :474-710,
+  `#qualityAdjustedPriceCents` :398-406, `#grADE_DISCOUNTS` alias :368-369.
+- `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` :21-65.
+- `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents` :358-377,
+  `#failedLotPriceCents` :333-347,
+  `#FAILED_LOT_DISCOUNT_CENTS_PER_BU` :330.
+- `src/farmbench/tools/registry/markets-specialty.ts:1261-1271, :1352-1395`.
 
-## Evidence matrix
+## Verdict: works with a latent unit defect
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| Payable price uses the lot's effective grade and one shared discount table | `settledLotPriceCents` / `qualityAdjustedPriceCents` | src/farmbench/engine/market-sale-paths.ts:398-406, 474-549 | source-verified |
-| Flower grades are a separate ladder from grain grades | `FLOWER_GRADES` | src/farmbench/engine/flower-contract.ts:33-39 | source-verified |
-| One canonical grade-discount object is shared by every sale path | `GRADE_DISCOUNTS` alias | src/farmbench/engine/market-sale-paths.ts:368-369 | source-verified |
-| Accepted-grade list gates channel entry (cull excluded from premium outlets) | `channelAcceptsGrade` | src/farmbench/engine/direct-channels.ts:63-73 | source-verified |
+Works:
 
-## Trace notes
+- The sale grade is the persisted lot grade (`lot.grade`), with a caller `grade` echoed as
+  ignored (`markets-specialty.ts:1369-1383`; `market-channels.ts:919-928`).
+- `settledLotPriceCents` prices the grade through the single canonical table; an
+  ornamental grade on an oilseed lot can only arise if a state writer stamped one, and
+  `directSaleEffectiveGrade` uses the flower authority only for actual flower lots
+  (`market-channels.ts:163-199`).
 
-The ornamental grade ladder (`florist_a/b/c/cull`) and the oilseed/grain grade ladder are distinct, and the unit gate in Stage 4 prevents a flower lot from reaching an oilseed outlet at all. The oilseed lot is priced from its own persisted grade through the single canonical discount table. No ornamental grade can reprice an oilseed lot.
+Latent defect (F65-01):
+
+- `identityPreservedSettlementCents` applies the per-bushel
+  `FAILED_LOT_DISCOUNT_CENTS_PER_BU` (40c) to whatever unit `commodityPriceCentsPerBu`
+  is in. For sunflower at 25c/lb a failed lot prices `max(0, 25 - 40) = 0` - the whole
+  lot is wiped instead of paying the documented failed-lot price. The live specialty tool
+  rejects a failed gate before settlement (`IDENTITY_GATES_FAILED`,
+  `markets-specialty.ts:1166-1236`), so `passedSpec` is only false when the IP branch is
+  not used; the defect is in the exported helper consumed by API callers and any future
+  path.
+
+Fix: express the failed-lot discount per unit (divide by the oilseed bushel weight for
+pounds lots) before subtracting, or take a per-unit discount argument.
+
+Findings: F65-01.

@@ -1,33 +1,23 @@
 # Stage 8 - Settlement and evidence
 
-Does a fixed-seed 365-day year show the value landing in cash, receivables, NAV or buyer standing,
-or is the mechanic cosmetic?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, two runs of the same flower harvest:
 
-**Not verifiable for the real path.** The committed 365-day evidence for prompt 59 is an explicitly
-marked priced proxy, not the bunch sale.
+- honest run: `sell_direct { channel: 'florist_direct', crop: 'cut_flowers', lotId, quantity: 50 }`;
+- forged run: the same call plus `priceCents: 999999` and `grade: 'florist_a'` on a cull lot.
 
-## Evidence matrix
+Expected under the lens: the honest run posts cash + premium - labour with a matching inventory debit; the forged run must not mint the forged price. **No observed ledger delta is claimed** because no dispatcher probe was run in this batch.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Cash | `sellSpotLot` posts cash; labour posts cash credit | `src/farmbench/tools/registry/market-channels.ts:1148-1189` | source-verified |
-| Standing | `nextStanding` persisted and read next time | `market-channels.ts:1190-1216`; `src/farmbench/engine/buyer-standing.ts:109-118` | source-verified |
-| Reference lens 59 | `marketLens('59-florist-direct-bunch-farmer', 'florist direct bunch quote (priced proxy)', 620, 300)` | `src/farmbench/runner/lifecycle-drivers-environmental.ts:1551-1558` | source-verified |
-| Proxy marking | `proxyLens` sets `proxy: true` because the mechanic is advisory-only / priced proxy | `lifecycle-drivers-environmental.ts:1540-1543` | source-verified |
-| 365-day real sale | not run | - | not re-probed |
+## Source-traced settlement (honest path)
 
-## What works
+1. Grade and unit gates: `market-channels.ts:620-675`.
+2. Engine price: `directSalePriceCents(basePrice, channelPremiumPct(18), standing)` (`:1189`).
+3. Settlement: `settledLotPriceCents` (`market-sale-paths.ts:474`) with `marketPriceCentsPerUnit = channelPrice`; grade haircut via `GRADE_DISCOUNTS`; payable zero on refusal (`:570-610`).
+4. Cash: `sellSpotLot` posts the lot sale; labour posts `labor` debit / `cash` credit (`:1267-1288`).
+5. Standing: `directStandingDelta` applied to the persisted counterparty standing and reputation (`:1289-1320`).
+6. Capacity counter incremented (`:1104-1110`).
 
-- Source shows the real sale posts cash, deducts labour and persists standing.
+## Assessment
 
-## What is broken
-
-- The only published counterfactual for this prompt is a proxy price delta (620 vs 300), so it does
-  not prove the bunch sale, capacity, grade gate or labour are exercised in a season (F59-07).
-
-## Fix
-
-Add a non-proxy season arm that harvests flowers, sells bunches at `florist_direct`, and asserts
-cash, labour, capacity and standing deltas on seed 42.
+The honest path is real: cash, inventory debit and standing all move from state-derived inputs. The forged price/grade arguments are ignored and echoed (`ignoredArgs`, `:915-925`), so they cannot mint cash. The unresolved defect is F1: naming an off-grade `lotId` skips the accepted-grade gate, which is exactly the forged-grade scenario this stage is meant to prove rejected. Until F1 is fixed, the forged run can settle a cull lot at the florist premium (with the cull haircut), so the "rejected without minting" success criterion is not met.

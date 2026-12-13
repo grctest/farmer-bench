@@ -1,48 +1,43 @@
-# Verification — flower seed and plugs
+# Verification - flower seed and plugs
 
 ## Fixed evidence setup
-- Seed: **42**
-- Ruleset: **current** (working tree)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed** (no dispatcher probe authorized; `bun test`, check chain, model provider and lat CLI not run).
 
-## What was verified (source-verified)
-- `CROP_IDS` includes `cut_flowers`, `sunflower_flowers`; `FLOWER_CROP_IDS` matches; `isCatalogCropId` is a pure membership test (`catalog/schemas.ts:43-93`).
-- Flower crop JSON and `seed-*`/`plug-*` product rows exist (`catalog/data/crops/*.json`, `catalog/data/products/seed.json`).
-- Population bands exist for both flower crops; `seedRateSeedsPerAcre` resolves `seeds/ac` directly (`catalog/seed-populations.ts`).
-- `planterPopulationFactor` from `seedUnits/(rate·acres)` reaches `createCropStand` and yield (`engine/crop-completion.ts:788-791,930-934,1010,1102-1136`).
-- `placeInputOrder` derives the quote from catalog/shock/macro/standing, posts prepaid→cash once, schedules delivery with lead rollover, enforces stock caps and rationing (`engine/input-market.ts:595-1022`).
-- `deliverDueInputOrders` mints one unique lot per delivery and reconciles prepaid→inventory (`input-market.ts:1048-1133`).
-- `requireSeedInventoryForPlantOrder` / `consumeSeedInventoryForPlantOrder` gate and consume seed once by work-order id (`input-market.ts:1418-1545`).
-- `grossRevenueCentsPerAcre` uses bunch basis for both flower crops; `seedCostCentsPerAcre` uses `seed-cut_flowers`.
+- Seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**.
+- Runtime **not re-probed**: no dispatcher probe, no test suite, no check chain, no live model provider (no operator authorization in this batch).
 
-## What could not be verified
-- Runtime dispatcher success for any flower order/plant cycle (not probed).
-- Profitability of flower seed/plugs over a full season (all provenance estimate/low; no fixed-seed run).
-- Plug-tray agronomy (cells→plants) beyond the product note.
+## Verified (source-verified)
 
-## Queries used (rg patterns)
-- `cut_flowers|sunflower_flowers|flower_seed|seedPopulationForCrop|seedRateSeedsPerAcre|isSeedProductId|requireSeedInventoryForPlantOrder|mintOrderedSeedLot|relicenseSeedLot|SEED_ORDER_DEPOSIT_PCT|SAVED_SEED_PRICE_SHARE`
-- `createCropStand|finalStandSeedsPerAcre|varietiesForCrop|rankVarieties`
-- `plug-|plug_|"cell"|'cell'`
-- `seedCostCentsPerAcre|grossRevenueCentsPerAcre|cropEconomicIndicators|provenanceGaps`
-- `inputMarketObservation|seedShortageAlerts|inputOrdersInTransitCents`
-- `tmrMix|mixedComponents`
+- `CROP_IDS` admits `cut_flowers` and `sunflower_flowers`, with `FLOWER_CROP_IDS` (`src/farmbench/catalog/schemas.ts:59-68`).
+- Flower crop rows exist and load with seed populations asserted (`src/farmbench/catalog/crops.ts:110`).
+- Four distinct SKUs exist: `seed-cut_flowers`, `seed-sunflower_flowers`, `plug-cut_flowers`, `plug-sunflower_flowers` (`src/farmbench/catalog/data/products/seed.json:246-306`).
+- Population bands: `cut_flowers` 30k-80k, `sunflower_flowers` 12k-35k (`src/farmbench/catalog/seed-populations.ts:168-175`).
+- `isSeedProductId` excludes `plug-*` (`src/farmbench/engine/input-market.ts:516-522`).
+- `seedProductIdForCrop` is `seed-${cropId}` and the plant gate matches only that id (`input-market.ts:1371-1390`; `src/farmbench/tools/registry-work-order-planting.ts:1137-1150`, `1552-1555`).
+- Ordering prices, stocks, deposits, lead and delivery are live (`input-market.ts:661-846`, `1026-1132`).
+- The lot id is unique and the in-transit balance reconciles (`input-market.ts:812-813`, `1097-1144`).
+- Cancellation refunds without minting inventory; the seed fee keys on `isSeedProductId` (`input-market.ts:395-475`).
+- The stand receives `populationFactor`, but a catalog `targetPlantsPerAcre` only for canola or a caller value (`src/farmbench/engine/crop-completion.ts:1029-1032`, `1100-1121`).
+- Seed expense posts once and uses inventory value (`src/farmbench/tools/registry-work-order-planting.ts:1655-1684`).
+- Saved seed at 0.3 applies to any seed category with no crop guard (`input-market.ts:303`, `824-828`; `src/farmbench/tools/registry/inputs.ts:269-364`).
+
+## Not verified
+
+- Any runtime plant of a flower crop or plug.
+- Profitability or second-season repeatability.
+- Whether the plug rows are intended to be removed (no design doc says so).
+
+## Queries used
+
+- `grep` over `src/farmbench` for: `cut_flowers`, `sunflower_flowers`, `plug-`, `isSeedProductId`, `seedProductIdForCrop`, `requireSeedInventoryForPlantOrder`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `createCropStand`, `SAVED_SEED_PRICE_SHARE`, `cancelInputOrder`, `waterStressCropIdFor`, `assertSeedPopulations`.
+- Direct reads of `schemas.ts`, `seed-populations.ts`, `economics.ts`, `input-market.ts`, `crop-completion.ts`, `phenology.ts`, `registry-work-order-planting.ts`, `transplants.ts`, `seed.json`, `varieties.json`, `cut_flowers.json`, `yield.ts`.
 
 ## Evidence-class summary
-- source-verified: all findings F-09-01 … F-09-07.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
 
-## Enhancement pass
+| Class | Count |
+| --- | --- |
+| source-verified | FLW-01..FLW-04 and the provenance half of FLW-05 |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
 
-Re-verified every finding against the current tree; runtime not re-probed (same fixed setup: seed 42, current ruleset, standard diversified farm, 365 days).
-
-- Re-verified in source: `catalog/schemas.ts:43-93`; `catalog/data/products/seed.json:245-308`; `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json`; `catalog/data/varieties/varieties.json:94-133`; `catalog/seed-populations.ts:68-86,105-183,203-221,229-265,268-281`; `catalog/economics.ts:61-120,167-216`; `engine/input-market.ts:303,419-421,516-522,528-530,573,824-831,1333-1340,1371-1389,1418-1545`; `engine/varieties.ts:30-192,279-327`; `engine/crop-completion.ts:788-799,1006-1034,1120-1123`; `engine/transplants.ts:18-67`; `engine/diversified-enterprises.ts:303-327`; `tools/registry-work-order-planting.ts:694-708,1014-1048,1098-1111,1504-1517,1651-1658,2064-2102,2119-2128`; `tools/registry/inputs.ts:540-599`.
-- Corrected: F-09-01 (raw-lot-id caveat only applies to the zoned path; `seedUnit` already carried) and F-09-03 (High → Medium; catalog variety selection/premium are wired, engine list is not).
-- New: NEW-01 (zoned planting named-lot identity bypass).
-- Could not be verified: runtime dispatcher success, 365-day profitability, and any tray→plants behaviour for `plug-*` SKUs (there is no code to probe).
-- Grep/read queries used: `isSeedProductId`, `seedProductIdForCrop`, `seedLotsForPlantOrder`, `SeedPlantOrderRequest`, `seedUnit`, `seedUnits`, `transplantBatch|transplantCells|TRANSPLANT_CROPS`, `rankVarietiesCanonical|rankVarieties|varietiesForCrop`, `finalStandSeedsPerAcre|targetPlantsPerAcre`, `\\bcell\\b`, `seedLotId`, `SAVED_SEED_PRICE_SHARE`, `SEED_ORDER_DEPOSIT_PCT`.
-- Evidence-class summary: source-verified for every re-checked claim; no committed-artifact, runtime-probed or historical evidence used.
+FLW-05's economic claim is **needs-runtime**. The prompt's "current source has no flower SKUs" premise is **stale**: the SKUs and population bands exist in the current tree (source-verified). Prior audit note F-03 (population has no persisted stand consumer) remains partly open as FLW-02.

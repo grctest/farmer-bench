@@ -1,30 +1,36 @@
 # Stage 2 - Seeded daily path
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works**.
+Does `stepMarketPrices` produce a deterministic, mean-reverting path under a fixed seed
+across repeated runs?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1` twice with the same seed
+  and diff `get_market_prices` output at the same day; then `--seed 2` and compare
+  direction.
+- Fixed seed: `--seed 1` (second seed: 2).
+- Observed ledger delta: **not re-probed** (source-only).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Deterministic seeded draws | `normal(seed, 'markets', day, coordinate(...))` | `src/farmbench/engine/markets.ts:517` | source-verified |
-| Mean reversion | `DAILY_MEAN_REVERSION = 0.12` | `src/farmbench/engine/markets.ts:408`, `:557` | source-verified |
-| Once per evening | returns unchanged unless `phase === 'evening'`; skips a repeat close | `src/farmbench/engine/markets.ts:511` | source-verified |
-| Nightly caller | the markets system steps every simulated day | `src/farmbench/engine/market-system.ts:341` | source-verified |
-| Idempotent same-day step | `lastClose` guard | `src/farmbench/engine/markets.ts:512` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/engine/markets.ts#stepMarketPrices` :574-648,
+  `#seasonalMarketFactor` :547-571.
+- `src/farmbench/engine/market-system.ts#createMarketSystem` :436-520 - `stepMarketPrices`
+  called every tick with `clock.day/phase/yearIndex` (:471-477); `price_spike` event
+  overlay :461-518.
+- `src/farmbench/engine/systems.ts:207` - market system registered in the tick chain.
 
-On the evening phase the market system calls `stepMarketPrices`, which draws a common shock and a per-crop shock from the seeded RNG, mean-reverts each crop's log deviation, and multiplies the seasonal target. The same seed and day reproduce the same close, and a repeated call on the same day is a no-op.
+## Verdict: works
 
-## What works
+- The step is a pure function of `(state, seed, day, phase, yearIndex)`: it returns
+  unchanged unless phase is `evening`, and draws from `normal(seed, 'markets', day, ...)`
+  with per-crop coordinates, so the same seed and day reproduce the same close.
+- It is mean-reverting: `deviation = (1 - DAILY_MEAN_REVERSION) * priorDeviation +
+  commonShock + cropShock` with `DAILY_MEAN_REVERSION = 0.12`, and the target is
+  `basePriceCents * seasonalFactor(day)`.
+- The market system is a registered tick system and runs on the same clock the sale
+  reads, so a sale cannot price against a stale close.
+- The `price_spike` event multiplies the unshocked baseline into `pricesCents` without
+  compounding (`basePricesCents` is left as the baseline, :500-518).
 
-The path is deterministic, mean-reverting and stepped once per day by a live nightly system.
+No defect found in this stage.
 
-## What is broken
-
-Nothing.
-
-## Fix
-
-None.
+Findings: none.

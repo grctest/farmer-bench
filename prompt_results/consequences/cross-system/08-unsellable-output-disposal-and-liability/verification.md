@@ -1,68 +1,50 @@
-# Verification — unsellable output disposal and liability
+# Verification
+
+Run identity: seed 1 (repeats 2, 3), ruleset `realism_v1` (sole), opening `standard`, observability `full`, livestock detail requested `herd` (engine `individual`), perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 for year-boundary/standing claims).
 
 ## Method
 
-Source-derived audit of the current tree. No runtime executed: no tests, lint, typecheck,
-`lat check`, full checks or providers. No fixed-seed dispatcher probe was authorized, so no call
-or hash is recorded. The `audit-brief.md` cited by the task was absent from `/tmp/opencode/`;
-the prompt's embedded evidence contract was used.
+Source-only reads of engine, tool and state modules; caller checks by content search over `src/farmbench`. No app, dispatcher probe, test suite, lint, typecheck, `lat check` or provider was run. Prior prompt_results were not used as current truth.
 
-## Source-derived checks performed
+## Source-derived checks
 
-1. Unsound grades are a shared lowercase set (`UNSOUND_LOT_GRADES`, `food-safety.ts:480-489`)
-   checked by `lotGradeHoldQuarantineBlock` (`:565-571`) before any outlet.
-2. `sharedOutletLotBlock` has donation, neighbour, insurance and water callers
-   (`community.ts:294,423`, `insurance.ts:99`, `water-rights.ts:409`).
-3. `disposeRefusedLot` posts a once-keyed cost and removes the lot
-   (`food-safety.ts:660-720`); `disposeContaminatedEggs` does the same for eggs (`:737`).
-4. `advanceWasteNightTick` runs in the Night pass (`lending-night.ts:181`) and liability is
-   capped (`waste-system.ts:236,278-309`) with a per-spill/year stamp (`:262-267`).
-5. `resetFoodBankIntake` preserves `donations` and `donationStandingPoints`
-   (`community.ts:349-356`).
-6. Insurance payouts are once-keyed (`insurance-engine.ts:425,464`) and capped
-   (`non-crop-insurance.ts:120`).
-7. `chooseDisposalMethod` is called by the predation tool (`tools/registry/predation.ts:108`).
+| Check | Method | Result |
+|---|---|---|
+| Shared unsound gate refuses hold/residue/unsound at cash, donation and neighbour outlets | read `food-safety.ts:553-588, 858-977`; callers in `markets-tool-sell-spot.ts`, `market-channels.ts`, `community.ts`, `insurance.ts` | pass |
+| Condemned animal refused at processing, auction and live sale | read `livestock-sale-gate.ts:476-760`; callers at `markets.ts:1505`, `registry-livestock-sales.ts:421,1404`, `registry-livestock-depth.ts:284,528`, `registry-livestock.ts:2648`, `animal-care.ts:1263` | pass |
+| Honey hold re-checked at sale | read `food-safety.ts#apiarySaleBlocked`; caller `market-channels.ts:961` | pass |
+| Dead-stock deadline is state-derived at the disposal gate | read `predation.ts#deadStockDisposalGate`; `deadStockConditionSeverity` callers | pass there; **fail** in the waste Night check (F08-03) |
+| Dead-stock paid disposal lowers predation/disease factors | read `predation.ts:422-440, 1058-1075`, `DISPOSAL_METHODS` | pass |
+| Spill liability bounded and once | read `waste-system.ts:237-333, 519-585` | bounded; cadence is per year (F08-02) |
+| Waste duty charges are once-keyed | read `ledger.ts:147-159` (onceKey skip) and `waste-system.ts#chargeWasteDuty` | pass |
+| Waste inspection standing hit applied | grep `standingHit` | **fail** (notice text only, F08-01) |
+| Pollution rider is purchasable and persisted | read `manure.ts:856-928`, `waste-system.ts#activatePollutionRider`, `#pollutionRiderFor` | pass |
+| Notice fines accrue once per day | read `waste-system.ts:587-647` | pass |
+| Donation receipt is replay-safe and NAV-neutral | read `community.ts:269-395`, `food-safety.ts` neutralization in scoring | pass |
+| Food-bank cap is pinned by the invariant | read `invariants-community.ts#assertFoodBankIntake`; `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` | pass |
+| Prevented-planting pays once per policy/event/year | read `insurance-engine.ts:574-640`; use in `insurance.ts:209,847` | pass |
+| Non-crop claim is capped by coinsurance and notice | read `non-crop-insurance.ts:67-140` | pass |
+| Expired finished goods refused and disposable | read `value-added-processing.ts#advanceProcessingNight`, `#disposeExpiredFinishedGood`, `gradedLotSaleGate` | pass |
+| Contaminated eggs refused at every outlet and curable once | read `food-safety.ts#eggLotContaminationShare`, `#disposeContaminatedEggs`; tool in `species-husbandry.ts` | pass |
+| Unsafe forage refused as feed and disposed once per year | read `waste-system.ts:940-1035` | pass |
+| Disposal paths fail safely (no harness fault) | read `predation.ts#chooseDisposalMethod` returns codes; `food-safety.ts` disposal returns `{ok:false, code}` | pass |
+| Year boundary clears no unsound/waste/claim stamp | read writers/readers; search for year-indexed resets | pass; capacity keys only |
+| Collection miss across year boundary | read `waste-system.ts:480-512`, `automation.ts:422-425` | **fail** (F08-04) |
+| No cash mint on any disposal path | read each disposal posting | pass (losses/fines/expense debit only) |
 
-## Replay / year-boundary assertions (source-derived)
+## Replay and year-boundary assertions (source-derived)
 
-- Rollover clears no unsound grade, hold, waste marker, claim key or liability
-  (`clock.ts:122-130`).
-- Once-keys (`refused-lot-disposal:${lot.id}`, `waste_liability_posted:${spill}:${year}`,
-  `preventedPlantingPaidKey`) make repeated disposal/claim idempotent.
+- Repeated disposal calls find the lot gone or the once key present, so no second posting occurs.
+- Donation replay is rejected by `DUPLICATE_DONATION` on the persisted transfer id.
+- Prevented-planting settlement checks the persisted `pp_paid:` marker, so a re-filed or crafted duplicate pays nothing on a later tick.
+- Across day 365, `applications` stamps, claim fields, lot holds and donation receipts are ordinary persisted state; `resetFoodBankIntake` restores only the daily window.
 
-## Findings verified
+## Authorized probe evidence
 
-- F-01: flat `LOT_DISPOSAL_COST_CENTS` (2500) independent of lot size (Low).
+None. No probe was authorized, so no call list or hash is recorded.
 
-## Explicitly not re-probed
+## Not re-probed
 
-- No disposal, donation, insurance, waste or processing call was executed.
-- No 730-day or seeds 2/3 run.
-- No snapshot/replay executed.
-
-## Enhancement pass
-
-Re-verified against current source with grep/read only; no runtime was executed.
-
-- F-01 re-derived: `LOT_DISPOSAL_COST_CENTS = 2_500` (`food-safety.ts:590`) posted at
-  `:691-696`, and imported unchanged by `postharvest.ts:779-793` and
-  `value-added-processing.ts:1026-1040`. Disposition: Confirmed.
-- NEW-01 found in `advanceWasteNightTick`: the stamp is `waste_liability_posted:${spillId}:${yearIndex}`
-  (`waste-system.ts:262-267`) while `alreadyPostedCents: 0` is passed every time
-  (`:503-508`), so the 50,000c cap is effectively per spill-year, not per tick.
-- NEW-02 found in `postEvasionFine`: the fine is capped at cash (`livestock-sale-gate.ts:344-347`)
-  and the permanent marker is written after any positive partial payment (`:368-378`).
-- Other anchors re-checked: `UNSOUND_LOT_GRADES` (`food-safety.ts:480-489`),
-  `lotGradeHoldQuarantineBlock` (`:547-580`), `sharedOutletLotBlock` (`:904`; callers
-  `community.ts:294,423`, `tools/registry/insurance.ts:99`, `water-rights.ts:409`),
-  `disposeRefusedLot` (`:660-720`), `disposeContaminatedEggs` (`:737`),
-  `WASTE_NIGHT_LIABILITY_CAP_CENTS = 50_000` (`waste-system.ts:236`),
-  `advanceWasteNightTick` (`:443`, called from `lending-night.ts:181`),
-  `resetFoodBankIntake` (`community.ts:341-357`).
-- Queries used: `LOT_DISPOSAL_COST_CENTS|refused-lot-disposal|disposeRefusedLot|disposeContaminatedEggs|WASTE_NIGHT_LIABILITY_CAP_CENTS|advanceWasteNightTick`;
-  `wasteLiabilityStamp|wasteNightLiabilityAccrualCents|waste_liability_posted`;
-  `postEvasionFine|evasionFinePosted|livestockEvasionFines`;
-  `pollutionLiabilityCents|WASTE_SPILL_BASE_PENALTY_CENTS`; `sharedOutletLotBlock`.
-- Gate-03 verdict changed from pass to partial because of NEW-01.
-- Evidence classes: source-verified only. Runtime-probed: none. 730-day liability and
-  snapshot/replay remain not re-probed.
+- Seeded inspection samples, exact spill accruals, standing trajectories, and any 365/730-day hash.
+- Whether a given opening farm produces each unsound state within one year; reachability is argued from registered tools and Night passes.
+- Runtime absence of harness faults on a second season.

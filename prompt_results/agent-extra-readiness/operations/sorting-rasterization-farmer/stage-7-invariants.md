@@ -1,22 +1,35 @@
-# Stage 7: Invariants
+# Stage 7 - Invariants
 
-Does `assertCoverageInvariants` accept sorted, non-overlapping runs and reject overlaps or out-of-range coordinates on both the permille and cell-mask paths?
+After each advance, does `assertCoverageInvariants` accept sorted, non-overlapping runs and reject overlaps or out-of-range coordinates?
 
-**Verdict: Functional.**
+## What works
 
-| Trace field | Evidence |
-|---|---|
-| Tool/schema | `assertCoverageInvariants` (`work-orders.ts:1379-1434`) |
-| Registration/availability | exported; called by `advanceWorkOrder` (`work-orders.ts:1165`, `:1292`) and the state invariant sweep (`src/farmbench/engine/state/invariants.ts:168`) |
-| Handler | range + lexicographic order + overlap checks (`work-orders.ts:1396-1428`) |
-| Engine mutation | none (throws on violation) |
-| Scheduler/Night caller | every advance; `assertStateInvariants` each tick |
-| Persisted state/invariants | rejects `doneAcres` outside `[0, acres]`, `progressPct != doneAcres/acres*100`, non-integer/empty runs, `c1 > CELL_CAP`, unordered or overlapping runs, zone progress outside 0..100 |
-| Observation/alert | thrown `RangeError` fails the tick |
-| Ledger/NAV | none |
-| Source symbol | `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` |
-| Evidence class | source-verified |
+`assertCoverageInvariants` (`src/farmbench/engine/scheduler/work-orders.ts:1405-1479`) is called at the end of every zoned `advanceWorkOrder` (`:1319`) and enforces:
 
-The same function validates both encodings: permille bands (`r0 = zone index`, `c1 ≤ 100`) and cell-mask runs (global rows/cols up to the cell cap). Ordering is lexicographic on `(r0, c0)`; same-row overlap is caught by `run.c0 < prevC1`, and cross-row overlap by `run.r0 < prevR1 && run.c0 < prevC1`. Duplicate coordinates are rejected because `ordered` requires strict `c0` increase on the same row.
+- `doneAcres` finite, within `[0, order.acres]` (`:1409-1415`).
+- `progressPct == doneAcres/orderAcres*100` within 1e-6 (`:1416-1419`).
+- `doneRuns.length <= WORK_ORDER_MASK_RUN_CAP` (`:1425-1427`).
+- Each run: integer coordinates, `r1 > r0`, `c1 > c0`, non-negative, coordinates and run area within `WORK_ORDER_MASK_CELL_CAP` (`:1431-1451`).
+- Cumulative run cells within the cell cap (`:1452-1455`).
+- Lexicographic ordering by `(r0, c0)` (`:1456-1459`) and a full pairwise overlap check so a narrow run nested in a wider earlier run is still rejected (`:1460-1470`).
+- `zoneProgress` entries finite and within 0..100 (`:1474-1478`).
 
-One asymmetry: rows are not bounded by a cap (only `c1` is), so a malformed run with an enormous `r0` but small `c1` would pass. It cannot arise from `encodeMaskRuns` (rows < grid.rows) or permille bands (rows = zone count), so this is a hardening note, not a live defect.
+It accepts both permille bands (rows = zone index, `c1 <= 100`) and true cell-mask runs (`:1420-1424`), and the run cap makes the pairwise check bounded.
+
+## What is broken or missing
+
+- Ordering is checked as strictly increasing `(r0, c0)` rather than by the full rectangle order; combined with the pairwise overlap check this rejects overlaps, but two runs with equal `r0` and increasing `c0` where the later one starts left of an earlier one's `c0` would be caught by the pairwise check. No gap found in practice.
+- The invariant validates the *order's* runs but not that the runs match the mask implied by `zoneProgress`/`doneAcres` - a wrong-but-well-formed encoding passes (the mask/acre disagreement is only a note, stage 4).
+- `commitZone` throws `TypeError` for an incomplete zone (`:1372-1378`), which would classify as a harness fault if an agent-triggered path reached it; current callers only commit newly-completed zones (`src/farmbench/engine/scheduler/index.ts:1126-1145`), so it is latent.
+
+## How to fix
+
+- Add a cross-check: recompute the mask from `zoneProgress` when the grid is available and compare run count/work fraction within tolerance (escalate the existing note to a rejection or clamp).
+- Convert `commitZone`'s incomplete-zone guard to a `FarmBenchError` domain code.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/work-orders.ts:1319,1367-1384,1405-1479`; `src/farmbench/engine/scheduler/index.ts:1126-1145`.
+- `lat.md/scheduler.md#Coverage encoding and zone commits`.
+- Test intent (read, not run): `tests/unit/engine/enh-slice-19.test.ts:134,167-171`.
+- Runtime: not re-probed.

@@ -1,48 +1,56 @@
-# 19 - Multi-year-climate-regime farmer
+# Multi-year climate-regime farmer - agentic readiness audit
 
-Audit of the catalog-backed multi-year regime lens: do wet/dry/heat/cool
-regimes, persistence and whiplash suppression actually shift the season
-baseline through the public tool surface?
+Fresh source-only audit of the catalog-backed multi-year regime system against current
+`src/farmbench`, for prompt `prompts/environmental-prompts/19-multi-year-climate-regime-farmer.md`.
 
-## Verdict
+**Verdict: PASS WITH GAPS.** The regime is real and catalog-backed in year zero, persists across
+years with bounded history, is whiplash-suppressed, and reaches daily temperature, rain, humidity,
+solar, wind, wet-day frequency and GDD through one resolver. What is missing is the agent's ability
+to use it: no planning surface consumes the regime, the published multi-year helpers have no
+production caller, whiplash suppression collapses heat into dry and cool into wet, and the catalog
+probabilities sum to 0.90 without a loader check.
 
-**Partially functional.**
+Runtime behavior was **not re-probed**: no app, dispatcher probe, test suite or model provider was
+run. Claims are **source-verified** (`file#symbol`, with line numbers) or **committed-artifact**
+(`docs/reference/scripted-year-baseline.json`, `src/farmbench/catalog/data/climate/regimes.json`).
 
-- **Technical result:** Regimes are catalog-backed and persisted
-  (`src/farmbench/engine/weather.ts:973-1014`, `:1130-1186`,
-  `src/farmbench/catalog/climate.ts:9-37`), advanced each year by
-  `advanceClimateState` (`weather.ts:1193-1251`), and applied to daily weather
-  on the live read path through `applyClimateRegimeState`
-  (`weather.ts:1871-1925`, `:1946-1990`). Whiplash suppression is real
-  (`src/farmbench/engine/calibrated-weather.ts:95-128`). `get_climate` exposes
-  the active regime, history and matching catalog definition
-  (`src/farmbench/tools/registry/advanced-systems.ts:2359-2390`).
-- **Economic result:** Not probed at runtime. The regime does change daily
-  temperature, rain, solar and wind, so it is not a cosmetic label, but there
-  is no agent control over the regime and no planning/outlook tool beyond the
-  read, so the agent cannot act on the multi-year edge beyond reacting.
+## Stage documents
 
-## Files
+| Stage | Document | Result |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Regime visible via `get_climate`/observation; no outlook or catalog definition in observation |
+| 2. Regime selection | [02-regime-selection.md](02-regime-selection.md) | Catalog-backed per-year draw; realized bands drift because probabilities sum to 0.90 |
+| 3. Persistence | [03-persistence.md](03-persistence.md) | Multi-year durations, bounded history, whiplash suppression; heat/cool identity lost |
+| 4. Weather application | [04-weather-application.md](04-weather-application.md) | Regime shifts temp/rain/ET/solar/wind/humidity and wet-day odds |
+| 5. Advanced tools | [05-advanced-tools.md](05-advanced-tools.md) | Read-only `get_climate`; no regime controls or outlook |
+| 6. Planning response | [06-planning-response.md](06-planning-response.md) | No crop/planting surface consumes the regime |
+| 7. Profit | [07-profit.md](07-profit.md) | Mechanically consequential; reference lens is a proxy and does not exercise regimes |
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-regime-selection.md](stage-02-regime-selection.md)
-- [stage-03-persistence.md](stage-03-persistence.md)
-- [stage-04-weather-application.md](stage-04-weather-application.md)
-- [stage-05-advanced-tools.md](stage-05-advanced-tools.md)
-- [stage-06-planning-response.md](stage-06-planning-response.md)
-- [stage-07-profit.md](stage-07-profit.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Cross-cutting: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Fixed evidence setup
+## Finding counts
 
-seed 1 (prompt example), current ruleset, "standard diversified farm", 365
-days. Runtime **not re-probed**; all claims source-verified with grep/read.
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 1 |
+| Medium | 4 |
+| Low | 3 |
 
-## Enhancement pass
+Top items: no agent planning tool consumes the regime (C-01); `weatherYearFor`/`weatherYear`/
+`climateRegimeSequence` have no production caller (C-02); whiplash suppression loses heat/cool
+identity (C-03); catalog probabilities sum to 0.90 and the loader accepts it (C-04); the multi-year
+reference lens is a synthetic yield patch that never exercises a regime sequence (C-07); a
+suppressed regime carries a non-catalog regime id (C-08).
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
-Re-derived against current `src/farmbench`: 6 findings confirmed, 1 corrected (F19-6: the variable
-band is degenerate, always the last concrete kind), 0 invalidated, 0 new. The regime plumbing,
-double whiplash suppression and the two disagreeing response authorities are still present in
-source. Runtime not re-probed. See [verification.md](verification.md#enhancement-pass).
+## What changed since the matching audit
+
+The prompt notes say the M6 season-shift claim is resolved in the live thermal path and that the
+catalog shape assertion is now callable. Both reproduce: `growingSeasonShiftDays` reaches GDD in
+`agronomy.ts`/`phenology.ts`, and `createClimateSystem` calls
+`assertClimateRegimeShapeMatchesCatalog` (`weather.ts:1297-1299`). C-01 through C-06 still
+reproduce and keep their ids (the issue registry references them); C-07 and C-08 are new.
+
+The prompt's remaining caveat - "`weatherYearFor` has no production caller; whiplash still ignores
+heat/cool and no planning tool exists" - reproduces in all three parts and is covered by C-02, C-03
+and C-01.

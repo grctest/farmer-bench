@@ -1,29 +1,29 @@
-# Stage: ledger / clawback reconciliation
+# Stage: ledger reconciliation
 
-Whether cash and receivables reconcile after the haircut with no negative-NAV
-leak.
+Design intent: `lat.md/finance.md#Ledger` says every posting balances and `assertLedgerBalanced` guards every state check. The prompt asks that cash and receivables reconcile after the haircut with no negative NAV leak.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Ledger balance | ledger | n/a | `assertLedgerBalanced` | none | n/a | global + per-posting check | n/a | debits == credits | `src/farmbench/engine/ledger.ts:377-407` | source-verified |
-| Deferred clawback | exposure | n/a | `deferredSaleClawbackCents` | none | n/a | none | clawback amount | reduces payout | `src/farmbench/engine/scoring.ts:1317` | source-verified |
-| Payout clamp | n/a | final window | `terminalSettlementPayout` | none | n/a | balanced settlement | n/a | `max(0, ...)` | `scoring.ts:1430-1485` | source-verified |
-| Settlement posting | n/a | n/a | `terminalSettlementPosting` | posts balanced entries | n/a | once per completion | n/a | returns cash | `src/farmbench/season/attempt.ts:155-170` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | `assertLedgerBalanced` (`src/farmbench/engine/ledger.ts:429`). |
+| Reachable | Yes | every state check and invariant sweep. |
+| Executed | Yes | terminal settlement posting is balanced (`src/farmbench/season/attempt.ts:170-181`). |
+| Effective | Yes | debits equal credits by construction; `postLedgerEntry` rejects unbalanced entries (`lat.md/finance.md#Ledger`). |
+| Observable/recoverable | Yes | the settlement record carries payout and cash-after. |
+| Settled/durable | Yes | posted once on the forced basis (`attempt.ts:155-186`). |
+| Repeatable/economical | Yes | payout identity `terminalSettlementPayout - clawback - interest - tax`. |
 
-## Trace
+## Per-stage trace
 
-- `assertLedgerBalanced` checks both the global debit/credit totals and each
-  posting, so a liquidation entry cannot be posted one-sided
-  (`ledger.ts:377-407`).
-- `terminalSettlementPayout` subtracts the deferred-sale clawback and accrued
-  liabilities from the liquidation total, then clamps to `[0, min(gross, residualAssets)]`
-  (`scoring.ts:1470-1476`), so a payout can never be negative.
-- `terminalSettlementPosting` runs only on the forced-liquidation basis and
-  returns balanced entries plus resulting cash (`lat.md/scoring.md:27`).
+- **Terminal posting:** `cash` debit / `capital_gains` credit for the payout, only when `basis === 'forced'` and payout > 0 (`attempt.ts:155-186`).
+- **Payout:** `terminalSettlementPayout` computes assets minus debt through `insolvencyRecovery`, then the residual (`src/farmbench/engine/scoring.ts:1731-1790`).
+- **No negative leak:** residual assets are `max(0, assets - creditorSettled)`, so a payout cannot go negative (`:1769-1770`).
+- **Receivables:** carried at par in the forced basis and included in the recovery bucket (`:1759-1767`).
+- **Invariant:** `assertLedgerBalanced` runs on state checks (`ledger.ts:429`).
+- **Source symbol:** `src/farmbench/engine/ledger.ts#assertLedgerBalanced`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional by source reading. No negative-NAV leak: the payout floor is
-zero and the ledger is asserted balanced.
+The terminal entry is balanced and posted once, and the payout is clamped non-negative. No reconciliation gap was found in source.

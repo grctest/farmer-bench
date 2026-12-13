@@ -1,29 +1,44 @@
-# Stage 4 — Disbursement
+# Stage 4 - Disbursement
 
-**Stage verdict: fully functional.**
-
-After the published lag, exactly one cash posting and one term-loan record are created for a scheduled disbursement, under a unique id, and the scheduled item is removed.
-
-## Evidence matrix
-
-| Gate | Evidence |
-|---|---|
-| Exposed | `request_credit` (`finance-credit.ts:156`); Night-internal settlement. |
-| Reachable | On approval, a `credit_disbursement` scheduled item is appended (`finance-credit.ts:502-512`). |
-| Executed | `settleDueCreditDisbursements` (`engine/finance.ts:733-818`), called from `lending-night.ts:103`. |
-| Effective | Matches due year/day; issues `issueTermLoan` with `CREDIT-<product>-<scheduledId>` and stored rate (`finance.ts:746-770`); removes the scheduled item (`finance.ts:799-801`). |
-| Observable | `CREDIT_DISBURSED` notice with product, amount, rate and maturity (`finance.ts:802-814`); response gives `scheduledId`, `loanId`, `disbursementDay/Year` (`finance-credit.ts:515-543`). |
-| Settled | One balanced cash/term-loan posting per scheduled item (`finance.ts:413-474`). |
-| Repeatable | Scheduled item is filtered out, so a second Night cannot pay it again (`finance.ts:799-801`). |
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
 ## Trace
 
-- Lag: `creditProcessingLagDays('government_direct', rating)` = 30/45/60 days by rating (`credit.ts:214-217`).
-- Horizon guard: if the disbursement falls beyond day 365, the handler returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee fee (`finance-credit.ts:358-386`).
-- Id: monotonic `credit_request_seq` and `uniqueId('CRD-year-day-seq')` (`finance-credit.ts:409-422`).
-- Persisted state: scheduled item, funds rate key, pending pledge key.
-- Ledger/NAV: cash asset and term-loan liability; NAV includes the debt.
+1. `request_credit` approves -> `disbursementAbsolute = today + lagDays`; the horizon guard
+   refuses anything past day 365 of the current year with `LEAD_TIME_EXCEEDS_HORIZON`
+   (before any fee).
+2. It computes `scheduledIdBase = uniqueId(CRD-<year>-<day>-<sequence>, scheduled)`, with the
+   sequence persisted in `credit_request_seq`; the rate is stored under
+   `credit_<scheduledId>_rateBps` and an optional pending pledge under
+   `credit_<scheduledId>_pledge`.
+3. It appends one scheduled item of kind `credit_disbursement` with `amountCents` and
+   `productId`.
+4. At the due day, `finance/lending-night.ts` calls
+   `finance.ts#settleDueCreditDisbursements`, which for each due item:
+   - issues one term loan `CREDIT-<product>-<scheduledId>` with the stored rate and the
+     per-product term (`issueTermLoan` posts `cash` debit / `term_loan` credit once);
+   - converts a pending pledge into a real pledge;
+   - clears the `credit_<id>_*` funds and removes the scheduled item;
+   - appends `CREDIT_DISBURSED`.
+5. Re-entry is impossible for the same item because it is removed; a second application needs
+   a new id and creates a new loan.
 
-## Assessment
+## Finding
 
-Disbursement is once-only and durable for a scheduled id. The prompt caveat "lag can exceed 365" is stale (GOV-05; the prompt labels it GOV-04).
+The scheduled `amountCents` for `government_guaranteed` is the inflated
+`amount + guaranteedCents` (GOV-06), so the disbursed principal (and the term-loan balance)
+is 1.9x the requested amount and can exceed the guaranteed product's intent while still
+sitting under the commercial max.
+
+## Evidence matrix
+
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Lag and horizon guard | `request_credit` 379-409 | source-verified |
+| Unique id from persisted sequence | `request_credit` 432-445 | source-verified |
+| One posting/debt record at settlement | `finance.ts#settleDueCreditDisbursements` | source-verified |
+| Guaranteed amount is inflated | `request_credit` 428-431 | source-verified |
+
+## Verdict
+
+Partially functional: exactly one disbursement posts per scheduled item, but the guaranteed amount is wrong.

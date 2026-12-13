@@ -1,71 +1,69 @@
-# Verification
+# Verification - activated-domain invariants
 
-## What was verified
+## What was verified (source-verified)
 
-- Domain activation is derived from state, not stored: `activeDomains`
-  (engine/active-domains.ts:11-34) covers farm, livestock, apiary, bees,
-  machinery, storage, manure and aquaculture.
-- Domains and capabilities are in observations (engine/observe.ts:3240-3241;
-  runner/dispatcher.ts:1185).
-- Invariant hub validates each real domain: livestock, apiary, storage, manure,
-  aquaculture, machinery seams (engine/state/invariants.ts:117-203;
-  invariants-extra.ts:205-229).
-- Opportunities are recomputed per call and tool-validated
-  (engine/profit-opportunities.ts:924-948).
-- Night automation is only called at Night (engine/scheduler/index.ts:2100-2107)
-  and is rule/asset driven (engine/automation.ts:492-812).
+- Domain projection and capability gate:
+  `src/farmbench/engine/active-domains.ts:6-118`; readers
+  `tools/registry.ts:955-982`, `runner/dispatcher.ts:1170-1206`,
+  `engine/observe.ts:3668-3669`, `engine/facade.ts:220`, `280`, `338`,
+  `engine/observe-alerts.ts:1723`.
+- Invariant hub and per-domain validators:
+  `src/farmbench/engine/state/invariants.ts:122-211`;
+  `invariants-livestock.ts:328-430`; `invariants-foundation.ts:46`, `279-330`,
+  `542-580`; `invariants-extra.ts:206-244`; `invariants-advanced-systems.ts:211-226`;
+  `manure-invariants.ts`; `invariants-sensing-marketing-water.ts:164-170`.
+- Opportunities: `src/farmbench/engine/profit-opportunities.ts:20-370`,
+  `445-475`, `507-660`, `772-1010`, `1010-1048`; callers
+  `engine/observe-views.ts:4679`, `providers/prompt.ts:357`,
+  `tools/registry/profit-levers.ts:31`; observation projection
+  `engine/observe.ts:647-667`, `3641-3654`.
+- Automations: `src/farmbench/engine/automation.ts:498-560`; caller
+  `engine/scheduler/index.ts:2236-2240`; rule kinds
+  `engine/state/advanced-systems-state.ts:374-381`; assets
+  `engine/automation-profiles.ts:65-177`; tools
+  `tools/registry/operations.ts:387`, `673`.
+- Domain-specific night passes: `engine/animal-enterprises.ts:807-812`
+  (aquaculture), `engine/finance-system.ts:198` (manure storage),
+  `engine/finance/lending-night.ts:171` (waste), apiary system
+  `engine/bees.ts:1066-...` (phase branch at `1174`).
+- Activation writers: `tools/livestock/livestock.ts:105-149`,
+  `tools/livestock/registry-livestock-bees.ts:273-345`,
+  `tools/registry/machinery.ts:848`, `tools/registry/compliance.ts:65-100`,
+  `200-235`, `482-520`, `tools/registry/crop-animal-expansion.ts:473`.
 
 ## What was not verified
 
-- No dispatcher probe, `bun test`, model provider or lat CLI. A fixed-seed run
-  was not executed.
-- Whether domain-specific night work happens in other Night passes outside
-  `runNightAutomations` was not exhaustively traced; 10-F1 is scoped to that
-  seam.
+- No dispatcher probe and no fixed-seed run: source-only batch, runtime
+  behaviour is **not re-probed**.
+- No full test suite and no `lat check`.
+- No 365-day settlement comparison.
 
-## Queries run
+## Queries and reads used
 
-- grep `activeDomains|assertStateInvariants|visibleProfitOpportunities|runNightAutomations`
-  over `src/farmbench`.
-- grep `aquaculture` over `src/farmbench/engine/state`.
-- File reads of active-domains.ts, invariants.ts, automation.ts,
-  profit-opportunities.ts, scheduler/index.ts, observe.ts,
-  invariants-extra.ts.
+- `grep` for `hasDomain|activeDomains(|domainCapabilityMap(|assertDomainCapabilities(`,
+  `trafficable`, `prerequisite`, `visibleProfitOpportunities|PROFIT_OPPORTUNITIES`,
+  `manure` in `profit-opportunities.ts`, `runNightAutomations`,
+  `advanceAquacultureNight|advanceWasteNightTick|advanceManureStorageNight`,
+  `initialFiledAt`, `AUTOMATION_RULE_KINDS`, `aquaculture|apiary|machine` in
+  `state/invariants*.ts`.
+- `read` of `active-domains.ts`, `invariants.ts:1-260`, `560-640`,
+  `invariants-advanced-systems.ts:205-330`, `invariants-livestock.ts:340-430`,
+  `invariants-extra.ts:195-245`, `profit-opportunities.ts:1-500`, `760-1067`,
+  `automation.ts:498-560`, `automation-profiles.ts:60-190`,
+  `advanced-systems-state.ts:370-410`, `bees.ts:1066-1310`, `animal-enterprises.ts:800-830`,
+  `compliance.ts:60-100`, `200-235`, `scenario.ts:700-800`.
+- `lat.md` reads: `invariants.md`, `state-model.md` (active domains),
+  `tools.md`, `scheduler.md` (standing night automations, capacity),
+  `simulation.md`, `state-seams.md`.
 
 ## Evidence summary
 
-- `activeDomains` -> engine/active-domains.ts:11
-- `assertStateInvariants` -> engine/state/invariants.ts:117
-- `visibleProfitOpportunities` -> engine/profit-opportunities.ts:924
-- `runNightAutomations` -> engine/automation.ts:492
-- Night caller -> engine/scheduler/index.ts:2102
-- Observation domains -> engine/observe.ts:3240
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: **not re-probed**.
-
-## Enhancement pass
-
-Re-verified on the current tree, with no bash, no test run and no dispatcher probe.
-
-- Re-verified `activeDomains` and `domainCapabilityMap` (`engine/active-domains.ts:11-35,49-107`): the capability map still omits `farm` and `bees`, and `assertDomainCapabilities` is live from `engine/facade.ts:220,280,338` and the observation (`engine/observe.ts:3241`).
-- Re-verified the opportunity catalog (`engine/profit-opportunities.ts:22-413,415-479,481-500`): no manure entry, and the module-load coverage assertion ties entries to availability cases.
-- Re-traced night ownership: `advanceManureStorageNight` is called from `engine/finance-system.ts:197-198`, `advanceAquacultureNight` from `engine/systems.ts:124`, forage/predation/species chores from `engine/labor-system.ts:502,505,514`, and the apiary system is registered at `engine/systems.ts:16`. `runNightAutomations` (`engine/automation.ts:492-812`) is therefore the automation-rule/asset seam, not the owner of domain Night effects; 10-F1 was corrected from Medium to Low and its fix marked Wrong target.
-- Found one new gap: `activeDomains` reports `manure` only on a filed MMP, ignoring `extendedSystems.manureStorage` (NEW-01).
-- Could not verify: a fixed-seed probe, actual domain activation at runtime, or settlement. All claims remain `source-verified`.
-
-Queries used in this pass:
-
-- `read src/farmbench/engine/active-domains.ts`
-- `read src/farmbench/engine/automation.ts` (480-609)
-- `read src/farmbench/engine/profit-opportunities.ts` (1-80, 290-519)
-- `grep domainCapabilityMap|assertDomainCapabilities|activeDomains src/farmbench/**/*.ts`
-- `grep advanceManureStorageNight|advancePredationNight|advanceForageNight|advanceStoragePestsNight|advanceAdviceNight|advanceLandEnterpriseNight|advanceDelegationNight src/farmbench/**/*.ts`
-- `grep advanceAquacultureNight|advanceSpeciesChoresNight|advanceHerdWorkNight|advanceSprayStandingDuties src/farmbench/**/*.ts`
-- `grep Night|night src/farmbench/engine/**/*.ts`
-- `grep prerequisite: 'manure'|... src/farmbench/tools/**/*.ts`
-- `read lat.md/enterprise-economics.md`
-
-Evidence classes: all re-verified claims are `source-verified`; none is `runtime-probed` or `committed-artifact`.
+| Claim | Evidence | Class |
+|---|---|---|
+| Every real domain has a validator | `invariants.ts:122-211` + per-domain modules | source-verified |
+| Opportunities refresh from state | `profit-opportunities.ts:1031-1048` | source-verified |
+| No apiary/aquaculture automation seam | `advanced-systems-state.ts:374-381`, `automation-profiles.ts:65-177` | source-verified |
+| `bees`/`farm` lack capability rows | `active-domains.ts:11-37` vs `49-108` | source-verified |
+| Manure has no opportunity | `profit-opportunities.ts` grep | source-verified |
+| Capability gate cannot detect a system-without-domain | `active-domains.ts:49-118` | source-verified (derived) |
+| Probe and season settlement | not run | runtime not re-probed |

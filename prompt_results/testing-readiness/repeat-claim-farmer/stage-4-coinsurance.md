@@ -1,21 +1,39 @@
-# Stage 4 — Coinsurance
+# Stage 4 - Coinsurance
 
-Requirement: `coinsurancePenaltyFactor` must reduce the indemnity to the documented share.
+Claim path: `claim_non_crop_loss` -> `claimPayoutCents` ->
+`coinsurancePayoutCents`; status via `coinsurancePenaltyFactor`.
 
-## Evidence matrix
+Design intent: [[lat.md/enterprise-economics.md#Upkeep, insurance, and lending]]
+- a structure carried below 80% of replacement value recovers only its share
+  of the loss.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `coinsurancePenaltyFactor` (`src/farmbench/engine/non-crop-insurance.ts:67-80`); `COINSURANCE_REQUIRED_PCT = 0.8` (`non-crop-insurance.ts:60`) | source-verified |
-| Reachable | Used by `nonCropPolicyStatus` for the published status view (`non-crop-insurance.ts:874-878`) and by `claimPayoutCents` via `deductiblePayoutCents` (`non-crop-insurance.ts:83-97, 120-145`) | source-verified |
-| Executed | `claim_non_crop_loss` passes `carriedCents` and `requiredCents` from the policy (`src/farmbench/tools/registry/insurance.ts:1282-1289`) | source-verified |
-| Effective | **Only partially.** `requiredCents` is stored at enrolment as `sumInsuredCents * 0.8`, and `carriedCents` is `min(caller carried, sumInsured)` (`insurance.ts:1062-1066`). With `carried == sumInsured`, the factor is `sumInsured / (0.8 * sumInsured) = 1.25`, clamped to 1 — no penalty | source-verified |
-| Observable | `get_insurance_status` decodes the policy; `claim_non_crop_loss` returns the payout | source-verified |
-| Settled/durable | Payout posts to cash/other_income and stamps a settled key (`insurance.ts:1306-1342`) | source-verified |
-| Repeatable/economical | The same under-insured policy recovers fully on every claim | source-verified |
+## Source verification
 
-## Trace
+- `COINSURANCE_REQUIRED_PCT = 0.8` and `coinsurancePenaltyFactor`
+  ([[src/farmbench/engine/non-crop-insurance.ts#coinsurancePenaltyFactor]],
+  non-crop-insurance.ts:59-80) return `min(1, max(0, carried / (replacement x
+  requiredPct)))`.
+- Settlement uses `coinsurancePayoutCents`
+  ([[src/farmbench/engine/non-crop-insurance.ts#coinsurancePayoutCents]],
+  non-crop-insurance.ts:35-57) through `deductiblePayoutCents` (:82-97) and
+  `claimPayoutCents` (:119-151), called by `claim_non_crop_loss`
+  (registry/insurance.ts:1581-1590) with `nonCropRequiredCents`
+  (:613-629) and the per-occurrence deductible.
+- The status tool reports `penaltyFactor` from `nonCropPolicyStatus`
+  (non-crop-insurance.ts:879-918).
 
-The kernel is correct (`non-crop-insurance.ts:67-80`): it compares sum insured to the required share of replacement value. The status view passes a real replacement value (`non-crop-insurance.ts:856-878`), so the displayed `penaltyFactor` can be below 1. But claim settlement never sees replacement value: the persisted policy carries `requiredCents = 0.8 * sumInsuredCents` (`insurance.ts:1066`), which makes the ratio self-referential. An agent who sets `sumInsuredCents` far below the asset's replacement value, and `carriedCents` equal to it, is paid 100% of the loss. The documented 80% coinsurance share is therefore not enforced on the paying path.
+## State effect (source-derived)
 
-Finding: **M2** in [findings-and-fixes.md](findings-and-fixes.md).
+A bin carried at 50% of an 80% requirement recovers 62.5% of the loss before
+the deductible; the payout is floored at zero and capped by the carried/sum
+insured amount.
+
+## Note (Low)
+
+The share is computed twice - `coinsurancePenaltyFactor` for display and
+`coinsurancePayoutCents` for settlement. Both are the same ratio today, but two
+authorities can drift. See F-37-3.
+
+## Verdict
+
+Effective. Runtime not re-probed.

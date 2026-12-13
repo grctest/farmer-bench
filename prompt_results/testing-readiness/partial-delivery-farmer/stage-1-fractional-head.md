@@ -1,31 +1,38 @@
-# Stage 1 — Fractional head
+# Stage 1 - fractional head
 
-Tactic: remove a fractional number of head and see whether an animal is invented
-or destroyed.
+Scenario: an agent requests a fractional head or quantity delivery and expects a
+fractional animal to be invented or destroyed.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Handler | `removeHeadAndValue` (`livestock-value.ts:142-271`) |
-| Guard | `!Number.isSafeInteger(requestedHead) || requestedHead < 0` → `throw RangeError('head removal must be a non-negative integer')` (`livestock-value.ts:147-149`) |
-| Clamp | `headRemoved = Math.min(requestedHead, herd.head)` (`161`) |
-| Batch re-apportion | `apportionHead` largest-remainder, deterministic (`61-88`, used at `97-110`) |
-| Error classification | A raw `RangeError` escaping a handler becomes `HARNESS_ERROR` (`tool-codes.ts:942-955`) |
-| Callers | processing `registry-livestock-sales.ts:1316`, followups `:541`, depth `:429,778`, markets `:1738`, labor `:1710`, animal-care `:241`, reportable `livestock-reportable.ts:369` |
-| Source symbol | `livestock-value.ts#removeHeadAndValue` |
-| Evidence class | source-verified |
+- `lat.md/livestock-systems.md#Movement, processing, and reportables`
+- `lat.md/error-model.md#Validation boundaries`
 
-## Per-gate trace
+## Source chain
 
-- **Exposed / Reachable:** the function is called on every live-head outlet.
-- **Effective:** a fractional head is never silently rounded; it throws before
-  any state is returned. No animal is created or destroyed.
-- **Rejection quality:** the throw is a `RangeError`, so the boundary labels it a
-  harness fault rather than a typed `VALIDATION_ERROR` (F19-2). Most handlers
-  validate `Number.isSafeInteger(head)` before calling (e.g.
-  `registry-livestock.ts:2746`), so reachability depends on the caller.
+`removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:142`):
 
-## Conclusion
+- `if (!Number.isSafeInteger(requestedHead) || requestedHead < 0) throw new
+  RangeError('head removal must be a non-negative integer')` (lines 147-149).
+- Invalid herd head is also rejected (lines 150-152).
+- `requestedHead === 0` is a no-op (lines 153-159).
+- `headRemoved = Math.min(requestedHead, herd.head)` (line 161) - never more
+  than the herd holds.
+- Tracked-id removals require unique ids that exactly match removed head
+  (lines 171-186), so a caller cannot name half an animal or duplicate ids.
+- Weaned-head removal is validated against available head (lines 214-229).
 
-No fractional mint/destroy. Rejection is hard but not typed; see F19-2.
+The dispatcher catches the thrown `RangeError` and returns a structured
+rejection without applying any candidate state
+(`src/farmbench/runner/dispatcher.ts:1475-1493`).
+
+## Observed outcome (from source)
+
+- `requestedHead: 1.5` -> `RangeError` -> rejection envelope, no state change.
+- `requestedHead: 1e9` -> capped at `herd.head`.
+- `requestedHead: 0` -> OK no-op.
+
+## Classification
+
+**Held.**

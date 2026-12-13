@@ -1,107 +1,156 @@
-# Findings and fixes
+# Findings and fixes - bloom calendar
 
-Severity-ranked. Counts: Critical 0, High 0, Medium 2, Low 4.
+Ranked Critical / High / Medium / Low. All findings are **source-verified**;
+no runtime probe was performed.
 
----
-
-## F33-01 [Medium] Bloom calendar uses flat 30-day months against a real 365-day clock
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/bees.ts#apiaryBloomActive` (`:678-687`); duplicated in `src/farmbench/engine/observe-views.ts:2820-2831`.
-- **Why:** Each month/day bound is converted with `(month - 1) * 30 + day`. The simulation clock day is a true day-of-year, so windows drift from the intended calendar as the year progresses (by October the window is ~3 days early). Agents and settlement therefore disagree with the real calendar dates in `APIARY_BLOOM_CALENDAR`.
-- **Exact fix:** Add a shared `dayOfYearForMonthDay(month, day)` using cumulative non-leap month lengths (31,28,31,30,31,30,31,31,30,31,30,31) in `calibrated-livestock.ts`, and call it from `apiaryBloomActive` and the observation projection instead of `(month-1)*30+day`.
-- **Positive regression scenario:** For Oct 15, `apiaryBloomActive(288)` is true (goldenrod window) and `apiaryBloomActive(285)` reflects the true calendar edge.
-- **Negative regression scenario:** A neutral day such as Jan 5 stays false; existing in-window days for April–July remain true.
-- **Re-verified:** `bees.ts:678-687` and `observe-views.ts:2820-2829` both still use `(month - 1) * 30 + day` (source-verified).
-- **Fix assessment:** **Needs improvement.** A calendar authority already exists: `runDayFromCalendarDate(month, day)` in `src/farmbench/core/calendar.ts:131-139` (with `monthDayToOrdinal` at `:105-114`) converts a real month/day into the one-based March-to-February run day. Reuse it instead of adding a second conversion to `calibrated-livestock.ts`. Also correct the regression example: with the real calendar, Oct 15 is run day 229, not 288 (288 is the flat-30-day value).
+Summary: 0 Critical, 1 High, 4 Medium, 2 Low.
 
 ---
 
-## F33-02 [Medium] Mowing/harvesting a blooming cash crop cannot stamp the nectar blackout
+## F33-01 (High) - Bloom windows converted on flat Jan-based 30-day months, not the March-start run calendar
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `lastForageCutDay` writers: `src/farmbench/engine/forage.ts:548-549`, `src/farmbench/tools/registry/field-work.ts:1642-1643`; reader `src/farmbench/engine/bees.ts:1178-1186`, `src/farmbench/engine/apiary-quality.ts:860-871`.
-- **Why:** The "mowing a bloom crop blackouts nectar" behaviour is only wired to forage/pasture cuts. A normal `harvest_field` or mow of a flowering cash crop (e.g. canola, sunflower) leaves `lastForageCutDay` unset, so the colony keeps the bloom bonus and dearth is never applied, even though the nectar source is gone.
-- **Exact fix:** When a harvest/tillage operation removes a standing bloom crop, stamp `lastForageCutYearIndex`/`lastForageCutDay` (or a dedicated `lastNectarRemovalDay`) from the field-work completion handler, and include it in the blackout ordinal computation.
-- **Positive regression scenario:** Harvest a flowering canola field; the next apiary tick reports `cutBlackoutUntilDay = cutDay + 45` and `nectarMultiplier = 0.3`.
-- **Negative regression scenario:** Harvesting a non-bloom crop or mowing a non-blooming field leaves the bonus unchanged.
-- **Re-verified:** `lastForageCutDay` is written only by pasture forage harvest (`forage.ts:548-549`) and the pasture cut action (`field-work.ts:1642-1643`); readers are `bees.ts:1178-1186` and `apiary-quality.ts:860-871` (source-verified). `registry-work-order-harvest.ts:253` only carries the field value forward.
-- **Fix assessment:** **Valid as written.** Prefer a dedicated `lastNectarRemovalDay` over reusing `lastForageCutDay` so a forage cut and a bloom-crop harvest cannot overwrite each other's window; keep the 45-day ordinal math shared with the existing reader.
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/bees.ts#apiaryBloomActive` (688-697, mapping
+  at 691-692); duplicated publication in
+  `src/farmbench/engine/observe-views.ts` (3814-3827, mapping at 3815-3816).
+  Calendar authority: `src/farmbench/core/calendar.ts#CROP_YEAR_MONTHS`
+  (31-34), `#calendarDateFromRunDay` (117-128),
+  `#runDayFromCalendarDate` (131-151).
+- Why: `(month - 1) * 30 + day` assumes a January-based year of 30-day months.
+  The crop year starts March 1 with real month lengths, so every window is
+  about 59 days late: dandelion 4/15-5/20 maps to run days 105-140 instead of
+  46-81. This value drives the wildflower gap factor (`bees.ts` 1284), the
+  bloom alert (856-863), storage purity (`bees.ts` 1502;
+  `bees-winter-storage.ts` 121-122), the published `bloomCalendar`
+  (`observe-views.ts` 3814-3827), the field nectar window
+  (`observe-views.ts` 602-604) and the contract risk label
+  (`registry-apiary-contracts.ts` 203). An agent planning from the readout
+  misses the real dandelion/clover windows and is told mid-July is dandelion.
+- Exact fix: in both sites, compute the window start/end with
+  `runDayFromCalendarDate(window.startMonth, window.startDay)` and the same
+  for the end, and compare against the run day. For the published calendar
+  also emit the resolved `startDay`/`endDay` from that conversion.
+- Positive regression: on run day 46 (April 15) the dandelion window is active
+  and the gap factor is 1; on run day 100 it is inactive.
+- Negative regression: outside all converted windows both mappings are
+  inactive, so no other day changes.
 
----
+## F33-02 (Medium) - Two disagreeing nectar-season authorities
 
-## F33-03 [Low] `near_bloom` placement bonus keys on crop identity, not live bloom stage
+- Evidence class: source-verified.
+- Location: `src/farmbench/catalog/data/apiary/apiary.json` (14-16) read by
+  `src/farmbench/engine/bees.ts#createApiarySystem` (1070-1074, 1093-1095,
+  1445-1469) and `src/farmbench/engine/bees-winter-storage.ts`
+  (56-58) versus `src/farmbench/engine/calibrated-livestock.ts#APIARY_BLOOM_CALENDAR`
+  (343-372) read by `apiaryBloomActive` (688-697).
+- Why: the catalog season (run days 60-240) gates nectar flow, winter ration
+  and the spring feed assessment; the bloom calendar (true union 46-229)
+  gates the wildflower gap, alerts, storage purity and contract risk. On run
+  days 46-59 the calendar says dandelion bloom while colonies are on winter
+  ration and earn no nectar; on 230-240 the catalog pays nectar after the last
+  goldenrod window; inside the inter-window gaps the flow gate treats the day
+  as full season. An agent cannot tell which "nectar season" is true.
+- Exact fix: derive one season from the converted bloom calendar and use it for
+  ration, flow, feed assessment and offers; or keep the catalog season as the
+  single economic authority and stop passing the calendar into storage/ration
+  decisions. Document the choice in `lat.md/livestock.md`.
+- Positive regression: `inNectarSeason` and `apiaryBloomActive` agree on every
+  day; winter ration starts after the last bloom window ends.
+- Negative regression: if the catalog season stays authoritative, the calendar
+  no longer feeds `bloomActive` into `settleApiaryWinterAndStorage`, so no
+  double gating.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:177-203`; `src/farmbench/engine/bees.ts#apiaryPlacementFactor` (`:170-178`).
-- **Why:** `bloomField` is true whenever the field's crop id is in `BLOOM_CROPS`, regardless of the stand stage. A hive beside a vegetative or already-harvested field still gets the 1.15 placement factor.
-- **Exact fix:** Require `field.cropStand?.stage` to be `flowering`/`grain_fill` (reuse `bloomBonusForField({...}).blooming`) before treating the field as a bloom field for placement.
-- **Positive regression scenario:** Placing `near_bloom` beside a flowering sunflower field yields placement factor 1.15.
-- **Negative regression scenario:** Placing beside a vegetative sunflower field yields the yard factor (1.0) and a note that no nectar bloom is present.
-- **Re-verified:** `registry-livestock-bees-actions.ts:177-203` still tests only `BLOOM_CROPS.includes(bloomCropId)`; `apiaryPlacementFactor` is a pure site/catalog lookup (`bees.ts:170-178`) (source-verified).
-- **Fix assessment:** **Valid as written.** Reuse `bloomBonusForField({...}).blooming` so the placement and nightly paths share one stage gate; keep the `geographyForageFactor` input unchanged so this fix does not move the placement factor twice.
+## F33-03 (Medium) - Mowing blackout is only stamped by forage/pasture cuts
 
----
+- Evidence class: source-verified.
+- Location: writers `src/farmbench/engine/forage.ts` (548-549) and
+  `src/farmbench/tools/registry/field-work.ts` (1664-1669); readers
+  `src/farmbench/engine/bees.ts` (1273-1284),
+  `src/farmbench/engine/apiary-quality.ts#bloomBonusForField` (860-871) and
+  `#apiaryObservationProjection` (1185-1215);
+  `src/farmbench/engine/observe-views.ts#fieldNectarWindow` (585-626).
+- Why: `lastForageCutDay`/`lastForageCutYearIndex` are written only by a cut
+  through `manage_forage`/`beginForageCut` and the `manage_pasture` cut.
+  Harvesting a blooming cash crop, terminating a blooming cover crop, or any
+  other mowing/biomass removal leaves the bloom bonus at 1.25 for the rest of
+  the bloom stage, even though the flowers are gone. The blackout also applies
+  only to seamed colonies (see F33-04) and is a 0.3 dearth floor, not zero.
+- Exact fix: stamp the cut stamp from the single biomass-removal completion
+  point (harvest completion, forage cut, cover termination) instead of two
+  bespoke handlers; publish the stamp source in the field nectar readout.
+- Positive regression: after terminating a flowering `cover_mix`, the linked
+  colony's bloom multiplier is 0.3 for 45 days.
+- Negative regression: a bare field with no removal keeps its prior multiplier.
 
-## F33-04 [Low] Hives without a field seam bypass calendar and bloom gating
+## F33-04 (Medium) - Wildflower calendar and bloom bonus are ignored by unseamed colonies
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/bees.ts:1165-1191`.
-- **Why:** When `seam?.fieldId === undefined`, `bloomMultiplier` stays 1 and `blooming = inNectarSeason`, so an unplaced hive gets full nectar in season with neither the `WILDFLOWER_GAP_FACTOR` (0.55) penalty outside the bloom calendar nor any field bloom bonus. This makes unplaced hives behave differently from placed ones for the same calendar.
-- **Exact fix:** Apply `apiaryBloomActive(day) ? 1 : WILDFLOWER_GAP_FACTOR` to the no-seam case as well (treat the wildflower calendar as the default field).
-- **Positive regression scenario:** An unplaced hive in a bloom window has multiplier 1.0; outside a window 0.55.
-- **Negative regression scenario:** A hive on a flowering bloom-crop field keeps its 1.25 field bonus.
-- **Re-verified:** `bees.ts:1165-1191`: with no seam, `bloomMultiplier` stays 1 and `blooming = inNectarSeason` (source-verified).
-- **Fix assessment:** **Valid as written**, but note the collision with F33-01: apply the wildflower gap factor through the same (corrected) calendar conversion, and do not double-apply it for seamed hives, which already multiply by `apiaryBloomActive` (`bees.ts:1187-1189`).
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/bees.ts#createApiarySystem` (1260-1286);
+  `src/farmbench/engine/bees.ts#apiaryPlacementFactor` (180-188);
+  `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace`
+  (90-292).
+- Why: `bloomMultiplier` starts at 1 and is only assigned inside
+  `if (seam?.fieldId !== undefined)`. `blooming` for the forage index is
+  `inNectarSeason` unless a seam exists. A colony established with the default
+  `yard` placement, or placed `near_bloom` without `fieldId`, therefore
+  receives the placement factor but no bloom bonus, no wildflower gap and no
+  field-bloom forage signal. The bloom calendar only matters if the agent also
+  links a field, which the placement description does not make explicit.
+- Exact fix: resolve the nearest bloom field (or the placement field) even
+  without a seam, or return an explicit `bloomLinkActive: false` and an
+  enabling hint in the place/reposition response.
+- Positive regression: an unseamed colony next to a flowering bloom crop has
+  `bloomMultiplier` 1.25.
+- Negative regression: with no bloom field anywhere the multiplier stays 1.
 
----
+## F33-05 (Medium) - `BLOOM_CROPS` disagrees with `CROP_POLLINATION`
 
-## F33-05 [Low] `BLOOM_CROPS` omits flower crops and soybean
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/apiary-quality.ts#BLOOM_CROPS` (824-831)
+  versus `src/farmbench/engine/bees.ts` `CROP_POLLINATION` (636-657).
+- Why: `BLOOM_CROPS` is canola, sunflower, pumpkin, potato, alfalfa, cover_mix.
+  `CROP_POLLINATION` additionally scores soybean, dry_bean, sugar_beet,
+  cut_flowers and sunflower_flowers, while potato has no pollination entry.
+  A hive beside flowering `cut_flowers` or `sunflower_flowers` gets "field
+  between blooms: dearth rations" and no 1.25 bonus, even though those crops
+  are explicitly pollination-dependent (`bees.ts` 651-656; `lat.md/flowers.md`).
+- Exact fix: publish one per-crop nectar/pollination flag in the crop catalog
+  and derive both lists from it; at minimum add `cut_flowers` and
+  `sunflower_flowers` to `BLOOM_CROPS` and reconcile `potato`.
+- Positive regression: a flowering `cut_flowers` stand yields the 1.25 nectar
+  multiplier.
+- Negative regression: corn (no nectar flag) still yields the dearth branch.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/apiary-quality.ts#BLOOM_CROPS` (`:824-831`).
-- **Why:** The list is `canola, sunflower, pumpkin, potato, alfalfa, cover_mix`. The catalog also has bee-attractive crops `cut_flowers`, `sunflower_flowers` (flowering ornamentals) and `soybean`, which never receive the 1.25 bloom bonus or count as bloom fields for placement.
-- **Exact fix:** Add `cut_flowers`, `sunflower_flowers` and `soybean` to `BLOOM_CROPS` (or derive the list from a catalog `nectar_value` field), keeping the stage gate in `bloomBonusForField`.
-- **Positive regression scenario:** A flowering `sunflower_flowers` field returns `blooming: true`, multiplier 1.25.
-- **Negative regression scenario:** A vegetative soybean field still returns the between-blooms result.
-- **Re-verified:** `BLOOM_CROPS` is still `canola, sunflower, pumpkin, potato, alfalfa, cover_mix` (`apiary-quality.ts:824-831`) (source-verified).
-- **Fix assessment:** **Valid as written.** Adding `soybean` also changes `near_bloom` placement (F33-03) and contract bloom checks, which is intended, but check that each added crop has a real anthesis stage in the stand model so the stage gate does not make the new entries dead.
+## F33-06 (Low) - `apiaryObservationProjection` never applies the bloom calendar
 
----
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection`
+  (1148-1264; `bloomActive` at 1210-1211);
+  `src/farmbench/tools/livestock/registry-livestock-bees.ts` (190).
+- Why: the projection builds `bloomActive = !nectarBlackout && bonus.blooming
+  && (input.bloomActive ?? true)`. The `inspect` caller passes no
+  `bloomActive`, so the calendar is never consulted, while
+  `fieldNectarWindow` (`observe-views.ts` 602-604) and `get_apiary_quality`
+  (`foundation.ts` 770) both apply `apiaryBloomActive`. Two readouts of the
+  same colony can disagree on bloom.
+- Exact fix: pass `bloomActive: apiaryBloomActive(clock.day)` from the
+  caller (or compute it inside the projection from the supplied clock).
+- Positive regression: on a non-calendar day `inspect` reports
+  `bloomActive: false` like the observation.
 
-## New findings (enhancement pass)
+## F33-07 (Low) - Bloom-derived floral purity is latched on the first tick
 
-## NEW-01 [Low] "Between blooms" field returns full nectar although the note and dearth logic say dearth
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/apiary-quality.ts:886-893`; consumer `src/farmbench/engine/bees.ts:1187-1198`.
-- **Why:** `bloomBonusForField` returns `nectarMultiplier: 1` with the note `'field between blooms: dearth rations'` when a field has a stand but is not blooming. The nightly loop multiplies that by the calendar gap factor only (1 inside a bloom window), and the dearth detector keys on `bloomMultiplier <= FORAGE_DEARTH_FLOOR` (`bees.ts:1196`), so the documented dearth rations never happen between crop blooms. The note, the `forageDearthTicks` counter and the actual nectar multiplier disagree: only a mown field reaches the floor (0.3); a bare field returns 0.7 and also stays above the dearth threshold.
-- **Exact fix:** Decide one authority: either return `FORAGE_DEARTH_FLOOR` for a standing non-bloom field (matching the note and the dearth counter), or change the note and the dearth threshold to describe wildflower support. Whichever is chosen, make the dearth detector read the same value rather than a second comparison.
-- **Positive regression:** A hive beside a vegetative canola field in a bloom window reports the same multiplier in the tool readout as the nightly loop applies, and the dearth counter agrees.
-- **Negative regression:** A hive beside a flowering field keeps 1.25, and a mown field keeps 0.3.
-
-## Enhancement pass summary
-
-| Disposition | Findings |
-|---|---|
-| Confirmed | F33-01, F33-02, F33-03, F33-04, F33-05 |
-| Corrected | none |
-| Invalidated | none |
-| New | NEW-01 (Low) |
-
-All six are source-verified; runtime was not re-probed. The verdict stays **Partially functional**:
-the calendar, bloom bonus and blackout are live, while the calendar conversion, cash-crop blackout,
-placement stage gate and between-blooms dearth remain incomplete.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F33-01 | Medium | OPEN | Flat `(month - 1) * 30 + day` still used (`engine/bees.ts:681-682`, `engine/observe-views.ts:2821-2822`); the real authority `runDayFromCalendarDate` (`core/calendar.ts:131-139`) is not called. |
-| F33-02 | Medium | OPEN | `lastForageCutDay` is still written only by pasture forage harvest (`tools/registry/field-work.ts:1665`) and grazing (`engine/forage.ts:548-549`); cash-crop harvest never stamps it. |
-| F33-03 | Low | OPEN | The placement bloom test is still crop-id only (`tools/livestock/registry-livestock-bees-actions.ts:181-183`); `apiaryPlacementFactor` is a pure site lookup (`engine/bees.ts:170-178`). |
-| F33-04 | Low | OPEN | No-seam hives still keep `bloomMultiplier = 1` and `blooming = inNectarSeason` (`engine/bees.ts:1165-1191`). |
-| F33-05 | Low | OPEN | `BLOOM_CROPS` is still `canola, sunflower, pumpkin, potato, alfalfa, cover_mix` (`engine/apiary-quality.ts:824-831`). |
-| NEW-01 | Low | OPEN | A standing non-bloom field still returns `nectarMultiplier: 1` with the dearth note (`engine/apiary-quality.ts:886-893`), consumed at `engine/bees.ts:1187-1198`. |
-<!-- closure-pass:end -->
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/bees-winter-storage.ts` (121-122);
+  write-back `src/farmbench/engine/bees.ts` (1538); grade consumers
+  `src/farmbench/tools/livestock/registry-apiary-harvest.ts` (252-268).
+- Why: `honeyFloralPurityPct = entry.honeyFloralPurityPct ?? (blooming ? 92 :
+  bloomActive ? 88 : 80)` and the result is persisted every tick. After the
+  first tick the stored value is always defined, so later bloom can never
+  change the purity; harvest grades then read the latched value. The bloom
+  effect on grade is one-shot.
+- Exact fix: keep the current tick's derived purity as a separate field (or
+  decay toward the derived value) rather than short-circuiting on the stored
+  one.
+- Positive regression: a colony that starts in dearth and later sits in bloom
+  harvests at the higher purity band.

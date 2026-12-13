@@ -1,34 +1,48 @@
 # Food bank audit (Milltown Food Bank)
 
-Entity: `neighbour-foodbank` ("Milltown Food Bank", kind `food_bank`, 3.1 km south, standing 50)
-and the non-cash donation outlet it provides.
+Entity: `neighbour-foodbank` ("Milltown Food Bank", kind `food_bank`, 3.1 km
+south, standing 50) and the non-cash donation outlet it provides through
+`donate`.
 
-## Overall verdict: Fully functional (technical), economic viability not verifiable
+## Overall verdict: Partially functional
 
-- Technical support: the `donate` outlet is reachable, owner-gated, bounded by a daily intake cap,
-  replay-guarded, safety-gated, observable and persisted. A product donation posts **no cash and no
-  receivable**; the standing it grants is neutralized in NAV. The only mismatch is the prompt's
-  premise that the food bank is also an outlet of `trade_with_neighbour` - in current source it is
-  not, and `donate` is the correct path.
-- Economic viability: **Not verifiable from source alone.** A donation deliberately forgoes sale
-  revenue; no fixed-seed run was executed.
+- **Technical support: present, with three material gaps.** The donation loop is
+  real: catalog identity, owner authorization, intake window and daily cap,
+  food-safety/traceability gate, replay-safe receipts, bounded persisted
+  standing, NAV neutralization and Night reset all exist and are wired. The
+  handler ignores a schema-admitted `productId` alias (FB-M1), skips haul and
+  crop-share reservations (FB-M2), and keeps donation history forever against a
+  hard invariant ceiling (FB-M3).
+- **Economic viability: not verifiable from source alone.** A donation has no
+  cash or receivable and its standing points are explicitly neutralized in NAV
+  (`engine/scoring.ts:663-688`), so the outlet books no NAV return while
+  forgoing the lot's sale value. Its only return is local terms standing, which
+  is not a NAV quantity. No fixed-seed run was executed; profitability is not
+  established.
+
+No runtime probe was performed. Every claim is **source-verified** or
+**committed-artifact**; runtime behaviour is **not re-probed**.
+
+## Fixed evidence setup
+
+Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
+horizon 365 days.
 
 ## Documents
 
-- [stage-01-identity-relations-standing.md](./stage-01-identity-relations-standing.md) - stages 1-3.
-- [stage-02-intake-task-safety-settlement.md](./stage-02-intake-task-safety-settlement.md) - stages 4-7.
-- [stage-03-duty-interaction-durability.md](./stage-03-duty-interaction-durability.md) - stages 9, 10, 13.
-- [stage-04-behaviour-failure-economics.md](./stage-04-behaviour-failure-economics.md) - stages 8, 11, 12.
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
+| Document | Section-3 stages |
+|---|---|
+| [stage-01-identity-conditions-standing.md](./stage-01-identity-conditions-standing.md) | 1 identity, 2 best/worst conditions, 3 standing credential |
+| [stage-02-capacity-assignment-safety.md](./stage-02-capacity-assignment-safety.md) | 4 intake limits, 5 assignment/delegation, 7 food safety/traceability |
+| [stage-03-noncash-boundary-duty-channels.md](./stage-03-noncash-boundary-duty-channels.md) | 6 no cash/standing only, 9 unsellable-but-sound duty, 10 sale-channel separation |
+| [stage-04-behaviour-failure-durability.md](./stage-04-behaviour-failure-durability.md) | 8 autonomy/coaching, 11 failure modes, 12 economics/invariants, 13 durability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
+| [verification.md](./verification.md) | evidence classes, setup, limits |
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+## Core loop
 
-## Enhancement pass
-
-- Verdict unchanged: Fully functional (technical) -> Fully functional (technical); economic
-  viability still not verifiable from source.
-- FB-L1 re-verified (`TRADE_COUNTERPARTY_KINDS` excludes `food_bank`; the donation allow-list
-  includes it). FB-L2 corrected in mechanism (`ignoredArgs` is never computed on the `donate` path,
-  not computed-and-dropped) with severity unchanged at Low.
-- Counts: confirmed 1 · corrected 1 · invalidated 0 · new 0. Runtime not re-probed.
+`get_community` -> `donate` (product or cash) with an explicit `actingAs` ->
+shared food-safety gate -> daily intake cap -> inventory transfer + persisted
+donation receipt + bounded standing -> Night reset of the daily window ->
+`get_community` shows the record and standing. No sale channel is involved and
+no settlement ticket is produced.

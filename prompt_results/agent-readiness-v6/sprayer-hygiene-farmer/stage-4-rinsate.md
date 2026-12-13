@@ -1,41 +1,40 @@
-# Stage 4 — Rinsate
+# Stage 4 - Rinsate
 
-Compare legal paid disposal with illegal seeded detection/fine, bounded records,
-unique IDs, ledger posting, and recovery.
-
-## Tools
-
-- `manage_sprayer action=rinsate` (`M/A/E`) → `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate`
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `rinsate` handled in `manage_sprayer` (`registry/sprayer-hygiene.ts:86-116`) | source-verified |
-| Reachable | requires a registered machine | source-verified |
-| Executed | `disposeRinsate` validates machine, idempotency, cap, cash | source-verified |
-| Effective | Legal clears that machine's residue; illegal leaves it; detection rolls a fine | source-verified |
-| Observable | Record persisted; `status.rinsateRecords` counts | source-verified |
-| Settled/durable | Posts 1500c (plus 25000c fine) once per machine/day via unique id | source-verified |
-| Repeatable | Replay same machine/day returns `ALREADY_CONTAINED`; cap 24 records | source-verified |
+| Trace field | Value |
+|---|---|
+| Tool | `manage_sprayer action=rinsate` (`src/farmbench/tools/registry/sprayer-hygiene.ts:111-141`) |
+| Phase | `M/A/E` |
+| Schema | generated fallback: `machineId|machine_id`, `legal` (default true), `action` (`input-schema-fallbacks.json`) |
+| Handler | `disposeRinsate` (`src/farmbench/engine/sprayer-hygiene.ts:699-773`) |
+| Requirements | registered machine (`:707-709`) |
+| Idempotency | `rinsateRecordIdFor(clock, machineId)` - one disposal per machine and day; replay returns `ALREADY_CONTAINED` (`:713-720`) |
+| Records | bounded at 24 (`MAX_RINSATE_RECORDS`, `:34,721-723`) |
+| Cash | fixed `RINSATE_DISPOSAL_COST_CENTS` 1500 + `ILLEGAL_RINSATE_FINE_CENTS` 25000 when detected (`:44-45,727-745`) |
+| Detection | seeded `bernoulli(RINSATE_DETECTION_PROBABILITY = 0.25)` only when illegal (`:46,726-736`) |
+| Residue effect | legal disposal clears that machine's residue through the shared helper; illegal leaves it (`:748-760`) |
+| Posting | `pay` posts `crop_protection`/cash once (`:155-175,766-771`) |
 
-## Trace
+## Recovery paths
 
-- **Default legal:** registry computes `legal = input['legal'] !== false`
-  (`registry/sprayer-hygiene.ts:88`) so omitting `legal` disposes legally. Alias handling
-  matches the exported schema (no `illegal` alias).
-- **Detection:** `detected = !legal && bernoulli(0.25, seed, 'spray.hygiene', day, 'rinsate', 0)`
-  (`sprayer-hygiene.ts:721-730`); fine 25000c.
-- **Cash gate:** returns `INSUFFICIENT_FUNDS` when cash < cost + fine (`:733-735`).
-- **ID:** `RINSE-${yearIndex}-${day}-${machineId}` (`:562-567`) — unique per machine/day.
-- **Residue:** legal disposal maps `withoutMachineResidue` over only the named machine
-  (`:750-756`); illegal keeps residue.
-- **Ledger:** `pay` posts a balanced `crop_protection` debit / `cash` credit.
+- Insufficient funds returns `INSUFFICIENT_FUNDS` with no state change
+  (`:737-740`); the agent can borrow or sell and retry.
+- Record cap returns `RECORD_CAP_EXCEEDED` (`:721-723`); no partial write.
+- Replay returns `ALREADY_CONTAINED` (`:713-720`) and charges nothing.
 
-## Assessment
+## Defaults and aliases
 
-**Functional (source).** The legal/illegal split, seeded detection, unique IDs, bounded
-records, cash gate and ledger posting are all present and consistent with the schema.
-Residual note: illegal disposal with insufficient funds is refused outright rather than
-booking the disposal and leaving the fine outstanding; this is a design choice, not a
-defect.
+`legal = input['legal'] !== false` - the default is legal disposal
+(`registry/sprayer-hygiene.ts:113`). The exported schema carries `legal` and the
+machine id aliases. The handler does not read a `method` key, and the schema
+does not offer one, so "all aliases match the exported schema" holds for the
+fields it reads.
+
+## Stage verdict
+
+**Fully functional (source-verified).** Bounded, idempotent, priced, with a
+seeded illegal-disposal risk and clear recovery codes.

@@ -1,31 +1,22 @@
-# Stage 3 — Tending
+# Stage 3 - Tending
 
-Tools: `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field` (all zone-aware on the whole-field verbs). Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Scouting, spraying, fertilising and irrigating potatoes/sugar beets, including label/REI/buffer gates and blight pressure. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | Verbs registered in `fieldWorkToolEntries`; zone scope is a first-class argument | source-verified | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `lat.md/crop-operations.md` |
-| Reachable | Label/REI and harvest gates, work windows, trafficability, residual-herbicide interval | source-verified | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`; `src/farmbench/engine/application-constraints.ts#harvestAllowed`; `src/farmbench/engine/soil.ts#isTrafficable` |
-| Executed | Work orders settle through `applySprayWorkOrder` / fertilizer handler / `applyIrrigateCompletion` | source-verified | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`; `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` |
-| Effective | Blight pressure feeds `potatoBlightQuality` at harvest; nutrient uptake settles; spray efficacy is graded | source-verified | `src/farmbench/engine/agronomy.ts:1677`; `src/farmbench/engine/crop-quality.ts#potatoBlightQuality` |
-| Observable/recoverable | `scout_field` publishes cost-ordered weed ladder and resistance advice; blocked field reason surfaced | source-verified | `lat.md/crops.md#Soil` |
-| Settled/durable | Applications persist; postings keyed by order id so replay cannot double-charge | source-verified (design) | `lat.md/crop-operations.md#Operation handlers` |
-| Repeatable/economical | Resistance accrues per same-mode pass; economics per season unproven | source-verified mechanic / not re-probed | `lat.md/crops.md#Crop quality and rotation memory` |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Exposed | `scout_field` (`*`), `spray_field`, `fertilise_field`, `irrigate_field` (`M/A/E`) registered once | `src/farmbench/tools/registry/field-work.ts:369,469,588,698` | source-verified | Pass |
+| Label/REI/buffer | `checkApplicationLabel` evaluates the label for the crop/stage; blocking reasons are PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED by default, with strict mode adding stage, pollinator, rate/annual cap, RUP certification, wind, drift, rainfast and inversion | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`; `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`, `#STRICT_BLOCKING_LABEL_REASONS` | source-verified | Pass |
+| Harvest gate | `harvestAllowed` enforces PHI/REI and label constraints at harvest, so spraying then harvesting early is refused | `application-constraints.ts#harvestAllowed` | source-verified | Pass |
+| Carryover | `carryoverPlantBackDays` derives the plant-back interval from the persisted carryover value | `application-constraints.ts#carryoverPlantBackDays` | source-verified | Pass |
+| Blight | Blight pressure enters the quality path through `potatoBlightQuality(blightPressure)`, consumed by agronomy, not only displayed | `src/farmbench/engine/crop-quality.ts#potatoBlightQuality`; `src/farmbench/engine/agronomy.ts:1709` | source-verified | Pass |
+| Soil/nutrient | Fertiliser application settles through the nutrient path (`applyNutrients` / crop nutrient uptake), bounded by soil pools | `src/farmbench/engine/soil.ts#applyNutrients`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | source-verified | Pass |
+| Work-window recovery | Orders gate on `workWindowGateForOrder`; a blocked window is a reason with a next window, not a lost order | `src/farmbench/engine/scheduler/index.ts:628-630`; `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | source-verified | Pass |
+| Executed | Actions create/complete work orders through `applyFieldOperationCompletion` | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | Pass |
+| Rejections | Label/window/cash refusals are domain codes with unchanged state | `work-order-label-checks.ts`; `tool-codes.ts` taxonomy | source-verified | Pass |
 
-## Trace
+## Notes
 
-- **Tool/schema:** spray takes product, rate, field/zone; fertilizer takes product and rate; irrigate takes bounded mm and machine/operator binding.
-- **Registration/availability:** all in the field-work registry group; phase and work-window gated.
-- **Handler:** `applySprayWorkOrder`, `applyFertilizerWorkOrder`, `applyIrrigateCompletion`.
-- **Engine mutation:** soil nutrient/water pools, crop protection quality, resistance stamps.
-- **Scheduler/Night caller:** scheduler completes work orders; agronomy Night advances stored quality and burst-pipe charges.
-- **Persisted state/invariants:** soil, spray history, resistance records; invariant-checked.
-- **Observation/alert:** alerts for spray windows, REI, weed resistance; enabling tools named.
-- **Ledger/NAV:** product and energy costs post; no NAV asset from a spray.
-- **Source symbol:** `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`.
-
-## Verdict
-
-Partially verified, no stage-specific defect established. Label/REI gates and zone fan-out have live handlers.
+- The blight quality function is a pure engine rule with a live agronomy caller, so it is part of settlement rather than an advisory readout (source-verified).
+- The carryover plant-back helper is newly relevant and is consumed by the application constraint path (source-verified).

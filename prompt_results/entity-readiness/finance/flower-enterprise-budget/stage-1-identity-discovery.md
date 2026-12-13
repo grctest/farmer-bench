@@ -1,22 +1,48 @@
 # Stage 1 - Identity and discovery of the enterprise result
 
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+
+## Identity
+
+Both flower crops are first-class bunch crops:
+
+- `cut_flowers`: `base_price {650c, bunch}`, `yield_ceiling {12,000, bunch/ac}`,
+  `nitrogen_reference_lb_ac 130`, seed rate 45,000 seeds/ac
+  (`src/farmbench/catalog/data/crops/cut_flowers.json`).
+- `sunflower_flowers`: `base_price {900c, bunch}`, `yield_ceiling {5,400, bunch/ac}`,
+  nitrogen 95, seed 18,000 seeds/ac.
+
+`cropEconomicIndicators` (`src/farmbench/catalog/economics.ts`) is generic:
+`grossRevenueCentsPerAcre` multiplies the yield ceiling by the base price **only when the
+yield unit matches the price unit** - `bunch/ac` split to `bunch` equals the `bunch` base
+unit, so a bunch basis is computed, not an oilseed bushel. `seedCostCentsPerAcre` and
+`nitrogenCostCentsPerAcre` price the inputs, `provenanceGaps` reports estimate/low fields.
+The readout is `registry/observability.ts` (get_crop_guide), which passes the catalog crop.
+
+## Enterprise surface
+
+- `get_flower_enterprise_budget` (`registry/diversification.ts`, order 136.5, domain
+  `markets`, phase `*`) returns one crop's `flowerEnterpriseBudget` or the whole
+  `flowerEnterpriseObservation`.
+- `settle_florist_demand` (order 136.6, M/A/E) settles bunches against the seed-derived
+  annual florist demand ledger.
+- `buildObservation` carries `flowerEnterprise` when a flower crop has activity
+  (`observe-views.ts` 4682 / 5154 / 3659-3666).
+
+There is no single "enterprise result" object that joins the catalog per-acre indicators to
+the engine budget; they are two separate readouts. That is a coherence gap, not a missing
+enterprise.
+
 ## Evidence matrix
 
-| Item | Detail | Source | Evidence |
-|---|---|---|---|
-| Flower crops | `cut_flowers` (12,000 bunch/ac, 650c/bunch), `sunflower_flowers` (5,400 bunch/ac, 900c/bunch) | `catalog/data/crops/cut_flowers.json:41-48`; `sunflower_flowers.json:40-47` | source-verified |
-| Gross revenue | `yield_ceiling.quantity * base_price` because yield unit `bunch` equals price unit `bunch` | `catalog/economics.ts:61-80` | source-verified |
-| Seed cost | `seed-<crop>` SKU, or 10%-of-gross when on the one-cent floor | `catalog/economics.ts:89-120`, `:28` | source-verified |
-| Nitrogen cost | 130 lb/ac (`cut`) x fertilizer-N price | `catalog/economics.ts:123-137`; crop JSON `:42` | source-verified |
-| Indicators | `cropEconomicIndicators` combines gross, seed, N, margin, break-even, seed share | `catalog/economics.ts:167-200` | source-verified |
-| Provenance | `provenanceGaps` reports all estimate/low fields for both crops | `catalog/economics.ts:203-216`; crop JSON `:53-61` | source-verified |
-| Enterprise budget | `flowerEnterpriseBudget` / `flowerEnterpriseObservation` | `engine/flower-enterprise.ts:582-699` | source-verified |
-| Tool | `get_flower_enterprise_budget` | `tools/registry/diversification.ts:561-596` | source-verified |
-
-## Trace
-
-The two crops are not collapsed into an oilseed reference: they have their own bunch yield and bunch price, and `grossRevenueCentsPerAcre` returns a bunch-basis value (7,800,000c/ac for cut flowers, 4,860,000c/ac for sunflowers). Provenance is declared (all fields estimate/low), so the indicator is honest about being provisional. `cropEconomicIndicators.variableCostCentsPerAcre` is only seed + nitrogen (`economics.ts:175-178`) - it is a gross indicator, not a net margin. The dated "no flower enterprise" premise in the prompt is stale: bunch crops, grades and florist channels exist.
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Bunch basis for both crops | crop JSON `base_price`/`yield_ceiling`; `#grossRevenueCentsPerAcre` | source-verified |
+| Provenance is declared | `#provenanceGaps`; crop `provenance` | source-verified |
+| Enterprise budget is exposed | `registry/diversification.ts#get_flower_enterprise_budget` | source-verified |
+| Observation view is wired | `observe-views.ts` flower view | source-verified |
 
 ## Verdict
 
-**Partially functional.** Enterprise discovery exists on a bunch basis with declared provenance; the indicator is not a net-margin budget.
+Fully functional for identity/discovery. No Critical finding: the dated premise that the
+flowers have no enterprise is stale in current source.

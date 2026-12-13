@@ -1,32 +1,17 @@
-# Stage 5 - Seed path
+# Stage 5 - Seed path: is seed buy-only with no revenue counterpart?
 
-`seedOrderDepositCents`: is seed buy-only, and is there any tool that sells seed?
+## Intended
 
-## Gate verdict
+Seed should be a purchased input, with `seedOrderDepositCents` part of the order economics, and no seed sale tool.
 
-**Fully functional as buy-only by design; the persona's "sell seed" goal is unsupported.**
+## Source
 
-## Evidence matrix
+- `seedOrderDepositCents` (`input-market.ts:314-321`) = 0 for non-seed, else `max(1, round(cost * SEED_ORDER_DEPOSIT_PCT))`. Live caller: `placeInputOrder` (`input-market.ts:1010`), which returns it as `depositCents` - the non-refundable share inside the prepaid total; the order posts the full `costCents` to cash.
+- Seed is explicitly not sellable: `byproductSaleGate` (`diversified-enterprises.ts:304-320`) returns `NOT_SELLABLE` for `isSeedProductId`, reason "seed is an input lot, not a marketable harvest lot", `enablingTool: 'order_input'`. Live callers: `market-system.ts:1551` (Night fills), `tools/registry/markets-specialty.ts:915` (specialty settlement), `tools/registry/market-channels.ts:475`.
+- `order_input` (`tools/registry/inputs.ts`) is the buy tool; no tool sells seed.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Deposit helper | 10% of order cost, 0 for non-seed | `src/farmbench/engine/input-market.ts:311-321` | source-verified |
-| Deposit caller | order quote `depositCents` | `src/farmbench/engine/input-market.ts:1010` | source-verified |
-| Order-only path | seed is ordered via `order_input` | `src/farmbench/tools/registry/inputs.ts:327-344` | source-verified |
-| Sale gate | seed is `NOT_SELLABLE` | `src/farmbench/engine/diversified-enterprises.ts:304-317` | source-verified |
-| Gate outlets | `sell_direct`, specialty sale | `src/farmbench/tools/registry/market-channels.ts:422`; `src/farmbench/tools/registry/markets-specialty.ts:912` | source-verified |
-| Dedicated seed sale tool | none found | - | source-verified by exhaustive rg of sale registries |
+## Assessment
 
-## What works
+Works as designed: seed is cost-only, the deposit is a readout not an extra debit, and a cancellation forfeits it as the restocking fee (`input-market.ts:392-514`, `depositForfeitedCents`). Every sale outlet refuses seed lots with a recovery tool. No phantom revenue and no finding.
 
-- Seed is priced as an input with a non-refundable deposit; cancellation forfeits it.
-
-## What is broken
-
-- There is no seed revenue path at all, so a persona asked to "sell seed" has nothing to call. The
-  gate exists only at two outlets (see F58-03).
-
-## Fix
-
-Either publish an explicit "seed is not marketable" fact in observation or add a legitimate
-saved-seed sale outlet with quality and certification gates.
+Runtime: not re-probed.

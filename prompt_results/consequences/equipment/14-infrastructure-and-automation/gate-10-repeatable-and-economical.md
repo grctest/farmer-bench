@@ -1,19 +1,15 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-**Verdict: Pass (source-derived); runtime not re-probed.**
+A second season terminates without harness faults; guard paths fail safely and
+support cost is separate from economic viability.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Second season of the same infrastructure/automation/sensor tools |
-| Handler | Optional seams default empty; a farm without infrastructure assets is unchanged (`infrastructure-service.ts:137,260`) |
-| Engine mutation | none traps the harness |
-| Scheduler / Night caller | `runNightAutomations` proceeds with no assets; `advancePredationNight` skips herds without a predation seam (`predation.ts:672-675`) |
-| Persisted state | optional records |
-| Observation | n/a |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | guard paths return typed codes (`NOT_FOUND`, `INSUFFICIENT_FUNDS`) without mutation |
-| Exact source symbol | `runNightAutomations`, `advancePredationNight` |
-| Evidence class | source-derived |
+## Assessment
 
-Guard paths fail safely. Support cost (inspection, service, backup power) is separate from economic viability because the seams are opt-in. Two-season termination is not runtime-verified.
+- **Termination:** bounded asset lists, outage caps, event caps and drift clamps; no unbounded loop found.
+- **Fail safely:** unknown ids, insufficient cash, lien, blocked fields and unbacked power return codes without partial writes.
+- **Second season:** condition, failure, drift and outage debt persist; due days renew yearly.
+- **Economical:** no run executed. Registration/repair/maintenance costs against avoided flood/outage/predation loss are not measured, and predation stops after 24 events (F2), which weakens the long-run economic argument for fence upkeep.
+
+## Verdict
+
+Repeatable in source structure; economic viability not verifiable without a run.

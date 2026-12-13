@@ -1,32 +1,37 @@
-# Seasonal-predation farmer — environmental readiness audit
+# Seasonal predation and disease - agentic readiness audit
 
-Narrow-lens audit of FarmBench agentic readiness for a predation-management operator: an AI agent playing a full 365-day season through the public tool surface, reading the calendar and seasonal predator bands, guarding against fox raids and wildlife introductions, keeping barn hygiene and night shelter in place, and tracking disease-driven losses. Breeding/genetics, ration and marketing are out of scope.
+Lens: can an AI agent run a 365-day season through the public tool surface
+while predator activity peaks on seeded seasonal bands and introductions drive
+disease - reading the calendar, guarding against fox raids and wildlife, keeping
+barn hygiene and night shelter - and does the year reward that guarding?
 
-Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
+Fresh source-only audit. No runtime probe, dispatcher probe or live model
+provider was run (RULES.md), so runtime behavior is **not re-probed**. The
+earlier run in this folder was re-read and replaced; every carried finding was
+re-checked against the current tree.
+
+## Documents
+
+| Doc | Stage | Main sources |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Calendar/season, predator band, exposure, housing/hygiene status | `observe-views.ts#projectHerdBlocks`, `foundation.ts#herdStatus` |
+| [02-seasonal-risk.md](02-seasonal-risk.md) | `predationRisk`, `PREDATOR_PROFILES`, seeded seasonal bands | `predation.ts:39-118, 366-457` |
+| [03-introductions.md](03-introductions.md) | `predationIntroductionMultiplier`, disease, fox_raid/wildlife flags | `predation.ts:1056+`, `livestock-tick.ts:1110-1140`, `livestock.ts:377-390` |
+| [04-housing-hygiene.md](04-housing-hygiene.md) | `checkBarnHygiene`, night shelter, guarding mutations | `predation.ts:789-824`, `livestock-husbandry.ts` |
+| [05-nightly-losses.md](05-nightly-losses.md) | Predation plus disease mortality by calendar day | `predation.ts#advancePredationNight`, `livestock-tick.ts` |
+| [06-observation.md](06-observation.md) | Do bands, introductions and hygiene alerts precede losses? | `observe-views.ts`, `observe-alerts.ts` |
+| [07-profit.md](07-profit.md) | Is the loop rewarded or cosmetic over a year? | `runner/lifecycle-drivers-environmental.ts` |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and exact fixes | all of the above |
+| [verification.md](verification.md) | Method, evidence classes, limits | - |
 
 ## Verdict
 
-**Pass with caveats -> Pass with caveats.** Seasonal predation is live and consequential: `predationRisk` is a seeded, seasonal, control- and hygiene-adjusted probability that feeds a real nightly kill/injury pass with movement records, the `manage_predation` tool exposes risk, controls, guardians, disposal and paid hygiene rounds, and the `fox_raid` event flag is wired into nightly poultry losses. The gaps are that the agent sees two divergent risk projections (a modelled nightly risk and a past-event band), realised losses are recorded but not attributed in observation, the Night predation pass is owned by the labor system rather than the herd system, and the event cap lets a large herd become effectively immune after 24 events.
+**Partially ready.** Seasonal predator bands are real (per-predator peak day and
+spread), the Night draw uses them, fox raid and wildlife event flags are wired,
+hygiene rounds mutate the predation seam, and kills append movement records.
+But a predation kill removes head without book value or a write-off, the risk
+readout is phase-dependent and disagrees with `get_herd_status`, hygiene credit
+for disease introduction is clamped at 1, and the retained-event cap silently
+disables Night predation forever once reached.
 
-Enhancement pass: the observation risk band was re-verified as fixed (it now uses the modelled nightly risk); the residual past-event band is only in `manage_livestock` herd status. Dispositions: 4 confirmed, 1 corrected, 0 invalidated, 4 new (see findings-and-fixes.md). Runtime was not re-probed.
-
-## Index
-
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-seasonal-risk.md](stage-2-seasonal-risk.md)
-- [stage-3-introductions.md](stage-3-introductions.md)
-- [stage-4-housing-hygiene.md](stage-4-housing-hygiene.md)
-- [stage-5-nightly-losses.md](stage-5-nightly-losses.md)
-- [stage-6-observation.md](stage-6-observation.md)
-- [stage-7-profit.md](stage-7-profit.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Severity summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 7 |
+Counts: **1 High, 4 Medium, 3 Low** - see [findings-and-fixes.md](findings-and-fixes.md).

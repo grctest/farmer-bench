@@ -1,56 +1,29 @@
-# Consequence audit — grape vineyard block (`grape`, label Vineyard)
+# Consequence audit — grape vineyard block
 
-## Scope
-One `grape` perennial block on a field: profile identity, `PERENNIAL-<fieldId>` NAV structure,
-care work, harvest, fruit lot and removal. `grape` is an engine block id in
-`PERENNIAL_PROFILES` and is **absent** from the catalog `CROP_IDS`; there is no annual plant
-path or catalog quote for it.
+Fresh source audit of one `grape` perennial block (label **Vineyard**). A vineyard id is an engine `PERENNIAL_PROFILES` block id, **not** a catalog `CROP_IDS` entry; no annual crop id or plant path is invented. Replaces the earlier run. Runtime behavior was **not re-probed**; claims are **source-verified** unless labelled `committed-artifact` or `historical`.
 
-## Run identity (fixed evidence setup)
-- seed `42` (defaults 1/2/3 recorded for repeatability), ruleset `standard`, opening scenario
-  "standard diversified farm", observability `full`, livestock detail `herd`,
-  perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon `365` days
-  (730 days for bearing/removal claims), `realism_v1` only where weather seams matter.
-- Runtime behaviour **not re-probed**: no test, lint, typecheck, `lat check`, provider or
-  dispatcher probe was run. All claims are source-derived arithmetic or source reads.
+## Run identity
 
-## Evidence classes
-- **source-verified** — read directly in current source with `file:line`.
-- **committed-artifact** — from a committed report/plan, not rechecked.
-- **runtime-probed** — none in this audit.
-- **historical** — prior prompt/audit text, may be stale.
+| Field | Value |
+|---|---|
+| Seed / ruleset | 1 (seeds 2 and 3 declared, not re-probed) / `standard` |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for bearing/removal claims |
+| Realism seam | `realism_v1` where weather/frost seams are named |
+| Evidence classes | source-verified, committed-artifact, historical; no runtime-probed evidence |
 
 ## Overall verdict
-**Partially functional -> Partially functional** (enhancement pass re-verified the verdict; no finding was invalidated and new issues were added).
 
-- **Technical support: partial.** Establishment, windowed paid prune/thin, factor arithmetic,
-  harvest, sale, refusal/disposal, lien guard, removal and alerts are implemented with live
-  callers (`src/farmbench/engine/perennial-blocks.ts`, `src/farmbench/tools/registry/perennial-blocks.ts`).
-  Two consequence seams are incomplete: `recordBlockSkippedYear` and
-  `recordBlockDiseasePressure` have no live caller (see `findings-and-fixes.md`). The enhancement
-  pass adds three more gaps: the block structure is sellable out from under the block (NEW-01),
-  removal bypasses the lien guard (NEW-02), and thinning has no beneficial path (NEW-03).
-- **Economic result: no in-horizon monetisation.** `grape` has `bearingAgeYears: 3`
-  (`perennial-blocks.ts:109`). `harvestBlock` computes `age = yearIndex - establishedYearIndex + 1`
-  and rejects `age < 3` with `NOT_BEARING` (`perennial-blocks.ts:863-864`). A block established in
-  year 0 cannot be harvested until year 2 (day 731; corrected from "day ≈730" - day 730 is still
-  yearIndex 1, age 2), so neither a 365-day nor a 730-day run can sell grape fruit.
-  `get_perennial_profiles` correctly discloses `noMonetizationPath: true` (`registry/perennial-blocks.ts:495`).
+**Partially functional.**
 
-## Enhancement pass
-Re-derived from current source on 2026-12-08. Dispositions: **7 confirmed, 0 corrected, 0 invalidated, 5 new** (see `findings-and-fixes.md`). New High: the block's `PERENNIAL-<fieldId>` structure can be sold via `sell_structure` while the block stays live, after which removal throws on a zero-amount ledger posting. Runtime not re-probed.
+- **Technical support:** Partially functional. Establishment, NAV structure, wrap-aware prune window, thin window, owner-hour cap, harvest grading, biennial history, skipped-year backfill, paid removal and instant-sale fruit settlement are implemented. Gaps: the thin has no bearing benefit, in-life disease has no acquisition path, and advisory history can evict real records.
+- **Economic result:** Partially functional. A juvenile vineyard cannot monetise in 365 days (bearing at year 3); the capital exit returns structure resale; refused `sample` lots can only be disposed at a flat cost. Bearing lots sell at quality-adjusted book value with no caller price.
+- **Not fully functional** for the same care-contract seams as the other perennial blocks, and no runtime probe was authorized.
 
 ## Coverage caveats
-- The prompt's premise that `ROTATION_PATHOGEN_HOST_GROUPS` has no `grape` is **stale**: current
-  source maps `grape: 'orchard_replant'` (`src/farmbench/engine/crop-quality.ts:1638`).
-- The prompt's premise that no disease state exists in `perennial-blocks.ts` is **stale**:
-  `diseasePressurePct` exists and is consumed (`perennial-blocks.ts:54-61,1297-1299`), though its
-  in-season writer is uncalled.
-- Cold chain is deliberately absent: fruit settles instant-sale at book value
-  (`perennial-blocks.ts:280-284`).
 
-## Files
-- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
-- `causal-chain-matrix.md`
-- `findings-and-fixes.md`
-- `verification.md`
+- `grape` is absent from `CROP_IDS`; `isPerennialCropId` and `get_perennial_profiles` are the identity surface.
+- Salvable NAV structure id is `PERENNIAL-<fieldId>`.
+- Fruit settles through `sell_perennial_fruit`; there is no cooler/cold-chain seam for fruit.
+- Owner hours are capped only when the `wellbeing` seam exists (present in the default scenario); otherwise the tool discloses an advisory gate.

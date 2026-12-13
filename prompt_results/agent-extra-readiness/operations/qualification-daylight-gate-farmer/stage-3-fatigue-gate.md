@@ -1,24 +1,20 @@
 # Stage 3 - Fatigue gate
 
-Does an over-fatigued operator fail the binding gate rather than bind anyway?
+## Enforced where
 
-## Evidence matrix
+- Hired hands: `workerAvailable` refuses `fatigue >= 90` (`engine/labor.ts:473`), and `operatorQualifiedForOperation` calls it (`index.ts:320`). An already-bound hand crossing the cutoff pauses with zero progress (`index.ts:855-870`).
+- Owner: `operatorQualifiedForOperation` refuses `wellbeing.fatigue >= 90` (`index.ts:295`); dispatch pauses an exhausted bound owner (`index.ts:847-863`).
+- Activation tool: refuses owner fatigue >= 90 or wellbeing score < 30 (`registry-work-order-activation.ts:264-277`) and hired-hand fatigue >= 90, injury or illness (`:318-345`).
+- Repair auto-resume: `operatorCanResumeRepair` requires employed, uninjured, not ill and fatigue < 90 (`engine/machinery-system.ts:1055-1065`).
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | Internal predicate plus dispatch re-check. |
-| Registration/availability | `workerAvailable`, `workerWithinDailyShiftCap` and owner fatigue cap. |
-| Handler | Owner >=90 fatigue refused (`src/farmbench/engine/scheduler/index.ts:285-287`); hired hand `workerAvailable` excludes injury/illness/time-off and shift/fatigue bounds (`src/farmbench/engine/labor.ts:451-459`); daily shift cap (`src/farmbench/engine/scheduler/index.ts:316-320`). |
-| Engine mutation | An active order whose bound operator becomes exhausted/injured/ill is paused with `operator_exhausted` (`src/farmbench/engine/scheduler/index.ts:788-824`). |
-| Scheduler/Night caller | Dispatch, resume and the active-order loop. |
-| Persisted state/invariants | Pause stamps persist; operator binding released per pause kind. |
-| Observation/alert | `WORK_ORDER_PAUSED` effect and carry-over row. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/engine/labor.ts#workerAvailable`; `src/farmbench/engine/scheduler/index.ts` operator-exhaustion branch. |
-| Evidence class | source-verified. |
+## Does an over-fatigued operator fail rather than bind?
 
-## Trace
+Yes on every binding path traced. The scheduler filters candidates before binding and pauses existing bindings; the tool refuses before reserving; the repair path checks before resuming.
 
-Fatigue is enforced both when binding a new operator and when re-checking an already-bound one. A hand who crosses the exhaustion cutoff mid-order pauses with zero progress instead of settling the whole order at nameplate rate. Night recovery is handled in the labour Night pass (`NIGHT_FATIGUE_RECOVERY_POINTS`).
+## What works
 
-This stage is functional.
+Fatigue is a hard gate, not a warning, and it is applied to both new and existing bindings.
+
+## What is missing
+
+- The cutoff is a cliff at 90 with no graded check - consistent with docs, but note the owner's activation gate is stricter (wellbeing score) than the dispatch gate (F2).

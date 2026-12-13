@@ -1,50 +1,32 @@
-# Verification — identity-preserved / malting-barley contract grower
+# Verification
 
-## Fixed setup
+## Scope and header
 
-- seed: 42
-- rulesetId: current ruleset
-- opening scenario: "standard diversified farm"
-- horizon: 365 days
-- runtime: **not re-probed**
+- Prompt: `prompts/scenario-prompts/25-identity-preserved-contract-grain-farmer.md`
+- Ruleset: `realism_v1`; opening: canonical standard; horizon: 365 days; seed: fixed seed 1 designated, no run executed.
+- Runtime: **not re-probed** - source-only audit; no test suite, check chain, app run or model provider used.
 
-## What was verified (source-verified)
+## Evidence classes
 
-- Specialty tools registered: `sign_specialty_contract`, `file_specialty_document`, `sample_lot`, `record_isolation`, `settle_specialty_contract` (`markets-specialty.ts`; `registry.ts:327,331`).
-- Identity gates are state-derived and AND-combined (`specialtyIdentityGates:1200-1266`); cleanout 0/0 is `no_evidence` (`cleanoutEvidenceStatus:270-290`).
-- Settlement is lot-bound and prices from engine state; caller price marks are documented as ignored (`markets-specialty.ts:816,894-899`).
-- Refuge aliases are accepted at order time and persisted seed identity outranks attestation (`inputs.ts:291-332`; `input-market.ts:1269-1285`).
-- `namedDeadlines` now surfaces specialty delivery deadlines (`observe-alerts.ts:554-571`); `specialtyContractDeadlines` has no caller.
+| Class | Use |
+| --- | --- |
+| `source-verified` | Every matrix row, from current `src/farmbench` and `lat.md`. |
+| `committed-artifact` | Prior F25-01 used as a lead; re-derived from source. |
+| `runtime-probed` | None. |
+| `historical` | None used for current status. |
 
-## What was not verified
+## What was read
 
-- Full handler internals for signing, filing, sampling and settlement (traced only at the gate/price level).
-- Delivery-window miss settlement at Night.
-- Actual 365-day profitability or that every identity programme can be completed in one season.
-- Whether all sale outlets enforce identical identity gates (spot/elevator/direct parity was read from docs, not exercised).
+- `lat.md/` non-test sections relevant to specialty grain: `compliance-trade`, `crop-operations`, `crops`, `marketing-channels`, `events-markets`, `machinery-labor`, `scheduler`, `tool-catalog`, `tool-plumbing`, `tool-domains`; plus `README.md` and `CHANGELOG.md`.
+- Source: `tools/registry/markets-specialty.ts` (sign, documents, sample, isolation, terms, settle), `tools/registry/markets.ts`, `tools/registry/inputs.ts`, `tools/registry/field-work.ts`, `tools/registry/sprayer-hygiene.ts`, `tools/registry/observability.ts`, `tools/registry/profit-levers.ts`, `tools/registry-work-order-planting.ts`, `tools/registry-work-order-activation.ts`, `tools/registry-work-orders.ts`, `tools/work-order-label-checks.ts`, `tools/registry/market-sale-redirect.ts`, `engine/specialty-contracts.ts`, `engine/input-market.ts`, `engine/crop-quality.ts`, `engine/crop-nutrients.ts`, `engine/crop-completion.ts`, `engine/crop-operations.ts`, `engine/marketing-contracts.ts`, `engine/market-sale-paths.ts`, `engine/markets.ts`, `engine/lender.ts`, `engine/market-system.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `catalog/data/products/seed.json`.
 
-## rg / grep queries used
+## Verdict basis
 
-- `export function (specialtyIdentityGates|identityPreservedSettlementCents|maltingBarleySettlementCents|cleanoutEvidenceStatus|stewardshipAudit|cleanoutComplete|ipPremiumCents|failedLotPriceCents|refugeOrderGate|...)`
-- `sign_specialty_contract|file_specialty_document|settle_specialty_contract|record_isolation|sample_lot|specialtyContractDeadlines|namedDeadlines`
-- `get_malting_n_guidance|relicense_seed|post_custom_offer|refugeAcres|refugeTotalAcres`
+- **Technical: Partially functional.** All seven stages have registered entries, live handlers and engine/Night consumers; no open defect was established; no stage is runtime-proven.
+- **Economic: Not verifiable.** No fixed-seed 365-day run was executed.
 
-## Evidence summary
+## Limitations
 
-- source-verified: 2 Low findings.
-- committed-artifact: none used.
-- runtime-probed: none.
-- historical: prior F25-01 used as a lead; the visibility defect no longer reproduces.
-
-## Enhancement pass
-
-Re-verified both findings and the specialty delivery path against current source; runtime was **not re-probed**.
-
-- **Confirmed:** F25-01 (`observe-alerts.ts:553-571` now scans signed specialty contracts; `markets-specialty.ts:102-126` helper still uncalled) and F25-02 (four `lat.md/` files still absent).
-- **Invalidated:** none.
-- **New:** NEW-01 - signing schedules `SPEC-DELIVERY-<contractId>` (`markets-specialty.ts:518-536`) but settlement cleans only `SPEC-DELIV-` ids (`:1842-1852`), so the item leaks; it is inert for misses because it has no quantity (`market-system.ts:893-897`).
-- **Could not re-verify:** full handler internals, delivery-window miss settlement at Night, 365-day profitability, and outlet parity (runtime not re-probed).
-
-Queries/reads used: `grep specialtyContractDelivery|SPEC-DELIVERY` across `src/farmbench`; `grep settledLotIds|scheduled` in `markets-specialty.ts`; `grep applyDeliveryWindowMisses` in `market-system.ts`; direct reads of `observe-alerts.ts:520-600`, `markets-specialty.ts:85-130,372-620,1820-1899`.
-
-Evidence-class summary: source-verified for both confirmed findings and NEW-01; committed-artifact none; runtime-probed none; historical unchanged.
+- Static reading proves wiring and the absence of the prior defect, not runtime success.
+- No hashes, NAV or profit figures are reported because none were produced.
+- The source-only pass cannot certify that every malting/feed fallback path is reachable in a given season.

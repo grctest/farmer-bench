@@ -1,41 +1,49 @@
-# Corn header (8-row) - individual-entity readiness audit
+# Corn header (8-row) (`corn_header_8row`) - individual-entity readiness audit
 
-- **Entity:** `corn_header_8row` - "Corn header (8-row)", header T1 `harvest` combine header.
-- **Prompt:** `prompts/plan-prompt/equipment-32-corn-header-8row.md`
-- **Evidence base:** direct reads of the current tree (catalog JSON, engine, tool registries), lat.md design intent, and the prompt's post-remediation notes.
-- **Evidence classes:** source-verified / committed-artifact / runtime-probed / historical. Nothing below is runtime-probed.
+Prompt: `prompts/plan-prompt/equipment-32-corn-header-8row.md`
+Evidence base: **source-only** (no runtime probe, no test suite, no live model provider).
+Recorded context: seed `ch8-audit-2026`, ruleset `standard`, standard opening scenario, 365-day horizon. No run executed.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional** (technical support), **Not verifiable -> Not verifiable** (economic viability). Both verdicts are unchanged by the enhancement pass.
+**Partially functional.**
 
-The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/service/breakdown, repair, resale/auction/NAV and invariant paths are wired end to end for `corn_header_8row`. The gaps are documented below: they are mostly partial mechanics and prompt drift rather than a broken core loop. A seeded 365-day run was not performed, so profitability and repeatability remain Not verifiable.
+The catalog row, distinct three-price basis, combine-only mount, four-crop scope (`corn`, `corn_early`, `sorghum`, `sunflower`), 6.1 m / 8 kph capacity, one-hour header switch, combine-loss settlement, header breakage curve, repair downtime, storm/lay-up/cold exposure, the real 18% soybean mismatch loss, condition-driven sale/auction and NAV scoring are wired for `corn_header_8row`. The material gaps are the catalog-only header binding (a header can be used without an owned, delivered fleet record), the fixed combine-setting windows with no corn-header-specific settings, weather-day-derived rather than persisted lodging loss, and the opening-fleet NAV anchor exceeding the sale quote.
 
-**Enhancement pass:** 6 findings re-checked - 5 confirmed, 1 corrected (CH-04's citation `machinery-repair.ts:558 -> 588`), 0 invalidated, 0 new. CH-06 (cold-exposure cap) is confirmed but was omitted from the top-5 list below. Catalog values and the shared cold-wear/cold-exposure paths were re-derived from current source; runtime not re-probed.
+Technical support: **partial**. Economic viability: **not established** (no fixed-seed 365-day run).
 
 ## Stage matrix
 
-| Stage | Verdict | One-line basis |
-|---|---|---|
-| 01 Identity, catalog and acquisition | Fully functional | The three price figures are labelled distinctly in the catalog schema (`purchase_price_cents`, `used_price_cents`, `lease_cents_per_month`), not three aliases. |
-| 02 Capability and compatibility | Fully functional | The scope is exact: [corn, corn_early, sorghum, sunflower]. `corn_early` is an alias for crop logic only and does not widen cover to small grains. |
-| 03 Best and worst conditions | Partially functional | Lodging and wet-field signals are observable before commit. |
-| 04 Settings and calibration | Partially functional | The windows are fixed constants rather than persisted configuration, so a new machine model cannot publish its own band without a code change (Medium, still open). |
-| 05 Operation and capacity | Fully functional | The 6.1 m width and 8 kph rating set the harvest ceiling; the combine tank and operator hours are the binding constraints. |
-| 06 Wear, service and breakdown | Fully functional | Headers roll their own cutterbar/strike curve instead of the power-unit hazard, so header-only neglect breaks the header behind a serviced combine. |
-| 07 Repair and parts | Fully functional | The prompt names `repairStructureToolEntries` as the header repair path, but that filtered list is structure-only; the header is repaired by `repair_machine` from the same `repairToolEntries` array, so the capability exists under a different symbol (Low prompt drift). |
-| 08 Winter, cold and storm exposure | Partially functional | A stored header is protected from freeze by lay-up and from flood by floodSafe, but a storm damages only structures and infrastructure assets, so a shedded header takes no storm damage (Medium). |
-| 09 Interaction with crops and storage | Fully functional | The soybean mismatch is not a mere warning: the order is refused by default, and if acknowledged the 18% field loss is applied to the lot quantity through `headerMismatchOutcome`. |
-| 10 Resale, auction and NAV | Fully functional | A worn or grounded header fetches less than a maintained one; the leased flag refuses a sale. |
-| 11 Failure modes and recovery | Fully functional | Each guard returns before mutation and names the next enabling tool. |
-| 12 Profit, invariants and repeatability | Not verifiable | Technical support is assessed from source; economic viability is Not verifiable without a seeded run. |
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 1 | Identity, catalog and acquisition | Fully functional | GH-04 |
+| 2 | Capability and compatibility | Partially functional | GH-09 |
+| 3 | Best and worst conditions | Partially functional | GH-03 |
+| 4 | Settings and calibration | Partially functional | GH-01 |
+| 5 | Operation and capacity | Fully functional | - |
+| 6 | Wear, service and breakdown | Fully functional | GH-06, GH-07 |
+| 7 | Repair and parts | Fully functional | GH-05 |
+| 8 | Winter, cold and storm exposure | Fully functional | - |
+| 9 | Crops, livestock and storage interaction | Fully functional | GH-08 |
+| 10 | Resale, auction and NAV | Fully functional | GH-04 |
+| 11 | Failure modes and recovery | Fully functional | - |
+| 12 | Profit, invariants and repeatability | Not verifiable | - |
 
-## Top findings
+Findings: **0 Critical, 1 High, 3 Medium, 4 Low** - see [findings-and-fixes.md](findings-and-fixes.md).
 
-1. CH-01 Medium - Combine setting windows are a module constant, not persisted configuration (src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS (1615))
-2. CH-02 Medium - Header loss input is settings/order-derived, not a persisted stand condition (src/farmbench/engine/machinery-system.ts#applyCombineLoss (1449))
-3. CH-03 Medium - Storm damage does not reach stored machine implements (src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage (1233))
-4. CH-04 Low - Prompt cites `repairStructureToolEntries` for header repair, but it is structure-only (src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (588))
-5. CH-05 Low - Cold-season wear multiplier is 4, not the documented 2 (src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER (line 181))
+## Stage documents
 
-See `findings-and-fixes.md` and `verification.md`.
+1. [stage-01-identity-catalog-acquisition.md](stage-01-identity-catalog-acquisition.md)
+2. [stage-02-capability-compatibility.md](stage-02-capability-compatibility.md)
+3. [stage-03-best-worst-conditions.md](stage-03-best-worst-conditions.md)
+4. [stage-04-settings-calibration.md](stage-04-settings-calibration.md)
+5. [stage-05-operation-capacity.md](stage-05-operation-capacity.md)
+6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
+7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
+8. [stage-08-winter-cold-storm-exposure.md](stage-08-winter-cold-storm-exposure.md)
+9. [stage-09-crop-storage-interaction.md](stage-09-crop-storage-interaction.md)
+10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
+11. [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
+12. [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
+
+Verification and evidence basis: [verification.md](verification.md).

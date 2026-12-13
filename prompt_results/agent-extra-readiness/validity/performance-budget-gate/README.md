@@ -1,49 +1,29 @@
-# Performance-budget-gate audit
+# Performance-budget-gate farmer - audit index
 
-Narrow systems lens: do performance budgets compare against a committed
-baseline and gate, rather than emit advisory profiles?
-
-- Entity: FarmBench validity performance/calibration.
-- Prompt: `prompts/extra-prompts/validity/14-performance-budget-gate-farmer.md`
-- Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-  farm", horizon 365 days. Runtime **not re-probed**.
+Lens: performance budgets compare against a committed baseline and gate rather than emit advisory profiles.
 
 ## Overall verdict
 
-**Partially functional.** The committed-baseline comparison is live in the
-release path: `runCollection` computes `comparePerformanceProfile` and folds
-`performanceParity.pass` into `publishable` (`scripts/validity-gates.ts:661,667-668`),
-and the calibration acceptance gate is a release command whose failure exits
-nonzero (`scripts/calibration-report.ts:1310,1351-1359,1443-1446`). The
-per-budget suite (`PERFORMANCE_BUDGETS` / `checkBudget`) is **not** on the
-release path — it runs only under `--self-check`, which is not a
-`RELEASE_COMMANDS` entry (`scripts/release.ts:118-190`).
+**Conditional pass.** The committed p95 baseline comparison does gate the release wrapper: `comparePerformanceProfile` is called in `--collect` and its verdict is folded into `publishable` (`scripts/validity-gates.ts:661-667`), which `runReleaseWorkflow` requires to be true (`scripts/release.ts:308-312`). But the named `PERFORMANCE_BUDGETS` checks only run under `--self-check`, which is not in `RELEASE_COMMANDS`, so a tick/observation/dispatch budget breach cannot block a release; and the standalone `--profile` command exits 0 on a p95 breach because its `pass` omits the comparison verdict.
 
-Technical result: baseline p95 gate is wired; per-label budget checks are
-advisory; calibration gate is wired but currently always blocks because of
-unobserved analyst bands.
+## Technical result
 
-Economic result: not applicable (release-integrity lens).
+- 1 High, 3 Medium, 1 Low, 1 Info findings (see `findings-and-fixes.md`).
+- Runtime: **not re-probed**. Source-only audit; no performance suite or profile was executed.
 
-## Stage documents
+## Economic result
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) | Fully functional |
-| 2 Measure | [stage-02-measure.md](stage-02-measure.md) | Partially functional |
-| 3 Per-sample check | [stage-03-per-sample-check.md](stage-03-per-sample-check.md) | Partially functional |
-| 4 Baseline compare | [stage-04-baseline-compare.md](stage-04-baseline-compare.md) | Fully functional |
-| 5 Breach probe | [stage-05-breach-probe.md](stage-05-breach-probe.md) | Fully functional |
-| 6 Calibration gate | [stage-06-calibration-gate.md](stage-06-calibration-gate.md) | Partially functional |
-| 7 Release wiring | [stage-07-release-wiring.md](stage-07-release-wiring.md) | Partially functional |
-| 8 Evidence and settlement | [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md) | Partially functional |
+Not applicable: this lens is release gating. For the farmer, the practical effect is that a slow season loop is not a release blocker unless it trips the p95 profile; the per-tick budgets are informational.
 
-## Enhancement pass
+## Documents
 
-Re-verified against current source (no runtime re-probe). Counts: 3 confirmed,
-0 corrected, 0 invalidated, 2 new. Verdict: `Partially functional ->
-Partially functional` (unchanged). New: `--profile` exits 0 on a p95 breach
-(NEW-01, Medium) and the strict profile gate has no caller (NEW-02, Low).
+- `stage-1-orientation.md` ... `stage-8-evidence-settlement.md`.
+- `findings-and-fixes.md`.
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
+## Design docs cited
+
+`lat.md/validity.md#Calibration and performance`; `lat.md/validity.md#Performance profile evidence`; `lat.md/validity.md#Publication gates`; root `README.md`.
+
+## Source anchors
+
+`src/farmbench/validity/performance.ts`, `src/farmbench/validity/calibration.ts`, `scripts/validity-gates.ts`, `scripts/release.ts`, `scripts/calibration-report.ts`.

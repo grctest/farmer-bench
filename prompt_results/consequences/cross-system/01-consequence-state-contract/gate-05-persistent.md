@@ -1,30 +1,23 @@
-# Gate 5 — Persistent
+# Gate 05 — Persistent
 
-**Verdict: Partially functional (source-verified).**
-
-Cause, severity and stamps survive ticks/phases/years, but exactly-once stamps rest on
-a bounded log that can be overrun within a single day.
+Cause, severity, clocks, stamps and history survive their documented ticks, phases and crop years.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `husbandry_task`, `manage_storage` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | `care.ts#recordCareTask` (appends to `recentTasks`), `drying.ts#dryGrainLot` |
-| Scheduler / Night caller | `tick.ts#runTick` |
-| Persisted state | `HerdCareState.recentTasks`, `InventoryLotState.heatDamageApplied`, `FieldState.serviceCreditPostedYearIndex` |
-| Observation / alert | `namedDeadlines` |
-| Recovery action | paid chore |
-| Buyer / disposal gate | `livestockSaleGate` |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Exact source symbol | `src/farmbench/engine/care.ts#MAX_CARE_TASK_RECORDS` |
-| Evidence class | source-verified |
 
-## Notes
-- `MAX_CARE_TASK_RECORDS = 20` (`care.ts:169`) and `recentTasks` is sliced to the last 20
-  (`care.ts:579`). `careTaskClaimedThisTick`/`careTaskClaimedThisDay` scan only that window
-  (`care.ts:480-511`). With up to 16 task kinds across phases, a duplicate can fall outside the
-  window and evade the guard. See `findings-and-fixes.md` F2.
-- Absolute day/year stamps (`lastFedYearIndex`, `heatDamageApplied`, `serviceCreditPostedYearIndex`)
-  are ordinals and do survive rollover.
+- **Public tool/action and schema**: `drain`/`end_phase`, `next_season`-style rollover, lot split, herd replacement/transfer.
+- **Registration / availability**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]], [[src/farmbench/engine/facade.ts#endPhase]].
+- **Handler / engine mutation**: phase/year boundary in [[src/farmbench/engine/tick.ts#runTick]] and [[src/farmbench/engine/facade.ts#endPhase]].
+- **Scheduler/Night caller**: clock slot.
+- **Persisted state with absolute ordinals/stamps**: `NoticeState.yearIndex` ([[src/farmbench/engine/state/record-state.ts#NoticeState]]), `FieldState.serviceCreditPostedYearIndex`, `InventoryLotState.heatDamageApplied`, `HealthEpisodeState.startedYearIndex`, `InventoryLotState.lotHoldUntilTick`, `HerdState.antibioticScreenPositive`.
+- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]] uses `daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day)` so a prior-year deadline cannot read as current; stale-notice handling uses `notice.yearIndex` (`observe-alerts.ts:3763`).
+- **Recovery action**: n/a (persistence).
+- **Buyer/disposal gate**: lot grade/hold read after rollover by [[src/farmbench/engine/drying.ts#effectiveGradeForLot]] and [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]] at the year boundary; ledger period close in [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
+- **Exact source symbols**: [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]], [[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+All audited consequence fields are absolute ordinals or boolean/idempotency stamps, so none is keyed to "yesterday" or to a phase-local index. The snapshot digest check ([[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]]) rejects a persisted row whose bytes were reclassified. `serviceCreditPostedYearIndex` guards the one-time cover-mix credit against duplicate termination across phases (`crop-operations.ts:1552`). No silent-reset field was found in the audited seams. The 730-day carry-over row is source-reasoned, not replayed.
+
+**Result: PASS.**

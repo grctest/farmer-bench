@@ -1,36 +1,36 @@
 # corn_rootworm entity audit
 
-Entity: `corn_rootworm` (insect, hosts corn / corn_early, 10/30 °C, 550 degree-days,
-2,600¢/acre control, 0.75 efficacy, 0.25 max loss).
+Entity: `corn_rootworm` (`src/farmbench/engine/pests.ts:349-362`) - insect, hosts corn/corn_early, 10/30 °C, 550 degree-days, no leaf-wetness requirement, action 0.2, 2,600 c/acre control, 0.75 efficacy, 0.25 max loss, susceptible stages emergence/vegetative.
 
-Evidence setup for every claim: seed `42`, current ruleset, opening scenario
-"standard diversified farm", horizon 365 days. Runtime behaviour **not re-probed**
-(no dispatcher probe authorized). Source-only audit.
+## Fixed evidence setup
 
-## Overall verdict: Partially functional
+- Seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm" (corn block), horizon 365 days.
+- Evidence classes: source-verified, committed-artifact, historical, runtime-probed (none).
+- Runtime behaviour **not re-probed**: no dispatcher probe was authorized, no app or model provider was run, no test suite was executed. See `verification.md`.
 
-- **Technical support: partially functional.** The profile, the live seeded
-  pressure path, beneficial suppression, same-mode resistance, the spray
-  threshold/resistance gate and the threshold alert are source-verified live.
-  The degree-day pressure band is advisory-only and the harvest settlement path
-  mis-attributes pressure (see findings).
-- **Economic result: not established.** Economic viability is not runtime-probed.
-  Source-derived arithmetic shows the profile loss is applied during the season
-  via the stand quality floor (`pestQualityFloor`), but the harvest-time
-  profile settlement prices the insect loss against an unrelated disease
-  pressure. One seed cannot establish entity profitability.
+## Overall verdict
+
+**Partially functional.**
+
+- **Technical support: Partially functional.** The profile, seeded live pressure (`advancePestPressure` through `pestPressureComponents`), the quality floor, beneficial suppression, same-mode resistance, the threshold alert and the spray label gates are source-verified live. Defects: the harvest settlement prices the rootworm profile against *disease* pressure (Medium); advisory degree-day helpers are correctly advisory but the alert collapses guilds (Low); the profile treatment cost is advisory rather than the ledger charge (Low).
+- **Economic result: Not established.** No fixed-seed season was run. Source arithmetic shows the 0.25 max-loss floor, not the degree-day band, dominates the rootworm quality effect; a spray at 2,600 c/acre must be paid from catalog product and application, not from the profile constant.
 
 ## Documents
 
-- [stage-01-03-identity-pressure-advisory.md](stage-01-03-identity-pressure-advisory.md) — stages 1–3
-- [stage-04-06-settlement-treatment-loss.md](stage-04-06-settlement-treatment-loss.md) — stages 4–6
-- [stage-07-08-resistance-beneficials.md](stage-07-08-resistance-beneficials.md) — stages 7–8
-- [stage-09-11-observation-recovery-repeatability.md](stage-09-11-observation-recovery-repeatability.md) — stages 9–11
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-pressure-infection.md](stage-02-pressure-infection.md)
+- [stage-03-advisory-only-trap.md](stage-03-advisory-only-trap.md)
+- [stage-04-live-settlement.md](stage-04-live-settlement.md)
+- [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md)
+- [stage-06-crop-loss-quality.md](stage-06-crop-loss-quality.md)
+- [stage-07-resistance.md](stage-07-resistance.md)
+- [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md)
+- [stage-09-observation-alerts.md](stage-09-observation-alerts.md)
+- [stage-10-failure-recovery.md](stage-10-failure-recovery.md)
+- [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
-## Enhancement pass
+## Finding counts
 
-Verdict: **Partially functional** (unchanged; no stage verdict changed). All 5 original findings
-re-verified against current source: 5 confirmed, 0 corrected, 0 invalidated, 0 new. Counts: 5/0/0/0.
-Runtime not re-probed; all dispositions are source-verified.
+Critical 0 | High 0 | Medium 1 | Low 4

@@ -1,52 +1,39 @@
-# Stage 07 - Growth and monitoring (potato)
+# Stage 7 - Growth and monitoring
 
-**Stage question:** Do the stand and stage really advance, is daily quality stage-gated, and does `get_field_status` publish population, stage, predicted bulking, water/N stress, blight pressure, the cure forecast and the next enabling tool so the agent can make a potato decision?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_field_status`, `get_observation`. |
-| Reachable | Pass | source-verified | Phase `'*'`. |
-| Executed | Pass | source-verified | Agronomy pass advances stand. |
-| Effective | Pass | source-verified | Stage gates quality and pest weights. |
-| Observable & recoverable | Partial | source-verified | Blight/cure/forecast visible; cure not a clock (PT-02). |
-| Settled & durable | Pass | source-verified | Stand and daily quality persist. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+Stages run planted -> emergence -> vegetative/tuber initiation -> tuber bulking -> mature/vine kill. Stand
+creation, GDD advance, stage ladder, climate advance, effective GDD and photoperiod must work;
+`dailyQualityProduct` must be stage-gated; `get_field_status` must publish population, stage, predicted
+bulking, water/nitrogen stress, blight pressure and the next enabling tool. A missing blight or stand
+observation is a real finding because the agent cannot decide without it.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Stand creation | `src/farmbench/engine/phenology.ts#createCropStand` | source-verified | confirmed |
-| GDD advance | `phenology.ts#gddForDay`, `#stageForGdd`, `#advanceStandDayWithClimate`, `#effectiveGddForDay` | source-verified | confirmed |
-| Photoperiod gate | `phenology.ts#photoperiodFactor` | source-verified | confirmed |
-| Stage-gated daily quality | `phenology.ts#dailyQualityProduct` reading stage bands (`phenology.ts:804` potato) | source-verified | confirmed |
-| Stage bands potato | `phenology.ts:804` `[0.18,0.17,0.15,0.26,0.12,0.12]` | source-verified | confirmed |
-| Field status exposes stage/blight/cure forecast | `observability.ts` `get_field_status`; `observe-views.ts:2103` `potatoFieldCureForecast` | source-verified | confirmed |
-| Water/N stress diagnostic published | `agronomy.ts#waterStressKyDiagnostics` in `observe-alerts.ts` and `observability.ts` (post-remediation note) | source-verified | confirmed |
-| Predicted flowering | `phenology.ts#predictedFloweringDayFor` (advisory) | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Stand creation and GDD advance | `src/farmbench/engine/phenology.ts#createCropStand`, `#gddForDay`, `#stageForGdd`, `#stageForStandGdd`, `#advanceStandDayWithClimate`, `#effectiveGddForDay` | source-verified |
+| Per-tick advance | `src/farmbench/engine/agronomy.ts#createAgronomySystem` -> `advanceCropStandTick`, `quarterlyCropGdd` | source-verified |
+| Photoperiod | `agronomy.ts#photoperiodResponseClassForStand` -> `day_neutral` for potato (no vernalization); `phenology.ts#photoperiodFactor` not applied | source-verified |
+| Stage-gated quality | `phenology.ts#dailyQualityProduct` from `advanceCropStandTick`; potato stage alias in `get_crop_guide` |
+| Blight pressure read | `src/farmbench/tools/registry/observability.ts#getFieldStatus` (`blightPressure`, `blightProtectantWindow`), `src/farmbench/engine/observe-views.ts#potatoFieldCureForecast` (`cureForecast`) | source-verified |
+| Water stress readout | `agronomy.ts#waterStressKyDiagnostics` (exported, consumed by observation/view/tool), `src/farmbench/engine/observe-alerts.ts` | source-verified |
+| Population/stage/protein | `getFieldStatus` fields | source-verified |
 
 ## End-to-end trace
 
-1. **Tool** - `get_field_status`.
-2. **Schema** - field id.
-3. **Handler** - observe-views projection.
-4. **Engine mutation** - none (read); underlying stand advanced in the tick.
-5. **Scheduler/Night** - agronomy system advances stand each tick.
-6. **Observation** - population, stage, GDD, blight, cure forecast, next enabling tool.
-7. **Ledger/NAV** - growing crop value via `crop-valuation.ts#growingCropValueCents`.
-8. **Invariants** - quality clamped in `[0,1]`.
+- **Public tool/action:** `get_field_status`, `get_observation`, `get_crop_guide`.
+- **Schema/registration/availability:** `observabilityToolEntries`, `observeToolEntries`; phase `*`.
+- **Handler:** `getFieldStatus`, `buildObservation`.
+- **Engine mutation:** stand GDD/stage/quality.
+- **Scheduler/Night caller:** agronomy per phase; quality day closes at Night.
+- **Persisted state/invariants:** `CropStand`; `assertStateInvariants`.
+- **Observation/alert:** stage, blight pressure/window, cure forecast, water stress, next tool.
+- **Ledger/NAV settlement:** growing-crop value.
 
-## Source-verified specifics
+## Discrepancies
 
-- Daily quality is a geometric product of stress channels (`crops.md#Crop development`), so one failed channel drags the stand rather than being averaged away.
-- Potato stage aliases are published (`observability.ts:1987-1988`): tuber initiation/bulking maps to vegetative/grain_fill and vine kill to mature, while the canonical machine stage ids are unchanged.
-- `predictedFloweringDayFor` is explicitly advisory and uses an assumed daily rate, not an updated forecast.
-
-## Gaps
-
-- **PT-02 (Medium):** the cure/storability outcome is computed only at harvest and at the forecast read; there is no growing-season cure clock. See stage 11.
-- No observation tool was found that publishes specific gravity or a live sucrose/sugar trajectory for sugar beet; for potato the cure forecast covers grade risk (see stage 08).
+None at this stage. Potato's stages are aliased in the guide while settlement stages stay canonical.

@@ -1,38 +1,38 @@
-# Stage 12 — Failure modes and recovery
+# Stage 12: Failure modes and recovery
 
-**Question:** Are the guards (non-trafficable soil, missing/unqualified tractor/operator, dry tank, grounded, overdue service, cold start, clean field, rejected quote/sale) specific, non-destructive and do invariants hold?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Verdict: **Functional**.
 
 ## Evidence matrix
 
-| Failure | Code / location | Non-destructive? |
-|---------|-----------------|------------------|
-| Non-trafficable soil | paused `paused_weather` `scheduler/index.ts:613` | Yes |
-| Missing/unqualified tractor/operator | `NO_CAPABLE_EQUIPMENT`/`IMPLEMENT_INCOMPATIBLE`/`NO_OPERATOR` | Yes |
-| Dry tank | `fuelBurnAgainstReserve` pause `machinery.ts:1399` | Yes |
-| Grounded | `MACHINE_OUT_OF_SERVICE` `registry-work-order-activation.ts:1340` | Yes |
-| Laid up | `MACHINE_LAID_UP` `:1354` | Yes |
-| Cold start | `coldStartRiskPct` | Yes |
-| Clean field | `WEED_PRESSURE_BELOW_THRESHOLD` `:911` | Yes |
-| Oversized weeds | `WEED_TOO_LARGE_FOR_MECHANICAL` `:926` | Yes |
-| Non-row crop | `HOE_NON_ROW_CROP` `:863` | Yes |
-| Rejected quote/sale | early returns | Yes |
+| Forced guard | Rejection / consequence | Specific? | Non-destructive? | Next enabling tool | Source |
+|---|---|---|---|---|---|
+| Non-trafficable soil | `TRAFFICABILITY` at booking; `FROZEN_GROUND` pause; wear ×2.5/×1.6 | yes | yes | `manage_work_windows` / `install_tile` | `registry-work-orders.ts:655-669`; `machinery-system.ts:282-322` |
+| Missing/underpowered tractor | `IMPLEMENT_INCOMPATIBLE` | yes | yes | `configure_machine` | `machine-capability.ts:556-585`, `:785-805` |
+| Unqualified operator | `OPERATOR_EXHAUSTED` / specialty refusal | yes | yes | `manage_workforce` | `scheduler/index.ts#operatorQualifiedForOperation` |
+| Dry tank | `FUEL_EMPTY`, `FUEL_RESERVE_INSUFFICIENT`, pause `machine refuel — tank dry` | yes | yes | `refuel` | `machine-capability.ts:290-305`; `registry-work-order-activation.ts:978-1020` |
+| Grounded | `MACHINE_OUT_OF_SERVICE` + pause | yes | yes | `repair_machine` | `machine-capability.ts:187-198` |
+| Overdue service | `DUE_SERVICE` | yes | yes | `schedule_maintenance` | `machine-capability.ts:261-273` |
+| Cold start | `COLD_START_REFUSED` | yes | yes | `refuel` (winter diesel) | `machine-capability.ts:276-288` |
+| Clean field | `WEED_PRESSURE_BELOW_THRESHOLD` | yes | yes | `scout_field` | `registry-work-order-activation.ts:910-921` |
+| Large weeds | `WEED_TOO_LARGE_FOR_MECHANICAL` | yes | yes | `spray_field` | `registry-work-order-activation.ts:922-940`; `application-constraints.ts:936-946` |
+| Hoe on broadcast / closed canopy / tight rows | `HOE_NON_ROW_CROP`, `CANOPY_CLOSED`, `ROW_SPACING_MISMATCH` | yes | yes | `spray_field`, `configure_machine` | `registry-work-order-activation.ts:843-900` |
+| Rejected repair | `UNKNOWN_MACHINE`, `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH` | yes | yes | named tools | `machinery-repair.ts:90-350` |
+| Rejected sale | `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE` | yes | yes | `terminate_lease`, `release_lien`, cancel | `machinery.ts:1489-1530` |
 
-## Trace
+| Trace element | Evidence |
+|---|---|
+| Invariants | `assertStateInvariants` on post-invoke state (`src/farmbench/runner/dispatcher.ts`). |
+| Rollback | `invokeBatch` rolls back state and transcript on the first failure. |
+| Idempotency | Content-hash call keys; once-keyed ledger/repair helpers. |
+| Evidence class | source-verified. |
 
-Each refusal returns the guarded resource unchanged; dispatcher runs `assertStateInvariants`.
+## Assessment
 
-## Specifics and gaps
+Each guard returns a specific code with an enabling tool and leaves state
+unchanged. The wrong-tool completion is a deliberate consequence, not a hidden
+failure: it raises the seedbank and books stand damage and a notice. No path
+mints cash, duplicates the asset, half-applies a pass or strands a queued order.
 
-- No path observed that mints cash, duplicates the asset, or half-applies a pass. Not runtime-probed.
+## Gaps
+
+None.

@@ -1,78 +1,63 @@
-# Findings and fixes — diesel
+# Findings and fixes - diesel
 
-Fixed setup: seed 42, current ruleset, standard diversified farm, 365 days. Runtime not re-probed.
+Fixed setup for any future runtime evidence: seed **42**, `realism_v1`, standard diversified farm, 365 days. Runtime was **not re-probed**; all findings are source-verified.
 
-## DIE-01 — The `burn` fuel-lot outlet has no live caller
+## D-01 - Full-tank winter swap charges or consumes litres without adding any
+
 - **Severity: High**
 - **Evidence class: source-verified**
-- **Where:** `src/farmbench/engine/fuel-pricing.ts:138-145` (`FUEL_LOT_EXIT_OUTLETS` includes `burn`), `:166-189` (`fuelLotOutletGate`); callers only at `tools/registry/market-channels.ts:631` (sale), `engine/lender.ts:210` (collateral), `tools/registry/insurance.ts:89` (insurance); yard draw `tools/registry/machinery-logistics.ts:1321-1354` and machine refuel `:899-904,986-991` never call it.
-- **Why it matters:** A diesel lot stamped `fuelQualityStamp: 'contaminated'` (or a summer-grade lot used in a winter cold start) is still burned by the refuel path. The contamination/grade gate that protects sale, collateral and insurance is bypassed at the one outlet where the fuel is actually consumed. This is a helper with no live caller for its primary outlet.
-- **Exact fix:** In `consumeDiesel` and the machine-refuel branch, call `fuelLotOutletGate(lot, 'burn', input, { requireWinter: <cold machine> })` for each diesel lot before drawing it, and on refusal return the `FUEL_CONTAMINATED`/`FUEL_GRADE_MISMATCH` code plus the `refusedLotDisposal` enabling tool. Thread `requireWinter` from the machine's cold-start condition.
-- **Positive regression:** Clean winter-grade diesel refuels normally and posts one expense.
-- **Negative regression:** A contaminated diesel lot is refused with `FUEL_CONTAMINATED`, no litres enter the tank, and the lot is unchanged; summer diesel in a cold start is refused with `FUEL_GRADE_MISMATCH`.
-- **Re-verified:** `fuelLotOutletGate` still has exactly three callers (`market-channels.ts:631`, `lender.ts:210`, `insurance.ts:89`); `consumeDiesel` (`machinery-logistics.ts:1321-1354`) filters only on `productId === 'diesel'` and never reads `fuelQualityStamp`/`fuelGrade`; machine refuel uses `refuelTank` directly at `:899` and `:986` (source-verified).
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:940-950` (`winterSwap`, `fill`), `:982-998` (pump write), `:1064-1067`, `:1103-1108` (yard consume and write).
+- **Why it matters:** With `space <= 0`, `fill = min(litres, capacity)`, cash or yard litres leave at `fill`, and the tank is written as `refuelTank(0, tankBefore, capacity) = tankBefore`. The fuel is destroyed: inventory (or cash) falls while the tank stays exactly where it was. No notice records a discard.
+- **Exact fix:** Either refuse a winter request on a full tank with a named code (`TANK_FULL`, `enablingTool: refuel`) and require the agent to burn or drain first, or model the swap explicitly: remove the old litres from the tank, post them as drained fuel (inventory or a priced disposal), and add the new litres - never charge for litres that are not stored. Do not report `litres: fill` for a swap that stores none.
+- **Positive regression:** Refuel a full machine with `grade: winter`; assert either a clean `TANK_FULL` refusal or a tank that gains the purchased litres after the old load is accounted, with no unexplained litre loss between inventory and tank.
+- **Negative regression:** A half-full tank with `grade: winter` still fills to capacity and stamps `winterDiesel`.
 
-## DIE-02 — `refuelTank` silently clamps overflow in the default overload
-- **Severity: Low**
+## D-02 - Fractional shortfall throws inside delivery pricing
+
+- **Severity: High**
 - **Evidence class: source-verified**
-- **Where:** `src/farmbench/engine/machinery.ts:615-628`; callers `tools/registry/machinery-logistics.ts:899-904,986-991` (no `withResult`).
-- **Why it matters:** Only the `withResult: true` overload reports `TANK_OVERFILL`. The tool path relies on a pre-clamped `fill`, so it is correct today, but any future caller passing an unbounded amount is silently truncated instead of receiving the specific rejection the stage rubric asks for.
-- **Exact fix:** Make the tool callers pass `withResult: true` and surface `TANK_OVERFILL`, or remove the silent overload so callers must handle the result.
-- **Positive regression:** A bounded top-up returns `ok: true`.
-- **Negative regression:** An over-capacity request returns `TANK_OVERFILL` with the overflow litres and charges only for the accepted litres.
-- **Re-verified:** `refuelTank` still returns a bare number unless `withResult === true` (`machinery.ts:621-627`); both tool call sites still omit the flag (`machinery-logistics.ts:899,986`) (source-verified).
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:932-950` (`space`, `fill`), `:1034` (`shortfall`), `:1052` and `:1310` (`fuelDeliveryCostCents`); `src/farmbench/engine/fuel-pricing.ts:46-48` (integer guard throws a `RangeError`).
+- **Why it matters:** Tank levels are stored with two decimals (`src/farmbench/engine/machinery.ts:1575`, `machinery-logistics.ts:1107-1108`), so `space` and therefore `shortfall` can be fractional. `fuelDeliveryCostCents` requires a safe integer and throws; the dispatcher classifies an unexpected throw as `HARNESS_ERROR`, so an ordinary refuel that exceeds yard stock crashes instead of scheduling a delivery.
+- **Exact fix:** Round the delivery quantity once at the boundary - `const deliveryLitres = Math.ceil(shortfall)` - and use it for both `fuelDeliveryCostCents` and the scheduled `quantity`, or make `fuelDeliveryCostCents` accept finite non-negative litres and round the cents. Keep the tank write on the exact fractional value.
+- **Positive regression:** Set a tank to 100.5 L with capacity 200 L and an empty yard, then refuel 200 L; assert an `OK` result with a scheduled delivery and no thrown error.
+- **Negative regression:** The integer case still schedules the same litres and posts the same cents as before.
 
-## DIE-03 — `fuelDeliveryCostCents` silently floors a caller price
-- **Severity: Low**
-- **Evidence class: source-verified**
-- **Where:** `src/farmbench/engine/fuel-pricing.ts:52`.
-- **Why it matters:** A sub-floor `dieselCentsPerL` is raised to `DIESEL_PRICE_CENTS_PER_L` without notice. This neutralizes any price-underflow exploit, but a caller reasoning about a shocked low quote is silently charged the base.
-- **Exact fix:** Clamp in the caller (`dieselQuoteCentsPerL` already produces the authoritative value) and document/echo the floor, or return a `{ cents, floored }` result.
-- **Positive regression:** A quote at or above the base is used unchanged.
-- **Negative regression:** A sub-floor price is reported as floored rather than silently replaced.
-- **Re-verified:** `const baseCentsPerL = Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)` at `fuel-pricing.ts:52` (source-verified).
+## D-03 - Overfill is silently truncated instead of rejected
 
-## DIE-04 — Economics not attributable
 - **Severity: Medium**
-- **Evidence class: source-verified (needs-runtime for the economic claim)**
-- **Where:** `src/farmbench/catalog/data/products/fuel.json:16-20` (low confidence; the path is under `src/farmbench/`); no fixed-seed run.
-- **Why it matters:** Per-litre fuel cost is a provisional anchor; the delivered cost, bulk tier and shock multiplier cannot be shown economically meaningful without a run.
-- **Exact fix:** Calibrate the diesel price against a cited source and run a fixed-seed 365-day machinery season.
-- **Positive regression:** A calibrated season shows the bulk tier reduces delivered cost per litre.
-- **Negative regression:** A supply-shock seed raises the delivered cost and the run still completes without a harness fault.
-- **Re-verified:** the catalog row still carries `provenance.confidence: low` and a note that the winter-blend premium is unspecified (`fuel.json:16-20`); no committed fixed-seed fuel artifact was found (source-verified / needs-runtime).
+- **Evidence class: source-verified**
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:948-950`, `:986-993`, `:1103-1108`; helper `src/farmbench/engine/machinery.ts#refuelTank:668-681` and `TANK_OVERFILL_CODE:635`.
+- **Why it matters:** The helper can report `TANK_OVERFILL` through `withResult: true`, but the tool never asks for it. An agent requesting 500 L into a tank with 10 L of space gets `OK` and 10 L, with no indication that 490 L were dropped. That is the silent clamp the audit brief calls out.
+- **Exact fix:** Call `refuelTank(tankBefore, litres, capacity, true)` and, on `ok: false`, return the `TANK_OVERFILL` code with `litres` and `overflowL` (or explicitly return `PARTIAL_FILL` with both numbers). Keep `TANK_FULL` for zero space.
+- **Positive regression:** Refuel 500 L into 10 L of space; assert a specific overfill/partial code naming the accepted and rejected litres.
+- **Negative regression:** A request within space returns `OK` with the full requested litres.
 
-## New findings (enhancement pass)
+## D-04 - Burn is priced with the delivery fee and bulk tier
 
-## NEW-01 (High) — `refuel` trusts the caller's `grade` label and stamps `winterDiesel` without checking the drawn lot's grade
+- **Severity: Medium**
+- **Evidence class: source-verified**
+- **Where:** `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts:2042-2084`; `src/farmbench/engine/machinery.ts#deliveredFuelPriceCentsPerL:1439-1450`, `#fuelConsumptionPosting:1400-1436`.
+- **Why it matters:** `dieselQuoteCentsPerL` is computed first and then discarded in favour of `deliveredFuelPriceCentsPerL`, which adds `FUEL_DELIVERY_FEE_CENTS_PER_L` and applies `fuelBulkDiscountRate(burnLitres)`. Consumption is not a delivery, so a large burn is discounted 5% and a small one is charged a delivery fee it never incurred. The same formula can also fall below the published floor when a shock lowers the quote, because it lacks the `Math.max` that `fuelDeliveryCostCents` applies.
+- **Exact fix:** Price burn at `dieselCentsPerL` (the shared quote), optionally with a documented storage/handling adjustment, and reserve `deliveredFuelPriceCentsPerL` for actual deliveries. If a volume effect is wanted on burn, justify it as a separate named factor rather than reusing the delivery tier.
+- **Positive regression:** A 1,200 L burn is valued at the quote, not at quote x 0.95 plus a 15c/L fee.
+- **Negative regression:** A 100 L burn and a 1,200 L burn are valued at the same cents per litre.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:785-792` (caller `grade`), `:905`, `:934`, `:992-994` (`winterDiesel: grade === 'winter'`), `:1321-1354` (`consumeDiesel` ignores `fuelGrade`); delivered lots carry no grade (`engine/machinery-system.ts:1130-1141`).
-- **Why it matters:** `winterDiesel` is the sole input to `coldStartFailureRisk` (`machinery.ts:1494-1500`), so any caller can request `grade: 'winter'` against a summer or ungraded yard lot and eliminate the 0.25 cold-start upset for free. Yard deliveries never stamp `fuelGrade`, so no winter lot can exist in inventory; the label is pure caller trust. This is the same trust boundary DIE-01 exposes at the burn outlet, but it remains even if the lot gate is wired, because the lot grade is never persisted or compared.
-- **Exact fix:** Resolve the grade from the drawn lot(s) (`lot.fuelGrade`) and refuse `grade: 'winter'` when the yard stock is not winter grade (or charge the winter premium and stamp the delivered lot's grade in `scheduleFuelDelivery`). Set `winterDiesel` from the lot grade, not the argument.
-- **Positive regression:** Drawing a stamped winter lot sets `winterDiesel: true` and cold-start risk 0.
-- **Negative regression:** Requesting winter grade from a summer lot is refused with `FUEL_GRADE_MISMATCH`, leaves `winterDiesel` unchanged and posts no expense.
+## D-05 - Catalog quote adjustments are dead data
 
-## Enhancement pass summary
+- **Severity: Low**
+- **Evidence class: source-verified**
+- **Where:** `src/farmbench/catalog/data/products/fuel.json` (`quote_adjustments`: yard delivery 15c/L, pump 20c/L), schema at `src/farmbench/catalog/products.ts:87`; live constants `src/farmbench/engine/fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L` and `src/farmbench/engine/machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`.
+- **Why it matters:** A catalog number that no code reads is a false authority: an operator can edit it and see no change, and the two copies can drift silently.
+- **Exact fix:** Read the adjustments from the loaded diesel product in `refuel`/`fuelDeliveryCostCents`, or remove them from the catalog row and add a parity assertion pinning the engine constants to the published document.
+- **Positive regression:** Changing the catalog delivery adjustment changes the quoted delivery cost.
+- **Negative regression:** With the shipped values, the quoted cost is identical to today's.
 
-| ID | Disposition | Current evidence |
-|---|---|---|
-| DIE-01 | Confirmed | `fuel-pricing.ts:138-189`; callers `market-channels.ts:631`, `lender.ts:210`, `insurance.ts:89`; `machinery-logistics.ts:1321-1354` |
-| DIE-02 | Confirmed | `machinery.ts:615-628`; `machinery-logistics.ts:899,986` |
-| DIE-03 | Confirmed | `fuel-pricing.ts:52` |
-| DIE-04 | Confirmed (needs-runtime) | `fuel.json:16-20`; no fixed-seed run |
-| NEW-01 | New (High) | `machinery-logistics.ts:785-792,905,934,992-994,1321-1354`; `machinery-system.ts:1130-1141`; `machinery.ts:1494-1500` |
+## D-06 - Economics not attributable
 
-Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new. All claims source-verified; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-DIESEL-GRADE` - Refuel grade derived from drawn lot, not caller label. Source: `tools/registry/machinery-logistics.ts`. Test: `tests/unit/engine/enh-diesel-grade.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- **Severity: Low**
+- **Evidence class: source-verified for provenance; needs-runtime for the economic claim**
+- **Where:** `src/farmbench/catalog/data/products/fuel.json` (`source: "13 §3 additional operational anchors"`, `confidence: low`); no fixed-seed season.
+- **Why it matters:** Diesel cost per operation cannot be judged against revenue from source alone, especially with provisional burn rates.
+- **Exact fix:** Run a fixed-seed 365-day season and record fuel litres, cost and share of gross margin per enterprise.
+- **Positive regression:** A calibrated season attributes a bounded fuel share.
+- **Negative regression:** A high-price seed raises the share without a harness fault.

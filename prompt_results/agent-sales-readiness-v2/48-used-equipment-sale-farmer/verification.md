@@ -1,37 +1,30 @@
-# Verification — 48 used-equipment-sale farmer
+# Verification - 48 used-equipment-sale farmer
 
-## Fixed evidence setup
-- Seed: 42; ruleset: current (`realism_v1` baseline); opening scenario: "standard diversified farm"; horizon: 365 days.
-- Runtime **not re-probed**.
+## Method
 
-## Verified (source-verified)
-- `sell_machine` is registered at `tools/registry/machinery.ts:1445-1576`, `domain: machinery`, `phase: M/A/E`, reading only `machineId`.
-- `resaleValueAtCondition`, `fullConditionValueCents`, `realisticResaleValueCents` and `machineSaleQuoteCents` are real functions on the settlement path.
-- `MACHINE_IN_USE` is enforced against `boundMachineIds(state.workOrders)` in the sale and auction paths.
-- Cash, equipment, gain (`other_income`) and loss (`equipment_disposal_loss`) entries are balanced and the machine is removed through `sellMachine(..., {cashAlreadyPosted:true})`.
-- `scoring.ts:575` marks machinery at `resaleValueCents`, so the sale is NAV-visible.
-- `resaleValueCents` is a persisted state field, not a function in `engine/machinery.ts`.
+Source-only audit of `/workspace/farmer-bench` under the batch rules: no app run, no dispatcher probe, no live model provider, no test suite. Runtime behavior is marked "not re-probed".
 
-## Not verified
-- 365-day cash/NAV landing for a buy-repair-sell cycle (harness not run).
-- Whether the generated schema rejects unknown price keys on `sell_machine` (F48-5 schema half).
+## What was verified (source)
 
-## Queries used
-- `resaleValueCents|fullConditionValueCents|resaleValueAtCondition|MACHINE_IN_USE`
-- `sell_machine|MACHINE_IN_USE|sellMachine`
-- `machineSaleQuoteCents|machineBookValueCents|boundMachineIds`
-- `name: '|action: '` filtered to `machinery.ts`
+- Condition/value helpers: `assetFullConditionValueCents`, `fullConditionValueCents`, `resaleValueAtCondition`, `withRecomputedResale`, `realisticResaleValueCents`, `machineSaleQuoteCents`, `machineBookValueCents`, `USED_MACHINE_CONDITION`, `machineAgeYears`/`machineAgeYearsAt` (`src/farmbench/engine/machinery.ts:501-710,1900-2015`).
+- Sale tool: `sell_machine` registration and handler (`src/farmbench/tools/registry/machinery.ts:1475-1625`), commission/transport (`auctionSettlement`, `machinery.ts:2183-2200`).
+- Helper: `sellMachine` (`src/farmbench/engine/equipment-acquisition.ts:83-103`) with its single caller.
+- Work-order binding: `boundMachineIds` (`src/farmbench/engine/scheduler/work-orders.ts:1761`) and `MACHINE_IN_USE` returns (`machinery.ts:1352,1524`; `machinery-auction.ts:57,179,411`).
+- NAV: machinery bucket (`src/farmbench/engine/scoring.ts:814-817,925,1086`); opening fleet basis (`src/farmbench/engine/scenario.ts:601-640`).
+- Observation: asset-sales machine slice (`src/farmbench/engine/observe-views.ts:1445-1455`).
 
-## Evidence-class summary
-source-verified: F48-1..F48-5 (F48-5 schema half unverified). runtime-probed: none. committed-artifact: none. historical: none.
+## What was not verified
 
-## Enhancement pass
+- No fixed-seed run, no dispatcher invocation, no cash/NAV measurement. **Runtime not re-probed.**
+- Profitability of a machinery-trading strategy.
 
-Re-verified every finding against the current tree (no harness, provider or lat CLI run; no dispatcher probe authorised).
+## Evidence summary
 
-- **Re-verified:** `sell_machine` (`machinery.ts:1445-1576`, `MACHINE_IN_USE` 1486-1492); `cancel_machine_order` (1317-1323, loan reversal 1347-1440); machines observation slice (`observe-views.ts:1366-1374`); `equipment-acquisition.ts#sellMachine` (83-104) and its call at `machinery.ts:1553-1555`; `land-state.ts:39`, `machinery.ts:483-500`.
-- **Corrected:** none of the finding verdicts.
-- **New:** NEW-01 - `sell_machine` sells undelivered machines and leaves the equipment loan outstanding (no `machineDelivered` check, no loan reversal; observation has no delivered field).
-- **Could not verify:** whether the generated validation schema rejects price aliases on `sell_machine` (F48-5 schema half), and 365-day cash/NAV landing (harness not run; runtime not re-probed).
-- **Queries used:** `sell_machine|MACHINE_IN_USE|sellMachine`; `machineDelivered|availableYearIndex`; `resaleValueCents|fullConditionValueCents|resaleValueAtCondition`; `findEquipmentLoan|issueTermLoan`.
-- **Evidence classes:** source-verified: F48-1..F48-4, F48-5 (handler half), NEW-01. committed-artifact: none. runtime-probed: none. historical: none.
+| Claim | Evidence | Label |
+|---|---|---|
+| Condition scales the sale quote | machinery.ts:541-552,618-640 | source-verified |
+| Sale posts cash + gain/loss and removes machine | machinery.ts:1518-1591; equipment-acquisition.ts:83-103 | source-verified |
+| `MACHINE_IN_USE` blocks bound machines | machinery.ts:1520-1528; scheduler/work-orders.ts:1761 | source-verified |
+| Caller price keys ignored | machinery.ts:637-652,1485-1488 | source-verified |
+| NAV uses stored resale while sale uses quote | scoring.ts:814-817; machinery.ts:618-640; scenario.ts:601-640 | source-verified |
+| Fixed-seed outcome | none executed | runtime not re-probed |

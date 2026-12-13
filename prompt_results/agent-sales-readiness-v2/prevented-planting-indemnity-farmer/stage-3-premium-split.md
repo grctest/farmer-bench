@@ -1,35 +1,45 @@
 # Stage 3 - Premium split
 
-Question: do `insurancePremium` and `insuranceSubsidyCents` split the unsubsidised share
-from published rates?
+Do `insurancePremium` and `insuranceSubsidyCents` split the unsubsidised share from
+published rates?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, enroll at 65/75/80/85%
+  coverage with a forged `subsidyPct`, and compare the reported premium with
+  `INSURANCE_RATES`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-| Item | Surface | Source symbol | Evidence |
-| --- | --- | --- | --- |
-| Published rates | `INSURANCE_RATES` (coverage 0.5-0.85, gross 0.04-0.105, subsidy 0.67-0.38) | `src/farmbench/engine/insurance.ts:9` | source-verified |
-| `insurancePremium` | public engine export only | computes liability x gross rate, farmer share x (1 - subsidy) | `src/farmbench/engine/insurance.ts:22`; `src/farmbench/public/engine.ts:568` | source-verified |
-| `insuranceSubsidyCents` | Night billing | `gross x (1 - subsidyPct)`, rejects bad cents/subsidy | `src/farmbench/engine/insurance-engine.ts:358` | source-verified |
-| Enrollment premium | `enroll_insurance` | `rmaInsurancePremiumCents(crop, coverage, acres)` from `RMA_CROP_PROFILES` | `src/farmbench/tools/registry/insurance.ts:308` | source-verified |
-| Billing | `insuranceBillingNight` | farmer-paid share only posts; federal share never touches cash | `src/farmbench/engine/finance/insurance-night.ts:75` | source-verified |
+## Source symbols inspected
 
-## What works
+- `src/farmbench/engine/insurance.ts#insurancePremium` :22-41,
+  `#INSURANCE_RATES` :9+.
+- `src/farmbench/engine/insurance-engine.ts#insuranceSubsidyCents` :507-518,
+  `#rmaInsurancePremiumCents` :352-361.
+- `src/farmbench/tools/registry/insurance.ts:308-323` (subsidy from the rate table,
+  caller value ignored), :344-349.
+- Night premium callers: `src/farmbench/engine/finance/insurance-night.ts:75`,
+  `src/farmbench/engine/finance/obligations-night.ts:164`.
 
-- The split at settlement is sound and single-sourced: the Night pass posts only the farmer-paid
-  share and stamps `premiumBilledYearIndex` so a retry cannot bill twice
-  (`insurance-night.ts:67-125`).
-- `insuranceSubsidyCents` is the live authority and validates its inputs.
+## Verdict: works with a dead duplicate
 
-## What is broken or missing
+Works:
 
-- **`insurancePremium` has no internal caller.** It is exported through the public engine
-  surface but enrollment uses the calibrated per-acre premium and billing uses
-  `insuranceSubsidyCents`. It is a published calculator, not the live price.
-- The enrollment `subsidyPct` is the literal `0.48`, not the `INSURANCE_RATES` value for the
-  coverage level, so the subsidy split reported at enrollment can disagree with the ladder.
+- The enroll tool takes the subsidy from `INSURANCE_RATES` by coverage level and echoes a
+  caller `subsidyPct` in `ignoredArgs` (`insurance.ts:318-349`); 0.48 is only the 80% row.
+- `insuranceSubsidyCents` is live at the Night premium posting and converts the gross
+  premium into the producer-paid share from the policy's published subsidy; it validates
+  the share into [0, 1].
+- The premium amount posted is `rmaInsurancePremiumCents(crop, coverage, acres)` from the
+  RMA catalog, not a caller figure.
 
-## Fixes
+Broken (F69-04):
 
-- Either route enrollment through `insurancePremium(coverage, aph, price, acres)` or delete the
-  helper and its docs; keep one premium authority.
-- Replace `subsidyPct: 0.48` with the coverage-level rate (`INSURANCE_RATES.find(...).subsidy`).
+- `insurancePremium` (`insurance.ts:22-41`) has **zero callers** - the enroll path uses
+  `rmaInsurancePremiumCents` instead. It is a second, liability-based premium formula
+  (`aph * coverage * price * acres * rate`) that can disagree with the RMA per-acre
+  premium, exactly the forked-implementation drift the brief warns about.
+
+Fix: delete `insurancePremium`, or make it delegate to the RMA premium authority; keep one
+premium formula.
+
+Findings: F69-04.

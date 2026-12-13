@@ -1,33 +1,33 @@
-# Stage 06 - Wear, service and breakdown
+# Stage 6: Wear, service and breakdown
 
-**Stage question:** Does wear follow the published formula; is service due at 100 h or 500 km; is breakdown hazard as published; does a degraded 0.8 factor at 9 ac/h represent a large real loss?
+Verdict: **Functional**, with one documented-value drift (cold wear multiplier
+is 4 in source, not the prompt's 2).
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: machinery Night/day wear pass `createMachinerySystem`
+(`src/farmbench/engine/machinery-system.ts:317-537`) → `applyMachineWear`
+(`src/farmbench/engine/machinery.ts:301-331`) → `breakdownHazard` /
+`machineBreakdownProbability` → `rollBreakdown` → order pause + `outOfService`
+→ `machineHoursUntilService`/`machineServiceOverdue` → `runScheduledMaintenance`
+(`machinery-system.ts:2707`) → `machineWorkRateFactor` slow-down
+(`src/farmbench/engine/scheduler/index.ts:1103-1106`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Wear formula | `src/farmbench/engine/machinery.ts#applyMachineWear` (276-306) | source-verified | Confirmed |
-| Cold multiplier 4 | `#COLD_WEAR_MULTIPLIER` (181) | source-verified | Prompt drift (Low) |
-| Service clocks | `#machineHoursUntilService` (257-264), `#machineServiceOverdue` (730-738) | source-verified | Confirmed |
-| Hazard and cap | `#breakdownHazard` (317-327) | source-verified | Confirmed |
-| Work rate reduces acres | `#machineWorkRateFactor` (374-381) | source-verified | Confirmed |
+| Wear `min(5, h × wearFactor × 0.1 × weather)` | `machinery.ts:311-315` | Matches | source-verified |
+| Cold wearFactor 2 vs 0.5 mild | `machinery-system.ts:454-456`; `COLD_WEAR_MULTIPLIER` `machinery.ts:206` | Cold = **4**, mild = 0.5 | source-verified (value differs from prompt) |
+| Service at 100 engine-hours or 500 km | `MACHINE_SERVICE_INTERVAL_HOURS` `machinery.ts:277`; `MACHINE_SERVICE_DISTANCE_KM` `machinery.ts:695`; `machineServiceOverdue` `machinery.ts:783-791` | Matches; blocking `DUE_SERVICE` in the capability verdict | source-verified |
+| Service costs 2% of value + 12,000¢ | `machineMaintenanceCostCents` `machinery.ts:292-298`; Night debit `machinery-system.ts:2746-2800` | Matches; restores full condition and resets hour/km clocks | source-verified |
+| `breakdownHazard = min(.25, .01 + .15 × ((100-c)/100) × min(1,h/10))` | `machinery.ts:342-352` | Matches | source-verified |
+| Combined probability capped 0.6 | `machineBreakdownProbability` `machinery.ts:362-380` | Matches (neglect + cold uplifts layered) | source-verified |
+| Rate factor 1 / 0.8–0.9 / grounded | `machineWorkRateFactor` `machinery.ts:427-434` | 1 at ≥70, 0.8→0.9 over 40–69, 0 below 40 | source-verified |
+| Degraded rate is economically real | `scheduler/index.ts:1103-1106` multiplies productive hours | At 9 ac/h a 0.8 factor = 7.2 ac/h | source-verified |
 
-## Trace
+## Findings
 
-Planting -> wear -> condition. Night -> hazard. Order -> work-rate factor x hours.
-
-## Source-verified specifics and gaps
-
-- At 9 ac/h a 0.8 factor is a materially larger acreage loss than on the 8-row unit because the rate is higher; the mechanic is the same shared code (source-verified). The cold-season multiplier wording is the only drift (Low).
+- **COLD-WEAR-VALUE** (Low): `COLD_WEAR_MULTIPLIER` is `4`, so freezing work
+  wears at 4 vs 0.5 mild (8×), not the prompt's "2". The exported constant is
+  the authority. Fix: correct the documentation or the constant deliberately;
+  regression: work a frozen field for 1 h and assert wear = h × 4 × 0.1 ×
+  weather multiplier.

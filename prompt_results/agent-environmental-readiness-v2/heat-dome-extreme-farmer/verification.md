@@ -1,84 +1,38 @@
 # Verification
 
-What was checked for the heat-dome lens, and what was not.
+Evidence classes used in this audit:
 
-## Method
+- **source-verified** - read directly in the current tree at the named file/symbol/line.
+- **committed-artifact** - declared scenario, lens or reference data, not re-executed.
+- **not re-probed** - a runtime claim that was not executed.
 
-- Static inspection only: read the design docs (`lat.md/weather.md`,
-  `lat.md/events-markets.md`, `lat.md/validity.md`) and the cited source
-  symbols in `src/farmbench/engine` and `src/farmbench/tools`.
-- Symbol-by-symbol cross-check between the trigger/impact writers and their
-  readers using repository-wide text search (`grep`) restricted to
-  `src/farmbench`.
-- **No code was executed.** The audit environment for this run forbids shell
-  execution, so no seed was played, no test was run and no live model provider
-  was invoked. Findings are therefore static claims about reachability and
-  wiring, not observed run outcomes.
+## What was verified in source
 
-## What was confirmed
+- `engine/events.ts`: heat-dome catalog branch in `createEventSystem`, `hotDayStreak`, `heatDomeArmedForYear`, `heatDomeTriggerBand`, `heatDomeLiveBand`, `HEAT_DOME_REQUIRED_HOT_DAYS` (5), `HEAT_DOME_TRIGGER_TEMP_C` (32), `HEAT_DOME_MIN_DURATION_TICKS` (20), `compoundEventFactor`, `compoundLossFactor`, `activeHazardCount`, `armCatalogEvent`, campaign step mapping.
+- `engine/calibrated-weather.ts`: `CALIBRATED_EXTREMES` heat-dome row, `extremeAnnualProbability`, `extremeEnabled`, `DEFAULT_ENABLED_EXTREME_PACK`, `extremeSeverityMidpoint`.
+- `engine/events-breadth.ts`: `EVENT_MAGNITUDES.heat_dome`, `eventMagnitude`, `summarizeEventBreadth`.
+- `engine/crop-kill-gates.ts` and `engine/agronomy.ts`: the `domeLossPerDay` path into `floweringHeatFactor`/`thermalQuality`, the per-crop heat kill, and the compound-factor application (whole-field).
+- `engine/crop-zones.ts`: `domeLossPerDay` passes to zoned kill gates; no compound factor is threaded.
+- `engine/phenology.ts`: per-tick quality sampling and the Night daily-quality average.
+- `engine/weather.ts`: `dailyWeather`, `MONTHLY_NORMALS`, heat spike, `applyClimateRegime`/`applyClimateRegimeState`, `weatherForRunDay`/`weatherForStateRead`, `createClimateSystem`.
+- `engine/observe-views.ts`, `engine/observe.ts`, `tools/registry/events.ts`: the `heatDome` observation block and the extreme-outlook payload.
+- `engine/disaster-aid.ts`: `FORAGE_DISASTER_EVENTS`.
+- `engine/state/invariants.ts`: notice-id uniqueness.
+- `runner/lifecycle-drivers.ts`, `runner/scenario-library.ts`, `runner/lifecycle-drivers-environmental.ts`: the heat-dome driver, scenarios and counterfactual lens.
+- Code searches over `src/` for `heat_dome|heatDome|HEAT_DOME`, `tMaxUpliftC|impactBandMidpoint`, `domeLossPerDay|livestockHeatMortality` confirm the absence of consumers.
 
-- `HEAT_DOME_REQUIRED_HOT_DAYS = 1` at `events.ts:531`, read by `events.ts:787`
-  and `agronomy.ts:1816, 1906`.
-- The declared extreme (35 °C × 5 July days) is marked `aspirational` and its
-  live trigger is the 32 °C × 1-day streak (`calibrated-weather.ts:350-362`,
-  `extremeTriggerBasis`).
-- `tMaxUpliftC` has writers and one tool reader but no weather reader.
-- `heatDomeArmedForYear` is called with different pack fallbacks in
-  `observe-views.ts:1700` versus `events.ts:759` / `registry/events.ts:117`.
-- The heat-dome trigger branch has no active-event guard.
+## What was not verified
 
-## What could not be verified statically
+- No app, dispatcher, test suite or check chain was run (rerun rules). No live model provider.
+- No fixed-seed 365-day run was executed, so no dome-vs-baseline NAV or profit delta was measured; the profit stage is reasoned from source plus committed artifact.
+- The realized dome firing rate over seeds was not measured; only the mechanism was verified.
+- Whether any particular seed (e.g. `--seed 1`) fires a dome was not re-probed. The prior audit reported it did not; that is consistent with the streak mechanism but unconfirmed here.
+- Catalog values `heat_dome` magnitude/severity bands were read as declared, not validated against the calibration harness.
 
-- The actual realised annual frequency over `--seed 1` (needs a played season).
-- Whether the flowering heat-kill or the dome band dominates NAV loss in a
-  seeded year (needs a counterfactual run).
-- Whether the per-day loss reaches final bushels at exactly the expected
-  factor through `advanceFieldCrop` (needs a yield trace).
+## Stale caveats re-checked
 
-## Recommended checks before relying on the fixes
-
-1. Play a fixed seed (`--seed 1`) for 365 days and record every `heat_dome`
-   event id; expect exactly one active dome per hot spell after H-02.
-2. Assert `get_weather`'s `heatDome.armed` equals `get_extreme_outlook`'s
-   `armedThisYear` for the same state (H-04).
-3. Compare a flowering stand's `thermalQuality` on a low- vs high-severity dome
-   and confirm they differ (H-06).
-
-## Enhancement pass
-
-Re-verified against the current tree (static inspection only; no seed was
-played, no test run, no model provider invoked; runtime not re-probed):
-
-- All ten original findings reproduce. `HEAT_DOME_REQUIRED_HOT_DAYS = 1`
-  (`events.ts:531`), the unguarded nightly push (`events.ts:783-806`), dead
-  `tMaxUpliftC` (writers `events.ts:391,849-853,898`; only reader
-  `registry/events.ts:153-155`), the `?? []` pack fallback
-  (`observe-views.ts:1700-1706`), the dome-independent flower kill
-  (`agronomy.ts:1902-1913`), the fixed `impactBandMidpoint`
-  (`agronomy.ts:1570`), `triggered = dome !== undefined`
-  (`registry/events.ts:121-124`), the un-multiplied arm probability
-  (`events.ts:768-773`), the opt-in July gate (`events.ts:810-816`,
-  `run-config.ts:318-320`) and the duplicated 1/6 values
-  (`events.json:170` vs `calibrated-weather.ts:352`).
-- Corrections: H-06 scope (dome loss is flowering-only; `livestockHeatMortality`
-  at `calibrated-weather.ts:355` has no reader) and H-10 (return interval at
-  `calibrated-weather.ts:352`, and `0.1667 != 1/6` exactly).
-- New: NEW-01 (`heat_dome` skipped in `stagedEventNotices`, `events.ts:313`;
-  onset notice has no enabling tool, `events.ts:1055-1067`) and NEW-02
-  (`get_extreme_outlook` field mixing, `registry/events.ts:108-155`).
-- Cross-report collision re-checked: raising `HEAT_DOME_REQUIRED_HOT_DAYS`
-  also moves the flowering heat-kill (`agronomy.ts:1816,1906`), matching
-  `_synthesis/02-cross-report-conflicts.md` #1; H-01/H-05 fixes now say to
-  split the constant.
-
-Read queries used (grep scoped to `src/farmbench`): `HEAT_DOME_REQUIRED_HOT_DAYS`,
-`HEAT_DOME_TRIGGER_TEMP_C`, `tMaxUpliftC`, `heatDomeArmedForYear`,
-`heatDomeTriggerBand`, `impactBandMidpoint`, `domeLossPerDay`,
-`cornPollinationLossPerDay`, `livestockHeatMortality`, `heat_dome`,
-`activeHazardCount`, `shockFrequencyMultiplierFor`, `liveHazardTriggersEnabledFor`.
-
-Evidence classes: 10 source-verified findings, 2 source-verified new findings;
-no runtime-probed or historical claims. What could not be verified statically
-is unchanged from the original section above (realised annual frequency,
-dominant NAV loss channel, exact yield factor) and is marked "runtime not
-re-probed".
+- "The strict `===5` gate is now `>=`" - confirmed: `hotDayStreak(...) >= HEAT_DOME_REQUIRED_HOT_DAYS`.
+- "Per-crop flowering heat-kill is decoupled from the dome constant" - confirmed: `crop-kill-gates.ts` reads `FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC` and `floweringHeatMinimumHotDays`.
+- "Interval/severity publishing and public arming are live" - confirmed: `get_extreme_outlook` and `arm_disaster_campaign eventId`.
+- "Severity/compounding do not reach crop stress" - partially stale: the compound factor does reach whole-field thermal stress (`agronomy.ts`); the severity *magnitude* still does not.
+- "Profit is a proxy" - still true.

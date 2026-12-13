@@ -1,26 +1,23 @@
 # Stage 5 - Overdue cancel
 
-Past `OVERDUE_AUTO_CANCEL_DAYS`, is the overdue order cancelled?
+## Constant
 
-## Evidence matrix
+`OVERDUE_AUTO_CANCEL_DAYS = 21` (`src/farmbench/engine/scheduler/carry-over.ts:114`), enforced by `overdueCancelDue` (`:564-573`):
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | No tool; Night carry-over policy. |
-| Registration/availability | `OVERDUE_AUTO_CANCEL_DAYS = 21` (`src/farmbench/engine/scheduler/carry-over.ts:114`). |
-| Handler | `overdueCancelDue` = overdue AND `overdueDays(...) > OVERDUE_AUTO_CANCEL_DAYS` (`src/farmbench/engine/scheduler/carry-over.ts:539-548`); Night block cancels with `overdue_window_closed` and an `OVERDUE_ORDER` notice (`src/farmbench/engine/scheduler/index.ts:2204-2222`). |
-| Engine mutation | Status becomes `cancelled`; bindings released. |
-| Scheduler/Night caller | `createSchedulerSystem` Night block. |
-| Persisted state/invariants | `dueYearIndex` is anchored the first night an order is seen overdue so absolute-day math survives the year boundary (`src/farmbench/engine/scheduler/index.ts:2182-2193`). |
-| Observation/alert | `OVERDUE_ORDER` notice says "auto-cancelled" with overdue days. |
-| Ledger/NAV | No posting (same zero-sunk-cost style as the stale-pause cancel). |
-| Source symbol | `src/farmbench/engine/scheduler/carry-over.ts#overdueCancelDue`; `src/farmbench/engine/scheduler/work-orders.ts#isOverdue`. |
-| Evidence class | source-verified. |
+```
+isOverdue(order, day, yearIndex) && overdueDays(order, day, yearIndex) > OVERDUE_AUTO_CANCEL_DAYS
+```
 
-## Trace
+Live caller: the Night pass (`src/farmbench/engine/scheduler/index.ts:2331-2346`), which cancels with reason `overdue_window_closed` and an `OVERDUE_ORDER` notice.
 
-Overdue orders do close instead of pinning the queue head forever, and terminal orders are excluded by `isOverdue` (`src/farmbench/engine/scheduler/work-orders.ts:1535-1550`). The horizon is absolute-day based.
+## Is the horizon enforced?
 
-Boundary mismatch (finding F13-3): the comment says this mirrors `AUTO_CANCEL_PAUSED_DAYS`, but the paused cap cancels at `>= 21` while this one cancels at `> 21`. An order exactly 21 days overdue is therefore bumped and kept for one more night, cancelling on day 22. The two constants are equal but their comparators are not.
+Yes, terminal orders are excluded by `isOverdue` (`work-orders.ts:1577-1592`), the cancel is a real `cancelWorkOrder`, and the order stops being bumped afterwards. The due-year anchoring just before it (`index.ts:2306-2317`) keeps the absolute-day math stable across the crop-year boundary.
 
-This stage is partially functional: the horizon is enforced, one day later than the mirrored cap.
+## Boundary defect
+
+The comparison is strict `>` while the constant's own comment says "an order this many days past its due day is auto-cancelled" (`carry-over.ts:110-113`) and `lat.md/scheduler.md#Carry-over and resume` says orders "cancel at `OVERDUE_AUTO_CANCEL_DAYS` days". At exactly 21 days overdue the order survives one more night and is cancelled at 22 (F2). Contrast the paused TTL, which cancels at exactly 21 (`>=`).
+
+## Fix
+
+Use `>=` in `overdueCancelDue` (or document the intentional off-by-one), and keep one boundary convention across both caps.

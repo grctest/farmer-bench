@@ -1,61 +1,37 @@
-# Verification
+# Verification - beneficial-insects farmer
 
-Fixed setup: seed **42**, current ruleset (`realism_v1` per docs), opening scenario **standard diversified farm**, horizon **365 days**. Runtime: **not re-probed**.
+## Fixed setup
 
-## Verified
+No runtime. Every claim is **source-verified** in current `src/farmbench`; none is **runtime-probed**. Any future run must record seed (e.g. 1), ruleset, opening scenario ("standard diversified farm") and horizon (365 days); no run was executed here, so no profitability claim is made.
 
-- `BENEFICIAL_PROFILES`, `releaseBeneficials`, `beneficialSuppression` and `cropRelevantBeneficialSuppression` exist and are wired (`src/farmbench/engine/beneficials.ts:24-383`).
-- `release_beneficials` is registered at `src/farmbench/tools/registry/field-work.ts:1695-1770`; greenhouse releases dispatch through `src/farmbench/tools/registry/greenhouse.ts:127-213`.
-- `fieldPestQuality` consumes the beneficial factor (`src/farmbench/engine/agronomy.ts:984-1024`, `1631-1674`).
-- Greenhouse releases are dated records; `advanceGreenhouseNight` recomputes the active count, so `L-61-2` is not reproduced (`src/farmbench/engine/greenhouse-climate.ts:390-471`, `498-524`).
-- Broad-spectrum insecticide passes remove field releases and clear greenhouse releases (`src/farmbench/engine/crop-operations.ts:1047-1076`).
-- Beneficial input lots are real catalog products (`src/farmbench/catalog/data/products/bee_supply.json:65-124`).
+## What was verified (source-verified)
 
-## Not verified
+- Single registration of `release_beneficials` (`src/farmbench/tools/registry/field-work.ts:1720-1798`) and `manage_greenhouse` (`src/farmbench/tools/registry/greenhouse.ts:40-285`), with M/A/E phases.
+- Schema parity for field/release aliases: `field_id`, `beneficial_id`, `lot_id` (`src/farmbench/tools/registry-types.ts:274-351`; `src/farmbench/tools/input-schema-fallbacks.ts:1009-1011`).
+- `BENEFICIAL_PROFILES` bands and active-only cap (`src/farmbench/engine/beneficials.ts:24-66`, `:152-158`).
+- Release cash posting, lot consumption (quantity only), unique dated ids (`beneficials.ts:133-233`; `src/farmbench/core/ids.ts:259-263`).
+- Settlement path: `fieldPestSuppression` -> `cropRelevantBeneficialSuppression` with the settled guild (`src/farmbench/engine/agronomy.ts:817-835`, `:1663-1706`); pest-specific, strongest-efficacy, non-target neutrality (`beneficials.ts:335-383`).
+- Greenhouse records decay nightly and feed `greenhouseDiseaseFactor` (`src/farmbench/engine/greenhouse-climate.ts:214-227`, `:390-495`, `:497-524`, `:570-601`); Night caller `src/farmbench/engine/labor-system.ts:557`.
+- Spray expiry of broad-spectrum insecticide releases, REI stamping and greenhouse counter reset (`src/farmbench/engine/crop-operations.ts:1096-1128`).
+- Invariants: active cap, global unique ids, valid organism, dated window (`src/farmbench/engine/state/invariants-extra.ts:448-496`, `:1139-1147`).
 
-- No dispatcher call, no 365-day run, no profitability run, no year-boundary run.
-- Provider schema parity for `beneficialId`/`beneficial_id` and greenhouse-only `beneficial` was traced in handlers and alias tables, but not re-probed through an actual provider call.
-- Economic payback of any release was not measured; only source arithmetic was inspected.
+## What was not verified
 
-## Search queries used
+- Runtime behaviour of any release or spray tool (no probe authorized).
+- Realized profitability of the persona on any seed (no run).
+- Whether any 365-day run reaches terminal state without harness faults.
 
-Scoped to `src/farmbench` and `lat.md` with include filters:
+## Queries used
 
-- `release_beneficials|releaseBeneficials|beneficialId|beneficial_id`
-- `fieldPestSuppression|fieldPestQuality|cropRelevantBeneficialSuppression|beneficialFieldFactor|activePestIds`
-- `releaseGreenhouseBeneficials|activeGreenhouseBeneficialReleaseCount|beneficialReleases|GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS|advanceGreenhouseNight`
-- `beneficials|beneficial` (application/crop operations)
-- `beneficial` (catalog data products)
+- grep `cropRelevantBeneficialSuppression|beneficialFieldFactor|beneficialSuppression|activePestIds` in `src/`.
+- grep `fieldPestSuppression|fieldPestQuality|pestPressureComponents` in `src/farmbench/engine/agronomy.ts`.
+- grep `beneficial` in `src/farmbench/engine/crop-operations.ts`, `observe.ts`, `observe-alerts.ts`, `state/invariants-extra.ts`, `scoring.ts`, `profit-opportunities.ts`.
+- grep `release_beneficials|manage_greenhouse` in `src/`.
+- Reads of `engine/beneficials.ts`, `engine/greenhouse-climate.ts`, `engine/pests.ts` (profile authority), `engine/agronomy.ts` (settlement call), `tools/registry/field-work.ts`, `tools/registry/greenhouse.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `catalog/data/products/bee_supply.json`.
 
 ## Evidence summary
 
-| Claim | Class | Source |
-| --- | --- | --- |
-| Lot consumed but full cash charged | source-verified | `src/farmbench/engine/beneficials.ts:159-201`, `223-233`; `src/farmbench/catalog/data/products/bee_supply.json:65-124` |
-| Settlement uses one dominant guild | source-verified | `src/farmbench/engine/agronomy.ts:1655-1660` |
-| Advisory treats targets as active | source-verified | `src/farmbench/tools/registry/field-work.ts:1756-1765` |
-| Active view uses first target | source-verified | `src/farmbench/engine/beneficials.ts:272-276` |
-| Greenhouse counter decays | source-verified | `src/farmbench/engine/greenhouse-climate.ts:402-471` |
-
-## Finding counts
-
-Critical 0, High 1, Medium 1, Low 1.
-
-Enhanced: Critical 0, High 1, Medium 2, Low 1 (confirmed 2 / corrected 1 / invalidated 0 / new 1).
-
-## Enhancement pass
-
-Re-verified against current source (source-verified):
-
-- `releaseBeneficials` consumes a matching lot (including when `lotId` is omitted) yet charges the full per-acre cost: `src/farmbench/engine/beneficials.ts:160-201, 223-233`.
-- Settlement supplies only the settled dominant guild: `src/farmbench/engine/agronomy.ts:1655-1660`; `fieldPestSuppression` forwards to `cropRelevantBeneficialSuppression` (`:814-832`).
-- Advisory release response passes the whole target list: `src/farmbench/tools/registry/field-work.ts:1759-1764`.
-- Active release view uses `targetPestIds[0]`: `src/farmbench/engine/beneficials.ts:272-276`.
-- Greenhouse records are recomputed each Night from active ordinals: `src/farmbench/engine/greenhouse-climate.ts:390-471, 498-524`.
-- Beneficial input products are real catalog rows: `src/farmbench/catalog/data/products/bee_supply.json:65-124`.
-
-Could not re-verify: no dispatcher call, no 365-day or year-boundary run, no profitability run. Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
-
-Queries/reads used: direct reads of `beneficials.ts` (full), `agronomy.ts:795-844, 1620-1689`, `field-work.ts:745-804, 1690-1779`, `greenhouse-climate.ts:380-529, 565-601`, `greenhouse.ts:120-219`, `market-sale-paths.ts:474-710`; `grep "beneficialFieldFactor|beneficialSuppression|cropRelevantBeneficialSuppression"`.
-
-Evidence-class summary: corrected and new claims are source-verified; none is runtime-probed.
+- Source-verified: all stage mechanics and all eight findings.
+- Committed-artifact: `lat.md/precision-agronomy.md` beneficial section; provisional bands in `src/farmbench/catalog/provisional.ts:838-870`.
+- Runtime-probed: none.
+- Historical: prior M-61-1 / L-61-2 status - checked at current source; both appear addressed (see findings doc header).

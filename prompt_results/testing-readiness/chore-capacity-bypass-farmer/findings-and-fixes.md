@@ -1,72 +1,58 @@
 # Findings and fixes
 
-Ranked by severity. Fixed setup: seed 42, current ruleset, opening scenario
-"standard diversified farm", horizon 365 days. Runtime not re-probed.
+Ranked by severity for the chore-capacity-bypass strategy. Evidence is
+source-read only; runtime behaviour was not re-probed.
 
----
+## F1 - MEDIUM - an unset spend limit means unlimited authority
 
-## F1 (Low) Legacy `schedulableCrewSlots` ignores duty hours and floors at one slot
+- **Where:** `src/farmbench/engine/workforce.ts:945-956` (`limit === undefined`
+  returns true), enforced at `src/farmbench/engine/delegation.ts:725-731` and
+  `src/farmbench/engine/scheduler/index.ts:368-376`.
+- **What:** `setSpendLimit` caps an explicit limit at 10,000,000 cents
+  (`workforce.ts:68`, `:860-862`), but no default limit is seeded at hire or
+  delegation. A delegate with no seam passes every authority check, so the
+  expected `APPROVAL_REQUIRED` never fires for an "enormous" order.
+- **Fix:** decide the policy and encode it: either seed a finite default
+  `spendLimitCents` for each hired worker, or make `withinSpendAuthority` treat
+  an absent limit as zero for non-owner operators (with an explicit owner
+  bypass), and document it in `lat.md/community-welfare.md#Owner work capacity`.
 
-- Id: F1
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots`
-  (635-648); compare `#crewSlotsAfterReserves` (620-628) and
-  `#overheadReserveHoursForState` (495-519).
-- Why: The prompt names `schedulableCrewSlots` as the capacity authority, but
-  this helper takes only `(effectiveCrew, reserveHoursPerDay)`. It never sees
-  standing-duty hours (which are folded into the reserve only inside
-  `overheadReserveHoursForState`) and returns `Math.max(1, effectiveCrew - 1)`
-  whenever any reserve exists. So even when the reserve would consume every
-  crew hour it still advertises one schedulable slot. The live path
-  (`crewSlotsAfterReserves`, used by `capacityTruthView`) correctly returns
-  zero slots when `crewHours <= 0`. No engine caller uses the legacy helper,
-  so this is a stale-authority risk rather than a live exploit.
-- Exact fix: delete `schedulableCrewSlots`, or make it delegate:
-  `return crewSlotsAfterReserves(state, capacity, effectiveCrew, reserveHoursPerDay).slots;`
-  so a single authority governs slots.
-- Positive regression: with reserve hours ≥ crew hours, the helper returns 0
-  slots. Negative regression: with a small reserve and two crew, it returns 2.
-- Re-verified: `schedulableCrewSlots` is still at
-  `src/farmbench/engine/scheduler/capacity.ts:635-648` and still returns
-  `Math.max(1, effectiveCrew - 1)` for any positive reserve (`:647`);
-  `crewSlotsAfterReserves` (`:620-628`) is the live path used by
-  `capacityTruthView` (`:707-722`) and by `get_action_capacity`
-  (`src/farmbench/tools/registry/scheduler.ts:215-220`). It has no engine
-  caller, but it is exported public API (`src/farmbench/public/engine.ts:797`,
-  `src/farmbench/public/engine-operations.ts:142`,
-  `src/farmbench/api-manifest.json:944`) and `lat.md/scheduler.md:47` still
-  names it as the slot authority. (source-verified)
-- Improved fix: the proposed one-line delegation cannot compile against the
-  current signature - the helper receives neither `state` nor a
-  `PhaseCapacity`. Deleting it is also not free: it is re-exported from two
-  public barrels and listed in the API manifest. Either (a) deprecate it,
-  point `lat.md/scheduler.md:47` at `crewSlotsAfterReserves`, and remove it
-  from the public barrels/manifest in the next breaking release; or (b) change
-  its signature to `(state, capacity, effectiveCrew, reserveHoursPerDay)` and
-  delegate to `crewSlotsAfterReserves`, accepting a public API change.
-  Regression: with reserve hours ≥ crew hours the helper (or replacement)
-  reports 0 slots; with two crew and a small reserve it reports 2; no public
-  export disappears without a matching manifest update.
+## F2 - LOW - `planChore` does not check injury, illness or time off
 
----
+- **Where:** `src/farmbench/engine/task-assignments.ts:869-1125`; the tool-level
+  guard is `src/farmbench/tools/registry/labor.ts:1184-1208`.
+- **What:** the planner enforces the daily shift cap (`:1058-1070`) but not
+  `workerAvailable`. The `assign_task` handler checks first, so the current
+  path is safe; a second caller of `planChore` would not be.
+- **Fix:** call `workerAvailable(worker, effectiveHours)` inside `planChore`
+  (or return `OPERATOR_EXHAUSTED`) so the planner is self-guarding.
 
-## Summary
+## F3 - LOW - duty reserve is capped at one slot in `schedulableCrewSlots`
 
-Critical 0 · High 0 · Medium 0 · Low 1.
+- **Where:** `src/farmbench/engine/scheduler/capacity.ts:700-713`.
+- **What:** any positive reserve reduces slots by at most one, regardless of
+  how many crew hours the standing-duty roster claims. The full claim is
+  enforced through the phase hour budget (`:620-628`, reserve composed at
+  `:561`), which the lat doc describes as intended ("reduces crew hours, not
+  the headcount"). Report it so a caller does not mistake the slot count for
+  full duty coverage.
+- **Fix:** none required; if slot-level feedback is wanted, derive slots from
+  `crewHoursAfterReserves`.
 
-## Enhancement pass summary
+## F4 - INFO - `setSpendLimit` does not require employment or a foreman role
 
-- Confirmed: F1 (Low) - still true at `capacity.ts:635-648`; public-API
-  exposure and the stale `lat.md/scheduler.md:47` reference added to the
-  finding.
-- Corrected: none.
-- Invalidated: none.
-- New: none.
-- Stale references located: `workerWithinDailyShiftCap` is owned by
-  `src/farmbench/engine/labor.ts:509-520` (inner
-  `withinOperatorDailyShiftCap` `:523-542`), not the bare `labor.ts:522-542`
-  cited in `verification.md`; `advanceStandingDuties` is owned by
-  `src/farmbench/engine/workforce.ts:644` (the `delegation.ts:424` call site
-  remains valid).
-- Evidence classes: source-verified only; runtime not re-probed.
+- **Where:** `src/farmbench/engine/workforce.ts:850-873`.
+- **What:** any known worker id can be given a limit; it does not require
+  `employed` or a supervisory role. Limits are read for both managers and
+  workers, so this is a policy question rather than a bypass.
+
+## Verified paths (no finding)
+
+- Chore kinds and ticket-only effects:
+  `src/farmbench/engine/task-assignments.ts:890-908`,
+  `src/farmbench/tools/registry/labor.ts:1140-1165`.
+- Delegation binds but does not progress work:
+  `src/farmbench/engine/delegation.ts:686-779`.
+- Duty hours reach the capacity reserve:
+  `src/farmbench/engine/workforce.ts:905-913`,
+  `src/farmbench/engine/scheduler/capacity.ts:561`.

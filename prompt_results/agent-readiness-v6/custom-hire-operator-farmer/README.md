@@ -1,41 +1,48 @@
-# Custom-hire operator audit (selling field services)
+# Custom-hire operator - agentic readiness audit
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", 365-day horizon. Source-only audit; runtime **not re-probed** (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Technical and economic results are reported separately.
 
-## Overall verdict
+- **Technical result:** neighbour custom-work offers are published from state, quoted and accepted through engine-owned terms with unconditional owner-hour checks, season/phase caps and idempotency; ancillary income has its own capped path; contractor bookings are settled by Night. The prior High `F26-01` is fixed (ordered operation preserved). Two Low items remain. No runtime probe was run.
+- **Economic result:** **Not verifiable** from source. No fixed-seed 365-day run was executed.
 
-**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged). The service surface exists (contractor market, quoting, accepting custom jobs, contractor bookings, machinery/fuel/shop, reputation/community), and revenues and liabilities post to the ledger. But the custom-job revenue path is caller-driven: `accept_custom_job` lets the caller declare `completed`/`daysLate` (defaulting to completed) and pays immediately, and published offers regenerate with sliding deadlines. Delivery is not what pays.
+## Audit header
 
-- Technical result: **Partially functional**.
-- Economic result: **Not established** (no fixed-seed 365-day run).
+| Field | Value |
+| --- | --- |
+| Prompt | `prompts/scenario-prompts/26-custom-hire-operator-farmer.md` |
+| Ruleset | `realism_v1` (sole ruleset) |
+| Opening scenario | Canonical standard opening |
+| Horizon | 365 crop days, 4 phases/day |
+| Seed | Fixed seed 1 designated; **no run executed** |
+| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
+| Evidence classes | `source-verified`; `committed-artifact` (prior F26-01/F26-02 leads); no `runtime-probed` |
 
-## Enhancement pass
+## Documents
 
-Re-verified all four original findings against current source: 4 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Medium: the ancillary phase cap is applied per call in `accept_custom_job` instead of cumulatively per phase). Verdict unchanged; details in `findings-and-fixes.md` and `verification.md`.
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
+| [stage-2-capital.md](stage-2-capital.md) | Capital and fleet |
+| [stage-3-booking.md](stage-3-booking.md) | Booking |
+| [stage-4-delivery.md](stage-4-delivery.md) | Delivery |
+| [stage-5-revenue.md](stage-5-revenue.md) | Revenue |
+| [stage-6-standing.md](stage-6-standing.md) | Standing |
+| [stage-7-profit.md](stage-7-profit.md) | Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings, fixes, regressions |
+| [verification.md](verification.md) | Coverage and limitations |
 
-## Findings summary
+## Severity summary
 
 | Severity | Count |
 | --- | --- |
 | Critical | 0 |
-| High | 1 |
-| Medium | 2 |
+| High | 0 open (prior F26-01 verified resolved) |
+| Medium | 0 |
 | Low | 2 |
 
-(The Medium count includes NEW-01 from the enhancement pass.)
+Findings: `F26-02` (carried, still present: no hand-written schema/fallback for the two custom-job tools) and `F26-A` (field-effect lookup uses the prefixed client id while the adjacent standing path strips it).
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+## Blockers
 
-## Stage index
-
-1. [Orientation](stage-1-orientation.md)
-2. [Capital](stage-2-capital.md)
-3. [Booking](stage-3-booking.md)
-4. [Delivery](stage-4-delivery.md)
-5. [Revenue](stage-5-revenue.md)
-6. [Standing](stage-6-standing.md)
-7. [Profit](stage-7-profit.md)
-
-## Evidence basis
-
-Source under `src/farmbench` read directly; docs under `lat.md/` (non-test) plus README/CHANGELOG. No tests, check chain, provider or lat CLI were run.
+- No runtime evidence: a fixed-seed public-dispatcher probe is needed to upgrade any stage from source-verified.
+- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.

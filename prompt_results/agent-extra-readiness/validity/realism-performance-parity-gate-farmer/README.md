@@ -1,48 +1,25 @@
-# Realism-performance-parity-gate audit
+# Realism-performance-parity-gate farmer - audit index
 
-Narrow validity lens: enabling realism must stay inside published performance
-budgets without changing `standard` run hashes.
-
-- Entity: FarmBench realism/performance parity.
-- Prompt: `prompts/extra-prompts/validity/17-realism-performance-parity-gate-farmer.md`
-- Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
-  Runtime **not re-probed**.
+Lens: enabling realism must stay inside published performance budgets without changing `standard` run hashes - and a met budget must not come from dropping a constraint.
 
 ## Overall verdict
 
-**Partially functional.** The `standard` hash/NAV parity claim is supported by
-the zone fallback: `zoneCropValues` returns `null` when a field has no live zone
-stands, so scoring falls back to the field stand with no double count
-(`src/farmbench/engine/realism/zone-nav.ts:21-36`). The sharded-vs-inline
-parity check is real but its "bit-identical" claim is not guaranteed by the
-arithmetic: the sync path accumulates one running sum while the sharded path
-sums per-shard partials in key order (`kernels.ts:60-76` vs `shards.ts:125-131`),
-so float non-associativity can make `Object.is` fail at shard counts above 1.
-Budget coverage does not distinguish realism-heavy cases, and the profile has
-no before/after p95 pair.
+**Fail.** The sharded Night-close optimization is only equivalent to the single-threaded reference when shard boundaries happen to align with the per-cell layer stride. `planGridShards` splits by raw array length and never sees `layers` (`src/farmbench/engine/spatial/parallel/shards.ts:48-73`), while `gridShardSum` strides by `layers` from each shard's start (`kernels.ts:32-43`). The parity artifact that is supposed to prove equivalence uses `layers: 1` (`performance.ts:374-392`), and the unit fixture uses sizes divisible by its layer count, so both hide the bug. Secondarily, no labelled performance case exercises realism-enabled runs, and no gate compares `standard` versus realism hashes.
 
-Technical result: parity is checked and can block release; the labels and
-evidence shape are incomplete.
+## Technical result
 
-Economic result: not applicable.
+- 1 High, 2 Medium, 1 Low, 1 Info findings (see `findings-and-fixes.md`).
+- Runtime: **not re-probed**. Source-only audit; no benchmark or dispatcher probe was run (batch rules).
 
-## Stage documents
+## Documents
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Ruleset parity | [stage-01-ruleset-parity.md](stage-01-ruleset-parity.md) | Fully functional (source-level) |
-| 2 Sharded vs inline | [stage-02-sharded-vs-inline.md](stage-02-sharded-vs-inline.md) | Partially functional |
-| 3 Budget coverage | [stage-03-budget-coverage.md](stage-03-budget-coverage.md) | Partially functional |
-| 4 Regression detection | [stage-04-regression-detection.md](stage-04-regression-detection.md) | Partially functional |
-| 5 Evidence | [stage-05-evidence.md](stage-05-evidence.md) | Partially functional |
+- `stage-1-ruleset-parity.md`, `stage-2-sharded-vs-inline.md`, `stage-3-budget-coverage.md`, `stage-4-regression-detection.md`, `stage-5-evidence.md`.
+- `findings-and-fixes.md`.
 
-## Enhancement pass
+## Design docs cited
 
-Re-verified against current source (no runtime re-probe). Counts: 3 confirmed,
-0 corrected, 0 invalidated, 3 new. Verdict:
-`Partially functional -> Partially functional` (unchanged). New:
-`REQUIRED_PROFILE_LABELS` is unenforced (NEW-01), `verifyNightCloseParity` is
-dead (NEW-02), and `--profile` exits 0 on a p95 breach (NEW-03).
+`lat.md/validity.md#Calibration and performance`; `lat.md/validity.md#Performance profile evidence`; `lat.md/engine-support.md#Zones and spatial readers`; `lat.md/runner-internals.md#Concurrency and commit helpers`; root `README.md`.
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
+## Source anchors
+
+`src/farmbench/validity/performance.ts`, `src/farmbench/engine/spatial/parallel/pool.ts`, `src/farmbench/engine/spatial/parallel/kernels.ts`, `src/farmbench/engine/spatial/parallel/shards.ts`, `src/farmbench/engine/spatial/grid-tick.ts`, `src/farmbench/engine/run-config.ts`, `scripts/bench/parallel-workers.ts`.

@@ -1,27 +1,35 @@
-# Weed seedbank — entity readiness audit
+# Weed seedbank - individual-entity readiness audit
 
-Entity: `weed seedbank` (0–1 soil seedbank that grows, is controlled and is suppressed by cover).
-Fixed evidence setup: seed **42**, **current ruleset**, opening scenario **standard diversified farm**, horizon **365 days**. No dispatcher probe was authorized, so runtime behaviour is **not re-probed**.
+Prompt: `prompts/plan-prompt/weed-01-weed-seedbank.md`
+Target: `prompt_results/entity-readiness/weeds/weed-seedbank/`
+Evidence base: **source-only**. No dispatcher probe, test suite or model provider was run.
+Probe configuration reserved but **not executed**: seed `farmbench`, ruleset `realism_v1`, standard opening scenario, 365-day horizon. Runtime behavior is "not re-probed".
 
-## Overall verdict: Partially functional
+## Overall verdict
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (re-verified; verdict unchanged).
+**Partially functional.**
 
-- **Technical support: supported.** The seedbank is a real persisted field quantity (`FieldState.weedSeedbank`) with a bounded invariant, a Night-loop writer, control writers from mechanical and spray passes, a yield read and status/alerts. One ladder seam is incomplete (herbicide rung unreachable from the `weed` work order).
-- **Economic result: not verifiable from source.** Costs and yield effects are wired (`WEED_TOOL_ECONOMICS`, `soilMemoryYieldFactor`, Night charge settlement) but no fixed-seed reconciliation was run and none is committed.
+The weed seedbank is a real persisted 0..1 soil field (`FieldState.weedSeedbank`, `src/farmbench/engine/state/field-state.ts` 114), bounded by `assertFieldChemicalState` (`src/farmbench/engine/state/invariants.ts` 629-650), advanced every agronomy tick by `advanceWeedSeedbank` (`agronomy.ts` 1453-1461), written back at `agronomy.ts` 1543, consumed by pest quality (`agronomy.ts` 1686) and by `soilMemoryYieldFactor` (`agronomy.ts` 1786; `yield.ts` 373-382), controlled by completed weed/spray work orders (`crop-operations.ts` 1182-1201, 1789-1806), suppressed by active cover crops, disclosed by `get_field_status` (raw value, stage, three-season projection and alerts), and projected by the advisory `projectWeedSeedbank` (`soil.ts` 1273-1322). One Medium defect (WS-01) keeps it from fully functional: the documented `controlled` branch of `advanceWeedSeedbank` has no production caller - the nightly caller always passes `false` - while the advisory projection passes `true`, so the projection and the live path model control differently. Economic return is **not established** without a fixed-seed run.
 
-### Enhancement pass
+## Stage matrix
 
-Every finding was re-derived from current source: **confirmed 4 / corrected 0 / invalidated 0 / new 0**. WS-02's proposed fix was improved: the `controlled` branch is not scaled by `days`, so wiring it into the per-tick loop would apply 4× the daily control. No runtime probe was performed; see [verification.md](verification.md).
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Identity and state | Fully functional | [stage-1-identity-and-state.md](stage-1-identity-and-state.md) |
+| 2 | Dynamics and live callers | Partially functional | [stage-2-dynamics-and-live-callers.md](stage-2-dynamics-and-live-callers.md) |
+| 3 | Advisory separation | Fully functional (advisory by design) | [stage-3-advisory-separation.md](stage-3-advisory-separation.md) |
+| 4 | Control decision and economics | Fully functional | [stage-4-control-decision-and-economics.md](stage-4-control-decision-and-economics.md) |
+| 5 | Cross-season persistence | Fully functional | [stage-5-cross-season-persistence.md](stage-5-cross-season-persistence.md) |
+| 6 | Observation and alerts | Fully functional | [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) |
+| 7 | Failure modes and recovery | Fully functional | [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) |
+| 8 | Profit, invariants and repeatability | Not established (economics); technically supported | [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md) |
 
-## Stage documents
-- [stage-1-2-identity-dynamics.md](stage-1-2-identity-dynamics.md) — identity/state and live dynamics.
-- [stage-3-4-advisory-control-economics.md](stage-3-4-advisory-control-economics.md) — advisory separation, control decision and economics.
-- [stage-5-6-persistence-observation.md](stage-5-6-persistence-observation.md) — cross-season persistence and observation/alerts.
-- [stage-7-8-failure-profit.md](stage-7-8-failure-profit.md) — failure modes, invariants, repeatability and profit.
+## Findings at a glance
 
-## Other files
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios.
-- [verification.md](verification.md) — what was verified, how, and what could not be.
+| ID | Severity | Finding |
+|---|---|---|
+| WS-01 | Medium | `advanceWeedSeedbank`'s `controlled` branch (-0.18) has no production caller: `agronomy.ts` always passes `controlled: false`, while `projectWeedSeedbank` passes `true`. The advisory projection therefore assumes a control law that production does not use (production control is multiplicative in `mechanicalSeedbankAfter` and the spray kernel). |
+| WS-02 | Low | The same weed state is published three ways: `get_field_status` returns the raw `weedSeedbank`, the observation tail publishes only a stage band labelled "never the hidden raw seedbank value", and `scout_field` omits it entirely. |
+| WS-03 | Low | The nightly growth flag treats any standing crop without a weed pass in 21 days as "escaped" (0.06/day), so a season with no weeding saturates the seedbank in about 15 days; the alert only fires at the medium/large stage. |
 
-Finding summary: **Critical 0 · High 0 · Medium 1 · Low 3.**
+Details and fixes: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

@@ -1,48 +1,81 @@
-# Findings and fixes — storm outage automation
+# Findings and fixes - storm-outage automation
 
-Ranked by severity. Evidence class in brackets. Seed 42 / standard diversified
-farm / 365 days; runtime not re-probed.
+Severity is judged for an AI agent playing a 365-day season through the public tools: can it see an outage, keep critical systems alive, and be rewarded for continuity?
 
-## H1 [High, corrected] Profit lens is a one-day power proxy
+Counts: Critical 0, High 1, Medium 5, Low 3.
 
-- Evidence: source-verified. `get_power_status` reports only the current power state, last night's executions and a fixed hazard note (`src/farmbench/tools/registry/operations.ts:855-879`); `powerSystemSummary` likewise exposes current booleans (`src/farmbench/engine/power-system.ts:743-751`).
-- Corrected: `powerSystemSummary` no longer exists in current source; the symbol at the cited range is `powerLoadSheddingPolicy` (`src/farmbench/engine/power-system.ts:741-756`). `get_power_status` also exposes `lowReserveAlert`, the export quote and a standalone-surplus estimate (`operations.ts:858-890`), so "only the current power state" is too broad - the finding stands as "no multi-day/season outage-cost projection".
-- Why: outage cost is a multi-day accumulation (fuel + skipped work), but the agent can only see today. It cannot compare generator capacity, fuel reserve or automation backup investment against expected season loss, so continuity decisions are blind.
-- Exact fix: add a read-only projection (e.g. `project_outage_cost`) that composes `stormOutageDays`, `generatorNightFuelLitres`, fuel price, installed automation load and a catalog outage probability into expected cents lost, and surface `outageDaysRemaining`, `fuelNightsRemaining` and `projectedSeasonOutageCostCents` in `get_power_status`.
-- Positive regression: an outage with no generator projects a large season cost; with a generator it projects only fuel cost plus residual.
-- Negative regression: grid up with full fuel projects near-zero cost.
+| Id | Severity | Summary |
+|---|---|---|
+| SOA-01 | High | Persona profit lens is a power-availability proxy plus a static electricity lot; no 365-day continuity comparison |
+| SOA-02 | Medium | The scored power signal is a terminal one-day snapshot, not a season integral |
+| SOA-03 | Medium | Generator fuel burn ignores the load carried and burns while unable to carry it |
+| SOA-04 | Medium | Campaign outage steps ignore their declared duration and collide as `ALREADY_OUT` |
+| SOA-05 | Medium | `power_outage` playbook `start_generator` changes no power state; `check_cold_chain` stamps every structure |
+| SOA-06 | Medium | Most physical systems never consult power despite a published `skip_all` policy |
+| SOA-07 | Low | `report_grid_outage extend` is unbounded across the year and caller-controlled |
+| SOA-08 | Low | Selling the transfer-switch asset leaves a registered infrastructure generator behind |
+| SOA-09 | Low | Skip reasons collapse "no generator", "too small" and "no fuel" into `power_unavailable` |
 
-## M1 [Medium] `report_grid_outage` can extend an active outage up to 30 days
+## SOA-01 - Profit lens is a power proxy
 
-- Evidence: source-verified. With `extend=true`, `outageDaysRemaining = min(MAX_OUTAGE_DAYS, max(priorRemaining, days))` (`src/farmbench/engine/power-system.ts:284-286`); the tool forwards `extend` (`tools/registry/operations.ts:794-795`) but its description does not mention it (`operations.ts:787-788`).
-- Why: repeated calls can keep the grid down for weeks, and an agent that does not read the result may not realise it extended the outage. The bound limits but does not prevent this. (The prompt rated this High; it is downgraded here because it needs an explicit flag and the remaining days are returned in the result.)
-- Exact fix: document `extend` in the tool schema, require a `cause` and echo `previousOutageDaysRemaining` vs `outageDaysRemaining`, and cap extensions to the current outage's original cause.
-- Positive regression: `extend=true` on a 2-day outage with `days=5` reports 5 and discloses the increase.
-- Negative regression: `extend=false` still returns `PRECONDITION_FAILED` while down.
-- Re-verified: `src/farmbench/engine/power-system.ts:249-305` and `src/farmbench/tools/registry/operations.ts:783-819` (source-verified). The "cap extensions to the original cause" part of the fix is already implemented: an `extend` keeps the prior cause (`power-system.ts:278-283`). Remaining gap is disclosure in the schema/description and the silent override of a caller-supplied `cause` (no `ignoredArgs` when the prior cause is a known cause).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1020-1026`; `powerLens` `:609-646`.
+- **Why it matters:** the arms are labelled `grid-up`/`outage`, but the transform sets `power.availabilityFactor`, adds an automation asset and rewrites an electricity lot value - no outage, no skipped rule, no fuel.
+- **Exact fix:** add an outage-transform lens that sets `extendedSystems.power = { gridUp: false, outageDaysRemaining: 5, generatorKw, generatorFuelL, autoTransfer: true }` on a state with automation assets and prices skipped work plus fuel; or add a fixed-seed driver arm and publish the artifact.
 
-## L1 [Low] `powerAvailable` is true when no power seam exists
+## SOA-02 - Terminal power snapshot
 
-- Evidence: source-verified. `if (power === undefined) return true` (`src/farmbench/engine/power-system.ts:215-217`).
-- Why: before any outage is reported (which creates the seam) automation always reports powered, so a fresh farm cannot observe `power_unavailable`. This is a deliberate neutral default but can mislead an agent into thinking backup is configured.
-- Exact fix: in `get_power_status`, when `power === null`, return `backupConfigured: false` and note that availability is a neutral default rather than a verified generator.
-- Positive regression: fresh farm reports `backupConfigured: false`.
-- Negative regression: after `installGenerator`, reports `backupConfigured: true`.
-- Re-verified: `src/farmbench/engine/power-system.ts:215-224` (source-verified) - the no-seam branch still returns `true`; `get_power_status` returns `available: powerAvailable(state)` with `power: null` on a fresh farm (`operations.ts:858-863`).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/scoring.ts:1225-1236` (`uptimeConditionAdjustment`), `:718-722` (`powerContinuityCents`).
+- **Why it matters:** only the final state is priced; outage history and skipped work across the year are invisible to NAV, so continuity is not actually rewarded.
+- **Exact fix:** persist a bounded yearly continuity ledger (outage nights, generated nights carried, litres, rules skipped) and derive the adjustment from `1 - outageNights / 365` (or an equivalent published integral) instead of the instantaneous flag.
 
-## Enhancement pass summary
+## SOA-03 - Fuel burn ignores load
 
-- H1 Corrected (High unchanged): claim stands, but `powerSystemSummary` is gone - current owner is `powerLoadSheddingPolicy` (`power-system.ts:741-756`) - and the tool does expose reserve/export reads beyond current booleans.
-- M1 Confirmed; part of the proposed fix (preserve the original cause on extend) is already implemented at `power-system.ts:278-283`.
-- L1 Confirmed (`power-system.ts:215-224`).
-- Counts: confirmed 2, corrected 1, invalidated 0, new 0.
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/power-system.ts:334-342` (`generatorBurnForNight`), `:363-390` (`advancePowerNight` carrying), `:159-175` (`installedAutomationLoadKw`).
+- **Why it matters:** a 20 kW generator carrying 1 kW burns as much as one at full load, a generator too small to carry the load still burns fuel, and the infrastructure condition derate is ignored in burn.
+- **Exact fix:** `max(1, min(effectiveKw, max(loadKw, 1)) * GENERATOR_BURN_L_PER_KW_NIGHT)`, skip when load is zero, and use `generatorKw * generatorInfrastructureFactor` for the burn basis.
+- **Positive regression:** with zero automation load the generator burns no fuel (today it burns 1 L). **Negative regression:** a 20 kW unit carrying up to 20 kW still burns exactly 1 L, and the reserve-hours projection and exhaustion notice stay consistent with the ledger litres.
 
-<!-- closure-pass:start -->
-## Closure pass
+## SOA-04 - Campaign outage duration ignored
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| H1 | High | OPEN | `tools/registry/operations.ts:855-890` still reports only current power state, reserve alert, export quote and standalone surplus; `powerLoadSheddingPolicy` (`power-system.ts:741-756`) publishes current state only. No multi-day/season outage-cost projection. No register fix. |
-| M1 | Medium | OPEN | `report_grid_outage` still forwards `extend` (`operations.ts:794-795`) without documenting it (`:787-788`); the bound is still `min(MAX_OUTAGE_DAYS, max(priorRemaining, days))` (`power-system.ts:284-286`). Cause preservation on extend is already implemented (`:278-283`). |
-| L1 | Low | BY-DESIGN | `power-system.ts:215-217` returns `true` when no power seam exists - a deliberate neutral default (grid assumed up). Residual: `get_power_status` (`operations.ts:858-863`) does not distinguish "no backup configured" from verified availability. |
-<!-- closure-pass:end -->
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/events.ts:1145-1156`; `src/farmbench/engine/weather-compound-disasters.ts:37-98`; `src/farmbench/engine/power-system.ts:448-457`.
+- **Why it matters:** a `power_outage` step is `ceil(severity*4)` days, not its declared `durationDays`; a same-day derecho already down makes the power step a dropped `ALREADY_OUT`.
+- **Exact fix:** derive campaign-step outage days from `durationDays` (bounded by `MAX_OUTAGE_DAYS`) and use `extend: true` when already down, keeping the larger remaining count.
+
+## SOA-05 - Playbook actions are not functional
+
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/emergency-response.ts:88-103` (playbook), `:188-286` (`applyPlaybookAssetEffect`), `:440-560` (`respondToIncident`).
+- **Why it matters:** `start_generator` only records an action and charges 1,800 c; no generator starts and the grid stays down. `check_cold_chain` sets `coldStore: true` on every structure for 1,400 c.
+- **Exact fix:** add a `power_outage`/`start_generator` branch that starts the generator (or hands off to `refuel_generator` with the fuel quote and returns the resulting power state), and scope `check_cold_chain` to structures that hold cold-chain product, returning the touched ids.
+
+## SOA-06 - Most systems ignore power
+
+- **Evidence class:** source-verified.
+- **Location:** `powerAvailable` consumers in `src/farmbench/engine` (automation, automation-assets, farm-security, herd-work, diversified-enterprises, scoring, power-system); `powerLoadSheddingPolicy` `src/farmbench/engine/power-system.ts:770-800`; e.g. `src/farmbench/engine/water-operations.ts:272-319`.
+- **Why it matters:** the published policy is `skip_all`, but stock-water supply, greenhouse climate, milking and drying keep operating as if the grid were up.
+- **Exact fix:** thread power into the physically dependent gates or publish a `powerDependentSystems` map that states which systems are intentionally grid-independent.
+
+## SOA-07 - Unbounded extension
+
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/power-system.ts:288-331`; tool `src/farmbench/tools/registry/operations.ts:834-877`.
+- **Why it matters:** `extend: true` can keep the grid down all year with no fee or event binding; the state is caller-controlled.
+- **Exact fix:** require an active event/campaign id to extend and cap cumulative extension per crop year.
+
+## SOA-08 - Generator asset residue
+
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/automation-assets.ts:573-640`.
+- **Why it matters:** selling the transfer switch zeroes `generatorKw`/fuel/autoTransfer but a registered infrastructure `generator` asset keeps its NAV and status.
+- **Exact fix:** when the last transfer-switch asset is sold, mark or remove the linked generator asset, or report both sources in `get_power_status`.
+
+## SOA-09 - Collapsed skip reasons
+
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/automation.ts:586-600,713-717,767-775`.
+- **Why it matters:** the agent cannot tell whether to refuel, buy capacity or buy a generator from the recorded reason alone.
+- **Exact fix:** return a structured reason from the power seam (`grid_down`, `no_generator`, `load_over_capacity`, `no_fuel`) and record it on the execution.

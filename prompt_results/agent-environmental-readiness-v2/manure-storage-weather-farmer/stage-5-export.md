@@ -1,44 +1,46 @@
 # Stage 5 - Export
 
-Question: does `haulManure` mint an already-settled lot that bulk sale retires without a second credit?
+Does `haulManure` mint an already-settled lot that bulk sale retires without a second credit?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Haul/sell exposed | Yes, `manage_manure action=haul|sell` | `src/farmbench/tools/registry/manure-storage.ts:174-213` | source-verified |
-| Facility must exist | Yes | `src/farmbench/engine/manure-storage.ts:751-758` | source-verified |
-| Quantity bounded by storage and herd pool | Yes | `src/farmbench/engine/manure-storage.ts:762-767` | source-verified |
-| Annual haul cap | Yes, 24 per crop year | `src/farmbench/engine/manure-storage.ts:774-777,728-735` | source-verified |
-| Freight priced | Yes, existing freight helper | `src/farmbench/engine/manure-storage.ts:778-779` | source-verified |
-| Sale revenue credited at haul | Yes | `src/farmbench/engine/manure-storage.ts:780,806-813` | source-verified |
-| Lot minted already settled | Yes, `saleSettled: true`, `valueCents: 0` | `src/farmbench/engine/manure-storage.ts:828-842` | source-verified |
-| Bulk sale respects the flag | Yes, retires with `revenueCents: 0`; repeat is `ALREADY_SETTLED` | `src/farmbench/tools/registry/manure.ts:62-85` | source-verified |
-| Mass drawn from pool and storage | Yes | `src/farmbench/engine/manure-storage.ts:796-805` | source-verified |
+- `manage_manure action=haul|sell` -> `src/farmbench/engine/manure-storage.ts#haulManure`.
+- `sell_bulk_lot` -> `src/farmbench/tools/registry/manure.ts` (`sellBulkManureLot`).
+- Catalog price: `src/farmbench/catalog/data/products/livestock.json` (`manure`, 2 cents/kg).
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** `manage_manure` actions `haul`/`sell` with `facilityId`, `kg`, `distanceKm`.
-- **Registration / availability:** `manureStorageToolEntries` (`registry.ts:162`).
-- **Handler:** `haulManure` (`manure-storage.ts:742-853`).
-- **Engine mutation:** facility level, mass ledger, haul record, inventory lot, ledger.
-- **Scheduler / Night caller:** none; the operator invokes it.
-- **Persisted state / invariants:** haul record capped per year (`:728-735`), settled-lot flag (`:60-68`).
-- **Observation / alert:** status haul counts (`manure-storage.ts:163-165`).
-- **Ledger / NAV:** storage debit for freight, other_income credit for revenue, cash netted (`:251-297,806-813`).
-- **Source symbol:** `haulManure` (`manure-storage.ts:742`), `sellBulkLot` (`src/farmbench/tools/registry/manure.ts:43`).
-- **Evidence class:** source-verified.
+`lat.md/environmental-systems.md#Manure storage and valorization`: `haulManure` prices export
+with the existing freight helper and mints an already-settled, zero-book-value lot, which the
+bulk-sale tool retires without a second cash credit; hauls are capped at 24 per crop year.
+
+## Source trace
+
+- `haulManure` validates the facility, integer kg <= stored level, distance, price, and the
+  per-year haul cap (`haulsForYear`). It computes `loads = ceil(kg / MANURE_KG_PER_LOAD)` from
+  the truck payload, charges `freightCostCents(distanceKm, loads)` to `storage` and credits
+  `other_income` for `kg * priceCentsPerKg` in one balanced `pay` posting, with cash netted.
+- It removes `min(kg, herdKg)` from the herd pool and `kg` from the named facility, records a
+  `ManureHaulRecord` (`saleSettled: sell`), and when selling mints an inventory lot
+  `{productId: 'manure', quantity: kg, valueCents: 0, saleSettled: true}`.
+- `sell_bulk_lot` sees `saleSettled === true`: it zeroes the lot (quantity/value) and returns
+  `OK` with `revenueCents: 0, saleSettled: true`, or `ALREADY_SETTLED` on a repeat.
 
 ## What works
 
-The export path is single-writer and single-credit: revenue is paid once at the haul, the minted lot has zero book value and a settled flag, and bulk sale retires it without paying again. The per-crop-year haul cap is correctly scoped so retained records from a prior year do not consume this season's allowance.
+- Revenue is paid once, at haul time, through a balanced ledger entry; the lot carries zero book value so NAV is not inflated.
+- Bulk sale retires the lot with no second credit and a repeat is refused with a registered code.
+- The 24-haul annual cap is per crop year, so retained records from an earlier year do not consume next season's allowance (resolved).
+- Freight is charged separately and net proceeds are published.
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-- The sale price comes from the catalog when a `manure` product with a `kg` unit exists, otherwise a provisional 1.2 cents/kg; the status does not disclose which price the next haul will use.
-- Export requires both the facility level and the herd pool to cover `kg` (`:762-767`); if the two views diverge, a full facility can refuse an export.
+1. **No owner hours or labour for hauling (Low).** The haul is a pure cash+mass action; loading and hauling charge no hours, unlike compost pile/turn.
+2. **Sale price makes export a loss by construction (Low).** Catalog manure is 2 cents/kg while the stored nutrient value used by application is much higher; hauling at the truckload freight rate usually nets negative (`netProceedsCents` is published, so it is visible, not hidden).
+3. **The settled lot must be retired manually (Low).** Nothing prunes it if the agent forgets `sell_bulk_lot`; it sits at zero value in inventory (harmless, but it counts against lot caps and id lists).
 
-## Fixes
+## How to fix
 
-- Publish the resolved price and its source in status before the haul.
-- Assert pool == storage level (or use storage as the sole authority) so export cannot be blocked by a stale pool.
+- Charge haul/loading owner hours like the compost actions.
+- Surface a per-kg nutrient-equivalent comparison beside the sale price so the agent can see the trade.
+- Auto-retire a `saleSettled` lot at the next Night, or document the manual step in the haul response.

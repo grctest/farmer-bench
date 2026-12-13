@@ -1,19 +1,51 @@
-# Stage 2 — Planting into a rain-prone window
+# Stage 2 - Planting into a rain-prone window
 
-The agent plants a crop while the forecast is wet, binding seed, machine and operator through a planting work order.
+The soil-temperature gate, the planting-date curve, trafficability and the
+work-order binding path for `plant_field`.
 
 ## What works
 
-- Soil-temperature gates exist in two forms: the legacy `soilTemperatureGate` over `PLANTING_SLOPES` (`src/farmbench/engine/timing-curves.ts:212-224`) and the calibrated `calibratedPlantingSoilTempGate` over `CALIBRATED_PLANTING_WINDOWS` (`src/farmbench/engine/timing-curves.ts:453-465`). Corn/soybean gate at 10 °C; potato at 7.2 °C.
-- Late-planting loss is priced by `calibratedPlantingYieldFactor` (`src/farmbench/engine/timing-curves.ts:433-450`) with per-tier `lossPerDay`; final-planting coverage voids insurance past the deadline (`finalPlantingCoverage`, `src/farmbench/engine/timing-curves.ts:1019-1029`).
-- The planting tool enforces trafficability before binding: `FIELD_NOT_TRAFFICABLE` with the `soilTrafficBlock` reason unless overridden (`src/farmbench/tools/registry-work-order-planting.ts:797-807`).
-- Planter depth and population affect stand through `planterDepthFactor` / `populationYieldFactor` (`src/farmbench/engine/timing-curves.ts:789-832`).
+- `CALIBRATED_PLANTING_WINDOWS` fixes per-crop optimum windows and soil gates
+  (corn 10 C, soybean 10 C, spring grain 4 C, potato 7.2 C)
+  (`src/farmbench/engine/timing-curves.ts:334-415`), and
+  `calibratedPlantingSoilTempGate` is the single gate read
+  (`src/farmbench/engine/timing-curves.ts:453-465`). `source-verified`.
+- Cold seedbeds warn and reduce predicted germination instead of refusing;
+  the zone path mirrors the field vocabulary `cold_seedbed:<C>C`
+  (`src/farmbench/engine/crop-zones.ts:368-383`; whole-field warning at
+  `src/farmbench/tools/registry-work-order-planting.ts:1390-1405`).
+  `source-verified`.
+- Planting-date yield loss is settled from `CALIBRATED_PLANTING_WINDOWS`
+  through `calibratedPlantingYieldFactor` and folded into the stand's
+  `plantingFitness` at completion
+  (`src/farmbench/engine/crop-completion.ts:815-831`). `source-verified`.
+- A residual-herbicide plant-back wait is enforced against the last completed
+  spray (`carryoverPlantBackDays`), and mechanical weeding does not restart it
+  (`src/farmbench/tools/registry/field-work.ts:319-339`;
+  `src/farmbench/engine/application-constraints.ts`). `source-verified`.
+- Untrafficable fields are refused by default with `FIELD_NOT_TRAFFICABLE` and
+  the reason string from `soilTrafficabilityReason`
+  (`src/farmbench/engine/soil.ts:463-474`;
+  `src/farmbench/tools/registry-work-order-planting.ts:832-842`);
+  `trafficOverride` is exposed in the provider schema through
+  `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/input-schema-fallbacks.ts:1457`).
+  `source-verified`.
+- `seed_units` is a required-argument alternative, so the provider schema does
+  advertise it (`src/farmbench/tools/registry.ts:450-454`). `source-verified`.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- The agent can see today's rain but the crust event is driven by 48 h accumulation *after* planting (`CRUSTING_EMERGENCE.windowHours = 48`, `src/farmbench/engine/timing-curves.ts:471-478`). Nothing in the planting tool warns "this planting window overlaps a forecast 25 mm/48 h event", even though `get_weather_forecast` exists. The crust decision is therefore reactive.
-- `PLANTING_SLOPES` values are explicitly "provisional ... pending calibration" (`src/farmbench/engine/timing-curves.ts:33-37`), and `crustingStandFactor` hardcodes `'loam'` regardless of field texture (`src/farmbench/engine/timing-curves.ts:244`). The alias is advisory, but a caller that uses it silently mis-prices silt-loam/clay fields. (Low, F-6.)
+- The soil-temperature gate is advisory for planting; only zero predicted seed
+  quality refuses. That is intentional (`lat.md/crops.md#Planting timing and
+  weather losses`) but means an agent can book a corn plant at 6 C soil and
+  only see a warning.
+- Nothing on the order path prices the 48-hour crust risk of the *forecast*
+  window. The agent must infer it from `get_climate`/forecast reads; the
+  planting tool has no crust-risk refusal or warning. `source-verified`
+  (absence in `registry-work-order-planting.ts`).
 
-## What is live
+## Agent consequence
 
-Planting binds real seed inventory or posts a seed expense (`src/farmbench/tools/registry-work-order-planting.ts:437-461`, `:491-560`), so a replant later costs real seed again.
+The window mechanics are live and deterministic. The crust decision is left
+entirely to the agent's forecast reasoning - which is the intended skill - but
+the tool surface gives no crust-specific feedback at booking time.

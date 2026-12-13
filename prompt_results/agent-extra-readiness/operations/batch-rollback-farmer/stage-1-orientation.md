@@ -1,32 +1,27 @@
 # Stage 1 - Orientation
 
-Does the agent see the session's mutable state before submitting a batch?
+The agent's pre-batch view is the observation surface built by `src/farmbench/engine/observe.ts#buildObservation` and returned by `get_observation` through `src/farmbench/runner/dispatcher.ts#invokeTool`.
 
-## Evidence matrix
+## What works
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_observation` is registered in the observe domain; `buildObservation` projects work orders, notices, deadlines (`src/farmbench/engine/observe.ts#buildObservation`, payload assembly at 3520). |
-| Reachable | Yes | `invokeTool` admits `get_observation` by phase registry (`src/farmbench/runner/dispatcher.ts#invokeTool`, 913). |
-| Executed | Yes | Provider loop calls tools through `invokeBatch` (`src/farmbench/providers/session.ts`, 985). |
-| Effective | Yes | Every envelope carries `stateHash`, `navCents`, `roundsUsed`, `roundsLeft` (`dispatcher.ts#envelope`, 676-722). |
-| Observable | Yes | Work-order status, paused orders and notices are in the observation; `get_grid_status` exposes live/persisted grid truth. |
-| Settled/durable | N/A | Read-only. |
-| Repeatable | Yes | Same seed/state gives the same observation. |
+- `get_observation` is an ordinary tool call: it goes through `invokeTool` -> `invokeToolInternal` -> `invokeToolCore` (`dispatcher.ts:924`, `:949`, `:1008`), is idempotent per round (`idempotencyKey`, `dispatcher.ts:901`), and is transcript-recorded (`dispatcher.ts:987`).
+- The observation carries the state the batch is about to mutate: work orders with `status`, `priority`, `pausedDay`, `resumeConditions`, `stale` (`src/farmbench/engine/observe.ts#WorkOrderObservation`, `observe.ts:1651`), plus alerts, deadlines and activity.
+- Every envelope carries `stateHash` and `navCents` (`ToolEnvelopeBase`, `dispatcher.ts:321`), so the agent has a before/after digest for `run.state`.
+- Round and three-strike lock telemetry is attached to `get_observation` via `src/farmbench/tools/tool-codes.ts#withObservationRounds` (`dispatcher.ts:1559`).
 
-## Trace
+## What is missing for an AI agent
 
-- **Tool/schema:** `get_observation` plus `get_grid_status` (`src/farmbench/tools/registry/grid.ts`, 138-139, domain `observe`).
-- **Registration/availability:** `availableToolsForState` filters by phase; observe tools are `'*'`.
-- **Handler:** `buildObservation` and `grid.ts#liveGridSummary`.
-- **Engine mutation:** none (read-only; `isReadOnlyTool`).
-- **Scheduler/Night caller:** N/A.
-- **Persisted state/invariants:** reads `session.run.state`; no mutation.
-- **Observation/alert:** `deadlines`, `alerts`, `notices`, work-order list.
-- **Ledger/NAV:** envelope `navCents` from `navSnapshot`.
-- **Source symbol:** `src/farmbench/runner/dispatcher.ts#invokeTool`, `src/farmbench/engine/observe.ts#buildObservation`.
-- **Evidence class:** source-verified.
+- The orientation digest covers `run.state` only. `session.gridWorld` (the raster store) is not part of `run.state`, so `stateHash` cannot testify about grid rollback; the agent must use `get_grid_status` for that (see below).
+- `GridTickSnapshot` (`src/farmbench/engine/spatial/grid-tick.ts:1445`) is a persistence record read only through `src/farmbench/persistence/grid-snapshots.ts`; the agent-facing live raster truth is `get_grid_status` instead.
 
-## Result
+## What works
 
-Orientation is functional. The agent can read the mutable farm state (work orders, notices, grid summary) before batching, and each envelope reports the state hash and NAV it will be rolling back to. The snapshot object itself is runner-internal, which is appropriate; the agent needs the state, not the snapshot record.
+- `get_grid_status` (`src/farmbench/tools/registry/grid.ts:138`, domain `observe`, read-only) returns `liveChecksum: gridLiveChecksum(world)` plus per-field entry checksums when the dispatcher supplies `gridWorld`, `seed` and `rollupCache` (`dispatcher.ts:1458-1474`). The agent can therefore compare the raster checksum before and after a failed batch.
+
+## What is broken
+
+- `liveGridSummary` calls `lastGridTickStats()` with no world (`tools/registry/grid.ts:86`), so the LOD/tick block falls back to the process-global `lastStats` (`grid-tick.ts:280-290`) instead of `context.gridWorld.lastStats`. Under concurrent sessions the agent can see another run's tick stats - finding F5.
+
+## Fix
+
+Pass `context.gridWorld` to `lastGridTickStats` in `liveGridSummary`.

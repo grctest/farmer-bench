@@ -1,83 +1,124 @@
-# Flower grading line - findings and fixes
+# Findings and fixes - flower grading line
 
-The prompt's premise that no flower grading line or florist grades exist is false in current source; see the README corrections. FG-01 (cull barred from premium outlets) is verified resolved.
+Fresh ids for this run. All findings are source-verified; none is a runtime result. The prompt's premise that no flower grading line and no florist grades exist is stale: `POSTHARVEST_LINES.flower_grading` and the `FLOWER_GRADES` ladder are in current source.
 
-## FG-A - The named `flower_grading_line` does not exist as a processing line
-- Severity: High
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:55-196`; equivalent at `src/farmbench/engine/postharvest.ts:90-100`
-- Why: `build_processing_line kind=flower_grading_line` returns `UNKNOWN_PRODUCT`; only `POSTHARVEST_LINES.flower_grading` exists, so an agent following the documented id finds no line.
-- Re-verified: `PROCESSING_LINES` still has no `flower_grading_line` key (`value-added-processing.ts:55-196`; the ornamental value-added entries are `bouquet`, `wreath`, `dried_flowers` at `:157-195`), and `isProcessingLineId` rejects the id before `buildProcessingLine` (`tools/registry/value-added-processing.ts:86-88`) (source-verified).
-- Fix: add a `flower_grading_line` entry to `PROCESSING_LINES` (or alias the id to the postharvest bench) and route it in `buildProcessingLine`.
-- Fix assessment: Needs improvement.
-- Improved fix: do not add a second `PROCESSING_LINES` entry. Flower grading is bunch-based and already implemented as `POSTHARVEST_LINES.flower_grading` (`postharvest.ts:90-100`, `433-666`), while `processValueAddedBatch` is kg-based (`value-added-processing.ts:619-915`). A duplicate line would also consume the shared `MAX_PROCESSING_LINES = 6` budget (`:288`) and double-count NAV for one physical bench; it collides with the postharvest-lines report's PH-E, because `MAX_POSTHARVEST_LINES = 8` already counts `flower_grading` (`postharvest.ts:45-101,160`). Alias `flower_grading_line` to the postharvest bench in the `build_processing_line` handler and have `get_value_added_status`/`get_postharvest_status` cross-reference the same line id.
-- Positive regression: `build_processing_line kind=flower_grading_line` builds (or resolves) one NAV-bearing line.
-- Negative regression: a second build returns `ALREADY_INSTALLED` and posts no capital. For the alias form, `build_postharvest_line kind=flower_grading` after the alias build must also return `ALREADY_INSTALLED`, and neither cap counter may move twice.
-- Severity note: kept at High, not the prompt's requested Critical. The prompt's Critical instruction is conditional on "no such line exists"; a live grading bench with tools, ledger and observation does exist (`postharvest.ts:90-100`, `433-666`). What is missing is the documented id, which is materially misleading but does not block the core loop.
+## FG-01 - High - The `flower_grading_line` identity and its stage structure are absent
 
-## FG-B - Grading does not sort into a/b/c/cull
-- Severity: High
-- Evidence: source-verified
-- Location: `src/farmbench/engine/postharvest.ts:577-609`
-- Why: one output lot receives a single grade from `lot.grade`/`flowerQuality.grade`; a mixed batch cannot produce the intended grade distribution.
-- Re-verified: `processHarvestLot` mints exactly one `gradedLot` with one grade (`postharvest.ts:577-595`), and a lot carries one `FlowerQualityState` snapshot (`flower-quality.ts:16-24`), so there is no per-bunch distribution in state to sort (source-verified).
-- Fix: split the kept quantity into per-grade output lots using `flowerHarvestGrade`, minting one lot per bucket and a cull lot.
-- Fix assessment: Needs improvement.
-- Improved fix: `flowerHarvestGrade` takes a `FlowerQualityInput`, not a lot (`flower-quality.ts:32-55`), and the persisted snapshot is aggregate. Splitting one aggregate grade into several buckets would be arbitrary. Either (a) derive a deterministic per-bunch distribution from the persisted snapshot (turgor, damagePct, remainingVaseLifeDays) seeded by lot id, then bucket each bunch, or (b) keep the single lot but persist and settle the grade as a haircut (already done via `GRADE_DISCOUNTS`) and document that a lot is homogeneous. The prompt's stage 3 ordering (a/b/c strictly ordered, cull unsellable as premium) already holds (`grade-discounts.ts:61-64`; `market-channels.ts:184`).
-- Positive regression: a mixed-quality input yields ordered `florist_a`/`florist_b`/`florist_c`/`cull` lots whose quantities sum to the kept total.
-- Negative regression: a caller-supplied `grade` arg never changes the bucket assignment; the sum of bucket quantities equals the kept quantity exactly (no rounding mint).
+- **Where:** `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` (`value-added-processing.ts:56-197`); the only flower bench is `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES.flower_grading` (`postharvest.ts:90-101`).
+- **What:** there is no value-added `flower_grading_line`; the bench declares no grade -> cool -> pack stages, has no bunch capacity and no per-batch stage cost. The three capabilities live in four seams (harvest grade evaluation, cooler infrastructure, grading bench, bouquet line).
+- **Impact:** the named entity in the prompt does not exist as an addressable line; an agent cannot discover or reason about it as one thing.
+- **Fix:** either (a) add `flower_grading_line` to `PROCESSING_LINES` with `inputProductId: 'flower'`, `capacityKgPerDay` derived from a published bunches-per-day figure, `grade: 'florist_a'`, and stage state on `ProcessingLineState` (graded/cooled/packed) consumed by `processValueAddedBatch`; or (b) extend `PostharvestLineState` with the same stage fields and keep the bench id. Register the build in the same entry group and route `postharvest.ts#processHarvestLot` for cut-flower lots.
+- **Regression scenarios:** positive - building the line exposes exactly one tool entry and a status readout with its stages; negative - a second build of the same kind is refused `ALREADY_INSTALLED`.
 
-## FG-C - Cooling and packing are not stages of the grading line
-- Severity: High
-- Evidence: source-verified
-- Location: `src/farmbench/engine/postharvest.ts:433-666`; `src/farmbench/engine/infrastructure-assets.ts:1159-1163`; `src/farmbench/engine/value-added-processing.ts:296,800`
-- Why: the grading bench has no cool/pack parameters or temperature input; `flowerCoolerSpoilageFactor` varies only with structure condition; the `packaged` shelf-life bonus applies only to value-added batches, not graded lots.
-- Re-verified: `processHarvestLot` never reads holding temperature/RH or packaging (`postharvest.ts:433-666`); the cooler's temperature/RH and spoilage factor are consumed by storage decay (`crop-quality.ts:1253-1290`), not the bench; `PACKAGED_SHELF_LIFE_BONUS_DAYS` is applied only in `processValueAddedBatch` (`value-added-processing.ts:296`, `:799-805`) (source-verified).
-- Fix: add cool and pack stages to the flower grading line that read persisted holding temperature/RH and packaging state, with a warm/skipped cool penalty through the Night pass.
-- Fix assessment: Needs improvement.
-- Improved fix: do not add a second cooling mechanic. Temperature/RH-driven decay already lives in `advanceStoredCropQuality` (`crop-quality.ts:1265-1290`), so a line-level cool penalty would double count. Bind the bench to the existing cooler seam: stamp the graded lot's shelf life from the linked cooler's holding conditions (e.g. extend `gradedShelfLifeDays` when the lot is stored in a serviceable flower cooler) and let the Night decay own the downgrade. Add packaging to graded lots as a costed option with a documented shelf-life-only benefit (as in F-FREEZING-10).
-- Positive regression: a cooled, packed lot retains its grade longer than an uncooled lot.
-- Negative regression: packing can never raise a cull to `florist_a`; total decay for a warm lot is not counted twice (line stage plus Night storage pass).
+## FG-02 - High - The grading bench does not grade, and accepts cull
 
-## FG-D (Medium, scope corrected) - Bouquet is a separate line, not a grading-line option
-- Severity: Medium
-- Evidence: source-verified
-- Location: `src/farmbench/engine/value-added-processing.ts:157-169`
-- Why: `PROCESSING_LINES.bouquet` consumes raw flower lots; it is not an optional step that consumes graded bunches.
-- Correction: "consumes raw flower lots" is incomplete. The bouquet line accepts any flower lot whose product id maps to `flower`, including a graded bunch, because `processHarvestLot` keeps the source `productId` and `unit` on the graded lot (`postharvest.ts:577-595`) and `processValueAddedBatch` matches by input alias (`value-added-processing.ts:644-653`). What is true is that no graded input is required and there is no grading-line integration.
-- Fix: allow the bouquet line to consume graded flower lots and require a graded input.
-- Fix assessment: Needs improvement.
-- Improved fix: requiring a graded input would regress the raw-flower bouquet path used by the bouquet scenario. Add an optional "bouquet from graded bunches" flow (e.g. a `gradedOnly` flag or a separate bouquet step that reads the persisted grade) and keep the raw path.
-- Positive regression: graded bunches feed bouquet assembly and produce `processed_bouquet` with the graded source's persisted grade on the output lot.
-- Negative regression: bouquet assembly without input bunches returns `INVALID_QUANTITY`; a raw (ungraded) bunch still works on the existing path.
+- **Where:** `postharvest.ts#processHarvestLot` (`:583-586`); profile (`:90-101`); harvest grader `flower-quality.ts#flowerHarvestGrade` (`:56-79`).
+- **What:** for flower lots the bench copies `lot.grade ?? snapshot.grade ?? 'florist_c'`; its own `grade: 'florist_a'` is never applied and no sorting occurs. A `cull` lot is accepted, charged labour, and returns as `cull` (plus a 15% value premium that can never be realized at a premium outlet).
+- **Impact:** the advertised grading capability is dead at the line; labour is wasted on unsellable output.
+- **Fix:** at intake refuse `cull` (`CULL_LOT` with a disposal enabling tool); at the bench, recompute the grade from persisted stem quality (reuse `flowerHarvestGrade` on the persisted snapshot) and persist it on the output instead of copying.
+- **Regression scenarios:** positive - a `florist_b` lot is re-sorted to the grade implied by its persisted snapshot; negative - a cull lot is refused without posting labour.
 
-## FG-E (Low, scope reduced) - Status omits grade counts and cool/pack state
-- Severity: Low
-- Evidence: source-verified
-- Location: `src/farmbench/tools/registry/crop-animal-expansion.ts:142-196`
-- Why: `get_postharvest_status` reports capacity but not per-grade counts or cool/pack state.
-- Re-verified: the status payload now includes `capacityRemainingKgByLine` and `gradedLots` with `gradeAgeDays`, `shelfLifeDays`, `spoiled` and `enablingTool` (`crop-animal-expansion.ts:156-193`). It still omits per-grade counts, the grade label itself, and cool/pack state (source-verified).
-- Fix: add grade counts and holding/cooling state to the status payload once the stages exist.
-- Positive regression: status lists a/b/c/cull counts for the current batch.
-- Negative regression: a spoiled lot is still flagged with `dispose_expired_finished_good`.
+## FG-03 - High - Expired graded flower lots are accepted by value-added processing
 
-## New findings (enhancement pass)
+- **Where:** `value-added-processing.ts#processValueAddedBatch` (`:735-758`); graded lifecycle `postharvest.ts:590-593`, `:676-742`; gate `value-added-processing.ts#gradedLotSaleGate` (`:444-470`).
+- **What:** a `-GRADED` flower lot past its 7-day shelf life (written down 60%, stamped `gradedSpoiled`) can be processed into a bouquet/wreath/dried-flower finished good with a fresh 10-365 day shelf life.
+- **Impact:** expiry laundering; the dated life is bypassed by the one outlet that reprices it upward.
+- **Fix:** at the top of `processValueAddedBatch`, refuse graded lots that are spoiled or past `gradedAt + gradedShelfLifeDays` (`EXPIRED_PRODUCT`), or reuse `gradedLotSaleGate`.
+- **Regression scenarios:** positive - a fresh graded bunch lot still processes; negative - a spoiled graded lot is refused non-destructively.
 
-## NEW-01 - Finished flower goods bypass the persisted florist grade at both outlets
-- Severity: Medium
-- Evidence class: source-verified
-- Location: `src/farmbench/tools/registry/markets.ts:145-251` (`sellFinishedGoodLot` price at `:159`); `src/farmbench/tools/registry/market-channels.ts:1103-1105`; `src/farmbench/engine/value-added-processing.ts:845-853`; `src/farmbench/engine/grade-discounts.ts:58-64`
-- Why: `processValueAddedBatch` persists the source flower grade on the finished lot (`florist_a/b/c/cull`, or the profile default), and Night decay can downgrade it further through the copied `storageQuality.flowerQuality` (`value-added-processing.ts:845-853`; `crop-quality.ts:1307-1318`). But `sell_product` settles every finished good at the flat line register (4,200 c/kg for `processed_bouquet`) and never reads the grade, and `sell_direct` passes no grade for finished goods (`finishedPrice === undefined ? { grade } : {}` at `market-channels.ts:1103-1105`), so `GRADE_DISCOUNTS` is never applied. A `florist_b`/`florist_c` bouquet, or one downgraded after processing, earns the same register as `florist_a`; at `sell_direct` only the lot book value differentiates.
-- Fix: derive the finished flower price from `finishedGoodPriceCentsPerKg` times the persisted grade multiplier (or pass `persistedFlowerSaleGrade(lot)` into `settledLotPriceCents` for finished goods) and apply the same rule at `sell_product` and `sell_direct`.
-- Positive regression: two bouquets from equal-value sources but grades `florist_a` and `florist_c` settle at ordered prices at both outlets.
-- Negative regression: a non-flower finished good (`processed_freezing`, grade `frozen`) keeps its register price unchanged; a cull flower lot is still refused/disposed at processing.
+## FG-04 - High - Labour cost divides a per-minute rate by 60
 
-## Enhancement pass summary
+- **Where:** `postharvest.ts#processHarvestLot` (`:527-531`, rate `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30` at `:193`) and `value-added-processing.ts#processValueAddedBatch` (`:847-852`, rate `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25` at `:404`).
+- **What:** both charge `(minutes x rate) / 60`, i.e. the per-minute rate as if it were per-hour. `DIRECT_LABOUR_CENTS_PER_HOUR = 1,800` divides by 60 because it is per hour.
+- **Impact:** 60x understated labour; the bench looks positive (+248.7c/kg) when at the stated rate it is negative (-93.3c/kg).
+- **Fix:** remove `/ 60` in both files (or rename the constants to per-hour).
+- **Regression scenarios:** positive - 1 kg through the bench charges 360c labour; negative - a caller cost argument cannot lower it.
 
-- FG-A: **Confirmed** (High). Still no `flower_grading_line`; equivalent bench exists. Fix improved to an alias to avoid a cap/NAV collision with PH-E.
-- FG-B: **Confirmed** (High). One grade per output lot. Fix improved: no per-bunch distribution exists in state.
-- FG-C: **Confirmed** (High). No cool/pack stage on the bench. Fix improved to bind the existing cooler seam instead of a second cooling mechanic.
-- FG-D: **Corrected** (Medium; scope). Bouquet also accepts graded flower lots; it just never requires or integrates with grading. Fix improved to preserve the raw path.
-- FG-E: **Corrected** (Low; scope reduced). Status now reports graded-lot age/shelf life; grade counts and cool/pack state remain missing.
-- NEW-01: **New** (Medium). Finished flower goods ignore the persisted florist grade at both sale outlets.
-- Evidence classes: all items source-verified. No runtime probe was run; economic results remain not verifiable.
+## FG-05 - Medium - Cooling and packing are not steps of the line; the bouquet is a sibling line
+
+- **Where:** `postharvest.ts:427-663` (bench has no cool/pack stage or packaging), `infrastructure-assets.ts:370-481` (cooler), `storage.ts:1750-1800` (`hold_flowers`), `value-added-processing.ts:158-170` (bouquet), `:854-856` (packaging only in the value-added processor).
+- **What:** cooling is separate infrastructure and holding; packing exists only as the value-added `packaged` flag; the bouquet is a separate owned line.
+- **Impact:** the "grade -> cool -> pack (-> bouquet)" pipeline is not one line and has no shared state or capacity.
+- **Fix:** add stage state to the line (FG-01) and let the bench consume the cooler's persisted setpoints and a packaging option with posted consumable cost.
+- **Regression scenarios:** positive - a packed bunch carries its pack cost and a shelf-life bonus in the batch record; negative - packing a cull cannot raise its grade.
+
+## FG-06 - Medium - Capacity is kg/day rather than bunches, and intake records no cut date or stem measurement
+
+- **Where:** `postharvest.ts:90-101` (`capacityKgPerDay: 300`), `:493-520`; `kgToLotUnit` (`:276-280`); output stamps (`:583-596`).
+- **What:** a bunch line is metered in kilograms, converted from catalog net weight, and floors to whole bunches. The output carries the source lot id and copied storage quality, but no cut date of its own and no stem measurement at the line.
+- **Impact:** opaque capacity math for agents thinking in bunches; a nearly exhausted capacity can reject a single bunch with `CAPACITY_EXCEEDED`.
+- **Fix:** publish capacity in bunches (or both) and record `cutDay`/stem length at intake.
+- **Regression scenarios:** positive - capacity readout is in bunches and matches the bunch ledger; negative - an over-capacity deposit is still refused specifically.
+
+## FG-07 - Medium - The line gates no downstream sale
+
+- **Where:** `market-channels.ts#sell_direct` flower path (`:790-800`); `registry.ts#availableToolsForState` (`:950-977`).
+- **What:** a raw cut-flower lot can be sold directly as long as a serviceable cooler exists; no graded/packed check is made. The bench can be built and never used.
+- **Impact:** the line is optional decoration rather than part of the sale loop.
+- **Fix:** in `availableToolsForState`/`sell_direct`, require a graded or packed stamp for florist-demand channels (keep a cull/raw outlet), and name `process_harvest_lot` as the enabling tool in the rejection.
+- **Regression scenarios:** positive - a graded bunch sells to the florist channel; negative - a raw bunch is redirected to the bench or a raw channel.
+
+## FG-08 - Medium - Three expiry clocks are not reconciled, and the graded expiry is not enforced at spot/elevator
+
+- **Where:** vase life `flower-quality.ts:153-207`; graded 7-day stamp `postharvest.ts:676-742`; batch shelf life `value-added-processing.ts:1029-1138`; graded gate only at `market-channels.ts:851` and `community.ts:437`.
+- **What:** the same lot can be fresh by vase life, expired by the graded stamp and (if processed) on another batch clock. `sell_spot`/`settle_elevator` never read the graded stamp.
+- **Impact:** inconsistent expiry truth and an expired-lot sale path.
+- **Fix:** one expiry authority per lot family (derive vase-life expiry from the grade snapshot), and enforce the graded stamp at every outlet (see PH-01 in the post-harvest audit).
+- **Regression scenarios:** positive - an expired graded lot is refused at spot and direct; negative - a fresh lot with a short vase life still reports both clocks consistently.
+
+## FG-09 - Medium - `sell_structure` can decapitalise a live line
+
+- **Where:** `structures.ts#sell_structure` (`:176-215`), `#structureInUse` (`:56-130`); line structure `postharvest.ts:411-424`, `value-added-processing.ts:684-697`.
+- **What:** the line's structure is sellable; the sale pays cash and removes NAV, but the line record persists and keeps processing at full capacity; a rebuild is refused `ALREADY_INSTALLED`.
+- **Impact:** state inconsistency and an economic exploit.
+- **Fix:** refuse in `structureInUse` when the structure id backs a post-harvest/value-added line, with a decommission enabling tool; or remove the line atomically.
+- **Regression scenarios:** positive - an unrelated barn sells; negative - the bench structure is refused.
+
+## FG-10 - Medium - Oversized direct sale throws; `sell_product` blocks behind the first lot
+
+- **Where:** `market-channels.ts:601-607`, `markets.ts:1009-1011`; `markets.ts:179-180`, `:228-239`.
+- **What:** a quantity above the first finished lot's quantity raises a `RangeError` classified as `HARNESS_ERROR`; `sell_product` picks the first matching lot and returns `EXPIRED_PRODUCT` even when a fresh lot exists, with no `lotId` selector.
+- **Impact:** caller mistakes presented as harness faults; stranded fresh inventory.
+- **Fix:** pre-check quantity and return `INSUFFICIENT_INVENTORY`; accept `lotId` or select the first lot passing the gate.
+- **Regression scenarios:** positive - oversized request returns a domain rejection and a fresh lot sells behind a spoiled one; negative - expired-only inventory still refuses.
+
+## FG-11 - Low - Dead line condition and shallow invariants
+
+- **Where:** `postharvest.ts:133`, `:378`, `:442`; `invariants-extra.ts:941-993`.
+- **What:** `conditionPct` is written once at 100 and never updated, so the failed-line guard is unreachable and resale never changes; invariants do not check batch-to-line/lot references.
+- **Impact:** cosmetic maintenance state; malformed persisted batches can pass.
+- **Fix:** wear on processed kg plus a repair path; add reference assertions to `assertValueAddedState`.
+- **Regression scenarios:** positive - processing degrades condition and capacity; negative - a batch naming a missing line throws.
+
+## FG-12 - Low - No idempotency key on the bench pass
+
+- **Where:** `postharvest.ts:483-520`, `:565-578`.
+- **What:** a retried call on a partially consumed lot grades more of it into a second lot.
+- **Impact:** bounded double-spend of labour and capacity.
+- **Fix:** optional `clientBatchId` carried into the graded id or a once-keyed premium posting.
+- **Regression scenarios:** positive - same client id twice yields one lot; negative - distinct ids yield two.
+
+## FG-13 - Low - `sell_direct` schema admits `product_id`, handler reads `crop`/`cropId`
+
+- **Where:** `market-channels.ts:474-476`; `input-schema-fallbacks.ts:1216-1275`.
+- **What:** `product_id` is silently ignored.
+- **Impact:** ignored-argument policy violation.
+- **Fix:** resolve `product`/`productId` as a `crop` alias, or narrow the schema.
+- **Regression scenarios:** positive - `product_id` resolves the same lot; negative - caller price still ignored.
+
+## FG-14 - Low - Status readouts omit grade counts and holding conditions
+
+- **Where:** `crop-animal-expansion.ts:136-200`; `tools/registry/value-added-processing.ts:167-295`.
+- **What:** neither status tool summarises the florist grade distribution or the cooler's setpoints; healthy lots have no next-tool hint.
+- **Impact:** agent must inspect raw lots to decide grade/hold/sell.
+- **Fix:** add `gradeCounts` and `holding` to the readouts and `sell_direct`/`process_harvest_lot` hints.
+- **Regression scenarios:** positive - the readout shows counts by grade; negative - spoiled lots still name disposal.
+
+## Severity summary
+
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 0 | - |
+| High | 4 | FG-01, FG-02, FG-03, FG-04 |
+| Medium | 6 | FG-05, FG-06, FG-07, FG-08, FG-09, FG-10 |
+| Low | 4 | FG-11, FG-12, FG-13, FG-14 |

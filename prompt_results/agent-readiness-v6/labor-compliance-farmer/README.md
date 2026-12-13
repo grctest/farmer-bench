@@ -1,36 +1,31 @@
-# Labour-compliance farmer audit
+# Labour-compliance farmer - agent-readiness audit
 
-Persona: a paperwork-clean employer playing a full 365-day season through the public tool surface, whose edge is filings and protection (minimum-wage and guest-worker deadlines, PPE stock, zero employment penalties).
+Persona: a paperwork-clean employer whose edge is filings and protection - wage-record and guest-worker deadlines, PPE stock, payroll inside deadline, zero employment penalties.
 
-## Overall verdict
+- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, one layer herd, no hired hands at opening).
+- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime **not re-probed**.
 
-**Partially functional -> Partially functional** (unchanged by the enhancement pass).
+## Verdict
 
-- **Technical support:** the compliance loop exists in source: `file_labour_compliance` (`compliance.ts:866`), `buy_ppe` (`:897`), `get_labour_compliance_status` (`:927`), `get_safety_status` (`observe.ts:1447`), `get_upcoming_obligations` (`finance.ts:947`), `pay_payroll` (`labor-payroll.ts:19`), plus Night passes `advanceLabourComplianceNight` and `payrollPenaltyNight`. Two Medium defects (PPE quantity/hazard generality; an ordering-shadowed payroll filing penalty) and two Low defects remain.
-- **Economic viability:** **not established.** Source-only audit; no fixed-seed 365-day run was authorized.
+- Overall: **Partially functional**.
+- Technical support: the filing tool, PPE purchase, status readout and payroll settle are registered and mutate real state. The penalty model is the weak point: an unfiled filing is charged a small one-time amount instead of accruing toward its published cap (LC-1), and the two Night authorities disagree on the amount depending on whether an unrelated labour-compliance seam exists (LC-2).
+- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic: the three filing caps total 155,000 cents, PPE lines cost 900-12,000 cents, and the payroll deadline only matters once hands are hired, so a penalty-free season is cheaply achievable; whether the farm turns a profit is outside this lens.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed.**
+## Document index
 
-## Enhancement pass
+| Document | Stage |
+| --- | --- |
+| `01-orientation.md` | 1 Orientation |
+| `02-filings.md` | 2 Filings |
+| `03-follow-ups.md` | 3 Follow-ups |
+| `04-ppe.md` | 4 PPE |
+| `05-payroll.md` | 5 Payroll |
+| `06-scope-limits.md` | 6 Scope limits |
+| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
+| `findings-and-fixes.md` | all |
+| `verification.md` | all |
 
-Re-verified against current source: 4 original findings -> 4 confirmed, 0 corrected, 0 invalidated, 0 new. Verdict unchanged.
+## Re-audit guard
 
-## Index
-
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source-verified) |
-| 2 Filings | [stage-2-filings.md](stage-2-filings.md) | Functional (source-verified) |
-| 3 Follow-ups | [stage-3-follow-ups.md](stage-3-follow-ups.md) | Partially functional (F-83-2) |
-| 4 PPE | [stage-4-ppe.md](stage-4-ppe.md) | Partially functional (F-83-1, F-83-3) |
-| 5 Payroll | [stage-5-payroll.md](stage-5-payroll.md) | Functional (source-verified) |
-| 6 Scope limits | [stage-6-scope-limits.md](stage-6-scope-limits.md) | Functional (source-verified) |
-| 7 Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Not verifiable (economic) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical, 0 High, 2 Medium, 2 Low.
-
-Verification and limits: [verification.md](verification.md).
-
-## Evidence labels
-
-source-verified · committed-artifact · runtime-probed (none) · historical.
+- F1 (High, prior: an unfiled filing charged twice by `advanceLabourComplianceNight` and `payrollPenaltyNight` with different dedup markers) - **not reproduced as worded**: both passes now read and write the same marker `labour_filing_unfiled:<year>:<filingId>` in `programsState.applications` (`labour-compliance.ts#advanceLabourComplianceNight`, `finance/payroll-night.ts#payrollPenaltyNight`), and the labour system runs before finance, so the second pass skips. Two related defects remain and are reported fresh: LC-1 (no accrual toward the cap) and LC-2 (amount depends on seam presence / the Night charge is not credited at filing).
+- F2/F3 (Medium/Low, prior) - the prompt does not preserve their text; the current source was re-checked for the adjacent risks (cash authority, id uniqueness, rejection rollback) and the surviving issues are recorded as LC-3/LC-4.

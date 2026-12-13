@@ -1,39 +1,29 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1: Identity, catalog and acquisition
 
-**Question:** Is `baler_hay_equipment` exactly one catalog identity with the published price/lead/capabilities, and do buy and lease debit cash once and activate only after the lead time?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial — lease also waits 7 days; economics unproven | source-verified / not re-probed |
+Trace: `buy_machine`/`lease_machine` → catalog row `baler_hay_equipment` →
+`buyMachine` (`src/farmbench/engine/equipment-acquisition.ts:72`) →
+equipment/cash posting (`src/farmbench/tools/registry/machinery.ts:1267-1285`) →
+`MachineState` → `machineDelivered` (`src/farmbench/engine/machinery.ts:747`) →
+`MACHINE_DELIVERED` notice (`src/farmbench/engine/machinery-system.ts:2267`) →
+NAV (`src/farmbench/engine/scoring.ts:814-817`).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| One entry, price 3,500,000¢ / used 1,837,500¢ / lease 78,750¢, lead 7 d, 75 hp, 1.5 m, capabilities `bale_straw`+`bale_forage` | `src/farmbench/catalog/data/equipment.json` id `baler_hay_equipment` | source-verified | Pass |
-| `bale_straw` and `bale_forage` are distinct operations (not aliases) | `src/farmbench/catalog/equipment.ts:8` `EQUIPMENT_OPERATIONS` | source-verified | Pass |
-| Catalog loads/validates (orphan-tractor and operation-coverage checks) | `src/farmbench/catalog/equipment.ts:191` `parseEquipmentCatalog`, `:250` `assertNoOrphanImplements`, `:282` `assertOperationCoverage` | source-verified | Pass |
-| Buy selects catalog price (used: used price) and lead time | `src/farmbench/tools/registry/machinery.ts:820` `buy_machine`, cost ~`:884`, `equipmentLeadTimeDays` `src/farmbench/engine/machinery.ts:652` | source-verified | Pass |
-| Used unit arrives condition 58 / 2000 h | `src/farmbench/tools/registry/machinery.ts:1154`, `USED_MACHINE_CONDITION` `src/farmbench/engine/machinery.ts:639` | source-verified | Pass |
-| Second purchase refused, lead-time horizon refusal | `buy_machine` `DUPLICATE_EQUIPMENT`, `LEAD_TIME_EXCEEDS_HORIZON` | source-verified | Pass |
-| Lease charges monthly lease and schedules 11 more | `src/farmbench/tools/registry/machinery.ts:1653` `lease_machine`, `leaseMachineCostCents` `src/farmbench/engine/equipment-acquisition.ts:107` | source-verified | Pass |
-| Cash posted through the ledger, asset added once | `applyEffects` post + `buyMachine(..., {cashAlreadyPosted:true})` `src/farmbench/engine/equipment-acquisition.ts:58` | source-verified | Pass |
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Id/name/kind | `src/farmbench/catalog/data/equipment.json`; `parseEquipmentCatalog` `src/farmbench/catalog/equipment.ts:191` | One row: baler, T1, tractor mount | source-verified |
+| Both bale operations | row `capabilities:["bale_straw","bale_forage"]`; `EQUIPMENT_OPERATIONS` `equipment.ts:8` | Both present in the closed operation union | source-verified |
+| Operations are distinct, not aliases | `src/farmbench/tools/registry-work-order-forage.ts:31` (`mow_forage`,`rake_forage`,`bale_forage`), `registry-work-orders.ts:732-770` (`bale_forage` needs a forage plan; `bale_straw` needs a haul-grain context) | Separate effect kinds and separate refusals | source-verified |
+| New 3,500,000¢ | row `purchase_price_cents`; `machinery.ts:907-911` | Matches | source-verified |
+| Used 1,837,500¢ | row `used_price_cents` | Matches (52.5%) | source-verified |
+| Lease 78,750¢/month | row; `leaseMachineCostCents` `equipment-acquisition.ts:107` | Matches | source-verified |
+| 7-day lead | row `lead_time_days:7`; `equipmentLeadTimeDays` `machinery.ts:705-722` | New waits; used immediate | source-verified |
+| Used condition 58, 2,000 h | `USED_MACHINE_CONDITION` `machinery.ts:692`; `1186-1200` | Matches | source-verified |
+| Cash once, idempotent | replay marker `machinery.ts:941-959`; `buyMachine(...,{cashAlreadyPosted:true})` | One posting | source-verified |
 
-## Trace
+## Notes
 
-`buy_machine` / `lease_machine` (`machinery` domain, phase `*`/`M/A/E`) → schema from `exportToolSchemas` → handler `src/farmbench/tools/registry/machinery.ts:820` / `:1653` → catalog lookup by `equipmentId` → `postLedgerEntry` through `applyEffects` (equipment debit / cash credit; rent debit / cash credit for lease) → `buyMachine` adds the machine → `availableYearIndex/availableDay` stamped when lead > 0 → `machineDelivered` (`src/farmbench/engine/machinery.ts:694`) gates binding → `assertStateInvariants` on post-invoke state (`src/farmbench/runner/dispatcher.ts`).
-
-## Specifics and gaps
-
-- Both bale operations are separate capability strings; the baler row lists both, so neither is a shadow alias of the other.
-- Used price is a catalog literal, not derived from condition 58; that is consistent with the prompt's stated 1,837,500¢.
-- **Gap:** the lease path uses `equipmentLeadTimeDays` too, so a leased baler also waits 7 days. The prompt's "activate only after the lead time" is satisfied, but a lease is not yard-immediate for this entity.
-- No runtime probe was performed; dispatch success is not established, only the source path.
+- Not in the starting fleet, so a second buy of this id is refused by
+  `duplicateEquipmentAcquisition` (`machinery.ts:606-618`).

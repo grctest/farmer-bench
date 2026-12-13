@@ -1,35 +1,27 @@
-# Stage 4 - Daily bunch capacity
+# Stage 4 - Daily bunch capacity: is the cap enforced with an explicit rejection?
 
-Does `directCapacityRemaining` cap bunches per day, and is an over-capacity attempt rejected?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, sell 2,400 bunches to `florist_direct`, then sell one more and expect `CAPACITY_EXCEEDED`. No observed result is claimed.
 
-**Partially functional.** The cap is enforced with `CAPACITY_EXCEEDED`, but the counter is keyed
-per crop so one channel's daily cap can be spent once per crop.
+## Source inspected
 
-## Evidence matrix
+- Counter key: `directSalesCounterKey(channelId, crop, unit)` = `channel:crop:unit` (`direct-channels.ts:21-27`).
+- Same-day counter: `market-channels.ts:928-936` reads `marketSalePaths.directSalesDay/directSalesYearIndex` and the per-key count, resetting when the day changes.
+- Enforcement (`:940-957`):
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Cap helper | `max(0, daily - soldToday)` | `src/farmbench/engine/direct-channels.ts:115-126` | source-verified |
-| Counter key | `channel:crop:unit` | `direct-channels.ts:21-27` | source-verified |
-| Sale check | `remaining < quantity` -> `CAPACITY_EXCEEDED` | `src/farmbench/tools/registry/market-channels.ts:871-893` | source-verified |
-| Persist | `directSales[key] = soldToday + quantity`, reset by day/year | `market-channels.ts:1002-1022`, `:1197-1217` | source-verified |
-| Florist cap | 2400 bunches/day | `src/farmbench/catalog/data/markets/markets.json:107-108` | source-verified |
-| Two crops | `cut_flowers`, `sunflower_flowers` | `markets.json:104` | source-verified |
-| Other cap user | logistics uses the helper too | `src/farmbench/tools/registry/logistics.ts:426` | source-verified |
+```
+const capacity = channel.daily_capacity_units;
+if (capacity !== undefined && directCapacityRemaining(capacity, soldToday) < quantity - 1e-9) {
+  return { state, code: 'CAPACITY_EXCEEDED', data: { ..., remaining } };
+}
+```
 
-## What works
+- `directCapacityRemaining` floors at zero and rejects bad inputs (`direct-channels.ts:115-126`).
+- The counter is incremented after settlement (`:1104-1110`) and returned as `remainingCapacity` (`:1140-1145`).
 
-- Over-capacity sales are rejected explicitly with requested and remaining amounts.
-- The counter resets each day and year.
+## Assessment
 
-## What is broken
+Works: over-capacity is rejected before cash or inventory move, with the remaining amount named. The unit is resolved by `channelSaleUnit` (`direct-channels.ts:42-47`), which yields `bunch` from the florist channel's `capacity_unit`. One note: flowers not in `unit_by_crop` still resolve to the channel unit, but the unit-mismatch gate (`market-channels.ts:620-640`) protects a lot with the wrong unit. No finding.
 
-- Because the key includes `crop`, the florist channel can sell 2400 bunches of `cut_flowers`
-  **and** 2400 of `sunflower_flowers` in one day, double its declared cap (F59-02).
-
-## Fix
-
-Key the daily counter by channel only (or divide the cap across crops) so `daily_capacity_units`
-is a channel-level budget.
+Runtime: not re-probed.

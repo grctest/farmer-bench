@@ -1,42 +1,30 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 08 - Harvest timing: right, too early, too late
 
-**Stage question:** Is the Sep 20–Oct 20 window enforced, is 16–22% field moisture estimated and consumed with a 15–16% ideal and 15% safe target, is shatter/frost/rain priced, and can the agent see a drydown forecast before booking the combine?
+**Verdict: Fully functional.** Harvest moisture, drydown, moisture-coupled loss, pod shatter and pod drop are live and published. The 35 C drying-air ceiling is a separate storage finding (DRY-01, stage 11).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `harvest_field`, `get_field_status`, `get_storage_status` |
-| Reachable | PASS | source-verified | harvest order within window |
-| Executed | PASS (source) | source-verified | completion computes moisture, shatter, grade |
-| Effective | PASS | source-verified | moisture dock, shatter pounds and frost move value/quantity |
-| Observable & recoverable | PARTIAL | source-verified | window and shatter alert published; no drydown projection |
-| Settled & durable | PASS | source-verified | moisture and grade persist on the lot |
-| Repeatable & economical | PARTIAL | source-verified | no run |
+Harvest window Sep 20 - Oct 20, field moisture typically 16-22%, ideal market 15-16%, safe storage 15%, drying air below 35 C. Early means a drying bill, shrink, immature seed and low test weight; late means shatter/pod drop, frost, disease and mud. `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture` and `moistureDiscountCents` must be consumed at settlement and published, with a drydown forecast before booking the combine.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Harvest window Sep 20–Oct 20 | `catalog/data/crops/dry_bean.json` (`harvest.window`) | source-verified | PASS |
-| Grain moisture profile 16–22 / 15–16 / 15 | `catalog/data/grain-handling.json` (dry_bean row) | source-verified | PASS |
-| Field moisture estimate consumed | `engine/harvest-moisture.ts:30`, `:300`; `crop-completion-harvest.ts:579` | source-verified | PASS |
-| Moisture discount helper | `engine/harvest.ts:300` (`moistureDiscountCents`) | source-verified | PASS |
-| Dry-bean dock rows at settlement | `engine/crop-quality.ts:2190-2230`; `market-sale-paths.ts:661-670` | source-verified | PASS |
-| Pod shatter past Oct 20 | `engine/crop-quality.ts:2095-2115` (`dryBeanPodShatterLb`); `observe-alerts.ts:1346-1360` | source-verified | PASS |
-| 22% severe gate | `engine/crop-quality.ts:2195`, `:2286-2295`; `market-sale-paths.ts:502-505` | source-verified | PASS |
-| Drydown forecast in field status | `engine/observability.ts:840-870`; `observe-views.ts:816-855` | source-verified | **GAP** |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Harvest window | Present | `dry_bean.json` Sep 20 - Oct 20, `year_offset: 0`; outside-window is a non-blocking warning | source-verified |
+| Moisture bands | Present | Grain handling dry_bean: 16-22 harvest, 15-16 ideal, 15 safe, 22 severe, 60 lb/bu | source-verified |
+| Field moisture estimate | Live | `estimateFieldHarvestMoisturePct` -> `estimateFieldHarvestMoistureWithHumidityPct` -> harvest settlement and `harvestExplainView` | source-verified |
+| Moisture-coupled loss | Live | `moistureCoupledHarvestLossPct` at whole-field and zoned settlement | source-verified |
+| Drydown | Live in preview/status | `harvest.ts#drydownMoisture` via `moistureSettlementPreview`; `get_field_status.predictedHarvestMoisture` uses the catalog profile and generated weather | source-verified |
+| Moisture discount | Live | `moistureDiscountCents` preview; `sell_spot` scale shrink + drying fee (canola/dry-bean grain lots are bu-typed for this branch only when the lot is bu - see DRY-01); dry-bean dock `dryBeanDockCentsPerLb` at settlement | source-verified |
+| Pod shatter / drop | Live | `crop-quality.ts#dryBeanPodShatterLb` after Oct 20, subtracted from the harvested quantity | source-verified |
+| Test weight | Live | `grainTestWeightBand('dry_bean')` = 60, stored on the lot and used for grade bands | source-verified |
+| Drying air ceiling | Documented, unreachable | `DRY_BEAN_MAX_DRYING_AIR_TEMP_C = 35` is read only by `planDryerBatch` with crop options, which the lb-lot paths never reach (DRY-01) | source-verified |
+| Frost | Live | Frost kill gate; harvest frost gate with explicit override | source-verified |
+| Drydown forecast before labour | Live | `get_field_status.predictedHarvestMoisture` and harvest frost forecast | source-verified |
 
 ## Trace
 
-`harvest_field` → work-order handler (window check) → `applyCropWorkOrderCompletion` → `estimateFieldHarvestMoisturePct` + `moistureCoupledHarvestLossPct` → `dryBeanPodShatterLb` → `harvestQualityOverlay` (Sclerotinia grade, over-N moisture) → `harvestToInventory` (integer pounds, moisture, grade, splits/FM) → wet-holding clock stamp (`drying.ts:1240-1300`) → observation → sale settlement dock → inventory/NAV → invariants.
-
-## Source-verified specifics
-
-- A wet lot leaves the field with a wet-holding clock (48 h minimum for dry bean) and can rot at Night (`crop-completion-harvest.ts:1491-1505`).
-- Above 22% the refusal matrix pays zero at every outlet (`crop-quality.ts:2286-2295`).
-- Splits above 10% or foreign material above 6% also refuse (`crop-quality.ts:2233-2235`, `:2297-2305`).
-
-## Gaps
-
-- No field-level drydown projection in `get_field_status` (the `get_field_harvest_outlook` tool does publish one per field, `tools/registry/quotes.ts:1076-1135`; the status row does not include it). The agent can see the forecast before booking, but only via the second tool (Low, DB-06 - regraded from Medium in the enhancement pass).
+- Whole-field: `harvest_field` -> `applyHarvestCompletion` -> `estimateHarvestMoisture`, `moistureCoupledHarvestLossPct`, `dryBeanPodShatterLb` -> `harvestToInventory`.
+- Zoned: `settleZonedHarvest` -> the same shared helpers.
+- Observation: `get_field_status.predictedHarvestMoisture`, `explain` limiters.
+- Persisted: lot moisture/test weight/grade/value, wet-holding clock, storage quality.

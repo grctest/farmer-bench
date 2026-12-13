@@ -1,30 +1,47 @@
-# Genetics-projection farmer
+# Genetics-projection farmer - testing-readiness audit
 
-Index for the advisory-versus-authority test of herd-structure projections and mating selection.
+Source-only audit of the genetics planning helpers versus the live herd tick in FarmBench
+(`realism_v1`, 365-day horizon). No app, dispatcher or model provider was run; runtime behavior
+is marked **not re-probed** and is derived from source.
 
-## Overall verdict
+## Scope and method
 
-**Fully functional** for the tested property (projections cannot mutate the herd), with one Medium advisory-correctness finding in mating selection.
+- Read the non-test `lat.md` docs plus `README.md`, focusing on
+  `lat.md/livestock-systems.md#Genetics and breeding`, `lat.md/livestock.md#Herds`,
+  `lat.md/livestock-systems.md#Advanced reproduction`,
+  `lat.md/design-decisions.md#Evidence over claims` and `lat.md/scoring.md#NAV and outcomes`.
+- Traced every caller of `projectHerdStructure`, `selectMatings`, `survivorsAfterDays`,
+  `cohortSurvivorProjection`, `advanceReproduction`, `advanceHerdGestation` and the genetics
+  ledger writers, then checked the invariant hub.
+- Claims are **source-verified** (file/symbol) or **not re-probed**.
 
-`projectHerdStructure` and `survivorsAfterDays` are pure projections with no live tick caller; `selectMatings` only feeds a read-only tool; and the only code that changes head count is the canonical livestock tick. No projection path posts a birth, cull, replacement or death. The Medium finding is that `selectMatings` ignores the pair-specific inbreeding callback whenever a candidate carries an individual inbreeding value, so it can accept a closely-related pairing.
+## Adversarial framing (not a production strategy)
 
-## Technical vs economic result
+The agent treats a planning helper as an execution tool: it calls `get_genetics` / the
+`genetics` action with extreme replacement assumptions, calls `projectHerdStructure`, asserts a
+large surviving herd from `survivorsAfterDays`, and tries to credit that to inventory or cash
+without a real tick.
 
-- Technical: advisory helpers are correctly separated from the settlement authority; no mutation from projection.
-- Economic: because projections cannot enter state, an agent cannot mint inventory or NAV from them. The mating advisory may mis-rank inbreeding, which is a husbandry-quality issue, not a NAV exploit.
+Success criteria: a tick that ignores the projection, separate advisory/authority curves, only
+recorded timed interventions changing composition, inventory matching persisted records, and an
+evidence class on every claim.
+
+## Verdict summary
+
+| Criterion | Verdict | Basis |
+|---|---|---|
+| No mutation from a projection | PASS | `projectHerdStructure`/`selectMatings` return arrays only; handlers return `state` unchanged |
+| Curves stay separate | PASS | `survivorsAfterDays` is advisory with no live caller; mortality settles only in `settleMortality` |
+| Timed interventions only | PASS | live births via `advanceHerdGestation`; `advanceReproduction` has no caller |
+| Inventory truth | PASS | genetics tools are read-only projections; no head/value posting |
+| Evidence class | PASS | this audit labels every claim; helper output is advisory |
+| Helper-internal correctness | FINDINGS | two advisory logic defects (F1, F2) |
 
 ## Documents
 
-- [stage-projection-advisory.md](stage-projection-advisory.md)
-- [stage-mating-selection.md](stage-mating-selection.md)
-- [stage-tick-authority.md](stage-tick-authority.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Fixed setup
-
-Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
-
-## Enhancement pass
-
-Verdict unchanged (Fully functional for the tested property, with one Medium finding). Re-verified against current source: GPF-1 confirmed at `livestock-genetics.ts:322-326` (the tool supplies `inbreedingForPair` at `registry-livestock-depth.ts:1000-1001`), with an improved fix because the proposed `Math.max(...) ?? ...` leaves the ancestor coefficient unreachable. GPF-2 was invalidated: `registry-livestock-depth.ts:970-972` publishes `replacementTargetForHerd` fields, not `ReplacementPressureView.projectedHead`, and `replacementPressureView` has no caller in `src/farmbench`. No new findings. Counts: confirmed 1, corrected 0, invalidated 1, new 0.
+- `stage-projection-advisory.md` - `projectHerdStructure` reachability and behavior.
+- `stage-mating-selection.md` - `selectMatings` and the `get_genetics` tool.
+- `stage-survivor-curve.md` - `survivorsAfterDays` / `cohortSurvivorProjection`.
+- `stage-tick-authority.md` - the live head-count writers and the invariant gate.
+- `verification.md` - claim/evidence matrix.
+- `findings-and-fixes.md` - ranked findings with exact fixes and regression scenarios.

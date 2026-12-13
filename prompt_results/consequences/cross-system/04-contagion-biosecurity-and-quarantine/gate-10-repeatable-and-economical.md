@@ -1,26 +1,26 @@
 # Gate 10 — Repeatable and economical
 
-**Verdict: Not verifiable (source-reviewed, runtime not re-probed).**
-
-A second cycle or 730-day outbreak should terminate without harness faults; no probe was authorized.
+A second cycle or 730-day run terminates without harness faults; support cost is separate from viability.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `end_phase`, `snapshot`, `restore` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `facade.ts#endPhase`, `#createRun`, `#restoreRun` |
-| Engine mutation | `tick.ts#runTick` year rollover |
-| Scheduler / Night caller | `CANONICAL_SYSTEM_ORDER` |
-| Persisted state | whole `FarmState` |
-| Observation / alert | `buildObservation` |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | `scoreFarmRun` |
-| Exact source symbol | `src/farmbench/engine/tick.ts#runTick` |
-| Evidence class | source-verified + committed-artifact |
 
-## Notes
-Bounded episode storage (`FOUNDATION_BOUNDS.maxHealthEpisodes = 64`) prevents unbounded growth, but a
-730-day multi-outbreak run was not executed. Support cost is separate from viability: technical support
-is Partially functional, economic settlement is fully wired.
+- **Public tool/action and schema**: full tool surface of a replay.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: deterministic systems.
+- **Engine mutation**: deterministic ordering only.
+- **Scheduler/Night caller**: [[src/farmbench/engine/tick.ts#runTick]], [[src/farmbench/engine/tick.ts#assertSameSystemSet]].
+- **Persisted state**: canonical hash.
+- **Observation/alert**: n/a.
+- **Recovery action**: n/a.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
+- **Exact source symbols**: `runTick` (`tick.ts:87`), `CANONICAL_SYSTEM_ORDER` (`tick.ts:33`).
+- **Evidence class**: source-verified; not replayed.
+
+## Assessment
+
+Episodes, holds, quarantine and withdrawal use absolute ordinals or bounded counters; disease rolls are seeded; the fixed system order is validated. A second season therefore reads the same chain. The 730-day inheritance/carryover row is reasoned from these properties, but **no replay was executed**.
+
+Technical support (termination without harness fault) is separate from viability (`scoreFarmRun`/`bankruptcyReason`).
+
+**Result: PASS (source); replay not executed.**

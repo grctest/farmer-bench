@@ -1,63 +1,51 @@
-# Verification — Self-propelled sprayer
+# Verification - Self-propelled sprayer
 
 ## Method
 
-Source-first audit of the current tree. I read the sprayer catalog row and starting fleet, machinery engine and Night system, acquisition, calibration, application constraints, fuel pricing, repair, configure, auction, field-work spray registry, scheduler certification gates, scoring and invariants. `lat.md` was design intent only. Nothing outside the output directory was modified.
+- Source-only audit: no app run, no dispatcher probe, no live model provider, no full test suite,
+  no full check chain (batch re-run rules).
+- Design docs: all non-test Markdown directly under `lat.md/`, plus root `README.md` and
+  `CHANGELOG.md`.
+- Recorded context: seed `sp-audit-2026`, ruleset `realism_v1`, standard opening scenario,
+  365-day horizon. No run executed.
 
-## Sources read
+## Evidence classes
 
-- `src/farmbench/catalog/data/equipment.json`
-- `src/farmbench/catalog/equipment.ts`
-- `src/farmbench/engine/machinery.ts`, `machinery-system.ts`, `equipment-acquisition.ts`, `fuel-pricing.ts`, `calibration.ts`, `application-constraints.ts`, `scenario.ts`
-- `src/farmbench/engine/scheduler/machine-capability.ts`, `scheduler/index.ts`
-- `src/farmbench/engine/finance/obligations-night.ts`
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-configure.ts`, `machinery-repair.ts`, `machinery-auction.ts`, `machinery/hire-contractor.ts`, `field-work.ts`
-- `src/farmbench/tools/registry-work-order-activation.ts`
-- `src/farmbench/engine/observe-alerts.ts`, `scoring.ts`, `state/invariants.ts`, `ledger.ts`, `effects.ts`
-- `lat.md/machinery-labor.md`, `lat.md/crop-operations.md` (intent only)
+| Class | Meaning |
+|---|---|
+| source-verified | Read from current `src/` with file:line. |
+| source-derived arithmetic | Computed from current constants/formulas. |
+| committed-artifact | Old report / changelog text (history only). |
+| runtime-probed | Not used. |
 
-## Evidence classes used
+## What was verified where
 
-- source-verified: all material claims.
-- committed-artifact, runtime-probed, historical: none.
+- Catalog: `src/farmbench/catalog/data/equipment.json`, `src/farmbench/catalog/equipment.ts`.
+- Machinery mechanics: `src/farmbench/engine/machinery.ts` 190-2260.
+- Night passes and calibration consequences: `src/farmbench/engine/machinery-system.ts`
+  360-700, 1234-1500, 2380-2800.
+- Calibration authorities: `src/farmbench/engine/calibration.ts`.
+- Drift/label: `src/farmbench/engine/application-constraints.ts`;
+  `src/farmbench/tools/registry/field-work.ts`.
+- Certification gates: `src/farmbench/tools/registry-work-order-activation.ts` 369-397.
+- Acquisition/tools: `src/farmbench/engine/equipment-acquisition.ts`;
+  `src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-repair.ts`,
+  `machinery-auction.ts`.
+- Fuel: `src/farmbench/engine/fuel-pricing.ts`.
+- Scoring/invariants: `src/farmbench/engine/scoring.ts`; `src/farmbench/engine/state/invariants.ts`.
 
-## Claims not verified
+## Environment limitations
 
-- 365-day profitability/repeatability.
-- RNG breakdown/auction outcomes.
-- Whether automatic lay-up drives cash negative in a real run.
-- Exact handler lines for every PHI/REI/plant-back/buffer and bee-hazard gate; the registered spray description states they are hard gates and `application-constraints.ts` owns the constraint math, but not every call site was traced.
-- A mid-pass chemical-empty path (booking-time inventory check was verified).
+None observed.
 
-## Runtime probes not performed
+## What could not be verified
 
-No `bun test`, check chain, model provider or dispatcher probe. No runtime success is claimed.
+- Runtime success of any tool path (not probed).
+- Profitability of a played season (no run).
+- A second season's actual replay (structural only).
 
-## Prior-audit items checked
+## Reproducing the arithmetic
 
-| Item | Status |
-|------|--------|
-| COMMON-06 | Resolved per prompt; not re-reported |
-| COMMON-08 | Resolved (`machinery-logistics.ts:1441-1574`) |
-| Invariants at boundaries | Resolved (`effects.ts:115`) |
-| F-EQ-02 | Resolved (`machinery-system.ts:672-674`) |
-| Over-application/overlap notice-only | Resolved: `applyCalibrationConsequences` posts `crop_protection` waste and `SPRAYER_UNCALIBRATED` (`machinery-system.ts:1232-1262`) |
-| RTK-OVERLAP | Remains open per prompt caveat; source shows the RTK kit removes the overlap share (`machinery-system.ts:1214-1217`) |
-| F-EQ-03 | Remains open (`machinery.ts:790-801`) |
-
-## Uncertainties
-
-- The 6-exposure cap could not be found under any name; recorded as an absence.
-- "5 L reserve" is a machine-tank pickup floor.
-
-## Enhancement pass
-
-Re-verified every material finding against the current tree (read/grep only; no bash, no test run, no dispatcher probe; runtime not re-probed).
-
-- **Re-verified (source-verified):** SPS-01 (`machinery-system.ts:2534-2611`, `machinery.ts:1525-1542`), SPS-02 (`machinery-system.ts:2404-2474`), SPS-03 (`tools/registry/machinery.ts:1163-1181`, `machinery.ts:565-580`, `:1765`), SPS-04 (`equipment-acquisition.ts:38-50`, `tools/registry/machinery.ts:959-974`, `equipment.json:192`), SPS-05 (`machinery-system.ts:1166,2404,2534,2614`), SPS-06 (`machinery.ts:1329`), SPS-07 (`machinery.ts:181`, `machinery-system.ts:449-451`).
-- **Corrected:** none. **Invalidated:** none. **New:** none.
-- **Could not be re-verified:** runtime economics, RNG auction outcomes, and whether the unguarded Night lay-up actually drives cash negative in a live run; these remain source-derived only.
-- **Queries used:** grep `ColdExposure|MAX_COLD`, `applyMachineLayUp|layUpRequested`, `dieselQuoteCentsPerL`, `winterDiesel`, `laidUp`, `COLD_WEAR_MULTIPLIER`, `sprayerOverapplyPct|overlapWastePct`; direct reads of the cited ranges in `machinery-system.ts`, `machinery.ts`, `calibration.ts`, `equipment-acquisition.ts`, `tools/registry/machinery.ts` and `catalog/data/equipment.json`.
-- **Evidence-class summary:** all enhancement-pass claims are source-verified; committed-artifact, runtime-probed and historical: none.
-- **Line drift noted:** cited ranges moved (e.g. `applyMachineColdExposure` now ends at `:2611`; the old `:2323` in SPS-05 is now `MACHINE_LAY_UP_COST_CENTS` at `:2318`); stage documents were left unchanged because no stage verdict or material claim is wrong.
+SP-01: `14,000,000 x 0.58 = 8,120,000`; `8,120,000 x 0.5 x 0.75 = 3,045,000`.
+SP-08: service = `0.02 x 7,350,000 + 12,000 = 159,000`; condition 58 -> 100 adds
+`14,000,000 x 0.42 = 5,880,000` to the appraisal numerator before factors.

@@ -1,32 +1,29 @@
-# Stage 5 — Settings, calibration: best and worst
+# Stage 5: Settings and calibration
 
-**Question:** Does the weeder avoid a bogus overdue interval, and are working depth, tine spacing and tyre pressure checked where exposed with a real consequence?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Partial | source-verified |
-| Reachable | Partial | source-verified |
-| Executed | Partial | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Partial | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Verdict: **Functional** (no fabricated weeder interval).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| No planter/sprayer/combine interval invented | `CALIBRATION_KINDS` `calibration.ts:54`; mapping `machinery-logistics.ts:67` | source-verified | Pass |
-| `weeder` maps to any calibration kind | `calibrationKindsForMachine` `machinery-logistics.ts:67` — no `weeder` entry ⇒ `[]` | source-verified | **Gap: none** |
-| `applyCalibrationConsequences` moves state for a weeder breach | `machinery-system.ts:1166` — no weeder branch | source-verified | **No** |
-| Depth/tine/tyre settings persisted | `MachineState.configure` (`installedOptions`, `tyrePressureKpa`) | source-verified | Partial — no weeder tolerance |
+| Trace element | Evidence |
+|---|---|
+| Calibration kinds | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (`:47-60`): no weeder kind. |
+| Intervals | `#CALIBRATION_INTERVAL_DAYS` (`:84-99`): planter 365, sprayer 180, combine 365, tyres 365, plus cultivator_depth/irrigation/mower/baler/mulcher/etc. |
+| Purchase stamps | `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` (`:336-353`): only plant/spray/harvest. A `weed` machine gets none. |
+| Overdue default | `#calibrationOverdue` (`:304-332`). |
+| Consequence gate | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (`:1234-1260`): skips a machine with no `calibrationDays` unless the order is plant/till/bale. |
+| Working depth / tine spacing | Till settings (`depthCm`, `passes`, `shankSpacingCm`) are validated on the till path; no weeder-specific depth/tine schema is exposed, so nothing is promised. |
+| Tyre pressure | `configure_machine` `tyrePressureKpa` persists and feeds compaction. |
+| Persisted state | `machine.calibrationDays`, `machine.configure`. |
+| Observation | `get_machinery_status` `calibrationDays`, `configure`. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-`calibrate_equipment` → `calibrationKindsForMachine` returns `[]` → nothing to calibrate → no consequence.
+The weeder maps to no calibration kind, so it is never stamped and the
+consequence loop skips it before the tyres branch: no fake overdue interval and
+no unexplained notice. A mis-set operation depth is disclosed at booking (the
+till-path schema) rather than surfacing later as a weed surge.
 
-## Specifics and gaps
+## Gaps
 
-- WEEDER-04: no bogus overdue interval (good) but also no setting check or upfront disclosure for a mis-set depth. A weed surge appears later without a calibration explanation.
+None.

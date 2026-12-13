@@ -1,45 +1,26 @@
-# Stage 11 - Failure modes and recovery
+# Stage 11 - Failure modes and recovery (one unit down, the other runs)
 
-## Stage question
+**Verdict: Fully functional** (source-verified code paths).
 
-Are breakdown of one unit while the other runs, empty tank, overweight axle, GVW breach, out-of-exemption distance, spring frost axle limit, shared queue delay, muddy approach, cold-start refusal, missing parts and lien-blocked sale each specific and actionable; and does a rejected haul roll back cleanly?
+## Enumerated failure modes
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Basis |
+| Mode | Code | Recovery | Isolation evidence |
 |---|---|---|---|
-| Exposed | Pass | source-verified | Named codes. |
-| Reachable | Pass | source-verified | Real-state failures. |
-| Executed | Pass | source-verified | Rejections return unchanged state. |
-| Effective | Pass | source-verified | `enablingTool` where recovery exists. |
-| Observable & recoverable | Pass | source-verified | See matrix. |
-| Settled & durable | Pass | source-verified | No write on rejection. |
-| Repeatable & economical | Pass (technical) | source-verified | No crash path found. |
+| Breakdown of one unit | `outOfService`, order paused | `repair_machine`, `schedule_maintenance` | per-machine map in `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/scheduler/capacity.ts#isTruckMachine` drops only that unit's slot |
+| Empty tank | pause, `FUEL_RESERVE_LOW` | `refuel` | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`, `#lowFuelReserveObservation` |
+| Overweight payload | `PAYLOAD_EXCEEDED` | `reduce_bushels` | `src/farmbench/engine/crop-haul.ts#haulLoadGate` |
+| GVW breach | `GVW_BREACH` | `reduce_bushels` | same; `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict` |
+| Out-of-exemption distance | `REGULATORY_BLOCK` | `manage_workforce` / `train_worker` | `src/farmbench/engine/task-assignments.ts#cdlGateForHaul` |
+| Spring axle limit | `AXLE_FROST_LIMIT` | `reschedule` | `registry-work-order-activation.ts`; scheduler |
+| Shared queue delay | `DELIVERY_DEFERRED` | reschedule / smaller load | `src/farmbench/tools/registry/logistics.ts` (`settle_elevator`) |
+| Muddy approach | wear multiplier / frozen pause | reschedule | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` |
+| Cold start | `coldStartRiskPct` | `refuel` winter grade / `lay_up_machine` | `#coldStartFailureRisk` |
+| Missing parts | `partsStatus: ordered` | `repair_machine` | machinery-system breakdown branch |
+| Lien-blocked sale | lien code | `release_lien` | `src/farmbench/engine/lender.ts#lienSaleGuard` |
+| Double-booking one unit | `TRUCK_ALREADY_BOUND` | `get_action_capacity` | `src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal` |
 
-## Evidence matrix
+## Notes
 
-| Failure | Code | Location | Recovery |
-|---|---|---|---|
-| One-unit breakdown | per-id pause | `machinery-system.ts:559-573` | `repair_machine` |
-| Overweight | `PAYLOAD_EXCEEDED` | `crop-haul.ts:409-415` | smaller load |
-| GVW | `GVW_BREACH` | `crop-haul.ts:417-428` | smaller load |
-| Axle frost | `SPRING_FROST_AXLE_LIMIT` | `crop-haul.ts:430-446` | wait / smaller load |
-| Out-of-exemption | CDL gate | `registry-work-order-activation.ts:558` | shorter route |
-| Empty tank | dry pause | `machinery-system.ts:591-603` | `refuel` |
-| Mud/frozen | `FROZEN_GROUND` | `machinery-system.ts:629-640` | reschedule |
-| Cold start | risk 0.25 | `machinery.ts:1494` | winter fuel / lay-up |
-| Missing parts | `partsStatus` | `machinery-system.ts:507` | wait / shop |
-| Lien sale | `SALE_REQUIRES_LIEN_RELEASE` | `registry/machinery.ts:1478` | `release_lien` |
-
-## Full trace
-
-- Rejected calls return `{ state, code, data }` with the original state.
-- The order-pause set is per machine id, so one unit's failure does not pause the other's orders.
-
-## Source-verified specifics
-
-- A breakdown on one truck leaves the other truck's bound orders active.
-
-## Gaps
-
-- No runtime probe.
+- A rejected haul activation returns before freight is posted and leaves the delivery booking unconsumed, so no grain, cash or hours move.
+- With one unit out of service, the other keeps its slot (`serviceableTrucks` counts serviceable machines only); capacity shrinks by one rather than to a phantom floor.
+- No failure path was exercised at runtime.

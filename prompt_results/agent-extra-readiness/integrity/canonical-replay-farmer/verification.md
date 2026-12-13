@@ -1,40 +1,41 @@
-# Verification - canonical replay
+# Verification - canonical replay farmer (re-run)
 
-## What was verified
+Source-only re-run. No dispatcher probe, season, or live provider was run; runtime not
+re-probed. Evidence classes: source-verified (file:line) and committed-artifact (tests/docs).
 
-- `canonicalHash` is the single deterministic serializer (`core/canonical.ts:56-64`), used by `facade.ts#stateHash` (`447-449`) and `run-manifest.ts` (`62,115`).
-- `verifyRunManifest` checks `assertStateInvariants` before the hash, plus runId, catalog hash and provenance (`run-manifest.ts:84,104-117`).
-- `parseSnapshotRow` also validates invariants (`snapshot-storage.ts:343-348`).
-- Persisted `state_hash` is a bare `sha256HexUtf8(canonicalStringify(state))` (`snapshot-storage.ts:72-73`, `run-store.ts:905-906`), while `stateHash` is domain-prefixed `canonicalHash`.
-- `replay.ts:249-252` compares the prefixed value to the unprefixed stored value.
-- `buildFullReplayTimeline` is a read-only merge with no frame digests (`replay-cursor.ts:319-336`).
+## Verified
 
-## What was not verified
+| Claim | Evidence |
+|---|---|
+| Single canonical serialization with versioned domain prefix | `src/farmbench/core/canonical.ts:8`, `56-64`, `79-81` |
+| `stateHash` delegates to `canonicalHash` | `src/farmbench/engine/facade.ts:447-449` |
+| Envelope hash duplicates the formula (byte-identical today) | `src/farmbench/runner/dispatcher.ts:648-652` |
+| `canonicalHashCached` has no production caller | `src/farmbench/core/canonical.ts:72-77`; only `tests/unit/zz-todo-v3-contracts.test.ts:1060-1084` |
+| `canonicalStringifyCached` has a live caller | `src/farmbench/runner/reflection.ts:59` |
+| Replay timeline deterministic, read-only, one live caller | `src/farmbench/runner/replay-cursor.ts:319-343`; `src/farmbench/cli/commands/timeline.ts:83` |
+| Frames come from hash- and invariant-verified snapshots | `src/farmbench/persistence/snapshot-storage.ts:321-350`; `run-store.ts:592-617` |
+| Frame diff NAV ignores the forced basis and has no basis label | `src/farmbench/runner/replay-cursor.ts:54-71`, `184-188` |
+| Tool-call interval is inclusive at both ends | `src/farmbench/runner/replay-cursor.ts:262-264` |
+| Manifest verification checks invariants, hash, catalog, provenance | `src/farmbench/persistence/run-manifest.ts:77-118` |
+| Manifest `createdAt` is wall-clock | `src/farmbench/persistence/run-manifest.ts:64` |
+| Manifest tamper test cannot isolate the invariant branch | `tests/unit/persistence/run-manifest.test.ts:30-36` |
+| Archive manifest verified by rebuild | `src/farmbench/persistence/archive.ts:250-257`, `367-370` |
 
-- No `--seed` 365-day run, no double-run byte comparison, and no dispatcher probe were executed. Runtime is **not re-probed**. No model provider was invoked.
-- The exact runtime output strings of the replay CLI were not captured.
+## Not verified
 
-## rg queries used
+- Double-run byte comparison and a fixed-seed 365-day season: not run (re-run rules forbid
+  dispatcher probes and full suites). Fixed setup if run later: seed 1, standard opening,
+  scripted driver, compare state hashes, snapshot payloads and manifest fields across two runs.
+- No runtime NAV-basis or tool-call-attribution observation was made; CR-01 and CR-06 are
+  derived from source.
 
-- `stateHash|canonicalHash|buildFullReplayTimeline|verifyRunManifest` over `src/farmbench` (100+ matches, narrowed per file).
-- `hashCatalogBundle` over `src/farmbench`.
-- Targeted reads of `core/canonical.ts`, `engine/facade.ts:430-449`, `runner/replay-cursor.ts:300-389`, `persistence/run-manifest.ts`, `cli/commands/replay.ts:225-274`, `persistence/run-store.ts:585-617,895-915`, `persistence/snapshot-storage.ts:318-377`.
+## Queries used
 
-## Evidence summary
-
-Source-verified: 3 findings (1 High, 1 Medium, 1 Low). Two suspected seams were checked and found clean (manifest domain validity, facade delegation).
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime result: not re-probed.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime):
-
-- Re-derived directly: `canonicalHash`'s versioned domain prefix (`core/canonical.ts:56-64`); `stateHash` delegation (`engine/facade.ts:447-449`); bare-digest snapshot writes (`persistence/snapshot-storage.ts:72-73`), opening writes (`persistence/run-store.ts:905-906`) and backfills (`:963,990`); bare-digest tamper checks (`snapshot-storage.ts:335-341`); manifest hashing/verification (`persistence/run-manifest.ts:62,115`); replay-resume comparison (`cli/commands/replay.ts:249-252`) and frame digests (`runner/replay-cursor.ts:16-23,92-99`; `replay.ts:82`); merge-only `buildFullReplayTimeline` (`runner/replay-cursor.ts:319-336`).
-- Newly checked: target selection vs resume point (`replay.ts:216,234-240`), the ignored `invokeTool` envelope and 100000 cap (`replay.ts:241-248`), and the grid checksum's absence from the strict verdict (`replay.ts:233,252,265-266,274`).
-- Could not re-verify: actual replay CLI output, a double-run byte comparison, or manifest verification against a live run directory - no dispatcher probe, provider or lat CLI was authorized. Runtime not re-probed.
-- Queries used: `grep manifest\.stateHash|stateHash ===|=== .*stateHash|state_hash.*manifest|opening.*stateHash`; `grep readSnapshotStates|stateHash` over `persistence`; targeted reads of `core/canonical.ts`, `persistence/snapshot-storage.ts:1-130,315-377`, `persistence/run-store.ts:460-539,585-634,875-934,935-994,1179-1237`, `engine/facade.ts:410-449`, `cli/commands/replay.ts`, `runner/replay-cursor.ts:1-336`, `persistence/run-manifest.ts`, `season/attempt.ts:555-689`.
-
-Evidence summary: confirmed 1 (FB10-H1 High), corrected 2 (FB10-M1 Medium scope, FB10-L1 Low scope), invalidated 0, new 3 (all Medium, source-verified). All findings remain source-verified; no runtime evidence was produced.
+- `grep -rn "canonicalHashCached|canonicalStringifyCached" src tests --include=*.ts`
+- `grep -n "export function buildFullReplayTimeline" ...` and its callers
+- `grep -n "navDeltaCents" -B2 -A8 src/farmbench/runner/replay-cursor.ts`
+- `grep -n "createdAt" src/farmbench/persistence/run-manifest.ts`
+- `grep -n "scoreFarmRun" -A 40 src/farmbench/engine/scoring.ts`
+- reads of `canonical.ts`, `facade.ts` (snapshot/stateHash), `replay-cursor.ts`,
+  `run-manifest.ts`, `snapshot-storage.ts` (parse), `run-store.test.ts`,
+  `run-manifest.test.ts`.

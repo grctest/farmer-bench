@@ -1,22 +1,26 @@
 # Gate 9 — Settled and durable
 
-**Verdict: pass.**
+Recovery cash, expense, indemnity and NAV post once and survive snapshots, replay and year rollover. Evidence class: **source-verified**; replay not re-probed.
 
-Recovery cash, expense, indemnity and NAV post once and survive snapshots, replay and rollover.
+| Settlement | Once mechanism | Evidence |
+|---|---|---|
+| Repair cash | `repairLedgerOnceKey` + ledger once-key check + pending guard | `machinery-repair.ts:126-135, 319-332` |
+| Shop repair | job `complete` flag (`ALREADY_CONTAINED`) | `shop.ts#completeRepairJob` |
+| Treatment | treatment id unique per herd/tick (+ phase suffix) | `livestock-health.ts#recordTreatment` |
+| Sprayer clean/rinsate | per-machine record; rinsate id per machine/day | `sprayer-hygiene.ts#cleanSprayer`, `#rinsateRecordIdFor` |
+| Drying | `dryerBatchOnceKey` + batch record | `drying.ts#recordFinishedDryingBatch` |
+| Disposal | `refused-lot-disposal:<lotId>`, `contaminated-egg-disposal:<lotId>` | `food-safety.ts` |
+| Custom work | `customWorkCompletionKey` / `isCustomWorkSettled` | `finance.ts:228-243` |
+| Insurance | `preventedPlantingClaimKey` / `PaidKey` | `insurance-engine.ts:574-640` |
+| Replant / harvest | order-id keyed completion | `crop-completion.ts`, `crop-completion-harvest.ts` |
+| Ledger / snapshot | balanced postings, per-row hashes, content-hashed snapshots re-verified on read | `ledger.ts`, `snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow` |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | repair, treat, custom work, insurance tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `finance.ts#customWorkCompletionKey`, `#isCustomWorkSettled`; `insurance-engine.ts#preventedPlantingPaidKey`, `#preventedPlantingClaimKey`; `facade.ts#stateHash`; `persistence/snapshot-storage.ts#writeSnapshotImpl` |
-| Scheduler/Night caller | Night custom-work and prevented-planting settlement |
-| Persisted state | `programsState.funds` markers, ledger postings |
-| Observation/alert | settlement notices |
-| Recovery action | n/a |
-| Buyer/disposal gate | lien markers |
-| Ledger/NAV settlement | exactly-once markers checked before posting |
-| Exact source symbol | `src/farmbench/engine/finance.ts#isCustomWorkSettled`; `src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey` |
-| Evidence class | source-verified |
+Replay of any recovery call in the same window returns an idempotent code or no-ops; the once key lives in the journal (or a persisted funds marker), so a dropped observation marker heals from the ledger instead of re-charging.
 
-Notes: both keys are persisted in `programsState.funds` before the paired posting, so a replay is a no-op.
+## Year rollover
+
+Recovery records carry absolute ticks or year/day stamps; residual fields are ordinary state. `assertStateInvariants` re-validates on restore.
+
+## Verdict
+
+Gate 9 passes.

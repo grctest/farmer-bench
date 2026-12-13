@@ -1,31 +1,34 @@
-# Stage 4 — Decision reach
+# Stage 4 - Decision reach
 
-The station's multiplier changes real reads, not just prompt text: forecast intervals, paid weather
-advice fidelity, imagery noise and moisture scouting all consume it.
+`weatherSensorMultiplier` is read by real consumers: forecast confidence,
+imagery noise and advice noise. It changes what the agent can decide, not only
+the prompt text.
 
 ## Evidence matrix
 
-| Item | Exact source symbol | Evidence |
-|---|---|---|
-| Forecast read | `observe.ts:536-539` → `tightenForecastInterval` (`observe.ts:557+`) | source-verified |
-| Advice read | `info-advice.ts:543-564` (weather topic uses weather multiplier, price topic uses market multiplier) | source-verified |
-| Imagery read | `imagery.ts:171-176` (`profile.baseNoise * (1 + cloudRisk) * sensorMultiplier`) | source-verified |
-| Moisture scouting focus | `sensorKindsForFocus` `info-sensors.ts:205-216` (`moisture` includes `weather_station`) | source-verified |
-| Scouting consumer | `scoutingSensorMultiplier` `219-231`, called `field-work.ts:826-842` | source-verified |
-| Irrigation advice | `moistureNoiseMultiplier` `sensor-irrigation.ts:162-193` (accepts `weather_station`) | source-verified |
+| Attribute | Consumer | Effect | Evidence |
+|---|---|---|---|
+| Focus kinds | `sensorKindsForFocus('moisture')` includes `weather_station` | scouting band | source-verified `src/farmbench/engine/info-sensors.ts:205-216` |
+| Forecast read | `get_forecast` | tightens every confidence interval | source-verified `src/farmbench/tools/registry/observe.ts:531-590` |
+| Imagery | `order_imagery` | scales imagery noise and confidence | source-verified `src/farmbench/engine/imagery.ts:171-190` |
+| Advice | `get_advice` weather topics | scales advice noise | source-verified `src/farmbench/tools/registry/info-advice.ts:543-556` |
+| Scouting | `scout_field_visit` | multiplier by focus | source-verified `src/farmbench/tools/registry/field-work.ts:840-860` |
+| Day prompt | `buildDayPrompt` | no sensor input | source-verified `src/farmbench/providers/prompt.ts:494` (no sensor reference) |
 
 ## Trace
 
-- Public action: `get_weather`, `get_advice`, order imagery, `scout`/field advice, `schedule_irrigation`.
-- Handler: each read passes `info.sensors` (InstalledSensor) or `state.sensors` (SensorState).
-- Engine mutation: read-only for the station; downstream actions may spend cash.
-- Scheduler/Night: none for the read.
-- Persisted: `info.sensors`/`state.sensors`.
-- Observation/alert: confidence/error bands tighten.
-- Ledger/NAV: no direct ledger; downstream decisions.
-- Evidence: source-verified.
+Each consumer calls the same pure band helper with the info seam's sensor
+records and the current date; the band enters a seeded noise draw or interval
+tightener, so a station purchase measurably narrows forecast intervals, imagery
+error and advice error. The day prompt itself does not read the station; reach
+is through tool outputs.
 
-## Verdict
+## Gates
 
-**Fully functional** for decision reach. One caveat belongs to stage 2: if the station was bought
-with a `field_id`, the farm-wide weather reads above stop seeing it (WST-10).
+- Exposed: **pass**.
+- Reachable: **pass**.
+- Executed: **pass**.
+- Effective: **pass** - at least one real decision input (forecast confidence,
+  imagery values, advice noise) changes.
+- Observable: **pass** - each read returns its confidence or noise fields.
+- Durable: **pass**.

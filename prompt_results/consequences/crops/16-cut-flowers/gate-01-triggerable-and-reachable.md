@@ -1,15 +1,22 @@
 # Gate 1 — Triggerable and reachable
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
+
+## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Plant `cut_flowers` | Catalog days 91–140 (`src/farmbench/catalog/data/crops/cut_flowers.json:24`); planting tool `registry-work-order-planting.ts` |
-| Cut windows | Four windows Jun/Jul/Aug/Sep 1–20 (`cut_flowers.json:9`) |
-| Cut gate | `flowerHarvestReady` → `flowerCutWindowAllows` (`src/farmbench/engine/flower-contract.ts:130`, `:113`) |
-| Cut settlement | `applyFlowerHarvestCompletion` (`crop-completion.ts:1368`) |
-| Cooler gate | `flowerCoolingGate` → `COOLING_REQUIRED_CODE` (`crop-completion.ts:1445`) |
-| Hold | `hold_flowers` (`storage.ts#holdFlowers`) into `flower_cooler` |
-| Sell | `settle_florist_demand` → `settleFloristDemand` (`flower-enterprise.ts:259`) |
+| Public tool/action and schema | `plant_crop`, `irrigate_field`, `harvest_crop` (flower branch), `hold_flowers`, `settle_florist_demand`, `dispose_florist_lot`, `sell_direct`/`sell_spot_lot` |
+| Registration/availability predicate | Flower tools are registered in `src/farmbench/tools/registry/diversification.ts` (`settle_florist_demand`, `get_flower_enterprise_budget`) and `src/farmbench/tools/registry/storage.ts` (`hold_flowers`). Core crop tools are in `registry-work-order-planting.ts` / `registry-work-order-harvest.ts`. |
+| Handler | `applyFlowerHarvestCompletion` (`src/farmbench/engine/crop-completion.ts`), `holdFlowers` (`registry/storage.ts`), `settleFloristDemand`/`disposeFlowerLot` (`src/farmbench/engine/flower-enterprise.ts`) |
+| Engine mutation | Stand `flowerCutting.cutsThisYear`, inventory bunch lots, `storageQuality.flowerQuality`, `extendedSystems.flowerDemand.settlements`, ledger |
+| Scheduler/Night caller | Harvest work order via `src/farmbench/engine/scheduler/index.ts`; Night decay via `advanceStoredCropQuality` (`src/farmbench/engine/crop-quality.ts`) and cooler operating cost in `src/farmbench/engine/market-system.ts` |
+| Persisted state | `cropStand.flowerCutting`, `fieldHistory`, inventory lots (`grade`, `flowerQuality`), demand settlements, cooler structure condition |
+| Observation/alert | `flowerEnterpriseObservation`, `advanceFlowerEnterpriseNight` notices, `get_field_status`, cooler gate codes |
+| Recovery action | `hold_flowers`, `build_structure`/`repair_structure` for `flower_cooler`, `settle_florist_demand`, `dispose_florist_lot` |
+| Buyer/disposal gate | Direct channels (`florist_direct`, `flower_cull`) via `direct-channels.ts#channelAcceptsGrade`; florist demand settlement; paid disposal |
+| Ledger/NAV settlement | `postLedgerEntry` for cut labour, cooler energy, florist sales and disposal; `computeNav` |
+| Exact source symbol | `applyFlowerHarvestCompletion`, `flowerHarvestReady`, `settleFloristDemand`, `holdFlowers` |
+| Evidence class | source-verified |
 
-All failures (neglect, mistimed cut, missed window, warm hold, contamination, frost, buyer refusal) reach a public path. **Verdict: pass (source-verified).**
+Every omission in the scope matrix (missed cut, warm hold, no cooler, demand cap, cull) is reachable through one of these public actions. Configuration-only helpers were not counted.

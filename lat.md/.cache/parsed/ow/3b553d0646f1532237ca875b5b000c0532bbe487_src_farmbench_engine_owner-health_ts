@@ -1,2 +1,0 @@
-v6:a99935038e8b93eb28e7eb38787f006d1c482804
-{"path":"src/farmbench/engine/owner-health.ts","symbols":[{"name":"isOwnerAvailableForWork","kind":"function","startLine":21,"endLine":38,"signature":"function isOwnerAvailableForWork("},{"name":"ownerAvailableFromState","kind":"function","startLine":41,"endLine":46,"signature":"function ownerAvailableFromState(state: FarmState): boolean {"}],"timings":{"readMs":1.8018540000002758,"hashMs":0.02231000000028871,"cacheReadMs":1.9824339999995573,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.38274899999942136}}

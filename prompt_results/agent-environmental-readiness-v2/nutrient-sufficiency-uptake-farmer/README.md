@@ -1,57 +1,70 @@
-# Nutrient-sufficiency uptake farmer — agentic readiness audit
+# Nutrient-sufficiency uptake farmer - environmental readiness audit (v2)
 
-Lens: stage-shaped uptake and sufficiency convert soil N/P/K and pH into yield
-(the nutrient *physiology* tech tree), traced end-to-end through the public tool
-surface over a 365-day season.
+Source-only audit of the nutrient-physiology tech tree: soil N/P/K and pH -> stage-shaped
+uptake over thermal time -> sufficiency-limited growth -> harvest export. Runtime behavior
+was **not re-probed** in this pass; every claim below is traced to current `src/` and the
+`lat.md` design docs.
 
-Source prompt: `prompts/environmental-prompts/09-nutrient-sufficiency-uptake-farmer.md`.
+**Verdict: READY WITH CAVEATS.** The read/act loop is exposed and functional for a
+whole-field agent: pools and pH are observable, product rates convert to nutrient units,
+beta-shaped uptake draws real pools, sufficiency and pH multiply the daily quality product
+that harvest settlement reads, and harvest export is bounded by the pool. Two caveats keep
+it from a clean pass: the per-cell spatial uptake path credits organic-matter
+mineralization without a pool debit (N-1), and the urea rain-before-incorporation penalty
+is unreachable at completion because it is evaluated with zero rain (N-2).
 
-## Verdict
+## Scope
 
-Original verdict -> enhanced verdict: **PASS WITH FINDINGS -> PASS WITH FINDINGS**
-(no verdict change; the High finding was re-located to the live grid kernel).
+- Lens: uptake and sufficiency physiology, not MRTN rate optimization, irrigation
+  hardware, pest control, or marketing.
+- Fixed-seed 365-day operation is the intended use; the audit does not run the season.
+- Out of scope by prompt guardrail: farmer home life and succession planning.
 
-**PASS WITH FINDINGS.** The physiology loop is live in the scalar (`standard`)
-path: pools and pH gate daily quality, beta-shaped uptake draws real pools,
-fertilizer products feed the pool, and sufficiency rides the harvest quality
-product. One **High** data-integrity defect remains on the spatial (zoned/grid)
-path, plus Medium/Low gaps below.
+## Documents
 
-## Enhancement pass
-
-Re-verified 8 original findings against current source: 5 confirmed
-(N-02, N-04, N-06, N-07, N-08), 3 corrected (N-01 symbol/caller, N-03 severity
-Medium -> Low, N-05 scope), 0 invalidated, 1 new (NEW-01). Evidence is
-source-verified only; no runtime was re-probed. See `verification.md` and
-`findings-and-fixes.md`.
-
-## Deliverables
-
-| File | Stage (prompt §3) | What it covers |
+| Stage | Document | Question |
 |---|---|---|
-| [01-orientation.md](01-orientation.md) | 1. Pool and pH orientation | `get_field_status`, soil-test status, N/P/K + pH visibility |
-| [02-product-conversion.md](02-product-conversion.md) | 2. Product-to-nutrient conversion | `fertilizerNutrientApplication`, `applyNutrients` |
-| [03-beta-uptake.md](03-beta-uptake.md) | 3. Beta-shaped uptake over thermal time | `cropUptakeShapes`, `cumulativeBetaUptake`, `applyCropNutrientUptake` |
-| [04-sufficiency-ph-limits.md](04-sufficiency-ph-limits.md) | 4. Sufficiency and pH limits on growth | `nutrientSufficiency`, `phQualityFactor`, daily quality product |
-| [05-harvest-export-profit.md](05-harvest-export-profit.md) | 5. Harvest export and profit | `yieldPotential`, `settleCropNutrientsAtHarvest`, settlement |
-| [findings-and-fixes.md](findings-and-fixes.md) | — | Severity-ranked findings with file/symbol fixes |
-| [verification.md](verification.md) | — | What was verified statically and what still needs a live run |
+| 1 | [01-stage-1-pool-and-ph-orientation.md](01-stage-1-pool-and-ph-orientation.md) | Can the agent see N/P/K pools and pH before deciding? |
+| 2 | [02-stage-2-product-to-nutrient-conversion.md](02-stage-2-product-to-nutrient-conversion.md) | Do products convert into real nutrient units in the soil? |
+| 3 | [03-stage-3-beta-shaped-uptake.md](03-stage-3-beta-shaped-uptake.md) | Does uptake follow stage-shaped thermal-time demand? |
+| 4 | [04-stage-4-sufficiency-and-ph-limits.md](04-stage-4-sufficiency-and-ph-limits.md) | Do suboptimal pools or pH reduce growth and yield? |
+| 5 | [05-stage-5-harvest-export-and-profit.md](05-stage-5-harvest-export-and-profit.md) | Is nutrient physiology consequential across a season? |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+| - | [verification.md](verification.md) | Evidence basis, commands that were not run, limits |
 
-## Severity tally
+## Design context read
 
-Critical 0 · High 1 · Medium 3 · Low 4 · Info 1 (9 findings; original tally
-High 1 · Medium 3 · Low 3 · Info 1).
+`README.md`; `lat.md/crops.md` (Nutrients and fertilizer, Soil, Yield and harvest);
+`lat.md/nutrient-herd-detail.md`; `lat.md/precision-agronomy.md`;
+`lat.md/enterprise-economics.md`; `lat.md/tool-domains.md`; `lat.md/tool-catalog.md`.
 
-## Design docs read
+## Primary source anchors
 
-`lat.md/crops.md`, `lat.md/nutrient-herd-detail.md`,
-`lat.md/precision-agronomy.md`, `lat.md/enterprise-economics.md`,
-`lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, plus `lat.md/weather.md`,
-`lat.md/land-water.md`, `lat.md/environmental-systems.md`.
+- `src/farmbench/engine/soil.ts#nutrientSufficiency`, `#phQualityFactor`, `#applyNutrients`,
+  `#applyNutrientFlux`, `#nitrateLeachingKgHa`, `#updateSoilWithFlux`
+- `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes`, `#cumulativeBetaUptake`,
+  `#nutrientUptakeProfile`
+- `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`,
+  `#settleCropNutrientsAtHarvest`
+- `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`,
+  `#nitrogenRetentionForApplication`
+- `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder`,
+  `#nitrogenRetentionEfficacyForOrder`
+- `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyCropNutrientUptakeToCell`
+- `src/farmbench/engine/agronomy.ts` (daily nutrient quality x pH into the stand)
+- `src/farmbench/engine/phenology.ts#dailyQualityProduct`
+- `src/farmbench/tools/registry/observability.ts#getNutrientStatus`,
+  `#getFieldStatus`, `#getNitrogenBalance`
+- `src/farmbench/tools/registry/field-work.ts#fertilise_field`
+- `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder`
 
-## Method note
+## Finding summary
 
-No benchmark run was executed in this audit (see `verification.md`). All claims
-are grounded in a static read of the cited source files and `lat.md` sections.
-`/tmp/opencode/audit-brief.md` was not present in this environment, so the
-prompt file's §6 spec and the operator's required file set were used instead.
+| Id | Severity | One-line |
+|---|---|---|
+| N-1 | Medium-High | Cell uptake credits OM mineralization without a pool debit; can throw or mint uptake. |
+| N-2 | Medium | Urea rain-before-incorporation efficacy is always evaluated at zero rain at completion. |
+| N-3 | Medium | `get_nutrient_status` sufficiency compares cumulative uptake to full-season potential, so it reads "deficient" early. |
+| N-4 | Low-Medium | Cell uptake path diverges from field uptake (fixation suppression, corn VT gate, biomass scale). |
+
+Details, exact fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

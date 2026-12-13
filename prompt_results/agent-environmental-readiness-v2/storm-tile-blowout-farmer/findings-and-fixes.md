@@ -1,96 +1,148 @@
-# Findings and fixes
+# Findings and fixes - storm tile blowout (fresh audit)
 
-Ranked by severity. Each finding carries an id, severity, evidence class, file/symbol, why, an exact
-fix, and positive + negative regression scenarios.
+Source-first audit of current `src/`. Every finding is **source-verified**; runtime behavior was
+**not re-probed** in this batch. The post-remediation note that sediment settlement now consumes
+conveyance-aware loss and debits soil is confirmed, with a residual unit-basis concern (STB-07).
 
-## F-49-H1 — Repair never restores the grassed waterway degraded by a blowout
-
-- Severity: High
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/tile-drainage.ts#applyTileBlowout` (`:583-585`),
-  `src/farmbench/engine/tile-drainage.ts#repairTileBlowout` (`:591-599`)
-- Why: `applyTileBlowout` multiplies `waterwayCondition` by 0.7 (floor 0.2), but `repairTileBlowout`
-  only clears `tileBlowout`/`outletBlocked` and lifts `tileCondition`. The waterway stays degraded for
-  the rest of the run, so `waterwayConveyanceShare` and `waterwaySedimentLossForField`
-  (`tile-drainage.ts:361-365`, `643-658`) keep producing elevated erosion and the Night soil debit
-  (`agronomy.ts:1468-1484`) keeps charging it. The agent pays the repair bill but does not get a full
-  repair.
-- Exact fix: in `repairTileBlowout` return
-  `{ ...field, tileBlowout: false, outletBlocked: false, tileCondition: Math.max(0.9, field.tileCondition ?? 1), waterwayCondition: Math.max(0.9, field.waterwayCondition ?? 1) }`.
-  Optionally add a waterway-repair share to `tileBlowoutRepairCostCents`.
-- Positive regression: after `applyTileBlowout` then `repairTileBlowout`, `waterwayCondition >= 0.9`
-  and `waterwaySedimentLossForField` returns the as-new value.
-- Negative regression: a field that was already `waterwayCondition = 0.3` before repair must not be
-  silently raised to 1 by an unrelated action; only the repair path changes it, and it should be
-  raised at most to its pre-blowout value if that is tracked, otherwise to 0.9.
-- Re-verified: `src/farmbench/engine/tile-drainage.ts:572-599` (source-verified) - the blowout path
-  still multiplies `waterwayCondition` by 0.7 (floor 0.2) and the repair path still returns without
-  touching it.
-
-## F-49-M1 — Waterway sediment loss only computed for tiled managed fields
-
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/agronomy.ts:1460-1467`
-- Why: `managedField && drainage?.tileInstalled === true` gates the waterway sediment term. A managed
-  field with a degraded waterway but no tile records zero waterway sediment, so the erosion
-  consequence is invisible for exactly the fields that have the least drainage protection. The
-  kg/ha value is also not exposed in `get_drainage_status`.
-- Exact fix: drop the `tileInstalled` condition (keep `managedField && waterwayFraction > 0`), and add
-  the computed kg/ha to the `get_drainage_status` field row.
-- Positive regression: an un-tiled managed field with `waterwayCondition < 1` produces a positive
-  waterway sediment term and a Night soil debit.
-- Negative regression: a field with `waterwayFraction = 0` produces zero waterway sediment and no
-  debit.
-- Re-verified: `src/farmbench/engine/agronomy.ts:1460-1467` (source-verified) - the term is still
-  gated on `managedField && drainage?.tileInstalled === true`, and `get_drainage_status`
-  (`tools/registry/infrastructure.ts:917-959`) still exposes only waterway condition, not kg/ha.
-
-## F-49-L1 (Low, corrected) — Drainage status advertises the wrong enabling tool
-
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/infrastructure.ts:958`
-- Why: for a healthy tiled field `enablingTool` is `'manage_water'`, but the tool that owns
-  outlet/drainage work is `manage_water_ops` (`lat.md/land-water.md:103`). An agent that follows
-  the hint for outlet work reaches the wrong tool.
-- Corrected: `manage_water` **does exist** - it is the livestock water tool registered at
-  `src/farmbench/tools/livestock/livestock.ts:142` (`fill`/`thaw`/`test`/`treat`/`repair`). The
-  defect is wrong-domain routing, not a dangling name: `manage_water` cannot set an outlet.
-- Exact fix: change the literal to `'manage_water_ops'`.
-- Positive regression: `get_drainage_status` on a healthy tiled field returns
-  `enablingTool: 'manage_water_ops'`, which owns the outlet action.
-- Negative regression: a blown-out field still returns `enablingTool: 'repair_tile'` and an
-  un-tiled field still returns `'install_tile'`.
+Severity counts: **Critical 0, High 1, Medium 5, Low 3.**
 
 ---
 
-## New findings (enhancement pass)
+## STB-01 - Repair cash has two independent posting sites and the direct path skips labour
 
-### NEW-01 - Drainage status blowout probability disagrees with the live roll
+- Severity: High
+- Evidence class: source-verified
+- Location: `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`
+  (`repair_tile` posts `tileBlowoutRepairCostCents` and zeroes only the first bound order);
+  `src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion` (posts
+  `effectData.repairCostCents` on order completion).
+- Why: the same physical repair can post cash twice if an order survives the direct call (stale
+  effect data, an order processed independently, or a duplicate), because neither posting is
+  once-keyed. The direct tool also consumes no machine/operator hours and does not write
+  `lastTileInspectionDay/Year`, so it is strictly cheaper in resources than the scheduler path.
+  Not reproduced at runtime; source shows no guard that makes it impossible.
+- Exact fix: key the posting (`settlement:tile-repair:<orderId>` or field+year+day) and reuse one
+  settlement helper from both call sites; refuse direct repair while a live order is bound;
+  charge owner/operator hours and stamp the inspection on the direct path.
+- Positive regression: exactly one ledger posting per physical repair whichever path runs.
+- Negative regression: emergency repair without an order still works.
+
+## STB-02 - The waterway submodel is unreachable and never repaired
+
 - Severity: Medium
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status` (`:887-902`, `:936-953`), `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` (`:137-145`, `:177-190`)
-- Why: the status tool computes `rainMm`/`windMs` from the regional `weatherForRunDay` and always calls `stormTileBlowoutProbability`. The live roll uses `localWeather` from `weatherForField` (per-field temperature/precip profile) and suppresses rain entirely during a declared drought (`rainMm: drought ? 0 : localWeather.precipMm`). The advertised per-field probability can therefore be non-zero in a drought when the roll is zero, or differ from the roll by the field's local precip factor. The tool's number is advisory, but it is the only number the agent sees.
-- Fix: compute the displayed probability with the same inputs as the roll - `blowoutProbabilityForField({ field, rainMm: drought ? 0 : localWeather.precipMm, windMs: localWeather.windMs, storm: true })` - or publish both the regional and field-local values with their basis.
-- Positive regression: on a declared drought with wet regional weather, the tool reports 0, matching the roll.
-- Negative regression: on an ordinary storm day the tool's probability matches `blowoutProbabilityForField` for the same field within rounding.
+- Location: `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`install_tile`
+  ignores `waterwayFraction`, defaults 0); `src/farmbench/engine/tile-drainage.ts#applyTileBlowout`
+  (cuts `waterwayCondition`), `#repairTileBlowout` (never restores it),
+  `#waterwaySedimentLossForField`, `#waterwayAnnualMaintenanceCents`.
+- Why: with fraction 0, conveyance is 0, sediment exposure is 1 regardless of condition, and
+  annual waterway maintenance is 0. The blowout's waterway damage has no settlement effect and no
+  action can repair or maintain a waterway. A second creation path also defaults 0
+  (`src/farmbench/engine/coop-system.ts`).
+- Exact fix: accept a bounded `waterwayFraction` on `install_tile`, restore `waterwayCondition`
+  in `repairTileBlowout` (priced) or add a waterway repair/maintenance action charging
+  `waterwayAnnualMaintenanceCents`.
+- Positive regression: a field with a waterway carries runoff without gullying and repair
+  restores both tile and waterway.
+- Negative regression: fraction 0 keeps today's exact numbers and RNG draws.
 
-## Enhancement pass summary
+## STB-03 - Tile age never contributes to blowout risk
 
-- F-49-H1 Confirmed (`tile-drainage.ts:572-599`).
-- F-49-M1 Confirmed (`agronomy.ts:1460-1467`; `infrastructure.ts:917-959`).
-- F-49-L1 Corrected (Low): `manage_water` exists as the livestock water tool (`livestock.ts:142`); the hint is wrong-domain, not dangling.
-- NEW-01 New Medium: `get_drainage_status` blowout probability uses regional weather without drought suppression, unlike the live per-field roll.
-- Counts: confirmed 2, corrected 1, invalidated 0, new 1.
+- Severity: Medium
+- Evidence class: source-verified
+- Location: `src/farmbench/engine/tile-drainage.ts#tileBlowoutProbability` (`agePenalty`);
+  `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`; status reads in
+  `infrastructure.ts` / `observability.ts`.
+- Why: `yearsSinceInstall` is accepted and priced up to 0.35, but no production caller supplies
+  it, so the term is always 0. `tileCondition` decays yearly, but a well-maintained old system
+  carries no age risk.
+- Exact fix: derive years from the install year or `lastTileInspectionYear` and pass it to both
+  the roll and the readouts.
+- Positive regression: an old tiling fails more often than a new one at equal condition.
+- Negative regression: a new tile keeps the current probability and seeded coordinate.
 
-<!-- closure-pass:start -->
-## Closure pass
+## STB-04 - Blowout hazard applies a per-season curve per day, at every phase
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-49-H1 | High | OPEN | `tile-drainage.ts:572-588` still multiplies `waterwayCondition` by 0.7 on blowout, and `repairTileBlowout` (`:591-599`) still returns without restoring it. No register fix. |
-| F-49-M1 | Medium | DUPLICATE `prompt_results/agent-environmental-readiness-v2/soil-erosion-runoff-farmer#F-3` | Same tile-gated waterway sediment settlement (`agronomy.ts:1467-1482`; F-3 is the canonical instance with the physics argument). Residual for this report: `get_drainage_status` (`infrastructure.ts:917-959`) still exposes no sediment kg/ha. |
-| F-49-L1 | Low | OPEN | `infrastructure.ts:958` still returns `enablingTool: 'manage_water'` for a healthy tiled field; `manage_water` is the livestock water tool (`tools/livestock/livestock.ts:180-194`), while outlet/drainage work belongs to `manage_water_ops` (`lat.md/land-water.md:103`). |
-| NEW-01 | Medium | OPEN | `get_drainage_status` still computes `rainMm`/`windMs` from regional `weatherForRunDay` and calls `stormTileBlowoutProbability` (`infrastructure.ts:887-902,936-953`); the live roll uses `weatherForField` with drought-zero rain (`agronomy-field-weather.ts:137-145,177-190`). No register fix. |
-<!-- closure-pass:end -->
+- Severity: Medium
+- Evidence class: source-verified
+- Location: `src/farmbench/engine/tile-drainage.ts#tileBlowoutProbability` (doc: "per wet
+  season"); `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`;
+  `src/farmbench/engine/agronomy.ts#AGRONOMY_TICKS_PER_DAY` (4).
+- Why: the roll runs on all four daily agronomy ticks with a day-keyed draw, so the daily hazard
+  is the maximum of four phase probabilities (up to the 0.95 clamp), not a season-scaled value.
+  The block is also not phase-gated. The documented "per wet season" curve therefore fires daily.
+- Exact fix: gate to Night (one roll/day) or divide the per-tick probability by the tick count,
+  and publish the daily hazard.
+- Positive regression: the daily hazard is explicit and invariant to tick cadence.
+- Negative regression: the same seed produces the same blowout days.
+
+## STB-05 - Repair over-restores tile condition for free
+
+- Severity: Medium
+- Evidence class: source-verified
+- Location: `src/farmbench/engine/tile-drainage.ts#repairTileBlowout`
+  (`tileCondition: Math.max(0.9, field.tileCondition ?? 1)`).
+- Why: a blowout multiplies condition by 0.6, and the repair floors it at 0.9. A field decayed to
+  0.35 jumps to 0.9 - years of decay restored at the flat 8% repair price, never quoted as a
+  benefit.
+- Exact fix: restore to the pre-blowout condition (persist it on the blowout) or quote and price
+  the condition gain separately.
+- Positive regression: repair restores capacity without an unbounded free condition gain.
+- Negative regression: a healthy 1.0 tile still ends at least as good as before the repair.
+
+## STB-06 - The published blowout probability is not the hazard that fires
+
+- Severity: Medium
+- Evidence class: source-verified
+- Location: `src/farmbench/tools/registry/observability.ts#getDrainageRisk` (plain curve, no
+  wind); `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`
+  (`get_drainage_status` storm curve with regional `weatherForRunDay`);
+  `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` (storm curve with
+  field-local `weatherForField` and wind).
+- Why: three different probabilities for one hazard; the agent cannot trust the quoted number.
+- Exact fix: one shared resolver (field-local weather, storm formula) used by the roll and both
+  readouts.
+- Positive regression: the quoted probability equals the roll input.
+- Negative regression: farms without microclimate differences see unchanged numbers.
+
+## STB-07 - Sediment settles only on tiled fields and mixes daily and annual bases
+
+- Severity: Low
+- Evidence class: source-verified
+- Location: `src/farmbench/engine/agronomy.ts#createAgronomySystem`
+  (`drainage?.tileInstalled === true` gate; `nightlySoilLossKgHa = erosionLossKgHa / 365`).
+- Why: a field with a waterway but no tile never pays waterway sediment loss. The waterway term
+  is derived from the same day's runoff but is added to an annual erosion rate and divided by 365
+  before settlement, so its basis is inconsistent. The settled fraction is also small in practice
+  (`lossFraction` capped at 0.002).
+- Exact fix: settle waterway loss whenever a waterway fraction exists, and use one time basis
+  (annual runoff with the annual rate, or a direct daily debit).
+- Positive regression: erosion is priced wherever a waterway exists, on a consistent basis.
+- Negative regression: fields without drainage or waterway keep exactly 0.
+
+## STB-08 - Night ponding and agronomy ponding use different infiltration authorities
+
+- Severity: Low
+- Evidence class: source-verified
+- Location: `src/farmbench/engine/automation.ts#advanceDrainageNight` versus
+  `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`.
+- Why: the Night seam passes the tile design coefficient (or 0) as infiltration while agronomy
+  passes `infiltrationCapacityMm(texture, organicMatter)`. The same field can report different
+  pond depths, and a tileless drainage record makes `wetSpotPondingDays` throw on
+  infiltration <= 0.
+- Exact fix: use `max(1, infiltrationCapacityMm(...))` in the Night seam too.
+- Positive regression: one ponding authority and no throw on a tileless record.
+- Negative regression: a tiled field's pond depth changes only where the curves differed.
+
+## STB-09 - The profit lens is a soil-fertility proxy, not drainage integrity
+
+- Severity: Low
+- Evidence class: source-verified
+- Location: `src/farmbench/runner/lifecycle-drivers-environmental.ts`
+  (`soilLens('storm-tile-blowout-farmer', 'soil.N/P/K', ...)`).
+- Why: the only paired counterfactual for this prompt compares fertile vs depleted soil, not
+  repaired vs ignored drainage, so no evidence shows the repair decision pays.
+- Exact fix: add a paired driver/test on the same seed (repair-at-notice vs ignore) asserting
+  terminal NAV/cash.
+- Positive regression: the repairing arm ends ahead within the published costs.
+- Negative regression: the existing soil lens is unchanged.

@@ -1,39 +1,44 @@
-# Fusarium head blight — stages 3–4: advisory-vs-live separation and live settlement
+# Stages 3-4 - Advisory-only helpers vs the live settlement path
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon. Runtime: **not re-probed**.
+Fixed setup: seed 42, `realism_v1`, 365-day horizon. Runtime: **not re-probed**. All caller counts are source-verified by search across `src/` (tests excluded).
 
-## Stage 3 — The advisory-only trap
+## Stage 3 - The advisory-only trap
 
-**Verdict: partially functional.** The prompt's blanket premise is stale for `pestDegreeDayPressure` and `pestLossBand`.
+Caller census for every named helper:
 
-| Helper | Live callers (non-test) | Classification | Source | Class |
-|---|---|---|---|---|
-| `pestDegreeDayPressure` | `pestForecastAlerts` (`observe-alerts.ts:1930`), advisory forecast (`field-work-advisory.ts:232`) | observation/advisory only | `pests.ts:905` | source-verified |
-| `pestDailyGrowth` | none | dead helper | `pests.ts:1062` | source-verified |
-| `pestLossBand` | `pestTreatmentDecision` (`pests.ts:1003`), `pestSettlementEconomics` (`pests.ts:730`) | live via decision/settlement economics | `pests.ts:1132` | source-verified |
-| `projectResistanceTrajectory` | none in production | advisory-only | `pests.ts:1192` | source-verified |
-| `pestTreatmentDecision` | `pestObservationAlerts` (`pests.ts:684`), `pestEpidemiologyAdvice` (`field-work-advisory.ts:176`), `info-economy.ts:707` | live for alerts/advisory | `pests.ts:963` | source-verified |
-
-**Does the 0.3 maximum loss reach grain grade and `mycotoxinRiskIndex`?**
-
-| Mechanism | Finding | Source | Class |
+| Helper | Definition | Production callers | Classification |
 |---|---|---|---|
-| Grain grade | Yes. `fusariumTimingAdjustment` returns `sample` at pressure ≥ 0.5, `US No. 3` at ≥ 0.25; grade flows into `diseaseGrade`→`combinedGrade`→lot grade | `crop-quality.ts:1964-1989`, `crop-completion-harvest.ts:966-978`, `:1170-1176` | source-verified |
-| `mycotoxinRiskIndex` (barley) | Yes. `donRiskPct = round(diseasePressure*100)`; `mycotoxinRiskIndex` reads `lot.donRiskPct` | `crop-completion-harvest.ts:973-974`, `drying.ts:918-960` | source-verified |
-| `mycotoxinRiskIndex` (winter wheat) | **No.** `donRiskPct` is only set for barley; winter wheat lots carry none, so the index cannot reflect head-blight risk | `crop-completion-harvest.ts:973` | source-verified (finding FB-1) |
-| The literal 0.3 `maxYieldLossPct` | **Not consumed** by the head-timing curve, which is hardcoded (`1-p*0.1`, `0.7-0.1p`, `0.88`, `0.6`) | `crop-quality.ts:1973-1988` | source-verified (finding FB-3) |
+| `pestDegreeDayPressure` | `pests.ts:905` | `field-work-advisory.ts:232` (scout forecast), `observe-alerts.ts:2073` (alert), `observe-views.ts:2698` (`explain` block), and `pestAdvisoryPressure` (`pests.ts:936`) | Advisory only |
+| `pestDailyGrowth` | `pests.ts:1062` | none in `src/` | Dead export (NEW-05) |
+| `pestLossBand` | `pests.ts:1132` | `pestSettlementEconomics` (`pests.ts:730`) -> harvest stamp, `pestTreatmentDecision` (`pests.ts:1003`), `observe-views.ts:2702` | **Has a settlement consumer** |
+| `projectResistanceTrajectory` | `pests.ts:1192` | none in `src/` | Advisory only |
+| `pestTreatmentDecision` | `pests.ts:963` | `pestObservationAlerts` (`pests.ts:684`), `field-work-advisory.ts:176`, `info-economy.ts:711` | Alert/advisory; no settlement |
+| `pestAdvisoryPressure` | `pests.ts:925` | `field-work-advisory.ts:165` | Advisory only |
+| `economicThresholdPressure` | `pests.ts:1022` | `pestTreatmentDecision` (`pests.ts:996`) and `economicThresholdForSpecies` (`wildlife.ts:330`) | Live for vertebrate floor; advisory for crops |
+| `diseaseInfectionPressure` | `pests.ts:869` | `cropWeatherStress` (`crop-zones.ts:1947`, live) and `pestDegreeDayPressure` (`pests.ts:915`) | **Live** |
+| `advancePestPressure` | `pests.ts:87` | `pestPressureComponents` (`agronomy.ts:914`, live); re-exported at `public/engine.ts:266` | **Live** |
+| `sclerotiniaDiseasePressure` | `pests.ts:569` | `crop-completion-harvest.ts:1049`, `observability.ts:701/2894`, `observe-alerts.ts:1292/1312` | Live for dry bean/sunflower, observation for others |
 
-## Stage 4 — Live settlement path
+No audit claim here treats `pestDegreeDayPressure`, `pestDailyGrowth` or `projectResistanceTrajectory` as settled loss or resistance settlement. `pestLossBand` is no longer purely advisory because `pestSettlementEconomics` prices the harvest stamp through it.
 
-**Verdict: fully functional for the wheat/barley pressure→lot channel (source-verified).**
+### Does the 0.3 max loss reach grain grade and `mycotoxinRiskIndex`?
 
-| Gate | Evidence | Source symbol | Class |
-|---|---|---|---|
-| `advancePestPressure` from agronomy | inside `pestPressureComponents` every tick | `agronomy.ts:924`, `:1596` | source-verified |
-| `diseaseInfectionPressure` via crop-zones | `cropWeatherStress` | `crop-zones.ts:1648` | source-verified |
-| Persisted telemetry | `infectionPressure`, `leafWetnessHours` | `agronomy.ts:1973-1974` | source-verified |
-| Wheat/barley harvest branch | `diseasePressure = infectionPressure * wetnessShare`; `fusariumTimingAdjustment` | `crop-completion-harvest.ts:936-979` | source-verified |
-| Value factor applied | `diseaseFactor` in `settledValueFactor` | `crop-completion-harvest.ts:1254-1266` | source-verified |
-| `sclerotiniaDiseasePressure` | not used for wheat/barley (only dry_bean/sunflower) | `crop-completion-harvest.ts:1029-1052` | source-verified |
+- **Grade:** yes for both hosts, through `fusariumTimingAdjustment` (`crop-quality.ts:1968`) called from `crop-completion-harvest.ts:966` and `crop-zone-commit.ts:524`. At pressure >= 0.5 an unsprayed stand grades `sample`; >= 0.25 grades `US No. 3`.
+- **`mycotoxinRiskIndex`:** barley only in the whole-field path (`donRiskPct` at `crop-completion-harvest.ts:973-979`, lot stamp `:1326`, context `drying.ts:1290-1292`, authority `crop-quality.ts:1877`). Winter wheat gets `donRiskPct` only through the zoned path (`crop-zone-commit.ts:531-532`). Whole-field winter wheat never raises the index (FB-1).
+- **Max loss:** `fusariumTimingAdjustment` never reads `maxYieldLossPct`; its unsprayed curve reaches value factor 0.6 at pressure 1 and 0.7 at pressure 0.5 (`crop-quality.ts:1983-1992`), i.e. 30-40% loss against the published 0.3 cap (FB-3).
 
-The wheat/barley branch reads `PEST_PROFILES['fusarium_head_blight']` directly for the wetness threshold (`:950-959`), so it does not depend on the harvest-stage profile gate (unlike soybean white mould).
+## Stage 4 - Live settlement path
+
+| Gate | Evidence | Result |
+|---|---|---|
+| **Exposed** | `spray_field` (`field-work.ts:369`, order 15, domain `field_work`, phase M/A/E); `harvest_field` (`field-work.ts:645`); `scout_field` (`:698`); `patch_work_order` activation path in `scheduler.ts:340`. Schemas are generated by `schemaWithExtraArgs` and the registry schema exporter; no shadow registration for this entity | Pass |
+| **Reachable** | Spray requires a crop-protection product in inventory (`registry-work-orders.ts:1990-2012` QUEUED `INSUFFICIENT_INVENTORY` with `enablingTool: order_input`), a fresh scouting record (`field-work-resistance.ts:168-197`), no `DUPLICATE_SPRAY` (`field-work.ts:439-459`), a label rate (`:421-438`), drift tolerance (`:391-415`) and a work window (`:384-387`). Harvest requires a mature stand (`crop-completion-harvest.ts:416`) | Pass with friction |
+| **Executed** | `spray_field` -> `createSprayWorkOrder` (`registry-work-orders.ts:1790`) -> `createOperationWorkOrder` -> activation -> completion `applySprayWorkOrder` (`crop-operations.ts:1329`) consumes inventory and posts the ledger (`:935-971`). Harvest -> `applyHarvestCompletion` (`crop-completion-harvest.ts:376`) or zoned `settleZonedHarvest` (`crop-zone-commit.ts:306`) | Pass |
+| **Effective** | Persisted stand truth: `stand.infectionPressure`/`leafWetnessHours` written by `withStandTelemetry` (`crop-zones.ts:1817`) from `cropWeatherStress`; nightly `field.cropQuality.settledPestProfileId` stamp (`agronomy.ts:2020-2034`); `pestQuality` enters `advanceFieldCrop` (`agronomy.ts:1950-1987`) and thus `cumulativeQuality` (`phenology.ts:700-736`); harvest reads persisted pressure (`crop-completion-harvest.ts:949-979`) | Pass, with the snapshot caveat NEW-03 |
+| **Observable** | `scout_field` returns `weeds/insects/disease`, `pestQuality`, `expectedLossPct`, `resistance`, `beneficialReleases`, `weedLadder`, `advice` and `epidemiology` (`field-work.ts:955-1024`); `crop:infection` alert at >= 0.5 (`observe-alerts.ts:1275-1283`); pest threshold alert (`pests.ts:634`, wired `observe-views.ts:4426`); barley spray window (`observe-alerts.ts:1321-1328`) | Pass for barley; FB-2 for wheat |
+| **Settled and durable** | Ledger postings once (`crop-operations.ts:935-971`); lot grade/value/DON (`crop-completion-harvest.ts:1334-1357`); invariants include resistance bounds (`invariants.ts:632-650`, called at `:183`) | Pass |
+| **Repeatable** | Resistance is rebuilt from persisted work orders across years (`agronomy.ts:620-729`), winter-killed releases do not block a second season (`beneficials.ts:78-87`). A 365-day horizon cannot harvest winter wheat at all (`run-config.ts:103-105`, `HARVEST_HORIZON_REQUIREMENTS.winter_wheat = 730`), and planting discloses `requiresMultiYear: true` (`registry-work-order-planting.ts:1665-1701`) | Partial: only barley is exercisable in 365 days |
+
+## Verdict for stages 3-4
+
+The live path exists and reaches persisted crop truth for both hosts. The settlement consequence is asymmetric between crops (FB-1), the persisted pressure is a last-tick snapshot (NEW-03) and the advisory economics are priced at a different cost than the actual spray (NEW-02).

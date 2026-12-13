@@ -1,28 +1,28 @@
 # Gate 10 — Repeatable and economical
 
-**Verdict: Not verifiable (source-reviewed, runtime not re-probed).**
-
-A 730-day neglect run should reach terminal state without harness faults, but no probe was authorized.
+A second season or 730-day run reaches terminal state without harness faults; support cost is reported separately.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `end_phase`, `snapshot`, `restore` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `facade.ts#endPhase`, `#createRun`, `#restoreRun` |
-| Engine mutation | `tick.ts#runTick` year rollover |
-| Scheduler / Night caller | `CANONICAL_SYSTEM_ORDER` |
-| Persisted state | whole `FarmState` |
-| Observation / alert | `buildObservation` |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | `scoreFarmRun` |
-| Exact source symbol | `src/farmbench/engine/tick.ts#runTick` |
-| Evidence class | source-verified + committed-artifact |
 
-## Notes
-- Determinism is structurally supported (`compareCodeUnits`, `systemSeed`), but multi-season
-  termination is not observed.
-- Support cost is reported separately from viability: technical support is Partially functional,
-  economic settlement is fully wired.
-- **Not verified**: seed 2/3 and 730-day runs.
+- **Public tool/action and schema**: full tool surface of a replay.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: deterministic systems.
+- **Engine mutation**: deterministic ordering only.
+- **Scheduler/Night caller**: [[src/farmbench/engine/tick.ts#runTick]], [[src/farmbench/engine/tick.ts#assertSameSystemSet]].
+- **Persisted state**: canonical state hash.
+- **Observation/alert**: n/a.
+- **Recovery action**: n/a.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
+- **Exact source symbols**: `runTick` (`tick.ts:87`), `CANONICAL_SYSTEM_ORDER` (`tick.ts:33`).
+- **Evidence class**: source-verified; no replay executed.
+
+## Assessment
+
+Every clock uses absolute ordinals or bounded counters, so a second season reads the same state graph. The sixteen-slot order is fixed and validated, invariants run after each validated tick, and seeded draws are deterministic. The 730-day multi-season neglect row is reasoned from these properties, not replayed.
+
+Technical support (does the run complete without a harness fault) is separate from economic viability (does the farm survive); `scoreFarmRun`/`bankruptcyReason` report the latter.
+
+The care-ring exactly-once weakness (F2) does not threaten termination but can double-credit a repeated task.
+
+**Result: PASS with F2 caveat; replay not executed.**

@@ -1,39 +1,26 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11: Failure modes and recovery
 
-**Question:** Is each guard (underpowered tractor, wet windrow, untrafficable field, missing operator, combustion bales, grounded/broken baler, cold start, rejected repair, full storage, failed auction) specific and non-destructive with a disclosed next tool and a clean retry?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial — wet windrow can consume fuel/wear before refusal | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Verdict: **Functional**. Refusals are coded, non-destructive and name recovery.
 
 ## Evidence matrix
 
-| Failure | Code / location | Non-destructive? |
-|---------|-----------------|------------------|
-| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` `machinery.ts:903` | Yes (reject before bind) |
-| Wet/rained windrow | `WET_BALING_COMBUSTION_RISK` `forage.ts:922`; `FORAGE_BALE_BLOCKED` notice + requeue `scheduler/index.ts:2438` | Windrow kept; fuel/wear already spent |
-| Untrafficable field | paused `paused_weather` `scheduler/index.ts:613`; override priced | Yes |
-| Missing operator | `NO_OPERATOR`/`VALIDATION_ERROR` activation | Yes |
-| Grounded/broken baler | `MACHINE_OUT_OF_SERVICE` `registry-work-order-activation.ts:1340` | Yes |
-| Laid up | `MACHINE_LAID_UP` `:1354` | Yes |
-| Cold start | `coldStartRiskPct` on machine | Yes |
-| Rejected repair | `INSUFFICIENT_CASH` etc. `machinery-repair.ts` | Yes |
-| Full storage | `STORAGE_FULL` + `nextStorage`/`enablingTool` `forage.ts:1010` | Yes (windrow kept) |
-| Failed auction reserve | `auctionMeetsReserve` `machinery.ts:1881` | Yes (+ relist cost) |
+| Failure | Code / source | Destructive? | Recovery |
+|---|---|---|---|
+| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` `src/farmbench/engine/machinery.ts:949-963`; `machine-capability.ts:870-880` | No | Bind a ≥75 hp tractor |
+| Wet/rained-on windrow | `PREREQUISITE` at completion `src/farmbench/engine/forage.ts:930-932`; severe moisture `WET_BALING_COMBUSTION_RISK` `922-923` | Fuel already spent; no bale minted | Cure further (`manage_forage status`) |
+| Untrafficable field | `FIELD_NOT_TRAFFICABLE` (field-work gate) | No order | Dry out, or `trafficOverride:true` |
+| Missing operator | activation gate; `OPERATOR_EXHAUSTED` on resume (`src/farmbench/engine/scheduler/carry-over.ts`) | No | Hire/assign or wait |
+| Combustion-risk bales | risk stamped `forage.ts:1025-1038`; Night burn `731-800` | Partial kg loss | Sell/feed early, dry bales |
+| Grounded/broken baler | `MACHINE_OUT_OF_SERVICE` `machine-capability.ts:124-131, 186-197`; pause `machinery-system.ts:567-578` | Order paused | `repair_machine` / `schedule_maintenance` |
+| Failed cold start | `COLD_START_REFUSED` `machine-capability.ts:286-300` | No | `refuel` winter diesel / thaw |
+| Rejected repair | `VALIDATION_ERROR`/`NO_OPERATOR` `machinery-repair.ts:136-260` | No | Fix args or assign a hand |
+| Full storage | `STORAGE_FULL` `forage.ts:997-1020` | No bale/lot minted; windrow stays | Other storage or `sell_forage` |
+| Failed auction | reserve not met `machinery.ts:2091`; relist fee `machinery-auction.ts:364` | Machine retained | Relist or sell elsewhere |
 
-## Trace
+## Recovery integrity
 
-Each refusal returns `{state, code, data}` without mutating the guarded resource; the dispatcher then runs `assertStateInvariants` on the returned state. `FORAGE_BALE_BLOCKED` is `resumable: true` and carries `enablingTool`.
-
-## Specifics and gaps
-
-- Rejection codes are specific and the observations name the next enabling tool.
-- **BALER-04** is the one destructive-ish path: the order progressed (fuel/wear) before the moisture refusal; the retry does not double-bale (windrow remains) but the sunk cost is real.
+- No double-bale on retry: the windrow is marked `baled` in the same write and
+  the lot id comes from a persisted sequence (`forage.ts:1040-1080`).
+- Repair retries are once-keyed (`repairCompletionKey`).
+- No rejected job creates bales, feed value or cash: the refusal returns the
+  input state (or a notice-only state) before any lot or ledger write.

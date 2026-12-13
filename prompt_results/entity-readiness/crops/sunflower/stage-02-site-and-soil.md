@@ -1,46 +1,38 @@
-# Stage 02 - Site and soil (sunflower)
+# Stage 02 - Site and soil: best and worst ground
 
-**Stage question:** Do soil class, pH, trafficability, compaction, stones, rain/hail variation, mulch residue, the two-year rotation and the shared Sclerotinia pathogen reach the sunflower decision path, and is a hive option visible?
+**Verdict: Fully functional.** The soil, trafficability, stone, rotation and shared-pathogen machinery the prompt names is live and reaches the sunflower decision path. No finding in this stage; the hive-placement part of the prompt is audited in stage 05 (SUF-08).
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass (`get_field_status`, `get_soil_report`, plant/till tools) | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (whole-field yes; zone path uses its own multiplier) | source-verified |
-| Effective | Partial (shared Sclerotinia and rotation penalty price quality; mulch credit reaches harvest) | source-verified |
-| Observable & recoverable | Pass (status publishes pH/water/rotation) | source-verified |
-| Settled & durable | Pass (quality feeds the stand and the lot) | source-verified |
-| Repeatable & economical | N/A (site stage) | source-only |
+Sunflower performs best on well-drained, trafficable ground with adequate depth and pH sufficiency, and worst on waterlogged, crusted, compacted, shallow or stony ground with a poor microclimate. Rotation interval 2 is enforced through priced pressure, a preceding sunflower (or Sclerotinia-sharing dry bean) raises pathogen pressure, mulch residue credit reaches soil, and a hive option is shown.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| `phQualityFactor` applied to nutrient quality | `src/farmbench/engine/soil.ts`; consumed `src/farmbench/engine/agronomy.ts` (`nutrientQuality: cropNutrients.nutrientQuality * phQualityFactor(...)`) | source-verified | wired |
-| `isTrafficable` / `soilTrafficabilityReason` are the trafficability authority | `src/farmbench/engine/soil.ts` | source-verified | exported; consumed by field-work gates |
-| Sunflower soil-class handling is a specialty id | `src/farmbench/catalog/crops.ts:223`; `src/farmbench/engine/soil-grading.ts:301`, `:362` (stone/bruise weight 2) | source-verified | present |
-| Two-year rotation interval | `src/farmbench/engine/crop-quality.ts:1648` (`sunflower: 2`) | source-verified | present |
-| Shared Sclerotinia host group with dry bean | `src/farmbench/engine/crop-quality.ts:1624-1630` | source-verified | present |
-| Host-group pressure consumed by rotation quality | `src/farmbench/engine/crop-quality.ts:1685-1730`, `:672` (`factor *= 1 - 0.08 * rotationPathogenPressure(...)`) | source-verified | live caller |
-| Rotation violation is priced free will, not a hard block | `src/farmbench/tools/registry-work-order-planting.ts:314-330` | source-verified | warning + inoculum |
-| Mulch/no-till residue credit includes sunflower | `src/farmbench/engine/timing-curves.ts:1141-1150`; consumed `src/farmbench/engine/crop-completion.ts:977-997` | source-verified | live caller |
-| Hive option visible in status | `src/farmbench/tools/registry/observability.ts:749-788` | source-verified | published |
-| Zone path carries its own population/soil settlement | `src/farmbench/engine/crop-zone-commit.ts:275-380` | source-verified | separate model |
+| Soil-class yield multiplier read by the crop path | Live | `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier` feeds `soilGradingQualityFactor` -> `yieldPotential` at planting and harvest (`src/farmbench/engine/crop-completion.ts`, `crop-completion-harvest.ts`) | source-verified |
+| pH sufficiency | Live | `src/farmbench/engine/soil.ts#phQualityFactor` multiplies `nutrientQuality` in `src/farmbench/engine/agronomy.ts` (daily quality sample) | source-verified |
+| Trafficability gate | Live | `src/farmbench/engine/soil.ts#isTrafficable` gates GDD accrual in agronomy; `#soilTrafficabilityReason` is published in `get_field_status.trafficabilityReason`; `work-windows` also gates spray/harvest | source-verified |
+| Compaction | Live | `field.compaction` feeds `soilGradingQualityFactor` and the spatial kernels; compaction is relieved slowly by freeze-thaw/biology in the agronomy Night pass | source-verified |
+| Stone penalty | Live | `soil-grading.ts#stoneDamageProbability` with 0.7x sensitivity for oilseeds; `get_field_status.stoneLoad` publishes the load | source-verified |
+| Per-field rain/hail variation | Live | `src/farmbench/engine/weather.ts#fieldWeather` + `spatial/weather-field.ts#hailSwathForDay`; hail damage is folded into the stand by `crop-kill-gates` | source-verified |
+| Mulch residue credit | Live | `src/farmbench/engine/timing-curves.ts#MULCH_BONUS_CROPS` includes `sunflower` (line 1146); consumed at `src/farmbench/engine/crop-completion.ts:978` (`mulchBeforeTill`) for the +2.5% establishment leg | source-verified |
+| Rotation interval 2 | Priced, not refused | `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS.sunflower = 2`; `#rotationAcceptance` always accepts the planting (agent free will) and returns a penalty; `#refinedRotationQualityFactor` clamps 0.72-1.05 and charges consecutive-crop penalties | source-verified |
+| Shared Sclerotinia pathogen | Live | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` maps `sunflower` and `dry_bean` to `sclerotinia`; `#rotationPathonPressure` walks the host group and `refinedRotationQualityFactor` applies `1 - 0.08 x pressure`; `get_field_status.rotationPathogenPressure` publishes it | source-verified |
+| Preceding sunflower penalises next susceptible crop | Live | Same host-group walk on the following crop's history (dry bean or sunflower), plus the harvest Sclerotinia branch in stage 09 | source-verified |
+| Favourable rotation quality bonus | Live | `refinedRotationQualityFactor` grants +2% for a legume predecessor (except canola) and clamps upward to 1.05 | source-verified |
+| Stubble flag changes residue handling at harvest | Live | `sunflower.json` flag `stubble_crop`; harvest reads `STUBBLE_RESIDUE_FRACTION` in `src/farmbench/engine/crop-zone-commit.ts` and `crop-completion-harvest.ts` | source-verified |
+| Hive option shown near the field | Partial | `getCropGuide.oilseedPollination` prose and `getFieldStatus.pollination` at flowering name `manage_bees`; see SUF-08 in stage 05 for the reachability limit | source-verified |
 
-## End-to-end trace
+## Trace
 
-`get_field_status` (soil pH, water, trafficability, rotation pressure) -> `plant_field` (rotation warning/inoculum, `plowRequiredNext`, stone load) -> `advanceCropStandTick`/agronomy (quality from pH, water, pest, management = `refinedRotationQualityFactor`) -> harvest (`MULCH_BONUS_CROPS` establishment bonus; Sclerotinia disease factor) -> lot grade/value.
+- Agronomy per-field pass: `src/farmbench/engine/agronomy.ts#createAgronomySystem` -> `settleFieldWeatherAndSoil` -> `applyCropNutrientUptake` -> `advanceCropStandTick` (daily quality with `phQualityFactor`, `waterQuality`, `thermalQuality`, `pestQuality`, `physicalQuality`, `managementQuality` including `refinedRotationQualityFactor`).
+- Planting: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` -> `yieldPotential` with the soil-class and management-zone factors.
+- Persisted state: `field.soil`, `field.compaction`, `field.stoneLoad`, `field.fieldHistory`; bounded to four seasons by `field-history.ts`; validated by `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Observation: `get_field_status` rows carry `trafficable`, `soilClass`, `compaction`, `stoneLoad`, `trafficabilityReason`, `rotationPathogenPressure`, `fieldHistory`.
+- Ledger/NAV: no direct posting from this stage; soil-quality and class effects reach NAV through harvest yield and `environmentalQualityBreakdown`.
 
-## Source-verified specifics
+## Notes
 
-- Preceding sunflower or dry bean raises pressure for the next Sclerotinia host through `ROTATION_PATHOGEN_HOST_GROUPS`, not just catalog text; the pressure is a real multiplier in `refinedRotationQualityFactor`.
-- A favourable rotation returns the +2% legume-predecessor quality credit to sunflower (`rotationQualityCreditEligibleSuccessor('sunflower') === true` because only canola is excluded) - `src/farmbench/engine/crop-quality.ts:624-636`, `src/farmbench/engine/field-history.ts:61-72`.
-- Sunflower is exempt from row-crop weed penalty (`rotationWeedPressure` only penalises corn) and is not a root crop for the 0.96 repeat factor.
-
-## Gaps
-
-- The zoned planting path is a separate settlement surface (`crop-zone-commit.ts`), so site-specific factors that live only in `applyCropWorkOrderCompletion` do not all reach a zoned stand. This is the shared zoned-path finding (SUF-01/SUF-02).
+- Rotation is a priced penalty rather than a hard refusal by design (`lat.md/land-water.md` documents "agent free will"). An agent can plant sunflower back-to-back but pays the interval/consecutive penalty and the Sclerotinia host pressure. This matches the design intent; it is not a defect.
+- The catalog describes sunflower water-sensitivity peak as "seed fill"; that affects Ky mapping in stage 04, not site selection.

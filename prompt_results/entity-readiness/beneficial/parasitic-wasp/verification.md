@@ -2,30 +2,46 @@
 
 ## Method
 
-Source-first audit of the current tree (`src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/agronomy.ts`):
+Source-only audit of the current tree. Docs read: root `README.md`, `CHANGELOG.md`, `lat.md/precision-agronomy.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/invariants.md`, `lat.md/crops.md`, plus implementation-map files as needed. Code read: `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `pests.ts`, `crop-operations.ts`, `observe.ts`, `observe-alerts.ts`, `state/invariants-extra.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/registry/field-work.ts`, `tools/input-schema-fallbacks.ts`, `catalog/provisional.ts`, `catalog/data/products/bee_supply.json`, `catalog/data/crops/corn.json`, `core/ids.ts`, `engine/tick.ts`.
 
-- Profile: corn_rootworm, 0.4 efficacy, 2,600c/acre, 25 days.
-- Suppression = `max(0.4, 1 - strongest)` = 0.6 at full efficacy; consumed by agronomy's crop-relevant suppression.
-- 6-active-release cap, winter kill, validation codes and ledger posting.
+No code was executed against the farm. No dispatcher probe, no `bun test`, no full check chain, no model provider. Runtime behavior is **not re-probed**.
 
-## Not verified
+## Probe configuration (reserved, not executed)
 
-- Any runtime effect or economic outcome (no probe).
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited.
+- Seed: `farmbench`
+- Ruleset: `realism_v1`
+- Opening scenario: standard campaign start
+- Horizon: 365 days
 
-## Enhancement pass
+No evidence in this audit is classified `runtime-probed`.
 
-Re-verified in place against the current tree; no runtime probe (runtime not re-probed). Fixed setup for any future run: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+## Notes on prior claims
 
-Re-verified (source-verified):
+- The prompt's implementation notes say no `beneficial:` product row exists for parasitic wasp. Current source contradicts that: `beneficial:parasitic_wasp` is in `bee_supply.json` (96-109). Corrected prior claim, not a finding.
+- The prompt places `cropRelevantBeneficialSuppression` in `agronomy.ts`; it is owned by `beneficials.ts` (335). Prompt drift, not a codebase finding.
 
-- `BENEFICIAL_PROFILES.parasitic_wasp` = corn_rootworm, 0.4, 2,600c, 25 days (`beneficials.ts:41-48`); cap 6 (63); `MIN_SUPPRESSION = 0.4` (66).
-- Suppression = `max(0.4, 1 - 0.4) = 0.6` when the release targets the pest (`beneficials.ts:360-383`); consumed by `cropRelevantBeneficialSuppression` (`335-357`) at harvest settlement via `agronomy.ts#fieldPestSuppression` (`814-832`, called at `1655`).
-- `releaseBeneficials` validation, active-only cap, optional single lot consumption, per-acre cash charge and ledger posting (`beneficials.ts:133-221`).
-- Pest relevance: corn_rootworm has `cropIds: ['corn','corn_early']` (`pests.ts:349-362`), so `beneficialTargetsCrop` passes on corn.
-- Catalog: `beneficial:parasitic_wasp` exists at `bee_supply.json:95-109` (unit "each", 2,600c); the provisional band is per acre (`provisional.ts:855-863`).
-- NEW-01: lot consumption does not offset the per-acre cash charge (`beneficials.ts:159-175, 202`).
+## Evidence classes used
 
-Queries/reads used: `read` of `beneficials.ts`, `agronomy.ts:800-840` and `1600-1674`, `field-work.ts:750-789`, `920-1000`, `1690-1770`, `greenhouse.ts:140-213`, `pests.ts:300-419`, `bee_supply.json:55-126`, `provisional.ts:828-877`; `grep` for `cropRelevantBeneficialSuppression|beneficialFieldFactor|activeBeneficialReleaseView`, `release_beneficials`, `beneficial:`, `corn_rootworm`.
+| Class | Meaning | Used for |
+|---|---|---|
+| source-verified | Re-derived from current code and docs | All findings and verdicts |
+| committed-artifact | Dated artifact | Not used |
+| runtime-probed | Live execution | None |
+| historical | Earlier report claim | Starting point only |
 
-Evidence-class summary: all enhancement claims are source-verified; none are runtime-probed. Could not re-verify: the suppression-to-yield/grade elasticity and entity profitability at runtime.
+## Environment notes
+
+- The prompt's deliverable path text says `beneficials/parasitic-wasp/`; the batch target is `beneficial/parasitic-wasp/`. The batch target was used.
+- No I/O errors were encountered.
+
+## Commands used
+
+- File reads and `grep`; no test, build or run command.
+
+## Re-verification checklist
+
+1. `PW-01`: confirm the settlement call still passes one profile id.
+2. `PW-02`: confirm the lot-consumption path still posts the per-acre charge.
+3. `PW-03`: check `lat.md/precision-agronomy.md` line 65.
+4. `PW-04`: check `untilDay` arithmetic and clamp.
+5. `PW-05`: check for a beneficial expiry alert.

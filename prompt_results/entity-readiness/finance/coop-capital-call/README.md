@@ -1,18 +1,68 @@
-# Co-op capital call and default — entity audit
+# Co-op capital call and default - entity readiness audit
 
-**Entity:** the engine-issued co-op capital call, its deferrals, member payment and default write-down.
-**Overall verdict:** **Partially functional**. (original verdict -> enhanced verdict: Partially functional -> Partially functional)
-**Enhancement pass:** re-verified against current source (runtime not re-probed; seed 42, current ruleset, "standard diversified farm", 365 days). Counts: **5 confirmed / 1 corrected / 0 invalidated / 1 new**. COOP-04 is corrected: `pay_coop_call` (`registry/finance.ts:2244-2325`) does repay the default marker, though NAV still omits it. NEW-01 records that the marker is year-scoped and becomes unpayable after rollover. No verdict change.
-**Technical result:** the day-30 engine issue, integer-cent sizing, Night payment and once-only default write-down exist. But a member-scheduled call can coexist with the engine call, and settling two calls on the same day loses one equity increment in persisted state while both cash debits post.
-**Economic result:** partially viable. A single call behaves correctly (cash → co-op equity, default → bounded equity write-down + standing hit), but duplicate calls and an unscored default-debt marker distort the economics.
+Entity: the engine-issued co-op capital call and its default path (day-30 issue, three
+deferrals, equity write-down, standing hit).
 
-**Fixed evidence setup:** seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days. Runtime behaviour is **not re-probed**.
+Method: source-only re-audit of current `src/` on 2026-12-13; no tests, dispatcher probes,
+live providers or runtime runs were executed.
 
-## Documents
-- [stage-1-identity-and-authority.md](stage-1-identity-and-authority.md)
-- [stage-2-amount.md](stage-2-amount.md)
-- [stage-3-deferral.md](stage-3-deferral.md)
-- [stage-4-payment.md](stage-4-payment.md)
-- [stage-5-default.md](stage-5-default.md)
-- [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical / 2 High / 3 Medium / 1 Low
-- [verification.md](verification.md)
+## Verdict
+
+- Overall: **Partially functional** (technical support), **not established** (economics).
+- Technical support: the call is issued by the engine from persisted membership, sized from
+  equity, settled once on payment and defaulted once after the deferral cap, with standing
+  consequences. The manual scheduling tool is not idempotent with the engine guard, and the
+  default debt lives outside the ledger and outside NAV and is only payable in its own year.
+- Economic viability: not established. No fixed-seed 365-day run was executed.
+
+## Fixed audit setup
+
+- Seed/ruleset/scenario/horizon: none executed (source-only). Runtime: not re-probed.
+
+## Severity counts
+
+- Critical: 0
+- High: 0
+- Medium: 3 (COOP-06, COOP-07, COOP-08)
+- Low: 0
+
+## Caveats re-checked
+
+- COOP-01 (shadow `coop_capital_call` posts cash on any day): the tool now requires an
+  existing scheduled call (engine issue or `schedule_coop_capital_call`) and settles it;
+  paying before the due day is allowed but is a real settlement, not a shadow. **Resolved.**
+- COOP-02 (`schedule_coop_capital_call` can stack a second call id in one year):
+  **partially resolved** - an existing item for the same due year is refused, but the tool
+  does not write the engine's year guard, so an early call paid before day 30 lets the
+  engine issue the same year id again (COOP-06).
+- COOP-03 (no deferral action): **resolved** - `coop_capital_call defer:true`, capped.
+- COOP-04 (deferral count/enabling tool unobserved): **resolved** - the tool and the Night
+  notices publish the count, cap, due date and enabling tool.
+- COOP-05 (day-365 deferral strands a call): **resolved** - deferral arithmetic uses
+  absolute days and carries into the next year.
+
+## Deliverables
+
+| File | Stage |
+| --- | --- |
+| [stage-1-identity-authority.md](stage-1-identity-authority.md) | 1. Identity and authority |
+| [stage-2-amount.md](stage-2-amount.md) | 2. Amount |
+| [stage-3-deferral.md](stage-3-deferral.md) | 3. Deferral |
+| [stage-4-payment.md](stage-4-payment.md) | 4. Payment |
+| [stage-5-default.md](stage-5-default.md) | 5. Default |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
+| [verification.md](verification.md) | Sources read, commands not run, evidence classes |
+
+## Primary source anchors
+
+- `src/farmbench/engine/coop.ts#COOP_CAPITAL_CALL_PCT`,
+  `#COOP_CALL_DEFERRAL_CAP`, `#COOP_CALL_DEFAULT_EQUITY_PCT`,
+  `#COOP_CALL_DEFAULT_STANDING_PENALTY`, `#COOP_CALL_DEFERRALS_KEY_PREFIX`.
+- `src/farmbench/engine/coop-system.ts#coopCapitalCallTerms`,
+  `#scheduleEngineCoopCapitalCall`, `#settleDueCoopCapitalCalls`,
+  `#settleOverdueCoopCalls`, `#applyCoopCallDefault`, `#payCoopCall` (tool),
+  `#coopCallDebtKey`, `#coopDefaultExposure`, `#scheduleEngineCoopFailure`,
+  `#writeDownCoopFailure`.
+- `src/farmbench/tools/registry/finance.ts` (`coop_capital_call`,
+  `schedule_coop_capital_call`, `pay_coop_call`);
+  `src/farmbench/engine/finance/lending-night.ts` (Night order).

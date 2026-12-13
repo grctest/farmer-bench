@@ -2,31 +2,35 @@
 
 Does `optionMarkValueCents` mark the position against a live close each night?
 
+**Verdict: Functional.**
+
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Night pass marks open options | `markOptionsToMarket` `src/farmbench/engine/market-system.ts:1853-1880`, called `:444` | source-verified | Pass |
-| Mark reads the live underlying close | `marketPrice(market, position.underlyingCropId)` `market-system.ts:1866-1869` | source-verified | Pass |
-| Mark is intrinsic plus time value | `optionMarkValueCents` `src/farmbench/engine/options.ts:320-330` | source-verified | Pass |
-| Mark fields are persisted | `optionNightMark` `options.ts:348-368` | source-verified | Pass |
-| Mark is exposed to the agent | observation `src/farmbench/engine/observe-views.ts:923-950`; `advanced-systems.ts:217` | source-verified | Pass |
-| Mark drives any cash movement | nowhere: marks are not posted | source-verified | By design |
+| Element | Detail | Evidence |
+|---|---|---|
+| Mark | intrinsic + time value at the engine close | `src/farmbench/engine/options.ts:354-365` |
+| Night caller | `markOptionsToMarket` in the market system's night phase | `src/farmbench/engine/market-system.ts:2089-2118`, `:552-560` |
+| Persisted fields | `markValueCents`, `markPriceCents`, `markYearIndex`, `markDay` | `src/farmbench/engine/options.ts:382-403` |
+| Close authority | `marketPrice` over the latest evening close | `src/farmbench/engine/markets.ts:651-653` |
+| Readout | `get_options` prefers the persisted mark, else computes live | `src/farmbench/tools/registry/advanced-systems.ts:250-270` |
 
 ## Trace
 
-- Night caller: `markOptionsToMarket` runs after futures maintenance and before `postOptionMarginCalls` (`market-system.ts:441-445`).
-- Persisted state: `markValueCents`, `markPriceCents`, `markYearIndex`, `markDay`.
-- Ledger: none. The mark is informational and feeds no margin formula (see stage 5).
+Each Night, every open option is marked at the live underlying close and the mark is persisted with its date. The read tool reports `markSource: 'persisted_nightly'` when a mark exists and `'live'` otherwise, so the agent can tell which is which. Marks are state, not cash postings: settlement cash is booked separately, which avoids double counting.
 
 ## What works
 
-The mark is recomputed each Night from the engine close and calendar, is idempotent, and is visible to the agent.
+- Nightly marking is real, dated and auditable.
+- Long and short marks are signed consistently with settlement.
 
-## What is broken
+## What is missing
 
-The mark is not used by the margin-call calculation, so marking has no risk consequence for short positions. That disconnect is recorded under stage 5.
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Feed `markValueCents` (or at least intrinsic liability) into the short-option margin requirement.
+None.
+
+## Evidence class
+
+source-verified.

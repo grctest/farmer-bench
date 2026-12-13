@@ -1,29 +1,29 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 - Settlement and evidence
 
-Gate: **Partially functional**.
+Question: does a fixed-seed 365-day year show the bumped price actually landing in cash, receivables, NAV or buyer standing, or is the event cosmetic?
 
-Does a fixed-seed 365-day year show the bumped price actually landing in cash,
-receivables, NAV or buyer standing, or is the event cosmetic?
+## Verdict
+
+**Structurally real, not runtime-proven.** The bumped quote is the settlement quote, so a sale inside the spike realizes the bump in cash and NAV; no fixed-seed run was executed, so the realized amount is not claimed. The mechanic is not cosmetic.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `sell_spot` / `place_limit_order` during a spike |
-| Handler | `sellSpotLot` (`markets.ts:851-1048`) |
-| Engine mutation | cash/receivables posted from `pricesCents` |
-| Scheduler/Night caller | limit executor (`market-system.ts:1548`) |
-| Persisted state | `spikeMultiplier`; `basePricesCents` unshocked |
-| Observation/alert | `PRICE_SPIKE_CLOSE` (evening only) |
-| Ledger/NAV settlement | real posting on sale |
-| Source symbol | `src/farmbench/engine/market-system.ts#createMarketSystem` |
-| Evidence | source-verified (arithmetic) |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Bump reaches the sale price | `market-system.ts` overlay -> `state.market.pricesCents` -> `spotQuoteForLot` | source-verified | Pass |
+| Cash posts on sale | `sellSpotLot` ledger path | source-verified | Pass |
+| NAV sees inventory at the bumped quote | `scoring.ts#computeNav` reads market prices | source-verified | Pass |
+| Buyer standing moves on sale | `recordSaleReputation` | source-verified | Pass (not spike-specific) |
+| Not notice-only | The price is consumed by settlement, not just announced | source-verified | Pass |
+| History integrity | Overlaid prices are recorded as the realized close | source-verified | **Gap - F04-5** |
+| Fixed-seed realized proceeds | Requires a dispatcher run | not re-probed | Not verified |
 
 ## Trace
 
-If a sale occurs while the spike is active, the bumped `pricesCents` flows into
-the settled price and real cash is posted (`markets.ts:942-1003`). So the event
-is *not* cosmetic in principle. But given the one-tick duration and the
-evening-only sale tool (stage 6), capture is rare, and no persistent close or
-NAV mark retains the spike after expiry. The actual seed-42 cash effect was not
-re-probed.
+A sale inside the spike window settles `quantity x bumpedQuote` through the ordinary ledger, so the value lands in cash and the remaining inventory marks at the bumped quote in NAV. The event's economic effect is therefore real, bounded (+32% today), and temporary. The evidence caveats are that the overlay is not persisted as a close and is written into the close history used for forecast calibration, and that the end notice overstates the reversion.
+
+## Findings
+
+- **F04-2 (Medium)**, **F04-5 (Low)**, **PS-04 (Low)**.
+
+See [findings-and-fixes.md](./findings-and-fixes.md).

@@ -1,25 +1,43 @@
-# Generator infrastructure asset — FarmBench entity audit
+# Generator (infrastructure asset) — agentic readiness audit
 
-**Entity:** `generator` infrastructure asset (backup power with an auto-transfer seam), annual inspection due day 100. Distinct from the `generator_auto_transfer` automation purchase.
-**Fixed evidence setup:** seed 42, current/standard ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is **not re-probed** (no authorized dispatcher probe; no test harness run).
+**Prompt:** `prompts/plan-prompt/infra-08-generator.md`
+**Entity:** one `generator` infrastructure asset (due every 100 days), distinct from the `generator_auto_transfer` automation purchase.
+**Evidence setup:** seed `42`, ruleset `realism_v1` (the only ruleset), opening scenario `standard` diversified farm, horizon 365 days (`yearIndex 0`, days 1–365).
+**Evidence classes:** source-verified = read from current `src/`; committed-artifact = checked-in test/reference (never re-executed); runtime-probed = none.
+**Runtime:** **not re-probed.** No dispatcher probe was authorized, so no path success/failure and no profitability figure is claimed.
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+**Partially functional.**
 
-> **Enhancement pass:** all 9 findings re-derived from current source; confirmed 9,
-> corrected 0, invalidated 0, new 0. Runtime not re-probed. See
-> `findings-and-fixes.md#enhancement-pass-summary`.
+- **Technical support: Partially functional.** A registered generator is a real power asset: registration installs 20 kW / 100 L with auto-transfer, `generatorInfrastructureFactor` bridges the physical asset into `generatorUsable`/`powerAvailable`/`derivePowerAvailabilityFactor`, a failed or ≤20-condition generator disables backup power and pauses automation during an outage, fuel burns at 0.05 L/kW-night with a low-reserve alert, and repair restores it. Defects: the overdue clock adds a full year after any prior-year inspection (H-01); storm damage is stamped by catalog event id (H-02); registration does not enforce the 100-asset bound or a real field id (M-01); the general field derate is unread (M-02); a completed construct order does not restore the asset (M-03).
+- **Economic result: Not verifiable.** No fixed-seed entity-level evidence. Registration is 100,000c NAV-neutral, repair 15,000c, and the benefit is backup power across ~3-day outages (0.25 background + 0.20 catalog event probability per year) that would otherwise pause automation. Whether that repays the outlay depends on automation revenue at risk, which is not measured here.
 
-- **Technical support:** Partially functional. Registration installs real capacity/fuel, the 100-day inspection and Night failure write condition, `generatorInfrastructureFactor` is consumed by `generatorUsable`/`powerAvailable`, fuel burn and low-reserve alerts are wired, and NAV carries the asset. The annual overdue clock is arithmetically wrong, infrastructure generators receive no ordinary wear, and inspection-detected failures skip the condition penalty.
-- **Economic viability:** Not established, and there is a source-verified pricing inconsistency: registering a generator infrastructure asset costs 100,000c and installs 20 kW/100 L, while the modelled `generator_auto_transfer` automation asset costs 2,800,000c and installs 20 kW/200 L; stacking adds both. No fixed-seed generator economics artifact exists.
+## Findings summary
 
-## Files
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 2 |
+| Medium | 3 |
+| Low | 5 |
 
-- `stage-01-identity-registration.md` … `stage-11-profit-invariants.md` — one per prompt stage 3 item, with evidence matrix and trace.
-- `findings-and-fixes.md` — ranked findings with exact fixes and regression scenarios.
-- `verification.md` — coverage, queries, evidence classes and fixed setup.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Evidence labels
+## Stage index
 
-`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. All material claims are `source-verified` unless stated; nothing is runtime-probed.
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 Identity/registration/discovery | [stage-01-identity-registration-discovery.md](stage-01-identity-registration-discovery.md) | Functional; capacity/field guard weak (M-01) |
+| 2 Inspection & condition decay | [stage-02-inspection-condition-decay.md](stage-02-inspection-condition-decay.md) | Partially functional (H-01, L-01) |
+| 3 Night failure & notices | [stage-03-night-failure-notices.md](stage-03-night-failure-notices.md) | Functional (risk inherits H-01) |
+| 4 Field blocking & work gating | [stage-04-field-blocking-work-gating.md](stage-04-field-blocking-work-gating.md) | Partially functional (M-02) |
+| 5 Build/repair/condition restoration | [stage-05-build-repair-condition.md](stage-05-build-repair-condition.md) | Partially functional (M-03) |
+| 6 Enterprise interaction | [stage-06-enterprise-interaction.md](stage-06-enterprise-interaction.md) | Functional: the power bridge exists |
+| 7 Storm/flood/weather damage | [stage-07-storm-flood-weather.md](stage-07-storm-flood-weather.md) | Partially functional (H-02; L-02) |
+| 8 Observation & alerts | [stage-08-observation-alerts.md](stage-08-observation-alerts.md) | Functional; watch mapping gap (L-05) |
+| 9 NAV/write-down/scoring | [stage-09-nav-write-down-scoring.md](stage-09-nav-write-down-scoring.md) | Functional |
+| 10 Failure modes & recovery | [stage-10-failure-modes-recovery.md](stage-10-failure-modes-recovery.md) | Partially functional (H-01, M-01) |
+| 11 Profit, invariants & repeatability | [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md) | Not verifiable (economics) |
+
+Method, queries and evidence-class summary: [verification.md](verification.md).

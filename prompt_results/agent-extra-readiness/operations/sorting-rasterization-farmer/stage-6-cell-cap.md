@@ -1,23 +1,27 @@
-# Stage 6: Cell cap
+# Stage 6 - Cell cap
 
-Does pushing total cells past `WORK_ORDER_MASK_CELL_CAP` (100000) make `coverageGridForOrder` return `null` while the advance path logs a cell-count fallback note?
+Pushing total cells past `WORK_ORDER_MASK_CELL_CAP` (100000): does `coverageGridForOrder` return `null` while the advance path logs a cell-count fallback note?
 
-**Verdict: Partially functional.** The 100,000-cell boundary is enforced and noted, but `cellM = 1` does cross the cap on realistic fields, and an unsupported `cellM` falls back silently.
+## What works
 
-| Trace field | Evidence |
-|---|---|
-| Tool/schema | `WORK_ORDER_MASK_CELL_CAP = 100_000` (`work-orders.ts:875`), `MAX_COVERAGE_COLS` (`work-orders.ts:883-885`) |
-| Registration/availability | `coverageGridForOrder` (`work-orders.ts:911-959`) |
-| Handler | grid cap check `grid.cells > WORK_ORDER_MASK_CELL_CAP → null` (`work-orders.ts:956-958`); advance branch `work-orders.ts:1263-1272` |
-| Engine mutation | `doneRuns = permilleBandsForProgress(...)` when the grid is null |
-| Scheduler/Night caller | `advanceWorkOrder` in the scheduler advance loop |
-| Persisted state/invariants | permille bands are valid runs (`r0 = zone index`, `c1 ≤ 100`) |
-| Observation/alert | note fires only when `cells > cap`; no note for invalid `cellM` |
-| Ledger/NAV | none |
-| Source symbol | `src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder` |
-| Evidence class | source-verified |
+- `coverageGridForOrder` returns `null` when `grid.cells > WORK_ORDER_MASK_CELL_CAP` (`src/farmbench/engine/scheduler/work-orders.ts:888,969-973`), and also for a non-1/5/10 `cellM`, non-positive acres or invalid geometry (`:946-968`).
+- `advanceWorkOrder` handles the null grid by recomputing cells from area/`cellM` and noting the reason through `onNote`: `unsupported cellM` for a legacy resolution, `${cells} cells over cap` for the cell cap (`:1286-1299`), then using `permilleBandsForProgress`.
+- The note reaches the same live effect stream as the run-cap note (`src/farmbench/engine/scheduler/index.ts:1108-1125`), and progress math stays acres-exact (`:1300`).
+- Boundary semantics: exactly 100,000 cells keeps the mask; 100,001 falls back. For the square synthesis `cells ≈ acres * 4046.856 / cellM²`, the thresholds are ~24.71 acres at 1 m, ~617.8 at 5 m, ~2,471 at 10 m.
 
-Boundary arithmetic:
-- Cells = `acres * 4046.8564224 / cellM²`. At `cellM = 1`, 100,000 cells ≈ 24.71 acres. So any field larger than ~24.7 acres exceeds the cap at 1 m and falls back. The prompt's expectation that "`cellM = 1` alone does not trigger fallback" is false for realistic field sizes (FB-05-02, Medium). At `cellM = 5` the threshold is ~618 acres and at 10 m ~2,472 acres, so 5/10 m normally keep the mask path.
-- `createWorkOrder` accepts any `cellM` (`work-orders.ts:619`) with no membership check. For `cellM` outside {1,5,10}, `coverageGridForOrder` returns `null` at `work-orders.ts:931`, and the else branch computes `cells` from that `cellM`: it only notes when `cells > cap` (`work-orders.ts:1267-1270`). For a small field with `cellM = 3`, no note is emitted and the agent gets permille bands with no explanation (FB-05-03, Medium).
-- `scheduler.md:33` says columns exceeding `MAX_COVERAGE_COLS = 100000` force the fast path, but `MAX_COVERAGE_COLS = floor(sqrt(100000)) = 316` and `coverageGridForOrder` never reads it (FB-05-04, Low).
+## What is broken or missing
+
+- **`FB-05-01` (Low): the documented column cap is not enforced and `MAX_COVERAGE_COLS` has no caller.** `MAX_COVERAGE_COLS` is `floor(sqrt(WORK_ORDER_MASK_CELL_CAP))` = 316 (`:896-898`), but `lat.md/scheduler.md#Coverage and zones` claims `coverageGridForOrder` returns null when "columns exceed MAX_COVERAGE_COLS = 100,000" - both the value and the enforcement are wrong. A source grep finds no use of `MAX_COVERAGE_COLS` outside its declaration, and `coverageGridForOrder` checks only `grid.cells`. A long, narrow order (e.g. 400 m x 200 m at 1 m = 80,000 cells, 400 columns) keeps masking with columns above 316.
+- The null reason is re-derived from area, not from the actual grid geometry: with real field geometry supplied, rounding can make `grid.cells` exceed the cap while the area-derived note reports a smaller count (`:1242-1245` vs `:1286-1298`).
+- **`FB-05-02` (Low): `cellM = 1` alone triggers the cap** for orders over ~24.71 acres, so the 1 m mask path is dead for standard fields (see stage 4).
+
+## How to fix
+
+- `FB-05-01`: either enforce `if (grid.cols > MAX_COVERAGE_COLS) return null;` in `coverageGridForOrder` (and note the column reason in the advance path), or delete the constant and correct the doc to the real column bound.
+- Note the actual `grid.cells`/`grid.cols` when the null branch runs.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/work-orders.ts:888-898,928-974,1286-1300`; `src/farmbench/engine/scheduler/index.ts:1108-1125`.
+- `lat.md/scheduler.md#Coverage and zones`; `lat.md/spatial-internals.md#Cell addressing and hashing`.
+- Runtime: not re-probed (no probe script run).

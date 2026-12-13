@@ -1,29 +1,33 @@
 # Zone-commit farmer audit
 
-Narrow lens: per-zone effects compose exactly once into the whole-field multiplier through the public surface and a 365-day season.
+Narrow lens: per-zone effects compose exactly once into the whole-field multiplier - is zone composition live, observable and correct?
 
 - Prompt: `prompts/extra-prompts/operations/06-zone-commit-farmer.md`
-- Source: `src/farmbench/engine/scheduler/zone-commit.ts`, `src/farmbench/engine/crop-zone-commit.ts`, `src/farmbench/engine/scheduler/index.ts`
-- Design docs: `lat.md/scheduler.md#Coverage encoding and zone commits`, `lat.md/engine-support.md#Zone commits and spatial health`
-- Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
+- Declared setup for the persona walk: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon; the persona completes zones, watches the whole-field multiplier after each commit, and retries a completion to test idempotency.
+- Runtime: **not re-probed** (source-only batch; no dispatcher probe executed).
+- Design docs read: `lat.md/scheduler.md#Coverage encoding and zone commits`, `lat.md/engine-support.md#Zone commits and spatial health`, `lat.md/scheduler.md#Coverage and zones`, `README.md`.
 
-## Overall verdict: **Partially functional** -> **Partially functional** (unchanged)
+## Overall verdict: **Composition math is correct; the commit loop loses zone-committed inventory**
 
-### Enhancement pass
-Re-verified every finding against current source: 4 confirmed, 0 corrected, 0 invalidated, 1 new (Medium: the zoned till path flips whole-field lime incorporation without applying the pH credit). Counts: 4/0/0/1. The original verdict stands.
-
-Zone commits are live and idempotent on the C-owned path: `applyZoneCompletion` checks the commit bit first and returns the identical state reference on replay, and it is invoked from the scheduler advance loop. Composition is exact only when the zone plan covers the full order acreage, and the D/E companion commit has no internal idempotency guard.
+`zoneFactor` composes multiplicatively to the legacy whole-field multiplier, `applyZoneCompletion` checks the commit bit first and stamps it together with the effect, and `commitZone` is idempotent. The critical defect is in the caller: when zone commits happen inside the scheduler dispatch loop, their `FarmState` (including newly minted harvest/straw inventory lots) is merged at the end of the tick with `inventory: seedState.inventory`, discarding those lots. A second, lower-risk seam is that `applyZoneCompletion`'s `committed: false` replay result is ignored by its only caller, and the D/E commit path has no commit-bit guard of its own (only `plant` re-checks the stand).
 
 ### Technical result
-- Commit-bit-first idempotency for C-owned ops: source-verified functional.
-- Exactly-once for D/E ops: caller-dependent, Medium.
-- Multiplicative composition with a headland remainder: incomplete, Medium.
-- No single observable "whole-field multiplier": Low.
+
+- `zoneFactor` feeds the field multiplier: **verified** (internal callers in `applyProportionalFieldEffect`).
+- `applyZoneCompletion` stamps the bit exactly once and returns a no-op on replay: **verified**.
+- Caller honors the replay no-op: **no** (`FB-06-02`).
+- Zone commit refuses partial coverage: **verified** (throws), but as `TypeError` (`FB-06-03`).
+- Multiplier composition equals the legacy whole-field factor: **verified algebraically**.
+- Spatial health changes once per committed zone: **verified for the bit-controlled path; D/E replay guarded only by the caller** (`FB-06-02`).
+- Zone-committed inventory survives the tick: **NO** - `FB-06-01` (High), source-traced.
+- Per-zone composition evidence: **weak** (`FB-06-04`).
 
 ### Economic result
-Not a profitability audit. Under-applied zone effects (headland remainder) would bias field-condition outcomes, but no economic loss was measured in a fixed-seed year.
+
+`FB-06-01` can silently delete harvested grain and straw lots for zoned orders, a direct production loss in the default realism mode. It is not a profitability calibration issue but an inventory-settlement bug.
 
 ## Stage index
+
 1. [Orientation](stage-1-orientation.md)
 2. [Zone factor](stage-2-zone-factor.md)
 3. [Completion](stage-3-completion.md)
@@ -34,3 +38,5 @@ Not a profitability audit. Under-applied zone effects (headland remainder) would
 8. [Evidence and settlement](stage-8-evidence-settlement.md)
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification: [verification.md](verification.md)
+
+Finding counts: Critical 0 · High 1 · Medium 0 · Low 3.

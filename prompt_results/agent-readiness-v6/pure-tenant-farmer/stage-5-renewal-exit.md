@@ -1,34 +1,28 @@
-# Stage 5: Renewal and exit
+# Stage 5 - Renewal and exit
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
-Goal: day-185 notice semantics, automatic renewal, missed-notice recurrence, terminated possession, and consistent field/parcel release.
+Tools: `get_lease_status`, `give_lease_notice`, `terminate_lease`,
+`request_rent_renegotiation`, `decide_rent_renegotiation`.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
+| Gate | Result | Detail | Source symbol | Evidence |
 | --- | --- | --- | --- | --- |
-| Exposed | `give_lease_notice` | `leases.ts:1801` | source-verified | pass |
-| Exposed | `terminate_lease` | `leases.ts:1868` | source-verified | pass |
-| Exposed | `request_rent_renegotiation` | `land-auctions.ts:602` | source-verified | pass |
-| Executed | renewal Night | `renewLeasesOnNoticeDay` (`lease-engine.ts:1392`), called `lending-night.ts:144` | source-verified | pass |
-| Effective | notice day | `LEASE_NOTICE_DAY = 185` (`lease-shared.ts:14`) | source-verified | pass |
-| Effective | recurrence | `missedNoticeRecurrenceDay` (`lease-shared.ts:25-30`) | source-verified | pass |
-| Effective | renewal decision | `leaseRenewalTerms` (`lease-engine.ts:696-715`) | source-verified | pass |
+| Notice semantics | Pass | notice day is 185; a notice on/before it ends the lease at renewal, after it the lease auto-renews | `engine/lease-shared.ts:14`; `engine/lease-engine.ts:687-689,705-724,1586-1710` | source-verified |
+| Exposed | Pass | `give_lease_notice` records a year-stamped notice key (plus legacy key) and reports `timely`; it does not refuse a late notice | `tools/registry/leases.ts:1979-2044` | source-verified |
+| Missed notice | Pass | a missed notice renews at the tenant's rent multiplier plus a published 5% uplift, with a notice naming `request_rent_renegotiation` | `lease-engine.ts:1610-1680`; `MISSED_NOTICE_RENT_UPLIFT_PCT = 5` (361) | source-verified |
+| Renewal | Pass | renewal updates the agreement's rent, notice day and renewal day and the parcel's annual rent; the term rolls forward | `lease-engine.ts:1650-1688` | source-verified |
+| Exposed | Pass | `request_rent_renegotiation` / `decide_rent_renegotiation` are public; an accepted offer updates lease and parcel rent | `tools/registry/leases.ts:683-788`; `engine/lease-engine.ts#renegotiateLeaseRent` (1940-2020) | source-verified |
+| Termination stops rent | Pass | `terminate_lease` marks the agreement terminated (rent and share settlements stop) and filters its scheduled items | `tools/registry/leases.ts:2046-2080` | source-verified |
+| Termination releases possession | **Fail** | the leased parcel stays in `state.land.parcels` and the materialized field stays in `state.fields`; no code removes them on termination or lease end (T-02) | `tools/registry/leases.ts:2046-2130`; `lease-engine.ts:1640-1700` | source-verified |
+| Settlement advisory | Partial | prepaid-rent and improvement-compensation figures are returned with the note "no cash posts until an enabling tool settles the notice", but no such tool exists (T-03) | `tools/registry/leases.ts:2080-2130` | source-verified |
+| Observable | Pass | terminated lease, notice and renewal notices are persisted; status tool reads agreements | `leases.ts:2060-2075`; `get_lease_status` (1912) | source-verified |
+| Recoverable | Pass | terminating twice returns `LEASE_TERMINATED`; unknown lease returns `UNKNOWN_LEASE` | `leases.ts:2055-2070` | source-verified |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** `give_lease_notice` takes `leaseId`; `terminate_lease` and `request_rent_renegotiation` are separately registered.
-- **Registration/availability:** phase `M/A/E`.
-- **Handler:** notice is recorded as a `lease_notice:<id>:<day>` application entry, consumed at renewal (`lease-engine.ts:1407-1435`).
-- **Engine mutation:** on day 185 the agreement is renewed via `withLeaseAnnualRent` (`lease-engine.ts:1437-1448`) or released; the stale notice entry is filtered so it cannot terminate the next term (`lease-engine.ts:1433-1435`).
-- **Scheduler/Night caller:** `lending-night.ts:144`.
-- **Persisted state/invariants:** `noticeDay`/`renewalDay` are stored on the agreement (`lease-engine.ts:267-268`).
-- **Observation/alert:** `get_lease_status` reports `noticeFiledDay`, `noticeRequiredDay`, `noticeRecurrenceDay`, `noticeMissed` (`leases.ts:1781-1792`).
-- **Ledger/NAV:** renewal updates the parcel's `annualRentCents` (`lease-engine.ts:1457`).
-- **Source symbol:** `renewLeasesOnNoticeDay` (`lease-engine.ts:1392`).
-- **Evidence class:** source-verified.
-
-## Result
-
-Notice, renewal and recurrence have live callers and persisted records. No defect found in the traced scope. Not re-probed at runtime.
+- The notice/renewal machinery is complete and honest about missed deadlines.
+- The exit is the weak point: rent stops (`terminated`) but possession does not, and the advisory settlement is uncollectable.
+- Nothing was executed.

@@ -1,73 +1,60 @@
-# Verification - `market_terminal`
+# Verification
 
-## Fixed setup
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
-- Seed: 42
-- Ruleset: current (`src/farmbench` as checked out)
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe, test run, model provider or lat CLI; `rg`
-  and the lat CLI are not installed here).
+## Fixed evidence setup
 
-## What was verified (source-verified)
+- Seed: 42. Ruleset: current/standard. Opening scenario: default `buildOpeningState`
+  (`src/farmbench/engine/scenario.ts`). Horizon: 365 days.
+- Recorded for a future authorized probe; no claim here depends on a runtime result.
 
-- Catalog/acquisition: `SENSOR_CATALOG` market_terminal (info-sensors.ts:83-94),
-  `buy_sensor` (info-economy.ts:279-406), `get_sensors` (:412-447).
-- Farm-wide install: `sensorAppliesToField` (info-sensors.ts:117-126),
-  `createInstalledSensor` (:129-153), `duplicateActiveSensor` (:171-182).
-- Noise authority: `marketSensorMultiplier` (info-sensors.ts:242-247), `sensorNoiseMultiplier`
-  (:185-202), consumed at info-advice.ts:543-567; reported at :772.
-- Truth containment: immediate read `decisionUsable:false` (info-advice.ts:742), signal delivery
-  (:302-343), sale cap (:333-336).
-- NAV: `toSensorState` (info-records.ts:28-51), `sensorResidualCents` (info-sensors.ts:254-266),
-  `sensorCapitalCents` (scoring.ts:231-239).
-- Realism catalog membership: `src/farmbench/catalog/data/sensors/sensors.json`.
+## Evidence classes used
 
-## What could not be verified
-
-- Economic value of a 0.7 noise factor at 12000 cents - needs a fixed-seed run.
-- Runtime report-day sale timing - needs a dispatcher probe.
-- Any expiry/removal of installed sensors - no such code path exists (MT-01/MT-02).
-
-## Queries used
-
-`grep` for `marketSensorMultiplier`, `sensorResidualCents`, `duplicateActiveSensor`,
-`createInstalledSensor`, `state.sensors`, `activeSensors|pruneExpiredSensors`,
-`PUBLISHED_ADVICE_SOURCES|advisedLagDays|advisedVisitCostCents|adviceSubscriptionMultiplier`,
-plus `read` of info-sensors.ts, info-advice.ts, info-economy.ts, scoring.ts and info-records.ts.
-(`rg` unavailable; the repository `grep` tool was used.)
-
-## Evidence-class summary
-
-| Class | Use |
-| --- | --- |
-| source-verified | all matrix rows and findings |
-| committed-artifact | none relied on |
+| Class | Use here |
+|---|---|
+| source-verified | every finding, trace and line reference |
+| committed-artifact | none relied on; the previous run in this folder was replaced |
 | runtime-probed | none |
-| historical | prompt caveat that `duplicateActiveSensor` has no live caller - contradicted by info-economy.ts:329-342 |
+| historical | the prompt's "resolved" list, re-checked |
 
-## Enhancement pass
+## Prompt caveat re-check
 
-Re-verified against current source (no runtime probe):
+- `duplicateActiveSensor` **does** have a live caller in `buy_sensor`
+  (`src/farmbench/tools/registry/info-economy.ts:330-343`); the prompt's caveat is stale in current
+  source (the guard remains quantity-bypassable, MT-03).
+- `marketSensorMultiplier` is source-bound to `info.sensors` and applied to price-topic advice
+  (`info-sensors.ts:242-247`, `info-advice.ts:543-549`).
+- The sale-price effect is capped at `ADVICE_SALE_PRICE_CAP_BPS = 100`
+  (`market-advice.ts:68`, `markets-tool-sell-spot.ts:697`).
+- `sellAutomationAsset` exposure was not re-audited (outside this entity); noted as unverified here.
 
-- `MAX_SENSORS` counts unpruned `info.sensors` (`info-economy.ts:343-349`); `activeSensors` only
-  filters reads (`info-sensors.ts:156-169`) - MT-01.
-- `toSensorState` sets `active: true` (`info-records.ts:39-50`); `sensorCapitalCents`
-  (`scoring.ts:234-240`) counts every active row and no Night pass clears it - MT-02.
-- `market_terminal` -> `imagery` (`info-records.ts:34-35`) and `imagery` -> `market_terminal`
-  (`info-sensors.ts:261`) - MT-03.
-- Handler aliases at `info-economy.ts:281` absent from `TOOL_ARG_ALIASES`
-  (`registry-types.ts:274-351`) - MT-04.
-- `marketSensorMultiplier` is price-topic only (`info-advice.ts:543-548`) - MT-05.
-- One duplicate guard, then a `quantity`-sized install loop (`info-economy.ts:329-374`) - MT-06.
-- `catalog/data/sensors/sensors.json` lacks `market_terminal` and disagrees on prices;
-  `loadSensorCatalog` has no engine consumer - MT-07.
-- `buildDayPrompt` (`providers/prompt.ts:492`) has no sensor reference - MT-08.
+## Documents read
 
-What could not be re-verified: the economic value of the 0.7 band (needs a fixed-seed run) and any
-runtime sale-timing effect. Queries used (read/grep only): `loadSensorCatalog`,
-`buy_sensor`, `marketSensorMultiplier`, `sensor|Sensor` in `providers/prompt.ts`, `active: false`,
-`recalibrat`.
+- `lat.md/information-programs.md` (Sensors and subscriptions), `lat.md/events-markets.md`
+  (Market report rhythm), `lat.md/catalog-domains.md` (Water, sensors, and contracts),
+  `README.md`/`CHANGELOG.md` sensor entries.
+- Missing in this checkout: `lat.md/plan-prompts.md`, `lat.md/agent-readiness.md`,
+  `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`
+  (not among the 58 files under `lat.md/`). The prompt's "Land and water entities" contract could
+  not be read locally; recorded as a documentation-availability limitation, not a source finding.
 
-Evidence-class summary: source-verified - all eight findings; committed-artifact - none relied on;
-runtime-probed - none; historical - the prompt caveat.
+## Source files read
+
+`engine/info-sensors.ts`, `info-state.ts`, `info-network.ts`, `market-advice.ts`,
+`market-rhythm.ts`, `sensor-irrigation.ts`, `scoring.ts`, `state/invariants-sensing-marketing-water.ts`,
+`state/types.ts`, `tools/registry/info-economy.ts`, `info-advice.ts`, `info-value.ts`,
+`info-common.ts`, `info-records.ts`, `markets-tool-sell-spot.ts`, `registry-work-orders.ts`,
+`tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts(.json)`,
+`runner/dispatcher.ts`, `runner/tool-validation.ts`, `providers/prompt.ts`, `catalog/sensors.ts`,
+`catalog/data/sensors/sensors.json`, `public/catalog.ts`.
+
+## Environment limitations
+
+- `lat locate` / `lat search` returned no sections; direct reads were used.
+- No EIO was encountered; no path was skipped.
+
+## Method limits
+
+Source-derived arithmetic proves NAV and fidelity relationships but not runtime success. Economic
+viability is reported separately and is not demonstrated.

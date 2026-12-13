@@ -1,73 +1,49 @@
-# Verification - controlled drainage outlet
+# Verification — controlled drainage outlet
 
 ## Fixed evidence setup
 
-Seed **42**, current ruleset, "standard diversified farm", horizon **365 days**. No
-harness/dispatcher probe (not authorized); runtime **not re-probed**.
+- Seed: **42**; ruleset **`realism_v1`** (the only ruleset); opening scenario **`standard`** diversified farm (`buildStartingState`); horizon **365 days** (`yearIndex 0`, days 1–365).
+- Runtime: **not re-probed.** No `bun test`, no full check chain, no model provider, no dispatcher probe, no app run. No runtime success or failure is claimed.
 
-## What was verified
+## Evidence classes used
 
-Read the prompt's design docs, then traced source:
-`engine/water-operations.ts`, `engine/tile-drainage.ts`,
-`engine/agronomy-field-weather.ts`, `engine/agronomy.ts`, `engine/work-windows.ts`,
-`engine/observe-views.ts`, `engine/infrastructure-service.ts`,
-`tools/registry/water-operations.ts`, `tools/registry/infrastructure.ts`,
-`tools/registry/water.ts`.
+- **source-verified** — read from current `src/`.
+- **committed-artifact** — `lat.md` design statements cited as documentation, not as current-behaviour proof.
+- **runtime-probed** / **historical** — none.
+
+## What was verified (source-verified)
+
+- One `manage_water_ops` tool family carries `outlet`, `block`, `unblock` and `status`; there is no shadow outlet action, and the action enum is published.
+- Outlet/block require an existing drainage record and a real field id, and accept no caller coefficient, rate or retention.
+- `setDrainageOutlet` persists `outletControl` and `outletSetDay`; the block/unblock tool persists `outletBlocked` through `setOutletBlocked`.
+- The coefficient authority applies blocked ×0.25 and controlled retention; the agronomy soil path applies the age-ramped retention to the water threshold; the changed soil water reaches `drainedWaterloggingFactor` (yield) and `isTrafficable` (work windows).
+- Status and observation disclose mode, set day, blocked flag and retention; the opposite action is named.
+- `assertDrainageState` runs in the invariant hub and bounds the tile design and several optional values.
+
+## Defects established
+
+- **CD-M1**: two retention vintages (ramped for soil/status, age-0 for the coefficient).
+- **CD-L1**: `setDrainageBlocked` is a no-op on state.
+- **CD-L2**: outlet fields are not invariant-validated.
+
+See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## What could not be verified
 
-- A fixed-seed controlled-vs-free outlet yield/work-window/leaching comparison
-  (F-D2 remains open; requires the harness).
-- The monetary value of retained water (drought buffer vs. waterlogging) - context
-  dependent and unmeasured.
+- Any runtime dispatcher path, a controlled-versus-free yield/work-window/leaching comparison, a 365-day run or a second-year run.
+- Entity economics (outlet actions are free; the trade-off is unmeasured).
+- Whether committed tests currently pass (not executed).
 
-## Commands / queries
+## Queries / commands used
 
-`rg` is unavailable (`rg: command not found`); equivalent Grep tool / `grep -rn`:
+`rg` was unavailable; the repository grep tool and `grep` were used over `src/` and `lat.md/`. Patterns:
 
-- `setDrainageOutlet|setDrainageBlocked|controlledDrainageRetention|effectiveDrainageCoefficientMmPerDay|outletControl|outletBlocked`
-- `trafficabilityGain|drainageNightEffects|controlledDrainageRetention|effectiveDrainageCoefficientMmPerDay`
-- `trafficable` / `waterMm|wfps|WFPS` in `agronomy.ts`
-- `drainage|outlet` in `tools/registry/water.ts`
+- `setDrainageOutlet|setDrainageBlocked|controlledDrainageRetention|setOutletBlocked`
+- `effectiveDrainageCoefficientMmPerDay|outletBlocked|outletControl|outletSetDay|outletControlFactor`
+- `drainedWaterloggingFactor|drainageTrafficabilityGain|drainageRetentionFactor|tileDrainageForSoilWater`
+- `assertDrainageState|trafficabilityGain`
+- `outlet` in `src/farmbench/tools/registry/water.ts`
 
-## Evidence-class summary
+## Environment limitations
 
-| Class | Count |
-| --- | --- |
-| source-verified findings | 4 |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-The prompt note's F-D1 (outlet fields not projected) does **not** reproduce:
-`tools/registry/infrastructure.ts:925-948` and `observe-views.ts:562-567` project
-`outletControl`, `outletBlocked`, `outletSetDay` and `retentionPct`.
-
-## Findings by severity
-
-Critical 0, High 0, Medium 1 (FD-01), Low 3 (FD-02..FD-04).
-
-## Enhancement pass
-
-Re-verified in current source (runtime not re-probed; seed 42, current ruleset, "standard
-diversified farm", 365 days):
-
-- `water-operations.ts:637-674` (`setDrainageOutlet`), `:677-700` (`setDrainageBlocked`),
-  `:703-716` (`controlledDrainageRetention`).
-- `tile-drainage.ts:8-18` (`outletControlFactor`), `:185-203`
-  (`effectiveDrainageCoefficientMmPerDay`, age-0 call at `:193`), `:465-510` /
-  `:517-560` (blowout helpers passing `outletSetDay` as "now"), `:42-43` (`outletSetDay`).
-- `agronomy-field-weather.ts:303-351` (real `clock.day` into retention and soil flux).
-- `tools/registry/water-operations.ts:248-309` (outlet/block/unblock handlers; blocked write at
-  `:288-298`); `tools/registry/infrastructure.ts:915-959` (status projection: age-0 effective
-  coefficient beside age-aware `retentionPct`); `observe-views.ts:556-571`.
-
-Could not be re-verified: fixed-seed controlled-vs-free yield/work-window comparison (F-D2), and
-the monetary sign of retained water (drought buffer vs waterlogging). Both need the harness.
-
-Queries used: `grep` for `outletControl`, `outletSetDay`, `controlledDrainageRetention`,
-`effectiveDrainageCoefficientMmPerDay`, `setDrainageBlocked`, `outletBlocked`; direct `read` of the
-files above.
-
-Evidence-class summary: 4 findings source-verified (all confirmed); 0 committed-artifact; 0
-runtime-probed; 0 new.
+None: every workspace path was readable (no EIO).

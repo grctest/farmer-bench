@@ -1,21 +1,53 @@
 # Stage 7 - Observation and alerts
 
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+
+## Surfaces
+
+1. `get_futures_positions` (`registry/quotes.ts`): per position it publishes the persisted
+   fields (including `marginCallDeadlineDay`/`marginCallYearIndex` when present), the engine
+   `markCents`, `unrealizedPnlCents`, `initialMarginAtMarkCents` and a mark-based
+   `maintenanceFloorCents` from `futuresMaintenanceFloorCents` (standing uplift included).
+   `marginBasis: 'mark'`, `enablingTool: 'close_position'`. This confirms FUT-01 resolved.
+2. `get_futures_curve` (`registry/quotes.ts`): term structure with spot and per-delivery-day
+   quotes from the same `futuresQuoteCents`, `enablingTool: 'buy_futures'`. A non-bushel crop
+   returns the named bushel-only rejection.
+3. `buildObservation` market slice (`src/farmbench/engine/observe-views.ts`): up to
+   `SALES_SLICE_LIMIT` futures rows sorted by id with mark, unrealized, margin and a
+   `marginCallRisk` boolean.
+4. `namedDeadlines` (`observe-alerts.ts`): `futures:expiry:<id>` with enabling
+   `close_position`.
+5. Margin-call notice (`market-system.ts#enforceFuturesMaintenance`): a `MARGIN_CALL` notice
+   with the cure day and `deposit_futures_margin`.
+
+## Gaps
+
+- **FUT-05 (Medium)**: the observation slice computes `maintenanceFloor` as
+  `entryPriceCents * quantityBu * FUTURES_MAINTENANCE_MARGIN_RATE`, ignoring the current mark
+  and the standing uplift, while `get_futures_positions` and the Night enforcement use
+  `futuresMaintenanceFloorCents(state, position, markCents)`. The slice can report
+  `marginCallRisk: false` while the enforcement floor is breached (or vice versa). The row
+  also reports the **total** margin ledger balance as `marginAssetCents` on every position
+  row, which can be misread as that position's margin.
+- **FUT-10 (Low)**: the observation row's `enablingTool` is `buy_futures` even for an open
+  position, where the actionable tools are `close_position` or `deposit_futures_margin`.
+- The margin-call cure deadline is disclosed on `get_futures_positions` (spread) and in the
+  notice, but it is not a `namedDeadlines` entry, so the deadlines list only shows expiry.
+  The observation slice does not carry it. This is agent friction, folded into FUT-06.
+- A hidden covenant breach or margin call: the margin call is noticed; covenant state is
+  disclosed through the finance/lender surfaces, not hidden.
+
 ## Evidence matrix
 
-| Item | Detail | Source | Evidence |
-|---|---|---|---|
-| Position readout | `get_futures_positions` spreads the position, mark, P&L, floor, expiry | `tools/registry/quotes.ts:653-701` | source-verified |
-| Readout enabling tool | always `close_position` | `quotes.ts:691-698` | source-verified |
-| Margin-call notice | `MARGIN_CALL` with `enablingTool: deposit_futures_margin` | `engine/market-system.ts:1263-1275` | source-verified |
-| Notice enabling map | `OPTION_MARGIN_CALL: 'get_options'`; **no `MARGIN_CALL` entry** | `engine/observe-alerts.ts:3322` (map span `:3280-3359`) | source-verified |
-| Liquidation notice | `MARGIN_LIQUIDATION` | `market-system.ts:1300-1309` | source-verified |
-| Deadline wall | expiry only | `observe-alerts.ts:583-590` | source-verified |
-| Observation view | futures view consumes positions and marks | `engine/observe-views.ts` (futures view) | source-verified |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Readout is mark-based with standing uplift | `registry/quotes.ts#getFuturesPositions` | source-verified |
+| Observation slice floor uses entry price | `observe-views.ts` lines ~980-996 | source-verified |
+| Expiry deadline is named | `observe-alerts.ts#namedDeadlines` | source-verified |
+| Margin call notice names the cure tool | `market-system.ts#enforceFuturesMaintenance` | source-verified |
 
-## Trace
+## Verdict
 
-The position readout discloses the position, mark, unrealized P&L, maintenance floor and expiry from live state. An open margin call is visible through the spread `marginCallDeadlineDay`, but the readout's `enablingTool` is `close_position`, not `deposit_futures_margin`. The notice itself is specific and names the cure tool. The notice-code map, which other views use to attach an enabling tool to a code, has no `MARGIN_CALL` entry even though it has `OPTION_MARGIN_CALL`. The margin-call deadline is also absent from `namedDeadlines`.
-
-## Stage verdict
-
-**Partially functional.** State is disclosed, but the margin call is not consistently surfaced with its cure tool and deadline (finding FUT-01).
+Partially functional: the primary readout discloses the position, terms, floor and deadline,
+but a second observation surface disagrees with the settlement authority and points at the
+wrong enabling tool.

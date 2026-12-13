@@ -1,35 +1,48 @@
-# Stage 2 — Machine readiness
+# Stage 2 - Machine readiness
 
-Tools: `schedule_maintenance` (`E`), `repair_machine` (`M/A/E`),
-`manage_shop` (`M/A/E`), `calibrate_equipment` (`M/A/E`), `refuel` (`M/A/E`).
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | `src/farmbench/tools/registry/machinery.ts:1584`; `.../machinery-repair.ts:47`; `.../shop.ts:27`; `.../machinery-logistics.ts:113,764` |
-| Reachable | Pass | source-verified | phase `M/A/E` (harvest runs in those phases); machines owned at opening |
-| Executed | Pass | source-verified | handlers call `repairMachine`, `orderParts`/`openRepairJob`, calibration and `refuelTank` |
-| Effective | Pass | source-verified | `applyMachineWear`/`repairMachine` `src/farmbench/engine/machinery.ts`; `completeRepairJob` `src/farmbench/engine/shop.ts` |
-| Observable | Pass | source-verified | `get_machinery_status`; `maintenanceDue` `src/farmbench/engine/shop.ts` |
-| Settled/durable | Pass | source-verified | repair/parts post to ledger via once-key guards; `readyTick`/`outOfService` persist |
-| Repeatable | Pass | source-verified | repair path is idempotent via ledger once keys |
+| Tool | Phase | Registration | Handler / engine |
+|---|---|---|---|
+| `schedule_maintenance` | `E` | `src/farmbench/tools/registry/machinery.ts:1620` | maintenance scheduling |
+| `repair_machine` | `M/A/E` | `src/farmbench/tools/registry/machinery-repair.ts:55` | `repairMachine`, `repairQuoteCents`, `repairPartsDelayDays`, `repairDowntimeDays` (`src/farmbench/engine/machinery.ts`) |
+| `manage_shop` | `M/A/E` | `src/farmbench/tools/registry/shop.ts:27` | shop jobs/parts |
+| `calibrate_equipment` | `M/A/E` | `src/farmbench/tools/registry/machinery-logistics.ts:115` | calibration stamps (`machine.calibrationDays`) |
+| `refuel` | `M/A/E` | `machinery-logistics.ts:831` | fuel inventory; `winterDiesel` drives cold-start risk (`machinery.ts:1657-1662`) |
 
-## Trace
+## Traced behavior
 
-- Registration: one entry per tool (grep above).
-- Handler → engine: `repair_machine` → `repairMachine`; `manage_shop` →
-  `openRepairJob`/`completeRepairJob`; `refuel` → `refuelTank`.
-- Scheduler/Night: `createMachinerySystem` `src/farmbench/engine/machinery-system.ts`
-  runs the fleet/wear/fire pass; `applyDeliveryNotices` publishes lead-time notices.
-- Persisted state: condition, `readyTick`, `outOfService`, parts status,
-  `combineSettings`, `rockTrap`.
-- Observation: status tools + `MACHINE_DELIVERED`/lay-up notices.
-- Ledger: repair/spill/leak postings are once-keyed
-  (`src/farmbench/engine/ledger.ts#postOnceKeyedLedgerEntry`).
-- NAV: machine resale/`fullConditionValueCents` feeds `computeNav`
-  `src/farmbench/engine/scoring.ts`.
-- Source symbols: `src/farmbench/engine/machinery.ts#repairMachine`,
-  `src/farmbench/engine/shop.ts#completeRepairJob`.
+- **Wear/breakdown**: `applyMachineWear`, `breakdownHazard`, `rollBreakdown`
+  run in the machinery Night system (`src/farmbench/engine/machinery-system.ts`,
+  installed by `createMachinerySystem`).
+- **Grounded/out-of-service**: `machineGrounded` filters binding
+  (`registry-work-order-zones.ts:286-295`); cold-start upset is
+  `coldStartFailureRisk` (`machinery.ts:1657-1662`) with
+  `COLD_START_UPSET_PCT` and `COLD_WEAR_MULTIPLIER` (`machinery.ts:206,1654`)
+  consumed by machinery-system (`:382,455,2666`) and rig-up paths.
+- **Parts/downtime**: repair orders carry `partsStatus`, `readyTick`,
+  `workshopJobId`; the Night pass `completeReadyRepairs`
+  (`machinery-system.ts:272,1071`) clears them when the ready tick elapses, so
+  automatic resume is real.
+- **Rock damage**: `applyHarvestDowntime` (`harvest.ts:540-566`) sets the same
+  seam (`outOfService`, `partsStatus: 'ordered'`, `workshopJobId`), which the
+  Night pass clears.
+- **Cold start**: freezing weather raises cold-start risk; `winterDiesel` on
+  the machine removes the fuel half (`machinery.ts:1657-1662`).
 
-Stage verdict: **fully functional** (source-verified; runtime not re-probed).
+## Verified nuance
+
+`refuel` buys fuel; `winterDiesel` is a machine property, not a fuel grade the
+agent selects at refuel time (searched: `winterDiesel` is read from the machine
+state in machinery-system and the scheduler). The agent must therefore own or
+configure a winter-diesel-capable machine rather than choosing it per refuel -
+documented as an observation, not a defect.
+
+## Stage verdict
+
+**Fully functional (source-verified).** Service, repair, parts delay, downtime,
+grounding and automatic resume are real and observable, with specific codes
+and enabling tools.

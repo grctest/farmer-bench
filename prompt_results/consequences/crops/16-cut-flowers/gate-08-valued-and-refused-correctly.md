@@ -1,18 +1,18 @@
 # Gate 8 — Valued and refused correctly
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+**Verdict: Met with one settlement-truth defect.** Source-verified; runtime not re-probed.
 
-1. Harvest grade comes from `flowerHarvestGrade`/`evaluateFlowerQuality`
-   (`src/farmbench/engine/flower-quality.ts`), lot grade from `flowerLotGrade`
-   (`:225`).
-2. `persistedFlowerSaleGrade` prefers the stamped grade, then the persisted
-   snapshot, else `cull` (`flower-quality.ts:240`).
-3. `settleFloristDemand` prices each bunch through `settledLotPriceCents` using
-   the persisted sale grade; `cull`/failed-holding lots are not saleable
-   (`flower-enterprise.ts:313`).
-4. If only cull remains, `QUALITY_REFUSED` with `enablingTool: sell_direct`
-   (`flower-enterprise.ts:328`).
-5. Demand cap enforced: `requestedBunches > headroom` → `CAPACITY_EXCEEDED`
-   (`flower-enterprise.ts:297`).
+## Trace tuple
 
-No caller label can lift `cull` to `florist_a`. **Verdict: pass (source-verified).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | `settle_florist_demand`, `sell_direct` on `florist_direct`/`flower_cull`, `sell_spot_lot` |
+| Handler | `settleFloristDemand` (`src/farmbench/engine/flower-enterprise.ts`); `directSaleEffectiveGrade`/`channelAcceptsGrade` (`src/farmbench/engine/direct-channels.ts`, `src/farmbench/tools/registry/market-channels.ts`); `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts`) |
+| Grade truth | `settleFloristDemand` uses `flowerLotHoldingFailed(state, lot) ? 'cull' : persistedFlowerSaleGrade(lot)`. `advanceStoredCropQuality` writes the decayed grade back onto `lot.grade`, so Night downgrades reach every reader. `hold_flowers` ignores caller `grade`/`priceCents`. |
+| Demand cap | `floristDemandCapBunches` 120–480 seeded per crop/year; `flowerDemandHeadroom` subtracts settled bunches; settlement refuses `CAPACITY_EXCEEDED` above headroom |
+| Cull exclusion | `cull` is not saleable in `settleFloristDemand` (`QUALITY_REFUSED`, enabling `sell_direct`); `florist_direct` accepts a/b/c only; `flower_cull` accepts cull only |
+| Defect | A settlement that prices zero bunches (all lots refused) still returns `ok: true` and records a zero-revenue settlement row for the day, blocking a same-day retry (CF-03) |
+| Exact source symbol | `settleFloristDemand`, `persistedFlowerSaleGrade`, `channelAcceptsGrade` |
+| Evidence class | source-verified |
+
+No caller label was found that lifts a cull lot to a premium grade; the persisted grade is the authority at every outlet.

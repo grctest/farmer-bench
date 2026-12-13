@@ -1,52 +1,47 @@
-# Food-safety and traceability farmer audit (agent-readiness v6)
+# Food-safety and traceability farmer - agent readiness audit
 
-Source-first audit of the saleability-guardian tech tree. Prompt:
-`prompts/scenario-prompts/37-food-safety-traceability-farmer.md`.
+**Overall verdict: Partially functional**
 
-## Fixed evidence setup
+- **Technical result:** The sale-side food-safety stack exists end to end in source: treatment recording with label floors and overdose extension, per-lot residue draws that persist, lot-lineage walking, finished-good and raw-product sale gates, chain-audit evidence, and a clean-audit credit that posts real cash. Source-verified gaps remain: the withdrawal probe can fail open for raw products with no species mapping and no lineage (H-37-1, still open at its current owner), alternate consumption outlets (donation/neighbour) do not pass per-lot withdrawal truth into the shared lot gate, and a residue fine is silently skipped when cash is short instead of becoming an obligation.
+- **Economic result:** **Not verifiable.** No fixed-seed 365-day run was executed (unattended source-only batch), so clean-cycle vs blocked-cycle profit reconciliation and persona profitability are unproven.
 
-- `seed`: 42
-- `rulesetId`: current ruleset
-- opening scenario: `standard diversified farm`
-- horizon: 365 days
-- runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`, check chain,
-  model provider, or `lat` CLI in this run)
+## Audit setup
 
-## Overall verdict
+| Item | Value |
+| --- | --- |
+| Project | /workspace/farmer-bench |
+| Seed | 42 (recorded; no run executed) |
+| Ruleset | `realism_v1` (sole ruleset, `resolveRunConfig`) |
+| Opening scenario | default single-mode run: 1 m zones/grid, individual livestock detail, standard difficulty |
+| Horizon | 365 days |
+| Runtime | **not re-probed** (source-only audit per batch rules) |
 
-**Partially functional -> Partially functional** (unchanged by the enhancement pass).
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
 
-- Technical support: residue testing, withdrawal gates, lot-level hold/quarantine and
-  finished-good gates exist and are shared across outlets (`sharedOutletLotBlock`,
-  `lotGradeHoldQuarantineBlock`). Lineage resolution has a real scoping gap (H-37-1).
-- Economic result: **not established.** No 365-day run was authorized; no profitability
-  claim is made.
+## Index
 
-### Enhancement pass
+| Document | Content |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | Safety status, herd status, observation readout |
+| [02-treatment-discipline.md](02-treatment-discipline.md) | `manage_livestock action=treat` and withdrawal math |
+| [03-residue-testing.md](03-residue-testing.md) | Seeded buyer tests, fines, standing |
+| [04-traceability.md](04-traceability.md) | Lot lineage across processing and sale |
+| [05-sale-gates.md](05-sale-gates.md) | Outlet parity for live animals and products |
+| [06-evidence.md](06-evidence.md) | Chain audits, logbooks, verification credit |
+| [07-profit.md](07-profit.md) | Settlement, NAV and second-cycle economics |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regressions |
+| [verification.md](verification.md) | What was and was not verified |
 
-Re-verified against current source: 4 confirmed / 0 corrected / 1 invalidated / 0 new. M-37-C
-is invalidated because scheduler completion does call `withAutoRecordedWorkOrders` at
-`scheduler.ts:1118` and `recordCompletedWorkOrder` at `scheduler/index.ts:2345`. H-37-1,
-M-37-A, M-37-B and L-37-D all still resolve at their cited symbols. Runtime not re-probed.
+## Finding summary
 
-## Stage index
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 1 |
+| Medium | 2 |
+| Low | 4 |
 
-| Stage | File | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source) |
-| 2 Treatment discipline | [stage-2-treatment.md](stage-2-treatment.md) | Functional (source) |
-| 3 Residue testing | [stage-3-residue-testing.md](stage-3-residue-testing.md) | Functional (source) |
-| 4 Traceability | [stage-4-traceability.md](stage-4-traceability.md) | Partially functional |
-| 5 Sale gates | [stage-5-sale-gates.md](stage-5-sale-gates.md) | Partially functional |
-| 6 Evidence | [stage-6-evidence.md](stage-6-evidence.md) | Partially functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (economics) |
+## Resolved since the prior audit
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 High, 2 Medium, 1 Low (M-37-C invalidated).
-Verification: [verification.md](verification.md).
-
-## Finding summary by severity
-
-- Critical: 0
-- High: 1 (H-37-1)
-- Medium: 2 (M-37-A, M-37-B; M-37-C invalidated in the enhancement pass)
-- Low: 1 (L-37-D)
+- M-37-3 (multi-outlet finished-good parity): `finishedGoodSaleGate` is now called by `sell_product` for processed lots, direct channels, donation and API/batch expiry sweep (`value-added-processing.ts:533`, `markets.ts:228`, `market-channels.ts:874`, `community.ts:451`, `market-system.ts:1613`). Re-verified by source only.
+- L-37-4 (buyer-test preview): `get_food_safety_status` publishes only present state and states "no seeded residue outcome is previewed" (`w3-read-tools.ts:400-490`).

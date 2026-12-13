@@ -1,29 +1,54 @@
-# Livestock feed and milking equipment consequence audit
+# Consequence audit - livestock feed and milking equipment
 
-Scope: `tmr_mixer`, `milking_parlor`, `bulk_tank` and the ration/milking/cooling engine procedures they drive.
+Scope: `tmr_mixer`, `milking_parlor`, `bulk_tank`. Ration, dairy, herd-health,
+milk-market and finance systems are coupling paths.
 
-Run identity: seed 42, `standard`, "standard diversified farm", 365 days (730 for carryover), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed.**
+## Run identity
+
+| Item | Value |
+|---|---|
+| Seed | 1 (repeats 2, 3) |
+| Ruleset | standard (`realism_v1` only where its extra seams matter) |
+| Opening scenario | standard diversified farm (opening herd `H-001` is `layer`) |
+| Observability / detail | full / herd |
+| Perturbation | baseline |
+| Difficulty | standard |
+| Stance | pragmatist |
+| Horizon | 365 days; 730 for carryover |
+| Runtime | **not re-probed** |
 
 ## Overall verdict: Partially functional
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+Technical support: **Partially functional**. TMR mixing, ration evaluation,
+feed hazard, dairy collect, parlor capacity, tank cooling/dump, SCC/mastitis,
+milk outlet gating, calibration consequences and repair paths are live. The
+three assets are absent from the opening fleet and must be purchased; a dairy
+herd must be established through the bootstrap path. Remaining gaps are the
+dual tank-capacity authority (F1), mixing without a bound tractor/operator (F2),
+a display-only liner-hours counter (F3) and parlor selection ignoring the herd
+binding (F4).
 
-- Technical support: **Partially functional**. Ration evaluation, feed hazard, ration switch penalty, milk SCC/grade, tank cooling, dump notice and dairy bootstrap are implemented (`src/farmbench/engine/livestock-ration.ts`, `dairy-operations.ts`). Full mixer/parlor/tank wear and milking-window chains were not traced.
-- Economic result: **Not verifiable**. No run was executed; the opening herd is a layer flock and dairy needs bootstrapping.
+Economic result: **Partially functional**. Milk grade/SCC/spoilage/dump and
+machine repair/valuation settle from persisted truth; no run was executed, so
+the magnitudes are not independently measured.
 
-## Enhancement pass
+## Evidence classes
 
-Enhancement pass (source re-verification, runtime not re-probed): 1 confirmed, 0 corrected, 0 invalidated, 2 new. NEW-01 (Medium): the `tmr_mixer`/`milking_parlor` calibration stamps are never read by ration or milk settlement even though the tool advertises those effects (`calibration.ts:54,56`; `machinery-logistics.ts:118`). NEW-02 (Low): tank capacity has two authorities - `attach_tank` publishes `BULK_TANK_CAPACITY_L` while collection gates on the bound machine's `milkCapacityL` (`animal-care.ts:2013` vs `registry-livestock.ts:1545-1562`). Details in `findings-and-fixes.md` and `verification.md`.
+source-verified (all findings), committed-artifact (catalog rows),
+historical (prior run only as a lead), runtime-probed (none).
 
-## Evidence
+## Prior-run correction
 
-- Catalog ids present: `tmr_mixer:918`, `milking_parlor:945`, `bulk_tank:973` (`src/farmbench/catalog/data/equipment.json`).
-- Not in the opening structures/fleet: grep of `src/farmbench/engine/scenario.ts` finds no `tmr_mixer|milking_parlor|bulk_tank`; the opening herd is `H-001 layer` (`scenario.ts:228-242`).
-- `dairyBootstrapPath` (`engine/dairy-operations.ts:71`), `tankCoolingOk` (`:175`), `servicedCoolerCapacityCPerTick` (`:283`), `feedHazardFromCatalog` (`engine/livestock-ration.ts:367`), `rationSwitchPenalty` (`:460`).
-- Calibration kinds include `tmr_mixer` and `milking_parlor` (`engine/calibration.ts:54-95`).
+The prior audit cited an `attach_tank` action; the current public action is
+`manage_dairy action=bind_tank` (`tools/registry/animal-care.ts:1932+`).
 
 ## Files
 
-`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`,
+`verification.md`.
 
-Caveats: no tests/lint/typecheck/lat/provider; horizon nominal.
+## Caveats
+
+No tests, lint, typecheck, `lat check`, full checks or providers. The named
+implementation-map docs `agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md` and `navigation.md` are absent from this tree.

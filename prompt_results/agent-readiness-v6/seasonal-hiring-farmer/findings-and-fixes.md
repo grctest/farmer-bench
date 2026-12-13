@@ -1,78 +1,116 @@
 # Findings and fixes
 
-Ranked. Source-verified in the current tree. No source modified.
+All findings are **source-verified** against current
+`/workspace/farmer-bench/src/farmbench` (2026-12-13). No runtime probe was
+authorized. Prior H-01/H-02/H-03 are re-derived at current symbols.
 
-## H-02 (High) — Declared reliability and no-show are caller-authored without a market ceiling
+## SH-01 (High) - caller-declared season phase prices hiring
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/labor.ts:516-551` (`hire_worker` reliability/no-show parsing), `src/farmbench/engine/labour-management.ts:677-690` (`hiringCostCents`).
-- **Why:** when a market candidate is not selected, `reliabilityScore` defaults to 0.85 but any value in [0.6, 0.98] is accepted, and `noShowProb` is accepted in [0, 0.4] independently of reliability. Higher reliability lowers the hiring-cost upcharge, and no-show can be declared 0. Unlike skill (`labor.ts:401-422`), neither is capped by the seeded market, so an agent can synthesize a perfect, cheap hand. `seasonPhase` (also caller-supplied) additionally drives surge pricing (`:359-361`, `:573`).
-- **Exact fix:** derive reliability and no-show from `hireMarketCandidate` whenever no `index` is given (or cap by the week's market maximum, as skill is), and derive surge phase from the clock, echoing a caller phase as `ignoredArgs`.
-- **Positive regression:** hiring without an index yields the selected candidate's reliability and no-show; hiring at peak pays the surge multiplier.
-- **Negative regression:** a caller passing `reliabilityScore: 0.98` during a crunch gets `ignoredArgs.reliabilityScore` and the market-capped value.
-- **Re-verified:** the range checks and the caller override are unchanged at `labor.ts:516-551`; `hiringCostCents` still prices the reliability upcharge (`labour-management.ts:655-690`) (source-verified).
-- **Correction (enhancement pass):** `seasonPhase` is already echoed in `ignoredArgs` when it differs from the clock-derived phase (`labor.ts:643-647`) even though it *was* used for pool depth and surge pricing (`labor.ts:359-378`, `:573`); `get_hire_market` does the same (`labor.ts:875-905`). The response currently claims to ignore an argument it honoured. The fix must actually stop pricing on the caller phase before echoing it as ignored, or drop the false `ignoredArgs` entry.
-- **Improved fix:** also cap `reliabilityScore`/`noShowProb` by the named candidate when `index` is supplied (see NEW-01's skill variant), and use one clock-derived phase for pool, surge and `onboardingDays` in both `hire_worker` and `get_hire_market` so a read and a hire of the same week always describe the same pool.
-- **Regression note:** deriving the phase from the clock changes the priced surge for callers that currently pass `seasonPhase`; audit `get_hire_market` and any scripted runs that pass it before switching, so read and hire stay consistent.
+- **Evidence.** `seasonPhase = requestedSeasonPhase || onboardingPhaseForDay(clock.day)`
+  (`tools/registry/labor.ts:362-365`) drives `hireMarketPoolSize`,
+  `hireMarketCandidate`, `hireSurgeMultiplier` and `hiringCostCents`
+  (`labor.ts:378-400, 600-608`); the declared phase is echoed in
+  `ignoredArgs` when it differs (`labor.ts:673-677`).
+- **Impact.** Hiring during planting/harvest with `seasonPhase: 'off'` pays
+  1x instead of 1.35-1.4x and draws the easier off-peak pool; the echo claims
+  the value was ignored.
+- **Fix.** In `hire_worker`, always derive from the clock (or refuse a
+  mismatch) and drop the false `ignoredArgs` entry.
+- **Positive regression.** A planting-window hire with a bogus off-peak phase
+  is priced at 1.35x and reports the clock phase.
+- **Negative regression.** An off-peak hire keeps the 1x base and the 12-16
+  pool.
 
-## H-A (High) — Night emergency resolver settles no cost or loss
+## SH-02 (High) - no-show odds are caller-authored without a market ceiling
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/labor-system.ts:431-484` (`resolvePersistedNightEmergencies`) vs `src/farmbench/engine/labour-management.ts:273-340` (`resolveNightEmergency`).
-- **Why:** the Night caller passes only `kind`, `onCallHead`, `bondCents`; it writes `bondCents: outcome.bondAfterCents` and a notice but never posts the overtime ledger entry, never removes livestock/product, and never books the repair bill. The public tool does all of that (`labor.ts:1621-1748`). A covered Night emergency therefore consumes bond without a wage cost, and an uncovered one destroys nothing. The advertised Night labour system is not an implemented economic loop.
-- **Exact fix:** have the Night resolver apply the same settlement as the tool: post `outcome.costCents` to labor/cash when covered; apply `stockLostHead`, `productLostUnits` and `repairBillCents` (with write-off ledger entries) when uncovered. Extract the shared settlement from the tool into one engine function both callers use.
-- **Positive regression:** a burst pipe at Night with a funded reserve reduces cash by the overtime cost and emits one covered notice.
-- **Negative regression:** an unfunded cooler failure at Night dumps one product unit and posts the loss once, and a second pass the same day posts nothing more.
-- **Re-verified:** `resolvePersistedNightEmergencies` is live in `runNightDomainPasses` (`labor-system.ts:523`) and still writes only `bondCents` + a notice (`labor-system.ts:450-482`); the public tool posts the overtime ledger and applies losses (`labor.ts:1621-1748`) (source-verified). H-01's "no Night caller" premise is indeed resolved; H-A is the remaining defect.
+- **Evidence.** `marketNoShowFloor` is undefined without a candidate index,
+  so `noShowProb` may be 0 while `reliabilityScore` is 0.6
+  (`labor.ts:552-578`). Prior H-02 remains open.
+- **Fix.** Floor `noShowProb` at `1 - reliabilityScore` in `hire_worker`.
+- **Positive regression.** `{reliabilityScore: 0.6, noShowProb: 0}` persists
+  `noShowProb: 0.4` and echoes the discarded 0.
+- **Negative regression.** `noShowProb: 0.5` with reliability 0.6 is stored
+  as 0.5.
 
-## H-B (Medium) — `night_calving` has no Night trigger
+## SH-03 (High) - Night emergency path settles no losses or overtime cash
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/labor-system.ts:436-449`; kinds at `src/farmbench/engine/labour-management.ts:186-190`.
-- **Why:** the Night resolver only detects `burst_pipe` (active field burst) and `cooler_failure` (event window). `night_calving`, a published emergency kind with its own hours and stock-loss default, is reachable only through the public tool, so the reserve cannot actually respond to the calving emergency it advertises.
-- **Exact fix:** add a calving trigger (pregnant herd due at Night) in the same resolver, using the existing kind and loss defaults.
-- **Positive regression:** a due calving at Night with a funded reserve produces a covered notice and no stock loss.
-- **Negative regression:** without reserve, the same night loses one head once with a write-off ledger entry.
+- **Evidence.** `resolvePersistedNightEmergencies` updates only the bond and
+  a notice (`engine/labor-system.ts:477-535, 570`); the tool posts cash and
+  losses (`tools/registry/labor.ts:1663-1872`). Prior H-01 is partly closed:
+  a Night caller exists, but its consequences are not settled.
+- **Fix.** In the Night resolver, reuse the tool's settlement helpers for
+  `stockLostHead`, `productLostUnits`, `repairBillCents` and the overtime
+  `labor`/`cash` posting.
+- **Positive regression.** An uncovered burst pipe at Night posts the repair
+  bill and leaves the bond unchanged.
+- **Negative regression.** A covered cooler failure debits overtime once and
+  keeps product.
 
-## H-C (Medium) — Labour reserve bond is not escrowed
+## SH-04 (High) - public resolver trusts wage/hours and has no once-key
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/labor.ts:1530-1547` (`set_labour_reserve`), `src/farmbench/engine/labour-management.ts:204-226` (`setLabourReserve`).
-- **Why:** funding the bond only checks `cash >= bondCents`; it posts no ledger entry and leaves cash untouched. The bond is therefore an unbacked promise: cash can be spent after funding, and the reserve still reports the full bond. It also breaks the "reserve-bond isolation" the prompt asks to verify, since the amount is neither isolated nor recoverable.
-- **Exact fix:** on funding, post a transfer from `cash` to a dedicated `labour_reserve` account (or reduce `finance.cashCents` by the bond delta) and reverse on release; draw overtime from that account. Validate deltas, not the absolute bond, against cash.
-- **Positive regression:** funding a 20,000c bond reduces spendable cash by 20,000c and shows it in the reserve account; a covered draw moves it back.
-- **Negative regression:** funding more than cash returns `INSUFFICIENT_FUNDS` with no state change.
+- **Evidence.** `wageCentsPerHour` and `hoursNeeded` are caller inputs
+  (`labor.ts:1621-1653`); the notice id is a fixed kind/year/day string with
+  no prior check (`labor.ts:1693, 1732`).
+- **Impact.** A one-hour, one-cent wage clears an emergency for 2 cents, and
+  repeat calls append duplicate notices and repeat losses.
+- **Fix.** Derive hours from `NIGHT_EMERGENCY_HOURS`, wage from the bound
+  worker, and refuse if the kind/year/day notice already exists.
+- **Positive regression.** A second call for the same kind/day returns
+  `ALREADY_RESOLVED` without state change.
+- **Negative regression.** A first call still resolves normally.
 
-## New findings (enhancement pass)
+## SH-05 (Medium) - candidate index silently clamps
 
-## NEW-01 (High) — Declared skill bypasses the market ceiling when a candidate index is supplied
+- **Evidence.** `Math.max(0, Math.min(poolSize-1, requestedIndex))`
+  (`labor.ts:383-390`).
+- **Fix.** Refuse an index outside `[0, poolSize-1]` with the pool size.
+- **Positive regression.** Index 99 returns `VALIDATION_ERROR` and no worker.
+- **Negative regression.** Index 0 hires the first candidate.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/labor.ts#laborToolEntries` (`hire_worker` invoke, skill resolution at lines 396-422 and the `ignoredArgs` echo at 652-655); market band at `src/farmbench/engine/labour-management.ts#hireMarketCandidate` (lines 750-753: peak 0.3-1.2, off-peak 0.5-1.7, hard-clamped to 2).
-- **Why:** `marketSkillCeiling` is computed only when `marketCandidate === undefined && declaredSkillRaw !== undefined` (`labor.ts:401-415`). When the caller passes both `index` and `skill`, `marketCandidate` is defined and the ceiling is `undefined`, so the `skill` branch at `:417-422` returns the caller's `requestedSkill` unchanged (validated only against the global [0.3, 2] band at `:423-429`). An agent can therefore name a pool slot and declare skill 2.0 - above the best off-peak (1.7) and far above the crunch (1.2) pool - while paying the same role wage band and the same $50 hiring cost. The tool description ("draw a seeded market candidate with index and no explicit skill", `labor.ts:318`) shows the combination was not intended to be authoritative.
-- **Exact fix:** when `marketCandidate !== undefined`, ignore any declared skill (echo it in `ignoredArgs`) and use `marketCandidate.skill`; or at minimum clamp to the market ceiling in that branch too. Apply the same rule to `reliabilityScore`/`noShowProb` so index-based hires always bind the selected candidate.
-- **Positive regression:** `hire_worker {index: 0, skill: 2.0}` stores `hireMarketCandidate(seed, phase, week, 0).skill` and returns `ignoredArgs.skill = 2.0`.
-- **Negative regression:** `hire_worker {index: 0}` without skill still stores the candidate's skill, and `hire_worker {skill: 1.1}` without index still hires at min(1.1, weekly market max).
+## SH-06 (Medium) - free worker housing improves morale
 
-## Enhancement pass summary
+- **Evidence.** `housing: 'provided'` avoids the -10 morale pressure
+  (`labor-system.ts:803-806`) and costs nothing in
+  `set_worker_schedule` (`labor.ts:1000-1035`).
+- **Fix.** Price housing (per-hand cost or structure capacity) before it
+  affects morale.
+- **Positive regression.** Declaring housing without capacity/cash is refused.
+- **Negative regression.** A paid housing record still lifts morale.
 
-- H-02: corrected (still High) - the reliability/no-show defect is confirmed, but the report overstates the skill cap and the false `seasonPhase` `ignoredArgs` echo was missing; the index-present skill gap is split out as NEW-01.
-- H-A: confirmed (still High) - Night resolver at `labor-system.ts:523` settles no cost or loss.
-- H-B: confirmed (still Medium) - only `burst_pipe`/`cooler_failure` trigger at Night (`labor-system.ts:436-449`).
-- H-C: confirmed (still Medium) - `set_labour_reserve` posts no ledger and does not reduce cash (`labor.ts:1504-1556`).
-- Invalidated: none. H-01 remains resolved (Night caller exists).
-- New: NEW-01 (index-based skill bypass, High).
-- Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new.
+## SH-07 (Low) - omitted timeOffDays clears leave
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+- **Evidence.** `numberArg(input,'timeOffDays',0)` then written unconditionally
+  (`labor.ts:966, 1025`).
+- **Fix.** Preserve the existing value when the argument is absent.
+- **Positive regression.** Setting housing only keeps 5 approved days.
+- **Negative regression.** Explicit `timeOffDays: 0` still clears leave.
 
-Related fixes have been implemented in source since this report was written:
+## SH-08 (Low) - quit odds are floored at 5% below morale 15
 
-- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
-- `FIX-HIRING-CEIL` - Candidate is authority for skill/reliability/no-show. Source: `tools/registry/labor.ts`. Test: `tests/unit/tools/enh-hiring-ceiling.test.ts`.
+- **Evidence.** `max(QUIT_PROBABILITY, resignationRisk(...))`
+  (`labor-system.ts:96-98, 903-910`).
+- **Fix (or document).** If the floor is intended, state it in the morale
+  readout; otherwise scale the quit chance continuously.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+## SH-09 (Medium) - reserve bond is not escrowed
+
+- **Evidence.** Cash is only checked at set time (`labor.ts:1569-1581`); the
+  Night covered draw reduces the bond without a cash debit
+  (`labor-system.ts:506-520`).
+- **Fix.** Escrow the bond in the ledger or re-check cash at draw time.
+- **Positive regression.** Spending the cash after setting the bond leaves the
+  draw unpaid and the notice says so.
+- **Negative regression.** A funded bond draws normally.
+
+## SH-10 (Medium, economic) - timing levers are partly caller-authored
+
+- **Evidence.** SH-01 and SH-02; no fixed-seed run was made.
+- **Impact.** Profitability from hiring timing is not established.
+
+## Re-audit guard status
+
+- **H-03:** resolved (`rampDaysRemaining` published and consumed;
+  `labour-ramp.ts`, `labor.ts:755-760`, `capacity.ts:371-375`).
+- **H-01:** partly closed - a Night caller exists (`labor-system.ts:570`) but
+  settles no losses/cash (SH-03).
+- **H-02:** still open (SH-02).

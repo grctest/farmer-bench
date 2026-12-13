@@ -1,32 +1,37 @@
 # Stage 7 - Caller-price rejection
 
-Is a caller-supplied premium or mark rejected in favour of the engine-derived quote?
+Is a caller-supplied premium or mark rejected in favour of the engine-derived
+quote?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Open uses the engine underlying | `src/farmbench/tools/registry/advanced-systems.ts:730-734` | source-verified | Pass |
-| Open reports ignored price args | `advanced-systems.ts:746-748`, `:865-874` | source-verified | Pass |
-| Settle ignores caller underlying price | `advanced-systems.ts:924-939` | source-verified | Pass |
-| Settle ignores caller `exercise` | `advanced-systems.ts:935-939` | source-verified | Pass |
-| Settle reports ignored args | `advanced-systems.ts:1025-1033` | source-verified | Pass |
-| Price aliases are enumerated | `IGNORED_SALE_PRICE_ARGS` `src/farmbench/engine/markets.ts:151-168` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Open | caller `volatilityPct`, `exercise`, `floorPriceCentsPerUnit` echoed in `ignoredArgs` | `src/farmbench/tools/registry/advanced-systems.ts:968-983`, `:1101-1113` |
+| Settle | caller `underlyingPriceCents` and `exercise` echoed, never used | `src/farmbench/tools/registry/advanced-systems.ts:1187-1202` |
+| Mark source | engine `marketPrice` | `src/farmbench/tools/registry/advanced-systems.ts:1194-1198` |
+| Price keys | shared rejected-price policy | `src/farmbench/tools/input-schema-fallbacks.ts:770-813`, `src/farmbench/runner/dispatcher.ts:162-188` |
+| Out-of-series expiry | capped to the listed series and echoed | `src/farmbench/tools/registry/advanced-systems.ts:1006-1028` |
 
 ## Trace
 
-- `open_option` never reads `premiumCents`, `markValueCents` or `underlyingPriceCents` from the caller; the premium comes from `openOptionPosition` with the market price.
-- `settle_option` reads only `positionId`; both `underlyingPriceCents` and `exercise` are echoed in `ignoredArgs`.
-- `floorPriceCentsPerUnit` is caller-supplied but is a structured-marketing term, not a mark.
+Every price-like input on the option tools is either absent from the handler surface or explicitly echoed in `ignoredArgs`. The premium comes from the engine close and the calendar; the settlement mark from `marketPrice`. An agent cannot set its own payout.
 
 ## What works
 
-No caller value can set the option premium, mark or settlement price, and ignored inputs are disclosed.
+- Caller marks are rejected and reported, not silently dropped.
+- Requested expiry beyond the series is capped and reported.
 
-## What is broken
+## What is missing
 
-No defect found.
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Nothing.
+None.
+
+## Evidence class
+
+source-verified.

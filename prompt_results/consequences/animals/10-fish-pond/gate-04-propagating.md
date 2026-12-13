@@ -1,17 +1,25 @@
 # Gate 4 - Propagating
 
-Real paths must reach field/structure, water sources, weather, work orders, inventory lots, buyers and
-shared cash/labour.
+Real paths must reach the field/structure, water sources, weather, work orders,
+inventory lots, buyers and shared cash/labour.
 
-| Trace item | Evidence |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Field / structure | Pond reserves the whole field (1155-1167); structure created with capital basis (1202-1212) and wears each stocked Night (1007-1025). |
-| Water | `pondWaterSupplyL` allocates wells/rights across all stocked ponds, drought-curtailed (480-519, 865-884). |
-| Weather | `pondDroughtSeverity` reads live daily weather (466-472); oxygen reads heat/rain (532-547). |
-| Disease | `pondDiseasePressure` adds shared-water exposure from other ponds over the alert threshold (554-574, 981-988). |
-| Work orders | `createFishHarvestWorkOrder` books a `cropId:'fish'` harvest order (783-824); harvest requires an active matching order (1326-1344). |
-| Inventory / buyers | Harvest mints a `fish` lot (1388-1399); `sellFish` is the sole outlet (1574-1670). |
-| Shared cash/labour | All actions post cash; care/aerate/treat require an available worker (593-602, 655-664, 1489-1498). |
+| Public tool/action and schema | Night aquaculture pass; `harvest_fish_pond`; `sell_fish` |
+| Registration/availability predicate | Stocked ponds; harvest order; fish lot |
+| Handler | `advanceAquacultureNight`, `pondDiseasePressure`, `pondWaterSupplyL`, `harvestFishPond` |
+| Engine mutation | Shared-water disease exposure from other ponds above the alert; water allocation shared across stocked ponds; structure condition mirrored; harvest mints an inventory lot; sale removes it |
+| Scheduler/Night caller | `createAquacultureSystem` |
+| Persisted state | Pond `diseasePressurePct`, `waterShortagePct`, structure condition, inventory lots, ledger |
+| Observation/alert | `POND_DISEASE_ALERT` ("before shared water spreads it"), `POND_WATER_SHORTAGE` |
+| Recovery action | Treat, repair, reduce stocking |
+| Buyer/disposal gate | Fish lien guard; lot consumption gate |
+| Ledger/NAV settlement | Harvest mints inventory value with no ledger; sale posts cash/livestock_sales |
+| Exact source symbol | `animal-enterprises.ts#pondDiseasePressure` (:534-554), `#pondWaterSupplyL` (:460-499) |
+| Evidence class | source-verified |
 
-## Verdict: Partially functional
-Propagation through shared water, shared disease, structures, weather, work orders and cash is real. There is no fish buyer/channel entity and no labour-hour deduction, so those spread paths are thin (see F8).
+## Assessment
+
+**Partial.** Disease pressure propagates between ponds through the persisted neighbour pressure (+5 per affected pond), and water is allocated across stocked ponds. The economic propagation is broken at harvest: the pond's stocking basis on the `livestock` account is not moved into the minted inventory lot (NEW-01), so cost and revenue do not meet in one lot.

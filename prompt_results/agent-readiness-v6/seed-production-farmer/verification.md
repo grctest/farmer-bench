@@ -1,60 +1,24 @@
-# Verification — seed-production farmer
+# Verification - seed-production farmer
 
-## Fixed setup
+## Method
 
-- Seed: 42
-- Ruleset: `realism_v1` (current single ruleset)
-- Opening scenario: standard diversified farm
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe authorized)
+- Source-first against current `src/farmbench` and non-test `lat.md/` plus root README/CHANGELOG.
+- Prompt-cited symbols resolved: `isApprovedSeedSku`, `seedSkuGateMet`, `IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT`, `SAVED_TRAIT_SEED_FINE_CENTS`, `plantingBlocked`, `relicense_seed`, `REPLANT_SEED_UNITS`, `postStewardshipFine` - all present in current source (owners noted in F99-05).
+- Fixed context: seed 1, `standard` ruleset, default opening scenario, 365-day horizon.
+- No dispatcher probe, no tests, no check chain, no live provider. Runtime behavior is **not re-probed**.
 
-## What verified
+## Evidence classes
 
-- `isApprovedSeedSku` (`src/farmbench/engine/specialty-contracts.ts:597`) and `seedSkuGateMet` (line 638) exist and are called at planting creation and activation (`registry-work-order-planting.ts:1223`, `2020`; `registry-work-order-activation.ts:678`).
-- `IP_ISOLATION_REQUIRED_M` (50), `REFUGE_REQUIRED_PCT` (0.2), `SAVED_TRAIT_SEED_FINE_CENTS` (50,000) and `plantingBlocked` exist in `specialty-contracts.ts` (lines 306, 413, 383, 386).
-- `postStewardshipFine` posts `fines`/`cash` and is called from two paths (`specialty-contracts.ts:650-677`; `registry-work-order-planting.ts:1069`; `registry-work-order-activation.ts:664`).
-- `relicense_seed` is a registered action in `inputsToolEntries` (`src/farmbench/tools/registry/inputs.ts:516-601`).
-- Isolation distance is compared at specialty sampling (`markets-specialty.ts:737-747`), and refuge compliance at `input-market.ts:382`, `1305`.
+source-verified (current code); committed-artifact (none used); runtime-probed (none); historical (prompt leads).
 
-## What did not verify
+## Sources read
 
-- SP-02's identity could not be re-derived from current docs or source; it is treated as historical.
-- No 365-day seed-42 run was executed, so no runtime success or profitability is claimed.
-- A second seed year was not probed.
+- `lat.md/specialty` material via `lat.md/marketing-channels.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/enterprise-economics.md`, `lat.md/flowers.md`, root `README.md`.
+- Source: `specialty-contracts.ts`, `input-market.ts`, `inputs.ts` registry, `registry-work-order-planting.ts`, `registry-work-order-activation.ts`, `seed-populations.ts`, `foundation-seams.ts`, `emergency-response.ts`, `crop-completion-harvest.ts`.
 
-## Search queries used
+## Limits and notes
 
-- `export (function|const) (isApprovedSeedSku|seedSkuGateMet|IP_ISOLATION_REQUIRED_M|REFUGE_REQUIRED_PCT|SAVED_TRAIT_SEED_FINE_CENTS|inputsToolEntries|plantingBlocked|postStewardshipFine|REPLANT_SEED_UNITS)` over `src/farmbench`
-- `seedSkuGateMet|postStewardshipFine|plantingBlocked|stewardshipAudit|isApprovedSeedSku|refugeComplianceMet` over `src/farmbench`
-- `isolationComplianceMet|isolationCompliant|IP_ISOLATION_REQUIRED_M|refugeComplianceMet` over `src/farmbench`
-- `relicenseSeedLot|seedLotPlantingEligibility` over `src/farmbench`
-- `SP-02|SP-01|SP-03` over `lat.md` → no matches
-
-## Evidence summary
-
-| Claim | Class |
-|---|---|
-| SKU gate exists and is called | source-verified |
-| SKU gate fails open | source-verified |
-| Saved-seed fine is non-idempotent | source-verified |
-| Isolation checked only at delivery | source-verified |
-| Relicensing is a fixed fine | source-verified |
-| Seed SKU has no distinct lot identity | source-verified |
-| SP-02 | historical/unverified |
-| Profitability | not established |
-
-## Results
-
-Verdict: **Partially functional** (technical), **not established** (economic). Findings: 0 Critical, 0 High, 5 Medium, 1 Low.
-
-## Enhancement pass
-
-Re-verified every finding against current source. Runtime not re-probed (no dispatcher probe authorized); setup unchanged (seed 42, `realism_v1`, standard diversified farm, 365 days).
-
-- Re-verified: `seedSkuGateMet` fail-open (`specialty-contracts.ts:638-648`); settlement-only isolation gate (`specialty-contracts.ts:1228-1237` fed by `record_isolation`, `markets-specialty.ts:704-758`); `relicense_seed` fixed fine and repeat charge (`inputs.ts:540-598`); SKU normalization and bushel settlement (`specialty-contracts.ts:361-380,597-613`); stale prompt owners (all symbols now in `specialty-contracts.ts`); fine callers (`registry-work-order-planting.ts:1068-1080`, `registry-work-order-activation.ts:640-675`, `markets-specialty.ts:843-854`).
-- Corrected: SP-01 scope - `postLicenceFine` (`markets-specialty.ts:190-208`) is a third non-idempotent fine path using the `losses` account, not `fines`.
-- New: NEW-01 - `relicense_seed` never clears `specialtyIdentity.stewardshipAuditPassed`, which a refused settlement stamps `false` (`markets-specialty.ts:845-848`) and the gate keeps reading (`:832-835`), so the paid recovery path cannot unblock the lot (`inputs.ts:578-598`, `input-market.ts:528-530`).
-- Fix assessment: SP-04's fix needs improvement - the engine has no persisted field-to-field distance (only water/well/house setbacks at `water-rights.ts:1736-1744` and neighbour distance/bearing at `crop-interventions.ts:376-392`), so "read neighbouring trait-field distances" requires a new geometry datum.
-- Could not be verified: SP-02's identity (no current doc/source names it; the prompt asserts it reproduces), a second seed year, and all runtime/profitability questions.
-- Queries/reads: `grep isolationDistanceM|isolationRequiredM|isolationMet|isolationComplianceMet|isolationDistanceMet`, `grep stewardshipAuditPassed|stewardshipFinePosted|licensingReceipt`, `grep relicenseSeedLot`, `grep postLicenceFine`, `grep inputsToolEntries`, `grep distanceTo|neighbour geometry`; read `engine/specialty-contracts.ts` (290-489, 560-739, 1150-1239), `tools/registry/markets-specialty.ts` (185-234, 280-359, 690-889), `tools/registry/inputs.ts` (500-619), `tools/registry-work-order-activation.ts` (600-729), `tools/registry-work-order-planting.ts` (1020-1129), `engine/input-market.ts` (515-544, 840-909).
-- Evidence classes: all enhancement claims source-verified; none committed-artifact, runtime-probed or historical.
+- `lat.md/plan-prompts.md` and the map docs named by the prompt (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`) are absent from the current `lat.md/` tree; the audit contract was taken from the prompt itself and the remaining docs. Recorded as an index gap.
+- SP-01 and SP-03 reproduce; no prior finding is resolved (matching the prompt's own note).
+- The seed-production output chain is absent (F99-01), which is why the overall verdict is Not functional even though the stewardship gates on purchased seed are live.
+- No EIO environment failures occurred.

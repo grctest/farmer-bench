@@ -1,30 +1,31 @@
 # Stage 7: Failure modes and recovery
 
-Entity `lime`. Setup: seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime **not re-probed**.
+Entity `lime`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Failure | Rejection | Non-destructive? | Class |
-|---|---|---|---|
-| Insufficient inventory (booking) | `INSUFFICIENT_INVENTORY` with requested/available tons ([[../../../src/farmbench/tools/registry-work-order-lime.ts]]:103-108) | Yes, before work order | source-verified |
-| Insufficient cash (purchase) | `INSUFFICIENT_FUNDS` ([[../../../src/farmbench/engine/input-market.ts]]:839-848) | Yes, before ledger | source-verified |
-| pH at/above ceiling | `LIME_AGRONOMIC_WINDOW_CLOSED` (registry-work-order-lime.ts:166-172) | Yes | source-verified |
-| Missing/inadequate spreader | `LIME_SPREADER_REQUIRED` with reason and `enablingTool` (registry-work-order-lime.ts:130-165) | Yes | source-verified |
-| Wrong product/unit | `VALIDATION_ERROR` (registry-work-order-lime.md handler lines 43-56) | Yes | source-verified |
-| Caller-forged rate | Bounded to (0,10] t/ac (registry-work-order-lime.ts:62-76); VRA path derives the rate from soil state (357-360) | Bound | source-verified |
-| Duplicate booking | **Not rejected**: two orders can pass against the same tons, then completion throws ([[../../../src/farmbench/engine/crop-operations.ts]]:689-693) | **No** | source-verified |
-| Out-of-window | No crop-stage gate for lime (only the pH ceiling) | n/a | source-verified |
+| Failure | Rejection | Specific? | Non-destructive? | Recovery |
+|---|---|---|---|---|
+| Insufficient inventory | `INSUFFICIENT_INVENTORY` with requested/available tons (`src/farmbench/tools/registry-work-order-lime.ts:103-112`) | Yes | Yes — input state returned | `order_input` |
+| Insufficient cash | `INSUFFICIENT_FUNDS` / `COD_REQUIRED` (`src/farmbench/engine/input-market.ts:839-848`) | Yes | Yes | Credit or smaller order |
+| No kitted spreader | `LIME_SPREADER_REQUIRED` with reason and `enablingTool` `buy_machine`/`configure_machine` (`src/farmbench/tools/registry-work-order-lime.ts:133-168`) | Yes | Yes | Buy/configure |
+| Agronomic window | `LIME_AGRONOMIC_WINDOW_CLOSED` at pH ≥ 7 (`:169-175`) | Yes, but the code is unregistered (L-8) | Yes | None needed |
+| Bad rate/unit | `VALIDATION_ERROR` for `(0, 10]` t/ac or a non-ton product (`:41-79`) | Yes | Yes | Correct rate/product |
+| Caller-forged rate | Rate is a caller input, bounded by schema and the pH ceiling; VRA lime instead derives per-zone t/ac from persisted pH (`:396-409`) | Yes | Yes | n/a |
+| Duplicate / double-booked | **No reservation or idempotency guard.** Two open lime orders can each pass the available-ton check (`:103-112`) and the second completion throws `exceeded reserved inventory` (`src/farmbench/engine/crop-operations.ts:741-745`), recorded as a failed settlement by the scheduler (`src/farmbench/engine/scheduler/index.ts:2622-2628`). | Partly | Inventory is not consumed on the throw | Recreate the order |
 
 ## Trace
 
-- Validation precedes `createOperationWorkOrder` (registry-work-order-lime.ts:177).
-- The completion throw is a `TypeError` with no recovery path in the handler.
+- Public tools: `apply_lime`, `order_input`, `get_work_orders`.
+- Handler: `createLimeWorkOrder` (`src/farmbench/tools/registry-work-order-lime.ts:30`).
+- Persisted state/invariants: no lime-specific reservation invariant exists (contrast the fertilizer reservation invariant at `src/farmbench/engine/state/invariants.ts:940-967`).
+- Observation: structured `data` on the result; open proposals in `get_work_orders`.
 
 ## Findings
 
-- **L-1 (High):** double-booking can crash completion (see findings).
-- **L-5 (Low):** the lime spreader kit is a real prerequisite; it is reachable via `buy_machine`/`configure_machine`, so it is friction rather than a hidden gate.
+- **L-8 (High):** `LIME_AGRONOMIC_WINDOW_CLOSED` is not in the registered result-code union (`src/farmbench/tools/tool-codes.ts`), so the dispatcher returns `HARNESS_ERROR` (`src/farmbench/runner/dispatcher.ts:1495-1512`).
+- **L-2 (Medium):** lime orders reserve no inventory. `createLimeWorkOrder` sums every lime lot without subtracting other open lime orders (`src/farmbench/tools/registry-work-order-lime.ts:103-112`), unlike fertilizer (`src/farmbench/tools/registry-work-orders.ts:1603-1629`; `src/farmbench/engine/state/invariants.ts:940-967`). Two orders booked against the same tons pass creation, and the second settlement throws (`src/farmbench/engine/crop-operations.ts:741-745`), leaving a paid order that cannot complete.
 
 ## Stage verdict
 
-**Partial.** Most rejections are specific and non-destructive, but the duplicate path is destructive.
+**Partial.** Rejections are specific and non-destructive, but double-booking is unguarded.

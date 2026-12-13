@@ -1,19 +1,18 @@
-# Causal-chain matrix — peach orchard
+# Causal-chain matrix — peach orchard block
 
-Run identity: seed 42, standard ruleset, "standard diversified farm", 365 days (730 for bearing),
-full observability, baseline perturbation, standard difficulty, pragmatist stance.
-Runtime: **not re-probed**. Arithmetic from `perennialBlockFactor`
-(`src/farmbench/engine/perennial-blocks.ts:1275-1318`), 1 acre, open_center, noise omitted.
+Source-verified; runtime not re-probed. Dynamic ids are placeholders.
 
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline (year 0) | Establish `peach`, open_center | Block record, structure condition 100, equipment debit/cash credit `1,500,000¢` | Age factor `0.472` at age 1 | Structure in NAV (`scoring.ts:584-590`); owner hours | Care stamps year-indexed | Prune `22,000¢`, thin `30,000¢` | Status warns payback beyond horizon | No lot (age 1 < 3) | One establishment posting | source-verified |
-| Neglected action | Skip prune in a bearing year | Stale prune stamp | `×0.85`: 0.917 → 0.779; grade US No.1 → US No.2 | Lower quantity + gradeFactor | Persists to next year (`1286`) | Prune next window `22,000¢`; grade not restored | `perennial:prune:<id>` high after 30 days late | Harvest `≈496,740¢` vs `≈687,500¢` pruned | One care posting | source-verified |
-| Delayed action | Skip thin, load stays 60 | No load write | No overload penalty at target | Alert remains | `lastThinYearIndex` stale | Thin in-window `30,000¢` | `perennial:thin:<id>` | Factor unchanged | One posting | source-verified |
-| Severe / repeated failure | Over-thin to load 100 | `cropLoadPct = 100` | `×0.80` (40×0.005 = 0.20); stacks with unpruned → 0.623 | Grade may fall to `sample` | Load persists | Cannot re-thin same year (`497-499`) | Thin alert clears; prune alert persists | `sample` → `QUALITY_REFUSED`, paid disposal `2,500¢` | One thin posting; disposal losses/cash | source-verified |
-| Cross-entity propagation | Remove a diseased block, replant peach | fieldHistory row with disease (`1218-1234`); successor block stamped (`363-386`) | Health factor `0.85 + health×0.15` (`1297-1299`) | Successor block, NAV structure, equipment residual | Disease stamp persists | Remove + replant; no in-season cure | `perennial:disease:<id>` | Lower grade/value | Removal salvage + new establishment | source-verified (arithmetic); gap: writer uncalled |
-| Frost exposure | Night below `-2°C` | `frostInjuryPct = deficit×25` (`636-662`) via `agronomy.ts:1310-1320` | −4°C → 50% → `×0.75` | Yield only | Persists until paid prune | Prune clears (`456-472`), `22,000¢` | `perennial:frost:<id>` | Lower grade/value | No ledger move at stamp | source-verified |
-| Year boundary | Roll over with stale stamps | Year index changes, no reset | ×0.85 until pruned; structure −0.5/month | NAV resale ≈94% after 12 months | Stamps/history/age/condition persist | Normal care next year | Alerts re-fire | No lot in 365 days | Monthly wear (`structure-wear-night.ts:21-31`) | source-verified |
-| Attempted recovery | Prune + thin to target in year 2, harvest | Paid care then harvest at age 3 | Factor `≈0.917`; US No.1 | Lot in inventory | Yield record (≤4) | Sell or remove | `nextTool` = harvest | One lot at book value | Care + sale once | source-verified |
-| Attempted bypass | `plant_crop` with `peach` / advisory inflation / relabel / lien / second harvest | `plant` on block field → `PRECONDITION_FAILED` `BLOCK_FIELD_OCCUPIED` (`field-work.ts:291-300`); advisory-only record (`registry/perennial-blocks.ts:403-431`); instant-sale + lien guards (`1049-1061`) | Advisory excluded from biennial mean (`1300-1302`) | No cash path | Advisory coexists, no real-record consumption (`575-583`) | Correct tools only | Status shows advisory flag | `INSTANT_SALE_ONLY` / `SALE_REQUIRES_LIEN_RELEASE` / `ALREADY_HARVESTED` | No double postings | source-verified |
-| Skipped harvest | Bearing year, no harvest | Nothing persisted at skip time | Next harvest backfills `skipped` (`822-847`); never harvested again → no marker | Biennial mean excludes it | **Gap**: marker only at next harvest | Harvest later or remove | `perennial:harvest:<id>` after thin end (`1494-1515`) | No lot | No posting | source-verified |
+| P1 baseline | Establish, full care, harvest at bearing | Block + structure + capital | Age factor rises; bears year 3 | History/NAV | Persists | Prune/thin costs | View | US No. 1/2 lot | Balanced ledger | `establishBlock`, `perennialBlockFactor` |
+| N1 neglected prune | Skip dormant season | ×0.85, alert | Lower grade/lb | Biennial | Until pruned | 22,000¢/ac | Medium/high | Lower value | One posting | `pruneBlock` |
+| N2 neglected/late thin | Never thin or outside 90–150 | Load stays 60 or late refusal | No benefit from skipping | N/A | Load persists | 30,000¢/ac | Thin alert | Unchanged | Once/year | `thinFruit` (PE-01) |
+| N3 frost injury | Night below −2 °C | Injury stamped | Factor down up to 0.5 | Grade | Persists | Prune clears | High ≥50% | Lower grade | No ledger at stamp | `winterInjuryStampedField` |
+| N4 delayed harvest | Leave fruit | No record; alert | Skipped marker backfilled | History | Gap persists | Harvest when bearing | Alert | No lot | No posting | `backfillSkippedYears` |
+| N5 refused grade | Harvest below 0.7 | `sample` lot | Unsellable | None | Grade persists | Dispose 2,500¢ | View | `QUALITY_REFUSED` | `losses` once | `sellPerennialFruitLot` |
+| N6 year-boundary | Cross day 365 | Clock only | Bearing continues | Next season | Persists | Normal care | View | Normal | No reset | `advancePhase` |
+| N7 removal/replant | Remove then replant | Salvage, history row | Successor inherits disease | orchard_replant | Row persists | Capital | Disease alert | New block | `cash`/`equipment` | `orchardReplantSuccessorPressure` |
+| P2 prune clears injury | Prune after frost | Injury 0 | Factor recovers | Grade | Cleared | 22,000¢/ac | Alert clears | Better grade | One posting | `pruneBlock` |
+| P3 removal | Remove worn block | Cash = resale | Field reusable | History | Removal mark | Partial capital | View | No lot | `equipment` credit | `removeBlock` |
+| Cross-entity successor | Establish another crop | Rotation pressure | Successor quality reduced | Successor | Four seasons | Choose non-host | Rotation view | Normal sale | Independent ledger | `ROTATION_PATHOGEN_HOST_GROUPS` |
+| Bypass: advisory/fake sale | `record_block_yield`; relabel | Advisory filtered | None | None | Bounded | N/A | Flag | No extra cash | Never counts | `recordBlockYield(advisory)` (PE-04) |

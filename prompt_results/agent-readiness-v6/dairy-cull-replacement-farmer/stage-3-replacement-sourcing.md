@@ -1,34 +1,24 @@
 # Stage 3 - Replacement sourcing
 
-Do `buy_livestock` and reared replacements use honest age/weight/performance baselines, respect housing/species caps and cash, and produce productive head with real genetics records?
+Do `buy_livestock` and reared replacements use honest age/weight/performance baselines, housing/species caps, cash, genetics records and productive head?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `buy_livestock` is a registered livestock-sales entry |
-| Reachable | Pass | cash, housing headroom and species cap checked before mutation |
-| Executed | Pass | `buyLivestock` posts the ledger and appends the herd/movement |
-| Effective | **Partial** | caller lactation day is accepted at the fixed catalog price (DC-01) |
-| Observable/recoverable | Pass | rejections (`HOUSING_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `UNKNOWN_ID`) are specific and non-destructive |
-| Settled/durable | Pass | purchase posts once and a movement row persists |
-| Repeatable | Pass | purchase can repeat until the cap is reached |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `buy_livestock` (`species`/`speciesId`, `head`/`headCount`, `housing`, `housingId`, `lactating`, `lactationDay`, `daysBred`, `replacesHerdId`, ...).
-- **Registration/availability:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`, registered through the livestock sales group.
-- **Handler:** `buyLivestock`.
-- **Engine mutation:** `src/farmbench/engine/housing.ts#checkHousingCapacity`; herd append/merge; `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`; `postLedgerEntry`.
-- **Scheduler/Night caller:** purchased head enter the normal Night herd pass.
-- **Persisted state/invariants:** `state.livestock`, `HerdState.lactationDay`, movement rows; `assertLivestock`.
-- **Observation/alert:** herd status reflects new head; starter feed/water reserves are seeded for three days.
-- **Ledger/NAV:** `livestock` debit, `inventory` debit for starter feed, `cash` credit.
-- **Source symbols:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`; `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/dairy-operations.ts#purchaseLactationDay`; `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`.
-- **Evidence class:** source-verified (read at `registry-livestock-sales.ts:1846-1859, 2089-2108` and `dairy-operations.ts:304-318`).
+| Gate | Tool/action | Handler | Engine | Persisted | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `buy_livestock` | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` -> `registry-livestock.ts#buyLivestock` -> `registry-livestock-sales.ts#buyLivestock` | - | - | - | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified |
+| Species cap | - | `HERD_CAPACITY_CAPS[speciesId]` and min flock size | - | - | - | same (`HERD_CAPACITY_CAPS`, `HERD_MIN_CAPACITY_CAPS`) | source-verified |
+| Housing cap | - | `checkHousingCapacity(structure, assigned, head)` or facility `design_head_capacity` | `housings`, `facilityId` | - | `src/farmbench/engine/housing.ts#checkHousingCapacity` | source-verified |
+| Age baseline | - | catalog `purchase_age_days` / `adult` / growth curve / wean-age floor; caller `ageDays`, `daysSinceBirth`, `adult` echoed as ignored | `daysSinceBirth` | - | same | source-verified |
+| Weight baseline | - | catalog/curve-derived; caller weight keys are not the authority | `avgWeightKg` | - | same | source-verified |
+| Lactation baseline | - | facade strips caller `lactating`/`lactationDay` when no dairy herd exists; otherwise `dairyReplacementValuation` prices persisted state and charges a balanced premium | `lactationDay`, herd `valueCents` | livestock debit / cash credit | `src/farmbench/engine/dairy-operations.ts#dairyReplacementValuation`, `registry-livestock.ts#buyLivestock` | source-verified |
+| Cash | - | `INSUFFICIENT_FUNDS` with required breakdown before any mutation | - | - | same | source-verified |
+| Genetics | - | catalog reference EPDs; unique record ids `${herdId}-P${year}-${day}-<seq>-<head>` | genetics ledger | - | same | source-verified |
+| Productive head | - | head added to the existing species herd or a new herd with unique id | `head`, `valueCents` | livestock debit | same | source-verified |
 
-## Assessment
+## Findings
 
-Most baselines are honest: age comes from the purchase contract or growth curve, never a caller flag; swine sow count is capped; feed/water reserves are booked to inventory rather than minted. Housing checks species cap first, then structure headroom.
-
-**DC-01 (High):** for a *new* dairy herd the handler writes the caller's `lactationDay` straight onto the herd (`registry-livestock-sales.ts:2095-2097`) while charging `pricePerHead * head` from the catalog (`:1856-1859`). `purchaseLactationDay` only clamps the number to 0..305; it does not price a mid-lactation animal. A caller can therefore buy a fresh-calved milker for the heifer price. Restocking an *existing* herd correctly ignores `lactating`/`lactationDay` (`:1939-1945`).
+- **F1 (Low): the lactation premium is priced from the first dairy herd, not the herd being joined or replaced.** `registry-livestock.ts#buyLivestock` uses `state.livestock.find(herd => herd.speciesId === 'dairy_cow')` as `targetHerd`, and `dairyReplacementValuation` is a herd-level aggregate read. With several dairy herds the premium may not describe the receiving herd. Fix: resolve the target herd from `replacesHerdId`/`housingId` first.
+- Prior **DC-01 is not reproducible** at this facade: caller lactation claims are echoed and the premium is persisted-state-derived. Prior **DC-02** is resolved (replacement target has live read callers).

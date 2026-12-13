@@ -1,22 +1,36 @@
-# Stage 3: Enrollment
+# Stage 3 - Enrollment
 
-| Element | Symbol (file:line) | Evidence |
-|---|---|---|
-| Handler | `land-enterprises.ts:169-299` `enrollLandEnterprise` | source-verified |
-| Bounds | `:181-183` acres finite, `>0`, `<= field.acres` else `VALIDATION_ERROR` | source-verified |
-| Record cap | `:185-187` `FOUNDATION_BOUNDS.maxLandEnrollments` | source-verified |
-| Duplicate guard | `:188-195` same `fieldId` with `expiresYearIndex >= year` → `PRECONDITION_FAILED` | source-verified |
-| Existing-use guard | `:196-204` reads **`state.fields`** (pre-sweep) | source-verified |
-| Unique id | `:209-211` `LAND-${kind}-${year}-${sequence}` (sequence from `nextLandEnrollmentSequence`) | source-verified |
-| Persisted record | `:210-228` `LandEnrollment` with `acres`, `annualPaymentCents`, `duties` | source-verified |
-| Tool wiring | `tools/registry/land-enterprises.ts:44-60` | source-verified |
+`enrollLandEnterprise` must bind one parcel to one enterprise with a unique id, and a second enrollment on the same acres must fail cleanly.
 
-A second enrollment on the same acres in the same year fails cleanly with
-`PRECONDITION_FAILED`. One id is minted per enrollment from a sequence.
+**Verdict: Partial.**
 
-Minor defect (F-02): the existing-use guard at `:198-201` reads `state.fields`
-rather than the already-computed `swept.fields`, so an enrollment that just
-expired (and would be freed by the sweep) can still cause a spurious
-`PRECONDITION_FAILED` on the same call.
+## Evidence matrix
 
-Stage 3 verdict: **fully functional** (guard ordering is a Low issue).
+| Gate | Status | Evidence class | Exact source evidence |
+| --- | --- | --- | --- |
+| One state-bound record | Pass | source-verified | `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise:174-299` writes `extendedSystems.landEnterprises.enrollments` |
+| Unique id | Pass | source-verified | `#nextLandEnrollmentSequence:15-28` reads ids plus `land_enrollment_seq`; id `LAND-<kind>-<year>-<seq>` (`:210-211`) |
+| Duplicate same field same year rejects | Pass | source-verified | `:193-200` returns `PRECONDITION_FAILED` while an enrollment with `expiresYearIndex >= clock.yearIndex` exists |
+| Acres are bounded | Pass | source-verified | `:186-188` requires `0 < acres <= field.acres` |
+| Record cap | Pass | source-verified | `:190-192` against `FOUNDATION_BOUNDS.maxLandEnrollments` |
+| Double enrollment on the same acres after termination is refused | **No** | source-verified | `terminateLandEnterprise` removes the record and clears the field flags (`:348-431`); the next `enrollLandEnterprise` sees no prior enrollment and succeeds |
+| Re-enrollment cannot re-collect the payment | **No** | source-verified | Each enrollment posts its own prorated payment (`:204-246`); the clawback is only 20% (`EARLY_EXIT_CLAWBACK_SHARE:113`, `:360-362`) |
+
+## Full trace
+
+- **Public tool:** `enroll_land_enterprise`, `terminate_land_enterprise` (`src/farmbench/tools/registry/land-enterprises.ts:19-93`).
+- **Handler:** `enrollLandEnterprise`, `terminateLandEnterprise`.
+- **Mutation:** enrollment array, field flags, ledger, cash, sequence counter (`land-enterprises.ts:264-296`).
+- **Night caller:** `advanceLandEnterpriseNight` for expiry only (`events.ts:1237`).
+- **Observation:** `landEnterpriseStatusView.enrollments` (`land-enterprises.ts:700-724`).
+- **Ledger effect:** `gov_payments` credit / `cash` debit at enrollment (`:229-246`).
+- **Source symbols:** `nextLandEnrollmentSequence`, `enrollLandEnterprise`, `terminateLandEnterprise`.
+- **Evidence class:** source-verified.
+
+## Analysis
+
+Within one enrollment the identity is solid: ids are monotonic across a persisted counter, the same field is blocked for the year, and the record is bounded. The guard is not durable across termination. Because terminate restores the field and deletes the record, the same agent can enroll again immediately. On day 1 that is a full second payment for an 80% net gain; the loop can be repeated for as many rounds as the dispatcher budget allows. That is a money-minting path, not a bookkeeping quirk.
+
+## Stage findings
+
+- **CE-01 (Critical):** terminate-then-re-enroll mints 80% of the annual payment per cycle.

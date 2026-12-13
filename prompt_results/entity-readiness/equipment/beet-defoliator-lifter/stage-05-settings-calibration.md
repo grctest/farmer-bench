@@ -1,34 +1,31 @@
-# Stage 05 - Settings and calibration
+# Stage 5: Settings and calibration
 
-**Stage question:** Are combine/tyre calibration intervals applied only where the model exposes them (not invented for this trailed lifter), and is a bad setting disclosed before grade loss?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Verdict: **Functional**.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Calibration kinds and intervals exist for combine and tyres | src/farmbench/engine/calibration.ts#CALIBRATION_KINDS (51), #CALIBRATION_INTERVAL_DAYS (90) | source-verified | Confirmed |
-| Calibration consequences run on the Night tick | src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences (1166) | source-verified | Confirmed |
-| No digger/web-speed/stone-separator calibration kind is invented for this set | src/farmbench/engine/calibration.ts#CALIBRATION_KINDS | source-verified | Confirmed |
-| Harvest settings that exist are read from the order and machine state | src/farmbench/engine/machinery-system.ts#applyCombineLoss (1449); src/farmbench/engine/harvest.ts#combineLossFromSettings (355) | source-verified | Partial |
-| Acquired set is calibrated at purchase for its harvest capability | src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays (332) | source-verified | Confirmed |
+| Trace element | Evidence |
+|---|---|
+| Calibration kinds | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (`:47-60`): combine (365), tyres (365), plus others. |
+| Purchase stamps | `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` (`:336-353`): a `harvest` machine is stamped `combine`. |
+| Overdue | `#calibrationOverdue` (`:304-332`). |
+| Consequence gate | `applyCalibrationConsequences` (`machinery-system.ts:1234-1260`): no beet-lifter-specific branch; tyres applies once stamped. |
+| Defoliator height / lifter depth / cleaner | No such settings are exposed for this machine; nothing is promised that is not checked. |
+| Pre-settlement disclosure | Harvest order view and `harvestExplainView` publish moisture, grade and loss factors before settlement (`observe-views.ts#harvestExplainView`). |
+| Tyre pressure | Persisted via `configure_machine`, feeds compaction. |
+| Persisted state | `machine.calibrationDays`, `machine.configure`. |
+| Observation | `get_machinery_status` `calibrationDays`. |
+| Ledger / NAV | Calibration fee via `calibrate_equipment`. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-calibrate_equipment -> calibrationDays stamp -> Night applyCalibrationConsequences -> harvest settlement reads persisted settings -> grade/value. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+The 365-day combine/tyre intervals are applied only through the generic
+capability stamp; no beet-specific calibration is invented, and the absent
+defoliator/lifter settings are not advertised. A genuine tolerance breach on
+tyres moves state through the published notice path.
 
-## Source-verified specifics and gaps
+## Gaps
 
-- The model does not expose a digger-depth/web-speed/stone-separator routine, and none is invented - the prompt only asks that intervals apply where exposed (source-verified).
-- This trailed lifter takes no combine rotor loss because `applyCombineLoss` skips a non-combine catalog kind; the lifter's grade loss is booked through the harvest quality overlay.
+None material. The capability-keyed `combine` stamp on a trailed beet set is a
+naming artifact (Low at most), not a fake interval.

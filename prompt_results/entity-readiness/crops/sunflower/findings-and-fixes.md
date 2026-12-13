@@ -1,164 +1,175 @@
 # Findings and fixes - sunflower
 
-All findings are **source-verified** against the current tree. No runtime probe was performed. Severity: Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), Low (localized schema/document/helper drift).
+All findings are **source-verified** against the current `/workspace/farmer-bench` tree. No runtime probe was performed. Severity: Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), Low (localized schema/document/helper drift).
+
+Counts: 0 Critical, 3 High, 6 Medium, 4 Low.
 
 ---
 
-## SUF-01 - Default zoned harvest bypasses sunflower moisture/grade/shatter/bird/nutrient settlement
-
-- **Severity:** Critical
-- **Location:** `src/farmbench/engine/crop-zone-commit.ts:488-497`; `src/farmbench/engine/crop-zones.ts:1082-1147`; `src/farmbench/engine/scheduler/index.ts:2455-2512`
-- **Claim vs current source:** The design says a harvest settles moisture, grade, shatter, bird damage and nutrient export. The default opening attaches zones (`src/farmbench/engine/scenario.ts:720-745`), and for zoned D/E orders the scheduler fans out to `applyZoneDECommit` and skips `applyCropWorkOrderCompletion` (`scheduler/index.ts:2455-2512`). `applyZoneDECommit` calls `harvestZone` with no `moisturePct`, no `combineLossPct`, no `testWeight` and no nutrient settlement (`crop-zone-commit.ts:488-497`); `harvestZone` therefore uses `input.moisturePct ?? null` and `input.combineLossPct ?? 0` (`crop-zones.ts:1082-1094`), and never calls `settleCropNutrientsAtHarvest`.
-- **Why it matters:** On the default path a sunflower lot is minted without its real harvest moisture, moisture-coupled loss, shatter/bird loss or soil-nutrient debit. The whole-field machinery in `crop-completion-harvest.ts` (which does all of this) is not exercised for the default opening. A benchmark agent is graded on a reduced model that doesn't match the documented loop.
-- **Exact fix:** In `applyZoneDECommit` (`src/farmbench/engine/crop-zone-commit.ts`), derive `moisturePct`, `combineLossPct` and `testWeight` from the stand/handling profile/clock and pass them into `harvestZone`; after minting, call `settleCropNutrientsAtHarvest` with the harvested yield and reconcile against the zone soil. Or route zoned harvest through `applyCropWorkOrderCompletion` per zone instead of the legacy `harvestZone`.
-- **Positive regression:** plant and harvest sunflower on a zoned field at 18% moisture; the lot carries 18% moisture, a 28-32 lb/bu test weight, moisture-coupled loss and a soil N/P/K debit equal to the whole-field path.
-- **Negative regression:** a dry 9% lot is not docked, and a repeat harvest of the same order does not double-debit nutrients.
-- Re-verified: `crop-zone-commit.ts:488-500` calls `harvestZone` with only field/zone/day/year/reference price (no moisture, combine loss or test weight); `crop-zones.ts:1071-1155` defaults `combineLossPct` 0, `moisturePct` null and a `54 + 6*quality` test weight, and contains no `settleCropNutrientsAtHarvest` call (source-verified). Matches the shared-root-cause row in `_synthesis/02-cross-report-conflicts.md` §8.
-
----
-
-## SUF-02 - Zone harvest lot id has no year and collides on a repeat crop
+## SUF-01 - 15% severe-moisture gate is enforced at `sell_spot` but skipped at specialty, direct and elevator outlets for pound-denominated oilseed lots
 
 - **Severity:** High
-- **Location:** `src/farmbench/engine/crop-zones.ts:1131` (was cited as 1126; line drift corrected in the enhancement pass); `src/farmbench/engine/state/invariants.ts:1252`, `:1271`, `:1406`
-- **Claim vs current source:** The lot id is `L-${fieldId}-${zoneId}-${cropId}` with no year or run index. `assertStateInvariants` sweeps inventory lot ids for uniqueness (`invariants.ts:1271`) and throws on duplicates (`:1406`).
-- **Why it matters:** A second sunflower crop on the same zone (year 3 after the two-year interval, or an unsold prior lot still in inventory) produces a duplicate inventory id, which the invariant rejects - the second season can fail rather than run.
-- **Exact fix:** Include `yearIndex` (and a monotonic sequence if needed) in the id at `crop-zones.ts:1126`, e.g. `L-${fieldId}-${zoneId}-${cropId}-${yearIndex}`.
-- **Positive regression:** harvest sunflower on zone Z-01 in year 0 and again in year 2; both lots coexist and invariants pass.
-- **Negative regression:** ids remain stable within a year so replay of the same order is idempotent.
+- **Location:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:474-518` (correct oilseed branch); `src/farmbench/engine/elevator.ts:453-511` (`assertLotSaleable`); `src/farmbench/engine/market-sale-paths.ts:474-560` (`settledLotPriceCents`) with `#lotQualityPricingInputs:182-229`; `src/farmbench/engine/market-system.ts:1634` (Night elevator moisture gate).
+- **Claim vs current source:** The sunflower profile publishes `elevator_severe_moisture_pct: 15`. `sell_spot` correctly converts a pound oilseed lot to bushel-equivalents (`quantityBu = quantity / oilseedLbPerBushel`) and rejects above the severe gate. But `assertLotSaleable` - the gate used by `settle_elevator`, direct channels and specialty settlement - returns `null` immediately when `lot.unit !== 'bu'`; `settledLotPriceCents` reads `severeMoisturePct` yet `lotQualityPricingInputs` never supplies it (only `dry_bean` gets a default); and the Night elevator gate requires `unit === 'bu'`. So three of the four sale outlets and the Night close never see sunflower's severe gate.
+- **Why it matters:** A 25-30% moisture sunflower lot is rejected at spot but accepted at direct/specialty/elevator with only the flat `high moisture` (12%) grade haircut, so the gate is inconsistent across outlets and a wet lot can avoid the drying decision by choosing another outlet. Because on-farm drying is unavailable (SUF-02), the intended "cannot sell until dried" workflow is also unsatisfiable.
+- **Exact fix:** In `elevator.ts#assertLotSaleable`, replace the blanket non-bu short-circuit with an oilseed branch: when `isOilseedWeightLot(lot)`, resolve the profile's `elevator_severe_moisture_pct` and apply `elevatorMoistureDisposition` (the gate is a percentage, so no quantity conversion is needed). In `market-sale-paths.ts#lotQualityPricingInputs`, add `severeMoisturePct` from the same grain-handling profile `oilseedLbPerBushel` reads. In `market-system.ts:1634`, allow `isOilseedWeightLot(lot)` alongside `unit === 'bu'`.
+- **Positive regression:** harvest sunflower at 20% moisture; `sell_spot` (already) and `sell_specialty`, `sell_direct` and `settle_elevator` all return `ELEVATOR_REJECTED` with `enablingTool: manage_storage`, `action: dry_batch`; after a successful dry to 9% the same lot sells at every outlet.
+- **Negative regression:** a 9% dry sunflower lot sells unchanged at every outlet, and a 14.9% lot is not rejected (gate is strictly above 15%).
 
 ---
 
-## SUF-03 - Published 0.9 final-stand fraction is advisory only for sunflower
+## SUF-02 - `dry_batch` refuses non-bushel lots, so wet sunflower has no drying remedy
+
+- **Severity:** High
+- **Location:** `src/farmbench/tools/registry/storage.ts:1172-1185`; `src/farmbench/engine/drying.ts:783-802` (`dryGrainLot`).
+- **Claim vs current source:** The prompt requires drying or reconditioning "if a path exists" and the design documents moisture settlement and safe-storage handling for sunflower. The tool guard returns `NON_GRAIN_LOT` with "only bushel grain lots can be dried" for any `unit !== 'bu'`, and the engine writer throws `RangeError('only bushel grain lots can be dried')`. Sunflower is minted in `lb`.
+- **Why it matters:** A wet sunflower lot can never be brought to the 8-10% safe band. The wet clock, self-heating and mycotoxin paths have no remedy, and a severe-moisture gate (SUF-01 fix) would make the lot permanently unsellable. Aeration can lower equilibrium but is not a moisture-removing batch.
+- **Exact fix:** Convert a pound oilseed lot to bushel-equivalent at `oilseedLbPerBushel(lot.productId)` before calling the dryer, and convert the dried result back to pounds (mirroring `grainNightShrinkLoss` in `drying.ts`). Concretely, in `dryGrainLot` replace the `unit !== 'bu'` throw with an oilseed normalization (dry-matter conservation is unit-free), and in the storage tool guard admit `isOilseedWeightLot(lot)` with the same conversion for `planDryerBatch` capacity. Keep the cap in bushel-equivalents so `MAX_DRYER_BUSHELS_PER_CALL` still bounds a call.
+- **Positive regression:** store a 20% sunflower lot (26,400 lb for 1,200 bu-equivalent at 30 lb/bu), `dry_batch` to 9%; the lot stays in `lb`, quantity falls by the dry-matter-preserving formula, moisture reads 9%, and the wet clock clears.
+- **Negative regression:** a 9% lot is a no-op with no charge, and the dry batch cannot accept more bushel-equivalents than `MAX_DRYER_BUSHELS_PER_CALL`.
+
+---
+
+## SUF-03 - Haul/elevator path counts sunflower pounds as bushels
+
+- **Severity:** High
+- **Location:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:344-380` (scheduleHaul call); `src/farmbench/tools/registry/logistics.ts:608-800` (`scheduleHaulBooking`); `src/farmbench/engine/crop-haul.ts:391-460` (`haulLoadGate`), `:471-760` (`applyHaulWorkOrder`); `src/farmbench/engine/elevator.ts:206-277` (drying/shrink), `:170-190` (queue).
+- **Claim vs current source:** `sell_spot` passes the lot quantity (pounds) as the `bushels` argument. `scheduleHaulBooking` stores `unit: 'bu'` scheduled items and a `haul_grain` effect `{ bushels }`, and checks receiving capacity in bushels. `applyHaulWorkOrder` charges `ELEVATOR_HANDLING_CENTS_PER_BU` per pound and mints an elevator lot that still says `unit: 'lb'`. `settle_elevator` passes the pound quantity into `elevatorDryingFeeCents` (cents/bu/point) and the queue model, and `haulLoadGate` weighs pounds at `DEFAULT_BUSHEL_WEIGHT_LB` 56. Note that `sell_spot`'s own drying-fee and shrink lines already convert to bushel-equivalents correctly; the defect is the haul booking/completion and the separate elevator settlement.
+- **Why it matters:** At the 30 lb/bu midpoint the handling, drying and queue figures are ~30x too large; receiving capacity and truck payload are ~30x too tight, so a normal 40-acre harvest can be rejected `SLOT_FULL`/`PAYLOAD_EXCEEDED` or overcharged. The dedicated `haul_load` tool refuses lb lots, so this path is only reachable through `sell_spot scheduleHaul:true`.
+- **Exact fix:** Normalize once at the booking boundary. In `sell_spot`, convert the pound quantity to bushel-equivalents with `oilseedLbPerBushel` before `scheduleHaulBooking` and keep the lot in pounds for the sale; or make `scheduleHaulBooking` accept an explicit `unit` and convert internally. In `applyHaulWorkOrder`, compute the handling fee on bushel-equivalents (`hauledBushels / oilseedLbPerBushel` for lb lots) and store the received lot's bushel-equivalent in the ticket fields while preserving `unit`. In `settle_elevator`, derive a `bushelEquivalent` for drying/queue/capacity math (`quantity / oilseedLbPerBushel`) and keep the per-pound price multiplication unchanged.
+- **Positive regression:** book and complete a haul of a 30,000 lb sunflower lot; the handling fee equals `round(30,000/30) x 3 = 3,000 c`, the received lot is 30,000 lb, and a later `sell_spot` settles at c/lb x lb.
+- **Negative regression:** a 30,000 lb corn lot (56 lb/bu) pays the same fee it paid before the change, and `haul_load` still refuses ornamental bunches.
+
+---
+
+## SUF-04 - Zoned harvest settlement omits pollination value factor and sunflower Sclerotinia branch
 
 - **Severity:** Medium
-- **Location:** `src/farmbench/engine/crop-completion.ts:1006-1010`
-- **Claim vs current source:** The catalog publishes `typical_final_stand_fraction: 0.9` (`sunflower.json:39`), and the prompt treats it as a yield input. The settlement applies the stand fraction to `yieldPopulationFactor` **only when `crop.id === 'canola'`**; sunflower keeps a factor of 1.
-- **Why it matters:** Sunflower realised yield is ~11% above its own published stand assumption, making it easier than intended and inconsistent with canola (which was explicitly fixed to apply 0.65).
-- **Exact fix:** Generalize the `finalStandFraction` branch in `applyCropWorkOrderCompletion` (`crop-completion.ts:1006-1010`) to every crop with a non-null `typical_final_stand_fraction`, or add sunflower explicitly.
-- **Positive regression:** plant sunflower at 22,000 seeds/ac; the realised yield ceiling reflects the 0.9 stand.
-- **Negative regression:** corn/soybean (already-neutral) yields do not change if their catalog fraction is null or 1.
-- Re-verified: `crop-completion.ts:1006-1010` - `finalStandFraction` is `crop.id === 'canola' ? catalog fraction : 1`; `sunflower.json:39` publishes 0.9 (source-verified).
+- **Location:** `src/farmbench/engine/crop-zone-commit.ts:250-690` (`settleZonedHarvest`), especially `:640-660` (`valueFactor`).
+- **Claim vs current source:** The whole-field path (`crop-completion-harvest.ts:1029`, `:1199`, `:1254`) applies the shared dry-bean/sunflower Sclerotinia branch and multiplies `harvestPollination` into the settled value factor. The zoned settlement - the path the default opening uses - branches only for `winter_wheat`/`barley` and composes `valueFactor = quality x disease x sprout x overN x contract`, with no pollination term.
+- **Why it matters:** On the default zoned opening, a hive investment is unrewarded at harvest and a missed protectant window is unpriced, so the two traits that define sunflower are silently weaker than documented. This is the same class of whole-field/zoned drift that was previously fixed for moisture and nutrients.
+- **Exact fix:** In `settleZonedHarvest`, mirror the whole-field branch: add the `dry_bean`/`sunflower` Sclerotinia block (using `CROP_SPRAY_WINDOWS.dry_bean`, `sclerotiniaDiseasePressure`, `sclerotiniaTimingGrade`) and multiply `canonicalPollinationFactor` (same effective hive count incl. `rentedHivesForField`, same local weather) into `valueFactor`. Keep both paths reading the same helpers.
+- **Positive regression:** with 20 hives on a flowering 40-acre zoned sunflower field, the zoned lot's value factor equals the whole-field path's for the same stand; a protectant sprayed inside the window removes the same efficacy share of Sclerotinia loss on both paths.
+- **Negative regression:** a zone with no hives and no disease keeps its current factor (no double count), and a non-flowering stand is not pollination-priced.
 
 ---
 
-## SUF-04 - No `REPLANT_TRIGGERS.sunflower`, so the crusting/replant path cannot fire
+## SUF-05 - No `REPLANT_TRIGGERS.sunflower`, so the crusting/replant work order cannot fire
 
 - **Severity:** Medium
-- **Location:** `src/farmbench/engine/timing-curves.ts:558-611` (`REPLANT_TRIGGERS`); `src/farmbench/engine/crop-zones.ts:1606-1612`; `src/farmbench/tools/registry/observability.ts:2698-2740`
-- **Claim vs current source:** `REPLANT_TRIGGERS` has entries for corn, soybean, oats, barley, pumpkin, canola, potato and sugar beet - not sunflower. `hasReplantTriggerForCrop('sunflower')` is false, so the zone replant check is skipped and the replant-status tool reports unsupported.
-- **Why it matters:** A crust-killed sunflower stand has no population-based replant decision, so the stage-6 replant work order cannot be exercised for this crop even though crusting loss is computed.
-- **Exact fix:** Add a `sunflower` row to `REPLANT_TRIGGERS` with a 22,000 x 0.9 = 19,800 target and a ~60-69% thin-stand threshold before the day-165 deadline.
-- **Positive regression:** a crusted sunflower stand below the threshold before day 165 reports `replantTriggered === true`.
-- **Negative regression:** a healthy stand or one after the deadline does not trigger.
-- Re-verified: `timing-curves.ts:522-580` `REPLANT_TRIGGERS` has corn, soybean, oats, barley, pumpkin, canola, potato and sugar_beet rows only; `hasReplantTriggerForCrop` is an `Object.hasOwn` test at `:592-594` (source-verified).
+- **Location:** `src/farmbench/engine/timing-curves.ts:522-580`; `src/farmbench/engine/crop-completion.ts:768-771`.
+- **Claim vs current source:** `REPLANT_TRIGGERS` lists eight crops and not sunflower; `hasReplantTriggerForCrop('sunflower')` is false; the replant effect requires `cropStand.replantRecommended === true`.
+- **Why it matters:** A crust-killed sunflower stand never gets a replant recommendation or rescue economics; the agent must discover the loss and re-plant from scratch, and `get_replant_advice` has nothing to price.
+- **Exact fix:** Add `sunflower: { thresholdPlantsPerAcre, targetPlantsPerAcre, deadlineDay }` derived from 22,000 seeds/ac x 0.9 stand (target 19,800), a ~60% thin-stand threshold (11,880) and a deadline inside the day-165 final planting date (e.g. 150). Update the zoned and whole-field crusting paths to use it (they already call `replantTriggered`).
+- **Positive regression:** a crusted sunflower stand at 8,000 plants/ac on day 130 sets `replantRecommended`, and a replant order rebinds seed/labour/machine to produce a new stand.
+- **Negative regression:** a healthy 19,000 plants/ac stand on day 130 is not flagged, and a thin stand after day 150 is not flagged (window closed).
 
 ---
 
-## SUF-05 - Zone harvest stamps a grain test weight on an oilseed sunflower lot
+## SUF-06 - Published 0.9 final-stand fraction is not applied to sunflower yield
 
 - **Severity:** Medium
-- **Location:** `src/farmbench/engine/crop-zones.ts:1089-1091` (was cited as 1092-1094; line drift corrected in the enhancement pass), `1132-1147`; `src/farmbench/engine/crop-quality.ts:2720-2740`
-- **Claim vs current source:** `harvestZone` defaults `testWeight` to `54 + 6 x quality` when the caller supplies none. The oilseed profile's 28-32 lb/bu band is only consulted in `grainTestWeightBand` on the whole-field path.
-- **Why it matters:** A sunflower lot persists a 54-60 lb/bu test weight instead of 28-32, which skews bin-capacity bushel conversion and any display/grade read of test weight.
-- **Exact fix:** Pass the oilseed-band test weight from `applyZoneDECommit` (or have `harvestZone` call `grainTestWeightBand`/`harvestTestWeightLbPerBu`).
-- **Positive regression:** a zoned sunflower lot shows a test weight inside 28-32.
-- **Negative regression:** a grain crop on the same path keeps its grain band.
+- **Location:** `src/farmbench/engine/crop-completion.ts:1002-1010`.
+- **Claim vs current source:** `sunflower.json` publishes `typical_final_stand_fraction: 0.9`; the settlement applies the fraction only when `crop.id === 'canola'`.
+- **Why it matters:** Realized sunflower yield is priced on 100% of planted seeds - about 11% above its own catalog stand assumption - making the crop easier than intended and inconsistent with canola's treatment.
+- **Exact fix:** Generalize the branch to every crop with a non-null `typical_final_stand_fraction` (or add `sunflower` explicitly) in the `finalStandFraction` expression; keep canola's value unchanged.
+- **Positive regression:** planting at 22,000 seeds/ac yields a ceiling reflecting 19,800 plants/ac (0.9).
+- **Negative regression:** corn/soybean (null or 1 fraction) keep identical yield.
 
 ---
 
-## SUF-06 - `seed-sunflower` SKU price is ~4x the provisional seed cost
+## SUF-07 - `sunflower_oil` oil/FFA quality spec is declared but not gated
 
 - **Severity:** Medium
-- **Location:** `src/farmbench/catalog/data/products/seed.json` (`seed-sunflower`, 1 cent/seed); `src/farmbench/tools/registry-work-order-planting.ts:1029-1048`; `src/farmbench/engine/crop-valuation.ts:26-43`
-- **Claim vs current source:** Buying `seed-sunflower` costs 22,000 x 1c = $220/ac. The provisional seed cost is `2,200 x 25 x 0.10 = $55/ac` (`provisionalCropSeedCostCents`), and the variety rows are $62-74/ac (`varieties.ts:140-161`).
-- **Why it matters:** Seed cost depends on which authority is used, a 3-4x swing that materially changes sunflower economics; at $220/ac the seed bill is 40% of the $550/ac ceiling gross.
-- **Exact fix:** Reconcile the three authorities - either recalibrate `seed-sunflower` (per-seed price or a bulk tier) or make the provisional/variety costs the single source - in `products/seed.json` and `crop-valuation.ts`.
-- **Positive regression:** the seed cost charged for 22,000 seeds/ac matches the provisional share within a documented tolerance.
-- **Negative regression:** an agent without seed inventory is not charged twice and the variety flat cost still wins when a variety is chosen.
-- Re-verified: `products/seed.json:102-116` (`seed-sunflower` = 1 cent/seed, provenance estimate/low); `crop-valuation.ts:26-43` (`provisionalCropSeedCostCents` = yield x price x acres x population x `PROVISIONAL_SEED_COST_SHARE`); `registry-work-order-planting.ts:1029-1048` (provisional cost at planting) (source-verified).
+- **Location:** `src/farmbench/engine/specialty-contracts.ts:849-880` (programme terms); `:1194-1265` (`specialtyIdentityGates`); `src/farmbench/tools/registry/markets-specialty.ts:1100-1240`.
+- **Claim vs current source:** The programme requires an `oil_spec` document and states oil below 40% or FFA above 2% forfeits the premium, but no code reads an oil or FFA value, and `specialtyIdentityGates` checks only approved SKU, isolation, cleanout, off-type, refuge and audit.
+- **Why it matters:** A lot can earn the provisional 120 c/bu-basis oil premium on identity paperwork alone, which is exactly the "quality gates" the prompt says the programme must carry.
+- **Exact fix:** Add an `oilSpecMet` gate to `specialtyIdentityGates` fed by persisted lot evidence (`oilPct >= 40 && ffaPct <= 2`, with the values from a lab record on the lot or seed chain, never a caller argument), include `oil_spec` in the document check, and refuse with `IDENTITY_GATES_FAILED` when missing. Tag the defaults `estimate/low`.
+- **Positive regression:** a lot with oil 42% and FFA 1.5% and all other gates passes and earns the premium.
+- **Negative regression:** oil 38% or FFA 2.5% fails with `oilSpecMet: false`, and a caller-supplied `oilPct` argument is ignored/echoed.
 
 ---
 
-## SUF-07 - No-catalog market fallback for sunflower is 2,000, not 25c/lb
+## SUF-08 - No hive-rental path for a grower without an apiary; owned hives are not field-scoped
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/tools/livestock/registry-apiary-contracts.ts:59-180` (`pollinationOffers`); `src/farmbench/engine/bees.ts:793-837` (`effectiveHives`, `rentedHivesForField`).
+- **Claim vs current source:** The prompt requires the agent to see an option to arrange a hive near the field. `pollinationOffers` returns no offers when `maxHives === 0` (no live colonies), and there is no contractor or purchase-of-service action for hives. `effectiveHives` counts all farm colonies for every field; only contracted (rented) colonies are mapped to a field through `apiarySeams`.
+- **Why it matters:** A sunflower-only agent cannot buy pollination at all, and an agent that owns bees gets the same hive credit on every field regardless of placement, so the "hive density near this field" decision is only partially modelled.
+- **Exact fix:** Add a hive-rental service (e.g. an apiary contractor booking that debits cash and credits the pollination hive count for the field) or allow accepting pollination offers as the crop owner with NPC colonies. For owned hives, scope `effectiveHives` to colonies whose placement/field assignment matches the field (or publish a placement penalty for colonies far away).
+- **Positive regression:** a grower with no apiary can pay for 20 hives at bloom and sees the pollination factor rise; a hive placed on field A no longer lifts field B's factor.
+- **Negative regression:** without hives or payment the factor is neutral, and the apiary owner's own colonies still count once.
+
+---
+
+## SUF-09 - Sunflower has no Sclerotinia spray-window alert or pressure readout
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/pests.ts:1250-1291` (`CROP_SPRAY_WINDOWS`, `cropSprayWindowFor`); `src/farmbench/tools/registry/observability.ts` (`sclerotiniaPressure` only for `dry_bean`).
+- **Claim vs current source:** The harvest settlement uses `CROP_SPRAY_WINDOWS.dry_bean` for sunflower's protectant window, but the alert path looks up the crop id and finds no sunflower rule; the field-status pressure field is gated to dry bean.
+- **Why it matters:** The agent is not warned before the window opens and cannot see the pressure that will decide its grade, while dry bean can.
+- **Exact fix:** Add a `sunflower` row to `CROP_SPRAY_WINDOWS` (same profile and day offsets as dry bean) and extend the `sclerotiniaPressure` readout to `dry_bean` or `sunflower`. Keep the harvest branch reading the same rule.
+- **Positive regression:** a wet flowering sunflower field raises a `spray_field` alert inside the window and publishes a non-null pressure.
+- **Negative regression:** a non-flowering sunflower field raises no alert and publishes null.
+
+---
+
+## SUF-10 - Water-stress Ky stage map omits the catalog "seed fill" peak
 
 - **Severity:** Low
-- **Location:** `src/farmbench/engine/markets.ts:318-321`
-- **Claim vs current source:** `DEFAULT_PRICE_PROFILES.sunflower.basePriceCents` is 2,000 while the catalog base price is 25 (cents/lb). Live runs seed market prices from the catalog (`scenario.ts:637-644`).
-- **Why it matters:** Any no-catalog/fallback path quotes sunflower at a per-bushel-style 2,000 against a pound lot, which is materially wrong; live runs are unaffected.
-- **Exact fix:** Set the fallback to the catalog 25 (and the canola fallback to 1,050) or derive fallbacks from the catalog.
-- **Positive regression:** a fallback market state quotes sunflower at 25c/lb.
-- **Negative regression:** grain fallbacks are unchanged.
-- Re-verified: `markets.ts:318-322` `DEFAULT_PRICE_PROFILES.sunflower.basePriceCents = 2_000`; catalog `sunflower.json:64-68` is 25 cents/lb (source-verified).
+- **Location:** `src/farmbench/engine/yield.ts:195-203` (`WATER_STRESS_KY.sunflower`), `:259-267` (`waterStressStageFor`); `catalog/data/crops/sunflower.json` (`water_sensitivity_peak: "seed fill"`).
+- **Claim vs current source:** The stage map only resolves `flowering -> 'flowering'`; `grain_fill` (seed fill) falls back to `overall 0.85` even though the catalog declares seed fill the peak.
+- **Why it matters:** The crop's declared most-sensitive stage never receives the higher Ky, understating drought loss during seed fill.
+- **Exact fix:** Add `if (cropId === 'sunflower' && stage === 'grain_fill') return 'grain_fill'` and publish `WATER_STRESS_KY.sunflower.grain_fill` (a calibrated value between 0.85 and 1.15, provisional until reviewed).
+- **Positive regression:** an ET deficit at `grain_fill` reduces yield more than the same deficit at `vegetative`.
+- **Negative regression:** a non-deficit day stays at factor 1, and other crops' stage maps are unchanged.
 
 ---
 
-## SUF-08 - Water-stress Ky peaks at flowering while the catalog peak is seed fill
-
-- **Severity:** Medium
-- **Location:** `src/farmbench/engine/yield.ts:203`, `:259-267`; `src/farmbench/catalog/data/crops/sunflower.json:70`
-- **Claim vs current source:** The catalog sets `water_sensitivity_peak: seed fill`, but `WATER_STRESS_KY.sunflower` is `{ overall: 0.85, flowering: 1.15 }` and `waterStressStageFor` maps only `flowering`. At `grain_fill` the stand falls back to the lower overall 0.85.
-- **Why it matters:** The stage the catalog calls most drought-sensitive is priced below flowering, so a seed-fill drought is under-penalised.
-- **Exact fix:** Add a `grain_fill` Ky for sunflower (and map it in `waterStressStageFor`) consistent with the catalog peak, in `yield.ts`.
-- **Positive regression:** a seed-fill drought lowers yield more than a vegetative drought.
-- **Negative regression:** flowering Ky and other crops are unchanged.
-- Re-verified: `yield.ts:203` (`sunflower: { overall: 0.85, flowering: 1.15 }`), `yield.ts:266-271` (only `flowering` maps to the `flowering` Ky for sunflower); `sunflower.json:70` (`water_sensitivity_peak: "seed fill"`) (source-verified).
-
----
-
-## SUF-09 - The 2,200 lb/ac ceiling is not explicitly clamped on the lot
+## SUF-11 - Nutrient uptake baseline targets 2,500 lb/ac above the 2,200 lb/ac yield ceiling
 
 - **Severity:** Low
-- **Location:** `src/farmbench/engine/crop-completion-harvest.ts:1312-1320`; `src/farmbench/engine/yield.ts#yieldPotential`
-- **Claim vs current source:** `yieldPotential` starts from the catalog ceiling, but the final harvested quantity multiplies several factors (soil class, seedbed, establishment, variety, pollination) with no post-multiplier clamp to 2,200 lb/ac.
-- **Why it matters:** If any factor exceeds 1, the lot can exceed the published ceiling; the bound is implicit rather than enforced.
-- **Exact fix:** Clamp `harvestedYieldPerAcre` to `crop.yield_ceiling.quantity` before minting in `crop-completion-harvest.ts`.
-- **Positive regression:** a stacked-bonus harvest never exceeds 2,200 lb/ac.
-- **Negative regression:** a normal harvest is unaffected.
-- Re-verified: `crop-completion-harvest.ts:1312-1321` - `harvestedQuantity` is a product of harvested yield/ac, acres and several factors with no post-multiplier clamp to `crop.yield_ceiling.quantity` (source-verified). Whether any factor stack can actually exceed the ceiling remains needs-runtime; impact stays Low.
+- **Location:** `src/farmbench/engine/nutrient-demand.ts:211-217` (`CROP_UPTAKE_BASELINES.sunflower`).
+- **Claim vs current source:** `targetYield: 2500` with `targetYieldUnit: 'lb/ac'`, while `sunflower.json` caps yield at 2,200 lb/ac and `yieldPotential` uses that ceiling.
+- **Why it matters:** `cropNutrientYieldScale` divides realized potential by 2,500, so a perfect stand only reaches 0.88 of the gross demand baseline and nutrient demand is understated by ~12%.
+- **Exact fix:** Set `targetYield` to 2,200 (or document why gross uptake uses a higher target and scale N/P/K accordingly). Keep the target unit `lb/ac`.
+- **Positive regression:** a ceiling-yield stand receives the full baseline demand; sufficiency readings at 50 lb/ac N match the reference band better.
+- **Negative regression:** other crops' baselines are untouched, and a zero-yield stand still draws zero.
 
 ---
 
-## SUF-10 - `siloHeatingRiskLots` has no production caller
+## SUF-12 - `get_field_status` has no generic next-enabling-tool for the annual crop lifecycle
 
 - **Severity:** Low
-- **Location:** `src/farmbench/engine/storage-logistics.ts:1048`
-- **Claim vs current source:** The per-lot helper is exported but only `siloHeatingRisk` is called (in `drying.ts:1372` and `market-system.ts:553`).
-- **Why it matters:** A helper without a live caller is not an implemented loop; the list-level readout may be dead. The oilseed heating gate itself is still live, so impact is low.
-- **Exact fix:** Either call `siloHeatingRiskLots` from the Night storage pass or the storage readout, or delete it.
-- **Positive regression:** the Night pass reports the same at-risk lot set the helper computes.
-- **Negative regression:** no second heating penalty is applied.
-- Re-verified: `storage-logistics.ts:1048` is the only definition of `siloHeatingRiskLots`; the only other hit is the proposal comment at `:1102` - no production caller (source-verified).
+- **Location:** `src/farmbench/tools/registry/observability.ts:497-1222` (`getFieldStatus`).
+- **Claim vs current source:** The prompt requires the field read to publish the next enabling tool. Only block-specific hints exist (`flowerCutting.enablingTool`, `contractSettlement.enablingTool`, `pollination.enablingTool`, `plowRequiredAlert`, weed alerts); there is no crop-lifecycle `nextTool`.
+- **Why it matters:** A text-only agent must infer the next action (spray, fertilise, harvest, bees) from stage and alerts; other tools in the repo already publish explicit enabling hints.
+- **Exact fix:** Add a derived `nextTool` per field row from the persisted stand: `plant_field` when bare, `spray_field`/`fertilise_field`/`manage_bees`/`harvest_field`/`terminate_crop` by stage and open alerts, each validated through `validateRegisteredToolReference`.
+- **Positive regression:** a mature sunflower row returns `nextTool: 'harvest_field'`; a flowering row with a pollination deficit returns `manage_bees`.
+- **Negative regression:** a bare field returns `plant_field`, and no hint names an unregistered tool.
 
 ---
 
-## Enhancement pass summary
+## SUF-13 - Three provisional seed-cost authorities disagree by ~3-4x
 
-Re-derived against the current tree with read/grep only (no runtime probe; see `verification.md`).
+- **Severity:** Low
+- **Location:** `src/farmbench/catalog/data/products/seed.json:102` (`seed-sunflower`); `src/farmbench/engine/varieties.ts:136-160`; `src/farmbench/catalog/economics.ts` (`FLOOR_PRICED_SEED_COST_SHARE`).
+- **Claim vs current source:** The SKU prices 1 c/seed (22,000 c/ac at 22,000 seeds/ac), the engine variety rows price 6,200/7,400 c/ac, and the 10%-of-gross floor is ~5,500 c/ac at the $550/ac ceiling. All are `estimate/low`.
+- **Why it matters:** The purchase path charges the SKU, so the seed bill is $220/ac - 40% of gross - while advisory reads quote ~$60-74/ac; the profitability picture depends on which authority is believed.
+- **Exact fix:** Calibrate one authority (a bulk bag price per acre or per seed) and make the variety and economics rows read it; until calibrated, publish the SKU's per-acre cost in the crop guide beside the variety cost so the disagreement is visible.
+- **Positive regression:** a planting order for 22,000 seeds/ac charges exactly the published per-acre seed cost, and the guide quotes the same number.
+- **Negative regression:** an unpriced seed still falls back to the 10% floor rather than zero.
 
-| ID | Severity | Disposition | Basis |
-|---|---|---|---|
-| SUF-01 | Critical | Confirmed | `crop-zone-commit.ts:488-500`; `crop-zones.ts:1071-1155` (null moisture, zero combine loss, no nutrient settlement) |
-| SUF-02 | High | Confirmed (line updated) | lotId at `crop-zones.ts:1131` (was 1126) |
-| SUF-03 | Medium | Confirmed | `crop-completion.ts:1006-1010` |
-| SUF-04 | Medium | Confirmed | `REPLANT_TRIGGERS` (`timing-curves.ts:522-580`) has no sunflower |
-| SUF-05 | Medium | Confirmed (line updated) | `crop-zones.ts:1089-1091` (was 1092-1094) |
-| SUF-06 | Medium | Confirmed | `seed.json:102-116`; `crop-valuation.ts:26-43` |
-| SUF-07 | Low | Confirmed | `markets.ts:318-322` |
-| SUF-08 | Medium | Confirmed | `yield.ts:203,266-271`; `sunflower.json:70` |
-| SUF-09 | Low | Confirmed structurally / Needs-runtime for impact | no clamp at `crop-completion-harvest.ts:1312-1321` |
-| SUF-10 | Low | Confirmed | `storage-logistics.ts:1048`, no production caller |
+---
 
-Counts: 10 confirmed / 0 corrected / 0 invalidated / 0 new. Fix review: none of the proposed fixes collides with another consumer - SUF-01/05 touch the shared zoned-harvest helper (also used by grain and flowers), so the fix must keep the flower overlay branch (see `_synthesis/02-cross-report-conflicts.md` §8); SUF-03's generalisation of `finalStandFraction` would also change every crop with a non-null catalog fraction, so it must be regression-tested across crops rather than applied blindly.
+## Positive regression scenarios (shared)
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+- A full sunflower year on a fixed seed completes: plant -> grow -> harvest in pounds -> store -> sell, with the ledger balanced and NAV reconciling.
+- Replaying the same seed and calls produces identical state hashes (seed-addressed RNG, canonical hashing).
+- A second sunflower crop on the same field in year 3 after the two-year interval harvests a distinct `-Y3` lot without an inventory id collision.
 
-Related fixes have been implemented in source since this report was written:
+## Negative regression scenarios (shared)
 
-- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- A caller price on any sunflower sale never changes cash.
+- An ornamental bunch still cannot enter `oil_crush` or an elevator.
+- Removing the sunflower catalog row fails catalog load rather than silently defaulting.

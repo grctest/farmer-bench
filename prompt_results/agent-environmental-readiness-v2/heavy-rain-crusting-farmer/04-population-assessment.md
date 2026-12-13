@@ -1,20 +1,58 @@
-# Stage 4 — Population assessment
+# Stage 4 - Population assessment
 
-Emerged plants versus target population, and whether the replant trigger is surfaced and reachable.
+Emerged plants versus the target population, the replant trigger, and whether
+the trigger is surfaced and reachable before the stand is lost.
 
 ## What works
 
-- `REPLANT_TRIGGERS` publishes per-crop threshold/target/deadline (`src/farmbench/engine/timing-curves.ts:522-580`): corn 18k vs 32k before DOY 145; soybean 65k vs 135k before DOY 161; oats/barley/canola/potato/sugar_beet also covered.
-- `replantTriggered` compares emerged population against the threshold and the Jan-based planting day (`src/farmbench/engine/timing-curves.ts:597-614`). The agronomy tick converts run day with `janDayOfYearFromRunDay` (`src/farmbench/engine/crop-zones.ts:1610`), avoiding the former run-day/January-day bug.
-- Alerts fire with enabling tools: `crop:replant:<field>` (high), `crop:crust:<field>` at ≥10 % loss, and a population-gap alert below 90 % of target (`src/farmbench/engine/observe-alerts.ts:1183-1213`).
-- `get_replant_advice` returns crop, emerged/target, `crustLossPct`, `replantRecommended`, `replantFeasible` and the enabling tool `plant_field` (`src/farmbench/tools/registry/observability.ts:2679-2758`).
+- `REPLANT_TRIGGERS` publishes threshold/target/deadline per crop (corn
+  18,000/32,000 by Jan day 145; soybean 65,000/135,000 by 161; canola
+  270,000/393,250 by 115; potato, sugar beet, oats, barley, pumpkin)
+  (`src/farmbench/engine/timing-curves.ts:510-580`). `source-verified`.
+- `replantTriggered` requires both a thin population and that the planting day
+  is on or before the deadline (`src/farmbench/engine/timing-curves.ts:596-614`).
+  `source-verified`.
+- The agronomy tick recomputes `emergedPlants` from persisted population and
+  the crust loss and sets `replantRecommended` on the stand
+  (`src/farmbench/engine/crop-zones.ts:1886-1911`), projected to the field
+  observation (`observe-views.ts:3241-3243`). `source-verified`.
+- `get_replant_advice` accepts `fieldId` and optional `crop`, rejects unknown
+  fields with `UNKNOWN_ID`, and reports `targetSource` = `planted` or
+  `trigger_table` (`src/farmbench/tools/registry/observability.ts:2751-2814`).
+  `source-verified`.
+- Replant feasibility is computed from the current day and the stand's GDD
+  target through `replantFeasibleForDay` (`observability.ts:2787-2790`), which
+  shares `replantEconomics` with zone replanting
+  (`src/farmbench/engine/crop-zones.ts:972-991`). `source-verified`.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- The tool ignores caller-supplied `plantingDay`/`rainMmLast48h` and echoes them in `ignoredArgs` (`src/farmbench/tools/registry/observability.ts:2701-2704`). That is correct anti-mint behaviour, but it means an agent cannot ask "what if I replant at day X" through this tool; it must rely on `replantFeasibleForDay` internals indirectly.
-- `crustLossPct` falls back to recomputing from `stand.crustRain48hMm` when the persisted value is absent (`:2747-2748`), which is tick-fresh; but `get_field_status` still publishes the night-stale `rainMmLast48h`, so the two reads can disagree within a day. (Medium, F-3.)
-- The persisted `replantRecommended` wins over `trigger && feasible` (`:2749-2750`), so a stale flag from a prior tick is not re-evaluated against current feasibility.
+- **The trigger ignores the current day.** `replantTriggered` is called with
+  `janDayOfYearFromRunDay(stand.plantingDay)` (`crop-zones.ts:1906-1910`), so a
+  stand planted before the deadline stays "triggered" after the deadline has
+  passed. The advice tool ANDs the trigger with `replantFeasible`, but the
+  stand flag (`stand.replantRecommended`) does not, and the planting tool
+  trusts that flag (`src/farmbench/tools/registry-work-order-planting.ts:791-801`).
+  `source-verified`.
+- **The advice reads persisted rain, not live rain.**
+  `get_replant_advice` derives `crustLossPct` from `stand.crustRain48hMm`
+  (`observability.ts:2779-2782`), which is written by the agronomy pass, while
+  the loss itself is computed from `field.rainMmLast24h + dayRainMm`. A morning
+  heavy-rain event after the last Night pass is invisible until the next
+  agronomy tick. This matches the prompt's remaining [Medium] caveat.
+  `source-verified`.
+- **Stale telemetry.** `withStandTelemetry` applies only defined fields
+  (`crop-zones.ts:1817-1828`) and the agronomy patch only includes
+  `crustLossPct`/`replantRecommended` when true/positive
+  (`agronomy.ts:1915-1926`), so a later crust-break or roll recovery cannot
+  clear the old flag. The roll operation does update the accumulator
+  (`src/farmbench/engine/crop-operations.ts:2190-2248`) but not the
+  `replantRecommended` flag. `source-verified`.
 
-## What is live
+## Agent consequence
 
-The trigger is population- and deadline-based, reaches `replantRecommended` on the stand, and has both an alert and a dedicated read tool.
+An agent can discover a thinned stand and a target, and it gets a clear
+`REPLANT_REQUIRED` response from the planting tool. It cannot rely on the flag
+being current, and it cannot distinguish "triggered and feasible" from
+"triggered but too late" except by calling the advice tool or doing its own GDD
+math.

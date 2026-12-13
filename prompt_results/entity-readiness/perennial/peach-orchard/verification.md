@@ -3,49 +3,52 @@
 ## Fixed evidence setup
 
 - Seed: 42
-- Ruleset: current repository ruleset
+- Ruleset: current repository ruleset at audit time
 - Opening scenario: "standard diversified farm"
 - Horizon: 365 days
-- Runtime: **not re-probed**. No `bun test`, no full check chain, no live model provider, no dispatcher probe, no lat CLI.
+- Runtime: **not re-probed** (no test suite, full check chain, dispatcher probe or live model provider).
+- Method: source-only audit of `/workspace/farmer-bench`; only this target folder and `_rerun/completed.log` were written.
 
-## What was verified (source-verified)
+## What was verified
 
-- `PERENNIAL_PROFILES` contains the crop and the prompt's facts (chill, windows, bearing age, cost, yield, price, biennial strength).
-- Orchard ids are absent from `CROP_IDS`; the planting handler resolves crops from the catalog object.
-- All nine perennial tools are registered exactly once and are provider-visible (non-placeholder).
-- Establishment, prune, thin, harvest, sale, record and removal handlers, ledger postings and persisted fields.
-- `perennialBlockFactor` terms and their settlement consumers (`harvestBlock`, `agronomy.ts`).
-- NAV structure basis and removal salvage; invariant pass over block fields.
-- Alerts and the field observation block view.
+- Identity/catalog exclusion: `PERENNIAL_PROFILES.peach` (800 chill, 350-60, 90-150, 3-year bearing, 1.5Mc/acre, 15,000 lb at 50c), guards, `get_perennial_profiles`, absence from `CROP_IDS`, `isCatalogCropId`, `plant_field` block-field refusal.
+- Registry: nine tools once each, unique names, phase availability, dry-run wrapping.
+- Establishment: validation, cost authority, one posting, structure/NAV, rollback.
+- Training/crop load: factors and consumers, thin validation/window/once-per-year, overload bound.
+- Pruning: wrap window, season identity, once-per-season, cost, posting, unpruned penalty, frost recovery.
+- Bearing gate/horizon: 3-year bearing vs 1-year horizon.
+- Yield factor: every term and consumer, bounded history, advisory/skipped exclusion.
+- Harvest/grade: lot id, field guard, grade thresholds/factors, provisional path (strawberry only).
+- Sale/outlets: book-value price, lien guard, grade gate, single posting, inventory consume, donation/forced-sale comparison.
+- NAV/removal: value formula, `computeNav` structure bucket, Night wear, resale salvage, same-year charge, structure sale gate, single posting.
+- Alerts/observation: five alert kinds, severities, window metadata, block card, payback alert.
+- Failure/recovery matrix and non-destructive rejections.
+- Invariants: block bounds, structure id uniqueness; missing block<->structure linkage.
+- Prior IDs re-derived; statuses in `findings-and-fixes.md#Prior findings disposition`.
 
 ## What could not be verified
 
-- Harvest, grade and sale for this crop inside a 365-day run: unreachable by the bearing-age arithmetic.
-- Biennial behaviour: needs two or more bearing years of real history; not run.
-- Runtime success of any dispatcher path; only source structure was checked.
-- The prompt's premise of a documented age-based salvage claim: searched lat.md/, README.md and CHANGELOG.md and found no such claim, so it is not reproducible and not reported as a defect.
+- Any runtime dispatcher success/failure, including exact provider schema acceptance for the four gapped tools.
+- An actual peach harvest/grade/sale: unreachable in a 365-day run (bearing age 3, horizon 1).
+- Biennial behaviour across two or more bearing years.
+- NAV/cash numbers on a seed and any profitability claim from one seed.
+- The prompt's documented age-based salvage claim: none found in `lat.md/`, `README.md`, `CHANGELOG.md`; the registry says "no age adjustment" (`registry/perennial-blocks.ts:441-442`). Not reported as a defect.
+- The prompt's NAV basis/resale mismatch for blocks: not reproduced. The documented split is machinery (`lat.md/scoring.md:23`); PERENNIAL structure NAV reconciles to removal salvage (`scoring.ts:449-481`, `:824-830`, `:1116-1138`; `perennial-blocks.ts:1386`).
+- Peach chilling: `VERNALIZATION_REQUIRED_CHILLING_HOURS` (`phenology.ts:134`) is a single 600-hour annual-stand constant; it does not consume the profile's 800 chill hours (L-04).
 
 ## Queries used
 
-- grep over `src` for each named symbol (`PERENNIAL_PROFILES`, `establishBlock`, `pruneBlock`, `thinFruit`, `applyBlockWork`, `harvestBlock`, `perennialBlockFactor`, `recordBlockYield`, `MAX_BLOCK_YIELD_HISTORY`, `sellPerennialFruitLot`, `lienSaleGuard`, `perennialBlockValueCents`, `removeBlock`, `blockStructureId`, `perennialBlockAlerts`).
-- grep for callers of `recordBlockDiseasePressure`, `recordBlockSkippedYear`, `isCatalogCropId`, `perennialQualityFactorForField`.
-- grep for registry duplicates (`name: '<tool>'`) and `order:` collisions.
-- Direct reads of `perennial-blocks.ts`, `registry/perennial-blocks.ts`, `agronomy.ts`, `scoring.ts`, `invariants-extra.ts`, `observe.ts`, `observe-alerts.ts`, `observe-views.ts`, `tool-validation.ts`, `input-schema-fallbacks.ts`, `community.ts`, `lender.ts`, `schemas.ts`.
+- Symbol search over `src`/`tests` for the perennial tools and helpers (profiles, establish/prune/thin/harvest/sale/dispose/remove, factor, history, alerts, view, quality wrapper, disease/skip/injury writers, replant successor, frost gate, `chillHours`).
+- Duplicate tool-name and `order:` searches across `src/farmbench/tools/registry/*.ts`.
+- Direct reads: `engine/perennial-blocks.ts`, `tools/registry/perennial-blocks.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` (+ JSON), `tools/dry-run.ts`, `runner/tool-validation.ts`, `catalog/schemas.ts`, `catalog/crops.ts`, `engine/agronomy.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `registry/observability.ts`, `engine/scoring.ts`, `engine/state/invariants-extra.ts`, `engine/state/field-state.ts`, `engine/machinery.ts`, `engine/finance/structure-wear-night.ts`, `engine/lender.ts`, `registry/structures.ts`, `registry/community.ts`, `registry/market-channels.ts`, `registry/value-added-processing.ts`, `registry/field-work.ts`, `engine/water-operations.ts`, `engine/water-rights.ts`, `engine/phenology.ts`, `engine/crop-quality.ts`, `lat.md/crops.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `README.md`, `CHANGELOG.md`.
+
+## Environment limitations
+
+- One broad shell `grep` over the registry directory exceeded its 120s command timeout on the workspace mount; it was rerun as targeted searches. No path returned EIO and no evidence was skipped or fabricated.
 
 ## Evidence-class summary
 
-- source-verified: all claims in this report.
-- committed-artifact: none.
+- source-verified: every claim in this audit.
+- committed-artifact: design-intent/doc claims only.
 - runtime-probed: none.
-- historical: none used to establish current status.
-
-## Enhancement pass
-
-Re-verified every material claim of the 12 original findings against current source: 10 confirmed, 1 corrected (`L-06` scope), 1 invalidated (`L-08`), 2 new findings (`NEW-01`, `NEW-02`).
-
-- Re-verified: `pruneBlock` year guard and unpruned factor (`perennial-blocks.ts:446-448,1286`); `daysPastWindow`/`nextOpenYearIndex` (`:1386-1392,1436,1451`); penalty-only crop load (`:478-521,891-899,1287-1290`); donation without a lien gate (`community.ts:1380-1479`) against the sale guard (`perennial-blocks.ts:1058-1061`); dead exports (`:702`, `:773`, `schemas.ts:91`); removal/invariant gap (`:1207-1213`, `invariants-extra.ts:485-502`); prune frost stamp (`:468-471,656`); registry order collisions (`registry/perennial-blocks.ts:139,239,273` vs `registry/crop-animal-expansion.ts:349,448,474,551`); double quality application (`:891-910`).
-- Invalidated: `L-08` - `structuresWearNight` wears every structure monthly through `applyStructureConditionWrite` (`finance/structure-wear-night.ts:24-32`, `machinery.ts:521-533`, `finance-system.ts:173`), so `PERENNIAL-` structures do depreciate and the `removeBlock` comment is accurate.
-- New: `NEW-01` backfill eviction of the current harvest record (`perennial-blocks.ts:822-847`); `NEW-02` refused-lot donation disposal before preconditions (`community.ts:1390-1407`).
-- Could not be re-verified: any in-horizon peach harvest/sale (3-year bearing gate exceeds the 365-day run), biennial behaviour across real years, and dispatcher runtime success. Runtime not re-probed; no lat CLI was run.
-- Queries used: grep over src for `recordBlockDiseasePressure`, `recordBlockSkippedYear`, `isCatalogCropId`, `perennialQualityFactorForField`, `lienSaleGuard`, `PERENNIAL-`, `blockStructureId`, `structuresWearNight`, `structureWriteDownCents`, `disposePerennialFruitLot`, `dry_run`, `acceptsDryRun`; direct reads of `perennial-blocks.ts`, `registry/perennial-blocks.ts`, `community.ts`, `lender.ts`, `scoring.ts`, `machinery.ts`, `finance/structure-wear-night.ts`, `finance-system.ts`, `invariants-extra.ts`, `ledger.ts`, `agronomy.ts`, `lat.md/crops.md`.
-- Evidence classes this pass: source-verified only; no committed artifact, runtime probe or historical source was used to change a disposition.
+- historical: prior IDs used only as re-check suggestions.

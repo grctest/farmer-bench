@@ -1,23 +1,43 @@
 # Stage 8 - Products and quality grading
 
-**Verdict: Fully functional** (source-verified; not runtime-probed; verdict raised from Partially functional after BC-F06 was invalidated).
+**Entity:** `beef_cow_calf`. **Scenario:** seed `farmer-seed-13`, `realism_v1`, 6 cows, 365 days (chosen, not simulated). Source-verified.
 
-| Gate | Evidence | Class |
+**Stage verdict: Partially functional.** A calf/cull grade is derived from persisted weight, condition, welfare and marbling, and caller labels are ignored; but the settlement basis for a beef calf is a flat per-head catalog price, so live weight above the wean gate does not change what the calf is worth (C-F04).
+
+## Evidence matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| Products | `products/livestock.json`: `beef-calf` 150,000c/head, `cull-cow` 140,000c/head, `manure` 2c/kg | source-verified |
-| Species mapping | `src/farmbench/tools/livestock/registry-livestock-sales.ts#speciesForLivestockProduct` maps `beef-calf`/`cull-cow` to `beef_cow_calf` | source-verified |
-| Grade from truth | `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` derives acceptance from persisted herd truth (not caller labels); grade carried from `calfCullGrade` (`:1041-1059`) via `calfPreSaleQuote` (`:1061-1099`) | source-verified |
-| Gate | `livestockSaleGate` runs before shipment; withdrawal blocks | source-verified |
-| No override | caller price keys ignored on catalog sales | source-verified |
+| Exposed | PASS | `process_livestock` (beef-calf, cull-cow), `send_to_processing`, `sell_product`, `wean_calves`, `get_cull_quote`. |
+| Reachable | PASS | Wean eligibility (age 180 d, weight floor) gates the beef-calf product; cull-cow through the gate. |
+| Executed | PASS | `removeHead` retires head, mints a lot with `processingQuality`; `recordSale` settles.
+| Effective | PARTIAL | Grade multiplier applies, but quantity is head count at a flat 150,000c/head; weight does not price.
+| Observable | PASS | Grade, processing quality, payout basis, wean premium.
+| Settled / durable | PASS | Lot and cash persist; premium carried on the lot.
+| Repeatable | PASS | Further calves/culls.
 
-## Findings
+## Trace
 
-### BC-F06 - Pre-sale calf grade remains unproven (Medium -> invalidated)
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Wean tag | `manage_livestock action=wean` | beef herd, eligible | `weanFollowup` | `weanedHead +=`, premium quoted | n/a | `herd.weanedHead` | premium per head | none | `registry-livestock-followups.ts#weanFollowup` | source-verified |
+| Process calf | `process_livestock {product: beef-calf}` | eligible | `process_livestock` | remove head, mint lot `150000c x head`, grade `calfCullGrade` | n/a | inventory lot, herd | result | inventory debit | `tools/registry/animal-care.ts#process_livestock` | source-verified |
+| Grade | processing | herd state | `calfCullGrade` | A/B/C from BCS, welfare, weight, marbling EPD | n/a | lot quality | grade | grade multiplier at sale | `livestock-processing.ts#calfCullGrade` | source-verified |
+| Sell | `sell_product {product: beef-calf}` | inventory lot | `sellLivestockProduct` | grade multiplier, welfare premium | n/a | lot | sale data | cash | `registry-livestock-sales.ts#sellLivestockProduct` | source-verified |
+| Cull cow | `cull_livestock` / `process_livestock {cull-cow}` | beef herd | cull handler | remove head, payout from state quote | n/a | herd, genetics | class/reason | cash | `tools/registry/animal-care.ts` cull handler | source-verified |
 
-The prompt records C-F4 (no pre-sale calf grade) as open. Current source has `processorDeliveryAcceptance`, but I could not verify a beef-calf-specific grade path in this session (repeated I/O errors on `livestock-processing.ts` sections, and no runtime probe). Until traced, a calf's grade cannot be claimed; only the sale gate and catalog price are established.
+## Findings in this stage
 
-**Enhancement pass - invalidated.** The grade path is present and live: `calfCullGrade` derives A/B/C from persisted weight, condition, welfare and marbling EPD (`livestock-processing.ts:1041-1059`), `calfPreSaleQuote` prices it with `gradeMultiplier` (`:1061-1099`), and the sale outlet computes it at `tools/livestock/registry-livestock-depth.ts:630` and applies `gradeMultiplier(deliveryGrade)` at `:762`. Quote tools expose it too (`tools/registry/quotes.ts:489`, `tools/registry/foundation.ts:663`). The earlier failure was an I/O limit, not a source gap.
+- **C-F04 (Medium)** - `livestockProductLotAmounts` for a head-priced product sets `quantity = headCount` and `valueCents = 150000 * quantity`; weight is not an input. A 180-day calf (about 387 kg on the curve) and a 500-day calf both settle 150,000c before grade. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#c-f04).
 
-- Fix: none.
-- Positive regression: a 250 kg healthy calf sells above a 120 kg sick calf (the demerit order in `calfCullGrade`).
-- Negative regression: a caller-supplied grade argument cannot change settlement (`carcassGrade` is outlet-supplied; `processorDeliveryAcceptance` ignores caller grade args).
+## Positive evidence
+
+- The grade is state-derived: caller `grade`, `weightKg`, `avgWeightKg` and `daysSinceBirth` are ignored and reported.
+- A thin, low-welfare or sick animal grades below a finished one; the grade multiplier prices it at sale.
+- Weaning records a real premium (`weanWeightKg * 20c` per head) that is carried on the lot, so weaned calves are worth more than unweaned ones at the same catalog price.
+- Cull-cow pricing is state-derived (class, months late, condition, procedure history) and a caller price is ignored.
+
+## Negative evidence / gaps
+
+- Weight above the wean gate is not priced (C-F04), so holding a calf longer only adds feed cost.
+- The calf is not a separately tracked animal: processing a "beef-calf" head count removes generic head from the dam herd, which can retire cows (see C-F01).

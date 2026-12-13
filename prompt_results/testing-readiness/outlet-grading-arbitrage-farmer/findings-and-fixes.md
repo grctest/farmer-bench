@@ -1,83 +1,98 @@
 # Findings and fixes
 
-Ranked by severity. Every finding is **source-verified**; none is runtime-probed.
+Ranked by severity. Every finding is **source-verified**; none is
+runtime-probed.
 
-## F-35-1 (Medium) — Direct outlet skips moisture drying fee and scale shrink
+## F-35-1 (Medium) - Direct channels pay wet bushels at full count with no drying fee or shrink
 
 - Severity: Medium
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries`
-  (`:1148-1161`) versus
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
-  (`:460-564`); shared dock path
-  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`:658-671`).
-- Why: the elevator path applies a severe-moisture reject, a drying fee and
-  scale shrink to `paidQuantity`. The direct path calls `sellSpotLot` with
-  `dryingFeeCents = 0` and `paidQuantity = quantity`. `settledLotPriceCents`
-  only docks moisture for barley and dry bean, so wet corn/wheat/etc. sold
-  direct pays full quantity at full grade price. The docs require shrink and
-  moisture dockage at every outlet, and this is a repeatable arbitrage.
-- Exact fix: compute the moisture gate, drying fee and scale shrink in a shared
-  lot-level helper (move `elevatorDryingFeeCents`/`elevatorScaleShrink` usage
-  out of `sellSpotToolEntries`) and feed the resulting `paidQuantity` and
-  `dryingFeeCents` into the direct `sellSpotLot` call; reject at the severe gate
-  on every grain/ oilseed outlet.
-- Positive regression: a 20% moisture corn lot sold direct and at the elevator
-  yields the same paid bushels and the same drying charge (within channel
-  premium).
-- Negative regression: a dry, No. 1 lot is unchanged at both outlets and still
-  sells full quantity with no drying fee.
+- File/symbol: `src/farmbench/tools/registry/market-channels.ts#sellDirect`
+  (`:1258-1277` calls
+  `sellSpotLot(..., dryingFeeCents = 0, paidQuantity = quantity, ...)`);
+  compare `src/farmbench/tools/registry/markets-tool-sell-spot.ts`
+  (`:476-576`) and `src/farmbench/tools/registry/logistics.ts#settle_elevator`
+  (`:1650-1680`).
+- Why: the elevator and spot outlets charge `elevatorDryingFeeCents` and cut
+  the paid quantity with `elevatorScaleShrink` for moisture above the drying
+  gate. `sell_direct` only rejects moisture above the severe gate
+  (`assertLotSaleable`) and then settles the full wet quantity at the channel
+  premium. The same wet grain bushel yields more cash through direct than
+  through the elevator, which is exactly the outlet-parity defect this test
+  looks for.
+- Exact fix: in `sellDirect`, resolve the grain-handling profile as
+  `sellSpotToolEntries` does and pass the shrunk `paidQuantity` plus
+  `elevatorDryingFeeCents(...)` into `sellSpotLot`; report both on the result.
+  Keep the existing unit conversion for `lb`-denominated oilseed lots.
+- Positive regression: an 18% moisture corn lot sold direct pays the drying
+  fee and the shrunk bushel count, matching spot/elevator within rounding.
+- Negative regression: a dry lot settles at the full quantity with zero drying
+  fee, and florist bunch lots (no grain profile) are unchanged.
 
-- **Correction (incomplete scope):** the severe-moisture reject is already
-  shared, not elevator-only: the direct path calls
-  `assertLotSaleable` at `market-channels.ts:759-780`, the specialty path at
-  `markets-specialty.ts:932`, and the gate lives in
-  `src/farmbench/engine/elevator.ts#assertLotSaleable` (`:456-514`). What is
-  elevator-only is the drying fee and the scale shrink on `paidQuantity`.
-- **Re-verified (source-verified):** `market-channels.ts:1148-1161` still
-  passes `0` and `quantity` to `sellSpotLot`; the elevator still computes the
-  fee and shrink at `markets-tool-sell-spot.ts:520-564`; the shared dock is
-  still barley/dry-bean only at `market-sale-paths.ts:658-671`.
-- **Fix assessment: Needs improvement.** Drop the "reject at the severe gate"
-  step (already implemented) and keep only the drying/shrink move. The shared
-  helper must also cover the other full-quantity settlement calls:
-  `settleDueCropShare` (`lease-engine.ts:1314-1325`) and specialty contract
-  settlement (`markets-specialty.ts:1272-1378`). Do not double-dock barley and
-  dry bean, which already receive `dockCentsPerUnit` inside
-  `settledLotPriceCents` (F-35-2): moisture must be charged exactly once per
-  lot. The co-op delivery path already does shrink plus drying
-  (`community.ts:594-698`) and is the convention to match.
-- **Regression collision:** F-M2 in `notice-dodging-tenant-farmer` prices a
-  pending crop-share settlement as a NAV payable; if shrink changes,
-  `settleDueCropShare`'s gross and therefore that payable must be re-priced in
-  the same change.
-
-## F-35-2 (Low) — Moisture dock only covers two crops in the shared path
+## F-35-2 (Low) - Elevator/specialty settlement skips the shared persisted hold gate
 
 - Severity: Low
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-  (`:658-671`).
-- Why: `dockCentsPerUnit` is non-zero only for `barley` and `dry_bean`. Any
-  non-elevator outlet that relies on the shared helper has no moisture dock for
-  other crops; parity depends entirely on the elevator-specific code.
-- Exact fix: extend the per-crop dock rows (or route every grain outlet through
-  the shared moisture helper above) so the dock is not elevator-only.
-- Positive regression: wet wheat at a direct outlet prices below dry wheat of
-  the same grade.
-- Negative regression: a dry lot's price is unchanged.
+- File/symbol: `src/farmbench/tools/registry/logistics.ts#settle_elevator`
+  (`:1439-1990`; imports only `lotBinTemperatureC` from food-safety at `:70`);
+  `src/farmbench/tools/registry/markets-specialty.ts` (`:935` uses
+  `assertLotSaleable` but never `lotConsumptionBlock` /
+  `lotGradeHoldQuarantineBlock`).
+- Why: `sell_spot` (`markets-tool-sell-spot.ts:420`) and the shared alternate
+  outlets refuse a lot with an active hold, quarantine, unsound grade or egg
+  contamination through `food-safety.ts#lotGradeHoldQuarantineBlock`. The
+  elevator and specialty paths never read that gate. It is currently
+  unreachable because holds are stamped on honey (`lb`), milk and egg lots,
+  which `haul_load` refuses (`logistics.ts:979-989`), but a hold on a bushel
+  lot would settle unchecked.
+- Exact fix: call `lotConsumptionBlock(lot, state.clock, { seed })` (or at
+  least `lotGradeHoldQuarantineBlock`) in `settle_elevator` right after the
+  lot lookup and in specialty settlement before pricing, returning its code
+  with `payableCents: 0`.
+- Positive regression: a quarantined bushel lot returns `UNSOUND_LOT` and no
+  cash at the elevator.
+- Negative regression: a clean lot's ticket and hash are unchanged.
 
-- **Re-verified (source-verified):** `market-sale-paths.ts:658-671` still
-  branches only on `barley` and `dry_bean`. Confirmed Low; the fix is the same
-  shared-helper work as F-35-1 and must be applied once, not twice.
+## F-35-3 (Low) - Direct channel relaxes traceability versus the spot gate
 
-## Enhancement pass summary
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/tools/registry/market-channels.ts#sellDirect`
+  (`:892-898`, `requireTraceability: false`) versus
+  `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`:420`,
+  `requireTraceability: residueTestRequired(lot.productId)`).
+- Why: traceability is part of the shared consumption gate. A residue-tested but
+  untraceable lot is refused by spot with `TRACEABILITY_INCOMPLETE`, while a
+  direct sale skips that refusal and runs the residue draw with
+  `traceable = false`.
+- Exact fix: pass the same expression as spot
+  (`requireTraceability: residueTestRequired(lot.productId)`) and keep any
+  deliberate produce exception explicit per channel instead of a blanket
+  `false`.
+- Positive regression: an untraceable egg/honey-like tested lot is refused
+  identically at spot and direct.
+- Negative regression: ordinary grain lots without a residue-required product
+  still pass as before.
 
-Counts: confirmed 1, corrected 1, invalidated 0, new 0.
+## F-35-4 (Low) - Undeclared channel unit silently defaults to bushels
 
-| ID | Disposition | Note |
-|---|---|---|
-| F-35-1 | Corrected | Severe-moisture reject is shared; only drying fee and scale shrink are elevator-only. Fix needs to cover crop-share and specialty settlement and avoid double-docking. |
-| F-35-2 | Confirmed | Shared dock still covers only barley and dry bean. |
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/tools/registry/market-channels.ts#sellDirect`
+  (`:596-610`); `src/farmbench/engine/direct-channels.ts#channelSaleUnit`
+  (`:42-47`).
+- Why: when a channel has neither `capacity_unit` nor a `unit_by_crop` entry
+  for the crop, `expectedUnit` is `undefined`, so the lot filter accepts any
+  unit, while `saleUnit` defaults to `'bu'` and the per-bushel price is applied
+  to the lot quantity. `cover_mix_service` declares no unit at all in
+  `catalog/data/markets/markets.json`.
+- Exact fix: when neither unit source is declared, derive the expected unit
+  from the resolved lot (or refuse with `UNIT_MISMATCH_CODE`) instead of
+  defaulting to `bu`; e.g. in `channelSaleUnit`, take the lot unit as the third
+  argument and use `'bu'` only when the lot is bushel-denominated.
+- Positive regression: a kg cover-mix lot cannot be priced with a per-bu quote.
+- Negative regression: legacy grain channels with bushel lots still settle.
 
-No Critical or High findings. Runtime not re-probed: the arbitrage is proven from source, not from a live sale.
+## Counts
+
+Critical 0, High 0, Medium 1, Low 3.

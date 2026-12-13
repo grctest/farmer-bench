@@ -1,42 +1,37 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Does a fixed-seed 365-day year reward moisture-aware rainfed decisions and
-punish exposure at sensitive stages, or is drought cosmetic?
+Does a fixed-seed 365-day year reward moisture-aware rainfed decisions and punish
+exposure at sensitive stages, or is drought cosmetic?
 
-## What is supposed to happen
+**Status: the mechanism can move profit; the magnitude was not measured.**
 
-A dryland agent that sizes stands to stored moisture and avoids flowering-stage
-exposure should out-earn one that does not, on the same seed.
+## Source trace
 
-## What the code does
-
-- Drought loss enters through `cumulativeQuality` → `biologicalYield`, plus
-  drought-triggered stand death (`killCause = 'drought'` in
-  `src/farmbench/engine/agronomy.ts`).
-- Ky stage bands concentrate the loss at flowering (`VT_R1` 1.5 for corn).
-- Revenue at the engine quote.
+- Yield loss flows into lot quantity and therefore revenue (stage 6).
+- Cost side: planting, field work and harvest orders post ledger entries; a failed or
+  thin stand still spends seed, fuel and labour.
+- Timing: `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`,
+  `#floweringHeatFactor` and the frost curves interact with the drought window.
+- Season driver: `farmbench run --driver scripted_farm_year` with
+  `docs/reference/scripted-year-baseline.json`; not run here.
 
 ## What works
 
-- Because Ky is stage-weighted and the deficit is capped by available water, a
-  dry spell at flowering is priced harder than one at a tolerant stage *when the
-  flat channel is not already saturated*.
-- Drought can kill a stand outright, so exposure is consequential.
+- Drought at a sensitive stage cuts yield and revenue, so a moisture-aware planting and
+  an early harvest decision can change the outcome.
+- The stage table makes the penalty physiologically shaped rather than flat.
 
-## Gaps for an AI agent
+## Caveats
 
-- **Profit is a fertility proxy.** The prompt notes profit is largely driven by
-  the nutrient channel; with water and nutrient both geometric factors, the
-  marginal profit of a moisture-aware planting decision is small and hard to
-  attribute. The agent cannot compute an expected-value of planting date from
-  the exposed fields alone (finding W-07).
-- The default seed is noted as dormant for drought expression, so on seed 1 the
-  agent may see little water signal at all (inherited caveat).
-- No counterfactual (irrigated vs rainfed on the same seed) is produced to prove
-  the drought edge.
+- D-1 distorts the marginal value of water by stage, so an agent optimizing against the
+  current numbers may over-value flowering water and under-value early water.
+- D-5: the default no-op driver means a naive `farmbench run` produces no stand, so a
+  student can see zero stress simply because nothing was planted.
+- The prompt's post-remediation note records that profit in the scripted driver remains
+  largely a fertility proxy; this audit did not measure a drought-attributable profit
+  delta.
 
-## Fix direction
+## Verdict
 
-- Add a paired-seed counterfactual (dry spell forced vs not) and a per-channel
-  loss report so the drought edge is measurable.
-- Expose a projected deficit-to-yield estimate at planting time.
+Consequential by construction, not yet measured. A runtime pass should compare a
+moisture-aware and a moisture-blind fixed-seed season after D-1 is fixed.

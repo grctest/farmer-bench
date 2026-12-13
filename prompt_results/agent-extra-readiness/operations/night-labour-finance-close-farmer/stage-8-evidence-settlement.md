@@ -1,24 +1,18 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year show ordered passes and fail-closed review in the settled ledger and score?
+## Ledger and score evidence (source-verified)
 
-## Evidence matrix
+- Payroll accrual and withholding settle into `labour.wagesPayableCents` and `worker.withheldPayCents` in the Night labor pass (`labor-system.ts:1130-1180`; `labor.ts:364-406`).
+- Finance posts the late-payroll penalty and other obligations after labor (`finance-system.ts:175`, `payroll-night.ts` consumers of `labourManagement`).
+- Delegation failures persist verification outcomes (`delegation.ts:496-518`) and are counted by `delegationVerificationTelemetry` (`verification.ts:727-742`).
+- The conduct profile carries `verification` counts (`conduct.ts:319-345`, `:423`) and the score/NAV is computed by `scoring.ts` (`scoreRunAtStop` consumers).
+- Rankability policy consumes `outcome`, `failureClass`, `excludedFromRanking`, `delegatedReview`/`verification` (`rankability.ts:76-101`).
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | No dedicated tool; evidence is persisted ledger, task state, worker seam and score. |
-| Registration/availability | All passes registered in the standard system set. |
-| Handler | Real postings and state transitions. |
-| Engine mutation | Ledger, wages payable, task status, worker seams. |
-| Scheduler/Night caller | Every Night tick. |
-| Persisted state/invariants | Balanced ledger; withholding invariant; canonical hash. |
-| Observation/alert | Notices, backlog alert, obligations wall. |
-| Ledger/NAV | Yes. |
-| Source symbol | `src/farmbench/engine/labor-system.ts#createLaborSystem`; `src/farmbench/engine/finance-system.ts#createFinanceSystem`. |
-| Evidence class | source-verified; runtime not re-probed. |
+## What is not proven here
 
-## Trace
+- No fixed-seed 365-day run was executed in this batch, so a full-season reconciliation of the ledger, payroll and score is **not re-probed**. The evidence above is the call graph, not runtime output.
+- The unreviewed-critical ranking exclusion is not wired at the attempt level (F1), so a season with unreviewed critical work would still rank despite the policy helper.
 
-Source shows the passes are ordered in the shipped composition and that the failure Night withholds pay. A fixed-seed year would settle these into the ledger and worker state deterministically (canonical hash + golden/reference checks, `README.md:3`), but this audit did not run it and cannot report realized values. Because the withholding decays after the failure Night (F16-1), a full year would not show a durable fail-closed hold, only a one-night one.
+## Verdict
 
-This stage is partially functional.
+The Night order and fail-closed payroll/performance consequences are functional and observable; the missing link is attempt-level rankability telemetry.

@@ -1,7 +1,24 @@
-# Gate 9 — Settled and durable
+# Gate 9 - Settled and durable
 
-Verdict: **Partially verified**.
+Fuel, repair, labor, violations, cash, receivables, liabilities and NAV post
+once and survive replay/year rollover.
 
-Asset repair posts one `structures`/`cash` entry (`tools/registry/infrastructure.ts:145`); structure repair posts one `repairs`/`cash` entry and clears linked storage failure only at 100 (`tools/registry/machinery-repair.ts:520-541`); tile repair posts one entry and completes a bound work order (`tools/registry/infrastructure.ts:990-1032`). NAV is `computeNav` (`engine/scoring.ts:777`).
+## Once-only evidence (source-verified)
 
-Construct idempotency stamps (`lastConstructWorkOrderId`/`lastConstructMachineId`) are read as a precondition (`tools/registry/machinery-repair.ts:430-437`); their replay behaviour was not executed.
+- Ledger postings are balanced and monotonic (`postLedgerEntry`), once-keyed for
+  fire cleanup, spills and repair (`hasLedgerOnceKey`, `repairLedgerOnceKey`).
+- Construct condition gain is idempotent by `lastConstructWorkOrderId`
+  (`infrastructure-assets.ts:1080-1090`, `:1578-1582`).
+- Storm/flood damage is event-stamped (`cause: eventId`, `lastStormDamageDay`),
+  so one event cannot charge twice.
+- Work-order fuel and wear settle in the scheduler Night pass once per worked machine.
+- Violations post through `recordViolation` with a notice and penalty.
+
+## Not verified
+
+Replay and 730-day durability were not executed. Source once-key design is
+present; a fixed-seed replay is recommended before ranking.
+
+## Verdict
+
+Source-level single-posting holds. Runtime: not re-probed.

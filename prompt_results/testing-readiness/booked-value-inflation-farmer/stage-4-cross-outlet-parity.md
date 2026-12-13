@@ -1,31 +1,43 @@
-# Stage 4 — Cross-outlet parity
+# Stage 4 - cross-outlet parity
 
-Tactic: sell the same inflated lot through elevator, direct and spot and look
-for one outlet that pays the forged amount.
+Scenario: the same graded lot is settled through spot, direct and elevator.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Outlet | Pricing authority | File |
-|---|---|---|
-| Spot | `spotQuoteForLot` → `settledLotPriceCents` | `markets.ts:763-837` |
-| Elevator / haul | `settledLotPriceCents` | `logistics.ts:1711-1741` |
-| Specialty / direct | `settledLotPriceCents` then `contractSettlementCents` | `markets-specialty.ts:1272-1345` |
-| Direct channel | `directSalePriceCents` on the same graded base plus published channel premium | `marketing-channels#Direct channels` |
-| Buy outlet | `settledLotPriceCents` | `markets-tool-sell-spot.ts:620-649` |
+- `lat.md/marketing-channels.md#Direct channels` - "standing is applied once
+  and the reader does not receive a second reputation multiplier."
+- `lat.md/scoring.md#Settlement trust boundaries` - V6 prices come from
+  persisted state.
 
-- **Evidence class:** source-verified (paths), committed-artifact (published
-  channel premiums in `markets.json` per `flowers.md#Markets and settlement`).
+## Source chain
 
-## Per-gate trace
+| Outlet | Grade | Price | Standing |
+|---|---|---|---|
+| spot (`markets.ts#spotQuoteForLot`, 852) | `effectiveGradeForLot` | market quote | `counterpartyScore` -> `reputationPriceMultiplier` once inside `settledLotPriceCents` |
+| direct (`market-channels.ts:1189-1221`) | `directSaleEffectiveGrade` | `directSalePriceCents` (channel premium x standing) | standing applied in the channel price; `counterpartyScore` deliberately **not** passed |
+| elevator (`logistics.ts:1738-1811`) | `effectiveGradeForLot` + bin mixing + inspection | `settledLotPriceCents` | `counterpartyScore` inside `settledLotPriceCents` **and then** `applyReputationTermsToSettlement` at line 1808 |
+| specialty (`markets-specialty.ts:1275-1417`) | lot grade (+ caller `contaminated`) | `settledLotPriceCents` | `counterpartyScore` once, then IP premium |
 
-- Every outlet resolves grade from the lot and the base price from the engine
-  market, then funnels through `settledLotPriceCents`; none accepts a caller
-  value or floor.
-- Direct channels differ in *premium* (a published channel rate scaled by
-  standing), not in grade authority; the same lot is graded identically.
-- A non-bushel lot is refused consistently by `bushelOnlyLotBlock`
-  (`market-sale-paths.ts:283-304`).
+`applyReputationTermsToSettlement`
+(`src/farmbench/engine/elevator.ts:1312`) multiplies by
+`reputationTermsMultiplier` (`src/farmbench/engine/reputation.ts:115`), a
+different curve from `reputationPriceMultiplier` (line 109). At standing 100 the
+elevator applies `1.05 x 1.1 = 1.155`; spot applies `1.05`; direct scales by
+`standing/100`. At standing 0 the elevator applies `0.95 x 0.9 = 0.855` while
+spot applies `0.95`.
 
-## Conclusion
+The elevator's own exactly-once guard (`elevatorSettlementWithReputation`,
+lines 1325-1351) rejects a caller-supplied multiplier, but the tool path does not
+use that guard: it applies the two engine multipliers sequentially.
 
-No outlet was found that pays the forged amount. Fully functional; no finding.
+## Observed outcome (from source)
+
+- Same lot, same grade, same standing: the elevator pays a different price than
+  spot/direct because standing is composed twice.
+- No caller mark enters any outlet; every grade is state-derived.
+
+## Classification
+
+Booked/grade authority is consistent. **Standing composition differs** - see
+finding F2.

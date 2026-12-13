@@ -1,45 +1,83 @@
-# Stage: drift, REI, labels and rinsate
+# Stage: drift, REI and labels
 
-Docs: `lat.md/compliance-trade.md#Application label checks`,
-`#Documents and label constraints`, `#Sprayer hygiene and changeover`,
-`lat.md/community-welfare.md#Community standing`,
-`lat.md/crop-operations.md`.
+Design intent from `lat.md/compliance-trade.md` (Application label checks,
+Documents and label constraints), `lat.md/community-welfare.md` (Community
+standing) and `lat.md/crop-operations.md` (Interventions).
 
-## Evidence matrix
+## Label gate
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `spray_field`, `hire_contractor` (spraying), `manage_sprayer` |
-| Reachable | Yes | all registered |
-| Executed | Yes for owned spray | `createSprayWorkOrder` -> `applySprayLabelChecks` (`registry-work-orders.ts:2087`) |
-| Effective | **Partial** | contractor spray skips label/REI/buffer checks (F-11-01) |
-| Observable | Yes | observation label readout, drift notices |
-| Settled/durable | Yes | notices + standing |
-| Repeatable/economical | Yes | seeded detection roll |
+`src/farmbench/engine/application-constraints.ts#checkApplicationLabel` (521+)
+is the single label authority; `#stageAllowed` (381+) and `#bufferMet` (335+)
+are its crop-stage and setback legs, and `#reiUntilTickFromHours` (1390-1404)
+converts hours to ticks with four 6-hour ticks per day.
 
-## Per-stage trace
+`src/farmbench/tools/work-order-label-checks.ts` splits the outcomes:
 
-- **Label gate (owned):** `checkApplicationLabel`
-  (`application-constraints.ts:521`) is the single authority; rate
-  (`LABEL_RATE_EXCEEDED`), duplicate product (`DUPLICATE_SPRAY`, 7-day
-  window), stage (`stageAllowed`), buffer (`bufferMet`), REI
-  (`reiUntilTickFromHours`) and wind (`DRIFT_MIN_WIND_MPH`) feed it.
-  `applySprayLabelChecks` is called by `createSprayWorkOrder`.
-- **Drift/complaints:** `applySprayDriftComplaints`
-  (`crop-interventions.ts:342`) computes seeded exposure geometry per
-  neighbour and files complaints with a `crop_damage`/drift kind; it is
-  called from `applySprayWorkOrderCore` (`crop-operations.ts:1190`).
-- **REI:** `reiEntryOutcome` (`crop-interventions.ts:455`);
-  `REI_OVERRIDE_MODES` admits only `blocked`/`supervisor_override`.
-- **Rinsate:** `disposeRinsate` (`sprayer-hygiene.ts:699`) charges
-  `RINSATE_DISPOSAL_COST_CENTS` for both legal and illegal paths; illegal
-  adds a seeded detection roll and `ILLEGAL_RINSATE_FINE_CENTS` on detection,
-  and leaves the residue in place. Legal clears the residue.
-- **Contractor spray:** `hire-contractor.ts:981-1043` only requires a
-  `productId` and a positive rate, then calls `applySprayWorkOrder` directly.
-  It never calls `checkApplicationLabel`, the changeover gate, the
-  threshold block, or the duplicate-spray check.
-- **Source symbol:** `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`,
-  `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`,
-  `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate`.
-- **Evidence class:** source-verified.
+- `#BLOCKING_LABEL_REASONS` (276-289) is the legal-mirror set that refuses:
+  `PHI`, `REI`, `PLANT_BACK`, `BUFFER`, `CROP_UNLABELED`.
+- `#STRICT_BLOCKING_LABEL_REASONS` (291-303) adds stage cut-offs, pollinator
+  hazards, rate/annual caps, restricted-use certification, wind, drift,
+  rainfast and inversion - only under a strict policy.
+- Everything else books with a violation plus a priced per-zone warning
+  (`isBlockingLabelReason`, 305-312; `applySprayLabelChecks`, 91+;
+  `checkZoneSprayBlocks`, 363+; `checkStandardSprayBlocks`, 514+).
+
+At activation, REI is a hard gate:
+`src/farmbench/tools/registry-work-order-activation.ts:749` calls
+`reiEntryBlocked(targetField.rei.untilTick, state.clock.ticks)`
+(`application-constraints.ts:1377-1386`). Spray activation also requires
+stocked applicator PPE (`registry-work-order-activation.ts:513` via
+`#sprayPPEStocked`, `labour-compliance.ts:213-220`).
+
+## Drift complaints
+
+`src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`
+(342-436) runs at spray completion:
+
+1. resolves wind geometry and the wind-widened label setback
+   (`#sprayPassGeometry`, 264-285);
+2. halves complaint odds for a same-day spray guard (`sprayGuardCoverFactor`,
+   365-371; `task-assignments.ts`);
+3. for each downwind, exposed neighbour
+   (`community.ts#neighbourIsDriftExposed`, 718-737 - beekeepers, water
+   bodies, sensitive crops and towns within their radius, farms within 1.5 km
+   when growing the sprayed crop), computes the seeded exposure factor and
+   draws a uniform roll (`crop-interventions.ts:386-407`);
+4. files `recordDriftComplaint` with a clamped magnitude
+   (`#sprayComplaintMagnitude` = 0.5 + exposure, 324-327) and a stable notice
+   id `NOTICE-SPRAY-DRIFT-<order>-<neighbour>` (410-435).
+
+`src/farmbench/engine/community.ts#recordDriftComplaint` (873+) and
+`#recordDriftComplaintAtMagnitude` (907+) clamp the magnitude into 0.5-1.5
+(`COMPLAINT_MAGNITUDE_MIN/MAX`, 174-184) and compute the standing debit with
+`#complaintStandingDelta` (192-199): `-max(1, round(12 * eventMagnitude(kind) *
+scale))`. `#recordNeighbourComplaint` (650-678) applies that debit through
+`#adjustNeighbourStanding` (570-597), mirrors it into the neighbour's
+counterparty reputation (`mirrorNeighbourReputation`), and increments the
+complaint count. Complaint kinds are the six in
+`#COMMUNITY_COMPLAINT_KINDS` (122-129), including `crop_damage`.
+
+Standing is clamped 0..100 and priced by `#communityStandingMultiplier`
+(0.95 + standing/1000, 142-144) and `#communityTermsMultiplier` (150-153), so
+drift complaints raise local input/contract terms as well as the reputation
+score. Drift exposure persists on the neighbour's standing, while the spray
+pass's own label gate is the compliance record.
+
+## REI entry consequence
+
+`#reiEntryOutcome` (`crop-interventions.ts:455-487`) models the worker entry
+decision: no consequence outside an REI; a supervisor override requires a
+logged id and yields a recorded illness/WPS event; a blocked entry made anyway
+yields the same illness plus a violation flag. It is a pure policy helper
+(no non-test caller), while the actual block is the activation gate above.
+The override modes are the closed set in
+`state/foundation-seams.ts#REI_OVERRIDE_MODES` (`blocked|supervisor_override`).
+
+## Contractor spray path
+
+Immediate contractor spraying (`hire-contractor.ts:984-1046`) calls
+`applySprayWorkOrder` directly, bypassing `checkStandardSprayBlocks`,
+`applySprayLabelChecks`, REI activation, and PPE stock checks - the same bypass
+reported as F-09-02 in the contractor audit, repeated here as S-11-03 because it
+lets a treadmill agent spray an incompatible or unsafe product without the
+gates.

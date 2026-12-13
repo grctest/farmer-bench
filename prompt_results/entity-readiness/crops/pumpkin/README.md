@@ -1,65 +1,52 @@
-# Pumpkin (`pumpkin`, "Pumpkins") — individual-entity readiness audit
+# Pumpkin (`pumpkin`) - individual-entity readiness audit
 
-- **Entity:** `pumpkin` field crop ("Pumpkins")
-- **Prompt:** `prompts/plan-prompt/crops-09-pumpkin.md`
-- **Output:** `prompt_results/entity-readiness/crops/pumpkin/`
-- **Evidence base:** direct source reads of `src/farmbench/**` plus `lat.md/**`, `README.md`, `CHANGELOG.md` at the current tree. `lat` CLI / semantic search was unavailable; no cached knowledge-graph entries were treated as truth. No runtime probe, no `bun test`, no model provider.
+- **Entity:** the `pumpkin` field crop ("Pumpkins"), catalog handling class `produce`, lot unit `lb`.
+- **Prompt:** `prompts/plan-prompt/crops-09-pumpkin.md`.
+- **Evidence base:** source-only audit of the current `/workspace/farmer-bench` tree. Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed** or **historical**; nothing is runtime-probed. Recorded probe context for a future run: seed `farmbench`, ruleset `realism_v1`, canonical opening, horizon 365 days.
+- **Units:** 1.5 lb/ac x 3,500 seeds/lb = 5,250 seeds/ac; x 0.85 stand = 4,462.5 plants/ac; 25,000 lb/ac ceiling x 4 c/lb = $1,000/ac gross at the ceiling; hand-harvest 3 crew / 8 h/ac / $120/ac (provisional).
 
-## Overall verdict: **Partially functional**
+## Overall verdict
 
-The pumpkin entity has a broad, source-wired loop: catalog identity and the produce handling profile load, the strongest pollination effect reaches harvest value, hand-pick harvest is crew-gated and priced, frost injury and the produce cool-holding clock persist and price, and settlement enforces the strict contract gate. It is not fully functional because several advertised pumpkin-specific mechanics are absent or are not what the agent is told:
+**Partially functional.**
 
-- agent-facing guidance says a no-contract pumpkin lot still sells at the 0.8x fallback, but the sale path refuses it (High);
-- `hold_produce` accepts caller-declared cool conditions with no cooler prerequisite or out-of-band warning (Medium);
-- pumpkin is absent from `WATER_STRESS_KY`, so the calibrated ET-deficit path does not apply to it (Medium);
-- `get_field_status` publishes frost risk but no harvest-moisture/drydown projection before hand labour is booked (Medium);
-- no pumpkin disease/spray window exists for leaf wetness and humidity (Medium).
+**Technical support - partially supported.** Catalog identity, produce handling, frost/chilling/rot holding, hand-harvest labour binding, produce grading, the specialty/direct outlets and the strict contract gate are wired. The main gaps: the default zoned growth path bypasses every daily quality channel (water, nutrient, pest, management, pollination), pumpkin has no calibrated water-stress Ky entry, no hive can be hired without an apiary, the 0.85 stand fraction is not priced, no RMA profile exists so insurance/prevented planting is unavailable, and the contract-status readout contradicts the strict sale gate.
 
-## Results
-
-### Technical support: **Partial (source-verified)**
-Every stage has a live path except the gaps above and two Low drifts (dead `handHarvestHandling` branch; the 10 °C prompt figure versus the published 12 °C soil gate). No runtime path was re-probed, so "Executed" and "Repeatable" gates are only source-verified, never claimed as runtime success.
-
-### Economic viability: **Not verifiable**
-No fixed-seed 365-day pumpkin run was executed. The catalog `25,000 lb/ac × 4¢/lb` reference is a stale illustration, not realised revenue. Source shows grade, pollination shortfall, frost, chilling and rot all move the realised figure, but neither one seed nor the scripted reference proves profitability.
+**Economic result - not established.** No fixed-seed 365-day run was performed. The prompt's $1,000/ac full-yield figure is a catalog illustration; against the ~$600/ac contract reference, hand harvest ($120/ac), seed ($63/ac), N at 100 lb/ac, pollination ($125/ac for 20 hives at catalog hive value) and holding losses leave little margin. The scripted reference year is unprofitable on seeds 1-3 (committed artifact); no pumpkin profitability is inferred.
 
 ## Stage matrix
 
-| # | Stage | Verdict | Key basis |
-|---|-------|---------|-----------|
-| 1 | Identity, catalog and discovery | **Fully functional** | `pumpkin` in `CROP_IDS`, catalog loads, produce profile, `pollination_dependent` cross-checked, final day 160 |
-| 2 | Site and soil | **Functional with advisory gap** | soil/pH/trafficability/compaction/stone/rotation live; apiary adjacency only advisory |
-| 3 | Nutrition | **Fully functional** | uptake shapes, fertilizer, N stress and fruit set, over-N, pH all live |
-| 4 | Weather and climate | **Partially functional** | GDD/crusting/heat/frost/hail live; no pumpkin `WATER_STRESS_KY`; no pumpkin spray window |
-| 5 | Management practices | **Functional (Low drift)** | interventions persist, hand-pick crew priced, bee hazard priced; `handHarvestHandling` branch has no caller |
-| 6 | Planting calendar | **Fully functional** | window/optimum/slopes/final-day/coverage/void factor/replant all live; soil gate is 12 °C, not the prompt's 10 °C |
-| 7 | Growth and monitoring | **Fully functional** | stand advance, stage aliases, flowering projection, pollination deficit published |
-| 8 | Harvest timing | **Partially functional** | window/frost injury/moisture estimate live; no drydown forecast in field status |
-| 9 | Harvest execution and grading | **Fully functional** | crew gate + per-acre labour cost, integer pounds, grade/bruise/frost stored, no combine requirement |
-| 10 | Sale economics by grade | **Partially functional** | grade discounts and settled price at every outlet; strict contract gate contradicts the "not a hard gate" guidance |
-| 11 | Storage | **Partially functional** | produce holding clock, chilling injury and rot→price live; holding conditions are caller-declared |
-| 12 | Unsellable output | **Fully functional** | refusal matrix, zero payable, once-only disposal cost, invariants |
-| 13 | Profit, invariants, repeatability | **Partially functional / economics not verifiable** | rotation 2 and pathogen memory durable in source; no 365-day run; no profitability claim |
+| Stage | Verdict | Key evidence |
+|---|---|---|
+| 01 Identity, catalog and discovery | Fully functional | [stage-01](stage-01-identity-catalog-discovery.md) - catalog row, `CROP_IDS`, 5,250 seeds/ac, strong pollination, contract gate, produce profile |
+| 02 Site and soil | Fully functional | [stage-02](stage-02-site-and-soil.md) - soil/pH/trafficability/rotation live; legume quality credit applies, no N credit |
+| 03 Nutrition | Partially functional | [stage-03](stage-03-nutrition.md) - 100 lb/ac, beta uptake, fruit-set coupling; baseline target is 2x the ceiling (PUM-08) |
+| 04 Weather and climate | Partially functional | [stage-04](stage-04-weather-and-climate.md) - GDD/heat/crusting/frost live; no Ky entry (PUM-03) |
+| 05 Management practices | Partially functional | [stage-05](stage-05-management-practices.md) - hand harvest bound; no hive-rental path (PUM-04) |
+| 06 Planting calendar | Partially functional | [stage-06](stage-06-planting-calendar.md) - window, replant trigger, day 160 live; no RMA profile (PUM-06); 12 C gate (PUM-10) |
+| 07 Growth and monitoring | Partially functional | [stage-07](stage-07-growth-and-monitoring.md) - whole-field quality live; zoned stands skip quality (PUM-01) |
+| 08 Harvest timing | Fully functional | [stage-08](stage-08-harvest-timing.md) - produce moisture, frost, holding state and 7-day read |
+| 09 Harvest execution and grading | Partially functional | [stage-09](stage-09-harvest-execution-and-grading.md) - hand harvest and produce grade; zoned harvest drops pollination (PUM-02) |
+| 10 Sale economics | Partially functional | [stage-10](stage-10-sale-economics.md) - settled quote authority; contract readout vs strict gate (PUM-07) |
+| 11 Storage | Fully functional | [stage-11](stage-11-storage.md) - 7-14 day holding, chilling below 10 C, rot reaches value/grade |
+| 12 Unsellable and failed output | Fully functional | [stage-12](stage-12-unsellable-and-failed-output.md) - strict contract gate, sample/chilled/rotted grades, zero-pay refusals |
+| 13 Profit, invariants and repeatability | Partially functional | [stage-13](stage-13-profit-invariants-repeatability.md) - rotation durable; economics not established |
 
-## Top findings
+## Findings summary
 
-1. **PK-01 (High)** Contract guidance says a no-buyer pumpkin lot sells at 0.8x "not a hard gate", but `CONTRACT_SALE_STRICT_CROPS` contains `pumpkin`, so `settledLotPriceCents` refuses the sale. `timing-curves.ts:1069-1073`, `market-sale-paths.ts:572-577`, `observability.ts:810-813`, `observability.ts:1935`.
-2. **PK-02 (Medium)** `hold_produce` records arbitrary caller temperature/RH with no cooler prerequisite and no out-of-band warning. `tools/registry/storage.ts:2507-2600`.
-3. **PK-03 (Medium)** `pumpkin` is missing from `WATER_STRESS_KY`; the Ky ET-deficit path falls back to the legacy generic water factor. `yield.ts:195-215`, `yield.ts:225-245`, `agronomy.ts:1944-1956`.
-4. **PK-04 (Medium)** `get_field_status` publishes frost risk but not projected harvest moisture/drydown. `observability.ts:840-870`, `observe-views.ts:816-855`.
-5. **PK-05 (Medium)** No `CROP_SPRAY_WINDOWS` entry for pumpkin, so humidity/leaf wetness never reaches a pumpkin spray gate. `pests.ts:1250-1282`.
+| ID | Severity | Title |
+|---|---|---|
+| PUM-01 | High | Zoned stand growth bypasses every daily quality channel on the default opening |
+| PUM-02 | Medium | Zoned harvest settlement omits the pollination value factor and bee hazard |
+| PUM-03 | Medium | No `WATER_STRESS_KY` entry for pumpkin: the calibrated ET-deficit path is absent |
+| PUM-04 | Medium | No hive-rental path for a grower without an apiary; owned hives are not field-scoped |
+| PUM-05 | Medium | Published 0.85 final-stand fraction is not applied to pumpkin yield |
+| PUM-06 | Medium | No RMA crop profile, so pumpkin crop insurance and prevented planting are unavailable |
+| PUM-07 | Medium | `contractSettlementMode` reports `spot_fallback` for a strict-gated crop whose sale is refused without a buyer |
+| PUM-08 | Medium | Nutrient uptake baseline targets 50,000 lb/ac, twice the 25,000 lb/ac ceiling |
+| PUM-09 | Low | No pest/disease profile for pumpkin |
+| PUM-10 | Low | Planting soil-temperature gate is 12 C, not the documented 10 C GDD base |
+| PUM-11 | Low | `get_field_status` has no generic next-enabling-tool for the crop |
+| PUM-12 | Low | No pumpkin varieties exist in the engine or catalog |
+| PUM-13 | Low | Market quote unit for pumpkin is `bu` while its price and lots are pounds |
 
-## Files written
-
-- `README.md`
-- `stage-01-identity-catalog-discovery.md` … `stage-13-profit-invariants-repeatability.md`
-- `findings-and-fixes.md`
-- `verification.md`
-
-## Enhancement pass
-
-- **Original verdict -> enhanced verdict:** Partially functional -> **Partially functional** (no change).
-- **Counts:** 7 confirmed / 1 corrected / 0 invalidated / 1 new.
-- `PK-04` was corrected: `get_field_status` now publishes `predictedHarvestMoisture`, but for produce it is the catalog fruit-water band, not a weather-driven drydown (`observability.ts:1151-1160`, `w3-read-tools.ts:147-164`).
-- New `NEW-01` (High): zoned pumpkin harvest bypasses the produce quality overlay, frost ceiling and holding-clock stamp.
-- All other original findings `PK-01`..`PK-08` reproduce against the current tree. No runtime probe was authorized.
+Severity counts: 0 Critical, 1 High, 7 Medium, 5 Low. Full fixes and regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md); method and unverified claims are in [verification.md](verification.md).

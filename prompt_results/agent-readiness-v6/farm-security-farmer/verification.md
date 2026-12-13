@@ -1,63 +1,10 @@
-# Verification - farm-security farmer
+# Verification - method and limits
 
-## What verified
-
-- `SECURITY_CONTROLS`, `installSecurityControl`, `runSecurityPatrol`,
-  `raiseSecurityAlarm`, `investigateSecurityAlarm`, `securityAlerts`,
-  `theftDeterrenceFactor`, `theftExposureFactor`, `securityStatusView`
-  (`src/farmbench/engine/farm-security.ts`).
-- Tool entries, phases and aliases (`src/farmbench/tools/registry/farm-security.ts`).
-- `theftNight` (`src/farmbench/engine/finance/transfers-night.ts:161-221`)
-  and its caller (`src/farmbench/engine/finance-system.ts:185`).
-- `powerAvailable` (`src/farmbench/engine/power-system.ts:215`),
-  `installedSecurityCameras` (`src/farmbench/engine/automation-assets.ts:296`).
-- `assertSecurityState`
-  (`src/farmbench/engine/state/invariants-extra.ts:1604`).
-
-## What did not verify
-
-- No runtime dispatcher probe; no `bun test`, check chain or model provider.
-- Economic viability over 365 days.
-
-## rg queries used
-
-- `function theftNight|theftDeterrenceFactor|export function powerAvailable|export function installedSecurityCameras|export function assertSecurityState`
-- `securityNight|theftNight|security\.controls|conditionPct.*security|repair.*security|maintain.*security`
-
-## Evidence summary
-
-| Claim | Class |
-| --- | --- |
-| Theft loss is deterrence-scaled and cash-capped | source-verified |
-| Uncovered theft posts an obligation | source-verified |
-| Patrol credit is never applied in theft | source-verified |
-| Controls expire at 365 days with no renewal | source-verified |
-| Alarm cap frees investigated records | source-verified |
-| Persona profitability | not verifiable |
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime "not re-probed".
-
-## Enhancement pass
-
-- Re-verified in current source: S1 `theftNight` calls
-  `theftDeterrenceFactor(next)` with no site (`transfers-night.ts:179`) while
-  the patrol term requires a site (`farm-security.ts:498-500`); S2
-  `persistenceDays: 365` (`:22-51`) with a permanent duplicate guard and cap
-  (`:210-216`); S3 status/theft disagreement (`:527-548`) and
-  `openAlarms = securityAlerts(state).length` (`:542`, perimeter alert at
-  `:585-595`); S4 `powerAvailable` has no site parameter
-  (`power-system.ts:215-224`); S5 the only control `conditionPct` writer is
-  install (`farm-security.ts:227`).
-- Carried items: F4 alarm cap pruning confirmed (`farm-security.ts:323-344`);
-  F3 uncovered theft obligation confirmed (`transfers-night.ts:209-218`).
-- Could not re-verify: protected-vs-unprotected season economics and any
-  runtime theft draw - runtime not re-probed.
-- Queries/reads used: `farm-security.ts` (whole file), `transfers-night.ts`
-  (theft section), `power-system.ts:190-250`, `automation-assets.ts:270-330`,
-  `invariants-extra.ts:1590-1660`, `registry/farm-security.ts` (whole file),
-  plus grep for `conditionPct` across `src/farmbench`.
-- Evidence-class summary: source-verified - S1-S5 and both carried items;
-  runtime-probed - 0; committed-artifact - 0; historical - none newly used.
+- Read every non-test Markdown file directly under `lat.md/` (58 files) plus root `README.md` and `CHANGELOG.md`; did not read `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/`.
+- Traced the five security tools from `farmSecurityToolEntries` through generated schemas, `installSecurityControl`, `runSecurityPatrol`, `raiseSecurityAlarm`, `investigateSecurityAlarm`, `securityStatusView`, `securityAlerts`, `theftDeterrenceFactor`, `theftExposureFactor`.
+- Followed the settlement path `src/farmbench/engine/finance/transfers-night.ts#theftNight` from `createFinanceSystem`, the event trigger in `events.ts#createEventSystem`, `CANONICAL_SYSTEM_ORDER`, `powerAvailable`, `installedSecurityCameras`, `postLedgerEntry`, `postUncoveredObligation`, `outstandingObligationsCents` and `assertSecurityState`.
+- Re-derived the economic bound by source arithmetic: theft severity `low` = 2,500 cents, once a year, times deterrence (floor 0.05) vs control costs 45,000-260,000 and patrol 1,200/week.
+- No `bun test`, no full check chain, no `lat check`, no app run, no dispatcher probe, no live provider. Runtime behaviour is **not re-probed**.
+- No fixed seed was set because no run was executed; ruleset `realism_v1`, canonical `standard` opening and 365-day horizon are recorded for any future probe.
+- No EIO or mount error was encountered.
+- Evidence classes: source-verified only; prior audit ids are historical leads re-checked in source.

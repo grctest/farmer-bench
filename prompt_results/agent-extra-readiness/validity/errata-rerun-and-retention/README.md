@@ -1,45 +1,29 @@
-# Errata-rerun-and-retention audit
+# Errata rerun and retention farmer - audit index
 
-Narrow systems lens: does a rule change force a rerun, and do replacement-only
-retention bounds hold, on the real publication path?
-
-- Entity: FarmBench errata / retention / drift helpers.
-- Prompt: `prompts/extra-prompts/validity/16-errata-rerun-and-retention-farmer.md`
-- Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
-  Runtime **not re-probed**.
+Lens: a rule change forces a rerun and replacement-only retention bounds published evidence.
 
 ## Overall verdict
 
-**Partially functional.** Rule-change rerun forcing is live in the release
-path: `scripts/release.ts#evaluateRuleChangeRerun` calls
-`requiresRerunForRuleChange` and blocks release as `rule-change-rerun`
-(`scripts/release.ts:78-115,218-288`). Replacement-only retention and adapter
-drift are correct helpers with **no production caller**: `retention.ts` is
-reached only from tests, and `detectAdapterDrift` only through an optional
-`adapter` argument that `gates.evaluateDisclosure` never supplies.
+**Conditional pass.** The rule-change rerun gate is live in the release workflow (`requiresRerunForRuleChange` is called by `evaluateRuleChangeRerun`, which blocks in `runReleaseWorkflow`), and replacement-only policy is enforced at season-report write time through `assertReplacementChain` -> `assertReplacementOnlyForHarnessError`. The gaps are that stale-evidence refusal exists only in the release wrapper (not in `publish` or the report), the errata register's `requiresRerun` reaches only advisory evidence, adapter-drift detection is reachable only through the never-collected V12, and the retention chain passes "same seed" as season equality.
 
-Technical result: rerun policy is enforced; retention and drift are advisory
-helpers.
+## Technical result
 
-Economic result: not applicable.
+- 0 High, 2 Medium, 2 Low, 1 Info findings (see `findings-and-fixes.md`).
+- Runtime: **not re-probed**. Source-only audit; no season, release or replacement was executed.
 
-## Stage documents
+## Economic result
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) | Fully functional |
-| 2 Drift detection | [stage-02-drift-detection.md](stage-02-drift-detection.md) | Partially functional |
-| 3 Rule-change rerun | [stage-03-rule-change-rerun.md](stage-03-rule-change-rerun.md) | Fully functional |
-| 4 Retention probe | [stage-04-retention-probe.md](stage-04-retention-probe.md) | Not functional |
-| 5 Harness replacement | [stage-05-harness-replacement.md](stage-05-harness-replacement.md) | Partially functional |
-| 6 Report wiring | [stage-06-report-wiring.md](stage-06-report-wiring.md) | Not functional |
-| 7 Publication wiring | [stage-07-publication-wiring.md](stage-07-publication-wiring.md) | Partially functional |
-| 8 Evidence and settlement | [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md) | Partially functional |
+Not applicable: the lens is evidence retention and rerun policy, not farm economics. A 365-day season is the source of the evidence being retained; no economic rule changes.
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
+## Documents
 
-## Enhancement pass
+- `stage-1-orientation.md` ... `stage-8-evidence-settlement.md`.
+- `findings-and-fixes.md`.
 
-Original verdict -> enhanced verdict: Partially functional -> Partially functional.
-Re-verified against current source: 4 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Medium), 0 superseded. Stage 4's same-seed row was corrected: the retention chain compares season ids, not seeds. No dispatcher probe was authorized; runtime not re-probed.
+## Design docs cited
+
+`lat.md/validity.md#Publication gates`; `lat.md/season-workflows.md#Reports`; `lat.md/validity-evidence.md#Baselines`; root `README.md`.
+
+## Source anchors
+
+`src/farmbench/validity/errata.ts`, `src/farmbench/validity/retention.ts`, `src/farmbench/validity/bundles.ts`, `src/farmbench/season/manager.ts`, `src/farmbench/season/reports.ts`, `src/farmbench/public/ops-season.ts`, `scripts/release.ts`.

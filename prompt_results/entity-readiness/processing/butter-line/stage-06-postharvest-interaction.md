@@ -1,28 +1,27 @@
 # Stage 6 - Postharvest interaction
 
-Raw-lot value reaches the butter batch; raw grade does not. The 7-day postharvest window is a capacity-ledger retention bound, not a batch gate.
+**Prompt claim.** Verify the raw lot's quality and any postharvest line (`wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7`) feed the batch rather than a caller label.
+
+**Stage verdict: Partial - value feeds the batch, quality does not; the postharvest chain does not apply to milk.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Value reaches batch | output value = consumed lot value + cost | `value-added-processing.ts:761-773` | source-verified |
-| Grade reaches batch | **not propagated**; grade = `artisan` profile | `value-added-processing.ts:844-850` | source-verified |
-| Postharvest family | wash_pack, hydro_cooler, forced_air_cooler, grader_sizer, flower_grading | `postharvest.ts:45-101` | source-verified |
-| Butter input | `milk` from the dairy enterprise, not a postharvest line | `value-added-processing.ts:78-79`, `:250` | source-verified |
-| Window role | prunes `processedKg` day keys only | `postharvest.ts:167`, `:294-321` | source-verified |
-| NAV once | structure + inventory | `scoring.ts:565-590` | source-verified |
+| Postharvest line ids published | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES` (`:45-102`) | source-verified | PASS (exists) |
+| Processing window 7 days | `#POSTHARVEST_PROCESSING_WINDOW_DAYS` (`:167`) used by `pruneProcessedDays` (`:294-330`) | source-verified | PASS |
+| Graded lots have a dated life | `#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` (`:185`), stamped `:590-593` | source-verified | PASS - a separate 7-day shelf life |
+| Postharvest can pre-process milk | lines accept harvested crop lots via `lotQuantityKg` (`:448-452`) | source-verified | NOT APPLICABLE - milk is a livestock product, not a crop lot |
+| Raw lot quality feeds the batch | `processValueAddedBatch` never reads milk grade/fat/protein/SCC (`value-added-processing.ts:735-782`, `:890-910`) | source-verified | FAIL - BL-04 |
+| Raw lot value feeds the batch | `consumedValueCents` (`:868-877`) | source-verified | PASS |
+| Caller label cannot feed the batch | `ignoredArgs` echo (`tools/registry/value-added-processing.ts:149-154`) | source-verified | PASS |
+| Graded lots cannot be re-run at the bench | `postharvest.ts:452-470` | source-verified | PASS |
 
 ## Trace
 
-- Graded lots keep their crop `productId` and book the packhouse premium into `valueCents`, which would flow into a produce-based batch; butter uses milk, so the postharvest family does not feed it directly.
-- Lineage rows link source → output (`observe.ts:2622-2648`).
+The butter batch draws a raw milk lot minted by `manage_livestock collect` with `unit: 'kg'` (`registry-livestock.ts:1596-1606`, `:1921-1932`), carrying persisted milk quality (`:2028-2065`). `processValueAddedBatch` discards that quality: the finished lot is always `artisan` (`value-added-processing.ts:949-954`) and the register is flat 9,500c/kg. The postharvest produce/ornamental chain cannot reach a milk lot, so its 7-day window and premium have no bearing on butter.
 
 ## Findings
 
-- F-BUTTER-03 (Medium): raw grade not propagated to the finished lot.
-- F-BUTTER-05 (Low): prompt premise about `POSTHARVEST_LINES`/window is stale.
-
-## Stage verdict
-
-Partially functional.
+- BL-04 (Medium): milk quality is not propagated to the finished lot or price.
+- BL-09 (Low): `sourceHerdId` absent on collect lots; `lotSourceHerdIds` unused by processing.

@@ -1,26 +1,34 @@
-# Gate 2 — Immediate and stateful
-
-**Verdict: Fully functional (source-verified).**
+# Gate 02 — Immediate and stateful
 
 The skip changes a persisted age, counter, severity, reserve, grade or liability field.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | omitted `husbandry_task` / `collect_products` / `schedule_maintenance` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | n/a (omission) |
-| Engine mutation | `care.ts#careStatus` reads aging stamps; `livestock-tick-helpers.ts#settleMortality` writes mortality debt; `dairy-operations.ts#missedMilkingFactor` cuts yield |
-| Scheduler / Night caller | `tick.ts#runTick` |
-| Persisted state | `HerdCareState.lastFed*`, `HerdState.missedMilkings`, `MachineState` service hours |
-| Observation / alert | `reserveAlerts`, `herdDecisionProjection` |
-| Recovery action | the chore/service |
-| Buyer / disposal gate | `livestockSaleGate`, `milkOutletBlock` |
-| Ledger / NAV settlement | `postLedgerEntry`, `computeNav` |
-| Exact source symbol | `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` |
-| Evidence class | source-verified |
 
-## Notes
-`settleMortality` accumulates a fractional debt and converts it to integer head loss under a
-`(-0.999, 0.999)` clamp (`livestock-tick-helpers.ts:446-463`), so a skipped day is not lost to rounding.
-`missedMilkingFactor` reduces yield 15% per missed session (`dairy-operations.ts:167-172`).
+- **Public tool/action and schema**: the omitted action (see gate 01).
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: n/a for an omission; the Night system is the writer.
+- **Engine mutation**: see table.
+- **Scheduler/Night caller**: `scheduler`, `livestock`, `machinery`, `labor`, `agronomy`.
+- **Persisted state**: see table.
+- **Observation/alert**: notices derived from the persisted field.
+- **Recovery action**: the omitted action.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]] where a fine/repair posts.
+- **Exact source symbol**: see table.
+- **Evidence class**: source-verified.
+
+## Assessment
+
+| Omission | First persisted effect | Writer |
+|---|---|---|
+| Feed/water/bedding/vet | Care ages drive `healthPenaltyPerDay`; `healthPct` falls | [[src/farmbench/engine/care.ts#careStatus]] consumed at `livestock-tick.ts:576-584` |
+| Empty reserve | `hungerTierForShare`/`thirstTierForShare`, head loss | [[src/farmbench/engine/livestock-reserves.ts#hungerTierForShare]], [[src/farmbench/engine/livestock-tick-helpers.ts#settleMortality]] |
+| Milking | `missedMilkings` increments (cap 3), SCC/mastitis | `livestock-tick.ts:1015-1040` |
+| Order pause | `status` paused, `pausedDay` stamp | [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState]] |
+| Service | `engineHours`/wear, `machineServiceOverdue` | [[src/farmbench/engine/machinery.ts#applyMachineWear]] |
+| Waste pickup | `COLLECTION_MISSED` notice only | `waste-system.ts:485-520` |
+| Owner overload | fatigue/sleepDebt/consecutiveWorkDays | [[src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing]] |
+
+All but the waste pickup change a persisted numeric/state field that settlement or observation reads. The waste pickup miss changes only `notices` (F5): a notice is persisted state, but it is not a consequence under this prompt's definition (no age/debt/liability mutation).
+
+**Result: PARTIAL — F5 (notice-only waste clock).**

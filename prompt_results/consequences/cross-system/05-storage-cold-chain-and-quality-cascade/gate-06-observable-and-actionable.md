@@ -1,20 +1,25 @@
 # Gate 06 — Observable and actionable
 
-Storage and cold-chain alerts disclose cause, ids, deadline and an enabling tool before refusal.
+Storage/cold-chain alerts disclose severity, lot ids, deadline and enabling tool before refusal.
 
-- Grain status tool: `preSaleStorageRiskView`/`grainStorageRiskReadout` are exposed through
-  `observability.ts:340` (`aerationEquilibriumMoisturePct` at `:258`). They publish moisture,
-  wet hours/limit, mycotoxin index, silo heating risk, next-day spoilage, status and
-  `sampleGradeSuspected` (`drying.ts:1309-1419`).
-- Silo heating notice: `NOTICE-SILO-HEATING-...` with `realizedLossCents` and
-  `enablingTool: 'manage_storage'` (`market-system.ts:586-595`).
-- Observation slices surface the same readout (`observe-views-slices.ts:117,169`).
-- Tank-dump / fish / flower observability readouts exist in `observe-alerts.ts`
-  (`:1710`, `:1780`, `:2287`).
+## Trace tuple
 
-**Gap (see F-01):** the readout's `mycotoxinRiskIndex` is computed without the catalog
-profile or DON context and at a default temperature, while the sale gate
-(`effectiveGradeForLot`) applies both. The alert can therefore under-report the risk the
-buyer will apply.
+- **Public tool/action and schema**: read tools named by `enablingTool` (`get_storage_status`, `get_dairy_status`, `get_food_safety_status`, `manage_storage`).
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]]; validated by [[src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict]].
+- **Handler**: observation readers.
+- **Engine mutation**: none.
+- **Scheduler/Night caller**: `observation`.
+- **Persisted state read**: lots, tank, holds.
+- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#postharvestAlerts]], [[src/farmbench/engine/observe-alerts.ts#noticeEnablingTool]], [[src/farmbench/engine/observe.ts#buildObservation]].
+- **Recovery action**: enabling tool.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: n/a.
+- **Exact source symbols**: `postharvestAlerts` (`observe-alerts.ts:2209`), `noticeEnablingTool` (`:3958`).
+- **Evidence class**: source-verified.
 
-Verdict: **partial** (source-verified readouts; index parity gap).
+## Assessment
+
+Storage and postharvest alerts carry lot ids, severity and a validated enabling tool, and the pre-sale storage risk view is exposed through `get_storage_status`. Three readout divergences mean the advisory can understate what the buyer gate will do (F1 co-storage, F2 next-day spoilage, F3 dockage formula), but each still points at a real tool. The honey/flower/fish holds map to apiary/status tools.
+
+**Result: PASS with F1–F3 caveats.**
+

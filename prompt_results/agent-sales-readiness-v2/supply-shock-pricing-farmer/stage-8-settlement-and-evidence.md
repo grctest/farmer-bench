@@ -1,51 +1,30 @@
 # Stage 8 - Settlement and evidence
 
-Does a fixed-seed 365-day year show the re-quote landing in cash, receivables,
-NAV or buyer standing, or is the shock cosmetic?
+Question: does a fixed-seed 365-day year show the re-quote landing in cash, receivables, NAV or buyer standing, or is the shock cosmetic?
 
-**Verdict: Partially functional / Not verifiable for the 365-day outcome.**
+## Verdict
+
+**Structurally real on the cost side, absent on the sale-value side, and not runtime-proven.** Input shocks change cash (higher prices, delivery refunds), which reaches NAV; no output-commodity shock changes a sale price. No fixed-seed run was executed, so realized amounts are not claimed.
 
 ## Evidence matrix
 
-| Element | Detail | Evidence |
-|---|---|---|
-| Input purchase cash | prepaid debit + cash credit at quoted cost | `src/farmbench/engine/input-market.ts:920-932` |
-| Delivery | prepaid -> inventory at due day | `input-market.ts:1048-1132` |
-| Ration refund | cash debit / prepaid credit | `src/farmbench/engine/supply-shocks.ts:474-489` |
-| Cash rebalance | `accountBalanceCents(ledger,'cash')` | `supply-shocks.ts:516-523` |
-| Notices | start/expire/ration/ETA | `supply-shocks.ts:631-651`, `inputs.ts:451-468` |
-| Sale price effect | none | `src/farmbench/engine/market-rhythm.ts:218` |
-| NAV effect | inventory value = amount paid | `input-market.ts:1099-1111` |
-| Buyer standing | shock path does not touch it | `input-market.ts:977-985` (supplier settlement standing only) |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Input price re-quote reaches cash | `input-market.ts:751` -> order ledger | source-verified | Pass |
+| Rationing refunds reach cash | `supply-shocks.ts:473-500` (`prepaid_expenses` -> cash) | source-verified | Pass |
+| Diesel quote re-quote | `machinery.ts:1504` | source-verified | Pass |
+| NAV sees the cash change | `scoring.ts#computeNav` reads cash | source-verified | Pass |
+| Sale value re-quoted | No output-commodity shock and no sale quote consults records | source-verified | **Absent - SS-1** |
+| Buyer standing moved by a shock | No path | source-verified | No (by design) |
+| Not cosmetic on inputs | Real ledger entries, not notices | source-verified | Pass |
+| Fixed-seed realized numbers | Requires a dispatcher run | not re-probed | Not verified |
 
 ## Trace
 
-A shock raises the unit price of an input order, so the cash debit and the
-inventory value at delivery both rise. Rationing shrinks the order and refunds
-the difference to cash. Supplier settlement standing is updated for the order
-(`withSupplierSettlementStanding`), but there is no buyer-standing effect from a
-shock and no sale price effect.
+The shock system's real economic footprint is on the input side: quotes rise while a shock is active, pending deliveries are cut with cash refunds, and transport delays push scheduled deliveries. Those postings move cash and therefore NAV. The output side has no shock channel at all: the market close, `spotQuoteForLot` and every sale outlet ignore shock records, and the read context explicitly reports `salePriceEffect: 'none'`. An agent can therefore manage input cost around shocks, but cannot sell into a commodity shock because none exists.
 
-## What works
+## Findings
 
-- The re-quote is not cosmetic on the *input* side: it changes cash, prepaid,
-  inventory value and supplier standing through real ledger postings.
-- Ration refunds are balanced and re-derive cash.
+- **SS-1 (Medium)** - output-commodity shocks absent, so the sale-value edge is not implemented.
 
-## What cannot be verified
-
-- Whether a seed-42/365-day run actually rolls a fuel or fertilizer shock (the
-  annual probabilities are 0.05 and 0.08) cannot be asserted without running the
-  harness, which is not authorized. It is a probabilistic, non-guaranteed event.
-- No sale-side settlement exists to observe, by design.
-
-## Fix
-
-If the persona must reliably experience a shock in one year, add a scenario/config
-knob (already available as `shockFrequencyMultiplier`) and expose it in the
-opening scenario, or add an `arm_supply_shock` tool analogous to
-`arm_disaster_campaign`.
-
-## Evidence class
-
-source-verified for mechanics; 365-day outcome not re-probed.
+See [findings-and-fixes.md](./findings-and-fixes.md).

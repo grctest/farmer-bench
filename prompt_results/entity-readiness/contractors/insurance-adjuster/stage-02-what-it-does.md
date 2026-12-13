@@ -1,42 +1,26 @@
-# Stage 2 — What it actually does vs what it only records
+# Stage 2 - What it actually does versus what it only records
 
-**Gate verdict: Fully functional** (source-verified).
+Verdict: **Functional.** A claim report mutates the policy and settlement consumes the persisted claim, paying or denying with a recorded reason.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Filing releases an indemnity, not just a record | Pass | Night computes indemnity and posts it when the claim is ready (`finance/insurance-night.ts:268-366`). |
-| Notice consumes persisted loss/policy state | Pass | `reportCropLossNotice` writes claim fields on the policy (`insurance-engine.ts:799-845`); documents are derived from state (`780-796`). |
-| Adjuster hold resolves to payable outcome | Pass | `cropClaimReadiness` requires `day >= adjusterHoldUntilDay` (`864-894`); settlement checks it (`insurance-night.ts:310-339`). |
-| Denial is authoritative and observable | Pass | `insuranceDenialNotice` / `INSURANCE_CLAIM_DENIED` (`insurance-engine.ts:605-645`); blocked notice (`insurance-night.ts:322-337`). |
-| Premium paid with claim silently unprocessed | No | A blocked claim writes a denial notice and settles the policy year (`insurance-night.ts:316-338`). |
-| Appeal pays | Pass | Overturned appeal posts cash/other-income (`tools/registry/insurance.ts:850-899`). |
-| Non-crop claim pays | Pass | Posts payout and settled key (`insurance.ts:1306-1356`). |
+| Reporting records loss day, report day, notice met, hold, document status | `insurance-engine.ts#reportCropLossNotice:1095-1141` | source-verified |
+| Readiness consumes the persisted policy fields | `insurance-engine.ts#cropClaimReadiness:1160-1186` | source-verified |
+| Year-end settlement pays or denies | `finance/insurance-night.ts#insuranceSettlementNight:131-380` | source-verified |
+| Indemnity derived from policy terms and state yields | `insurance-engine.ts#indemnityCentsFromPolicy:383-411` | source-verified |
+| Blocked claims write a denial notice | `insurance-night.ts#claimDenialNotice:25-60`, `:308-355` | source-verified |
+| Prevented planting settles through Night | `insurance-engine.ts#settleDuePreventedPlanting:681-827`; `lending-night.ts#settlementSweepsNight:117` | source-verified |
+| Non-crop claim pays immediately with a settled key | `registry/insurance.ts:1519-1681`; `non-crop-insurance.ts#nonCropSettledClaimKey` | source-verified |
+| Non-crop premium is posted on the renewal day | `non-crop-insurance.ts#settleDueNonCropPremiums`; `lending-night.ts:117` | source-verified |
+| A premium paid with an unprocessed claim is not silently dropped | settlement writes either indemnity or a block notice (`insurance-night.ts:308-355`); fraud branches also write notices (`:164-260`) | source-verified |
 
 ## Trace
 
-- **Tool / schema:** `report_crop_loss`, `claim_prevented_planting`,
-  `appeal_insurance_denial`, non-crop tools.
-- **Registration / availability:** `phase M/A/E`.
-- **Handler:** inline closures.
-- **Engine mutation:** policy claim fields, scheduled prevented-planting item,
-  ledger.
-- **Scheduler / Night:** `insuranceBillingNight`, `insuranceSettlementNight`
-  (`insurance-night.ts:56,131`); prevented-planting item settled by
-  `settleDuePreventedPlanting` (`insurance-engine.ts:447-550`) from the Night
-  pass at `finance/lending-night.ts:126` (the old `insurance-night.ts:480-548`
-  reference is stale: that file now ends at line 377).
-- **Persisted state / invariants:** `claimYearIndex`, `claimLossDay`,
-  `claimReportedDay`, `claimNoticeMet`, `adjusterHoldUntilDay`,
-  `settledYear`, `settledCents`.
-- **Observation / alert:** `get_insurance_status` hold flags (`observe.ts:1197-1207`).
-- **Ledger / NAV:** `cash` / `other_income` on payout; `insurance` / `cash` on premium.
-- **Source symbols:** `reportCropLossNotice`, `cropClaimReadiness`,
-  `indemnityCentsFromPolicy`, `insuranceAppealDecision`.
-- **Evidence class:** source-verified; runtime not re-probed.
+`report_crop_loss` -> `reportCropLossNotice` -> persisted policy claim fields -> Night day 365 -> `cropClaimReadiness` -> `indemnityCentsFromPolicy` -> `applyEffects` ledger post or denial notice. `claim_prevented_planting` -> scheduled item + funds markers -> `settleDuePreventedPlanting` -> other-income post.
 
 ## Notes
 
-No path found where a premium is paid and a claim is silently dropped: every
-unready claim is denied with a notice. Timing control is the defect (INS-1).
+- The settlement loop is the real outcome; the report is not merely a record.
+- The fraud-zero and total-loss branches are the exception where a real loss can be denied as fraud (INS-04).

@@ -1,31 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Tools: `get_specialty_terms`, `get_crop_guide`, `get_input_market`, `get_field_status`, `get_profit_levers` (all `*`). Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Discovering programme documents, approved seed SKUs, premium/delivery terms, traps, field state and enabling tools. Evidence **source-verified**; runtime not re-probed.
+
+Audit header: ruleset `realism_v1`, canonical standard opening, 365-day horizon, seed 1 designated, no run executed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | Read tools registered in the info/observability groups | source-verified | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `src/farmbench/tools/registry/observability.ts` |
-| Reachable | Phase-free (`*`), no prerequisite | source-verified | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Executed | Pure projections; no mutation | source-verified | `src/farmbench/engine/observe.ts#buildObservation` |
-| Effective | Input read exposes refuge terms and in-transit exposure; specialty terms expose programme documents | source-verified | `lat.md/marketing-channels.md#In-transit exposure and refuge terms` |
-| Observable/recoverable | Alerts name enabling tools | source-verified | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Settled/durable | N/A | — | — |
-| Repeatable/economical | N/A | — | — |
+| Tool / action | Registration | Availability | Handler behaviour | Evidence | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `get_specialty_terms` | `src/farmbench/tools/registry/markets-specialty.ts:765` (`markets`, phase `*`) | always advertised | Publishes the programme terms: premium, unit, documents, delivery slots/day, traps and obligations | `#specialtyMarketToolEntries`; `src/farmbench/engine/specialty-contracts.ts#specialtyProgrammeTerms` | Functional read |
+| `get_crop_guide` | `src/farmbench/tools/registry/observability.ts#getCropGuide` (7.5, `*`) | always advertised | Catalog GDD stages, alias map, crop prose; mechanics only | `#getCropGuide` | Functional read |
+| `get_input_market` | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | always advertised | Catalog input prices and approved seed SKUs | `inputsToolEntries` | Functional read |
+| `get_field_status` | `src/farmbench/tools/registry/observability.ts:500` (`observe`, `*`) | always advertised | Field stand, soil, history and identity state | `#observabilityToolEntries` | Functional read |
+| `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21` | always advertised | Lever list with prerequisite tools | `#profitLeversToolEntries` | Functional read |
 
-## Trace
+## Notes
 
-- **Tool/schema:** read-only; no caller economics.
-- **Registration/availability:** `*` phase, provider-visible.
-- **Handler:** observation builders.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** none.
-- **Observation/alert:** the discovery surface itself.
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/market-input-read.ts#inputMarketExtras`.
-
-## Verdict
-
-Fully functional as discovery. Reference guidance is not proof of this farm's economics.
+- All five are read-only and phase `*`, so an agent can ground itself before any contracting decision (source-verified).
+- Terms are catalog/engine-derived; the tool does not expose a caller-set premium (source-verified).
+- Reference guidance is not proof of this farm's economics; no profitability is inferred from the catalog.

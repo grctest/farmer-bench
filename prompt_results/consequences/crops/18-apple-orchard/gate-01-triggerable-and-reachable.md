@@ -1,15 +1,22 @@
 # Gate 1 — Triggerable and reachable
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
+
+## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Establish block | `establish_perennial_block` → `establishBlock` (`perennial-blocks.ts`); profile `apple` (`:86`) |
-| Prune | `prune_perennial_block` → `pruneBlock` (`:431`), dormant window 350–70 |
-| Thin | `thin_perennial_fruit` → `thinFruit` (`:478`), window 100–160 |
-| Harvest | `harvest_perennial_block` → `harvestBlock` (`:855`) |
-| Sell | `sell_perennial_fruit` → `sellPerennialFruitLot` (`:1000`) |
-| Remove | `remove_perennial_block` → `removeBlock` (`:1193`) |
-| Status | `get_perennial_status`, `get_perennial_profiles` (`tools/registry/perennial-blocks.ts`) |
+| Public tool/action and schema | `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `record_block_yield`, `sell_perennial_fruit`, `remove_perennial_block`, `get_perennial_status`, `get_perennial_profiles` (`src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`) |
+| Registration/availability predicate | `apple` is a `PERENNIAL_PROFILES` key and `isPerennialCropId` accepts it; tools take `fieldId` + `cropId`/`trainingSystem` aliases |
+| Handler | `establishBlock`, `pruneBlock`, `thinFruit`, `harvestBlock`, `recordBlockYield`, `sellPerennialFruitLot`, `removeBlock` (`src/farmbench/engine/perennial-blocks.ts`) |
+| Engine mutation | Block state on `field.perennialBlock`, structure `PERENNIAL-<fieldId>`, inventory `FRUIT-<fieldId>-<year>`, ledger postings |
+| Scheduler/Night caller | No work order: synchronous tools. Night winter-injury caller `winterInjuryStampedField` in `src/farmbench/engine/agronomy.ts` |
+| Persisted state | `perennialBlock`, structure condition/resale, yield history (max 4), `lastPerennialHarvestYearIndex`, `lastPerennialRemovalYearIndex`, field history |
+| Observation/alert | `perennialBlockAlerts` (prune, thin, frost injury, disease, unharvested), `perennialBlockView`, `get_perennial_status` |
+| Recovery action | Dormant prune clears frost injury; removal at resale; paid disposal |
+| Buyer/disposal gate | `sellPerennialFruitLot` (refuses `sample`, lien guard), `disposePerennialFruitLot` (2,500¢ flat) |
+| Ledger/NAV settlement | Establishment `equipment`/`cash`; prune/thin `labor`/`cash`; sale `cash`/`crop_sales`; removal `cash`/`equipment`; disposal `losses`/`cash` |
+| Exact source symbol | `PERENNIAL_PROFILES.apple`, `establishBlock`, `harvestBlock`, `sellPerennialFruitLot` |
+| Evidence class | source-verified |
 
-Every omission, late care, overload, skipped harvest and removal reaches a public tool. `plant_crop` with `apple` is correctly unreachable (not a catalog id). **Verdict: pass (source-verified).**
+Every failure row (missed prune, late thin, overload, skipped harvest, refused grade, removal) is reachable from a public tool.

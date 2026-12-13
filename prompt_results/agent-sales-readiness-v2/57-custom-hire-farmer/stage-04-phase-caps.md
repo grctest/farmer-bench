@@ -1,36 +1,19 @@
-# Stage 4 - Phase caps
+# Stage 4 - Phase caps: is `cappedAncillaryIncomeCents` enforced at settlement?
 
-`cappedAncillaryIncomeCents`: are per-phase caps enforced at settlement?
+## Intended
 
-## Gate verdict
+One per-phase cap for **all** ancillary income combined, plus a season ceiling.
 
-**Fully functional for `record_ancillary_income`; partially functional for `accept_custom_job`.**
-The record path enforces a cumulative per-phase cap; the accept path applies the cap per job only.
+## Source
 
-## Evidence matrix
+- `PHASE_CAP_CENTS` (`ancillary-income.ts:21-26`): morning 6,000, afternoon 9,000, evening 4,500, night 3,000; `SEASON_ANCILLARY_CAP_CENTS = 4,000,000`.
+- `cappedAncillaryIncomeCents` is enforced in `record_ancillary_income` (`finance.ts:2894`), with `remainingCap` from `extendedSystems.ancillary.recordedThisPhaseCents` and `remainingSeasonCap` from `extendedSystems.ancillary.incomeCents`.
+- `accept_custom_job` also enforces it (`custom-job-market.ts:480-500`), but its phase/season usage comes from `customJobs.settled` - a **separate ledger** from `extendedSystems.ancillary`.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Cap table | morning 6000, afternoon 9000, evening 4500, night 3000 | `src/farmbench/engine/ancillary-income.ts:21-26` | source-verified |
-| Season ceiling | 4,000,000 cents | `ancillary-income.ts:33` | source-verified |
-| Cap helper | `cappedAncillaryIncomeCents(gross, phase)` | `ancillary-income.ts:71-79` | source-verified |
-| Accumulator | `extendedSystems.ancillary.recordedThisPhaseCents` | `src/farmbench/tools/registry/finance.ts:2571-2589`, `:2776-2785` | source-verified |
-| Remaining | `min(cap, remainingCap, remainingSeasonCap)` | `finance.ts:2584-2589` | source-verified |
-| Accept path | cap applied to one job; no phase accumulator | `src/farmbench/engine/custom-job-market.ts:411-415` | source-verified |
+## Assessment
 
-## What works
+Enforced per path, but not globally (F1, medium). The docs say the cap covers "all ancillary income combined" (`ancillary-income.ts:15-19`); two independent counters mean the same phase can pay up to 6,000 + 6,000 in the morning via the two tools, and the season ceiling can be exceeded up to twice. Fix: store phase/season usage in one shared state slice (e.g. `extendedSystems.ancillary`) written by both tools, or route `accept_custom_job` through `record_ancillary_income`'s cap accounting.
 
-- The record path is cumulative: repeated calls in the same phase/day see `alreadyRecorded` and
-  truncate (`finance.ts:2571-2589`).
-- Season cap uses the same accumulator (`finance.ts:2580-2581`).
+Also F6 (low): `PHASE_CAP_CENTS.night` is unreachable - `record_ancillary_income` is `M/A/E` and both paths map `night` to `evening` (`finance.ts:2900`, `custom-job-market.ts:395`), so the 3,000 night cap never applies.
 
-## What is broken
-
-- `accept_custom_job` sums only the season, never the phase, so multiple offers in one phase each
-  get a full phase cap (F57-05).
-- The phase accumulator is keyed by day/phase, so it resets correctly, but the two paths do not
-  share it.
-
-## Fix
-
-Route both paths through one ancillary accumulator.
+Runtime: not re-probed.

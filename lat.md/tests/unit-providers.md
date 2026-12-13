@@ -82,7 +82,13 @@ Covers [[tests/unit/providers/provider-contract.test.ts]] with 2 tests.
 
 Verifies opencode adapter contract: normalizes OpenAI-compatible text, tool calls, usage and preflight; maps tools into the request; lists models; classifies errors and fails closed without credentials.
 
-Covers [[tests/unit/providers/opencode-contract.test.ts]] with 4 tests.
+Covers [[tests/unit/providers/opencode-contract.test.ts]] with 6 tests.
+
+## provider message rendering
+
+Verifies provider message rendering: the conversation is preferred over the single prompt; OpenAI-compatible roles, tool calls and tool results render with string arguments; Ollama renders object arguments and tool names.
+
+Covers [[tests/unit/providers/messages.test.ts]] with 3 tests.
 
 ## scripted provider and preflight matrix
 
@@ -152,9 +158,9 @@ Covers [[tests/unit/providers/provider.test.ts]] with 3 tests.
 
 ## provider session day loop
 
-Verifies provider session day loop: scripted adapters replay the same recorded day identically; recorded-day fixture covers every phase with template identity; unexpected batch execution faults become harness failures.
+Verifies provider session day loop: scripted days replay identically, fixtures cover every phase, harness faults fail closed, and the day conversation accumulates turns, carries reflection, and collapses old rounds at the prompt budget.
 
-Covers [[tests/unit/providers/session-day-loop.test.ts]] with 6 tests.
+Covers [[tests/unit/providers/session-day-loop.test.ts]] with 12 tests.
 
 ## session prompt model boundary
 

@@ -1,86 +1,84 @@
-# Findings and fixes — cow farmer
+# Findings and fixes - cow farmer
 
-Ranked by severity. Counts: **Critical 0 · High 1 · Medium 1 · Low 2.**
+All findings are **source-verified** against the current tree. No dispatcher probe was run
+(runtime not re-probed); the fixed evidence setup would be seed `1`, current ruleset,
+herd detail, "standard diversified farm", 365 days.
 
----
+Severity scale: Critical (core-loop blocker / state corruption / harness crash / money
+mint), High (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), Medium (partial mechanic, hidden state, material agent friction),
+Low (localized schema/document/helper drift).
 
-## COW-B — Synthetic NMP nitrogen threshold enforcement is disabled
+## F-COW-01 - Milk sale price level ignores the calibrated Class III base (2.27x divergence)
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/manure-management.ts#SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT` (`:86`), surfaced by `#syntheticNmpThresholdEnforcementStatus` (`:453-455`).
-- **Why:** The constant is hard-coded `'disabled'` and is the only reference to synthetic-NMP threshold handling in the tree. Manure applications therefore cannot be refused for exceeding the synthetic-nitrogen threshold, which is a major nutrient-management compliance gap. Setback and winter-spread gates *are* enforced (`registry/manure.ts:481,552`; `engine/grazing.ts:679,811`; `engine/manure-storage.ts:998,1038`), so this is a specific hole, not a wholesale absence.
-- **Fix:** Implement the threshold check in the `apply_manure`/`manage_manure apply` path (reuse `manureSetbackCheck`'s pattern: a pure assessment + a tool-visible refusal code), flip the constant to `'enforced'`, and keep the disclosure helper in sync. Persist the assessed threshold on the application record for the invariant.
-- **Positive regression:** Apply manure above the synthetic-N threshold for the field's crop → refused with a specific code and no nutrient units posted.
-- **Negative regression:** An application under the threshold posts normally and the setback/winter gates still behave as before.
-- **Re-verified:** `SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT` is still `'disabled'`
-  (`manure-management.ts:86`), disclosed at `:82`, `:325` and `:453-455`
-  (source-verified). The source comment (`:85`) and
-  `lat.md/environmental-systems.md`/`lat.md/compliance-trade.md` say this is
-  intentional because no statutory N threshold is modelled. Severity stays
-  High only if the compliance model requires such a threshold; if not, it is a
-  disclosed limitation. No runtime or legal probe was authorized to settle it.
+- **Severity:** High (calibrated economics not consumed by the live sale path)
+- **Location:** `src/farmbench/engine/dairy-operations.ts:1226-1229`
+  (`MILK_CLASS_III_BASE_CENTS_PER_CWT`), `:1232-1277` (`milkSettlementMultiplier`),
+  `src/farmbench/engine/calibrated-livestock.ts:210-227` (`CALIBRATED_DAIRY`),
+  `src/farmbench/catalog/data/products/livestock.json:67-73` (milk 42c/lb),
+  `src/farmbench/tools/livestock/registry-livestock-sales.ts:640-700` (sale base),
+  `:1207-1235` (milk pricing at sale).
+- **Why it matters:** the calibrated Class III price (1,750-1,950c/cwt) is used only as
+  the denominator that turns fat/protein/SCC adjustments into multipliers. The payable
+  price is the catalog 42c/lb = 4,200c/cwt, 2.27x the calibration. Milk revenue is
+  therefore overpriced against the project's own calibration and the two authorities are
+  never reconciled. Any profitability conclusion from the catalog price is inflated.
+- **Fix:** choose one authority - price milk from `CALIBRATED_DAIRY.classIiiBaseCentsPerCwt`
+  plus component premiums (and update the catalog), or document that 42c/lb is an
+  all-milk farm-gate price and remove the Class III level from the calibration table.
+- **Regression scenarios:**
+  - Positive: a reference-component lot settles at the calibrated Class III base plus the
+    documented premiums.
+  - Negative: a caller fat/protein/SCC/grade cannot change the settlement, and the two
+    price authorities cannot disagree in a published readout.
 
----
+## F-COW-02 - The dry-off alert fires 60 days late
 
-## COW-A (Medium, scope corrected) — Dry-off alert fires 60 days after milk production has already stopped
+- **Severity:** Medium (misleading deadline)
+- **Location:** `src/farmbench/engine/observe-alerts.ts:1761-1768`
+  (`shouldDryOff(herd.lactationDay)`), `src/farmbench/engine/dairy-operations.ts:1143-1148`
+  (default `dryPeriodDays = 0`), `src/farmbench/engine/calibrated-livestock.ts:318-327`
+  (actual dry day 245), `src/farmbench/engine/livestock-breeding.ts:275-281`.
+- **Why it matters:** actual dry-off is applied at 305 - 60 = 245 days, but the alert (and
+  its "call manage_livestock to dry off" enabling tool) only fires at 305, when the cow has
+  already been dry for 60 days. An agent scheduling on the alert is two months late.
+- **Fix:** call `shouldDryOff(herd.lactationDay, CALIBRATED_DAIRY.dryPeriodDays)` (or
+  `dairyDryOffDue`), and add a separate "dry-off overdue" alert. Remove the `= 0` default.
+- **Regression scenarios:**
+  - Positive: a cow at 240 days in milk alerts a dry-off in 5 days; at 245 the herd is dry.
+  - Negative: a cow at 200 days in milk gets no dry-off alert.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/observe-alerts.ts:1728` calls `shouldDryOff(herd.lactationDay)` (default `dryPeriodDays = 0` ⇒ 305) while the production path uses `engine/calibrated-livestock.ts#dairyDryOffDue` (245 = 305 − 60) at `engine/livestock-tick-helpers.ts:511` and `engine/livestock-tick.ts:1073`.
-- **Why:** Milk yield is forced to zero at day 245, but the agent is not told to dry off until day 305. For 60 days the agent sees zero milk with no actionable alert, and `shouldDryOff(day)` also disagrees with `dairyDryOffDue(day)` at the same day.
-- **Fix:** Call `dairyDryOffDue(herd.lactationDay)` in the alert (or `shouldDryOff(herd.lactationDay, CALIBRATED_DAIRY.dryPeriodDays)` as `engine/livestock-breeding.ts:278` already does), and align the message with the actual cutoff.
-- **Positive regression:** At day 245 the dry-off alert appears and yield has just stopped.
-- **Negative regression:** At day 244 no dry-off alert appears and yield is still positive.
-- **Corrected scope:** the thresholds still disagree (`shouldDryOff` default 305 at
-  `dairy-operations.ts:1000-1005` versus `dairyDryOffDue` 245 at
-  `calibrated-livestock.ts:318-327`; alert at `observe-alerts.ts:1728`;
-  production zero at `livestock-tick-helpers.ts:511`), but the Night tick does
-  emit a `DRY_OFF` notice at day 245 (`livestock-tick.ts:1072-1088`). The defect
-  is therefore a late/duplicate actionable alert, not 60 days of silence.
-  Also, `livestock-breeding.ts:275-281` holds the lactation clock at 245 for
-  unbred dry cows, so for those the 305-day alert never fires at all
-  (source-verified).
+## F-COW-03 - Synthetic-NMP nutrient thresholds are not enforced
 
----
+- **Severity:** Medium (deliberate, disclosed compliance gap)
+- **Location:** `src/farmbench/engine/manure-management.ts:82-86`, `:457-460`;
+  `src/farmbench/tools/registry/compliance.ts:778-800`.
+- **Why it matters:** the MMP lens reports cadence and fees but no nutrient threshold is enforced; the status publishes `syntheticNThresholdEnforcement: 'disabled'`. The code's rationale (no statutory N threshold) is a deliberate decision, so this is not hidden, but it leaves over-application policed only by runoff/setback violations. The prompt's prior audit kept the enforcement half open (COW-04).
+- **Fix:** either derive and enforce thresholds from MMP records, or record the decision in the benchmark documentation and drop it from the readiness checklist.
+- **Regression scenarios:**
+  - Positive (if enforced): applying beyond the NMP threshold posts a penalty and an alert.
+  - Negative: the status readout must not claim enforcement while it is disabled.
 
-## COW-C — A second lactation curve with no caller
+## F-COW-04 - Dead dairy helpers: `lactationCurveFraction` and `dairyBootstrapPath`
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/dairy-operations.ts#lactationCurveFraction` (`:141-149`).
-- **Why:** It is `1 - exp(-5*days/305)` (monotonic toward day 305) and has no caller anywhere in `src/farmbench`; the live curve is `engine/calibrated-livestock.ts#woodLactationYieldLbPerDay`. Keeping a dead, differently-shaped curve invites a future caller to use the wrong one.
-- **Fix:** Delete it, or rename to `deprecatedLactationCurveFraction` with a `@deprecated` tag pointing at the Wood curve.
-- **Positive regression:** No references remain and the build is clean.
-- **Negative regression:** A grep for `lactationCurveFraction` finds only the deprecated alias if kept.
-- **Re-verified:** exactly one occurrence remains, the definition at
-  `dairy-operations.ts:141` (source-verified). Still Low.
+- **Severity:** Low (localized dead capability)
+- **Location:** `src/farmbench/engine/dairy-operations.ts:145-154`,
+  `:75-130`.
+- **Why it matters:** both are exported with no caller in `src/` or tests (grep). The live lactation curve is Wood's in `calibrated-livestock.ts`, so a second curve exists only as dead code and can drift from the live one.
+- **Fix:** remove them or wire them into the documented readout.
 
----
+## Summary
 
-## COW-D — Design-doc references in the audit contract point at archived files
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md` are absent; content lives in `latest_plans/archive/`.
-- **Why:** Following the prompt literally yields missing reads and risks treating archived status as current truth.
-- **Fix:** Restore current versions under `lat.md/` or update the prompt reference list and mark archive copies historical.
-- **Positive regression:** Every prompt-named path resolves.
-- **Negative regression:** A link checker flags the missing path.
-- **Re-verified:** the four docs are still absent from `lat.md/`;
-  `latest_plans/archive/` holds `agent-readiness.md`, `remediation-state.md` and
-  related plan files (source-verified). Still Low.
-
-## Enhancement pass summary
-
-| ID | Disposition | Evidence |
+| ID | Severity | Class |
 | --- | --- | --- |
-| COW-B | Confirmed (High, severity depends on compliance model) | `manure-management.ts:82,86,325,453-455` |
-| COW-A | Corrected (Medium; scope) | `observe-alerts.ts:1728`; `dairy-operations.ts:1000-1005`; `calibrated-livestock.ts:318-327`; `livestock-tick.ts:1072-1088`; `livestock-breeding.ts:275-281` |
-| COW-C | Confirmed (Low) | `dairy-operations.ts:141` (only occurrence) |
-| COW-D | Confirmed (Low) | `lat.md/*.md` glob; `latest_plans/archive/` |
+| F-COW-01 | High | milk price authority divergence |
+| F-COW-02 | Medium | dry-off alert late |
+| F-COW-03 | Medium | NMP threshold enforcement disabled |
+| F-COW-04 | Low | dead dairy helpers |
 
-Counts: 3 confirmed, 1 corrected, 0 invalidated, 0 new. COW-A's fix is valid as
-written; COW-B's fix should first decide whether the modelled jurisdiction
-requires the threshold, otherwise it implements a rule the design docs say does
-not exist.
+Counts: Critical 0 · High 1 · Medium 2 · Low 1.
+
+## Technical vs economic result
+
+- **Technical support:** cattle acquisition, breeding/calving, feeding/reserves, milk production/cold chain, manure application/storage and the shared sale gates are real, persisted and Night-wired. The defects are a late dry-off readout, a split milk price authority, a deliberate compliance gap and two dead helpers.
+- **Economic viability:** the catalog constants imply a strongly positive dairy margin, but the milk price is 2.27x its calibration and no fixed-seed cattle-only run exists. Persona profitability is **unproven** (prior COW-01 remains open).

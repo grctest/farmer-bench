@@ -1,26 +1,36 @@
-# Stage 4: Payment
+# Stage 4 - Payment
 
-| Element | Symbol (file:line) | Evidence |
-|---|---|---|
-| Amount | `land-enterprises.ts:205-207` `round(acres * annualPaymentCentsPerAcre)` from persisted acres and the profile rate | source-verified |
-| Ledger posting | `:229-246` credit `gov_payments`, debit `cash`, ref `land-payment:${enrollment.id}` | source-verified |
-| Cash update | `:270-273` `cashCents = accountBalanceCents(ledger,'cash')` | source-verified |
-| Payment day stored | `:218` `paymentDueDay: profile.paymentDueDay` | source-verified |
-| Payment day read | **none** — `paymentDueDay` has no reader in `src` (grep) | source-verified |
-| NAV bucket | `:684-700` `landEnterpriseNavBucket` (annual value of active enrollments) | source-verified |
-| NAV consumption | `scoring.ts:616,660,698,748` | source-verified |
-| Double-count guard | `scoring.ts:107,698,748` bucket is audited but **excluded from assets** (already in cash) | source-verified |
+The annual amount must post once on the documented day from persisted acres and rate, never from a caller label.
 
-The amount is fully state-derived (persisted acres × published rate), never a
-caller label, and posts exactly once at enrollment (the idempotent ref and the
-duplicate guard prevent a second posting).
+**Verdict: Partial.**
 
-Drift (F-01): the published `paymentDueDay` (30) is stored but never read; the
-payment is booked synchronously at enrollment. `paymentAuthority: 'enrollment'`
-in the bands suggests this is intended, but the day field is then dead metadata.
+## Evidence matrix
 
-NAV does **not** double count: `landEnterpriseReceivable` is computed and audited
-but deliberately excluded from total assets because the payment is already in
-cash (`scoring.ts:107`).
+| Gate | Status | Evidence class | Exact source evidence |
+| --- | --- | --- | --- |
+| Amount is state-derived | Pass | source-verified | `src/farmbench/engine/land-enterprises.ts:204-207`: `acres * rate * remainingDays / 365` from the persisted field/profile |
+| Caller cannot set the rate | Pass | source-verified | The tool reads only `fieldId`, `kind` and `acres` (`src/farmbench/tools/registry/land-enterprises.ts:31-50`) |
+| Posts once per enrollment | Pass | source-verified | `postLedgerEntry(..., \`land-payment:${enrollment.id}\`)` (`land-enterprises.ts:229-246`) |
+| Posts on the documented day | **Fail** | source-verified | Payment posts inside the enrollment call; `paymentDueDay: 30` is never read by a Night pass (`land-enterprises.ts:71`, `:218`; only `advanceLandEnterpriseNight` for expiry/duty at `src/farmbench/engine/events.ts:1237`) |
+| Amount is the full annual figure | **No by design** | source-verified | Prorated to the remaining year (`:204-206`), so a day-200 enrollment pays ~45% |
+| NAV reconciles without double counting | **Fail** | source-verified | Cash already includes the payment (`:239-243`, `:270-273`), yet `#landEnterpriseNavCents:729-745` adds the same `annualPaymentCents` as a NAV bucket (`src/farmbench/engine/scoring.ts:856`, `979`, `1029`) |
 
-Stage 4 verdict: **fully functional** (payment-day metadata is a Low issue).
+## Full trace
+
+- **Public tool:** `enroll_land_enterprise`.
+- **Handler:** `src/farmbench/tools/registry/land-enterprises.ts:29-61`.
+- **Mutation:** cash up and `gov_payments` credited (`land-enterprises.ts:229-246`, `270-273`).
+- **Night caller:** none for payment; only expiry and duty breach (`events.ts:1237`).
+- **Observation:** `annualPaymentCents`, `paymentDueDay` in the status view (`land-enterprises.ts:697-724`).
+- **Ledger effect:** `cash` debit / `gov_payments` credit.
+- **Source symbols:** `enrollLandEnterprise`, `landEnterpriseNavBucket`, `landEnterpriseNavCents`.
+- **Evidence class:** source-verified.
+
+## Analysis
+
+The amount is computed from state, not from a caller label, and the once-key is scoped to the enrollment id. But the payment is not paid on its published day - it is paid up front and prorated - and the same cents are then counted again as a NAV receivable while the cash balance already holds them. The published `paymentDueDay` makes the double count look intentional: the model seems to want a deferred receipt, but the ledger books it immediately.
+
+## Stage findings
+
+- **CE-02 (High):** NAV double counts the annual payment.
+- **CE-03 (Medium):** the documented payment day is never honoured.

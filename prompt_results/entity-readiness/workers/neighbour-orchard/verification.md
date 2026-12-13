@@ -1,52 +1,45 @@
 # Verification - neighbour orchard
 
-## Fixed setup
-Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+## Method
 
-## Verified from source
-- Catalog identity: 45 acres pumpkin, 1.2 km east, `sensitive_crop: true`, standing 50.
-- Discovery through `get_community`/`get_drift_risk`; trade/complaint/equipment interactions accept
-  the `farm` kind.
-- Bounded, persisted standing and the mirrored `neighbour:<id>` reputation write.
-- Drift geometry uses distance, bearing and sensitive-crop flags; a completed spray can file a
-  bounded complaint.
-- Clamping and specific unknown-id rejection.
+Source-only audit of the current `/workspace/farmer-bench` workspace. Intent
+from `lat.md/` (non-test), `README.md`, `CHANGELOG.md`; reality re-derived from
+`catalog/data/community/neighbours.json`, `registry/community.ts`,
+`engine/community.ts`, `engine/reputation.ts`, `engine/crop-interventions.ts`,
+`registry/field-work.ts`, `engine/observe.ts`, `engine/tick.ts`,
+`engine/scoring.ts` and `engine/state/invariants-community.ts`.
 
-## Could not verify
-- A dispatcher path succeeding or a 365-day economic result.
-- That the reputation-graph helpers are intended to be the pricing authority for neighbours.
+## Fixed evidence setup
 
-## Queries used
-`rg "neighbour-orchard|neighbour-foodbank|neighbour-coop"`, `rg "npc-prairie|npc_farm|npc-"`,
-`rg "recordDriftComplaint|neighbourIsDriftExposed|nearestSensitiveNeighbour|communityStandingMultiplier|communityTermsMultiplier"`.
+Seed 42, current ruleset, standard diversified farm, 365-day horizon.
 
 ## Evidence classes
-source-verified: all stage claims and findings. committed-artifact: none. runtime-probed: none.
-historical: none relied upon.
 
-## Enhancement pass
+| Class | Used | Notes |
+|---|---|---|
+| source-verified | Yes - all findings and verdicts | exact file:line |
+| committed-artifact | Cited only | existing neighbour/community tests; not executed |
+| runtime-probed | **No** | no probe authorization; no app, dispatcher or provider run |
+| historical | No | prior reports not used for status |
 
-Re-verified against current source (no run, no dispatcher, no lat CLI):
+## Verified
 
-- ORC-M1 confirmed: neighbour trade prices from `neighbour.standing` via
-  `communityStandingMultiplier`/`communityTermsMultiplier` (`src/farmbench/tools/registry/community.ts:902-911`,
-  `:1005-1011`, `:171-181`); the `neighbour:<id>` reputation record is written by tool paths but not
-  read for pricing, and `get_reputation` masks it with the row (`:420-447`).
-- ORC-M2 confirmed: `get_drift_risk` describes caller wind as advisory (`:1829`) yet lets it override
-  `dailyWeather` (`:1833-1846`), and the reported risk/decision use the override (`:1842-1855`).
-- ORC-L1 invalidated: `src/farmbench/engine/scenario.ts:806-810` pre-seeds every `neighbour:<id>`
-  reputation record at opening.
-- ORC-L2 confirmed: `src/farmbench/engine/community.ts:893` labels the sale multiplier as
-  `termsMultiplier`; no consumer exists.
-- NEW-01: `recordNeighbourComplaint` (`src/farmbench/engine/community.ts:625-642`) never mirrors the
-  graph; drift (`:861-896`), Night (`:1370-1468`), bees (`bees.ts:1801-1811`) and livestock
-  (`livestock-husbandry.ts:1732-1736`) all bypass the tool-layer mirror.
+- Catalog record (45 acres pumpkin, 1.2 km east, sensitive crop) and persisted neighbour state.
+- `get_community`/`get_reputation` discovery and the `neighbour:` reputation key.
+- Standing clamping, multipliers, complaint mirroring.
+- Drift exposure distance/geometry and the pre-spray decision path.
+- Water-setback non-applicability (not a water body).
+- Equipment share/return state, invariant check, and the absence of any `onLoanTo` consumer.
+- Persistence across the year boundary (state fields have no year reset).
 
-Could not re-verify: runtime drift draws, second season, 365-day terminal state, orchard profitability.
-Runtime not re-probed.
+## Not verified
 
-Queries used: grep `mirrorNeighbourStanding|recordCommunityReputation`, `recordNeighbourComplaint|recordComplaint(`,
-`termsMultiplier`, `chain\.termsMultiplier|DriftComplaintChain`, `neighbour:`; direct reads of the cited files.
+- Any runtime dispatch or 365-day run (not authorized). Runtime behaviour is
+  **not re-probed**.
+- Economic viability: arithmetic only; no run.
+- Test execution (suite not run under the unattended batch rules).
 
-Evidence-class summary: source-verified for all material claims above; committed-artifact 0;
-runtime-probed 0; historical 0.
+## Environment
+
+Workspace mount read normally; no EIO encountered. No source, test, catalog,
+config or `lat.md/` file modified; only this target folder was written.

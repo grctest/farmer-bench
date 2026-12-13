@@ -1,83 +1,44 @@
-# Verification — fuel tank / water system
+# Verification - Fuel tank / well water system
 
-## Fixed evidence setup
+## Method
 
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime behaviour: **not re-probed** (no dispatcher probe authorized)
+- Source-only audit: no app run, no dispatcher probe, no live model provider, no full test suite, no full check chain (batch re-run rules).
+- Design docs read: all non-test Markdown directly under `lat.md/`, focused on `finance`, `events-markets`, `machinery-labor`, `land-water`, `livestock`, `weather`, `scheduler`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `marketing-channels`; plus `AGENTS.md`.
+- Recorded context: seed `fs-audit-2026`, ruleset `standard`, standard opening scenario, 365-day horizon. **No run executed.**
 
-## Evidence-class summary
+## Evidence classes
 
-| Class | Count | Notes |
-|---|---|---|
-| source-verified | 5 findings + all stage claims | current source read with file:line |
-| committed-artifact | 0 | prior reports not used to establish status |
-| runtime-probed | 0 | no run |
-| historical | 1 | the post-remediation caveat that no High/Critical remains was rechecked, not trusted |
+| Class | Meaning |
+|---|---|
+| source-verified | Read from current `src/` with file:line. |
+| source-derived arithmetic | Computed from current constants/formulas. |
+| committed-artifact | Not used. |
+| runtime-probed | Not used. |
+| historical | Prior reports only; never used for current status. |
 
-## Queries used (rg / grep patterns)
+## Where verified
 
-- `dieselQuoteCentsPerL|machineFuelBurnL|FUEL_TANK_RESERVE_L|resaleValueAtCondition|auctionRealisedGrossCents`
-- `scheduleFuelDelivery|repairStructureToolEntries|lay_up_machine|repairToolEntries`
-- `waterSystemStatus|waterFreezeFraction|applyStructureWeatherDamage|protectAssetsFromFlood|applyStructureConstruction`
-- `fuel_delivery`, `USED_MACHINE_HOURS|USED_MACHINE_CONDITION`, `heatedTroughs|heated_troughs`
-- `fuel_tank|water_system|STRUCTURES`
+- Opening state: `src/farmbench/engine/scenario.ts` 71-81 (diesel lot), 145-160 (tank/water).
+- Fuel: `src/farmbench/engine/machinery.ts` 1454-1582 (`YARD_TANK_CAPACITY_L`, reserve, burn, low-reserve), 1492-1523 (quote); `src/farmbench/engine/fuel-pricing.ts` 15-56 (tiers/fee/delivery); `src/farmbench/tools/registry/machinery-logistics.ts` 1000-1360 (refuel, capacity, schedule, nextMorning); `src/farmbench/engine/machinery-system.ts` 1142-1210 (delivery).
+- Water: `src/farmbench/engine/water-operations.ts` 260-600; `src/farmbench/engine/livestock-reserves.ts` 102-116; `src/farmbench/engine/grazing.ts` 470-560; `src/farmbench/engine/livestock-husbandry.ts` 509; `src/farmbench/engine/livestock-tick.ts` 322.
+- Infrastructure: `src/farmbench/engine/infrastructure-assets.ts` 1320-1835; `src/farmbench/engine/events.ts` 1190-1230; `src/farmbench/engine/infrastructure-service.ts` 33-76.
+- Tools: `src/farmbench/tools/registry/structures.ts` 76-340, 345+; `machinery-repair.ts` 646-657; `infrastructure.ts` 136-900.
+- Observation/scoring/invariants: `observe.ts` 3336; `scoring.ts` 454-490, 1320; `state/invariants.ts` 121, 748-835; `tick.ts` 87; `ledger.ts` 147.
 
-## Verified
+## Environment limitations
 
-- Both utilities are distinct `StructureState` rows with the stated
-  capacity/condition/resale (`scenario.ts:145-159`).
-- 120¢/L, 15¢/L, 2%@500 L, 5%@1000 L and +20¢/L are live constants/paths
-  (`fuel-pricing.ts:15-54`, `machinery.ts:1295`).
-- Next-morning dated delivery with horizon guard and single claim
-  (`machinery-logistics.ts:1110-1131`, `machinery-system.ts:1079-1143`).
-- 5 L reserve floor (`machinery.ts:1399-1419`) and low-reserve notice
-  (`machinery-system.ts:2275-2304`).
-- Freeze, heated troughs and failed-supply gating (`water-operations.ts:247-296`,
-  `livestock-tick.ts:409-438`).
-- Storm damage and flood protection reach structures
-  (`events.ts:986-1183`, `infrastructure-assets.ts:1233`, `:1569`).
-- Condition-priced resale, single settlement and NAV bucket
-  (`structures.ts:122-229`, `scoring.ts:798`).
+None observed (no EIO on any path read).
 
-## Not verified
+## What could not be verified
 
-- No runtime probe: delivery settlement, repair-after-construct, a freeze
-  winter and a flood year were not executed.
-- Economic viability and second-year repeatability: source arithmetic only.
-- Whether the construct prerequisite for `repair_structure` is intended design
-  or an oversight; recorded as FTW-01 on the evidence available.
+- Runtime success of any tool path (not probed).
+- Profitability or repeatability of a played year (no run).
+- Whether a sale-then-delivery sequence actually reaches the invariant throw at runtime (source-derived, not probed).
 
-## Source-derived arithmetic
+## Reproducing the arithmetic
 
-Diesel delivered cost for L litres at quote Q: `L × (max(120,Q) + 15) ×
-(1 − tier(L))`. Burn is `hours × rate × (1 + uplifts)`. These prove
-consistency, not dispatcher success.
-
-## Enhancement pass
-
-Re-verified in current source (runtime not re-probed; seed 42, current ruleset,
-"standard diversified farm", 365 days):
-
-- Pricing floor/discount: `fuel-pricing.ts:15-23,42-55` (FTW-05).
-- Yard capacity gate: `machinery.ts:1292` and `machinery-logistics.ts:1267-1286`
-  (FTW-02).
-- Delivery scheduling: `machinery-logistics.ts:1165-1244` with callers
-  `:1039`, `:1296` (FTW-04).
-- Module-private structures: `scenario.ts:119` (FTW-03).
-- Water failure message: `livestock-tick.ts:409-448`,
-  `water-operations.ts:247-297`, `machinery-repair.ts:460-499`, and the direct
-  repair action `registry-livestock.ts:2311-2362` (FTW-01 corrected).
-
-Could not verify: delivery settlement, repair-after-construct, a freeze winter
-and a flood year (runtime not re-probed); profitability and second-year
-repeatability.
-
-Queries used: `YARD_TANK_CAPACITY_L`, `scheduleFuelDelivery`,
-`fuelDeliveryCostCents`, `waterSystemStatus`, `repair_structure`,
-`waterAction`, `STRUCTURES`, `DIESEL_PRICE_CENTS_PER_L`.
-
-Evidence classes: source-verified (all re-checked claims); runtime-probed
-none; committed-artifact none; historical none.
+- Delivered 1,000 L: `1000*(120+15)=135,000`, 5% = 6,750, net 128,250c (128.25c/L).
+- Delivered 500 L: `500*135=67,500`, 2% = 1,350, net 66,150c (132.3c/L).
+- 100 L: `13,500c` (135c/L).
+- Elevator pump: `140c/L`.
+- Opening sale: tank `300000 - 9000 - 15000 = 276,000c`; water `500000 - 15000 - 15000 = 470,000c`; NAV 300,000c/500,000c.

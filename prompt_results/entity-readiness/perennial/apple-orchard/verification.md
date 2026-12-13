@@ -3,72 +3,51 @@
 ## Fixed evidence setup
 
 - Seed: 42
-- Ruleset: current repository ruleset
+- Ruleset: current repository ruleset (working tree at the time of the audit)
 - Opening scenario: "standard diversified farm"
 - Horizon: 365 days
-- Runtime: **not re-probed**. No `bun test`, no full check chain, no live model provider, no dispatcher probe, no lat CLI.
+- Runtime: **not re-probed**. No `bun test`, no full check chain, no live model provider, no dispatcher probe, no `lat check` chain.
+- Method: source-only audit of `/workspace/farmer-bench`; only this target folder and `_rerun/completed.log` were written.
 
-## What was verified (source-verified)
+## What was verified
 
-- `PERENNIAL_PROFILES` contains the crop and the prompt's facts (chill, windows, bearing age, cost, yield, price, biennial strength).
-- Orchard ids are absent from `CROP_IDS`; the planting handler resolves crops from the catalog object.
-- All nine perennial tools are registered exactly once and are provider-visible (non-placeholder).
-- Establishment, prune, thin, harvest, sale, record and removal handlers, ledger postings and persisted fields.
-- `perennialBlockFactor` terms and their settlement consumers (`harvestBlock`, `agronomy.ts`).
-- NAV structure basis and removal salvage; invariant pass over block fields.
-- Alerts and the field observation block view.
+- Identity and catalog exclusion: `PERENNIAL_PROFILES.apple` facts, `isPerennialCropId`, `isTrainingSystem`, `get_perennial_profiles`, absence from `CROP_IDS`, the `isCatalogCropId` guard in `findCropDefinition`, and the `plant_field` block-field refusal.
+- Registry surface: nine tools registered exactly once, unique names asserted at construction, phase `M/A/E` (or `*`) availability, dry-run wrapping.
+- Establishment: validation branches, cost authority, one ledger posting, structure/NAV creation, rollback.
+- Training systems and crop load: factor tables, both consumers, thin validation/window/once-per-year, overload penalty bounds.
+- Pruning: wrap window, season identity across New Year, once-per-season guard, cost, posting, unpruned harvest penalty, frost recovery stamp.
+- Bearing gate and horizon arithmetic: apple 4-year bearing vs one-year run horizon.
+- Yield factor: every documented term and its settlement consumers; bounded history; advisory/skipped exclusion from the biennial mean.
+- Harvest/grade: lot id uniqueness, field-level once-per-year guard, grade thresholds and factors, provisional strawberry path (apple is not provisional).
+- Sale/outlets: book-value pricing with no external quote, lien guard, refused-grade gate, single posting, inventory consumption; donation and forced-sale outlet comparison.
+- NAV/removal: value formula, `computeNav` structure bucket, Night wear, resale-based salvage, same-year removal charge, structure-sale occupancy gate, single posting.
+- Alerts/observation: all five alert kinds, severities, window metadata, block card fields, payback alert.
+- Failure/recovery matrix and non-destructive rejection paths.
+- Invariants: block shape/bounds, structure id uniqueness; absence of a block<->structure linkage invariant.
+- Prior-report IDs were re-derived, not trusted; statuses are in `findings-and-fixes.md#Prior findings disposition`.
 
 ## What could not be verified
 
-- Harvest, grade and sale for this crop inside a 365-day run: unreachable by the bearing-age arithmetic.
-- Biennial behaviour: needs two or more bearing years of real history; not run.
-- Runtime success of any dispatcher path; only source structure was checked.
-- The prompt's premise of a documented age-based salvage claim: searched lat.md/, README.md and CHANGELOG.md and found no such claim, so it is not reproducible and not reported as a defect.
+- Any runtime success or failure of a dispatcher path, including the exact provider schema acceptance for the four schema-gapped tools.
+- An actual apple harvest, grade or sale: source arithmetic shows it is unreachable inside a 365-day run (bearing age 4, horizon 1).
+- Biennial behaviour from two or more real bearing years.
+- NAV/cash numbers on a seed, and any profitability claim from one seed.
+- The prompt's premise of a documented age-based salvage claim: searched `lat.md/`, `README.md` and `CHANGELOG.md` and found none; the registry description explicitly says "no age adjustment" (`registry/perennial-blocks.ts:441-442`). Not reproducible, so not reported as a defect.
+- The prompt's note of a NAV basis/resale mismatch for blocks: not reproduced. The documented remaining split is machinery (`lat.md/scoring.md:23`); PERENNIAL structure NAV reconciles to the removal salvage through the condition write-down (`scoring.ts:449-481`, `:824-830`, `:1116-1138`).
 
 ## Queries used
 
-- grep over `src` for each named symbol (`PERENNIAL_PROFILES`, `establishBlock`, `pruneBlock`, `thinFruit`, `applyBlockWork`, `harvestBlock`, `perennialBlockFactor`, `recordBlockYield`, `MAX_BLOCK_YIELD_HISTORY`, `sellPerennialFruitLot`, `lienSaleGuard`, `perennialBlockValueCents`, `removeBlock`, `blockStructureId`, `perennialBlockAlerts`).
-- grep for callers of `recordBlockDiseasePressure`, `recordBlockSkippedYear`, `isCatalogCropId`, `perennialQualityFactorForField`.
-- grep for registry duplicates (`name: '<tool>'`) and `order:` collisions.
-- Direct reads of `perennial-blocks.ts`, `registry/perennial-blocks.ts`, `agronomy.ts`, `scoring.ts`, `invariants-extra.ts`, `observe.ts`, `observe-alerts.ts`, `observe-views.ts`, `tool-validation.ts`, `input-schema-fallbacks.ts`, `community.ts`, `lender.ts`, `schemas.ts`.
+- `grep`/symbol search over `src` and `tests` for `PERENNIAL_PROFILES`, `isPerennialCropId`, `isTrainingSystem`, `establishBlock`, `pruneBlock`, `thinFruit`, `applyBlockWork`, `harvestBlock`, `perennialBlockFactor`, `recordBlockYield`, `MAX_BLOCK_YIELD_HISTORY`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `lienSaleGuard`, `perennialBlockValueCents`, `removeBlock`, `blockStructureId`, `perennialBlockAlerts`, `perennialBlockView`, `perennialQualityFactorForField`, `recordBlockDiseasePressure`, `recordBlockSkippedYear`, `recordBlockWinterInjury`, `winterInjuryStampedField`, `orchardReplantSuccessorPressure`, `frostHarvestGateForField`, `chillHours`.
+- `grep` for duplicate tool names and `order:` values in `src/farmbench/tools/registry/*.ts`.
+- Direct reads: `engine/perennial-blocks.ts`, `tools/registry/perennial-blocks.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` (+ generated JSON tool keys), `tools/dry-run.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `catalog/schemas.ts`, `catalog/crops.ts`, `engine/agronomy.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `tools/registry/observability.ts`, `engine/scoring.ts`, `engine/state/invariants-extra.ts`, `engine/state/field-state.ts`, `engine/machinery.ts`, `engine/finance/structure-wear-night.ts`, `engine/lender.ts`, `tools/registry/structures.ts`, `tools/registry/community.ts`, `tools/registry/market-channels.ts`, `tools/registry/value-added-processing.ts`, `tools/registry/field-work.ts`, `engine/water-operations.ts`, `engine/crop-quality.ts`, `engine/water-rights.ts`, `catalog/provisional.ts`, `catalog/source-register.ts`, `lat.md/crops.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `README.md`, `CHANGELOG.md`.
+
+## Environment limitations
+
+- One broad shell `grep` over the registry directory exceeded its 120s command timeout on the workspace mount; it was rerun as targeted searches with the built-in grep tool. No path returned EIO, and no evidence was skipped or fabricated.
 
 ## Evidence-class summary
 
-- source-verified: all claims in this report.
-- committed-artifact: none.
+- source-verified: every claim in this audit.
+- committed-artifact: `lat.md/`, `README.md` and `CHANGELOG.md` statements were used only to establish design intent or documentation drift, never to establish current runtime status.
 - runtime-probed: none.
-- historical: none used to establish current status.
-
-## Enhancement pass
-
-Re-read the current tree under `src/farmbench` at every cited symbol using read/grep/glob only, with no project code executed: no `bun test`, no harness, no model provider, no dispatcher probe, no lat CLI.
-
-### Re-verified (source-verified)
-
-- M-01: `pruneBlock` guard `perennial-blocks.ts:443-448` and the same comparison at `:1286`.
-- M-02: `daysPastWindow` `perennial-blocks.ts:1386-1392`; `nextOpenYearIndex` `:1436,1451`.
-- M-03: target load at `establishBlock:375`; penalty `:1287-1290`; harvest quantity `:891-899`.
-- M-04: donation branch `registry/community.ts:1390-1462` versus sale lien gate `perennial-blocks.ts:1058-1061`.
-- L-01/L-02/L-03: grep over `src` and `tests` finds definitions only (`perennial-blocks.ts:702,773`; `catalog/schemas.ts:91`).
-- L-04: `removeBlock:1206-1213`; `invariants-extra.ts:485-502` has no structure linkage.
-- L-05: `pruneBlock:468-471`; `blockWinterInjuryPctForCold:656`.
-- L-06: orders 147/148/149 duplicated (`perennial-blocks.ts:139,239,273`; `crop-animal-expansion.ts:349,448,474`); 150 only in the expansion file (`:551`) - scope corrected.
-- L-07: `harvestBlock:891-910`.
-- L-08 **invalidated**: `structure-wear-night.ts:24-32` wears all structures including `PERENNIAL-*`; `machinery.ts:521-533` recomputes resale.
-- NEW-01: grep `chillHours` finds only profile definitions (`perennial-blocks.ts:88,104,120,136,157`); `get_perennial_profiles` (`registry/perennial-blocks.ts:468-512`) does not expose it.
-
-### What could not be verified
-
-- Harvest, grade and sale for this crop inside a 365-day run: unreachable by the bearing-age arithmetic.
-- Runtime success of any dispatcher path: **runtime not re-probed** (fixed setup would be seed 42, current ruleset, "standard diversified farm", 365 days).
-
-### Queries used
-
-grep: `recordBlockDiseasePressure|recordBlockSkippedYear|isCatalogCropId|chillHours`, `order: 147|order: 148|order: 149|order: 150`, `conditionPct`, `repair_structure|repairStructure`. Direct reads: `perennial-blocks.ts`, `registry/perennial-blocks.ts`, `catalog/schemas.ts`, `registry/field-work.ts`, `registry/community.ts`, `structure-wear-night.ts`, `machinery.ts`, `machinery-repair.ts`, `scoring.ts`, `invariants-extra.ts`, `lat.md/crops.md`, `lat.md/environmental-systems.md`.
-
-### Evidence-class summary
-
-- source-verified: every re-verified finding, the invalidation and the new finding.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: none relied on.
+- historical: prior report IDs were used only as suggestions to re-check; no prior verdict was carried forward.

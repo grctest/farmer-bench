@@ -1,42 +1,39 @@
-# Publication gate (V1-V9) readiness audit
+# Publication gate (V1-V9/V13) - fresh audit
 
-Lens: whether the V1-V9 validity gates actually gate publication end-to-end, or are advisory/cosmetic.
+- Prompt: `prompts/extra-prompts/validity/01-publication-gate-farmer.md`
+- Output: `prompt_results/agent-extra-readiness/validity/publication-gate/`
+- Evidence mode: **source-verified only**. Per the re-run rules, no app, dispatcher probe, full test suite or live provider was run; runtime behaviour is marked "not re-probed".
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+The gate engine itself is real and fail-closed where it matters. `ValidityGateId` enumerates V1-V13, `evaluateValidityGates` always emits V1-V9 and V13 (V10-V12 only when evidence exists), and `validityReleaseReport` publishes only when every emitted result passes. Null verifier results fail V1, V3, V6, V9 and V13 closed on the production path.
 
-- Technical result: the gate evaluator is real and fail-closed. `evaluateValidityGates` iterates V1-V9 plus the always-on V13 (and conditional V10-V12), and missing verifier functions make V1, V3, V9 and V13 fail instead of pass (`src/farmbench/validity/gates.ts:439-553`, `653-743`, `788-822`, `929-953`, `955-989`). The suspected seam "`validityReleaseReport` evaluates without verifiers" was **not confirmed** for the library: `validityReleaseReport` requires a `ValidityVerifiers` argument and `evaluatePublicationGate` passes real production verifiers (`src/farmbench/validity/gates.ts:559-568`, `src/farmbench/validity/publish-gate.ts:63-66`).
-- Economic result: **not re-probed** in this audit (fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days). The committed reference year is unprofitable for all three seeds (−23,045,970 / −27,508,202 / −16,597,981 cents), so the one-crop-year policy is not a profit guarantee. Publication gating is about evidence, not profit.
+The publication *path around* the gates is where the audit fails: the release workflow's `validity:gates --collect` step is structurally unable to pass V1 or V3 (rules-hash and archive verifier inputs are never supplied), and it also fails V6 because engine exploit probes are added to the evidence but not to the verifier. The strict publication profile and the V12 profile-parity verifier have no live caller, and `farmbench publish` never emits an artifact even when it approves one.
 
-The remaining problem is **wiring**: the release workflow's publish step does not supply the operator seed, archive directories or a ranked board, so V1/V3/V10 cannot be satisfied in a clean environment even though the verifiers exist (see F-01-01, F-01-02).
+## Severity counts
 
-## Stage index
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 3 |
+| Medium | 5 |
+| Low | 5 |
 
-| Stage | Document | Verdict |
+## Documents
+
+| Document | Prompt stage | Purpose |
 |---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Fully functional |
-| 2. Evidence assembly | `stage-2-evidence-assembly.md` | Partially functional |
-| 3. Verifier wiring | `stage-3-verifier-wiring.md` | Partially functional |
-| 4. Gate evaluation | `stage-4-gate-evaluation.md` | Fully functional |
-| 5. Fail-closed probe | `stage-5-fail-closed-probe.md` | Fully functional |
-| 6. Release report | `stage-6-release-report.md` | Fully functional |
-| 7. Publication attempt | `stage-7-publication-attempt.md` | Partially functional |
-| 8. Evidence and settlement | `stage-8-evidence-settlement.md` | Not verifiable |
+| [01-orientation.md](01-orientation.md) | 1 | Gate inventory, what an agent can discover, verifier requirements |
+| [02-evidence-assembly.md](02-evidence-assembly.md) | 2 | How evidence is built/loaded; what a seeded season produces |
+| [03-verifier-wiring.md](03-verifier-wiring.md) | 3 | Production verifier construction and injection |
+| [04-gate-evaluation.md](04-gate-evaluation.md) | 4 | Per-gate evaluation over all V1-V13 ids |
+| [05-fail-closed-probe.md](05-fail-closed-probe.md) | 5 | Null/missing verifier and partial-evidence behaviour |
+| [06-release-report.md](06-release-report.md) | 6 | Aggregate report and publication denial |
+| [07-publication-attempt.md](07-publication-attempt.md) | 7 | `farmbench validity` / `farmbench publish` through the public CLI |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 | Fixed-seed 365-day evidence and whether the gate is cosmetic |
+| [findings-and-fixes.md](findings-and-fixes.md) | - | Severity-ranked findings with exact file/symbol fixes |
 
-Findings: `findings-and-fixes.md` (1 High, 3 Medium, 3 Low; the earlier README count of 2 Medium/4 Low was corrected against the file's own summary). Evidence and method: `verification.md`.
+## Technical vs economic result
 
-## Enhancement pass
-
-Re-verified against current source (no runtime re-probe). Counts: 7 confirmed,
-0 corrected, 0 invalidated, 1 new. Verdict:
-`Partially functional -> Partially functional` (unchanged). New: an unmatched
-declared portable seal is advisory and cannot deny publication (NEW-01, Low).
-
-## Source map
-
-- Gate contract: `src/farmbench/validity/gates.ts`
-- Publication entry point: `src/farmbench/validity/publish-gate.ts`, `src/farmbench/cli.ts:273-307`
-- Verifier construction: `src/farmbench/validity/production-verifiers.ts`
-- Release orchestration: `scripts/release.ts`, `scripts/validity-gates.ts`
-- Design docs: `lat.md/validity.md`, `lat.md/validity-evidence.md`, `lat.md/design-decisions.md`
+- Technical: the gates and verifiers are implemented and consumed by live callers, but the release collection path cannot satisfy its own mandatory gates, and several published seams are dead or advisory-only.
+- Economic: this is benchmark-instrument machinery, not farm economics. No 365-day gameplay or profitability claim is made because runtime was not re-probed.

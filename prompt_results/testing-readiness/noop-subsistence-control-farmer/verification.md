@@ -1,81 +1,61 @@
-# Verification (no-op subsistence control)
+# Verification
 
-## Fixed setup
+## Mode
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: **not re-probed**. No model provider invoked.
+Source-only audit. No app, dispatcher probe, test suite, check chain or live
+model provider was run. No seed-dependent value (terminal NAV, hash, pool draw)
+was computed in this audit.
 
-## What verified (source-verified)
+## Sources read
 
-- Four phases per day; 1,460 ticks per crop year; `runTick` advances the
-  clock then runs the sixteen canonical systems in fixed order and rejects a
-  divergent set.
-- `end_phase`/`end_day`/`reflect` are registered; the no-op loop drives
-  `end_phase`/`end_day` for `years * 1460` ticks or until bankruptcy.
-- Night settlement is a fixed, documented sequence; upkeep debt accrues
-  time-weighted and is haircut-capped.
-- `bankruptcyReason` is the single authority used by `isBankrupt`, the no-op
-  loop, snapshots and scoring; `endPhase` freezes the clock when bankrupt.
-- `scoreFarmRun` returns both holding and forced bases; snapshots pick forced
-  when bankrupt.
+Design docs: simulation, finance, finance-night, machinery-labor, scoring,
+validity, validity-evidence, runner-scripts, tools, runner-internals,
+persistence, persistence-formats, architecture, design-decisions, invariants,
+state-model, error-model, glossary, tool-domains, tool-catalog, README.
 
-## What did not verify
+Source:
+- `src/farmbench/runner/dispatcher-scripted.ts` (full)
+- `src/farmbench/runner/play.ts` (session/persistence surface)
+- `src/farmbench/tools/registry/clock.ts` (full)
+- `src/farmbench/engine/tick.ts` (full)
+- `src/farmbench/engine/systems.ts` (system names and assembly)
+- `src/farmbench/engine/facade.ts` (`endPhase`, `snapshot`, `navSnapshot`)
+- `src/farmbench/engine/finance-system.ts` (Night composer)
+- `src/farmbench/engine/upkeep.ts` (categories, accrual, haircut, due window)
+- `src/farmbench/engine/scoring.ts` (`bankruptcyReason`, `isBankrupt`,
+  `scoreFarmRun`, forced haircuts)
+- `src/farmbench/validity/baselines.ts` (committed no-op baseline)
+- `src/farmbench/validity/capabilities.ts` (exported surface)
+- `src/farmbench/runner/dispatcher.ts` (bankruptcy gate, end_day cascade,
+  available tools)
+- `src/farmbench/engine/observe.ts` (`crewHint`, opportunities fields)
+- `src/farmbench/runner/lifecycle-drivers.ts` (no-op/null driver ids)
+- `docs/reference/scripted-year-baseline.json` (header and attempt rows)
 
-- Exact terminal NAV / score floor for the no-op (needs a runtime probe).
-- Whether the no-op goes bankrupt within 365 days on this seed (not probed).
-- Persistence of the no-op run (it is not persisted - F-10-01).
+## What was verified vs not
 
-## rg / grep queries used
-
-- `noop|no-op|noOp|runScriptedFarmYear|end_phase|endPhase` in
-  `src/farmbench/runner/scripted.ts`.
-- `bankruptcyReason|function isBankrupt|FarmOutcome|profitable` in
-  `src/farmbench/engine/scoring.ts`.
-- `export function endPhase|validate:|isBankrupt|bankruptcy` in
-  `src/farmbench/engine/facade.ts`.
-- `name: 'end_phase'|name: 'end_day'|name: 'reflect'|name: 'sleep'` in
-  `src/farmbench/tools/registry/clock.ts`.
-
-## Evidence summary
-
-| Class | Count |
+| Claim | Status |
 |---|---|
-| source-verified | all findings and matrix gates |
-| committed-artifact | scripted reference baseline (context only) |
-| runtime-probed | none (not re-probed) |
-| historical | none |
+| 4 phases/day, 1,460 ticks/year, year rollover | Verified in source/docs |
+| One canonical 16-slot system order, exact-set assertion | Verified in `tick.ts` |
+| Clock advances before systems; `completedClock` context | Verified in `tick.ts:98-105` |
+| Finance composer runs only at Night, fixed order, day-365 patronage order | Verified in `finance-system.ts` |
+| Upkeep debt categories/accrual/haircut/due window | Verified in `upkeep.ts` |
+| One bankruptcy authority read by dispatcher, facade, snapshot, scoring | Verified |
+| Dual-basis scoring; bankruptcy forces forced basis | Verified in `scoring.ts` |
+| Committed no-op seed-1 NAV 12,083,605c | Read from committed source constant |
+| Terminal NAV/outcome for seed 1 today | Not re-probed |
+| One-year no-op bankruptcy | Not re-probed; committed row shows `completed` |
+| Persistence close for the no-op control | Not exercised (no store is opened) |
 
-## Files read
+## Classification rules
 
-`lat.md/simulation.md`, `lat.md/runner-scripts.md`, `lat.md/scoring.md`,
-`lat.md/finance-night.md`; `src/farmbench/engine/tick.ts`,
-`src/farmbench/engine/facade.ts`, `src/farmbench/engine/scoring.ts`,
-`src/farmbench/runner/dispatcher-scripted.ts`;
-`README.md`.
+- **Verified:** the code path exists exactly as described, read end to end.
+- **Committed reference:** a number read from a checked-in constant or
+  artifact, labelled with its origin and not treated as a fresh measurement.
+- **Not re-probed:** anything requiring execution (RNG, NAV over a season).
 
-## Enhancement pass
-
-Re-read `src/farmbench/runner/dispatcher-scripted.ts`,
-`src/farmbench/cli/commands/run.ts`,
-`src/farmbench/tools/registry/clock.ts`,
-`src/farmbench/runner/phase-advance.ts`,
-`src/farmbench/runner/dispatcher.ts` and `README.md`.
-
-- Re-verified: F-10-01 (only the `scripted_farm_year` branch calls
-  `persistScoredRun`, `run.ts:309-332`), F-10-02 (`reflect` never invoked,
-  `dispatcher-scripted.ts:92-94`), F-10-03 (result has no
-  bankruptcy reason/outcome, `:24-31`, `:88-98`).
-- Corrected: F-10-01 result-shape wording - optional
-  `observabilityLevel`/`perturbationProfile` now exist (`:24-31`, `:104-109`).
-- New: NEW-01 - multi-day sleep (`wake_in_days`) is not exercised by the
-  control even though the sleep cascade exists (`phase-advance.ts:282-360`,
-  `dispatcher.ts:1549-1572`).
-- Not re-verified: terminal NAV/score and whether this seed bankrupts within
-  365 days (runtime not re-probed; no dispatcher probe authorized).
-
-Queries used: `runDispatcherNoopYears`, `persistScoredRun`,
-`end_phase|end_day|reflect`, `wake_in_days` across
-`src/farmbench/{runner,cli,tools}` and `README.md`.
-
-Evidence classes: source-verified for all findings; committed-artifact only
-for the scripted reference baseline (context); runtime-probed none.
+Severity: any control path that could report a wrong terminal state, basis or
+bankruptcy reason would be High; a missing persistence or clock coverage that
+leaves a whole contract untested is Low because it weakens evidence rather than
+changing behavior.

@@ -1,43 +1,44 @@
-# Grid-world isolation farmer
+# 13 — Grid-world isolation farmer (agentic-readiness audit)
 
-Lens: run-scoped grid worlds keyed by seed and field keep concurrent sessions' rasters and rollup caches isolated and observable.
+Lens: **run-scoped grid worlds keyed by seed and field keep concurrent sessions' rasters and rollup caches isolated** for a 365-day, fixed-seed (`--seed 1`) AI farmer.
 
-## Overall verdict
+Audit mode: **source-only** (per `_rerun/RULES.md`). The prompt suggests two-session smoke runs, `bun test` and the parallel bench; the batch rules forbid runtime probes and test/check chains, so none were run. Runtime behavior is **not re-probed**; findings cite file/symbol pairs and live-caller chains.
 
-**Fully functional -> Partially functional** for the isolation slice. Every session owns a distinct `GridWorld` (`store` + `rollupCache`), keys are namespaced by world, the tick invalidates only the owning world's cache, and both the live checksum and cache scope/version/bumps are exposed through `get_grid_status` and the operator telemetry. Rasters and rollup caches are isolated, but the enhancement pass found one Medium cross-session leak on the observability surface: `lastGridTickStats` is module-global, so `get_grid_status` can show another world's per-field `qDayByZone`/checksum (NEW-1, canonical `F11-02`). The three original Low-severity findings remain (cross-session over-invalidation, an unpruned WeakRef registry, and a stale tool-location citation).
+## Verdict
 
-## Technical vs economic result
+**Mostly ready, with observability leaks.** The core isolation holds by construction:
 
-- Technical: isolation is real and source-verified. No shared mutable raster or cache entry exists between worlds; the one exception is the module-global `lastGridTickStats` display path (NEW-1), which is not a raster or cache entry but can show another world's stats.
-- Economic: not assessed here. A fixed-seed 365-day run was **not re-probed** (no runtime allowed in this audit); the isolation evidence is source-verified plus committed tests (`tests/unit/parallel-rollup-cache.test.ts`, `tests/unit/engine/p1-spatial-realism.test.ts`).
+- each dispatcher session calls `createGridWorld()` and passes it into the standard systems (`src/farmbench/runner/dispatcher.ts:410-441`);
+- stores are per-world `Map`s keyed `${seed}::${fieldId}` (`src/farmbench/engine/spatial/grid-tick.ts:324-352`);
+- rollup caches are per-world objects with unique scopes, and keys include the cache scope plus the `FieldGrid` object identity (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:120-175`);
+- rollback deep-clones the grid store (`src/farmbench/runner/session-snapshot.ts:38-63`).
 
-## Fixed evidence setup
+What leaks is **telemetry and invalidation**, not state values:
 
-seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
+- `get_grid_status` reads the module-global `lastStats`, so one session can display another session's tick stats;
+- any zone commit in any session invalidates every live world's rollup cache through `notifyZoneCommits`;
+- the dispatcher status payload lists every live cache scope, and `cache.scope` names are process-order dependent.
 
-## Index
+Severity counts: **2 medium, 3 low** (see `findings-and-fixes.md`).
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 | [stage-1-orientation.md](./stage-1-orientation.md) | Session sees checksum + cache scope/version before acting |
-| 2 | [stage-2-world-creation.md](./stage-2-world-creation.md) | Each run gets its own world via the factory |
-| 3 | [stage-3-key-isolation.md](./stage-3-key-isolation.md) | Keys are `seed::fieldId` inside a per-world Map |
-| 4 | [stage-4-raster-independence.md](./stage-4-raster-independence.md) | Separate Float32Arrays; no aliasing |
-| 5 | [stage-5-cache-independence.md](./stage-5-cache-independence.md) | Fresh scoped cache per world |
-| 6 | [stage-6-dirty-signalling.md](./stage-6-dirty-signalling.md) | Tick bumps only owning cache; zone commits bump all live |
-| 7 | [stage-7-disposal.md](./stage-7-disposal.md) | Dropping the reference disposes; WeakRef registry |
-| 8 | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Observable via tools/telemetry; year run not re-probed |
-| - | [findings-and-fixes.md](./findings-and-fixes.md) | 0 Critical / 0 High / 1 Medium (NEW-1) / 3 Low |
-| - | [verification.md](./verification.md) | What was checked, not checked, and how |
+## Documents
 
-## Enhancement pass
+| Stage | Document |
+|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) |
+| 2. World creation | [02-world-creation.md](02-world-creation.md) |
+| 3. Key isolation | [03-key-isolation.md](03-key-isolation.md) |
+| 4. Raster independence | [04-raster-independence.md](04-raster-independence.md) |
+| 5. Cache independence | [05-cache-independence.md](05-cache-independence.md) |
+| 6. Dirty signalling | [06-dirty-signalling.md](06-dirty-signalling.md) |
+| 7. Disposal | [07-disposal.md](07-disposal.md) |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification notes | [verification.md](verification.md) |
 
-Re-verified against current source (no runtime probe). Counts: **3 confirmed, 0 corrected,
-0 invalidated, 1 new** (NEW-1: module-global `lastGridTickStats` leaks per-field stats across
-worlds). Verdict: original verdict "Fully functional" -> enhanced verdict "Partially functional"
-because per-session observability is the audited property and one diagnostic path is not
-world-scoped; raster and rollup-cache isolation itself is confirmed.
+## Design context used
 
-## Design docs read
-
-`lat.md/spatial-realism.md#Grid truth`, `#Parallel determinism and caching`, `#Grid snapshots`; `lat.md/spatial-internals.md#Shards and reference close`; `lat.md/architecture.md#Run lifecycle`; root `README.md`.
+- `lat.md/spatial-realism.md#Grid truth`
+- `lat.md/spatial-realism.md#Parallel determinism and caching`
+- `lat.md/architecture.md#Run lifecycle`
+- `README.md`

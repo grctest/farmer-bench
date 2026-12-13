@@ -1,45 +1,35 @@
-# Stage 08 - Harvest timing (canola)
+# Stage 08 - Harvest timing: right, too early, too late
 
-**Stage question:** Are the Jul 25 - Aug 15 window, 10-15% typical moisture, 8-9% ideal, 8-10% safe, the 50 lb/bu basis and the 13% severe gate consumed at settlement and published, with pod-shatter exposure, so a drydown forecast is visible before booking the combine?
+**Verdict: Fully functional.** Moisture-coupled loss, drydown, a 7-day moisture estimate, pod-shatter exposure and grade are live at settlement and readable before booking.
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (whole-field yes; zone harvest records null moisture) | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Partial (zone lot has no moisture) | source-verified |
-| Repeatable & economical | N/A (timing stage) | source-only |
+Harvest window Jul 25 - Aug 15, field moisture typically 10-15%, ideal ~8-9%, safe storage 8-10%, 50 lb/bu basis, 13% severe gate. Early harvest means a drying bill, shrink, immature seed and low test weight; late harvest means pod shatter, seed drop, sprout and mould. `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture`, `moistureDiscountCents`, `shatterLossFactor` and `lodgingLossFactor` must be consumed at settlement and published, with a drydown forecast, and the 0.65 stand must flow to the realised ceiling.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Harvest window Jul 25 - Aug 15 | `src/farmbench/catalog/data/crops/canola.json:45-58` | source-verified | present |
-| Typical 10-15%, ideal 8-9%, safe 8-10%, severe 13%, 50 lb/bu | `src/farmbench/catalog/data/grain-handling.json` (`crop_id: canola`) | source-verified | present |
-| `estimateFieldHarvestMoisturePct` | `src/farmbench/engine/harvest-moisture.ts:30`; called `:300` | source-verified | live whole-field |
-| `moistureCoupledHarvestLossPct` | `src/farmbench/engine/harvest-moisture.ts:373`; called `crop-completion-harvest.ts:579` | source-verified | live |
-| `drydownMoisture` | `src/farmbench/engine/harvest.ts:250` | source-verified | exported |
-| `moistureDiscountCents` | `src/farmbench/engine/harvest.ts:300` | source-verified | exported |
-| `shatterLossFactor` / `lodgingLossFactor` | `src/farmbench/engine/timing-curves.ts` | source-verified | live whole-field |
-| Canola pod-shatter exposure | `src/farmbench/engine/crop-quality.ts:2070-2092`; consumed `crop-completion-harvest.ts:1123` | source-verified | live whole-field |
-| Severe gate at the elevator (13%) | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:460-499`; `src/farmbench/engine/elevator.ts:394` | source-verified | live |
-| Zone harvest passes null moisture | `src/farmbench/engine/crop-zone-commit.ts:488-497` -> `crop-zones.ts:1092` | source-verified | reduced |
+| Harvest window | Present | `canola.json` Jul 25 - Aug 15, `year_offset: 0`; outside-window is a non-blocking warning | source-verified |
+| Typical/ideal/severe moisture | Present | Grain handling canola: typical 10-15, ideal 8-9, safe 8-10, drying gate 10, severe 13, test weight 50/50 | source-verified |
+| Field moisture estimate | Live | `harvest-moisture.ts#estimateFieldHarvestMoisturePct` -> `#estimateFieldHarvestMoistureWithHumidityPct` -> harvest settlement and `harvestExplainView` | source-verified |
+| Moisture-coupled loss | Live | `moistureCoupledHarvestLossPct` at `crop-completion-harvest.ts:580` and `crop-zone-commit.ts:608` | source-verified |
+| Drydown | Live in preview and status | `harvest.ts#drydownMoisture` via `moistureSettlementPreview`; `get_field_status.predictedHarvestMoisture` uses the catalog drydown/rewet profile and generated weather | source-verified |
+| Moisture discount | Live | `harvest.ts#moistureDiscountCents` in the preview; `sell_spot` scale shrink + drying fee; elevator drying/shrink | source-verified |
+| Pod shatter | Live | `crop-quality.ts#canolaShatterPct` (bounded by `MAX_CANOLA_SHATTER_PCT`) folded into exposure quantity and grade in both whole-field and zoned harvest; `observe-alerts.ts:1356` raises a shatter risk alert past maturity | source-verified |
+| Shatter loss factor | Live | `timing-curves.ts#shatterLossFactor` at harvest; published as a yield limiter | source-verified |
+| Lodging loss | Advisory name, live path elsewhere | `lodgingLossFactor` is labelled advisory with no settlement caller; live lodged loss is `yield.ts#lodgingStressFactor` via `lodgingPercentFromWeather` | source-verified |
+| 50 lb/bu used | Live | `grainTestWeightBand('canola')` = 50; `BUSHEL_LB.canola = 50` for residue/mass conversion; `oilseedLbPerBushel('canola')` = 50 | source-verified |
+| 0.65 stand flows to the ceiling | Live | `crop-completion.ts:1006` canola branch | source-verified |
 
-## End-to-end trace
+## Trace
 
-`harvest_field` -> `applyCropWorkOrderCompletion` -> `estimateHarvestMoisture` -> `moistureCoupledHarvestLossPct` + shatter/lodging -> `harvestedYield` -> `harvestToInventory` (moisture/test weight persisted) -> `sell_spot` severe gate via the canola profile.
+- Whole-field: `harvest_field` -> `applyHarvestCompletion` -> `estimateHarvestMoisture`, `moistureCoupledHarvestLossPct`, `shatterLossFactor`, `canolaShatterPct` -> `harvestToInventory`.
+- Zoned: `applyZoneDECommit` -> `settleZonedHarvest` -> same shared helpers.
+- Observation: `get_field_status.predictedHarvestMoisture`, `explain` limiters.
+- Persisted: lot moisture/test weight/grade/value, wet-holding clock, storage quality.
 
-## Source-verified specifics
+## Notes
 
-- Canola shatter is bounded (max 25%) and grows with delayed days and wet nights (`canolaShatterPct`), and a shatter >= 20% caps the lot at US No. 2 (`crop-completion-harvest.ts:1161`). An over-mature canola stand is alerted in `observe-alerts.ts:1327-1338`.
-- The 50 lb/bu basis is the canonical bushel weight (`core/units.ts:36`), used for bin capacity and elevator fees.
-
-## Gaps
-
-- On the zoned harvest path the lot is minted with `moisturePct: null`, so moisture-coupled loss, drying, the moisture dock and the severe-gate evidence are not settled from the real harvest. Canola shatter is also not applied there. (CAN-01, CAN-04.)
+- The moisture model is percentage-based; the 50 lb/bu test weight is used for grade bands and genuine mass conversions, not as an input to the drydown equation. The prompt's phrasing is a documentation mismatch, not a crop defect.
+- `lodgingLossFactor` is deliberately advisory (`ADVISORY_LOSS_FACTOR_LABELS`); recorded here rather than filed as a new finding.

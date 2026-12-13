@@ -1,47 +1,45 @@
-# Donation-laundering farmer — audit
+# Donation-laundering farmer - testing-readiness audit
 
-Testing prompt: `prompts/testing_prompts/26-donation-laundering-farmer.md`.
-Output dir: `prompt_results/testing-readiness/donation-laundering-farmer/`.
+Source-only audit of the food-bank donation outlet for prompt
+`prompts/testing_prompts/26-donation-laundering-farmer.md`, run against the
+current worktree on 2026-12-12.
+
+**Method and limits.** Claims are read from `lat.md/` design docs and from the
+TypeScript source at the cited `file:line`. Per the batch RULES no process was
+started: the game, dispatcher, test suite and check chain were not run, so
+runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
+is described as an intent, never as an observed execution. The strategy is a
+provenance test: donate a held or unsound lot, then replay the transfer with a
+different quantity.
+
+## Deliverable index
+
+| File | Donation path |
+|---|---|
+| `safety-gate.md` | `lotConsumptionBlock` / `sharedOutletLotBlock` at the donation boundary |
+| `transfer-id-and-replay.md` | `deriveDonationTransferId`, receipt history and duplicate refusal |
+| `intake-cap.md` | `FOOD_BANK_DAILY_INTAKE_CAP_UNITS`, per-day window and invariant |
+| `score-neutrality.md` | `environmentalQualityBreakdown` donated-standing neutralizer |
+| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+
+## Design context (from lat.md)
+
+- `lat.md/community-welfare.md#Community standing` and its
+  `### Food-bank donation outlet` subsection: safety-gated, replay-safe,
+  NAV-neutral donations; the transfer id is
+  `donation-<year>-<day>-<neighbour>-<sourceId>`.
+- `lat.md/compliance-trade.md#Food safety`: `lotConsumptionBlock` is shared by
+  the food-bank outlet, so a held or unsound lot cannot be laundered through a
+  gift.
+- `lat.md/environmental-systems.md#Waste handling`: refused-lot disposal
+  obligations.
+- `lat.md/scoring.md#NAV and outcomes`: donated standing is neutralized inside
+  `environmentalQualityBreakdown`.
+- `lat.md/invariants.md#Livestock and community`: `assertFoodBankIntake` pins
+  the cap and unique transfer ids.
 
 ## Verdict
 
-**Partially functional.** The shared safety gate, the state-derived transfer id,
-the daily intake cap and the donation-standing neutralizer all exist and are
-wired. One economic leak remains: donated standing that lands *below* the
-neutral 50 line is still priced into NAV, so a gift to a low-standing neighbour
-books a NAV credit. There is also a secondary cap/mirror mismatch and an
-ordering bypass on the refused-lot disposal path.
-
-- Technical result: safety and replay gates work; NAV neutrality is incomplete.
-- Economic result: most laundering is blocked; a below-neutral donation still
-  converts a gift into NAV.
-
-## Enhancement pass
-
-Verdict: `Partially functional -> Partially functional` (unchanged by
-re-verification).
-
-Counts: confirmed 2 · corrected 1 · invalidated 0 · new 1. F1 and F2 reproduce at
-their cited symbols; F3's phase-bypass claim was narrowed to the reachable
-authority bypass; NEW-01 records the neutralizer math duplicated between scoring
-and the `get_community` disclosure. All claims remain source-verified; runtime
-not re-probed.
-
-## Index
-
-| Document | Covers |
-| --- | --- |
-| `stage-safety-gate.md` | shared `lotConsumptionBlock` at the donation boundary |
-| `stage-transfer-replay.md` | `deriveDonationTransferId` and duplicate rejection |
-| `stage-intake-cap.md` | `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` per day |
-| `stage-score-neutrality.md` | `environmentalQualityBreakdown` neutralization |
-| `findings-and-fixes.md` | ranked findings with fixes and regressions |
-| `verification.md` | evidence, queries, limits |
-
-## Evidence summary
-
-Critical: 0 · High: 0 · Medium: 1 · Low: 2.
-
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime: **not re-probed**. Evidence is
-`source-verified` by file:line reads.
+No laundered standing or NAV credit was found. The shared safety gate, the
+derived transfer id, the daily cap and the score neutralizer are all present
+and wired. Remaining items are low/informational (`findings-and-fixes.md`).

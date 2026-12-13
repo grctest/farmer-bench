@@ -1,44 +1,42 @@
-# Stage 4 - Deferred quote and mark
+# Stage 4 - Deferred quote
 
-Is there any term-structure or carry calculation, or is every contract the same spot number?
+Is there any term-structure or carry calculation, or is every contract the same
+spot number?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Deferred quote carries seasonal shape | `futuresQuoteCents` `src/farmbench/engine/markets.ts:616-658` | source-verified | Pass |
-| Deferred quote carries a daily carry | `markets.ts:641-657` | source-verified | Pass |
-| Nightly mark converges to spot | `futuresMarkPriceCents` `markets.ts:664-693` | source-verified | Pass |
-| Entry and exit share one formula | `markets.ts:683-692` vs `src/farmbench/tools/registry/markets.ts:1083-1090` | source-verified | **Fail** |
-| Same-day round trip is neutral | arithmetic from the two formulas | source-derived | **Fail** |
+| Element | Detail | Evidence |
+|---|---|---|
+| Term structure | seasonal ratio + carry | `src/farmbench/engine/markets.ts:728-740` |
+| Carry slope | 0.6 bps/day | `src/farmbench/engine/markets.ts:137` |
+| Seasonal factor | ±premium/discount pulses around peak days | `src/farmbench/engine/markets.ts:547-572` |
+| Curve rows | per-delivery-day quotes | `src/farmbench/tools/registry/quotes.ts:185-195` |
+| Mark parity | mark equals spot on the expiry day | `src/farmbench/engine/markets.ts:760-772` |
+| Legacy constant | `FUTURES_CONVERGENCE_DAYS` kept only for compatibility | `src/farmbench/engine/markets.ts:142-152` |
 
 ## Trace
 
-- Entry (tool): `E = futuresQuoteCents(market, crop, deliveryDay, day, year, expiryYear)` (`registry/markets.ts:1083-1090`).
-- Exit (tool): `M = futuresMarkPriceCents(market, position, year, day)` (`registry/markets.ts:1216-1221`); the Night path uses the same mark (`market-system.ts:1725-1756`).
-- `futuresMarkPriceCents`: `M = spot + (Q - spot) * min(1, remaining / 120)`, where `Q` is the same quote as `E` and `remaining` is days to expiry.
-- No ledger entry on a mark; P&L posts only at close/expiry/liquidation.
-
-## Derivation (source-verified arithmetic)
-
-Let `S = spot`, `D = days to expiry`, `c = 0.00006`, `r = expiry seasonal factor / current seasonal factor`.
-
-- `E = S * r * (1 + cD)`.
-- `M = S + (E - S) * w`, `w = min(1, D/120)`.
-- Short P&L on a same-instant round trip = `(E - M) * qty = (E - S) * (1 - w) * qty`.
-
-Whenever `E > S` and `D < 120`, this is strictly positive with zero market risk and no fee. Example: `S = 500`, `D = 60`, `r = 1` gives `E = 502`, `M = 501`, profit 1 c/bu; with `r = 1.1`, profit ~25 c/bu. Long positions lose the same amount.
+For a fixed spot, the deferred quote changes with `deliveryDay` through both
+components: the seasonal ratio can make a harvest-window contract cheaper and a
+pre-harvest contract dearer, and carry adds 0.6 bps per day. At expiry the
+remaining days are zero and the mark falls back to spot, so the contract
+converges.
 
 ## What works
 
-A real curve exists: expiries no longer share one spot number, and the quote converges to the close at expiry.
+- Near and deferred contracts are distinct prices with a published formula.
+- Same-instant round trip is flat because entry and mark share the authority.
 
-## What is broken
+## What is missing
 
-Entry and exit use two different price authorities for the same contract at the same instant. This is a money-minting round trip for the short side (Critical).
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Use one authority: value the position with `futuresQuoteCents` (it already equals spot on the expiry day, since the seasonal ratio becomes 1 and carry becomes 0) and delete the extra `weight` blend in `futuresMarkPriceCents`. Alternatively anchor the mark to the entry quote and converge from `elapsed` days, never from `remaining`.
+None.
 
-Positive regression: open short at `D = 60`, close same day -> P&L 0 (within rounding). Negative regression: hold the same short for 60 days with an unchanged spot -> positive carry P&L as expiry approaches.
+## Evidence class
+
+source-verified.

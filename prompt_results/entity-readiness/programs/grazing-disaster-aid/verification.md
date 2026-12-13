@@ -1,107 +1,62 @@
 # Verification - `grazing_disaster`
 
-## Fixed evidence setup
+How this audit was produced and what was not executed. No runtime probe was
+performed.
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365
-days. No dispatcher probe, test run or provider.
+## Environment
 
-## Commands / queries used
+- Workspace: `/workspace/farmer-bench`, readable throughout; no EIO.
+- Target folder: `prompt_results/entity-readiness/programs/grazing-disaster-aid/`.
+  The previous run's files were replaced by this audit.
+- Nothing outside the target folder was written.
 
-`rg` unavailable; the built-in content-search tool plus direct reads were used. Patterns:
-`evaluateDisasterAid|recordAidFiling|claim_disaster_aid|file_disaster_aid_documents|get_disaster_aid_status`,
-`grantReceiptsNight|grant_payment`,
-`disasterRecovery|disaster_recovery|disaster aid|disasterAid` (insurance engine/night),
-`FORAGE_DISASTER_EVENTS|DISASTER_AID_POOLS_CENTS`.
+## Executed
 
-Reads: `src/farmbench/engine/disaster-aid.ts` (full),
-`src/farmbench/tools/registry/disaster-aid.ts` (full),
-`src/farmbench/tools/registry/logistics.ts:2109-2191`,
-`src/farmbench/tools/registry/quotes.ts:885-926`,
-`src/farmbench/tools/registry/programs.ts:40-163`,
-`src/farmbench/engine/finance/transfers-night.ts:215-290`.
+Static reads of `src/farmbench/engine/disaster-aid.ts`,
+`src/farmbench/tools/registry/disaster-aid.ts`,
+`src/farmbench/tools/registry/logistics.ts`,
+`src/farmbench/tools/registry/programs.ts`,
+`src/farmbench/tools/registry/quotes.ts`,
+`src/farmbench/engine/finance/transfers-night.ts`,
+`src/farmbench/engine/non-crop-insurance.ts` and
+`src/farmbench/catalog/data/events/events.json`.
+Caller searches for `grazing_disaster`, `recordAidFiling`, `grantReceiptsNight`
+and the rate/pool tables.
 
-## Verified
+## Not executed
 
-- Grazing rate and pool are distinct from feed (`disaster-aid.ts:22-40`).
-- Event-kind membership and event-day coverage are enforced (`disaster-aid.ts:121-144`).
-- Dedupe and once-only Night settlement exist (`disaster-aid.ts:70-78`, `:235-248`;
-  `transfers-night.ts:224-287`).
-- `apply_grant` refuses grazing aid (`programs.ts:299-315`) - GD-01 resolved.
+- `bun test`, the check chain and `lat check` (out of scope per RULES.md).
+- No dispatcher probe, app run or live model provider. Whether seed 42 triggers a
+  qualifying forage disaster event is not established.
 
-## Not verified
+## Stage coverage
 
-- Whether a qualifying forage event occurs in a 365-day fixed-seed run (not re-probed).
-- Full pool-exhaustion and second-season behaviour.
-- Generated provider-schema parity (full check chain not run).
+| Prompt stage | Document | Verdict |
+|---|---|---|
+| 1 Program identity | `stage-01-program-identity.md` | distinct rate/pool/docs; no caller amount |
+| 2 Event authority | `stage-02-event-authority.md` | active-event check from state |
+| 3 Evidence | `stage-03-evidence.md` | acreage state-bound; documents not |
+| 4 Lag and dedupe | `stage-04-lag-and-dedupe.md` | claims deduped; filings replaceable; lag clamped |
+| 5 Payment and stacking | `stage-05-payment-and-stacking.md` | pool/cap live; later insurance not reserved |
 
-## Evidence-class summary
+## Prior-caveat disposition
 
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all stage gates and findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+- GD-01 (ungated `apply_grant`): **resolved in current source** -
+  `apply_grant` redirects `grazing_disaster` to `claim_disaster_aid`
+  (`registry/programs.ts:542-558`).
+- GD-04 (double-recovery cap): **partially open** as GD-02 - the shared
+  event/field/year recovery key bounds feed+grazing aid, but the field-bucket
+  split and insurance that settles after aid still allow double recovery.
 
-## Enhancement pass
+## Independent checks
 
-Re-read the whole report set, the prompt `prompts/plan-prompt/program-07-grazing-disaster-aid.md`,
-`lat.md/information-programs.md`, `lat.md/finance-night.md`, and the synthesis
-verification/conflict/overlooked/root-cause documents, then re-derived every finding
-from current source.
+- Duplicate registration: one definition, one filing tool, one claim tool, one status tool.
+- Caller-forged values: rate, pool, acres and loss day come from state at the claim; the filing is the weak link (GD-01).
+- Units: acres x cents/acre, integer cents.
+- Idempotence: claim dedupe key; grant receipt once key.
+- Invariants: the receivable and scheduled item pass the state invariant check after the claim.
+- Repeatability: per event/field/year caps; the pool is run-long.
 
-### Re-verified (source-verified)
+## Overall verdict
 
-- `src/farmbench/engine/disaster-aid.ts`:
-  `FORAGE_DISASTER_EVENTS:11-19`, `DISASTER_AID_RATES_CENTS:22-27`,
-  `DISASTER_AID_POOLS_CENTS:35-40`, `DISASTER_AID_DOCUMENT_IDS:46-50`,
-  `AidFiling:61-67`, `recordAidFiling:88-108`, `farmAcreageForAid:110-119`,
-  `eventCoversLossDay:121-144`, `disasterRecoveryKey:156-162`,
-  `insuredRecoveryCentsForEvent:165-191`, `disasterRecoveryPaidCents:193-211`,
-  `disasterRecoveryCapCents:213-215`, `aidRequiredDocuments:217-221`,
-  `disasterAidStatus:249-316`, `evaluateDisasterAid:355-511` (notice `:374-384`,
-  recovery `:457-480`, payment `:482-506`, lag clamp `:507`).
-- `src/farmbench/tools/registry/disaster-aid.ts` full file:
-  `disasterAidDedupeKey:71-78`, `reportedDay` read `:112`, bucket write `:278-284`.
-- `src/farmbench/tools/registry/logistics.ts:2109-2191` (filing checks
-  `:2143-2177`).
-- `src/farmbench/tools/registry/quotes.ts:893-926` (kind coercion `:905-906`).
-- `src/farmbench/tools/registry/programs.ts:74-127` (`DISASTER_PROGRAMS`),
-  `:299-315` (redirect), `:415-418` (raw due-day pattern), `:1297-1320`
-  (`close_program_documents` consumer).
-- `src/farmbench/engine/finance/insurance-night.ts:268-377` (indemnity posted with
-  no disaster offset).
-- `src/farmbench/engine/forage.ts:207-218`, `:261-301` (forage seam and field record).
-- `src/farmbench/engine/non-crop-insurance.ts:99-117` (`claimNoticeMet`).
-
-### Queries used
-
-- `disaster|recovery|aid` over `insurance-night.ts` (no disaster reference in
-  settlement).
-- `forage` over `src/farmbench/engine` (`extendedSystems.forage` exists; field
-  records are cut records).
-- `reportedDay` over `tools/registry` and `engine` (no clock cross-check on the
-  disaster path).
-- `disasterRecoveryKey|disasterAidDedupeKey|disasterRecoveryPaidCents` over
-  `src/farmbench`.
-- `grep` failures on `src/farmbench` as a whole were caused by an oversized ripgrep
-  record; searches were narrowed to subdirectories and `*.ts`.
-
-### Could not re-verify
-
-- Runtime payment, pool exhaustion, and whether a forage event occurs in the fixed
-  seed: runtime not re-probed. Source arithmetic proves the lag truncation and the
-  double count, not a runtime outcome.
-- Provider-schema acceptance of every claim argument: the full check chain was not run.
-
-### Evidence-class summary (enhancement)
-
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all 9 findings (7 original + 2 new) and stage gates |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-Dispositions: GR-01 corrected, GR-02 confirmed, GR-03 confirmed, GR-04 confirmed,
-GR-05 confirmed, GR-06 confirmed, GR-07 confirmed, NEW-01 new, NEW-02 new.
+**Partially functional.** Grazing aid is a distinct, live, filing-bound payment path; the mutable filing, cap bucket split, lag clamp and self-attested documents are material defects. Economics are bounded but not established without a runtime probe.

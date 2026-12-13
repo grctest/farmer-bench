@@ -1,22 +1,29 @@
-# Gate 5 — Persistent
+# Gate 5 - Persistent
 
-Health, condition, withdrawal, quarantine, disease severity, disposal clock,
-calving/genetics records and cull history must survive tick, phase and year boundaries.
+**Verdict: Pass with caveats.** Herd consequences survive tick, phase and year boundaries; the one documented "year reset" (`resetColostrumForYear`) is narrower than its name suggests but cannot heal an adult cow.
 
 ## Trace tuple
 
-| Element | Detail | Source symbol | Evidence |
-|---|---|---|---|
-| Tick persistence | `finalHerd` spreads health, condition offset, disease, gestation, daysSinceBirth | `livestock-tick.ts:1741-1798` | source-verified |
-| Treatment/withdrawal | `withdrawalTicksRemaining = max(0, start+withdrawal-currentTick)` | `livestock-health.ts:174` | source-verified |
-| Quarantine | `disease.quarantined` + `quarantineUntilDay` | `livestock-sale-gate.ts:465-487` | source-verified |
-| Disposal clock | death movement ordinals paired to dispose tasks | `staleDisposalClock` (`livestock-husbandry.ts:1562-1594`) | source-verified |
-| Colostrum year reset | clears newborns/fed/missed only on birth-year rollover | `resetColostrumForYear` (`livestock-nutrition.ts:390-404`) | source-verified |
-| Movement stamps | withdrawal/quarantine carried on herd replacement | `migrateHerdHealthStamps` (`livestock-movements.ts:729`) | source-verified |
-| Cull history | movement records, capped 256 | `HERD_MOVEMENT_CAP` (per `lat.md/livestock-systems.md:107`) | committed-artifact |
+| Element | Evidence |
+|---|---|
+| Public tool/action and schema | Any consequence-producing action, then `end_phase`/`end_day` across day 365 |
+| Registration/availability predicate | Clock rollover `advancePhase` (`src/farmbench/engine/clock.ts#advancePhase:107-137`) |
+| Handler | No rollover handler touches livestock; state is carried forward
+| Engine mutation | Only per-tick decrements (`disease.daysRemaining`, `severity - 0.01`), never a bulk reset (`livestock-disease.ts:210-271`) |
+| Scheduler/Night caller | Tick each phase; year boundary occurs in the morning phase after day 365 |
+| Persisted state | `healthPct`, `conditionScore`, `conditionScoreHistory`, `disease`, `quarantineUntilDay`, `treatments` (absolute ticks), `vaccinations` (expiry year/day), `colostrum`, `breeding`, `movements` (death/purchase ordinals), `procedures`, `predation`, `weanedHead` |
+| Observation/alert | `withdrawal` clocks, `standstill`, welfare issues, reserve alerts after rollover |
+| Recovery action | Treatment, vet clearance, disposal |
+| Buyer/disposal gate | Sale gate reads absolute tick/day clocks, so rollover cannot clear them |
+| Ledger/NAV settlement | Treatment and disposal keys persist in the ledger; NAV recomputes from carried state |
+| Exact source symbol | `advancePhase` (`clock.ts:107`), `resetColostrumForYear` (`livestock-nutrition.ts:393-407`), `advanceHerdDisease` (`livestock-disease.ts:210-271`) |
+| Evidence class | source-verified |
 
-## Verdict
+## Year-boundary assertions
 
-Functional. `resetColostrumForYear` only clears the neonatal counters and does not heal
-an adult cow (it leaves reserve, SCC, disease and health untouched). Withdrawal,
-quarantine and disposal ordinals are absolute-day keyed and survive rollover.
+- No code iterates livestock at year rollover to reset health, condition, weight, disease, quarantine, withdrawal, calving/genetics history, cull history, parasite load or care ages; `advancePhase` only changes the clock (`clock.ts:107-137`).
+- Disease persists because `daysRemaining` decrements by one per Night and the record survives until it reaches zero (`livestock-disease.ts:212,256-271`). A herd infected on day 360 is still quarantined on day 366.
+- Withdrawal uses absolute ticks (`withdrawalTicksRemaining = startedTick + withdrawalTicks - currentTick`, `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining`), so a year boundary does not shorten it.
+- Quarantine uses absolute ordinals (`quarantineUntilDay`, gate at `livestock-sale-gate.ts:546-558`).
+- `resetColostrumForYear` clears only `newborns`, `calvesFed` and `calvesMissed` when the birth year is older than the clock, and it is called only from `recordHerdBirth` (`livestock-nutrition.ts:415`), i.e. at the next birth, not at rollover. It never touches health or disease, so it cannot heal an adult cow; the newborn mortality window already closes after `COLOSTRUM_WINDOW_DAYS = 2` via `colostrumStatus.windowOpen`.
+- Death-movement ordinals (`yearIndex * 365 + day`) keep the disposal clock across years (`src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock`).

@@ -1,46 +1,64 @@
-# 20 - Compound-disaster-campaign farmer
+# Compound-disaster campaign farmer - agentic readiness audit
 
-Audit of the stacked-hazard lens: are scheduled wind->hail->flood->replant
-campaigns armed, sequenced, amplified and actionable through the public tool
-surface?
+Fresh source-only audit of the scheduled compound-disaster campaign system against current
+`src/farmbench`, for prompt `prompts/environmental-prompts/20-compound-disaster-campaign-farmer.md`.
 
-## Verdict
+**Verdict: PASS WITH RESIDUALS.** The campaign machinery is real: five shipped campaigns including
+`wind_hail_flood_replant`, a persisted schedule, Night-fired steps that create events and
+auto-open playbook incidents, a count-based compound loss factor stamped on overlapping events,
+and consumable playbook actions with priced asset effects. The residuals are that no campaign is
+armed on a standard seeded year unless the agent pays a 250,000c retainer (or a run config selects
+one), arming a past or over-horizon schedule is accepted, and the compound factor is read from the
+first active event rather than the maximum.
 
-**Partially functional.**
+Runtime behavior was **not re-probed**: no app, dispatcher probe, test suite or model provider was
+run. Claims are **source-verified** (`file#symbol`, with line numbers) or **committed-artifact**
+(`docs/reference/scripted-year-baseline.json`).
 
-- **Technical result:** Campaigns are authored
-  (`src/farmbench/engine/weather-compound-disasters.ts:37-197`), can be armed
-  for a retainer (`src/farmbench/engine/events.ts:680-728`,
-  `src/farmbench/tools/registry/events.ts:228-341`), and materialise as real
-  events on their scheduled night (`events.ts:866-907`) with a shared compound
-  factor (`events.ts:909-915`, `:1442-1448`). The factor reaches agronomy
-  settlement (`src/farmbench/engine/agronomy.ts:1563`, `:2023`) and incident
-  pricing (`src/farmbench/engine/emergency-response.ts:565-608`). Playbooks and
-  the `open_incident` / `respond_to_incident` / `get_incident_status` tools are
-  live (`src/farmbench/tools/registry/emergency-response.ts:19-118`).
-- **Economic result:** Not probed at runtime. Amplification exists but is
-  capped and keyed loosely (see findings); the campaign persists across years
-  once armed, so its cost is not one-shot.
+## Stage documents
 
-## Files
+| Stage | Document | Result |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Event reads and campaign read exist; no campaign by default |
+| 2. Schedule | [02-schedule.md](02-schedule.md) | Campaign definitions ship; arming accepts past/over-horizon starts |
+| 3. Stage progression | [03-stage-progression.md](03-stage-progression.md) | Night-fired steps create events; elapsed steps are skipped |
+| 4. Compounding | [04-compounding.md](04-compounding.md) | Count-based factor is real; readers take the first, not the max |
+| 5. Playbooks | [05-playbooks.md](05-playbooks.md) | Incidents auto-open; actions charge and mutate assets |
+| 6. Replant squeeze | [06-replant-squeeze.md](06-replant-squeeze.md) | Time-bounded, priced replant; dead alias and loose targeting |
+| 7. Profit | [07-profit.md](07-profit.md) | Losses and costs are real; reference lens is a machinery proxy |
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-schedule.md](stage-02-schedule.md)
-- [stage-03-stage-progression.md](stage-03-stage-progression.md)
-- [stage-04-compounding.md](stage-04-compounding.md)
-- [stage-05-playbooks.md](stage-05-playbooks.md)
-- [stage-06-replant-squeeze.md](stage-06-replant-squeeze.md)
-- [stage-07-profit.md](stage-07-profit.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Cross-cutting: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Fixed evidence setup
+## Finding counts
 
-seed 1 (prompt example), current ruleset, "standard diversified farm", 365
-days. Runtime **not re-probed**; all claims source-verified with grep/read.
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 1 |
+| Medium | 5 |
+| Low | 2 |
 
-## Enhancement pass
+Top items: arming a campaign with a past start day charges the retainer and silently skips elapsed
+steps (F-01); no campaign is scheduled by default (F-02); authored step severity is stored but not
+priced (F-03); compound-factor readers take the first active event instead of the maximum (F-04);
+a late-armed schedule can run past day 365 (F-05); the reference lens is a machinery-condition
+proxy that never runs a campaign (F-08).
 
-Verdict: Partially functional -> Partially functional (unchanged after re-verification).
-Counts: confirmed 6, corrected 1 (F20-4), invalidated 0, new 1 (NEW-01 Medium: re-arming overwrites the active campaign and charges a second retainer).
-The status tool is now `get_disaster_campaign` (the report's `get_compound_disaster_status` name was stale).
+## What changed since the matching audit
+
+The prompt notes say M5/M6 are resolved via band interpolation and de-duplicated hazard counting,
+and M2 replant pricing has named constants. What reproduces: `eventMagnitude` now interpolates a
+supplied `rawSeverity` (`src/farmbench/engine/events-breadth.ts:76-93`), `activeHazardCount`
+de-duplicates campaign steps (`src/farmbench/engine/events.ts:1404-1432`), and
+`REPLANT_SEED_UNITS`/`REPLANT_YIELD_FACTOR` are named constants
+(`src/farmbench/engine/emergency-response.ts:168-170`). What does not: the loss caller still never
+passes `rawSeverity` (F-03), and the compound-factor readers still take the first active event
+(F-04).
+
+The prompt's remaining caveat - "the wind->hail->flood->replant campaign still does not ship and
+`applyReplantFieldCompletion` has no caller" - splits: the campaign definition **does** ship
+(`src/farmbench/engine/weather-compound-disasters.ts:132-163`), but it is not armed by default
+(F-02), and `applyReplantFieldCompletion` is reachable only through the caller-less
+`replantFieldWorkOrderAlias` (F-06).
+
+F-01..F-07 keep their ids (the issue registry references them); F-08 is new.

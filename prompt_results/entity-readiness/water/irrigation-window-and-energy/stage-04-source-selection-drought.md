@@ -1,24 +1,33 @@
-# Stage 4 — Source selection under drought
+# Stage 4 - Source selection under drought
 
-**Verdict: Partially functional.** Deterministic, but the chosen cut is not the settled cut and deliverable volume is ignored.
+**Stage question:** Is source selection deterministic for a seeded drought, and does the chosen source's drought state reach the irrigation decision?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Partial (cutoff not applied at delivery - IEW-01) | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Partial | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Filter/sort | limit, availability>0, daily LPM; cost ↑, reliability ↓, id | `catalog/water.ts:137-151` | source-verified |
-| Well cut | `1 − 0.25·sev` | `catalog/water.ts:74` | source-verified |
-| Surface cutoff | `0.35 + (1−rel)·0.5 = 0.475` | `catalog/water.ts:76-78` | source-verified |
-| Reclaimed cut | `1 − 0.1·sev` | `catalog/water.ts:75` | source-verified |
-| Severity | active drought magnitude | `engine/water-rights.ts:307`; `engine/events.ts:438` | source-verified |
-| Settlement | always well cut | `engine/water-rights.ts:294` | source-verified |
-| Visibility | per-source availability/recommended | `tools/registry/water.ts:152-171` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Availability formulas per source type | `src/farmbench/catalog/water.ts#waterSourceDroughtAvailability` (70-90) | source-verified | confirmed |
+| Deterministic filter/sort | `#selectWaterSource` (130-172) | source-verified | confirmed |
+| Status publishes availability, capacity and recommendation | `src/farmbench/tools/registry/water.ts` (152-200) | source-verified | confirmed |
+| Feasibility and settlement use `wellCapacityMm` (25% cut) regardless of source type | `src/farmbench/engine/water-rights.ts#wellCapacityMm` (286-301); `#checkIrrigationFeasibility` (735-760); `#applyIrrigateCompletion` (1747-1758) | source-verified | **IEW-01** |
+| Surface right at severity 1: catalog 0, settlement 75% of flow | comparison of the two symbols | source-verified arithmetic | **IEW-01** |
 
 ## Trace
 
-The sort is a total order, so the choice is deterministic. At severity 0 the surface source wins on price (9.9 vs 21.6¢/ML); at severity ≥0.475 it is excluded and the well is chosen. Between those, it can be chosen despite reduced availability.
+Drought event → severity → selection/status cut → held right feasibility/settlement (well cut only) → applied mm.
 
-## Findings
+## Gaps
 
-- **WI-01 (High):** availability 0 at severity 1 does not prevent pumping an owned surface right.
-- Cross-entity (RS-05): the filter does not require `limit × availability ≥ requiredMl`.
+- **IEW-01:** the source-specific drought cut is advisory outside settlement.

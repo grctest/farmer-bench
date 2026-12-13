@@ -1,46 +1,33 @@
-# Stage 06 — Wear, service and breakdown
+# Stage 6 - Wear, service and breakdown
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with SP-08 on service valuation.
 
-Do the service clocks, maintenance quote, capped breakdown hazard and out-of-service pause run, and does a breakdown pause bound spray orders with an actionable recovery?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Tools/status |
-| Reachable | Pass | source-verified | Due from state |
-| Executed | Pass | source-verified | Night service; breakdown |
-| Effective | Pass | source-verified | Reset; spray order paused |
-| Observable & recoverable | Pass | source-verified | Notices |
-| Settled & durable | Pass | source-verified | Persisted |
-| Repeatable & economical | Pass | source-verified | Re-arms |
+100 h / 500 km service; 2% + 12,000c; `breakdownHazard` formula capped .25 and .6 combined;
+breakdown sets `outOfService`, 2/5-day readiness, pauses bound spray orders; `schedule_maintenance`
+recovers.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| 100 h | `src/farmbench/engine/machinery.ts:252, 257-264` | source-verified | Confirmed |
-| 500 km | `machinery.ts:642, 730-738` | source-verified | Confirmed |
-| Cost | `machinery.ts#machineMaintenanceCostCents` (`:267-273`) | source-verified | 2% + 12,000 |
-| Hazard | `machinery.ts#breakdownHazard` (`:317-327`) | source-verified | Capped .25 |
-| Combined cap | `src/farmbench/engine/machinery-system.ts:437-448` | source-verified | 0.6 |
-| Readiness | `machinery-system.ts:495-512` | source-verified | 2/5 days |
-| Pause | `machinery-system.ts:559-573` | source-verified | Any bound order, incl. spray |
-| Recovery | `src/farmbench/tools/registry/machinery.ts:1584-1647` | source-verified | `schedule_maintenance` |
-| Night service | `machinery-system.ts:2614-2729` | source-verified | Confirmed |
+| Claim | Evidence | Class |
+|---|---|---|
+| Intervals | `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` (277), `#machineHoursUntilService` (282-290), `#MACHINE_SERVICE_DISTANCE_KM` (695), `#machineServiceOverdue` (783-797) | source-verified |
+| Cost | `#machineMaintenanceCostCents` (292-299) | source-verified |
+| Hazard/caps | `#breakdownHazard` (342-360); `#machineBreakdownProbability` (362-382) | source-verified |
+| Readiness | `src/farmbench/engine/machinery-system.ts` 495-515 (`condition < 20 ? 5 : 2`) | source-verified |
+| Orders pause | 550-570 | source-verified |
+| Night service | 679-681; `#runScheduledMaintenance` (2707-2800) | source-verified |
 
-## Full trace
+## Finding SP-08 (Medium)
 
-- Tool: `schedule_maintenance`, `repair_machine`.
-- Handler: due check.
-- Engine: Night service; breakdown sets out-of-service.
-- Scheduler: activation `DUE_SERVICE`; pause.
-- Observation: status.
-- Ledger / NAV: repair expense.
-- Invariants: flags.
+Scheduled service restores condition to 100 for `2% of value + 12,000c` (`runScheduledMaintenance`
+2750, 2776-2799). A used sprayer bought at 7,350,000c pays 159,000c while condition 58 -> 100 adds
+`14,000,000 x 0.42 = 5,880,000c` to the appraisal numerator before factors. NAV-based scoring and
+credit can be gamed. Fix: price service from the condition-gain repair basis or cap restored
+condition. Positive regression: NAV gain <= posted cost. Negative regression: clocks still reset.
 
-## Source-verified specifics and gaps
+## Notes
 
-- A missed spray window has downstream crop consequences, but the machinery layer only pauses the order; the crop model does not accelerate pest pressure on a breakdown by itself. That linkage is outside this entity's scope and was not traced.
-- No runtime probe.
+A missed spray window due to a breakdown has crop consequences beyond the machine, which the
+paused-order path preserves (no free completion).

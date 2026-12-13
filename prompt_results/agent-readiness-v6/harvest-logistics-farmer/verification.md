@@ -1,65 +1,69 @@
-# Verification (V33)
+# Verification - harvest-logistics farmer
 
 ## Fixed setup
 
-- seed `42`, current ruleset, opening scenario `standard diversified farm`,
-  horizon `365` days.
-- Runtime: **not re-probed**.
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed**; no dispatcher probe authorized.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- `manage_harvest` actions cart/crew/straw/status are registered and dispatched
-  (`src/farmbench/tools/registry/harvest-logistics.ts:21-133`).
-- Crew booking gates hand harvest (`src/farmbench/tools/registry-work-order-harvest.ts:175-188`)
-  — V33-02 confirmed resolved.
-- `settleDueContractorBookings` has a live Night caller
-  (`src/farmbench/engine/labor-system.ts:516`).
-- Cart starvation and straw fate have no production consumer (repo-wide grep).
+- Registry/schema/dispatch path (`registry.ts`, `dispatcher.ts`,
+  `tool-validation.ts`, `registry-types.ts`).
+- Tools: `get_field_status`, `get_action_capacity`, `get_machinery_status`,
+  `get_contractor_market`, `manage_harvest`, `hire_contractor`,
+  `cancel_contractor_booking`, `get_reputation`, `get_community`.
+- `harvestLogisticsToolEntries` and the engine owners `assignGrainCart`,
+  `bookCustomCrew`, `setStrawFate`, `harvestLogisticsAlerts`, `logisticsFor`
+  (full read of `engine/harvest-logistics.ts`).
+- Contractor market and Night: `contractorWeekQuote`, `bookContractor`,
+  `cancellationPenaltyFromCostCents`, `reputationAdjustedContractorCapacityPct`,
+  `settleDueContractorBookings` and its `labor-system.ts:563` caller.
+- Scheduler/fuel/wear: `capacityResourcesForState` (crew from employed workers),
+  `createSchedulerSystem`, `createMachinerySystem`, `machineFuelBurnL`,
+  `applyMachineWear`.
+- Residue/downstream: `residueKgHaForHarvest`, `applyCropWorkOrderCompletion`,
+  `applyFieldOperationCompletion`, `FieldState.strawFate`.
+- Standing/observation/invariants: `adjustReputation`, `buildObservation`,
+  `assertHarvestLogisticsState`, `assertStateInvariants`, `computeNav`,
+  `scoreFarmRun`.
+- Hand-harvest gate: `handHarvestLabourRequirementForCrop`,
+  `handHarvestCrewCovers` and the harvest-order call site.
 
-## Not verified
+## What was not verified
 
-- No dispatcher call, no 365-day run, no terminal NAV/ledger, no second cycle.
-  Economic viability unproven.
+- No runtime probe, no 365-day run, no tests (batch rules forbid the full suite).
+- `hire-contractor.ts` was read at its booking/cancellation call sites, not in
+  full.
+- `coop-system.ts` settlement was read around the due-booking loop.
+- Persona profitability: **not established**.
+- `lat check` was not run: batch rules forbid the full check chain and the
+  `lat` binary is not installed here.
 
 ## Queries used
 
-- `grep starvationRisk|assignGrainCart|strawFate|settleDueContractorBookings|bookCustomCrew|harvestLogisticsAlerts`
-- `grep` for contractor-capacity exports
-- `grep` for finance exports (cross-prompt)
+- grep `assignGrainCart|bookCustomCrew|setStrawFate|harvestLogisticsAlerts`
+- grep `harvestLogistics|starvationRisk|strawFate`
+- grep `settleDueContractorBookings|contractorWeekQuote|bookContractor|cancellationPenaltyFromCostCents|reputationAdjustedContractorCapacityPct`
+- grep `handHarvest|hand_harvest`
+- python read of `input-schema-fallbacks.json` for `manage_harvest`,
+  `hire_contractor`, `cancel_contractor_booking`
+- reads: `engine/harvest-logistics.ts` (full), `registry/harvest-logistics.ts`
+  (full), `contractor-capacity.ts:300-514`, `coop-system.ts:940-1080`,
+  `registry-work-order-harvest.ts:160-230,555-650`, `capacity.ts:395-430`,
+  `crop-completion.ts:1570-1650`, `crop-zone-commit.ts:700-740`,
+  `observe-views.ts:2840-2860,4425-4445`, `invariants-extra.ts:1070-1105`.
 
 ## Evidence summary
 
-All claims source-verified. Prior-audit notes V33-01/V33-03 re-derived as still
-open; V33-02 re-derived as resolved.
-
-## Enhancement pass
-
-Re-verified against current source (runtime not re-probed; fixed setup
-unchanged: seed 42, current ruleset, `standard diversified farm`, 365 days):
-
-- H1: `starvationRisk` written at `engine/harvest-logistics.ts:95-104`, read
-  only by `harvestLogisticsAlerts` (`:235`) and the 0..1 invariant
-  (`invariants-extra.ts:982-983`).
-- H2: `strawFate` written at `:219`, echoed at
-  `tools/registry/harvest-logistics.ts:117-123` and `observe-views.ts:2037`,
-  declared at `field-state.ts:55`; `residueKgHaForHarvest`
-  (`crop-completion.ts:533-552`) ignores it.
-- M1: `tools/registry/harvest-logistics.ts:38`; `assignGrainCart` `:80-114`
-  (no cart/order validation, duplicates allowed, cap `:17`).
-- M2: `bookCustomCrew` `:117-204` versus `bookContractor`
-  `contractor-capacity.ts:354-431`.
-- M3: only consumer is `handHarvestCrewCovers`
-  (`tools/registry-work-order-harvest.ts:175-188`).
-- L1: corrected scope - also `registry-work-order-harvest.ts:185-186` and the
-  missing end-of-window horizon bound.
-
-Could not re-verify: dispatcher acceptance, a 365-day run, terminal
-NAV/ledger, a second harvest cycle (no probe authorized). Queries used:
-`starvationRisk`, `harvestLogisticsAlerts`, `strawFate`,
-`residueKgHaForHarvest`, `assignGrainCart|bookCustomCrew|setStrawFate`,
-`MAX_CART_ASSIGNMENTS`, plus direct reads of `engine/harvest-logistics.ts`,
-`tools/registry/harvest-logistics.ts`, `contractor-capacity.ts` and
-`registry-work-order-harvest.ts`.
-
-Evidence classes: source-verified for all enhancement claims; runtime-probed
-none; committed-artifact none; historical only the original prompt notes.
+| Claim | Class |
+|---|---|
+| Cart records are alert-only, caller-authored | source-verified |
+| Straw fate unconsumed | source-verified |
+| Crew booking gates hand harvest (V33-02) | source-verified |
+| Crew booking not capacity; labour double-charged | source-verified |
+| Crew records year-less | source-verified |
+| Contractor market/Night settlement live | source-verified |
+| Persona profitability | not established |

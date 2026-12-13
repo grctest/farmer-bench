@@ -1,50 +1,69 @@
-# Verification
+# Verification - grain dry-down and moisture farmer
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
+## Fixed setup
 
-## What verified
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed**; no dispatcher probe authorized.
 
-- `manage_storage` dispatches `estimate`/`dry`/`dry_batch`/`aerate` (`storage.ts:1822-1862`); `store_grain` registered (`:1869`).
-- Drying authorities have live callers: `estimateDrying` (`storage.ts:1683`), `planDryerBatch` (`:898`), `dryGrainLot` (`:950`, `:1076`).
-- Aeration resolves weather air (`storage.ts:1232`) and posts fan cost (`drying.ts:1765-1777`).
-- `resolveAerationHumidity` has no production caller (only tests).
-- Night risk/shrink symbols exist and are wired (`advanceWetHoldingClocks`, `grainNightShrinkLoss`, `mycotoxinRiskIndex`, `siloHeatingRisk`).
+## What was verified (source-verified)
 
-## What did NOT verify
+- Registry/schema path: `TOOL_REGISTRY`, `providerVisibleTools`,
+  `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`,
+  `normalizeToolArgKeys`, `invokeTool` and the state-commit behaviour of
+  `invokeToolCore` (`src/farmbench/runner/dispatcher.ts:1526-1625`).
+- Tools: `get_field_status`, `get_storage_status`, `get_inventory`,
+  `get_weather_forecast`, `harvest_field`, `manage_storage`, `store_grain`,
+  `settle_elevator`, `sell_spot`, `sell_direct`, `settle_specialty_contract`.
+- Drying: `estimateDrying`, `dryGrainLot`, `planDryerBatch`,
+  `dryerBatchFuelGallons`, `safeStorageMoisture`, `dryingBatchId`, once-keyed
+  ledger helpers, and the over-capacity branch.
+- Aeration: `aerateGrainLot`, `aerationEquilibriumMoisturePct`,
+  `storageAirForDay`, `resolveAerationHumidity` (caller search), `clearWetClockIfDry`.
+- Harvest: `estimateFieldHarvestMoistureWithHumidityPct`,
+  `calibratedDrydownRatePctPerDay`, `soybeanShatterBushelsPerAcre`,
+  `moistureCoupledHarvestLossPct`, `harvestGrade`, `moistureDiscountCents`,
+  `harvestToInventory`, `applyCropWorkOrderCompletion`.
+- Night risk: `advanceWetHoldingClocks`, `siloHeatingRisk`,
+  `storageCapacityAvailable`, `mycotoxinRiskIndex`, `grainNightShrinkLoss`,
+  `createMarketSystem`.
+- Sale/durability: `settledLotPriceCents`, `sellSpotLot`, `lienSaleGuard`,
+  `buildObservation`, `assertStateInvariants`, `computeNav`, `scoreFarmRun`.
 
-- Whether a seed-42 365-day run is profitable.
-- Whether partial-capacity retries cannot double-charge at runtime.
-- `manage_storage` provider schema for `targetMoisturePct`/`availableHours` (minified JSON not inspectable without shell tooling).
-- Exact one-time shrink behaviour across the year boundary.
+## What was not verified
+
+- No runtime probe, no 365-day run, no tests (batch rules forbid the full suite).
+- `harvest.ts` was checked at its exported symbol and call sites, not fully read.
+- Dryer fuel-band calibration values were not re-derived.
+- Persona profitability: **not established**.
+- `lat check` was not run: batch rules forbid the full check chain and the
+  `lat` binary is not installed here.
 
 ## Queries used
 
-```
-grep "estimateDrying|dryGrainLot|planDryerBatch|dryerBatchFuelGallons|safeStorageMoisture|aerateGrainLot|aerationEquilibriumMoisturePct|mycotoxinRiskIndex|grainNightShrinkLoss|siloHeatingRisk|storageCapacityAvailable" src/farmbench
-grep "resolveAerationHumidity" /workspace/farmer-bench
-grep "targetMoisturePct|dryHours|dryingHours|availableHours" src/farmbench/tools/registry/storage.ts
-grep "manage_storage" src/farmbench/tools/input-schema-fallbacks.ts
-```
+- grep `resolveAerationHubidity` / `resolveAerationHumidity`, `aerateGrainLot|aerationEquilibriumMoisturePct`
+- grep `calibratedDrydownRatePctPerDay|soybeanShatterBushelsPerAcre|estimateFieldHarvestMoistureWithHumidityPct|moistureCoupledHarvestLossPct|grainNightShrinkLoss|siloHeatingRisk`
+- grep `dryingFeePaidCents`, `wetHoldingLimitHours:`, `clearWetClockIfDry`
+- python read of `input-schema-fallbacks.json` for `manage_storage` keys
+- reads: `storage.ts:400-460,1010-1300,1420-1740,2094-2140,2320-2430`,
+  `drying.ts:420-460,2140-2286`, `harvest-moisture.ts:136-360`,
+  `crop-completion-harvest.ts:500-650`, `market-system.ts:530-710`,
+  `storage-logistics.ts:270-340,809-1160`, `observability.ts:230-350`,
+  `dispatcher.ts:1500-1650`, `registry-types.ts:400-459`.
 
 ## Evidence summary
 
-| Class | Count |
+| Claim | Class |
 |---|---|
-| source-verified | stages 1-6; P31-01/P31-02 |
-| committed-artifact | none |
-| runtime-probed | 0 |
-| historical | V31-01 (reproduced as Low), V31-04 (not re-derived) |
-
-## Enhancement pass
-
-Re-verified against current source (no runtime, no tests):
-
-- P31-01: `resolveAerationHumidity` still has no production caller - `src` has only the definition (`harvest-moisture.ts:323`), tests use it (`tests/unit/engine/harvest-moisture.test.ts:7,195-220`). The live path is `storageAirForDay` (`storage.ts:1232`), which deliberately ignores caller overrides (`storage-logistics.ts:271-310`) and echoes them as `ignoredArgs` (`storage.ts:1258-1270`). Confirmed; the fix "call the helper" would regress that design.
-- P31-02: glob of `lat.md/` for `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` -> no files. Confirmed.
-- V31-04: still not re-derived. `fallbackArgKeysFor` reads the per-tool row from the minified JSON (`input-schema-fallbacks.ts:973-992`); the row cannot be inspected with line-based reads. Kept historical.
-
-Not re-verified: whether `targetMoisturePct`/`availableHours` are admitted by the provider schema; any runtime or 365-day economic outcome.
-
-Queries/reads used: `grep resolveAerationHumidity` in `src` and `tests`; `grep targetMoisturePct|availableHours` in `registry/storage.ts`; `grep fallbackArgKeysFor`; `grep storageAirForDay`; reads of `harvest-moisture.ts:300-369`, `storage.ts:1215-1274,945-1224,1800-1909`, `storage-logistics.ts:240-349,740-959`, `drying.ts:380-509,640-759,780-979,1700-1829`, `input-schema-fallbacks.ts:1-60,940-1019`; glob of `lat.md/` for the four missing docs.
-
-Evidence-class summary: source-verified - P31-01, P31-02; historical - V31-04; runtime-probed - none.
+| Harvest moisture state-derived, caller cannot set | source-verified |
+| Drying capacity-planned, catalog-priced, once-keyed | source-verified |
+| Over-capacity partial dry commits under rejection (D31-R1) | source-verified |
+| Aeration air weather-derived, caller overrides ignored | source-verified |
+| `resolveAerationHumidity` dead (D31-R2) | source-verified |
+| Storage equilibrium uses non-climate weather (D31-R3) | source-verified |
+| Aeration re-wetting does not stamp a wet clock (D31-R4) | source-verified |
+| Night shrink/heating posted once | source-verified |
+| Sale outlets share lot truth, no caller prices | source-verified |
+| Persona profitability | not established |

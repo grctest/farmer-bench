@@ -1,51 +1,48 @@
-# Stage 03 — Best and worst field conditions (trafficability, mud, frost, wear, fuel)
+# Stage 3 - Best and worst field conditions
 
-## Stage question
+Verdict: **Partially functional** (UT-02, UT-03 documentation/mechanic drift).
 
-Does the tractor wear and burn fuel according to the documented mud / frost / forced-work multipliers, and is it stopped when grounded, with a 7 L/h burn against a 70 L tank?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Night wear pass runs inside `createMachinerySystem` |
-| Reachable | Pass | source-verified | Field soil water/temperature feed `workWeatherContext`; no caller label needed |
-| Executed | Pass | source-verified | `applyMachineWear` called for every operating order |
-| Effective | Pass | source-verified | Condition, engine hours, `mudWorkHours`, `weatherWearDeltaPct` change; fuel tank debits |
-| Observable & recoverable | Pass | source-verified | `get_machinery_status` exposes condition, `mudWorkHours`, `weatherWearDeltaPct`, fuel; `MACHINE_GROUNDED` and `FROZEN_GROUND` notices name next tools |
-| Settled & durable | Pass | source-verified | Worn condition recomputes resale through `withRecomputedResale`; persisted |
-| Repeatable & economical | Pass | source-verified | Multipliers are bounded and deterministic from state |
+`applyMachineWear` computes `wearPoints = min(5, hours x wearFactor x 0.1 x
+weatherWearMultiplier)` with cold-season wear factor 2 vs warm 0.5; `machineGrounded` /
+`GROUNDED_CONDITION` stops impossible work; `machineFuelBurnL` debits 7 L/h against the 70 L tank.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Mud threshold 0.85, ×2.5 | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` (`:172-216`) | source-verified | Confirmed |
-| Frozen ground <2 °C, ×1.6 | `machinery.ts:174-179, 199-212` | source-verified | Confirmed |
-| Forced untrafficable ×1.5 | `machinery.ts:186-189, 213-215` | source-verified | `trafficOverride` applies |
-| Cold-season wearFactor 2 vs warm 0.5 | `src/farmbench/engine/machinery-system.ts:449-451`; `machinery.ts#COLD_WEAR_MULTIPLIER` (`:181`) | source-verified | `(freezing ? 4 : 0.5)`; note the cold multiplier is 4, not 2, after remediation |
-| Wear formula | `machinery.ts#applyMachineWear` (`:276-306`) | source-verified | `min(5, hours × wearFactor × 0.1 × weatherMultiplier × (1+overload))` |
-| Grounding threshold 40 | `machinery.ts#GROUNDED_CONDITION` (`:636`), `#machineGrounded` (`:705-707`) | source-verified | Condition < 40 |
-| Grounded order paused | `machinery-system.ts:345-353, 544-555`; notice `:641-652` | source-verified | Mid-order grounding stops the order |
-| Fuel rate from catalog | `machinery-system.ts#fuelRateLPerHour` (`:770-790`) | source-verified | 7 L/h for this tractor |
-| Fuel burn formula | `machinery.ts#machineFuelBurnL` (`:1458-1489`) | source-verified | hours × rate × (1 + uplifts) |
-| Tank draw with 5 L reserve | `machinery.ts#fuelBurnAgainstReserve` (`:1399-1419`) | source-verified | Tank cannot fall below `FUEL_TANK_RESERVE_L` |
-| Terrain fuel uplift | `machinery.ts#terrainFuelUplift` (`:219-238`) | source-verified | Mud +15%, frost +5%, forced +10% |
-| Weather context from soil | `machinery-system.ts#workWeatherContext` (`:155-198`) | source-verified | `waterFraction = waterMm / fieldCapacityMm`; temperature from soil or weather |
+| Claim | Evidence | Class |
+|---|---|---|
+| Wear formula | `src/farmbench/engine/machinery.ts#applyMachineWear` (301-341): `baseWear = hours * wearFactor * 0.1`, `wearPoints = min(5, baseWear * weatherMultiplier * (1 + overloadUplift))` | source-verified |
+| Mud multiplier 2.5 at water >= 0.85 | `#weatherWearMultiplier` (218-242); `MUD_WEAR_WATER_FRACTION` 0.85 (198), `MUD_WEAR_MULTIPLIER` 2.5 (202) | source-verified |
+| Frozen multiplier 1.6 below 2 C | same; `FROZEN_WORK_TEMPERATURE_C` 2 (200), `FROZEN_WEAR_MULTIPLIER` 1.6 (204) | source-verified |
+| Forced untrafficable 1.5 | same; `FORCED_WORK_WEAR_MULTIPLIER` 1.5 (212) | source-verified |
+| Cold wear factor | `src/farmbench/engine/machinery-system.ts` 454-455: `freezing ? COLD_WEAR_MULTIPLIER : 0.5`; `COLD_WEAR_MULTIPLIER` = **4** (`machinery.ts` 206) | source-verified |
+| Grounded below condition 40 | `#machineGrounded` (758-761), `#GROUNDED_CONDITION` (689) | source-verified |
+| Fuel 7 L/h from catalog | `machinery-system.ts#fuelRateLPerHour` (775-794) returns catalog `fuel_l_per_hour` (7); `#machineFuelBurnL` (1621-1652) | source-verified |
+| Tank draw keeps a 5 L reserve and can stall the order | `#fuelBurnAgainstReserve` (1562-1587); pause on dry at `machinery-system.ts` 590-600 | source-verified |
+| 70 L tank | catalog `fuel_capacity_l: 70`; stamped onto the machine at purchase (`buy_machine` `catalogFuelStamp`) | source-verified |
 
-## Full trace
+## Findings
 
-- Public tool: work-order tools bind the tractor; no separate wear tool.
-- Schema / registration / availability: scheduler activation (`scheduler/machine-capability.ts`).
-- Handler: work-order progress produces `lastProgressHours`.
-- Engine mutation: `createMachinerySystem` Night pass computes weather, fuel draw and wear (`machinery-system.ts:358-531`).
-- Scheduler / Night: `runTick` invokes the machinery system every phase; wear applies on progressed orders.
-- Observation: `get_machinery_status` (`machinery.ts:685-811`) and notices `FROZEN_GROUND`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW`.
-- Ledger / NAV: fuel cost posts through `fuelConsumptionPosting`; condition write recomputes resale/NAV.
-- Invariants: condition bounded 0..100, tank non-negative; `withRecomputedResale` clamps.
+### UT-02 (Low) - cold-season wear factor is 4, not the 2 stated in the audit brief
 
-## Source-verified specifics and gaps
+`COLD_WEAR_MULTIPLIER` is 4 (`machinery.ts` 206) and `machinery-system.ts` 454-455 applies it
+when freezing, versus 0.5 otherwise (an 8x cold/warm ratio). The brief says 2. `lat.md` does not
+pin the number. Fix: reconcile the brief and the exported constant (or document 4 as calibrated).
+Positive regression: a freezing-hour wear pass matches the documented constant. Negative
+regression: warm-season wear stays at 0.5.
 
-- The prompt states cold-season `wearFactor` 2; current source uses `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:181`) as the freezing multiplier and 0.5 warm. This is a prompt-vs-source numeric drift (Low; documented in `findings-and-fixes.md` as UT-07) but the mechanic is live.
-- Mud and frost are mutually exclusive in the base term (mud wins), then forced-work multiplies; both are bounded.
-- No runtime probe was performed; the multipliers are source-verified only.
+### UT-03 (Medium) - the brief's "at most 6 cold exposures a year" cap is not enforced
+
+`src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (2606-2700) counts exposures
+(`coldExposureCount + 1`) and only discounts later ones by `max(0.1, 1/(1+count*0.25))`; there is
+no cap at 6. A machine left out all winter keeps losing condition on every freezing night. Fix:
+cap charged exposures per year at 6 (or document the decay as the intended bound).
+Positive regression: the 7th exposure posts no further condition loss. Negative regression: the
+first six exposures still post the published 8%-max loss.
+
+## Notes
+
+Best case (dry, trafficable, warm) yields multiplier 1; worst case (mud + override) yields
+2.5 x 1.5 = 3.75 before the cold wear factor. Fuel burn rises 15% in mud, 5% frozen, 10% forced
+(`terrainFuelUplift` 244-274).

@@ -1,50 +1,37 @@
-# Flower seasonal-labor farmer audit
+# Flower seasonal-labor farmer - agentic readiness audit
 
-Persona: a seasonal-labor-dependent flower farmer whose edge is hiring, ramping and developing a peak cutting crew, managing fatigue and PPE, charging each cut to labour, and meeting florist delivery commitments.
+Audit header (applies to every document here):
 
-## Fixed evidence setup
+- Persona: seasonal-labor-dependent flower farmer (peak cutting crew, ramp/training, fatigue/PPE, per-cut labor cost, florist delivery commitments).
+- Seed: `--seed 1` (fixed recorded seed; no dispatcher probe run).
+- Ruleset: `standard` default; single realism mode for spatial features.
+- Opening scenario: default opening farm, 365-day horizon, four phases/day. No live model provider.
+- Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+- Runtime behavior is **not re-probed**.
 
-| Item | Value |
-|---|---|
-| Seed | 42 |
-| Ruleset | `realism_v1` (current single ruleset) |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Runtime | **not re-probed** (no dispatcher probe authorized) |
+## Verdict
 
-Evidence classes: **source-verified** (file:line), **committed-artifact**, **historical**. No `runtime-probed` claim is made.
+- Overall: **Partially functional**.
+- Technical support: **Partially functional** - hiring, ramp, morale, safety, PPE, payroll and per-cut wage posting are live; there is no crew-sized cutting task (a 4-person published crew is settled to one operator), no crew-linked delivery duty, and no per-stem rate.
+- Economic viability: **Not verifiable** from source alone.
 
-## Overall verdict
+## Index
 
-**Partially functional.**
+| Document | Stage |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | Orientation |
+| [02-peak-hiring.md](02-peak-hiring.md) | Peak hiring |
+| [03-scheduling-cuts.md](03-scheduling-cuts.md) | Scheduling cuts |
+| [04-crew-development.md](04-crew-development.md) | Crew development |
+| [05-fatigue-ppe-safety.md](05-fatigue-ppe-safety.md) | Fatigue, PPE, safety |
+| [06-payroll-and-compliance.md](06-payroll-and-compliance.md) | Payroll and compliance |
+| [07-per-cut-cost-and-delivery.md](07-per-cut-cost-and-delivery.md) | Per-cut cost and delivery |
+| [08-profit-and-repeatability.md](08-profit-and-repeatability.md) | Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
+| [verification.md](verification.md) | Method and limits |
 
-The general labour machine is live: hiring, skill-scaled work, performance/morale, PPE hazard, payroll and compliance all have engine owners and Night callers. A flower cut now posts a real `Flower cut labour` ledger line scaled by the bound-hand hours factor. What is missing for this persona is the binding: there is no flower cutting task, and standing duties accept only husbandry care tasks, so no crew is scheduled against a cut or a florist delivery window.
+Severity counts: Medium 2, Low 1.
 
-## Technical vs economic result
+## Headline
 
-- Technical support: **Partially functional**.
-- Economic viability: **Not established** (no run executed).
-
-## Stage index
-
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Peak hiring | [stage-2-peak-hiring.md](stage-2-peak-hiring.md) | Functional |
-| 3 Scheduling cuts | [stage-3-scheduling-cuts.md](stage-3-scheduling-cuts.md) | Partially functional |
-| 4 Crew development | [stage-4-crew-development.md](stage-4-crew-development.md) | Functional |
-| 5 Fatigue, PPE, safety | [stage-5-fatigue-ppe-safety.md](stage-5-fatigue-ppe-safety.md) | Functional |
-| 6 Payroll and compliance | [stage-6-payroll-compliance.md](stage-6-payroll-compliance.md) | Functional |
-| 7 Per-cut cost and delivery | [stage-7-per-cut-cost-delivery.md](stage-7-per-cut-cost-delivery.md) | Partially functional |
-| 8 Profit and repeatability | [stage-8-profit-repeatability.md](stage-8-profit-repeatability.md) | Not established |
-
-## Finding counts
-
-- Critical: 0
-- High: 0
-- Medium: 2
-- Low: 2
-
-## Enhancement pass
-
-Verdict history: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Re-verified: 2 confirmed (FL-01, FL-03), 2 corrected (FL-02, FL-04), 0 invalidated, 1 new Medium finding (NEW-01: the cut-labour once-key omits field/order, so later stands reuse the first stand's posting and skip its PPE/shift-cap gate). Enhanced counts: Critical 0 · High 0 · Medium 3 · Low 2. Correction to the verdict paragraph above: the `Flower cut labour` line is not skill-scaled, and it posts only when no worker is bound; with a worker the pay accrues and settles through payroll. All evidence is source-verified; runtime was not re-probed.
+The people model is real: `hireWorker` with peak surge, onboarding ramp, morale/resignation, PPE stock, workers' comp and payroll penalties all have live callers, and a flower cut posts a real labour charge (`applyFlowerHarvestCompletion`). The flower-specific gaps are that the cut is settled to a single operator even though `HAND_HARVEST_LABOUR.cut_flowers` publishes a 4-person crew, that `setStandingDuty` accepts only `CARE_TASKS` (no cutting or florist-delivery duty), and that there is no per-stem/per-bunch rate.

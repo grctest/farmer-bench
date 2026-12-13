@@ -1,40 +1,32 @@
-# Reputation-as-collateral farmer audit
+# Reputation-as-collateral farmer - agent-readiness audit
 
-Narrow strategy: deliberately build counterparty reputation to earn better elevator terms, lower professional fees and fewer buyer-standing blocks across one season.
+Source-only audit of FarmBench for the narrow strategy: deliberately build
+counterparty reputation to earn better elevator terms, lower professional fees
+and fewer buyer-standing blocks across a season. Runtime behavior was **not
+re-probed**; all claims are **source-verified** unless labelled otherwise.
 
-## Fixed evidence setup
+## Audit frame (declared, not executed)
 
-- Seed: **42**
-- Ruleset: **current ruleset**
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed** (no public-dispatcher probe authorized)
-
-## Overall verdict
-
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
-functional - unchanged; the enhancement pass confirmed both findings and added one Medium finding.)
-
-Technical result: the counterparty reputation graph is live and state-backed. Elevator/buyer pricing, buyer suspension, regulator compliance weighting, input-supplier pricing, processor standing, landlord standing and the vet procedure fee all read persisted state. Two gaps remain: nutritionist/agronomist standing is published but does not reduce their consultation fees, and a contract-default appeal is unconditionally granted and clears a persisted default plus reputation points.
-
-Economic result: **not verifiable from source alone.** The published price multiplier spans only 0.95..1.05 and terms span 0.9..1.1, so the strategy's edge is bounded and no fixed-seed 365-day run was probed. Generic reference profitability is not evidence for this persona.
+- Seed: `farmbench-audit-114` (fixed audit frame; no run executed)
+- Ruleset: `standard`
+- Opening scenario: standard opening farm
+- Horizon: 365 days / four phases per day
 
 ## Index
 
-- [stage-1-score-authority.md](stage-1-score-authority.md)
-- [stage-2-elevator-terms.md](stage-2-elevator-terms.md)
-- [stage-3-service-fees.md](stage-3-service-fees.md)
-- [stage-4-buyer-block.md](stage-4-buyer-block.md)
-- [stage-5-default-memory.md](stage-5-default-memory.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Section-3 stage | Verdict |
+| --- | --- | --- |
+| [01-score-authority.md](01-score-authority.md) | Score authority | Fully functional |
+| [02-elevator-terms.md](02-elevator-terms.md) | Elevator terms | Fully functional |
+| [03-service-fees.md](03-service-fees.md) | Service fees | Partially functional |
+| [04-buyer-block.md](04-buyer-block.md) | Buyer block | Partially functional |
+| [05-default-memory.md](05-default-memory.md) | Default memory | Fully functional |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | REP-01, REP-02 (Medium) |
+| [verification.md](verification.md) | Method, evidence, limits | - |
 
-## Evidence classes
+## Overall verdict
 
-Claims below are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No runtime-probed claim is made. Source arithmetic can prove an impossibility; it cannot prove a dispatcher path succeeds.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe). Counts: **2 confirmed, 0 corrected,
-0 invalidated, 1 new** (Medium). The original verdict is unchanged. See
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+**Partially functional.** Reputation is one persisted, bounded authority that
+prices sales, terms and blocks across outlets, and defaults are remembered.
+The declared multiplier is not applied to every professional fee (REP-01), and a
+score-band blacklist has no remediation path (REP-02).

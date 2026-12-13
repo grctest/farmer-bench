@@ -2,27 +2,35 @@
 
 ## Method
 
-Source-first audit of the current tree (`src/farmbench/engine/certifications.ts`, catalog JSON):
+Source-first audit of the current tree, following the prompt contract:
 
-- Catalog row: 0 years, 10% premium, 1,200c/acre, 1 record, 20% audit, 6 crop ids.
-- Shared pipeline verified in the organic audit (records gate, audit draw, sale resolution by crop coverage and outlet match).
+1. Read the non-test `lat.md/` documents (certification and program sections of `compliance-trade.md`, `information-programs.md`, `marketing-channels.md`, `events-markets.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`), plus `README.md`/`CHANGELOG.md` as time allowed, and this project's `AGENTS.md`.
+2. Traced `TOOL_REGISTRY` -> `certificationToolEntries` (`src/farmbench/tools/registry.ts:173`) -> `availableToolsForState` (`:955-979`) -> `validateToolArgs`/`normalizeToolArgKeys` -> handler -> engine mutation -> Night -> observation -> scoring -> invariants.
+3. Read the exact source for every claim: `src/farmbench/engine/certifications.ts` (whole file), `src/farmbench/tools/registry/certification.ts`, `src/farmbench/tools/registry/compliance.ts:990-1185`, `src/farmbench/engine/finance/lending-night.ts:120-160`, `src/farmbench/engine/observe-views.ts:840-880,1160-1300`, `src/farmbench/engine/observe-alerts.ts:670-720,950-1000`, `src/farmbench/engine/scoring.ts:880-1030,1090-1145,1410-1445`, `src/farmbench/engine/state/invariants-extra.ts:875-940`, `src/farmbench/engine/state/compliance-state.ts:19-53`, `src/farmbench/engine/state/field-state.ts:115-170,430-445`, the sale callers (`market-channels.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `logistics.ts`, `registry-livestock-sales.ts`) at the cited lines, `src/farmbench/catalog/data/certifications/certifications.json`, `src/farmbench/catalog/data/markets/markets.json:151-185`, and `src/farmbench/catalog/schemas.ts:449-481`.
+
+## Persona / evidence parameters
+
+| Parameter | Value |
+|---|---|
+| Seed | 42 (recorded; not executed) |
+| Ruleset | `realism_v1` (`src/farmbench/runner/run-provenance.ts:67`) |
+| Opening scenario | `standard` difficulty (`src/farmbench/runner/difficulty.ts:44`) |
+| Horizon | 365 days, four-phase clock |
+| Runtime probe | **not re-probed** (no operator authorization; rules forbid running the app) |
+
+## Evidence classes
+
+Every material claim in the stage documents is labelled **source-verified**. No **runtime-probed** claim exists. No **committed-artifact** or **historical** claim is used to establish current status.
+
+## Query log (read/grep only)
+
+`grass_fed`, `certificationCoversCrop`, `certificationPremiumPct`, `resolveCertificationationSale` callers, `certificationRecordsComplete`, `certificationEvidenceCorroborated`, `fieldHistory`, `FieldHistoryEntry`, `auditCertificationsNight`, `certificationDefinitions`, `requires_certification`, `expiresAt`, `certificationNavCents`, `apply_certification`, `log_certification_record`, `reinstate_certification`, `speciesForLivestockProduct`, `marketCrop`.
 
 ## Not verified
 
-- Whether livestock product sales reach the certification sale resolver with a matching crop id (GF-F01).
-- Pasture/grazing record evidence specifics.
-- Any runtime outcome or profitability (no probe).
+- Any runtime outcome (sale success, dispatcher path), profitability, or a fixed-seed 365-day replay.
+- Whether a real agent can satisfy the record duty inside one season without friction - source says yes through a completed work order or herd procedure, but this is not probed.
 
-## Enhancement pass
+## Counts
 
-Re-verified against current source only; no runtime probe (seed 42, current ruleset, "standard diversified farm", 365-day horizon not re-run).
-
-- GF-F01 is now settled (was "not verified"): `resolveCertificationSale` receives `cropId: productId` from the livestock sale (`src/farmbench/tools/livestock/registry-livestock-sales.ts:800-808`, `productId` read at `:434`), and `certificationCoversCrop` is a plain `crop_ids.includes(cropId)` (`src/farmbench/engine/certifications.ts:184-191`). The `grass_fed` catalog row covers six crops and no livestock product (`src/farmbench/catalog/data/certifications/certifications.json:76-86`). The premium is unreachable on livestock products and reachable on unrelated crop sales; re-graded Medium -> High.
-- Enrolment practice gate: `certificationPracticeReady` requires range housing, forage fields or a forage crop stand for `grass_fed` (`certifications.ts:403-418`). Confirmed.
-- Live path: records gate (`certifications.ts:522-553`), seeded audit (`:556-575`), Night audit (`:674-775`) wired at `src/farmbench/engine/finance/lending-night.ts:145-157`, suspension (`:856-878`) and paid reinstatement (`src/farmbench/tools/registry/compliance.ts:1008-1104`). Confirmed.
-- Premium math: NEW-01 derived at `certifications.ts:258-263` against the call sites above.
-- Catalog numbers in the README (0 years, 10%, 1,200c/acre, 1 record, 20% audit, 6 crops) re-read and unchanged.
-
-Queries used (read/grep only): `certificationCoversCrop`, `resolveCertificationSale(`, `outletCertification`, `certificationExpectedRecords`, `certificationRecordsComplete`, `auditCertificationsNight`, `certificationPracticeReady`; direct reads of `certifications.ts`, `registry-livestock-sales.ts:760-850`, `markets.ts:755-805`, `logistics.ts:1780-1840`, `market-channels.ts:1050-1130`, `markets-tool-sell-spot.ts:330-430`, `certification.ts`, `compliance.ts:1000-1108`, `lending-night.ts:110-160`, `lat.md/compliance-trade.md`.
-
-Evidence-class summary: every material claim in this pass is source-verified; runtime not re-probed. Counts: confirmed 0, corrected 1, invalidated 0, new 1.
+Critical 0, High 1, Medium 3, Low 4. Overall verdict: **Partially functional**; economics **not established**.

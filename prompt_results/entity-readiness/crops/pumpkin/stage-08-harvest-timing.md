@@ -1,44 +1,35 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 08 - Harvest timing: right, too early, too late
 
-**Stage question:** Is the Oct 1–20 window enforced, is frost before window end priced, is field harvest moisture estimated and consumed, and is the produce grade kept out of grain-moisture pricing? Is a drydown forecast visible before the agent books hand labour?
+**Verdict: Fully functional.** Produce fruit-water handling, frost injury, holding state, immature grading and a 7-day read are all live before and at harvest. No finding in this stage.
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `harvest_field`, `get_field_status`, `get_storage_status` |
-| Reachable | PASS | source-verified | harvest order within window |
-| Executed | PASS (source) | source-verified | harvest completion computes moisture, frost injury and grade |
-| Effective | PASS | source-verified | moisture/immaturity/frost move value and quantity |
-| Observable & recoverable | PARTIAL | source-verified | window and frost risk published; drydown projection absent from field status |
-| Settled & durable | PASS | source-verified | moisture and grade persist on the lot |
-| Repeatable & economical | PARTIAL | source-verified | no run executed |
+Harvest window Oct 1-20, before a hard frost. Early means immature fruit, poor colour/sugar, high water and an immature-grade dock; late means frost-killed vines/fruit, chilling injury, field rot and mud. `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture` and `moistureDiscountCents` must be consumed where a produce grading path applies, the fresh-market grade must not be priced as grain moisture, and a frost/drydown forecast must be published before booking hand labour.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Harvest window Oct 1–20 | `src/farmbench/catalog/data/crops/pumpkin.json` (`harvest.window`) | source-verified | PASS |
-| Out-of-window order is refused with enabling tool | `tests/unit/entity-readiness/crops-dry-bean.test.ts` pattern; `tools/registry-work-order-harvest.ts` window gate | source-verified | PASS |
-| Field harvest moisture is estimated from the profile | `src/farmbench/engine/harvest-moisture.ts:30` (`estimateFieldHarvestMoisturePct`), caller `harvest-moisture.ts:300` | source-verified | PASS |
-| Moisture-coupled harvest loss is consumed | `src/farmbench/engine/crop-completion-harvest.ts:579` | source-verified | PASS |
-| Frost injury folded into quantity/value | `src/farmbench/engine/crop-completion-harvest.ts:678-686`, `:1404` | source-verified | PASS |
-| Immature high-water lot grades `immature` | `src/farmbench/engine/crop-quality.ts:1080-1105` | source-verified | PASS |
-| Produce moisture is not treated as grain moisture at spot | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:568-570` (`isProduceLot` → zero mycotoxin risk) | source-verified | PASS |
-| Drydown forecast in field status | `src/farmbench/engine/observability.ts:840-870` (frost only); `observe-views.ts:816-855` (moisture preview is for stored lots) | source-verified | **GAP** |
-| `drydownMoisture` has a live caller | `src/farmbench/engine/harvest.ts:250`, `:1036` (`moistureSettlementPreview`) | source-verified | PARTIAL (stored-lot preview only) |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Harvest window | Present | `pumpkin.json` Oct 1-20, `year_offset: 0`; outside-window is a non-blocking warning | source-verified |
+| Produce moisture profile | Present | Typical 85-90% fruit water, ideal 80-85%, `field_drydown_rate_pct_per_day: null` (no grain drydown) | source-verified |
+| Field moisture / produce branch | Live | `estimateHarvestMoisture` returns the produce profile band with basis "catalog produce fruit-water profile (no field drydown)"; `harvestQualityOverlay` produce branch sets `moisturePct: null` and `testWeight: null` so grain moisture math is not applied | source-verified |
+| Moisture-coupled loss | N/A for produce | `crop-completion-harvest.ts` skips `moistureCoupledHarvestLossPct` for `handling_class === 'produce'` (fruit water is priced by the immature grade, not a bushel dock) | source-verified |
+| Drydown | N/A | No field drydown for pumpkin; `predictedHarvestMoisture` publishes the catalog profile band instead | source-verified |
+| Moisture discount | Not applied to produce | `moistureDiscountCents` is the grain/elevator preview; pumpkin prices through produce grade and unit value | source-verified |
+| Immature grade | Live | `harvestQualityOverlay` produce branch marks `immature` when the stand is not mature and fruit water exceeds the ideal max, with value factor 0.85 | source-verified |
+| Frost injury | Live | `pumpkinFrostInjuryPct` from sub -1 C nights in the prior fortnight, `pumpkinFrostGradeCeiling`, quantity and value haircuts | source-verified |
+| Holding state at harvest | Live | Produce `storageQuality` stamped (handling class, storability, stored day) so Night rot can age it | source-verified |
+| Frost/drydown forecast before labour | Live | Harvest booking publishes `forecastMinC`/frost override; `get_field_status` publishes `predictedHarvestMoisture` and frost projection | source-verified |
 
 ## Trace
 
-`harvest_field` → harvest work-order handler → window/catalog check → `applyCropWorkOrderCompletion` → `estimateFieldHarvestMoisturePct` + `moistureCoupledHarvestLossPct` → `harvestQualityOverlay` (produce branch: immaturity, frost ceiling, holding clock) → `harvestToInventory` (integer pounds, grade, moisture) → observation (`frostRisk`, `predictedMaturityDay`) → no immediate ledger sale; inventory value → produce holding at Night → sale settlement.
+- Booking: `harvest_field` -> `createHarvestWorkOrder` -> `weather.ts#frostHarvestGate` (explicit override for frost-sensitive harvests, persisted on `WorkOrderEffectData`).
+- Settlement: `applyHarvestCompletion` -> `harvestQualityOverlay` (produce branch) -> `harvestToInventory`.
+- Zoned: `settleZonedHarvest` -> `harvestQualityOverlay` with frost nights derived the same way.
+- Persisted: lot `valueCents`, `grade`, `storageQuality`, `bruisePct`; no grain moisture/test weight for produce.
+- Observation: `get_field_status.predictedHarvestMoisture`, frost projections.
 
-## Source-verified specifics
+## Notes
 
-- Pumpkin is a `produce` handling class: `elevator_drying_gate_pct` and `elevator_severe_moisture_pct` are `null`, so grain moisture shrink/drying never applies.
-- `pumpkinFrostInjuryPct` converts freezing nights below −1 °C into a bounded injury share and `pumpkinFrostGradeCeiling` caps the grade (`crop-quality.ts:2117-2140`).
-- The produce holding profile is stamped at harvest with the catalog midpoint temperature/RH (`crop-quality.ts:1100-1106`).
-
-## Gaps
-
-- `get_field_status` publishes frost risk but no projected harvest moisture. The agent must book hand labour (which has a crew/cash gate) without a moisture/drydown forecast; only a stored lot exposes `projectedMoisturePct` (`observe-views.ts:854`). (Medium, PK-04.)
-  - **Enhancement pass correction:** a `predictedHarvestMoisture` row is now published in `get_field_status` (`observability.ts:1151-1160`), but for produce it is the static catalog fruit-water band from `w3-read-tools.ts:147-164` (basis "no field drydown"), not a weather-driven forecast. The gap is narrowed, not gone.
+- Because the produce profile has `field_drydown_rate_pct_per_day: null`, the prompt's `drydownMoisture`/`moistureDiscountCents` checks do not apply to pumpkins; the fresh-market grade is not silently priced as grain moisture (`moisturePct` stays null on the lot). That is the correct design, not a gap.
+- Harvest before a hard frost is enforced as a priced frost gate with an override, not a hard calendar lock.

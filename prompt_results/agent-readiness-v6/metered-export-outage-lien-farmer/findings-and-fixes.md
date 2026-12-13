@@ -1,55 +1,38 @@
 # Findings and fixes - metered-export-outage-lien farmer
 
-Ranked. No Critical, High or Medium findings remain in current source.
+Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Runtime not re-probed; all findings are source-verified against current `src/farmbench`.
 
-## Counts
+Counts: Critical 0, High 0, Medium 0, Low 3.
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 2 |
+## MEX-01 (Low) - Transfer switch is optional for generator carry
 
----
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/power-system.ts#generatorUsable` (lines 147-155), `#installGenerator` (lines 477-521), `src/farmbench/engine/automation-assets.ts` (`generator_auto_transfer` install).
+- Why: `installGenerator` always sets `autoTransfer: true`, and `generatorUsable` returns `true` when the automation asset list exists but holds no `generator_auto_transfer` asset (it only checks condition when one exists). A generator registered through `buy_infrastructure` therefore carries outage load without a live transfer-switch asset, while a farm that owns a worn transfer switch is blocked. The stage-3 requirement is that auto-transfer be a real asset, not a flag.
+- Fix: derive `autoTransfer` in `installGenerator` from a serviced `generator_auto_transfer` asset (and from the infrastructure path only if it registers an equivalent switch), and make `generatorUsable` return `false` with an enabling tool when backup is claimed without one.
+- Positive regression: registering a generator with no transfer-switch asset leaves `powerAvailable` false during an outage and pauses automation with an enabling tool.
+- Negative regression: with a serviced transfer switch, the 3-day outage keeps cold chain and irrigation rules running while fuel posts.
 
-## F104-N1 (Low, confirmed) - source-verified
+## MEX-02 (Low) - Export meter accrues while the grid is down
 
-- File/symbol: `src/farmbench/engine/power-system.ts#generatorUsable` (lines 143-147).
-- Why: when `automationAssets` is absent, or present but contains no `generator_auto_transfer` asset, the function returns `true` and trusts the `power.autoTransfer` flag alone. A farm that kept the flag (e.g. restored state, migrated snapshot, or a sold asset path that missed the clear) could carry an outage without the physical transfer switch. The notice for `generator_auto_transfer` is explicitly notice-only (`automation-effects.ts:599-608`), so the flag is the only live authority here.
-- Exact fix: require a serviced `generator_auto_transfer` asset when the asset collection exists, or derive `autoTransfer` from the asset rather than storing it independently. E.g. return false when `assets !== undefined && !assets.some(a => a.kind === 'generator_auto_transfer' && a.conditionPct > 0)`.
-- Positive regression scenario: state with `power.autoTransfer = true` but no auto-transfer asset -> `generatorUsable` false, outage not carried, fuel not burned, and `powerAvailable` false.
-- Negative regression scenario: state with a serviced auto-transfer asset -> `generatorUsable` true and a carried outage burns fuel exactly once per night.
-- Re-verified: `src/farmbench/engine/power-system.ts:143-151` (source-verified) - both early `return true` branches are unchanged.
-- Fix assessment: **Needs improvement.** `installGenerator` is also called by infrastructure registration (`tools/registry/infrastructure.ts:178-185`) and sets `autoTransfer: true` without creating a `generator_auto_transfer` automation asset; the proposed rule would make such a legitimately registered generator unusable whenever any other automation asset exists. The fix should either migrate that path to create/require the transfer-switch asset or treat an infrastructure `generator` asset as sufficient authority. Regression to test: register a generator via `register_infrastructure_asset` while an unrelated automation asset exists -> backup power still usable.
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/power-system.ts#creditPowerExportMeter` (lines 524-565) versus `#settlePowerExport` grid check (lines 656-671); caller `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (lines 1006-1011).
+- Why: `settleEnergyContracts` credits the grid-export share to `exportMeterKwh` even when `power.gridUp` is false. Settlement is correctly refused during the outage, but the meter accumulates exportable kWh for a period in which no grid export was physically possible, and pays it after restoration. The prompt's stage-2 intent is that an outage pauses export.
+- Fix: in `creditPowerExportMeter`, hold or skip credits while `power.gridUp === false` (or discount the export share by outage days at settlement), keeping the meter balance unchanged rather than silently accruing.
+- Positive regression: settling energy contracts during a 3-day outage leaves the export meter unchanged; after restoration, only post-outage export settles.
+- Negative regression: normal settlement with a live grid still credits and settles the export share once.
 
----
+## MEX-03 (Low) - `power_export` lien branch is unreachable
 
-## F104-N2 (Low, confirmed) - source-verified
+- Evidence class: source-verified.
+- Where: `src/farmbench/tools/registry/diversification.ts#powerExportLienBlock` (lines 82-95) versus `src/farmbench/engine/lender.ts#resolveCollateralValueCents` (lines 710-745).
+- Why: the guard checks collateral id `power_export` plus each energy-site id, but `pledge_collateral` can only accept ids that resolve to a machine, structure or receipted lot. No structure, machine or lot has id `power_export`, so that branch can never be pledged; only converted energy-site structures can. The guard is not wrong, but its advertised meter collateral is dead.
+- Fix: register the export meter as a pledgeable structure (or asset id) with a resale/NAV basis, or drop `power_export` from the guard and document that only site ids are pledgeable.
+- Positive regression: pledging an energy site blocks both export tool names with `SALE_REQUIRES_LIEN_RELEASE`.
+- Negative regression: an unpledged meter settles once.
 
-- File/symbol: `src/farmbench/engine/power-system.ts#advancePowerNight` (lines 350-381).
-- Why: when the outage ends (`remaining === 0`), `cause` is stripped from the persisted power state (`withoutCause`). Post-recovery diagnostics lose the cause even though the incident notices remain. This is a minor observability loss, not a corruption.
-- Exact fix: retain a `lastCause` (or leave `cause` until the next outage) so status can report what happened.
-- Positive regression scenario: after an outage ends, `get_power_status` still reports the last cause.
-- Negative regression scenario: a new outage overwrites the last cause and `gridUp` returns to true.
-- Re-verified: `src/farmbench/engine/power-system.ts:350-381` (source-verified) - `const { cause: _clearedCause, ...withoutCause } = power` is applied only when `remaining === 0`.
-- Fix assessment: **Valid as written.** A `lastCause` field must be added to `PowerState` and preserved by `reportGridOutage`; the negative regression is already the current overwrite behaviour.
+## Prior M104 items
 
----
-
-## Prior M104-01..03 claims (re-audited, not re-reported as open)
-
-- M104-01 caller `cause` persisted verbatim: not reproducible. `reportGridOutage` normalizes to a known cause or `unclassified` (`power-system.ts:268-283`).
-- M104-02 `generatorUsable` false without a live asset: not reproducible as stated; code returns true (the inverse is F104-N1).
-- M104-03 pledge/lien notice ids keyed by array length: not reproducible. Ids use `nextCreditSequence(funds)` plus `uniqueNoticeId` (`finance-credit.ts:813,834,888,935`).
-- Re-verified (source-verified): `power-system.ts:268-283`; `finance-credit.ts:85,813,833,888,934`.
-
-## Enhancement pass summary
-
-- F104-N1: confirmed (source-verified, `power-system.ts:143-151`); fix assessed Needs improvement
-  (infrastructure-registered generator has no transfer-switch asset).
-- F104-N2: confirmed (source-verified, `power-system.ts:350-381`); fix Valid as written.
-- M104-01: confirmed not reproducible (`power-system.ts:268-283`).
-- M104-02: confirmed not reproducible; inverse tracked as F104-N1.
-- M104-03: confirmed not reproducible (`finance-credit.ts:813,834,888,935`).
-- Counts: confirmed 2, corrected 0, invalidated 0, new 0.
+- M104-01 (caller `cause` persisted verbatim): current `reportGridOutage` normalizes `cause` against known storm/`power_outage`/`unspecified` ids and stores `unclassified` otherwise; not re-reported.
+- M104-02: re-derived as MEX-01 above.
+- M104-03 (notice ids keyed by array length): current pledge/release notices use `nextCreditSequence(funds['credit_request_seq'])`; not re-reported.

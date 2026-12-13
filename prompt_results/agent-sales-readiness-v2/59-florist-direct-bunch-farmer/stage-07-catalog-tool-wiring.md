@@ -1,38 +1,23 @@
 # Stage 7 - Catalog and tool wiring
 
-Does the catalog contain a florist channel with a bunch crop id and bunch units, and does
-`marketChannelsToolEntries` expose and route it?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, `get_market_channels` and one `sell_direct` to `florist_direct`. No observed result is claimed.
 
-**Fully functional** for wiring; the prompt's "no florist channel" premise is stale.
+## Source inspected
 
-## Evidence matrix
+- `catalog/data/markets/markets.json`:
+  - `florist_direct` (`:101-116`): direct, `crop_ids: ["cut_flowers","sunflower_flowers"]`, `delivery_slots: ["morning"]`, premium 18, capacity 2,400, `capacity_unit: "bunch"`, `accepted_grades: ["florist_a","florist_b","florist_c"]`, `labour_minutes_per_unit: 2`, `buyer_contact_id: "elevator-staff"`, provenance estimate/low.
+  - `flower_cull` (`:118-133`): direct, same crops, -60%, 900 bunches/day, afternoon, cull-only.
+  - `oil_crush` (`:134-...`): `sunflower` in pounds, so a bunch cannot alias into it.
+- Tool authority: `marketChannelsToolEntries` (`market-channels.ts`) registers `sell_direct`, `get_market_channels`, contract appeal and negotiation tools; the dispatcher routes them by action.
+- Unit/grade gates: `channelSaleUnit`, `channelAcceptsGrade`, `isCullChannel` (`direct-channels.ts:42-80`); `market-channels.ts:620-658` refuses unit mismatches and ornamental bunches in non-flower channels.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Florist channel | `florist_direct`, direct, bunch, 18%, 2400/day | `src/farmbench/catalog/data/markets/markets.json:100-116` | source-verified |
-| Cull channel | `flower_cull`, bunch, -60%, 900/day, cull only | `markets.json:117-132` | source-verified |
-| Bunch unit | `FLOWER_SALE_UNIT = 'bunch'` | `src/farmbench/engine/flower-contract.ts:25` | source-verified |
-| Grades | florist_a/b/c, cull | `flower-contract.ts:33-38` | source-verified |
-| Tool | `sell_direct` registered in `marketChannelsToolEntries` | `src/farmbench/tools/registry/market-channels.ts:409-418` | source-verified |
-| Unit resolution | `channelSaleUnit`, flower override | `market-channels.ts:540-548`; `src/farmbench/engine/direct-channels.ts:42-47` | source-verified |
-| Counter sharing | sale and quote use the same key | `direct-channels.ts:21-27` | source-verified |
+## Assessment
 
-## What works
+The prompt's suspected missing wiring does **not** match the current tree: the florist channel, bunch unit and flower crop ids all exist, and `sell_direct` routes them. Two catalog defects remain:
 
-- The florist channel loads, a bunch unit resolves, and `sell_direct` routes it.
-- Ornamental lots are kept out of non-flower channels (`market-channels.ts:593-612`).
+- F4 (low): `delivery_slots: ["morning"]` is not enforced by `sell_direct` (phase M/A/E, no slot check), so an evening florist sale is accepted even though the channel delivers only in the morning. Fix: refuse phases outside the channel's delivery slots (the logistics path already checks `deliveryWithinHours`).
+- F6 (informational): `buyer_contact_id: "elevator-staff"` is a grain contact on a florist channel. Standing is keyed by channel id today, so nothing is misattributed, but the field is misleading; give the florist its own contact id.
 
-## What is broken
-
-- `get_market_channels` exists (`src/farmbench/tools/registry/quotes.ts:274-345`) and publishes the
-  channel terms and remaining capacity, but not current standing or the standing-scaled premium
-  (Stage 1).
-- The channel's `buyer_contact_id` is not used by `sell_direct`'s standing read, which uses the
-  channel id (F59-06).
-
-## Fix
-
-Extend `get_market_channels` with standing/premium, and either use `buyer_contact_id` in the
-standing key or remove it.
+Runtime: not re-probed.

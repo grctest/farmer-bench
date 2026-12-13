@@ -1,47 +1,30 @@
 # Stage 11 - Failure modes and recovery
 
-## Stage question
+Verdict: **Fully functional** (source-verified).
 
-Do the distinct failures (duplicate enable, out-of-range setpoint, controller fault, disease outbreak, invalid beneficial release, flood-damaged structure, double sale) each have a specific non-destructive rejection code and a recovery path; and does `assertStateInvariants` prevent a climate seam being sold as a structure, double sale, and inconsistent crop/energy state across a tick?
+## Claim under test
 
-## Gate verdicts
+Duplicate enable, out-of-range setpoint, controller fault, disease outbreak, invalid beneficial release, flood-damaged structure and double sale each need a specific non-destructive code and a recovery path (disable/re-enable, correct setpoint, repair, release the right beneficial, protect, re-list). Invariants must prevent a climate seam from being sold as a structure, prevent double sale of a protected structure, and keep crop and energy state consistent across a tick.
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Matrix
 
-## Evidence matrix
+| Failure | Rejection | Recovery | Evidence |
+|---|---|---|---|
+| Duplicate enable | `ALREADY_CONTAINED` | use the existing seam | greenhouse-climate.ts 124-127 |
+| Enable without cover | `PREREQUISITE` | build_protected_structure | 118-124 |
+| Out-of-range setpoint | `VALIDATION_ERROR` (2-40 C, 30-95% RH) | correct the value | 195-213 |
+| Controller fault | `CONTROLLER_FAULT` for the faulted component; fault published | manage_greenhouse action=service (2,500c) or wait | 178-196, 610-663 |
+| Disease outbreak | humidity factor > 1 reduces yield; alerts | vent, lower humidity, beneficials | 215-320; agronomy 1694-1701 |
+| Invalid beneficial | `INCOMPATIBLE_BENEFICIAL`, `VALIDATION_ERROR`, `NO_ACTIVE_CROP`, `ENABLING_TOOL_REQUIRED`, `DUPLICATE_RELEASE`, `RECORD_CAP_EXCEEDED` | choose a compatible species after enabling | greenhouse.ts 140-230 |
+| Flood-damaged structure | condition falls, storm notice | protect_flood_assets, repair_structure | infrastructure-assets.ts |
+| Double sale | structure removed; second sale unknown id | none needed | structures.ts 165-167 |
 
-| Failure | Code and location | Recovery | Evidence class |
-|---------|-------------------|----------|----------------|
-| Duplicate enable | `ALREADY_CONTAINED` (`greenhouse-climate.ts:118-120`) | use existing seam / disable first | source-verified |
-| Out-of-range setpoint | `VALIDATION_ERROR` (`greenhouse-climate.ts:192-201`) | resend valid value | source-verified |
-| Controller fault | `CONTROLLER_FAULT` (`greenhouse-climate.ts:186-191`) | `manage_greenhouse action=service` | source-verified |
-| Disease outbreak | no hard rejection; alert + quality loss (`greenhouse-climate.ts:682-689`) | lower humidity, release beneficials | source-verified |
-| Invalid beneficial | `INCOMPATIBLE_BENEFICIAL` / `VALIDATION_ERROR` (`greenhouse.ts:142-156`) | choose a compatible species | source-verified |
-| Flood-damaged structure | storm fields on structure; repair via `repair_structure` | protect + repair | source-verified |
-| Double sale | second `sell_structure` returns `UNKNOWN_STRUCTURE` (`structures.ts:427-431`) | none needed | source-verified |
-| No owning structure | invariant throws (`invariants-extra.ts#assertGreenhouseState`) | rebuild structure | source-verified |
+## Invariants
 
-## Full trace
+- `assertStateInvariants` (`state/invariants.ts` 121) validates field references, structure ids and money; the protected-structure list and field cover are validated by protected-cultivation checks.
+- The climate seam is not in `state.structures`, so it cannot be sold as an asset.
+- Rejections return the original state (setpoint/beneficial/duplicate paths).
 
-1. **Public tools** - `manage_greenhouse`, `sell_structure`, `repair_structure`, `protect_assets`.
-2. **Schema** - action-specific keys.
-3. **Handler** - each rejection returns the original `state` and a specific code.
-4. **Engine mutation** - none on rejection.
-5. **Scheduler/Night** - fault/disease progress; invariants run from the dispatcher (`src/farmbench/runner/dispatcher.ts`).
-6. **Observation** - alerts and status `nextTool`.
-7. **Ledger/NAV** - no posting on rejection.
-8. **Invariants** - `assertStateInvariants` on post-invoke state.
+## Notes
 
-## Source-verified specifics and gaps
-
-- Rejection paths are non-destructive and name the enabling tool.
-- **Gap**: a "disease outbreak" has no dedicated rejection code or treatment tool beyond humidity control and beneficials; it is an outcome, not an action failure.
-- Invariants enforce structure ownership of a climate seam and bound all climate fields; they do not directly assert "not sold as structure", but the sale path clears the seam so the invariant would catch an orphaned seam.
+- G2-04's disable path leaves an asset behind, but it does not corrupt state or permit a double sale.

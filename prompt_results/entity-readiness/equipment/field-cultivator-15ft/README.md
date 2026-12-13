@@ -1,41 +1,43 @@
-# Field cultivator (15 ft) — entity readiness audit
+# Entity audit: Field cultivator (15 ft) (`field_cultivator_15ft`)
 
-- **Entity:** `field_cultivator_15ft` ("Field cultivator (15 ft)"), tillage T1, tractor-mounted, `till`, 150 hp, 4.6 m.
-- **Prompt:** `/workspace/farmer-bench/prompts/plan-prompt/equipment-18-field-cultivator-15ft.md`
-- **Evidence base:** direct source reads of the current tree (no `lat` CLI, no `bun test`, no model provider, no dispatcher probe). Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No runtime probe was authorised; runtime behaviour is **not re-probed**.
-- **Fixed-context record for any probe (not executed):** seed `farmbench`, ruleset `realism`, opening scenario `catalog starting_fleet`, horizon 365 days.
+Overall verdict: **Partially functional**.
+Technical support: the cultivator is a real T1 tractor-drawn `till` implement
+whose depth/passes prepare a seedbed, cut the weed seedbank, relieve compaction
+and clear a failed stand. The main gaps are catalog-observation and cold-exposure
+bounds, plus a "weed flush" benefit that source models only as a seedbank
+reduction. Economic viability: **not established** (source-only audit).
 
-## Overall verdict: Partially functional -> Partially functional
+## Scope and method
 
-- **Technical support:** the full single-entity loop is wired: catalog identity, acquisition, tractor + implement binding with a 150 hp floor, depth/pass-sensitive seedbed and weed-seedbank settlement, same-year seedbed credit at planting, no-till refusal, weather-aware wear, tractor-paid diesel, service/breakdown/repair, lay-up and condition-based resale/auction/NAV. Remaining gaps are guard-path and applicability issues.
-- **Economic viability:** **not verified** (no fixed-seed run performed).
+- Entity: `field_cultivator_15ft`, 4.6 m, 150 hp requirement, `till`, T1.
+- Evidence classes: **source-verified**, **committed-artifact**,
+  **runtime-probed** (none), **historical**.
+- Declared replay identity (not executed): seed
+  `farmer-bench-audit-field-cultivator-15ft`, ruleset `standard`, opening
+  scenario `default` (40-acre starting lease), horizon 365 days.
 
-**Enhancement pass:** 4 findings re-checked - 1 confirmed, 3 corrected, 0 invalidated, 0 new. FC-01's caller citations were stale (now `machinery.ts:952`/`:1731`); FC-02's "cold exposure not applicable" is wrong because starting and purchased machines carry `winterExposureEligible: true` (only fuel-based cold start is inapplicable); FC-04's gauge debit is disclosed by `CULTIVATOR_DEPTH_UNCALIBRATED` during the pass, so only pre-pass disclosure is missing. Catalog values were re-derived from current source; runtime not re-probed.
+## Stage index
 
-## Stage matrix
+| # | Stage | Document | Verdict |
+|---|-------|----------|---------|
+| 1 | Identity, catalog and acquisition | stage-01-identity-catalog-acquisition.md | Functional (COMMON-01) |
+| 2 | Work enabled and compatibility | stage-02-work-enabled-compatibility.md | Functional |
+| 3 | Best and worst field conditions | stage-03-field-conditions.md | Functional |
+| 4 | Settings, depth and calibration | stage-04-settings-depth-calibration.md | Functional |
+| 5 | Operation, capacity, buffers, refuel | stage-05-operation-capacity-buffers-refuel.md | Functional (TRAFFIC-REFUSAL-VS-QUEUE) |
+| 6 | Wear, service and breakdown | stage-06-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
+| 7 | Repair and parts | stage-07-repair-parts.md | Functional |
+| 8 | Winter lay-up and cold start | stage-08-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
+| 9 | Interaction with the crop enterprise | stage-09-crop-enterprise-interaction.md | Functional (WEED-FLUSH-NUANCE) |
+| 10 | Resale, auction and NAV | stage-10-resale-auction-nav.md | Functional (USED-BASIS) |
+| 11 | Failure modes and recovery | stage-11-failure-modes-recovery.md | Functional |
+| 12 | Profit, invariants and repeatability | stage-12-profit-invariants-repeatability.md | Not verifiable |
 
-| Stage | Verdict | One-line reason |
-|---|---|---|
-| 01 Identity, catalog, acquisition | Functional (guard gap) | one row, 1,200,000/630,000/27,000, lead 0; second buy of a starting-fleet id allowed |
-| 02 Work enabled, compatibility | Functional | till needs mounted implement; 150 hp enforced; 0.5 h attach |
-| 03 Best/worst field conditions | Functional | mud/frozen wear and fuel uplifts; trafficability gate |
-| 04 Settings, depth, calibration | Functional | depth/pass drive seedbed and weed flush; `cultivator_depth` seam live |
-| 05 Operation, capacity, fuel | Functional | 4.6 m width drives capacity; tractor pays diesel; no phantom implement fuel |
-| 06 Wear, service, breakdown | Functional | formula, service interval, hazard, work-rate live |
-| 07 Repair and parts | Functional | downtime/parts/express/yard live |
-| 08 Winter lay-up, cold start | Partial / N-A | lay-up live; cold soak applies via `winterExposureEligible`, fuel-based cold start does not |
-| 09 Crop-enterprise interaction | Functional | weed flush cuts seedbank; same-year seedbed bonus at planting; no-till refused |
-| 10 Resale, auction, NAV | Functional | condition-priced resale, auction fees, NAV |
-| 11 Failure modes, recovery | Partial | specific, non-destructive; no-till refusal omits enabling tool |
-| 12 Profit, invariants, repeatability | Not verifiable (economic) | wired; no runtime reconciliation |
+Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Verification record: [verification.md](verification.md).
 
-## Top findings
+## Blockers
 
-1. **FC-01 (Medium)** second purchase of `field_cultivator_15ft` is not refused because `duplicateEquipmentAcquisition` bypasses starting-fleet ids (`src/farmbench/tools/registry/machinery.ts:607-610`).
-2. **FC-02 (Low, corrected)** fuel-based cold start is not applicable to this tankless implement, but cold exposure *is* applied because the machine is minted `winterExposureEligible: true` (`src/farmbench/engine/machinery-system.ts:2557-2562`, `src/farmbench/engine/scenario.ts:600`).
-3. **FC-03 (Low)** `TILLAGE_SYSTEM_CONFLICT` does not name `set_tillage_system` as the enabling tool in the work-order payload (`src/farmbench/tools/registry-work-orders.ts:531-540`; the contractor path does).
-4. **FC-04 (Low, corrected)** the overdue `cultivator_depth` gauge is disclosed by `CULTIVATOR_DEPTH_UNCALIBRATED` while the pass runs (`src/farmbench/engine/machinery-system.ts:1307-1317`); only a pre-pass observation is missing.
-
-## Files
-
-`README.md`, `stage-01-…` through `stage-12-…`, `findings-and-fixes.md`, `verification.md`.
+- None that stop the cultivate loop in source.
+- Economic viability (seedbed/weed benefit vs. fuel, wear and compaction) is
+  unproven without a fixed-seed run.

@@ -1,34 +1,30 @@
 # Stage 11 - Failure modes and recovery
 
-**Stage question:** Do wrong header/crop, header on non-combine, missed switch window, rock ingestion, storm-damaged lay-up and double sale each return a specific non-destructive code with a recovery path, and do invariants hold?
+Verdict: **Fully functional** (source-verified; one gap assigned to stage 2).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+The distinct failures - wrong header on crop, header on non-combine, missed switch window, rock ingestion/breakdown, storm-damaged lay-up, sale of an already-sold header - each need a specific non-destructive rejection code and a recovery path. Invariants must prevent a grounded header being used, a lost lot credited twice, or a sold header staying in NAV. A rejected order must leave cash and inventory unchanged.
 
-## Evidence matrix
+## Matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Failure | Rejection | Recovery | Evidence |
 |---|---|---|---|
-| Wrong header/crop refuses with configure_machine path | src/farmbench/tools/registry-work-order-harvest.ts#headerMismatchAtOrder (485); machine-capability.ts | source-verified | Confirmed |
-| Header on non-combine refuses | src/farmbench/engine/machinery.ts#checkMachineConfigure (832) | source-verified | Confirmed |
-| Rock ingestion prices damage + downtime | src/farmbench/engine/harvest.ts#rockIngestionOutcome (520); ROCK_INGESTION_DAMAGE_CENTS | source-verified | Confirmed |
-| Sold header leaves inventory and NAV | src/farmbench/tools/registry/machinery.ts sell_machine (1445); equipment-acquisition.ts#sellMachine (83) | source-verified | Confirmed |
-| Post-invoke invariants | src/farmbench/runner/dispatcher.ts; state/invariants.ts#assertStateInvariants | source-verified | Confirmed |
+| Wrong header for crop | `IMPLEMENT_INCOMPATIBLE` at order creation/activation/verdict | bind a scoped header (`configure_machine`) | registry-work-order-harvest.ts 401-455; machine-capability.ts 900-975 |
+| Header on non-combine | `IMPLEMENT_INCOMPATIBLE` "header requires combine mount" | mount on a combine | machinery.ts 956-968; machinery-configure.ts 232-260 |
+| Missed switch window | header switch books `switchHoursPending`, so the order simply has fewer productive hours; a closed planting/harvest window is refused by `outsideCatalogWindowWarning`/carry-over cancel | reschedule or switch earlier | scheduler/index.ts 1084-1095; carry-over |
+| Rock ingestion / breakdown | rock: priced damage + `readyTick`/`outOfService`; breakdown: order paused with `repair_machine` enabling tool | repair, then resume | harvest.ts 517-565; machinery-system.ts 505-530 |
+| Storm-damaged lay-up | notice + write-down (`MACHINE_STORM_DAMAGE`) | repair, then lay up under cover | infrastructure-assets.ts 1482-1545 |
+| Sale of sold header | `UNKNOWN_MACHINE` (fleet record removed) | none needed | machinery.ts 1488-1494; auction 220 |
+| Illegal double repair | `REPAIR_ALREADY_PENDING` | wait for `readyTick` | machinery-repair.ts 155-170 |
 
-## Trace
+## Invariants
 
-invokeTool -> guard -> { state, code, enablingTool } -> invariants; recovery via configure/repair/relist. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (121) checks unique machine ids (1267-1268), one bound machine per order (1345), lay-up shed references (722-737), installed-field references (1385-1405) and safe-integer money fields (1457-1465).
+- The invariants do **not** encode "a grounded header cannot be bound"; that is enforced by `machineCapabilityVerdict` (machine-capability.ts 199-236), which raises `MACHINE_OUT_OF_SERVICE` with `repair_machine`.
+- Lot double-credit is prevented by the `L-<order.id>` identity plus `combineLossApplied` and `hasHaulReceipt` stamps, not by an invariant.
+- Every refusal branch returns the original `state` object, so a rejected order cannot partially post cash or inventory.
 
-## Source-verified specifics and gaps
+## Notes
 
-- Each guard returns before mutation and names the next enabling tool.
-- A grounded header is excluded from binding and a sold header is removed from inventory, so it cannot remain in NAV.
+- The one unrecovered failure is the catalog-only header binding (GH-03): a header that was never purchased can be used, and there is no ownership invariant to catch it. It is recorded in stage 2.

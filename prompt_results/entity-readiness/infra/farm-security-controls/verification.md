@@ -1,73 +1,54 @@
-# Verification - farm security controls
+# Verification — farm security controls
 
 ## Fixed evidence setup
 
-Seed **42**, current ruleset, "standard diversified farm", horizon **365 days**. No
-harness/dispatcher probe (not authorized); runtime **not re-probed**.
+- Seed: **42**; ruleset **`realism_v1`** (the only ruleset); opening scenario **`standard`** diversified farm (`buildStartingState`); horizon **365 days** (`yearIndex 0`, days 1–365).
+- Runtime: **not re-probed.** No `bun test`, no full check chain, no model provider, no dispatcher probe, no app run. No runtime success or failure is claimed.
 
-## What was verified
+## Evidence classes used
 
-Read the prompt's design docs, then traced source: `engine/farm-security.ts`,
-`tools/registry/farm-security.ts`, `engine/finance/transfers-night.ts`,
-`engine/finance-system.ts`, `engine/events.ts`, `engine/events-breadth.ts`,
-`engine/infrastructure-assets.ts` (service factor), `engine/automation-assets.ts`
-(camera check), `engine/power-system.ts`, `engine/ledger.ts`.
+- **source-verified** — read from current `src/`.
+- **committed-artifact** — checked-in tests referenced without executing them (`tests/unit/final-assets-infrastructure.test.ts`).
+- **runtime-probed** / **historical** — none.
+
+## What was verified (source-verified)
+
+- `SECURITY_CONTROLS` has exactly four priced controls with coverage, power need and 365-day persistence; a caller-declared control is rejected; caps are 12 controls and 12 alarms and are invariant-checked.
+- `installSecurityControl` validates site, power, duplicate (same site+control), cap and cash, appends one unique record and posts one balanced `repairs`/`cash` entry.
+- `runSecurityPatrol` charges 1,200c and stamps a 7-day patrol clock; `raiseSecurityAlarm` creates a bounded seeded alarm; `investigateSecurityAlarm` charges 800c and marks it investigated, with specific refusals.
+- `theftDeterrenceFactor` is the single control-to-loss authority: powered cameras, live controls, patrol (site-scoped), exposure factor, clamp `[0.05, 1]`; `theftNight` consumes it to price the reachable catalog theft event.
+- The theft loss posts once per event/year, is capped at cash, and books the uncovered remainder as a payable; NAV reads both.
+- The community Night pass turns open alarms into trespass complaints and investigated alarms into standing credits.
+
+## Defects established
+
+- **S-H1**: patrol multiplier unreachable at settlement (no site id passed).
+- **S-H2**: alarm standing effect repeats every 7 days from a retained record.
+- **S-M1**: expired controls are never pruned and block the cap.
+- **S-L1**: persisted site ids are not invariant-validated.
+
+See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Current-source corrections to the prompt's notes
+
+- Duplicate control install at the same site **is** refused in current source (`DUPLICATE_CONTROL`, `farm-security.ts:210-213`); the prompt's "F-S1 not refused" note does not match today's code. Duplicates at *different* sites remain allowed and stack within the clamp.
 
 ## What could not be verified
 
-- A fixed-seed 365-day entity margin (requires the harness).
-- Whether a theft event actually occurs in a given seed (not run).
-- Camera servicability/power filtering inside `installedSecurityCameras` (out of the
-  entity's core loop; only the factor's camera term was read).
+- Any runtime dispatcher path, a theft occurrence on a given seed, a 365-day run or a second-year run.
+- Entity profitability/margin.
+- Whether committed tests currently pass (not executed).
 
-## Commands / queries
+## Queries / commands used
 
-`rg` is unavailable (`rg: command not found`); equivalent Grep tool / `grep -rn`:
+`rg` was unavailable; the repository grep tool and `grep` were used over `src/`, `tests/` and `lat.md/`. Patterns:
 
-- `SECURITY_CONTROLS|installSecurityControl|theftDeterrenceFactor|runSecurityPatrol|raiseSecurityAlarm|investigateSecurityAlarm|theft`
-- `theftDeterrenceFactor|theftLoss|theft`
-- `id: 'theft'|theft:`
-- `name: '|order:|action:` in `tools/registry/farm-security.ts`
+- `SECURITY_CONTROLS|installSecurityControl|theftDeterrenceFactor|theftExposureFactor`
+- `runSecurityPatrol|raiseSecurityAlarm|investigateSecurityAlarm|securityAlarmNightSignals|applySecurityAlarm`
+- `theftNight|lossBySeverity|camera|installedSecurityCameras|powerAvailable`
+- `MAX_SECURITY_CONTROLS|MAX_SECURITY_ALARMS|assertSecurityState|persistenceDays`
+- `SECURITY_ALARM_INVESTIGATION_STANDING_DELTA|SECURITY_ALARM_COMPLAINT_MAGNITUDE`
 
-## Evidence-class summary
+## Environment limitations
 
-| Class | Count |
-| --- | --- |
-| source-verified findings | 8 |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-Prompt-note corrections: F-S1's "duplicate install is not refused" does **not**
-reproduce - `farm-security.ts:210-213` refuses same site+control; the remaining issue
-is cross-site stacking (FS-02). F-S2 (no fixed-seed margin) still stands.
-
-## Findings by severity
-
-Critical 0, High 1 (FS-01), Medium 4 (FS-02..FS-05), Low 3 (FS-06..FS-08).
-
-## Enhancement pass
-
-Re-verified in current source (runtime not re-probed; seed 42, current ruleset, "standard
-diversified farm", 365 days):
-
-- `farm-security.ts`: catalog `:22-51`, duplicate guard `:210-213`, install `:196-264`, patrol
-  `:267-309`, alarm `:312-376`, investigate `:379-427`, deterrence `:469-503`, status view
-  `:507-557`.
-- `finance/transfers-night.ts:160-221` (`theftNight`, factor call at `:179`).
-- `events.ts:766-806` (theft once per year, day at `:776-793`).
-- `community.ts:1113-1167, :1326-1363` (alarm complaints and investigation standing credit).
-- `tools/registry/farm-security.ts:18-139`; `tools/registry.ts:601-624` (generated schema);
-  `tools/input-schema-fallbacks.ts:778-936, :973-992` (`siteId` in COMMON keys).
-
-Could not be re-verified: a fixed-seed 365-day entity margin; whether theft actually fires in a
-given seed; camera power/service filtering inside `installedSecurityCameras` (out of the core
-loop).
-
-Queries used: `grep` for `investigated`, `theftDeterrenceFactor|securityStatusView`,
-`conditionPct`, `install_security_control|run_security_patrol|raise_security_alarm|investigate_security_alarm`;
-direct `read` of farm-security.ts, registry/farm-security.ts, transfers-night.ts, events.ts,
-community.ts and the schema fallback authority.
-
-Evidence-class summary: 8 findings source-verified (6 confirmed, 2 corrected); 0
-committed-artifact; 0 runtime-probed; 0 new.
+None: every workspace path was readable (no EIO).

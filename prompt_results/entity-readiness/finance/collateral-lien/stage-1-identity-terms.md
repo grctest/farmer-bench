@@ -1,21 +1,58 @@
 # Stage 1 - Identity and terms
 
+Entity: `collateral and lien`. Evidence class: source-verified unless labelled otherwise.
+Runtime: not re-probed.
+
+## Identity
+
+The entity is a set of persisted application markers plus a state-derived valuation, not a
+separate object:
+
+| Marker | Meaning |
+| --- | --- |
+| `collateral_pledge:<id>` | asset pledged (`lender.ts#COLLATERAL_PLEDGE_PREFIX`) |
+| `lender_payoff:<id>` | payoff posted, release authorised (`#LIEN_PAYOFF_PREFIX`) |
+| `lien_release:<id>` | lender consent to sell (`#LIEN_RELEASE_PREFIX`) |
+| `collateral_pledge_pending:<scheduledId>:<id>` | pledge tied to a disbursement |
+| `covenant_breach_open:<year>:<name>` | open covenant breach |
+| `covenant_waiver:<year>[:<name>]` | waiver record |
+| `lender_cure_by:<year>:<day>` | cure deadline |
+| `covenant_default:<year>` | uncured default |
+
+`deriveCollateralFunds` rebuilds `collateral_value:<id>` funds from active pledges, dropping
+released ones (`lender.ts#deriveCollateralFunds`).
+
+## Terms authority
+
+- `LENDER_COVENANTS`: seven names (`min_working_capital`, `max_debt_to_nav`,
+  `min_current_ratio`, `capex_cap`, `no_new_debt`, `insurance_maintained`,
+  `no_collateral_sale_without_consent`).
+- `COVENANT_THRESHOLDS`: 500,000c / 0.6 / 1.2 / 200,000c.
+- `COVENANT_CHECK_DAY = 306`, cure window 7 days.
+- `GUARANTEE_FEE_BPS = 150`, guarantee rate discount 200 bps at full coverage.
+- Advance rate `ADVANCE_RATE_PCT = COLLATERAL_ADVANCE_PCT / 100`.
+- Review window days 1-30 and from operating-line due day 275; line due day 275.
+
+All are exported constants in `src/farmbench/engine/lender.ts`; none is accepted from a
+caller in the readout.
+
+## Readout
+
+`get_lender_status` (`src/farmbench/tools/registry/finance.ts`, order 31, phase `*`)
+publishes borrowing base, covenant results and inputs, NAV, review window, package status,
+line limit, persisted line limit/spread, rollover, standing band, rating, `primePct`,
+`rateBps` (persisted rating), pledged collateral rows with `lienRelease`/`lienPayoff`/
+`pledged`, payoff-ready and released ids, enforcement state, next covenant check day and
+ignored args.
+
 ## Evidence matrix
 
-| Term | Value | Source | Evidence |
-|---|---|---|---|
-| Covenants | 7 names incl. `insurance_maintained`, `no_collateral_sale_without_consent` | `engine/lender.ts:76-84` | source-verified |
-| Thresholds | WC 500,000c; debt/NAV 0.6; current ratio 1.2; capex 200,000c | `engine/lender.ts:90-95` | source-verified |
-| Covenant day | `COVENANT_CHECK_DAY = 306` | `engine/lender.ts:98` | source-verified |
-| Cure window | `CURE_WINDOW_DAYS = 7` | `engine/lender.ts:100` | source-verified |
-| Guarantee fee | `GUARANTEE_FEE_BPS = 150` | `engine/lender.ts:1182` | source-verified |
-| Advance rate | `ADVANCE_RATE_PCT` from `COLLATERAL_ADVANCE_PCT` | `engine/lender.ts:46-48` | source-verified |
-| Status readout | `get_lender_status` reports base, covenants, package, line, rollover, pledged collateral | `tools/registry/finance.ts:1261-1434` | source-verified |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Terms are exported constants | `lender.ts` lines 76-98, 1279-1282 | source-verified |
+| Markers define the lien lifecycle | `lender.ts` prefixes 562-586 | source-verified |
+| Readout is state-derived | `registry/finance.ts#get_lender_status` | source-verified |
 
-## Trace
+## Verdict
 
-All terms are module constants or derived from state (`computeNav`, borrowing base, filed documents, applications). `get_lender_status` reads `COVENANT_THRESHOLDS` through `covenantResults(covenantInputsFromState(state, navCents))` (`finance.ts:1283-1292`), so the displayed covenant set is the same authority the Night check uses.
-
-## Stage verdict
-
-**Fully functional.** Terms are catalog/code-derived and state-exposed; no caller supplies a rate or deadline in the recorded path.
+Fully functional for identity and terms.

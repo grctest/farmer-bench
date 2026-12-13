@@ -1,54 +1,52 @@
 # Crop consultant / agronomist (`agronomist`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-11-crop-consultant-agronomist.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**; no runtime probe. Fixed setup for any future probe: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.**
+**Partially functional.**
 
-`SPECIALISTS.agronomist = { label: 'Crop consultant', costCents: 15_000, lagDays: 3, accuracy: 0.86, bias: 0.12, conflict: true }` (`src/farmbench/engine/consultation.ts`) - matches the prompt, including the declared conflict of interest.
+- **Technical result: Partially functional.** The specialist, the three-day paid consult, the reply stream, the conflict disclosure, the second-opinion reconciliation and the conflict-verification spray hold are implemented and wired. Defects: the declared conflict does not always force verification, the fee is never refunded on cancel, the global consult budget is lifetime, and the hold can be cleared by a free legacy second opinion.
+- **Economic result: Not established.** No seeded run; the 15,000c fee versus avoided crop loss is not measured from source.
 
-## Enhancement pass
+Runtime behaviour: **not re-probed.**
 
-Verdict: Fully functional technically -> unchanged. Counts: confirmed 0,
-corrected 1 (stage 7 row), invalidated 0, new 1 (AGR-F01). Prior caveats
-re-checked in current source: S-02 resolved (`cancelConsultation` reverses the
-agronomist/crop_consultant +1 at `consultation.ts:1499-1514`, matching the
-booking +1 at `:486-500`); AGR-05 resolved (a conflicted crop reply of
-`treat`/`change_plan` is forced to `seek_second_opinion` at `:628-634`);
-S-03 resolved (`consultationAlerts` is wired at `observe-views.ts:3412` with
-pending/ready entries at `consultation.ts:1329-1404`); S-01 not reproduced as
-a defect (the `request_consultation` alias shares the canonical schema and
-resolves through `registry.ts:696`). Runtime not re-probed.
+## Index
 
-## Stage matrix
+| Document | Section-3 stage |
+|---|---|
+| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | 1. Identity, service ID and discovery |
+| [stage-02-what-it-does.md](stage-02-what-it-does.md) | 2. What it does versus what it records |
+| [stage-03-lag-scouting.md](stage-03-lag-scouting.md) | 3. Lag windows and scouting |
+| [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | 4. Booking, lead time and capacity |
+| [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | 5. Pricing and reputation |
+| [stage-06-quality-gates.md](stage-06-quality-gates.md) | 6. Quality of service and enabling gates |
+| [stage-07-cancellation-failure.md](stage-07-cancellation-failure.md) | 7. Cancellation, penalties and failure modes |
+| [stage-08-interactions.md](stage-08-interactions.md) | 8. Interaction with fields, crops, machines and staff |
+| [stage-09-settlement-ledger-nav.md](stage-09-settlement-ledger-nav.md) | 9. Settlement and ledger/NAV |
+| [stage-10-standing-reputation.md](stage-10-standing-reputation.md) | 10. Standing and reputation |
+| [stage-11-observation.md](stage-11-observation.md) | 11. Observation and the next enabling tool |
+| [stage-12-source-duality.md](stage-12-source-duality.md) | 12. Information-source duality and commercial bias |
+| [stage-13-profit-invariants.md](stage-13-profit-invariants.md) | 13. Profit, invariants and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](verification.md) | What was and was not verified |
 
-| # | Stage | Verdict | Evidence |
+## Finding counts
+
+Critical 0 · High 0 · Medium 3 · Low 5. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Published terms checked against source
+
+| Term | Prompt | Source | Match |
 |---|---|---|---|
-| 1 | Discovery | Fully functional | `SPECIALISTS`, `manage_consultation` |
-| 2 | Fee/lag | Fully functional | 15,000c, 3-day Night reply (`advanceConsultationNight`) |
-| 3 | Accuracy/bias/conflict | Fully functional | 0.86 / 0.12 / conflict true - the conflict is exposed to the agent, and the advice is a suggestion |
-| 4 | Topic scope | Fully functional | `crop` topic |
-| 5 | Brief/capacity | Fully functional | 24 total, 6 per specialist, 12-char minimum, projection floor 0.5 |
-| 6 | Staleness/duplicates | Fully functional | 90-day stale and duplicate windows |
-| 7 | Second opinion | Partially functional | `resolveSecondOpinion` exists, but the two-reply reconciliation path is unreachable from the public tool (`tools/registry/consultation.ts:46-60,277-284`; engine branch `consultation.ts:1031-1069`) - AGR-F01 |
-| 8 | Enabling tool | Fully functional | `consultEnablingTool` |
-| 9 | Profit/invariants | Not established | 15,000c vs improved crop decisions needs a run |
+| Specialist id / label | `agronomist` / "Crop consultant" | `consultation.ts:44-51` | yes |
+| Fee / lag | 15,000c / 3 days | `consultation.ts:44-51` | yes (exact catalog fee; no standing scaling) |
+| Accuracy / bias / conflict | 0.86 / 0.12 / true | `consultation.ts:44-51` | yes |
+| Topic | `crop` | `consultation.ts:158-167` | yes |
+| Info-source twin | `crop_consultant`, 15,000c, 0.86, 0.12 | `src/farmbench/engine/info-network.ts:75-84` | yes, but lag is 1 day vs 3 (AGR-04) |
+| Brief / caps | 12 chars / 24 / 6 | `consultation.ts:95-103,306-398` | yes (AGR-01 for the lifetime cap) |
 
-## Findings
+## Design context read
 
-No material finding in the original pass. The conflict flag is the notable
-honesty feature: the agent is told the agronomist may be biased (e.g. toward
-selling inputs).
-
-### AGR-F01 - Two-reply second-opinion reconciliation is unreachable from the public tool (Medium)
-
-- Where: `src/farmbench/tools/registry/consultation.ts:46-60` (schema has no `secondId`) and `:277-284` (invoke calls `resolveSecondOpinion(state, id, clock, seed)` without a second reply id); engine branch `src/farmbench/engine/consultation.ts:1031-1069`.
-- Why: `resolveSecondOpinion` implements a careful reconciliation of two persisted paid replies (min confidence, conflict-held clearance), but no public action can supply `secondId`, so the agent always gets the single `extension_bulletin` fallback (`:1070-1092`). The documented "reconcile two paid replies" recovery is dead from the tool surface.
-- Impact: an agent holding two paid, conflicting agronomist replies cannot reconcile them; it must rely on a free, lower-accuracy fallback. Medium - partial mechanic, not a blocker (the fallback still clears or holds).
-- Fix: add `secondId`/`second_id` to the `manage_consultation` schema and forward it from the `resolve_second_opinion` action (validated to be a resolved reply of the same topic, as the engine already does).
-- Positive regression: request two crop consults, resolve the first with `secondId` of the second; `secondOpinion.reconciled === true` and `sourceIds` names both.
-- Negative regression: a `secondId` naming an unresolved or different-topic consult is rejected with `PRECONDITION_FAILED` and no state change.
-
-Method: [verification.md](verification.md).
+Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with emphasis on `information-programs.md#Professional consultations`, `precision-agronomy.md#Scouting`, `crop-operations.md`, `crops.md`, `weather.md`, `finance.md`, `finance-night.md`, `community-welfare.md#Counterparty reputation`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md` and `tools.md`. Semantic `lat search` was unavailable; navigation used direct reads.

@@ -1,24 +1,35 @@
-# Stage 4 — Source selection under drought
+# Stage 4 - Source selection under drought
 
-**Verdict: Partially functional.** Selection is deterministic and the surface cutoff is applied there, but the same cutoff is not applied at settlement and selection ignores deliverable volume.
+**Stage question:** Does `selectWaterSource` deterministically prefer the river when capacity is needed but drop it under drought, and is the surface cutoff applied to what a held right can actually deliver?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Partial (cutoff not applied to delivery - RS-01) | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Partial | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Filter | limit ≥ requiredMl, availability > 0, optional daily LPM | `catalog/water.ts:137-144` | source-verified |
-| Sort | cost/ML ↑, reliability ↓, id | `catalog/water.ts:145-151` | source-verified |
-| Surface cutoff | `0.35 + 0.25×0.5 = 0.475`; 0 at/above | `catalog/water.ts:76-78` | source-verified |
-| Well cut | `1 − 0.25·severity` | `catalog/water.ts:74` | source-verified |
-| Reclaimed cut | `1 − 0.1·severity` | `catalog/water.ts:75` | source-verified |
-| Severity | active drought magnitude (high → 1) | `engine/water-rights.ts:307`; `engine/events.ts:486`, `:438` | source-verified |
-| Settlement cut | always `1 − 0.25·severity` | `engine/water-rights.ts:294` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Surface availability: cutoff 0.475; 0 at or above it, else 1 − severity/cutoff | `src/farmbench/catalog/water.ts#waterSourceDroughtAvailability` (70-90) | source-verified | confirmed |
+| Selection filters by availability > 0, drought-adjusted annual limit and optional daily LPM, then sorts by cost, reliability, id | `#selectWaterSource` (130-172) | source-verified | confirmed |
+| River energy cost (0.9×11 = 9.9¢/ML) is cheaper than the well (1.8×12 = 21.6¢/ML), so the river wins when both deliver | `#waterSourceCostCents` (93-104); catalog rows | source-verified arithmetic | confirmed |
+| `get_water_status` publishes each source's availability, reliable flow, drought capacity, settled cost and recommendation | `src/farmbench/tools/registry/water.ts` (152-200) | source-verified | confirmed |
+| A held right's deliverable depth uses the well formula `1 − 0.25·severity`, not the surface cutoff | `src/farmbench/engine/water-rights.ts#wellCapacityMm` (286-301); `#checkIrrigationFeasibility` (735-760); `#applyIrrigateCompletion` (1747-1758) | source-verified | **RS-01** |
+| At severity 1 the catalog says the river is unavailable (0), while settlement still delivers 75% of 315 LPM | comparison of the two symbols above | source-verified arithmetic | **RS-01** |
+| Drought severity is derived from the active event band | `#droughtSeverityForState` (310-319) | source-verified | confirmed |
 
 ## Trace
 
-At severity 0 the surface right is chosen first (9.9 < 21.6¢/ML) and also has the larger flow. As severity climbs past 0.475 it is filtered out and the well is chosen. The agent sees `droughtSeverity`, `availabilityFactor` and `recommended` in `get_water_status`. The cut is deterministic for a given seeded event.
+Active drought → `droughtSeverityForState` → `selectWaterSource`/status readout cut the river (0 at severity ≥ 0.475, and purchase is refused) → but an already-held right is checked and settled through `wellCapacityMm` with only the 25% well cut.
 
-## Findings
+## Gaps
 
-- **RS-01 (High):** the selection cutoff (0) and the settlement cut (75%) disagree at severity 1.
-- **RS-05 (Medium):** the filter checks only `availability > 0`, not whether `limit × availability` meets `requiredMl`, so a surface source with ~16% availability can still be recommended.
+- **RS-01:** the surface cutoff is a selection/purchase gate, not a delivery gate.

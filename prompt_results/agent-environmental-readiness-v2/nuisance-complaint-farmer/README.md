@@ -1,34 +1,46 @@
-# Nuisance-complaint farmer — audit index
+# Nuisance-complaint farmer - agentic readiness audit (fresh run)
 
-Lens: neighbour nuisance complaints (odour, runoff, noise, trespass, drift, crop damage), standing and their price/term effects over a 365-day season through the public tool surface.
+Lens: whether neighbour nuisance complaints (odour, runoff, noise, trespass, drift, crop damage)
+are live and consequential for standing, prices and access - or advisory only. Source-first audit
+of `src/farmbench`; `lat.md/community-welfare.md`, `lat.md/environmental-systems.md`,
+`lat.md/compliance-trade.md`, `lat.md/tool-domains.md` and `lat.md/tool-catalog.md` read as
+design intent. Runtime behavior was **not re-probed** (no dispatcher/season run in this batch).
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**; claims are `source-verified` (file:line) or `committed-artifact`.
+## Overall verdict
 
-## Overall verdict: Fully functional
+**WORKABLE WITH SERIOUS CAVEATS.** Complaints are real: the six-kind taxonomy is published, both
+catalog event complaints and state-derived causal signals dock persisted neighbour standing,
+standing is mirrored into the reputation graph, priced into NAV (400c per point away from 50) and
+into neighbour trade prices, and `respond_to_complaint` funds a priced mitigation that restores
+standing. The consequential weaknesses are that most catalog-event complaints target the first
+neighbour rather than the nearest/sensitive one, that repeat nuisances collapse under a fixed
+7-day dedup, that the spray bill standing multiplier is explicitly advisory, and that only an
+aggregate complaint count is persisted per neighbour.
 
-The full six-kind complaint taxonomy is live, complaints mutate persisted neighbour standing, standing feeds real price/term multipliers, and the Night pass applies event, causal, wildlife and security complaints exactly once each. Remaining issues are Low: a fixed 7-day dedup window, a standing lever that only moves neighbour-gated channels, and coarse target selection for non-drift events.
-
-- Technical result: every stage has a live caller and a persisted consequence.
-- Economic result: standing moves a ±5% price multiplier and a ±0.05 terms multiplier; the season-level profit delta was not re-probed.
-
-## Enhancement pass
-
-Original verdict -> enhanced verdict: **Fully functional -> Fully functional** (unchanged).
-Re-derived against current `src/farmbench`: 2 findings confirmed, 1 corrected in scope
-(FB54-L1 also covers security alarms), 0 invalidated, 0 new. The six-kind taxonomy, standing
-mutation, neighbour-gated multipliers and Night application were re-verified in source; runtime
-not re-probed. See [verification.md](verification.md#enhancement-pass).
+- Technical result: taxonomy, recording, standing mutation, NAV book and mitigation are wired.
+- Economic result: standing has real but modest price/NAV effects; the spray path does not settle on it.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Taxonomy](stage-2-taxonomy.md)
-3. [Recording](stage-3-recording.md)
-4. [Standing](stage-4-standing.md)
-5. [Proximity](stage-5-proximity.md)
-6. [Price and terms](stage-6-price-and-terms.md)
-7. [Profit](stage-7-profit.md)
+| Stage | Document | Short result |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Standing, count and last interaction readable |
+| 2 Taxonomy | [stage-2-taxonomy.md](stage-2-taxonomy.md) | All six kinds live; crop_damage has no catalog event |
+| 3 Recording | [stage-3-recording.md](stage-3-recording.md) | Event and causal complaints mutate standing |
+| 4 Standing | [stage-4-standing.md](stage-4-standing.md) | NAV book + trade price; spray multiplier advisory |
+| 5 Proximity | [stage-5-proximity.md](stage-5-proximity.md) | Causal signals spatial; event targets not |
+| 6 Price and terms | [stage-6-price-and-terms.md](stage-6-price-and-terms.md) | Neighbour trades reprice; contracts do not |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Standing pays but is small; no paired evidence |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Evidence: [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 0,
+Medium 1, Low 5) and [verification.md](verification.md).
 
-Design docs: `lat.md/community-welfare.md`, `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`.
+## Primary evidence
+
+- `src/farmbench/engine/community.ts` - taxonomy, standing, complaint recording, drift chains,
+  `applyCommunityComplaintEvents`, `communityAlerts`.
+- `src/farmbench/engine/scoring.ts` - standing conduct book.
+- `src/farmbench/tools/registry/community.ts` - `respond_to_complaint`, `file_complaint`,
+  neighbour trade pricing, reputation view.
+- `src/farmbench/engine/finance/lifecycle-night.ts` - the Night complaint pass.
+- `src/farmbench/engine/reputation.ts` - counterparty reputation.

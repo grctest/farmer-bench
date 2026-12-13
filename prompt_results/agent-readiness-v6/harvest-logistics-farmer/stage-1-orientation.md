@@ -1,31 +1,32 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Reads: `get_field_status`, `get_action_capacity`, `get_machinery_status`,
-`get_contractor_market`, `manage_harvest action=status` (`M/A/E`).
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | `manage_harvest` `src/farmbench/tools/registry/harvest-logistics.ts:21-133`; contractor market `src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote` |
-| Reachable | Pass | source-verified | phase `M/A/E`; no hidden prerequisites for status |
-| Executed | Pass | source-verified | `status` branch returns carts/crews/strawFates/alerts `harvest-logistics.ts:110-125` |
-| Effective | Pass | source-verified | reads persisted seam `logisticsFor` `src/farmbench/engine/harvest-logistics.ts:65-67` |
-| Observable | Pass | source-verified | alerts list from `harvestLogisticsAlerts` `harvest-logistics.ts:227-241` |
-| Settled/durable | Pass | source-verified | read-only |
-| Repeatable | Pass | source-verified | pure read |
+| Tool | Phase | Registration | Source of truth |
+|---|---|---|---|
+| `get_field_status` | `*` | `src/farmbench/tools/registry/observability.ts:500` | stand/stage, trafficability context, harvest moisture, field history, `strawFate` display (`observe-views.ts:2854`) |
+| `get_action_capacity` | `*` | `src/farmbench/tools/registry/scheduler.ts:192` | state-derived capacity from delivered fleet and employed crew (`src/farmbench/engine/scheduler/capacity.ts:355-430`) |
+| `get_machinery_status` | `*` | `src/farmbench/tools/registry/machinery.ts:655` | machine condition, delivery, grounding |
+| `get_contractor_market` | `*` | `machinery.ts:1957` | regional week quotes (`contractorWeekQuote`) and capacity |
+| `manage_harvest action=status` | `M/A/E` | `src/farmbench/tools/registry/harvest-logistics.ts:26` | carts, crews, straw fates and alerts (`harvest-logistics.ts:110-130`) |
 
-## Trace
+All are read-only or status-only; `manage_harvest` status returns the records
+without mutation (`registry/harvest-logistics.ts:110-130`).
 
-- Registration: `harvestLogisticsToolEntries` concatenated into `TOOL_REGISTRY`
-  (`src/farmbench/tools/registry.ts`).
-- Handler: inline invoke, `action` switch.
-- Engine mutation: none for `status`.
-- Scheduler/Night caller: none.
-- Persisted state: `extendedSystems.harvestLogistics`
-  (`src/farmbench/engine/harvest-logistics.ts:43-53`).
-- Observation: alerts projected via `src/farmbench/engine/observe-views.ts:3423`.
-- Ledger/NAV: none.
-- Source symbol: `src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries`.
+## What is real versus advisory
 
-Stage verdict: **fully functional** (source-verified).
+- Scheduler slots are derived from the delivered, serviceable fleet and
+  payroll crew (`capacity.ts:355-430`), not from harvest-logistics records.
+- Cart and crew records are advisory: `harvestLogisticsAlerts` is merged into
+  the observation (`observe-views.ts:4438`), and nothing else reads them.
+- Contractor market quotes are seed-derived and agent-visible without exposing
+  the seed (`contractor-capacity.ts:311-338`).
+
+## Stage verdict
+
+**Partially functional.** Orientation is complete and truthful, but it also
+reveals the core weakness: the logistics records it displays do not consume
+capacity.

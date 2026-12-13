@@ -1,41 +1,25 @@
-# Vertebrate-pest farmer audit
+# Vertebrate-pest farmer - readiness audit (v6 re-run)
 
-Audit of the wildlife-damage exclusion seam: scout vertebrate pressure, install matched controls, watch efficacy decay and re-install before stage-weighted damage compounds.
+Persona: a wildlife-damage manager whose edge is exclusion - scouting deer, geese, crows, voles and rabbits, installing matched controls, watching efficacy decay and re-installing before stage-weighted damage compounds.
+Prompt: `prompts/scenario-prompts/62-vertebrate-pest-farmer.md`.
+Fixed setup for any cited run: seed 1 (or the artifact's recorded seed), current ruleset, opening scenario "standard diversified farm", 365 days. Runtime was **not re-probed**; every claim is **source-verified**, **committed-artifact** or **historical**.
 
-## Overall verdict
+## Overall verdict: Partially functional
 
-**Partially functional -> Partially functional (unchanged).**
+- Technical support: **partially functional (source-verified)**. Profiles, controls, the isolated `wildlife` RNG stream, scouting, installation, efficacy decay, damage suppression, alerts and neighbour complaints are all registered and wired. The outstanding defect is disclosure: a paid scouting visit (or an advisory install) activates the hidden-pressure damage model, and after the 30-day sighting grows stale the agent sees neither the per-species pressure driving the loss nor an alert.
+- Economic result: **not established**. No fixed-seed 365-day run was executed; protected-vs-unprotected yield, control cost and complaint standing would need one.
 
-- **Technical support:** `scout_wildlife`, `install_wildlife_control` and `get_wildlife_status` are registered and wired to a seeded, field-addressed wildlife model. Controls are paid, target-matched, capped, decayed and expiring; damage reaches the agronomy quality product; high observed pressure raises alerts and can produce neighbour crop-damage complaints.
-- **Economic result:** not established. Scouting is the opt-in that activates hidden-pressure damage even when no control is bought, and neighbour complaints do not account for installed controls. No runtime result exists to prove profitability.
+## Stage documents
 
-## Evidence setup
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (disclosure gap noted) |
+| 2 Scouting | [stage-2-scouting.md](stage-2-scouting.md) | Partially functional |
+| 3 Controls | [stage-3-controls.md](stage-3-controls.md) | Functional |
+| 4 Installation | [stage-4-installation.md](stage-4-installation.md) | Functional |
+| 5 Efficacy | [stage-5-efficacy.md](stage-5-efficacy.md) | Functional (hidden driver) |
+| 6 Alerts and standing | [stage-6-alerts-standing.md](stage-6-alerts-standing.md) | Partially functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
 
-- Seed: **42**
-- Ruleset: **current ruleset** (`realism_v1` per docs)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed**. No dispatcher probe was authorized.
-
-## Document index
-
-| File | Scope |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Status, field status and observation |
-| [stage-2-scouting.md](stage-2-scouting.md) | `scout_wildlife` and the optional seam |
-| [stage-3-controls.md](stage-3-controls.md) | Control catalogue and targets |
-| [stage-4-installation.md](stage-4-installation.md) | `install_wildlife_control` |
-| [stage-5-efficacy.md](stage-5-efficacy.md) | Decay, stage-weighted damage and yield |
-| [stage-6-alerts-and-standing.md](stage-6-alerts-and-standing.md) | Alerts, stale reads and complaints |
-| [stage-7-profit.md](stage-7-profit.md) | Protected vs unprotected, repeat cycles, NAV |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings and exact fixes |
-| [verification.md](verification.md) | What was and was not verified |
-
-## Current-note reconciliation
-
-- `M-62-2` is resolved at its current owner: `wildlifeTreatmentDecision` returns threshold, preventable loss and net benefit; `get_wildlife_status` publishes them; `freshWildlifeObservation` backs the stale status read; `WILDLIFE_CONTROLS` is published. Correction from this pass: `install_wildlife_control` does **not** accept `enforcePayback` - the schema advertises it but the handler reads only `advisoryOnly` (NEW-02).
-- `M-62-1` remains: a paid scouting observation activates the hidden seeded damage model for that field, and the hidden pressure that drives the loss is not exposed (only a noisy estimate is).
-
-## Enhancement pass
-
-Re-verified all three original findings against current source: 2 confirmed, 0 corrected, 1 invalidated (IC-62-3), 2 new (NEW-01 Low, NEW-02 Medium). The overall verdict is unchanged; see [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md) - Critical 0, High 0, Medium 1, Low 5.
+Method: [verification.md](verification.md).

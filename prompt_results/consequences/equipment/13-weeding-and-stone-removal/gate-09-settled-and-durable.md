@@ -1,19 +1,21 @@
-# Gate 9 — Settled and durable
+# Gate 9 - Settled and durable
 
-**Verdict: Pass (source-verified).**
+Treatments, repairs, crop sales, receivables, liabilities and NAV post once and
+survive replay/year rollover.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Weed treatment, machine repair, harvest, sale |
-| Handler | `postLedgerEntry` via `settleAgronomyCharges` (`agronomy-charges.ts:64-87` weed charges) and repair |
-| Engine mutation | balanced debit/credit; cash from ledger |
-| Scheduler / Night caller | Night agronomy; repair tool |
-| Persisted state | ledger + field scalars |
-| Observation | `totalChargeCents` |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | crop_protection/repairs debit, cash credit |
-| Exact source symbol | `settleAgronomyCharges` |
-| Evidence class | source-verified |
+## Once-only evidence (source-verified)
 
-Weed control charges are settled once at Night from completed orders; harvest stone repair posts once per strike.
+- Balanced ledger postings with monotonic ids; fire/spill/repair once keys.
+- Weed resistance stamps are idempotent per order (`weedResistanceForOrder` returns undefined when the same order already stamped).
+- Stone-pick zone commits are guarded by the idempotent zone commit bit (`commitZone` no-op on replay).
+- Treatment and repair postings are per call and reject a duplicate pending repair.
+- `assertStateInvariants` runs on validated ticks and reads.
+
+## Not verified
+
+Replay identity and a 730-day seedbank cycle were not executed; a fixed-seed
+replay is recommended.
+
+## Verdict
+
+Source-level single-posting holds; runtime not re-probed.

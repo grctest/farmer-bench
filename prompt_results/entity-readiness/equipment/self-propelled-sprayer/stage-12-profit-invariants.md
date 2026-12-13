@@ -1,56 +1,38 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 - Profit, invariants and repeatability
 
-## Stage question
+Verdict: **Not established** (technical support partial, economics not established).
 
-Can a fixed-seed year reconcile through purchase/lease, fuel, chemical waste, maintenance, repair, lay-up and sale, do hours/condition and the 180-day calibration persist, do guards fail safely, and do invariants/scoring include the asset and costs?
+## Claim under test
 
-## Gate verdicts
+Reconcile a fixed-seed year through purchase/lease, fuel, chemical waste, maintenance, repair,
+lay-up and sale/auction, then receivables and NAV; repeat a second season to prove hours, condition
+and the 180-day calibration clock persist; prove guard paths fail safely; verify invariants and
+scoring include the asset and costs; report technical support and economics separately.
 
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Tools |
-| Reachable | Pass | source-verified | Agent-driven |
-| Executed | Pass | source-verified | Wired |
-| Effective | Pass | source-verified | Persisted truth |
-| Observable & recoverable | Pass | source-verified | Status/notices |
-| Settled & durable | Pass | source-verified | Invariants/scoring |
-| Repeatable & economical | Partial / not established | source-verified + arithmetic | Persistence yes; profitability no |
+Seed `sp-audit-2026`, ruleset `realism_v1`, standard opening scenario, 365-day horizon. No run was
+executed.
 
-## Evidence matrix
+## Technical support
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Scoring machinery | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Confirmed |
-| Invariants | `src/farmbench/engine/state/invariants.ts:1449-1456` | source-verified | Confirmed |
-| Lease settlement | `src/farmbench/engine/finance/obligations-night.ts:425-493` | source-verified | Recurring |
-| Fuel posting | `src/farmbench/engine/machinery.ts:1243-1273` | source-verified | Integer cents |
-| Maintenance | `machinery.ts:267-273` | source-verified | 2% + 12,000 |
-| Calibration waste | `src/farmbench/engine/machinery-system.ts:1213-1252` | source-verified | 15% + overlap |
-| Sale | `src/farmbench/tools/registry/machinery.ts:1493-1555` | source-verified | Net fees |
-| Cold cap | none | source-verified (absence) | SPS-01 |
+| Item | Evidence | Class |
+|---|---|---|
+| State survives ticks | machine records in `FarmState.machinery`; Night passes (`machinery-system.ts` 679-690) | source-verified |
+| Calibration clock persists | `calibrationDays` on the machine; overdue read at 1278-1279 | source-verified |
+| Persistence across years | condition/hours/service fields have no year reset | source-verified |
+| Invariants include machinery | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Scoring includes the asset | `src/farmbench/engine/scoring.ts` 814-816, 925, 984-1007; weights 1086/1118 | source-verified |
+| Guard paths fail safely | stage 11 | source-verified |
+| Repeatable structure | no year reset of machine state | source-verified (structure) |
 
-## Fixed-seed arithmetic (source-derived, no run)
+## Economics
 
-New sprayer at 14,000,000¢:
+- T3 sprayer: 14,000,000c new, 7,350,000c used, 315,000c/month lease, 35-day lead.
+- Running cost: 12 L/h diesel; service 2% + 12,000c per 100 h; overdue calibration chemical waste.
+- It produces no saleable output; value is timely legal crop protection.
+- The 35-day lead means ordering late is refused or delays a whole spray window; the used NAV
+  basis and service NAV gain (SP-01, SP-08) make economics untrustworthy from source alone. No
+  profit figure is claimed.
 
-- Fuel: 12 L/h × 135¢/L = 1,620¢/h before bulk discount.
-- Service per 100 h: 2% × 14,000,000 + 12,000 = 292,000¢.
-- Immediate liquidation: 10,500,000¢ gross minus 3% and 15,000¢ ≈ 10,170,000¢ net.
-- An overdue sprayer wastes 22.5% of applied chemical without RTK (15% over-application + 7.5% overlap); with RTK only the 15%.
+## Retained caveats
 
-Used unit at 7,350,000¢ mints at condition 58 with a full-condition basis of the new price; after the 2,000 h factor and 0.75 haircut its realistic resale is roughly 4.0M¢, a ~45% paper loss. These are arithmetic facts, not a profitability result.
-
-## Full trace
-
-- Tools: acquisition, fuel, calibration, spray, service/repair, lay-up, sale.
-- Engine: machinery Night pass, calibration consequences, finance obligations, scoring.
-- Observation: status/notices.
-- Ledger / NAV: one post per event.
-- Invariants: basis/cash equality.
-
-## Source-verified specifics and gaps
-
-- Technical support is complete in source.
-- Economic viability is not established; the 35-day lead, 292,000¢ service interval, 12 L/h burn and calibration waste materially affect it.
-- SPS-01/02 are repeatability risks.
-- No runtime probe.
+F-EQ-03 (SP-04) and RTK-OVERLAP (SP-05) remain open.

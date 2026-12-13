@@ -1,35 +1,28 @@
-# Stage 2 — Weather humidity
+# Stage 2 - Weather humidity: does humidity actually vary with daily weather?
 
-Does `relativeHumidityForDay` actually vary with daily weather?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | part of `DailyWeather` (`src/farmbench/engine/weather.ts:443`) |
-| Reachable | Yes | `dailyWeather` and observation paths |
-| Executed | Yes | `relativeHumidityForDay` (`weather.ts:467-498`) |
-| Effective | Yes | depends on diurnal range, mean temp, precipitation and a seeded anomaly |
-| Observable | Yes | `relativeHumidityPct` |
-| Settled/durable | N/A | derived per day |
-| Repeatable/economical | Yes | own `humidity` RNG coordinate, deterministic |
-
-## Trace
-
-- `humidity = 78 - diurnalRange*1.2 - max(0, meanC-20)*1.5 + (precip>0?12:0) + anomaly`,
-  anomaly = `(uniform(seed,'weather',day,'humidity',0)-0.5)*16`, clamped 30..98 (`weather.ts:488-497`).
-- Consumed by `dailyWeather` (`weather.ts:443`), the aeration/storage air (`storage-logistics.ts:294-297`)
-  and agronomy field context (`agronomy.ts:387`).
-
-## What works
-
-Humidity is a real, weather-derived, seeded quantity: wet days raise it, hot dry breezy days lower it,
-and it is stable for replay.
+- `relativeHumidityForDay(seed, day, weather)` is a deterministic model from the day's tMin/tMax
+  and precipitation plus a seeded anomaly on the dedicated `humidity` RNG coordinate, bounded to
+  30-98% and rounded to 0.1
+  (`src/farmbench/engine/weather.ts#relativeHumidityForDay`).
+- It is derived from real weather inputs: a larger diurnal range lowers humidity, a warmer mean
+  lowers it, a wet day adds 12 points, and the seeded anomaly adds variation. The separate RNG
+  coordinate keeps temperature and precipitation draws bit-identical.
+- It is validated (`validateRelativeHumidityPct`) and consumed by the daily weather record and by
+  storage/aeration air (`storageAirForDay`).
 
 ## What is broken or missing
 
-None found. The model is documented provisional (`weather.ts:461-465`) but is not a stub.
+- The model is marked provisional ("Provisional diurnal model pending M13-10 review") and is a
+  linear heuristic, not a psychrometric derivation from dew point or vapour pressure.
+- It is a daily mean only; the aeration decision cannot distinguish a humid night from a dry
+  afternoon.
+- No calibration evidence (band test or station comparison) is attached.
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/weather.ts#relativeHumidityForDay`. Evidence class: source-verified.
+1. Derive RH from dew point / vapour pressure quantities already available in the weather record,
+   or calibrate this model against the Ames anchor.
+2. Expose an hourly or morning/evening split so aeration timing matters.
+3. Publish the basis string alongside the value.

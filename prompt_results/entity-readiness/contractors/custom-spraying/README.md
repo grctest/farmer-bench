@@ -1,41 +1,62 @@
 # Custom spraying (`spraying`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-02-custom-spraying.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**. No runtime probe was authorised or performed. Recorded setup for a future probe: seed `42`, ruleset `realism_v1`, default standard-difficulty opening state (`createRun`, standard diversified farm), horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established -> Partially functional technically (immediate contractor spray path); economic result not established.**
+**Partially functional** (technical support). **Economic result: not established.**
 
-Enhancement pass: 7 confirmed, 5 corrected, 0 invalidated, 3 new (counts over the headline term claim, the 10 stage rows and CT-N1; see Findings and [verification.md](verification.md)).
+The service is exposed once, discoverable, phase-gated, capacity-bounded and settled at Night only against a bound `spray_field` application. Two High findings block full support:
 
-Published terms match source exactly: `BASE_RATE_CENTS.spraying = 900`, `PEAK_WEEK.spraying = 16`, `SEASON_SPREAD_WEEKS = 3`, `BASE_POOL_CREW_DAYS.spraying = 40`, 2.5x ceiling (2,250c/acre), 25% cancellation (`src/farmbench/engine/contractor-capacity.ts`).
+- `SP-01` - an immediate hire with `productId` + positive rate applies the chemistry through `applySprayWorkOrder` without the `spray_field` hard gates (label/PHI/REI/plant-back/setback, applicator certification, pollinator strictness, wind/humidity checks). The prompt's contract says immediate use is rejected with `ENABLING_TOOL_REQUIRED`; only the productless case is.
+- `SP-02` - immediate hires never persist crew-day drawdown, so the pool cannot starve from the agent's own immediate use.
+
+A further Medium finding (`SP-03`) makes a booked spray forfeit at the window's start day unless the application has already completed, so the written `endDay` window is not usable for settlement without the three deferrals that only plant/drill bookings get.
+
+## Published terms (source-verified)
+
+| Term | Value | Source |
+|---|---|---|
+| Service id | `spraying` | `src/farmbench/engine/contractor-capacity.ts:32-42` |
+| Display label | Custom spraying | `src/farmbench/engine/contractor-capacity.ts:45-57` |
+| Base rate | 900c/acre | `src/farmbench/engine/contractor-capacity.ts:60-70` |
+| Peak week | 16 | `src/farmbench/engine/contractor-capacity.ts:73-83` |
+| Season spread | 3 weeks | `src/farmbench/engine/contractor-capacity.ts:86` |
+| Base pool | 40 crew-days/week | `src/farmbench/engine/contractor-capacity.ts:89-99` |
+| Ceiling | 2.5x = 2,250c/acre | `src/farmbench/engine/commercial-helpers.ts:13-29` |
+| Cancellation | 25% of locked cost | `src/farmbench/engine/contractor-capacity.ts:102`; `src/farmbench/engine/coop-system.ts:559-572` |
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Service discovery | Fully functional | `CONTRACTOR_SERVICE_IDS`/labels; hire tool |
-| 2 | Immediate use is gated | Fully functional | immediate spraying without `productId` + positive `rateLPerAcre` returns `ENABLING_TOOL_REQUIRED` with `enablingTool: 'spray_field'` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:1000-1003`) |
-| 3 | Real effect | Fully functional (booked) / Partially functional (immediate) | booked spraying locks capacity only and settles at Night only against a completed `spray_field` order carrying the booking id (`src/farmbench/engine/coop-system.ts:767-778,1184-1197`); the immediate pass builds `WO-CONTRACTOR-SPRAY` (1015) and runs the shared settlement (`src/farmbench/engine/crop-operations.ts:1277-1318`). Correction: the booked pass is the agent's own `spray_field` order (it binds a farm machine/operator), not `WO-CONTRACTOR-SPRAY` |
-| 4 | Capacity windows | Fully functional | peak 16, 3-week spread, 40 crew-day pool, `CONTRACTOR_UNAVAILABLE` with next available week (may be null) |
-| 5 | Booking/lead time | Fully functional | 8-week scan/horizon (`src/farmbench/engine/contractor-capacity.ts:415`, `src/farmbench/tools/registry/machinery/hire-contractor.ts:493-528`) - the "9-week scan" was stale; integer acres validated then whole-field acres settled (`hire-contractor.ts:339-362`), `crewDays = max(1, ceil(acres/10))`, physical cap (`contractor-capacity.ts:385-395`) |
-| 6 | Pricing/reputation | Fully functional | 900 x (1 + 1.5 share^2), 2.5x cap (`src/farmbench/engine/commercial-helpers.ts:16-29`); correction: standing scales the remaining share (`src/farmbench/engine/contractor-capacity.ts:499-514`) and the rate is priced from that adjusted share (`contractor-capacity.ts:381-400`), so standing shifts price as well as capacity (NEW-03) |
-| 7 | Quality gates | Partially functional | booked path keeps label/PHI/REI/buffer gates at `spray_field` creation (`src/farmbench/tools/registry-work-orders.ts:2036-2084`); the immediate contractor pass calls `applySprayWorkOrder` directly and bypasses them (NEW-02) |
-| 8 | Cancellation/failure | Fully functional | 25% penalty, -3 standing, no mint |
-| 9 | Settlement/NAV | Fully functional | one `contractor_expense`/`cash` posting at the locked rate x acres |
-| 10 | Profit/invariants | Not established | needs a seeded run |
+| 1 | Identity, service id and discovery | Fully functional | [01-identity-and-discovery.md](01-identity-and-discovery.md) |
+| 2 | Real effect vs record (enabling-tool case) | Partially functional (`SP-01`) | [02-real-effect-vs-record.md](02-real-effect-vs-record.md) |
+| 3 | Seasonal capacity windows | Partially functional (`SP-02`) | [03-seasonal-capacity-windows.md](03-seasonal-capacity-windows.md) |
+| 4 | Booking, lead time and capacity | Partially functional (`SP-02`, `SP-04`, `SP-06`) | [04-booking-lead-time-and-capacity.md](04-booking-lead-time-and-capacity.md) |
+| 5 | Pricing, rate curve and reputation | Fully functional (Low `SP-07`, Medium `SP-04`) | [05-pricing-rate-curve-and-reputation.md](05-pricing-rate-curve-and-reputation.md) |
+| 6 | Quality and enabling-tool gates | Partially functional (`SP-01`, `SP-09`) | [06-quality-and-enabling-gates.md](06-quality-and-enabling-gates.md) |
+| 7 | Cancellation, penalties and failures | Fully functional (Medium `SP-03`, `SP-05`) | [07-cancellation-penalties-and-failures.md](07-cancellation-penalties-and-failures.md) |
+| 8 | Field, herd, machine and staff interaction | Fully functional (Low `SP-10`) | [08-field-herd-machine-staff-interaction.md](08-field-herd-machine-staff-interaction.md) |
+| 9 | Settlement and NAV | Fully functional | [09-settlement-and-nav.md](09-settlement-and-nav.md) |
+| 10 | Standing and reputation | Fully functional | [10-standing-and-reputation.md](10-standing-and-reputation.md) |
+| 11 | Observation and next enabling tool | Partially functional (`SP-08`) | [11-observation-and-next-tool.md](11-observation-and-next-tool.md) |
+| 12 | Profit, invariants and repeatability | Not verifiable source-only | [12-profit-invariants-and-repeatability.md](12-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings summary
 
-No material finding. Note CT-N1: `bookContractor` returns `{ok:false, code:'CONTRACTOR_UNAVAILABLE'}`; the prompt describes a `RangeError` - the tool-boundary behaviour was not verified.
+| ID | Severity | Summary |
+|---|---|---|
+| SP-01 | High | Immediate product spray bypasses the `spray_field` hard gates; immediate use is not always rejected. |
+| SP-02 | High | Immediate hires do not persist crew-day drawdown. |
+| SP-03 | Medium | Booked spray forfeits at start day if the bound application has not completed; the end-day window is not usable without deferrals. |
+| SP-04 | Medium | Published next-week hint exceeds bookable capacity at trusted standing. |
+| SP-05 | Medium | Unaffordable forfeiture avoids the 25% cash penalty. |
+| SP-06 | Low | Documented 9-week scan is an 8-week horizon. |
+| SP-07 | Low | Standing indirectly lowers the rate as well as raising capacity. |
+| SP-08 | Low | Observation's spraying quote omits `yearIndex` (year 0 in later years). |
+| SP-09 | Low | `spray_field` accepts any `bookingId` at creation; binding is only checked at Night. |
+| SP-10 | Low | `contractorSpec.startDay` is persisted but undeclared. |
 
-Enhancement pass - CT-N1 re-verified (source-verified): `bookContractor` returns `{ok:false, code:'CONTRACTOR_UNAVAILABLE', nextAvailableWeek, remainingCapacityPct}` (`src/farmbench/engine/contractor-capacity.ts:425-430`). `contractorRate` still throws `RangeError('CONTRACTOR_UNAVAILABLE')` at 0% (`src/farmbench/engine/commercial-helpers.ts:20-22`), but every call site guards it (`contractor-capacity.ts:338-341`, `hire-contractor.ts:152-160`), so the tool boundary returns a result object, not a throw.
-
-Enhancement pass - new findings (full evidence, fixes and regression scenarios in [verification.md](verification.md)):
-
-- **NEW-01 (High, source-verified)** - immediate contractor spraying applies a full-rate spray even when the product is absent or short in inventory: `hire-contractor.ts:981-1043` never checks stock, and `applySprayWorkOrderCore` silently consumes whatever lots exist (`src/farmbench/engine/crop-operations.ts:847-879`) while applying full-rate field effects (`:920-1153`).
-- **NEW-02 (High, source-verified)** - the immediate contractor pass bypasses the hard label/PHI/REI/buffer gates, drift decision, economic-threshold/resistance and duplicate-pass checks enforced by `spray_field` (`src/farmbench/tools/registry/field-work.ts:364-445`, `registry-work-orders.ts:2036-2084`).
-- **NEW-03 (Low, source-verified)** - contractor standing shifts the quoted rate as well as capacity (`contractor-capacity.ts:381-400`), contradicting the published capacity-only model (`lat.md/machinery-labor.md:81`). Shared with custom-tillage and custom-trucking; fix once in the shared helper.
-
-Method: [verification.md](verification.md).
+Full evidence, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

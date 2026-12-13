@@ -1,62 +1,44 @@
-# Verification — food-safety/traceability farmer
-
-## What was verified
-
-- `src/farmbench/engine/food-safety.ts` read in full (withdrawal matching, residue testing,
-  traceability, hold/quarantine gate, shared outlet gate, disposal).
-- `src/farmbench/engine/livestock-health.ts:140-249` (treatment records, withdrawal ticks,
-  sale eligibility).
-- `src/farmbench/engine/value-added-processing.ts:330-509` (graded-lot gate, inherited
-  withdrawal, finished-good gate).
-- Caller search for withdrawal/treatment/sale-gate symbols across `src/farmbench/engine`.
-
-## What was NOT verified
-
-- Runtime behaviour of any sale or processing path (not re-probed).
-- Whether `withAutoRecordedWorkOrders` is called by the scheduler at runtime (M-37-C).
-- 365-day season economics and a second clean/blocked cycle.
-
-## rg queries used
-
-- `export function recordTreatment|export function withdrawalTicksRemaining|export function checkLivestockSaleAllowed`
-- `export function livestockSaleGate|procedureAdjustedSaleCents|withdrawal|sourceHerd`
-- `recordContamination|...` (shared with prompt 36, confirms no spray-side withdrawal writer)
-
-## Evidence summary
-
-| Class | Count |
-|---|---|
-| source-verified | H-37-1, M-37-A, M-37-B, L-37-D |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | H-37-1 carried from the prompt's open list |
+# Verification - food-safety and traceability
 
 ## Fixed setup
 
-seed 42, current ruleset, opening scenario `standard diversified farm`, horizon 365 days,
-runtime **not re-probed**.
+- Seed: 42 (recorded; no run executed)
+- Ruleset: `realism_v1` (sole ruleset, `resolveRunConfig`)
+- Opening scenario: default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty)
+- Horizon: 365 days
+- Runtime: **not re-probed** (source-only audit; no app, dispatcher probe, test suite or model provider was run, per batch rules)
 
-## Enhancement pass
+## What was verified (source-verified)
 
-Re-verified against current `src/farmbench` (source-verified; no runtime probe):
+| Query | Result |
+| --- | --- |
+| `read food-safety.ts` | `matchingWithdrawalActive:77`, `lotSourceHerdIds:104`, `lotWithdrawalProbe:138`, `residueTestOutcome:200`, `residueTestAcrossLots:301`, `traceabilityComplete:388`, `finishedGoodSaleBlock:420`, `lotConsumptionBlock:858`, `disposeRefusedLot:701` |
+| `read livestock-health.ts` | `TreatmentRecord:18`, `recordTreatment:144`, `withdrawalTicksRemaining:175`, `checkLivestockSaleAllowed:201` |
+| `grep sourceHerdIds src/` | passed at `registry-livestock-sales.ts:1619`, `value-added-processing.ts:455/558/762`, `quotes.ts:841`, `food-safety-residue-lab.ts:38-42`; walked at `food-safety.ts:144` |
+| `read registry-livestock-husbandry.ts:978-1171` | treat handler: precision gate, label floor, overdose extension, animal scope, record persistence |
+| `read livestock-husbandry.ts:1034-1374` | `TREATMENT_PRODUCT_RULES`, `RESTRICTED_PRODUCTS`, `assessTreatmentPrecision` incl. unknown-product branch |
+| `read livestock-sale-gate.ts` | one gate for live animals; `livestockResidueTest:191` calls `matchingWithdrawalActive` without lineage at `:197-201`; evasion fine posts a payable |
+| `read registry-livestock-sales.ts:640-1100` | product gate, lineage, traceability, withdrawal block, residue test, fine posting condition |
+| `read value-added-processing.ts:400-980` | `gradedLotSaleGate`, `finishedGoodSaleGate`, inherited withdrawal, batch lineage, chain-audit call |
+| `read chain-audit.ts` + `verification.ts:760-940` | state-derived audit status, credit capped at 5,000 and posted once |
+| `read operations-log.ts` | `RECORDABLE_OPERATIONS`, `recordCompletedWorkOrder`, caller `scheduler/index.ts:2464` |
+| `read w3-read-tools.ts:400-490` | safety status fields; no seeded outcome preview |
+| `grep gradedLotSaleGate src/` | invoked at `market-channels.ts:851` and `community.ts:437` only |
 
-- H-37-1: `matchingWithdrawalActive` at `food-safety.ts:75-100`; species fallback `:94-99`;
-  processed-product early `false` `:87-90`; multi-lot boolean fallback `:326-327`; extra
-  caller `tools/registry/quotes.ts:828-839`. Confirmed.
-- M-37-A: `sourceWithdrawalUntilTick` `value-added-processing.ts:414-431`; stored-tick gate
-  `:457-467`; sale-time ids read only `sourceLot.sourceHerdId` `:450-456`. Confirmed.
-- M-37-B: `traceabilityComplete` `food-safety.ts:382-405`; any-string origin `:399-403`.
-  Confirmed; fix improved to require staged migration because the helper is shared.
-- M-37-C: **invalidated** - `withAutoRecordedWorkOrders` is called at
-  `tools/registry/scheduler.ts:1118`, and completed orders are logged via
-  `recordCompletedWorkOrder` at `engine/scheduler/index.ts:2343-2346`.
-- L-37-D: `lotConsumptionBlock` `food-safety.ts:816-857`; `withdrawalActive: false` at
-  `:845`. Confirmed.
+## What was not verified
 
-Could not re-verify: any sale/processing runtime behaviour, buyer-test draws at runtime, and
-365-day economics (no dispatcher probe authorized; runtime not re-probed).
+- Full `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` parity for every named tool (registry.ts is 1,115 lines; only the named entries were spot-checked).
+- The full dispatcher validation/normalization path for each tool (`invokeTool`, `validateToolArgs`, `fallbackArgKeysFor`).
+- Whether every animal-product outlet passes lineage (only the call sites above were confirmed).
+- Processor-queue capacity interaction, delivery-window misses and elevator inspection in a real run.
+- Any 365-day run, clean or blocked cycle, second-cycle reconciliation, or persona profitability.
 
-Queries used: `grep "export function (matchingWithdrawalActive|residueTestAcrossLots|traceabilityComplete|lotConsumptionBlock|...)"` over `food-safety.ts`; `grep withAutoRecordedWorkOrders|recordCompletedWorkOrder` over `src/farmbench`; `grep residueTestAcrossLots\(`; `grep sourceWithdrawalUntilTick|finishedGoodSaleGate`; direct reads of `food-safety.ts:50-405,805-880`, `value-added-processing.ts:330-479`, `livestock-health.ts:135-214`, `livestock-sale-gate.ts:150-224`, `registry-livestock-sales.ts:650-740`, `markets.ts:930-990`, `quotes.ts:805-854`, `operations-log.ts:120-199`, `scheduler.ts:1095-1129`, `scheduler/index.ts:2325-2354`.
+## Environment limitations
 
-Evidence-class summary: all enhancement-pass claims are **source-verified**. Dispositions:
-4 confirmed, 0 corrected, 1 invalidated, 0 new.
+- None encountered: no mount EIO occurred on any path read for this audit.
+
+## Evidence summary
+
+- 0 Critical, 1 High (FS-01), 2 Medium (FS-02, FS-03), 4 Low (FS-04..FS-08).
+- Overall verdict: **Partially functional**.
+- Economic result: **not verifiable** without an authorized fixed-seed run.

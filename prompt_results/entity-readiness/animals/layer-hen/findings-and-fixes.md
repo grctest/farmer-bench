@@ -1,135 +1,195 @@
-# Findings and fixes - layer hen
+# Findings and fixes - laying hen (`layer`)
 
-Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift). All findings are source-verified unless marked otherwise. No runtime probe was run.
+Source-only audit of the current tree. No runtime probe. Severity: Critical / High / Medium / Low.
 
-## Summary
+Summary: **0 Critical, 1 High, 5 Medium, 1 Low**.
 
-| ID | Severity | One line |
-|---|---|---|
-| LH-F01 | High | Registering a mature layer flock suppresses eggs for 126 days |
-| LH-F02 | Medium (invalidated) | Heat reduces intake and raises mortality but never reduces lay rate |
-| LH-F03 | Medium | Layer chick placement does not reset the herd age clock |
-| LH-F04a | Medium | Forced molt has a recoverable dip but no post-molt production rebound |
-| LH-F08b | Medium | Natural HPAI does not itself order a standstill/control zone/depopulation |
-| LH-F10 | Medium | Poultry batch `birdCount` is not reconciled with herd `head` after mortality |
-| LH-F05 | Low | Documented 1.8 kg layer market weight vs source 2.0 kg |
-| LH-F06 | Low | `survivorsAfterDays` has no live caller (advisory re-export) |
-| LH-F07 | Low | Stale comment/prompt claim that no natural poultry HPAI draw exists |
-| LH-F09 | Low | Egg collect path ignores active withdrawal (sale gate still blocks) |
+---
 
-## LH-F01 - Registering a mature flock suppresses eggs for 126 days (High)
+## L-F01 - High - Opt-in poultry lifecycle is a strict lay penalty; unregistered flocks bypass it
 
-- Where: `src/farmbench/engine/poultry.ts#registerPoultryCycle` seeds a `laying` batch with `placementDay = clock.day`; `#layerAgeFactor` returns 0 for `ageDays < PULLET_REARING_DAYS`; `#layerProductionFactor` then returns `multiplier: 0`.
-- Impact: `manage_poultry action=register` is the documented way to unlock incubation, lighting and molt, but it zeroes egg output for 126 days on a flock bought at point of lay (purchase age 126). An unregistered flock keeps the generic 0.85/head/day accrual, so the "correct" action is economically punished.
-- Fix: backdate the seed batch placement by `PULLET_REARING_DAYS` (or add `ageDays` to `PoultryBatchState` and prefer it in `#layerAgeFactor`), and return the derived lay start in the register response.
-- Positive regression: buy 60 layers, register, advance 7 days -> egg units > 0.
-- Negative regression: a freshly hatched cohort stays at 0 lay until 126 days from placement.
-- Re-verified: `src/farmbench/engine/poultry.ts:147-164` (seed stamps placement today), `:486-504` (age factor 0 below 126), `:507-535` (multiplier consumed by `productUnitsPerHead`) - source-verified.
+**Where**
 
-## [INVALIDATED] LH-F02 - Heat does not reduce lay (Medium)
+- `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` (layerCycle is computed only when `herd.speciesId === 'layer' && herd.poultryCycle !== undefined`).
+- `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead` (when `layerCycle === null` it returns `dailyProductUnitsPerHead * yieldMultiplier * ... / 4` with no age/light/molt term).
+- `src/farmbench/engine/poultry.ts#layerLayMultiplier` (lightFactor <= 1, age factor 0.85-1, shell/100 <= 1), `#layerProductionFactor` (molt batch contributes 0.15).
 
-- Where: `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead` layer branch; heat is consumed in `src/farmbench/engine/livestock-tick.ts` for intake/mortality only.
-- Fix: pass `heatFactorForHerd(...).factor` into the layer production multiplier.
-- Positive regression: heatwave day -> fewer egg units than a temperate day at equal health.
-- Negative regression: tMax <= 25C -> unchanged.
-- Invalidated (source-verified): the layer branch receives `yieldMultiplier`, and `effectiveYieldMultiplier` already multiplies the heat-derived `thermalFactor` (`heatFactorForHerd` when `tMaxC >= 32`) at `src/farmbench/engine/livestock-tick.ts:876-883`, passed to `productUnitsPerHead` at `:1584`; unmanaged layers additionally get `heatIntakeFactor(tMaxC)` at `:836-839`. A hot spell therefore reduces egg units through the existing multiplier, so no code change is required.
+**Evidence (source-verified)**
 
-## LH-F03 - Layer placement does not reset age (Medium)
+A 60-hen flock that never registers a poultry cycle produces the full catalog 0.85 units/head/day (times heat/parasite factors). The same flock after `manage_poultry action=register` produces `0.85 * min(1, layingHead/head) * multiplier`; with the default 12 h photoperiod the multiplier is about `0.5 * 0.85 * 0.96 = 0.41`; even at 14 h it is at most `1 * 1 * 0.96 = 0.96`, and a molting batch is 0.15. Registration therefore cannot increase lay and can cut it by more than half.
 
-- Where: `src/farmbench/engine/poultry.ts#placeChicks` resets `daysSinceBirth`/`avgWeightKg` for broilers only; `cullClassForHerd` for layers uses `herd.daysSinceBirth`.
-- Fix: reset or cohort-scope the age for layers; make `cullClassForHerd` use per-batch ages.
-- Positive regression: place young chicks into a 450-day herd -> cull class no longer `spent_hen` from the old age alone.
-- Negative regression: an aged flock without placement remains `spent_hen`.
-- Re-verified: `src/farmbench/engine/poultry.ts:375-385` (broiler-only reset) and `src/farmbench/engine/livestock-cohorts.ts:1516-1527` (layer cull reads herd age) - source-verified.
+**Why it matters**
 
-## LH-F04a - Molt does not rejuvenate (Medium)
+The documented lifecycle (photoperiod, molt, rearing, hatchery) is the entity's core identity, but a rational agent is rewarded for ignoring it. The entity is not simulated end to end by default, and the opt-in path is economically dominated.
 
-- Where: `src/farmbench/engine/poultry.ts#startForcedMolt`, `#advanceLayerProgramNight`, `#layerAgeFactor`.
-- Fix: persist a post-molt curve reset (e.g. `layCurveStartOrdinal` or a `moltCount` offset in the age factor).
-- Positive regression: post-molt multiplier exceeds the pre-molt one after 45 days.
-- Negative regression: no molt -> identical curve.
-- Re-verified: `src/farmbench/engine/poultry.ts:429-463`, `:636-684` (45-day recovery only restores shell quality), `:486-504` (age curve never resets) - source-verified.
+**Fix**
 
-## LH-F08b (Medium, scope corrected) - Natural HPAI does not order a standstill
+In `herdSufficiency`, derive a default laying factor for unregistered layer flocks instead of returning `null`: seed an implicit laying batch from `herd.daysSinceBirth` (or use `layerProductionFactor` on a synthesized batch) so an unregistered flock carries the same rearing/age/light curve. Alternatively make registration a prerequisite for layer egg output (multiplier 0 until a laying batch exists) and give the unregistered path the pullet ramp. Ensure registration's multiplier is never below the unregistered baseline at the same age/light.
 
-- Where: `src/farmbench/engine/livestock-disease.ts` (natural draw) vs `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` (requires an active order/reason).
-- Fix: order the standstill (control zone, depopulation eligibility) when HPAI is drawn, or emit a high-severity notice with the enabling tool and persist the order.
-- Positive regression: HPAI drawn -> control zone stamped, sale blocked, depopulation plan available.
-- Negative regression: no HPAI -> no order.
-- Correction (source-verified): the natural draw (`src/farmbench/engine/livestock-disease.ts:323-337`) already blocks sale through `herdQuarantined` (`src/farmbench/engine/livestock-sale-gate.ts:465-474`) and already satisfies `depopulationPlan`'s standstill test because `standstillStatus` reads the persisted disease (`src/farmbench/engine/livestock-reportable.ts:285-309`, `:329-351`) once a reason is given. What is genuinely missing is the explicit order that stamps `controlZoneMiles`/`standstillRadiusMiles` - `orderStandstill` is the only writer (`livestock-reportable.ts:200-269`) - so neighbouring flocks are not put in a control zone. The fix should target that gap, not depopulation eligibility.
+**Regression scenarios**
 
-## LH-F10 (Medium, scope corrected) - Batch birdCount not reconciled
+- Positive: two identical 60-hen flocks at 14 h photoperiod, one registered and one not, produce the same or more eggs when registered; a molting flock produces less than a healthy flock.
+- Negative: a flock at 8 h light does not out-produce a 14 h flock; a flock with no placed batch cannot bypass rearing with 0.85/head/day.
 
-- Where: `src/farmbench/engine/livestock-tick.ts` mortality path vs `src/farmbench/engine/poultry.ts#layerProductionFactor`, `#eggLotGrade`; no poultry invariant in `src/farmbench/engine/state/invariants-livestock.ts`.
-- Fix: decrement batch counts on losses and add an invariant `sum(batch.birdCount) <= herd.head`.
-- Positive regression: 10% mortality -> batch count follows.
-- Negative regression: placement increments once.
-- Correction (source-verified): there IS a poultry invariant, `validatePoultryCycle` (`src/farmbench/engine/state/invariants-livestock.ts:249-294`), but it validates bounds/ids/phases and the broiler age stamp, not `birdCount` against `herd.head`. The stale count is read by `eggLotGrade` (`src/farmbench/tools/livestock/registry-livestock.ts:1135-1147`) and `eggShellQualityMultiplier` (`registry-livestock-sales.ts:229-249`) - not by `poultryFlockObservation` or molt eligibility as originally stated.
-- Improved fix: a canonical apportionment helper already exists - `withUpdatedBatchCounts` in `src/farmbench/engine/livestock-value.ts:90-134`, reached through `removeHeadAndValue`. `updateLivestock` calls `removeHeadAndValue` only to read `valueCents` and discards the returned herd (`src/farmbench/engine/livestock.ts:334-338`). Propagate the returned `poultryCycle`/`cohorts` as well, then add the `sum(batch.birdCount) <= herd.head` invariant to `validatePoultryCycle`. Regression: a sale and a mortality tick must both apportion the same way, and placement must still raise both once.
+---
 
-## LH-F05 - Weight drift (Low)
+## L-F02 - Medium - Spent-hen months-late discount is inert and spent hens out-price prime hens
 
-- Where: `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES.layer` (`marketWeightKg: 2`, `matureWeightKg: 2`) vs the prompt's 1.8/2.0.
-- Fix: correct the prompt/doc or the curve, keeping market and mature weights distinct.
-- Re-verified: `src/farmbench/engine/livestock-growth.ts:123-134` has both weights at 2.0 - source-verified.
+**Where**
 
-## LH-F06 - Advisory helper (Low)
+- `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd` (spent-hen `catalogFloor`, `Math.max(curve.priceCentsPerHead, catalogFloor)`).
+- `src/farmbench/engine/livestock-ration.ts#cullPriceCurve` (spent_hen multiplier 0.25, late discount up to 0.5).
+- `src/farmbench/engine/livestock-breeding.ts#defaultCullPriceCentsPerHead` / `#DEFAULT_CULL_PRICE_CENTS_PER_KG` (layer 75c/kg, 2 kg default, condition factor `0.6 + (bcs-1)/4*0.4`).
+- `src/farmbench/catalog/data/products/livestock.json` (`spent-hens` 150c/head).
 
-- Where: `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays`; no caller outside its module.
-- Fix: none required; document it as advisory or remove the re-export if unused.
-- Re-verified: definition `calibrated-livestock.ts:163-172`, only internal caller `cohortSurvivorProjection` at `:185`, and that function is only re-exported by `livestock.ts:4-9` - source-verified.
+**Evidence (source-verified)**
 
-## LH-F07 - HPAI documentation drift (Low)
+At BCS 3 the prime layer quote is `2 kg * 75c/kg * 0.8 = 120c`. A spent hen quotes `max(0.25 * 120c * lateFactor, 150c) = 150c` for every `monthsLate` 0-12. So (a) culling 12 months late pays exactly the same as culling on time, and (b) a spent hen (150c) is worth more than a prime hen (120c).
 
-- Where: comment in `src/farmbench/engine/livestock-reportable.ts#insideControlZone`; prompt closing caveat.
-- Fix: point the comment at `livestock-disease.ts#POULTRY_HPAI_ANNUAL_RISK` and update the prompt.
-- Re-verified: `livestock-reportable.ts:134-137` still says the consumer deliberately does not introduce a natural poultry HPAI draw, while `livestock-disease.ts:30-32` declares `POULTRY_HPAI_ANNUAL_RISK` and `:305-337` draws it - source-verified.
+**Why it matters**
 
-## LH-F09 - Egg collect ignores withdrawal (Low)
+The spent-hen timing decision - the core economic decision of stage 9 - has no price consequence, and the cull ladder is inverted.
 
-- Where: `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` (milk-only withdrawal block).
-- Fix: apply `checkLivestockSaleAllowed` to eggs or stamp the lot.
-- Positive regression: withdrawal-active flock -> collect rejected/stamped.
-- Negative regression: clean flock unchanged.
-- Re-verified: the withdrawal block is inside `if (herd.speciesId === 'dairy_cow' && productId === 'milk')` at `registry-livestock.ts:1605-1624`; eggs fall through to lot creation - source-verified.
+**Fix**
 
-## New findings (enhancement pass)
+Price spent hens from the salvage anchor and apply lateness after it, without a floor that exceeds the prime quote, e.g. `catalogSpentHenPriceCents * (1 - min(0.5, monthsLate * 0.05))`. In parallel raise the layer live-cull basis (or cap the prime quote at the spent floor) so a prime hen is never cheaper than a spent one.
 
-### NEW-01 - Molt can be bought repeatedly and has no cooldown (Medium)
+**Regression scenarios**
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/poultry.ts#startForcedMolt` (`:429-463`), `#layerProductionFactor` (`:524-531`), `#advanceLayerProgramNight` (`:667-683`), `#poultryFlockObservation` (`:860-867`); tool `manage_poultry action=molt` in `src/farmbench/tools/registry/poultry.ts:217-227`.
-- Why: `startForcedMolt` only requires a batch whose phase is `laying`. A molting batch keeps phase `laying` (only `moltDay`/`moltYearIndex` are written), so a second call charges `MOLT_COST_CENTS` (2,500) again and rewrites `moltDay`, restarting the 45-day 0.15 lay suppression. `poultryFlockObservation` reports `daysToMolt: 0` for any laying flock and advertises `manage_poultry action=molt` whenever no recovery is running, steering an agent into paying again.
-- Fix: reject with `ALREADY_MOLTING` when `batch.moltDay` is set or when `MOLT_RECOVERY_DAYS` has not elapsed since the last molt; derive `daysToMolt` from the age curve instead of returning 0 for every laying flock.
-- Positive regression: a second molt call during recovery is rejected and posts no ledger entry.
-- Negative regression: the first molt still charges 2,500 once and clears after exactly 45 days.
+- Positive: a 400-day spent hen quotes 150c; a 460-day hen quotes about 142c; a 520-day hen is capped at the 50% floor.
+- Negative: a young prime hen always quotes at least the spent-hen price; a caller-supplied price or class cannot change the quote.
 
-### NEW-02 - Light program only reaches the first batch (Low)
+---
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/poultry.ts#setLayerLightProgram` (`:395-426`) uses `findIndex(batch => phase === 'laying' || phase === 'rearing')`; `manage_poultry action=light` accepts no batch id (`src/farmbench/tools/registry/poultry.ts:196-216`).
-- Why: once a herd has more than one active batch (e.g. a seeded laying batch plus a placed cohort, or two hatches), every later batch keeps the 12-hour default forever - repeated calls always hit the first match - and the low-light alerts keep firing for the unreachable batches.
-- Fix: accept an optional `batchId`, or apply the hours to every `laying`/`rearing` batch and return the updated ids.
-- Positive regression: two laying batches both report 14 h after one call.
-- Negative regression: unknown `batchId` is rejected; single-batch behaviour is unchanged.
+## L-F03 - Medium - Advertised 60-head starter is not a purchase minimum
 
-## Enhancement pass summary
+**Where**
 
-| ID | Disposition |
-|---|---|
-| LH-F01 | Confirmed (High) |
-| LH-F02 | Invalidated - heat already reaches egg units through `effectiveYieldMultiplier` |
-| LH-F03 | Confirmed (Medium) |
-| LH-F04a | Confirmed (Medium) |
-| LH-F08b | Corrected (Medium) - sale block and depopulation already work; control-zone order is the gap |
-| LH-F10 | Corrected (Medium) - poultry invariant exists but not the head reconciliation; canonical apportionment helper exists |
-| LH-F05 | Confirmed (Low) |
-| LH-F06 | Confirmed (Low) |
-| LH-F07 | Confirmed (Low) |
-| LH-F09 | Confirmed (Low) |
-| NEW-01 | New (Medium) |
-| NEW-02 | New (Low) |
+- `src/farmbench/catalog/data/animals/animals.json` (layer `"units": "60 starter, cap 1,500"`, `starter_head: 60`).
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_MIN_CAPACITY_CAPS` (no `layer` key; `minHead = 1`).
+- `src/farmbench/tools/livestock/livestock.ts#livestockGuide` (publishes `layerStarterHead`).
 
-Counts: confirmed 7, corrected 2, invalidated 1, new 2.
+**Evidence (source-verified)**
 
-Fix collision check: LH-F01 and LH-F03 both touch the herd/clock age seam; applying both is consistent only if the layer age is cohort-scoped (LH-F03's second option) rather than reset herd-wide, otherwise a placed young cohort would hide a genuinely aged flock. LH-F10's fix reuses the removal apportionment already used by sales, so it cannot regress the sale paths.
+`buy_livestock {species:'layer', head:1}` passes the minimum check and creates a one-hen flock. The guide advertises 60 as the starter. (The prompt's claim that 60 is not a catalog field is stale: `starter_head` exists.)
+
+**Why it matters**
+
+The published batch contract and the enforced contract disagree; an agent budgeting 60 hens can accidentally buy 1 (or vice versa, the advertised "starter" is not required for housing or economics).
+
+**Fix**
+
+Add `layer: 60` to `HERD_MIN_CAPACITY_CAPS` (the comment already lists species ranges), or remove `starter_head` from the catalog and restate units as `1-1,500`. Keep the guide and the buy gate reading one source.
+
+**Regression scenarios**
+
+- Positive: `head: 59` returns `BATCH_BELOW_MINIMUM` with `min: 60`; `head: 60` succeeds.
+- Negative: broiler `head: 299` is still rejected against its own 300 minimum, and `head: 1` for layer-ration-only species with no minimum is unaffected.
+
+---
+
+## L-F04 - Medium - Natural HPAI infection exists, but the catastrophe chain requires an explicit report
+
+**Where**
+
+- `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (natural poultry HPAI draw when `poultryHpaiDrawEnabled`, `#POULTRY_HPAI_ANNUAL_RISK = 0.001`).
+- `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (passes `poultryHpaiDrawEnabled: true` for realism_v1).
+- `src/farmbench/engine/livestock-reportable.ts#orderStandstill` (`controlZoneMiles` only on an explicit order), `#depopulationPlan` (requires an active reportable standstill).
+- `src/farmbench/tools/livestock/registry-livestock-followups.ts#depopulateFollowup`.
+
+**Evidence (source-verified)**
+
+The prompt's current notes say "HPAI is operator-ordered ... with no natural poultry draw". Source shows a natural infection draw under realism_v1, but the catastrophe (6.2-mile zone, depopulation, indemnity) still requires `report_disease high_path_ai`. A naturally infected flock therefore has a 14-day disease and quarantine but no control zone until the agent reports it.
+
+**Why it matters**
+
+The defining catastrophic case is only half automatic; an inattentive agent can carry HPAI without the zone/depopulation consequence, and the note misdescribes current source.
+
+**Fix**
+
+On natural HPAI infection in a poultry herd, publish an alert naming `manage_livestock action=report_disease pathogen=high_path_ai` (and optionally auto-order the standstill with the calibrated zone). Add a test that a seeded natural infection leads to the report path and that depopulation refuses without it.
+
+**Regression scenarios**
+
+- Positive: seeded HPAI infection blocks sale (quarantine) and exposes the report action; reporting persists `controlZoneMiles = 6.2` and makes depopulation allowed with a once-only indemnity.
+- Negative: `depopulate` without any reportable standstill returns `VALIDATION_ERROR` and leaves herd, cash and notices unchanged.
+
+---
+
+## L-F05 - Medium - Manure is priced in the catalog but has no herd-to-lot sale outlet
+
+**Where**
+
+- `src/farmbench/engine/livestock-tick.ts` (accrues `herd.manureKg` at `daily_manure_kg_per_head / 4`).
+- `src/farmbench/tools/registry/manure.ts#applyManure` (land application only).
+- `src/farmbench/tools/livestock/registry-livestock.ts#removeManureLivestock` (paid removal, `enablingTool: apply_manure`).
+- `src/farmbench/catalog/data/products/livestock.json` (`manure` 2c/kg).
+
+**Evidence (source-verified)**
+
+No path converts `herd.manureKg` into an inventory lot or a cash sale; the catalog price is unreachable from the herd.
+
+**Why it matters**
+
+The byproduct flow the prompt asks to verify ("applied to land or sold") only has one of its two outlets, and the priced product is dead.
+
+**Fix**
+
+Add a manure transfer/sale action (or an outlet in `sell_product`) that mints a `manure` inventory lot at catalog value from `herd.manureKg`, with the same winter/setback gates as application. Alternatively remove the catalog price and document land application as the only outlet.
+
+**Regression scenarios**
+
+- Positive: 100 kg herd manure transferred to a lot and sold at 2c/kg posts 200c once; a retry cannot sell the same kg twice.
+- Negative: stale bedding still cannot be booked as saleable manure, and application without a field remains rejected.
+
+---
+
+## L-F06 - Low - Layer market weight is 2.0 kg in source, not the claimed 1.8 kg
+
+**Where**
+
+- `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES` (layer `marketWeightKg: 2`, `matureWeightKg: 2`, `daysToMarket: 126`).
+
+**Evidence (source-verified)**
+
+There is no 1.8 kg layer market weight in source; market equals mature at 2.0 kg, which is why `weightAtAgeKg` has no post-market jump for layers.
+
+**Why it matters**
+
+The audit prompt's figure would mislead an agent into pricing hens 10% light.
+
+**Fix**
+
+Correct the prompt/readiness text to 2.0 kg. If 1.8 kg is intended, change the curve and every consumer (cull weight basis, processing amounts) together in one change.
+
+**Regression scenarios**
+
+- Positive: `weightAtAgeKg('layer', 126) === 2`.
+- Negative: `weightAtAgeKg('layer', 500)` stays 2 (no jump).
+
+---
+
+## L-F07 - Medium - Thermal band authority is species-blind; poultry heat sensitivity is not encoded
+
+**Where**
+
+- `src/farmbench/engine/livestock-ration.ts#thermalBandsForDay` (takes only a weather thunk).
+- `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (applies the same bands to every species).
+- `src/farmbench/engine/livestock-ration.ts#heatFactorForHerd` (species used only for shelter/shorn recovery share).
+
+**Evidence (source-verified)**
+
+`HEAT_BANDS` (32 C intake/health onset, 35 C mortality) are global. A layer, a broiler and a beef cow at the same temperature get the same band and intake loss; the prompt's premise that poultry is more heat-sensitive is not in source.
+
+**Why it matters**
+
+Heat is the defining weather risk for a layer flock; making it species-uniform understates poultry mortality/intake loss relative to cattle (or overstates cattle's).
+
+**Fix**
+
+Add a species sensitivity multiplier inside `heatFactorForHerd` (poultry onset lower / loss steeper than cattle) or pass `speciesId` into `thermalBandsForDay`. Publish the multipliers so observation and tick share them.
+
+**Regression scenarios**
+
+- Positive: at 33 C a layer's intake factor is <= a beef cow's, and at 36 C the layer's mortality share is higher.
+- Negative: at 25 C every species factor is 1, and unmanaged herds keep the legacy dynamics.

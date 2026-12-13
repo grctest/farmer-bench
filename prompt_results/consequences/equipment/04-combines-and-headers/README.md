@@ -1,50 +1,43 @@
 # Consequence audit — combines and headers
 
-Scope: `combine_class7`, `combine_class9`, `grain_header_20ft`, `corn_header_8row`;
-trucks, bins, dryer, fields and markets only as coupling paths.
+Fresh source-first audit of `combine_class7`, `combine_class9`,
+`grain_header_20ft` and `corn_header_8row`, following header/combine setup
+through field loss, grain quality, downtime, storage, refusal, ledger and NAV.
 
 ## Run identity
 
-Seed 1 (repeat 2, 3), standard, "standard diversified farm", full/herd, baseline,
-standard, pragmatist, 365 days (730 for stored-lot/year memory). **Runtime not
-re-probed.**
+| Item | Value |
+|---|---|
+| Seed | `1` (seeds `2`/`3` declared, **not executed** — source-only) |
+| Ruleset | `standard` audit label; source forces `realism_v1` |
+| Opening scenario | [[src/farmbench/engine/scenario.ts#buildStartingState]]: `combine_class7` (condition 60, 4,100 h), both headers (condition 60) in the opening fleet |
+| Observability / detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for stored-lot/year memory |
+| Runtime | **not re-probed**: no dispatcher probe authorized; no tests/lint/typecheck/`lat check`/providers |
 
-## Overall verdict: Partially functional
+## Evidence classes
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional**.
+**source-verified**, **committed-artifact**, **runtime-probed** (none),
+**historical** (prior reports only).
 
-Enhancement pass: 3 findings re-derived - 0 confirmed, 0 corrected, 3
-invalidated (FB-EQ04-01: settlement already applies the base rotor loss and
-stamps the lot; FB-EQ04-02: wrong-header settlement is reachable by design
-through `mismatchOverride`; FB-EQ04-03: rock presence is wired from
-`field.stoneLoad`), 0 new. Runtime was not re-probed.
+## Overall verdict
 
-Technical support: combine settings convert to rotor loss and cracked-grain
-dockage and are applied once to the harvest lot (`combineLossFromSettings`,
-`hasCombineLossApplied`; the machinery-side `applyCombineLoss` is redundant for
-settlement lots). Header mismatch is refused at order creation unless the caller
-explicitly acknowledges it with `mismatchOverride`, in which case the mismatch
-is priced (`headerMismatchAtOrder`, `headerMismatchOutcome`). Rock ingestion
-prices damage + 2-day downtime from persisted stone load (`rockIngestionOutcome`,
-`applyHarvestDowntime`). Headers take their own cutterbar breakage hazard from
-cutting hours (`headerBreakageHazard`, `workingHeaderMachineId`). Fire/spill/sale
-use the shared machinery seams.
+**Partially functional.**
 
-Economic result: no confirmed economic defect remains. The harvest settlement
-applies the 2% base rotor loss for an overdue combine even with no configured
-settings (`crop-completion-harvest.ts:802-816`, `:1319`) and stamps the lot so
-the machinery-side `applyCombineLoss` cannot double-apply
-(`machinery-system.ts:1521`); that secondary pass is therefore dead for
-settlement lots. Buyer refusal across all grain outlets remains unverified.
+- **Technical support:** harvest settlement is rich and mostly wired: header
+  compatibility and mismatch pricing, rotor/cracked-grain loss, moisture and
+  grade, sprout/DON risk, disease timing, stone damage, rock-ingestion damage
+  and downtime, wet-holding clocks, lot minting, and once-per-lot combine-loss
+  stamping. Four seams are not reachable or are inconsistent: the opening
+  combine has no grain-tank stamp; the tank counter caps below the minted lot;
+  the rock trap cannot be engaged; the grain-path cleanout gate has no writer.
+- **Economic result:** harvest losses and dockage reach lot value and sale. The
+  shared service full-heal and the absent tank constraint are the main economic
+  leaks.
 
-## Files
+## Caveats
 
-`gate-01…10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
-
-## Coverage caveats
-
-- Opening fleet has `combine_class7` and both headers; `combine_class9` is
-  purchase-only (T2, 35-day lead).
-- `combine_class7` catalog fuel tank is 500 L (grain tank 350 bu); `combine_class9`
-  is 700 L (420 bu).
+- `combine_class9` is T2 and not owned at open; its acquisition path is traced
+  but not exercised at baseline.
+- Prior run replaced; prior findings re-adjudicated in `findings-and-fixes.md`.

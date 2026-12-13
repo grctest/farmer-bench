@@ -1,31 +1,40 @@
 # Stage 7 - Settlement
 
-If an order fills, does it post real cash or a receivable rather than only a notice?
+If an order fills, does it post real cash or a receivable rather than only a
+notice?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Fill calls `sellSpotLot` | `src/farmbench/engine/market-system.ts:1659-1671` | source-verified | Pass |
-| Sale posts to the ledger | `sellSpotLot` `src/farmbench/engine/markets.ts` (`sellSpot`/ledger posting) | source-verified | Pass |
-| Settlement mode is cash | `market-system.ts:1670` (`'cash'`) | source-verified | Pass |
-| Buyer standing is recorded | `recordBuyerSale(next, 'elevator', sold.revenueCents)` `market-system.ts:1689` | source-verified | Pass |
-| Fill notice is emitted | `market-system.ts:1672-1688` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Fill | `sellSpotLot(..., 'cash', false, true)` | `src/farmbench/engine/market-system.ts:1789-1804` |
+| Cash | revenue posted to cash by the sale path | `src/farmbench/engine/markets.ts:940-1000` |
+| Standing | `recordBuyerSale(next, 'elevator', sold.revenueCents)` | `src/farmbench/engine/market-system.ts:1815` |
+| Notice | `LIMIT_ORDER_FILLED` with quantity and quote | `src/farmbench/engine/market-system.ts:1805-1814` |
+| Inventory | lot reduced by the sale | `src/farmbench/engine/markets.ts:940-1000` |
+| Handling | drying fee and paid quantity from the shared lot handling | `src/farmbench/engine/market-system.ts:1758-1761` |
 
 ## Trace
 
-- Inventory is reduced and cash increased by the same sale path as `sell_spot`.
-- The buyer standing for the elevator moves on the sale.
-- The order row is removed from `scheduled` (`market-system.ts:1709-1714`).
+A fill is a complete spot sale: cash increases, the lot is reduced, elevator
+standing is recorded, and a notice reports the fill. The notice is in addition
+to settlement, never instead of it. If no lot matches or a gate blocks, no cash moves and the order is rejected or left to expire.
 
 ## What works
 
-A fill is a real economic event: inventory leaves, cash arrives, standing moves. It is not a notice-only action.
+- Real cash settlement through the canonical lot sale path.
+- Standing moves with the sale.
 
-## What is broken
+## What is missing
 
-No defect found in settlement itself. The surrounding gaps are the year-rollover and lot-selection issues in stage 3.
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Nothing in the settlement call; fix the queue metadata.
+None.
+
+## Evidence class
+
+source-verified.

@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Needs core work** - the engine models the copper trap for sheep, a 28-day withdrawal and a sale gate, and the dashboard shows withdrawal clocks and sale blocks, but there is no mineral feeding surface, no species badge on any product, no copper readout and no warning dialog; a student can only reach the dangerous action through a raw tool form.
+**Partially supported** - the herd now publishes a bounded copper projection and the herd page renders it as a read-only Mineral safety card (species badge, band, dose, threshold, margin, withdrawal days and end day, sale-gate code, attribution cap) on both the health and sell tabs, but the prompt's decision moments - a mineral shelf with species badges, a trough safety check, the copper warning, an explicit override, a recovery card and a sale-dialog block - are still absent, and the engine still accepts the cattle bag for sheep.
 
 ## What the prompt asks for
 
@@ -23,98 +23,100 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two minerals with species badges and copper lines | no | no | no | Products exist (`feed.json:69-100`); the Shop lists name/category/id only (`shop-dialog.tsx:158-183`); the species badge appears only on the herd card (`animals-desk.tsx:947`) |
-| Refuse cattle mineral for sheep by default | no | partial | no | Engine accepts the dose and poisons: `mineralsFollowup` takes either bag (`registry-livestock-followups.ts:679-750`); sheep's forbidden list is `mineral-mix` (`livestock-ration.ts:58-96`) |
-| Explicit override with risk and withdrawal shown | no | partial | no | The raw `manage_livestock action=minerals` form is the only path; `assess_copper_risk` exists as a read tool (`w3-read-tools.ts:541-600`) but no surface calls it |
-| Copper level on the herd | no | no | no | `mineral.copperBand` is declared on the observation type (`observe.ts:1318-1320`) but not projected (`observe-views.ts:3427-3760`) |
-| 28-day withdrawal countdown | partial | partial | no | Withdrawal clocks from herd state (`herd-plan.ts:281-329`; `animals-desk.tsx:711-744`); dairy desk withdrawal text (`dairy-desk.tsx:60-77, 197-203`); no end date, and ticks are shown as ticks |
-| Sale blocked in the sale flow | partial | partial | no | Sale block banner and action filtering (`animals-desk.tsx:730-744, 954-962`; `herd-plan.ts:625-651`); no calendar end date |
-| Toxicity alert in the Inbox | partial | partial | no | `COPPER_RISK` alert fires only when a cattle mineral lot is in inventory and a sheep herd exists (`observe.ts:2975-3007, 3968`) |
-| Recovery with sheep mineral, no second charge | no | no | no | Engine books one poisoning event (`livestock-nutrition.ts:751-880`); no recovery card or guidance |
-| Explain why sheep cannot have copper | no | no | no | No glossary term for copper or mineral toxicity (`glossary.ts`); no copy anywhere |
-| Crew and automation duty | partial | partial | no | Generic workforce chores; no mineral-specific duty or alert |
-| AI herd-health trace | no | no | no | Trace groups tool names by domain (`decision-trace.ts:187-210`) |
+| Two minerals with species badges and copper lines | no | partial | no | The two SKUs exist (`feed.json:68-95`) and copper content lives in `FEED_COMPOSITION_CATALOG` (`livestock-ration.ts:346-366`), but Shop rows show only name/category/id/price (`shop-dialog.tsx:522-537`); the only copper line is `Cattle mineral copper` on the herd card (`animals-desk.tsx:721-726`) |
+| Refuse cattle mineral for sheep by default | no | no | no | `manage_livestock action=minerals` accepts both bags and books the dose (`registry-livestock-followups.ts:679-750`); `assessCopperPoisoning` poisons sheep (`livestock-nutrition.ts:568-645`); only the Inbox warns (`observe.ts:3286-3316`; `observe-alerts.ts:3167-3186`) |
+| Explicit override with risk and withdrawal shown | partial | partial | no | `assess_copper_risk` is a read-only dry run (`w3-read-tools.ts:541-598`) exposed as the guided `Assess copper risk` action with product and quantity inputs (`action-catalog.ts:365-375`), but the minerals tool has no override flag and the dry run shows no withdrawal consequence |
+| Copper level on the herd | partial | partial | no | Mineral safety card shows band, dose, threshold and margin (`animals-desk.tsx:672-737`); no gauge and no symptom text; Manual only gets raw JSON from `get_herd_status` / `assess_copper_risk` (`foundation.ts:137-142`) |
+| 28-day withdrawal countdown with end date | partial | partial | no | Card shows `day(s) left` and `until Day N` from the sale gate (`animals-desk.tsx:777-796`; `observe-alerts.ts:4122-4131`); the generic clock list still shows ticks (`herd-plan.ts:404-455`) |
+| Sale blocked with reason, days and end date | partial | partial | no | `SaleGateBanner` shows a `Treatment withdrawal` block with days (`animals-desk.tsx:317-370`) and sale actions are filtered out (`animals-desk.tsx:1989-1995`); the end date is only on the Mineral safety card, not in the banner |
+| Recovery with sheep mineral, no second charge | no | no | no | Only a `Use instead: sheep-mineral` row appears (`animals-desk.tsx:727-737`); there is no recovery action, copy or no-second-charge statement |
+| Copper warning dialog / trough check | no | no | no | No trough or warning component exists; the closest surface is the generic `Assess copper risk` form (`action-catalog.ts:365-375`), not a trough check |
+| Toxicity alert naming the cause | partial | partial | no | `COPPER_RISK` Inbox alert names the sheep herd and the cattle bag (`observe.ts:3286-3316`); herd band and lot alerts (`observe-alerts.ts:3154-3186`) |
+| AI herd-health trace: product, species check, withdrawal | no | no | no | The decision trace groups tool names by domain only, with no arguments or mineral summary (`decision-trace.ts:187-208`) |
+| Crew and automation duty | partial | partial | no | Generic workforce chores; no mineral-specific duty or `Withdrawal ends in 3 days` alert |
+| Mineral SKU provenance shown | partial | no | no | `lastProductId` is persisted (`herd-care-state.ts:72-74`; `livestock-nutrition.ts:259-265`) and drives the projection (`observe-alerts.ts:4014`), but no herd surface names the SKU last fed |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- There is no `minerals` guided action: `action-catalog.ts` defines feed, water, treat, collect, breed and sale but not minerals, so the action is reachable only through the generic `manage_livestock` tool form or `All farm tools` (`registry-livestock.ts:3560-3595`; `tool-index-dialog.tsx:24-52`).
-- The engine does not refuse the mismatch: `mineralsFollowup` books the cattle bag for sheep and applies copper poisoning with a `OK` code (`registry-livestock-followups.ts:679-740`; `livestock-nutrition.ts:751-880`). A UI refusal alone would be presentation, not settlement.
-- Nothing shows copper: the herd copper band is declared but never emitted (`observe.ts:1318-1320`; `observe-views.ts:3427-3760`), and no component reads `assess_copper_risk` (`w3-read-tools.ts:541-600`).
-- The withdrawal clock is a correct but cold list: `2 day(s)` or `3 tick(s)` with no end date and no "copper" cause (`herd-plan.ts:281-329`; `animals-desk.tsx:593-598`).
-- The sale block names a reason and days remaining but not the end date, and the blocked action simply disappears from the herd card (`animals-desk.tsx:804, 954-962`).
-- There is no trough, feed-barn minerals card or product shelf; minerals are just two rows in a flat feed product list.
-- No species scope is shown per product, so a student cannot tell that one bag is for cattle and the other copper-free for sheep.
-- The only copper warning is an Inbox alert that depends on holding cattle mineral, not on the act of feeding it; if the lot is consumed the alert disappears (`observe.ts:2975-3007`).
-- No recovery card, no explanation of the 28 days and no "no second charge" guidance.
-- No explanation of copper's species difference anywhere in copy or glossary.
-- The AI cockpit cannot show the product, species check or withdrawal created.
+- No mineral shelf: the Shop lists the two mineral SKUs as generic feed rows with `Order`, no species badge, no copper line and no `Feed` verb (`shop-dialog.tsx:522-537`).
+- No trough dialog and no safety block: the only pre-feed check is the separate generic `Assess copper risk` form (`action-catalog.ts:365-375`), which is not attached to a feed, shows no withdrawal consequence and is easy to skip.
+- No guided mineral-feed action: the catalog has feed, water and treat (`action-catalog.ts:256-283`) but no `minerals`, which exists only in the agent action enum (`registry-livestock.ts:3560-3591`).
+- No copper warning dialog, no override and no recovery card, so the prompt's peak moment and its ending have no surface at all.
+- The engine still settles the mismatch as a poisoning with a `COPPER_TOXICITY` outcome rather than a refusal (`registry-livestock-followups.ts:743-753`; `livestock-nutrition.ts:801-923`); a UI that refused would disagree with the ledger.
+- The sale banner and the herd tile show a withdrawal block with days but no end date (`animals-desk.tsx:317-370, 2261-2267`); the end day and year exist in the projection but are shown only on the Mineral safety card, and the parsed `untilYearIndex` is never rendered (`herd-plan.ts:1287, 1313`; `animals-desk.tsx:784-787`).
+- The generic withdrawal clock walker now re-reads the nested copper block, so the health tab can list `Mineral Copper Withdrawal Until Day` as if it were a remaining-days clock (`herd-plan.ts:404-455`; `animals-desk.tsx:1726, 1746-1750, 1880-1884`).
+- The herd-level copper alert hardcodes `mineral-mix` against the reserve (`observe-alerts.ts:3154-3156`) while the projection uses `lastProductId` (`observe-alerts.ts:4014`), so the Inbox and the card can disagree after a sheep-mineral dose.
+- The `Cattle mineral copper` row is always published from the cattle constant even when the last SKU was copper-free sheep mineral (`observe-alerts.ts:4113`; `animals-desk.tsx:721-726`).
+- `provisional: true` is published and declared but never parsed or labelled by the UI (`observe-alerts.ts:4120`; `protocol.ts:1860`; `herd-plan.ts:1224-1250`), and the displayed dose is reserve-derived (`inventoryKg`) rather than the quantity actually dosed (`observe-alerts.ts:4015, 4116`).
+- No species scope is shown in the Shop or in the manual mineral selector, and the AI trace cannot show the product or the species check.
 
 ## Proposed UX
 
-- **Feed barn > Minerals card**: two cards - `Cattle mineral · for cattle · 160 mg Cu/kg · $2.00/kg` and `Sheep mineral · copper-free · $2.40/kg` - each with a text species badge, a copper line and `Feed`.
-- **Trough dialog**: group picker (species shown), product, amount kg, and a read-only safety block: `Safe for sheep - copper-free product` or `Not for sheep - cattle mineral carries copper sheep cannot excrete`. Show the copper dose against the limit, the health effect and `Withdrawal 28 days if fed`.
-- **Copper warning** (when a sheep group and cattle mineral are selected): a full-width panel - `Cattle mineral can poison sheep. Sheep need very little copper.` - with the copper limit, the dose, a 28-day withdrawal line, `Use sheep mineral` as the primary button, and the override behind a secondary `I understand - feed anyway` confirm that requires a reason.
-- **Herd health card**: a copper gauge with a word band (`low · normal · high · severe`), symptoms text, and a withdrawal badge `Withdrawal · 18 of 28 days · until Day 210`.
-- **Sale dialog**: `Cannot sell for 18 more days - copper withdrawal, until Day 210`, with `Choose another group`.
-- **Recovery card**: `Feed sheep mineral to correct the deficiency` with the expected effect and `The existing withdrawal continues; no second toxicity charge`.
+- **Feed barn > Minerals card**: two product cards - `Cattle mineral · for cattle · 160 mg Cu/kg · $2.00/kg` and `Sheep mineral · for sheep · copper-free · $2.40/kg` - each with a text species badge, a copper line and `Feed`.
+- **Trough dialog**: group picker with species, product picker, amount in kg, and a read-only safety block - `Safe for sheep - copper-free product` or `Not for sheep - cattle mineral carries copper sheep cannot excrete` - plus the copper dose against the 50 mg/head threshold, the health effect and `Withdrawal 28 days if fed`.
+- **Copper warning** (sheep group + cattle bag): a full-width panel, `Cattle mineral can poison sheep. Sheep need very little copper.`, with the dose, threshold, margin, 28-day withdrawal line and `Use sheep mineral` as the primary button; any override sits behind a secondary `I understand - feed anyway` that requires a reason.
+- **Herd health card**: a copper gauge with the word band (`none · low · moderate · high · severe`), symptom sentence, `Cattle mineral copper` only when the last SKU was cattle mineral, and a `Provisional estimate` label on the dose.
+- **Sale dialog and banner**: `Cannot sell for 18 more days - copper withdrawal, until Day 210 of Year 1`, with `Choose another group`; the same end date on the herd tile.
+- **Recovery card**: `Feed sheep mineral to correct the deficiency` with the expected band change and `The existing withdrawal continues; no second toxicity charge`.
 - **Inbox copper alert**: `Sheep H-2 may be given cattle mineral` with `Switch to sheep mineral` and `Assess the dose`.
-- **Primary flow**: sheep card shows `Copper low` -> open minerals -> choose product -> safety block -> if cattle bag, warning with safe primary action -> feed correct mineral -> see gauge move and any withdrawal -> sell only after the countdown.
+- **Primary flow**: the sheep card shows a deficiency -> open Minerals -> choose a product -> safety block -> if the cattle bag, the warning with the safe primary action -> feed -> see the band, margin and withdrawal -> sell only after the countdown.
 
 ## Data and server needs
 
-- Project herd mineral state (`deficiencyFlags`, `copperBand`, `inventoryKg`, `dailyNeedKg`) into the herd observation, matching the declared type (`observe.ts:1310-1323`).
-- Call `assess_copper_risk` as a dry run in the trough dialog and show `band`, `doseMgPerHead`, `severity`, `recommendedProductId` and `provisional` (`livestock-nutrition.ts:648-672`; `w3-read-tools.ts:541-600`).
-- Expose the withdrawal end date (`yearIndex`, `day`) from `copperWithdrawalUntilDay` (`livestock-nutrition.ts:674-690`) alongside the day count.
-- Expose the sale-gate reason, days remaining and end date, including `attributionCapped` (`livestock-sale-gate.ts:485`).
-- Surface product species scope and copper content from the catalog (`feed.json:69-100`) in `context.products` or a typed feed metadata block.
-- Decide an engine rule for the mismatch: either refuse by default or accept an explicit `override` argument that the UI can gate on, so the UI and settlement agree (`registry-livestock-followups.ts:679-740`).
-- For the AI trace, expose the mineral arguments and a one-line summary (`decision-trace.ts:97-138`).
+- The projection already carries species tolerance, dose, severity, margin, inventory, daily need, withdrawal days/end and sale gate (`observe-alerts.ts:4012-4137`; `observe.ts:1366-1398`; `protocol.ts:1844-1883`), and the UI parses it without recomputing (`herd-plan.ts:1258-1352`).
+- Add product species scope and copper content to `context.products`, which is currently `readonly unknown[]` (`protocol.ts:2151`), so the shelf and trough can show badges and copper lines.
+- Add a guided `minerals` action id with group/product/amount prefill, and a trough dry-run route backed by `assessCopperRisk` (`livestock-nutrition.ts:685-709`) rather than a second formula.
+- Decide the engine rule: refuse the mismatch or accept an explicit override argument in the minerals followup (`registry-livestock-followups.ts:679-750`), so the dialog never promises a block the settlement does not enforce.
+- Publish the withdrawal end date with the year in the sale gate banner (`observe-alerts.ts:4129-4130` already has it; `animals-desk.tsx:317-370` does not render it).
+- Define recovery semantics in the engine (sheep mineral clears the deficiency while the copper treatment runs down) and expose the one-line result the recovery card can state.
+- For the AI trace, expose the mineral arguments and a one-line summary - product, species check, withdrawal created (`decision-trace.ts:187-208`).
+- Keep `lastProductId` as the single SKU provenance and use it in the Inbox alert as well as the projection (`observe-alerts.ts:3154-3156, 4014`).
 
 ## Accessibility
 
-- Species is a text badge (`Sheep`), never colour; copper is a number with a unit and a word band.
-- The warning dialog traps focus on the safe choice and returns focus to the trough on close.
-- Withdrawal is shown as days remaining and a calendar date.
-- Reduced motion keeps the copper gauge static (`global.css:216-230`).
-- The mineral table has headers, readable prices and a caption.
-- The copper gauge has a text value and band, and the symptoms are a sentence, not an icon.
+- Species is already a text badge (`Sheep`, `Copper-sensitive`), never colour alone (`animals-desk.tsx:756-767`); product cards must repeat that, not rely on a tint.
+- Every copper number is unit-bearing (`mg/head`, `mg/kg`, `kg`) on the card (`animals-desk.tsx:687-726`); the gauge must keep the word band beside the value.
+- The warning dialog must trap focus on the safe choice and return focus to the trough on close; no such dialog exists yet.
+- The withdrawal end date should read `Day 210 of Year 1`; the card currently drops the year (`animals-desk.tsx:784-787`).
+- `LineTable` inside `aria-label="Mineral safety"` gives the card a table structure (`animals-desk.tsx:752-754, 775`); the shelf needs the same headers and a caption.
+- Reduced motion: the copper gauge should be static by default, matching the existing reduced-motion policy; all current copper feedback is already static text, so there is no motion-only meaning to lose.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows different species have different needs and that a sale needs healthy animals.
-- **Likely misconception:** minerals are generic - a bucket is a bucket. The species badge and copper line must be on every product card, and the trough dialog must check the group before feeding.
-- **First success:** feed sheep mineral to a sheep group and see `Safe for sheep` with the dose and no withdrawal.
+- **Likely misconception:** minerals are generic - a bucket is a bucket. The species badge and copper line must be on every product card, and the trough must check the group before feeding.
+- **First success:** feed sheep mineral to a sheep group, see `Safe for sheep`, the dose and no withdrawal (`copperBand: 'none'`, open gate - verified by `copper-herd-projection.test.ts:140-151`).
 - **Teaching order:** read the species badge -> feed the right mineral -> meet a copper warning -> handle a withdrawal before selling.
-- **Safe practice:** the trough safety block is read-only until the player sees `Safe for sheep` or `Not for sheep - copper`.
+- **Safe practice:** the trough safety block is read-only until it shows `Safe for sheep` or `Not for sheep - copper`; the herd card is already safe to explore because it consumes nothing (`animals-desk.tsx:822-825`).
 
 ## Usability risks
 
-- **Feeding cattle mineral to sheep** - prevention: the mismatch is refused by default and the safe choice is the primary button; recovery: `Choose sheep mineral` resolves the deficiency without a second toxicity charge.
-- **Trying to sell during withdrawal** - prevention: the sale dialog shows the block, days and end date; recovery: the herd card and sale block both show days remaining so another group can be chosen.
-- **Feeding more copper to an already toxic group** - prevention: the health card shows copper high and warns `do not feed more`; recovery: the recovery card offers sheep mineral and continues the existing countdown.
-- **Trust risk: the UI refuses but the engine accepts** - prevention: the refusal is an engine rule or an explicit override flag, and the dialog never claims a block the settlement does not enforce; recovery: if fed anyway, the health card and sale gate tell the same story as the ledger.
+- **Feeding cattle mineral to sheep** - prevention: none today; the engine accepts the dose and only the Inbox warns (`registry-livestock-followups.ts:679-750`; `observe.ts:3286-3316`); recovery: `Choose sheep mineral` does not exist and the card only suggests `Use instead: sheep-mineral` (`animals-desk.tsx:727-737`).
+- **Trying to sell during withdrawal** - prevention: the banner shows days but not the end date (`animals-desk.tsx:317-370`); recovery: the Mineral safety card on the sell tab repeats days and end day (`animals-desk.tsx:777-796, 1923`), but the player must know to switch tabs.
+- **Feeding more copper to an already toxic group** - prevention: the card shows a zero-or-negative margin in danger tone (`animals-desk.tsx:702-710`), yet the raw form still accepts another cattle dose; recovery: no recovery card exists.
+- **Trust risk: alert and card disagree** - prevention: use one SKU authority (`lastProductId`) in both (`observe-alerts.ts:3154-3156, 4014`); recovery: label the reserve-derived dose as provisional (`protocol.ts:1860`; `herd-plan.ts:1224-1250`).
 
 ## Emotional experience and pacing
 
-- **Before:** a near-miss - the wrong bucket in hand at the trough.
-- **During:** a firm, explained stop, then a careful recovery.
-- **After:** relief that the herd is safe, or an honest consequence with a path back.
-- **Peak and ending:** the copper warning dialog is the peak; the sale unblocking at the end of the withdrawal is the ending. Remove the feeling that the game let it happen silently.
+- **Before:** there is no near-miss moment - the wrong bucket can be fed without a stop.
+- **During:** the read-only card offers a calm explanation after the fact, but no firm, explained stop at the trough.
+- **After:** an honest consequence exists in the ledger and the withdrawal, with only a hint of a path back.
+- **Peak and ending:** the copper warning is absent, so the peak is a table row; the sale unblocking at the end of the 28 days has no ceremony or end-date countdown in the sale flow. Remove the feeling that the game let the poisoning happen silently.
 
 ## Juice and feedback moments
 
-- **Copper warning** (level 1, decision surface): a full-width panel stating the risk with the safe action first; reduced motion: same; sound: none.
-- **Withdrawal countdown** (level 1): days and a date on the herd card and in the sale dialog; reduced motion: same; sound: none.
-- **Recovery fed** (level 2): the deficiency gauge moves toward normal while the existing withdrawal keeps running; reduced motion: instant gauge; sound: none.
+- **Copper warning** (level 1): absent; when built, a full-width panel with the safe action first; reduced motion: same; sound: none.
+- **Withdrawal countdown** (level 1): static days and an end day exist on the card, but no date in the banner and no copper cause on the tile; reduced motion: same; sound: none.
+- **Recovery fed** (level 2): absent; the band should move toward normal while the existing withdrawal keeps running; reduced motion: instant value; sound: none.
 
 ## Open questions
 
-- Should the override exist at all, and if it does, what evidence should it require?
+- Should the override exist at all, and if it does, what evidence should it require - a reason, a vet check, or nothing?
 - Is a 28-day withdrawal teachable in days, or does a calendar view make it stick?
-- Does the copper gauge need symptom text, or is the word plus the limit enough?
-- Is a cattle-mineral bag ever useful on a mixed farm, or should the shop hide it unless a cattle herd exists?
+- Does the copper gauge need symptom text, or is the word band plus the 50 mg/head threshold enough?
+- Is a cattle-mineral bag ever useful on a mixed farm, or should the shelf hide it unless a cattle herd exists?
 
 ## Acceptance criteria
 
@@ -130,7 +132,7 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Core dependencies (out of scope)
 
-- The copper composition, toxicity model, withdrawal days and sale gate are engine-owned (`livestock-nutrition.ts:75-101, 524-620, 751-880`; `livestock-sale-gate.ts:485`).
-- Whether an override is allowed at all, and what it requires, is an engine rule; the UI must not invent a vet stamp the engine does not check (`registry-livestock-followups.ts:679-740`).
-- Mineral SKU composition is catalog data (`feed.json:69-100`).
-- Projecting copper band and mineral status requires observer changes, not a new model (`observe.ts:1310-1323`).
+- The copper composition, toxicity curve, 28-day withdrawal and sale gate are engine-owned (`livestock-nutrition.ts:73-111, 568-726, 801-923`; `livestock-sale-gate.ts:485-486`).
+- Whether an override is allowed at all, and what it requires, is an engine rule; the UI must not invent a vet stamp the engine does not check (`registry-livestock-followups.ts:679-750`).
+- Mineral SKU composition is catalog data (`feed.json:68-95`; `livestock-ration.ts:346-366`).
+- Projecting the copper block is an observer concern, already done (`observe-alerts.ts:4012-4137`); the remaining work is presentation and interaction, not a new model.

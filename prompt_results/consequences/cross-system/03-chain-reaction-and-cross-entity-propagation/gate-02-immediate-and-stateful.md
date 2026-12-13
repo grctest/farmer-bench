@@ -1,27 +1,32 @@
-# Gate 2 — Immediate and stateful
-
-**Verdict: Fully functional (source-verified).**
+# Gate 02 — Immediate and stateful
 
 The first effect changes a persisted health, quality, condition, capacity, water or liability field.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `spray_field`, `start_work_order`, `manage_livestock` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | `community.ts#recordDriftComplaintAtMagnitude` writes neighbour standing; `drying.ts#withWetHoldingClockAtHarvest`; `machinery.ts#applyMachineWear` |
-| Scheduler / Night caller | `runTick` |
-| Persisted state | neighbour `standing`, lot `wetHoldingHours`, machine `condition`/hours |
-| Observation / alert | `environmentalReadinessAlerts` |
-| Recovery action | dry/repair/contain |
-| Buyer / disposal gate | `effectiveGradeForLot`, `communityTermsMultiplier` |
-| Ledger / NAV settlement | `computeNav` |
-| Exact source symbol | `src/farmbench/engine/community.ts#DriftComplaintChain` |
-| Evidence class | source-verified |
 
-## Notes
-`recordDriftComplaintAtMagnitude` persists the standing change and returns a chain whose
-`standingDelta` equals the persisted debit and whose `termsMultiplier` is read from post-complaint
-standing (`community.ts:861-895`), so the origin, the persisted field and the downstream price share
-one magnitude.
+- **Public tool/action and schema**: the origin triggers from gate 01.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler → engine mutation**: see table.
+- **Scheduler/Night caller**: origin system slot.
+- **Persisted state**: see table.
+- **Observation/alert**: derived from the persisted field.
+- **Recovery action**: the paid break (gate 07).
+- **Buyer/disposal gate**: [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
+- **Exact source symbol**: see table.
+- **Evidence class**: source-verified.
+
+## Assessment
+
+| Origin failure | First persisted mutation | Writer |
+|---|---|---|
+| Sick animal bought in | `HealthEpisodeState`, `HerdState.disease`, `quarantineUntilDay` | [[src/farmbench/engine/livestock-movements.ts#appendMaterialVectorEpisode]] (episode stamper) |
+| Wet grain harvested | `InventoryLotState.moisturePct`, `wetHoldingHours`, `donRiskPct` | harvest completion / [[src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks]] |
+| Machine breaks | `MachineState.condition`, grounded/out-of-service, order status | [[src/farmbench/engine/machinery.ts#applyMachineWear]], [[src/farmbench/engine/machinery.ts#breakdownHazard]] |
+| Pipe bursts | `FieldState` burst record / water applied | [[src/farmbench/engine/water-rights.ts#applyBurstToField]] |
+| Drift complaint | `NeighbourState.standing`, complaint record | [[src/farmbench/engine/community.ts#recordDriftComplaint]] |
+| Owner/worker injury | worker injury state, fatigue | [[src/farmbench/engine/labor-system.ts#rollInjury]], [[src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing]] |
+
+Every origin writes a persisted carrier; no origin is notice-only.
+
+**Result: PASS.**

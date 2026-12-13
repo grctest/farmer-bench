@@ -1,45 +1,29 @@
-# Consequence audit — ornamental sunflower (`sunflower_flowers`)
+# Consequence audit — ornamental sunflower cut stems
 
-## Scope
-The annual repeat-cut ornamental sunflower crop (`sunflower_flowers`, 3 cuts/yr,
-`fs25_boosted` pollination, 8 stems/bunch). Strictly distinct from oilseed
-`sunflower`.
+Fresh source audit of `sunflower_flowers` (annual ornamental sunflower, three cuts/year, `fs25_boosted` pollination, 8 stems/bunch, sclerotinia rotation host). Replaces the earlier run in this folder. Runtime behavior was **not re-probed**; claims are **source-verified** unless labelled `committed-artifact` or `historical`.
 
 ## Run identity
-- seed `1` (2, 3); `standard`; "standard diversified farm"; `full`; `herd`; `baseline`; `standard`; `pragmatist`
-- horizon `365` days (`730` for year-boundary); `realism_v1` where zone/weather/pollination matters
-- **Runtime behaviour: not re-probed.** No probe/tests/lint/typecheck/lat CLI.
+
+| Field | Value |
+|---|---|
+| Seed / ruleset | 1 (seeds 2 and 3 declared, not re-probed) / `standard` |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for stand carry-over and year-boundary claims |
+| Realism seam | `realism_v1` only where zone/weather/pollination seams are named |
+| Evidence classes | source-verified, committed-artifact, historical; no runtime-probed evidence |
 
 ## Overall verdict
-**Fully functional (technical) / Partially functional (economic).**
 
-**Original verdict -> enhanced verdict: Fully functional (technical) / Partially functional (economic) -> unchanged.**
+**Partially functional.**
 
-**Enhancement pass:** three findings re-verified against current source - 1 confirmed, 2 corrected,
-0 invalidated, 1 new. OS-01's frost authority was corrected (bloom kill uses a 0 °C default, not
-the disclosed +2 °C planting value), OS-03's hive-cost fix was retargeted, and NEW-01 records that
-nutrient/residue settlement uses field-total pounds as a per-acre yield. Runtime not re-probed.
+- **Technical support:** Partially functional. The crop is correctly kept distinct from oilseed `sunflower` (bunch unit, closed `FLOWER_CROP_IDS` set), with three catalog cut windows, per-cut 720 °C·d readiness, state-derived a/b/c/cull grading, cold-chain decay, cooler capacity gates, demand-capped florist settlement and paid cull disposal. Two structural gaps remain: a one-year stand is never expired while its cut allowance renews, and cut labour/PPE/shift-cap preconditions are advisory at completion.
+- **Economic result:** Partially functional. Persisted grade is the authority at every outlet and cull is excluded from florist money; but partial demand settlement force-culls the remainder, and the shared sclerotinia interval is asymmetric (successor `sunflower_flowers` defaults to a one-year rotation interval while `sunflower` uses two).
+- **Not fully functional** because the stand-life and labour-gate gaps are reachable in a normal run, and no runtime probe was authorized.
 
-The cut loop is the same verified shared path as cut flowers
-(`applyFlowerHarvestCompletion`, `src/farmbench/engine/crop-completion.ts:1368`):
-window/cycle re-check (`:1390`), cooler gate (`:1445`), bunch minting (`:1507`),
-`cutsThisYear` increment (`:1518`), regrowth reset or final-cut history (`:1560`),
-and per-bunch value `base_price × valueFactor × bookedHoursFactor` (`:1531`).
+## Coverage caveats
 
-No oilseed alias was found: `ROTATION_PATHOGEN_HOST_GROUPS` maps
-`sunflower_flowers: 'sclerotinia'` (`src/farmbench/engine/crop-quality.ts:1626`)
-separately from `sunflower` (`:1624`); bee sensitivity is keyed per crop
-(`src/farmbench/engine/bees.ts:646`); and `yield.ts:235` returns the flower crop id
-distinctly. Frost hardiness is provisional (`sunflower_flowers: 2 °C`,
-`src/farmbench/engine/water-rights.ts:1176`, `FROST_HARDINESS_PROVISIONAL_CROP_IDS`
-`:1193`).
-
-## Technical-support result
-Fully functional on the traced paths.
-
-## Economic result
-Partially functional: `fs25_boosted` pollination is priced through the bee path,
-but hardiness is provisional and the demand cap can strand surplus.
-
-## Files
-`gate-01..gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+- Zoned flower harvest is a `realism_v1` seam; only the whole-field path runs in `standard`.
+- Dynamic field/zone/lot ids come from persisted state and are placeholders here.
+- Pollination is `fs25_boosted`: `CROP_POLLINATION.sunflower_flowers = [0.5 hives/ac, 0.5 sensitivity]`; the catalog flag and engine band agree.
+- Frost hardiness is `FROST_CROP_HARDINESS_C.sunflower_flowers = 2` °C, listed as provisional; the stand-kill helper defaults it to 0 °C (seam gap, OS-04).

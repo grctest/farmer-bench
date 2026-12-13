@@ -1,87 +1,81 @@
-# Findings and fixes — hunting-lease-easement farmer
+# Findings and fixes - hunting lease / conservation easement
 
-Counts: **Critical 0 · High 0 · Medium 2 · Low 1**.
+Severity counts: **High 1 / Medium 1 / Low 2**. Source-verified from the current tree; no
+dispatcher probe was run (`--seed 1` intended, not executed), so no runtime ledger delta is
+claimed.
 
-Enhancement pass (source re-verification, no probe): 3 confirmed, 0 corrected, 0 invalidated,
-1 new.
-
----
-
-## F67-1 (Medium) — Full annual payment is booked at enrollment while the term expires at the year boundary
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/land-enterprises.ts:205-246` (full payment at enrollment), `:219` (`expiresYearIndex: clock.yearIndex`), `:302-338` (sweep at next year start).
-- **Why it matters:** a field enrolled on day 350 is paid the same annual amount as one enrolled on day 1 but is committed for only a few days before the sweep frees it. Combined with the season being over, this is an economically exploitable "free" payment each year. The payment is not prorated to remaining days.
-- **Fix:** prorate the payment to the remaining season (`annualPaymentCents × (365 - day + 1)/365`) at enrollment, or set `expiresYearIndex` to one full year ahead (`yearIndex + 1`) so the commitment matches the payment.
-- **Positive regression:** day-1 enrollment pays the full annual amount and is active all year.
-- **Negative regression:** a duplicate active enrollment on the same field is still refused (`PRECONDITION_FAILED`).
-
-Re-verified: `land-enterprises.ts:205-246` (payment posted at enrollment),
-`:219` (`expiresYearIndex: clock.yearIndex`), `:302-338` (sweep keeps entries only while
-`expiresYearIndex >= clock.yearIndex`) (source-verified).
-
-Fix assessment: Valid as written. The annual design bounds the exposure to one annual band
-per field per year, which keeps it Medium rather than High.
+Defect classes ranked separately: mint defect, inert gate, dead/missing driver,
+notice-only gate, silent default, caller-supplied authority.
 
 ---
 
-## F67-2 (Medium) — Partial enrollment is not fenced from whole-field planting
+## F67-01 - High - Mint defect: enroll/terminate cycles repeat the annual payment
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/land-enterprises.ts:247-263` (enterpriseUse only when fully committed); `src/farmbench/tools/registry-work-order-planting.ts:594-604` (whole-field gate checks only `enterpriseUse`); zoned gate `src/farmbench/engine/zone-fanout.ts:40-61`.
-- **Why it matters:** with `enrolledAcres < field.acres`, `enterpriseUse` stays undefined, so a whole-field plant order can book crops over the committed acres. Only the zoned path is size-gated. The land enterprise is therefore not truly removing those acres.
-- **Fix:** in `createPlantingWorkOrder` (and the harvest equivalent), call `rejectOversizedCroppingOrder(field, requestedAcres, 'plant')` instead of relying on `enterpriseUse`, so partial commitments are enforced on every order shape.
-- **Positive regression:** a field with 10 of 40 acres enrolled accepts a 30-acre order and rejects 31.
-- **Negative regression:** a fully committed field still rejects any plant order with the `terminate_land_enterprise` hint.
+`enrollLandEnterprise` books a prorated annual payment immediately
+(`src/farmbench/engine/land-enterprises.ts:204-246`) with the once key
+`land-payment:<enrollmentId>`. `terminateLandEnterprise` claws back only 20%
+(:360-366) and deletes the enrollment (:401-413). Enrollment only rejects a field with an
+**active** enrollment (:193-200), and each enrollment id increments
+(:209-211, :274-280), so the once key never repeats. A loop
+`enroll -> terminate -> enroll` on one field nets 80% of the payment per cycle, unbounded
+within the 40-event/record caps (which do not apply because terminated rows are removed).
 
-Re-verified: `land-enterprises.ts:247-263` (enterpriseUse only when
-`croppingAcresForLandEnterprise <= 0`); `registry-work-order-planting.ts:594-604` (whole-field
-gate checks only `enterpriseUse`); `rejectOversizedCroppingOrder` is called only from
-`zone-fanout.ts:209`, `:288` (source-verified).
+Live-caller chain: `enroll_land_enterprise` (`tools/registry/land-enterprises.ts:20-62`)
+-> `enrollLandEnterprise` -> ledger; `terminate_land_enterprise` (:64-93) ->
+`terminateLandEnterprise` -> ledger.
 
-Fix assessment: Valid as written. Note the same gap on the whole-field harvest shape; the
-fix should cover both.
+Fix: persist a per-field/kind/year payment marker and refuse re-enrollment after
+termination in the same year (or claw back 100% inside a minimum holding period).
 
 ---
 
-## F67-3 (Low) — `paymentDueDay` is stored but never used to time the payment
+## F67-02 - Medium - NAV double count: the settled annual payment is booked again as an asset
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/land-enterprises.ts:71, 80, 139, 218` (stored), payment posted at enrollment `:229-246`.
-- **Why it matters:** the published day-30/60 payment schedule is dead metadata; payment is immediate at enrollment. An agent reading `paymentDueDay` would expect later cash.
-- **Fix:** either remove `paymentDueDay` from the record/bands, or defer the cash posting to that day via a scheduled item and a Night settlement.
-- **Positive regression:** status and bands report a payment day that matches when cash actually moves.
-- **Negative regression:** no double posting if both enrollment and the scheduled payment somehow run.
+`landEnterpriseNavBucket` (`land-enterprises.ts:736-745`) sums `annualPaymentCents` for
+active enrollments. `scoring.ts:856` feeds it into the `landEnterpriseReceivable` line
+(:979, :1029). The payment already settled to cash at enrollment and the enrollment
+expires in the same year, so there is no receivable left - the same cents count in cash
+and as an asset. After the cash is spent, the phantom asset remains.
 
-Re-verified: `land-enterprises.ts:71`, `:80`, `:104` (band publishes `paymentDueDay` and
-`paymentAuthority: 'enrollment'`), `:218` (stored), `:229-246` (posted immediately)
-(source-verified).
+Fix: remove the line, or recognize only an actual unpaid receivable with a matching
+ledger balance.
 
-Fix assessment: Valid as written. The band now says `paymentAuthority: 'enrollment'`, so
-the honest options are to remove the unused day or make the payment scheduled.
+---
 
-## New findings (enhancement pass)
+## F67-03 - Low - Dead field: `paymentDueDay` is published but never read
 
-### NEW-01 - A duty-breach clawback is silently truncated to available cash
+`LAND_ENTERPRISES` stores `paymentDueDay` (30 for easements, 60 for hunting leases) and
+`publishedLandEnterpriseBands` exposes it (`land-enterprises.ts:63-107`), but the payment
+posts at enrollment and no driver reads the due day. `paymentAuthority: 'enrollment'`
+documents the immediate mode, leaving the day field decorative and able to mislead an
+agent planning around it.
 
-- **Severity:** Medium (economically exploitable, bounded by one annual band)
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/land-enterprises.ts:492-500` (clawback capped at cash), `:502-530` (duty marked breached regardless)
-- **Why it matters:** `clawbackCents = Math.min(cashCents, publishedShare)` and the uncollected remainder is never posted anywhere, while the duty is marked `breached` and the notice claims a clawback. An agent that keeps cash below the amount at Night pays less than the published 20% and the debt is permanently forgiven. This is the same root cause as the systemic cash-capped fine pattern (a shared `payOrAccrue` should own it), so fix it once for every truncating site.
-- **Fix:** post what cash can cover and accrue the remainder to `accounts_payable` (or a dedicated obligation), or refuse to resolve the breach until it is paid. Regression: zero cash + a 52,000c breach leaves a 52,000c payable and a notice naming it; full cash leaves no payable; a second Night pass does not re-claw.
-- **Regression scenarios:**
-  - Positive: zero-cash breach -> cash stays 0, `accounts_payable` grows by the remainder, and the breach is marked once.
-  - Negative: a funded farm pays the full 20% in cash with no payable, and a second Night pass posts nothing further.
+Fix: drop the field or schedule the payment on the due day through a Night driver.
 
-## Enhancement pass summary
+---
 
-Re-verified against current source on 2026-12-08; no dispatcher probe was run.
+## F67-04 - Low - Partial enrollment does not commit the field for planting
 
-| ID | Disposition |
-| --- | --- |
-| F67-1 | Confirmed (Medium) |
-| F67-2 | Confirmed (Medium) |
-| F67-3 | Confirmed (Low) |
-| NEW-01 | New (Medium) |
+`enrollLandEnterprise` sets `enterpriseUse` only when the enrolled acres fully consume the
+field (`land-enterprises.ts:247-263`), and planting gates on `enterpriseUse`
+(`tools/registry-work-order-planting.ts:624-632`). A partial enrollment leaves the field
+plantable, so the same acres can carry a stand and an easement payment; enrollment also
+does not check for an existing stand.
 
-Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new.
+Fix: refuse enrollment on a field with a live stand, and gate planting on
+`croppingAcresForLandEnterprise(field) > 0` with a named reason.
+
+---
+
+## What already works (not findings)
+
+- Two published bands with named ledger accounts and prorated engine payment
+  (`land-enterprises.ts:63-107, :204-246`).
+- Duty due days, acknowledgement, overdue refusal, Night breach and clawback with notice
+  (`land-enterprises.ts:433-607`; caller `events.ts:1237`).
+- Acre commitment reaches agronomy and zone fanout
+  (`agronomy.ts:1212, :1221-1222, :2061`; `zone-fanout.ts:45, :67`).
+- Status view publishes bands, enrollments, alerts and enrolled/croppable acres
+  (`land-enterprises.ts:697-724`).
+- Termination clears the field and carries any unpaid clawback to `accounts_payable`
+  (`land-enterprises.ts:348-431`).

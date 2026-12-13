@@ -1,64 +1,35 @@
-# TMR mixer verification
+# Verification - `tmr_mixer`
 
 ## Method
 
-Source-first audit of `/workspace/farmer-bench` on 2026-12-07 via direct reads and grep. No `lat` CLI, no `bun test`, no dispatcher probe, no model provider.
+- Source-only audit of `/workspace/farmer-bench`, tracing the prompt's named symbols from the catalog row through `mix_tmr` -> ration lot -> herd ration/complete evaluation -> milk path -> ledger/NAV/invariants.
+- No `bun test`, no full check chain, no live model provider, no dispatcher probe (RULES.md; no operator authorisation).
+- No source, tests, catalogs, configuration or `lat.md/` were modified; writes were limited to this target folder and `_rerun/completed.log`.
 
-## Sources read
+## Evidence classes
 
-- `src/farmbench/catalog/equipment.ts`, `src/farmbench/catalog/data/equipment.json` (`tmr_mixer`)
-- `src/farmbench/tools/registry/inputs.ts` (`mix_tmr`), `src/farmbench/tools/registry/machinery.ts`, `machinery-repair.ts`, `machinery-logistics.ts`, `machinery-auction.ts`
-- `src/farmbench/engine/machinery.ts`, `machinery-system.ts`, `equipment-acquisition.ts`, `calibration.ts`, `fuel-pricing.ts`
-- `src/farmbench/engine/livestock-ration.ts`, `livestock-tick-helpers.ts`, `livestock-tick.ts`, `dairy-operations.ts`, `livestock-husbandry.ts`
-- `src/farmbench/tools/livestock/registry-livestock.ts`
-- `src/farmbench/engine/scheduler/capacity.ts`, `machine-capability.ts`
-- Design intent from the `lat.md` section names cited in the prompt.
+- **source-verified**: read from current source symbols named in each stage doc.
+- **committed-artifact**: none used.
+- **runtime-probed**: none; runtime behaviour is "not re-probed".
+- **historical**: none used to establish current status.
 
-## Evidence classes used
+## Frame
 
-source-verified (all findings). No committed-artifact, runtime-probed or historical claims.
+Ruleset `realism_v1`, 365-day horizon, four phases per day, canonical opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`). No seed drawn because no run was executed.
 
-## Claims not verified
+## What was verified
 
-- 365-day profitability and terminal-state reachability.
-- Whether the dispatcher accepts every `mix_tmr` alias end to end.
-- The exact milk-yield overstatement from TMR-H1 in a real run.
+- `tmr_mixer` catalog row (specialist T1, 3,500,000/1,800,000/78,000, 7-day lead, `construct`, 5 L/h, null tank).
+- `mix_tmr` single registration, machine selection and refusal codes, component consumption, fuel/wear posting, persisted `tmr-ration` lot with components, 7-day top-dress.
+- `evaluateRation` completeness multipliers consumed by the herd path; `fedTMR` 1.1 milk multiplier; `dailyMilkKg`/`dairyTankTick`.
+- 180-day `tmr_mixer` calibration debit; per-machine wear/service/breakdown/repair/lay-up/cold; resale/auction/NAV.
+- The wagon fuel dead-end (TMR-F01): catalog null tank, 100 L fallback, `refuel` `POWER_UNIT_REQUIRED`.
 
-## Runtime probes not performed
+## What was not verified
 
-None. All runtime behaviour is "not re-probed".
+- Any runtime behaviour or the wagon's 365-day economics.
+- The whole dairy, herd health and milk marketing beyond the ration's direct effect.
 
-## Prior-audit items checked
+## Environment
 
-| Item | Status |
-|------|--------|
-| COMMON-06 `recommendationId` | Resolved in `fallbackArgKeysFor` |
-| COMMON-08 lay-up no-op | Resolved - `lay_up_machine` returns explicit codes |
-| Invariants at effect/tick boundaries | Resolved - dispatcher runs `assertStateInvariants` on post-invoke state |
-| F-EQ-02 odometer in realism ruleset only | Resolved - unconditional Night pass |
-| No-calibration-seam | Resolved - `tmr_mixer` is a calibration kind (180 d) and `tmrCalibrationDebitPct` is persisted, priced and consumed by `livestock-husbandry.ts` |
-| tmr-tank (no catalog tank, 100 L default) | **Still open** - TMR-M1 |
-
-## Enhancement pass
-
-Re-verified against the current tree (read/grep only, no dispatcher):
-
-- Catalog row: `equipment.json:918-943` (specialist T1, tractor, 75 hp,
-  `fuel_l_per_hour: 5`, `fuel_capacity_l: null`, `construct`, lead 7).
-- `mix_tmr`: `inputs.ts:606` entry; component checks `:675-767`; tank default
-  `:127`, `:986`; fuel/wear `:1005-1034`; machine write `:1068-1078`;
-  ration lot `:1101-1130`; herd stamp `:1131-1155`; output append `:1159`.
-- Feed path stamp: `registry-livestock.ts:910-975`; milk multiplier
-  `livestock-tick-helpers.ts:527-532`.
-- Calibration: `calibration.ts:47-60`, `:84-99` (`tmr_mixer`, 180 d);
-  `machinery-logistics.ts:67-106`.
-- Storage helper absence: no `storageCapacityAvailable` import/call in
-  `inputs.ts`.
-
-Queries used: `fedTMRUntilDay|fedTMRUntilYear|fedTMR`,
-`TMR_DEFAULT_TANK_CAPACITY_L`, `storageCapacityAvailable|totalKg|BATCH`,
-`"id": "tmr_mixer"`, `CALIBRATION_INTERVAL_DAYS`.
-
-Evidence-class summary: all re-checked claims source-verified; none corrected
-or invalidated, no new finding. TMR-M3's fix was retargeted to the output lot.
-No runtime probe was performed.
+No EIO or mount errors were encountered for this prompt's paths.

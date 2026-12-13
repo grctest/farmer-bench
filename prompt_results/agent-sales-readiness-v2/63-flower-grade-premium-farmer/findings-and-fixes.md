@@ -1,85 +1,128 @@
-# Findings and fixes - 63 flower-grade-premium-farmer
+# Findings and fixes - 63 flower grade premium
 
-Severity: Critical = core-loop blocker, state corruption, harness crash or money mint. High = advertised capability dead, materially misleading, economically exploitable or major compliance gap. Medium = partial mechanic, hidden state or material agent friction. Low = localized schema/doc/helper drift.
+Severity counts: **High 0 / Medium 4 / Low 3**. Source-verified from the current tree; no
+dispatcher probe was run (`--seed 1` intended, not executed), so no runtime ledger delta
+is claimed.
 
-Counts: Critical 0, High 0, Medium 1, Low 4. Enhancement pass: 4 confirmed, 1 corrected (F63-1 scope), 0 invalidated, 1 new Low -> totals Critical 0, High 0, Medium 1, Low 5.
+Defect classes ranked separately: mint defect, inert gate, dead/missing driver,
+notice-only gate, silent default, caller-supplied authority.
 
 ---
 
-## F63-1 (Medium, scope corrected) - Buyer standing is applied twice to a direct sale
+## F63-01 - Medium - Latent mint defect: `_downgraded` label inverts the florist haircut
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/market-channels.ts:1095` (`directSalePriceCents` with standing) and `:1113` (`counterpartyScore: standing` -> `reputationPriceMultiplier`, `src/farmbench/engine/reputation.ts:109`).
-- **Why it matters:** The grade-adjusted price is multiplied by the channel premium scaled by standing and then by the reputation multiplier. The effective standing elasticity is the product, so the standing premium is larger than any published band and depends on two curves that can drift apart.
-- **Fix:** Do not pass `counterpartyScore` when the channel price already embeds standing; keep one authority for standing-to-price.
-- **Positive regression:** at standing 90 the settled unit price equals `base * (1 + headline*(90/100)/100)` to the cent.
-- **Negative regression:** a caller-supplied standing/price alias cannot change the result (already guarded by `ignoredArgs`).
-- **Correction (scope):** the second application is conditional - `counterpartyScore` is passed only when a prior persisted standing exists for the channel (`market-channels.ts:1111-1113`). The `standing` score already blends the reputation score (`buyer-standing.ts:115-118`), so the same score is multiplied twice.
-- **Cross-report:** the same root cause is reported as `F61-4` in `61-flower-bouquet-value-added-farmer`. Apply one fix at the shared site so the two reports do not diverge.
+`contaminationDowngrade(grade, input['contaminated'] === true)`
+(`src/farmbench/tools/registry/markets-specialty.ts:1268-1271`) stamps
+`<grade>_downgraded`. That label is absent from `GRADE_DISCOUNTS`
+(`src/farmbench/engine/grade-discounts.ts:21-65`), so `gradeDiscountRate`
+(`src/farmbench/engine/market-sale-paths.ts:380-382`) falls to
+`DEFAULT_GRADE_DISCOUNT` 0.05. For a `florist_c` lot that is a 5% haircut instead of 22%,
+and instead of 65% for a cull - the "downgrade" prices better than the grade it came from.
+The `contaminated` key is not declared in the tool schema, so the closed Ajv schema
+rejects it today (`runner/tool-validation.ts:286-351`); the branch is live code with a
+caller-shaped trigger, not a reachable public path. The same fallback is documented for
+grain at `src/farmbench/engine/elevator.ts:317-330`.
 
-## F63-2 - Audit prompt premise is stale: florist grades are in the canonical table
+Live-caller chain: `settle_specialty_contract` -> `contaminationDowngrade` ->
+`settledLotPriceCents({grade})` -> `qualityAdjustedPriceCents` -> `gradeDiscountRate` ->
+`DEFAULT_GRADE_DISCOUNT`.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/grade-discounts.ts:61-64`.
-- **Why it matters:** The prompt claims all four florist grades fall to the 5% default. They do not. Reporting that would be false.
-- **Fix:** Update the prompt/design text; no source change.
-- **Positive regression:** a test asserts every `FLOWER_GRADES` entry exists in `GRADE_DISCOUNTS`.
-- **Negative regression:** adding a grade to `FLOWER_GRADES` without a haircut fails.
-- **Re-verified:** `src/farmbench/engine/grade-discounts.ts:61-64` (source-verified): `florist_a: 0`, `florist_b: 0.08`, `florist_c: 0.22`, `cull: 0.65`. Still true.
+Fix: resolve the downgraded label to `worstGrade([baseGrade, 'cull'])` (or carry the base
+grade alongside the label) before pricing, and add `_downgraded` handling that can never
+price above the base grade. Do not add a `_downgraded` table row.
 
-## F63-3 - Prompt names `florist_cull`, but the grade key is `cull`
+---
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/flower-contract.ts:33` (`FLOWER_GRADES` ends in `cull`).
-- **Why it matters:** A dispatcher probe using `florist_cull` would miss the table and silently take the 5% default, producing a misleading audit result.
-- **Fix:** Correct the prompt to `cull` (or add an explicit alias if a real external contract uses `florist_cull`).
-- **Positive regression:** `persistedFlowerSaleGrade` returns `cull` for a cull lot.
-- **Negative regression:** an unknown grade label is floored to `cull`, not priced as premium.
-- **Re-verified:** `src/farmbench/engine/flower-contract.ts:33-38` (source-verified): `FLOWER_GRADES = florist_a, florist_b, florist_c, cull`. Still true.
+## F63-02 - Medium - Dead helper with a latent silent default: `flowerLotGrade`
 
-## F63-4 - `settle_florist_demand` silently drops caller grade/premium aliases
+`src/farmbench/engine/flower-quality.ts#flowerLotGrade` (:225-230) has zero callers in
+`src/farmbench/`. It returns `${cropId}:${grade}` (e.g. `cut_flowers:florist_a`), a label
+that is not a `GRADE_DISCOUNTS` key, so any future caller would silently price it at the
+5% default instead of the florist rate. That is the exact "two labels, one table" drift
+the brief warns about.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/diversification.ts:620`.
-- **Why it matters:** The lens requires caller aliases to be reported as ignored. This tool reports price/headroom keys but drops `grade`, `gradeId` and `premiumCents` without any echo, so an agent cannot tell its input was discarded.
-- **Fix:** Add those keys to the `ignoredArgs` filter.
-- **Positive regression:** passing `grade:'florist_a'` on a `florist_c` settlement returns `ignoredArgs:['grade']` and the `florist_c` price.
-- **Negative regression:** no alias changes the settled price.
-- **Re-verified:** `src/farmbench/tools/registry/diversification.ts:620-626` (source-verified): the ignored list is `headroomBunches, demandCapBunches, capacityBunches, priceCents, price`; `grade`, `gradeId` and `premiumCents` are still silently dropped.
+Fix: delete the helper, or make it return the bare grade and add the crop id as a separate
+field.
 
-## F63-5 - `gradeMultiplier` docstring claims unknown grades stay neutral, but they get 0.95
+---
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/market-sale-paths.ts:736`.
-- **Why it matters:** The doc says unknown grades are neutral (1.0); the code applies the 5% default discount. A caller relying on the documentation gets a 5% haircut.
-- **Fix:** Either return 1 for unknown grades or correct the docstring to say unknown grades take the default haircut.
-- **Positive regression:** a documented unknown grade resolves to the documented multiplier.
-- **Negative regression:** known florist grades are unchanged.
-- **Re-verified:** `src/farmbench/engine/market-sale-paths.ts:735-740` (source-verified): the docstring says unknown grades stay neutral, but `GRADE_MULTIPLIERS[grade] ?? 1 - gradeDiscountRate(grade)` applies the 0.05 default. Still true.
+## F63-03 - Medium - Forked grade authority: specialty settlement reads `lot.grade` only
 
-## New findings (enhancement pass)
+`settle_specialty_contract` builds its grade from `lot.grade`, defaulting to `grade_1`
+when absent (`markets-specialty.ts:1261-1271`), then re-checks the florist ladder
+(:1126-1147). The canonical flower authority is `persistedFlowerSaleGrade`
+(`flower-quality.ts:240-255`), which also reads the persisted `flowerQuality` snapshot and
+floors to `cull`; the direct channel uses it (`market-channels.ts:142-199`). A finished
+flower lot whose grade lives only in the snapshot is therefore rejected with
+`UNACCEPTED_GRADE` on the specialty path even though it prices on the direct path, and a
+non-florist programme with a missing lot grade silently prices at the uncapped `grade_1`.
 
-## NEW-01 - Direct-sale grade eligibility bypasses the canonical flower grade reader
+Fix: for flower lots use `persistedFlowerSaleGrade(lot)`; never default a missing grade to
+`grade_1`.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/market-channels.ts:126-150` (`directSaleEffectiveGrade` returns `lot.grade ?? ''` for flowers) versus `src/farmbench/engine/flower-quality.ts:240-255` (`persistedFlowerSaleGrade`).
-- **Why it matters:** The direct outlet gates and settles from `lot.grade`, while the florist-demand settlement, the value-added status and the cull-disposal paths use `persistedFlowerSaleGrade`, which falls back to the persisted `flowerQuality` snapshot and floors to `cull`. A flower lot whose grade lives only in the snapshot is refused `UNACCEPTED_GRADE` at the florist channel even though the canonical reader has a valid grade. Two readers for one truth will drift.
-- **Fix:** Resolve the direct-sale flower grade through `persistedFlowerSaleGrade` (keep the mycotoxin downgrade for non-finished sales).
-- **Positive regression:** a snapshot-only `florist_b` lot is accepted by `florist_direct`; a `cull` lot is refused.
-- **Negative regression:** a caller `grade` alias still cannot change the outcome, and a mycotoxin-suspect lot still settles at `sample`.
+---
 
-## Enhancement pass summary
+## F63-04 - Medium - Inert interaction: standing does not reach the florist contract or demand path
 
-- `F63-1` Confirmed (Medium) with corrected scope (conditional second application; shared score; duplicate of F61-4).
-- `F63-2` Confirmed (Low).
-- `F63-3` Confirmed (Low).
-- `F63-4` Confirmed (Low).
-- `F63-5` Confirmed (Low).
-- `NEW-01` New (Low): direct-sale grade eligibility bypasses `persistedFlowerSaleGrade`.
-- Totals: confirmed 4, corrected 1, invalidated 0, new 1.
+`directPremiumPct`/`directSalePriceCents` (`direct-channels.ts:92-113`) are live in
+`sell_direct` (`market-channels.ts:1189-1192`) with write-back (:1086-1118). But the florist
+specialty settlement (`markets-specialty.ts:1363-1417`) never reads standing, and the
+florist-demand settlement (`flower-enterprise.ts:508-558`) never reads it either; neither
+path moves standing on delivery or miss. The apiary analog
+(`apiary-quality.ts#buyerStandingPriceMultiplier` :483-495, caller
+`registry-livestock-bees-actions.ts:1665`) shows what a live standing-to-price path looks
+like.
+
+Fix: feed the buyer's standing into the florist contract premium and the demand price, and
+apply the direct-channel standing delta on delivery/miss.
+
+---
+
+## F63-05 - Low - Provenance conflation: `cull` is a shared generic key
+
+`FLOWER_GRADES` ends in `cull` (`flower-contract.ts:33-38`), not `florist_cull`, and
+`GRADE_DISCOUNTS['cull'] = 0.65` (`grade-discounts.ts:64`) is a generic key that other
+enterprises can also emit. The flower provenance of a cull haircut is not distinguishable
+from any other cull in the table. The prompt's expected symbol does not exist; this is a
+naming/provenance issue, not a missing rate.
+
+Fix: add a `florist_cull` alias with an explicit comment, or namespace flower grades.
+
+---
+
+## F63-06 - Low - Silent default: unknown flower-like grades price as "slightly suspect"
+
+`gradeDiscountRate` returns `DEFAULT_GRADE_DISCOUNT` (0.05) for any label not in the table
+(`market-sale-paths.ts:380-382`). Channel filters and `persistedFlowerSaleGrade` normally
+prevent an invalid flower label from reaching pricing, but a direct `settledLotPriceCents`
+call with a typo'd grade (or the compound label from F63-02) silently prices instead of
+failing. The brief treats silent fallbacks as the primary mint risk in this lens.
+
+Fix: for flower product ids, assert `isFlowerGrade(grade)` before pricing and reject
+otherwise.
+
+---
+
+## F63-07 - Low - Discoverability: the crop guide hides the florist programme
+
+`src/farmbench/tools/registry/observability.ts:1814-1819` filters
+`SPECIALTY_PROGRAMME_TERMS` by `terms.programmeId.includes(crop.id)`; `florist_recurring`
+does not contain `cut_flowers`, so the flower crop guide lists no specialty programme
+although `allowedCropIds` accepts the crop.
+
+Fix: filter by `allowedCropIds`.
+
+---
+
+## What already works (not findings)
+
+- The four florist haircuts are in the canonical table, monotonic, with no second table
+  (`grade-discounts.ts:58-64`; `market-sale-paths.ts:368-369, :725-733`).
+- Grade is stamped from stand state at harvest and only downgraded by Night decay
+  (`crop-quality.ts:873-903, :1240-1320`).
+- `persistedFlowerSaleGrade` is fail-closed (snapshot fallback, then `cull`).
+- Caller `grade`/price/premium marks are echoed as ignored on the direct and specialty
+  paths (`market-channels.ts:919-928`; `markets-specialty.ts:1328-1383`).
+- Booked lot value can only reduce the graded quote (`market-sale-paths.ts:674-700`).
+- `sell_direct` florist channel is capacity-limited, labour-charged and writes standing
+  (`market-channels.ts:930-1120`).

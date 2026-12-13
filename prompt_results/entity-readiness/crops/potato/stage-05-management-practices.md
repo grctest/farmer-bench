@@ -1,51 +1,45 @@
-# Stage 05 - Management practices: best and worst (potato)
+# Stage 5 - Management practices: best and worst
 
-**Stage question:** Do the potato-specific planter and harvester really gate the work, do interventions change persisted state, and is blocked work recoverable rather than paid and forgotten?
+**Stage verdict: Partially functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `plant_field`, `spray_field`, `harvest_field`, order tools. |
-| Reachable | Pass | source-verified | Requires capable machine bound at activation. |
-| Executed | Pass | source-verified | Work orders bind resources; scheduler runs. |
-| Effective | Pass | source-verified | Persisted crop/soil state changes. |
-| Observable & recoverable | Pass | source-verified | Paused orders can be resumed/cancelled; sunk cost reported. |
-| Settled & durable | Pass | source-verified | Effect data keyed by order id. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+Best practice is a prepared stone-free seedbed at 2,200 lb/ac seed pieces with correct depth and hilling,
+`potato_planter_4row`, scouting, timed blight sprays, label/PHI/REI compliance and a plow booked for next
+season. Worst practice is planting into a wet/frozen seedbed, forcing an untrafficable field, an
+out-of-calibration planter or sprayer, using a generic planter, or harvesting with a stone-heavy digger.
+Each intervention must change persisted state, blocked work must stay recoverable, and the crop-scoped
+machines must be enforced rather than accepted by any planter/harvester.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Crop-scoped planter | `equipment.json:837-862` `potato_planter_4row`, `crop_scope:["potato"]`, capability `plant` | source-verified | confirmed |
-| Crop-scoped harvester | `equipment.json:864-893` `potato_harvester_2row`, `crop_scope:["potato"]`, capability `harvest` | source-verified | confirmed |
-| Scope enforced | `src/farmbench/engine/machinery.ts:967` `headerCoversCrop` used `registry-work-order-activation.ts:1442` and `registry-work-order-harvest.ts:424,806` | source-verified | confirmed |
-| Generic implement fails gate | `registry-work-order-activation.ts:1239` `(entry.crop_scope ?? []).includes(cropId)` | source-verified | confirmed |
-| Interventions priced | `crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`, `#sprayCoverageEfficacy`, `#reiEntryOutcome` | source-verified | confirmed |
-| Blocked work recoverable | `scheduler/carry-over.ts#autoResumeDecision` reports sink cost and code; auto-cancel thresholds | source-verified | confirmed |
-| Duplicate settlement prevented | effect union keyed by order id; `crop-operations.ts` posting keyed by order id | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Seedbed / downforce | `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor` | source-verified |
+| Spray coverage / drift / REI | `crop-interventions.ts#sprayCoverageEfficacy`, `#applySprayDriftComplaints`, `#reiEntryOutcome` | source-verified |
+| PHI at harvest | `src/farmbench/engine/crop-completion-harvest.ts` PHI scan -> `phiViolated` -> sample grade |
+| Fungicide timing | `src/farmbench/engine/crop-quality.ts#potatoBlightTimingAdjustment`, `#potatoBlightProtectantWindow`; `fungicideSprayedAtHead` not used for potato |
+| Harvest needs crop-scoped lifter | `src/farmbench/engine/scheduler/machine-capability.ts` root-crop gate (`rootCrop` requires a bound scoped implement/header) | source-verified |
+| Planting accepts generic planter | `machine-capability.ts` scoped-planter check only constrains non-empty `crop_scope`; `catalog/data/equipment.json` `planter_8row` scope `[]` | source-verified (POT-04) |
+| Stone/bruise at harvest | `crop-completion-harvest.ts` (`stoneLoad`, `stoneDockage`, `harvestToInventory` handling bruise for potato) | source-verified |
+| Plow next season | `plowRequiredNext` set at harvest, cleared by till, held at plant | source-verified |
+| Recoverable blocked work | `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`, `#autoResumeDecision`; activation view | source-verified |
+| Interventions persist | `crop-completion.ts`, `crop-operations.ts` write stand/soil/residue | source-verified |
 
 ## End-to-end trace
 
-1. **Tool** - `plant_field` / `harvest_field` / `spray_field`.
-2. **Schema** - machine selection + crop.
-3. **Handler** - `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-order-harvest.ts#createHarvestWorkOrder`.
-4. **Engine mutation** - `crop-completion.ts#applyCropWorkOrderCompletion`, `crop-completion-harvest.ts` harvest apply.
-5. **Scheduler/Night** - `activateOperationWorkOrder` re-derives capacity and checks machine capability.
-6. **Observation** - `get_work_orders`, notices for paused orders.
-7. **Ledger/NAV** - fuel/wear/labour post on completion.
-8. **Invariants** - machine/field seams validated.
+- **Public tool/action:** `plant_field`, `spray_field`, `harvest_field`, `create_work_order`/`activate_work_order`, `configure_machine`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`, `schedulerToolEntries`, `machinery-configure.ts`.
+- **Handler:** `createPlantingWorkOrder`, `createOperationWorkOrder`, `createHarvestWorkOrder`;
+  `applyCropWorkOrderCompletion`.
+- **Engine mutation:** stand population/quality, spray damage, bruise, stone dockage, `plowRequiredNext`.
+- **Scheduler/Night caller:** `createSchedulerSystem`; combine loss Night pass.
+- **Persisted state/invariants:** work order + effect data, field/stand, machinery.
+- **Observation/alert:** activation view, plow alert, work-window codes, blight window.
+- **Ledger/NAV settlement:** fuel/wear, seed and product consumption, lot value.
 
-## Source-verified specifics
+## Discrepancies
 
-- A non-scoped potato digger still incurs extra bruise in grading (`harvest.ts:876`), so using the wrong machine is penalised even if the order runs.
-- Depth is crop-aware: potato optimal depth 4 in with 0.12/in loss (`timing-curves.ts:770-773`).
-- Down-force is priced only at establishment (`crop-interventions.ts#downForceEstablishmentFactor`), floored at 0.85.
-
-## Gaps
-
-- No runtime probe confirms the crop-scope rejection actually fires.
-- "Planter out of calibration / sprayer out of calibration" is represented through seed-population plausibility and `sprayCoverageEfficacy`, not a dedicated calibration dial; this is a modelled approximation, not a missing gate.
+- **POT-04 (Medium):** a generic planter is accepted for potato planting even though the crop-scoped
+  `potato_harvester_2row` is enforced on the harvest side.

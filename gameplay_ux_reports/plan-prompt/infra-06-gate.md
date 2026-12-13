@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Needs core work** - the gate's only engine consequence today is a theft-uplift multiplier, and the dashboard has no gate surface at all; an access list, lock state and blocked-field story need access-gating state before the UI can promise them.
+**Partially supported** - the `infrastructure.gates` and `infrastructure.perimeter` projection (`observe-views.ts:2354-2394`), its typed contract (`observe.ts:2774-2805`) and a Gate access card in the Security desk (`security-desk.tsx:193-357`, mounted at `security-desk.tsx:585`) now show condition, due/overdue, served scope, lock install, one access entry and the theft contribution, but there is still no lock/unlock action, no per-gate latch state, no worker or machine allow-list, no gate-based crop-field blocking, no repair receipt, no night gate warning and no 140-day deadline alert.
 
 ## What the prompt asks for
 
@@ -13,107 +13,126 @@
 - Let the player repair through a construct work order and verify access returns.
 - Teach the difference between "the gate looks fine" and "the gate is actually secure".
 - Keep NAV and storm damage honest and single-posted.
-- Guided Farm: `Livestock and security` gate rows with condition and due day, a banner on the affected field or yard, and security warnings that link here.
+- Guided Farm: `Livestock and security` gate rows with condition and due day, a banner on the affected field or yard, and security warnings that link to the gate.
 - Manual: `More tools` > `Infrastructure`, inspect/repair/construct, and a service panel for fields, pastures and yard access.
 - AI cockpit: a `Boundary watchlist` with condition, due day, exposure and the model's calls.
 - Screens: gate card, access list (`open`, `locked`, `blocked` with reasons), repair sheet, theft warning with `Gate contributed +X%`, receipts and an empty state.
 - Feedback: what is restored before repair; failure raises explained exposure; no unexplained theft.
+- Controls: inspect, repair, construct, view access, lock/unlock, protect from flood, schedule inspection.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Gate condition, due day and failed state visible | no | partial | no | the gate asset is projected as `{id, kind, conditionPct, dueDay, failed}` (`observe-views.ts:2288-2296`) but no gate-specific desk renders it; the Drainage card filter excludes it (`water-desk.tsx:369-373`), leaving only the generic records list (`records-dialog.tsx:79-108`) |
-| 140-day inspection clock | no | no | no | `infrastructureDueDay('gate')` is engine-only (`infrastructure-service.ts:59-60`); no countdown or deadline reaches the UI |
-| Failed gate raises theft exposure | partial | partial | no | `THEFT_UPLIFT_BY_ASSET` gate 0.2 (`farm-security.ts:78`) feeds `theftExposureFactor` (`farm-security.ts:86-95`) and one perimeter alert (`farm-security.ts:580-593`) |
-| Blocked field access from the gate | no | no | no | `DRAINAGE_ASSET_KINDS` excludes gate (`infrastructure-service.ts:180-185`), so `infrastructureFieldGate` and the scheduler never block on a gate (`infrastructure-service.ts:319-344`) |
-| Access list with `open` / `locked` / `blocked` | no | no | no | no access state is modelled or projected for gates |
-| `Lock` / `unlock` action | no | no | no | no gate action exists in `action-catalog.ts` or the tool registry |
-| `Inspect` / `Repair` / `Construct` actions | no | no | no | the generic infrastructure tools exist (`registry/infrastructure.ts:234-390`) but have no catalog entries |
-| Theft warning with gate contribution | no | no | no | the theft ledger memo is `Theft loss: <event id>` (`transfers-night.ts:195`); the contribution is applied but not itemized (`transfers-night.ts:205-216`) |
-| Night gate warning | no | no | no | no gate-open-at-night state exists to warn about |
-| Repair sheet and receipts | no | no | no | no gate receipt is produced; storm and NAV lines are generic (`scoring-nav-helpers.ts:35-48`) |
-| Empty state teaching what a gate is | no | no | no | no gate section or empty state exists in the dashboard |
-| Boundary watchlist and model calls | no | no | partial | the AI cockpit is a job log/timeline (`AIScreen.tsx:167-213`); no boundary panel exists |
+| Condition, due day and failed state in one card | yes | partial | no | gate card rows (`security-desk.tsx:246-286`); Manual only through `get_infrastructure_status` (`registry/infrastructure.ts:391-443`) |
+| 140-day inspection clock with countdown and overdue | yes | partial | no | `daysUntilDue`/`overdueDays` (`observe-views.ts:2370-2371`), rendered at `security-desk.tsx:239-244,273-280`; tool returns both (`registry/infrastructure.ts:403-404`) |
+| Served scope (yard, field, pasture) | yes | partial | no | `servesFieldId` (`observe-views.ts:2373`), copy at `security-desk.tsx:273-278`; only one field id is ever served |
+| Access list `open`/`locked`/`blocked` with reasons | partial | no | no | one entry per gate (`observe-views.ts:2377-2385`), badges at `security-desk.tsx:287-325`; `locked` is never produced |
+| Site lock state | partial | no | no | `lock` security control matched by site (`observe-views.ts:2360-2365`), badge at `security-desk.tsx:326-331`; not a gate latch |
+| Lock/unlock gate action | no | no | no | no lock/unlock entry exists; the security registry offers only control install, patrol, alarm raise/investigate and status (`registry/farm-security.ts:18-139`) |
+| Worker or machine allow-list | no | no | no | no allow-list state exists in the gate projection (`observe.ts:2778-2797`) |
+| Failed gate blocks field access | partial | partial | no | pasture assignment is blocked (`housing.ts:594-600`), but `infrastructureFieldGate` ignores gates (`infrastructure-service.ts:319-344`) and `infrastructureBlocksField` only reads drainage kinds (`infrastructure-assets.ts:1249-1259`) |
+| Inspect, repair, construct actions | partial | partial | partial | specialist actions in the desk's quick actions and tool index (`security-desk.tsx:392-403,451-462`, `action-catalog.ts:1404-1419`); tools at `registry/infrastructure.ts:234-386` |
+| Repair preview: cost, condition after, access restored | partial | partial | no | repair returns `costCents` after the fact (`registry/infrastructure.ts:368-377`); generic action preview exists (`GameScreen.tsx:583-586`, `PlayScreen.tsx:828`) but never previews the access list flipping |
+| Failed gate raises theft exposure, explained | partial | partial | no | perimeter line shows exposure and `gate contributed +X%` (`security-desk.tsx:337-349`) from `theftUpliftForKind` (`farm-security.ts:86-93`); Manual through `get_security_status` (`farm-security.ts:526-575`) |
+| Theft receipt itemizes the gate's contribution | no | no | no | one memo line, `Theft loss: <event id>` (`transfers-night.ts:210-221`); the factors are multiplied but not itemized (`farm-security.ts:520`) |
+| Night gate warning or open-at-night state | no | no | no | no gate-open state exists; security alerts cover alarms and failed perimeter only (`farm-security.ts:579-615`) |
+| Inspection, failure, repair and NAV receipts | partial | partial | partial | notices `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` with enabling tool (`infrastructure-assets.ts:3340-3375`), ledger memo `Infrastructure repair <id>` (`infrastructure-assets.ts:1021-1040`), notice-to-tool map (`observe-alerts.ts:3809,3849`) |
+| Empty state teaching what a gate is | yes | no | no | `security-desk.tsx:214-217` |
+| Boundary watchlist with the model's calls | no | no | partial | AI cockpit is a job log and timeline (`AIScreen.tsx:69-1014`); only tool names appear in the trace (`decision-trace-panel.tsx:109-158`) |
 
 Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
 
 ## Gaps
 
-- Access gating is absent: a failed gate never blocks a field, pasture or yard, because only drainage kinds are consulted (`infrastructure-service.ts:180-185`, `infrastructure-service.ts:319-344`). The prompt's core loop has no engine state behind it.
-- There is no gate access state to list: nothing in `FarmState` records which fields, pastures or yard entries a gate serves, and no `open` / `locked` / `blocked` state exists.
-- The gate has no UI surface: it is not in the Drainage card (`water-desk.tsx:369-373`), has no office tab, no glossary entry (`glossary.ts:18-430`) and no `explainCode` copy (`language.ts:3-30`).
-- The theft path hides the gate's share: `theftDeterrenceFactor` combines controls, patrol, cameras and perimeter exposure (`farm-security.ts:469-502`) but the receipt is one memo line (`transfers-night.ts:195`).
-- `securityStatusView` already reports `failedPerimeterAssetIds` and both factors (`farm-security.ts:504-557`), yet no dashboard surface calls `get_security_status`.
-- `desks.infrastructure.assetWatch` carries a gate row with `theft` affect (`observe-views.ts:1954-1985`) and is projected every turn (`observe-views.ts:2253`), but nothing renders it.
-- No night warning, no open-gate state, no lock action and no one-confirm remedy.
-- No inspection deadline for the 140-day clock, so the gate only appears when it has already failed.
-- Storm and NAV effects are invisible: the write-down is folded into scoring (`scoring-nav-helpers.ts:35-48`) and the receipt is generic inbox text.
+- No gate action exists anywhere: the card is read-only (`security-desk.tsx:246-332`) and the only remedies are specialist tools that may not survive the 12-item quick-action cap (`security-desk.tsx:392-403`) or the 200-item tool-index slice (`tool-index-dialog.tsx:26-40`).
+- The access list is one row per gate, always `open` or `blocked` (`observe-views.ts:2377-2385`); there is no per-entry state, no `locked`, no reason variety and no allow-list, so the prompt's `locked` state has no producer.
+- The new tests cover healthy, failed, unscoped, lock-installed and bounded rows (`gate-access-projection.test.ts:62-149`) plus the Elysia desk slice (`gate-desk.test.ts:29-52`), but no test can cover a `locked` entry or a lock action because neither exists.
+- The card's `passable` badge (`security-desk.tsx:250-258`) only tracks `failed`, while theft uplift tracks condition (`farm-security.ts:86-93`); a 30% gate reads passable and still raises exposure.
+- A failed gate contributes at most +6% exposure, not the +20% the component test uses as a fixture: `0.2 * (1 - 0.7)` from the kind floor (`farm-security.ts:78`, `infrastructure-service.ts:161-169`), rounded at `observe-views.ts:2391`; `security-desk.test.ts:165-171` never exercises the real ceiling.
+- `gateUpliftPct` is kind-wide and worst-case, not per gate: `infrastructureKindFactor` reduces all matching assets with `Math.min` (`infrastructure-service.ts:129-151`), so one card's footnote cannot be attributed to the gate above it.
+- The site `lock` control is shown per gate (`security-desk.tsx:326-331`) but priced farm-wide by `theftDeterrenceFactor(state)` in the Night theft path (`transfers-night.ts:211`, `farm-security.ts:487-503`); two gates on one field both read `Locks: installed`.
+- The access reason says `pasture assignment is blocked` (`observe-views.ts:2382`), which is true, but the heading `Access list` implies crop field access that the engine does not gate (`infrastructure-assets.ts:1249-1259`).
+- `daysUntilDue` ignores the year index (`observe-views.ts:2370`) while `overdueDays` honours it (`observe-views.ts:2371`); at a year boundary the two disagree, and the card shows `due day 140` beside `overdue 235 days`.
+- The card displays `lastInspectedDay` but drops the published `lastInspectedYearIndex` (`security-desk.tsx:231,281-286` vs `observe-views.ts:2374-2375`), so `day 12` is ambiguous across years.
+- No gate deadline: `namedDeadlines` pushes contracts, filings, auctions and machine service (`observe-alerts.ts:520-1040`) but no infrastructure due day, so the 140-day clock never reaches the deadlines tab.
+- No gate vocabulary: no `gate` entry in the glossary (`glossary.ts:18`) and no `INFRASTRUCTURE_*` copy in the code table (`language.ts:3-114`), so journal codes fall back to sentence-cased code text (`language.ts:116-122`).
+- The prompt's Guided placement (`Buildings & works`, `Livestock and security`) does not exist; the card sits in Office > Security (`office-dialog.tsx:192-197`), and the Water tab's drainage card still excludes gates (`water-desk.tsx:366-373`).
+- `assetWatch` gate rows (`observe-views.ts:2135,2312`) remain unrendered anywhere, and the Security tab's record filter (`office-dialog.tsx:361-366`) does not match infrastructure records.
+- No theft surface: the warning is a static footnote inside the card, not an inbox item, and the receipt is a bare ledger memo (`transfers-night.ts:210-221`).
+- No NAV or storm line names the gate: NAV is a generic condition write-down (`scoring-nav-helpers.ts:35-48`), and the storm cap (`infrastructure-assets.ts:1393-1396`) reaches only the asset condition.
 
 ## Proposed UX
 
-- **Buildings & works > Livestock and security (Guided Farm):** `Gate G-1` row with a condition bar, `Condition 34%`, `Inspect in 2 days`, `Serves: Yard, Field 2, Pasture 1`, an access chip (`2 open · 1 blocked`) and a theft-exposure chip.
-- **Gate card:** id, condition, due day and countdown, status, served entries, last inspected, security chip, and `Inspect` / `Repair` / `Lock` buttons. The security chip opens the deterrence breakdown.
-- **Access list:** one row per served entry - `Field 2 - blocked - gate failed`, `Yard - open`, `Pasture 1 - locked` - each with a reason and an inline `Fix gate` when blocked.
-- **Repair sheet (preview):** crew, machine, days, cost, condition after, and `Restores access: Field 2` plus the exposure change (`Theft exposure 1.42x -> 1.18x`).
-- **Theft warning:** `Theft risk is elevated - Gate G-1 contributed +20% exposure` with `Fix gate` and `See breakdown`.
-- **Theft receipt:** severity loss before multipliers, each factor line, the capped final loss and the cash after - the gate's share highlighted, never a bare number.
-- **Receipts:** inspection, failure (served entries blocked), storm cap, repair (access restored and exposure down), NAV line.
-- **Empty state:** "No gates yet. Gates control who and what enters your farm. Add one from the Shop."
-- **Primary flow:** theft warning or blocked field -> open gate card -> read access list and security chip -> inspect -> repair preview -> confirm -> access entries flip to open -> exposure drops -> NAV line posts.
-- **Manual:** a gate table with served entries and columns for access state, condition, due day and exposure, plus `Inspect`, `Repair`, `Construct`, `Lock` and `Unlock`.
-- **AI cockpit:** a Boundary watchlist with gate id, condition, due day, access states, exposure factor, the model's calls and the post-repair state - read-only and sober.
+- **Gate card with verbs:** keep the current header, gauge, serves and inspected lines (`security-desk.tsx:246-286`), then one primary button chosen from state - `Inspect (2 days overdue)` > `Repair (15,000¢)` > `Lock`/`Unlock` - with secondary `View access` and `Protect from flood`; disabled buttons keep the reason in `title`.
+- **Access list v2:** one row per served entry with a word, an icon and a reason, e.g. `Yard - open`, `Field 2 - blocked - gate failed`, `Pasture 1 - locked - night lock`; each blocked row expands to `Fix gate` and `Alternate route`.
+- **Repair preview sheet:** asset id, crew and machine, days, `cost 15,000¢`, `condition 34% -> 100%`, `Access: Field 2 blocked -> open`, `Theft exposure 1.06x -> 1.00x`, then confirm; the card's entries flip on the receipt, not optimistically.
+- **Lock flow:** `Lock gate` with a one-confirm dialog that states what closes and what does not (no crop blocking today), and an `Unlock` that restores the previous entries.
+- **Allow-list (after the model exists):** a bounded list of workers and machines with `Always`, `Day only` and `Never`, each row removable, and a plain sentence that animals are not governed by it.
+- **Theft warning:** an inbox row `Theft risk elevated - Gate G-1 raised exposure +6%` with `Fix gate` that opens this card, and a receipt that lists base loss, each deterrence factor, the cap and the final cash.
+- **Night warning:** an Inbox item at dusk when a gate is not closed, with `Lock all gates` as one confirmed action, and a card chip `Open at night`.
+- **Deadline:** `Gate G-1 inspection due in 2 days` in the deadlines tab with `Inspect` as the enabling tool.
+- **Empty state:** keep the teaching line (`security-desk.tsx:214-217`) and add `Register one from More tools > Register infrastructure asset` so the player knows the gate exists as a purchase.
+- **Manual:** a gate table in the tool context with columns for served entry, access, condition, due day and exposure, plus the same verbs; the tool forms keep their ids visible.
+- **AI cockpit:** a read-only Boundary watchlist row per gate with condition, due day, access, exposure, the model's last call and its code, tied to the run's trace.
 
 ## Data and server needs
 
-- Model gate access state (`open` / `locked` / `blocked`) per served entry in `FarmState`, or explicitly scope the gate to theft only and say so in the card.
-- Project served entries per gate and render `assetWatch` gate rows (`observe-views.ts:1954-1985`, `observe-views.ts:2253`).
-- Expose `overdueDays`, `daysUntilDue`, `repairCostCents` and `serviceFactor` from `get_infrastructure_status` (`registry/infrastructure.ts:391-443`).
-- Surface `theftDeterrenceFactor`, `theftExposureFactor` and `failedPerimeterAssetIds` from `get_security_status` (`farm-security.ts:504-557`).
-- Persist the theft multiplier breakdown on the ledger line (`transfers-night.ts:195-216`).
-- Push gate due days into the deadline list (`observe-alerts.ts:860-900`) and add catalog actions `gate-inspect`, `gate-repair`, `gate-lock`, `gate-unlock`.
+- Publish per-gate `repairCostCents`, `registeredDay`, `stormDamagePct` and `navCents` in the gate row; today the contract stops at condition, clock, failed, scope, lock and access (`observe.ts:2778-2797`, `observe-views.ts:2366-2386`).
+- Model per-gate latch and lock state, and the access state per served entry (`open`, `locked`, `blocked`), then decide whether the site `lock` control feeds it; today lock is a farm security control (`farm-security.ts:37-43`).
+- Add catalog and registry actions `gate_lock` and `gate_unlock`, plus a bounded allow-list on the asset; no such entries exist (`registry/farm-security.ts:18-139`).
+- Include gates in `infrastructureFieldGate` or explicitly scope the access copy to pasture (`infrastructure-service.ts:319-344`, `housing.ts:594-600`).
+- Itemize the theft multiplier on the ledger line: base loss, camera, each control, patrol, exposure, cap and final (`transfers-night.ts:204-221`).
+- Push infrastructure due days into `namedDeadlines` with the inspect tool (`observe-alerts.ts:520-1040`).
+- Publish the gate's own uplift instead of the kind-wide worst case (`observe-views.ts:2391`, `farm-security.ts:86-93`).
+- Keep the desk payload bounded: 24 gate rows (`observe-views.ts:1981`) fit under the 40-item desk array cap (`observation.ts:115,130`), but the card should state `showing 24 of N` when truncated.
+- Add the gate code copy to `language.ts` and a glossary term; neither exists (`language.ts:3-114`, `glossary.ts:18`).
 
 ## Accessibility
 
-- Access states are words plus icons (`open`, `locked`, `blocked`), never colour alone; the exposure chip has a text value.
-- The access list is a real list with reasons, and each blocked entry is keyboard reachable.
-- Focus moves into the repair sheet and returns to the gate row after confirm.
-- Money, condition and multipliers carry units and separators; no raw `GATE_FAILED` string reaches the player.
-- Reduced motion keeps the access flip and exposure change instant and legible.
+- Gate rows are non-interactive `<li>` elements (`security-desk.tsx:246`) and access entries are plain badges (`security-desk.tsx:304-321`), so there is no keyboard path, no focus target and no focus return; the prompt's keyboard requirement is unmet until rows carry controls.
+- `MetricGauge` publishes `aria-valuetext` with value, max and markers (`game-ui.tsx:178-186`), so condition is screen-reader legible; the exposure footnote (`security-desk.tsx:337-349`) has no `aria-live`, so a post-repair change would be silent.
+- Access states are words inside `Badge` (`security-desk.tsx:309-319`), not colour alone; the `failed`/`passable` badge is likewise textual (`security-desk.tsx:250-258`).
+- Units are mostly present (`34%`, `1.06x`, `+6%`) but days are bare integers without a year (`security-desk.tsx:278-285`); `lastInspectedYearIndex` is available and ignored.
+- The card has no motion, so reduced motion is trivially satisfied today; any proposed access flip or gauge fill must keep an instant fallback and must not be the only carrier of meaning.
+- The empty state is text only (`security-desk.tsx:214-217`); it should name the way to add a gate, since no shop listing exists and registration is a specialist tool (`registry/infrastructure.ts:136-230`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows fields, pastures and the yard are entered through the gate and that access can be blocked.
-- **Likely misconception:** "the gate looks closed" means secure. The card must separate the physical latch state from the access entries and the security chip.
-- **First success:** repair a failed gate and watch `Field 2` return from `blocked` to `open` on the access list.
-- **Teaching order:** what the gate serves, condition and due day, access states, repair, then theft contribution.
-- **Safe practice:** an early gate failure that blocks a low-stakes field before animals or harvest depend on it.
+- **Prerequisites:** the student knows a gate is a perimeter asset, that fields, pastures and the yard are entered through it, and that access can be blocked.
+- **Likely misconception:** `Locks: installed` means the gate is locked. It is a site-level security control that reduces theft deterrence farm-wide (`farm-security.ts:37-43,487-503`) and changes no access state (`observe-views.ts:2360-2365`); `passable` likewise means "not failed", not "secure".
+- **First success:** register a gate (100,000¢, `infrastructure-service.ts:85-94`), then repair a failed one and watch `blocked` become `open` and the exposure line drop.
+- **Teaching order:** what the gate serves, condition and due day, the difference between failed and degraded, the access entries, repair, then theft contribution.
+- **Safe practice:** a gate on a field with no animals or crop blocks only pasture assignment today (`housing.ts:594-600`), which is safe but also the source of the trust risk below.
 
 ## Usability risks
 
-- **Leaving a gate open at night without noticing** - prevention: a night warning and a row that shows the open state; recovery: the warning links to the card and a one-confirm lock.
-- **Confusing `locked` with `blocked`** - prevention: each entry carries a word plus the reason; recovery: the entry expands with `Fix gate`.
-- **Doubting a theft line** - prevention: the warning names the gate's contribution; recovery: the receipt lists every deterrence factor.
-- **Trust risk: promising access control the engine does not enforce** - prevention: the card labels theft-only consequences honestly until gating exists; recovery: the access list is only shown when it is real.
+- **Trust: `passable` beside a rising exposure number** - prevention: name the two axes (`latch: passable`, `theft risk: elevated`) and tie the colour to both; recovery: the exposure line names the gate and links to repair.
+- **Trust: `Locks: installed` read as a gate lock** - prevention: label it `Site lock (security upgrade) at F-001` and show its farm-wide effect; recovery: the theft breakdown lists the lock's share.
+- **Believing crop field work is blocked** - prevention: rename the list `Pasture and yard access` until the engine gates crops; recovery: the blocked reason names the exact tool (`manage_pasture`) and the alternate route.
+- **Not finding the remedy** - prevention: put `Repair gate` on the card and on the failure notice; recovery: the notice's enabling tool opens the prefilled action (`infrastructure-assets.ts:3343-3351`).
+- **Year-boundary confusion** - prevention: show `day 140, year 0` and a single countdown computed once; recovery: `overdue` wins over `days until` and explains the origin date.
 
 ## Emotional experience and pacing
 
-- **Before:** mild unease from a theft warning or an unreachable field.
-- **During:** purposeful checking - condition, access list, repair cost - with the security chip visible.
-- **After:** order restored; the yard feels closed again.
-- **Peak and ending:** the access list flipping to `open` after repair is the peak; the next quiet night with no theft is the ending.
+- **Before:** mild unease - the exposure line hints at risk but no warning names the gate as the cause.
+- **During:** purposeful reading of condition, access and locks, but the card offers no verb, so the feeling turns into a dead end rather than a decision.
+- **After:** no closure - a repair happens in a separate tool sheet, with no flip, no receipt and no visible exposure change on return.
+- **Peak and ending:** the peak should be the access entry flipping to `open` and the exposure number dropping; the ending is the next quiet night, which is currently invisible because no theft receipt and no night gate state exist.
+- **Remove:** the feeling of inspecting a display that cannot be acted on.
 
 ## Juice and feedback moments
 
-- **Gate repair completes** (level 2): access entries flip to `open` one by one and the security chip improves; reduced motion: instant list update; sound: a latch click, opt-in.
-- **Night gate warning** (level 1): an Inbox item and a card state, not a siren; reduced motion: same; sound: none.
-- **Theft receipt with gate contribution** (level 2): the gate's share highlights within the breakdown; reduced motion: static highlight; sound: none.
+- **Gate repair completes** (level 2, proposed): the access entry flips `blocked -> open`, the gauge fills and `1.06x -> 1.00x` counts down and settles; reduced motion: instant swap with the final value; sound: a latch click, opt-in.
+- **Gate contribution in the exposure line** (level 2, proposed): the `+6%` segment highlights while the rest dims, then returns; reduced motion: static underline; sound: none.
+- **Overdue inspection** (level 1, partly exists): the `overdue N days` text (`security-desk.tsx:239-244`) earns a warning tone, not a siren; reduced motion: same; sound: none.
+- **Empty state** (level 0-1): static teaching copy (`security-desk.tsx:214-217`); no celebration for having no gates.
 
 ## Open questions
 
-- Can one gate serve both the yard and a pasture, and how should the card show the shared risk?
-- Is `locked` ever the right state for daily work, or does it only confuse students?
-- What access state should the map show when two gates serve the same field?
+- Is `passable` the right word when a degraded-but-unfailed gate still raises theft exposure, or should the card split latch and risk?
+- Should the site `lock` control be presented as gate latch state or as a separate farm-wide security upgrade, given its deterrence credit is not per gate?
+- Should a failed gate block crop field work like a failed entrance, or stay pasture-only plus theft, and which answer teaches the boundary idea better?
 
 ## Acceptance criteria
 
@@ -126,11 +145,13 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - [ ] Theft losses show the gate's contribution rather than a bare number.
 - [ ] NAV reflects condition once and recovers.
 - [ ] A rejected action changes nothing.
+- [ ] The card never presents a site lock as a gate latch, and never `passable` without the theft state beside it.
+- [ ] An overdue gate appears in the deadlines tab with an inspect action.
 
 ## Core dependencies (out of scope)
 
-- Access gating and theft uplift from gate condition are engine-owned (`infrastructure-service.ts:180-185`, `farm-security.ts:76-95`).
-- The asset list must be exposed in the observation projection (`observe-views.ts:2288-2296`).
-- Theft-night loss and its deterrence breakdown must be readable (`transfers-night.ts:195-216`).
-- Storm damage and NAV pricing come from the engine (`scoring-nav-helpers.ts:35-48`).
-- The 140-day clock and inspection risk are engine rules (`infrastructure-service.ts:59-60`).
+- Access gating from gate condition is engine-owned (`infrastructure-service.ts:180-185,319-344`).
+- Per-gate latch, lock and allow-list state must be modelled before the card can show or change it.
+- Theft-night loss and its deterrence breakdown must be readable on the receipt (`transfers-night.ts:182-257`).
+- Storm damage and NAV pricing come from the engine (`infrastructure-assets.ts:1393-1396`, `scoring-nav-helpers.ts:35-48`).
+- The 140-day clock and inspection risk are engine rules (`infrastructure-service.ts:47-76,103-115`).

@@ -1,48 +1,45 @@
 # Findings and fixes
 
-Ranked by severity. Every finding is source-verified against the current tree.
+All findings are **source-verified**; no runtime probe was run.
 
-## Medium - F12-03: species chore overwrites the care task's health recovery
+## F12-03 - Medium - Direct drench bypasses the catalog product/species rules, uses a literal withdrawal and has no once-guard
 
-- Severity: **Medium**
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (final herd write at lines 519-537).
-- Why: for chores that call `recordCareTask` (`manage_litter` -> bedding, `hoof_check` -> foot_trim, `parasite_check` -> deworm, `water_yard` -> water), the care helper updates `careHerd.healthPct` by the care spec's `healthDelta`. The final object spreads `careHerd` but then sets `healthPct` from the **original** `herd.healthPct` plus only the chore's `profile.healthDelta`. The care recovery is discarded, so the paid chore under-heals and the ledger charge buys less than the published care effect.
-- Exact fix: compute `healthPct` from `careHerd.healthPct` (the post-care value) and apply only the chore's additional delta once, e.g. `Math.min(100, (careHerd.healthPct ?? 100) + profile.healthDelta)`. Do not re-add a delta already applied by `recordCareTask`.
-- Positive regression: sheep with 70 health, hoof_check, assert final health is 70 + foot_trim(1) + hoof_check(2) = 73 (or the documented combined value), and cash falls by the published chore cost.
-- Negative regression: same call twice in one phase returns `PRECONDITION_FAILED` and posts no second charge or second health gain.
-- Re-verified: `species-husbandry.ts:519-537` (source-verified) -- `careHerd` is read at `:519` but the final write at `:536` is `Math.min(100, (herd.healthPct ?? 100) + profile.healthDelta)`, so the `recordCareTask` health delta is still discarded.
-- Fix assessment: **Valid as written**. Using `careHerd.healthPct` is safe for chores that do not call `recordCareTask` (there `careHerd === herd`, so the result is unchanged). Regression scenario to add: `water_yard` on a herd already at 100 health must stay 100, not wrap or exceed it.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions:106-189`
+  versus `src/farmbench/engine/herd-work.ts#runDrenchDecision:474-615`.
+- **What:** the mustered session validates `TREATMENT_PRODUCT_RULES` by product
+  and species, enforces one completion per session, and stamps the catalog
+  `defaultWithdrawalTicks`. The direct `manage_livestock action=drench` path:
+  - accepts any non-empty `product` string (no catalog rule, no species check);
+  - hard-codes `withdrawalTicks = 48` (two days), which is shorter than the
+    catalog default (e.g. 56) and can release meat/milk for sale early;
+  - has no once-per-day/per-phase guard and no shared marker with the mustered
+    path, so repeated direct calls each post 1,500c and append treatments, and a
+    direct drench after a mustered session double-treats the mob.
+- **Fix:** route the direct drench through the same product rule lookup and
+  withdrawal derivation as `runDrenchDecision` (or a shared
+  `drenchHerd(...)` helper), and add a per-herd/per-day claim stamp shared by
+  both paths.
+- **Positive regression:** `manage_livestock action=drench product=<catalog id>`
+  stamps the catalog withdrawal, and a second call on the same herd/day returns
+  `PRECONDITION_FAILED` with no ledger posting.
+- **Negative regression:** a mustered drench session and a following direct
+  call in the same day cannot both append a treatment; a product not licensed
+  for sheep returns `PRODUCT_SPECIES_MISMATCH`.
 
-## Low - F12-04: collect_eggs tool text contradicts its handler
+## Resolved since the prior audit
 
-- Severity: **Low**
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/tools/registry/species-husbandry.ts#perform_species_chore` description at line 48; handler `src/farmbench/engine/species-husbandry.ts` egg-lot creation at lines 415-444.
-- Why: the provider-visible description says `collect_eggs (counting only, no saleable lot)`, but the handler mints an inventory egg lot (`EGG-CHORE-...`) with grade/origin/storage quality and draws product units. An agent relying on the schema text will mis-plan egg sales and storage.
-- Exact fix: update the tool description to say it books a graded, origin-stamped egg lot and consumes accrued egg units; or, if counting-only is intended, remove the inventory mint. The description and handler must agree.
-- Positive regression: laying flock with accrued units, collect_eggs, assert one egg lot with positive quantity and the units bucket reduced.
-- Negative regression: no accrued units, collect_eggs returns `INSUFFICIENT_PRODUCTION` and creates no lot.
-- Re-verified: `tools/registry/species-husbandry.ts:48` still says "counting only, no saleable lot"; the handler still mints `EGG-CHORE-...` with grade/origin/storage quality and draws units (`species-husbandry.ts:415-444`). Confirmed. Note this chore is poultry-only (`herd.speciesId !== 'layer'` rejects at `:354-360`), so it is outside the sheep persona but inside the shared tool surface.
+- **F12-02** - `shearWool` now calls `recordCareTask(state, herdId, 'shear',
+  clock)` before `applyWoolClip`, and the care task stamps
+  `lastShearYearIndex`/`lastShearDay` (`src/farmbench/engine/care.ts:573-577`),
+  which are exactly the fields `shearReliefActive` reads
+  (`src/farmbench/engine/livestock-husbandry.ts:1811-1821`).
+- **F12-01** (species-chore Night wiring) is confirmed: `runNightDomainPasses`
+  calls `advanceSpeciesChoresNight` (`src/farmbench/engine/labor-system.ts:55`).
 
-## New findings (enhancement pass)
+## Notes
 
-## NEW-01 (Low) -- `perform_species_chore` drops the engine's specific failure reason
-
-- Severity: **Low**
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/tools/registry/species-husbandry.ts#perform_species_chore` invoke (`:71-74`); engine failures at `src/farmbench/engine/species-husbandry.ts:456-461`, `:487-494`, `:393-399`.
-- Why: the engine returns `PRECONDITION_FAILED` with `data.reason` ("no live guard to walk", "yard repair needs confined housing or an assigned structure", "no accrued egg units to collect"), but the registry wrapper discards `result.data` and returns only `{ herdId, choreId }`. The agent sees a generic code with no recovery hint, while sibling tools such as `crop-animal-expansion.ts:129` and `diversification.ts:295` forward `result.data`.
-- Exact fix: return `{ state, code: result.code, data: { herdId, choreId, ...(result.data ?? {}) } }` in the failure branch.
-- Positive regression: `walk_guardian_dogs` on a dead guard returns `PRECONDITION_FAILED` with `reason: 'no live guard to walk'`.
-- Negative regression: a successful chore still returns `OK` with its normal payload, and no extra fields are fabricated when the engine supplies none.
-
-## Enhancement pass summary
-
-| ID | Severity | Disposition |
-| --- | --- | --- |
-| F12-03 | Medium | Confirmed at `species-husbandry.ts:519-537`; fix assessed valid as written. |
-| F12-04 | Low | Confirmed at `tools/registry/species-husbandry.ts:48` vs `species-husbandry.ts:415-444`. |
-| NEW-01 | Low | New -- registry wrapper drops `result.data` on chore failure (`tools/registry/species-husbandry.ts:71-74`). |
-
-Counts: confirmed 2, corrected 0, invalidated 0, new 1. No finding was superseded. Runtime remains not re-probed.
+- The wool clip is one authority shared by `shearWool` and the `husbandry_task`
+  shear path (`applyWoolClip`), keyed by the herd year index and the
+  `WOOL-<year>-<herd>` lot id, so a replay cannot mint a second lot.
+- Economic viability is **not assessed**: it requires a fixed-seed 365-day run,
+  which this source-only audit did not perform.

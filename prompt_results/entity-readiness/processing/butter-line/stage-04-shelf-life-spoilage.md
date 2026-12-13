@@ -1,31 +1,31 @@
 # Stage 4 - Shelf life and spoilage
 
-Finished butter lots carry a 45-day shelf life; the Night pass spoils an expired batch, applies one 60% haircut and posts a cash-neutral write-down.
+**Prompt claim.** Verify `advanceProcessingNight` (called from `labor-system.ts`) ages stock and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 45-day life, so an old lot visibly loses value.
+
+**Stage verdict: Present.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Executed | `advanceProcessingNight` in the nightly pass | `src/farmbench/engine/labor-system.ts:76`, `:500` | source-verified |
-| Shelf life | 45 days stored on the batch | `value-added-processing.ts:75`, `:799-800` | source-verified |
-| Expiry | `now >= produced + shelfLifeDays`, once | `value-added-processing.ts:931-938` | source-verified |
-| Haircut | 0.6 of lot value | `value-added-processing.ts:294`, `:946-986` | source-verified |
-| Ledger | `losses` debit / `inventory` credit; cash-neutral | `value-added-processing.ts:954-973` | source-verified |
-| Effective | sale gate returns `EXPIRED_PRODUCT` | `value-added-processing.ts:443` | source-verified |
-| Observable | spoilage alert; status marks spoiled + disposal tool | `observe-alerts.ts:1987-2005`; `tools/registry/value-added-processing.ts:184-189` | source-verified |
-| Recoverable | `dispose_expired_finished_good` at a posted cost | `value-added-processing.ts:1003-1077` | source-verified |
+| Spoilage share 0.6 | `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` (`:295`) | source-verified | PASS |
+| Night caller | `src/farmbench/engine/labor-system.ts:546` inside `runNightDomainPasses` | source-verified | PASS |
+| 45-day life from the batch | `shelfLifeDays: profile.shelfLifeDays` (`:903-904`); butter = 45 (`:77`) | source-verified | PASS |
+| Expiry computed from persisted production date | `expiryOrdinal = producedYearIndex*365 + producedDay + shelfLifeDays` (`:1035-1041`) | source-verified | PASS |
+| 60% haircut once | filter `!batch.spoiled`, lot value x 0.4, batch stamped `spoiled: true` (`:1039-1041`, `:1089-1108`) | source-verified | PASS |
+| Cash-neutral write-down | `losses` debit / `inventory` credit, equal amounts (`:1058-1085`) | source-verified | PASS |
+| Sale blocked after expiry | `finishedGoodSaleGate` (`:533-548`) -> `EXPIRED_PRODUCT` | source-verified | PASS |
+| Disposal path | `disposeExpiredFinishedGood` (`:1141-1215`) once-keyed, requires `batch.spoiled` (`:1157`) | source-verified | PASS |
+| 7-day deadline notice | `PROCESSING_EXPIRY_WARNING_DAYS` (`:300`), notice id per batch (`:1114-1125`) | source-verified | PASS |
+| Expiry settlement notice | `NOTICE-VALUE-ADDED-EXPIRED-<batch>` (`:1128-1136`) | source-verified | PASS |
+| Replay-safe notices | `recordNightNotice` id-keyed (`:354-395`) | source-verified | PASS |
 
 ## Trace
 
-- Trigger: Night domain pass (`labor-system.ts:500`).
-- Mutation: `spoiled: true`, value ×0.4, write-down (`value-added-processing.ts:974-999`).
-- Observation: spoilage and 7-day pending-expiry alerts (`observe-alerts.ts:1961-2025`).
-- NAV: reduced lot value read by scoring after the Night pass (labor before scoring, `tick.ts:33-50`).
+Night -> `advanceProcessingNight` -> active batches (`:629-639`) -> expired set -> one write-down posting -> lot/value and batch flags -> warning and settlement notices (also mirrored to `state.scheduled` as non-payable deadlines). At 45 days a butter batch is unsaleable and worth 40% of book until disposed; the disposal tool writes off the remainder and charges `LOT_DISPOSAL_COST_CENTS`.
 
-## Economics
+Committed test evidence (read, not run): `tests/unit/engine/value-added-processing.test.ts:193`.
 
-With a 45-day life, a held lot can spoil up to eight times in a year; timely sales matter. Disposal adds a cost on top of the haircut.
+## Findings
 
-## Stage verdict
-
-Fully functional.
+None. The spoilage loop is complete and single-shot.

@@ -1,34 +1,25 @@
 # Stage 10 - Resale, auction and NAV
 
-**Stage question:** Does `resaleValueAtCondition` price the planter from real condition/hours against the 1,000,000 c reference; does `auctionRealisedGrossCents` apply the published depreciation/noise; does `scoreFarmRun` count it in NAV; does a lease return remove it; can a sale post twice?
+**Verdict: Partially functional** (source-verified; Medium used-basis gap).
 
-## Gate verdicts
+## Required trace
 
-| Gate | Verdict | Evidence class |
+| Element | Exact source symbol | Evidence |
 |---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+| Quote from condition and hours against the 1,000,000 c opening anchor | `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#realisticResaleValueCents`, `#machineSaleQuoteCents`; `starting_fleet.resale_value_cents` | source-verified |
+| Sale path | `src/farmbench/engine/equipment-acquisition.ts#sellMachine`; `src/farmbench/tools/registry/machinery.ts` (`sell_machine`) | source-verified |
+| Auction 3% + 15,000 c transport | `#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`, `#auctionSettlement` | source-verified |
+| 4%/yr depreciation, 0.4 floor, +/-10% noise | `#auctionRealisedGrossCents`, `#AUCTION_AGE_DEPRECIATION_PER_YEAR`, `#AUCTION_MIN_AGE_FACTOR`, `#AUCTION_MARKET_NOISE_PCT` | source-verified |
+| Relist 7,500 c, reserve gate | `#AUCTION_RELIST_COST_CENTS`, `#auctionMeetsReserve`, `#auctionHammerWithReserve`; `src/farmbench/tools/registry/machinery-auction.ts` | source-verified |
+| Lien-release gate | `src/farmbench/engine/lender.ts#lienSaleGuard`; `machinery-auction.ts` (`release_lien`) | source-verified |
+| Lease return removes the asset | `sellMachine` filters by ID; leased resale is zero | source-verified |
+| NAV/scoring once | `src/farmbench/engine/scoring.ts`; `#withRecomputedResale` | source-verified |
 
-## Evidence matrix
+## Finding
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Condition-based resale | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` (488-500) | source-verified | Confirmed |
-| Realistic basis (hours/age/haircut) | `#realisticResaleValueCents` (565-580) | source-verified | Confirmed |
-| Auction gross and noise | `#auctionRealisedGrossCents` (1822-1878) | source-verified | Confirmed |
-| Commission + transport | `#auctionSettlement` (1973-1992) | source-verified | Confirmed |
-| NAV bucket | `src/farmbench/engine/scoring.ts` lines 574-577 | source-verified | Confirmed |
-| Lease return removes machine | `src/farmbench/engine/machinery-system.ts#repossessExpiredLeases` (1569-1610) | source-verified | Confirmed |
+- **PL-F03 (Medium)** - USED-BASIS: in `src/farmbench/tools/registry/machinery.ts` the used branch sets `fullConditionBasisCents = equipment.purchase_price_cents` (the NEW price), then mints resale at condition 58 / 2,000 h through `realisticResaleValueCents`. The asset's NAV basis therefore comes from the new price, not the 945,000 c used price paid. At 2,000 h the hours factor (1/(1+0.5)) and 25% haircut keep the minted resale below the used cost, so this is not a NAV mint, but the basis is not the acquisition cost.
 
-## Trace
+## Notes
 
-`sell_machine` / `auction_machine` -> quote -> settlement -> ledger -> `sellMachine`. NAV -> `scoreFarmRun`.
-
-## Source-verified specifics and gaps
-
-- Disposal truth is live and consistent with NAV (source-verified). No finding at this stage beyond the shared wording drift on which helper applies commission.
+- The condition-65 opening unit prices from its 1,000,000 c anchor.
+- No auction was run at runtime.

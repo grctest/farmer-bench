@@ -1,86 +1,103 @@
-# Findings and fixes - soil-texture water physics farmer
+# Findings and fixes - soil texture water physics
 
-Severity-ranked. Counts: Critical 0, High 0, Medium 2, Low 3.
+Ranked Critical / High / Medium / Low. Every finding is source-verified at file:line.
+No runtime probe was authorized, so no finding is runtime-probed.
 
-Enhancement pass (re-verified against current `src/farmbench`): Enhanced counts: Critical 0, High 0, Medium 0, Low 6. Dispositions: confirmed 3, corrected 2, invalidated 0, new 1. No runtime probe was run.
+Counts: Critical 0, High 1, Medium 2, Low 4.
 
----
+## TEX-01 - Water above field capacity is silently discarded after partial drainage
 
-## Medium
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/soil.ts:518`-`566` (`gravityDrainage` at `:546`, clamp at
+  `:563`-`566`), leaching at `:605`-`610`.
+- Why: `excessWaterMm = water + infiltrated - fieldCapacity`, but only
+  `excess * (1 - retention) * hoursScale` is drained. With the production `hours: 6`
+  (`hoursScale` 0.25, retention 0) and the final clamp to field capacity, 75% of the excess
+  disappears per quarter-day tick: it is not runoff, not ponded water and not drainage. The
+  water balance fails to close, nitrate leaching/denitrification read an understated drainage
+  and WFPS, and the ponded estimate is understated. Texture sets the capacity, so the defect
+  is largest on fine textures.
+- Exact fix: after `gravityDrainage`, compute
+  `const unreported = Math.max(0, soil.waterMm + infiltrated - gravityDrainage - tileDrainage - soil.fieldCapacityMm)`
+  and add it to `drainage` (or route it to the ponded term) before building `waterFlux`.
+  Keep the saturation/WFPS inputs unchanged.
+- Regression, positive: 20 mm infiltrated at capacity reports ~20 mm drainage over the day,
+  a higher leaching flux, and a closing balance
+  `waterIn = drainage + ET + waterDelta + runoff + ponding`.
+- Regression, negative: a field below capacity drains zero and keeps its current ET/water
+  result; tile drainage is unchanged.
 
-### M-1 (Medium -> Low) Two water-stress authorities disagree
-- Evidence: settlement uses the ET-deficit Ky path (`etDeficitYieldFactor`, `WATER_STRESS_KY`), while the agent-facing `waterStress` (`src/farmbench/engine/soil.ts:667`) is used by automation, observation and a legacy agronomy term (`src/farmbench/engine/agronomy.ts:1942`). The relationship between the two is not published.
-- Impact: an agent optimizing the index it can see may be scored by a different function.
-- Fix: publish `etDeficitYieldFactor` next to `waterStress`, or retire the legacy index from the agent surface and label it advisory.
-- Re-verified: `waterStress` at `soil.ts:667-674`; callers `automation.ts:544`, `observability.ts:874` (sorghum only), `agronomy.ts:1942`; `etDeficitYieldFactor` at `yield.ts:308-324`, reached in settlement through `etWaterQualityFactor` (`agronomy.ts:166-180`, called at `:1939`). (source-verified)
-- Corrected: settlement does not pick one authority over the other - it composes them as `min(legacyWaterQuality, ET-deficit factor)` (`agronomy.ts:175-180`), so the visible legacy index can only lower the settled factor, never replace the ET path. The Ky diagnostic and `etDeficitFactor` are already published (`observability.ts:902-929`), and the only bare `waterStress` on the agent surface is the sorghum block, which already prefers `etDeficitFactor` when present (`observability.ts:869-900`). Remaining real gap: the composed `etDeficitYieldFactor` and the min rule are not documented for the agent.
-- Fix assessment: Needs improvement - publishing a standalone `etDeficitYieldFactor` is right, but "retire the legacy index" would remove a settlement input; label it `cap` instead.
+## TEX-02 - Profile drainage is texture-blind
 
-### M-2 (Medium -> Low) Texture-derived observation fields lack an evidence flag
-- Evidence: `observe-views.ts:2244-2260` publishes texture, field capacity, wilting point, hydraulic conductivity and infiltration with no `evidenceStatus`; `infiltrationCapacityMm` is `hydraulicConductivityMmPerHour * 2`, a fixed multiplier.
-- Impact: the agent cannot distinguish calibrated texture physics from provisional estimates.
-- Fix: attach an `evidenceStatus` to each texture-derived field and tag the `*2` infiltration relation.
-- Re-verified: the five fields are still at `observe-views.ts:2244-2260`, and `infiltrationCapacityMm` is still `hydraulicConductivityMmPerHour(...) * 2` (`soil.ts:294-299`). (source-verified)
-- Corrected: the field block does carry an `evidenceStatus` - `buildObservation` stamps `evidenceStatusFor('soil-silt-loam-field-capacity-mm')` on every field (`observe.ts:3277-3283`). What is missing is per-property provenance and a tag on the provisional `*2` relation, not any flag at all. Fix assessment: Needs improvement (a per-field flag already exists; add per-property tags instead of a duplicate).
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/soil.ts:542`-`546`, `:583`-`586`; `drainageRateMmPerHour`
+  (`:302`) has no caller other than the ponded readout.
+- Why: gravity drainage of water above field capacity is an unconditional share of excess;
+  clay (2 mm/h) drains as readily as sand (90 mm/h). Hydraulic conductivity is published and
+  agent-visible but does not govern profile drainage.
+- Exact fix: cap gravity drainage at
+  `drainageRateMmPerHour(soil.texture) * hoursScale / 24` (plus tile drainage), or document
+  that above-field-capacity drainage is intentionally texture-independent.
+- Regression, positive: fine textures hold water longer after a heavy rain.
+- Regression, negative: dry fields and existing RNG draws are unchanged.
 
----
+## TEX-03 - Infiltration-excess runoff is effectively unreachable
 
-## Low
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/soil.ts:294`-`299`, `:528`-`537`;
+  `src/farmbench/engine/agronomy-field-weather.ts:325`; `src/farmbench/engine/weather.ts:224`.
+- Why: at `hours: 6`, capacity per quarter-day is `2*K*6` - 180 mm for silt loam, 36 mm for
+  clay - while daily precipitation is capped at 150 mm (37.5 mm per quarter-day). For every
+  texture except clay near the extreme cap, infiltration always equals precipitation, so the
+  "excess runs off" leg of the persona is inert and texture never limits rain entry.
+- Exact fix: recalibrate the infiltration table so realistic burst intensities can exceed it,
+  or change the window math (e.g. use intensity over the event, not 6 h of capacity).
+- Regression, positive: a heavy burst produces texture-dependent runoff on fine textures.
+- Regression, negative: light rain still fully infiltrates on all textures.
 
-### L-1 Flat 50 mm infiltration fallback when `hours` is omitted
-- Evidence: `updateSoilWithFlux` (`src/farmbench/engine/soil.ts:535`) uses `infiltrationCapacityMmForEvent ?? 50`. Production passes `hours: 6` (`agronomy-field-weather.ts:325`), but a new caller that omits `hours` silently loses texture limitation.
-- Fix: make `hours` required, or default it to a documented physical value.
+## TEX-04 - Six textures collapse to three field-capacity/wilting-point pairs
 
-Re-verified: fallback at `soil.ts:529-536`; the sole production caller passes `hours: 6` (`agronomy-field-weather.ts:321-328`; only other caller is `updateSoil` at `soil.ts:662-663`). (source-verified)
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/soil.ts:159`-`175`.
+- Why: sand = sandy_loam (120/40), loam = silt_loam (200/80), clay_loam = clay (260/110), so
+  the named texture resolution is not reflected in water holding even though hydraulic
+  conductivity differs.
+- Exact fix: give each texture its own calibrated band, or state the pairing as intentional
+  in `lat.md/crops.md#Soil`.
+- Regression, positive: a silt loam holds more water than a loam if that is intended.
+- Regression, negative: existing textures keep their values if the table is documented instead.
 
-### L-2 Irrigation advisory is not texture-aware
-- Evidence: `IRRIGATION_STAGE_WEIGHTS` and `irrigationWindowAdvice` are stage-based and do not read field capacity or wilting point.
-- Impact: sand and clay get the same timing advice despite very different water holding.
-- Fix: add a texture-aware deficit term and publish mm-to-field-capacity.
+## TEX-05 - Texture-derived observation fields lack an evidence flag
 
-Re-verified: `IRRIGATION_STAGE_WEIGHTS` (`water-rights.ts:819-832`) and `irrigationWindowAdvice` (`:863-876`) read only crop id and stage. (source-verified)
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/observe-views.ts:3045`-`3049`; `observability.ts:2692`-`2693`.
+- Why: field capacity, wilting point and hydraulic conductivity are texture lookups published
+  as plain numbers; the agent cannot tell them from measured values.
+- Exact fix: attach `evidenceStatusFor(...)` (or the existing provisional label) beside those
+  values.
 
-### L-3 Runoff is not surfaced per field
-- Evidence: `updateSoilWithFlux` computes runoff but the field observation does not publish infiltrated vs runoff mm.
-- Impact: the agent cannot see how texture changed a rain event's fate.
-- Fix: publish both in `buildObservation`.
+## TEX-06 - No general stress-onset readout for most crops
 
-Re-verified: `waterFlux.runoffMm` is produced (`soil.ts:577-589`) but the field block publishes only nutrient runoff (`runoffPKgHa`/`runoffKKgHa`, `observe-views.ts:2204-2207`) and pond depth, not water runoff/infiltration. (source-verified)
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/registry/observability.ts:914` (sorghum only);
+  `src/farmbench/engine/agronomy.ts:179`-`213`.
+- Why: `waterStress`/`etDeficitFactor` are published only for sorghum; other crops expose raw
+  water values, so the agent must re-derive onset.
+- Exact fix: publish `availableWaterFraction` and `etDeficitFactor` per crop on
+  `get_field_status`, reusing the existing helpers.
 
-## New findings (enhancement pass)
+## TEX-07 - The persona's lens is a generic soil proxy
 
-### NEW-01 (Low) Organic-matter water-retention bonus is never applied
-- Evidence: `organicMatterWaterRetentionBonusMm` (`src/farmbench/engine/soil.ts:315-324`) is re-exported at `:486-488` but has no caller anywhere under `src/farmbench`; field capacity comes only from the static texture table (`fieldCapacityMmForTexture`, `soil.ts:265-267`), and `withOrganicMatter` changes OM without touching water holding.
-- Evidence class: source-verified.
-- Why: organic matter is the one texture-adjacent lever the agent can move, yet its documented water-retention effect is a dead end - the soil water limits stay frozen at the opening texture values for the whole season.
-- Fix: apply the bonus when OM changes (or when capacity is derived) and persist the resulting `fieldCapacityMm`, keeping `assertSoilState`'s `fieldCapacityMm > wiltingPointMm` invariant (`soil.ts:247-262`).
-- Positive regression scenario: raising OM by 1 point raises field capacity by the bonus and available water increases; a low-OM field is unchanged.
-- Negative regression scenario: `assertSoilState` still passes for every texture, and texture ordering (sand > loam > clay) is preserved.
-
-## Enhancement pass summary
-
-| ID | Disposition | Severity | Evidence |
-|---|---|---|---|
-| M-1 | Corrected (Medium -> Low; composition is `min`, not two authorities) | Low | source-verified (`agronomy.ts:166-180,1939-1942`; `observability.ts:902-929`) |
-| M-2 | Corrected (Medium -> Low; a field-level evidence flag exists) | Low | source-verified (`observe.ts:3277-3283`; `observe-views.ts:2244-2260`) |
-| L-1 | Confirmed | Low | source-verified (`soil.ts:529-536`; `agronomy-field-weather.ts:321-328`) |
-| L-2 | Confirmed | Low | source-verified (`water-rights.ts:819-876`) |
-| L-3 | Confirmed | Low | source-verified (`soil.ts:577-589`; `observe-views.ts:2204-2207`) |
-| NEW-01 | New - dead organic-matter water-retention helper | Low | source-verified (`soil.ts:265-267,315-324,486-488`) |
-
-Counts: confirmed 3, corrected 2, invalidated 0, new 1. Nothing required runtime probing; the texture-vs-texture profit comparison remains unproven without a run (runtime not re-probed).
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| M-1 | Low | BY-DESIGN | Settlement deliberately composes `Math.min(legacyWaterQuality, ET-deficit factor)` (`agronomy.ts:174-179`), and the Ky diagnostic is already published (`observability.ts:902-929`); the residual is only agent documentation of the min rule. |
-| M-2 | Low | BY-DESIGN | A field-level `evidenceStatus` is stamped on every field (`observe.ts:3277-3283`); the texture fields (`observe-views.ts:2244-2260`) lack per-property provenance, not an evidence flag. |
-| L-1 | Low | OPEN | `updateSoilWithFlux` still falls back to `infiltrationCapacityMmForEvent ?? 50` when `hours` is omitted (`soil.ts:529-536`); the production caller passes 6 h (`agronomy-field-weather.ts:321-328`). |
-| L-2 | Low | OPEN | `IRRIGATION_STAGE_WEIGHTS` (`water-rights.ts:819-832`) and `irrigationWindowAdvice` (`:863-876`) still read only crop and stage; no texture, field capacity or wilting point. |
-| L-3 | Low | OPEN | `waterFlux.runoffMm` is computed (`soil.ts:577-589`) but the field block publishes only nutrient runoff and pond depth (`observe-views.ts:2204-2207`), not water runoff or infiltration. |
-| NEW-01 | Low | OPEN | `organicMatterWaterRetentionBonusMm` (`soil.ts:315`) still has no caller beyond its re-export (`:488`); field capacity remains static texture-only (`soil.ts:265-267`). |
-
-Counts: 6 dispositioned - 0 fixed, 0 duplicate, 2 by-design, 0 deferred, 4 open, 0 needs-runtime.
-<!-- closure-pass:end -->
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/runner/lifecycle-drivers-environmental.ts:811`-`816`.
+- Why: `soil-texture-water-physics-farmer` is a `soilLens` over `soil.waterMm + N` with arms
+  `loam`/`compacted-clay`; it does not vary texture-driven physics or irrigation timing, so no
+  published artifact measures the persona's edge.
+- Exact fix: add a paired texture/irrigation counterfactual or document the proxy explicitly.

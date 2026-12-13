@@ -14,7 +14,7 @@ lot-disposal outlets never call it.
 | Unguarded outlet | `deliver_to_coop` (cash sale through `sellSpotLot`) | source-verified `src/farmbench/tools/registry/community.ts:505-800` (`sellSpotLot` at `:726-741`; no `lien` search hit in the file) |
 | Unguarded outlet | `donate` (lot transfer) | source-verified `community.ts:1380-1520` (inventory decremented at `:1475-1489`; no lien guard) |
 | Other community gates | hold/traceability/residue via `sharedOutletLotBlock`, graded lot gate | source-verified `community.ts:422-446`, `:1461-1471` |
-| Recovery | `pay_off_lien` then `release_lien` | source-verified `finance-credit.ts:891-984`, `:991-...` |
+| Recovery | `pay_off_lien` then `release_lien` | source-verified `finance-credit.ts:891-984`, `:991-1120` |
 
 ## Trace
 

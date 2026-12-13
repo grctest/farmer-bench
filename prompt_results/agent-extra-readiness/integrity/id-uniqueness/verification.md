@@ -1,55 +1,28 @@
-# Verification
+# Verification and method
 
-## What was verified
+## Scope
 
-- The hub's id sweep and its exact collection list:
-  `invariants.ts#assertUniqueIds` (`1253-1340`).
-- High-water allocators for the core pivots: herd
-  (`registry-livestock-sales.ts:2055`), machine (`machinery.ts:291`), apiary
-  colony (`apiary-gates.ts:43-70`, guarded by
-  `invariants-livestock.ts:407-417`), work order (`work-orders.ts:57-65`,
-  guarded by `invariants.ts:1302-1308`).
-- High-water use in extended systems: `value-added-processing.ts:780`,
-  `transplants.ts:297`, `housing.ts:180,1062`, `farm-security.ts:341`.
-- `array.length + 1` minting sites (grep `length \+ 1`).
-- Notice dedup: `uniqueNoticeId`/`uniqueId`/`stableNoticeId` and
-  `assertNoticeStableIdReemission`.
+- Project: `/workspace/farmer-bench` (FarmBench), current `realism_v1` tree.
+- Lens: id uniqueness across the documented collections plus machine/operator ids, including sell/re-buy pivots.
+- Fixed setup for any cited probe: `--seed 1`, 365-day season, public tool surface.
 
-## What was not verified
+## What was done
 
-- A fixed-seed 365-day sell/re-buy pivot: **not re-probed**.
-- Per-domain uniqueness coverage inside every `invariants-*.ts` validator; the
-  Medium finding is about the cross-cutting sweep, and is stated as such.
-- Economic profitability.
+- Read `README.md`, `lat.md/core-primitives.md`, `lat.md/invariants.md`, `lat.md/state-seams.md`.
+- Traced `core/ids.ts` (all allocators), `assertUniqueIds`, `assertUnique`, `nextSequenceNumber`/`nextSequenceAfter`/`uniquePrefixedId`, `uniqueNoticeId` and its call sites, `assertNoticeStableIdReemission`, the machine buy/sell/cancel paths, field acquisition/sale, herd purchase, worker firing and the apiary/work-order high-water checks.
+- Enumerated `array.length + 1` minting sites with grep and classified the reachable ones.
+- Re-verified every finding at its cited source location.
 
-## rg / grep queries used
+## Evidence classes
 
-- `length \+ 1|length\+1|\.length \+ 1`
-- `createId\(`
-- `highWater|high-water|high water|nextSequenceAfter`
-- `uniqueNoticeId|stableNoticeId|nextSequenceNumber|uniquePrefixedId|nextSequenceAfter`
-- `machineId: \`|machineId = \`|M-\\$\{|`M-`
+- **source-verified** - file/symbol pair plus live-caller chain. Used for every finding.
+- **fixed-seed dispatcher probe** - not used; the overnight re-run rules forbid the app, dispatcher probes and the full test suite.
 
-## Evidence summary
+## Not probed (environment restriction, not a source finding)
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Core 12 + bindings swept | `invariants.ts:1253-1340` | source-verified |
-| Herd/machine rebuy uses high-water | `registry-livestock-sales.ts:2055`, `machinery.ts:291` | source-verified |
-| Apiary high-water enforced | `apiary-gates.ts`, `invariants-livestock.ts:407-417` | source-verified |
-| Extended collections mint from length+1 | grep list | source-verified |
-| Extended collections not swept | `assertUniqueIds` | source-verified |
-| 365-day pivot runtime | not run | not re-probed |
+- No `--seed 1` sell/re-buy season, no dispatcher run, no test suite, no model provider. Runtime is marked **not re-probed**.
+- No EIO/mount errors occurred in this target folder; no path was skipped.
 
-## Fixed setup
+## Reading limits
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
-
-## Enhancement pass
-
-- **Re-verified against current source**: hub id sweep (`invariants.ts:1253-1340`), `assertUnique` (`:1404-1408`), ledger posting uniqueness (`:1129-1167`); notice id helpers (`ids.ts:134-143`, `:185-203`), `nextSequenceAfter` (`:226-242`); pond allocator (`animal-enterprises.ts:1176-1180`); high-water allocators (`value-added-processing.ts:780`, `apiary-gates.ts:48-73`); `length + 1` minting sites (grep).
-- **Corrected**: additional minting sites `compliance.ts:920`, `nutrient-timing.ts:578`, `operations-log.ts:225`; pond fix needs a persisted high-water.
-- **Could not re-verify**: no fixed-seed 365-day sell/re-buy pivot, no dispatcher probe, no `bun test`, no provider, no lat CLI. Runtime **not re-probed**.
-- **Queries used**: grep `\.length \+ 1|length\+1` over `src/farmbench/engine`; grep `nextPostingSequence`, `export function nextSequence`; reads of `invariants.ts:1115-1174,1248-1347,1400-1410`, `ids.ts:60-270`, `animal-enterprises.ts:1165-1189`, `value-added-processing.ts:770-789`, `apiary-gates.ts:30-79`, `operations-log.ts:210-239`, `ledger.ts:180-239`.
-- **Evidence classes**: all enhancement claims source-verified; no new committed-artifact or runtime-probed claims.
+- Focus docs were read in full; large registry files were read at the cited ranges.

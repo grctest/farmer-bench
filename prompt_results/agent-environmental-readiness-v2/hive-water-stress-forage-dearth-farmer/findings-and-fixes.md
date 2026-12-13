@@ -1,92 +1,122 @@
-# Findings and fixes
+# Findings and fixes - hive-water-stress forage-dearth farmer
 
-Ranked findings for the hive-water-stress forage-dearth lens. Counts: **0 Critical, 1 High, 2 Medium, 1 Low**.
-
----
-
-## ENV73-H1 - Stress health debits are applied after an unconditional `+1` recovery, so a stressed colony can gain health
-
-- **Severity:** High
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/bees.ts#updateColony` at lines 440-445; `src/farmbench/engine/bees.ts` at lines 1209-1258 (water and dearth post-pass)
-- **Why:** when mite load is at or below the damage gate, `updateColony` sets `healthPct = min(100, health + 1)`. Only afterwards does the apiary pass subtract water stress (`0.5`) and dearth stress (`FORAGE_DEARTH_HEALTH_PER_TICK * (1 - bloomMultiplier)`, at most `0.25`). In the common low-mite case one stressed tick nets `+0.5` health. A dry colony is therefore not reliably worse than a watered one, and the "jointly cut colony health" lens is not effective.
-- **Exact fix:** make stress authoritative over recovery. Either apply water/dearth debits before the recovery step and skip recovery when any stress debit is positive, or change `updateColony` to take a `stressHealthLoss` input and compute `healthPct = clamp(health + recovery - stress)`. Keep the mite branch unchanged. Publish the net health delta in the apiary observation.
-- **Positive regression:** over 30 ticks at low mite load with an empty reserve, the unwatered colony's health is strictly below the watered colony's health on the same seed.
-- **Negative regression:** a healthy, unstressed colony still recovers `+1` per tick up to 100.
-- Re-verified: `src/farmbench/engine/bees.ts:440-445` (unconditional `+1` below the mite gate) then `:1236-1252` (dearth debit up to 0.25, water debit 0.5) (source-verified).
+Ranked by severity. All findings are `source-verified`; no runtime probe was run. Summary:
+Critical 0, High 0, Medium 4, Low 3.
 
 ---
 
-## ENV73-M1 - Dearth health loss is zero whenever the bloom multiplier is 1, including a drought-only dearth
+## HWS-01 - Water health debit is cancelled by the generic health recovery
 
 - **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/bees.ts` at lines 1165-1196 and 1236-1246; `src/farmbench/engine/apiary-quality.ts#forageIndex` at lines 398-448
-- **Why:** `forageDearth` is true when in nectar season and either `droughtSeverity >= 0.6` or the field bloom multiplier is at the floor (`src/farmbench/engine/bees.ts:1192-1196`). But the health debit is `FORAGE_DEARTH_HEALTH_PER_TICK * (1 - bloomMultiplier)`. With no apiary field seam, `bloomMultiplier` stays `1`, so a drought-driven dearth accrues ticks, raises starvation alerts, and subtracts zero health. The drought still lowers the forage index, but the dearth-specific health channel is dead in that case.
-- **Exact fix:** base the dearth health loss on dearth severity (for example `max(droughtSeverity, 1 - bloomMultiplier)`) or add an explicit `dearthSeverity` to `forageIndex` and use it in the health term. Do not key the penalty solely to the bloom multiplier.
-- **Positive regression:** on a fixed seed with drought severity at or above `DROUGHT_DEARTH_SEVERITY` and no field seam, a colony past the grace window loses more health than an otherwise identical non-drought colony.
-- **Negative regression:** outside dearth, or before the grace window, the dearth health debit is exactly zero.
-- Re-verified: `forageDearth` at `src/farmbench/engine/bees.ts:1192-1196` (`DROUGHT_DEARTH_SEVERITY = 0.6` at `:80`), zero-bloom-seam `bloomMultiplier = 1` at `:1166-1191`, debit at `:1236-1246` (`FORAGE_DEARTH_HEALTH_PER_TICK = 0.25` in `apiary-gates.ts:28`) (source-verified).
+- **Evidence:** `src/farmbench/engine/bees.ts#updateColony` recovers `+1` health per tick
+  when `miteLevel <= MITE_HEALTH_DEBIT_THRESHOLD` (lines 450-455). The apiary tick then
+  subtracts `water.healthLoss` (0.5, `COLONY_WATER_STRESS_HEALTH_PER_TICK`) after
+  `updateColony` (lines 1342-1347). Net change on a dehydrated, low-mite colony is +0.5 per
+  tick; at 100 health it oscillates 100 -> 99.5.
+- **Why it matters:** the published water stress penalty has almost no net effect on
+  health, so dehydration is only visible through the nectar factor, and the colony keeps
+  "recovering" while out of water.
+- **Exact fix:** apply the water debit inside `updateColony` (or pass it as a
+  `healthDebit` field) so recovery and debit net in one place, and floor recovery at zero
+  while `waterStressed` (e.g. `healthDelta = miteDebit - waterDebit` with recovery only
+  when neither applies).
+- **Positive regression:** a dehydrated colony's health is strictly non-increasing over
+  consecutive dry ticks.
+- **Negative regression:** a watered colony still recovers to 100.
 
 ---
 
-## ENV73-M2 - The apiary water-chore availability gate always passes and no labour hours are charged
+## HWS-02 - Implicit 4 L reserve is not honoured by refill or status
 
 - **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/labor-system.ts#beeChoreWorkerAvailable` at lines 183-192; `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#beeChoreBlocked` at lines 65-89 and `#manageBeesWater` at lines 433-440; `src/farmbench/tools/livestock/registry-livestock-bees.ts#withApiaryChoreCount` at lines 63-101
-- **Why:** `beeChoreWorkerAvailable` returns true if any worker is available, then falls through to `return true` even when none is. `beeChoreBlocked` therefore never blocks. The water handler charges only the water-haul cost; the published `BEE_CHORE_HOURS.water = 0.5` is checked but never recorded or paid, and the per-phase chore counter does not post base labour.
-- **Exact fix:** return the actual availability result (owner capability or an available worker) instead of the unconditional true. On a successful water action, record the 0.5 chore hour through the existing owner/worker hour path, or post its wage cost, before the water ledger entry.
-- **Positive regression:** with no available owner or worker, `manage_bees action=water` is refused with `WORKER_UNAVAILABLE` and no cash or reserve changes.
-- **Negative regression:** with a fit owner, the action succeeds, records 0.5 hours, and charges the same water cost as today.
-- Re-verified: `beeChoreWorkerAvailable` still ends with `return true` (`src/farmbench/engine/labor-system.ts:183-192`); `beeChoreBlocked` therefore returns `undefined` (`registry-livestock-bees-actions.ts:65-89`); the water handler checks the gate at `:439-440` and posts only the haul cost; `withApiaryChoreCount` records a phase counter/overtime, not the 0.5 base chore hour (`registry-livestock-bees.ts:63-105`) (source-verified).
+- **Evidence:** `consumeColonyWater` uses `colony.waterL ?? COLONY_WATER_DEFAULT_L` (4)
+  (`src/farmbench/engine/bees.ts`, line 130); `manageBeesWater` computes
+  `(colony.colony.waterL ?? 0) + quantityL`
+  (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`, line 523); the
+  status readout prints `entry.colony.waterL ?? 0`
+  (`src/farmbench/tools/livestock/registry-livestock-bees.ts`, line 196).
+- **Why it matters:** hauling 1 L to a never-watered colony reduces its effective reserve
+  from 4 L to 1 L, and the agent sees 0 L while the engine consumes 4 L.
+- **Exact fix:** export a single `colonyWaterReserve(colony)` helper that applies
+  `COLONY_WATER_DEFAULT_L`, and use it in consume, refill and every readout; persist the
+  default on colony creation so the field is never absent.
+- **Positive regression:** refilling a virgin colony by 1 L yields 5 L.
+- **Negative regression:** colonies with a recorded reserve are unchanged.
 
 ---
 
-## ENV73-L1 - Water haul charges for requested litres even when the tank has less headroom
+## HWS-03 - Refill charges for the requested volume, not the delivered volume
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesWater` at lines 441-443, 470 and 516-532
-- **Why:** `costCents = colonyWaterHaulCostCents(quantityL)` uses the requested volume, while `newWater = min(maxWaterL, current + quantityL)` stores less when the tank is nearly full. A 300 L request with 250 L already stored charges for 300 L and stores only 50 L.
-- **Exact fix:** compute `storedL = min(maxWaterL, current + quantityL) - current` and price `storedL`, or refuse with the remaining capacity when the request exceeds headroom. Report `requestedL`, `storedL` and `costCents` separately.
-- **Positive regression:** a request above headroom charges only for the litres actually stored and reports the shortfall.
-- **Negative regression:** a request within headroom charges exactly `quantityL * WATER_HAUL_CENTS_PER_L` and stores the full amount.
-- Re-verified: `costCents = colonyWaterHaulCostCents(quantityL)` at `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:470`, `newWater = Math.min(maxWaterL, (colony.colony.waterL ?? 0) + quantityL)` at `:516`, costing capped at 300 L in `bees.ts:150-154` (source-verified).
+- **Severity:** Medium
+- **Evidence:** `costCents = colonyWaterHaulCostCents(quantityL)` (line 471) is charged
+  before `newWater = Math.min(maxWaterL, current + quantityL)` (line 523). `maxWaterL` is
+  `COLONY_WATER_DEFAULT_L * 75 = 300` (line 443).
+- **Why it matters:** a nearly full tank pays for litres it cannot hold; with distinct
+  `actionId`s this repeats all day.
+- **Exact fix:** compute `deliveredL = min(quantityL, maxWaterL - reserve)` before pricing,
+  reject `deliveredL <= 0` with `TANK_FULL`, and charge
+  `colonyWaterHaulCostCents(deliveredL)`.
+- **Positive regression:** at 295 L, a 100 L request delivers 5 L and charges 10 cents.
+- **Negative regression:** below the cap, delivered equals requested.
 
 ---
 
-## New findings (enhancement pass)
+## HWS-04 - Water demand is flat: ignores heat, drought and colony size
 
-## NEW-01 - The implicit 4 L reserve is applied on draw/observation but not on refill
+- **Severity:** Medium
+- **Evidence:** `COLONY_WATER_L_PER_TICK = 1` (`src/farmbench/engine/bees.ts`, line 83) and
+  `consumeColonyWater` reads no weather or population.
+- **Why it matters:** the lens is the *joint* action of water draw and drought dearth; a
+  40 C drought day draws the same as a cool day, so the heat half of the mechanism is
+  absent and the agent has no reason to haul more in a heat wave.
+- **Exact fix:** pass the day's `tMaxC` (and drought severity) into `consumeColonyWater`
+  and scale the draw with a bounded curve, e.g. `1 + clamp((tMaxC - 25) * 0.08, 0, 1.5)`,
+  optionally scaled by `population / 10000`; publish the resolved demand in the apiary
+  view.
+- **Positive regression:** a 40 C day draws strictly more than a 20 C day.
+- **Negative regression:** at 25 C the draw stays 1 L.
+
+---
+
+## HWS-05 - Dearth severity differs between the tick and the observation
 
 - **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/bees.ts#consumeColonyWater` (`:119-129`), `#colonyWaterObservation` (`:132-141`), `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesWater` (`:516`)
-- **Why:** A colony whose `waterL` has never been recorded is treated as holding `COLONY_WATER_DEFAULT_L` (4 L) by both the per-tick draw and the observation, but the refill handler starts from `waterL ?? 0`. The displayed reserve and the storage arithmetic therefore disagree: hauling 300 L into an unrecorded colony stores 300 L, silently discarding the 4 L that the agent was shown and that `consumeColonyWater` would have drained. It also means the first refill is charged for litres that are not actually added to the implied reserve.
-- **Exact fix:** use one accessor for the reserve in all three paths, e.g. `colonyWaterReserveL(colony) = colony.waterL ?? COLONY_WATER_DEFAULT_L`, and compute `newWater = min(maxWaterL, reserve + storedL)`; persist `waterL` on establishment so the implicit default is only a legacy-read fallback.
-- **Positive regression:** on a colony with unset `waterL`, observation, draw and a 10 L haul agree: 4 L shown, 4 L drawn from, 14 L after the haul.
-- **Negative regression:** on a colony with an explicit 100 L reserve, a 10 L haul still stores exactly 10 L and charges 20 cents.
+- **Evidence:** the tick derives `droughtSeverity` as 0.8 for an active drought event, 0.6
+  for a drought regime, or a dry-streak value (`src/farmbench/engine/bees.ts`, lines
+  1125-1135). The apiary view computes `forageIndex` with `droughtSeverityForState`
+  (`src/farmbench/engine/water-rights.ts`, lines 310-319), which returns the event's
+  severity magnitude, and 0 when no event is active even under a drought regime
+  (`observe-views.ts`, lines 3694-3695 and 3806).
+- **Why it matters:** the displayed forage index can disagree with the dearth decision,
+  so the agent can misjudge whether a dearth is in force.
+- **Exact fix:** extract the tick's severity derivation into one exported helper and call
+  it from both the tick and the observation.
+- **Positive regression:** the observation's severity equals the value the tick used.
+- **Negative regression:** neutral years are unchanged (0).
 
-## Enhancement pass summary
+---
 
-- `ENV73-H1` - Confirmed (High). Re-derived at `bees.ts:440-445`, `:1236-1252`.
-- `ENV73-M1` - Confirmed (Medium). Re-derived at `bees.ts:1166-1196`, `:1236-1246`.
-- `ENV73-M2` - Confirmed (Medium). Re-derived at `labor-system.ts:183-192`, `registry-livestock-bees-actions.ts:65-89`, `:439-440`.
-- `ENV73-L1` - Confirmed (Low). Re-derived at `registry-livestock-bees-actions.ts:470`, `:516`.
-- `NEW-01` - New (Low): implicit default reserve inconsistent between draw/observation and refill.
-- Proposed fixes: `ENV73-H1`, `ENV73-M1`, `ENV73-M2`, `ENV73-L1` and `NEW-01` fixes are valid as written; `ENV73-H1` should be coordinated with the shared `updateColony` caller set (all apiary paths use it), and no fix collides with another assigned report in this batch.
-- Runtime: not re-probed (no dispatcher probe authorized).
-- Counts: **4 confirmed, 0 corrected, 0 invalidated, 1 new**.
+## HWS-06 - No hot-dry versus watered counterfactual arm
 
-<!-- closure-pass:start -->
-## Closure pass
+- **Severity:** Low
+- **Evidence:** no runner lens fixes weather or water for the apiary; the only comparison
+  is replaying the same seed with different `manage_bees action=water` calls, with no
+  report pairing the arms.
+- **Why it matters:** the profit stage cannot be measured out of the box.
+- **Exact fix:** add a two-arm apiary lens on one seed (dehydrated vs watered, or fixed hot
+  vs mild) and publish the honey kilogram, health and NAV delta.
+- **Positive regression:** the watered arm reports more honey kilograms and NAV.
+- **Negative regression:** default runs are bit-identical.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| ENV73-H1 | High | OPEN | `src/farmbench/engine/bees.ts:440-445` still applies the unconditional `+1` recovery before the water/dearth debits at `:1236-1252`; no register fix. |
-| ENV73-M1 | Medium | OPEN | `src/farmbench/engine/bees.ts:1192-1196` still flags drought dearth while `:1236-1246` debits only `(1 - bloomMultiplier)`, which is 1 without a field seam (`:1166-1191`); no register fix. |
-| ENV73-M2 | Medium | OPEN | `src/farmbench/engine/labor-system.ts:183-192` still falls through to `return true`, contradicting `lat.md/livestock.md:41`, and no chore hours post at `registry-livestock-bees-actions.ts:433-440`; no register fix. |
-| ENV73-L1 | Low | OPEN | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:470` still prices requested litres while `:516` caps stored litres; no register fix. |
-| NEW-01 | Low | OPEN | Refill still starts from `waterL ?? 0` (`registry-livestock-bees-actions.ts:516`) while draw/observation use the 4 L default (`bees.ts:120`, `:136`); no register fix. |
-<!-- closure-pass:end -->
+---
+
+## HWS-07 - Reserve is not published as days remaining
+
+- **Severity:** Low
+- **Evidence:** the apiary view shows `waterL` only (`observe-views.ts`, line 3809); the
+  draw constant is not in any readout.
+- **Why it matters:** an agent must know the hidden 1 L/tick constant to reason about how long a reserve lasts.
+- **Exact fix:** add `waterDaysRemaining = waterL / (COLONY_WATER_L_PER_TICK * ticksPerDay)`
+  and the resolved per-day demand to the apiary view.
+- **Positive regression:** 4 L at 4 L/day reads 1 day.
+- **Negative regression:** existing fields are unchanged.

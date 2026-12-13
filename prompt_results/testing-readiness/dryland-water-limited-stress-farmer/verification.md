@@ -2,99 +2,60 @@
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days. **Runtime: not re-probed.** No run, test, provider or lat CLI was
-executed.
+Seed 1, single shipped ruleset, 365-day attempt, a short annual water right and a
+low-flow well under dry weather. No live run.
 
-## What was verified (source-verified)
+**Runtime: not re-probed.** No test suite, check chain, dispatcher probe, model
+provider or `lat check` was run.
 
-- Water-rights helpers exist at their cited locations
-  (`engine/water-rights.ts`): `acquireWaterRight:222`, `wellCapacityMm:283`,
-  `checkIrrigationFeasibility:640`, `irrigationVolumeLitres:774`,
-  `irrigationEnergyCostCents:800`, `irrigationStageWeight:839`,
-  `pivotUniformityFactor:883`, `winterisationStatus:959`, `burstPipeOutcome:991`,
-  `frostPlantingGate:1230`, `frostProtectionOutcome:1335`.
-- Registry tools exist: `get_water_status` (`tools/registry/water.ts:111`),
-  `buy_water_right` (`:246`), `test_well` (`:448`), `manage_water_ops`
-  (`tools/registry/water-operations.ts:87`).
-- `advanceWaterOpsNight` (`engine/water-operations.ts:417`) and
-  `setDrainageOutlet` (`:637`) exist; `sensorIrrigationAdvice`
-  (`engine/sensor-irrigation.ts:197`) and `setVariableIrrigation`
-  (`engine/variable-irrigation.ts:136`) exist.
-- `infrastructureBlocksField` (`engine/infrastructure-assets.ts:1216`) is read
-  by the scheduler (`engine/scheduler/index.ts:894,1157,1627,1707`).
-- `etDeficitYieldFactor` (`engine/yield.ts:308`) is the live yield path;
-  `yield.ts#waterStress` (`:180`) is advisory; `soil.ts#waterStress` (`:667`)
-  is a depletion read.
-- `preventedPlantingCentsForCrop` is exported from `engine/insurance-engine.ts`
-  and consumed by `tools/registry/insurance.ts:679`.
-- `availableToolsForState` gates tools (`runner/dispatcher.ts:514`).
-- `frostPlantingGate` has a live caller
-  (`tools/registry-work-order-planting.ts:137`); `frostProtectionOutcome` is
-  called at `engine/water-operations.ts:446`; winterisation is read by
-  `engine/agronomy-field-weather.ts:263` and observation views.
+## Verified in source
 
-## What was not verified
+| Claim | Evidence |
+| --- | --- |
+| Rights/wells written once, id reused | `engine/water-rights.ts:225-277` |
+| Annual usage reset per crop year | `engine/water-rights.ts:121-139` |
+| Well capacity single drought discount | `engine/water-rights.ts:286-301` |
+| Feasibility gate order and codes | `engine/water-rights.ts:643-779` |
+| Volume/energy/cost authorities | `engine/water-rights.ts:782-828` |
+| Stage weights 1.5/1.4/1.3, 0.7/0.5 | `engine/water-rights.ts` (`:831-861`) |
+| Settlement clamps and notices | `engine/water-rights.ts:1740-1901` |
+| VRI validation and per-zone settlement | `engine/variable-irrigation.ts:98-165` |
+| Tile drainage derates | `engine/tile-drainage.ts:161-220` |
+| Infrastructure field block | `engine/infrastructure-assets.ts:1249-1259` |
+| Power year-aware export keys | `engine/power-system.ts:413-417, 620-756` |
+| Frost gate/outcome/eligibility | `engine/water-rights.ts:1260-1378` |
+| Winterisation per crop year | `engine/water-rights.ts:951-1005` |
+| Burst absolute-day window | `engine/water-rights.ts:1021-1146` |
+| ET-deficit yield path | `engine/agronomy.ts:243-249`; `engine/yield.ts` |
+| Prevented-planting pricing | `engine/insurance-engine.ts:423-433` |
+| Water observation block | `engine/observe.ts:3336`; `engine/observe-alerts.ts` |
 
-- Actual water-right purchase, annual-limit draw-down, well flow, clogged-pivot
-  uniformity, energy cost, frost protection cap, burst-pipe charge, tile
-  install, power failure, prevented-planting payout, or yield reduction.
-- Whether a dryland year is economically survivable (requires a run).
+## Not verified
+
+- No live dry-year playthrough, so no assertion about whether a given seed's
+  water-limited season is winnable or about terminal NAV.
+- No measured magnitudes for the stage-weight water creation or the re-purchase
+  cap bypass; both are reasoned from code.
+- No frost night was simulated, so the one-night-late guard is a code-path
+  conclusion, not an observed outcome.
+- Tile/power/generator behaviour was read, not exercised.
 
 ## Queries used
 
-- `grep` over `src/farmbench` for the water-rights symbol list in the prompt.
-- `grep` for `buy_water_right|test_well|get_water_status|manage_water_ops|advanceWaterOpsNight|sensorIrrigationAdvice|setVariableIrrigation|install_tile|setDrainageOutlet|infrastructureBlocksField|preventedPlantingCentsForCrop|waterStress|etDeficitYieldFactor`.
-- `grep` for `frostPlantingGate` and `infrastructureBlocksField`.
-- `grep` for `export function waterStress` in `engine/soil.ts` and `engine/yield.ts`.
+- `grep` over `lat.md` for `water right|well|drought|irrigation|frost|winteris|burst|tile|prevented planting|et deficit|water stress`.
+- `grep` over `src/farmbench` for `acquireWaterRight|checkIrrigationFeasibility|irrigationEnergyCostCents|irrigationVolumeLitres|wellCapacityMm|irrigationStageWeight|frostPlantingGate|frostProtectionOutcome|winterisationStatus|burstPipeOutcome|pivotUniformityFactor|pumpedTodayLitres|armFrostProtection|advanceWaterOpsNight|sensorIrrigationAdvice|setVariableIrrigation|installTile|infrastructureBlocksField|preventedPlantingCentsForCrop|etDeficitYieldFactor|waterStress`.
+- Targeted reads: `engine/water-rights.ts`, `tools/registry/water.ts`,
+  `engine/water-operations.ts`, `engine/variable-irrigation.ts`,
+  `engine/tile-drainage.ts`, `engine/infrastructure-assets.ts`,
+  `engine/agronomy-field-weather.ts`, `engine/agronomy.ts` (frost/burst),
+  `engine/power-system.ts`, `engine/insurance-engine.ts`,
+  `tools/registry/field-work.ts` (`install_tile`).
 
 ## Evidence summary
 
-Every prompt-named water/drainage/power helper exists at its cited module, with
-live callers for the frost and infrastructure paths. The yield-stress claim is
-partly stale: only the ET-deficit path is live. Economic survivability is
-unverified.
-
-## Enhancement pass
-
-### Re-verified (source-verified)
-
-- WLF-01: `engine/yield.ts:180` (`export const waterStress = waterStressFactor`),
-  helper at `:94`, live ET path `etDeficitYieldFactor` at `:308` with consumers
-  `engine/agronomy.ts:230,236`; `validity/authority-map.ts:136-141` still marks
-  it `advisory-no-caller`; `lat.md/crops.md:35` still calls it advisory.
-- WLF-02: `engine/soil.ts:667` returns a 0..1 depletion index. Consumers:
-  `engine/automation.ts:544`, `tools/registry/observability.ts:872-883` and,
-  newly recorded, `engine/agronomy.ts:1942` (`legacyWaterQuality`).
-- WLF-03: still Needs-runtime; no run was authorized.
-
-### Not re-verified
-
-- No runtime, test runner, provider or lat CLI was executed (brief constraint).
-  Irrigation settlement, frost protection, prevented planting and dryland
-  profitability remain unmeasured.
-- The long helper-line citations in the stage documents were spot-checked for
-  `water-rights.ts` (acquireWaterRight:222, wellCapacityMm:283,
-  checkIrrigationFeasibility:640, irrigationVolumeLitres:774,
-  irrigationEnergyCostCents:800, irrigationStageWeight:839,
-  pivotUniformityFactor:883, winterisationStatus:959, burstPipeOutcome:991,
-  frostPlantingGate:1230, frostProtectionOutcome:1335),
-  `water-operations.ts:417,637`, `sensor-irrigation.ts:197`,
-  `variable-irrigation.ts:136`, `infrastructure-assets.ts:1216` and
-  `tools/registry/water.ts:111,246,448`; all matched.
-
-### Read/grep queries used
-
-- `grep export function waterStress|waterStressFactor|etDeficitYieldFactor` in `engine`.
-- `grep waterStressFactor` and `grep etDeficitYieldFactor` over `src/farmbench`.
-- `grep waterStress\(` over `src/farmbench`.
-- `grep export function (acquireWaterRight|...|frostProtectionOutcome)` in `engine/water-rights.ts`.
-- `grep export function (advanceWaterOpsNight|setDrainageOutlet)` in `engine/water-operations.ts`.
-- Reads: `engine/agronomy.ts:1920-1959`; `engine/soil.ts:650-694`;
-  `validity/authority-map.ts:125-154`; `lat.md/crops.md:1-70`;
-  `tools/registry/observability.ts:855-899`; `tools/registry/water.ts:100-119,240-254,440-454`.
-
-### Evidence-class summary
-
-source-verified 2 findings (WLF-01, WLF-02 corrected); needs-runtime 1 (WLF-03);
-runtime-probed 0; committed-artifact 0; historical 0. Runtime not re-probed.
+The water economy is state-derived and mostly well-guarded: caller depths,
+grades and prices are echoed rather than honoured, and the permit/well/soil gates
+share one capacity authority. The defects are leaks in that authority: a
+re-purchase that zeroes usage, a stage multiplier that delivers more water than
+pumped, and a frost guard computed from a different weather source than the
+frost kill it protects against.

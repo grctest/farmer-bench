@@ -1,43 +1,19 @@
 # Stage 2 - Work enabled and compatibility
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Is `construct` a real reachable action for the wagon, and is there a handler that binds the wagon, an operator with adequate skill and enabling feed inventory; does `checkMachineConfigure` treat a T1 specialist wagon correctly; and is there a second "construct" registration shadowing it?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Single `mix_tmr` registration in domain `inputs`, phase `M/A/E` | `src/farmbench/tools/registry/inputs.ts` (`mix_tmr`, order 51.1) | source-verified |
+| Handler binds a delivered, serviceable wagon | `mix_tmr` invoke (machine selection: `equipmentId === 'tmr_mixer'`, delivered, not grounded, not out of service, not laid up, service not overdue, lease not expired) | source-verified |
+| Explicit `machineId` must be the wagon | `mix_tmr` (`bound machine is not a tmr_mixer` -> `NO_CAPABLE_EQUIPMENT`) | source-verified |
+| Recovery tool named per cause | `mix_tmr` (`enablingTool`: `repair_machine`, `schedule_maintenance`, `buy_machine`, `get_machinery_status`) | source-verified |
+| Configure treats the wagon as a tractor-mount implement | `src/farmbench/engine/machinery.ts#checkMachineConfigure`; catalog mount/power rules | source-verified |
+| No shadow construct registration | `construct` is also a work-order operation (`src/farmbench/engine/scheduler/work-orders.ts`), but no second `mix_tmr` entry exists in the registry | source-verified |
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Partial | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Capability is `construct` | `equipment.json` (`capabilities: ["construct"]`) | source-verified | Confirmed |
-| TMR is treated as a yard-only construct machine | `src/farmbench/engine/scheduler/capacity.ts:301-315` (`isYardOnlyMachine`, comment names the TMR wagon) | source-verified | Confirmed |
-| Real mixing tool is `mix_tmr` (domain inputs) | `src/farmbench/tools/registry/inputs.ts:606` | source-verified | Confirmed |
-| No second construct registration for the wagon | only the generic construct work-order path exists | source-verified | Confirmed |
-| Mix requires a delivered, serviceable wagon | `inputs.ts:780-860` (`NO_CAPABLE_EQUIPMENT`) | source-verified | Confirmed |
-
-## Full trace
-
-1. **Public tool** - `mix_tmr`.
-2. **Schema** - component lot ids and kg, `machineId`, pad/feed flags.
-3. **Handler** - selects the wagon (or a named one) and validates serviceability (`inputs.ts:780-870`).
-4. **Engine mutation** - consumes feed lots, creates a `tmr-ration` lot, wears/fuels the wagon.
-5. **Scheduler/Night** - none for mixing; it is synchronous.
-6. **Observation** - `buildObservation` publishes TMR lots and pad flags.
-7. **Ledger/NAV** - fuel and wear postings.
-8. **Invariants** - lot quantities non-negative.
-
-## Source-verified specifics and gaps
-
-- `construct` is a generic work-order operation (structures, loaders); it is not the wagon's mixing action. The source comments explicitly classify the TMR wagon as yard-construction for capacity purposes.
-- **Gap (Low)**: the catalog capability does not describe the real work. An agent reading the catalog would expect a construct order, but the actual action is `mix_tmr`. This is prompt/catalog drift, not a dead advertised mixing capability.
+- `mix_tmr` is the live mixing action; the generic `construct` work order is a separate infrastructure path. An agent told the wagon "mixes" can reach `mix_tmr` with feed lots and a machine, and the refusals name the next tool.
+- The wagon's `construct` capability is what the catalog declares; the ration loop is driven by `mix_tmr`, not by a construct effect.

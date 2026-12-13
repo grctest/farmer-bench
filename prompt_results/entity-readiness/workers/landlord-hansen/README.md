@@ -1,34 +1,41 @@
-# landlord-hansen entity audit
+# Landlord Hansen audit (named lessor)
 
-Entity: `landlord-hansen` — the named lessor of 40 acres (`src/farmbench/catalog/data/community/landlords.json:5-8`), bound to the opening lease as `LeaseAgreement.landlordId` (`src/farmbench/engine/scenario.ts:571-577`; `src/farmbench/engine/lease-shared.ts:11`).
+Entity: `landlord-hansen` - "Hansen Family Farm Lessor", 40 acres, the named
+lessor stamped on `LeaseAgreement.landlordId` at opening.
 
-Evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
+## Overall verdict: Partially functional
 
-## Overall verdict
+- **Technical support: present, with one self-dealing exploit.** The catalog
+  record, named-landlord reputation key, lease renewal terms, rent
+  renegotiation, NAV standing and observation deadlines are real and wired. But
+  the tenant can both request and decide a rent renegotiation, so repeated
+  acceptances lower rent and raise landlord standing (LH-H1, High).
+- **Economic viability: not verifiable from source alone.** Rent is a cost, not
+  revenue; standing is priced into NAV at 400 c/point. No fixed-seed run was
+  executed.
 
-**Partially functional -> Partially functional** (unchanged by the enhancement pass).
+No runtime probe was performed. Claims are **source-verified** or
+**committed-artifact**; runtime behaviour is **not re-probed**.
 
-- **Technical support:** the named lessor is real, seeded in the reputation graph, resolved by `landlordReputationKey`, used by renewal, renegotiation, late-rent docking and NAV, and classified as a landlord counterparty. There is no single landlord-standing writer and no landlord-specific observation view.
-- **Economic result:** landlord standing moves rent terms, but from the opening score of 50 the documented "trusted tenant discount" (score ≥ 65) is effectively unreachable within a 365-day season while late rent can drop it fast.
+## Fixed evidence setup
 
-**Enhancement pass:** 3 confirmed / 1 corrected / 0 invalidated / 2 new. LH-04 was corrected (three direct standing writers, not five). NEW-01 (Medium) records that renewal standing is driven by `cashCents >= 0` rather than rent-payment conduct; NEW-02 (Low) records that CRP enrollment infers lessor consent from the lease and reports, but never applies, the standing delta.
+Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
+horizon 365 days.
 
-## Stage documents
+## Documents
 
-- [stage-1-identity-catalog.md](stage-1-identity-catalog.md)
-- [stage-2-discovery-interaction.md](stage-2-discovery-interaction.md)
-- [stage-3-standing-effect.md](stage-3-standing-effect.md)
-- [stage-4-spatial-setback.md](stage-4-spatial-setback.md)
-- [stage-5-reputation-consequences.md](stage-5-reputation-consequences.md)
-- [stage-6-observation-alerts.md](stage-6-observation-alerts.md)
-- [stage-7-failure-recovery.md](stage-7-failure-recovery.md)
-- [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md)
+| Document | Section-3 stages |
+|---|---|
+| [stage-01-identity-discovery-standing.md](./stage-01-identity-discovery-standing.md) | 1 identity, 2 discovery/interaction, 3 standing/effect |
+| [stage-02-spatial-reputation.md](./stage-02-spatial-reputation.md) | 4 spatial/setback, 5 reputation consequences |
+| [stage-03-observation-failure.md](./stage-03-observation-failure.md) | 6 observation/alerts, 7 failure/recovery |
+| [stage-04-profit-invariants.md](./stage-04-profit-invariants.md) | 8 profit, invariants and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
+| [verification.md](./verification.md) | evidence classes, setup, limits |
 
-## Index
+## Interaction loop
 
-- [findings-and-fixes.md](findings-and-fixes.md) — original 1 Medium, 3 Low; enhanced 2 Medium, 3 Low.
-- [verification.md](verification.md)
-
-## Documents consulted
-
-`lat.md/community-welfare.md`, `lat.md/land-water.md`, `lat.md/marketing-channels.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, plus the prompt and shared brief.
+`get_lease_status` -> `request_rent_renegotiation` / `negotiate_lease` ->
+`decide_rent_renegotiation` -> rent installments and parcel rent updated ->
+`get_reputation('landlord')` / `get_reputation('landlord-hansen')` -> standing
+persists into NAV and the next season's renewal.

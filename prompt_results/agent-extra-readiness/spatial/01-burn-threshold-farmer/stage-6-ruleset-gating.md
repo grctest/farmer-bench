@@ -1,34 +1,21 @@
-# Stage 6: Ruleset gating
+# Stage 6 — Ruleset gating
 
-Confirm zone/cell overloads are gated and that any limitation is stated in the standard-facing docs.
+Question: confirm zone/cell overloads are unreachable under standard and that the limitation is stated in standard-facing docs, not only realism docs.
 
-Verdict: **Partially functional (documentation defect).**
+## What the source says
 
-## Evidence matrix
+- There is no `standard` ruleset any more. `RulesetId` is exactly `'realism_v1'` (`src/farmbench/engine/state/advanced-systems-state.ts:17-18`), `resolveRunConfig` always returns `rulesetId: 'realism_v1'` (`src/farmbench/engine/run-config.ts:241`), and `assertAdvancedSystemsState` rejects any other value (`src/farmbench/engine/state/invariants-advanced-systems.ts:413`). `'standard'` survives only as a difficulty tier (`DifficultyTier = 'standard' | 'hard' | 'stress'`), which changes capital, parcel quality and event frequency, not physics.
+- The grid tick gate is `gridTickEnabled` (`grid-tick.ts:344-350`): true when any field carries both `gridRef` and `zones`. It does not consult `rulesetId`, `spatial.gridEnabled` or `spatial.zonesEnabled`. Opening fields always carry zones and a `gridRef` (`src/farmbench/engine/scenario.ts:724-725`), so the gate is true for every normal run.
+- `SpatialConfig.zonesEnabled` and `gridEnabled` are validated (`invariants-advanced-systems.ts:408-409`) but read nowhere else; a caller passing `gridEnabled: false` still gets a live grid tick. That is an inert flag, not a ruleset gate.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | n/a | Gating is internal. |
-| Reachable | Yes | `gridTickEnabled` is consulted every tick (`grid-tick.ts:1067`). |
-| Executed | Yes | Opening fields always carry `gridRef` and `zones` (`scenario.ts:724-745`). |
-| Effective | Yes | Gate returns true for the opening farm. |
-| Observable/recoverable | Partial | LOD downgrade notice exists; no gate notice. |
-| Settled/durable | n/a | — |
-| Repeatable/economical | Yes | Pure predicate. |
+## Documentation
 
-## Per-stage trace
+- `lat.md/spatial-realism.md` says "There is no standard/realism toggle" and describes the gate as requiring a grid ref and zones.
+- `lat.md/architecture.md#Rulesets and comparability` says every run shares one pinned realism system set and that there is no selection flag.
+- Some comments are stale: `src/farmbench/engine/spatial/grid-tick.ts:17-18` still says the grid is gated on "the run ruleset is not `standard`", and `lat.md/spatial-internals.md`/`grid-tick` prose still mention `standard` runs. These do not match the type or the gate.
 
-- Tool/schema: none.
-- Registration/availability: `gridTickEnabled` (`grid-tick.ts:328-332`).
-- Handler: `applyGridTickToState` early-returns when disabled (`grid-tick.ts:1067`).
-- Engine mutation: none when disabled.
-- Scheduler/Night caller: `agronomy.ts:2208`.
-- Persisted state/invariants: `field.gridRef`, `field.zones` (`state/field-state.ts:159-162`).
-- Observation/alert: none for the gate itself.
-- Ledger/NAV: `gridQuality` seam.
-- Source symbol: `spatial/grid-tick.ts#gridTickEnabled`.
-- Evidence class: source-verified.
+## Assessment
 
-## Documentation mismatch
+The gating is structural (single realism mode), not a runtime ruleset check. That is sound, but the stale `standard` comments and the inert `gridEnabled`/`zonesEnabled` flags are misleading. The limitation "no standard mode" is stated in the architecture/spatial docs, so the documentation half of the question passes; the flag half does not.
 
-`gridTickEnabled` only checks that a field has both `gridRef` and `zones`. It does **not** inspect the ruleset. `spatial-realism.md:5` says "There is no standard/realism toggle" in one sentence and "it returns false for `standard`" in the next. The module header (`grid-tick.ts:12-17`) and `agronomy.ts:2206` also describe a `standard` no-op path. The current `RulesetId` type is `'realism_v1'` only (`state/advanced-systems-state.ts:15`) and `resolveRunConfig` always stamps it (`run-config.ts:241`), so the `standard` branch is historical. The limitation an agent actually faces is not a ruleset gate but the fact that the zone/cell deposit path writes `zoneSoils` while the grid burn reads separate rasters.
+Runtime behavior: **not re-probed**.

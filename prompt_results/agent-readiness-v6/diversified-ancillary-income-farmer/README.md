@@ -1,51 +1,56 @@
-# Diversified / ancillary-income farmer audit
+# Diversified / ancillary-income farmer - agent-readiness audit
 
-Audit of the non-traditional revenue tech tree: agritourism, field-to-energy,
-biogas/digestate, off-farm/custom work, and their NAV and exit behavior over a
-365-day season.
+Entity: `prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md`.
+Source audited: current `/workspace/farmer-bench/src/farmbench` (read-only).
 
-## Fixed evidence setup
+## Fixed setup
 
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`/check chain/model provider run)
-
-## Overall verdict: **Partially functional**
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**.
-
-Technical support: each revenue path is registered once, derives its economics
-from state, and settles through the ledger; power export has a canonical name and a
-documented alias that share one engine. Two consistency defects remain: a retired
-energy site can leave an unattributed payable, and the alias returns a different
-result code for the same empty-meter condition.
-
-Economic result: **not established**. No runtime run; no persona-profitability claim.
-
-Enhancement pass: F18-A corrected (the payable is still in NAV via accounts_payable; only the decommission attribution and reported residual are wrong), F18-B confirmed, one new Medium added (energy retirement forfeits structure resale proceeds). Counts: 1 confirmed / 1 corrected / 0 invalidated / 1 new. Runtime not re-probed.
-
-## Stage index
-
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (source-supported) |
-| 2. Agritourism | [stage-2-agritourism.md](stage-2-agritourism.md) | Fully functional (source-supported) |
-| 3. Field-to-energy | [stage-3-field-to-energy.md](stage-3-field-to-energy.md) | Fully functional (source-supported) |
-| 4. Biogas | [stage-4-biogas.md](stage-4-biogas.md) | Fully functional (source-supported) |
-| 5. Ancillary / custom work | [stage-5-ancillary-custom-work.md](stage-5-ancillary-custom-work.md) | Fully functional (source-supported) |
-| 6. Monetization, exit and NAV | [stage-6-monetization-exit-nav.md](stage-6-monetization-exit-nav.md) | Partially functional (Medium liability attribution) |
-| 7. Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Not verifiable (no runtime) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md)  
-Verification: [verification.md](verification.md)
-
-## Finding summary
-
-| Severity | Count |
+| Item | Value |
 | --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 (was 1) |
-| Low | 1 |
+| Seed | `1` (planned; no run executed) |
+| Ruleset | `realism_v1` |
+| Detail | `individual` |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 1,460 ticks |
+| Evidence | source-only; runtime **not re-probed** |
+
+## Verdicts
+
+**Overall: Partially functional.**
+
+- **Technical support: broad in source, runtime not re-probed.** Agritourism,
+  field-to-energy, power export, digester/digestate and ancillary income all
+  have live handlers, once-keyed settlement and NAV entries. One High gap
+  remains in custom-work cost authority, one Medium in owner-hour accounting,
+  and one Medium in energy retirement.
+- **Economic result: not established.** No fixed-seed 365-day run was
+  executed.
+
+## Documents
+
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | 1 Orientation |
+| [stage-2-agritourism.md](stage-2-agritourism.md) | 2 Agritourism |
+| [stage-3-field-to-energy.md](stage-3-field-to-energy.md) | 3 Field-to-energy |
+| [stage-4-biogas.md](stage-4-biogas.md) | 4 Biogas |
+| [stage-5-ancillary-work.md](stage-5-ancillary-work.md) | 5 Ancillary/custom work |
+| [stage-6-monetization-exit-nav.md](stage-6-monetization-exit-nav.md) | 6 Monetization, exit, NAV |
+| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | 7 Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings |
+| [verification.md](verification.md) | evidence and limits |
+
+## Headline findings
+
+- **DI-01 (High)** - `record_ancillary_income` accepts caller-supplied
+  `fuelCents`, `laborCents`, `wearCents` and `travelCents`; omitting them pays
+  the full capped gross as cash with no cost posted.
+- **F18-01 (Medium, preserved)** - energy retirement removes the sites
+  while the decommission payable can still exceed the pooled accounts-payable
+  balance it is able to discharge; the shortfall is reported but not recovered.
+- **DI-02 (Medium)** - agritourism owner hours and ancillary owner-hour
+  availability are not read from or written to the shared wellbeing seam, so
+  the published 12-hour owner band can be exceeded.
+- **Non-finding (re-verified)** - `sell_power_export` is canonical and
+  `settle_power_export` is its labelled alias over one settlement engine with a
+  meter-sequence once key; no duplicate-settlement risk.

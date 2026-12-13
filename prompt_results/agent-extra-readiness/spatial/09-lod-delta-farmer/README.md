@@ -1,44 +1,38 @@
-# 09 — The LOD-delta farmer
+# 09 — LOD-delta farmer (agentic-readiness audit)
 
-Lens: LOD coarsening is bounded, warned, and keeps dirty-chunk delays replayable.
+Lens: **LOD coarsening is bounded, warned, and keeps dirty-chunk delays replayable** for a 365-day, fixed-seed (`--seed 1`) AI farmer using only the public tool surface.
 
-- **Overall verdict: Partially functional** -> **Partially functional** (unchanged after
-  re-verification). Bounded `1 → 5 → 10` coarsening, a non-null
-  downgrade warning that reaches the briefing, and deterministic dirty-chunk delta replay all
-  exist and have live callers. The LOD memory guard is nevertheless unsound near the cap: the
-  reuse test compares *exact allocated* bytes against `maxGridMB` while the decision uses a
-  *floor-based estimate*, so a field can be reallocated (and its raster/dirty progress reset)
-  on every tick.
-- **Technical result:** coarsening ladder and warning are implemented and observable; delta
-  encode/decode round-trips exactly. LOD allocation is not stable at the boundary.
-- **Economic result:** not directly a profit lever; a reallocation thrash silently resets a
-  season's grid truth, which can only degrade quality/NAV. No fixed-seed dispatcher probe was
-  run to price it.
+Audit mode: **source-only** (per `_rerun/RULES.md`). No app, dispatcher probe, full test suite or live model provider was run; runtime behavior is **not re-probed**. Every finding below cites a file/symbol pair and its live-caller chain.
 
-## Evidence setup
+## Verdict
 
-Seed 42 (shared audit contract; the prompt suggests `--seed 1`), current ruleset, opening
-scenario "standard diversified farm", horizon 365 days. **Runtime not re-probed** in this
-audit; all claims are source-verified or committed-artifact.
+**NOT READY for this lens.** The LOD guard and delta codec are implemented and wired into the live grid tick and CLI replay, but:
 
-### Enhancement pass
+- the `1 → 5 → 10` downgrade branch is **unreachable in shipped runs** (per-field 1 m estimate never crosses the 256 MB cap at the largest 240-acre parcel, and no run-config/CLI/tool knob exposes `maxGridMB`);
+- the `GRID_LOD_DOWNGRADE` warning is a **passive notice** that the 100-notice observation slice may silently drop;
+- `computeDirtyChunks` has **no live caller**, and the persisted "delta" is layered on top of a full base snapshot, so it saves no bytes and replay does not depend on it.
 
-Re-verified against current source: 6 confirmed, 2 corrected (`F09-03`, `F09-05`), 0
-invalidated, 0 new. No severity changed and no stage verdict changed. Runtime not re-probed
-(seed 42, current ruleset, standard diversified farm, 365 days). See
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Severity counts: **2 high, 3 medium, 3 low** (see `findings-and-fixes.md`).
 
 ## Documents
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Memory estimate | [stage-2-memory-estimate.md](stage-2-memory-estimate.md) | Partially functional |
-| 3 Bounded coarsening | [stage-3-bounded-coarsening.md](stage-3-bounded-coarsening.md) | Functional |
-| 4 Warning reach | [stage-4-warning-reach.md](stage-4-warning-reach.md) | Functional |
-| 5 Dirty chunks | [stage-5-dirty-chunks.md](stage-5-dirty-chunks.md) | Functional (helper advisory) |
-| 6 Delta determinism | [stage-6-delta-determinism.md](stage-6-delta-determinism.md) | Functional |
-| 7 Round-trip | [stage-7-round-trip.md](stage-7-round-trip.md) | Functional |
-| 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Partially functional |
+| Stage | Document |
+|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) |
+| 2. Memory estimate | [02-memory-estimate.md](02-memory-estimate.md) |
+| 3. Bounded coarsening | [03-bounded-coarsening.md](03-bounded-coarsening.md) |
+| 4. Warning reach | [04-warning-reach.md](04-warning-reach.md) |
+| 5. Dirty chunks | [05-dirty-chunks.md](05-dirty-chunks.md) |
+| 6. Delta determinism | [06-delta-determinism.md](06-delta-determinism.md) |
+| 7. Round-trip | [07-round-trip.md](07-round-trip.md) |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification notes | [verification.md](verification.md) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Evidence log: [verification.md](verification.md).
+## Design context used
+
+- `lat.md/spatial-internals.md#Level of detail`, `#Delta encoding`
+- `lat.md/spatial-realism.md#Grid truth`
+- `lat.md/simulation.md#Phase clock`
+- `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md#get_grid_status entry`
+- `README.md`

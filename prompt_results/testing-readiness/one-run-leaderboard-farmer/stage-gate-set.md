@@ -1,30 +1,31 @@
-# Stage: gate set evaluation
+# Stage: gate set
 
-Whether the validity gates are evaluated as one consistent set.
+Design intent: `lat.md/validity.md#Publication gates` describes V1 fairness and V10 small-sample conditions; `lat.md/scoring.md#Rankability and validity gates` names rankability inputs and exclusions. The prompt asks that gates are evaluated as a set.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Gate evaluation | evidence JSON | n/a | `evaluateValidityGates` | none (read-only) | none | none | `ValidityGateResult[]` | none | `src/farmbench/validity/gates.ts:439-553` | source-verified |
-| Release decision | evidence JSON | n/a | `validityReleaseReport` | none | none | none | `publishable` | none | `gates.ts:559-568` | source-verified |
-| Mandatory ids | n/a | n/a | `missingMandatoryGateIds` | none | none | none | V1-V9,V13 | none | `gates.ts:287-298,432-436` | source-verified |
-| Evidence completeness | evidence JSON | n/a | `validityEvidenceComplete` | none | none | none | bool | none | `src/farmbench/validity/evidence.ts:374-383` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | `validityReleaseReport` is exported through the public ops-validity barrel (`src/farmbench/public/ops-validity.ts`). |
+| Reachable | Yes | CLI `validity` command and API callers. |
+| Executed | Yes | `evaluateValidityGates` builds the result array (`src/farmbench/validity/gates.ts:438-547`). |
+| Effective | Partial | `publishable = results.every(pass)` only over emitted gates; V10-V12 are conditional (`:534-568`). |
+| Observable/recoverable | Yes | each result carries `id`, `pass`, `evidence`. |
+| Settled/durable | Yes | the publish gate combines gates, verifiers and evidence completeness (`src/farmbench/validity/publish-gate.ts:72-92`). |
+| Repeatable/economical | Yes | deterministic. |
 
-## Trace
+## Per-stage trace
 
-- `evaluateValidityGates` always evaluates V1-V9 and V13; V10, V11 and V12 are
-  appended only when their evidence is present (`gates.ts:534-551`).
-- A missing section becomes `missing()` = `pass:false` for the always-on gates
-  (`gates.ts:1000-1002`), so V1-V9/V13 fail closed.
-- `validityReleaseReport.publishable = results.every(pass)` (`gates.ts:563-567`).
-  It does **not** consult `missingMandatoryGateIds`, so an entirely absent V10
-  is not a failure of this function.
-- `validityEvidenceComplete` (used by the CLI path) does call
-  `missingMandatoryGateIds` (`evidence.ts:382`), but that list excludes V10/V11/V12
-  (`gates.ts:287-298`).
+- **Mandatory set:** `MANDATORY_GATE_IDS = V1-V9 + V13` (`gates.ts:287-298`).
+- **Strict set:** `STRICT_RELEASE_GATE_IDS = V1-V13` (`:300-315`), used by `isStrictReleaseProfile` (`:317-322`) and `validityEvidenceComplete`'s present-id scan (`src/farmbench/validity/evidence.ts:355-370`).
+- **Conditional gates:** V10 emitted only with `evidence.v10`; V11 with nightly; V12 with disclosure (`gates.ts:534-547`).
+- **Release decision:** `publishable` has no mandatory-set check (`:559-568`).
+- **CLI gate:** `evidenceFromInput` injects `v10` (default 0), so a one-run board fails V10 (`src/farmbench/validity/publish-gate.ts:153-160`); the strict profile additionally requires all 13 (`:72-76`).
+- **Completeness:** `validityEvidenceComplete` requires `publishable` plus no missing mandatory gate (`src/farmbench/validity/evidence.ts:374-383`).
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/validity/gates.ts#evaluateValidityGates`, `#validityReleaseReport`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional for the mandatory gates; the conditional gates are only
-enforced when supplied (see F48-1).
+Because V10 is not mandatory at the release-report layer, a caller that builds evidence without `rankedAttemptCount` can get `publishable: true` from one run. The CLI is safe; the API gap is F48-1. `lat.md/validity-evidence.md:71` already describes the mandatory-set semantics accurately, though its opening sentence at `:69` is broader.

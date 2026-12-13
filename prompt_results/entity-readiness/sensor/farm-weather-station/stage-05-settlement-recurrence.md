@@ -1,33 +1,44 @@
-# Stage 5 — Settlement and recurrence
+# Stage 5 - Settlement and recurrence
 
-The purchase posts one equipment expense and the station is counted once in NAV. Recurrence is
-weaker: the 10-year lifetime is not enforced on the `state.sensors` record used by advice/NAV, so an
-expired station keeps both benefits.
+Purchase posts one cash payment, the station persists through the tick and year
+boundary, and NAV counts it once while active with a visible enabling tool when
+absent.
 
 ## Evidence matrix
 
-| Item | Exact source symbol | Evidence |
+| Attribute | Value | Evidence |
 |---|---|---|
-| Purchase cash | `payCash` `info-economy.ts:375-380` | source-verified |
-| NAV residual | `sensorCapitalCents` `scoring.ts:234-240`; consumed `609`; haircut `693`/`811` | source-verified |
-| Residual price | `sensorResidualCents` `info-sensors.ts:254-266` (`weather_station` → `farm_weather_station`, 65,000¢) | source-verified |
-| Expiry record | `InstalledSensor.expiresYearIndex/Day` (`info-state.ts:30-32`); `activeSensors` `info-sensors.ts:156-169` | source-verified |
-| `state.sensors` has no expiry/active transition | `SensorState` `sensing-state.ts:17-43`; `toSensorState` `info-records.ts:39-50` (`active: true`); no `active: false` for sensors in `src` | source-verified |
-| Year-boundary persistence | `infoNotExpired` 365-day algebra (`info-state.ts`, doc `information-programs.md:59-61`) | source-verified |
+| Purchase posting | cash credit, equipment debit (capitalised, not expensed) | source-verified `src/farmbench/tools/registry/info-economy.ts:377-382` |
+| NAV inclusion | `sensorCapitalCents` sums active, unexpired catalog cost | source-verified `src/farmbench/engine/scoring.ts:385-405`, `:849` |
+| NAV haircut | 0.5 in the forced-liquidation basis, 1 in the holding basis | source-verified `scoring.ts` `FORCED_LIQUIDATION_HAIRCUTS` (`sensors: 0.5`), `RAW_HAIRCUTS` |
+| Expiry | catalog lifetime checked against the clock | source-verified `scoring.ts:391-404` |
+| Enabling tool when absent | catalog pricing exposes `enablingTool: 'buy_sensor'` | source-verified `src/farmbench/tools/registry/info-value.ts:170-180` |
+| Persistence | info record plus `state.sensors` mirror | source-verified `info-economy.ts:383-394` |
+| Year boundary | absolute dates, no year reset | source-verified `info-sensors.ts:144-153`, `scoring.ts:391-404` |
+| Residual readout | `get_sensors.residualBySensorId` = catalog cost, no expiry check | source-verified `info-economy.ts:425-437` |
+| Cap | `MAX_SENSORS = 40` counts expired entries too | source-verified `info-economy.ts:111`, `:344-349` |
 
 ## Trace
 
-- Public action: `buy_sensor`; later `get_sensors`.
-- Handler: purchase only; no sale/disposal path for sensors.
-- Engine mutation: cash −65,000¢, owner hours, two records appended.
-- Scheduler/Night: none for expiry (drift Night only updates drift).
-- Persisted/invariants: survives tick and year boundary as a normal state array.
-- Observation: `get_sensors` separates `expired` from `active` for `info.sensors`.
-- Ledger/NAV: once per active `state.sensors` record; `active` stays true.
-- Evidence: source-verified.
+`buy_sensor` posts cash to the equipment account and appends records; NAV prices
+each active sensor at catalog cost until its lifetime date passes; `get_sensors`
+and the information-economy readout disclose the catalog and `buy_sensor` as the
+enabling tool.
 
-## Verdict
+## Gates
 
-**Partially functional.** Single purchase and single NAV count pass. Durability across the device
-lifetime fails (WST-13, Medium); multi-unit purchase double-counts NAV and stacks moisture noise
-(WST-14, Medium).
+- Exposed: **pass**.
+- Reachable: **pass**.
+- Executed: **pass** - one posting per unit.
+- Effective: **pass** - NAV counts the station once and drops it at expiry.
+- Observable: **pass** with a Low drift (WST-04): the residual readout still reports
+  the full catalog cost for expired stations that NAV no longer carries.
+- Durable: **pass** - records persist; the lifetime check is date-based.
+
+## Shared-owner notes (not separate findings)
+
+- The irrigation band (`sensor-irrigation.ts:162-196`) reads the `SensorState`
+  mirror, which carries no expiry, so an expired station still narrows
+  irrigation advice. Root cause filed as SMP-01 in the soil-moisture probe audit
+  (same owner); recorded here as WST-03.
+- Expired entries permanently consume `MAX_SENSORS` (root filed as SMP-04).

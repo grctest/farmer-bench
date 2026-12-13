@@ -1,24 +1,45 @@
-# Stage 5 — Outcome
+# Stage 5 - Outcome
 
-Does a fixed-seed year show real cash and NAV with no double-pay and forged per-acre rates ignored?
+Does a fixed-seed year show real cash and NAV with no double-pay and forged per-acre rates
+ignored?
 
-**Result: works (with a term/proration caveat).**
+- Probe command (intended): `bun run farmbench smoke --seed 1` plus the enroll/terminate
+  loop from stage 4, diffing cash, NAV and the land-enterprise NAV line.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
+  the posting code.
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured (not re-probed).
+- `src/farmbench/engine/land-enterprises.ts:229-246` (payment), :360-400 (termination
+  clawback), :522-575 (duty clawback), `#landEnterpriseNavBucket` :736-745.
+- `src/farmbench/engine/scoring.ts:856, :979, :1029` - `landEnterpriseReceivable` NAV
+  line.
+- `src/farmbench/tools/registry/land-enterprises.ts:44-50` - acres is the only
+  caller-supplied amount.
 
-## Evidence matrix
+## Verdict: mint defect
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| NAV bucket for active enrollments | `landEnterpriseNavBucket` | src/farmbench/engine/land-enterprises.ts:692-699 | source-verified |
-| NAV bucket consumed by scoring | scoring | src/farmbench/engine/scoring.ts:616, 698, 748 | source-verified — audit line only, excluded from the NAV total (:700-722, :755-758) |
-| Payment posted once per enrollment id | memo `land-payment:${id}` | src/farmbench/engine/land-enterprises.ts:245 | source-verified |
-| No rate argument: only acres is read | enrollment tool | src/farmbench/tools/registry/land-enterprises.ts:44-50 | source-verified |
-| Term expires at the year boundary | `expiresYearIndex: clock.yearIndex` + sweep | src/farmbench/engine/land-enterprises.ts:219, 302-338 | source-verified |
+Works:
 
-## Trace notes
+- Cash moves through real balanced ledger entries on enrollment and clawback, and the
+  named accounts (`gov_payments`, `other_income`) carry the revenue side.
+- Per-acre rates are engine constants; the caller supplies only `acres`, bounded by the
+  field size, so a forged rate is not accepted.
+- The duty breach posts its clawback once and marks the duty breached, so a Night replay
+  cannot double-charge the same duty.
 
-The annual payment is real cash. `landEnterpriseNavBucket` is published as an audit line, but it is deliberately excluded from the NAV total and from `navAssetTotalCents` (`src/farmbench/engine/scoring.ts:700-722`, comment `:755-758`, haircut note `:816`), so the enrollment moves NAV only through the cash it pays. There is no caller-supplied per-acre rate to forge (only acres), and a duplicate active enrollment on the same field is refused, so there is no double-pay. The caveat: the full annual payment is booked at enrollment while the term expires at the next year boundary, so a late-season enrollment is paid in full for very little committed time (F67-1). `paymentDueDay` is stored but never used to time the payment (F67-3).
+Broken:
+
+- **Repeat payment (F67-01).** Enroll/terminate cycles keep 80% of the prorated annual
+  payment each time, so a year can mint many times the published band.
+- **NAV double count (F67-02).** `landEnterpriseNavBucket` counts each active
+  enrollment's `annualPaymentCents` as a NAV asset (`scoring.ts:856`), but that payment
+  was already received in cash at enrollment and there is no future receivable (the
+  enrollment expires in the same year). The same cents are counted twice, and the phantom
+  asset stays on the books even after the cash is spent.
+
+Fix: one payment per field-year, and either drop the NAV line or recognize an actual
+receivable (e.g. unpaid contract balance) instead of the settled annual payment.
+
+Findings: F67-01, F67-02.

@@ -1,23 +1,23 @@
 # Gate 9 — Settled and durable
 
-**Verdict: pass.**
+Repair cash, yield/quality loss, indemnity and NAV post once and survive snapshots, replay and year rollover. Evidence class: **source-verified**; replay not re-probed.
 
-Repair cash, yield/quality loss, indemnity and NAV post once and survive snapshots, replay and rollover.
+| Settlement | Once mechanism | Evidence |
+|---|---|---|
+| Burst pipe | Night billing authority + `burstCostPosted` marker cleared by the repair tool | `agronomy-charges.ts#settleAgronomyCharges`, `water-rights.ts#clearBurstFromField` |
+| Tile repair | one work order per blowout; stamp cleared on completion | `tile-drainage.ts#applyTileBlowout` |
+| Frost protection | `frostGuardActiveOn` (stronger guard wins) | `water-operations.ts#advanceWaterOpsNight` |
+| Event loss / fire | event-id once keys (e.g. `fire-loss:<eventId>`) | `events.ts:930-970` |
+| Campaign steps | event id includes year and campaign and step day | `events.ts:883-885` (dedupe) |
+| Insurance | `pp_claim:`, `pp_paid:`, `pp_acres:` per policy/event/year | `insurance-engine.ts:574-640` |
+| Harvest / yield loss | settled in the harvested lot's grade and value, once per order id | `crop-completion-harvest.ts` |
+| NAV | pure projection of the same state | `scoring.ts#computeNav` |
+| Snapshots | content-hashed, `(run_id,tick,state_hash)` deduped, re-verified on read | `snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow` |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | repair, insurance, harvest, sell tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`; `src/farmbench/engine/facade.ts#stateHash`; `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` |
-| Scheduler/Night caller | Night repair stamp, insurance settlement |
-| Persisted state | ledger postings, field stamps, insurance markers |
-| Observation/alert | repair/settlement notices |
-| Recovery action | n/a |
-| Buyer/disposal gate | lien guard on sale |
-| Ledger/NAV settlement | balanced postings, once-keys |
-| Exact source symbol | `src/farmbench/engine/ledger.ts#assertLedgerBalanced`; `src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey` |
-| Evidence class | source-verified |
+## Year rollover
 
-Notes: burst repair costs sum from the outcome authority (`totalBurstRepairCostCents`)
-rather than a duplicated constant, and the posted-cost marker blocks a second charge.
+`assertStateInvariants` re-validates persisted fields on restore; `settleFieldWeatherAndSoil`, `advancePestPressure` and `computeNav` are pure reads of the same persisted legacy. Campaign events dedupe by a year-bearing id, which is why F10-01's repetition happens: the same campaign step is a *new* event in the next year.
+
+## Verdict
+
+Gate 9 passes for settlement durability. F10-01 is a schedule-semantics issue, not a double posting of one step.

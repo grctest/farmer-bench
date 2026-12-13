@@ -1,15 +1,17 @@
 # Gate 9 — Settled and durable
 
-Run identity: seed 1, standard, 730-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
-| Posting | Authority | Evidence |
-|---|---|---|
-| Hive / seed / labour | Operations and cut labour | `crop-completion.ts:1520` |
-| Cooler energy | Night energy postings | `greenhouse-climate.ts`, `infrastructure-assets.ts` |
-| Bunch lot | `harvestToInventory` | `crop-completion.ts:1537` |
-| Sale / cash | `settleFloristDemand` → `postLedgerEntry` | `flower-enterprise.ts:259` |
-| NAV | `computeNav` | `scoring.ts#computeNav` |
-| Invariants | `assertStateInvariants` | `state/invariants.ts` |
+## Trace tuple
 
-De-dup by `year:crop:day` (`flower-enterprise.ts:285`) and cycle/window re-check
-(`crop-completion.ts:1390`). **Verdict: pass (source-verified; replay not re-probed).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | Cut completion, settlement, disposal, cooler Night |
+| Handler | `applyFlowerHarvestCompletion`, `postFlowerCutLabour`, `settleFloristDemand`, `disposeFlowerLot`, `postFlowerCoolerOperatingCost` |
+| Duplicate guard | Cut labour once per `(cropId, yearIndex, cut, scope)` key; settlement once per `${year}:${crop}:${day}`; cooler cost per Night |
+| Ledger | Balanced postings: labour (`labor`/`cash`), sale (`cash`/`crop_sales`), disposal (`losses`/`cash`), cooler operating cost |
+| Inventory removal | Sold bunches removed; leftover of touched lots culled, not duplicated |
+| Replay | Persisted keys make a repeated cut/settlement a no-op |
+| NAV | `computeNav` reads cash and inventory; settlement is immediate cash, no phantom receivable |
+| Exact source symbol | `flowerCutPostingKey`, `postLedgerEntry`, `settleFloristDemand` |
+| Evidence class | source-verified |

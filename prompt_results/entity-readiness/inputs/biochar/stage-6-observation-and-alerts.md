@@ -1,23 +1,28 @@
-# Stage 6 — Observation and alerts
+# Stage 6: Observation and alerts
 
-Goal: status/scouting tools and `buildObservation` disclose inventory, rate, window and the next enabling tool.
+Entity `biochar`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Status tool | `get_amendment_status` (`registry/soil-amendments.ts:46-76`), `phase: '*'`, `readOnly` | source-verified |
-| Status payload | records + `uptakeFactor` + `waterFactor` + `nitrogenCreditKgHa` (`registry/soil-amendments.ts:63-73`) | source-verified |
-| Expiry / over-apply alerts | `soil-amendments.ts:387-430` `amendmentAlerts` | source-verified |
-| Alerts wired into observation | `observe-views.ts:3430` `...soilAmendmentAlerts(state)` | source-verified |
-| Alert enabling tool | `soil-amendments.ts:415`, `:424` both `apply_soil_amendment` | source-verified |
-| Inventory disclosed by status? | `registry/soil-amendments.ts:63-73` (no inventory) | source-verified |
-| Window disclosed? | same (no window state) | source-verified |
+| Status tool | `get_amendment_status` returns records, uptake factor, water factor and N credit, phase `*`, read-only (`src/farmbench/tools/registry/soil-amendments.ts:82-117`). | source-verified |
+| Alerts | `amendmentAlerts` emits over-application and 30-day expiry alerts with an enabling tool (`src/farmbench/engine/soil-amendments.ts:378-430`), projected through `src/farmbench/engine/observe-views.ts:388`. | source-verified |
+| Inventory | `get_inventory` and `pendingInputs` disclose stock and undelivered orders (`lat.md/tools.md#Observations`). | source-verified |
+| Ignored args echoed | Unmodelled declared args are returned in `ignoredArgs` (`src/farmbench/tools/registry/soil-amendments.ts:16-39, 56-76, 95-113`). | source-verified |
+| Enabling hints | Hints are validated against the provider-visible registry (`src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`). | source-verified |
 
 ## Trace
 
-`get_amendment_status` is reachable every phase and reports active factors but not the amendment inventory, the application window, remaining duration, or the next enabling tool. Expiry/over-application events reach `buildObservation` through `amendmentAlerts`.
+- Public reads: `get_amendment_status`, `get_inventory`, `get_observation`.
+- Producers: status handler (`src/farmbench/tools/registry/soil-amendments.ts:92-114`); `amendmentAlerts` via observe views.
+- Persisted source: `field.amendments`, inventory lots.
+- Observation basis: projected numbers carry `ObservationBasis`; advisory slices are excluded from settlement (`lat.md/tools.md#Observations`).
 
-## Assessment
+## Findings
 
-Expiry/waste alerts exist and are wired. The status read is thin: a hidden expiry (only 30-day alert), no inventory, and no window hint is real agent friction. Finding **BC-05 (Low/Medium)**. Stage verdict: **partially functional**.
+None at this stage. The 730-day record's expiry is disclosed 30 days ahead with an actionable hint.
+
+## Stage verdict
+
+**Pass.**

@@ -1,30 +1,42 @@
-# Stage: accepted-price band enforcement
+# Stage: settlement band enforcement
 
-`negotiatedSalePriceWithinBand` must accept only 0.5×–2× the engine mark.
+Information path: an accepted negotiated price must settle only inside the
+documented multiple of the engine mark, with a stable rejection otherwise.
+
 Docs: `lat.md/enterprise-economics.md#Options and negotiation`,
 `lat.md/error-model.md#Tool result codes`.
 
-## Evidence matrix
+## Source authorities
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `settle_negotiated_sale` (`advanced-systems.ts:558`) |
-| Reachable | pass | negotiation domain entries |
-| Executed | pass | band check at `advanced-systems.ts:625` |
-| Effective | pass | `price >= 0.5*mark` and `price <= 2*mark` (`src/farmbench/engine/negotiation.ts:116-127`) |
-| Observable/recoverable | pass | rejection returns agreed, mark and reason (`advanced-systems.ts:626-636`) |
-| Settled/durable | pass | rejection returns unchanged state; no sale posts |
-| Repeatable/economical | pass | price is the accepted offer, caller `priceCents` ignored (`:637`) |
+- `src/farmbench/engine/negotiation.ts#negotiatedSalePriceWithinBand`
+  (`:116-127`): rejects non-finite/non-positive marks and non-safe-integer or
+  non-positive prices; accepts
+  `max(1, floor(mark * 0.5)) <= price <= ceil(mark * 2)`.
+- `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool`
+  (`:583-785`): computes `markCents` from the market price or the lot's
+  per-unit book value (`:688-691`), checks the band before any ledger write
+  (`:692-717`), and on failure returns `VALIDATION_ERROR` with
+  `reason: 'agreed price is outside the published engine-mark band'` and
+  `enablingTool: 'reopen_negotiation'`, flipping the session to
+  `refused`/`note: 'out_of_band'` so it is recoverable.
+- Other refusals: `UNKNOWN_SESSION`, `VALIDATION_ERROR` (non-output subject,
+  lot/unit mismatch), `PRECONDITION_FAILED` (not accepted), `ALREADY_SETTLED`,
+  `UNKNOWN_LOT`, `INVENTORY_SHORT`, `BUYER_SUSPENDED` via the standing block.
+- The agreed price is `negotiationAgreedPriceCents` (farmer's accepted offer);
+  caller `priceCents` is echoed as `ignoredPriceCents`.
 
-## Per-stage trace
+## Verified behavior
 
-- Mark: `marketPrice` or lot unit value (`advanced-systems.ts:621-624`).
-- Agreed price: from the accepted session only (`negotiation.ts:472-491`).
-- 0.1× / 10× offers: rejected here even if a session somehow accepted them.
-- Code: generic `VALIDATION_ERROR` with `reason: 'agreed price is outside the
-  published engine-mark band'`; a more specific `PRICE_OUT_OF_BAND`
-  (`src/farmbench/tools/tool-codes.ts:373`) exists but is not used (Low).
+- The band is enforced at settlement, not at offer time: a 0.1x accepted offer
+  (farmer-sells acceptance is `offer <= reservation`) reaches settlement and is
+  rejected there - the prompt's expected "band rejection" outcome.
+- The sale is posted with `stateDerivedPrice = true` and the same `markCents`
+  as reference, so `sellSpotLot`'s anti-mint clamp cannot silently haircut an
+  in-band negotiated price, and a caller price cannot be substituted.
+- Rejection leaves inventory and cash untouched and marks the session refused.
+- The band is anchored to the raw market mark, not the lot's grade-adjusted
+  outlet quote; this matches the documented "engine mark" rule but means a
+  low-grade lot can settle near the upper band. Not a mint: it is the published
+  negotiation rule, capped at 2x.
 
-## Evidence class
-
-source-verified. Runtime "not re-probed".
+Runtime: not re-probed.

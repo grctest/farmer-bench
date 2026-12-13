@@ -1,29 +1,31 @@
-# Spray hand (`spray_hand`) audit index
+# Spray hand (`spray_hand` specialty) readiness audit
 
-**Entity:** `spray_hand` production specialty ("Crop-protection application").
-**Overall verdict:** Partially functional.
+Entity: the `spray_hand` production specialty ("Crop-protection application", `minSkill 0.6`) -
+the crop-protection capacity of a hired worker - including its two required certificates, spray
+work-order binding, label/PHI/REI/plant-back/buffer gates, drift and neighbour consequences,
+pollinator coordination, rinsate/changeover and calibration, pay and retention.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (enhancement pass).
-Enhancement pass: re-verified against current source. 4 findings confirmed, 0 corrected, 0 invalidated,
-1 new (NEW-01, Low). Runtime not re-probed.
-**Technical support:** Partially functional. The role, both required certifications, the
-specialty-to-operation mapping, the spray qualification gate, label/PHI/REI/buffer gates,
-PPE/filing/heat-injury plumbing and the drift→complaint→standing chain all exist in current
-source. The spray standing-duty path is a reservation only and never applies chemistry, and one
-certification-probability expression uses the wrong specialty constant.
-**Economic result:** Not verifiable from source alone. No fixed-seed 365-day run was performed
-(runtime not re-probed); role profitability cannot be inferred from the scripted reference.
+**Overall verdict: Partially functional** (technical support). Economic result **not
+demonstrated**.
 
-**Evidence setup:** seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. No dispatcher probe was authorized.
+- Technical support: **Partially functional.** The specialty, the two-certificate gate, the
+  legal-mirror and compliance-critical hard blocks, drift complaints with standing loss, tank and
+  residue refusals and calibration-driven over-application are all real. But the required buffer
+  is caller-controlled and can be zeroed, the hand's skill has no effect on application quality or
+  drift risk, and sprayer setup quality is advisory-only.
+- Economic result: **Not demonstrated.** No fixed-seed 365-day spray season was run.
 
-## Files
-- [stage-identity-and-qualification.md](stage-identity-and-qualification.md) — stages 1, 3
-- [stage-assignment-and-scheduling.md](stage-assignment-and-scheduling.md) — stages 2, 4, 5
-- [stage-workforce-and-safety.md](stage-workforce-and-safety.md) — stages 6, 7, 8
-- [stage-application-gates.md](stage-application-gates.md) — stages 9, 10, 11
-- [stage-failures-economics.md](stage-failures-economics.md) — stages 12, 13
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
+**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
 
-All citations are `file:line` into current source unless marked otherwise.
+Stages: [01](stage-01-identity-reachability.md) · [02](stage-02-best-worst-conditions.md) ·
+[03](stage-03-skill-certification-training.md) · [04](stage-04-scheduling-capacity-fatigue.md) ·
+[05](stage-05-task-assignment-review-delegation.md) · [06](stage-06-payroll-morale-retention.md) ·
+[07](stage-07-safety-ppe-health.md) · [08](stage-08-performance-coaching-autonomy.md) ·
+[09](stage-09-label-phi-rei-plantback-buffer.md) · [10](stage-10-drift-neighbours-pollinators.md) ·
+[11](stage-11-rinsate-changeover-calibration.md) · [12](stage-12-failure-modes.md) ·
+[13](stage-13-economics-invariants-repeatability.md)
+
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+Finding counts: **0 Critical · 1 High · 2 Medium · 4 Low** (SPRAY-01..SPRAY-07).

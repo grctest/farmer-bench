@@ -1,22 +1,26 @@
-# Stage 2 - Construction: cash, lead and placement
+# Stage 2 — Construction: cash, lead and placement
 
-**Verdict: Fully functional** for cash/duplicate/state creation. NAV accounting after
-construction is wrong (Stage 11, F-C1).
+**Result: Functional at the tool boundary** (cash, duplicate, owner hours, one posting); the NAV consequence is defective (FC-C1, stage 11).
 
 ## Evidence matrix
 
-| Item | Evidence |
-| --- | --- |
-| Cash debit, once | `postLedgerEntry` debits `structures` 400,000c and credits `cash` - `infrastructure-assets.ts:570-594` (source-verified) |
-| Insufficient cash | Pre-checked in handler returning `INSUFFICIENT_CASH` - `structures.ts:339-342` (source-verified) |
-| Duplicate build | Handler returns `DUPLICATE_STRUCTURE` (`structures.ts:332-338`); engine also throws `RangeError` (`infrastructure-assets.ts:562-569`) (source-verified) |
-| Created state | `StructureState` condition 100, resale 500,000c, full resale basis, bunch capacity and setpoints - `infrastructure-assets.ts:601-619` (source-verified) |
-| Asset record | `addInfrastructureAsset` with kind `flower_cooler`, condition 100, repair cost 60,000c - `infrastructure-assets.ts:595-600` (source-verified) |
-| Lead time | No calendar lead; 24 owner hours charged to `wellbeing.workedHoursToday` - `structures.ts:347-362` (source-verified) |
-| Placement | Farmstead structure; no field placement, so `infrastructureBlocksField` is not involved (source-verified by absence of field binding) |
+| Gate | Detail | Source | Evidence |
+| --- | --- | --- | --- |
+| Tool | `build_structure`, `operations`, `M/A/E`, order 46.7 | `src/farmbench/tools/registry/structures.ts:343-420` | source-verified |
+| Duplicate refusal | an existing `flower_cooler` structure returns `DUPLICATE_STRUCTURE` before any posting | `src/farmbench/tools/registry/structures.ts:383-390` | source-verified |
+| Cash guard | `INSUFFICIENT_CASH` naming `borrow_operating_line` before any posting | `src/farmbench/tools/registry/structures.ts:391-400` | source-verified |
+| One capital posting | `structures` debit / `cash` credit of 400,000c | `src/farmbench/engine/infrastructure-assets.ts:596-620` | source-verified |
+| Asset append | linked asset `flower_cooler_asset` at condition 100 with a 15% repair basis | `src/farmbench/engine/infrastructure-assets.ts:621-626` | source-verified |
+| Structure append | condition 100, capacity 2,400 bunches, holding setpoints, resale and full-resale 500,000c | `src/farmbench/engine/infrastructure-assets.ts:627-645` | source-verified |
+| Owner hours | 24 owner hours charged to `wellbeing.workedHoursToday` | `src/farmbench/tools/registry/structures.ts:401-419`; `infrastructure-assets.ts:378` | source-verified |
+| Lead time | none: the structure is available immediately (no scheduler order) | `src/farmbench/tools/registry/structures.ts:383-420` | source-verified |
+| Placement | the cooler is a farmstead structure with no field binding; `infrastructureBlocksField` is not consulted | `src/farmbench/engine/infrastructure-assets.ts:582-646` | source-verified |
+| Failed/duplicate build rollback | both refusals return the original state; no half-applied asset | `src/farmbench/tools/registry/structures.ts:383-400` | source-verified |
 
 ## Trace
 
-Handler `build_structure` -> `buildFlowerCoolerStructure` -> `postLedgerEntry` ->
-`addInfrastructureAsset` -> appended `structures[]`. No failure path exists between
-the ledger post and the state append, so no partial build can mint a free asset.
+`build_structure flower_cooler` → duplicate and cash guards → `buildFlowerCoolerStructure` → ledger pair → asset + structure appended → owner hours added. No caller-supplied cost, capacity or setpoints are read; the build spec is the only authority.
+
+## Assessment
+
+Construction is atomic and non-minting in cash terms, but the appended pair is over-valued in NAV (structure 500,000 + asset 400,000 against 400,000 cash): see FC-C1. The prompt's "placement requires a suitable field via `infrastructureBlocksField`" does not match the design: a flower cooler is a farmstead structure like the barn/shed, so there is no field to block.

@@ -1,107 +1,44 @@
-# Findings and fixes — resilient-power/automation farmer
+# Findings and fixes - resilient power and automation
 
-Fixed setup for every regression: seed 42, current ruleset, opening scenario
-`standard diversified farm`, horizon 365 days. No runtime probe authorized; findings are
-**source-verified**.
+## P-39-01 - Medium - Night auto-resumes an operator pause when its caller-chosen reason reads `machine breakdown`
 
----
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/scheduler.ts` `pause_work_order` (`:461-482`) stores the caller `reason` verbatim via `pauseWorkOrder` (`src/farmbench/engine/scheduler/work-orders.ts:799-822`); `src/farmbench/engine/scheduler/index.ts:1782-1858` filters `paused_operator && pausedReason === 'machine breakdown'` and calls `autoResumeDecision` with `allowOperatorResume: true` (`:1858`).
+- **Why:** the documented invariant is that an operator pause is never resumed automatically (`carry-over.ts:737-746`). A free-text reason lets an agent (accidentally) opt into auto-resume, and it is hidden state: the pause looks like any other operator pause.
+- **Fix:** add a typed engine-owned pause cause (for example `pauseCause: 'breakdown' | 'operator' | 'weather'`) written by the breakdown path and by `pause_work_order` only for the operator value; key the Night recovery pass on `pauseCause === 'breakdown'` and stop matching on `pausedReason`.
+- **Positive regression:** pause an order with `reason: 'machine breakdown'` while the machine is healthy; assert the Night pass does not resume it.
+- **Negative regression:** a real breakdown pause (engine-set cause) still resumes after the machine is repaired, with a qualified operator.
 
-## M-39-A (Medium, source-verified) — Generator fuel is burned on outage nights even when it cannot carry the load
+## P-39-02 - Medium - Backup power is usable without a transfer-switch asset through the infrastructure generator path
 
-- **File/symbol:** `src/farmbench/engine/power-system.ts#advancePowerNight` (342-415),
-  contrast `#powerAvailable` (215-224).
-- **Why:** `carrying = !power.gridUp && generatorUsable(state)` (`:351`) does not check
-  that `generatorKw * generatorInfrastructureFactor >= installedAutomationLoadKw`.
-  `powerAvailable` does make that check, so on an outage with an under-sized generator the
-  automation is shed (no benefit) yet fuel is still burned and posted to `utilities`/`cash`
-  every night (`:353-372`). The agent pays for uptime it does not receive.
-- **Exact fix:** compute `carrying = !power.gridUp && generatorUsable(state) &&
-  power.generatorKw * generatorInfrastructureFactor(state) >= installedAutomationLoadKw(state)`
-  so fuel is only burned when the generator actually covers the load (or pro-rate burn by
-  covered share).
-- **Positive regression:** outage, generator 20 kW, load 10 kW → fuel burns, automation runs.
-- **Negative regression:** outage, generator 2 kW, load 10 kW → no fuel burn (currently burns).
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/infrastructure.ts:200-207` calls `installGenerator` for `kind=generator`; `src/farmbench/engine/power-system.ts#installGenerator` (`:477-518`) sets `autoTransfer: true`; `src/farmbench/engine/power-system.ts#generatorUsable` (`:136-157`) returns `true` when no `generator_auto_transfer` asset exists (`:146-150`).
+- **Why:** the automatic-transfer switch is an automation asset with its own capital cost and condition wear. Registering a plain generator gives the same transfer capability for the infrastructure price, and a sold switch (power cleared, so this path needs the infrastructure generator) or an absent switch is treated as healthy. This contradicts the `get_power_status` note ("the transfer switch is installed at purchase") and the `installGenerator` doc ("from an installed automatic-transfer asset").
+- **Note:** the still-open M-39-1 as described does not reproduce: the no-asset case returns true, not false.
+- **Fix:** in `generatorUsable`, when `power.autoTransfer` is true require an existing `generator_auto_transfer` asset (condition > 0) and return false otherwise; alternatively, make the infrastructure registration install that asset and charge for it.
+- **Positive regression:** register a generator, no automation assets: assert `powerAvailable` is false during an outage (or a switch asset exists and was paid for).
+- **Negative regression:** buy the full `generator_auto_transfer` bundle: backup works and burns fuel.
 
-Re-verified: `src/farmbench/engine/power-system.ts:351` still has no load-coverage term while
-`powerAvailable` at `:219-223` requires `generatorKw * generatorInfrastructureFactor >=
-installedAutomationLoadKw`; burn/ledger block `:353-372`; Night caller
-`src/farmbench/engine/automation.ts:797`. (source-verified) Fix assessed **valid as written**.
+## P-39-03 - Low - Reserve "hours at load" ignores the published burn rate
 
----
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/power-system.ts#generatorReserveHoursForState` (`:177-184`) versus `#generatorBurnForNight` / `#generatorNightFuelLitres` (`:334-361`, `GENERATOR_BURN_L_PER_KW_NIGHT = 0.05`).
+- **Why:** the readout divides litres by kW, while a Night consumes `max(1, kW × 0.05)` litres. A reserve of 200 L at 20 kW is reported as 10 hours but covers 200 nights, so the number is off by orders of magnitude and disagrees with the endurance used by `derivePowerAvailabilityFactor` (`:196-218`).
+- **Fix:** compute hours as `fuelL / generatorNightFuelLitres(kW, fuelL) × NIGHT_HOURS` (or relabel the field to litres-per-kW), and reuse the same helper as the availability factor.
+- **Positive regression:** a 20 kW generator with 10 L reports the same endurance implied by `generatorNightFuelLitres` (10 nights), not 0.5 hours.
+- **Negative regression:** a zero-load farm still reports 0 without dividing by zero.
 
-## L-39-B (Low, source-verified) — Maintenance capitalised into the equipment asset
+## P-39-04 - Low - Implementation-map documents named by the prompt are absent
 
-- **File/symbol:** `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset`
-  (476-484), vs `#buyAutomationAsset` (191-207).
-- **Why:** servicing debits `equipment` (an asset account) for `annualMaintenanceCents`
-  instead of an expense account. Equipment book value is inflated by maintenance, the
-  expense never reduces income, and NAV/profit are overstated. `sellAutomationAsset`
-  correspondingly credits `equipment` for proceeds (`:518-529`), so the residual is not a
-  clean gain/loss.
-- **Exact fix:** debit a maintenance/repairs expense account (e.g. `machinery_repairs`)
-  for service costs; on sale, credit `equipment` for remaining book value and recognise
-  gain/loss to the difference.
-- **Positive regression:** service an asset → expense increases, equipment unchanged, NAV unchanged.
-- **Negative regression:** (current) equipment increases by the service fee.
+- **Evidence class:** source-verified (directory listing of `lat.md/`).
+- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` do not exist.
+- **Why:** stale navigation misleads the agent about current remediation state.
+- **Fix:** restore the maps or point the prompts at the current documents.
+- **Positive regression:** every `lat.md/...` path in the prompt resolves.
+- **Negative regression:** removing a referenced map fails the prompt-lint check.
 
-Re-verified: `src/farmbench/engine/automation-assets.ts:476-484` debits `equipment` and
-credits `cash`; sale proceeds are condition-priced and credit `equipment`
-(`:515-530`). (source-verified)
+## Notes
 
-Correction (mechanism, not severity): NAV is **not** overstated through the inflated
-`equipment` account. The automation NAV bucket is a condition-based residual,
-`capitalCents * conditionPct / 100` (`src/farmbench/engine/scoring.ts:221-231`), applied by
-`assembleNav` (`:692`); the machinery bucket is machine resale value (`:574-577`), so the
-ledger `equipment` balance never feeds NAV. The profit/income-statement half stands: the
-service fee never reaches an expense account, so profit is overstated. Severity stays Low.
-
----
-
-## Stale lead: M-39-1 does not reproduce in current source
-
-The prompt lists M-39-1 ("`generatorUsable` is false whenever `automationAssets` exists
-without a live `generator_auto_transfer` asset") as still open. Current source:
-`generatorUsable` (`power-system.ts:143-147`) returns **true** when `automationAssets`
-exists but contains no `generator_auto_transfer` asset:
-`if (!assets.some((asset) => asset.kind === 'generator_auto_transfer')) return true;`.
-It only returns false when a `generator_auto_transfer` asset is present with
-`conditionPct <= 0` (`:148-151`). Per the brief, I re-derived this from source rather than
-trusting the prior report; I do not re-report it as open. (If the intended behavior is that
-a missing auto-transfer asset should disable backup, the current code is permissive and
-could be tightened, but that is a design question, not the stated defect.)
-
----
-
-## New findings (enhancement pass)
-
-### NEW-01 (Low, source-verified) - Backup-load readout ignores generator infrastructure condition
-
-- **File/symbol:** `src/farmbench/engine/automation-assets.ts#automationLoadWithinBackup`
-  (289-293); consumed by `src/farmbench/tools/registry/operations.ts:766`
-  (`get_automation_status.loadWithinBackup`) and
-  `src/farmbench/engine/observe-views.ts:1588` (`withinBackup`).
-- **Why:** the helper returns `power.generatorKw >= automationLoadKw(state)` without the
-  `generatorInfrastructureFactor(state)` derate that `powerAvailable` applies
-  (`power-system.ts:219-223`). During an outage with a failed generator the automation
-  status reports `loadWithinBackup: true` while `get_power_status.available` is false. The
-  execution gates also check `powerAvailable`, so no work wrongly runs; the observation is
-  misleading about whether backup can actually carry the load.
-- **Fix:** multiply the capacity side by `generatorInfrastructureFactor(state)` in
-  `automationLoadWithinBackup` (one derate authority for gate and readout).
-- **Positive regression:** failed generator + outage → `loadWithinBackup` false, status names
-  the repair path.
-- **Negative regression:** healthy 20 kW generator, 10 kW load, outage → `loadWithinBackup`
-  remains true.
-
----
-
-## Enhancement pass summary
-
-| Finding | Disposition |
-|---|---|
-| M-39-A | Confirmed (source-verified; fix valid as written) |
-| L-39-B | Corrected (NAV mechanism wrong; ledger/profit defect confirmed; severity Low) |
-| M-39-1 carried lead | Confirmed not reproducible in current source |
-| NEW-01 | New (Low, source-verified) |
-
-Counts: confirmed 1 / corrected 1 / invalidated 0 / new 1.
+- No Critical or High finding: no money mint, state corruption or dead advertised capability was established. Automation capital, fuel and repair all post through balanced ledger entries.
+- The `get_power_status` installed-switch note is treated as resolved per the brief and re-checked in source.
+- All runtime behaviour is not re-probed.

@@ -1,66 +1,23 @@
 # Verification - winter colony survival
 
-## Fixed setup
+Source-only verification of the symbols the prompt names. No app, dispatcher
+probe or model provider was run.
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime: **not re-probed** (no model provider, dispatcher probe, `bun test`, check chain or lat CLI).
+| Prompt symbol | Status | Evidence |
+| --- | --- | --- |
+| `calibrated-livestock.ts#apiaryWinterSurvivors` | Advisory only | 405-412; sole production use is the `APIARY_WINTER_LOSS` notice text (`bees.ts` 1585, 1632) |
+| `calibrated-livestock.ts#CALIBRATED_APIARY` | Live band via the loss fraction | 375-386; `winterLossFraction` 453-470 uses `(min+max)/2` as its base; the 60 lb reserve is not used by the live ration (F37-01) |
+| `bees.ts#createApiarySystem` day-60 penalty | Applied | `bees-winter-storage.ts` 56-70 with `day === nectarSeasonStartDay` (60) |
+| `operational-rule-helpers.ts#beeFeedTicksRemaining` | Drives starvation | 78-92; `bees-winter-storage.ts` 72-88; persisted `bees.ts` 1525 |
+| `apiary.json#colony` queen fields | Live | `annual_queen_failure_probability` 24, `queenless_population_loss_per_week` 25, `requeening_recovery_days` 26, `queen_population_recovery_rate_per_day` 27; consumed at `bees.ts` 1168-1192, 1392-1406, 924-925 |
+| `observe.ts#buildObservation` winter surface | Partial | `get_apiary_quality` winterRisk/mite/feed fields (`foundation.ts` 757-870); feed and queenless alerts (`bees.ts` 854-978); no projected loss fraction |
+| `input-schema-fallbacks.*` | Present | `manage_bees` accepts `colonyId`, `inventoryLotId`, `quantityKg`; winter climate is state-derived |
 
-## What was verified (source-verified)
+## Prompt-claim checks
 
-- Winter loss is a live per-colony draw using the calibrated band and modifiers
-  (`src/farmbench/engine/calibrated-livestock.ts:453`, `src/farmbench/engine/bees.ts:1491`).
-- `apiaryWinterSurvivors` is advisory in the notice only (`src/farmbench/engine/bees.ts:1490`).
-- The day-60 (spring) and day-365 (autumn) ration assessments are called at night
-  (`src/farmbench/engine/bees-winter-storage.ts:56`).
-- `beeFeedTicksRemaining` drives the starvation branch
-  (`src/farmbench/engine/operational-rule-helpers.ts:78`, `bees-winter-storage.ts:73`).
-- Queen checkpoints are `[30,120,240]` morning (`src/farmbench/engine/bees.ts:1073`) and requeen
-  sets a recovery window (`registry-livestock-bees-actions.ts:917`).
-- Mite load enters winter loss (`calibrated-livestock.ts:468`) and seasonal mite growth is live
-  (`src/farmbench/engine/bees.ts:1225`).
-- Winter removal has no ledger posting (F37-1), verified by the absence of `postLedgerEntry` in
-  the block at `src/farmbench/engine/bees.ts:1480`.
-
-## What was not verified
-
-- Realised survivor counts and profitability for seed 42 (runtime not probed).
-- Whether a full 365-day apiary season ends NAV-positive.
-- Golden/reference numbers for this scenario.
-
-## Search queries used
-
-- `rg apiaryWinterSurvivors|CALIBRATED_APIARY|winterLossFraction src/farmbench/engine/calibrated-livestock.ts`
-- `rg queenCheckpoint|queen_failure|day === 1 src/farmbench`
-- `rg beeFeedTicksRemaining|forcedTreatment... src/farmbench/engine/operational-rule-helpers.ts`
-- `rg apiary|bees|colony` scoped to `src/farmbench/engine/scenario.ts`
-
-## Evidence summary
-
-Nine stage-doc evidence matrices (one per stage plus the index) and six findings, all
-source-verified. Counts: Critical 0, High 0, Medium 3, Low 3.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime, no bun test, no lat CLI; runtime not re-probed):
-
-- **Re-verified:** F37-1 winter removal has no ledger posting (`bees.ts:1480-1541`, seams dropped
-  at `:1832-1838`); F37-2 projection is notice-only (`calibrated-livestock.ts:405-412`,
-  `bees.ts:1490`); F37-3 checkpoints are `[30,120,240]` (`bees.ts:1073`) and the stale day-1
-  caveat is in the prompt notes (`prompts/environmental-prompts/37-winter-colony-survival-farmer.md:56`);
-  F37-4 calendar-keyed draws (`bees.ts:1073-1095`); F37-5 day-365 night is the last tick
-  (`clock.ts:122-130`); F37-6 hard-coded feed threshold (`bees.ts:924-934`).
-- **Corrections to fixes:** F37-1's write-off double-counted the syrup reserve because
-  `valueCents` already includes it (`bees.ts:1448-1454`) and establishment books
-  `hive_value_cents` (`registry-livestock-bees.ts:318-334`).
-- **New:** NEW-01, a colony established on day 365 is winter-drawn the same night.
-- **Could not be verified:** realised survivor counts and profitability for seed 42 (runtime not
-  re-probed).
-
-Queries used: `winterLossAppliedYearIndex|springSurvivors|APIARY_WINTER_LOSS`;
-`apiaryWinterSurvivors|winterLossFraction|CALIBRATED_APIARY`; `queenCheckpoint`;
-`beeFeedTicksRemaining`; reads of `bees.ts:900-1600,1812-2011`, `calibrated-livestock.ts:370-489`,
-`operational-rule-helpers.ts:50-92`, `clock.ts`, `scenario.ts:770-799`,
-`registry-livestock-bees.ts:250-352`, `registry-livestock-bees-actions.ts:330-431`.
-
-Evidence classes: 7 source-verified findings (6 original + 1 new), 0 runtime-probed, 0
-committed-artifact, 0 historical. Summary: confirmed 6, corrected 0, invalidated 0, new 1.
+- "day-1 queen checkpoint preempts orientation": stale - checkpoints are days
+  30, 120 and 240 (`bees.ts` 1168).
+- "nightly removal loop, starvation debits, requeening and varroa carryover
+  resolved": confirmed in source (day-365 roll 1575-1636; starvation
+  `bees-winter-storage.ts` 72-88; requeen 841-974; mite share
+  `calibrated-livestock.ts` 466-469).

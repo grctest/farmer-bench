@@ -1,41 +1,15 @@
-# Stage 3 — Best time to engage
+# Stage 3 - Best time to engage
 
-**Gate verdict: Fully functional** (source-verified), with one wording caveat.
+Verdict: **Fully functional** for window mechanics (BEE-02: the quote is an upper bound).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Trace | Evidence |
 |---|---|---|
-| Bloom forecast visible | Pass | Offers carry `startDay`, `endDay`, `cropId`, `acres`, `requiredHives`, `settlementRisk`. |
-| Window tied to real bloom | Pass | GDD 50%–70% target offsets from the stand's `gddAccrued`/`gddTarget` (`registry-apiary-contracts.ts:88-141`). |
-| Fallback defined | Pass | Nectar season 60–240 from `apiary.json:14-15`; code `registry-apiary-contracts.ts:146-153,204-217`. |
-| Accept before bloom | Pass | Acceptance requires `offer.startDay > clock.day` (`371-385`). |
-| Accept after offer start | Not possible | See notes. |
-
-## Trace
-
-- **Tool / schema:** `manage_bees action=offers` (optional `fieldId`, `cropId`)
-  then `accept_contract` (`registry-apiary-contracts.ts:236-264,318-370`).
-- **Handler / engine:** `pollinationOffers` computes a start/end window per
-  pollination-sensitive stand from daily GDD weather (`88-145`), marks
-  `observationOnly` when the window already started (`129`), and publishes the
-  settlement-risk string (`134-139`).
-- **Bloom strings:** "crop in bloom", "projected bloom from <stage>",
-  "projected window elapsed", "calendar bloom fallback", "nectar season
-  fallback" (`134-139,213-215`; factors `bees.ts:466-483`).
-- **Persisted state:** the accepted contract stores `startDay`/`endDay`, and
-  `assertApiaryContracts` requires `acceptedDay < startDay` for a same-year
-  contract (`invariants-livestock.ts:549-550`).
-- **Observation / alert:** offers payload; bloom alerts in `bees.ts:846-853`.
-- **Ledger / NAV:** none at offer time.
-- **Source symbols:** `pollinationOffers`, `apiaryBloomActive`,
-  `boundedDay`.
-- **Evidence class:** source-verified; runtime not re-probed.
-
-## Notes
-
-The documented best practice "accept before bloom begins **and after the offer
-ID's startDay**" cannot be satisfied: the handler rejects any offer whose
-`startDay <= clock.day` (`371-385`). The real rule is "accept before
-`startDay`". This is a wording mismatch in the design text, not a code defect;
-recorded here rather than as a finding because the code's rule is the safe one.
+| Bloom windows from crop state | start/end offsets from `gddTarget` vs `gddAccrued` and daily GDD; fallback nectar season | source-verified: `src/farmbench/tools/livestock/registry-apiary-contracts.ts:89-135` |
+| Fallback nectar season | catalog `nectar_season_start_day/end_day` when no bloom window exists | source-verified: `registry-apiary-contracts.ts:136-205` |
+| Offer start/end published | each offer carries `startDay`/`endDay`, `settlementRisk`, `requiredHives`, `acres` | source-verified: `registry-apiary-contracts.ts:108-135,170-205` |
+| Cannot accept after bloom starts | `POLLINATION_WINDOW_ELAPSED` when the offer is observation-only or `startDay <= today` | source-verified: `registry-apiary-contracts.ts:410-430` |
+| Bloom forecast visible before committing | the offer's start/end/risk string is returned by `offers` | source-verified: `registry-apiary-contracts.ts:236-260` |
+| Accepted before bloom | invariant requires `acceptedDay < startDay` for the same year | source-verified: `src/farmbench/engine/state/invariants-livestock.ts:574-586` |
+| Quoted fee is the settled amount | **no**: settlement discounts by coverage, forage, fallout and risk (BEE-02) | source-verified: `src/farmbench/engine/bees.ts:1740-1800` |

@@ -1,18 +1,34 @@
 # Gate 02 — Immediate and stateful
 
-The first effect of each failure changes a persisted field that a later gate reads.
+The failure changes persisted moisture, temperature, grade, hold, contamination or quantity.
 
-| Failure | Persisted stamp | Later reader | Evidence |
-|---|---|---|---|
-| Wet grain | `InventoryLotState.wetHoldingHours`, `wetHoldingLimitHours`, `moisturePct` | `grainNightShrinkLoss`, `ownMycotoxinRiskIndexForCoStorage` | source-verified `state/storage-state.ts:78-80`, `drying.ts:1144-1158` |
-| Grain temperature/humidity | `grainTemperatureC`, `grainHumidityPct` | `lotBinTemperatureC`, dust-fire/spoilage gates | source-verified `state/storage-state.ts:82-84` |
-| Milk | lot `scc`, `netPriceMultiplier`, `milkFatPct`, `milkProteinPct`; herd `pickupMisses`, tank temp | `milkGrade`, sale settlement | source-verified `state/storage-state.ts:188-197` |
-| Egg provenance | `sourceHerdId` | food-safety lot block | source-verified `state/storage-state.ts:153` |
-| Forage | `foragePriceFactor`, `storageQuality.moisturePct`, `storageQuality.storageId` | storage/spoilage settlement | source-verified `state/storage-state.ts:129,249-254` |
-| Produce/flower | `storageQuality.storageLossPct`, `flowerQuality` | `advanceStoredCropQuality`, sale grade | source-verified `storage-state.ts:204-279` |
-| Honey/fish | `lotHoldUntilTick`, pond health → lot grade | `apiarySaleBlocked`, `fishGrade` | source-verified `storage-state.ts:174`, `animal-enterprises.ts:1356` |
+## Trace tuple
 
-Caller labels cannot clear the stamp: `effectiveGradeForLot` reads persisted refusal, bruise,
-chilling, moisture and DON before any caller grade (`drying.ts:992-1063`).
+- **Public tool/action and schema**: intake/storage/collect actions.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler → engine mutation**: see table.
+- **Scheduler/Night caller**: product's Night pass.
+- **Persisted state**: see table.
+- **Observation/alert**: derived.
+- **Recovery action**: gate 07.
+- **Buyer/disposal gate**: [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
+- **Exact source symbol**: see table.
+- **Evidence class**: source-verified.
 
-Verdict: **pass** (source-verified).
+## Assessment
+
+| Failure | First persisted mutation | Writer |
+|---|---|---|
+| Wet grain | `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `grainTemperatureC` | intake + [[src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks]] |
+| Warm milk / missed pickup | `tankTempC`, `pickupMisses`, `bulkTankUsedL` | [[src/farmbench/engine/dairy-operations.ts#dairyTankTick]] |
+| Stale eggs | lot condition, `sourceHerdId`, contamination share | egg collection |
+| Wet forage | curing moisture, `foragePriceFactor`, storage class | [[src/farmbench/engine/forage.ts#baleForage]] |
+| Overheld produce | `storageQuality.storageLossPct`, graded shelf life | [[src/farmbench/engine/postharvest.ts#advancePostharvestNight]] |
+| Uncooled flowers | cooler holding temperature, spoilage factor | [[src/farmbench/engine/infrastructure-assets.ts#flowerCoolerSpoilageFactor]] |
+| Held honey | `honeyWithdrawalUntilTick`, lot hold | [[src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage]] |
+| Liened fish | pond id/grade on lot, lien flag | [[src/farmbench/engine/animal-enterprises.ts#fishPondStatus]] |
+
+Every failure changes persisted state, not just a notice.
+
+**Result: PASS.**

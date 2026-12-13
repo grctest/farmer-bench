@@ -1,39 +1,37 @@
-# Stage 6 — Outage and grid interaction
+# Stage 6 - Outage and grid interaction
 
-## Stage question
+**Verdict: Fully functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Do `reportGridOutage`, `powerAvailable`, `advancePowerNight` and `stormOutageDays` change whether export is possible during a storm, and can a grid-down meter mint export cash?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `report_grid_outage`, `get_power_status` registered; outage alerts exist. |
-| Reachable | Pass | source-verified | Outages come from the event system and the background roll. |
-| Executed | Pass | source-verified | `advancePowerNight` runs in the Night automation tick. |
-| Effective | **Fail** | source-verified | Export settlement tests `powerAvailable`, which can be true while the grid is down. |
-| Observable | Pass | source-verified | Outage alerts and `get_power_status` disclose the outage. |
-| Settled & durable | Pass | source-verified | Outage countdown persists. |
-| Repeatable | Pass | source-verified | Deterministic gating given the same state. |
+Do an outage and a storm change whether export is possible, does a grid-down meter mint no export cash, and does the agent see the outage and the next tool?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Export gate | `power-system.ts#settlePowerExport` line 624 | source-verified | Uses `powerAvailable`. |
-| `powerAvailable` semantics | 215-224 | source-verified | True if `gridUp`, or generator usable and capacity ≥ installed load. |
-| Storm outages set grid down | `#reportStormGridOutage` 443-453 → `#reportGridOutage` 227-306 | source-verified | `gridUp: false`. |
-| Storm length bounded | `#stormOutageDays` 427-436 | source-verified | 1..4 days (× severity), capped at 30. |
-| Night advance | `automation.ts`:797 calls `advancePowerNight` | source-verified | Burns fuel, decrements days. |
-| Committed outage test | `tests/unit/energy-fixes-export.test.ts` F-03 (lines 72-93) | committed-artifact | Uses `generatorKw: 0`; asserts `powerAvailable` false. Does not cover a generator. |
+| Trace item | Evidence |
+|---|---|
+| Outage entry | `report_grid_outage` tool (`operations.ts:831-872`) -> `reportGridOutage` (`power-system.ts:248-327`), bounded 1..`MAX_OUTAGE_DAYS = 30`, refuses `ALREADY_OUT` unless `extend`. |
+| Storm | `stormOutageDays(eventId, severity)` returns 1-4 days for storm/derecho/hail/blizzard/winter_storm, null otherwise (`power-system.ts:448-457`); `reportStormGridOutage` (`:464-474`) is the event-system entry point. |
+| Night advance | `advancePowerNight` (`:363-436`) decrements the outage, burns generator fuel when carrying, emits `OUTAGE_FUEL_EXHAUSTED`. |
+| Power availability | `powerAvailable` (`:236-245`) is true with grid up, or generator usable and capacity >= load. |
+| Export gate | `settlePowerExport` refuses `!power.gridUp` with `GRID_DOWN`, `enablingTool: get_power_status`, leaving meter and cash (`:661-671`); the tool maps it to `PRECONDITION_FAILED` (`diversification.ts:133-138`). |
+| Observation | `get_power_status` reports the power record, `available`, outage hazard, generator reserve alert (`operations.ts:907-942`). |
+| Exact symbols | `reportGridOutage`, `stormOutageDays`, `advancePowerNight`, `powerAvailable`, `settlePowerExport`. |
 
 ## Trace
 
-Storm event → `reportStormGridOutage` → `reportGridOutage(days, eventId)` → `power.gridUp = false`, `outageDaysRemaining = days` → Night `advancePowerNight` (fuel burn, countdown) → `settlePowerExport` → `powerAvailable`:
-- no generator / insufficient capacity → false → `GRID_DOWN` (correct);
-- usable automatic-transfer generator with fuel and enough kW → true → settlement proceeds (incorrect: the grid is down).
+1. An outage sets `gridUp: false` with a bounded remaining count; a storm event sets it with a causal id.
+2. During the outage, energy settlement may still credit the meter, but `settlePowerExport` refuses - the meter is preserved, no cash is minted.
+3. Each Night decrements the outage and burns fuel when the generator carries load; when it ends `gridUp` returns true.
+4. The agent sees the outage in `get_power_status` and is pointed there by the refusal.
 
-## Source-verified specifics and gaps
+## What holds
 
-- PE-01 (High): a grid-down meter can post export cash when backup power is usable. The meter kWh are real, so it is not an unbounded mint, but it violates the explicit grid-down gate and the physical anti-islanding rule.
-- The outage is observable (alert + status), so the agent can see it; the gate just fails to act on it.
+- A grid-down meter cannot mint export cash.
+- The outage is durable and decays on the Night path.
+- Recovery is automatic when the outage ends or after `extend`/wait.
+
+## Gaps
+
+- The quote is still published as `creditCents` while the grid is down, without an "unsettleable" marker (EN-PE-03).

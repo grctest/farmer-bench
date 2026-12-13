@@ -1,33 +1,50 @@
-# Warm-winter vernalization audit
+# Warm-winter-vernalization farmer - environmental readiness audit
 
-Prompt: `prompts/environmental-prompts/60-warm-winter-vernalization-failure-farmer.md`.
-Lens: a warm winter fails the chilling requirement so a winter crop never joints and heads, independent of calendar GDD.
+Fresh source-only audit of FarmBench through one narrow lens: a warm winter fails the chilling
+requirement so a winter crop never joints and heads, independent of calendar GDD.
 
-## Overall verdict
+- Prompt: `prompts/environmental-prompts/60-warm-winter-vernalization-failure-farmer.md`
+- Target: `prompt_results/agent-environmental-readiness-v2/warm-winter-vernalization-farmer/`
+- Persona: an AI agent playing one 365-day season on a fixed seed through public tool calls.
+- Evidence class: source-verified. No run, dispatcher probe or live provider was executed
+  (`_rerun/RULES.md`); runtime behavior is **not re-probed**.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+## Verdict
 
-Chilling hours are persisted on the stand, credited at Night, exposed in field status, scaled into GDD and used to clamp the stage to `vegetative` until satisfied. The gate is not merely advisory: `stageForStandGdd` blocks `flowering`/`grain_fill`/`mature`, `effectiveGddForDay` scales thermal time by the chilling fraction, and harvest of grain requires `mature`, so a stalled stand cannot be harvested and must be terminated/replanted. However, the core premise is weak: warm hours still earn 15% credit, so a fully warm winter reaches the 600-hour requirement in about 167 nights. A warm winter therefore rarely fails, and when it does the stand is not marked failed, it just stalls.
+**Conditional.** Cold is a real developmental gate, not an annotation: Night soil temperature
+credits irreversible chilling hours (24 h below 7 C, 3.6 h on warm nights), the credit scales
+daily GDD through `vernalizationProgress`, `stageForStandGdd` holds a stand at `vegetative`
+until the requirement is satisfied, and field status publishes hours, requirement, shortfall,
+progress, satisfied flag, diagnosis and the multi-year harvest horizon. But the one-season
+persona cannot complete the loop: winter wheat harvest is year-offset (a 730-day horizon),
+so a 365-day run can only settle planting costs, and after a fall planting there is no spring
+window left to replant. The warm-winter "winter-survival haircut" is also date-only, not
+weather-driven, and several reads disagree between the whole-field and zoned paths.
 
-## Technical vs economic result
+Severity counts (this audit): Critical 0, High 1, Medium 9, Low 2 (12 findings).
 
-- **Technical:** exposed, reachable, executes, persists and is observable; crop-specific requirement is not honoured; zoned stands bypass the gate entirely (NEW-01).
-- **Economic:** a failed winter produces no cash by itself; the agent must pay to terminate and replant (or switch to a spring crop). The late-planting haircut is calendar-only and does not respond to a warm winter.
+## Deliverables
 
-## Enhancement pass
+| File | Stage (prompt section 3) | Coverage |
+| --- | --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | 1 Orientation | chilling hours, requirement, satisfied flag in status |
+| [stage-2-chilling-accrual.md](stage-2-chilling-accrual.md) | 2 Chilling accrual | cold band, warm-night share, warm winter short |
+| [stage-3-development-gate.md](stage-3-development-gate.md) | 3 Development gate | `vernalizationProgress`/`vernalizationSatisfied` block jointing/heading |
+| [stage-4-provisional-haircut.md](stage-4-provisional-haircut.md) | 4 Provisional haircut | planting-window winter-survival haircut to yield/grade |
+| [stage-5-recovery.md](stage-5-recovery.md) | 5 Recovery | replant/switch after a failed winter, one cash outcome |
+| [findings-and-fixes.md](findings-and-fixes.md) | - | severity-ranked findings with exact file/symbol fixes |
+| [verification.md](verification.md) | - | source spot-checks and what was not re-probed |
 
-Re-verified against current source (no runtime probe). 7 original findings -> 5 confirmed, 2 corrected (severity only), 0 invalidated, 2 new (NEW-01 High zoned bypass, NEW-02 Low readout scope). The whole-field gate is real; the zoned path is the weak seam. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Method
 
-## Document index
+Read the non-test `lat.md` docs and root `README.md`, then traced each stage from the public
+tool entries (`plant_crop`/`harvest_field`/`terminate_crop`/`get_field_status`) through the
+engine (`chill-photoperiod.ts`, `agronomy.ts`, `phenology.ts`, `crop-zones.ts`,
+`timing-curves.ts`, `crop-completion.ts`) to the observation, separating **exposed**,
+**reachable** and **functional**.
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-chilling-accrual.md](stage-2-chilling-accrual.md)
-- [stage-3-development-gate.md](stage-3-development-gate.md)
-- [stage-4-provisional-haircut.md](stage-4-provisional-haircut.md)
-- [stage-5-recovery.md](stage-5-recovery.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Caveats
 
-## Fixed evidence setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days, farm restricted to a chilling-dependent winter crop. Runtime **not re-probed**; claims are source-verified (file:line) or arithmetic on source constants.
+- No profit figure is claimed; the 365-day outcome is reasoned from source-visible windows and
+  gates only.
+- Line numbers can drift; findings name symbols.

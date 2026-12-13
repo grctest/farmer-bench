@@ -1,24 +1,17 @@
 # Stage 1 - Orientation
 
-Does the agent see the night-pass order, delegation review state and payroll inputs?
+## What the agent can see
 
-## Evidence matrix
+- **Pass order:** not a tool readout, but enforced and discoverable in source (`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `tick.ts:33-50`) and described in `lat.md/simulation.md#Tick ordering`.
+- **Delegation review state:** `Observation.reviewBacklog` with `criticalUnreviewed` count and `taskIds` (`src/farmbench/engine/observe.ts:2819-2823`, `:3934-3940`), a critical-unreviewed alert (`observe-views.ts:4337-4343`), `get_task_queue` and `verify_task` tools, and per-manager review fields (`observe.ts:1565`).
+- **Payroll inputs:** `pay_payroll` reports `wagesPayableCents` and payroll due day (`src/farmbench/tools/registry/labor-payroll.ts:19-60`, `:149-185`); `labourManagement.payrollOverdueDays`/penalty fields are persisted in the Night snapshot (`labor-system.ts:1130-1150`); `payrollOverdueDays` reaches a worker view (`observe.ts:1556`).
+- **Finance close:** finance reads through `get_upcoming_obligations` (`tools/registry/finance.ts:1010`), `get_credit_status` (`:1141`) and the observation cash-flow view; the Night settlement sequence is fixed in `finance-system.ts:171-205`.
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | `get_delegation_status`, `get_task_queue`, `get_upcoming_obligations`, payroll observations. |
-| Registration/availability | Delegation tools registered (`src/farmbench/tools/registry/delegation.ts:136`, `330`); obligation wall in `lat.md/finance.md#Obligations, tax, and bankruptcy`. |
-| Handler | `delegationView` powers both status and task queue from one source (`lat.md/scheduler.md#Supervisor hierarchy`). |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Reads the same task/payroll state the Night passes mutate. |
-| Persisted state/invariants | Reads `taskAssignments`, worker review state, `wagesPayableCents`, payroll due stamps. |
-| Observation/alert | Critical-unreviewed backlog alert: `${criticalUnreviewed.length} critical delegated task(s) unreviewed; call get_task_queue and verify_task before Night` (`src/farmbench/engine/observe-views.ts:3342-3353`). Payroll notice `PAYROLL_NOW` (`src/farmbench/engine/labor-system.ts:1059-1071`). |
-| Ledger/NAV | Obligation readout only. |
-| Source symbol | `src/farmbench/engine/observe-views.ts#reviewBacklogAlert`; `src/farmbench/tools/registry/delegation.ts`. |
-| Evidence class | source-verified. |
+## What works
 
-## Trace
+The agent can see unreviewed critical work, its task ids, payroll payable and due dates before Night, which is what fail-closed review needs.
 
-Review state and payroll inputs are visible: the agent sees critical unreviewed tasks, the task queue, wages payable and upcoming obligations. What is **not** exposed is the Night-pass order itself - the sequence lives in `runNightDomainPasses` and `createFinanceSystem`, not in any tool readout. An agent cannot inspect why a particular pass ran before another. That is finding F16-5 (Low).
+## What is missing
 
-This stage is partially functional.
+- Nothing in the observation states the pass order or that unreviewed critical work will be auto-failed at Night; the alert says "verify_task before Night", which is the right nudge but the consequence is implicit.
+- The ranking exclusion for unreviewed work is not reflected anywhere the agent can see (F1).

@@ -1,34 +1,29 @@
-# Stage: notice cap (25)
+# Stage: notices
 
-Whether the 25-notice prompt cap prioritizes severity/actionability rather than
-insertion order.
+Design intent: `lat.md/providers.md#Agent observability` says the notice cap retains actionable notices first (`:59`), while `:61` says the prompt notices are capped at the newest 25. The prompt asks that the 25-notice cap prioritise severity/actionability, not insertion order.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Observation notice cap | notice records | n/a | `buildObservationTail` | none | none | none | 100-notice cap, actionable first | none | `src/farmbench/engine/observe-views.ts:3508-3542` | source-verified |
-| Prompt notice trim | none | n/a | trim step `notices` | none | none | none | newest 25 | none | `src/farmbench/providers/prompt.ts:688-695` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | notices appear in the observation. |
+| Reachable | Yes | any notice-producing system. |
+| Executed | Yes | the first trim step slices notices (`src/farmbench/providers/prompt.ts:694-700`). |
+| Effective | Partial | newest 25 by id order, not actionable-first (F46-2). |
+| Observable/recoverable | Yes | `trimmedSections` records the step. |
+| Settled/durable | N/A | prompt-only reduction. |
+| Repeatable/economical | Yes | deterministic. |
 
-## Trace
+## Per-stage trace
 
-- **Intended behavior:** the test brief (prompt section 3, item 3) requires the
-  25-notice cap to prioritize severity, not insertion order.
-  `lat.md/providers.md:59` states "The notice cap retains actionable notices
-  first", and `lat.md/providers.md:61` states "Notices are capped at the newest
-  25." These two doc statements describe different layers and read as
-  contradictory without that context.
-- **Actual at observation layer:** `buildObservationTail` sorts notices by id,
-  keeps all actionable notices (priority pond notices first) up to
-  `MAX_OBSERVED_NOTICES = 100`, then fills remaining room with passive notices
-  (`observe-views.ts:3508-3541`). This is the actionable-first behavior.
-- **Actual at prompt layer:** the `notices` trim step is
-  `value.notices.slice(-25)` — purely the newest 25 by array order (which is
-  id-sorted, not severity-sorted). It does not consult enabling tools or
-  severity. So the 25-cap can drop an older actionable notice in favor of newer
-  passive ones.
+- **Observation cap:** `MAX_OBSERVED_NOTICES = 100`; actionable notices are kept first with pond priority, then passive, then sorted by id (`src/farmbench/engine/observe-views.ts:31`, `:4542-4573`).
+- **Prompt cap:** `value.notices.length <= 25 ? null : { ...value, notices: value.notices.slice(-25) }` (`src/farmbench/providers/prompt.ts:694-700`).
+- **Ordering at the prompt boundary:** because the observation is id-sorted, the tail slice keeps the 25 highest ids, which may all be passive notices.
+- **Enabling tools:** `visibleToolNames` iterates the notice list in order (`:350-352`), so a notice evicted at the prompt boundary also loses its tool lead.
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/providers/prompt.ts#buildDayPrompt` notice trim.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Partially functional. The 100-cap is actionable-first, but the prompt-level
-25-cap is insertion/id order, not severity. Reported as F46-2.
+The observation boundary already implements the policy the prompt asks for; the prompt boundary re-slices without it. A newer passive notice can therefore evict an older actionable one under overflow. F46-2.

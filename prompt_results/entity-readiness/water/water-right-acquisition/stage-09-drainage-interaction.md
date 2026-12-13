@@ -1,17 +1,33 @@
-# Stage 9 — Drainage interaction
+# Stage 9 - Drainage interaction
 
-**Verdict: Fully functional.** Drainage competes for the same soil-water pool the right irrigates.
+**Stage question:** Do tile drainage curves and outlet control change the same field water state the right irrigates, so over-irrigation and blocked drainage compound instead of cancelling silently?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Effective coefficient | condition/outlet/asset derates | `engine/tile-drainage.ts:185` | source-verified |
-| Daily drainage | over excess and hours | `engine/tile-drainage.ts:206` | source-verified |
-| Field drain | Night weather pass | `engine/tile-drainage.ts:229`; `engine/agronomy-field-weather.ts:315` | source-verified |
-| Waterlogging factor | uses trafficability gain | `engine/tile-drainage.ts:281`, `:293` | source-verified |
-| Outlet control/block | `manage_water_ops` `outlet`/`block`/`unblock` | `engine/water-operations.ts:637`; `engine/tile-drainage.ts:171`; `tools/registry/water-operations.ts:248`, `:271` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Tile drainage removes surplus from the same soil water pool | `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater` (229-245); `src/farmbench/engine/agronomy-field-weather.ts` (312-328) | source-verified | confirmed |
+| Effective coefficient derates blowout ×0.15 and blocked outlet ×0.25 | `#effectiveDrainageCoefficientMmPerDay` (185-203) | source-verified | confirmed |
+| Outlet block/unblock is a live action | `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries` (`manage_water_ops`, 341-342); `tile-drainage.ts#setOutletBlocked` (171-177) | source-verified | confirmed |
+| Waterlogging and trafficability factors | `#drainedWaterloggingFactor` (293), `#drainageTrafficabilityGain` (368) | source-verified | confirmed |
+| Both irrigation and drainage settle through `updateSoilWithFlux` on `field.soil` | `soil.ts#updateSoilWithFlux` (518); `water-rights.ts#applyIrrigateCompletion` | source-verified | confirmed |
 
 ## Trace
 
-Irrigation raises `soil.waterMm`; the Night drainage pass lowers it by the effective coefficient. A blocked outlet (×0.25) or blowout (×0.15) keeps the field wetter after the same irrigation, so the two compound rather than cancel. Drainage state is persisted on `field.drainage`; no ledger entry.
+Irrigation adds mm to `field.soil.waterMm`; the quarter-day agronomy flux applies ET and tile drainage to the same pool; a blocked outlet or blowout throttles drainage, so wet soil persists into trafficability and waterlogging.
+
+## Gaps
+
+- None source-verified. Note that zoned irrigation writes `zoneSoils` (see the field-zones audit) while the field water balance writes `field.soil`; for the single-source water right on a non-flower field the field path is authoritative.

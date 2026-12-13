@@ -1,46 +1,24 @@
 # Stage 12 - Profit, invariants and repeatability
 
-## Stage question
+**Verdict: Not verifiable** (source wiring verified; no fixed-seed run).
 
-Can a fixed-seed 365-day year be reconciled through purchase/lease, maintenance, repairs, lay-up and discarded milk against shipped milk receipts and ending NAV; does a second year persist condition, mastitis history and withdrawal state; do guard paths hold; and is the parlor profitable?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Invariants post-invoke | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts` | source-verified |
+| Parlor scored | `src/farmbench/engine/scoring.ts` (machinery bucket) | source-verified |
+| Persistence across year boundary | `MachineState` (condition, hours, calibrationDays, linerHours), herd SCC/mastitis, tank state | source-verified |
+| Tick/Night ordering | `src/farmbench/engine/tick.ts#runTick`; `machinery-system.ts#createMachinerySystem` | source-verified |
+| Ledger once | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `#repairCompletionKey` | source-verified |
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Reconciliation sketch (source arithmetic, not a run)
 
-## Evidence matrix
+- Cost: 9,000,000 c new (or 4,500,000 used / 200,000 per month lease), 28-day lead, maintenance, repairs, lay-up 8,500 c, calibration, discarded milk.
+- Benefit: saleable milk at 2x/3x cadence with a working tank, offset by mastitis/SCC and withdrawal losses.
+- One seed or a generic dairy margin cannot establish parlor profitability.
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Tick entry | `src/farmbench/engine/tick.ts#runTick` | source-verified | Confirmed |
-| Scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | Confirmed |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Confirmed |
-| Mastitis/withdrawal persist | `state.livestock` herd fields | source-verified | Confirmed |
-| Parlor condition persists | `state.machinery.machines` | source-verified | Confirmed |
-| Consolidated crew observation | absent | source-verified | **MP-M1** |
-| Profitability | not computed; no run | not run | Not verified |
+## Why not verifiable
 
-## Full trace
-
-1. **Public tools** - acquisition through disposal.
-2. **Schema** - action-specific.
-3. **Handler** - see stages 1-11.
-4. **Engine mutation** - persisted machine, herd, inventory, ledger.
-5. **Scheduler/Night** - wear, service, mastitis, tank.
-6. **Observation** - herd and machine status.
-7. **Ledger/NAV** - milk receipts, wages, maintenance, repair, lay-up, sale.
-8. **Invariants** - asset and herd bounds.
-
-## Source-verified specifics and gaps
-
-- Durability is structurally sound and guard paths fail safely.
-- **MP-M1**: the agent has no single parlour-crew view (hours needed, workers qualified, session occupancy) despite the fields existing separately.
-- **Economic viability is not established**: no 365-day seed was run, and the prompt correctly forbids inferring profitability from a generic dairy margin.
+- RULES.md forbids the suite and a dispatcher probe, so no fixed-seed 365-day dairy year or second season was executed.
+- Technical support is source-verified. Economic viability is **not established**.

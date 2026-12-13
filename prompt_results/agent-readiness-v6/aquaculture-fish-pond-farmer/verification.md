@@ -1,53 +1,55 @@
-# Verification
+# Verification - aquaculture / fish-pond farmer
 
 ## Fixed setup
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed**. No dispatcher probe authorized; `bun test`, the check chain, a model provider and the lat CLI were not run.
+Seed `1`, ruleset `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. No run executed; runtime **not re-probed**.
 
-## Verified (source-verified)
+## Method
 
-- Pond tool entries exist once each: `crop-animal-expansion.ts:476,517,553,586,662,703,742,814`.
-- `buildFishPond` owned-field and full-acre checks: `animal-enterprises.ts:1131-1167`.
-- `stockFishPond` season/cap/cash checks: `animal-enterprises.ts:1222-1261`.
-- `advanceAquacultureNight` is the only mutator, called from `systems.ts:120-130`; the registry `advance_aquaculture_night` is read-only preview (`crop-animal-expansion.ts:811-843`).
-- Growth 120 days, season 60-330: `animal-enterprises.ts:55`, `lifecycle-chains.ts:318-322`.
-- Harvest requires an active `harvest` work order bound to the pond field: `animal-enterprises.ts:1326-1341`.
-- `sellFish` FIFO, lot-value pricing, dead-lot guard: `animal-enterprises.ts:1574-1656`.
-- Active domain from pond presence: `active-domains.ts:31-33`.
+Read the design docs under `lat.md/` (no `tests/`), then re-derived each
+claim from current source: registry entries, phases and schemas, then
+handler -> engine -> tick/system -> observation -> ledger -> NAV/invariants.
+Every claim is labelled source-verified, committed-artifact,
+runtime-probed or historical; nothing here is runtime-probed.
+
+## Verified in source
+
+| Check | Result |
+| --- | --- |
+| Seven pond tools registered once with real phases | `crop-animal-expansion.ts:470-836` |
+| Aquaculture system in the standard tick set | `systems.ts:118-127,138-160` |
+| Night tool is a read-only preview, no double advance | `crop-animal-expansion.ts:808-836` |
+| Pond build needs an owned, unoccupied field; exact-acre rule | `animal-enterprises.ts:1098-1199` |
+| Stocking cap 500/acre, 300 c cost, one-time stocking | `animal-enterprises.ts:1202-1281,137` |
+| Care/aerate/treat/repair costs and once-per-day stamps | `animal-enterprises.ts:557-760,1449-1528` |
+| 120-night grow-out, mortality, water, oxygen, disease | `animal-enterprises.ts:807-1095` |
+| Structure wear priced into NAV and repaired by cash | `animal-enterprises.ts:983-1011`; `scoring.ts:483-513` |
+| Harvest requires an active order and mints one unique lot | `animal-enterprises.ts:1284-1446` |
+| Scheduler completes fish orders without settling the pond (AQ-01) | `scheduler/index.ts:2596-2605` |
+| Sale is FIFO by quantity; lotId ignored; per-lot value/grade used (AQ-03) | `animal-enterprises.ts:1553-1627`; `crop-animal-expansion.ts:665-686` |
+| C-grade lot blocked with no disposal path (AQ-02) | `animal-enterprises.ts:1538-1551` |
+| Restock keeps stale fields (AQ-04) | `animal-enterprises.ts:1246-1262` |
+| Harvest completion leaks bindings (AQ-05) | `animal-enterprises.ts:1356-1358` |
+| Aquaculture invariants | `state/invariants-extra.ts:206-240` |
+| Pond domain activation | `active-domains.ts:31-32,88-95` |
+| Provisional price is catalog-bound and labelled | `animal-enterprises.ts:58-107`; `catalog/provisional.ts:829-832` |
 
 ## Not verified
 
-- A full 365-day pond cycle through the dispatcher (runtime).
-- Provisional-price profitability (runtime).
-- Exact schema text in the generated `input-schema-fallbacks.json` (minified data file; not re-read).
+- No dispatcher probe; exposure comes from registry declarations.
+- No 365-day run, no terminal NAV, no profitability.
+- Night growth, mortality, harvest-order race and sale were not executed.
+- The economic arithmetic is a hand calculation on provisional anchors.
 
-## Queries used
+## Environment limitations
 
-- `grep "build_fish_pond|stock_fish_pond|manage_fish_pond|harvest_fish_pond|sell_fish|get_fish_pond_status|advance_aquaculture_night" src/farmbench`
-- `grep "advanceAquacultureNight|createFishHarvestWorkOrder|harvestFishPond|sellFish|buildFishPond|stockFishPond|careForFishPond|fishPondStatus|FISH_CENTS_PER_LB|fishGrade" src/farmbench`
-- `grep "FISH_GROWTH_DAYS|POND_SEASON_START_DAY|... " src/farmbench/engine/animal-enterprises.ts`
+- `lat` CLI is not on `PATH`; `lat_search` returned no results, so docs were
+  read directly.
+- Batch rules forbid the test suite and check chain, so no test evidence.
 
 ## Evidence summary
 
-Technical support: pond cycle source-complete; sale path partially functional. Economic result: not established.
-
-## Enhancement pass
-
-Re-verified against current source (all source-verified):
-
-- `sell_fish` registry and ignored caller lot id: `tools/registry/crop-animal-expansion.ts:668-697` (comment `:670-673`).
-- `sellFish` FIFO loop, lot-value proration and dead-lot guard: `engine/animal-enterprises.ts:1574-1671` (`:1606-1647`, `:1615-1618`, `:1586-1599`).
-- `fishLotConsumptionBlock` C-grade refusal: `:1566-1570`; `manage_fish_pond` cannot act on a harvested pond: `:1477-1479`.
-- Harvest destructure leaves `stockedYearIndex`/`stockedDay`: `:1406-1429`; carry-over season gate: `:453-463`; stocking gate: `:1232-1241`.
-- Fingerling cap rejection: `:1246-1252`.
-- Night pond alert text names `aerate_fish_pond`/`treat_fish_pond`: `:1060,1066`; registered action is `manage_fish_pond` (`crop-animal-expansion.ts:742-747`).
-- Season window days 60-330: `engine/lifecycle-chains.ts:318-322`.
-- Single Night advance caller: `engine/systems.ts:120-130, 199`.
-- `fishLienSaleGuard` checks every fish lot and takes no lot id: `engine/lender.ts:834-844`.
-
-Could not re-verify: a full 365-day pond cycle, profitability and provider schema parity - no dispatcher probe authorized. Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
-
-Queries/reads used: direct reads of `animal-enterprises.ts` (full), `crop-animal-expansion.ts:460-720`, `lifecycle-chains.ts:290-349`, `systems.ts:100-149`, `market-sale-paths.ts:474-710`, `lender.ts:825-869`; `grep "fishGrade|pondActionInSeason|fishLienSaleGuard"`, `grep "aerate_fish_pond|treat_fish_pond|manage_fish_pond"`, `grep "fishLotConsumptionBlock"`.
-
-Evidence-class summary: corrected and new claims are source-verified; none is runtime-probed or committed-artifact.
+Strongest: the Night tick is the sole advance, pond state is invariant-validated,
+and structure wear reconciles with NAV and repair (direct source reads).
+Weakest: runtime behavior, the harvest-order race, and economics.

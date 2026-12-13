@@ -2,50 +2,61 @@
 
 ## Fixed evidence setup
 
-- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified farm".
-  Horizon: 365 days.
-- No harness run, no `bun test`, no live model provider and no lat CLI. Runtime behaviour is
-  **not re-probed**; claims are **source-verified** from current source.
+- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified
+  farm". Horizon: 365 days.
+- No dispatcher probe, harness run, `bun test`, full check chain or live model provider was
+  used. Runtime behaviour is **not re-probed**; every claim is **source-verified** from the
+  current tree.
+- No mount errors were encountered while reading this project.
 
 ## What was verified
 
-- Fee helper and band: `src/farmbench/engine/calibrated-finance.ts:44`, `:103-120`.
-- Contract schema and signing: `src/farmbench/engine/marketing-contracts.ts:404-700`.
-- Delivery, receivable booking and collection: `marketing-contracts.ts:812-1002`, `:1090-1449`.
-- Default constants and markers: `marketing-contracts.ts:142-166`, `:301-313`, `:834-1000`.
-- Collection caller: `src/farmbench/engine/market-system.ts:435`.
-- Absence of callers for `deferredPayStorageFeeCents` and absence of writers for `buyerDefaultKey`.
+- Fee schedule and helper: `src/farmbench/engine/calibrated-finance.ts:30-120`
+  (`CONTRACT_FEE_BANDS`, `deferredPayStorageFeeCents`).
+- Deferred-pay signing, delivery, receivable and collection:
+  `src/farmbench/engine/marketing-contracts.ts:400-700`, `:820-1000`, `:1120-1500`.
+- Buyer-default constants, marker and appeal evidence:
+  `src/farmbench/engine/marketing-contracts.ts:140-200`.
+- Collection caller and phase: `src/farmbench/engine/market-system.ts:500-560`.
+- Tool surface: `src/farmbench/tools/registry/markets.ts:420-720`;
+  `src/farmbench/tools/registry/quotes.ts:720-820`;
+  `src/farmbench/tools/registry/market-channels.ts:260-380`.
+- Contract invariants: `src/farmbench/engine/state/invariants.ts:1630-1740`.
+- NAV and deferred clawback: `src/farmbench/engine/scoring.ts:1063-1160`,
+  `:1608-1741`; `src/farmbench/season/attempt.ts:130-175`.
+- Observation and alerts: `src/farmbench/engine/observe-alerts.ts:540-600`;
+  `src/farmbench/engine/observe-views.ts:1470-1490`.
 
 ## What could not be verified
 
-- A seed-1 dispatcher run: whether a deferred-pay contract is signed and delivered, its exact
-  receivable, and whether any NPC default occurs. No probe was authorized.
-- Whether a withdrawn/rebooked sale path exists; no public withdraw action was found in the
-  traced code, so its fail-closed behaviour is unverified.
+- The actual seed-1 deferred-pay run: whether an agent signs, delivers and collects, the exact receivable and cash amounts, and whether the Evening tick ordering ever delays collection past day 365. No runtime probe was authorized.
+- Whether the pending receivable is ever marked for terminal clawback in a real run (the exposure is config-driven, not state-derived).
 
 ## Queries used
 
-- `grep` over `src/farmbench` for `deferredPayStorageFeeCents`, `BUYER_DEFAULT_HAIRCUT_PCT`,
-  `buyerDefaultKey`, `settleDueCollections`, `settleDueForwardContracts`, `receivableCents`.
-- Direct reads of the cited files and lat.md sections.
+- `grep` over `src/farmbench` for `deferredPayStorageFeeCents`, `CONTRACT_FEE_BANDS`,
+  `deferredPayStorage`, `BUYER_DEFAULT_HAIRCUT_PCT`, `buyerDefaultKey`, `buyer_default`,
+  `settleDueForwardContracts`, `pending_payment`, `receivableCents`, `paymentYearIndex`,
+  `contractFeeBandMenu`, `deferredSaleClawbackCents`, `DEFERRED_SALE_SETTLEMENT_RISK_PCT`,
+  `deferredSaleExposureCents`, `contractFeeBandMenu`.
+- Direct reads of the cited files and of the listed `lat.md` sections.
+- `lat search` / `lat locate` returned no sections in this workspace during the run, so
+  direct reads and `grep` were used instead.
 
 ## Evidence-class summary
 
 | Class | Count |
 | --- | --- |
-| source-verified | all material claims |
+| source-verified | all 7 findings |
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
 
-## Enhancement pass
+## Known-good checks
 
-- Re-verified against current source (2026-12-08), no probe:
-  - `deferredPayStorageFeeCents` still has no caller: grep over `src/farmbench` returns only the definition at `calibrated-finance.ts:107`.
-  - Deferred booking/collection: `marketing-contracts.ts:1233`, `:1256`, `:1432`, `:821-832`, `:835-870`; caller `market-system.ts:435`.
-  - Buyer-default path: marker key `marketing-contracts.ts:151-153`, read `:836-841`, clear `:301-313`; appeal tool `market-channels.ts:314-322`; no writer.
-  - Collection-delay branch: `:163`, `:902-929`; the only `collection` scheduled items come from that branch.
-  - New: moisture-excused bushels vs the contract invariant (`marketing-contracts.ts:1260-1271`, `invariants.ts:1720-1733`, `dispatcher.ts:1518-1535`).
-- Grep queries used: `deferredPayStorageFeeCents`; `BUYER_DEFAULT_HAIRCUT_PCT|BUYER_DEFAULT_COLLECTION_RECOVERY_PCT|buyer_default|buyerDefaultKey`; `settleDueCollections|settleDueForwardContracts`; `storageFee|storageMonths|storage_months`; `kind: 'collection'`; `appeal_contract_default|clearBuyerDefaultMarkers`; `moistureRejectedQuantity`; `assertStateInvariants`.
-- Could not re-verify: any 365-day run outcome (no dispatcher probe authorised).
-- Evidence-class summary: source-verified for every re-checked claim; runtime-probed 0.
+- The deferred contract is validated and persisted with a payment year/day that must fall
+  strictly after delivery (`src/farmbench/engine/state/invariants.ts:1650-1670`).
+- Collection posts once and zeroes the receivable
+  (`src/farmbench/engine/marketing-contracts.ts:855-915`).
+- The haircut arithmetic is balanced when it does run
+  (`src/farmbench/engine/marketing-contracts.ts:860-890`).

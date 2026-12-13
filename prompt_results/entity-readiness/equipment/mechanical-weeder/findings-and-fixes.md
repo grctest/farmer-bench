@@ -1,64 +1,73 @@
-# Findings and fixes — Mechanical weeder
+# Findings and fixes: Mechanical weeder (`mechanical_weeder`)
 
-No runtime probe was performed; all findings are source-derived.
+Ranked by severity. Re-derived from current source for this audit. Severity
+counts: **Critical 0, High 0, Medium 3, Low 2**.
 
-## WEED-01 (Medium, open) — Cultivation does not move the herbicide-resistance treadmill
+## Medium
 
-- **Location:** `src/farmbench/engine/crop-operations.ts:178` `weedResistanceForOrder` (mechanical stamp), vs the chemical resistance model in `src/farmbench/engine/application-constraints.ts` / `pests.ts` (`resistanceFactorAfterSpray`).
-- **What the prompt claims:** resistance-treadmill state moves when chemical control is skipped in favour of cultivation.
-- **What the source does:** a completed weed pass stamps `field.weedResistance` (mode `weeder`/`hoe`, same-mode streak, cross-field carrier via an uncleaned machine) and discounts that pass's efficacy. It never touches the herbicide-resistance factor.
-- **Why it matters:** mechanical weeding has no resistance-relief benefit in the model; the agent cannot reduce chemical resistance by cultivating.
-- **Fix:** when a mechanical pass completes, apply a bounded reduction to the chemical resistance state (or record a `chemicalResistanceRelief` on the field) using the existing `resistanceFactorAfterSpray` scale, and disclose it.
-- **Positive regression:** repeated mechanical passes on a field lower the chemical resistance factor relative to continued spraying.
-- **Negative regression:** an uncleaned shared machine still carries its mechanical streak; the caller's resistance labels remain ignored.
-- Re-verified: `src/farmbench/engine/crop-operations.ts:178-249` stamps only `field.weedResistance`; the chemical resistance path is `resistanceFactorAfterSpray` in `src/farmbench/engine/application-constraints.ts:1805` consumed by `agronomy.ts:663,714` and `pests.ts:1218` (source-verified).
+### WEED-01: cultivation does not move herbicide-resistance state
 
-## HOE-01 (Low, open) — Row-spacing/canopy refusals incomplete
+- Evidence: the mechanical pass persists `field.weedResistance`
+  (`src/farmbench/engine/crop-operations.ts:179-250`, `:1693`) and applies it to
+  its own efficacy, while herbicide resistance is derived only from spray
+  orders by `src/farmbench/engine/agronomy.ts#fieldMoaResistance` (`:620`).
+  Skipping a spray avoids new accrual but never relieves the existing record.
+- Fix: in the agronomy resistance read (or the weed completion), apply a bounded
+  rotation credit for mechanical passes on the same field, or publish the two
+  records together and document that mechanical control is resistance-neutral.
+- Positive regression: a field with a high herbicide-resistance record that
+  receives two mechanical passes shows a lower effective resistance (or a
+  disclosed neutral verdict) and the next spray's efficacy reflects it.
+- Negative regression: a spray-only sequence still accrues resistance, and a
+  mechanical pass alone never upgrades a herbicide label.
 
-- **Location:** `src/farmbench/tools/registry-work-order-activation.ts:863` (`HOE_NON_ROW_CROP`), `:926` (`WEED_TOO_LARGE_FOR_MECHANICAL`); `weedPassTimingOutcome` in `crop-operations.ts:1625`.
-- **What the prompt claims:** a row-spacing/canopy mismatch is refused or consequential.
-- **What the source does:** non-row crops and oversized weeds are refused at activation, but a narrow canopy/row-spacing mismatch is priced as timing injury rather than refused.
-- **Fix:** add an explicit refusal code for a canopy/row-spacing mismatch, or document the injury as the intended consequence.
-- **Positive regression:** a weeder on a crop whose canopy closes over the row is refused with a specific code.
-- **Negative regression:** a valid row crop still books.
-- Re-verified: `src/farmbench/tools/registry-work-order-activation.ts:863` (`HOE_NON_ROW_CROP`), `:911` (`WEED_PRESSURE_BELOW_THRESHOLD`), `:926` (`WEED_TOO_LARGE_FOR_MECHANICAL`); timing injury via `weedPassTimingOutcome` (`src/farmbench/engine/application-constraints.ts:1053`) at `crop-operations.ts:1625` (source-verified).
+### COLD-EXPOSURE-CAP: six-night annual cap absent
 
-## WEEDER-04 (Low) — No calibration kind for the weeder
+- Evidence: per-night 8% cap `src/farmbench/engine/machinery.ts:1688-1705`;
+  unbounded nights with only `coldExposureCount` damping
+  (`machinery-system.ts:2667-2686`).
+- Fix: persist and enforce six charged nights per `yearIndex`, reset at the year
+  boundary.
+- Positive regression: night 7 charges zero; night 6 still charges.
+- Negative regression: a laid-up machine charges nothing; one charge per day.
 
-- **Location:** `calibrationKindsForMachine` `src/farmbench/tools/registry/machinery-logistics.ts:67` (no `weeder`).
-- **What the prompt claims:** no bogus interval, but depth/tine/tyre settings are checked where exposed.
-- **What the source does:** the weeder maps to `[]`; nothing is calibratable and no setting is checked.
-- **Fix:** add a `weeder` calibration kind (working depth) with a bounded consequence and a disclosure notice, or document that none exists.
-- **Positive regression:** a mis-set depth is disclosed before the acreage is worked.
-- **Negative regression:** no fake overdue notice for a new weeder.
-- Re-verified: `src/farmbench/tools/registry/machinery-logistics.ts:67-106` maps no `weeder` kind (source-verified).
+### USED-BASIS: used weeder NAV is under half its price
 
-## WEEDER-05 (Low) — Cold-season wear multiplier is 4, not 2
+- Evidence: used price 472,500¢ (`equipment.json:671`) vs appraisal basis
+  `522,000 × 0.5 × 0.75 = 195,750¢` (`machinery.ts:618-633`;
+  `transaction-friction.ts:127-142`).
+- Fix: reconcile the used listing price with the appraisal/NAV basis and
+  disclose the write-down before the debit.
+- Positive regression: used NAV is within a stated margin of the price paid.
+- Negative regression: immediate used resale still cannot recover the price.
 
-- **Location:** `COLD_WEAR_MULTIPLIER` `src/farmbench/engine/machinery.ts:181`.
-- **Fix:** correct the prompt/docs (or the constant if 2 was intended).
-- Re-verified: `src/farmbench/engine/machinery.ts:181` (`COLD_WEAR_MULTIPLIER = 4`) against 0.5 in season at `machinery-system.ts:450` (source-verified).
+## Low
 
-## [INVALIDATED] WEEDER-06 (Medium) — `resaleValueAtCondition` ignores engine hours
+### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
 
-[INVALIDATED] Reason: no sale outlet prices from `resaleValueAtCondition` alone - `sell_machine` uses `machineSaleQuoteCents` (`src/farmbench/tools/registry/machinery.ts:1495-1497`) which returns `realisticResaleValueCents` (`src/farmbench/engine/machinery.ts:1773-1778`), and that includes hours/age; `resaleValueAtCondition` is only the condition component inside it (`machinery.ts:565-579`). The proposed fix is already implemented.
+- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at
+  `machinery-system.ts:453-456`.
+- Fix: settle the intended constant and update one authority.
 
-- **Location:** `src/farmbench/engine/machinery.ts:488`.
-- **What the prompt claims:** resale prices from persisted condition and hours.
-- **What the source does:** condition only; auction (`:1822`) and `realisticResaleValueCents` (`:565`) include hours.
-- **Fix:** price private sale via `realisticResaleValueCents`.
-- **Positive regression:** high-hours weeder quotes lower at equal condition.
-- **Negative regression:** leased machine still quotes 0.
+### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
 
-## Enhancement pass summary
+- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
+- Fix: make it an option or delete the dead branch.
 
-| ID | Disposition |
+## Stage verdict summary
+
+| Stage | Verdict |
 |---|---|
-| WEED-01 | Confirmed - cultivation still does not move chemical resistance |
-| HOE-01 | Confirmed - canopy/row-spacing mismatch is injury, not a refusal |
-| WEEDER-04 | Confirmed - no weeder calibration kind |
-| WEEDER-05 | Confirmed - cold wear multiplier is 4 (8x warm) |
-| WEEDER-06 | Invalidated - private sale already prices through the hours-aware `realisticResaleValueCents` |
-| New | 0 |
-
-Confirmed 4 / corrected 0 / invalidated 1 / new 0. All dispositions are source-verified; runtime was not re-probed.
+| 1 Identity | Functional |
+| 2 Acquisition | Functional (USED-BASIS) |
+| 3 Compatibility | Functional |
+| 4 Field conditions | Functional |
+| 5 Calibration | Functional |
+| 6 Capacity/fuel | Functional |
+| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
+| 8 Repair | Functional |
+| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
+| 10 Crop interaction | Partial (WEED-01) |
+| 11 Resale/NAV | Functional (USED-BASIS) |
+| 12 Failure/recovery | Functional |
+| 13 Profit/repeatability | Not verifiable |

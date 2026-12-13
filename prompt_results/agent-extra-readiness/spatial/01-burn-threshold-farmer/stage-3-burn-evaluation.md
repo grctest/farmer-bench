@@ -1,34 +1,28 @@
-# Stage 3: Burn evaluation
+# Stage 3 — Burn evaluation
 
-Drive `burnFactorsForSoil` with a half-covered, over-rate pass: do per-cell burns fire at the same severity as the scalar path, or get mean-diluted?
+Question: drive `burnFactorsForSoil` with a half-covered, over-rate pass; do per-cell burns fire at the same severity as the scalar path, or get mean-diluted across unworked cells?
 
-Verdict: **Partially functional.**
+## What works
 
-## Evidence matrix
+- `burnFactorsForSoil` (`spatial-nutrients-spray-health.ts#burnFactorsForSoil`) is pure and identical for both paths:
+  - N: `ratio = soilN/totalN`; above 1.4 → `max(0.3, 1-(ratio-1.4)*0.25)`.
+  - P: `totalP>0 && soilP>1500 && soilP/totalP>25` → `max(0.7, 1-(ratio-25)*0.05)`; K symmetric.
+- The legacy scalar path calls it directly (`crop-nutrients.ts:287`) and multiplies the result into `nutrientQuality` (`crop-nutrients.ts:306-308`).
+- The grid path calls it from `nutrientCellTick` (`src/farmbench/engine/spatial/kernels.ts#nutrientCellTick`, lines 153-162) against each cell's own raster N/P/K, then multiplies into `nutrientQuality`. Because it is per cell, a burnt cell cannot drag an unburnt cell's factor down (and vice versa) inside the kernel.
+- `applyCropNutrientUptakeToCell` (`spatial-nutrients-spray-health.ts#applyCropNutrientUptakeToCell`) is the zone analogue and also calls the shared function.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | Exported (`spatial-nutrients-spray-health.ts:254`). |
-| Reachable | Yes | Two live callers: `crop-nutrients.ts:287` (scalar) and `spatial/kernels.ts:155` (grid). |
-| Executed | Yes | Called every agronomy tick per dirty cell through `nutrientCellTick`. |
-| Effective | Partial | Burn factor is per cell, but the inputs are static rasters; an application does not change them. |
-| Observable/recoverable | Partial | Only via `qDayByZone` after Night close. |
-| Settled/durable | Yes | `runningDayQ.nutrient` → `qDay` (`grid-tick.ts:839-851`, `969-973`). |
-| Repeatable/economical | Yes | Pure function. |
+## What is broken
 
-## Per-stage trace
+- No live caller reaches `burnFactorsForSoil` with a *tool-driven over-application* on the grid. The grid N/P/K rasters are seeded once from `field.soil` by `allocSoilsForField` → `allocFieldGrid` (`grid-tick.ts:356,481`) and thereafter only debited by uptake (`grid-tick.ts:819-831`). Per-zone fertilizer writes `field.zoneSoils` (`crop-zone-commit.ts#writeZonePlots`), and nothing copies `zoneSoils` into the rasters. So the soil N ratio a burn needs never rises from an application.
+- `applyCropNutrientUptakeToCell` has **no live caller** (only its definition); it cannot be the per-zone burn path.
+- On the spray side, `sprayDepositCell` is fed `rateVsLabel: sprayBefore` where `sprayBefore` is the persisted `sprayDeposit` layer (`grid-tick.ts:856-863`). No live application ever writes that layer, so it stays 0 and spray damage stays 0; `damage01` only ever decays.
 
-- Tool/schema: fertilizer work order (`fertilize` operation).
-- Registration/availability: zone commit path `applyZoneDECommit` (`crop-zone-commit.ts:191`), reached from `scheduler/index.ts:1084,2467`.
-- Handler: `applyFertilizerToZones` adds nutrients to `zoneSoils` (`crop-zone-commit.ts:699-709`, `871-886`).
-- Engine mutation: grid kernel reads `layers.nitrogenKgHa[cellIndex]` (`grid-tick.ts:738-763`) and calls `nutrientCellTick` → `burnFactorsForSoil` (`kernels.ts:155`).
-- Scheduler/Night caller: `applyGridTickToState` at the agronomy tail (`agronomy.ts:2208`).
-- Persisted state/invariants: grid rasters live in the run-scoped `GridWorld` store (`grid-tick.ts:289-310`), not in `FarmState`.
-- Observation/alert: `nutrientQByZone` goes only to `GridFieldStats` (`grid-tick.ts:1164`); `qDayByZone` reaches `get_grid_status`.
-- Ledger/NAV: `qDay` → `gridQualityFactorFor` → harvest yield and zone NAV.
-- Source symbol: `spatial-nutrients-spray-health.ts#burnFactorsForSoil`, `spatial/kernels.ts#nutrientCellTick`.
-- Evidence class: source-verified.
+## What is correct in isolation
 
-## Why it is only partial
+Given a hand-set raster N above 1.4× demand, the per-cell kernel burns exactly at the scalar curve, and a uniform-input grid matches the scalar oracle by construction (documented in `lat.md/spatial-internals.md#Cell kernels`).
 
-`ensureFieldGrid` seeds rasters once from `field.soil` and returns the existing entry on later ticks without re-seeding (`grid-tick.ts:415-484`, `allocSoilsForField` at `:335-346`). Fertilizer/manure commits write `zoneSoils` (`crop-zone-commit.ts:871-886`), which no grid code reads. The kernel also computes `uptakeN/P/K` but `updateDirtyChunks` writes back only moisture and the quality accumulators, never the N/P/K layers (`grid-tick.ts:738-765`, `839-859`). The per-cell burn therefore evaluates the allocation-seeded pool for the whole season.
+## Assessment
+
+The per-cell arithmetic is right but unreachable from an agent action. This is the central correctness gap of the lens.
+
+Runtime behavior: **not re-probed**.

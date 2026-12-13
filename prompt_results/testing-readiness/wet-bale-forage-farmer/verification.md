@@ -2,68 +2,41 @@
 
 ## Fixed setup
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed**. No bun test, check chain, model provider or lat CLI was run.
+- Seed 42 (prompt suggests `--seed 1`; only the Night `uniform` rolls depend on the seed), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+- Runtime: **not re-probed**. No test suite, check chain, dispatcher probe, model provider or lat CLI was run. Evidence is source + committed artifacts only.
 
 ## What was verified
 
-- `FORAGE_STORAGE` bands: barn 0.5%, field 4%, bag 1.5%, bunker 2.5% monthly; cost 0/0/2/1 cents per kg (`src/farmbench/engine/forage-constants.ts:7-12`).
-- `advanceForageNight` is called from the Night labour pass (`src/farmbench/engine/labor-system.ts:502`).
-- Mass loss, moisture multiplier, combustion roll and posting, and quality decay are implemented in `advanceForageNight` (`src/farmbench/engine/forage.ts:702-812`).
-- `baleForage` refuses severe moisture and full storage, charges storage cost, and mints the lot (`:922-1024`, `:1078-1150`).
-- `advanceStoredCropQuality` does not double-count quantity/value for `nightlySpoilageOwned` forage lots (`src/farmbench/engine/crop-quality.ts:1333-1365`).
-- Winter feed shortfall purchases hay/silage (`src/farmbench/engine/forage.ts:660-676`).
+- `FORAGE_STORAGE` publishes barn 0.5%, field 4%, bag 1.5%, bunker 2.5% monthly loss with 0/0/2/1 cents-per-kg cost (`src/farmbench/engine/forage-constants.ts:7-12`).
+- `advanceForageNight` is called from the labour/Night system (`src/farmbench/engine/labor-system.ts:549`) and applies storage loss, combustion and lot quality decay (`src/farmbench/engine/forage.ts:680-874`).
+- Baling refuses moisture at or above the severe gate and stamps combustion risk above the safe band (`src/farmbench/engine/forage.ts:922-924`, `:1025-1038`).
+- `consumeInventoryQuantity` reduces quantity and value together (`src/farmbench/engine/storage-logistics.ts:885-925`).
+- `advanceStoredCropQuality` runs in agronomy and skips the physical loss for owned forage lots while writing grade/`storageLossPct` (`src/farmbench/engine/agronomy.ts:2150`; `src/farmbench/engine/crop-quality.ts:1333-1365`).
+- `sell_forage` applies the spoilage share and effective grade (`src/farmbench/tools/registry/markets.ts:790-805`).
 
 ## What was not verified
 
-- No seeded run, so expected quality losses are computed from the source constants, not observed.
-- `dailyWeather` coupling to windrow moisture was not traced line-by-line; the bale value path reads the persisted windrow moisture advanced by `advanceCuring` (`src/farmbench/engine/forage.ts:693-698`).
-- No invariant sweep executed.
+- No dispatcher run, so baling and sale success paths are inferred from handler code, not executed.
+- No seeded Night run to measure actual kg lost or combustion frequency.
+- No invariant sweep executed; `assertForageState` was read, not run.
 
-## Queries used
+## Queries used (rg/grep equivalents)
 
-- `FORAGE_STORAGE|baleForage|advanceForageNight|advanceStoredCropQuality` under `src/farmbench`.
-- `costCentsPerKg` under `src/farmbench`.
+- `FORAGE_STORAGE|FORAGE_STORAGE_CAPACITY_KG|advanceForageNight|baleForage|combustionRiskPct` under `src/farmbench`.
+- `consumeInventoryQuantity|storageLossPct|nightlySpoilageOwned` under `src/farmbench`.
+- `advanceStoredCropQuality` under `src/farmbench`.
+- `sell_forage|haySiloHeatingRisk|forageLotSaleBlockReason` under `src/farmbench`.
 
 ## Evidence summary
 
 | Claim | Class | Location |
 | --- | --- | --- |
-| Storage loss rates | source-verified | `src/farmbench/engine/forage-constants.ts:7-12` |
-| Night spoilage live | source-verified | `src/farmbench/engine/labor-system.ts:502` |
-| Combustion posts loss | source-verified | `src/farmbench/engine/forage.ts:743-781` |
-| Quality roll vs daily loss | source-verified | `src/farmbench/engine/forage.ts:798-804` |
-| Forage quantity owned by forage path | source-verified | `src/farmbench/engine/crop-quality.ts:1353-1362` |
+| Storage bands and costs | source-verified | `src/farmbench/engine/forage-constants.ts:7-12` |
+| Night spoilage uses the band | source-verified | `src/farmbench/engine/forage.ts:702-729` |
+| Combustion posts a bounded loss | source-verified | `src/farmbench/engine/forage.ts:734-795` |
+| Spoilage has no ledger posting | source-verified | `src/farmbench/engine/forage.ts:715-729` |
+| Per-day floor zeroes small lots | source-verified | `src/farmbench/engine/forage.ts:720-726` |
+| Heating/sale-block branches unreachable | source-verified | `src/farmbench/engine/forage.ts:922-924`, `:309-323`, `:798-810` |
+| Lot qualityPct has no NAV/price consumer | source-verified | `src/farmbench/engine/forage.ts:798-818` |
 
-## Enhancement pass
-
-Re-verified against current source (runtime not re-probed; all source-verified):
-
-- F-M1: `forage.ts:712-714` (`> 22` multiplier, `dailyLossRate =
-  monthlyLossPct*mult/100/30`) and `:798-804` (`roll < dailyLossRate ? 1 : 0`,
-  heating `-2`); `forage-constants.ts:7-12` bands unchanged. Expected annual
-  quality loss ~0.49 (field) / ~0.06 (barn) recomputed. Confirmed Medium.
-- F-L2: mass loss only `consumeInventoryQuantity` (`:727-729`); combustion
-  posts `losses`/`inventory` (`:762-781`). Confirmed Low.
-- F-L3: `forage.ts:712` `> 22` vs `crop-quality.ts:1339` `>= 22`. Confirmed Low.
-- NEW-01: baling refuses `>= WET_BALING_SEVERE_MOISTURE_PCT` (`:922-924`), the
-  lot moisture is stamped once (`:1086`) and never changed in the Night pass,
-  while heating requires `>=` the same constant (`:798`), and the sale guards
-  use `>=` (`:342`) / `>` (`:320`). The branch is unreachable for minted lots.
-- NEW-02: `lossKg` floors `trackedKg * dailyLossRate` each night with no
-  remainder (`:720-726`); thresholds are ~6,000 kg (barn), ~2,000 (bag),
-  ~1,200 (bunker), ~750 (field) below which loss is always zero.
-
-Queries/reads used: `WET_BALING_SEVERE_MOISTURE_PCT|WET_BALING_COMBUSTION_RISK|FORAGE_COMBUSTION_MAX_LOSS_SHARE`
-in `forage.ts`; `moisturePct:` and `lots:` across `src/farmbench` to look for
-another lot writer or a later moisture mutation; `ForageLotRecord` references;
-direct reads of `forage.ts:140-169,300-359,685-824,900-959,1020-1109`,
-`forage-constants.ts:1-40`, `crop-quality.ts:1325-1374`,
-`labor-system.ts:490-514`, plus `lat.md/crops.md:113-119` and
-`lat.md/crop-operations.md:27-41`.
-
-Evidence classes this pass: source-verified for all five findings;
-committed-artifact for design-doc statements; runtime-probed 0.
-
-Dispositions: confirmed 3 (F-M1, F-L2, F-L3), corrected 0, invalidated 0,
-new 2 (NEW-01, NEW-02).
+Evidence classes: source-verified for all findings; runtime-probed none; committed-artifact none new; historical none.

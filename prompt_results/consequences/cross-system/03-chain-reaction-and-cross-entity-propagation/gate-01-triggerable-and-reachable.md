@@ -1,25 +1,24 @@
-# Gate 1 — Triggerable and reachable
+# Gate 01 — Triggerable and reachable
 
-**Verdict: Fully functional (source-verified).**
-
-A public tool, work order or Night path creates the local failure that starts each chain.
+A public tool, work order or Night path creates the local failure; narrative adjacency does not count.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `spray_field`, `start_work_order`, `sell_product`, `move_herd`, `buy_livestock`; `TOOL_REGISTRY` |
-| Registration / availability predicate | `availableToolsForState` |
-| Handler | `dispatcher.ts#invokeToolCore` |
-| Engine mutation | `community.ts#recordDriftComplaint`, `water-rights.ts#applyBurstFromField`, `machinery.ts#applyMachineWear` |
-| Scheduler / Night caller | `scheduler/index.ts#runScheduler`, `tick.ts#runTick` |
-| Persisted state | neighbour `standing`, `FieldState.burstUntilDay`, machine condition |
-| Observation / alert | `environmentalReadinessAlerts` |
-| Recovery action | repair, contain, apologise |
-| Buyer / disposal gate | `livestockSaleGate`, `communityStandingMultiplier` |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Exact source symbol | `src/farmbench/engine/community.ts#recordDriftComplaint` |
-| Evidence class | source-verified |
 
-## Notes
-Each origin failure is reachable through a normal tool: spraying near a neighbour, working a field
-with a burst system, or running a machine to failure. No prose-only scenario is relied on.
+- **Public tool/action and schema**: `buy_livestock`/`move_herd`, `plant_field`/`spray_field`, `repair_machine`, `manage_water_ops`, `pause_work_order`, `sell_product`, `file_complaint`-style community actions.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]], [[src/farmbench/tools/registry.ts#availableToolsForState]].
+- **Handler**: per-domain registry handlers.
+- **Engine mutation**: disease episode, wet-hours stamp, wear/grounding, burst, drift complaint, injury.
+- **Scheduler/Night caller**: `livestock`, `agronomy`, `machinery`, `labor`, `markets`, `finance` in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
+- **Persisted state**: `HealthEpisodeState`, `InventoryLotState`, `MachineState`, `FieldState`, `NeighbourState`, `WorkerSeamState`.
+- **Observation/alert**: origin and hop notices with enabling tools.
+- **Recovery action**: treat, dry, repair, contain, apologise.
+- **Buyer/disposal gate**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]], [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
+- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]], [[src/farmbench/engine/scoring.ts#computeNav]].
+- **Exact source symbol**: [[src/farmbench/engine/tick.ts#runTick]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+Each origin failure in the propagation matrix is reachable through a registered tool or a Night system: buy/move a sick animal, harvest wet grain, break a machine mid-order, let a water right lapse or burst a pipe, spray toward a neighbour, injure the owner. No gate-1 finding.
+
+**Result: PASS.**

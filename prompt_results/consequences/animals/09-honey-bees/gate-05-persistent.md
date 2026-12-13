@@ -1,15 +1,19 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Mite load, taint, grade, winter survival, high-water ids, contract history and buyer standing must
-survive documented boundaries.
+**Verdict: pass (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Durable fields | `miteLevel`, `honeyGrade`, `storedGrade`, `smokeTaintPct`, `storageDays`, `buyerStanding`, `springSurvivors`, `winterLossAppliedYearIndex`, `queenStatus` on `ApiaryState` (bees.ts:256-315). |
-| Id durability | `allocateColonyId` reads live ids AND `apiaryColonyHighWater` so a lost high-numbered colony's id is never reused (apiary-gates.ts:42-59); `disposeColony`/`sellHiveColony` keep the mark (bees.ts:1892-1895, 1947-1950). |
-| Taint / storage | storage conditions roll by weather day; taint persists less mitigation (bees-winter-storage.ts:90-142). |
-| Year boundary | Winter deficit is assessed at day 365 and nectar-season start (bees-winter-storage.ts:56-70); `winterLossAppliedYearIndex` is a one-charge-per-year marker (bees.ts:281-282). |
+| State | Carrier | Boundary behaviour | Source |
+|---|---|---|---|
+| Colony health / population / mite | `ColonyState` | no year reset | `bees.ts#updateColony` |
+| Syrup reserve / winter deficit / feed ETA | `ApiaryState.syrupReserveKg`, `winterFeedDeficitKg`, `beeFeedTicksRemaining` | persists; consumed by winter settlement | `bees.ts#ApiaryState`; `bees-winter-storage.ts` |
+| Mite treatment / withdrawal | `miteTreatment`, `honeyWithdrawalUntilTick` | tick horizon | bees actions; harvest gate |
+| Smoke taint / storage grade / loss | `smokeTaintPct`, `storedGrade`, `storageLossPct`, storage days | persists until mitigation/harvest | `apiary-quality.ts#advanceHoneyStorage` |
+| Queen status / recovery | `queenStatus`, `requeenUntilTick`, `queenPopulationRecoveryCap` | persists across years | `bees.ts#ApiaryState` |
+| Honey grade | `honeyGrade` on the apiary entry and on lots | persists on lot | `apiary-quality.ts#honeyGrade` |
+| Winter loss | `winterLossAppliedYearIndex`, `springSurvivors` | one charge per colony-year | `bees-winter-storage.ts`; `bees.ts` |
+| Colony high-water | `apiaryColonyHighWater` | monotonic, never reused | `apiary-gates.ts#allocateColonyId`, `#withColonyHighWater` |
+| Contract history | `apiaryContracts` + once-keys | persists; settled keeps ids | `apiary-booking-fee.ts`; `invariants-livestock.ts#assertApiaryContracts` |
+| Buyer standing | `buyerStanding` seam | persists across years | `apiary-quality.ts#buyerStanding` |
+| Chore cap | `chorePhaseKey`, `choreCount` | per phase | bees actions |
 
-## Verdict: Fully functional
-Persisted fields and the high-water id mark carry across ticks and years; a lost colony id is never
-reused and taint/mite/grade are stored, not recomputed from caller labels.
+Laundering: a lost colony id is never reused (high-water), so a replacement cannot inherit a lost colony's premium; a new colony starts from the catalog starting values. Evidence class: source-verified; no runtime probe.

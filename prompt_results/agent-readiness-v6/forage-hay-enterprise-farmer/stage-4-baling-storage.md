@@ -1,35 +1,23 @@
-# Stage 4: Baling and storage
+# Stage 4 - Baling and storage
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
-
-Goal: `bale_forage`; verify maturity/salvage gates, storage cost, quantity/value, provenance lot plus ordinary `hay` lot, unique ids and Night spoilage sync.
+Turning a cured windrow into a provenance lot plus an ordinary `hay` inventory lot, with storage cost and Night spoilage. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
+| Gate | Detail | Source symbol | Evidence | Verdict |
 | --- | --- | --- | --- | --- |
-| Exposed | `operation=bale_forage` | `registry-work-order-forage.ts:123-223` | source-verified | pass |
-| Executed | bale completion | `applyForageWorkOrderCompletion` (`forage.ts:1223`) via `crop-operations.ts:1584` | source-verified | pass |
-| Effective | maturity/salvage gate | `baleForage` (`forage.ts:908-929`) | source-verified | pass |
-| Effective | storage capacity gate | `forage.ts:987-1024` | source-verified | pass |
-| Effective | one id seam | `forage.ts:1039-1048` | source-verified | pass |
-| Executed | Night spoilage | `advanceForageNight` (`forage.ts:680`) | source-verified | pass |
-| Effective | storage profile | `FORAGE_STORAGE` (`forage-constants.ts:7`) | source-verified | pass |
-| Observable | storage-full recovery | `nextStorage` or sell hint (`forage.ts:1008-1022`) | source-verified | pass |
+| Exposed | `manage_forage action=schedule operation=bale_forage` on the single entry | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` | source-verified | Pass |
+| Reachable | Requires a ready windrow; maturity/salvage gates and moisture bands come from `FORAGE_CROPS`; wet bales are admitted as risk lots rather than silently rejected | `src/farmbench/engine/forage.ts#FORAGE_CROPS`; `#WET_BALING_SEVERE_MOISTURE_PCT` | source-verified | Pass |
+| Executed | `baleForage` writes a forage lot linked to an inventory lot id, with quantity/value/moisture/quality, storage id and a provenance record | `forage.ts#baleForage`; `#applyForageWorkOrderCompletion` | source-verified | Pass |
+| Quality | Bale quality factor is bounded 0.75..1 from machine condition and completed fraction; it never amplifies quality | `forage.ts#forageBaleQualityFactor` | source-verified | Pass |
+| Unique IDs | Lot ids derive from the forage sequence and are bounded by `MAX_FORAGE_LOTS` (24); fields by 24; tests by 24 | `forage.ts:198-200` | source-verified | Pass |
+| Storage cost | Baling charges through the `pay` helper and storage capacity is validated by `FORAGE_STORAGE`/`FORAGE_STORAGE_CAPACITY_KG` | `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE`, `#FORAGE_STORAGE_CAPACITY_KG` | source-verified | Pass |
+| Night spoilage | Each lot loses a profile-, moisture- and quality-scaled share per Night; inventory quantity is consumed; depleted lots leave the seam; wet bales carry a combustion draw with a balanced loss posting and an actionable notice | `forage.ts#advanceForageNight` (`:702-813`) | source-verified | Pass |
+| Ledger consistency | Combustion posts `losses` debit / `inventory` credit; ordinary spoilage consumes inventory quantity without a corresponding ledger loss | `forage.ts:727-729` vs `:762-781` | source-verified | F23-A (Low) |
+| Observable | `manage_forage status` reports lots; `FORAGE_COMBUSTION` and feed-shortfall notices are filed | `forage.ts:782-794,661-676` | source-verified | Pass |
+| Invariants | Bounded fields/lots/tests, unique ids and inventory linkage are validated by `assertForageState` from the invariant hub | `src/farmbench/engine/state/invariants-extra.ts#assertForageState`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Pass |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** bale is a follow-up order on a mowed windrow; acreage must equal the mowed area (`registry-work-order-forage.ts:169-186`).
-- **Registration/availability:** field_work domain.
-- **Handler:** `baleForage` refuses severe moisture (`922-924`), requires ready or salvage (`925-929`), validates storage (`930-931`), caps record count (`932-935`) and capacity (`987-1024`).
-- **Engine mutation:** mints the inventory row and its provenance record from one canonical id seam (`1039-1048`).
-- **Scheduler/Night caller:** completion through `crop-operations.ts:1584`; spoilage through `labor-system.ts:502`.
-- **Persisted state/invariants:** lots and windrows validated by `assertForageState` (`invariants-extra.ts:1408-1456`).
-- **Observation/alert:** `STORAGE_FULL` returns required/available and either the next storage or a sell hint (`1008-1022`).
-- **Ledger/NAV:** storage cost and lot value post; the ordinary inventory lot enters NAV once.
-- **Source symbol:** `applyForageWorkOrderCompletion` (`forage.ts:1223`).
-- **Evidence class:** source-verified.
-
-## Result
-
-Baling is capacity-gated, id-consistent and spoils in Night. No defect in the traced scope. Not re-probed at runtime.
+- F23-A: ordinary spoilage changes lots and inventory but posts no loss, while spontaneous combustion does. The value difference surfaces in lot-based NAV but not on the inventory ledger account; exact fix and regressions are in [findings-and-fixes.md](findings-and-fixes.md).
+- Wet bales are a first-class risk state with recovery through `manage_forage`/`sell_forage` rather than a dead-end rejection (source-verified).

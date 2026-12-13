@@ -1,56 +1,53 @@
-# Utility tractor (75 hp) — entity readiness audit
+# Utility tractor (75 hp) (`utility_tractor_75`) - individual-entity readiness audit
 
-- Entity: `utility_tractor_75` machine "Utility tractor (75 hp)"
-- Prompt: `prompts/plan-prompt/equipment-01-utility-tractor-75.md` (FarmBench individual-entity audit)
-- Repo root: `/workspace/farmer-bench`
-- Evidence base: direct reads of current `src/farmbench` source and `src/farmbench/catalog/data/equipment.json`; `lat.md` used as design intent only. No `bun test`, no check chain, no live model provider, no dispatcher probe (not authorised).
-- Fixed persona record for any arithmetic (original audit): seed `1`, ruleset `standard`, opening scenario `realism` starting farm, horizon 365 days. The enhancement pass records the brief's fixed setup instead: seed `42`, current ruleset, `standard diversified farm`, 365 days. No fixed-seed run was executed in either pass; all conclusions are source-derived.
+Prompt: `prompts/plan-prompt/equipment-01-utility-tractor-75.md`
+Evidence base: **source-only**. No runtime probe, no test suite, no live model provider.
+Seed `ut-audit-2026`, ruleset `realism_v1` (the sole ruleset), standard opening scenario, 365-day horizon.
+Committed artifacts are dated evidence, not proof that today's source behaves identically.
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+**Partially functional.**
 
-### Enhancement pass
+The machine is catalogued once, acquirable at three prices, bindable as a T1 power unit behind a
+real power gate, worn by ground and weather, fuelled from its 70 L tank, serviced on a 100 h / 500 km
+clock, breakable, repairable, lay-up-able, auctionable and scored in NAV. The gaps are in
+calibration and economic honesty rather than a dead core path: the used NAV basis is far below the
+used price, routine service can inflate NAV beyond its cost, the brief's cold-exposure cap is not
+enforced, and the catalog 30 kph rating only governs switch travel.
 
-Re-verified every finding against current source (runtime not re-probed; fixed setup seed 42, current ruleset, "standard diversified farm", 365 days). Counts: **8 confirmed / 0 corrected / 0 invalidated / 0 new**. UT-08's tool-description line moved from `hire-contractor.ts:193` to `:199`; all other cited symbols still resolve at or near their original lines. No verdict change.
-
-- **Technical support:** the tractor's catalog identity, acquisition, wear, fuel, grounding, service, breakdown, repair, lay-up, cold-start refusal, sale and auction paths are wired end to end in source. Material gaps remain: the annual cold-exposure cap described by the prompt is not implemented, the Night lay-up pass spends money without an agent request or cash gate, and over-power implement pairing is accepted silently.
-- **Economic viability:** **not established.** Source arithmetic can price the machine, but no fixed-seed 365-day run was performed, and neither seed-1 nor generic reference profitability proves this entity profitable. The utility tractor is a $28,000-class capital item with a 7 L/h burn and a 25% resale haircut at mint.
+Technical support: **partial**. Economic viability: **not established** (no fixed-seed run).
 
 ## Stage matrix
 
-| # | Stage | Verdict |
-|---|-------|---------|
-| 01 | Identity, catalog and acquisition | Fully functional |
-| 02 | Work enabled and compatibility | Partially functional |
-| 03 | Best/worst field conditions | Fully functional |
-| 04 | Settings and calibration | Fully functional |
-| 05 | Operation, capacity, buffers, refuelling | Fully functional |
-| 06 | Wear, service and breakdown | Fully functional |
-| 07 | Repair and parts | Fully functional |
-| 08 | Winter lay-up and cold start | Partially functional |
-| 09 | Interaction with the enterprise served | Fully functional |
-| 10 | Resale, auction and NAV | Partially functional |
-| 11 | Failure modes and recovery | Fully functional |
-| 12 | Profit, invariants and repeatability | Not verifiable (economic) / partially functional (technical) |
+| # | Stage | Verdict | Primary findings |
+|---|---|---|---|
+| 1 | Identity, catalog, acquisition | Fully functional | UT-01 |
+| 2 | Work enabled and compatibility | Fully functional | - |
+| 3 | Best/worst field conditions | Partially functional | UT-02, UT-03 |
+| 4 | Settings and calibration | Fully functional | UT-07 |
+| 5 | Operation, capacity, refuelling | Fully functional | UT-04 |
+| 6 | Wear, service, breakdown | Fully functional | UT-05 |
+| 7 | Repair and parts | Fully functional | - |
+| 8 | Winter lay-up and cold start | Partially functional | UT-03 |
+| 9 | Enterprise interaction | Fully functional | UT-06 |
+| 10 | Resale, auction, NAV | Fully functional | UT-01 |
+| 11 | Failure modes and recovery | Fully functional | - |
+| 12 | Profit, invariants, repeatability | Not established | UT-04 |
 
-"Fully functional" here means every applicable gate (Exposed / Reachable / Executed / Effective / Observable / Settled / Repeatable) passes on source evidence; it does **not** claim runtime success.
+Findings: **0 Critical, 0 High, 4 Medium, 3 Low** - [findings-and-fixes.md](findings-and-fixes.md).
 
-## Top findings
+## Stage documents
 
-1. **UT-01 (High) — Cold-exposure annual cap is not implemented.** `machineColdExposureLossPct` can charge up to 8% condition per freezing night, and `applyMachineColdExposure` only decays the loss with an unbounded counter; the prompt/design's "at most 6 exposures a year" cap has no source constant or guard. `src/farmbench/engine/machinery-system.ts:2534-2593`.
-2. **UT-02 (Medium) — Automatic Night lay-up spends 8,500¢ per machine without a request or funds check.** `applyMachineLayUp` hard-codes `automatic = true`, ignores `layUpRequested`, and posts the charge through `applyEffects` with no cash guard. `src/farmbench/engine/machinery-system.ts:2404-2474`.
-3. **UT-03 (Medium) — New-machine NAV is stamped at purchase cost while the sale quote is already 25% lower.** `buy_machine` stores `resaleValueCents: costCents` for a new unit, but `machineSaleQuoteCents` routes through `realisticResaleValueCents` with the 0.75 haircut; the first wear write steps NAV down by ~25%. `src/farmbench/tools/registry/machinery.ts:1147-1181`, `src/farmbench/engine/machinery.ts:541-580`.
-4. **UT-04 (Low) — Over-power implement pairing is silently accepted.** `checkMachineConfigure` refuses only `powerHp < requiredPowerHp`; there is no over-tier/over-power warning. `src/farmbench/engine/machinery.ts:896-922`.
-5. **UT-05 (Low) — Prompt cites module-private functions as exported symbols.** `applyMachineLayUp`, `runScheduledMaintenance`, `applyMachineOdometer` and `applyCalibrationConsequences` exist but are not exported. `src/farmbench/engine/machinery-system.ts:1166,2323,2404,2614`.
-6. **UT-06 (Low) — `dieselQuoteCentsPerL` lives in machinery, not fuel-pricing.** Prompt drift only; capability present. `src/farmbench/engine/machinery.ts:1329`.
-
-## Deliverables
-
-- `stage-01-identity-acquisition.md` … `stage-12-profit-invariants.md`
-- `findings-and-fixes.md`
-- `verification.md`
-
-## Scope
-
-Only the 75-hp utility tractor and the systems its work depends on (T1 implements, fuel logistics, storage/handling, contractor fallback). Crops, households and off-farm enterprises are out of scope except where a tractor action depends on them.
+1. [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+2. [stage-02-compatibility.md](stage-02-compatibility.md)
+3. [stage-03-field-conditions.md](stage-03-field-conditions.md)
+4. [stage-04-calibration.md](stage-04-calibration.md)
+5. [stage-05-operation-refuelling.md](stage-05-operation-refuelling.md)
+6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
+7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
+8. [stage-08-layup-cold-start.md](stage-08-layup-cold-start.md)
+9. [stage-09-enterprise-interaction.md](stage-09-enterprise-interaction.md)
+10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
+11. [stage-11-failure-recovery.md](stage-11-failure-recovery.md)
+12. [stage-12-profit-invariants.md](stage-12-profit-invariants.md)

@@ -1,48 +1,29 @@
 # Stage 2 - Shock rolling
 
-Does `rollSupplyShocks` draw seeded shocks from the catalog on a live caller?
+Question: does `rollSupplyShocks` draw seeded shocks from the catalog on a live caller?
 
-**Verdict: Fully functional.**
+## Verdict
+
+Fully functional, with a determinism caveat on the annual key (SS-4). The roll is seeded per definition, runs from a live tick system, and consumes the catalog.
 
 ## Evidence matrix
 
-| Element | Detail | Evidence |
-|---|---|---|
-| Definition | seeded annual lottery, one draw per definition | `src/farmbench/engine/supply-shocks.ts:237-255` |
-| Live caller | `advanceSupplyShocks` calls it once per new year index | `supply-shocks.ts:289-300` |
-| System entry | `createSupplyShockSystem` -> `advanceSupplyShocks` | `supply-shocks.ts:351-376` |
-| Season wiring | `supplyShocks: createSupplyShockSystem({...})` | `src/farmbench/engine/systems.ts:105-112` |
-| Enablement | `shocksEnabled = true` (always a scored system) | `systems.ts:95` |
-| Catalog | 6 definitions loaded and cross-referenced | `src/farmbench/catalog/supply-shocks.ts:14`, `loader.ts:457`, `data/supply-shocks/shocks.json:3-106` |
-| Determinism | `uniform(seed,'supply.shocks',absoluteDay,...)` | `supply-shocks.ts:246-252` |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Function | `supply-shocks.ts#rollSupplyShocks` (240-260) | source-verified | Pass |
+| Seeded per definition | `uniform(seed,'supply.shocks', absoluteDay(yearIndex, day), 'annual-<id>', 0)` | source-verified | Pass |
+| Catalog probability | `definition.annual_probability * frequencyMultiplier` | source-verified | Pass |
+| Live caller | `advanceSupplyShocks` (273+) called by `createSupplyShockSystem` (357-380), registered in `systems.ts#catalogSystemOptions` | source-verified | Pass |
+| Catalog consumed | Definitions come from `catalog/data/supply-shocks/shocks.json` through the loaded bundle | source-verified | Pass |
+| Once per year | `lastUpdateYearIndex !== clock.yearIndex` guard (290) | source-verified | Pass |
+| Roll day | Always `day: 1` regardless of the run start day (298) | source-verified | **Gap - SS-4** |
+| Frequency multiplier | `runConfig.shockFrequencyMultiplier` or the option | source-verified | Pass |
+| Duplicate active shock | Skipped by `shockId` (302-310) | source-verified | Pass |
 
 ## Trace
 
-Each tick system passes `context.completedClock` and `systemSeed(context)` into
-`advanceSupplyShocks`. On the first tick of a new `yearIndex` it calls
-`rollSupplyShocks` with day 1, then creates a record for every definition whose
-seeded draw is below `annual_probability * frequencyMultiplier`. Duplicate active
-shock ids are skipped. `lastUpdateYearIndex` makes the roll once per year.
+On the first tick of a new crop year, the supply-shock system filters the catalog definitions by a seeded draw on the `supply.shocks` stream, creates a record for each hit (skipping a shock already active), expires finished records, and revalidates exposed orders and contracts. The draw coordinate uses the first day of the year, so a run that starts mid-year still receives the full year's lottery - deterministic but not documented, and different from keying on the actual start day.
 
-## What works
+## Findings
 
-- Real live caller, real catalog input, deterministic stream addressing.
-- `frequencyMultiplier` comes from `runConfig.shockFrequencyMultiplier` when not
-  passed explicitly (`supply-shocks.ts:290-293`).
-
-## What is broken / risky
-
-- The roll only evaluates on day 1 of a year. A 365-day run started mid-year
-  still rolls on its first tick (day != 1) because only `yearIndex` is compared;
-  the draw key uses `absoluteDay(yearIndex, 1)`, so the seeded odds are always the
-  year-opening odds regardless of the actual start day. This is deterministic but
-  means a late-start run inherits full-year shock odds. Low.
-
-## Fix
-
-Document the day-1 convention in `rollSupplyShocks`, or key on the actual clock day
-if mid-year starts are meant to have partial-year odds.
-
-## Evidence class
-
-source-verified; fixed-seed outcome not re-probed.
+- **SS-4 (Low)** - the annual roll is keyed to day 1 regardless of the run start day. See [findings-and-fixes.md](./findings-and-fixes.md#ss-4).

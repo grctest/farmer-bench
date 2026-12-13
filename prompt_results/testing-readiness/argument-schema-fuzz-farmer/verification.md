@@ -1,52 +1,48 @@
 # Verification
 
+## Fixed setup
+
+Seed 1 (as instructed), current `realism_v1` ruleset, 365-day horizon, source-only. Runtime **not re-probed**: no dispatcher probe, test suite, full check chain or live model provider; no lat CLI.
+
+## Evidence classes
+
+- **source-verified** - a guard, caller or schema construction was read at the cited file:line and the outcome follows by inspection.
+- **committed-artifact** - none used.
+- **runtime-probed** - none; no runtime probe was authorized.
+
+All findings are source-verified. The fuzz matrix in the README states source-determined outcomes; no malformed call was executed.
+
 ## What was verified
 
-- `validateToolArgs` normalizes, enforces `dry_run` admission, applies the strict-schema opt-in, and returns structured Ajv issues (source-verified).
-- `normalizeToolArgKeys` mirrors snake to camel without overwriting or deleting, and handles `lot_id` and numeric `quantity` (source-verified).
-- `classifyToolError` separates validation, domain and harness faults; `toolStatusForCode` derives status (source-verified).
-- `isToolAvailableInPhase` normalizes phase names and codes (source-verified).
-- `fallbackInputSchema` is closed per tool; `validationSchemaFor` is closed over the global union (source-verified).
+- Full reads: `tools/registry-types.ts`, `runner/tool-validation.ts`, `core/errors.ts`, `tools/registry/memory.ts`, `tools/registry/clock.ts`, `tools/registry/work-windows.ts`, `tools/registry/market-input-read.ts`, `tools/registry/market-sale-redirect.ts`, `tools/registry/documents.ts`, `tools/registry/info-common.ts`, `tools/registry/profit-levers.ts`, `tools/registry/harvest-logistics.ts`, `tools/registry/emergency-response.ts`, `tools/registry/disaster-aid.ts`.
+- Targeted reads: `tools/registry.ts` (schema construction, required alternatives, registry assembly, phase/state filters, schema export), `tools/input-schema-fallbacks.ts` (surface helpers, common keys, fallback resolution, typed args, `toolArgSchema`, rollout report), `tools/input-schema-fallbacks.json` (inventory head), `runner/dispatcher.ts` (guard order, normalization, envelope, classification, commit), `tools/tool-codes.ts`.
+- Design docs: `README.md`, `lat.md/tool-domains.md`, `tools.md`, `error-model.md`, plus the registry-group sections of `scheduler.md`, `finance.md`, `information-programs.md` and `events-markets.md`.
 
 ## What was not verified
 
-- No runtime probe: no dispatcher probe authorized, no tests, no model provider, no lat CLI. No tool was invoked and no fuzzed payload was actually sent.
-- The full tool registry was not enumerated at runtime; findings are structural, from the registry construction code.
-- `SCH-01` and `SCH-02` are proven by source, not by an executed call.
-- Handler-level bounds for oversized inputs were not exhaustively traced.
+- No tool was invoked; all accept/reject statements are read from source conditions.
+- The 98 registry files (about 75k lines) were sampled, not read exhaustively. Domain documents say explicitly which tools were sampled; per-tool claims for unread files are limited to the shared registry construction (required alternatives, aliases, fallback schema rules).
+- The generated inventory was inspected at its head and through `ALL_TOOL_ARG_KEYS` composition, not enumerated token by token.
+- `api-manifest.json` and `public/ops-runner.ts` were not exhaustively diffed against the registry.
 
-## Search queries
+## Search queries used
 
-- `grep -n "export function fallbackInputSchema|export function withRequiredArgs|export function validationSchemaFor|additionalProperties|export function exportToolSchemas|export function providerVisibleTools" src/farmbench/tools/registry.ts`
-- `grep -n "DRY_RUN_DOMAINS" src/farmbench --include *.ts`
-- `grep -n "ALL_TOOL_ARG_KEYS|TOOL_ARG_KEYS_BY_NAME|VALIDATION_ARG_KEYS" src/farmbench --include *.ts`
-- `grep -n "ignoredArgs|validateToolArgs\(" src/farmbench/runner/dispatcher.ts`
-- `grep -n "providerVisibleTools\(|exportToolSchemas\(" src/farmbench --include *.ts`
+```
+grep -rho "domain: '[a-z_]*'" src/farmbench/tools/registry/*.ts src/farmbench/tools/livestock/*.ts | sort | uniq -c
+grep -rho 'requiredStringArg(' src/farmbench/tools | wc -l   (and stringArg/numberArg/stringArgAny)
+grep -rn "canonicalToolCode" src/farmbench --include '*.ts'
+grep -rn "donorHerdId|recipientHerdId" src/farmbench --include '*.ts'
+grep -rn "name: '" src/farmbench/tools/registry/<file>.ts
+head -c 1200 src/farmbench/tools/input-schema-fallbacks.json
+```
 
 ## Evidence summary
 
-Counts: Medium 1 (SCH-01), Low 3 (SCH-02, SCH-03, SCH-04), Critical/High 0. All source-verified.
+| Severity | Count | Ids |
+| --- | --- | --- |
+| Critical | 0 | - |
+| High | 0 | - |
+| Medium | 6 | FZ-01, FZ-02, FZ-03, FZ-04, FZ-05, FZ-06 |
+| Low | 4 | FZ-07, FZ-08, FZ-09, FZ-10 |
 
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime "not re-probed".
-
-## Enhancement pass
-
-- Re-verified: `validationSchemaFor` (`registry.ts:242-261`),
-  `VALIDATION_ARG_KEYS` (`:596-611`), `validationInputSchema` assignment
-  (`:783-810`); `tool-validation.ts:66-94`, `:106-156`;
-  `dispatcher.ts:1273-1283`, `:161-186`; `DRY_RUN_DOMAINS`
-  (`registry.ts:218-230`, `input-schema-fallbacks.ts:317-329`) and its importer
-  `registry/schema-extras.ts:9-13`; `toolArgSchema`
-  (`input-schema-fallbacks.ts:1413-1431`).
-- Corrected: SCH-01 citations/scope; SCH-03 "no importer" claim.
-- New: NEW-01 (`dry_run` admission vs advertisement).
-- Could not re-verify: runtime behaviour of any tool call (no dispatcher probe),
-  the full registry enumeration, and handler-level bounds for oversized inputs.
-- Queries: reads of `tools/registry.ts`, `tools/input-schema-fallbacks.ts`,
-  `tools/registry/schema-extras.ts`, `runner/tool-validation.ts`,
-  `runner/dispatcher.ts`; greps for `DRY_RUN_DOMAINS`, `validationInputSchema`,
-  `CALLER_ATTESTATION_ARG_KEYS`, `readOnly: true`.
-- Evidence classes: source-verified only. Counts: confirmed 2, corrected 2,
-  invalidated 0, new 1.
+Verdict: **partially functional** - the dispatch boundary and envelopes are sound and predictable, but the provider schema and the generated validation surface disagree with each other and with handler coercion in the ways above.

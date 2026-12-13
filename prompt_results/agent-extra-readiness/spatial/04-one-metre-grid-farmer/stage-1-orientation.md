@@ -1,32 +1,22 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-Under seed 42, does the agent see whether a grid exists, its cell size and its ruleset gating before relying on cell data?
+Question: under `--seed 1`, does the agent see whether a grid exists, its cell size and its ruleset gating before it relies on cell data?
 
-Verdict: **Partially functional.**
+## What works
 
-## Evidence matrix
+- `get_grid_status` (`src/farmbench/tools/registry/grid.ts#gridToolEntries`, order 1.7, `*`) reports `cellM`, checksums, moisture means, LOD ladder/degraded/warning, cells/chunks, dirty counts, `qDayByZone`, zone strips and headland rows per field.
+- `get_zone_detail` (`src/farmbench/tools/registry/observability.ts#getZoneDetail`) reports the grid summary (`cellM`, `widthCells`, `heightCells`, `totalCells`) per zone.
+- `get_field_status` reports zone acres, crop, yield potential and progress.
+- LOD downgrades produce a `GRID_LOD_DOWNGRADE` notice in the Morning briefing (`grid-tick.ts:1170-1195` → `buildObservation`).
+- Ruleset gating: there is one ruleset, `realism_v1` (`lat.md/architecture.md#Rulesets and comparability`); `gridTickEnabled` requires a field with `gridRef` and `zones` (`grid-tick.ts:344-350`), and opening fields always carry both (`scenario.ts:724-725`).
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | `get_grid_status` exposes `cellM`, chunks, LOD ladder (`grid.ts:97-130`); zone detail exposes grid geometry (`observability.ts:1317-1325`). |
-| Reachable | Yes | Observe domain, phase `'*'`. |
-| Executed | source-verified | Read-only handlers. |
-| Effective | Partial | Cell size is visible; no gating field is reported because the only ruleset is `realism_v1`. |
-| Observable/recoverable | Partial | LOD downgrade via `lod.warning`; cap fallback not shown. |
-| Settled/durable | n/a | Read-only. |
-| Repeatable/economical | Yes | Paged. |
+## What is missing
 
-## Per-stage trace
+- Coverage degradation is not shown in `get_grid_status`; the agent sees LOD degradation but not the work-order mask fallback there. The fallback rides the scheduler effect stream as a notice instead (`scheduler/index.ts:1112-1123`).
+- The agent cannot see `spatial.gridEnabled`/`zonesEnabled` effects, because those flags have no consumer (see findings).
 
-- Tool/schema: `get_grid_status`, `get_zone_detail`.
-- Registration/availability: `gridToolEntries` (`tools/registry/grid.ts:134`).
-- Handler: `liveGridSummary` (`grid.ts:48-131`).
-- Engine mutation: none.
-- Scheduler/Night caller: n/a.
-- Persisted state/invariants: `field.gridRef` (`state/field-state.ts:162`).
-- Observation/alert: `cellM`, `strips`, `lod`.
-- Ledger/NAV: none.
-- Source symbol: `tools/registry/grid.ts#liveGridSummary`.
-- Evidence class: source-verified.
+## Assessment
 
-The agent can confirm a 1 m grid exists. It cannot see the work-order coverage cell size or whether the mask path or the permille fallback is in force.
+Orientation is good for geometry and LOD, weaker for coverage degradation. The agent can tell a grid exists and how coarse it is.
+
+Runtime behavior: **not re-probed**.

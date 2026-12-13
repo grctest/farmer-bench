@@ -1,46 +1,34 @@
-# Stage 10 — Sale economics by quality grade
+# Stage 10 - Sale economics by quality grade
 
-**Stage question:** Do every dry-bean outlet (spot elevator, co-op contract, direct CSA, food hub) apply the same grade/dock truth, forbid caller price overrides, charge freight/shrink/moisture, and handle a lot with no signed buyer through the 0.8 fallback without minting money?
+**Verdict: Fully functional.** Every outlet prices a dry-bean lot from persisted truth in c/lb, grade and splits/FM docks apply, and caller prices are discarded. One Low unit-label note (DRY-06).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `sell_spot`, `sell_direct`, contract tools |
-| Reachable | PASS | source-verified | spot, direct CSA and food hub list dry bean |
-| Executed | PASS (source) | source-verified | handlers consume lots and post cash |
-| Effective | PASS | source-verified | grade, docks, fallback all price |
-| Observable & recoverable | PASS | source-verified | refusal codes and fallback alert |
-| Settled & durable | PASS | source-verified | once-only income stamp |
-| Repeatable & economical | NOT VERIFIABLE | source-verified | no run |
+Spot reference 35 c/lb; channels `spot_elevator`, co-op contract, `direct_csa`, `food_hub`. `GRADE_DISCOUNTS`, `settledLotPriceCents` and `buildSettlementTicket` must apply at every outlet; caller price must be ignored; freight, shrink and moisture dockage must be charged; a lower grade or wetter lot must earn less; `contractSettlementMode` and `CONTRACT_FALLBACK_FACTOR = 0.8` must handle an unsigned lot without minting.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Base 35¢/lb spot reference | `catalog/data/crops/dry_bean.json` (`base_price`) | source-verified | PASS |
-| Shared grade table | `engine/grade-discounts.ts:21-70`; `market-sale-paths.ts:368` | source-verified | PASS |
-| Shared settled price | `engine/market-sale-paths.ts:474` | source-verified | PASS |
-| Direct channel uses settled price | `tools/registry/market-channels.ts:1080` | source-verified | PASS |
-| Caller price ignored at spot | `tools/registry/markets-tool-sell-spot.ts` (`CALLER_PRICING_IGNORED`) | source-verified | PASS |
-| Dry-bean dock rows applied | `engine/crop-quality.ts:2190-2230`; `market-sale-paths.ts:661-670` | source-verified | PASS |
-| Co-op, CSA, food hub list dry bean | `catalog/data/markets/markets.json:54`, `:86`, `:163` | source-verified | PASS |
-| Food-grade programme terms | `engine/specialty-contracts.ts:803-830` (`food_grade_dry_bean`) | source-verified | PASS |
-| No-buyer fallback (dry bean is non-strict) | `engine/timing-curves.ts:1061`, `:1069-1073`; `market-sale-paths.ts:572-577` | source-verified | PASS |
-| Fallback applied to lot value | `engine/crop-completion-harvest.ts:736-746`, `:1367-1371`; `engine/observe.ts:473` | source-verified | PASS |
-| Elevator outlet reachable | `catalog/data/markets/markets.json:30` vs `tools/registry/logistics.ts:963` | source-verified | **FAIL** (non-bu refused) |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Spot reference and unit | Present | `dry_bean.json` 35 c/lb; `marketPriceUnit('dry_bean')` returns `bu` (no override), but `sell_spot` converts the catalog unit price to the lot unit (DRY-06) | source-verified |
+| One quote authority | Live | `settledLotPriceCents` at spot, direct, specialty, elevator, limit | source-verified |
+| Caller price ignored | Live | `sell_spot` rejects price args; `settle_elevator` echoes; `sellSpotLot` uses the canonical quote unless state-derived | source-verified |
+| Grade affects cash | Live | `GRADE_DISCOUNTS` via `qualityAdjustedPriceCents`; sample/US No. 2 haircuts | source-verified |
+| Splits / FM dock | Live | `dryBeanDockCentsPerLb` in `settledLotPriceCents` | source-verified |
+| Wet lot earns less | Live | Moisture dock + 22% zero-payable refusal + `high moisture` grade | source-verified |
+| Buyer standing | Live | `spotQuoteForLot` applies the reputation score; destination standing once in `sell_spot`; blacklist refusal | source-verified |
+| Lien gates | Live | `lienSaleGuard`/`lienSaleStatusForLot` at every outlet | source-verified |
+| Contract fallback | Live | `contractSettlementMode` + `CONTRACT_FALLBACK_FACTOR`; dry_bean is in `CONTRACT_DISCOUNTED_CROPS` (non-strict, so `spot_fallback` is authorised and the readout agrees) | source-verified |
+| Food-grade programme | Present | `SPECIALTY_PROGRAMME_TERMS.food_grade_dry_bean` (90 c/bu premium, dry-bean-only, documents incl. grade certificate) | source-verified |
 
 ## Trace
 
-`sell_spot`/`sell_direct`/contract tools → schemas → handler resolves lot and channel → `settledLotPriceCents` (grade, docks, severe gate, contract mode) → `sellSpotLot`/`recordBuyerSale` → cash/crop-sales ledger entry + inventory consumption → once-only income stamp → NAV → invariants.
+- Spot: `sell_spot` -> `sellSpotLot` -> `spotQuoteForLot` -> `settledLotPriceCents` -> ledger.
+- Direct: `sell_direct` -> `market-channels.ts` -> `settledLotPriceCents`.
+- Specialty: `sell_specialty` -> identity gates -> settlement.
+- Elevator: `haul_load`/`sell_spot scheduleHaul` -> `settle_elevator` -> `buildSettlementTicket`.
+- Persisted: lot value/grade, ledger, contracts.
 
-## Source-verified specifics
+## Notes
 
-- Dry bean is in `CONTRACT_DISCOUNTED_CROPS` but not `CONTRACT_SALE_STRICT_CROPS`, so an unsigned lot sells at the 0.8 fallback rather than being refused; this matches the prompt and the harvest report.
-- A `CONTRACT_FALLBACK_APPLIED` observation is emitted for a lot harvested without an open contract (`observe.ts:466-490`).
-- Moisture >22%, splits >10% or FM >6% refuse the lot to zero payable.
-
-## Gaps
-
-- **DB-07 (Low):** the elevator channel lists `dry_bean`, but `haul_load` refuses non-`bu` lots, so that outlet is unreachable for a pound lot. Spot/direct remain available.
-- Economic viability is not established from source; the reference gross is a stale illustration.
+- DRY-06 (Low): the quote-unit label is `bu` while the lot is `lb`; ordinary sales compensate, but unit-checked readers such as `counterpartySalePriceCents` fail closed. Fix by adding `dry_bean: 'lb'` to `MARKET_PRICE_UNITS`.

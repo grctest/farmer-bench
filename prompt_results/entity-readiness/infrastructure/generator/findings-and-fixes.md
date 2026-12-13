@@ -1,117 +1,112 @@
 # Findings and fixes — generator
 
-Ranked Critical / High / Medium / Low. All are `source-verified`. No Critical finding was established from source alone.
+Every finding is re-derived from current source in this run. Evidence classes: **source-verified** (read from `src/`) or **committed-artifact** (checked-in test, never re-executed). No finding rests on a prior audit or a runtime probe.
 
-## G-01 (High) — Two registration routes install the same generator capacity at 28× different prices, and they stack
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/infrastructure.ts:178-185`; `src/farmbench/engine/automation-assets.ts:227-238`; `src/farmbench/engine/automation-profiles.ts:148-152`; `src/farmbench/engine/power-system.ts:98-99,456-500`.
-- **Re-verified:** `installGenerator` still adds to prior capacity/fuel (`power-system.ts:468-469`) and is called both from generator registration (`registry/infrastructure.ts:178-185`, using `GENERATOR_REGISTRATION_KW/FUEL_L` = 20 kW/100 L at `power-system.ts:98-99`) and from the `generator_auto_transfer` automation purchase (`automation-assets.ts:231-237`, profile 20 kW/200 L at 2,800,000c, `automation-profiles.ts:148-152`). Registration cost for a non-bin kind is 100,000c (`infrastructure-service.ts:93`). (source-verified)
-- **Why it matters:** registering a `generator` infrastructure asset costs 100,000c and calls `installGenerator(…, 20 kW, 100 L)`. Buying the `generator_auto_transfer` automation asset costs 2,800,000c and calls `installGenerator(…, 20 kW, 200 L)`. `installGenerator` is additive, so doing both yields 40 kW / 300 L. An agent can obtain essentially the automation generator's capacity for 1/28 of the price, and stack capacity up to 100 assets. This is economically exploitable and makes the two "distinct" entities numerically entangled.
-- **Fix:** make the infrastructure generator a *passive* asset that does not call `installGenerator` (capacity/fuel owned only by the automation asset), or price the registration from the same published generator basis and make `installGenerator` idempotent per physical unit (replace, not add). Publish one capacity authority.
-- **Positive regression:** registering the infrastructure generator alone does not create 20 kW of backup; buying the automation generator creates exactly 20 kW/200 L once.
-- **Negative regression:** a repair of an existing generator does not change kW/fuel; a second automation purchase adds its own profile once.
-
-## G-02 (High) — `infrastructureOverdueDays` over-counts one full year per year
-
-- **Evidence class:** source-verified (arithmetic).
-- **Where:** `src/farmbench/engine/infrastructure-service.ts:103-115`.
-- **Re-verified:** `infrastructureOverdueDays` still returns `max(0, (yearIndex-origin)*365 + day - dueDay)` with a year-only origin (`infrastructure-service.ts:103-115`). Same shared-helper root cause as gate F-03; a fix here must be made once in this helper, not per entity. (source-verified)
-- **Why it matters:** with `dueDay = 100`, inspecting on year 0 day 100 yields 365 overdue days on year 1 day 100, so Night risk for a full-condition generator is `min(0.9, 365*0.002)=0.73`. The annual clock is effectively meaningless and spuriously fails maintained generators.
-- **Fix:** compute elapsed days since the last inspection/registration and subtract the annual interval (see pump P-03).
-- **Positive regression:** inspect day 100 year 0 → overdue 0 at day 100 year 1.
-- **Negative regression:** never inspected → overdue grows monotonically and risk caps at 0.9.
-
-## G-03 (Medium) — One failed generator disables all backup capacity
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/power-system.ts:120-131`.
-- **Re-verified:** `generatorInfrastructureFactor` still returns 0 when *any* registered generator asset is failed or at/below 20 condition (`power-system.ts:120-131`); `generatorUsable` and `powerAvailable` multiply by it (`:132-152,215-224`). (source-verified)
-- **Why it matters:** `generatorInfrastructureFactor` returns 0 if *any* generator asset is failed or below 20, so a farm with two units loses backup entirely when one fails. The function models a single unit's availability, not a fleet's.
-- **Fix:** sum capacity over healthy units and compare to installed load, or return the fraction of healthy registered capacity.
-- **Positive regression:** two generators, one failed → `powerAvailable` still true when the healthy kW covers load.
-- **Negative regression:** the only generator failed → `powerAvailable` false during outage.
-
-## G-04 (Medium) — No ordinary condition wear for infrastructure generators
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/finance/structure-wear-night.ts:15-53`.
-- **Re-verified:** `structuresWearNight` still wears only `structures[]` and manure facilities (`structure-wear-night.ts:24-52`); infrastructure assets are untouched. (source-verified)
-- **Why it matters:** condition changes only on Night failure, storm or flood. A generator that never draws a failure stays at 100 and the 100-day inspection has nothing to detect.
-- **Fix:** wear infrastructure assets monthly alongside structures/manure facilities.
-- **Positive regression:** a year of runtime leaves condition below 100.
-- **Negative regression:** repair restores 100 without double wear in the same night.
-
-## G-05 (Medium) — Inspection-detected failure skips the −15 condition penalty
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/infrastructure-assets.ts:3108` vs `:3129`; inspection at `:902-913`.
-- **Re-verified:** inspection still sets `failed` without touching `conditionPct` (`infrastructure-assets.ts:902-913`); Night skips already-failed assets (`:3108`) and applies `-15` only when it sets the failure (`:3123-3130`). (source-verified)
-- **Why it matters:** the tool sets `failed`, then Night skips it, so only Night-initiated failures lose 15 condition.
-- **Fix:** apply the loss in the inspection path when it sets `failed`, or restructure so the loss is applied once regardless of origin.
-- **Positive regression:** inspect → defect → exactly one 15-point loss.
-- **Negative regression:** Night failure → exactly one 15-point loss.
-
-## G-06 (Medium) — Infrastructure status and observation do not disclose generator fuel
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/infrastructure.ts:373-398`; `src/farmbench/engine/observe-views.ts:1873-1881`.
-- **Re-verified:** `get_infrastructure_status` returns the spread asset plus overdue/due/service fields but no fuel, kW or outage (`registry/infrastructure.ts:370-415`); the observation asset projection still omits overdue/enabling (`observe-views.ts:1873-1881`). Fuel lives in `extendedSystems.power` (`power-system.ts`). (source-verified)
-- **Why it matters:** the prompt's stage 1 requires `get_infrastructure_status` to expose fuel, but fuel is only in `PowerState`, visible via `get_power_status`. The tick observation asset view also omits overdue days and enabling tools. An agent watching only the infrastructure surface cannot see the reserve that determines whether backup works.
-- **Fix:** include `generatorFuelL`, `generatorKw`, `outageDaysRemaining` and `lowReserve` for generator kind in the infrastructure status/observation, sourced from `extendedSystems.power`; add `overdueDays`/`enablingTool` to the observation assets.
-- **Positive regression:** a generator at 80 L with 20 kW reports `lowReserve:false`; at 1 L reports the reserve alert alongside.
-- **Negative regression:** absent power seam → generator row still reports condition/due day without throwing.
-
-## G-07 (Low) — Power-continuity NAV bucket is opt-in and must not be credited by default
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/power-system.ts:198-211`; `src/farmbench/engine/run-config.ts:306-316`.
-- **Re-verified:** `applyPowerAvailabilityBucket` still returns early unless `powerAvailabilityBucketEnabled`, which requires `config.enablePowerAvailabilityBucket === true` (`power-system.ts:198-211`; `run-config.ts:311-316`). (source-verified)
-- **Why it matters:** the prompt warns that `extendedSystems.power.availabilityFactor` is documented as having no producer. A producer (`applyPowerAvailabilityBucket`) now exists, but only when `runConfig.enablePowerAvailabilityBucket === true`. In a standard run the bucket is absent and neutral, so it must not be counted as a generator benefit.
-- **Fix:** document the opt-in explicitly in the generator/scoring docs; if the bucket should be live by default, enable it and add invariant coverage.
-- **Positive regression:** with the flag on, an outage with usable backup yields a factor between 0 and 1 and moves NAV once.
-- **Negative regression:** with the flag off, NAV is byte-identical with or without the power seam.
-
-## G-08 (Low) — Storm/flood caps are module-private
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/infrastructure-assets.ts:122,125`.
-- **Re-verified:** both constants are still module-private `const` declarations (`infrastructure-assets.ts:122,125`) and are consumed internally by `applyStructureWeatherDamage`/`protectAssetsFromFlood`. (source-verified)
-- **Why it matters:** `MAX_STORM_STRUCTURE_DAMAGE_PCT`/`MAX_FLOOD_EXPOSURE_DAMAGE_PCT` are named authorities in docs but are not exported, so tests and consumers cannot import them.
-- **Fix:** export both constants.
-- **Positive regression:** imported values are 40 and 15.
-- **Negative regression:** severity 0 remains a strict no-op.
-
-## G-09 (Low) — Failed-generator notices repeat every night
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/infrastructure-assets.ts:3162-3225`.
-- **Re-verified:** every failed asset is re-included in `flagged` each Night and generic + kind notices get day-unique ids, with no failure-state suppression (`infrastructure-assets.ts:3163-3225`); only due notices are suppressed via `lastDueNoticeYearIndex` (`:3134-3146`). (source-verified)
-- **Why it matters:** failure notices are not suppressed (unlike due notices), so a failed generator emits generic + kind notices nightly.
-- **Fix:** suppress per asset per year or until failure state changes.
-- **Fix improvement:** a repair/condition change is the natural reset; suppressing per asset per year would also hide a still-failed asset after a year boundary. Prefer "emit once per failure episode (asset id + failedYearIndex + failedDay)" and re-emit only after a state change.
-- **Positive regression:** one failed generator yields at most one generic + one kind notice per year.
-- **Negative regression:** a newly failed unit still notifies immediately.
+| Id | Severity | Title | Evidence |
+| --- | --- | --- | --- |
+| H-01 | High | Overdue days add a full year after any prior-year inspection | source-verified |
+| H-02 | High | Storm damage stamps the catalog event id, so a generator takes each event family once per run | source-verified |
+| M-01 | Medium | Registration enforces neither the 100-asset cap nor a real field id | source-verified |
+| M-02 | Medium | Persisted general field service derate has no reader | source-verified |
+| M-03 | Medium | A completed construct order does not restore the asset without a second tool call | source-verified |
+| L-01 | Low | Inspection RNG draw omits the year | source-verified |
+| L-02 | Low | Storm notice write-down excludes infrastructure-asset cents | source-verified |
+| L-03 | Low | Registration tool description advertises arguments it ignores | source-verified |
+| L-04 | Low | The `generator_refuel` deadline names `refuel` instead of `refuel_generator` | source-verified |
+| L-05 | Low | The generator asset-watch row claims no affected service | source-verified |
 
 ---
 
-## Enhancement pass summary
+## H-01 (High) — Overdue days add a full year after any prior-year inspection
 
-Re-derived every generator finding from current source (seed 42 setup unchanged;
-runtime not re-probed).
+**Evidence.** `infrastructureOverdueDays` (`src/farmbench/engine/infrastructure-service.ts:103-115`) computes `max(0, (yearIndex − origin) × 365 + day − dueDay)` with `origin = lastInspectedYearIndex ?? registeredYearIndex ?? yearIndex − 1` and never reads `lastInspectedDay`. A generator (`dueDay 100`) inspected on day 100 of year 0 reports 365 overdue on day 100 of year 1. Both risk paths consume it (`infrastructure-assets.ts:916-919`, `:3235-3239`) and the status tool publishes it (`tools/registry/infrastructure.ts:403`).
 
-| ID | Disposition | Note |
-| --- | --- | --- |
-| G-01 | Confirmed | Two routes still stack capacity at 28x price gap |
-| G-02 | Confirmed | Shared `infrastructureOverdueDays` defect (collides with gate F-03) |
-| G-03 | Confirmed | Any failed generator still zeroes the factor |
-| G-04 | Confirmed | Infrastructure assets still get no monthly wear |
-| G-05 | Confirmed | Inspection failure still skips the -15 loss |
-| G-06 | Confirmed | No generator fuel/kW in infrastructure status |
-| G-07 | Confirmed | Power-availability NAV bucket still opt-in |
-| G-08 | Confirmed | Storm/flood caps still module-private |
-| G-09 | Confirmed | Failure notices still repeat nightly |
+**Impact.** Each annual cycle after the first inspection is reported and rolled as a year late; risk saturates. Committed `F-05` covers only never-inspected and same-year cases.
 
-Counts: **confirmed 9, corrected 0, invalidated 0, superseded 0, needs-runtime 0,
-new 0.** No additional generator-specific defect was established from source in this
-pass; the cross-generator fleet-capacity and pricing issues are already G-01/G-03.
+**Fix.** Anchor to the inspection date when `lastInspectedYearIndex` is set, or add the year term only when no inspection is recorded.
+
+**Regression.** Positive: 0 overdue at the same due day next year after an inspection. Negative: never-inspected keeps F-05 values.
+
+## H-02 (High) — Storm damage stamps the catalog event id, so a generator takes each event family once per run
+
+**Evidence.** `applyStructureWeatherDamage` skips an asset whose `lastStormDamageEventId === input.eventId` and stamps it on damage (`src/farmbench/engine/infrastructure-assets.ts:1381`, `:1410`). `events.ts:1192-1198` passes the catalog definition id (`EventState.eventId`), while `EventState.id` is the unique occurrence (`state/record-state.ts:127-139`). Nothing clears the stamp.
+
+**Impact.** After the first hail (or fire/derecho/blizzard/winter_storm/storm/wind), later events of that family never damage the generator, even after repair. Flood uses the occurrence id and is unaffected.
+
+**Fix.** Stamp the occurrence id (keep the definition id for the hail-swath branch) or clear the stamp on repair/construct.
+
+**Regression.** Positive: two hail occurrences both damage. Negative: replaying one occurrence is a no-op.
+
+## M-01 (Medium) — Registration enforces neither the 100-asset cap nor a real field id
+
+**Evidence.** `MAX_INFRASTRUCTURE_ASSETS = 100` is checked only in `assertInfrastructureState` (`src/farmbench/engine/infrastructure-assets.ts:282`, `:3076-3078`); `addInfrastructureAsset` (`:733-774`) and the handler (`tools/registry/infrastructure.ts:143-228`) enforce neither it nor field existence (`:3093-3097`).
+
+**Impact.** The 101st registration or a bad field posts 100,000c and succeeds; the next Night validation throws as a harness error.
+
+**Fix.** Refuse both at the boundary before posting.
+
+**Regression.** Positive: the 101st registration is rejected with no cash movement. Negative: the 100th and a valid field-scoped registration post.
+
+## M-02 (Medium) — Persisted general field service derate has no reader
+
+**Evidence.** `applyInfrastructureServiceDerates` writes `field.infrastructureServiceFactor` from `fieldInfrastructureServiceFactor` (all kinds, generator included) at `src/farmbench/engine/infrastructure-service.ts:227-288`; a search over `src/` finds the name only there and in the re-export at `infrastructure-assets.ts:29`, `:46`.
+
+**Impact.** The documented general derate (`lat.md/land-water.md#Farm utilities`) does not exist; the field is dead.
+
+**Fix.** Consume it or remove it and correct the docs.
+
+**Regression.** Positive: a failed generator lowers the documented general read. Negative: no assets → 1 and identical hashes.
+
+## M-03 (Medium) — A completed construct order does not restore the asset without a second tool call
+
+**Evidence.** `construct_infrastructure` is stamped at order creation (`src/farmbench/tools/registry-work-orders.ts:403-433`), but `applyFieldOperationCompletion` is a no-op for it (`src/farmbench/engine/crop-operations.ts:1592-1596`); only `repair_infrastructure_asset` with the completed order id applies the +10 gain (`tools/registry/infrastructure.ts:289-349`).
+
+**Impact.** Resources are spent with no asset change and no notice; backup power stays disabled if the unit was failed.
+
+**Fix.** Apply at completion or emit a notice naming the order id and repair tool.
+
+**Regression.** Positive: one completed order gives exactly +10. Negative: failed/cancelled/replayed gives nothing.
+
+## L-01 (Low) — Inspection RNG draw omits the year
+
+**Evidence.** `uniform(seed, 'machinery', clock.day, \`infrastructure:${assetId}\`, 0)` (`src/farmbench/engine/infrastructure-assets.ts:920-926`); the Night draw includes the year (`:3240-3246`).
+
+**Fix.** Include `yearIndex` in the inspection phase coordinate.
+
+**Regression.** Positive: same day in two years yields different draws for different risk states. Negative: same seed/day/year stays deterministic.
+
+## L-02 (Low) — Storm notice write-down excludes infrastructure-asset cents
+
+**Evidence.** `writeDownCents` accumulates only structure losses (`src/farmbench/engine/infrastructure-assets.ts:1349-1354`) while the notice also counts `damagedAssetIds` (`:1429-1442`).
+
+**Fix.** Include the asset write-down or publish it separately.
+
+**Regression.** Positive: a hail on a 100-condition generator reports the matching write-down. Negative: severity 0 stays a no-op.
+
+## L-03 (Low) — Registration tool description advertises arguments it ignores
+
+**Evidence.** The description says "with condition, annual due day and repair cost" (`src/farmbench/tools/registry/infrastructure.ts:140-142`) while those arguments are discarded and echoed in `ignoredArgs` (`:211-215`).
+
+**Fix.** Reword to state they are engine-derived, or drop the keys.
+
+**Regression.** Positive: the description no longer promises caller control. Negative: the ignored-argument echo remains.
+
+## L-04 (Low) — The `generator_refuel` deadline names `refuel` instead of `refuel_generator`
+
+**Evidence.** `namedDeadlines` pushes a `generator_refuel` deadline with `enablingTool: 'refuel'` (`src/farmbench/engine/observe-alerts.ts:878-886`), while the low-reserve alert maps to `refuel_generator` (`:3862`) and the generator refuel tool is `refuel_generator` (`tools/registry/infrastructure.ts:730`). `refuel` is the machine/yard tank tool (`tools/registry/machinery-logistics.ts:831`).
+
+**Impact.** A text-only agent following the deadline can refuel a machine and leave the generator empty.
+
+**Fix.** Name `refuel_generator` in the deadline.
+
+**Regression.** Positive: a zero-fuel outage deadline resolves to `refuel_generator` and clears after refuelling it. Negative: refuelling a machine does not clear it.
+
+## L-05 (Low) — The generator asset-watch row claims no affected service
+
+**Evidence.** `ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND.generator = 'structure'` and `ASSET_WATCH_AFFECTS_BY_KIND.structure = []` (`src/farmbench/engine/observe-views.ts:1947-1985`); a healthy row's tool is `get_structure_status` (`:2036-2051`), which reports no generator fuel or backup power. `AssetWatchAffect` has no power member (`observe.ts:2227-2232`).
+
+**Impact.** The watch list, whose stated purpose is to name the service each row exists for, reports a generator as affecting nothing and points the agent at a structure readout.
+
+**Fix.** Add a power affect (or a generator-specific watch kind) and point the healthy tool at `get_power_status`.
+
+**Regression.** Positive: a failed generator row is blocked with a power affect and the repair tool; a healthy one points at `get_power_status`. Negative: unrelated structure rows are unchanged.

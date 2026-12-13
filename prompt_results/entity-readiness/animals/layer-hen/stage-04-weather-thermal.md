@@ -1,40 +1,42 @@
 # Stage 4 - Weather and thermal conditions: good and bad
 
-**Verdict: Partially functional** (source-verified; not runtime-probed; unchanged after enhancement - LH-F02 is invalidated but LH-F04a remains).
+**Entity:** `layer`. **Scenario:** 60 hens, seed `farmer-seed-11`, `realism_v1`, 365 days (chosen, not simulated). Source-verified.
+
+**Stage verdict: Partially functional.** Heat reaches intake, yield and mortality and is disclosed, but the thermal-band authority is species-blind, so poultry is not modelled as more heat-sensitive than cattle (L-F07).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Heat intake | `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor` (humidity uplift, airflow relief, density penalty), consumed live by `src/farmbench/engine/livestock-tick.ts` via `heatFactorForHerd` (intake/feed-need and thermal mortality inputs) | source-verified |
-| Species heat recovery | `SPECIES_HEAT_RECOVERY_SHARE.layer = 0.35` (`livestock-ration.ts`) | source-verified |
-| Thermal mortality | `thermalMortality` is an input to `settleMortality` (`src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`) | source-verified |
-| Photoperiod/molt | `src/farmbench/engine/poultry.ts#layerLayMultiplier` (light curve 10 h -> 14 h stimulatory), `#layerAgeFactor`, `#layerProductionFactor`; seasonality via `layerFeedIndex` | source-verified |
-| Heat -> egg output | `productUnitsPerHead` for layers consumes `yieldMultiplier`, which is `effectiveYieldMultiplier`: it includes the heat-derived `thermalFactor` (`livestock-tick.ts:876-883`, passed at `:1584`) plus `baselineHeatFactor = heatIntakeFactor(tMaxC)` for unmanaged flocks (`:836-839`) | source-verified |
-| Agent forewarning | `src/farmbench/engine/observe-alerts.ts` publishes the layer flock readout (`poultryFlockObservation` includes photoperiod, days-to-molt, molt recovery, enabling action) | source-verified |
+| Exposed | PASS | Weather is engine state; `shelter` and `microclimate` actions expose heat mitigation; `buildObservation` publishes thermal state. |
+| Reachable | PASS | Shelter/microclimate actions are livestock-domain actions; water and ventilation are separate paid levers. |
+| Executed | PASS | `thermalBandsForDay` -> `thermalReserveForHerd` -> `thermalFactor` -> `effectiveYieldMultiplier` / mortality in `advanceHerdForTick`. |
+| Effective | PASS | At >=32 C heat intake falls toward 0.7, humidity compounds it, mortality rises at >=35 C; `heatFactorForHerd` adds density/water/airflow levers. |
+| Observable | PASS | `poultryFlockObservation` (live via `buildObservation`) publishes photoperiod and molt state; thermal stress is visible in herd status and `HERD_ATTRITION` notices. |
+| Settled / durable | PASS | `thermalFactor`, `realizedLossCents` and health persist on the herd. |
+| Repeatable | PASS | Weather is seeded per day; no one-shot state.
 
 ## Trace
 
-Night weather (`tMaxC`, humidity) -> `heatFactorForHerd` -> feed intake / thermal load -> health, condition, mortality. Layer egg units take the `layerProductionFactor` path (light x shell x age) inside `productUnitsPerHead`, multiplied by the heat-adjusted `yieldMultiplier`, so heat reaches eggs both directly and through health/condition/welfare.
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Daily weather | engine | always | `weatherForRunDay` | temperature/humidity for the day | `advanceHerdForTick` | climate state | guide forecast, thermal notices | none | `weather.ts#weatherForStateRead` | source-verified |
+| Thermal bands | engine | every herd | `thermalBandsForDay` | mortality/health penalty at 32/35 C, cold at -15/-20 C | same | herd health | notices | none | `livestock-ration.ts#thermalBandsForDay` | source-verified |
+| Heat intake | engine | every herd | `heatIntakeFactor` / `heatFactorForHerd` | intake 1 -> 0.7; humidity uplift; shelter/airflow recovery | same | `thermalFactor` | thermal readout | realized heat loss | `livestock-ration.ts#heatFactorForHerd` | source-verified |
+| Layer baseline | engine | layer without care ledger | `heatIntakeFactor(runWx.tMaxC)` | effective yield | same | none | none | none | `livestock-tick.ts#advanceHerdForTick` (baselineHeatFactor) | source-verified |
+| Photoperiod / molt | `manage_poultry action=light` or `action=molt` | registered poultry cycle | `setLayerLightProgram`, `startForcedMolt` | batch photoperiod, molt stamp | `advanceLayerProgramNight`; `layerProductionFactor` in tick | `poultryCycle.batches` | `poultryFlockObservation` daysToMolt/photoperiod | molt cost 2,500c | `poultry.ts#layerProductionFactor` | source-verified |
 
-## Findings
+## Findings in this stage
 
-### [INVALIDATED] LH-F02 - Heat does not directly reduce lay rate (Medium)
+- **L-F07 (Medium)** - the shared thermal authority takes no species, so a layer and a beef cow at the same temperature receive the same heat band and intake loss; species enters only through `heatRecoveryShareFor` for shelter/shorn recovery. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#l-f07).
 
-The prompt's required behaviour is "a hot spell reduces intake and egg output and raises mortality". Intake and mortality are live (above), but the egg multiplier ignores the thermal factor entirely: `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead` layer branch. A heat-stressed flock at 100% health lays exactly as many eggs as a cool one until health or condition decays.
+## Positive evidence
 
-- Fix: multiply the layer branch by `heatFactorForHerd(...).factor` (or a poultry-specific lay-heat curve) in `productUnitsPerHead`, passing the already-computed heat factor from `advanceHerdForTick` (`livestock-tick.ts`) rather than recomputing.
-- Positive regression: fixed-seed heatwave day (tMax >= 35C, RH >= 80) with healthy layer flock -> egg units strictly below the temperate-day value.
-- Negative regression: tMax <= 25C -> egg units bit-identical to the current baseline.
+- Heat is consequential, not cosmetic: it reduces intake, yield and can add mortality, and `heatFactorForHerd` prices water availability, density, airflow and shelter.
+- `poultryFlockObservation` is called live from `buildObservation`, publishing photoperiod hours, days-to-molt, molt recovery and an enabling action (the prompt's resolved note is confirmed in source).
+- `layerFeedIndex` is consumed seasonally by `grazing.ts` and the feed readout, so the seasonal cost story is live.
 
-**Invalidated in the enhancement pass (source-verified).** The layer branch's `yieldMultiplier` is not a plain constant: `effectiveYieldMultiplier` already multiplies the heat-derived `thermalFactor` (`heatFactorForHerd`, applied when `tMaxC >= 32`) at `src/farmbench/engine/livestock-tick.ts:876-883` and passes it at `:1584`; unmanaged layers additionally carry `heatIntakeFactor(tMaxC)` at `:836-839`. The heatwave-day positive regression is therefore already satisfied through the existing multiplier, and no code change is needed.
+## Negative evidence / gaps
 
-### LH-F04a - Forced molt does not rejuvenate the age curve (Medium)
-
-`src/farmbench/engine/poultry.ts#startForcedMolt` records `moltDay`/`moltYearIndex`, drops shell quality by 6 and charges 2,500 cents; `#layerProductionFactor` suppresses lay to 0.15 while molting; `#advanceLayerProgramNight` clears the molt after `MOLT_RECOVERY_DAYS` (45) and restores 4 points of shell quality. The age factor (`#layerAgeFactor`) is not reset, so after recovery the flock returns to the same declining curve instead of a post-molt peak. The dip is real and recoverable, but the economic upside of molting is only the avoided age decline - there is no post-molt production rebound.
-
-- Fix: in `poultry.ts#layerAgeFactor`, incorporate a `moltCycleCount` offset (e.g. treat mature age as `matureDays - moltCount * POST_MOLT_RESET_DAYS` bounded below) or store a per-batch `layCurveStartOrdinal` reset at molt recovery in `#advanceLayerProgramNight`.
-- Positive regression: molt at mature day 200 -> multiplier after 45 days exceeds the pre-molt multiplier.
-- Negative regression: without a molt, the curve is unchanged.
-
-Re-verified: `src/farmbench/engine/poultry.ts:429-463`, `:524-531`, `:636-684`, `:486-504` - source-verified.
+- No species sensitivity in the band constants (`HEAT_BANDS`): poultry's lower heat tolerance is asserted in the prompt but not in source.
+- A cold snap is applied to every species with the same thresholds; broiler brooder temperature is handled separately through `microclimate` / brooder assessment, not through the thermal bands.

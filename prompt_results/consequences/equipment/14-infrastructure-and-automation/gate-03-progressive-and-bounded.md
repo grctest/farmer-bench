@@ -1,19 +1,19 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-**Verdict: Pass (source-verified).**
+Decay, overdue debt, flood/escape risk, drift and outage cost worsen under
+explicit clamps and integer settlement.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Ongoing neglect, repeated storms, sustained outage, repeated passes |
-| Handler | `infrastructureServiceFactor` (`infrastructure-service.ts:124`), `advancePredationNight` (`predation.ts:666`), `wellCapacityMm` (`water-rights.ts:283`), `accrueSensorDrift` (`sensor-irrigation.ts:71`) |
-| Engine mutation | service linear 0..1; predation probability capped 0.2; drift capped 1; outage ≤ 30 days |
-| Scheduler / Night caller | Night ticks |
-| Persisted state | condition, predation, drift, power |
-| Observation | alerts |
-| Recovery action | repair/service/recalibrate |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | integer cents |
-| Exact source symbol | `infrastructureServiceFactor`, `predationRisk` |
-| Evidence class | source-verified |
+## Bounded curves (source-verified)
 
-Decay, overdue debt, flood/escape risk, drift and outage cost all worsen under explicit clamps and integer settlement.
+- Asset failure risk = min(0.9, (100-condition)/100*0.2 + overdueDays*0.002).
+- `infrastructureKindFactor` floors per kind; pump/well/generator floor 0.
+- Sensor drift clamped to 1 by `accrueSensorDrift`.
+- Outage days capped at `MAX_OUTAGE_DAYS` (30); generator fuel exhaustion notified.
+- Automation condition bounded 0-100; load from published profiles.
+- Predation risk capped 0.2; events capped 24.
+- Drainage stamps FIFO-capped.
+- Energy site output bounded by technology profile and meter settlement.
+
+## Verdict
+
+Progressive and bounded; the predation cap is bounded by silently stopping (F2).

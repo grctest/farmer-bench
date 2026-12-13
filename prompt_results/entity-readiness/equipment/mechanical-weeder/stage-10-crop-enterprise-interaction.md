@@ -1,38 +1,31 @@
-# Stage 10 — Interaction with the crop and enterprise served
+# Stage 10: Interaction with the crop enterprise
 
-**Question:** Does cultivation reduce persisted weed pressure/seedbank, does the resistance state move, is before/after observable, and is a clean/out-of-window field refused?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial — mechanical resistance only | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Verdict: **Partial**, with finding **WEED-01** (cultivation does not move herbicide-resistance state).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Completion reduces seedbank by `decision.efficacy × timing × efficacyShare` | `src/farmbench/engine/crop-operations.ts:1610`, `:1694` | source-verified | Pass |
-| Timing injury to the stand | `weedPassTimingOutcome` `:1625`; `sprayDamage` patch `:1699` | source-verified | Pass |
-| Persisted mechanical resistance stamp | `weedResistanceForOrder` `:178`; stamp patch `:1641` | source-verified | Pass |
-| Resistance discount applied in the same pass | `efficacyShare` `:1642` | source-verified | Pass |
-| Non-row crop refused | `HOE_NON_ROW_CROP` `registry-work-order-activation.ts:863` | source-verified | Pass |
-| Clean field refused | `WEED_PRESSURE_BELOW_THRESHOLD` `:911` | source-verified | Pass |
-| Oversized weeds refused | `WEED_TOO_LARGE_FOR_MECHANICAL` `:926` | source-verified | Pass |
-| Herbicide-resistance treadmill moves when chemical is skipped | — | source-verified | **No (WEED-01)** |
-| Effect survives into yield settlement | `weedSeedbank` persisted; yield reads it | source-verified | Pass |
+| Trace element | Evidence |
+|---|---|
+| Seedbank mutation | `src/farmbench/engine/crop-operations.ts:1802-1816`: `mechanicalSeedbankAfter(seedbank, decision.efficacy × timing.efficacyFactor × efficacyShare, failed)`; a failed decision raises the seedbank (`application-constraints.ts#mechanicalSeedbankAfter`, `:1079-1094`). |
+| Tool ladder | `#weedToolDecision` (`application-constraints.ts:911-975`): weeder small 1.0, medium 0.55; hoe medium 1.0; large refused; hoe on broadcast refused. |
+| Timing / injury | `#weedPassTimingOutcome` (`:1053-1076`): late canopy 0.75, low skill 0.85, injury up to 0.15 booked as `sprayDamage`. |
+| Mechanical resistance | `weedResistanceForOrder` (`crop-operations.ts:179-250`): same-mode streak accrual, shared-machine cross-field carrier, persisted as `field.weedResistance`; `efficacyShare = 1 − factor × WEED_RESISTANCE_EFFICACY_SHARE`. |
+| Herbicide resistance | `src/farmbench/engine/agronomy.ts#fieldMoaResistance` (`:620`) derives from spray work orders only; mechanical passes neither add to nor decay it. |
+| Seedbank reaches yield | `src/farmbench/engine/yield.ts:376` `1 − 0.15 × weedSeedbank`; `agronomy.ts:1032` adds a 0.2 seedbank penalty. |
+| Clean field | Activation refuses `WEED_PRESSURE_BELOW_THRESHOLD` with `scout_field` (`registry-work-order-activation.ts:910-921`). |
+| Crop-safe window | Hoe path refuses `CANOPY_CLOSED` / `ROW_SPACING_MISMATCH` / `HOE_NON_ROW_CROP` (`registry-work-order-activation.ts:843-900`); the weeder path books efficacy loss and injury instead of refusing. |
+| Observation | `observe-views.ts:2948` publishes timing injury; field status publishes the seedbank, multi-season projection and resistance alerts. |
+| Persisted state | `field.weedSeedbank`, `field.sprayDamage`, `field.weedResistance`. |
+| Ledger / NAV | No direct cash; yield and stand value change. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-`start_work_order weed` → activation gate → progress → completion → `weedToolForOrder` → `weedToolDecision` → `weedResistanceForOrder` → seedbank update + injury + stamp → field persists → later yield/weed pressure.
+The pass is effective: it lowers the persisted seedbank, which feeds both yield this season and future weed stages; a wrong pass raises the seedbank and damages the stand; the clean-field and (for the hoe) canopy/row gates refuse or disclose. Resistance is stamped and shared across fields through an uncleaned machine, and it reduces the weeder's own future efficacy.
 
-## Specifics and gaps
+The gap is the interaction with chemical resistance. The herbicide-resistance record is derived only from spray orders, so choosing cultivation over spraying avoids new herbicide-resistance accrual but never reduces the existing record. The "resistance treadmill" therefore never turns backwards, and the field's mechanical stamp is not visible to the herbicide decision.
 
-- **WEED-01:** the `weedResistance` stamp is a mechanical same-mode streak (and a cross-field carrier through an uncleaned machine); it does not reduce the chemical herbicide-resistance state. Choosing cultivation over spraying does not relieve resistance pressure.
-- **HOE-01:** the row-spacing/canopy refusal set is still incomplete; timing injury is applied rather than refused in some cases.
+## Gaps
+
+- **WEED-01** (Medium): give `fieldMoaResistance` a rotation/decay credit when a mechanical pass covers the field (or surface the existing resistance beside the weeder stamp).
+- Caveat check: the prompt's HOE-01 is stale for activation - `ROW_SPACING_MISMATCH` and `CANOPY_CLOSED` are present at `registry-work-order-activation.ts:865-900`.

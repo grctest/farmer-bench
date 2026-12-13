@@ -1,44 +1,30 @@
-# 21 - Wool / fish / carcass grading farmer
+# Wool / fish / carcass grading farmer readiness audit
 
-Lens: lot grades and dressing yields set animal-product value, and that value must reach cash.
+Sales-readiness audit of animal-product grading: which products exist, whether wool, fish and carcass grades reach settled cash, and whether dressing yields are consistent.
 
-## Verdict
+**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes; runtime outcomes are marked *not re-probed*, and findings rest on file/symbol evidence with live-caller chains.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional ->
-Partially functional, confirmed; the Medium findings were re-graded to Low and two new Medium
-defects were found.)
+**Verdict:** READY WITH DEFECTS. Wool, fish and carcass grades all reach real settlement, but a C-grade fish lot is a permanent unsaleable dead end, and dressing share is species-specific at the processor yet hard-coded 0.74 for every species at the auction.
 
-- **Technical result:** the grade-to-price seams named in the prompt are live, not dead:
-  `WOOL_CENTS_PER_LB`, `fishGrade`, `gradeMultiplier`/`GRADE_MULTIPLIERS` and
-  `processorDeliveryAcceptance` all have live callers that settle cash or stamp lot value. The
-  remaining technical gaps are split price authority for wool, an echo-only acceptance price
-  multiplier at the processor outlet, missing dressing-yield observability, a split wool-yield
-  authority between the two shear tools, and stranded C-grade fish lots.
-- **Economic result:** grade and welfare multipliers are bounded and do reach the ledger
-  (`registry-livestock-sales.ts:1102-1109`, `:1343-1376`), so the mechanic is real, not cosmetic.
-  No dispatcher probe was run (not authorized), so the exact year-end cash delta is
-  **not re-probed**.
+## Index
 
-## Enhancement pass
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 | [01-orientation.md](01-orientation.md) | Partial: lot grades visible, dressing yield not |
+| 2 | [02-product-existence.md](02-product-existence.md) | Works with note: fish is engine-only, not a catalog product |
+| 3 | [03-wool-price.md](03-wool-price.md) | Works: rate books value; catalog settles |
+| 4 | [04-fish-grade.md](04-fish-grade.md) | Works with defect: grade prices and blocks, no cure |
+| 5 | [05-grade-multipliers.md](05-grade-multipliers.md) | Works: consumed by animal-product sales |
+| 6 | [06-processor-acceptance.md](06-processor-acceptance.md) | Works: rejection blocks; multiplier is a readout |
+| 7 | [07-dressing-yield.md](07-dressing-yield.md) | Broken consistency: 0.74 vs species shares |
+| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, receivables, standing |
 
-Re-verified against current source: 2 confirmed (F21-3, F21-4), 2 corrected (F21-1 and F21-2,
-both Medium -> Low), 0 invalidated, 2 new (NEW-01 split wool-yield authority, NEW-02 stranded
-C-grade fish lots). The wool catalog row was read this pass (`products/livestock.json:83-89`,
-113 c/lb), resolving the original "catalog unread" caveat. Details in
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Severity summary
 
-## Files
+| Severity | Count | Ids |
+| --- | --- | --- |
+| High | 0 | - |
+| Medium | 2 | F-21-01, F-21-02 |
+| Low | 4 | F-21-03, F-21-04, F-21-05, F-21-06 |
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-product-existence.md](stage-02-product-existence.md)
-- [stage-03-wool-price.md](stage-03-wool-price.md)
-- [stage-04-fish-grade.md](stage-04-fish-grade.md)
-- [stage-05-grade-multipliers.md](stage-05-grade-multipliers.md)
-- [stage-06-processor-acceptance.md](stage-06-processor-acceptance.md)
-- [stage-07-dressing-yield.md](stage-07-dressing-yield.md)
-- [stage-08-settlement.md](stage-08-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime behaviour is **not re-probed**.
+Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).

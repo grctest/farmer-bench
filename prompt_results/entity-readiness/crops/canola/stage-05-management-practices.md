@@ -1,45 +1,39 @@
-# Stage 05 - Management practices (canola)
+# Stage 05 - Management practices: best and worst
 
-**Stage question:** Do best practices (fine warm seedbed, 5.5 lb/ac, 0.65 stand, shallow depth/down-force, 7 L/ha, hives, scouting, PHI/REI) and worst practices (cold/wet/cloddy seedbed, forced untrafficable field, miscalibrated planter/sprayer, bloom insecticide with hives, unmatched header, fast combine) change persisted state, and is blocked work recoverable?
+**Verdict: Partially functional.** Every whole-field practice mutates persisted state (seedbed, shallow depth, downforce, calibration, labels, header, combine settings, no-till refusal). One Medium gap: a grower who does not own an apiary cannot arrange a hive (CAN-02).
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (whole-field yes; zone path reduced) | source-verified |
-| Effective | Pass (0.65 stand is applied, unlike sunflower's 0.9) | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Partial (zone path) | source-verified |
-| Repeatable & economical | Pass (replant trigger exists) | source-verified |
+Best practice is a fine warm seedbed at 5.5 lb/ac with the 0.65 stand, shallow depth/downforce and 7 L/ha reference, hive density at flowering, scouting before spraying, label/PHI/REI compliance and a residue plan. Worst practice is a cold/wet/cloddy seedbed, forced untrafficable ground, a miscalibrated planter (tiny seed magnifies error), a miscalibrated sprayer, bloom insecticide with hives, an unmatched header, or an over-fast combine. Each must change persisted state, blocked work must be recoverable, no-till must refuse `till`, and the hive must be a real capacity input.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Planter depth optimum 0.75 in, 0.3 loss/in | `src/farmbench/engine/timing-curves.ts:768` | source-verified | present |
-| Depth factor consumed at planting | `src/farmbench/engine/timing-curves.ts#planterDepthFactor`; `src/farmbench/engine/crop-completion.ts` | source-verified | live |
-| No-till refuses `till`/`plow` | `src/farmbench/engine/tillage-policy.ts:74-81` | source-verified | present |
-| 0.65 final-stand fraction prices realised yield | `src/farmbench/engine/crop-completion.ts:1003-1010` | source-verified | **applied** |
-| 0.65 final-stand target published to the stand | `src/farmbench/engine/crop-completion.ts:1029-1032`, `1118-1123` | source-verified | applied |
-| Hired hive is a capacity input | `src/farmbench/engine/bees.ts#activePollinationContractColonyIds`; `src/farmbench/engine/agronomy.ts:1338-1344` | source-verified | live |
-| Bloom insecticide with foraging colonies cuts yield | `src/farmbench/engine/crop-completion-harvest.ts` (`beeHazardYieldFactor`) | source-verified | live |
-| Small seed is more crusting-sensitive | `src/farmbench/engine/timing-curves.ts:481-500` (`crustingEmergenceLossFraction` by soil texture) | source-verified | present |
-| Blocked work stays resumable | `src/farmbench/engine/scheduler/work-orders.ts`; `BIN_FULL` (`crop-completion-harvest.ts:445-470`) | source-verified | present |
+| 5.5 lb/ac, shallow depth, downforce | Live | `applyPlantCompletion` + `plantingSeedbedFactor` (population leg converts lb/ac via the 110,000 seeds/lb row) + `downForceEstablishmentFactor`; `PLANTER_DEPTH.canola` = 0.75 in optimum | source-verified |
+| 7 L/ha reference | Published only | `canola.json` `fs25_reference_seed_rate {7, L/ha}` surfaced by the planting tool readout; the engine seeds by lb count | source-verified |
+| Cold/wet seedbed | Priced | `soilTemperatureGate('canola', ...)` at 5 C; cold seedbeds reduce predicted germination and are reported | source-verified |
+| Untrafficable field | Degraded / priced | `isTrafficable` gates GDD and work windows; forced passes pay mud wear/fuel | source-verified |
+| Planter calibration | Live | `calibration.ts#planterSeedErrorPct` (12% uncalibrated) folds into the persisted stand population | source-verified |
+| Sprayer calibration | Live | `agronomy-spray-efficacy.ts#sprayEfficacyForField`, `sprayer-hygiene.ts#storageEfficacyFactor` | source-verified |
+| Label / PHI / REI | Live | `checkApplicationLabel`, `reiEntryOutcome`, `applySprayLabelChecks` | source-verified |
+| Bloom insecticide with hives | Live on whole-field path | `beeHazardYieldFactor` at `crop-completion-harvest.ts:1096`; omitted on zoned path (CAN-01) | source-verified |
+| Header mismatch | Live | `headerMismatchOutcome` (18% loss + 5% dockage); grain header covers canola | source-verified |
+| Combine settings | Live | `combineLossFromSettings` against `COMBINE_SETTING_WINDOWS`; small seed is cracked/dropped by a tight concave or high speed | source-verified |
+| No-till refuses `till` | Live | `tillagePolicyFor` + `applyFieldOperationCompletion` refuse a till order on a no-till field | source-verified |
+| Blocked work recoverable | Live | Work orders queue with pause reasons; failed input deliveries name `order_input` | source-verified |
+| 0.65 stand used | Live | `crop-completion.ts:1006` canola branch; `seedPopulationForCrop` final stand 393,250 | source-verified |
+| Hive is real capacity input | Partial | `pollinationFactor` is live, but hives cannot be hired without colonies and owned hives are farm-wide (CAN-02) | source-verified |
 
-## End-to-end trace
+## Finding
 
-`plant_field` -> order planning -> machine/operator binding -> `applyCropWorkOrderCompletion` -> seedbed/depth/down-force -> `createCropStand` (target plants = 0.65 x 605,000) -> agronomy pollination/bee-hazard -> harvest losses -> lot.
+**CAN-02 (Medium) - no hive-rental path for a grower without an apiary; owned hives are not field-scoped.** `tools/livestock/registry-apiary-contracts.ts#pollinationOffers` returns nothing when the farm has no live colonies, and no tool sells hive service. `bees.ts#effectiveHives` counts every colony for every field, so placement near a specific field is not modelled for owned hives. The agent sees the pollination option only at flowering.
 
-## Source-verified specifics
+## Trace
 
-- CAN-05/CAN-04 fixes are in current source: the 0.65 stand is applied to `yieldPopulationFactor` and published as `targetPlantsPerAcre`, so crusting has a live emergence baseline and the replant path can fire.
-- Canola is not a stubble crop and is not in `MULCH_BONUS_CROPS`; a residue/mulch credit is intentionally not offered.
-- A 5.5 lb/ac seed rate makes planter calibration error proportionally large, but the settlement validates the placed population against the catalog band (`seed-populations.ts:116-120`).
-
-## Gaps
-
-- Zoned planting/ops settle through `crop-zone-commit.ts`, which carries a narrower factor set than `applyCropWorkOrderCompletion` (CAN-01).
+- Plant: `plant_field` -> `createPlantingWorkOrder` -> `applyPlantCompletion` -> stand.
+- Spray: `spray_field` -> `createSprayWorkOrder` -> `applySprayWorkOrder`.
+- Harvest: `harvest_field` -> `applyHarvestCompletion`.
+- Tillage: `start_work_order till` -> `applyFieldOperationCompletion`.
+- Hive: `manage_bees` (apiary domain) -> colonies -> `effectiveHives`; `manage_bees offers/accept_contract` for rented colonies.
+- Ledger: seed/spray/fuel/wear postings only.

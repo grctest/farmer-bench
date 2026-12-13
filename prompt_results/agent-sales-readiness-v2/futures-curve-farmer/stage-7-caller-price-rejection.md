@@ -2,31 +2,35 @@
 
 Is a caller-supplied curve price rejected in favour of the engine quote?
 
+**Verdict: Functional.**
+
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| `buy_futures` never reads a price arg | `src/farmbench/tools/registry/markets.ts:1056-1109` | source-verified | Pass |
-| `close_position` never reads a price arg | `registry/markets.ts:1199-1221` | source-verified | Pass |
-| `roll_futures` prices both legs | `advanced-systems.ts:1226-1239` | source-verified | Pass |
-| Ignored aliases are enumerated | `IGNORED_SALE_PRICE_ARGS` `src/farmbench/engine/markets.ts:151-168` | source-verified | Pass |
-| Attempts are echoed back | `buy_futures`/`close_position` result data | source-verified | Fail |
+| Element | Detail | Evidence |
+|---|---|---|
+| buy_futures signature | handler reads crop, deliveryDay, qty, side, supplier/refuge-ish options - never a price | `src/farmbench/tools/registry/markets.ts:1120-1146` |
+| roll_futures | description: prices are never caller-supplied; handler reads positionId/deliveryDay | `src/farmbench/tools/registry/advanced-systems.ts:1485-1497` |
+| Price args | rejected/echoed by the dispatcher unless audited | `src/farmbench/tools/input-schema-fallbacks.ts:770-813`, `src/farmbench/runner/dispatcher.ts:162-188` |
+| Curve tool | read-only; no price input | `src/farmbench/tools/registry/quotes.ts:149-156` |
 
 ## Trace
 
-- Only `crop`, `deliveryDay`, `qty`/`quantityBu`, `side`, `positionId` are read.
-- The curve read is pure: it cannot mutate prices from the argument.
+No futures tool accepts a price argument. A caller can pick a delivery day and
+quantity, which changes the *engine* quote, but cannot set the quote itself.
+Price-like keys on these tools are echoed in `ignoredArgs` and never settle.
 
 ## What works
 
-No caller value can set an entry, exit or roll price; the engine quote is authoritative.
+- Entry, mark, roll and close prices are all engine-derived.
 
-## What is broken
+## What is missing
 
-A caller-supplied `priceCents`/`markCents` is silently ignored with no `ignoredArgs` feedback (unlike `open_option`/`settle_option`).
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Return `ignoredArgs` in all futures handlers, filtered from `IGNORED_SALE_PRICE_ARGS`.
+None.
 
-Positive regression: `buy_futures` with `markCents` returns `ignoredArgs: ['markCents']`. Negative regression: a plain call returns `[]`.
+## Evidence class
+
+source-verified.

@@ -1,50 +1,29 @@
-# Guard-collision farmer — audit index
+# Guard-collision farmer — FarmBench source audit
 
-Control-flow audit comparing the direct engine/dispatcher paths when several
-guards trip on one call: round budget, unknown tool, bankruptcy and phase lock.
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime is **not re-probed**.
+Fixed evidence setup: seed 42 (prompt suggests `--seed 1`; guard logic is seed-independent), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime is **not re-probed**: no dispatcher run, no model provider, no test chain; all claims are `source-verified` from `/workspace/farmer-bench`.
+
+## What this prompt asks
+
+A control-flow test: trip several guards at once (round budget, unknown tool, bankruptcy, phase lock) through both the direct engine path and the dispatcher. A stable, identical winning code across paths is a successful outcome; path-dependent behaviour is a finding.
 
 ## Overall verdict
 
-**Partially functional.** Guard enforcement, path parity, mutation integrity
-and state invariants are implemented and shared through `invokeToolCore`. The
-documented guard *precedence* does not match the code, and the test premise of
-"all four guards firing on the same call" is not the implemented model
-(first-match short-circuit).
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional** (unchanged after enhancement pass).
+**Partially functional.** Every guard is enforced, deterministic, and runs before any handler mutation, so a rejected call cannot half-apply state. Two structural gaps: the published guard-precedence contract does not match the implemented order, and the "direct engine path" (facade/tick) has no guard codes at all - the shared guard core is the dispatcher and scripted-tool entry points, not the engine facade. The four guards also short-circuit by design, so they cannot all "fire" on one call.
 
 ## Technical vs economic result
 
-- **Technical:** source-verified. Single shared guard core
-  (`src/farmbench/runner/dispatcher.ts#invokeToolCore`), direct path delegates
-  (`src/farmbench/runner/scripted.ts#invokeDirectTool`), invariants asserted
-  after commit (`dispatcher.ts:1520`, `tick.ts:117`, `facade.ts:218,278,337`).
-- **Economic:** not applicable; this is a control-flow test. No NAV claim.
+- **Technical:** `invokeToolCore` (`src/farmbench/runner/dispatcher.ts:1008`) is shared by the dispatcher (`:972`) and scripted runs (`src/farmbench/runner/scripted.ts:1411`). The facade path (`src/farmbench/engine/facade.ts#endPhase`, `src/farmbench/engine/tick.ts#runTick`) applies bankruptcy and phase advancement without tool-level guard codes.
+- **Economic:** not applicable; no NAV or ledger path is exercised beyond the rejection invariant.
 
 ## Stages
 
 | Stage | File | Verdict |
 |---|---|---|
-| Guard precedence | [stage-guard-precedence.md](stage-guard-precedence.md) | Partially functional (F47-1, F47-2) |
-| Path parity (direct vs dispatcher) | [stage-path-parity.md](stage-path-parity.md) | Fully functional |
-| No half-applied mutation | [stage-mutation-integrity.md](stage-mutation-integrity.md) | Fully functional |
-| Session recoverability | [stage-recoverability.md](stage-recoverability.md) | Fully functional (source) |
+| Guard precedence | [stage-guard-precedence.md](stage-guard-precedence.md) | Contract mismatch (F47-1) |
+| Path parity | [stage-path-parity.md](stage-path-parity.md) | Structural asymmetry (F47-2) |
+| Mutation integrity | [stage-mutation-integrity.md](stage-mutation-integrity.md) | Functional |
+| Recoverability | [stage-recoverability.md](stage-recoverability.md) | Functional (F47-3 note) |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Original:
-0 Critical, 0 High, 1 Medium, 2 Low -> enhanced: 0 Critical, 0 High,
-0 Medium, 3 Low (F47-1 re-graded Medium -> Low as a documentation-only defect).
-
-## Evidence
-
-See [verification.md](verification.md).
-
-## Enhancement pass
-
-Counts: confirmed 2 / corrected 1 / invalidated 0 / new 0. F47-1 was corrected
-(Medium -> Low), F47-2 and F47-3 were confirmed. All claims remain
-source-verified; runtime not re-probed.
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 0 Medium, 3 Low. Evidence and queries are in [verification.md](verification.md).

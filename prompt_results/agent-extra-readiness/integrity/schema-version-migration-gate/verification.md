@@ -1,58 +1,37 @@
-# Verification - schema version migration gate
+# Verification - schema-version migration gate (re-run)
 
-## What was verified
+Source-only re-run. No dispatcher probe, season, or live provider was run; runtime not
+re-probed. Evidence classes: source-verified (file:line) and committed-artifact (tests).
 
-- `readSchemaVersion` reads `PRAGMA user_version` (`snapshot-storage.ts:23-27`).
-- `openRunStore` calls `assertCurrentSchema` for read-only and `migrate` for writable (`run-store.ts:305-311`).
-- `migrate` rejects future versions (`824-828`) and applies each missing migration transactionally (`830-855`), with special backfills for v3, v5 and v8.
-- `assertCurrentSchema` rejects both newer (`862-866`) and older (`867-871`) versions.
-- `MIGRATIONS` is the single ordered source of truth, latest = last entry (`migrations.ts:12-205`).
-- Watermark gates `>= 5` and `>= 10` exist in the append paths (`snapshot-storage.ts:149,163`).
-- `parseSnapshotRow` accepts a null `state_hash` with no version check (`328-350`).
-- Committed tests: `tests/unit/persistence/run-store.test.ts:30` (unversioned migrate), `:114` (per-version), `:282` (newer rejected), `:295` (readonly does not migrate).
+## Verified
 
-## What was not verified
+| Claim | Evidence |
+|---|---|
+| Version is the authoritative `PRAGMA user_version` | `src/farmbench/persistence/snapshot-storage.ts:22-27` |
+| Writable open migrates before returning a handle | `src/farmbench/persistence/run-store.ts:303-311`, `821-856` |
+| Read-only open asserts the exact current version | `run-store.ts:305-307`, `859-872` |
+| Future versions rejected on both paths | `run-store.ts:823-828`, `862-866`; test `tests/unit/persistence/run-store.test.ts:282-293` |
+| Read-only never migrates | `run-store.ts:305-307`; test `run-store.test.ts:295-317` |
+| Migrations are transactional and version-stamped together | `run-store.ts:829-850` |
+| `latestVersion` comes from the last array element's field | `run-store.ts:823`, `861` |
+| v5/v8 backfills do not validate state invariants | `run-store.ts:937-969`, `972-995` |
+| v10 adds `row_hash` without backfill; NULL means unverified | `src/farmbench/persistence/migrations.ts:195-205`; `snapshot-storage.ts:234-255` |
+| Watermark (`>= 5`) and row-hash (`>= 10`) gates are schema-driven | `snapshot-storage.ts:147-183` |
+| Snapshot read re-hashes and checks invariants | `snapshot-storage.ts:321-350` |
+| Migration tests cover only versions 1, 2, 4 and two edge cases | `run-store.test.ts:113`, `282-317` |
+| State `schemaVersion` gate requires 1 | `src/farmbench/engine/state/invariants.ts:122`, `215` |
 
-- No 365-day run, no live store open at a legacy/future version, and no dispatcher probe were executed. Runtime is **not re-probed**. No model provider was invoked.
-- The test file was inspected for names/lines, not executed.
+## Not verified
 
-## rg queries used
+- No store was opened at a legacy or future version in this re-run; all conclusions are from
+  source and the committed tests. Fixed setup if run later: build stores at `user_version`
+  1..9 and 999 from the test fixtures, attempt a snapshot read and a phase commit at each.
 
-- `schemaVersion|assertCurrentSchema|migrate` over `run-store.ts` (7 matches).
-- `readSnapshotImpl|parseSnapshotRow|readWatermarks|readLatestSnapshotImpl` over `src/farmbench` (16 matches).
-- `migrat|schema|user_version|readonly|newer` over `tests/unit/persistence/run-store.test.ts` (27 matches).
+## Queries used
 
-## Evidence summary
-
-Source-verified: 2 findings (1 Medium, 1 Low). Committed-artifact: the migration tests. The core open-time gate was found fully functional.
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime result: not re-probed.
-
-## Enhancement pass
-
-Re-verified against current source on 2026-12-07:
-
-- `readSchemaVersion` is still the raw `PRAGMA user_version` read
-  (`snapshot-storage.ts:23-27`); `migrate` and `assertCurrentSchema` still
-  duplicate the bound (`run-store.ts:821-872`); open still migrates writable
-  stores and asserts read-only ones (`run-store.ts:305-311`).
-- `parseSnapshotRow` still has no version check (`snapshot-storage.ts:328-350`),
-  and `readOpeningStateImpl` routes `run_opening` through it
-  (`run-store.ts:918-930`) - so the missing gate also covers future versions.
-- `MIGRATIONS` still ends at v10 (`migrations.ts:12-205`); the v10 entry adds
-  `row_hash` without a backfill (192-204), and `parseHashedRow` still accepts a
-  null digest (`snapshot-storage.ts:239`).
-- Committed tests inspected by name only: `tests/unit/persistence/run-store.test.ts:30,114,282,296`
-  (migrate, per-version, newer rejected, readonly does not migrate).
-
-Could not re-verify: an actual store opened at a legacy/future version, and the
-365-day season - runtime not re-probed.
-
-Queries used: `schemaVersion|assertCurrentSchema|migrate`,
-`readSnapshotImpl|parseSnapshotRow|readWatermarks`, `row_hash|MIGRATIONS`,
-`newer|readonly|version` over `tests/unit/persistence`.
-
-Evidence-class summary: all enhancement claims are source-verified or
-committed-artifact; no runtime-probed claims changed.
+- `grep -n "readSchemaVersion|assertCurrentSchema|latestVersion|function migrate" src/farmbench/persistence/run-store.ts`
+- `grep -n "readSchemaVersion" src/farmbench/persistence/snapshot-storage.ts`
+- `grep -n "export const MIGRATIONS|version:" src/farmbench/persistence/migrations.ts`
+- `grep -n "schemaVersion" src/farmbench/engine/state/invariants.ts`
+- `grep -n "for (const version|future|readonly" tests/unit/persistence/run-store.test.ts`
+- reads of `run-store.ts` (open/migrate/assert/backfills), `migrations.ts`, `snapshot-storage.ts`.

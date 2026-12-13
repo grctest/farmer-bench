@@ -1,14 +1,15 @@
 # Causal chain matrix
 
-| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | correct scope/timing | root lot with storability | slow cellar decay | buyer | lot persists | protect clamp | holding window | normal grade | one cost | source-verified |
-| Wrong scope | bind combine/mower to flower/root | refusal or loss | grade cap | lot | persists | reconfigure | scope refusal | rejected | none | not re-probed |
-| Stony lift | harvest stony ground | bruise/stone dockage | cure/cellar grade loss | lot | persists | sort/cull | bruise alert | buyer rejection | cull settle | source-verified (symbols) |
-| Frost exposure | hold past window | frost loss pct | persistent grade | lot | persists | sell/cure | rootHoldingAlerts | discounted | none double | source-verified |
-| Bad cellar setting | configure out of band | recorded temp/RH | accelerated rot | whole cellar | quality persists | configure | `ROOT_STORAGE_SETTING_OUT_OF_BAND` | lower grade | none | source-verified |
-| Clamp unprotected | skip protect | decaying clamp | storability loss | lot | persists | protect 1,200¢ | precondition | lower grade | one post | source-verified |
-| Flower off-window | cut early/late | low grade | cull | florist demand | bunch state | cool/sort | cut-window detail | refusal | none | source-verified (symbols) |
-| Specialist breakdown | break digger/lifter | order pause | 35/42-day lead, missed window | shared crew | wear persists | repair/hire | breakdown alert | lost crop | repair post | not re-probed |
-| Bypass | caller crop/grade label | ignored | none | none | none | none | ignoredArgs | persisted truth | no double | source-verified (pattern) |
-| Year boundary | carry degraded lots | none reset | next-season cost | same lots | persists | same recoveries | same alerts | same refusal | same posts | not re-probed |
+Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
+---|---|---|---|---|---|---|---|---|---|---
+Baseline | Correct scope, clean field, in-window lift | Lot minted with cure grade/storability | Storage loss 1-12%/30d | Cellar occupies capacity | Lot quality record persists | Protect clamp 1,200c | Harvest summary + lot grade | Grade-table price | One lot, one summary row | `crop-completion-harvest.ts#applyHarvestCompletion`; `crop-quality.ts#potatoCureOutcome`
+Neglected | No clamp protection, frost night | `ROOT_FROST_EXPOSURE` notice, quantity/value cut 0.5%/degree (cap 5%) | Cumulative `storageLossPct` to 0.95 | Regraded root lot at every outlet | `storageLossPct` persists | Re-clamp via `protect_clamp` | Notice id year/day/lot | Lower grade/price | Lot value regraded once | `crop-quality.ts:471-534`
+Delayed | Lift delayed > 7 days | Cure delay penalty + early-lift cap | Grade drops to US No. 2/sample | Harvest summary and lot | Lot grade persists | None (irreversible) | Harvest summary | Discounted | One completion | `crop-quality.ts:136-200`
+Severe/repeated | Stony ground + untrapped harvester | Stone repair cash + condition loss | Higher breakdown hazard | Tractor/implement resale | Machine condition | Repair | Stone damage notice (ledger) | Machine value lower | Balanced repairs/cash | `crop-completion-harvest.ts:268-322`
+Cross-entity | Flower harvest with a cooler | Lot gets cooler temp/RH stamps | Cooler-mode decay | But no cooler capacity consumed and no structure link | Grade/vase life | `hold_flowers` later | Expiry notices | Might keep premium after cooler failure | Lot has no `storageStructureId` | `crop-completion.ts:1476-1483`; `harvest.ts:811-960`
+Year boundary | Root held past day 365 | Elapsed days continue by absolute ordinal | Rot/grade continue | Next-year demand | Quality persists | Sell/protect | Holding alert | Continued discount | No reset found in source | `crop-quality.ts:382-413`
+Recovery | Bruised/blighted lot sorted or graded | Graded `*-GRADED` lot, 7-day life | Expiry write-down | Sale gate blocks expired | Dated life | `dispose_expired_finished_good` | Expiry notice | Posted disposal cost | Once-keyed write-off | `postharvest.ts#processHarvestLot`
+Bypass | Caller sets `clampCondition: protected` in `store_root_crop` | Frost and clamp multipliers neutralized for free | No rot acceleration | Paid `protect_clamp` dominated | Protected flag persists | None needed | No cost shown | Full-value sale | No ledger posting | `storage.ts:2841-2858`; `:279-370`
+Bypass | Grain header or mower bound to flower/root harvest | Refused at activation with `IMPLEMENT_INCOMPATIBLE` | - | - | Order remains queued | Configure cutter/lifter | Verdict ids + enabling tool | No lot | No settlement | `machine-capability.ts` flower/root branches
+Bypass | Potato `sample` grade at processor | Advisory `potatoGradeAdvisory: refuse` | No refusal at settlement | - | Grade persists | - | Advisory only | Still sold at discount | Engine quote settles | `markets-specialty.ts:1600-1615`
+Bypass | Mixed contaminated roots into clean lot | Lot quality from worst lot | Rot accelerates | Cellar mates | Persists | Sort/cull | Storage status | Downgraded | One lot truth | `crop-quality.ts#advanceStoredCropQuality`

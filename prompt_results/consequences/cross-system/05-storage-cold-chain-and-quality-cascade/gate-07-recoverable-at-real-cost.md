@@ -1,18 +1,27 @@
 # Gate 07 — Recoverable at real cost
 
-Recovery is a paid, bounded action that retains history.
+Drying, aeration, cooling, cleanout and disposal are priced once and bounded; history remains.
 
-| Action | Cost/effect | Evidence |
-|---|---|---|
-| Dry grain | `estimateDrying` fuel + `dryingCostCents`; shrink conserves dry matter; `dryingFeePaidCents` accumulates | source-verified `drying.ts:144-193`, `:479-499` |
-| Aerate grain | `aerateGrainLot` approaches equilibrium moisture, `AERATION_MAX_AIRFLOW_HOURS_PER_CALL`; tool at `storage.ts:1233` | source-verified `drying.ts:281-282`, `:1712-1752` |
-| Isolate a wet lot | `CO_STORAGE_ISOLATION_COST_CENTS` = 500, once-key `coStorageIsolationOnceKey` | source-verified `drying.ts:1082-1101` |
-| Process / cleanout produce | `processHarvestLot` and postharvest Night | source-verified `postharvest.ts:676` |
-| Cool / repair / clean bins | infrastructure-assets cooler gates | source-verified `infrastructure-assets.ts:409,1159` |
+## Trace tuple
 
-Repeat drying is idempotent for heat damage: a second safe pass carries the stamped share
-without re-docking, and only a wetter batch may replace the stamp (`drying.ts:536-570`).
-The engine-owned `MAX_DRYER_BUSHELS_PER_CALL` prevents an oversized single-call dry
-(`drying.ts:64-65`, `:742-745`).
+- **Public tool/action and schema**: `manage_storage` (dry/aerate), `configure_root_store`, flower cooler repair, `process_livestock`, `collect_waste`, `dispose_contaminated_eggs`.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: storage/processing handlers.
+- **Engine mutation**: moisture down, `heatDamageApplied` stamp, equilibrium target, lot removal, disposal duty.
+- **Scheduler/Night caller**: Night reads the stamps.
+- **Persisted state**: `moisturePct`, `heatDamageApplied`, `aerationEquilibriumTargetPct`, `lotHoldUntilTick`, waste state.
+- **Observation/alert**: recovery notice.
+- **Recovery action**: the tool.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]]; keyed egg-disposal memo `contaminated-egg-disposal:<lotId>`.
+- **Exact source symbols**: [[src/farmbench/engine/drying.ts#dryGrainLot]], [[src/farmbench/engine/drying.ts#aerateGrainLot]], [[src/farmbench/engine/drying.ts#clearWetClockIfDry]].
+- **Evidence class**: source-verified.
 
-Verdict: **pass** (source-verified paid recovery and idempotency).
+## Assessment
+
+- Drying charges a rate and stamps `heatDamageApplied` with the pre-dry moisture/share, so a retry cannot double-haircut.
+- Aeration persists the equilibrium target the risk curve reads, so its gain is recorded, not free.
+- Cleaning/regrading and disposal are paid actions; disposal removes the lot and posts a keyed loss once.
+- History (grade, heat stamp, residue result) remains after recovery; the dry path only clears the wet clock once the lot is actually dry.
+
+**Result: PASS.**

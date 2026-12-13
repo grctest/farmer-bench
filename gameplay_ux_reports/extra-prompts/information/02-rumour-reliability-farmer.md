@@ -4,101 +4,117 @@
 
 ## Verdict
 
-Not supported. Rumours, reliability bands, event offers and knowledge flags exist in the engine, but the dashboard never shows a rumour, an event or a flag, and flags currently reach only advice fidelity - there is no town board, calendar, flag shelf or field-risk link to build on.
+Partially supported. The Town board now shows seeded rumour rows (speaker, published band, age, stale warning, price claim, inspect links), an event calendar, a knowledge-flag shelf and an honest field-risk note, but the trust signal is only labelled - never ranked or backed by a track record - and a flag still changes nothing on the farm except advice fidelity.
 
 ## What the prompt asks for
 
-- A town board where every rumour row shows its speaker, a reliability tag and its age.
-- A trust signal the player can see working: a truth rate that visibly ranks the board.
-- Events that convert an evening (and sometimes cash) into a visible knowledge flag.
-- Flags that change a real risk rate or work-order recommendation, not just a badge.
-- A clear cost/benefit line before attending an event, and a post-rumour outcome that updates the speaker's track record.
-- Screens: town board, event calendar chip, knowledge-flag shelf, field risk card, plus empty and unavailable states.
-- Progression from one speaker to disagreeing speakers, stacking flags, and expiring flags that fade with a date.
-- Accessibility: card reading order, reliability as word+icon, truth rate as a band with sample size, keyboard navigation, focus return, reduced motion.
+- Weigh gossip: every rumour row names the speaker, a reliability tag and its age.
+- See the trust signal work: a truth rate that is readable and visibly ranks the board, with hits and misses behind it.
+- Convert listening into knowledge: attend an event (an evening, sometimes cash) and see the knowledge flag it grants.
+- Make flags matter: a flag changes a field risk rate or a work-order recommendation, not just a badge.
+- Spend evenings wisely: cost and time are clear before attending; a failed attendance is never silent.
+- Learn to discount: a confirmed or contradicted rumour updates the speaker's track record.
+- Screens: town board, day-planner event chip, farm-desk flag shelf, field risk card, empty and unavailable states.
+- Progression: one speaker -> disagreeing speakers -> stacking flags -> expiring flags that fade with a date.
+- Accessibility: screen-reader row order, word+icon reliability, band with sample size, keyboard focus return, reduced motion.
+- Manual and AI cockpit: a brief rumour read/attendance form and a trust-tagged call log.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Rumour row with speaker, tag, truth rate and age | no | no | no | Rumours are built (`info-network.ts:193-260`, `349-396`) and returned only in the `get_observation` payload (`observe.ts:347-354`); no frontend reads them |
-| Trust signal ranks the board | no | no | no | `RUMOUR_RELIABILITY` bands exist (`info-network.ts:173-184`) but there is no board to rank |
-| Event calendar with cost, time and flag kind | no | no | no | `FARM_EVENT_OFFERS` (`info-network.ts:595-630`) is exposed only through `get_information` and `attend_event` (`info-events.ts:27-80`) |
-| Knowledge-flag shelf with effect and duration | no | no | no | Flags live in `infoNetwork.knowledgeFlags` (`state/types.ts:238-240`); the desk projection omits them (`observe.ts:3432-3525`) |
-| Flag changes a risk line or work order | no | no | no | `adjustedRiskRate` is consumed only by advice fidelity (`info-network.ts:661-672`, `info-advice.ts:559-567`) |
-| Post-rumour outcome updates track record | no | no | no | `RumourItem` is a one-shot observation with `stateChange: false` (`info-network.ts:193-219`); no persisted outcome exists |
-| Empty / unavailable states | no | no | no | No rumour surface exists to hold them |
-| Raw data available to the operator | no | no | partial | The journal inbox prints informational tool results as raw text (`journal-panel.tsx:281-359`) |
+| Rumour row: speaker, band, age | yes | partial | partial | Rows render speaker, topic, band word+dots, heard day and claim age (`info-desk.tsx:544-572`); the agent receives the same raw rumours from `get_observation` (`src/farmbench/tools/registry/observe.ts:347-353`) |
+| Truth rate with sample size, ranks the board | no | no | no | Only a published band is shown (`info-desk.tsx:384-394`, `556-558`); `TownBoardRumour` has no hits/misses (`info-network.ts:752-771`) and rows keep briefing order (`info-network.ts:334-342`, `349-356`) |
+| Event calendar chip: cost, time, flag kind | partial | partial | partial | The calendar sits inside the Town board, not the day planner (`info-desk.tsx:619-698`); `attend_event` is a tool (`info-events.ts:23-99`) and offers reach the info slice (`observe.ts:3936-3939`) |
+| Attend grants a visible flag | yes | yes | yes | Attend button (`info-desk.tsx:668-688`), shelf (`700-745`); the tool appends the flag (`info-events.ts:82-95`) |
+| Flag changes a risk line or work order | no | no | no | `appliesTo: 'advice-fidelity'` (`info-network.ts:685`); sole consumer is advice fidelity (`info-advice.ts:559-567`); the UI states flags do not change field bands (`info-desk.tsx:775-779`) |
+| Flag duration / expiry | partial | no | no | Shelf prints "no expiry date" (`info-desk.tsx:729-731`); `expiresAt` is always null (`info-network.ts:687`) |
+| Track record from confirmed/contradicted | no | no | no | `trackRecord: 'not-recorded'` (`info-network.ts:763`, `800`); no rumour outcome is persisted |
+| Compare speakers / close a rumour | no | no | no | Only inspect links exist (`info-desk.tsx:396-413`, `592-602`) |
+| Empty / unavailable states | partial | no | no | Empty copy matches the prompt (`info-desk.tsx:521-525`); the unavailable copy differs and promises no future tag (`588-590`) |
+| Trust-tagged AI call log | - | - | no | Flags and events ride the observation (`observe.ts:2705-2723`), but the log has no reliability annotation (`journal-panel.tsx:386-388`) |
 
 Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend.
 
 ## Gaps
 
-- Rumours are computed and thrown away: `seededBriefingRumours` runs inside `get_observation` (`observe.ts:347-354`) and nothing projects them into `TurnContext`, so no component can render a speaker, tag or age.
-- The `information` desk projection (`observe.ts:3432-3525`) carries subscriptions and advice reads but not `knowledgeFlags` or rumour items, even though `informationNetworkSnapshot` already shapes both (`info-economy.ts:144-186`).
-- No event calendar: `FARM_EVENT_OFFERS` reaches the client only through `get_information` output (`info-economy.ts:138`) and `attend_event`; `attend_event` matches neither `INFO_TOOL` (`info-desk.tsx:23-24`) nor any `action-catalog.ts` definition, so it hides in More Tools.
-- No flag shelf: knowledge flags never reach the frontend, and their only live consumer is the `get_advice` fidelity chain (`info-network.ts:661-672`, `info-advice.ts:559-567`).
-- No rumour track record: rumours are stateless briefing items, so "this speaker has been wrong twice" cannot be shown honestly without a persisted confirmed/contradicted outcome.
-- The Alerts tab flattens alert objects to a single `summaryOf` line (`journal-panel.tsx:363-379`), so even published fields inside an alert are lost.
-- No glossary terms for rumour, reliability, knowledge flag or event (`glossary.ts:19-423`).
+- **No track record to read.** The engine sends `trackRecord: 'not-recorded'` (`info-network.ts:763`) and the UI prints a one-line note (`info-desk.tsx:588-590`); there is no hits/misses field, no speaker card and no sample size, so the prompt's "right 4 of 5" band cannot be rendered.
+- **No ranking by trust.** Rows arrive in fixed briefing-tag order (`info-network.ts:334-342`, `349-356`) and the board slices the first three (`info-desk.tsx:510`) rather than ordering by band; the band never changes the board's order.
+- **One speaker for every rumour.** `rumourItem` defaults `sourceTag` to `neighbour_coffee` (`info-network.ts:240`) and `seededBriefingRumours` never passes another (`373-378`), so "compare speakers", "multiple speakers disagree" and the repetition misconception have nothing to show.
+- **No compare or close verbs.** `RUMOUR_INSPECT` only links topics to market/fields tools (`info-desk.tsx:396-413`, `592-602`); there is no Sources view and no confirmed/contradicted outcome to close.
+- **Event calendar is not on the day planner.** It lives inside the Town board card (`info-desk.tsx:619-698`); there is no chip on the day planner and no "what you already know" line beside tonight's events.
+- **Feasibility is not previewed per event.** Phase, hours and fee are shown (`info-desk.tsx:640-654`), but Attend is disabled only for `alreadyAttended` or tool unavailability (`673-675`); `WRONG_PHASE`, `NO_OPERATOR` and `INSUFFICIENT_FUNDS` are only checked on submit (`info-network.ts:560-581`).
+- **`attend_event` is a specialist fallback.** It has no curated catalog entry, so it is built by the specialist branch (`action-catalog.ts:1620-1636`) and excluded from the grouped chores (`GameScreen.tsx:273-276`); its event select lists raw ids because the schema has no `enumNames` (`action-catalog.ts:1444-1471`, `info-events.ts:38-42`).
+- **The flag shelf is on the Info desk, not the farm desk** (`info-desk.tsx:700-745`), and no work order or field card ever names a flag.
+- **The field risk strip cannot link a flag.** It renders the ordinary `fieldRisk` chips (`info-desk.tsx:747-779`; `crop-plan.ts:201`) and says in copy that no flag changes those bands (`info-desk.tsx:775-779`).
+- **Attendance has no structured receipt.** The inbox prints a text line per entry (`journal-panel.tsx:386-388`) and Alerts flatten to `summaryOf` (`463`, `468`), so there is no "Learned from the harvest fair: ..." line or flag-earned moment.
+- **No glossary terms** for rumour, reliability band, knowledge flag or event (`glossary.ts:1-757`).
 
 ## Proposed UX
 
-- **Town board card** at the top of the Info desk (one card, not a new desk): day header, then one rumour row per tag with a speaker crest, a tag word ("usually right", "guessy") derived from the published band, the band with a sample note, an age chip ("heard today · about 2 days old"), the claim sentence and one secondary action ("Ask around", "Ignore").
-- **Event calendar strip** under the board: tonight's offers as compact chips with phase, owner hours, fee and the kind of knowledge they grant ("pest scouting", "labour law"), plus a "what you already know" line; attending opens the normal dialog with a preview of the flag kind, never a guarantee of a specific flag.
-- **Knowledge-flag shelf**: one chip per flag with its source event and effect in plain words ("grain rescue training: -25% grain risk"); flags are permanent today, so the chip says "no expiry date" honestly instead of inventing one.
-- **Field risk card**: a "because you know..." note beside the risk band naming the flag, with a link to the affected work order.
-- **Progressive disclosure:** three rumours and three event chips by default, "Show all" expands; the shelf collapses to a count when empty.
-- **Empty state:** "The town is quiet today. Check the event calendar, or read the board tomorrow morning." **Unavailable state:** "This speaker has no track record yet. Their tag will appear after two confirmed rumours."
-- **Primary flow:** board card → read claim/tag/age → open an event chip → preview hours and fee → attend → flag lands on the shelf → field risk note updates → next morning the board reflects the outcome.
+- **Town board (Info desk, top card).** Keep one row per rumour: speaker chip, topic badge, band as word + dots + "45% published band", heard day, claim age, stale badge, claim sentence and one inspect link (`info-desk.tsx:528-605`). Add a sort control that defaults to "most reliable first" and a caption saying the order is the published band, not a measured hit rate.
+- **Speaker card.** Group rows by `sourceTag`, show every topic that speaker has claimed and each topic's band; when only one speaker exists, say so ("the whole town board is one voice today") instead of faking a comparison.
+- **Event calendar strip** (day planner chip plus the board section): filter to today's phase first, then the rest; each event shows phase, owner hours, fee and the flag it grants (`info-desk.tsx:640-667`). Disable or annotate an event when the phase does not match, owner hours are short or cash is below the fee, with the reason inline rather than after submit.
+- **"What you already know" line** above the events, built from the shelf ("2 flags: grain rescue, CDL renewal").
+- **Knowledge-flag shelf** on the farm desk as well as the Info desk: one chip per flag with source event, "advice band -25%", "does not change field risk" and "no expiry date" (`info-desk.tsx:708-738`).
+- **Field risk card:** keep the honest note (`info-desk.tsx:775-779`) and add a per-field "flags that could apply: none published" line rather than a fake adjusted band.
+- **Primary flow:** read the board -> open an inspect link -> pick an event -> see hours, fee and flag -> attend -> flag appears on the shelf -> the next advice read is visibly tighter -> the board still marks the rumour open because no outcome exists.
+- **Empty state:** reuse the existing copy (`info-desk.tsx:521-525`). **Unavailable state:** replace the note with "No outcome has been recorded for this speaker yet, so there is no hit rate to show." (`info-desk.tsx:588-590`).
 
 ## Data and server needs
 
-- Project `rumours[]` into the session context: tag, sourceTag, reliability, calibratedReliability, observedDay, claimDay, stale and claim are already in `RumourItem` (`info-network.ts:193-219`); no new simulation is required.
-- Project `knowledgeFlags[]` with a source event id and the published reduction, plus `eventOffers[]` with eventId, phase, ownerHours, feeCents, flagId and an already-attended flag.
-- The per-field risk line needs an engine projection of the flag-adjusted rate; today flags only scale advice fidelity (`info-network.ts:661-672`), so the UI cannot compute it without inventing a number.
-- No new Elysia route is needed if the `information` desk projection grows; otherwise a read-only `GET /sessions/:id/town` mirrors the same shape.
+- **Rumour outcomes:** a persisted confirmed/contradicted record per rumour and per speaker, plus hit/miss counts, before the board can rank by trust or show a sample size (`info-network.ts:752-771` currently carries neither).
+- **Flag-adjusted field risk or a work-order recommendation:** `KnowledgeFlagReadout.appliesTo` is fixed to `'advice-fidelity'` (`info-network.ts:685`) and `adjustedRiskRate` is consumed only by advice fidelity (`info-advice.ts:559-567`); an engine projection is needed before any UI can show it.
+- **Flag expiry:** `expiresAt` is always null (`info-network.ts:687`) and the shelf says "no expiry date" (`info-desk.tsx:729-731`); a modelled duration is required for the progression step.
+- **Per-event feasibility:** expose the current phase, owner hours left and cash to the calendar, or give `attend_event` a dry run; the checks already exist in `attendEvent` (`info-network.ts:560-581`).
+- **Speaker identity:** vary `sourceTag` per rumour (or add a town roster) in `seededBriefingRumours` (`info-network.ts:349-396`).
+- **Typed attendance receipt:** `attend_event` returns `attendance` plus `knowledgeFlags` (`info-events.ts:92-95`); a typed journal entry would let the inbox and shelf show "Learned from ...".
+- **Already projected:** rumours (`observation.ts:1369-1374`), flags (`1363-1365`) and events (`1366-1368`) reach the desk; the readouts are public (`public/engine.ts:867`, `api-manifest.json:1033`), so no new route is needed for what exists today.
 
 ## Accessibility
 
-- Cards read as "speaker, claim, tag, truth rate, age" through `aria-label`; the reliability tag is a word plus an icon, never colour alone.
-- Truth rate is a band with its sample size ("right 4 of 5"), never a bare percentage; confirmed and contradicted use plain labels.
-- The board is keyboard navigable, and closing a rumour returns focus to its place in the list.
-- Reduced motion: flag chips appear without a bounce; sound for a confirmed rumour is opt-in.
+- Rows already carry an `aria-label` with speaker, topic, band word and age (`info-desk.tsx:542`), and reliability is a word plus dots plus a percent badge, never colour alone (`384-394`, `553-558`).
+- The stale warning is a text badge (`info-desk.tsx:573-577`), so it survives grayscale.
+- Keyboard: inspect and Attend are buttons inside list items (`info-desk.tsx:593-601`, `669-687`) and "Show all" is a button (`609-617`); there is no close action, so the prompt's "closing a card returns focus" criterion has no target yet.
+- The board has no motion today, so reduced motion is trivially satisfied; any flag-earned or rumour-confirmed beat must ship a reduced-motion fallback and opt-in sound (`juice-theory.md:574-584`).
+- The Attend select is a native control (`action-dialog.tsx:493-524`) built from the schema enum (`action-catalog.ts:1460-1471`), but its options are raw ids; give each event a human label.
+- Small type is everywhere in the card (`text-xs` at `info-desk.tsx:541`, `634`; `text-[10px]` at `694`, `742`, `775`); re-check at 200% zoom.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows people can be wrong and that a track record is evidence, not truth.
-- **Likely misconception:** "A rumour repeated by three people is more true." The board groups repeats under one speaker and the tag counts independent hits.
-- **First success:** attending one event and seeing a flag change a field risk line.
-- **Teaching order:** what a rumour is → who said it → how reliable they have been → what an event teaches → how a flag changes a decision.
-- **Safe practice:** Practice mode with a fixed town cast; attending and closing rumours costs nothing there.
+- **Prerequisites:** the student knows that people can be wrong and that a tag is evidence, not truth; the board's intro says exactly this (`info-desk.tsx:517-520`).
+- **Likely misconception:** "A rumour repeated by three people is more true." Today every rumour has the same speaker (`info-network.ts:240`), so the board cannot show independent agreement - it must not imply it either.
+- **First success:** attending one event and seeing its flag appear on the shelf with its source event and advice reduction (`info-desk.tsx:708-738`).
+- **Teaching order:** what a rumour is -> who said it -> what the band means -> what an event teaches -> what the flag does and does not change (`info-desk.tsx:733-737`, `775-779`).
+- **Safe practice:** practice mode with the same board; attending and reading should cost nothing there, but no practice-specific copy exists yet.
 
 ## Usability risks
 
-- **A truth rate is read as certainty** - prevention: the chip shows the band and the sample size; recovery: the speaker card lists the actual hits and misses.
-- **A flag is assumed permanent** - prevention: every flag chip shows its expiry or "no expiry"; recovery: the shelf keeps expired flags greyed with their date.
-- **A repeated rumour feels more credible** - prevention: the card groups repeats under one speaker instead of inflating the count; recovery: the compare view shows independent sources.
-- **Trust risk: the tag looks like an engine truth value** - prevention: the card labels it "based on past rumours" and never shows a hidden pressure number; recovery: the player can read the underlying hits and misses.
+- **A truth rate is read as certainty** - prevention: the percent is labelled "published band" and the card says it is not a promise (`info-desk.tsx:518-519`, `556-558`); recovery: there are no hits and misses to open, so the label is the only recovery.
+- **A flag is assumed permanent** - prevention: the shelf says "no expiry date" (`info-desk.tsx:729-731`); recovery: no expired flag exists to grey out, so the lesson cannot be completed.
+- **Attend fails after commitment** - prevention: none per event today; recovery: the action dialog keeps the input and the tool returns a plain code (`info-network.ts:560-581`).
+- **Trust risk: "not-recorded" reads as "no hits yet"** - prevention: say "no outcome has been recorded" and never style the band as a hit rate (`info-desk.tsx:588-590`).
 
 ## Emotional experience and pacing
 
-- **Before:** the cosy curiosity of a small town.
-- **During:** social judgment - who to trust, which evening to spend.
-- **After:** the quiet satisfaction of knowing something that changes tomorrow's work.
-- **Peak and ending:** the peak is a rumour that turns out true and a flag that saves a field; the ending is a town board that feels like a network the player has learned to read, not a slot machine.
+- **Before:** cosy curiosity; the board is calm, text-only and honest.
+- **During:** social judgement is thin because there is one speaker and no ranking; the event trade-off is readable (hours, fee, flag) but not pre-checked.
+- **After:** the flag shelf gives quiet satisfaction; nothing on the farm changes, so the "knowledge that changes tomorrow's work" beat is missing.
+- **Peak and ending:** the intended peak (a rumour turning out true, a flag saving a field) cannot occur - no outcome and no flag-adjusted risk exist - so the ending is a well-labelled ledger rather than a town the player has learned to read.
 
 ## Juice and feedback moments
 
-- **Flag earned** (level 2): the chip snaps onto the shelf with its source event; reduced motion: chip fades in; sound: a short brass note, opt-in.
-- **Rumour confirmed** (level 2): the card stamps "confirmed" and the speaker's tag ticks up; reduced motion: static stamp; sound: a soft stamp, opt-in.
-- **Town milestone** (level 3): after five confirmed rumours the board gains a small almanac ribbon; reduced motion: static ribbon; sound: a brief fair bell, opt-in.
+- **Flag earned** (level 2): today the shelf just re-renders (`info-desk.tsx:700-745`); propose a chip that settles with its source event, reduced motion: fade in, sound: opt-in brass note.
+- **Event attended** (level 1-2): propose a short receipt in the inbox with hours, fee and the flag granted; reduced motion: static receipt, no sound.
+- **Rumour confirmed** (level 2): blocked until outcomes exist; do not fake a stamp on an open rumour (`info-desk.tsx:742-744` already says an open rumour is never a hit).
+- **Decision surfaces stay level 1:** no celebration on the board itself (`juice-theory.md:280-285`).
 
 ## Open questions
 
-- How many rumours per day keep the board interesting without turning it into a checklist?
-- Should truth rate be a percentage, a band or a simple hit count for students?
-- Do knowledge flags need to expire, or does a permanent flag teach the wrong lesson about evidence?
+- With one speaker per topic, is the board teaching "which topic is reliable" while the prompt teaches "who to trust"?
+- Should the band be a percent at all when there is no sample, or is a word plus dots enough for students?
+- Does "no expiry date" teach the wrong lesson about evidence, or is it better than hiding the absence of expiry?
+- Would a per-event feasibility line reduce failed attendances more than a dry run would?
 
 ## Acceptance criteria
 
@@ -106,13 +122,14 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every rumour row shows its speaker, reliability tag and age.
-- [ ] Attending an event grants a flag visible on the shelf that changes a risk or work-order recommendation.
+- [ ] Attending an event grants a flag that is visible on the shelf and changes a risk or work-order recommendation.
 - [ ] A rumour's outcome (confirmed or contradicted) updates the speaker's track record.
 - [ ] No screen shows a hidden wildlife or pest draw behind a rumour.
+- [ ] The board orders rows by the published band and says that the order is the band, not a hit rate.
 
 ## Core dependencies (out of scope)
 
-- Seeded rumour generation, reliability tags and truth rates are engine-owned (`info-network.ts:149-396`); the UI displays the published tag and never invents a rate.
-- Confirmed/contradicted rumour outcomes do not exist in the engine yet (`RumourItem.stateChange` is always false); a speaker track record needs a persisted outcome record first.
-- Knowledge-flag effects on risk rates are engine-owned; today flags only scale advice fidelity (`info-network.ts:661-672`), so a flag-driven risk line or work-order recommendation needs engine wiring.
-- Event content and flags come from `FARM_EVENT_OFFERS` (`info-network.ts:595-630`); the UI does not author them.
+- Seeded rumour generation, reliability bands and price claims are engine-owned (`info-network.ts:148-396`); the UI displays the published band and never invents a rate.
+- Confirmed/contradicted outcomes do not exist yet (`RumourItem.stateChange` is always false, `info-network.ts:216`); a track record needs a persisted outcome record first.
+- Knowledge-flag effects on risk rates are engine-owned; today flags only scale advice fidelity (`info-network.ts:660-672`).
+- Flag expiry is unmodelled (`info-network.ts:687`), and event content and flags come from `FARM_EVENT_OFFERS` (`info-network.ts:595-631`); the UI does not author them.

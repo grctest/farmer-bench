@@ -1,26 +1,26 @@
 # Stage 2 - Qualification gate
 
-Does `operatorQualifiedForOperation` gate binding by skill and authority for the operation?
+`src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` (`index.ts:287`).
 
-## Evidence matrix
+## What it checks (source-verified)
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | Internal predicate; reached from work-order and scheduler tools. |
-| Registration/availability | Exported from `src/farmbench/engine/scheduler/index.ts:278`. |
-| Handler | Checks owner fatigue (>=90) and haul CDL; for hired hands: employed, foreman blocklist, `workerAvailable`, daily shift cap, spray-duty commitment, field-work skill floor, mapped specialty, specialty skill floor, spend authority, spray certs, haul skill/CDL (`src/farmbench/engine/scheduler/index.ts:278-380`). |
-| Engine mutation | None; it is a gate. Callers then reserve/activate or resume. |
-| Scheduler/Night caller | Queued dispatch (`1186-1260`), weather resume (`1617-1635`), repaired-machine resume (`1715-1739`), Night plan (`2050-2056`), manual resume (`src/farmbench/tools/registry/scheduler.ts:1350-1368`), manual activation (`392-414`). |
-| Persisted state/invariants | Reads worker specialty/certifications/spend limit and `workerSeams`. |
-| Observation/alert | Rejection codes (`OPERATOR_EXHAUSTED`, `NOT_CERTIFIED`, capacity shortfall). |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation`. |
-| Evidence class | source-verified. |
+Owner (`:294-310`): fatigue >= 90 refused; for `haul`/`transport_machine` the CDL gate applies via `cdlGateForHaul` with `FARM_CDL_EXEMPT_MILES`; otherwise allowed.
 
-## Trace
+Hired hand (`:311-400`): employed; foreman barred from delegate-work operations (`foremanCanAssignOrder`); `workerAvailable` (employed, not injured/ill, no booked time off, fatigue < 90, hours within 1.5x shift - `engine/labor.ts:465-476`); `workerWithinDailyShiftCap` (`labor.ts:522-555`); committed spray-duty block; field-work skill floor; mapped specialty from `SPECIALTY_FOR_OPERATION`; earned spray credentials; CDL for haul.
 
-The predicate is not advisory. Every path that binds an operator to a work order calls it, and an unqualified hand leaves the order queued (dispatch) or refused (manual). Foremen cannot be bound to spray/harvest because the same `foremanCanAssignOrder` blocklist is shared with the delegation handler (`src/farmbench/engine/delegation.ts:532-534`).
+## Live callers
 
-The one documented-but-missing piece is the retired/deceased owner check (finding F14-2, now Low): the code checks fatigue and CDL for the owner at `285-301`, but no owner retirement/death state exists anywhere in the source, so `lat.md/scheduler.md:61` is stale documentation rather than a missing live gate.
+- Dispatch: `index.ts:935` (pause check), `:1270`/`:1290` (queued binding and preferred/delegated operator), `:1752` (resume pass).
+- Observation readout: `observe-views.ts:1654`, `:4092`, `:4108`, `:4692`.
+- Public barrel re-export through `scheduler/index.ts`.
 
-This stage is functional for skill/authority.
+So the gate is not advisory: an unqualified candidate is never selected, and an already-bound unqualified operator is paused (`:935`).
+
+## What works
+
+The gate is the single qualification authority for auto-dispatch and is mirrored by the booking tool's own checks (`registry-work-order-activation.ts:300-500`).
+
+## What is missing
+
+- The owner branch does not check injury, retirement or death despite `lat.md/scheduler.md:63` claiming it does (F1); `OwnerWellbeingState` has no injury field (`wellbeing-system.ts:21-36`).
+- The owner branch checks fatigue only, while activation also refuses a wellbeing score < 30 (F2).

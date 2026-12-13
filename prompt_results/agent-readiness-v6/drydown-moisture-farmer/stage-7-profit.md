@@ -1,24 +1,45 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Whether the 365-day year rewards dry grain and punishes wet handling through fuel, shrink, dockage and spoilage.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. Mechanics source-verified; **economics not
+established**.
 
-## Evidence matrix
+## Reward channels (source-verified)
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | n/a | no dedicated profit tool |
-| Reachable | n/a | — |
-| Executed | n/a | — |
-| Effective | source-verified | fuel debit (`drying.ts:1769-1777`), shrink (`grainNightShrinkLoss`), dockage (`settledLotPriceCents`), spoilage (`advanceStoredCropQuality`) |
-| Observable/recoverable | pass | storage status risk |
-| Settled/durable | pass | NAV/scoring |
-| Repeatable/economical | **not verifiable** | no fixed-seed run |
+- Selling at safe moisture avoids elevator drying fees and scale shrink
+  (`src/farmbench/tools/registry/logistics.ts:1650-1695`;
+  `markets-tool-sell-spot.ts:540-600`).
+- Dry grain keeps grade and avoids the mycotoxin sample-grade cap
+  (`market-sale-paths.ts` grade cap).
+- Aeration can move a lot toward equilibrium and clear the wet clock
+  (`src/farmbench/engine/drying.ts:2140-2245`).
 
-## Trace
+## Penalty channels (source-verified)
 
-- Technical support: wet handling is penalised through multiple real postings; drying has a real fuel cost.
-- Economic viability: cannot be proven source-only; one seed does not establish persona profitability.
-- Source symbols: `grainNightShrinkLoss` `drying.ts:388`; `settledLotPriceCents` `market-sale-paths.ts`; `computeNav`/`scoreFarmRun` `engine/scoring.ts`.
-- Evidence class: source-verified mechanism; economic result not verifiable.
+- Wet-bin Night shrink, heating bushel loss and notices
+  (`src/farmbench/engine/market-system.ts:640-710`).
+- Dryer fee and fuel (`storage.ts:1420-1446`).
+- Harvest moisture-coupled loss and soybean shatter
+  (`src/farmbench/engine/crop-completion-harvest.ts:570-607`).
+- Moisture discount at lot valuation (`harvest.ts#moistureDiscountCents`).
 
-Verdict: **Not verifiable** (economic); technical mechanism fully functional.
+## Repeat and durability
+
+- A second wet/dry cycle is structurally available: the dryer, storage tools and
+  sale outlets stay available across the year and lots persist.
+- `computeNav` (`src/farmbench/engine/scoring.ts:1063-1069`) values stored lots
+  and `scoreFarmRun` settles the run (`:1334`); invariants guard each mutation
+  (`src/farmbench/engine/effects.ts:115`, `facade.ts:218`).
+- No runtime evidence of a completed second cycle exists in this re-run.
+
+## Why profitability is not concluded
+
+Source proves fuel, shrink, dockage and spoilage post to real accounts and that
+dry grain is worth more at the elevator. It cannot prove a fixed-seed 365-day
+moisture policy ends profitable; one seed or a reference farm would not
+establish it.
+
+## Stage verdict
+
+**Not verifiable (economics).** Technical support is broad; persona
+profitability is unproven.

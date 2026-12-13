@@ -1,14 +1,24 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-`get_apiary_quality`, `apiaryAlerts` and sale gates must disclose cause, severity, ids, deadline and
-enabling tool in time.
+**Verdict: pass with the siting/assignment caveats (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Alerts | `apiaryAlerts` publishes bloom gap, dead colony, siting-hazard (with `%` honey/value cost) and other due work (bees.ts:844-916). |
-| Projection | `apiaryObservationProjection` (apiary-quality.ts:1148+) and `get_apiary_quality` (tools/registry/foundation.ts) expose hive siting factor, split readiness, winter risk and varroa factor (observe-views.ts:2796-2800). |
-| Sale gate | Honey sale consumes `buyerChannelGate` (registry-livestock-sales.ts:1004); hive sale refuses distressed colonies (bees.ts:1959-1973). |
-| Gap | Hive sale refusal/readout does not surface honey taint/grade as a reason (see finding B1). |
+| Cause | Surface | Enabling tool | Source |
+|---|---|---|---|
+| Starvation / low feed | feed ETA, apiary alerts | `manage_bees` feed | `bees.ts#apiaryAlerts` (:854); `bees-winter-storage.ts` |
+| Mite above threshold | health debit and alerts | `manage_bees action=treat_mites` | `bees.ts#updateColony`; `apiaryAlerts` |
+| Queenless | queen status readout | `manage_bees action=requeen` | `bees.ts#ApiaryState` |
+| Dearth | forage dearth ticks | feed / reposition | `apiary-gates.ts#FORAGE_DEARTH_GRACE_TICKS` |
+| Spray drift | drift exposure readout, beekeeper fallout notice | reposition / coordinate | `bees.ts#beeDriftExposureFactor`; `apiary-quality.ts#driftExposureForPlacement` |
+| Siting hazard | siting assessment (always `allowed:true`) | move hives / stock-proof plan | `apiary-quality.ts#assessHiveSiting` |
+| Smoke taint | taint readout | clean store / ventilate | `apiary-quality.ts#smokeHoneyTaintRisk` |
+| Storage loss | storage grade | clean/dry storage | `apiary-quality.ts#apiaryStorageQuality` |
+| Winter risk | `deriveWinterRisk` band | feed, merge, move | `bees.ts#deriveWinterRisk` (:357) |
+| Split ready | `deriveSplitReady` | `manage_bees action=split` | `bees.ts#deriveSplitReady` (:346) |
+| Contract due / breach | contract alerts, bloom-spray evidence | deliver/cancel | `registry-apiary-contracts.ts` |
+| Harvest blocked | withdrawal message with days remaining | wait or `manage_bees` | `registry-apiary-harvest.ts` (:101-120) |
+| Honey refused | buyer channel gate code (`BUYER_SUSPENDED`, cap) | alternate buyer / wait | `apiary-quality.ts#buyerChannelGate` |
+| Hive sale/dispose | grade and distressed returned in the result | dispose/sell | `bees.ts#sellHiveColony`, `#disposeColony` |
 
-## Verdict: Partially functional
-Alerts and status project cause and severity with ids, and sale gates exist. The hive-exit observation does not disclose taint/grade risk, and drift readouts use a different model than the engine (B2).
+Caveats: (1) `assessHiveSiting` never returns `allowed:false`, so the hazard is priced and alerted but not refused (HB-04). (2) The observation drift figure is proximity-only while the engine uses wind/standoff/deposition, so the agent-facing severity can disagree (HB-02). (3) `effectiveHives` gives a queenless colony full pollinator credit, so the pollination readout can overstate service (HB-05).
+
+Evidence class: source-verified; no runtime probe.

@@ -1,38 +1,46 @@
-# Verification
+# Verification and evidence trail
 
-## What was verified
+## Scope of this run
 
-- `get_observation` is registered in the observe domain with `phase: '*'` (`tools/registry/observe.ts:315-318`) and its handler projects `buildObservation` (`observe.ts:337`).
-- `Observation` carries readiness (`observe.ts:2426-2429`), pendingInputs (`2048`), cashFlow (`2040`), domains (`1952`), opportunities (`1934`), notices (`2013`).
-- `cachedObservation` is keyed by state identity plus a full options key and has a live caller (`providers/prompt.ts:518`).
-- Readiness alternative fields have no producer: grep for `blockedCapabilities|alternatives` returns only declarations in `observe.ts:1241,1366,2446`.
-- Pending-input definitions differ: `observe-views.ts:2906-2918` vs `observe.ts:295-298`.
+Source-only audit. Per `prompt_results/_rerun/RULES.md` this batch does **not**
+run the app, dispatcher probes, a live model provider, the test suite or the
+full check chain, and does not modify source, tests, catalogs, configuration or
+`lat.md/`. No runtime claim in the audit documents is presented as observed;
+runtime behaviour is marked **not re-probed**.
 
-## What was not verified
+## Docs read
 
-- No 365-day run, no dispatcher probe, no model provider. Runtime behaviour is **not re-probed**.
-- Whether every optional slice appears over a full season (stage 8).
-- Whether the pile-up of actionable notices exceeds 100 in a real season.
+Non-test knowledge graph only: `README.md`; `lat.md/tools.md`,
+`lat.md/runner-internals.md`, `lat.md/state-model.md`,
+`lat.md/community-welfare.md`, `lat.md/core-primitives.md`,
+`lat.md/design-decisions.md`, `lat.md/providers.md`, `lat.md/finance.md` (as
+needed per prompt). `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and
+`deferred/` were not read.
 
-## rg queries used
+## Source evidence
 
-- `MAX_OBSERVED_NOTICES|noticeCount|notices|readiness|careStatus|buildObservation|opportunities` in `src/farmbench/engine/observe.ts`
-- `blockedCapabilities|alternatives` in `src/farmbench`
-- `input_order|input_delivery|fuel_delivery` in `src/farmbench`
-- `cachedObservation(` in `src`
+Read (not exhaustive): `src/farmbench/engine/observe.ts`,
+`engine/observe-views.ts`, `engine/active-domains.ts`, `engine/care.ts`,
+`engine/profit-opportunities.ts`, `engine/weather.ts`,
+`engine/finance/obligations-night.ts`, `engine/state/types.ts`,
+`engine/state/finance-state.ts`, `engine/state/invariants-extra.ts`,
+`engine/enabling-tool-integrity.ts`, `runner/dispatcher.ts`,
+`runner/dispatcher-transcript.ts`, `runner/observability.ts`,
+`providers/prompt.ts`, `tools/registry.ts`, `tools/registry/observe.ts`,
+`tools/registry/clock.ts`, `tools/registry/animal-care.ts`,
+`tools/livestock/registry-livestock.ts`, `engine/realism/zone-observation.ts`,
+`runner/phase-advance.ts`, `runner/phase-controller.ts`,
+`core/calendar.ts`, `core/ids.ts`, `engine/state/invariants-notice-dedup.ts`.
 
-## Evidence summary
+Searches performed with `grep`/`rg` only; no source file was edited. The only
+writes are the markdown files in this folder and the `DONE` line appended to
+`prompt_results/_rerun/completed.log`.
 
-Source-verified for registration, projection and caching. Three findings, all source-verified. No runtime evidence.
+## Runtime limitations
 
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days (per audit brief). The prompt's persona example uses `--seed 1`; neither seed was executed here.
-
-## Enhancement pass
-
-- **Re-verified (source-verified)**: `get_observation` registration/`phase:'*'` and handler (`tools/registry/observe.ts:311-358`); readiness declarations with no producer (`engine/observe.ts:1241-1242,1366-1367,2446-2447`); existence of the helpers named in OS-01's fix; pending-input selectors (`engine/observe-views.ts:2906-2918` vs `engine/observe.ts:295-298`); `fuel_delivery` creation (`tools/registry/machinery-logistics.ts:1224`); cold-exposure concatenation and counts (`engine/observe.ts:3255-3258`); cache identity key, options key and FIFO (`engine/observe.ts:698-757`); `TranscriptObservation` fields (`:1515-1522`); live cache caller (`providers/prompt.ts:518`).
-- **Corrected**: none. **Invalidated**: none. **Superseded**: OS-03 -> notice-cap NC-02. **New**: NEW-01 (cache key omits transcript `phase`/`promptFingerprint`).
-- **Could not be verified**: 365-day appearance of every optional slice, real-season notice pile-up, runtime cache freshness. Runtime not re-probed.
-- **Queries used**: `grep blockedCapabilities|alternatives` over `src/farmbench`; `grep fuel_delivery` over `src/farmbench`; `grep WORK_ORDER_OPERATIONS|operatorQualifiedForOperation|careDutyCoverage|CARE_TASK_SPECS|ownerStatusPayload` over `src/farmbench`; `grep cachedObservation(` over `src/farmbench`; `grep interface TranscriptObservation` over `engine/observe.ts`; reads of `tools/registry/observe.ts:300-369`, `engine/observe.ts:280-309,690-764,1230-1254,1358-1377,1515-1539,2438-2453,2499-2517`, `engine/observe-views.ts:2895-2929,3155-3187`.
-- **Evidence-class summary**: source-verified for all re-checks and the new finding; 0 committed-artifact; 0 runtime-probed; runtime evidence remains absent.
+- No `--seed 1` dispatcher probe was run (batch rule), so "does the slice
+  actually appear in a live 365-day run" is answered only by source tracing.
+- No test file was executed. Test files were only searched and, where cited,
+  read for the source-level assertion they contain.
+- No Input/output error (EIO) was encountered on the workspace mount during
+  this audit.

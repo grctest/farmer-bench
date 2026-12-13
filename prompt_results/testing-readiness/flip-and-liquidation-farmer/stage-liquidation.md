@@ -1,31 +1,29 @@
-# Stage: forced-liquidation haircut
+# Stage: liquidation haircut
 
-Whether terminal liquidation applies the documented haircut exactly once.
+Design intent: `lat.md/scoring.md#NAV and outcomes` says bankruptcy forces the liquidation basis and `FORCED_LIQUIDATION_HAIRCUTS` is the sole growing-crop haircut authority. The prompt asks that terminal liquidation applies the documented haircut once.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Haircut table | n/a | n/a | `FORCED_LIQUIDATION_HAIRCUTS` | none | none | none | n/a | NAV buckets | `src/farmbench/engine/scoring.ts:798-820` | source-verified |
-| Single fold | n/a | n/a | `navCore` → `assembleNav` | none | none | none | n/a | one haircut per bucket | `scoring.ts:767-774` | source-verified |
-| Forced basis | n/a | n/a | `forcedLiquidationBreakdown` | none | none | none | n/a | `navCore(..., FORCED_LIQUIDATION_HAIRCUTS)` | `scoring.ts:1107-1113` | source-verified |
-| Policy hash | n/a | n/a | `SCORING_POLICY_HASH` | none | none | provenance | n/a | includes table | `scoring.md` / `scoring.ts:859-869` | source-verified |
-| Terminal payout | n/a | final window | `terminalSettlementPayout` | none | n/a | balanced postings | n/a | payout clamped ≥0 | `scoring.ts:1430-1485`; `season/attempt.ts:155-170` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | `get_nav_breakdown` reports holding and forced bases (`src/farmbench/tools/registry/observability.ts:1455-1500`). |
+| Reachable | Yes | any terminal score. |
+| Executed | Yes | `scoreFarmRun` computes both bases and selects (`src/farmbench/engine/scoring.ts:1320-1360`). |
+| Effective | Yes | a bankrupt terminal state always resolves to `'bankrupt'`, overriding a caller `'completed'` (`:1326-1329`). |
+| Observable/recoverable | Yes | `FarmScoreBreakdown` carries both bases. |
+| Settled/durable | Yes | `terminalSettlementPayout` runs only on the forced basis (`src/farmbench/season/attempt.ts:155-186`). |
+| Repeatable/economical | Yes | pure function of state. |
 
-## Trace
+## Per-stage trace
 
-- Both bases are produced by the same `navCore` fold; the forced basis passes
-  `FORCED_LIQUIDATION_HAIRCUTS`, the holding basis passes `RAW_HAIRCUTS`
-  (all ones) (`scoring.ts:777-783,1107-1113`). Because the table is selected
-  once per fold and applied in `assembleNav`, no bucket is haircut twice.
-- The haircut table is part of `SCORING_POLICY_HASH`, so an edit invalidates
-  provenance (`scoring.ts:859-869`).
-- `terminalSettlementPayout` clamps `payoutCents` to
-  `max(0, min(grossPayout, residualAssets))` and only settles inside the
-  liquidation window (`scoring.ts:1469-1480`).
-- `lat.md/glossary.md:19-21` warns not to subtract the haircut twice: the table
-  stores the retained fraction.
+- **Basis selection:** `terminalBasis = resolvedOutcome === 'completed' ? terminalHolding : terminalForced` (`scoring.ts:1350-1351`).
+- **Haircut table:** inventory 0.85, machinery 0.75, structures 0.5, land 0.9, livestock 0.85, apiary 0.85, growing `PROVISIONAL_GROWING_CROP_HAIRCUT`, perennial 0.85, automation 0.6, sensors 0.5, waterRights 0.7, ecosystem credits 0.5, environmental quality 0, certification 0; receivables/prepaid/coop/margin/landEnterprise/leaseRent 1 (`:1084-1110`).
+- **Once:** `collectRawSums` gathers par values and `assembleNav` applies each bucket's factor once (`:780-830`, `:920-1030`).
+- **Settlement:** the forced payout goes through `terminalSettlementPayout` and `insolvencyRecovery` (`scoring.ts:1731-1780`; `src/farmbench/season/attempt.ts:155-186`).
+- **Ledger/NAV:** the terminal posting is `cash` debit / `capital_gains` credit, balanced (`attempt.ts:170-181`).
+- **Source symbol:** `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#FORCED_LIQUIDATION_HAIRCUTS`, `#terminalSettlementPayout`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional by source reading.
+The haircut is applied once per bucket and the terminal basis cannot be bypassed by a caller outcome label. No finding in this stage.

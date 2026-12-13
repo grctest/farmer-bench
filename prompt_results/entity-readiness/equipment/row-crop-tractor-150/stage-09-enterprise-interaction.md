@@ -1,45 +1,30 @@
-# Stage 09 — Interaction with the enterprise it serves
+# Stage 9 - Interaction with the enterprise it serves
 
-## Stage question
+Verdict: **Fully functional for work binding**; one brief drift (RT1-06).
 
-Is the 150 hp tractor real capacity for T2 row-crop work and transport, is `hire_contractor` a genuine fallback, and does a grounded tractor fail safe?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Work-order + contractor tools |
-| Reachable | Pass | source-verified | Operator skill/certification |
-| Executed | Pass | source-verified | Capability verdict on bound machine |
-| Effective | Partial | source-verified | Binding real; haul contractor recorded-only |
-| Observable & recoverable | Pass | source-verified | Refusal codes |
-| Settled & durable | Pass | source-verified | Orders/grain persist |
-| Repeatable & economical | Partial | source-verified | No free completion |
+The tractor powers T2 row-crop implements and provides `transport_machine` to grain handling;
+storage capacity and work-order binding see it as capacity; `hire_contractor` is a genuine
+fallback; a tractor-dependent job fails safe when grounded.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Bound machine capability | `src/farmbench/engine/scheduler/machine-capability.ts:1006-1021` | source-verified | `transport_machine` gated |
-| Haul skill floor | `machine-capability.ts:376-384`; `HAUL_MIN_SKILL` (`scheduler/index.ts:189`) | source-verified | ≥0.5 |
-| Double booking | `src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal` (`:249`) | source-verified | Refused |
-| Out-of-service | `machine-capability.ts:122-127` | source-verified | Fails closed |
-| Storage helper | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (`:754-759`) | source-verified | Structure capacity only |
-| Contractor | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` (`:193`) | source-verified | Hauling/trucking recorded-only |
-| Availability | `src/farmbench/tools/registry.ts:763-765` | source-verified | External labour predicate |
+| Claim | Evidence | Class |
+|---|---|---|
+| Bound as the power unit | `src/farmbench/tools/registry-work-order-activation.ts` 1482+; `src/farmbench/engine/machinery-system.ts#workingMachineId` | source-verified |
+| `transport_machine` operation | `src/farmbench/engine/scheduler/index.ts` 259, 296, 385, 517; `machine-capability.ts` 771, 1013-1058 | source-verified |
+| Storage capacity is not tractor capacity | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (775-780) reads stored lots, not machinery | source-verified |
+| Contractor fallback | `hire_contractor` entry (`src/farmbench/tools/registry/machinery.ts`, re-exported at `registry.ts` 129-133); `src/farmbench/engine/custom-job-market.ts` | source-verified |
+| Grounded job fails safe | Night pauses bound orders (`machinery-system.ts` 550-570); no progress hours -> no completion | source-verified |
 
-## Full trace
+## Finding RT1-06 (Low)
 
-- Tool: work-order activation/dispatch; `hire_contractor`.
-- Handler: `machineCapabilityVerdict`.
-- Engine: grain movement; contractor booking cost.
-- Scheduler: progress/completion.
-- Observation: capacity and contractor quotes.
-- Ledger / NAV: grain inventory; contractor expense.
-- Invariants: single binding per hauling machine.
+The brief treats `storageCapacityAvailable` as if it saw tractor capacity. It is a stored-volume
+helper; the tractor's real capacity contribution is work-order binding and `transport_machine`.
+No source defect. Fix: correct the brief.
 
-## Source-verified specifics and gaps
+## Notes
 
-- **RC150-09 (Medium):** the contractor is not a genuine substitute for transport/hauling; it moves no grain. It is genuine for spray/till/harvest.
-- A grounded 150 hp tractor cannot complete a job for free.
-- No runtime probe.
+A grounded or undelivered tractor is refused at activation and its bound order pauses with a
+named recovery tool; the contractor market remains a priced substitute.

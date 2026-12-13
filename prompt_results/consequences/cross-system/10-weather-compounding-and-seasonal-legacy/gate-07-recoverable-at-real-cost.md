@@ -1,25 +1,30 @@
 # Gate 7 — Recoverable at real cost
 
-**Verdict: pass.**
+Drain/repair/replant/protect/dry/cull actions are reachable, bounded and charged once with residual damage. Evidence class: **source-verified**.
 
-Drain, repair, replant, winterise, protect, cull and prune are reachable, bounded and charged with residual damage kept.
+| Recovery | Tool | Cost | Bounded effect | Residual |
+|---|---|---|---|---|
+| Repair tile | `repair_tile` work order | order cost | clears blowout, restores drainage | field history keeps the event |
+| Repair burst pipe | `repair_burst_pipe` | 65,000 c unless the Night already posted | clears stamp and cost marker | repair record retained |
+| Winterise | `winterise_irrigation` | 6,000 c before day 280 | prevents a burst | none (avoidance) |
+| Drain field | `manage_water_ops` drainage outlet | action cost | lowers ponding | soil water history |
+| Irrigate | `irrigate_field` | water right + energy | reduces water stress | rights consumed |
+| Replant | `create_planting_work_order` / replant completion | seed + operations | new stand | prior failed stand remains in history; late-start fitness still applies |
+| Protect crop | `manage_water_ops` frost arm | 18,000 c | survival up to 0.85 | capped, never full |
+| Dry grain | `manage_storage dry_batch` | fuel + fee | lowers moisture | grade history |
+| Cull livestock | `cull_livestock`, `manage_livestock sell` | transport/fees | removes stressed animal | welfare/procedure history |
+| Deep rip | `create_work_order` deep_till | machine hours + fuel | reduces deepCompaction | compaction history |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | tile-repair work order; burst repair tool; `winterise`; replant; cull; prune |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` (blowout creates `repair_tile` construct order with `repairCostCents`); `src/farmbench/engine/water-rights.ts#applyBurstToField`, `#clearBurstFromField`; `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
-| Scheduler/Night caller | Night stamp writer for blowout/burst |
-| Persisted state | `tileBlowout`, `burstUntilDay`/`burstCostPosted`, stand, block removal |
-| Observation/alert | `TILE_BLOWOUT`, `BURST_PIPE`, block alerts |
-| Recovery action | repair_tile order, burst repair, replant, prune |
-| Buyer/disposal gate | post-repair grade |
-| Ledger/NAV settlement | one-time repair record + posting |
-| Exact source symbol | `src/farmbench/engine/water-rights.ts#burstPipeOutcome`, `#clearBurstFromField`; `src/farmbench/engine/tile-drainage.ts#applyTileBlowout` |
-| Evidence class | source-verified |
+## Once-only evidence
 
-Notes: a blown tile queues a priced repair order rather than silently clearing; a
-repaired burst clears both the stamp and the posted-cost marker so a second
-repair cannot double-charge. Replant restores a stand but not the missed window
-or soil/pest history.
+- Burst repair: the Night is the single billing authority; the tool clears the `burstCostPosted` marker so a second call cannot charge again (`infrastructure.ts:658-670`, `water-rights.ts#clearBurstFromField`).
+- Tile repair: one work order per blowout; completion clears the stamp.
+- Frost arm: `frostGuardActiveOn` prevents overwriting a stronger live guard.
+- Drying: `dryerBatchOnceKey`.
+- Replant: harvest/plant completion keyed by order id.
+
+Residual damage persists: frost injury lowers the perennial factor until paid pruning; failed stands remain in field history; grade ladders only move down; compaction stays unless deep-tilled.
+
+## Verdict
+
+Gate 7 passes.

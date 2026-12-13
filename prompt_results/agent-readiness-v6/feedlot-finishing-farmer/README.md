@@ -1,41 +1,27 @@
-# Feedlot finishing farmer - agent readiness audit
+# Feedlot finishing farmer (bought-in feeders) - agent-readiness v6 audit
 
-Narrow strategy audited: a finishing enterprise that buys feeder cattle, converts feed to gain and sells at weight, with no breeding or calving branch.
+Fixed setup for this audit: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (no dedicated feedlot scenario), horizon 365 days. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** (current `src/farmbench`) unless labeled historical.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour: **not re-probed**.
+## Overall verdict: Partially functional
 
-## Overall verdict
+- **Technical support: Partially functional.** Feeder identity, gain math, ration evaluation/switch loss, the shared sale gate and the no-calving guard are implemented in current source with live callers. Two discipline mechanics are miscalibrated or caller-suppressible (see findings).
+- **Economic viability: Not established.** No fixed-seed 365-day feedlot run was executed. Purchase cost, feed cost and finished sale value were compared only as rough source arithmetic; they are not a measured result.
 
-**Partially functional** -> **Partially functional** (unchanged by the enhancement pass). Purchase identity, liveweight gain, ration completeness, sale gates and the no-calving guard are all present and wired; the main gap remains that `feedConversionAtWeight` is a readout only and does not drive gain.
-
-### Enhancement pass
-
-Re-verified against current source: F103-N1 confirmed in substance with one
-citation corrected (`feedConversionAtWeight`'s third readout is
-`registry-livestock-depth.ts:621`, not `engine/livestock-depth.ts`); F103-N2
-confirmed (`weanedHeadPremiumCents` pays feedlot, `livestock-growth.ts:326-333`);
-F103-N3 confirmed (`livestock-cohorts.ts:681-686`). The prior High F103-01 is
-invalidated: `breedable('feedlot')` and `breedingSpeciesForHerd('feedlot')`
-both return null (`advanced-reproduction.ts:128-134`,
-`registry-livestock-sales.ts:1530-1540`). No new findings.
-
-Counts: 2 confirmed / 1 corrected / 1 invalidated / 0 new.
-
-## Technical vs economic result
-
-- Technical: feeder identity, gain, ration and sale gates trace to real handlers and engine mutations. The prior F103-01 calving/premium claim is not reproducible in current source.
-- Economic: not verified by a run. Purchase weight 380 kg and market weight 650 kg imply ~270 kg of gain; at FCR 6 that is ~1.6 t of feed per head. Margin depends on feed and sale price and is unproven.
+Finding counts: Critical 0, High 0, Medium 2, Low 1.
 
 ## Index
 
-| File | Stage |
+| Document | Scope |
 | --- | --- |
-| [stage-1-feeder-identity.md](stage-1-feeder-identity.md) | Feeder identity |
-| [stage-2-gain-math.md](stage-2-gain-math.md) | Gain math |
-| [stage-3-ration-discipline.md](stage-3-ration-discipline.md) | Ration discipline |
-| [stage-4-sale-gates.md](stage-4-sale-gates.md) | Sale gates |
-| [stage-5-no-calving-branch.md](stage-5-no-calving-branch.md) | No calving branch |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Verification record |
+| [01-feeder-identity.md](./01-feeder-identity.md) | Stage 1: purchase age, opening weight, housing cap |
+| [02-gain-math.md](./02-gain-math.md) | Stage 2: gain ceiling, FCR, liveweight, cap |
+| [03-ration-discipline.md](./03-ration-discipline.md) | Stage 3: ration completeness, phase, switch penalty |
+| [04-sale-gates.md](./04-sale-gates.md) | Stage 4: shared sale gate, processing/auction outlets, settlement |
+| [05-no-calving-branch.md](./05-no-calving-branch.md) | Stage 5: breeding authority must not calve feedlot stock |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, exact symbol fixes, regression scenarios |
+| [verification.md](./verification.md) | Verified/not verified, queries, evidence summary |
 
-Evidence labels: source-verified (file:line) / committed-artifact / runtime-probed / historical.
+## Prior-audit state
+
+- Wave-1 feeder defaults are confirmed resolved in current source: `buyLivestock` derives a feeder age from `FEEDLOT_PURCHASE_WEIGHT_KG = 380` and the published wean floor, and persists the placement weight (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`; `src/farmbench/engine/livestock-growth.ts#FEEDLOT_PURCHASE_WEIGHT_KG`).
+- The previously open F103-01 (feedlot calving branch) is confirmed resolved: `breedable('feedlot')` is `null` (`src/farmbench/engine/advanced-reproduction.ts#breedable`), `herdBreedingSpecies('feedlot')` is `null` (`src/farmbench/engine/livestock-breeding.ts#herdBreedingSpecies`), `breedingSpeciesForHerd('feedlot')` is `null` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#breedingSpeciesForHerd`), and `advanceHerdGestation` normalizes legacy bred feedlot state without adding calves (`src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`). It is not re-reported as open.

@@ -1,51 +1,58 @@
-# 18 - Smoke-lightning-work-window farmer
+# Smoke, lightning and the consolidated work window - agentic readiness audit
 
-Audit of the consolidated work-window lens: do seeded smoke and lightning flags
-actually gate spray, harvest and outdoor crew work through the public tool
-surface, and is the gate consequential over a 365-day season?
+Fresh source-only audit of the smoke/lightning work-window gate against current `src/farmbench`,
+for prompt `prompts/environmental-prompts/18-smoke-lightning-work-window-farmer.md`.
 
-## Verdict
+**Verdict: PASS WITH RESIDUALS.** The work window is a real, seeded, night-cached verdict: smoke
+and lightning come from the isolated `weather.ops` stream, `assessWorkWindow` produces separate
+spray/harvest/outdoor assessments, the public `manage_work_windows` tool reads them, field-work
+booking and scheduler dispatch refuse a closed window, and paused orders hold with an enabling
+tool and a restart delay before auto-resuming. The residuals are an uncalibrated uniform smoke draw,
+a public read whose spray verdict ignores field trafficability, and a reference lens that is a
+synthetic yield patch rather than a window experiment.
 
-**Partially functional -> Partially functional.**
+Runtime behavior was **not re-probed**: no app, dispatcher probe, test suite or model provider was
+run. Claims are **source-verified** (`file#symbol`, with line numbers) or **committed-artifact**
+(`docs/reference/scripted-year-baseline.json`).
 
-- **Technical result:** The seam is default-enabled
-  (`src/farmbench/engine/weather.ts:1281-1286` calls
-  `enableWorkWindows` unless `workWindows === false`), the Night pass caches the
-  *upcoming* day (`src/farmbench/engine/work-windows.ts:148-186`), and the
-  consolidated verdict is enforced by work-order dispatch
-  (`src/farmbench/engine/scheduler/index.ts:607-619`, `:1636-1677`,
-  `:1740-1770`) and by the spray/harvest tool gate
-  (`src/farmbench/tools/registry/field-work.ts:170-202`). `manage_work_windows`
-  is exposed in `src/farmbench/tools/registry/work-windows.ts:18-65` and its
-  alerts join the observation tail (`src/farmbench/engine/observe-views.ts:3418`).
-- **Economic result:** Not probed at runtime (no dispatcher probe authorised).
-  The mechanical gate is live, but the smoke driver is an uncalibrated uniform
-  draw, so outdoor work is nominally closed on roughly 45% of all days with no
-  wildfire. That makes the "restriction" frequent but not meaningfully tied to
-  hazard, which weakens the profit signal rather than strengthening it.
+## Stage documents
 
-Enhancement pass: all seven findings were re-checked against current source.
-Five were confirmed, two corrected for scope/source (F18-2 now also covers the
-create-order gate, the night-work gate and the alert path; F18-4 notes strict
-mode still re-draws instead of reading the cached seam), and one new Low was
-added (positional trafficability is ignored by the spray verdict). Counts:
-5 confirmed / 2 corrected / 0 invalidated / 1 new. Runtime was not re-probed.
+| Stage | Document | Result |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Window verdicts and alerts published; tool omits raw flags and cached day |
+| 2. Window computation | [02-window-computation.md](02-window-computation.md) | Real consolidated verdict from seeded flags + trafficability |
+| 3. Smoke gating | [03-smoke-gating.md](03-smoke-gating.md) | Blocks spray/outdoor; uniform draw makes closures common |
+| 4. Lightning gating | [04-lightning-gating.md](04-lightning-gating.md) | Independent seeded draw; closes every class |
+| 5. Night advance | [05-night-advance.md](05-night-advance.md) | Day+1 cache advances in the Night pass |
+| 6. Scheduling response | [06-scheduling-response.md](06-scheduling-response.md) | Hold/resume with enabling tool and restart delay |
+| 7. Profit | [07-profit.md](07-profit.md) | Delay costs are real; lens is a proxy |
 
-## Files
+Cross-cutting: [findings-and-fixes.md](findings-and-fixes.md).
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-window-computation.md](stage-02-window-computation.md)
-- [stage-03-smoke-gating.md](stage-03-smoke-gating.md)
-- [stage-04-lightning-gating.md](stage-04-lightning-gating.md)
-- [stage-05-night-advance.md](stage-05-night-advance.md)
-- [stage-06-scheduling-response.md](stage-06-scheduling-response.md)
-- [stage-07-profit.md](stage-07-profit.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Finding counts
 
-## Fixed evidence setup
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 3 |
+| Low | 4 |
 
-seed 1 (the prompt's example), current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime behaviour is marked **not
-re-probed** throughout; every claim below is source-verified with grep/read
-only.
+## What changed since the matching audit
+
+The matching audit reported 0 High, 2 Medium and 3 Low (P18-M1, P18-M2, P18-L1..L3) and noted that
+the stale "work windows close only outdoor" item was resolved for harvest. This pass confirms
+harvest has its own verdict (`assessWorkWindow`, `work-windows.ts:189-303`), keeps P18-M1 and
+P18-L1..L3, and downgrades P18-M2 to Low: the tool is phase `M/A/E`, and in those phases the cached
+day matches the clock, so the unlabeled cached day is only observable at Night.
+
+The prompt's remaining High caveat - "`workWindowGateForOrder` exists but `createWorkOrder` still
+maps only spray/harvest, and `restartDelayHours` has no consumer" - does not reproduce as stated.
+`workWindowOperationForOrder` maps spray->spray, harvest->harvest and everything else to the
+conservative outdoor verdict (`work-windows.ts:331-338`), `workWindowGateForOrder` is called by
+work-order creation and dispatch (`registry-work-orders.ts:653-665`, `scheduler/index.ts:623-633`),
+and `restartDelayHours` is consumed by `autoResumeDecision` to set `resumeAfterTick`
+(`scheduler/carry-over.ts:696-720`).
+
+New findings this pass: P18-M3 (public spray read ignores field trafficability) and P18-M4 (the
+work-window reference lens is a synthetic yield patch).

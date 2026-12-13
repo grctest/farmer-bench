@@ -1,64 +1,51 @@
-# Verification
-
-## What was verified (source-verified)
-
-- Live caller chain for the cap helpers: `record_ancillary_income` → `ancillaryIncomeCents`, `ancillaryDominanceGuard`, `phaseAncillaryCapCents`, `seasonAncillaryRemainingCents`, `cappedAncillaryIncomeCents` (`finance.ts:2554-2589`); `acceptCustomJob` → same helpers (`custom-job-market.ts:405-415`).
-- Cumulative per-phase cap exists **only** on the record path (`finance.ts:2571-2589`).
-- Capped-but-accepted calls post real cash/`custom_work` receivable (`finance.ts:2671-2750`).
-- Capped calls return `OK`, so the three-strike lock (`dispatcher.ts:1590-1600`) never fires on them.
-- Independent season counters on the two paths (`finance.ts:2563-2565` vs `custom-job-market.ts:393-404`).
-- Observation surfaces only season remaining room, conditionally (`observe-views.ts:1310-1331`).
-
-## What was not verified
-
-- No seeded 365-day run was executed. Runtime is **not re-probed**; the environment forbids a dispatcher probe and no model provider was invoked.
-- Economic magnitude of the H1/H2 bypass in a real season is not measured, only shown by source arithmetic.
-
-## rg/grep queries used (scoped to src/farmbench and lat.md)
-
-- `ancillaryDominanceGuard|cappedAncillaryIncomeCents|phaseAncillaryCapCents|seasonAncillaryRemainingCents|ancillaryIncomeCents` in `src/farmbench/**/*.ts`
-- `record_ancillary_income|ancillary` in `src/farmbench/tools/**/*.ts`
-- `failureCounts|lockedCalls|LIMIT_REACHED` in `src/farmbench/runner/**/*.ts`
-- `OWNER_ANCILLARY_HOURS_AVAILABLE|ANCILLARY_DOMINANCE_NOTICE_CODE` in `src/farmbench/**/*.ts`
-- `ancillary|customHire` in `src/farmbench/engine/observe-views.ts`
-
-## Evidence summary
-
-| ID | Severity | Class | Symbol |
-|---|---|---|---|
-| ADG-H1 | High | source-verified | `custom-job-market.ts:411-415` |
-| ADG-H2 | High | source-verified | `finance.ts:2563-2565` vs `custom-job-market.ts:393-404` |
-| ADG-M1 | Medium | source-verified | `ancillary-income.ts:187-197` |
-| ADG-M2 | Medium | source-verified | `finance.ts:2758-2775` |
-| ADG-M3 | Medium | source-verified | `finance.ts:2540-2552` |
-| ADG-L1 | Low | source-verified | `observe-views.ts:1310-1331` |
+# Verification - ancillary-dominance guard farmer
 
 ## Fixed setup
 
-Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
+- Project: `/workspace/farmer-bench`, current working tree.
+- Seed and horizon for any future probe: `--seed 1`, 365 days / 1,460 ticks.
+- Ruleset: forced `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
+- Opening: canonical `standard` (`src/farmbench/engine/state/opening-scenarios.ts:23`).
+- Runtime: **not re-probed**.
 
-## Enhancement pass
+## Verified (source-verified)
 
-Re-verified on the current tree, with no bash, no test run and no dispatcher probe.
+| Claim | Evidence |
+|---|---|
+| Phase cap table and reader | `src/farmbench/engine/ancillary-income.ts:21-26`, `:45-51` |
+| Season cap and remaining | `ancillary-income.ts:33`, `:36-41` |
+| Single-call cap helper | `ancillary-income.ts:71-79` |
+| Dominance guard definition | `ancillary-income.ts:187-197` |
+| Guard's only `src/` caller | `src/farmbench/tools/registry/finance.ts:2876` |
+| Paid amount independent of the guard | `finance.ts:2892-2899` |
+| Notice gated on `!dominanceBlocked` | `finance.ts:3046-3057` |
+| Phase/season record written by the record path | `finance.ts:3069-3077` |
+| Accept path caps without a phase counter | `src/farmbench/engine/custom-job-market.ts:390-412` |
+| Accept path season total from its own rows | `custom-job-market.ts:390-401` |
+| Guard not imported by custom-job-market | `custom-job-market.ts:11-17` |
+| Capped call returns OK | `finance.ts:2931-2948`, `:3093-3120` |
+| OK is an accepted status and clears failures | `src/farmbench/runner/dispatcher.ts:1612-1620`; `src/farmbench/tools/registry-types.ts:435-453` |
+| Strike lockout semantics | `dispatcher.ts:1066-1067`, `:1248-1260`, `:1599-1603` |
+| Exhausted cap early return | `finance.ts:2931-2948` |
+| No ancillary observation | grep `ancillary` in `src/farmbench/engine/observe.ts` returns nothing |
+| `get_owner_status` payload | `src/farmbench/tools/registry/observe.ts:1695-1710`; `wellbeing-system.ts:326-349`, `:389-426` |
+| Notice code | `src/farmbench/engine/finance-system.ts:61` |
+| No ancillary section in finance-night doc | `lat.md/finance-night.md` headings |
 
-- Re-verified the record path: conditional owner-hour check (`finance.ts:2540-2552`), one cumulative phase counter (`2563-2589,2776-2785`), `OK` on capped calls and the inverted notice condition (`2649-2669,2758-2775`).
-- Re-verified the custom-job path: per-call phase cap with no accumulator, its own season ledger, unconditional but per-call owner-hour check (`custom-job-market.ts:379-415,462-525`).
-- Re-verified the helper semantics: `ancillaryDominanceGuard` returns only a boolean (`ancillary-income.ts:187-197`), and `PHASE_CAP_CENTS.night` is unreachable because both callers alias Night to Evening (`finance.ts:2560-2562`; `custom-job-market.ts:392`) (NEW-01).
-- Re-verified observation: only season headroom, only when offers exist (`observe-views.ts:1310-1331`).
-- Re-verified the three-strike path: capped calls return `OK`, which clears the failure count (`dispatcher.ts:1590-1600`).
-- Corrected ADG-M3's scope: the `accept_custom_job` path checks owner hours but also does not accumulate them per day, so one shared per-day budget is needed for both paths.
-- Could not verify: a seeded 365-day run, actual cap bypass magnitudes, or lockout behaviour at runtime. All claims remain `source-verified`.
+## Not verified
 
-Queries used in this pass:
+- Runtime cap behavior across a season, whether the caps actually bind before the season cap, and the cash totals.
+- Any dispatcher output for the six findings.
+- NAV attribution of ancillary income.
+- Whether the dominance guard's notice is acted on by an agent.
 
-- `read src/farmbench/tools/registry/finance.ts` (2500-2821)
-- `read src/farmbench/engine/custom-job-market.ts` (195-215, 330-547)
-- `read src/farmbench/engine/ancillary-income.ts`
-- `read src/farmbench/engine/observe-views.ts` (1270-1349)
-- `read src/farmbench/runner/dispatcher.ts` (1560-1629)
-- `grep phaseAncillaryCapCents(|cappedAncillaryIncomeCents(|ancillaryDominanceGuard( src`
-- `grep ancillaryIncomeCents( src`
-- `grep CUSTOM_JOB_OWNER_HOURS_AVAILABLE|OWNER_ANCILLARY_HOURS_AVAILABLE|customJobOwnerHours src/farmbench/**/*.ts`
-- `read lat.md/enterprise-economics.md`, `read lat.md/community-welfare.md`
+## Queries used
 
-Evidence classes: all re-verified claims are `source-verified`; none is `runtime-probed` or `committed-artifact`.
+```
+rg "ancillaryDominanceGuard" src
+rg "phaseAncillaryCapCents|cappedAncillaryIncomeCents|seasonAncillaryRemainingCents" src
+rg "ancillary" src/farmbench/engine/observe.ts src/farmbench/engine/finance-system.ts lat.md
+rg "recordedThisPhaseCents|customJobMarket" src
+rg "failureCounts|lockedCalls|toolStatusForCode" src/farmbench/runner src/farmbench/tools
+rg "CAPACITY_EXCEEDED|NO_WORK_EVIDENCE" src/farmbench/tools/tool-codes.ts
+```

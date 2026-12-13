@@ -1,141 +1,41 @@
 # Findings and fixes
 
-Severity-ranked. All findings are **source-verified**; none were runtime-probed.
+Severity-ranked. All **source-verified**; none runtime-probed. Ids are state-derived.
+
+Counts: **2 Medium, 1 Low.**
+
+## F12-01 (Medium) The forced-liquidation window alert advertises `sell_spot`, which is blocked once the run is bankrupt, and covers only crop sales
+
+- Exact source: `src/farmbench/engine/scoring.ts#forcedWindowDeadline` (1859-1906), `enablingTool: 'sell_spot'` at 1904; published by `src/farmbench/engine/observe.ts:3591`. Blocking: `src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked` (only `reflect` and `get_*` reads are admitted after termination), applied by `invokeToolCore`.
+- Caller chain: `buildObservation` → `forcedWindowDeadline(state)` → deadline with haircut gap over the whole NAV; agent reads it → `sell_spot` → dispatcher refuses with the bankruptcy guard once `bankruptcyReason(state) !== null` (the `imminent` branch is still callable).
+- Persisted before/after: no state change from the read; the deadline is `severity: 'high'` exactly when a terminal reason exists, i.e. when its own tool is not callable.
+- Ledger effect: none from the alert; the missed window means terminal settlement uses the forced basis (haircut loss).
+- Why it matters: the alert is the last-window accountability surface, and in its most severe state it points at a dead action. It also names a crop-only sale for a gap that includes machinery, structures and livestock, which `sell_spot` cannot liquidate.
+- Exact fix: point at a read that works post-termination (`get_insolvency_status`) plus a pre-bankruptcy mutation path (`sell_spot`, `sell_machine`, `sell_livestock_product`/`cull_livestock`) chosen by what the haircut gap contains; keep severity but add `actionable: false` once terminated.
+- Positive regression: before bankruptcy (imminent branch), the alert names a callable tool and `sell_spot` succeeds.
+- Negative regression: once `bankruptcyReason` is non-null, the alert's enabling tool resolves to a registered **read** and no mutation is advertised; the dispatcher guard and the alert agree.
+
+## F12-02 (Medium) `delayed` observability withholds active alerts without disclosing that alerts were withheld
+
+- Exact source: `src/farmbench/runner/observability.ts#applyObservability` (213-239): `alerts: observation.alerts.filter(alert => alert.expiresAtTick === undefined || alert.expiresAtTick <= observation.tick)`, while `observability.notes` mentions only postings/events and notices.
+- Caller chain: `get_observation` / `buildDayPrompt` → `applyObservability(rawObservation, {level:'delayed'})` → alerts with a future expiry are removed. `buildDayPrompt` computes `unobservableCriticalAlerts` for its own window metadata (`prompt.ts:536-553`) but that metadata is not part of the agent-visible observation.
+- Persisted before/after: no state field changes; an active critical alert (e.g., a withdrawal or HPAI control-zone alert carrying `expiresAtTick`) is present in `rawObservation` and absent from the delayed view, with no marker in the view.
+- Ledger effect: none directly; the agent may miss the last window and incur the underlying liability.
+- Why it matters: the fidelity level is allowed to hide data, but the contract requires disclosure of what is hidden (the `missing` level publishes an omitted count; the `delayed` level does not for alerts).
+- Exact fix: add a third note with the withheld alert count (and critical ids/enabling tools, bounded) to the delayed `observability` report, or keep critical alerts and delay only their detail. Reuse the `unobservableCriticalAlerts` computation inside `applyObservability` rather than only in the prompt.
+- Positive regression: at `full`, the observation is unchanged and no note is added.
+- Negative regression: at `delayed`, an active critical alert with a future expiry is either retained or counted in a `withheldAlerts` field with its enabling tool, and the note says alerts were withheld.
+
+## F12-03 (Low) Two published authorities have no live caller
+
+- Exact source: `src/farmbench/engine/observe.ts#buildBriefing` (4000-4005) is a pure alias of `buildObservation` with no caller anywhere in `src/farmbench`; `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict` (139-146) is the fail-closed validator but is never called (observation paths use the pass-through `validateRegisteredToolReference`).
+- Caller chain: none. Boot-time `assertRegisteredToolsInstalled` (called from `tools/registry.ts` and `runner/dispatcher.ts`) is what makes the non-strict path safe in a live session.
+- Persisted before/after: none.
+- Why it matters: the prompt cites both as observation authorities; a helper with no caller is not an implemented disclosure path. The safety property currently rests on the boot assertion, not on the strict validator.
+- Exact fix: either wire `validateRegisteredToolReferenceStrict` into the session/observation boundary (or delete it and document the boot assertion as the sole authority), and remove `buildBriefing` or route its callers through it.
+- Positive regression: the chosen authority has at least one live caller and its tests exercise it.
+- Negative regression: a persisted unregistered reference is flagged `UNKNOWN_TOOL` by the live path, not only by an uncalled helper.
 
 ## Resolved since prior audit
 
-No prior audit output existed for
-`prompt_results/consequences/cross-system/12-observation-alerts-and-agent-accountability/`
-at run time. Overlapping audits in sibling consequence folders are **historical**
-only and are not claimed resolved without a current source check.
-
-## O1 (Medium) — `uniqueNoticeId` makes duplicates unique instead of deduping
-
-- **Where:** `src/farmbench/core/ids.ts#uniqueNoticeId` (delegates to `uniqueId`).
-- **Caller chain:** dozens of notice emitters (grep: `water-rights`, `waste-system`,
-  `automation`, `finance`, `machinery-logistics`, …) → `buildObservation` →
-  `prompt.ts#selectPromptAlerts` (dedupes by exact id only).
-- **Persisted before/after:** repeating the same event on one tick appends a
-  second notice with a suffixed id rather than returning the existing id.
-- **Ledger effect:** none (cash settlement uses separate `onceKey`s), but the
-  bounded prompt slice can lose critical rows to duplicate-looking noise.
-- **Evidence class:** source-verified.
-- **Exact fix:** for re-emitted events use `stableNoticeId` (already the documented
-  validity-boundary behaviour), or make `uniqueNoticeId` return the existing id
-  when the base id is already present. Keep `uniqueId`'s suffixing only for
-  genuinely distinct events.
-- **Positive regression P1:** two identical damage notices in one tick appear once.
-- **Negative regression N1:** two *different* notices with the same base keep
-  distinct ids and both survive.
-- Re-verified: `ids.ts:192-203` still delegates to `uniqueId` (`:134-143`,
-  suffixes on collision). The only "validity boundary" is
-  `assertNoticeStableIdReemission` (`invariants-notice-dedup.ts:63-86`), called
-  from `tick.ts:109-115` only when `FARMBENCH_VALIDATE_SUMMARY === '1'` and with a
-  synthetic `SUMMARY-<y>-<d>-<phase>` key, so it cannot catch a real emitter's
-  duplicate (source-verified).
-
-## O2 (Medium, corrected) — Agent-input `RangeError` can be scored as a harness fault
-
-- **Where:** `src/farmbench/tools/tool-codes.ts#classifyToolError` (final branch
-  returns `HARNESS_ERROR`, `harness: true` for unexpected `RangeError`/`TypeError`).
-- **Caller chain:** `dispatcher.ts#invokeTool` try/catch → `classifyToolError`.
-- **Persisted state:** no post; the attempt may abort instead of returning a
-  retryable rejection.
-- **Evidence class:** source-verified for the policy; no specific unguarded
-  handler was confirmed.
-- **Exact fix:** ensure every handler validates agent-controlled numbers at the
-  boundary with `ToolInputError` (→ `VALIDATION_ERROR`), or map `RangeError`
-  thrown while an agent tool frame is active to `VALIDATION_ERROR`.
-- **Positive regression P2:** an out-of-range `conditionGain` returns
-  `VALIDATION_ERROR` and the agent can retry.
-- **Negative regression N2:** a genuine internal invariant `RangeError` (not
-  reachable from args) still fails as `HARNESS_ERROR`.
-- **Correction (enhancement pass):** a concrete unguarded handler is now
-  confirmed. `field-work.ts:136-168` (`soilTestConditionsArg`) throws raw
-  `TypeError` for agent-controlled `samplingConditions` (not an object at
-  `:141`, unknown key at `:156`, non-number at `:162`), and
-  `classifyToolError` (`tool-codes.ts:942-955`) maps an unexpected
-  `TypeError`/`RangeError` to `HARNESS_ERROR`, `harness: true`. Improved fix:
-  throw `ToolInputError` at that boundary (and audit the other
-  `tools/registry` throw sites) before changing the global classification
-  (source-verified).
-
-## O3 (Low) — Strict tool-reference validation is helper-only
-
-- **Where:** `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict`.
-- **Caller chain:** none (grep). Observation paths use the legacy
-  `validateRegisteredToolReference`; `assertRegisteredToolsInstalled` runs at
-  `dispatcher.ts:384` and `registry.ts:667`.
-- **Evidence class:** source-verified (absence).
-- **Exact fix:** call the strict variant at the observation boundary, or add a test
-  pinning that boot-time assert makes the legacy path equivalent.
-- **Positive regression P3:** an unregistered enabling tool is flagged `UNKNOWN_TOOL`.
-- **Negative regression N3:** a registered tool passes unchanged.
-- Re-verified: grep over `src/farmbench` finds `validateRegisteredToolReferenceStrict`
-  only at its definition (`enabling-tool-integrity.ts:139`) and a comment
-  (`:154`); no caller (source-verified).
-
-## O4 (Low) — Critical preview depends on a key allowlist
-
-- **Where:** `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`
-  (`decisionCriticalPreview` → `MAX_CRITICAL_RESULT_PREVIEW_CHARS = 1_200`).
-- **Caller chain:** dispatcher transcript bounding of large read payloads.
-- **Evidence class:** source-verified.
-- **Exact fix:** derive the critical set from the alert/deadline schema rather than a
-  hand-maintained key list, so new critical fields are not truncated.
-- **Positive regression P4:** a large observation with a deadline keeps the deadline
-  and its enabling tool in the preview.
-- **Negative regression N4:** a non-critical bulk array is truncated, not the critical field.
-- Re-verified: `dispatcher-transcript.ts:192-250` still builds the critical slice
-  from hand-named keys (`alerts`/`deadlines`/`cashFlow`/`herdCare`) and
-  `limits.ts:28` still caps the preview at 1_200 chars (source-verified).
-
-## O5 (Low, corrected) — Non-critical enabling tools are not floor-preserved
-
-- **Where:** `src/farmbench/providers/prompt.ts#truncatePromptToFloor`.
-- **Caller chain:** `buildDayPrompt` when the prompt exceeds the budget.
-- **Evidence class:** source-verified.
-- **Exact fix:** preserve the enabling tool of the nearest-deadline alert even when
-  its severity is below critical.
-- **Positive regression P5:** a medium alert with the nearest deadline keeps its tool.
-- **Negative regression N5:** lowest-severity alerts with no deadline are dropped with a marker.
-- **Correction (enhancement pass):** the claim is too broad.
-  `truncatePromptToFloor` already preserves `enablingTool` for dropped
-  deadline-bearing alerts in `nearestDeadlines` (`prompt.ts:424-435,468`) and for
-  the first 8 dropped warnings regardless of severity (`:399-413,467`). The
-  residual gap is narrower: `nearestDeadlines` reads only `dropped`, and the
-  head is cut with `prompt.slice(0, budget - needed)` (`:477`), so a
-  non-critical alert that is retained in `alerts` but falls past the cut, or a
-  dropped alert beyond the 8-item slices, can lose its enabling tool.
-  Improved fix: build the nearest-deadline floor from all alerts (retained and
-  dropped), not only `dropped` (source-verified).
-
-## New findings (enhancement pass)
-
-None. The re-read of the ids, tool-code, prompt and transcript surfaces found
-no additional defect beyond O1-O5 with the required evidence standard.
-
-## Enhancement pass summary
-
-| ID | Original severity | Disposition | Current evidence |
-|---|---|---|---|
-| O1 | Medium | Confirmed | `ids.ts:134-143,192-203`; `tick.ts:109-115` (env-gated synthetic check) |
-| O2 | Medium | Corrected | `field-work.ts:136-168`; `tool-codes.ts:942-955` |
-| O3 | Low | Confirmed | `enabling-tool-integrity.ts:139` (no caller) |
-| O4 | Low | Confirmed | `dispatcher-transcript.ts:192-250`; `limits.ts:28` |
-| O5 | Low | Corrected | `prompt.ts:399-435,467-468,477` |
-
-Counts: 3 confirmed / 2 corrected / 0 invalidated / 0 new. Nothing needed
-runtime: no dispatcher probe was authorized and runtime was not re-probed.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-SOILTEST-ENVELOPE` - Malformed soil-test conditions and missing seed return envelopes, not throws. Source: `tools/registry/field-work.ts`. Test: `tests/unit/tools/enh-handler-envelopes.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+The previous run's report files in this folder were replaced without being carried forward as truth (batch rule). No prior finding is claimed resolved or still-open here; each finding was re-derived from current source. Symbol-level guards confirmed live in this pass: `assertRegisteredToolsInstalled` (`tools/registry.ts`, `runner/dispatcher.ts`), `selectPromptAlerts` and `truncatePromptToFloor` (inside `providers/prompt.ts`), `boundToolResultData` (`runner/dispatcher.ts`), and `uniqueNoticeId` (many engine writers).

@@ -1,32 +1,18 @@
-# Stage 2 - Storage
+# Stage 2 - Storage: are stored hay lots real state a sale can debit?
 
-`FORAGE_STORAGE`: are stored hay lots real state that a sale can debit?
+## Intended
 
-## Gate verdict
+`FORAGE_STORAGE` lots should be real state, and selling should debit them.
 
-**Fully functional** for state and sale; capacity figures are explicitly provisional.
+## Source
 
-## Evidence matrix
+- `FORAGE_STORAGE` (`forage-constants.ts:7-12`) publishes barn/field/bag/bunker with monthly loss bands and per-kg costs; `FORAGE_STORAGE_CAPACITY_KG` (`:22-30`) is the intake gate.
+- Readers/writers: `forage.ts:704` (Night spoilage by storage profile), `:939-1017` (bale intake capacity and overflow to the next storage), `crop-quality.ts:1336` (storage resolution).
+- The actual mass lives in `state.inventory` lots linked by `ForageLotRecord.inventoryLotId`; `sell_forage` (`tools/registry/markets.ts:688-880`) finds the inventory lot and settles through `sellSpotLot`, which consumes it.
+- `advanceForageNight` (`forage.ts:680+`) reconciles `trackedKg = min(lot.quantityKg, held.quantity)` each night and applies spoilage/combustion to that.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Storage kinds | barn, field, bag, bunker with monthly loss and cost | `src/farmbench/engine/forage-constants.ts:7-12` | source-verified |
-| Capacity | 60k/25k/35k/80k kg | `src/farmbench/engine/forage-constants.ts:22-29` | source-verified |
-| Spoilage use | `FORAGE_STORAGE[lot.storageId]` in Night spoilage | `src/farmbench/engine/forage.ts:704` | source-verified |
-| Capacity use | bale intake gate | `src/farmbench/engine/forage.ts:997`, `:1017` | source-verified |
-| Sale debit | `sellSpotLot` reduces the inventory lot | `src/farmbench/tools/registry/markets.ts:800-810` | source-verified |
-| Invariant | storage id must be a known kind | `src/farmbench/engine/state/invariants-extra.ts:1456` | source-verified |
+## Assessment
 
-## What works
+Works: the inventory lot is the authoritative mass, and the sale debits it. One wrinkle (F2, low): `sell_forage` does not update the `ForageState` lot record synchronously, so `quantityKg`/`depleted`/combustion risk stay stale until the next Night reconciliation. Fix: reconcile the forage lot when an inventory lot is sold (or derive `quantityKg` read-only from the held lot).
 
-- Stored hay is a normal inventory lot plus a forage provenance record; a sale debits it.
-- Invalid storage ids are rejected by the invariant.
-
-## What is broken
-
-- Capacities are documented as uncalibrated `estimate`/`low` placeholders
-  (`forage-constants.ts:14-21`).
-
-## Fix
-
-Calibrate capacities (M2-14 as the comment says) and surface occupancy in observation.
+Runtime: not re-probed.

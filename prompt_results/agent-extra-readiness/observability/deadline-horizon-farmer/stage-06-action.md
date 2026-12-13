@@ -1,18 +1,46 @@
-# Stage 6 — Action
+# Stage 6 - Action
 
-Can the agent take the enabling action before the deadline and settle it in state?
+## Contract
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | enabling tools named on many deadlines (`give_lease_notice`, `report_crop_loss`, `enroll_insurance`, `file_acreage_report`, `get_upcoming_obligations`); some named deadlines have none (NEW-01) |
-| Reachable | Pass | tools validated against the live registry (`validateRegisteredToolReference`) |
-| Executed | Not re-probed | no dispatcher probe authorized |
-| Effective | Pass (source) | settlement paths exist: lease rent/notice (obligations-night.ts:332-425), insurance billing/settlement (insurance-night.ts) |
-| Observable/recoverable | Pass | `enablingTool` on most deadlines |
-| Settled/durable | Pass | postings via the ledger; completion keys (finance.md:73) |
-| Repeatable/economical | Pass | annual cycle |
+The agent must be able to take the enabling action before the deadline and
+settle it in state.
 
-- The action tools are registered (registry/finance.ts, registry/insurance.ts:314 publishes `RMA_INSURANCE_DEADLINES`).
-- Source arithmetic can prove the deadline is exposed; it cannot prove a particular dispatcher path succeeds (not probed).
-- Source symbol: `src/farmbench/engine/observe-alerts.ts#namedDeadlines`, `src/farmbench/engine/finance/obligations-night.ts`.
-- Evidence class: source-verified (settlement), runtime-probed: no.
+## What works (source-verified)
+
+- Obligation deadlines name `get_upcoming_obligations`
+  (`observe-alerts.ts:272-287`), a registered read tool
+  (`tools/registry/finance.ts:1056,1116`).
+- Named deadlines name concrete action tools where the authority exists:
+  `schedule_delivery`, `settle_specialty_contract`, `settle_option`,
+  `close_position`, `give_lease_notice`, `get_lease_status`,
+  `enroll_insurance`, `file_acreage_report`, `report_crop_loss`,
+  `get_negotiation_status`, `reinstate_certification`
+  (`observe-alerts.ts:553-730`), each validated against the live registry in
+  `push` (`526-546`).
+- The RMA Dec 10 cutoff names `report_crop_loss`
+  (`observe-views.ts:4487`).
+
+## What is broken or missing
+
+- **D-01 (Medium):** insurance premium deadlines (RMA and per policy) and
+  certification expiry are published without an enabling tool
+  (`observe-alerts.ts:642-647,672-677,685-691`), so the agent has to guess the
+  action.
+- **D-06 (Low):** `obligationDeadline` publishes
+  `validateRegisteredToolReference(...).tool` without checking `.ok`
+  (`observe-alerts.ts:272-287`); `namedDeadlines`' `push` does check
+  (`526-546`). A future rename would advertise a phantom tool.
+- Scheduled co-op capital calls and contractor bookings get no tool from
+  `scheduledDeadline` except plant/drill bookings (`observe-alerts.ts:471-495`),
+  even though `coop_capital_call` and `cancel_contractor_booking` exist.
+
+## Evidence
+
+| Claim | Source |
+| --- | --- |
+| Obligation read tool | `observe-alerts.ts:272-287`; `finance.ts:1056` |
+| Named tools | `observe-alerts.ts:526-546,553-730` |
+| Missing tools | `observe-alerts.ts:642-647,672-677,685-691` |
+| Scheduled tool gap | `observe-alerts.ts:471-495` |
+
+Actual settlement before each deadline: **not re-probed**.

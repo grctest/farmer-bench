@@ -1,35 +1,29 @@
-# Stage 10 — Settlement, ledger and NAV
+# Stage 10 - Settlement, ledger and NAV
 
-**Gate verdict: Fully functional** (source-verified) for single posting; scoring treatment partially verified.
+Verdict: **Partially functional.** Premium and indemnity post once through the ledger and flow into cash/NAV, but the total-loss branch settles a real loss at zero (INS-04).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Premium posts once | Pass | `premiumBilledYearIndex` guard (`finance/insurance-night.ts:66-74,102-113`). |
-| Indemnity posts once | Pass | `settledYear` guard (`insurance-night.ts:147-154,340-366`). |
-| Non-crop claim posts once | Pass | `settledKey` guard (`insurance.ts:1243-1260`). |
-| Cash / NAV same tick | Pass | `applyEffects` / `accountBalanceCents` update cash with each posting (`insurance-night.ts:345-366`; `insurance.ts:875-878,1332-1335`). |
-| Receivables counted by scoring | Not fully verified | Policy `settledCents` is persisted; the `scoreFarmRun` line was not traced.
-| Persists across tick / year | Pass | Guards above; `coverageYearIndex` gates (`insurance-night.ts:147-154`). |
-| No double payment | Pass | `settledYear` + `settledCents`. |
+| Crop premium billed once per policy-year | `insurance-night.ts#insuranceBillingNight:63-120` (`premiumBilledYearIndex` stamp) |
+| Premium posts the farmer-paid share only | `:76-100`; `insuranceSubsidyCents` | source-verified |
+| Indemnity posts once at settlement | `insuranceSettlementNight` marks `settledYear`/`settledCents` before/with the post (`:355-375`) | source-verified |
+| Prevented planting posts once per claim identity | `preventedPlantingPaidKey` + in-pass set (`:694-825`) | source-verified |
+| Non-crop premium posts once per year | `nonCropPremiumPaidKey` (`non-crop-insurance.ts:356-364`, `settleDueNonCropPremiums`) | source-verified |
+| Non-crop claim posts once | settled key checked before payout (`registry/insurance.ts:1551-1568`) | source-verified |
+| Appeal posts once | `insuranceAppealAlreadyGranted` guard | source-verified |
+| All postings are balanced ledger entries | `postLedgerEntry` with cash contra; `insurance`/`other_income` accounts | source-verified |
+| Cash updated from the ledger in the same handler | `registry/insurance.ts:1080-1084`, `:1635-1641`; Night uses `applyEffects` | source-verified |
+| Indemnity is income and premium is expense, so NAV reflects both | `other_income` / `insurance` accounts; `computeNav` reads ledger and cash | source-verified |
+| Receivables counted by scoring | no new receivable is created by insurance; cash settles directly | source-verified |
+| Claim state persists across ticks and years | policy fields are ordinary state; year-stamped keys; `settledYear` | source-verified |
 
 ## Trace
 
-- **Tool / schema:** claims post in handlers; crop indemnity posts in Night.
-- **Handler:** `insurance.ts`; `insurance-night.ts`.
-- **Engine mutation:** `settledYear`, `settledCents`, `premiumBilledYearIndex`.
-- **Scheduler / Night:** fifth (premium) and seventh (settlement) in Night order
-  (`insurance-night.ts:1-7`).
-- **Persisted state / invariants:** settled amount/year validated
-  (`invariants-insurance.ts:58,112-124`).
-- **Observation / alert:** status tool.
-- **Ledger / NAV:** `insurance`/`cash` premium; `cash`/`other_income` indemnity.
-- **Source symbols:** `insuranceBillingNight`, `insuranceSettlementNight`,
-  `postLedgerEntry`, `scoreFarmRun`.
-- **Evidence class:** source-verified; runtime not re-probed.
+Premium: Night billing -> `insurance` debit / `cash` credit. Indemnity: settlement -> `cash` debit / `other_income` credit. PP: settlement -> same. Appeal: handler -> same. All read back into `cashCents` immediately.
 
 ## Notes
 
-Posting is once-per-policy-year. I did not independently trace the scoring
-receivable line, so that row is marked unverified rather than claimed.
+- No double-payment was found: settlement keys, PP paid keys, non-crop settled keys and appeal-granted notices each guard one payment.
+- The fraud-zero branch (`insurance-night.ts:164-190`) still marks the year settled, so the outcome is durable but wrong for a total loss.

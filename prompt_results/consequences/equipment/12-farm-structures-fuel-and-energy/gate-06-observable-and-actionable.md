@@ -1,19 +1,26 @@
-# Gate 6 — Observable and actionable
+# Gate 6 - Observable and actionable
 
-**Verdict: Pass (source-verified).**
+`STRUCTURE_STORM_DAMAGE`, incident alerts, `lowGeneratorReserveAlert`,
+`waterSystemStatus` and structure observations disclose cause, ids and deadline.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | `get_power_status`, structure/infrastructure status, market status, water status |
-| Handler | `powerLoadSheddingPolicy` (`power-system.ts:741`), `lowGeneratorReserveAlert` (`:776`), `waterSystemStatus` (`water-operations.ts:247`) |
-| Engine mutation | read-only |
-| Scheduler / Night caller | notices emitted on mutation |
-| Persisted state | notices |
-| Observation | `STRUCTURE_STORM_DAMAGE` names write-down and `repair_structure`/`repair_infrastructure_asset` (`infrastructure-assets.ts:1357`); `FUEL_TANK_LEAK` names repair (`machinery-system.ts:2181`); `GENERATOR_LOW_RESERVE` with `enablingTool: refuel_generator` (`power-system.ts:763`) |
-| Recovery action | named on each notice |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | n/a |
-| Exact source symbol | `lowGeneratorReserveAlert`, `applyStructureWeatherDamage` notice |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-Cause, ids and enabling tool are disclosed. `powerLoadSheddingPolicy` publishes the skip-all load-shedding mode so order/status callers cite one authority (`:730`).
+- Storm/flood notices name damaged structure/asset ids and the event id.
+- Incident alerts name the incident, severity and response tool.
+- `lowGeneratorReserveAlert` publishes the reserve and `refuel_generator`.
+- `waterSystemStatus` publishes supply/freeze/burst state.
+- Fuel leak posts a once-keyed notice with the containment/cleanup cost.
+- Outage fuel exhaustion notice names `refuel_generator`.
+- Greenhouse fault and disease notices expose the fault window.
+- Structure observations show condition, capacity and resale.
+
+## Gaps
+
+- Protected energy shortfall emits no notice (F2).
+- A damaged protected structure's lowered condition does not change the
+  published yield multiplier, so the overstatement is invisible (F1).
+
+## Verdict
+
+Actionable for implemented losses; the protected-benefit overstatement is not
+disclosed.

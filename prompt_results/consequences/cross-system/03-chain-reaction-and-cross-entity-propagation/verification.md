@@ -1,50 +1,35 @@
 # Verification
 
 ## Method
-Source-first review of `livestock-sale-gate.ts`, `livestock-movements.ts` (symbols), `livestock-reporting` via sale gate, `drying.ts`,
-`storage-logistics.ts` (symbols), `machinery.ts` (symbols), `scheduler/carry-over.ts`, `scheduler/capacity.ts`,
-`water-rights.ts`, `soil.ts` (symbol), `community.ts`, `food-safety.ts`, `livestock-processing.ts`,
-`finance/obligations-night.ts`, `ledger.ts`, `scoring.ts`, `observe-alerts.ts`.
+
+Source-only audit of `/workspace/farmer-bench` (git HEAD `688b1b415`). No test, lint, typecheck, `lat check`, dispatcher probe or provider was run.
+
+## Authorized probe evidence
+
+None. Runtime behaviour is **not re-probed**.
 
 ## Source-derived checks
-| # | Check | Result |
+
+| Check | Method | Result |
 |---|---|---|
-| 1 | Each hop has a persisted carrier | **Partial** — zone distance and processor booleans are caller-derived (F1, F2) |
-| 2 | Live reader at the target | Pass for drift, storage, water, machine chains |
-| 3 | Compounding bounded | Pass — drift ≤ 0.9; co-storage cap 25 points |
-4 | Origin stamp survives rollover | Pass — `HealthEpisodeState.startedYearIndex`, movement records, standing |
-| 5 | Single refusal authority | Pass — `livestockSaleGate`, `sharedOutletLotBlock` |
-| 6 | Recovery once-only | Pass — treatment id, burst cleared only by repair |
-| 7 | Settlement once | Pass — `postLedgerEntry` once-key + balanced |
-| 8 | Donation/collateral cannot launder | Pass at shared outlet; honey coverage **gap** (F3) |
-| 9 | Caller attestation discarded | Pass at gate layer (`callerAttestationIgnoredArgs`); processor helper **gap** (F2) |
-| 10 | Deterministic ordering | Pass structurally — `compareCodeUnits`, sorted mate indexes |
+| Matrix anchors exist | `grep` for each named symbol | All present: `HealthEpisodeState`, `HerdState`, `settleMortality`, `movementEvasionFromHerd`, `standstillStatus`, `livestockSaleGate`, `LIVESTOCK_SALE_GATE_CODES`, `lotConsumptionBlock`, `wetHoldingHours`, `wetBinSpoilageBu`, `mycotoxinRiskIndex`, `effectiveGradeForLot`, `dryGrainLot`, `storageAirForDay`, `applyMachineWear`, `breakdownHazard`, `machineServiceOverdue`, `capacityResourcesForState`, `autoResumeDecision`, `checkIrrigationFeasibility`, `pipeBurstIrrigationGate`, `applyBurstFromField`, `applyBurstToField`, `isTrafficable`, `checkApplicationLabel`, `DRIFT_MIN_WIND_MPH`, `DriftComplaintChain`, `recordDriftComplaint`, `communityTermsMultiplier`, `driftComplaintRisk`, `nearestSensitiveNeighbour`, `rollInjury`, `rollWorkerIllness`, `workerAvailable`, `createSchedulerSystem`, `runScheduler`, `postLedgerEntry`, `postUncoveredObligation`, `computeNav`, `forcedLiquidationNav`, `bankruptcyReason` |
+| Drift chain is live | `grep` callers | Filed from `crop-interventions.ts:412`; terms read at `marketing-contracts.ts:1320`, `registry/community.ts:450`, `observe-views.ts:1315` |
+| Drift risk is bounded | read `community.ts:824` | `Math.min(0.9, ...)` |
+| Burst propagates | `grep` callers | `agronomy.ts:2140` applies burst; `water-rights.ts:1692` gates irrigation; `repair_burst_pipe` clears via `clearBurstFromField` (`:1081`) |
+| Processor helper call sites gate first | read `markets.ts:1505,1722`, `registry-livestock-depth.ts:528,676` | Sale gate precedes; helper receives no disease booleans (F2) |
+| Honey outlet coverage | `grep apiarySaleBlocked/honeyTradeBlocked` | `community.ts:400`, `apiary.ts:34`, `registry-apiary-harvest.ts:40`, `registry-livestock-sales.ts:464-468` (F3) |
+| Ledger once/balanced | read `ledger.ts:147-260` | Closed-period throw, balance check, monotone ids, `onceKey` |
+| Implementation-map docs | directory listing | Four named documents absent (coverage caveat) |
 
-## Coupling coverage
-| Path | Status |
-|---|---|
-| Animal → herd/cohort | source-verified via `advanceHerdForTick`/`settleMortality` |
-| Herd → buyer/processor | sale gate verified; processor acceptance **gap** (F2) |
-| Wet grain → bin/dryer/buyer | source-verified |
-| Broken machine → missed window | source-verified via capacity + carry-over |
-| Water → soil → crop | burst gate shared (`applyBurstFromField`); caller water state not fully verified |
-| Air/drift → neighbour | source-verified |
-| Shared people → capacity | **coverage gap** — `advanceOwnerWellbeing`/`fatigueCapacityMultiplier` exist, but injury→persisted worker marker was not traced in this pass |
-| Storage/finance → NAV | source-verified |
+## Replay and year-boundary assertions (source-derived, not executed)
 
-## Replay / year-boundary assertions
-- Episode, movement, standing and lot clocks are absolute/persisted and survive day 365.
-- Paused-order aging uses `absoluteRunDay`.
+- Seeds 2/3: deterministic ordering and seeded draws; no replay run.
+- 730 days: carriers use absolute ordinals or monotone counters; no replay run.
+- `realism_v1` per-pen/zone/grid spread was not exercised.
 
 ## Explicit non-re-probed statements
-- **Runtime not re-probed.** No seed-1/2/3, 730-day or `realism_v1` run; no dispatcher probe (none authorized).
-- No tests, lint, typecheck, `lat check`, full checks or providers were run.
-- Gate 10 is **Not verifiable**, not passed.
 
-## Enhancement pass
-- **Re-verified (source-verified)**: `livestock-sale-gate.ts#persistedZoneDistanceMiles` `:385-398` and blocks `:537-580`; `processorDeliveryAcceptance` `livestock-processing.ts:964-1024` with callers `markets.ts:1636` and `registry-livestock-depth.ts:654`, both preceded by `livestockSaleGate` (`markets.ts:1419`, `registry-livestock-depth.ts:517`); `livestockLotWithdrawalBlock` `livestock-sale-gate.ts:233-238`; `apiarySaleBlocked` `food-safety.ts:954-969` and honey outlets (`registry-livestock-sales.ts:464`, `apiary.ts:34`, `registry-apiary-harvest.ts:40`, `community.ts:399`); `recordDriftComplaintAtMagnitude` `community.ts:861-895`.
-- **Re-verified (committed-artifact)**: the four implementation-map documents are absent from `lat.md/`.
-- **Corrected**: F2's claimed bypass is not reachable because the sale gate runs first; downgraded to Low.
-- **Could not be re-probed**: runtime multi-season behaviour (no probe authorized).
-- **Queries used**: grep `processorDeliveryAcceptance` across `src/farmbench`; grep `livestockSaleGate` under `src/farmbench/tools`; grep `honey_extracted`; grep `persistedZoneDistanceMiles|distanceToInfectedPremisesMiles`; reads of `livestock-processing.ts:940-1029`, `livestock-sale-gate.ts:225-384`, `community.ts:360-429,840-896`, `markets.ts:1400-1679`, `registry-livestock-depth.ts:380-470,600-690`.
-- **Evidence-class summary**: source-verified for all re-checked claims; committed-artifact for the docs check; no runtime-probed claims. The original verdict stands.
+- No tool, dispatcher call or provider call was made.
+- No test/lint/typecheck/`lat check` was run (batch rules).
+- F1–F3 are static findings; runtime impact is inferred from code.
+- Economic results are source conclusions, not measured runs.

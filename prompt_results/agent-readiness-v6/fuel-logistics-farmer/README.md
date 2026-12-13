@@ -1,34 +1,32 @@
-# Fuel-logistics farmer audit
+# Fuel-logistics farmer - agent-readiness audit
 
-Persona: a fuel quartermaster playing a full 365-day season through the public tool surface, whose edge is never-empty tanks at the lowest price (bulk tiers, yard reserve, delivery timing, weight uplift on burn).
+Persona: a fuel quartermaster whose edge is never-empty tanks at the lowest price - bulk tiers, yard reserve, delivery timing, weight uplift.
 
-## Overall verdict
+- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, `fuel_tank` structure, opening fleet, 1,000 L summer diesel lot `L-001`).
+- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime **not re-probed**.
 
-**Partially functional.** (Enhanced verdict: Partially functional -> Partially functional, unchanged. Enhancement pass: confirmed 2, corrected 2, invalidated 0, new 1.)
+## Verdict
 
-- **Technical support:** the fuel loop exists in source: `refuel` (`machinery-logistics.ts:764`), `order_input` (`inputs.ts:158`), `get_machinery_status` (`machinery.ts:632`), `get_input_market` (`markets.ts:1884`), `get_supply_shocks` (`advanced-systems.ts:301`), `get_action_capacity` (`scheduler.ts:192`). Yard capacity/reserve constants, bulk tiers, delivery scheduling, burn accounting and supply-shock helpers all exist. One High economic-integrity defect (refuel bypasses supply rationing) and two Medium defects (second cash authority, quote floor) remain.
-- **Economic viability:** **not established.** Source-only audit; no fixed-seed 365-day run was authorized.
+- Overall: **Partially functional**.
+- Technical support: quotes, tiers, yard capacity, deliveries, burn and reserve draws are all live, but once the opening 1,000 L lot is gone the replenishment loop is unusable: both `refuel` yard deliveries and `order_input` diesel mint lots with no persisted fuel grade, and the yard draw refuses ungraded lots (FG-1, Critical). Rationing is also bypassed by `refuel` (FG-2) and two paths write cash from a field instead of the ledger (FG-3).
+- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic: bulk tiers cap at 5% and the delivery fee is 15c/L against a 120c/L base, so delivery only pays for large orders; the persona cannot be measured without a run.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed.**
+## Document index
 
-## Index
+| Document | Stage |
+| --- | --- |
+| `01-orientation.md` | 1 Orientation |
+| `02-bulk-tiers-and-purchase.md` | 2 Bulk tiers and purchase |
+| `03-yard-and-machine-reserves.md` | 3 Yard and machine reserves |
+| `04-delivery.md` | 4 Delivery |
+| `05-burn-accounting.md` | 5 Burn accounting |
+| `06-shock-cover.md` | 6 Shock cover |
+| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
+| `findings-and-fixes.md` | all |
+| `verification.md` | all |
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source-verified) |
-| 2 Bulk tiers and purchase | [stage-2-bulk-purchase.md](stage-2-bulk-purchase.md) | Partially functional (F-82-1, F-82-3) |
-| 3 Yard and machine reserves | [stage-3-reserves.md](stage-3-reserves.md) | Functional (source-verified) |
-| 4 Delivery | [stage-4-delivery.md](stage-4-delivery.md) | Functional with caveat (F-82-2) |
-| 5 Burn accounting | [stage-5-burn-accounting.md](stage-5-burn-accounting.md) | Functional (source-verified) |
-| 6 Shock cover | [stage-6-shock-cover.md](stage-6-shock-cover.md) | Partially functional (F-82-1) |
-| 7 Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Not verifiable (economic) |
+## Re-audit guard
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical, 1 High, 2 Medium, 1 Low.
-
-Enhancement pass (source re-verification, runtime not re-probed): counts confirmed 2 / corrected 2 / invalidated 0 / new 1. F-82-1 and F-82-4 confirmed; F-82-2 re-graded Medium -> Low (the ledger/cash invariant prevents drift and the pattern is shared by 12 other sites); F-82-3 scope corrected (the 120 c/L floor hits yard delivery but not burn); NEW-01 (Low) added for the winter grade silently dropped on yard delivery. Tally after enhancement: 0 Critical, 1 High, 1 Medium, 3 Low.
-
-Verification and limits: [verification.md](verification.md).
-
-## Evidence labels
-
-source-verified · committed-artifact · runtime-probed (none) · historical.
+- F1 (High, prior: work-order fuel burns at `DIESEL_PRICE_CENTS_PER_L * fuelMultiplier` while purchase uses `dieselQuoteCentsPerL`) - **not reproduced**: `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` computes `dieselCentsPerL = dieselQuoteCentsPerL({catalogProduct, supplyShocks, market, yearIndex, day})` (line ~2061) and passes it to `fuelConsumptionPosting`/`deliveredFuelPriceCentsPerL`. The same quote feeds `refuel` and `mix_tmr`. I do not re-report it as open.
+- F2 (refuel bypasses rationing) - **confirmed**: `refuel`/`orderYardFuel` never call `rationedSupplyQuantity` or `supplyShockRationingPct`. Re-reported as FG-2.
+- F3 (refuel uses a second cash authority) - **confirmed**: `scheduleFuelDelivery` and `orderYardFuel` write `cashCents: state.finance.cashCents - costCents` instead of `accountBalanceCents(ledger,'cash')`. Re-reported as FG-3.

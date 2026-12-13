@@ -1,24 +1,38 @@
 # Stage 8: Profit, invariants and repeatability
 
-Entity `compost`. Setup: seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime **not re-probed**.
+Entity `compost`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
 | Gate | Finding | Class |
 |---|---|---|
-| At-most-once posting | One balanced ledger write per application ([[../../../src/farmbench/engine/soil-amendments.ts]]:318-353); cash is re-derived from the ledger (363-366). | source-verified |
-| Invariants | Records validated against `isAmendmentId`, the 6-record cap and `untilDay ≤ 730` ([[../../../src/farmbench/engine/state/invariants-extra.ts]]:469-483); state invariants run every tick ([[../../../src/farmbench/engine/state/invariants.ts]]:3). | source-verified |
-| NAV | Inventory, obligations and debt are in `NavBreakdown` ([[../../../src/farmbench/engine/scoring.ts]]:70-116). | source-verified |
-| Year boundary | Duration is 365 days from the application day, so a record applied mid-year stays active into the next year by design (`durationDays` plus `untilYearIndex`, soil-amendments.ts:304-317). | source-verified |
-| Second season | A second application while one is active stacks (penalized at the third); a same-day repeat is idempotent. | source-verified |
-| Economic reconciliation | No committed compost response benchmark; profile magnitudes are provisional ([[../../../lat.md/crops.md]]:81). | source-verified (absence) |
+| At-most-once posting | One balanced posting per application (`src/farmbench/engine/soil-amendments.ts:318-353`); purchase/delivery as stage 2. | source-verified |
+| No double count | Inventory credit replaces the cash charge when a full-field lot is consumed (`:293-297, 328-351`). | source-verified |
+| Invariants | `assertStateInvariants` each tick; `untilDay` bounded at 730 and record fields validated (`:301-317`). | source-verified |
+| NAV | `NavBreakdown` carries `inventory`, `prepaidExpenses`, `obligations`, `debt`, `total` (`src/farmbench/engine/scoring.ts:69-116`). | source-verified |
+| Survives tick | `field.amendments` is persistent field state re-read each tick (`src/farmbench/engine/agronomy.ts:1391, 1795, 1969`). | source-verified |
+| Second season | Authored duration plus `untilYearIndex` carry a late-year application across the boundary (`src/farmbench/engine/soil-amendments.ts:179-209`). | source-verified |
+| Economics | Efficacy bands are provisional engine constants; no committed fixed-seed compost-response benchmark exists. | source-verified (absence) |
 
 ## Source-derived arithmetic
 
-- Cost: 4,200 ¢/acre.
-- Nitrogen: 18 kg N/ha ≈ 16 lb N/ac over a year; at 55 ¢/lb that is ≈ 880 ¢/acre of N value, well below the cost.
-- Uptake +4% and water +8% must therefore carry most of the return, and no committed calibration quantifies that benefit. This does not prove the amendment is unprofitable; it shows the return is not established.
+- Cost: 4,200 ¢/acre (`soil_amendment.json:24`), so 40 acres costs 168,000 ¢.
+- N credit: 18 kg N/ha over 365 days = 18/(365×4) ≈ 0.0123 kg/ha per tick (`src/farmbench/engine/crop-nutrients.ts:42-59`).
+- Uptake: +4 % quality while active, capped at +20 % combined with other amendments (`src/farmbench/engine/soil-amendments.ts:73-74`).
+- This bounds magnitudes; it does **not** prove a positive return.
+
+## Trace
+
+- Public tools: `order_input`, `apply_soil_amendment`, `get_nav_breakdown`.
+- Settlement: `placeInputOrder`, `deliverDueInputOrders`, `applySoilAmendment`.
+- Scheduler/Night: agronomy per-tick pass; finance Night composer (`src/farmbench/engine/finance-system.ts#createFinanceSystem`).
+- Persisted state/invariants: ledger, inventory, `field.amendments`.
+- Observation/NAV: `computeNav` / `scoreFarmRun` (`src/farmbench/engine/scoring.ts`).
+
+## Findings
+
+- **C-7 (Medium):** economics not evidenced (provisional efficacy, no committed fixed-seed benchmark).
 
 ## Stage verdict
 
-**Partial.** Accounting, invariants and persistence are supported; **economics are not evidenced** (C-6), and no 365-day run was executed.
+**Partial.** Technical durability and accounting are supported; **economic viability is not evidenced**. No fixed-seed 365-day run was executed, so terminal-state reachability is reasoned from source, not probed.

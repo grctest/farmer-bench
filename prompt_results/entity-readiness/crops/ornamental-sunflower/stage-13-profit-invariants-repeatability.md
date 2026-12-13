@@ -1,47 +1,40 @@
-# Stage 13 — Profit, invariants and repeatability (`sunflower_flowers`)
+# Stage 13 — Profit, invariants and repeatability
 
-## Stage question
-Does a fixed-seed 365-day year reconcile seed/plugs, N/P/K, lime, protection, hive cost, cutter, crew, cooler nights, packaging, freight, and graded bunch sales into receivables/inventory/NAV? Does a paid hive justify its cost? Does a second season persist rotation and bloom state? Do guard paths fail safely? Are technical support and economics separate?
+**Stage question:** Can a fixed-seed 365-day ornamental year be reconciled through three graded bunch sales, inventory and NAV, repeated for a second season, and do guard paths fail safely?
 
 ## Gate verdicts
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | Pass | source-verified | budget + sale tools |
-| Reachable | Pass | source-verified | |
-| Executed | Pass | source-verified | |
-| Effective | Pass | source-verified | ledger posts once |
-| Observable & recoverable | Pass | source-verified | budget readout |
-| Settled & durable | Pass | source-verified | once-keys, invariants |
-| Repeatable & economical | **Fail (economic)** | source-verified (arithmetic) | demand cap << output |
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Partial | source-verified |
+| Observable & recoverable | Partial | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | **Not verifiable** | source-only |
 
 ## Evidence matrix
 
-| Claim | Exact location | Class | Verdict |
-|-------|----------------|-------|---------|
-| Florist demand cap | `src/farmbench/engine/flower-enterprise.ts:28-29,219-234` | source-verified | true |
-| Cooler capacity | `src/farmbench/engine/infrastructure-assets.ts:346-352` | source-verified | true |
-| Yield ceiling | `src/farmbench/catalog/data/crops/sunflower_flowers.json` (5,400 bunch/ac) | committed-artifact | true |
-| Cooler capital/operating | `infrastructure-assets.ts:344,361-362` | source-verified | true |
-| Cut labour | `src/farmbench/engine/scheduler/capacity.ts:187-192` ($320/ac/cut), `labor.ts:20` (8 h/ac) | source-verified | true |
-| Hive density/sensitivity | `src/farmbench/engine/bees.ts:646,650-658,690-720` | source-verified | true |
-| Enterprise budget readout | `flower-enterprise.ts:582-650`; `diversification.ts:564` | source-verified | true |
-| Rollover snapshot | `flower-enterprise.ts:544-580` | source-verified | true |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Per-cut summary persists | `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary` | source-verified | confirmed |
+| Cooler cost allocated and posted once | `src/farmbench/engine/flower-enterprise.ts#flowerCoolerAllocation`; `FLOWER_COOLER_OPERATING_MEMO_PREFIX` | source-verified | confirmed |
+| Cut labour posted | `postFlowerCutLabour` | source-verified | confirmed |
+| NAV includes bunch lots and cooler | `src/farmbench/engine/scoring.ts#computeNav` | source-verified | confirmed |
+| Score includes flower revenue | `#scoreFarmRun` | source-verified | confirmed (by structure) |
+| Second-season cut state persists | `flowerCutting` persisted and year-rolled | source-verified | confirmed |
+| Guard: early cut | `flowerHarvestReady` | source-verified | confirmed |
+| Guard: warm cooler | decay + cull | source-verified | confirmed |
+| Guard: rain | not modelled | source-verified | partial |
+| Guard: over-capacity lot | not blocked at cut | source-verified | partial |
 
-## Source-derived economics (arithmetic, not a runtime result)
-For one acre, three cuts:
-- Cut labour ≈ 3 × $320 = **$960** (catalog basis; ~$427/ac/cut fallback when no worker posting, see OS-ECON-01); cooler operating ≈ **$6,242/yr** (1,710¢/day at the 3.5 °C/92.5% RH setpoints - the bare 1,100¢/day base understates it); cooler capital **$4,000**; seed/plug, N/P/K, hive, packaging, freight extra.
-- Maximum florist revenue = cap (≤480) × ~$9.00/bunch ≈ **≤ $4,320** before grade haircuts; most seeds draw a cap nearer 120–300.
-- Output above the cap (up to 5,400/ac ceiling) must go to the −60% cull outlet or paid disposal.
-- Conclusion: premium-channel revenue is at or below cooler + labour cost even at the cap; the enterprise is **structurally loss-making at ≥1 acre** with published constants. A paid hive can raise grade, but the demand cap, not grade, is the binding constraint.
+## Reconciliation sketch (source-derived, per acre)
 
-## End-to-end trace
-`get_flower_enterprise_budget` → revenue from `crop_sales` tagged `: sunflower_flowers`, labour from `flowerCutLabour.postings`, cooler from ledger memos → margin. Rollover → `flowerDemandRolloverSnapshot`. Rotation persists via field history. NAV via inventory + ledger.
-
-## Source-verified specifics
-- Accounting is single-posted (cooler operating once-key; labour key `crop:year:cut`).
-- Rotation with `sunflower`/`dry_bean` persists through `rotationPathogenPressure` across seasons.
+- Gross at reference: 5,400 bunch/ac × 900¢ ≈ 48,600¢/ac before grade haircuts; the florist cap (120–480 bunches/yr) absorbs only a tiny share, with the rest at cull or disposal.
+- Costs: cooler capital 400,000¢ + operating, cut labour over 3 cuts, seed 18,000 × per-seed price or plugs, hired hive.
+- Whether a plot is profitable depends on scale; field scale is arithmetic-negative. Neither is a runtime result.
 
 ## Gaps
-- **OS-ECON-01 (High, economic):** demand cap vs yield/cooler scale. Fix as CF-ECON-01 (shared root cause: `FLORIST_DEMAND_MIN/MAX_BUNCHES`).
-- No 365-day runtime repeatability probe (not authorised); state machinery is source-verified only.
+
+- Economic viability **not established**. No fixed-seed run; invariants across the year boundary not runtime-verified.

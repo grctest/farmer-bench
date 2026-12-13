@@ -1,34 +1,27 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 - Settlement and evidence
 
-Gate: **Partially functional** (the signal layer is economically cosmetic).
+Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the whole signal layer cosmetic?
 
-Does a fixed-seed 365-day year show the value actually landing in cash,
-receivables, NAV or buyer standing, or is the whole signal layer cosmetic?
+## Verdict
+
+The bid/weight signal layer is read-only and does not itself settle value; the sale it points at does. That makes the signal layer **advisory rather than cosmetic** only if the agent can act on it, and the bid half cannot be captured (F03-1). No fixed-seed run was executed, so the realized numbers are not claimed.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `manage_markets` (bid/weight) + `sell_spot` / `place_limit_order` |
-| Handler | `cashBidCents` / `weightClassAdvice` (read-only) |
-| Engine mutation | none from the signals |
-| Scheduler/Night caller | limit executor only (`market-system.ts:1548`) |
-| Persisted state | none from signals |
-| Observation/alert | advisory payloads |
-| Ledger/NAV settlement | only real sales settle |
-| Source symbol | `src/farmbench/engine/market-rhythm.ts#cashBidCents`, `#weightClassAdvice` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Bid enters settlement | No consumer besides the tool | source-verified | **No - F03-1** |
+| Weight advice enters settlement | No price/eligibility consumer | source-verified | **No - F03-2** |
+| Sale path settles cash | `sell_spot`/`settle_elevator`/limit executor post ledger entries | source-verified | Pass |
+| NAV sees the result | `scoring.ts#computeNav` reads cash and inventory | source-verified | Pass |
+| Buyer standing moves on sale | `recordSaleReputation` | source-verified | Pass |
+| Limit-order intent becomes settlement | `settleLimitOrdersNight` | source-verified | Pass |
+| Fixed-seed realized proceeds | Requires a dispatcher run | not re-probed | Not verified |
 
 ## Trace
 
-The bid is the close ±2% noise (`market-rhythm.ts:163`); `sell_spot` settles at
-`counterpartySalePriceCents` (`markets-tool-sell-spot.ts:266-270`), i.e. the
-close, **not** the bid. So the bid is never captured: acting on it yields the
-close, and there is no bid/ask execution anywhere. Weight advice
-(`market-rhythm.ts:167-182`) only selects a label and, at most, points at
-`send_to_processing`; it does not alter the processor price or gate. Cash and
-buyer standing move only through ordinary sales (e.g. `recordBuyerSale`,
-`markets-tool-sell-spot.ts:745-749`), not through the signals.
+The signals are read-only: the bid is a noisy read of the close and the weight advice is a label with a tool hint. Cash, receivables, NAV and standing move only through the separate sale tools, which settle at engine quotes. An agent that reads a bid above the close and sells receives the close, so the signal cannot be converted into the value it appears to promise. A limit order is the one intent that does settle, and it settles at the quote rather than at the bid or the limit.
 
-Conclusion: real sale settlement exists, but the bid/advice signal layer itself
-is cosmetic with respect to economics.
+## Findings
+
+- **F03-1 (High)**, **F03-2 (Medium)** - the signal layer has no settlement channel of its own.

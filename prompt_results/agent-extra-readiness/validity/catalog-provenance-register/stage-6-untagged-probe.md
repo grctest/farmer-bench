@@ -1,34 +1,25 @@
 # Stage 6 - Untagged probe
 
-Inject an untagged price constant; is it blocked from reaching the run or published run?
+Question: inject an untagged price constant; is it blocked from reaching the run or published run?
 
-## Evidence matrix
-
-| Field | Result |
-|---|---|
-| Tool/schema | Catalog JSON value -> `loadCatalogBundle()` -> `buildCatalogBundle()`. |
-| Registration/availability | No exported check accepts a catalog constant id. `assertSourceRegister` receives only `SOURCE_REGISTER` (`loader.ts:339`); `assertProvisionalCoverage` receives only register ids (`calibration-report.ts:1264`). |
-| Handler | None maps catalog keys to register ids. |
-| Engine mutation | The untagged value is loaded into the frozen bundle and used by the engine. |
-| Scheduler/Night caller | Every run. |
-| Persisted state/invariants | `bundle.hash` changes; `bundle.provenance` does not. |
-| Observation/alert | No alert. `provenanceGapReport` is derived from `SOURCE_REGISTER`, so the new constant never appears. |
-| Ledger/NAV | The price can affect NAV through normal pricing. |
-| Source symbol | `src/farmbench/catalog/loader.ts#buildCatalogBundle`, `src/farmbench/catalog/evidence-status.ts#provenanceGapReport` |
-| Evidence class | source-verified (the absence of a caller is proven by exhaustive rg; see verification.md) |
+Batch rules forbid running the dispatcher, so this is a static execution trace of every checkpoint an injected constant would pass.
 
 ## Trace
 
-Adding an untagged price to a catalog file:
+Assume an operator edits a catalog price (e.g. a product `base_price.amount_cents`, schema `src/farmbench/catalog/products.ts:78-84`) or adds a new price index id.
 
-1. passes `assertSourceRegister` (the register is untouched);
-2. passes required-id coverage (the id is not in `REQUIRED_SOURCE_CONSTANT_IDS`);
-3. passes `validateCrossReferences` (it is just a number);
-4. yields a new `hash` but the same `provenance`;
-5. is never reported by `evidenceStatusReport`/`provenanceGapReport`.
+1. Schema parse: `ProductCatalogSchema` (`products.ts:177-193`) accepts any positive integer amount; no provenance field exists on the row.
+2. Cross-reference: `assertProductReferences` (`src/farmbench/catalog/loader.ts:526-542`) checks only that `price_index`/`supplier_id` names exist.
+3. Register assertion: `assertSourceRegister(SOURCE_REGISTER)` (`loader.ts:358`) iterates the register, not the catalog - the new constant is not in it and is not looked for.
+4. Coverage: `aggregateCoverage` (`loader.ts:360-368`) checks the 88 required ids are present in the register; the injected constant is not a required id, so nothing fails.
+5. Provisional: `buildCatalogBundle` does not call `assertProvisionalCoverage` (see stage 4), so an uncalibrated value has no second chance.
+6. Bundle hash: `hashCatalogBundle` changes (catalog payload changed), but `hashCatalogProvenance` does not - registers are unchanged.
+7. Run: the run stores the new `catalogHash` (`src/farmbench/engine/facade.ts:223`); nothing compares it to a baseline.
 
-There is no code path that turns the injected value into a rejection.
+Result: **not blocked at any checkpoint**. The constant reaches the run and any artifact that carries the catalog hash.
 
-## Result
+## Fix
 
-Not functional. Finding CPR-01 (High).
+Close step 3/4 with a total coverage check (every settling constant must resolve to a register row), and step 6/7 with a publication-gate check against an expected provenance digest. A unit test that injects a fake price and expects a catalog-load failure would pin it.
+
+Runtime: not re-probed; the injected edit was not executed.

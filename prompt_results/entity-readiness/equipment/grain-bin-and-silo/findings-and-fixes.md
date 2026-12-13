@@ -1,129 +1,51 @@
-# Findings and fixes: Grain bin (hopper) / silo
+# Findings and fixes - Grain bin (hopper) / silo
 
-Counts: **Critical 0 · High 2 · Medium 2 · Low 1**.
+2 High, 3 Medium, 1 Low. No Critical. Source-verified unless noted.
 
----
+## GB-04 (High) - Opening hopper bin is not linked to its failure assets
 
-## GBS-01 - Opening hopper bin is not linked to its `grain_bin` asset
+- Where: `src/farmbench/engine/scenario.ts` 136-144 (structure, no `infrastructureAssetId`) vs 190-201/813-825 (`grain_bin`, `silo` assets); `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` 1205-1233; `src/farmbench/tools/registry/storage.ts` 2425-2436.
+- Why: the factor falls back to `assetId = structureId` when unlinked, so a failed `grain_bin` never raises spoilage or refuses stores for `grain_bin_hopper`. The advertised .25 failed-structure step is unreachable for the main bin.
+- Fix: set `infrastructureAssetId: 'grain_bin'` on the opening bin (or resolve by kind/capacity when unlinked) and keep the store refusal.
+- Positive regression: failing `grain_bin` raises the Night multiplier to 1.25 and `store_grain` returns `STRUCTURE_FAILED`.
+- Negative regression: a healthy asset leaves the multiplier at 1 and stores normally.
 
-- **Severity:** High
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/scenario.ts#STRUCTURES` (lines 136-143) and
-  `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` (line 1185).
-- **Re-verified:** `scenario.ts:136-143` still has no `infrastructureAssetId` on
-  `grain_bin_hopper`; `infrastructure-assets.ts:1185` still falls back to
-  `structureId` (source-verified).
-- **Why it matters:** the hopper structure has no `infrastructureAssetId`, so
-  `failedStorageSpoilageFactor(state, 'grain_bin_hopper')` resolves the asset id to
-  `'grain_bin_hopper'`, which does not exist (the asset is `'grain_bin'`). A failed
-  `grain_bin` asset therefore never applies the documented .25 spoilage step to grain in
-  the hopper. The advertised failed-structure penalty is dead for the opening bin.
-- **Fix:** add `infrastructureAssetId: 'grain_bin'` to the `grain_bin_hopper` row in
-  `scenario.ts`, or make `failedStorageSpoilageFactor` resolve by structure-name/kind when
-  the link is absent.
-- **Positive regression:** open the scenario, force `grain_bin` asset `failed`, store a lot
-  in `grain_bin_hopper`, advance one Night; the lot's prep multiplier must include the .25
-  step.
-- **Negative regression:** with the asset healthy, the same lot must shrink at the
-  unpenalized rate, and an unlinked non-storage structure must still price 1.
+## GB-05 (High) - The silo has no storage structure
 
-## GBS-02 - No `silo` storage structure exists; the `silo` asset is orphaned
+- Where: `src/farmbench/engine/scenario.ts` 195-201; `src/farmbench/tools/registry/storage.ts#store_grain` (requires `capacityUnit === 'bu'`).
+- Why: `silo` exists only as an infrastructure asset; no `StructureState` with silo capacity exists anywhere, so no grain can be stored in it and bin-vs-silo behavior (aeration, unloading, heating) cannot differ.
+- Fix: add a silo `StructureState` linked to the silo asset, or document the silo as non-storage and drop it from the entity scope.
+- Positive regression: grain stored in the silo consumes silo capacity and takes silo heating.
+- Negative regression: hopper-bin storage does not consume silo capacity.
 
-- **Severity:** High
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/scenario.ts` (`STRUCTURES` 119-168;
-  `OPENING_INFRASTRUCTURE` 195-201).
-- **Re-verified:** `scenario.ts:119-168` still contains no `silo` structure
-  (only barn, machine_shed, grain_bin_hopper, fuel_tank, water_system,
-  perimeter_fence); `:195-201` still adds a bare `silo` infrastructure asset
-  (source-verified).
-- **Why it matters:** the persona and the prompt premise assume "one hopper bin and silo".
-  The opening state adds a `silo` infrastructure asset but no `StructureState` with
-  `capacityUnit: 'bu'` for a silo. Grain can only be stored in `grain_bin_hopper`; the
-  silo contributes zero capacity, never ages, and can never be damaged or repaired as a
-  storage structure. Advertised capability is absent.
-- **Fix:** add a `silo` `StructureState` (bu capacity, condition, resale) linked to the
-  `silo` infrastructure asset, or remove the orphan asset and the silo premise.
-- **Positive regression:** store a second lot in the silo; it must occupy the silo and
-  appear in the silo's capacity readout.
-- **Negative regression:** overfilling the silo must return a coded capacity refusal and
-  leave inventory unchanged.
+## GB-02 (Medium) - Fixed 25 C warm-grain assumption
 
-## GBS-03 - Silo-heating predicate ignores persisted grain temperature
+- Where: `src/farmbench/engine/market-system.ts` ~627 (`PROVISIONAL_WARM_GRAIN_TEMP_C = 25`); `src/farmbench/engine/drying.ts` 1773; `bin-entry.ts` 223-234 (temperature only stamped at entry).
+- Why: lots without a recorded temperature are gated at 25 C regardless of season, aeration or holding temperature, so heating loss can be over- or under-charged.
+- Fix: derive from persisted `holdingTempC`/aeration metadata with provenance, then a documented seasonal default.
+- Positive regression: an aerated 8 C lot does not trip the 20 C gate.
+- Negative regression: a 30 C wet lot still trips it.
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/market-system.ts` lines 458, 553-557;
-  `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots` (1048-1073).
-- **Re-verified:** `PROVISIONAL_WARM_GRAIN_TEMP_C = 25` at
-  `market-system.ts:458` is still passed at `:553-557`, while
-  `withAerationMetadata` persists `grainTemperatureC`
-  (`storage-logistics.ts:106`) (source-verified).
-- **Why it matters:** `withAerationMetadata` persists `grainTemperatureC`
-  (`storage-logistics.ts:91-112`), but the Night heating check always passes
-  `PROVISIONAL_WARM_GRAIN_TEMP_C = 25`. A cooled/aerated lot still heats as if warm, so
-  aeration cannot relieve the heating gate - a hidden-state / material-friction fault.
-- **Fix:** pass `lot.grainTemperatureC` when present, falling back to 25 only when absent.
-- **Positive regression:** aerate a wet lot to 10 C then advance a Night; heating must not
-  fire while moisture/hours would otherwise qualify.
-- **Negative regression:** an unaerated wet lot at 25 C past 24 h must still fire.
+## GB-03 (Medium) - Published resale anchor is not the cash realisation
 
-## GBS-04 - `silo_heating` event is a proposal constant, not a registered event
+- Where: `src/farmbench/engine/scoring.ts#structureNavBasisCents` 454-461 and `#structureWriteDownCents` 463-483; `src/farmbench/tools/registry/structures.ts#structureSaleGrossCents` 161-168 + `auctionSettlement` 235-239.
+- Why: NAV carries 800,000c for the opening bin while a same-day sale nets 761,000c; a later condition drop without a stamped full basis leaves NAV at 800,000c while the sale scales down.
+- Fix: stamp the full-condition basis at opening or price NAV from the condition-scaled disposal basis.
+- Positive regression: opening NAV equals the net sale quote.
+- Negative regression: a storm-damaged bin values below a maintained one in both views.
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/storage-logistics.ts#SILO_HEATING_EVENT_PROPOSAL`
-  (1091-1112).
-- **Re-verified:** `SILO_HEATING_EVENT_PROPOSAL` is still a proposal constant
-  with no event-catalog entry; the only live path is the notice + one-night
-  loss in `market-system.ts:584-596` (source-verified).
-- **Why it matters:** only the notice + one-night loss path is implemented
-  (`market-system.ts:584-596`). The event catalog row is an aspirational constant with no
-  registry entry, so the agent never sees a `silo_heating` event with a duration or
-  severity; the "flare" the docs describe does not exist.
-- **Fix:** register the event in the event catalog and roll rule, or delete the proposal
-  and document that heating is notice-only.
-- **Positive regression:** a qualifying lot must produce the registered event once.
-- **Negative regression:** a calm farm must never roll it.
+## GB-06 (Medium) - Prep freshness observation disagrees with the Night multiplier
 
-## GBS-05 - Deprecated `haulLoads` alias retained alongside the wired equivalent
+- Where: `src/farmbench/engine/storage-logistics.ts#binPrepStampMatchesYear` 654-680 vs `#binPrepFreshDaysRemaining` 722-755.
+- Why: the multiplier resets at the year boundary regardless of the 180-day window, while the status view reports absolute 180-day remaining days. A day-300 prep protects 65 days inside that year, yet on next-year day 10 the status reports 105 days remaining.
+- Fix: one rule in both functions, or publish the year-boundary cut in the status and tool description.
+- Positive regression: a late-season prep keeps the same freshness in status and shrink.
+- Negative regression: a 200-day-old prep prices unprepped in both.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/storage-logistics.ts#haulLoads` (840-855) and
-  `#grainHaulLoads` (1138).
-- **Re-verified:** `haulLoads` is still `@deprecated` at `:840-855` and
-  `grainHaulLoads = haulLoads` at `:1138` (source-verified).
-- **Why it matters:** the doc comment points callers at `truckLoadsForBushels` from
-  `elevator.ts`, but the alias and a second alias (`grainHaulLoads`) remain exported. Minor
-  helper/naming drift that invites divergent call sites.
-- **Fix:** drop `haulLoads`/`grainHaulLoads` once no caller remains, or make them the only
-  names.
-- **Positive regression:** a single exported loader used by all haul paths.
-- **Negative regression:** removing an alias with a live caller must fail typecheck first.
+## GB-07 (Low) - `siloHeatingRiskLots` has no production caller
 
-## New findings (enhancement pass)
-
-## NEW-01 - `siloHeatingRiskLots` is dead and the Night predicate is duplicated inline (Low)
-
-- **Severity:** Low
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots`
-  (1048-1073) has no caller; `market-system.ts:550-558` rebuilds the same
-  predicate inline with `siloHeatingRisk(...)`.
-- **Why it matters:** two authorities for one heating predicate. A future fix to
-  the lot-list helper (e.g. per-lot temperature from GBS-03) would not reach the
-  Night shrink that actually prices the loss.
-- **Fix:** call `siloHeatingRiskLots` from the Night pass (per lot, with the
-  persisted temperature once GBS-03 is fixed), or delete the helper.
-- **Positive regression:** changing the helper changes the Night heating result
-  in one place.
-- **Negative regression:** non-heating lots keep their zero-loss path.
-
-## Enhancement pass summary
-
-- GBS-01: Confirmed (High). GBS-02: Confirmed (High). GBS-03: Confirmed
-  (Medium). GBS-04: Confirmed (Medium). GBS-05: Confirmed (Low).
-- Corrected: none. Invalidated: none. Superseded: none. Needs-runtime: none.
-- New: NEW-01 (Low).
-- Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.
+- Where: `src/farmbench/engine/storage-logistics.ts` 1080-1100; only referenced by a comment at 1134 and tests.
+- Why: it is an exported helper without a live caller; the Night path calls `siloHeatingRisk` per lot directly.
+- Fix: use it in the Night pass (or the proposed event gate) or remove the export.
+- Positive regression: a warm wet lot appears in the Night risk list.
+- Negative: a dry lot never does.

@@ -1,24 +1,48 @@
-# Crop insurance policy — FarmBench entity audit
+# Crop insurance policy - individual-entity audit (fresh run)
 
-**Entity:** `crop insurance policy` (Crop insurance, a per-crop policy with notice and claim deadlines).
-**Overall verdict:** **Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
-**Enhancement pass:** re-verified against current source (runtime not re-probed; seed 42, current ruleset, "standard diversified farm", 365 days). Counts: **5 confirmed / 0 corrected / 0 invalidated / 1 new**. The new Medium finding (NEW-01) records that the policy's insured field list is ignored by the indemnity and fraud computations. No verdict change.
-**Technical support:** Partially functional — enrollment, premium billing, year-end indemnity, prevented planting, fraud audit, claim readiness/appeal and dedupe markers are live. The planted-acre basis and covenant activity test have defects (see findings).
-**Economic result:** **Not evidenced.** No fixed-seed run was executed; no profitability claim is made.
-**Runtime:** not re-probed.
+Entity: `crop insurance policy` - per-crop RMA-style policy with sales-closing,
+acreage-report, premium-due and Dec-10 claim deadlines, APH-based guarantee,
+subsidised premium and year-end indemnity. Prompt:
+`prompts/plan-prompt/finance-03-crop-insurance-policy.md`.
 
-## Fixed evidence setup
-- Seed **42**, current ruleset, opening scenario **"standard diversified farm"**, horizon **365 days**.
-- Claims are **source-verified** unless labelled otherwise. No tests, check chain, provider, lat CLI or harness were run.
+## Verdict
 
-## Files
-- [stage-1-3-terms-opening-pricing.md](stage-1-3-terms-opening-pricing.md)
-- [stage-4-6-nightly-gates-standing.md](stage-4-6-nightly-gates-standing.md)
-- [stage-7-9-observation-failure-repeatability.md](stage-7-9-observation-failure-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- Overall: **Partially functional**.
+- Technical support: **Partial** - enrollment validates the crop/coverage,
+  derives APH and premium from catalog state, bills the farmer-paid premium at
+  Night, enforces coverage-voiding filings and claim readiness, and settles
+  indemnity with an acreage-fraud audit. The indemnity yield denominator
+  double-counts acres and the indemnity price is a static catalog value rather
+  than the run's market.
+- Economic result: **Not established** - no fixed-seed 365-day run was executed
+  (source-only audit; runtime not re-probed).
 
-## Shape (source-verified)
-- Enrollment: `enroll_insurance` (`tools/registry/insurance.ts:116`) → `createInsurancePolicy` (`engine/insurance-engine.ts:166`) with calibrated `RMA_CROP_PROFILES` and `RMA_INSURANCE_DEADLINES` (`calibrated-finance.ts:216-221`).
-- Night billing/settlement: `insuranceBillingNight` and `insuranceSettlementNight` (`engine/finance/insurance-night.ts:56,131`).
-- Indemnity: `indemnityCentsFromPolicy` (`insurance-engine.ts:264`), prevented planting: `preventedPlantingCents`/`settleDuePreventedPlanting` (`insurance-engine.ts:295,447`).
+## Persona record
+
+| Item | Value |
+| --- | --- |
+| Seed | `audit-ci-1` (framing only; no run) |
+| Ruleset | `standard` |
+| Opening scenario | default opening (40-acre lease, 5,000,000c operating line) |
+| Horizon | 365 days |
+
+Note: the prompt's "days 15/137/200" literal is stale. `src/farmbench/engine/calibrated-finance.ts#RMA_DEADLINES` is the current authority: sales closing 74, acreage report 196, premium due 227, Dec-10 cutoff 344; `lat.md/finance.md` records that the legacy 15/137/200 fallback is retired.
+
+## Stage index
+
+| # | Stage | Document | Verdict |
+| --- | --- | --- | --- |
+| 1 | Identity and terms | [stage-01-identity-terms.md](stage-01-identity-terms.md) | Pass |
+| 2 | Opening and eligibility | [stage-02-opening-eligibility.md](stage-02-opening-eligibility.md) | Pass |
+| 3 | Pricing and settlement math | [stage-03-pricing-settlement.md](stage-03-pricing-settlement.md) | Partial |
+| 4 | Nightly life and deadlines | [stage-04-nightly-life-deadlines.md](stage-04-nightly-life-deadlines.md) | Pass |
+| 5 | Cross-instrument gates | [stage-05-cross-instrument-gates.md](stage-05-cross-instrument-gates.md) | Pass |
+| 6 | Reputation and standing | [stage-06-reputation-standing.md](stage-06-reputation-standing.md) | Pass |
+| 7 | Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Pass |
+| 8 | Failure modes and recovery | [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md) | Partial |
+| 9 | Profit, invariants and repeatability | [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md) | Not verifiable |
+
+## Findings
+
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High,
+1 Medium, 1 Low. Method: [verification.md](verification.md).

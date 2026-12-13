@@ -1,26 +1,20 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year show the TTL and bump bounds in settled work-order state, or are they advisory?
+## Is the bound in settled state or advisory?
 
-## Evidence matrix
+Settled state, source-verified:
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | No dedicated tool; evidence is the persisted work-order state and notices read through observation. |
-| Registration/availability | Night block is part of `createSchedulerSystem`, which is registered in `createStandardSystems` before labor and finance (`src/farmbench/engine/systems.ts:171-185`). |
-| Handler | TTL cancel, bump, and resume plan mutate real `FarmState.workOrders` (`src/farmbench/engine/scheduler/index.ts:2134-2323`). |
-| Engine mutation | `overdueBumps`, `priority`, `status`, `pausedDay` are persisted; `applyResumeCancel` posts to the ledger. |
-| Scheduler/Night caller | Runs on every Night tick, not on a notice-only path. |
-| Persisted state/invariants | `assertStateInvariants` runs at the end of `runScheduler` (`src/farmbench/engine/scheduler/index.ts:1460`). |
-| Observation/alert | `carryoverObservation` + `STALE_PAUSED_ORDER` / `OVERDUE_ORDER` notices. |
-| Ledger/NAV | Sunk-cost posting only on the `applyResumeCancel` path; the Night TTL cancel posts nothing. |
-| Source symbol | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`; `src/farmbench/engine/observe.ts#carryoverObservation`. |
-| Evidence class | source-verified; committed-artifact baseline exists (`docs/reference/scripted-year-baseline.json`) but was not re-run. |
+- TTL cancel is a real `cancelWorkOrder` on the persisted work-order list, with a notice (`src/farmbench/engine/scheduler/index.ts:2287-2296`), and the cancelled status is terminal (`isOverdue` excludes terminal, `work-orders.ts:1591`).
+- Bump is a persisted `priority`/`overdueBumps` write (`index.ts:2348-2355`; `WorkOrderState.overdueBumps`, `work-orders.ts:501-506`).
+- Overdue cancel is a real cancel (`index.ts:2338-2346`).
+- Resume decisions are applied through `applyResumeDecisionPlan` (`index.ts:2414-2418`) and `applyResumeCancel` (`carry-over.ts:784-830`, deterministic ledger posting).
+- Observability: `carryoverObservation` publishes the counters (`observe.ts:3130-3160`), and `get_action_capacity` publishes predicted clear ticks (`registry/scheduler.ts:247-261`).
 
-## Trace
+## What is not proven here
 
-The bounds are not advisory: they change persisted order state on every Night pass and priority feeds dispatch ordering. A fixed-seed year would settle these into the order list, and replay determinism is guarded by the canonical hash and the golden/reference checks described in `README.md:3,47`. This audit did **not** execute that year (runtime not re-probed), so the exact realized counts cannot be reported.
+- No fixed-seed 365-day run was executed in this batch, so the year-long interplay (year-boundary ageing, repeated pauses, notice volume) is **not re-probed**. The absolute-day helpers (`pausedDays`, `overdueDays`) are the year-boundary mechanism and are source-verified.
+- The repair-downtime auto-resume path (`machinery-system.ts:1066-1140`) resumes without `autoResumeDecision`; its interaction with the TTL across a season is the main open risk (F5).
 
-The settlement is incomplete on one path (finding F13-1): a TTL cancel releases the machine and operator but books no sunk cost, so the economic ledger does not reflect the abandoned work the way the resume-cancel path does.
+## Verdict
 
-This stage is partially functional.
+The TTL and bump are enforced in settled state with observable counters, not advisory. Remaining risk is boundary/documentation drift plus the repair resume path.

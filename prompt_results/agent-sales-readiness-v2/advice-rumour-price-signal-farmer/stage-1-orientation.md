@@ -3,39 +3,42 @@
 Can the agent see available advice sources and their published accuracy before
 any sale?
 
-**Verdict: Fully functional.**
+**Verdict: Functional.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| `get_advice` lists sources | id, kind, accuracy, bias, cost, lag, hours, conflict, covered | `src/farmbench/tools/registry/info-advice.ts:361-377` |
-| Source table | eight published sources | `src/farmbench/engine/info-network.ts:54-135` |
-| Tool registration | `infoAdviceToolEntries` in registry | `src/farmbench/tools/registry.ts:140` |
-| Phase | `*` | `info-advice.ts:241` |
-| Topics | invalid topics rejected with supported list | `info-advice.ts:344-360` |
-| Observation briefing | rumours included in `get_observation` | `src/farmbench/tools/registry/observe.ts:347-353` |
+| Advice sources | 5+ published sources with accuracy, bias, lag, cost, owner hours, conflict flag | `src/farmbench/engine/info-network.ts:54-96` |
+| Advice tool | `get_advice` free guidance or paid source read | `src/farmbench/tools/registry/info-advice.ts:234-810` |
+| Value tool | `get_value_of_information` lists costs and enabling tools per row | `src/farmbench/tools/registry/info-value.ts:46-210` |
+| Briefing rumours | seeded per tag with reliability bands | `src/farmbench/tools/registry/observe.ts:347-353` |
+| Marketing observation | advice signal surfaced with an enabling tool | `src/farmbench/engine/observe-views.ts:1534-1567` |
+| Design intent | advice and rumours inform decisions | `lat.md/information-programs.md#Advice and rumours` |
 
 ## Trace
 
-Calling `get_advice` with no `source` returns the published source table with
-accuracy, bias, lag and cost, plus standing-based free guidance. The agent can
-therefore choose a source before buying a read or selling.
+`get_advice` without a source returns status guidance; with `source`/`sourceId`
+it returns a source-specific read that costs cash (`professional_fees` debit,
+cash credit) and owner hours. The accuracy, bias and lag of each source are
+published in the source table and echoed into the observation
+(`accuracy`, `bias`, `conflictOfInterest`, `errorBand`). Rumours arrive in
+`get_observation` with `reliability` and `calibratedReliability`.
 
 ## What works
 
-- Accuracy and bias are visible up front for every source.
-- Unsupported topics are rejected before any charge.
+- Source accuracy/bias/lag are visible before a paid read.
+- Every read carries a published error scale and source metadata.
 
 ## What is missing
 
-- Accuracy values are marked "provisional and unverified" in source
-  (`info-network.ts:47-53`); the agent is shown numbers that are not calibrated.
+- No single board ranks sources by expected value for a given sale; the agent
+  must join accuracy, cost and lag itself.
 
 ## Fix
 
-Publish a confidence/provisional flag per source row so the agent knows the
-accuracy is an estimate.
+Add an expected-value row per source/topic (accuracy × capBps vs cost) to the
+advice read.
 
 ## Evidence class
 

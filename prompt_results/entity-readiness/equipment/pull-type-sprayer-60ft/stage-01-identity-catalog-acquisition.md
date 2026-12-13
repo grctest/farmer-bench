@@ -1,33 +1,30 @@
-# Stage 01 - Identity, catalog and acquisition
+# Stage 1: Identity, catalog and acquisition
 
-**Stage question:** Does `sprayer_pull_60ft` resolve once as a sprayer T1 `spray` implement with 2,200,000 / 1,155,000 / 49,500 c and a 7-day lead; does a used purchase arrive 58/2000 h while the starting unit is 60 with an 800,000 c anchor; do buy/lease debit once and activate after the lead?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `buy_machine`/`lease_machine` → catalog row `sprayer_pull_60ft` →
+`buyMachine` (`src/farmbench/engine/equipment-acquisition.ts:72`) → equipment/cash
+posting (`src/farmbench/tools/registry/machinery.ts:1267-1285`) → persisted
+`MachineState` → `machineDelivered` → NAV in `scoreFarmRun`
+(`src/farmbench/engine/scoring.ts:814-817`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Catalog 2,200,000 / 1,155,000 / 49,500 c, lead 7, 75 hp, 18.3 m, 7 ac/h, capability `spray` | `src/farmbench/catalog/data/equipment.json` (sprayer_pull_60ft) | source-verified | Confirmed |
-| Starting fleet 60 / 800,000 c | `equipment.json` `starting_fleet` | source-verified | Confirmed |
-| Used 58 / 2000 h | `src/farmbench/tools/registry/machinery.ts` (1154-1156) | source-verified | Confirmed |
-| Lead stamped / horizon check | `machinery.ts` (959-975, 1214-1222) | source-verified | Confirmed |
-| T1 no tier gate | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` | source-verified | Confirmed |
+| Id `sprayer_pull_60ft`, name "Pull-type sprayer (60 ft)" | `src/farmbench/catalog/data/equipment.json`; `parseEquipmentCatalog` `src/farmbench/catalog/equipment.ts:191` | Exactly one row; duplicate ids rejected (`equipment.ts:197-204`) | source-verified |
+| Sprayer T1 implement with `spray` | `EQUIPMENT_OPERATIONS` `equipment.ts:8`; row `kind:"sprayer"`, `tier:"T1"`, `mount:"tractor"`, `capabilities:["spray"]` | Matches | source-verified |
+| New 2,200,000¢ | row `purchase_price_cents`; charged `machinery.ts:907-911` | Matches | source-verified |
+| Used 1,155,000¢ | row `used_price_cents`; `machinery.ts:906-911` | Matches (52.5% of new) | source-verified |
+| Lease 49,500¢/month | row `lease_cents_per_month`; `leaseMachineCostCents` `equipment-acquisition.ts:107` | Matches | source-verified |
+| 7-day lead | row `lead_time_days:7`; `equipmentLeadTimeDays` `src/farmbench/engine/machinery.ts:705-722` | Used listings are immediate (`machinery.ts:910`) | source-verified |
+| Used arrives condition 58, 2,000 h | `USED_MACHINE_CONDITION` `machinery.ts:692`; `machinery.ts:1186-1200` | Matches | source-verified |
+| Starting fleet unit condition 60, 800,000¢ resale anchor | `equipment.json` `starting_fleet`; scenario fleet construction | Matches | source-verified |
+| Cash debited once, idempotent | `machinery.ts:941-959` replay marker; `duplicateEquipmentAcquisition`; `buyMachine(...,{cashAlreadyPosted:true})` | One posting; repeat replays | source-verified |
+| Activation only after lead time | `machineDelivered` `machinery.ts:747`; capability gate `machine-capability.ts:190-205`; `MACHINE_DELIVERED` notice `machinery-system.ts:2267` | Matches | source-verified |
+| Lease return is real | `repossessExpiredLeases` `machinery-system.ts:1641`; lease-expired refusal `machine-capability.ts:160-181` | Removed at expiry; no NAV | source-verified |
 
-## Trace
+## Notes
 
-`buy_machine`/`lease_machine` -> catalog -> cash -> `availableOrdinal = today + 7` -> machine -> ledger -> `buyMachine`.
-
-## Source-verified specifics and gaps
-
-- All catalog facts match the prompt (source-verified). No gap.
+- T1 means no `equipment_training` tier gate; the 75 hp tractor is available in
+  the starting fleet (`utility_tractor_75`).

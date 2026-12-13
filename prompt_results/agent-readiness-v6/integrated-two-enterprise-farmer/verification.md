@@ -1,56 +1,44 @@
-# Verification
+# Verification - integrated two-enterprise farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+## Fixed setup
 
-## What was verified
+Seed `1`, ruleset `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. No run executed; runtime **not re-probed**.
 
-- Named symbols exist: `activeDomains`, `FarmState`, `createStandardSystems`,
-  `runTick`, `assertStateInvariants`, `FORAGE_CROPS`,
-  `applyForageWorkOrderCompletion`, `forageToolEntries`, `evaluateRation`,
-  `inputsToolEntries`, `grazeCoverCrop`, `grazePaddock`, `applyNutrients`,
-  `pollinationFactor`, `effectiveHives`, `manageBees`, `manageBeesPlace`,
-  `fieldPestQuality`, `calculateManureNutrients`, `advanceManureStorageNight`,
-  `applyFinishedCompost`, `manureStorageToolEntries`, `manureToolEntries`,
-  `applySoilAmendment`, `harvestApiaryHoney`, `honeyGrade`, `sellLivestockProduct`,
-  `runScheduler`, `capacityResourcesForState`, `autoResumeDecision`,
-  `schedulerToolEntries`, `marketsToolEntries`, `sellSpotLot`,
-  `consumeInventoryQuantity`, `scoreFarmRun`, `buildObservation`,
-  `driftExposureForPlacement`, `colonyWaterHaulCostCents`, `waterStressKyDiagnostics`.
-- Pollination seam: `effectiveHives(state.apiary, …)` is read in agronomy and at
-  harvest, so `manage_bees action=place` is persisted and consumed.
-- Forage budget: read `forageBudgetClosure` (1500-1592) and `forageAlerts`
-  (1594-1649); demand is ration-derived, so F19-02 does not reproduce.
+## Verified in source
 
-## What was not verified
+| Check | Result |
+| --- | --- |
+| Domain coexistence | `src/farmbench/engine/active-domains.ts:11-35` |
+| Canonical system order and fixed set | `engine/tick.ts#CANONICAL_SYSTEM_ORDER`; `systems.ts#createStandardSystems`, `#standardSystemNames` |
+| Shared capacity | `engine/scheduler/capacity.ts#capacityResourcesForState`; `engine/scheduler/index.ts#runScheduler` |
+| Forage lot creation | `engine/forage.ts#applyForageWorkOrderCompletion` (1223-1329) |
+| Cattle ration and feed path | `engine/livestock-ration.ts#SPECIES_RATIONS` (69-95); `tools/livestock/registry-livestock.ts:513-1110` |
+| Growth from reserve | `engine/livestock-tick.ts:536-568` |
+| Grazing rest and N credit | `engine/intercropping.ts#grazeCoverCrop` (255-340) |
+| Manure nutrient ledger | `engine/manure-application.ts#calculateManureNutrients`; `tools/registry/manure.ts:216-800` |
+| Manure storage Night | `engine/finance-system.ts:198`; `engine/manure-storage.ts#advanceManureStorageNight` |
+| Pollination consumption (F19-01) | `engine/agronomy.ts:1369-1379`; `engine/agronomy-field-weather.ts#canonicalPollinationFactor`; `engine/phenology.ts:690-730` |
+| Honey harvest and sale | `tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`; `registry-livestock-sales.ts#sellLivestockProduct` |
+| Forage budget projection (F19-02) | `engine/forage.ts:1486-1592`; `engine/livestock-nutrition.ts:39-59` |
+| Forage alert metadata (IG-01) | `engine/forage.ts:1595-1650` |
+| Manure application cost (IG-02) | `tools/registry/manure.ts:851-856,700-716` |
+| Sale gates and lot identity | `engine/lender.ts#lienSaleGuard`; `engine/storage-logistics.ts#consumeInventoryQuantity`; `engine/market-sale-paths.ts#settledLotPriceCents` |
+| Combined NAV and scoring | `engine/scoring.ts#computeDetailedNav`, `#scoreFarmRun`; `engine/state/nav.ts#detailedNavSync` |
 
-- No dispatcher proxy/probe, no `bun test`, no check chain, no model provider, no lat CLI.
-- No 365-day run; no seed-42 economic outcome; no proof that a specific seam call
-  succeeds at runtime.
-- Manure nutrient mass balance, honey withdrawal gates, scheduler preemption and
-  cross-domain NAV reconciliation were read at cited symbols but not executed.
+## Not verified
 
-## rg / grep queries used
+- No dispatcher probe and no 365-day run.
+- No feed, manure application, grazing, harvest or sale was executed.
+- Whether the two-enterprise loop is profitable, or which enterprise starves the other under a real seed.
+- Whether F19-02's projection matches actual herd consumption in a run.
 
-- `activeDomains|createStandardSystems|runTick|FORAGE_CROPS|applyForageWorkOrderCompletion|forageToolEntries|evaluateRation|grazeCoverCrop|grazePaddock|pollinationFactor|effectiveHives|manageBeesPlace|fieldPestQuality|calculateManureNutrients|advanceManureStorageNight|applyFinishedCompost|harvestApiaryHoney|honeyGrade|sellLivestockProduct|runScheduler|capacityResourcesForState|autoResumeDecision|sellSpotLot|driftExposureForPlacement|colonyWaterHaulCostCents|waterStressKyDiagnostics`
-- `head-day|headDay|forageBudget|headDays`
+## Environment limitations
+
+- `lat` CLI not on `PATH`; design docs were read directly.
+- Batch rules forbid the test suite and check chain.
 
 ## Evidence summary
 
-- source-verified: 1 Low (F19-A); F19-01 and F19-02 confirmed resolved.
-- committed-artifact: none consulted.
-- runtime-probed: none.
-- historical: prior notes treated as leads only.
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (no dispatcher probe, no `bun test`, no lat CLI):
-
-- `src/farmbench/engine/forage.ts:1486-1509` (`winterStoredForageDemand`), `1511-1592` (`ForageBudgetClosure` and `forageBudgetClosure`), `1594-1650` (`forageAlerts`, budget message at `1645`).
-- `src/farmbench/engine/bees.ts:783-797` (`effectiveHives`), `805-829` (`rentedHivesForField`).
-- `src/farmbench/engine/agronomy.ts:1242` (hive count) and `2047` (the `pollinationFactor` field it feeds).
-- `src/farmbench/engine/crop-completion-harvest.ts:1193-1213` (harvest hives + rented field hives).
-- `src/farmbench/engine/observe-views.ts:3411` (forage alerts merged into observation); `src/farmbench/tools/registry-work-order-forage.ts:38,347` (`manage_forage`, alert ids only).
-
-Dispositions: F19-A Confirmed (fix improved), F19-02 Confirmed resolved, F19-01 Corrected (2047 is the consumer field, not an `effectiveHives` read). Counts: confirmed 2, corrected 1, invalidated 0, new 0.
-
-Could not re-verify: any runtime seam outcome or economic result for seed 42, and whether the cover alert's consumers would accept an extended alert shape. All claims above are source-verified; none are runtime-probed.
+Strongest: shared tick/scheduler/ledger and the singular manure nutrient path.
+Weakest: the forage budget projection and any runtime or profitability claim.

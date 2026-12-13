@@ -1,47 +1,37 @@
 # Stage 3 - Grazing
 
-Graze standing companion forage into a herd reserve with `graze_cover_crop`, respecting rest, residual and ruminant gates.
+Goal: `graze_cover_crop` with field id, herd id and integer days 1-30; requires an existing ruminant herd. Trace the 21-day rest, residual/forage floor, `checkRotation`, `grazePaddock`, feed-reserve credit, manure return, labor cost and record cap without assuming scheduler capacity accounting.
+
+## Fixed setup
+
+Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Registered once at order 152 (`src/farmbench/tools/registry/intercropping.ts:46-85`). |
-| Reachable | Pass | `available: state.livestock.length > 0`, prerequisite `livestock`; herd must exist, have head and be a ruminant. |
-| Executed | Pass | Direct engine mutation through `grazeCoverCrop`; no work order. |
-| Effective | Partial | Forage, feed reserve, manure and soil N change, but the forage/area unit is wrong and there is no cover regrowth during rest. |
-| Observable/recoverable | Partial | Alert names the graze floor and missing herd; water-freeze refusal is specific. |
-| Settled/durable | Pass | Labor posts to the ledger; feed value and manure persist on the herd. |
-| Repeatable/economical | Fail for trust | The feed-value credit is area-scaled while the per-head forage constant is per hectare, making repeated grazing a large value mint. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Tool entry | `intercropping.ts` order 152, phase `M/A/E`, herd-gated (`tools/registry/intercropping.ts:46-85`; `LIVESTOCK_ONLY` not needed because `available` requires `state.livestock.length > 0`) | source-verified |
+| Standing cover | companion not terminated or a `cover_mix` stand; else `PRECONDITION_FAILED` naming `plant_intercrop` (`engine/intercropping.ts:250-270`) | source-verified |
+| Days | integer 1..30 (`:271-273`) | source-verified |
+| Rest | absolute year-aware days since the last bout must reach `PADDOCK_REST_DAYS_REQUIRED` (21), else refused naming `get_intercrop_status` (`:275-291`) | source-verified |
+| Herd | `UNKNOWN_HERD` (`buy_livestock`), head >= 1, ruminant species only (`:292-318`) | source-verified |
+| Rotation | `src/farmbench/engine/grazing.ts#checkRotation` with the seeded day's `tMinC` (`:319-323`) | source-verified |
+| Forage floor | standing biomass must exceed `MIN_COVER_FORAGE_KG_HA` (800) (`:324-336`) | source-verified |
+| Consumption cap | `consumedKgHa = min(forageKgHa - 800, FORAGE_KG_PER_HEAD_DAY * head * days)` (`:337-340`) - a total-kg intake expression used as a kg/ha density (F-60-01) | source-verified |
+| Paddock advance | `grazePaddock` with `dailyForageKgPerAu` derived from `consumedKgHa * areaHa / (head * auPerHead * days)` (`:356-375`) | source-verified |
+| Feed credit | `addedFeedKg = consumedKgHa * areaHa` added to `feedReserveKg` and valued at 30c/kg into `feedReserveValueCents` (`:395-408`) | source-verified |
+| Feed value in NAV | `src/farmbench/engine/scoring.ts:795-812` sums `feedReserveValueCents` into the inventory NAV bucket | source-verified |
+| Manure return | `manureKgHa = 12 * head * days * intakeFraction` added to field N at a hardcoded 2% (`:379-392`, `:382-387`) and to `herd.manureKg` scaled by area (`:404-407`) - F-60-03 | source-verified |
+| Labour cost | `max(1, round(consumedKgHa * 0.4))` posted `labor`/cash (`:341-344`, `:409-415`) | source-verified |
+| Record cap | `MAX_GRAZING_RECORDS` 8 (`:337-339`, `:94`) | source-verified |
+| No scheduler accounting | the mutation posts its own labour cost and creates no work order (`:409-422`) | source-verified |
 
-## Trace
+## Arithmetic (source-derived)
 
-- **Tool/schema:** `graze_cover_crop` (`M/A/E`), domain `field_work` (`src/farmbench/tools/registry/intercropping.ts:49-56`). Handler aliases `fieldId`/`field_id`, `herdId`/`herd_id`; `days` defaults to 1 (`57-64`).
-- **Registration/availability:** order 152; `available` requires at least one livestock herd; `prerequisite: 'livestock'` (`src/farmbench/tools/registry/intercropping.ts:53-54`).
-- **Handler:** calls `grazeCoverCrop(state, fieldId, herdId, days, state.clock, seed)`; `UNSUPPORTED_SPECIES` carries `enablingTool: buy_livestock` (`src/farmbench/tools/registry/intercropping.ts:62-82`).
-- **Engine mutation:** checks standing companion or whole-field `cover_mix` stand, integer `days` 1..30, 21-day rest since the last record, herd existence/head/ruminant species, `checkRotation` with the day's `tMinC`, the 800 kg/ha graze floor and the eight-record cap; charges `max(1, round(consumedKgHa * 0.4))` labor; calls `grazePaddock`; writes the grazing record, applies manure N to soil, lowers `forageKgHa`, persists `coverGrazingPaddock`, credits `feedReserveKg`/`feedReserveValueCents` and `manureKg` (`src/farmbench/engine/intercropping.ts:254-429`).
-- **Scheduler/Night caller:** none for the graze itself. `coverGrazingPaddock` is not advanced by `advancePaddocksNight`; the only rest growth is recomputed on the next graze by `coverPaddockFor` (`src/farmbench/engine/intercropping.ts:215-252`).
-- **Persisted state/invariants:** `intercrop.grazing[]` or `coverGrazingHistory[]`, `coverGrazingPaddock`, `forageKgHa`, herd `feedReserveKg`, `feedReserveValueCents`, `manureKg`; grazing records are capped at 8 (`src/farmbench/engine/intercropping.ts:89-90`).
-- **Observation/alert:** `intercropAlerts` reports below-floor cover with `get_intercrop_status`, and no herd with `buy_livestock` (`src/farmbench/engine/intercropping.ts:548-565`). `get_intercrop_status` reports rest days and parasite load (`src/farmbench/tools/registry/intercropping.ts:155-182`).
-- **Ledger/NAV:** labor cost debits `labor`, credits `cash`; feed value enters `inventory` NAV through `feedReserveValueCents` (`src/farmbench/engine/intercropping.ts:410-416`; `src/farmbench/engine/scoring.ts:565-573`).
-- **Source symbol:** `src/farmbench/engine/intercropping.ts#grazeCoverCrop`; helpers `#coverPaddockFor`, `src/farmbench/engine/grazing.ts#checkRotation`, `#grazePaddock`, `#restPaddockGrowth`.
-- **Evidence class:** source-verified.
+With `head` head, `days` days and field area `areaHa` hectares:
+`addedFeedKg = min(forageKgHa - 800, 25 * head * days) * areaHa`.
+The intended intake is at most `25 * head * days` kg; the credit is multiplied by `areaHa` (16.19 ha for a 40-acre field). At 10 head for 2 days the cap is 500, so the credit is 8,095 kg = 242,850 cents of NAV for a 200-cent labour charge. The mint repeats on each bout (up to 8 records, 21-day rest) and again after each replant of a companion.
 
-## Unit arithmetic (source-verified)
+## Verdict
 
-`consumedKgHa = min(available - 800, 25 * head * days)` (`src/farmbench/engine/intercropping.ts:337-340`). The same value is then multiplied by hectares for feed and manure (`349`, `397-408`):
-
-- 100 acres = 40.47 ha, 1 cow, 30 days, available 2,400 kg/ha:
-  - `consumedKgHa = 750` (25 x 1 x 30).
-  - `addedFeedKg = 750 x 40.47 = 30,352 kg`.
-  - `feedValueCents = 30,352 x 30 = 910,560 cents` (~$9,106).
-  - labor charge = `750 x 0.4 = 300 cents` ($3).
-- The per-head-day constant is documented as kg per head-day, not kg/ha per head-day (`src/farmbench/engine/intercropping.ts:95-96`; `lat.md/crops.md:103`).
-
-This is a money-mint-scale NAV credit, not a plausible one-cow ration. It is IC-60-1.
-
-## Rest and residual
-
-- `coverPaddockFor` rest-grows with `rainMm: 0` and `nitrogenKgHa: 0` (`src/farmbench/engine/intercropping.ts:243-249`). `paddockGrowthKgHa` therefore returns 0 (`src/farmbench/engine/grazing.ts:190-195`), so rest advances the clock, parasites and ceiling only; standing forage does not regrow. The alert says to wait for regrowth (`src/farmbench/engine/intercropping.ts:549-555`), but no regrowth path exists. This is IC-60-2.
-- `checkRotation` enforces fence, frozen water and 21-day rest (`src/farmbench/engine/grazing.ts:449-486`). `grazePaddock` resets rest to 0, degrades ceiling on residual below 8 cm and raises parasites (`243-307`).
-- `grazeCoverCrop` does not pass the water argument to `grazePaddock`, so partial water freeze does not reduce intake; only `checkRotation`'s >=0.5 frozen refusal applies (IC-60-6).
+Not functional (Critical, source-verified): the grazing credit is area-scaled rather than intake-limited.

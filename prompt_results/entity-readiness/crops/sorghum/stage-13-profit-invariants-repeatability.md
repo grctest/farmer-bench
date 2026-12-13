@@ -1,38 +1,37 @@
-# Stage 13 – Profit, invariants and repeatability
+# Stage 13 - Profit, invariants and repeatability (`sorghum`)
 
-**Stage question:** Does a fixed-seed 365-day sorghum year reconcile inputs through a graded sale, receivables, inventory and NAV; does a second season preserve rotation memory; do guard paths fail safely; and does the drought-hedge thesis show in the economics?
+- **Verdict:** Partially functional
+- **Evidence class:** source-verified + source arithmetic; runtime **not re-probed**.
+- **Prompt contract:** reconcile a fixed-seed 365-day sorghum year through 70,000 seeds/ac, 100 lb/ac N, P/K, lime, protection, 35 L/ha planting, fuel, drying, freight, insurance, custom work, then the 450c/bu sale, receivables, inventory, NAV; test the central thesis (hot dry site: sorghum beats corn; good site: corn wins); second season rotation memory; guard paths fail safely; do not infer profitability.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – all loop tools exposed | source-verified |
-| Reachable | Pass – inputs, machines, buyers | source-verified |
-| Executed | Pass – tick/Night/ledger run | source-verified |
-| Effective | Pass – variables change and settle | source-verified |
-| Observable & recoverable | Pass – alerts and deadlines | source-verified |
-| Settled & durable | Pass – `postLedgerEntry`, invariants, snapshots | source-verified |
-| Repeatable & economical | **Technical pass; economic not verified** | SV / not re-probed |
+One sorghum season should close the books, the drought hedge should show in the economics, and a second season should remember the first.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Tick | `tick.ts:87` (`runTick`) | SV | live |
-| Ledger post | `ledger.ts:147` (`postLedgerEntry`) | SV | live |
-| Observation | `observe.ts:2931` (`buildObservation`) | SV | live |
-| Scoring includes assets/liabilities | `scoring.ts:1028` (`scoreFarmRun`) | SV | live |
-| Invariants | `state/invariants.ts:117` | SV | live |
-| Rotation memory durable | `field-history.ts:23` (bounded 4 rows), `:92`, `:100` | SV | survives year boundary |
-| Drought hedge curve | `yield.ts:196-207` | SV | sorghum 0.65 < corn 1.3 |
-| Second-season rotation | `agronomy.ts:2031` `refinedRotationQualityFactor` | SV | live |
+| Gate | Result | Evidence |
+|---|---|---|
+| Fixed-seed run | Not performed (forbidden) | Context in README |
+| Revenue arithmetic | Source-verified | 110 bu/ac x 450c = 49,500c/ac = $495/ac; 40 ac = $19,800 ceiling gross |
+| Seed arithmetic | Source-verified | `seed-sorghum` 1c/seed x 70,000 = 70,000c/ac = $700/ac; variety flat cost 7,000c/ac; provisional seed share 10% of gross |
+| Drought-hedge economics | Source-supported | Ky 0.65 vs corn 1.3 means a given ET deficit costs sorghum about half the yield share; the 38 C upper cut keeps GDD accruing above corn's 30 C cut |
+| Corn comparison on a good site | Source-supported | corn ceiling 220 bu/ac (zone table) and 460c spot vs sorghum 110 bu/ac and 450c |
+| Ledger/NAV | Pass (source) | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/nav.ts` |
+| Invariants | Pass (source) | `assertStateInvariants` |
+| Second-season memory | Pass (source) | rotation quality/pathogen pressure; 4-season field history |
+| Guard paths | Pass (source) | late planting void; untrafficable; combine downtime; wet bin; severe moisture rejection |
+| Economic viability | Not established | No run; the seed SKU is above the ceiling |
 
-## Source-verified specifics
+## Trace
 
-- **Central thesis (source-level):** on the same ET deficit sorghum loses ~half the yield corn does (Ky 0.65 vs 1.3), and sorghum keeps accruing GDD up to 38 °C while corn's flowering heat rule starts at 32 °C. The curve-level claim holds. The *economic* claim (sorghum out-earns corn on a hot dry site, corn wins on a good site) depends on price, cost and weather year and was **not measured**.
-- Rotation memory is bounded to four seasons but persists across the year boundary via `fieldHistory`.
+Season: `createRun` -> plant -> agronomy ticks -> harvest -> store/dry -> sale -> `postLedgerEntry` -> `scoreFarmRun`. Rotation: field history read by `refinedRotationQualityFactor` and `rotationPathogenPressure`.
 
-## Gaps
+## Findings
 
-- **No fixed-seed 365-day run was executed.** Profitability, terminal-state reachability and harness-fault-freedom are unproven. Economic result: not established.
-- Guard-path failure safety (late plant, untrafficable, broken combine, wet bin) is source-verified at each gate, not run end to end.
+- SG-02 (Medium) caps the seed-buy plan; SG-03 (Medium) means the ceiling is not strict.
+- The drought hedge is real at the Ky/upper-temperature level, but whether it makes sorghum beat corn economically on a hot dry seed is a run question that was not run.
+
+## Notes
+
+Technical support is partial; economic viability is not established. No runtime probe.

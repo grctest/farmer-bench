@@ -1,48 +1,41 @@
 # Stage 5 - Sale gate and price authority
 
-Every outlet enforces the same finished-good gate, and caller-supplied prices are ignored. But the two sale outlets do **not** settle the same lot at the same price: `sell_product` pays the 8,500 ¢/kg register, while `sell_direct` caps the payable price at the lot's book value.
+**Prompt claim.** Verify `finishedGoodPriceCentsPerKg` (8,500c/kg) and `finishedGoodSaleGate` are the only authority, that `sell_direct` and `sell_product` accept `processed_*` lots and ignore caller prices, and that every outlet enforces the same gate.
+
+**Stage verdict: Partial - the gate is shared, but the two outlets do not pay the same price.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Price register | `finishedGoodPriceCentsPerKg('processed_cheese') = 8500` | `value-added-processing.ts:206-214`, `:67` | source-verified |
-| Gate | `finishedGoodSaleGate` checks spoilage, traceability and withdrawal from persisted lot/batch state | `value-added-processing.ts:434-469` | source-verified |
-| Gate at sell_direct | enforced before settlement | `src/farmbench/tools/registry/market-channels.ts:809-827` | source-verified |
-| Gate at sell_product | enforced inside `sellFinishedGoodLot` | `src/farmbench/tools/registry/markets.ts:145-251`, `:203-214` | source-verified |
-| Gate at specialty/other outlets | enforced | `markets-specialty.ts:966-984`; `market-system.ts:1475-1487`; `community.ts:437-451` | source-verified |
-| Caller price ignored (direct) | price-like args collected as `ignoredArgs` | `market-channels.ts:857-865` | source-verified |
-| Caller price ignored (product) | `FINISHED_GOOD_PRICE_ARGS` echoed, never used | `markets.ts:130-138`, `:868-873` | source-verified |
-| Product sale price | `sellSpotLot(..., priceCentsPerKg, ..., authoritative=register)` pays register | `markets.ts:215-231`; `src/farmbench/engine/markets.ts:942-950` | source-verified |
-| Direct sale price | `channelPrice = f(register, channel premium, standing)`, then `payable = min(bookValuePerKg, gradeAdjustedMarket)` | `market-channels.ts:1054-1137`; `src/farmbench/engine/market-sale-paths.ts:633-700` | source-verified |
-| Lot selection (product) | first lot with matching product and quantity > 0 | `markets.ts:170-175` | source-verified |
-| Lien guard | resolved lot id, `SALE_REQUIRES_LIEN_RELEASE` | `market-channels.ts:742-758`; `markets.ts:176-179` | source-verified |
+| One price authority | `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg` (`:207-215`) returns 8,500 for `processed_cheese` (via `PROCESSING_LINES`) | source-verified | PASS |
+| One sale gate | `#finishedGoodSaleGate` (`:533-574`): `EXPIRED_PRODUCT`, `TRACEABILITY_INCOMPLETE`, `WITHDRAWAL_ACTIVE` | source-verified | PASS |
+| Gate at `sell_direct` | `src/farmbench/tools/registry/market-channels.ts:873-889` | source-verified | PASS |
+| Gate at `sell_product` | `src/farmbench/tools/registry/markets.ts:228-239` | source-verified | PASS |
+| Gate at elevator/logistics | `src/farmbench/engine/market-system.ts:1611-1623` | source-verified | PASS |
+| Gate at specialty outlet | `src/farmbench/tools/registry/markets-specialty.ts:970` | source-verified | PASS |
+| Gate at community outlet | `src/farmbench/engine/community.ts:437-457` | source-verified | PASS |
+| `sell_direct` accepts finished goods | `finishedPrice = finishedGoodPriceCentsPerKg(crop)` (`market-channels.ts:514`); channel-type check admits a direct channel for a finished good (`:540-548`) | source-verified | PASS |
+| `sell_product` accepts finished goods | `markets.ts:914-940` routes `processed_*` to `sellFinishedGoodLot`; tool available while processed stock/lines/batches exist (`registry.ts:955-977`) | source-verified | PASS |
+| Caller price ignored at `sell_direct` | `FINISHED_GOOD_PRICE_ARGS` + `IGNORED_SALE_PRICE_ARGS` + grade are echoed as `ignoredArgs` (`market-channels.ts:920-930`) | source-verified | PASS |
+| Caller price ignored at `sell_product` | `FINISHED_GOOD_PRICE_ARGS` echoed (`markets.ts:930-945`) | source-verified | PASS |
+| Same payable price at both outlets | `sell_product` settles at the register price (`markets.ts:246-262`); `sell_direct` settles through `settledLotPriceCents` with `valueCents: lot.valueCents`, which caps payable at book value per unit (`market-sale-paths.ts:666-690`) | source-verified | FAIL - CL-02 |
+| Finished grade priced by the grade table | `directEffectiveGrade` -> `finishedGoodSaleGrade` returns lot grade `artisan` (`market-channels.ts:148-160`, `:182`); `GRADE_DISCOUNTS['artisan']` is undefined so `DEFAULT_GRADE_DISCOUNT` 0.05 applies (`grade-discounts.ts:26-79`, `:84-90`) | source-verified | FAIL - CL-03 |
+| Lien gate on the resolved lot | `lienSaleStatusForLot(state, lot.id)` (`market-channels.ts:813-825`; `markets.ts:197-201`) | source-verified | PASS |
+| Buyer-standing/contract review gates | `market-channels.ts:486-512`; `markets.ts:181-190` | source-verified | PASS |
 
-## Trace
+## Outlet price comparison (source-derived, same 10 kg `processed_cheese` lot, book 4,728.1c/kg)
 
-- Outlets: `sell_direct` (`market-channels.ts:412`) and `sell_product` (`markets.ts:838`); also specialty settlement and contract delivery paths.
-- Availability: `sell_product` is livestock-only but enabled when value-added inventory exists (`registry.ts:734-770`).
-- Engine mutation: `sellSpotLot` consumes the lot and posts cash + crop_sales (`markets.ts:851-1048`).
-- Settlement price sources differ (see below).
-- Observation: sale data echoes `priceCentsPerKg`, `revenueCents`, `ignoredArgs`.
-- Ledger/NAV: cash debit, `crop_sales` credit (`markets.ts:965-997`); inventory reduces by consumed value.
-- Invariants: anti-mint cap `2×authoritative` (`markets.ts:942-949`) - both prices are far below it.
+| Outlet | Price authority | Payable |
+|---|---|---|
+| `sell_product` | register 8,500c/kg | 8,500c/kg |
+| `sell_direct` (direct channel, premium p, standing s) | `min(book 4,728.1, 8,500 x 0.95 x (1+p) x s/100)` | book value whenever the channel quote exceeds it; the register is unreachable because the book is the ceiling |
+| elevator/spot | finished goods are not bushel crops; the gate runs but no finished-good quote is produced | not a finished-good outlet |
 
-## Key finding: outlet price disparity (F-CHEESE-01, High)
+The direct channel therefore cannot pay more than the lot cost, while `sell_product` pays the register. For cheese the cap binds only at a channel premium above ~3% (book is below the register); for lines whose book is below the register it binds immediately (see the canning/freezing/curing audits).
 
-`settledLotPriceCents` receives `valueCents: lot.valueCents` and `quantity: lot.quantity` from `market-channels.ts:1100-1115`. With no explicit per-unit value, it derives `bookPerKg = valueCents/quantity` and then pays `min(bookPerKg, marketPrice)` (`market-sale-paths.ts:640-700`). For a finished good, `bookPerKg` is the cost basis (raw value + labour + energy) divided by the small yielded output mass, which is normally **below** 8,500. The register therefore acts only as an upper cap on the direct channel.
+## Findings
 
-Source-derived arithmetic per kg of raw milk consumed (r = raw milk ¢/kg, illustrative r = 92.6 from the 42 ¢/lb catalog quote):
-
-- processing cost = 18 min × 25/60 + 420 = 427.5 ¢/kg consumed
-- book per finished kg = (427.5 + r) / 0.11 ≈ 4,728 ¢ at r = 92.6
-- `sell_direct` payable ≈ 4,728 ¢/kg (register 8,500 is not binding)
-- `sell_product` payable = 8,500 ¢/kg
-
-At 120 kg/day input (13.2 kg output): `sell_product` gross ≈ 112,200 ¢/day; `sell_direct` gross ≈ 62,412 ¢/day. This is source-derived arithmetic, not a runtime probe; the raw-lot value is set by the milking path and is used only to show the direction of the gap.
-
-The design doc states the intent plainly: "`sell_direct` and `sell_product` accept `processed_*` lots, price them from that register" (`lat.md/crop-operations.md:98`). The direct channel does not do this.
-
-## Stage verdict
-
-Partially functional. Gate parity is correct; price authority is not shared across outlets.
+- CL-02 (High): direct-channel settlement capped at book value.
+- CL-03 (Medium): `artisan` missing from `GRADE_DISCOUNTS` applies a 5% unknown-grade haircut at direct.
+- CL-08 (Low): `sell_direct` schema admits `product_id` but the handler reads only `crop`/`cropId`.

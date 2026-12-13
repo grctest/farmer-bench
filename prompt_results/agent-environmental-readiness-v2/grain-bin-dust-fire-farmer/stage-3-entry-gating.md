@@ -1,42 +1,38 @@
-# Stage 3 — Entry gating
+# Stage 3 - Entry gating: are unsafe entries actually blocked and logged?
 
-Are unsafe entries actually blocked and logged (`binEntryAllowed`, `recordBinEntry`)?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `bin_entry` (`src/farmbench/tools/registry/operations.ts:601-606`) and `manage_storage` entry action |
-| Reachable | Yes | phase `M/A/E` |
-| Executed | Yes | `performBinEntry` (`src/farmbench/engine/bin-entry.ts:173-253`) |
-| Effective | Yes | `binEntryAllowed` requires oxygen ≥19.5, no crusting, harness, observer (`drying.ts:1437-1451`) |
-| Observable | Yes | `ENTRY_DENIED` code, reasons, safety incident (`bin-entry.ts:219-224`) |
-| Settled/durable | Yes | `recordBinEntry` appends a bounded record (`bin-entry.ts:306-343`) |
-| Repeatable/economical | Yes | up to `MAX_BIN_ENTRIES` = 40 retained |
-
-## Trace
-
-- Caller-independent safety is resolved from state: oxygen from a persisted probe or the safe-air
-  default, harness from inventory/PPE, observer from a real employed worker
-  (`bin-entry.ts:59-124`). Caller attestations are echoed as `ignoredArgs` and ignored
-  (`bin-entry.ts:104-109`).
-- Crusting is derived from the lot's wet-holding limit (`bin-entry.ts:204-206`), not the caller.
-- Denied entries return `ENTRY_DENIED` and record a safety incident; allowed and denied entries are
-  both recorded (`bin-entry.ts:218-234`).
-
-## What works
-
-The gate is enforced, not merely computed: a denial is a real refusal with reasons, an incident and a
-persisted record. Caller-supplied oxygen/harness/observer/crusted values cannot open a bin.
+- `binEntryAllowed` requires oxygen >= 19.5%, no crusted/bridged grain, a safety harness and a
+  standby observer, and returns named reasons
+  (`src/farmbench/engine/drying.ts#binEntryAllowed`).
+- Both entry tools funnel through `performBinEntry`: `bin_entry` (operations, order 59.8) and
+  `manage_storage action=enter_bin`
+  (`src/farmbench/tools/registry/operations.ts`, `src/farmbench/tools/registry/storage.ts`).
+- Caller attestations are ignored and echoed: `oxygenPct`, `harnessUsed`, `standbyObserver`,
+  `crustedGrain` appear in `ignoredArgs`, and a malformed attestation is refused before any record
+  (`src/farmbench/tools/registry/infrastructure.ts#resolveBinEntryInput`,
+  `src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety`). Crusting is derived from the lot's
+  persisted wet-holding limit, not from the caller.
+- A denied entry is recorded as a `BinEntryState` with `allowed: false` and reasons, plus a
+  `BIN_ENTRY_DENIED` notice naming `manage_storage`
+  (`src/farmbench/engine/bin-entry.ts#recordBinEntry`).
 
 ## What is broken or missing
 
-None found. (The prompt's "caller-supplied crustedGrain can suppress a denial" caveat does not match
-current code: `resolveBinEntrySafety` hard-codes `crustedGrain: false` and `performBinEntry` re-derives
-it from lot state at `bin-entry.ts:204-206`.)
+- **The oxygen gate can never fail.** `binEntrySafety.oxygenPct` has no tool writer (only
+  `standbyObserverId` is written, by `manage_storage action=assign_bin_observer`); the resolver
+  falls back to `BIN_ENTRY_SAFE_OXYGEN_PCT = 21`, so the oxygen condition is always satisfied.
+  `harnessLotId` also has no writer (the harness check falls back to PPE stock or a name match).
+- **The tool description overpromises.** `bin_entry` says "a denied entry records a safety
+  incident", but `performBinEntry` explicitly files a denial notice instead of booking the
+  incident cost.
+- The harness check accepts any inventory product whose id matches `/harness/i`, which is looser
+  than the documented `fall_harness` PPE authority.
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/drying.ts#binEntryAllowed`,
-`src/farmbench/engine/bin-entry.ts#performBinEntry`,
-`src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety`. Evidence class: source-verified.
+1. Add a persisted oxygen-probe action (or remove the probe seam and document the fresh-air
+   assumption); validate the reading in the same way as other state-derived inputs.
+2. Align the description with the notice-only behavior, or book the incident the description
+   promises.
+3. Restrict the harness match to the `fall_harness` SKU (or the persisted harness lot id).

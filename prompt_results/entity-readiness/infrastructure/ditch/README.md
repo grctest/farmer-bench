@@ -1,58 +1,33 @@
-# Ditch (infrastructure asset) readiness audit
+# Ditch infrastructure asset - entity readiness
 
-Entity: the single `ditch` infrastructure asset, inspection due every **90 days**.
-Fixed evidence setup for every claim: **seed 42, current ruleset, opening scenario
-"standard diversified farm", horizon 365 days**. Runtime behaviour is **not
-re-probed** (no dispatcher probe was authorized).
+Entity: one `ditch` infrastructure asset (due every 90 days) - registration,
+inspection, condition decay, Night failure and field blocking, construct-based
+repair, storm/flood damage, observation, NAV write-down and the drainage
+interaction that makes its failure costly.
 
-## Overall verdict: Partially functional
+## Overall verdict: **Fully functional**
 
-- **Technical support: Partially functional.** Registration, inspection, seeded
-  Night failure, field-work blocking, cash repair, notices and NAV are all wired
-  in current source. The `construct`-work-order restoration path is blocked by the
-  same failed asset it would repair unless the caller spoofs a different
-  `fieldId`, and the general field service derate is persisted but never read.
-- **Economic result: Not verifiable.** There is no fixed-seed entity-level
-  economics evidence, the opening scenario carries no ditch, and the drainage
-  derate only reaches fields that have tile drainage installed. No profitability
-  claim is made.
+Technical support: supported. The asset is bounded, registered with a unique id
+and a fixed 90-day due day, inspected on a seeded risk, fails at Night with
+notices, blocks field work, derates drainage service (0.45 floor), takes storm
+and flood damage, repairs through cash or a construct order, and is priced once
+in NAV. Economic result: **not established** - the prevented loss (drainage,
+field access) is real but unmeasured, and no runtime run was made.
 
-## Enhancement pass
+Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
+diversified farm", horizon 365 days. Runtime **not re-probed**.
 
-Verdict: **Partially functional -> Partially functional** (unchanged).
+## Files
+- `stage-01-...md` through `stage-11-...md` - one document per prompt stage
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-Counts: **9 confirmed, 1 corrected, 0 invalidated, 3 new** (NEW-01 Medium,
-NEW-02 Medium, NEW-03 Low). See [[findings-and-fixes]] and [[verification]].
-NEW-01: registration does not enforce the inventory cap or a known field id, so
-the dispatcher rejects the call later as a generic invariant violation. NEW-02:
-the overdue clock ignores `lastInspectedDay`. NEW-03: the storm notice reports
-0c write-down when only infrastructure assets are damaged.
+## Findings
 
-## Findings summary
+| # | Finding | Severity |
+|---|---|---|
+| INF-01 | Overdue-day clock disagrees with the day-of-year due gate after a late inspection | Low |
+| INF-02 | Persisted `field.infrastructureServiceFactor` has no reader | Low |
+| INF-03 | Pasture assignment is blocked by any failed asset kind, not just access kinds | Low |
 
-| Severity | Count (enhanced) |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 5 (was 3) |
-| Low | 8 (was 7) |
-
-See [[findings-and-fixes]] for ids F-DITCH-1..10, [[verification]] for what was and
-was not checked, and the stage documents:
-
-- [[stage-01-identity-registration-discovery]]
-- [[stage-02-inspection-condition-decay]]
-- [[stage-03-night-failure-notices]]
-- [[stage-04-field-blocking-work-gating]]
-- [[stage-05-build-repair-condition]]
-- [[stage-06-enterprise-interaction]]
-- [[stage-07-storm-flood-weather]]
-- [[stage-08-observation-alerts]]
-- [[stage-09-nav-write-down-scoring]]
-- [[stage-10-failure-modes-recovery]]
-- [[stage-11-profit-invariants-repeatability]]
-
-## Evidence classes
-
-source-verified (primary) · committed-artifact (none used) · runtime-probed (none)
-· historical (only used to identify stale prompt notes, never to establish status).
+Counts: **0 Critical · 0 High · 0 Medium · 3 Low**.

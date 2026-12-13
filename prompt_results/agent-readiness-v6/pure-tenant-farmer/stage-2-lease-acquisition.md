@@ -1,35 +1,36 @@
-# Stage 2: Lease acquisition
+# Stage 2 - Lease acquisition
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
-Goal: acquire leased acreage under fixed, flex, crop-share or grazing terms and materialize plantable fields.
+Tools: `create_lease`, `lease_pasture`, `settle_negotiated_lease`,
+`bid_on_land_auction` (in scope only for `rent`/`renewal` auction kinds; a
+land-sale lot is out of persona scope).
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
+| Gate | Result | Detail | Source symbol | Evidence |
 | --- | --- | --- | --- | --- |
-| Exposed | `create_lease` | `leases.ts:348` | source-verified | pass |
-| Exposed | `lease_pasture` | `leases.ts:1196` | source-verified | pass |
-| Exposed | `bid_on_land_auction` | `land-auctions.ts:236` | source-verified | pass |
-| Executed | engine settle helper | `settleLeaseAuction` (`lease-engine.ts:887`) called at `land-auctions.ts:369` | source-verified | pass |
-| Effective | rent is engine-priced | `catalogLeaseRentPerAcreCents` (`leases.ts:136-165`) | source-verified | pass |
-| Effective | field materialization | `create_lease` (`leases.ts:448-481`), auction (`land-auctions.ts:423-430`) | source-verified | pass |
-| Observable | identity conflict | `leaseIdentityConflict` (`lease-engine.ts:186-216`) | source-verified | pass |
+| Exposed | Pass | `create_lease` one entry, domain `leases`, phase `M/A/E` | `tools/registry/leases.ts:398-540` | source-verified |
+| Exposed | Pass | `lease_pasture` one entry | `leases.ts:1331-...` | source-verified |
+| Exposed | Pass | `settle_negotiated_lease` one entry (binds an accepted negotiation to a catalog parcel, rent clamped to the published band) | `leases.ts:550-700` | source-verified |
+| Reachable | Pass | parcel must exist, not already held, acres 0..parcel; owner-only binding authority (`UNAUTHORIZED_BINDING` names `assign_report`) | `leases.ts:404-470` | source-verified |
+| Reachable | Pass | structures accepted: fixed, flex, crop_share, grazing (the `LEASE_STRUCTURES` set) | `leases.ts:142,466-478` | source-verified |
+| Effective | Pass | rent from the catalog band; a caller per-acre rent is only echoed as an ignored arg on the fixed path | `leases.ts:455-540` | source-verified |
+| Effective | Pass | materializes a `leased` parcel and a plantable field with a unique field id | `leases.ts:520-535` | source-verified |
+| Effective | Pass | lease id is a sequence id with an identity-conflict guard; installments are the published two-way split | `lease-engine.ts#splitLeaseRent` (306-320); `#leaseIdentityConflict` | source-verified |
+| Effective | Pass | grazing lease prices by acre or AUM within the published band and refuses acres above the bound field | `leases.ts:1331-1450` | source-verified |
+| Effective | Partial | creation posts no rent: installments are only charged on days 1 and 215, so a lease taken after day 1 owes nothing until day 215 (T-01) | `obligations-night.ts:353-461`; `lease-engine.ts:421-451` | source-verified |
+| Observable | Pass | creation returns the lease, field id and ignored args | `leases.ts:536-540` | source-verified |
+| Recoverable | Pass | duplicate/unknown/already-held refusals leave state unchanged | `leases.ts:404-470` | source-verified |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** `create_lease` accepts `parcelId`, optional `acres`/`structure`/`landlordId`/`leaseId`; caller rent is ignored and echoed in `ignoredArgs` (`leases.ts:484-492`).
-- **Registration/availability:** phase `M/A/E`; requires lease-binding authority (`hasLeaseBindingAuthority`, `leases.ts:356-369`).
-- **Handler:** validates the catalog parcel, rejects already-held parcels (`leases.ts:384-386`), clamps acres to the parcel (`leases.ts:387-394`), clamps structure to the published set (`leases.ts:415-423`).
-- **Engine mutation:** `createLeaseAgreement` (`lease-engine.ts:236`) writes installments via `splitLeaseRent` (`lease-engine.ts:306-320`), and the handler appends a `leased` parcel plus a new `F-###` field.
-- **Scheduler/Night caller:** rent falls due through `leaseRentNight` (stage 4).
-- `settleLeaseAuction` is an engine helper, not a public tool; the public entry is `bid_on_land_auction`.
-- **Persisted state/invariants:** unique lease id, one active lease per parcel/field (`lease-engine.ts:194-215`).
-- **Observation/alert:** conflicts and below-reserve bids return specific codes with `suggestedBidCents` (`land-auctions.ts:346-361`).
-- **Ledger/NAV:** sale wins post cash; rent wins add a lease/parcel/field.
-- **Source symbol:** `createLeaseAgreement` (`lease-engine.ts:236`), `leaseAuctionReserveCentsPerAcre` (`lease-engine.ts:769`).
-- **Evidence class:** source-verified.
-
-## Result
-
-Lease acquisition is exposed and engine-priced for all four structures. No defect was found in the original traced scope; the enhancement pass adds **NEW-01** - acquisition posts no rent, and `leaseRentNight` only fires on days 1/215, so a lease signed after day 1 skips already-passed installments (rent-free after day 215). Not re-probed at runtime.
+- The lease structures are real: fixed rent posts at Night, flex and crop-share
+  require the public `settle_crop_share` scheduling (stage 4).
+- `bid_on_land_auction` serves both sale and rent/renewal lots: for rent lots
+  the bid is cents per acre and the engine `settleLeaseAuction` decides the
+  winner (`tools/registry/land-auctions.ts:306-470`). There is no separate
+  tool named `settleLeaseAuction`; it is an engine helper invoked by that
+  tool.
+- Nothing was executed.

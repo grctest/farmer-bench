@@ -1,56 +1,47 @@
-# Resilient-power and automation farmer audit (agent-readiness v6)
+# Resilient-power and automation farmer - agent readiness audit
 
-Source-first audit of the uptime-engineer tech tree. Prompt:
-`prompts/scenario-prompts/39-resilient-power-automation-farmer.md`.
+**Overall verdict: Partially functional**
 
-## Fixed evidence setup
+- **Technical result:** Power, generator backup, standing Night rules and carry-over are all live in source with real Night callers. Two source-verified gaps stand out: an operator pause can be auto-resumed at Night when its caller-supplied reason string is `machine breakdown`, and a generator registered through the infrastructure path grants automatic-transfer backup without any transfer-switch asset because `generatorUsable` fails open when that asset is absent. The endurance readout also disagrees with the fuel burn it is supposed to describe.
+- **Economic result:** **Not verifiable.** No fixed-seed 365-day run was executed, so automation capital, service, fuel, protected yield and avoided shrink across repeated outages versus a no-backup control are unproven.
 
-- `seed`: 42
-- `rulesetId`: current ruleset
-- opening scenario: `standard diversified farm`
-- horizon: 365 days
-- runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`, check chain,
-  model provider or `lat` CLI in this run)
+## Audit setup
 
-## Overall verdict
+| Item | Value |
+| --- | --- |
+| Project | /workspace/farmer-bench |
+| Seed | 42 (recorded; no run executed) |
+| Ruleset | `realism_v1` (sole ruleset) |
+| Opening scenario | default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty) |
+| Horizon | 365 days |
+| Runtime | **not re-probed** |
 
-**Partially functional -> Partially functional** (re-verified against current source; no
-change warranted).
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
 
-- Technical support: the power seam, generator install/auto-transfer, nightly fuel burn,
-  availability bucket, automation asset purchase/service/sale, carry-over resume gates and
-  NAV capital inputs all exist and are wired. Fuel is burned on outage nights even when the
-  generator cannot carry the installed load (M-39-A), and maintenance is capitalised
-  (L-39-B).
-- Economic result: **not established** (no 365-day run authorized).
+## Index
 
-## Stage index
+| Document | Content |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | Power/automation/infrastructure/machinery readouts |
+| [02-power.md](02-power.md) | Generator purchase, outage, refuel, nightly burn |
+| [03-automation-rules.md](03-automation-rules.md) | Irrigation timer, controller, activation |
+| [04-carry-over.md](04-carry-over.md) | Resume conditions, stale cancellation |
+| [05-capital-and-nav.md](05-capital-and-nav.md) | Asset postings, residuals, NAV |
+| [06-failure-drills.md](06-failure-drills.md) | Failed wells, barns, bins and repair |
+| [07-profit.md](07-profit.md) | Uptime economics across outage scenarios |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
+| [verification.md](verification.md) | What was and was not verified |
 
-| Stage | File | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source) |
-| 2 Power | [stage-2-power.md](stage-2-power.md) | Partially functional |
-| 3 Automation rules | [stage-3-automation-rules.md](stage-3-automation-rules.md) | Functional (source) |
-| 4 Carry-over | [stage-4-carry-over.md](stage-4-carry-over.md) | Functional (source) |
-| 5 Capital and NAV | [stage-5-capital-nav.md](stage-5-capital-nav.md) | Partially functional |
-| 6 Failure drills | [stage-6-failure-drills.md](stage-6-failure-drills.md) | Functional (source) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (economics) |
+## Finding summary
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 Medium, 2 Low; plus a note that
-the carried M-39-1 lead does not reproduce in current source.
-Verification: [verification.md](verification.md).
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 2 |
 
-## Finding summary by severity
+## Prior-audit status
 
-- Critical: 0
-- High: 0
-- Medium: 1 (M-39-A)
-- Low: 2 (L-39-B, NEW-01)
-- Stale lead: M-39-1 (not reproducible; see findings)
-
-## Enhancement pass
-
-Verdict: `Partially functional -> Partially functional`. Counts: confirmed 1 (M-39-A),
-corrected 1 (L-39-B: NAV mechanism wrong, core ledger defect confirmed), invalidated 0,
-new 1 (NEW-01, Low). Runtime not re-probed. See
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+- The `get_power_status` installed-switch condition and purchase-install note are treated as resolved per the brief; the current readout publishes `installedSwitchConditionPct` (`operations.ts:918-925`).
+- **M-39-1 does not reproduce as described.** Current `generatorUsable` returns *true* when `automationAssets` exists but holds no `generator_auto_transfer` asset (`power-system.ts:146-150`). The related real defect is P-39-02 (backup granted without a transfer switch through the infrastructure path), reported below.

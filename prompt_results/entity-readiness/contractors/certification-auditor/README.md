@@ -1,49 +1,56 @@
 # Certification auditor (`certification_auditor`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-19-certification-auditor.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-verified** only; no runtime probe, no test suite, no live provider. Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. Not executed.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional (technical).** The program relationship is real: six catalog programs plus the one-season transitional profile, transition clocks, state-gated enrollment, dated records corroborated against completed work, seeded Night audits, suspension and paid reinstatement, and certified premiums applied to sale prices. The gaps are fraud-evasion through duplicate records (CERT-01), a misleading audit-schedule readout (CERT-02), and the local_csa outlet flag reaching only one sale path (CERT-03).
 
-The six certification programs are real (`src/farmbench/catalog/data/certifications/certifications.json`), and the audit machinery is live: `certificationAuditFires` follows the published audit probability, `auditCertificationsNight` runs in the Night pass, `certificationRecordsComplete` is a sale gate, and `suspendCertification`/`reinstateCertification` flip persisted status (`src/farmbench/engine/certifications.ts`). `resolveCertificationSale` consumes persisted status, so a certificate is not just a label.
+**Economic result: not established.** Cost plus audit risk versus premium was not measured; no fixed-seed run was performed.
+
+Discovery note: there is no `hire_inspector` tool (grep of `src/` and `lat.md/` finds none). Audits are seeded from the run seed and cannot be booked - this is the documented design, not a missing identity by accident. The inspector is absent as a provider, so the counterparty is a program/audit process rather than a person.
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Key evidence |
 |---|---|---|---|
-| 1 | Program identity | Fully functional | six rows: organic, organic_transitional, welfare_certified, grass_fed, local_csa, pollinator_friendly |
-| 2 | Real vs recorded | Fully functional | `resolveCertificationSale` pays the premium from persisted status; suspension has downstream effect |
-| 3 | Best time to engage | Partially functional | transition years in the prompt do not match the catalog (CA-F01) |
-| 4 | Worst time/audit consequences | Fully functional | records gate, audit draw, suspension on failed audit |
-| 5 | Booking/capacity | Fully functional | no bookable inspector tool; seeded audits only; enrollment is idempotent by application |
-| 6 | Pricing/reputation | Fully functional | premiums 18/9/8/10/12/6, costs 3000/1500/1500/1200/800/1000, audit odds 25/35/20/20/10/15 - all match the catalog; caller cannot supply them |
-| 7 | Service quality/gates | Fully functional | Night audit, records-complete, suspend/reinstate |
+| 1 | Identity, service ID, discovery | Partially functional | six programs loaded (`catalog/data/certifications/certifications.json`); tool set registered once; no inspector (CERT-05) |
+| 2 | Does vs records | Functional | `resolveCertificationSale` pays a premium into price; suspension mutates status |
+| 3 | Best time to engage | Partially functional | transition clocks enforced; audit-schedule readout misleading (CERT-02) |
+| 4 | Worst time and audit consequences | Functional | incomplete records withhold premium and can suspend |
+| 5 | Booking, lead time, capacity | Functional | idempotent enrollment, integer fee, no invented capacity |
+| 6 | Pricing and reputation | Partially functional | catalog premium/cost authorities; local_csa outlet gap (CERT-03) |
+| 7 | Service quality and gates | Functional | Night audit runs; `suspendCertification`/`reinstate_certification` flip persisted status |
+| 8 | Cancellation, penalties, failure | Functional | expiry, suspension, reinstatement with fee; no mint |
+| 9 | Interactions | Functional | records corroborated against field/herd work; no inventory mutation |
+| 10 | Settlement, ledger, NAV | Partially functional | fee posts once; NAV proxy add/subtract of the same fee (CERT-07) |
+| 11 | Standing and reputation | Functional (neutral, documented) | premium only; no reputation band in the certification path |
+| 12 | Profit and repeatability | Not established | no fixed-seed run |
+| 13 | Invariants and durability | Functional | `invariants-extra.ts#assertCertifications` |
 
-## Enhancement pass
+## Findings summary
 
-Verdict: Partially functional -> Partially functional (unchanged). Findings:
-confirmed 1, corrected 0, invalidated 0, new 0. CA-F01 re-verified against
-`certifications.json` (all three named programs are `transition_years: 0`;
-only organic is 3). The prompt's remaining caveats were re-checked:
-no `hire_inspector` tool exists (`registry/certification.ts` exposes
-`apply_certification`/`get_certifications`, `compliance.ts:961` exposes
-`reinstate_certification`); the "nightly audit marker re-draws daily" caveat
-was **not reproduced** - `certificationNightAuditKey` plus the yearly marker
-dedupe the Night draw to one per application-year
-(`certifications.ts:702-709`); `local_csa`'s outlet requirement is documented,
-not a defect (`certifications.ts:243-251`; catalog description). Runtime not
-re-probed.
+| ID | Severity | Title |
+|---|---|---|
+| CERT-01 | High | Duplicate certification records satisfy completeness and evade the audit |
+| CERT-02 | Medium | Audit-schedule readout lists per-day draws, overstating the once-per-year Night audit |
+| CERT-03 | Medium | `local_csa` outlet flag is forwarded by only one sale path |
+| CERT-04 | Low | `certificationExpectedRecords` and `certificationRecordsComplete` disagree on counted years |
+| CERT-05 | Low | No `hire_inspector` tool; audits are seeded only (documented gap) |
+| CERT-06 | Low | Prompt-stated transition years differ from the catalog for welfare/grass_fed/pollinator |
+| CERT-07 | Low | Certification NAV adds/subtracts the already-expensed fee |
+| CERT-08 | Low | `reinstateCertification` sets `lastAuditPassed: true` while records may still be incomplete |
 
-## Findings
+Full detail: `findings-and-fixes.md`.
 
-### CA-F01 - Transition-year documentation drift (Low)
+## Evidence legend
 
-- Where: prompt stage 3 says pollinator_friendly 2 years, welfare_certified 1, grass_fed 1; the catalog rows have `transition_years: 0` for all three (only organic is 3).
-- Impact: the lead-time guidance an agent reads is wrong for three programs; it may delay enrollment unnecessarily or misunderstand eligibility.
-- Fix: correct the prompt/docs to the catalog (or raise the catalog values if the intent was multi-year transition - but then the prompt's "0 transition" programs would need review).
-- Positive regression: enrolling in pollinator-friendly on day 1 is allowed and the premium resolves after records complete.
-- Negative regression: organic remains blocked until its 3-year transition.
+- **source-verified** - read from current source in this workspace.
+- **committed-artifact** - a checked-in document or baseline, not current behaviour by itself.
+- **runtime-probed** - an authorized dispatcher run; **none in this audit**.
+- **historical** - an older report or prompt premise; used only as a pointer.
 
-Method: [verification.md](verification.md).
+## Files
+
+`README.md` (index), `stage-01-identity-discovery.md` ... `stage-13-invariants-durability.md`, `findings-and-fixes.md`, `verification.md`.

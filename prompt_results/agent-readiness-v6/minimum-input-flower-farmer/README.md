@@ -1,35 +1,36 @@
-# Minimum-input flower farmer audit (low-cost cut-stem min/max)
+# Minimum-input flower farmer - agentic readiness audit
 
-**Prompt:** `prompts/scenario-prompts/93-minimum-input-flower-farmer.md`
-**Output dir:** `prompt_results/agent-readiness-v6/minimum-input-flower-farmer/`
-**Overall verdict:** Partially functional (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
-**Technical result:** The flower enterprise exists (two flower ids, bunch unit, grade ladder, repeat-cut cycle, cooler, florist/cull channels), but the deliberately lean strategy is not directly supported: there is no no-cooler holding action, harvest is queued until a cooler exists, and input withholding has no flower-calibrated grade response. The enhancement pass also found that harvest stamps cooler holding without linking the lot to the cooler or checking its capacity (NEW-01).
-**Economic result:** Not verifiable. No fixed-seed probe was authorized; flower price/capacity/premium provenance is `estimate`/`low`, so a low-input vs high-input margin comparison cannot be established from source.
-**Enhancement pass:** re-verified MI-01..MI-06 against current source (all confirmed); 1 new finding (NEW-01, Medium). Counts: confirmed 6 / corrected 0 / invalidated 0 / new 1. Runtime not re-probed.
+Audit header (applies to every document in this folder):
 
-## Fixed evidence setup
-| Item | Value |
-|---|---|
-| Seed | 42 (recorded setup; no run executed) |
-| Ruleset | current |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Runtime | not re-probed (no dispatcher probe authorized) |
+- Persona: minimum-input cut-flower farmer (cheap seed, direct seeding, no plugs, no spray/fertilizer work orders, hand cutting, lean/absent cooler, low-grade direct sales).
+- Seed: `--seed 1` (fixed recorded seed; no dispatcher probe was run).
+- Ruleset: `standard` (default), difficulty/observability defaults. No live model provider.
+- Opening scenario: the default opening farm (README.md "a working 365-day farm"), 365-day horizon, four phases per day.
+- Active domains assumed by the persona: `observe`, `field_work`, `markets`, `finance`, `labor`/`scheduler`, `storage`, `operations`.
+- Evidence classes: **source-verified** (read from current `src/farmbench`/`lat.md`), **committed-artifact** (checked-in report/artifact), **runtime-probed** (none in this audit), **historical** (dated prior audit lead, never current authority).
+- Runtime behavior is **not re-probed** in this audit. Every claim below is source-verified or explicitly labelled otherwise.
 
-## Stage index
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (source) |
-| 2 | Cheap establishment | [stage-2-cheap-establishment.md](stage-2-cheap-establishment.md) | Partially functional |
-| 3 | No-spray / no-fert tending | [stage-3-no-spray-tending.md](stage-3-no-spray-tending.md) | Partially functional |
-| 4 | Hand cutting | [stage-4-hand-cutting.md](stage-4-hand-cutting.md) | Partially functional |
-| 5 | Lean grading | [stage-5-lean-grading.md](stage-5-lean-grading.md) | Partially functional |
-| 6 | Frugal holding | [stage-6-frugal-holding.md](stage-6-frugal-holding.md) | Not functional (no lean path) |
-| 7 | Low-price direct sale and margin comparison | [stage-7-low-price-sale.md](stage-7-low-price-sale.md) | Partially functional |
-| 8 | Profit and repeatability | [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md) | Not verifiable (economics) |
+## Verdict
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+- Overall: **Partially functional**.
+- Technical support: **Partially functional** - the ornamental flower enterprise (identity, repeat-cut lifecycle, grading, vase-life decay, cooler, bunch sale channels) exists and is wired, but the persona's defining no-cooler/lean path is blocked at harvest and the zoned harvest surface bypasses the cooler gate.
+- Economic viability: **Not verifiable** from source alone. No fixed-seed 365-day run was executed, so no profitability claim is made either way.
 
-## Finding counts
-- Original: Critical 0 · High 0 · Medium 3 · Low 3
-- Enhanced: Critical 0 · High 0 · Medium 4 · Low 3 (adds NEW-01)
+## Index
+
+| Document | Section-3 stage |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | Orientation reads |
+| [02-cheap-establishment.md](02-cheap-establishment.md) | Cheap establishment (seed order, direct seeding) |
+| [03-no-spray-no-fert-tending.md](03-no-spray-no-fert-tending.md) | No-spray / no-fert tending |
+| [04-hand-cutting.md](04-hand-cutting.md) | Hand cutting |
+| [05-lean-grading.md](05-lean-grading.md) | Lean grading |
+| [06-frugal-holding.md](06-frugal-holding.md) | Frugal holding / no cooler |
+| [07-low-price-direct-sale.md](07-low-price-direct-sale.md) | Low-price direct sale and margin comparison |
+| [08-profit-and-repeatability.md](08-profit-and-repeatability.md) | Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
+| [verification.md](verification.md) | Method, evidence limits, environment notes |
+
+## Headline
+
+The flower crop ids `cut_flowers`/`sunflower_flowers` are canonical (`src/farmbench/catalog/schemas.ts#CROP_IDS`, `#FLOWER_CROP_IDS`) and the repeat-cut, grading, cooling and florist-channel loop is real. The minimum-input variant is only partly supported: a serviceable flower cooler is mandatory before a whole-field cut can settle (`src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`), and a 2,400-bunch cooler costs 400,000 cents (`src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`) - which contradicts the persona's cash-minimising premise. Severity counts: Critical 1, High 1, Medium 2, Low 1.

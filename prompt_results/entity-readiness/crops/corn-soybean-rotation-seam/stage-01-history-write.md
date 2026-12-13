@@ -1,39 +1,32 @@
-# Stage 1 – History write
+# Stage 1 - History write
 
-**Stage question:** Does `withFieldHistory` write one record per crop year, and do `cropHistorySequence` and `yearsSinceHistoryCrop` survive the year boundary?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – history is engine state, not a tool | source-verified |
-| Reachable | Pass – written at planting and harvest | source-verified |
-| Executed | Pass – live callers write history | source-verified |
-| Effective | Pass – sequence and years-since read persisted rows | source-verified |
-| Observable & recoverable | Pass – rotation warnings cite reasons | source-verified |
-| Settled & durable | Pass – bounded four rows persist across years | source-verified |
-| Repeatable & economical | Pass – idempotent per crop-year | source-verified |
+Verdict: **Fully functional**.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| `withFieldHistory` appends and slices to 4 | `field-history.ts:23-40` | SV | bounded |
-| `cropHistorySequence` | `field-history.ts:92` | SV | oldest-first |
-| `yearsSinceHistoryCrop` | `field-history.ts:100` | SV | year-index based |
-| Idempotent once-per-year writer | `field-history.ts:43,82` | SV | no dup rows |
-| Harvest write caller | `crop-completion-harvest.ts:159-160` | SV | live |
-| Completion write caller | `crop-completion.ts:1562` | SV | live |
-| Cover-credit write caller | `crop-operations.ts:1432-1438` | SV | live |
+| Claim | Evidence class | Exact source |
+|---|---|---|
+| `withFieldHistory` writes one record per crop year | source-verified | `src/farmbench/engine/field-history.ts:27-49` |
+| A year already present is replaced, not appended (one row per year) | source-verified | `field-history.ts:31-48` |
+| The series is bounded to four seasons | source-verified | `field-history.ts:48` (`history.slice(-4)`) |
+| `cropHistorySequence` reads the series | source-verified | `field-history.ts:108-112` |
+| `yearsSinceHistoryCrop` returns null on new ground and non-negative years otherwise | source-verified | `field-history.ts:116-132` |
+| History persists on the field across the year boundary | source-verified | `FieldState.fieldHistory` (`src/farmbench/engine/state/field-state.ts:142`), part of persisted farm state |
+| Invariants enforce cap, sorted years and one row per year | source-verified | `src/farmbench/engine/state/invariants-extra.ts:2147-2175` |
+| Live writers at harvest, final cut, cover termination, perennial blocks and zone merge | source-verified | `src/farmbench/engine/crop-completion-harvest.ts:145-170` (`withHarvestHistoryOncePerCropYear`), `src/farmbench/engine/crop-completion.ts:1559`, `src/farmbench/engine/crop-operations.ts:1490`, `src/farmbench/engine/perennial-blocks.ts:1419`, `src/farmbench/engine/crop-zone-commit.ts:226-231` |
+| Planting does not write a history row | source-verified | no `withFieldHistory` caller in the planting path; `withPlantingHistoryQuality` is the only planting-side writer and has no production caller |
 
-## Trace
+## Complete trace
 
-Harvest completion → `withHarvestHistoryOncePerCropYear` (`crop-completion-harvest.ts:146-165`) → `hasHistoryRecordForCropYear` guard → `withFieldHistory(field, cropId, yearIndex, yieldPerAcre)` → persisted `FieldState.fieldHistory` → next season's `cropHistorySequence`/`yearsSinceHistoryCrop` → rotation and penalty.
+- **Public tool/action and schema**: history is written implicitly by harvest/termination tools (for example the harvest completion path), not by a dedicated history tool.
+- **Registration/availability**: standard crop-work tools.
+- **Handler**: harvest/final-cut/terminate handlers call the history writers.
+- **Engine mutation**: `withFieldHistory` / `withFieldHistoryOncePerCropYear` / `withHarvestHistoryOncePerCropYear`.
+- **Scheduler/Night caller**: the scheduler completes the work orders that trigger these writes.
+- **Persisted state and invariants**: `FieldState.fieldHistory` and `zoneHistories` (`field-state.ts:142-150`); `assertHistoryAndGradedLots` (`invariants-extra.ts:2136-2200`).
+- **Observation/alert**: history is surfaced in field readouts (`src/farmbench/tools/registry/observability.ts:1117`).
+- **Ledger/NAV settlement**: none.
 
-## Source-verified specifics
+## Notes
 
-- History is bounded to four seasons (`slice(-4)`), which is the "documented bounded" behaviour the prompt's caveat says was resolved.
-
-## Gaps
-
-- No multi-year run; year-boundary persistence is inferred from state shape, not executed.
+No finding: the write is year-authoritative, bounded and validated. CS-03 records the cover-crop overwrite consequence.

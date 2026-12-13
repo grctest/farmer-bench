@@ -1,33 +1,31 @@
 # Stage 5 - Herd accounts
 
-Trace grazed feed and manure into the herd reserve and the living herd tick.
+Goal: trace grazed feed into `feedReserveKg`/`feedReserveValueCents`, manure into `manureKg` and field N, then through `allocateSequentialShares`, `reserveCoverageDays` and `advanceHerdForTick`; verify `manureHandlingEconomics` has a live caller before treating it as settlement.
+
+## Fixed setup
+
+Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `graze_cover_crop` writes herd fields; `get_herd_status` reads reserves and cover days. |
-| Reachable | Pass | Requires a herd; handler resolves the herd id from state. |
-| Executed | Pass | Direct mutation of `feedReserveKg`, `feedReserveValueCents`, `manureKg`. |
-| Effective | Partial | Values are consumed by the herd tick, but the graze credit magnitude is wrong (IC-60-1). |
-| Observable/recoverable | Pass | Herd status exposes reserve kg/value, cover days and quality alerts. |
-| Settled/durable | Pass | Values persist on `HerdState`; feed consumed is posted through the feed/inventory ledger pair. |
-| Repeatable/economical | Partial | Repeatable, but the mint makes the economics unreliable. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Feed reserve credit | `src/farmbench/engine/intercropping.ts:395-408` adds kg and 30c/kg value | source-verified |
+| Reserve value is an asset | `src/farmbench/engine/scoring.ts:795-812` (NAV inventory bucket) | source-verified |
+| Reserve consumption | `src/farmbench/engine/livestock-tick.ts:682-704`: consumed reserve value posts feed expense/inventory credit; insufficient feed lowers production | source-verified |
+| Proportional sharing | `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares` shares scarce feed/water by need, not id order | source-verified |
+| Coverage projection | `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` (999 sentinel for unbounded) | source-verified |
+| Night tick | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` recomputes sufficiency, condition and mortality from the same persisted quantities | source-verified |
+| Manure to herd | `intercropping.ts:404-407` adds `manureKgHa * areaHa` to `herd.manureKg` | source-verified |
+| Manure to field N | `intercropping.ts:382-387` applies `manureKgHa * 0.02` kg N/ha (hardcoded) - F-60-03 | source-verified |
+| Manure nutrient authority | `src/farmbench/engine/manure-application.ts#calculateManureNutrients` and `MANURE_PROFILE_BANDS` are the canonical conversion; not used here | source-verified |
+| Manure economics caller | `src/farmbench/engine/grazing.ts#manureHandlingEconomics` is called at `src/farmbench/tools/livestock/registry-livestock.ts:3129` (live tool read), not by grazing settlement | source-verified |
+| Fractional reserves | reserve kg and value are rounded to 2 decimals on each write; invariants require finite non-negative values (`src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`) | source-verified |
 
 ## Trace
 
-- **Tool/schema:** `graze_cover_crop` writes the herd; `get_herd_status` reads it (`src/farmbench/tools/registry/foundation.ts:140`).
-- **Registration/availability:** graze is livestock-gated (`src/farmbench/tools/registry/intercropping.ts:53-54`).
-- **Handler/engine mutation:** `grazeCoverCrop` adds `consumedKgHa * areaHa` to `feedReserveKg`, the same mass times nominal 30 cents/kg to `feedReserveValueCents`, and `manureKgHa * areaHa` to `manureKg` (`src/farmbench/engine/intercropping.ts:397-409`).
-- **Scheduler/Night caller:** `advanceHerdForTick` is the Night herd path (`src/farmbench/engine/livestock-tick.ts:729`). It computes reserve feed consumed as `(herd.feedReserveKg + winterTopUpKg - updated.feedReserveKg)` and posts the consumed value to feed/inventory (`src/farmbench/engine/livestock-tick.ts:538-544`, `682-699`).
-- **Persisted state/invariants:** `feedReserveKg`, `feedReserveValueCents` and `manureKg` are non-negative guarded (`src/farmbench/engine/state/invariants.ts:1463-1469`; `src/farmbench/engine/state/invariants-livestock.ts:324`).
-- **Observation/alert:** `reserveCoverageDays` projects cover and returns infinity at zero need (`src/farmbench/engine/livestock-reserves.ts:274-294`); `reserveQualityReport` raises low-quality, frozen-water and under-one-day alerts (`297-350`).
-- **Ledger/NAV:** feed reserve value is included in the inventory NAV bucket (`src/farmbench/engine/scoring.ts:565-573`); consumed value is later expensed against inventory (`src/farmbench/engine/livestock-tick.ts:682-699`).
-- **Allocation authority:** the prompt's `allocateSequentialShares` is now a deprecated alias of `allocateProportionalShares` (`src/farmbench/engine/livestock-reserves.ts:513`, `545-548`). The live roll-up uses the proportional authority (`669-700`).
-- **Manure handling economics:** `manureHandlingEconomics` is pure and advisory; its only caller is the `manage_livestock` read (`src/farmbench/tools/livestock/registry-livestock.ts:3075`), not Night settlement (`src/farmbench/engine/grazing.ts:762-810`).
-- **Source symbol:** `src/farmbench/engine/intercropping.ts#grazeCoverCrop`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays`.
-- **Evidence class:** source-verified.
+`graze_cover_crop` -> feed reserve (kg + value) and manure -> Night `advanceHerdForTick` -> `allocateSequentialShares`/sufficiency -> condition, production, mortality -> feed expense. The reserve value minted by the area-scaled credit (F-60-01) is carried as a NAV asset until consumed.
 
-## Stage result
+## Verdict
 
-The herd accounting plumbing is live: reserve value is consumed by the tick and projected by the reserve report. The graze source itself over-credits mass (IC-60-1), so downstream herd economics inherit that error. `manureHandlingEconomics` is correctly treated as advisory, not settlement.
+Functional with a unit defect (source-verified; the defect is F-60-01 in stage 3).

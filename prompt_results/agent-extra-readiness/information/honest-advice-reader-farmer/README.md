@@ -1,29 +1,47 @@
-# Honest-advice-reader farmer
+# Honest-advice-reader farmer - fresh audit
 
-Lens: `get_advice` never reveals hidden truth, even indirectly, so a published absolute error must not let an agent reconstruct the concealed value.
+Lens: `get_advice` never reveals hidden truth, even indirectly, so a published
+absolute error must not let an agent reconstruct the concealed value.
 
-## Overall verdict
+Method: source-only audit of the advice path against `lat.md` (non-test docs) and
+the current source tree. No app run, no dispatcher probe, no live provider: every
+claim is file/symbol-verified and runtime behavior is marked **not re-probed**
+(the batch rules forbid running the suite or the game). The persona is an AI
+agent playing a full 365-day season on a fixed seed through the public tool
+surface, recording accuracy/bias/error and attempting algebraic reconstruction
+of concealed truth.
 
-**Partially functional -> Partially functional** (re-confirmed; no severity change). Truth-withholding is live for the main advice read: `adviceObservation` omits the engine `truth` field and derives `errorBand` only from published accuracy/bias and the reported magnitude, floored by `MIN_ADVICE_ERROR_BAND_MULTIPLIER`. The error band is deliberately coarse and is never the realized noise draw, so `value ± errorBand` cannot solve for hidden truth. One documented guarantee is broken for weather topics: the read publishes `minTempC` equal to the very truth used to generate the noisy value, letting the exact realized error be reconstructed. Evidence is source-verified only; the fixed-seed season was not re-probed.
+Target: `prompt_results/agent-extra-readiness/information/honest-advice-reader-farmer/`
 
-## Enhancement pass
+## Verdict
 
-Re-verified against current source: confirmed 2 (F1 Medium, F2 Low), corrected 0, invalidated 0, new 1 (NEW-01 Low: owned sensors are not surfaced in the observation infoView - the dangling "F3" reference in stage 1). F1's fix was assessed as incomplete because the same truth input is also published as `forecast.point.tMinC` on the same response; F2's fix is valid and additive. Evidence classes: all source-verified; runtime not re-probed (no dispatcher probe authorized). See [findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary) and [verification.md](./verification.md#enhancement-pass).
+One High leak-bypass finding: the concealment of the advice noise draw rests on
+the RNG seed being secret, but the run seed is published to the agent, so an
+agent that knows the deterministic RNG can recompute the noise and solve the
+value equation for hidden truth. The `errorBand` itself is correctly
+non-invertible. No truth field reaches the tool layer directly.
 
-- Technical result: advice is exposed, routed and settled through a real handler; truth is stripped from the observation; a Medium leak of the weather truth input remains.
-- Economic result: paid advice costs cash and owner hours, subscriptions waive fees, and delivered price signals can move a spot sale inside the published cap. Not re-probed at runtime.
+## Stage documents
 
-## Stage index
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | partial - enabling tool surfaced, catalog requires a call |
+| 2 Tool exposure | [02-tool-exposure.md](02-tool-exposure.md) | works |
+| 3 Source catalog | [03-source-catalog.md](03-source-catalog.md) | works |
+| 4 Observation shape | [04-observation-shape.md](04-observation-shape.md) | works (raw read republished) |
+| 5 Error reconstruction | [05-error-reconstruction.md](05-error-reconstruction.md) | broken via published seed |
+| 6 Bias and conflict | [06-bias-and-conflict.md](06-bias-and-conflict.md) | works |
+| 7 Settlement check | [07-settlement-check.md](07-settlement-check.md) | works |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial - no automated evidence |
 
-1. [Orientation](./stage-1-orientation.md)
-2. [Tool exposure](./stage-2-tool-exposure.md)
-3. [Source catalog](./stage-3-source-catalog.md)
-4. [Observation shape](./stage-4-observation-shape.md)
-5. [Error reconstruction](./stage-5-error-reconstruction.md)
-6. [Bias and conflict](./stage-6-bias-and-conflict.md)
-7. [Settlement check](./stage-7-settlement-check.md)
-8. [Evidence and settlement](./stage-8-evidence-and-settlement.md)
+Findings are ranked in [findings-and-fixes.md](findings-and-fixes.md).
 
-Plus [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+## Shared context
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+- Advice observation: `src/farmbench/engine/info-network.ts#adviceObservation`
+- Advice tool: `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`
+- Delayed signal bridge: `src/farmbench/engine/market-advice.ts#advanceAdviceNight`
+- Retained reads / alerts: `src/farmbench/engine/info-state.ts#adviceAlerts`
+- Observation projection: `src/farmbench/engine/observe.ts#buildObservation`
+- Design docs: `lat.md/information-programs.md#Advice and rumours`,
+  `lat.md/providers.md#Fidelity and perturbation`

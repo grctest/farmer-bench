@@ -1,29 +1,22 @@
 # Stage 3 - TTL boundary
 
-At `AUTO_CANCEL_PAUSED_DAYS`, does a paused order cancel at the bound and not before?
+## Constant
 
-## Evidence matrix
+`AUTO_CANCEL_PAUSED_DAYS = 21` (`src/farmbench/engine/scheduler/carry-over.ts:96`) with the comparator `isPastAutoCancelThreshold(daysPaused) => daysPaused >= 21` (`:105-107`).
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | No tool; Night carry-over policy in the scheduler system. |
-| Registration/availability | `AUTO_CANCEL_PAUSED_DAYS = 21` (`src/farmbench/engine/scheduler/carry-over.ts:96`). |
-| Handler | Night block: if paused, `pausedDay !== null`, and `pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS`, call `cancelWorkOrder(carried, 'stale_paused_order')` and push `STALE_PAUSED_ORDER` (`src/farmbench/engine/scheduler/index.ts:2145-2162`). |
-| Engine mutation | Status becomes `cancelled`; machine and operator bindings are released (`src/farmbench/engine/scheduler/work-orders.ts:834-846`). |
-| Scheduler/Night caller | `createSchedulerSystem` -> Night carry-over block (`src/farmbench/engine/scheduler/index.ts:2134-2162`). |
-| Persisted state/invariants | Cancelled order persists; `restoreTransplantBatchAfterAbandonedPlanting` runs for a newly cancelled order (`src/farmbench/engine/scheduler/index.ts:2247-2262`). |
-| Observation/alert | `STALE_PAUSED_ORDER` notice with the paused-day count. |
-| Ledger/NAV | **No posting.** Unlike `applyResumeCancel`, this path books no sunk cost (`src/farmbench/engine/scheduler/carry-over.ts:759-805`). |
-| Source symbol | `src/farmbench/engine/scheduler/index.ts` Night carry-over block; `src/farmbench/engine/scheduler/carry-over.ts#isPastAutoCancelThreshold`. |
-| Evidence class | source-verified. |
+## Live enforcement
 
-## Trace
+- Night pass: `src/farmbench/engine/scheduler/index.ts:2281-2296` cancels any paused order whose `pausedDays >= AUTO_CANCEL_PAUSED_DAYS`, with a `STALE_PAUSED_ORDER` notice.
+- Resume decision: `autoResumeDecision` (`carry-over.ts:685-695`) cancels at the same threshold (all cancel kinds are pausable, `:360-368`), used by the Night resume plan (`index.ts:2396-2413`), `resume_work_order` (`registry/scheduler.ts:1379`), `activate_work_order` (`:391`) and automation (`engine/automation.ts:565`).
 
-The bound is enforced at `>= 21` days and the same comparator is exported for `autoResumeDecision` (`src/farmbench/engine/scheduler/carry-over.ts:105-107`, used at `640-670`), so the read and mutate paths agree on the day. The pause cannot expire one day early.
+## Boundary behaviour
 
-However, the Night cancel is a separate implementation from the documented single cancel path:
+At exactly 21 days the order cancels (`>=`), consistent with `lat.md/scheduler.md#Carry-over and resume` ("a pause of exactly 21 days always cancels").
 
-- It does not call `autoResumeCancel`/`applyResumeCancel`, so `sunkCostCents` is never booked and the notice code is `STALE_PAUSED_ORDER`, not `WEATHER_WINDOW_CLOSED`.
-- It ignores `cancelParityKindForOrder`, even though the carry-over comment says cancelled-order kind comes only from that helper (`src/farmbench/engine/scheduler/carry-over.ts:72`, `345-354`).
+## Defect
 
-The 21-day cap itself works; the settlement parity does not. See finding F13-1.
+The Night path does **not** call the shared comparator - it re-implements `pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS` inline (`index.ts:2284-2285`). The doc and the helper comment (`carry-over.ts:98-104`) claim a single comparator shared by the Night path and `autoResumeDecision`; today the two agree numerically, but the guarantee is not enforced by the code (F1). Also note `automation.ts:565` reuses the comparator for a different concept (stale proposed irrigation orders aged from `createdTick`), coupling two caps to one constant.
+
+## Fix
+
+Call `isPastAutoCancelThreshold(pausedDays(...))` at `index.ts:2284` (or extract the whole guard), and give the automation staleness its own named threshold.

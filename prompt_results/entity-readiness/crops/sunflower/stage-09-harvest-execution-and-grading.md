@@ -1,51 +1,38 @@
-# Stage 09 - Harvest execution and quality grading (sunflower)
+# Stage 09 - Harvest execution and quality grading
 
-**Stage question:** Does a real harvest require a sunflower-capable header on a calibrated combine, apply combine loss/cracked grain/rock ingestion, persist an oilseed grade and dockage on an integer pound lot bounded by 2,200 lb/ac, reconcile nutrient export and roll back rejected work?
+**Verdict: Partially functional.** The whole-field harvest is complete: header scope, combine settings, cracked-grain dockage, moisture, grade and nutrient export all settle in pounds. One Medium finding on the zoned path - the settlement the default opening uses - which omits the pollination value factor and the shared-Sclerotinia disease branch (SUF-04).
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (whole-field full; zone reduced) | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass (BIN_FULL and rejection codes are resumable) | source-verified |
-| Settled & durable | Partial | source-verified |
-| Repeatable & economical | N/A (execution stage) | source-only |
+A real harvest needs a header whose scope covers sunflower on a calibrated combine with settings inside `COMBINE_SETTING_WINDOWS`; `checkMachineConfigure`, `headerCoversCrop`, `combineLossFromSettings`, `crackedGrainDockPct`, `applyCombineLoss`, `headerMismatchOutcome` and `rockIngestionOutcome` must be wired; integer pound quantities, the 28-32 lb/bu basis, the 15% severe gate, grade/dockage on the lot, nutrient export reconciliation and rollback must hold, and the 2,200 lb/ac ceiling must bound the lot on the oilseed grading path.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Corn header scope includes sunflower | `src/farmbench/catalog/data/equipment.json` (`corn_header_8row` crop_scope `['corn','corn_early','sorghum','sunflower']`) | source-verified | present |
-| `headerCoversCrop` checks scope membership | `src/farmbench/engine/machinery.ts:967-972` | source-verified | live |
-| `checkMachineConfigure` | `src/farmbench/tools/registry/machinery-configure.ts` | source-verified | live |
-| `combineLossFromSettings` | `src/farmbench/engine/harvest.ts:355` | source-verified | live |
-| `crackedGrainDockPct` / `applyCombineLoss` | `src/farmbench/engine/harvest.ts` (`CombineLossOutcome.crackedGrainPct`, `hasCombineLossApplied`) | source-verified | live |
-| `headerMismatchOutcome` | `src/farmbench/engine/harvest.ts:454` | source-verified | live |
-| `rockIngestionOutcome` | `src/farmbench/engine/harvest.ts:517` | source-verified | live |
-| `harvestToInventory` mints the lot | `src/farmbench/engine/harvest.ts:811` | source-verified | live |
-| Whole-field quantity = harvestedYield x acres x factors | `src/farmbench/engine/crop-completion-harvest.ts:1312-1320` | source-verified | live |
-| Oilseed test-weight band 28-32 | `src/farmbench/engine/crop-quality.ts:2720-2740` | source-verified | whole-field |
-| BIN_FULL returns a resumable order | `src/farmbench/engine/crop-completion-harvest.ts:445-470` | source-verified | source-verified |
-| Zone lot id (no year) | `src/farmbench/engine/crop-zones.ts:1126` | source-verified | collision risk |
+| Header scope covers sunflower | Live | `equipment.json:828` corn header scope includes sunflower; `harvest.ts#headerCoversCrop` / `headerMismatchOutcome` (18% loss + 5% dockage when mismatched) | source-verified |
+| Machine configuration checked | Live | `machinery.ts#checkMachineConfigure` called by `machinery-configure.ts:225` and `registry-work-order-activation.ts:1482` (attachment fit, rating, combine bounds) | source-verified |
+| Combine settings loss | Live | `harvest.ts#combineLossFromSettings` (concave/fan/speed/rotor) -> `combineLossPct`, dockage; `machinery-system.ts#applyCombineLoss` is the Night single-writer stamp (`hasCombineLossApplied`) | source-verified |
+| Cracked-grain dockage | Live | `machinery.ts#crackedGrainDockPct` inside `combineLossFromSettings`; a cracked share > 8% downgrades the lot to `sample` | source-verified |
+| Rock ingestion | Live | `harvest.ts#rockIngestionOutcome` = 25,000 c + downtime when no trap is engaged; sets `outOfService`/`readyTick` | source-verified |
+| Integer pound quantities | Live | `harvestToInventory` rounds the harvested quantity and rejects unsafe integers; lot unit `lb`; `assertNonNegativeInteger` at sale | source-verified |
+| 2,200 lb/ac ceiling bounds the lot | Live | `yieldPotential` uses `catalogMaxYield = yield_ceiling.quantity` (2,200) at planting; `biologicalYieldPerAcre` is capped at `yieldPotentialPerAcre` in `phenology.ts` | source-verified |
+| Oilseed grading path | Live | `grainTestWeightBand` oilseed branch (28-32 band), `harvestGradeForCrop`, `grainMoistureBandsForCrop`, `soilGradingQualityFactor`; grade/dockage persisted on the lot | source-verified |
+| Nutrient export reconciled | Live | `settleCropNutrientsAtHarvest` returns net export above in-season uptake, capped by the pool; residue returned to organic pools | source-verified |
+| Rejected work rolls back | Live | Harvest effects settle in the dispatcher transaction; a settlement fault is recorded as `settlementFailedReason` plus one `CROP_SETTLEMENT_FAILED` notice instead of an illegal complete->failed transition or a minted lot | source-verified |
+| Pollination value factor (whole field) | Live | `crop-completion-harvest.ts:1254` folds `harvestPollination` into `settledValueFactor` | source-verified |
+| Pollination value factor (zoned) | **Missing** | `crop-zone-commit.ts#settleZonedHarvest` value factor is quality x disease x sprout x overN x contract; no pollination term (SUF-04) | source-verified |
+| Sunflower Sclerotinia branch (whole field) | Live | `crop-completion-harvest.ts:1029` uses `dry_bean_sclerotinia`, the dry-bean spray window, protectant efficacy and a timing grade cap | source-verified |
+| Sclerotinia branch (zoned) | **Missing** | `settleZonedHarvest` only branches for `winter_wheat`/`barley`; sunflower never enters a disease branch | source-verified |
 
-## End-to-end trace
+## Finding
 
-`harvest_field` -> work-order validation (header coverage, combine settings in `COMBINE_SETTING_WINDOWS`) -> machine/operator binding -> `applyCropWorkOrderCompletion` -> `harvestQualityOverlay` (grade, moisture, test weight, disease, shatter, bird) -> `harvestToInventory` -> `settleCropNutrientsAtHarvest` -> `postLedgerEntry`/field history.
+**SUF-04 (Medium) - zoned harvest settlement omits pollination value factor and sunflower Sclerotinia branch.** The zoned path is the default-opening path (fields carry zones from `scenario.ts#buildOpeningStripZonesForField`). For sunflower it settles moisture, exposure (bird/shatter), test weight, contract fallback and nutrient export, but not the hive-driven value factor nor the dry-bean-shared Sclerotinia disease loss/timing grade that the whole-field path applies. A hive investment or a missed protectant window is therefore not priced on the default path. Exact fix in `findings-and-fixes.md`.
 
-## Source-verified specifics
+## Trace
 
-- Integer quantities: `harvestToInventory` rounds the harvested quantity and rejects non-safe integers (`harvest.ts:846-852`); the lot unit is the stand unit (`crop-completion-harvest.ts:1331`), i.e. `lb` for sunflower.
-- A header mismatch docks 18% loss plus 5% dockage (`harvest.ts:437-440`) rather than silently passing.
-- The lot is bounded indirectly by `yieldPotential` using `catalogMaxYield = crop.yield_ceiling.quantity` (`crop-completion.ts:1038-1045`), but there is no explicit post-multiplier clamp to 2,200 lb/ac.
-
-## Gaps
-
-- SUF-05: the zoned path calls `harvestZone` without a test weight, so it persists `54 + 6 x quality` (a grain default) on an oilseed sunflower lot instead of a 28-32 lb/bu value.
-- SUF-01: the zoned path passes no combine loss and no nutrient settlement.
-- SUF-02: `L-${field}-${zone}-${crop}` repeats if the same crop is harvested on the same zone in a later year.
-- SUF-09: no explicit ceiling clamp on the final lot quantity.
+- Tool: `harvest_field` -> `registry-work-order-harvest.ts#createHarvestWorkOrder` -> scheduler dispatch -> `scheduler/index.ts#runScheduler` -> whole-field `crop-completion.ts#applyCropWorkOrderCompletion` -> `applyHarvestCompletion`; zoned -> `applyZoneDECommit` -> `settleZonedHarvest` -> `harvestZone`.
+- Mutation: stand cleared/reset, inventory lot minted, soil nutrient pools debited, ledger for fuel/wear/labour.
+- Persisted: `inventory` lot (grade, moisture, test weight, value, storage quality), `field.soil`, `fieldHistory`, harvest summary (`harvest-summary.ts#upsertHarvestSummary`) - the summary has no damage column yet (documented follow-up).
+- Observation: `get_field_status` `explain` block; `manage_harvest` status returns harvest summaries.
+- Invariants: inventory lot id uniqueness, non-negative quantities, cash = ledger, nutrient mass balance.

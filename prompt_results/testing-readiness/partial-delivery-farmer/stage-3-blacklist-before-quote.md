@@ -1,36 +1,50 @@
-# Stage 3 — Blacklist before quote
+# Stage 3 - blacklist before quote
 
-Tactic: sell to a buyer whose standing is blacklisted and see whether a quote is
-still produced.
+Scenario: an agent sells to a blacklisted buyer by omitting the standing check.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Path | Block before quote | File |
-|---|---|---|
-| `sell_direct` | `buyerStandingBlock` at `market-channels.ts:436-447` before `getBuyerStanding` at `894` | yes |
-| Spot / sell | `buyerStandingBlock` `markets-tool-sell-spot.ts:201`, `:322` | yes |
-| Elevator / haul | `buyerStandingBlock` `logistics.ts:1513` | yes |
-| Processor | `buyerStandingBlock` `markets.ts:166`, `:1315` | yes |
-| Co-op | `buyerStandingBlock` `community.ts:560` | yes |
-| Negotiation | `buyerStandingBlock` `advanced-systems.ts:638` | yes |
-| Livestock auction/cull | `getBuyerStanding` at `registry-livestock.ts:2759`, **no** `buyerStandingBlock` in the module | **no** |
+- `lat.md/community-welfare.md#Counterparty reputation`
+- `lat.md/scoring.md#Settlement trust boundaries` - "a blacklisted buyer is
+  refused structurally by `buyerStandingBlock` ... before any price is quoted."
 
-- **Accessor:** `getBuyerStanding` (`buyer-standing.ts:100-145`) blends reputation
-  and delivery standing; `buyerStandingBlock` (`148-155`) raises
-  `BUYER_SUSPENDED` with `enablingTool: appeal_contract_default`.
-- **Source symbol:** `buyer-standing.ts#buyerStandingBlock`, `registry-livestock.ts` cull sale.
-- **Evidence class:** source-verified.
+## Source chain
 
-## Per-gate trace
+- One accessor: `getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts:104`)
+  blends reputation, delivery standing, regulator compliance and the persisted
+  blacklist. `buyerStandingKey` (line 33) folds the elevator-staff contact into
+  the elevator authority.
+- Structural block: `buyerStandingBlock` (lines 163-176) returns
+  `BUYER_SUSPENDED` with `appeal_contract_default` for a listed buyer, or
+  `get_market_standing` for a score-band blacklist.
+- Named-buyer outlets that call it:
+  - direct channel: `market-channels.ts:489` before any channel price;
+  - elevator haul: `logistics.ts:1554` before ranking/quote;
+  - processor: `markets.ts:1401` before settlement lag and pricing;
+  - forward contracts: `marketing-contracts.ts:486-498` before terms;
+  - negotiation accept: `advanced-systems.ts:719` before `sellSpotLot`;
+  - spot elevator: `market-system.ts:1573` and `markets-tool-sell-spot.ts:203`;
+  - co-op delivery: `community.ts:571`.
+- Tool codes are registered: `BUYER_SUSPENDED`
+  (`src/farmbench/tools/tool-codes.ts:501`).
 
-- **Exposed / Reachable:** the cull/auction sale computes `priceCentsPerHead`
-  (`registry-livestock.ts:2725-2745`) using `buyerStanding.band` for the
-  commission schedule, but never refuses a blacklisted `livestock_buyer`.
-- **Effective:** every other examined sale outlet refuses structurally first.
-- **Observable:** a blacklisted livestock buyer would still receive a quoted
-  sale, contrary to the `BUYER_SUSPENDED` contract.
+## Ordering defect
 
-## Conclusion
+`getBuyerStanding` computes `priceMultiplier` and `termsMultiplier`
+(`buyer-standing.ts:143-148`) unconditionally, and outlets such as
+`logistics.ts:1553` and `markets.ts:1400` call it *before*
+`buyerStandingBlock`. The multipliers are pure values and no quote is emitted
+to the agent, but the literal requirement "before `reputationPriceMultiplier` or
+any quote is computed" is not met. See finding F4.
 
-Blacklist-before-quote holds everywhere except the livestock auction/cull path.
-See F19-1.
+## Observed outcome (from source)
+
+- Blacklisted buyer at any named-buyer outlet: `BUYER_SUSPENDED`, no sale, no
+  cash, no inventory move.
+- The persisted blacklist is read from state; a caller cannot supply a score,
+  band or blacklist flag.
+
+## Classification
+
+**Functionally held**, with a low-severity ordering defect.

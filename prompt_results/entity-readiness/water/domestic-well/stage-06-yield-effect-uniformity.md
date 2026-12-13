@@ -1,22 +1,36 @@
-# Stage 6 — Yield effect and uniformity
+# Stage 6 - Yield effect and uniformity
 
-**Verdict: Fully functional.** Water stress reaches yield through live code, and pivot uniformity/clogging visibly reduces delivered water and raises a notice.
+**Stage question:** Does the live `soil.ts#waterStress` (not the advisory `yield.ts#waterStressFactor`) reach yield, and do pivot uniformity, inspection, variable-rate and sensor advice behave as claimed?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Advisory stress helper | `yield.ts#waterStressFactor`, re-exported as `waterStress` alias at `yield.ts:180`; **no production caller** (only public barrel/validity) | `engine/yield.ts:94`, `:180` | source-verified |
-| Live stress | `soil.ts#waterStress` consumed by agronomy, automation, spatial health, observability | `engine/soil.ts:667`; `engine/agronomy.ts:1942`; `engine/automation.ts:544`; `engine/spatial-nutrients-spray-health.ts:480` | source-verified |
-| Uniformity factor | ≥85% → 1; else `max(0.5, 0.55 + pct/200)` | `engine/water-rights.ts:883` | source-verified |
-| Walk inspection | clogged below 70%; under-watered share + recommendation | `engine/water-rights.ts:904` | source-verified |
-| Applied | `uniformityPct = effectData.uniformityPct ?? field.pivotUniformityPct`, folded into delivery | `engine/water-rights.ts:1728-1748` | source-verified |
-| Notice | `PIVOT_UNIFORMITY` with missed share | `engine/water-rights.ts:1854-1871` | source-verified |
-| Pivot inspection tool | `inspect_pivot` records metered uniformity and service | `tools/registry/field-work.ts:487-519` | source-verified |
-| Service pivot | +8 uniformity for 6,000¢ | `engine/water-operations.ts:600`; `:61`, `:70` | source-verified |
-| Variable irrigation | bounded per-zone factors; rejected outside 0.5..1.5 or unknown zone | `engine/variable-irrigation.ts:78`, `:100`, `:136` | source-verified |
-| Sensor advice | noisy moisture reading; error shrinks with an installed probe; hidden moisture never returned | `engine/sensor-irrigation.ts:197`; `tools/registry/crop-animal-expansion.ts:296` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| `soil.ts#waterStress` is the live stress path | `src/farmbench/engine/soil.ts#waterStress` (667-675); callers `agronomy.ts` (1903), `automation.ts` (550), `observability.ts` (914) | source-verified | confirmed |
+| `yield.ts#waterStressFactor` has no production caller (advisory only) | `src/farmbench/engine/yield.ts#waterStressFactor`; only `public/engine*.ts` exports and an advisory label in `observe-alerts.ts` (1506-1510) | source-verified | confirmed |
+| Irrigation raises soil water, which lowers `waterStress` | `water-rights.ts#applyIrrigateCompletion`; `soil.ts#waterStress` | source-verified | confirmed |
+| Pivot uniformity: ≥85% → 1, else max(0.5, 0.55 + pct/200), clogged below 70 | `water-rights.ts#pivotUniformityFactor` (907-925) | source-verified | confirmed |
+| Pivot inspection and service paths are exposed | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`inspect_pivot`, 539); `water-operations.ts#servicePivot` | source-verified | confirmed |
+| Variable-rate irrigation is bounded and applied in settlement | `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`, `#variableIrrigationFactor` | source-verified | confirmed |
+| Sensor advice is noisy and never publishes hidden moisture | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`; tool `schedule_irrigation` (`crop-animal-expansion.ts:311`) | source-verified | confirmed |
+| Setback efficacy scales delivered depth at settlement | `water-rights.ts#applyIrrigateCompletion` (deliveryFactor = stageWeight × uniformityFactor × setback.efficacyFactor) | source-verified | confirmed |
 
 ## Trace
 
-Confirmed from source: `yield.ts#waterStressFactor` is advisory-only (the prompt's claim holds), while `soil.ts#waterStress` is the live path into agronomic yield. A clogged pivot lowers `uniformityFactor` (to a 0.5 floor), which lowers `effectiveMm` and hence soil water and downstream yield, and emits `PIVOT_UNIFORMITY`. Field state `pivotUniformityPct` is persisted and written by `inspect_pivot`, machinery service and automation.
+Irrigation completion → soil water up → agronomy `waterStress` down → crop quality/yield up. Pivot uniformity scales delivered depth; VRI scales per zone; sensor advice is a bounded seeded estimate.
+
+## Gaps
+
+- None source-verified.

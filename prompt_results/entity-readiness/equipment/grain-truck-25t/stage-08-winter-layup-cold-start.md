@@ -1,43 +1,21 @@
 # Stage 8 - Winter lay-up and cold start
 
-## Stage question
+**Verdict: Partially functional** (source-verified).
 
-Does `lay_up_machine` post 8,500 c and get applied at Night, does summer diesel in a freeze carry 0.25 risk, does cold exposure take up to 8%/night for at most 6 exposures from persisted state, and is the Feb-Apr axle restriction enforced in the cold months?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Lay-up cost 8,500 c, one ledger line | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS`; `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` | source-verified |
+| Night lay-up pass | `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, called in `#createMachinerySystem` Night pass | source-verified |
+| Cold-start risk 0.25 on summer fuel in a freeze | `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `#COLD_START_UPSET_PCT` | source-verified |
+| Overnight cold-soak loss up to 8% | `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` | source-verified |
+| Exposure consumes persisted state (condition, resale, count, risk stamp) | `#applyMachineColdExposure` writes `coldStartRiskPct`, `lastColdExposureYearIndex/Day`, `coldExposureCount` via `withRecomputedResale` | source-verified |
+| Feb-Apr axle frost restriction during cold months | `src/farmbench/engine/calibrated-livestock.ts#axleLimitLb`; haul gates (stage 2) | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `lay_up_machine` provider-visible. |
-| Reachable | Pass | source-verified | Machine shed in opening. |
-| Executed | Pass | source-verified | Tool + Night pass. |
-| Effective | Pass | source-verified | Laid-up = zero cold loss. |
-| Observable & recoverable | Pass | source-verified | Notices; `unlay_up_machine`. |
-| Settled & durable | Pass | source-verified | Persisted counters. |
-| Repeatable & economical | **Partial** | source-verified | No hard 6-exposure cap. |
+## Findings
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| 8,500 c | `src/farmbench/engine/machinery-system.ts:2318` | source-verified | Confirmed |
-| Night lay-up | `machinery-system.ts:679-681,2404` | source-verified | Wired |
-| Cold risk 0.25 | `src/farmbench/engine/machinery.ts:1491-1500` | source-verified | Confirmed |
-| 8% cap | `machinery.ts:1525-1542` | source-verified | Confirmed |
-| Decay, no 6-cap | `machinery-system.ts:2574-2593` | source-verified | Implemented as decay |
-| Axle frost limit | `src/farmbench/engine/calibrated-livestock.ts:577-581`; `crop-haul.ts:429-446` | source-verified | Wired |
-
-## Full trace
-
-- Public tool: `lay_up_machine`.
-- Engine mutation: `applyMachineLayUp`, `applyMachineColdExposure`.
-- Observation: `MACHINE_LAID_UP`, `MACHINE_COLD_EXPOSURE`.
-- Ledger/NAV: one 8,500 c posting.
-
-## Source-verified specifics
-
-- The Feb-Apr axle limit applies to every haul in months 2-4 regardless of lay-up.
-
-## Gaps
-
-- **T25-F05 (Low)**: no 6-exposure annual cap.
+- **T25-F05 (Low)**: there is no hard six-exposure annual cap. Loss is attenuated by `Math.max(0.1, 1/(1 + exposureCount*0.25))` but a machine can be charged on every freezing night. The prompt's "at most 6 exposures a year" is not implemented as a cap.
+- **T25-F06 (Low)**: `applyMachineLayUp` sets `const automatic = true`, so the `else if (...layUpRequested...)` branch and its `NOT_REQUESTED` notice are unreachable. The explicit `lay_up_machine` tool still lays up directly (it sets `laidUp` and `layUpRequested: false`), and the Night pass auto-lays-up when a covered shed has space.
+- Lay-up requires a covered, intact shed with free floor space; without one, `NO_COVERED_STORAGE` (tool) / `NO_COVERED_SHED` (Night) is posted and cold soak continues.
+- No cold-start runtime probe was performed.

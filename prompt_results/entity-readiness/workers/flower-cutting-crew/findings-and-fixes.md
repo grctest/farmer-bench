@@ -1,94 +1,115 @@
 # Flower cutting crew findings and fixes
 
-## FCC-01 - The flower-cutter specialty never qualifies the live flower harvest
+Ranked Critical / High / Medium / Low. Every finding is source-verified against the current tree; no runtime was executed. Line numbers are from this checkout.
 
-- Severity: **High**
-- Evidence class: source-verified
-- Exact locations: `src/farmbench/tools/registry-work-order-harvest.ts:577` (creates operation `harvest`), `src/farmbench/engine/scheduler/index.ts:248` (`harvest -> machine_operator`), `src/farmbench/engine/scheduler/index.ts:258` (`cut_flowers -> flower_cutter`)
-- Re-verified: the flower harvest order is still created with operation `harvest` at `registry-work-order-harvest.ts:575-580`; `harvest` still maps to `machine_operator` and `cut_flowers` to `flower_cutter` (`scheduler/index.ts:248,258`); a mapped operation still demands its exact specialty (`scheduler/index.ts:344-349`) (source-verified).
-- Why it matters: `SPECIALTY_FOR_OPERATION['cut_flowers']` is dead because no work order is ever created with operation `cut_flowers`. The real harvest requires `machine_operator` (`:344`-`348`), so a `flower_cutter` hand is rejected and an uncertified-for-cutting machine operator is admitted. The advertised specialisation is not effective.
-- Exact fix: in `registry-work-order-harvest.ts`, create flower harvests with operation `cut_flowers` (or add `cut_flowers: 'flower_cutter'` handling keyed on the crop/effect), and make `operatorQualifiedForOperation` require `flower_cutter` for `harvest_crop` on `isFlowerCropId` crops.
-- Positive regression: a flower harvest bound to a `flower_cutter` with skill >= 0.6 is accepted; one bound to a plain `machine_operator` is refused with a specific code.
-- Negative regression: a grain harvest still requires `machine_operator` and is unaffected.
+Summary: Critical 1 (FCC-03) / High 2 (FCC-01, FCC-02) / Medium 4 (FCC-04, NEW-01, FCC-07, FCC-08) / Low 3 (FCC-05, FCC-06, FCC-09).
 
-## FCC-02 - Per-cut posting does not check the cutter's specialty or skill
+## FCC-03
 
-- Severity: **High**
-- Evidence class: source-verified
-- Exact location: `src/farmbench/engine/labor.ts:246`-`271` (`postFlowerCutLabour`)
-- Re-verified: `postFlowerCutLabour` (`labor.ts:233-271`) gates only on employed worker, `flowerCutPPEStocked`, a published acreage rate and `withinOperatorDailyShiftCap`; it never reads the worker's specialty, skill or `workerAvailable` (source-verified).
-- Why it matters: the only checks are employed, `cut_gloves` PPE and the daily shift cap. Any employed hand (milker, spray hand) can post a flower cut and earn the hours; `SKILL_REQUIRED_FOR_CARE_TASK['flower_cut']` / `SPECIALTY_FOR_CARE_TASK['flower_cut']` are not consulted here.
-- Exact fix: before posting, require `worker.seam.specialty === 'flower_cutter'` and `worker.skill >= WORKER_SPECIALTIES.flower_cutter.minSkill`, returning a specific `UNQUALIFIED_OPERATOR` reason with `enablingTool: 'hire_worker'`/`'certify_worker'`.
-- Improved fix: also require `workerAvailable(worker, hours)` (injury, illness, approved time off, fatigue < 90) before posting - the current path books hours and pay for a worker an injury or illness has already made unavailable. Return the same specific `UNQUALIFIED_OPERATOR`/`OPERATOR_UNAVAILABLE` envelope and do not call `updateWorkerDay` or `recordOperatorHoursWorked` on refusal. Regression note: an injured cutter must not accrue pay or hours, while a rested `flower_cutter` with skill >= 0.6 still posts normally.
-- Positive regression: a `flower_cutter` with skill 0.7 posts the cut.
-- Negative regression: a milker with skill 0.5 is refused and no hours or pay are posted.
+- **Severity: Critical** (the cut settles with zero crew hours on the fallback path; the prompt contract makes a zero-hour cut Critical)
+- **Title: completion discards the crew/PPE refusal and completes the cut with a cash charge**
+- **Evidence class: source-verified**
+- **Location:** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` lines 1517-1526 (`postFlowerCutLabour`) and 1610-1648 (`workerPosted`, fallback `postLedgerEntry` to `labor`/`cash`, lot mint, cut advance, final-cut clear).
+- **Why it matters:** `postFlowerCutLabour` refuses with a reason when no employed worker exists, when `cut_gloves` PPE is missing, when no cut rate applies, or when the daily shift cap is exceeded. The completion never reads that reason: it treats "no posting" as an owner path, posts a cash labour charge, mints the bunch lot, advances `cutsThisYear` and clears the field on the final cut. The crew and PPE gates are therefore non-authoritative. With the default 8 h shift (cap 12 h), any `cut_flowers` block above 1 acre exceeds the cap (12 h/ac), so the fallback is the normal path for real flower fields.
+- **Exact fix:** in `applyFlowerHarvestCompletion`, if `cutLabour.posting === undefined`, return the refusal as a non-destructive result (`PREREQUISITE_FAILED`/`UNQUALIFIED_OPERATOR` with `enablingTool: 'hire_worker' | 'buy_ppe' | 'manage_workforce'`) without touching crop state, inventory or the cut counter. Keep an owner-only path only if it checks PPE, records owner hours (see FCC-08), and posts the owner cost consistently.
+- **Positive regression:** with no employed worker (or no `cut_gloves`), the harvest is refused and the field/cut counter/inventory are unchanged.
+- **Negative regression:** with a valid rested `flower_cutter` and PPE, the lot is minted and `cutsThisYear` advances exactly once.
 
-## FCC-03 - Completion falls back to a cash charge and still completes the cut when crew/PPE is missing
+## FCC-01
 
-- Severity: **High**
-- Evidence class: source-verified
-- Exact location: `src/farmbench/engine/crop-completion.ts:1595`-`1626`
-- Re-verified: `crop-completion.ts:1595-1648` still posts the acreage cash charge when `cutLabour.posting` is absent and then mints `baseLot`, advances the cut counter and clears the field on the final cut; the refusal reasons from `postFlowerCutLabour` are never returned (source-verified).
-- Why it matters: when `postFlowerCutLabour` returns no posting (no employed worker or no `cut_gloves`), the code still posts a cash labour charge, mints the bunch lot, advances the cut counter and clears the field on the final cut. The crew and PPE gates are therefore non-authoritative: the cut happens without a cutter or gloves.
-- Exact fix: if `cutLabour.posting === undefined`, return the refusal (code `PREREQUISITE`/`UNQUALIFIED_OPERATOR`) without mutating crop state; only the acreage cash fallback for a genuine owner-only path should remain, and that path must still require PPE.
-- Positive regression: with no employed worker, the harvest is refused and the field/cut counter is unchanged.
-- Negative regression: with a valid posting, the lot is minted and `cutsThisYear` advances exactly once.
+- **Severity: High**
+- **Title: the `flower_cutter` specialty never qualifies the live flower harvest**
+- **Evidence class: source-verified**
+- **Location:** `src/farmbench/tools/registry-work-order-harvest.ts:573-580` (`createOperationWorkOrder(state, 'harvest', ...)` for every crop); `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` line 257 (`harvest: 'machine_operator'`) versus line 267 (`cut_flowers: 'flower_cutter'`); `#operatorQualifiedForOperation` lines 339-356.
+- **Why it matters:** no work order is ever created with operation `cut_flowers`, so the cutter mapping is dead. The live flower harvest requires `machine_operator`, admitting a machine operator with no cutting specialty and rejecting a qualified `flower_cutter` who lacks it. The advertised specialty is not effective. (`WORKER_SPECIALTIES.flower_cutter` now exists at `workforce.ts:44`, correcting the older "no specialty" premise; the mapping is the remaining gap.)
+- **Exact fix:** in `registry-work-order-harvest.ts`, book flower stands with operation `cut_flowers` (or make the operation crop-aware in `createOperationWorkOrder`), and keep `cut_flowers: 'flower_cutter'` in `SPECIALTY_FOR_OPERATION`.
+- **Positive regression:** a flower harvest bound to a `flower_cutter` with skill >= 0.6 activates; one bound to a plain `machine_operator` is refused with a specific code.
+- **Negative regression:** a grain harvest still requires `machine_operator` and is unaffected.
 
-## FCC-04 - No heat/injury consequence on the synchronous cut posting
+## FCC-02
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- Exact location: `src/farmbench/engine/labor.ts:272` (`updateWorkerDay`) vs `src/farmbench/engine/labor-system.ts:254`, `:798` (`safetyIncidentRate`/`heatInjuryFactor`)
-- Re-verified: the synchronous posting calls only `updateWorkerDay` (`labor.ts:272-276`) and `recordOperatorHoursWorked` (`:277-282`); the heat/safety roll stays Night-only (`labor-system.ts:254`, `:797-810`) (source-verified).
-- Why it matters: `postFlowerCutLabour` charges fatigue and pay but never rolls a safety incident from heat or PPE, so a cut in dangerous heat is consequence-free at the moment it happens; only the Night pass applies hazard. A cosmetic PPE/heat story is the failure mode the brief calls out.
-- Exact fix: call `safetyIncidentRate(certified, base, worker.fatigue, ppeHazardFactor(state))` and `heatInjuryFactor(currentMaxC)` inside `postFlowerCutLabour`, applying an injury exactly as the Night pass does.
-- Positive regression: a cut at high heat with no gloves can produce an injury and remove the worker from the next binding.
-- Negative regression: a cool day with gloves produces no injury.
+- **Severity: High**
+- **Title: per-cut posting checks neither cutter specialty, skill nor availability, and skill never reaches the flower lot**
+- **Evidence class: source-verified**
+- **Location:** `src/farmbench/engine/labor.ts#postFlowerCutLabour` lines 251-296 (checks only employed, `flowerCutPPEStocked`, hours and shift cap); `src/farmbench/engine/crop-completion.ts:1524-1533` (value from `flowerCutHoursValueFactor`, no `workerSkillFactor`), versus `src/farmbench/engine/crop-completion-harvest.ts:1263` where grain harvest applies `workerSkillFactor`.
+- **Why it matters:** any employed hand - a milker or spray hand - can post and be paid for a flower cut, and an injured or time-off worker (`workerAvailable` false) can still accrue hours and pay when the shift cap allows. The cutter's skill changes neither hours nor bunch quality.
+- **Exact fix:** in `postFlowerCutLabour`, require the worker seam specialty to be `flower_cutter`, `worker.skill >= WORKER_SPECIALTIES.flower_cutter.minSkill`, and `workerAvailable(worker, hours)` before `updateWorkerDay`, returning specific reasons with enabling tools; in `applyFlowerHarvestCompletion`, fold `workerSkillFactor(state, order.operatorId)` into the lot value factor.
+- **Positive regression:** a rested `flower_cutter` with skill 0.7 posts the cut and gets a skill-adjusted lot value.
+- **Negative regression:** a milker (or injured cutter) is refused and no hours or pay are posted.
 
-## FCC-05 - `flower_cut` care-task keys are unreachable
+## FCC-04
 
-- Severity: **Low**
-- Evidence class: source-verified
-- Exact location: `src/farmbench/engine/workforce.ts:101`, `:122`; `src/farmbench/engine/care.ts:22` (`CARE_TASKS`); `src/farmbench/tools/registry/animal-care.ts:432`
-- Re-verified: the maps are keyed `CareTask | 'flower_cut'` (`workforce.ts:93-123`) while `CARE_TASKS` has no `flower_cut` (`care.ts:22-39`); the care handler rejects any task outside `CARE_TASKS` at `animal-care.ts:377-383`, before the map read at `:432` (source-verified).
-- Why it matters: `SKILL_REQUIRED_FOR_CARE_TASK`/`SPECIALTY_FOR_CARE_TASK` are keyed by `CareTask | 'flower_cut'`, but `CareTask` has no `flower_cut` and the care tool rejects tasks outside `CARE_TASKS`. These entries can never fire, so they are a dead helper, not an implemented loop.
-- Exact fix: either add a real flower-cut care task path that consumes them, or remove the `flower_cut` keys and rely on the work-order qualification.
-- Positive regression: if kept, a flower-cut duty resolves the `flower_cutter` specialty.
-- Negative regression: an unknown task still returns `VALIDATION_ERROR`.
+- **Severity: Medium**
+- **Title: no heat/injury roll at the synchronous cut posting**
+- **Evidence class: source-verified**
+- **Location:** `labor.ts:285-295` (`updateWorkerDay` + `recordOperatorHoursWorked` only); `src/farmbench/engine/labor-system.ts:254,797-810` (Night `safetyIncidentRate`/`heatInjuryFactor`).
+- **Why it matters:** a cut in dangerous heat without PPE is consequence-free at the moment it happens; the injury can only appear later on the Night pass and cannot interrupt the cut that caused it.
+- **Exact fix:** inside `postFlowerCutLabour`, compute `safetyIncidentRate(certified, base, worker.fatigue, ppeHazardFactor(state))` and `heatInjuryFactor(currentMaxC)` and apply an injury exactly as the Night pass does (seeded draw on the published stream).
+- **Positive regression:** a hot-day cut with no gloves can injure the cutter and make them unavailable for the next binding.
+- **Negative regression:** a cool day with gloves produces no injury.
 
-## FCC-06 - Two per-acre cut-rate authorities
+## NEW-01
 
-- Severity: **Low**
-- Evidence class: source-verified
-- Exact location: `src/farmbench/engine/scheduler/capacity.ts:180` (`HAND_HARVEST_LABOUR`) vs `src/farmbench/engine/labor.ts:19` (`FLOWER_CUT_HOURS_PER_ACRE`)
-- Re-verified: `HAND_HARVEST_LABOUR` still declares `cut_flowers` 12 h / crew 4 and `sunflower_flowers` 8 h / crew 3 (`capacity.ts:180-193`); `FLOWER_CUT_HOURS_PER_ACRE` repeats 12 and 8 (`labor.ts:19-22`) (source-verified).
-- Why it matters: the same per-acre rates (12 for `cut_flowers`, 8 for `sunflower_flowers`) are declared twice. A future calibration of one will silently disagree with the other (hours booked vs crew/cash requirement).
-- Exact fix: make `capacity.ts` import `FLOWER_CUT_HOURS_PER_ACRE` (or vice versa) so there is one authority.
-- Positive regression: changing the published rate changes both the booked hours and the crew requirement.
-- Negative regression: a non-flower crop's hand-harvest requirement is unchanged.
+- **Severity: Medium**
+- **Title: whole-field cut posting key is not field-scoped, so a second field reuses the first posting**
+- **Evidence class: source-verified**
+- **Location:** `labor.ts#flowerCutPostingKey` lines 210-218 (optional `scope`); `crop-completion.ts:1517-1523` omits `scope`; `flowerCutLabourPosting` returns the existing posting before any worker check (257-258); `crop-completion.ts:1524-1526` reuses its hours for the value factor.
+- **Why it matters:** `cutsThisYear` is per stand, so two fields of the same flower crop both reach cut 1 in the same year and collide. The second field books no hours and no pay, and its bunch value is computed from the first field's hours. The zoned path appends a scope, so the defect is specific to whole-field cuts.
+- **Exact fix:** pass the field (or order) as `scope` in `applyFlowerHarvestCompletion` (`scope: field.id`), add `fieldId` to `FlowerCutLabourPosting`, and tolerate legacy postings without it.
+- **Positive regression:** two `cut_flowers` fields at cut 1 each post their own hours/pay and each lot uses its own hours factor.
+- **Negative regression:** replaying the same field/cut returns the same posting and never double-pays.
 
-## New findings (enhancement pass)
+## FCC-07
 
-## NEW-01 (Medium) Flower-cut posting key is not field-scoped, so a second field reuses the first posting
+- **Severity: Medium**
+- **Title: one flower cut is charged twice - custom-crew booking plus per-cut worker wage**
+- **Evidence class: source-verified**
+- **Location:** `src/farmbench/engine/harvest-logistics.ts#bookCustomCrew` lines 117-190 (posts `contractor_expense`/`cash` at `max(45,000 × days, 48,000 × acres)` for cut flowers) required by `registry-work-order-harvest.ts#handHarvestCrewCovers` (160-180); `labor.ts#postFlowerCutLabour` (wages for the same 12 h/ac).
+- **Why it matters:** the crew booking and the per-cut posting both price the same hand-cut labour at the same published 12 h/ac. A season that follows the required path pays the contractor and the worker for one cut, distorting net margin and the crew's apparent cost.
+- **Exact fix:** keep one settlement authority. Either the crew booking is the labour (then the per-cut posting should not accrue wage hours for a crew-covered cut), or the wage posting is the labour (then the crew booking should bind capacity without charging a second full labour price). Record the chosen split explicitly in `HAND_HARVEST_LABOUR`.
+- **Positive regression:** a crew-covered cut posts exactly one labour cost (whichever authority is chosen) and the other leg is zero or capacity-only.
+- **Negative regression:** a pumpkin hand harvest (no flower posting) keeps its crew charge unchanged.
 
-- **Evidence class:** source-verified.
-- **Exact source:** `flowerCutPostingKey` = `` `${cropId}:${yearIndex}:${cut}` `` (`src/farmbench/engine/labor.ts:210-216`); `postFlowerCutLabour` returns the existing posting before any worker/acreage check (`:243-245`); the completion passes the per-field `cutsThisYear` (`src/farmbench/engine/crop-completion.ts:1518-1526`) and reuses `cutLabour.posting.hours` for the value factor (`:1527-1529`).
-- **Why it matters:** `cutsThisYear` is tracked per field stand, so two fields of the same flower crop both reach cut 1 in the same year and collide on the same key. The second field then books no hours and no pay, and its bunch value is computed from the first field's booked hours. It silently under-pays labour and mis-values quality on every additional flower field.
-- **Exact fix:** include the field (or order) in the key, e.g. `${cropId}:${fieldId}:${yearIndex}:${cut}`, add the field id to `FlowerCutLabourPosting`, and tolerate legacy postings without it when reading. Keep idempotency per field/cut.
-- **Positive regression:** two `cut_flowers` fields each at cut 1 post their own hours and pay, and each lot uses its own hours factor.
-- **Negative regression:** replaying the same field/cut returns the same posting and never double-pays or double-books hours.
+## FCC-08
 
-## Enhancement pass summary
+- **Severity: Medium**
+- **Title: per-cut hours saturate at 24 h on one worker and ignore crew size**
+- **Evidence class: source-verified**
+- **Location:** `labor.ts#flowerCutHoursForAcres` lines 193-197 and `#flowerCutBookedHours` lines 26-39 (both `Math.min(24, ...)`); applied to a single `workerId` in `postFlowerCutLabour`.
+- **Why it matters:** a 40-acre cut books the same 24 h as a 2-acre cut, so wage cost does not scale with acreage while the contractor charge does. It also guarantees the shift-cap refusal (cap 12 h at the default 8 h shift) for any cut above 1 acre, pushing every real cut into the FCC-03 fallback. Crew size from `HAND_HARVEST_LABOUR` is never used to share hours.
+- **Exact fix:** derive total cut hours from acreage without the 24 h cap, allocate them across the published crew (`HAND_HARVEST_LABOUR[cropId].crewSize`) or the available hands, and let the per-hand daily shift cap reject only when no allocation fits. Record owner hours when the owner cuts.
+- **Positive regression:** a 10-acre `cut_flowers` harvest books ~120 h across the crew (or the bounded maximum that fits) instead of 24 h, and the value factor reflects it.
+- **Negative regression:** a 1-acre cut is unchanged at 12 h.
 
-| Finding | Disposition |
-|---|---|
-| FCC-01 | Confirmed (source-verified) |
-| FCC-02 | Confirmed (source-verified); fix improved to add `workerAvailable` |
-| FCC-03 | Confirmed (source-verified) |
-| FCC-04 | Confirmed (source-verified) |
-| FCC-05 | Confirmed (source-verified) |
-| FCC-06 | Confirmed (source-verified) |
-| NEW-01 | New (Medium, source-verified) |
+## FCC-05
 
-Counts: confirmed 6 · corrected 0 · invalidated 0 · new 1. No original severity changed. Runtime
-not re-probed.
+- **Severity: Low**
+- **Title: `flower_cut` keys are unreachable in the care-task and task-kind maps**
+- **Evidence class: source-verified**
+- **Location:** `src/farmbench/engine/workforce.ts:103-133` (`SKILL_REQUIRED_FOR_CARE_TASK`/`SPECIALTY_FOR_CARE_TASK` keyed `CareTask | 'flower_cut'`) while `src/farmbench/engine/care.ts#CARE_TASKS` (22-39) has no `flower_cut`; `src/farmbench/engine/task-assignments.ts:164-169,455-457` while `src/farmbench/engine/state/foundation-seams.ts#TASK_KINDS` (79-97) has no `flower_cut` and `#isTaskKind` (352-354) rejects it; `src/farmbench/tools/registry/animal-care.ts` care dispatch rejects unknown tasks.
+- **Why it matters:** these entries can never fire, so `assign_task kind=flower_cut` and a flower-cut care duty are impossible; the maps look implemented but are dead.
+- **Exact fix:** add `flower_cut` to `TASK_KINDS` and `CARE_TASKS` (with a `CARE_TASK_SPECS` row and dispatch), or remove the `flower_cut` keys and rely on the work-order path.
+- **Positive regression:** `assign_task kind=flower_cut` binds a `flower_cutter` and books the 4-hour chore.
+- **Negative regression:** an unknown task kind still returns `VALIDATION_ERROR`.
+
+## FCC-06
+
+- **Severity: Low**
+- **Title: two per-acre cut-rate authorities**
+- **Evidence class: source-verified**
+- **Location:** `src/farmbench/engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR` lines 186-199 (cut_flowers 12 h / crew 4; sunflower 8 / 3) versus `labor.ts#FLOWER_CUT_HOURS_PER_ACRE` lines 19-22 (12 and 8).
+- **Why it matters:** the same rates are declared twice; recalibrating one silently disagrees with the other (booked hours versus crew/cash requirement), and it enabled the FCC-07 double charge.
+- **Exact fix:** have `capacity.ts` import `FLOWER_CUT_HOURS_PER_ACRE` (or the reverse) so one table is authoritative.
+- **Positive regression:** changing the published rate changes both the booked hours and the crew requirement.
+- **Negative regression:** a non-flower crop's hand-harvest requirement is unchanged.
+
+## FCC-09
+
+- **Severity: Low**
+- **Title: the persisted `flowerCutLabour` seam has no invariant and is unbounded**
+- **Evidence class: source-verified**
+- **Location:** `labor.ts#FlowerCutLabourState` lines 51-59 (module-augmented optional seam); no check in `src/farmbench/engine/state/**`.
+- **Why it matters:** postings accumulate one per field/cut/year with no cap, uniqueness check or shape validation, so a corrupt or duplicated posting can silently change the value factor (`flowerCutLabourPosting` returns the first match) and the state can grow without bound across years.
+- **Exact fix:** add `assertFlowerCutLabourState` to the invariant hub: unique keys, positive hours/pay, valid year/cut, posting cap (e.g. four cuts × fields × retained years).
+- **Positive regression:** a duplicate posting key fails the tick with a flower-labour `TypeError`.
+- **Negative regression:** a normal single posting passes and replay returns the same record.

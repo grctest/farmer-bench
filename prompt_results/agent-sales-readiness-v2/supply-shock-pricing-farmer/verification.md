@@ -2,72 +2,45 @@
 
 ## Fixed evidence setup
 
-- Seed: 42 (prompt suggests `--seed 1`; the brief fixes seed 42 for stated
-  evidence). Ruleset: current single ruleset. Opening scenario: standard
-  diversified farm. Horizon: 365 days.
-- Runtime behaviour: **not re-probed**. No dispatcher probe or harness run was
-  authorized, and the lat CLI is not installed.
+- Seed: `42` (the prompt suggests `--seed 1`; `42` is used for batch consistency)
+- Ruleset: `realism_v1`
+- Opening scenario: canonical standard opening
+- Horizon: 365 days / 1,460 ticks
+- Runtime: **not re-probed** - no dispatcher probe, model provider or test suite was run.
 
-## Verified in source
+## Verified (source-verified)
 
-- `createSupplyShockSystem` is built and wired in the standard system set
-  (`src/farmbench/engine/systems.ts:95-112`).
-- `rollSupplyShocks` has a live caller in `advanceSupplyShocks`
-  (`src/farmbench/engine/supply-shocks.ts:289-300`).
-- `createSupplyShockRecord` is called for each rolled definition
-  (`supply-shocks.ts:310-326`) and persists to `FarmState.supplyShocks`.
-- `supplyShockPriceMultiplier` and `rationedSupplyQuantity` are applied on the
-  input purchase path (`src/farmbench/engine/input-market.ts:731-758`), the quote
-  tool (`src/farmbench/tools/registry/market-input-quote.ts:85-159`) and fuel
-  pricing (`src/farmbench/engine/machinery.ts:1341-1346`).
-- Supplier price shock constants fire on the fuel supplier policy
-  (`input-market.ts:779-796`; `catalog/data/products/manifest.json:100-108`).
-- `order_input` has no caller-price parameter; the quote is engine-derived
-  (`src/farmbench/tools/registry/inputs.ts:395-418`).
-- No output-commodity shock exists: the category union and catalog are
-  input/infrastructure only, and `supplyShockReadContext` reports
-  `salePriceEffect: 'none'`.
+- The shock catalog is loaded and consumed: six input/infrastructure definitions in `catalog/data/supply-shocks/shocks.json` (fuel, fertilizer, parts, grid, bridge, broadband).
+- `rollSupplyShocks` draws per definition on the `supply.shocks` stream from a live tick system (`supply-shocks.ts:240-260,273-380`), once per year, keyed to day 1 (SS-4).
+- `createSupplyShockRecord` persists category, dates, severity, multiplier, rationing, substitutes and resolved product ids (`:20-71`); the duration draw omits the shock id (NEW-01).
+- `supplyShockPriceMultiplier` and `supplyShockRationingPct` feed the input order, input quote and diesel paths (`input-market.ts:734,751`; `market-input-quote.ts:83,150`; `machinery.ts:1504`); severity is ignored (SS-2).
+- Rationing revalidates pending deliveries with real cash refunds (`supply-shocks.ts:435-530`).
+- No output-commodity category exists and no sale quote reads shock records; the read context reports `salePriceEffect: 'none'` (SS-1).
+- Supplier price shocks fire at 0.2 probability / +25% on the seeded quote path, but only the fuel terminal enables the policy (SS-5).
+- Persisted `inputMarket.stock` is read and never written (SS-3); `inputMarket.reputation` is never read (SS-6).
+- Caller price inputs are rejected on sale and echoed as ignored on input orders.
 
-## Could not verify
+## Not verified
 
-- Whether a specific seed rolls a shock in a 365-day run (probabilistic; needs the
-  harness).
-- Actual cash/NAV deltas at seed 42 over 365 days.
+- Realized seed-42 shock costs over 365 days, and which shocks the seed actually rolls.
+- Live dispatcher behaviour of the revalidation refund path.
 
-## Commands / queries used
+## Queries used
 
-- `rg "createSupplyShockSystem|rollSupplyShocks|createSupplyShockRecord|supplyShockPriceMultiplier|rationedSupplyQuantity" src`
-- `rg "supplier_strike|price_shock_events" src/farmbench/catalog/data`
-- Direct reads of `supply-shocks.ts`, `input-market.ts`, `market-input-quote.ts`,
-  `market-rhythm.ts`, `systems.ts`, `advanced-systems-state.ts`, `shocks.json`,
-  `manifest.json`.
+- grep: `supplyShockPriceMultiplier|rationedSupplyQuantity|rollSupplyShocks|createSupplyShockRecord` across `src/farmbench`; `inputMarket` in `engine/`; `'id'|'category'|affected_product_categories` in `shocks.json`.
+- Direct reads: `supply-shocks.ts` (1-180, 230-530), `shocks.json`, `advanced-systems-state.ts` (329-345), `input-market.ts` (80-95, 660-800), `market-input-quote.ts` (75-160), `market-rhythm.ts` (337-372), `marketing-plan.ts` (120-155).
 
 ## Evidence-class summary
 
-- source-verified: all mechanics above.
-- committed-artifact: none relied on.
+- source-verified: all material claims.
+- committed-artifact: none relied upon.
 - runtime-probed: none.
-- historical: none.
+- historical: the prior run's finding ids were read and every disposition re-derived from current source (SS-1..SS-5 and NEW-01 confirmed; SS-6 new).
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified against current source (no runtime probe):
+None encountered: the workspace mount was readable throughout (no EIO).
 
-- `supply-shocks.ts:21-73` (record + duration draw), `:112-123` (price multiplier),
-  `:142-154` (rationing), `:237-255` (annual roll), `:278-348` (`advanceSupplyShocks`),
-  `:391-525` (revalidation and refunds).
-- `advanced-systems-state.ts:326-353` (category union, severity); `market-rhythm.ts:210-246`
-  (`salePriceEffect: 'none'`); `shocks.json:3-106`; `manifest.json:107` (only fuel shocks).
-- `input-market.ts:660-758`, `:906-1022`; `market-input-quote.ts:60-159`; `machinery.ts:1337-1346`;
-  `systems.ts:95-112`, `:207-211`; `state/types.ts:324-327`.
-- All five original findings reproduced. One new finding: the duration draw is keyed without the
-  shock id, correlating same-day durations.
-- Could not verify: which shocks a seed-42 run actually rolls and the resulting cash/NAV deltas.
-  Runtime not re-probed.
+## Verdict
 
-Queries used: `grep` for `supplyShockPriceMultiplier`, `rationedSupplyQuantity`,
-`rollSupplyShocks`, `createSupplyShockRecord`, `advanceSupplyShocks`, `severityOverride`,
-`price_shock_events`, `INPUT_STOCK_CAPS`, `inputMarket`; direct reads of the files above.
-
-Evidence-class summary: source-verified 6 findings (5 confirmed, 1 new); runtime-probed 0;
-committed-artifact 0; historical 0.
+Technical support: **Partially functional**. Economic result: **Not verifiable** from source alone.

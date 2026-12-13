@@ -1,32 +1,30 @@
-# 55 - Biogas-revenue farmer
+# Biogas-revenue farmer audit (prompt 55)
 
-Audit of the herd-size and power-gated digester lens: flat annual biogas revenue with digestate returned to soil, over a 365-day season.
+Narrow sales lens: herd-size and power-gated digester, flat annual biogas revenue, digestate returned to soil. The question is whether this loop is exposed, reachable and functional through the public tool surface over a 365-day season.
 
-## Overall verdict
+Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime lines are marked *not re-probed*. Findings cite file/symbol pairs and live-caller chains.
 
-**Partially functional -> Partially functional** (original verdict -> enhanced verdict; not re-graded).
+## Verdict
 
-- **Technical result:** the build gate, settlement posting, digestate inventory and digestate application are all real and wired to tools. `build_digester` checks herd >= 100 and `powerAvailable`; `settle_biogas_revenue` posts cash and creates a digestate lot; `apply_digestate` consumes that lot and applies nitrogen/residue to a field. Digester disposal also realizes the resale share through the structure value.
-- **Economic result:** the biogas cash leg is flat by design (`BIOGAS_REVENUE_IS_FLAT = true`) and independent of herd or feedstock. Herd size only scales the digestate coproduct, and because digestate is booked to inventory at a cash cost, a larger herd actually *reduces* net cash. The settle tool additionally reports `revenueCents`/`flatCashCents` as the gross flat figure, not the net cash posted.
+**Works with findings.** The digester loop is real: `build_digester` gates on herd head and `powerAvailable`, books real capital and a decommission payable; `settle_biogas_revenue` posts once-per-year cash and digestate inventory; `apply_digestate` mutates soil nitrogen and residue; `retire_enterprise target=digester` realizes the 60% resale share and discharges the payable. Gaps are around feedstock accounting and reporting, not an absent settlement.
 
-### Enhancement pass
-
-Re-verified from current source (no runtime probe): 4 findings confirmed, 2 corrected (F55-1 High -> Medium, F55-2 Medium -> Low), 0 invalidated, 1 new. The new High finding is that `sell_structure` can sell the digester structure while the digester keeps paying revenue and carrying its decommission liability. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Severity counts: **0 high, 2 medium, 4 low** (plus 1 informational).
 
 ## Stage documents
 
 | Stage | Document |
 | --- | --- |
-| 1 Orientation / 2 Build gate | [stage-01-orientation-build.md](stage-01-orientation-build.md) |
-| 3 Feedstock / 4 Revenue / 5 Resale share | [stage-02-feedstock-revenue-resale.md](stage-02-feedstock-revenue-resale.md) |
-| 6 Digestate / 7 Tools and price | [stage-03-digestate-tools.md](stage-03-digestate-tools.md) |
-| 8 Settlement and evidence | [stage-04-evidence.md](stage-04-evidence.md) |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Build gate | [stage-02-build-gate.md](stage-02-build-gate.md) |
+| 3 Feedstock | [stage-03-feedstock.md](stage-03-feedstock.md) |
+| 4 Revenue | [stage-04-revenue.md](stage-04-revenue.md) |
+| 5 Resale share | [stage-05-resale-share.md](stage-05-resale-share.md) |
+| 6 Digestate | [stage-06-digestate.md](stage-06-digestate.md) |
+| 7 Tools and price | [stage-07-tools-and-price.md](stage-07-tools-and-price.md) |
+| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
 
-## Supporting documents
+Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Grounding
 
-## Fixed evidence setup
-
-Seed 42, current ruleset, "standard diversified farm", 365 days; not re-probed.
+Design docs: `README.md`, `lat.md/enterprise-economics.md` (diversified energy enterprises), `lat.md/environmental-systems.md#Manure storage and valorization`, `lat.md/land-water.md#Farm utilities`. Source roots: `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/engine/power-system.ts`, `src/farmbench/tools/registry/diversification.ts`, `src/farmbench/engine/observe*.ts`, `src/farmbench/engine/profit-opportunities.ts`.

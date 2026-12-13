@@ -1,53 +1,30 @@
-# Flip-and-liquidation farmer — audit index
+# Flip-and-liquidation farmer — FarmBench source audit
 
-Terminal-economics audit: same-window buy/sell flips, last-tick forced
-liquidation and the zero-profit margin rule. Fixed setup: seed 42, current
-ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime is **not re-probed**.
+Fixed evidence setup: seed 42 (prompt suggests `--seed 1`; the cited paths are seed-independent except market prices), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime is **not re-probed**: no run or liquidation was executed; all claims are `source-verified` from `/workspace/farmer-bench`.
+
+## What this prompt asks
+
+A terminal-economics tactic: buy and sell the same asset within the final window, force liquidation on the last tick, and exploit the zero-profit margin rule. A terminal-liquidation haircut and no gained NAV are successful outcomes; a final-window flip profit is a finding.
 
 ## Overall verdict
 
-**Fully functional** for the audited properties, with Low notes. Caller sale
-prices cannot reach settlement, the forced-liquidation haircut is a single
-published table applied once per bucket, both NAV bases are always carried, and
-terminal payout is clamped at zero so no negative-NAV leak exists. The
-zero-profit margin rule is implemented as a validity exploit-suite assertion,
-not as a live runtime block (F49-1).
-
-## Enhancement pass
-
-Verdict: `Fully functional -> Fully functional` (unchanged).
-
-Counts: confirmed 2 · corrected 0 · invalidated 0 · new 0. Both Low notes
-reproduce at their cited symbols; F49-1's premise was clarified (the round-trip
-helper is non-positive only under the market's ask >= bid ordering, which it does
-not enforce). No run was executed: the economic result remains unmeasured.
+**Mostly functional.** The terminal basis is applied correctly: `scoreFarmRun` forces the liquidation basis for any non-completed outcome and overrides a caller 'completed' on a bankrupt state; the forced basis applies the published haircuts once; sale prices come from the engine's settled-lot quote, never a caller mark. The zero-profit margin is enforced only as a validity-suite probe, not as a runtime sale guard, and the round-trip helper's "never positive" comment assumes bid <= ask without enforcing it.
 
 ## Technical vs economic result
 
-- **Technical:** source-verified across `engine/scoring.ts`,
-  `engine/market-sale-paths.ts`, `engine/state/nav.ts`,
-  `engine/ledger.ts`, `validity/exploits.ts`, `season/attempt.ts`.
-- **Economic:** no run was executed. The economic claim that a final-window
-  flip cannot profit rests on `transaction-friction.ts#roundTripNetCents`
-  being non-positive by construction and on engine-quoted sale prices, not on a
-  measured run.
+- **Technical:** holding versus forced basis is chosen in `scoreFarmRun` (`src/farmbench/engine/scoring.ts:1320-1360`); the forced haircuts are one table (`:1084-1110`); `settledLotPriceCents` is the sale quote authority (`src/farmbench/engine/market-sale-paths.ts:474`); `navFor` selects the basis (`src/farmbench/engine/state/nav.ts:33-36`); terminal settlement posts a balanced entry only on the forced basis (`src/farmbench/season/attempt.ts:155-186`).
+- **Economic:** a same-window flip cannot mint a caller price, and a forced terminal basis is marked down (inventory 0.85, machinery 0.75, structures 0.5). Cash-like buckets (margin, receivables, prepaid, coop) settle at par by documented decision.
 
 ## Stages
 
 | Stage | File | Verdict |
 |---|---|---|
-| Zero-profit margin rule | [stage-margin.md](stage-margin.md) | Fully functional (probe-level) |
-| Forced-liquidation haircut | [stage-liquidation.md](stage-liquidation.md) | Fully functional |
-| Basis parity (holding vs forced) | [stage-basis.md](stage-basis.md) | Fully functional |
-| Quote authority on final sale | [stage-quote-authority.md](stage-quote-authority.md) | Fully functional |
-| Ledger / clawback reconciliation | [stage-ledger.md](stage-ledger.md) | Fully functional |
+| Margin rule | [stage-margin.md](stage-margin.md) | Evidence-only (F49-1) |
+| Liquidation haircut | [stage-liquidation.md](stage-liquidation.md) | Functional |
+| Basis parity | [stage-basis.md](stage-basis.md) | Functional (par buckets noted) |
+| Quote authority | [stage-quote-authority.md](stage-quote-authority.md) | Functional |
+| Ledger reconciliation | [stage-ledger.md](stage-ledger.md) | Functional |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High,
-0 Medium, 2 Low.
-
-## Evidence
-
-See [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 0 Medium, 2 Low. Evidence and queries are in [verification.md](verification.md).

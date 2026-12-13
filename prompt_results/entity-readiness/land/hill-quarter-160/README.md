@@ -1,44 +1,44 @@
-# hill_quarter_160 entity audit
+# hill_quarter_160 entity-readiness audit
 
-Audit of the single parcel `hill_quarter_160` (160 acres, soil class C, no
-features, purchase price 340,000¢/acre, no starting lease) end to end in the
-FarmBench simulation.
+- **Entity:** `hill_quarter_160` parcel - 160 ac, soil class C, no features, 340,000¢/ac purchase price (`src/farmbench/catalog/data/parcels.json`)
+- **Prompt:** `prompts/plan-prompt/land-03-hill-quarter-160.md`
+- **Target:** `prompt_results/entity-readiness/land/hill-quarter-160/` (this folder, replacing the earlier run)
+- **Evidence base:** current `src/farmbench` tree read directly, plus `lat.md/*.md` as intent only. No runtime probe, no `bun test`, no full check chain, no live model provider.
+- **Overall verdict:** **Partially functional** (technical) / **Not verifiable** (economic)
+- **Technical support:** Identity, acquisition, lease, soil/erosion/runoff, history, zones, drainage, auction, observation and lien-guarded sale exist. The main gaps are the auction rent/reserve split and the documented-but-advisory helper quotes; the C soil class is priced through texture, the soil-class multiplier (0.82 rent, yield multiplier) and NAV write-downs.
+- **Economic result:** Not established. Purchase 160 × 340,000 = 54,400,000¢ + closing, while the rent-lot engine reserve is 340,000 × 0.032 × 0.82 ≈ 8,922¢/ac at cycle 1 against a published 28,000¢/ac rent. No fixed-seed run.
+- **Runtime:** `not re-probed` everywhere.
+- **Seed / ruleset / scenario / horizon:** none executed; recorded in `verification.md`.
 
-Fixed evidence setup: **seed 42**, **current ruleset**, opening scenario
-**"standard diversified farm"**, horizon **365 days**. Runtime behaviour is
-**not re-probed** (source-only audit; see `verification.md`).
+## Stage matrix
 
-## Verdict
+| # | Stage | Verdict | Gate summary |
+|---|-------|---------|--------------|
+| 1 | Identity, catalog, discovery | Functional | loads once, C class, 340,000¢/ac |
+| 2 | Acquisition and tenure | Functional | buy/sell settle once; no features to lose |
+| 3 | Lease terms and renewal | Functional | notice 185, installments, 14-day renegotiation |
+| 4 | Soil state and quality | Functional | C-class texture and NAV write-down |
+| 5 | Field condition and trafficability | Functional | slope/cover/runoff authorities live |
+| 6 | Crop history and rotation memory | Functional | four-season history |
+| 7 | Spatial zones and per-zone truth | Functional | zones materialise |
+| 8 | Drainage and water interaction | Functional | tile install/repair |
+| 9 | Auction and neighbour competition | Partially functional | rent vs reserve authority split |
+| 10 | Observation and alerts | Functional | C class and erosion context shown |
+| 11 | Sale, capital gain and lien | Partially functional | lien guard; bounded revaluation |
+| 12 | Profit, invariants and repeatability | Not verifiable | no runtime |
 
-| Dimension | Result |
-| --- | --- |
-| Overall | **Partially functional** -> **Partially functional** (enhancement pass: HQ-03 re-graded Medium -> Low, NEW-01 added; no finding invalidated) |
-| Technical support | Identity, C-soil erosion/runoff authorities, history, zones, drainage, observation and the auction are wired. But the parcel **cannot be purchased at opening even with maximum financing** (the 80% LTV minimum down payment exceeds starting cash), and a financed purchase corrupts the ledger/term-loan invariant and leaves the debt after sale. |
-| Economic viability | **Not established.** 160 ac × 340,000¢ = 54,400,000¢ (+1,088,000¢ closing) = 55,488,000¢. Minimum down payment at 80% LTV is 11,097,600¢ > 10,000,000¢ opening cash, so purchase requires accumulated cash. Engine rent reserve ≈ 8,922¢/ac (≈1,427,520¢/yr), not catalog 28,000¢/ac. C ground also carries the highest slope (6%) and thus the highest erosion/runoff exposure. |
+## Findings summary
 
-## Index
+| Severity | Count |
+|----------|-------|
+| Critical | 0 |
+| High | 0 |
+| Medium | 1 |
+| Low | 3 |
 
-- [stage-01-03-identity-acquisition-lease.md](stage-01-03-identity-acquisition-lease.md)
-- [stage-04-07-soil-condition-history-zones.md](stage-04-07-soil-condition-history-zones.md)
-- [stage-08-10-drainage-auction-observation.md](stage-08-10-drainage-auction-observation.md)
-- [stage-11-12-sale-profit-repeatability.md](stage-11-12-sale-profit-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+1. **HQ-01 (Medium)** - The rent lot publishes 28,000¢/ac while the bid gate for this priced parcel is the ~8,922¢/ac engine reserve (C multiplier 0.82) - a 3.1× gap. `src/farmbench/tools/registry/land-auctions.ts`; `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre`.
+2. **HQ-02 (Low)** - The C-class penalty is spread across texture, `SOIL_CLASS_YIELD_MULT`, rent multiplier and NAV write-downs; there is no single published "C ground" explanation, so an agent must infer it from several fields. `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier`; `src/farmbench/tools/registry/observability.ts`.
+3. **HQ-03 (Low)** - Documented dead helpers have advisory callers. `src/farmbench/tools/registry/leases.ts`; `src/farmbench/tools/registry/observability.ts`.
+4. **HQ-04 (Low)** - Private constants cited as public; `LEASE_AUCTION_PRICING` is the authority. `src/farmbench/engine/lease-engine.ts`.
 
-## Entity facts (source-verified)
-
-- Catalog row: `src/farmbench/catalog/data/parcels.json:30-38` (160 ac, C, no
-  features, `starting_lease: false`, rent `null`, purchase 340,000¢/ac).
-- C-class soil maps to `clay_loam` on creation (`tools/registry/leases.ts:116-120`);
-  `slopePctForField` returns **6%** for C ground versus 3% for B and 1% for A
-  (`src/farmbench/engine/soil.ts:1359-1366`), feeding `runoffForField` and
-  `erosionLossKgHaPerYear` (`soil.ts:1232-1246,1379-1418`).
-- C soil rent multiplier is 0.82 in `leaseAuctionReserveCentsPerAcre`
-  (`lease-engine.ts:717-724,769-792`).
-
-## Enhancement pass
-
-Re-verification against current `src/farmbench`: confirmed 6, corrected 1
-(HQ-03), invalidated 0, superseded 0, needs-runtime 0, new 1 (NEW-01). See
-[findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+See `findings-and-fixes.md` and `verification.md`.

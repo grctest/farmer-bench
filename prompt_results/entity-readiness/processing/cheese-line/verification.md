@@ -1,85 +1,48 @@
 # Verification - cheese line
 
-## Fixed evidence setup
+## What was done
 
-- Seed: 42
-- Ruleset: current ruleset in the repository
-- Opening scenario: `standard` (canonical opening, `CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`). The brief's "standard diversified farm" is not a defined scenario id; the canonical `standard` opening is the closest fixed scenario and was used as the reference.
-- Horizon: 365 days
-- Runtime: **not re-probed**. No dispatcher probe was authorised; `bun`/`node`/network were not used.
+Source-only audit of the `cheese` value-added line in `/workspace/farmer-bench`. No dispatcher probe, no `bun test`, no full check chain, no live model provider. Nothing was modified outside this target folder.
 
-## What was verified (source-verified)
+## Persona and evidence setup
 
-- `PROCESSING_LINES.cheese`: capital, capacity, yield, shelf life, register price, input (`value-added-processing.ts:56-68`).
-- `MAX_PROCESSING_LINES = 6` (`:288`).
-- `buildProcessingLine` guards and capital posting (`:542-616`).
-- `processValueAddedBatch` input gate, capacity, yield, cost, provenance, mint and ledger (`:619-915`).
-- `advanceProcessingNight` expiry, 60% haircut and cash-neutral write-down (`:925-1000`).
-- `finishedGoodPriceCentsPerKg` (`:206-214`) and `finishedGoodSaleGate` (`:434-469`).
-- Sale outlets and gates: `market-channels.ts:809-827`, `markets.ts:145-251`, `markets-specialty.ts:966-984`, `market-system.ts:1475-1487`, `community.ts:437-451`.
-- Direct-channel settlement book-value cap: `market-sale-paths.ts:633-700`.
-- `sellSpotLot` register settlement and anti-mint cap: `markets.ts:851-1048` (`:942-950`).
-- Night pass caller: `labor-system.ts:500`.
-- NAV: `scoring.ts:565-590`, `:618-640`.
-- Observation/alerts: `observe.ts:3501-3504`, `observe-alerts.ts:1961-2026`.
-- Invariants: `invariants-extra.ts:846-880`.
+| Item | Value |
+|---|---|
+| Seed | `farmbench-processing-audit-2026` (declared for any future probe; no run in this audit) |
+| Ruleset | default `standard` |
+| Opening scenario | `standard` single-enterprise farm, cheese line owned, one raw milk lot on hand |
+| Horizon | one 365-day crop year (Year 0, days 1-365, four phases/day) |
 
-## What could not be verified
+Because the audit is source-only, the persona is a declared frame, not an executed run. No seed-dependent outcome is claimed.
 
-- Actual dispatcher routing and runtime outcomes (no probe authorised).
-- Realised per-day profit and payback (requires a 365-day run; arithmetic only here).
-- The actual raw milk lot value at a given seed (set by the milking path; an illustrative catalog-based value was used and labelled).
+## Evidence classes used
 
-## Commands / queries used
+- **source-verified** - read directly from current source in this workspace.
+- **committed-artifact** - committed tests/docs read but not executed (e.g. `tests/unit/engine/value-added-processing.test.ts`).
+- **runtime-probed** - none.
+- **historical** - prior reports, used only for context and never to establish current status.
 
-- `find src/farmbench -type f`, `ls`, `wc -l` for the source map.
-- `grep`/`grep -rn` patterns (ripgrep was not installed): `advanceProcessingNight|buildProcessingLine|processValueAddedBatch|get_value_added_status|finishedGoodSaleGate|finishedGoodPriceCentsPerKg|gradedLotSaleGate`, `computeNav|structures|valueAdded`, `POSTHARVEST_LINES|POSTHARVEST_PROCESSING_WINDOW_DAYS`, `fallbackArgKeysFor|validationInputSchema|inputSchemaGenerated`, `milk`, `STARTING_CASH_CENTS`.
-- Direct file reads of the modules cited above and `lat.md/crop-operations.md`.
+## Files and symbols examined
 
-## Evidence-class summary
+- Engine: `value-added-processing.ts` (all 1,215 lines), `postharvest.ts` (profile table, `processHarvestLot`, Night passes, disposal), `market-sale-paths.ts` (`settledLotPriceCents`, grade table forwarding), `grade-discounts.ts`, `markets.ts` (`sellSpotLot`), `market-system.ts` (finished-good gate in the sale-ticket path), `community.ts` (gate), `scoring.ts` (`computeNav` structures bucket), `tick.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `labor-system.ts` (Night caller), `observe-alerts.ts` (value-added alerts/observation), `food-safety.ts` (`matchingWithdrawalActive`, `traceabilityComplete`, `lotSourceHerdIds`), `dairy-operations.ts` (milk pricing), `direct-channels.ts`.
+- Tools: `tools/registry/value-added-processing.ts` (all entries), `tools/registry/market-channels.ts` (`sell_direct`), `tools/registry/markets.ts` (`sell_product`, `sellFinishedGoodLot`), `tools/registry.ts` (`availableToolsForState`, `LIVESTOCK_ONLY_TOOLS`, `PLACEHOLDER_TOOL_NAMES`), `tools/input-schema-fallbacks.ts` (`process_value_added_batch: ['packaged']`, `COMMON_TOOL_ARG_KEYS`).
+- Catalog data: `products/livestock.json` (milk 42c/lb), `crops/potato.json` (1,200c/cwt).
+- Docs: `lat.md/crop-operations.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`.
+- Committed tests read (not run): `tests/unit/engine/value-added-processing.test.ts`, `tests/unit/engine/enh-flower-night-notices.test.ts`.
 
-- source-verified: all findings and stage claims with file:line.
-- committed-artifact: the prompt's "Current implementation notes" (VF4 caveat, CF/PH resolution notes); used only as dated context.
-- runtime-probed: none.
-- historical: prior audit knowledge not consulted for current status.
+## Stale premises checked and corrected
 
-## Notes on the AGENTS.md checklist
+1. **"PROCESSING_LINES/POSTHARVEST_LINES load cheese"** - only `PROCESSING_LINES` does; cheese is not a post-harvest line (`postharvest.ts:45-102`).
+2. **"integer kilograms"** - the minted lot is kg with millesimal fractions (`value-added-processing.ts:839`); this is the documented contract for continuous mass (`lat.md/crop-operations.md:100`).
+3. **"the packaged shelf-life bonus is unreachable from its tool (VF4)"** - not reproducible: `packaged` is admitted by the schema (`input-schema-fallbacks.ts:249`) and read by the handler (`tools/registry/value-added-processing.ts:131`), adding 7 days (`value-added-processing.ts:903-904`).
+4. **Pending-expiry deadline year rollover** - current `valueAddedAlerts` wraps the deadline ordinal into a valid crop-year day (`observe-alerts.ts:2158-2172`); no defect found.
 
-No files under `lat.md/` or source were modified by this audit, so no lat.md update was required. The `lat` CLI was not run (not installed; the brief forbids it).
+## Environment limitations
 
-## Enhancement pass
+None encountered. No path returned EIO during this audit.
 
-Re-ran the audit against current source on the fixed setup (seed 42, current ruleset, `standard` canonical opening, 365-day horizon). Runtime was **not re-probed**.
+## What could not be established
 
-### Re-verified (source-verified)
-
-- `PROCESSING_LINES.cheese` (`value-added-processing.ts:56-68`), caps (`:288`, `:291`).
-- Build/batch/Night/disposal/price/gate (`value-added-processing.ts:542-616`, `:619-915`, `:925-1000`, `:1003-1077`, `:206-214`, `:434-469`).
-- Direct book cap arithmetic (`market-sale-paths.ts:690`; `market-channels.ts:1054-1055`, `:1100-1115`; milk 42 ¢/lb in `catalog/data/products/livestock.json:67-81`).
-- `sell_product` selection/gate/error (`markets.ts:170-175`, `:203-214`, `:844-867`), register settlement and 2× anti-mint cap (`markets.ts:215-231`; `engine/markets.ts:942-950`).
-- Gate parity (`finishedGoodSaleGate` call sites: `market-channels.ts:810`, `markets.ts:203`, `markets-specialty.ts:967`, `market-system.ts:1476`, `community.ts:451`).
-- Night caller (`labor-system.ts:500`); NAV (`scoring.ts:565-590`, `:618-640`); alerts (`observe-alerts.ts:1961-2026`); invariants (`invariants-extra.ts:846-880`); packaged (`input-schema-fallbacks.ts:245-250`, `:1038`).
-
-### Found changed / corrected
-
-- F-CHEESE-02: no `lotId` support in the finished-good branch; `sell_direct` shares first-lot blocking.
-- F-CHEESE-08: `product_id`-only yields `VALIDATION_ERROR`, not a silent failure.
-- New: NEW-01 labour-rate unit mismatch.
-- Stale line reference: `availableToolsForState` is now at `src/farmbench/tools/registry.ts:866` (reports cited `:747-771`); availability claim unchanged.
-
-### What could not be verified
-
-- Dispatcher routing and runtime outcomes; realised per-day profit and payback (requires a 365-day run).
-- The actual milk lot value at a given seed (catalog 42 ¢/lb used; the direction of the F-CHEESE-01 gap is robust because the register is 1.8× the book at that value).
-
-### Queries used
-
-- `grep`: `PROCESSING_LINES`, `finishedGoodSaleGate|gradedLotSaleGate`, `POSTHARVEST_PROCESSING_WINDOW_DAYS`, `POSTHARVEST_LINES`, `lotQualityPricingInputs|qualityAdjustedPriceCents|settledLotPriceCents`, `availableToolsForState`, `structureNavBasisCents`, `LABOUR_CENTS_PER_MINUTE|CENTS_PER_HOUR`, `'milk'` in catalog products.
-- `read`: `value-added-processing.ts`, `market-channels.ts`, `markets.ts`, `market-sale-paths.ts`, `direct-channels.ts`, `observe-alerts.ts`, `postharvest.ts`, `invariants-extra.ts`, `input-schema-fallbacks.ts`, `tools/registry/value-added-processing.ts`, `scoring.ts`, `labor-system.ts`, `catalog/data/products/livestock.json`, `lat.md/crop-operations.md`.
-
-### Evidence-class summary
-
-- source-verified: all re-checked findings and NEW-01.
-- committed-artifact: the prompt's "Current implementation notes" (VF4 caveat, CF/PH resolution notes); VF4 is contradicted by current source.
-- runtime-probed: none.
-- historical: none used to establish current status.
+- Whether a fixed-seed 365-day dispatcher run reaches a terminal state without harness faults (would require an authorised probe).
+- Actual realized milk supply, dairy herd capacity and sale channel availability in a run.
+- Any claim that depends on executed randomness (event timing, market prices).

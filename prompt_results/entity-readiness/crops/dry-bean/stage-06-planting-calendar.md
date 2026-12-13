@@ -1,42 +1,30 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 06 - Planting calendar: right, too early, too late
 
-**Stage question:** Are the May 15–Jun 20 window, May 25–Jun 5 optimum, 170-day final planting day, early/late slopes, 10 °C soil gate, coverage void factor and replant path all live for dry bean?
+**Verdict: Partially functional.** The May 15 - Jun 20 window, May 25 - Jun 5 optimum, 10 C gate, day-170 void factor and priced slopes are live. One Medium finding: the 0.875 stand fraction is not priced into yield (DRY-05).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `get_crop_guide`, `plant_field`, `get_replant_advice` |
-| Reachable | PASS | source-verified | calendar is catalog state |
-| Executed | PASS (source) | source-verified | planting completion applies timing/coverage |
-| Effective | PASS | source-verified | slopes and void factor change potential/fitness |
-| Observable & recoverable | PARTIAL | source-verified | window/final day published; replant advice has no dry-bean trigger |
-| Settled & durable | PASS | source-verified | planting date/stand persist |
-| Repeatable & economical | PARTIAL | source-verified | no run |
+Window May 15 - Jun 20, optimum May 25 - Jun 5, RMA final day 170. `PLANTING_SLOPES` should give a late-May/early-June optimum with a steeper late slope. `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`, `soilTemperatureGate`/`calibratedPlantingSoilTempGate`, `finalPlantingCoverage` and `FINAL_PLANTING_VOID_FACTOR = 0.7` must be live. Replant must rebind resources; insurance must use the same calendar.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Catalog window/optimum | `catalog/data/crops/dry_bean.json` (`planting`) | source-verified | PASS |
-| Planting slopes (optimum 150, early 0.003, late 0.007) | `engine/timing-curves.ts:118-125` | source-verified | PASS |
-| Soil gate 10 °C consumed | `engine/timing-curves.ts:212-223` | source-verified | PASS |
-| Final planting day 170 | `engine/timing-curves.ts:966`; `finalPlantingDayForCrop` `:985-987` | source-verified | PASS |
-| Void factor 0.7 | `engine/timing-curves.ts:1035` | source-verified | PASS |
-| Coverage decision consumed | `engine/crop-completion.ts:828-838` | source-verified | PASS |
-| Planting-date factor consumed | `engine/crop-completion.ts:831`; `crop-zones.ts:480` | source-verified | PASS |
-| Replant trigger for dry bean | `engine/timing-curves.ts:522-580` | source-verified | **GAP** |
-| Insurance uses the same calendar | `engine/insurance-engine.ts:118`, `:225` (`rmaFinalPlantingDay`) | source-verified | PASS |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Catalog window / optimum | Present | `dry_bean.json` May 15 - Jun 20, optimal May 25 - Jun 5; `cropCalendarWindow`; `get_crop_guide` | source-verified |
+| Planting slope optimum | Live | `PLANTING_SLOPES.dry_bean` optimal day 150 (May 30, inside the optimum), early 0.003, late 0.007, gate 10 C | source-verified |
+| Calibrated curve | N/A by design | `calibratedPlantingCropForCrop('dry_bean')` returns null; slope curve used | source-verified |
+| Soil-temperature gate | Live | `soilTemperatureGate('dry_bean', ...)` at 10 C | source-verified |
+| Final day 170 + void factor | Live | `NON_RMA_FINAL_PLANTING_DAYS.dry_bean = 170`; `finalPlantingCoverage`; `FINAL_PLANTING_VOID_FACTOR = 0.7` | source-verified |
+| Replant work order | Limited | `REPLANT_TRIGGERS` has no dry_bean, so the replant effect (which requires `replantRecommended`) cannot fire; the agent can still plant a fresh order on a failed stand | source-verified |
+| 0.875 stand priced | **No** | `crop-completion.ts:1006` applies the fraction only to canola (DRY-05) | source-verified |
+| Insurance calendar | **Unavailable** | `enroll_insurance` rejects dry_bean (`UNSUPPORTED_CROP`) because `RMA_CROP_PROFILES` has no dry_bean row; the day-170 deadline is not reachable through insurance | source-verified |
+
+## Finding
+
+**DRY-05 (Medium) - 0.875 final-stand fraction not applied.** `dry_bean.json` publishes 0.875; only canola receives it at harvest. Dry-bean yield is priced on 100% of planted seed, ~14% above its own stand assumption.
 
 ## Trace
 
-`plant_field` → `createPlantWorkOrder`/`applyCropWorkOrderCompletion` → `timingCurvesForCrop` → `plantingDateYieldFactor`/`calibratedPlantingYieldFactor` → stand potential → `finalPlantingCoverage` at 0.7 post-deadline → stand persisted → guide/replant observations → seed ledger → stand invariant.
-
-## Source-verified specifics
-
-- The late slope (0.007/day) is more than twice the early slope (0.003/day), matching the catalog's steeper late penalty.
-- Post-deadline planting remains committable but uninsured.
-
-## Gaps
-
-- `get_replant_advice` has no dry-bean population trigger because `REPLANT_TRIGGERS.dry_bean` is absent (`timing-curves.ts:522-580`; `hasReplantTriggerForCrop` returns false). A crusted stand can therefore only be replanted by manually issuing another plant order, not through the triggered decision path (Medium, DB-04).
+- Tools: `plant_field` -> `createPlantingWorkOrder` -> `applyPlantCompletion`; `get_replant_advice`; `enroll_insurance`.
+- Planning: `work-order-planning.ts#plantingWindowsForCrop`, `plantingWindowDeadlines`.
+- Persisted: stand with planting fitness.

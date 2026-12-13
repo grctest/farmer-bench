@@ -1,39 +1,46 @@
-# Calf-piglet-product farmer — readiness audit
+# 46 - The calf-piglet-product farmer
 
-Audit lens: catalog product coverage for young stock (beef-calf and piglet).
+Narrow sales lens: **catalog product coverage for young stock**. This audit traces whether a weaned calf or piglet can be turned into a catalog product lot and sold through the public tool surface, with the value settling to cash, receivables, NAV or buyer standing.
 
-- Prompt: `prompts/sales-prompts/46-calf-piglet-product-farmer.md`
-- Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**.
-- Source tree: `src/farmbench`; docs: non-test `lat.md/*.md` + `README.md`.
+## Verdict
 
-## Overall verdict
+**PASS WITH FINDINGS** - the young-stock product loop is exposed and settles through `sell_product`; catalog coverage for `beef-calf` and `piglet` is complete in current source. One Medium mapping asymmetry and two Low caller/observability issues remain.
 
-**Partially functional.**
+- Technical result: `wean` records weaned head, `process_livestock` creates a graded product lot, and `sellLivestockProduct` prices the lot from catalog + persisted grade, rejects caller prices, and posts cash or receivables with book-value reclassification.
+- Economic result: **not established** - no dispatcher probe or fixed-seed year was authorized for this batch. Runtime not re-probed.
 
-- **Technical support:** the young-stock product sale loop is live. Both `beef-calf` and `piglet` are real catalog rows; `speciesForLivestockProduct` maps each to its herd; `gradeMultiplier` feeds the settled revenue; `sellLivestockProduct` posts cash/receivables and removes the sold inventory (and live head only for a matching cull product).
-- **Economic result:** coverage is asymmetric. `piglet` is missing from the residue-test product sets and from the meat-processing input lists that `beef-calf` belongs to, so piglet sales carry less food-safety scrutiny and cannot be processed like beef-calf.
+## Resolved premise
 
-## Prompt premise correction
+The prompt's premise ("beef-calf exists but no piglet product") is stale in current source:
 
-The prompt's premise that "beef-calf exists but no piglet product" is **stale**: `src/farmbench/catalog/data/products/livestock.json:130-145` contains a `piglet` row and `speciesForLivestockProduct('piglet')` returns `swine`. No missing-product finding is raised.
-
-## Findings at a glance
-
-Critical 0 · High 0 · Medium 2 · Low 2 -> 3. See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Enhancement pass
-
-Verdict unchanged: **Partially functional** (same asymmetric piglet coverage; no re-grade warranted). Counts: confirmed 3, corrected 1 (F46-4 also covers the dead `weaned_lamb` alias), invalidated 0, new 1 (NEW-01: `process_livestock` description omits the supported `piglet` product). Runtime not re-probed.
+- `beef-calf` is a livestock product at 150,000 cents/head and `piglet` at 5,000 cents/head, both unit `head` (`src/farmbench/catalog/data/products/livestock.json:114-145`).
+- Both map to a herd species: `beef-calf -> beef_cow_calf`, `piglet -> swine` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#speciesForLivestockProduct`).
+- `gradeMultiplier` is not decorative, but for young stock the grade reaches settlement through `settledLotPriceCents` and the canonical `GRADE_DISCOUNTS` table, not through a direct `gradeMultiplier` call (see stage 4).
 
 ## Documents
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-catalog-lookup.md](stage-2-catalog-lookup.md)
-- [stage-3-species-mapping.md](stage-3-species-mapping.md)
-- [stage-4-grade-outcome.md](stage-4-grade-outcome.md)
-- [stage-5-sale-call.md](stage-5-sale-call.md)
-- [stage-6-animal-mutation.md](stage-6-animal-mutation.md)
-- [stage-7-settlement-ticket.md](stage-7-settlement-ticket.md)
-- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Stage | Document |
+|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Catalog lookup | [stage-2-catalog-lookup.md](stage-2-catalog-lookup.md) |
+| 3 Species mapping | [stage-3-species-mapping.md](stage-3-species-mapping.md) |
+| 4 Grade outcome | [stage-4-grade-outcome.md](stage-4-grade-outcome.md) |
+| 5 Sale call | [stage-5-sale-call.md](stage-5-sale-call.md) |
+| 6 Animal mutation | [stage-6-animal-mutation.md](stage-6-animal-mutation.md) |
+| 7 Settlement ticket | [stage-7-settlement-ticket.md](stage-7-settlement-ticket.md) |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification | [verification.md](verification.md) |
+
+## Finding counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
+
+## Design docs used
+
+`lat.md/livestock.md` (herds, detail levels, sale gate), `lat.md/catalog-domains.md` (product manifest and validation), `lat.md/enterprise-economics.md` (chains and sale paths), `README.md`.

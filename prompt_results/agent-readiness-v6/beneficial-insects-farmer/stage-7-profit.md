@@ -1,30 +1,28 @@
 # Stage 7 - Profit
 
-Compare timely, mistimed, repeated and omitted releases through yield, sale gates, cash, inventory and NAV over the fixed-seed 365-day horizon.
+Compare timely, mistimed, repeated, and omitted releases through yield, crop sale gates, cash, inventory, and NAV over the fixed-seed 365-day horizon.
+
+Verdict: **Not established** (source-verified economics only; no fixed-seed run).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Release and greenhouse tools exist. |
-| Reachable | Pass | Cash and a compatible planted crop are the main gates. |
-| Executed | Pass | Source paths exist for field and greenhouse release. |
-| Effective | Partial | Suppression is bounded and only reaches the dominant guild. |
-| Observable/recoverable | Partial | Advisory suppression can be optimistic; expiry recovery is manual. |
-| Settled/durable | Pass | Cash posts; releases expire; NAV sees cash but not an input-lot offset. |
-| Repeatable/economical | Not established | Costs are per acre, efficacy is 0.25-0.4, and the lot path double-charges. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Cash out | `releaseBeneficials` posts `acres * costCentsPerAcre` to `crop_protection` and credits cash (`beneficials.ts:172-201`). | source-verified |
+| Yield in | Suppression raises pest quality, which multiplies cumulative stand quality and therefore harvested yield/value (`agronomy.ts:1033-1034`, harvest settlement). | source-verified |
+| Sale gates | Harvested lots sell through `spotQuoteForLot`/`sellSpotLot`; beneficials add no gate or bypass. | source-verified |
+| Inventory/NAV | A consumed input lot keeps its `valueCents` (`beneficials.ts:224-233`), so NAV is overstated after a lot-backed release (finding BI-01). | source-verified |
+| Mistimed | A release made while the settled guild is not the target pest yields factor 1 (no benefit) but still costs cash: `cropRelevantBeneficialSuppression` with `activePestIds` (`:342-349`). | source-verified |
+| Repeated | Same-day duplicates are refused; different-day repeats stack records but suppression takes the strongest efficacy, so a second release adds only persistence (its window extends only if the second record's untilDay is later), at full cost. | source-verified |
+| Omitted | Factor exactly 1; no cash spent. | source-verified |
+| 365-day terminal state | No run executed in this audit; the engine has year-boundary clipping (`untilDay <= 365`) and active-only caps, so the design is repeatable, but profitability of the persona is not proven. | not verified |
 
-## Comparison
+## Arithmetic sketch (source-derived, not a run)
 
-- **Timely release:** pays `acres * costCentsPerAcre`, suppresses at most the strongest matching efficacy, and lasts 25-35 days. It can only change quality if the target guild is the settled dominant profile.
-- **Mistimed release:** the same cash is spent; if the guild is not present or not dominant, the suppression factor is 1 at settlement and the release expires unused. No refund exists.
-- **Repeated release:** capped at six active releases per field. Efficacy does not stack because `beneficialSuppression` takes the strongest, not the product. Repeats refresh persistence but do not increase suppression.
-- **Omitted release:** no cost and no suppression; the pest-quality path is unchanged (neutrality verified).
-- **Prepaid lot:** if `lotId` is supplied and a matching lot exists, one unit is consumed but the full per-acre cash cost is still posted (IC-61-1).
-- **Greenhouse:** the counter adds up to 0.5 disease-factor relief (`0.15` per active release, capped at `0.5`) and expires on the Night recomputation. A broad-spectrum insecticide clears it.
+Per-acre cost 1,800-2,600 c. A single release can raise pest quality by at most `(1 - q) * (1 - 0.6)`, i.e. 40% of the pest gap for the strongest organism. With a crop value of roughly 100,000 c/ac in the published provisional pest-economics inputs (`PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE`) even a small quality gain is worth more than the release, so the mechanism looks favourable - but that value is a provisional constant and does not establish realized profit for any seed.
 
-## Result
+## What a run would need to prove
 
-- **Technical support:** partial. Release, persistence, expiry, greenhouse counter and pest-specific quality plumbing are live.
-- **Economic viability:** not established. At 1,800-2,600 cents per acre for a 25-40% suppression of one guild, payback requires a large, timely pest loss; the double charge and optimistic suppression readout make an apparent profit unreliable.
-- **Runtime:** not re-probed under seed 42, current ruleset, standard diversified farm, 365 days.
+- A fixed seed (e.g. 1), current ruleset, "standard diversified farm", 365 days, comparing: (a) no releases, (b) timely releases on the settled guild, (c) mistimed releases, (d) doubled releases.
+- Metrics: final cash, inventory, NAV, harvested bushels and grade per field, spray outlays avoided, and release outlays.
+- A second season to check that winter-killed records do not block the cap.

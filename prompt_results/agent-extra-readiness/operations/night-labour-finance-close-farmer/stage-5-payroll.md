@@ -1,26 +1,22 @@
 # Stage 5 - Payroll
 
-Does `settleWorkerPay` consume reviewed delegation outputs, not unreviewed ones?
+`src/farmbench/engine/labor.ts#settleWorkerPay` (`labor.ts:364-406`).
 
-## Evidence matrix
+## Does it consume reviewed delegation outputs?
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | Night settlement inside the labour system; `pay_payroll` releases the payable. |
-| Registration/availability | `src/farmbench/engine/labor.ts:351-393`; caller `src/farmbench/engine/labor-system.ts:927-951`. |
-| Handler | `settleWorkerPay(worker, failedCriticalPayCents?)`: explicit failed amount wins; else worker `reviewState` failed/reviewed_bad withholds accrued. Returns amount released, amount withheld, and a notice descriptor. |
-| Engine mutation | Clears `payAccruedCents` and `reviewState`, adds `withheldPayCents`, sets `lastSettledPayCents`. |
-| Scheduler/Night caller | Once per employed worker per Night. |
-| Persisted state/invariants | `assertWithholdingReconciled` requires an unreviewed failed task or a reviewed-bad outcome behind withheld pay (`src/farmbench/engine/labor.ts:403-428`). |
-| Observation/alert | `CRITICAL_TASK_REVIEW_FAILED` notice with `verify_task`. |
-| Ledger/NAV | Withheld amount does not become `wagesPayableCents`; released amount does. |
-| Source symbol | `src/farmbench/engine/labor.ts#settleWorkerPay`; `#failedReviewWithholdingCents`. |
-| Evidence class | source-verified. |
+- Caller: the Night workers loop in `labor-system.ts:976-1000`, immediately after `advanceDelegationNight` (`:664`).
+- `failedReviewWithholdingCents(reviewFailedState, next)` (`labor.ts:444-460`) prices the pay of tasks that are `failed` with `reviewState !== 'reviewed_ok'`, where `reviewFailedState` is the delegation result filtered to tasks that **just** transitioned to failed (`labor-system.ts:666-681`).
+- `settleWorkerPay` withholds `min(accrued, requested)`, clears `payAccruedCents`, records `lastSettledPayCents` and accumulates `withheldPayCents` (`labor.ts:368-405`), returning a `CRITICAL_TASK_REVIEW_FAILED` notice with `enablingTool: 'verify_task'` (`:395-404`).
+- Release: an owner review with outcome ok on a reopened failed ticket adds the withheld amount back to `wagesPayableCents` (`delegation.ts:360-405`) and `assertWithholdingReconciled` guards the escrow (`labor.ts:416-441`).
 
-## Trace
+## Once per night?
 
-On the failure Night, payroll consumes the delegation output: `reviewFailedState` is exactly the just-failed tasks, and `failedReviewWithholdingCents` prices their hours at the worker's wage. Reviewed-ok work pays in full.
+Yes: the loop runs once per employed worker inside the Night branch (`isNight`, `labor-system.ts:973-983`), and `settleWorkerPay` zeroes `payAccruedCents`, so a second call in the same night would withhold nothing more.
 
-The authority is not durable (finding F16-1). `reviewFailedState` is filtered to `justFailedTaskIds` (`src/farmbench/engine/labor-system.ts:623-638`), and `settleWorkerPay` clears `reviewState`. On the next Night a still-unreviewed failed task is no longer "new", so `failedCriticalPayCents` is undefined and the worker's review flag is gone - new wages pay in full while the review is still outstanding.
+## What works
 
-This stage is partially functional.
+Pay is computed from reviewed state, not raw unreviewed work; the escrow is reconciled and releasable.
+
+## What is missing
+
+- The withheld pay is not an explicit "block" of the payroll run (F4): the agent can still pay the remaining `wagesPayable`, and the withheld amount sits on the worker seam until review.

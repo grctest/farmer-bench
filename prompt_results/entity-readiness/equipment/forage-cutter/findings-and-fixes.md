@@ -1,93 +1,70 @@
-# Findings and fixes: `forage_cutter`
+# Findings and fixes: Forage cutter/mower (`forage_cutter`)
 
-No Critical or High finding is established from source. Runtime is not re-probed.
+Ranked by severity. Re-derived from current source. Severity counts:
+**Critical 0, High 0, Medium 3, Low 2**.
 
-## FC-01 - Full storage blocks baling, not mowing/raking (Medium)
+## Medium
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/forage.ts:1234-1245` (mow via `beginForageCut`, no
-  storage read), `:1253-1265` (rake, no storage read), `:1282-1323` (bale checks storage
-  and emits a blocked notice).
-- **Re-verified:** `forage.ts:1234-1245`, `:1253-1265`, `:1282-1323` still match
-  (source-verified); `beginForageCut` (`forage.ts:476-566`) has no storage read either.
-- **Why it matters:** an agent can mow and rake into a full store, burning diesel and hours
-  on material that cannot be baled; the blockage surfaces only later.
-- **Fix:** check `forageStorageAvailableKg` (or the bale capacity read) before `beginForageCut`
-  and before rake, refusing with the same next-storage/action payload the bale path uses.
-- **Positive regression:** storage has room -> mow succeeds.
-- **Negative regression:** storage full -> `FORAGE_BALE_BLOCKED`-style refusal at mow with
-  `enablingTool` to add storage, and no cut begun.
+### FORAGE-01: full storage blocks baling, not mowing
 
-## FC-02 - Cold-season wear is 8x warm, not 2x (Low)
+- Evidence: `baleForage` checks `storageCapacityAvailable` and refuses with
+  `nextStorage`/`enablingTool` (`src/farmbench/engine/forage.ts:992-1020`), while
+  `beginForageCut`/`forageCutBlockReason` (`:415-474`, `:476-568`) and the rake
+  branch (`:1253-1265`) never consult storage. A full store still allows the
+  year's cut, and the windrow can later be unbaleable.
+- Fix: surface storage headroom (or a blocking warning with the next storage)
+  in `forageCutBlockReason` and the mow/rake handler.
+- Positive regression: mowing is refused or warned with `nextStorage` when all
+  stores are full, before the stand is consumed.
+- Negative regression: a store with room still accepts mow → bale, and a
+  salvage bale path is unaffected.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/machinery.ts:180-181`;
-  `src/farmbench/engine/machinery-system.ts:449-451`.
-- **Re-verified:** `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:181`) and
-  `(freezing ? COLD_WEAR_MULTIPLIER : 0.5)` (`machinery-system.ts:449-451`) still
-  give 8x warm-season wear (source-verified).
-- **Why it matters:** winter wear is far above the documented figure.
-- **Fix:** use 2, or apply as `1 + COLD_WEAR_MULTIPLIER` / rename; pin with a test.
-- **Positive regression:** freezing wear == 2 x base.
-- **Negative regression:** in-season stays 0.5 x.
+### COLD-EXPOSURE-CAP: six-night annual cap absent
 
-## FC-03 - No six-exposure cap; automatic lay-up bypasses request (Low)
+- Evidence: 8%/night cap `src/farmbench/engine/machinery.ts:1688-1705`;
+  unbounded nights damped only by `coldExposureCount`
+  (`machinery-system.ts:2667-2686`).
+- Fix: persist and enforce six charged nights per year, reset at rollover.
+- Positive regression: night 7 charges zero; night 6 still charges.
+- Negative regression: a laid-up cutter charges nothing; one charge per day.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/machinery-system.ts:2574-2582`, `:2405`.
-- **Re-verified:** `applyMachineLayUp` still hardcodes `const automatic = true`
-  (`machinery-system.ts:2404-2405`), and `applyMachineColdExposure` still has no
-  six-night annual cap - `coldExposureCount` only discounts the loss
-  (`:2574-2582`) (source-verified).
-- **Why it matters:** documented cap and tool intent are not the authority.
-- **Fix:** cap exposures at six and gate automatic lay-up on `layUpRequested`.
-- **Positive regression:** seventh freeze night -> notice only.
-- **Negative regression:** requested lay-up posts one 8,500c line.
+### USED-BASIS: used cutter NAV is under half its price
 
-## FC-04 - Cutter-specific settings (height/conditioner/windrow) unwired (Low)
+- Evidence: used 630,000¢ (`equipment.json:723`) vs
+  `696,000 × 0.5 × 0.75 = 261,000¢` (`machinery.ts:618-633`;
+  `transaction-friction.ts:127-142`).
+- Fix: reconcile the used listing price with the appraisal/NAV basis and
+  disclose the write-down before the debit.
+- Positive regression: used NAV is within a stated margin of the price paid.
+- Negative regression: an immediate used resale still cannot recover the price.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:92-105` (no cutter setting
-  kinds); `machinery-configure.ts:382-415` (only generic args).
-- **Re-verified:** `calibrationKindsForMachine` still maps `mower` to
-  `['mower','tyres']` only (`machinery-logistics.ts:92-105`); no cutting-height,
-  conditioner or windrow setting exists (source-verified).
-- **Why it matters:** a bad cutting height or windrow width cannot be set, so the "bad setting
-  disclosed before acreage is cut" gate has nothing to disclose.
-- **Fix:** if these are intended, add them as persisted settings and fold them into
-  `forageBaleQualityFactor`; otherwise document that they are out of scope.
-- **Positive regression:** configured height is echoed in status.
-- **Negative regression:** out-of-range height is refused with `VALIDATION_ERROR`.
+## Low
 
-## New findings (enhancement pass)
+### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
 
-## NEW-01 - Mow/rake completion silently no-ops on refusal (Medium)
+- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at
+  `machinery-system.ts:453-456`.
+- Fix: settle the intended constant and update one authority.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/forage.ts:1234-1245` (mow returns
-  `cut.ok ? cut.state : state` with no notice), `:1246-1265` (rake returns
-  `state` when no windrow exists), refusal reasons at `forage.ts:440-473`
-  (`NO_FORAGE_STAND`, `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`); the order is
-  already `complete` when the scheduler calls the completion
-  (`scheduler/index.ts:2393-2428`), and only the bale-block path requeues and
-  reverses costs (`:2429-2448`).
-- **Why it matters:** a dispatched mow/rake order consumes diesel, wear, engine
-  hours and crew time, then `beginForageCut` can refuse (field already cut this
-  year, another windrow already contained, record cap) and the completion
-  silently returns the input state. The agent sees a completed order with no
-  forage record and no rejection code.
-- **Fix:** return a result envelope from `applyForageWorkOrderCompletion` (or
-  emit a coded notice) and requeue/reverse costs like the bale-block path when
-  `beginForageCut` refuses.
-- **Positive regression:** a mow on a valid stand creates one curing windrow
-  and one cost line.
-- **Negative regression:** a second mow in the same year leaves cash/wear
-  unchanged and returns `NO_FORAGE_STAND` with an enabling tool.
+### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
 
-## Enhancement pass summary
+- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
+- Fix: make it an option or delete the dead branch.
 
-- FC-01: Confirmed (Medium). FC-02: Confirmed (Low). FC-03: Confirmed (Low).
-  FC-04: Confirmed (Low).
-- Corrected: none. Invalidated: none. Superseded: none. Needs-runtime: none.
-- New: NEW-01 (Medium).
-- Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new.
+## Stage verdict summary
+
+| Stage | Verdict |
+|---|---|
+| 1 Identity/scope | Functional |
+| 2 Acquisition | Functional (USED-BASIS) |
+| 3 Crop scope | Functional |
+| 4 Field conditions | Functional |
+| 5 Calibration | Functional |
+| 6 Capacity/buffers | Partial (FORAGE-01) |
+| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
+| 8 Repair | Functional |
+| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
+| 10 Crop interaction | Functional |
+| 11 Resale/NAV | Functional (USED-BASIS) |
+| 12 Failure/recovery | Functional |
+| 13 Profit/repeatability | Not verifiable |

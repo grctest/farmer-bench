@@ -1,46 +1,58 @@
-# Stage 5 — Contract settlement
+# Stage 5 - Contract settlement
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does `settleEnergyContracts` run once per year, enforce a 40% contracted floor at 8¢/kWh from private/engine constants, and refuse a second settlement with `ALREADY_SETTLED` while paying nothing?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | One `settle_energy_contracts` entry. |
-| Reachable | Pass | source-verified | Needs an energy site and an unsettled year. |
-| Executed | Pass | source-verified | Synchronous engine mutation and ledger post. |
-| Effective | Partial | source-verified | Revenue is paid, but the floor formula is non-monotonic (finding EN-SOL-02). |
-| Observable | Pass | source-verified | Returns `contractedFloorShare`, `contractedKwh`, `exportKwh`, `kwhGenerated`. |
-| Settled & durable | Pass | source-verified | `lastSettledYearIndex` persists; second same-year call pays nothing. |
-| Repeatable | Pass | source-verified | Next year's `due` set is non-empty again. |
+Does `settleEnergyContracts` run once per site-year, pay the contracted share with the 40% floor at 8c/kWh, refuse a duplicate settlement without paying, and expose an honest next step?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| 40% floor constant | `#ENERGY_CONTRACTED_FLOOR_SHARE` line 108 | source-verified | Value 0.4. (Prompt calls it private; it is exported — Low doc drift.) |
-| Buy price 8¢ is `POWER_BUY_CENTS_PER_KWH` | line 106; `power-system.ts` line 55 | source-verified | `ENERGY_REVENUE_CENTS_PER_KWH = POWER_BUY_CENTS_PER_KWH = 8`. |
-| Buy price is engine-owned, not caller-owned | `settleEnergyContracts` lines 814-819 read optional engine `prices`; the tool passes none | source-verified | Caller cannot set it. |
-| Once per year | lines 773-785 filter on `lastSettledYearIndex !== clock.yearIndex` | source-verified | Second call → `ALREADY_SETTLED` (or `NO_ENERGY_SITES` when none). |
-| Duplicate pays nothing | lines 777-785 return before any ledger post | source-verified | Confirmed. |
-| Floor formula | lines 822-828 | source-verified | `floor = round(annualRevenue × 0.4 × contractedShare)`, revenue = `max(floor, contractedKwh × 8)`. |
-| `contractedShare` default at zero generation | line 823 `kwhGenerated > 0 ? … : 1` | source-verified | **Gap:** zero generation pays 0.4 × annualRevenue; any positive generation uses ≈0.5. |
-| Revenue ledger balances | lines 845-857 | source-verified | cash debit / other_income credit. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `settle_energy_contracts` (`markets`, `M/A/E`), order 132. |
+| Handler | `src/farmbench/tools/registry/diversification.ts:267-296`. |
+| Engine | `settleEnergyContracts(state, clock, weather)` (`src/farmbench/engine/diversified-enterprises.ts:855-1026`). |
+| Constants | `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4` (`:108`), `ENERGY_GRID_EXPORT_SHARE = 0.5` (`:284`); price = `catalogPowerPrices().buyCentsPerKwh` (`src/farmbench/engine/power-system.ts:68-86`), default `POWER_BUY_CENTS_PER_KWH = 8` (`:59`). |
+| Once-per-year guard | Due filter: `lastSettledYearIndex !== clock.yearIndex` **and** no ledger once key `energy-settlement:<lifecycle>:<year>` (`:862-869`); posting carries the same key (`:938-959`). |
+| Duplicate path | `due.length === 0` -> `NO_ENERGY_SITES` if no sites, else `ALREADY_SETTLED`, with no postings and the original state (`:870-878`). |
+| Settlement math | `floorCents = round(annualRevenue x 0.4 x 0.5)`; `revenue = max(floor, round(contractedKwh x buyCents))` (`:909-930`). |
+| Persisted state | `lastSettledYearIndex`, `lastSettledSolarMjTotal`, `lastSettledKwhGenerated`, `lastSettledConditionFactor` per site (`:977-1003`). |
+| Observation / alert | `get_enterprise_status` per-site `lastSettledYearIndex`, `contractedFloorShare`, `settlementDueDay: 365`, `enablingTool: settle_energy_contracts`; profit-opportunity lever advertises the tool. |
+| Ledger / NAV | Balanced `cash`/`other_income` posting per site-year; no receivable is created for the on-farm share. |
+| Exact source symbols | `settleEnergyContracts`, `energySettlementOnceKey`, `ENERGY_CONTRACTED_FLOOR_SHARE`, `ENERGY_GRID_EXPORT_SHARE`, `catalogPowerPrices`. |
 
 ## Trace
 
-`settle_energy_contracts` → weather season totals → `settleEnergyContracts` → `due` filter (once/year) → per site condition factor → kWh → `exportKwh = round(kWh × 0.5)` → `contractedKwh = kWh − exportKwh` → `contractedShare` → `floorCents` → `revenueCents = max(floor, contractedKwh × 8)` → ledger → site stamps → `creditPowerExportMeter(exportKwh)` → dispatcher invariants.
+1. The deposit filter selects sites not yet settled this year and without a ledger once key - ledger truth, not the site stamp alone, so a forged stamp cannot re-pay.
+2. Weather totals are supplied by the tool from the state resolver; the engine never reads a caller kWh.
+3. For each due site: capacity/PR from state, condition factor from the structure, `kwhGenerated = round(...)`, export share 50%, contracted share the remainder.
+4. Revenue is the larger of the floor and the contracted meter value. The floor prices the catalog contract's non-export allocation, so it is monotone in generation: at zero generation the site still earns 24,000c/acre-yr, and any positive generation pays at least that.
+5. Revenue posts once per site-year; the export share is credited to the export meter (not paid here).
+6. A second call in the same year is refused `ALREADY_SETTLED` with no cash movement. A site converted after a settlement settles in the same year because its once key does not exist.
 
-Counterfactual (source arithmetic, 1 acre solar, annualRevenue 120,000):
-- Zero generation (condition 0): `contractedShare = 1`, floor = 48,000¢, revenue = 48,000¢.
-- Tiny generation (kWh = 1): `exportKwh = round(0.5) = 1`, contracted = 0, share = 0, floor = 0, revenue = 0¢.
-- kWh = 2: export 1, contracted 1, share 0.5, floor = 24,000¢, revenue = 24,000¢.
-- Large generation (≈13,000 kWh): contracted ≈ 6,500 kWh × 8 = 52,000¢ > floor.
+## Arithmetic (below/above floor, 1 acre, source constants)
 
-## Source-verified specifics and gaps
+- Floor = 24,000c.
+- Below floor: contracted kWh below 3,000 (24,000/8) -> pays 24,000c.
+- Above floor: at the anchor mean, contracted 7,446 kWh -> 59,568c.
+- Zero generation: 24,000c (floor), export 0.
+- Second call: 0c.
 
-- The once-per-year guard and the duplicate rejection are correct (source-verified).
-- The floor is not monotone in generation: a fully failed site pays more than a barely-working one (finding EN-SOL-02). The root cause is the `: 1` default for `contractedShare` combined with multiplying the floor by that share.
-- Settlement is manual only: no Night or scheduler caller invokes `settleEnergyContracts` (searched `src/farmbench`), and no energy-settlement deadline alert exists in `observe-alerts.ts`. A standing claim can remain unsettled for an entire season (finding EN-SOL-07).
+## What holds
+
+- Exactly-once per site-year in both state stamp and ledger key.
+- No caller kWh or price.
+- Duplicate settlement is non-destructive.
+- The floor cannot make a failed site out-earn a working one (max of a constant and an increasing function).
+
+## Gaps
+
+- **Ownership window is not priced.** The season sum is always days 1..365 of the weather year, independent of `installedDay`, so a site converted on day 364 settles a full contract year immediately, then settles again next year. There is no pro-rating by days owned and no requirement that a year of ownership elapsed. EN-SOL-03.
+- **No deadline, Night caller or alert.** `settlementDueDay: 365` is a label: settlement is legal on any day, nothing runs it at Night, and no notice fires. A site left unsettled for a whole year silently forfeits that year's contract because the next settlement only keys the current year - there is no catch-up. EN-SOL-03.
+- The prompt's `ENERGY_REVENUE_CENTS_PER_KWH` symbol does not exist; the price is the catalog-backed `POWER_BUY_CENTS_PER_KWH` default. Recorded in `verification.md` as prompt drift, not a source defect.
+
+## Finding links
+
+EN-SOL-03 (Medium).

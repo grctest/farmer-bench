@@ -1,52 +1,47 @@
-# Records-and-logbook farmer audit (agent-readiness v6)
+# Records-and-logbook farmer - agent readiness audit
 
-Source-first audit of the evidence-first recordkeeper tech tree. Prompt:
-`prompts/scenario-prompts/38-records-logbook-farmer.md`.
+**Overall verdict: Partially functional**
 
-## Fixed evidence setup
+- **Technical result:** The generic recordkeeping loop is live in source: `file_log_entry` files bounded entries, scheduler completion machine-logs recordable work orders, `get_records_status` reports coverage and due work, `verify_field` prices missing records and can backfill, chain audits validate against the published duty registry, and a clean audit posts a capped cash credit once. Open defects: the known M-38-1 due-list matching, and a compliance-penalty inversion where never filing costs one day of penalty while filing late costs the full lateness.
+- **Economic result:** **Not verifiable.** No fixed-seed 365-day run was executed in this unattended source-only batch, so avoided penalties, audit credits, rework and NAV across a complete-record versus deliberate-gap season are unproven.
 
-- `seed`: 42
-- `rulesetId`: current ruleset
-- opening scenario: `standard diversified farm`
-- horizon: 365 days
-- runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`, check chain,
-  model provider or `lat` CLI in this run)
+## Audit setup
 
-## Overall verdict
+| Item | Value |
+| --- | --- |
+| Project | /workspace/farmer-bench |
+| Seed | 42 (recorded; no run executed) |
+| Ruleset | `realism_v1` (sole ruleset) |
+| Opening scenario | default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty) |
+| Horizon | 365 days |
+| Runtime | **not re-probed** |
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
-functional - unchanged; the enhancement pass confirmed all three findings and added one Medium
-finding.)
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
 
-- Technical support: filing, retention, coverage arithmetic, auto-backfill from scheduler
-  completion, compliance penalty once-guards and operations-log invariants all exist and
-  are wired. The due-record matcher has a real over-clearing defect (M-38-1).
-- Economic result: **not established** (no 365-day run authorized).
+## Index
 
-## Stage index
+| Document | Content |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | Records/obligation readouts before an audit |
+| [02-filing.md](02-filing.md) | `file_log_entry` validation, identity, retention |
+| [03-gap-closure.md](03-gap-closure.md) | Completed work vs filed entries; who backfills |
+| [04-filings.md](04-filings.md) | Regulatory filings, penalties, MMP sweep |
+| [05-verification.md](05-verification.md) | `verify_field`, chain audit, clean-audit credit |
+| [06-documents-and-programs.md](06-documents-and-programs.md) | Programme document closure and deadlines |
+| [07-profit.md](07-profit.md) | Penalties, credits, rework and NAV across two seasons |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regressions |
+| [verification.md](verification.md) | What was and was not verified |
 
-| Stage | File | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source) |
-| 2 Filing | [stage-2-filing.md](stage-2-filing.md) | Functional (source) |
-| 3 Gap closure | [stage-3-gap-closure.md](stage-3-gap-closure.md) | Partially functional |
-| 4 Filings | [stage-4-filings.md](stage-4-filings.md) | Functional (source) |
-| 5 Verification | [stage-5-verification.md](stage-5-verification.md) | Functional (source) |
-| 6 Documents and programs | [stage-6-documents-programs.md](stage-6-documents-programs.md) | Functional (source) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (economics) |
+## Finding summary
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 2 Medium, 2 Low (after the enhancement pass).
-Verification: [verification.md](verification.md).
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 3 |
 
-## Finding summary by severity
+## Prior-audit status
 
-- Critical: 0
-- High: 0
-- Medium: 2 (M-38-1, NEW-01)
-- Low: 2 (L-38-A, L-38-B)
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe). Counts: **3 confirmed, 0 corrected,
-0 invalidated, 1 new** (Medium). The original verdict is unchanged. See
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+- M-38-3 is intentional design per the brief and is not re-reported.
+- M-38-1 remains open (re-derived in this pass; see R-38-01 in [findings-and-fixes.md](findings-and-fixes.md)).

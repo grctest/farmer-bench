@@ -1,30 +1,33 @@
-# Hunting-lease-easement farmer — audit index
+# Hunting lease / conservation easement farmer audit
 
-Narrow sales lens: annual conservation easements and hunting leases pay into named ledger accounts, remove acres from cropping, enforce duty days and claw back on early exit.
+Lens: annual conservation easements and hunting leases pay into named ledger accounts,
+remove acres from cropping, enforce duty days and claw back on early exit - a real land
+enterprise, not a flat cash grant. Source-only audit of the current working tree; no
+dispatcher probe was run (batch rules forbid it), so findings cite file/symbol pairs with
+their live-caller chains.
 
-- **Overall verdict: Fully functional** (with bounded-economics caveats)
-- **Technical result:** enrollment, acre removal, duty enforcement, termination clawback, alerts are all wired to live callers, and the NAV bucket is published (as an audit line outside the NAV total).
-- **Economic result:** real cash; the `landEnterprise` NAV bucket is excluded from the NAV total, so the enterprise moves NAV only through cash. The main caveat is that the full annual payment is booked at enrollment even though the term expires at the year boundary, so a late-season enrollment is over-paid, and partial enrollments are not fully fenced from whole-field planting.
+- Fixed seed for the intended probe: `--seed 1` (not executed).
+- Intended probe command: `bun run farmbench smoke --seed 1`, then
+  `enroll_land_enterprise {fieldId, kind: "conservation_easement", acres}`, read
+  `get_land_enterprise_status`, `honour_land_enterprise_duty`, and
+  `terminate_land_enterprise {enrollmentId}`, diffing cash, NAV and ledger accounts.
+- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
 
-Evidence setup (not re-probed): seed 42 (shared brief; prompt example `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+## Verdict
 
-## Enhancement pass
+**Fail - not agent-ready.** Enrollment, duty acknowledgement, breach clawback and acre
+removal are real, but the enroll/terminate pair can be cycled to repeat the annual payment
+indefinitely, and the NAV line counts the same payment a second time. Severity counts:
+High 1 / Medium 1 / Low 2.
 
-- **Original verdict -> enhanced verdict: Fully functional (with bounded-economics caveats) -> Fully functional (with bounded-economics and clawback-collection caveats).**
-- Re-verified against current source (no probe): 3 confirmed, 0 corrected, 0 invalidated,
-  1 new (NEW-01, Medium: a duty-breach clawback is truncated to available cash and the
-  remainder is forgiven).
-- Correction in stage 5: the `landEnterprise` NAV bucket is an audit line excluded from the
-  NAV total, so the enrollment affects NAV only through cash.
+## Index
 
-## Links
+| Stage | Document | Verdict |
+| --- | --- | --- |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Enrollment | [stage-2-enrollment.md](stage-2-enrollment.md) | works |
+| 3 Acre removal | [stage-3-acre-removal.md](stage-3-acre-removal.md) | works with a partial-enrollment gap |
+| 4 Termination | [stage-4-termination.md](stage-4-termination.md) | mint defect (re-enroll cycle) |
+| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | mint defect (repeat pay, NAV double count) |
 
-- [Stage 1 — Orientation](./stage-1-orientation.md)
-- [Stage 2 — Enrollment](./stage-2-enrollment.md)
-- [Stage 3 — Acre removal](./stage-3-acre-removal.md)
-- [Stage 4 — Termination](./stage-4-termination.md)
-- [Stage 5 — Outcome](./stage-5-outcome.md)
-- [Findings and fixes](./findings-and-fixes.md)
-- [Verification](./verification.md)
-
-Finding counts: Critical 0 · High 0 · Medium 2 · Low 1 (original) -> Critical 0 · High 0 · Medium 3 · Low 1 (enhanced, +NEW-01).
+Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

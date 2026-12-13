@@ -1,28 +1,32 @@
-# Stage 5 — Proximity
+# Stage 5 - Proximity: are complaints spatially and causally plausible?
 
-Are complaints spatially and causally plausible? `nearestSensitiveNeighbour`, `wildlifeAlerts`.
+## What works (source-verified)
 
-## Evidence matrix
+- `nearestSensitiveNeighbour` orders neighbours by distance (then id) and filters sensitive ones
+  (`src/farmbench/engine/community.ts#nearestSensitiveNeighbour`).
+- Drift exposure is distance- and kind-aware: `DRIFT_KIND_MAX_DISTANCE_KM` gives 1.5 km for farms,
+  beekeepers and water bodies, 3 km for towns, food banks and co-ops, and
+  `neighbourWithinDriftDistance`/`neighbourIsDriftExposed` gate the complaint
+  (`#DRIFT_KIND_MAX_DISTANCE_KM`, `#neighbourIsDriftExposed`).
+- Drift risk uses wind direction, distance and neighbour sensitivity
+  (`#driftComplaintRisk`), and the water-setback gate has a named neighbour id and minimum
+  distance (`#WATER_SETBACK_NEIGHBOUR_ID`, `#WATER_SETBACK_MIN_DISTANCE_M`).
+- Causal signals choose a kind-appropriate target (town for noise, closest farm/town for
+  trespass, nearest sensitive otherwise) (`complaintTargetForKind`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | drift risk + wildlife alerts in observation |
-| Reachable | Yes | field geometry and wildlife seams |
-| Executed | Yes | on spray and Night |
-| Effective | Yes | proximity and sensitivity weight risk |
-| Observable | Yes | `get_drift_risk`, wildlife alerts |
-| Settled | Yes | routes to a named neighbour |
-| Repeatable | Yes | deterministic hash geometry |
+## What is broken or missing
 
-## Trace
+- **Catalog event complaints bypass the spatial targeting.** In `applyCommunityComplaintEvents`,
+  only drift and runoff use `nearestSensitiveNeighbour`; odour, noise, trespass and crop damage
+  go to `neighbours[0]`. That is not spatially plausible for noise (should be the town) or
+  trespass (should be the closest neighbour).
+- Odour and runoff are not distance-weighted: a neighbour 20 km away is as likely as one at the
+  fence line once selected.
+- The `wildlifeAlerts` path is a separate alert list; it is not reconciled with the complaint
+  target selection.
 
-- `driftComplaintRisk` (`src/farmbench/engine/community.ts:743`) weights neighbour sensitivity (water body 1, sensitive crop/beekeeper 0.9, town 0.5, else 0.7), proximity `1/(1+d²)` and downwind alignment.
-- `nearestSensitiveNeighbour` (`:899`) picks the most exposed neighbour; used by spray complaint routing (`src/farmbench/engine/crop-interventions.ts:395`) and label checks.
-- `wildlifeAlerts` (`src/farmbench/engine/wildlife.ts:808`) emits pressure/combustion-aligned alerts with an enabling tool and a crop-damage complaint id.
-- Observation: `observe-views.ts:3397` spreads wildlife alerts; `:2325` publishes drift risk.
-- Source symbols: `src/farmbench/engine/community.ts:743`, `:899`; `src/farmbench/engine/wildlife.ts:808`.
-- Evidence class: source-verified.
+## How to fix
 
-## Notes
-
-Proximity is causal for drift (distance, bearing, sensitivity, wind) and plausible for wildlife (field pressure). For odour/noise/trespass events the target is just the first neighbour, so causality there is name-level only (Low); runoff events, unlike those, do route to the nearest sensitive neighbour (`community.ts:1399-1402`). Causal night signals already use the kind-specific `complaintTargetForKind` (`community.ts:960-983`).
+1. Route every complaint through `complaintTargetForKind` (and distance-weight the magnitude).
+2. Add a max distance per complaint kind, mirroring the drift table.
+3. Reconcile wildlife alerts with the crop-damage complaint target.

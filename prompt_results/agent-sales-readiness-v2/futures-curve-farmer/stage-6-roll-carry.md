@@ -1,35 +1,42 @@
-# Stage 6 - Roll and carry
+# Stage 6 - Roll/carry
 
-Can the agent roll from a near to a deferred contract and realize a different price?
+Can the agent roll from a near to a deferred contract and realize a different
+price?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Roll tool is registered | `roll_futures` `src/farmbench/tools/registry/advanced-systems.ts:1186-1330` | source-verified | Pass |
-| Roll validates the delivery day | `advanced-systems.ts:1210-1221` | source-verified | Pass |
-| Roll closes near at the mark | `advanced-systems.ts:1226-1231` | source-verified | Pass |
-| Roll opens deferred at the quote | `advanced-systems.ts:1232-1239` | source-verified | Pass |
-| Roll reports the captured spread | `advanced-systems.ts:1253-1255`, `:1322-1329` | source-verified | Pass |
-| Roll inherits the entry/mark mismatch | stages 2 and 4 formulas | source-derived | Fail |
+| Element | Detail | Evidence |
+|---|---|---|
+| Roll tool | `roll_futures` (`*`) closes the near leg at its mark and opens the deferred leg | `src/farmbench/tools/registry/advanced-systems.ts:1474-1645` |
+| Near leg | `futuresMarkPriceCents` for the stored expiry | `src/farmbench/tools/registry/advanced-systems.ts:1516-1522` |
+| Deferred leg | `futuresQuoteCents` for the requested delivery day | `src/farmbench/tools/registry/advanced-systems.ts:1517-1526` |
+| Spread | reported as `spreadCents` with P&L | `src/farmbench/tools/registry/advanced-systems.ts:1635-1645` |
+| Settlement | two balanced postings (settle near leg, post deferred margin) + fee | `src/farmbench/tools/registry/advanced-systems.ts:1565-1594` |
+| Funding gate | refuses without cash, points at the operating line | `src/farmbench/tools/registry/advanced-systems.ts:1553-1564` |
 
 ## Trace
 
-- Public tool: `roll_futures` (`domain: markets`, phase `*`).
-- Handler: closes the old position through `futuresSettlementEntries(position.marginCents, pnlCents)`, then debits new margin (`advanced-systems.ts:1273-1289`).
-- Persisted state: replaces the old id with the rolled position, new expiry, entry and margin (`:1290-1319`).
-- Cash check: requires cash only when new margin exceeds released margin plus P&L (`:1262-1272`).
+The roll realizes the near-leg P&L, releases its margin, deposits the new margin
+(gated on cash), charges the exchange fee, replaces the position with the
+deferred contract, and reports the spread between the two engine quotes. The
+spread is a real term-structure differential, not a caller number.
 
 ## What works
 
-A real roll exists and both legs are engine-priced; the agent can move a position along the curve.
+- Roll is a real state mutation with balanced cash postings.
+- Both legs price from the same authority as entry, mark and close.
 
 ## What is broken
 
-The captured `spreadCents` is computed from the same inconsistent pair (`entryPriceCents - exitPriceCents`), so it contains the phantom gap from stage 4 rather than a fair roll yield. The new position is stamped `markCents: entryPriceCents` and `unrealizedCents: 0` (`:1298-1299`), which masks the gap until the next mark.
+- The rolled position's id reuses the array-length pattern, so it can collide
+  with an existing id (FC-1).
 
-## How to fix
+## Fix
 
-After fixing the mark authority, compute the roll yield as the difference of the two quotes (`futuresQuoteCents` at the new and old delivery days) and leave the new position's mark to the next Night.
+See FC-1.
 
-Positive regression: rolling a short to a deferred contango contract reports the true quote difference. Negative regression: rolling to the same delivery day reports zero.
+## Evidence class
+
+source-verified.

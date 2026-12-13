@@ -1,39 +1,46 @@
-# Stage 9 — Failure modes and recovery
+# Stage 9 - Failure modes and recovery
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Are the named failure modes specific, non-destructive and recoverable without minting cash: standing crop, 20-site cap, insufficient cash, duplicate settlement, caller-supplied kWh, storm damage, missing enabling tool?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Codes registered. |
-| Reachable | Pass | source-verified | Guards on real paths. |
-| Executed | Pass | source-verified | Return before mutation. |
-| Effective | Pass | source-verified | State unchanged on rejection. |
-| Observable | Pass | source-verified | Specific codes and recovery hints. |
-| Settled & durable | Pass | source-verified | No partial post. |
-| Repeatable | Pass | source-verified | Rejections do not consume the year. |
+Is each adversarial wind-site input rejected specifically and non-destructively, with a recovery path and no cash mint?
 
 ## Evidence matrix
 
-| Failure | Location | Code / recovery | Evidence class | Verdict |
-|---|---|---|---|---|
-| Standing crop | `convertFieldToEnergy` 583-589 | `FIELD_HAS_CROP`, `terminate_crop` | source-verified | Good. |
-| Cap | 593-596 | `RECORD_CAP_EXCEEDED` | source-verified | Terminal by design. |
-| Cash | 600-614 | `INSUFFICIENT_FUNDS`, `borrow_operating_line` | source-verified | Recoverable. |
-| Duplicate settlement | `settleEnergyContracts` 773-785 | `ALREADY_SETTLED` / `NO_ENERGY_SITES` | source-verified | Pays nothing. |
-| Caller kWh | export handler 107-109; settlement ignores extras | echoed / ignored | source-verified | Cannot influence. |
-| Storm damage | `events.ts` 1046-1054; wear 26-31 | condition write-down | source-verified | No cash mint. |
-| Grid down | `settlePowerExport` 624 | `GRID_DOWN` → `PRECONDITION_FAILED` | source-verified | **Partial:** generator bypass (EN-WIN-01). |
-| Missing enabling tool | registry lookup | all advertised tools resolve | source-verified | No dead reference on these paths. |
+| Failure | Code and data | Destructive? | Recovery |
+|---|---|---|---|
+| Standing crop | `FIELD_HAS_CROP`, `enablingTool: terminate_crop` (`diversified-enterprises.ts:651-657`) | No | Terminate, retry |
+| Already converted | `ALREADY_CONVERTED` (`:658-660`, `:704-712`) | No | Another field or retire first |
+| 20-site cap | `RECORD_CAP_EXCEEDED` (`:662-664`) | No | No enabling tool named; retire frees slots (EN-WIN-11) |
+| Insufficient cash | `INSUFFICIENT_FUNDS` + `borrow_operating_line` (`:668-682`) | No | Borrow or convert fewer acres |
+| Duplicate settlement | `ALREADY_SETTLED` (`:870-878`) | No postings | Next crop year (not stated) |
+| No sites | `NO_ENERGY_SITES` + `convert_field_to_energy` (`:871-876`) | No | Convert |
+| Caller kWh | No kWh key admitted as authoritative; the handler reads no args. A tolerated common key would be ignored silently | No | none |
+| Storm damage | Condition falls; generation derates; the floor still pays | Intended external damage | `repair_structure` |
+| Grid outage at export | `GRID_DOWN` -> `PRECONDITION_FAILED`, `get_power_status`, meter intact (`power-system.ts:661-671`) | No | Wait |
+| Lien | `SALE_REQUIRES_LIEN_RELEASE` + `release_lien` (`diversification.ts:82-95`) | No | Release lien |
+| Duplicate export | `ALREADY_SETTLED`/`NO_POWER_EXPORT` (alias `NOTHING_TO_SETTLE`) | No | none |
+| Retirement shortfall | `INSUFFICIENT_FUNDS` + `borrow_operating_line` (`:1398-1412`) | No | Borrow, retire |
 
 ## Trace
 
-Dispatcher → `findTool` → phase → available-tools filter → arg validation → handler → engine guard returns original state → rejected status → failure counter/lock.
+1. Engine refusals return the original state; tool codes are registered domain codes, so none becomes a harness fault.
+2. Cash is checked before postings; once keys guard replays.
+3. The only state-changing failure is storm damage, which is an external event.
 
-## Source-verified specifics and gaps
+## What holds
 
-- Rejections are specific and non-destructive (source-verified).
-- The only incorrect acceptance is the grid-down export with a usable generator (EN-WIN-01).
+- Specific, non-destructive refusals; no cash mint.
+- Idempotent duplicate paths.
+
+## Gaps
+
+- No occupancy refusal exists for perennial/pond/easement/pasture fields - conversion succeeds (EN-WIN-01).
+- Cap and duplicate-settlement guidance is thin (EN-WIN-11).
+- No reading of a missing season defaults to a *higher* multiplier (EN-WIN-12).
+
+## Finding links
+
+EN-WIN-01 (Medium), EN-WIN-11 (Low), EN-WIN-12 (Low).

@@ -1,30 +1,26 @@
-# Three-enterprise shared-capacity farmer - agent readiness audit
+# Three-enterprise shared-capacity farmer - agent-readiness v6 audit
 
-Narrow strategy audited: three activated enterprises (e.g. dairy, greenhouse, apiary) competing for one labour pool, one cooler and one power budget in the same season.
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Chosen three-way contention: **dairy (milking parlor crew hours), flowers (shared flower cooler), apiary (shared automation/power load)**, contending over one labour pool, one cooler and one power budget. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** against current `src/farmbench`.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour: **not re-probed**.
+## Overall verdict: Partially functional
 
-## Overall verdict
+- **Technical support: Partially functional.** Capacity really is one farm-wide pool (crew, machines, trucks, power) and the scheduler arbitrates one pool across every enterprise. Shared-asset use is debited once at farm level. Per-enterprise cost attribution is absent, so an agent cannot see which of the three enterprises pays for what.
+- **Economic viability: Not established.** No fixed-seed 365-day run was executed.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
-
-Enhancement pass: 2 confirmed, 0 corrected, 0 invalidated, 1 new finding (generator fuel is paid twice per litre). Capacity is genuinely one shared, state-derived pool, and the scheduler arbitrates across enterprises with a starvation guard. The unresolved gap is accounting: shared-asset fuel and wear are posted once at farm level with no per-enterprise attribution, so the three enterprises cannot see their own true cost.
-
-## Technical vs economic result
-
-- Technical: shared pool derivation (`capacityResourcesForState`) and per-enterprise round-robin are wired (`work-orders.ts:1489-1508`). Pause/resume states and resume ranking exist.
-- Economic: not verified by a run. Without per-enterprise cost allocation, per-enterprise profit is not measurable from the ledger; the farm total may still be correct (but see NEW-01: the fuel total itself is double-charged).
+Finding counts: Critical 0, High 0, Medium 1, Low 1.
 
 ## Index
 
-| File | Stage |
+| Document | Scope |
 | --- | --- |
-| [stage-1-activation.md](stage-1-activation.md) | Activation |
-| [stage-2-shared-capacity.md](stage-2-shared-capacity.md) | Shared capacity |
-| [stage-3-arbitration.md](stage-3-arbitration.md) | Arbitration |
-| [stage-4-shared-asset.md](stage-4-shared-asset.md) | Shared asset |
-| [stage-5-settlement.md](stage-5-settlement.md) | Settlement |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Verification record |
+| [01-activation.md](./01-activation.md) | Stage 1: three domains activate and tick |
+| [02-shared-capacity.md](./02-shared-capacity.md) | Stage 2: one finite pool of hands/fleet/power |
+| [03-arbitration.md](./03-arbitration.md) | Stage 3: deterministic ranking and resume |
+| [04-shared-asset.md](./04-shared-asset.md) | Stage 4: cooler/generator debited once per use |
+| [05-settlement.md](./05-settlement.md) | Stage 5: per-enterprise output and NAV buckets |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, fixes, regression scenarios |
+| [verification.md](./verification.md) | Verified/not verified, queries, environment |
 
-Evidence labels: source-verified (file:line) / committed-artifact / runtime-probed / historical.
+## Prior-audit state
+
+The prompt's guard says scheduler arbitration/pause/resume and capacity derivation are resolved, and F105-01 (no `enterpriseId` split of shared-asset costs) remains Medium. Current source confirms the scheduler pool is state-derived and shared; F105-01 is re-derived below as TESC-01.

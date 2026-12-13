@@ -1,16 +1,19 @@
 # Gate 9 — Settled and durable
 
-Run identity: seed 1, standard, 730-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
-| Posting | Authority | Evidence |
-|---|---|---|
-| Seed / water / labour | Field operations and cut labour | `crop-completion.ts:1520` |
-| Cooler energy | Night climate/energy postings | `greenhouse-climate.ts`, `infrastructure-assets.ts` |
-| Bunch lot | `harvestToInventory` | `crop-completion.ts:1537` |
-| Sale / cash | `settleFloristDemand` → `postLedgerEntry` | `flower-enterprise.ts:259` |
-| NAV | `computeNav` includes lots and cooler asset | `scoring.ts#computeNav` |
-| Invariants | `assertStateInvariants` | `state/invariants.ts` |
+## Trace tuple
 
-Settlement is de-duplicated by the `year:crop:day` key (`flower-enterprise.ts:285`)
-and cut completion by the cycle/window re-check (`crop-completion.ts:1390`).
-**Verdict: pass (source-verified; replay not re-probed).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | Flower cut completion; `settle_florist_demand`; disposal; cooler energy Night |
+| Handler | `applyFlowerHarvestCompletion`, `postFlowerCutLabour`, `settleFloristDemand`, `disposeFlowerLot`, `postFlowerCoolerOperatingCost` |
+| Duplicate-completion guard | Cut labour uses once-per `(cropId, yearIndex, cut, scope)` posting key (`flowerCutPostingKey`); demand settlement uses once-per `${yearIndex}:${cropId}:${day}` key and is checked before posting; cooler cost posts per Night |
+| Ledger | Balanced double entries: cut labour (`labor`/`cash`), sale (`cash`/`crop_sales`), disposal (`losses`/`cash`), cooler (`cash` credits) |
+| Inventory removal | Sold bunches removed; leftover of touched lots culled rather than duplicated |
+| Replay | Posting keys and persisted settlement rows make a replay of the same cut/settlement a no-op |
+| NAV | `computeNav` reads cash and inventory; no uncounted receivable is minted (settlement pays cash immediately) |
+| Exact source symbol | `flowerCutPostingKey`, `settleFloristDemand`, `postLedgerEntry` |
+| Evidence class | source-verified |
+
+A second cut of the same ordinal in the same year for the same field/zone cannot double-post wages; a second settlement on the same day is refused.

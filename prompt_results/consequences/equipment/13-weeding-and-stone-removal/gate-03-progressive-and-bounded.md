@@ -1,22 +1,21 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-**Verdict: Pass (source-verified).**
+Seedbank/escape, stone bruise risk, compaction, wear and debt worsen under
+explicit clamps and integer settlement.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Repeated escapes/passes, repeated stony harvests |
-| Handler | `advanceWeedSeedbank` (`soil.ts:1249`), `projectWeedSeedbank` (`:1273`), `mechanicalSeedbankAfter` (`application-constraints.ts:1079`), `stoneBruiseDockagePct` (`soil-grading.ts:336`) |
-| Engine mutation | seedbank clamped 0..1; stone clamped 0..3; dockage 0..0.12; damage prob 0..0.3 | 
-| Scheduler / Night caller | Night agronomy |
-| Persisted state | field scalars |
-| Observation | alerts |
-| Recovery action | control passes |
-| Buyer / disposal gate | harvest |
-| Ledger / NAV | bounded integer cents |
-| Exact source symbol | `advanceWeedSeedbank`, `stoneBruiseDockagePct` |
-| Evidence class | source-verified |
+## Bounded curves (source-verified)
 
-Growth scales with elapsed days (`days`), control subtracts a fixed share; stone effects are linear and capped. No unbounded runaway.
+- `stoneLoad` is clamped 0..3; `stoneBruiseDockagePct` = 0.04/load; damage
+  probability 0.1/load capped 0.3; root sensitivity 1.5x.
+- `weedSeedbank` is bounded in field invariants to 0..1; `mechanicalSeedbankAfter`
+  reduces it per pass; `advanceWeedSeedbank` returns seeds with a crop-dependent
+  base; resistance factor clamped 0..1 with efficacy share.
+- Timing injury capped so `sprayDamage` <= 0.5.
+- Compaction bounded 0..1, `compactionUplift` capped 0.25, yield factor floored
+  0.75.
+- Machine wear <= 5 points/pass; breakdown hazard capped.
+- Treatment costs are bounded per species.
 
-## Caveat
-Stone load has no in-season growth source (F13-4), so stone progression is one-directional rather than compounding.
+## Verdict
+
+Progressive and bounded.

@@ -1,37 +1,31 @@
-# Milker specialty audit
+# Milker specialty readiness audit
 
-Entity: `milker` production specialty (label "Milking and parlor care", `minSkill 0.5`). It is a
-specialty assigned through `manage_workforce`, not a role string, and has no separate wage band.
-Output of a source-first audit of `/workspace/farmer-bench`; nothing outside
-`prompt_results/` was modified.
+Entity: the `milker` production specialty (`WORKER_SPECIALTIES.milker`, label "Milking and parlor
+care", `minSkill 0.5`) - a capability assigned to a hired worker, never a role string, with no
+wage band of its own. Scope: specialty assignment, `SPECIALTY_FOR_OPERATION` consumption, dairy
+parlor cadence and hours, SCC/mastitis, bulk-tank temperature, antibiotic withdrawal, and the
+worker's pay/fatigue/retention as far as milking depends on them.
 
-## Overall verdict
+**Overall verdict: Partially functional** (technical support). Economic result **not
+demonstrated**.
 
-**Partially functional** -> **Partially functional** (enhancement pass: verdict retained).
+- Technical support: **Partially functional.** The specialty definition, 0.5 floor, seam
+  persistence, parlor gate, withdrawal/SCC/tank blocks, and the priced milk lot are real. But the
+  specialty lives on `workerSeams` rather than `WorkerState` and is role-free, each collect call
+  charges the whole day's parlor hours instead of one session, and the registered `milking`
+  work-order operation is a shell with no parlor semantics.
+- Economic result: **Not demonstrated.** No fixed-seed 365-day dairy season was run.
 
-- **Enhancement pass:** 3 original findings re-checked against current source: 2 confirmed, 1
-  corrected (MK-01 scope), 0 invalidated, 0 new. See
-  [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
-- **Technical result:** The specialty is defined with the published floor, assigned only above
-  0.5, and gates real parlour work through `SPECIALTY_FOR_OPERATION.milking` and the
-  `manage_livestock collect` path. Milking cadence (2/3x), 2.5 h per 40 cows, parlor stall/session
-  capacity, SCC/mastitis, bulk-tank temperature, antibiotic withdrawal and alternate-outlet gates
-  are all real, and milk is priced from persisted truth with the worker's skill factor. The defects
-  are on the chore path (`assign_task kind=milking` does not enforce the milker specialty and
-  performs no milking; the same gate bypass affects other mapped specialties) and in the default
-  operator selection, which refuses owner milking when a non-milker crew exists.
-- **Economic result:** **Not verifiable** here. Milk revenue and quality deduction paths are
-  source-verified, but no season was run.
+Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
+**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
 
-## Evidence setup
+Stages: [01](stage-01-identity-specialty.md) · [02](stage-02-assignment-working-conditions.md) ·
+[03](stage-03-skills-certifications-training.md) · [04](stage-04-scheduling-capacity-cadence.md) ·
+[05](stage-05-task-assignment-review-authority.md) · [06](stage-06-payroll-morale-retention.md) ·
+[07](stage-07-safety-ppe-health.md) · [08](stage-08-performance-coaching-autonomy.md) ·
+[09](stage-09-milker-duties-interactions.md) · [10](stage-10-failure-modes.md) ·
+[11](stage-11-observation-status.md) · [12](stage-12-economics-invariants-repeatability.md)
 
-Seed `42`, current ruleset, `standard diversified farm`, 365 days. Runtime **not re-probed**.
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Files
-
-- [stage-1-identity-and-qualification.md](stage-1-identity-and-qualification.md) - stages 1-3.
-- [stage-2-scheduling-and-authority.md](stage-2-scheduling-and-authority.md) - stages 4-6.
-- [stage-3-safety-and-performance.md](stage-3-safety-and-performance.md) - stages 7-8.
-- [stage-4-effectiveness-and-economics.md](stage-4-effectiveness-and-economics.md) - stages 9-12.
-- [findings-and-fixes.md](findings-and-fixes.md).
-- [verification.md](verification.md).
+Finding counts: **0 Critical · 0 High · 2 Medium · 4 Low** (MILK-01..MILK-06).

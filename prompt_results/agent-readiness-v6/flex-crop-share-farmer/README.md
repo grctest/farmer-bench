@@ -1,39 +1,32 @@
-# Flex and crop-share lease farmer audit
+# Flex and crop-share lease farmer - agent-readiness audit
 
-Persona: a lease-terms tactician playing a full 365-day season through the public tool surface, whose edge is the contract (fixed, flex, 50/50 crop-share, pasture by acre/AUM) rather than acres or ownership.
+Persona: a lease-terms tactician whose edge is the contract - fixed, flex and 50/50 crop-share terms, notice timing, renewals, share settlement, and acre/AUM pasture leases.
 
-## Overall verdict
+- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, one 40-acre starting lease, opening layer herd `H-001`).
+- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime behaviour **not re-probed**.
 
-**Partially functional.** (Verdict history: original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged.)
+## Verdict
 
-- **Technical support:** the lease tool surface is registered and source-traceable end to end (`create_lease`, `settle_negotiated_lease`, `lease_pasture`, `settle_crop_share`, `give_lease_notice`, `terminate_lease`, `get_lease_status`, `request_rent_renegotiation`, `bid_on_land_auction`), and the Night rent/share settlement paths exist. One Medium defect (notice term keying) and two Low defects (misleading `ignoredArgs`, missing current-map docs) remain.
-- **Economic viability:** **not established.** This was a source-only audit. No fixed-seed 365-day dispatcher run was authorized, so persona profitability is not claimed.
+- Overall: **Partially functional**.
+- Technical support: all lease tools are registered, validated and persisted; notices, renewal, crop-share and flex settlement run on the Night passes. Two material gaps remain: a lease created after an installment day never pays that installment (FL-1, economically exploitable), and renegotiation has no per-lease/year guard (FL-2).
+- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic shows the tenant can avoid half or more of the first year's rent by leasing after day 1, which is an exploit, not a viable strategy.
 
-Fixed evidence setup for every claim: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed.**
+## Document index
 
-## Index
+| Document | Stage |
+| --- | --- |
+| `01-orientation.md` | 1 Orientation |
+| `02-terms-and-acquisition.md` | 2 Terms and acquisition |
+| `03-rent-and-renegotiation.md` | 3 Rent and renegotiation |
+| `04-notices-and-renewal.md` | 4 Notices and renewal |
+| `05-crop-share-and-flex-settlement.md` | 5 Crop-share and flex settlement |
+| `06-pasture-terms.md` | 6 Pasture terms |
+| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
+| `findings-and-fixes.md` | all |
+| `verification.md` | all |
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source-verified) |
-| 2 Terms and acquisition | [stage-2-terms-acquisition.md](stage-2-terms-acquisition.md) | Functional (source-verified) |
-| 3 Rent and renegotiation | [stage-3-rent-renegotiation.md](stage-3-rent-renegotiation.md) | Functional with caveats |
-| 4 Notices and renewal | [stage-4-notices-renewal.md](stage-4-notices-renewal.md) | Partially functional (F-80-1) |
-| 5 Crop-share and flex settlement | [stage-5-crop-share-flex.md](stage-5-crop-share-flex.md) | Functional (source-verified) |
-| 6 Pasture terms | [stage-6-pasture-terms.md](stage-6-pasture-terms.md) | Functional with caveat (F-80-2) |
-| 7 Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Not verifiable (economic) |
+## Re-audit guard
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical, 0 High, 1 Medium, 2 Low.
-
-Verification and limits: [verification.md](verification.md).
-
-## Enhancement pass
-
-Re-verified source-first on the enhancement pass: 3 findings touched - 2 confirmed, 1 corrected (F-80-1 impact), 0 invalidated, 0 new. F-80-1's stale-notice effect is worse than originally stated: it blocks renewal rather than merely misleading status. No runtime probe was authorized; all claims remain source-verified.
-
-## Evidence labels
-
-- **source-verified** — read directly in `src/farmbench` at the cited symbol/line.
-- **committed-artifact** — a checked-in artifact; dated evidence only.
-- **runtime-probed** — none in this audit.
-- **historical** — prior-audit notes carried as leads only.
+- F1 (Medium, prior: notice keys omit `yearIndex`) - **not reproduced**: `give_lease_notice` now writes `lease_notice:<id>:<day>:<year>` beside the legacy key, and `renewLeasesOnNoticeDay` prefers the year-stamped entry and treats an entry from another year as stale (timely = null), so a year-0 notice cannot excuse or terminate the year-1 term (`src/farmbench/engine/lease-engine.ts`, notice block lines ~1594-1617, renewal lines ~1640-1660).
+- F2 (id reuse) - **not reproduced as specified**: the renegotiation id still uses array length + 1 (`request_rent_renegotiation`, `land-auctions.ts`), but expired/decided records are retained, so reuse needs record deletion; reported as FL-3 (Low) because it is a structural risk, not a live collision.
+- F3 (flex amount) / F4 (shortfall receivables) - **not reproduced as open defects**: the flex Night settlement floors the landlord payment at the agreed annual rent (`settleDueCropShare`, lines ~1223-1245), and a rent shortfall posts the uncovered remainder to `accounts_payable` (`leaseRentNight`, `obligations-night.ts`), which `outstandingObligationsCents` includes in NAV.

@@ -1,37 +1,21 @@
-# Stage 02 — Acquisition: cash, lease and used condition
+# Stage 2: Acquisition: cash, lease and used condition
 
-**Stage question:** Does `buyMachine` debit 700000¢ once, refuse a second purchase, keep a live 15750¢ lease obligation, and make a used roller genuinely worse (condition 58, higher hazard) rather than a discount label?
+Verdict: **Functional**. The earlier ROLLER-R-01 caveat (a second roller purchase allowed) is resolved in current source: the roller is not in the starting fleet, so the owned-equipment guard refuses a duplicate.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `buy_machine`/`lease_machine` (`src/farmbench/tools/registry/machinery.ts`)
+→ `buyMachine` (`src/farmbench/engine/equipment-acquisition.ts:72`) →
+equipment/cash post (`machinery.ts:1267-1285`) → `MachineState` →
+`machineDelivered` (`src/farmbench/engine/machinery.ts:747`) →
+`MACHINE_DELIVERED` notice (`src/farmbench/engine/machinery-system.ts:2267`).
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Buy debits cash once / posts ledger | `src/farmbench/engine/equipment-acquisition.ts:63` (`buyMachine`); `tools/registry/machinery.ts:820` | source-verified | true |
-| Second buy refused (not in starting fleet) | `tools/registry/machinery.ts:607-613` | source-verified | true |
-| Lease 15,750¢/month, 12 months, repossessed | `tools/registry/machinery.ts:1653`; `engine/equipment-acquisition.ts:104` (`leaseMachineCostCents`) | source-verified | true |
-| Used arrives condition 58 | `engine/machinery.ts:639` (`USED_MACHINE_CONDITION`) | source-verified | true |
-| Lower condition -> higher hazard, lower rate | `engine/machinery.ts:317-328`, `:374-388` | source-verified | true |
-| Invariants see balanced state | `engine/state/invariants.ts:117` | source-verified | true |
-
-## Trace
-
-`get_machinery_status` -> `buy_machine`/`lease_machine` -> catalog lookup, tier gate (T1 passes), cash/lease checks -> `applyEffects` posts ledger -> `buyMachine` appends machine (or lease schedules 11 payments) -> `assertStateInvariants` -> NAV.
-
-## Specifics and gaps
-
-- The roller is not in `starting_fleet`, so a second buy is refused with `DUPLICATE_EQUIPMENT`. This contradicts the prompt's "ROLLER-R-01 remains open" caveat; current source appears to have closed it.
-- Leased kit carries no purchase equity and cannot be sold or auctioned.
+| Cash 700,000¢ debited once, ownership stamped | `machinery.ts:907-911, 1267-1285`; `buyMachine` records purchase basis (`src/farmbench/engine/tax.ts#recordPurchaseBasis`) | One posting; replay marker `machinery.ts:941-959` | source-verified |
+| Yard inventory receives it | `state.machinery.machines` append `machinery.ts:1299-1301` | Yes | source-verified |
+| Second purchase refused | `duplicateEquipmentAcquisition` `machinery.ts:606-618` | Refused with `DUPLICATE_EQUIPMENT` (not a starting-fleet unit) | source-verified |
+| Lease is a live 15,750¢ obligation | `lease_machine` handler; `leaseMachineCostCents` `equipment-acquisition.ts:107`; monthly postings + expiry stamps | Yes, 12-month term | source-verified |
+| Leased roller returned or re-charged, not free | `repossessExpiredLeases` `machinery-system.ts:1641`; lease-expired binding refusal `machine-capability.ts:160-181`; leased resale 0 `machinery.ts:623` | Matches | source-verified |
+| Used path is worse: price, work rate, hazard | condition 58/2,000 h `machinery.ts:1186-1200`; `machineWorkRateFactor` `427-434`; `breakdownHazard` `342-352` | Cheaper, rate ≈0.86, hazard higher than a fresh unit | source-verified |
+| One balanced transaction visible to invariants | `assertStateInvariants` on post-invoke state (`src/farmbench/runner/dispatcher.ts`); `postLedgerEntry` balanced pairs | Yes | source-verified |

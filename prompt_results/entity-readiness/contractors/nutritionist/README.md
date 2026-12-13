@@ -1,50 +1,52 @@
 # Nutritionist (`nutritionist`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-12-nutritionist.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**; no runtime probe. Fixed setup for any future probe: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically -> Partially functional technically; economic result not established.**
+**Partially functional.**
 
-`SPECIALISTS.nutritionist = { label: 'Nutritionist', costCents: 12_000, lagDays: 2, accuracy: 0.82, bias: 0.10, conflict: true }` (`src/farmbench/engine/consultation.ts:52-59`) - matches the prompt.
+- **Technical result: Partially functional.** The specialist, the paid consult with a two-day lag, the reply stream, the conflict gate at application and the `apply_advice` action that turns a reply into a bounded ration change all exist. The ration application is the weak part: it targets the first dairy cow/first herd regardless of the advised herd, draws feed from any allowed lot regardless of species, and assesses copper risk at a fixed 1 kg while consuming up to 8 kg per lot.
+- **Economic result: Not established.** No seeded run; the 12,000c fee versus FCR/health gains is not measured from source.
 
-The nutritionist is the one specialist with an explicit advice-application helper: `applyNutritionistAdvice` (`src/farmbench/engine/consultation.ts:776`), so its advice is not only prose.
+Runtime behaviour: **not re-probed.**
 
-Enhancement pass: all 8 stage rows re-checked against current source; no runtime probe. 7 confirmed, 1 corrected, 0 invalidated, 2 new. See [verification.md](verification.md).
+## Index
 
-## Stage matrix
+| Document | Section-3 stage |
+|---|---|
+| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | 1. Identity, service ID and discovery |
+| [stage-02-what-it-does.md](stage-02-what-it-does.md) | 2. What it does versus what it records |
+| [stage-03-lag-cycles.md](stage-03-lag-cycles.md) | 3. Lag windows and production cycles |
+| [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | 4. Booking, lead time and capacity |
+| [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | 5. Pricing and reputation |
+| [stage-06-quality-gates.md](stage-06-quality-gates.md) | 6. Quality of service and enabling gates |
+| [stage-07-cancellation-failure.md](stage-07-cancellation-failure.md) | 7. Cancellation, penalties and failure modes |
+| [stage-08-interactions.md](stage-08-interactions.md) | 8. Interaction with herds, feed and staff |
+| [stage-09-settlement-ledger-nav.md](stage-09-settlement-ledger-nav.md) | 9. Settlement and ledger/NAV |
+| [stage-10-standing-reputation.md](stage-10-standing-reputation.md) | 10. Standing and reputation |
+| [stage-11-observation.md](stage-11-observation.md) | 11. Observation and the next enabling tool |
+| [stage-12-ration-copper-substance.md](stage-12-ration-copper-substance.md) | 12. Ration, FCR, phase-feed and copper substance |
+| [stage-13-profit-invariants.md](stage-13-profit-invariants.md) | 13. Profit, invariants and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](verification.md) | What was and was not verified |
 
-| # | Stage | Verdict | Evidence |
+## Finding counts
+
+Critical 0 · High 0 · Medium 5 · Low 3. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Published terms checked against source
+
+| Term | Prompt | Source | Match |
 |---|---|---|---|
-| 1 | Discovery | Fully functional | `SPECIALISTS`, `manage_consultation` |
-| 2 | Fee/lag | Fully functional | 12,000c, 2-day reply |
-| 3 | Accuracy/bias/conflict | Fully functional | 0.82 / 0.10 / conflict true |
-| 4 | Topic scope | Fully functional | `nutrition` topic (`consultation.ts:163`) |
-| 5 | Brief/capacity | Fully functional | shared caps and brief rules (`MAX_CONSULTATIONS = 24`, `MAX_CONSULTS_PER_SPECIALIST = 6`, `MIN_BRIEF_CHARS = 12`) |
-| 6 | Advice applied | Fully functional (corrected) | `applyNutritionistAdvice` (776) mutates the herd/ration recommendation - but only after a cleared second opinion (the nutritionist is always conflicted) and after the copper gate; reply expiry is not checked (NEW-01) and the target herd is not bound to the brief (NEW-02) |
-| 7 | Second opinion | Fully functional | `resolveSecondOpinion` (`:1007`, nutritionist branch `:1022`) |
-| 8 | Profit/invariants | Not established | 12,000c vs improved FCR needs a run |
+| Specialist id / label | `nutritionist` / "Nutritionist" | `consultation.ts:52-60` | yes |
+| Fee / lag | 12,000c / 2 days | `consultation.ts:52-60` | yes (exact catalog fee) |
+| Accuracy / bias / conflict | 0.82 / 0.10 / true | `consultation.ts:52-60` | yes |
+| Topic | `nutrition` | `consultation.ts:158-167` | yes |
+| Brief / caps | 12 chars / 24 / 6 | `consultation.ts:95-103,306-398` | yes (NUT-04 for the lifetime cap) |
+| Copper gate | `assessCopperRisk` | `src/farmbench/engine/livestock-nutrition.ts:648-675`; `consultation.ts:866-890` | live, but at a fixed 1 kg dose (NUT-03) |
 
-## Findings
+## Design context read
 
-No material finding.
-Method: [verification.md](verification.md).
-
-## New findings (enhancement pass)
-
-### NEW-01 (Medium) - `apply_advice` accepts an expired nutritionist reply
-
-- Evidence class: **source-verified**.
-- File/symbol: `src/farmbench/engine/consultation.ts:776` (`applyNutritionistAdvice`); expiry stamped at `:435` and `:449-450`; freshness predicate `consultationIsFresh` at `:1136`.
-- Why: the apply path checks that the reply resolved (`:790-804`), that it was not already applied (`:805-812`) and the conflict second-opinion gate (`:813-826`), but it never checks `expiresYearIndex`/`expiresDay`. Advice alerts (`:1366-1371`) and the union-rep payroll gate (`:1198-1212`, `:1230-1236`) do enforce freshness, so a 90+ day-old nutritionist reply can still become a real ration/inventory write through `manage_consultation action=apply_advice`.
-- Fix: after the resolved-reply check in `applyNutritionistAdvice`, reject with `code: 'ADVICE_EXPIRED'` and `enablingTool: 'manage_consultation action=request'` when `!consultationIsFresh(record, state.clock)`.
-- Positive regression: a fresh reply (day 89) still applies the ration change. Negative regression: a reply on day 91 returns `ADVICE_EXPIRED` and leaves inventory, herd feed reserve and `adviceApplied` untouched.
-
-### NEW-02 (Medium) - Advice is applied to a herd the brief never selected
-
-- Evidence class: **source-verified**.
-- File/symbol: `src/farmbench/engine/consultation.ts:831-833`; `ConsultationRecord` `:212-259`; `manage_consultation` schema `src/farmbench/tools/registry/consultation.ts:43-60`.
-- Why: `applyNutritionistAdvice` chooses `state.livestock.find((c) => c.speciesId === 'dairy_cow') ?? state.livestock[0]`. Neither the request record nor the tool schema carries a herd id, so a brief about a beef herd, a ewe flock or a sick group is applied to the dairy herd when one exists; the result names the `herdId` only after the write. Feed-lot selection is also species-agnostic: `RATION_FEED_PRODUCT_IDS` (`:753-766`) includes broiler and layer rations for any herd.
-- Fix: accept an optional `herdId` on the consultation request, persist it on `ConsultationRecord`, and require `applyNutritionistAdvice` to target exactly that herd (reject `VALIDATION_ERROR` when absent or ambiguous); filter feed lots by species-appropriate ration ids.
-- Positive regression: with a dairy herd and a beef herd, a brief naming the beef herd changes only the beef herd. Negative regression: an absent or unknown herd id returns a non-destructive validation error with no herd or inventory change.
+Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with emphasis on `information-programs.md#Professional consultations`, `livestock-systems.md#Nutrition and growth`, `livestock.md`, `livestock-systems.md#Disease and health`, `simulation.md`, `scheduler.md`, `finance.md`, `finance-night.md`, `community-welfare.md#Counterparty reputation`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md` and `tools.md`. Semantic `lat search` was unavailable; navigation used direct reads.

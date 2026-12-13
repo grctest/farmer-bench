@@ -1,78 +1,88 @@
 # Findings and fixes
 
-Ranked by severity. Evidence classes: source-verified (file:line), committed-artifact, runtime-probed, historical.
+Ranked Critical / High / Medium / Low. Each finding is source-verified with a
+live-caller chain; no runtime probe was run in this pass (batch rules), so
+runtime behavior is **not re-probed**.
 
-## F05-01
+No Critical findings.
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/info-state.ts:268` `adviceAlerts`; callers `src/farmbench/tools/registry/info-advice.ts:406`, `:763`; missing from `src/farmbench/engine/observe-views.ts:3406-3412`
-- Why: The pre-expiry advice warning is only returned inside a `get_advice` reply. The central observation publishes imagery and consultation alerts but not advice alerts, so an agent that stops reading advice never learns its retained advice is about to expire. The warning therefore cannot protect a decision the agent makes from other tools.
-- Re-verified: `adviceAlerts` has exactly two callers, both in `info-advice.ts` (`:406`, `:763`); `observe-views.ts:3406` spreads `imageryAlerts` and `:3412` spreads `consultationAlerts` with no advice spread (source-verified).
-- Improved fix: In the observation-tail assembly at `observe-views.ts:3406`, add the advice alerts beside the imagery and consultation spreads. Do not spread `AdviceAlert` directly: `AlertObservation` requires `kind` (`observe.ts:1412-1414`) and `AdviceAlert` has none (`info-state.ts:257-266`), so map each to `{ ...alert, kind: 'event' }`. Also consider surfacing already-expired reads: `adviceAlerts` filters through `activeAdviceReads` (`info-state.ts:273`), so an expired advice read disappears silently instead of being flagged as expired (imagery keeps `days < 0` alerts).
-- Positive regression scenario: a state with one `AdviceRead` expiring tomorrow must produce an `AdviceAlert` with `kind: 'event'` in `buildObservation`; refreshing via `get_advice` clears it.
-- Negative regression scenario: a state with no `adviceReads` must produce no advice alerts and must not throw.
+## ST-01 - High - Expired imagery orders are never pruned, so the 12-order cap permanently disables the refresh tool every imagery alert names
 
-## F05-02
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/imagery.ts#MAX_IMAGERY_ORDERS` = 12 (51-52);
+  `orderImagery` refuses at `orders.length >= MAX_IMAGERY_ORDERS` with
+  `RECORD_CAP_EXCEEDED` (153-156) and appends (236-239); nothing in `src/`
+  filters or retires `extendedSystems.imagery.orders`
+  (`applyImageryPrescription` does not remove, 264-346). The alert source is
+  `imageryAlerts` (364-379), which names `order_imagery` as `enablingTool`
+  (354, 377); it is aggregated into the observation at
+  `src/farmbench/engine/observe-views.ts:4404`.
+- **Why:** after 12 purchases the agent gets `RECORD_CAP_EXCEEDED` forever while
+  the alert keeps telling it to re-order. A 14-day satellite cadence hits the
+  cap around day 169 of a 365-day season, a 7-day drone cadence around day 85.
+  The docs say "only twelve orders are retained"
+  (`lat.md/crops.md#Precision imagery and decision support`), implying
+  eviction that does not exist.
+- **Exact fix:** in `orderImagery`, prune expired orders (or evict the oldest)
+  before the cap check, mirroring `recordAdviceRead`
+  (`src/farmbench/engine/info-state.ts:229-237`); optionally keep a bounded
+  history. Add a test that the 13th order succeeds after expiry.
+- **Positive regression scenario:** with 12 expired orders, a new order is accepted and the alerts point to a working tool.
+- **Negative regression scenario:** 12 fresh orders still return
+  `RECORD_CAP_EXCEEDED`, and `apply_imagery_prescription` still refuses stale
+  orders.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/imagery.ts:87-92` `imageryExpiry`
-- Why: When a legacy order lacks `validUntilYearIndex`, expiry is assumed to fall in `orderedYearIndex`. An order bought near day 360 with a 7–14 day revisit actually expires in the next year, so freshness and the pre-expiry alert are evaluated on the wrong date.
-- Re-verified: `imageryExpiry` still returns `infoDate(order.validUntilYearIndex ?? order.orderedYearIndex, order.validUntilDay)` (`imagery.ts:87-92`); new orders always carry the year (`:195-206`) (source-verified). The fix is valid, but see NEW-01: `assertImageryState` (`invariants-extra.ts:1695`) assumes no year wrap, so the wrap case must be fixed in both places.
-- Exact fix: When `validUntilYearIndex` is undefined, return `addInfoDays(infoDate(order.orderedYearIndex, order.orderedDay), IMAGERY_PRODUCTS[order.productId].revisitDays)` instead of reusing `orderedYearIndex`.
-- Positive regression scenario: order on year 0 day 360 with `revisitDays` 14 → expiry year 1 day 9, alert fires on year 1 day 7.
-- Negative regression scenario: an order already carrying `validUntilYearIndex` is unchanged.
+## ST-02 - Low - `get_advice`'s `alerts` field omits already-expired retained reads
 
-## F05-03
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/info-advice.ts:406` and `:764` return
+  `adviceAlerts(info.adviceReads, current)`, and
+  `src/farmbench/engine/info-state.ts#adviceAlerts` (268-292) starts from
+  `activeAdviceReads`, so expired reads are filtered out. The observation has a
+  separate expired-read alert: `src/farmbench/engine/observe-alerts.ts:2823-2843`.
+- **Why:** the same retained read is reported as expired by `get_observation` but
+  invisible in `get_advice`'s own alert list, even though `get_advice` is the
+  refresh tool. `staleRead` only reports it when the agent already knows the id.
+- **Exact fix:** include one alert per retained-but-expired read in the
+  `get_advice` response (reuse the `observe-alerts.ts` message), or expose the
+  observation's alert list beside the read.
+- **Positive regression scenario:** after a read expires, `get_advice {}` lists
+  an expired alert with `enablingTool: 'get_advice'` and the read id.
+- **Negative regression scenario:** fresh reads still produce no expiry alert.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/imagery.ts:349-380` `ImageryAlert`, `imageryAlerts`
-- Why: The alert payload carries no `fieldId` or `productId`, and an expired reading is only `severity: 'low'`. An agent must parse the message string to call `order_imagery`, and a fully stale reading looks no more urgent than a benign notice. The filter `days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS` is also redundant because negatives already satisfy `<= 2`.
-- Re-verified: `ImageryAlert` (`imagery.ts:349-356`) has only id/kind/message/severity/enablingTool/daysToExpiry; `severity` is `low` for `days < 0` and `medium` otherwise (`:376`); the filter at `:368` is redundant as described (source-verified). The severity union already permits `high` (`:353`), so the fix is valid as written.
-- Exact fix: Add `readonly fieldId: string; readonly productId: ImageryProductId;` to `ImageryAlert`, populate from `order`, set `severity: days < 0 ? 'high' : 'medium'`, and reduce the filter to `days <= IMAGERY_EXPIRY_WARNING_DAYS`.
-- Positive regression scenario: expired order → one alert with `severity: 'high'`, `fieldId`, `productId`, `enablingTool: order_imagery`.
-- Negative regression scenario: an order expiring in 5 days → no alert.
+## ST-03 - Low - Imagery alert severity is inverted: stale is `low`, expiring is `medium`
 
-## Counts
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/imagery.ts#imageryAlerts` (369-379):
+  `severity: days < 0 ? 'low' : 'medium'`.
+- **Why:** an already-expired reading blocks `apply_imagery_prescription`
+  (`PRECONDITION_FAILED`, 274-283) while an expiring one is still usable; the
+  more urgent state is ranked lower.
+- **Exact fix:** return `high` for `days < 0`, `medium` for `0..2` (or a graded
+  scale), consistent with the advice alert which uses `high` at `daysToExpiry <= 1`
+  (`src/farmbench/engine/observe-alerts.ts:2847-2849`).
+- **Positive regression scenario:** stale imagery ranks above expiring imagery in the alert list.
+- **Negative regression scenario:** the alert ids, enabling tool and day counts stay unchanged.
 
-- Critical: 0
-- High: 0
-- Medium: 2 (F05-01, NEW-01)
-- Low: 2 (F05-02, F05-03)
+## ST-04 - Low - `get_imagery_status.stale` counts expiring readings as stale
 
-Correction: the original counts line claimed `Low: 3` while listing F05-02, F05-03 "plus the redundant-filter note folded into F05-03" - a folded note is not a separate finding. The original tally is 1 Medium + 2 Low; this pass adds NEW-01 (Medium).
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/imagery.ts:97`:
+  `stale: imageryAlerts(state).length`; `imageryAlerts` includes `days <= 2`.
+- **Why:** an agent reading `stale` believes two-day-warning readings are
+  already unusable, when `imageryFresh` still accepts them.
+- **Exact fix:** report `stale` as orders with `daysToExpiry < 0` and a separate
+  `expiringSoon` count for `0..2`.
+- **Positive regression scenario:** a reading expiring tomorrow counts as expiring, not stale.
+- **Negative regression scenario:** an expired reading still counts as stale and still alerts.
 
-## New findings (enhancement pass)
+## Notes (not findings)
 
-## NEW-01 - Medium - Year-end imagery purchase is rejected by its own invariant
-
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/imagery.ts:195-206` `orderImagery`; `src/farmbench/engine/state/invariants-extra.ts:1688-1697` `assertImageryState`; enforcement `src/farmbench/runner/dispatcher.ts:1518-1534`
-- Why: `orderImagery` computes expiry with `addInfoDays`, which wraps into the next year, so an order placed within `revisitDays` of day 365 stores `validUntilDay` (e.g. 9) smaller than `orderedDay` (e.g. 360). `assertImageryState` rejects exactly that (`order.validUntilDay < order.orderedDay`, `invariants-extra.ts:1695`), and the dispatcher runs invariants after every tool call and converts the failure into a `VALIDATION_ERROR` with `INVARIANT_VIOLATION`. The purchase is therefore impossible in the last 7-14 days of every crop year (window depends on product), and the error blames the agent's call rather than the wrap.
-- Exact fix: Compare absolute days in `assertImageryState` using `validUntilYearIndex ?? orderedYearIndex` (year*365 + day >= ordered year*365 + ordered day) and keep the `validUntilDay <= 365` bound. No change is needed in `orderImagery`, which already stores the correct year-aware expiry.
-- Positive regression scenario: buying satellite NDVI on day 360 succeeds, persists `validUntilYearIndex: year+1, validUntilDay: 9`, and passes the invariant.
-- Negative regression scenario: a mid-year order (ordered day 100, expiry day 114) is still accepted, and a genuinely corrupt order with expiry before purchase is still rejected.
-
-## Enhancement pass summary
-
-- F05-01 - confirmed; fix improved (kind mapping for `AlertObservation`; expired reads noted).
-- F05-02 - confirmed; fix valid, with the invariant follow-up in NEW-01.
-- F05-03 - confirmed; fix valid.
-- Counts - corrected (1 Medium + 2 Low originally, not 3 Low).
-- NEW-01 - added (Medium, source-verified).
-- README verdict changed Fully functional -> Partially functional because of NEW-01.
-- Runtime: not re-probed; no dispatcher probe was authorized.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F05-01 | Medium | OPEN | `adviceAlerts` still has only two callers, `tools/registry/info-advice.ts:406,763`; the observation alert list (`engine/observe-views.ts:3392-3434`) still spreads imagery and consultation alerts but not advice. |
-| F05-02 | Low | OPEN | `engine/imagery.ts:87-92` still falls back to `orderedYearIndex` when `validUntilYearIndex` is absent. |
-| F05-03 | Low | OPEN | `ImageryAlert` (`engine/imagery.ts:349-356`) still lacks `fieldId`/`productId`, expired readings are still `severity: 'low'` (`:376`), and the filter at `:368` is still redundant. |
-| NEW-01 | Medium | OPEN | `engine/state/invariants-extra.ts:1695` still compares day-of-year only (`validUntilDay < orderedDay`), so a year-wrapped order from `imagery.ts:195-206` is still rejected. |
-<!-- closure-pass:end -->
+- `offsetInfoDays` has exactly one caller (the provisional label day,
+  info-advice.ts:612). Live but narrow.
+- Imagery estimates are drawn on the seeded `imagery` stream; with the published
+  run seed the noise is recomputable and two of the three truth inputs
+  (`cumulativeQuality`, `nitrateNitrogenKgHa`) are not in the public field view,
+  so the "hidden truth" is reconstructible. That is a truth-concealment issue
+  shared with the honest-advice audit's AD-01, outside this staleness lens.
+- The 365-day A/B evidence run was not performed: **not re-probed**.

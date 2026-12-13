@@ -1,43 +1,35 @@
-# Stage 2 — Planting gate
+# Stage 2 - Planting gate
 
-Does the frost-tender planting gate actually block or condition sowing, with
-the crop list reachable?
+Question: does the frost-tender planting gate actually block or condition sowing, with the crop list reachable?
+
+## Path
+
+`tools/registry-work-order-planting.ts` resolves the gate:
+
+1. The forecast is `dailyWeather(seed, clock.day).tMinC` when a seed is available; a caller `forecastMinC` is ignored and echoed (`ignoredForecast`).
+2. The protected-structure buffer is added once through `protected-cultivation.ts#frostAdjustedForecastMinC`.
+3. `water-rights.ts#frostPlantingGate` runs with `cropId`, the effective forecast and the caller's explicit `frostOverride`.
+
+`frostPlantingGate`:
+
+- returns ungated for a crop not in `FROST_TENDER_CROPS` (the 14 keys of `FROST_CROP_HARDINESS_C`);
+- takes the threshold from `PLANTING_FROST_HARDINESS_C[cropId] ?? 2` (same table);
+- gates when `effectiveForecast <= thresholdC`, with `failedStandRisk` 0.65 (severe, <= 0 C) or 0.3;
+- requires an explicit override unless `override: true`, which returns a warning instead.
 
 ## What works
 
-- `frostPlantingGate` (`water-rights.ts:1230`) returns `{gated, requiresOverride,
-  failedStandRisk, warnings}` for any crop in `FROST_TENDER_CROPS`, using the
-  crop's hardiness (`PLANTING_FROST_HARDINESS_C`) and a +3 °C protection-buffer
-  decision threshold. Non-tender crops pass ungated.
-- The tool refuses to book without an override when `requiresOverride`
-  (`registry-work-order-planting.ts:1450-1462`), so the gate is a real block,
-  not a notice.
-- Overriding is not free: `plantingFrostStandFails` (`work-order-planning.ts:354`)
-  draws on the isolated `planting.frost` stream against the gate's
-  `failedStandRisk` (0.65 severe / 0.3 moderate), so planting into forecast
-  frost can fail the stand.
-- The tender list is reachable: `FROST_TENDER_CROPS` (`water-rights.ts:1202`) is
-  exported and shadows `FROST_CROP_HARDINESS_C`.
+- The shared tender list and hardiness table are used here, so oats/barley (-5 C) are not gated like pumpkin (+2 C).
+- The caller cannot clear the risk with a made-up forecast; the seeded value wins.
+- The buffer is applied exactly once.
+- The override is explicit and warning-labelled.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **Two tender lists can drift.** `weather.ts:49-56` defines a private
-  `FROST_TENDER_CROPS` that "mirrors" the water-rights list but contains only
-  five crops (pumpkin, dry_bean, potato, corn_early, sugar_beet), while
-  `water-rights.ts` includes oats, barley and the ornamental/perennial entries.
-  `frostHarvestGate` uses the weather list; `frostPlantingGate` uses the
-  water-rights list. A crop can be gated at planting but not at harvest (or
-  vice versa).
-- **The gate is regional-weather driven** (see Stage 1), so it can miss a field
-  frost pocket.
-- **The gate uses the crop's planting hardiness, not its current stage.** The
-  `hardinessC` argument lets a caller override, but the default is the planting
-  table, which may not match post-emergence hardiness (`hardinessThresholdC`).
+- The forecast is regional (`dailyWeather`), not the field microclimate, so a frost-pocket field can be planted into an unforecast frost (FC-05).
+- The tender list and hardiness values are not published to the agent through any tool, so the gate's conditions are invisible except by trial (see stage 1).
+- `FROST_HARDINESS_PROVISIONAL_CROP_IDS` marks flower and perennial entries as estimates, but the planting tool does not disclose that.
 
-## Fix
+## Stage verdict
 
-1. Import `FROST_TENDER_CROPS` from `water-rights.ts` in `weather.ts` instead of
-   duplicating it (this is the remaining half of the documented C-05).
-2. Feed field-local forecast temperature into the gate.
-3. Document the relationship between the planting hardiness table and the
-   post-emergence hardiness table.
+Blocking/conditioning: yes, functional. Crop list reachable by the engine, not by the agent.

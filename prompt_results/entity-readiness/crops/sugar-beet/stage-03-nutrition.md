@@ -1,55 +1,42 @@
-# Stage 03 - Nutrition: good and bad (sugar beet)
+# Stage 3 - Nutrition: good and bad
 
-**Stage question:** At a 150 lb/ac N reference, do fertilizer application, beta uptake and harvest settlement move N/P/K, does nitrogen stress respond, and does late heavy N lower sucrose/raise impurities while wet-ground denitrification and stale lime have consequences?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `fertilise_field`, soil report. |
-| Reachable | Pass | source-verified | Needs product + delivery + trafficable field. |
-| Executed | Pass | source-verified | Fertilizer completion applies. |
-| Effective | Pass | source-verified | Soil pool, sugar content respond. |
-| Observable & recoverable | Pass | source-verified | Soil report / alerts. |
-| Settled & durable | Pass | source-verified | Pools persist; mass balance. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+The reference is 150 lb N/ac, with a real risk that excess late N lowers sucrose and raises impurities.
+Product conversion, beta uptake, per-tick uptake and harvest settlement must move N/P/K and nitrogen stress
+must respond. Good practice is split N inside the curve with lime; bad practice is late heavy N, stale lime,
+fall N on wet ground, or expecting fixation.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| N reference 150 | `sugar_beet.json:108` | source-verified | confirmed |
-| Product -> nutrients | `fertilizer.ts#fertilizerNutrientApplication` | source-verified | confirmed |
-| Beta uptake shape | `nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak`; sugar beet alpha/beta `nutrient-demand.ts:68-72` | source-verified | confirmed |
-| Uptake draws soil | `crop-nutrients.ts#applyCropNutrientUptake` | source-verified | confirmed |
-| Harvest export settles | `crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified | confirmed |
-| N stress factor | `yield.ts#nitrogenStressFactor` | source-verified | confirmed |
-| Excess N lowers sugar | `sugarBeetQuality` (`crop-quality.ts:320-352`): `- max(0, nitrogen-150)*0.008` | source-verified | confirmed |
-| Excess N raises tare via water | `crop-quality.ts:339-345` | source-verified | confirmed |
-| Denitrification | `soil.ts#dailyDenitrificationLossKgHa` | source-required | confirmed |
-| Mass balance | `soil.ts#nutrientMassBalance` | source-required | confirmed |
-| Lime staleness | `soil-grading.ts#limeStaleStatus`, `#limeStalenessYieldFactor` | source-verified | confirmed |
-| No self-fixation | legume-only `cropNitrogenFixationFraction`; no sugar-beet entry | source-required | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| 150 lb/ac reference | `catalog/data/crops/sugar_beet.json` | source-verified |
+| Product -> N/P/K and soil | `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`; `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` -> `src/farmbench/engine/soil.ts#applyNutrients` | source-verified |
+| Beta uptake and draw | `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`, `#nutrientDemandForGddInterval`, `#betaUptakePeak`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` from `agronomy.ts` | source-verified |
+| Harvest export | `crop-nutrients.ts#settleCropNutrientsAtHarvest` from harvest and zone completion | source-verified |
+| N stress responds | `src/farmbench/engine/yield.ts#nitrogenStressFactor` | source-verified |
+| Excess N lowers sucrose | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` (`Math.max(0, nitrogen - 150) x 0.008` on sugar, tare from water) | source-verified |
+| Timing/retention | `src/farmbench/engine/nutrient-timing.ts#fallAnhydrousAllowed`, `#wetSpringRetention`, `#splitNitrogenEfficacy`; `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication` | source-verified |
+| Denitrification/mass balance | `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | source-verified |
+| No self-fixation | `src/farmbench/engine/nutrient-demand.ts#cropNitrogenFixationFraction` (no sugar beet) | source-verified |
+| Stewardship audit | `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine`, `#stewardshipAudit` | source-verified |
 
 ## End-to-end trace
 
-1. **Tool** - `fertilise_field` / lime / amendment.
-2. **Schema** - validated product ids/rates.
-3. **Handler** - `crop-operations.ts#applyFertilizerWorkOrder`, `#applyLimeWorkOrder`.
-4. **Engine mutation** - `soil.ts#applyNutrients`/`#applyLime`; per-tick `applyCropNutrientUptake`.
-5. **Scheduler/Night** - order completes in agronomy pass; denitrification/mineralisation nightly.
-6. **Observation** - `get_soil_report`.
-7. **Ledger/NAV** - input debits; standing value.
-8. **Invariants** - soil pools; mass balance.
+- **Public tool/action:** `fertilise_field`, `get_soil_report`, `apply_lime`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`.
+- **Handler:** `applyFertilizerWorkOrder`/`applyLimeWorkOrder`.
+- **Engine mutation:** soil N/P/K, pH; stand uptake.
+- **Scheduler/Night caller:** agronomy uptake; harvest settlement.
+- **Persisted state/invariants:** soil pools, stand uptake; `nutrientMassBalance`.
+- **Observation/alert:** nutrient sufficiency; projected sugar/tare in `get_field_status`.
+- **Ledger/NAV settlement:** input inventory consumed; quality factor in lot value.
 
-## Source-verified specifics
+## Discrepancies
 
-- Sugar content subtracts `0.008` per kg/ha of soil N above 150 kg/ha (`crop-quality.ts:334`), so late heavy N directly depresses grade and the 0.75-1.2 value factor - the prompt's core risk is real.
-- `sugarBeetStorability` also penalises low sugar (0.014/point below 17) and high tare (0.012/point above 6), tying nutrition to clamp life.
-- Liebig `min(N,P,K)` prevents one nutrient masking another.
-
-## Gaps
-
-- Manure setback / cooperative stewardship-record survival is shared with other crops and was not probed; no sugar-beet-specific defect found.
+- **SGB-01 (High):** the quality factor's upside is not paid in cash at sale (stage 10); the sucrose effect itself is live.
+- No other discrepancy: late N demonstrably lowers sugar through `sugarBeetQuality`.

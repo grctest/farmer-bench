@@ -1,49 +1,27 @@
-# Stage 08 — Winter lay-up and cold start
+# Stage 8 - Winter lay-up and cold start
 
-## Stage question
+Verdict: **Partially functional** (SP-03).
 
-Does lay-up post 8,500¢, run at Night, drain and protect the spray system, and does summer diesel in a freeze carry 0.25 risk while exposure loss is bounded at six nights?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Lay-up tools |
-| Reachable | Pass | source-verified | Shed + cash |
-| Executed | Pass | source-verified | Tool and Night |
-| Effective | Partial | source-verified | Sprayer drain real; exposure cap absent |
-| Observable & recoverable | Pass | source-verified | Codes + `sprayerLayUp` |
-| Settled & durable | Pass | source-verified | State |
-| Repeatable & economical | Partial | source-verified | Unrequested spend |
+`lay_up_machine` posts 8,500c and Night runs `applyMachineLayUp`, including draining and protecting
+the spray system; summer diesel in a freeze carries 0.25 cold-start risk; cold exposure may take up
+to 8%/night for at most 6 exposures a year; these consume persisted state.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Cost | `src/farmbench/engine/machinery-system.ts:2318` | source-verified | 8,500 |
-| Tool | `src/farmbench/tools/registry/machinery-logistics.ts:1394-1615` | source-verified | Confirmed |
-| Sprayer lay-up state | `machinery-logistics.ts:1542-1550`; `machinery-system.ts:2487-2495` | source-verified | `tankDrained`, `chemicalSegregated` |
-| Residue drain | `machinery-logistics.ts:1575-1604`; `machinery-system.ts:2500-2523` | source-verified | `SPRAYER_BOOM_DRAINED` |
-| Night | `machinery-system.ts:679-681, 2404-2527` | source-verified | Confirmed |
-| Automatic | `machinery-system.ts:2404-2407` | source-verified | Hard-coded |
-| No cash guard | `machinery-system.ts:2457-2474` | source-verified | Confirmed |
-| Cold risk | `src/farmbench/engine/machinery.ts:1494-1500` | source-verified | 0.25 |
-| Refusal | `src/farmbench/engine/scheduler/machine-capability.ts:266-284` | source-verified | `COLD_START_REFUSED` |
-| Exposure | `machinery.ts:1525-1542`; `machinery-system.ts:2534-2593` | source-verified | No six-night cap |
+| Claim | Evidence | Class |
+|---|---|---|
+| 8,500c lay-up | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (2390), posting 2530-2545; `lay_up_machine` tool | source-verified |
+| Night invocation | 682-686 | source-verified |
+| Sprayer lay-up stamps and drains residue | 2515-2530 (`sprayerLayUp`), 2550-2560, `drainSprayerForLayUp`; `SPRAYER_BOOM_DRAINED` notice | source-verified |
+| Lay-up protects from cold soak | `#layUpCoverActive` (2442-2472), used 2656 | source-verified |
+| Shed requirement | `#coveredShedForNightLayUp` (2475-2506) | source-verified |
+| Cold-start risk 0.25 | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (1657-1670); sprayer water-freeze shares the band (`#sprayerWaterFreezeRisk` 1672-1686) | source-verified |
+| Up to 8%/night | `#machineColdExposureLossPct` (1688-1720) | source-verified |
+| Persisted state | `machinery-system.ts` 2643-2690 | source-verified |
+| 6-exposure cap | **absent** (2677-2680 only discounts) | source-verified |
 
-## Full trace
+## Finding SP-03 (Medium, cross-reference)
 
-- Tool: lay-up/unlay.
-- Handler: shed/cash/busy/post/stamp; drain if residue.
-- Engine: Night lay-up then exposure.
-- Scheduler: laid-up refusal.
-- Observation: `sprayerLayUp`, status.
-- Ledger / NAV: 8,500¢; condition.
-- Invariants: optional state.
-
-## Source-verified specifics and gaps
-
-- **SPS-01:** six-exposure cap absent.
-- **SPS-02:** automatic lay-up spends without request or funds check.
-- The sprayer's lay-up is richer than the tractors': it records drained tank and segregated chemical, and drains boom residue when present.
-- No runtime probe.
+No annual cap at six charged exposures. Fix and regressions in stage 3.

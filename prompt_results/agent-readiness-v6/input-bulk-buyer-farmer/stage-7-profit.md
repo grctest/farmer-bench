@@ -1,39 +1,24 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Compare bulk, just-in-time, shocked and overbought strategies through input
-consumption, work completion, crop sale gates, cash, inventory and NAV.
+Compare bulk, just-in-time, shocked, and overbought strategies through input consumption, work completion, crop sale gates, cash, inventory, and NAV.
+
+Verdict: **Not established** (source-verified economics only; no run).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Buy, refuel, plant, sell tools registered |
-| Reachable | Pass (source) | Cash gates at buy/refuel |
-| Executed | Partial | Buy/refuel/deliver traced; full consumption-to-sale not re-probed |
-| Effective | Partial | Inventory carries paid cost into NAV |
-| Observable/recoverable | Pass (source) | Short- and stock-out codes are specific |
-| Settled/durable | Pass (source) | Prepaid → inventory once; carry bounded |
-| Repeatable/economical | **Not established** | No 365-day run |
+| Gate | Evidence | Class |
+|---|---|---|
+| Cash out | Orders prepay at the quote; refuel draws inventory value or prepaid delivery (`src/farmbench/engine/input-market.ts:900-930`; `src/farmbench/tools/registry/machinery-logistics.ts:1290-1360`). |
+| Inventory / NAV | Delivered lots carry the paid value; NAV sums lot values (`src/farmbench/engine/scoring.ts:805-807`), so prepaid -> inventory preserves NAV until consumption. Ungraded fuel lots still count at book value even though machines cannot burn them (F-01), so NAV overstates usable value. |
+| Consumption | Fuel burn at work orders (`machineFuelBurnL`, reserve floor), fertilizer and chemical use at field operations. |
+| Crop sale gates | Standard sale chain; no input-specific gate. |
+| Carry cost | Bounded nightly charge under shocks (`src/farmbench/engine/finance-system.ts:64-113`). |
+| Terminal 365-day state | No run executed. |
 
-## Trace
+## Sketch (source-derived, not a run)
 
-- **Money path.** Buy debits prepaid / credits cash (`input-market.ts:920`);
-  delivery debits inventory / credits prepaid (`input-market.ts:1076`); carry
-  debits storage / credits cash under shocks (`finance-system.ts:88`).
-- **Consumption.** Work orders consume input and fuel; crop sale gates settle
-  revenue (outside this persona's traced depth).
-- **NAV.** `computeDetailedNav` values inventory; overbought stock shows as an
-  asset but ties up cash and incurs bounded carry under shocks.
-- **Source symbols.** `placeInputOrder`, `deliverDueInputOrders`,
-  `inventoryCarryChargeNight`.
-- **Evidence class.** source-verified skeleton.
+Bulk tiers save 2-5% on fuel and 4-10% on inputs; a 25% supplier price shock hits 20% of supplier-days; a 15% strike hits exposed orders. Carry costs 0.01%/night only during shocks. The timing edge is real in the model, but the ungraded-fuel defect means the fuel arm cannot be sustained past the opening stock, and the 120 c/L delivery floor caps the benefit of a dip.
 
-## Result
+## What a run would need
 
-**Technical:** buying, bulk tiers (where published), delivery, shocks and carry
-are coherent. **Economic:** not established. Whether bulk beats just-in-time
-depends on discount size (absent for chemicals/fuel via `order_input`), the dead
-energy leg, and carry cost; none can be claimed profitable without a fixed-seed
-365-day run. Source arithmetic suggests the *diesel* bulk edge is thin through
-`order_input` (no supplier tier) versus `refuel` (5% at 1,000 L), but this is a
-hypothesis, not a measured result.
+Seed 1, current ruleset, "standard diversified farm", 365 days, four arms: just-in-time, bulk-on-dip, bulk-overbought, and shock-bridged. Metrics: cash, prepaid, inventory, NAV, work completed, fuel burned, carry and interest paid, crop sale proceeds.

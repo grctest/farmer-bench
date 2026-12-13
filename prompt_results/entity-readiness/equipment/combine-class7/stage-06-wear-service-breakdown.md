@@ -1,48 +1,32 @@
 # Stage 6 - Wear, service and breakdown
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with C7-04 on service valuation.
 
-Does service trigger at 100 engine-hours or 500 km, does maintenance cost 2% of value + 12,000 c, is `breakdownHazard` the published formula capped at 0.6 under neglect or cold, and does a harvest breakdown set `outOfService` with a 2-day (5 if condition < 20) readiness and pause bound orders with `schedule_maintenance` as recovery?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `schedule_maintenance` and `repair_machine` registered once. |
-| Reachable | Pass | source-verified | Any machine can be scheduled when service is due. |
-| Executed | Pass | source-verified | Night rolls breakdown; `runScheduledMaintenance` runs at Night. |
-| Effective | Pass | source-verified | Breakdown pauses orders and reduces resale; service resets clocks. |
-| Observable & recoverable | Pass | source-verified | `hoursUntilService`, `dueInKm`, `outOfService`, `readyTick`, `partsStatus` published. |
-| Settled & durable | Pass | source-verified | `outOfService`, `readyTick`, `workshopJobId` persist. |
-| Repeatable & economical | Pass (technical) | source-verified | Deterministic roll by machine/phase/day. |
+100 h / 500 km service; 2% + 12,000c; `breakdownHazard` capped .25 and .6 combined; breakdown
+during harvest sets `outOfService`, 2/5-day readiness, pauses bound orders; `schedule_maintenance`
+recovers.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| 100 h / 500 km service | `src/farmbench/engine/machinery.ts:252` (`MACHINE_SERVICE_INTERVAL_HOURS`), `:642` (`MACHINE_SERVICE_DISTANCE_KM`), `:257` (`machineHoursUntilService`), `:730` (`machineServiceOverdue`) | source-verified | Confirmed |
-| 2% + 12,000 c | `machinery.ts:253-254`, `:267-273` (`machineMaintenanceCostCents`) | source-verified | Confirmed |
-| Hazard formula min .25 | `machinery.ts:317-327` (`breakdownHazard`) | source-verified | Confirmed |
-| Combined cap .6 under neglect/cold | `machinery-system.ts:437-448` | source-verified | Wired |
-| Readiness 2 days / 5 if < 20 | `machinery-system.ts:503-506` | source-verified | Wired |
-| Order paused on breakdown | `machinery-system.ts:559-573` | source-verified | Wired |
-| Night scheduled service | `machinery-system.ts:2614` (`runScheduledMaintenance`), called `:675-677` | source-verified | Wired |
+| Claim | Evidence | Class |
+|---|---|---|
+| Intervals | `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` (277), `#machineHoursUntilService` (282-290), `#MACHINE_SERVICE_DISTANCE_KM` (695), `#machineServiceOverdue` (783-797) | source-verified |
+| Cost | `#machineMaintenanceCostCents` (292-299) | source-verified |
+| Hazard/caps | `#breakdownHazard` (342-360); `#machineBreakdownProbability` (362-382) | source-verified |
+| Readiness | `src/farmbench/engine/machinery-system.ts` 495-515 | source-verified |
+| Orders pause | 550-570 | source-verified |
+| Night service | 679-681; `#runScheduledMaintenance` (2707-2800) | source-verified |
 
-## Full trace
+## Finding C7-04 (Medium)
 
-- Public tool: `schedule_maintenance` (`registry/machinery.ts:1584`), `repair_machine`.
-- Handler: `schedule_maintenance` refuses `SERVICE_NOT_DUE` unless the hour or km clock is due (`:1614-1634`), then stamps `maintenanceScheduled`.
-- Engine mutation: Night pass rolls `breakdownHazard * ppeHazardFactor` plus neglect/cold, capped at 0.6, and writes `outOfService`, `readyTick`, `partsStatus`, `workshopJobId`.
-- Scheduler/Night: `runScheduledMaintenance` debits the service and resets the clocks; the order pause happens in the same pass.
-- Observation: `MACHINE_GROUNDED` notice; status fields.
-- Ledger/NAV: service debit; wear reduces resale.
-- Invariants: `outOfService` boolean, `readyTick` non-negative.
+Scheduled service restores condition to 100 for `2% of value + 12,000c` (`runScheduledMaintenance`
+2750, 2776-2799). A used combine at 4,987,500c pays 111,750c while condition 58 -> 100 adds
+`9,500,000 x 0.42 = 3,990,000c` to the appraisal numerator before factors. NAV-based scoring and
+credit can be gamed. Fix: price service from the condition-gain repair basis or cap restored
+condition. Positive regression: NAV gain <= posted cost. Negative regression: clocks still reset.
 
-## Source-verified specifics
+## Notes
 
-- The standalone `breakdownHazard` cap is 0.25; the engine's combined cap is 0.6 (`machinery-system.ts:447`) - two distinct layers, as documented at `machinery.ts:308-316`.
-- A header rolls its own `headerBreakageHazard` on cutting hours (`machinery-system.ts:438-440`).
-
-## Gaps
-
-- None material.
+A breakdown during harvest pauses the order (no free completion) and the missed window has crop consequences.

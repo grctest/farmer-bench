@@ -1,23 +1,29 @@
-# Stage 4 - Deterrence
+# Stage 4 — Deterrence
 
-**Verdict: Partially functional.** Controls feed the factor; patrols do not.
+**Result: Partially functional.** `theftDeterrenceFactor` is the single live authority from controls to realized loss, but one of its documented inputs (patrol) never applies in settlement (S-H1).
 
 ## Evidence matrix
 
-| Item | Evidence |
-| --- | --- |
-| Camera term | 0.25 loss share when a camera is installed - `farm-security.ts:473` (source-verified) |
-| Control term | Multiplies `1 - coverage * condition` per live control - `farm-security.ts:476-492` (source-verified) |
-| Persistence window | Skipped when `elapsed > persistenceDays` (365) - `farm-security.ts:482-489` (source-verified) |
-| Power gate | Power-requiring controls skipped when unpowered - `farm-security.ts:490` (source-verified) |
-| Exposure term | Failed/degraded fence/gate raise loss, capped 2x - `farm-security.ts:86-95,501` (source-verified) |
-| Floor/ceiling | Clamped to [0.05, 1] - `farm-security.ts:502` (source-verified) |
-| **Patrol dead in consumer** | `patrolled = siteId === undefined ? false : ...` - `farm-security.ts:498-500`; `theftNight` calls `theftDeterrenceFactor(next)` with no site - `src/farmbench/engine/finance/transfers-night.ts:179` (source-verified) |
-| Stacking | Same control at 12 sites multiplies coverage to the 0.05 floor; only the overall cap bounds it - `farm-security.ts:476-502` (source-verified) |
+| Gate | Detail | Source | Evidence |
+| --- | --- | --- | --- |
+| Single authority | `theftDeterrenceFactor(state, siteId?)` is the only control-to-loss link | `src/farmbench/engine/farm-security.ts:466-503` | source-verified |
+| Camera share | factor starts at `CAMERA_LOSS_SHARE = 0.25` when a serviced, **powered** camera exists, else 1 | `farm-security.ts:62-63`, `:473`; `automation-assets.ts:332-340` | source-verified |
+| Control share | each live, powered, in-date control multiplies `1 − coverage × condition/100` | `farm-security.ts:476-492` | source-verified |
+| Patrol share | `0.9` only when a fresh patrol stamp exists for the supplied site | `farm-security.ts:493-500` | source-verified |
+| Exposure share | multiplied by `theftExposureFactor` (failed fence/gate) | `farm-security.ts:86-95`, `:501` | source-verified |
+| Clamp | final factor clamped to `[0.05, 1]`, rounded to 3 decimals | `farm-security.ts:502` | source-verified |
+| Live consumer | `theftNight` multiplies the severity loss by the factor | `src/farmbench/engine/finance/transfers-night.ts:204-212` | source-verified |
+| Status consumer | `securityStatusView` publishes the factor (with site) and exposure | `farm-security.ts:507-557`; `tools/registry/farm-security.ts:119-138` | source-verified |
+| No stacking mint | the clamp bounds stacking; the 12-control cap bounds records | `farm-security.ts:56-60`, `:502` | source-verified |
 
 ## Trace
 
-`theftDeterrenceFactor` is a real authority for controls: it is called by
-`theftNight`, so installed controls reduce the cash loss. The patrol branch (0.9) is
-unreachable from the theft path because no site id is passed, despite the comment
-claiming a farm-wide fallback. See FS-01 and FS-02.
+Theft event at the Night tick → `theftNight` → `theftDeterrenceFactor(next)` → cameras (powered) × controls (live) × patrol (only with site) × exposure → clamp → loss = severity × factor. A duplicate install is refused per site/control, so coverage cannot be stacked without paying for another record; stacking is bounded by 12 records and the 0.05 floor.
+
+## Finding S-H1 (High)
+
+As in stage 3: the patrol multiplier is dead at settlement because no site id is passed. Every other deterrence input is live and changes persisted cash loss; the patrol is the one advertised control that is notice-only.
+
+## Assessment
+
+Cameras are correctly power-gated (an outage with a failed generator removes their share), controls are power-gated, and the exposure factor makes a failed gate/fence materially worse. The clamp and cap keep deterrence from being unbounded.

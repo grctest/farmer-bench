@@ -1,40 +1,46 @@
-# Stage 07 — Growth and monitoring (barley)
+# Stage 7 - Growth and monitoring
 
-**Stage question:** Do the phenology functions advance a barley stand to 1,100 GDD at a 4 °C base, gate daily quality, and publish population/stage/heading/water/N stress and a **projected grain protein** (the malting gate) in `get_field_status`?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `get_field_status` registered. |
-| Reachable | ✔ | source-verified | Stand status available. |
-| Executed | ✔ | source-verified | Tick advances stands. |
-| Effective | ◐ | source-verified | Protein projection exists in observability; exact field unverified. |
-| Observable & recoverable | ◐ | source-verified | Stress/stage published; protein projection not barley-probed. |
-| Settled & durable | ✔ | source-verified | Stand persists. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`runTick` → `advanceCropStandTick` (`phenology.ts:616`) → `effectiveGddForDay` (`:1064`) → `stageForStandGdd` (`:588`) → `dailyQualityProduct` (`:740`) → stand → `get_field_status` (observability ~460, protein projection around ~700).
+Barley stages run planted -> emergence -> tillering (vegetative) -> heading (flowering) -> grain fill ->
+mature. `createCropStand`, `gddForDay`, `stageForGdd`, `advanceStandDayWithClimate`, `effectiveGddForDay`
+and `photoperiodFactor` must actually advance the stand, `dailyQualityProduct` must be stage-gated, and
+`get_field_status` must publish population, stage, predicted heading, water/nitrogen stress, projected grain
+protein and the next enabling tool. Because protein is the malting gate, a missing protein projection is a
+material finding.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Stand creation | `src/farmbench/engine/phenology.ts:374` | source-verified | Present |
-| Stage authority | `src/farmbench/engine/phenology.ts:588` `stageForStandGdd` | source-verified | Present |
-| Solar modifier | `src/farmbench/engine/phenology.ts:1103` `solarGddModifier` | source-verified | Present |
-| Quality gated | `src/farmbench/engine/phenology.ts:740` `dailyQualityProduct` | source-verified | Present |
-| Protein projection | `src/farmbench/tools/registry/observability.ts:707-713` (`field.proteinInputs?.proteinPct`) | source-verified | Present |
-| Malting N guidance tool | `src/farmbench/tools/registry/observability.ts` `get_malting_n_guidance` (~2090) | source-verified | Present |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Stand creation | `src/farmbench/engine/phenology.ts#createCropStand` (validates base/upper temp, GDD target, planting date; stamps predicted flowering, quality product 1) | source-verified |
+| GDD advance | `phenology.ts#gddForDay` (Celsius, upper-temp cap, growing-season shift), `#effectiveGddForDay`, `#advanceStandDay`, `#advanceStandDayWithClimate` | source-verified |
+| Stage ladder | `phenology.ts#stageForGdd`, `#stageForStandGdd` (current authority; vernalization hold only for `vernalizationIncluded` stands) | source-verified |
+| Stage-gated quality | `phenology.ts#dailyQualityProduct` called from `advanceCropStandTick`; sensitivity weights `CropStand.sensitivities` default six equal channels | source-verified |
+| Agronomy daily pass | `src/farmbench/engine/agronomy.ts#createAgronomySystem` -> `advanceCropStandTick`, `quarterlyCropGdd` | source-verified |
+| Photoperiod | `agronomy.ts#photoperiodResponseClassForStand` = `day_neutral` for barley; `phenology.ts#photoperiodFactor` is not applied for day-neutral stands | source-verified |
+| Solar GDD modifier | `phenology.ts#solarGddModifier`, `src/farmbench/engine/agronomy.ts#cropSolarForDay` | source-verified |
+| Protein projection | `src/farmbench/tools/registry/observability.ts#getFieldStatus` (`projectedGrainProteinPct`, `projectedGrainProteinHint` with `get_malting_n_guidance`, `fertilise_field`) | source-verified |
+| Heading forecast | `phenology.ts#predictedFloweringDayFor` at `#CALIBRATED_DAILY_GDD`, published advisory | source-verified |
+| Stress readouts | `get_field_status` publishes water/nitrogen stress via `waterStressKyDiagnostics` / nutrient sufficiency; `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` is exported and consumed by observation, view and tool paths | source-verified |
 
-## Source-verified specifics
+## End-to-end trace
 
-- The malting gate is protein, so a missing projection would be material. `get_field_status` reads `field.proteinInputs?.proteinPct` and falls back to `barleyProteinPctFromNitrogen` (`observability.ts:707-713`), so a projection exists when proteinInputs exist.
-- `get_malting_n_guidance` publishes the 9–12.5% band and the guidance around it (`observability.ts` ~2124-2170).
+- **Public tool/action:** `get_field_status`, `get_observation`, `get_crop_guide`.
+- **Schema/registration/availability:** `observabilityToolEntries`, `observeToolEntries`; all phase `*`.
+- **Handler:** `getFieldStatus`, `buildObservation` (`src/farmbench/engine/observe.ts`).
+- **Engine mutation:** stand `gddAccrued`, `stage`, `cumulativeQuality`, `qualityHistory`, `dailyQuality`.
+- **Scheduler/Night tick:** `createAgronomySystem` per phase; quality day closes at Night.
+- **Persisted state/invariants:** `CropStand`; a quality day not closed at Night throws
+  (`crop quality day was not closed at the Night tick`).
+- **Observation/alert:** population, stage, heading forecast (advisory), projected protein, stress, next
+  enabling tool.
+- **Ledger/NAV settlement:** growing crop value through `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`.
 
-## Gaps
+## Discrepancies
 
-- When `proteinInputs` is undefined (no N pass), the projection falls back to rate 0 and may display a low protein even though soil N is high (see B-03).
-- No barley-specific proof that heading date is published; `predictedFloweringDayFor` is shared.
+None. The protein projection exists and names both enabling tools. Barley is day-neutral and carries no
+vernalization hold, matching the spring-type catalog.

@@ -1,14 +1,17 @@
-# Gate 7 — Recoverable at real cost
+# Gate 7 — Recoverable at real cost (cover mix)
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass with a credit-leak caveat** (source-verified).
 
-| Recovery | Reach | Bounded / once-only | Evidence |
+| Recovery action | Reachability | Cost | Bounded once? |
 |---|---|---|---|
-| Late termination | `terminate_intercrop` after 30 days | Once per stand (`terminatedYearIndex`) | `intercropping.ts:443`, `:450` |
-| Mowing | `till`/termination work order | Once | `registry-work-orders.ts:197` |
-| Grazing | `graze_cover_crop` with herd and residual | Capped at 8 bouts | `intercropping.ts:90` |
-| Residue management | termination returns 60% biomass to residue | Once | `crop-operations.ts:1449` |
-| Re-seed | `plant_intercrop` after termination | Requires prior termination | `intercropping.ts:176` |
+| Late termination (`terminate_intercrop`) | Any age ≥ 30 days (`INTERCROP_MIN_TERMINATION_AGE_DAYS`) | Free (`costCents: 0`, `intercropping.ts:475-479`) | One per seam; `terminatedYearIndex` blocks a second call (`:443-445`). |
+| Whole-field termination (`terminate_cover` work order) | `COVER_TERMINATION_CROP_IDS = ['cover_mix','alfalfa']` (`registry-work-orders.ts:197`) | Machine/labour hours on the order | Service credit once per field-year watermark. |
+| Grazing (`graze_cover_crop`) | Herd + ruminant + biomass > 800 kg/ha + rest interval | `consumedKgHa × 0.4` labor cents | Max 8 records; rest interval between bouts. |
+| Re-seed | `plant_intercrop` after termination | `acres × 4600¢` seed | New seam. |
 
-Recovery is bounded and charged; no path grants the service credit twice.
-**Verdict: pass (source-verified; not re-probed).**
+Caveat: late termination is *free* and banks the full flat N credit (`intercropping.ts:459`), so "recovery" after a failed stand is not charged and can exceed the value of a timely termination (no penalty for seed set, no weed escape). The whole-field path is the only one where the N credit is biomass-scaled, and even there no late-termination penalty exists beyond the biomass that happened to accumulate.
+
+No sale revenue exists to reconcile; the only economics are the N/quality/weed effects and, on the whole-field path, the 5,000¢/ac service credit.
+
+Exact source symbols: `terminateIntercrop`, `grazeCoverCrop`, `applyCoverTermination`, `plantIntercrop`.
+Evidence class: source-verified.

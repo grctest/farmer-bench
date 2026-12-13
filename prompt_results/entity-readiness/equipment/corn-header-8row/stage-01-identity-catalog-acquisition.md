@@ -1,34 +1,26 @@
-# Stage 01 - Identity, catalog and acquisition
+# Stage 1 - Identity, catalog and acquisition
 
-**Stage question:** Does `corn_header_8row` resolve once as a combine-mounted 6.1 m harvest header with 2,200,000 c new / 1,155,000 c used / 49,500 c lease and a 7-day lead; are the starting condition 60 and 700,000 c resale persisted; and does acquisition debit cash once and add a unique header?
+Verdict: **Fully functional** (source-verified; valuation finding GH-04).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
-
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Catalog row: 2,200,000 c / 1,155,000 c / 49,500 c, lead 7, mount combine, 6.1 m, speed 8 kph, scope [corn, corn_early, sorghum, sunflower] | src/farmbench/catalog/data/equipment.json (corn_header_8row, line 810) | source-verified | Confirmed |
-| Starting fleet condition 60 with 700,000 c resale | src/farmbench/catalog/data/equipment.json starting_fleet (corn_header_8row) | source-verified | Confirmed |
-| Distinct from the other header; no alias collapse | src/farmbench/catalog/equipment.ts#parseEquipmentCatalog; catalog ids | source-verified | Confirmed |
-| Buy debits once and issues a persisted unique machine id | src/farmbench/tools/registry/machinery.ts buy_machine (820-1300), #nextMachineId (288) | source-verified | Confirmed |
-| Lead is stamped and delivery gated | src/farmbench/engine/machinery.ts#machineDelivered (694) | source-verified | Confirmed |
+`corn_header_8row` is one unambiguous catalog row named "Corn header (8-row)", a combine-mounted 6.1 m header scoped to corn, corn_early, sorghum and sunflower, with 2,200,000c new / 1,155,000c used / 49,500c monthly lease as distinct fields, a 7-day lead, opening condition 60 and 700,000c resale. `corn_early` must not widen cover to small grains. Acquisition debits cash once and adds a uniquely identified header.
 
 ## Trace
 
-buy_machine -> catalog header row -> used/lead -> applyEffects -> buyMachine -> delivered header; starting fleet header seeded at condition 60 with the published resale basis. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+| Element | Evidence | Class |
+|---|---|---|
+| Catalog row | `src/farmbench/catalog/data/equipment.json` 810-835: kind `header`, mount `combine`, width 6.1, speed 8, `purchase_price_cents 2200000`, `used_price_cents 1155000`, `lease_cents_per_month 49500`, `lead_time_days 7`, `crop_scope [corn, corn_early, sorghum, sunflower]` | source-verified |
+| Distinct price fields | `src/farmbench/catalog/equipment.ts#MachineSchema` (three separate fields); `#parseEquipmentCatalog` (191) | source-verified |
+| Opening fleet | `equipment.json` 1033-1037: condition 60, engine_hours null, resale 700000; `src/farmbench/engine/scenario.ts` 590-628 persists resale and derives full condition `700000*100/60 = 1,166,667` | source-verified |
+| Buy path | `buy_machine` (`src/farmbench/tools/registry/machinery.ts`, order 44): used immediacy, `LEAD_TIME_EXCEEDS_HORIZON`, `DUPLICATE_*`, idempotent replay key, `nextMachineId` (caller id ignored) | source-verified |
+| Lead | `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays` 705-722 (returns catalog 7); `#machineDelivered` 747-755; `MACHINE_DELIVERED` notice | source-verified |
+| Lease | `lease_machine` (order 68): condition 100, resale 0, leased flag, expiry, 11 payments, same 7-day lead/horizon guard | source-verified |
+| corn_early scope | `#headerCoversCrop` (`machinery.ts` 1020-1026) is a literal list check: corn_early is covered because the catalog lists it; soybean is not. `marketCrop` aliasing is used for pricing/lot profiles, not to widen `crop_scope`. | source-verified |
+| Sale/NAV basis | `sell_machine` -> `machineSaleQuoteCents`; NAV in `src/farmbench/engine/scoring.ts` 814 | source-verified |
 
-## Source-verified specifics and gaps
+## Notes
 
-- The three price figures are labelled distinctly in the catalog schema (`purchase_price_cents`, `used_price_cents`, `lease_cents_per_month`), not three aliases.
-- The two header ids are distinct catalog rows; a second purchase is refused as a duplicate for a non-starting unit.
+- The three figures are separate catalog fields; no handler substitutes one for another.
+- A second purchase is permitted because the item is in the starting fleet (`duplicateEquipmentAcquisition`, machinery.ts 606-618); it is fully priced and lead-timed, so it is not a mint.
+- GH-04: opening NAV 700,000c vs immediate sale quote 525,000c (`700000 * 0.75`). See [stage-10](stage-10-resale-auction-nav.md).

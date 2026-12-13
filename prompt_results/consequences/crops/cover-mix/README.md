@@ -1,52 +1,25 @@
 # Consequence audit — cover mix (`cover_mix`)
 
-## Scope
-The `cover_mix` cover-crop stand, the intercrop seams (`plant_intercrop`,
-`terminate_intercrop`, `graze_cover_crop`), the soil legacy (N credit, weed
-seedbank, +2% follower quality) and the no-sale guard. This crop is unsellable
-by design; the service credit is the real economic loop.
+Source-first audit of the ecological-service, weed-seedbank and soil-legacy consequences of `cover_mix`: late seeding, poor seedbed, no termination, early/late termination, premature grazing, residue removal and attempted sale. Runtime behavior was **not re-probed** (no dispatcher probe was authorized); every claim below is **source-verified** unless labelled **historical**.
 
 ## Run identity
-- seed `1` (2, 3); `standard`; "standard diversified farm"; `full`; `herd`; `baseline`; `standard`; `pragmatist`
-- horizon `365` days (`730` for weed-seedbank/year-boundary); `realism_v1` for zone/frost seams
-- **Runtime behaviour: not re-probed.** No probe/tests/lint/typecheck/lat CLI.
+
+| Setting | Value |
+|---|---|
+| Seed / ruleset | `1` / `standard` (repeat seeds `2`, `3` named where determinism matters) |
+| Opening scenario / perturbation / difficulty | default opening / `baseline` / `standard` |
+| Observability / livestock detail | `full` / `herd` |
+| Stance / horizon | `pragmatist` / 365 days; 730 days for weed-seedbank and year-boundary legacy; `realism_v1` for zone/frost seams |
+
+Evidence classes used: **source-verified** (read in current source), **committed-artifact** (catalog JSON / lat.md), **historical** (prior `prompt_results/`), **runtime-probed** (none in this run).
 
 ## Overall verdict
-**Partially functional.**
 
-The cover-mix loop is real: interseeding is priced (`INTERCROP_PROFILES.cover_mix`,
-`src/farmbench/engine/intercropping.ts:77`), termination banks nitrogen and
-residue (`terminateIntercrop`, `:432`; `applyCoverTerminationNitrogen`,
-`src/farmbench/engine/crop-operations.ts:1448`), the 5,000¢/ac service credit is
-posted once per field-year to cash/other-income with a history watermark
-(`crop-operations.ts:1465-1495`), weed-suppression multiplies the seedbank by
-0.85 (`crop-operations.ts:1457`), and the successor gets +2% quality unless it
-is canola (`src/farmbench/engine/crop-quality.ts:664`). Null price
-(`cover_mix.json:50`) keeps it out of sale.
+**Partially functional.** Technical support: the cover can be planted (`plant_intercrop`), grazed (`graze_cover_crop`) and terminated (`terminate_intercrop` / `terminate_cover` work order), the null-price sale guard refuses cash, and the whole-field termination path posts a biomass-scaled N credit, a 0.85 weed-seedbank suppression and the once-per-field-year 5,000¢/ac service credit. Economic result: the intercrop termination path banks a flat N credit regardless of biomass or prior grazing and posts no service credit, so the "real loop" is only complete on the whole-field path; late termination/seed set has no weed-escape consequence and the alerts carry no deadline or seed-set risk.
 
-Evidence-backed gaps:
-- The 5,000¢/ac service credit is posted only by the whole-field cover-stand
-  completion path, not by the `terminate_intercrop` tool path
-  (`intercropping.ts:432` posts N/residue but no service credit).
-- `residueFateNitrogenCreditKgHa` is documented as ADVISORY until a termination
-  caller threads fate (`src/farmbench/engine/soil.ts:955`).
+## Coverage caveats
 
-## Technical-support result
-Strong for seeding, termination, N credit, weed suppression and the
-no-sale guard; the two termination paths differ in whether the service credit posts.
-
-## Economic result
-Sound for the service credit once-per-field-year watermark; the intercrop-path
-credit asymmetry is an economic gap.
-
-### Enhancement pass
-- Overall verdict: **Partially functional -> Partially functional** (unchanged).
-- Finding counts: **2 confirmed / 0 corrected / 0 invalidated / 1 new** (see
-  `findings-and-fixes.md#Enhancement pass summary`).
-- Material delta: the zoned `terminate_cover` path also never posts the 5,000¢/ac
-  service credit (`crop-zone-commit.ts:580-589` -> `terminateZoneCover`), so C-01's
-  fix must be a single watermarked helper shared by the whole-field, intercrop and
-  zoned paths (NEW-01). No runtime probe was run.
-
-## Files
-`gate-01..gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` named by the prompt do not exist in this checkout; the current map used was `lat.md/crops.md`, `lat.md/flowers.md`, `lat.md/crop-operations.md`, `lat.md/tools.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` plus root `README.md`/`CHANGELOG.md`.
+- Dynamic field ids and grazing record ids come from persisted state; none were invented.
+- Prior `prompt_results/consequences/crops/cover-mix/` was replaced by this run; its findings are carried as **historical** leads in `findings-and-fixes.md`.
+- Zone (`terminateZoneCover`) and whole-field (`applyCoverTermination`) paths were traced statically; no run was executed.

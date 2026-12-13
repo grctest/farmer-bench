@@ -1,49 +1,48 @@
-# Stage 01 — Identity, catalog and acquisition
+# Stage 1 - Identity, catalog and acquisition
 
-## Stage question
+Verdict: **Fully functional**, with SP-01 on the used NAV basis.
 
-Is `sprayer_self_propelled` a valid T3 sprayer with both `spray` and `transport_machine`, and are 14,000,000¢ new / 7,350,000¢ used / 315,000¢ lease plus the 35-day lead enforced, unavoidable, and minted at condition 58 / 2000 h for used?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Catalog, status, buy, lease |
-| Reachable | Conditional | source-verified | T3 certification; 35-day lead must clear the horizon |
-| Executed | Pass | source-verified | Availability and used state stamped |
-| Effective | Pass | source-verified | `machineDelivered` blocks binding |
-| Observable & recoverable | Pass | source-verified | `delivered`, `availableDay`; cancel |
-| Settled & durable | Pass | source-verified | One cash/equipment post |
-| Repeatable & economical | Partial | source-verified | Viability not established |
+`sprayer_self_propelled` loads once as "Self-propelled sprayer", a T3 sprayer; `EQUIPMENT_OPERATIONS`
+lists `spray` and `transport_machine`; `validateMachine` admits it; status shows condition/hours;
+`buy_machine` prices 14,000,000c new, 7,350,000c used and 315,000c lease with a 35-day lead that
+delays availability; used mints at 58 / 2000 h; cash, inventory and NAV post once.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Catalog identity | `src/farmbench/catalog/data/equipment.json:169-189` | source-verified | T3 sprayer, `["spray","transport_machine"]` |
-| Prices / lead / tank / burn | `equipment.json:183-189, 176` | source-verified | 14,000,000 / 7,350,000 / 315,000; lead 35; 400 L; 12 L/h |
-| Not in starting fleet | `equipment.json:1003-1020` | source-verified | No sprayer listed |
-| T3 certification | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (`:38-50`) | source-verified | Requires `equipment_training` |
-| Buy refusal | `src/farmbench/tools/registry/machinery.ts:842-854` | source-verified | `TIER_NOT_QUALIFIED` |
-| Lead time | `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays` (`:652-669`) | source-verified | Catalog 35 |
-| Lead cannot be bypassed | `src/farmbench/engine/scheduler/machine-capability.ts:234-245` | source-verified | `MACHINE_NOT_DELIVERED` |
-| Horizon guard | `src/farmbench/tools/registry/machinery.ts:959-974` | source-verified | Day + 35 > 365 refused |
-| Used mint | `src/farmbench/engine/machinery.ts:639, 1154-1156` | source-verified | 58 / 2000 h |
-| Single cash post | `machinery.ts:1235-1255`; `equipment-acquisition.ts#buyMachine` (`:53-80`) | source-verified | `cashAlreadyPosted` |
-| Lease recurrence | `machinery.ts:1653-1918`; `src/farmbench/engine/finance/obligations-night.ts:425-493` | source-verified | 12 payments |
+| Claim | Evidence | Class |
+|---|---|---|
+| Loads once | `src/farmbench/catalog/data/equipment.json`; duplicates rejected by `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` (191-221) | source-verified |
+| T3 sprayer, self-propelled | catalog row (`tier: T3`, `kind: sprayer`, `mount: self_propelled`, `working_width_m: 36.6`) | source-verified |
+| Capabilities `spray`, `transport_machine` | catalog `capabilities`; `#EQUIPMENT_OPERATIONS` (8-33) | source-verified |
+| `validateMachine` admits | `#validateMachine` (227-260) | source-verified |
+| Status condition/hours | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` `get_machinery_status` (655-760) | source-verified |
+| Prices/lease | catalog row; `buy_machine` 886-910; `lease_machine` 1724-1732 | source-verified |
+| 35-day lead delays availability | catalog `lead_time_days: 35`; `#equipmentLeadTimeDays` (705-723); `buy_machine` 1150-1180; `#machineDelivered` (747-756) | source-verified |
+| Used 0-day lead | `buy_machine` 910 | source-verified |
+| Used 58 / 2000 h | `buy_machine` 1180-1210; `#USED_MACHINE_CONDITION` (692) | source-verified |
+| T3 qualification gate | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (38-50); `machinery.ts` 872-882, 1712-1722 | source-verified |
+| Lease recurs | `src/farmbench/engine/finance/obligations-night.ts#machineryLeaseNight` (464); `finance-system.ts` 190 | source-verified |
+| NAV includes machines | `src/farmbench/engine/scoring.ts` 814-816, 925, 984-1007 | source-verified |
 
-## Full trace
+## Trace
 
-- Tools: `buy_machine`, `lease_machine`, `get_machinery_status`.
-- Handler: tier → price → lead → horizon/lifting/late-window → hours → financing/cash → stamp availability.
-- Engine: ledger post; machine append.
-- Scheduler: delivery gate; Night delivery notices.
-- Observation: status.
-- Ledger / NAV: once; scoring resale.
-- Invariants: value fields.
+- Tools: `buy_machine` (`machinery.ts` 848), `lease_machine` (1689), `get_machinery_status` (655).
+- Handler -> engine: `equipment-acquisition.ts#buyMachine` (53-80).
+- Persisted state: `FarmState.machinery.machines`; lease stamps; invariants.
+- Observation: status tool. Ledger/NAV: cash debit, machinery NAV bucket.
 
-## Source-verified specifics and gaps
+## Finding SP-01 (Medium) - used NAV basis
 
-- **SPS-04:** the usable order window is days 1-330 for a 35-day lead, and T3 certification is required; both are disclosed.
-- A used sprayer is minted at the catalog used price, condition 58, 2000 h.
-- No runtime probe.
+Paid 7,350,000c; day-0 NAV basis `14,000,000 x 0.58 x (1 - 0.4 - 0.1) x 0.75 = 3,045,000c`
+(`src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` 127-142) - a ~4,305,000c
+immediate NAV loss. Fix: price used from the same basis plus margin, or mint a consistent
+condition. Positive regression: day-0 NAV within the documented dealer margin. Negative
+regression: leased kit keeps NAV 0.
+
+## Notes
+
+T3 acquisition requires `equipment_training`; the refusal names `manage_workforce` and the
+certification. The 35-day lead is real for new units and refused if it cannot clear the year
+(`LEAD_TIME_EXCEEDS_HORIZON`); used units are yard-immediate by design.

@@ -1,29 +1,33 @@
-# Stage 2 — Purchase and inventory
+# Stage 2: Purchase and inventory
 
-Goal: purchasing `biochar` debits cash once, adds integer units to input inventory, honours lead time, and a rejected purchase posts nothing.
+Entity `biochar`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Purchase tool | `src/farmbench/tools/registry/inputs.ts:158-488` `order_input` | source-verified |
-| Order handler | `src/farmbench/engine/input-market.ts:595-1023` `placeInputOrder` | source-verified |
-| Quantity must be positive safe integer | `input-market.ts:616-622` | source-verified |
-| Catalog product/supplier resolution | `inputs.ts:173-186`; `input-market.ts:623-633` | source-verified |
-| Lead time (next-morning = 1 day) | `input-market.ts:654-659`, `:897-905` | source-verified |
-| Cash debited once (prepaid) | `input-market.ts:920-932` `postLedgerEntry` debit prepaid, credit cash | source-verified |
-| Inventory arrives on delivery tick | `input-market.ts:1048-1099` `deliverDueInputOrders` debit inventory / credit prepaid | source-verified |
-| Insufficient funds posts nothing | `input-market.ts:839-848` returns before ledger | source-verified |
-| Application consumes inventory? | Yes for a full-coverage lot: `consumeAmendmentInventory` (`soil-amendments.ts:113-155`) is used when the lot value is positive (`:279-289`). The handler passes **no** `requireInventory`/`inventoryLotId` (`registry/soil-amendments.ts:34-39`), so a partial lot is ignored and `MISSING_INVENTORY` is unreachable | source-verified (enhancement pass) |
+| Exposed | `order_input` is one `inputs` entry, phase `M/A/E` (`src/farmbench/tools/registry/inputs.ts:158-165`). | source-verified |
+| Integer units | `placeInputOrder` requires a positive safe-integer quantity (`src/farmbench/engine/input-market.ts:616-622`); biochar is priced per acre-unit, so purchases are whole acre-units. | source-verified |
+| Cash debited once | One ledger entry: `prepaid_expenses` debit / `cash` credit (`src/farmbench/engine/input-market.ts:920-932`). | source-verified |
+| Rejected purchase posts nothing | Guards return the unchanged state before the ledger call (`src/farmbench/engine/input-market.ts:616-848`). | source-verified |
+| Inventory added | `deliverDueInputOrders` creates the `acre` lot and posts prepaid→inventory (`:1048-1133`). | source-verified |
+| Lead time | `coop_standard` is `next_morning` → one-day lead (`src/farmbench/catalog/data/products/manifest.json:48-60`; `src/farmbench/engine/input-market.ts:654-659`). | source-verified |
+| Cancellation | Non-seed orders refund the prepaid total (`src/farmbench/engine/input-market.ts:395-405`). | source-verified |
 
 ## Trace
 
-1. `order_input {product:"biochar", quantity:N}` resolves the catalog row and supplier, charges `prepaid_expenses`/`cash`, and schedules an `input_delivery` with `inventoryLotId`.
-2. `deliverDueInputOrders` moves the prepaid amount into `inventory` at the due morning tick.
-3. `apply_soil_amendment` calls `applySoilAmendment(state, fieldId, amendmentId, clock)` with default options. `consumeAmendmentInventory` (`:113-155`) returns the consumed value whenever a matching `acre` lot covers `field.acres`, and `consumed` is accepted when `valueCents > 0` (`:285-289`), so a delivered full lot is consumed and only the over-application penalty is charged in cash (`:293-300`, `:328-351`). A lot that covers less than the field is left untouched and the full cash price is charged (`:154`). `MISSING_INVENTORY` (`:290-292`) is unreachable because the tool never passes `requireInventory`.
+- Public tools: `order_input`, `cancel_input_order`.
+- Handler: `placeInputOrder` (`src/farmbench/engine/input-market.ts:595`).
+- Engine mutation: ledger posting + `input_delivery` scheduled item (`:906-932`).
+- Scheduler/Night caller: `deliverDueInputOrders` on the Morning tick (`:1048-1052`).
+- Persisted state/invariants: `scheduled`, `inventory`, `ledger`; delivery checks lot-id uniqueness and completeness (`:1062-1075`).
+- Observation: `pendingInputs` with due day (`lat.md/tools.md#Observations`).
+- Ledger/NAV: prepaid in transit (`:1140-1144`) → inventory book value.
 
-## Assessment
+## Findings
 
-Purchase itself is correct and at-most-once. A full-coverage lot is consumed by the application tool; the remaining defects are the ignored partial lot and the implicit inventory-vs-cash choice (**NEW-01, Medium**). The original **BC-01 ("never consumed", High)** is invalidated as stated. See also **BC-02** (dead profile price).
+None at this stage.
 
-Stage verdict: purchase **fully functional**; inventory→application **partially functional** (full lots work, partial lots are stranded).
+## Stage verdict
+
+**Pass.**

@@ -1,61 +1,41 @@
-# Verification — mineral mixes and species safety
+# Verification - mineral mixes and species safety
 
 ## Fixed evidence setup
-- Seed **42**, current ruleset, opening scenario **standard diversified farm**, horizon **365 days**.
-- Runtime **not re-probed**.
+
+- Seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**.
+- Runtime **not re-probed**: no dispatcher probe, no test suite, no check chain, no live model provider (no operator authorization in this batch).
 
 ## Verified (source-verified)
-- Distinct `mineral-mix` (200c/kg) and `sheep-mineral` (240c/kg, copper-free) catalog rows (`feed.json:68-99`).
-- Purchase posts one expense and creates a unique lot (`input-market.ts:920-932, 1071-1112`).
-- Sheep ration forbids `mineral-mix` and copper hazard is refused by default (`livestock-ration.ts:79-84,237-253`; `registry-livestock.ts:706-725`).
-- Dose-based `assessCopperPoisoning` with 28-day withdrawal, health penalty, mortality and vet bill (`livestock-nutrition.ts:528-604`; `registry-livestock.ts:726-773`).
-- Withdrawal blocks sale through food-safety/zone-observability gates.
-- `sheep-mineral` yields a clean assessment and the recommended-product observation.
+
+- Both SKUs load with distinct ids, prices and the same supplier (`src/farmbench/catalog/data/products/feed.json`).
+- `order_input` creates a scheduled delivery, posts `prepaid_expenses`/`cash`, and `deliverDueInputOrders` mints `L-PO-...` lots (`src/farmbench/tools/registry/inputs.ts:179-186`; `src/farmbench/engine/input-market.ts:812-914`, `1048-1132`).
+- `FEED_COMPOSITION_CATALOG` holds copper 160 for `mineral-mix` (cattle scope) and 0 for `sheep-mineral` (sheep scope) (`src/farmbench/engine/livestock-ration.ts:346-365`).
+- `assessCopperPoisoning` is species- and dose-based and returns a 28-day withdrawal (`src/farmbench/engine/livestock-nutrition.ts:531-607`).
+- `applyCopperPoisoning` writes health, deaths, value, group treatment or per-head withdrawal stamps (`:764-886`).
+- The default feed path refuses cattle mineral on sheep with `FEED_HAZARD_REFUSED` unless `allowHazard` (`src/farmbench/tools/livestock/registry-livestock.ts:726-745`).
+- The sale gate blocks on active withdrawal (`src/farmbench/engine/livestock-sale-gate.ts:653-669`; `src/farmbench/engine/livestock-health.ts:201-245`).
+- NAV sums herd value, so the death loss reaches NAV (`src/farmbench/engine/scoring.ts:831-834`).
+- The minerals action lacks the dose stamp while the feed and Night paths have it (`registry-livestock-followups.ts:744-833`; `registry-livestock.ts:755-773`; `livestock-nutrition.ts:913-965`).
+- Copper deaths do not post `livestockWriteOffEntries` (`livestock-nutrition.ts:764-886`; `livestock-value.ts:368-379`).
 
 ## Not verified
-- Runtime behaviour of a full sheep feeding/poisoning/recovery cycle.
-- Economic impact of mineral supplementation.
 
-## Queries used (rg patterns)
-- `COPPER_MG_PER_KG_CATTLE_MINERAL|assessCopperPoisoning|COPPER_TOXICITY_WITHDRAWAL_DAYS`
-- `allowHazard|applyCopperPoisoning`
-- `mineral-mix|sheep-mineral`
-- `withdrawal|WITHDRAWAL_ACTIVE`
+- Runtime behaviour of any dose, withdrawal clock or sale block.
+- Economic value of the mineral programme.
+- Any catalog-driven change of copper composition (it is engine-only today).
+
+## Queries used
+
+- `grep` over `src/farmbench` for: `COPPER_MG_PER_KG_CATTLE_MINERAL`, `assessCopperPoisoning`, `COPPER_TOXICITY_WITHDRAWAL_DAYS`, `applyCopperPoisoning`, `copperDoseStampKey`, `MAX_COPPER_DOSE_STAMPS`, `applyNightlyCopperDose`, `FEED_COMPOSITION_CATALOG`, `livestockWriteOffEntries`, `checkLivestockSaleAllowed`.
+- Direct reads of `livestock-nutrition.ts`, `livestock-ration.ts`, `registry-livestock.ts`, `registry-livestock-followups.ts`, `livestock-tick.ts`, `livestock-sale-gate.ts`, `livestock-health.ts`, `livestock-value.ts`, `scoring.ts`, `feed.json`.
 
 ## Evidence-class summary
-- source-verified: MIN-01, MIN-02, MIN-03, NEW-01.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: none relied on.
-
-## Enhancement pass
-
-Fixed setup for any future runtime probe: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
-
-### Re-verified (source-verified)
-- MIN-01: `COPPER_MG_PER_KG_CATTLE_MINERAL` still reads `FEED_COMPOSITION_CATALOG['mineral-mix']` (`livestock-nutrition.ts:85-86`); the engine table is in `livestock-ration.ts:346-362` (mineral-mix 160 mg/kg, sheep-mineral 0); the catalog rows under `src/farmbench/catalog/data/products/feed.json:68-99` still carry no copper field.
-- MIN-02: the non-positive head/kg branch still returns `poisoned: true` with zero withdrawal (`livestock-nutrition.ts:557-568`).
-- MIN-03: prices and copper coefficients remain provisional (`feed.json:79-82,95-98`; `livestock-nutrition.ts:72-79`); economic attribution needs a fixed-seed run.
-- The prompt note "F-01 `allowHazard:true` books copper toxicity without a withdrawal/vet stamp" is stale: the handler applies `applyCopperPoisoning` (28-day withdrawal, health, deaths) and posts the vet ledger at `registry-livestock.ts:726-773`.
-
-### New
-- NEW-01 (Medium): `applyNightlyCopperDose` re-doses daily from persisted state with no ledger posting, while only the handler bills the vet (`livestock-tick.ts:1900-1914`; `livestock-nutrition.ts:909-961`; `registry-livestock.ts:754-773`).
-
-### Not re-verified
-- Runtime behaviour of a full sheep feeding/poisoning/recovery cycle (no authorized probe).
-- Economic impact of mineral supplementation (needs a fixed-seed season).
-
-### Queries used
-- `grep` over `src/farmbench` for: `COPPER_MG_PER_KG_CATTLE_MINERAL`, `assessCopperPoisoning`, `applyCopperPoisoning`, `applyNightlyCopperDose`, `copperDoseStampKey`, `copperDoseStamps`, `FEED_COMPOSITION_CATALOG`, `copperMgPerKg`.
-- Direct reads of `livestock-nutrition.ts`, `livestock-ration.ts`, `livestock-tick.ts`, `registry-livestock.ts`, `feed.json`.
-
-### Evidence-class summary (enhancement pass)
 
 | Class | Count |
-|---|---|
-| source-verified | MIN-01..MIN-03 and NEW-01 |
+| --- | --- |
+| source-verified | MIN-01, MIN-02, MIN-03 and every stage gate |
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
 
-Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new.
+No prior audit finding was relied on for status; the prompt-note F-01 was re-checked against current source and is not open in its stated form (vet entry and withdrawal are now stamped on the `allowHazard` feed path).

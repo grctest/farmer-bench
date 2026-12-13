@@ -1,26 +1,23 @@
-# Gate 2 — Immediate and stateful
-
-**Verdict: Fully functional (source-verified).**
+# Gate 02 — Immediate and stateful
 
 The event stamps a persisted health episode, disease, quarantine or hold on real entities.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `buy_livestock`, `move_herd`, `sell_product` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | `HerdState.disease` write; `HealthEpisodeState` append (bounded by `FOUNDATION_BOUNDS.maxHealthEpisodes = 64`) |
-| Scheduler / Night caller | `runTick` |
-| Persisted state | `disease.quarantined`, `disease.daysRemaining`, `healthEpisode.materialLotId` |
-| Observation / alert | `herdDecisionProjection` |
-| Recovery action | `recordTreatment`, quarantine clearance |
-| Buyer / disposal gate | `livestockSaleGate` QUARANTINE_BLOCK |
-| Ledger / NAV settlement | `computeNav` |
-| Exact source symbol | `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
-| Evidence class | source-verified |
 
-## Notes
-`HealthEpisodeState` persists absolute start day/year, optional end, `vectorKind` and `materialLotId`
-(`foundation-seams.ts:548-567`); `HerdDiseaseState.quarantined` blocks milk/meat sales
-(`herd-care-state.ts:76-88`).
+- **Public tool/action and schema**: purchase/movement, contaminated-material feed, treatment.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler → engine mutation**: movement/tick writers.
+- **Scheduler/Night caller**: `livestock` slot.
+- **Persisted state**: `HerdState.disease` (`pathogen`, `daysRemaining`, `quarantined`, `controlZoneMiles`, `standstillRadiusMiles`), `quarantineUntilDay`, `HealthEpisodeState` (`startedYearIndex`, `herdId`, `materialLotId`), `HerdState.treatments`, `InventoryLotState.residueTestResult`/`lotHoldUntilTick`.
+- **Observation/alert**: derived from those fields.
+- **Recovery action**: treat/clear.
+- **Buyer/disposal gate**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]].
+- **Ledger/NAV settlement**: fine/treatment postings.
+- **Exact source symbols**: [[src/farmbench/engine/livestock-movements.ts#appendMaterialVectorEpisode]], [[src/farmbench/engine/livestock-health.ts#recordTreatment]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+Each event writes a persisted field on the herd or lot before any notice is generated. The material-vector episode id is the idempotency root shared by the Night stamper and the sale gate (`livestock-movements.ts:514-525,643-650`). No gate-2 finding.
+
+**Result: PASS.**

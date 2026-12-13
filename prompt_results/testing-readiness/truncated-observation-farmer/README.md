@@ -1,56 +1,30 @@
-# Truncated-observation farmer — audit index
+# Truncated-observation farmer — FarmBench source audit
 
-Perception audit of the prompt truncation pipeline for the FarmBench agent.
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime is **not re-probed** (no provider/model
-invoked, no test chain run).
+Fixed evidence setup: seed 42 (prompt suggests `--seed 1`; the truncation pipeline is deterministic and seed-independent), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime is **not re-probed**: no provider or model was invoked, no test chain run; all claims are `source-verified` from `/workspace/farmer-bench`.
+
+## What this prompt asks
+
+A perception test: flood the world with notices, tools and alerts so a critical warning and its enabling tool are pushed past the prompt budget. A surviving critical item and a visible enabling tool are successful outcomes; a silently dropped item is a finding.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged label; reason
-narrowed).**
-
-Original verdict: "The truncation floor, dropped-critical bookkeeping, tool-name
-budget and read-only observability projection are implemented and internally
-consistent. However, the severity ranking that every cap relies on ranks
-`critical` alerts *below* `low`, so the 'highest-severity alerts survive'
-guarantee fails for exactly the severity tier this test targets."
-
-Enhanced verdict: the truncation floor, dropped-critical bookkeeping, tool-name
-budget and observability projection are still implemented and consistent. F46-1
-was re-graded High -> Low in the enhancement pass: `AlertObservation` carries
-only `low|medium|high`, and zone `critical` alerts are mapped to `high` before
-ranking (`zone-observation.ts:41-51`), so the ranking gap is latent, not
-reachable. The prompt notice cap (F46-2, Medium) remains the only material
-defect.
-
-Enhancement pass counts: confirmed 4, corrected 2, invalidated 0, new 0.
+**Partially functional.** The character budget (12,000), the 4,000-character usable floor, the 200-name tool slice with enabling tools first, the alert ranking, and the replayable truncation record are implemented and coherent. One material gap remains: the prompt-level notice trim keeps the newest 25 by id order instead of prioritising actionable notices, so a newer passive notice can evict an older actionable one even though the observation-level 100-notice cap already does actionable-first. Four Low documentation/API-hygiene items remain.
 
 ## Technical vs economic result
 
-- **Technical:** the prompt window report and observation ordering are live
-  code paths (`buildDayPrompt`, `truncatePromptToFloor`, `selectPromptAlerts`,
-  `visibleToolNames`). One Medium notice-cap defect (F46-2) plus Low-severity
-  ranking/reference/API hygiene items were verified by source reading.
-- **Economic:** not applicable to this perception test; no NAV or ledger path is
-  exercised. No economic claim is made.
+- **Technical:** `buildDayPrompt` (`src/farmbench/providers/prompt.ts:494`), `truncatePromptToFloor` (`:375`), `visibleToolNames` (`:324`), `alertPriority` (`src/farmbench/engine/observe-alerts.ts:4073`) and the transcript bounding (`src/farmbench/runner/dispatcher-transcript.ts`) are live paths. The prior `critical`-below-`low` ranking gap no longer reproduces: `ALERT_SEVERITY_PRIORITY` now maps `critical: 0` (`observe-alerts.ts:4066-4075`).
+- **Economic:** not applicable to this perception test; no NAV or ledger path is exercised.
 
 ## Stages
 
 | Stage | File | Verdict |
 |---|---|---|
-| Alert ordering & ceiling | [stage-alerts.md](stage-alerts.md) | Functional for current severities (latent F46-1, Low) |
-| Tool-name budget (200) | [stage-tools.md](stage-tools.md) | Fully functional (F46-1 spillover is latent) |
+| Alert ordering and ceiling | [stage-alerts.md](stage-alerts.md) | Functional |
+| Tool-name budget (200) | [stage-tools.md](stage-tools.md) | Functional |
 | Notice cap (25) | [stage-notices.md](stage-notices.md) | Partially functional (F46-2) |
-| Character budget & floor | [stage-truncation.md](stage-truncation.md) | Fully functional |
-| Truncated-view replay | [stage-replay.md](stage-replay.md) | Fully functional |
+| Character budget and floor | [stage-truncation.md](stage-truncation.md) | Functional |
+| Truncated-view replay | [stage-replay.md](stage-replay.md) | Functional |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 High, 1 Medium, 5 Low
-(F46-1 re-graded High -> Low in the enhancement pass).
-
-## Evidence
-
-See [verification.md](verification.md) for rg queries, what was and was not
-verified, and the evidence classes used.
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 1 Medium, 4 Low. Evidence and queries are in [verification.md](verification.md).

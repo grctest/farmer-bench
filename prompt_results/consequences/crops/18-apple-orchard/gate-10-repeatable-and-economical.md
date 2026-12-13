@@ -1,16 +1,17 @@
 # Gate 10 — Repeatable and economical
 
-Run identity: seed 1 (2, 3), standard, 730-day horizon. Runtime not re-probed.
+**Verdict: Partially met.** Source-verified; runtime not re-probed.
 
-- Multi-year care repeats annually (prune dormant, thin days 100–160).
-- Bearing at year 4 (`:93`): a newly established block cannot sell inside 365 or
-  even 730 days. `perennialBlockView` discloses `yearsToBearing` and
-  `get_perennial_status` warns about horizon payback (`:1354`).
-- Guard paths fail safely: out-of-window → `PRECONDITION_FAILED`
-  (`:443`, `:494`); insufficient cash → `INSUFFICIENT_FUNDS` (`:453`); juvenile
-  harvest → `NOT_BEARING` (`:864`).
-- Support cost separate from viability: establishment 1,800,000¢/acre, prune
-  24,000¢/acre, thin 32,000¢/acre (`:96-98`).
+## Trace tuple
 
-Terminal state is reachable; the economic return is not within the default
-horizon for a new block. **Verdict: pass technically; economic horizon limitation disclosed.**
+| Element | Evidence |
+|---|---|
+| Public tool/action | Multi-season care/harvest; establish→remove cycles |
+| Handler | `perennialBlockFactor`, `harvestBlock`, `removeBlock` |
+| Second season terminal state | Yes: a block bears each year from year 4, harvest records one entry, and history remains bounded. A second season never throws. |
+| Support cost vs viability | Establishment 1,800,000¢/ac; apple gross at bearing ≈ 20,000 lb × 45¢ = 900,000¢/ac before quality; within a 365-day run a new block is juvenile and earns nothing, only removal salvage. |
+| Guard paths fail safely | Not bearing → `NOT_BEARING`; already harvested → `ALREADY_HARVESTED`; duplicate lot → `DUPLICATE_LOT`; refused grade → `QUALITY_REFUSED`; pledged → `SALE_REQUIRES_LIEN_RELEASE` |
+| Harness faults | None found |
+| Economical weakness | The annual thin costs 32,000¢/ac but cannot raise the factor above its target-load baseline (AP-01); disease never accrues in life (AP-03) |
+| Exact source symbol | `PERENNIAL_PROFILES.apple`, `perennialBlockFactor` |
+| Evidence class | source-verified |

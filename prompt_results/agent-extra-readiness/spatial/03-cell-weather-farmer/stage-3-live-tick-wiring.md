@@ -1,32 +1,27 @@
-# Stage 3: Live tick wiring
+# Stage 3 — Live tick wiring
 
-Confirm `updateDirtyChunks` calls `cellDelta` inline on dirty chunks and writes its values into moisture and the running-day channels.
+Question: confirm `updateDirtyChunks` calls `cellDelta` inline on dirty chunks and writes its values into moisture and the running-day channels.
 
-Verdict: **Functional (source-verified).**
+## Source evidence
 
-## Evidence matrix
+`updateDirtyChunks` (`src/farmbench/engine/spatial/grid-tick.ts`, private) is called by `applyGridTickToState` on every non-Night phase for a grid-enabled field. Inside the dirty-chunk/cell loops:
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | n/a | Internal tick. |
-| Reachable | Yes | `applyGridTickToState` → `updateDirtyChunks` (`grid-tick.ts:1222`). |
-| Executed | Yes | Every dirty chunk on M/A/E. |
-| Effective | Yes | `layers.moistureMm[cellIndex] = water.waterMm` (`:718`); running channels written (`:839-851`). |
-| Observable/recoverable | Partial | Via `qDay` only. |
-| Settled/durable | Yes | `qDay` at Night; layer state in grid world. |
-| Repeatable/economical | Yes | Chunk-sorted. |
+1. `const delta = cellDelta(entry.field.grid, chunkId, cellIndex, input.seed, input.clock.day, input.clock.phase, swath, input.windMs, cellDeltaOptions, undefined, undefined, centroidM, convectiveCell)` (`grid-tick.ts:721-733`).
+2. `const cellInputs = cellWeatherInputs(input.dayPrecipMm / 4, input.dayTMinC, input.dayTMaxC, delta)` (`grid-tick.ts:736`).
+3. `waterCellTick({ waterMm: moisture, precipMm: cellInputs.precipMm, et0Mm: etPotentialMm, ... })` and `layers.moistureMm[cellIndex] = water.waterMm` (`grid-tick.ts:752-762`).
+4. `thermalQuality` from `cellInputs.tMaxC`, `gddTick` from `(cellInputs.tMinC + cellInputs.tMaxC)/2 - baseTempC` (`grid-tick.ts:769-784, 833-843`).
+5. `layers.gddAccum[cellIndex] += gddTick` on the default path (`grid-tick.ts:846-851`).
+6. `accumulateQualityTick(running, weight, { waterQuality, nutrientQuality, thermalQuality, pestQuality, physicalQuality, managementQuality, gddTick })` (`grid-tick.ts:871-880`), then the running sums and weights are written into `runningDayQ.*`, `tickWeight`, `tickWeightThermal`, `thermalUnweighted`, `thermalCount` (`grid-tick.ts:912-930`).
 
-## Per-stage trace
+At Night, `closeNightChunks` closes those accumulators with `closeDayCell` and rolls them up.
 
-- Tool/schema: none.
-- Registration/availability: `updateDirtyChunks` (`:573`).
-- Handler: `cellDelta(...)` (`:686-700`) → `cellWeatherInputs(...)` (`:701-706`).
-- Engine mutation: moisture (`:718`), running-day quality accumulators (`:839-851`), tick weights (`:852-859`).
-- Scheduler/Night caller: agronomy tail (`agronomy.ts:2208`).
-- Persisted state/invariants: grid world entry; snapshot codecs (`:1359-1600`).
-- Observation/alert: `get_grid_status`.
-- Ledger/NAV: quality factor.
-- Source symbol: `spatial/grid-tick.ts#updateDirtyChunks`.
-- Evidence class: source-verified.
+## What is missing
 
-The delta is applied inline, not recomputed elsewhere. Precip feeds `waterCellTick` (`:709-717`); temperature feeds `thermalQuality` and `gddTick` (`:723-772`).
+- Only dirty chunks are visited. If no order is progressing and no weather change marks chunks, no cell gets a sample for that tick; `qDay` for untouched cells stays at its initial 1 (`layers.ts:129`).
+- `runningDayQ` is a running sample, not exposed to the agent.
+
+## Assessment
+
+The wiring is real: the delta values are consumed, not merely computed. No probe was run.
+
+Runtime behavior: **not re-probed**.

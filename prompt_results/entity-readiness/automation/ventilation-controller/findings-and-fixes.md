@@ -1,70 +1,66 @@
-# Findings and fixes - ventilation controller
+# Findings and fixes - ventilation controller (`ventilation_controller`)
 
-No runtime probe was run.
+Source-only audit. No runtime probe, no fixed-seed run. Severity counts: **Critical 0 / High 0 / Medium 5 / Low 6**.
 
-| ID | Severity | One line |
-|---|---|---|
-| VN-F01 | Medium | Ventilation adds a flat +0.5 health/night and ignores temperature, humidity and density |
-| VN-F02 | Low | The controller is enabled by a `frost_heater` rule, a semantic mismatch |
-| VN-F03 | Low | Prompt's "test-only callers" suspicion refuted (no fix) |
-| NEW-01 | Low | Ventilation wears condition on nights where it changes nothing |
-| NEW-02 | Low | Unbound-rule advisory notice has no structured enabling tool |
+## VC-M1 (Medium) - The `frost_heater` rule is not frost-gated
 
-## VN-F01 - Thermal outcome not changed (Medium)
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/automation-effects.ts#autoVentilation` (369-400); Night path `src/farmbench/engine/automation.ts:685-747`; rule kind from `src/farmbench/engine/automation-profiles.ts:111`.
+- Why: the effect never reads weather, frost events, temperature or `thermallyStressed`. It is a flat +0.5 health drip for every confined herd below 100 health, every Night of the year. The advertised frost-heater capability is not represented.
+- Fix: gate the effect on the published frost/thermal seam (e.g. `isEventActive(state.events,'frost',clock.ticks)` or a cold threshold) and pass the clock/weather into `autoVentilation`, or rename the rule to a general ventilation rule and document it.
+- Positive regression: a warm Night executes nothing (no wear, no health change); a frost Night executes.
+- Negative regression: a confined herd below 100 health still gains 0.5 on an executed Night, and a herd at 100 still causes no wear.
 
-- Where: `src/farmbench/engine/automation-effects.ts#autoVentilation`.
-- Fix: feed persisted airflow/density/temperature into the effect and lower the thermal load (`heatFactorForHerd` input) instead of only adding health.
-- Positive regression: heatwave with controller -> lower thermal load than without.
-- Negative regression: no controller -> unchanged factor.
-- Re-verified: `autoVentilation` still only raises `healthPct` (`automation-effects.ts:327-357`, source-verified). The thermal lever the fix asks for already exists and is consumed: `herd.ventilationAirflowHours` -> `heatFactorForHerd`/`heatIntakeFactor` (`src/farmbench/engine/livestock-tick.ts:262-289`, `src/farmbench/engine/livestock-ration.ts:970-980`), and the only writer is the paid microclimate action (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1182-1260`).
-- Improved fix: have the controller write the existing persisted `ventilationAirflowHours` seam (scaled by temperature and `densityRatio = head / HERD_HOUSING_CAPS[speciesId]`) instead of duplicating a heat lever inside `autoVentilation`; keep `+0.5` health as the cap. Do not charge the manual 4,000c microclimate fee when the controller sets it.
-  - Positive regression: heatwave night (`tMaxC >= 32`) with a serviced, powered controller -> the herd's levered `heatFactorForHerd` factor is higher (less intake loss) than the same herd without the controller.
-  - Negative regression: no controller -> `heat.factor` bit-identical to today; a range herd is untouched.
-  - Other-consumer check: the manual microclimate path must still charge its fee, and the legacy numeric `heatIntakeFactor(tMaxC, humidity)` overload must stay bit-for-bit.
+## VC-M2 (Medium) - Service re-bills the full annual maintenance per wear cycle
 
-## VN-F02 - Rule label (Low)
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (530-571), cost 539-540; annual charge (469-527).
+- Why: ~100 wear nights per cycle -> up to ~3.65 repairs/yr at 120,000 plus the 120,000 annual charge, against the advertised 120,000/yr.
+- Fix: pro-rate the repair to condition restored or fold one repair into the annual fee.
+- Positive regression: two repairs in one year cost less than 2x the annual fee while the annual charge posts once.
+- Negative regression: a worn controller repaired once is at 100 and the year stamp blocks a second annual charge.
 
-- Where: `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES.ventilation_controller.ruleKind`.
-- Fix: neutral rule name or dedicated ventilation rule.
-- Positive regression: enabling the rule runs ventilation.
-- Negative regression: no asset -> advisory.
-- Re-verified: `frost_heater` is the ventilation controller's rule kind (`automation-profiles.ts:102-112`) and the only asset bound to it; `runNightAutomations` never reads `rule.triggerPct`/`rule.amount` for non-irrigation kinds (`automation.ts:682-739`; irrigation reads them at `543` and `644`), so the "frost" in the name is purely a label (source-verified).
-- Improved fix: if the kind is renamed or a `ventilation` kind is added, migrate persisted rules - `AUTOMATION_RULE_KINDS` is validated by `set_automation` (`src/farmbench/tools/registry/operations.ts:370`) and by state invariants (`src/farmbench/engine/state/invariants-advanced-systems.ts:180`), and saved runs persist `AutomationRuleState.kind`.
-  - Positive regression: a saved run holding a legacy `frost_heater` rule still loads, and with a ventilation controller the rule runs ventilation.
-  - Negative regression: no controller -> `no_execution_seam` + `AUTOMATION_RULE_ADVISORY`.
+## VC-M3 (Medium) - Labour saving credited and upkeep charged for worn or unbound assets
 
-## VN-F03 - Observation callers (Low, note)
+- Evidence class: source-verified.
+- Where: `automation-assets.ts#automationLabourHoursForState` (431-459); `automation.ts#chargeAutomationLabourNight` (231-274); `scheduler/capacity.ts#overheadReserveHoursForState` (533-565).
+- Why: a worn or rule-unbound controller still yields 0.75 h saved / 0.25 h required, reducing the reserve while charging 450 c/night.
+- Fix: filter to `conditionPct > 0` and `boundAssetIdsForRules(state)` for both credit and charge.
+- Positive regression: worn/unbound -> `netHoursSavedPerDay: 0`, no upkeep posting, reserve unchanged.
+- Negative regression: serviced, bound controller -> 0.75/0.25 h and reserve reduced by 0.5 h.
 
-- Where: `src/farmbench/tools/registry/operations.ts`, `src/farmbench/engine/observe-views.ts`.
-- Fix: none.
-- Re-verified: all three helpers are live - `automationServiceObservation`/`automationAssetConditionAlerts` in `get_automation_status` (`operations.ts:768-769`) and condition alerts in `buildObservation` (`observe-views.ts:3431`), `lowGeneratorReserveAlert` in `get_power_status` (`operations.ts:866`) and `observe-views.ts:3391` (source-verified). Confirmed, no fix.
+## VC-M4 (Medium) - Provider schemas hide handler arguments
 
-## New findings (enhancement pass)
+- Evidence class: source-verified.
+- Where: `buy_automation` reads `linkedId` (`tools/registry/operations.ts:688`); `set_automation` reads `assetId` (462); `mutationToolArgKeys` (`tools/registry.ts:347-368`) drops both from the provider schema.
+- Why: linking and exact asset binding are not discoverable; both are accepted by the broad validation schema only.
+- Fix: name the keys in the descriptions or hand-write the schemas; add `reason`/`enablingTool` to the purchase rejection.
+- Positive regression: `exportToolSchemas()` contains `linkedId` for `buy_automation` and `assetId` for `set_automation`.
+- Negative regression: an invalid purchase still posts nothing.
 
-## NEW-01 - Ventilation wears condition on nights where it changes nothing (Low)
+## VC-M5 (Medium) - `report_grid_outage` advertises/reads arguments the boundary rejects
 
-- Severity: Low. Evidence class: source-verified.
-- Where: `src/farmbench/engine/automation-effects.ts#autoVentilation` (327-357); `src/farmbench/engine/automation.ts#executeAutomationAsset` (185-219), `NO_OP_EFFECT_CODES` (115-123).
-- Why: whenever any non-range herd exists, `autoVentilation` rebuilds the livestock array with new herd objects, so `effect.state !== state` is always true, and `AUTOMATION_VENTILATION_DONE` is not a no-op code. `didWork` is therefore true even when every targeted herd is already at health 100, and `useAutomationAsset` removes one condition point for a night with zero effect - contrary to the function's own contract ("charging wear only when it did real work").
-- Fix: return the original herd objects when `healthPct` is already 100 (or treat `AUTOMATION_VENTILATION_DONE` as a no-op when the state is unchanged), so a capped herd does not wear the asset.
-- Positive regression: herd at 100 health, one Night with a serviced/powered controller -> condition unchanged.
-- Negative regression: herd at 80 health -> health 80.5 and condition -1.
+- Evidence class: source-verified.
+- Where: `operations.ts:834-871`; `power-system.ts#reportGridOutage` (248-327); `registry.ts#validationSchemaFor` (242-261).
+- Why: `cause`/`extend` are not in the closed validation key set and `days` is filtered from the provider schema, so `extend=true` is unreachable.
+- Fix: declare the keys (or an explicit schema) or delete the dead reads and the advertised sentence.
+- Positive regression: `{days:2}` then `{extend:true, days:5}` keeps the cause and the larger count.
+- Negative regression: `{days:0}` is refused without state change.
 
-## NEW-02 - Unbound-rule advisory is a passive notice without a structured enabling tool (Low)
+## Low findings
 
-- Severity: Low. Evidence class: source-verified.
-- Where: `src/farmbench/engine/automation.ts#runNightAutomations` (688-702); `NOTICE_TOOL_BY_CODE` (`src/farmbench/engine/observe-alerts.ts:3252`), `mappedNoticeTool` (3396), `noticeEnablingTool` (3406-3424); notice projection in `src/farmbench/engine/observe-views.ts:3495-3513`.
-- Why: the advisory notice names `buy_automation` only inside its message text; `AUTOMATION_RULE_ADVISORY` has no entry in the notice-to-tool map, and the observation projection reads only that map (`observe-views.ts:3496`), so the notice is filed under passive notices. `POWER_UNAVAILABLE` (the sibling failure) maps to `get_power_status` (`observe-alerts.ts:3311`), and the advisory execution record omits `enablingTool` even though `AutomationExecution` admits one (currently typed only as `'activate_work_order'`, `automation.ts:72-80`). Stage 8's claim that advisory/power notices carry the enabling tool is wrong for the advisory.
-- Fix: add `AUTOMATION_RULE_ADVISORY: 'buy_automation'` to `NOTICE_TOOL_BY_CODE`; widen `AutomationExecution.enablingTool` to `'activate_work_order' | 'buy_automation'` and set it on the advisory execution record.
-- Positive regression: an enabled rule with no matching asset -> the observation notice carries `enablingTool: buy_automation`.
-- Negative regression: `POWER_UNAVAILABLE` still maps to `get_power_status`, and a rule that executes still records `asset_executed:*`.
+| ID | Finding | Where | Fix | Positive / negative regression |
+|---|---|---|---|---|
+| VC-L1 | `get_automation_status` omits last execution | `operations.ts:779-829` vs 929-930 | Publish `lastAutomationNight` | Advisory Night visible / successful Night shows wear |
+| VC-L2 | No note when no confined herd needs health | `automation-effects.ts:388-390` | Emit a no-op note with a tool | No-op note appears / healthy herd unchanged |
+| VC-L3 | Advisory has no `enablingTool` and conflates buy/service | `automation.ts:702-710` | Attach the tool, distinguish worn from mismatch | Advisory names a tool / valid binding executes |
+| VC-L4 | Sale leaves the bound rule pointing at a removed asset | `automation-assets.ts:573-640` | Cancel/disable rules on sale | No repeated advisory after sale |
+| VC-L5 | Engine service lacks the 100%-condition guard | `automation-assets.ts:530-571` vs `operations.ts:758-764` | Move the guard into the engine | Direct call at 100% refuses / worn repairs |
+| VC-L6 | Worn-out notice maps to `buy_automation` (refused as duplicate) | `observe-alerts.ts:3811` | Map to `service_automation` | Worn notice resolves to service |
 
-## Enhancement pass summary
+## Previously noted items checked
 
-| ID | Disposition | Fix assessment |
-|---|---|---|
-| VN-F01 | Confirmed (Medium) | Needs improvement - improved to drive the existing `ventilationAirflowHours`/`heatFactorForHerd` seam |
-| VN-F02 | Confirmed (Low) | Needs improvement - migration note added for persisted rule kinds |
-| VN-F03 | Confirmed (Low note) | No fix (helpers have live callers) |
-| NEW-01 | New - Low, source-verified (condition wear without effect) | Fix proposed (skip wear when the herd is capped) |
-| NEW-02 | New - Low, source-verified (advisory notice without structured enabling tool) | Fix proposed (map the code; widen the execution type) |
+- A-F1 (`generatedKwh` in the power schema): `get_power_status` has an explicit schema including it (`operations.ts:883-885`); resolved.
+- A-F2 (worn-out alert tool): the condition alert names `service_automation` (`automation-assets.ts:814,823`); the separate notice-code map still says `buy_automation` (VC-L6).
+- A-F3 (no resale): resolved by `sell_automation` (`operations.ts:721-741`).
+- The "test-only callers" suspicion is refuted (stage 9).

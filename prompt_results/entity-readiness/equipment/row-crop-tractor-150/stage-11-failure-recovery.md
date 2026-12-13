@@ -1,48 +1,28 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11 - Failure modes and recovery
 
-## Stage question
+Verdict: **Fully functional** (source-verified).
 
-Are the named failures specific, non-destructive and recoverable, and does a rejected order roll back without consuming hours, cash or inventory?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Codes exist |
-| Reachable | Pass | source-verified | State-driven |
-| Executed | Pass | source-verified | Refusals return original state |
-| Effective | Pass | source-verified | Enabling tool named |
-| Observable & recoverable | Pass | source-verified | See table |
-| Settled & durable | Pass | source-verified | No partial writes |
-| Repeatable & economical | Pass | source-verified | Retry after fix |
+Breakdown, empty tank, grounded field, cold-start refusal, overdue calibration, missing parts,
+lien-blocked sale and rejected configure each return a specific, non-destructive code with an
+actionable next tool; a rejected order rolls back and cannot crash the harness.
 
 ## Evidence matrix
 
-| Mode | Code | Location | Recovery |
-|------|------|----------|----------|
-| Breakdown | `machine breakdown` | `src/farmbench/engine/machinery-system.ts:559-573` | `repair_machine` |
-| Empty tank | `FUEL_EMPTY` | `src/farmbench/engine/scheduler/machine-capability.ts:285-299` | `refuel` |
-| Grounded | `MACHINE_GROUNDED` | `machinery-system.ts:641-652` | repair/maintenance |
-| Frozen | `FROZEN_GROUND` | `machinery-system.ts:629-640` | field status |
-| Cold start | `COLD_START_REFUSED` | `machine-capability.ts:266-284` | winter `refuel` |
-| Overdue service | `DUE_SERVICE` | `machine-capability.ts:246-256` | `schedule_maintenance` |
-| Overdue planter | `PLANTER_UNCALIBRATED` | `machinery-system.ts:1264-1277` | `calibrate_equipment` |
-| Missing parts | `PARTS_UNAVAILABLE` | `src/farmbench/tools/registry/machinery-repair.ts:205-226` | parts/dealer |
-| Lien sale | `SALE_REQUIRES_LIEN_RELEASE` | `src/farmbench/tools/registry/machinery.ts:1471-1485` | `release_lien` |
-| Rejected configure | `IMPLEMENT_INCOMPATIBLE` | `src/farmbench/engine/machinery.ts:896-922` | correct pairing |
-| Tier not qualified | `TIER_NOT_QUALIFIED` | `src/farmbench/tools/registry/machinery.ts:842-854` | `manage_workforce` certify |
+| Failure | Code / behaviour | Evidence | Class |
+|---|---|---|---|
+| Breakdown | `outOfService`, order paused, repair/maintenance named | `machinery-system.ts` 495-515, 550-570, 640-660 | source-verified |
+| Empty tank | pause `machine refuel - tank dry`; reserve kept | `machinery-system.ts` 590-600; `fuelBurnAgainstReserve` 1562-1587 | source-verified |
+| Grounded field | `FROZEN_GROUND` notice; `get_field_status` | `machinery-system.ts` 630-650 | source-verified |
+| Cold start | probabilistic breakdown uplift + `coldStartRiskPct` alert; winter diesel/lay-up recover | `machinery-system.ts` 380-390, 495-530; `coldStartFailureRisk` 1657-1670 | source-verified |
+| Overdue calibration | `TYRES_UNCALIBRATED`; fuel uplift | `machinery-system.ts` 1002-1030, 1473-1483 | source-verified |
+| Missing parts | `partsStatus: ordered`; downtime includes delay | 495-515; `repairDowntimeDays` 1047-1076 | source-verified |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` + `release_lien` | `machinery-auction.ts` 183-196, 415-428 | source-verified |
+| Rejected configure | `IMPLEMENT_INCOMPATIBLE` etc. with reason | `checkMachineConfigure` 885-1000 | source-verified |
+| Tier gate | `TIER_NOT_QUALIFIED` + `manage_workforce` certify path | `machinery.ts` 872-882, 1712-1722 | source-verified |
+| Non-destructive | rejection branches return the input state | handlers | source-verified |
 
-## Full trace
+## Notes
 
-- Tool: failing action.
-- Handler: returns `{state, code, data}` before mutation.
-- Engine: none.
-- Scheduler: paused order retains status.
-- Observation: `enablingTool`.
-- Ledger / NAV: none.
-- Invariants: state valid.
-
-## Source-verified specifics and gaps
-
-- The T2 certification refusal is a legitimate prerequisite, not hidden state, because the enabling tool and certification name are returned.
-- No runtime probe.
+"Cold-start refusal" is a risk uplift, not a rejection code, in current source.

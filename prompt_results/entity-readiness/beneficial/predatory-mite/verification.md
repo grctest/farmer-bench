@@ -2,28 +2,48 @@
 
 ## Method
 
-Source-first audit of the current tree (`src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/agronomy.ts`):
+Source-only audit of the current tree. Docs read: root `README.md`, `CHANGELOG.md`, `lat.md/precision-agronomy.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/invariants.md`, `lat.md/crops.md`, plus implementation-map files as needed. Code read: `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `pests.ts`, `crop-operations.ts`, `observe.ts`, `observe-alerts.ts`, `state/invariants-extra.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/registry/field-work.ts`, `tools/input-schema-fallbacks.ts`, `catalog/provisional.ts`, `catalog/data/products/bee_supply.json`, `catalog/data/crops/corn.json`, `core/ids.ts`, `engine/tick.ts`.
 
-- Profile: `targetPestIds: ['corn_rootworm']`, 0.25 efficacy, 2,000c/acre, 28 days.
-- The prompt's header (read directly from `prompts/plan-prompt/beneficial-04-predatory-mite.md`) names gray_leaf_spot as the target.
-- Suppression floor 0.4; shared release/cap/ledger/seam machinery.
+No code was executed against the farm. No dispatcher probe, no `bun test`, no full check chain, no model provider. Runtime behavior is **not re-probed**.
 
-## Not verified
+## Probe configuration (reserved, not executed)
 
-- Whether gray_leaf_spot exists as a targetable entity elsewhere in the pest model (it is a disease profile in `PEST_PROFILES`), so the mismatch could be a naming issue rather than a missing capability.
-- Any runtime effect or economic outcome (no probe).
+- Seed: `farmbench`
+- Ruleset: `realism_v1`
+- Opening scenario: standard campaign start
+- Horizon: 365 days
 
-## Enhancement pass
+No evidence in this audit is classified `runtime-probed`.
 
-Re-verified against current source only; no runtime probe (seed 42, current ruleset, "standard diversified farm", 365-day horizon not re-run).
+## Notes on prior claims and identity drift
 
-- Target mismatch (PM-F01): `predatory_mite.targetPestIds` is still `['corn_rootworm']` (`src/farmbench/engine/beneficials.ts:49-56`); `gray_leaf_spot` is a `kind: 'disease'` profile with corn in `cropIds` (`src/farmbench/engine/pests.ts:377-391`); `beneficialTargetsCrop` still intersects the profile targets with `cropRelevantPestIds` (`beneficials.ts:319-326`). The "not verified" item above is now settled: gray_leaf_spot exists and is selectable by crop, so the mismatch is a real target difference, not a naming gap.
-- Suppression math and live seam: `Math.max(MIN_SUPPRESSION, 1 - efficacy)` (`beneficials.ts:380-382`, `MIN_SUPPRESSION = 0.4` at `:66`), consumed by `fieldPestSuppression` (`src/farmbench/engine/agronomy.ts:814-832`) and passed into `fieldPestQuality` at harvest settlement (`agronomy.ts:1655-1660`, applied at `:1023-1024`). Confirmed.
-- Release action, cap and expiry: `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` (`beneficials.ts:63`), active-window predicate (`:78-101`), cap check (`:152-158`), 28-day window (`:182-188`); invariant re-checks the active cap and release validity (`src/farmbench/engine/state/invariants-extra.ts:440-468`). Confirmed.
-- Observation: `activeBeneficialReleaseView` (`beneficials.ts:250-279`) is published by `scout_field` (`src/farmbench/tools/registry/field-work.ts:975`) and by the observation tail (`src/farmbench/engine/observe-alerts.ts:3030`). Confirmed.
-- Release cost/lot: NEW-01 derived above from `beneficials.ts:159-202`.
-- Prompt caveats checked: BEN-02's "no `beneficial:` product row" is stale - `beneficial:predatory_mite` exists (`src/farmbench/catalog/data/products/bee_supply.json:110-124`); BEN-04 (scout omits active releases) is not reproducible - the view is in the scout result (`field-work.ts:975`).
+- The prompt's identity line says `predatory_mite` targets `gray_leaf_spot`. Current source says `corn_rootworm` (`BENEFICIAL_PROFILES.predatory_mite`, `beneficials.ts` 49-56). The source is the settlement authority; this audit follows it. This is a prompt/entity drift, not a settlement finding. It is worth reconciling: a beneficial that suppressed a disease would also need a disease-aware suppression path, which the current `beneficialSuppression` does not distinguish.
+- The prompt's implementation notes say no `beneficial:` product row exists for predatory mite. Current source contradicts that: `beneficial:predatory_mite` is in `bee_supply.json` (111-124). Corrected prior claim.
+- The prompt places `cropRelevantBeneficialSuppression` in `agronomy.ts`; it is owned by `beneficials.ts` (335). Prompt drift.
 
-Queries used (read/grep only): `BENEFICIAL_PROFILES`, `corn_rootworm`, `gray_leaf_spot`, `cropRelevantBeneficialSuppression`, `fieldPestSuppression`, `activeBeneficialReleaseView`, `beneficial:`; direct reads of `beneficials.ts`, `pests.ts:300-440`, `agronomy.ts:780-1170`, `field-work.ts:745-805` and `:1690-1770`, `greenhouse.ts:150-240`, `greenhouse-climate.ts:500-620`, `invariants-extra.ts:415-495`, `lat.md/precision-agronomy.md`.
+## Evidence classes used
 
-Evidence-class summary: every material claim in this pass is source-verified; runtime not re-probed. Counts: confirmed 1, corrected 0, invalidated 0, new 1.
+| Class | Meaning | Used for |
+|---|---|---|
+| source-verified | Re-derived from current code and docs | All findings and verdicts |
+| committed-artifact | Dated artifact | Not used |
+| runtime-probed | Live execution | None |
+| historical | Earlier report claim | Starting point only |
+
+## Environment notes
+
+- The prompt's deliverable path text says `beneficials/predatory-mite/`; the batch target is `beneficial/predatory-mite/`. The batch target was used.
+- No I/O errors were encountered.
+
+## Commands used
+
+- File reads and `grep`; no test, build or run command.
+
+## Re-verification checklist
+
+1. `PM-01`: confirm the settlement call still passes one profile id.
+2. `PM-02`: confirm the lot-consumption path still posts the per-acre charge.
+3. `PM-03`: check `lat.md/precision-agronomy.md` line 65.
+4. `PM-04`: check `untilDay` arithmetic and clamp.
+5. `PM-05`: check for a beneficial expiry alert.
+6. Identity: confirm whether `predatory_mite.targetPestIds` is still `corn_rootworm`.

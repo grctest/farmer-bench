@@ -1,83 +1,88 @@
 # Findings and fixes
 
-Ranked by severity. Runtime not re-probed.
-
-## Critical
-
-None.
-
-## High
-
-None.
+Severity counts: **3 Medium, 4 Low** (7 findings). Source-verified only; no
+dispatcher probe was run in this batch (`verification.md`).
 
 ## Medium
 
-### RD-01: herd readiness names one generic tool and one aggregated due day
+### R-01 - Readiness reason codes are not the care-task ids the tool accepts
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/observe-views.ts#buildObservationContext` (`observe-views.ts:3161-3185`), `src/farmbench/engine/observe.ts#herdCareWithDueDay` (`observe.ts:2770-2819`), `CARE_DUE_INTERVAL_DAYS` (`observe.ts:2762-2768`).
-- Why: `due` is a list of bare reasons; `enablingTool` is always `husbandry_task`; `dueDay` is the minimum over all reasons. An agent told `['feed','water','bedding']` cannot see which chore is due when, nor which `husbandry_task` task value to pass.
-- Re-verified: `enablingTool` is still hard-wired to `validateRegisteredToolReference('husbandry_task')` (`observe-views.ts:2938,3184`); the aggregate is still `Math.min` over reasons (`observe.ts:2776-2819`); `CARE_DUE_INTERVAL_DAYS` still covers only feed/water/bedding/vet/inspection (`observe.ts:2762-2768`). (source-verified)
-- Exact fix: replace `due: string[]` with `dueChores: { reason, task: CareTask, dueDay, dueYearIndex, enablingTool }[]`, deriving `task` from a reason-to-`CARE_TASKS` map (`pen_cleaning_due` -> `pen_cleaning`, `feed_reserve_empty` -> `feed`, `water_reserve_empty` -> `water`).
-- Positive regression: a herd with feed due today and bedding due in five days shows two entries with distinct due days and task values.
-- Negative regression: a herd with no reasons emits no `herdCare` row (unchanged filter).
+- **Evidence:** `src/farmbench/engine/care.ts#careStatus:402-452` emits
+  `pen_cleaning_due`, `feed_reserve_empty`, `water_reserve_empty`;
+  `CARE_TASKS` (`care.ts:15-33`) accepts `pen_cleaning`, `feed`, `water`.
+- **Caller chain:** `observe-views.ts#buildObservationContext:4125-4181` ->
+  `Observation.readiness.herdCare` (`observe.ts:2810-2814`) -> agent ->
+  `husbandry_task` validation (`tools/registry/animal-care.ts:376-383`).
+- **Impact:** the agent is told a chore is due but the only id it has is
+  rejected by the enabling tool.
+- **Fix:** publish reason ids that are care-task ids, or add a
+  `reasonTask: Record<string, CareTask>` map to `HerdCareObservation` and use
+  it in the tool description.
 
-### RD-02: `blockedCapabilities` and `alternatives` are never populated
+### R-02 - Blocked-capability alternatives are declared but never populated
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/observe.ts` (`observe.ts:1241-1242`, `1366-1367`, `2446-2447`).
-- Why: grep over `src/farmbench` finds only the declarations. A blocked capability therefore never surfaces a usable alternative; the water-outage path (`animal-care.ts:384-394`) knows the alternative (`manage_water_ops`) but readiness does not.
-- Re-verified: grep still finds only the declarations (`observe.ts:1241-1242`, `1366-1367`, `2446-2447`) and no producer. (source-verified)
-- Exact fix: populate in `observe-views.ts` readiness maps (and the owner block) from qualification/injury state and known handler fallbacks such as `manage_water_ops`.
-- Positive regression: a herd in a water outage shows `blockedCapabilities:['water']`, `alternatives:['manage_water_ops']`.
-- Negative regression: a healthy herd omits both fields.
+- **Evidence:** `HerdCareObservation.blockedCapabilities/alternatives`
+  (`observe.ts:1644-1647`) and `CrewReadinessObservation`'s pair
+  (`observe.ts:1520-1522`) have no writer in `src/`; only the owner slice
+  (line 2831) is populated. The herd/crew mappings
+  (`observe-views.ts:4054-4122,4135-4180`) never set them.
+- **Impact:** a blocked chore has no published alternative; the fields promise
+  a contract the projection does not meet.
+- **Fix:** populate from existing blockers (`operatorBlocker`, injury/illness,
+  `blockedHauls`, prerequisite data) with concrete alternative tools, or
+  remove the fields from the interfaces.
 
-### RD-03 (Medium, scope corrected): the readiness enabling tool is not phase-aware
+### R-07 - Duplicate chore in one phase charges twice and records nothing
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` (`animal-care.ts:344-348`) vs `observe-views.ts:3184`.
-- Why: `husbandry_task` declares `phase: 'M/A/E'` (morning/afternoon/evening; phase codes are owned by `registry-types.ts:134`), but readiness emits it during every phase, including night. At night the hint is a dead end (`TOOL_NOT_AVAILABLE`).
-- Correction: the original cited `clock.ts:4` for the phase codes; the current authority is `PHASE_CODES` at `registry-types.ts:134`. Scope is wider than night: `M/A/E` also excludes the reflection phase (`'R'`), and `get_observation` is `phase: '*'`, so the hint can be a dead end in reflection too. (source-verified)
-- Exact fix: gate the hint by the current phase (omit or mark `availableNextPhase: 'morning'` at night), or allow `husbandry_task` at night for read-only inspect tasks.
-- Positive regression: at night the row reports the tool as unavailable with the next open phase; in the morning it reports `husbandry_task`.
-- Negative regression: in-phase rows are unchanged.
+- **Evidence:** `tools/registry/animal-care.ts:566-583` pays supply cost and
+  wage before `recordCareTask`; `care.ts:534` silently returns the unchanged
+  state when `careTaskClaimedThisTick` is true.
+- **Impact:** a second same-phase call with different optional arguments (or in
+  a later round) posts cash and wages again with no care record and no error
+  code.
+- **Fix:** check `careTaskClaimedThisTick` before `payCost` and return a
+  structured `ALREADY_DONE` (or make the whole handler idempotent by call key).
 
 ## Low
 
-### RD-04: unknown due reasons collapse to "due now"
+### R-03 - Only one aggregate due day is exposed
 
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/observe.ts#herdCareWithDueDay` (`observe.ts:2787-2791`).
-- Why: reasons such as `pen_cleaning_due`, `feed_reserve_empty`, `water_reserve_empty` are not in `CARE_DUE_INTERVAL_DAYS`, so they get `due = now`; this is safe but loses the real cadence and cannot distinguish urgent from routine.
-- Re-verified: `careStatus` still emits `pen_cleaning_due`, `feed_reserve_empty`, `water_reserve_empty` (`care.ts:422-440`) and none has an interval entry (`observe.ts:2762-2768`); the unknown-reason branch is still `observe.ts:2787-2791`. (source-verified)
-- Exact fix: add interval entries (or explicit `dueNow` flags) for every reason `careStatus` can return.
-- Positive regression: `pen_cleaning_due` reports the feedlot's actual overdue days rather than a generic today.
-- Negative regression: reasons with an interval are unchanged.
+- **Evidence:** `HerdCareObservation` has one `dueDay`/`dueYearIndex`
+  (`observe.ts:1627-1647`), computed as the minimum over all reasons
+  (`observe.ts:3175-3226`); per-reason `last*Days` from `careStatus`
+  (`care.ts:402-452`) are dropped except `beddingAgeDays`
+  (`observe-views.ts:4155-4179`).
+- **Fix:** project a per-reason `{reason, dueDay, dueYearIndex, task}` list.
 
-## New findings (enhancement pass)
+### R-04 - Doc says 15 care tasks, code has 16
 
-### NEW-01: herd-care `dueDay`/`dueYearIndex` are zero-based, so the due day is one day early and can be day 0
+- **Evidence:** `lat.md/community-welfare.md:55` ("all 15 tasks") vs
+  `CARE_TASKS` (`care.ts:15-33`, 16 entries).
+- **Fix:** correct the doc count.
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/observe.ts#herdCareWithDueDay` (`observe.ts:2813-2819`), `src/farmbench/core/calendar.ts#absoluteRunDay` (`calendar.ts:12,94-102`), `HerdCareObservation.dueDay` (`observe.ts:1362-1363`).
-- Why: `absoluteRunDay` returns a zero-based ordinal (`yearIndex * DAYS_PER_CROP_YEAR + day - 1`), but the inverse here is `dueYearIndex = Math.floor(due / DAYS_PER_CROP_YEAR)` and `dueDay = due - dueYearIndex * DAYS_PER_CROP_YEAR`, without the `+ 1` that one-based days require. Every other `dueDay` in the observation (work orders, deadlines, scheduled items) is one-based. Consequences: a chore due "now" on day 10 reports `dueDay: 9` (yesterday); a feed recorded on day 10 with a one-day interval reports day 10 (today) instead of day 11; at the crop-year boundary an ordinal of 365 reports `dueYearIndex: 1, dueDay: 0`, which is not a valid day (`absoluteRunDay` itself rejects day 0, `calendar.ts:98-100`).
-- Exact fix: invert with `dueYearIndex = Math.floor(due / DAYS_PER_CROP_YEAR)` and `dueDay = due - dueYearIndex * DAYS_PER_CROP_YEAR + 1`, or add a shared `runDayToYearDay` inverse in `calendar.ts` and use it here and in the other manual conversions.
-- Positive regression scenario: on year 1 day 1 a reason due now reports `dueYearIndex: 1, dueDay: 1`; a feed recorded on day 10 reports day 11.
-- Negative regression scenario: reasons with known intervals still report their computed cadence day, shifted by exactly the same +1.
+### R-05 - `husbandry_task` description omits accepted tasks
 
-## Enhancement pass summary
+- **Evidence:** `animal-care.ts:351-354` lists feed/water/bedding/clean/
+  vaccinate/deworm/foot_trim/shear/inspect/vet/dispose; `CARE_TASKS` also
+  accepts `pen_cleaning`, `milking`, `tank_check`, `breeding`, `pond`
+  (`care.ts:15-33`).
+- **Fix:** generate the description from `CARE_TASKS`.
 
-| ID | Original | Disposition | Evidence |
-| --- | --- | --- | --- |
-| RD-01 | Medium | Confirmed | `observe-views.ts:2938,3184`; `observe.ts:2762-2819` |
-| RD-02 | Medium | Confirmed | `observe.ts:1241-1242,1366-1367,2446-2447` (declarations only) |
-| RD-03 | Medium | Corrected (scope: night + reflection; phase-code owner) | `animal-care.ts:344-348`; `registry-types.ts:134` |
-| RD-04 | Low | Confirmed | `care.ts:422-440`; `observe.ts:2762-2791` |
-| NEW-01 | - | New (Medium) | `observe.ts:2813-2819`; `calendar.ts:12,94-102` |
+### R-06 - Parlour withdrawal readout is coupled to the herd-care filter
 
-Counts: 3 confirmed, 1 corrected, 0 invalidated, 1 new. All evidence is source-verified; runtime not re-probed.
+- **Evidence:** `observe-views.ts:4696-4698` reads `withdrawalTicks` from the
+  `herdCare` rows; correctness depends on `observe-views.ts:4133` including
+  treated herds.
+- **Fix:** read `herdWithdrawalClocks` from the herd directly
+  (`observe-views.ts:3343-3376`).
+
+## Verified negatives (suspicions that did not reproduce)
+
+- Readiness **does** reach the observation, with due reasons, an aggregate due
+  day and `husbandry_task` (`observe.ts:2810-2814,3921-3930`).
+- The due-day arithmetic is correct across year rollover
+  (`observe.ts:3175-3226`; `core/calendar.ts:94-102`).
+- Crew readiness is not a coarse summary: it carries 40+ decision fields
+  (`observe.ts:1473-1533`).
+- The owner readiness row **does** name blocked capabilities and alternatives
+  (`observe.ts:2824-2839`).

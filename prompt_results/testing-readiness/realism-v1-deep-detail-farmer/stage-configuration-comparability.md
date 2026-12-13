@@ -1,51 +1,41 @@
 # Stage: configuration and comparability
 
-How ruleset, spatial and livestock-detail settings are selected, and whether
-standard runs stay comparable. Runtime not re-probed; source-verified.
+Docs: `lat.md/architecture.md` (Rulesets and comparability),
+`lat.md/spatial-realism.md`, `lat.md/livestock.md` (Detail levels).
 
-## Evidence matrix
+## What the source shows
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | spatial/livestock options exist; no ruleset selector |
-| Reachable | Partial | `spatial` override honored; `livestockDetail` ignored |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | No for livestock detail | `resolveRunConfig` hardcodes `individual` |
-| Observable | Partial | runConfig persisted on state |
-| Settled/durable | Yes | `runConfig` stored on `FarmState` |
-| Repeatable | Yes | deterministic resolution |
+### One mode, no ruleset switch
+`RunConfigSelection` (`src/farmbench/engine/run-config.ts:23-53`) has no
+`ruleset` field. `resolveRunConfig` (`:210-304`) returns
+`rulesetId: 'realism_v1'` unconditionally (`:241`), `SPATIAL_DEFAULTS` is
+`{cellM: 1, zonesEnabled: true, gridEnabled: true}` (`:89-93`), and the CLI
+exposes no ruleset, cell-size or livestock-detail flag
+(`lat.md/cli-and-operations.md:15`). The prompt's `--ruleset realism_v1
+--cellM 1 --livestock-detail individual` is therefore the *only* configuration,
+not a selectable one.
 
-## Trace
+### Spatial overrides are still validated
+`resolveSpatialConfig` (`run-config.ts:119-131`) admits only 1/5/10 m and
+defaults zones/grid on. `createRun` passes `options.spatial` through
+(`src/farmbench/engine/facade.ts:151-153`) and builds the opening state with the
+resolved `cellM` (`:190-196`).
 
-- **Tool/schema:** `CreateRunOptions` accepts `spatial` and `livestockDetail`
-  and `createRun` forwards both into `resolveRunConfig`
-  (`src/farmbench/engine/facade.ts:151-156`).
-- **Registration/availability:** `resolveSpatialConfig`
-  (`src/farmbench/engine/run-config.ts:119`) validates `cellM ∈ {1,5,10}` and
-  defaults to `SPATIAL_DEFAULTS = { cellM: 1, zonesEnabled: true, gridEnabled: true }`
-  (`:89-93`). `resolveLivestockDetail`
-  (`src/farmbench/engine/run-config.ts:135`) validates `herd|cohort|individual`
-  and defaults to `individual`.
-- **Handler:** `resolveRunConfig` (`:210`) returns
-  `rulesetId: 'realism_v1'` (`:241`) and `livestock: { detail: 'individual' }`
-  (`:243`). It never reads `selection.livestockDetail`.
-- **Engine mutation:** `mergeRunConfig` (`src/farmbench/engine/facade.ts:231`)
-  can override with a full `RunConfigState`, but the per-call
-  `livestockDetail` option is not part of that merge.
-- **Scheduler/Night caller:** n/a.
-- **Persisted state/invariants:** `applyRunConfigToState`
-  (`run-config.ts:413`) writes `runConfig` onto state; `createRun` asserts
-  invariants afterward (`facade.ts:218`).
-- **Observation/alert:** `RunConfigState` is visible in observations/status.
-- **Ledger/NAV:** difficulty affects starting capital and parcel quality
-  (`FALLBACK_PARCEL_QUALITY`, `:160-164`), never scoring.
-- **Source symbol file:line:** see above.
-- **Evidence class:** source-verified.
+### Livestock detail option is ignored
+`resolveLivestockDetail` (`run-config.ts:135-147`) validates `herd|cohort|
+individual` and defaults to `individual`, but `resolveRunConfig` never calls it:
+line 243 hard-codes `livestock: { detail: 'individual' }`. `createRun` forwards
+`options.livestockDetail` into the selection (`facade.ts:154-156`) and
+`runScriptedFarmYears` forwards its option too
+(`src/farmbench/runner/scripted.ts:255-257`), so callers believe they can select
+`herd` or `cohort`, but nothing downstream observes the choice. This is the
+silent-ignore pattern the ignored-argument policy forbids. See RVF-01.
 
-## Notes
-
-- There is no `parseRulesetId`, `STANDARD_SPATIAL` or `REALISM_SPATIAL` in the
-  tree (grep across `src` returned none). A `standard` ruleset is no longer
-  selectable via configuration; only the spatial `zonesEnabled/gridEnabled`
-  flags can produce a no-grid path, and `rulesetId` stays `realism_v1`.
-- `resolveLivestockDetail` has no caller anywhere in `src`.
+### Comparability surface
+`assertSameSystemSet` (`src/farmbench/engine/tick.ts:127-141`) compares system
+names exactly; `validateSystemOrder` (`:144-163`) rejects unknown, duplicate or
+out-of-order systems. `mixedRulesetRejection` remains a defensive no-op because
+only one ruleset exists (`lat.md/architecture.md:29`). The leaderboard still
+rejects cross-season and duplicate runs. Standard-vs-realism hash comparison is
+structurally no longer possible from the CLI: there is no standard mode to
+compare against. See RVF-02.

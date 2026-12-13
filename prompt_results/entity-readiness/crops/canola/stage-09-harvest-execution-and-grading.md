@@ -1,51 +1,38 @@
-# Stage 09 - Harvest execution and quality grading (canola)
+# Stage 09 - Harvest execution and quality grading
 
-**Stage question:** Does a real harvest require a canola-capable header on a calibrated combine, apply combine loss/cracked grain/rock ingestion, persist an oilseed grade and dockage on an integer bushel lot bounded by 60 bu/ac, reconcile nutrient export and roll back rejected work?
+**Verdict: Partially functional.** The whole-field harvest is complete and settles canola in bushels at 50 lb/bu. One Medium finding: the zoned settlement (the default-opening path) omits the pollination value factor (CAN-01).
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (whole-field full; zone reduced) | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass (`BIN_FULL`, specific rejection codes) | source-verified |
-| Settled & durable | Partial | source-verified |
-| Repeatable & economical | N/A (execution stage) | source-only |
+A real harvest needs a header whose scope covers canola on a calibrated combine with settings inside `COMBINE_SETTING_WINDOWS`; `checkMachineConfigure`, `headerCoversCrop`, `combineLossFromSettings`, `crackedGrainDockPct`, `applyCombineLoss`, `headerMismatchOutcome` and `rockIngestionOutcome` must be wired; integer bushel quantities, 50 lb/bu, the 13% severe gate, grade/dockage persisted, nutrient export reconciled and rollback must hold; the 60 bu/ac ceiling must bound the lot on the oilseed grading path.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Grain header scope includes canola | `src/farmbench/catalog/data/equipment.json:799` (`grain_header_20ft`) | source-verified | present |
-| `headerCoversCrop` checks scope membership | `src/farmbench/engine/machinery.ts:967-972` | source-verified | live |
-| `checkMachineConfigure` | `src/farmbench/tools/registry/machinery-configure.ts` | source-verified | live |
-| `combineLossFromSettings` | `src/farmbench/engine/harvest.ts:355` | source-verified | live |
-| `crackedGrainDockPct` / `applyCombineLoss` | `src/farmbench/engine/harvest.ts` (`CombineLossOutcome`, `hasCombineLossApplied`) | source-verified | live |
-| `headerMismatchOutcome` | `src/farmbench/engine/harvest.ts:454` | source-verified | live |
-| `rockIngestionOutcome` | `src/farmbench/engine/harvest.ts:517` | source-verified | live |
-| `harvestToInventory` | `src/farmbench/engine/harvest.ts:811` | source-verified | live |
-| Whole-field quantity | `src/farmbench/engine/crop-completion-harvest.ts:1312-1320` | source-verified | live |
-| Oilseed test-weight band uses the 50 lb/bu profile | `src/farmbench/engine/crop-quality.ts:2720-2740` | source-verified | whole-field |
-| `BIN_FULL` returns a resumable order | `src/farmbench/engine/crop-completion-harvest.ts:445-470` | source-verified | present |
-| Zone lot id (no year) | `src/farmbench/engine/crop-zones.ts:1126` | source-verified | collision risk |
+| Header scope | Live | `equipment.json` `grain_header_20ft` includes `canola`; `headerCoversCrop` / `headerMismatchOutcome` | source-verified |
+| Machine configuration | Live | `machinery.ts#checkMachineConfigure` at configure and activation | source-verified |
+| Combine settings | Live | `combineLossFromSettings` -> `combineLossPct`; `COMBINE_SETTING_WINDOWS` (concave 4-20 mm, fan 600-1,200 rpm, speed <= 8 kph); `applyCombineLoss` Night single-writer | source-verified |
+| Cracked-grain dockage | Live | `machinery.ts#crackedGrainDockPct`; a cracked share > 8% downgrades to `sample` | source-verified |
+| Rock ingestion | Live | `rockIngestionOutcome` (25,000 c + downtime without a trap) | source-verified |
+| Integer bushel quantities | Live | `harvestToInventory` rounds and rejects unsafe integers; lot unit `bu`; sale `assertNonNegativeInteger` | source-verified |
+| 60 bu/ac ceiling bounds the lot | Live | `yieldPotential` uses the 60 bu/ac ceiling; `biologicalYieldPerAcre` capped at potential | source-verified |
+| 50 lb/bu | Live | `grainTestWeightBand('canola')` = 50, stored on the lot and used for grade | source-verified |
+| 13% severe gate | Live | `sell_spot` oilseed/grain branch converts and rejects; `assertLotSaleable` (bu) at specialty/direct/elevator; Night elevator gate | source-verified |
+| Grade/dockage persisted | Live | Lot `grade`, `harvestReport.crackedGrainPct`, `rotorLossPct`, `dockageCentsPerBu` | source-verified |
+| Nutrient export | Live | `settleCropNutrientsAtHarvest` net export capped by the pool | source-verified |
+| Rejected work rolls back | Live | Dispatcher transaction; settlement fault recorded as `settlementFailedReason` + one notice | source-verified |
+| Pollination value factor (whole field) | Live | `crop-completion-harvest.ts:1254` | source-verified |
+| Pollination value factor (zoned) | **Missing** | `settleZonedHarvest` `valueFactor` has no pollination term | source-verified |
+| Bee hazard | Whole-field only | `crop-completion-harvest.ts:1096`; zoned path omits it | source-verified |
 
-## End-to-end trace
+## Finding
 
-`harvest_field` -> header coverage + combine settings validation -> machine/operator binding -> `applyCropWorkOrderCompletion` -> `harvestQualityOverlay` -> `harvestToInventory` -> `settleCropNutrientsAtHarvest` -> ledger/field history.
+**CAN-01 (Medium) - zoned harvest settlement omits the pollination value factor.** Because the opening fields carry zones, the default harvest path is `settleZonedHarvest`, whose value factor is quality x disease x sprout x overN x contract. The whole-field path multiplies in `harvestPollination` and `beeHazardYieldFactor`. A hive investment on canola (also `fs25_boosted`) is therefore unrewarded on the default path. Exact fix in `findings-and-fixes.md`.
 
-## Source-verified specifics
+## Trace
 
-- Integer quantities: `harvestToInventory` rounds and rejects non-safe integers (`harvest.ts:846-852`); the canola lot is in bushels (`crop-completion-harvest.ts:1331`, stand unit `bu`).
-- A header mismatch docks 18% loss plus 5% dockage (`harvest.ts:437-440`).
-- The lot is bounded indirectly by `yieldPotential` from the 60 bu/ac ceiling, with no explicit post-multiplier clamp.
-
-## Gaps
-
-- CAN-03: the zoned path persists the `54 + 6 x quality` grain default test weight rather than the canola 50 lb/bu oilseed profile.
-- CAN-01: no combine loss and no nutrient settlement on the zoned path.
-- CAN-02: repeat-crop zoned lot ids collide.
-- No explicit 60 bu/ac ceiling clamp (Low, shared with sunflower SUF-09).
+- Whole-field: `harvest_field` -> scheduler -> `applyCropWorkOrderCompletion` -> `applyHarvestCompletion` -> `harvestToInventory`.
+- Zoned: `applyZoneDECommit` -> `settleZonedHarvest` -> `harvestZone`.
+- Scheduler binding: `scheduler/index.ts#runScheduler` with `machineCapabilityVerdict`; `registry-work-order-harvest.ts#parseHarvestSettingFields` carries validated settings.
+- Persisted: inventory lot, soil, field history, harvest summary; invariants include inventory id uniqueness and cash = ledger.

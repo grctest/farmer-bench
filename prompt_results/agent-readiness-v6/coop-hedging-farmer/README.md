@@ -1,41 +1,48 @@
-# Co-op and price-hedging farmer audit
+# Co-op and price-hedging farmer - agentic readiness audit
 
-Fixed setup: **seed 42**, ruleset `realism_v1`, opening scenario **standard diversified farm**, horizon **365 days**.
-Runtime behavior: **not re-probed** (source-only audit; no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Technical support and economic viability are reported separately.
 
-## Overall verdict
+- **Technical result:** the co-op, forward-contract, option/futures, negotiation and reputation loops are registered, dispatched through handlers, settled by live Night systems and observable through read tools (source-verified). No runtime probe was run, so no dispatcher path is claimed to succeed end-to-end.
+- **Economic result:** **Not verifiable** from source alone. No fixed-seed 365-day run was executed, so persona profitability is not claimed and no seed is assumed profitable.
 
-**Partially functional.**
+## Audit header
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional.**
+| Field | Value |
+| --- | --- |
+| Prompt | `prompts/scenario-prompts/21-coop-hedging-farmer.md` |
+| Ruleset | `realism_v1` (sole ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig` forces it) |
+| Opening scenario | Canonical standard opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
+| Horizon | 365 crop days, 4 phases/day |
+| Seed | Fixed seed 1 designated for any future probe; **no run executed in this audit** |
+| Runtime | **Not re-probed** - source-only audit, no dispatcher probe authorization |
+| Evidence classes used | `source-verified`, `committed-artifact`, `historical` (none `runtime-probed`) |
 
-### Enhancement pass
+## Documents
 
-Re-verified against current source: **3 confirmed, 0 corrected, 0 invalidated,
-0 new**. The verdict and the finding set are unchanged.
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
+| [stage-2-coop.md](stage-2-coop.md) | Co-op membership, capital calls, failure |
+| [stage-3-forward-contracts.md](stage-3-forward-contracts.md) | Forward contracts, HTA, roll/cancel/force-majeure |
+| [stage-4-options-futures.md](stage-4-options-futures.md) | Options and futures |
+| [stage-5-negotiation-sale.md](stage-5-negotiation-sale.md) | Negotiation and negotiated sale |
+| [stage-6-reputation-collections.md](stage-6-reputation-collections.md) | Reputation and collections |
+| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit reconciliation and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regressions |
+| [verification.md](verification.md) | Coverage, evidence classes, limitations |
 
-- **Technical support:** co-op equity/capital calls, forward contracts, options/futures with margin calls, negotiation, reputation and their Night callers are present in source. Two settlement defects remain in the negotiated-sale path: the caller can override the negotiated subject lot, and the sale quantity can come from caller input when the accepted offer has no persisted quantity.
-- **Economic viability:** not established. No fixed-seed 365-day run was executed; one seed or the reference opening does not prove this persona profitable.
+## Severity summary
 
-## Stage index
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 0 |
+| Low | 2 |
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | supported in source |
-| 2 Co-op | [stage-2-coop.md](stage-2-coop.md) | supported in source |
-| 3 Forward contracts | [stage-3-forward-contracts.md](stage-3-forward-contracts.md) | supported in source |
-| 4 Options and futures | [stage-4-options-futures.md](stage-4-options-futures.md) | supported in source |
-| 5 Negotiation and sale | [stage-5-negotiation-sale.md](stage-5-negotiation-sale.md) | defects C-01, C-02 |
-| 6 Reputation and collections | [stage-6-reputation-collections.md](stage-6-reputation-collections.md) | supported in source |
-| 7 Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | economic result not established |
+Findings: `F21-A` (Low, carried open: negotiated-sale quantity fallback) and `F21-B` (Low: buyer-default collection recovery constant is zero, so the scheduled collection path never books).
 
-## Findings summary
+## Blockers
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 0 | - |
-| Medium | 1 | C-01 |
-| Low | 2 | C-02, C-03 |
-
-Full detail: [findings-and-fixes.md](findings-and-fixes.md). Evidence and limits: [verification.md](verification.md).
+- No runtime evidence: a public-dispatcher, fixed-seed probe would be required to upgrade any stage from source-verified to runtime-probed.
+- Economic viability cannot be established without executing the persona over 365 days; reference-run profitability is explicitly not treated as persona proof.

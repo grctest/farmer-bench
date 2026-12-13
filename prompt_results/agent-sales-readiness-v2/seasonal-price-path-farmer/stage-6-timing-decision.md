@@ -1,32 +1,27 @@
-# Stage 6 — Timing decision
+# Stage 6 - Timing decision
 
-Gate: **Fully functional**.
+Question: can the agent observe a pulse and place a sale whose realized close is the engine quote, not a passed-in number?
 
-Can the agent observe a pulse and place a sale whose realized close is the
-engine quote, not a passed-in number?
+## Verdict
+
+Fully functional. The agent reads the published close and profile through `get_market_prices`, sells through `sell_spot`, and the tool prices the lot from the engine quote (`marketPrice` -> `spotQuoteForLot` -> `settledLotPriceCents`) with no price argument of its own.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `sell_spot` (`markets-tool-sell-spot.ts:122-945`), phase `E` |
-| Handler | prices via `counterpartySalePriceCents` (`markets-tool-sell-spot.ts:266-270`) |
-| Engine mutation | `sellSpotLot` consumes the lot and posts the ledger (`markets.ts:851-1048`) |
-| Scheduler/Night caller | direct tool action |
-| Persisted state | inventory decremented, cash/receivables posted (`markets.ts:963-1010`) |
-| Observation/alert | returns `priceCentsPerUnit`, `effectivePriceCentsPerUnit`, `revenueCents` |
-| Ledger/NAV settlement | `postLedgerEntry` debit cash / credit crop_sales (`markets.ts:965-1003`) |
-| Source symbol | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Observe the pulse | `get_market_prices` (`observe.ts:886-895`) returns closes, profiles and lastClose | source-verified | Pass |
+| Sale tool | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` `sell_spot` | source-verified | Pass |
+| Quote from market state | `markets.ts:262-268` (`marketPrice(state.market ?? createMarketState(), marketCropId)`) | source-verified | Pass |
+| Engine-authored settlement | `spotQuoteForLot` (`markets.ts:852-935`) and `settledLotPriceCents` (`market-sale-paths.ts:474+`) | source-verified | Pass |
+| Same quote observable before sale | The quote helper is shared by settlement and the quote/market standing reads | source-verified | Pass |
+| Pulse reaches the sale price | Sale reads `pricesCents`, which `stepMarketPrices` writes with the seasonal target | source-verified | Pass |
+| Timing within a day | Prices close when the evening phase ends (`completedClock`), so a sale during day D uses the close from day D-1's evening - the latest realized close. No path sells at day D's close before it exists | source-verified | Documented timing, not a mismatch |
 
 ## Trace
 
-The agent reads the pulse via `get_market_prices`, then sells with `sell_spot`.
-The settlement price is derived from `state.market.pricesCents` through
-`counterpartySalePriceCents` (`market-system.ts:1321-1342`), i.e. the engine
-quote after the seasonal factor, not a caller value. Inventory is consumed and
-cash is posted.
+The agent can watch `pricesCents` move along the seasonal path, compare a crop's current close with its profile peak days, and choose a day to sell. `sell_spot` resolves the crop's current market price from persisted state and passes it through the one settlement chain; the caller cannot supply the price. Because the evening close is written at the end of the evening phase, the realized close the agent sells against is always a completed one - the tool and the observation read the same `pricesCents`, so there is no read/settle mismatch.
 
-Note: `sell_spot` is phase `E` only. Whether a sale in the same evening phase
-sees the just-stepped close depends on tick/system ordering and was not
-re-probed; the agent can always read the last recorded close first.
+## Findings
+
+None at this stage.

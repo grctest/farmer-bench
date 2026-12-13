@@ -1,46 +1,27 @@
-# Stage 06 — Wear, service and breakdown
+# Stage 6 - Wear, service and breakdown
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with RT3-05 on service valuation.
 
-Do the service clocks, maintenance quote, capped breakdown hazard and out-of-service recovery run, especially given a 21-day replacement lead?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Tools/status |
-| Reachable | Pass | source-verified | Due from state |
-| Executed | Pass | source-verified | Night service; breakdown |
-| Effective | Pass | source-verified | Reset; pause |
-| Observable & recoverable | Pass | source-verified | Notices |
-| Settled & durable | Pass | source-verified | Persisted |
-| Repeatable & economical | Pass | source-verified | Re-arms |
+100 h / 500 km service; 2% + 12,000c; `breakdownHazard` formula capped .25 and .6 combined;
+breakdown sets `outOfService`, 2/5-day readiness, pauses orders; `schedule_maintenance` recovers.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| 100 h | `src/farmbench/engine/machinery.ts:252, 257-264` | source-verified | Confirmed |
-| 500 km | `machinery.ts:642, 730-738` | source-verified | Confirmed |
-| Cost | `machinery.ts#machineMaintenanceCostCents` (`:267-273`) | source-verified | 2% + 12,000 |
-| Hazard | `machinery.ts#breakdownHazard` (`:317-327`) | source-verified | Capped .25 |
-| Combined cap | `src/farmbench/engine/machinery-system.ts:437-448` | source-verified | 0.6 |
-| Readiness | `machinery-system.ts:495-512` | source-verified | 2/5 days |
-| Pause | `machinery-system.ts:559-573` | source-verified | Confirmed |
-| Recovery | `src/farmbench/tools/registry/machinery.ts:1584-1647` | source-verified | `schedule_maintenance` |
-| Night service | `machinery-system.ts:2614-2729` | source-verified | Confirmed |
+| Claim | Evidence | Class |
+|---|---|---|
+| Intervals | `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` (277), `#machineHoursUntilService` (282-290), `#MACHINE_SERVICE_DISTANCE_KM` (695), `#machineServiceOverdue` (783-797) | source-verified |
+| Cost | `#machineMaintenanceCostCents` (292-299) | source-verified |
+| Hazard/caps | `#breakdownHazard` (342-360); `#machineBreakdownProbability` (362-382) | source-verified |
+| Out-of-service readiness | `src/farmbench/engine/machinery-system.ts` 495-515 | source-verified |
+| Orders pause | 550-570 | source-verified |
+| Night service | 679-681; `#runScheduledMaintenance` (2707-2800) | source-verified |
 
-## Full trace
+## Finding RT3-05 (Medium)
 
-- Tool: `schedule_maintenance`, `repair_machine`.
-- Handler: due check.
-- Engine: Night service; breakdown sets out-of-service.
-- Scheduler: activation `DUE_SERVICE`; pause.
-- Observation: status.
-- Ledger / NAV: repair expense.
-- Invariants: flags.
-
-## Source-verified specifics and gaps
-
-- A breakdown on the only 300 hp tractor cannot be replaced quickly: a new order takes 21 days, so `repair_machine` is the only practical recovery.
-- No runtime probe.
+Scheduled service restores condition to 100 for `2% of value + 12,000c` (`runScheduledMaintenance`
+2750, 2776-2799). A used 300-hp unit costing 8,400,000c pays 180,000c while condition 58 -> 100 adds
+`16,000,000 x 0.42 = 6,720,000c` to the appraisal numerator before factors. NAV-based scoring and
+credit can be gamed. Fix: price service from the condition-gain repair basis or cap restored
+condition. Positive regression: NAV gain <= posted cost. Negative regression: clocks still reset.

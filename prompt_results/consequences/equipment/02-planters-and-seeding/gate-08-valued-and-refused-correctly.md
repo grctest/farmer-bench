@@ -1,14 +1,28 @@
 # Gate 8 — Valued and refused correctly
 
-| Field | Value |
-|---|---|
-| Engine symbols | `[[src/farmbench/engine/machinery.ts#machineSaleQuoteCents]]`, `[[src/farmbench/engine/machinery.ts#auctionRealisedGrossCents]]`; crop lot pricing via `[[src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents]]` |
-| Persisted state | planter condition/hours/age; crop lot grade/quantity |
-| Evidence class | source-verified (machine valuation) / unverified (crop refusal) |
+**Gate verdict: PASS for planter condition/age/hours valuation and lien refusal;
+PARTIAL for seed contamination (no truth exists to consume).**
 
-Assessment: planter resale consumes condition/hours/age. Whether a thin/failed
-stand or contaminated crop lot is refused or discounted at every outlet was not
-verified in this pass.
+## Valuation truth (source-verified)
 
-Seed lot refusal: trait-unlicensed seed is gated at planting
-(`seedLotPlantingEligibility`), which is a real refusal path.
+| Outlet | Basis | Refusal / discount | Source |
+|---|---|---|---|
+| `sell_machine` | `realisticResaleValueCents`: condition once, hours/age depreciation, 25% used haircut, then 3% commission + transport | leased refused; lien requires release; in-use refused | [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] |
+| Auction | book × condition × hours × age × seeded noise; reserve on gross | reserve fail `not_sold`; relist fee | [[src/farmbench/engine/machinery.ts#auctionRealisedGrossCents]] |
+| NAV | `resaleValueCents` per machine with 0.75 book haircut | leased = 0 | [[src/farmbench/engine/scoring.ts#computeNav]] |
+| Crop lot | stand-derived biological yield × cumulative quality, graded at harvest | grade discounts at every sale path | [[src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents]] |
+| Seed lot exit | `seedLotExitGate` exists (`SEED_CLEAN`/`SEED_MAX_DOCKAGE`/`SEED_DISPOSAL`) | **no caller at any outlet** | [[src/farmbench/engine/crop-completion.ts#seedLotExitGate]] |
+
+The planter sale consumes the same condition truth as NAV and repair. No caller
+label can raise it: `sell_machine` echoes caller price keys in `ignoredArgs`.
+
+## Gap
+
+- **P2-01:** because no producer stamps `SeedLotState.contamination`, the exit
+  gate cannot refuse or max-dock a tainted lot at sale, donation, feed
+  diversion, insurance, salvage or collateral. A clean and a (hypothetical)
+  tainted lot are indistinguishable to every outlet.
+
+## Evidence
+
+Source-verified. Buyer behavior at seeds 1/2/3: **not re-probed**.

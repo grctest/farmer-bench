@@ -1,63 +1,42 @@
 # Sugar beet verification
 
-## Method
+**Evidence basis:** source-only. No fixed-seed run, dispatcher probe, full test suite, check chain or live
+model provider was executed (overnight batch rules). Runtime behavior is **not re-probed**.
 
-- Source-first audit of the current tree. lat CLI unavailable, so I used direct reads and ripgrep.
-- Read the required design docs and verified every cited symbol against source: catalog row, timing curves, phenology, crop quality, storage tool, market sale paths, grade discounts, harvest completion, agronomy night pass, field history, scheduler carry-over, markets.
-- Followed each named helper to a production caller; helpers with only test callers are reported as observations.
+## Commands and methods
 
-## Evidence classes used
+- Read the in-scope design docs (non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md`).
+- `lat search` returned no results, so direct source reads were used.
+- Read the sugar-beet catalog row and root profile, then `crop-quality.ts` (`sugarBeetQuality`,
+  `sugarBeetStorability`, `rootHoldingDays`, `harvestQualityOverlay`, `advanceStoredCropQuality`,
+  `protectClampLot`, `applyRootFrostExposure`), `storage.ts` (`store_root_crop`, `protectClampPaid`),
+  `market-sale-paths.ts`, `timing-curves.ts`, `community.ts`, `crop-zone-commit.ts`, `crop-zones.ts` and
+  `observability.ts`.
+- Re-derived every claim. Committed tests were not executed and are treated as dated artifacts only.
 
-- **source-verified** - read directly in current source.
-- **committed-artifact** - catalog JSON / lat.md docs.
-- **historical** - prior prompt notes (used to avoid re-reporting resolved SB-02).
-- **runtime-probed** - none.
+## Verified (source)
 
-## Sources read (exact)
+- `sugar_beet` is in `CROP_IDS`, loads, and has the documented GDD (4.4/30, 1,550), window (Mar 25-Apr 30),
+  harvest window (Sep 20-Nov 15), 35 t/ac ceiling, 4,800¢/t contract estimate and 150 lb/ac N reference.
+- 55,000 seeds/ac x 0.65 stand = 35,750 final stand, inside the 30,000-100,000 band; FS25 34 L/ha is advisory.
+- `root_crop` gates clamp storage; `sugar_beet` is contract-discounted and specialty; final planting day 130.
+- The 4 C gate, calibrated Apr 1-20 window, crusting, replant trigger, frost harvest gate and frost
+  protection action are wired.
+- `beet_defoliator_lifter` is enforced through the root-crop harvest gate; a generic harvester is refused.
+- `sugarBeetQuality` publishes 11-21% sugar, 4-20% tare, US No.1/No.2/sample and a 0.75-1.2 value factor;
+  tare reduces harvested quantity; storability and sugar/tare persist on the lot.
+- Clamp storage prices temperature/RH/condition/ventilation, decays sugar and raises tare nightly, and
+  charges frost exposure to unprotected lots.
+- Shared settlement, grade discounts, once-keyed ledger and invariants are live.
 
-- `src/farmbench/catalog/data/crops/sugar_beet.json`
-- `src/farmbench/catalog/data/grain-handling.json` (sugar_beet root profile)
-- `src/farmbench/catalog/data/equipment.json` (`beet_defoliator_lifter`)
-- `src/farmbench/catalog/data/markets/markets.json` (coop_contract channel)
-- `src/farmbench/catalog/crops.ts`, `catalog/seed-populations.ts`
-- `src/farmbench/engine/crop-quality.ts`, `storage-logistics.ts`, `harvest.ts`, `harvest-moisture.ts`, `market-sale-paths.ts`, `elevator.ts`, `timing-curves.ts`, `phenology.ts`, `yield.ts`, `crop-nutrients.ts`, `nutrient-demand.ts`, `agronomy.ts`, `bees.ts`, `markets.ts`, `market-system.ts`, `pests.ts`, `field-history.ts`, `specialty-contracts.ts`, `scheduler/carry-over.ts`
-- `src/farmbench/tools/registry/storage.ts`, `observability.ts`, `market-channels.ts`, `markets-specialty.ts`, `markets-tool-sell-spot.ts`, `community.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry-work-order-activation.ts`
+## Findings (see findings-and-fixes.md)
 
-## SB-01 status
+SGB-01 High, SGB-02 High, SGB-03 Medium, SGB-04 Low, SGB-05 Low, SGB-06 Low, SGB-07 Low.
 
-The prompt lists SB-01 as "remains High". I re-derived it from current source: the `stateFactor > 1` branch exists but is unreachable because `settledValueFactor` is never persisted on a lot. This is a regression-consistent confirmation of SB-01, not a resolved item. Exact evidence is in `findings-and-fixes.md#SB-01` and `stage-10-sale-economics-by-grade.md#SB-01 analysis`.
+## Not verified / open risks
 
-## Unverified claims
-
-- All numeric runtime behaviour (GDD, gate firing, price moving cash) - not executed.
-- Fahrenheit x1.8 conversion - documented, not executed.
-- Rejected harvest rollback - source path read, not executed.
-- Whether a frost forecast actually changes the harvest decision - behavioural, unproven.
-
-## Probes not performed (and why)
-
-- `bun test` / full check chain - prohibited by the task.
-- Live model-provider run - prohibited.
-- Fixed-seed dispatcher probe - no explicit operator authorization.
-
-## Prior items checked
-
-- SB-02: confirmed resolved (rootHoldingWindowStatus/harvestQualityOverlay public; postharvestProduceGrade exported) - not re-reported.
-- Crop-scoped lifter + mandatory plow: confirmed live.
-- `settledLotPriceCents` caller-price fix: confirmed for caller prices; the value-factor cap is a separate defect (SB-01).
-
-## Enhancement pass
-
-Re-verification against the current tree, source-only.
-
-- **Re-verified:** SB-01 (settlement cap vs persisted factor), SBT-02 (`deliver_to_coop` unit gate), SBT-03 (quote unit/default profile), SBT-05 (clamp sucrose/tare decay vs storability), SBT-04 (programme terms table), plus the stage-01/02 anchors (catalog row, `SPECIALTY_CROP_IDS`, `CONTRACT_DISCOUNTED_CROPS`, `FINAL_PLANTING_DAYS`, `REPLANT_TRIGGERS.sugar_beet`, rotation interval 3 at `crop-quality.ts:1645`).
-- **Could not be re-verified:** any runtime behaviour (GDD accumulation, gate firing, cash movement, clamp rot) - no run was executed. The fixed probe setup (if one is ever authorised): seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
-- **Queries used:** `grep settledValueFactor`, `grep stateFactor`, `grep DEFAULT_MARKET_PRICE_UNIT|MARKET_PRICE_UNITS|sugar_beet` in `engine/markets.ts`, `grep sugarBeetStorability|rootHoldingDays`, `grep SPECIALTY_PROGRAMME_TERMS|sugar_beet|ware_potato` in `engine/specialty-contracts.ts`, reads of `market-sale-paths.ts`, `crop-completion-harvest.ts`, `community.ts`, `markets.ts`, `crop-quality.ts`, `timing-curves.ts`, `catalog/crops.ts`, `sugar_beet.json`.
-- **Evidence-class summary:** source-verified for all five findings; committed-artifact for the catalog/coop channel membership; no runtime-probed claim. The only material change is the SBT-02 line range (508-516 -> 513-518); every severity and claim stands.
-
-## Uncertainty log
-
-- "4 C GDD base" in the prompt vs catalog `base_c: 4.4` - the 4 C is the soil gate.
-- Sugar-beet pollination sensitivity row exists in `bees.ts:639` but the catalog has no pollination effect; neutral for a root crop.
-- Bolt-heat analogue for `predictedFloweringDayFor` not located.
-- Market quote unit `bu` vs tonne lots is latent, currently masked by channels not declaring a unit.
+- No runtime probe, so reachability/execution/settlement are source-traced only.
+- No fixed-seed 365-day run; profitability, second-season durability and terminal state are not demonstrated.
+- The value-factor cap (SGB-01) and the zoned root unit (SGB-02) are the main technical gaps.
+- Crop profitability is not inferred from the scripted reference or one seed; technical support and
+  economic viability are reported separately.

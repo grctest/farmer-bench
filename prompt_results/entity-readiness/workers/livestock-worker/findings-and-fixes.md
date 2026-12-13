@@ -1,146 +1,177 @@
 # Findings and fixes - livestock worker
 
-Severity scale from the audit brief. All findings are **source-verified** in the current tree.
+All findings are **source-verified** against the current checkout (seed 42, current ruleset,
+canonical opening, 365-day horizon; no runtime probe). Severities: Critical / High / Medium / Low.
 
-## LW-01 - Night-work exposure is never cleared after recovery
+Summary: **0 Critical · 1 High · 3 Medium · 8 Low**.
 
-- **Severity:** Medium (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `src/farmbench/engine/labor-system.ts:897-916` (enhancement pass) - the only
-  reads of `nightWorkExposure` are `:720` and `:901`; the only write is
-  `src/farmbench/tools/registry/labor.ts:1375`. No path resets it, and `:914-916` only decrements
-  `nightWorkRecoveryDays`. The `nightWorkAllowed` gate at `:900-902` stops charging while night work
-  is closed but does not clear the stored counter.
-- **Where:** `src/farmbench/tools/registry/labor.ts:1373-1378` (increment),
-  `src/farmbench/engine/labor-system.ts:96-109` (fatigue debit),
-  `src/farmbench/engine/labor-system.ts:897-916` (recovery).
-- **Why it matters:** `nightWorkExposure` increments on every `night_check`/`lambing_watch` but no
-  code path ever resets it. Recovery only decrements `nightWorkRecoveryDays`, while
-  `nightFatigueAfterRecovery` keeps charging `5 * nightWorkExposure` every Night. After three
-  muster nights the hand takes `+15` fatigue against `-12` recovery forever, so the advertised
-  "recovery path the next day" cannot restore baseline and a hard-working livestock hand
-  permanently drifts toward the 90-point availability cutoff.
-- **Exact fix:** in `labor-system.ts` where a recovery night is consumed (`:914-916`), also clear
-  the exposure that was paid for, e.g. `{ nightWorkRecoveryDays: remaining, ...(remaining === 0 ? { nightWorkExposure: 0 } : {}) }`,
-  or decrement `nightWorkExposure` by one per recovery night. Keep `NIGHT_WORK_FATIGUE_PER_CHORE`
-  as the per-outstanding-chore rate.
-- **Improved fix (enhancement pass):** also clear or decrement the parallel
-  `workerSeams[].nightExposureCount` (NEW-01) in the same transition, so the observed counter cannot
-  stay stale after `nightWorkExposure` is fixed. Decide explicitly whether the debit is per
-  outstanding chore (decrement one per recovery night) or a one-night spike (clear when
-  `nightWorkRecoveryDays` reaches 0); the current code leaves both at their high-water mark.
-- **Positive regression:** assign one `night_check`; next Night fatigue = prior + 5 - 12; after the
-  recovery night `nightWorkExposure === 0` and the following Night charges no night debit.
-- **Negative regression:** assign three `night_check` tasks in one day; the debit is
-  `3 * 5` that Night, and it must fall by one chore's worth per recovery night, never persist at
-  `15` indefinitely.
+---
 
-## LW-02 (Medium, scope corrected) - A blocked standing duty is marked done and skipped for the whole interval
+## LW-01 (High) - Night standing-duty rounds bypass care-task cost and domain settlement
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/workforce.ts:671-706` (`careTaskBlocker` branch in
-  `advanceStandingDuties`), and `:788-803` (rolled attendance branch).
-- **Why it matters:** when the assigned hand is unavailable or unqualified, the code records a
-  `no_show` completion **and** advances `lastDoneYearIndex/lastDoneDay` to today. The duty then looks
-  freshly completed and will not retry until `intervalDays` elapse (up to 30), even though no care
-  was recorded. A one-day fatigue block on a 30-day vaccinate/ bedding roster silently loses a
-  month of welfare work.
-- **Scope correction (enhancement pass, source-verified):** the same `lastDone` stamp also happens
-  when attendance itself rolls `no_show` or `late` at `workforce.ts:788-803`; a late duty records
-  care (`:716-718`) but a rolled `no_show` records no care and still consumes the interval. The fix
-  below must cover both branches, not only the blocker branch.
-- **Exact fix:** in the blocker branch do not stamp `lastDone`; keep the duty overdue (or stamp a
-  separate `lastAttempt` field) so the next morning retries, and let `standingDutyAlerts` keep
-  reporting it. Optionally set a bounded retry-after so a permanently unqualified roster still
-  alerts instead of looping every tick.
-- **Improved fix (enhancement pass):** apply the same rule to the rolled-`no_show` branch at
-  `workforce.ts:788-803` (stamp `lastAttempt`, not `lastDone`, when no care was recorded), and keep
-  `late` stamping `lastDone` because care was recorded at `:716-718`.
-- **Positive regression:** block a rostered hand by fatigue; next day, after rest, the same duty
-  executes and stamps `lastDone` only then.
-- **Negative regression:** a 30-day vaccinate duty blocked once must still be overdue the next day
-  (not silently satisfied), and `gaps`/alerts must still name it.
+- Evidence: [[src/farmbench/engine/workforce.ts#advanceStandingDuties]] records a care task at line
+  730 without posting `CARE_TASK_SPECS[duty.task].costCents`; [[src/farmbench/engine/workforce.ts#runDutyRound]] (manual) posts the same cost at 517-529. `recordCareTask` applies
+  `spec.healthDelta` but never touches cash ([[src/farmbench/engine/care.ts#recordCareTask]] 582-592). The husbandry tool additionally runs cold-chain vaccination, diagnostics,
+  wool clip and disposal settlement ([[src/farmbench/tools/registry/animal-care.ts]] 588-760).
+- Impact: a daily `vet` duty avoids the 15,000 c fee and still grants +5 health; `vaccinate`
+  skips the 5,000 c fee, the cold-chain roll and immunity. Wages for the hours are still charged,
+  so the chore is cheaper than the advertised one. This breaks the "chores actually completed
+  rather than notices" contract.
+- Fix: extract one `completeCareDuty(state, duty, workerId, clock, seed)` in
+  `src/farmbench/engine/workforce.ts` and call it from both `runDutyRound` and
+  `advanceStandingDuties`; it must post `spec.costCents` through `CARE_EXPENSE_ACCOUNTS[duty.task]`
+  (reusing `pay`), and delegate herd effects to the same authorities as `husbandry_task`
+  (`vaccinateHerd`, `recordStateDiagnostics`, `applyWoolClip`, disposal clock) instead of a bare
+  `recordCareTask`. Refuse (or record `blocked`, not `present`) when cash is insufficient, with
+  `enablingTool: 'borrow_operating_line'`.
+- Positive regression: a `vet` duty with 20,000 c cash debits `veterinary` 15,000 and cash 15,000
+  once, raises health by 5, and a same-day second round does not double-charge.
+- Negative regression: with 0 c cash the Night round records no `present` completion, posts no
+  care stamp, and emits an `INSUFFICIENT_FUNDS`-style notice; a `vaccinate` duty with a failed
+  cold-chain draw grants no immunity.
 
-## LW-03 - A herd-less standing duty pays hours but never touches herd care
+## LW-02 (Medium) - Standing duties cannot be cancelled and a departed assignee no-shows forever
 
-- **Severity:** Medium (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `src/farmbench/engine/workforce.ts:716-718` and `:901-927` (enhancement pass) -
-  `dutyHoursForWorkerOnDay` counts every non-`no_show` completion regardless of `herdId`, and
-  `src/farmbench/engine/labor-system.ts:730,749-753` feeds those hours into `updateWorkerDay` pay.
-  `setStandingDuty` still accepts a herd-less care duty (`workforce.ts:302-344`).
-- **Where:** `src/farmbench/engine/workforce.ts:716-718` (`if (status !== 'no_show' && duty.herdId !== undefined) next = recordCareTask(...)`),
-  accepted herd-less duty at `:302-344`.
-- **Why it matters:** `setStandingDuty` makes `herdId` optional, and the roster succeeds without
-  it. On execution the attendance is logged and hours are paid, but no herd's `lastBeddingDay`,
-  feed reserve or health changes. An agent that books `bedding` at farm level sees a green roster
-  while bedding age keeps rising past 7 days and the welfare penalty keeps accruing. This violates
-  "the specific chores reach real herd state".
-- **Exact fix:** for care tasks that mutate herd state, require `herdId` in `setStandingDuty`
-  (return `VALIDATION_ERROR` with `enablingTool: get_herd_status`), or fan the duty out across all
-  herds and record care per herd. Do not accrue duty hours when no herd was served.
-- **Positive regression:** `bedding` duty with `herdId=H-1` refreshes that herd's `lastBeddingDay`
-  and `beddingAgeDays` drops to 0.
-- **Negative regression:** a `bedding` roster with no herd must be rejected (or must update every
-  herd); it must never report success while `beddingAgeDays` is unchanged and wages are paid.
+- Evidence: `manage_workforce` exposes hire, roster, spray_duty, run_round, gaps, spend_limit,
+  specialty, status and certify - no cancel ([[src/farmbench/tools/registry/workforce.ts]] 30-285).
+  `setStandingDuty` only adds or replaces ([[src/farmbench/engine/workforce.ts]] 312-390). A fired
+  assignee remains in `assignees`; `careTaskBlocker` returns `OPERATOR_EXHAUSTED` and the Night
+  pass records `DUTY_UNAVAILABLE` plus a `no_show` completion (689-720). `crewReadiness` filters to
+  employed workers (observe-views.ts:3934), so the loop is invisible in observation.
+- Impact: recurring wage docking, morale and reliability loss on an absent hand, care never
+  delivered, and no in-game recovery except rebooking.
+- Fix: add `action: 'cancel'` to `manage_workforce` backed by a new `removeStandingDuty(state,
+  dutyId)` in `src/farmbench/engine/workforce.ts`; in `advanceStandingDuties`, when the rotated
+  assignee is blocked by employment/availability, rotate to the next assignee and emit a
+  `DUTY_UNAVAILABLE` alert that names the worker in `standingDutyAlerts`.
+- Positive regression: a two-assignee duty with a fired first hand completes under the second.
+  Negative regression: cancelling an unknown duty returns `NOT_FOUND` with unchanged state.
 
-## LW-04 (Low, corrected) - Standing duties run in the Night pass but are attributed to the morning phase
+## LW-03 (Medium) - Night duty hours escape the single daily shift band
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/workforce.ts:134` (the `phase` field on the duty record) and
-  `:353` (`phase: 'morning'` when the duty is created), `src/farmbench/engine/delegation.ts:424`
-  (`advanceStandingDuties` inside the Night advance called from
-  `src/farmbench/engine/labor-system.ts:495,621`).
-- **Why it matters:** the duty is executed at Night but recorded as a morning chore. It receives no
-  night premium and adds no `night_work` exposure. That makes the stored `phase` field cosmetic and
-  lets genuinely unsocial roster work escape the night-exposure accounting that
-  `night_check`/`lambing_watch` pay.
-- **Correction (enhancement pass):** the original text said the completion record is stamped with
-  the Night clock phase. `DutyCompletionRecord` (`workforce.ts:138-145`) has no `phase` field; it
-  records only `yearIndex`/`day`/`status`. The accurate defect is that the duty's declared `phase`
-  is always `'morning'` while execution happens in the Night advance.
-- **Exact fix:** either run the duty round in the morning phase it declares, or keep the Night run
-  and stamp `phase: 'evening'`/night plus `nightPremiumMultiplier` and night exposure for duties
-  actually worked at Night.
-- **Positive regression:** a duty worked at Night records the Night phase and, if night work, shows
-  night premium/exposure in payroll.
-- **Negative regression:** a morning-executed duty must not be stamped with the Night phase.
+- Evidence: [[src/farmbench/engine/labor-system.ts]] 774-793 sets
+  `bookedHours = max(operatorHoursWorkedOnDay, orderHours + dutyHours)` instead of the day's sum,
+  and `advanceStandingDuties` never calls `workerWithinDailyShiftCap`. Fatigue is added by both
+  `dailyLaborCycle` (172-205) and `updateWorkerDay` (158-190) for the same hours. When
+  `dutyHours > shiftHours`, `updateWorkerDay` pays its own 1.5x overtime on top of the cycle's
+  premium.
+- Impact: multiple duties can be stacked past the 1.5x cap (up to 16 duties x task hours), wages are
+  overpaid, and fatigue is double-counted.
+- Fix: sum the day (`operatorHoursWorkedOnDay + dutyHours`), cap it with
+  `worker.shiftHours * DAILY_SHIFT_CAP_MULTIPLIER`, price straight and overtime pay exactly once
+  (extend `dailyLaborCycle` to return the unaccrued straight pay), and let it be the sole fatigue
+  writer for the Night duty hours.
+- Positive regression: 8 order hours + 4 duty hours caps at 12 and pays exactly 4 hours at 1.5x
+  once. Negative regression: 16 x 2 h duties on one hand settle at the cap with `excessHoursIgnored`
+  reported and no extra fatigue.
 
-## New findings (enhancement pass)
+## LW-05 (Medium) - The `livestock` role carries no livestock capability
 
-## NEW-01 - Two parallel night-exposure counters; the observed one is write-only and never cleared
+- Evidence: `role` is read only for the foreman checks and readouts
+  ([[src/farmbench/engine/delegation.ts]] 63, [[src/farmbench/engine/scheduler/index.ts]] 315,
+  [[src/farmbench/engine/worker-performance.ts]] 210); the live livestock gates are
+  specialty-based (`SPECIALTY_FOR_CARE_TASK`, `SPECIALTY_TASK_REQUIREMENTS`,
+  `SPECIALTY_FOR_OPERATION`), and `setWorkerSpecialty` never checks role
+  ([[src/farmbench/engine/workforce.ts]] 959-980). The `field` band floor is 1,500 c/hr versus
+  1,600 for `livestock` (labour.json:3-24).
+- Impact: the audited entity's role string is a wage label only; an agent can hire a `field` hand,
+  assign `stockperson`/`milker`, and do every livestock chore at a lower band, so the `livestock`
+  identity is not economically or functionally distinct.
+- Fix: either bind specialties to compatible roles in `setWorkerSpecialty` via a
+  `SPECIALTY_ALLOWED_ROLES` map in `src/farmbench/engine/workforce.ts`, or document explicitly that
+  role is only a wage band and remove the livestock-specific expectation from the catalog.
+- Positive regression: hiring `field` + `stockperson` is refused with a specific code.
+  Negative regression: `livestock` + `stockperson` at skill 0.5 succeeds.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/tools/registry/labor.ts:1353-1361` (writes
-  `workerSeams[].nightExposureCount`), `src/farmbench/tools/registry/labor.ts:1373-1378` (writes
-  `WorkerState.nightWorkExposure`), `src/farmbench/engine/observe-views.ts:3096-3097` (reports both),
-  `src/farmbench/engine/labor-system.ts:901-911` (fatigue reads only `nightWorkExposure`).
-- **Why it matters:** every night chore increments two counters, but nothing ever reads or resets
-  `nightExposureCount` outside the observation view. The observation therefore publishes a number
-  that has no effect on fatigue and can diverge from the counter that does: the seam counter also
-  increments for `W-owner` (the `workerBearsNight` guard at `:1352` applies only to
-  `nightWorkExposure`), and any future fix that clears `nightWorkExposure` (LW-01) leaves the
-  displayed seam counter stale forever. An agent reading the worker view can be told it has night
-  exposure when the fatigue path charges none, and vice versa.
-- **Fix:** keep one counter. Either delete `nightExposureCount` and have the observation read
-  `worker.nightWorkExposure`, or make the seam counter the sole authority and have
-  `nightFatigueAfterRecovery` consume it, with the same reset rule as LW-01.
-- **Positive regression:** after a night chore and a full recovery night both the observed count and
-  the fatigue debit return to 0.
-- **Negative regression:** the owner's night chore must not make the observation claim a
-  hired-hand exposure that no fatigue path charges.
+## LW-04 (Low) - Night premium/exposure are not phase-bound and `night_work` is the outdoor window
 
-## Enhancement pass summary
+- Evidence: `TASK_KIND_SPECS.night_check/lambing_watch.nightPremiumMultiplier = 1.25`
+  (task-assignments.ts:63-78) is applied unconditionally in `planChore` (1076-1080), and
+  `nightWorkExposure` is incremented on assignment (labor.ts:1392-1417).
+  `workWindowOperationForOrder('night_work')` returns `'outdoor'` (work-windows.ts:331-338).
+- Impact: the premium is attached to the chore kind rather than to when the work runs, and the
+  night window has no night-specific restriction.
+- Fix: make the premium and exposure conditional on an explicit `runsAtNight` fact (the chore kind
+  is night work, or a new `scheduledPhase` argument), and give `night_work` its own case in
+  `workWindowOperationForOrder`.
+- Positive regression: a `night_check` booked for tonight pays the premium once and adds one
+  exposure. Negative regression: a daytime `water_round` pays none.
 
-- LW-01 - **confirmed** (Medium). Re-verified `labor-system.ts:897-916`, `labor.ts:1375`.
-- LW-02 - **corrected** (Medium, scope): the interval-skip also occurs on rolled `no_show`, not only
-  on the blocker branch (`workforce.ts:788-803`).
-- LW-03 - **confirmed** (Medium). Re-verified `workforce.ts:716-718`, `:901-927`.
-- LW-04 - **corrected** (Low, wording): the completion record has no phase field; the defect is the
-  always-`morning` duty phase versus Night execution (`workforce.ts:134,353`).
-- NEW-01 - **new** (Low): parallel write-only night-exposure counter (`labor.ts:1353-1361`,
-  `observe-views.ts:3096`).
-- No finding was invalidated. No runtime probe was performed; all dispositions are source-verified.
+## LW-06 (Low) - Hire-market candidates are role-agnostic
+
+- Evidence: [[src/farmbench/engine/labour-management.ts#hireMarketCandidate]] 717-770 draws skill,
+  reliability and ask from seed/season/week/slot only; the role is not an input, and the ask is
+  clamped into the role band at hire (labor.ts:461-476).
+- Impact: a livestock hire is not actually drawn from a livestock market; the same candidate can be
+  hired into any role at different bands.
+- Fix: include the role (or a role-weighted coordinate) in the RNG coordinate in
+  `hireMarketCandidate` and in `hireMarketPoolSize`.
+- Positive regression: two roles in the same week see different candidate asks. Negative
+  regression: the same role/index remains deterministic across calls.
+
+## LW-07 (Low) - Wage band enforced only at hire; raises can exceed it
+
+- Evidence: `pay_bonus` writes `hourlyWageCents` from `raiseEffect` with only positivity checks
+  ([[src/farmbench/tools/registry/labor.ts]] 2017-2053;
+  [[src/farmbench/engine/task-assignments.ts#raiseEffect]] 613-630). `WAGE_OUT_OF_BAND` exists only
+  in `hire_worker` (labor.ts:487-496).
+- Impact: the published livestock band 1600-2800 is not an invariant of the employed wage.
+- Fix: clamp or reject raises past `ROLE_WAGE_BAND[worker.role]`'s catalog band in `pay_bonus`, with
+  the band and the enabling action echoed.
+- Positive regression: a raise that would exceed 2,800 is clamped with `ignoredArgs`.
+  Negative regression: a raise within the band applies exactly.
+
+## LW-08 (Low) - Duty attendance never reaches the performance score
+
+- Evidence: `advanceStandingDuties` writes reliabilityScore and morale only (workforce.ts:732-800);
+  [[src/farmbench/engine/worker-performance.ts#advanceWorkerPerformanceNight]] folds only
+  lifecycle tickets (270-330), and `workerSkillFactor` reads `performanceScore`
+  (workforce.ts:1160-1165).
+- Impact: a hand that no-shows its duties keeps a neutral performance score and full skill factor.
+- Fix: fold `DutyCompletionRecord` statuses into the same rolling score in
+  `advanceWorkerPerformanceNight` (e.g., a no_show as a failed sample).
+- Positive regression: three no-shows lower `performanceScore` and `workerSkillFactor`.
+  Negative regression: all-present duties leave the score at its EWMA.
+
+## LW-09 (Low) - `rest_worker` books a rest night for a rested hand
+
+- Evidence: `restNights = max(1, ceil((fatigue - 89) / 12))` with no `fatigue >= 90` check
+  ([[src/farmbench/tools/registry/labor.ts]] 856-866).
+- Impact: a hand with fatigue 20 can be taken off duty for a night (and gains morale), which is not
+  what the tool advertises.
+- Fix: return `VALIDATION_ERROR` with the fatigue readout when `worker.fatigue < 90`, or clamp to 0
+  rest nights.
+- Positive regression: fatigue 92 books one night. Negative regression: fatigue 20 is refused.
+
+## LW-10 (Low) - `StandingDutyRecord.phase` is dead
+
+- Evidence: written as `'morning'` in `setStandingDuty` (workforce.ts:365) and never read; duties
+  execute in the Night pass (delegation.ts:433).
+- Impact: misleading schema; an agent that books a "morning" duty actually gets a Night round with
+  night-stamped care records.
+- Fix: either honour `phase` when selecting the duty's execution window, or remove the field from
+  `StandingDutyRecord` and the invariant.
+- Positive regression: a morning duty is recorded at morning. Negative regression: a night duty is
+  not.
+
+## LW-11 (Low) - Approved time off skips that Night's wage settlement
+
+- Evidence: the `timeOffDays > 0` branch returns before `settleWorkerPay`
+  ([[src/farmbench/engine/labor-system.ts]] 745-772), so the hand's accrued pay is not added to
+  `wagesPayableCents` and the payroll deadline does not age on it.
+- Impact: payroll understates the bill while a hand rests; the pay is not lost, only delayed.
+- Fix: settle the accrued pay before the time-off branch (or include resting hands in the
+  `wagesPayable` fold).
+- Positive regression: a resting hand with 3,200 c accrued adds it to `wagesPayable` that Night.
+  Negative regression: a fully settled hand adds 0.
+
+## LW-12 (Low) - Duty-completion rows are not structurally validated
+
+- Evidence: [[src/farmbench/engine/state/invariants-extra.ts#assertStandingDutiesState]] 1616-1646
+  checks caps, unique ids, duty fields and known specialties, but not that a completion's `status`
+  is `present|late|no_show`, that its `dutyId` exists, or that its `workerId` is a real worker.
+- Impact: a corrupt completion row passes `assertStateInvariants` and silently affects rotation
+  counts and observation.
+- Fix: validate the status enum, duty-id membership and worker-id membership in the same function.
+- Positive regression: a forged `status: 'maybe'` completion fails the Night invariant. Negative
+  regression: a legitimate no_show row validates.

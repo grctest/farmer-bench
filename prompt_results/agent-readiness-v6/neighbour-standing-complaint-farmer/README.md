@@ -1,34 +1,41 @@
-# Neighbour-standing complaint farmer - FarmBench audit
+# Neighbour-standing complaint farmer - agent-readiness audit
 
-Narrow strategy: farm beside sensitive neighbours and manage spray drift, complaints, community standing, a donation outlet and shared equipment access.
+Source-only audit of FarmBench for the narrow strategy: farm beside sensitive
+neighbours, manage spray drift and complaints, community standing, a donation
+outlet and shared-equipment access. Runtime behavior was **not re-probed**; every
+claim is **source-verified** unless labelled otherwise.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behavior was **not re-probed**.
+## Audit frame (declared, not executed)
 
-## Overall verdict: Fully functional
+- Seed: `farmbench-audit-112` (fixed audit frame; no run executed)
+- Ruleset: `standard`
+- Opening scenario: standard opening farm
+- Horizon: 365 days / four phases per day
 
-Technical and economic result: drift risk is derived from geometry, complaints persist and debit standing, standing blocks/prices sales and enters NAV, and donations retire one lot once for a bounded standing gain. The previously open NSC-01 is **resolved** in current source: `deliver_to_coop` resolves the lot and passes it to `neighbourSaleBlock` (`tools/registry/community.ts:503-577`). One Low usability edge remains.
+## Index
 
-## Documents
+| Document | Section-3 stage | Verdict |
+| --- | --- | --- |
+| [01-risk.md](01-risk.md) | Risk | Fully functional |
+| [02-complaint.md](02-complaint.md) | Complaint | Partially functional |
+| [03-sale-block.md](03-sale-block.md) | Sale block | Fully functional |
+| [04-donation.md](04-donation.md) | Donation | Partially functional |
+| [05-recovery.md](05-recovery.md) | Recovery | Partially functional |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | F112-01 (Medium); F112-02, F112-03 (Low) |
+| [verification.md](verification.md) | Method, evidence, limits | - |
 
-- [stage-1-risk.md](stage-1-risk.md)
-- [stage-2-complaint.md](stage-2-complaint.md)
-- [stage-3-sale-block.md](stage-3-sale-block.md)
-- [stage-4-donation.md](stage-4-donation.md)
-- [stage-5-recovery.md](stage-5-recovery.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Overall verdict
 
-## Finding counts
+**Partially functional.** Drift risk, the sale block and the donation receipt
+chain are live and state-derived. The complaint record is a counter plus a
+notice rather than a durable per-complaint entity, the response path trusts a
+caller-chosen complaint kind for its restoration amount, and the risk readout
+does not price an adequate spray buffer.
 
-Critical 0 - High 0 - Medium 0 - Low 1.
+## Prior finding (NSC-01)
 
-### Enhancement pass
-
-| Disposition | Count |
-|---|---|
-| Confirmed | 1 (NSC-02 Low); NSC-01 resolution re-confirmed |
-| Corrected | 0 |
-| Invalidated | 0 |
-| New | 0 |
-
-Original verdict -> enhanced verdict: Fully functional -> Fully functional. Every stage was re-checked against current source; no material claim changed.
+The prompt records NSC-01 open: `deliver_to_coop` called `neighbourSaleBlock`
+without the persisted lot. Current source at
+`src/farmbench/tools/registry/community.ts:583-588` passes
+`lot.productId, lot, context?.seed`, so the reported defect no longer
+reproduces. It is recorded as resolved, not re-reported.

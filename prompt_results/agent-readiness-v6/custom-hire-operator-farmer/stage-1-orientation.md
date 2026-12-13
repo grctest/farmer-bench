@@ -1,31 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Tools: `get_contractor_market`, `quote_custom_job`, `get_reputation`, `get_community`, `get_machinery_status`, `get_profit_levers`. Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Discovering neighbour offers, published terms, deadlines, regional contractor capacity, fleet state and standing. Evidence **source-verified**; runtime not re-probed.
+
+Audit header: ruleset `realism_v1`, canonical standard opening, 365-day horizon, seed 1 designated, no run executed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | All read tools registered (`get_contractor_market` in machinery registry; `get_reputation`/`get_community` in community registry) | source-verified | `src/farmbench/tools/registry/machinery.ts:1918`; `community.ts:406,475`; `market-channels.ts:1273` |
-| Reachable | Phase-free reads; contractor market exposes capacity | source-verified | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Executed | `quoteCustomJob` is a pure read; `publishedCustomJobOffers` mutates nothing | source-verified | `src/farmbench/engine/custom-job-market.ts#quoteCustomJob:289`, `#publishedCustomJobOffers:222` |
-| Effective | Offers expose rate, units, hours, deadline, licence and buyer standing | source-verified | `custom-job-market.ts:222-322` |
-| Observable/recoverable | Offers list an `offerId` that booking tools consume | source-verified | `market-channels.ts:1273-1284` |
-| Settled/durable | N/A (read-only) | — | — |
-| Repeatable/economical | N/A | — | — |
+| Tool | Registration | Availability | Handler behaviour | Evidence | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `get_contractor_market` | `src/farmbench/tools/registry/machinery.ts:1957` | always advertised | Regional contractor week quotes and capacity from the seeded market | `#machineryToolEntries`; `src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote` | Functional read |
+| `quote_custom_job` | `src/farmbench/tools/registry/market-channels.ts:1389` (`M/A/E`) | always advertised | Lists every published offer or quotes one by `offerId`; reports owner hours, accepted flag and contractor standing; never settles | `src/farmbench/engine/custom-job-market.ts#quoteCustomJob`, `#publishedCustomJobOffers`, `#customJobOwnerHours` | Functional read |
+| `get_reputation` | `src/farmbench/tools/registry/community.ts:417` (`*`) | always advertised | Per-counterparty reputation graph, bands and real terms multiplier | `#communityToolEntries`; `src/farmbench/engine/reputation.ts#reputationTermsMultiplier` | Functional read |
+| `get_community` | `src/farmbench/tools/registry/community.ts:486` (`*`) | always advertised | Neighbour standing, complaints and community state | `#communityToolEntries`; `src/farmbench/engine/community.ts#adjustNeighbourStanding` | Functional read |
+| `get_machinery_status` | `src/farmbench/tools/registry/machinery.ts:655` (`*`) | always advertised | Fleet condition, fuel, wear and shop state | `#machineryToolEntries`; `src/farmbench/engine/machinery.ts#applyMachineWear` | Functional read |
+| `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21` | always advertised | Lever list with prerequisite tools | `#profitLeversToolEntries` | Functional read |
 
-## Trace
+## Notes
 
-- **Tool/schema:** reads only.
-- **Registration/availability:** `*`/`M/A/E` reads as registered; no prerequisite.
-- **Handler:** `quoteCustomJob`, `getBuyerStanding`, machinery/community views.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** none.
-- **Observation/alert:** offers and standing are the discovery surface.
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers`, `#quoteCustomJob`.
-
-## Verdict
-
-Fully functional as discovery. Offers are derived from neighbours/program applications, not caller-supplied clients (though their deadlines slide; see stage 3).
+- Offers are authored by state: known neighbour farms/co-ops or explicitly posted `custom_offer:` applications. A caller cannot invent a client, rate or unit count (source-verified at `publishedCustomJobOffers`).
+- All orientation tools are read-only; no cash or standing changes on these paths (source-verified).

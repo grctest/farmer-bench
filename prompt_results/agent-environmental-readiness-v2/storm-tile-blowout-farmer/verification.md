@@ -1,72 +1,38 @@
-# Verification
+# Verification ledger
 
-## Fixed setup
+Method: read the non-test `lat.md` documents, `README.md`, the prompt, and the cited source
+files/symbols. Every claim in this folder is source-derived. No app, dispatcher probe, season, or
+model provider was run, so runtime behavior is **not re-probed**.
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed**. No dispatcher probe was authorized; no model provider, test suite,
-  check chain or lat CLI was run.
+## Claims checked against source
 
-## What was verified
-
-Source-verified by reading the implementation:
-
-- `stormTileBlowoutProbability` multiplies base risk by storm intensity (`tile-drainage.ts:517-556`).
-- `applyTileBlowout` mutates condition/waterway and sets the blowout flag (`tile-drainage.ts:572-588`).
-- `effectiveDrainageCoefficientMmPerDay` applies the 0.15 blowout factor (`tile-drainage.ts:185-203`).
-- The blowout roll runs in the live agronomy settlement and its result is persisted
-  (`agronomy-field-weather.ts:164-252`, `agronomy.ts:1498-1500`).
-- `repair_tile` tool charges and clears the blowout (`infrastructure.ts:966-1057`).
-- Scheduled repair completion charges only when cost remains (`crop-interventions.ts:177-209`).
-- Sediment loss is added to erosion and debited from soil at Night (`agronomy.ts:1460-1484`).
-- `repairTileBlowout` does not restore `waterwayCondition` (`tile-drainage.ts:591-599`).
-
-## What was not verified
-
-- A full 365-day profit outcome (not re-probed).
-- That a particular seed actually triggers a blowout and that the queued work order executes to
-  completion (requires dispatcher/season run).
-- Runtime behaviour of the `manage_water_ops` outlet path.
-
-## Queries used
-
-- grep `repair_tile|waterwaySedimentLossForField|waterwaySedimentLossKgHa|applyTileBlowout|repairTileBlowout|tileBlowout|stormTileBlowout` over `src/farmbench`.
-- grep `tile|drainage|blowout|waterway` in `src/farmbench/tools/registry/infrastructure.ts`.
-- Read `tile-drainage.ts`, `agronomy-field-weather.ts`, `agronomy.ts:1380-1509`, `agronomy.ts:2100-2136`,
-  `infrastructure.ts:875-1059`, `crop-interventions.ts:170-209`, `crop-operations.ts:1540-1584`,
-  `lat.md/land-water.md`, `lat.md/weather.md`.
-
-## Evidence summary
-
-| Class | Count |
+| Claim | Evidence |
 |---|---|
-| source-verified | all findings (3) |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+| Storm risk is real and rain/wind scaled | `tile-drainage.ts#stormTileBlowoutProbability` |
+| Blowout throttles capacity to 15% | `effectiveDrainageCoefficientMmPerDay` (`blowout = 0.15`) |
+| Blowout queues a priced repair order | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` -> `planOperation` + `createWorkOrder` |
+| Repair tool restores capacity and posts cash | `infrastructure.ts#infrastructureToolEntries` (`repair_tile`) |
+| Scheduler repair also posts cash | `crop-interventions.ts#applyTileRepairCompletion` |
+| Repair floors condition at 0.9 | `tile-drainage.ts#repairTileBlowout` |
+| Repair does not touch the waterway | `repairTileBlowout` return object |
+| Waterway fraction always 0 in production | `field-work.ts` (`install_tile`, ignored args), `coop-system.ts` |
+| Age term never supplied | `blowoutProbabilityForField` call sites |
+| Roll is per tick, day-keyed, unphased | `settleFieldWeatherAndSoil`; `AGRONOMY_TICKS_PER_DAY = 4` |
+| Sediment debits soil | `agronomy.ts` -> `applyErosionSoilDebit` |
+| Sediment gated on tile | `agronomy.ts` (`tileInstalled === true`) |
+| Night ponding infiltration differs | `automation.ts#advanceDrainageNight` vs `agronomy-field-weather.ts` |
+| Profit lens is soil N/P/K | `lifecycle-drivers-environmental.ts` (`soilLens('storm-tile-blowout-farmer', ...)`) |
 
-Verdict: **Partially functional**.
+## Not performed (per batch rules)
 
-## Enhancement pass
+- `bun test`, `bun run check`, `lat check`, or any full gate chain.
+- `farmbench run`/`season`, dispatcher probes, or any live provider call.
+- Any edit to source, tests, catalogs, configuration, or `lat.md/`.
 
-Every material claim was re-derived from current source. No runtime probe; the fixed setup
-(seed 42, current ruleset, "standard diversified farm", 365 days) is recorded as runtime not
-re-probed.
+## Open questions for a runtime pass
 
-- Re-verified: F-49-H1 (`tile-drainage.ts:572-599`), F-49-M1 (`agronomy.ts:1460-1467`), and the
-  positive parts of the stage docs (`tile-drainage.ts:185-203,465-556,618-658`;
-  `agronomy-field-weather.ts:70-98,160-252`; `infrastructure.ts:878-1057`;
-  `crop-interventions.ts:177-219`).
-- Corrected: F-49-L1 - `manage_water` is registered (`tools/livestock/livestock.ts:142`); it is the
-  livestock water tool, so the drainage hint is wrong-domain rather than naming a nonexistent tool.
-- New: NEW-01 - `get_drainage_status` (`infrastructure.ts:887-902,936-953`) shows a blowout
-  probability from regional weather with no drought suppression, while the live roll
-  (`agronomy-field-weather.ts:137-145,177-190`) uses field-local weather and zero rain in drought.
-- Could not verify: a 365-day profit outcome, an actual blowout on a given seed, and end-to-end work
-  order execution (require a dispatcher/season run, not authorized).
-- Queries used: read `tile-drainage.ts:150-389,390-689`, `agronomy.ts:1435-1514`,
-  `infrastructure.ts:870-1059`, `agronomy-field-weather.ts:60-259`,
-  `crop-interventions.ts:165-219`, `observability.ts:2415-2454`, `lat.md/land-water.md:95-105`;
-  grep `repair_tile|waterwaySedimentLossForField|applyTileBlowout|repairTileBlowout|tileBlowout`,
-  `manage_water`, `manage_water_ops`, `blowoutProbabilityForField`.
-- Evidence classes: source-verified for all findings including NEW-01; committed-artifact 0;
-  runtime-probed 0 (runtime not re-probed); historical 0.
+1. With seed 1, how many blowouts occur in 365 days, and what cash does repair consume?
+2. Can the double-post in STB-01 be reproduced by activating an order and then calling
+   `repair_tile`?
+3. What is the actual daily hazard versus the published 0.01-0.9 curve?
+4. Does a tileless drainage record throw in `advanceDrainageNight` (STB-08)?

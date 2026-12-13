@@ -1,25 +1,44 @@
-# Option position — FarmBench entity audit
+# Option position - individual-entity audit (fresh run)
 
-**Entity:** `option position` (Option, a purchased option with premium and exercise decision).
-**Overall verdict:** **Partially functional** -> **Partially functional** (enhancement pass; verdict unchanged)
-**Technical support:** Partially functional — catalog premium, engine-close exercise/settlement, Night auto-settlement, margin calls and balanced ledger postings are live. The open path accepts a caller-chosen expiry that feeds the premium, which is an economic exploit.
-**Economic result:** **Not viable as verified** — the caller-expiry lever can pay a short position a premium larger than the contract's terms justify (OP-F1). Seed-42 profitability otherwise unevidenced.
-**Runtime:** not re-probed.
+Entity: `option position` - a listed call/put position (long or short) with
+premium, strike, expiry series, margin and nightly mark. Prompt:
+`prompts/plan-prompt/finance-04-option-position.md`.
 
-**Enhancement pass:** 5 confirmed / 0 corrected / 0 invalidated / 2 new (all source-verified).
+## Verdict
 
-## Fixed evidence setup
-- Seed **42**, current ruleset, opening scenario **"standard diversified farm"**, horizon **365 days**.
-- Claims are **source-verified** unless labelled otherwise. No tests, check chain, provider, lat CLI or harness were run.
+- Overall: **Partially functional**.
+- Technical support: **Partial** - opening validates contract/strike/quantity/
+  expiry/id, posts premium and short margin once, the Night mark and short
+  margin calls run, expired positions auto-settle, and caller marks are ignored.
+  Open positions are marked in state but not in NAV, and there is no sell-to-close
+  path, so a long option's time value cannot be realised.
+- Economic result: **Not established** - no fixed-seed 365-day run was executed
+  (source-only audit; runtime not re-probed).
 
-## Files
-- [stage-1-3-terms-opening-pricing.md](stage-1-3-terms-opening-pricing.md)
-- [stage-4-6-nightly-gates-standing.md](stage-4-6-nightly-gates-standing.md)
-- [stage-7-9-observation-failure-repeatability.md](stage-7-9-observation-failure-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Persona record
 
-## Shape (source-verified)
-- Open: `open_option` (`tools/registry/advanced-systems.ts:702`) → `openOptionPosition` (`engine/options.ts:202`); premium `optionPremiumCentsPerUnit` (`options.ts:137`).
-- Exercise/settle: `shouldExerciseOption`/`settleOptionPosition` (`options.ts:381,392`); cash conversion `optionSettlementCashFlowCents` (`options.ts:473`).
-- Night: auto-settlement and margin calls in `financial-lifecycle.ts:59-180` and `market-system.ts:1864,1897`.
+| Item | Value |
+| --- | --- |
+| Seed | `audit-op-1` (framing only; no run) |
+| Ruleset | `standard` |
+| Opening scenario | default opening (40-acre lease, 5,000,000c operating line) |
+| Horizon | 365 days |
+
+## Stage index
+
+| # | Stage | Document | Verdict |
+| --- | --- | --- | --- |
+| 1 | Identity and terms | [stage-01-identity-terms.md](stage-01-identity-terms.md) | Pass |
+| 2 | Opening and eligibility | [stage-02-opening-eligibility.md](stage-02-opening-eligibility.md) | Pass |
+| 3 | Pricing and settlement math | [stage-03-pricing-settlement.md](stage-03-pricing-settlement.md) | Partial |
+| 4 | Nightly life and deadlines | [stage-04-nightly-life-deadlines.md](stage-04-nightly-life-deadlines.md) | Pass |
+| 5 | Cross-instrument gates | [stage-05-cross-instrument-gates.md](stage-05-cross-instrument-gates.md) | Pass |
+| 6 | Reputation and standing | [stage-06-reputation-standing.md](stage-06-reputation-standing.md) | Pass |
+| 7 | Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Pass |
+| 8 | Failure modes and recovery | [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md) | Partial |
+| 9 | Profit, invariants and repeatability | [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md) | Not verifiable |
+
+## Findings
+
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High,
+2 Medium, 1 Low. Method: [verification.md](verification.md).

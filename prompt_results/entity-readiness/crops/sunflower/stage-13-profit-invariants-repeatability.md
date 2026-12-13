@@ -1,47 +1,35 @@
-# Stage 13 - Profit, invariants and repeatability (sunflower)
+# Stage 13 - Profit, invariants and repeatability
 
-**Stage question:** Does a fixed-seed 365-day sunflower year reconcile from inputs through a graded pound sale to NAV, does a second season stay durable (two-year rotation, shared Sclerotinia, stubble), do guard paths fail safely, and is the hive boost worth its cost?
+**Verdict: Partially functional.** Rotation memory, shared Sclerotinia pressure, residue carry and the year-unique zoned lot ids are durable across seasons in source. Technical support is good; economic viability is **not established** (no fixed-seed run), and the storage/harvest unit defects from stages 9-12 undermine a second season that holds grain. One Low finding on disagreeing seed-cost authorities (SUF-13).
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (single season whole-field; second season unsafe on the zoned path) | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Partial (duplicate zoned lot id) | source-verified |
-| Repeatable & economical | **Not established** (no fixed-seed run; economic result unproven) | source-only |
+Reconcile a fixed-seed 365-day sunflower year through seed, N/P/K, lime, protection, planting operations, hive cost, fuel, drying, freight, insurance and custom work, then through the graded 25 c/lb sale, receivables, inventory and NAV. Test that the paid hive boost justifies its cost, that ignoring pollination leaves money on the table, repeat a second season to prove the two-year rotation interval, Sclerotinia pressure and stubble state, and prove guard paths fail safely. Do not infer profitability from the scripted reference or one seed; keep lb/ac and c/lb distinct.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Inputs priced: seed, N, P/K, lime, protection, fuel, drying, freight, insurance, hive, custom work | `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/engine/finance*`, `src/farmbench/engine/insurance.ts`, `src/farmbench/engine/apiary-booking-fee.ts` | source-verified | present |
-| Sale to cash + receivables | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | live |
-| NAV includes crop/inventory | `src/farmbench/engine/state/nav.ts`; `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | live |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | live |
-| Two-year interval | `src/farmbench/engine/crop-quality.ts:1648` | source-verified | present |
-| Rotation memory bounded to four seasons | `src/farmbench/engine/crop-quality.ts:640-660` (`recent = history.slice(-4)`) | source-verified | bounded |
-| Second-season zoned lot id repeats | `src/farmbench/engine/crop-zones.ts:1126` (id has no year) | source-verified | unsafe |
-| Hive boost cap +7.5% | `src/farmbench/engine/bees.ts:690-722` | source-verified | present |
-| Hive cost input | `src/farmbench/engine/apiary-booking-fee.ts`; apiary contracts | source-verified | present |
+| Fixed-seed 365-day reconciliation | **Not performed** | Source-only audit; no runtime probe, no model provider, no test suite executed | - |
+| Opening economics | Committed artifact | `docs/reference/scripted-year-baseline.json` - scripted driver unprofitable on seeds 1-3 (-23,045,970 / -27,508,202 / -16,597,981 c); `profitable` flags checked against recomputed profit | committed-artifact |
+| Hive boost cost vs benefit | Source arithmetic | `pollinationFactor` max 1.075 (+7.5%); at 2,200 lb/ac x 25 c = $550/ac the gain is <= $41/ac. 0.5 hives/ac x 40 ac = 20 hives x 25,000 c = $5,000 ($125/ac) at catalog hive value. Sunflower alone does not repay the hive; sharing across fields/honey could | source-verified arithmetic |
+| Ignoring pollination leaves money on the table | Bounded | Up to +7.5% value plus the flowering growth term; worth at most ~$41/ac at the ceiling | source-verified |
+| Two-year rotation interval durable | Live | `ROTATION_INTERVAL_YEARS.sunflower = 2`; `fieldHistory` kept four seasons; `rotationAcceptance` penalty; Sclerotinia host group persists | source-verified |
+| Shared Sclerotinia pressure durable | Live | `ROTATION_PATHOGEN_HOST_GROUPS` dry bean/sunflower/cut flowers; harvest disease branch (whole field) | source-verified |
+| Stubble/residue state durable | Live | `stubble_crop` flag; `residueKgHa`, `lastHarvestCropId`, mulch eligibility carried on the field; tillage policy persists | source-verified |
+| Second-season inventory safety | Improved | Zone harvest lot id includes `-Y${yearIndex}` (and a cut suffix), so a repeat crop no longer collides with an unsold prior lot; `assertStateInvariants` enforces inventory id uniqueness | source-verified |
+| Guard: late planting | Safe | Priced slope + `void_uninsured` 0.7 fitness, not a crash | source-verified |
+| Guard: untrafficable field | Safe | Work windows and GDD gate; work queues or degrades with priced mud wear | source-verified |
+| Guard: broken combine | Safe | `outOfService`/`readyTick`, repair quote, paused orders resumed by machine id; a "down" combine cannot be bound to more work | source-verified |
+| Guard: damp self-heating bin | Safe but unrecoverable | Oilseed heating gate + loss + notice; no drying remedy (SUF-02) | source-verified |
+| lb/ac and c/lb kept distinct | Live | Yield unit `lb`, quote unit `lb`, `oilseedLbPerBushel` only for genuine bu conversions | source-verified |
+| Seed-cost authorities agree | **No** | `seed-sunflower` 1 c/seed x 22,000 = 22,000 c/ac; engine varieties 6,200-7,400 c/ac; catalog 10%-of-gross floor ~5,500 c/ac (SUF-13) | source-verified |
 
-## End-to-end trace
+## Finding
 
-Season 1: inputs -> plant -> grow -> harvest -> store -> sell -> ledger/NAV. Season 2: the same zone with the same crop reuses `L-<field>-<zone>-<crop>` -> inventory uniqueness invariant -> possible crash/failure instead of a clean second cycle.
+**SUF-13 (Low) - three provisional seed-cost authorities disagree by ~3-4x.** `catalog/data/products/seed.json` prices `seed-sunflower` at 1 c/seed (22,000 c/ac at the 22,000 seeds/ac rate), `engine/varieties.ts` prices the two sunflower rows at 6,200/7,400 c/ac, and `catalog/economics.ts#FLOOR_PRICED_SEED_COST_SHARE` (10% of $550 gross = ~5,500 c/ac) is the fallback used when a seed cost is missing. All are tagged `estimate/low`; the purchase path charges the SKU price, so the variety and floor figures are advisory. The $220/ac seed bill is 40% of gross revenue at the yield ceiling, which materially changes the profitability question. Exact fix and scenarios in `findings-and-fixes.md`.
 
-## Source-verified specifics
+## Notes
 
-- Rotation memory is bounded (four seasons), so the two-year interval and host-group pressure are read from a bounded history and are durable across a normal rotation.
-- The hive boost is capped at +7.5% yield; at $550/ac gross that is at most ~$41/ac of extra revenue, so whether a hive contract pays depends on the hive fee (an economic question this source-only audit cannot settle).
-- Technical support and economic viability are separate: the loop being wired does not establish profitability.
-
-## Gaps
-
-- SUF-02: a second sunflower season on the same zone collides on the lot id.
-- Economic result not established: no fixed-seed run was performed; the seed-cost authorities disagree (SUF-06) and the hive economics are unresolved.
-- Guard paths: late planting, untrafficable field and broken combine are priced/rejected safely; a damp self-heating bin is handled by the oilseed Night gate, but no run proves it.
+- Economic result: source arithmetic suggests sunflower at the ceiling grosses $550/ac against a $220/ac seed cost plus N/P/K, fuel, insurance and protection - viability is tight and unresolved. No profitability claim is made for the entity. The scripted reference year is unprofitable (committed artifact), and the prompt forbids inferring crop profitability from it.
+- Repeatability of the *sale* loop is sound (year-unique ids, idempotent settlement keys, one quote authority); repeatability of the *storage* loop is weakened by the inaccessibility of drying for lb lots.

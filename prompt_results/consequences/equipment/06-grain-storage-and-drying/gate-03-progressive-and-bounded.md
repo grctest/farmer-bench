@@ -1,18 +1,32 @@
 # Gate 3 — Progressive and bounded
 
-Verdict: **Pass**.
+**Gate verdict: PASS for shrink/heating/spoilage/dust bounds; FAIL where the cleanup reset is unreachable.**
 
-| Process | Bound / clamp | Symbol | Evidence |
-|---|---|---|---|
-| Wet-bin spoilage | rate 0.001/h, geometric decay, prep multiplier ≤ 3 | `wetBinSpoilageBu` (`engine/drying.ts:214`) | source-verified |
-| Bin prep multipliers | 1.0 / 0.6 / 0.45, fresh ≤ 180 d | `BIN_PREP_*` (`engine/storage-logistics.ts:333`), `binPrepSpoilageMultiplier` (`:666`) | source-verified |
-| Failed bin spoilage | +0.25 per failed asset, capped 2× | `FAILED_BIN_SPOILAGE_STEP` (`engine/infrastructure-assets.ts:1157`), `failedStorageSpoilageFactor` (`:1172`) | source-verified |
-| Mixing spoilage | share ≤ 0.25 | `binMixingSpoilageShare` (`engine/storage-logistics.ts:1207`) | source-verified |
-| Silo heating loss | 0.002/day | `SILO_HEATING_LOSS_RATE_PER_DAY` (`engine/storage-logistics.ts:1120`) | source-verified |
-| Mycotoxin index | 0–100 | `mycotoxinRiskIndex` (`engine/drying.ts:918`) | source-verified |
-| Dryer throughput | capacity × hours, hard cap 5,000 bu/call | `planDryerBatch` (`engine/drying.ts:713`) | source-verified |
-| Heat damage | share clamped [0,1] | `heatDamageShare` (`engine/drying.ts:1509`) | source-verified |
-| Explosion | condition loss capped, lot share capped | `applyStorageExplosion` (`engine/infrastructure-assets.ts:2221`) | source-verified |
-| Pest population | 0–100 | `MAX_STORAGE_PEST_POPULATION` (`engine/storage-logistics.ts:348`) | source-verified |
+## Bounded quantities (source-verified)
 
-All quantities are integer bushels/cents at settlement boundaries (`Math.round` in the Night pass and ledger posts).
+| Quantity | Formula / cap | Clamp |
+|---|---|---|
+| Wet-bin spoilage | `WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001` × hours × prep | bounded by quantity |
+| Night shrink | [[src/farmbench/engine/drying.ts#grainNightShrinkLoss]] | ≤ lot quantity |
+| Heating loss | `SILO_HEATING_LOSS_RATE_PER_DAY = 0.002` × prep | bounded |
+| Bin-mixing spread | `BIN_MOISTURE_SPREAD_LIMIT_PCT = 2`; spoilage share from spread | bounded |
+| Pest population | 0..100; growth 2/night (+2 wet) | 100 |
+| Dust load | 0..100; refusal ≥ 60; explosion chance `min(0.05, 0.01 + (dust−60)×0.002)` | 0.05 |
+| Explosion condition loss | 5..25 points | 25 |
+| Explosion lot loss | `0.02 + dust/1000` | 0.1 |
+| Explosion liability | 25,000c | fixed |
+| Drying capacity | 500 bu/h; `MAX_DRYER_BUSHELS_PER_CALL` | per call |
+| Heat damage share | `heat × wetness × hours × 0.05` | 0..1 |
+| Failed-bin spoilage step | `FAILED_BIN_SPOILAGE_STEP` | step |
+
+All quantities and cents are bounded and rounded; no unbounded integer was found.
+
+## Bounded-reset check
+
+- **FAIL (P6-01):** the only dust-sweep reset (`cleanStorageStructure`) has no caller, so once dust reaches refusal it never falls; the 25% sweep credit cannot be earned.
+- Drying reset is bounded and paid: moisture removal clears the wet clock and the recorded storage-loss share (`dryGrainLot`).
+- Prep stamps expire after `BIN_PREP_FRESH_DAYS = 180`.
+
+## Evidence
+
+Source-verified. Seeded outcomes: **not re-probed**.

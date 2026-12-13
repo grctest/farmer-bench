@@ -1,33 +1,38 @@
 # Stage 1 - Orientation
 
-Does an observation tool expose limit/stop order tools and base prices with source attribution before any sale?
+Does an observation tool expose limit/stop order tools and base prices with
+source attribution before any sale?
+
+**Verdict: Partially functional - limit tools and base-price provenance are visible; stop orders do not exist.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Parked limit orders are in the observation | `src/farmbench/engine/observe-views.ts:954-976` | source-verified | Pass |
-| Each parked order names its enabling tool | `observe-views.ts:973` | source-verified | Pass |
-| Spot quote is shown beside the limit | `observe-views.ts:961-970` | source-verified | Pass |
-| Base-price provenance is surfaced | `priceSourceId: marketPriceProvenance(...)` `observe-views.ts:860` | source-verified | Pass |
-| Placement tool is discoverable | `place_limit_order` `src/farmbench/tools/registry/markets.ts:339-397` | source-verified | Pass |
-| Stop-order tool is exposed | none in `src/farmbench` | source-verified | Fail (no stop surface) |
+| Element | Detail | Evidence |
+|---|---|---|
+| Limit tool | `place_limit_order` (M/A/E) | `src/farmbench/tools/registry/markets.ts:366-420` |
+| Base prices | `get_market_prices` returns market state with `priceProvenance` | `src/farmbench/tools/registry/observe.ts:886-900`, `src/farmbench/engine/markets.ts:536-545` |
+| Lot quotes | `get_spot_quote`/sale tools quote from market state | `src/farmbench/tools/registry/quotes.ts`, `lat.md/tools.md` |
+| Rested orders | readable from `state.scheduled` in the market state | `src/farmbench/engine/state/record-state.ts:63-88` |
+| Stop orders | no tool, type or engine path anywhere in `src` | grep for `stop_order|stopOrder|stop_loss` returns nothing |
+| Design intent | limit fills are Night work; base price provenance is catalog-backed | `lat.md/events-markets.md#Markets and prices`, `lat.md/catalog-domains.md#Products, markets, and finance` |
 
 ## Trace
 
-- Public tools: `place_limit_order` (`domain: markets`, phase `M/A/E`), `sell_spot`, `get_inventory`/observation.
-- Observation: `slices.parkedOrders[]` with `limitCents`, `engineQuoteCents`, `crossing`, `dueDay`, `dueYearIndex`, `enablingTool`.
-- Provenance: `marketPriceProvenance(state.market, lot.productId)` on the inventory sale row.
-- Ledger: none (read-only).
+The agent can place a limit order and see base prices with provenance before selling. There is no stop-order tool, so the "stop" half of the documented price surfaces cannot be exercised at all.
 
 ## What works
 
-An agent can see resting orders, whether they cross the engine quote, when they are due, and where a lot's base price came from.
+- Limit placement is exposed with an explicit `fillsAt: 'night_close'` contract.
+- Market state carries provenance for every base price.
 
-## What is broken
+## What is missing
 
-There is no stop-order tool or observation field at all, despite the prompt lens naming "limit/stop". The lat docs only describe limit fills (`lat.md/events-markets.md`), so this is a missing capability rather than a broken one.
+- Stop orders (LO-3).
 
-## How to fix
+## Fix
 
-If stop orders are intended, register a `place_stop_order` action with the same Night queue and a stop trigger (`quote <= stop` for a sell), and surface it in `parkedOrders`. Otherwise remove the "stop" claim from the prompt/design text.
+Either add stop/stop-limit orders to the resting-order engine or remove the stop claim from the docs.
+
+## Evidence class
+
+source-verified.

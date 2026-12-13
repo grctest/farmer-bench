@@ -1,42 +1,34 @@
-# Stage 07 — Growth and monitoring (oats)
+# Stage 07 - Growth and monitoring (`oats`)
 
-**Stage question:** Do the phenology functions advance an oats stand to 1,100 GDD at a 4.4 °C base, keep vernalization irrelevant, gate daily quality by stage, and publish population/stage/flowering/water/N stress in `get_field_status`?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** planted -> emergence -> vegetative/tillering -> boot -> anthesis -> grain fill -> mature; `createCropStand`, `gddForDay`, `stageForGdd`, `advanceStandDayWithClimate`, `effectiveGddForDay`, `photoperiodFactor` advance the 1,100-GDD stand at a 4.4 C base; `vernalizationProgress` irrelevant; `dailyQualityProduct` stage-gated; field status publishes population, stage, predicted flowering, water/N stress, next enabling tool.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `get_field_status` registered (`observability.ts:460`). |
-| Reachable | ✔ | source-verified | Any field with a stand has status. |
-| Executed | ✔ | source-verified | `runTick` advances stands each day. |
-| Effective | ✔ | source-verified | `effectiveGddForDay`, `stageForStandGdd`, `advanceStandDayWithClimate` are live. |
-| Observable & recoverable | ◐ | source-verified | Status publishes stage/stress; no oats-specific flowering-date proof. |
-| Settled & durable | ✔ | source-verified | Stand persists across ticks. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`runTick` → `advanceCropStandTick` (`phenology.ts:616`) → `effectiveGddForDay` (`phenology.ts:1064`) → `solarGddModifier` (`phenology.ts:1103`) → `stageForStandGdd` (`phenology.ts:588`) → `dailyQualityProduct` (`phenology.ts:740`) → stand `gddAccrued`, stage, quality history → `buildObservation` / `get_field_status`.
+The oats stand should accrue thermal time, integrate stress, and expose actionable state.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Stand creation | `src/farmbench/engine/phenology.ts:374` `createCropStand` | source-verified | Present |
-| GDD per day | `src/farmbench/engine/phenology.ts:439` `gddForDay` | source-verified | Present |
-| Stage from GDD | `src/farmbench/engine/phenology.ts:465` `stageForGdd`, `:588` `stageForStandGdd` | source-verified | Present |
-| Climate advance | `src/farmbench/engine/phenology.ts:1129` `advanceStandDayWithClimate` | source-verified | Present |
-| Effective GDD | `src/farmbench/engine/phenology.ts:1064` `effectiveGddForDay` | source-verified | Present |
-| Photoperiod | `src/farmbench/engine/phenology.ts:1011` `photoperiodFactor` | source-verified | Present |
-| Vernalization irrelevant | `oats.json` `gdd.vernalization_included: false`; `phenology.ts:979` `vernalizationProgress` | source-verified | No vernalization requirement |
-| Quality gated by stage | `src/farmbench/engine/phenology.ts:740` `dailyQualityProduct` | source-verified | Present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Stand creation | Pass | `src/farmbench/engine/phenology.ts#createCropStand` |
+| GDD and stages | Pass | `#gddForDay`, `#stageForGdd`, `#STAGE_GDD_FRACTIONS`, `#stageForStandGdd` |
+| Live advance | Pass | `#advanceCropStandTick` from `src/farmbench/engine/crop-completion.ts` (line 1839) and `src/farmbench/engine/crop-zones.ts` (line 830) |
+| Prompt-named advance | Fail (Low) | `#advanceStandDayWithClimate` has no caller outside `phenology.ts` |
+| Effective GDD / photoperiod | Pass | `#effectiveGddForDay`, `#photoperiodFactor`; `agronomy.ts` line 1169, `crop-zones.ts` line 792 |
+| Vernalization irrelevant | Pass | oats `vernalizationIncluded` false |
+| Stage-gated quality | Pass | `#dailyQualityProduct`, `#CROP_STRESS_WEIGHTS.oats` [0.18,0.15,0.19,0.16,0.16,0.16] |
+| Observation | Pass | `get_field_status`, `get_field_harvest_outlook`; `harvestExplainView` |
 
-## Source-verified specifics
+## Trace
 
-- Oats has `vernalization_included: false`, so `VERNALIZATION_REQUIRED_CHILLING_HOURS` (`phenology.ts:134`) is not applied as a requirement; the stand matures on GDD alone.
-- `stageForStandGdd` and `solarGddModifier` are the current stage authorities named in the prompt's implementation notes; both are exported and used.
+`createAgronomySystem` -> per-field pass -> `effectiveGddForDay` -> `advanceCropStandTick` -> `addQualitySample`/`dailyQualityProduct` -> persisted stand -> `buildObservation` -> `get_field_status`.
 
-## Gaps
+## Findings
 
-- No oats-specific confirmation that `predictedFloweringDayFor` (`phenology.ts:23`) is included in `get_field_status`; it is a shared observation path.
-- An agent that cannot see a lagging stand or boot–anthesis drought would have a real finding; the status tool is present but runtime display is **not re-probed**.
+- OA-09 (Low): `advanceStandDayWithClimate` is dead; the live symbol is `advanceCropStandTick`.
+
+## Notes
+
+Both whole-field and zoned stands use the same advance authority. No runtime probe.

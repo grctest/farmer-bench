@@ -1,31 +1,21 @@
 # Stage 1 - Orientation
 
-Does the agent see crew hours, truck slots and the per-phase overhead reserve before placing orders?
+The agent's capacity view is the `get_action_capacity` tool (`src/farmbench/tools/registry/scheduler.ts:192`), available every phase (`phase: '*'`), plus work-order state in `get_observation`.
 
-## Evidence matrix
+## What the agent sees
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_action_capacity` payload. |
-| Reachable | Yes | Scheduler domain, phase `'*'` (`tools/registry/scheduler.ts`, 192-197). |
-| Executed | Yes | Provider loop can call it each phase. |
-| Effective | Yes | Values are derived from live state. |
-| Observable | Yes | `crewHours`, `availableCrewHours`, `overheadReserveHours`, `overheadReserveHoursPerDay`, `crew`, `machines`, `trucks`, `schedulableCrew`, `schedulableMachines` (263-296). |
-| Settled/durable | N/A | Read-only. |
-| Repeatable | Yes | Deterministic. |
+`get_action_capacity` returns (`registry/scheduler.ts:262-340`):
 
-## Trace
+- `windowHours`, `crewHours` (window crew hours minus milking), `milkingHoursReserved`, `dutyHoursReserved`, `choreHoursReserved`/`choreReservationEnabled`.
+- `overheadReserveHours` (phase-resolved) and `overheadReserveHoursPerDay` (`overheadReserveHoursForState`).
+- `availableCrewHours` (after roster, overhead reserve and parlor - `crewAfterReserve.crewHours`) and `schedulableCrew` (`crewAfterReserve.slots`).
+- Owner hour readout (`ownerHoursForState`), `crew`/`effectiveCrew`, `machines`, `trucks`, `boundMachines`, `schedulableMachines`.
+- Queue depth and paused-order detail (`queued`, `active`, `pausedWeather`, `pausedOrders` with `predictedClearTick`), plus resume telemetry and owner status.
 
-- **Tool/schema:** `get_action_capacity`.
-- **Registration/availability:** scheduler domain, `'*'`.
-- **Handler:** inline `invoke` (`scheduler.ts`, 198-335).
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** shares `resolveOverheadReserveHours` with dispatch (`engine/scheduler/index.ts`, 758).
-- **Observation/alert:** also `pausedOrders`, `resumeTelemetry`, `ownerStatus`.
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/tools/registry/scheduler.ts#get_action_capacity`.
-- **Evidence class:** source-verified.
+## What works
 
-## Result
+The agent can see the reserve, the reserve-adjusted hours and the crew-slot figure before placing orders, and the same `resolveOverheadReserveHours` function feeds dispatch ([stage 3](stage-3-reserve-derivation.md)).
 
-Functional. The report exposes both the daily reserve and the phase-adjusted reserve, plus crew hours after the reserve, so the agent can see the binding number before ordering.
+## What is missing
+
+- No `trucksInUse` / `truckSlotsFree` and no operator-adjusted free crew; `schedulableCrew` is the raw crew bound. The agent cannot see the binding limit for truck operations or for a second order when the only hand is already bound - finding F1.

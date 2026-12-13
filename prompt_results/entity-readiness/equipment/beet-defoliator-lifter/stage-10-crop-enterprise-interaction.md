@@ -1,35 +1,29 @@
-# Stage 10 - Interaction with the crop and enterprise served
+# Stage 10: Interaction with the crop enterprise
 
-**Stage question:** Is the co-op contract gate enforced before lifting and settlement; does `sugarBeetQuality` grade 11-21% sugar and 4-20% tare from persisted state; and does the 10-30 day clamp hold change quality at Night?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Verdict: **Partial**, with finding **BEET-01** (the co-op contract is not a hard gate).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| sugarBeetQuality grades sugar/tare from persisted quality, N, water and delay | src/farmbench/engine/crop-quality.ts#sugarBeetQuality (320), #SUGAR_BEET_QUALITY_BANDS | source-verified | Confirmed |
-| Harvest quality overlay consumes it at settlement | src/farmbench/engine/crop-quality.ts#harvestQualityOverlay (809); crop-completion.ts (1433) | source-verified | Confirmed |
-| Clamp hold 10-30 days with condition is persisted and decays at Night | src/farmbench/tools/registry/storage.ts (2209-2480); crop-quality.ts#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER | source-verified | Confirmed |
-| Unsigned sugar beet settles at the 0.8x spot fallback, not a hard no-contract refusal | src/farmbench/engine/market-sale-paths.ts (655-657); timing-curves.ts (1041-1091) | source-verified | Prompt drift (Low after enhancement re-grade) |
-| Lifting-window refusal at buy/lease | src/farmbench/tools/registry/machinery.ts#liftingWindowRefusal (180); EQUIPMENT_LIFTING_CROP (122) | source-verified | Confirmed |
+| Trace element | Evidence |
+|---|---|
+| Lift | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`: yield × quality, tare/breakage, lot mint (`:1295`). |
+| Lifter scope | A sugar-beet lift without a beet/lifter machine prices the published 6% tare/breakage base (`crop-completion-harvest.ts:1142-1155`); this set is `lifterScoped`, so it avoids that penalty. The defoliator half has no separate work-order kind; its effect is folded into the lift. |
+| Beet quality | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` (`:320-352`): sugar 11-21% (base 16.5) from quality, N, delay; tare 4-20% (base 6) from water and delay; grade and 0.75-1.2 value factor (`SUGAR_BEET_QUALITY_BANDS`). |
+| Contract gate | The marketing path prices unsigned sugar beet at the published 0.8× spot fallback rather than refusing (`src/farmbench/engine/market-sale-paths.ts:655-658`). No hard no-contract refusal exists at lift or settlement. |
+| Co-op contracts | `src/farmbench/engine/coop-system.ts` and contract tools exist for co-op relationships; beet sales do not require one. |
+| Clamp | Storage tools set 10-30 day holds with `clampCondition`/frost protection (`tools/registry/storage.ts:278-370`, `:2798`); Night quality decay consumes them (`crop-quality.ts:1440-1450`, `:266-300`); frost loss capped at 5%. |
+| Observation | `get_field_status` sugar/tare forecast, clamp days and frost protection (`observe.ts:452`), market prices. |
+| Persisted state | Lot sugar/tare/value factor, `clampCondition`, storability; field stand. |
+| Ledger / NAV | Lot value at sale; clamp protection cost posts once; frost/rot losses reduce value. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-harvest order -> sugarBeetQuality -> harvestQualityOverlay -> lot sugar/tare -> store_product clamp hold -> Night decay -> co-op settlement. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+The lift and clamp are consequential: sugar and tare are computed from persisted quality, N, water and delay; the clamp hold and protection change quality over nights; frost damages an unprotected clamp; and the lot carries the result into settlement. The lifter scope avoids the non-lifter tare penalty.
 
-## Source-verified specifics and gaps
+The gap is the marketing gate. The brief says sugar beet is co-op-contract-only and requires the contract before lifting and settlement, but the source deliberately allows an unsigned beet sale at 0.8× rather than refusing. The agent is therefore not forced into the contract path, and the "contract" is a price factor, not a gate.
 
-- Sugar/tare grading and the persisted clamp regime are source-verified.
-- Sugar beet is not hard-gated on a signed co-op contract: an unsigned lot settles at the 0.8x spot fallback. The source documents this as intended (market-sale-paths.ts:655-657) and timing-curves keeps only potato/pumpkin in the strict set, so this is prompt drift (Low after enhancement re-grade, BL3-01), not an engine defect.
-- The lifting-window refusal is live at both buy and lease (resolved).
+## Gaps
+
+- **BEET-01** (Medium): make the co-op contract a hard gate (or document it as a price factor everywhere).
+- Note: `sugarBeetQuality` does not take stone load; stone enters via the shared root dock/quality path. Not double-counted as a separate finding.

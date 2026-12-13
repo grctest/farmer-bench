@@ -1,46 +1,31 @@
-# Intercrop-grazing farmer audit
+# Intercrop-grazing farmer - readiness audit
 
-Audit of the companion-crop + grazed-cover + termination seam in FarmBench.
+Persona: a companion-crop integrator whose edge is the second enterprise under the cash crop - clover/vetch/rye companions, grazed with the herd, then terminated for nitrogen and residue.
+Prompt: `prompts/scenario-prompts/60-intercrop-grazing-farmer.md`.
 
-## Overall verdict
+## Fixed setup record
 
-**Partially functional.**
+- Seed: `1`. Ruleset: `realism_v1` (the only ruleset).
+- Opening: canonical `standard` opening; crop and livestock domains active.
+- Horizon: 365 days / 1,460 ticks.
+- No runtime probe was authorized or run. Runtime behavior is **not re-probed**.
 
-Enhancement pass: original verdict -> enhanced verdict: **Partially functional ->
-Partially functional** (unchanged). All eight findings re-verified at their current
-symbols; one new Low finding was added (status omits cover-mix-only stands).
-Counts: confirmed 8, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+## Overall verdict: Partially functional
 
-- **Technical support:** the public tools `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop` and `get_intercrop_status` are registered, phase-gated, and wired to real engine mutations. Companion planting, direct termination, grazing records, feed/manure credits, soil N, residue and alerts exist in source. The loop is weakened by a unit-scale mint in grazing, no cover-forage regrowth during rest, and shared-forage loss on termination.
-- **Economic result:** not established and not trustworthy. Source arithmetic shows `graze_cover_crop` credits herd feed value far beyond the standing forage removed per head-day on multi-acre fields, so profitability cannot be attributed to the intended companion-herd economics.
+- Technical support: **partially functional (source-verified)**. The companion-herd seam is real and wired: one active companion per field, priced seed, standing forage, rest-limited grazing that credits herd feed and manure and returns N to the field, one-time termination with the published N credit and residue, and agronomic competition for the first 60 days. One core defect is Critical: the grazing cap is written as a per-head-day total but consumed as a per-hectare density, so the feed and manure credited scale with field hectares instead of herd intake - and the feed reserve is counted in NAV.
+- Economic result: **not established**. No fixed-seed 365-day run was executed, and the source-derived grazing credit is not a profitability proof.
 
-## Evidence setup
+## Stage documents
 
-- Seed: **42**
-- Ruleset: **current ruleset** (`realism_v1` per `lat.md/livestock.md`)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed**. No dispatcher probe was authorized; no `bun test`, check chain, model provider or lat CLI was run.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source-verified) |
+| 2 Planting | [stage-2-planting.md](stage-2-planting.md) | Functional (source-verified) |
+| 3 Grazing | [stage-3-grazing.md](stage-3-grazing.md) | Not functional - area-scaled intake mint |
+| 4 Termination | [stage-4-termination.md](stage-4-termination.md) | Functional with a credit-authority split |
+| 5 Herd accounts | [stage-5-herd-accounts.md](stage-5-herd-accounts.md) | Functional with a unit defect |
+| 6 Cash-crop interplay | [stage-6-cash-crop.md](stage-6-cash-crop.md) | Functional with a credit-authority split |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
 
-## Document index
-
-| File | Scope |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Status reads and alert discovery |
-| [stage-2-planting.md](stage-2-planting.md) | `plant_intercrop` |
-| [stage-3-grazing.md](stage-3-grazing.md) | `graze_cover_crop`, rest, residual, feed/manure |
-| [stage-4-termination.md](stage-4-termination.md) | `terminate_intercrop` and N/residue |
-| [stage-5-herd-accounts.md](stage-5-herd-accounts.md) | Feed value, reserves, mortality and manure |
-| [stage-6-cash-crop-interplay.md](stage-6-cash-crop-interplay.md) | Competition, nutrient uptake, standard cover path |
-| [stage-7-profit.md](stage-7-profit.md) | Repeat cycles, year boundary, NAV and economics |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings and exact fixes |
-| [verification.md](verification.md) | What was and was not verified, queries and evidence |
-
-## Evidence labels
-
-Every material claim is labelled **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. This audit has no runtime-probed claims.
-
-## Current-note reconciliation
-
-- `C-60-1` was **not reproduced**. The registry accepts a direct `terminate_intercrop` when the field has an unterminated companion (`src/farmbench/tools/registry/intercropping.ts:97-125`), and the engine terminates it without a work order (`src/farmbench/engine/intercropping.ts:432-479`). The work-order fallback is only used when the field has no companion seam.
-- `L-60-1r` remains: `get_intercrop_status` returns only an alert count (`src/farmbench/tools/registry/intercropping.ts:188`).
+Findings: [findings-and-fixes.md](findings-and-fixes.md) - **Critical 1, High 0, Medium 0, Low 3**.
+Method: [verification.md](verification.md).

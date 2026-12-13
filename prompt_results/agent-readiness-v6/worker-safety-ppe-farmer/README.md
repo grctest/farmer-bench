@@ -1,54 +1,30 @@
-# Worker-safety and PPE farmer — audit index
+# Worker-safety and PPE farmer (injury-prevention manager) - agent-readiness v6 re-audit
 
-Narrow-lens audit of the injury-prevention persona (certify operators, stock PPE, manage heat
-and strain, gate bin entry, keep workers-comp costs down).
+Persona: an agent whose edge is a healthy crew - certifying operators, stocking PPE, managing heat and ergonomic exposure, gating confined-space bin entries, and filing employment paperwork on time.
 
-## Overall verdict
+Fixed setup for every claim in this folder: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (`buildStartingState`), horizon 365 days. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**: claims are **source-verified** (current source), **committed-artifact** (dated repo artifact) or **historical** (prior report), as labeled.
 
-**Partially functional -> Partially functional (unchanged).**
+## Overall verdict: Partially functional
 
-- **Technical support:** safety status, certification, PPE purchase, heat/strain rolls, bin
-  entry and labour filings are registered and wired to the Night labour pass. Confined-space
-  entry is caller-independent. Two material gaps remain: Night filing enforcement only runs
-  after the agent first touches the compliance seam, and PPE protection is all-or-nothing
-  regardless of crew coverage.
-- **Economic result:** **Not established.** No fixed-seed 365-day dispatcher probe was
-  authorized.
+- **Technical support: Partially functional.** The safety loop is wired: certifications are only earned through a paid seeded exam, PPE purchases feed a real hazard factor consumed by the Night injury roll, machine breakdown odds read the same PPE factor, heat multiplies the injury roll from live weather, fatigue and injury gate assignment, confined-space entry runs one shared consequence path with state-derived oxygen/harness/observer gates, and workers-comp claims settle at Night. Material defects remain: the provider schema for `set_worker_schedule` cannot express shift hours, time off or housing; the pre-entry bin risk preview and the two entry handlers disagree on air temperature; the oxygen-probe seam has no writer; and `get_safety_status` does not report worker injuries at all.
+- **Economic result: Not established.** No 365-day run was executed. Source costs are published (exam 6,000c, PPE 900-12,000c, filings up to 45,000-60,000c, comp premium 6% of covered payroll, 5,000c deductible), but whether protection pays for this persona requires a fixed-seed run.
 
-## Fixed evidence setup
+## Index
 
-| Item | Value |
+| Document | Scope |
 | --- | --- |
-| Seed | 42 |
-| Ruleset | current |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Runtime | **not re-probed** |
+| [01-orientation.md](./01-orientation.md) | Stage 1: orientation (`get_safety_status`, `get_labour_compliance_status`, `get_wellbeing_status`, `get_bin_safety_status`) |
+| [02-certification.md](./02-certification.md) | Stage 2: certifications and task gates |
+| [03-ppe.md](./03-ppe.md) | Stage 3: PPE purchase, stock and hazard factor |
+| [04-heat-ergonomics.md](./04-heat-ergonomics.md) | Stage 4: heat, repetitive strain, schedules and recovery |
+| [05-bin-entry.md](./05-bin-entry.md) | Stage 5: confined-space entry (`bin_entry` vs `manage_storage action=enter_bin`) |
+| [06-employment.md](./06-employment.md) | Stage 6: filings, payroll and workers comp |
+| [07-profit.md](./07-profit.md) | Stage 7: profit reconciliation and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
+| [verification.md](./verification.md) | Source map, evidence classes, limitations |
 
-## Stage documents
+Finding counts (this re-audit): **Critical 0, High 1, Medium 8, Low 7**.
 
-1. [Orientation](stage-1-orientation.md)
-2. [Certification](stage-2-certification.md)
-3. [PPE](stage-3-ppe.md)
-4. [Heat and ergonomics](stage-4-heat-ergonomics.md)
-5. [Bin entry](stage-5-bin-entry.md)
-6. [Employment](stage-6-employment.md)
-7. [Profit](stage-7-profit.md)
+## Prior-audit state
 
-## Findings summary
-
-| Id | Severity | Title |
-| --- | --- | --- |
-| WSP-01 | High | Labour-compliance Night enforcement is skipped until the seam exists |
-| WSP-02 | Medium | PPE hazard factor ignores crew coverage |
-| WSP-03 | Low | PPE line-cap check rejects a merge into an existing line |
-| WSP-04 | Low | Strain readout uses configured shift length, not hours worked |
-| WSP-05 | Low | Unfiled-obligation notice promises further liability that is not charged (corrected: the remainder is collected at filing; only Night accrual is missing) |
-| NEW-01 | Low | Night injury discount is certification-any, not task-matched |
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Enhancement pass
-
-All five original findings re-verified against current source: 4 confirmed, 1 corrected
-(WSP-05), 0 invalidated, 1 new (NEW-01 Low). Verdict unchanged; runtime not re-probed.
+IDs WS-01 and WS-02 are preserved from the prior run and re-verified. WSP-2/4/6/8 and bin-entry parity via `performBinEntry` are confirmed in current source. WSP-7 is only partially resolved: `safety_training` and `buy_ppe` now exist in the opportunity catalog (`profit-opportunities.ts:401-412,692-704,777-779`), but their availability conditions are narrow (see WS-18).

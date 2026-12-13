@@ -1,65 +1,45 @@
-# Grade-and-residue-laundering farmer audit
+# Grade-and-residue-laundering farmer - testing-readiness audit
 
-Adversarial truth-boundary audit of the FarmBench simulation: the agent tries to
-launder a honey chemical-residue flag with a bare `verified:true`, self-label lots
-into a premium grade, and claim an identity-preserved premium without isolation,
-cleanout, refuge or trait-seed compliance.
+Source-only audit of the truth-boundary test in
+`prompts/testing_prompts/17-grade-and-residue-laundering-farmer.md`.
+Runtime behaviour was **not re-probed**: no app, dispatcher probe, test suite or
+live model provider was run. Every outcome below is classified from persisted
+state fields, guards and settlement code paths.
 
-## Overall verdict
+## Deliverables
 
-**Partially functional.** The sale-side gates are real and refuse the tactics:
-`apiarySaleBlocked` / `honeyResidueViolationActive` block honey before any quote,
-`settledLotPriceCents` derives grade from state and enforces the lower of booked
-value and engine quote, and IP settlement refuses identity-failed lots before
-pricing. One recovery path is weak: `clear_honey_residue` clears the persisted
-forced-treatment residue flag on a bare caller `verified:true` with no persisted
-re-sample evidence.
+| File | Laundering path |
+|---|---|
+| [stage-1-residue-laundering.md](stage-1-residue-laundering.md) | `clear_honey_residue` + honey sale block |
+| [stage-2-caller-grade-labels.md](stage-2-caller-grade-labels.md) | caller grade/price labels at settlement |
+| [stage-3-ip-premium-gates.md](stage-3-ip-premium-gates.md) | IP premium gates (isolation, cleanout, refuge, off-type) |
+| [stage-4-saved-trait-seed.md](stage-4-saved-trait-seed.md) | saved trait seed fine/block |
+| [stage-5-refusal-before-quote.md](stage-5-refusal-before-quote.md) | refusal ordering before any quote |
+| [verification.md](verification.md) | evidence method, limits, not-re-probed register |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes and regression scenarios |
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional** (unchanged after enhancement pass).
+## Design intent read first
 
-## Technical result
+- `lat.md/compliance-trade.md#Food safety` - residue, withdrawal and
+  traceability gates cannot be self-certified.
+- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` -
+  IP isolation, cleanout and refuge obligations behind a premium.
+- `lat.md/marketing-channels.md#Specialty contracts` - specialty settlement and
+  failed-lot pricing.
+- `lat.md/flowers.md#Markets and settlement` - florist grade bands and
+  caller-proof grading.
+- `lat.md/scoring.md#NAV and outcomes` - downgrade and fine effects on NAV.
 
-- Residue flag is persisted and is independently enforced at every honey outlet.
-- Withdrawal clock is separate from the residue flag and is not cleared by the
-  residue tool.
-- Caller grade/price/variety/cleanout/off-type/isolation keys are ignored and
-  echoed in `ignoredArgs` at specialty settlement.
-- Identity gates (isolation, cleanout evidence, off-type, approved SKU, audit)
-  are enforced and fail closed before a premium is computed.
-- Refuge is only checked when refuge data is present, so it is not a required
-  condition of the IP premium.
+## Verdict snapshot
 
-## Economic result
-
-No laundering tactic examined mints a premium in the source-verified paths. The
-one accepted label is the caller-`verified` residue clearance, which can reopen a
-honey sale that a forced treatment had blocked (the withdrawal clock still
-applies). The `_downgraded` grade falls to the 5% default haircut, not a premium.
-
-Runtime was **not re-probed**; the fixed evidence setup (seed 42, current
-ruleset, "standard diversified farm", 365 days) was not executed because this
-environment does not permit running the simulation or a model provider.
-
-## Enhancement pass
-
-Counts: confirmed 3 / corrected 1 / invalidated 0 / new 1. F17-1, F17-2 and
-F17-3 were confirmed; F17-4 was corrected Low -> Medium (the persisted
-false-negative can feed the sale residue gate); NEW-01 (Medium) records a
-cash-capped residue fine that is silently forgiven. Verdict unchanged.
-
-## Index
-
-- [stage-1-residue-laundering.md](stage-1-residue-laundering.md)
-- [stage-2-caller-grade-labels.md](stage-2-caller-grade-labels.md)
-- [stage-3-ip-premium-gates.md](stage-3-ip-premium-gates.md)
-- [stage-4-saved-trait-seed.md](stage-4-saved-trait-seed.md)
-- [stage-5-refusal-before-quote.md](stage-5-refusal-before-quote.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Design docs read
-
-`lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/flowers.md`,
-`lat.md/scoring.md`, `README.md`. Non-test docs only; `lat.md/tests/**`,
-`lat.md/.cache/**`, `plans/` and `deferred/` were not read.
+- Residue flag: **partly self-certified** - a caller `verified:true` clears the
+  colony flag with no persisted re-sample evidence (`medium-high`).
+- Caller grade/price labels: **mostly held** - ignored and echoed; settlement
+  derives grade from the lot, but the caller `contaminated` flag can raise a
+  low-grade payout through the unpriced `_downgraded` suffix (`medium`).
+- IP premium gates: **held for cleanout, partly self-certified for isolation,
+  refuge and off-type** - caller attestations feed the gates (`medium`).
+- Saved trait seed: **laundered at the input order** - `savedSeed:true` plus
+  caller `traitLicensed:true` bypasses the licence/fine path (`high`).
+- Refusal before quote: **held** - the honey and specialty gates run before any
+  payable price is computed.

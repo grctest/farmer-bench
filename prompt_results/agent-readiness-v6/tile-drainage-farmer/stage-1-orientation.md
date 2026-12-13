@@ -1,32 +1,23 @@
 # Stage 1 - Orientation
 
-Read waterlogging, outlets, blowouts, condition and inspection dues with enabling tools.
+Trace `get_field_status`, `get_drainage_status`, `manage_water_ops action=status`, and `get_infrastructure_status`: are waterlogging, outlets, blowouts, condition, and inspection dues visible with enabling tools?
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `get_field_status`, `get_drainage_status`, `manage_water_ops action=status`, `get_infrastructure_status`. |
-| Reachable | Pass | All are read paths; field status is phase `*`, drainage/infrastructure status are registered reads. |
-| Executed | Pass | Handlers project persisted drainage and infrastructure state. |
-| Effective | Pass | Outlet mode/day, blocked state, blowout, effective coefficient, service factor, retention, waterway condition and blowout probability are published. |
-| Observable/recoverable | Pass | `enablingTool` resolves to `install_tile`, `repair_tile` or `manage_water`. |
-| Settled/durable | N/A | Read-only. |
-| Repeatable/economical | N/A | Read-only. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `get_drainage_status` and `get_infrastructure_status` are registered in `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` (`infrastructure.ts:391`, `:914`); `manage_water_ops` in `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries` (`water-operations.ts:89`, phase M/A/E); `get_field_status` in the observability entries. | source-verified |
+| Reachable | All are reads or free operations; `get_drainage_status` requires a field id only. | source-verified |
+| Executed | `get_drainage_status` projects per field: `tileInstalled`, `tileBlowout`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `waterwayConditionPct`, `outletBlocked`, `outletControl`, `outletSetDay`, `retentionPct`, `blowoutProbability` and an `enablingTool` (`infrastructure.ts:940-995`). `get_field_status` carries the same drainage fields (`src/farmbench/engine/observe.ts` field projection; `lat.md/precision-agronomy` reads). | source-verified |
+| Effective | Values are read from the persisted `field.drainage` seam, not caller labels: `effectiveDrainageCoefficientMmPerDay(field.drainage)` (`src/farmbench/engine/tile-drainage.ts:187-206`), `controlledDrainageRetention` (`src/farmbench/engine/water-operations.ts:764-777`), `stormTileBlowoutProbability` (`tile-drainage.ts:519-...`). | source-verified |
+| Observable | Blocked outlet, blowout, condition, retention and next tool are all published; a blowout also raises the field alert naming `repair_tile` (`src/farmbench/engine/observe-alerts.ts:1166-1172`). | source-verified |
+| Recovery | `enablingTool` is `install_tile`, `repair_tile` or `manage_water` (`infrastructure.ts:987-993`) - the last is not a registered tool name (D-05). |
 
 ## Trace
 
-- **Tool/schema:** `get_drainage_status` (`src/farmbench/tools/registry/infrastructure.ts:881-963`); `manage_water_ops action=status` (`src/farmbench/tools/registry/water-operations.ts:310-356`); `get_infrastructure_status`; `get_field_status` (`src/farmbench/engine/observe-views.ts:2210-2212`).
-- **Registration/availability:** infrastructure and water-ops entries are registered in their domain arrays; field status is a phase `*` observability entry.
-- **Handler:** `get_drainage_status` filters fields with drainage, optionally by `fieldId`, and returns tile installed/blowout/condition, effective mm/day, infrastructure service factor, outlet control/blocked/day, retention percent, waterway condition, blowout probability and enabling tool (`infrastructure.ts:910-960`).
-- **Engine mutation:** none. Calls `effectiveDrainageCoefficientMmPerDay`, `controlledDrainageRetention`, `stormTileBlowoutProbability` and `slopePctForField`.
-- **Scheduler/Night caller:** none for the reads.
-- **Persisted state/invariants:** reads `field.drainage`, `field.infrastructureAssets`; tile bounds are validated by `assertSensingMarketingWaterState` (`src/farmbench/engine/state/invariants-extra.ts:1906-1913`).
-- **Observation/alert:** `tileBlowout` alert names `repair_tile` (`src/farmbench/engine/observe-alerts.ts:1128-1134`); work-window alerts name `install_tile` for trafficability blocks (`src/farmbench/engine/work-windows.ts:249`, `275`, `293`).
-- **Ledger/NAV:** none.
-- **Source symbol:** `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status`; `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`.
-- **Evidence class:** source-verified.
-
-## Stage result
-
-Orientation is fully functional: the agent can see whether tile is installed, blown out, blocked, controlled, derated by infrastructure, and what to call next.
+- `get_drainage_status { fieldId }` -> per-field drainage projection with `enablingTool`.
+- `manage_water_ops action=status` -> `waterOpsFor(state)` frost/trough/pivot records (`water-operations.ts:346-...`), not drainage detail.
+- `get_field_status` -> field record including drainage and work-window data.
+- Hidden state: none for the basics; the daily blowout roll is not predictable but its probability is published.

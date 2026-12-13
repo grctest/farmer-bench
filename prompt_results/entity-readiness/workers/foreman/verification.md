@@ -1,59 +1,52 @@
-# Foreman verification
+# Verification
+
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or live model provider was executed. Runtime behaviour is **not re-probed**.
 
 ## Fixed evidence setup
-- Seed: 42 · Ruleset: current · Opening: `standard` · Horizon: 365 days
-- Runtime behaviour: **not re-probed** (no harness, tests, model provider or lat CLI run).
 
-## Verified (source-verified)
-- `hire_worker` accepts `foreman` and `promote_worker` rewrites a hand to `foreman`; both mutate
-  `WorkerState`.
-- Owner stays root; `FOREMAN_SPAN_OF_CONTROL = 5`; `SPAN_EXCEEDED` on overflow;
-  `assertOrgHierarchy` validates.
-- `FOREMAN_TASK_ALLOWLIST` enforced in `assign_task:1175`; `FOREMAN_BLOCKED_OPERATIONS` enforced
-  in `delegate_work_order:704` and `scheduler/index.ts:306`.
-- `set_autonomy_policy` is foreman-only, validates 0..1, persists `reviewThreshold`/`autoVerify`;
-  `verifyTask` returns `FOREMAN_NOT_AUTHORISED`/`AUTONOMY_POLICY_BLOCKED` and Night fails closed.
-- Wages settle once; morale/resignation and injury are live.
+- Seed: 42. Ruleset: current/standard. Opening scenario: default `buildOpeningState` (`src/farmbench/engine/scenario.ts`). Horizon: 365 days.
+- Persona: AI agent playing one season while hiring/promoting a foreman to extend supervision.
 
-## Not verified / could not establish
-- Actual 365-day delegated-review throughput vs owner-only (not re-probed).
-- Second-season durability (persistence is by construction; not run).
-- Whether `buildObservation` echoes every blocked-operation gate in one place (only tool
-  descriptions checked).
+## Evidence classes used
 
-## Commands / queries used
-- `rg "foremanCanAssign"`, `rg "FOREMAN_|ownerCapacity|rollInjury|runNightDomainPasses"`
-- `rg "hire_worker|promote_worker|set_autonomy_policy|delegate_work_order|verify_task"` over
-  `src/farmbench/tools/registry`
-- Direct reads: `engine/delegation.ts`, `engine/labor-system.ts`, `engine/worker-performance.ts`,
-  `engine/crew-morale.ts`, `engine/labour-management.ts`, `engine/task-assignments.ts`,
-  `engine/scheduler/index.ts`, `engine/scheduler/capacity.ts`, `tools/registry/labor.ts`
-  (hire/promote/assign regions), `tools/registry/labor-payroll.ts`, `tools/registry/delegation.ts`.
+| Class | Use here |
+|---|---|
+| source-verified | every finding, trace and line reference |
+| committed-artifact | none relied on; the previous run in this folder was replaced |
+| runtime-probed | none |
+| historical | the prompt's "resolved"/"remaining" list, re-checked |
 
-## Evidence-class summary
-- source-verified: all findings and stage claims.
-- committed-artifact / runtime-probed: none.
-- historical: prior FOR-02..FOR-05 caveats were used only as pointers, then re-derived from source.
+## Prompt caveat re-check
 
-## Enhancement pass
+- `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` is live (`delegation.ts:296-307`) but see FOR-01.
+- `MAX_SPEND_AUTHORITY_CENTS` bounds delegated spend (`workforce.ts:68`, used `860-862`; also `withinSpendAuthority` in `delegateWorkOrder`).
+- FOR-02 (allowlist/blocklist split) reproduces as FOR-02; `rollInjury` is still private (FOR-03); the Night-helper citation is stale (FOR-04).
 
-Re-verified from current source (no runtime probe, no lat CLI, no dispatcher probe):
+## Documents read
 
-- FOR-01 Confirmed - `engine/worker-performance.ts:61-77` (`delegationQuality` over all lifecycled tasks), `:85-99` (`taskReviewScore`), `engine/delegation.ts:41,285-298` (override gate).
-- FOR-02 Confirmed - `tools/registry/labor.ts:1170-1181` (`managerId` default owner), `:1183-1194` (standing supervisor also injected), `engine/delegation.ts:668-706` (`delegateWorkOrder` default).
-- FOR-03 Confirmed - `engine/worker-performance.ts:191-229` has no `workerAvailable` check; `engine/delegation.ts:319-321` refuses with `MANAGER_EXHAUSTED`.
-- FOR-04 Confirmed - `engine/labour-management.ts:139-145` (`foreman: 'machinery'`).
-- FOR-05 Confirmed - `engine/labor-system.ts:99,212,283,487`; all four helpers remain module-private.
-- NEW-01 New (Medium) - `engine/delegation.ts:442-452` auto-verifies without `canSupervise`/`supervisorAvailable`; resigned foreman seam persists (`engine/labor-system.ts:856-888`).
-- NEW-02 New (Medium) - haul review branch `engine/delegation.ts:235-283` lacks the manager check present at `:312-318`.
+- `lat.md/machinery-labor.md`, `lat.md/core-primitives.md`, `lat.md/state-model.md`,
+  `lat.md/invariants.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`, `lat.md/finance.md`,
+  `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/compliance-trade.md`,
+  `lat.md/community-welfare.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`,
+  `lat.md/tools.md`, `lat.md/glossary.md`, `README.md`/`CHANGELOG.md` labour entries.
+- Missing in this checkout: `lat.md/plan-prompts.md`, `lat.md/agent-readiness.md`,
+  `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`.
+  Recorded as a documentation-availability limitation, not a source finding.
 
-Could not re-verify: 365-day delegated-review throughput, second-season durability, and any
-runtime outcome (not re-probed).
+## Source files read
 
-Queries used in this pass: `grep` for `FOREMAN_SPAN_OF_CONTROL|FOREMAN_TASK_ALLOWLIST|FOREMAN_BLOCKED_OPERATIONS|FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE|foremanCanAssign|ORG_OWNER_ID`,
-`taskReviewScore|delegationQuality`, and `ROLE_WAGE_BAND` over `src/farmbench`; direct reads of
-`engine/delegation.ts`, `engine/worker-performance.ts`, `engine/labor-system.ts`,
-`engine/labour-management.ts` and `tools/registry/labor.ts`.
+`engine/delegation.ts`, `labor.ts`, `labor-system.ts`, `labour-management.ts`, `crew-morale.ts`,
+`worker-performance.ts`, `task-assignments.ts`, `workforce.ts`, `scheduler/index.ts`,
+`scheduler/capacity.ts`, `state/invariants-extra.ts`, `state/invariants-community.ts`,
+`state/invariants-sensing-marketing-water.ts`, `tools/registry/labor.ts`, `labor-payroll.ts`,
+`labor-performance.ts`, `delegation.ts`, `registry-work-order-activation.ts`, `runner/dispatcher.ts`,
+`catalog/data/labour/labour.json`.
 
-Evidence-class summary for the pass: source-verified for every disposition; committed-artifact,
-runtime-probed and historical none. Counts: 5 confirmed / 0 corrected / 0 invalidated / 2 new.
+## Environment limitations
+
+- `lat locate` / `lat search` returned no sections; direct reads were used.
+- No EIO was encountered; no path was skipped.
+
+## Method limits
+
+No fixed-seed season was run. Foreman economic viability is reported separately and is not demonstrated.

@@ -1,22 +1,18 @@
-# Stage 7 — NAV reflection
+# Stage 7 - NAV reflection
 
-Does the removed machine and posted cash change the scored machinery bucket?
+Question: does the removed machine and posted cash change the scored machinery bucket?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Machinery NAV | `scoring.ts` (575) sums `machine.resaleValueCents` | source-verified | Works |
-| Structure NAV | `scoring.ts` (282-288) | source-verified | Works |
-| Cash NAV | ledger cash balance | source-verified | Works |
-| Sale removes machine | tools/registry/machinery.ts:1553-1555 | source-verified | Works |
+- `collectRawSums` prices the machinery bucket from persisted `machine.resaleValueCents` (`src/farmbench/engine/scoring.ts:814-817`); the bucket is folded into `navAssetTotalCents` (`scoring.ts:925,984,1007`) with basis label `basis` (`NAV_BUCKET_BASES`, `scoring.ts:145`).
+- On sale the machine is removed from `state.machinery.machines` (`src/farmbench/engine/equipment-acquisition.ts:83-103`) and cash increases by net proceeds, so NAV moves by `+proceeds - removedResale`, plus the gain/loss already reconciled through equity.
+- Forced liquidation applies a machinery haircut (`FORCED_LIQUIDATION_HAIRCUTS`, `scoring.ts:1086` machinery 0.75), so both bases react.
 
-## Trace
+## What is broken or missing
 
-NAV marks machinery at `resaleValueCents`; a sale removes the machine from `state.machinery.machines` and posts net proceeds to cash. The machinery bucket therefore falls by the removed mark while cash rises by proceeds, and the terminal mark reflects the difference (gain/loss already booked).
+- Because NAV uses stored `resaleValueCents` while the sale pays `realisticResaleValueCents`, the NAV drop on sale is not equal to the cash received: for opening-fleet machines NAV removes more than proceeds. See FB-48-01.
+- Otherwise no defect: removing the machine and posting cash both move the score.
 
-## Agent view
+## Fix
 
-- **Works:** the sale is NAV-visible in both bases.
-- **Broken:** nothing.
-- **Fix:** none.
+See FB-48-01.

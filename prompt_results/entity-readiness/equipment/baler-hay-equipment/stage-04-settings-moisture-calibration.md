@@ -1,39 +1,34 @@
-# Stage 4 — Settings, moisture and calibration
+# Stage 4: Settings, moisture and calibration
 
-**Question:** Does baling read actual forage moisture, refuse/penalise wet bales with a real Night combustion consequence, persist bale settings, and does the baler calibration kind have a live consequence?
+Verdict: **Partial**. Moisture is state-derived and wet bales carry a real Night
+combustion risk, but bale density/size settings are not persisted and one
+calibration write is dead.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | **Fail** — calibration debit is bound to the tractor and the notice-path lot id never matches | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass (combustion settles at Night) | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Trace: `manage_forage status` (`src/farmbench/tools/registry-work-order-forage.ts:261-310`)
+→ `bale_forage` work order → `applyForageWorkOrderCompletion`
+(`src/farmbench/engine/forage.ts:1223`) → `baleForage` (`forage.ts:908-1130`) →
+`combustionRiskPct` stamped → `advanceForageNight` (`forage.ts:701-800`) →
+`balerCalibrationLossPct` (`src/farmbench/engine/calibration.ts:150-152`).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Safe band 15–18%, cut band 20–30%, from alfalfa handling profile | `src/farmbench/engine/forage.ts:80` `FORAGE_CROPS` | source-verified | Pass |
-| Moisture is state-derived (weather/drying), not a caller label | `beginForageCut` `:517`, `advanceCuring` `:568` | source-verified | Pass |
-| ≥22% refuses baling (`WET_BALING_COMBUSTION_RISK`) | `WET_BALING_SEVERE_MOISTURE_PCT` `:157`; `baleForage` `:922` | source-verified | Pass |
-| 18–22% bales carry a stamped combustion risk | `baleForage` `:1017`; `combustionRiskPct` lot field | source-verified | Pass |
-| Night spontaneous combustion draws loss | `advanceForageNight` `src/farmbench/engine/forage.ts:680`, called from `src/farmbench/engine/labor-system.ts:502` | source-verified | Pass |
-| `baler` is a calibration kind, 365 d interval | `CALIBRATION_KINDS` `src/farmbench/engine/calibration.ts:54`; `CALIBRATION_INTERVAL_DAYS` `:95` | source-verified | Pass |
-| Bale settlement reads `calibrationDays['baler']` from `order.machineId` | `src/farmbench/engine/forage.ts:1274` | source-verified | **Fail: `order.machineId` is the tractor** |
-| `calibrationOverdue` treats a missing stamp as overdue | `src/farmbench/engine/calibration.ts:304`, `:317` | source-verified | Pass |
-| Purchase stamps no `baler` calibration | `deliveredCalibrationDays` `src/farmbench/tools/registry/machinery.ts:332` (only plant/spray/harvest) | source-verified | **Fail: new baler is overdue from day 0** |
-| Machinery-system notice debit looks up lot `L-${order.id}` | `src/farmbench/engine/machinery-system.ts:1358` | source-verified | **Fail: lots use canonical ids, not `L-<order>`** |
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Alfalfa cut 20–30%, safe 15–18% | `FORAGE_CROPS` `forage.ts:84-98` (`safeMoistureBandPct:[15,18]`); curing at `579-596` | Safe ceiling 18; `status:'ready'` only at ≤18 | source-verified |
+| Bale order reads actual moisture, not a caller label | `baleForage` uses `windrow.moisturePct` `forage.ts:922-953, 1028-1086` | Caller cannot set moisture | source-verified |
+| Wet baling raises spontaneous-combustion risk with a Night consequence | risk `forage.ts:1025-1038`; Night burn `731-800` with seeded `forage.combustion` roll | Yes: kg burned, loss posted, notice | source-verified |
+| Severe moisture gate | `WET_BALING_SEVERE_MOISTURE_PCT` `forage.ts:156-157`; refusal `922-923` | `WET_BALING_COMBUSTION_RISK` | source-verified |
+| Bale density/size settings persist on the lot | `ForageLotRecord` `forage.ts:214-240` | No density/size field; only moisture, quality, kg, value, combustion risk | source-verified (absence) |
+| Baler calibration has a live seam | `CALIBRATION_INTERVAL_DAYS.baler` 365 `calibration.ts:86-99`; `applyForageWorkOrderCompletion` `forage.ts:1272-1281` | Overdue baler multiplies bale quality by `1 − loss/100` | source-verified |
+| Older calibration write is live | `machinery-system.ts:1429-1471` looks up lot `L-${order.id}` | Dead: the forge lot id is `canonicalForageInventoryLotId(...)` (`forage.ts:1042`), never `L-<order id>` | source-verified (dead lookup) |
 
-## Trace
+## Findings
 
-`manage_forage schedule bale_forage` → order completes → `applyForageWorkOrderCompletion` (`forage.ts:1223`) → finds `baler = machines.find(m => m.machineId === order.machineId)` (tractor) → `calibrationOverdue('baler', tractor.calibrationDays?.['baler'], ...)` → true because a tractor has no baler stamp → `baleQualityFactor` multiplied by `1 − 6%` → `baleForage` prices the lot → Night `applyCalibrationConsequences` (`machinery-system.ts:1166`) also tries to debit the lot by `L-${order.id}` and finds nothing.
-
-## Specifics and gaps
-
-- Bale density/size settings are not persisted on the lot; only moisture, quality, storage and combustion risk are.
-- **BALER-01:** because the lookup reads the tractor, calibrating the actual baler can never clear the 6% debit, and a fresh baler is penalised immediately. See `findings-and-fixes.md`.
+- **BALE-SETTINGS-ABSENT** (Low): the brief expects bale density/size settings to
+  persist; the lot record has no such fields. Fix: add settings to the bale
+  effect and lot, or document that bales are a single fixed specification.
+- **BALER-CAL-DUPLICATE** (Medium): two calibration consequences exist; the
+  machinery-system copy can never find its lot. The live one is
+  `applyForageWorkOrderCompletion`. Fix: delete the dead branch or point it at
+  the provenance lot id. Positive: one notice and one quality debit. Negative: a
+  calibrated baler takes no debit on either path.

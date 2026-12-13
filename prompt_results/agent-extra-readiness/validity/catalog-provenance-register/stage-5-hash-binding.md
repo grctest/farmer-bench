@@ -1,36 +1,19 @@
 # Stage 5 - Hash binding
 
-Does the catalog bundle hash actually bind the tagged constants used by the run?
+Question: does the catalog bundle hash actually bind the tagged constants used by the run?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `hashCatalogProvenance()` (`loader.ts:329`), `hashCatalogBundle()` (`loader.ts:401`). |
-| Registration/availability | `hashCatalogProvenance` is called by `buildCatalogBundle` (`loader.ts:395`), by `hashCatalogBundle` (`loader.ts:435`) and by `buildSeasonReport` (`reports.ts:198`). |
-| Handler | `canonicalHash` over `{ sourceRegister, provisionalRegister, requiredSourceConstantIds }`. |
-| Engine mutation | None. |
-| Scheduler/Night caller | Season report build. |
-| Persisted state/invariants | `SeasonReport.catalogProvenance` is persisted and re-compared before write (`reports.ts:331`). |
-| Observation/alert | `writeSeasonReport` throws on drift. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/catalog/loader.ts#hashCatalogProvenance`, `src/farmbench/season/reports.ts#writeSeasonReport` |
-| Evidence class | source-verified |
+Yes for the registers. `hashCatalogProvenance` hashes `SOURCE_REGISTER`, `PROVISIONAL_REGISTER` and `REQUIRED_SOURCE_CONSTANT_IDS` (`src/farmbench/catalog/loader.ts:331-337`); `hashCatalogBundle` embeds that digest next to all bundle sections (`loader.ts:421-455`); `buildCatalogBundle` stamps both on the loaded bundle (`loader.ts:415-416`). The hash reaches the run (`src/farmbench/engine/facade.ts:223`) and the snapshot guard (`facade.ts:262-265`). Season reports record `catalogProvenance: hashCatalogProvenance()` (`src/farmbench/season/reports.ts:363`) and `writeSeasonReport` refuses a report whose stored provenance differs from the live registers (`reports.ts:619-623`).
 
-## Trace
+## What is broken
 
-The hash binds the *entire register arrays*, not the constants a run actually consumes.
-Consequences:
+The binding is register-to-run, not constant-to-register. A constant that is not in either register is not hashed *as a provenance input*; it is only hashed as opaque catalog payload. There is no digest of "the set of constants requiring tags" beyond the 88-id required list, so adding an untagged price to a catalog changes `hashCatalogBundle` but leaves `hashCatalogProvenance` byte-identical - and the season-report check compares only the latter (`reports.ts:619`).
 
-- **False negative:** adding a used-but-untagged constant changes nothing in the register,
-  so `provenance` is unchanged and the season-report drift check passes.
-- **False positive:** editing any register row (even an unused one) changes `provenance`
-  and makes every previously written season report fail the equality check at
-  `reports.ts:331`.
+`hashCatalogProvenance` also has no comparator against a vetted baseline: nothing stores an approved provenance digest independent of the live code, so a register edit that *adds* a bogus row would be accepted as long as report and register agree.
 
-`hashCatalogBundle` does include catalog contents, so `bundle.hash` changes for the
-false-negative case, but no release or publish path compares `bundle.hash` to the register.
+## Fix
 
-## Result
+Bind provenance to the catalog contents: include the resolved `constant -> register row` map for every settling catalog field in `hashCatalogProvenance`, or add a `provenanceCoverage` assertion that the map is total. Compare the digest against a checked-in expected value in the publication gate.
 
-Partially functional. Finding CPR-03 (Medium).
+Runtime: not re-probed.

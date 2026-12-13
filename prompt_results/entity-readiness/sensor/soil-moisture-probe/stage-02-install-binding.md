@@ -1,39 +1,38 @@
-# Stage 2 — Install and binding
+# Stage 2 - Install and binding
 
-The probe is a field device (`coverageAcres = 60`), so `buy_sensor` requires a field id and validates
-that the field exists before cash moves. `createInstalledSensor` binds the record to that field. The
-duplicate guard exists and is live, but it runs once per call, so `quantity > 1` can install several
-identical probes on one field.
+`createInstalledSensor` and `sensorAppliesToField` bind one probe to one real
+field with a unique id; duplicates fail non-destructively (with one loophole).
 
 ## Evidence matrix
 
-| Item | Exact source symbol | Evidence |
+| Attribute | Value | Evidence |
 |---|---|---|
-| Field-device predicate | `sensorAppliesToField` `info-sensors.ts:117-126` (`coverageAcres !== null` ⇒ field required) | source-verified |
-| Install record + unique id | `createInstalledSensor` `info-sensors.ts:129-153`; id `SEN-...-${length+index+1}` `info-economy.ts:367-373` | source-verified |
-| Field required before cash | `info-economy.ts:303-313` returns `VALIDATION_ERROR` when no field | source-verified |
-| Field must exist | `info-economy.ts:314-325` returns `UNKNOWN_FIELD` | source-verified |
-| Duplicate guard | `duplicateActiveSensor` `info-sensors.ts:171-182`, called at `info-economy.ts:329-342` (`DUPLICATE_SENSOR`) | source-verified |
-| Bypass surface | `quantity` 1..10 validated at `info-economy.ts:295-302`; one guard, then `Array.from({length: quantity})` at `info-economy.ts:367-374` | source-verified |
-| Dual persistence | `info.sensors` (`InstalledSensor`) and `state.sensors` via `toSensorState` (`info-records.ts:28-51`; `info-economy.ts:381-392`) | source-verified |
-| Unbound/duplicate non-destructive failure | returns original `state` with a code, no cash move (`info-economy.ts:304-342`) | source-verified |
-| Coverage unused by noise | `coverageAcres` stored (`info-sensors.ts:150`) but not read in `sensorNoiseMultiplier` (`info-sensors.ts:185-202`) or `moistureNoiseMultiplier` (`sensor-irrigation.ts:162-193`) | source-verified |
+| Binding authority | `sensorAppliesToField` | source-verified `src/farmbench/engine/info-sensors.ts:117-127` |
+| Record builder | `createInstalledSensor` | source-verified `info-sensors.ts:129-157` |
+| Field check | handler validates the field exists before cash moves | source-verified `src/farmbench/tools/registry/info-economy.ts:316-325` |
+| Farm check in builder | `farm` argument is optional and not passed by `buy_sensor` | source-verified `info-economy.ts:369-376`, `info-sensors.ts:117-127` |
+| Id | `SEN-<sensorId>-<year>-<day>-<index>` | source-verified `info-economy.ts:371` |
+| Expiry | installed date + catalog lifetime | source-verified `info-sensors.ts:144-153` |
+| Duplicate | `duplicateActiveSensor` over active sensors | source-verified `info-sensors.ts:171-183`, `info-economy.ts:331-342` |
+| Expired handling | `activeSensors` filters by expiry for the info seam | source-verified `info-sensors.ts:160-170` |
+| Mirror | `toSensorState` writes `active: true` with no expiry | source-verified `src/farmbench/tools/registry/info-records.ts:28-51` |
+| Mirror shape | `SensorState` has no expiry field | source-verified `src/farmbench/engine/state/sensing-state.ts:17-43` |
+| Removal | no tool removes a sensor | source-verified (no removal path; `info.sensors` only grows, `info-economy.ts:385`, `:390-393`) |
 
 ## Trace
 
-- Public action: `buy_sensor { sensorId: 'soil_moisture_probe', fieldId }`.
-- Handler → `createInstalledSensor` → `sensorDefinition` → `sensorAppliesToField` (farm argument is
-  omitted at the call site, so existence rests on the earlier handler check).
-- Engine mutation: two sensor lists grow; owner hours and cash are debited once for the call.
-- Scheduler/Night: none.
-- Persisted state/invariants: ids unique by construction; `assertSensors` enforces unique non-empty
-  ids and bounded array (`invariants-sensing-marketing-water.ts:84-112`).
-- Observation/alert: `get_sensors` shows field id, expiry and noise multiplier.
-- Ledger/NAV: cash debit only; residual in stage 5.
-- Evidence class: source-verified.
+`buy_sensor` -> field existence check -> duplicate check -> `createInstalledSensor`
+(id, kind, field, install date, expiry, noise, coverage, cost) -> `toSensorState`
+mirror (`active: true`, `accuracy: 1 - noise`, `drift: 0`) -> appended to
+`info.sensors` and `state.sensors`.
 
-## Verdict
+## Gates
 
-**Partially functional.** Normal single-unit install/binding and duplicate rejection work. Two gaps:
-multi-unit duplicate stacking (SMP-04) and published `coverageAcres` never constraining the benefit
-(SMP-05).
+- Exposed: **pass**.
+- Reachable: **pass**.
+- Executed: **pass** - non-destructive refusal with `DUPLICATE_SENSOR`.
+- Effective: **partial** (SMP-03) - the duplicate check does not see the
+  `quantity` copies installed by the same call.
+- Observable: **pass** - installed records returned.
+- Durable: **partial** (SMP-01, SMP-04) - the mirror never expires or deactivates,
+  and expired entries stay in the capped list forever.

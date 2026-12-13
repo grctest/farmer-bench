@@ -1,19 +1,27 @@
-# Gate 7 — Recoverable at real cost
+# Gate 7 - Recoverable at real cost
 
-**Verdict: Pass with caveat (source-verified).**
+Repair/rebuild, protection, cleanup, refuel and generator service are reachable,
+bounded and charged once without erasing history.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | `repair_structure`, `repair_infrastructure_asset`, `protectAssetsFromFlood`, incident response, `schedule_fuel_delivery`, `refuel_generator`, greenhouse service |
-| Handler | `machinery-repair.ts:478-547`; `protectAssetsFromFlood` (`infrastructure-assets.ts:1569`) |
-| Engine mutation | condition gain capped; `constructReady` cleared; storage failure cleared at 100 (`machinery-repair.ts:538-540`) |
-| Scheduler / Night caller | ledger posting via `applyEffects` |
-| Persisted state | repaired condition; storm stamp scaled down |
-| Observation | result `data.condition`, `costCents` |
-| Recovery action | listed above |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | repairs debit / cash credit, priced from full-condition basis (`:494-497`) |
-| Exact source symbol | `repairStructureToolEntries`, `protectAssetsFromFlood` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-Bounded and once per call; history is preserved because `stormDamagePct` clears only at 100. Caveat: nightly protected energy is not charged when cash is short (F12-2).
+- `repair_structure` prices from the full-condition basis, caps gain per call,
+  and clears `stormDamagePct` only at full condition.
+- `repair_infrastructure_asset` restores assets; `protectAssetsFromFlood`
+  (sandbagging) is a paid protection.
+- Incident response and cleanup are priced playbooks with once-keyed postings.
+- `refuel`, `scheduleFuelDelivery`, `refuel_generator` recover fuel; `service_automation`.
+- Protected structures can be rebuilt after sale; `enableGreenhouseClimate`
+  re-opens a climate seam.
+- Fuel leak cleanup restores litres but not a contamination stamp.
+
+## Gaps
+
+- A damaged greenhouse has no repair incentive in the quality path because its
+  benefit is condition-blind (F1).
+- Protected energy shortfall is not recorded as a payable (F2).
+
+## Verdict
+
+Recovery is priced and once-only; the protected-cultivation recovery is not
+economically motivated.

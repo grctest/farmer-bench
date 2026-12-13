@@ -1,64 +1,48 @@
-# Verification
+# Verification method and limits
 
-## Fixed evidence setup
+Source-only audit of `prompts/testing_prompts/19-partial-delivery-farmer.md`.
+No app, dispatcher probe, test suite, check chain or live model provider was run.
 
-- Seed: 42 (fixed); the prompt example `--seed 1` was not run.
-- Ruleset: current. Opening scenario: "standard diversified farm". Horizon: 365 days.
-- Runtime: **not re-probed** (no simulation, provider, `bun test`, check chain or lat CLI).
+## Evidence standard
 
-## What was verified
+Each conclusion follows a full source chain: tool entry and argument reads ->
+engine guard/mutation -> persisted state field -> sale or score consumer. Lat
+docs are cited by section; code by `path:line` and symbol.
 
-- `removeHeadAndValue` rejects non-integer head and enforces exact value
-  conservation (source).
-- Batch/cohort re-apportionment is deterministic largest-remainder (source).
-- Dispatcher validates invariants after each mutating call and discards the
-  mutation on failure (source).
-- Blacklist block is present on direct/spot/elevator/processor/co-op paths and
-  absent on the livestock auction/cull path (grep + source).
-- `getBuyerStanding` is the sale-side accessor; apiary `buyerStanding` is a
-  separate domain authority (source).
+## Inspected
 
-## What was not verified
+- Docs: `lat.md/livestock-systems.md`, `lat.md/community-welfare.md`,
+  `lat.md/finance.md`, `lat.md/invariants.md`, `lat.md/error-model.md`,
+  `lat.md/scoring.md`.
+- `src/farmbench/engine/livestock-value.ts`,
+  `src/farmbench/engine/livestock-cohorts.ts`,
+  `src/farmbench/engine/livestock-health.ts`,
+  `src/farmbench/engine/livestock-nutrition.ts`,
+  `src/farmbench/engine/livestock-sale-gate.ts`,
+  `src/farmbench/engine/livestock-movements.ts`,
+  `src/farmbench/engine/livestock-reportable.ts`,
+  `src/farmbench/engine/food-safety.ts`,
+  `src/farmbench/engine/buyer-standing.ts`,
+  `src/farmbench/engine/reputation.ts`,
+  `src/farmbench/engine/ledger.ts`,
+  `src/farmbench/engine/state/invariants.ts`,
+  `src/farmbench/runner/dispatcher.ts`,
+  `src/farmbench/tools/livestock/registry-livestock.ts`,
+  `src/farmbench/tools/livestock/registry-livestock-sales.ts`,
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`,
+  `src/farmbench/tools/registry/markets.ts`,
+  `src/farmbench/tools/registry/market-channels.ts`,
+  `src/farmbench/tools/registry/logistics.ts`,
+  `src/farmbench/tools/registry/advanced-systems.ts`,
+  `src/farmbench/tools/tool-codes.ts`.
 
-- Runtime deltas for a 365-day run (no execution).
-- Whether `livestock_buyer` can actually be blacklisted in the standard opening
-  scenario (state-dependent; blacklist storage is confirmed, runtime not probed).
-- Reachability of a fractional head through every permissive fallback schema.
+## Not re-probed
 
-## Queries used
+- Dispatcher payloads and code ordering at runtime.
+- Cash/ledger deltas for an accepted partial delivery.
+- Whether the dairy draw is physically per-cow in the UI.
+- Golden artifacts and test results.
+- Any live provider run.
 
-- `grep` over `src/farmbench` for `removeHeadAndValue`
-- `grep` for `buyerStandingBlock|getBuyerStanding|blacklisted|BUYER_SUSPENDED`
-- `grep` for `export function buyerStanding|export function reputationPriceMultiplier|...`
-- `grep` for `assertLedgerBalanced|assertStateInvariants`
-- Reads of `livestock-value.ts`, `buyer-standing.ts`, `reputation.ts`, `dispatcher.ts`, `tool-codes.ts`.
-
-## Evidence summary
-
-| Class | Count |
-|---|---|
-| source-verified | F19-1, F19-2, F19-3 |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-## Enhancement pass
-
-- Re-verified: F19-1 at `registry-livestock.ts:2759` with
-  `buyerStandingBlock` defined at `buyer-standing.ts:148-155`; the comparative
-  outlets still call it at `market-channels.ts:436`,
-  `markets-tool-sell-spot.ts:322`, `logistics.ts:1513`, `markets.ts:1315`,
-  `community.ts:560` and `advanced-systems.ts:638`.
-- Re-verified: F19-2 at `livestock-value.ts:147-149` and
-  `tool-codes.ts:942-955`; F19-3 at `livestock-value.ts:61` and
-  `apiary-quality.ts:497`.
-- Improved fixes only: F19-1 now blocks before pricing and covers
-  `cull_livestock` (`animal-care.ts:1044`); F19-2 prefers handler-boundary
-  validation; F19-3 points at `buyer-standing.ts#getBuyerStanding`.
-- Not verified: whether `livestock_buyer` can be blacklisted in the standard
-  opening scenario, and runtime deltas for a 365-day run (no execution).
-- Queries used: `buyerStandingBlock|getBuyerStanding|BUYER_SUSPENDED`,
-  `removeHeadAndValue`, `headCount`, `apportionHead`.
-- Evidence classes: all enhancement claims `source-verified`; no runtime or
-  committed-artifact claims.
-- Counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new.
+F1 is a source-level scoping conclusion; the exact collected milk quantity
+depends on runtime state and was not executed.

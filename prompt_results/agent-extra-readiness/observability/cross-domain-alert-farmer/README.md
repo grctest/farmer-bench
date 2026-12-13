@@ -1,38 +1,53 @@
-# The cross-domain-alert farmer
+# Cross-domain alert fan-in audit
 
-Audit of the narrow slice: **the alert fan-in preserves severity order, uniqueness and late-activating seams.**
+Prompt source: `prompts/extra-prompts/observability/06-cross-domain-alert-farmer.md`.
+Lens: the alert fan-in preserves severity order, uniqueness and late-activating
+seams.
 
-- Prompt: `prompts/extra-prompts/observability/06-cross-domain-alert-farmer.md`
-- Fixed setup: seed 42 (probe would use `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`/check chain/`lat` CLI run). Evidence is source-verified.
+## Method
 
-## Overall verdict
+Source-only audit. Per `prompt_results/_rerun/RULES.md` no app run, dispatcher
+probe, live provider, test suite or full check chain was executed; findings
+cite `file#symbol` with their caller chain and runtime behaviour is marked
+**not re-probed**. Docs read: non-test `lat.md` only
+(`tools.md#Observations`, `engine-support.md#Zones and spatial readers`) plus
+`README.md`.
 
-**Partially functional.** Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). Severity ordering across the fan-in is correct and there is no post-merge cap or arrival-order truncation at the observation layer; late-activating domains are always included. Uniqueness, however, is enforced only in the prompt projection, not in `Observation.alerts`, and per-feed caps can drop distinct alerts before the merge.
+## Verdict
 
-Enhancement pass: confirmed 4, corrected 0, invalidated 0, new 0. All four Low findings re-verified against current source; no verdict change. Runtime not re-probed.
+PASS WITH FINDINGS. The fan-in is broad (~40 feeds), deterministic and
+severity-sorted; late-activating domains are naturally included because every
+feed is recomputed from current state each build. The defects are that the
+observation list is never de-duplicated, no merged alert can actually carry the
+`critical` tier (zone criticality is downgraded to `high`), and the enabling
+tool inferred from message text is not validated.
 
-## Technical vs economic result
+Severity counts: **4 Medium, 1 Low** (5 findings).
 
-- **Technical:** fan-in is live and severity-ordered; duplicate-id collapsing and some per-feed caps are weaker than the prompt's guarantee.
-- **Economic:** out of scope for this lens; not re-probed.
+## Documents
 
-## Document index
+| File | Stage |
+| --- | --- |
+| `stage-01-tool-exposure.md` | 1. Tool exposure |
+| `stage-02-alert-sources.md` | 2. Alert sources |
+| `stage-03-fan-in.md` | 3. Fan-in |
+| `stage-04-severity-order.md` | 4. Severity order |
+| `stage-05-uniqueness.md` | 5. Uniqueness |
+| `stage-06-late-activating-seams.md` | 6. Late-activating seams |
+| `stage-07-action.md` | 7. Action |
+| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
+| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
+| `verification.md` | Evidence trail and environment limitations |
 
-| File | Stage (prompt §3) |
-|---|---|
-| [stage-01-tool-exposure.md](./stage-01-tool-exposure.md) | 1 Tool exposure |
-| [stage-02-alert-sources.md](./stage-02-alert-sources.md) | 2 Alert sources |
-| [stage-03-fan-in.md](./stage-03-fan-in.md) | 3 Fan-in |
-| [stage-04-severity-order.md](./stage-04-severity-order.md) | 4 Severity order |
-| [stage-05-uniqueness.md](./stage-05-uniqueness.md) | 5 Uniqueness |
-| [stage-06-late-activating.md](./stage-06-late-activating.md) | 6 Late-activating seams |
-| [stage-07-action.md](./stage-07-action.md) | 7 Action |
-| [stage-08-evidence-settlement.md](./stage-08-evidence-settlement.md) | 8 Evidence and settlement |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings |
-| [verification.md](./verification.md) | Evidence, queries, limits |
+## Key source anchors
 
-## Design sources
-
-- `lat.md/tools.md#Observations` (lines 25-31): alerts are merged into one observation; notice volume is capped.
-- `lat.md/engine-support.md#Zones and spatial readers` (lines 67-73): `zoneBriefingAlerts` flattens cause chains; `shouldWakeEarlyForAlerts`/`quietDayHint`.
+- `src/farmbench/engine/observe-views.ts#buildObservationTail` (line 4246;
+  fan-in at 4386-4455)
+- `src/farmbench/engine/observe.ts#buildObservation` (line 3336; merge at
+  3964-3972)
+- `src/farmbench/engine/observe-alerts.ts#alertPriority` (line 4073),
+  `#domainObservationAlerts` (line 2788), `#byId` (line 4082)
+- `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` (line 544),
+  `#ZoneAlert` (line 473)
+- `src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts` (line 40)
+- `src/farmbench/providers/prompt.ts#selectPromptAlerts` (line 277)

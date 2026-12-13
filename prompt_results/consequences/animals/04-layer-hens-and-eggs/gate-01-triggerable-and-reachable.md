@@ -1,25 +1,27 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-Verdict: **Partial** (mechanics reachable; several paths unverified).
+**Verdict: Pass.** Feed/water neglect, litter decay, overcrowding, disease, uncollected eggs, grade decay, storage aging, depopulation and buyer refusal are each reachable from a public tool or the Night path.
 
-| Trace field | Value |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool/action & schema | `perform_species_chore` (`chore=collect_eggs`, `manage_litter`, `check_brooder`) via `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`; `manage_poultry` via `src/farmbench/tools/registry/poultry.ts#poultryToolEntries`; `manage_livestock` collect/sell. Schema not re-read in full. |
-| Registration / availability predicate | `registerSpeciesDetail` opts a herd into the chore seam; `registerPoultryCycle` opts a layer herd into the lifecycle seam. Both reject a second registration. |
-| Handler | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (:275); `src/farmbench/engine/poultry.ts#setIncubatorEggs` (:187), `#placeChicks` (:330), `#setLayerLightProgram` (:395), `#startForcedMolt` (:429). |
-| Engine mutation | chore patch writes `speciesDetail` stamps + `tickPatch` (brooder temp, litter pct); egg chore deducts `productUnits` and creates an inventory lot. |
-| Scheduler / Night caller | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` (:928, returns early unless `clock.phase === 'night'`); `src/farmbench/engine/poultry.ts#advanceLayerProgramNight` (:636). |
-| Persisted state & invariants | `HerdState.productUnits`, `productUnitsByProductId.eggs`, `floorEgg*`, `speciesDetail.litterConditionPct/brooderTempC`, `inventory[]` egg lot, `woolLastShearYearIndex`-style stamps. Invariant owner: `src/farmbench/engine/state/invariants-livestock.ts#assertPoultryState` (cited by lat, not re-read). |
-| Observation / alert | `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts` (:657); `src/farmbench/engine/poultry.ts#poultryAlerts` (:723), `#poultryNextActions` (:878). |
-| Recovery | paid chores: feed/water restore, `manage_litter` (+20 litter), `check_brooder`, `collect_eggs`, thinning, treatment, molt. |
-| Buyer / disposal | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (:405); egg lot sale via `sellLivestockProduct`. |
-| Ledger / NAV | chore costs post `livestock` debit / `cash` credit via `postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`. |
-| Exact symbols | `performSpeciesChore` (species-husbandry.ts:275), `advanceSpeciesChoresNight` (:928), `layerProductionFactor` (poultry.ts:507). |
-| Evidence class | **source-verified** for the symbols above; hatch/molt reachability **not re-probed**. |
+| Public tool/action and schema | `buy_livestock` (`registry-livestock-sales.ts#buyLivestock`); `manage_livestock` (`feed`, `water`, `collect`, `sell`, `treat`, `vaccinate`, `inspect`, `report_disease`, `standstill_status`, `depopulate`, `clean_incident`, `remediate_pen`); `manage_poultry` (`register`, `set_eggs`, `place`, `light`, `molt`, `status`; `src/farmbench/tools/registry/poultry.ts#poultryToolEntries`); `perform_species_chore`, `register_species_detail`, `get_species_status` (`src/farmbench/tools/registry/species-husbandry.ts`); `create_housing`, `fence_check`; `schedule_health_programme`, `run_herd_diagnostic`; `sell_product`; `donate`; `cull_livestock` |
+| Registration/availability predicate | Opening flock `H-001` (60 layers) exists; `HERD_HOUSING_CAPS.layer = 1500`; the poultry lifecycle seam is opt-in via `manage_poultry action=register`; species chores require `register_species_detail` with a poultry flock (`detailKindFor`, `species-husbandry.ts:264-272`); coop capacity at `place` (`housing.ts#checkHousingCapacity`) |
+| Handler | `manageLivestock` -> `collectLivestock`; `performSpeciesChore`; `registerPoultryCycle`; `advanceLayerProgramNight`; `reportDiseaseFollowup`; `depopulateFollowup` |
+| Engine mutation | Reserves, `healthPct`, `conditionScore`, `productUnits`, `poultryCycle.batches`, `speciesDetail`, `disease`, `care`, `movements`, `head`, `valueCents` |
+| Scheduler/Night caller | `advanceHerdForTick` every phase; `advanceSpeciesChoresNight` and `advanceLayerProgramNight` on Night; `advancePredationNight` for ranging fox raids |
+| Persisted state | `productUnits`, `productUnitsByProductId`, `poultryCycle`, `speciesDetail`, `floorEggAgeDays`, `floorEggContaminationPct`, `care`, `disease`, `vaccinations`, `treatments`, `movements` |
+| Observation/alert | `speciesChoreAlerts`, `poultryAlerts`, `poultryNextActions`, `careStatus`, `domainObservationAlerts`, `HerdObservation` |
+| Recovery action | Feed/water, brooder/litter chores, collect, thin, treat/vaccinate, standstill, depopulation with indemnity |
+| Buyer/disposal gate | `livestockSaleGate`; `lotConsumptionBlock`; egg shell/housing multipliers; `spent-hens` outlet |
+| Ledger/NAV settlement | Chore wages, feed, treatment, egg sale revenue, spent-hen cull, indemnity, fines; `computeNav` |
+| Exact source symbol | `advanceHerdForTick`, `advanceSpeciesChoresNight`, `layerProductionFactor`, `livestockSaleGate` |
+| Evidence class | source-verified |
 
-Notes: feed/water neglect is reached through the reserve allocator
-`src/farmbench/engine/livestock-reserves.ts#allocateProportionalShares` (:513) and
-`#conditionDrift` (:138) / `#hungerTierForShare` (:435) / `#thirstTierForShare` (:445);
-the prompt cites `allocateSequentialShares`, which survives only as a deprecated
-alias of the proportional allocator (`livestock-reserves.ts:546-548`, see findings
-F04-03).
+## Reachability notes
+
+- `H-001` is seeded at day 126 with zero feed/water reserve (`scenario.ts#LIVESTOCK`), so the primary probe needs an immediate feed and water task; an unfed Night already triggers `starved` health loss in `updateLivestock`.
+- `facility_layer_cagefree_barn` (`animals.json`) is the CFO anchor; it is optional for the herd but required for a facility-bound pen.
+- Above `FULL_INDIVIDUAL_TABLE_CAP = 2,500` birds, per-head claims are bounded by sentinel sampling (`SENTINEL_SAMPLE_CAP = 250`), so a large flock's individual-level claims are explicitly bounded.
+- Ranging layers are exposed to fox raids (`applyFoxRaid` only applies to layer/broiler on range without predator proofing, `livestock-tick-helpers.ts:32-78`).

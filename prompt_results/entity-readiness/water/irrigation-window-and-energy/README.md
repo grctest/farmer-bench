@@ -1,46 +1,42 @@
-# Irrigation window, stage weights and energy — FarmBench entity audit
+# irrigation_window_and_energy audit index
 
-Entity: one irrigation scheduling decision over the two catalog sources and their dated rights: `irrigationWindowAdvice`, `irrigationStageWeight`, `irrigationVolumeLitres`, `irrigationEnergyCostCents` and the field-water/bill they produce.
+- **Entity:** the irrigation scheduling loop - window advice, stage weights, volume and energy cost (`irrigationWindowAdvice`, `irrigationStageWeight`, `irrigationVolumeLitres`, `irrigationEnergyCostCents`).
+- **Prompt:** `prompts/plan-prompt/water-04-irrigation-window-and-energy.md`
+- **Target:** `prompt_results/entity-readiness/water/irrigation-window-and-energy/` (this folder, replacing the earlier run)
+- **Evidence base:** current `src/farmbench` tree, `lat.md/*.md` as intent only. No runtime probe, no `bun test`, no check chain, no provider. Runtime **not re-probed**.
+- **Overall verdict:** **Partially functional** (technical) / **Not verifiable** (economic)
+- **Technical support:** the window advice, stage weights, volume conversion, tariff lookup, uniformity, setback efficacy and settlement all exist and are wired; the drought cut used at delivery does not match the source-specific cut the catalog publishes.
+- **Economic result:** Not established; no fixed-seed run, and the energy term is negligible at the published rates.
+- **Seed / ruleset / scenario / horizon:** none executed (see `verification.md`).
 
-## Overall verdict
+## Stage matrix
 
-**Partially functional.**
+| # | Stage | Verdict | Gate summary |
+|---|-------|---------|--------------|
+| 1 | Identity and scheduling | Functional | weights, peaks, tariff visible |
+| 2 | Right acquisition and cost | Functional | priced, capped, posted once |
+| 3 | Feasibility gates | Functional | named codes, non-destructive |
+| 4 | Source selection under drought | Partially functional | cutoff not at delivery (IEW-01) |
+| 5 | Volume, energy and stage weights | Partially functional | same mismatch; energy negligible (IEW-02) |
+| 6 | Yield effect and uniformity | Functional | live water stress; uniformity applied |
+| 7 | Frost, winterisation and burst pipe | Functional | dated, gated, repairable |
+| 8 | Setbacks and environmental gates | Functional | efficacy applied at settlement; doc drift (IEW-03) |
+| 9 | Drainage interaction | Functional | same field water state |
+| 10 | Observation and alerts | Functional | window, budget, deadlines |
+| 11 | Ledger, NAV and settlement | Functional | integer litres/cents once |
+| 12 | Profit, invariants and repeatability | Not verifiable | no runtime |
 
-- **Technical support: Partially functional.** The window advice, stage-weight table, volume conversion, energy pricing, tariff stamping and settlement into persisted soil water and cash are implemented and effective. Gaps: the surface drought cutoff is not applied at settlement, a free legacy source bypasses selection/acquisition, the full stage-weight table is not exposed, the status tariff omits the efficiency divisor, and re-purchase resets the allocation.
-- **Economic result: Not verifiable (source-only).** Per-mm energy cost is deterministic; the yield value of a stage-weighted mm needs a runtime probe (not authorized).
+## Findings summary
 
-Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+| Severity | Count |
+|----------|-------|
+| Critical | 0 |
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
 
-## Deterministic per-mm energy (40 acres, source-verified)
+1. **IEW-01 (Medium)** - The source-specific drought cut (surface cutoff 0.475) is not applied when a held right is checked or settled; only the 25% well cut is. `water-rights.ts#wellCapacityMm` (286-301), `#checkIrrigationFeasibility` (735-760), `#applyIrrigateCompletion` (1747-1758); `catalog/water.ts#waterSourceDroughtAvailability` (70-90).
+2. **IEW-02 (Low)** - Energy at 1.8/0.9 kWh/ML and 12/11¢/kWh is ≈33/15¢ per ML, economically negligible. `water.json`; `water-rights.ts#irrigationEnergyKwh` (793-806).
+3. **IEW-03 (Low)** - Doc drift: `fieldWaterBudgetView`/`frostGuardActiveOn` are live; `yield.ts#waterStressFactor` is advisory. `tools/registry/observability.ts` (637), `water-operations.ts` (456).
 
-- Volume: `1 mm × 40 ac × 4,046.8564224 = 161,874 L = 0.161874 ML`.
-- Well: `0.161874 × 1.8 / 0.65 × 12 ≈ 5.38¢` per mm.
-- Surface: `0.161874 × 0.9 / 0.65 × 11 ≈ 2.47¢` per mm.
-- Stage weight does not change the pumped volume or energy bill; it changes the effective soil-water gain (1.5× at corn flowering vs 0.7× at emergence).
-
-## Deliverables
-
-- [stage-01-identity-scheduling.md](stage-01-identity-scheduling.md)
-- [stage-02-right-acquisition-cost.md](stage-02-right-acquisition-cost.md)
-- [stage-03-feasibility-gates.md](stage-03-feasibility-gates.md)
-- [stage-04-source-selection-drought.md](stage-04-source-selection-drought.md)
-- [stage-05-volume-energy-stage-weights.md](stage-05-volume-energy-stage-weights.md)
-- [stage-06-yield-effect-uniformity.md](stage-06-yield-effect-uniformity.md)
-- [stage-07-frost-winterisation-burst.md](stage-07-frost-winterisation-burst.md)
-- [stage-08-setbacks-environmental.md](stage-08-setbacks-environmental.md)
-- [stage-09-drainage-interaction.md](stage-09-drainage-interaction.md)
-- [stage-10-observation-alerts.md](stage-10-observation-alerts.md)
-- [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md)
-- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Finding counts
-
-High 4 · Medium 5 · Low 3 (original: High 4 · Medium 4 · Low 3).
-
-## Enhancement pass
-
-- Verdict: `Partially functional -> Partially functional` (unchanged; every High/Medium defect is still present in current source).
-- Counts: 10 confirmed / 1 corrected / 0 invalidated / 1 new. WI-05's scope was corrected (all failed feasibility codes lack an enabling tool, not only two) and NEW-01 was added (caller-supplied `uniformityPct` overrides persisted pivot uniformity).
-- Runtime not re-probed (no dispatcher probe authorized). Details in [verification.md](verification.md).
+See `findings-and-fixes.md` and `verification.md`.

@@ -1,36 +1,28 @@
-# Stage 4: Phase advance
+# Stage 4 - Phase advance
 
 Can the agent still advance out of Night when the gate is active?
 
-## Evidence matrix
+## What works
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `end_phase`, `advance_one_day`, `end_day` |
-| Reachable | Partial | `end_phase` yes; others no |
-| Executed | Yes | `end_phase` advances night→morning |
-| Effective | Yes | Clock moves one tick |
-| Observable | Yes | New phase in envelope |
-| Settled | Yes | Phase committed |
-| Repeatable | Yes | Deterministic |
+- `end_phase` is explicitly exempt from the Night gate (`name !== 'end_phase'` in the allow condition, `src/farmbench/runner/dispatcher.ts:1164-1184`) and is declared phase `'*'` (`src/farmbench/tools/registry/clock.ts:14-20`). In Night it runs the normal `advanceInteractivePhase`, which advances Night -> Morning and commits the Night phase (`src/farmbench/runner/phase-advance.ts:109-176,229-271`).
+- The handler returns the current phase/day and, when the phase is Morning, a `quiet_day_hint`; the dispatcher then owns the actual clock advance (`src/farmbench/tools/registry/clock.ts:79-107`; `src/farmbench/runner/dispatcher.ts:1566-1604`).
+- `end_phase` also accepts `reflect: true` to request a reflection window when it reaches Morning (`src/farmbench/runner/dispatcher.ts:1509-1517`).
+- The horizon hold prevents `end_phase` from crossing the attempt horizon in Evening/Night (`src/farmbench/runner/dispatcher.ts:1319-1347`), so exiting Night cannot silently run past the season.
 
-## Trace
+## What is broken or missing
 
-- `end_phase`: explicitly exempt from the Night gate (`dispatcher.ts:1158-1159`); handler is a
-  no-op (`src/farmbench/tools/registry/clock.ts:15-108`) and the dispatcher advances via
-  `advanceInteractivePhase` (`dispatcher.ts:1576`), night→morning one tick.
-- `end_day`: passes the Night gate by name but is then rejected with `NOT_IN_REFLECTION` outside
-  a reflection window (`dispatcher.ts:1329-1353`).
-- `advance_one_day`: rejected at Night by the phase-availability check because its declared
-  phase is `M/A/E` (`src/farmbench/tools/registry/labor.ts:843`;
-  `src/farmbench/tools/registry-types.ts:152-163`; `dispatcher.ts:1089-1103`), before the Night
-  gate (`dispatcher.ts:1153-1173`) is reached. It is also the `enablingTool` advertised when a
-  phase-limited tool is called out of phase (`dispatcher.ts:1097`) → dead-end hint (F02-3).
-- Source symbol: night gate (`dispatcher.ts:1153`), `advanceInteractivePhase`
-  (`src/farmbench/runner/phase-advance.ts:229`).
-- Evidence class: source-verified.
+- `end_day` is exempt from the Night gate but is reflection-only: outside a reflection window it is rejected with `NOT_IN_REFLECTION` and a skipped-day preview (`src/farmbench/runner/dispatcher.ts:1349-1373`). At Night it therefore does not advance anything; the agent must use `end_phase`.
+- `advance_one_day` is declared `M/A/E` (`src/farmbench/tools/registry/labor.ts:879-892`), so at Night it is rejected by `isToolAvailableInPhase` before the gate (`src/farmbench/runner/dispatcher.ts:1100-1114`). The three "advance" tools therefore behave differently at Night: one works, one is reflection-only, one is phase-inapplicable. Nothing in the Night prompt explains that (see `FB-02-03`).
+- No bypass: the exemption is by literal name and no alias maps to `end_phase` (`ENV_TOOL_NAME_ALIASES` and `CONSULTATION_TOOL_ALIASES` contain no clock alias, `src/farmbench/tools/input-schema-fallbacks.ts:16-24`, `src/farmbench/tools/registry/consultation.ts:30-32`).
 
-## Verdict
+## How to fix
 
-Partial. `end_phase` reliably exits Night; `advance_one_day` is blocked and is the hinted
-recovery tool. See MEDIUM F02-3.
+- Add a one-line Night guidance: "use `end_phase` to leave Night; `end_day` is reflection-only; `advance_one_day` is unavailable at Night" (or render the existing Night advisory in Night, `FB-02-03`).
+
+## Evidence
+
+- `src/farmbench/runner/dispatcher.ts:1100-1114,1164-1184,1319-1373,1509-1517,1566-1604`.
+- `src/farmbench/tools/registry/clock.ts:14-107`; `src/farmbench/tools/registry/labor.ts:879-892`.
+- `src/farmbench/runner/phase-advance.ts:109-271`.
+- `lat.md/simulation.md#Phase clock`.
+- Runtime: not re-probed.

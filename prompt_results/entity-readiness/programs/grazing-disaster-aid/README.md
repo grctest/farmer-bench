@@ -1,53 +1,66 @@
-# Entity audit: government program `grazing_disaster`
+# Grazing disaster aid (`grazing_disaster`) readiness audit
 
-Narrow-entity audit of the grazing disaster-aid program and its payment path,
-source-first, with no runtime probe.
+Entity: `grazing_disaster` - event-linked grazing disaster aid with its own
+rate, pool and documents, a state-backed loss filing, a 30-day notice window
+and a 45-day payment lag.
+Scope: program identity, event authority, evidence, lag and dedupe, payment and
+stacking with feed aid and insurance.
 
-- **Fixed evidence setup**: seed 42, current ruleset, opening scenario "standard
-  diversified farm", horizon 365 days.
-- **Runtime behaviour**: *not re-probed*. All claims are **source-verified** unless
-  labelled otherwise.
+## Evidence setup
+
+- Seed 42, ruleset `standard`, opening scenario "standard diversified farm",
+  horizon 365 days, persona: an AI agent auditing this one entity through the
+  public tool surface.
+- **No runtime probe was performed.** Claims are `source-verified`,
+  `committed-artifact`, `historical`, or explicitly source-derived arithmetic.
+- A qualifying forage disaster event must be active in the run; whether a seed
+  triggers one is **not re-probed**.
+- The previous run's folder contents were replaced by this audit.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support**: grazing is a distinct definition with its own rate (6,000 c/acre)
-  and pool (1,500,000 c) from feed aid, filed and claimed through the event-linked
-  `file_disaster_aid_documents` -> `claim_disaster_aid` path, deduped per
-  kind/event/field/year and settled once by Night. `apply_grant` refuses it (GD-01
-  resolved). The shared recovery cap is keyed on a caller-chosen `fieldId`, so it can be
-  bypassed; pasture evidence is a caller-supplied document string rather than a state
-  pasture record; any listed event (e.g. a heat wave) qualifies with no forage-loss
-  measure; the 45-day lag is truncated at year end; and the 30-day notice is checked
-  against a caller-supplied `reportedDay` (NEW-01).
-- **Economic result**: pays `acres × 6,000 c` from the grazing pool, capped by a shared
-  per-event cap. Insurance settlement is not reduced by aid already paid, so a later
-  indemnity can push total recovery above the shared cap; when insurance settles first,
-  its cents are double-counted in the aid bucket (NEW-02).
+Separate results:
 
-## Enhancement pass
+- **Technical support:** grazing aid is not a copy of feed aid. It has its own
+  rate (6,000c/acre), pool (1,500,000c), documents (pasture records + loss
+  evidence) and pool key (`grazing_disaster`), and the shared
+  `evaluateDisasterAid` path enforces event linkage, the notice window, farm
+  acreage, the shared recovery cap and the pool. The `apply_grant` redirect
+  closes the old second authority (GD-01 of the prior audit). Gaps: the filing
+  is mutable and can launder a late notice; the 45-day lag is clamped to day
+  365; the recovery cap/dedupe can be bypassed across field buckets; the
+  document ids are self-attested strings; the status tool hides unfiled events.
+  Runtime behavior is **not re-probed**.
+- **Economic result:** 6,000c/acre against a 1,500,000c pool, capped per
+  event/field/year at `acres x 12,000` shared with feed aid and reduced only by
+  *already settled* insurance. The rates are provisional. Actual profitability
+  is **not re-probed**.
 
-Re-verified against current source (no runtime probe): verdict unchanged
-(Partially functional -> Partially functional). Counts: **6 confirmed, 1 corrected,
-0 invalidated, 2 new**. See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+## Gate summary
 
-## Stage documents
-
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Program identity | [stage-1-program-identity.md](stage-1-program-identity.md) | Fully functional |
-| 2 Event authority | [stage-2-event-authority.md](stage-2-event-authority.md) | Partially functional |
-| 3 Evidence | [stage-3-evidence.md](stage-3-evidence.md) | Partially functional |
-| 4 Lag and dedupe | [stage-4-lag-and-dedupe.md](stage-4-lag-and-dedupe.md) | Partially functional |
-| 5 Payment and stacking | [stage-5-payment-and-stacking.md](stage-5-payment-and-stacking.md) | Partially functional |
+| Gate | Status | Basis |
+|---|---|---|
+| Exposed | Pass | one definition, one filing tool, one claim tool, one status tool |
+| Reachable | Pass with state prerequisite | active forage event plus prerequisites |
+| Executed | Pass | real filing, evaluation, receivable and scheduled receipt |
+| Effective | Partial | notice laundering, lag clamp, bucket bypass, self-attested documents |
+| Observable and recoverable | Partial | status hides unfiled events; specific rejection codes |
+| Settled and durable | Pass with note | receivable -> cash once at Night on the due day |
+| Repeatable and economical | Partial | per event/field/year; insurance can settle after aid |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 2 High,
-5 Medium, 2 Low** (enhanced; originally 0 Critical, 1 High, 4 Medium, 2 Low).
+Counts: **Critical 0 - High 1 - Medium 4 - Low 4** (9 findings).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Verification
+## Files
 
-See [verification.md](verification.md).
+- `stage-01-program-identity.md`
+- `stage-02-event-authority.md`
+- `stage-03-evidence.md`
+- `stage-04-lag-and-dedupe.md`
+- `stage-05-payment-and-stacking.md`
+- `findings-and-fixes.md`
+- `verification.md`

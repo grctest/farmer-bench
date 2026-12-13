@@ -1,53 +1,52 @@
 # Lawyer (`lawyer`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-14-lawyer.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**; no runtime probe. Fixed setup for any future probe: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.**
+**Partially functional.**
 
-Verdict history: **Fully functional technically -> Fully functional technically**
-(unchanged by the enhancement pass); economic result still not established.
+- **Technical result: Partially functional.** The specialist exists (30,000c, 6-day lag, 0.84/0.03, no conflict, contract topic), the fee posts once, the Night reply persists a state-derived contract-review verdict, and that verdict blocks three product-sale outlets plus one marketing channel. Defects: other settlement outlets ignore the review, the review is not tied to a contract and blocks all gated sales, the fee is forfeited on cancel, a `seek_second_opinion` reply cannot be resolved, and the consult budget is lifetime.
+- **Economic result: Not established.** No seeded run; the 30,000c fee versus the value of a reviewed contract is not measured from source.
 
-`SPECIALISTS.lawyer = { label: 'Lawyer', costCents: 30_000, lagDays: 6, accuracy: 0.84, bias: 0.03, conflict: false }` (`src/farmbench/engine/consultation.ts`) - the longest lag and highest fee, matching the prompt. Re-verified at `consultation.ts:68-75`.
+Runtime behaviour: **not re-probed.**
 
-Contract review is a real deliverable kind: `CONTRACT_REVIEW_VERDICTS` and `contractReviewVerdict` (`src/farmbench/engine/consultation.ts:115-139`) bound the lawyer's output to published verdicts. The state-derived verdict is consumed by `contractReviewBlock` (`consultation.ts:1284-1306`) at real sale gates: `tools/registry/markets.ts:168,706,940` and `tools/registry/market-channels.ts:448` (source-verified).
+## Index
 
-## Stage matrix
+| Document | Section-3 stage |
+|---|---|
+| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | 1. Identity, service ID and discovery |
+| [stage-02-what-it-does.md](stage-02-what-it-does.md) | 2. What it does versus what it records |
+| [stage-03-best-time.md](stage-03-best-time.md) | 3. Best time to engage |
+| [stage-04-worst-time-lag.md](stage-04-worst-time-lag.md) | 4. Worst time and lag consequences |
+| [stage-05-booking-capacity.md](stage-05-booking-capacity.md) | 5. Booking, lead time and capacity |
+| [stage-06-pricing-reputation.md](stage-06-pricing-reputation.md) | 6. Pricing and reputation |
+| [stage-07-quality-gates.md](stage-07-quality-gates.md) | 7. Service quality and gates |
+| [stage-08-cancellation-failure.md](stage-08-cancellation-failure.md) | 8. Cancellation, penalties and failure modes |
+| [stage-09-interactions.md](stage-09-interactions.md) | 9. Interaction with fields, herds, machines and staff |
+| [stage-10-settlement-ledger-nav.md](stage-10-settlement-ledger-nav.md) | 10. Settlement, ledger and NAV |
+| [stage-11-standing.md](stage-11-standing.md) | 11. Standing and reputation |
+| [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | 12. Profit and repeatability |
+| [stage-13-invariants-durability.md](stage-13-invariants-durability.md) | 13. Invariants, guard paths and 365-day durability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](verification.md) | What was and was not verified |
 
-| # | Stage | Verdict | Evidence |
+## Finding counts
+
+Critical 0 · High 0 · Medium 5 · Low 3. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Published terms checked against source
+
+| Term | Prompt | Source | Match |
 |---|---|---|---|
-| 1 | Discovery | Fully functional | `SPECIALISTS`, `manage_consultation` |
-| 2 | Fee/lag | Fully functional | 30,000c, 6-day reply |
-| 3 | Accuracy/bias/conflict | Fully functional | 0.84 / 0.03 / no conflict |
-| 4 | Topic scope | Fully functional | legal/contract topics (`SPECIALIST_TOPICS.lawyer = ['contract']`, `consultation.ts:165`) |
-| 5 | Brief/capacity | Fully functional | shared caps and brief rules (`MAX_CONSULTATIONS`, `MAX_CONSULTS_PER_SPECIALIST`, `MIN_BRIEF_CHARS`) |
-| 6 | Contract-review outcome | Fully functional | verdict enum + `contractReviewVerdict`; gate consumer `contractReviewBlock` |
-| 7 | Second opinion | Not available for the lawyer (corrected) | `resolveSecondOpinion` only accepts agronomist/crop or nutritionist/nutrition consults (`consultation.ts:1019-1027`); a lawyer consult returns `PRECONDITION_FAILED`. |
-| 8 | Profit/invariants | Not established | 30,000c vs avoided contract loss needs a run |
+| Specialist id / label | `lawyer` / "Lawyer" | `consultation.ts:69-76` | yes |
+| Fee / lag | 30,000c / 6 days | `consultation.ts:69-76` | yes (longest lag; exact catalog fee) |
+| Accuracy / bias / conflict | 0.84 / 0.03 / none | `consultation.ts:69-76` | yes |
+| Topic | `contract` | `consultation.ts:158-167` | yes |
+| Contract review authority | `contractReviewBlock` | `consultation.ts:1284-1306` | yes; consumed at four sites |
+| Brief / caps | 12 chars / 24 / 6 | `consultation.ts:95-103,306-398` | yes (LAW-04 for the lifetime cap) |
 
-## Findings
+## Design context read
 
-No material finding in the original audit. Enhancement pass adds one:
-
-### LAW-N1 (Medium, source-verified) - The `downgraded` contract-review verdict has no consumer, so a middling legal draw changes nothing
-
-**File / symbol:** `src/farmbench/engine/consultation.ts#contractReviewBlock` (`1284-1306`), `#contractReviewVerdict` (`124-133`).
-
-**Why:** `contractReviewVerdict` publishes three verdicts (`clear`, `downgraded`, `blocked`). `contractReviewBlock` gates a sale only for a stale review or `verdict === 'blocked'` (`consultation.ts:1291-1304`). A `downgraded` review (0.6 <= confidence < 0.75) is persisted and observable but no outlet acts on it, so a poor-but-not-blocked draw is a label only - contrary to the stage-6/7 intent that a poor draw change an outcome.
-
-**Fix:** have `contractReviewBlock` return a distinct downgrade code (e.g. `CONTRACT_REVIEW_DOWNGRADED`) that either holds the sale until a second review or applies a documented haircut/extra verification step at the outlet; keep `clear` neutral.
-
-**Positive regression:** confidence 0.7 review → sale requires verification (code differs from `blocked`). **Negative regression:** confidence 0.9 → sale proceeds; a stale review still returns `CONSULT_STALE`.
-
-Method: [verification.md](verification.md).
-
-## Enhancement pass
-
-Counts: **confirmed 7 · corrected 1 · invalidated 0 · new 1**. Stage row 7 was
-corrected (second opinion is not available to the lawyer); one new Medium finding
-(`LAW-N1`) was added. No original finding was invalidated. Cancel-before-reply
-forfeits the fee by documented design (`consultation.ts:1424-1462`; the tool
-description states only accountant and union-rep consults refund), so it was not
-reported as a defect.
+Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with emphasis on `providers.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`, `information-programs.md`, `season-workflows.md`, `scheduler.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md` and `tool-plumbing.md`. Semantic `lat search` was unavailable; navigation used direct reads.

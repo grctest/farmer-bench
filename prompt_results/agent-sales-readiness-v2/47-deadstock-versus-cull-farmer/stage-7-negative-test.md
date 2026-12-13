@@ -1,23 +1,19 @@
-# Stage 7 — Negative test
+# Stage 7 - Negative test
 
-Attempt to sell deadstock; confirm no cash is posted and record whether the failure is explicit or silent.
+Question: attempt to sell deadstock; confirm no cash is posted and record whether the failure is explicit or silent.
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Scoped dead ids rejected | `registry-livestock.ts` (2793-2814) | source-verified | Explicit |
-| Gate deadstock | `livestock-sale-gate.ts` (602-619) | source-verified | Explicit |
-| Engine gate code | `livestock-cohorts.ts#saleGateForHerd` (1736-1783) | source-verified | Explicit |
-| Cull outlet forwards code | `animal-care.ts#cull_livestock` via `liveHeadSaleGateBlock` (1044-1050) | source-verified | Explicit |
-| Registered code | `DEADSTOCK_NOT_SALEABLE` (tool-codes.ts:207) | source-verified | Works |
+- The live-head gate blocks a herd containing dead individuals before any quote or cash: `livestockSaleGate` -> `saleGateForHerd` returns `DEADSTOCK_NOT_SALEABLE` with `blockedIds` (`src/farmbench/engine/livestock-sale-gate.ts:673-688`; `src/farmbench/engine/livestock-cohorts.ts:1761-1772`).
+- `liveHeadSaleGateBlock` maps that to `DEADSTOCK_REJECTION_CODE` and adds `domainCode: 'DEADSTOCK_NOT_SALEABLE'`, a reason and an enabling tool (`src/farmbench/tools/livestock/registry-livestock.ts:2656-2690`).
+- A scoped dead animal id is rejected a second time in `sellLivestock` itself, before revenue is computed (`registry-livestock.ts:2849-2870`), so naming a dead id cannot route around the herd gate.
+- The rejection is explicit: a typed code plus `reason: 'deadstock must be disposed of, not sold'`, not a silent no-op. No ledger entry is posted on either rejection path.
 
-## Trace
+## What is broken or missing
 
-A sale naming dead animal ids is refused with `DEADSTOCK_NOT_SALEABLE` (domain code echoed). A herd-wide sale is refused by the sale gate's dead-individual check before any quote or ledger write. The cull outlet reuses the same gate. No cash is posted on rejection.
+- The gate's deadstock source is individual records only; see FB-47-03 for the movement-only edge case.
+- Nothing else: the deadstock path is a disposal duty, and the negative test is exactly what the docs describe.
 
-## Agent view
+## Fix
 
-- **Works:** the negative test is explicit, not silent, and settles no money.
-- **Broken:** the gate's dead check reads individual records; an aggregate herd with deaths recorded only as movements is not caught there (see F47-4).
-- **Fix:** also refuse when undisposed death movements exist for the herd.
+No fix beyond FB-47-03.

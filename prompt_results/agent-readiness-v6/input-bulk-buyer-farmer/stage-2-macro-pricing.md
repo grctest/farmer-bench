@@ -1,49 +1,28 @@
-# Stage 2 — Macro pricing
+# Stage 2 - Macro pricing
 
-Verify catalog base prices, commodity-index coupling, supplier tiers, and shocks
-produce one honest quote shared by reads and mutations.
+Verify catalog base prices, commodity-index coupling, supplier tiers, and shocks produce one honest quote shared by reads and mutations.
+
+Verdict: **Partially functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | `macroCouplingReadout` published in order data (`input-market.ts:1006`) |
-| Reachable | Pass (source) | `macrodAdjustedUnitPriceCents` called in `placeInputOrder` (`input-market.ts:770`) |
-| Executed | Pass (source) | Commodity leg computed from corn reference (`input-market.ts:762-769`) |
-| Effective | **Partial** | Energy leg never applied: call omits `energyMovePct`; readout hard-codes 0 |
-| Observable/recoverable | Partial | Readout reports `energyMovePct: 0` even when betas are non-zero |
-| Settled/durable | Pass (source) | Quote flows into prepaid and inventory value |
-| Repeatable/economical | Not re-probed | — |
+| Gate | Evidence | Class |
+|---|---|---|
+| Catalog base | Base price and price index come from the catalog product row (`src/farmbench/engine/input-market.ts:119-143`; `market-input-quote.ts:88-108`). |
+| Commodity coupling | `commodityReferenceMovePct` from the corn reference vs its profile base, then `macroAdjustedUnitPriceCents` applies `MACRO_COUPLING_BETAS` (`input-market.ts:45-66`, `:94-143`). |
+| Energy coupling | **Dead**: `energyMovePct` defaults to 0 and every caller omits it (`input-market.ts:123-126`, `:1006`; `market-input-quote.ts:120-140`; `src/farmbench/engine/machinery.ts:1511-1522`). `macroCouplingReadout` even publishes `energyMovePct: 0` (`input-market.ts:69-86`). Diesel's energy beta is 0.6, so most of its intended macro response never happens (F-03). |
+| Supplier tiers | `bulk_discounts` per supplier policy; the tier is chosen from the fillable quantity (`input-market.ts:660-670`; `market-input-quote.ts:171-180`). `chemical_dealer` and `fuel_terminal` now publish non-empty tiers (`src/farmbench/catalog/data/products/manifest.json`). |
+| Shock multiplier | Same `supplyShockPriceMultiplier` in quote and order (`input-market.ts:726-760`; `market-input-quote.ts:114-125`). |
+| Quote parity | Quote and order call the same helpers in the same order: shock -> macro -> standing -> tier. |
+| Caller-forged price | No price argument is read; bulk and standing are state-derived. |
 
 ## Trace
 
-- **Tool/schema.** `order_input` result fields `priceIndexId`, `commodityMovePct`,
-  `betaCommodity`, `betaEnergy`, `energyMovePct`, `priceShockApplied`
-  (`input-market.ts:1002-1007`).
-- **Handler.** `macroAdjustedUnitPriceCents` (`input-market.ts:119`) applies
-  `commodity` and `energy` betas from `MACRO_COUPLING_BETAS` (`input-market.ts:59`).
-- **Engine mutation.** Adjusted quote becomes `unitPriceCents`, then cost and
-  prepaid posting (`input-market.ts:770-932`).
-- **Scheduler/Night caller.** Market prices update in the markets system; input
-  quote reads `state.market`.
-- **Persisted state/invariants.** Quote is not persisted separately; it is baked
-  into the scheduled delivery amount.
-- **Observation/alert.** Readout only.
-- **Ledger/NAV.** Inventory at the paid amount.
-- **Source symbols.** `macroAdjustedUnitPriceCents`, `macroCouplingReadout`,
-  `MACRO_COUPLING_BETAS`.
-- **Evidence class.** source-verified.
+- Quote: `shockQuoted = base x shock` -> `macroAdjusted(..., commodityMove, 0)` -> `x standingMultiplier` -> tier discount on the fillable quantity.
+- Order: identical sequence inside `placeInputOrder` (`input-market.ts:726-816`).
+- Delivery: `fuelDeliveryCostCents` uses the live diesel quote but floors it at the 120 c/L fallback (`src/farmbench/engine/fuel-pricing.ts:42-55`), so a macro dip below the fallback never lowers the delivered price (F-04).
 
-## Finding
+## Defects
 
-**IB-04 (Medium, still open).** `placeInputOrder` calls
-`macroAdjustedUnitPriceCents(shockQuotedCents, product.price_index ?? null, commodityMove)`
-(`input-market.ts:770-774`) with no fourth argument, so `energyMovePct`
-defaults to 0 (`input-market.ts:123`). `macroCouplingReadout` likewise returns a
-literal `0` (`input-market.ts:81`). Diesel's energy beta (0.6) and fertilizer's
-(0.25) therefore never move the quote, so the "buy on macro dips" edge is blind to
-the energy leg. Fix and regressions in
-[findings-and-fixes.md](findings-and-fixes.md#ib-04).
-
-The commodity leg *is* honest and shared between the order mutation and the
-reported readout. Stage verdict: **partial**.
+- **F-03 (Medium)**: energy leg never receives a move.
+- **F-04 (Medium)**: delivered fuel price is floored at the fallback.

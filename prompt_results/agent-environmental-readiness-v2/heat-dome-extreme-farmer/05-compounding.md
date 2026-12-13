@@ -1,43 +1,31 @@
-# Stage 5 — Compounding
+# Stage 5 - Compounding
 
-Does the heat dome interact with other events through a compound factor rather
-than being ignored?
+Question: does the heat dome interact with other events through a compound factor rather than being ignored?
 
-## What works
+## The factor
 
-- `compoundEventFactor(activeCount)` (`src/farmbench/engine/events.ts:1442`)
-  returns `min(2, 1 + (activeCount - 1) * 0.25)` for more than one active
-  hazard, so co-occurrence raises losses up to a 2× ceiling.
-- At event creation the factor is computed from
-  `activeHazardCount(state) + triggered.length` and stamped on each new event
-  (`events.ts:909-915`), and an `EVENT` notice reports it
-  (`events.ts:1068-1076`).
-- `compoundLossFactor(state)` (`events.ts:1426`) reads the stamped factor back
-  for an active event and agronomy applies it in `thermalQuality`
-  (`agronomy.ts:2023`). `eventLossCents` (`events-breadth.ts:128`) also accepts
-  and caps a `compoundFactor` at 2.
+- `events.ts#compoundEventFactor(activeCount)` returns 1 for 0 or 1 hazard and `min(2, 1 + (n-1) * 0.25)` otherwise.
+- At each event-system pass, `activeHazardCount(state)` counts currently active event records, then every newly triggered event gets `compoundFactor` stamped for `alreadyActive + triggered.length`.
+- `activeHazardCount` deduplicates campaign step records by their step key (`campaign:<...>`), so one campaign step counts once, but ordinary events are keyed by their full event id - duplicate dome records each count (HD-02).
+- `eventSeverityMagnitude` multiplies a storm/outage event's severity by `max(1, compoundFactor)`, capped at 1.
 
-## What is broken or missing for an AI agent
+## Where the factor reaches settlement
 
-- **Self-compounding from duplicate domes.** Because the dome re-fires nightly
-  (Stage 3), a single heat dome stacks with its own earlier instances. Two
-  overlapping domes alone give `1 + 0.25 = 1.25×`, and a hot week can reach the
-  2× ceiling without any second hazard. The compound model cannot distinguish
-  "the same disaster continuing" from "two disasters".
-- **Only one factor is read back.** `compoundLossFactor` returns the
-  `compoundFactor` of the *first* active event that has one, so different
-  overlapping hazards do not compose their own factors; the value is a snapshot
-  taken at creation time and goes stale as other events expire.
-- **The observation uses a different count.** `projectExternalities`
-  (`observe-views.ts:1622`) reports `activeHazardCount` as
-  `currentActiveEvents.length + incidents` while `get_disaster_campaign`
-  (`registry/events.ts:210`) uses `activeHazardCount(state, …)` with de-duplicated
-  keys. The two numbers can disagree.
+- Whole-field agronomy reads `events.ts#compoundLossFactor(state)` and applies `thermalQuality' = 1 - (1 - thermalQuality * frost * floweringHeat) * compoundFactor` (`agronomy.ts`). A factor above 1 therefore amplifies the combined thermal loss, including the dome's flowering term. This path is real state.
+- Zone stands do **not** receive the compound factor: `crop-zones.ts#advanceZoneTick` builds `thermalQuality` from frost and flowering factors only. A dome that compounds on a whole field does not compound on its zones.
+- `compoundLossFactor` is first-match: it returns the first active event carrying a `compoundFactor`, not the maximum (HD-12). A stale lower factor on an earlier record can shadow a higher one.
+- The compound factor only amplifies loss; there is no offsetting "compound benefit" path.
 
-## Fix
+## Observability and bookkeeping
 
-1. Fix the duplicate-dome trigger (Stage 3); then compounding reflects genuinely
-   distinct hazards.
-2. Recompute `compoundLossFactor` from the live set of active, de-duplicated
-   hazards each tick rather than reading a creation-time stamp.
-3. Use `activeHazardCount(state)` consistently in `projectExternalities`.
+- `get_disaster_campaign` publishes `activeHazardCount` and `compoundEventFactor(hazards)` for the campaign path.
+- `get_events` returns each event's stamped `compoundFactor` in the raw list.
+- A `COMPOUND_EVENT_FACTOR` notice is appended when the factor exceeds 1, with id `NOTICE-COMPOUND-<yearIndex>-<day>` - no phase component. If two phases of the same day both produce a compound notice, the ids collide and `state/invariants.ts#assertStateInvariants` rejects the duplicate `notice` id at Night close (HD-05). The notice append has no dedupe check, unlike the incident handoff notice which tests `base.notices.some(...)` first.
+
+## Dome-specific reading
+
+A single dome compounds with any other active hazard exactly as any event does; there is nothing dome-specific in the factor. The dome's own `compoundFactor` is not applied to `impactBandMidpoint` directly - it enters through the agronomic thermal product - so a dome alone (one hazard) carries factor 1 and no extra loss.
+
+## Stage verdict
+
+Compounding exists and reaches whole-field crop stress. It is undercut by duplicate dome counting, first-match reads, missing zone application, and a notice-id collision that can abort a multi-hazard day.

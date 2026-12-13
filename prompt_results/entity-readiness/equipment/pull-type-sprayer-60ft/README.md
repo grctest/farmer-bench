@@ -1,46 +1,44 @@
-# Pull-type sprayer (60 ft) - individual-entity readiness audit
+# Entity audit: Pull-type sprayer (60 ft) (`sprayer_pull_60ft`)
 
-- **Entity:** `sprayer_pull_60ft` - "Pull-type sprayer (60 ft)", sprayer T1 `spray` implement, tractor-mounted.
-- **Prompt:** `prompts/plan-prompt/equipment-16-pull-type-sprayer-60ft.md`
-- **Evidence base:** direct reads of the current tree, lat.md intent, prompt post-remediation notes. No runtime probe.
-- **Evidence classes:** source-verified / committed-artifact / runtime-probed / historical. Nothing below is runtime-probed.
+Overall verdict: **Partially functional**.
+Technical support: the sprayer is a real T1 tractor-drawn `spray` implement with a
+live acquisition, calibration, label/PHI/REI gate, drift, spray-efficacy,
+wear/repair/lay-up and resale loop. Two advertised mechanics are weaker than the
+brief states: there is no sprayer chemical/water tank buffer or refill step, and
+the starting-fleet unit begins calibration-overdue. Economic viability: **not
+established** (source-only audit, no run executed).
 
-## Overall verdict
+## Scope and method
 
-**Partially functional** (technical support), **Not verifiable** (economic viability).
+- Entity: `sprayer_pull_60ft`, 18.3 m boom, 7 ac/h, 75 hp requirement, `spray`.
+- Evidence classes: **source-verified**, **committed-artifact**,
+  **runtime-probed** (none), **historical**.
+- Declared replay identity (not executed): seed
+  `farmer-bench-audit-sprayer-60ft`, ruleset `standard`, opening scenario
+  `default` (40-acre starting lease), horizon 365 days.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (technical support); **Not verifiable -> Not verifiable** (economic viability).
+## Stage index
 
-The spray-to-crop loop is real: label/PHI/REI/plant-back/buffer gates are checked before booking, chemical is consumed, over-application and overlap waste are priced when overdue, pollinator adjacency is live, and residue/pest outcomes persist. Gaps: the starting-fleet sprayer has no calibration stamp and is therefore exempt from the overdue debit (not penalised by it); the boom-drain at lay-up is keyed to an equipment-id substring; and the RTK/overlap caveat remains open.
+| # | Stage | Document | Verdict |
+|---|-------|----------|---------|
+| 1 | Identity, catalog and acquisition | stage-01-identity-catalog-acquisition.md | Functional |
+| 2 | Work enabled and compatibility | stage-02-work-enabled-compatibility.md | Functional |
+| 3 | Field and weather conditions | stage-03-field-conditions.md | Functional |
+| 4 | Settings and calibration | stage-04-settings-calibration.md | Partial (NEW-CAL-DEBT) |
+| 5 | Operation, capacity, buffers, refuel | stage-05-operation-capacity-buffers-refuel.md | Partial (WATER-BUFFER-MISSING) |
+| 6 | Wear, service and breakdown | stage-06-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
+| 7 | Repair and parts | stage-07-repair-parts.md | Functional |
+| 8 | Winter lay-up and cold start | stage-08-winter-layup-cold-start.md | Partial |
+| 9 | Interaction with the crop enterprise | stage-09-crop-enterprise-interaction.md | Functional |
+| 10 | Resale, auction and NAV | stage-10-resale-auction-nav.md | Functional (USED-BASIS) |
+| 11 | Failure modes and recovery | stage-11-failure-modes-recovery.md | Functional |
+| 12 | Profit, invariants and repeatability | stage-12-profit-invariants-repeatability.md | Not verifiable |
 
-### Enhancement pass
+Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Verification record: [verification.md](verification.md).
 
-Re-verified every finding against the current tree (no runtime probe, no `bun test`, no lat CLI): **3 confirmed, 2 corrected, 0 invalidated, 1 new**. S60-01's mechanism was inverted in the original (a missing stamp skips the penalty), S60-02 was regraded Medium -> Low, and NEW-01 records that over-application is charged twice while overlap is never removed from inventory.
+## Blockers
 
-## Stage matrix
-
-| Stage | Verdict | One-line basis |
-|---|---|---|
-| 01 identity / catalog / acquisition | Fully functional | 2.2 M / 1.155 M / 49.5 k c, 7 d, 75 hp, 18.3 m, 7 ac/h; used 58/2000 h; starting 60/800 k. |
-| 02 work enabled / compatibility | Fully functional | 75 hp floor, capability, attach 0.5 h; no shadow registration. |
-| 03 field and weather conditions | Partially functional | Trafficability/wear live; drift decision live; capacity not in primary observation. |
-| 04 settings / calibration | Partially functional | 180 d/1 h drives over-apply/overlap once stamped; a never-stamped starting unit is exempt in both consumers; no once-per-interval guard. |
-| 05 operation / capacity / buffers | Fully functional | Acres/chemical/operator-hours; tractor diesel, no phantom tank. |
-| 06 wear / service / breakdown | Fully functional | Wear/hazard/service/work-rate reduce acres and pest control. |
-| 07 repair / parts | Fully functional | Full seam. |
-| 08 winter lay-up / cold start | Partially functional | Lay-up + drain live; drain keyed to id substring; no discrete cold start. |
-| 09 crop-enterprise interaction | Fully functional | Label/PHI/REI/plant-back/buffer/pollinator; pest/quality persisted. |
-| 10 resale / auction / NAV | Fully functional | Disposal truth and NAV. |
-| 11 failure modes / recovery | Fully functional | Specific non-destructive codes. |
-| 12 profit / invariants / repeatability | Not verifiable | No fixed-seed run. |
-
-## Top findings
-
-1. **S60-01 Medium - Starting-fleet sprayer has no calibration stamp, and both spray consumers skip a never-calibrated machine.** `src/farmbench/engine/scenario.ts` (590-615); `src/farmbench/engine/machinery-system.ts` (1195-1205); `src/farmbench/engine/crop-operations.ts` (833-846).
-2. **S60-02 Low (was Medium) - Boom drain at lay-up is keyed to an equipment-id substring.** `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (2450-2451, 2487).
-3. **S60-03 Medium - RTK/overlap waste is derived from kit presence, not a persisted lapse state.** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (1214-1221); `src/farmbench/engine/calibration.ts#overlapWastePct` (359-361).
-4. **S60-04 Low - Cold-season wear multiplier 4, not 2 vs 0.5; no 6-night cold cap.** Shared canonical issue with potato-planter PP4-03/PP4-04 and roller RL-03.
-5. **S60-05 Low - Capacity/chemical buffer levels not in the primary observation.** `src/farmbench/engine/observe.ts#buildObservation` (3140-3145).
-6. **NEW-01 Medium - Over-application is charged twice and overlap is never deducted from chemical inventory.** `src/farmbench/engine/machinery-system.ts` (1222-1252); `src/farmbench/engine/crop-operations.ts` (826-847, 883-919).
-
-See `findings-and-fixes.md`, `verification.md`.
+- None that stop the core spray-to-crop loop in source.
+- Economic viability and the exact per-seed outcome are unproven without a
+  fixed-seed run.

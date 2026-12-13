@@ -1,22 +1,30 @@
-# Stage 4 — Best and worst use
+# Stage 4: Best and worst use
 
-Goal: good and bad use differ observably.
+Entities `mycorrhizal_inoculant` / `seed_treatment`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Behaviour | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Out-of-window refusal (flowering/grain_fill/mature) | `soil-amendments.ts:102-111`, `:235-237` | source-verified |
-| Over-application penalty | `soil-amendments.ts:215-218`, `:263-275` | source-verified |
-| Combined uptake cap 1.2 | `soil-amendments.ts:73-74`, `:488-490` | source-verified |
-| Mycorrhizal × seed treatment | 1.12 × 1.05 = 1.176 < 1.2 (arithmetic) | source-derived |
-| Expiry alert (30 d) | `soil-amendments.ts:378-379`, `:418-426` | source-verified |
-| Stage-aware benefit? | none: effect is a flat multiplier while active (`soil-amendments.ts:478-491`) | source-verified |
+| Best use | Apply during vegetative stages: uptake ×1.12 (120 d) or ×1.05 (60 d) (`src/farmbench/engine/soil-amendments.ts:47-64`; `src/farmbench/engine/agronomy.ts:1795`). | source-verified |
+| Window | Flowering, grain-fill and mature stands are refused (`src/farmbench/engine/soil-amendments.ts:102-111`). | source-verified |
+| Worst use: stacking | A third simultaneously active record of the same id books 900 ¢/acre waste (`:214-275`); combined uptake is capped at 1.2 (`:73-74`). | source-verified |
+| Worst use: expiry | Records stop contributing after 120/60 days; a 30-day expiry alert fires first (`:378-430`). | source-verified |
+| Idempotency | A same-day repeat returns `OK` with cost 0 and no second record (`:250-262`). | source-verified |
+| Observability | Over-application and expiry alerts name `apply_soil_amendment` (`:387-430`). | source-verified |
 
 ## Trace
 
-Best use: apply early enough that the 60/120-day window overlaps the crop's nutrient-demand peak, without stacking past the cap. Worst use: applying in a reproductive stage is refused; applying too early lets the window expire before peak demand; a third same-id stack costs extra with no gain.
+- Public tools: `apply_soil_amendment`, `get_amendment_status`.
+- Engine mutation: `applySoilAmendment` (`src/farmbench/engine/soil-amendments.ts:221-376`).
+- Persisted state: `field.amendments`.
+- Observation/alert: `amendmentAlerts` (`:387-430`).
 
-## Assessment
+## Findings
 
-Timing and stacking penalties exist, but the short windows are not matched to crop demand and no burn/leaching penalty is modelled. Stage verdict: **partially functional** (**BI-03, BI-04**).
+- **BIO-1 (High):** late-window use is a harness error instead of a domain rejection (see stage 3).
+- **BIO-3 (Medium):** expired records are never pruned. Records are only appended (`src/farmbench/engine/soil-amendments.ts:355, 473`), and the cap is checked first (`:246-249`), so after six lifetime applications the tool is permanently blocked even when all records are expired.
+
+## Stage verdict
+
+**Partial.** Good use is rewarded and over-stacking penalised, but late use is misclassified and the cap eventually closes the tool.

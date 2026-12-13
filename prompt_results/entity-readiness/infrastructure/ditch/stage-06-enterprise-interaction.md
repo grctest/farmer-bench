@@ -1,34 +1,26 @@
-# Stage 6 - Interaction with the enterprise it serves
+# Stage 6: Interaction with the enterprise it serves
 
-Verdict: **partially functional**. A condition-derived drainage derate exists,
-but its reach is narrow and one persisted factor has no consumer.
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
+Runtime not re-probed; source-verified.
 
-## Evidence matrix
+`structureProvidesService` is only called for barns/sheds
+(`src/farmbench/tools/registry/housing.ts:323`,
+`src/farmbench/tools/registry/machinery-logistics.ts:1559`) and
+`failedStorageSpoilageFactor` only for a linked bin/silo
+(`src/farmbench/engine/market-system.ts:642`,
+`src/farmbench/tools/registry/storage.ts:2427`). Neither consumes a `ditch`.
 
-| Element | Surface / symbol | Evidence | Result |
-| --- | --- | --- | --- |
-| Condition-derived service | `infrastructureServiceFactor` (0 at <=20%, linear to 1) - infrastructure-service.ts:124-152 | source-verified | pass |
-| Kind floor | `INFRASTRUCTURE_SERVICE_DERATES.ditch = 0.45` - infrastructure-service.ts:161-177 | source-verified | pass |
-| Drainage combine | `drainageAssetServiceFactor` multiplies all four drainage kinds - infrastructure-service.ts:212-225 | source-verified | pass |
-| Persisted to field | `applyInfrastructureServiceDerates` writes `field.drainage.assetServiceFactor` - infrastructure-service.ts:259-288 | source-verified | pass |
-| Drainage consumer | `effectiveDrainageCoefficientMmPerDay` multiplies `assetServiceFactor` - tile-drainage.ts:185-202 | source-verified | pass |
-| Consumer requires tile | returns 0 when `!tileInstalled || tile===null` - tile-drainage.ts:189 | source-verified | **narrow** |
-| General factor | `field.infrastructureServiceFactor` written - infrastructure-service.ts:274-279 | source-verified | **no reader** |
-| structureProvidesService | only barn/shed (condition threshold) - infrastructure-assets.ts:1150-1154 | source-verified | n/a for ditch |
-| failedStorageSpoilageFactor | only grain_bin/silo/flower_cooler - infrastructure-assets.ts:1172-1200 | source-verified | n/a for ditch |
+A live read of the ditch condition **does** exist through drainage service:
 
-## Trace
+| Link | Symbol | file:line | Evidence |
+|---|---|---|---|
+| Drainage kinds | `DRAINAGE_ASSET_KINDS = [ditch, culvert, lane, field_entrance]` | `src/farmbench/engine/infrastructure-service.ts:180-185` | source-verified |
+| Combined factor | `drainageAssetServiceFactor` multiplies each kind's `infrastructureKindFactor` | `infrastructure-service.ts:212-229` | source-verified |
+| Persisted to field | `applyInfrastructureServiceDerates` writes `drainage.assetServiceFactor` | `infrastructure-service.ts:265-290` | source-verified |
+| Consumed | `effectiveDrainageCoefficientMmPerDay` multiplies it into tile drainage, which feeds waterlogging relief, trafficability and soil water | `src/farmbench/engine/tile-drainage.ts:185-203`, `:229-243`, `:293-331`, `:387-426` | source-verified |
 
-A ditch's condition feeds `infrastructureKindFactor('ditch')`, which multiplies
-into `drainageAssetServiceFactor`, persisted onto each field's drainage seam and
-consumed by the tile-drainage coefficient. There is therefore a genuine
-condition -> persisted service -> production path, but it only matters once tile
-drainage is installed; the standard opening scenario has no tile drainage, so a
-failed ditch there changes production only through field-work blocking. A
-separate general `field.infrastructureServiceFactor` is written for every
-matching kind but is never read.
-
-## Notes
-
-- In the fixed setup, the drainage interaction is inert until `install_tile`.
-- The general field derate is dead state. See F-DITCH-3.
+A failed ditch drops its service factor to the published 0.45 floor
+(`INFRASTRUCTURE_SERVICE_DERATES.ditch`, `infrastructure-service.ts:161-177`),
+and a damaged (not failed) ditch lowers it proportionally from condition. The
+service change is persisted field state, not only a notice. Stage verdict:
+**fully functional**.

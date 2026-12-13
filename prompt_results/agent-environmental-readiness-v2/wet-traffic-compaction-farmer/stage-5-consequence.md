@@ -1,33 +1,65 @@
 # Stage 5 - Consequence
 
-Does `compactionYieldFactor` and the cell infiltration modifier reach final yield and cash, with the same persisted value used by every reader?
+Does `compactionYieldFactor` and the cell infiltration modifier reach final yield and cash, with
+the same persisted value used by every reader?
 
-## Verdict: Fully functional
+## Public surface
 
-## Evidence matrix
+- `src/farmbench/engine/soil-grading.ts#compactionYieldFactor`,
+  `#soilGradingQualityFactor`.
+- Readers: `src/farmbench/engine/crop-completion-harvest.ts` (settlement value factor),
+  `src/farmbench/engine/observe-views.ts#harvestExplainView`,
+  `src/farmbench/engine/agronomy.ts` (growth quality product),
+  `src/farmbench/engine/spatial/grid-tick.ts` and `spatial/kernels.ts` (infiltration).
+- Scoring: `compaction` is part of the environmental quality lens
+  (`runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES`, `compaction_stone`).
 
-| Check | Result | Evidence | Class |
-|---|---|---|---|
-| Yield factor bounded | floor 0.75, `1 - compaction*0.6` | `src/farmbench/engine/soil-grading.ts:221-226` | source-verified |
-| Harvest settlement fold | `soilGradingQualityFactor` at harvest | `src/farmbench/engine/crop-completion-harvest.ts:699-733` | source-verified |
-| Same persisted value | reads `field.compaction`, `field.deepCompaction`, `field.rootingDepthCm` | `src/farmbench/engine/crop-completion-harvest.ts:701-707` | source-verified |
-| Live WFPS at settlement | `dynamicWaterFilledPoreSpace(field.soil)` | `src/farmbench/engine/crop-completion-harvest.ts:731` | source-verified |
-| Agronomy quality fold | `(1 - 0.2*compaction)` in physical quality | `src/farmbench/engine/agronomy.ts:1747-1749` | source-verified |
-| Grid infiltration modifier | `infiltration *= 1 - 0.5*compaction01` | `src/farmbench/engine/spatial/kernels.ts:62-88` | source-verified |
-| Grid cell reads layer | `compaction01: layers.compaction01[cellIndex]` | `src/farmbench/engine/spatial/grid-tick.ts:716` | source-verified |
-| NAV bucket | signed compaction bucket in environmental quality | `lat.md/scoring.md:27`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | committed-artifact |
+## What the design docs promise
 
-## Per-stage trace
+`lat.md/crops.md#Yield and harvest`: compaction is one of the yield multipliers.
+`lat.md/spatial-internals.md#Cell kernels`: per-cell infiltration and compaction modifiers.
+`lat.md/scoring.md`: environmental quality reaches NAV.
 
-- **Tool / schema:** consequence surfaces at `harvest` and through the grid tick; no new tool.
-- **Registration / availability:** always on in the current ruleset (grid enabled by `SPATIAL_DEFAULTS`).
-- **Handler:** `settleHarvest` path in `crop-completion-harvest.ts`; `applyGridTickToState` for the cell kernel.
-- **Engine mutation:** harvest lot quality/value; grid moisture raster cells.
-- **Scheduler / Night caller:** grid tick runs per phase tick; harvest is synchronous at order completion.
-- **Persisted state / invariants:** lot `qualityIndex`/value and cell moisture; `compaction01` raster layer.
-- **Observation / alert**: `get_field_status` publishes compaction and WFPS; harvest report carries `compactionAtHarvest` (`crop-completion-harvest.ts:1455-1457`).
-- **Ledger / NAV:** sale proceeds settle cash; `environmentalQualityBreakdown` carries a signed compaction bucket into NAV.
+## Source trace
 
-## Notes
+- `compactionYieldFactor(compaction) = max(0.75, 1 - clamp(compaction) × 0.6)`.
+- `soilGradingQualityFactor` folds `compactionYieldFactor(compaction + wetUplift)`,
+  `deepCompaction`, `rootingDepthCm`, stone and lime; harvest settlement multiplies it into
+  `settledValueFactor` (lot value and cash), and the explain block publishes it as a limiter.
+- The agronomy growth quality product includes `(1 - 0.2 × compaction)`.
+- The grid tick mirrors `field.compaction` into `layers.compaction01`, and `waterCellTick`
+  reduces infiltration by `(1 - 0.5 × compaction01)`; grid quality reaches harvest via
+  `gridQualityFactorFor`.
+- The `compaction_stone` environmental lens patches compaction 0 vs 0.9 (and stone 0 vs 3) and
+  prices a NAV delta.
 
-Every reader traces back to the same persisted `field.compaction`; the harvest reader additionally uses live WFPS, so the settlement path is not the static-saturation seam. The cell infiltration penalty is live in the grid tick. No divergence between writers and readers found.
+## What works
+
+- The same persisted `field.compaction` is read by every reader - harvest settlement, the
+  explain view, the growth product and the grid kernel - so the earlier "divergent yield-factor
+  reader" is resolved.
+- Compaction genuinely changes the harvest value factor, hence cash, and the agent can see it as a limiter.
+- The spatial kernel gives compaction a real hydrological consequence in grid-enabled runs.
+
+## What is broken or missing for an AI agent
+
+1. **Compaction does not degrade trafficability (Medium).** `soilTrafficabilityReason` uses
+   PAW/WFPS only; a heavily compacted field is no harder to drive on, contrary to the lens's
+   "degrades infiltration, trafficability and yield".
+2. **Compaction does not reduce infiltration in the scalar field-water path (Medium).**
+   `updateSoilWithFlux` uses texture-based infiltration capacity; only the optional grid raster
+   applies the compaction penalty, and the scalar path is what feeds trafficability, field
+   moisture and the work windows.
+3. **The yield factor floors early (Low).** `compactionYieldFactor` is flat at 0.75 for any
+   compaction >= 0.42, so piling on more compaction (up to 1.0) has zero marginal cost.
+4. **The paired lens is not compaction-only (Low).** `compaction_stone` changes compaction and
+   stone load together, and the paired environmental lenses
+   (`PAIRED_ENVIRONMENTAL_LENSES`) contain no compaction entry, so a clean compaction
+   counterfactual does not exist (the prompt's "no paired lens" is partly stale).
+
+## How to fix
+
+- Feed compaction into `soilTrafficabilityReason` (e.g. lower the WFPS/PAW allowance as compaction rises).
+- Use a compaction-adjusted infiltration capacity in `updateSoilWithFlux`.
+- Extend the yield curve (or cap compaction lower) so the last 0.6 of compaction is priced.
+- Add a compaction-only paired lens.

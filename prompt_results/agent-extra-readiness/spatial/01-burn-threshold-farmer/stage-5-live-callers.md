@@ -1,37 +1,42 @@
-# Stage 5: Live callers
+# Stage 5 — Live callers
 
-Find every live caller of `burnFactorsForSoil` and `spatialNutrientSprayThresholdTable`.
+Question: find every live caller of `burnFactorsForSoil` and `spatialNutrientSprayThresholdTable`; are they reached from a tool-driven work order or only from tests and benches?
 
-Verdict: **Partially functional.**
+## burnFactorsForSoil
 
-## Evidence matrix
-
-| Gate | Status | Evidence |
+| Caller | Chain | Live? |
 | --- | --- | --- |
-| Exposed | Yes | Both exported. |
-| Reachable | `burnFactorsForSoil` yes; table no | Table has no caller. |
-| Executed | `burnFactorsForSoil` yes | Per agronomy tick. |
-| Effective | Yes for burn math; no for table | — |
-| Observable/recoverable | n/a | — |
-| Settled/durable | Yes | Quality accumulates to `qDay`. |
-| Repeatable/economical | Yes | Pure. |
+| `src/farmbench/engine/crop-nutrients.ts:287` (`applyCropNutrientUptake`) | agronomy scalar crop tick → `runTick` → `endPhase` | Yes, for whole-field stands |
+| `src/farmbench/engine/spatial/kernels.ts:155` (`nutrientCellTick`) | `updateDirtyChunks` → `applyGridTickToState` → agronomy system (`agronomy.ts:2219`) → `runTick` | Yes, for grid fields |
+| `tests/unit/engine/p1-spatial-realism.test.ts`, `tests/unit/engine/spatial-nutrients-spray-health.test.ts` | test only | n/a |
 
-## Per-stage trace
+Both live callers are reached from a tick. The missing link is not the caller but the input: the grid caller's N/P/K rasters are never credited by a fertilizer work order, and its spray deposit raster is never credited by a spray work order.
 
-| Helper | Callers | Live? |
-| --- | --- | --- |
-| `burnFactorsForSoil` | `crop-nutrients.ts:287`; `spatial/kernels.ts:155`; self `:395` | Yes |
-| `spatialNutrientSprayThresholdTable` | none (doc mention `:7` only) | No |
-| `qDayForCell` | none | No |
-| `qDayRollup` | `grid-tick.ts:996` | Yes |
-| `applyFertilizerToZones` | `crop-zone-commit.ts:699` | Yes |
-| `applySprayToZones` | `crop-zone-commit.ts:730` | Yes |
-| `applyManureToZones` | `crop-zone-commit.ts:123`; `:625` path | Yes |
-| `sprayDamageForDeposit` | `spatial-nutrients-spray-health.ts:741`; `crop-operations.ts:1116` | Yes |
-| `bufferMaskBlocked` | none | No |
-| `spreadPestZoneToZone` | `crop-zone-commit.ts:998,1007` | Yes |
+## spatialNutrientSprayThresholdTable
 
-- Source symbol: `spatial-nutrients-spray-health.ts` exports.
-- Evidence class: source-verified via `grep` over `src/farmbench`.
+| Caller | Live? |
+| --- | --- |
+| none in `src/`, `scripts/` | No |
+| `tests/unit/engine/spatial-nutrients-spray-health.test.ts` | test only |
 
-The burn factor is genuinely live in both the scalar and grid paths. The threshold table and `qDayForCell` are published but unreferenced, so they cannot govern behaviour.
+## Related helpers named by the docs
+
+| Helper | Live caller |
+| --- | --- |
+| `applyFertilizerToZones` | `crop-zone-commit.ts:1392` ← `applyZoneDECommit` ← `runScheduler` (`scheduler/index.ts:1157,2586`) |
+| `applySprayToZones` | `crop-zone-commit.ts:1424` (same chain) |
+| `applyManureToZones` | `crop-zone-commit.ts:191` (`applyPenManureZoneSpread`) |
+| `applyLimeToZones` | `crop-zone-commit.ts:1355` (same chain) |
+| `coverageCappedRate` | inside the three zone appliers only |
+| `qDayRollup` | `grid-tick.ts:1070` (Night close) |
+| `qDayForCell` | **none** |
+| `applyCropNutrientUptakeToCell` | **none** |
+| `sprayDamageForDeposit` | `crop-operations.ts:1168` (legacy field spray) and `sprayOutcomeForCell` (`spatial-nutrients-spray-health.ts:741`) |
+| `spreadPestZoneToZone` | `crop-zone-commit.ts:1692,1701` (`applySpilloverProducer`) |
+| `bufferMaskBlocked` | **none** (tests only) |
+
+## Assessment
+
+The burn-threshold helpers are called from live ticks, but the application helpers that should feed them are isolated in the zone-commit path whose outputs do not flow back to the grid or to field-level quality. Three documented helpers (`spatialNutrientSprayThresholdTable`, `qDayForCell`, `applyCropNutrientUptakeToCell`) and one safety helper (`bufferMaskBlocked`) have no live caller.
+
+Runtime behavior: **not re-probed**.

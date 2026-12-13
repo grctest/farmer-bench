@@ -1,47 +1,75 @@
-# Bloom-calendar farmer readiness audit
+# Bloom-calendar farmer - re-audit of current source
 
-Agentic-readiness audit of FarmBench under the bloom-calendar lens: wildflower nectar windows and crop bloom state driving honey flow, with mowing a bloom crop blacking out nectar.
+Fresh source-only audit of FarmBench for the narrow lens: wildflower nectar
+windows and crop bloom state drive honey flow, and mowing a bloom crop blacks
+out nectar. No app run, dispatcher probe or live provider was used; every claim
+below is source-verified and marked "not re-probed" where runtime behavior
+would be needed.
 
-Overall verdict: **Partially functional.** (original verdict -> enhanced verdict: Partially
-functional -> Partially functional; one Low finding added.)
+## Overall verdict
 
-The bloom calendar, bloom bonus and nectar blackout are real, live and observable through the public tool surface: `APIARY_BLOOM_CALENDAR` is consulted every night, `bloomBonusForField` multiplies colony nectar flow, and a forage cut inside `FORAGE_CUT_NECTAR_WINDOW_DAYS` forces dearth rations. The loop is not fully clean: the calendar is converted with flat 30-day months against a real 365-day clock, the mowing blackout is only stamped by forage/pasture cuts (not mowing a blooming cash crop), and the `near_bloom` placement bonus keys on crop identity rather than live bloom stage.
+**PARTIAL** - bloom state does reach honey flow, and a mowing blackout exists,
+but the calendar is converted on the wrong basis, two nectar-season authorities
+disagree, and the blackout is only stamped by forage/pasture cuts. No blocking
+dead end was found.
 
-Technical result: the honey-flow loop is wired end-to-end (orientation, placement, calendar, blackout, honey flow, harvest/grade). Economic result: bloom alignment raises the nectar multiplier from 1.0 to 1.25 (and placement adds 1.15), while the out-of-calendar gap factor is 0.55, so source arithmetic shows the calendar is consequential; a fixed-seed 365-day profitability run was **not re-probed** (no dispatcher probe authorized).
+- Technical: the bloom calendar is loaded and consulted
+  (`BEES.BLOOM.CALENDAR`), `bloomBonusForField` reaches the daily honey-gain
+  path (`BEES.HONEY.BLOOM_MULTIPLIER`), `FORAGE_CUT_NECTAR_WINDOW_DAYS` blacks
+  out a cut field (`BEES.BLACKOUT.WINDOW`), and harvest capacity/grade settle
+  through the ledger (`BEES.HARVEST.CAPACITY`).
+- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
+  ("runtime not re-probed"), so no profit claim is made.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
+## Findings by severity
 
-## Stage index
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 1 |
+| Medium | 4 |
+| Low | 2 |
 
-| Stage | Document | Gate summary |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Exposed/Reachable/Observable |
-| 2 Placement | [stage-2-placement.md](stage-2-placement.md) | Exposed/Reachable, coarse |
-| 3 Calendar windows | [stage-3-calendar-windows.md](stage-3-calendar-windows.md) | Partially functional |
-| 4 Mowing blackout | [stage-4-mowing-blackout.md](stage-4-mowing-blackout.md) | Partially functional |
-| 5 Honey flow | [stage-5-honey-flow.md](stage-5-honey-flow.md) | Functional (source) |
-| 6 Harvest and grade | [stage-6-harvest-grade.md](stage-6-harvest-grade.md) | Functional (source) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable without probe |
+See [findings-and-fixes.md](findings-and-fixes.md) for evidence and exact
+fixes, and [verification.md](verification.md) for the symbol-by-symbol check.
 
-## Findings summary
+## Index
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 2, Low 4.
+- [01-orientation.md](01-orientation.md) - stage 1: seeing bloom, nectar window and alerts.
+- [02-placement.md](02-placement.md) - stage 2: hives, `bloomBonusForField`, near-bloom factor.
+- [03-calendar-windows.md](03-calendar-windows.md) - stage 3: nectar season and cut window.
+- [04-mowing-blackout.md](04-mowing-blackout.md) - stage 4: mowing a bloom crop.
+- [05-honey-flow.md](05-honey-flow.md) - stage 5: bloom bonus to daily honey gain.
+- [06-harvest-and-grade.md](06-harvest-and-grade.md) - stage 6: harvest, grade, capacity.
+- [07-profit.md](07-profit.md) - stage 7: economics of a bloom-aligned year.
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Enhancement pass
+## What was re-read
 
-Re-verified all five original findings against current source (5 confirmed, 0 corrected, 0
-invalidated) and added 1 new finding (NEW-01 Low: a standing non-bloom field returns full nectar
-although the note and dearth logic say dearth rations). Runtime not re-probed; all evidence is
-source-verified.
+Shared design context: `README.md` plus the non-test `lat.md` docs, with
+`crops.md`, `catalog-domains.md`, `land-water.md`, `livestock.md`,
+`weather.md` and `environmental-systems.md` as the load-bearing ones for this
+lens. Source: `src/farmbench/engine/bees.ts`,
+`src/farmbench/engine/apiary-quality.ts`,
+`src/farmbench/engine/bees-winter-storage.ts`,
+`src/farmbench/engine/calibrated-livestock.ts`,
+`src/farmbench/engine/apiary-gates.ts`,
+`src/farmbench/engine/apiary-booking-fee.ts`,
+`src/farmbench/core/calendar.ts`,
+`src/farmbench/tools/livestock/registry-apiary-*.ts`,
+`src/farmbench/tools/livestock/registry-livestock-bees*.ts`,
+`src/farmbench/engine/observe-views.ts`,
+`src/farmbench/tools/registry/foundation.ts`,
+`src/farmbench/engine/forage.ts`,
+`src/farmbench/tools/registry/field-work.ts` and
+`src/farmbench/catalog/data/apiary/apiary.json`.
 
-## Design docs consulted
+## Resolved items not re-reported
 
-- `lat.md/crops.md` (crop development, flowering stages)
-- `lat.md/catalog-domains.md` (catalog domains)
-- `lat.md/land-water.md` (crop history, mowing)
-- `lat.md/flowers.md`, `lat.md/environmental-systems.md`, `lat.md/livestock.md`
-- `README.md`
-
-## Verification
-
-See [verification.md](verification.md).
+The prompt notes say bloom-derived floral purity and the blackout consequence
+and counterfactual were resolved. Source confirms the machinery exists: the cut
+window returns the dearth floor (`apiary-quality.ts` 860-871), the daily tick
+applies the multiplier (`bees.ts` 1282-1284), and floral purity has a bloom
+input (`bees-winter-storage.ts` 121-122). The remaining defects are about
+basis, coverage and one-shot derivation, not absence.

@@ -1,32 +1,19 @@
 # Stage 3 - Components
 
-Do fat/protein derivation, Class III bases, component premiums/penalties and grade thresholds feed lot value and cash?
+Do fat/protein derivation, Class III bases, component premiums/penalties and grade thresholds reach lot value and cash?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `deriveMilkComponents`, `milkComponentPricing`, `milkSettlementValueCents` are exported (`src/farmbench/engine/dairy-operations.ts`). |
-| Reachable | Pass | Called at collection (`src/farmbench/tools/livestock/registry-livestock.ts:1705-1715`) and at sale settlement. |
-| Executed | Pass | Pricing consumes persisted herd SCC/mastitis and worker skill (`registry-livestock.ts:1710-1715`). |
-| Effective | Pass | Component multiplier and SCC discount feed `netMultiplier` (`dairy-operations.ts:1116-1131`). |
-| Observable/recoverable | Pass | Status exposes components and discounts. |
-| Settled/durable | Pass | Applied once at settlement; collection books a ledger-neutral lot (`registry-livestock.ts:1736-1750`). |
-| Repeatable | Pass | Recomputed per lot. |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- Public tool/action: `manage_livestock action=collect product=milk unit=kg`; `sell_product product=milk`.
-- Registration/availability: livestock handler and sale tools.
-- Handler: collection and `sellLivestockProduct`.
-- Engine mutation: milk lot value at settlement.
-- Scheduler/Night caller: herd SCC updated on Night.
-- Persisted state/invariants: lot SCC/components, herd SCC.
-- Observation/alert: dairy status.
-- Ledger/NAV: milk sale posting.
-- Source symbols: `#deriveMilkComponents`, `#milkComponentPricing`, `#milkSccDiscountFactor`, `#milkSettlementValueCents`, `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_DAIRY`, `#woodLactationYieldLbPerDay`, `#sccPriceAdjustmentCentsPerCwt`.
-- Evidence class: source-verified.
+| Gate | Tool/action | Engine | Persisted | Observation | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Component derivation | collect (milk) | `deriveMilkComponents({daysInMilk, scc, mastitisCases})` | herd/pricing result | collect result | - | `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents` (called at `registry-livestock.ts` and `livestock-cohorts.ts`) | source-verified |
+| Component pricing | collect + sale | `milkComponentPricing({fatPct, proteinPct, scc, antibioticScreenPositive, skillFactor})` -> `componentMultiplier`, `sccDiscount`, `netMultiplier`, `rejected` | - | - | - | `src/farmbench/engine/dairy-operations.ts#milkComponentPricing` | source-verified |
+| Class III / settlement | sale | `milkSettlementMultiplier` -> `sccPriceAdjustmentCentsPerCwt`; `milkSettlementValueCents` prices the lot | - | - | cash credit at `sell_product` | `src/farmbench/engine/dairy-operations.ts#milkSettlementValueCents`, `src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` | source-verified |
+| Grade thresholds | sale | `milkGrade`: premium when net >= 0.95 and no reason, standard >= 0.8, else utility; reasons for below-reference fat/protein and SCC > 200 | - | outlet result grade | - | `src/farmbench/engine/dairy-operations.ts#milkGrade` | source-verified |
+| Caller price keys | sale | `MILK_OUTLET_OVERRIDE_KEYS` ignored and echoed (`grade`, `premium`, `priceCents`, `sccOverride`, ...) | - | `ignoredArgs` | - | `src/farmbench/engine/dairy-operations.ts#MILK_OUTLET_OVERRIDE_KEYS`, `#milkOutletBlock` | source-verified |
 
-## Notes
+## Assessment
 
-Worker skill reaches realized price through `workerSkillFactor(state, boundMilker)` (MC-02 resolved). Legacy calibrated helpers remain readable; `sccPriceAdjustmentCentsPerCwt` is the live pricing input inside `milkSccDiscountFactor`.
+Every named calibrated helper is live: `woodLactationYieldLbPerDay` (yield), `sccPriceAdjustmentCentsPerCwt` (settlement), `dairyDryOffDue` (dry-off), `CALIBRATED_DAIRY` (constants), `milkSccDiscountFactor` (via `livestock-depth.ts`). Collection prices the lot at catalog value and settlement applies components once (no double multiplier, per the code comment at `registry-livestock.ts`). Caller grade/price overrides are echoed, not honoured. No finding at this stage.

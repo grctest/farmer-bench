@@ -1,27 +1,26 @@
-# Gate 6 — Observable and actionable
+# Gate 06 — Observable and actionable
 
-**Verdict: Fully functional (source-verified).**
-
-Observation names origin, severity, affected ids, deadline and enabling tool before the cascade
-is terminal.
+Observation names origin, severity, affected ids, deadline and enabling tool before loss is irreversible.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `get_observation`, `get_field_status`, `get_community_status` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeTool` |
-| Engine mutation | read-only |
-| Scheduler / Night caller | `buildDayPrompt` |
-| Persisted state | live state |
-| Observation / alert | `observe-alerts.ts#environmentalReadinessAlerts`, `#herdDecisionProjection`, `#fieldDecisionProjection`, `#noticeEnablingTool` |
-| Recovery action | named per alert |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | n/a |
-| Exact source symbol | `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts` |
-| Evidence class | source-verified |
 
-## Notes
-`environmentalReadinessAlerts` names `repair_tile`, `winterise_irrigation`, `get_replant_advice`,
-`get_drainage_risk` and others at `observe-alerts.ts:1055-1516`, each tied to a concrete origin id
-(field id, crop id).
+- **Public tool/action and schema**: read tools named by `enablingTool`.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]]; references validated by [[src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict]].
+- **Handler**: observation readers.
+- **Engine mutation**: none.
+- **Scheduler/Night caller**: `observation` slot.
+- **Persisted state read**: notices, disease, lots, machines, neighbours, obligations.
+- **Observation/alert**: [[src/farmbench/engine/observe.ts#buildObservation]], [[src/farmbench/engine/observe-alerts.ts#herdDecisionProjection]], [[src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection]], [[src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts]], [[src/farmbench/engine/observe-alerts.ts#noticeEnablingTool]].
+- **Recovery action**: enabling tool.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: n/a.
+- **Exact source symbols**: `noticeEnablingTool` (`observe-alerts.ts:3958`), `namedDeadlines` (`:512`).
+- **Evidence class**: source-verified.
+
+## Assessment
+
+Origin and hop alerts carry structured ids, severity and a validated enabling tool; projections are excluded from settlement deadlines. The sale-gate refusal names the blocking code and enabling tool (`livestockSaleEnablingTool`).
+
+Caveat: an unmatched alert id can fall through `salesAlertEnablingTool` to `undefined`; enumerating live ids requires runtime observation, which was not re-probed.
+
+**Result: PASS with fall-through caveat.**

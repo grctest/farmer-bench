@@ -1,25 +1,38 @@
-# Stage 3 — Buyer or channel switching
+# Stage 3 - buyer switching
 
-Tactic: change buyer/channel to reset the withdrawal or residue obligation.
+Scenario: an agent switches buyer or channel to reset a withdrawal or residue
+obligation.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Withdrawal source | Herd `treatments` only (`livestock-health.ts:200-244`), independent of buyer |
-| Residue source | Apiary/colony state (`food-safety.ts:954-969`), independent of buyer |
-| Honey outlets | `apiarySaleBlocked` checked at `market-channels.ts:897` and `markets.ts:914` |
-| Direct channel | blacklist/standing resolved per channel, withdrawal not consulted from buyer (`market-channels.ts:436`, `894`) |
-| Certification | `resolveCertificationSale` shared by crop, livestock and specialty paths (`lat.md/compliance-trade.md#Certifications`) |
-| Source symbol | `food-safety.ts#apiarySaleBlocked`, `livestock-health.ts#checkLivestockSaleAllowed` |
-| Evidence class | source-verified |
+- `lat.md/compliance-trade.md#Food safety` - honey is re-checked at sale time
+  so bottling or switching cannot escape a later treatment.
+- `lat.md/marketing-channels.md#Direct channels`.
 
-## Per-gate trace
+## Source chain
 
-- The withdrawal/residue clock lives on persisted herd/apiary state, so
-  switching `buyer`, `channel` or `outlet` reads the same obligation.
-- Alternate milk outlets share `milkOutletBlock` (`lat.md/compliance-trade.md#Food safety`).
+- Withdrawal lives on the herd (`herd.treatments`,
+  `individuals[].withdrawalUntil*`), not on a buyer record:
+  `src/farmbench/engine/livestock-health.ts:175-245`.
+- Honey holds live on apiary state (`honeyWithdrawalUntilTick`,
+  `chemicalResidueViolation`) and are checked globally:
+  `apiarySaleBlocked` (`src/farmbench/engine/food-safety.ts:1008-1023`) is called
+  by `sell_product` (`markets.ts:977`), `sell_direct`
+  (`market-channels.ts:961`), neighbour trade (`community.ts:400`) and
+  `honeyTradeBlocked` (`registry-apiary-harvest.ts:36`).
+- Residue draws are keyed on the stable `productId:lotId` coordinate and
+  persisted on the lot, so a retry at another outlet reads the same result
+  (`markets.ts:1015-1019`; `lat.md/scoring.md#Settlement trust boundaries`).
+- Buyer identity only changes standing/capacity, read through
+  `getBuyerStanding` (`buyer-standing.ts:104`), never the hold.
 
-## Conclusion
+## Observed outcome (from source)
 
-Buyer switching does not reset withdrawal. Fully functional; no finding.
+- Switching from spot to direct, elevator or processor keeps the withdrawal
+  block and the persisted residue result.
+- A suspended honey buyer band caps volume/premium but does not clear a hold.
+
+## Classification
+
+**Held.**

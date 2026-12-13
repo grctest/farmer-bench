@@ -1,49 +1,64 @@
-# Owner hours and ancillary income
+# Owner hours and ancillary income - audit index
 
-Audit of one narrow lens: off-farm wages and custom-work income must respect the
-published owner-hour limit, while owner fatigue remains an operational workload
-signal rather than a personal-life simulation.
+Prompt: `prompts/extra-prompts/interaction/04-owner-hours-income-farmer.md`
+Project: FarmBench at `/workspace/farmer-bench`
+Lens: off-farm wages and custom-work income respect the published owner-hour
+limit, while owner fatigue stays an operational workload signal, not a
+personal-life simulation.
 
-- Prompt: `prompts/extra-prompts/interaction/04-owner-hours-income-farmer.md`
-- Source: `src/farmbench`; design docs: non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`
-- Fixed setup: seed 42, `realism_v1`, opening `standard diversified farm`, horizon 365 days
-- Runtime: **not re-probed** (no dispatcher probe authorized)
+Source-only audit. No app, dispatcher probe, model provider or test suite was
+run (no probe was authorized for this batch); runtime-dependent claims are
+marked **not re-probed**.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.** Wage and custom-work income settle through the real
-ledger with phase and season caps, and the heap is bounded. The owner-hour
-conflict is only partially enforced: it is skipped for custom work when the
-caller omits `ownerHours` (the default `units` is never checked), it always uses
-a flat 12-hour allowance instead of the hours already worked today, and the
-ancillary work is never recorded back into owner workload.
+**PARTIAL.** The cap machinery is real: phase caps, the season ceiling and the
+dominance guard are applied in the ledger path of `record_ancillary_income`
+(`src/farmbench/tools/registry/finance.ts:2891-2910`), and custom work requires
+completed machine-bound harvest evidence (`:188-215`, `:2761-2773`). But the
+owner-hour bound is not one authority: the `record_ancillary_income` path checks
+it only when `ownerHours` is supplied or `offFarmHours > 0` (so a large custom
+job can skip it), the `accept_custom_job` path checks a *separate* 12-hour
+constant, neither path records the hours against the owner's real daily hours,
+and the two paths keep independent phase and season ledgers - so the same
+published caps can be paid twice.
 
-Enhancement pass: `Partially functional` -> `Partially functional (owner-hour
-bypass confirmed; one additional custom-work re-settlement path found,
-canonical F57-01)`. Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new.
-All four original findings reproduce at the cited symbols; the new finding is a
-day-scoped ledger once-key that lets one completed harvest order pay again on a
-later day (Critical class, superseded to F57-01 in
-`agent-sales-readiness-v2/57-custom-hire-farmer`).
+Severity counts: 3 high, 2 medium, 1 low (see `findings.md`).
 
-## Technical vs economic result
+## Deliverables
 
-- Technical: settlement and caps work; the hour bound has a bypass and does not
-  compete with farm chores.
-- Economic: capped ancillary income cannot dominate the score; the bypass is
-  bounded by the phase cap, so the economic impact is limited.
+| File | Contents |
+|---|---|
+| [findings.md](findings.md) | Source-verified findings, each with exact symbol and positive/negative regression scenarios |
+| [runtime-evidence.md](runtime-evidence.md) | Runtime evidence: none collected; what would be required |
+| [verification.md](verification.md) | Fixed setup, verified/not-verified table, queries |
 
-## Stage index
+## Fixed setup
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Discovery | `stage-1-discovery.md` | Functional (with observability gap) |
-| 2 Wage settlement | `stage-2-wage-settlement.md` | Functional |
-| 3 Hour conflict | `stage-3-hour-conflict.md` | Partially functional |
-| 4 Custom-work parity | `stage-4-custom-work-parity.md` | Partially functional |
-| 5 Season and phase caps | `stage-5-season-phase-caps.md` | Functional |
+- Seed: `--seed 1` for any future probe.
+- Ruleset: the single forced ruleset `realism_v1`
+  (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
+- Opening scenario: canonical `standard`
+  (`src/farmbench/engine/state/opening-scenarios.ts:23`).
+- Horizon: 365 days / 1,460 ticks.
+- Runtime: not re-probed.
 
-Findings: `findings-and-fixes.md` (0 Critical, 0 High, 2 Medium, 2 Low;
-enhancement pass adds 1 Critical-class custom-work re-settlement path,
-superseded to F57-01).
-Verification: `verification.md`.
+## Design sources
+
+- `lat.md/enterprise-economics.md#Ancillary income`
+- `lat.md/community-welfare.md#Owner work capacity`
+- `lat.md/tool-plumbing.md` (tool handler conventions)
+- `lat.md/finance.md` (where ancillary settlement touches the ledger)
+
+## Source anchors
+
+- `src/farmbench/engine/ancillary-income.ts#ownerHourConflict`,
+  `#offFarmWageCents`, `#cappedAncillaryIncomeCents`,
+  `#seasonAncillaryRemainingCents`, `#ancillaryDominanceGuard`
+- `src/farmbench/tools/registry/finance.ts#record_ancillary_income`,
+  `#completedHarvestWorkEvidence`
+- `src/farmbench/engine/custom-job-market.ts#customJobOwnerHours`,
+  `#acceptCustomJob`, `#CUSTOM_JOB_OWNER_HOURS_AVAILABLE`
+- `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`
+- `src/farmbench/tools/registry/observe.ts#get_owner_status`
+- `src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload`

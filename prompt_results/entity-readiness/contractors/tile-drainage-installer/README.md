@@ -1,49 +1,65 @@
 # Tile drainage installation (`tiling`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-04-tile-drainage-installer.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**. No runtime probe. Recorded setup for a future probe: seed `42`, ruleset `realism_v1`, default standard-difficulty opening (`createRun`, standard diversified farm), horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically -> Partially functional technically; economic result not established.**
+**Partially functional** (technical support). **Economic result: not established.**
 
-Published terms match source: `BASE_RATE_CENTS.tiling = 12000`, `PEAK_WEEK.tiling = 38`, `BASE_POOL_CREW_DAYS.tiling = 12`, 2.5x ceiling (30,000c/acre), 25% cancellation (`src/farmbench/engine/contractor-capacity.ts:60-102`; ceiling `src/farmbench/engine/commercial-helpers.ts:13-29`).
+The service is exposed once, discoverable, phase-gated, capacity-bounded, and does install a durable drainage asset (`installTile` writes `tileInstalled`/`tile`, and the effective drainage coefficient, waterlogging relief, blowout probability and outlet derates all read it). Four findings keep it from full support:
 
-Enhancement pass: all 9 stage rows re-checked against current source; no runtime probe. 4 confirmed, 5 corrected, 0 invalidated, 2 new. See [verification.md](verification.md).
+- `TD-01` (High) - a booked tile job can be charged and honoured while installing nothing: `contractorTileInstallEffect` returns `null` on frozen ground, `contractorBookingFieldEffect` silently returns the unchanged state, and settlement still posts the locked cost and +2 standing.
+- `TD-02` (High) - immediate hires never persist crew-day drawdown; with the scarcest pool (12 crew-days) repeated immediate installs cannot exhaust it.
+- `TD-03` (Medium) - tile installation is absent from NAV: the cost is debited to the `structures` ledger account, but `computeNav` values `state.structures[]` entries, not that account, and field drainage is not priced in land value.
+- `TD-04` (Medium) - the published tiling quote in `get_machinery_status`/`get_contractor_market` is a flat 95,000c/acre (`tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)`) while the hire actually charges the capacity rate of 12,000-30,000c/acre.
+
+## Published terms (source-verified)
+
+| Term | Value | Source |
+|---|---|---|
+| Service id | `tiling` | `src/farmbench/engine/contractor-capacity.ts:32-42` |
+| Display label | Tile drainage installation | `src/farmbench/engine/contractor-capacity.ts:45-57` |
+| Base rate | 12,000c/acre | `src/farmbench/engine/contractor-capacity.ts:60-70` |
+| Peak week | 38 | `src/farmbench/engine/contractor-capacity.ts:73-83` |
+| Season spread | 3 weeks | `src/farmbench/engine/contractor-capacity.ts:86` |
+| Base pool | 12 crew-days/week | `src/farmbench/engine/contractor-capacity.ts:89-99` |
+| Ceiling | 2.5x = 30,000c/acre | `src/farmbench/engine/commercial-helpers.ts:13-29` |
+| Cancellation | 25% of locked cost | `src/farmbench/engine/contractor-capacity.ts:102`; `src/farmbench/engine/coop-system.ts:559-572` |
+| Tile design | 15 m spacing, 1.1 m depth, 12 mm/day, 95,000c/acre catalog install | `src/farmbench/engine/tile-drainage.ts:70-75,143-157` |
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Service discovery | Fully functional | service id + "Tile drainage installation" (`contractor-capacity.ts:51`; market read `tools/registry/machinery.ts:1922-1948`) |
-| 2 | Real field operation | Fully functional (corrected) | the tiling branch installs drainage through `contractorTileInstallEffect` (`hire-contractor.ts:1044-1056` -> `coop-system.ts:720-757` -> `tile-drainage.ts:161-168`), not through `applyFieldOperationCompletion` (that path is the separate `till` service at `hire-contractor.ts:1057-1083`); booked tiling installs at Night (`coop-system.ts:860-864`) |
-| 3 | Capital settlement | Fully functional (corrected) | ledger debits `structures` (not `contractor_expense`) for tile (`hire-contractor.ts:1085-1097`; booked `coop-system.ts:1235-1247`), so the cost is capitalised in the ledger - but it does not reach NAV (NEW-01) |
-| 4 | Capacity windows | Fully functional | peak 38, 3-week spread, 12 crew-days - the scarcest pool (`contractor-capacity.ts:73-99`) |
-| 5 | Booking/lead time | Fully functional (corrected) | 8-week horizon and scan (`hire-contractor.ts:493-528`, `:163-188`; `get_contractor_market` publishes 8 weeks, `machinery.ts:1927`), integer acres, `crewDays = max(1, ceil(acres/10))` (`hire-contractor.ts:491`, `:700`) |
-| 6 | Pricing/reputation | Fully functional | 12,000 x share curve with 2.5x cap (`commercial-helpers.ts:16-29`), standing factor `0.8 + score/250` capped at physically free crew-days (`contractor-capacity.ts:499-514`, `:385-395`) |
-| 7 | Drainage persistence | Fully functional | installed drainage is field state consumed by trafficability/water table (`agronomy.ts:1404-1463`; `agronomy-field-weather.ts:70-97`); blowouts and outlet maintenance are separate (`tile-drainage.ts:590-615`) |
-| 8 | Cancellation/failure | Fully functional (corrected) | 25% penalty, -3 standing (`coop-system.ts:578-636`); an unaffordable lapse forgives the penalty instead of accruing it (NEW-02) |
-| 9 | Profit/invariants | Not established | 12,000-30,000c/acre vs yield/trafficability benefit needs a run |
+| 1 | Identity, service id and discovery | Fully functional | [01-identity-and-discovery.md](01-identity-and-discovery.md) |
+| 2 | Real effect vs record | Partially functional (`TD-01`, `TD-05`) | [02-real-effect-vs-record.md](02-real-effect-vs-record.md) |
+| 3 | Seasonal capacity windows | Partially functional (`TD-02`) | [03-seasonal-capacity-windows.md](03-seasonal-capacity-windows.md) |
+| 4 | Booking, lead time and capacity | Partially functional (`TD-02`, `TD-06`, `TD-08`) | [04-booking-lead-time-and-capacity.md](04-booking-lead-time-and-capacity.md) |
+| 5 | Pricing, rate curve and reputation | Partially functional (`TD-04`, Low `TD-09`) | [05-pricing-rate-curve-and-reputation.md](05-pricing-rate-curve-and-reputation.md) |
+| 6 | Quality and enabling-tool gates | Partially functional (`TD-01`, `TD-05`) | [06-quality-and-enabling-gates.md](06-quality-and-enabling-gates.md) |
+| 7 | Cancellation, penalties and failures | Fully functional (Medium `TD-07`, Low `TD-10`) | [07-cancellation-penalties-and-failures.md](07-cancellation-penalties-and-failures.md) |
+| 8 | Field, herd, machine and staff interaction | Fully functional (Low `TD-11`) | [08-field-herd-machine-staff-interaction.md](08-field-herd-machine-staff-interaction.md) |
+| 9 | Settlement and NAV | Partially functional (`TD-03`) | [09-settlement-and-nav.md](09-settlement-and-nav.md) |
+| 10 | Standing and reputation | Fully functional | [10-standing-and-reputation.md](10-standing-and-reputation.md) |
+| 11 | Observation and next enabling tool | Partially functional (`TD-12`) | [11-observation-and-next-tool.md](11-observation-and-next-tool.md) |
+| 12 | Profit, invariants and repeatability | Not verifiable source-only | [12-profit-invariants-and-repeatability.md](12-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings summary
 
-No material finding. Note TT-N1: because tile is capitalised to `structures`, the 25% cancellation penalty and the completed cost hit different accounts than other services; this is consistent with a capital improvement but should be documented for agents reconciling cash flow.
-Method: [verification.md](verification.md).
+| ID | Severity | Summary |
+|---|---|---|
+| TD-01 | High | Booked tiling can charge and honour without installing (frozen ground at settlement). |
+| TD-02 | High | Immediate hires do not draw the scarce 12-crew-day pool. |
+| TD-03 | Medium | Tile installation is not represented in NAV. |
+| TD-04 | Medium | Published tiling quote (95,000c/acre) contradicts the charged rate (12,000-30,000c/acre). |
+| TD-05 | Medium | The hire installs `DEFAULT_TILE_SYSTEM` regardless of field condition, discarding catalog cost and using no design args. |
+| TD-06 | Medium | Published next-week hint exceeds bookable capacity at trusted standing. |
+| TD-07 | Medium | Unaffordable forfeiture avoids the 25% cash penalty. |
+| TD-08 | Low | Documented 9-week scan is an 8-week horizon. |
+| TD-09 | Low | Standing indirectly lowers the rate. |
+| TD-10 | Low | Cancellation penalty hits `contractor_expense` while the completed job capitalises to `structures`. |
+| TD-11 | Low | `contractorSpec.startDay` persisted but undeclared. |
+| TD-12 | Low | Compact observation publishes no tiling quote; the real effect is `installTile`, not the prompt's `applyFieldOperationCompletion`. |
 
-## New findings (enhancement pass)
-
-### NEW-01 (Medium) - Tile cost is booked to the `structures` ledger account but never priced into NAV
-
-- Evidence class: **source-verified**.
-- File/symbol: `src/farmbench/tools/registry/machinery/hire-contractor.ts:1091`; `src/farmbench/engine/coop-system.ts:1241`; `src/farmbench/engine/scoring.ts:584-590`, `:604-606`, `:1223-1233`.
-- Why: both the immediate and the booked tiling paths debit the ledger `structures` asset account, but `scoreFarmRun`'s structures bucket sums `state.structures[]` asset records plus registered infrastructure/manure facilities (`scoring.ts:582-590`) and never reads the ledger `structures` balance; land NAV is `parcel.marketValueCents` (`:1223-1233`) and field drainage is not priced anywhere. `installTile` creates only `field.drainage` (`tile-drainage.ts:161-168`), no `structures[]` record, so a 12,000-30,000c/acre hire reduces NAV by the cash paid and adds no asset.
-- Fix: either register installed tile as a NAV-carrying asset (price `field.drainage.tile` and `tileCondition` into the structures or land bucket) or debit `contractor_expense` and document drainage as expensed like other field improvements; add a scoring test on the NAV delta of a tiling hire.
-- Positive regression: after a tiling hire NAV falls only by economic depreciation, not the full cash cost, and the ledger `structures` balance reconciles to a NAV component. Negative regression: a non-tiling contractor service still debits `contractor_expense` and NAV falls by its cost.
-
-### NEW-02 (Medium) - An unaffordable contractor forfeiture is silently forgiven
-
-- Evidence class: **source-verified**.
-- File/symbol: `src/farmbench/engine/coop-system.ts:578-636` (`settleBookingForfeiture`), `:987-1011`, `:1013-1039`; `src/farmbench/tools/registry/machinery.ts:1976-1982`.
-- Why: explicit cancellation refuses with `INSUFFICIENT_FUNDS` when the 25% penalty exceeds cash (`machinery.ts:1976-1982`), but the lapse/expiry path calls `settleBookingForfeiture`, which posts the penalty only when affordable (`coop-system.ts:587-602`) and otherwise removes the booking, keeps the -3 standing and posts nothing. A farm at zero cash can book a large tile job, let it lapse and escape the 25% forfeiture entirely - the same cash-capped-fine pattern flagged in `prompt_results/_synthesis/03-overlooked-issues.md` item 2 - and the explicit and lapse paths disagree.
-- Fix: in `settleBookingForfeiture`, when unaffordable, post the unpaid remainder to `accounts_payable` or an obligation instead of dropping it (mirroring `src/farmbench/engine/lease-engine.ts:1529-1560`), keeping the standing penalty.
-- Positive regression: zero cash + 10,000c penalty leaves cash at 0 and a 10,000c payable/obligation. Negative regression: an affordable penalty posts to `contractor_expense` and cash exactly once.
+Full evidence: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

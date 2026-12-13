@@ -1,48 +1,62 @@
 # Stage 2 - Heat response
 
-Question: does a live daily maximum above 32 °C raise `heatInjuryFactor` and feed `safetyIncidentRate`?
+Does a live daily maximum above 32 C raise `heatInjuryFactor` and feed `safetyIncidentRate`?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Threshold published | Yes, 32 °C | `src/farmbench/engine/safety-system.ts:70` | source-verified |
-| Factor formula | `1 + max(0, tMax - 32) * 0.08` | `src/farmbench/engine/safety-system.ts:73-76` | source-verified |
-| Live weather consumed | Yes, Night `weatherForStateRead` at `clock.day` | `src/farmbench/engine/labor-system.ts:789-798` | source-verified |
-| Factor feeds incident rate | Yes, multiplied into `safetyIncidentRate` | `src/farmbench/engine/labor-system.ts:253-255` | source-verified |
-| Rate formula | `base * certDiscount * (1 + fatigue/100) * ppeClamp` | `src/farmbench/engine/safety-system.ts:7-18` | source-verified |
-| Heat affects the ergonomic roll | No | `src/farmbench/engine/labor-system.ts:231-250` | source-verified |
-| Heat requires 8+ hours | Yes, the heat-scaled roll is after the `< 8` return | `src/farmbench/engine/labor-system.ts:252` | source-verified |
-| Magnitude at 38 °C | factor 1.48; base 0.0002 -> ~0.0003 worker-night | arithmetic on the constants above | source-verified (arithmetic) |
-| Expected incidents in a hot week | ~0.006 for 3 workers x 7 nights | arithmetic | source-verified (arithmetic) |
+- Night roll: `src/farmbench/engine/labor-system.ts` (`rollInjury` + the Night worker loop).
+- Engine: `src/farmbench/engine/safety-system.ts#heatInjuryFactor`,
+  `#safetyIncidentRate`, `#workerStrainExposure`.
+- Weather: `src/farmbench/engine/weather.ts#dailyWeather`, `#weatherForStateRead`.
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** no direct tool; heat scales the automatic roll.
-- **Registration / availability:** labor system (`src/farmbench/engine/systems.ts:204`).
-- **Handler:** `rollInjury` (`src/farmbench/engine/labor-system.ts:212-276`).
-- **Engine mutation:** writes `worker.injury`, increments `injuries`, pushes a `WORKER_INJURY` notice (`:811-834`).
-- **Scheduler / Night caller:** the worker loop in `createLaborSystem` at Night (`:799-810`).
-- **Persisted state / invariants:** `WorkerInjuryState` on the worker; `labour.injuries` in the last-update record (`src/farmbench/engine/state/types.ts:292-294`).
-- **Observation / alert:** notice; comp claim posted (`labor-system.ts:986-1033`); status `heatFactor` (`observe.ts:1476`).
-- **Ledger / NAV:** workers-comp claim debits `insurance`, credits `cash` (`labor-system.ts:1001-1016`).
-- **Source symbol:** `heatInjuryFactor` (`safety-system.ts:73`), `safetyIncidentRate` (`:7`), `rollInjury` (`labor-system.ts:212`).
-- **Evidence class:** source-verified; runtime not re-probed.
+`lat.md/environmental-systems.md#Worker safety`: heat adds 8% per C above `HEAT_STRESS_TEMP_C`
+(32 C) to the Night hazard through `heatInjuryFactor`. `lat.md/weather.md#Daily weather`: the
+daily maximum temperature is the live weather input.
+
+## Source trace
+
+- `heatInjuryFactor(tMaxC) = 1 + max(0, tMaxC - 32) × 0.08` (non-finite -> 1).
+- At Night the labor system resolves `nightWeather = weatherForStateRead({seed, climate, yearIndex,
+  day})` and passes `heatInjuryFactor(nightWeather.tMaxC)` into `rollInjury`.
+- `rollInjury` (hours >= 8) computes `rate = safetyIncidentRate(certified, 0.0002, fatigue,
+  ppeFactor) × heatFactor` and compares one seeded uniform draw on the `labor` stream.
+- `safetyIncidentRate = applyCertifiedDiscount(base) × (1 + fatigue/100) × clamp(ppe, 0.2, 1)`.
+- On a hit the injury kind is `kinds[day % 4]` from `['sprain','strain','laceration',
+  'heat_stress']`; severity is serious when uncertified and fatigue > 60.
 
 ## What works
 
-Heat genuinely raises the injury probability on hot nights for long-shift hands, and a resulting injury posts a real workers-comp cash cost. The factor is state-derived from live weather, not caller input.
+- The heat factor is live, bounded, state-derived from the actual day's maximum, and genuinely
+  multiplies the injury probability (a 40 C day gives 1.64x).
+- The weather read is regime-aware (`weatherForStateRead` applies the persisted climate).
+- Heat stress is a listed injury kind and the injury persists on the worker with a real comp
+  claim.
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-1. **Effect size is near-unobservable.** At 38 °C the factor is 1.48 on a 0.0002 base rate; a five-worker hot week expects on the order of 0.02 incidents. The agent will almost never see heat produce an event, so it cannot learn to mitigate from experience.
-2. **Heat bypasses the strain path.** Ergonomic injuries (the more likely event at 0.0003+ per worker-night) ignore heat entirely (`labor-system.ts:231-250`), even though heat and repetitive work compound in reality.
-3. **Injury kind is not heat-linked.** `heat_stress` is picked by `day % kinds.length` (`:264-270`), so a hot day does not preferentially produce a heat-stress record; the kind is decorative relative to the hazard.
-4. **Regional weather only.** `weatherForStateRead` does not apply the field microclimate, so a frost-pocket field and a ridge field share the heat factor.
+1. **Heat does not select heat-stress injuries (Medium).** The kind is `day % 4`, so a
+   heat-stress record can occur on a freezing day and a hot day can record a laceration. Heat
+   only scales the total probability; the incident label is calendar-driven.
+2. **The rate is so small a hot week rarely produces an incident (Medium).** With base 0.0002,
+   at most 1.64x heat and a few workers, a one-week heat spell has an expected incident
+   probability well under one percent per worker; a fixed-seed hot week is very unlikely to
+   show an incident, so the "hot week" outcome is mostly unobservable. (Arithmetic from source
+   constants, not a run.)
+3. **Heat reaches nothing else (Medium).** There is no worker heat alert, no shade/water/rest
+   mitigation action, no heat effect on hours, morale or illness (illness risk is flat
+   `WORKER_ILLNESS_DAILY_RISK`), and no heat term in owner wellbeing
+   (`advanceOwnerWellbeing` is hours/distress only). The only lever is PPE and certification.
+4. **Heat applies to every employed worker regardless of task (Low).** The roll does not
+   distinguish field from shop work.
 
-## Fixes
+## How to fix
 
-- Calibrate the heat coefficient so a sustained heat wave produces a demonstrable, bounded increase (or expose an "expected incidents" readout so the agent can see the risk even when no event fires).
-- Add the heat factor to `ergonomicInjuryRate` (or to its hours term) so heat and strain compound.
-- Select the injury kind from the dominant hazard (heat when `heatFactor > 1` and the roll came from the heat-scaled branch) rather than from the day index.
-- Feed the field's `FieldWeatherProfile` through `weatherForField` before computing `tMaxC`.
+- Choose the injury kind from the hazard: when `heatFactor > 1` and the draw is a hit, weight
+  or select `heat_stress` (e.g. probability proportional to the heat excess), and keep
+  non-heat kinds weather-independent.
+- Raise the heat term's leverage (a larger per-degree slope, a heat-specific rate, or a
+  scheduled-hours multiplier) so a hot week is observable, and add a heat alert with a
+  mitigation tool.
+- Add a heat term to owner wellbeing and to illness risk, and expose a work-rest/shade action.

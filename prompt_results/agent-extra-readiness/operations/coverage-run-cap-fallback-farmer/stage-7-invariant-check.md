@@ -1,27 +1,25 @@
 # Stage 7 - Invariant check
 
-Does `assertCoverageInvariants` hold after each zone commit?
+`src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` (`work-orders.ts:1406`).
 
-## Evidence matrix
+## What it enforces
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Internal | Exported engine helper. |
-| Reachable | Yes | Called from `advanceWorkOrder` and state invariants. |
-| Executed | Yes | `work-orders.ts` 1165, 1292; `engine/state/invariants.ts` 168. |
-| Effective | Mostly | Checks ranges, progress consistency, ordering/overlap. |
-| Observable | Yes | Throws `RangeError`/`TypeError`, caught by dispatcher as `VALIDATION_ERROR` (1531). |
-| Settled/durable | Yes | Enforced on every tool result with coverage. |
-| Repeatable | Yes | Pure. |
+- `doneAcres` finite, in `[0, order.acres]` (`:1409-1415`).
+- `progressPct === doneAcres/order.acres*100` within 1e-6 (`:1416-1420`).
+- `doneRuns.length <= WORK_ORDER_MASK_RUN_CAP` (`:1425-1427`).
+- Each run is an integer, non-empty rectangle with coordinates below the cell cap (`:1429-1447`), run area and total area below the cell cap (`:1448-1455`).
+- Lexicographic ordering and full pairwise non-overlap (`:1456-1470`).
+- `zoneProgress` finite and within `[0, 100]` (`:1471+`).
 
-## Trace
+## Is it called after each commit?
 
-- **Definition:** `work-orders.ts#assertCoverageInvariants` (1379-1429+): `doneAcres` in `[0, acres]`, `progressPct` consistency, run rectangle validity, sort/overlap.
-- **Cell bound:** only `run.c1 > WORK_ORDER_MASK_CELL_CAP` is rejected (1410); `r0`, `r1`, `c0` have no cap.
-- **Zone commit:** `commitZone` (`work-orders.ts`, 1345-1357) is idempotent; after zone effects the state invariants re-check every order with coverage (`invariants.ts`, 165-174). The order's own `doneRuns` are not rewritten by `commitZone`, so the invariant holds.
-- **Source symbol:** `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants`.
-- **Evidence class:** source-verified.
+- `advanceWorkOrder` calls it after every advance, including the zero-hours early return (`:1188`) and the final state (`:1319`).
+- State-wide: `src/farmbench/engine/state/invariants.ts#assertStateInvariants` calls it for every coverage order (`invariants.ts:174-186`), and `assertStateInvariants` runs on every tool result in `dispatcher.ts:1540` and inside `applyEffects` (`engine/effects.ts:115`). Zone commits go through `applyZoneCompletion` and the resulting state, so they are covered.
 
-## Result
+## Does it actually hold?
 
-Partial. Invariants are checked after each advance and on tool results, and they hold for normal paths. The bound is asymmetric: a run with a huge row coordinate but a small `c1` passes, while `lat.md/spatial-internals.md#Coverage masks` describes the cell cap as the bound on stored run coordinates. Finding F12-3.
+Source analysis says yes: the only writers of `doneRuns` are `permilleBandsForProgress` (length = zones with progress > 0, rows = zone index, cols <= 100) and `encodeMaskRuns` (guarded by the run cap), both sorted and non-overlapping by construction; `doneAcres` is the same value used for `progressPct` (`:1300`). No path was found that stores a run list over the cap.
+
+## What is missing
+
+- The invariant accepts run coordinates up to the cell cap but does not check them against the grid that produced them (a permille band and a cell-mask run are indistinguishable), so a corrupted mask that happens to be ordered/non-overlapping would pass. Acceptable by design (legacy tolerance, `lat.md/spatial-internals.md#Cell addressing and hashing`).

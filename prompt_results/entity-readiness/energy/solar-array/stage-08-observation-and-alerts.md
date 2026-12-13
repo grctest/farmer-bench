@@ -1,39 +1,43 @@
-# Stage 8 — Observation and alerts
+# Stage 8 - Observation and alerts
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Do `get_enterprise_status`, `get_power_status`, `buildObservation` and `solarMjToday` disclose condition, capacity, contracted floor, export share, settlement due day and the next enabling tool?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | All read tools registered once, phase `*`. |
-| Reachable | Pass | source-verified | No prerequisites. |
-| Executed | Pass | source-verified | Pure reads. |
-| Effective | Partial | source-verified | Most fields are state-derived; the `energyExport` slice is gated on a constant. |
-| Observable | Partial | source-verified | Pending export balance has no alert; only power-outage alerts exist. |
-| Settled & durable | N/A | — | Read-only. |
-| Repeatable | Pass | source-verified | Deterministic projection. |
+Do `get_enterprise_status`, `get_power_status`, `buildObservation` and `solarMjToday` disclose condition, capacity, contracted floor, export share, settlement due day and the next enabling tool, and are deadlines/warnings actually raised?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Site condition/capacity/PR/floor/share/due day | `diversification.ts#get_enterprise_status` lines 477-505 | source-verified | All present and derived from the site + structure. |
-| Weather today | lines 464-476 | source-verified | `solarMjToday`, `windMs`, `settlementDays`. |
-| Digester status fields | lines 506-544 | source-verified | Includes annual revenue from the installed record (resolved item). |
-| Export quote/share/due day/last export day | `operations.ts#get_power_status` lines 858-889 | source-verified | `exportQuote`, `gridExportShare`, `settlementDueDay`, `lastExportDay`, `enablingTool`. |
-| `solarMjToday` on field observation | `observe-views.ts` line 2243 | source-verified | Confirmed. |
-| `energyExport` slice condition | `observe-views.ts` line 1268 `exportQuote.exportableKwh > 0 || digesterNavDeltaCents() > 0` | source-verified | **Gap:** `digesterNavDeltaCents()` is the constant 200,000 (lines 927-933), so the slice always appears. |
-| Energy settlement alert/deadline | searched `observe-alerts.ts` | source-verified | **Gap:** only power-outage/generator alerts; no "energy contract unsettled" alert. |
+| Trace item | Evidence |
+|---|---|
+| `get_enterprise_status` | Phase `*`, order 136 (`src/farmbench/tools/registry/diversification.ts:421`). Per site: `id`, `fieldId`, `technology`, `condition` (structure), `capacityKw`, `performanceRatio`, `conditionFactor`, `contractedFloorShare`, `gridExportShare`, `settlementDueDay`, `lastSettledYearIndex`, `lastSettledWindMultiplier`, `energyWindReferenceMs`, `decommissionLiabilityCents`, `enablingTool: settle_energy_contracts` (`:476-504`). Also `energyWeather` (today's solar/wind), `energyEconomics`, `decommissionLiabilityCents`, `standalonePowerSurplus` (advisory), and the raw `diversified` record. |
+| `get_power_status` | Phase `*`, order 80 (`src/farmbench/tools/registry/operations.ts:874`). `power`, `available`, generator fields, switch conditions, low-reserve alert, `exportQuote`, `gridExportShare`, `settlementDueDay`, `lastExportDay`, outage hazard, last Night executions, `enablingTool: settle_power_export`, standalone surplus. |
+| `buildObservation` | `diversified` counts (events/sites/digesters) (`src/farmbench/engine/observe.ts:3891`), `weather.solarMj`, sales slice `energyExport` when the meter is positive (`observe-views.ts:1346-1357`, typed `observe.ts:2069`). |
+| `solarMjToday` | Field observation property `solarMjToday: weatherView.solarMj` (`observe-views.ts:3043`; type `observe.ts:1115`). |
+| Alerts / deadlines | `lowGeneratorReserveAlert` for backup fuel; no settlement-deadline notice, no meter-standing deadline, no decommission due notice. Profit-opportunities advertises `convert_field_to_energy` and (when the meter is positive) `sell_power_export`, otherwise `settle_energy_contracts` (`profit-opportunities.ts:1044-1054`). |
 
 ## Trace
 
-`get_enterprise_status` → `state.extendedSystems.diversified` + `state.structures` lookup → `energySiteStatus[]` and `digesterStatus` → `regimeWeatherForDay(state, clock.day)` for `energyWeather` → `get_power_status` → `power` record + `powerExportQuoteCents(state)` → `buildObservation` → `observe-views` slices, including `energyExport` at line 1267 → `buildObservationTail` → agent.
+1. In M/A/E and R phases an agent can call both status tools; the per-site row names the enabling tool for the next settlement.
+2. The export meter is visible in `get_power_status.exportQuote` and in the observation `energyExport` slice, whose enabling tool is `settle_power_export`.
+3. `solarMjToday` is a per-field weather projection, not an enterprise readout; the enterprise-level equivalent is `energyWeather.solarMjToday`.
+4. No code path emits a notice when a site is unsettled at year end or when a meter has stood positive for many days.
 
-## Source-verified specifics and gaps
+## What holds
 
-- The prompt's required disclosures are present except that a pending meter balance is not surfaced as an alert or deadline (only inside the observation slice and status tools).
-- The `energyExport` slice's gate is a tautology because `digesterNavDeltaCents()` is a constant positive number, so an agent with neither a digester nor a meter is shown an `energyExport` slice pointing at `settle_power_export` (part of EN-SOL-06).
-- `get_enterprise_status` for a digester-only farm sets `enablingTool: settle_biogas_revenue` correctly, but the profit-opportunity "sell_power_export" advertises `settle_energy_contracts` whenever the meter is empty, even when only a digester exists (`profit-opportunities.ts` lines 636-641, 941-945) (part of EN-SOL-06, Low).
+- Every requested static field is disclosed somewhere on the two status tools: condition/capacity/PR/floor/export share/due day (enterprise), export price/share/due day/meter quote (power).
+- The next enabling tool is named on both settlement paths.
+- `solarMjToday` is present in field observation and in the enterprise weather block.
+
+## Gaps
+
+- **No deadline alert.** `settlementDueDay: 365` is published but never enforced or warned; an agent gets no notice that a year's contract is about to be forfeited. EN-SOL-03.
+- **No meter-standing alert** beyond the passive slice. EN-SOL-04.
+- **Dead disjunct.** `energyExport` is gated `exportableKwh > 0 || digesterNavDeltaCents() > 0`, but `digesterNavDeltaCents()` is exactly `1,000,000 + 1,200,000 - 2,000,000 - 200,000 = 0`, so the second condition is always false and a digester-only farm gets no energy export slice. EN-SOL-07.
+- **Decommission liability is not in `buildObservation`** (only in `get_enterprise_status`). Low; folded into EN-SOL-10.
+- The prompt's symbol path `src/farmbench/engine/observe-views.ts#solarMjToday` names a property, not an exported symbol; recorded in `verification.md`.
+
+## Finding links
+
+EN-SOL-03 (Medium), EN-SOL-04 (Medium), EN-SOL-07 (Low), EN-SOL-10 (Low).

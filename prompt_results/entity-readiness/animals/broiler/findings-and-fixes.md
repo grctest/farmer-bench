@@ -1,94 +1,194 @@
-# Findings and fixes - broiler
+# Findings and fixes - broiler (`broiler`)
 
-No runtime probe was run; all findings are source-verified.
+Source-only audit of the current tree. No runtime probe. Severity: Critical / High / Medium / Low.
 
-| ID | Severity | One line |
-|---|---|---|
-| BR-F02 | Medium | Natural HPAI does not itself order a standstill/control zone/depopulation |
-| BR-F04 | Medium | Finished batches keep consuming feed/water with no sale-ready flag or holding-cost notice |
-| BR-F05 | Medium | Batch `birdCount` not reconciled with herd `head` after mortality (scope corrected: sale/depopulation paths do reapportion) |
-| BR-F01 | Low | Planning-prose ration phase drift (0-14/14-28/28-63 vs authoritative 21/42) |
-| BR-F03 | Low | Withdrawal parity across live-auction vs processing outlets not runtime-probed (needs-runtime) |
-| BR-F06 | Low | Prompt's B-F2 caveat is partially stale: natural broiler HPAI draw now exists |
-| BR-F07 | Low | No poultry batch invariant prunes empty/`finish` batches |
-| NEW-01 | Medium | One herd age (oldest batch) drives ration phase and growth for all concurrent broiler batches |
+Summary: **0 Critical, 2 High, 4 Medium, 1 Low.**
 
-## BR-F02 - HPAI not auto-reported (Medium)
+---
 
-- Where: `src/farmbench/engine/livestock-disease.ts` (draw) vs `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` (requires an order).
-- Fix: order the standstill when HPAI is drawn, or emit a high-severity notice with the enabling tool.
-- Positive regression: HPAI drawn -> control zone, blocked sale, indemnity > 0 on depopulation.
-- Negative regression: no HPAI -> no order.
-- Re-verified: `livestock-disease.ts:303-337` returns a quarantined `high_path_ai` disease state only; `depopulationPlan` (`livestock-reportable.ts:329`) is called only from `depopulateFollowup` (`registry-livestock-followups.ts:522-579`) after a caller order (source-verified).
+## B-F01 - High - Carcass outlets disagree on weight basis
 
-## BR-F04 - Finished batch keeps costs (Medium)
+**Where**
 
-- Where: `src/farmbench/engine/poultry.ts#advanceLayerProgramNight` (finish transition), `#poultryNextActions`.
-- Fix: persist a `readyToSell` flag on the batch and include a sell/process hint; add a holding-cost notice.
-- Positive regression: day 64 next-actions includes the sale hint.
-- Negative regression: rearing batch shows none.
-- Re-verified: `poultry.ts:646` returns `finish` batches unchanged; `poultryAlerts` (`:722-819`) and `poultryNextActions` (`:878-953`) have no `finish`-batch sale branch; `cullClassForHerd` marks broilers `ready` at >=85% market weight (`livestock-cohorts.ts:1497-1514`) (source-verified).
+- `src/farmbench/tools/registry/markets.ts` broiler branch of `send_to_processing` (`weightLb * 0.72 * priceFor('meat-chicken') * gradeMultiplier(broilerGrade)`).
+- `src/farmbench/tools/registry/animal-care.ts#process_livestock` (calls `livestockProductLotAmounts` with live `avgWeightKg`; no dressing share).
+- `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` (`quantity = round(headCount * weightKg / KG_PER_LB)` for lb-priced products).
 
-## BR-F05 - Batch counts stale (Medium, scope corrected)
+**Evidence (source-verified)**
 
-- Where: `src/farmbench/engine/livestock-tick.ts` mortality vs `src/farmbench/engine/poultry.ts#layerProductionFactor`; no rule in `src/farmbench/engine/state/invariants-livestock.ts`.
-- Correction: counts are reapportioned on head-removing settlement paths - `withUpdatedBatchCounts` (`livestock-value.ts:91-134`) redistributes remaining head into `batch.birdCount` inside `removeHeadAndValue`, used by sale/depopulation. The stale window is ordinary mortality/disease loss in the tick, which lowers `herd.head` without touching batches. Also, a poultry batch invariant does exist (`invariants-livestock.ts:261-295`: ids, phase/kind enums, non-negative counts, `hatched <= eggsSet`, placed-broiler age stamp); what is missing is the cross-check `sum(birdCount) <= herd.head`.
-- Fix: decrement batch counts on mortality (or reapportion there too); add `sum(batch.birdCount) <= herd.head` to the poultry invariant.
-- Positive regression: 5% loss -> batch count follows.
-- Negative regression: placement increments once, and the sale path still reapportions exactly.
+For one 3.5 kg broiler (7.72 lb): markets pays `7.72 * 0.72 * 130 = 722c` before grade; process_livestock mints `7.72 lb * 130c = 1,003c` before grade. The farm outlet also skips the markets outlet's weighed-pen gate and its `processorDeliveryAcceptance` slot/weight/welfare checks. Both apply the same state-derived grade afterwards.
 
-## BR-F01 - Phase prose drift (Low)
+**Why it matters**
 
-- Where: planning prose in `lat.md/` vs `src/farmbench/engine/livestock-ration.ts#BROILER_PHASES` (21/42 authoritative).
-- Fix: correct the prose; keep the engine boundary.
-- Positive regression: `broilerPhaseForAge(22) === 'grower'`.
-- Negative regression: finisher-only feed at day 10 is incomplete.
-- Re-verified: `livestock-ration.ts:113-117` is starter <=21, grower <=42, finisher after (source-verified).
+"Every outlet applies the same grade and dock" is false on the quantity leg; an agent can choose the outlet that pays ~39% more for the same batch, and an unweighed herd is priced from a species default at one outlet and refused at the other.
 
-## BR-F03 - Outlet parity (Low, needs-runtime)
+**Fix**
 
-- Where: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` vs processing pickup path.
-- Fix: none found at source; add a parity test if a divergence appears.
-- Positive regression: withdrawal blocks both outlets.
-- Negative regression: clean lot sells at both.
-- Disposition: needs-runtime - source cannot settle outlet parity; the original evidence class is kept ("runtime not re-probed").
+Extract one settlement helper, e.g. `carcassSettlementForHerd(herd, species)` returning `{weightLb, dressingShare, grade, grossCents}`, and call it from both `send_to_processing` and `process_livestock`. Add the weighed-pen gate (`avgWeightKg > 0`) to the farm outlet for broiler/swine/feedlot.
 
-## BR-F06 - Stale B-F2 caveat (Low)
+**Regression scenarios**
 
-- Where: prompt closing note vs `src/farmbench/engine/livestock-disease.ts#POULTRY_HPAI_ANNUAL_RISK`.
-- Fix: update the prompt/comment.
-- Re-verified: `POULTRY_HPAI_ANNUAL_RISK = 0.001` (`livestock-disease.ts:30`) is consumed as a daily draw at `:310` for `POULTRY_HPAI_SPECIES` (source-verified).
+- Positive: the same herd processed through either outlet yields identical cents for the same head.
+- Negative: an unweighed broiler is refused at both outlets with the same code; a withdrawn or diseased batch is refused at both.
 
-## BR-F07 - Empty batch rows (Low)
+---
 
-- Where: `src/farmbench/engine/poultry.ts#advanceLayerProgramNight`.
-- Fix: prune batches with `birdCount === 0` and phase `finish` after a retention window, or add an invariant.
-- Positive regression: depopulated flock leaves no saleable batch row.
-- Negative regression: incubating rows are kept.
-- Re-verified: `finish` rows are returned unchanged (`poultry.ts:646`); the invariants validate but do not prune (`invariants-livestock.ts:261-295`) (source-verified).
+## B-F02 - High - Overlapping batches share one herd age/weight clock
 
-## New findings (enhancement pass)
+**Where**
 
-## NEW-01 (Medium) - One herd age (the oldest batch) drives ration phase and growth for every concurrent broiler batch
+- `src/farmbench/engine/poultry.ts#placeChicks` (broiler branch sets `daysSinceBirth: 0` and `avgWeightKg: weightAtAgeKg(species, 0)` on the whole herd).
+- `src/farmbench/engine/poultry.ts#advanceLayerProgramNight` (sets herd `daysSinceBirth` to the max placed broiler cohort age).
+- `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (reduces head/value, leaves `avgWeightKg`).
 
-- **Source:** `src/farmbench/engine/poultry.ts:687-717` sets `herd.daysSinceBirth` to the maximum age of all placed broiler batches, while `placeChicks` resets it to 0 on each placement (`:375-384`). Ration-phase discipline (`livestock-husbandry.ts:329-343`) and growth (`livestock-tick.ts:549-553`) read the herd scalar, not the batch. Multiple concurrent batches are an intended path: `setIncubatorEggs` allows up to `MAX_POULTRY_BATCHES` and `poultryAlerts` tells the agent a full grow-out needs several incubator batches (`poultry.ts:750-765`).
-- **Persisted before/after:** after placing a young batch beside a 60-day batch, the herd age jumps to 60, so the young birds are graded against finisher feed and the older batch's curve; the young batch's own placement stamp still says day 0.
-- **Ledger/NAV effect:** wrong-phase feed penalty (`gainMultiplier *= 0.6`, `livestock-husbandry.ts:337-342`) and wrong growth reads are applied to the mixed herd; feed cost is unchanged but gain is mispriced.
-- **Evidence class:** source-verified.
-- **Fix:** keep a per-batch age for broiler phase/ration checks (or one herd per batch); at minimum use the youngest active placed batch for the phase discipline and include per-batch ages in `poultryFlockObservation`.
-- **Regressions:** positive - a new batch placed while an older batch finishes is fed starter, not finisher. Negative - a single batch behaves exactly as today and the 63-day `rearing -> finish` transition still fires.
+**Evidence (source-verified)**
 
-## Enhancement pass summary
+Placing a second batch while a first is growing resets the herd's age and weight to a chick's for all birds; the next Night restores age from the oldest cohort but never restores weight. Selling the heavy cohort leaves the herd's `avgWeightKg` at the heavy value, so the remaining young chicks inherit it. Ration phase, cull class and sale weight all read the herd-level value.
 
-| Finding | Disposition |
-|---|---|
-| BR-F02 | Confirmed |
-| BR-F04 | Confirmed |
-| BR-F05 | Confirmed; scope corrected (sale/depopulation reapportion; invariant exists but no head cross-check) |
-| BR-F01 | Confirmed |
-| BR-F03 | Needs-runtime (unchanged evidence class) |
-| BR-F06 | Confirmed |
-| BR-F07 | Confirmed |
-| NEW-01 | New (multi-batch herd-age conflation) |
+**Why it matters**
 
-Counts: confirmed 6, corrected 1, invalidated 0, new 1 (BR-F03 remains needs-runtime, counted in confirmed as an open uncertainty).
+The repeatability gate fails: a second batch corrupts the first, and a leftover weight can let young birds pass the market-weight component of the sale gate (the 63-day age component still applies, so the exploit is bounded, but the pen's growth and feed accounting are wrong).
+
+**Fix**
+
+Track age and weight per batch (or per cohort) and derive the herd average as a head-weighted mean; on placement, do not overwrite herd-level stamps, and on removal, recompute the mean from remaining cohorts. If per-batch tracking is out of scope, refuse `placeChicks` while another broiler batch is in `rearing`/`finish` with a specific code.
+
+**Regression scenarios**
+
+- Positive: placing a second batch does not change the first batch's age/weight, and after selling the first, the second's weight is its own.
+- Negative: an empty herd placement still starts at day 0 / chick weight; a market-weight check on a pen with only 10-day chicks still refuses.
+
+---
+
+## B-F03 - Medium - Natural HPAI draw exists; control zone/depopulation need an explicit report
+
+**Where**
+
+- `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (natural poultry HPAI draw when `poultryHpaiDrawEnabled`, `POULTRY_HPAI_ANNUAL_RISK = 0.001`).
+- `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (`poultryHpaiDrawEnabled: true`).
+- `src/farmbench/engine/livestock-reportable.ts#orderStandstill`, `#depopulationPlan`.
+- `src/farmbench/tools/livestock/registry-livestock-followups.ts#depopulateFollowup`.
+
+**Evidence (source-verified)**
+
+A natural HPAI infection is possible under realism_v1, but `controlZoneMiles` is written only by `orderStandstill` after `report_disease high_path_ai`, and depopulation requires that standstill. No alert was found naming the report action for a natural infection.
+
+**Why it matters**
+
+The prompt premise "no natural draw" is stale; the catastrophe is still operator-dependent, and an inattentive agent may not realize HPAI requires a report to unlock the zone/depopulation.
+
+**Fix**
+
+On natural HPAI in poultry, publish an alert with `enablingTool: manage_livestock action=report_disease` and optionally auto-order the calibrated standstill; test the natural-infection -> report -> depopulate chain.
+
+**Regression scenarios**
+
+- Positive: seeded HPAI blocks sale and exposes the report action; after report, `controlZoneMiles = 6.2`, depopulation is allowed, indemnity posts once.
+- Negative: depopulation without a reportable standstill returns `VALIDATION_ERROR` with no cash or head change.
+
+---
+
+## B-F04 - Medium - Post-market `weightAtAgeKg` jump
+
+**Where**
+
+- `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES` (broiler `daysToMarket: 63`, `lifespanDays: 63`, `marketWeightKg: 3.5`, `matureWeightKg: 4.2`).
+- `src/farmbench/engine/livestock-growth.ts#weightAtAgeKg` (`matureProgress` denominator `max(1, lifespanDays - daysToMarket)` -> 1).
+
+**Evidence (source-verified)**
+
+At age 64: `matureProgress = min(1, 1/1) = 1`, so the curve returns the 4.2 kg mature weight - a 0.7 kg jump in one day. The live tick caps gain at 3.5 kg (`cohortGrowthPotentialKg`), so the advisory curve and the live authority disagree.
+
+**Why it matters**
+
+Any readout or unweighed initialization after day 63 prices birds 20% heavy, and the curve misrepresents post-market growth for a species that is normally sold at 63 days.
+
+**Fix**
+
+In `weightAtAgeKg`, when `lifespanDays <= daysToMarket`, hold `marketWeightKg` (no mature phase); or set a broiler lifespan longer than the grow-out if post-market growth is intended.
+
+**Regression scenarios**
+
+- Positive: `weightAtAgeKg('broiler', 64) === 3.5`.
+- Negative: a layer still grows from 2.0 to its mature weight across its 540-day horizon without a one-day jump.
+
+---
+
+## B-F05 - Medium - Thermal band authority is species-blind
+
+**Where**
+
+- `src/farmbench/engine/livestock-ration.ts#thermalBandsForDay` (weather only).
+- `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (same bands for every species).
+- `src/farmbench/engine/livestock-ration.ts#heatFactorForHerd` (species used only for shelter/shorn recovery).
+
+**Evidence (source-verified)**
+
+`HEAT_BANDS` (32 C onset, 35 C mortality) are global. A broiler and a beef cow at the same temperature get the same band and intake loss; broiler heat sensitivity is not encoded.
+
+**Why it matters**
+
+Heat is the defining broiler risk; a species-uniform band understates broiler loss relative to cattle.
+
+**Fix**
+
+Add a species sensitivity multiplier inside `heatFactorForHerd` (or pass species into `thermalBandsForDay`) so poultry onsets lower and loses faster than cattle, published so observation and tick agree.
+
+**Regression scenarios**
+
+- Positive: at 33 C a broiler's intake factor is <= a beef cow's; at 36 C its mortality share is higher.
+- Negative: at 25 C every species is 1, and unmanaged herds keep the legacy dynamics.
+
+---
+
+## B-F06 - Low - `SPECIES_RATIONS.broiler.required` lists all three phase SKUs
+
+**Where**
+
+- `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS` (broiler required: starter, grower, finisher).
+- `src/farmbench/engine/livestock-ration.ts#evaluateRation` (replaces required with the single current-phase SKU only when `ageDays !== undefined`).
+
+**Evidence (source-verified)**
+
+An age-less caller (`evaluateRation('broiler', ['broiler-starter'])`) returns incomplete with grower and finisher missing, even though a starter bin is correct for a young batch. The live husbandry caller passes age, so this is a latent trap rather than a live defect.
+
+**Why it matters**
+
+A future readout or processing helper that omits age would wrongly dock a correct bin.
+
+**Fix**
+
+Make the phase requirement explicit in `SPECIES_RATIONS` (e.g., `phaseRequired: true`) and have `evaluateRation` always resolve the current phase from a default age of 0 when age is absent, rather than falling back to the three-SKU list.
+
+**Regression scenarios**
+
+- Positive: `evaluateRation('broiler', ['broiler-starter'])` is complete at age 0 and at age 10.
+- Negative: a grower-only bin at age 10 is still incomplete/phase-missed.
+
+---
+
+## B-F07 - Medium - Manure has no herd-to-lot sale outlet
+
+**Where**
+
+- `src/farmbench/engine/livestock-tick.ts` (`herd.manureKg` accrual).
+- `src/farmbench/tools/registry/manure.ts#applyManure`.
+- `src/farmbench/tools/livestock/registry-livestock.ts#removeManureLivestock`.
+- `src/farmbench/catalog/data/products/livestock.json` (`manure` 2c/kg).
+
+**Evidence (source-verified)**
+
+No path turns herd manure into an inventory lot or cash sale; the catalog price is unreachable.
+
+**Why it matters**
+
+The byproduct stage promises "land-applied or sold"; only application exists.
+
+**Fix**
+
+Add a manure transfer/sale action that mints a `manure` lot at catalog value from `herd.manureKg` under the same winter/setback gates, or remove the catalog price and document land application as the only outlet.
+
+**Regression scenarios**
+
+- Positive: 100 kg transferred and sold at 2c/kg posts 200c once; a retry cannot resell it.
+- Negative: stale bedding cannot be booked as saleable manure.

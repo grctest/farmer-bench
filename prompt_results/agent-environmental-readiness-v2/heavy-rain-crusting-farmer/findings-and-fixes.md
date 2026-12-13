@@ -1,140 +1,169 @@
-# Findings and fixes — heavy-rain crusting farmer
+# Findings and fixes - heavy-rain crusting
 
-Severity-ranked. Each finding cites the exact file/symbol and a concrete fix.
+Severity-ranked, source-verified findings with exact file/symbol fixes and
+regression scenarios. Runtime claims are `not re-probed`.
 
-Enhancement pass: 5 confirmed · 1 corrected · 1 invalidated · 2 new.
+## Critical
+
+None.
 
 ## High
 
-### F-1: The persona profit lens does not model crusting
-`src/farmbench/runner/lifecycle-drivers-environmental.ts:774-781` registers `heavy-rain-crusting-farmer` as a `fieldLens` over `compaction` + soil N with arms `['replanted', 'crusted']`. It never touches rain, crust loss or replant, so the scored NAV delta attributes soil fertility to the crust persona.
+### H-1 `plant_field` does not expose the `replant` flag
 
-**Fix:** replace the entry with a crust-specific lens, e.g. a `pairedLens` over the crust path that (a) sets a post-planting `rainMmLast24h`/`stand.crustRain48hMm` heavy event on the bad arm, and (b) exercises a replant on the good arm. Do not reuse `fieldLens(FERTILE, DEPLETED)`.
+- **Where:** `src/farmbench/tools/registry/field-work.ts:290-301`
+  (`plant_field` entry, `schemaWithExtraArgs`), `src/farmbench/tools/registry/schema-extras.ts:20-45`
+  (schema is `additionalProperties: false` over `fallbackArgKeysFor`),
+  `src/farmbench/tools/input-schema-fallbacks.ts` (no `replant` key anywhere),
+  consumed at `src/farmbench/tools/registry-work-order-planting.ts:787-801`.
+- **What:** the handler reads `input['replant']` and refuses to proceed without
+  it on a crust-thinned stand, but the provider-facing schema never declares
+  it. Native tool callers are therefore told to call `plant_field` yet cannot
+  legally send the one argument that makes the call work.
+- **Fix:** add `replant` (boolean) to `TOOL_ARG_KEYS_BY_NAME.plant_field` in
+  `src/farmbench/tools/input-schema-fallbacks.ts`, or pass
+  `{ replant: { type: 'boolean', description: 'Replant a failed or crust-thinned stand' } }`
+  as an extra in `schemaWithExtraArgs` at `field-work.ts:297-301`. Record the
+  disposition in `AUDITED_TOOL_ARG_KEYS` as `honoured`. Add the flag and its
+  meaning to the `REPLANT_REQUIRED` payload at
+  `registry-work-order-planting.ts:814-830`.
+- **Positive regression:** a corn stand with `replantRecommended: true`;
+  `plant_field` with `replant: true` creates an order that completes and
+  replaces the stand.
+- **Negative regression:** the same call without `replant` still returns
+  `REPLANT_REQUIRED` and never mutates state; a schema test asserts `replant`
+  is present in the provider schema for `plant_field`.
 
-**Re-verified:** `lifecycle-drivers-environmental.ts:774-781` is unchanged; the only crust-named lens is `paired-rain-crusting-farmer` at `:1834-1841`, whose rain half is inert (F-2) (source-verified).
+### H-2 Crust emergence loss never reaches the harvested population
 
-### F-2: The paired rain-crusting lens patches a field the crust path never reads
-`crustingRainFieldTransform` writes `rainMmLast48h` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:498`), but `cropWeatherStress` derives crust accumulation from `field.rainMmLast24h` or `stand.crustRain48hMm` (`src/farmbench/engine/crop-zones.ts:1573-1578`).
-
-**Fix:** in `crustingRainFieldTransform`, patch `rainMmLast24h` (and optionally `cropStand.crustRain48hMm`) instead of `rainMmLast48h`; or make `cropWeatherStress` prefer the larger of `rainMmLast24h` and `rainMmLast48h`. Add a unit test asserting the lens arm changes `crustLossFraction`.
-
-**Re-verified:** the transform still patches `rainMmLast48h` (`:498`) and the crust path still reads `field.rainMmLast24h` / `stand.crustRain48hMm` (`crop-zones.ts:1573-1578`) (source-verified). Additional note: `rainMmLast48h` is itself overwritten from `rainMmLast24h` on the next night tick (`weather.ts:118-121`), so the lens patch is doubly transient.
+- **Where:** `src/farmbench/engine/agronomy.ts:1801-1804` (physical quality),
+  `src/farmbench/engine/phenology.ts:943-974` (season index averages days),
+  `src/farmbench/engine/yield.ts:12-23` (yield reads `populationFactor`),
+  `src/farmbench/engine/crop-completion.ts:1100-1135` (population fixed at
+  planting).
+- **What:** a 20-35% emergence loss is recorded in telemetry and one day's
+  physical quality, but `populationFactor` - the population the harvest
+  actually prices - is unchanged. The thinned stand settles as if fully
+  emerged, so the crust loss is close to cosmetic unless the agent replants.
+- **Fix:** persist a crust survival factor on the stand (for example
+  `crustSurvivalFactor`) in `cropWeatherStress`
+  (`src/farmbench/engine/crop-zones.ts:1890-1901`) and consume it in
+  `harvestedYield`/`yieldPotential` (`src/farmbench/engine/yield.ts`) or fold it
+  into `populationFactor` when the loss is applied. Keep the telemetry write.
+  Add the field to `CropStand` and the invariants bound in
+  `src/farmbench/engine/state/invariants.ts:993-995`.
+- **Positive regression:** a corn stand at 27,000 plants/ac receiving a 35%
+  crust loss settles a lower harvested yield than the same stand without the
+  loss, and the deficit reconciles to the published population response.
+- **Negative regression:** a field with no crust event settles bit-identically
+  to the current baseline (survival factor exactly 1).
 
 ## Medium
 
-### F-3: Rain accumulators are night-stale while crust telemetry is tick-fresh
-`rainMmLast24h`/`rainMmLast48h` are written only on the night tick (`src/farmbench/engine/agronomy.ts:1508-1510` via `nextFieldRainAccumulator`, `src/farmbench/engine/weather.ts:107-121`), but `stand.crustRain48hMm` updates every agronomy tick (`src/farmbench/engine/crop-zones.ts:1573-1584`). `get_field_status` (`src/farmbench/tools/registry/observability.ts:617-620`) can therefore disagree with `get_replant_advice` (`:2717-2748`) during the day.
+### M-1 `get_replant_advice` sees only persisted rain
 
-**Fix:** publish the stand-derived `crustRain48hMm` alongside the field accumulators in `get_field_status`, and label `rainMmLast48h` as `asOf: 'night'`. Alternatively update the accumulators on every tick, not only at night.
+- **Where:** `src/farmbench/tools/registry/observability.ts:2779-2782`
+  (`stand.crustRain48hMm`), versus the live computation at
+  `src/farmbench/engine/crop-zones.ts:1871-1885` (`field.rainMmLast24h + today`).
+- **What:** a morning crust-forming rain is invisible to the advice tool until
+  the next agronomy pass writes the stand telemetry.
+- **Fix:** in `getReplantAdvice`, prefer live rain when a seed is available
+  (`field.rainMmLast24h + weatherForRunDay(...).precipMm`) or call a shared
+  helper extracted from `cropWeatherStress` so the tool and the tick use one
+  authority. Fall back to persisted telemetry when the field has no rain stamp.
+- **Positive regression:** with `rainMmLast24h` large and no stand telemetry,
+  the advice reports a non-zero `crustLossPct`.
+- **Negative regression:** with no rain and no telemetry it reports 0, not
+  `null`.
 
-**Re-verified:** night-only write at `agronomy.ts:1508-1510`; field reads at `observability.ts:617-620`; stand-derived read at `observability.ts:2717-2720` (source-verified).
+### M-2 Crust telemetry and `replantRecommended` are never cleared
 
-### F-4: Replant economics use hardcoded stand heuristics
-`src/farmbench/tools/registry-work-order-planting.ts:785-793` passes `survivingStandFraction: 0.1`, `replantYieldFraction: 0.75`, `populationFactor: 1` to `replantEconomics`, ignoring the actual `emergedPlantsPerAcre`/`targetPlantsPerAcre` and remaining GDD already computed nearby.
+- **Where:** `src/farmbench/engine/crop-zones.ts:1817-1828`
+  (`withStandTelemetry`), `src/farmbench/engine/agronomy.ts:1914-1926`
+  (conditional spread), `src/farmbench/engine/crop-operations.ts:2190-2248`
+  (roll recovery does not clear the flag).
+- **What:** only true/positive values are written, so a recovered or
+  crust-broken stand keeps the old loss flag forever and the advice tool
+  returns it verbatim (`observability.ts:2809-2812`).
+- **Fix:** write `replantRecommended` and `crustLossPct` unconditionally in the
+  telemetry patch (including `false`/`0`), and clear `replantRecommended` in
+  the roll recovery branch when the accumulator shows recovery.
+- **Positive regression:** after a crust-breaking roll, the field observation
+  reports `replantRecommended: false`.
+- **Negative regression:** an untouched crusted stand still reports the loss.
 
-**Fix:** derive `survivingStandFraction` from `emergedPlantsPerAcre / targetPlantsPerAcre` and use `remainingSeasonGddForDay(state.clock.day)` (already imported) for feasibility; keep `replantYieldFraction` catalog-derived rather than a literal.
+### M-3 The stand trigger ignores current-day replant feasibility
 
-**Re-verified:** `registry-work-order-planting.ts:785-793` still passes the three literals; `remainingSeasonGdd` is already computed at `:772` (source-verified).
+- **Where:** `src/farmbench/engine/crop-zones.ts:1902-1911` (trigger from
+  planting day only), `src/farmbench/engine/timing-curves.ts:596-614`,
+  `src/farmbench/tools/registry-work-order-planting.ts:791-801` (trusts the
+  flag).
+- **What:** the deadline is compared with the planting day, not the current
+  day, so a late-season crust still advertises a replant. `get_replant_advice`
+  recomputes feasibility, but the stand flag and the planting tool do not.
+- **Fix:** include `replantFeasibleForDay(day, stand.gddTarget)` in the
+  agronomy trigger (or store a separate `replantFeasible` telemetry field) and
+  refuse a `replant: true` order when the remaining GDD cannot finish the crop,
+  with a `NO_REPLANT_WINDOW` code naming the advice tool.
+- **Positive regression:** a crust event after the crop's remaining-GDD floor
+  sets `replantRecommended: false` and the planting tool refuses replant.
+- **Negative regression:** an early-season event keeps the trigger.
 
-### F-5: [INVALIDATED] Crust loss may be double-priced through quality and population
-`crustEmergenceFactor` folds stand loss into `physicalQuality` (`src/farmbench/engine/agronomy.ts:1768-1771`) while the reduced `emergedPlantsPerAcre` also drives `populationYieldFactor` (`src/farmbench/engine/timing-curves.ts:810-832`). The same loss can enter yield twice with no reconciliation guard.
+### M-4 Two replant authorities with different population and cost semantics
 
-**Fix:** pick one settlement channel. Either keep `crustEmergenceFactor` out of `physicalQuality` and let population drive yield, or keep the quality factor and do not feed crust-reduced population into `populationYieldFactor`. Add a test that a single crust event moves yield by the intended one-factor amount.
+- **Where:** `src/farmbench/engine/emergency-response.ts:168-170`,
+  `194-253` (`REPLANT_SEED_UNITS`, `REPLANT_YIELD_FACTOR`) versus
+  `src/farmbench/engine/crop-completion.ts:768-778`, `1100-1135` (normal
+  planting completion).
+- **What:** the incident action consumes a fixed 100 kg seed lot and scales the
+  old `populationFactor` by 0.85 instead of recomputing from booked seed and
+  catalog rate, so the same "replant" means different things depending on the
+  path.
+- **Fix:** route `replant_field` through the same work-order completion
+  (`applyPlantCompletion`) with a real seed lot and machine/operator cost, or
+  document it as a distinct emergency abstraction and derive `REPLANT_SEED_UNITS`
+  from the crop's catalog rate instead of a constant.
+- **Positive regression:** both paths produce the same `populationFactor` for
+  the same seed and acres.
+- **Negative regression:** the incident path still refuses when no failed
+  stand exists.
 
-**Invalidated:** the crust-reduced `emergedPlantsPerAcre` does not feed yield. Harvest population comes from the planting-time `populationFactor` (`crop-completion.ts:1042, 1118`), while `emergedPlantsPerAcre` is persisted (`agronomy.ts:1959`) and consumed only by replant triggers, alerts and telemetry (`observe-alerts.ts:1202-1211`, `crop-completion-harvest.ts:1444-1446`). There is one yield channel (physical quality), not two (source-verified). The inverse gap is filed as NEW-01.
+### M-5 The advisory `crustingStandFactor` hard-codes loam
+
+- **Where:** `src/farmbench/engine/timing-curves.ts:233-245`.
+- **What:** the deprecated alias always passes `'loam'`, so any published
+  caller mis-prices crust on sand or clay even though the live curve is
+  texture-driven.
+- **Fix:** accept a texture argument (defaulting to loam for compatibility) or
+  remove the alias from the public surface and point callers at
+  `crustingEmergenceLossFraction`.
+- **Positive regression:** a clay-loam field using the alias gets the same
+  loss as the live curve.
+- **Negative regression:** existing loam callers are unchanged.
 
 ## Low
 
-### F-6: (corrected: latent alias) `crustingStandFactor` hardcodes loam
-`src/farmbench/engine/timing-curves.ts:233-245` calls `crustingEmergenceLossFraction(rainMmSincePlanting, 'loam')` regardless of field texture. The alias is advisory, but a caller gets a loam curve on clay.
+### L-1 Field rain has two 48-hour authorities
 
-**Fix:** add a `soilTexture` parameter (defaulting to `'loam'` for compatibility) or remove the alias and migrate callers to `crustingEmergenceLossFraction`.
+- **Where:** `src/farmbench/engine/weather.ts:118-121`
+  (`rainMmLast48h`) versus `src/farmbench/engine/crop-zones.ts:1872-1877`
+  (`rainMmLast24h + today`).
+- **What:** they are adjacent windows, so reads can disagree by one day's
+  rain. Not a correctness bug in either, but it makes "48-hour rain" ambiguous
+  across the observation and the loss model.
+- **Fix:** publish one named helper `rainMmWithin48h(field, todayMm)` and use it
+  in both places.
+- **Positive regression:** the advice and the tick report the same 48-hour
+  total for the same day.
+- **Negative regression:** no change when the field has no persisted stamp.
 
-**Correction:** the alias still hardcodes `'loam'` (`timing-curves.ts:244`), but it now has no in-tree call sites; the live path passes `field.soil.texture` (`crop-zones.ts:1585`). The impact is latent for external callers only (source-verified).
-**Improved fix:** delete the exported alias (or add the texture parameter), since migration is already complete in-tree.
+### L-2 No crust-risk feedback at planting time
 
-### F-7: Crust loss stops once the stand leaves pre-emergence
-`preEmergence` is `stage === 'planted' || 'emergence'` (`src/farmbench/engine/crop-zones.ts:1579-1581`). A crust that persists after emergence costs nothing.
-
-**Fix:** if post-emergence crust damage is intended, extend the gate to a bounded post-emergence window; otherwise document at the tool surface that crust loss is emergence-only.
-
-**Re-verified:** `crop-zones.ts:1579-1581` is unchanged (source-verified).
-
-## New findings (enhancement pass)
-
-### NEW-01: Crust-driven population changes never reach yield settlement
-
-- Severity: Medium.
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/crop-completion.ts:1042, 1118`,
-  `src/farmbench/engine/agronomy.ts:1959`,
-  `src/farmbench/engine/crop-operations.ts:2065-2088`.
-- Evidence: the stand's `populationFactor` is fixed from the planter at
-  planting and later only changed by the incident replant
-  (`emergency-response.ts:230`). Crust loss (and its recovery bonus) updates
-  `emergedPlantsPerAcre` but never `populationFactor`, and harvest prices
-  population from `populationFactor`.
-- Impact: the agent is shown an emerged population that no longer matches the
-  population the yield actually uses; the crust affects yield only through
-  `physicalQuality`. A stand displayed as 10k plants/acre settles like 32k.
-- Fix: choose one authority. Either update `populationFactor` whenever
-  `emergedPlantsPerAcre` changes and remove `crustEmergenceFactor` from
-  `physicalQuality`, or keep quality as the only crust channel and label the
-  population readouts as advisory (trigger/telemetry only).
-- Regression: positive: a single crust event moves yield by exactly one
-  factor, and `emergedPlantsPerAcre`/`populationFactor` agree at harvest;
-  negative: a healthy stand's yield is unchanged and the replant trigger still
-  fires below threshold.
-
-### NEW-02: `get_replant_advice` lets a feasibility-blind flag override the feasible answer
-
-- Severity: Low.
-- Evidence class: source-verified.
-- Where: `src/farmbench/tools/registry/observability.ts:2747-2750`,
-  `src/farmbench/engine/crop-zones.ts:1603-1612`.
-- Evidence: `cropWeatherStress` computes `replantRecommended` from the
-  population trigger alone (no season feasibility), persists it, and
-  `get_replant_advice` returns `stand?.replantRecommended ?? (trigger && feasible)`
-  - so the persisted value wins even when `replantFeasible` is false in the
-  same payload.
-- Impact: late in the season the agent can be told to replant a stand that
-  cannot reach maturity, with the contradiction visible in the same response.
-- Fix: return `trigger && feasible`, or return both values with a reason code
-  (`infeasible-season`, `stale-flag`) and an enabling tool.
-- Regression: positive: a thinned stand after the replant deadline reports
-  `replantRecommended: false` with `replantFeasible: false`; negative: an early
-  thinned stand still reports true.
-
-## Enhancement pass summary
-
-| ID | Original | Disposition |
-|---|---|---|
-| F-1 | High | Confirmed |
-| F-2 | High | Confirmed (extra note on the transient patch) |
-| F-3 | Medium | Confirmed |
-| F-4 | Medium | Confirmed |
-| F-5 | Medium | Invalidated (no population yield channel from crust) |
-| F-6 | Low | Corrected (latent alias, no callers) |
-| F-7 | Low | Confirmed |
-| NEW-01 | — | New (Medium) |
-| NEW-02 | — | New (Low) |
-
-Counts: 5 confirmed, 1 corrected, 1 invalidated, 2 new.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-1 | High | OPEN | `COUNTERFACTUAL_SPECS` still registers `heavy-rain-crusting-farmer` as a `fieldLens` over compaction + soil N (`lifecycle-drivers-environmental.ts:774-781`). No register fix. |
-| F-2 | High | OPEN | `crustingRainFieldTransform` still patches `rainMmLast48h` (`lifecycle-drivers-environmental.ts:498`), while crusting reads `rainMmLast24h`/`stand.crustRain48hMm` (`crop-zones.ts:1670-1675`) and `rainMmLast48h` is overwritten nightly (`weather.ts:118-121`). |
-| F-3 | Medium | OPEN | Accumulators are still written only on the Night tick (`agronomy.ts:1523-1525`), while `get_field_status` publishes them (`observability.ts:617-620`) beside the tick-fresh stand crust read (`observability.ts:2717-2720`). |
-| F-4 | Medium | OPEN | `registry-work-order-planting.ts:785-793` still passes `survivingStandFraction: 0.1`, `replantYieldFraction: 0.75`, `populationFactor: 1`; `remainingSeasonGdd` is already computed at `:772`. |
-| F-5 | Medium | BY-DESIGN | Invalidated: harvest population comes from the planting-time `populationFactor` (`crop-completion.ts:1118`), while crust enters yield only through `physicalQuality` (`agronomy.ts:1783-1786`); there is no second population channel. The inverse gap is NEW-01. |
-| F-6 | Low | DEFERRED | `crustingStandFactor` still hardcodes `'loam'` (`timing-curves.ts:244`) but has no in-tree callers; prerequisite: an external-caller migration or public-API removal decision for the exported advisory alias. |
-| F-7 | Low | OPEN | `preEmergence` is still `stage === 'planted' || 'emergence'` (`crop-zones.ts:1676-1678`); post-emergence crust loss is neither applied nor documented at the tool surface. |
-| NEW-01 | Medium | OPEN | Crust updates `emergedPlantsPerAcre` telemetry (`agronomy.ts:1977`) but never `populationFactor`, which harvest uses (`crop-completion.ts:1118`); `crop-operations.ts:2065-2088` updates emerged population only. |
-| NEW-02 | Low | OPEN | `observability.ts:2749-2750` still returns `stand?.replantRecommended ?? (trigger && feasible)`, so a persisted flag overrides `replantFeasible: false` in the same payload. |
-
-Counts: 9 dispositioned - 0 fixed, 0 duplicate, 1 by-design, 1 deferred, 7 open, 0 needs-runtime.
-<!-- closure-pass:end -->
+- **Where:** `src/farmbench/tools/registry-work-order-planting.ts` (no crust
+  warning; only `cold_seedbed`).
+- **Fix:** when the forecast for the emergence window exceeds the 25 mm
+  crusting threshold, add a `crust_risk` warning to the planting result with
+  the forecast basis and `get_replant_advice` as the enabling tool.
+- **Positive regression:** planting ahead of a forecast heavy-rain window emits
+  the warning.
+- **Negative regression:** a dry forecast emits nothing.

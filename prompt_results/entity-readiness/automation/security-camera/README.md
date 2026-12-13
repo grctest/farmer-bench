@@ -1,46 +1,45 @@
-# Security camera (`security_camera`) - individual-entity readiness audit
+# Security camera (`security_camera`) - entity-readiness audit
 
-Prompt: `prompts/plan-prompt/automation-09-security-camera.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+- Prompt: `prompts/plan-prompt/automation-09-security-camera.md`
+- Target: `prompt_results/entity-readiness/automation/security-camera/`
+- Evidence basis: **source-only**. No dispatcher probe, no 365-day run, no live provider.
+- Fixed setup recorded for any future probe: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days. Nothing was run.
 
 ## Overall verdict
 
-**Original verdict -> enhanced verdict: Fully functional technically; economic result not established -> Fully functional technically; economic result not established (one new Medium bypass).**
+**Partially functional.** The camera's real value is the live deterrence seam: `installedSecurityCameras` (condition > 0 and power) starts `theftDeterrenceFactor` at `CAMERA_LOSS_SHARE = 0.25`, which the theft-night settlement multiplies by controls and a fresh patrol and clamps to [0.05, 1]. The Night effect is honestly notice-only. But condition only decays when a `security` rule actually executes the camera, so an unbound camera deters theft forever without upkeep; and `security` is shared with the transfer switch while `assetId` is hidden. Economic viability is **not established**.
 
-Enhancement pass (source-only): 0 findings confirmed (none existed), 0 corrected, 0 invalidated, 1 new. The notice-only effect and the `theftDeterrenceFactor` seam are confirmed, but deterrence is read from the installed asset without requiring an enabled rule, while wear only happens when a rule binds - so an unbound camera deters forever at condition 100 (NEW-01).
+Severity counts: **Critical 0 / High 0 / Medium 6 / Low 6**.
 
-- Profile: 400,000c capital, 30,000c/yr service, 0.5 kW, 0.1 h saved, rule `security` (`src/farmbench/engine/automation-profiles.ts`).
-- The Night effect is honestly **notice-only**: `AUTOMATION_SECURITY_MONITORED` states that the notice alone changes no state and that deterrence applies only while a serviced, powered camera exists and is read by the gated theft-night path (`src/farmbench/engine/automation-effects.ts`).
-- The indirect seam is real: `installedSecurityCameras` (serviced, powered cameras) is imported by `src/farmbench/engine/farm-security.ts`, where `theftDeterrenceFactor` multiplies realized theft loss. A worn or unpowered camera stops counting.
-- Economic result: **not established** (400,000c + 30,000c/yr vs avoided theft loss needs an outage/theft run).
+## Stage index
 
-## Stage matrix
-
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Purchase gate | Fully functional | cap/cash codes, `AUTO-ASSET-<n>`, single posting, no mutation on failure |
-| 2 | Rule binding | Fully functional | `security` rule kind; `assetForRule`; unbound -> advisory |
-| 3 | Night execution / advisory | Fully functional | executed once/night; advisory/power paths change no state |
-| 4 | Effect | Fully functional (notice-only + deterrence seam) | notice is explicit; `installedSecurityCameras` filters `conditionPct > 0` and `powerAvailable`; consumed by `theftDeterrenceFactor` |
-| 5 | Condition/service | Fully functional | -1/night, 30,000c service, 10% alert, worn excluded |
-| 6 | Power/load | Fully functional | 0.5 kW, backup check, `power_unavailable` |
-| 7 | Enterprise interaction | Fully functional | deterrence only from a working camera; a failed camera leaves exposure |
-| 8 | Observation/alerts | Fully functional | status + observation helpers live |
-| 9 | NAV/repeatability | Fully functional | capital counted once in the condition-scaled automation NAV bucket (`scoring.ts:221-231`, `:608`); resale now live via `sell_automation` (`operations.ts:685-696`, `sellAutomationAsset` `automation-assets.ts:505-569`) - the earlier "resale not traced" was stale |
-| 10 | Failure modes | Fully functional | specific codes and recovery |
-| 11 | Profit/invariants | Not established | depends on theft event frequency and loss size |
+| 1 | Identity and profile | Fully functional | [stage-01-identity-profile.md](stage-01-identity-profile.md) |
+| 2 | Purchase and scale gate | Fully functional (schema defect) | [stage-02-purchase-scale-gate.md](stage-02-purchase-scale-gate.md) |
+| 3 | Rule setup and enabling tools | Partially functional | [stage-03-rule-setup-enabling-tools.md](stage-03-rule-setup-enabling-tools.md) |
+| 4 | Night execution and advisory trap | Fully functional | [stage-04-night-execution-advisory.md](stage-04-night-execution-advisory.md) |
+| 5 | Effect on persisted state | Partially functional (notice-only honest; deterrence real) | [stage-05-persisted-effect.md](stage-05-persisted-effect.md) |
+| 6 | Condition decay and service | Partially functional | [stage-06-condition-decay-service.md](stage-06-condition-decay-service.md) |
+| 7 | Power and load | Partially functional | [stage-07-power-and-load.md](stage-07-power-and-load.md) |
+| 8 | Interaction with the enterprise | Partially functional | [stage-08-enterprise-interaction.md](stage-08-enterprise-interaction.md) |
+| 9 | Observation and alerts | Partially functional | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
+| 10 | NAV, resale and repeatability | Fully functional (repeatability unprobed) | [stage-10-nav-resale-repeatability.md](stage-10-nav-resale-repeatability.md) |
+| 11 | Failure modes and recovery | Partially functional | [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md) |
+| 12 | Profit, invariants and repeatability | Not established (economic) | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) |
 
 ## Findings
 
-No material finding originally. Enhancement pass adds one Medium bypass:
+Full register: [findings-and-fixes.md](findings-and-fixes.md).
 
-### NEW-01 - Deterrence is rule-independent but wear is rule-dependent (Medium)
+- **SC-M1 (Medium)** - `security` is shared by the camera and transfer switch; with both installed an unbound rule is ambiguous and `assetId` is hidden.
+- **SC-M2 (Medium)** - `service_automation` re-bills the full 30,000 annual fee per wear cycle.
+- **SC-M3 (Medium)** - labour saving credited for worn or rule-unbound cameras.
+- **SC-M4 (Medium)** - provider schemas hide `linkedId`/`assetId`.
+- **SC-M5 (Medium)** - `report_grid_outage` advertises `extend` and reads `cause`, both rejected by the closed validation schema.
+- **SC-M6 (Medium)** - camera condition only decays when a rule executes it; an unbound camera keeps full deterrence permanently, so C-F1 is resolved only for rule-bound cameras.
+- **SC-L1..L6 (Low)** - advisory wording, missing last-execution read, worn-out notice mapping, dangling rule after resale, engine service guard, one camera saturates the loss share.
 
-- Evidence class: source-verified.
-- Where: `installedSecurityCameras` counts any `security_camera` with `conditionPct > 0` and `powerAvailable` (`automation-assets.ts:295-303`), and `theftDeterrenceFactor` reads it (`farm-security.ts:469-503`, `CAMERA_LOSS_SHARE = 0.25` at `:63`) with no check of an enabled rule. Wear happens only in the Night execution path for assets bound by a rule (`automation.ts:745-783`; an unbound asset records `no_enabled_rule`).
-- Why it matters: buying the camera without ever setting the `security` rule yields permanent deterrence at condition 100 (no wear, no service), while an agent that follows the advertised flow binds the rule, wears the camera to 0 in 100 nights and loses deterrence until it pays the 30,000c service. The rule is strictly worse than no rule - a hidden optimal strategy and an inverted incentive (Medium: hidden state / agent friction).
-- Fix: gate `installedSecurityCameras` on an enabled `security` rule bound to the camera (or on `assetForRule(state, 'security')` returning it), so deterrence requires the same execution seam that drives wear; alternatively wear cameras for deterrence regardless of rules.
-- Positive regression: camera with no enabled rule -> no deterrence (or wear); camera with a bound, serviced, powered rule -> deterrence and wear both apply.
-- Negative regression: an unpowered or worn camera still counts zero; the notice-only Night effect remains honest.
+## Method
 
-Method: [verification.md](verification.md).
+[verification.md](verification.md). Every material claim is **source-verified** unless explicitly marked otherwise.

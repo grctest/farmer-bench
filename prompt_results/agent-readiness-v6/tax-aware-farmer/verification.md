@@ -2,76 +2,57 @@
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime behavior was **not re-probed**: no `bun test`, no check chain, no model provider, no
-dispatcher probe (none authorized).
+| Item | Value |
+| --- | --- |
+| Seed | `42` (recorded setup; no run executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | "standard diversified farm" via `buildStartingState` |
+| Horizon | 365 days |
+| Date of audit | 2026-12-13 |
 
-## What was verified (source-verified)
+## Evidence classes
 
-- Tax read tools all route through `stateDerivedTaxPosition` / `buildFinancialReport`
-  (`observe.ts:1782`, `finance-filings.ts:126`, `observe-alerts.ts:861`, `observe-views.ts:3985`).
-- `set_tax_election` calls `applyTaxElection`; marker `tax_election:<year>:<class>`; once per year
-  (`finance-tax.ts:144-190`, `tax.ts:243-315`).
-- `pay_estimated_tax` posts to `prepaid_taxes` and tracks `taxPrepaidCents`
-  (`finance-tax.ts:109-136`); `stateDerivedTaxPosition` reads `prepaid_expenses` (`tax.ts:326`).
-- `file_tax_return` window, once-per-year guard, prepayment/refund/payable settlement and marker
-  format (`finance-tax.ts:196-395`).
-- `postUnderpaymentPenalty` and `postYearEndTaxExtension` run at Night
-  (`lending-night.ts:140-141`); `taxAuditNight` runs in `finance-system.ts:178-183`.
-- `propertyTaxNight` -> `applyPropertyTax` accrues day 1 and pays installments day 31/214
-  (`obligations-night.ts:517`, `property-tax.ts:23-155`).
-- `close_period`, `get_balance_sheet`, `get_cash_flow_statement` registered with engine callers
-  (`finance-tax.ts:401-499`).
-- Basis recording is idempotent and ledger-derived (`tax.ts:51-79`, `458-492`).
+- **source-verified** - read from current source at the cited symbol (all findings).
+- **committed-artifact** - dated repo artifacts read but not treated as current proof (prior reports).
+- **runtime-probed** - none. No fixed-seed dispatcher probe was authorized; runtime behavior is **not re-probed**.
+- **historical** - prior reports (TAX-01/03/04) consulted after the source pass, for ID preservation only.
 
-## What was not verified
+## Source map read
 
-- A profitable tax-timed season or second filing cycle (needs a probe).
-- Actual underpayment/audit outcomes under seed 42.
-- Runtime dispatcher acceptance of every alias (source schema read only).
+- Registry/dispatch: `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY:787`, `mutationToolArgKeys:347-368`, `availableToolsForState:955-979`, `providerVisibleTools:986-988`, `exportToolSchemas:1052-1114`), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME:303-331`, `fallbackArgKeysFor:1411-1430`), `src/farmbench/tools/registry-types.ts` (`normalizeToolArgKeys:358-406`), `src/farmbench/runner/tool-validation.ts` (`validateToolArgs:286-351`), `src/farmbench/runner/dispatcher.ts` (`invokeTool:924`, `invokeToolCore:1008`).
+- Tax tools: `src/farmbench/tools/registry/finance-tax.ts`, `finance-filings.ts`, `finance.ts`, `observe.ts` (`get_tax_status:1764-1782`).
+- Tax engine: `src/farmbench/engine/tax.ts` (all exported symbols), `calibrated-finance.ts`, `property-tax.ts`, `parcel-transfers.ts`, `finance/transfers-night.ts`, `finance/lending-night.ts`, `finance/tax-audit-night.ts`, `finance/obligations-night.ts`.
+- Ledger/reports: `src/farmbench/engine/ledger.ts` (`closePeriod:554-601`), `financial-report.ts`.
+- Capital paths: `src/farmbench/tools/registry/machinery.ts` (buy/sell), `structures.ts`, `leases.ts`, `inputs.ts`.
+- Invariants/scoring: `src/farmbench/engine/state/invariants.ts`, `scoring.ts`.
+- Docs: `lat.md/finance.md`, `finance-night.md`, `machinery-labor.md`, `land-water.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `README.md`, `CHANGELOG.md`. `lat.md/agent-readiness.md`, `remediation-state.md` and `code-quality-improvements.md` do not exist in this checkout; `lat search` returned no results (semantic search unavailable), so direct reads and `grep` were used.
 
-## rg / grep queries used
+## Verified (source)
 
-- `applyTaxElection|deferredIncomePosition|deferIncome|depreciationScheduleCents|expensingDeductionCents|cashBasisTaxableIncome|stateDerivedTaxPosition|postUnderpaymentPenalty|applyPendingAssetSaleGains|applyPendingLandSaleGains|postYearEndTaxExtension|postTaxDepreciationNight`
-  - located every definition and caller.
-- `TAX_FILING_THRESHOLD_CENTS|profitAndLossCents|balanceSheetCents|cashFlowCents|trialBalanceCents|closePeriod|taxAuditNight|propertyTaxNight|buildFinancialReport|buildBalanceSheetReport|buildCashFlowReport`
-  - located Night order and statement callers.
-- `prepaid_expenses|prepaid_taxes` - proved the readout/filing account mismatch.
-- `name: 'get_tax_forms'|...` - confirmed registration of every cited tool.
+- Registration, phases and readouts of the tax tools; `set_tax_election` presence and semantics.
+- Basis recording from purchase memos, including the double key.
+- Annual deduction repetition and the prepaid-cap deduction.
+- Filing window, once-per-year guards, prepayment/refund/payable settlement, unsupported-deduction assessment.
+- Underpayment penalty Night path, extension memo, property-tax accrual and installments, capital-gain classification with holding-period gate.
+- Period close zeroing income accounts and the resulting tax measurement effect.
+- Statement tools and their engine callers.
 
-## Evidence summary
+## Not verified in this batch
 
-| Class | Used |
-|-------|------|
-| source-verified | yes (all findings) |
-| committed-artifact | only for economic framing |
-| runtime-probed | no |
-| historical | prior TAX-01/TAX-03/TAX-04 notes treated as leads, re-checked |
+- Any runtime behavior (dispatcher acceptance, seeded audit outcomes, 365-day tax economics) - **not re-probed**.
+- No test suite or check chain was run (workspace rules); test files were not executed.
+- `lat check` was not run; no `lat.md/` edits were made.
 
-## Not re-probed note
+## Queries run
 
-Source arithmetic can prove a defect (the wrong prepaid account, the unconditional property-tax post)
-but cannot prove a dispatcher path succeeds.
+- `lat search` -> no results (no semantic key); direct reads and `grep` for `stateDerivedTaxPosition`, `taxElectionState`, `applyTaxElection`, `recordPurchaseBasis`, `recordedPurchaseBasisCents`, `section179DeductionCents`, `bonusDepreciationPct`, `prepaidInputCapCents`, `postTaxDepreciationNight`, `postUnderpaymentPenalty`, `postLandSaleGain`, `applyPendingAssetSaleGains`, `applyPropertyTax`, `closePeriod`, `pay_estimated_tax`, `file_tax_return`, `set_tax_election`.
+- Python one-liners reading `src/farmbench/tools/input-schema-fallbacks.json` (data inspection only).
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified against current source only (no runtime, no bash; reads/greps through the file tools).
+- None observed: the workspace mount was readable; no EIO retries were needed.
+- Semantic search unavailable (no API key); tooling limitation, not a source finding.
 
-- TX-51-A - still true: `tax.ts:324-327` reads `prepaid_expenses`; `finance-tax.ts:115,129` post to `prepaid_taxes`/`taxPrepaidCents`; `finance-tax.ts:270` files from `taxPrepaidCents`. Confirmed Medium.
-- TX-51-B - still true: `property-tax.ts:119-126` computes the shortfall, `:127-148` posts the full installment; `obligations-night.ts:547-558` records the candidate afterwards. Confirmed Medium.
-- TX-51-C - still true and re-graded Medium -> High: `tax.ts:87-105` excludes `capital_gains`; `tax.ts:920-936,1002-1018` move the gain out of `other_income` into it; `capitalGainsAccountCents` (`tax.ts:865-868`) has no consumer outside `tax.ts`. The reclassification actively removes taxable ordinary income, so the defect is an exploitable tax shield.
-- TX-51-D - still true: `finance-tax.ts:144-190` mutates the election; `tax.ts:202-205,253-260` echo the expensing/cost args as ignored. Confirmed Low (the prompt's TAX-01 "no mutation" note is stale).
-- TX-51-E - still true: `deferIncome` (`tax.ts:818-824`) has no caller; `deferredIncomePosition` (`tax.ts:832-842`) is used only at `finance-tax.ts:283`.
-- TX-51-F - mechanism true (`tax.ts:1068-1069` skip) but the stated consequence is inverted: a skipped reclassification leaves the gain in `other_income`, which is taxed; the reclassification is what moves it to the untaxed `capital_gains` bucket. Corrected; fix re-targeted to a `BASIS_MISSING` notice gated on TX-51-C.
-- NEW-01 - `tax.ts:333` clamps the readout prepaid to income while `finance-tax.ts:270-273` uses the full prepayment.
-- NEW-02 - `tax.ts:642-650` duplicates the income-account list from `tax.ts:87-105` without the clamp.
+## Deliverable set
 
-Grep/read queries used in this pass:
-- `prepaid_expenses|prepaid_taxes` and `prepaid_taxes|taxPrepaidCents` (engine vs registry)
-- `export function (stateDerivedTaxPosition|measuredTaxIncomeCents|postLandSaleGain|deferIncome|deferredIncomePosition|applyPendingAssetSaleGains|underpaymentPenalty|estimatedTaxDue|applyTaxElection|validateTaxElection|recordPurchaseBasis|postTaxDepreciationNight|applyPendingLandSaleGains|postUnderpaymentPenalty)` in `src/farmbench/engine/tax.ts`
-- `capitalGainsAccountCents|CAPITAL_GAINS_ACCOUNT_ID`, `deferIncome|deferredIncomePosition`, `applyPendingAssetSaleGains|applyPendingLandSaleGains|postLandSaleGain` across `src/farmbench`
-- `other_income` in `machinery.ts`/`structures.ts` (to prove the sale posting direction)
-- `export function accountBalanceCents` (`ledger.ts:357`, normal-direction balances)
-- `postUnderpaymentPenalty|postYearEndTaxExtension` (`lending-night.ts:140-141`), `taxAuditNight|propertyTaxNight` (`finance-system.ts:178,183,191`)
-
-Evidence-class summary: all re-checked claims are source-verified; no committed-artifact claim was re-used; runtime-probed remains absent.
+`README.md`, `01-orientation.md`, `02-elections.md`, `03-capital-timing.md`, `04-filings.md`, `05-property-tax-gains.md`, `06-year-end.md`, `07-profit.md`, `findings-and-fixes.md`, `verification.md`.

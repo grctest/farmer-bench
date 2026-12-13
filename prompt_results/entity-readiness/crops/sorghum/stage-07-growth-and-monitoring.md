@@ -1,40 +1,34 @@
-# Stage 7 – Growth and monitoring
+# Stage 07 - Growth and monitoring (`sorghum`)
 
-**Stage question:** Does the stand advance planted → emergence → vegetative → boot → flowering → grain fill → mature at 1,300 GDD with a 38 °C ceiling, is vernalization irrelevant, is quality stage-gated, and does `get_field_status` publish population, stage, predicted flowering and stress?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** planted -> emergence -> vegetative -> boot -> flowering -> grain fill -> mature; `createCropStand`, `gddForDay`, `stageForGdd`, `advanceStandDayWithClimate`, `effectiveGddForDay`, `photoperiodFactor` advance the 1,300-GDD stand at a 38 C ceiling; `vernalizationProgress` irrelevant; `dailyQualityProduct` stage-gated; `get_field_status` publishes population, stage, predicted flowering, water/N stress, next enabling tool.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – status tool exposed | source-verified |
-| Reachable | Pass – read-only | source-verified |
-| Executed | Pass – daily tick advances stand | source-verified |
-| Effective | Pass – stage gates quality and harvest | source-verified |
-| Observable & recoverable | Pass – stage/population/stress published | source-verified |
-| Settled & durable | Pass – stand persists | source-verified |
-| Repeatable & economical | Pass | source-verified |
+The sorghum stand should accrue thermal time, integrate stress, and expose actionable state.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| `createCropStand` | `phenology.ts` | SV | present |
-| `stageForGdd` / `stageForStandGdd` | `phenology.ts:465`, `phenology.ts` current authority | SV | live |
-| `advanceStandDayWithClimate` | `phenology.ts` | SV | live |
-| `effectiveGddForDay` (solar modifier) | `phenology.ts:1064` | SV | live |
-| `photoperiodFactor` | `phenology.ts:1034` (`daylightResponseFactor`), `observe-views.ts:1963` | SV | live |
-| Vernalization not required | `sorghum.json:9` (`vernalization_included: false`) | SV | irrelevant |
-| `dailyQualityProduct` stage-gated | `phenology.ts:701,967` | SV | live |
-| Status publishes stand facts | `tools/registry/observability.ts:460+` (`get_field_status`) | SV | live |
+| Gate | Result | Evidence |
+|---|---|---|
+| Stand creation | Pass | `src/farmbench/engine/phenology.ts#createCropStand` |
+| GDD / stages | Pass | `#gddForDay`, `#stageForGdd`, `#STAGE_GDD_FRACTIONS`, `#stageForStandGdd` |
+| Live advance | Pass | `#advanceCropStandTick` from `src/farmbench/engine/crop-completion.ts` (line 1839) and `src/farmbench/engine/crop-zones.ts` (line 830) |
+| Prompt-named advance | Fail (Low) | `#advanceStandDayWithClimate` has no caller outside `phenology.ts` |
+| Effective GDD / photoperiod | Pass | `#effectiveGddForDay`, `#photoperiodFactor`; `agronomy.ts` line 1169, `crop-zones.ts` line 792 |
+| Vernalization irrelevant | Pass | `sorghum.json` `vernalization_included: false` |
+| Stage-gated quality | Pass | `#dailyQualityProduct`, `#CROP_STRESS_WEIGHTS.sorghum` [0.21,0.16,0.19,0.15,0.15,0.14] |
+| Observation | Pass | `get_field_status`, `get_field_harvest_outlook`; `harvestExplainView` |
 
 ## Trace
 
-`runTick` (`tick.ts:87`) → weather/day GDD → `advanceStandDayWithClimate` → `stageForStandGdd` → `dailyQualityProduct` → quality/health accumulation → `buildObservation` → `get_field_status` view (population, stage, predicted flowering, water/N stress, next enabling tool).
+`createAgronomySystem` -> per-field pass -> `effectiveGddForDay` -> `advanceCropStandTick` -> `addQualitySample`/`dailyQualityProduct` -> persisted stand -> `buildObservation` -> `get_field_status`.
 
-## Source-verified specifics
+## Findings
 
-- `sorghum.json:9` sets `vernalization_included: false`, so `VERNALIZATION_REQUIRED_CHILLING_HOURS` does not bind sorghum.
+- SG-10 (Low): `advanceStandDayWithClimate` is dead; the live symbol is `advanceCropStandTick`.
 
-## Gaps
+## Notes
 
-- I did not run a stand to maturity; stage progression is source-read.
+Both whole-field and zoned stands use the same advance authority. No runtime probe.

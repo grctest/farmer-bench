@@ -1,74 +1,43 @@
-# Verification — resilient-power/automation farmer
-
-## What was verified
-
-- `src/farmbench/engine/power-system.ts` read in full (power state, generator usability,
-  load, availability factor, outage reporting, nightly burn, export settlement, reserve alert).
-- `src/farmbench/engine/automation-assets.ts:146-275` and `:460-569` (purchase gates,
-  duplicate refusal, wear, service, sale and generator-capacity clearing).
-- Symbol searches for generator/auto-transfer and carry-over resume functions across
-  `src/farmbench/engine`.
-
-## What was NOT verified
-
-- Runtime behaviour of power/automation/carry-over paths (not re-probed).
-- Full bodies of `automation.ts#runNightAutomations`, `automation-effects.ts#applyAutomationEffect`,
-  `scheduler/carry-over.ts#autoResumeDecision` beyond the searched signatures and comments.
-- Exact `scoring.ts#assembleNav` residual formula (read via symbols, not full body).
-- 365-day repeated-outage vs no-backup economics.
-
-## rg queries used
-
-- `export function buyAutomationAsset|export function serviceAutomationAsset|export function sellAutomationAsset|generator_auto_transfer|GENERATOR_REGISTRATION`
-- `export function autoResumeDecision|export function resumeConditionsMet|export function applyResumeCancel|pause`
-
-## Evidence summary
-
-| Class | Count |
-|---|---|
-| source-verified | M-39-A, L-39-B |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | M-39-1 (carried lead; does not reproduce in current source) |
+# Verification - resilient power and automation
 
 ## Fixed setup
 
-seed 42, current ruleset, opening scenario `standard diversified farm`, horizon 365 days,
-runtime **not re-probed**.
+- Seed: 42 (recorded; no run executed)
+- Ruleset: `realism_v1` (sole ruleset)
+- Opening scenario: default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty)
+- Horizon: 365 days
+- Runtime: **not re-probed** (no app, dispatcher probe, test suite or model provider was run)
 
-## Enhancement pass
+## What was verified (source-verified)
 
-Re-verified against current source (all **source-verified**; runtime not re-probed):
+| Query | Result |
+| --- | --- |
+| `grep -n "export function" power-system.ts` | `generatorInfrastructureFactor:124`, `generatorUsable:136`, `installedAutomationLoadKw:159`, `generatorReserveHoursForState:177`, `derivePowerAvailabilityFactor:196`, `powerAvailable:236`, `reportGridOutage:248`, `generatorBurnForNight:334`, `generatorNightFuelLitres:349`, `advancePowerNight:363`, `installGenerator:477` |
+| `read power-system.ts:90-540` | bounds, burn, notices, ledger postings, install/clear semantics |
+| `grep runNightAutomations src/` | Night caller `scheduler/index.ts:2236-2245` |
+| `read automation.ts:498-823` | rule evaluation, stale cancel, power gates, proposed vs active orders |
+| `read carry-over.ts:640-835` | autoResumeDecision ordering, operator-pause hold, cancel pricing |
+| `grep allowOperatorResume src/` | `carry-over.ts:632`, `:741`; `scheduler/index.ts:1858`; `scheduler.ts:1542` |
+| `read scheduler/index.ts:1640-1900` | weather/zone resume pass, breakdown-only operator resume pass |
+| `read automation-assets.ts:149-260, 530-640` | buy/service/sell, unique ids, residual proceeds, generator clearing |
+| `read scoring.ts:372-407, 717-723, 848-860, 1085-1110` | residual capital, power bucket, NAV assembly, haircuts |
+| `grep failedInfrastructureKinds/failedStorageSpoilageFactor src/` | `housing.ts:594`, `field-work-irrigation-gates.ts:46`, `market-system.ts:642`, `storage.ts:2427` |
+| `read infrastructure.ts:139-390, 730-813` | registration cost, inspect/repair, refuel |
 
-- **M-39-A:** `power-system.ts#advancePowerNight` (342-415) still sets `carrying` from
-  `generatorUsable` only (`:351`) while `#powerAvailable` (`:215-224`) enforces
-  `generatorKw * generatorInfrastructureFactor >= installedAutomationLoadKw`; burn/ledger
-  `:353-372`; Night caller `automation.ts:797`. Confirmed; fix valid as written.
-- **L-39-B:** `automation-assets.ts#serviceAutomationAsset` (462-503) debits `equipment`
-  (`:476-484`); `#sellAutomationAsset` credits `equipment` for condition-priced proceeds
-  (`:515-530`). Corrected the NAV claim: `scoring.ts#automationCapitalCents` (221-231) is
-  condition-based and `#assembleNav` (674) applies it at `:692`; the machinery bucket is
-  machine resale value (`:574-577`), so the `equipment` ledger balance is not a NAV input.
-  The profit/income-statement defect stands.
-- **M-39-1 carried lead:** `power-system.ts#generatorUsable` (`:132-152`) still returns true
-  when `automationAssets` exists with no `generator_auto_transfer` asset (`:143-147`); it
-  only fails on a present-but-worn transfer asset (`:148-151`). Does not reproduce.
-- **NEW-01:** `automation-assets.ts#automationLoadWithinBackup` (289-293) omits
-  `generatorInfrastructureFactor`, consumed at `tools/registry/operations.ts:766` and
-  `observe-views.ts:1588`.
+## What was not verified
 
-Could not re-verify: runtime power/automation/carry-over behaviour and 365-day economics
-(no dispatcher probe authorized).
+- Registry/schema/dispatcher parity for every power and automation tool.
+- Whether `applyResumeCancel`'s sunk-cost booking can double-charge work already paid at order start.
+- Sensor purchase and `get_nav_breakdown` internals beyond their registry entries.
+- Any 365-day run, repeated-outage arm or no-backup control.
 
-Reads/greps used in this pass:
+## Environment limitations
 
-- read `src/farmbench/engine/power-system.ts` (full), `src/farmbench/engine/automation-assets.ts`
-  (full), `automation.ts:470-812`, `scheduler/carry-over.ts:80-119,620-780`,
-  `scoring.ts:200-250,460-505,540-610,595-705`, `tools/registry/operations.ts:700-894`,
-  `tools/registry/infrastructure.ts:100-240`, `lat.md/land-water.md`
-- grep `advancePowerNight|runNightAutomations`, `automationLoadWithinBackup`,
-  `automationCapitalCents|sensorCapitalCents|assembleNav`,
-  `paused_operator|paused_weather|paused_zone_blocked`, `get_power_status`
+- None encountered (no mount EIO on any path read).
 
-Evidence-class summary for this pass: source-verified for every re-checked claim;
-committed-artifact 0; runtime-probed 0; historical = M-39-1.
+## Evidence summary
+
+- 0 Critical, 0 High, 2 Medium (P-39-01, P-39-02), 2 Low (P-39-03, P-39-04).
+- M-39-1: not reproducible as described at current `generatorUsable`.
+- Overall verdict: **Partially functional**.
+- Economic result: **not verifiable** without an authorized fixed-seed run.

@@ -1,140 +1,118 @@
 # Findings and fixes - deferred payment fee
 
-All findings are **source-verified**; no dispatcher probe was run.
+All findings are **source-verified** against the current tree. No dispatcher probe was run
+(runtime not re-probed); the fixed evidence setup would be seed `1`, current ruleset,
+"standard diversified farm", 365 days.
 
-Enhancement pass (source re-verification, no probe): 5 confirmed, 0 corrected,
-0 invalidated, 1 new. See the summary at the end.
+Severity scale: Critical (money mint / state corruption), High (advertised capability dead,
+materially misleading, economically exploitable), Medium (partial mechanic, hidden state,
+material agent friction), Low (localized drift).
 
-## F-72-1 - The deferred-payment storage fee is never charged
+## F-72-01 - `deferredPayStorageFeeCents` has no live caller: the storage fee is never charged
 
-- **Severity:** High (advertised capability dead)
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/calibrated-finance.ts:107` (`deferredPayStorageFeeCents`);
-  receivable booking `src/farmbench/engine/marketing-contracts.ts:1233`, `:1256`, `:1432`;
-  collection `:835`
-- **Why it matters:** the helper is exported but has no caller in `src/`. The deferred-pay path
-  books the full sale revenue to `receivables` and later collects it in full. Waiting therefore
-  costs nothing, and the published 5 cents/bu/month schedule is pure documentation. There is also
-  no contract field for storage months, so the fee cannot even be quoted.
-- **Fix:** derive the storage term from `paymentDay - deliveryDay`, persist it on the contract,
-  compute the fee at delivery, and book `receivable = revenue - fee` with the fee posted to
-  `marketing` (or deduct at collection). Ignore any caller fee argument.
+- **Severity:** High (published calibrated schedule is dead; delayed settlement has no price)
+- **Location:** `src/farmbench/engine/calibrated-finance.ts:107-120`
+  (`deferredPayStorageFeeCents`), `:44` (`CONTRACT_FEE_BANDS.deferredPayStorage`),
+  `src/farmbench/engine/marketing-contracts.ts:636-662` (signing charges only min-price
+  fees), `:1258-1300` (delivery books the receivable gross), `:855-892` (collection pays
+  the receivable).
+- **Why it matters:** a grep over `src/` finds only the definition (plus the unit test at
+  `tests/unit/engine/calibrated-finance.test.ts:63-64`). No engine, registry or Night call
+  computes the fee; the deferred-pay contract stores no storage months and never deducts
+  anything. The seller defers payment for free, and the published 5c/bu/month schedule
+  never reaches the ledger.
+- **Fix:** derive storage months from delivery to payment (and the post-Jan-1 flag from
+  `paymentYearIndex > deliveryYearIndex`), persist `storageFeeCents` on the contract and
+  deduct it once at recognition or collection with an explicit settlement line.
 - **Regression scenarios:**
-  - Positive: a 3-month deferred payment of 1,000 bu books a 15,000-cent fee; cash + fee equals revenue.
-  - Negative: a caller-supplied `storageFeeCents` is ignored and echoed; a post-Jan-1 payment is fee-free.
+  - Positive: 1,000 bu delivered day 200 and paid day 290 charges 15,000c exactly once.
+  - Negative: payment after Jan 1 charges zero; a caller-supplied fee is ignored and
+    echoed.
 
-Re-verified: `src/farmbench/engine/calibrated-finance.ts:107-120` is the only occurrence of
-`deferredPayStorageFeeCents` in `src/farmbench`; booking at `marketing-contracts.ts:1233`,
-`:1256`, `:1432`, collection at `:835-870` (source-verified).
+## F-72-02 - Buyer default is unreachable: nothing writes the `buyer_default:` marker
 
-Fix assessment: Valid as written. The caller must derive `paymentAfterJan1` explicitly
-(e.g. `paymentYearIndex > deliveryYearIndex`), because `paymentDay` alone cannot express it.
-Ship together with F-72-3's persisted term.
-
-## F-72-2 - The buyer-default haircut is unreachable from the public surface
-
-- **Severity:** High (advertised capability dead)
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/marketing-contracts.ts:148`
-  (`BUYER_DEFAULT_HAIRCUT_PCT`), `:836` (marker read), `:309` (marker clear)
-- **Why it matters:** no workflow writes `buyer_default:<contractId>`; only collection reads it
-  and an appeal clears it. The 50% haircut, blacklisting and write-off notices can only fire from
-  pre-seeded state, so an ordinary run never prices buyer nonpayment.
-- **Fix:** add a public buyer-default event/tool (or a seeded NPC default) that writes the
-  marker, and surface the default history in standing.
+- **Severity:** High (advertised haircut never applies in a real run)
+- **Location:** `src/farmbench/engine/marketing-contracts.ts:150-152`
+  (`buyerDefaultKey`), `:855-859` (read at collection), `:143-148`
+  (`BUYER_DEFAULT_HAIRCUT_PCT`), `src/farmbench/engine/observe-views.ts:1478-1484`
+  (observation), `src/farmbench/tools/registry/market-channels.ts:365` (appeal clears).
+- **Why it matters:** the marker is only read or cleared; no tool, event, Night pass or
+  standing threshold records it. Unit tests inject it directly, so the haircut branch is
+  exercised only in tests. The farm can never experience buyer nonpayment, and
+  `appeal_contract_default` can never have a real denial to appeal. `lat.md` documents
+  the gap, which confirms it is not a hidden runtime path.
+- **Fix:** add a state-derived default writer (payment overdue by N days, a seeded buyer
+  failure event, or a standing threshold) that records the marker and emits a notice with
+  `appeal_contract_default` as the enabling tool.
 - **Regression scenarios:**
-  - Positive: a marked default pays 50% of the receivable once and blacklists the buyer.
-  - Negative: an unmarked contract collects 100%; a second collection pass pays nothing.
+  - Positive: a missed payment records the marker and collection pays 50% with a loss
+    notice.
+  - Negative: an on-time payment never records a marker; the evening tick never applies a
+    second haircut.
 
-Re-verified: `marketing-contracts.ts:148`, `:151-153`, `:836-841`; marker clear
-`:301-313`; the appeal tool is the only clearer (`market-channels.ts:314-322`) and no writer
-exists (grep `buyer_default`/`buyerDefaultKey`). `lat.md/marketing-channels.md` already
-documents that no workflow writes the marker, so the capability is known-dead rather than
-silently dead (source-verified).
+## F-72-03 - Deferred payment is plain spot with no premium or deferral discount
 
-Fix assessment: Valid as written. Note `clearBuyerDefaultMarkers` wipes every marker for
-that buyer, so decide whether one granted appeal should also clear markers on contracts not
-yet collected.
-
-## F-72-3 - Deferred-pay contracts carry no storage term or fee quote
-
-- **Severity:** Medium (agent friction / hidden state)
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/marketing-contracts.ts:645-680`
-- **Why it matters:** even a correct fee helper has no inputs on the contract. The agent cannot see
-  or plan the cost of a deferred sale.
-- **Fix:** persist `storageMonths`/`storageFeeCents` and return them from signing and status.
-
-Re-verified: `marketing-contracts.ts:645-680`, deferred fields `:666-672` (source-verified).
-
-Fix assessment: Valid as written; it is the schema half of F-72-1 and should share one
-change.
-
-## F-72-4 - The collection-delay branch is dead by calibration
-
-- **Severity:** Medium (partial mechanic)
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/marketing-contracts.ts:163`
-  (`BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0`), `:909-928`
-- **Why it matters:** `recoverableCents` is always zero, so no `collection` scheduled item is ever booked
-  and `settleDueCollections` is unreachable in normal play despite being documented.
-- **Fix:** calibrate a positive recovery rate, or delete the branch and its notices to avoid dead code.
-
-Re-verified: `marketing-contracts.ts:163` (`BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0`),
-`:902-929` (a `collection` item is booked only when recoverable > 0); no other producer of
-`collection` scheduled items exists (grep `kind: 'collection'`) (source-verified).
-
-Fix assessment: Needs improvement. The doc comment at `:158-163` declares the permanent 50%
-loss to be the published design, so calibrating a recovery changes that contract. Prefer
-deleting the dead branch and its notices unless a recovery band is published and
-`BUYER_DEFAULT_HAIRCUT_PCT` is recalibrated with it.
-
-## F-72-5 - Deferred collection runs in the evening pass, not the Night pass
-
-- **Severity:** Low (documentation drift)
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/marketing-contracts.ts:822`; caller
-  `src/farmbench/engine/market-system.ts:435`
-- **Why it matters:** `settleDueForwardContracts` and `settleDueCollections` both require
-  `phase === 'evening'`, while `lat.md/finance-night.md` describes Night settlement. Behaviour is
-  correct in the evening pass but the documented timing is wrong, and the contract status is not
-  re-checked before collection.
-- **Fix:** move collection into the Night composer or update the docs; re-check contract status.
-
-Re-verified: `marketing-contracts.ts:821-832` (due filter has no status check), `:822`
-(evening gate), caller `market-system.ts:435` (source-verified).
-
-Fix assessment: Valid as written; moving collection to Night changes posting order (and
-therefore run-hash order), so it must land with a reference-baseline update. The
-stage-5 claim that a delivered contract could be "later cancelled" was wrong:
-`cancel_forward_contract` only accepts status `open` (`advanced-systems.ts:1357-1363`); the
-real exposure is a contract already `defaulted` that still carries a receivable and is
-collected in full at its payment day.
-
-## New findings (enhancement pass)
-
-### NEW-01 - A moisture-spec rejection makes the forward-contract invariant fail
-
-- **Severity:** High (the advertised contract moisture spec cannot settle; the phase advance can be rejected)
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/marketing-contracts.ts:1160-1167` (rejected lot is skipped and counted), `:1260-1271` (excused quantity), `:1419-1446` (status and delivered fields); `src/farmbench/engine/state/invariants.ts:1720-1733`; rejection point `src/farmbench/runner/dispatcher.ts:1518-1535`
-- **Why it matters:** a lot wetter than the contract `maxMoisturePct` is skipped and its bushels are counted in `moistureRejectedQuantity`. `excusedQuantity` is then removed from the shortfall, but it is never counted in `deliveredQuantity`; with zero shortfall the code sets `deliveredQuantity = contract.quantity - excusedQuantity`. Every non-open contract must satisfy `deliveredQuantity + shortfallQuantity === contract.quantity`, and a settled one must have `deliveredQuantity === contract.quantity`, so any delivery with a moisture rejection (e.g. a 20%-moisture lot against `maxMoisturePct: 15`) produces `INVARIANT_VIOLATION` and the tool result or phase advance is rejected with no state change.
-- **Fix:** make settlement and invariant agree on excused bushels: require `deliveredQuantity + shortfallQuantity + min(quantity, moistureRejectedQuantity ?? 0) === quantity`, and for `settled` require `deliveredQuantity + min(quantity, moistureRejectedQuantity ?? 0) === quantity`. (Folding the excused bushels into `deliveredQuantity` instead would also need the `grossDeliveredQuantity >= deliveredQuantity` check relaxed.) Keep `grossDeliveredQuantity` as physical intake.
+- **Severity:** Medium (no time value, no risk price)
+- **Location:** `src/farmbench/engine/marketing-contracts.ts:609-611` (deferred uses
+  `spotPrice`, forward uses `forwardOfferPriceCents`), `:519-531` (payment may be up to a
+  year later).
+- **Why it matters:** a seller who delivers now and is paid up to a year later receives the
+  same price as a cash spot sale and pays no storage fee, so the deferral is economically
+  free for the buyer. The published forward premium and the calibrated storage band are
+  both bypassed by choosing `deferred_pay`.
+- **Fix:** price deferred pay as spot minus the storage/time discount (or spot plus a
+  deferral premium), using the same calibrated band; keep the caller out of the price.
 - **Regression scenarios:**
-  - Positive: sign a forward with `maxMoisturePct: 15`, deliver a 20%-moisture lot -> settlement succeeds, the contract is settled, and `assertStateInvariants` passes.
-  - Negative: a lot above the elevator severe-moisture gate is still skipped without being excused (it keeps its shortfall), and a genuinely short dry delivery still becomes `defaulted` with a positive shortfall and a buyback penalty.
+  - Positive: a 6-month deferral yields a lower net price than cash spot, by the
+    calibrated schedule.
+  - Negative: a caller `price` argument still cannot change the deferred price.
 
-## Enhancement pass summary
+## F-72-04 - Deferred receivable is carried at par in NAV; no exposure is derived from it
 
-Re-verified against current source on 2026-12-08; no dispatcher probe was run.
+- **Severity:** Medium (risk not reflected)
+- **Location:** `src/farmbench/engine/scoring.ts:1093` (receivables haircut 1),
+  `:1611-1629` (`deferredSaleClawbackCents`), `:1686-1741`
+  (`terminalNavAssessment` reads a caller-supplied exposure),
+  `src/farmbench/season/attempt.ts:136`, `:168`.
+- **Why it matters:** the pending receivable is an asset at face value even though it is unpaid and defaultable, and the 20% settlement-risk clawback only runs when a runner config supplies `deferredSaleExposureCents`. Nothing derives that exposure from `pending_payment` contracts, so the deferred stream's risk is invisible to NAV.
+- **Fix:** derive the exposure from pending deferred receivables (sum of `receivableCents` for `pending_payment`) for terminal NAV, or document the exposure as operator-only.
 
-| ID | Disposition |
-| --- | --- |
-| F-72-1 | Confirmed (High) |
-| F-72-2 | Confirmed (High) |
-| F-72-3 | Confirmed (Medium) |
-| F-72-4 | Confirmed (Medium) |
-| F-72-5 | Confirmed (Low) |
-| NEW-01 | New (High) |
+## F-72-05 - `signForwardContract` claims to reserve crop quantity but no reservation exists
 
-Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.
+- **Severity:** Medium (hidden state; overselling possible)
+- **Location:** `src/farmbench/engine/marketing-contracts.ts:410` (doc comment), `:665-694`
+  (contract persisted with no reservation field), `:1160-1172` (delivery iterates lots).
+- **Why it matters:** the doc says the accepted contract "reserves the committed crop quantity", but no reservation state is written. An agent can sign several deferred-pay contracts for the same crop beyond inventory; the first delivery settles, later ones become shortfalls with buyback penalties. The contract status cannot show "committed but unsold".
+- **Fix:** track reserved quantity per contract on the market state (or in `programsState.funds`) and subtract it from available inventory, or correct the doc and surface the shortfall risk in the sign result.
+
+## F-72-06 - The fee schedule is not published and the fee has no settlement line
+
+- **Severity:** Low (orientation drift)
+- **Location:** `src/farmbench/engine/marketing-contracts.ts:57-90`
+  (`contractFeeBandMenu` omits `deferredPayStorage`),
+  `src/farmbench/tools/registry/quotes.ts:725-763` (`get_contract_terms`),
+  `:780-812` (`get_contract_settlement`).
+- **Why it matters:** an agent reading the fee menu or settlement lines would conclude deferred payment is free; the deferred band exists only in `CONTRACT_FEE_BANDS`. There is also no pre-sign quote for a prospective contract.
+- **Fix:** add the deferred band (per month) to the menu, add `storageFeeCents`/`paymentMonths` to settlement rows, and expose a read-only contract quote.
+
+## F-72-07 - Collection runs in Evening (not Night) and the payment-year shift is silent
+
+- **Severity:** Low (documented phase and hidden rule)
+- **Location:** `src/farmbench/engine/marketing-contracts.ts:845-849`,
+  `src/farmbench/engine/market-system.ts:551`, `marketing-contracts.ts:519-531`.
+- **Why it matters:** the prompt and docs describe Night settlement, but collection is gated on the Evening phase of the market tick. Also a requested `paymentDay <= deliveryDay` is not rejected (only equality is); it silently becomes a next-year payment, and the sign result does not explain the shift.
+- **Fix:** move collection into the Night pass (or fix the docs) and echo the resolved `paymentYearIndex` with its reason in the signing result.
+
+## Summary
+
+| ID | Severity | Class |
+| --- | --- | --- |
+| F-72-01 | High | storage fee helper dead |
+| F-72-02 | High | buyer default unreachable |
+| F-72-03 | Medium | free deferral / no time value |
+| F-72-04 | Medium | receivable at par, no derived exposure |
+| F-72-05 | Medium | no quantity reservation |
+| F-72-06 | Low | fee schedule not published / no fee line |
+| F-72-07 | Low | Evening collection / silent next-year shift |
+
+Counts: Critical 0 · High 2 · Medium 3 · Low 2.

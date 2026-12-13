@@ -1,32 +1,32 @@
-# Neighbour farmer (`neighbour-hansen`) audit index
+# Hansen Family Farm neighbour readiness audit
 
-**Entity:** `neighbour-hansen`, "Hansen Family Farm" neighbour, and the NPC farm `npc-hansen` (both exist; enhancement pass).
-**Overall verdict:** Partially functional.
-**Technical support:** Partially functional. The neighbour `neighbour-hansen` exists with the exact
-catalog attributes (160 acres, corn, 0.8 km north, standing 50), standing is a bounded persisted
-value, complaints/drift/trade/donation/equipment-share tools exist, and the elevator queue is
-unified. `npc-hansen` also exists as a named competitor (`src/farmbench/catalog/data/competitors/competitors.json:5-17`),
-distinct from the neighbour. Remaining gaps: neighbour standing lives outside the `COUNTERPARTY`
-map (Low), complaint paths do not mirror the reputation graph (NEW-01), and equipment sharing
-mints standing at lend with no return enforcement (NEW-02).
-**Economic result:** Not verifiable from source alone. No fixed-seed 365-day run was performed
-(runtime not re-probed).
+Entity: `neighbour-hansen` ("Hansen Family Farm", kind farm, 160 acres, corn, 0.8 km north,
+standing 50) and its distinct NPC competitor `npc-hansen` (640 acres, NAV 420000000 c,
+corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor capacity, conservative). Scope:
+standing, trade terms, complaints and drift, equipment lend/borrow, donation, shared elevator
+slots, and year-boundary durability. The relationship has no home-life component.
 
-**Evidence setup:** seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. No dispatcher probe was authorized.
+**Overall verdict: Partially functional** (technical support). Economic result **not
+demonstrated**.
 
-## Enhancement pass
+- Technical support: **Partially functional.** Identity, standing bands, standing-derived trade
+  prices, complaint-driven standing loss, NPC elevator-slot competition and reputation mirroring
+  are real and persisted. But there is no pre-spray neighbour-notification gate, the 30 m water
+  setback is a readout only, and equipment lend/borrow moves cash and records without moving
+  machine capacity.
+- Economic result: **Not demonstrated.** No fixed-seed 365-day relationship run was performed.
 
-Verdict unchanged: **Partially functional**. Counts across the 4 original findings: confirmed 1,
-corrected 1, invalidated 2 (NF-01, NF-03), new 2 (NEW-01, NEW-02). Details in
-[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and
-[verification.md](verification.md#enhancement-pass).
+Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
+**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
 
-## Files
-- [stage-identity-and-standing.md](stage-identity-and-standing.md) — stages 1, 2, 3
-- [stage-capacity-and-trades.md](stage-capacity-and-trades.md) — stages 4, 5, 6
-- [stage-complaints-and-duties.md](stage-complaints-and-duties.md) — stages 7, 8, 9
-- [stage-elevator-interaction.md](stage-elevator-interaction.md) — stage 10
-- [stage-failures-economics-durability.md](stage-failures-economics-durability.md) — stages 11, 12, 13
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Stages: [01](stage-01-identity-reachability.md) · [02](stage-02-best-worst-relations.md) ·
+[03](stage-03-standing-credential-reputation.md) · [04](stage-04-shared-capacity-elevator.md) ·
+[05](stage-05-trade-assignment-delegation.md) · [06](stage-06-prices-terms-settlement.md) ·
+[07](stage-07-safety-complaints.md) · [08](stage-08-performance-autonomy.md) ·
+[09](stage-09-trade-lend-borrow-donate.md) · [10](stage-10-elevator-buyer-coop.md) ·
+[11](stage-11-failure-modes.md) · [12](stage-12-economics-invariants-repeatability.md) ·
+[13](stage-13-event-driven-durability.md)
+
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+Finding counts: **0 Critical · 0 High · 2 Medium · 4 Low** (NF-01..NF-06).

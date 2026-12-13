@@ -1,27 +1,31 @@
-# Stage 4 — Best and worst use
+# Stage 4: Best and worst use
 
-Goal: good and bad use produce different, observable outcomes (benefit in-window; waste/burn/penalty out-of-window or over-applied).
+Entity `biochar`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Behaviour | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Out-of-window stages (flowering, grain_fill, mature) | `soil-amendments.ts:102-111` | source-verified |
-| Out-of-window refusal | `soil-amendments.ts:235-237` `OUT_OF_WINDOW` | source-verified |
-| Over-application penalty (third active same id) | `soil-amendments.ts:215-218`, `:263-275`; 900¢/acre | source-verified |
-| Penalty persisted on record | `soil-amendments.ts:316`, `:371-373` | source-verified |
-| Penalty surfaced as alert | `soil-amendments.ts:406-417` | source-verified |
-| Uptake capped | `soil-amendments.ts:73-74` `MAX_AMENDMENT_UPTAKE_FACTOR = 1.2`; `:488-490` | source-verified |
-| Stack bound | `MAX_ACTIVE_AMENDMENTS_PER_ID = 2` (`:218`) | source-verified |
-| Expiry window alert | `soil-amendments.ts:378-379`, `:418-426` (30 days) | source-verified |
-| No caller rate / no burn from over-rate | `soil-amendments.ts:221-231` signature has no rate argument | source-verified |
+| Best use | Apply during vegetative stages: uptake ×1.07 and water ×1.12 for 730 days (`src/farmbench/engine/soil-amendments.ts:38-46`; `src/farmbench/engine/agronomy.ts:1795, 1969`). | source-verified |
+| Window | Flowering, grain-fill and mature stands are refused (`src/farmbench/engine/soil-amendments.ts:102-111`). | source-verified |
+| Worst use: stacking | A third simultaneously active record of the same id books 900 ¢/acre waste (`:214-275`). | source-verified |
+| Worst use: expiry | Records stop contributing after the authored duration; a 30-day expiry alert fires first (`:378-430`). | source-verified |
+| Idempotency | A same-day repeat returns `OK` with cost 0 and no second record (`:250-262`). | source-verified |
+| Caps | Uptake 1.2, water uplift 0.3 (`:73-74, 488-504`). | source-verified |
+| Observability | Over-application and expiry alerts name `apply_soil_amendment` (`:387-430`). | source-verified |
 
 ## Trace
 
-- Best use: apply once in a non-reproductive stage on a nutrient-limited field; uptake 1.07 and water 0.12 enter the agronomy quality product while active.
-- Worst use: applying during flowering/grain-fill/mature is refused. Applying a third concurrent biochar record is accepted but charges 900¢/acre extra, and adds no uptake past the 1.2 cap.
-- There is no dose/rate argument, so "wrong rate" cannot occur; the only waste lever is stacking.
+- Public tools: `apply_soil_amendment`, `get_amendment_status`.
+- Engine mutation: `applySoilAmendment` (`src/farmbench/engine/soil-amendments.ts:221-376`).
+- Persisted state: `field.amendments`.
+- Observation/alert: `amendmentAlerts` (`:387-430`).
 
-## Assessment
+## Findings
 
-Good vs bad timing and stacking do differ and are observable. The penalties are economic (cash + alert), not modelled burn/leaching. Stage verdict: **partially functional** (window + stack penalty; no rate/leaching penalty). See BC-06.
+- **B-1 (High):** the late-window path is a harness error instead of a domain rejection (see stage 3).
+- **B-2 (Medium):** expired records are never pruned. Records are only appended (`src/farmbench/engine/soil-amendments.ts:355, 473`), no removal exists, and the cap is checked first (`:246-249`), so after six lifetime applications the tool is permanently blocked even when all records are expired.
+
+## Stage verdict
+
+**Partial.** Good use is rewarded and over-stacking is penalised, but late use is misclassified and the lifetime cap eventually closes the tool.

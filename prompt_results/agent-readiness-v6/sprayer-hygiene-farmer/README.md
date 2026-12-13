@@ -1,57 +1,78 @@
-# Sprayer-hygiene farmer audit (agent-readiness v6)
+# Sprayer-hygiene farmer - agentic readiness audit (re-run)
 
-Source-first audit of the spray-hygiene / chemical-steward tech tree in
-`/workspace/farmer-bench`. Prompt: `prompts/scenario-prompts/36-sprayer-hygiene-farmer.md`.
+Source-only audit of the chemical-handling-steward persona (sprayer
+registration, changeover cleaning, rinsate disposal, pollinator notices, label
+compliance) against current source. No runtime probe was run.
 
-## Fixed evidence setup
+## Fixed setup
 
-- `seed`: 42
-- `rulesetId`: current ruleset (standard label policy unless a run config sets `strict`)
-- opening scenario: `standard diversified farm`
-- horizon: 365 days
-- runtime: **not re-probed** (no operator authorization for a dispatcher probe; no
-  `bun test`, no check chain, no model provider, no `lat` CLI in this run)
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed** (no public-dispatcher probe authorized)
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional.** Technical support and economics are reported
+separately.
 
-- Technical support: the registration, changeover, rinsate, label-gate, drift and
-  observation seams exist and are wired into real handlers and Night/ledger paths.
-  Several hygiene sub-loops are incomplete or leak (see findings).
-- Economic result: **not established.** No runtime probe was authorized, so neither
-  profitability nor loss for this persona is claimed. Source arithmetic shows the
-  hygiene costs are real (cleanout 4000c, rinsate 1500c, illegal fine 25000c) but the
-  storage/efficacy path is not tied to actual sprayed inventory, so the clean-equipment
-  premium cannot be shown to pay back from source alone.
+- **Technical support:** the hygiene surface is registered and mostly real:
+  registration validates an owned delivered machine, cleanout posts a fixed
+  cost and clears residue per machine, rinsate disposal is idempotent per
+  machine/day with a seeded illegal-detection fine, contamination is recorded
+  per machine and field, and label/drift/resistance checks have live callers.
+  Gaps: pollinator notice coverage trusts a caller apiary id that is never
+  validated; stored-pesticide expiry is an optional record unlinked from the
+  real inventory lots the spray consumes; unregistered sprayers skip changeover
+  entirely; and storage/notice arithmetic truncates at the year boundary.
+- **Economic viability:** **not established**. Cleanout costs, fines and
+  efficacy penalties post to real accounts, but no fixed-seed 365-day run
+  exists in this re-run.
 
-## Stage index
+## Documents
 
-| Stage | File | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Registration and loads | [stage-2-registration.md](stage-2-registration.md) | Partially functional |
-| 3 Changeover | [stage-3-changeover.md](stage-3-changeover.md) | Partially functional |
-| 4 Rinsate | [stage-4-rinsate.md](stage-4-rinsate.md) | Functional (source) |
-| 5 Pollinators and storage | [stage-5-pollinators-storage.md](stage-5-pollinators-storage.md) | Partially functional |
-| 6 Label gates | [stage-6-label-gates.md](stage-6-label-gates.md) | Functional (source) |
-| 7 Standing | [stage-7-standing.md](stage-7-standing.md) | Partially functional |
-| 8 Profit | [stage-8-profit.md](stage-8-profit.md) | Not verifiable (economics) |
+| Document | Covers |
+|---|---|
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
+| [stage-2-registration-loads.md](stage-2-registration-loads.md) | Registration and loads |
+| [stage-3-changeover.md](stage-3-changeover.md) | Changeover and override |
+| [stage-4-rinsate.md](stage-4-rinsate.md) | Rinsate disposal |
+| [stage-5-pollinators-storage.md](stage-5-pollinators-storage.md) | Pollinators and storage |
+| [stage-6-label-gates.md](stage-6-label-gates.md) | Label gates |
+| [stage-7-standing.md](stage-7-standing.md) | Standing, drift, complaints |
+| [stage-8-profit.md](stage-8-profit.md) | Profit, repeat, durability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, fixes, regressions |
+| [verification.md](verification.md) | Verified/not verified, queries, limits |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 3 High, 4 Medium, 1 Low.
-Verification: [verification.md](verification.md).
+## Evidence labels
 
-## Finding summary by severity
+`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. Every
+claim here is `source-verified` unless stated otherwise.
 
-- Critical: 0
-- High: 3 (H-36-1, H-36-2, H-36-3)
-- Medium: 4 (M-36-3, M-36-4, M-36-5, NEW-01)
-- Low: 1 (L-36-6)
+## Prior-finding status re-derived from source
 
-## Enhancement pass
+- H-36-1 (invented apiary notice coverage) - **still open**: `notifyPollinators`
+  checks only the field (`sprayer-hygiene.ts:775-808`) and
+  `pollinatorNoticeActive` matches field + date only (`:867-886`).
+- H-36-2 (free/unlinked stored pesticide) - **partially fixed, still open**:
+  the tool now prices storage from the catalog product (`registry/sprayer-hygiene.ts:174-188`),
+  but the storage record is still a separate representation from `state.inventory`
+  and its quantity/shelf life are caller-authored (`sprayer-hygiene.ts:808-865`).
+- M-36-3 (per-machine contamination never written/consumed) - **partially fixed**:
+  `recordContamination` writes `contaminationByMachine` and `cleanSprayer`
+  clears per machine (`sprayer-hygiene.ts:296-360,589-650`), but production
+  efficacy `sprayEfficacyForField` (`agronomy-spray-efficacy.ts:6-27`) does not
+  pass a machine id, so only the status readout consumes the per-machine map.
+- L-36-5/L-36-7 (schema aliases) - not re-reported; the exported `manage_sprayer`
+  key table includes the handler's camelCase args
+  (`input-schema-fallbacks.json`).
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional** (unchanged). Re-verified against current source: 7 findings
-confirmed, 0 corrected, 0 invalidated, 1 new (`NEW-01` storage records are
-append-only, so expiry damage and the 24-record cap are permanent). Runtime
-remains **not re-probed**.
+## Severity counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 2 |
+| Medium | 1 |
+| Low | 2 |

@@ -1,49 +1,38 @@
-# Verification - custom drilling
+# Verification - custom drilling (`drill`)
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+Source-only audit of the current tree (`/workspace/farmer-bench`). No app, dispatcher, test suite, check chain or model provider was run. Fixed setup for any future probe: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Semantic `lat search` was unavailable; navigation used direct reads.
 
-- `src/farmbench/engine/contractor-capacity.ts`: `BASE_RATE_CENTS.drill = 2800`, `PEAK_WEEK.drill = 6`, `BASE_POOL_CREW_DAYS.drill = 20`.
-- `src/farmbench/tools/registry/machinery/hire-contractor.ts`: drill -> `plant_field` enabling map (257) and `ENABLING_TOOL_REQUIRED` (264-267), single ledger posting (~1085).
+## Verified in this session (source-verified)
+
+- `src/farmbench/engine/contractor-capacity.ts`: `ContractorService`, `CONTRACTOR_SERVICE_IDS`, `CONTRACTOR_SERVICE_LABELS`, `BASE_RATE_CENTS` (2,800 for drill), `PEAK_WEEK` (6), `SEASON_SPREAD_WEEKS` (3), `BASE_POOL_CREW_DAYS` (20), `CONTRACTOR_CANCELLATION_PCT` (0.25), `contractorPoolCrewDays`, `contractorBookedShare`, `contractorRemainingCapacityPct`, `contractorQuotedRateCents`, `nextWeekWithCapacity`, `nextWeekWithCapacityFor`, `contractorWeekQuote`, `bookContractor`, `cancellationPenaltyCents`, `reputationAdjustedContractorCapacityPct`.
+- `src/farmbench/engine/commercial-helpers.ts`: `CONTRACTOR_RATE_CEILING_MULTIPLE` (2.5), `contractorRate` (quadratic share curve, 10c rounding, 7,000c ceiling for drill).
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts`: `hireContractorToolEntry`, immediate-use rejection, 8-week horizon, written-window booking, locked cost, offered-rate handling, booking item/spec.
+- `src/farmbench/tools/registry/machinery.ts`: `get_machinery_status`, `get_contractor_market`, `cancel_contractor_booking`, `CONTRACTOR_SERVICES`/labels.
+- `src/farmbench/tools/registry-work-order-planting.ts`: `contractorBookingForPlanting`, booking gate, seed gate, soil/frost gates, effect data, seed consumption.
+- `src/farmbench/tools/registry-work-order-zones.ts` and `src/farmbench/tools/registry-work-order-activation.ts`: activation and binding of plant orders.
+- `src/farmbench/engine/scheduler/index.ts`: machine/operator requirement for queued planting.
+- `src/farmbench/engine/coop-system.ts`: `boundPlantApplication`, `contractorBookingFieldEffect`, `deferAwaitingEnablement`, `settleDueContractorBookings`, `settleBookingForfeiture`.
+- `src/farmbench/engine/labor-system.ts`: Night caller at 563.
+- `src/farmbench/engine/observe-views.ts` and `observe-alerts.ts`: contractor observation block and notice-to-tool map.
+- `src/farmbench/tools/registry/foundation.ts` and `advanced-systems.ts`: shared market view and published service list.
+- `src/farmbench/tools/registry.ts` and `src/farmbench/runner/dispatcher.ts`: external-labour gating.
+- `src/farmbench/engine/reputation.ts` and `labour-management.ts`: contractor standing and external-labour policy.
+- `lat.md/machinery-labor.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/crop-operations.md`, `lat.md/scheduler.md`.
 
 ## Not verified
 
-- Whether `plant_field` validates the returned booking id (PL-N1).
-- Runtime dispatch and reputation deltas.
-- Any economic outcome (no probe).
+- Any runtime dispatch, seeded run or economic outcome.
+- Profitability of the 2,800-7,000c/acre charge against a realized stand.
+- Whether the scheduler completes a given plant order inside a booking window in a real run.
+- Exact NAV deltas (source-derived only).
 
-## Enhancement pass
+## Environment
 
-Re-read against current source (read/grep only; no bash, no lat CLI, no dispatcher probe). All claims below are **source-verified**.
+- Workspace `/workspace/farmer-bench` readable throughout; no EIO was encountered on the paths read.
+- Only files under `prompt_results/entity-readiness/contractors/custom-drilling/` were written.
 
-### What was re-verified
+## Evidence classes
 
-- Published terms: `contractor-capacity.ts:60-102` - `drill` base 2800c, peak week 6, pool 20; ceiling `2.5x` = 7000c (`commercial-helpers.ts:13`, `16-29`); cancellation 25% (`contractor-capacity.ts:102`). Confirmed.
-- Enabling rejection: `hire-contractor.ts:254-276` - immediate `drill`/`plant` returns `ENABLING_TOOL_REQUIRED` with `enablingTool: 'plant_field'` (corrected from the cited `256-285`).
-- Enabling action: `registry-work-order-planting.ts:1515-1518` requires seed inventory when a catalog is present; cold soil blocks only at zero predicted germination (`1333-1372`); frost risk is a hard gate (`1443-1467`). Confirmed, so seed and soil gates stay with `plant_field`.
-- Booking hand-off (PL-N1): `contractorBookingForPlanting` (`registry-work-order-planting.ts:196-284`, called at `685`) validates booking kind/service/field/window/reuse and written terms; the id is persisted (`1329-1331`) and Night matches the exact order (`coop-system.ts:788-799`). Resolved positively.
-- Booking horizon: **8 weeks**, not 9 - `hire-contractor.ts:493`, `171`; `contractor-capacity.ts:415-417`; `machinery.ts:653`, `1927`. Corrected.
-- Ledger: one contractor posting at `hire-contractor.ts:1085-1097` (immediate) and `coop-system.ts:1235-1247` (booked). Confirmed.
-- Reputation deltas: `+2` at `hire-contractor.ts:1136-1150` and `coop-system.ts:1248-1275`; `-3` at `coop-system.ts:605-634`. Source-verified (runtime unprobed).
-- Distinction from `plant`: separate service ids, labels and pools; both map to the `plant` operation (`hire-contractor.ts:773-784`; `contractor-capacity.ts:20-99`). Confirmed.
-
-### What could not be re-verified
-
-- Runtime dispatch and end-to-end execution.
-- Any economic outcome (no seeded run).
-- Economic magnitude of the shared capacity-hint issue (NEW-02 in `custom-combine-harvest`).
-
-### Queries used
-
-- grep: `contractorSource|seeded_regional_market|npc_arena`, `contractorScore`, `cancellationPenaltyCents|contractorCancellationPenaltyCents`, `haul_load`, `publishedCustomJobOffers|Custom grain haul`.
-- read: `contractor-capacity.ts` (full), `hire-contractor.ts` (full), `commercial-helpers.ts`, `machinery.ts:400-510`, `620-700`, `1950-2016`, `registry-work-order-planting.ts:100-300`, `300-700`, `700-1520`, `coop-system.ts:555-890`, `observe-views.ts:3700-3830`, `lat.md/machinery-labor.md`.
-
-### Evidence-class summary
-
-| Class | Count |
-|---|---|
-| source-verified | all enhancement claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 relied on |
+source-verified: all findings and stage claims above. committed-artifact: `lat.md/*` design statements. runtime-probed: none. historical: prior-run PL-N1 note (re-checked in source, now resolved).

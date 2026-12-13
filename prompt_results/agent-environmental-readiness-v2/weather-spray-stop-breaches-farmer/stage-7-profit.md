@@ -1,26 +1,30 @@
-# Stage 7 — Profit
+# Stage 7 - Profit: does a fixed-seed year reward obeying stops?
 
-Does a fixed-seed 365-day year reward obeying stops and punish breaches, or are they advisory only?
+## What works (source-verified)
 
-## Evidence matrix
+- Breaching a stop cutoff costs real cash (2 hours x 1,500c rebook debit), records a violation,
+  and can file a seeded drift complaint with standing/cash consequences
+  (`src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/spray-ticket-terms.ts#priceSprayStopBreach`,
+  `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`).
+- Ticket precision lowers drift odds, so a well-written ticket with read-back is materially safer
+  (`applySprayTicketDriftTerm`).
+- Drift exposure scales with wind and geometry, so spraying in high wind is a real risk.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | cash, standing, violation all visible |
-| Reachable | Yes | breach path on every completed spray |
-| Executed | Not re-probed | no dispatcher probe authorized |
-| Effective | Source-supported | priced penalty + standing debit |
-| Observable | Yes | notice + cash + standing readouts |
-| Settled | Yes | ledger entry posted |
-| Repeatable | Yes | seeded weather and once-keyed notices |
+## What is broken or missing
 
-## Trace
+- **Obeying is voluntary by default.** The automatic pause exists only under the strict ticket
+  policy; a profit-maximising agent that never opts in will simply complete sprays and pay the
+  breach price when it happens, which may be cheaper than a pause plus manual rescheduling.
+- The penalty is flat and bounded, so repeated breaches across many spray orders are cheap
+  relative to a skipped spray.
+- No post-spray rainfast rework (Stage 6) means there is no loss from spraying too close to rain -
+  only the pre-spray gate.
+- No paired driver/test exercises "obey the stop" vs "work through it" on one seed, so the profit
+  claim is not evidenced.
 
-- Mechanism: a breach charges `SPRAY_STOP_COST_HOURS` (2) × `SPRAY_STOP_HOURLY_COST_CENTS` and docks neighbour standing through the drift chain, plus a compliance violation that feeds the inspection lottery (`src/farmbench/engine/compliance.ts:882`).
-- Obeying instead costs the pause and a reschedule (`src/farmbench/engine/scheduler/index.ts:998`), not cash.
-- Source symbols: `src/farmbench/engine/crop-operations.ts:1185`, `:1217`; `src/farmbench/engine/spray-ticket-terms.ts:287`.
-- Evidence class: `source-verified` for the mechanism; `not re-probed` for the year-level delta.
+## How to fix
 
-## Result
-
-Technical: consequential, not advisory. Economic: a breach is a genuine multi-channel cost (cash + standing + inspection risk), so the incentive points the right way. Whether the delta is large enough to dominate a season, and whether an agent can actually clear a profit obeying stops, is not established here because no runtime probe was allowed. The `scripted-year-baseline` is unprofitable on seeds 1–3 (README), which does not isolate the spray lens.
+1. Enforce stops by default and scale the breach cost with exposure/duration (Stage 3/5).
+2. Add post-spray rainfast rework (Stage 6).
+3. Add a paired test/driver on a fixed seed: stop-and-resume vs work-through, asserting cash,
+   complaints and terminal NAV.

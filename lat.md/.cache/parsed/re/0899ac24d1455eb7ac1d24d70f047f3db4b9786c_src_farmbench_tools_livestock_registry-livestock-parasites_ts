@@ -1,2 +1,2 @@
-v6:b251e3f462b48d34532cf693cca568c1ec694cb8
-{"path":"src/farmbench/tools/livestock/registry-livestock-parasites.ts","symbols":[{"name":"handleParasiteActions","kind":"function","startLine":26,"endLine":365,"signature":"function handleParasiteActions("}],"timings":{"readMs":2.526923999997962,"hashMs":0.02841200000329991,"cacheReadMs":2.8319050000027346,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.597196000002441}}
+v6:da62e3a8c57c6dcaff82aab99c20ea88fd19cb89
+{"path":"src/farmbench/tools/livestock/registry-livestock-parasites.ts","symbols":[{"name":"handleParasiteActions","kind":"function","startLine":26,"endLine":377,"signature":"function handleParasiteActions("}],"timings":{"readMs":2.7970409999979893,"hashMs":0.05828900000778958,"cacheReadMs":2.156061999994563,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.0498920000100043}}

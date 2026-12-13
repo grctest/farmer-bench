@@ -1,30 +1,41 @@
 # Stage 1 - Orientation
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+Can the agent see transition days, unreachable-this-run flags, record gaps, credit
+status, stacking conflicts, deadlines and enabling tools?
+
+**Stage verdict: fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-|------|--------|----------|-------|
-| Exposed | Pass | `src/farmbench/tools/registry/certification.ts:388` (`get_certifications`), `records.ts:57` (`get_records_status`), `advanced-systems.ts:253` (`get_ecosystem_markets`) | source-verified |
-| Reachable | Pass | read-only tools, phase `*` (`certification.ts:391`, `records.ts:59`) | source-verified |
-| Executed | Pass | handlers read persisted state only | source-verified |
-| Effective | Pass | `certification.ts:404-492` publishes transition days, `unreachableThisRun`, records complete, audit schedule, enabling tool | source-verified |
-| Observable/recoverable | Pass | `enablingTool` is `log_certification_record` when certified but records incomplete (`certification.ts:476-485`) | source-verified |
-| Settled/durable | N/A | read-only | - |
-| Repeatable | Pass | pure reads | source-verified |
+| Gate | Evidence | Class | Status |
+|---|---|---|---|
+| Exposed - certifications | `get_certifications` registered once (`src/farmbench/tools/registry/certification.ts`) | source-verified | pass |
+| Exposed - records | `get_records_status` registered once (`operations-log` registry group) | source-verified | pass |
+| Exposed - credits | `get_ecosystem_markets` registered once (`advanced-systems.ts#advancedSystemsToolEntries`) | source-verified | pass |
+| Exposed - obligations | `get_upcoming_obligations` registered once | source-verified | pass |
+| Exposed - observation | `get_observation` (`src/farmbench/engine/observe.ts#buildObservation`) | source-verified | pass |
+| Exposed - profit levers | `get_profit_levers` (`src/farmbench/tools/registry/profit-levers.ts`) | source-verified | pass |
+| Reachable | read-only `get_` tools; no opening-state prerequisite | source-verified | pass |
+| Executed - certification readout | `get_certifications` reports per definition: `premiumCarryoverOnly`/`reachableThisRun`/`unreachableThisRun` from `certificationUnreachableThisRun`, plus `daysRemaining` from `certificationDaysRemaining` (`certification.ts:400-460`) | source-verified | pass |
+| Executed - records readout | `get_records_status` publishes `recordsDue` and `operationsLogCoverage` from persisted work orders/log entries (`operations-log.ts:287,292`) | source-verified | pass |
+| Executed - ecosystems readout | `get_ecosystem_markets` publishes enrollment/credit/NAV and pending clawback per record (`advanced-systems.ts:303`, `ecosystem-markets.ts:773,844`) | source-verified | pass |
+| Effective - deadlines | obligations derive from application days, FSA election/payment days (`fsaElectionDayFor`), and market record expiry (`expireEcosystemRecordsForState`) | source-verified | pass |
+| Observable / recoverable | each readout names the next tool where a rejection is possible (`apply_certification`, `file_log_entry`, `verify_ecosystem_credits`) | source-verified | pass |
+| Settled / durable | read-only | source-verified | pass |
 
 ## Trace
 
-- **Tool/schema:** `get_certifications` (no required args), `get_records_status` (`limit` optional, `records.ts:71-73`), `get_ecosystem_markets` (`advanced-systems.ts:256-276`).
-- **Registration/availability:** all registered as `readOnly: true`; certification phase `*`, records phase `*`.
-- **Handler:** `certificationToolEntries`, `recordsToolEntries`, `ecosystemTool`.
-- **Engine mutation:** none.
-- **Scheduler/Night:** none.
-- **Persisted state/invariants:** reads `extendedSystems.certifications`, `extendedSystems.operationsLog`, `ecosystemMarkets.records`.
-- **Observation/alert:** `get_certifications` exposes `reachableThisRun`, `premiumCarryoverOnly`, `recordsComplete`, `lastAuditSkipped`; `get_ecosystem_markets` exposes per-record NAV and pending clawback (`advanced-systems.ts:265-276`).
-- **Ledger/NAV:** read-only NAV readout.
-- **Source symbols:** `src/farmbench/tools/registry/certification.ts:get_certifications`, `src/farmbench/tools/registry/records.ts:get_records_status`, `src/farmbench/tools/registry/advanced-systems.ts:ecosystemTool`.
-- **Evidence class:** source-verified.
+- Public tools: `get_certifications`, `get_records_status`, `get_ecosystem_markets`,
+  `get_upcoming_obligations`, `get_observation`, `get_profit_levers`.
+- Registration: `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`), filtered by
+  `availableToolsForState`.
+- Handler: certification readout (`certification.ts`), operations-log readout
+  (`operations-log.ts`), ecosystem readout (`advanced-systems.ts`).
+- Persisted state: `extendedSystems.certifications`, `extendedSystems.operationsLog`,
+  `ecosystemMarkets.records`, `programsState`.
+- Observation: structured snapshot fields and compliance/record alerts.
 
-The agent can see transition days, the unreachable-this-run flag, record gaps, credit status and enabling tools. Stacking conflicts are surfaced at enrolment (`PROGRAM_CONFLICT`) rather than in a read-only dashboard; deadlines surface through `get_upcoming_obligations` and notices.
+## Gaps
+
+- No enterprise margin for the certification/credit portfolio; the agent sees fees,
+  premiums and payments only through scattered readouts (see stage 7).

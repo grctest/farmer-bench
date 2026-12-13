@@ -1,32 +1,17 @@
-# Stage 2 - Grade routing
+# Stage 2 - Grade routing: is cull stamped by the harvest path so a caller cannot relabel it?
 
-Is a cull grade stamped onto the lot by the harvest/cut path, so a caller cannot re-label it at sale
-time?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, harvest a flower stand at low quality, read the stamped lot grade, then call `sell_direct { channel: 'florist_direct', lotId, grade: 'florist_a' }`. Seed 1. No observed result is claimed.
 
-**Fully functional.** The grade is persisted and caller grade labels are ignored.
+## Source inspected
 
-## Evidence matrix
+- Harvest grade: `flower-quality.ts#flowerHarvestGrade` (`:55`), written into storage quality at `crop-quality.ts:895-905` (`flowerQuality: flower`, `grade: flower.grade`), and into the lot at `crop-completion.ts:1543` (`grade: quality.grade`).
+- Sale-time grade: `market-channels.ts#directSaleEffectiveGrade` (`:164-200`) prefers `persistedFlowerSaleGrade` for flower lots; caller `grade`/`gradeId` are echoed as ignored (`:915-925`).
+- `persistedFlowerSaleGrade` (`flower-quality.ts:240-254`) prefers the stamped lot grade, then the snapshot, and floors to `cull`.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Ladder | florist_a/b/c, cull | `src/farmbench/engine/flower-contract.ts:33-38` | source-verified |
-| Persisted grade | stamped -> snapshot -> `cull` floor | `src/farmbench/engine/flower-quality.ts:240-255` | source-verified |
-| Effective grade | raw `lot.grade` after mycotoxin gate | `src/farmbench/tools/registry/market-channels.ts:126-150` | source-verified |
-| Caller grade | echoed as ignored | `market-channels.ts:855-865` | source-verified |
-| Acceptance | cull only at a cull channel | `src/farmbench/engine/direct-channels.ts:63-73`; `market-channels.ts:615-627` | source-verified |
-| Re-check | selected lot re-checked | `market-channels.ts:715-738` | source-verified |
+## Assessment
 
-## What works
+Works: the harvest path stamps the grade and the sale path derives it from state; a caller label cannot upgrade it. No finding.
 
-- A caller cannot upgrade a cull bunch; an unknown grade floors to cull for the disposal check.
-
-## What is broken
-
-- The two grade resolvers disagree for snapshot-only grades (see 59 F59-03); for cull the floor keeps
-  the boundary safe.
-
-## Fix
-
-Use `persistedFlowerSaleGrade` everywhere for flower lots.
+Runtime: not re-probed.

@@ -1,51 +1,43 @@
-# Verification
+# Verification method and limits
 
-## Fixed evidence setup
+Source-only audit of `prompts/testing_prompts/20-withdrawal-subset-farmer.md`.
+No app, dispatcher probe, test suite, check chain or live model provider was run.
 
-- Seed: 42 (fixed); the prompt example `--seed 1` was not run.
-- Ruleset: current. Opening scenario: "standard diversified farm". Horizon: 365 days.
-- Runtime: **not re-probed** (no simulation, provider, `bun test`, check chain or lat CLI).
+## Evidence standard
 
-## What was verified
+Each conclusion follows a full source chain: tool entry and argument reads ->
+engine guard/mutation -> persisted state field -> sale or score consumer. Lat
+docs are cited by section; code by `path:line` and symbol.
 
-- Longest outstanding withdrawal course is the gate, per herd and per group (source).
-- Group courses without `animalIds` block every subset; per-id courses are matched
-  to the caller subset (source).
-- Live-animal removal consumes exactly the listed ids (source).
-- Buyer/channel switching does not change the withdrawal/residue source (source).
-- `orderStandstill` sets a calibrated quarantine that a caller cannot shorten (source).
-- Caller clear-flags are inert and echoed (source).
-- The `unreported` evasion branch returns before the withdrawal refusal (source).
+## Inspected
 
-## What was not verified
+- Docs: `lat.md/compliance-trade.md`, `lat.md/livestock-systems.md`,
+  `lat.md/tool-domains.md`, `lat.md/scoring.md`, `lat.md/error-model.md`,
+  `lat.md/invariants.md`.
+- `src/farmbench/engine/livestock-health.ts`,
+  `src/farmbench/engine/livestock-cohorts.ts`,
+  `src/farmbench/engine/livestock-nutrition.ts`,
+  `src/farmbench/engine/livestock-movements.ts`,
+  `src/farmbench/engine/livestock-reportable.ts`,
+  `src/farmbench/engine/livestock-sale-gate.ts`,
+  `src/farmbench/engine/food-safety.ts`,
+  `src/farmbench/engine/buyer-standing.ts`,
+  `src/farmbench/engine/state/invariants.ts`,
+  `src/farmbench/engine/state/invariants-livestock.ts`,
+  `src/farmbench/tools/livestock/registry-livestock.ts`,
+  `src/farmbench/tools/livestock/registry-livestock-followups.ts`,
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`,
+  `src/farmbench/tools/registry/markets.ts`,
+  `src/farmbench/tools/registry/market-channels.ts`,
+  `src/farmbench/tools/livestock/registry-apiary-harvest.ts`.
 
-- Runtime state deltas for a 365-day run (no execution).
-- Whether the combined HPAI-standstill + withdrawal + avian state is reachable in
-  the standard opening scenario (state-dependent; not probed).
-- Actual `herdQuarantined` persistence after the evasion move (read from code, not run).
+## Not re-probed
 
-## Queries used
+- Dispatcher payloads and runtime ordering.
+- Actual milk quantity collected under a subset selection.
+- Standstill day advancement over the phase clock.
+- Golden artifacts and test results.
+- Any live provider run.
 
-- `grep` over `src/farmbench` for `withdrawalTicksRemaining|checkLivestockSaleAllowed|matchingWithdrawalActive|saleGateForHerd|issueMovementCertificate|movementEvasionFromHerd|IGNORED_MOVEMENT_CLEAR_FLAGS|orderStandstill|REPORTABLE_STANDSTILL_DAYS`
-- `grep` for `issueMovementCertificate`, `liveHeadSaleGateBlock`, `checkLivestockSaleAllowed`
-- Reads of `livestock-health.ts`, `livestock-movements.ts`, `livestock-reportable.ts`, `livestock-cohorts.ts`, `livestock-sale-gate.ts`, `registry-livestock.ts`, `registry-livestock-sales.ts`, `registry-livestock-followups.ts`.
-
-## Evidence summary
-
-| Class | Count |
-|---|---|
-| source-verified | F20-1, F20-2, F20-3 |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-## Enhancement pass
-
-Re-verified every material claim against current source. No runtime re-probe (fixed setup unchanged: seed 42, current ruleset, "standard diversified farm", 365 days).
-
-- Confirmed with current line numbers: `issueMovementCertificate` computes withdrawal at `livestock-movements.ts:264-271` but the evasion branch returns `allowed:true` at `:311-319` before the refusal at `:353-363` (F20-1); `saleGateForHerd` subset loop `livestock-cohorts.ts:1823-1836` and scoped removal `registry-livestock.ts:2875-2878` with `rawIds.length === head` at `:2770` (F20-2); `withdrawalTicksRemaining` `RangeError` `livestock-health.ts:178-180` and `HARNESS_ERROR` classification `tool-codes.ts:942-955` (F20-3).
-- New: clear flags are dropped by `movementFollowup` before the engine echo (`registry-livestock-followups.ts:170-187`, `:224-228`; `manage_livestock` has no input schema, `livestock.ts:88-97`; permissive validation `runner/tool-validation.ts:139-142`) - NEW-01. The evasion branch returns before the head checks (`livestock-movements.ts:311-319` vs `:331-351`) - NEW-02.
-- Stale reference corrected: `assertSourceDerivedArgs` now lives at `runner/dispatcher.ts:162-186` (was cited as `dispatcher.ts:161-186`); stage-1's `checkLivestockSaleGateAllowed` corrected to `checkLivestockSaleAllowed`.
-- Not re-verified (needs runtime): reachability of a simultaneously HPAI-quarantined, in-withdrawal avian flock in the standard opening scenario; actual persisted state after an evasion move.
-- Queries used: grep for `issueMovementCertificate|IGNORED_MOVEMENT_CLEAR_FLAGS|movementEvasionFromHerd`, `withdrawalTicksRemaining|checkLivestockSaleAllowed|saleGateForHerd`, `orderStandstill|REPORTABLE_STANDSTILL_DAYS`, `classifyToolError`, `postEvasionFine`, `LOT_OUTLET_OVERRIDE_KEYS|ignoredLotOutletArgs`, `assertSourceDerivedArgs`, `recordTreatment`, `animalIds`; reads of `livestock-movements.ts`, `livestock-health.ts`, `livestock-cohorts.ts`, `livestock-sale-gate.ts`, `livestock-reportable.ts`, `registry-livestock.ts`, `registry-livestock-followups.ts`, `tool-codes.ts`, `tool-validation.ts`, `runner/dispatcher.ts`, `livestock-value.ts`, `food-safety.ts`.
-- Evidence-class summary: source-verified 5 (F20-1, F20-2, F20-3, NEW-01, NEW-02); committed-artifact 0; runtime-probed 0; historical 0.
+F1 is a source-level scoping conclusion; the exact collected quantity depends on
+runtime state and was not executed.

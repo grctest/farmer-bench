@@ -1,26 +1,28 @@
-# Gate 7 — Recoverable at real cost
-
-**Verdict: Fully functional (source-verified).**
+# Gate 07 — Recoverable at real cost
 
 Treatment, diagnostic, isolation, disposal and depopulation are priced once and bounded; history remains.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `manage_livestock` (treat), `husbandry_task` (vet/inspect), `manage_waste` (dispose) |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | `livestock-health.ts#recordTreatment`; `waste-system.ts#chargeWasteDuty` |
-| Scheduler / Night caller | Night tick |
-| Persisted state | `HerdState.treatments`, lot hold, dead-stock records |
-| Observation / alert | withdrawal countdown |
-| Recovery action | treatment/diagnostic/vaccination/isolation/disposal |
-| Buyer / disposal gate | withdrawal block until expiry |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Exact source symbol | `src/farmbench/engine/livestock-health.ts#recordTreatment` |
-| Evidence class | source-verified |
 
-## Notes
-`recordTreatment` mints a deterministic id (`TRT-<group>-<tick>[-suffix]`) and validates withdrawal ticks
-(`livestock-health.ts:143-171`), so a retry is the same course. `chargeWasteDuty` posts the published
-handling cost once per duty (`waste-system.ts:172-190`). Disposal does not clear the disease history.
+- **Public tool/action and schema**: `husbandry_task` (vet), `issue_vet_script`, diagnostics, `process_livestock`/depopulation, disposal tools, `collect_waste`.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: registry handlers.
+- **Engine mutation**: `TreatmentRecord`, health gain, head removal, waste duty.
+- **Scheduler/Night caller**: withdrawal decay in `livestock`.
+- **Persisted state**: `HerdState.treatments`, `antibioticScreenPositive`, herd head, waste state.
+- **Observation/alert**: recovery notice.
+- **Recovery action**: the tool.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]] once-keyed; [[src/farmbench/engine/waste-system.ts#chargeWasteDuty]].
+- **Exact source symbols**: [[src/farmbench/engine/livestock-health.ts#recordTreatment]], [[src/farmbench/engine/waste-system.ts#chargeWasteDuty]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+- Treatment is paid, records withdrawal, and keeps history after health recovery; the antibiotic screen clears only on a recorded compliant result (`registry-livestock.ts:3077-3080`).
+- Depopulation/processing removes head and posts settlement once; disposal duty is charged through the waste inspection with per-day stamps.
+- A failed residue test posts its fine once through the lot's persisted result.
+
+The exactly-once care caveat from audit 02 applies to vet chores but does not create free biosecurity recovery.
+
+**Result: PASS.**

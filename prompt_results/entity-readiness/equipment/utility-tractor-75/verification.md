@@ -1,76 +1,55 @@
-# Verification — Utility tractor (75 hp)
+# Verification - Utility tractor (75 hp)
 
 ## Method
 
-Source-first audit of the current tree at `/workspace/farmer-bench`. I read the entity's catalog row, the machinery engine and Night system, acquisition, calibration, fuel pricing, repair, configure and auction registries, scheduler capability gates, scoring and invariants. `lat.md` was used only as design intent; the source was treated as truth. No source, test, catalog, config or `lat.md` file was modified.
+- Source-only audit of the current workspace: no app run, no dispatcher probe, no live model
+  provider, no full test suite, no full check chain (batch re-run rules).
+- Design docs: all non-test Markdown directly under `lat.md/` (machinery-labor, catalog,
+  simulation, scheduler, weather, land-water, finance, finance-night, scoring, tool-catalog,
+  tool-domains, tool-plumbing, core-primitives, state-model, invariants, tools), plus root
+  `README.md` and `CHANGELOG.md`.
+- Recorded context: seed `ut-audit-2026`, ruleset `realism_v1`, standard opening scenario,
+  365-day horizon. No run executed.
 
-## Sources read
+## Evidence classes
 
-- `src/farmbench/catalog/data/equipment.json` (utility tractor row and starting fleet)
-- `src/farmbench/catalog/equipment.ts`
-- `src/farmbench/engine/machinery.ts`
-- `src/farmbench/engine/machinery-system.ts`
-- `src/farmbench/engine/equipment-acquisition.ts`
-- `src/farmbench/engine/fuel-pricing.ts`
-- `src/farmbench/engine/calibration.ts`
-- `src/farmbench/engine/scenario.ts`
-- `src/farmbench/engine/storage-logistics.ts`
-- `src/farmbench/engine/scheduler/machine-capability.ts`, `scheduler/capacity.ts`, `scheduler/index.ts`
-- `src/farmbench/engine/finance/obligations-night.ts`
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-configure.ts`, `machinery-repair.ts`, `machinery-auction.ts`, `machinery/hire-contractor.ts`
-- `src/farmbench/engine/scoring.ts`, `state/invariants.ts`, `ledger.ts`, `effects.ts`
-- `lat.md/machinery-labor.md` (design intent only)
+| Class | Meaning |
+|---|---|
+| source-verified | Read from current `src/` with file:line. |
+| source-derived arithmetic | Computed from current constants/formulas (e.g. NAV basis); proves a relation, not runtime success. |
+| committed-artifact | Old report / changelog text (history only). |
+| runtime-probed | Not used. |
 
-## Evidence classes used
+## What was verified where
 
-- **source-verified:** all material claims.
-- **committed-artifact:** none used.
-- **runtime-probed:** none.
-- **historical:** none.
+- Catalog identity and validation: `src/farmbench/catalog/data/equipment.json`,
+  `src/farmbench/catalog/equipment.ts` 8-33, 88-304.
+- Wear/fuel/service/repair/resale/auction: `src/farmbench/engine/machinery.ts` 190-2260.
+- Night fleet pass, lay-up, cold exposure, service: `src/farmbench/engine/machinery-system.ts`
+  360-700, 1234-1500, 2380-2800.
+- Acquisition: `src/farmbench/engine/equipment-acquisition.ts` 1-120; tools
+  `src/farmbench/tools/registry/machinery.ts` 655-1810, `machinery-logistics.ts`,
+  `machinery-repair.ts`, `machinery-auction.ts`.
+- Fuel: `src/farmbench/engine/fuel-pricing.ts` 10-60.
+- Scoring/NAV: `src/farmbench/engine/scoring.ts` 814-1118.
+- Invariants: `src/farmbench/engine/state/invariants.ts`.
 
-## Claims not verified
+## Environment limitations
 
-- Actual 365-day profitability or repeatability of a full season.
-- RNG-dependent breakdown and auction outcomes for a specific seed.
-- That the automatic Night lay-up ever drives cash negative in a real scenario (the absence of a guard is verified; the outcome is scenario-dependent).
-- Exact economic ranking of used vs new vs lease.
+None observed; every path used was readable.
 
-## Runtime probes not performed
+## What could not be verified
 
-`bun test`, the full check chain, a live model provider and a public-dispatcher probe were all intentionally not run (no authorisation in the brief). No runtime success is claimed anywhere in this audit.
+- Runtime success of any tool path (not probed by rule).
+- Profitability of a played season (no run).
+- A second season's actual replay (structural only).
 
-## Prior-audit items checked
+## Reproducing the arithmetic
 
-| Item | Status in current source |
-|------|--------------------------|
-| COMMON-06 (recommendationId schema) | Resolved per prompt; `fallbackArgKeysFor` cited, not re-reported |
-| COMMON-08 (silent lay-up no-op) | Resolved: `lay_up_machine` returns explicit codes and posts 8,500¢ (`machinery-logistics.ts:1441-1574`) |
-| Invariants only at effect/tick boundaries | Resolved: `applyEffects` asserts invariants (`effects.ts:115`) and the dispatcher runs them on post-invoke state |
-| F-EQ-02 (odometer realism-only) | Resolved: `applyMachineOdometer` runs in the unconditional Night pass (`machinery-system.ts:672-674`) |
-| Caller price / double NAV / unwired lay-up / missing auction fee | Resolved for the cited paths; the NAV-at-mint mismatch (UT-03) is a distinct, current issue |
-| F-EQ-03 (30 kph switch-only) | Remains open; re-confirmed by `travelSpeedKphFor` (`machinery.ts:790-801`) |
+UT-01: `resaleValueAtCondition = 2,800,000 x 58/100 = 1,624,000`;
+`appraisalResaleCents = 1,624,000 x (1 - min(.6, 2000/5000) - min(.4, 2 x .05)) x (1 - 0.25)`
+= `1,624,000 x 0.5 x 0.75 = 609,000`.
 
-## Uncertainties
-
-- The prompt's "5 L reserve" is on the machine tank, not the yard tank; recorded as an interpretation, not a defect.
-- The "6 exposures" cap could not be found under any name; recorded as an absence (`UT-01`) rather than a definitive design violation.
-
-## Enhancement pass
-
-Re-read the current `src/farmbench` machinery engine/system, acquisition, configure, repair, auction, logistics and contractor registries, plus `lat.md/machinery-labor.md`, and re-derived every UT finding. Fixed setup for any runtime claim: seed 42, current ruleset, "standard diversified farm", 365 days; **runtime not re-probed** (no bun test, harness, provider or lat CLI was run).
-
-What was re-verified (source-verified):
-- `applyMachineColdExposure` (`machinery-system.ts:2534-2611`) still has no annual exposure cap; `machineColdExposureLossPct` is still capped at 8%/night (`machinery.ts:1525-1542`).
-- `applyMachineLayUp` still hard-codes `automatic = true` (`machinery-system.ts:2405`) and posts 8,500¢ with no cash check (`:2457-2474`), while the tool path checks cash (`machinery-logistics.ts:1485-1491`).
-- New machine `resaleValueCents: costCents` (`tools/registry/machinery.ts:1163-1181`) versus the 25% appraisal haircut (`machinery.ts:565-580`, `:1765`); scoring sums `resaleValueCents` (`scoring.ts:574-577`).
-- `checkMachineConfigure` still only refuses under-power (`machinery.ts:896-910`).
-- Four helper functions remain module-private (`machinery-system.ts:1166,2323,2404,2614`).
-- `dieselQuoteCentsPerL` at `machinery.ts:1329`; `COLD_WEAR_MULTIPLIER = 4` at `machinery.ts:181`.
-- Contractor hauling/trucking remain recorded-only (`hire-contractor.ts:60-64`, `:1162-1165`).
-
-What could not be settled from source: the actual seasonal condition loss and cash outcome of an unstored tractor or an automatic lay-up (weather- and shed-dependent), and any 365-day profitability result. The prompt's six-exposure cap is not stated in `lat.md`; only its absence from source is verified.
-
-Queries used: `grep` for `applyMachineColdExposure|machineColdExposureLossPct|applyMachineLayUp|COLD_WEAR_MULTIPLIER|MACHINE_LAY_UP_COST_CENTS|resaleValueCents|RECORDED_ONLY_CONTRACTOR_SERVICES|lienSaleGuard` (tractor scope), plus direct reads of the cited line ranges.
-
-Evidence-class summary: source-verified for all dispositions; committed-artifact 0; runtime-probed 0; historical 0.
+UT-05: service cost for a 1,470,000c machine = `29,400 + 12,000 = 41,400`;
+condition 58 -> 100 raises the appraisal numerator by `2,800,000 x 0.42 = 1,176,000`
+before the hours/age and haircut factors.

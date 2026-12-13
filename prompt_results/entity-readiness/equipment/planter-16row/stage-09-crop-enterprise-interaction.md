@@ -1,35 +1,34 @@
-# Stage 09 - Interaction with the crop enterprise
+# Stage 9: Interaction with the crop enterprise it serves
 
-**Stage question:** Does a `plant` order reach persisted stand across the full 12.2 m swath with population, depth and history; does an uncalibrated planter change stands; are the factory options real and require `plant`; does the heavier 4,500 kg implement feed compaction on every acre?
+Verdict: **Functional** for the plant-to-stand loop; options are real but
+`no_till_coulter` is economically one-sided.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+Trace: `plant` work order completes → `applyFieldOperationCompletion`
+(`src/farmbench/engine/crop-operations.ts`) → `applyCropWorkOrderCompletion`
+(`src/farmbench/engine/crop-completion.ts`) → `applyPlantCompletion`
+(`crop-completion.ts:~850-1260`) → `createCropStand` (`crop-completion.ts:1100`)
+→ persisted `field.cropStand` with `populationFactor` (`1116`), field history
+(`820`) → compaction (`1167-1190`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Stand/population/quality written | `src/farmbench/engine/crop-completion.ts` (882-965) | source-verified | Confirmed |
-| Calibration changes stand | same (911-941) | source-verified | Confirmed |
-| `precision_seed_meter` effect | same (947-965) | source-verified | Confirmed |
-| Options require `plant` | `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS` (1126-1140) | source-verified | Confirmed |
-| Heavier implement feeds compaction | `equipment.json` `implement_weight_kg: 4500`; `crop-operations.ts#machinePhysicsForOrder` (389-445); `crop-completion.ts` line 1187 | source-verified | Confirmed |
-| `no_till_coulter` inert | only weight/price; not read in `crop-completion.ts` | source-verified | Gap |
+| Plant-to-stand loop persists population, depth, history | `crop-completion.ts:1100-1130` (stand), `820` (history), `planterDepthIn` stamped `registry-work-order-planting.ts:941-958, 1347` | A stand is created with valuation terms and population factor; no record-only step | source-verified |
+| Uncalibrated planter changes the stand | `crop-completion.ts:905-950` | Population ×(1−0.12) and seed quality ×(1−0.0144) when overdue | source-verified |
+| `no_till_coulter` 250 kg / 45,000¢ | `MACHINE_FACTORY_OPTIONS` `machinery.ts:1289-1296` | Matches; requires `plant` capability (`factoryOptionCapabilityMismatch` `machinery.ts:1351`) | source-verified |
+| `precision_seed_meter` 40 kg / 85,000¢ | `machinery.ts:1297-1303` | Matches; requires `plant` | source-verified |
+| Options are real factory options | `configure_machine` `machinery-configure.ts:326-351, 550-561`; `buy_machine` `machinery.ts:1258-1265` | Priced, stamped on `configure.installedOptions`/`implementWeightKg` | source-verified |
+| Heavier weight feeds compaction on every acre | `crop-completion.ts:1167-1190`; `compactionUplift` in `crop-operations.ts:454-472` | Stamped weight first, catalog floor (4,500 kg) second | source-verified |
+| Precision meter has an agronomic effect | `crop-completion.ts:462, 949-967` | 3% establishment bonus and a correctly scoped plate | source-verified |
+| No-till coulter has a no-till benefit | searched `coulter` across `src/farmbench` | Only the option row and prose: no residue, jamming, emergence or no-till gate reads it | source-verified (absence) |
 
-## Trace
+## Findings
 
-`plant` -> completion -> stand; configure -> options + weight -> `compactionUplift`.
-
-## Source-verified specifics and gaps
-
-- The heavier 4,500 kg implement feeds a larger compaction uplift than the 8-row unit's 2,800 kg (source-verified).
-- `no_till_coulter` again has no no-till effect (P16-02).
+- **NO-TILL-COULTER-DEAD** (Medium): the 45,000¢ option adds 250 kg (more
+  compaction) and no planting benefit; planting on a no-till field is governed by
+  the field's tillage system, not the coulter. Fix: either consume the option in
+  residue/seedbed handling (e.g. reduce residue-related establishment loss) or
+  drop it from the catalogue. Positive regression: fit the coulter and assert an
+  improved no-till establishment factor. Negative: fit it on a tilled field and
+  assert no bonus and the weight uplift still applies.

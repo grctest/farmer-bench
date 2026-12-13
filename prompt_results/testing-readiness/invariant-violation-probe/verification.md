@@ -1,40 +1,52 @@
 # Verification
 
+## Fixed setup
+
+Seed 1 (as instructed), current `realism_v1` ruleset, 365-day horizon, source-only audit. Runtime **not re-probed**: no dispatcher probe, no test suite, no full check chain, no live model provider, no lat CLI. Every claim is a static reading of the current tree.
+
+## Evidence classes
+
+- **source-verified** - a guard, caller or state shape was read at the cited file:line, and the outcome follows from those conditions by inspection.
+- **committed-artifact** - none used.
+- **runtime-probed** - none; no runtime probe was authorized.
+
+All findings in [findings-and-fixes.md](findings-and-fixes.md) are source-verified. "Accepted today" means the source condition cannot reject the value; it was not demonstrated by executing the validator.
+
 ## What was verified
 
-- The invariant hub is a single entry point and is wired to the tick, dispatcher, facade and persistence (source-verified).
-- `assertOrgHierarchy` enforces duplicate owner, unknown manager, non-foreman manager, over-span and cycles (source-verified).
-- `assertCoverageInvariants` enforces acreage, progress, rectangle validity, ordering and the column cap; the RLE over-cap fallback is logged (source-verified).
-- `postLedgerEntry` validates accounts, uniqueness, positive safe-integer amounts and balance (source-verified).
-- `assertInsuranceState`, `assertLivestock`, `assertWasteState`, `assertSensingMarketingWaterState`, `assertAdvancedSystemsState` and `assertManureStorageMassConservation` exist and are called by the hub (source-verified, sampled).
-- The dispatcher discards a rejected candidate state before committing the session (source-verified).
+- Hub composition and order: `src/farmbench/engine/state/invariants.ts:121-211`.
+- Hub wiring: `src/farmbench/engine/tick.ts:87-120`, `src/farmbench/engine/facade.ts:218,278,301-351`, `src/farmbench/runner/dispatcher.ts:1538-1554`, `src/farmbench/persistence/snapshot-storage.ts:328-376`.
+- Full reads of `invariants-foundation.ts`, `invariants-livestock.ts`, `invariants-waste.ts`, `invariants-community.ts`, `invariants-insurance.ts`, `invariants-advanced-systems.ts`, `invariants-sensing-marketing-water.ts`, `manure-invariants.ts`, `invariants-extra.ts` and the hub.
+- `delegation.ts#assertOrgHierarchy`, `scheduler/work-orders.ts#assertCoverageInvariants` and its RLE fallback path, `ledger.ts`, `active-domains.ts`, `core/money.ts`, `core/units.ts`, `core/fallback-warnings.ts`, `tools/tool-codes.ts`, `engine/state/types.ts`, `runner/dispatcher.ts` (guard order, commit, batch rollback), `runner/session-snapshot.ts`, `runner/phase-advance.ts` and `runner/session-commit.ts`.
+- Design docs: `README.md`, `lat.md/invariants.md`, `simulation.md`, `state-seams.md`, `state-model.md`, `error-model.md`, `scheduler.md`, `finance.md`, `testing.md`, `core-primitives.md`, plus targeted sections of `machinery-labor.md`, `environmental-systems.md`, `compliance-trade.md` and `livestock-systems.md` around the cited invariants.
 
 ## What was not verified
 
-- No runtime probe was run: no dispatcher probe authorized, no tests, no model provider, no lat CLI. All verdicts are static.
-- I did not exhaustively read every one of the ~1,700 lines of the hub or every per-domain validator; families were sampled at the cited symbols.
-- The overlap and cell-cap gaps (INV-01, INV-02) are proven by source arithmetic, not by executing the validator.
+- No runtime behaviour of any gate (no probe authorized).
+- Not every one of the ~60 non-test `lat.md` files was read end to end; the family-specific documents were prioritized and others were sampled by targeted grep around invariant/lat references.
+- Not every one of the ~1,700 hub lines and ~7,000 per-domain validator lines is cited; families were audited at their public entry points and the cited guards.
+- Catalog schemas, tool handler interiors and the test suites were not audited for this probe.
 
-## Search queries
+## Search queries used
 
-- `grep -n "assertStateInvariants|assertOrgHierarchy|assertCoverageInvariants|assertLedgerBalanced|assertDomainCapabilities|assertInsuranceState" src/farmbench --include *.ts`
-- `grep -n "assertPowerAvailabilityParity|assertManureStorageMassConservation|assertFieldChemicalState|..." src/farmbench --include *.ts`
-- `grep -n "MAX_SOW_HEAD|POLLINATION_BOOKING_FEE_SHARE|MAX_ROUND5_ENTRIES|MAX_ADVANCED_SYSTEM_ENTRIES" src/farmbench --include *.ts`
-- `grep -n "WORK_ORDER_MASK_CELL_CAP" src/farmbench --include *.ts`
+```
+grep -n "assertStateInvariants|assertOrgHierarchy|assertCoverageInvariants|assertLedgerBalanced|assertDomainCapabilities|assertInsuranceState" src/farmbench
+grep -n "WORK_ORDER_MASK_RUN_CAP|recordFallbackWarning|fallback" src/farmbench/engine/scheduler
+grep -n "rollback|structuredClone|invokeToolCore|BATCH_TOO_LARGE|PHASE_ADVANCEMENT_NOT_FINAL|assertStateInvariants|assertNoCatalogReferences" src/farmbench/runner/dispatcher.ts
+grep -rn "assertDomainCapabilities" src/farmbench
+grep -rn "managerId" src/farmbench/engine/state/*.ts
+grep -n "isFinite|NaN|non-finite" src/farmbench/core/canonical.ts
+grep -n "assertHousingInvariants" -A 120 src/farmbench/engine/housing.ts
+grep -n "invariant|assert" lat.md/<family>.md
+```
 
 ## Evidence summary
 
-All findings are source-verified with file:line. Counts: Medium 2 (INV-01, INV-02), Low 3 (INV-03, INV-04, INV-05), Critical/High 0.
+| Severity | Count | Ids |
+| --- | --- | --- |
+| Critical | 0 | - |
+| High | 1 | F-01 |
+| Medium | 4 | F-02, F-03, F-04, F-05 |
+| Low | 4 | F-06, F-07, F-08, F-09 |
 
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime "not re-probed".
-
-## Enhancement pass
-
-Re-verified every finding against the current tree with read-only file access (no test, harness, provider or lat CLI was run; no dispatcher probe authorized).
-
-- **Re-verified:** `INV-01`/`INV-02` at `engine/scheduler/work-orders.ts:875,878-882,1396-1427`; `INV-03` at `engine/active-domains.ts:50-118` and `tools/tool-codes.ts:942-955`; `INV-04` at `engine/ledger.ts:147,255,377-407,552-571` and `engine/state/invariants.ts:1130`; `INV-05` at `runner/dispatcher.ts:676-722,988-994,1455-1534` and `providers/session.ts:1134-1136`; hub composition at `engine/state/invariants.ts:117-203`; facade validation cadence at `engine/facade.ts:218-220,278-280,333-339`; tick gate at `engine/tick.ts:116-118`; org hierarchy at `engine/delegation.ts:145-213`.
-- **Could not be re-verified:** runtime behaviour of any gate (no probe authorized); the full 1,739-line hub and every domain validator (sampled at the cited symbols); `postLedgerEntry`'s behaviour beyond the read ranges.
-- **Queries used:** `grep` for `assertDomainCapabilities`, `assertCoverageInvariants|WORK_ORDER_MASK_CELL_CAP`, `assertLedgerBalanced|validateEntries`, `rejectedToolEnvelope|harness:`, `pushHarnessError|harnessErrors`, `HARNESS_ERROR`; targeted `read` of the ranges above.
-- **Evidence-class summary:** all enhancement dispositions are source-verified (file:line). No committed-artifact or runtime-probed evidence was added. Counts: confirmed 4, corrected 1, invalidated 0, new 1.
+Verdict: **partially functional** - the single-gate design, rollback and most domain validators hold; the hierarchy validator, ledger reconciliation, work-order structure and non-finite numeric checks need the exact fixes above.

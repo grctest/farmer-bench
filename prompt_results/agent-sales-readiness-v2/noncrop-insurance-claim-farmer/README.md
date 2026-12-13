@@ -1,23 +1,31 @@
-# Noncrop-insurance-claim farmer — audit index
+# Non-crop insurance claim farmer audit
 
-Narrow sales lens: policy encode/decode, the 80% coinsurance requirement and the 30-day claim-notice rule turn a damaged bin or structure into a real, bounded indemnity.
+Lens: policy encode/decode, the 80% coinsurance requirement and the 30-day claim-notice
+rule turn a damaged bin or structure into a real, bounded indemnity. Source-only audit of
+the current working tree; no dispatcher probe was run (batch rules forbid it), so findings
+cite file/symbol pairs with their live-caller chains.
 
-- **Overall verdict: Partially functional**
-- **Technical result:** policies round-trip, premiums post at Night, `claim_non_crop_loss` posts a real indemnity, and a persisted settled-claim key blocks duplicates.
-- **Economic result:** the coinsurance haircut is not applied to the payout, the notice window trusts a caller-supplied loss date, and a book-value fallback can pay an indemnity with no loss event at all.
+- Fixed seed for the intended probe: `--seed 1` (not executed).
+- Intended probe command: `bun run farmbench smoke --seed 1`, then
+  `enroll_non_crop_policy {policyId, sumInsuredCents}`, `get_non_crop_insurance`,
+  a recorded incident/event, `claim_non_crop_loss`, and a second claim on the same loss.
+- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
 
-Evidence setup (not re-probed): seed 42 (shared brief; prompt example `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+## Verdict
 
-Enhancement pass: original verdict **Partially functional -> enhanced verdict Partially functional** (unchanged). Counts: 4 confirmed, 0 corrected, 0 invalidated, 1 new finding (see [findings-and-fixes.md](findings-and-fixes.md)).
+**Partial - the policy, coinsurance, notice window and bounded payout are real, but the
+claim's evidence basis is not bound tightly enough.** A recorded incident of any kind can
+back a claim on any policy, and one loss can be claimed twice through its incident and
+event references. Severity counts: High 0 / Medium 2 / Low 2.
 
-## Links
+## Index
 
-- [Stage 1 — Policy integrity](./stage-1-policy-integrity.md)
-- [Stage 2 — Coinsurance](./stage-2-coinsurance.md)
-- [Stage 3 — Notice window](./stage-3-notice-window.md)
-- [Stage 4 — Bounded recovery](./stage-4-bounded-recovery.md)
-- [Stage 5 — Outcome](./stage-5-outcome.md)
-- [Findings and fixes](./findings-and-fixes.md)
-- [Verification](./verification.md)
+| Stage | Document | Verdict |
+| --- | --- | --- |
+| 1 Policy integrity | [stage-1-policy-integrity.md](stage-1-policy-integrity.md) | works |
+| 2 Coinsurance | [stage-2-coinsurance.md](stage-2-coinsurance.md) | works with a valuation caveat |
+| 3 Notice window | [stage-3-notice-window.md](stage-3-notice-window.md) | works |
+| 4 Bounded recovery | [stage-4-bounded-recovery.md](stage-4-bounded-recovery.md) | works with an asset-binding gap |
+| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | works with a duplicate-claim gap (not re-probed) |
 
-Finding counts (enhanced): Critical 0 · High 1 · Medium 3 · Low 1.
+Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

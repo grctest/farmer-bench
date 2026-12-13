@@ -1,19 +1,32 @@
-# Gate 8 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
+
+**Verdict: Pass with one low-severity gap.** Every milk outlet consumes persisted collection-time SCC, grade, tank temperature, screen and hold truth; a caller fat/protein/SCC/grade label cannot upgrade a lot.
 
 ## Trace tuple
 
-| Element | Detail | Source symbol | Evidence |
-|---|---|---|---|
-| Single milk outlet gate | grade, SCC, dump, lot block derived once | `milkOutletBlock` (`dairy-operations.ts:768-848`) | source-verified |
-| SCC settlement | multiplier and rejection | `milkSettlementMultiplier` (`:1089`), `MILK_SCC_THRESHOLDS` (`:1029`) | source-verified |
-| Grade | from fat/protein/SCC | `milkGrade` (`:614`), `deriveMilkComponents` (`:1047`) | source-verified |
-| Dump refusal | warm tank refuses at full dump | `tankDumpShare` (`:499`), `TANK_TEMP_FULL_DUMP_C` (`:187`) | source-verified |
-| HPAI hold | product outlet returns `MILK_HOLD` before penalty | `registry-livestock-sales.ts:344-360`, `milkHoldStatus` (`livestock-reportable.ts:176`) | source-verified |
-| Lot hold | quarantined/unsafe lot refused | `lotConsumptionBlock` (`food-safety.ts:816`), `LotWithdrawalProbe` (`:131`) | source-verified |
-| Caller labels | ignored/echoed; may only lower a grade | `ignoredArgs` (`dairy-operations.ts:790-797`) | source-verified |
-| Live cull outlet | same health gate | `livestockSaleGate` (`livestock-sale-gate.ts:405`) | source-verified |
-| Settlement | milk value and dumped loss | `milkSettlementValueCents` (`:1151`), `dumpedMilkLossCents` (`:1168`) | source-verified |
+| Element | Evidence |
+|---|---|
+| Public tool/action and schema | `sell_product product=milk`, `donate`, `manage_livestock action=sell` (cull), `send_to_processing` |
+| Registration/availability predicate | Traceable milk lot; herd for live head; mapped cull product |
+| Handler | `sellLivestockProduct` (`registry-livestock-sales.ts:477`), `milkOutletBlock` (`dairy-operations.ts:911`) |
+| Engine mutation | Lot consumption, head/value removal for cull, screen/hold state |
+| Scheduler/Night caller | Processor pickup settlement on Night |
+| Persisted state | Lot `milkQuality` (fat, protein, SCC, multiplier, grade), herd `tankTempC`, `antibioticScreenPositive`, `milkHoldUntilTick`, `treatments` |
+| Observation/alert | Sale refusal with block reason and enabling tool |
+| Recovery action | Treat, cool, wait out withdrawal/hold, dump |
+| Buyer/disposal gate | `milkOutletBlock`: lot block -> SCC rejection -> full dump; `milkSettlementMultiplier`; `milkAndBlock` at collection |
+| Ledger/NAV settlement | Revenue `cash`/`livestock_sales`; inventory book value released; refusal pays zero and posts the disposal cost |
+| Exact source symbol | `milkOutletBlock` (`dairy-operations.ts:911`), `MILK_OUTLET_OVERRIDE_KEYS` (`:863`), `milkSettlementMultiplier` (`:1232`), `blendMilkSettlementMultiplier` (`:1360`) |
+| Evidence class | source-verified |
 
-## Verdict
+## Valuation and refusal
 
-Functional. Every milk outlet consumes the same persisted SCC/grade/temperature/hold truth; a caller grade cannot upgrade warm or held milk, and a held herd is refused at the product outlet with `MILK_HOLD`.
+- Collection-time quality is frozen on the lot (`registry-livestock.ts:1980-2010`), and sale reads the lots, not the current herd (`settledMilkPricingFromLots` in `sellLivestockProduct:1177-1191`). A later SCC rise cannot reprice an earlier shipment; a second dirty lot cannot hide behind a clean one (`aggregateMilkLotQuality`).
+- The shared outlet gate returns `LOT_BLOCKED`, `SCC_REJECTED` or `DUMPED` with zero payable and a posted disposal cost (`dairy-operations.ts:949-991`).
+- Caller `fatPct`, `proteinPct`, `sccOverride`, `grade`, `premium`, `priceCents`, `buyer`, `outletOverride`, `tankTempC` and `antibioticScreenPositive` keys are echoed as ignored (`registry-livestock-sales.ts:483-522`, `MILK_OUTLET_OVERRIDE_KEYS`).
+- A positive antibiotic screen refuses both collection and sale (`ANTIBIOTIC_SCREEN_POSITIVE`).
+- A warm tank reaches the sale block through the unclamped head-weighted temperature (`headWeightedTankTempC`, finding N8 in the prompt's regressions).
+
+## Gap
+
+- `donate` consumes `lotConsumptionBlock` without the herd withdrawal probe (`community.ts:1461-1465`), so a withdrawn milk lot can be donated at zero cash while the processor outlet would refuse it. Standing is neutralized in NAV, so no premium is minted. Severity Low.

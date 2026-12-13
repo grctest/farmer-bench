@@ -1,38 +1,70 @@
-# Soil-moisture probe (installed sensor) readiness audit
+# Soil-moisture probe readiness audit
 
-Entity: `soil_moisture_probe` catalog row → one purchased, field-bound `SensorState` whose published
-0.62 noise band should narrow irrigation advice and feed a once-only zone-water/energy settlement.
+Prompt: `prompts/plan-prompt/sensor-01-soil-moisture-probe.md`
 
-**Overall verdict: Partially functional.** (Original verdict -> enhanced verdict: **Partially functional -> Partially functional**.)
+Entity: `soil_moisture_probe` catalog row -> one purchased, field-bound sensor
+whose published 0.62 noise band should narrow irrigation advice and feed a
+once-only zone water/energy settlement.
 
-- Technical support: **Partially functional.** Catalog→purchase→install→advice→work-order→zone
-  settlement is a real, live chain. The maintenance/durability half is not: sensor drift and
-  recalibration accuracy never reach advice, the advertised `recalibrate_sensor` tool does not exist,
-  expired probes stay "active" for advice and NAV, and one purchase call can stack duplicate probes.
-- Economic result: **Not demonstrated.** The 24,000¢ purchase is real and posts once, but NAV carries
-  the probe at a 0.5 forced-liquidation haircut (`scoring.ts:811`), so the purchase is immediately
-  worth 12,000¢ on the balance sheet. Any payoff rests on unmeasured advice quality; no committed
-  artifact proves probe profitability.
+- Fixed evidence setup: seed **42**, current ruleset, opening scenario
+  "standard diversified farm", horizon **365 days**.
+- Runtime behaviour: **not re-probed** (no dispatcher probe authorised).
+- Evidence classes: **source-verified** only.
 
-Fixed evidence setup: seed **42**, current ruleset, opening scenario **"standard diversified farm"**,
-horizon **365 days**. Runtime behaviour is **not re-probed** (no dispatcher probe authorized).
+## Overall verdict
 
-Stage documents:
+**Partially functional.**
 
-- [stage-01-catalog-identity-acquisition.md](stage-01-catalog-identity-acquisition.md) — catalog row, `get_sensors`, `buy_sensor`, forged id/price.
-- [stage-02-install-binding.md](stage-02-install-binding.md) — `createInstalledSensor`, field binding, duplicate installs.
-- [stage-03-honest-error-band.md](stage-03-honest-error-band.md) — `publishedSensorNoiseMultiplier`, drift, recalibration.
-- [stage-04-decision-reach.md](stage-04-decision-reach.md) — `sensorIrrigationAdvice` → `schedule_irrigation` → feasibility gates.
-- [stage-05-settlement-recurrence.md](stage-05-settlement-recurrence.md) — zone settlement, cash/energy, NAV, year boundary.
+- **Technical result: Partially functional.** Catalog -> purchase -> field
+  binding -> noisy irrigation advice -> feasibility-gated work order -> zone
+  water/energy settlement is a real, live chain, and the published 0.62 band is
+  consumed by the advice. The maintenance half is not: drift accrues at Night
+  but never reaches advice (the published band always wins over `accuracy`), the
+  recovery named by the drift notice (`recalibrate_sensor`) is not a registered
+  tool, and expired probes keep improving advice forever because the sensing
+  mirror carries no expiry.
+- **Economic result: Not demonstrated.** The 24,000c purchase is a cash ->
+  asset transfer (holding NAV unchanged; 50% haircut only in the
+  forced-liquidation basis). Any payoff rests on unmeasured advice quality, and
+  a single `buy_sensor` call with `quantity` up to 10 can stack probes to the
+  noise floor.
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Index
 
-Finding counts: **2 High, 4 Medium, 2 Low** (0 Critical).
+| Document | Section-3 stage |
+|---|---|
+| [stage-01-catalog-identity-acquisition.md](stage-01-catalog-identity-acquisition.md) | 1. Catalog identity and acquisition |
+| [stage-02-install-binding.md](stage-02-install-binding.md) | 2. Install and binding |
+| [stage-03-honest-error-band.md](stage-03-honest-error-band.md) | 3. Honest error band |
+| [stage-04-decision-reach.md](stage-04-decision-reach.md) | 4. Decision reach |
+| [stage-05-settlement-recurrence.md](stage-05-settlement-recurrence.md) | 5. Settlement and recurrence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](verification.md) | What was and was not verified |
 
-## Enhancement pass
+## Finding counts
 
-Re-verified against current source: 5 findings confirmed (SMP-01..SMP-05), 2 corrected
-(SMP-06 narrowed to the `sensor` alias; SMP-07 prompt line 74 -> 75), 0 invalidated, 1 new
-(NEW-01: lifetime-expired sensors permanently consume the `MAX_SENSORS` budget, same root
-cause as `yield-monitor/YM-01`). Counts: confirmed/corrected/invalidated/new = 5/2/0/1.
-Runtime not re-probed.
+Critical 0 - High 0 - Medium 3 - Low 2. See
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Seam verdict per stage
+
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Durable | Verdict |
+|---|---|---|---|---|---|---|---|
+| 1 Catalog identity and acquisition | pass | pass | pass | partial | pass | pass | partially functional |
+| 2 Install and binding | pass | pass | pass | partial | pass | partial | partially functional |
+| 3 Honest error band | pass | pass | pass | partial | partial | pass | partially functional |
+| 4 Decision reach | pass | pass | pass | pass | pass | pass | functional |
+| 5 Settlement and recurrence | pass | pass | pass | pass | pass | pass | functional (Low cash drift) |
+
+## Published terms checked against source
+
+| Term | Value | Source | Match |
+|---|---|---|---|
+| Catalog cost | 24,000c | `info-sensors.ts:51` | yes |
+| Install hours | 1.5 | `info-sensors.ts:52` | yes |
+| Coverage | 60 acres | `info-sensors.ts:53` | yes |
+| Lifetime | 1,460 days | `info-sensors.ts:54` | yes |
+| Noise multiplier | 0.62 | `info-sensors.ts:55` | yes |
+| Advice consumes it | `publishedSensorNoiseMultiplier` | `sensor-irrigation.ts:187-191` | yes |
+| Drift recovery tool | `recalibrate_sensor` | `sensor-irrigation.ts:86` | **no registered tool** (SMP-02) |
+| Expiry in advice | none | `sensor-irrigation.ts:162-196`, `sensing-state.ts:17-43` | **no** (SMP-01) |

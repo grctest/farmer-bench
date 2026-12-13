@@ -1,106 +1,92 @@
 # Findings and fixes
 
-Ranked by severity. Evidence class source-verified unless noted.
+Ranked Critical / High / Medium / Low. Each finding is source-verified with a
+live-caller chain; no runtime probe was run in this pass (batch rules), so
+runtime behavior is **not re-probed**.
 
-## F08-01
+No Critical or High findings.
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/marketing-plan.ts:490` in `forecastCalibrationReport`; compare `src/farmbench/engine/weather.ts:1815` in `forecastIntervalCoverage`
-- Why: Weather forecasts are scored against `dailyWeather(seed, submission.targetDay)`, which ignores `submission.targetYearIndex` and the run's climate regime. The live weather the agent observed and that occurred goes through `weatherForRunDay` / `weatherForStateRead`, which apply the regime. A forecast can therefore be judged against a different weather series than reality, so skill metrics are biased and a multi-year target is scored against year 0.
-- Exact fix: Change the signature to accept the clock's climate (or the whole `FarmState`) and resolve `weatherForRunDay({ seed, climate, yearIndex: submission.targetYearIndex, day: submission.targetDay })` for the actual value; update the three call sites (`info-value.ts:138`, `info-economy.ts:1268`, `info-economy.ts:1329`).
-- Positive regression scenario: a tMaxC forecast for year 1 day 100 is scored against year 1 day 100 regime-adjusted weather, matching the observation.
-- Negative regression scenario: with a neutral regime and year 0, the score is unchanged from today's output.
-- Re-verified: `src/farmbench/engine/marketing-plan.ts:490` still calls `dailyWeather(seed, submission.targetDay)` and drops `submission.targetYearIndex`; live reads go through `weatherForRunDay`/`weatherForStateRead`, which apply the year's regime (`src/farmbench/engine/weather.ts:1932-2025`). The three call sites named are still the only `forecastCalibrationReport` callers (`info-value.ts:138`, `info-economy.ts:1268`, `info-economy.ts:1329`) (source-verified).
-- Improved fix: also thread climate/yearIndex into `forecastIntervalCoverage` (`weather.ts:1753-1840`, truth at `:1815`) and its all-variable wrapper (`marketing-plan.ts:621-661`), which share this exact defect (see NEW-01). Add a regression that neutral regime/year 0 is byte-identical to today so the fix cannot silently shift existing scores. This fix does not collide with any other report's fix in this batch.
+## FC-01 - Medium - Forecasts are generated under the default regime but scored against the year's climate regime
 
-## F08-02
+- **Evidence class:** source-verified.
+- **Where:** producer
+  `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` (646-686) ->
+  `forecastWeather` (559-643), whose truth is `dailyWeather(seed, targetDay)`
+  (line 596, default regime `normal`) because no caller supplies field climate
+  options (`src/farmbench/tools/registry/observe.ts:555`,
+  `src/farmbench/tools/registry/info-advice.ts:129-134`). Truth resolver
+  `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` (491-506)
+  -> `weatherForRunDay` (`weather.ts:1974-1986`) -> `resolveWeatherForDay`
+  (1988-2015), which applies `state.climate.regime` or
+  `climateRegimeForYear` (978-1030; a non-neutral regime in ~45% of years even
+  without a catalog). All three calibration call sites omit the climate
+  argument (`src/farmbench/tools/registry/info-economy.ts:1282-1289`,
+  `1343-1350`; `src/farmbench/tools/registry/info-value.ts:152-158`).
+- **Why:** the submitted forecast and the realized value come from different
+  weather processes whenever the year has a non-neutral regime, so skill
+  scores measure the regime gap, not the agent's skill. The weather interval
+  band is likewise calibrated against the wrong distribution.
+- **Exact fix:** thread the run climate (and climate catalog) into both ends:
+  pass `state.climate` and `state.climateCatalog` into `forecastWeatherWithConfidence`
+  (add a `field` argument at the call sites) and into `forecastCalibrationReport`
+  / `forecastIntervalCoverageAllVariables` at every call site; or have both use
+  one shared `weatherForRunDay` resolver.
+- **Positive regression scenario:** under a drought regime, a forecast drawn from the drought process scores near its stated error, and interval coverage stays near 80%.
+- **Negative regression scenario:** in a neutral year the scores and bands are unchanged.
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/info-value.ts:150-154`; scorer `src/farmbench/engine/weather.ts:1792-1827`
-- Why: `legacyIntervalCoverage` is fed **all** submissions, including price. `forecastIntervalCoverage` only knows weather variables; with no resolver and no `verifiedVariables` it does not skip an unknown variable and falls through to `weather.precipMm > 0 ? 100 : 0` as the "actual". Price interval coverage is therefore scored against a rain indicator, corrupting the legacy number.
-- Exact fix: Filter the input like the submit path does (`info-economy.ts:1274-1276`): pass only submissions whose variable is not `price` (or pass `verifiedVariables: ['tMaxC','tMinC','precipMm']`).
-- Positive regression scenario: with one weather and one price interval submission, `legacyIntervalCoverage.submissions` counts only the weather one.
-- Negative regression scenario: weather-only submissions produce the same coverage as before.
-- Re-verified: `src/farmbench/tools/registry/info-value.ts:150-154` still passes all `info.forecastSubmissions` with no `verifiedVariables`; the fallthrough for an unknown variable is still the rain indicator at `src/farmbench/engine/weather.ts:1819-1827`. The other two callers already filter (`info-economy.ts:1274-1276`, `:1335-1337`), so this is an inconsistency confined to the portfolio read (source-verified). Fix valid as written.
+## FC-02 - Medium - Persisted forecast records are never resolved, so outcome views and advice `outcomeToDate` are dead
 
-## F08-03 (Low, scope corrected)
+- **Evidence class:** source-verified.
+- **Where:** the record type declares optional resolution fields
+  (`src/farmbench/engine/state/sensing-state.ts:93-101`); `submit_forecast`
+  writes only unresolved records (`src/farmbench/tools/registry/info-records.ts#toForecastRecordState`,
+  142-174; caller `src/farmbench/tools/registry/info-economy.ts:1294-1303`).
+  Readers: `resolvedForecastOutcomes`
+  (`src/farmbench/engine/observe-alerts.ts:3181-3212`) and
+  `src/farmbench/engine/observe.ts:3485-3507` (`outcomeToDate`). A grep of
+  `src/` finds no writer of `resolvedYearIndex`.
+- **Why:** the observation promises resolved forecast outcomes and per-advice
+  `outcomeToDate`, but the set is always empty, so that feedback can never
+  change a decision. Calibration is computed on the fly from
+  `info.forecastSubmissions`, so only the persisted-outcome seam is dead.
+- **Exact fix:** add a Night resolver (or resolve on read in `buildObservation`)
+  that stamps `resolvedYearIndex/Day`, `realizedValue` and `error` from the same
+  truth resolvers used by `forecastCalibrationReport`, then test one record.
+- **Positive regression scenario:** after the target day, a forecast record carries `realizedValue` and appears in `resolvedForecastOutcomes`.
+- **Negative regression scenario:** unresolved future records stay pending and the calibration report is unchanged.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/weather.ts:1793-1801`, builtin set in `forecastIntervalCoverage`
-- Why: Only `tMaxC`, `tMinC`, `precipMm` (and, via the else-branch, `rainProbability`) resolve a truth value. `et0Mm`, `solarMj`, `windMs` and `relativeHumidityPct` intervals can be generated by `forecastWeatherWithConfidence` but are never scored by the legacy path, so submitted intervals for them silently vanish from coverage.
-- Exact fix: Add truth resolvers for the remaining `WeatherForecast['confidence']` keys (or mark them explicitly unsupported with a returned `skippedVariables` list) so the gap is visible rather than silent.
-- Positive regression scenario: a solarMj interval submission increments `verifiedIntervals`.
-- Negative regression scenario: an interval-less submission is still ignored.
-- Correction (source-verified): `ForecastSubmission.variable` is the five-member union `tMaxC | tMinC | precipMm | rainProbability | price` (`src/farmbench/engine/info-state.ts:128-148`) and `submit_forecast` accepts only those (`src/farmbench/tools/registry/info-economy.ts:240-265`, `:1161-1174`). The et0Mm/solarMj/windMs/relativeHumidityPct intervals exist only on `WeatherForecast.confidence` (`src/farmbench/engine/weather.ts:183-191`) and cannot be submitted, so "submitted intervals silently vanish" is not reachable through the public tool. The only agent-reachable non-builtin variable is `rainProbability`, which is deliberately scored against the binary rain outcome (`weather.ts:1819-1827`, Brier at `marketing-plan.ts:505-508`). Residual Low: the confidence object advertises four interval variables with no submission channel; document that or narrow the published confidence shape. Severity stays Low because nothing agent-visible is mis-scored.
+## FC-03 - Low - A same-day target is accepted as a forecast after the weather is already known
 
-## F08-04
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`
+  (350-357) rejects only `targetAbsolute < currentAbsolute`; the observation
+  already publishes today's weather (`src/farmbench/engine/observe.ts`
+  weather view) and the calibration truth for today is deterministic
+  (`weatherForRunDay`).
+- **Why:** an agent can submit a "forecast" for the current day copied from the
+  published weather and get a zero-error score, inflating MAE/RMSE/coverage.
+- **Exact fix:** require `targetAbsolute > currentAbsolute` (at least the next
+  day), or tag same-day submissions as `nowcast` and exclude them from skill
+  metrics.
+- **Positive regression scenario:** a same-day submission is refused (or excluded), and a next-day submission still scores after the night.
+- **Negative regression scenario:** existing tests that submit for future days keep passing.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/marketing-plan.ts:480-488` with `cachedPriceResolver` default `allowReplayFallback = false` (`:126-151`)
-- Why: When no nightly close was recorded for a target day, `realized` is `null` and the forecast is skipped, so it stays pending forever with no reason reported. The agent cannot tell "not yet due" from "will never score".
-- Exact fix: Pass `allowReplayFallback = true` where a deterministic replay is acceptable, or add `unscored: readonly { id, reason }[]` to the report so a missing close is explicit.
-- Positive regression scenario: a price forecast for a day with no close appears in `unscored` with reason `no_market_close`.
-- Negative regression scenario: a forecast with a recorded close is scored exactly as today.
-- Re-verified: `cachedPriceResolver` still defaults `allowReplayFallback` to `false` (`src/farmbench/engine/marketing-plan.ts:126-151`) and all four tool call sites pass only `closeHistory` (`info-value.ts:142,148`; `info-economy.ts:1272,1300,1333,1347`); `pending` is `all.length - errors.length` (`marketing-plan.ts:576`), so a past-due unscored forecast remains indistinguishable from a future one (source-verified).
-- Improved fix: prefer the explicit `unscored: readonly { id, reason }[]` route. The replay-fallback option is risky: recorded closes are the live market prices after event spikes and market reports (`src/farmbench/engine/market-system.ts:384-389`; `src/farmbench/engine/market-rhythm.ts:110-113`), while `marketClosesForDay` replays `stepMarketPrices` only (`marketing-plan.ts:58-81`), so it can score against a counterfactual price. If replay is ever enabled, label those errors `replay` and keep them out of the primary skill metrics. Positive: a no-close forecast appears in `unscored` with `no_market_close`; negative: recorded-close scoring is unchanged and replay-derived errors are never mixed into MAE/RMSE without a flag.
+## FC-04 - Low - Two exported `ForecastVariable` types share a name with different scope
 
-## Counts
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/info-state.ts#ForecastVariable` (128-133,
+  includes `price`) and `src/farmbench/engine/weather.ts#ForecastVariable`
+  (143, `keyof WeatherForecast['confidence']`).
+- **Why:** an implementer importing from the wrong module gets a weather-only
+  type and may conclude price forecasts are unsupported - exactly the stale
+  suspicion this audit was asked to check.
+- **Exact fix:** rename the weather-local type (e.g. `WeatherForecastVariable`)
+  and keep `ForecastVariable` for the submission enum.
+- **Positive regression scenario:** imports are unambiguous and price remains in the submission enum.
+- **Negative regression scenario:** weather interval code keeps its key set.
 
-Original counts:
-- Critical: 0
-- High: 0
-- Medium: 2 (F08-01, F08-02)
-- Low: 2 (F08-03, F08-04)
+## Notes (not findings)
 
-After the enhancement pass: Medium 3 (F08-01, F08-02, NEW-01), Low 2 (F08-03 corrected in scope, F08-04).
-
-## New findings (enhancement pass)
-
-## NEW-01 (Medium) - Interval coverage scores weather intervals against the wrong year and regime
-
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/weather.ts#forecastIntervalCoverage` (`:1753-1840`, truth at `:1815`); wrapper `src/farmbench/engine/marketing-plan.ts#forecastIntervalCoverageAllVariables` (`:621-661`).
-- Why: the realized value for a weather interval is `dailyWeather(seed, submission.targetDay)`, which ignores `submission.targetYearIndex` and the run's climate regime, exactly like F08-01. The past-date guard at `weather.ts:1802-1813` does use `targetYearIndex`, so a year-1 submission is considered due and then scored against year-0 weather. Every published coverage number (`intervalCoverage` and `legacyIntervalCoverage` on `get_value_of_information` and `get_forecast_calibration`) inherits the error for multi-year runs or non-neutral regimes.
-- Exact fix: give `forecastIntervalCoverage` an optional climate (and climate catalog) input and resolve `weatherForRunDay({ seed, climate, yearIndex: submission.targetYearIndex, day: submission.targetDay })`; pass the state's climate from `info-value.ts:144-149` and `info-economy.ts:1296-1306`, `:1343-1353`. Thread the same value through `forecastIntervalCoverageAllVariables`.
-- Positive regression scenario: a tMaxC interval submitted for year 1 day 100 is checked against year 1 day 100 regime-applied weather, the same series the observation used.
-- Negative regression scenario: year 0 with a neutral regime produces byte-identical coverage to today; a price interval still resolves through the price resolver and is unaffected.
-
-## Enhancement pass summary
-
-| ID | Original severity | Disposition | Evidence |
-|---|---|---|---|
-| F08-01 | Medium | Confirmed | `marketing-plan.ts:490`; `weather.ts:1932-2025` source-verified |
-| F08-02 | Medium | Confirmed | `info-value.ts:150-154`; `weather.ts:1819-1827` source-verified |
-| F08-03 | Low | Corrected (scope) | `info-state.ts:128-148`; `info-economy.ts:240-265` source-verified |
-| F08-04 | Low | Confirmed | `marketing-plan.ts:126-151`, `:576` source-verified |
-| NEW-01 | Medium | New | `weather.ts:1815`; `marketing-plan.ts:628-634` source-verified |
-
-Counts: confirmed 3, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 1. Fixes: F08-01 valid but incomplete (extended to coverage), F08-02 valid as written, F08-03 fix is now a documentation/schema-scope fix, F08-04 needs improvement (prefer explicit unscored reasons over replay fallback). No fix collides with another report's fix in this batch. Runtime not re-probed; no forecast was submitted or scored at runtime.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F08-01 | Medium | OPEN | `src/farmbench/engine/marketing-plan.ts:490` still resolves weather truth with `dailyWeather(seed, submission.targetDay)`, ignoring `targetYearIndex` and the climate regime applied by `weatherForRunDay` (`src/farmbench/engine/weather.ts:1932-2025`). `FIX-INFOVALUE` is unrelated (parcel-sale throw). |
-| F08-02 | Medium | OPEN | `src/farmbench/tools/registry/info-value.ts:164-168` still passes every submission, including price, to `forecastIntervalCoverage` with no `verifiedVariables`; the unknown-variable fallthrough is still the rain indicator (`src/farmbench/engine/weather.ts:1819-1827`), while `lat.md/information-programs.md:17` says the legacy figure is weather-only. |
-| F08-03 | Low | BY-DESIGN | The submission union (`src/farmbench/engine/info-state.ts:128-133`) is deliberately narrower than the weather `confidence` shape (`src/farmbench/engine/weather.ts:143,183-191`); `lat.md/weather.md:21` treats confidence as forecast output, not a submission schema, and the residual is only an undocumented interface mismatch. |
-| F08-04 | Low | BY-DESIGN | Pending until a market close exists is documented at `lat.md/marketing-channels.md:59`, and replay fallback is explicitly opt-in at `src/farmbench/engine/marketing-plan.ts:126-151`; the recorded close is the price authority. |
-| NEW-01 | Medium | OPEN | `src/farmbench/engine/weather.ts:1815` still scores interval coverage against `dailyWeather(seed, submission.targetDay)`, and the wrapper at `src/farmbench/engine/marketing-plan.ts:634` passes no climate, so year/regime are ignored even though the past-date guard (`weather.ts:1802-1813`) uses `targetYearIndex`. |
-<!-- closure-pass:end -->
+- The suspected weather-only `ForecastVariable` seam is **resolved**: price is in the submission enum and is scored against recorded closes (stage 4/5).
+- Pending price forecasts with no recorded close stay pending by design (`cachedPriceResolver` returns null, marketing-plan.ts:136-149); close history is bounded at 3,650 days (`MARKET_CLOSE_HISTORY_LIMIT`, markets.ts:37), enough for a season.
+- The 365-day evidence run was not performed: **not re-probed**.

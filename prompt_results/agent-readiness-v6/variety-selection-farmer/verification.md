@@ -1,57 +1,38 @@
-# Verification -- variety-selection farmer
+# Verification - variety-selection farmer
 
-## What was verified
+## What was done
 
-- `get_variety_ranking` and `get_market_offers` are single registry entries in
-  `observe.ts` (`:1587`, `:1717`); ranking reads field soil class and market offers is a
-  separate read.
-- `rankVarieties` (`varieties.ts:198`) and `rankVarietiesCanonical` (`:279`) compute the
-  maturity/frost tradeoff; catalog ranking lives in `catalog/varieties.ts:230`.
-- Seed order path: deposit (`input-market.ts:314`), stock caps (`:274`), strike (`:706`),
-  price shock (`:779`), scheduled delivery and prepaid ledger post (`:906`, `:920`).
-- Order-side refuge is caller-attested (`:933`); planting-side refuge enforces strict
-  (`registry-work-order-planting.ts:1519`-`:1561`).
-- `plant_field` auto-binds when machine/operator are omitted
-  (`registry-work-orders.ts:2514` -> `bindRunnableCropWorkOrder`), and seed is debited only on
-  a bound order (`registry-work-order-planting.ts:1569`).
-- Soil/yield factors have live callers (`soil-grading.ts:97`, `:221`, `:508`, `:552`).
+- Read the non-test `lat.md/` docs, `README.md` and `CHANGELOG.md`.
+- Traced the variety loop in current source: ranking tool -> rankers, ordering -> input market, planting -> work orders -> stand, stewardship -> specialty identity, soil grading -> yield, settlement and NAV.
+- Re-derived prior findings; VS-02 dropped as resolved, VS-01 re-verified and narrowed.
 
-## What was not verified
+## What was not done (and why)
 
-- No runtime dispatch, no 365-day season, no economic result. Runtime: **not re-probed**.
-- Cancellation/refund of a seed order was not traced end-to-end.
-- Market settlement of graded grain was not reconciled against NAV in a run.
+- No `bun test`, full `check` chain or `lat check` (re-run rules).
+- No live model provider and no dispatcher probe: runtime behavior is **not re-probed**.
+- No source, test, catalog, config or `lat.md/` edits; only this target folder was written.
 
-## rg / grep queries used
+## Fixed setup record
 
-- `get_variety_ranking|get_market_offers`
-- `seedOrderDepositCents|seedOrderRefugeCheck|SUPPLIER_PRICE_SHOCK_PROBABILITY|SUPPLIER_STRIKE_PROBABILITY|INPUT_STOCK_CAPS`
-- `seedRateSeedsPerAcre|targetPopulationPerAcre|plantingSeedbedFactor|downForceEstablishmentFactor`
-- `varietyOrderAvailability|varietySeedCostCentsPerAcre|seedProductIdForVariety|varietyIdFromSeedProductId|seedLotPlantingEligibility`
-- `REFUGE_REQUIRED_PCT|cleanoutHoursRequired|stewardshipAudit|seedSkuGateMet|refugeComplianceMet`
-- `leadDays|discountPct`
+Seed `1`; ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`); canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`); 365-day / 1,460-tick horizon. Recorded for a future authorized probe; none was run.
 
-## Evidence summary
+## Evidence classes
 
-All material claims are **source-verified** (file:line). No claim is runtime-probed or
-committed-artifact. The economic verdict is **not established**.
+- **source-verified** - all stage rows and findings.
+- **committed-artifact**, **runtime-probed** - none.
+- **historical** - prior audit ids as hints only.
 
-## Fixed setup
+## Environment limitations
 
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+No mount `EIO` encountered.
 
-## Enhancement pass
+## Source map
 
-Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed):
+- Tools: `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_variety_ranking`, `get_market_offers`), `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`order_input`, `cancel_input_order`, `relicense_seed`), `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`plant_field`), `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries`.
+- Engine: `src/farmbench/engine/varieties.ts#rankVarieties`, `#rankVarietiesCanonical`, `#seedLotPlantingEligibility`; `src/farmbench/catalog/varieties.ts#seedProductIdForVariety`, `#varietyIdFromSeedProductId`, `#varietyOrderAvailability`, `#varietySeedCostCentsPerAcre`, `#rankCatalogVarieties`; `src/farmbench/engine/input-market.ts#placeInputOrder`, `#cancelInputOrder`, `#seedOrderDepositCents`, `#seedOrderRefugeCheck`, `#refugeOrderGate`, `#supplierOrderFill`, `#INPUT_STOCK_CAPS`; `src/farmbench/engine/specialty-contracts.ts#refugeComplianceMet`, `#REFUGE_REQUIRED_PCT`, `#cleanoutHoursRequired`, `#stewardshipAudit`, `#seedSkuGateMet`; `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier`, `#SOIL_CLASS_YIELD_MULT`, `#compactionUplift`, `#compactionYieldFactor`, `#LIME_STALE_SEASONS`, `#limeStalenessYieldFactor`, `#stoneDamageProbability`; `src/farmbench/engine/yield.ts#yieldPotential`, `#soilMemoryYieldFactor`; `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre`.
+- Work orders: `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`, `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#resolveVarietyTraits`, `#clampVarietyGddTarget`.
+- Cross-cutting: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-- **VS-01 (Confirmed, Medium)** - `rankVarieties` still takes no field/destination parameter (`varieties.ts:198-238`), `get_variety_ranking` only post-scales by soil class (`observe.ts:1645-1651`), and no persisted variety-plan writer exists.
-- **VS-02 (Corrected, Medium)** - the second check at `input-market.ts:933` is still non-strict, but `refugeOrderGate` already blocks at `inputs.ts:327-344` and `input-market.ts:634-652`. The residual hole is the variety-encoded SKU (`<base>::<variety>`), which `isApprovedSeedSku` does not normalize (`specialty-contracts.ts:597-612`) so `refugeRequirementForSeedProduct` skips it; planting uses the base id and still blocks (`registry-work-order-planting.ts:418,1519-1561`).
-- **VS-03 (Confirmed, Low)** - duplicate `order: 71` remains at `observe.ts:1698` and `:1715`.
-- **VS-04 (Confirmed, Low)** - auto-bind at `registry-work-orders.ts:2505-2515`; one-of machine/operator refused at `:2516-2539`.
-- **VS-05 (Confirmed, Low)** - `leadDays` computed at `catalog/varieties.ts:210` but unconsumed; delivery comes from `supplier.delivery` (`input-market.ts:654-659`).
+## Not covered
 
-What could not be re-verified: runtime dispatch, a 365-day season, cancellation/refund end-to-end, and market settlement against NAV.
-
-Additional queries used in this pass: `refugeOrderGate\(state`; `seedProductId` in `registry-work-order-planting.ts`; `varietyPlan|record_variety_choice`; `leadDays`; `varietyOrderAvailability`; `isApprovedSeedSku|approvedSkuIds`.
-
-Evidence-class summary: every enhancement claim is **source-verified** (file:line); none is committed-artifact, runtime-probed or historical. Runtime remains "not re-probed".
+Runtime dispatcher behavior, seed-level profitability and full-year completion were not probed.

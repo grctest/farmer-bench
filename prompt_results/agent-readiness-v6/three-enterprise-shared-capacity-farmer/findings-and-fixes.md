@@ -1,62 +1,28 @@
 # Findings and fixes - three-enterprise shared-capacity farmer
 
-Ranked.
+Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Contended resources: labour pool, flower cooler, power budget. Runtime not re-probed; all findings source-verified.
 
-## Counts
+Counts: Critical 0, High 0, Medium 1, Low 1.
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 1 |
+## TESC-01 (Medium) - Shared-asset costs have no enterprise attribution
 
-Enhancement pass: confirmed 2, corrected 0, invalidated 0, new 1.
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState.enterpriseId` (line 427, defaulted at line 608), observation only in `src/farmbench/engine/observe-views.ts` (lines 4219-4221); `src/farmbench/engine/ledger.ts` postings have no enterprise field; `src/farmbench/engine/scoring.ts#computeNav` aggregates farm-wide.
+- Why: fuel for the shared generator, cooler service and crew wages post to farm accounts (`utilities`, `repairs`, `labour`) with no `enterpriseId`. The scheduler knows each order's enterprise and even round-robins on it (`sortWorkOrders`), but that identity is dropped at settlement. An agent running dairy + flowers + apiary cannot tell whether the apiary covers its share of power or the flowers cover the cooler, so scaling/dropping an enterprise is guesswork. Whole-farm NAV is not wrong; decision support is missing.
+- Fix: thread `order.enterpriseId` into the ledger posting metadata (or a per-enterprise allocation record written beside the posting) for fuel, automation wear, cooler service and labour; add an enterprise economics readout that sums revenue minus allocated cost per enterprise, and expose it through `get_enterprise_status`.
+- Positive regression: one shared generator fuel debit is split across the three enterprises' allocation records and their sum equals the posted cents.
+- Negative regression: a single-enterprise farm's ledger and NAV are unchanged, and the allocation readout shows one enterprise with the full cost.
 
----
+## TESC-02 (Low) - Published default crew is ignored
 
-## F105-01 - Medium - source-verified
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES` (lines 86-90) and `#capacityResourcesForState` (line 408).
+- Why: the default advertises `crew: 2`, but the function always returns `crew: 1 + employed`, so a caller that has no labour seam and passes the default still gets one hand. The constant is dead and the comment ("fallback for callers with no state") does not match the code.
+- Fix: either honour `base.crew` when no labour seam exists, or set the default to 1 and document that the owner is the only implicit hand.
+- Positive regression: a state with no labour seam and `base.crew: 2` yields two crew slots.
+- Negative regression: a farm with two employed hands yields three crew regardless of `base`.
 
-- File/symbol: `src/farmbench/engine/power-system.ts#advancePowerNight` (ledger post at lines 356-372); `src/farmbench/engine/scheduler/work-orders.ts#enterpriseId` (lines 427,608).
-- Why: work orders already carry an `enterpriseId`, but the shared-asset cost (generator fuel, and the corresponding wear) is posted as one farm-level `utilities`/`cash` entry with no enterprise key. With three enterprises contending for the same generator/cooler, the farm total is right but no enterprise can see its own cost, so per-enterprise profit and "is this enterprise worth running" cannot be measured from the ledger.
-- Exact fix: thread `enterpriseId` (or the consuming work-order id) into the shared-asset ledger postings and aggregate a per-enterprise cost view; e.g. post each enterprise's pro-rata share by installed load or by work-order hours, or add an `enterpriseId` memo field and expose a grouped readout. Keep the single physical fuel decrement.
-- Positive regression scenario: three enterprises each run orders that draw the generator; the per-enterprise cost report sums exactly to the farm-level fuel ledger entry, and each enterprise's profit changes when its own load changes.
-- Negative regression scenario: with one enterprise active, the whole farm-level fuel cost is attributed to it and the total is unchanged from today.
-- Re-verified: `power-system.ts:356-372` posts `utilities`/`cash` with no enterprise key; `WorkOrderState.enterpriseId` is at `work-orders.ts:427` and set at `:608` (source-verified).
-- Fix assessment: valid as written. Collision note: `advancePowerNight` is shared by every power/energy report (solar, wind, outage), so the attribution field must be additive and optional - do not change the posting total here (the total is separately wrong, NEW-01).
+## Prior F105 items
 
----
-
-## F105-L1 - Low - source-verified
-
-- File/symbol: `src/farmbench/engine/scheduler/work-orders.ts` line 608 (`enterpriseId: input.enterpriseId ?? input.fieldId`).
-- Why: when an order omits `enterpriseId`, it defaults to `fieldId`. Two distinct enterprises working the same field collapse into one round-robin queue key (`work-orders.ts:1489-1508`), so fairness between them is not enforced.
-- Exact fix: require an explicit `enterpriseId` for multi-enterprise runs, or key the queue by `enterpriseId + fieldId` when enterprises share a field.
-- Positive regression scenario: two enterprises on one field with equal priority alternate dispatches instead of one dominating.
-- Negative regression scenario: a single-enterprise field keeps its current queue behaviour.
-- Re-verified: the default is still at `work-orders.ts:608`, and the round-robin still groups by `order.enterpriseId ?? order.fieldId` at `:1489` (source-verified).
-- Fix assessment: valid as written.
-
----
-
-## New findings (enhancement pass)
-
-## NEW-01 - Medium - source-verified
-
-- File/symbol: `src/farmbench/tools/registry/infrastructure.ts#refuel_generator` (cost at 730, ledger at 744-756, tank fill at 769,777); `src/farmbench/engine/power-system.ts#advancePowerNight` (cost at 356, ledger at 357-372, burn-down at 377-380).
-- Why: generator fuel is charged to cash twice for the same litre. `refuel_generator` prices the delivered litres with `fuelDeliveryCostCents` and debits `fuel_expense`/credits `cash` while adding them to `generatorFuelL`. On every carried outage night `advancePowerNight` burns those same litres and again posts `fuelDeliveryCostCents` to `utilities`/`cash`. A refuelled generator therefore pays the diesel price plus delivery fee at purchase and again at burn. (The dedicated grain-dryer automation does not have this defect: it checks the persisted `fuelGallonsAvailable` tank before charging once, `automation-effects.ts:501-539`.)
-- Exact fix: charge the fuel once. Either treat the generator tank as an asset (refuel debits a fuel-inventory asset, the burn debits `utilities` and credits that asset, with no second cash credit), or stop posting cash at burn and publish consumption as a non-cash memo. Keep `generatorNightFuelLitres` as the single litre authority.
-- Positive regression scenario: refuel 100 L, run one outage night that burns N L; total cash spent is the delivered price of 100 L (not 100 + N), `generatorFuelL` falls by N, and the utilities expense for the night equals the delivered cost of N L only once.
-- Negative regression scenario: a generator whose fuel arrived from the opening scenario (no refuel posting) still expenses its burned litres once; a night with zero carrying load posts nothing.
-
----
-
-## Enhancement pass summary
-
-| Finding | Disposition |
-| --- | --- |
-| F105-01 | Confirmed (Medium); fix valid |
-| F105-L1 | Confirmed (Low); fix valid |
-| NEW-01 | New (Medium): generator fuel double-charged at refuel and at burn |
-
-No finding was invalidated and none required a severity change. Stage-1 was corrected where it cited `dailyLaborCycle` at `labor-system.ts:500-517`: `dailyLaborCycle` is at `:133`; `:500-517` is part of `runNightDomainPasses` (`:487-525`).
+- Scheduler arbitration, pause/resume and capacity derivation are present in current source and not re-reported as open.
+- F105-01 is re-derived as TESC-01.

@@ -1,37 +1,26 @@
 # Stage 3 — Night failure and notices
 
-`advanceInfrastructureNight` must apply the overdue/condition risk to uninspected overdue assets, mutate state on failure, and emit `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` notices that name the recovery tool.
-
-## Verdict
-
-**Partially functional.** The risk roll, the `-15` condition loss and the notices all exist and carry `enablingTool`, so a failure is not silent. But notices for a failed asset are re-emitted every night with no suppression, and the risk that feeds the roll is inflated by the overdue-arithmetic defect (stage 2).
+**Result: Functional.** The Night pass is wired, seeded, once-per-year stamped and posts specific notices with enabling tools; its overdue input inherits H-01.
 
 ## Evidence matrix
 
-| Claim | Location | Class |
-|---|---|---|
-| Called from the Night automation composer | `src/farmbench/engine/automation.ts:501` | source-verified |
-| Risk `min(0.9, ((100−condition)/100)*0.2 + overdue*0.002)` applied when not inspected this year and `day >= dueDay` | `src/farmbench/engine/infrastructure-assets.ts:3106-3115` | source-verified |
-| Failure sets `failed`, failure date and `conditionPct − 15` | `src/farmbench/engine/infrastructure-assets.ts:3123-3131` | source-verified |
-| `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` notices with `enablingTool` | `src/farmbench/engine/infrastructure-assets.ts:3187-3208` | source-verified |
-| Kind-specific `INFRASTRUCTURE_FAILED_<KIND>` notice with `failedAssetIds` | `src/farmbench/engine/infrastructure-assets.ts:3209-3223`, `infrastructureFailureCode` at `infrastructure-service.ts:291-295` | source-verified |
-| Due notices are suppressed once per year via `lastDueNoticeYearIndex` | `src/farmbench/engine/infrastructure-assets.ts:3134-3146` | source-verified |
-| Failure notices are **not** suppressed: every failed asset is in `flagged` every night, and ids embed `yearIndex/day/index` | `src/farmbench/engine/infrastructure-assets.ts:3162-3225` | source-verified |
+| Gate | Detail | Source | Evidence |
+| --- | --- | --- | --- |
+| Scheduler caller | `runNightAutomations` runs on the Night phase with `completedClock` and the seed | `src/farmbench/engine/scheduler/index.ts:2232-2241` | source-verified |
+| Infrastructure caller | `advanceInfrastructureNight` is the first Night step | `src/farmbench/engine/automation.ts:498-508` | source-verified |
+| Risk formula | `min(0.9, ((100 − conditionPct)/100) × 0.2 + overdueDays × 0.002)` | `src/farmbench/engine/infrastructure-assets.ts:3235-3239` | source-verified |
+| Preconditions | skipped when failed, inspected this year, or before `dueDay` | `src/farmbench/engine/infrastructure-assets.ts:3231-3234` | source-verified |
+| Seeded draw | `uniform(seed, 'machinery', day, 'infrastructure-night:<year>:<id>', 0)` | `src/farmbench/engine/infrastructure-assets.ts:3240-3246` | source-verified |
+| Failure write | `failed`, failure date, `conditionPct − 15` (floored at 0) | `src/farmbench/engine/infrastructure-assets.ts:3247-3255` | source-verified |
+| Due notice | `INFRASTRUCTURE_INSPECTION_DUE`, enabling `inspect_infrastructure_asset`, once per asset per year | `src/farmbench/engine/infrastructure-assets.ts:3258-3270`, `:3331-3352` | source-verified |
+| Failure notice | `INFRASTRUCTURE_FAILED`, enabling `repair_infrastructure_asset`, once per asset per year | `src/farmbench/engine/infrastructure-assets.ts:3271-3287`, `:3331-3352` | source-verified |
+| Kind-specific code | `INFRASTRUCTURE_FAILED_PUMP` with `failedAssetIds` and the repair tool | `src/farmbench/engine/infrastructure-assets.ts:3353-3367`; `infrastructure-service.ts:290-295` | source-verified |
+| Pump exposure tail | `applyPumpDependentOrderExposure` runs at the end of the pass | `src/farmbench/engine/infrastructure-assets.ts:3370-3373` | source-verified |
 
 ## Trace
 
-- **Public tool/action:** no direct tool; Night engine pass.
-- **Registration/availability predicate:** n/a (always runs when assets exist).
-- **Handler:** `advanceInfrastructureNight(state, clock, seed)`.
-- **Engine mutation:** condition and failure stamps on the asset array.
-- **Scheduler/Night caller:** `runNightAutomations` → `advanceInfrastructureNight`.
-- **Persisted state/invariants:** failure date completeness checked at `assertInfrastructureState`.
-- **Observation/alert:** notices projected by `buildObservation`; `notice.enablingTool` is honoured in `observe-views.ts`.
-- **Ledger/NAV settlement:** no direct cash; NAV falls with condition.
-- **Exact symbols:** `advanceInfrastructureNight`, `infrastructureFailureCode`.
-- **Evidence class:** source-verified.
+Night tick → scheduler → `runNightAutomations` → `advanceInfrastructureNight`: an uninspected pump past day 110 draws the `machinery` stream; a hit persists the failure and posts `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_PUMP` naming `repair_infrastructure_asset`, a miss posts `INFRASTRUCTURE_INSPECTION_DUE` naming `inspect_infrastructure_asset`. The state change and the notice share the pass, so a notice is never the only consequence and a failure is not silent.
 
-## Notes
+## Note
 
-- The failure roll is skipped without a seed (`seed !== undefined && seed.length > 0`); the standard tick supplies one.
-- A pump that fails at Night gets both a generic and a kind-specific notice, twice per night thereafter until repaired (finding P-06).
+The risk formula is exact; its overdue term consumes the defective clock from H-01 (a pump inspected last year rolls near the 0.9 cap on its due date). Attributed to H-01, not re-counted. The exposure tail's effectiveness is H-03 (stage 4).

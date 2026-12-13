@@ -1,41 +1,19 @@
 # Stage 7 - Repair and parts
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Does `repair_machine` on the second ID quote through the engine helpers with the downtime/parts rules, express 1.5x, yard half-price requiring parts and a skilled worker, and NAV debited once against the correct truck?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Quote from NAV-consistent basis, express x1.5 | `src/farmbench/engine/machinery.ts#repairQuoteCents`, `#dealerRepairQuoteCents`, `#REPAIR_EXPRESS_MULTIPLIER` | source-verified |
+| Downtime formula and parts delay | `#repairDowntimeDays`, `#repairPartsDelayDays`, `#isPeakRepairSeason` | source-verified |
+| Yard repair half quote + stocked part + skill gate | `#machineRepairQuote`; `src/farmbench/tools/registry/machinery-repair.ts` (`repair_machine`) | source-verified |
+| NAV true cost once | `#repairValueGainCents`, `#repairNetNavCents` | source-verified |
+| Per-machine idempotency and resume list | `#repairCompletionKey`, `#isRepairDuplicate`, `#applyIdempotentRepair`, `#pausedWorkOrderIdsForMachine` | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `repair_machine` registered. |
-| Reachable | Pass | source-verified | Gates actionable. |
-| Executed | Pass | source-verified | Handler resolves by `machineId`. |
-| Effective | Pass | source-verified | Condition/resale of that unit update. |
-| Observable & recoverable | Pass | source-verified | Quote + `readyTick`. |
-| Settled & durable | Pass | source-verified | Idempotency key per machine. |
-| Repeatable & economical | Pass (technical) | source-verified | `applyIdempotentRepair`. |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Downtime | `src/farmbench/engine/machinery.ts:994-1022` | source-verified | Confirmed |
-| Parts 0/5/2 | `machinery.ts:980-986` | source-verified | Confirmed |
-| Express 1.5x | `machinery.ts:977,1025-1037` | source-verified | Confirmed |
-| Net NAV | `machinery.ts:1082-1090` | source-verified | Confirmed |
-| Idempotent per machine | `machinery.ts:2410-2485` | source-verified | Wired |
-
-## Full trace
-
-- Public tool: `repair_machine {machineId}`.
-- Engine mutation: `applyIdempotentRepair` -> `withRecomputedResale` on that machine.
-- Ledger/NAV: one posting.
-
-## Source-verified specifics
-
-- The repair key includes the machine id, so repairing the second truck cannot settle the first.
-
-## Gaps
-
-- None material.
+- `repair_machine` takes a `machineId`; quotes, cash and NAV writes apply to that unit. A repair in progress returns `REPAIR_ALREADY_PENDING` until its ready tick, so a retry cannot double-charge either truck.
+- The resume list is persisted on the machine (`repairResumeWorkOrderIds`) and published by status; the first truck's paused orders are not in the second truck's list.
+- No runtime repair was probed.

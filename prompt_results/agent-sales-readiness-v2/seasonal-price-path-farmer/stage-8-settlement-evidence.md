@@ -1,30 +1,27 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 - Settlement and evidence
 
-Gate: **Fully functional** for settlement; the fixed-seed year was not
-re-probed.
+Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-Does a fixed-seed 365-day year show the value actually landing in cash,
-receivables, NAV or buyer standing, or is the mechanic cosmetic?
+## Verdict
+
+**Structurally real, not runtime-proven.** Every leg from quote to ledger exists in source, but no fixed-seed run was executed in this audit, so the realized proceeds are not claimed.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `sell_spot`, `place_limit_order` (+ Night executor) |
-| Handler | `sellSpotLot` (`markets.ts:851-1048`); `settleLimitOrdersNight` (`market-system.ts:1548-1717`) |
-| Engine mutation | inventory consumed, ledger posted, buyer standing recorded |
-| Scheduler/Night caller | limit fills in Night (`market-system.ts:443`) |
-| Persisted state | cash/receivables and inventory |
-| Observation/alert | `LIMIT_ORDER_FILLED`, market loss observation |
-| Ledger/NAV settlement | balanced postings (`markets.ts:965-1003`; `market-system.ts:1060-1102`) |
-| Source symbol | `src/farmbench/engine/markets.ts#sellSpotLot` |
-| Evidence | source-verified (arithmetic); settlement amounts not re-probed |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Cash posting | `markets.ts#sellSpotLot` posts the sale ledger entry after pricing | source-verified | Pass |
+| Receivable paths | Forward/HTA contracts settle through the marketing contract and Night collection paths (`marketing-channels.md`) | source-verified | Pass |
+| NAV sees inventory/cash | `scoring.ts#computeNav` reads inventory and cash accounts | source-verified | Pass |
+| Buyer standing moves | `reputation.ts#recordSaleReputation` via `buyer-standing.ts#recordBuyerSale` | source-verified | Pass |
+| Not cosmetic | The seasonal factor changes the target, the target changes the close, and the close is the settlement price - a direct chain with no notice-only hop | source-verified | Pass |
+| Fixed-seed realized proceeds | Requires a dispatcher run | not re-probed | Not verified |
+| Committed artifact for this lens | The reference year is committed but unprofitable on all seeds and is not evidence about this lens | committed-artifact (unusable for this claim) | Not evidence |
 
 ## Trace
 
-The seasonal quote is not cosmetic: `sell_spot` and Night limit fills both
-settle at `pricesCents`, which carries the seasonal factor, and post a balanced
-cash/crop-sales ledger entry. `recordBuyerSale` updates buyer standing
-(`markets-tool-sell-spot.ts:745-749`). Source-derived arithmetic proves the
-pulse changes the quote; the actual cash for seed 42 was not measured because
-the harness was not run.
+The chain is `stepMarketPrices` (evening close, seeded) -> `pricesCents` -> `marketPrice` -> `spotQuoteForLot`/`settledLotPriceCents` -> ledger entry -> cash/inventory -> NAV. Every hop is a live source caller, so the mechanic is not notice-only or advisory. The value that can be claimed from source is the direction and the bounded shape: the pre-harvest pulse raises the target at its peak day, the harvest pulse lowers it, and the sale settles at whatever close is current. The magnitude in cents on a given seed is not claimed: it depends on the seeded deviations and on the crop, and would need an executed 365-day run to measure.
+
+## Findings
+
+No new finding at this stage; the unproven-runtime limitation is recorded in [verification.md](./verification.md).

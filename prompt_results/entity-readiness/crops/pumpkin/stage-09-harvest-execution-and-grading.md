@@ -1,44 +1,35 @@
-# Stage 9 — Harvest execution and quality grading
+# Stage 09 - Harvest execution and quality grading
 
-**Stage question:** Is a pumpkin harvest a real hand-pick, high-labour work order (crew, hours, cash) that persists integer pounds and grades cutting/bruising/frost damage, rolls back rejected work, does not require a combine header, and reconciles nutrient export?
+**Verdict: Partially functional.** Hand harvest binds a crew, hours and cash, produce grading persists grade and dockage, and no combine header is required. One Medium finding: the zoned harvest settlement omits the pollination value factor and bee hazard (PUM-02).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `harvest_field`, `manage_harvest` |
-| Reachable | PASS | source-verified | window + crew + machine + cash prerequisites reported |
-| Executed | PASS (source) | source-verified | completion mints one lot and posts labour |
-| Effective | PASS | source-verified | pounds, grade, value and nutrients move |
-| Observable & recoverable | PASS | source-verified | queued with enabling tools; rejection leaves stand intact |
-| Settled & durable | PASS | source-verified | lot and ledger persist |
-| Repeatable & economical | PARTIAL | source-verified | no run executed |
+A real pumpkin harvest is hand-pick/high-labour: the work order must bind a crew, consume hours and cash, and not complete without the required labour capacity. Cutting/bruising damage must be graded, 25,000 lb/ac persisted as integer pounds, grade and dockage stored on the lot, rejected work rolled back rather than minting a lot. No combine header, `headerCoversCrop` or `applyCombineLoss` path may be incorrectly required. Nutrient export must reconcile against the soil pool.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Hand crew required for pumpkin | `src/farmbench/engine/scheduler/capacity.ts:169-175`; `tools/registry-work-order-harvest.ts:581-604` | source-verified | PASS |
-| Crew booking posts cash | `src/farmbench/engine/harvest-logistics.ts:150-194` | source-verified | PASS |
-| Per-acre labour posts at completion | `src/farmbench/engine/crop-completion.ts:1591-1611` | source-verified | PASS |
-| Lot quantity is integer in the stand's unit (lb) | `src/farmbench/engine/harvest.ts:811-850` (`harvestToInventory`, `Math.round`) | source-verified | PASS |
-| Pumpkin bruise from stones/delay | `src/farmbench/engine/crop-completion-harvest.ts:1130-1145` | source-verified | PASS |
-| Produce grade and holding state stored | `src/farmbench/engine/crop-quality.ts:1080-1110` | source-verified | PASS |
-| Combine loss only when a combine is bound | `src/farmbench/engine/crop-completion-harvest.ts:800-845` (`isCombine`) | source-verified | PASS (pumpkin hand harvest does not require a header) |
-| Nutrient export reconciles | `src/farmbench/engine/crop-completion-harvest.ts:609` | source-verified | PASS |
-| Rejected work rolls back | `src/farmbench/engine/crop-completion.ts` harvest completion guards; work-order remains active | source-verified | PASS (source) |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Hand harvest binds crew/hours/cash | Live | `HAND_HARVEST_LABOUR.pumpkin` {3 crew, 8 h/ac, 12,000 c/ac}; `handHarvestCrewCovers` gate; completion debits labour | source-verified |
+| Cannot complete without labour capacity | Live | Booking returns `QUEUED` + `HAND_HARVEST_CREW_REQUIRED` with `manage_harvest` enabling a custom crew | source-verified |
+| Bruise / cutting damage graded | Live | `harvestQualityOverlay` produce branch: rough hand-picking stamps an 18% handling bruise floor; `overlayBruisePct` maps to grade C/B; `harvestToInventory` clamps `bruisePct` and persists it | source-verified |
+| Integer pounds persisted | Live | `harvestToInventory` rounds and rejects unsafe integers; lot unit `lb`; `assertNonNegativeInteger` at sale | source-verified |
+| 25,000 lb/ac expected yield | Live | Catalog ceiling used by `yieldPotential`; `biologicalYieldPerAcre` capped at potential | source-verified |
+| Grade and dockage on the lot | Live | Lot `grade`, `valueCents`, `bruisePct`; `harvestReport` carries yield and quality history | source-verified |
+| Rejected work rolls back | Live | Dispatcher transaction; settlement fault recorded as `settlementFailedReason` + notice, no lot | source-verified |
+| No combine header required | Live | Pumpkin is not in any header `crop_scope`; the hand-harvest gate is the binding requirement and `headerCoversCrop` is only consulted when a header is bound | source-verified |
+| Nutrient export | Live | `settleCropNutrientsAtHarvest` with the pumpkin lb removal row, capped by the pool | source-verified |
+| Pollination value factor (whole field) | Live | `crop-completion-harvest.ts:1254` folds `harvestPollination` (strongest sensitivity) into `settledValueFactor` | source-verified |
+| Pollination value factor (zoned) | **Missing** | `settleZonedHarvest` `valueFactor` has no pollination term and no `beeHazardYieldFactor` (PUM-02) | source-verified |
+
+## Finding
+
+**PUM-02 (Medium) - zoned harvest settlement omits the pollination value factor and bee hazard.** The default opening is zoned, so pumpkin's defining strong pollination response is absent from the harvest value on the default path, even though the whole-field path applies it.
 
 ## Trace
 
-`harvest_field` → schema (`fieldId`, optional machine/settings) → `createHarvestWorkOrder` → crew gate (`HAND_HARVEST_CREW_REQUIRED`) → `activate_work_order` binds machine/operator → completion at the completed tick → `applyCropWorkOrderCompletion` → `harvestQualityOverlay` + `harvestToInventory` + `settleCropNutrientsAtHarvest` → lot appended, field stand cleared/history written, labour ledger entry → `get_storage_status`/inventory observation → NAV includes lot value → inventory/ledger invariants.
-
-## Source-verified specifics
-
-- Pumpkin is not `isCombine` unless an explicit combine or contractor combine is bound, so no rotor loss, cracked-grain dockage or header mismatch is invented for a hand-pick trailer.
-- Careful hand-picking yields zero handling bruise from the overlay; stones and delay still bruise (`crop-completion-harvest.ts:1134`).
-- The hand labour ledger memo reads "Flower cut labour (…)" even for pumpkin; the amount is correct (`costCentsPerAcre × acres / bookedHoursFactor`), only the memo is misleading.
-
-## Gaps
-
-- The `'rough'` hand-pick branch is unreachable (no caller passes `handHarvestHandling`), so the documented rough-vs-careful distinction is dead (Low, PK-06).
-- The labour memo names flowers, not pumpkins (Low cosmetic; not separately numbered).
+- Booking: `harvest_field` -> `createHarvestWorkOrder` -> hand-labour gate -> scheduler binds crew/machine.
+- Whole-field settlement: `applyCropWorkOrderCompletion` -> `applyHarvestCompletion` -> `harvestQualityOverlay`, `harvestToInventory`, `settleCropNutrientsAtHarvest`.
+- Zoned: `applyZoneDECommit` -> `settleZonedHarvest` -> `harvestZone`.
+- Persisted: inventory lot (lb, grade, value, bruise, storage quality), soil, harvest summary.
+- Invariants: inventory id uniqueness, non-negative quantities, cash = ledger.

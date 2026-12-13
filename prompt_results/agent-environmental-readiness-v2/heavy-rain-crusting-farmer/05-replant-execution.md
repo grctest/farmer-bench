@@ -1,20 +1,56 @@
-# Stage 5 — Replant execution
+# Stage 5 - Replant execution
 
-Does a replant work order actually charge second seed and labour and open a fresh stand with new window effects?
+Replant work orders, second seed and labor cost, and a fresh stand with new
+window effects.
 
 ## What works
 
-- The planting tool accepts `replant: true` and permits planting over an occupied field only when `stage === 'failed'` or `replantRecommended` (`src/farmbench/tools/registry-work-order-planting.ts:757-770`). Without the flag it refuses with `REPLANT_REQUIRED` and returns `replantEconomics` data (`:771-796`).
-- Settlement re-checks the same condition: `applyPlantCompletion` allows the overwrite only for `replanting` (`src/farmbench/engine/crop-completion.ts:770-780`).
-- Seed is charged again (inventory draw or seed expense), and the new stand resets GDD/quality (`src/farmbench/engine/emergency-response.ts:212-248` for the incident path; the planting path re-opens the stand through normal completion).
-- A `replant_squeeze` incident playbook exists with `get_replant_advice`, `order_seed` and `replant_field` actions (`src/farmbench/engine/emergency-response.ts:133-151`), and unmitigated loss is charged nightly (`advanceIncidentsNight`, `:557-650`).
+- The planting handler recognises a failed or crust-thinned stand as
+  replantable (`src/farmbench/tools/registry-work-order-planting.ts:787-800`)
+  and returns `REPLANT_REQUIRED` with a `replantEconomics` quote (remaining
+  season GDD, crop GDD target, expected yield, surviving stand fraction,
+  replant yield fraction, price, replant cost) when `replant` is not passed
+  (`registry-work-order-planting.ts:801-831`;
+  `src/farmbench/engine/timing-curves.ts:873-960`). `source-verified`.
+- Completion replaces the old stand: `applyPlantCompletion` accepts a replant
+  when the old stand is failed or `replantRecommended`, and creates a new stand
+  with a fresh planting day, GDD, quality history and
+  `populationFactor = planterPopulationFactor`
+  (`src/farmbench/engine/crop-completion.ts:768-778`, `1100-1135`).
+  `source-verified`.
+- The incident playbook has a `replant_squeeze` path with `order_seed` and
+  `replant_field` actions, `REPLANT_SEED_UNITS` (100) and
+  `REPLANT_YIELD_FACTOR` (0.85)
+  (`src/farmbench/engine/emergency-response.ts:137-170`, `194-253`).
+  `source-verified`.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- `replantEconomics` in the refusal/warning is fed hardcoded heuristics, not stand truth: `survivingStandFraction: 0.1`, `replantYieldFraction: 0.75`, `populationFactor: 1` (`src/farmbench/tools/registry-work-order-planting.ts:785-793`). The actual emerged population and remaining GDD are available but not used, so the quoted net benefit can be badly wrong for a lightly thinned stand. (Medium, F-4.)
-- The incident `replant_field` action uses `REPLANT_YIELD_FACTOR = 0.85` and multiplies `populationFactor` by it (`src/farmbench/engine/emergency-response.ts:164-166`, `:221-234`), a different stand model from the planting-tool replant. Two replant semantics coexist.
-- `order_seed` mints `REPLANT_SEED_UNITS = 100` kg of a generic `seed-<crop>` lot priced at the playbook action cost (`:190-211`), not the crop's real seeding rate × acres. It can over- or under-supply the actual replant.
+- **The `replant` flag is not in the provider schema.** `plant_field`'s
+  provider-facing schema is `schemaWithExtraArgs('plant_field', ...)` over
+  `fallbackArgKeysFor('plant_field')`
+  (`src/farmbench/tools/registry/field-work.ts:297-301`;
+  `src/farmbench/tools/registry/schema-extras.ts:20-45`), which contains only
+  `COMMON_TOOL_ARG_KEYS`, the contractor-booking keys and the zone-scope
+  extras. `replant` appears nowhere in
+  `src/farmbench/tools/input-schema-fallbacks.ts` (the only `replant` text is a
+  `get_planting_thermal_advice` alias at line 18). The schema is
+  `additionalProperties: false`, so a strict native tool caller cannot send
+  the flag that the handler requires. Dispatch validation for mutation tools is
+  intentionally open (`src/farmbench/tools/registry.ts:242-261`), so a model
+  that guesses the key may still get through, but the path is not exposed.
+  `source-verified`.
+- The `REPLANT_REQUIRED` payload names `plant_field` as enabling tool but does
+  not state the required flag or its spelling; an agent has no documented way
+  to proceed (`registry-work-order-planting.ts:814-830`). `source-verified`.
+- The incident `replant_field` action bypasses the normal seed-rate and cost
+  settlement: it consumes a fixed 100 kg seed lot and multiplies the existing
+  `populationFactor` by 0.85 instead of recomputing from booked seed
+  (`emergency-response.ts:216-251`). Two replant authorities with different
+  population and cost semantics. `source-verified`.
 
-## What is live
+## Agent consequence
 
-The replant is a real, costly, second pass that reopens the stand through the same settlement path as a first planting.
+The replant is blocked for an agent that respects the advertised schema. If it
+forces the argument, the fresh stand is real, but the two replant paths price
+and populate it differently.

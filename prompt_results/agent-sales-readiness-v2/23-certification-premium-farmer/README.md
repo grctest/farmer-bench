@@ -1,46 +1,45 @@
 # 23 - Certification-premium farmer
 
-Lens: an active certification multiplies sale price, and a failed audit must remove it.
+Lens: active certification multiplies sale price while a failed audit must remove it.
 
-## Verdict
+**Verdict: works with gaps.** The premium is live on every major sale path and a failed audit suspends the claim and zeroes the premium, but the premium percentage is prorated by a unit-mismatched ratio (acres / sale units) that guts it on normal volumes, and one sale path rolls the audit consequence back on a later refusal.
 
-**Fully functional.** (original verdict -> enhanced verdict: Fully functional -> Fully
-functional, confirmed.)
+## Method
 
-- **Technical result:** every named seam is live. `createCertificationApplication` is exposed by
-  the `apply_certification` tool and mutates persisted state
-  (`registry/certification.ts:151-225`); `certificationPremiumPct` is consumed by
-  `resolveCertificationSale` (`certifications.ts:1026`, `:1041`); `resolveCertificationSale` is
-  called by six public sale outlets (`registry-livestock-sales.ts:800`,
-  `market-channels.ts:1082`, `markets.ts:785`, `markets-tool-sell-spot.ts:388`,
-  `markets-specialty.ts:1756`, `logistics.ts:1812`); a failed audit suspends the claim and
-  zeroes the premium (`certifications.ts:1060-1087`); `ORGANIC_TRANSITIONAL_DEFINITION` is
-  honoured through the same effective-status read.
-- **Economic result:** the premium multiplies revenue before the ledger posting
-  (`registry-livestock-sales.ts:1102-1109`, `markets-specialty.ts:1773`,
-  `logistics.ts:1827`, `markets-tool-sell-spot.ts:671`, `markets.ts:798`), so it reaches cash,
-  not just labels. No dispatcher probe was run, so the year-end premium delta is
-  **not re-probed**.
+Source-only audit. No runtime probe, no dispatcher run, no full test/check chain (batch rules). Every claim is a file/symbol trace; runtime behaviour is "not re-probed". Design docs read: `lat.md/compliance-trade.md#Certifications`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`, `README.md`.
 
-## Enhancement pass
+## Documents
 
-Re-verified against current source: 3 confirmed (F23-1, F23-2, F23-3), 0 corrected,
-0 invalidated, 1 new (NEW-01, transitional fallback applied at one outlet only). The outlet
-count was corrected from five to six (the forage sale at `markets.ts:785` was missed).
-Details in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| # | Stage | Document |
+|---|-------|----------|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) |
+| 2 | Application | [02-application.md](02-application.md) |
+| 3 | Transition definition | [03-transition-definition.md](03-transition-definition.md) |
+| 4 | Premium helper | [04-premium-helper.md](04-premium-helper.md) |
+| 5 | Sale resolution | [05-sale-resolution.md](05-sale-resolution.md) |
+| 6 | Audit failure | [06-audit-failure.md](06-audit-failure.md) |
+| 7 | Channel access | [07-channel-access.md](07-channel-access.md) |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
 
-## Files
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-application.md](stage-02-application.md)
-- [stage-03-transition-definition.md](stage-03-transition-definition.md)
-- [stage-04-premium-helper.md](stage-04-premium-helper.md)
-- [stage-05-sale-resolution.md](stage-05-sale-resolution.md)
-- [stage-06-audit-failure.md](stage-06-audit-failure.md)
-- [stage-07-channel-access.md](stage-07-channel-access.md)
-- [stage-08-settlement.md](stage-08-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Scorecard
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime behaviour is **not re-probed**.
+| Stage | Exposed | Reachable | Functional |
+|-------|---------|-----------|------------|
+| 1 Orientation | yes (`credentials.certifications`) | yes | partial - headline premium, not prorated |
+| 2 Application | yes (`create_certification`) | yes | yes - fee posts, state mutates |
+| 3 Transition | yes | yes | yes - one-season profile reaches certified day 1 |
+| 4 Premium helper | yes | yes | yes - only caller is `resolveCertificationSale` |
+| 5 Sale resolution | yes | yes | yes on 6 sale paths; proration bug |
+| 6 Audit failure | yes | yes | yes - suspend + fine + zero premium; one rollback path |
+| 7 Channel access | yes | yes | yes - `CERTIFICATION_REQUIRED` after suspension |
+| 8 Settlement/evidence | partial | yes | premium reaches cash; audit history not in observation |
+
+## Severity summary
+
+- High: 1
+- Medium: 2
+- Low: 3
+
+See [findings-and-fixes.md](findings-and-fixes.md).

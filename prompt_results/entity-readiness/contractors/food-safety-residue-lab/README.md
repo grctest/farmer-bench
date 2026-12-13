@@ -1,79 +1,53 @@
-# Food safety residue lab (`food_safety_residue_lab`) - individual-entity readiness audit
+# Food-safety residue lab (`food_safety_residue_lab`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-21-food-safety-residue-lab.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon. Runtime not re-probed.
+Evidence base: **source-verified** only; no runtime probe, no test suite, no live provider. Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. Not executed.
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.** -> **Partially functional technically (NEW-01/NEW-02/NEW-04); economic result not established.**
+**Partially functional (technical).** The lab service is real and consequential: `run_residue_test` buys a state-derived screen, persists the result on the lot, charges a rule-owned fee, and records a violation on a positive screen; every sale outlet reads the persisted result through `lotConsumptionBlock`; honey is blocked by `apiarySaleBlocked`; and treatment withdrawal clocks gate the draw. The gaps are that a honey residue block can be cleared by a caller boolean (LAB-01), the residue fine is skipped when cash is short (LAB-02), a failed lot has no lawful disposal path (LAB-03), and the per-lot persisted result is not per test kind (LAB-05).
 
-The lab service is a real tool group (`src/farmbench/tools/registry/food-safety-residue-lab.ts`): `run_residue_test`, `cancel_residue_test`, `clear_honey_residue`, plus status reads (`get_food_safety_status`, w3-read-tools.ts:400-488; `get_residue_status`, quotes.ts:796-852). The failure economics are engine-owned: `RESIDUE_TEST_FINE_CENTS = 30_000` (`src/farmbench/engine/food-safety.ts:178`) and `RESIDUE_TEST_FEE_CENTS = 1_500` (food-safety.ts:186), and withdrawals gate the sale (injectable/medicated-feed/milk-discard windows shared with the livestock health gate).
+**Economic result: not established.** Test cost and fine risk against the value of a passing sale were not measured; no fixed-seed run was performed.
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Key evidence |
 |---|---|---|---|
-| 1 | Service identity | Fully functional | tool entries above; `residueTestRequired`/`residueTestOutcome` are exported authorities (food-safety.ts:47-51, 198-267) |
-| 2 | Test requirement/outcome | Fully functional | a residue test produces persisted pass/fail state consumed by sale gates (`withPersistedResidueResults`, food-safety.ts:353-371; `lotConsumptionBlock`, :816-857) |
-| 3 | Fine | Fully functional (corrected) | The 30,000c fine comes from the constant, not a caller, but it is posted only for a **failed lab test**, not a missing one, and only when cash covers it (food-safety-residue-lab.ts:168-201; NEW-04) |
-| 4 | Withdrawal windows | Fully functional | injectable 18-28 d, medicated feed 5-7 d, milk discard 72-96 h (`ANTIBIOTIC_WITHDRAWAL_DAYS`, calibrated-livestock.ts:493-498) enforced through `herdWithdrawalActive` (food-safety.ts:59-67) and `withdrawalTicksRemaining` (livestock-health.ts:31) |
-| 5 | Honey path | Fully functional (recovery hint wrong) | `clear_honey_residue` clears the colony flag only after disposal or a verified re-sample (food-safety.ts:977-997); its `enablingTool` is not a tool (NEW-05) |
-| 6 | Observation | Fully functional | `get_food_safety_status` includes countdowns, lot holds and the fine (w3-read-tools.ts:400-488); `get_residue_status` previews the sale-side risk (quotes.ts:796-852) |
-| 7 | No caller bypass | Partially functional | result args are echoed, never trusted (food-safety-residue-lab.ts:24-35); but a caller `productId` overrides the lot's product for withdrawal matching (NEW-02) |
-| 8 | Profit/invariants | Not established | test cost vs avoided fine/rejection needs a run |
+| 1 | Identity, service ID, discovery | Functional | `run_residue_test`, `cancel_residue_test` (`registry/food-safety-residue-lab.ts`), `clear_honey_residue`; registered once |
+| 2 | Does vs records | Functional | persisted result gates sales (`food-safety.ts#lotConsumptionBlock:858-906`); fine/violation posted |
+| 3 | Best time to engage | Functional | withdrawal clock (`herdWithdrawalActive:61-69`, `matchingWithdrawalActive:77-102`); readings from state |
+| 4 | Worst time and failure consequences | Partially functional | positive screen blocks sale; fine can be skipped (LAB-02); no disposal (LAB-03) |
+| 5 | Booking, lead time, capacity | Partially functional | idempotent per lot; not per test kind (LAB-05); no capacity limit |
+| 6 | Pricing and reputation | Partially functional | fee/fine are constants and caller args ignored; fine posting conditional on cash (LAB-02) |
+| 7 | Service quality and gates | Functional | real treatment/lineage reads; `apiarySaleBlocked` from live apiary state |
+| 8 | Cancellation, penalties, failure | Partially functional | cancel is a no-op (LAB-04); honey clearance self-certified (LAB-01) |
+| 9 | Interactions | Functional | reads herds/lots; no work-order or machine capacity |
+| 10 | Settlement, ledger, NAV | Partially functional | fee posts once; failed-lot value stays in NAV with no disposal (LAB-03) |
+| 11 | Standing and reputation | Functional (neutral, documented) | violation record only; no standing band |
+| 12 | Profit and repeatability | Not established | no fixed-seed run |
+| 13 | Invariants and durability | Functional | `assertFoodSafetyState` validates persisted results and holds (`invariants.ts:377-430`) |
 
-## Enhancement pass
+## Findings summary
 
-Source-only re-verification of 11 material claims (the tool group, the fine constant, the withdrawal windows and the 8 stage verdicts).
-Counts: **8 confirmed / 3 corrected / 0 invalidated / 5 new findings**. Corrected: stage 3 (fine scope), stage 5 (recovery hint) and stage 7 (caller `productId`). New: NEW-01 (High), NEW-02 (Medium), NEW-03 (Low), NEW-04 (Medium), NEW-05 (Low). No runtime probe was performed.
+| ID | Severity | Title |
+|---|---|---|
+| LAB-01 | High | Honey residue block clears on a caller-supplied `verified: true` |
+| LAB-02 | High | Residue fine is skipped when cash is below the fine and never retried |
+| LAB-03 | High | A failed residue lot has no lawful disposal or clearance path |
+| LAB-04 | Medium | `cancel_residue_test` cannot cancel anything |
+| LAB-05 | Medium | The persisted screen is per lot, not per (lot, test kind) |
+| LAB-06 | Low | Apiary honey block is colony-agnostic |
+| LAB-07 | Low | Residue failure is standing-neutral beyond the fine |
 
-## Findings
+Full detail: `findings-and-fixes.md`.
 
-No original material finding.
+## Evidence legend
 
-### NEW-01 (High) - A failed residue result is permanent: no re-sample, disposal or clearance path
+- **source-verified** - read from current source in this workspace.
+- **committed-artifact** - a checked-in document or baseline, not current behaviour by itself.
+- **runtime-probed** - an authorized dispatcher run; **none in this audit**.
+- **historical** - an older report or prompt premise; used only as a pointer.
 
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/engine/food-safety.ts#withPersistedResidueResults` (food-safety.ts:353-371), `#lotConsumptionBlock` (food-safety.ts:816-857), `#disposeRefusedLot` (food-safety.ts:660-720); `src/farmbench/tools/registry/food-safety-residue-lab.ts` (`run_residue_test` :109-127, `cancel_residue_test` :281-295).
-- Why: `withPersistedResidueResults` never overwrites an existing `residueTestResult`, and `lotConsumptionBlock` blocks any lot whose persisted result failed. Once a failure is persisted (by the lab tool or by the sale-side re-roll in `markets.ts:963-983`), `run_residue_test` returns `alreadyTested` with fee 0 and the same failed result, `cancel_residue_test` returns `ALREADY_TESTED`, and `disposeRefusedLot` refuses because `lotGradeHoldQuarantineBlock` does not consider `residueTestResult`. The lot is stuck out of lawful human-consumption channels for the rest of the run.
-- Fix: expose a lawful recovery path - a paid re-sample that can replace a failed result (`run_residue_test` with a fresh sample id), and/or a disposal outlet that treats a failed persisted residue as a refusal (`lotGradeHoldQuarantineBlock` -> `LOT_REFUSED` with the posted disposal cost).
-- Positive regression scenario: a failed milk lot can be either re-sampled after the withdrawal clears (new result replaces the old) or disposed of at `LOT_DISPOSAL_COST_CENTS`, and the sale gate then reflects the new state.
-- Negative regression scenario: a passed result is never re-rolled or overwritten by a re-sample, and a failed lot cannot be sold by any outlet before recovery.
+## Files
 
-### NEW-02 (Medium) - `run_residue_test` trusts a caller `productId` over the lot's own product
-
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/tools/registry/food-safety-residue-lab.ts#runResidueTest` (food-safety-residue-lab.ts:93, 103-108, 128-135); `src/farmbench/engine/food-safety.ts#matchingWithdrawalActive` (food-safety.ts:75-100).
-- Why: `const productId = stringArg(input, 'productId') || lot.productId;` lets a caller name any residue-tested product for a lot. `matchingWithdrawalActive` and `residueTestOutcome` then use that product's species map and persisted result key, so naming a product from an untreated species can hide a live withdrawal on the lot's real source herd.
-- Fix: derive `productId` from `lot.productId` only, and echo a caller value back in `ignoredArgs` instead of applying it.
-- Positive regression scenario: a pork lot from a treated swine herd fails the screen even when the caller passes `productId: 'milk'`.
-- Negative regression scenario: passing the lot's own product id changes nothing, and the ignored caller value is reported without affecting the result.
-
-### NEW-03 (Low) - `testKind` never reaches the outcome
-
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/tools/registry/food-safety-residue-lab.ts#runResidueTest` (schema :67-70, outcome :128-135); `src/farmbench/engine/food-safety.ts#residueTestOutcome` (food-safety.ts:198-267).
-- Why: `antibiotic-screen` and `foreign-matter` are accepted and echoed, but `residueTestOutcome` takes no test kind; both kinds return the identical seeded residue/foreign-matter draw for a lot.
-- Fix: pass `testKind` into `residueTestOutcome` and branch the risk (withdrawal residue for antibiotic-screen, traceability/foreign matter for foreign-matter), or reduce the schema to one kind.
-- Positive regression scenario: an untraceable lot fails a `foreign-matter` screen while a withdrawal-active lot fails an `antibiotic-screen`.
-- Negative regression scenario: a clean, traceable lot with no withdrawal passes both kinds.
-
-### NEW-04 (Medium) - The residue fine is posted only when cash covers it and is never accrued
-
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/tools/registry/food-safety-residue-lab.ts#runResidueTest` (food-safety-residue-lab.ts:168-201); also `src/farmbench/tools/livestock/registry-livestock-sales.ts` (registry-livestock-sales.ts:714-757).
-- Why: `fineLedger` is posted only if `violationState.finance.cashCents >= fineCents`. With less cash the 30,000c fine simply disappears: no payable is accrued, and the `residueFinePosted` marker is not written. Because the lot keeps its persisted result, it cannot be re-tested to collect the fine later - the penalty is permanently forgiven. This is the cash-capped fine pattern already confirmed elsewhere in the corpus, in its most forgiving form.
-- Fix: accrue the unpaid remainder to `accounts_payable` (a `payOrAccrue` helper), as lease clawbacks and insurance night already do, and stamp the fine marker regardless of how much cash was available.
-- Positive regression scenario: zero cash + a failed test leaves cash unchanged and an `accounts_payable` balance equal to the fine; a later sale or settlement clears it.
-- Negative regression scenario: with sufficient cash the fine is debited once and no payable remains; a second run does not double-post.
-
-### NEW-05 (Low) - `clear_honey_residue` names a function as `enablingTool`
-
-- Evidence class: **source-verified**
-- File/symbol: `src/farmbench/tools/registry/food-safety-residue-lab.ts#clearHoneyResidue` (food-safety-residue-lab.ts:352); `src/farmbench/tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked` (registry-apiary-harvest.ts:36).
-- Why: `enablingTool: 'honeyTradeBlocked'` is an internal function name, not a registered tool, so the agent-facing recovery hint points at nothing invocable.
-- Fix: name a registered tool (e.g. `get_food_safety_status`, or the apiary harvest/sale tool) in `enablingTool`.
-- Positive regression scenario: a consumer can resolve the reported `enablingTool` in `TOOL_REGISTRY` and the hint leads to the honey status/read path.
-- Negative regression scenario: the residue flag still clears only after disposal or a verified re-sample; changing the label must not weaken the gate.
-
-Method: [verification.md](verification.md).
+`README.md` (index), `stage-01-identity-discovery.md` ... `stage-13-invariants-durability.md`, `findings-and-fixes.md`, `verification.md`.

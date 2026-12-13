@@ -2,41 +2,51 @@
 
 ## Run identity
 
-seed 42, `standard`, "standard diversified farm", 365 days (730 for infrastructure persistence), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed.**
+Seed 1 (repeats 2, 3); ruleset `standard` (`realism_v1` for zoned field access);
+standard diversified farm; observability `full`; livestock detail `herd`;
+perturbation `baseline`; difficulty `standard`; stance `pragmatist`; 365 days
+(730 for infrastructure persistence). **Runtime not re-probed.**
 
-## Verified (source-verified)
+## Source-derived checks
 
-- Catalog ids: `skid_loader:412`, `skid_loader_bucket:441`, `skid_loader_blade:470`, `skid_loader_forks:499`.
-- `constructAttachmentGate` (`application-constraints.ts:2021`), `loaderOverloadWearUpliftPct` (`:2063`), `loaderTipHazardPct` (`:2081`), `loaderOperatorSafetyGate` (`labor.ts:650`).
-- `repair_structure` construct-order precondition and bounded gain (`tools/registry/machinery-repair.ts:39`, `:430`, `:478`).
-- `infrastructureToolEntries` (`tools/registry/infrastructure.ts:113`).
+| Check | Result | Evidence |
+|---|---|---|
+| Four catalog ids exist with `construct` | pass | `equipment.json:412,441,470,499` |
+| No opening loader in starting fleet | pass (premise corrected) | `equipment.json:1001+` |
+| Wrong attachment refused at configure | pass | `machinery.ts#checkMachineConfigure` |
+| Overload refused at configure | pass when sub-task supplied | `application-constraints.ts#constructAttachmentGate` |
+| Suitability enforced on construct work orders | **fail** | F2 |
+| Overload wear applied | **fail** | F1 |
+| Tip/rollover hazard settled | **fail** | F1 (`loaderHazardFires` no caller) |
+| Construct condition gain idempotent | pass | `infrastructure-assets.ts:1082`, `:1581` |
+| Infrastructure gain applied automatically on completion | **fail** | F7 |
+| Storm/flood damage reaches condition once | pass | `events.ts:1192-1230` |
+| Night asset failure + repair recovery | pass | `infrastructure-assets.ts:3217+`, `:902`, `:996` |
+| Fire/spill seams exist for the fleet | pass | `machinery-system.ts`; `machinery.ts` |
+| Attachment cleanout | **fail** | F6 |
+| Phantom attachment tank | **fail** | F4 |
+| Catalog suitability is the runtime authority | **fail** | F3 |
 
-## Not verified
+## Authorized probes
 
-- No run; no probe. Fire/spill settlement, worker injury, 730-day persistence, replay idempotency.
+None.
 
-## Queries
+## Replay and year-boundary assertions
 
-- `constructAttachmentGate|loaderOverloadWearUpliftPct|loaderTipHazardPct|ratedLoadT|suitableConstructTasks` over `src/farmbench`.
-- Catalog id grep over `catalog/data/equipment.json`.
+Source asserts idempotency by work-order id, event stamps and once-keys. Not
+executed: replay of a construct order, a 730-day infrastructure failure/repair
+cycle, or storm-event replay. Recommended before ranking.
 
-## Evidence summary
+## Non-re-probed statements
 
-source-verified: catalog ids, loader constraint/safety helpers, infrastructure tools. runtime-probed: none. historical: none.
+All runtime behavior is **not re-probed**. No tests, lint, typecheck,
+`lat check`, full checks or providers were run.
 
-## Enhancement pass
+## Queries used
 
-Re-verified from current source (no bash, no runtime; read/grep/glob only):
-
-- Catalog ids `skid_loader`/`_bucket`/`_blade`/`_forks` still at `catalog/data/equipment.json:412/441/470/499`; `ratedLoadT`/`suitableConstructTasks` rows at `:431-432`, `:460-461`, `:489-490`, `:518-519`.
-- `constructAttachmentGate` `application-constraints.ts:2021`, `loaderOverloadWearUpliftPct` `:2063`, `loaderTipHazardPct` `:2081`, `loaderHazardFires` `:2100`; `loaderOperatorSafetyGate` `labor.ts:650`, consumed at `machine-capability.ts:480`.
-- `infrastructureToolEntries` `tools/registry/infrastructure.ts:113`; register/inspect/repair entries `:117`, `:207`, `:247`; asset inspect/repair calls `:227`, `:341`; `get_drainage_status` entry `:878`; `repair_tile` entry `:966`.
-- `tools/registry/machinery-repair.ts`: `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT = 25` at `:40` (report cited `:39`; one-line drift), `repair_structure` precondition at `:460-499` (report gate-02/gate-09 cited `:430`, which is now inside `repair_machine` data), full-condition repair basis at `:526`.
-- `engine/infrastructure-assets.ts`: `infrastructureBlocksField` `:1216`, `applyStructureWeatherDamage` `:1233`; `engine/storage-logistics.ts:54-68` `StructureState` augmentation; `engine/machinery.ts`: `resaleValueAtCondition` `:488`, `auctionRealisedGrossCents` `:1822`, `recordMachineSpill` `:2210`, `cleanMachineSpill` `:2245`; `engine/scoring.ts:777` `computeNav`.
-- `engine/machinery-system.ts`: `workingMachineId` `:201` (module-local), `rollMachineFireIgnition` `:1633`, `settleMachineSpills` `:1956`.
-
-New evidence: `loaderHazardFires` (`application-constraints.ts:2100`) has no caller outside its definition, and `wearUpliftPct`/`tipHazardPct`/`misuseHoursUpliftPct` are only echoed in verdict/tool data (`machine-capability.ts:464-472`, `:500-511`; `machinery-configure.ts:705-711`), which is NEW-01.
-
-Could not re-verify: fire/spill settlement end-to-end, seeded injury outcomes, 730-day persistence, replay idempotency - all require a run or probe (runtime not re-probed; no dispatcher probe authorized).
-
-Evidence-class summary for this pass: source-verified 1 finding (F1 symbols) + 1 new finding (NEW-01); runtime-probed none; committed-artifact none; historical none. Stale line references recorded (not re-graded): `machinery-repair.ts:39 -> 40`, `machinery-repair.ts:430 -> 460-499`.
+`skid_loader|skid_loader_bucket|skid_loader_blade|skid_loader_forks`,
+`loaderHazardFires|loaderOverloadWearUpliftPct|loaderTipHazardPct|misuseHoursUpliftPct|actualLoadT`,
+`applyMachineWear|MachineWearInput`, `applyInfrastructureConstruction|applyStructureConstruction|CONSTRUCT_CONDITION_GAIN_PCT`,
+`applyStructureWeatherDamage|applyMachineStormDamage|applyFloodAssetExposure`,
+`advanceInfrastructureNight`, `suitableConstructTasks|ATTACHMENT_CONSTRUCT_SUITABILITY`,
+`loaderFuelStamp|defaultFuelCapacityL`, `CLEANABLE_KINDS`.

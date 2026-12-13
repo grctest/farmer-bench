@@ -1,66 +1,29 @@
-# Nightly-harness-gate farmer
+# Nightly-harness-gate farmer - audit index
 
-Audit lens: **the seeded nightly validity artifact is actually reviewed and can block a
-release on regression**.
+Lens: the seeded nightly validity artifact is actually reviewed and can block a release on regression.
 
 ## Overall verdict
 
-**Partially functional.** The prompt's suspected seam is no longer present: `runNightlyHarness`
-is called by the release nightly step, `buildNightlyArtifact` is called, the step exits
-non-zero when the report is blocked, and V11 is recomputed by a production verifier. What
-remains is that the release nightly gate exercises a one-day horizon with day-granularity
-drivers only, and never compares its artifact to a committed baseline.
+**Conditional pass.** The nightly harness is live end-to-end: `runNightlyHarness` is called from `scripts/validity-gates.ts:195` and from `collectVerifiedNightlyEvidence` (`src/farmbench/validity/evidence.ts:238`), `buildNightlyArtifact` is called at `scripts/validity-gates.ts:202`, the release workflow includes a `nightly-gate` step with `--require-minimums` (`scripts/release.ts:171-182`), and a blocked gate exits nonzero (`scripts/validity-gates.ts:272`) which short-circuits the release (`scripts/release.ts:290-299`). The suspected "written and printed but never consulted" seam does not reproduce. What is missing is regression *comparison*: the artifact's `reportHash` is only recorded, never checked against a committed baseline, so only the harness's own absolute checks can block.
 
 ## Technical result
 
-- Release sequence includes `nightly-gate`: `validity:gates --nightly --require-minimums
-  --out dist/nightly-report.json` (`release.ts:170-182`).
-- `runNightly` calls `runNightlyHarness` and `buildNightlyArtifact`, and returns 1 when
-  `report.blocked` or an artifact check mismatches (`validity-gates.ts:195-202`, `:271`).
-- Defaults are the published minimums: `NIGHTLY_EXAMPLE_COUNT = 20000`,
-  `NIGHTLY_DRIVER_SAMPLES = 2` (`nightly-harness.ts:66-69`); `--require-minimums` blocks a
-  smaller run (`:331-338`).
-- V11 is evaluated from `nightly` evidence; production verifiers recompute it through
-  `collectVerifiedNightlyEvidence` -> `runReleaseNightlyHarness` (`production-verifiers.ts:94`,
-  `evidence.ts:235-250`).
-- The release nightly run passes `days: 1` and no `includeYearDrivers`
-  (`validity-gates.ts:195-201`), so year-granularity drivers and a 365-day horizon are not
-  sampled (`nightly-harness.ts:310-313`).
-- The release nightly step passes no `--check`, so `reportHash`/`seedSetHash` are emitted but
-  not compared to a committed artifact (`validity-gates.ts:213-251`).
-- `validity:gates --collect` runs with `--baseline committed` (`release.ts:153`), and a
-  failing baseline exits 1 (`validity-gates.ts:687`); but `publishable` in the artifact does
-  not include the baseline result (`:667-668`).
+- 0 High, 1 Medium, 2 Low, 2 Info findings (see `findings-and-fixes.md`).
+- Runtime: **not re-probed**. Source-only audit; the nightly gate was not executed (it is expensive and the batch rules forbid running the harness).
 
 ## Economic result
 
-Not assessed. No 365-day season executed. **Runtime: not re-probed.**
+Not applicable: this lens is release gating, not farm economics. Operationally, a 365-day season is unaffected by the nightly gate; the gate protects engine invariants across seeds, not the agent's profit.
 
-## Enhancement pass
+## Documents
 
-Verdict `Partially functional -> Partially functional` (unchanged). Counts: 3
-confirmed, 1 corrected, 0 invalidated, 0 new. NHG-04 was corrected:
-`evaluateNightly` compares `blocked`/`baselinePass` as well as counts; the
-`seedSetHash` gap remains.
+- `stage-1-orientation.md` ... `stage-8-evidence-settlement.md` - one document per stage in the prompt's section 3.
+- `findings-and-fixes.md` - severity-ranked findings.
 
-## Evidence setup
+## Design docs cited
 
-Seed 42, current ruleset, "standard diversified farm", 365 days (shared brief). Source-verified
-evidence only.
+`lat.md/validity.md#Nightly harness`; `lat.md/validity-evidence.md#Baselines`; `lat.md/validity.md#Publication gates`; root `README.md`.
 
-## Stage index
+## Source anchors
 
-| # | Stage | Document | Result |
-|---|-------|----------|--------|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 | Harness invocation | [stage-2-harness-invocation.md](stage-2-harness-invocation.md) | Functional |
-| 3 | Blocking report | [stage-3-blocking-report.md](stage-3-blocking-report.md) | Functional |
-| 4 | Regression probe | [stage-4-regression-probe.md](stage-4-regression-probe.md) | Partially functional |
-| 5 | Artifact wrapping | [stage-5-artifact-wrapping.md](stage-5-artifact-wrapping.md) | Functional |
-| 6 | Baseline gate | [stage-6-baseline-gate.md](stage-6-baseline-gate.md) | Partially functional |
-| 7 | Release wiring | [stage-7-release-wiring.md](stage-7-release-wiring.md) | Functional |
-| 8 | Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Partially functional |
-
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md): 2 Medium, 2 Low.
+`src/farmbench/validity/nightly-harness.ts`, `src/farmbench/validity/evidence.ts`, `src/farmbench/validity/gates.ts`, `src/farmbench/validity/production-verifiers.ts`, `scripts/validity-gates.ts`, `scripts/release.ts`.

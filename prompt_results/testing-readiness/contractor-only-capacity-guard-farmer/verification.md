@@ -1,100 +1,74 @@
-# Verification (contractor-only capacity-guard)
+# Verification
 
-## Fixed setup
+## Mode
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: **not re-probed** - no dispatcher probe was
-authorized for this audit. No model provider was invoked.
+Source-only audit. No app, dispatcher probe, test suite, check chain or live
+model provider was run. Seed-dependent values (pool draws, quotes, temperatures)
+were not computed because they require executing the seeded BLAKE2b RNG.
 
-## What verified (source-verified)
+## Sources read
 
-- `hire_contractor`, `get_contractor_rate`, `get_contractor_market`,
-  `cancel_contractor_booking` are registered and reachable.
-- `bookContractor` reserves crew-days against the seeded pool, caps
-  reputation-adjusted capacity at physically free crew-days, and returns
-  `CONTRACTOR_UNAVAILABLE` with a verified `nextAvailableWeek`.
-- Over-market offers are ignored; the published quote is charged.
-- Non-overlapping windows are enforced per field/service.
-- Cancellation charges 25% once, removes the booking (freeing capacity) and
-  docks contractor standing by 3; honoured work adds 2.
-- Immediate harvest/spray/till/tiling apply real field effects through the
-  same completion handlers as owned work; baling/hauling/trucking are
-  recorded-only by design.
-- Night settlement charges due bookings, defers immature harvest/spray, and
-  expires stale/unaffordable bookings with forfeiture.
+Design docs (`lat.md`): machinery-labor, scheduler, community-welfare,
+events-markets, finance, finance-night, tool-catalog, simulation, scoring,
+architecture, design-decisions, engine-support, tool-domains, tools,
+tool-plumbing, invariants, state-model, state-seams, error-model, glossary and
+the top-level README.
 
-## What did not verify
+Source:
+- `src/farmbench/engine/contractor-capacity.ts` (full)
+- `src/farmbench/engine/commercial-helpers.ts` (full)
+- `src/farmbench/engine/coop-system.ts` (booking settlement, 550-1282)
+- `src/farmbench/engine/scheduler/capacity.ts` (capacity, phase, reserve,
+  slots)
+- `src/farmbench/engine/scheduler/index.ts` (capacity call sites)
+- `src/farmbench/engine/reputation.ts` (1-260)
+- `src/farmbench/engine/community.ts` (standing/adjustment)
+- `src/farmbench/engine/equipment-acquisition.ts` (full)
+- `src/farmbench/engine/crop-operations.ts` (`applySprayWorkOrder`,
+  `applySprayWorkOrderCore`)
+- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
+- `src/farmbench/engine/tile-drainage.ts` (tile cost)
+- `src/farmbench/tools/registry/machinery.ts` (contractor views, status,
+  cancellation)
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` (full)
+- `src/farmbench/tools/registry/markets.ts#get_contractor_rate`
+- `src/farmbench/tools/registry/community.ts#get_reputation`
+- `src/farmbench/tools/registry/scheduler.ts#get_action_capacity`
+- `src/farmbench/tools/registry-work-orders.ts` (activation, label gate,
+  spray creation)
+- `src/farmbench/tools/registry-work-order-planting.ts` (booking gate,
+  activation)
+- `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`
+- `src/farmbench/tools/registry.ts#availableToolsForState`
+- `src/farmbench/runner/dispatcher.ts` (available-tools helpers)
+- `src/farmbench/engine/labour-management.ts#externalLaborAllowed`
+- `src/farmbench/engine/observe-views.ts` (contractor observation block)
+- `src/farmbench/engine/labor-system.ts` (Night contractor call site)
 
-- Scheduler capacity reflecting contractor crew-days (it does not -
-  F-09-01).
-- Immediate-hire capacity drawdown persistence (it does not - F-09-02).
-- Season profitability of a contractor-only strategy (needs a runtime probe).
-- Fertilize/irrigate/weed/mulch/roll/stone-pick without owned machinery
-  (F-09-03).
+## What was verified vs not
 
-## rg / grep queries used
-
-- `bookContractor|hire_contractor|cancel_contractor_booking|get_contractor_rate|contractorBooking`
-  over `src/farmbench` (`*.ts`).
-- `contractor` in `src/farmbench/tools/registry/machinery.ts`.
-- `contractor|crewHint|get_action_capacity` in
-  `src/farmbench/engine/observe-views.ts`.
-
-## Evidence summary
-
-| Class | Count |
+| Claim | Status |
 |---|---|
-| source-verified | all findings and matrix gates |
-| committed-artifact | none |
-| runtime-probed | none (not re-probed) |
-| historical | none |
+| Pool seeded per service, 0.85-1.15 band | Verified in source |
+| Rate curve and 2.5x ceiling | Verified in source |
+| Reputation factor 0.8 + score/250 | Verified in source |
+| 25% cancellation term, both paths | Verified in source |
+| Scheduler capacity excludes contractor crew-days | Verified in source |
+| Truck slots from owned trucks only | Verified in source |
+| Zero-machine plant dead end | Verified from code paths |
+| Contractor spray bypasses label gates | Verified from code paths |
+| Actual pool counts / quotes for seed 1 | Not computed (needs RNG run) |
+| Season profitability | Not re-probed |
 
-## Files read
+## Classification rules
 
-`lat.md/machinery-labor.md`, `lat.md/scheduler.md`,
-`lat.md/community-welfare.md`;
-`src/farmbench/engine/contractor-capacity.ts`,
-`src/farmbench/engine/scheduler/capacity.ts`,
-`src/farmbench/engine/scheduler/index.ts`,
-`src/farmbench/engine/coop-system.ts`,
-`src/farmbench/tools/registry/machinery.ts`,
-`src/farmbench/tools/registry/machinery/hire-contractor.ts`,
-`src/farmbench/tools/registry/markets.ts`,
-`src/farmbench/engine/labour-management.ts`.
+- **Confirmed:** the exact code path exists and the described guard is absent
+  or present as claimed.
+- **Formula-derived:** a number computed by hand from published constants
+  (labelled "not re-probed").
+- **Not re-probed:** anything needing execution (RNG draws, full-season NAV).
 
-## Enhancement pass
-
-Re-verified against current source under the same fixed setup (seed 42,
-current ruleset, "standard diversified farm", 365 days). No runtime was run.
-
-- `CONTRACTOR_SERVICE_IDS` is `contractor-capacity.ts:32-42` (nine services)
-  and `hire-contractor.ts:222-239` accepts exactly those; no fertilize,
-  irrigate, weed, mulch, roll or stone-pick service exists (F-09-03).
-- `bookContractor` is `contractor-capacity.ts:354-431`: it caps the
-  reputation-adjusted figure at the physically free crew-days (`:385-395`),
-  never reads `options.acres` (F-09-05), and returns
-  `CONTRACTOR_UNAVAILABLE` with a verified `nextAvailableWeek` (`:413-430`).
-- `applyContractorBookings` (`:479-491`) is pure - it returns a remaining
-  percentage and posts nothing (F-09-06); the doc at
-  `lat.md/machinery-labor.md:77` still says it "posts the bookings".
-- Immediate hire calls `bookContractor` (`hire-contractor.ts:701-710`) and
-  writes only a completed work order plus the ledger posting
-  (`:1085-1150`); no booking is persisted (F-09-02). `bookedCrewDaysForWeek`
-  (`:105-132`) reads `state.scheduled` only. `custom-job-market.ts:158-165`
-  has the same missing-context call.
-- Harvest applies `applyCropWorkOrderCompletion` only when
-  `context.catalog.crops` exists (`hire-contractor.ts:851-980`) but charges and
-  records the order regardless (`:1085-1150`) (F-09-04).
-- Capacity inputs remain hands plus owned fleet (`capacity.ts:326-389`); a
-  zero-machine farm gets `base.machines = 1` (`:374-377`), so the readout is
-  not zero slots as F-09-01 said (corrected).
-- Cancellation posts 25% once and docks standing 3 (`coop-system.ts:578-636`);
-  an unaffordable Night-expiry forfeiture posts nothing (`:587-602`,
-  `:987-1011`) - NEW-01.
-
-What could not be verified: season profitability of a contractor-only strategy
-and any runtime quote/slot counts (no dispatcher probe authorized). Queries
-used: `bookContractor|hire_contractor|cancel_contractor_booking|get_contractor_rate|contractorBooking`,
-`capacityResourcesForState`, `capacityTruthView`, `customJobFieldEffect`,
-`settleBookingForfeiture`, `CONTRACTOR_SERVICE_IDS`. Evidence classes:
-source-verified only; runtime not re-probed.
+Findings were ranked by reachability and consequence: a dead end in the core
+season lifecycle or a compliance bypass is High; a guard that can be
+oversubscribed or a price surface that disagrees is Medium; a bounded,
+documented asymmetry or a catalog-dependent edge is Low.

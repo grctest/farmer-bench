@@ -1,25 +1,36 @@
-# Incident-command responder farmer - FarmBench audit
+# Incident-command responder farmer - agent-readiness audit
 
-Narrow strategy: open and mitigate fire, flood, spill and outage incidents under deadlines, paying playbook costs once and avoiding compounding losses.
+Source-only audit of FarmBench for the narrow strategy: open and mitigate fire,
+flood, spill and outage incidents under deadlines, paying playbook costs once and
+avoiding compounding losses. Runtime behavior was **not re-probed**; all claims
+are **source-verified** unless labelled otherwise.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behavior was **not re-probed**. An event-response grade is treated as advisory unless a real ledger effect is found.
+## Audit frame (declared, not executed)
 
-## Overall verdict: Partially functional
+- Seed: `farmbench-audit-113` (fixed audit frame; no run executed)
+- Ruleset: `standard`
+- Opening scenario: standard opening farm
+- Horizon: 365 days / four phases per day
 
-Enhancement pass: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Technical support remains partial: the playbook/response/loss loop is live, but the trigger is caller-invented and the response grade still claims `event` authority without a consumer. New source-verified finding NEW-01 (Medium): responding to an escalated incident resets its status to `open`, removing the 1.5x late surcharge for later actions while Night losses continue.
+An event-response grade is advisory unless a real ledger or state effect is
+proven; this audit separates the two explicitly.
 
-Technical result: playbooks are real and distinct, responses cost cash once, asset effects are applied, and overdue losses post once per deadline through the Night pass. Economic result: incidents are **caller-opened** - `open_incident` can start any documented kind with no active event or hazard - so the trigger is agent-invented rather than world-driven, and the response score is advisory.
+## Index
 
-## Documents
+| Document | Section-3 stage | Verdict |
+| --- | --- | --- |
+| [01-trigger.md](01-trigger.md) | Trigger | Partially functional |
+| [02-playbook.md](02-playbook.md) | Playbook | Fully functional |
+| [03-response.md](03-response.md) | Response | Partially functional |
+| [04-containment.md](04-containment.md) | Containment | Fully functional |
+| [05-evidence.md](05-evidence.md) | Evidence | Fully functional (advisory score) |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | F113-01, F113-02 (Medium); F113-03, F113-04 (Low) |
+| [verification.md](verification.md) | Method, evidence, limits | - |
 
-- [stage-1-trigger.md](stage-1-trigger.md)
-- [stage-2-playbook.md](stage-2-playbook.md)
-- [stage-3-response.md](stage-3-response.md)
-- [stage-4-containment.md](stage-4-containment.md)
-- [stage-5-evidence.md](stage-5-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Overall verdict
 
-## Finding counts
-
-Critical 0 - High 0 - Medium 2 - Low 2. (Original: Medium 1 - Low 2. Enhancement pass: confirmed 3, corrected 1, invalidated 0, new 1.)
+**Partially functional.** The playbook table, per-action once-keyed charges,
+per-deadline unmitigated losses and Night wiring are live. The trigger surface
+has no event prerequisite and stamps persistent asset-protection flags; a
+response silently clears an incident's escalated status; and the deadline
+reported by the response drifts from the deadline the alert and loss clock use.

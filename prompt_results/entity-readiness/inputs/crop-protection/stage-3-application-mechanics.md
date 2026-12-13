@@ -1,32 +1,34 @@
-# Stage 3 — Application mechanics
+# Stage 3: Application mechanics
 
-Goal: spraying respects label, PHI/REI/buffer and resistance while debiting inventory.
+Entities `crop protection SKUs`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Public tool | `spray_field` (`registry/field-work.ts:349-447`) | source-verified |
-| Work-order creation | `tools/registry-work-orders.ts:1790` `createSprayWorkOrder` | source-verified |
-| Product must be crop_protection per L | `registry-work-orders.ts:1802-1820` | source-verified |
-| Rate required, finite, positive | `registry-work-orders.ts:1821-1836` | source-verified |
-| Max-rate hard block | `registry/field-work.ts:405-421` `LABEL_RATE_EXCEEDED` | source-verified |
-| Inventory gate (QUEUED if short) | `registry-work-orders.ts:1990-2012` | source-verified |
-| Expired stock gate | `registry-work-orders.ts:2013-2026` | source-verified |
-| Duplicate spray block | `registry/field-work.ts:422-442` `DUPLICATE_SPRAY` | source-verified |
-| Drift risk gate | `registry/field-work.ts:373-398` | source-verified |
-| Threshold/resistance gate | `registry/field-work.ts:400-403` | source-verified |
-| Completion consumes inventory | `engine/crop-operations.ts:800-919` `applySprayWorkOrderCore` | source-verified |
-| Public completion wrapper | `engine/crop-operations.ts:1277` `applySprayWorkOrder` | source-verified |
-| Dispatch from completion | `engine/crop-completion.ts:1692` | source-verified |
-| Resistance | `engine/application-constraints.ts:1805` `resistanceFactorAfterSpray`; used `engine/pests.ts:1218`, `engine/agronomy.ts:663`, `:714` | source-verified |
-| REI stamp | `crop-operations.ts:1042-1084` | source-verified |
-| Plant-back / carryover | `crop-operations.ts:928-938`, `:1085-1112` | source-verified |
+| Exposed | One `spray_field` entry, order 15, phase `M/A/E`, schema `schemaWithExtraArgs('spray_field','field_work', ZONE_SCOPE_PROPERTIES)` (`src/farmbench/tools/registry/field-work.ts:366-380`). | source-verified |
+| Reachable | Phase, drift risk, scouting freshness, resistance, label setup, inventory and operator/certification gates (`field-work.ts:384-459`; `src/farmbench/tools/registry/field-work-resistance.ts:118-273`). | source-verified |
+| Executed | Handler `createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1790`); completion dispatches `spray_field` to `applySprayWorkOrder` (`src/farmbench/engine/crop-completion.ts:1710`). | source-verified |
+| Inventory debit | Completion consumes litres and posts `crop_protection`/`inventory` (`src/farmbench/engine/crop-operations.ts:852-1080` region; consumption loop `:899-929`). | source-verified |
+| Label gates at booking | PHI/REI/plant-back/buffer are evaluated from persisted state plus optional caller timing (`src/farmbench/tools/work-order-label-checks.ts:328-510`; `src/farmbench/tools/work-order-planning.ts:442-520`). | source-verified |
+| Resistance | `resistanceFactorAfterSpray` prices pest/weed damage in agronomy (`src/farmbench/engine/agronomy.ts:666-717`), and `resistanceStampAfterPass` writes the next stamp after a pass (`src/farmbench/engine/crop-operations.ts:209`; `src/farmbench/engine/application-constraints.ts:1842-1861`). | source-verified |
+| Residue | Completed sprays record machine residue and lot withdrawal (`src/farmbench/engine/crop-operations.ts:1329-1364`; `src/farmbench/engine/food-safety.ts#residueTestOutcome`). | source-verified |
+| Efficacy | Pest/weed pressure reads the pass and the label (`src/farmbench/engine/agronomy.ts:500-530, 650-730`). | source-verified |
 
 ## Trace
 
-`spray_field` validates category/unit/rate/label/duplicate/drift/threshold, then `createSprayWorkOrder` reserves inventory and books a work order (queued if short, with `order_input` recovery). On completion, `applySprayWorkOrderCore` consumes `L` lots, posts the crop-protection/inventory ledger, and stamps REI, plant-back, carryover, resistance and damage from persisted field state.
+- Public tool: `spray_field` (`src/farmbench/tools/registry/field-work.ts:369`).
+- Handler chain: field-work `invoke` pre-gates → `createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1790`) → work order → `applySprayWorkOrder` (`src/farmbench/engine/crop-operations.ts:1329`).
+- Scheduler/Night caller: `maybeActivateCropWorkOrder`; scheduler completion; agronomy reads efficacy/resistance.
+- Persisted state/invariants: spray residue state, resistance stamps, field carryover/plant-back stamps, inventory.
+- Observation/alert: resistance and carryover alerts (`src/farmbench/engine/application-constraints.ts`), label view (`src/farmbench/tools/registry/w3-read-tools.ts:224`).
+- Ledger/NAV: expense at completion; remaining product stays in NAV inventory.
 
-## Assessment
+## Findings
 
-The application is real, inventory-backed and consequential. Stage verdict: **fully functional** (label compliance caveats in stage 4).
+- **PRO-1 (High):** the advertised per-pass max-rate hard block is bypassable and misclassified. The booking pre-check reads only the camelCase key `rateLPerAcre` (`src/farmbench/tools/registry/field-work.ts:421-438`) while the tool description and handler accept `rate_l_ac` (`src/farmbench/tools/registry-work-orders.ts:1821-1825`); `rate_l_ac` is not in `TOOL_ARG_ALIASES` (`src/farmbench/tools/registry-types.ts:264-306`), so the check sees 0 and passes. Settlement only prices the over-rate (`src/farmbench/engine/crop-operations.ts:978-1001`). When the camelCase key is used, the returned `LABEL_RATE_EXCEEDED` (`src/farmbench/engine/application-constraints.ts:1142`) is not registered in `src/farmbench/tools/tool-codes.ts`, so the dispatcher turns it into `HARNESS_ERROR` (`src/farmbench/runner/dispatcher.ts:1495-1512`).
+- **PRO-6 (Low):** expired stock is detected only from an `EXPIRED` lot-id marker, and a caller flag `expiredStockOverride` waives the refusal (`src/farmbench/tools/registry-work-orders.ts:1914-1916, 2010-2024`). No engine expiry metadata feeds the lot.
+
+## Stage verdict
+
+**Partial.** The spray genuinely settles inventory, residues, resistance and efficacy, but the label max-rate block does not hold on the documented alias.

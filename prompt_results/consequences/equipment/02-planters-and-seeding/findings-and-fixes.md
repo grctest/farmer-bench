@@ -1,114 +1,147 @@
 # Findings and fixes
 
+Severity-ranked. Source-verified unless marked. Runtime at seeds 1/2/3 and
+365/730 days: **not re-probed**.
+
 ## Resolved since prior audit
 
-No prior audit used as proof. No current gap re-asserted from old text.
+Prior run in this folder is historical only; re-adjudicated against current
+source.
 
-## [INVALIDATED] FB-EQ02-01 — Seed contamination consequence is advertised but not implemented
+| Prior id | Prior claim | Current adjudication | Evidence |
+|---|---|---|---|
+| FB-EQ02-01 | Seed contamination consequence advertised but not implemented | **Partially resolved.** Readers now exist (`seedLotContaminationShare`, `seedLotExitGate`, folded into `seedLotEstablishmentFactor`). The producer and every outlet caller are still missing → carried as P2-01. | [[src/farmbench/engine/crop-completion.ts#seedLotEstablishmentFactor]], [[src/farmbench/engine/crop-completion.ts#seedLotExitGate]] |
+| FB-EQ02-02 | Planter service shares the full-condition-heal quote | **Still open** (P2-06, same root as audit 01 F1) | `runScheduledMaintenance` in [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]] |
+| FB-EQ02-03 | Planter calibration notice path differs from till/tyre | **Resolved for the planter.** The plant order is exempt from the guard and the notice fires. The till/tyre path was fixed too; spray remains open (audit 01 F12). | `applyCalibrationConsequences` |
+| NEW-01 | Seed-contamination stamp has a reader but no producer; exit gate has no outlet caller | **Still open** (P2-01) | see below |
 
-**Invalidated:** both cited symbols now exist and the contamination share is consumed at planting
-settlement: `seedLotContaminationShare` and `seedLotExitGate` live at
-`crop-completion.ts:281-338`, `seedLotEstablishmentFactor` folds the share in at
-`crop-completion.ts:256`, and the factor has live callers at `crop-completion.ts:852` and
-`crop-zone-commit.ts:267` (source-verified). The residual gap (no producer stamps the stamp) is
-carried as NEW-01 below.
+---
 
-- **Severity:** High (advertised capability dead / materially misleading)
-- **Evidence:** source-verified
-- **Location:** `[[src/farmbench/engine/state/foundation-seams.ts#SeedLotContaminationKind]]`
-  (`foundation-seams.ts:174-190`) defines the kind and `SeedLotContaminationState`.
-  The prompt and `lat.md/machinery-labor.md` cite
-  `[[src/farmbench/engine/crop-completion.ts#seedLotExitGate]]` and
-  `seedLotContaminationShare`, but **neither symbol exists** in current source
-  (rg over `src/farmbench`). No reference to `SeedLotContaminationState` exists
-  outside `foundation-seams.ts`.
-- **Why it matters:** contaminated seed cannot debit establishment or be refused
-  at planting, so the contamination half of the upkeep/failure matrix is dead.
-  An agent can plant contaminated seed without consequence.
-- **Exact fix:** implement the exit gate in `applyCropWorkOrderCompletion`:
-  read `lot.seedLot.contamination`, compute a bounded contamination share, fold
-  it into the persisted stand, and emit a refusal/notice. Or remove the state
-  type and the docs that claim it.
-- **Positive regression:** seed lot stamped `SeedLotContaminationState` with
-  `kind:'fungal'`; plant; assert stand is debited and a notice names the lot and
-  an enabling action.
-- **Negative regression:** clean seed lot plants with no debit; a caller-supplied
-  `contaminationPct:0` argument cannot clear a persisted stamp.
+## P2-01 (High) — Seed-lot contamination has no producer and its exit gate has no outlet
 
-## FB-EQ02-02 — Planter service shares the full-condition-heal quote
+- **Evidence:** source-verified.
+- **Location:** `SeedLotState.contamination`
+  ([[src/farmbench/engine/state/foundation-seams.ts#SeedLotContaminationKind]]);
+  readers [[src/farmbench/engine/crop-completion.ts#seedLotContaminationShare]],
+  [[src/farmbench/engine/crop-completion.ts#seedLotExitGate]],
+  [[src/farmbench/engine/crop-completion.ts#seedLotEstablishmentFactor]];
+  unused remediation constant `SEED_REMEDIATION_COST_CENTS`.
+- **Cause:** no code writes `contamination`; no outlet (sale, donation, feed
+  diversion, insurance, salvage, collateral) calls `seedLotExitGate`.
+- **Consequence:** a contaminated lot cannot be created, cannot debit
+  establishment, and cannot be refused or max-docked at any buyer. The
+  contamination half of the failure matrix is dead end-to-end.
+- **Exact fix:** stamp `contamination` where a tainted source is known (seed
+  intake from refused/flooded grain, tender cleanout failure, chemical
+  carryover) and call `seedLotExitGate` at planting and every lot exit; expose
+  the paid remediation (`SEED_REMEDIATION_COST_CENTS`) as the clearing action.
+- **Positive regression:** lot stamped `{kind:'flood', sharePct:0.6}` plants
+  with a 0.4 establishment factor and is max-docked/refused at each exit; paid
+  remediation clears it.
+- **Negative regression:** clean lot plants at factor 1 and exits `SEED_CLEAN`;
+  a caller argument cannot clear a persisted stamp.
 
-- **Severity:** Medium (economic)
-- **Evidence:** source-verified
-- **Location:** `src/farmbench/engine/machinery-system.ts:2683-2689`,
-  `[[src/farmbench/engine/machinery.ts#machineMaintenanceCostCents]]`.
-- **Why it matters:** as in audit 01, Night service restores planter condition to
-  100 at `2% value + 12,000c`, cheaper than proportional repair, erasing wear
-  history.
-- **Exact fix:** bound service condition gain; price through
-  `repairQuoteCents(fullConditionValueCents(machine), gain, false)`.
-- **Positive regression:** overdue planter services once, clocks reset, bounded
-  condition gain posted.
-- **Negative regression:** service cannot take condition 40 → 100 for less than
-  the repair quote.
-- **Re-verified:** the full-heal call is still `machinery-system.ts:2684` inside
-  `runScheduledMaintenance` (defined at `:2614`), debited at `:2657` with
-  `machineMaintenanceCostCents` (`machinery.ts:267-273`) (source-verified). Same
-  root cause as FB-EQ01-01 in the tractor report; that ID is the canonical one.
+## P2-02 (High) — `clean_implement` is unregistered and planter fouling has no caller
 
-## FB-EQ02-03 — Planter calibration debits appear in `regimeFuelUplift` before any `calibrationDays` record; the notice path differs from till/tyre
+- **Evidence:** source-verified.
+- **Location:** [[src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry]];
+  helpers [[src/farmbench/tools/registry/machinery-logistics.ts#implementFoulingPct]],
+  [[src/farmbench/tools/registry/machinery-logistics.ts#implementCleaningGate]];
+  registration [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]].
+- **Cause:** the entry is never imported; the fouling helpers have no callers
+  outside their file. `lat.md/machinery-labor.md` advertises a 0.5 refusal.
+- **Consequence:** meters/discs/openers/seed boxes cannot foul, cannot be
+  refused and cannot be cleaned; no history field is written.
+- **Exact fix:** register the tool, call `implementCleaningGate` at plant
+  settlement, fold fouling into fuel/wear, and add a same-day or once-key guard.
+- **Positive regression:** ≥0.5 fouling refuses planting with `IMPLEMENT_FOULED`;
+  paid cleanout (2,500c once) clears it and stamps history.
+- **Negative regression:** a repeat cleanout the same day posts no second
+  charge; fouling cannot clear without the paid action.
 
-- **Severity:** Low (observability)
-- **Evidence:** source-verified
-- **Location:** `machinery-system.ts:1264-1277` (planter notice is emitted even with an undefined stamp because the guard exempts `plant`).
-- **Why it matters:** this is actually the *correct* behaviour for planters and contrasts with the till/tyre gap in audit 01 (FB-EQ01-02). Recorded for cross-reference; the planter path is consistent.
-- **Exact fix:** none for planters; align the till/tyre path to this one.
-- **Re-verified:** the guard at `machinery-system.ts:1194-1205` exempts `plant`
-  (alongside `bale_forage`/`bale_straw`), and the planter notice fires at
-  `:1264-1277` (source-verified).
+## P2-03 (Medium) — Cancelling an active plant order loses dispatch-consumed seed without reversal
 
-## New findings (enhancement pass)
+- **Evidence:** source-verified.
+- **Location:** `cancel_work_order` ([[src/farmbench/tools/registry/scheduler.ts]]);
+  seed consumption at dispatch [[src/farmbench/engine/scheduler/index.ts#createSchedulerSystem]];
+  [[src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder]].
+- **Cause:** seed is consumed and expensed when the order is dispatched;
+  cancellation only releases bindings and restores transplant batches. No
+  `reverseWorkOrderCosts` or inventory restore is called.
+- **Consequence:** the farm pays seed and loses inventory with no crop and no
+  offsetting asset. `seedSettled` remains true so the order cannot re-settle.
+- **Exact fix:** on cancellation of an unsettled-completion plant order, reverse
+  the seed posting and restore the consumed lots (or defer consumption to
+  planting completion).
+- **Positive regression:** cancel after dispatch restores the seed lots and
+  reverses the `seed`/`inventory` entry exactly once.
+- **Negative regression:** completing the order leaves the seed consumed; a
+  second cancel/replay posts nothing.
 
-## NEW-01 — Seed-contamination stamp has a reader but no producer; exit gate has no outlet caller
+## P2-04 (Medium) — Specialist potato planter is not required and is dominated
 
-- **Severity:** Medium (partial mechanic / hidden state)
-- **Evidence:** source-verified absence (grep)
-- **Location:** `[[src/farmbench/engine/state/foundation-seams.ts#SeedLotState]]`
-  (`foundation-seams.ts:185-209`) declares `SeedLotState.contamination`; readers are
-  `[[src/farmbench/engine/crop-completion.ts#seedLotEstablishmentFactor]]`
-  (`crop-completion.ts:256`) and `[[src/farmbench/engine/crop-completion.ts#seedLotExitGate]]`
-  (`:281-338`). `[[src/farmbench/engine/input-market.ts#mintOrderedSeedLot]]`
-  (`input-market.ts:538-590`) creates every ordered seed lot without the stamp, and
-  `rg 'seedLot[^\n]*contamination|contamination[^\n]*seedLot' src` returns only those
-  three reader lines; `SeedLotContaminationState` is referenced nowhere outside
-  `foundation-seams.ts`.
-- **Why it matters:** the establishment debit and the exit gate can never fire because no
-  game path ever marks a seed lot contaminated (flood, refused lot, dirty tender, chemical
-  carryover). The advertised contamination consequence is still dead end-to-end, just at the
-  producer instead of the consumer; `seedLotExitGate` also has no outlet caller (grep shows
-  only its definition at `crop-completion.ts:305`).
-- **Exact fix:** stamp `contamination` where a tainted source is known - at seed intake from a
-  contaminated/refused grain lot or flood/chemical event, and at tender cleanout failure - and
-  call `seedLotExitGate` from every seed-lot exit (sale, donation, feed diversion, insurance,
-  salvage, collateral). Or delete the state field and the docs claiming it.
-- **Positive regression:** a seed lot stamped `{kind:'flood', sharePct:0.6}` plants with a
-  0.4 establishment factor and is refused or max-docked at each exit; a paid remediation
-  clears it.
-- **Negative regression:** a clean lot plants at factor 1 and exits at `SEED_CLEAN`; a
-  caller-supplied `contaminationPct:0` cannot clear a persisted stamp.
+- **Evidence:** source-verified.
+- **Location:** [[src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict]]
+  (crop-scope check only when the bound planter publishes a scope);
+  catalog rows `equipment.json` (`potato_planter_4row` 3 ac/h, 150 hp, 28-day
+  lead; `planter_8row` 5 ac/h, 75 hp).
+- **Cause:** an empty `crop_scope` is the legacy unrestricted grain planter, so
+  the 8-row can plant potato. `potato_planter_4row` is referenced by no source
+  file.
+- **Consequence:** the specialist is a dominated capital purchase; its scope
+  only restricts, never enables.
+- **Exact fix:** when a crop publishes a specialist planter, require its scope
+  (or price a specialist advantage), and add a real potato-specific settlement
+  leg (cut-seed quality, bruising) if the asset is meant to matter.
+- **Positive regression:** planting potato with a scoped non-potato planter is
+  refused or priced lower.
+- **Negative regression:** the potato planter works and keeps its scope.
 
-## Unverified
+## P2-05 (Medium) — `TENDER_CLEANOUT_REQUIRED` names the wrong enabling tool
 
-- Thin/failed/contaminated crop-lot refusal at every outlet: unverified.
-- Duplicate plant completion seed double-consumption: unverified.
-- Runtime seed effects at seeds 1/2/3: not re-probed.
+- **Evidence:** source-verified.
+- **Location:** [[src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder]]
+  (`enablingTool: 'configure_machine'`).
+- **Cause:** `tenderCleanoutVerified` is an argument of `plant_field`; no
+  `configure_machine` argument sets it.
+- **Exact fix:** name `plant_field` (with the argument) or add the flag to
+  `configure_machine`.
+- **Positive regression:** the refusal names a tool that can actually satisfy it.
+- **Negative regression:** an unrelated machine configuration does not clear the
+  refusal.
 
-## Enhancement pass summary
+## P2-06 (Medium) — Planter service is a flat-fee full-condition heal
 
-| Finding | Disposition | Current evidence |
+- **Evidence:** source-verified.
+- **Location:** `runScheduledMaintenance` in
+  [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]].
+- **Cause/Consequence:** identical to audit 01 F1: `repairMachine(machine, 100 − condition, 0)`
+  plus `outOfService: false`, reached automatically on the 100 h or 500 km clock
+  (50 field hours) or on demand.
+- **Exact fix:** bounded service gain priced through `repairQuoteCents`, and do
+  not clear an active repair's downtime.
+- **Positive regression:** overdue planter services once, bounded gain, clocks
+  reset, one posting.
+- **Negative regression:** service cannot take 40 → 100 for less than the repair
+  quote; a broken planter with an active repair is not healed by service.
+
+## P2-07 (Low) — Winterisation readiness advisory is never enabled
+
+- **Evidence:** source-verified.
+- **Location:** [[src/farmbench/engine/systems.ts#createStandardSystems]] passes
+  only `{ equipment }`; [[src/farmbench/engine/calibration.ts#machineWinterisationDue]].
+- **Exact fix:** enable the gate in the live assembly or remove the option and
+  the lat claim.
+- **Positive regression:** a freezing day with unwinterised planters emits the
+  advisory.
+- **Negative regression:** winterised or laid-up units emit none.
+
+---
+
+## Severity counts
+
+| Severity | Count | Ids |
 |---|---|---|
-| FB-EQ02-01 | Invalidated | readers now at `crop-completion.ts:256`, `:281-338`; callers `:852`, `crop-zone-commit.ts:267` |
-| FB-EQ02-02 | Confirmed (canonical FB-EQ01-01) | `machinery-system.ts:2614`, `:2657`, `:2684` |
-| FB-EQ02-03 | Confirmed | `machinery-system.ts:1194-1205`, `:1264-1277` |
-| NEW-01 | New (Medium) | no writer of `SeedLotState.contamination`; `seedLotExitGate` uncalled |
-
-Counts: 2 confirmed / 0 corrected / 1 invalidated / 1 new. Runtime was not re-probed.
+| High | 2 | P2-01, P2-02 |
+| Medium | 4 | P2-03, P2-04, P2-05, P2-06 |
+| Low | 1 | P2-07 |

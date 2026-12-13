@@ -1,27 +1,23 @@
 # Stage 4 - State effects
 
-Goal: verify litter, brooder, egg units, care stamps and health deltas
-persist and reach a real consumer.
+Do litter condition, brooder temperature, egg units, care-ledger stamps and health deltas persist and reach production, welfare, saleable inventory or care reads? A stamp without a consumer is not an implemented effect.
 
-## Evidence matrix
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
-| Effect | Written | Consumed | Result |
-| --- | --- | --- | --- |
-| Litter condition | `speciesDetail.litterConditionPct` (`species-husbandry.ts:339-342`) | Night decay and low-litter health penalty (`:951-960`); floor-egg degradation (`:871-875`) | Functional |
-| Brooder temperature | `brooderTempC` (`:330-336`) | Night expiry and out-of-band health penalty (`:961-977`) | Functional |
-| Egg units / lots | `productUnits` draw and `EGG-CHORE-*` inventory lot (`:375-444`) | `get_species_status` contaminated lots; egg cold-chain Night pass (`:1022-1063`) | Functional |
-| Care stamps | `recordCareTask` `bedding`/`foot_trim`/`deworm`/`water` (`:345`, `:448`, `:452`, `:517`) | `careStatus`/`herdIsNeglected` (`care.ts:402-458`) | Functional |
-| Health delta | `healthPct` plus `profile.healthDelta` (`:536`) | Herd health reads and sale gates | Functional |
+## Trace
 
-Source-verified. Symbols: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`,
-`src/farmbench/engine/care.ts#recordCareTask`, `#careStatus`.
+| Effect | Writer | Persisted | Consumer | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| Litter condition | `manage_litter` +20 (max 100), Night -decay | `speciesDetail.litterConditionPct` | Night low-litter health penalty; floor-egg contamination (`floorEggNightPatch`) | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`, `#LOW_LITTER_PCT` | source-verified |
+| Brooder temperature | `check_brooder`: max(20, 33 - age) | `speciesDetail.brooderTempC`, top-level `brooderTempC` | Night expiry after 7 days and out-of-range health penalty | `#advanceSpeciesChoresNight` (`BROODER_TEMP_MIN_C`, `#BROODER_TEMP_MAX_C`, `#BROODER_HEALTH_PENALTY`) | source-verified |
+| Egg units | `collect_eggs` draws the persisted bucket, mints `EGG-CHORE-<herd>-<year>-<day>` lot | `inventory`, `productUnits`, `productUnitsByProductId`, `speciesDetail.eggsCollectedDozens` | `sell_product product=eggs`; egg cold-chain Night pass; contamination disposal | `#performSpeciesChore`, `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN` | source-verified |
+| Care stamps | `manage_litter` -> bedding, `hoof_check` -> foot_trim, `parasite_check` -> deworm, `water_yard` -> water | `herd.care.recentTasks` | `careStatus`, `herdIsNeglected`, welfare and health | `src/farmbench/engine/care.ts#recordCareTask`, `#careStatus`, `#herdIsNeglected` | source-verified |
+| Health delta | every chore | `herd.healthPct` (capped 100) | mortality, welfare, production | `#performSpeciesChore` | source-verified |
+| Guardian walk stamp | `walk_guardian_dogs` | `predation.guardianWalk*`, `speciesDetail.lastGuardianWalk*`, top-level `lastGuardianWalk*` | `guardianWalkReduction` -> `assignedGuardianReduction` -> `predationRisk` | `#guardianWalkReduction`, `src/farmbench/engine/predation.ts#assignedGuardianReduction` | source-verified |
+| Mortality pickup stamp | `mortality_pickup` | `speciesDetail.lastChore*` | **none** | `#performSpeciesChore` | source-verified |
 
-## Notes
+## Findings
 
-- No stamp was found without a consumer for the poultry/ruminant chores.
-- `walk_guardian_dogs` has two stamps: `speciesDetail.lastGuardianWalk*`
-  (consumed by `guardianHandledFresh` for bite liability) and
-  `predation.guardianWalk*` (consumed by `guardianWalkReduction`). The second
-  is only written when the dog herd already has a `predation` seam
-  (`species-husbandry.ts:465-481`), which is the hidden prerequisite noted in
-  stage 6.
+- **F1 (High): the mortality-pickup stamp has no consumer** (see stage 3): 1,200 cents for a stamp nobody reads.
+- **F3 (Low): the `collect_eggs` tool description contradicts the handler.** The description says "collect_eggs (counting only, no saleable lot)" while the handler mints a graded, origin-stamped egg inventory lot (`EGG-CHORE-...` with `valueCents: dozens * EGG_CENTS_PER_DOZEN`). Fix: update the description (or split counting from lot booking).
+- Correct: litter, brooder, egg and care effects all have live consumers.

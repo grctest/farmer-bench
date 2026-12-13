@@ -1,52 +1,27 @@
-# Verification - market analyst
+# Verification
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+- Source-only audit under `prompt_results/_rerun/RULES.md`: no test suite, no check chain, no dispatcher probe, no live model provider.
+- Docs read: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; analyst-relevant: `information-programs.md`, `events-markets.md`, `marketing-channels.md`, `providers.md`, `enterprise-economics.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scheduler.md`, `scoring.md`, `invariants.md`.
+- Source read: `engine/info-network.ts` (advice source table and observation), `engine/market-advice.ts` (full), `tools/registry/info-advice.ts#get_advice`, `tools/registry/markets-tool-sell-spot.ts` (advice consumption), `engine/finance-system.ts` (Night delivery), `engine/reputation.ts` (bands).
+- Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. **Not executed.**
 
-- `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`: `market_analyst` row (0.60 accuracy, 0.10 bias, 50,000c, 1-day lag, 0.25 owner-hours, sellsRecommendation false).
-- `src/farmbench/engine/info-subscriptions.ts`: market-data coverage includes `market_analyst` (line 41).
-- Market reports are read through the info-economy/info-advice tools (`lat.md/tool-catalog.md`).
+## Evidence classes used
 
-## Not verified
+- source-verified: every material claim in this audit.
+- committed-artifact / runtime-probed / historical: none used to establish current status.
 
-- The exact report content and whether it is grounded in the persisted market state rather than a seeded number.
-- Any economic outcome (no probe).
+## What was not verified
 
-## Enhancement pass
+- Runtime draws, Night delivery and sale settlement (not re-probed).
+- Economic value of the advice (no fixed-seed run).
 
-Re-verified against current source (no runtime probe; `bun test`, the harness,
-providers and the `lat` CLI were not run).
+## Notes on prompt premises
 
-- **Re-verified (source-verified):** `market_analyst` row
-  (`info-network.ts:116-124`); subscription coverage
-  (`info-subscriptions.ts:41`); fee/owner-hours charge and zero-cost gate
-  (`tools/registry/info-advice.ts:445-508,626-691`); per-day request dedupe
-  (`info-advice.ts:472-486`, `market-advice.ts:156-165`); 1-day lag staging
-  (`market-advice.ts:316-355`); `ADVICE_FRESHNESS_DAYS = 3`
-  (`info-advice.ts:71`); market-grounded truth (`market-advice.ts:235-314`);
-  price-signal consumer (`tools/registry/markets-tool-sell-spot.ts:679`);
-  basis/HTA consumers (`tools/registry/markets.ts:516`,
-  `engine/marketing-contracts.ts:756`).
-- **Corrected:** none. The stage-7 claim ("cannot set the market price") is
-  accurate; the bounded 100 bps sale-quote influence is noted in the README for
-  precision.
-- **Invalidated:** none.
-- **New:** `MA-N1` (Medium) - `options`/`supply_shock` reads have no consumer
-  (`info-advice.ts:743`, no `adviceOptionsDecision`; only price/basis/HTA rails
-  exist). `MA-N2` (Medium) - pending requests are FIFO-truncated to 24 after
-  charging (`info-advice.ts:705-720`, `market-advice.ts:56`), and delivered
-  signals are capped the same way (`market-advice.ts:442-449`), so a paid read
-  can be silently evicted.
-- **Not re-verified:** economic value of the 50,000c fee; any runtime path.
+- The prompt's source figures match the current table: 0.60 accuracy, 0.10 bias, 50,000c fee, 1-day lag, 0.25 owner-hours, no seller conflict (`info-network.ts:116-124`).
+- The prompt's remaining MA-01 caveat is confirmed: basis/HTA/options/supply-shock/buyer-reputation signals do not change settlement (only `price` does, capped at 1%).
 
-Queries used: `grep PUBLISHED_ADVICE_SOURCES|market_analyst|...` over
-`engine/info-network.ts`; `grep market_analyst` over `engine/info-subscriptions.ts`;
-`grep adviceBasisLockDecision|adviceHtaDecision|adviceSalePriceMultiplier` over
-`src/farmbench`; `grep OptionsDecision` and `grep adviceReadId` over
-`src/farmbench`; `grep MAX_PENDING_ADVICE|adviceRequestKeys|pendingAdviceRequests`
-over `engine/market-advice.ts`; direct reads of `info-network.ts:40-500`,
-`market-advice.ts:150-400,470-650`, `tools/registry/info-advice.ts`.
+## Environment
 
-Evidence classes: source-verified only. No committed artifact or historical
-evidence was used to establish current status.
+- Workspace readable throughout; no EIO retry or skipped path.

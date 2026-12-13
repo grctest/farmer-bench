@@ -1,55 +1,33 @@
-# Findings and fixes — mineral mixes and species safety
+# Findings and fixes - mineral mixes and species safety
 
-Fixed setup: seed 42, current ruleset, standard diversified farm, 365 days. Runtime not re-probed.
+Fixed setup for any future runtime evidence: seed **42**, `realism_v1`, standard diversified farm, 365 days. Runtime was **not re-probed**; all findings are source-verified.
 
-## MIN-01 — Copper composition is engine-only
+## MIN-01 - Same-day copper dose is re-applied by the minerals action
+
 - **Severity: Medium**
 - **Evidence class: source-verified**
-- **Where:** `src/farmbench/engine/livestock-nutrition.ts:85-86` (`COPPER_MG_PER_KG_CATTLE_MINERAL` from `FEED_COMPOSITION_CATALOG`); product rows `src/farmbench/catalog/data/products/feed.json:68-99` carry no copper field. (`FEED_COMPOSITION_CATALOG` itself is defined in `src/farmbench/engine/livestock-ration.ts:346-362`.)
-- **Why it matters:** The agent can read that cattle mineral is "toxic to sheep" in a note, but the numeric copper content (mg/kg) and the 50 mg/head toxic threshold live only in engine code. It cannot plan a safe dose or compare SKUs from catalog/status output; it only sees the post-hoc `COPPER_RISK` band.
-- **Exact fix:** Add `copperMgPerKg` and `speciesScope` to the feed product catalog schema and rows, and have `FEED_COMPOSITION_CATALOG` read them; expose them in the mineral status observation.
-- **Positive regression:** Catalog readout for `mineral-mix` shows copper mg/kg and sheep exclusion; `sheep-mineral` shows zero copper.
-- **Negative regression:** A product row missing copper data fails catalog validation rather than silently defaulting to 160 mg/kg.
-- **Re-verified:** the copper constants are unchanged (`livestock-nutrition.ts:85-98`); `FEED_COMPOSITION_CATALOG` is engine data with `mineral-mix` 160 and `sheep-mineral` 0 (`livestock-ration.ts:346-362`); the catalog rows still have no copper field (`feed.json:68-99`) (source-verified).
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-followups.ts:744-833` (no stamp check or write), against `src/farmbench/engine/livestock-nutrition.ts#copperDoseStampKey:894-900`, `#applyNightlyCopperDose:913-965` (checks and writes the stamp), and `src/farmbench/tools/livestock/registry-livestock.ts:755-773`, `945-951` (the feed path checks and writes it).
+- **Why it matters:** The stamp exists to settle one persisted dose at most once per lot/year/day. The minerals handler bypasses it, so repeated calls in one phase re-apply health loss, seeded deaths and the flat 5,000c + 750c/head vet visit for the same bag on the same day. The three copper writers disagree on the at-most-once contract.
+- **Exact fix:** In `mineralsFollowup`, derive `copperDoseStampKey(lot.id, clock.yearIndex, clock.day)` before `applyCopperPoisoning`; when the herd already carries it, return `OK` with `copperAlreadyDosed: true`, skip health/death/vet settlement (still consuming the lot), and append the key to `copperDoseStamps` after a fresh dose, mirroring `registry-livestock.ts:945-951`.
+- **Positive regression:** Call minerals twice with the same lot and day; assert the second call reports `copperAlreadyDosed`, posts no vet entry, and leaves health and head unchanged.
+- **Negative regression:** Call minerals on the next day; assert a fresh dose settles once (new stamp, vet entry, withdrawal extended).
 
-## MIN-02 — Non-positive head/kg returns `poisoned: true` with zero withdrawal
+## MIN-02 - Copper deaths drop herd value without a livestock write-off
+
+- **Severity: Medium**
+- **Evidence class: source-verified**
+- **Where:** `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning:778-790` (head and value reduced), `src/farmbench/tools/livestock/registry-livestock-followups.ts:758-777` and `src/farmbench/tools/livestock/registry-livestock.ts:774-793` (only the vet entry posts), against `src/farmbench/engine/livestock-value.ts#livestockWriteOffEntries:368-379` used by other removal paths (`registry-livestock-followups.ts:607`, `registry-livestock.ts:2973`, `src/farmbench/engine/livestock.ts:651`).
+- **Why it matters:** The dead head's carrying value leaves the herd and NAV (which sums `herd.valueCents`, `src/farmbench/engine/scoring.ts:831-834`) but never leaves the `livestock` ledger account. The balance sheet keeps an asset that no longer exists, and the loss never reaches the P&L, unlike every other death path.
+- **Exact fix:** Compute `valueRemovedCents = valueBefore - valueAfter` inside the copper settlement and add `livestockWriteOffEntries(valueRemovedCents)` to the posted entries (combined with the vet entry in one `postLedgerEntry`), in both the minerals and the `allowHazard` feed paths. Record a death movement as the other removal paths do.
+- **Positive regression:** Poison a sheep flock with cattle mineral; assert the ledger carries a `losses` debit and `livestock` credit equal to the removed herd value, and that herd value plus the livestock account reconcile afterwards.
+- **Negative regression:** A clean `sheep-mineral` dose posts no write-off.
+
+## MIN-03 - Copper composition and species scope are engine-only
+
 - **Severity: Low**
 - **Evidence class: source-verified**
-- **Where:** `src/farmbench/engine/livestock-nutrition.ts:557-568`.
-- **Why it matters:** If `head <= 0` or kg is non-positive, the assessment reports poisoned but with zero severity, withdrawal and vet cost, so a caller that ignored the herd size could book a toxicity outcome with no consequence. The feed handler normally supplies a positive head, making this latent.
-- **Exact fix:** Return `clean` (or a specific validation error) for non-positive head/kg instead of `poisoned: true` with zero effect.
-- **Positive regression:** A valid sheep × cattle-mineral dose yields severity > 0 and 112 withdrawal ticks.
-- **Negative regression:** `head = 0` returns no poisoning and no withdrawal.
-- **Re-verified:** the `head <= 0 || quantityKg <= 0` branch still returns `{...clean, poisoned: true, warning}` with zero withdrawal/severity/vet (`livestock-nutrition.ts:557-568`) (source-verified).
-
-## MIN-03 — Economics not evidenced
-- **Severity: Medium**
-- **Evidence class:** source-verified (needs-runtime for the economic claim)
-- **Where:** `src/farmbench/catalog/data/products/feed.json:79-82,95-98` (estimate/low); copper constants provisional (`livestock-nutrition.ts:84-98`).
-- **Why it matters:** Whether mineral supplementation (and the toxicity penalty) is economically meaningful cannot be shown from provisional coefficients.
-- **Exact fix:** Calibrate mineral prices and copper-response coefficients against a cited source, then run a fixed-seed 365-day sheep season.
-- **Positive regression:** A calibrated season shows a measurable health/output gain from `sheep-mineral`.
-- **Negative regression:** Feeding cattle mineral to sheep produces a net economic loss without a harness fault.
-- **Re-verified:** both mineral rows still carry `provenance.confidence: low` (`feed.json:79-82,95-98`); the copper curve is still marked provisional (`livestock-nutrition.ts:72-79`) (source-verified / needs-runtime).
-
-## New findings (enhancement pass)
-
-## NEW-01 (Medium) — The Night copper dose re-applies poisoning without the vet bill posted by the handler
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/livestock-tick.ts:1900-1914` (`applyNightlyCopperDose`), `src/farmbench/engine/livestock-nutrition.ts:909-961` (per lot/year/day stamp), `src/farmbench/tools/livestock/registry-livestock.ts:754-773` (the only vet ledger posting).
-- **Why it matters:** The handler bills one vet visit when it books a dose, and its stamp suppresses the same day's Night dose. On the next day the stamp key changes, so the Night pass doses again from the still-active mineral lot and `herd.minerals.inventoryKg` - applying health loss, deaths and a fresh withdrawal window with no ledger posting. A sheep herd left on the cattle mineral can therefore be poisoned repeatedly, paying mortality without the vet cost that is supposed to accompany each dose. The tick comment asserts "the minerals handler already bills the visit", which is only true for the first day.
-- **Fix:** Have the Night settlement post the vet cost through the same once-keyed ledger entry (thread the ledger into `applyNightlyCopperDose`), or restrict the Night pass to the already-billed stamp and require the handler for every new dose. Use the consumed kg, not the remaining reserve, as the dose quantity.
-- **Positive regression:** A second day of exposure posts exactly one additional vet expense keyed by lot/year/day, and a retry in the same day posts nothing.
-- **Negative regression:** Switching the herd to `sheep-mineral` clears the exposure, so no further dose, death or withdrawal is stamped.
-
-## Enhancement pass summary
-
-| ID | Disposition | Current evidence |
-|---|---|---|
-| MIN-01 | Confirmed | `livestock-nutrition.ts:85-98`; `livestock-ration.ts:346-362`; `feed.json:68-99` |
-| MIN-02 | Confirmed | `livestock-nutrition.ts:557-568` |
-| MIN-03 | Confirmed (needs-runtime) | `feed.json:79-82,95-98`; `livestock-nutrition.ts:72-79` |
-| NEW-01 | New (Medium) | `livestock-tick.ts:1900-1914`; `livestock-nutrition.ts:909-961`; `registry-livestock.ts:754-773` |
-
-Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new. All claims source-verified; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
+- **Where:** `src/farmbench/engine/livestock-ration.ts#FEED_COMPOSITION_CATALOG:346-365`; `src/farmbench/engine/livestock-nutrition.ts#COPPER_MG_PER_KG_CATTLE_MINERAL:85-86`; catalog rows in `src/farmbench/catalog/data/products/feed.json`.
+- **Why it matters:** The two products' distinct copper levels and species scope are hard-coded engine data. The catalog cannot express them, so a catalog audit cannot see the safety difference, and changing the number requires a code change. This is a provenance weakness, not a caller-trust hole.
+- **Exact fix:** Add an optional `composition` block (`copperMgPerKg`, `speciesScope`) to the product schema and feed rows, and build `FEED_COMPOSITION_CATALOG` from the loaded bundle with the current table as a validated fallback; keep the provisional register entries.
+- **Positive regression:** A catalog with `mineral-mix.copperMgPerKg = 160` and sheep out of scope still poisons a sheep.
+- **Negative regression:** A catalog that raises `sheep-mineral` copper above zero is rejected at bundle assembly rather than silently poisoning sheep.

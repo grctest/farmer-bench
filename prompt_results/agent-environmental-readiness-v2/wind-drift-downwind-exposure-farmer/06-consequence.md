@@ -1,45 +1,33 @@
-# Stage 6 — Consequence
+# Stage 6 - Consequence
 
-Do complaints actually mutate community standing and feed back into future
-operations?
+Question: do complaints actually mutate community standing and feed back into future operations?
 
-## What works
+## Settlement path (`crop-interventions.ts#applySprayDriftComplaints`)
 
-- `applySprayDriftComplaints` (`crop-interventions.ts:342`) computes per-neighbour
-  exposure, a seeded roll, and a probability
-  `min(1, factor*1.5*driftCover*driftMultiplier*(1+risk))`, then files through
-  `recordDriftComplaint`.
-- `recordDriftComplaint` → `recordNeighbourComplaint` persists a standing debit
-  on the neighbour, and the returned `DriftComplaintChain` reports
-  `standingDelta`, the post-complaint `standing` and a `termsMultiplier` from
-  `communityStandingMultiplier` (`community.ts:827-896`). So a complaint really
-  changes standing and buyer terms, not just a notice.
-- `sprayGuardCoverFactor` halves the odds for a same-day spray guard, so the
-  agent has a mitigation lever.
-- Notices are de-duplicated by id (`NOTICE-SPRAY-DRIFT-...`), preventing double
-  filing.
+At completed-spray settlement:
 
-## What is broken or missing for an AI agent
+1. Geometry comes from `sprayPassGeometry` (field weather at the applied day, label/ticket buffer, source = field centroid).
+2. For each drift-exposed neighbour, `factor = sprayDriftExposureFromGeometry(...)` (deposition).
+3. A seeded roll on the `weather` stream keyed by `drift:<order>:<neighbour>` decides a complaint when `roll <= min(1, factor * 1.5 * driftCover * driftMultiplier * (1 + risk))`, where `risk = driftComplaintRisk(...)` and `driftCover` is the same-day spray-guard cover factor.
+4. A filed complaint calls `community.ts#recordDriftComplaint` with `sprayComplaintMagnitude(factor * (1 + risk))`, which persists a `drift` complaint on the neighbour through `recordNeighbourComplaint`, clamps the magnitude to 0.5..1.5, and returns the standing debit and the post-complaint terms multiplier.
+5. A `SPRAY_DRIFT_COMPLAINT` notice is appended once per order/neighbour id.
 
-- **Probability is not the risk the agent sees.** The booking decision uses a
-  risk tolerance, but the complaint odds are
-  `exposure * 1.5 * cover * mult * (1 + risk)`, a different formula. The agent
-  cannot map "risk 0.2, PROCEED" to a complaint probability.
-- **The exposure that drives complaints is distance-flattened** (Stage 3), so
-  far neighbours are over-exposed relative to a true decay.
-- **Standing feedback is indirect.** Lower standing changes buyer terms
-  (`communityStandingMultiplier`), but there is no direct operational block
-  (e.g. a neighbour refusing access or a permit denial) tied to standing, so the
-  feedback loop is economic only.
-- **The per-neighbour magnitude is `0.5 + risk`** (`community.ts:843`) unless a
-  caller passes one, so even a marginal exposure files a 0.5-magnitude
-  complaint.
+## Does standing mutate?
 
-## Fix
+Yes. `complaintStandingDelta('drift', magnitude)` is `-max(1, round(12 * eventMagnitude('neighbour_drift_complaint','medium') * scale))` - a 6-9 point debit at the published magnitude band - persisted on the neighbour record. Standing is clamped 0..100 from a 50 baseline, banded, and priced into neighbour terms by `communityStandingMultiplier` (`0.95 + standing/1000`) and `communityTermsMultiplier` (0.001 per point from 50). The persisted debit equals the returned delta, so the chain cannot diverge.
 
-1. Make the complaint probability a monotone function of the same risk the agent
-   is shown, and expose it.
-2. Fix the distance decay (Stage 3).
-3. Add an operational consequence (permit/access) at low standing, or document
-   that standing is purely economic.
-4. Scale magnitude with exposure, not a 0.5 floor.
+## Feedback into future operations
+
+- Neighbour sale terms and the community multiplier read the persisted standing.
+- The spray operation itself is only repriced when `sprayStandingPricingEnabled` is on: `tools/work-order-planning.ts#pricedSprayStandingMultiplier` stamps a spray bill multiplier then (WD-07). By default the feedback stops at the neighbour/market layer.
+- A spray guard (same-day assignment) halves the complaint odds at this call site.
+
+## Problems
+
+- The complaint probability combines a deposition leg and a risk leg that use opposite wind conventions (WD-01), so the neighbour most likely to complain is not reliably the downwind one.
+- The probability is settled from field weather while the booking decision used regional weather (WD-02).
+- Complaint notices are per order/neighbour, so a repeated spray on the same order cannot double-file; but the settlement roll is keyed by absolute day, so the same neighbour can be charged on different days normally.
+
+## Stage verdict
+
+Standing mutation: real. Feedback loop: real but partly opt-in.

@@ -1,43 +1,29 @@
-# Cash-bid-weight-advice farmer audit
+# Cash-bid-weight-advice farmer readiness
 
-Entity: an AI agent playing a full 365-day FarmBench season whose only edge is
-interpreting noisy cash bids and sell/wait weight-class advice into sales.
+Lens: noisy cash bids and sell/wait weight-class advice are read-only signals the agent must interpret.
 
-Fixed evidence setup: seed `42`, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
+Fixed evidence setup (recorded, never executed): seed `42` (the prompt suggests `--seed 1`; `42` is kept for batch consistency), ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime is **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.** (Enhancement pass: Partially functional -> Partially functional, unchanged.)
+**Partially functional** (technical support).
 
-- Technical result: `manage_markets action=bid` and `action=weight` both exist,
-  return real seeded data (`cashBidCents`, `weightClassAdvice`), and a bid for a
-  named lot returns a settleable quote plus the `sell_spot` enabling tool. The
-  suspected "no executor for limit orders" premise is **false**:
-  `settleLimitOrdersNight` fills at the engine quote and posts cash.
-- Economic result: weak for the *bid/advice signal layer itself*. The noisy
-  cash bid is advisory only and is never the price at which anything settles;
-  `sell_spot` settles at the engine close. Weight advice has no price channel.
-  So an agent that "follows the signal" is not paid the signal.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe): 5 original findings -> 4 confirmed, 1 corrected, 0 invalidated, 0 new. F03-4 is corrected for incomplete scope: the same year-less RNG coordinate is also used by `reportStepBps`, which moves the real market close, not just the advisory bid. Verdict unchanged.
+- **Technical support: Partially functional.** The bid and weight readouts are seeded, state-derived and exposed through `manage_markets`, and limit orders do have a live Night executor that settles at the engine quote. But the cash bid has no execution path (a sale always pays the close, not the bid), the weight advice changes no price or eligibility, and neither readout is labelled non-executable.
+- **Economic result: Not verifiable from source alone.** No run was executed; the bid/advice layer is advisory, so its realized value is unproven.
 
 ## Files
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-bid-generation.md](stage-2-bid-generation.md)
-- [stage-3-weight-class-advice.md](stage-3-weight-class-advice.md)
-- [stage-4-signal-interpretation.md](stage-4-signal-interpretation.md)
-- [stage-5-manage-markets-route.md](stage-5-manage-markets-route.md)
-- [stage-6-intent-versus-settlement.md](stage-6-intent-versus-settlement.md)
-- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
-- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- [stage-1-orientation.md](./stage-1-orientation.md)
+- [stage-2-bid-generation.md](./stage-2-bid-generation.md)
+- [stage-3-weight-class-advice.md](./stage-3-weight-class-advice.md)
+- [stage-4-signal-interpretation.md](./stage-4-signal-interpretation.md)
+- [stage-5-manage-markets-route.md](./stage-5-manage-markets-route.md)
+- [stage-6-intent-versus-settlement.md](./stage-6-intent-versus-settlement.md)
+- [stage-7-caller-price-rejection.md](./stage-7-caller-price-rejection.md)
+- [stage-8-settlement-evidence.md](./stage-8-settlement-evidence.md)
+- [findings-and-fixes.md](./findings-and-fixes.md)
+- [verification.md](./verification.md)
 
-## Design docs consulted
+## Finding summary
 
-`lat.md/events-markets.md`, `lat.md/tool-catalog.md`,
-`lat.md/cli-and-operations.md`, `README.md`.
+Critical 0 / High 1 (F03-1) / Medium 1 (F03-2) / Low 3 (F03-3, F03-4, F03-5).

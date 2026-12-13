@@ -1,44 +1,36 @@
-# Stage 12 - Unsellable and failed output (canola)
+# Stage 12 - Unsellable and failed output
 
-**Stage question:** When a canola lot fails the 13% severe gate, draws a sample grade, loses the oil contract on off-type/cleanout, or is rejected at the elevator, is the fallback defined without minting cash or selling a lot twice?
+**Verdict: Fully functional.** The 13% severe gate, sample grade, identity-gate failure, feed diversion, contract fallback and zero-pay disposal are real and cannot mint cash.
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass (specific reasons + enabling tool) | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | N/A (failure stage) | source-only |
+A canola lot can fail the 13% severe-moisture gate, draw sample grade on mycotoxin/sprout suspicion, lose the specialty oil contract on off-type/cleanout failure, or be rejected at the elevator. The fallback must be defined: spot at a grade haircut, 0.8 contract fallback, drying/reconditioning if a path exists, crush/feed diversion, and a hard stop rather than a mint. `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR = 0.8`, `mycotoxinRiskIndex`, `grainGradeAfterStorageDays`, residue/traceability holds and `assertStateInvariants` must prevent a rejected lot becoming cash or selling twice.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| `contractSettlementMode` | `src/farmbench/engine/timing-curves.ts:1102-1110` | source-verified | exists (canola returns `contract`) |
-| `CONTRACT_FALLBACK_FACTOR = 0.8` | `src/farmbench/engine/timing-curves.ts:1111` | source-verified | present |
-| `mycotoxinRiskIndex` drives sample grade | `src/farmbench/engine/drying.ts:918`; threshold `:856` | source-verified | live |
-| `grainGradeAfterStorageDays` | `src/farmbench/engine/crop-quality.ts` | source-verified | live |
-| Severe-moisture rejection at the elevator | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:486-510`; `src/farmbench/engine/elevator.ts:394` | source-verified | live |
-| Refusals return zero payable + disposal | `src/farmbench/engine/market-sale-paths.ts:141-238`, `:545-560` | source-verified | live |
-| Identity gates are persisted, not caller labels | `src/farmbench/tools/registry/markets-specialty.ts:1230-1300`; `src/farmbench/engine/specialty-contracts.ts:923-942` | source-verified | live |
-| `assertStateInvariants` prevents double-sale/duplicate ids | `src/farmbench/engine/state/invariants.ts:1252`, `:1271`, `:1406` | source-verified | live |
+| 13% severe-moisture gate | Live | `sell_spot` grain/oilseed branch (`elevatorMoistureDisposition`); `elevator.ts#assertLotSaleable` for bu lots at specialty/direct/elevator; Night elevator moisture gate | source-verified |
+| Sample grade on mycotoxin | Live | `effectiveGradeForLot` -> `mycotoxinRiskIndex` >= 50 -> `sample`, all outlets; DON composition via `donAdjustedMycotoxinRisk` | source-verified |
+| Sample grade on sprout | Live | `sprout_damaged`/`US No. 3` from `sproutDamagePctForHarvest` (wheat-specific; canola uses grade/storage ageing) | source-verified |
+| Specialty identity failure | Live | `IDENTITY_GATES_FAILED` with `settlementCents: 0`; gates from a persisted record, caller labels echoed | source-verified |
+| Feed diversion | Live | Canola-only `diversion: 'feed'` branch pays `failedLotPriceCents(commodityPrice)` and consumes the lot | source-verified |
+| Elevator rejection | Live | `assertLotSaleable`, `buyerStandingBlock`, `storagePestBuyerGate`, `NOT_AT_ELEVATOR` | source-verified |
+| Contract fallback 0.8 | Live | `contractSettlementMode` + `CONTRACT_FALLBACK_FACTOR`; canola is in `CONTRACT_DISCOUNTED_CROPS`; published in `get_field_status.contractSettlement` | source-verified |
+| Drying / reconditioning | Live | `dry_batch` accepts bu lots; dry-matter-conserving | source-verified |
+| Hard stop pays no cash | Live | `refusedSaleDisposal` zero payable with an integer-cent disposal | source-verified |
+| Residue / traceability holds | Live | `lotGradeHoldQuarantineBlock`, `lotConsumptionBlock`, `residueTestRequired` | source-verified |
+| No double sale | Live | `consumeInventoryQuantity` + crop-share/haul reservations; inventory id uniqueness and non-negative quantities in `assertStateInvariants` | source-verified |
+| Crusting/pollination failure no phantom inventory | Live | Emergency loss factors reduce yield/quality; the lot quantity is the harvested yield; pollination factor is bounded 0.925-1.075 | source-verified |
 
-## End-to-end trace
+## Trace
 
-Harvest/sale -> lot carries grade, moisture, programme, wet-holding clock -> `settledLotPriceCents` resolves grade (severe -> sample), refusal matrix, persisted refusal, contract mode -> zero payable with `disposal` or fallback -> ledger posts once -> invariants check ledger/inventory uniqueness.
+- Spot: `sell_spot` -> `sellSpotLot` -> `spotQuoteForLot` -> `settledLotPriceCents` -> ledger.
+- Elevator: `settle_elevator` -> `assertLotSaleable` -> `effectiveGradeForLot` -> `settledLotPriceCents` -> `buildSettlementTicket`.
+- Specialty: `sell_specialty` -> identity gates -> IP settlement / `IDENTITY_GATES_FAILED` / feed diversion.
+- Storage failure: Night grade ageing -> sample; `get_inventory`/`manage_storage` status expose grade and risk.
+- Invariants: `state/invariants.ts#assertStateInvariants`.
 
-## Source-verified specifics
+## Notes
 
-- A 13%+ moisture canola lot is rejected at the elevator with `ELEVATOR_REJECTED` and an enabling tool (`manage_storage` -> `dry_batch`), so it is recoverable.
-- The programme's identity gates read persisted evidence; a forged caller label cannot earn the premium.
-- A rejected lot is refused to zero cash rather than minted.
-
-## Gaps
-
-- Note (not a confirmed finding): canola is absent from `CONTRACT_DISCOUNTED_CROPS`, so it does not take the shared 0.8x fallback that sunflower does. Whether an unsigned canola oil lot is correctly priced is recorded as an open question in verification.md.
+- Canola has no `oil_crush` channel (that channel is sunflower-only), but the identity-failure feed diversion is the canola-specific lawful diversion.

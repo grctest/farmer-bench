@@ -1,37 +1,45 @@
 # Stage 1 - Orientation
 
-Can the agent see futures tools, margin balances and cash before opening a position?
+Can the agent see futures tools, margin balances and cash before opening a
+position?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Futures position book is exposed | `get_futures_positions` `src/farmbench/tools/registry/quotes.ts:653-701` | source-verified | Pass |
-| Term structure is exposed before entry | `get_futures_curve` `src/farmbench/tools/registry/quotes.ts:143-206` | source-verified | Pass (year-index mismatch, Low) |
-| Margin asset is readable | `futuresMarginAssetCents` `src/farmbench/engine/market-system.ts:1349-1351` | source-verified | Pass |
-| Cash is readable | `state.finance.cashCents`, ledger `cash` `src/farmbench/engine/finance-system.ts` composers | source-verified | Pass |
-| Observation slice shows positions | `buildSalesObservationSlices` `src/farmbench/engine/observe-views.ts:883-952` | source-verified | Pass with defects |
-| Observation maintenance floor equals enforced floor | `src/farmbench/engine/observe-views.ts:901-917` vs `src/farmbench/engine/market-system.ts:1110-1119` | source-verified | Fail |
+| Element | Detail | Evidence |
+|---|---|---|
+| Open tool | `buy_futures` (M/A/E) with side, qty, delivery day | `src/farmbench/tools/registry/markets.ts:1113-1256` |
+| Close tool | `close_position` (M/A/E) | `src/farmbench/tools/registry/markets.ts:1269-1354` |
+| Margin deposit | `deposit_futures_margin` (`*`) to cure a call | `src/farmbench/tools/registry/markets.ts:1356-1385` |
+| Positions readout | market state carries positions plus marks | `src/farmbench/engine/markets.ts:60-70`, `:97-125` |
+| Cash | `state.finance.cashCents` / ledger balance | `src/farmbench/engine/input-market.ts:914-929` (ledger pattern) |
+| Design intent | positions opened, marked and closed through the public surface | `lat.md/marketing-channels.md`, `lat.md/finance-night.md` |
 
 ## Trace
 
-- Public tools: `get_futures_positions` (phase `*`, read-only), `get_futures_curve` (phase `*`, read-only), `buy_futures`/`close_position`/`deposit_futures_margin` (phase `M/A/E` or `*`).
-- Availability: no domain prerequisite; `availableToolsForState` filters by phase only (`src/farmbench/tools/registry.ts:747-770`).
-- Engine mutation: none in the read tools.
-- Persisted state: `MarketState.positions` (`src/farmbench/engine/markets.ts:101-122`), `margin` ledger asset (`src/farmbench/engine/ledger.ts:64`).
-- Observation: `slices.marketPositions.futures[]` carries `marginCallRisk`, `markCents`, `unrealizedCents`, `marginCents`, `marginAssetCents`.
-- Ledger/NAV: `margin` is an asset account and is applied in NAV (`src/farmbench/engine/scoring.ts:695`, `:813`, `:841`).
+All three tools are registered in the markets domain; `buy_futures` and
+`close_position` are restricted to M/A/E, while the margin deposit is allowed
+in any phase so a call can be cured during the Night window. The agent can
+read open positions (with `markCents`, `unrealizedCents`, margin call fields)
+from the market state and cash from the finance/ledger view before deciding.
 
 ## What works
 
-The agent can discover the curve, its open book, cash and posted margin before trading. The enabling tools are named in the reads.
+- Open/close/deposit routes are exposed and reachable.
+- Margin-call state is visible on the position itself.
 
-## What is broken
+## What is missing
 
-1. `marginCallRisk` is computed from `entryPriceCents * quantityBu * 6%`, ignoring the live mark, the standing factor and the actual `marginCents` equity test used at Night. A position can be flagged (or not) differently from what `enforceFuturesMaintenance` will do.
-2. `marginAssetCents` is the total across all positions and is repeated on every row, so a per-position reading is ambiguous.
-3. `get_futures_curve` quotes `deliveryDay < today` in the current year (`quotes.ts:190-191`) while `buy_futures` rolls it to the next year (`registry/markets.ts:1071-1074`); the displayed quote can be for a different contract than the one bought.
+- No single readout joins margin balance, maintenance floor and cure deadline;
+  the agent must recompute the floor itself (`nightlyPositionMarks` exists but
+  is a report helper, not a tool).
 
-## How to fix
+## Fix
 
-Compute the observation floor through `futuresMaintenanceFloorCents(state, position, mark)` and report per-position margin, not the aggregate. Pass `quoteExpiryYearIndex` in the curve read exactly as `buy_futures` does.
+Expose `nightlyPositionMarks` rows through `get_market_prices` so the floor and
+deadline are readable without re-deriving them.
+
+## Evidence class
+
+source-verified.

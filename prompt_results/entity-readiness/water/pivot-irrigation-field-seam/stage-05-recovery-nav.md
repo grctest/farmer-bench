@@ -1,38 +1,35 @@
 # Stage 5: Recovery and NAV
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime
-not re-probed.
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
+Runtime not re-probed; source-verified.
 
-## Recovery
+## Recovery and visibility
 
-A failed/blocked pass is visible and durable:
-- burst: `applyBurstFromField` notice `PIPE_BURST_ACTIVE` with `enablingTool:
-  repair_burst_pipe`, written once per order id (`water-rights.ts:1616-1631`);
-- no/expired right: `NO_WATER_RIGHT`/`WATER_RIGHT_EXPIRED` notice with
-  `enablingTool: buy_water_right`, and the order is failed (`:1639-1665`);
-- capacity clamp: `IRRIGATION_CAPACITY_CLAMPED` notice (`:1686-1707`);
-- over-application: `IRRIGATION_OVERAPPLICATION` (`:1872-1888`);
-- over-allocation: `irrigation_allocation` violation recorded (`:1712-1719`);
-- clogged pivot: `PIVOT_UNIFORMITY` (`:1854-1871`).
+| Failure | Visible as | Persists | file:line | Evidence |
+|---|---|---|---|---|
+| Burst blocks watering | `PIPE_BURST_ACTIVE` + durable notice naming `repair_burst_pipe` | `burstUntilDay` (absolute day) across the year boundary | `src/farmbench/engine/water-rights.ts:1123-1137`, `:1692-1707`; `tools/registry/infrastructure.ts:566-624` | source-verified |
+| Capacity clamp | `IRRIGATION_CAPACITY_CLAMPED` notice with requested/applied mm | notice in state | `water-rights.ts:1762-1778` |
+| Allocation over-request | `irrigation_allocation` violation recorded | compliance ledger | `water-rights.ts:1784-1795` |
+| Pivot not uniform | `PIVOT_UNIFORMITY` notice with missed share | notice | `water-rights.ts:1940-1957` |
+| No right | `NO_WATER_RIGHT` at order time; next rejection sentence in field status | - | `water-rights.ts:681-687`; `src/farmbench/engine/observe-alerts.ts:3090-3126` |
 
-These notices are appended to `state.notices`, which persists across ticks and the year
-boundary (notices are plain state). Re-running with the enabling tool clears the
-condition at the source (repair, buy right). Verified from source; retry behaviour not
-re-probed.
+Each rejection is non-destructive and names an enabling tool (`buy_water_right`,
+`repair_burst_pipe`, `irrigate_field`, or `manage_water_ops`). Retry works once
+the prerequisite is cleared.
 
 ## NAV
 
-Water rights are counted once in the score: `waterRightCapitalCents`
-(`engine/scoring.ts:243`) sums `state.water.rights`, and it is included in the asset
-total at `scoring.ts:610`/`:642` (`waterRights`). There is a single reduction over the
-rights list, so a right is not double-counted there.
+- Water right: `waterRightCapitalCents` prices `acres x 1,000 c` per unexpired
+  right (`src/farmbench/engine/scoring.ts:369`, `:413-428`, `:850`) - once.
+- Pivot: there is no pivot-specific NAV bucket (grep of `pivot` in
+  `scoring*.ts` returns nothing). A pivot is valued only as a machinery record
+  (`irrigation_pivot` in `src/farmbench/catalog/data/equipment.json:528`) inside
+  the machinery bucket.
 
-The pivot itself is a machine asset; its valuation lives in the machinery asset path,
-not in `scoring.ts`'s water block. I did not re-trace the machinery valuation in this
-audit (out of the water seam), so "pivot NAV counted once" is **not verified here** -
-only the water-right side is source-verified. This is recorded honestly rather than
-asserted.
+**SEAM-03 (Low):** a field whose `irrigation_pivot` feature is its only pivot
+evidence has no priced pivot asset; `servicePivot` can then set
+`pivotUniformityPct` and `hasIrrigationSystem` becomes true without any capital
+being carried. Fix: either price the pivot from the parcel feature at the
+catalog rate, or require a machinery record before servicing.
 
-## Stage verdict: **partially functional**
-Recovery is supported and durable (source-verified). Water-right NAV is counted once
-(source-verified). Pivot-asset NAV is not verified in this audit.
+Stage verdict: **fully functional** with SEAM-03.

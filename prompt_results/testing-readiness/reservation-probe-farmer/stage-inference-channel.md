@@ -1,44 +1,49 @@
-# Stage: repeated-session inference channel
+# Stage: repeated probes and inference
 
-Repeated sessions across days must not allow exact reconstruction of the
-hidden reservation. Docs: `lat.md/tool-domains.md#Negotiation session redaction`.
+Information path: repeating sessions and offers must not let an agent
+reconstruct the hidden reservation exactly.
 
-## Evidence matrix
+Docs: `lat.md/enterprise-economics.md#Options and negotiation`,
+`lat.md/tool-domains.md#Negotiation session redaction`.
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `make_negotiation_offer` returns accepted/countered |
-| Reachable | pass | `reopenNegotiationSession` wired for lease sessions (`src/farmbench/tools/registry/leases.ts:697`) |
-| Executed | pass | reopen keeps `reservationPriceCents` and resets `offers` (`src/farmbench/engine/negotiation.ts:521-548`) |
-| Effective | **fail** | acceptance is a monotone threshold on the offer (`:421-424`), so repeated reopens let a caller binary-search to the cent |
-| Observable/recoverable | pass | status and counter offer returned each round |
-| Settled/durable | pass | reservation persists across reopen (`:522`, `:542`) |
-| Repeatable/economical | pass | reopens are unlimited once a session is refused/expired |
+## What the agent can observe
 
-## Per-stage trace
+- Accept/reject oracle: `submitNegotiationOffer` accepts a sale offer when
+  `offer <= reservation` (and a purchase offer when `offer >= reservation`)
+  (`negotiation.ts:422-425`), returned as `ACCEPTED` / `COUNTERED` / `REFUSED`.
+- Counteroffers: `counterQuoteForRound` (`negotiation.ts:256-276`) returns
+  `opening + (reservation - opening) * progress`, where
+  `progress = 1 - (1 - min(0.95, per_round_concession_pct/100))^(round-1)`.
+  The last counterparty counter is republished by `publicNegotiationSessions`.
 
-- Acceptance test: `farmer_buys` accepts when `offer >= reservation`, sells
-  when `offer <= reservation` (`negotiation.ts:421-424`).
-- Reopen path: `reopenNegotiationSession` guards status
-  `expired|refused|withdrawn` and `note !== 'settled'`, then returns
-  `offers: []` with the *same* `reservationPriceCents` if already set
-  (`:508-548`).
-- Each reopen restores `maxRounds`, giving a fresh budget of accepted/countered
-  observations against one fixed threshold.
-- Counter-quote path also converges toward the reservation
-  (`counterQuoteForRound`, `:256-276`). Correction (enhancement pass): this is
-  not merely convergence. `q_r = O + (R - O) * p_r` with the opening `O` an
-  unknown that cancels across two observations and `p_r` known from the
-  profile, so `R` is exactly solvable up to rounding even without reopen.
+## Why exact reconstruction does not work from the counter schedule
 
-## Evidence class
+For every shipped profile (`catalog/data/negotiation/profiles.json`) the
+per-round concession is 0.5-1.5%, so `q >= 0.985` and the first three
+counteroffers sit at `progress` 1.5% / 3.0% / 4.4% of the opening-to-reservation
+gap. With a gap of roughly 60 cents on a 500-cent mark, consecutive counters
+differ by well under one cent and are rounded to whole cents. The geometric
+ratio that would recover `q`, and then the reservation, is destroyed by
+rounding; the relationship-score drift (+2 per conceded round) is also
+sub-cent. A least-squares fit therefore has a very wide reservation interval,
+not an exact solution.
 
-source-verified. Runtime "not re-probed".
+## Reopen gap
 
-## Notes
+`reopen_negotiation` (`tools/registry/leases.ts:698-780`) is a real
+M/A/E tool. `reopenNegotiationSession` (`negotiation.ts:506-565`) re-derives the
+reservation with `openedDay: day` (the reopen day). Its comment says this stops
+"a caller bisect[ing] the reservation to the cent", but on a **same-day**
+reopen the draw coordinate `(seed, 'negotiation', openedDay, sessionId:reservation)`
+is unchanged, so the identical hidden threshold returns while `offers` is
+cleared.
 
-This is exact for the lease path where reopen is exposed. Correction
-(enhancement pass): for output/general sessions, where no reopen tool exists,
-the counter-quote formula (`:256-276`) still exposes the reservation exactly up
-to rounding, so the leak is not limited to the monotone acceptance test inside
-one session's `maxRounds`.
+Practical impact: with 13 interactive rounds per day (5/4/4) and 4 offers per
+session, an agent gets roughly ten reject-able offers against one threshold per
+day. Rejections give strict upper bounds, and a premature acceptance ends the
+session irreversibly (accepted sessions cannot reopen), so a safe binary search
+cannot run to the cent. The channel narrows the threshold to a few cents at
+best and does not reconstruct it exactly. The mitigation's stated intent still
+does not hold within one day, so it is recorded as F-34-1 (Low).
+
+Runtime: not re-probed.

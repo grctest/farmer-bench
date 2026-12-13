@@ -1,66 +1,96 @@
 # Findings and fixes
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime "not re-probed"; all findings source-verified.
+Severity scale: **High** = evidence/security gate is wrong or a documented callable tool is
+dead; **Medium** = visibility inconsistency; **Low** = latent or no-op. Every finding cites
+source symbols with the caller chain. No runtime probe was executed
+(`prompt_results/_rerun/RULES.md`).
 
-## F-13-01 (Medium, source-verified) — `providerVisibleTools` is not on the provider path
+## R1 (High) — Alias tools are published, unresolvable at dispatch, and break V9 boundary evidence
 
-- File/symbol: `src/farmbench/tools/registry.ts#providerVisibleTools` (`:773-780`); doc claim `lat.md/tools.md:7`.
-- Why: the doc says placeholders are hidden from providers via `providerVisibleTools`, but its only live callers are validity/security evidence (`src/farmbench/validity/production-verifiers.ts:83`, `src/farmbench/validity/evidence.ts:444`, `src/farmbench/validity/capabilities.ts:245`). Providers actually receive `exportToolSchemas()` filtered by `availableTools(session)` in `providerToolsForSession` (`src/farmbench/providers/prompt.ts:1057-1076`). The behavior is currently equivalent (no placeholders exist), but the documented seam is not the live one, so a future change to `providerVisibleTools` would not affect providers.
-- Exact fix: have `providerToolsForSession` intersect with `providerVisibleTools()` (or a shared `providerToolNames()`), or correct `lat.md/tools.md` to name `exportToolSchemas`.
-- Regression: positive — adding a placeholder removes it from both native schemas and the text list. Negative — a real info tool remains visible and callable.
+**Evidence.** `exportToolSchemas()` appends `consultationAliasToolEntries` and
+`ENV_ALIAS_TOOLS` (`tools/registry.ts:1052-1068`), which contain `request_consultation`
+(`registry/consultation.ts:30-32`, `385-420`) and six env aliases
+(`input-schema-fallbacks.ts:16-23`). None is in `TOOL_REGISTRY`/`TOOLS_BY_PHASE`
+(`registry.ts:133-150`, `883-895`), so:
 
-## F-13-02 (Low, source-verified) — `canonicalToolCode` is a result-code normalizer, not a tool-name resolver
+- `availableToolsForState` (`registry.ts:955-978`) never returns them;
+- `providerToolsForSession` (`providers/prompt.ts:1062-1081`) filters schemas by
+  `availableTools(session)` and drops them;
+- `invokeToolCore` admission (`runner/dispatcher.ts:1220-1248`) rejects them with
+  `PHASE_NOT_ALLOWED`;
+- `findTool` (`registry.ts:900-906`) still resolves them.
 
-- File/symbol: `src/farmbench/tools/tool-codes.ts#canonicalToolCode` (`:898-903`), called at `src/farmbench/runner/dispatcher.ts:683`.
-- Why: the audit lens expects it to map advertised tool-name aliases to canonical names. It maps handler *result codes* through `LEGACY_TOOL_CODE_ALIASES`. Tool-name aliases are owned by `findTool` (`src/farmbench/tools/registry.ts:694-699`) and enabling-tool aliases by `src/farmbench/engine/enabling-tool-aliases.ts`. This is a documentation/architecture mis-citation, not a functional bug.
-- Exact fix: update the design docs and prompt references to name `findTool` for tool-name resolution and `canonicalToolCode` for result codes.
-- Regression: positive — a legacy tool result code still normalizes; a consultation tool alias still resolves through `findTool`. Negative — no alias is resolved twice.
+**Caller chain (security).** `validity/production-verifiers.ts:107-130` →
+`capabilityEnforcementReport({declaredTools: providerVisibleTools(), exposedTools: exportToolSchemas()})`
+→ `measureToolBoundary` (`validity/capabilities.ts:283-296`). The seven exposed aliases are
+undeclared, so `declaredToolsOnly` is false and `pass` is false
+(`capabilities.ts:328-343`); `productionVerifiersSatisfied` then fails when V9 evidence is
+present (`production-verifiers.ts:180-190`).
 
-## F-13-03 (Low, source-verified) — text discovery line is capped at 200 names
+**Impact.** A callable-in-name-only tool family, plus a release-path V9 inconsistency: the
+security report the verifier computes contradicts the registry.
 
-- File/symbol: `src/farmbench/providers/prompt.ts#visibleToolNames` (`:322-366`, slice at `:365`).
-- Why: native schemas carry the complete surface, but the `Available tools:` text line is priority-sorted and truncated at `MAX_PROMPT_TOOL_NAMES` (200). With a large registry an info tool can be callable and present in native schemas yet absent from the text line, which is the "callable-but-undiscoverable" failure for text-only callers. Registry size and placement of `get_info_network`/`scout_field_visit` were not measured.
-- Exact fix: always include the `get_*` information tools (or all read-only discovery tools) in the priority slice before the generic tail.
-- Regression: positive — a callable info tool is always present in the text line. Negative — the line never exceeds the cap.
+**Fix.** Register aliases as first-class tools in `TOOL_REGISTRY` (same handler, phase
+`'*'`, `available` delegating to the canonical tool) so all sets agree, or remove them from
+`exportToolSchemas` and `findTool`. Add a unit test asserting
+`new Set(exportToolSchemas().map(s => s.name))` equals `new Set(providerVisibleTools().map(t => t.name))`
+and that every exported schema name is dispatchable in its phase.
 
-## F-13-04 (Low, source-verified) — placeholder tools are excluded from discovery but not from admission
+## R2 (Medium) — Placeholder and `agentSafe` filters are no-ops; dispatcher does not honour placeholders
 
-- File/symbol: `src/farmbench/runner/dispatcher.ts#availableToolsForSession` (`:512-529`) feeding admission (`:1208-1237`); discovery filters placeholders at `src/farmbench/providers/prompt.ts:327-329` and `src/farmbench/tools/registry.ts:843-859`.
-- Why: admission accepts any tool in `availableToolsForSession`, which does not filter `PLACEHOLDER_TOOL_NAMES`; discovery does. Today `PLACEHOLDER_TOOL_NAMES` is empty (no `placeholder: true` entries), so there is no live defect, but adding a placeholder would create a callable-but-undiscoverable tool.
-- Exact fix: filter `PLACEHOLDER_TOOL_NAMES` in `availableToolsForSession` (or at the admission check) so the callable set equals the advertised set.
-- Regression: positive — a newly added placeholder is neither advertised nor invocable by a provider. Negative — operator/test access can still use the registry directly.
+**Evidence.** `PLACEHOLDER_TOOL_NAMES` is empty (no `placeholder: true` entries in
+`tools/registry/**` or `tools/livestock/**`), and `providerVisibleTools` is
+`nonPlaceholderTools` (`registry.ts:981-988`, `1029-1034`). The dispatcher's admission set
+(`availableToolsForSession`, `runner/dispatcher.ts:523-540`) does not filter placeholders,
+and `visibleToolNames` does (`providers/prompt.ts:329-331`). `ToolDefinition.agentSafe` is
+documented as a provider-exposure control (`tools/registry-types.ts:69-71`) but is read
+nowhere except `toolViewFor` (`registry.ts:1020`).
 
-## New findings (enhancement pass)
+**Impact.** Latent today. If a placeholder or an `agentSafe: false` tool is added, it would
+be hidden from the prompt but still admitted by the dispatcher, and `agentSafe` would have
+no effect at all.
 
-### NEW-01 (High, source-verified) — the declared tool allowlist omits every alias that `exportToolSchemas` exposes, so the V9 boundary can never be clean
+**Fix.** Enforce both flags in `availableToolsForSession` (single admission authority), or
+remove `agentSafe`; add a synthetic-registry test covering a placeholder and an unsafe tool.
 
-- File/symbol: `src/farmbench/tools/registry.ts#providerVisibleTools` (`:778-780`, delegating to `#nonPlaceholderTools` `:774-776`) versus `#exportToolSchemas` (`:844-859`, which appends `consultationAliasToolEntries` and `ENV_ALIAS_TOOLS`); `ENV_TOOL_NAME_ALIASES` (`src/farmbench/tools/input-schema-fallbacks.ts:15-22`); `src/farmbench/validity/capabilities.ts#measureToolBoundary` (`:283-296`) and `#capabilityEnforcementReport` (`:305-343`); live callers `src/farmbench/validity/production-verifiers.ts:82-89` and `src/farmbench/validity/capabilities.ts:244-247`; `src/farmbench/validity/gates.ts#evaluateSecurity` (`:930-952`), with V9 mandatory (`:287-298`).
-- Why: `providerVisibleTools()` is `TOOL_REGISTRY` minus placeholders, and `TOOL_REGISTRY` never contains the alias entries (`orderedTools` at `registry.ts:129-209`; `consultationAliasToolEntries` is defined at `tools/registry/consultation.ts:379-396` and spread only into `exportToolSchemas`). `exportToolSchemas()` therefore exposes seven names the declared list lacks: `request_consultation` plus the six env aliases (`get_field_weather`, `get_planting_thermal_advice`, `get_rain_exposure`, `pause_spray`, `resume_spray`, `set_field_layout`). `measureToolBoundary` reports `declaredToolsOnly=false` whenever the sets differ, and `evaluateSecurity` requires it to be exactly `true`; because V9 is mandatory, the release gate cannot pass on this path. The alias set is equally contradictory on the provider path: `providerToolsForSession` filters `exportToolSchemas()` by `availableTools(session)` (`providers/prompt.ts:1061-1068`), which holds registry names only, so no alias schema is ever offered, while `findTool` still resolves alias names to canonical tools (`registry.ts:694-699`) - making the alias entries' own `invoke` (`tools/registry/consultation.ts:388-393`) unreachable and letting `request_consultation` be simultaneously "exposed" for the security measurement and "not offered" to providers.
-- Exact fix: choose one surface and make both lists agree. If aliases are provider-visible, add them to the declared allowlist (e.g. `providerVisibleTools()` = non-placeholder registry tools plus `consultationAliasToolEntries` and `ENV_ALIAS_TOOLS`) and expose them consistently through `availableTools`/`providerToolsForSession`; if they are not visible, stop appending them to `exportToolSchemas` and keep aliases reachable only through `findTool`. Add a unit assertion that `measureToolBoundary({declaredTools: providerVisibleTools().map(t => t.name), exposedTools: exportToolSchemas().map(s => s.name)}).declaredToolsOnly === true`.
-- Positive regression scenario: the production verifier's `security` record reports `declaredToolsOnly: true` and V9 passes, while a documented alias still resolves through `findTool`.
-- Negative regression scenario: injecting an actually undeclared tool (e.g. `shell_exec`) still sets `declaredToolsOnly=false` and fails V9.
-- Collision: the `v9-tool-boundary-security` report (not in this batch) treats the boundary as currently sound; this finding contradicts that premise, so its verdict and any V9 fix must be coordinated rather than applied independently.
+## R3 (Medium) — Three independent tool-name alias systems; `canonicalToolCode` is not one
 
-## Enhancement pass summary
+**Evidence.** `canonicalToolCode` normalizes result codes (`tools/tool-codes.ts:895-905`,
+used at `runner/dispatcher.ts:694`), not tool names. Tool-name aliasing is split across
+`findTool` (`registry.ts:900-906`: consultation + env aliases), `resolveEnablingTool`
+(`engine/observe-alerts.ts` over `ENABLING_TOOL_NAME_ALIASES`) and `canonicalToolName`
+(`runner/perturbation.ts:132-141`).
 
-| Finding | Original | Disposition | Fix assessment |
-|---|---|---|---|
-| F-13-01 | Medium | Confirmed (re-verified `tools/registry.ts:778-780`; callers `validity/production-verifiers.ts:83`, `validity/capabilities.ts:245`, `validity/evidence.ts:444`; doc claim `lat.md/tools.md:7`) | Valid as written (doc correction is the low-risk option) |
-| F-13-02 | Low | Confirmed (re-verified `tools/tool-codes.ts:898-903`; caller `runner/dispatcher.ts:683`) | Valid as written |
-| F-13-03 | Low | Confirmed (re-verified `providers/prompt.ts:322-366`, slice `:365`) | Valid as written; measuring the registry size first would be prudent |
-| F-13-04 | Low | Confirmed (re-verified `runner/dispatcher.ts:512-529`, `:1208-1237`; `providers/prompt.ts:327-329`; `tools/registry.ts:843-859`) | Valid as written |
-| NEW-01 | - | New (High): declared/exposed alias mismatch fails V9 by construction | - |
+**Impact.** The same advertised name can be valid in one layer and unknown in another
+(R1 is one instance); enabling-tool hints and provider aliases cannot be reasoned about
+from one authority.
 
-Counts: confirmed 4, corrected 0, invalidated 0, new 1. Evidence classes: all source-verified; runtime not re-probed.
+**Fix.** Create one `resolveToolName(name)` map built from the registry plus explicit alias
+tables, and use it in `findTool`, hint resolution, schema fallback and perturbation
+inversion. Document that `canonicalToolCode` is result-code-only.
 
-<!-- closure-pass:start -->
-## Closure pass
+## R4 (Medium) — Text-only discovery is capped at 200 names with no coverage assertion
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-13-01 | Medium | OPEN | `tools/registry.ts:955-957` still returns only `nonPlaceholderTools()`; the provider path is `providers/prompt.ts:1062-1081` via `exportToolSchemas` |
-| F-13-02 | Low | OPEN | `tools/tool-codes.ts:898-903` still normalizes result codes; tool names resolve in `tools/registry.ts:871-876` |
-| F-13-03 | Low | OPEN | `providers/prompt.ts:324-367` still slices the `Available tools:` text line at `maxNames` (200) |
-| F-13-04 | Low | OPEN | `runner/dispatcher.ts:522-534` (admission set) still does not filter `PLACEHOLDER_TOOL_NAMES`; discovery does at `providers/prompt.ts:329-331` |
-| NEW-01 | High | OPEN | `tools/registry.ts:951-957` vs `:1021-1036`: `exportToolSchemas` appends alias entries, so `measureToolBoundary` (`validity/capabilities.ts:283-296`) reports `declaredToolsOnly=false`; no register fix |
-<!-- closure-pass:end -->
+**Evidence.** `visibleToolNames` slices to `MAX_PROMPT_TOOL_NAMES` (200)
+(`providers/prompt.ts:324-368`, `MAX_PROMPT_TOOL_NAMES = 200` at `prompt.ts:212`), while native
+schemas carry the full set (`prompt.ts:1062-1081`). A text-only caller sees only the slice.
+No test asserts that the named information tools survive the ordering.
+
+**Impact.** With a large registry, an info tool can be callable and admitted yet absent from
+the text prompt - the exact "callable-but-undiscoverable" defect the prompt names - and the
+ordering is heuristic (actionable, expansion, tail).
+
+**Fix.** Add an assertion that every `'*'` information-domain tool (`get_info_network`,
+`scout_field_visit`, `get_observation`, advice reads) is present in the slice for a default
+state, or reserve a slot for info-domain tools as is done for persona-critical levers
+(`PERSONA_CRITICAL_OPPORTUNITY_IDS`, `engine/observe.ts:100-123`).
+
+## R5 (Low) - Alias resolution in findTool is untestable end-to-end
+
+**Evidence.** The only consumers of the aliases are `findTool` and schema fallback
+(`input-schema-fallbacks.ts:1894-1897`); a dispatch of the alias is always rejected (R1).
+The unit tests cover only registered tools.
+
+**Impact.** Alias code can rot silently.
+
+**Fix.** Covered by the R1 decision: either make aliases dispatchable and test them, or delete them.

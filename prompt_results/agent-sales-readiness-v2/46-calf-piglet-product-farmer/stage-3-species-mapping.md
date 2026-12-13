@@ -1,24 +1,18 @@
-# Stage 3 — Species mapping
+# Stage 3 - Species mapping
 
-Trace `speciesForLivestockProduct`; does an unmapped piglet id resolve, fall back, or no-op?
+Question: trace `speciesForLivestockProduct`; does an unmapped piglet id resolve, fall back to beef-calf, or silently no-op?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Species mapping | `registry-livestock-sales.ts#speciesForLivestockProduct` (118-145) | source-verified | Works |
-| `piglet` mapping | line 129-130 → `swine` | source-resolved | Works |
-| `beef-calf` mapping | line 131-133 → `beef_cow_calf` | source-verified | Works |
-| Multi-species ids | `speciesIdsForLivestockProduct` (147-160) | source-verified | Works |
-| Coverage guard | `isMappedLivestockProduct` (173-178) | source-verified | Works |
-| `weaned_piglet` alias | line 140-141 | source-verified | Unreachable via catalog (also `weaned_lamb`, 138-139) |
+- `speciesForLivestockProduct` is an explicit switch (`src/farmbench/tools/livestock/registry-livestock-sales.ts:128-155`): `piglet -> swine`, `beef-calf -> beef_cow_calf`, `lamb/wool/weaned_lamb -> sheep`, `pork/weaned_piglet -> swine`, `milk -> dairy_cow`, `eggs/spent-hens -> layer`, `graded-carcass -> feedlot`, `meat-chicken -> broiler`. Unknown ids return `null`; there is no silent fallback to another species.
+- The sale fails closed for an unmapped catalog product: `isMappedLivestockProduct` (`registry-livestock-sales.ts:183-188`) and the `INVALID_SALE` guard in `sellLivestockProduct` (`registry-livestock-sales.ts:538-547`); `honey_extracted` is the only explicit non-animal exemption (`NON_ANIMAL_LIVESTOCK_PRODUCTS`, 178-180).
+- The forward mapping used at weaning is `weanedSaleProductId` (`src/farmbench/engine/livestock-growth.ts:242-254`): beef and dairy -> `beef-calf`, sheep -> `lamb`, swine -> `piglet`.
+- Piglet is symmetric: `swine -> piglet -> swine`.
 
-## Trace
+## What is broken or missing
 
-`piglet` maps to `swine`; `beef-calf` maps to `beef_cow_calf`. An unmapped id returns `null`, and `sellLivestockProduct` then refuses with `INVALID_SALE` "no source species mapping" (454-463) rather than falling back to beef-calf or settling cash for nothing. `honey_extracted` is the only explicit non-animal exemption (168-170).
+- **The reverse map is not the inverse of the forward map for `beef-calf`.** `weanedSaleProductId('dairy_cow')` returns `beef-calf`, but `speciesForLivestockProduct('beef-calf')` returns only `beef_cow_calf`, and `speciesIdsForLivestockProduct` (`registry-livestock-sales.ts:157-170`) adds a second species only for `cull-cow` and `graded-carcass`. A beef-calf lot processed from a dairy herd therefore resolves welfare and gate lookups against the beef herd only. See FB-46-01.
 
-## Agent view
+## Fix
 
-- **Works:** no silent misroute to beef-calf; failure is explicit.
-- **Broken:** the `weaned_piglet` case has no matching catalog product, so it is a dead alias.
-- **Fix:** remove the dead alias or add a catalog row.
+Derive `speciesIdsForLivestockProduct` from the forward map (include every species whose `weanedSaleProductId` equals the product), or add `dairy_cow` to the `beef-calf` case, mirroring `cull-cow`.

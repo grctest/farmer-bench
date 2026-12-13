@@ -2,58 +2,60 @@
 
 ## Run identity
 
-seed 42, `standard`, "standard diversified farm", 365 days (730 recommended), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed.**
+Seed 1 (repeats 2, 3); ruleset `standard` (`realism_v1` for zoned-field claims);
+standard diversified farm; observability `full`; livestock detail `herd`;
+perturbation `baseline`; difficulty `standard`; stance `pragmatist`; 365 days
+(730 for clamp/root-cellar carryover). **Runtime not re-probed.** No dispatcher
+probe was authorized, so no calls or hashes are recorded.
 
-## Verified (source-verified)
+## Source-derived checks
 
-- Catalog ids: `flower_cutter:749`, `potato_harvester_2row:864`, `beet_defoliator_lifter:891` (`src/farmbench/catalog/data/equipment.json`).
-- `rootFrostExposureLossPct` (`src/farmbench/engine/crop-quality.ts:471`), `flowerCutWindowAllows` (`engine/flower-contract.ts:113`), `flowerHarvestGrade` (`engine/flower-quality.ts:55`).
-- Root storage tools and clamp economics: `src/farmbench/tools/registry/storage.ts:159`, `:1856`, `:2204`, `:2604`.
-- `rootStructureConditionFactor`/`rootOccupancyCwt` (`engine/storage-logistics.ts:216`, `:253`).
+| Check | Result | Evidence |
+|---|---|---|
+| Catalog contains all three assets with the audited fields | pass | `equipment.json:749` (flower cutter), `:864` (potato harvester), `:891` (beet lifter) |
+| Root harvest requires a scoped lifter | pass | `machine-capability.ts#machineCapabilityVerdict` root branch |
+| Grain header/mower cannot cut flowers | pass | `application-constraints.ts#flowerHarvestHeaderAllowed`; `machine-capability.ts` flower branch |
+| Potato cure/blight/early-lift caps | pass | `crop-quality.ts#potatoCureOutcome` |
+| Sugar beet sucrose/tare bands and clamp multipliers | pass | `crop-quality.ts:253-273`, `:1527-1567` |
+| Frost exposure bounded and regraded | pass | `crop-quality.ts#applyRootFrostExposure` |
+| Root holding window + alert | pass (late alert) | `crop-quality.ts:382-463`; F8 |
+| Flower cut window re-checked at completion | pass | `crop-completion.ts:1383-1397` |
+| Flower cooler existence gate | pass | `crop-completion.ts:1442-1475` |
+| Flower cooler capacity/linkage at harvest | **fail** | F3 |
+| Clamp protection priced once | partial - bypassable | `storage.ts:279-370` vs `:2841-2858`; F1 |
+| Clamp hold days consumed | **fail** | F2 |
+| Potato outlet refusal consumed | **fail** | F4 |
+| Stone strike posts repair + condition | pass | `crop-completion-harvest.ts:268-322` |
+| Single price authority at outlets | pass | `market-sale-paths.ts#settledLotPriceCents` |
+| Fire/spill seams exist for the fleet | pass | `machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills`; `machinery.ts#recordMachineSpill` |
+| Repair parts lead is 35/42 days | **refuted** | acquisition lead only; `repairPartsDelayDays` = 0/5/2 |
 
-## Not verified
+## Authorized probes
 
-- No run; no probe. Specialist parts lead, calibration depth, fire/spill, demand/refusal propagation, 730-day cellar carryover, replay idempotency.
+None. No dispatcher probe was run.
 
-## Queries
+## Replay and year-boundary assertions
 
-- `export (function|const) (stoneBruiseDockagePct|rootFrostExposureLossPct|flowerCutWindowAllows|flowerHarvestGrade|...)` over `engine`.
-- Catalog id grep over `catalog/data/equipment.json`.
+- Asserted in source: absolute-ordinal holding clocks, no clearing of
+  `storageLossPct`/`cellarRotPct`/machine condition at day 365, once-keyed
+  settlement ids. These are source assertions, not executed replay.
+- Not executed: a 730-day clamp carryover replay, a dual-hook harvest replay,
+  and a florist-demand year rollover. Recommendation: run these fixed-seed
+  replays before ranking any claim about year-boundary durability.
 
-## Evidence summary
+## Non-re-probed statements
 
-source-verified: catalog ids, root/flower quality helpers, clamp/root-store economics. runtime-probed: none. historical: none.
+- All runtime behavior (seeded draws, breakdown rolls, frost nights, cooler
+  failure, settlement amounts) is **not re-probed**; findings rest on source.
+- No tests, lint, typecheck, `lat check`, full checks or live providers.
 
-## Enhancement pass
+## Queries used
 
-Re-verified (source-verified, no runtime probe):
-
-- `equipment.json:749` (`flower_cutter`), `:864` (`potato_harvester_2row`),
-  `:891` (`beet_defoliator_lifter`) - catalog contains all three with the
-  audited capabilities/scopes.
-- `crop-quality.ts:471-534` (`rootFrostExposureLossPct`/`applyRootFrostExposure`),
-  live from `agronomy.ts:2146` at Night; `flower-contract.ts:113`;
-  `flower-quality.ts:55`.
-- `storage.ts:2204` (`store_root_crop`), `:2604` (`configure_root_store`),
-  `:1856` (`protect_clamp` action), `:1317-1335` (`hold_flowers` capacity gate
-  and cooler stamp).
-- `crop-completion.ts:1445, 1479-1486, 1537-1558` and `harvest.ts:915-926`:
-  flower harvest checks cooler existence only and mints the lot without
-  `storageStructureId`.
-- `crop-quality.ts:1241-1289` and `flower-quality.ts:153-176`: decay uses the
-  stamped `holdingTempC` even with no linked cooler structure.
-
-Could not re-verify: specialist parts-lead/fire/spill chains, 730-day clamp
-carryover, replay idempotency - these need a runtime probe that is not
-authorized.
-
-Queries used: `flower_cutter|potato_harvester_2row|beet_defoliator_lifter`,
-`rootFrostExposureLossPct|applyRootFrostExposure`,
-`flowerCutWindowAllows|flowerHarvestGrade|flowerCoolingGate|flowerCoolerCapacityGate`,
-`rootStructureConditionFactor|rootOccupancyCwt|fundRootStore|nextRootStructureId`,
-`flowerLotHoldingFailed`, `evaluateFlowerQuality|advanceFlowerQuality|flowerLotGrade|settleFloristDemand`,
-`cut_flowers|SPECIALTY_FOR_OPERATION`, `WORKER_SPECIALTIES|WorkerSpecialtyId`,
-`name: 'protect_clamp'|name: 'store_root_crop'|name: 'configure_root_store'`.
-
-Evidence-class summary: all enhancement claims source-verified; runtime not
-re-probed (seed 42, standard, "standard diversified farm", 365 days).
+`potato_harvester_2row|beet_defoliator_lifter|flower_cutter` over
+`catalog/data/equipment.json` and `src/farmbench`; `harvestQualityOverlay`,
+`diggerTypeId|stoneStatePct|handHarvestHandling`, `clampCondition`,
+`clampHoldDays`, `potatoOutletGradeDecision|POTATO_GRADE_OUTLET_ROWS`,
+`flowerCoolingGate|flowerCoolerCapacityGate|flowerLotHoldingFailed`,
+`rootHoldingWindowStatus|rootHoldingAlerts|applyRootFrostExposure`,
+`advanceStoredCropQuality`, `cut_flowers`, `settleFloristDemand|disposeFlowerLot`,
+`repairPartsDelayDays|SHOP_PARTS`.

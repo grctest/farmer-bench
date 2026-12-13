@@ -1,124 +1,109 @@
-# Findings and fixes (no-op subsistence control)
+# Findings and fixes
 
-Ranked by severity. Evidence labels; no runtime probe was performed.
-
----
-
-## F-10-01 - Medium - The no-op control is not persisted as a scored run
-
-- **Evidence class:** source-verified (README:32, dispatcher result shape).
-- **File/symbol:** `src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears`
-  (`:99-110`); `src/farmbench/cli/commands/run.ts:298-332`; README line 32.
-- **Why:** the no-op driver returns only `{seed, steps, finalHash, navCents}`
-  and the CLI no-op run creates no scored run archive, so the control's score
-  floor cannot be stored, diffed or compared against other runs from the run
-  store. The prompt's persistence deliverable (snapshots, run store, archive
-  close cleanly) is therefore unmet for the default no-op driver.
-- **Exact fix:** persist a scored run for the no-op driver through the same
-  run-store path used by season attempts (or expose `--save` on `farmbench run`),
-  writing the manifest with outcome `completed`/`bankrupt` and both NAV bases.
-- **Positive regression:** `farmbench run --seed 1 --save` writes one
-  archived run whose manifest NAV equals the printed `navCents`.
-- **Negative regression:** the default no-op hash and NAV are unchanged.
-
-- **Re-verified (source-verified):** `runRunCommand` calls `persistScoredRun`
-  only inside the `driver === 'scripted_farm_year'` branch
-  (`src/farmbench/cli/commands/run.ts:309-332`); the no-op branch
-  (`:298-308`) returns its result without writing a manifest or archive.
-  `README.md:32` still states the no-op `run` command does not create a scored
-  run archive.
-- **Correction (result shape):** the result is no longer literally
-  `{seed, steps, finalHash, navCents}`. `DispatcherScriptedResult` also carries
-  optional `observabilityLevel` and `perturbationProfile`
-  (`dispatcher-scripted.ts:24-31`, populated at `:104-109`) when provenance
-  labels are supplied.
-- **Fix assessment: Needs improvement.** `persistScoredRun` expects `ticks`
-  plus optional `score` and `finalState` (`run.ts:91-152`). The no-op result
-  supplies none of the latter two, so a `--save` path must either return the
-  terminal state and a `scoreFarmRun` breakdown from
-  `runDispatcherNoopYears`, or have `persistScoredRun` recompute them from a
-  fresh run. There is also no `--save` flag in `RUN_SPECS` today
-  (`run.ts:40-67`), so the fix changes the CLI surface and its docs.
+Ranked by severity. All findings are source-verified with no runtime probe.
+Summary: 0 High, 0 Medium, 4 Low. The control path itself is sound; the
+findings are about what it fails to expose or exercise.
 
 ---
 
-## F-10-02 - Low - The control never calls `reflect`
+## N-10-01 - Low - The no-op result envelope drops NAV basis, outcome and bankruptcy reason
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/runner/dispatcher-scripted.ts:88-98`;
-  `src/farmbench/tools/registry/clock.ts:128`.
-- **Why:** the loop only calls `end_phase`/`end_day`. The prompt names
-  `reflect` as part of the no-op surface, and the reflection window is only
-  entered implicitly (the loop switches to `end_day` when
-  `session.reflectionPhase` is true), so the `reflect` tool path itself is not
-  exercised by the control.
-- **Exact fix:** when `session.reflectionPhase` is true, invoke `reflect`
-  once before `end_day` (guarded so it cannot change state), or document that
-  the control deliberately skips reflection.
-- **Positive regression:** the no-op trace contains at least one `reflect`
-  call per day that opens a reflection window.
-- **Negative regression:** the final hash is unchanged if `reflect` is a pure
-  no-op.
+**Area:** reporting / bankruptcy consistency.
 
-- **Re-verified (source-verified):** the loop invokes only
-  `session.reflectionPhase ? 'end_day' : 'end_phase'`
-  (`dispatcher-scripted.ts:92-94`); `reflect` is registered at
-  `clock.ts:125-135` and is never named in the driver. The finding stands.
+**Evidence:** `src/farmbench/runner/dispatcher-scripted.ts:99-110` returns only
+`seed`, `steps`, `finalHash` and `navCents`. The loop breaks on bankruptcy
+(89-91), and `snapshot` knows the basis (`navBasis` in
+`src/farmbench/engine/facade.ts:435-443`) but the result discards it. A
+bankrupt no-op and a completed no-op are therefore indistinguishable in the
+CLI JSON except by a lower NAV and a `steps` value below the request.
 
----
+**Why it matters:** the three readers of `bankruptcyReason` agree, but the
+no-op control's own output hides the reason, which makes the control weaker
+evidence than it could be.
 
-## F-10-03 - Low - No-op result does not report the bankruptcy reason
+**Exact fix:** extend `DispatcherScriptedResult`
+(`src/farmbench/runner/dispatcher-scripted.ts`) with
+`navBasis: 'holding' | 'forced'`, `outcome: 'completed' | 'bankrupt'` and
+`bankruptcyReason: string | null`, populated from
+`snapshot(session.run)` and `bankruptcyReason(session.run.state)` just before
+return.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/runner/dispatcher-scripted.ts#DispatcherScriptedResult`
-  (`:24-31`), loop `:88-98`.
-- **Why:** the loop breaks on `bankruptcyReason(...) !== null`
-  (`:89-91`) but the result omits the reason (and the outcome), so a consumer
-  cannot distinguish "hit the horizon" from "went bankrupt" without
-  re-reading the final state, which the result does not return.
-- **Exact fix:** add `bankruptcyReason?: string | null` and `outcome` to
-  `DispatcherScriptedResult` from `bankruptcyReason(session.run.state)` at
-  loop end.
-- **Positive regression:** a bankrupting seed returns a non-null
-  `bankruptcyReason` and `steps < requestedSteps`.
-- **Negative regression:** a solvent seed returns `bankruptcyReason: null`
-  and unchanged `navCents`/`finalHash`.
-
-- **Re-verified (source-verified):** `DispatcherScriptedResult`
-  (`dispatcher-scripted.ts:24-31`) has no bankruptcy/outcome field and the
-  break at `:89-91` discards the reason. The finding stands.
+**Regression scenarios:**
+- Positive: a multi-year no-op that goes bankrupt prints
+  `outcome: bankrupt`, the reason string and `navBasis: forced`.
+- Negative: a solvent one-year no-op prints `completed`, `null`, `holding`, and
+  its `navCents` is unchanged.
 
 ---
 
-## NEW-01 - Low - The no-op control never exercises multi-day sleep
+## N-10-02 - Low - The no-op control never exercises persistence
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/runner/dispatcher-scripted.ts:92-94`;
-  `src/farmbench/runner/phase-advance.ts#advanceSleepDays` (`:282-360`);
-  `src/farmbench/runner/dispatcher.ts:1549-1572`.
-- **Why:** the prompt's no-op surface includes `sleep`, and `end_phase`
-  accepts `wake_in_days` (`clock.ts:19-20`, `:36-50`), but the control always
-  calls `end_phase` with empty args. The sleep cascade - wake-trigger
-  interrupts, horizon clamping and the skipped-window record - is therefore
-  never exercised by the control that is meant to verify the idle path.
-- **Exact fix:** add an opt-in sleep cadence to the no-op driver (e.g.
-  `--sleep-days N`) that calls `end_phase` with `wake_in_days` every N days, or
-  document the deliberate omission in the README next to the reflection note.
-- **Positive regression:** the trace contains at least one `wake_in_days`
-  call and the clock advances by the same total ticks as the per-phase loop.
-- **Negative regression:** the default no-op hash and NAV are unchanged.
+**Area:** persistence.
+
+**Evidence:** `src/farmbench/cli/commands/run.ts:295-320` persists only the
+scripted driver; the no-op session is built without a run store
+(`dispatcher-scripted.ts:74-81`) and never commits a phase. The play session
+(`src/farmbench/runner/play.ts`) is also in-memory.
+
+**Why it matters:** one of the prompt's stated control goals - "snapshots, run
+store and archive close cleanly" - cannot be observed from this control at all.
+
+**Exact fix:** add an opt-in `persist` flag (or a separate integration control)
+that runs the no-op through `persistScoredRun` (or commits each phase through
+`commitSessionPhase`) into a managed run directory, then verifies the archive
+with `verifyRunArchiveManifest`. Keep the default ephemeral so golden output is
+unchanged.
+
+**Regression scenarios:**
+- Positive: `farmbench run --persist --seed 1` produces a verifiable archive
+  and a manifest whose state hash equals `finalHash`.
+- Negative: without the flag, stdout is byte-identical to today.
 
 ---
 
-## Enhancement pass summary
+## N-10-03 - Low - `reflect` and multi-day sleep are never exercised by the control
 
-Counts: confirmed 2, corrected 1, invalidated 0, new 1.
+**Area:** clock tool coverage.
 
-| ID | Disposition | Note |
-|---|---|---|
-| F-10-01 | Corrected | Persistence gap re-confirmed at `run.ts:309-332`; result shape now also carries optional provenance labels; proposed fix needs terminal state/score to reuse `persistScoredRun`. |
-| F-10-02 | Confirmed | `reflect` is registered (`clock.ts:125-135`) but never invoked by the control. |
-| F-10-03 | Confirmed | Result carries no bankruptcy reason or outcome. |
-| NEW-01 | New (Low) | Multi-day sleep (`wake_in_days`) is not exercised by the control. |
+**Evidence:** `runDispatcherNoopYears` only calls `end_phase`/`end_day`
+(`dispatcher-scripted.ts:92-94`). `reflect` (order 80, phase `R`) and
+`wake_in_days` parsing (`src/farmbench/tools/registry/clock.ts:36-65`;
+`runner/phase-controller.ts#parseSleepRequest`) have no no-op coverage.
 
-No Critical/High findings: the clock, Night settlement, bankruptcy gate and dual-basis scoring remain correctly implemented and wired (source-verified; runtime not re-probed).
+**Why it matters:** a regression in reflection-window or sleep cascade handling
+would not be caught by the baseline control.
+
+**Exact fix:** add a control variant that alternates
+`end_phase {reflect: true}` in the evening, one `reflect`, and
+`end_phase {wake_in_days: 3, interrupt: 'none'}`, asserting the resulting tick
+count and that no phase is skipped without a commit.
+
+**Regression scenarios:**
+- Positive: the variant advances exactly the requested days and the reflection
+  round is consumed once.
+- Negative: the existing no-op loop's hash chain is unchanged.
+
+---
+
+## N-10-04 - Low - Committed reference artifact still labels the run `ruleset: "standard"`
+
+**Area:** comparability / documentation.
+
+**Evidence:** `docs/reference/scripted-year-baseline.json:5` says
+`"ruleset": "standard"`, while `src/farmbench/engine/run-config.ts#resolveRunConfig`
+always resolves `realism_v1` (`lat.md/architecture.md` Rulesets and
+comparability). `scripts/check-reference-year.ts` recomputes NAVs, profits,
+lot counts, profitability and hashes; the label is not a checked hash input, so
+this is documentation drift, not a hidden divergence.
+
+**Why it matters:** readers can mistake the artifact for a pre-realism run.
+Per the guardrails the fixture must not be edited to hide anything.
+
+**Exact fix:** record the legacy label in the artifact's surrounding docs (or
+have `reference-year.ts` emit the resolved ruleset at the next reviewed
+regeneration) and state explicitly that hashes are unchanged by the label.
+
+**Regression scenarios:**
+- Positive: the artifact and checker agree on the resolved ruleset id after a
+  reviewed regeneration, with all attempt hashes identical.
+- Negative: no NAV, profit or hash field changes.

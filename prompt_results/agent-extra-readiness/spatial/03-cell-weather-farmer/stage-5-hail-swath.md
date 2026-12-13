@@ -1,32 +1,24 @@
-# Stage 5: Hail swath
+# Stage 5 — Hail swath
 
-Drive `hailSwathForDay`: is the seeded swath a contiguous band that actually reaches physical quality?
+Question: drive `hailSwathForDay`; is the seeded swath a contiguous band that actually reaches physical quality?
 
-Verdict: **Functional (source-verified) for geometry into quality; observability limited.**
+## Source evidence
 
-## Evidence matrix
+`hailSwathForDay` (`src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay`):
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `hailSwathForDay` (`weather-field.ts:129`). |
-| Reachable | Yes | `grid-tick.ts:628` (and `standardCellWeatherFor:418`). |
-| Executed | Yes | Each dirty field when hail is active. |
-| Effective | Yes | `physicalQuality = (1 - 0.5*hailSwath01) * (1 - damage01)` (`grid-tick.ts:795-797`). |
-| Observable/recoverable | Partial | Only as a lower `qDay` after Night. |
-| Settled/durable | Yes | Physical channel into `qDay`. |
-| Repeatable/economical | Yes | Seeded band, centre/half-width/peak from salts 40-43 (`weather-field.ts:140-174`). |
+- Draws one roll per `(seed, day, fieldId)` on phase `grid/<fieldId>/swath`, salt 40; returns an inactive swath (`halfWidthU: 0`, `peak: 0`) when the roll exceeds the hail probability.
+- Places a centre from a seeded draw (salt 41), a location offset clamped to ±0.25 in field units, a half-width `0.05 + 0.15*u` (salts 42) and peak `0.35 + 0.65*u` (salt 43).
+- The band is contiguous by construction: `dist = |columnFraction - centreU| / halfWidthU` and intensity falls linearly to 0 at `dist = 1`.
 
-## Per-stage trace
+Consumption: `grid-tick.ts:663-672` computes the swath once per field/day with `hailSwathForDay(seed, fieldId, day, hailActive ? 1 : 0, windDirectionDeg, microclimateLocationM)`; `cellDelta` maps it to `hailSwath01`; `physicalQuality` applies `1 - 0.5*hailSwath01`.
 
-- Tool/schema: none.
-- Registration/availability: exported helper.
-- Handler: seeded centre and half-width, linear falloff from centre (`weather-field.ts:255-264`).
-- Engine mutation: physical running channel (`grid-tick.ts:795-806`).
-- Scheduler/Night caller: `updateDirtyChunks`.
-- Persisted state/invariants: running physical, `qDay`.
-- Observation/alert: none specific to hail.
-- Ledger/NAV: through `qDay`.
-- Source symbol: `spatial/weather-field.ts#hailSwathForDay`.
-- Evidence class: source-verified.
+## What is missing
 
-The swath is a contiguous cross-field band (linear falloff by column fraction), and the hail event marks every chunk dirty (`grid-tick.ts:1209-1211`), so the band is evaluated across the field. It reaches physical quality. It is not separately observable to the agent.
+- Hail reaches physical quality only. It does not feed crop loss directly through this path (the separate agronomy hail path and `HAIL_BACKGROUND_INTENSITY_SHARE` handle crop kill, `lat.md/weather.md#Field weather`).
+- The swath is not observable to the agent.
+
+## Assessment
+
+The swath is a real contiguous band and it does debit a settled quality channel. Correct as far as source shows; not probed.
+
+Runtime behavior: **not re-probed**.

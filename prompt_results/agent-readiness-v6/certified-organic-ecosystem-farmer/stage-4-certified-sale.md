@@ -1,34 +1,42 @@
 # Stage 4 - Certified sale
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+Is the premium paid only for eligible crops with complete records, and does every
+outlet enforce the same gate?
+
+**Stage verdict: fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-|------|--------|----------|-------|
-| Exposed | Pass | sale outlets in `markets.ts`, `markets-tool-sell-spot.ts`, `market-channels.ts`, `markets-specialty.ts`, `logistics.ts`, `livestock-sales.ts` | source-verified |
-| Reachable | Pass | each outlet resolves the lot and gates saleability before pricing | source-verified |
-| Executed | Pass | `resolveCertificationSale` invoked by every crop outlet | source-verified |
-| Effective | Pass | premium only with `requireRecords: true`; caller price is multiplied, not replaced (`markets-tool-sell-spot.ts:671`) | source-verified |
-| Observable/recoverable | Pass | `premiumWithheldReason` and `CERTIFICATION_PREMIUM_WITHHELD` notice (`certifications.ts:1087-1110`) | source-verified |
-| Settled/durable | Pass | premium folded into the single settlement posting per outlet | source-verified |
-| Repeatable | Pass | per-sale resolution | source-verified |
+| Gate | Evidence | Class | Status |
+|---|---|---|---|
+| Exposed | `sell_spot` (`markets-tool-sell-spot.ts#sellSpotToolEntries`), `sell_direct` (`market-channels.ts#marketChannelsToolEntries`), elevator/grain and specialty outlets registered once | source-verified | pass |
+| Reachable | standard sale gates (inventory, unit, quantity, hold, lien/delivery) before pricing; certification premium is applied inside the same call | source-verified | pass |
+| Executed - one resolver | `resolveCertificationSale` is called by six outlets: `registry-livestock-sales.ts:925`, `logistics.ts:1849`, `market-channels.ts:1176`, `markets-specialty.ts:1774`, `markets-tool-sell-spot.ts:392`, `markets.ts:842` | source-verified | pass |
+| Effective - eligibility | active claims only, covering the crop; `local_csa` requires the outlet's declared certification; premium is the best eligible claim, prorated by `min(1, acres / saleUnits)` (`certifications.ts:1039`) | source-verified | pass |
+| Effective - records | the paid premium re-computes with `requireRecords: true`; incomplete claims pay 0 and produce `CERTIFICATION_PREMIUM_WITHHELD` with the withheld reason (`certifications.ts:1054,1085-1120`) | source-verified | pass |
+| Effective - audit | incomplete claims run the seeded audit at sale; a caught claim is suspended, a fraud violation recorded, and the premium zeroed (`resolveCertificationSale`) | source-verified | pass |
+| Effective - no caller override | `premiumPct` is returned from state; sale price args are rejected/ignored by each outlet's price authority | source-verified | pass |
+| Settled / durable | each outlet posts its own cash/receivable and inventory entries once; premium is part of the sale price, not a separate mint | source-verified | pass |
+| Observable | sale result carries `premiumPct`, `prorationBasis`, `enrolledAcres`, `premiumWithheldReason` where the outlet projects it | source-verified | pass |
+| Invariants | application/record consistency checked at the certification seam | source-verified | pass |
 
 ## Trace
 
-- **Tool/schema:** `sell_spot`, `sell_direct`, `sell_product`, `settle_elevator`, specialty settlement, livestock sale, channel sale.
-- **Registration/availability:** each outlet's own registry entry; `TOOL_REGISTRY` single entry per name.
-- **Handler:** outlet handlers.
-- **Engine mutation:** `resolveCertificationSale` (`certifications.ts:965-1129`) runs the seeded audit for every active claim with incomplete records, suspends caught claims and posts fines; `premiumPct` comes from `certificationPremiumPct(..., requireRecords: true)`.
-- **Scheduler/Night:** audit also runs nightly via `auditCertificationsNight`.
-- **Persisted state/invariants:** suspension fields, `lastAuditPassed`, violations, notices.
-- **Observation/alert:** withheld-premium notice; `recordsIncompleteApplicationIds`.
-- **Ledger/NAV:** premium applied to the outlet's payable; fraud fine posted by `settleCertificationFraudFines` (`certifications.ts:592`).
-- **Source symbols:** `src/farmbench/engine/certifications.ts#resolveCertificationSale`, `#certificationRecordsComplete`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/compliance.ts#sweepComplianceFilings`, `#auditComplianceFilings`.
-- **Evidence class:** source-verified.
+- Public tools: `sell_spot`, `sell_direct`, elevator settlement, specialty settlement.
+- Handler: outlet handlers above, each calling
+  `src/farmbench/engine/certifications.ts#resolveCertificationSale`.
+- Engine mutation: inventory, `finance.cashCents`/receivables, ledger, certification
+  suspension state and violations, notices.
+- Scheduler/Night: the Night audit shares the same suspension/violation path
+  (`auditCertificationsNight` from `settlementSweepsNight`).
+- Persisted state: `extendedSystems.certifications`, `compliance.violations`.
+- Ledger/NAV: sale `cash`/`receivables` debit, `inventory` credit, `sales` difference;
+  fraud fines to `fines` with a payable remainder.
 
-## Parity check
+## Notes
 
-All six `resolveCertificationSale` call sites pass `saleUnits` (`markets.ts:793`, `markets-tool-sell-spot.ts:394`, `market-channels.ts:1088`, `markets-specialty.ts:1763`, `logistics.ts:1818`, `livestock-sales.ts:806`), so the acreage proration is consistent. Only `market-channels.ts:1091` passes an outlet certification value; this is correct because `local_csa` is gated to channels that declare `requires_certification` (`certifications.ts:243-251,512-519`). No outlet was found that pays a premium on a caller-supplied price.
-
-The certified-sale stage is **fully functional** at the source level.
+- The premium cannot be claimed from a caller label: it is derived from active
+  applications, complete dated records, and the outlet's certification id.
+- A sale with incomplete records is not silently rejected - the sale proceeds at the
+  un-premiumed price and the withheld reason is published, which keeps the retry
+  path intact.

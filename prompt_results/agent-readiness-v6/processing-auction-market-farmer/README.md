@@ -1,54 +1,46 @@
-# Processing-and-auction-market farmer audit
+# Processing-and-auction-market farmer - agent-readiness v6 audit
 
-Persona: a cull-and-meat seller whose edge is the outlet - routing spent layers, culls and meat animals between processor slots and auctions while respecting capacity, commissions and sale gates over a 365-day season.
+Target: `prompt_results/agent-readiness-v6/processing-auction-market-farmer/`
+Prompt: `prompts/scenario-prompts/73-processing-auction-market-farmer.md`
+Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
+Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
-functional.)
+**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
 
-### Enhancement pass
+Processor and auction paths are live, gated by the shared sale gate, and settle through engine-derived economics. Processor pickup capacity is not reserved for the pickup day, and `pickupDay` is unbounded in a way that can create an invalid scheduled item.
 
-Counts: 2 confirmed / 0 corrected / 0 invalidated / 2 new. Enhanced severity totals: Medium 1,
-Low 3, High 0, Critical 0 (the table below keeps the original Medium 0 / Low 2). Both original
-Low findings re-verified; two new findings were added: a Medium processor-outlet parity gap
-(cull-lot hold, residue test and welfare-violation record skipped by `send_to_processing`) and a
-Low unbounded-`pickupDay` hidden-state defect. No runtime was re-probed. See
-[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+## Severity counts
 
-- **Technical result:** the outlet loop is wired in source. Processor and auction paths settle through engine-owned fee/spread/price helpers, capacity is a persisted slot ledger checked before head removal, and every live outlet consults the single sale gate. `send_to_processing` reads `herdId` in current source, so the still-open PA-01 note is stale.
-- **Economic result:** **not established.** No authorized runtime probe was run. Fixed setup: seed 42, `realism_v1`, "standard diversified farm", 365 days - **not re-probed**.
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 1 |
 
-## Evidence setup
+## Documents
 
-| Field | Value |
-|---|---|
-| Seed | 42 (fixed setup; not re-probed) |
-| Ruleset | `realism_v1` |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Livestock detail | `individual` |
-| Runtime | **not re-probed** |
+| Document | Stage | Findings |
+| --- | --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
+| [stage-2-processor-path.md](stage-2-processor-path.md) | Processor path | F1, F2 |
+| [stage-3-auction-path.md](stage-3-auction-path.md) | Auction path | - |
+| [stage-4-sale-gates.md](stage-4-sale-gates.md) | Sale gates | F3 |
+| [stage-5-weight-advice.md](stage-5-weight-advice.md) | Weight advice | - |
+| [stage-6-settlement.md](stage-6-settlement.md) | Settlement | F1 |
+| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit and repeatability | F1, F2 |
+| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
+| [verification.md](verification.md) | method, evidence classes, limits | - |
 
-## Stage index
+## Prior-finding status
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source) |
-| 2 | [stage-2-processor-path.md](stage-2-processor-path.md) | Functional (source) |
-| 3 | [stage-3-auction-path.md](stage-3-auction-path.md) | Functional (source) |
-| 4 | [stage-4-sale-gates.md](stage-4-sale-gates.md) | Functional (source) |
-| 5 | [stage-5-weight-advice.md](stage-5-weight-advice.md) | Advisory only |
-| 6 | [stage-6-settlement.md](stage-6-settlement.md) | Functional (source) |
-| 7 | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Not established |
+| Prior id | Claim | Status |
+| --- | --- | --- |
+| PA-01 | `send_to_processing` never reads `herdId` and picks the first matching herd | **Not reproducible**: `src/farmbench/tools/registry/markets.ts#marketsToolEntries` reads `herdId` first, rejects `UNKNOWN_HERD`, checks species mismatch and head shortage, and the description documents the routing. |
+| PA-02/03 | Low (unspecified in the prompt) | Re-checked the processor capacity and settlement seams: both handlers call `processorCapacityForState`; `settleDueProcessing` has a live Night caller (`src/farmbench/engine/market-system.ts`, line 553). New capacity gap recorded as F1. |
 
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Evidence classes
 
-## Finding counts
-
-Critical 0 / High 0 / Medium 0 / Low 2.
-
-## Scope
-
-Agentic farming operations only. Breeding, feeding, health programmes and finished-goods processing are out of scope except where an outlet decision changes them.
+**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.

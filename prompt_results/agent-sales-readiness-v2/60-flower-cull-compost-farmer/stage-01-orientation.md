@@ -1,34 +1,20 @@
-# Stage 1 - Orientation
+# Stage 1 - Orientation: lots, grades, cull counts, windrows, duties, food-safety blocks
 
-Do observation and lot reads expose cut-flower lots, grades, cull counts, compost windrows, waste
-duties and food-safety blocks before routing?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): `bun run farmbench smoke --seed 1`, then a dispatcher session calling `get_inventory`, `get_fields`, `get_waste_status` and `get_market_channels` on a day with a harvested flower lot. Seed 1. No observed ledger delta is claimed.
 
-**Partially functional.** Lots, grades, food-safety status and cull counts surface; compost
-feedstock availability does not.
+## Source inspected
 
-## Evidence matrix
+- Flower lots and grades: `engine/flower-quality.ts#persistedFlowerSaleGrade` (`:240-254`), `engine/flower-enterprise.ts#flowerEnterpriseBudget` (`:781-800`, counts cull bunches from stamped or snapshot grade).
+- Observation: `observe.ts#buildObservation` and the flower enterprise view (`flowerEnterpriseObservation`), combustion/forage readouts in `observe-views.ts`.
+- Waste duties: `waste-system.ts#WASTE_DUTY_KINDS` (`:91-103`), `get_waste_status` tool.
+- Food-safety blocks: `food-safety.ts#UNSOUND_LOT_GRADES` (`:486-495`), `#lotConsumptionBlock` (`:858-906`).
+- Compost windrows: `manure-storage.ts` (`CompostWindrowRecord`, `manureAlerts`).
+- Channels: `catalog/data/markets/markets.json` (`florist_direct`, `flower_cull`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Flower lots | handling class in the lot view | `src/farmbench/engine/observe-views-slices.ts:163` | source-verified |
-| Traceability | `traceable: traceabilityComplete(lot)` | `src/farmbench/engine/observe-views.ts:867` | source-verified |
-| Cooling alerts | `flowerCoolingGate` | `src/farmbench/engine/observe-alerts.ts:2287` | source-verified |
-| Waste duties | `WASTE_DUTY_KINDS` readout | `src/farmbench/engine/waste-system.ts:92-104`, `:663` | source-verified |
-| Compost windrows | manure storage state | `src/farmbench/engine/manure-storage.ts:856-924` | source-verified |
-| Cull counts | `cullBunches`/`cullSharePct` in `flowerEnterprise` observation and `get_flower_enterprise` | `src/farmbench/engine/flower-enterprise.ts:652-699`; `src/farmbench/engine/observe.ts:3231-3238`; `src/farmbench/tools/registry/diversification.ts:575-595` | source-verified |
-| Compost feedstock availability | not found as a readout | - | not found |
+## Assessment
 
-## What works
+Mostly works: the agent can read flower lots, their persisted grades, cull bunch counts, windrows and duty kinds, and a refusal returns a named code plus an enabling tool. The cull count in `flowerEnterpriseBudget` only reads stamped or snapshot grade, while `persistedFlowerSaleGrade` has a third fallback (`cull` when neither is valid); a lot with no valid grade is counted as sound in the budget but priced as cull at sale. Low (F5). Fix: use `persistedFlowerSaleGrade` in the budget counter.
 
-- An agent can see flower lots, their grades, traceability, waste-duty status and cull counts.
-
-## What is broken
-
-- No readout tells the agent whether compost will accept flower cull or which feedstock sources are accepted, so
-  the compost routing decision is blind.
-
-## Fix
-
-Add compost-feedstock availability to the existing `flowerEnterprise` readout, naming the accepted sources.
+Runtime: not re-probed.

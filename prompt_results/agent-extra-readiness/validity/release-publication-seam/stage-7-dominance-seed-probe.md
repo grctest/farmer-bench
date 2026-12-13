@@ -1,30 +1,23 @@
 # Stage 7 - Dominance-seed probe
 
-Publish with the default `dominanceSeeds=2`; does V7's minimum of 4 block it?
+Question: publish with the default dominanceSeeds=2; does V7's minimum of 4 block it?
 
-## Evidence matrix
+## Result: the premise does not reproduce in this source
 
-| Field | Result |
-|---|---|
-| Tool/schema | `collectDominanceEvidence(seeds)` (`exploits.ts:1033`); `evaluateDominance` (`gates.ts:889`). |
-| Registration/availability | Called by `collectSeasonEvidence` (`reports.ts:303`) and the self-check (`validity-gates.ts:355`). |
-| Handler | Sweeps `seeds` probe sets; V7 requires `seeds >= 4` and `strategies >= 4`. |
-| Engine mutation | None. |
-| Scheduler/Night caller | Validity self-check/collect. |
-| Persisted state/invariants | `DominanceEvidence { strategies, seeds, obviousRiskFreeDominant }`. |
-| Observation/alert | V7 fails closed if seeds < 4. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/validity/exploits.ts#collectDominanceEvidence`, `src/farmbench/validity/gates.ts#evaluateDominance` |
-| Evidence class | source-verified |
+The default is **4**, not 2, at every entry point:
 
-## Trace
+- `collectSeasonEvidence(attempts, dominanceSeeds = 4)` (`src/farmbench/season/reports.ts:496`) and it throws below 4 (`reports.ts:498-501`).
+- `season evidence --dominance-seeds` default 4, minimum 4 (`src/farmbench/season/cli.ts:491`).
+- `collectDominanceEvidence(seeds = 4)` (`src/farmbench/validity/exploits.ts:1035`).
 
-The current default is **4**, not 2: `collectSeasonEvidence(attempts, dominanceSeeds = 4)`
-(`reports.ts:299`) and `collectDominanceEvidence(seeds = 4)` (`exploits.ts:1033`). With four
-seeds and 23 strategies (18 exploit bots + 5 advanced checks) V7 passes
-(`gates.ts:893-897`). If a caller explicitly passed 2, V7 would block - the gate is real. The
-prompt's "default 2" premise is stale.
+And V7 rejects thin evidence: `evaluateDominance` passes only when `strategies >= 4 && seeds >= 4 && !obviousRiskFreeDominant` (`src/farmbench/validity/gates.ts:889-898`). A published evidence file declaring `seeds: 2` would fail V7 and `validityReleaseReport` would return `publishable: false` (`gates.ts:559-566`).
 
-## Result
+## What is broken
 
-Functional; prompt premise stale. Finding RPS-05 (Low).
+V7 trusts the declared numbers: unlike V6 (`exploitVerifier`), V9 (`verifySecurity`) and V13 (`verifyCoverage`), the V7 branch calls `evaluateDominance(evidence.v7)` with no verifier (`gates.ts:516-520`). A hand-authored evidence file that claims `strategies: 4, seeds: 4, obviousRiskFreeDominant: false` passes V7 without any sweep being run. `collectDominanceEvidence` itself also accepts `seeds >= 1` (`exploits.ts:1039`), so the 4-seed minimum lives only in callers.
+
+## Fix
+
+Add a `verifyDominance` production verifier that recomputes `collectDominanceEvidence(4)` and compares, and enforce `seeds >= 4` inside `collectDominanceEvidence`.
+
+Runtime: not re-probed; no publish attempt was executed.

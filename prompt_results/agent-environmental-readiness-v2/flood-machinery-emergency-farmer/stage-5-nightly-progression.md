@@ -1,34 +1,43 @@
-# Stage 5 — Nightly progression (`advanceIncidentsNight`)
+# Stage 5 - Nightly progression: do unmitigated incidents worsen and damage assets?
 
-Unmitigated incidents must worsen and damage assets.
+## What works (source-verified)
 
-## Evidence matrix
+- `advanceIncidentsNight` runs every Night inside the labor system's Night passes
+  (`src/farmbench/engine/labor-system.ts#runNightDomainPasses`), after the events system in the
+  canonical order (`src/farmbench/engine/systems.ts#createStandardSystems`).
+- For an open/escalated incident past `deadlineDays`, it posts one loss per deadline window for
+  the same deadline key only once (ledger once-key `incidentLossOnceKey`), sets status
+  `escalated`, and records `lossCount`, `lastLossAbsoluteDay` and `lossDeadlineKeys`
+  (`src/farmbench/engine/emergency-response.ts#advanceIncidentsNight`).
+- The loss scales down with containment: `lossPerDayCents * (1 - containment*0.75) *
+  compoundFactor`, where containment is completed actions / total actions. A contained incident
+  posts nothing more.
+- A dropped marker is healed from the ledger rather than double-charged; cash is recomputed from
+  the ledger after posting.
 
-| Check | Result | Evidence |
-|---|---|---|
-| Night caller | `advanceIncidentsNight` in the labor Night pass | `src/farmbench/engine/labor-system.ts:498` |
-| Loss trigger | Open/escalated past deadline, one per deadline window | `src/farmbench/engine/emergency-response.ts:579-604` |
-| Loss amount | `lossPerDay * (1 - containment*0.75) * compoundFactor` | `:606-609`
-| Compound factor | 1..2 from active event | `:565-576`; `events.ts:1426`
-| Escalation | status `escalated` after a loss | `:627-638`
-| Loss cap | `MAX_UNMITIGATED_LOSSES = 4` | `:162,596`
-| Dedup | `lossDeadlineKeys` | `:597-604,634-637`
-| Ledger | Balanced losses/cash post | `:610-626`
-| Evidence class | source-verified | |
+## What is broken or missing
 
-## Per-stage trace
+- **Losses stop after four postings.** `MAX_UNMITIGATED_LOSSES = 4`: once `lossCount` reaches 4
+  the incident is returned unchanged forever. An ignored flood stops costing cash while its alert
+  stays visible, so neglect after a few weeks is free.
+- **Escalation turns off physical exposure.** The events Night branch only charges
+  `applyFloodAssetExposure` while a flood incident is `open`
+  (`src/farmbench/engine/events.ts#createEventSystem`). Because events run before labor, the
+  escalation night still exposes assets once, and every later night does not. Ignoring an
+  incident therefore reduces (not increases) asset damage.
+- **Severity and magnitude are ignored.** The loss uses `lossPerDayCents` directly; the
+  descriptor severity and `EVENT_MAGNITUDES` never reach it, so a low-severity flood costs the
+  same as a high one.
+- **Deadline metadata is inert.** `deadlineTick` (event expiry) and `respondedByTick` are
+  persisted but never read; the only lateness effect is the 1.5x action cost.
+- The four-loss cap and the escalation gate are not published to the agent (Stage 1).
 
-- **Tool/schema:** no direct tool; status readout reports escalated incidents.
-- **Registration/availability:** runs in every standard Night via the labor system.
-- **Handler:** maps incidents and posts losses.
-- **Engine mutation:** incident loss counters and ledger.
-- **Scheduler/Night caller:** `labor-system.ts:498`.
-- **Persisted state/invariants:** bounded history keys (`.slice(-4)`).
-- **Observation/alert:** `incidentAlerts` includes escalated incidents.
-- **Ledger/NAV:** losses reduce cash and NAV.
-- **Source symbol file:line:** `src/farmbench/engine/emergency-response.ts:557-650`.
-- **Evidence class:** source-verified.
+## How to fix
 
-## Verdict
-
-**Functional, but capped.** Losses recur and escalate, but an incident stops charging after four postings and is reduced up to 75% by partial containment. A neglected flood therefore has a bounded cost (F7).
+1. Keep charging until `contained` or a published cancellation, or reset a per-event cap; if a cap
+   must bound state, publish `lossesRemaining` and escalate the multiplier after the cap.
+2. Keep exposure active while the flood event is active and the incident is uncontained
+   (`open` **or** `escalated`), not only `open`; do not let escalation reduce damage.
+3. Multiply the loss by the event severity/magnitude (and the compound factor already read).
+4. Grade `respondedByTick` against `deadlineTick` and post the grade to the response score and
+   (optionally) standing.

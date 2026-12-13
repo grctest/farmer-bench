@@ -1,16 +1,45 @@
 # Stage 12 - Profit, invariants and repeatability
 
-**Verdict: Partially functional** (source-verified; economic result not established).
+**Status: Not verifiable economically; partial technically (source-verified).** The
+ledger, NAV, invariant, tick and year-boundary seams exist, but no fixed-seed dairy
+year was run, and the milk price anchor is contested (DC-03).
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Tick/observation | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Repeatability | 305+60 day cycle fits 365; second-lactation durability not run | not verifiable |
+## Evidence matrix
+
+| Claim | Public surface | Source symbol | Persisted state | Observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Livestock in the canonical tick | `end_phase` | `tick.ts#CANONICAL_SYSTEM_ORDER`, `#runTick`; `systems.ts#assertSameSystemSet` | clock/state | observation | n/a | source-verified |
+| One balanced journal | all | `ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`, `#accountBalanceCents` | journal | cash reads | all legs | source-verified |
+| NAV prices the herd once | scoring | `scoring.ts#scoreFarmRun`, `#computeDetailedNav`, `#livestockNavValueCents` | terminal | NAV breakdown | holding/forced | source-verified |
+| Invariants survive the next tick/year | `end_phase` | `invariants.ts#assertStateInvariants` at Night; `clock.ts#advancePhase` | full state | throws | n/a | source-verified |
+| Lactation/repro/genetics/mastitis memory durable | Night | `lactationDay`, `breeding.daysBred`, `herd.scc`/`mastitis`, genetics ledger | herd fields | n/a | n/a | source-verified |
+| `lactationCurveFraction` is the daily curve | doc | `dairy-operations.ts#lactationCurveFraction` has no caller; `dailyMilkKg` uses Wood | n/a | n/a | n/a | source-verified |
+| Guard paths fail safely (over-cap, missing TMR, hot tank, mastitis, withdrawal, HPAI, dead sale) | tools | stages 1-11 | none | specific codes | none | source-verified |
+| Economic viability | n/a | not run | n/a | n/a | n/a | not established |
+
+## Trace and economics
+
+A dairy year: buy 6-40 cows at 200,000 c -> freestall/parlor/tank -> TMR + water ->
+milk on a schedule -> breed 283-day gestation -> dry off -> sell milk, calves and
+cull cows -> manure -> NAV. At 25 lb/day and 42 c/lb a cow grosses ~1,050 c/day
+(~320,000 c over 305 days) against a 200,000 c purchase and feed/labour, which
+looks strongly positive. At the documented 19 c/lb anchor the gross is ~475 c/day
+(~145,000 c over 305 days), which is far tighter. The 2.2x discrepancy (DC-03) is
+the single biggest swing factor in dairy economics.
 
 ## Findings
 
-- Economic viability: not established (no fixed-seed run; provisional milk/component prices).
-- Technical support: strong; DC-01 (dry-off alert mismatch), DC-F02 (age clock) and the unverified tank-temp helper path are the gaps.
-- Suggested probe (authorisation required): seed 1, `realism_v1`, 6-cow dairy opening with parlor and tank; milk 2x daily for 305 days; compare milk revenue and NAV against a run that skips dry-off.
+- **DC-03 (High):** contested milk anchor - see stage 8.
+- **DC-09 (Low):** `dairy-operations.ts#lactationCurveFraction` is documented as the
+  daily lactation curve but has no caller; `dailyMilkKg` evaluates the Wood curve
+  instead. Fix: delete it or make the documentation name Wood as the live curve.
+  Positive: docs and code name one curve. Negative: no state change.
+- **DC-16 (Low):** no dairy-specific fixed-seed 365-day reference/lens exists, so
+  repeatability is unproven. Fix: add a dairy careful-vs-neglect lens.
+  Positive: a published NAV delta. Negative: the no-op seed is unchanged.
+
+## Verdict
+
+Technical support: **partial**. Economic viability: **not verified** - the sign
+depends on which milk anchor is authoritative; do not infer profitability from
+either number without a fixed-seed run.

@@ -1,38 +1,52 @@
-# Stage 5 - Maintenance and forced liquidation
+# Stage 5 - Maintenance
 
-Does `enforceFuturesMaintenance` trigger a margin call and a forced `close_position` at the right threshold?
+Does `enforceFuturesMaintenance` trigger a margin call and forced
+`close_position` at the right threshold?
+
+**Verdict: Functional, with a calibration caveat.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Maintenance rate is 6% | `FUTURES_MAINTENANCE_MARGIN_RATE` `src/farmbench/engine/markets.ts:128-133` | source-verified | Pass |
-| Standing-aware floor | `futuresMaintenanceFloorCents` `src/farmbench/engine/market-system.ts:1110-1119` | source-verified | Pass with defect |
-| Call is raised below floor | `enforceFuturesMaintenance` `market-system.ts:1219-1277` | source-verified | Pass |
-| Cure window is 3 nights | `FUTURES_MARGIN_CURE_DAYS` `market-system.ts:1121-1123` | source-verified | Pass |
-| Forced liquidation posts balanced entries | `market-system.ts:1279-1311` | source-verified | Pass |
-| Deadline is cleared when equity recovers | `market-system.ts:1241-1245` | source-verified | Fail |
+| Element | Detail | Evidence |
+|---|---|---|
+| Published rate | `FUTURES_MAINTENANCE_MARGIN_RATE = 0.06` | `src/farmbench/engine/markets.ts:127-134` |
+| Floor | `round(notional * rate * standingFactor)` | `src/farmbench/engine/market-system.ts:1227-1248` |
+| Standing key | `getReputationScore(state, COUNTERPARTY.processor)` | `src/farmbench/engine/market-system.ts:1240-1245`, `src/farmbench/engine/reputation.ts:18-38` |
+| Call | notice + 3-night deadline when equity < floor | `src/farmbench/engine/market-system.ts:1249-1300`, `FUTURES_MARGIN_CURE_DAYS` at `:1250-1251` |
+| Cure | `deposit_futures_margin` clears the call only when equity reaches the floor | `src/farmbench/engine/market-system.ts:1263-1354` |
+| Liquidation | balanced settlement + removal + notice | `src/farmbench/engine/market-system.ts:1401-1456` |
 
 ## Trace
 
-- Public tools: `deposit_futures_margin` (phase `*`, cures), `close_position` (voluntary), `get_futures_positions` (observe).
-- Night caller: `enforceFuturesMaintenance` at `market-system.ts:442`, after marks.
-- Threshold: `equity = marginCents + unrealized`, `floor = round(mark * qty * 6% * standingFactor)`.
-- Notice: `MARGIN_CALL` with `enablingTool: deposit_futures_margin` and the deadline (`:1263-1274`).
-- Liquidation: when `clock.day >= marginCallDeadlineDay` (or a year change), posts `futuresSettlementEntries` and removes the position (`:1287-1311`).
-- Persisted state: `marginCallDeadlineDay`, `marginCallYearIndex`.
+The threshold is equity (margin + unrealized at the live mark) against the
+floor. A breach opens a call with a three-night cure window (tool
+`deposit_futures_margin`), and a still-breached position after the deadline is
+liquidated with a balanced posting. A partial deposit that does not reach the
+floor does not restart the clock.
+
+The calibration caveat: the floor is scaled by processor standing,
+`1 + (50 - score)/500`. A good processor score (100) yields a 0.9 factor, i.e.
+5.4% maintenance - below the published 6% baseline - while a poor score (0)
+yields 6.6%. The comment claims the published percentage is the baseline and
+that poor standing only widens it, but the code also tightens it. And the
+counterparty is the processor (a livestock buyer), not an exchange/broker, so
+unrelated processor reputation changes margin requirements.
 
 ## What works
 
-The threshold, the call notice, the cure tool and the liquidation all have live callers. Liquidation realizes the loss through the same balanced helper as a voluntary close.
+- Real margin call with a deadline, enabling tool, cure check and forced
+  liquidation.
+- Liquidation posts balanced entries.
 
 ## What is broken
 
-1. **Stale call deadline.** If the mark recovers above the floor, the position keeps its `marginCallDeadlineDay`; a later dip is liquidated immediately because `clock.day >= oldDeadline`, without a fresh 3-night window.
-2. **Wrong counterparty.** The standing factor reads `COUNTERPARTY.processor` reputation (`:1116`) for what is a futures broker/clearing relationship.
-3. **Observation mismatch.** The observation floor uses entry price and ignores the standing factor (see stage 1).
-4. **No margin-call deadline in the observation slice.** It is only visible on the raw position row and in notices.
+- Floor standing key and below-baseline tightening (FM-1, Medium).
 
-## How to fix
+## Fix
 
-Clear `marginCallDeadlineDay`/`marginCallYearIndex` whenever `equity >= floor`. Key the broker standing to a futures/broker counterparty. Report the enforced floor in observation. Add the deadline to `marketPositions.futures[]`.
+Use a dedicated exchange/broker counterparty key and clamp the standing factor
+to `>= 1` so the published 6% is a true floor.
+
+## Evidence class
+
+source-verified.

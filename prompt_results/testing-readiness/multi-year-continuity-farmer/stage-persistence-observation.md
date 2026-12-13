@@ -1,51 +1,50 @@
 # Stage: persistence, scoring, retention and observation
 
-Whether multi-year runs remain replayable, comparable and visible to the agent.
-Runtime not re-probed; source-verified.
+Docs: `lat.md/persistence.md`, `lat.md/provenance-integrity.md`,
+`lat.md/validity-evidence.md` (Errata and retention), `lat.md/scoring.md`,
+`lat.md/tools.md` (Observations).
 
-## Evidence matrix
+## What persists correctly
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `openRunStore`, `scoreFarmRun`, observation builder |
-| Reachable | Yes | every phase commit and Night close |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | Source-verified | snapshots keyed by tick/year/day/phase |
-| Observable | Yes | `buildObservation` surfaces deadlines |
-| Settled/durable | Source-verified | SQLite snapshots + day logs |
-| Repeatable | Source-verified | content-addressed rows converge on replay |
+### Snapshots and archives stay chain-valid
+- `commitPhaseImpl` (`src/farmbench/persistence/run-store.ts:1176-1200`) writes
+  day log, snapshot, transcript and grid rows in one transaction. In `nightly`
+  mode it keeps a checkpoint at tick 0, every night, and tick 1460 (`:1188-1192`).
+  Because every day has a night, the year boundary is committed even though the
+  literal `tick === TICKS_PER_CROP_YEAR` test only matches year 0's end.
+- Snapshots are content-hashed and verified on read
+  (`lat.md/persistence.md:9`), and `stateHash` is canonical over `yearIndex`.
+- Archive roots sort entries by path before hashing, so a multi-year run's tree
+  hash cannot depend on traversal order (`buildRunArchive`,
+  `src/farmbench/persistence/archive.ts`; `lat.md/provenance-integrity.md:41`).
+- `indexRetainedEvidence` (`src/farmbench/validity/retention.ts:23-52`) rejects
+  duplicate run ids and fingerprints the sorted set; `assertReplacementOnlyForHarnessError`
+  (`:74-97`) only allows replacing a verified harness error on the same season/seed.
 
-## Trace
+### Observation deadlines are year-aware
+`daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day)`
+(`src/farmbench/engine/observe-alerts.ts:495-500`) computes
+`(dueYearIndex - yearIndex) * 365 + dueDay - day`, and obligation/scheduled-item
+projections pass their own `dueYearIndex` (`:415-440, 473-490, 514-543`). A
+deadline that lands in the next year is therefore reported with the correct
+countdown instead of a negative one.
 
-- **Persistence:** `openRunStore` (`src/farmbench/persistence/run-store.ts:271`)
-  supports `SnapshotMode = 'phase' | 'nightly'` (`:259`). Nightly keeps tick 0,
-  night and the year boundary, relying on day logs for intra-day replay
-  (`lat.md/provenance-integrity.md:23`). Snapshot rows store
-  `year_index, day, phase` (`src/farmbench/persistence/snapshot-storage.ts:84-96`),
-  so a year-2 snapshot is addressable, not overwritten by year 1.
-- **Archives/seals:** content-addressed ledger/event rows are retained across
-  `truncateRunAfter` so a re-run converges rather than duplicating
-  (`lat.md/provenance-integrity.md:23`).
-- **Scoring:** `scoreFarmRun` (`src/farmbench/engine/scoring.ts:1028`) uses
-  `FORCED_LIQUIDATION_HAIRCUTS` (`:798`) and `terminalLiquidationBeatsHolding`
-  (`:1496`). Multi-year horizons change `horizonDays` but not the basis rule.
-- **Retention:** `src/farmbench/validity/retention.ts` indexes evidence by run id
-  and only allows replacement of a verified `harness_error` on the same seed
-  (`:74-97`), so a multi-year result's evidence cannot be silently swapped.
-- **Observation:** `buildObservation` (`src/farmbench/engine/observe.ts`) reads
-  `absoluteRunDay` for deadlines (`:2775-2785`) and includes work orders,
-  alerts, deadlines and notices (doc `lat.md/tools.md:31`).
-- **Evidence class:** source-verified / committed-artifact (docs).
+### Scoring reads opening and terminal states
+`scoreFarmRun` (`src/farmbench/engine/scoring.ts:1320`) folds the opening and
+terminal `FarmState` into NAV and outcome; it carries no year counter that could
+reset. Multi-year comparability depends on the evidence chain above rather than
+on a horizon variable inside scoring.
 
-## Notes
+## What is off
 
-- The published fixed-seed reference result is a 365-day baseline
-  (`docs/reference/scripted-year-baseline.json`, `lat.md/runner-scripts.md:11`).
-  There is no committed multi-year golden, so a silent year-boundary reset would
-  not be caught by the existing reference artifact.
+### Unbounded per-year marker growth
+`applyUpkeepDeferredAccrual` writes `upkeep_accrual_tick:<year>:<day>:<phase>`
+and `upkeep_accrual_total:<year>` into `programsState.funds` forever
+(`finance-upkeep.ts:30-41`). Nothing prunes past years, so a long multi-year run
+grows persisted state monotonically. See MYF-10 (Info).
 
-  Enhancement pass correction: a 730-day boundary baseline does exist
-  (`docs/reference/consequence-wheat-730d-baseline.json`, winter wheat, boundary at
-  day ordinal 365, backed by `tests/unit/wheat-730d-replay.test.ts`). It covers the
-  wheat consequence scenario only; there is still no general full-farm 2-year
-  golden, so the conclusion holds with that narrower scope.
+### `weatherYearFor` addresses the wrong year
+`weatherYearFor` (`src/farmbench/engine/weather.ts:1680-1699`) uses
+`climate.regime.startedYearIndex` rather than the current year, so inside a
+multi-year regime it replays the regime's first year. It has no live caller
+(tests/tools only), but it is the documented "full year path" helper. See MYF-09.

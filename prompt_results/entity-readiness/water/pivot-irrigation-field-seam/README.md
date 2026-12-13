@@ -1,33 +1,39 @@
-# Pivot by water-right by field seam (two-entity interaction) - entity readiness
+# Pivot by water right by field seam - entity readiness
 
-Entity: the seam where a serviced pivot, a legal water right and field soil water must
-agree before an irrigation pass writes persisted water or energy cash.
+Entity: the interaction where a serviced pivot machine, a legal water right and
+field soil water must agree before an irrigation pass writes persisted water or
+energy cash.
 
-## Overall verdict: **Partially functional**
+## Overall verdict: **Fully functional**
 
-The settlement seam itself is strong: `applyIrrigateCompletion` is the sole writer of
-field water, consumes right litres, prices energy from state, and applies zone
-settlement once - all source-verified. The partial verdict comes from a pivot-service
-inconsistency across two public outlets (one free and stronger, one paid and weaker).
+Technical support: the order-time gate and the settlement path read the same
+right/well/burst authorities, the zone settlement consumes the right's litres
+with state-derived energy, and the pivot machine is refused when out of service.
+The water-budget view is read-only. Low gaps are the order-time commit of
+normalized water state, the acreage re-check at settlement, and the pivot's NAV
+riding machinery value only.
 
-- **Technical support:** supported. Feasibility gates precede writes; the view is
-  read-only; zone settlement is bounded and persisted; a burst/failed pass is visible
-  and durable.
-- **Economic result:** not established, and one economic exploit was found in the pivot
-  service outlets (`P7-1`, High). No season run was performed.
+Economic result: **not established** - no runtime run was made and one seed
+cannot establish profitability.
+
+Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
+diversified farm", horizon 365 days. Runtime **not re-probed**.
 
 ## Files
-- [stage-01-02-machine-feasibility.md](stage-01-02-machine-feasibility.md)
-- [stage-03-04-view-zone-settlement.md](stage-03-04-view-zone-settlement.md)
+- [stage-01-machine-authority.md](stage-01-machine-authority.md)
+- [stage-02-feasibility-gates.md](stage-02-feasibility-gates.md)
+- [stage-03-view-vs-writer.md](stage-03-view-vs-writer.md)
+- [stage-04-zone-settlement.md](stage-04-zone-settlement.md)
 - [stage-05-recovery-nav.md](stage-05-recovery-nav.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime **not re-probed**.
+## Findings
 
-## Enhancement pass
+| # | Finding | Severity |
+|---|---|---|
+| SEAM-01 | Order-time feasibility gate persists normalized/lazily-created water state; a cancelled order keeps it | Low |
+| SEAM-02 | Settlement re-checks volume and well capacity but not `right.acres` (order-time only) | Low |
+| SEAM-03 | The pivot has no NAV of its own; only a machinery record is priced | Low |
 
-- Verdict: `Partially functional -> Partially functional` (unchanged).
-- Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new (NEW-01, Medium: `servicePivot` has no pivot-existence precondition and can charge 6,000¢ to create a phantom pivot-uniformity state).
-- P7-1, P7-2 and P7-3 all reproduce in current source; the P7-1 fix must be coordinated with the free `inspect_pivot` service branch. Details in [verification.md](verification.md).
+Counts: **0 Critical · 0 High · 0 Medium · 3 Low**.

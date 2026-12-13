@@ -1,49 +1,46 @@
-# Verification: work-order lifecycle
+# Verification
 
-## What verified
+How this audit was produced, what was checked, and what was not.
 
-- `WORK_ORDER_STATUSES` (`work-orders.ts:124`) and `WORK_ORDER_OPERATIONS`
-  (`work-orders.ts:70`) are the shared vocabularies used by invariants and tools
-  (`invariants.ts:829-833`, `registry-work-orders.ts:475`).
-- `ALLOWED` (`work-orders.ts:548-567`) closes terminal states.
-- `assertTransition` (`work-orders.ts:1717`) throws `FarmBenchError`, classified as domain
-  (`tool-codes.ts:942-955`).
-- `completeWorkOrder` (`work-orders.ts:1437`) is idempotent and releases bindings.
-- `completeWorkOrder` throws raw `TypeError` below 100% (`work-orders.ts:1439`).
+## Scope and setup
 
-## What did not verify
+- Prompt: `prompts/extra-prompts/operations/03-work-order-lifecycle-farmer.md`.
+- Target: `prompt_results/agent-extra-readiness/operations/work-order-lifecycle-farmer/`.
+- Declared setup for the persona walk: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon.
 
-- No fixed-seed 365-day lifecycle run was executed (not authorized); runtime not re-probed.
-- No exhaustive scan proved every tool module avoids direct in-place order rewrites.
+## Method
 
-## Search queries used
+- Read the permitted design docs (all non-test `lat.md` docs plus `README.md`), with emphasis on `lat.md/scheduler.md#Work orders`.
+- Traced the lifecycle through source: `engine/scheduler/work-orders.ts` (vocabularies, `ALLOWED`, `assertTransition`, every transition helper, `completeWorkOrder`), `engine/scheduler/carry-over.ts`, `engine/scheduler/index.ts` (dispatch, completion settlement, `requeueBlockedWorkOrder`), `engine/water-rights.ts`, `engine/animal-enterprises.ts`, `engine/operations-log.ts`, `engine/state/invariants.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`, `tools/registry-work-order-zones.ts`, `tools/registry-work-order-planting.ts`, `tools/registry/scheduler.ts`, `tools/registry/delegation.ts`, `tools/registry/infrastructure.ts`, `tools/registry/field-work.ts`, `tools/registry/observe.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `tools/tool-codes.ts`, `runner/phase-advance.ts`.
+- Enumerated operation and status literals across the tree with source greps to check vocabulary completeness.
+- Read relevant unit-test intent only where useful; no tests were executed.
 
-- `grep WORK_ORDER_STATUSES|WORK_ORDER_OPERATIONS|assertTransition|completeWorkOrder` over
-  `src/farmbench` (44 hits).
-- Reads of `work-orders.ts` (vocabularies, `ALLOWED`, `completeWorkOrder`, `assertTransition`),
-  `tool-codes.ts#classifyToolError`, `registry/scheduler.ts`, `phase-advance.ts`.
+## What was NOT done (and why)
 
-## Evidence summary
+- **No runtime probes** (no fixed-seed dispatcher probe), per the batch rules; all behavior is source-derived and marked not re-probed.
+- **No test suite or check chain** was run.
+- **No edits** to source, tests, catalogs, configuration or `lat.md/`; only this target folder was written.
 
-| Claim | Class |
-|---|---|
-| Vocabulary authoritative | source-verified |
-| Terminal immutability | source-verified |
-| Illegal transitions domain-typed | source-verified |
-| Sub-100% completion is harness-classified | source-verified |
-| Full-year lifecycle trace | not verified (needs authorized probe) |
+## Environment
 
-## Fixed setup
+- The workspace mount was fully readable; no EIO errors were encountered on any path used here.
 
-Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days.
+## Confirmation summary
 
-## Enhancement pass
+| Guarantee | Status |
+| --- | --- |
+| `WORK_ORDER_STATUSES` is the runtime set | Verified in source (types + invariant gate) |
+| `WORK_ORDER_OPERATIONS` is the accepted set | Verified in source (types + `start_work_order` + invariant gate) |
+| Helper transitions follow `ALLOWED` | Verified in source |
+| Illegal transitions are domain errors | Verified in source (the suspected `TypeError` seam is **refuted**) |
+| Terminal orders cannot be rebound to field/operation | No path found |
+| Terminal orders are fully immutable | **Failed** - `FB-03-01`, `FB-03-04` |
+| `completeWorkOrder` is the single completion path | **False** - `FB-03-01` |
+| `activate_work_order` resume parity | **Gap** - `FB-03-02` |
+| Lifecycle guards never surface as harness faults | Latent risk - `FB-03-03` |
+| Legal next operations observable | **Missing** - `FB-03-05` |
+| Transition audit trail in a year's evidence | Missing (stage 8) |
 
-Re-verified all findings against the current tree (no runtime probe; bash not used).
+## Limits
 
-- **Re-verified:** F03-1 (`work-orders.ts:1439`; `tool-codes.ts:942-955`; `WORK_ORDER_NOT_COMPLETE` at `tool-codes.ts:47`, absent from `DOMAIN_REJECTION_CODES`), F03-2 (`phase-advance.ts:32-36`, `observe-views.ts:31-35`, `zone-observation.ts:95-102`, plus `work-orders.ts:1516-1520`), F03-3 (`work-orders.ts:1717-1724`).
-- **Corrected:** F03-2 scope - four terminal-set copies, not three.
-- **New:** NEW-01 - direct `status: 'complete'` writes at `registry-work-orders.ts:2402-2415`, `infrastructure.ts:1008-1032`, `animal-enterprises.ts:1376-1378`.
-- **Could not re-verify:** a full 365-day lifecycle trace; runtime not re-probed.
-- **Queries used:** `completeWorkOrder`; `WORK_ORDER_NOT_COMPLETE|DOMAIN_REJECTION_CODES`; `isDomainRejectionCode|isHarnessFaultCode`; `workOrders\.(map|filter)|workOrders\[[^\]]+\]\s*=` under `tools/`; `status: 'complete'|...` over `src/farmbench`; reads of `work-orders.ts`, `tool-codes.ts:35-52,660-868,930-956`, `phase-advance.ts:25-44`, `observe-views.ts:25-39`, `zone-observation.ts:80-109`, `registry-work-order-activation.ts`, `registry-work-orders.ts:2300-2419`, `infrastructure.ts:920-1034`, `animal-enterprises.ts:1360-1384`, `water-rights.ts:1130-1161`.
-- **Evidence classes:** 3 original (1 scope-corrected) + 1 new finding source-verified; 0 runtime-probed; 0 historical.
+Source reading cannot prove runtime behavior. Whether a reopened bale-block order can actually re-run completion hooks depends on scheduler re-dispatch and was not re-probed; it is stated as a risk, not a confirmed double settlement. The operation/status literal scans are textual, though the typed unions make an unnoticed literal unlikely.

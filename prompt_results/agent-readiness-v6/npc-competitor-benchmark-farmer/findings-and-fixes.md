@@ -1,52 +1,29 @@
-# Findings and fixes
+# Findings and fixes - NPC-competitor benchmark farmer
 
-Ranked. Runtime was not re-probed.
+Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Runtime not re-probed; findings source-verified.
 
-## F109-01 — High — NPC contractor-capacity contention is published but not applied
+Counts: Critical 0, High 1, Medium 0, Low 1.
 
-- Severity: High (advertised capability materially misleading: the shared contractor pool does not actually shrink).
+## NPC-01 (High) - Contractor-capacity contention is published but never applied
+
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/runner/competitors.ts#shareArenaCapacity` (`:226-260`); publication `src/farmbench/tools/registry/advanced-systems.ts:2457-2466`; booking `src/farmbench/engine/contractor-capacity.ts#bookContractor` (`:354-431`) and `#contractorAdjustedRemainingPct` (`:440-453`).
-- Re-verified: `advanced-systems.ts:2457-2466` still computes and publishes `farmContractorSharePct`; `bookContractor` (`contractor-capacity.ts:354-431`) still builds its context only from agent rows. Agent bookings themselves do draw down through `bookedCrewDaysForWeek` (`tools/registry/machinery/hire-contractor.ts:545,708`), so the gap is specifically NPC capacity (source-verified).
-- Why: The arena computes the farm's contractor share against NPC-declared capacity and the status tool displays it, and the elevator path genuinely enforces NPC-booked units. But `bookContractor` builds its `bookedCrewDaysForWeek` only from agent bookings; it never consumes `npcContractorCapacityPct` or `farmContractorSharePct`. An agent's contractor availability is unchanged by NPC competitors, contradicting the "shared contractor capacity" description (`advanced-systems.ts:2424`).
-- Exact fix: Persist the NPC-drawn contractor crew-days (or the aggregate NPC pct) into the capacity context and include it in `contractorAdjustedRemainingPct`'s `bookedCrewDays` (or scale `quote.poolCrewDays` by the farm's arena share) before `bookContractor` computes `availableCrewDays`. Prefer a single helper `sharedContractorDrawdown(state)` used by both the status view and `bookContractor`.
-- Positive regression: with competitors defined, `bookContractor` returns fewer `availableCrewDays` (and possibly `CONTRACTOR_UNAVAILABLE`) than with an empty arena at the same seed/week.
-- Negative regression: an empty competitor arena leaves contractor capacity identical to today's behavior.
+- Where: `src/farmbench/runner/competitors.ts#shareArenaCapacity` (lines 226-260); callers `src/farmbench/tools/registry/advanced-systems.ts` (`get_competitors`, lines 2795-2804) and `src/farmbench/validity/competitors.ts`; booking path `src/farmbench/tools/registry/machinery/hire-contractor.ts` calling `src/farmbench/engine/contractor-capacity.ts#bookContractor` with `bookedCrewDaysForWeek`.
+- Why: `shareArenaCapacity` computes the farm's share of the contractor pool, but no booking or capacity mutation consumes it. `bookContractor` sizes availability from the seeded market and the farm's own booked crew-days only, so NPC `contractor_capacity_pct` never reduces what the agent can hire. The strategy's premise - NPC competitors consume shared contractor capacity - is report-only.
+- Fix: feed the arena share into the booking path, e.g. pass `farmContractorSharePct` into `bookContractor` (scale the market's available crew-days by the share) and into `contractorContext`/`get_contractor_market` quotes, with the same value the arena summary publishes.
+- Positive regression: with NPCs occupying most of the pool, a contractor booking that fits the unshared pool is refused `CONTRACTOR_UNAVAILABLE` with a next available week.
+- Negative regression: with no competitors, the full seeded pool remains bookable.
 
-## F109-03 — Low — Elevator slot `ownerId` attribution is round-robin, not state-derived
+## NPC-02 (Low) - Buyer offers ignore NPC occupancy while the booking gate enforces it
 
-- Severity: Low (localized observability drift).
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/competitor-arena.ts:110-149` (owner assignment at `:135-136`).
-- Re-verified: `competitor-arena.ts:135-136` (source-verified) - `owner = ownerBookedUnits[index % max(1, ownerBookedUnits.length)]` still assigns by slot index.
-- Why: `bookedUnits` is the capped sum over all competitors, but each slot's `ownerId` is assigned `ownerBookedUnits[index % ownerBookedUnits.length]`, i.e. by slot index rather than by which competitor actually booked those units. The per-slot owner label can therefore misattribute units.
-- Exact fix: Attribute `ownerId` from a deterministic prefix allocation of each competitor's `bookedUnits` (e.g. walk sorted owners and assign the slot's units to the covering owner), or drop the per-slot `ownerId` and report owner totals only.
-- Positive regression: for two competitors with different booked units, the sum of slot `ownerId` units matches each competitor's `competitorBookedUnits`.
-- Negative regression: a single-competitor arena attributes every booked slot to that competitor.
+- Where: `src/farmbench/tools/registry/logistics.ts#remainingReceivingBu` (lines 154-169) versus the booking gate using `competitorQueueBuForDay` (lines 687-712, 1355-1385).
+- Why: `elevatorBuyerOffers` filters channels by `remainingReceivingBu(...) >= quantityBu`, which subtracts only farm bookings. The later booking gate also subtracts NPC occupancy, so the agent can be offered a channel that refuses with `SLOT_FULL` the same day.
+- Fix: subtract `competitorQueueBuForDay(state, state.clock.day)` inside `remainingReceivingBu` (or the offer filter) so the advertised remaining capacity is the same arithmetic the gate uses.
+- Positive regression: when NPC slots fill the day, the channel is not advertised as eligible.
+- Negative regression: with no NPC occupancy, offers and booking agree.
 
-## F109-02 — Resolved (not reported open)
+## Prior F109 items
 
-`DAILY_RETURN_BPS` is now a single canonical table at `src/farmbench/engine/competitor-arena.ts:41-47`, re-exported by `src/farmbench/runner/competitors.ts:19-22` and imported once for use (`:14-17`). There is no second table to drift.
-
-Re-verified: `competitor-arena.ts:41-47` (source-verified) - still one table, consumed at `:278` and `runner/competitors.ts:114`.
-
-## New findings (enhancement pass)
-
-## NEW-01 - Medium - a seven-day elevator capacity total is fed to a one-day market clearing
-
-- Severity: **Medium** (materially misleads the agent about elevator queue and allocation in the arena status tool).
-- Evidence class: **source-verified**.
-- File/symbol: `src/farmbench/engine/competitor-arena.ts#competitorArenaSummary` (`:246-253`), `src/farmbench/tools/registry/advanced-systems.ts#get_competitors` (`:2479-2484`), `src/farmbench/runner/competitors.ts#clearSharedMarket` (`:165-208`).
-- Why: `competitorArenaSummary` sums `capacityUnits` across all seven rolling elevator slots (7 × 5,000 = 35,000) and the status tool passes that total as `elevatorCapacityBu` to `clearSharedMarket`, which treats it as one day's capacity: it reports `elevatorQueueBu = max(0, totalSupplyBu - capacity)` and `farmAllocationBu = min(farmSupplyBu, capacity)`. The real delivery gate reads one day's slot (`tools/registry/logistics.ts:289-297`), so the status clearing understates the queue and overstates same-day allocation roughly sevenfold.
-- Exact fix: pass the current day's slot capacity (or the per-day `ELEVATOR_DAILY_CAPACITY_UNITS`) to `clearSharedMarket`, and keep the seven-day sum only in a separately named weekly field; or make `clearSharedMarket` take a `days` argument and divide explicitly.
-- Positive regression: with 30,000 bu of combined supply, the status queue equals `30,000 - 5,000` for the day, not `30,000 - 35,000`.
-- Negative regression: with an empty arena or zero supply, queue and allocation stay zero, and the weekly capacity field still totals seven slots.
-
-## Enhancement pass summary
-
-- F109-01: **Confirmed** (High) - contractor contention still published but not applied at `bookContractor`.
-- F109-03: **Confirmed** (Low) - round-robin `ownerId` at `competitor-arena.ts:135-136`.
-- F109-02: **Resolved confirmed** - single `DAILY_RETURN_BPS` table.
-- NEW-01: **New** (Medium) - weekly elevator capacity used as a daily clearing capacity.
-- Corrected trace pointer: arena state is created at `engine/facade.ts:200`; `facade.ts:317` is the tick-system assembly (stage-opening updated).
-- Invalidated: none.
+- Live arena tick, elevator-slot contention and official-score separation are present and not re-reported.
+- F109-01 is re-derived as NPC-01.
+- F109-02 (two `DAILY_RETURN_BPS` tables) is not present: one canonical table lives in `competitor-arena.ts` and is re-exported by `runner/competitors.ts` and `validity/competitors.ts`.

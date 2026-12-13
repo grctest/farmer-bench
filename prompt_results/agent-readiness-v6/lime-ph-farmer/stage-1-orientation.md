@@ -1,31 +1,29 @@
-# Stage 1 -- Orientation
+# Stage 1 - Orientation
 
-Read pH, soil class, nutrient pools, lime status/history and sufficiency.
+Goal: `get_field_status`, `get_soil_report`/`get_soil_status`, `get_nutrient_status`; read pH, soil class, nutrient pools, lime status/history and sufficiency; stale-lime and pH reads must come from persisted field state.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
+## Fixed setup
+
+Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `get_field_status`, `get_soil_report`/`get_soil_status`, `get_nutrient_status` in `observabilityToolEntries` (`src/farmbench/tools/registry/observability.ts`) |
-| Reachable | pass | `*` read tools |
-| Executed | pass | reads persisted `field.soil`, `field.lime`, soil tests |
-| Effective | pass | stale-lime readout derives from persisted lime record (`observe.ts:1103`-`:1114`) |
-| Observable/recoverable | pass | `limeStaleStatus` reason/disclosure surfaced |
-| Settled/durable | n/a | read-only |
-| Repeatable/economical | n/a | read-only |
+| Gate | Public surface | Handler / engine | Persisted truth | Class |
+|---|---|---|---|---|
+| Field status | `get_field_status` | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` order 1.5, phase `*` | `FieldState.soil`, `field.lime`, test history, zone reads | source-verified |
+| Soil report | `get_soil_report` | `src/farmbench/tools/registry/observe.ts:901` | per-field soil read | source-verified |
+| Soil status | `get_soil_status` | `observability.ts:2297` | soil test/grade read | source-verified |
+| Nutrient status | `get_nutrient_status` | `observability.ts` nutrient entry | sufficiency from soil pools | source-verified |
+| pH read | all above | `src/farmbench/engine/soil.ts#phQualityFactor` consumer | `field.soil.ph` | source-verified |
+| Lime status/history | field status | `src/farmbench/engine/observe-views.ts:2690` `limeStaleStatus`, `registry/observe.ts:1106` | `field.lime.appliedYearIndex/Day/status` | source-verified |
+| Soil class | field status | `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier` | `field.soilClass` | source-verified |
+| Sufficiency | nutrient status | `src/farmbench/engine/soil.ts#nutrientSufficiency` | soil N/P/K pools | source-verified |
+| Stale window disclosed | field status | `limeStaleStatus` defaults to the 274-day within-horizon window; the three-season disclosure needs an explicit `staleAfterDays` no caller passes (F-LP-05) | `field.lime` + latest test | source-verified |
 
 ## Trace
 
-- Tool/action: `get_field_status`, `get_soil_status`, `get_soil_report`, `get_nutrient_status`.
-- Handler: `observabilityToolEntries`.
-- Engine reads: `limeStaleStatus` (`src/farmbench/engine/soil-grading.ts:443`),
-  `soilTrafficabilityReason` (`src/farmbench/engine/soil.ts:464`).
-- Persisted state: `state.fields[].soil.ph`, `state.fields[].lime`, `state.fields[].soilTests`.
-- Observation/alert: `fieldDecisionProjection`/`noticeEnablingTool`
-  (`src/farmbench/engine/observe-alerts.ts`).
-- Source symbol: `src/farmbench/engine/soil-grading.ts#limeStaleStatus`,
-  `src/farmbench/engine/soil.ts#phQualityFactor`.
-- Evidence class: **source-verified**.
+Read tools -> persisted `FieldState` -> `phQualityFactor`, `nutrientSufficiency`, `limeStaleStatus`, `soilClassYieldMultiplier` -> observation views. Reads are non-mutating and derive from state, not caller labels.
+
+## Verdict
+
+Functional (source-verified).

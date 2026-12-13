@@ -1,21 +1,37 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 - Identity, catalog and discovery
 
-**Verdict: Fully functional.** `river_surface_right` is a catalog-backed, validated, uniquely identified source visible to the agent.
+**Stage question:** Does `river_surface_right` load once from the water catalog with its flow, limit, reliability, energy and tariff, and does `get_water_status` expose it and its drought behaviour?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Catalog row | surface, 420 LPM, 80 ML/yr, 0.9 kWh/ML, 11¢/kWh, 75% reliability | `catalog/data/water/water.json:16-23` | source-verified |
-| Loader / validator / dup guard | bundled JSON, schema, Set duplicate rejection | `catalog/water.ts:10`, `:17` | source-verified |
-| Lookup | `waterSourceById` | `catalog/water.ts:41` | source-verified |
-| Reliable flow | `0.75 × 420 = 315` LPM | `catalog/water.ts:49` | source-verified |
-| Drought availability | surface cutoff `0.475`; `1 − severity/0.475`, 0 at/above | `catalog/water.ts:76-78` | source-verified |
-| Cost/ML | `1 × 0.9 × 11 = 9.9 → 10¢` | `catalog/water.ts:82` | source-verified |
-| Daily capacity | `315 × availability`, rounded | `catalog/water.ts:101` | source-verified |
-| snake_case → engine | all fields mapped | `tools/registry/water.ts:87-103` | source-verified |
-| Public read | per-source reliability, availability, capacity, cost, recommended | `tools/registry/water.ts:152-171` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| `river_surface_right` row: surface, 420 LPM, 80 ML/yr, 0.9 kWh/ML, 11¢/kWh, 75% | `src/farmbench/catalog/data/water/water.json:16-24` | committed-artifact | confirmed |
+| Loader and duplicate-id guard | `src/farmbench/catalog/water.ts#loadWaterCatalog` (10-16), `#parseWaterCatalog` (19-36) | source-verified | confirmed |
+| Lookup by id | `#waterSourceById` (44-51) | source-verified | confirmed |
+| Reliable flow = clamp(reliability) × max flow = 0.75 × 420 = 315 LPM | `#waterSourceReliableFlowLpm` (54-63) | source-verified | confirmed |
+| Drought availability: surface cutoff = 0.35 + 0.25·0.5 = 0.475, so availability = 1 − severity/0.475 above zero | `#waterSourceDroughtAvailability` (70-90) | source-verified | confirmed |
+| Cost per volume = ML × kWh/ML × ¢/kWh | `#waterSourceCostCents` (93-104) | source-verified | confirmed |
+| Daily capacity basis used by status/advice | `#waterSourceDailyCapacityLpm` (116-127) | source-verified | confirmed |
+| `get_water_status` publishes per-field well capacity, pumped depth, drought, winterisation and burst | `src/farmbench/tools/registry/water.ts` (status handler 230-300) | source-verified | confirmed |
+| The catalog row maps onto `WaterSourceLike` without losing fields | `src/farmbench/tools/registry/water.ts#sourceToEngine` (90-110) | source-verified | confirmed |
 
 ## Trace
 
-`get_water_status` (order 103, `water`, `*`) exposes the surface source with `reliabilityPct: 75`, the current `droughtSeverity`, `availabilityFactor` (the cutoff formula), `reliableFlowLpm: 315`, `capacityLpm` and `costCentsPerMl`. Pure read; no mutation. The stage-weight table is not fully exposed (RS-11).
+`loadWaterCatalog` → validated sources → `waterSourceById('river_surface_right')` → `get_water_status` projects fields with `wellCapacityMm`, pumped depth, winterisation, burst and energy cost.
+
+## Gaps
+
+- None source-verified.

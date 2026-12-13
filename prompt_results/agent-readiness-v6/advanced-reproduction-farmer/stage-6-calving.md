@@ -1,32 +1,20 @@
 # Stage 6 - Calving
 
-Do assisted conceptions pass through gestation, scheduled/Night birth processing, live births, colostrum reserves and herd value?
+Do assisted conceptions enter the same gestation/birth path as natural breeding, exactly once, with live births, colostrum reserves and herd value?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `advanceHerdGestation` and birth processing are in the livestock tick (`src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`). |
-| Reachable | Pass | Timed AI and successful transfers set the same `breeding` seam used by natural service. |
-| Executed | Pass | `breeding.daysBred` advances on Night; calving window uses `BREEDING_WINDOWS`. |
-| Effective | Pass | Live births flow through `recordHerdBirth` (`src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth`); colostrum reserve is banked by the parturition handler (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1444-1559`). |
-| Observable/recoverable | Pass | `get_herd_status` reports breeding/colostrum. |
-| Settled/durable | Pass | Herd head and value persist; donor genetics ride the recipient. |
-| Repeatable | Pass | One pregnancy per breeding window. |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- Public tool/action: `manage_livestock action=parturition|calving` and automatic Night birth.
-- Registration/availability: husbandry handler table.
-- Handler: `parturitionLivestock`; Night gestation advance.
-- Engine mutation: herd head, breeding reset, colostrum, value.
-- Scheduler/Night caller: `advanceHerdForTick`.
-- Persisted state/invariants: `breeding`, `colostrumReserveL`.
-- Observation/alert: calving risk/colostrum status.
-- Ledger/NAV: herd value.
-- Source symbols: `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS`, `#gestationLossProbability`, `src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth`.
-- Evidence class: source-verified.
+| Gate | Caller | Engine | Persisted | Observation | Ledger/NAV | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Night tick | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | `advanceHerdGestation(herd, phase, {seed, yearIndex, day, tMaxC, rhPct})` | `breeding`, `head`, `daysSinceBirth`, `lactationDay`, `litterAccumulator`, `lastFarrowing*` | `get_herd_status` shows calving due/breeding | herd value and production | `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` | source-verified |
+| Windows | - | `BREEDING_WINDOWS`: cow 450 d / 2.5 / 283 gestation; ewe 240 / 2.5 / 147; doe 150; sow 114 | - | - | - | `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS` | source-verified |
+| Assisted pregnancy | `advanceReproductionNight` / `transferEmbryo` set `breeding = {status:'bred', daysBred:0, species}` | the same gestation function reads `daysBred` | `herd.breeding` | - | - | `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight`, `#transferEmbryo` | source-verified |
+| Birth record | `advanceHerdForTick` | `recordHerdBirth(...)` when calved; colostrum litres per calf | `newbornHead`, colostrum reserves | - | head increases herd value | `src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth` | source-verified |
+| ET genetics | `recordHerdBirth`/cohort path | `resolveCalvingGenetics` consumes `herd.embryoDonorGenetics` (`src/farmbench/engine/livestock-cohorts.ts` line ~1415) | `embryoDonorGenetics` | - | - | `src/farmbench/engine/livestock-cohorts.ts` | source-verified |
+| Heat/THI | - | `thiConceptionPenalty`, `gestationLossProbability` applied in gestation | - | - | - | `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `#gestationLossProbability` | source-verified |
 
-## Notes
+## Assessment
 
-Assisted pregnancies enter the same gestation path as natural service exactly once: the protocol/transfer only sets `breeding.status='bred'` with `daysBred: 0`, and `breeding.daysBred` is the single birth authority. The transfer's scheduled row is `forecastOnly: true`, so it cannot double-count a birth.
+Assisted conceptions write the same `breeding` tuple that the gestation authority reads, so they enter the identical birth path; the ET donor genetics stamp is consumed by the cohort genetics resolver. Completion is one-time: `advanceHerdGestation` is the only birth authority and `breeding.daysBred` advances per Night. No finding at this stage (beyond the forecast-row clamp F6, which does not affect the real birth).

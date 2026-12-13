@@ -1,45 +1,64 @@
 # Custom planting (`plant`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-08-custom-planting.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon. Runtime not re-probed in the enhancement pass; the fixed setup for any future probe is seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+Evidence base: **source-only**. No runtime probe. Recorded setup for a future probe: seed `42`, ruleset `realism_v1`, default standard-difficulty opening (`createRun`, standard diversified farm), horizon 365 days.
 
 ## Overall verdict
 
-Original verdict -> enhanced verdict:
-**Fully functional technically; economic result not established** -> **Fully functional technically; economic result not established** (unchanged; claims corrected, no finding outstanding).
+**Partially functional** (technical support). **Economic result: not established.**
 
-**Enhancement pass:** 0 confirmed / 1 corrected / 0 invalidated / 0 new findings. Material claim corrections: the booking scan is an **8-week** horizon (`currentWeek + 7`), not 9 weeks; the enabling rejection is at `hire-contractor.ts:254-276`.
+The enabling-tool contract is implemented well: an immediate plant/drill hire is rejected with `ENABLING_TOOL_REQUIRED` naming `plant_field`; a booked window persists its terms; `plant_field` validates the booking (field, window, crop/seed terms) before creating an order; Night settles only a completed plant order bound to the booking id, deferring up to three times before forfeiture. Seed inventory and the soil/frost gates stay in `plant_field`.
 
-Published terms match source: `BASE_RATE_CENTS.plant = 3200`, `PEAK_WEEK.plant = 6`, `BASE_POOL_CREW_DAYS.plant = 30`, 2.5x ceiling (8,000c/acre), 25% cancellation (`src/farmbench/engine/contractor-capacity.ts:60-102`).
+Findings:
+
+- `PL-01` (High) - immediate hires never persist crew-day drawdown.
+- `PL-02` (Medium) - published next-week hints can exceed bookable capacity at trusted standing.
+- `PL-03` (Medium) - an unaffordable forfeiture escapes the 25% cash penalty.
+- `PL-08` (Low) - `zoneStandPlanterParity`, listed as a planting-gate authority, has no caller anywhere.
+
+## Published terms (source-verified)
+
+| Term | Value | Source |
+|---|---|---|
+| Service id | `plant` | `src/farmbench/engine/contractor-capacity.ts:32-42` |
+| Display label | Custom planting | `src/farmbench/engine/contractor-capacity.ts:45-57` |
+| Base rate | 3,200c/acre | `src/farmbench/engine/contractor-capacity.ts:60-70` |
+| Peak week | 6 | `src/farmbench/engine/contractor-capacity.ts:73-83` |
+| Season spread | 3 weeks | `src/farmbench/engine/contractor-capacity.ts:86` |
+| Base pool | 30 crew-days/week | `src/farmbench/engine/contractor-capacity.ts:89-99` |
+| Ceiling | 2.5x = 8,000c/acre | `src/farmbench/engine/commercial-helpers.ts:13-29` |
+| Cancellation | 25% of locked cost | `src/farmbench/engine/contractor-capacity.ts:102`; `src/farmbench/engine/coop-system.ts:559-572` |
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Service discovery | Fully functional | service id + "Custom planting" (`contractor-capacity.ts:32-57`); 8-week market in `get_machinery_status`/`get_contractor_market` |
-| 2 | Immediate use is gated | Fully functional | `ENABLING_TOOL_REQUIRED` with `enablingTool: 'plant_field'` (`hire-contractor.ts:254-276` - corrected range) |
-| 3 | Seed and soil gate stay with the farmer | Fully functional | `plant_field` owns seed availability (`requireSeedInventoryForPlantOrder`, `registry-work-order-planting.ts:1515-1518`) and the soil-temperature gate (`1333-1372`); frost gate `1443-1467` |
-| 4 | Capacity windows | Fully functional | peak week 6, 3-week spread, 30 crew-days |
-| 5 | Booking/lead time | Fully functional | **8-week scan** (corrected from 9); booking id returned for the later `plant_field` call (`hire-contractor.ts:605-697`) |
-| 6 | Pricing/reputation | Fully functional | 3,200 x share curve, 8,000 cap (`commercial-helpers.ts:16-29`) |
-| 7 | Cancellation/failure | Fully functional | 25% penalty, -3 standing (`machinery.ts:1952-2003`; `coop-system.ts:578-636`) |
-| 8 | Profit/invariants | Not established | needs a run |
+| 1 | Identity, service id and discovery | Fully functional | [01-identity-and-discovery.md](01-identity-and-discovery.md) |
+| 2 | Real effect vs record (enabling tool) | Fully functional | [02-real-effect-vs-record.md](02-real-effect-vs-record.md) |
+| 3 | Seasonal capacity windows | Partially functional (`PL-01`) | [03-seasonal-capacity-windows.md](03-seasonal-capacity-windows.md) |
+| 4 | Booking, lead time and capacity | Partially functional (`PL-01`, `PL-02`, `PL-04`) | [04-booking-lead-time-and-capacity.md](04-booking-lead-time-and-capacity.md) |
+| 5 | Pricing, rate curve and reputation | Fully functional (Low `PL-05`) | [05-pricing-rate-curve-and-reputation.md](05-pricing-rate-curve-and-reputation.md) |
+| 6 | Quality and enabling-tool gates | Fully functional (Low `PL-08`, `PL-10`) | [06-quality-and-enabling-tool-gates.md](06-quality-and-enabling-tool-gates.md) |
+| 7 | Cancellation, penalties and failures | Fully functional (Medium `PL-03`) | [07-cancellation-penalties-and-failures.md](07-cancellation-penalties-and-failures.md) |
+| 8 | Field, herd, machine and staff interaction | Fully functional (Low `PL-07`) | [08-field-herd-machine-staff-interaction.md](08-field-herd-machine-staff-interaction.md) |
+| 9 | Settlement and NAV | Fully functional | [09-settlement-and-nav.md](09-settlement-and-nav.md) |
+| 10 | Standing and reputation | Fully functional | [10-standing-and-reputation.md](10-standing-and-reputation.md) |
+| 11 | Observation and next enabling tool | Partially functional (`PL-06`) | [11-observation-and-next-tool.md](11-observation-and-next-tool.md) |
+| 12 | Profit, invariants and repeatability | Not verifiable source-only | [12-profit-invariants-and-repeatability.md](12-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings summary
 
-No material finding. Low note PL-N1: the booking id must actually be validated by `plant_field` for the hire to be more than a capacity receipt; that hand-off was not traced this session.
-
-- **PL-N1 (Low) - Corrected.** Re-verified (source-verified): the hand-off is traced and validated. `createPlantingWorkOrder` calls `contractorBookingForPlanting` (`registry-work-order-planting.ts:685-692`), which requires the id to name a `contractor_booking` for `plant`/`drill` on the same field, rejects a reused booking, checks the booked window, and enforces the written crop/seed-lot/seed-unit terms (`196-284`). The id is persisted on the plant effect (`1329-1331`) and Night matches that exact completed order (`coop-system.ts:788-799`). The note is closed with no defect.
-
-Shared note: the capacity-model hint issue recorded as the canonical NEW-02 in `custom-combine-harvest` applies to this service too (published availability can exceed bookable capacity at standing > 50); it is not duplicated here.
-
-Method: [verification.md](verification.md).
-
-## Enhancement pass summary
-
-| ID | Disposition | Summary |
+| ID | Severity | Summary |
 |---|---|---|
-| PL-N1 | Corrected | Hand-off traced and validated at `registry-work-order-planting.ts:196-284` (called at `685`), matched by Night at `coop-system.ts:788-799`. |
-| Claim: 9-week scan | Corrected | Actual horizon is 8 weeks (`hire-contractor.ts:493`; `contractor-capacity.ts:415-417`). |
-| Claim: rejection line range | Corrected | `hire-contractor.ts:254-276`, not `256-285`. |
-| Verdict | Unchanged | Fully functional technically; economic result not established. |
+| PL-01 | High | Immediate hires do not draw the physical pool. |
+| PL-02 | Medium | Published next-week hint exceeds bookable capacity at trusted standing. |
+| PL-03 | Medium | Unaffordable forfeiture avoids the 25% cash penalty. |
+| PL-04 | Low | Documented 9-week scan is an 8-week horizon. |
+| PL-05 | Low | Standing indirectly lowers the rate. |
+| PL-06 | Low | Observation booking capacity omits `yearIndex`. |
+| PL-07 | Low | `contractorSpec.startDay` persisted but undeclared. |
+| PL-08 | Low | `zoneStandPlanterParity` is exported but has no caller. |
+| PL-09 | Low | Booked window settles at `dueDay`; only three deferrals extend it. |
+| PL-10 | Low | `plant_field` accepts an unvalidated `bookingId`. |
+
+Full evidence: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

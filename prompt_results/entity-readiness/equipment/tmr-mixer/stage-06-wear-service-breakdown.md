@@ -1,47 +1,22 @@
 # Stage 6 - Wear, service and breakdown
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Does `applyMachineWear` add the published points per work event with cold-season factor; is service due at 100 h / 500 km with `runScheduledMaintenance` at 2% + 12,000 c; is `breakdownHazard` capped at 0.6; and does `machineWorkRateFactor` slow or stop real mixing rather than only appearing in status?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Wear per mix event | `mix_tmr` (`applyMachineWear` with `hours: mixingHours`, `wearFactor`, `weather`) | source-verified |
+| Work-rate factor slows a worn machine | `src/farmbench/engine/machinery.ts#machineWorkRateFactor`; `mix_tmr` uses the machine's condition for the mix duration | source-verified |
+| Grounding below 40 | `#machineGrounded`, `#GROUNDED_CONDITION`; `mix_tmr` refusal (`wagon is grounded or broken`) | source-verified |
+| 100 h / 500 km service clocks | `#machineHoursUntilService`, `#machineServiceOverdue`; `mix_tmr` refuses overdue service | source-verified |
+| Maintenance 2% of value + 12,000 c at Night | `#machineMaintenanceCostCents`; `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | source-verified |
+| Breakdown hazard and 0.6 cap | `#breakdownHazard`, `#machineBreakdownProbability` | source-verified |
+| Breakdown -> out-of-service 2/5 days, pauses orders | `machinery-system.ts#createMachinerySystem`; `#readyTickAfterDays` | source-verified |
+| Recovery | `src/farmbench/tools/registry/machinery.ts` (`schedule_maintenance`) | source-verified |
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Wear formula | `src/farmbench/engine/machinery.ts:276-306` | source-verified | Confirmed |
-| Cold factor 4 vs 0.5 | `machinery.ts:181`; `inputs.ts:1045-1050` | source-verified | Confirmed |
-| Service 100 h / 500 km | `machinery.ts:252`, `:642`, `#machineServiceOverdue` | source-verified | Confirmed |
-| Maintenance cost 2% + 12,000 | `machinery.ts:267-273` | source-verified | Confirmed |
-| Breakdown cap 0.6 | `src/farmbench/engine/machinery-system.ts:443-448` | source-verified | Confirmed |
-| Work rate factor by condition | `machinery.ts:374-381` (`machineWorkRateFactor`) | source-verified | Confirmed |
-| Grounded below 40 | `machinery.ts:636`, `#machineGrounded`; `inputs.ts:840-860` | source-verified | Confirmed |
-| Wagon must be serviceable to mix | `inputs.ts:840-870` (`NO_CAPABLE_EQUIPMENT`, `SERVICE_DUE`) | source-verified | Confirmed |
-
-## Full trace
-
-1. **Public tools** - `mix_tmr`, `schedule_maintenance`.
-2. **Schema** - `machineId`.
-3. **Handler** - serviceability selection.
-4. **Engine mutation** - wear, engine hours, breakdown roll.
-5. **Scheduler/Night** - `runScheduledMaintenance`.
-6. **Observation** - status shows condition, hours, service due.
-7. **Ledger/NAV** - wear cash, maintenance debit.
-8. **Invariants** - condition 0-100.
-
-## Source-verified specifics and gaps
-
-- The wagon is refused when grounded, out of service, laid up, service-overdue or leased-expired, so wear and service genuinely gate mixing.
-- `mix_tmr` rolls breakdown on the mixing hours and can set `outOfService` with a 2-day readiness.
-- No gap found.
+- The mix handler charges wear in cash (`wearPoints x 100` cents to `repairs`) and persists hours/condition, so wear is not only a status figure.
+- An overdue service blocks `mix_tmr` until `schedule_maintenance` runs at Night - a real gate, not a notice.
+- No runtime breakdown was probed.

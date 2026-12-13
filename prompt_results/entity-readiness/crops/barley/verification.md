@@ -1,69 +1,51 @@
-# Barley (`barley`) — verification
+# Barley verification
 
-## Method
+**Evidence basis:** source-only. No fixed-seed run, dispatcher probe, full test suite, check chain or live
+model provider was executed (overnight batch rules). Runtime behavior is **not re-probed**.
 
-Source-first read of the current tree. I read the barley catalog JSON, the shared crop engine modules, the malting/protein/settlement chain and the registry handlers, then followed each named helper to its production caller by grep. `lat.md` was read as design intent only; source was treated as truth. No prior audit established status.
+## Commands and methods
 
-## Fixed frame
+- Read the in-scope design docs: all non-test `lat.md/*.md` (crops, crop-operations, land-water, weather,
+  nutrient-herd-detail, scheduler, machinery-labor, marketing-channels, events-markets, finance, tool-catalog,
+  tool-domains, tool-plumbing), plus `README.md` and `CHANGELOG.md`.
+- `lat search "barley malting protein harvest moisture grade"` returned no results; per the project rules the
+  audit fell back to direct source reads and `lat locate`-equivalent grep.
+- Read the barley catalog row, the barley grain-handling profile, and the barley-specific source paths in
+  `crop-quality.ts`, `crop-nutrients.ts`, `crop-operations.ts`, `crop-completion-harvest.ts`, `harvest.ts`,
+  `harvest-moisture.ts`, `drying.ts`, `storage-logistics.ts`, `market-sale-paths.ts`, `timing-curves.ts`,
+  `phenology.ts`, `yield.ts`, `pests.ts`, `specialty-contracts.ts` and `observability.ts`.
+- Re-derived each claim myself. The committed barley acceptance file
+  `tests/unit/entity-readiness/crops-barley.test.ts` was read as a **committed-artifact** lead only; it was
+  not executed and is not proof that today's source behaves identically.
 
-- Seed: `farmbench` (engine default), default ruleset/catalog, default opening scenario, 365-day four-phase horizon.
-- No runtime was executed.
+## Verified (source)
 
-## Evidence classes used
+- `barley` is in `CROP_IDS`, loads from `catalog/data/crops/barley.json`, and has the documented GDD,
+  windows, seed rate, stand fraction, yield ceiling, price and 80 lb/ac N reference.
+- `stubble_crop`, `storage_sensitive` and `straw_yielding` are real branches with settlement callers.
+- FS25 seed-rate provenance is advisory and never sets the planted population.
+- Barley resolves to `spring_grain` (calibrated planting, 4 C gate), `small_grain` (water stress Ky 1.0 /
+  boot-anthesis 1.3, flowering heat 32 C at 4%/day) and `day_neutral` with no vernalization.
+- Crusting, replant trigger (1,040,000 / 1,224,000 by day 125), hail, frost pocket, ET deficit and Fusarium
+  humidity/leaf-wetness gates are wired.
+- Harvest: matched `grain_header_20ft`, combine setting windows, rotor/cracked loss with a single-writer stamp,
+  rock ingestion, integer bushels, 48 lb/bu, 15% severe gate, persisted grade/protein/germination/DON.
+- Sales: `settledLotPriceCents` is shared by spot, specialty, direct, elevator, lease and livestock-product
+  outlets; feed pays a 12% haircut versus malting 0; barley moisture docks apply; uncontracted barley takes
+  the 0.8 fallback; DON/Fusarium cannot pay the malting price.
+- Storage: wet clock, nightly shrink, bin spoilage, mixing, heating, DON/mycotoxin, bin-prep multipliers,
+  grade aging and capacity all persist on the lot and are read by settlement.
+- Invariants: harvest summary and lot state are asserted by `assertStateInvariants`.
 
-- **source-verified** — read directly from current TypeScript/JSON.
-- **committed-artifact** — catalog data committed in the repo.
-- **historical** — prior notes/plans referenced but not used for status.
-- **runtime-probed** — none.
+## Findings (see findings-and-fixes.md)
 
-## Sources read
+BAR-01 High; BAR-02, BAR-03, BAR-04, BAR-05 Medium; BAR-06, BAR-07, BAR-08, BAR-09 Low.
 
-- `src/farmbench/catalog/data/crops/barley.json`, `grain-handling.json`, `products/seed.json`
-- `src/farmbench/catalog/schemas.ts`, `seed-populations.ts`, `core/units.ts`
-- `src/farmbench/engine/timing-curves.ts`, `yield.ts`, `phenology.ts`, `crop-quality.ts`, `crop-nutrients.ts`, `nutrient-demand.ts`
-- `src/farmbench/engine/harvest.ts`, `harvest-moisture.ts`, `drying.ts`, `storage-logistics.ts`
-- `src/farmbench/engine/market-sale-paths.ts`, `elevator.ts`, `grade-discounts.ts`, `specialty-contracts.ts`
-- `src/farmbench/engine/crop-completion.ts`, `crop-completion-harvest.ts`, `crop-operations.ts`
-- `src/farmbench/tools/registry/observability.ts`, `markets-specialty.ts`, `logistics.ts`, `quotes.ts`
-- `lat.md/crops.md`, `crop-operations.md`, `weather.md`, `nutrient-herd-detail.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `invariants.md`, `state-model.md` (intent only).
+## Not verified / open risks
 
-## Unverified claims / uncertainty
-
-- Exact line numbers are cited only where directly observed; otherwise the symbol is named.
-- Whether humidity/leaf-wetness hours drive a Fusarium spray gate (rather than only a harvest DON stamp) was not confirmed.
-- Whether `get_field_status` publishes a projected heading date for barley was not confirmed.
-- Whether every outlet applies identical freight/shrink was inferred from the shared settlement authority, not exhaustively enumerated.
-- Economic viability is not established.
-
-## Probes not performed
-
-- `bun test` / full check chain: not run (explicitly excluded).
-- Live model provider: not run.
-- Fixed-seed 365-day dispatcher probe: not authorised, so not run.
-- Second-season repeat: not run.
-
-## Prior items checked
-
-- The prompt's "resolved, do not re-report" items were treated as closed unless current source shows a regression: `waterStressKyDiagnostics` exported and consumed; `settledLotPriceCents` is the sale authority; `MULCH_BONUS_CROPS` includes barley; nitrogen-driven protein is wired from `barleyProteinPctFromNitrogen` into `maltingBarleyQuality`. No regression was found for those specific claims. B-01/B-02/B-03 are about *when and from what* the malting inputs are taken, not about the wiring being absent.
-
-## Enhancement pass
-
-Source-only re-verification; no runtime probe (probe context if ever authorised: seed 42, current ruleset, opening "standard diversified farm", horizon 365 days). Runtime not re-probed.
-
-Re-verified (source-verified):
-
-- B-01: `crop-completion-harvest.ts:754-788` still grades malting on `harvestMoisturePct` (`:775`); `crop-quality.ts:1923-1924` rejects >13.5%; `grainGradeAfterDrying` (`:2756-2769`) still only upgrades `'high moisture'`. Fix tightened: promote at settlement from persisted lot moisture, not from a harvest-time target.
-- B-02: `crop-completion-harvest.ts:754-758` still uses `resolvedSeedGerminationPct(harvestSeedLot, ...)`; `crop-completion.ts:380` unchanged.
-- B-03: `crop-operations.ts:567-625` still records protein only on a barley N pass (`:574`, `:607`); feed fallback at `crop-completion-harvest.ts:784-788`.
-- B-04: `crop-quality.ts:2698-2749` still derives `minTestWeightLbPerBu = base − 2` for single-value bands; `grain-handling.json:111` is 48/48 for barley. Fix must be scoped to all single-value-band crops (corn/soybean/wheat/oats/barley).
-- B-06: `drying.ts:1460-1486` - `MAX_DRYING_AIR_TEMP_C = 60`, `maxDryingAirTempCForCrop` special-cases only `dry_bean` (35 °C); the 43 °C malting-barley note is at `grain-handling.json:113`.
-
-Invalidated:
-
-- B-05: `get_crop_guide` now returns `finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id)` for every crop (`observability.ts:1780-1787`), so the day-125 barley deadline is published. The sorghum-only branch at `:1673-1675` is inside the nested `window` object, not the guide-level field. Updated in `findings-and-fixes.md`, `README.md`, `stage-01`, `stage-06`.
-
-Could not be settled from source: economic viability (still needs a fixed-seed run).
-
-Grep/read queries used: `maltingBarleyQuality`, `harvestMoisturePct`, `grainGradeAfterDrying`, `resolvedSeedGerminationPct`, `proteinInputs`, `barleyProteinPctFromNitrogen`, `grainTestWeightBand`, `finalPlantingDay`, `FINAL_PLANTING_DAYS`, `MAX_DRYING_AIR_TEMP_C`, `maxDryingAirTempCForCrop`.
-
-Evidence-class summary: source-verified for every re-checked finding; committed-artifact for catalog JSON; runtime-probed: none; historical: none used for status.
+- No runtime probe of any dispatcher path, so "reachable", "executed" and "settled" are source-traced only.
+- No fixed-seed 365-day run, so profitability, second-season durability and terminal-state behavior are not
+  demonstrated. The malting premium's practical reachability is the main economic open question.
+- The storage/drying/mycotoxin chain is source-live but not runtime-probed.
+- Crop profitability is not inferred from the scripted reference or from one seed; technical support and
+  economic viability are reported separately.

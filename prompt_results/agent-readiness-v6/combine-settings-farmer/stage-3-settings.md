@@ -1,63 +1,60 @@
-# Stage 3 — Combine settings
+# Stage 3 - Settings
 
-Settings: `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm`,
-`sieveOpeningMm` on `harvest_field` (`*`); persisted defaults via
-`configure_machine` (`M/A/E`).
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | `harvest_field` schema declares all five settings plus aliases `src/farmbench/tools/registry/field-work.ts:647-660`; `configure_machine` `src/farmbench/tools/registry/machinery-configure.ts:421-511` |
-| Reachable | Pass | source-verified | `harvest_field` phase `*`; settings are ordinary optional properties of a closed schema (`schemaWithExtraArgs` `src/farmbench/tools/registry/schema-extras.ts:20-46`) |
-| Executed | Pass | source-verified | `parseHarvestSettingFields` `src/farmbench/tools/registry-work-order-harvest.ts:56-167` writes them into `effectData`; activation re-checks bounds `src/farmbench/tools/registry-work-order-activation.ts:957-976` |
-| Effective | Pass | source-verified | settlement reads `effectData` through `combineLossFromSettings` `src/farmbench/engine/crop-completion-harvest.ts:832-845` |
-| Observable | Pass | source-verified | `COMBINE_SETTINGS_LOSS` notice `src/farmbench/engine/machinery-system.ts:1534-1546`; harvest report carries `rotorLossPct`/`crackedGrainPct` `src/farmbench/engine/harvest.ts:154-158` |
-| Settled/durable | Pass | source-verified | lot stamped `combineLossApplied: true` `src/farmbench/engine/crop-completion-harvest.ts:1324`; single-writer guard `hasCombineLossApplied` `src/farmbench/engine/harvest.ts:41-45` |
-| Repeatable | Pass | source-verified | second harvest re-reads persisted machine `combineSettings` |
+| Trace field | Value |
+|---|---|
+| Tool | `harvest_field` (`src/farmbench/tools/registry/field-work.ts:645`) |
+| Phase | `*` |
+| Schema | hand-written: `cylinderConcaveMm` (0-30), `fanRpm` (400-1500), `groundSpeedKph` (2-12), `rotorSpeedRpm` (min 0), `sieveOpeningMm` (min 0) and aliases (`field-work.ts:671-687`); validation uses `aliasExpandedSchema(inputSchema)` (`registry.ts:371-387`) |
+| Handler | `createHarvestWorkOrder` -> `parseHarvestSettingFields` (`registry-work-order-harvest.ts:56-160`) |
+| Persisted effect | `effectData.harvest_crop` carries the parsed settings (`registry-work-order-harvest.ts:499-507,776-783`) |
+| Settlement consumer | `combineLossFromSettings` in `applyCropWorkOrderCompletion` (`src/farmbench/engine/crop-completion-harvest.ts:834-846`) and zone commit (`crop-zone-commit.ts:388`) |
+| Mutation | rotor loss on lot quantity, cracked-grain dockage on lot value, grade |
+| Observation | harvest report on the lot (`crackedGrainPct`, `harvestReport`) |
 
-## Trace
+## Bounds and rejection
 
-- Registration/availability: one `harvest_field` entry
-  (`src/farmbench/tools/registry/field-work.ts:628`); domain `field_work`, dry-run allowed.
-- Handler: `createHarvestWorkOrder` → `parseHarvestSettingFields` →
-  `createOperationWorkOrder`; `maybeActivateCropWorkOrder`
-  (`src/farmbench/tools/registry-work-orders.ts`).
-- Engine mutation: `applyCropWorkOrderCompletion` →
-  `applyCropWorkOrderCompletion` harvest branch in
-  `src/farmbench/engine/crop-completion-harvest.ts`.
-- Scheduler/Night caller: the Night combine-loss pass
-  `src/farmbench/engine/machinery-system.ts:1480-1547` runs only on lots that
-  were **not** stamped at completion (`hasCombineLossApplied` guard line 1521).
-- Persisted state/invariants: `WorkOrderEffectData` settings
-  (`src/farmbench/engine/scheduler/work-orders.ts:233`); invariant checks effect
-  keys in `src/farmbench/engine/state/invariants-foundation.ts:893-894`.
-- Observation/alert: notice above; harvest report dockage.
-- Ledger/NAV: dockage is priced into the lot value at mint
-  (`harvestToInventory` `src/farmbench/engine/harvest.ts:908-911`) and flows to
-  sale/NAV; no separate cash entry.
-- Source symbols: `src/farmbench/engine/harvest.ts#combineLossFromSettings`,
-  `src/farmbench/engine/machinery.ts#combineRotorLossPct`,
-  `src/farmbench/engine/machinery.ts#crackedGrainDockPct`.
+- Schema bounds and `combineSettingsInBounds` (`harvest.ts:409-431`) agree on
+  cylinder 0-30, fan 400-1500, speed 2-12.
+- Out-of-range values return `COMBINE_SETTINGS_OUT_OF_BOUNDS` (aggregate) or
+  `COMBINE_SETUP_OUT_OF_BOUNDS` (per field) with the bounds in the payload
+  (`registry-work-order-harvest.ts:82-104,107-125`).
+- Non-numeric values return `VALIDATION_ERROR` (`:107-125`).
 
-## Which helper does live settlement consume?
+## Which loss formula is live
 
-At **completion**, `combineLossFromSettings`
-(`src/farmbench/engine/crop-completion-harvest.ts:833`) is the single authority:
-it produces the rotor-loss quantity factor and cracked-grain dockage folded into
-the minted lot, and stamps `combineLossApplied`. The Night pass's
-`combineRotorLossPct`/`crackedGrainDockPct` path
-(`src/farmbench/engine/machinery-system.ts:1510-1514`) is a fallback for
-unstamped lots only, so the two do not double-count (V32-02 guard verified).
+- **Live harvest settlement:** `combineLossFromSettings`
+  (`harvest.ts:355-407`). It is called from the completion path and the zone
+  path only.
+- **Machinery Night path:** `combineRotorLossPct` / `crackedGrainDockPct`
+  (`src/farmbench/engine/machinery.ts:1799-1845`) are called in
+  `machinery-system.ts:1582-1586`, but only for lots without the
+  `combineLossApplied` stamp. Harvest lots are always stamped
+  (`crop-completion-harvest.ts:1321`), so this path is shadowed for harvest.
 
-## Prior-audit lead V32-01 re-derivation
+## Verified findings
 
-V32-01 ("combine settings unreachable at validation") is **not reproducible in
-current source**: the provider schema admits every setting
-(`field-work.ts:647-660`), `normalizeToolArgKeys` mirrors snake_case aliases
-(`src/farmbench/tools/registry-types.ts:358-406`), and both order creation and
-activation validate bounds. Recorded as documentation drift (finding L1), not a
-live High.
+- **C32-R1 (Low):** the shadowed machinery copy has a unit mismatch -
+  `rawLoss - COMBINE_ROTOR_LOSS_BASE_PCT / 100` (`machinery-system.ts:1585`)
+  subtracts 0.02 percentage points from a percent value although the constant
+  is 2 percent (`machinery.ts:1787,1803`). If the stamp ever stops being set,
+  a calibrated combine would keep ~1.98% rotor loss.
+- **C32-R2 (Medium):** every setting branch only adds loss
+  (`harvest.ts:361-405`: rotor loss rises above 7 kph, low fan, wide concave,
+  small sieve; cracked grain rises with tight concave, high fan/rotor, wide
+  sieve). Nothing rewards a faster pass: `groundSpeedKph` has no work-rate,
+  hours or fuel consumer (grep over `src/farmbench`: only loss, schema,
+  verification and persisted effect). The optimum is therefore the minimum
+  speed (2 kph) with mid-range fan/cylinder/rotor/sieve - or omitting the
+  settings entirely, which yields zero setting loss. Tuning cannot put more
+  bushels in the tank than the default; the "edge" is one-sided.
 
-Stage verdict: **fully functional** for concave/fan/speed/rotor/sieve tuning
-(source-verified; no runtime probe).
+## Stage verdict
+
+**Partially functional.** The settings are exposed, validated, persisted and
+consumed, but the tuning mechanic has no upside channel and one duplicate
+formula is dead with a unit bug.

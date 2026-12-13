@@ -1,36 +1,31 @@
-# Stage 11 - Profit, invariants and repeatability
+# Stage 11: Profit, invariants and repeatability
 
-Verdict: **partially functional technically, Not verifiable economically**.
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
+Runtime not re-probed; economics source-derived, not measured.
 
-## Evidence matrix
+Source-derived one-year lines for one ditch:
 
-| Element | Surface / symbol | Evidence | Result |
-| --- | --- | --- | --- |
-| Invariants | `assertInfrastructureState` via `assertStateInvariants` - state/invariants.ts:200 | source-verified | pass |
-| Persistence across year | origin-based overdue clock - infrastructure-service.ts:103-115 | source-verified | pass |
-| Registration cost | 100_000c - infrastructure-service.ts:85-94 | source-verified | pass |
-| Inspection cost | none charged by `inspect_infrastructure_asset` - infrastructure.ts:207-245 | source-verified | pass |
-| Repair cost | `round(100_000*0.15)` = 15_000c - infrastructure.ts:176 | source-verified | pass |
-| Due cadence | every 90 days = 4 inspections/yr - infrastructure-service.ts:47-50 | source-verified | pass |
-| Failure risk at full condition, on time | `((100-100)/100)*0.2 + 0*0.002 = 0` - infrastructure-assets.ts:3112-3115 | source-verified | pass |
-| Second-year history | `failedYearIndex`, `lastInspectedYearIndex`, `registeredYearIndex` persist on the asset | source-verified | pass |
-| Fixed-seed economics artifact | none located for ditch | n/a | **not verifiable** |
+| Line | Cents | Source |
+|---|---|---|
+| Registration (year 0) | -100,000 | `src/farmbench/engine/infrastructure-service.ts:85-94` |
+| Cash repair per failure | -15,000 | `tools/registry/infrastructure.ts:225` (15% of registration) |
+| Construct repair alternative | +10 condition per completed order, no second cash charge | `infrastructure-assets.ts:1063-1151` |
+| Storm/flood damage | up to 40% / 15% condition per event | `infrastructure-assets.ts:122-128` |
+| NAV at condition 100 | +100,000 | `scoring-nav-helpers.ts:35-48` |
+| Benefit | drainage service floor 0.45 while failed, field-work block, waterlogging/trafficability recovery | `infrastructure-service.ts:161-177`; `scheduler/index.ts:959-985` |
 
-## Arithmetic reconciliation (fixed setup, no runtime probe)
+The avoided loss is real engine state but its economic value is a runtime
+quantity. No run was made and one seed cannot establish profitability, so the
+**economic result is not established**.
 
-A ditch registered at 100% condition and inspected on its due day faces failure
-risk `0` (`(100-100)/100*0.2 + 0*0.002`), and inspection is free. A diligent
-agent can therefore hold a ditch indefinitely with no operating cost beyond the
-one-time 100_000c capital (which NAV offsets) and no condition wear. Repair
-(15_000c) is only forced by weather/flood damage or by neglected inspections.
-This means there is no positive economic return to measure in the fixed setup:
-the entity is a capital placeholder plus an insurance-like block-avoidance,
-not a profit centre.
+Invariants: `assertInfrastructureState`
+(`infrastructure-assets.ts:3073-3160`) bounds ids, kinds, fields, due day,
+condition, dates and failure stamps; `assertDrainageState`
+(`state/invariants-extra.ts:2060-2130`) bounds the persisted service factor.
 
-## Notes
+Repeatability: the due day is annual, `lastDueNoticeYearIndex`/
+`lastFailureNoticeYearIndex` are year-stamped, and condition/blowout/failure
+stamps persist across the year boundary. A second year re-rolls failure and
+re-issues notices. Guard paths fail safely as listed in stage 10.
 
-- Because there is no passive decay and inspection is free, the entity's
-  "economical" gate cannot be demonstrated without a dispatcher run; it is not
-  claimed. See F-DITCH-5 and F-DITCH-10.
-- Invariants cover bounds/ids/failure-date completeness but do not assert that
-  `field.infrastructureServiceFactor` has a consumer (it is dead state).
+Stage verdict: **technical support: supported; economics: not established**.

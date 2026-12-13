@@ -1,43 +1,38 @@
 # Lacewing release (`lacewing`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/beneficial-02-lacewing.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+Target: `prompt_results/entity-readiness/beneficial/lacewing/`
+Evidence base: **source-only**. No dispatcher probe, test suite or model provider was run.
+Probe configuration reserved but **not executed**: seed `farmbench`, ruleset `realism_v1`, standard opening scenario, 365-day horizon. Runtime behavior is "not re-probed".
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.**
+**Partially functional.**
 
-`BENEFICIAL_PROFILES.lacewing = { targetPestIds: ['soybean_aphid','corn_rootworm'], efficacy: 0.3, costCentsPerAcre: 2200, persistenceDays: 35 }` (`src/farmbench/engine/beneficials.ts`).
+The `lacewing` release is technically supported end to end in source: profile `{ soybean_aphid, corn_rootworm }`, 0.30 efficacy, 2,200c/acre, 35 days; a purchasable `beneficial:lacewing` lot now exists in `bee_supply.json` (81-94), so the "no catalog row" caveat in the prompt's implementation notes no longer holds; `release_beneficials` charges, caps and records the release; suppression flows through `beneficialSuppression` -> `cropRelevantBeneficialSuppression` -> `fieldPestSuppression` -> `fieldPestQuality` at settlement; state, invariants and observation cover it. One Medium settlement-conditionality defect (LW-01) and one Low observation defect (LW-06) keep it from fully functional. Economic viability is **not established**: no fixed-seed 365-day run was performed.
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Profile and price | Fully functional | profile row; per-acre cost consumed at release |
-| 2 | Release action and cap | Fully functional | `releaseBeneficials`: field/product/crop validation, `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` active, optional `beneficial:lacewing` lot consumed once, cash charge, `crop_protection`/`cash` posting. Lot consumption does not offset the cash charge - see NEW-01 |
-| 3 | Suppression math and live seam | Fully functional | `beneficialSuppression` (360) -> `cropRelevantBeneficialSuppression` (335) -> `fieldPestSuppression` -> `fieldPestQuality` at harvest (`agronomy.ts:826`, `1655`); `beneficialFieldFactor` (283) feeds the scouting read (`field-work.ts:772`); floor `MIN_SUPPRESSION = 0.4` (corrected chain: the two helpers are siblings, not a sequence) |
-| 4 | Pest interaction | Fully functional | `beneficialTargetsCrop` requires at least one target pest to be relevant to the crop (`beneficials.ts:319-326`): soybean_aphid on soybean, corn_rootworm on corn - not both at once |
-| 5 | Expiry and repeatability | Fully functional | `untilDay = min(365, day + 35)`, year-scoped (winter kill), strongest-release floor |
-| 6 | Observation and alerts | Fully functional | active releases, targets, days remaining and suppression are disclosed |
-| 7 | Failure modes | Fully functional | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `NO_ACTIVE_CROP`, `INCOMPATIBLE_BENEFICIAL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_INVENTORY`, `INSUFFICIENT_FUNDS`, `PRECONDITION_FAILED`/`DUPLICATE_RELEASE` |
-| 8 | Profit and invariants | Not established | 2,200c/acre vs saved aphid/rootworm yield needs a run |
+| 1 | Identity and profile | Fully functional | [stage-1-identity-and-profile.md](stage-1-identity-and-profile.md) |
+| 2 | Release action and cost | Fully functional | [stage-2-release-action-and-cost.md](stage-2-release-action-and-cost.md) |
+| 3 | Suppression math and live seam | Fully functional | [stage-3-suppression-math-and-live-seam.md](stage-3-suppression-math-and-live-seam.md) |
+| 4 | Pest interaction | Partially functional | [stage-4-pest-interaction.md](stage-4-pest-interaction.md) |
+| 5 | Expiry and repeatability | Fully functional | [stage-5-expiry-and-repeatability.md](stage-5-expiry-and-repeatability.md) |
+| 6 | Observation and alerts | Partially functional | [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) |
+| 7 | Failure modes and recovery | Fully functional | [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) |
+| 8 | Profit, invariants and repeatability | Not established (economics); technically supported | [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings at a glance
 
-No material finding. Note LW-N1: with multiple active beneficials, suppression uses the **strongest** release, not a sum, so stacking lady beetles and lacewings does not compound - this is the documented design but should be visible to the agent. LW-N1 re-verified at `beneficials.ts:360-383` (per-pest strongest efficacy) and `283-303` (all-pest strongest efficacy).
+| ID | Severity | Finding |
+|---|---|---|
+| LW-01 | Medium | Settlement suppression applies only when the single settled pest profile is one of the release's targets; a paid release can be inert while the tool result reports `suppression: 0.7`. |
+| LW-02 | Low | 2,200c release price is per acre while the input lot is 2,200c "each"; consuming a lot does not offset the cash charge. |
+| LW-03 | Low | `lat.md/precision-agronomy.md` attributes settlement suppression to `beneficialFieldFactor`, which is the scouting helper. |
+| LW-04 | Low | The 35-day window is inclusive (`day + 35`), giving 36 active days, and is clamped at day 365. |
+| LW-05 | Low | No expiry alert; `daysRemaining` is poll-only and `0` is ambiguous. |
+| LW-06 | Low | `activeBeneficialReleaseView` reports suppression for `targetPestIds[0]` only, so a lacewing row can misstate suppression for the second target (`corn_rootworm` on corn). |
 
-### NEW-01 - Consuming a beneficial input lot does not offset the per-acre release charge (Low)
-
-- Severity: Low. Evidence class: source-verified.
-- Where: `src/farmbench/engine/beneficials.ts#releaseBeneficials` (159-175, 202, 224-233); catalog rows `src/farmbench/catalog/data/products/bee_supply.json:80-94`; band `src/farmbench/catalog/provisional.ts:846-854`.
-- Why: when a matching `beneficial:lacewing` lot exists, the release consumes exactly one unit and still posts the full `acres * costCentsPerAcre` cash charge. The catalog lot is priced at the same band in unit "each" (2,200c), while the release band is documented per acre, so buying the lot and then releasing pays the band twice on one acre and has no inventory gate or discount. The tool result now states `priceBasis: 'per_acre'` and `acres` (`field-work.ts:1751-1752`).
-- Fix: either treat a consumed lot as payment for the release (offset the cash charge, keeping the per-acre band as fallback), or drop lot consumption and price the lot in the same per-acre unit as the release. Publish the chosen basis in the tool result.
-- Positive regression: one matching lot + 10-acre field -> exactly one pricing authority charges, and the lot is decremented once.
-- Negative regression: no lot -> the per-acre cash charge is unchanged; a rejected release still posts no cash and consumes no lot.
-- Shared path: the same `releaseBeneficials` serves the greenhouse release (`src/farmbench/tools/registry/greenhouse.ts:192-212`) and the lady-beetle/parasitic-wasp reports carry the same defect; one fix must be tested on all callers.
-
-## Enhancement pass
-
-Re-verified against the current tree (no runtime probe; runtime not re-probed). Counts: 1 confirmed (LW-N1), 1 corrected (stage-3 chain ordering; stage-4 "both pest ids" wording), 0 invalidated, 1 new (NEW-01, Low). The original verdict is unchanged: **Fully functional technically; economic result not established**. The current catalog does contain `beneficial:lacewing` rows (`bee_supply.json:80-94`), contrary to the prompt's post-remediation caveat; the `scout_field` observation does publish active releases (`field-work.ts:975`), so that caveat is also refuted.
-
-Method: [verification.md](verification.md).
+Details and fixes: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

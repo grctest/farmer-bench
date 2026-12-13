@@ -1,40 +1,54 @@
 # Union representative (`union_rep`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-15-union-representative.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**; no runtime probe. Fixed setup for any future probe: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically -> Partially functional technically; economic result not established.**
+**Partially functional.**
 
-`SPECIALISTS.union_rep = { label: 'Union representative', costCents: 5_000, lagDays: 1, accuracy: 0.8, bias: 0.06, conflict: false }` (`src/farmbench/engine/consultation.ts:76-83`) - the cheapest, fastest specialist, matching the prompt.
+- **Technical result: Partially functional.** The specialist exists (5,000c, 1-day lag, 0.80/0.06, labour topic), the fee posts once, the Night reply resolves on `consult.reliability`, the latest labour advice gates `pay_payroll`, cancellation refunds, and both `manage_consultation` and `consult_union_rep` book it. Defects: the advice never changes a wage or condition term (it only blocks payroll), a `seek_second_opinion` reply cannot be resolved, the global consult cap is lifetime, and the rep is standing-neutral.
+- **Economic result: Not established.** No seeded run; the 5,000c fee versus improved wage/condition outcomes is not measured from source.
 
-Enhancement pass: all 8 stage rows plus the Method tool-count claim re-checked against current source; no runtime probe. 6 confirmed, 3 corrected, 0 invalidated, 1 new. See [verification.md](verification.md).
+Runtime behaviour: **not re-probed.**
 
-## Stage matrix
+## Index
 
-| # | Stage | Verdict | Evidence |
+| Document | Section-3 stage |
+|---|---|
+| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | 1. Identity, service ID and discovery |
+| [stage-02-what-it-does.md](stage-02-what-it-does.md) | 2. What it does versus what it records |
+| [stage-03-best-time.md](stage-03-best-time.md) | 3. Best time to engage |
+| [stage-04-worst-time-lag.md](stage-04-worst-time-lag.md) | 4. Worst time and lag consequences |
+| [stage-05-booking-capacity.md](stage-05-booking-capacity.md) | 5. Booking, lead time and capacity |
+| [stage-06-pricing-reputation.md](stage-06-pricing-reputation.md) | 6. Pricing and reputation |
+| [stage-07-quality-gates.md](stage-07-quality-gates.md) | 7. Service quality and gates |
+| [stage-08-cancellation-failure.md](stage-08-cancellation-failure.md) | 8. Cancellation, penalties and failure modes |
+| [stage-09-interactions.md](stage-09-interactions.md) | 9. Interaction with fields, herds, machines and staff |
+| [stage-10-settlement-ledger-nav.md](stage-10-settlement-ledger-nav.md) | 10. Settlement, ledger and NAV |
+| [stage-11-standing.md](stage-11-standing.md) | 11. Standing and reputation |
+| [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | 12. Profit and repeatability |
+| [stage-13-invariants-durability.md](stage-13-invariants-durability.md) | 13. Invariants, guard paths and 365-day durability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](verification.md) | What was and was not verified |
+
+## Finding counts
+
+Critical 0 · High 0 · Medium 3 · Low 4. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Published terms checked against source
+
+| Term | Prompt | Source | Match |
 |---|---|---|---|
-| 1 | Discovery | Fully functional | `SPECIALISTS`, `manage_consultation` and the dedicated `consult_union_rep` tool (`tools/registry/consultation.ts:309-364`) |
-| 2 | Fee/lag | Fully functional | 5,000c, 1-day reply (`consultation.ts:76-83`) |
-| 3 | Accuracy/bias/conflict | Fully functional | 0.80 / 0.06 / no conflict |
-| 4 | Topic scope | Fully functional (corrected) | `labour` topic only (`consultation.ts:166`); wage/working-condition advice is its content, not separate topics |
-| 5 | Brief/capacity | Fully functional | shared caps and brief rules (`consultation.ts:95-107`) |
-| 6 | Advice delivery | Fully functional (corrected) | reply resolves through `advanceConsultationNight` and gates `pay_payroll` via `unionRepLabourBlock` (`labor-payroll.ts:51-62`); the content stays advisory |
-| 7 | Second opinion | Fully functional | `resolveSecondOpinion` (`consultation.ts:1007`) |
-| 8 | Profit/invariants | Not established | 5,000c vs improved labour outcomes needs a run |
+| Specialist id / label | `union_rep` / "Union representative" | `consultation.ts:77-84` | yes |
+| Fee / lag | 5,000c / 1 day (fastest) | `consultation.ts:77-84` | yes (exact catalog fee) |
+| Accuracy / bias | 0.80 / 0.06 | `consultation.ts:77-84` | yes |
+| Topic | `labour` | `consultation.ts:158-167` | yes |
+| Conflict posture | none stated | `conflict: false` | yes |
+| Direct tool | `consult_union_rep` | `tools/registry/consultation.ts:324-340` | yes |
+| Brief / caps | 12 chars / 24 / 6 | `consultation.ts:95-103,306-398` | yes (UN-01 for the lifetime cap) |
+| Payroll gate | `unionRepLabourBlock` | `consultation.ts:1222-1247`; `labor-payroll.ts:51` | yes |
 
-## Findings
+## Design context read
 
-No material finding. As with every specialist, the advice is a confidence-scored suggestion, and a stale (>90 days) or duplicate brief is handled by the published windows rather than silently re-charged.
-Method: [verification.md](verification.md).
-
-## New findings (enhancement pass)
-
-### NEW-01 (Medium) - The union-rep gate covers only `pay_payroll`; raises and hire wages bypass it
-
-- Evidence class: **source-verified**.
-- File/symbol: `src/farmbench/tools/registry/labor-payroll.ts:51-62`; `src/farmbench/tools/registry/labor.ts:1909-2038` (`pay_bonus`), `:312-713` (`hire_worker`).
-- Why: `pay_payroll` calls `unionRepLabourBlock` and returns `ADVICE_EXPIRED`/`BELOW_ACTION_THRESHOLD` before settling. `pay_bonus` grants a raise (`hourlyWageCents` changes, `labor.ts:1970-1981`) and `hire_worker` sets a wage within the catalog band, neither consulting the gate. `lat.md/information-programs.md:67` says a stale or verification-advising reply "blocks wage setting until rebooked", but a wage can be raised with no union-rep advice at all, so the advertised gate is partial.
-- Fix: call `unionRepLabourBlock` from every path that changes `hourlyWageCents` (`pay_bonus`, `hire_worker`) or narrow the documented claim to payroll payment only.
-- Positive regression: with a stale union-rep reply, `pay_bonus raisePct=10` is rejected with `ADVICE_EXPIRED` and the wage is unchanged. Negative regression: with fresh confident advice the raise applies and `pay_payroll` still works.
+Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with emphasis on `providers.md`, `information-programs.md`, `community-welfare.md#Counterparty reputation`, `finance.md`, `finance-night.md`, `scheduler.md`, `season-workflows.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md` and `tool-plumbing.md`. Semantic `lat search` was unavailable; navigation used direct reads.

@@ -1,20 +1,20 @@
-# Stage 2 - Set outlet
+# Stage 2 — Set outlet
 
-**Verdict: Fully functional** (with an age-reset quirk, FD-03).
+**Result: Functional.** One field-bound record is written per call; the retention ramp it stamps feeds the soil path (CD-M1 applies to the coefficient path).
 
 ## Evidence matrix
 
-| Item | Evidence |
-| --- | --- |
-| Writes mode and day | `outletControl: mode`, `outletSetDay: state.clock.day` on the bound field - `src/farmbench/engine/water-operations.ts:655-673` (source-verified) |
-| Unique field binding | `fields.map(... item.id === fieldId ...)` - `water-operations.ts:659-670` (source-verified) |
-| No cash cost | `costCents: 0` - `water-operations.ts:672` (source-verified) |
-| Idempotent mode | Setting `free` returns retention 0; setting `controlled` again **resets** `outletSetDay` to today - `water-operations.ts:665-666,712-715` (source-verified) |
-| Persisted | Plain `FieldDrainage` fields survive ticks - `src/farmbench/engine/tile-drainage.ts:28-51` (source-verified) |
-| Observation | `outletControl`, `outletSetDay`, `retentionPct` projected - `src/farmbench/tools/registry/infrastructure.ts:925-948`; `observe-views.ts:562-567` (source-verified) |
+| Gate | Detail | Source | Evidence |
+| --- | --- | --- | --- |
+| Engine writer | `setDrainageOutlet(state, fieldId, mode)` writes `outletControl: mode` and `outletSetDay: clock.day` on the field's drainage record | `src/farmbench/engine/water-operations.ts:698-735` (`:724-728`) | source-verified |
+| Unique binding | the field record is the only carrier; there is no separate outlet table to duplicate | `src/farmbench/engine/tile-drainage.ts:28-67` | source-verified |
+| Mode authority | `free` or `controlled` only (handler + type) | `src/farmbench/tools/registry/water-operations.ts:282-290`; `water-operations.ts:701` | source-verified |
+| Cost | free (`costCents: 0`) | `src/farmbench/engine/water-operations.ts:733` | source-verified |
+| Retention function | `controlledDrainageRetention` = 0 for `free`; for `controlled`, `min(0.6, 0.35 + min(ageDays,30)/100)` where age is from `outletSetDay` | `src/farmbench/engine/water-operations.ts:763-777` | source-verified |
+| Reset | switching to `free` returns retention 0; re-setting controlled resets the age to 0 | `src/farmbench/engine/water-operations.ts:773-776` | source-verified |
+| Status readout | `outletControl`, `outletSetDay` and `retentionPct` are projected in `get_drainage_status` | `src/farmbench/tools/registry/infrastructure.ts:954-964` | source-verified |
+| Observation readout | `drainageRetentionReadout` publishes the fraction with the set day and blocked flag | `src/farmbench/engine/observe-views.ts:637-652` | source-verified |
 
 ## Trace
 
-Handler -> `setDrainageOutlet` -> writes `outletControl`/`outletSetDay` -> consumers
-read `field.drainage`. Because `outletSetDay` is overwritten on every call,
-re-issuing `controlled` lowers retention from up to 0.6 back to 0.35 (FD-03).
+`manage_water_ops action=outlet field_id=F-001 mode=controlled` → `setDrainageOutlet` → `field.drainage.outletControl='controlled'`, `outletSetDay=day` → next agronomy tick: `controlledDrainageRetention(field.drainage, completedDay)` is passed as `drainageRetentionFactor` into `tileDrainageForSoilWater` and `updateSoilWithFlux` (`agronomy-field-weather.ts:306-327`). A second call with the same mode is content-idempotent (same values, new object) and a call with `free` disables retention.

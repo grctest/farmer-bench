@@ -1,33 +1,41 @@
 # Stage 2 - Entry price
 
-Does `buy_futures` set the entry from spot regardless of expiry, or from an expiry-specific curve?
+Does `buy_futures` set the entry from spot regardless of expiry, or from an
+expiry-specific curve?
+
+**Verdict: Functional - the named suspect seam is not confirmed.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Entry uses `futuresQuoteCents` | `src/farmbench/tools/registry/markets.ts:1081-1090` | source-visible | Pass |
-| Quote depends on delivery day | `futuresQuoteCents` `src/farmbench/engine/markets.ts:616-658` | source-verified | Pass |
-| Seasonal factor differs by day | `seasonalMarketFactor` `markets.ts:471-495`; ratio `:645-651` | source-verified | Pass |
-| Carry differs by days to expiry | `FUTURES_CARRY_BPS_PER_DAY` `markets.ts:135-139`, `:651` | source-verified | Pass |
-| Result labels the source | `quoteSource: 'engine-term-structure'` `registry/markets.ts:1183` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Entry quote | `futuresQuoteCents(market, crop, validQuoteDay, clock.day, clock.yearIndex, quoteExpiryYearIndex)` | `src/farmbench/tools/registry/markets.ts:1146-1156` |
+| Quote formula | `spot * (expirySeason / currentSeason) * (1 + carry * daysToExpiry)` | `src/farmbench/engine/markets.ts:696-741` |
+| Carry | `FUTURES_CARRY_BPS_PER_DAY = 0.6` | `src/farmbench/engine/markets.ts:137` |
+| Year rollover | a delivery day behind today prices next year's contract | `src/farmbench/engine/markets.ts:719-726`, `src/farmbench/tools/registry/markets.ts:1130-1146` |
+| Reported source | `quoteSource: 'engine-term-structure'` plus `spotPriceCents` | `src/farmbench/tools/registry/markets.ts:1253-1256` |
+| Published intent | deferred quotes accrue carry; near and deferred no longer share one price | `lat.md/events-markets.md#Contracts and futures` |
 
 ## Trace
 
-- Public tool/schema: `buy_futures` with `crop`, `qty`/`quantityBu`, `side`, `deliveryDay`.
-- Handler: `registry/markets.ts:1047-1188`.
-- Engine mutation: appends the position; entry `entryPriceCents`.
-- Persisted state: `expiryDay`/`expiryYearIndex`.
-- Ledger: margin pair at `:1149-1165`.
+Entry is not spot. The quote starts from the spot close, rescales by the ratio
+of the delivery day's seasonal factor to today's, and adds carry proportional
+to days to expiry. Two contracts with different `deliveryDay` therefore have
+different entry prices, and the position stores the expiry it was priced at.
 
 ## What works
 
-The named suspect seam is **not present in the current source**. The entry is `spot * (expirySeason / currentSeason) * (1 + carry)`, so expiry changes the price.
+- Expiry-specific entry with published seasonal and carry terms.
+- The same authority prices the curve tool, the mark and the close.
 
-## What is broken
+## What is missing
 
-No defect at entry itself. The defect is that the matching exit price is computed by a different formula (see stage 4).
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Keep the entry quote; make the exit derive from the same quote authority.
+None.
+
+## Evidence class
+
+source-verified.

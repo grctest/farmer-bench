@@ -1,50 +1,33 @@
-# Rabbit vertebrate pressure - FarmBench entity audit
+# Rabbit pressure (vertebrate entity audit)
 
-Audit of the single `rabbit` vertebrate pressure end to end: seeded seasonal curve,
-economic threshold floor, the live `wildlifeFieldFactor` damage path, the controls
-that suppress it, observation/alerts and the economics of control.
+Entity: `rabbit` in `WILDLIFE_PROFILES` (`src/farmbench/engine/wildlife.ts:75-84`) - Rabbits, host crops alfalfa/soybean/wheat, peak day 60, spread 110, vulnerable run days 0-90, 0.035 damage per animal-day.
 
-Fixed evidence setup: seed `42`, ruleset `realism_v1` (grid on, the only ruleset),
-opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is
-**not re-probed** (no authorized dispatcher probe; no `bun test`).
+## Fixed evidence setup
 
-## Verdict
+- Seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+- Evidence classes: source-verified, committed-artifact, historical, runtime-probed (none).
+- Runtime behaviour is **not re-probed** (no authorized dispatcher probe, no app/provider, no test suite). See `verification.md`.
 
-**Overall: Partially functional.**
+## Overall verdict
 
-- **Technical support: Supported with defects.** The entity is registered, seeded,
-  seasonal within a hard 0-90 vulnerable window, gated by an economic floor, feeds the
-  persisted crop-quality/yield path, is suppressed by a real control record, is
-  observable through status/alerts/night complaints, persists across tick/phase/year,
-  and is bounded by invariants. Material defects remain in the observation/payback
-  surface, the required-argument schema, and the rabbit-only control economics.
-- **Economic result: Not established, and source arithmetic shows the payback gate
-  overstates benefit while the only rabbit control is short-lived.** No dispatcher
-  probe was authorized, so no fixed-seed year was reconciled at runtime. The
-  preventable-loss term saturates at `MAX_WILDLIFE_DAMAGE_SHARE`, and the sole
-  rabbit-targeting control is a 30-day repellent with fast habituation against a
-  90-day exposure window. See `findings-and-fixes.md#WLD-RABBIT-03` and
-  `#WLD-RABBIT-08`.
+**Partially functional.**
+
+- **Technical support: Partially functional.** Profile, seeded pressure, threshold floor, live quality/yield damage path, the sole `repellent` control, bounded observations, status, alerts and Night complaints are source-verified live. Defects: charged no-op scout (High); payback guard prices 18% while the damage path can remove at most ~0.78% (High); hidden-pressure fallback and exact hidden damage factor (Medium); seasonal pressure 79 days past the damage window (Medium); the only control is 30-day, multi-target and decays to ~11% efficacy, so covering the 90-day window needs three purchases (Medium).
+- **Economic result: Not established as viable.** Maximum rabbit season loss on soybean is `1 - 0.965^0.22 = 0.78%` = 780 c/acre at 100,000; one repellent costs 900 c/acre and three cover the window at 2,700. The guard computes 6,840 c/acre preventable. One seed cannot establish profitability; the bound is seed-independent.
 
 ## Documents
 
-- [stage-1-identity-and-profile.md](stage-1-identity-and-profile.md) - profile, constants, caps
-- [stage-2-seeded-seasonal-pressure.md](stage-2-seeded-seasonal-pressure.md) - seeded curve and determinism
-- [stage-3-economic-threshold-floor.md](stage-3-economic-threshold-floor.md) - threshold authority and gating
-- [stage-4-live-damage-path.md](stage-4-live-damage-path.md) - factor to persisted yield
-- [stage-5-control-installation.md](stage-5-control-installation.md) - cost, caps, habituation, suppression
-- [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) - sightings, status, alerts
-- [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) - rejections and recovery
-- [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md) - settlement, durability, repeatability
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with fixes and regression scenarios
-- [verification.md](verification.md) - what was verified, what was not, queries and evidence classes
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-seeded-pressure.md](stage-02-seeded-pressure.md)
+- [stage-03-economic-threshold.md](stage-03-economic-threshold.md)
+- [stage-04-damage-path.md](stage-04-damage-path.md)
+- [stage-05-controls.md](stage-05-controls.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-recovery.md](stage-07-failure-recovery.md)
+- [stage-08-economics-invariants-repeatability.md](stage-08-economics-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
 ## Finding counts
 
-Critical 0 - High 1 -> 2 - Medium 3 -> 3 - Low 5 (9 original, 10 after enhancement).
-
-## Enhancement pass
-
-Re-verified against current source (no runtime re-probe). Overall verdict: **Partially functional -> Partially functional** (unchanged). Technical support: Supported with defects (unchanged); economic result: Not established (unchanged).
-
-Findings: 7 confirmed / 2 corrected / 0 invalidated / 1 new. WLD-RABBIT-01 re-graded Medium -> High to match the identical defect in the crow/deer/goose reports, and NEW-01 adds the 79-day band/window mismatch. See `findings-and-fixes.md#Enhancement pass summary` and the appended section in `verification.md`.
+Critical 0 | High 2 | Medium 3 | Low 6

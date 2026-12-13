@@ -1,31 +1,40 @@
 # Stage 2 - Grade truth from lot
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works**.
+Is the florist grade stamped onto the lot by harvest/cut quality, and does the sale read
+that stored field rather than a caller argument?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, harvest a flower stand,
+  read the lot grade, then `sell_direct` with `grade: "florist_a"` on a `florist_c` lot.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Harvest grade from condition | stress bands to `florist_a/b/c/cull` | `src/farmbench/engine/flower-quality.ts:55` | source-verified |
-| Grade persisted in a snapshot | `FlowerQualityState.grade` | `src/farmbench/engine/flower-quality.ts:16` | source-verified |
-| Night decay downgrades monotonically | `advanceFlowerQuality` | `src/farmbench/engine/flower-quality.ts:153` | source-verified |
-| Sale grade resolves from lot | `persistedFlowerSaleGrade` prefers stamped grade then snapshot, floors to cull | `src/farmbench/engine/flower-quality.ts:240` | source-verified |
-| Direct sale reads the lot grade | `directSaleEffectiveGrade` returns `lot.grade` | `src/farmbench/tools/registry/market-channels.ts:126` | source-verified |
-| Florist demand settles from lot grade | `effectiveSaleGrade` passed to `settledLotPriceCents` | `src/farmbench/engine/flower-enterprise.ts:355` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` :55-79,
+  `#evaluateFlowerQuality` :85-130, `#advanceFlowerQuality` :153-209,
+  `#persistedFlowerSaleGrade` :240-255.
+- `src/farmbench/engine/crop-quality.ts` - harvest stamp :873-903 (grade from
+  `evaluateFlowerQuality`), Night decay :1240-1320 (grade downgraded monotonically,
+  quantity and value written down).
+- `src/farmbench/tools/registry/market-channels.ts#directSaleEffectiveGrade` :163-199,
+  `#finishedGoodSaleGrade` :142-161.
+- `src/farmbench/tools/registry/markets.ts` :193-197 (flower grade on the spot path).
 
-At harvest `evaluateFlowerQuality` computes a grade from cumulative quality minus disease, hail, frost, water stress, delay and heat. Each Night `advanceStoredCropQuality` decays vase life and can only move the grade down the ladder. At sale the grade is read from the lot, never from an argument.
+## Verdict: works
 
-## What works
+- The grade is computed from persisted stand condition (cumulative quality, infection,
+  hail, frost, water stress, delay, heat days) at cut and written to the lot snapshot
+  (`grade: flower.grade`).
+- Night decay only moves the grade down the published ladder and writes `grade`,
+  `quantity` and `valueCents` together, so the sale cannot read an old premium label.
+- `persistedFlowerSaleGrade` is the sale authority: stamped grade, then snapshot, then a
+  hard floor to `cull` - never a caller label.
+- A forged `grade` on `sell_direct` is echoed in `ignoredArgs` (`market-channels.ts`
+  :919-928) and never enters `directSaleEffectiveGrade`.
 
-The grade is state-derived and monotonic, and the cull floor prevents a missing grade from becoming premium.
+Caveat: `settle_specialty_contract` reads `lot.grade` directly instead of the canonical
+`persistedFlowerSaleGrade` (`markets-specialty.ts:1264-1267`); see F63-03.
 
-## What is broken
+Fix: route the specialty grade through `persistedFlowerSaleGrade` for flower lots.
 
-Nothing.
-
-## Fix
-
-None.
+Findings: F63-03.

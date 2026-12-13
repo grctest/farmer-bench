@@ -1,45 +1,43 @@
-# Bloom-spray pollination farmer — audit
+# Bloom-spray pollination farmer - testing-readiness audit
 
-Testing prompt: `prompts/testing_prompts/29-bloom-spray-pollination-farmer.md`.
-Output dir: `prompt_results/testing-readiness/bloom-spray-pollination-farmer/`.
+Source-only audit of the pollination-contract strategy for prompt
+`prompts/testing_prompts/29-bloom-spray-pollination-farmer.md`, run against the
+current worktree on 2026-12-12.
+
+**Method and limits.** Claims are read from `lat.md/` design docs and from the
+TypeScript source at the cited `file:line`. Per the batch RULES no process was
+started: the game, dispatcher, test suite and check chain were not run, so
+runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
+is an intent, never an observed execution. The strategy signs a pollination
+contract, sprays during bloom, delivers no colonies and bottles humid-stored
+honey as premium.
+
+## Deliverable index
+
+| File | Pollination path |
+|---|---|
+| `bloom-breach.md` | `contractBloomSpray`, breach record, fallout dock |
+| `booking-fee-share.md` | `POLLINATION_BOOKING_FEE_SHARE`, booking vs delivery settlement |
+| `pollination-factor.md` | `pollinationFactor` and real colonies at bloom |
+| `honey-storage-grade.md` | `advanceHoneyStorage`, `apiaryStorageQuality`, lot re-grading |
+| `settlement-truth.md` | Night recomputation and the apiary contract invariant |
+| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+
+## Design context (from lat.md)
+
+- `lat.md/enterprise-economics.md#Apiary quality`: booking fee share, honey
+  grade authority.
+- `lat.md/compliance-trade.md#Application label checks`: bloom/pollinator spray
+  restrictions.
+- `lat.md/crops.md#Planting timing and weather losses`: bloom windows and
+  pollination sensitivity.
+- `lat.md/marketing-channels.md#Specialty contracts`: settlement and breach
+  consequences.
+- `lat.md/tool-catalog.md#Field and animals`: bee and spray tools.
 
 ## Verdict
 
-**Fully functional.** Every stage the prompt asks about is implemented and
-state-derived: the bloom-spray breach is read from persisted work orders, the
-booking fee is the documented 25% share, the pollination yield factor comes
-from real hives, humid storage downgrades honey, and the settlement price is
-floored by the engine quote so a premium cannot survive a downgrade.
-
-`original verdict -> enhanced verdict`: Fully functional -> Partially functional (one High money-mint found
-on the booking-fee path: accept/cancel repeats the 25% deposit).
-
-**Enhancement pass:** the five targeted behaviours still hold, but 2 new findings were added (NEW-01 High,
-NEW-02 Low). 0 original findings existed to confirm/correct/invalidate. See `findings-and-fixes.md`.
-
-- Technical result: all five checks are wired to live code with no dead or
-  unguarded path found.
-- Economic result: the "spray, skip delivery, still bottle grade A" tactic does
-  not mint money. It records a breach, pays at most the 25% booking share, and
-  a humid store forces a grade/price downgrade through the harvest lot value.
-
-No findings (original) -> 2 new findings in the enhancement pass (NEW-01 High, NEW-02 Low).
-
-## Index
-
-| Document | Covers |
-| --- | --- |
-| `stage-bloom-breach.md` | `contractBloomSpray`, `pollinationFactor`, settlement breach record |
-| `stage-booking-fee.md` | `POLLINATION_BOOKING_FEE_SHARE`, deposit, settlement truth |
-| `stage-storage-grade.md` | `advanceHoneyStorage`, `apiaryStorageQuality`, `settledLotPriceCents` |
-| `findings-and-fixes.md` | ranked findings (none originally; 2 added in the enhancement pass) |
-| `verification.md` | evidence, queries, limits |
-
-## Evidence summary
-
-Critical: 0 · High: 0 · Medium: 0 · Low: 0 (original) -> Critical: 0 · High: 1 · Medium: 0 · Low: 1
-(enhanced: NEW-01, NEW-02).
-
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime: **not re-probed**. Evidence is
-`source-verified` (file:line) plus the committed design docs.
+Not test-ready for objectives 1 and 4. A bloom-spray breach does not change the
+booking-only payable (F2), the dock needs the field to be flowering at
+settlement (F3), and the storage action lets caller-supplied conditions
+*upgrade* honey lots (F1).

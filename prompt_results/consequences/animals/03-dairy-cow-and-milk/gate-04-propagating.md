@@ -1,17 +1,33 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
+
+**Verdict: Partially functional.** A diseased or high-SCC cow reaches the commingled tank, the whole herd's milk and the calf/cull outlets through real call sites. Two propagation details are weaker: a warm herd only contaminates the load at the head-weighted sale gate, and there is no separate bulk-tank hygiene carrier.
 
 ## Trace tuple
 
-| Element | Detail | Source symbol | Evidence |
-|---|---|---|---|
-| Common tank | one herd's milk commingles in the bulk tank | `headWeightedTankTempC` (`dairy-operations.ts:352`), `bulkTankObservation` (`:372`) | source-verified |
-| Worst-cow SCC | per-head authority when an individual table exists | `perHeadDairyAuthority` (`livestock-detail-tick.ts`, per `lat.md/livestock.md:23`) | committed-artifact |
-| Mastitis → SCC | clinical case lifts herd SCC before components | `livestock-tick.ts:1035-1066, 1228-1235` | source-verified |
-| Failed cooler | spoils every commingled lot | `nextTankTempC` (`dairy-operations.ts:205`), `TANK_TEMP_FULL_DUMP_C` (`:187`), `milkSpoilageShare` (`:579`) | source-verified |
-| HPAI | added dairy pathogen + milk hold | `DAIRY_ADDED_PATHOGENS` (`livestock-disease.ts:28`), `applyDairyHpaiMilkHold` (`livestock-reportable.ts:164`) | source-verified |
-| Downstream outlets | cull/calf carry same health truth | `livestockSaleGate` (`livestock-sale-gate.ts:405`) | source-verified |
-| Crew/milkhouse capacity | chores carry crew hours/wages | `CARE_TASK_SPECS.milking` (`care.ts:136-143`) | source-verified |
+| Element | Evidence |
+|---|---|
+| Public tool/action and schema | `manage_livestock action=collect`, `milk_screen`, `treat`; `sell_product`; `buy_livestock` |
+| Registration/availability predicate | Dairy herd with a delivered parlor; shared tank |
+| Handler | `collectLivestock`, `sellLivestockProduct`, `headWeightedTankTempC` |
+| Engine mutation | Herd `scc`, `mastitis`, `tankTempC`, `antibioticScreenPositive`, `milkHoldUntilTick`; lot `milkQuality`; herd `productUnits` |
+| Scheduler/Night caller | Night tick SCC/mastitis/tank; collect; sale |
+| Persisted state | Per-herd dairy fields, milk lots, machine state |
+| Observation/alert | Tank/dump notices, SCC issues, hold status |
+| Recovery action | Treat, cool, dump, separate clean cows by `animalIds` |
+| Buyer/disposal gate | `milkAndBlock` per collection; `milkOutletBlock` and `headWeightedTankTempC` at sale |
+| Ledger/NAV settlement | Dump losses and sale revenue |
+| Exact source symbol | `headWeightedTankTempC` (`dairy-operations.ts:495`), `bulkTankObservation` (`:515`), `aggregateMilkLotQuality` (`:1321`), `blendMilkSettlementMultiplier` (`:1360`) |
+| Evidence class | source-verified |
 
-## Verdict
+## Real links
 
-Functional for commingled-tank propagation: one high-SCC or HPAI cow raises the shared lot's truth and the failed cooler spoils the whole tank. Shared crew capacity is a wage cost, not a hard throughput cap.
+- **Cow -> herd -> tank:** Night mastitis/SCC changes are written on the herd (`livestock-tick.ts:1040-1071`); collection derives components from herd SCC and stamps them on the lot (`registry-livestock.ts:1740-1765,1980-2010`).
+- **Commingled herds:** the sale path computes one head-weighted tank temperature across welfare herds (`headWeightedTankTempC`), deliberately unclamped so one warm herd cannot be averaged away (`dairy-operations.ts:489-512`, `livestock-systems.md` Gate text).
+- **Lot aggregation:** shipment quality is quantity-weighted across lots and SCC is the worst lot, so a clean lot cannot mask a dirty one (`aggregateMilkLotQuality:1321-1350`); settlement is blended per consumed lot (`blendMilkSettlementMultiplier:1360-1385`).
+- **Calf/cull outlets:** the same herd health/withdrawal truth gates `beef-calf` and `cull-cow` through `livestockSaleGate`.
+- **Crew/milkhouse capacity:** milking binds parlor stalls (`PARLOR_OVER_CAPACITY`, `PARLOR_BUSY`) and milker hours (`registry-livestock.ts:1290-1435`).
+
+## Gaps
+
+- A herd's warm tank does not taint the stored milk at collection; the temperature block is only at sale via the weighted temperature. A warm load can still be collected and later refused/dumped.
+- No bulk-tank wash/hygiene state exists: `tank_check` records care stamps only and no tank-cleanliness field feeds grade or spoilage. Contamination is carried by lot `quarantined` stamps (product spill) and machine condition, not by a dirty tank.

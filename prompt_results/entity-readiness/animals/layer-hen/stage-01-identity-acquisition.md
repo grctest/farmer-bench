@@ -1,25 +1,41 @@
 # Stage 1 - Identity, catalog and acquisition
 
-**Verdict: Fully functional** (source-verified; not runtime-probed).
+**Entity:** `layer` ("Laying hen"). **Scenario:** seed `farmer-seed-11`, `realism_v1`, 60 hens, coop + range, 365-day horizon (chosen, not simulated). **Evidence:** source-verified unless marked.
+
+**Stage verdict: Partially functional.** Identity, price, cap and cash debit are live; the advertised 60-head starter is not a purchase minimum (L-F03).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | `manage_livestock` / `buy_livestock` entry in `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`; `buyLivestock` exported from `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified |
-| Catalog identity | `src/farmbench/catalog/data/animals/animals.json`: `id: layer`, `name: "Laying hen"`, `starter_head: 60`, `units: "60 starter, cap 1,500"`, `purchase_price_cents_per_head: 350`, feed/water/product/manure rates | source-verified |
-| Distinct species | `SPECIES_ID_ALIASES` maps `hen`/`layers` -> `layer` but `chicken` -> `broiler` (`src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES`), so layer is not collapsed into a generic chicken | source-verified |
-| Cap enforced | `HERD_CAPACITY_CAPS.layer = 1500` (`registry-livestock-sales.ts`, declared at the `HERD_CAPACITY_CAPS` table); `buyLivestock` sums existing `layer` head and rejects `currentHead + head > cap` with `HOUSING_CAP_EXCEEDED` before any ledger mutation | source-verified |
-| Structure headroom | `checkHousingCapacity` is layered on top of the species cap for a named `housingId` | source-verified |
-| Cash gate | `costCents = pricePerHead * head`, plus a three-day starter feed reserve booked to inventory; `INSUFFICIENT_FUNDS` before mutation | source-verified |
-| Starter is a scenario convention | `starter_head` is a catalog display value consumed by the livestock guide; the prompt's 60-hen starter is not a `buyLivestock` default (`head` is caller-supplied and validated `>= minHead`) | source-verified |
+| Exposed | PASS | `buy_livestock` is one provider-visible livestock-domain entry (`src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, order 81.1); `layer` is an `ANIMAL_IDS` literal in its schema. |
+| Reachable | PASS | Available whenever `state.livestock` may be empty (`available` is not gated on ownership for buy); cash and cap are checked before mutation. |
+| Executed | PASS | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` posts one balanced ledger entry and creates/appends a herd with `createId('herd', nextSequenceNumber(...))`. |
+| Effective | PASS | 350c/head from the catalog (`animals.json` layer `purchase_price_cents_per_head: 350`); head and starter feed/water reserve are persisted; the species cap is 1,500. |
+| Observable / recoverable | PASS | Rejections `UNKNOWN_SPECIES`, `VALIDATION_ERROR`, `HOUSING_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` (with `enablingTool: borrow_operating_line`) are non-destructive. |
+| Settled / durable | PASS | Herd id is stable and survives ticks; the ledger carries the purchase. |
+| Repeatable / economical | PARTIAL | A second purchase appends to the same herd; the 60-head "starter" is not enforced, so the advertised batch shape is not the actual contract. |
 
 ## Trace
 
-`buyLivestock` (`registry-livestock-sales.ts#buyLivestock`) -> validates species against the loaded animal catalog -> validates integer `head` -> species cap check -> housing capacity check -> derives age from `SPECIES_GROWTH_CURVES` (layer purchase age = `daysToMarket` = 126, explicitly so the spent-hen cull is reachable by elapsed time) -> debits cash through the ledger -> creates/updates the herd with `housing` seam `confined` or `range`.
+| Step | Public tool/action and schema | Registration / availability | Handler | Engine mutation | Night/scheduler caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Catalog load | `loadAnimalCatalog` | startup catalog | `parseAnimalCatalog` | validates `AnimalCatalogSchema`, rejects duplicate animal/manure-facility ids | n/a | catalog in context | `get_livestock_guide` publishes `layerStarterHead` | none | `src/farmbench/catalog/animals.ts#parseAnimalCatalog` | source-verified |
+| Buy | `buy_livestock {species, head, housing?, housingId?, facilityId?}` | livestock domain, phase M/A/E | `buyLivestock` | `postLedgerEntry` (livestock/inventory debit, cash credit), new `HerdState` or `head +=` | n/a | `state.livestock[]`, `finance.cashCents` from ledger | result data + herd movement `purchase` | balanced purchase entry; NAV counts herd `valueCents` | `registry-livestock-sales.ts#buyLivestock` | source-verified |
+| Cap | same | before mutation | `HERD_CAPACITY_CAPS.layer = 1500`; housing `checkHousingCapacity` | rejects `HOUSING_CAP_EXCEEDED` | n/a | unchanged | cap/current/requested in data | none | `registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | source-verified |
+| Starter purchase | same | `HERD_MIN_CAPACITY_CAPS` | no `layer` key -> `minHead = 1` | accepts 1 head | n/a | herd of 1 | none | purchase of 350c | `registry-livestock-sales.ts#HERD_MIN_CAPACITY_CAPS` | source-verified |
 
-## Findings
+## Findings in this stage
 
-None. Notes:
-- `createLivestockSystem` DOES exist in the current tree at `src/farmbench/engine/livestock.ts:368` (registered as a tick system in `src/farmbench/engine/systems.ts:194`); it is the daily livestock tick, not the acquisition path, so the prompt's parenthetical remains correct and the herd itself is instantiated by `buyLivestock`. [Enhancement pass: corrected - the earlier note claiming the symbol was absent was wrong.]
-- Layer purchase age 126 is deliberate (`registry-livestock-sales.ts#buyLivestock` comment), so a bought flock reaches the 400-day spent threshold after 274 elapsed days - inside a 365-day horizon.
+- **L-F03 (Medium)** - `animals.json` advertises layer `"units": "60 starter, cap 1,500"` with `starter_head: 60`, but `HERD_MIN_CAPACITY_CAPS` has no `layer` entry, so `buy_livestock head: 1` is accepted. The guide does publish `layerStarterHead` (`src/farmbench/tools/livestock/livestock.ts#livestockGuide`), so the number is visible without being a contract. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#l-f03).
+
+## Positive evidence
+
+- `parseAnimalCatalog` loads `layer` with display name "Laying hen" and the 1,500 cap is enforced unconditionally before housing headroom (`buyLivestock`).
+- The species cap is duplicated in `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS` and used as the welfare density denominator, so overstocking is visible in two readouts and cannot be raised through an argument.
+- `createLivestockSystem` is only the tick system; the herd itself is created by `buyLivestock`, as the prompt requires.
+
+## Negative evidence / gaps
+
+- No layer purchase minimum: the 60-head starter is advisory (L-F03).
+- The prompt's claim that 60 is "not a catalog field" is contradicted by source: `starter_head: 60` exists on the layer catalog entry.

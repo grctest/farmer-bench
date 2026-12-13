@@ -1,37 +1,15 @@
-# Stage 6 — Pricing and reputation
+# Stage 6 - Pricing and reputation
 
-**Gate verdict: Fully functional** (source-verified) for the posted price; the
-settled price is a separate defect (BK-2).
+Verdict: **Fully functional** for state-derived pricing.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Trace | Evidence |
 |---|---|---|
-| Fee formula | Pass | `max(1, round(calibrated × bidFactor))`, `bidFactor = 0.9 + uniform×0.2` (`registry-apiary-contracts.ts:178-185`). |
-| Calibrated midpoint | Pass | `(6500+9000)/2 = 7750` (`calibrated-livestock.ts:385,420-426`). |
-| Legacy catalog price not used | Pass | Live offers use the calibrated midpoint; `pollination_fee_cents_per_colony` 5000 is documented legacy (`apiary/README.md:9`). |
-| Caller cannot supply fee | Pass | `accept_contract` uses `offer.feeCentsPerHive`; no input fee arg (`registry-apiary-contracts.ts:456`). |
-| Hive value respected | Pass | `hive_value_cents` 25000 (`apiary.json:10`). |
-| Standing / buyer gate bypass | Pass | Standing 50 and `buyerChannelGate` are not consulted in accept; nothing can bypass because nothing gates the posted fee. |
-
-## Trace
-
-- **Tool / schema:** `offers` / `accept_contract`.
-- **Handler:** seeded RNG `uniform(seed,'apiary',yearIndex,'pollination-bid',0)`
-  (`registry-apiary-contracts.ts:178-181`); without a seed the factor is 1.
-- **Engine mutation:** `feeCentsPerHive` persisted on the contract (`456`).
-- **Scheduler / Night:** settled fee uses `feeFactor` (`bees.ts:1637-1667`).
-- **Persisted state / invariants:** fee is a non-negative safe integer
-  (`invariants-livestock.ts:540-541`).
-- **Observation / alert:** offer payload exposes the fee; settlement exposes
-  `calibratedFeeBandCentsPerHive` and `calibratedFeeMidpointCentsPerHive`
-  (`bees.ts:1704-1707`).
-- **Ledger / NAV:** deposit at accept; balance at settlement.
-- **Source symbols:** `calibratedPollinationFeeCentsPerHive`, `uniform`,
-  `POLLINATION_SETTLEMENT_RISK_FACTORS`.
-- **Evidence class:** source-verified; runtime not re-probed.
-
-## Notes
-
-The posted fee is the calibrated midpoint times a seeded bid factor. The
-settled amount is not that fee times hives; see BK-2.
+| `feeCentsPerHive = max(1, round(7750 * bidFactor))` | bidFactor = `0.9 + uniform(seed,'apiary',yearIndex,'pollination-bid',0) * 0.2` | source-verified: `src/farmbench/tools/livestock/registry-apiary-contracts.ts:158-166` |
+| Calibrated consumer | `calibratedPollinationFeeCentsPerHive()` from `CALIBRATED_APIARY` | source-verified: `src/farmbench/engine/calibrated-livestock.ts#calibratedPollinationFeeCentsPerHive` |
+| Catalog 5,000 is not the live price | the offer ignores `pollination_fee_cents_per_colony` | source-verified: `registry-apiary-contracts.ts:158-166` |
+| Price not caller-supplied | the offer is recomputed in the handler; no fee argument exists | source-verified: `registry-apiary-contracts.ts:331-345` |
+| Hive value respected | apiary entry `valueCents` is untouched by the contract; disposal is blocked while reserved | source-verified: `src/farmbench/engine/bees.ts:2035-2060` |
+| Standing / channel gate cannot bypass the fee | buyerChannelGate is not consulted on this path; the fee is state-derived | source-verified: `registry-apiary-contracts.ts:158-166` |
+| Standing moves | +2 per delivered colony (cap 5) at settlement; complaints reduce neighbour standing | source-verified: `src/farmbench/engine/bees.ts:1916-1945` |

@@ -1,51 +1,39 @@
-# Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price
+# Stage 11 - Storage: ideal conditions, rot by condition, spoilage-to-price
 
-**Stage question:** Can a dry-bean lot be brought to 15% with air below 35 °C, put in a prepped/aerated bin, and held with `storage_sensitive` rot clocks, silo heating, bin-mixing spread and mycotoxin risk that feed the settlement price?
+**Verdict: Partially functional.** The storage risk stack is live and `storage_sensitive` is a real 1.25x branch, but `dry_batch` and the Night dryer controller refuse the pound dry-bean lot, so the crop can never be brought from its 16-22% harvest moisture to the 15% safe band and the 35 C drying-air ceiling is unreachable (DRY-01).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `manage_storage`, `get_storage_status`, `hold_produce` (not applicable) |
-| Reachable | **FAIL** | source-verified | `dry_batch` and `store_grain` reject pound grain lots |
-| Executed | PASS (source) | source-verified | Night wet-holding/rot passes run on inventory lots |
-| Effective | PARTIAL | source-verified | rot/value loss runs; drying and aeration do not |
-| Observable & recoverable | PARTIAL | source-verified | status shows moisture/risk; no drying path to act on it |
-| Settled & durable | PASS | source-verified | moisture, grade and value persist |
-| Repeatable & economical | PARTIAL | source-verified | no run |
+Store at 15% moisture with drying air below 35 C, prep/bait the bin (180 days; 0.6/0.45/1.0), avoid > 2-point mixes, aerate to equilibrium. `storage_sensitive` must rot faster wet and warm: wet clock, `grainNightShrinkLoss`, `binSpoilageLossBu`, `siloHeatingRisk` above ~20%/20 C/day, `binMixingSpoilageShare`, `mycotoxinRiskIndex` -> sample. `safeStorageMoisture`, `estimateDrying`, `planDryerBatch`, `aerationEquilibriumMoisturePct`, `advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `advanceWetHoldingClocks` and `storageCapacityAvailable` must run at Night and feed `settledLotPriceCents`; drying must be dry-matter conserving with heat damage only above 35 C.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Harvest lot unit is pounds (catalog yield unit) | `catalog/data/crops/dry_bean.json:59-62`; `engine/crop-completion.ts:1137-1141` | source-verified | PASS |
-| `dry_batch` rejects non-bushel lots | `tools/registry/storage.ts:822-830` (`NON_GRAIN_LOT`, "only bushel grain lots can be dried") | source-verified | **FAIL** |
-| `dryGrainLot` throws for non-bu | `engine/drying.ts:467-469` | source-verified | **FAIL** |
-| `store_grain` rejects non-grain/oilseed lb lots | `tools/registry/storage.ts:1668-1680`, `:1925-1935` (`NON_GRAIN_STORAGE_PROFILE`) | source-verified | **FAIL** |
-| Dry-bean 35 °C ceiling constant | `engine/drying.ts:1476` (`DRY_BEAN_MAX_DRYING_AIR_TEMP_C = 35`), `:1482-1486` (`maxDryingAirTempCForCrop`) | source-verified | PASS (defined) |
-| Generic drying ceiling is 60 °C | `engine/drying.ts:1467` (`MAX_DRYING_AIR_TEMP_C = 60`) | source-verified | PASS |
-| Live `dry_batch` heat share uses the generic helper | `tools/registry/storage.ts:906-911` (`dryingHeatShare`), `tools/registry/infrastructure.ts:99-107` (calls `heatDamageShare`, 60 °C) | source-verified | **FAIL** |
-| `dryGrainLot` called without the air temperature | `tools/registry/storage.ts:926` | source-verified | **FAIL** |
-| Committed test expects 35 °C and damage at 40 °C | `tests/unit/entity-readiness/crops-dry-bean.test.ts:142-166` | committed-artifact | **CONTRADICTS SOURCE** |
-| `storage_sensitive` flag is live at Night | `engine/market-system.ts:566-575`; `engine/drying.ts:390-410` (`STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER`) | source-verified | PASS |
-| Wet-holding clock stamped at harvest and advanced at Night | `engine/crop-completion-harvest.ts:1491-1505`; `engine/market-system.ts:415`, `:549-575`; `storage-logistics.ts:788-840` | source-verified | PASS |
-| Silo heating fires above ~20% / 20 °C / 1 day | `storage-logistics.ts:1018-1046`; `market-system.ts:549-560` | source-verified | PASS (defined) |
-| Bin-mixing spoilage after a moisture spread | `storage-logistics.ts:1207-1230`; `market-system.ts:530-545` | source-verified | PASS (defined) |
-| `binMixingSpoilageShare` reachable for dry bean | requires bin assignment, which `store_grain` refuses | source-verified | **UNREACHABLE** |
-| Spoilage reaches settlement | `market-sale-paths.ts:474` via lot value/grade | source-verified | PASS |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Safe storage 15% | Present | Grain handling dry_bean `safe_storage_moisture_pct {15,15}`; `safeStorageMoisture`; `clearWetClockIfDry` | source-verified |
+| Bin prep/bait | Live | `BIN_PREP_FRESH_DAYS 180`, 0.6/0.45/1.0; `binPrepSpoilageMultiplier` by the Night market pass | source-verified |
+| Wet-holding clock | Live | Seeded at harvest from `short_term_holding_hours.min` (48 h); `advanceWetHoldingClocks`; limit notices | source-verified |
+| Night shrink and `storage_sensitive` | Live | `grainNightShrinkLoss` x `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER` (1.25); `advanceStoredCropQuality`; `grainGradeAfterStorageDays` at 1.25 sensitivity | source-verified |
+| Bin mixing | Live | `binMixingDecision` + `binMixingSpoilageShare` at Night and settlement | source-verified |
+| Silo heating | Live | Grain gate {20%, 20 C, 24 h}; the lot is `grain` handling class, so the standard gate applies | source-verified |
+| Mycotoxin -> sample | Live | `mycotoxinRiskIndex` -> `effectiveGradeForLot` (threshold 50) | source-verified |
+| Spoilage reaches price | Live | Persisted grade/moisture/risk read by `settledLotPriceCents` | source-verified |
+| Aeration | Live | `aerationEquilibriumMoisturePct`, `aerateGrainLot`, `manage_storage action=aerate` | source-verified |
+| Drying conserves dry matter | Formula verified | `estimateDrying` dry-matter formula; `dryGrainLot` proportional rewrite | source-verified |
+| `dry_batch` on a dry-bean lot | **Refused** | `storage.ts:1172` `NON_GRAIN_LOT`; `drying.ts#dryGrainLot:800` throws for `unit !== 'bu'`; the Night controller also filters `lot.unit !== 'bu'` (`automation-effects.ts:631`) (DRY-01) | source-verified |
+| 35 C air ceiling | **Unreachable** | `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` is read by `planDryerBatch` only with crop options; the reachable lb-lot paths never call it (DRY-01) | source-verified |
+| Heat damage only above 35 C | **Unreachable** | `cropHeatDamageShare`/`heatDamageApplied` are inside `dryGrainLot`'s dry-bean branch after the unit guard | source-verified |
+| Bin entry safety | Live | `resolveBinEntrySafety`, `binEntryAllowed`, `get_bin_safety_status`; caller attestations ignored | source-verified |
+
+## Finding
+
+**DRY-01 (High) - wet dry-bean lots cannot be dried.** Dry beans harvest at 16-22% while safe storage is 15%; both the tool guard and the engine writer accept only `unit === 'bu'`, and dry-bean lots are minted in `lb`. The wet-holding clock, the 1.25x storage-sensitive rot and mycotoxin accrue with only aeration as mitigation. The documented 35 C ceiling and heat-damage recovery cannot be exercised, so their correctness is unverifiable by design. This is near-critical because it blocks the intended harvest -> dry -> store loop for the crop's normal moisture range.
 
 ## Trace
 
-Harvest → pound lot with moisture 16–22%, grade, splits/FM and a wet-holding clock (`crop-completion-harvest.ts:1491-1505`) → intended `manage_storage dry_batch` (**rejected: `NON_GRAIN_LOT`**) → intended `store_grain` (**rejected: `NON_GRAIN_STORAGE_PROFILE`**) → Night `advanceWetHoldingClocks` + `grainNightShrinkLoss` + `siloHeatingRisk` on the unstored lot (`market-system.ts:415`, `:530-575`) → `advanceStoredCropQuality` for any storage quality record → `get_storage_status` readout → `settledLotPriceCents` at sale → ledger/NAV → storage invariants.
-
-## Source-verified specifics
-
-- Dry bean is a `grain` handling class with a 60 lb/bu test weight, but the storage/drying tools only bridge pounds for `oilseed` handling class (`isOilseedWeightLot` requires an oilseed profile; `oilseedLbPerBushel` looks up `handling_class === 'oilseed'`).
-- The wet-holding clock is real and does drive spoilage even without a bin, so the crop is not inert; what is missing is the remediation/management half.
-- The 35 °C ceiling is defined and unit-tested at the engine level, but the live tool does not pass the crop or air temperature into the crop-aware path.
-
-## Gaps
-
-- **DB-01 (High):** no drying path for pound dry-bean lots.
-- **DB-02 (High):** the 35 °C ceiling is not enforced on the live `dry_batch` path (generic 60 °C; no `dryingTempC` passed to `dryGrainLot`), and the committed test expects otherwise.
-- **DB-03 (High):** no bushel-bin storage/aeration for pound dry-bean lots, making bin-mixing and bin-based silo management unreachable.
+- Store: `store_grain` -> `storage.ts` -> capacity check -> `storageStructureId`/`storageQuality`.
+- Night: `market-system.ts` grade ageing/shrink/heating/mixing; `advanceWetHoldingClocks`; `advanceStoredCropQuality`.
+- Dry: `manage_storage action=dry_batch` -> `dryGrainLot` (refuses lb); Night dryer controller `planDryerBatch` (filters non-bu).
+- Aerate: `manage_storage action=aerate`.
+- Sale: `effectiveGradeForLot` + `settledLotPriceCents`.
+- Invariants: storage bounds, moisture 0-100, non-negative quantities, `assertDryingBatchState`.

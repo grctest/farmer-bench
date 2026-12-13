@@ -1,21 +1,20 @@
-# Stage 6 — Sale call
+# Stage 6 - Sale call
 
-Call `sellLivestock` through the dispatcher; confirm the engine quote is authoritative and a caller price is rejected.
+Question: call `sellLivestock` through the dispatcher; is the engine-derived quote authoritative and a caller-supplied price rejected?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Registered action | `MANAGE_LIVESTOCK_ACTIONS` `sell` (3367); handler map (3401) | source-verified | Works |
-| Engine price authority | registry-livestock.ts:2694-2745, 2903-2915 | source-verified | Works |
-| Caller price | 2683-2693, 2965 (`ignoredArgs`) | source-verified | Ignored, not rejected |
+- Exposure: `manage_livestock` is registered in `src/farmbench/tools/livestock/livestock.ts:88-110` and the `sell` action routes to `sellLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts:2720`, handler table at 3598).
+- The quote is engine-derived: `cullClassForHerd` + `cullPriceCurve` from herd state, then welfare and transport multipliers (`registry-livestock.ts:2585-2630`, `2786-2815`).
+- Caller price inputs (`priceCentsPerHead`, `priceCentsPerKg`) are collected into `ignoredPriceArgs` and echoed in `ignoredArgs`; `priceDefaulted` is always true (`registry-livestock.ts:2742-2754`, `3017-3021`). The engine price is what settles.
+- Transport condition and hours are legitimate caller inputs and are priced through `processorTransportSettlement` rather than a caller multiplier (`registry-livestock.ts:2874-2930`).
+- Commission is engine-derived (`commissionBps`, `registry-livestock.ts:2815-2825`) and caller `commissionBps`/`shrinkPct` are ignored (`ignoredTermsArgs`).
+- Settlement posts net revenue to `cash` and `livestock_sales`, removes herd book value, and records reputation (`registry-livestock.ts:2960-3010`).
 
-## Trace
+## What is broken or missing
 
-Settlement uses the engine cull quote. Price arguments are echoed as ignored.
+- **Caller price is ignored, not rejected.** The sale still returns `OK`; only `ignoredArgs` signals that the price was discarded. An agent that supplies a price may believe it influenced settlement. See FB-47-01.
 
-## Agent view
+## Fix
 
-- **Works:** an agent cannot set cull revenue.
-- **Broken:** the price arguments are admitted rather than rejected (same as prompt 45 F45-1), so the response must be read carefully.
-- **Fix:** reject them explicitly, matching the product outlet.
+Reject price-like arguments with a typed error (as `sellLivestockProduct` does with `INVALID_SALE` / "product price is catalog-controlled"), or return an explicit `IGNORED_ARGUMENT` warning instead of a bare echo.

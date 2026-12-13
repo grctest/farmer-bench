@@ -1,23 +1,23 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-Public buy/chore/assign/predation/Night paths must reach every care, fatigue, injury, yard,
-assignment and death case.
+**Verdict: pass for care/walk/assign/predation; one unreachable recovery state (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Public tools | `buy_livestock` (registry-livestock-sales.ts), `perform_species_chore` (tools/registry/species-husbandry.ts:43), `register_species_detail`, `manage_predation action=assign_guardian` (tools/registry/predation.ts:50), `get_herd_status`, `get_owner_status`. |
-| Availability predicate | Working-dog chores require `detailKindFor(speciesId)==='working_dog'` (species-husbandry.ts:270) and a `speciesDetail` (or `register_species_detail`). |
-| Handler | `performSpeciesChore` (species-husbandry.ts:275), `assignGuardian` (predation.ts:304), `buy_livestock` sales handler (registry-livestock-sales.ts:2079). |
-| Engine mutation | `yardSiting`, `speciesDetail.lastGuardianWalk*`, `predation.guardianWalk*`, `predation.guardianHerdIds`, `healthPct`, `head`. |
-| Scheduler/Night | `advancePredationNight` (predation.ts:666); `advanceSpeciesChoresNight` (species-husbandry.ts:928); mortality stamp clearing in livestock-tick.ts:1781-1788. |
-| Persisted state / invariants | `HerdState.yardSiting` (herd-state.ts:242), `HerdPredationState.guardianHerdIds` (herd-state.ts:390); `assertPredationState` (invariants-livestock.ts:181). |
-| Observation | `speciesChoreAlerts` yard-siting alert (species-husbandry.ts:704-731), `predationAlerts`, `predationRiskView`. |
+| Case | Public tool/action and schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery action | Buyer/disposal gate | Ledger/NAV settlement | Exact source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Buy dog | `buy_livestock speciesId=guardian_dog` | cap `WORKING_DOG_CAP = 4`; overrun → `WORKING_DOG_LIMIT_EXCEEDED` | `registry-livestock-sales.ts#buyLivestock` | herd row, `workingAnimal:true`, `yardSiting` (`secured: housing==='confined'`) | none | `HerdState` | `get_herd_status` | sell? (see GD-05) | n/a | purchase debit/cash credit | `registry-livestock-sales.ts`:1926-1939, :2259-2268 | source-verified |
+| Feed / water | `manage_livestock action:feed\|water` | live herd; feed lot/inventory | `registry-livestock.ts` feed handler | reserves, care stamps | daily tick consumption | reserves, care | `careStatus` | refill | none | feed expense/inventory | `care.ts#creditCareReserves` | source-verified |
+| Walk | `perform_species_chore choreId=walk_guardian_dogs` | `register_species_detail` first; dog head > 0; 800c/7d | `species-husbandry.ts#performSpeciesChore` (:453-481) | `speciesDetail.lastGuardianWalk*`, health `+1`; `predation.guardianWalk*` only if the dog already has a predation seam | Night `advanceSpeciesChoresNight` (no walk decay, only litter) | walk stamps | chore alert | repeat walk | none | labor expense/cash | `species-husbandry.ts#performSpeciesChore` | source-verified |
+| Yard repair | `perform_species_chore choreId=repair_yard` | dog; **refuses when `housing!=='confined'` and no `housingId`** | `species-husbandry.ts#performSpeciesChore` (:482-503) | `yardSiting {secured,sheltered,water}` | none | `yardSiting` | yard-siting alert | `repair_yard` / `water_yard` | none | labor expense/cash 12000c | `species-husbandry.ts#performSpeciesChore` | source-verified |
+| Yard water | `perform_species_chore choreId=water_yard` | dog; 400c | `species-husbandry.ts#performSpeciesChore` (:504-517) | `waterReserveL +40`, `yardSiting.water=true`, water care stamp | none | reserves, yard, care | yard alert | repeat | none | labor expense/cash | `species-husbandry.ts#performSpeciesChore` | source-verified |
+| Register predation seam | `manage_predation action=register` | herd id | `tools/registry/predation.ts` → `predation.ts#registerPredation` | `HerdPredationState { events:[], controls:[], bedding, pests }` | Night predation | predation seam | `predationRiskView` | n/a | n/a | none | `predation.ts#registerPredation` | source-verified |
+| Assign guardian | `manage_predation action=assign_guardian` | protected herd has a predation seam; dog live, health ≥ 70, `guardianWalkReduction > 0`; ≤ 4 ids | `predation.ts#assignGuardian` (:308-349) | `predation.guardianHerdIds` | `predationRisk` reads it each Night | assignment ids | `predationRiskView.guardianWalkEfficacyPct` | walk/repair/reassign | n/a | none | `predation.ts#assignGuardian` | source-verified |
+| Install control | `manage_predation action=install controlId=...` | priced control; trap needs permit | `predation.ts#installPredatorControl` | `controls[]` record | risk product | controls | risk view | install | n/a | repairs/cash | `predation.ts#installPredatorControl` | source-verified |
+| Hygiene / disposal | `manage_predation action=hygiene\|dispose` | registered herd; cash | `predation.ts#checkBarnHygiene`, `#chooseDisposalMethod` | bedding 95, pests re-rolled; disposal method + care task | `advancePredationNight` | predation seam, care | alerts | repeat | dead stock must be disposed | veterinary/cash | `predation.ts` | source-verified |
+| Predation outcome | Night tick | registered herd with head | `predation.ts#advancePredationNight` (:892) | events, kill/injury, head, health, death movement | `labor-system.ts`:552 | events/movements | `PREDATION_EVENT`, alerts | protect/dispose/restock | no free restock | write-off at Night | `predation.ts#advancePredationNight` | source-verified |
+| Bite liability | `get_owner_status` read; Night settlement | guardian handled fresh + incident | `wellbeing-system.ts#guardianDogBiteProbability`, `#postGuardianDogLiability`; poster `species-husbandry.ts#advanceHerdIncidentsNight` (:1405-1436) | losses debit / cash credit | Night | ledger + notice | readout `guardianLiabilityCents` | avoid handling / rest | n/a | ledger | `wellbeing-system.ts` (:227-302) | source-verified |
 
-## Verdict: Partially functional
-Buy, walk, assign and Night paths are reachable. **Reachability defect:** a dog bought with
-`housing: 'range'` and no housing structure is initialised with `yardSiting.secured = false`
-(registry-livestock-sales.ts:2082-2086). `repair_yard` refuses without confined housing or a
-structure (species-husbandry.ts:487-495) and `water_yard` defaults `secured` to
-`housing === 'confined'` (species-husbandry.ts:510-514). `guardianWalkReduction` then returns 0
-(species-husbandry.ts:617-632) and `assignGuardian` rejects `GUARDIAN_WALK_STALE`
-(predation.ts:327-329): the dog can never protect. See finding G1.
+## Unreachable / missing
+
+- A range-housed dog with no `housingId` cannot become `secured` through any tool (GD-01).
+- `walk_guardian_dogs` does not create the dog's own predation seam, so a natural walk-then-assign order fails (GD-04).
+- No `unassign_guardian` action exists; dead ids must be pruned by code (GD-03).

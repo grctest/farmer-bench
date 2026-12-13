@@ -1,14 +1,27 @@
 # Gate 2 - Immediate and stateful
 
-First material effect must change persisted `FishPondState`, health/survival/fingerlings, ration,
-water stamps, notice, inventory or liability.
+The first material effect must change persisted `FishPondState`, fish counts, ration,
+water stamps, notices, inventory or liability.
 
-| Trace item | Evidence |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Public tool | `stock_fish_pond`, `manage_fish_pond`, `aerate_fish_pond`, `treat_fish_pond`, `harvest_fish_pond`. |
-| Handler | animal-enterprises.ts: `stockFishPond` 1271-1282, `careForFishPond` 1499-1505, `aerateFishPond` 608-613, `treatFishPond` 670-676, `advanceAquacultureNight` 887-1001. |
-| First persisted effect | Stock writes `fingerlings`, `stockedYearIndex/Day`, `growthDays`, `healthPct`, `survivalPct`, `ration` (1271-1282); Night writes health, survival, fingerlings, growthDays, water shortage, oxygen, disease (963-1000); harvest writes the fish lot and clears cycle fields (1379-1464). |
-| Ledger | Stocking capitalises to `livestock` (1262-1265); care to `feed` (1507-1510); aeration to `fuel` (604-607); treatment to `veterinary` (666-669); repair to `repairs` (744-752); mortality disposal to `losses` (1034-1047); sale to `livestock_sales` (1649-1656). |
+| Public tool/action and schema | `stock_fish_pond`, `manage_fish_pond`, `harvest_fish_pond`, `sell_fish` |
+| Registration/availability predicate | Pond exists; stocked for care/harvest; fish lot for sale |
+| Handler | `stockFishPond`, `careForFishPond`, `aerateFishPond`, `treatFishPond`, `repairFishPond`, `harvestFishPond`, `sellFish` |
+| Engine mutation | Stocking writes `fingerlings`, `stockedYearIndex/Day`, `growthDays 0`, `healthPct 100`, `survivalPct 100`, `ration 'plan'`; care writes `healthPct +10`, `lastCare*`, `ration`; Night writes `fingerlings`, `healthPct`, `survivalPct`, `growthDays`, `oxygenPct`, `diseasePressurePct`, `waterDeliveredLToday`, `waterShortagePct`, `conditionPct` |
+| Scheduler/Night caller | `advanceAquacultureNight` |
+| Persisted state | `extendedSystems.aquaculture.ponds[]`, inventory fish lot, ledger |
+| Observation/alert | `POND_CARE` notice, `POND_MORTALITY`, `POND_OXYGEN_ALERT`, `POND_DISEASE_ALERT` |
+| Recovery action | Care, aeration, treatment, repair |
+| Buyer/disposal gate | Not yet - this gate ends at the persisted mutation |
+| Ledger/NAV settlement | Stocking debits `livestock` and credits `cash`; care debits `feed`; aeration `fuel`; treatment `veterinary`; mortality posts `losses`/`cash` |
+| Exact source symbol | `animal-enterprises.ts#stockFishPond` (:1202-1281), `#advanceAquacultureNight` (:807-1095) |
+| Evidence class | source-verified |
 
-## Verdict: Fully functional
-Every first effect lands in persisted pond state or the ledger, and cash is re-derived from the ledger after each posting.
+## Assessment
+
+**Pass.** Every trigger writes persisted pond state and a real ledger leg. The
+Night mortality writes integer deaths back into `fingerlings` and posts disposal
+cents, and the oxygen/disease/water stamps persist on the pond.

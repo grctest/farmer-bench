@@ -1,47 +1,29 @@
-# Evidence-assembly-completeness audit
+# Evidence-assembly-completeness farmer - audit index
 
-Narrow systems lens: is an evidence bundle complete only when every section is
-present, and do release paths honor that completeness?
-
-- Entity: FarmBench validity evidence assembly.
-- Prompt: `prompts/extra-prompts/validity/15-evidence-assembly-completeness-farmer.md`
-- Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
-  Runtime **not re-probed**.
+Lens: an evidence bundle is complete only when every section is present and release paths honor that completeness.
 
 ## Overall verdict
 
-**Partially functional.** Completeness is real and enforced at the publication
-step: `evaluatePublicationGate` sets `allowed` only when
-`validityEvidenceComplete` holds (`src/farmbench/validity/publish-gate.ts:68-80`),
-and `validityEvidenceComplete` requires a publishable report plus every
-mandatory gate section (`src/farmbench/validity/evidence.ts:374-383`). The
-collection step, however, decides its exit code from the composite
-`publishable` (`report.publishable`, verifiers satisfied, performance parity)
-and never consults `missingEvidenceSections`, and `--base` can inject an
-externally supplied `v9` that suppresses the live boundary measurement
-(`src/farmbench/validity/evidence.ts:453-460`).
+**Conditional pass.** Assembly omits absent sections rather than defaulting them, absent sections evaluate to failing `missing()` gate results, and the `publish` path calls `validityEvidenceComplete` and refuses to publish an incomplete bundle (`src/farmbench/validity/publish-gate.ts:68-73`). The weaknesses are in the collection seam: `--base` evidence can supply V7 dominance (which has no production verifier) instead of the live sweep, and `--base` cannot carry V11/V12 at all, so disclosure evidence can never enter the collected artifact.
 
-Technical result: the publish gate is sound; the `--collect` step and `--base`
-merge are weaker than the docs imply.
+## Technical result
 
-Economic result: not applicable.
+- 0 High, 2 Medium, 2 Low, 2 Info findings (see `findings-and-fixes.md`).
+- Runtime: **not re-probed**. Source-only audit; `--collect` was not executed.
 
-Enhancement pass: verdict `Partially functional -> Partially functional`
-(unchanged). Counts: 2 confirmed, 1 corrected, 0 invalidated, 2 new
-(NEW-01 `--base` cannot supply V11/V12/V13; NEW-02 base V6 silently discarded).
+## Economic result
 
-## Stage documents
+Not applicable: this lens is evidence completeness, not farm economics. The 365-day season matters only as the source of attempt archives and result records; no economic rule changes.
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) | Fully functional |
-| 2 Assemble | [stage-02-assemble.md](stage-02-assemble.md) | Fully functional |
-| 3 Automated collection | [stage-03-automated-collection.md](stage-03-automated-collection.md) | Partially functional |
-| 4 Completeness check | [stage-04-completeness-check.md](stage-04-completeness-check.md) | Fully functional |
-| 5 Missing-section report | [stage-05-missing-section-report.md](stage-05-missing-section-report.md) | Partially functional |
-| 6 Partial probe | [stage-06-partial-probe.md](stage-06-partial-probe.md) | Partially functional |
-| 7 Release wiring | [stage-07-release-wiring.md](stage-07-release-wiring.md) | Fully functional |
-| 8 Evidence and settlement | [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md) | Partially functional |
+## Documents
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
+- `stage-1-orientation.md` ... `stage-8-evidence-settlement.md`.
+- `findings-and-fixes.md`.
+
+## Design docs cited
+
+`lat.md/validity-evidence.md#Automated evidence assembly`; `lat.md/validity.md#Publication gates`; `lat.md/validity-evidence.md#Baselines`; root `README.md`.
+
+## Source anchors
+
+`src/farmbench/validity/evidence.ts`, `src/farmbench/validity/gates.ts`, `src/farmbench/validity/publish-gate.ts`, `scripts/validity-gates.ts`, `scripts/release.ts`.

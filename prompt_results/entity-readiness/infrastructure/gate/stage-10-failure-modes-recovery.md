@@ -1,25 +1,26 @@
 # Stage 10 — Failure modes and recovery
 
-**Result: Partially functional** (specific non-destructive rejections; recovery exists; hints/guards weak).
+**Result: Partially functional.** Every gate failure has a specific, non-destructive refusal and an actionable path; the overdue readout and the registration boundary are defective (H-01, M-01).
 
 ## Evidence matrix
 
-| Failure mode | Rejection / effect | Actionable path | Source | Evidence |
+| Failure mode | Rejection / consequence | Recovery | Source | Evidence |
 | --- | --- | --- | --- | --- |
-| Overdue inspection | `INFRASTRUCTURE_INSPECTION_DUE` | `inspect_infrastructure_asset` | `infrastructure-assets.ts:3200-3207` | source-verified |
-| Failed asset | `INFRASTRUCTURE_FAILED` + kind code | `repair_infrastructure_asset` | `infrastructure-assets.ts:3199-3223` | source-verified |
-| Pasture block | `PASTURE_ASSET_FAILED` | `enablingTool: 'repair_infrastructure'` (wrong) | `housing.ts:515-522` | source-verified |
-| Repair not needed | `PRECONDITION_FAILED` `NO_REPAIR_NEEDED` | none | `registry/infrastructure.ts:326-331` | source-verified |
-| Repair unaffordable | `INSUFFICIENT_CASH` | earn cash | `registry/infrastructure.ts:333-338` | source-verified |
-| Construct invalid | `PRECONDITION_FAILED` | `start_work_order` | `registry/infrastructure.ts:279-292` | source-verified |
-| Construct exhausted | `PRECONDITION_FAILED` `NO_CONSTRUCT_REMAINING` | direct repair | `registry/infrastructure.ts:303-313` | source-verified |
-| Unknown asset | `UNKNOWN_ID` | register first | `registry/infrastructure.ts:262-264` | source-verified |
-| Storm at cap | −40 max per event | repair | `infrastructure-assets.ts:1255-1260` | source-verified |
-| Flood at cap | −15 (+runoff) | `protect_flood_assets`/repair | `infrastructure-assets.ts:1652-1663` | source-verified |
-| Lien-blocked sale | not gate-specific | marketing gates | n/a | not re-probed |
+| Overdue inspection | `INFRASTRUCTURE_INSPECTION_DUE` notice; asset watch enabling `inspect_infrastructure_asset`; Night risk | inspect | `src/farmbench/engine/infrastructure-assets.ts:3258-3270`, `:3331-3352` | source-verified |
+| Overdue readout | reported as a full year late right after the year boundary (H-01) | fix origin arithmetic | `src/farmbench/engine/infrastructure-service.ts:103-115` | source-verified |
+| Failed asset | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_GATE`; theft uplift; pasture block; NAV write-down | `repair_infrastructure_asset` | `src/farmbench/engine/infrastructure-assets.ts:3271-3367`; `farm-security.ts:76-95`; `housing.ts:594-601` | source-verified |
+| Blocked work | a gate is not an access-block kind; a failed gate blocks pasture assignment only | repair | `src/farmbench/engine/infrastructure-assets.ts:1249-1259`; `housing.ts:577-609` | source-verified |
+| Lost housing/storage capacity | not a gate service (barn/bin profiles only) | n/a | `infrastructure-assets.ts:1163-1233` | source-verified |
+| Raised spoilage | not a gate service (linked bin/silo/cooler only) | n/a | `infrastructure-assets.ts:1205-1233` | source-verified |
+| Storm damage at cap | ≤40 points per event, once per event id, may promote to failed | repair | `infrastructure-assets.ts:1330-1335`, `:1381`, `:1411` | source-verified |
+| Flood damage | ≤15 (+10 runoff) per event, once per event id, protection consumed | protect / repair | `infrastructure-assets.ts:1763-1774`, `:1891-1910` | source-verified |
+| Lien-blocked sale | no sale outlet exists for infrastructure assets | n/a | `src/farmbench/tools/registry/infrastructure.ts:132-1099` | source-verified |
+| Repair with no need | `PRECONDITION_FAILED` `NO_REPAIR_NEEDED`, state unchanged | none needed | `src/farmbench/tools/registry/infrastructure.ts:350-356` | source-verified |
+| Repair without cash | `INSUFFICIENT_CASH` naming `borrow_operating_line`, state unchanged | borrow | `src/farmbench/tools/registry/infrastructure.ts:357-366` | source-verified |
+| Bad construct claim | `PRECONDITION_FAILED` when the order is missing, incomplete or not bound to the asset; `NO_CONSTRUCT_REMAINING` on replay | use a real completed order | `src/farmbench/tools/registry/infrastructure.ts:290-337` | source-verified |
+| Unknown asset | `UNKNOWN_ID`, state unchanged | register first | `src/farmbench/tools/registry/infrastructure.ts:283-288`, `:261-267` | source-verified |
+| Registration over cap / bad field | **accepted**, cash posted, next invariant throws (M-01) | refuse at the boundary | `src/farmbench/engine/infrastructure-assets.ts:733-774`, `:3076-3097` | source-verified |
 
 ## Trace
 
-Rejections return the original state with a typed code and data; a rejected repair cannot mint condition or cash because the tool returns before `repairInfrastructureAsset`, which itself re-checks need (`:975`).
-
-Weak spots: **F-05** (pasture hint names an action, not the tool); **F-01** (capacity overrun is an invariant throw, not a clean rejection); **F-04** (construct completion needs a follow-up repair call that is easy to miss).
+The recovery graph is complete for the gate: inspect → (fail) → repair or construct → service restored; storm/flood → protect or repair; theft uplift → repair. Every refusal returns the original state, so a rejected call cannot mint condition or cash: the repair tool validates need and cash before `repairInfrastructureAsset`, and the construct path validates the order binding before `applyInfrastructureConstruction`. The two defects are boundary/clock defects, not refund defects.

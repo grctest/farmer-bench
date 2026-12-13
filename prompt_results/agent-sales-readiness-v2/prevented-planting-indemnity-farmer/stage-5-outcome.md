@@ -1,43 +1,44 @@
 # Stage 5 - Outcome
 
-Question: does a fixed-seed year show one real cash posting while an unfiled or duplicate
-notice pays nothing?
+Does a fixed-seed year show one real cash posting while an unfiled or duplicate notice pays
+nothing?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, file a prevented-planting
+  claim while a corn stand exists elsewhere on the farm, settle it at Night, then replay.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
+  the posting code.
 
-| Item | Surface | Source symbol | Evidence |
-| --- | --- | --- | --- |
-| Indemnity maths | `preventedPlantingCentsForCrop` | `acres x guarantee/acre x crop factor` | `src/farmbench/engine/insurance-engine.ts:304` |
-| Guarantee | `insuranceGuaranteeCentsPerAcre` | `aph x coverage x projectedPrice` | `src/farmbench/engine/insurance-engine.ts:245` |
-| Cash posting | `settleDuePreventedPlanting` | `cash` debit / `other_income` credit, then paid marker | `src/farmbench/engine/insurance-engine.ts:498` |
-| Unfiled case | no scheduled item | settlement filters `kind === PREVENTED_PLANTING_KIND` | `src/farmbench/engine/insurance-engine.ts:451` |
-| Duplicate case | paid marker / in-pass set | dropped with notice, no posting | `src/farmbench/engine/insurance-engine.ts:470` |
-| Ledger integrity | `postLedgerEntry` | balanced posting required | `src/farmbench/engine/ledger.ts` |
+## Source symbols inspected
 
-## What works
+- `src/farmbench/engine/insurance-engine.ts#preventedPlantingAcresBlock` :655-678,
+  `#settleDuePreventedPlanting` :681-827.
+- `src/farmbench/tools/registry/insurance.ts:810-892` (filing gate and acre pools).
+- `src/farmbench/engine/finance/lending-night.ts:116` - Night caller.
 
-- An honest claim posts exactly one balanced entry, updates `finance.cashCents` from the ledger,
-  removes the scheduled item and stamps the paid marker.
-- An unfiled claim has nothing scheduled, so nothing settles.
-- A duplicate is dropped without a posting.
+## Verdict: dead end
 
-## What is broken or missing
+Works:
 
-- **A claim does not require the acres to be unplanted.** The handler checks policy, event,
-  coverage, acreage report and acre caps, but never checks that the claimed acres have no crop
-  stand and were not harvested (`src/farmbench/tools/registry/insurance.ts:602-746`). The
-  year-end crop settlement is a separate path, so the same acres can collect both a
-  prevented-planting indemnity and a harvested-crop indemnity.
-- **Final planting day and Dec 10 cutoff are not gated.** `rmaClaimTimeliness` is only used by
-  `report_crop_loss` (`insurance-engine.ts:827`); the prevented-planting handler accepts a claim
-  whenever the event is active, even after `finalPlantingDay`.
-- The claim pays per event (see stage 4), so the "one posting" property is per event, not per year.
+- The settlement posts exactly one balanced entry (cash debit / `other_income` credit) per
+  claim identity, drops a duplicate, and re-checks that the claimed crop acres are still
+  unplanted before paying (`insurance-engine.ts:727-827`).
+- An unfiled claim cannot settle: a scheduled item with no persisted acre marker is
+  dropped with `PREVENTED_PLANTING_CLAIM_MISSING` (:733-768).
 
-## Fixes
+Broken (F69-01):
 
-- Require the claimed acres to be unplanted (no stand on those acres, not in `harvestLog`) and cap
-  cumulative claimed acres per policy year.
-- Reject claims after the crop's `finalPlantingDay` (and the Dec 10 hard cutoff), returning the same
-  timeliness reasons as the crop-loss path.
-- Add positive/negative regressions: a genuine prevented-planting year pays once; a planted-and-harvested
-  acre claimed as prevented pays zero; a second event does not re-pay.
+- `preventedPlantingAcresBlock` scans **every field on the farm** for a stand of the crop and
+  the whole harvest log for harvested acres of the crop (`insurance-engine.ts:663-677`).
+  Any single acre of corn anywhere blocks a corn prevented-planting claim - at filing
+  (`insurance.ts:810-827`) and again at settlement (:728-742). A diversified farm that
+  plants any of the insured crop can never collect prevented planting, even for a field
+  that was genuinely unplantable, and the tool exposes no per-field or per-acreage scope.
+- Exact-day settlement (`item.dueDay === clock.day`, :685-691) has no overdue catch-up: if
+  the Night pass does not run on the filing day, the item is stranded forever (F69-06).
+
+Fix: scope the planted/harvested check to the policy's fields or the claimed acreage (or
+subtract already-planted acres from the pool), and settle overdue items rather than only
+same-day ones.
+
+Findings: F69-01, F69-06.

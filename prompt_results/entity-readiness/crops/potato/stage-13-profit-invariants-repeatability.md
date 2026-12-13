@@ -1,52 +1,38 @@
-# Stage 13 - Profit, invariants and repeatability (potato)
+# Stage 13 - Profit, invariants and repeatability
 
-**Stage question:** Can a fixed-seed 365-day potato year reconcile seed, N, lime, protection, fuel, curing/cellar, freight, insurance and custom work through a graded sale, receivables, inventory and NAV, then repeat with the 3-year rotation and mandatory plow durable and guard paths failing safely - without inferring profitability from the reference gross?
+**Stage verdict: Partially functional technically; economic viability not established.**
+**Evidence basis:** source-only; runtime **not re-probed**. No fixed-seed 365-day run was executed.
 
-**Evidence class:** source-verified for wiring; **economic result not established** (no run executed). Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | All stage tools registered. |
-| Reachable | Pass | source-verified | Opening farm supports field work. |
-| Executed | Partial | source-verified | Components wired; whole-year path not executed. |
-| Effective | Partial | source-verified | Grade/blight/storage/plow move realised value down. |
-| Observable & recoverable | Pass | source-verified | Observation, alerts, deadlines. |
-| Settled & durable | Pass | source-verified | Ledger/NAV/invariants survive tick and year. |
-| Repeatable & economical | **Not established** | - | Requires a fixed-seed run; none performed. |
+Reconcile a fixed-seed potato year through seed pieces (2,200 lb/ac), N at 200 lb/ac, lime, crop protection, fuel, curing/cellar cost, freight, insurance and custom work, then through the graded sale, receivables, inventory and NAV. The 550 cwt/ac x 1,200¢/cwt figure is a large paper gross, not realised revenue. Grade downgrade, blight, cure failure, 1-12%/30-day loss and the plow must move the realised figure. A second season must prove the three-year rotation, pathogen pressure and mandatory plow are durable, and guard paths must fail safely (late planting, blight harvest, no cure, warm cellar).
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Tick orchestrates systems | `src/farmbench/engine/tick.ts#runTick` | source-verified | confirmed |
-| Observation built per tick | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | confirmed |
-| Ledger posting | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | confirmed |
-| Scoring includes assets/liabilities | `src/farmbench/engine/scoring.ts#scoreFarmRun`; `scoring-nav-helpers.ts` | source-verified | confirmed |
-| Invariants across tick/year | `state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
-| Rotation durable | `ROTATION_INTERVAL_YEARS.potato = 3` + field history bounded to 4 seasons | source-verified | confirmed |
-| Plow durable | plow marker set at harvest, held across year boundary (`PLOW_OBLIGATION_HISTORY_MARKERS` `field-history.ts:788`) | source-verified | confirmed |
-| Reference gross is paper | 550 cwt/ac x 1,200 c/cwt = 660,000 c/ac (`potato.json`) | source-verified (arithmetic) | confirmed as paper only |
-| Guard paths fail safely | late planting void 0.7; blight -> sample; no cure -> lower storability; warm cellar -> multiplier up to 3 | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Reference is an illustration | `catalog/data/crops/potato.json` (`yield_ceiling 550 cwt`, `base_price 1200`, `basis: contract_estimate`) | source-verified |
+| Costs post | seed/fertiliser consumption (`crop-operations.ts`), fuel/wear (`src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`), cellar/storage Night debits (`advanceStoredCropQuality`), freight (`src/farmbench/engine/elevator.ts` / haul path) | source-verified |
+| Graded sale | `market-sale-paths.ts#settledLotPriceCents`; specialty settlement | source-verified |
+| NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` | source-verified |
+| Invariants across tick/year | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/tick.ts#runTick` | source-verified |
+| Rotation and pathogen memory | `ROTATION_INTERVAL_YEARS.potato = 3`, `rotationPathogenPressure` (solanaceae), bounded four-season history in `src/farmbench/engine/field-history.ts` | source-verified |
+| Mandatory plow durable | `plowRequiredNext` set at harvest, held at plant, cleared only by till | source-verified |
+| Guard paths fail safely | late planting (`finalPlantingCoverage`), blight harvest (`potatoBlightTimingAdjustment`), warm cellar (`rootCellarConditionMultiplier`), no cure (POT-02) | source-verified |
+| Bankruptcy gate | `src/farmbench/engine/scoring.ts#bankruptcyReason` | source-verified |
 
 ## End-to-end trace
 
-1. **Tools** - the full season chain (plant, spray, fertilise, harvest, store, sell).
-2. **Schema/registration** - registry entries in `TOOL_REGISTRY`, filtered by `availableToolsForState`.
-3. **Handler** - per-tool handlers in the registry groups.
-4. **Engine mutation** - agronomy, crop completion, storage, market systems.
-5. **Scheduler/Night** - work-order scheduler and nightly passes (`labor-system.ts#runNightDomainPasses`).
-6. **Observation** - `buildObservation`, alerts.
-7. **Ledger/NAV** - `postLedgerEntry`, NAV helpers.
-8. **Invariants** - `assertStateInvariants`.
+- **Public tool/action:** the full season surface (`order_input`, `plant_field`, `fertilise_field`, `spray_field`, `harvest_field`, `store_root_crop`, sale tools, `end_day`/`end_phase`).
+- **Schema/registration/availability:** per-domain groups; phase gating in `src/farmbench/tools/registry.ts#availableToolsForState`.
+- **Handler:** `invokeTool` dispatch.
+- **Engine mutation:** field, inventory, ledger, finance.
+- **Scheduler/Night caller:** `src/farmbench/engine/tick.ts#runTick`; scheduler, market and finance systems.
+- **Persisted state/invariants:** full `FarmState`.
+- **Observation/alert:** `buildObservation`.
+- **Ledger/NAV settlement:** `postLedgerEntry`; NAV in `scoreFarmRun`.
 
-## Source-verified specifics
+## Discrepancies and limits
 
-- The reference gross of 660,000 c/ac is not realised revenue: grade discount (sample 0.15), the <=1 value factor, the 1-12%/30-day storage loss, blame blight (quality down to 0.4), and the plow duty (0.85 next-year planting penalty) all reduce it.
-- Rotation and plow are enforced economically and across the year boundary, so a second season is structurally supported.
-
-## Gaps
-
-- **Economic viability: not established.** No fixed-seed 365-day run was executed (prohibited: no `bun test`, no live provider). Source-derived arithmetic can show the reference is an upper bound, not that any seed is profitable.
-- Whole-year reachability (cash to buy seed/fertilizer at opening) was not executed.
+- **POT-01 (High)** blocks the cellar loop on the zoned path; **POT-02..POT-06** distort the cure, outlet, machine, channel and disease inputs. An economic claim is premature.
+- No run was executed, so no profitability, second-season or terminal-state claim is made.

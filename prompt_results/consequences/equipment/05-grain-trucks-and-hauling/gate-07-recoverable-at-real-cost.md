@@ -1,15 +1,28 @@
 # Gate 7 — Recoverable at real cost
 
-| Field | Value |
-|---|---|
-| Public tool/action | split load, clean trailer, `repair_machine`, `schedule_maintenance`, `refuel`, second truck, custom haul |
-| Engine symbols | `[[src/farmbench/engine/machinery.ts#applyIdempotentRepair]]`, trailer cleanout handler |
-| Ledger | cleanout/repair/fuel debits once |
-| Evidence class | source-verified (repair idempotency) / partially verified (cleanout) |
+**Gate verdict: PARTIAL.** Split loads, repair, refuel and a second truck are reachable; trailer cleaning and spill containment are not; freight is not recoverable after refusal or cancellation.
 
-Assessment: repair and fuel recovery are the shared machinery paths (once-keyed).
-Trailer cleanout is the named recovery for a carryover block, but it is not a
-registered tool (`clean_trailer_bed` exists only as a constant,
-`crop-haul.ts:41`) and `recordTrailerBedCleanout` has no caller; the engine
-helper itself is once-keyed (`crop-haul.ts:252`), yet unreachable. Recovery for a
-carryover block is therefore not actually available.
+## Recovery comparison (source-verified)
+
+| Recovery | Tool | Cost | Bounded effect | Once guard |
+|---|---|---|---|---|
+| Split load | `haul_load {bushels}` again | second freight | moves remaining grain | lot reservation prevents overlap |
+| Wait for thaw | `advance_one_day` | time | axle limit lifts after April | n/a |
+| Repair/refuel | `repair_machine`, `refuel` | quote / fuel price | bounded | repair once-key |
+| Service | `schedule_maintenance` | `2% value + 12,000c` | full condition, clears downtime | clock reset |
+| Second truck | `buy_machine`/`lease_machine` | 4,500,000c / 101,250c month | independent slot | duplicate check |
+| Rebook delivery | `schedule_delivery` | booking cost | new slot | booking id |
+| Clean trailer bed | **`clean_trailer_bed` missing** | n/a | n/a | n/a |
+| Contain haul spill | **no action** | n/a | n/a | n/a |
+| Custom haul | `hire_contractor` | pool rate | parallel capacity | booking window |
+
+## Bypass check
+
+- Freight is posted in `haul_load` before completion. If the haul is cancelled or the completion refuses (pest gate / carryover), no reversal is posted: `reverseWorkOrderCosts` is called only for a blocked bale, and the freight memo (`Haul freight: <id> to <dest>`) is not the `<id> costs` memo it reverses.
+- Caller payload/price labels cannot raise the gate: the load gate reads the catalog row and calibrated constants.
+- The received-lot id is deterministic, so a duplicate completion cannot mint a second receipt or fee.
+- Repair is once-keyed.
+
+## Evidence
+
+Source-verified; integer cents.

@@ -1,54 +1,55 @@
-# Verification - transplant nursery farmer
-
-## What was verified
-
-- Registry exposure and single registration of `raise_transplants` and `plant_transplants` (`crop-animal-expansion.ts:845-1038`).
-- Batch lifecycle live: `raiseTransplants` -> `createPlantingWorkOrder` -> `useTransplantBatch`, with queueing returning `PLANTING_NOT_BOUND` and no batch consumption (`crop-animal-expansion.ts:935-976`).
-- Night health advance is wired (`labor-system.ts:511`).
-- Consumption of the health factor at settlement in both field (`crop-completion.ts:922-934`) and zone (`crop-zone-commit.ts:270-288`) paths.
-- Alerts are wired to `manage_greenhouse action=status` and the observe view (`greenhouse.ts:268`, `observe-views.ts:4083`).
-- The F102-01 prior claim is not reproducible in current source.
-
-## What was not verified
-
-- No 365-day run, no dispatcher probe, no `bun test`, no check chain (not authorized / not run). Runtime is "not re-probed".
-- Economic profitability of the strategy is not proven; no market-price walk or sale simulation was run.
-- Exported JSON schema for `raise_transplants` (it declares no `inputSchema`; only runtime parsing was read).
-
-## Search queries used
-
-- `grep` over `src/farmbench/**/*.ts` for `transplantBonusPct|transplantHealthPct|advanceTransplantNight|transplantAlerts|useTransplantBatch|raiseTransplants|transplantWeatherFactor|transplantHealthPopulationFactor`.
-- `grep` over `src/farmbench/tools/**/*.ts` for `raise_transplants|plant_transplants|useTransplantBatch|raiseTransplants`.
-- `grep` for `zoneStandPlanterParity|applyReplantFieldCompletion`.
-- `grep` for `export function establishmentBonusPct`.
-
-## Evidence summary
-
-| Claim | Class | Anchor |
-| --- | --- | --- |
-| Batch caps and id generation | source-verified | `transplants.ts:173-174, 297-311` |
-| Hand-off consumes batch into work order | source-verified | `crop-animal-expansion.ts:915-976` |
-| Health reaches population | source-verified | `crop-completion.ts:933`, `crop-zone-commit.ts:278` |
-| Bonus masked by persisted 0 | source-verified | `crop-completion.ts:999`, `observe-views.ts:582`, `yield.ts:499-514` |
-| Weather floor 0.9 | source-verified | `transplants.ts:342-351` |
+# Verification - transplant-nursery-farmer
 
 ## Fixed setup
 
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon
+365 days. **Runtime not re-probed** (no dispatcher probe authorized). No test suite or
+full check chain was run, per the batch rules.
 
-## Enhancement pass
+## Verified (source-verified)
 
-Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed):
+- One `raise_transplants` and one `plant_transplants` registration
+  (`crop-animal-expansion.ts:845,883`).
+- Bounded batches with unique `TRANS-<year>-<seq>` ids, cell and batch caps, cash
+  gate, structure/crop gates (`transplants.ts#raiseTransplants`).
+- Batch consumed into a real planting work order or queued with
+  `enablingTool: get_action_capacity`; rollback on failure; restore on abandonment
+  (`#useTransplantBatch`; `scheduler/index.ts:147,2380`; `carry-over.ts:792`).
+- Batch health exists and is updated at Night; it multiplies stand population at
+  completion; frost stand failure applies its own risk
+  (`advanceTransplantNight`, `crop-completion.ts:920-935`, `water-rights.ts:1293`).
+- Alerts publish readiness, expiry and health with enabling tools
+  (`transplantAlerts`; `manage_greenhouse status`).
+- A zero-health batch is still plantable (F102-02).
+- No nursery enterprise margin exists (grep) and no fixed-seed run exists.
 
-- **F102-N1 (Confirmed, Medium)** - `crop-completion.ts:999` still nullish-coalesces `establishmentBonusPct ?? transplantBonusPct ?? 0`, and `:1233` still persists `establishmentBonusPct: 0` at harvest; the readout mirrors it at `observe-views.ts:582`. A second-cycle transplant premium is still masked.
-- **F102-L1 (Confirmed, Low)** - `transplants.ts:342-351` still floors the weather factor at 0.9; weather cannot kill a batch.
-- **F102-L2 (Confirmed, Low)** - expired alert still points at `raise_transplants` (`transplants.ts:504-525`) while `raiseTransplants` prunes expired batches (`:263-266`).
-- **F102-L3 (Confirmed, Low)** - `advanceTransplantNight` still returns batches unchanged when the nursery has no `greenhouseClimate` (`transplants.ts:443-446`).
-- **F102-01 prior High (Confirmed resolved)** - `healthPct` exists (`transplants.ts:82`), the health factor reaches stand population in both paths (`crop-completion.ts:922-934`, `crop-zone-commit.ts:270-279`), and 0 health yields factor 0 (`:214-220`).
-- **NEW-01 (New, Medium)** - zone settlement reads the transplant bonus as a percentage (`crop-zone-commit.ts:280-287`) while the handler stores a fraction (`crop-animal-expansion.ts:1009-1012`; unit set at `transplants.ts:402-409`, bounded `0..0.05` at `invariants-foundation.ts:95-98`), so the zone-path premium is applied at 1/100 strength.
+## Not verified
 
-What could not be re-verified: any runtime behaviour (no dispatcher probe, `bun test`, check chain, model provider or lat CLI), the 365-day economics, and the exported schema of `raise_transplants`.
+- Any runtime outcome or profitability (not re-probed).
+- Whether plugs pay for themselves over two cycles under a fixed seed.
+- Exact stand-population arithmetic in a live crop completion.
+- Year-boundary behavior of batches and reservations in a live run.
 
-Queries used in this pass: `establishmentBonusPct|transplantBonusPct|transplantHealth` over `src/farmbench/**/*.ts`; `restoreTransplantBatchAfterAbandonedPlanting|clearTransplantFieldMarkers`; `advanceTransplantNight|transplantAlerts`; `transplantHealthFactor` in `crop-zone-commit.ts`.
+## Queries used
 
-Evidence-class summary: every enhancement claim is **source-verified** (file:line); none is committed-artifact, runtime-probed or historical. Runtime remains "not re-probed".
+- `grep` for `TRANSPLANT_CROPS`, `raiseTransplants`, `useTransplantBatch`,
+  `transplantAlerts`, `advanceTransplantNight`, `transplantHealthPopulationFactor`,
+  `transplantWeatherFactor` and their callers.
+- `grep transplantHealthPct|transplantHealthFactor|transplantBonusPct|establishmentBonusPct`
+  across `src/farmbench`.
+- `grep frostStandFailed|failedStandRisk` across `src/farmbench`.
+- `grep restoreTransplantBatchAfterAbandonedPlanting` call sites.
+- Direct reads of `transplants.ts`, `crop-completion.ts:890-1010`,
+  `crop-zone-commit.ts:810-850`, `registry/crop-animal-expansion.ts:835-1035`.
+
+## Environment
+
+Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
+`lat search` returned no results in this environment, so direct reads and `grep` were
+used.
+
+## Evidence summary
+
+The plug lifecycle is implemented end-to-end (raise, reserve, plant, restore, health,
+alerts, stand effect). F102-01 is resolved; the remaining gap is the zero-health
+planting guard and the absence of fixed-seed economics.

@@ -1,90 +1,57 @@
-# Verification - welfare-premium farmer
+# Verification - welfare premium farmer
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime behavior was **not re-probed**: no `bun test`, no check chain, no model provider, no
-dispatcher probe (none authorized).
+| Item | Value |
+| --- | --- |
+| Seed | `42` (recorded setup; no run executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | "standard diversified farm" via `buildStartingState` |
+| Horizon | 365 days |
+| Date of audit | 2026-12-13 |
 
-## What was verified (source-verified)
+## Evidence classes
 
-- `herdWelfare` derives score, band, standard flag and premium from one persisted set of signals
-  (`src/farmbench/engine/livestock-welfare.ts:96-227`).
-- `welfarePremiumMultiplier` is applied at the sell, sell_product, market, auction, cull and
-  processor paths (`registry-livestock.ts:2739`, `registry-livestock-sales.ts:954`,
-  `markets.ts:1861`, `livestock-processing.ts:1014`/`:1138`, `registry-livestock-depth.ts:399`).
-- `farmMeetsWelfareStandard` is used only by certification and processor/auction depth
-  (`certifications.ts:395`, `registry-livestock-depth.ts:581`, `:871`) - not the primary outlets.
-- `livestockSaleGate` has no welfare branch.
-- `transportWelfare` drives shrink, mortality and payout (`livestock-welfare.ts:331-377`); the
-  processor floor rejects below standard (`livestock-processing.ts:1131-1150`).
-- `DELIVERY_WELFARE_FLOOR` aliases the canonical minimum (`livestock-processing.ts:481`,
-  `livestock-constants.ts:7`); `PROCESSOR_WELFARE_MINIMUM` no longer exists.
-- Care ledger derives staleness/neglect and backs reserves (`care.ts:402-492`,
-  `animal-care.ts:541-591`).
-- Housing and density feed the welfare score (`livestock-welfare.ts:101-144`).
+- **source-verified** - read from current source at the cited symbol (all findings).
+- **committed-artifact** - dated repo artifacts read but not treated as current proof (prior reports).
+- **runtime-probed** - none. No fixed-seed dispatcher probe was authorized; runtime behavior is **not re-probed**.
+- **historical** - prior reports (WP-01, WP-03) consulted after the source pass, for ID preservation only.
 
-## What was not verified
+## Source map read
 
-- A profitable welfare-premium season (needs a probe).
-- Actual band-to-revenue deltas under seed 42.
-- Runtime dispatcher acceptance of every alias (source schema read only).
+- Registry/dispatch: `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY:787`, `mutationToolArgKeys:347-368`, `availableToolsForState:955-979`, `providerVisibleTools:986-988`, `exportToolSchemas:1052-1114`), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME:303-331`, `fallbackArgKeysFor:1411-1430`), `src/farmbench/tools/registry-types.ts` (`normalizeToolArgKeys:358-406`), `src/farmbench/runner/tool-validation.ts` (`validateToolArgs:286-351`), `src/farmbench/runner/dispatcher.ts` (`invokeTool:924`, `invokeToolCore:1008`).
+- Welfare/care: `src/farmbench/engine/livestock-welfare.ts`, `care.ts`, `livestock-husbandry.ts`, `routine-husbandry.ts`, `livestock-constants.ts`.
+- Housing/grazing: `housing.ts`, `housing-grazing.ts`, `grazing.ts`, `src/farmbench/tools/registry/housing.ts`.
+- Processing/transport/sales: `livestock-processing.ts`, `registry-livestock-sales.ts`, `registry-livestock.ts`, `registry-livestock-depth.ts`, `markets.ts`, `animal-care.ts`.
+- Tick: `livestock-tick.ts:1307-1323` (stocking), calving paths.
+- Invariants/scoring: `src/farmbench/engine/state/invariants.ts`, `scoring.ts`.
+- Docs: `lat.md/livestock-systems.md`, `community-welfare.md`, `livestock.md`, `enterprise-economics.md`, `compliance-trade.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `README.md`, `CHANGELOG.md`. `lat.md/agent-readiness.md`, `remediation-state.md` and `code-quality-improvements.md` do not exist in this checkout; `lat search` returned no results (semantic search unavailable), so direct reads and `grep` were used.
 
-## rg / grep queries used
+## Verified (source)
 
-- `welfarePremiumMultiplier|farmMeetsWelfareStandard|transportWelfare|herdWelfare|welfareBand|procedureSaleMultiplier|PROCESSOR_WELFARE_MINIMUM`
-  - located definitions and all callers.
-- `DELIVERY_WELFARE_FLOOR|PROCESSOR_WELFARE_MINIMUM|WELFARE_MINIMUM_STANDARD` - resolved the stale note.
-- `herdIsNeglected|careDutyCoverage|daysSinceFed` - located care consumers.
-- `name: 'get_welfare_report'|...` - confirmed tool registration.
+- `get_welfare_report` registration and one-score consistency.
+- Welfare components and their persisted inputs; premium/discount curve; buyer-standard flag; processor floor sharing the canonical minimum (WP-03 resolved).
+- Care task authority, neglect flow, standing duties.
+- Housing matrix, capacity/failed-barn gate, pasture assignment, rotation rest gate, stocking density penalties in the tick.
+- Calving/procedure/shearing paths and their guards.
+- Transport math and per-outlet application, including the missing auction violation record.
 
-## Evidence summary
+## Not verified in this batch
 
-| Class | Used |
-|-------|------|
-| source-verified | yes (all findings) |
-| committed-artifact | only for economic framing |
-| runtime-probed | no |
-| historical | prior WP-01/WP-03 notes treated as leads, re-checked |
+- Any runtime behavior (dispatcher acceptance, seeded welfare outcomes, 365-day premium economics) - **not re-probed**.
+- No test suite or check chain was run (workspace rules); test files were not executed.
+- `lat check` was not run; no `lat.md/` edits were made.
 
-## Not re-probed note
+## Queries run
 
-Source arithmetic can prove a defect or an economic bound (the +8%/-10% premium spread) but cannot
-prove a dispatcher path succeeds.
+- `lat search` -> no results (no semantic key); direct reads and `grep` for `welfareBand`, `welfarePremiumMultiplier`, `herdWelfare`, `farmWelfare`, `farmMeetsWelfareStandard`, `transportWelfare`, `careStatus`, `herdIsNeglected`, `dystociaAtCalving`, `shearingYield`, `applyWoolClip`, `HOUSING_GUIDE_MATRIX`, `checkHousingCapacity`, `stockingDensityAuHa`, `overstockingConditionPenalty`, `processorDeliveryAcceptance`, `DELIVERY_WELFARE_FLOOR`, `recordWelfareViolation`.
+- Python one-liners reading `src/farmbench/tools/input-schema-fallbacks.json` (data inspection only).
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified against current source (seed 42 setup recorded; runtime **not re-probed**, no
-dispatcher probe authorized):
+- None observed: the workspace mount was readable; no EIO retries were needed.
+- Semantic search unavailable (no API key); tooling limitation, not a source finding.
 
-- WP-50-A confirmed: `farmMeetsWelfareStandard` gates only certification
-  (`certifications.ts:395`); the processor path gates on the per-herd score
-  (`registry-livestock-depth.ts:582`) and only reports the farm flag (`:871`);
-  `livestockSaleGate` has no welfare branch (imports `procedureSaleMultiplier` at
-  `livestock-sale-gate.ts:45`). Fix flagged Needs improvement because the gate is shared with
-  product outlets.
-- WP-50-B confirmed by arithmetic: `WELFARE_MAX_PREMIUM = 0.08` and the multiplier is 0.9 at score
-  0, 1.0 at 50, 1.08 at 100 (`livestock-welfare.ts:27-30`, `:77-93`).
-- WP-50-C confirmed: `DELIVERY_WELFARE_FLOOR` aliases the canonical minimum
-  (`livestock-processing.ts:481`, `livestock-constants.ts:7`); no `PROCESSOR_WELFARE_MINIMUM`
-  remains.
-- WP-50-D corrected: `farmMeetsWelfareStandard` is `belowStandardCount === 0`
-  (`livestock-welfare.ts:280`, `:286-288`), not a head-weighted average; only the flag-vs-per-herd
-  premium mismatch remains.
-- NEW-01: `herdWelfare`'s space score uses `HERD_HOUSING_CAPS` (`livestock-welfare.ts:101-110`);
-  `checkHousingCapacity`/`housingOccupancy` (`housing.ts:564-601`) are enforced only at move time
-  (`registry/housing.ts:395`, `registry-livestock-sales.ts:1768`, `poultry.ts:357`), so assigned
-  housing capacity never reaches the welfare index.
+## Deliverable set
 
-Could not be re-verified without a run: a profitable welfare season, band-to-revenue deltas under
-seed 42, and dispatcher acceptance of every alias.
-
-Queries used: `farmMeetsWelfareStandard|welfarePremiumMultiplier|WELFARE_MINIMUM_STANDARD|DELIVERY_WELFARE_FLOOR|PROCESSOR_WELFARE_MINIMUM`;
-`checkHousingCapacity`; `HERD_HOUSING_CAPS`; `priorCropHistory` (ruled out for this lens). Direct
-reads of `engine/livestock-welfare.ts`, `engine/housing.ts:150-660`,
-`engine/livestock-health.ts:380-465`, `tools/livestock/registry-livestock-depth.ts:540-630,
-840-900`, `engine/livestock-sale-gate.ts:1-120`, `engine/livestock-constants.ts:1-60`, and
-`prompts/scenario-prompts/50-welfare-premium-farmer.md`.
-
-Evidence-class summary: source-verified for every disposition; no new committed-artifact,
-runtime-probed or historical claims.
+`README.md`, `01-orientation.md`, `02-care-ledgers.md`, `03-housing-stocking.md`, `04-husbandry.md`, `05-transport.md`, `06-premium-settlement.md`, `07-profit.md`, `findings-and-fixes.md`, `verification.md`.

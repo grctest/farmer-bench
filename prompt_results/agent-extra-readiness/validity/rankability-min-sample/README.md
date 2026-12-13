@@ -1,32 +1,39 @@
-# Rankability and minimum-sample audit
+# Rankability and minimum sample - fresh audit
 
-**Lens:** only rankable outcomes enter leaderboards and small samples cannot be published as strong results.
-**Entity:** FarmBench rankability policy (`src/farmbench/runner/rankability.ts`) and leaderboard builder (`src/farmbench/runner/results.ts#buildLeaderboard`).
-**Verdict:** Partially functional.
-**Technical result:** The shared `isRankable` predicate is live across manifests, reports, gates and result records, and non-rankable attempts are filtered before medians. But the primary board builder does not request publication mode, so fewer than five ranked runs are only annotated `smallSample`; the hard block lives in the CLI wrapper and V10. `replaceHarnessFailedAttempt` has no in-repo live caller, and the bare predicate treats an outcome-less record as rankable.
-**Economic result:** Ranked medians exclude failed attempts, so a small board can still be written to disk by non-CLI callers with an inflated-looking median. No NAV change.
+- Prompt: `prompts/extra-prompts/validity/07-rankability-min-sample-farmer.md`
+- Output: `prompt_results/agent-extra-readiness/validity/rankability-min-sample/`
+- Evidence mode: **source-verified only**. Per the re-run rules no app, dispatcher probe, full suite or live provider was run; runtime behaviour is "not re-probed".
 
-## Stage index
+## Verdict
 
-| Stage | Document | Gate summary |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](./stage-1-orientation.md) | Rankable set and minimum documented |
-| 2 Outcome classification | [stage-2-outcome-classification.md](./stage-2-outcome-classification.md) | Shared predicate live |
-| 3 Exclusion check | [stage-3-exclusion-check.md](./stage-3-exclusion-check.md) | Filtered in season paths |
-| 4 Failed-attempt handling | [stage-4-failed-attempt-handling.md](./stage-4-failed-attempt-handling.md) | Manual replacement only |
-| 5 Leaderboard build | [stage-5-leaderboard-build.md](./stage-5-leaderboard-build.md) | Throws on excluded by default |
-| 6 Small-sample probe | [stage-6-small-sample-probe.md](./stage-6-small-sample-probe.md) | Advisory by default |
-| 7 Strong-claim check | [stage-7-strong-claim-check.md](./stage-7-strong-claim-check.md) | Hard only via CLI/V10 |
-| 8 Evidence and settlement | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Annotated, not blocked |
+The exclusion policy is real and shared: `isRankable`/`shouldExcludeFromRanking` exclude explicit flags, failure classes, unverified delegated work and non-`completed`/`bankrupt` outcomes; season leaderboards and the V2 gate use them. The five-run minimum is enforced on the main publication paths (`publication: true` throws in `buildLeaderboard`, the season CLI sets it by default, `farmbench leaderboard` exits 2, and `farmbench publish` always injects V10).
 
-## Enhancement pass
+The seams are at the edges: `buildLeaderboard` only *annotates* `smallSample` unless the caller opts into `publication: true`, and `exportLeaderboard` writes the board to disk before any size check - so a sub-five board can be persisted through the public API/CLI fallback. V10 also trusts a supplied board's `runCount` instead of recomputing rankability, is absent from the mandatory gate set, and the harness-failure replacement helper has no live caller even though season close requires a started replacement.
 
-Re-verified against current source (no runtime re-probe). Counts: 5 confirmed,
-0 corrected, 0 invalidated, 1 new. Verdict:
-`Partially functional -> Partially functional` (unchanged). New: V10 has two
-authorities - `--collect` can be publishable with no ranked evidence while
-`publish` always injects V10 (NEW-01, Medium).
+## Severity counts
 
-See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 1 |
+| Medium | 4 |
+| Low | 3 |
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days (audit brief). Runtime not re-probed.
+## Documents
+
+| Document | Prompt stage | Purpose |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | 1 | Rankable outcomes and the minimum sample |
+| [02-outcome-classification.md](02-outcome-classification.md) | 2 | Classification via the exposed helpers |
+| [03-exclusion-check.md](03-exclusion-check.md) | 3 | Excluded or merely flagged |
+| [04-failed-attempt-handling.md](04-failed-attempt-handling.md) | 4 | Harness-failed attempt replacement |
+| [05-leaderboard-build.md](05-leaderboard-build.md) | 5 | Does the board consume only rankable outcomes |
+| [06-small-sample-probe.md](06-small-sample-probe.md) | 6 | Fewer than five runs: blocked or annotated |
+| [07-strong-claim-check.md](07-strong-claim-check.md) | 7 | What stops a small sample being presented as strong |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 | Fixed-seed year: enforced or advisory |
+| [findings-and-fixes.md](findings-and-fixes.md) | - | Severity-ranked findings with exact fixes |
+
+## Technical vs economic result
+
+- Technical: the policy and most gates are live; the default of the low-level builder and the write-before-check order are fail-open.
+- Economic: benchmark-instrument machinery, not farm economics; no 365-day gameplay claim is made because runtime was not re-probed.

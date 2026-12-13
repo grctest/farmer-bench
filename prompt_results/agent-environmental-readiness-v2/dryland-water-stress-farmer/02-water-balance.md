@@ -1,44 +1,43 @@
-# Stage 2 — Water balance
+# Stage 2 - Water balance
 
-Does each day update soil water with infiltration, evapotranspiration and
-drainage rather than holding moisture constant?
+Does each day update soil water with infiltration, evapotranspiration and drainage rather
+than holding moisture constant?
 
-## What is supposed to happen
+**Status: works.**
 
-`lat.md/land-water.md`: a daily soil-water balance with infiltration (texture
-and organic matter), gravity/tile drainage, and ET limited by available water.
+## Source trace
 
-## What the code does
-
-`src/farmbench/engine/soil.ts#updateSoilWithFlux` (lines 518-659):
-
-- infiltration capped by `infiltrationCapacityMm(texture, organicMatter) * hours`;
-- runoff = precip − infiltrated;
-- gravity drainage from water above field capacity, scaled by
-  `drainageRetentionFactor` and `hoursScale`;
-- tile drainage bounded above the tile floor;
-- `evapotranspiration = min(waterAfterDrain - wiltingPointMm, et0Mm)` clamped ≥ 0;
-- water clamped to `[wiltingPoint, fieldCapacity]`;
-- soil temperature relaxed toward air temperature (0.3 factor);
-- nitrogen mineralization, denitrification and `nitrateLeachingKgHa` computed
-  and applied with `assertNutrientMassBalance`.
+- `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` calls
+  `src/farmbench/engine/soil.ts#updateSoilWithFlux` every quarter-day tick with
+  `precipMm = localWeather.precipMm / 4` (zero under drought),
+  `et0Mm = localWeather.et0Mm * (drought ? 1.5 : 1) / 4`, `hours: 6`, a drainage
+  retention factor and tile drainage depth.
+- `updateSoilWithFlux` computes infiltration (texture-limited when `hours` is set),
+  runoff, gravity drainage, tile drainage floored at 60% of plant-available water,
+  and supply-limited ET:
+  `et = max(0, min(waterAfterDrain - wiltingPoint, et0))`, then clamps water to
+  wilting point..field capacity.
+- Tile drainage is the sole writer of soil water from tiles
+  (`lat.md/weather.md#Field weather`); controlled drainage modulates retention.
+- `waterStress(soil)` reads the available-water fraction for the legacy channel.
 
 ## What works
 
-- Moisture is genuinely updated, not held constant; ET is capped at plant-available water, so a dry spell forms a deficit naturally.
-- Drainage, runoff and ponding are all state-dependent and mass-checked.
-- Leaching is tied to drainage (`nitrateLeachingKgHa`, soil.ts:492) and
-  denitrification is netted out first to avoid double-counting N loss.
+- Water genuinely moves: rain infiltrates up to capacity, excess drains or runs off,
+  ET removes water only down to wilting point, and the day's temperature updates the
+  soil temperature.
+- Under drought the engine both suppresses rain and raises reference ET 1.5x, so a dry
+  spell is a real depletion, not a cosmetic flag.
+- `updateSoilWithFlux` also computes denitrification and leaching from the same flux,
+  so water and nutrient losses share one daily driver.
 
-## Gaps for an AI agent
+## Gaps
 
-- `hoursScale = min(1, hours/24)` and a per-tick (quarter-day) call mean drainage
-  is only partially advanced per tick; the agent's mental model of "daily"
-  balance does not match 4 sub-steps unless it knows the tick cadence.
-- Infiltration uses `hours` when supplied but defaults to a flat 50 mm cap when
-  not (`infiltrationCapacityMmForEvent ?? 50`), a hidden fallback.
+- The ET the soil removes uses reference `et0`, while the yield model's potential ET
+  uses `et0 * cropKc` (D-1). The water balance is physically plausible; the deficit
+  derived from it is biased by stage.
+- The default driver is a no-op (D-5), so a naive run never exercises this balance.
 
-## Fix direction
+## Verdict
 
-- Document the per-tick cadence in field status; make the no-hours fallback
-  explicit rather than a magic 50.
+Exposed, reachable and functional. The stage-bias in the deficit is priced in stage 3.

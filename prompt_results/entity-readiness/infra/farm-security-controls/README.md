@@ -1,44 +1,37 @@
-# Farm security controls entity audit
+# Farm security controls (infrastructure asset entity) — agentic readiness audit
 
-Fixed evidence setup: seed **42**, current ruleset, opening scenario **"standard
-diversified farm"**, horizon **365 days**. No dispatcher/harness probe was run (not
-authorized); runtime is **not re-probed**. `rg` is unavailable here; equivalent
-Grep-tool / `grep -rn` patterns are recorded in `verification.md`.
+**Prompt:** `prompts/plan-prompt/infra-10-farm-security-controls.md`
+**Entity:** the installable farm security controls (lighting, alarm, locks, GPS tracker), patrols and alarms.
+**Evidence setup:** seed `42`, ruleset `realism_v1` (the only ruleset), opening scenario `standard` diversified farm, horizon 365 days (`yearIndex 0`, days 1–365).
+**Evidence classes:** source-verified = read from current `src/`; committed-artifact = checked-in test (never re-executed); runtime-probed = none.
+**Runtime:** **not re-probed.** No dispatcher probe was authorized, so no path success/failure and no profitability figure is claimed.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support:** the four-control catalog, priced install, bounded records,
-  a live `theftDeterrenceFactor` consumed by the Night theft settlement, and a
-  status tool all exist. But the patrol leg is dead in the only consumer, alarms are
-  bookkeeping with no loss path, and controls lapse after one season.
-- **Economic result:** source arithmetic shows controls cannot pay back in one
-  season. Theft fires at most once per crop year (`events.ts:776-793`) with a
-  maximum loss of 25,000c (`finance/transfers-night.ts:172-180`); the cheapest
-  control costs 45,000c (`farm-security.ts:37-43`) and even a maximal stack to the
-  0.05 floor saves at most 23,750c. This is a source-derived impossibility, not a
-  measured run.
+- **Technical support: Partially functional.** Controls are a real, priced, bounded catalog; installs are unique per site/control, power-gated and capped; `theftDeterrenceFactor` is the single authority multiplied into the Night theft loss, and cameras are power-gated. Defects: the patrol bonus is structurally unreachable in settlement because the Night theft path calls the factor without a site id (S-H1); one investigated alarm regenerates a +2 neighbour-standing credit every seven days for the rest of the run (S-H2); expired controls are never pruned and permanently consume the 12-record cap (S-M1).
+- **Economic result: Not verifiable.** No fixed-seed entity-level evidence. Controls cost 45,000–260,000c each, are expensed (no NAV asset), and the catalog theft event is 5%/year at 2,500c before deterrence. The patrol benefit is currently dead, so its 1,200c has no realized return; the alarm/investigation path is standing-positive only through the repeat defect.
 
-## Index
+## Findings summary
 
-| File | Stage |
+| Severity | Count |
 | --- | --- |
-| `stage-01-catalog-identity.md` | Catalog identity |
-| `stage-02-install.md` | Install |
-| `stage-03-patrol-alarm.md` | Patrol and alarm |
-| `stage-04-deterrence.md` | Deterrence |
-| `stage-05-settlement.md` | Settlement |
-| `findings-and-fixes.md` | Ranked findings with fixes and regression scenarios |
-| `verification.md` | Evidence, commands and classes |
+| Critical | 0 |
+| High | 2 |
+| Medium | 1 |
+| Low | 1 |
 
-## Finding counts
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Critical 0, High 1, Medium 4, Low 3.
+## Stage index
 
-## Enhancement pass
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 Catalog identity | [stage-01-catalog-identity.md](stage-01-catalog-identity.md) | Functional |
+| 2 Install | [stage-02-install.md](stage-02-install.md) | Functional; expiry pruning gap (S-M1) |
+| 3 Patrol and alarm | [stage-03-patrol-alarm.md](stage-03-patrol-alarm.md) | Partially functional (S-H1, S-H2) |
+| 4 Deterrence | [stage-04-deterrence.md](stage-04-deterrence.md) | Partially functional (S-H1) |
+| 5 Settlement | [stage-05-settlement.md](stage-05-settlement.md) | Functional for cash/NAV; alarm standing repeats (S-H2) |
 
-- Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
-- 8 original findings: 6 confirmed, 2 corrected (FS-03 alarm outcome scope, FS-07 generated schema),
-  0 invalidated; 0 new.
-- Counts unchanged: **Critical 0, High 1, Medium 4, Low 3**.
+Method, queries and evidence-class summary: [verification.md](verification.md).

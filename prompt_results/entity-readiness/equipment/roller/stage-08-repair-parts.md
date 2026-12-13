@@ -1,36 +1,21 @@
-# Stage 08 — Repair and parts
+# Stage 8: Repair and parts
 
-**Stage question:** Does `repairQuoteCents` price parts at 0/5/2, downtime at 2/4 days, express at 1.5x and yard at half cash with skill >= 0.5 and 4 crew-hours, with no debit on a rejected quote and a real condition recovery?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts:51`)
+→ `machineRepairQuote` (`src/farmbench/engine/machinery.ts:1180`) →
+`repairQuoteCents`/`repairDowntimeDays` → `outOfService`/`readyTick` →
+`completeReadyRepairs` (`src/farmbench/engine/machinery-system.ts:1071`) →
+`applyIdempotentRepair` (`machinery.ts:2655`).
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Parts delay 0/5/2 | `engine/machinery.ts:980-987` | source-verified | true |
-| Downtime 2/4, express -1, yard -1 | `engine/machinery.ts:994-1023` | source-verified | true |
-| Express 1.5x | `engine/machinery.ts:977`, `:1025` | source-verified | true |
-| Yard skill >= 0.5, 4 crew-hours | `tools/registry/machinery-repair.ts:47` | source-verified | true |
-| Rejected quote debits nothing | `machinery-repair.ts` early returns | source-verified | true |
-| Condition recovers to quoted state | `engine/machinery-system.ts` `completeReadyRepairs` | source-verified | true |
-
-## Trace
-
-`repair_machine` -> validate -> quote/downtime -> `applyEffects` -> out-of-service + readyTick -> Night completion -> condition/resale recomputed -> persisted -> NAV.
-
-## Specifics and gaps
-
-- A second claim while pending returns `REPAIR_ALREADY_PENDING` without re-posting.
+| Parts 0/5 peak/2 baseline | `repairPartsDelayDays` `machinery.ts:1033-1039` | Matches | source-verified |
+| Downtime 2 or 4 days | `repairDowntimeDays` `machinery.ts:1047-1075` | base 2 (gain ≤20) / 4, min 1 after modifiers | source-verified |
+| Express 1.5× | `REPAIR_EXPRESS_MULTIPLIER` `machinery.ts:1030` | Matches | source-verified |
+| Yard half cash, skill ≥0.5, 4 crew-hours | `machinery-repair.ts:39`; `machinery.ts:1215-1218`; gates `machinery-repair.ts:177, 223`; hours `489` | Matches | source-verified |
+| Exact schema for full/express/yard | `repair_machine` input schema `machinery-repair.ts:61-100` | `express`, `vendor` and machine ids are admitted | source-verified |
+| Rejected quote consumes no parts/days | gates `machinery-repair.ts:136-260` before posting `416` | No mutation | source-verified |
+| Condition/hours recover to the quoted post-repair state | `machineRepairQuote` `machinery.ts:1201-1228`; `applyIdempotentRepair` `2655-2671` | Yes, capped at 100 | source-verified |

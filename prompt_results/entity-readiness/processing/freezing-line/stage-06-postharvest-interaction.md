@@ -1,29 +1,29 @@
 # Stage 6 - Postharvest interaction
 
-Freezing takes produce, so postharvest grading genuinely feeds the batch through the graded lot's booked value. Raw grade is still not propagated to the finished grade, and the 7-day window is a retention bound, not a gate.
+**Prompt claim.** Verify the raw lot's quality and any postharvest line (`wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7`) feed the batch rather than a caller label.
+
+**Stage verdict: Partial - value feeds the batch, quality does not, and an expired graded lot is still accepted.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Value reaches batch | output value = consumed lot value + cost | `value-added-processing.ts:761-773` | source-verified |
-| Graded lot accepted | graded crop keeps `productId`, maps to `produce` | `value-added-processing.ts:246-255`, `:644-653` | source-verified |
-| Postharvest premium | booked into `valueCents` by `processHarvestLot` | `postharvest.ts` `processHarvestLot`; `:45-101` | source-verified |
-| Grade reaches batch | **not propagated**; grade = `frozen` profile | `value-added-processing.ts:844-850` | source-verified |
-| Window role | prunes `processedKg` day keys | `postharvest.ts:167`, `:294-321` | source-verified |
-| Window not a gate | `processValueAddedBatch` never reads it | `value-added-processing.ts:619-915` | source-verified |
-| NAV once | structure + inventory | `scoring.ts:565-590` | source-verified |
+| Postharvest line ids published | `postharvest.ts#POSTHARVEST_LINES` (`:45-102`) | source-verified | PASS |
+| 7-day processing window | `#POSTHARVEST_PROCESSING_WINDOW_DAYS` (`:167`), `pruneProcessedDays` (`:294-330`) | source-verified | PASS |
+| Graded shelf life separate | `#POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7` (`:185`), stamped `:590-593` | source-verified | PASS |
+| Graded lot produced from produce | `processHarvestLot` (`:427-663`) | source-verified | PASS |
+| Graded lot grade from persisted quality | `postharvestProduceGrade` (`:120-141`) | source-verified | PASS |
+| Graded quality reaches the freezing batch | `processValueAddedBatch` reads only value/quantity; output grade is `frozen` (`value-added-processing.ts:890-960`) | source-verified | FAIL - FZ-05 |
+| Expired graded lot refused at intake | no `gradedSpoiled`/shelf-life gate (`:735-758`) | source-verified | FAIL - FZ-03 |
+| Graded sale gate exists at outlets | `gradedLotSaleGate` (`:444-470`), `market-channels.ts:851`, `community.ts:437` | source-verified | PASS - bypassed at intake |
+| Caller label cannot feed the batch | ignored args (`tools/registry/value-added-processing.ts:149-154`) | source-verified | PASS |
+| Graded lots cannot re-enter the bench | `postharvest.ts:452-470` | source-verified | PASS |
 
 ## Trace
 
-- Path: `process_harvest_lot` grades a crop lot and books a premium; `process_value_added_batch` consumes it and capitalises its value.
-- Lineage: `observe.ts:2622-2648`.
+A produce lot can be washed/packed into a `-GRADED` lot with a 7-day dated life (`postharvest.ts:583-593`), then written down and stamped `gradedSpoiled` at Night (`:676-742`) with sale blocked. `processValueAddedBatch` accepts it anyway by product id, consumes it and mints a fresh `processed_freezing` lot with a 180-day life. The graded lot's grade, storage loss and bruise also never reach the frozen output, which is always `frozen`.
 
 ## Findings
 
-- F-FREEZING-05 (Medium): raw grade/quality not propagated to the finished lot.
-- F-FREEZING-11 (Low): `POSTHARVEST_PROCESSING_WINDOW_DAYS` is not a batch gate.
-
-## Stage verdict
-
-Partially functional.
+- FZ-03 (High): expired/spoiled graded lots accepted.
+- FZ-05 (Medium): quality not propagated.

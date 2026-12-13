@@ -1,16 +1,34 @@
 # Gate 9 — Settled and durable
 
-Verdict: **Pass**.
+**Gate verdict: PASS for the live postings; PARTIAL for the unreachable cleanup and dryer-service legs.**
 
-| Posting | Once-only mechanism | Symbol | Evidence |
+## Posting inventory (source-verified)
+
+| Leg | Posting | Once guard | Durability |
 |---|---|---|---|
-| Storage shrink | one Night loss posting | `postMarketRealizedLoss` (`engine/market-system.ts:630`) | source-verified |
-| Heating loss | one Night posting | `engine/market-system.ts:637` | source-verified |
-| Drying fee + fuel | one call, ledger lines | `dryBatch` (`tools/registry/storage.ts:1013`, `:1027`) | source-verified |
-| Bin prep | one ledger post per call | `prepBin` (`:614`) | source-verified |
-| Pest bait | one ledger post | `baitStoragePests` (`engine/storage-logistics.ts:534`) | source-verified |
-| Isolation | keyed once per lot/year/day | `postOnceKeyedLedgerEntry` used `tools/registry/storage.ts:1532` | source-verified |
-| Explosion loss + liability | one post each | `applyStorageExplosion` (`engine/infrastructure-assets.ts:2292`, `:2302`) | source-verified |
-| Cleanup | dead helper (F1) | `cleanStorageStructure` (`:2103`) | source-verified |
+| Night storage shrink | realized `storage` loss against inventory (`postMarketRealizedLoss`) | one Night pass per day | journal |
+| Night heating loss | realized `heating` loss against inventory | one Night pass | journal |
+| Drying fee | `storage`/cash | `dryerBatchFeeOnceKey(batchId)` | journal |
+| Drying fuel | fuel expense / cash or inventory | `dryerBatchOnceKey(batchId)` | journal |
+| Dryer refuel | fuel expense / cash | per call | journal |
+| Bin prep | `repairs`/cash (2,500c) | year stamp | journal |
+| Pest bait | `repairs`/cash (4,000c) | fresh-day stamp | journal |
+| Co-storage isolation | storage/cash (500c) | once key | journal |
+| Explosion lot loss | `losses` debit / `inventory` credit | per Night event (deterministic draw) | journal + lot stamps |
+| Explosion liability | `losses` debit / `accounts_payable` credit | per event | journal |
+| Cleanup | **no posting path** | n/a | n/a |
+| Dryer service | **no posting path** | n/a | n/a |
 
-Invariants: `assertStateInvariants` (`engine/state/invariants.ts`) is the durable check. NAV includes inventory valuated from persisted lots and structures from condition.
+## Duplicate-hook checks
+
+- Drying batches have deterministic ids and once-keys; a replay returns `replayed` without a second fee or fuel post.
+- Night decay runs once per phase tick and is a pure function of the state; replay from a snapshot reproduces, not compounds.
+- Explosion draws on the `events` stream with a structure-specific coordinate.
+
+## NAV reconciliation
+
+Lots are carried at reduced quantity/value; the realized-loss postings keep the ledger balanced; structures and assets are carried at condition-derived value; the explosion payable reduces NAV through obligations.
+
+## Evidence
+
+Source-verified. Replay execution: **not re-probed**.

@@ -1,41 +1,41 @@
-# Verification - catalog reference ban
+# Verification - catalog reference ban farmer (re-run)
 
-## What was verified
+Source-only re-run. No dispatcher probe, season, or live provider was run; runtime not
+re-probed. Evidence classes: source-verified (file:line) and committed-artifact (tests/docs).
 
-- `assertNoCatalogReferences` exists and has six live call sites: `engine/facade.ts:219,269,279,307,349` and `runner/dispatcher.ts:385`.
-- `detachCatalogReferences` is called at `engine/facade.ts:343` before the post-detach assert.
-- `hashCatalogBundle` (`catalog/loader.ts:401`) canonicalizes every catalog table plus provenance; it is exported (`public/catalog.ts:72`) and used by `buildCatalogBundle` (`loader.ts:396`) and `runner/difficulty.ts:187`.
-- `restoreRun` rejects a catalog-hash mismatch (`facade.ts:262-266`).
-- The persistence write path (`writeSnapshotImpl`, `run-store.ts` `writeSnapshot`/`commitPhase`) does not call the guard.
-- The fingerprint set is a process-global `Set` that is never cleared (`catalog-reference.ts:36,62-65`).
+## Verified
 
-## What was not verified
+| Claim | Evidence |
+|---|---|
+| Guard has five facade callers plus session boot | `src/farmbench/engine/facade.ts:219`, `269`, `279`, `307`, `349`; `src/farmbench/runner/dispatcher.ts:396` |
+| Detach runs at commit and preserves bytes | `facade.ts:343-349`; `tests/unit/engine/enh-slice-20.test.ts:75-87` |
+| Catalog hash covers all domains plus provenance | `src/farmbench/catalog/loader.ts:421-457` |
+| Cache hit re-verifies the bundle hash | `loader.ts:209-218` |
+| Bundle is deep-frozen | `loader.ts:182-197`, `324` |
+| Restore refuses a catalog-hash mismatch | `facade.ts:260-266` |
+| Manifest binds and verifies catalog hash | `src/farmbench/persistence/run-manifest.ts:60-69`, `113-118` |
+| Archive manifest verified by rebuild | `src/farmbench/persistence/archive.ts:250-257` |
+| State seams hold no catalog object fields | grep `src/farmbench/engine/state/*.ts`: only `invariants.ts:13`, type-only `opening-scenarios.ts:8` |
+| Opening state holds no catalog references | `tests/property/engine/state-canonical.test.ts:132-135` |
+| Catalog clone edits do not change state hash | `tests/property/engine/state-canonical.test.ts:147-161` |
+| Fingerprint catches shallow copies, is catalog-scoped | `tests/unit/engine/enh-slice-20.test.ts:51-67` |
+| Replay/resume does not compare catalog hash | `src/farmbench/cli/commands/replay.ts:221-229`, `345-351`; no `catalogHash` use in `runner/dispatcher.ts` |
+| Tool-returned state unchecked before assignment | `src/farmbench/runner/dispatcher.ts:1476`, `1528-1556`, `1608` |
 
-- No 365-day run or dispatcher probe was executed; runtime is **not re-probed**. No model provider was invoked.
-- Exact runtime frequency of fingerprint collisions with real farm state was not measured.
+## Not verified
 
-## rg queries used
+- Cross-session catalog-edit probe and a fixed-seed 365-day season: not run (re-run rules
+  forbid dispatcher probes). Fixed setup if run later: seed 1, current ruleset, standard
+  opening, 365 days; edit one catalog JSON between sessions and compare resumed state hash.
+- No real catalog-object leak was demonstrated; CAT-01..CAT-04 are structural gaps.
 
-- `assertNoCatalogReferences|detachCatalogReferences|collectObjectReferences|sharedCatalogReferences` over `src/farmbench` (17 matches).
-- `hashCatalogBundle` over `src/farmbench` (7 matches).
-- `writeSnapshot|commitSnapshot|saveSnapshot|writeRun|persist` over `src/farmbench/persistence` (93 matches).
-- `endPhase|applyTool|dispatchTool|executeTool` over `runner/dispatcher.ts` (1 match in `phase-advance.ts`).
+## Queries used
 
-## Evidence summary
-
-Source-verified findings: 3 (1 High, 1 Medium, 1 Low). Committed-artifact: the guard and its call sites. Historical/runtime: none.
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime result: not re-probed.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime):
-
-- Re-derived directly: all six `assertNoCatalogReferences` call sites (`facade.ts:219,269,279,307,349`, `dispatcher.ts:385`); `detachCatalogReferences` at `facade.ts:343` and the post-detach assert at `:349`; absence of the guard from `writeSnapshotImpl` (`snapshot-storage.ts:62-107`), `RunStore.writeSnapshot` and `commitPhaseImpl` (`run-store.ts:491-520,1179-1211`); the fingerprint mechanism (`catalog-reference.ts:36,38-54,57-68,101-157`); the design-doc wording (`lat.md/state-seams.md:39,43`).
-- Corpus check: `hashCatalogBundle` and the `restoreRun` catalog-hash rejection were already verified in the original report; they were not re-derived line-by-line here because no finding depends on them.
-- Could not re-verify: runtime fingerprint collisions or a catalog edit between two live sessions - no 365-day run, dispatcher probe or provider was authorized. Runtime not re-probed.
-- Queries used: `grep assertNoCatalogReferences` over `src/farmbench`; `grep function commitPhaseImpl`; targeted reads of `engine/state/catalog-reference.ts`, `engine/facade.ts:190-369`, `runner/dispatcher.ts:370-399`, `persistence/run-store.ts:460-539,1179-1211`, `persistence/snapshot-storage.ts:60-107,315-377`, `lat.md/state-seams.md:33-43`.
-
-Evidence summary: confirmed 1 (FB09-M1 Medium), corrected 2 (FB09-H1 High -> Medium, FB09-L1 line reference), invalidated 0, new 0. All source-verified; no runtime evidence was produced.
+- `grep -rn "assertNoCatalogReferences|detachCatalogReferences|sharedCatalogReferences|collectObjectReferences" src/farmbench --include=*.ts`
+- `grep -rn "hashCatalogBundle" src/farmbench --include=*.ts`
+- `grep -rn "from '.*catalog" src/farmbench/engine/state/*.ts`
+- `grep -rn "catalogHash" src/farmbench --include=*.ts` (to find enforcement points)
+- `grep -n "catalogHash" src/farmbench/runner/dispatcher.ts` (none)
+- reads of `catalog-reference.ts`, `loader.ts` (assembly/hash/freeze), `facade.ts` (create,
+  restore, endPhase, applyFieldZones), `dispatcher.ts` (invoke path), `replay.ts`,
+  `run-store.ts#readRun`, `enh-slice-20.test.ts`, `state-canonical.test.ts`.

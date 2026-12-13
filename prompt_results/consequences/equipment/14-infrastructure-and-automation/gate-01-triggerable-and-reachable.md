@@ -1,20 +1,26 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-**Verdict: Pass (source-verified).**
+Public infrastructure/automation/sensor/energy/Night paths reach every deferral,
+blockage, escape, outage, drift and failure case for each listed kind.
 
-| Field | Evidence |
-|---|---|
-| Public tool / schema | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `buy_automation`, `service_automation`, `buy_sensor`, `recalibrate_sensor`, `report_grid_outage`, `get_power_status`, `manage_predation`, `manage_water_ops`, energy build tools |
-| Registration / availability | `infrastructureToolEntries` (`tools/registry/infrastructure.ts:113`), `advancedSystemsToolEntries`, `greenhouseToolEntries`, `waterOpsToolEntries` |
-| Handler | `inspectInfrastructureAsset` (`infrastructure-assets.ts:876`), `repairInfrastructureAsset` (`:964`), `advanceInfrastructureNight` (`:3093`) |
-| Engine mutation | asset condition/failed, field derates, predation state, power state, sensor drift |
-| Scheduler / Night caller | `runNightAutomations` (`automation.ts:492`) → `advanceInfrastructureNight` (`:501`) |
-| Persisted state | `infrastructure.assets`, field factors, `power`, `sensors`, herd `predation` |
-| Observation / alert | `INFRASTRUCTURE_FAILED_<KIND>`, `automationAssetConditionAlerts`, `lowGeneratorReserveAlert`, `waterOpsAlerts`, `predationAlerts` |
-| Recovery action | repair/service/replace/clear outlet |
-| Buyer / disposal gate | NAV by condition; shared lot gate |
-| Ledger / NAV | repairs/maintenance/energy |
-| Exact source symbol | `advanceInfrastructureNight`, `infrastructureFieldGate` |
-| Evidence class | source-verified |
+## Reachable (source-verified)
 
-All listed kinds have a public inspection/repair path and a Night failure caller. The predation-failure link is the exception (F14-1).
+- **Infrastructure:** `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status`, `get_drainage_status`, `repair_tile` (`tools/registry/infrastructure.ts`); Night failure in `advanceInfrastructureNight` (`infrastructure-assets.ts:3217+`) reached from `automation.ts:507`.
+- **Drainage:** `setDrainageBlocked`, `setDrainageOutlet`, `controlledDrainageRetention` (`water-operations.ts`), consumed by tile drainage and agronomy.
+- **Field gating:** `infrastructureBlocksField`, `infrastructureFieldGate`, `applyInfrastructureServiceDerates`, `drainageAssetServiceFactor`.
+- **Runoff:** `stampDrainageRunoff`/`drainageRunoffStampsFor`.
+- **Pump dependence:** `pumpDependentOrdersGate` shared by irrigation order gate, stock water and Night exposure.
+- **Automation:** `buy_automation`, `service_automation`, `get_automation_status`; `runNightAutomations`, `applyAutomationEffect`, `useAutomationAsset`, `chargeAutomationAnnualMaintenance`.
+- **Power/generator:** `reportGridOutage`, `advancePowerNight`, `refuel_generator`, `generatorUsable`, `lowGeneratorReserveAlert`, `POWER_LOAD_SHEDDING_MODE`.
+- **Sensors:** `buy_sensor`, `get_sensors`; drift accrues nightly through `advanceSensorDriftNight`.
+- **Energy sites:** `convert_field_to_energy`, `settle_energy_contracts`, `build_digester`, `settle_biogas_revenue`, `retire_enterprise`.
+- **Fence/gate:** assets exist; `farm-security.ts` consumes `infrastructureKindFactor`; predation does not (F1).
+- **Predation:** `manage_predation` controls, guardians, barn hygiene.
+
+## Gap
+
+Sensor recalibration is named but not registered (F4).
+
+## Verdict
+
+Every failure class has a path except paid sensor recovery.

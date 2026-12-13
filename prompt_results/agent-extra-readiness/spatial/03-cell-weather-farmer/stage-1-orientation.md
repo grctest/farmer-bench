@@ -1,32 +1,20 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-Does the agent see grid weather state and any LOD downgrade notice before acting?
+Question: under realism, does the agent see grid weather state and any LOD downgrade notice before it acts?
 
-Verdict: **Partially functional.**
+## What works
 
-## Evidence matrix
+- `GRID_LOD_DOWNGRADE` notices are appended by `applyGridTickToState` and reach the Morning briefing through `buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`; `grid-tick.ts:1170-1195`).
+- `get_grid_status` (`src/farmbench/tools/registry/grid.ts#gridToolEntries`) publishes LOD `ladder: [1,5,10]`, `degraded`, `warning`, `estMB`, cells/chunks, dirty counts, `fieldQDay`, `qDayByZone`, live and archive checksums and per-zone moisture.
+- A `--cellM` can still be 5 or 10 (`resolveSpatialConfig`, `run-config.ts:120-132`), and `gridTickEnabled` requires a field with both `gridRef` and zones (`grid-tick.ts:344-350`).
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | `get_grid_status` exposes LOD warning/degraded and zone moisture (`grid.ts:97-130`). |
-| Reachable | Yes | Observe domain, phase `'*'`. |
-| Executed | source-verified | Read-only handler. |
-| Effective | Partial | No per-cell weather delta, hail swath or drift exposure is exposed. |
-| Observable/recoverable | Partial | `GRID_LOD_DOWNGRADE` notice (`grid-tick.ts:1099-1114`) is in `state.notices`, readable via `get_notices`. |
-| Settled/durable | n/a | Read-only. |
-| Repeatable/economical | Yes | Paged. |
+## What is missing
 
-## Per-stage trace
+- No tool exposes the per-cell weather inputs the tick computes: `precipFactor`, `tempDeltaC`, `hailSwath01` or `driftExposure01`. The agent sees their downstream moisture and `q_day` aggregates only.
+- There is no weather-per-cell diagnostic comparable to `lastGridTickStats()`; `GridFieldStats` carries quality and dirty counts, not weather.
 
-- Tool/schema: `get_grid_status`, `get_notices`.
-- Registration/availability: `gridToolEntries` order 1.7 (`grid.ts:134`).
-- Handler: `liveGridSummary` (`grid.ts:48-131`).
-- Engine mutation: none.
-- Scheduler/Night caller: n/a.
-- Persisted state/invariants: `state.notices`, `state.gridQuality`, grid store.
-- Observation/alert: `lod.degraded`, `lod.warning`, `qDayByZone`.
-- Ledger/NAV: none.
-- Source symbol: `tools/registry/grid.ts#liveGridSummary`.
-- Evidence class: source-verified.
+## Assessment
 
-The agent can learn about a LOD downgrade but cannot see the weather deltas themselves, so it cannot reason about which cells got more rain or hail before acting.
+Orientation covers LOD degradation and grid geometry, but not the cell-weather state itself. An agent can act on the aggregate outcome, not inspect the driver.
+
+Runtime behavior: **not re-probed**.

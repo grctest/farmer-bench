@@ -1,95 +1,167 @@
-# Findings and fixes - 62 flower-specialty-contract-farmer
+# Findings and fixes - 62 flower specialty contract
 
-Severity: Critical = core-loop blocker, state corruption, harness crash or money mint. High = advertised capability dead, materially misleading, economically exploitable or major compliance gap. Medium = partial mechanic, hidden state or material agent friction. Low = localized schema/doc/helper drift.
+Severity counts: **High 4 / Medium 4 / Low 3**. Everything below is source-verified from
+the current tree; no dispatcher probe was run (`--seed 1` intended, not executed), so no
+runtime ledger delta is claimed.
 
-Counts: Critical 0, High 1, Medium 2, Low 2. Enhancement pass: 5 confirmed, 0 corrected, 0 invalidated, 2 new (1 High, 1 Low) -> totals Critical 0, High 2, Medium 2, Low 3.
+Defect classes are ranked separately as the brief requires: mint defect, inert gate,
+dead/missing driver, notice-only gate, silent default, caller-supplied authority.
 
 ---
 
-## F62-1 - Booked delivery slot and due day have no effect, and the delivery booking leaks
+## F62-01 - High - Mint defect: florist premium paid with no signed contract
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/markets-specialty.ts:498` (slot persisted), `:504` (due day), `:518` (scheduled `SPEC-DELIVERY-`), `:1845` (cleanup matches `SPEC-DELIV-`), `src/farmbench/engine/market-system.ts:896` (miss needs quantity), `src/farmbench/tools/registry/markets-specialty.ts:1390` (settlement ignores date).
-- **Why it matters:** The lens is "recurring contracts book delivery slots". A slot is validated once and then ignored: an agent can deliver late, or never, and still receive the full premium (if the bunch count is met). The scheduled booking is never removed because the cleanup prefix does not match its id, and the miss detector skips it because it has no quantity. This makes the slot mechanic advertised but dead.
-- **Fix:** At settlement require the contract's `deliverySlot`, compare `state.clock` with `deliveryDay/deliveryYearIndex`, and apply a late/missed charge or premium forfeit. Change `:1845` to match `SPEC-DELIVERY-` exactly (or store the scheduled id on the contract and remove by id), and give the booking a real quantity or exclude it explicitly from miss accounting.
-- **Positive regression:** a delivery one day after the due day posts strictly less than an on-time delivery of the same bunch count, and the scheduled item is gone after settlement.
-- **Negative regression:** an on-time delivery into the booked slot posts the full premium and is idempotent against a second settle.
-- **Re-verified:** `src/farmbench/tools/registry/markets-specialty.ts:498` (slot persisted), `:504-505` (due day), `:518-535` (scheduled `SPEC-DELIVERY-` with `amountCents: null`, no quantity), `:1845` (cleanup prefix `SPEC-DELIV-`), `:1390-1393` (shortfall only from `committedQuantity`); `src/farmbench/engine/market-system.ts:896` (miss detector needs quantity). Source-verified, still true. The only due-day readout is the advisory deadline scanner at `markets-specialty.ts:102-126` (`amountCents: null`), which does not enforce anything.
+A sampled lot is enough to claim the 18c/bunch premium; the contract, its four
+documents, the slot and the shortfall are all bypassed.
 
-## F62-2 - Florist variety gate is satisfied by a crop id and a default-true approval
+Live-caller chain:
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/markets-specialty.ts:312` (variety fallback), `:327` (`varietyApproved ?? true`), `src/farmbench/engine/specialty-contracts.ts:1131` (`floristVarietyRecordMet`).
-- **Why it matters:** The `variety_record` document is supposed to lock identity and variety, but any lot with a seed chain gets `variety = 'cut_flowers'` and `varietyApproved = true`, so the gate cannot fail in practice. The wrong-variety delivery probe would not be rejected.
-- **Fix:** Require a persisted named variety (lot or field record) and default approval to false when absent. 
-- **Positive regression:** a lot with only `productId='cut_flowers'` fails with `IDENTITY_GATES_FAILED` and `approvedSku` in `failed`.
-- **Negative regression:** a persisted named-variety lot passes, and a caller `variety:'x'` cannot change the outcome.
-- **Re-verified:** `src/farmbench/tools/registry/markets-specialty.ts:310-312` (variety falls back to seed-lot product id), `:327` (approval defaults true); `src/farmbench/engine/specialty-contracts.ts:1131-1139`, `:1212`. Source-verified, still true. See NEW-01 for the economic consequence.
+1. `sample_lot` (`src/farmbench/tools/registry/markets-specialty.ts:625-693`) accepts a
+   caller `programmeId`/`contractKind`, derives identity and writes it to the lot and
+   field through `withLotIdentity`/`withFieldIdentity` (:156-188). It needs no contract.
+2. `settle_specialty_contract` resolves `programmeId` from
+   `contract?.programmeId ?? lot.specialtyIdentity?.programmeId ?? fieldIdentity?.programmeId
+   ?? knownProgramme(contractKind)` (:1079-1085).
+3. `usesPersistedGates` is true when the lot or field identity exists, even with no
+   contract (:1157-1161).
+4. `ipPremiumCentsPerBu = min(MAX_IP_PREMIUM_CENTS_PER_BU,
+   specialtyProgrammePremiumCentsPerBu(programmeId))` (:1363-1368) and
+   `identityPreservedSettlementCents` adds the premium (:1384-1389).
+5. `ipPayableCents` is posted to cash/crop_sales (:1413-1417, :1611-1624, :1800-1822).
 
-## F62-3 - Shortfall is skipped when no committed quantity was recorded
+Document checks run only inside `if (contractId.length > 0)` (:1011-1038); shortfall
+reads only `contract?.committedQuantity` (:1401-1404).
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/markets-specialty.ts:513` (optional committed quantity), `:1390` (shortfall only from it).
-- **Why it matters:** A recurring contract signed without `quantity` pays no shortfall ever, so under-delivery is free. Combined with F62-1 this means neither quantity nor timing shortfalls are guaranteed.
-- **Fix:** For a `recurring` programme, require or default `committedQuantity` at signing (e.g. from the booked slot / expected demand), and refuse a recurring contract without it.
-- **Positive regression:** signing `florist_recurring` without a quantity either fails or records a derived commitment, and a short delivery then posts a penalty.
-- **Negative regression:** a legacy one-shot programme without a quantity still settles normally.
-- **Re-verified:** `src/farmbench/tools/registry/markets-specialty.ts:513-515`, `:1390-1397`; `src/farmbench/engine/specialty-contracts.ts:1106-1123`. Source-verified, still true.
+Fix: require `contract !== undefined && contract.status === 'signed'` before any
+programme premium; evaluate `terms.documents` for every programme-labeled settlement;
+treat `contractKind` as a hint only.
 
-## F62-4 - Audit prompt premise is stale: the florist programme already exists
+---
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/specialty-contracts.ts:1010`.
-- **Why it matters:** The prompt says only grain/IP programmes exist and asks to record the missing florist programme. Reporting that would be false.
-- **Fix:** Update the prompt/design text; no source change.
-- **Positive regression:** doc coverage test lists every `SPECIALTY_PROGRAMME_TERMS` id.
-- **Negative regression:** a new programme without a doc entry fails.
-- **Re-verified:** `src/farmbench/engine/specialty-contracts.ts:1010-1038` (florist row present). Source-verified, still true.
+## F62-02 - High - Inert gate: booked slot and due day never gate settlement
 
-## F62-5 - `deriveIdentityRecord` is cited as exported but is module-private
+`sign_specialty_contract` persists `deliverySlot` and `deliveryDay`
+(`markets-specialty.ts:498, :504-505`) and validates the slot against the published list
+(:427-443), but no settlement path reads either field. Searching the tree, only
+`specialtyContractDeadlines` (:102-126) and `observe-alerts.ts:577-594` read
+`deliveryDay`. A delivery on any day, in any or no slot, still pays the premium.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/markets-specialty.ts:258`.
-- **Why it matters:** Stale reference only. External tools cannot call it directly.
-- **Fix:** Correct the design reference to name `settle_specialty_contract` as the caller.
-- **Positive regression:** the documented symbol resolves.
-- **Negative regression:** a private name is not documented as public.
-- **Re-verified:** `src/farmbench/tools/registry/markets-specialty.ts:258` (module-private `function deriveIdentityRecord`), caller `settle_specialty_contract` at `:1149`. Source-verified, still true.
+Fix: in `settle_specialty_contract`, require the contract's slot in the settle arguments
+and the clock day inside the due window (with a published late tolerance); otherwise
+forfeit the premium and book the shortfall.
 
-## New findings (enhancement pass)
+---
 
-## NEW-01 - Programme premium is paid on a sampled identity with no signed contract or filed documents
+## F62-03 - High - Dead/leaking booking: `SPEC-DELIVERY-` is never cleared or penalized
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/markets-specialty.ts:674-680` (`sample_lot` persists the derived identity on the lot/field), `:1076-1082` (programme resolved from lot identity), `:1154-1158` (`usesPersistedGates` is true from lot identity alone), `:1234` (`passedSpec = usesPersistedGates && gates.allMet`), `:1352-1357` and `:1373-1377` (IP premium paid when `passedSpec`), `:1008-1043` (documents are only checked when a `contractId` is bound).
-- **Why it matters:** `sample_lot` is a free tool that writes the identity record, and for the florist programme the only identity gate is the variety gate, which passes on the seed-lot crop id plus default-true approval (F62-2). An agent can therefore sample a lot and settle it with no signed contract and none of the required documents (`grade_certificate`, `delivery_slot`, `cool_holding_log`) while still collecting the 18 c/bunch programme premium. That defeats the "filed terms" and document gates the lens is about.
-- **Fix:** Pay a programme premium only when a signed contract is bound (or require the programme documents for identity-only settlement). Persisted identity should be gate evidence, not premium eligibility.
-- **Positive regression:** a sampled lot with no bound contract settles at the commodity quote with `ipPremiumCentsPerBu: 0` and a named reason, while a bound contract with all documents filed still pays the premium.
-- **Negative regression:** a forged caller programme label cannot create the premium, and a cull lot still cannot settle.
+At signing a scheduled delivery is created with id `SPEC-DELIVERY-${contract.id}` and no
+quantity (`markets-specialty.ts:518-535`). `postSpecialtySettlement` removes only ids
+matching `SPEC-DELIV-` (:1863) - `SPEC-DELIVERY-...` does not match that prefix - so the
+booking leaks forever. `applyDeliveryWindowMisses` skips items with
+`(item.quantity ?? 0) <= 1e-9` (`market-system.ts:1030-1033`), so the booking also never
+prices the 8c/bu miss penalty or the standing delta that ordinary haul bookings get.
 
-## NEW-02 - Florist grade gate reads `lot.grade` instead of the canonical `persistedFlowerSaleGrade`
+Fix: clear `SPEC-DELIVERY-` on settlement; give the booking the committed quantity and
+route it through the miss detector, or add a contract-aware miss handler.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/markets-specialty.ts:1123-1144` versus `src/farmbench/engine/flower-quality.ts:240-255`.
-- **Why it matters:** Every other flower sale path resolves the grade through `persistedFlowerSaleGrade` (stamped grade, then the `flowerQuality` snapshot, floored to `cull`). The specialty gate reads `lot.grade` directly, so a lot whose grade exists only in the snapshot is rejected `UNACCEPTED_GRADE` even though the canonical reader would return a valid florist grade. Two readers for the same truth will drift.
-- **Fix:** Use `persistedFlowerSaleGrade(lot)` in the florist grade gate (keeping the non-cull requirement).
-- **Positive regression:** a snapshot-only `florist_b` lot is accepted; a `cull` lot is rejected.
-- **Negative regression:** a caller `grade` argument still cannot change the outcome.
+---
 
-## Enhancement pass summary
+## F62-04 - High - Missing driver: a completely missed delivery charges nothing; no renewal
 
-- `F62-1` Confirmed (High).
-- `F62-2` Confirmed (Medium).
-- `F62-3` Confirmed (Medium).
-- `F62-4` Confirmed (Low).
-- `F62-5` Confirmed (Low).
-- `NEW-01` New (High): premium paid without a signed contract or documents after a free `sample_lot`.
-- `NEW-02` New (Low): grade gate bypasses the canonical flower grade reader.
-- Totals: confirmed 5, corrected 0, invalidated 0, new 2.
+`specialtyShortfallCents` has exactly one caller - the settlement tool
+(`markets-specialty.ts:1405`). If the agent never settles, no cash penalty, standing
+change or notice is produced. `recurring: true` is stored (:516) but no driver renews,
+expires or re-books a signed specialty contract (only readers of the seam are
+`input-market.ts:1176`, `observe-alerts.ts:577-594` and the tool itself).
+
+Fix: a Night pass over due signed contracts that charges the published shortfall, moves
+standing, emits a priced notice and renews/expires the contract.
+
+---
+
+## F62-05 - Medium - Silent default: committed quantity is caller-optional
+
+`committedQuantity` is written only when the caller passes a positive `quantity` at
+signing (`markets-specialty.ts:444, :513-515`). Without it a partial delivery pays the
+full premium with zero shortfall (`:1401-1404`). There is no programme-published default.
+
+Fix: require a committed quantity for recurring programmes or default it from terms.
+
+---
+
+## F62-06 - Medium - Inert gate: variety is not locked to the contract
+
+`SpecialtyProgrammeTerms` has no variety field (`specialty-contracts.ts:525-556`).
+`floristVarietyRecordMet` accepts any non-empty variety with `varietyApproved !== false`
+(:1125-1133), and `deriveIdentityRecord` defaults `varietyApproved` to true and falls back
+to the seed product id (`markets-specialty.ts:310-327`). Nothing compares delivered
+variety with a contracted variety.
+
+Fix: add a contracted variety to the terms, record it at signing, compare at settlement,
+and default `varietyApproved` to false.
+
+---
+
+## F62-07 - Medium - Notice-only gate: `delivery_slot` and `cool_holding_log` are checkboxes
+
+Documents are plain strings on the contract (`markets-specialty.ts:582-606`). Filing
+`delivery_slot` does not verify a booking, and `cool_holding_log` does not verify the
+flower cooler window; `saleConditionProvenance` only reports the lot's
+`holdingTempC`/`holdingRhPct` (:1717-1746).
+
+Fix: validate the evidence at filing and store the measured values on the contract.
+
+---
+
+## F62-08 - Medium - Mint defect (under-charge): shortfall is capped at payable
+
+`ipPayableCents = max(0, ipBaseCents - oversupplyDiscountCents - shortfallPenaltyCents)`
+(`markets-specialty.ts:1414-1417`). A shortfall larger than the delivery's value silently
+forgives the remainder instead of booking a receivable.
+
+Fix: post the uncapped penalty (cash and/or receivable) and keep the sale leg separate.
+
+---
+
+## F62-09 - Low - Gate-table integrity: string `cleanoutEvidence` in a boolean reduction
+
+`SpecialtyIdentityGates.cleanoutEvidence` is `'met' | 'short' | 'no_evidence'`
+(`specialty-contracts.ts:1182`), but `allMet` is `Object.values(gates).every(Boolean)`
+(:1257-1266). All three strings are truthy, so the field never gates anything, and
+`specialtyIdentityFailures` (:1269-1275) cannot report it.
+
+Fix: exclude it from the reduction or make it a boolean.
+
+---
+
+## F62-10 - Low - Observability gap: no contract-status read surface
+
+There is no tool or observation slice returning signed contract status, filed
+documents, slot, committed quantity or settled lots; only the deadline list exists
+(`observe-alerts.ts:577-594`).
+
+Fix: add a read tool or observation slice over `signedSpecialtyContractsFor`.
+
+---
+
+## F62-11 - Low - Discoverability: crop guide hides the florist programme
+
+`observability.ts:1814-1819` filters `SPECIALTY_PROGRAMME_TERMS` by
+`terms.programmeId.includes(crop.id)`, so `florist_recurring` is absent from the
+`cut_flowers` guide although `allowedCropIds` accepts it.
+
+Fix: filter by `allowedCropIds`.
+
+---
+
+## What already works (not findings)
+
+- Florist terms row with unit, slots, recurring and shortfall rate
+  (`specialty-contracts.ts:1004-1032`).
+- Tool exposure and routing (`tools/registry.ts:82, :171`).
+- Caller price, discount, grade and variety marks are ignored and echoed
+  (`markets-specialty.ts:1328-1383`).
+- Engine-quote pricing and the real inventory debit (`market-sale-paths.ts:474-710`;
+  `markets-specialty.ts:996, :1564-1570, :1613-1619`).
+- Balanced cash/crop_sales posting (`markets-specialty.ts:1800-1822`).
+- Florist grade gate rejects cull (`markets-specialty.ts:1126-1147`).

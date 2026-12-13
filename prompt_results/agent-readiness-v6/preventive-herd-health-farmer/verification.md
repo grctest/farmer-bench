@@ -1,86 +1,57 @@
-# Verification - preventive herd-health farmer
+# Verification - preventive herd health
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime behavior was **not re-probed**: no `bun test`, no check chain, no model provider, no
-dispatcher probe (none authorized).
+| Item | Value |
+| --- | --- |
+| Seed | `42` (recorded setup; no run executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | "standard diversified farm" via `buildStartingState` |
+| Horizon | 365 days |
+| Date of audit | 2026-12-13 |
 
-## What was verified (source-verified)
+## Evidence classes
 
-- Registry exposure and single registration of `schedule_health_programme`,
-  `run_herd_diagnostic`, `get_herd_health_status`
-  (`src/farmbench/tools/registry/herd-health.ts`).
-- Skill authority: caller `operatorSkill` is ignored in favour of `routineOperatorSkill`
-  (`herd-health.ts:91-93`, `routine-husbandry.ts:125-135`).
-- Due gating and `TASK_NOT_DUE` with `nextDueDay` (`herd-health-programme.ts:244-259`).
-- Balanced veterinary ledger entries and cash recomputation (`herd-health-programme.ts:364-401`).
-- Night cold-chain pass is live from `runNightDomainPasses` (`labor-system.ts:513`).
-- Disease tick calls `advanceHerdDisease` with neither `coveragePct` nor `vaccineEfficacy`
-  (`livestock-tick.ts:1103-1131`).
-- Sale gate blocks on clinical sickness, standstill, quarantine, withdrawal - not on programme
-  coverage (`livestock-sale-gate.ts:436-505`, `livestock-health.ts:200-244`).
-- Invariants bound health tasks and herd-work state (`invariants-extra.ts:567-586`, `:914-959`).
-- Alerts reach the observation view (`observe-views.ts:3399`, `:3424`).
+- **source-verified** - read from current source at the cited symbol (all findings).
+- **committed-artifact** - dated repo artifacts read but not treated as current proof (prior reports).
+- **runtime-probed** - none. No fixed-seed dispatcher probe was authorized; runtime behavior is **not re-probed**.
+- **historical** - prior reports in this folder (PHH-8, PHH-11) consulted after the source pass, for ID preservation only.
 
-## What was not verified
+## Source map read
 
-- Whether a 365-day programmed season is profitable, or beats a deliberate-gap season
-  (needs a dispatcher probe).
-- Actual seeded disease incidence, cold-chain roll outcomes, and economic delta.
-- Runtime dispatcher acceptance of every argument alias (source schema read only).
+- Registry/dispatch: `src/farmbench/tools/registry.ts` (`TOOL_REGISTRY:787`, `mutationToolArgKeys:347-368`, `availableToolsForState:955-979`, `providerVisibleTools:986-988`, `exportToolSchemas:1052-1114`), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME:303-331`, `fallbackArgKeysFor:1411-1430`), `src/farmbench/tools/registry-types.ts` (`normalizeToolArgKeys:358-406`), `src/farmbench/runner/tool-validation.ts` (`validateToolArgs:286-351`), `src/farmbench/runner/dispatcher.ts` (`invokeTool:924`, `invokeToolCore:1008`).
+- Herd health: `src/farmbench/tools/registry/herd-health.ts`, `src/farmbench/engine/herd-health-programme.ts`, `src/farmbench/engine/herd-work.ts`, `src/farmbench/engine/vaccine-efficacy.ts`, `src/farmbench/engine/routine-husbandry.ts`, `src/farmbench/tools/registry/herd-work.ts`.
+- Disease/coverage/sale: `src/farmbench/engine/livestock-disease.ts`, `livestock-tick.ts:1107-1137`, `livestock-health.ts`, `livestock-sale-gate.ts`, `src/farmbench/tools/registry/markets.ts`.
+- Care/vet routes: `src/farmbench/tools/registry/animal-care.ts`, `src/farmbench/engine/care.ts`, `src/farmbench/engine/livestock/call-vet.ts`.
+- State/invariants: `src/farmbench/engine/state/herd-state.ts`, `state/invariants.ts`, `state/invariants-extra.ts:1060-1065`.
+- Docs: `lat.md/livestock-systems.md`, `livestock.md`, `community-welfare.md`, `compliance-trade.md`, `land-water.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `README.md`, `CHANGELOG.md`. `lat.md/agent-readiness.md`, `remediation-state.md` and `code-quality-improvements.md` do not exist in this checkout; `lat search` returned no results (semantic search unavailable), so direct reads and `grep` were used.
 
-## rg / grep queries used
+## Verified (source)
 
-- `advanceHerdWorkNight|advanceHerdDisease|healthProgrammeCoverage|vaccineEfficacy|programmeCoveragePct`
-  over `src/farmbench` - located all callers.
-- `programmeCoveragePct|healthProgrammeCoverage|herdQuarantined` - showed farm-wide coverage is
-  display-only and quarantine drives the sale gate.
-- `call_vet` and `callVetLivestock` - located the vet route and confirmed no care stamp.
-- `recordHealthTaskOutcome` - located the pregnancy-check writer.
-- `healthProgramme|vaccinations|fridge|sessions` under `engine/state` - located invariants.
+- Registration, phase, availability and prerequisite of `schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status`, `manage_herd_work`.
+- Programme scheduling/rescheduling, due arithmetic, cap, alerts, farm-wide coverage.
+- Diagnostic skill authority, seeded results, charges, care stamps, SCC/mastitis branch, and the absence of consumers for the other results.
+- Vaccination routing across three tools, efficacy handling, min-interval behavior and RNG streams.
+- Cold-chain Night pass, warming/excursion/efficacy arithmetic and the absence of recovery.
+- Per-herd versus farm-wide coverage and the live disease caller.
+- Sale gate reading disease state rather than coverage.
 
-## Evidence summary
+## Not verified in this batch
 
-| Class | Used |
-|-------|------|
-| source-verified | yes (all findings) |
-| committed-artifact | only for economic framing |
-| runtime-probed | no |
-| historical | prior PHH-6/PHH-4 resolved notes treated as leads, re-checked in source |
+- Any runtime behavior (dispatcher acceptance, seeded disease frequency, 365-day economics) - **not re-probed**.
+- No test suite or check chain was run (workspace rules); test files were not executed.
+- `lat check` was not run; no `lat.md/` edits were made.
 
-## Not re-probed note
+## Queries run
 
-Source arithmetic can prove an impossibility (e.g. a task interval exceeding the horizon) but
-cannot prove a dispatcher path succeeds. No such impossibility was found; the two Medium findings
-are correctness/consistency defects, not hard blocks.
+- `lat search` -> no results (no semantic key); direct reads and `grep` for `scheduleHealthProgramme`, `runHealthDiagnostic`, `taskIsDue`, `dueHealthTasks`, `herdHealthAlerts`, `healthProgrammeCoverage`, `programmeCoveragePct`, `advanceHerdDisease`, `vaccinateHerd`, `vaccinationCoverageFor`, `vaccineEfficacy`, `advanceHerdWorkNight`, `checkVaccineFridge`, `callVetLivestock`, `healthCoverageRiskFactor`.
+- Python one-liners reading `src/farmbench/tools/input-schema-fallbacks.json` (data inspection only).
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified every original finding against current source (no runtime probe; fixed setup unchanged:
-seed 42, current ruleset, standard diversified farm, 365 days - not re-probed).
+- None observed: the workspace mount was readable; no EIO retries were needed.
+- Semantic search unavailable (no API key); tooling limitation, not a source finding.
 
-What was re-verified:
+## Deliverable set
 
-- PHH-A: `herd-health-programme.ts:275-281` (complete stamp), `:323-356` (cold-chain branch),
-  `:364-380` (charge). Confirmed.
-- PHH-B: `livestock-tick.ts:1102-1132` passes neither `coveragePct` nor `vaccineEfficacy`;
-  `livestock-disease.ts:277-285` falls back to per-herd coverage.
-- PHH-C: `herd-work.ts:592-594` early return, `:105-116` synthetic fridge, `:560-581` real check.
-- PHH-D: `call-vet.ts:22-98` posts the fee and never stamps care.
-- PHH-E: `animal-care.ts:596-623` vs `livestock-disease.ts:361-388`.
-
-What could not be re-verified: seeded disease incidence, cold-chain rolls, and whether a
-full-programme season out-earns a deliberate-gap season (all need a dispatcher probe; none was
-authorized).
-
-Grep/read queries used in this pass: `runHealthDiagnostic|vaccinateHerd|vaccinationCoverageFor`,
-`programmeCoveragePct|healthProgrammeCoverage`, `advanceHerdWorkNight|advanceHerdDisease`,
-`fridgeExcursions|vaccineEfficacy`, `callVetLivestock|recordCareTask`, `nextDueDay`, plus direct
-reads of `herd-health-programme.ts`, `herd-work.ts`, `vaccine-efficacy.ts`, `call-vet.ts`,
-`animal-care.ts`, `livestock-disease.ts`, `livestock-tick.ts` and `care.ts`.
-
-Evidence-class summary for this pass: 8 findings source-verified (5 original confirmed, 3 new);
-0 committed-artifact; 0 runtime-probed; 0 historical used as proof. New findings: NEW-01
-(Medium, duplicate-dose charge), NEW-02 (Medium, no cold-chain recovery), NEW-03 (Low,
-`nextDueDay` year loss).
+`README.md`, `01-orientation.md`, `02-scheduling.md`, `03-diagnostics.md`, `04-vaccination.md`, `05-cold-chain.md`, `06-coverage.md`, `07-profit.md`, `findings-and-fixes.md`, `verification.md`.

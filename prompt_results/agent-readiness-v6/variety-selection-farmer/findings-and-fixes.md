@@ -1,120 +1,64 @@
-# Findings and fixes -- variety-selection farmer
+# Findings and fixes - variety-selection farmer
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed. Counts: 0 Critical, 0 High, 2 Medium, 3 Low.
+Ranked, source-verified against current source. No runtime probe.
+
+Counts: **Critical 0, High 0, Medium 2, Low 3**.
+
+Prior ids (VS-*) were historical hints. VS-02 (plant requires machine_id and operator with no auto-bind) re-derives as **resolved**: the tool description and `bindRunnableCropWorkOrder` both implement explicit-or-auto binding with a queue fallback. VS-01 is partially addressed (field soil class now enters) and is re-filed below.
 
 ---
 
-## VS-01 (Medium) -- No persisted ranking decision
+## F-VS-01 - Variety ranking is a partial advisor: only soil class enters, no destination price, no persisted decision (Medium)
 
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/varieties.ts#rankVarieties`,
-  `src/farmbench/engine/varieties.ts#rankVarietiesCanonical`,
-  `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_variety_ranking`).
-- Why: the ranker returns an ordered list but writes nothing durable, and `rankVarieties`
-  accepts no field or market-destination parameter. `get_variety_ranking` only post-scales
-  the factor by soil class (`observe.ts:1645`). An agent cannot later reconstruct which
-  variety was chosen for a field or why, which weakens observability and repeatability of the
-  variety strategy.
-- Exact fix: add a persisted per-field/variety decision record (e.g. `field.varietyPlan` with
-  `varietyId`, `rankedAtDay`, `expectedYieldFactor`, `marketDestination`) written by a new
-  `record_variety_choice` action or as part of `plant_field`, and surface it in
-  `get_field_status`.
-- Regression scenario (positive): rank a crop with a field, plant the top variety, then read
-  `get_field_status` and confirm the plan record names that variety and day.
-- Regression scenario (negative): with no plan recorded, `get_field_status` must not
-  fabricate a variety choice; an unknown field id must return `UNKNOWN_ID`.
-- Re-verified: `varieties.ts:198-238` (`rankVarieties` takes only crop, GDD and frost risk), `observe.ts:1600` (fieldId parsed), `:1645-1651` (soil multiplier post-scales the ranked factor), and no persisted ranking/plan writer exists (`grep varietyPlan|record_variety_choice` over `src/farmbench` -> no matches). Note: the planted variety itself is persisted on the stand (`crop-completion.ts:1102-1106`), so the gap is the ranking rationale and alternatives, not the final planted identity. Source-verified.
-- Fix assessment: Valid as written.
+- Exact location: `src/farmbench/tools/registry/observe.ts#get_variety_ranking` (`:1579-1691`), `src/farmbench/engine/varieties.ts#rankVarieties` (`:238-289`), `#rankVarietiesCanonical` (`:330-375`).
+- Why: the ranker takes only crop, remaining GDD and frost risk; the tool adds `soilClassYieldMultiplier(field.soilClass)` (`observe.ts:1640-1646`) and nothing else. Compaction, stone load, lime status, water and field history - all persisted and available through `get_field_status` - never reach the ranking, and there is no market/channel argument at all, so the persona's "match field stress and market destination" is done by the agent joining three separate reads. Nothing is persisted to tie a ranking to the variety actually ordered or planted.
+- Exact fix: accept the same field-backed stress inputs (or compute `soilGradingQualityFactor` and a water/history factor) inside the ranking and an optional destination channel id that resolves through the existing market quote; stamp the chosen ranking id on the planting work order for audit.
+- Positive regression: two fields differing only in compaction/stone rank the same variety differently, and a destination argument changes the order of at least one row.
+- Negative regression: with no field and no destination the ranking is byte-identical to today's output and writes no state.
 
----
-
-## VS-02 (Medium) -- Order-side refuge check is caller-attested and non-blocking
+## F-VS-02 - Refuge compliance rests on the caller's own attestation persisted on the seed lot, not measured planted refuge (Medium)
 
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/input-market.ts#placeInputOrder` (call at `:933`),
-  `src/farmbench/engine/input-market.ts#seedOrderRefugeCheck` (`:328`).
-- Why: `placeInputOrder` calls `seedOrderRefugeCheck` with only `refugeAcres`/`refugeTotalAcres`.
-  Without `policy`, `state` and `productId`, the strict state-derived branch
-  (`input-market.ts:343`) is unreachable, so the check trusts caller numbers. A shortfall
-  only appends `NOTICE-REFUGE-*` (`:958`) while the order still schedules and debits cash
-  (`:944`-`:975`). Only `plant_field` enforces the strict gate
-  (`registry-work-order-planting.ts:1519`).
-- Exact fix: in `placeInputOrder`, pass `policy: 'strict'`, `state`, and the seed
-  `productId` when the product is trait seed, and refuse the order (no schedule, no debit)
-  when the gate returns `REFUGE_REQUIRED`/`REFUGE_SHORTFALL`, mirroring the planting path.
-- Regression scenario (positive): order trait seed with sufficient refuge -> order books and
-  `refugeCompliant: true`.
-- Regression scenario (negative): order trait seed with insufficient refuge -> order is
-  refused, no cash debit, no scheduled delivery, and the rejection names `enablingTool`.
-- Correction (enhancement pass, scope): the order path is **not** unguarded. `refugeOrderGate(state, orderedProduct.id, ...)` already runs at `inputs.ts:327-344` and again at `input-market.ts:634-652`, and both refuse on `REFUGE_REQUIRED`/`REFUGE_SHORTFALL`; the claim that only `plant_field` enforces the strict gate is wrong. The surviving hole is narrower: a variety order encodes the product id as `<base>::<variety>` (`inputs.ts:248-250`, `catalog/varieties.ts:73-81`), and `isApprovedSeedSku` normalizes only the `corn_early` alias (`specialty-contracts.ts:597-612`), so `refugeRequirementForSeedProduct` (`input-market.ts:1164-1203`) returns undefined and the refuge requirement is skipped for variety-encoded SKUs. Planting still checks the base id `seed-<cropId>` (`registry-work-order-planting.ts:418`), so non-compliant seed is caught at planting, not at order time. Source-verified.
-- Improved fix: normalize the variety suffix before approved-SKU matching in `isApprovedSeedSku` (strip `::<variety>`, as already done for `corn_early`) or pass the base `seed-<cropId>` id to both order gates; separately, pass `policy: 'strict'`, `state` and `productId` at `input-market.ts:933` so the redundant advisory branch can never diverge. Regression: variety-encoded trait-seed order with insufficient refuge is refused at order time with no cash debit; a base-SKU order keeps its current blocking behaviour; sufficient refuge still books.
+- Exact location: `src/farmbench/engine/input-market.ts#refugeOrderGate` (`:1250-1335`), `#persistedRefugeAcres` (`:1206-1243`), attestation write (`:868-873`, `:933-939`); sale re-read `src/farmbench/tools/registry/markets-specialty.ts:307-360`; rule `src/farmbench/engine/specialty-contracts.ts#refugeComplianceMet` (`:413-428`).
+- Why: on the first trait-seed order no persisted refuge identity exists, so the gate accepts the caller's `refugeAcres`/`refugeTotalAcres`, stamps them on the seed lot, and every later check treats that stamp as persisted truth. No field refuge planting is ever measured, so an agent can satisfy the 20% refuge rule by typing two numbers while planting none. Cleanout evidence, by contrast, is derived from machine/bin records and the SKU gate from the product id.
+- Exact fix: derive refuge acres from persisted refuge plantings (a refuge crop stand/field record) instead of the seed-lot attestation; keep the attestation only as an echo/ignored argument.
+- Positive regression: an order with `refugeAcres=20, refugeTotalAcres=100` but no planted refuge is refused `REFUGE_SHORTFALL`; after planting 20 refuge acres it passes.
+- Negative regression: planted refuge below 20% still refuses, and a caller attestation alone never changes the verdict.
 
----
-
-## VS-03 (Low) -- Duplicate registry order key
+## F-VS-03 - The variety stock-out path is unreachable through `order_input` (Low)
 
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/observe.ts` -- `get_owner_status` (`order: 71`,
-  `:1700`) and `get_market_offers` (`order: 71`, `:1715`).
-- Why: two entries share `order: 71`. Ordering is used for stable presentation; a duplicate
-  is localized schema/presentation drift and can make tool ordering non-deterministic if the
-  sort is not stable.
-- Exact fix: assign a unique order (e.g. move `get_market_offers` to 72 and shift following
-  entries) or document that order ties are broken by name.
-- Regression scenario (positive): registry export sorted by order then name is stable.
-- Regression scenario (negative): a duplicate order key is rejected by a registry lint.
-- Re-verified: `observe.ts:1698` (`get_owner_status`, order 71) and `:1715` (`get_market_offers`, order 71). Source-verified.
-- Fix assessment: Valid as written.
+- Exact location: `src/farmbench/catalog/varieties.ts#varietyOrderAvailability` (`:193-228`), caller `src/farmbench/tools/registry/inputs.ts:232-242`.
+- Why: the tool calls it with only `varietyId` and `orderDay`, so `demandIndex` defaults to 0.5 and `availableUnits` to infinity; `available` is then always true (`demand >= 0.95 && orderDay > 120` cannot hold). The `STOCK_OUT` branch (`inputs.ts:236-242`) is dead, and the published sold-out/late-cutoff behavior cannot occur.
 
----
+- Exact fix: pass a persisted demand/stock signal (or remove the unreachable branch and the `availableUnits` argument until a stock authority exists).
+- Positive regression: a hot SKU late in the season returns `STOCK_OUT` with the published note.
+- Negative regression: a normal SKU still discounts in the early window and orders.
 
-## VS-04 (Low) -- Stale implementation note: VS-02 auto-bind
-
-- Evidence class: source-verified (current code), historical (prior note).
-- File/symbol: `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`
-  (`:2505`-`:2515`), `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`.
-- Why: the prior note said `plant_field` requires `machine_id` and `operator` with no
-  auto-bind fallback. Current source calls `bindRunnableCropWorkOrder` when both are omitted,
-  binding a free capable pair or queueing. The note is stale.
-- Exact fix: update the audit note / doc to record that auto-bind exists and that supplying
-  only one of machine/operator is refused.
-- Regression scenario (positive): `plant_field` with neither machine nor operator binds or
-  queues, never leaves a charged `proposed` order.
-- Regression scenario (negative): `plant_field` with only `machine_id` returns
-  `VALIDATION_ERROR` naming `operator`.
-- Re-verified: `registry-work-orders.ts:2505-2515` (both omitted -> `bindRunnableCropWorkOrder`), `:2516-2539` (one supplied -> `VALIDATION_ERROR`). Source-verified.
-- Fix assessment: Valid as written (documentation-only).
-
----
-
-## VS-05 (Low) -- Catalog SKU lead time is advisory only
+## F-VS-04 - The supplier-stock state field is read but never written (Low)
 
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/catalog/varieties.ts#varietyOrderAvailability` (`leadDays`,
-  `:210`), `src/farmbench/tools/registry/inputs.ts`.
-- Why: `varietyOrderAvailability` computes an early-order `leadDays` and `discountPct`, but
-  only `discountPct` is consumed (`inputs.ts:258`); `leadDays` is never used to schedule the
-  delivery, which is driven by `supplier.delivery` (`input-market.ts:654`). The published SKU
-  lead time does not affect `pendingInputs`.
-- Exact fix: either consume `leadDays` when computing the delivery ETA for seed SKUs, or
-  remove it from the readout so the tool does not advertise a lead time it does not honor.
-- Regression scenario (positive): ordering a seed SKU in the early window schedules delivery
-  at the SKU lead time.
-- Regression scenario (negative): a late-window SKU must not claim the early discount.
-- Re-verified: `catalog/varieties.ts:210,217` (leadDays computed/returned), `inputs.ts:258` (only `discountPct` consumed), `input-market.ts:654-659` (delivery ETA from `supplier.delivery`); `leadDays` has no variety caller elsewhere. Source-verified.
-- Fix assessment: Valid as written; the readout-removal option avoids changing delivery timing for existing runs.
+- Exact location: `src/farmbench/engine/input-market.ts:671-687`; caller `supplierStockUnits` ignored and echoed (`:685-687`).
+- Why: `state.extendedSystems?.inputMarket?.stock` is read as the order-level stock position, but no module in `src/` writes `extendedSystems.inputMarket`, so the read always falls back to the category cap. The caller's stock units are deliberately ignored, so order-level stock-outs cannot occur at all.
+- Exact fix: either write the stock position from a supplier authority, or drop the dead read and document that only `INPUT_STOCK_CAPS` bounds orders.
+- Positive regression: after a supplier stock write, an order above it partial-fills.
+- Negative regression: caller `supplierStockUnits` still cannot raise availability and is echoed.
+
+## F-VS-05 - `supplierOrderFill` is exported with no production caller (Low)
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/input-market.ts#supplierOrderFill` (`:145-173`).
+- Why: nothing in `src/` calls it; the live order path computes its own cap/rationing. A helper without a live caller is not an implemented loop, and two fill formulas can drift.
+- Exact fix: route `placeInputOrder`'s cap/rationing through `supplierOrderFill`, or remove it from the public surface and keep a test-only helper.
+- Positive regression: the live fill equals `supplierOrderFill` for the same stock and availability.
+- Negative regression: no caller-visible quantity changes when the helper's availability is 100%.
 
 ---
 
-## Enhancement pass summary
+## Not filed (checked and cleared)
 
-| ID | Original severity | Disposition | Evidence |
-| --- | --- | --- | --- |
-| VS-01 | Medium | Confirmed (gap = ranking rationale; planted variety is persisted) | `varieties.ts:198-238`; `observe.ts:1600,1645-1651`; `crop-completion.ts:1102-1106` |
-| VS-02 | Medium | Corrected (scope/mechanism, severity unchanged) | `inputs.ts:327-344`; `input-market.ts:634-652`, `:933`, `:1164-1203`; `specialty-contracts.ts:597-612`; `registry-work-order-planting.ts:418,1519-1561` |
-| VS-03 | Low | Confirmed | `observe.ts:1698,1715` |
-| VS-04 | Low | Confirmed | `registry-work-orders.ts:2505-2539` |
-| VS-05 | Low | Confirmed | `catalog/varieties.ts:210`; `inputs.ts:258`; `input-market.ts:654-659` |
-
-Counts: confirmed 4, corrected 1, invalidated 0, new 0. Runtime not re-probed; every disposition is source-verified.
+- VS-02: `plant_field` supports explicit binding, auto-bind and queue with `activate_work_order` (`src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`, `:269-470`; description `field-work.ts:296-298`).
+- Caller `varietyYieldFactor`/`varietyGddTarget`: the yield factor is derived by the planting tool from variety truth, and the GDD target is clamped to ±10% of the catalog (`crop-completion.ts:734-758`).
+- Seed lot variety mismatch: refused (`input-market.ts:1339-1388`).
+- `savedSeed` trait licence: defaults unlicensed, blocked at planting, recoverable through `relicense_seed` with a posted fine.

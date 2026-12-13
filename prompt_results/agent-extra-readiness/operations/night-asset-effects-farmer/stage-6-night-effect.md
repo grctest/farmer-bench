@@ -1,24 +1,21 @@
 # Stage 6 - Night effect
 
-Does `applyAutomationEffect` apply the effect exactly once per night?
+`src/farmbench/engine/automation-effects.ts#applyAutomationEffect` (`automation-effects.ts:801-847`).
 
-## Evidence matrix
+## Live caller chain
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | Internal engine function; effects surface through existing farm seams. |
-| Registration/availability | `src/farmbench/engine/automation-effects.ts:567-612`. |
-| Handler | Switch over nine kinds: feed, eggs, milking, scraping, ventilation, irrigation tuning, grain drying, camera notice, generator notice. |
-| Engine mutation | Real mutations for feed/inventory, herd reserves, egg/milk clocks, manure, ventilation, pivot uniformity, dryer inventory + fuel ledger. |
-| Scheduler/Night caller | `runNightAutomations` (single production caller, `src/farmbench/engine/scheduler/index.ts:2102`) -> `executeAutomationAsset` -> `applyAutomationEffect`. |
-| Persisted state/invariants | Effects write through existing state seams; fixed lot ids make them day-idempotent by design (`src/farmbench/engine/automation-effects.ts:1-7`). |
-| Observation/alert | `applyAssetEffect` converts effect notes to bounded notices (`src/farmbench/engine/automation.ts:158-176`). |
-| Ledger/NAV | Grain drying posts `utilities`/`cash`; feed draw reduces inventory value. |
-| Source symbol | `src/farmbench/engine/automation-effects.ts#applyAutomationEffect`; `src/farmbench/engine/automation.ts#runNightAutomations`. |
-| Evidence class | source-verified. |
+`runNightAutomations` (`src/farmbench/engine/automation.ts:498`) -> `executeAutomationAsset` (`:188-222`) -> `applyAutomationEffect` (`:197-202`). `runNightAutomations` is called from the scheduler system's Night pass (`src/farmbench/engine/scheduler/index.ts:2234-2241`), which is the single live entry. No other caller exists (verified by grep), so the effect cannot run outside the once-per-night loop.
 
-## Trace
+## Exactly once per night?
 
-The effect is applied once per asset per Night because `runNightAutomations` is called once from the Night scheduler and `wornAssets` blocks a second execution of the same asset. The one thing that can make the *wrong* effect apply once is the `ruleKind` collision (finding F15-1): `assetForRule` matches on kind, so a rule may execute a different asset kind than the rule name suggests. The effect for that chosen asset still runs exactly once.
+- Per asset: yes, guarded by `wornAssets` as described in [stage 5](stage-5-use.md).
+- Per effect instance: `applyAutomationEffect` is dispatched once per executed asset; the kind-specific helpers (`autoFeed`, `autoEggCollection`, `autoMilking`, `autoScraping`, `autoVentilation`, `autoIrrigationTuning`, `autoGrainDrying`) each return one result for that asset.
+- The security-camera and generator-transfer cases are explicitly `notice_only` (`AUTOMATION_ASSET_EFFECTS`, `automation-assets.ts:734-748`): they return the input state unchanged with an explanatory note, and the note says deterrence/standby is applied elsewhere.
 
-This stage is partially functional because of F15-1.
+## What works
+
+Effects are pure state transforms returning notes; notes become bounded notices via `applyAssetEffect` -> `appendAutomationNotice` (`automation.ts:161-179`). A worn-out or unbound asset never reaches the effect.
+
+## What is missing
+
+- Effects are keyed by asset kind only, so two assets of the same kind linked to different herds run the same helper with different `linkedId` - that is supported, but there is no per-rule effect budget beyond the once-per-asset guard. No defect found.

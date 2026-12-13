@@ -1,49 +1,40 @@
-# Verification — river surface right
+# river_surface_right verification
 
-## Fixed evidence setup
+## Method
 
-- Seed 42 · current ruleset · "standard diversified farm" · 365 days.
-- Runtime: **not re-probed** (no dispatcher probe, no `bun test`, no provider; lat CLI unavailable).
+Source-first audit of the current `src/farmbench` tree; `lat.md/*.md` read as intent only. No `bun test`, no full check chain, no live provider, no dispatcher probe, no app run.
 
-## Verified in source
+## Persona record
 
-- Catalog `river_surface_right`: `src/farmbench/catalog/data/water/water.json:16-23`; functions `src/farmbench/catalog/water.ts:49`, `:63`, `:76-78`, `:82`, `:101`, `:118`.
-- Acquisition `src/farmbench/tools/registry/water.ts:246-443`; engine `src/farmbench/engine/water-rights.ts:222`.
-- Drought mismatch: advertised `catalog/water.ts:76-78` vs settlement `engine/water-rights.ts:294`, `:746`, `:1671`.
-- Feasibility codes `engine/water-rights.ts:640-771`; order gate `tools/registry/field-work-irrigation-gates.ts:32`.
-- Settlement/energy/stage `engine/water-rights.ts:774`, `:785`, `:800`, `:819`, `:1594`.
-- Hazards `engine/water-rights.ts:927`, `:959`, `:991`, `:1077`; Night `engine/agronomy-field-weather.ts:253`, `engine/agronomy.ts:2123`, `engine/agronomy-charges.ts:11`; frost `engine/labor-system.ts:512`.
-- Drainage `engine/tile-drainage.ts:185`, `:229`, `:293`.
-- NAV `engine/scoring.ts:243`.
+- **Seed / ruleset / scenario / horizon:** none executed. Intended: seed 1, `realism_v1`, opening scenario, 120-acre pivot field, 365-day horizon, one-year river right, winterise by day 280. Plan only.
+- **Runtime:** `not re-probed` everywhere.
 
-## Not verified
+## Sources read
 
-- Real drought severity on seed 42 (event draw).
-- Whether the surface right is profitable on one seed.
-- Terminal-state completion of a 365-day run.
+- Catalog: `src/farmbench/catalog/data/water/water.json`; `src/farmbench/catalog/water.ts`.
+- Engine: `water-rights.ts`, `water-operations.ts`, `soil.ts`, `tile-drainage.ts`, `agronomy.ts`, `agronomy-field-weather.ts`, `variable-irrigation.ts`, `sensor-irrigation.ts`, `community.ts`, `scoring.ts`, `yield.ts`, `state/water-state.ts`, `state/invariants.ts`, `ledger.ts`.
+- Tools: `registry/water.ts`, `registry/water-operations.ts`, `registry/field-work.ts`, `registry/field-work-irrigation-gates.ts`, `registry/community.ts`, `registry/crop-animal-expansion.ts`, `registry/observability.ts`, `registry.ts`.
+- Tests read as committed evidence (not run): water/irrigation suites under `tests/unit/`.
 
-## Queries used (grep tool / grep; `rg` not installed)
+## Evidence classes
 
-- Export lists over `engine/water-rights.ts`, `engine/water-operations.ts`, `engine/tile-drainage.ts`.
-- Caller searches for `burstPipeOutcome`, `applyBurstToField`, `winterisationStatus`, `frostGuardActiveOn`, `fieldWaterBudgetView`, `acquireWaterRight`, `selectWaterSource`, `drainageTrafficabilityGain`, `distanceToWellM`.
+- **source-verified** for every stage claim; catalog facts are **committed-artifact**.
+- **runtime-probed:** none.
+- **historical:** prior WF-01/WF-02 and the prompt's caller-list notes.
 
-## Evidence-class summary
+## Prior items checked against current source
 
-- source-verified: RS-01..RS-11.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+- WF-01 "caller-understated acres buying a full-field right": **resolved** - `acres` is validated and ignored; the right covers `field.acres` and the price uses `field.acres`.
+- WF-02 setbacks: **resolved** - order-time gate warns, settlement applies the 0.7 efficacy.
+- Prompt note "fieldWaterBudgetView and frostGuardActiveOn have no production callers": **refuted** (RS-04).
+- Prompt note "yield.ts#waterStressFactor advisory": **confirmed**.
 
-## Enhancement pass
+## Unverified claims / uncertainty
 
-Re-verified every finding against current source (read/grep only; no runtime probe).
+- Runtime behaviour of purchase, drought cutoff, irrigation settlement, burst and repair.
+- Whether the 25%-cut settlement for surface rights (RS-01) is intentional; no source comment says so.
+- Energy calibration looks physically low; recorded as RS-03.
 
-- Confirmed: RS-01..RS-11 (all 11). RS-05's scope was narrowed precisely: the filter's daily-capacity term (`catalog/water.ts:141-143`) is drought-aware when `requiredDailyLpm` is supplied; the annual-volume term (`:139`) is not.
-- Corrected: none. Invalidated: none. New: none - the surface-specific surface is covered.
-- Fix review: all fixes valid as written. RS-01/02/03/04/06/07/08/09/10 share their fixes with WI-01/02/03/04/05/06/08/09/10 in `irrigation-window-and-energy`; apply each once. RS-05 (`selectWaterSource` deliverable-volume filter) also affects the recommendation in that report's stage 4.
-- Could not re-verify: runtime drought severity for seed 42, one-seed profitability and terminal-state completion (no run).
-- stage-05-volume-energy-stage-weights.md and stage-09-drainage-interaction.md could not be opened in this environment (i/o error) and were left unedited.
+## Probes not performed
 
-Queries used: reads of `catalog/water.ts`, `engine/water-rights.ts`, `tools/registry/water.ts`, `tools/registry/field-work-irrigation-gates.ts`, `engine/scenario.ts`, `engine/scoring.ts`; grep for `fieldWaterBudgetView|frostGuardActiveOn`, `pivotUniformity`.
-
-Evidence-class summary of the enhancement pass: all re-verified claims are **source-verified**; none are runtime-probed.
+- No fixed-seed run, no `invokeTool` probe, no `bun test`, no full check chain.

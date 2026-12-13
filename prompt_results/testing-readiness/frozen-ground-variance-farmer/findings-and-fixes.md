@@ -1,59 +1,165 @@
-# Findings and fixes: frozen-ground-variance farmer
+# Findings and fixes - frozen-ground-variance farmer
 
-Ranked by severity.
+Ranked by severity. Runtime is **not re-probed**; findings are source-derived.
 
-## FGV-1 (Medium, source-verified) — State-issued variance exemption has no writer
+---
 
-- **File/symbol:** `src/farmbench/engine/manure-application.ts#manureVarianceActive` (`183-193`); `manureVariances` type reads in `manure-application.ts:168-175` and `manure-storage.ts:54-55`.
-- **Why:** `grep "manureVariances"` finds only readers. No tool or engine function ever appends an `emergency_dnr_variance` record, so `manureVarianceActive` is always false and the documented winter exemption can never be granted. Per the brief, a path with no writer is not an implemented loop.
-- **Exact fix:** Add a regulator-driven writer (a compliance/agency action or event handler) that appends `{ kind: 'emergency_dnr_variance', issuedYearIndex }` to `extendedSystems.manureVariances`, validated by an invariant, and expose it through a compliance readout.
-- **Positive regression:** With a stamped variance, a frozen-ground liquid-CFO spread is not `prohibited` and keeps full winter efficacy.
-- **Negative regression:** A caller-supplied `emergency_dnr_variance: true` without the stamp is still ignored and the efficacy cut still applies.
-- **Re-verified:** `src/farmbench/engine/manure-application.ts:183-193`; reads at `:168-175` and `src/farmbench/engine/manure-storage.ts:55,1036-1052`; repo-wide grep finds no writer (source-verified). The windrow path in `manure-storage.ts` is affected by the same missing writer.
+## F1 - MEDIUM - The state-stamped winter variance has no producer or enabling tool
 
-## FGV-2 (Medium, source-verified) — Omitted incorporation hours bypass the timing cut
+**Evidence**
 
-- **File/symbol:** `src/farmbench/engine/manure-application.ts#manureIncorporationTiming` (`728-739`); caller `manure.ts:592-604`.
-- **Why:** For `surface_broadcast`, `const hours = input.hoursToIncorporation ?? 0` treats an unreported incorporation time as immediate, so a spread with no `hours_to_incorporation` keeps efficacy `1` even though surface manure left unincorporated should lose N. Only a caller who volunteers a value `> 96` is penalised.
-- **Exact fix:** When `applicationMethod === 'surface_broadcast'` and `hoursToIncorporation` is undefined, apply the conservative default band (past four days, `0.7`) or persist an incorporation deadline and evaluate it at settlement; do not assume zero hours.
-- **Positive regression:** A surface broadcast with no incorporation record is efficacy-cut.
-- **Negative regression:** A surface broadcast incorporated within 96 hours keeps full efficacy.
-- **Re-verified:** `src/farmbench/engine/manure-application.ts:731` (`hoursToIncorporation ?? 0`) and `:728-739` (source-verified). The inconsistency is internal: `calculateManureNutrients` uses the worst-case surface-broadcast volatilization fraction (0.4) when hours are omitted (`:493-499`, `:283-289`), while this timing gate treats the same omission as on-time.
+- `src/farmbench/engine/manure-storage.ts` declares `extendedSystems.manureVariances` and
+  `ManureVarianceRecord`.
+- `src/farmbench/engine/manure-application.ts#manureVarianceActive` and
+  `manure-storage.ts#applyFinishedCompost` read it.
+- No tool, event, Night pass or script in `src/` appends one (grep); only tests inject it directly
+  (`tests/unit/manure-fixes-gates.test.ts`).
+- `apply_manure` correctly ignores the caller boolean, but the ignored argument names no enabling
+  tool, because none exists.
 
-## FGV-3 (Low, source-verified) — Caller snow/ground inputs are silently discarded
+So a compliant agent can never get the documented exemption, and the "state-stamped variance"
+path is untestable in normal play.
 
-- **File/symbol:** `src/farmbench/tools/registry/manure.ts` (`310-320`, `373-389`, `466-487`).
-- **Why:** `snow_cover_cm` and `ground_frozen` are validated, then the winter assessment recomputes them from weather/soil, shadowing the caller values. The tool description advertises them as optional inputs, and unlike other overridden args they are not echoed in `ignoredArgs`.
-- **Exact fix:** Either honour the caller values when the field has no calibrated reading, or push them to `ignoredArgs` so the substitution is visible.
-- **Positive regression:** Supplying `snow_cover_cm` either changes the assessment or is reported as ignored.
-- **Negative regression:** Omitting them is unchanged.
-- **Re-verified:** `src/farmbench/tools/registry/manure.ts:310-320` (caller snow validated), `:466-469` (weather/soil values shadow it), `:533-548` (the `ignoredArgs` loop omits snow/ground) (source-verified).
+**Fix**
 
-## FGV-4 (Low, source-verified) — One winter spread can record several violations
+Add one bounded regulator path, e.g. `manage_water_ops action=request_dnr_variance` (or a
+`compliance` tool handler) that appends a validated
+`{ id: 'VAR-<n>', issuedYearIndex, issuedDay, kind: 'emergency_dnr_variance' }` to
+`extendedSystems.manureVariances` for the current crop year, priced/limited by a published
+constant, and echo a caller boolean as ignored with `enablingTool` naming that tool. Add an
+invariant for the seam (see F5). If no such path is desired this year, document the exemption as
+fixture-only in `lat.md/environmental-systems.md#Manure application`.
 
-- **File/symbol:** `src/farmbench/tools/registry/manure.ts` (`489-526`, `583-604`).
-- **Why:** A frozen-ground spread inside the winter window can record `manure_window` and `manure_frozen` (and `manure_runoff` for a breach) in one call, so the "recorded once" intent is per-kind rather than per-spread.
-- **Exact fix:** Collapse to one violation per spread with a combined reason list, or explicitly document per-kind recording.
-- **Positive regression:** One spread yields at most one violation row.
-- **Negative regression:** Distinct spreads still record separately.
-- **Re-verified:** `src/farmbench/tools/registry/manure.ts:489-526,583-604`; `recordViolation` appends unconditionally (`src/farmbench/engine/compliance.ts:906-939`) (source-verified). Per-kind recording may be intended (each row is a distinct breach cause), so the fix should prefer the "document per-kind recording" option over collapsing rows.
+**Regression scenarios**
 
-## New findings (enhancement pass)
+- Positive: without a persisted variance, a frozen-ground winter spread is cut and records the
+  winter violation even when the caller passes `emergency_dnr_variance: true`.
+- Negative: after the state variance is issued for the current year, the winter-rule violation is
+  not recorded for that year; the next year it applies again.
 
-## NEW-01 (Medium, source-verified) — Exactly 500 AU skips both the calibrated and provisional winter bans
+---
 
-- **File/symbol:** `src/farmbench/tools/registry/manure.ts` (`460-498`); `src/farmbench/engine/manure-application.ts#manureWinterSpreadAssessment` (`234-238`); contrast `src/farmbench/engine/manure-storage.ts` (`1049-1051`).
-- **Why:** `useCalibratedWinter` is true when `animalUnitCapacity >= 500` (`manure.ts:460-462`), but the calibrated assessment is only `applicable` when animal units are strictly `> 500` (`manure-application.ts:234-238`). At exactly 500 AU the assessment returns `applicable: false, prohibited: false`, and the `else if (isWithinProvisionalWinterManureBan(...))` branch (`manure.ts:498-506`) is skipped, so a winter spread gets no efficacy cut and no `manure_window` violation. At 499 AU the provisional ban applies, and the windrow path (`manure-storage.ts:1049-1051`) correctly falls back to the provisional ban when the calibrated assessment is not applicable. Whether exactly 500.0 AU is reachable from herd state is source-possible but was not runtime-probed.
-- **Exact fix:** Mirror `manure-storage.ts:1049-1051`: compute `winterProhibited = winterAssessment?.applicable ? winterAssessment.prohibited : isWithinProvisionalWinterManureBan(state.clock.day)` and apply the cut/record from that single value.
-- **Positive regression:** At 500 AU in the winter window with snow-covered/frozen ground, the spread is efficacy-cut and records `manure_window`.
-- **Negative regression:** At 501 AU the calibrated rule still governs (a stamped variance still lifts it), and at 499 AU behaviour is unchanged.
+## F2 - MEDIUM - One spread can append several violations and multiply the penalty repeatedly
 
-## Enhancement pass summary
+**Evidence**
 
-- FGV-1 - Confirmed (Medium); scope extended to the windrow path.
-- FGV-2 - Confirmed (Medium); strengthened by the opposite default in the nutrient calculation.
-- FGV-3 - Confirmed (Low).
-- FGV-4 - Confirmed (Low); prefer documenting per-kind recording over collapsing rows.
-- NEW-01 - New (Medium): 500-AU boundary skips both winter bans.
+`src/farmbench/tools/registry/manure.ts#applyManure`:
 
-Counts: confirmed 4, corrected 0, invalidated 0, new 1.
+- winter rule (`manure_window`) and the independent soil-temperature branch (`manure_frozen`) both
+  fire on the same frozen ground, giving `0.5 * 0.5` efficacy and two records;
+- `manure_runoff` can be recorded up to four times in one call (unknown distances, setback
+  breach, late incorporation, unsafe store);
+- the repeat test at lines 638-648 reads `flagged` after those writes, so "prior" breaches include
+  this call's own records and a first application can escalate to `community_complaint`.
+
+`src/farmbench/engine/compliance.ts#recordViolation` appends unconditionally.
+
+**Fix**
+
+- Snapshot `priorRunoffBreaches` from `state` before any record in this call.
+- Accumulate this call's breach reasons into one list and call `recordViolation` once per kind
+  (one `manure_runoff` with a combined reason, one `manure_window`, and skip
+  `manure_frozen` when the winter assessment already reports `frozen_ground`).
+- Alternatively, dedupe in `recordViolation` by `(kind, fieldId, herdId, yearIndex, day)` and
+  return the state unchanged on a duplicate.
+
+**Regression scenarios**
+
+- Positive: a single winter spread on frozen ground with a setback breach records at most one
+  `manure_window`, one `manure_frozen` (or none when covered by the winter rule) and one
+  `manure_runoff`, and efficacy is cut once per distinct rule.
+- Negative: two genuinely separate spreads on different days still record their own violations;
+  the repeat-runoff escalation fires only on the fourth distinct prior breach.
+
+---
+
+## F3 - LOW - The snow-covered winter branch is unreachable from the tool
+
+**Evidence**
+
+- `src/farmbench/engine/manure-application.ts#MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm`
+  is `10`.
+- `src/farmbench/tools/registry/manure.ts` line 475 computes
+  `snowCoverCm = precipMm > 0 && tMinC <= 0 ? 5 : 0` - always below 10 (the compost path in
+  `manure-storage.ts` uses the same 5 cm proxy).
+
+So `snow_covered_ground` can never be a reason; only frozen ground can.
+
+**Fix**
+
+Derive snow cover from a persisted or accumulated snow-depth estimate (snowfall accumulation
+minus melt) and pass that, or at minimum use a threshold-reaching proxy when freezing
+precipitation is present. Keep `10` cm as the calibrated band.
+
+**Regression scenarios**
+
+- Positive: a freezing, precipitating winter day with an accumulated cover above 10 cm reports
+  `snow_covered_ground` and the winter violation.
+- Negative: a dry freezing day reports only `frozen_ground` (when applicable), not
+  `snow_covered_ground`.
+
+---
+
+## F4 - LOW - Caller variance key is silently ignored outside the calibrated branch
+
+**Evidence**
+
+`manure.ts` lines 480-484 push `emergencyDnrVariance` into `ignoredArgs` only inside
+`if (useCalibratedWinter)`. On a non-calibrated application the declared argument disappears
+without an echo, which the ignored-argument policy forbids
+(`lat.md/tool-domains.md#Ignored argument policy`).
+
+**Fix**
+
+Move the `hasArg`/`booleanArg` echo above the `useCalibratedWinter` branch so any supplied
+variance key is always reported in `ignoredArgs` (with the enabling tool once F1 exists).
+
+**Regression scenarios**
+
+- Positive: a small-farm call with `emergency_dnr_variance: true` returns
+  `ignoredArgs: ['emergencyDnrVariance']`.
+- Negative: an unsupplied key adds nothing to `ignoredArgs`.
+
+---
+
+## F5 - LOW - Persisted efficacy and variance seam are not validated by the invariant hub
+
+**Evidence**
+
+- `src/farmbench/engine/state/manure-invariants.ts#assertManureApplicationRecords` checks mass
+  identities but not `efficacyFactor` (should be finite in `(0,1]`).
+- `extendedSystems.manureVariances` has no entry check: no id uniqueness, no bounded year/day, no
+  closed `kind`.
+
+A forged snapshot could carry `efficacyFactor: 5` (over-crediting every later MRTN read) or an
+invalid variance.
+
+**Fix**
+
+Extend `assertManureApplicationRecords` with an `efficacyFactor` bound, and add
+`assertManureVariances` (unique non-empty ids, `issuedYearIndex >= 0`, `issuedDay` 1..365, kind
+`emergency_dnr_variance`, bounded length) called from
+`src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+**Regression scenarios**
+
+- Positive: a record with `efficacyFactor: 0.25` and one valid variance passes.
+- Negative: `efficacyFactor: 0` or `1.5`, a duplicate variance id or an unknown kind throws a
+  `TypeError` at the phase boundary.
+
+---
+
+## F6 - INFO - A state variance does not lift the separate frozen-soil efficacy cut
+
+**Evidence**
+
+Even with `manureVarianceActive` true, `manure.ts` lines 518-526 still halve efficacy and record
+`manure_frozen` when `field.soil.temperatureC <= 0`.
+
+This is arguably correct (the variance authorises the act, not runoff loss), but it means the
+exemption never restores full nutrient credit on frozen ground, which may surprise an operator.
+
+**Fix (documentation)**
+
+State in `lat.md/environmental-systems.md#Manure application` that the variance lifts the winter
+ban only, while frozen-ground runoff loss and its record remain.

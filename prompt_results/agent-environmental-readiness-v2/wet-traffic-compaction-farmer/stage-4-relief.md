@@ -1,32 +1,49 @@
 # Stage 4 - Relief
 
-Do tillage, freeze-thaw and rooting relieve the documented share of compaction, and does a deep ripping pass bind to a real work order?
+Do tillage, freeze-thaw and rooting relieve the documented share of compaction, and does a deep
+ripping pass bind to a real work order?
 
-## Verdict: Fully functional
+## Public surface
 
-## Evidence matrix
+- `src/farmbench/engine/crop-operations.ts` (till retention, deep rip), `#compactionRetention`.
+- `src/farmbench/engine/agronomy.ts` (Night background relief).
+- `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover`, `#DEEP_COMPACTION_CARRYOVER_ID`.
+- `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES`.
+- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (`deep_till` settings).
 
-| Check | Result | Evidence | Class |
-|---|---|---|---|
-| Tillage relief | retention `0.7 - seedbedQuality*0.15 + (1-condition)*0.15`, scaled by policy | `src/farmbench/engine/crop-operations.ts:1779-1837` | source-verified |
-| Deep-rip seam | `deep_till` effect lowers `deepCompaction` by up to 55% of `deepRelief` | `src/farmbench/engine/crop-operations.ts:1795-1832` | source-verified |
-| Rooting-depth extension | `rootingDepthCm` raised by deep reach | `src/farmbench/engine/crop-operations.ts:1830-1832` | source-verified |
-| Freeze-thaw / biology | Night pass multiplies by 0.999 when WFPS below denitrification onset | `src/farmbench/engine/agronomy.ts:1521-1531` | source-verified |
-| Tillage policy | per-system `compactionFactor` scales relief | `src/farmbench/engine/tillage-policy.ts:18-58,148-166` | source-verified |
-| Deep-carryover clamp | 90% persistence per crop year across day 365 | `src/farmbench/engine/soil-grading.ts:145-215` | source-verified |
-| Carryover alert | persisted carryover surfaced with enabling tool | `src/farmbench/engine/observe-alerts.ts:2418-2426,2646` | source-verified |
+## What the design docs promise
 
-## Per-stage trace
+`lat.md/crops.md#Tillage strategy and field plans`: tillage policy shapes residue, erosion
+and compaction; a `till` order on a no-till field is refused; residue and compaction effects also
+settle per tick without a till pass. `lat.md/crops.md#Soil`: rooting and soil structure.
 
-- **Tool / schema:** `till` work order (with optional `deep_till` settings `workingDepthCm`, `shankSpacingCm`) and `set_tillage_system`.
-- **Registration / availability:** existing work-order verbs; deep-till settings validated at the boundary.
-- **Handler:** `applyFieldOperationCompletion` till branch.
-- **Engine mutation:** writes reduced `compaction`, reduced `deepCompaction`, raised `rootingDepthCm`, residue retention and seedbed stamps.
-- **Scheduler / Night caller:** agronomy Night pass applies slow freeze-thaw/biological relief; the deep-carryover projection runs from the alert path at the year boundary.
-- **Persisted state / invariants:** factors stay in [0,1]; carryover uses absolute ordinals so a Day 365 -> Day 1 crossing neither invents nor drops compaction (`soil-grading.ts:158-215`).
-- **Observation / alert:** `deepCompactionCarryoverAlerts` discloses the carried factor and points to `get_soil_report`.
-- **Ledger / NAV:** tillage fuel/wear posts normally; the relief itself reaches NAV through yield.
+## Source trace
 
-## Notes
+- Whole-field till: `retention = min(1, 0.7 - seedbedQuality × 0.15 + (1 - conditionFactor) ×
+  0.15)`; `relieved = wetBase × retention / depthFactor × policy.compactionFactor`; the pass
+  adds its own `uplift`. Policy compaction is 1.0 conventional, 0.9 reduced, 0.8 strip, 0.7
+  no-till, 0.85 ridge (`tillage-policy.ts`).
+- Deep rip: `deep_till` effectData validated at order creation (depth 15-45 cm, spacing
+  bounds); `deepRelief = reach × spacingFactor`; `deepCompaction ×= (1 - 0.55 × deepRelief)`;
+  `rootingDepthCm` grows to at most 200.
+- Night relief: `compaction × 0.999` when live WFPS is below the denitrification onset, on
+  every Night tick, for every field with a stand (`agronomy.ts`).
+- Cover termination: `compaction × 0.7` (`crop-completion-harvest.ts`).
 
-Relief is real on all three documented legs: a till pass, a deep rip that binds to a validated work-order setting, and slow nightly freeze-thaw/biology. Rooting depth extends only after a deep pass.
+## What works
+
+- Tillage relief is real and policy-dependent, deep ripping is a genuine work order with validated geometry that reduces `deepCompaction` and extends rooting depth, and cover-crop roots relieve 30%.
+- `deepCompaction` is persisted and read by settlement (`soilGradingQualityFactor`), with an advisory carryover alert for the agent.
+
+## What is broken or missing for an AI agent
+
+1. **Nightly relief is unconditional background decay (Medium).** `× 0.999` every non-saturated Night is about a 30% reduction per year (0.999^365 ≈ 0.694) regardless of freeze-thaw cycles, temperature or biology. Compaction is therefore not "permanent until relief is earned": a third of it evaporates each year for free, and the agent cannot see the decay.
+2. **Zoned tillage gives no relief (Medium, shared with stage 3).** The zoned commit has no compaction case, so a zoned till neither relieves nor adds.
+3. **Deep-rip relief is capped and one-shot per order (Low).** `0.55 × reach` max per pass with no record of how much was relieved, so repeated ripping is hard to plan.
+4. **Freeze-thaw is not weather-gated (Low).** The relief does not require freezing temperatures; it runs every night.
+
+## How to fix
+
+- Gate the background relief on actual freeze-thaw (soil crossing 0 C) or a published biological rate, publish the projected decay in status, and remove it when it is not earned.
+- Apply the compaction settlement in the zoned till commit.
+- Record the deep-rip relief amount on the field/order and show it in the soil report.

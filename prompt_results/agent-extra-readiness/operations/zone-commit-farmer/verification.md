@@ -1,39 +1,42 @@
 # Verification
 
-## Fixed setup
-- Seed: 42
-- Ruleset: `realism_v1`
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe authorized; bash not used).
+How this audit was produced, what was checked, and what was not.
 
-## What was verified
-- Commit loop and ordering: `scheduler/index.ts:1056-1097`.
-- C idempotency: `zone-commit.ts:66-96`, `work-orders.ts:1345-1357`.
-- D/E companion and its lack of a commit-bit guard: `crop-zone-commit.ts:191-215`.
-- Whole-field double-count suppression: `scheduler/index.ts:2393-2399`, `:2463,2483`.
-- Composition arithmetic: `zoneFactor` (`zone-commit.ts:43-46`) with `normaliseZoneInput` allowing `Σ ≤ acres` (`work-orders.ts:687-689`).
-- Observability: `observe.ts:1371-1409`; `workOrderCoverageView` only at `tools/registry/scheduler.ts:1138`.
+## Scope and setup
 
-## What was not verified
-- End-to-end composition equality over a 365-day run.
-- Whether any real order uses a headland remainder in a standard opening (the code permits it; scenario data not probed).
-- D/E double-apply on an actual replay.
+- Prompt: `prompts/extra-prompts/operations/06-zone-commit-farmer.md`.
+- Target: `prompt_results/agent-extra-readiness/operations/zone-commit-farmer/`.
+- Declared setup: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon.
 
-## Search queries used
-- `applyFieldOperationCompletion|applyZoneCompletion|applyZoneDECommit` over `src/farmbench`.
-- `setResumeConditions|autoResumeDecision|resumeConditionsMet|overdueCancelDue|releaseStaleMachine` over `src/farmbench`.
-- Direct reads of `zone-commit.ts`, `crop-zone-commit.ts`, `scheduler/index.ts`.
+## Method
 
-## Evidence summary
-All findings are source-verified with file:line. Composition incompleteness is proven by arithmetic, not by a dispatcher run. Exactly-once for D/E is assessed from the absence of a guard in the source, not from an observed double-apply.
+- Read the permitted design docs (all non-test `lat.md` docs plus `README.md`), with emphasis on `lat.md/scheduler.md#Coverage encoding and zone commits` and `lat.md/engine-support.md#Zone commits and spatial health`.
+- Traced source: `engine/scheduler/zone-commit.ts` (full), `engine/crop-zone-commit.ts` (`applyZoneDECommit` and the harvest/plant paths), `engine/scheduler/work-orders.ts` (`commitZone`, `newlyCompletedZones`, `isZoneComplete`, `advanceWorkOrder`), `engine/scheduler/index.ts` (dispatch loop zone commits, final state reconciliation, completion settlement), `engine/crop-operations.ts#applyFieldOperationCompletion`, `engine/spatial-nutrients-spray-health.ts`, `engine/spatial/grid-tick.ts`, `engine/observe.ts` and `engine/observe-views.ts`, `tools/registry/observe.ts`, `tools/registry-work-order-zones.ts`, `tools/registry-work-orders.ts`, `tools/tool-codes.ts`.
+- Cross-checked test intent by reading (not running) `tests/unit/engine/work-orders-zones.test.ts`, `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`, `tests/unit/engine/enh-slice-06.test.ts`, `tests/unit/engine/enh-flower-cut-settlement.test.ts`.
 
-## Enhancement pass
+## What was NOT done (and why)
 
-Re-verified all findings against the current tree (no runtime probe; bash not used).
+- **No runtime probes** (no fixed-seed dispatcher probe), per the batch rules; behavior is source-derived and marked not re-probed. `FB-06-01` in particular is a source trace that deserves a probe when allowed.
+- **No test suite or check chain** was run.
+- **No edits** to source, tests, catalogs, configuration or `lat.md/`; only this target folder was written.
 
-- **Re-verified:** FB-06-01 (`zone-commit.ts:43-46`; `work-orders.ts:687-689`; `scheduler.md:39`), FB-06-02 (`crop-zone-commit.ts:191-215`; `scheduler/index.ts:1071,1084`), FB-06-03 (`observe.ts:1371-1409`; `tools/registry/scheduler.ts:1138`), FB-06-04 (`zone-commit.ts:75-77`; `work-orders.ts:1352`).
-- **New:** NEW-01 - zoned till flips whole-field lime incorporation on the first zone while the pH credit is only in the skipped whole-field path (`zone-commit.ts:112-127`; `scheduler/index.ts:2393-2399`; `crop-operations.ts:1838-1852`).
-- **Could not re-verify:** end-to-end composition over a 365-day run and any actual D/E double-apply; runtime not re-probed.
-- **Queries used:** `applyFieldOperationCompletion|applyZoneCompletion|applyZoneDECommit`; `applied_pending_incorporation|'incorporated'`; reads of `zone-commit.ts`, `crop-zone-commit.ts:130-250`, `scheduler/index.ts:1020-1099,2380-2499`, `crop-operations.ts:725-749,1825-1864`, `work-orders.ts:665-705,1345-1357`, `lat.md/scheduler.md`.
-- **Evidence classes:** 4 original + 1 new finding source-verified; 0 runtime-probed; 0 historical.
+## Environment
+
+- The workspace mount was fully readable; no EIO errors were encountered on any path used here.
+
+## Confirmation summary
+
+| Guarantee | Status |
+| --- | --- |
+| Zone coverage and multiplier inputs visible | Partial (`FB-06-04`) |
+| `zoneFactor` composes to the legacy multiplier | Verified algebraically in source |
+| `applyZoneCompletion` folds one zone and stamps the bit | Verified in source |
+| Repeated completion is a no-op | Verified in the helper; not honored by the caller (`FB-06-02`) |
+| Partial zone commit refused | Verified, as `TypeError` (`FB-06-03`) |
+| Whole-field multiplier composes correctly | Verified for field scalars; inventory side effects lost (`FB-06-01`) |
+| Spatial health changes once | Verified for the bit-controlled path; D/E guard caller-dependent |
+| Inventory from zone commits survives the tick | **No** - `FB-06-01` |
+
+## Limits
+
+Source reading cannot prove runtime behavior. `FB-06-01` follows from four source facts (inventory mint, zoneFieldState assignment, inventory override, skipped re-settlement) but was not observed in a live run; the direct tests call `applyZoneDECommit` in isolation, so they cannot catch the reconciliation loss. Exact pH composition is only approximately equal because of per-commit rounding.

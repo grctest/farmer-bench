@@ -1,43 +1,36 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 03 - Nutrition: good and bad
 
-**Stage question:** Do N/P/K application, uptake, stress and harvest settlement really move pumpkin yield/quality, with the 100 lb/ac N reference, no automatic credit, and penalties for over-application or loss?
+**Verdict: Partially functional.** The 100 lb/ac reference, beta uptake, Liebig sufficiency, burn factors, fruit-set coupling and harvest export are live. One Medium finding: the gross-uptake baseline targets 25 t/ac (50,000 lb/ac), twice the 25,000 lb/ac catalog ceiling (PUM-08).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `apply_fertilizer`, nitrogen guidance, soil status |
-| Reachable | PASS | source-verified | fertilizer products are in the catalog opening state |
-| Executed | PASS (source) | source-verified | `fertilizerNutrientApplication` → soil pool → `applyCropNutrientUptake` |
-| Effective | PASS | source-verified | N sufficiency and fruit-set factors reach quality/yield |
-| Observable & recoverable | PASS | source-verified | `get_nitrogen_balance`, `get_nutrient_status`, denitrification readouts |
-| Settled & durable | PASS | source-verified | uptake/settlement reconcile against the soil pool |
-| Repeatable & economical | PARTIAL | source-verified | response is provisional; no run executed |
+Reference N is 100 lb/ac with no automatic credit. `fertilizerNutrientApplication`, `cumulativeBetaUptake`/`betaUptakePeak`, `applyCropNutrientUptake` and `settleCropNutrientsAtHarvest` must move N/P/K; `nitrogenStressFactor` must fall at low sufficiency; `nitrogenFruitSetFactor` must interact with fruit set. Over-application must penalise fruit set, and a manure plan must respect setbacks.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| N reference is 100 lb/ac with no automatic credit | `src/farmbench/catalog/data/crops/pumpkin.json` (`nitrogen_reference_lb_ac: 100`, `nitrogen_credit_lb_ac: null`) | source-verified | PASS |
-| Pumpkin uptake shapes exist | `src/farmbench/engine/nutrient-demand.ts:99`, `:231`, `:357` | source-verified | PASS |
-| Fertilizer application reaches the soil pool | `src/farmbench/engine/crop-operations.ts:524`, `src/farmbench/engine/spatial-nutrients-spray-health.ts:519` | source-verified | PASS |
-| Cumulative beta uptake is consumed | `src/farmbench/engine/nutrient-demand.ts:617`, `:748` (`betaPeakRelativeThermalTime`) | source-verified | PASS |
-| In-season uptake mutates the stand/soil | `src/farmbench/engine/crop-nutrients.ts:192` (`applyCropNutrientUptake`), caller `agronomy.ts:1380` | source-verified | PASS |
-| N stress factor responds | `src/farmbench/engine/crop-nutrients.ts:258-263` (`nitrogenStressFactor`) | source-verified | PASS |
-| Pumpkin/dry-bean fruit-set coupling | `src/farmbench/engine/crop-nutrients.ts:108-117`, `:309` (`nitrogenFruitSetFactor`) | source-verified | PASS |
-| Harvest settlement exports net removal | `src/farmbench/engine/crop-completion-harvest.ts:609` (`settleCropNutrientsAtHarvest`) | source-verified | PASS |
-| Denitrification and mass balance | `src/farmbench/engine/soil.ts:598`, `:1124` (`nutrientMassBalance`), `observe-views.ts:2263` | source-verified | PASS |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Reference N 100 lb/ac | Present | `pumpkin.json` `nitrogen_reference_lb_ac: 100`; read by N guidance/work-order planning/economics | source-verified |
+| Fertiliser -> N/P/K | Live | `fertilizer.ts#fertilizerNutrientApplication`; unknown products rejected at the boundary | source-verified |
+| Beta uptake and peak | Live | `nutrient-demand.ts#cropUptakeShapes.pumpkin`; `cumulativeBetaUptake`/`betaUptakePeak` | source-verified |
+| Soil draw | Live | `crop-nutrients.ts#applyCropNutrientUptake` | source-verified |
+| N stress factor | Live | `nitrogenStressFactor((uptake + fixation) / potential)` | source-verified |
+| Fruit-set/N coupling | Live | `crop-nutrients.ts#nitrogenFruitSetFactor` for pumpkin: above a 1.25 ratio the factor falls to 0.5 (excess N grows vines). It is a quality channel, not a direct pollination multiplier - the pollination effect is separate (`pollinationFactor`) | source-verified |
+| Harvest export | Live | `NUTRIENT_REMOVALS.pumpkin` (lb basis: N 0.004, P2O5 0.0015, K2O 0.003 lb/unit); `settleCropNutrientsAtHarvest` capped by the pool | source-verified |
+| Denitrification / leaching | Live | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | source-verified |
+| Lime correction/staleness | Live | `applyLime`/`phQualityFactor`; `limeStaleStatus`/`limeStalenessYieldFactor` | source-verified |
+| Manure setbacks | Live | `manure-application.ts#manureSetbackCheck`, winter ban, tool handler validation | source-verified |
+| No self-fixation | Present | `pumpkin` has no `includesBiologicalNitrogenFixation`, so `cropNitrogenFixationFraction` is 0 | source-verified |
+| Uptake baseline target coherent | **No** | `CROP_UPTAKE_BASELINES.pumpkin` has `targetYield: 25, targetYieldUnit: 't/ac'` = 50,000 lb/ac, while the catalog ceiling is 25,000 lb/ac (PUM-08) | source-verified |
+
+## Finding
+
+**PUM-08 (Medium) - uptake baseline targets twice the achievable yield.** `cropNutrientYieldScale` divides the stand's yield potential by the baseline target converted to the stand's unit (25 t/ac -> 50,000 lb/ac). A stand at the 25,000 lb/ac ceiling reaches scale 0.5, so gross N/P/K demand is halved for the whole season and sufficiency is easier to satisfy than intended. Exact fix in `findings-and-fixes.md`.
 
 ## Trace
 
-`apply_fertilizer` / `spread_manure` → registry schema → `fertilizerNutrientApplication` (`crop-operations.ts:524`) → soil N/P/K pool → agronomy Night pass `applyCropNutrientUptake` → `nitrogenStressFactor` and `nitrogenFruitSetFactor` in stand quality/yield → `settleCropNutrientsAtHarvest` at harvest → soil pool reconciled with `nutrientMassBalance` → `get_nutrient_status`/`get_nitrogen_balance` observations → input cost posted to the ledger → soil pool invariant.
-
-## Source-verified specifics
-
-- Over-N is crop-specific: the excess branch penalises pumpkin and dry bean above a 1.25 supply ratio while corn is gated at VT (`crop-nutrients.ts:85-117`).
-- Amendment N is amortised over `persistenceDays × 4` ticks so one application cannot bank more than its catalog credit (`amendmentNitrogenCreditPerTick`, documented in `lat.md/crop-operations.md:25`).
-- Organic-matter mineralisation is credited to demand but capped by the actual pool, so it cannot overdraw the soil.
-
-## Gaps
-
-- None material found. Magnitudes are explicitly provisional (`nutrientCalibrationHooks`), so economic response is not calibrated; that is a calibration gap, not a wiring gap.
+- Tools: `fertilise_field`, `apply_manure`, `get_nitrogen_guidance` -> `createFertilizerWorkOrder`/`manure.ts` -> `applyFertilizerWorkOrder`/`applyManureToZones`.
+- Growth: agronomy `applyCropNutrientUptake`.
+- Harvest: `settleCropNutrientsAtHarvest`.
+- Persisted: soil pools and stand uptake; soil invariant.
+- Observation: `get_field_status.soil`, `get_nutrient_status`.

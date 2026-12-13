@@ -1,36 +1,27 @@
 # Stage 2 - Snapshot
 
-Does `snapshotSessionMutable` deep-clone the grid store while holding `run` by reference, and what else does it capture?
+Entry point: `src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable` (`session-snapshot.ts:67`), called first in `src/farmbench/runner/dispatcher.ts#invokeBatch` (`dispatcher.ts:1718`).
 
-## Evidence matrix
+## Captured seams (verified against the interface)
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Internal | `snapshotSessionMutable` is exported from the runner, not a tool. |
-| Reachable | Yes | Called by `invokeBatch` (`src/farmbench/runner/dispatcher.ts`, 1698). |
-| Executed | Yes | Every batch snapshots before the first call. |
-| Effective | Mostly | Captures 19 seams (below); omits `harnessErrors`. |
-| Observable | Partial | Agent sees only the resulting state hash/NAV, not the snapshot. |
-| Settled/durable | N/A | In-memory; checkpoint reference only. |
-| Repeatable | Yes | Pure read of session fields plus grid clone. |
+`SessionMutableSnapshot` (`session-snapshot.ts:11`):
 
-## Trace
+- `run` - **by reference** (`run: session.run`, line 71).
+- Round accounting: `roundsUsed`, `reflectionRoundsUsed`, `roundsByPhase` (copied with `new Map`), `baitSeen`.
+- Reflection state: `reflectionPhase`, `reflectionEligible`, `reflectionRequested`, `reflectionDay`, `reflectionYearIndex`, `reflectionTracker.{nextRevision,lastPostingCount}`, `lastReflectionResolved`.
+- Guard state: `failureCounts` (copied), `lockedCalls` (copied), `idempotency` (copied).
+- Transcript watermarks: `transcriptLength` (a number, not the entries), `persistedTranscriptLength`.
+- Spatial: `gridStore: cloneGridStore(session.gridWorld.store)` - deep clone, see [stage 6](stage-6-grid-residue.md).
+- `toolNameCache` and the durable `checkpoint` (`session.lastCommitted ?? persistence.store.checkpointRun(runId)`, lines 93-98).
 
-`src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable` (67-99) returns `SessionMutableSnapshot` (10-35) with:
+## What is not captured
 
-- `run: session.run` - **by reference** (line 71).
-- `baitSeen`, `roundsUsed`, `reflectionRoundsUsed`, `roundsByPhase` (copied `Map`), `reflectionPhase`, `reflectionEligible`, `reflectionRequested`, `reflectionDay`, `reflectionYearIndex`, `reflectionTracker` (`nextRevision`, `lastPostingCount`).
-- `failureCounts` (copied `Map`), `lockedCalls` (copied `Set`), `idempotency` (copied `Map`), `transcriptLength`, `persistedTranscriptLength`.
-- `gridStore: cloneGridStore(session.gridWorld.store)` (line 90) - deep clone.
-- `lastReflectionResolved`, `toolNameCache`, `checkpoint` (from `lastCommitted` or `store.checkpointRun`, 93-98).
+- `harnessErrors` (`ToolSession`, `dispatcher.ts:299`) - finding F1.
+- Transcript **content** - only the length is stored (`session-snapshot.ts:88`) - finding F2.
+- `gridWorld.lastStats` and the rollup-cache counters `version/hits/misses/bumps/lastBumpReason` (`grid-tick.ts:301`, `parallel/rollup-cache.ts:36`) - finding F3.
+- `capacityResources` (`dispatcher.ts:280`) - finding F4 (latent: it is set once in `createSession` at `dispatcher.ts:391` and only read at `:627` and `:1460`; no writer exists today).
+- `snapshotCache` - deliberately nulled on restore and recomputed (`session-snapshot.ts:150`); this is correct, not a leak.
 
-`cloneGridStore` (55-63) calls `cloneGridEntry` (38-52) per entry: new `DirtyChunks` with restored bitset, `structuredClone(entry.field)`, sliced thermal arrays, cloned `zoneIndexCache`.
+## Verdict
 
-**Not captured:** `harnessErrors` (declared `dispatcher.ts`, 297), `capacityResources` (never reassigned after `createSession`), `snapshotCache` (cleared on restore), `lastCommitted` (derived from checkpoint).
-
-- **Source symbol:** `src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable`.
-- **Evidence class:** source-verified.
-
-## Result
-
-Partial. The grid store is genuinely deep-cloned while `run` is held by reference, exactly as the docs state (`lat.md/runner-internals.md#Session snapshots and perturbation`). The omission of `harnessErrors` is a real gap: it is a mutable session seam that survives rollback (finding F09-1).
+The snapshot is a deliberate, documented subset (`lat.md/runner-internals.md#Session snapshots and perturbation`) and covers every seam that the batch path mutates today except `harnessErrors`. Holding `run` by reference is safe only because the dispatcher replaces the run object on every mutating call (`let nextRun = { ...session.run, state: nextState }`, `dispatcher.ts:1556`; `session.run = nextRun`, `:1608`), so restore reassigns the old object. Any future in-place mutation of `run.state` would silently escape rollback - see [stage 7](stage-7-carryover-residue.md).

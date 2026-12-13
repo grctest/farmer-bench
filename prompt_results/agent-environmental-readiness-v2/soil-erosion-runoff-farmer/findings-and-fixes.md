@@ -1,107 +1,122 @@
-# Findings and fixes — soil-erosion runoff farmer
+# Findings and fixes - soil erosion and runoff
 
-Severity-ranked. Each finding cites the exact file/symbol and a concrete fix.
+Severity-ranked, source-verified findings with exact file/symbol fixes and
+regression scenarios. Runtime claims are `not re-probed`.
 
-Enhancement pass (re-verified against current `src/farmbench`): Enhanced counts: High 1, Medium 3, Low 4. Dispositions: confirmed 5, corrected 1, invalidated 0, new 2. No runtime probe was run.
+## Critical
+
+None.
 
 ## High
 
-### F-1: The persona profit lens is a soil-fertility proxy
-`soil-erosion-runoff-farmer` is a `soilLens` over `soil.organicMatterPct + N` with arms `['conserved', 'eroded']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:789-795`). It does not vary cover, tillage, slope or rain, so the persona's NAV delta is not attributable to erosion management.
+### H-1 Runoff complaints fire from an annual rate whose floor exceeds the threshold
 
-**Fix:** replace with a lens that holds nutrients constant and varies the erosion drivers — e.g. `tillageSystem` no-till vs conventional plus residue cover, or a rain arm that drives `runoffForField`/`erosionLossKgHaPerYear`. Add an assertion that the arm changes `erosionLossKgHa`.
+- **Where:** `src/farmbench/engine/community.ts:1072-1074`
+  (`erosionLossKgHa > 25`), `src/farmbench/engine/soil.ts:1232-1246`
+  (`erosionLossKgHaPerYear`), `src/farmbench/engine/tillage-policy.ts:23-60`
+  (`erosionMultiplier`).
+- **What:** at slope 1%, 900 mm rain and maximum cover the protection floor is
+  0.05, giving 36 kg/ha for conventional and 25.2 for reduced - above the 25
+  complaint threshold. Cover and residue cannot avoid a weekly runoff
+  complaint; only strip-till (18) or no-till (9) can. The signal is also
+  evaluated nightly from a stored annual rate, so it fires in dry weeks with no
+  runoff event.
+- **Fix:** in `causalComplaintSignals`, trigger on an event-scaled quantity -
+  for example this tick's `phosphorusPotassiumRunoffKgHa` plus waterway
+  sediment above a band, or `erosionLossKgHa` gated by a rain threshold - and
+  raise/parameterize the 25 kg/ha threshold against the model floor. Add a
+  `RUNOFF_COMPLAINT_THRESHOLD_KGHA` constant with a source basis.
+- **Positive regression:** a no-till, fully covered field in a dry week files
+  no runoff complaint; a conventional bare steep field in a heavy-rain week
+  does.
+- **Negative regression:** a field with a persisted manure-runoff violation
+  still files one regardless of tillage.
 
-Re-verified: `lifecycle-drivers-environmental.ts:789-795` still registers `soilLens(... 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['conserved','eroded'])`, and `soilLens` applies only `soilTransform` (patch first field's `soil`, `:426-440`). (source-verified)
+### H-2 Erosion rain driver is a daily proxy, not annual rain or runoff
 
-Fix assessment: Valid as written, but the `COUNTERFACTUAL_SPECS` table is shared with six sibling environmental lenses (`:774-816`), so the fix must edit only this entry and keep every other lens id, arm name and ordering stable. Regression scenario: the `conserved` arm must change `erosionLossKgHa` (not just soil N), and the other six lens specs must hash identically.
+- **Where:** `src/farmbench/engine/agronomy.ts:1480-1487`
+  (`annualRainMm: 900 + localWeather.precipMm * 10`).
+- **What:** a dry day still scores 900 mm of "annual" rain, and one day's rain
+  is multiplied by ten, so the erosion rate barely responds to the calibrated
+  rainfall regime and does not accumulate season rain.
+- **Fix:** pass a real driver - season-to-date precipitation from
+  `field.seasonPrecipMm`, the Ames anchor annual total, or the tick's runoff
+  depth - into `erosionLossKgHaPerYear`, and rename the parameter to the basis
+  actually supplied.
+- **Positive regression:** two fields identical except for season rain produce
+  different erosion rates proportional to the supplied rain.
+- **Negative regression:** a zero-rain day does not erase the erosion record.
+
+### H-3 Annual erosion rate and per-tick waterway sediment are summed
+
+- **Where:** `src/farmbench/engine/agronomy.ts:1480-1502`,
+  `src/farmbench/engine/tile-drainage.ts:618-658`.
+- **What:** `erosionRateKgHa` is kg/ha/year while `waterwaySedimentKgHa` is a
+  per-tick value from quarter-day runoff; they are added into
+  `field.erosionLossKgHa`, used as a yield-memory input, divided by 365 for the
+  nightly soil debit, and read by the complaint signal. Four ticks a day each
+  add a per-tick term to an annual number.
+- **Fix:** keep two persisted fields, `annualErosionRateKgHa` and
+  `waterwaySedimentKgHaPerTick`, debit each on its own basis, and make the
+  complaint read the annual rate while the soil debit reads the per-tick
+  sediment. Update `FieldObservation` to publish both.
+- **Positive regression:** on a tile-installed field the nightly soil debit
+  equals the sum of the per-tick waterway terms plus annual/365, and the two
+  components are separately visible.
+- **Negative regression:** a field without tile keeps its current
+  `erosionLossKgHa`.
 
 ## Medium
 
-### F-2: Runoff complaint trigger and magnitude ignore erosion severity
-`causalComplaintSignals` fires when any field has `erosionLossKgHa > 25` (an annual rate that nearly always clears 25) and scales magnitude by the *count* of eroding fields (`src/farmbench/engine/community.ts:1026-1036`).
+### M-1 Observation runoff read diverges from settlement
 
-**Fix:** scale magnitude from the summed or maximum `erosionLossKgHa` (or `soilLostKgHa`) with a published band, and raise the trigger to a meaningful rate so a well-protected field does not generate a weekly complaint.
+- **Where:** `src/farmbench/engine/observe-views.ts:2988-3008` versus
+  `src/farmbench/engine/agronomy-field-weather.ts:353-367`.
+- **What:** the observation uses full-day `weatherView.precipMm` and omits the managed guard, while settlement uses quarter-day runoff depth and only managed fields. Transport `min(1, depth/25)` makes the read up to ~4x the settled value.
+- **Fix:** export the settlement's `runoffDepthMm` derivation (or a shared helper that takes the field and weather) and call it from the observation.
+- **Positive regression:** the observation's `runoffPKgHa` equals the tick's applied P loss for the same day.
+- **Negative regression:** an unmanaged bare field reports zero runoff, as settlement does.
 
-Re-verified: the threshold and count-based magnitude are unchanged at `community.ts:1026-1036`; nightly application with the 7-day cooldown is at `:1428-1463` and the standing hit at `:625-642`. (source-verified) The minimum annual rate on a managed field is already above 25 (`erosionLossKgHaPerYear` floors at `2_000 * 0.2 * rainFactor * 0.05`, `src/farmbench/engine/soil.ts:1242-1245`), so the trigger is effectively always on. Fix assessment: Valid as written.
+### M-2 Slope and cover are duplicated in the observation
 
-### F-3: Waterway sediment only settles when tile is installed
-Settlement adds `waterwaySedimentKgHa` only under `drainage?.tileInstalled === true` (`src/farmbench/engine/agronomy.ts:1460-1467`), while the observation computes it for any drainage record (`src/farmbench/tools/registry/observability.ts:2434-2441`).
+- **Where:** `observe-views.ts:2989-2996` versus `soil.ts:1359-1377`.
+- **What:** the inline slope (`startsWith('C') ? 6 : ...`) and cover formula duplicate the engine helpers that settlement uses.
+- **Fix:** import and call `slopePctForField(field)` and `coverFractionForField(field)`.
+- **Positive regression:** changing the soil-class slope table changes both read and settlement together.
+- **Negative regression:** current values are unchanged for C/B/A classes.
 
-**Fix:** gate settlement on the presence of a waterway (`waterwayFraction > 0`) rather than on tile, and share one predicate with the observation.
+### M-3 Paid mitigation cannot offset the complaint debit
 
-Re-verified: settlement gate at `agronomy.ts:1460-1467`; read at `observability.ts:2434-2441`. (source-verified) `waterwaySedimentLossKgHa` depends only on rain/runoff, slope, `waterwayFraction` and `waterwayCondition` (`src/farmbench/engine/tile-drainage.ts:617-636`) - tile plays no part in the physics, so the tile gate is wrong. Fix assessment: Valid as written.
+- **Where:** `src/farmbench/tools/registry/community.ts:1811-1836`,
+  `src/farmbench/engine/community.ts:192-198`.
+- **What:** `respond_to_complaint` restores at most 12 standing, while a runoff complaint at magnitude 1.5 can debit more; it recurs every seven days and never changes the erosion state.
+- **Fix:** restore the actual applied debit (read it from the complaint record rather than capping at 12) and/or make a response reduce the next complaint's magnitude, for example by recording a mitigation credit consumed by `causalComplaintSignals`.
+- **Positive regression:** responding to a magnitude-1.5 complaint returns standing to its pre-complaint value.
+- **Negative regression:** insufficient cash still refuses and leaves standing unchanged.
 
-### F-4: Read and settlement use different runoff transport depths
-`get_erosion_status` passes `precipMm` with no `runoffMm` (`src/farmbench/tools/registry/observability.ts:2496-2499`), so `phosphorusPotassiumRunoffKgHa` uses precipitation as transport (`src/farmbench/engine/soil.ts:1434-1441`); settlement passes actual `runoffDepthMm` (`src/farmbench/engine/agronomy-field-weather.ts:353-360`).
+### M-4 Nightly erosion debit saturates at 0.2% of the pool
 
-**Fix:** pass the same `runoffDepthMm` (or persisted runoff stamp) into the observation so the read matches the debit.
-
-Re-verified: read at `observability.ts:2496-2499`; fallback at `soil.ts:1434-1437`; settlement at `agronomy-field-weather.ts:353-366`. (source-verified)
-
-Corrected scope: the same mismatch exists in `get_drainage_risk`, which passes `runoffMm: rainMm` into `waterwaySedimentLossForField` (`observability.ts:2434-2441`) while settlement passes `runoffDepthMm` (`agronomy.ts:1460-1466`). Fix both reads with the same persisted runoff stamp. Fix assessment: Needs improvement (one site covered, one missed).
+- **Where:** `src/farmbench/engine/agronomy.ts:1503-1511`,
+  `src/farmbench/engine/soil.ts:1492-1495`.
+- **What:** `lossFraction = min(0.002, nightly/100000)` makes a catastrophic erosion year remove no more per night than a moderate one; the returned lost nutrient/OM shares are discarded.
+- **Fix:** let the fraction follow the erosion magnitude within a wider invariant-safe bound, and emit a bounded notice or observation row with the lost nutrient shares from the returned `ErosionSoilDebit`.
+- **Positive regression:** doubling the annual erosion rate doubles the nutrient debit below the cap.
+- **Negative regression:** zero erosion leaves the soil untouched.
 
 ## Low
 
-### F-5: Cover fraction is a coarse proxy
-`coverFractionForField` returns 0.6/0.1 by stand presence plus `min(0.2, residue/20000)`, ignoring tillage system, living cover and erosion history (`src/farmbench/engine/soil.ts:1369-1377`).
+### L-1 Duplicate 48-hour rain authorities in the erosion read
 
-**Fix:** fold in `tillagePolicyFor(field).residueRetention` and the active cover/intercrop fraction so a no-till field is credited consistently with its erosion multiplier.
+- **Where:** `src/farmbench/engine/observe-views.ts:3000` (uses daily precip)
+  versus `src/farmbench/engine/agronomy-field-weather.ts:353-356`
+  (uses quarter-day runoff).
+- **Fix:** share one rain/runoff helper as in M-1.
+- **Positive regression:** both reads agree for the same field/day.
+- **Negative regression:** no change on a zero-rain day.
 
-Re-verified: `coverFractionForField` unchanged at `soil.ts:1369-1377`. (source-verified) Fix assessment: Needs improvement - `erosionLossKgHaPerYear` already receives `residueKgHa` separately and prices it (`soil.ts:1241,1244`; `agronomy.ts:1453-1458`), so folding `residueRetention` into cover would double-count residue protection (see NEW-01). Fold in living cover/intercrop only, or restructure so residue is counted once.
+### L-2 No tillage-benefit feedback in `set_tillage_system`
 
-### F-6: `get_erosion_status` description promises waterway sediment it does not return
-The tool description says "waterway sediment" (`src/farmbench/tools/registry/observability.ts:2487-2488`) but the payload has only `waterwayConditionPct` (`:2515-2517`).
-
-**Fix:** add `waterwaySedimentKgHa` (from `waterwaySedimentLossForField`) to the payload, or drop the claim from the description.
-
-Re-verified: description at `observability.ts:2487-2488`, payload at `:2505-2519`. (source-verified) Fix assessment: Valid as written; `get_drainage_risk` already computes the number (`:2434-2441`), so returning it here needs no new physics.
-
-## New findings (enhancement pass)
-
-### NEW-01 (Low) Residue protection is double-counted in erosion settlement
-- Evidence: settlement computes `coverPct = coverFractionForField({...field, residueKgHa: settledTillage.residueKgHa ?? 0})` (`src/farmbench/engine/agronomy-field-weather.ts:303-306`) and then calls `erosionLossKgHaPerYear({ coverPct, residueKgHa: settledTillage.residueKgHa ?? 0, ... })` (`agronomy.ts:1453-1458`). `coverFractionForField` already adds `min(0.2, residue/20000)` to cover (`soil.ts:1369-1377`), and `erosionLossKgHaPerYear` prices residue again as `min(1, residue/4000)` (`soil.ts:1241,1244`).
-- Evidence class: source-verified.
-- Why: the same residue mass is credited twice, so a high-residue field is over-protected relative to the published curve; the tillage lever appears stronger than it is.
-- Fix: make `coverFractionForField` living-cover-only and let residue be the single residue term (or drop the separate residue argument); keep the runoff read's cover input unchanged since it has no residue term of its own.
-- Positive regression scenario: with 4,000 kg/ha residue the protection term equals the published `0.7*cover + 0.25*residue` once, not twice.
-- Negative regression scenario: a bare field with no residue is unchanged; `get_erosion_status` cover still reflects living cover.
-
-### NEW-02 (Low) `get_erosion_status` advertises a cover-management lever but enables the wrong tool
-- Evidence: the description promises "with the cover-management lever" (`src/farmbench/tools/registry/observability.ts:2487-2488`) but the response sets `enablingTool: 'get_soil_report'` (`:2518`); the actual lever is `set_tillage_system` (`src/farmbench/tools/registry/field-work.ts:1664-1689`).
-- Evidence class: source-verified.
-- Why: an agent following the advertised lever is pointed at a read tool, not the tool that changes cover, so the tillage lever is not discoverable from the read that advertises it.
-- Fix: return `enablingTool: 'set_tillage_system'` (or a second `coverManagementTool` field) alongside the existing soil-report hint.
-- Positive regression scenario: the response names `set_tillage_system`, and that tool remains registered and reachable.
-- Negative regression scenario: existing consumers of `enablingTool` that expect `get_soil_report` keep it if a second field is added instead of replacing it.
-
-## Enhancement pass summary
-
-| ID | Disposition | Severity | Evidence |
-|---|---|---|---|
-| F-1 | Confirmed | High | source-verified (`lifecycle-drivers-environmental.ts:789-795,426-440`) |
-| F-2 | Confirmed | Medium | source-verified (`community.ts:1026-1036,1428-1463`) |
-| F-3 | Confirmed | Medium | source-verified (`agronomy.ts:1460-1467`; `tile-drainage.ts:617-636`) |
-| F-4 | Corrected (scope extended to `get_drainage_risk`) | Medium | source-verified (`observability.ts:2434-2441,2496-2499`) |
-| F-5 | Confirmed (fix needs improvement) | Low | source-verified (`soil.ts:1369-1377,1241-1244`) |
-| F-6 | Confirmed | Low | source-verified (`observability.ts:2487-2488,2515-2517`) |
-| NEW-01 | New - residue double count | Low | source-verified (`agronomy-field-weather.ts:303-306`; `soil.ts:1241,1369-1377`) |
-| NEW-02 | New - wrong enabling tool | Low | source-verified (`observability.ts:2488,2518`; `field-work.ts:1664-1689`) |
-
-Counts: confirmed 5, corrected 1, invalidated 0, new 2. Nothing required runtime probing; the fixed-seed profit question (F-1) remains unproven without a run (runtime not re-probed).
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-1 | High | OPEN | `lifecycle-drivers-environmental.ts:789-795` still registers `soilLens('soil-erosion-runoff-farmer', 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['conserved','eroded'])`, and `soilLens` only patches soil (`:426-440`); no erosion driver is varied. |
-| F-2 | Medium | OPEN | `community.ts:1026-1036` still triggers on any field with `erosionLossKgHa > 25` and scales by field count; the managed-field annual floor is already above 25 (`soil.ts:1242-1245`). |
-| F-3 | Medium | DUPLICATE | Same root defect as `prompt_results/agent-environmental-readiness-v2/storm-tile-blowout-farmer#F-49-M1`: settlement still gates waterway sediment on `drainage?.tileInstalled === true` (`agronomy.ts:1475-1482`). |
-| F-4 | Medium | OPEN | `get_erosion_status` still omits `runoffMm` (`observability.ts:2496-2499`; fallback `soil.ts:1434-1437`) and `get_drainage_risk` still passes `runoffMm: rainMm` (`observability.ts:2434-2441`), while settlement passes `runoffDepthMm` (`agronomy-field-weather.ts:353-360`). |
-| F-5 | Low | OPEN | `coverFractionForField` unchanged (`soil.ts:1369-1377`): stand presence plus residue only, ignoring tillage system, living cover and erosion history. |
-| F-6 | Low | OPEN | The `get_erosion_status` description still promises waterway sediment (`observability.ts:2487-2488`) while the payload returns only `waterwayConditionPct` (`:2515-2517`). |
-| NEW-01 | Low | OPEN | Residue is double-counted: `coverPct` comes from residue-bearing `coverFractionForField` (`agronomy-field-weather.ts:303-306`) and residue is passed again (`agronomy.ts:1453-1458`; `soil.ts:1241,1244,1375`). |
-| NEW-02 | Low | OPEN | `get_erosion_status` still sets `enablingTool: 'get_soil_report'` (`observability.ts:2518`) while advertising a cover-management lever; the lever is `set_tillage_system` (`field-work.ts:1664-1689`). |
-
-Counts: 8 dispositioned - 0 fixed, 1 duplicate, 0 by-design, 0 deferred, 7 open, 0 needs-runtime.
-<!-- closure-pass:end -->
+- **Where:** `src/farmbench/tools/registry/field-work.ts:1690-1719`.
+- **Fix:** return the policy's erosion/residue/compaction multipliers and the projected erosion change in the tool data.
+- **Positive regression:** the response shows the erosion multiplier for the selected system.
+- **Negative regression:** an unknown system is still `VALIDATION_ERROR`.

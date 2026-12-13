@@ -1,158 +1,209 @@
-# Findings and fixes - 17 humidity-leaf-wetness-disease
+# Findings and fixes - humidity, leaf wetness and disease
 
-Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, Low 2**.
+Ranked Critical / High / Medium / Low. Source-verified unless marked committed-artifact. No runtime
+probe was authorized or run: every claim is read from source or a committed reference artifact.
+Counts: Critical 0, High 0, Medium 5, Low 5.
+
+The ids HL-01 through HL-04 are kept from the matching audit because `docs/issue-registry.json`
+references them by id; HL-05 through HL-10 are new this pass.
 
 ---
 
-## F17-1 - Rain and dew are combined with `max`, understating wetness
+## HL-01 - The humidity-leaf-wetness reference lens is a synthetic yield patch
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/engine/pests.ts:797-801`
-  (`Math.max(rainHours, dewHours)`).
-- **Why it matters:** Canopy wetness hours should accumulate. A day with rain
-  plus a humid night reports only the larger term, so the days that most drive
-  infection are exactly the ones under-counted, weakening every downstream
-  pressure, alert and settlement decision.
-- **Exact fix:** Use a capped sum or a wetness-balance model, e.g.
-  `min(24, rainHours + dewHours * (1 - rainHours/24))`.
-- **Regression scenarios:**
-  - Positive: 2 mm rain plus a 10 h dew night returns > 10 h.
-  - Negative: a warm dry day still returns 0.
-- Re-verified: `src/farmbench/engine/pests.ts:797-801` - `rainHours = min(24, precipMm*2.5)`, `dewHours = min(10, max(0,12-tMin)*humidity*1.5)`, returned as `Math.max(rainHours, dewHours)` (source-verified).
+- **Severity:** Medium
+- **Evidence class:** committed-artifact
+- **Location:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#cropLens`
+  (`lifecycle-drivers-environmental.ts:528-542`), the spec at
+  `lifecycle-drivers-environmental.ts:865-871`, `#cropTransform` (`:312-321`),
+  `#pairedCropStand` (`:283-310`); `docs/reference/scripted-year-baseline.json`.
+- **Why:** the humidity lens patches the first field's stand to 160 bu in the careful arm and 65 bu
+  in the control. Humidity, leaf wetness, disease pressure and spray decisions are never touched,
+  the delta is the NAV of the yield difference (`deltaCents: 1520000`), and the spec does not set
+  `proxy: true`. The `carefulHash` (`3e9509...`) is identical to every other crop-yield lens, which
+  proves both arms share one transform. An agent or reviewer can mistake this for evidence that
+  disease management pays.
+- **Exact fix:** build a paired weather/disease lens that varies regime or humidity through the real
+  agronomy tick with an identical stand and one arm spraying at threshold, and record the harvested
+  grade/NAV delta; or set `proxy: true` and rename the seam to "growing crops yield".
+- **Positive regression scenario:** the disease-paired lens shows a non-zero delta only when
+  humidity/wetness differs between arms, and a threshold-spray arm beats no-spray on a wet seed.
+- **Negative regression scenario:** with identical weather both arms hash identically and delta is 0.
 
-## F17-2 - Greenhouse observation factor is not the settlement factor
+---
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **Exact location:** observation `src/farmbench/engine/observe-views.ts:2311`
-  (`greenhouseDiseaseFactor`) versus settlement
-  `src/farmbench/engine/agronomy.ts:1662-1669`
-  (`greenhouseSettlementDiseaseFactor`, defined
-  `src/farmbench/engine/greenhouse-climate.ts:265-289`).
-- **Why it matters:** The agent reads one disease factor but a different one
-  settles. The readout can look safe while the settled factor (which adds the
-  heating-load term) is higher, so humidity-management decisions are made on
-  the wrong number.
-- **Exact fix:** Have the observation call
-  `greenhouseSettlementDiseaseFactor` (or publish both and label them).
-- **Regression scenarios:**
-  - Positive: read and settle factors match for the same climate/day.
-  - Negative: a vented low-degree-hour day remains factor 1.
-- Re-verified: observation calls `greenhouseDiseaseFactor` (`observe-views.ts:2311-2314`); settlement passes `greenhouseSettlementDiseaseFactor` into `fieldPestQuality` (`agronomy.ts:1662-1669`), which adds the heating-load term (`greenhouse-climate.ts:265-289`) (source-verified).
-
-## F17-3 (Medium) [CORRECTED] - Forecast alerts bypass the single profile authority
+## HL-02 - Scout card's quality and expected loss ignore the humidity signal its own epidemiology block uses
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/engine/observe-alerts.ts:1916-1942`
-- **Why it matters:** It loops over every `PEST_PROFILES` entry for the crop
-  and keeps the max pressure, ignoring `profileForCropState` and its
-  provisional/susceptible-stage filters. It can alert on a profile settlement
-  would never select, contradicting
-  `lat.md/precision-agronomy.md#Pest pressure`.
-- **Correction (enhancement pass):** the alert does apply the crop and
-  susceptible-stage filters inline (`observe-alerts.ts:1917-1924`), so
-  "stage-inappropriate" is wrong. The real bypass is that it includes
-  `provisional` profiles, which `profileForCropState` excludes by default
-  (`pests.ts:544-546`), and it picks the maximum pressure rather than the one
-  profile the authority would select (`pests.ts:535-560`). The finding stands
-  at Medium for the provisional-profile path.
-- **Exact fix:** Select the profile with `profileForCropState` and compute one
-  forecast pressure.
-- **Regression scenarios:**
-  - Positive: an out-of-stage or provisional profile never produces an alert.
-  - Negative: an in-stage disease profile still alerts.
+- **Location:** `src/farmbench/tools/registry/field-work.ts#scout_field` (`field-work.ts:698-1027`),
+  the `pestPressureComponents` call at `field-work.ts:747-753`, `pestEpidemiologyAdvice` at
+  `field-work.ts:823-839`; `src/farmbench/engine/agronomy.ts#pestWeatherInputFor`
+  (`agronomy.ts:979-991`, used at `:1633`).
+- **Why:** the agronomy tick passes `weather: pestWeatherInputFor(localWeather)` into
+  `pestPressureComponents`, but `scout_field` does not. The scout's `pestQuality`,
+  `expectedLossPct` and generic `advice` are therefore weather-blind, while the `epidemiology`
+  block on the same card derives leaf wetness from field weather and forecasts pressure. On a wet,
+  humid day the two halves of the card can disagree, and the agent may hold when wetness pressure
+  is high.
+- **Exact fix:** add
+  `weather: pestWeatherInputFor(fieldWeather(weatherForRunDay({ seed, climate: state.climate, yearIndex, day: state.clock.day }), seed, fieldId, state.clock.day, microclimate))`
+  to the `pestPressureComponents` options at `field-work.ts:747-753`; the zone override can stay.
+- **Positive regression scenario:** on a wet humid day the card's expected loss is higher than on a
+  dry day for the same stand and stage.
+- **Negative regression scenario:** a dry day reproduces the current quality number and the card
+  still reports the same economic threshold.
 
-## F17-4 - Scouting alerts use one scalar for all guilds
+---
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/engine/pests.ts:665-677`
-- **Why it matters:** `pestScoutingAccumulatedPressure` feeds the same value to
-  weeds, insects and disease, so a weed scouting record can raise a disease
-  treatment alert. The agent then sprays the wrong guild.
-- **Exact fix:** Tag scouting records with their focus/guild and pass only the
-  matching component.
-- **Regression scenarios:**
-  - Positive: a weed-only record raises no disease alert.
-  - Negative: a disease record still raises a spray alert.
-- Re-verified: `src/farmbench/engine/pests.ts:665-677` - `pressure = pestScoutingAccumulatedPressure(history)` is passed as `weeds: pressure, insects: pressure, disease: pressure` (source-verified).
-
-## F17-5 - Settlement disease growth is weather-blind; wetness enters only as an overlay
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/engine/agronomy.ts:1593-1602`
-  (`pestPressureComponents` called with no `weather`) versus the overlay at
-  `:1610-1613` and `:1669`.
-- **Why it matters:** Two mechanisms decide disease in the same settlement: the
-  weather-blind pressure components and the separately computed
-  `infectionPressure`. They can disagree, and the weather-aware path only
-  affects profile selection and a bounded multiplier.
-- **Exact fix:** Pass `weather` into the settlement `pestPressureComponents`
-  call so one path decides disease growth.
-- **Regression scenarios:**
-  - Positive: a wet day settles higher disease than a dry day at equal GDD.
-  - Negative: non-disease guilds are unchanged.
-- Re-verified: `src/farmbench/engine/agronomy.ts:1593-1602` calls `pestPressureComponents(seed, day, fieldId, cropId, plantedDays)` with no `weather`, though the signature accepts `options.weather` (`:881-890`); the separate overlay is at `:1610-1613` and `:1669` (source-verified).
-
-## F17-6 - Canopy susceptibility is never supplied
+## HL-03 - Advisory pressure accumulator and settled pressure use different bases
 
 - **Severity:** Low
 - **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/engine/pests.ts:896` (default 1) and the
-  call site `src/farmbench/engine/crop-zones.ts:1648-1657`.
-- **Why it matters:** The stage-susceptibility term exists in the signature but
-  is always 1, so a susceptible flowering canopy is not distinguished from a
-  resistant one.
-- **Exact fix:** Derive canopy susceptibility from the profile/stage and pass
-  it in.
-- **Regression scenarios:**
-  - Positive: a susceptible stage settles higher than a resistant one.
-  - Negative: the default path is unchanged when no profile exists.
-- Re-verified: `src/farmbench/engine/pests.ts:896` defaults canopy susceptibility to 1; the `diseaseInfectionPressure` call at `crop-zones.ts:1648-1657` passes no `canopySusceptibility` (source-verified).
+- **Location:** `src/farmbench/engine/pests.ts#advancePestPressureAccumulator`
+  (`pests.ts:139-...`), `#createPestPressureAccumulator`, `#pestPressureIncidentView`; consumer
+  `src/farmbench/engine/agronomy.ts#pestPressureComponents` (`agronomy.ts:863-971`).
+- **Why:** the accumulator is the observation-only basis for `pestIncidentAdvisory` (rebuilt from
+  persisted scouting history), while the live tick recomputes from fixed baselines each day
+  (`{weeds: 0.1, insects: 0.08, disease: 0.05}` at `agronomy.ts:915`). Consecutive wet days compound
+  in the advisory readout but not in the settled pressure. An agent reading the incident view can
+  see a higher pressure than settlement will use.
+- **Exact fix:** document the basis difference on the incident view, or seed the daily computation
+  with the persisted `stand.infectionPressure` so both share one carry-over.
+- **Positive regression scenario:** three consecutive wet days produce a strictly higher settled
+  pressure than one wet day.
+- **Negative regression scenario:** a dry day decays toward the baseline and never exceeds
+  `PEST_PRESSURE_CAP_BASIS_POINTS`.
 
-## F17-7 - Humidity model ignores wind and floors at 30%
+---
+
+## HL-04 - Greenhouse humidity helpers bypass the regime-aware weather resolver
 
 - **Severity:** Low
 - **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/engine/weather.ts:488-497`; the neutral
-  fallback in the drydown path at
-  `src/farmbench/engine/harvest-moisture.ts:354`.
-- **Why it matters:** Humidity is a function of temperature, rain and noise
-  only; the clamp floor of 30 keeps dew accumulating on windy dry days, and the
-  drydown path passes neutral humidity with no weather, inventing dew from
-  temperature alone.
-- **Exact fix:** Include wind/VPD in the humidity model, lower the floor, and
-  pass real humidity into the harvest-moisture path.
-- **Regression scenarios:**
-  - Positive: a windy day dries faster than a calm day at equal temperature.
-  - Negative: a rainy day is still more humid than a dry one.
+- **Location:** `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight`
+  (`greenhouse-climate.ts:432`), `#greenhouseDiseaseFactorForDay` (`:243`),
+  `#greenhouseSettlementDiseaseFactor` (`:277`); single resolver
+  `src/farmbench/engine/weather.ts#weatherForStateRead` (`weather.ts:2035-2067`).
+- **Why:** all three call `weather.ts#dailyWeather(seed, day)` directly, while the agronomy tick
+  resolves weather through `weatherForRunDay` -> `weatherForStateRead`, which applies the active
+  climate regime (and storm gust). In a drought/heat/wet regime the greenhouse humidity risk is
+  computed from unshifted normal weather and can disagree with the day the rest of the farm sees.
+- **Exact fix:** pass the resolved `DailyWeather` (or `state.climate` plus `yearIndex`) into the
+  greenhouse night pass and both disease helpers instead of re-drawing from the seed; keep the
+  neutral-regime result bit-identical.
+- **Positive regression scenario:** under a wet regime the greenhouse humidity factor is higher than
+  under the neutral regime for the same day.
+- **Negative regression scenario:** the neutral regime reproduces the current factor exactly.
 
-## Enhancement pass summary
+---
 
-- `F17-1` - Confirmed (High). Re-derived at `pests.ts:797-801`.
-- `F17-2` - Confirmed (High). Re-derived at `observe-views.ts:2311-2314`, `agronomy.ts:1662-1669`, `greenhouse-climate.ts:265-289`.
-- `F17-3` - Corrected (Medium): stage filtering IS applied; the valid bypass is provisional profiles plus max-pressure selection.
-- `F17-4` - Confirmed (Medium). Re-derived at `pests.ts:665-677`.
-- `F17-5` - Confirmed (Medium). Re-derived at `agronomy.ts:1593-1602`; the proposed fix is valid because `pestPressureComponents` already accepts `options.weather` (`:881-890`).
-- `F17-6` - Confirmed (Low). Re-derived at `pests.ts:896`, `crop-zones.ts:1648-1657`.
-- `F17-7` - Confirmed (Low). Re-derived at `weather.ts:488-497`, `harvest-moisture.ts:341-356`.
-- Proposed fixes: all valid as written after the `F17-3` correction; `F17-1` and `F17-7` touch the same wetness/humidity inputs and should land together. No collision with another assigned report in this batch.
-- Runtime: not re-probed (no dispatcher probe authorized).
-- Counts: **6 confirmed, 1 corrected, 0 invalidated, 0 new**.
+## HL-05 - Stand leaf-wetness/infection telemetry latches and never clears
 
-<!-- closure-pass:start -->
-## Closure pass
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/agronomy.ts:1934-1936` (the `infectionPressure > 0` spread),
+  `src/farmbench/engine/crop-zones.ts#withStandTelemetry` (`crop-zones.ts:1817-1828`), fields declared
+  at `src/farmbench/engine/phenology.ts:213-216`; consumers
+  `src/farmbench/engine/crop-completion-harvest.ts:948-1028`,
+  `src/farmbench/engine/crop-zone-commit.ts:516-533`,
+  `src/farmbench/engine/scouting.ts#scoutingTruth` (`scouting.ts:74-83`),
+  `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` (`:160-172`).
+- **Why:** the agronomy tick writes `{ infectionPressure, leafWetnessHours }` only when pressure is
+  above zero. `withStandTelemetry` patches only defined keys, so when a dry spell or stage change
+  drives pressure to exactly 0 the previous wet-day pair stays on the stand. The fields are
+  documented as the latest values. Harvest then prices a stale pressure (quantity and grade), the
+  infection alert stays raised, and the scout's threshold decision keeps advising treatment.
+- **Exact fix:** write the pair unconditionally
+  (`{ infectionPressure, leafWetnessHours: leafWetnessHoursValue }`) at `agronomy.ts:1934-1936`, or
+  explicitly clear both when the recomputed value is 0; leave `withStandTelemetry`'s defined-only
+  contract for other keys unchanged.
+- **Positive regression scenario:** after three dry days following a wet week,
+  `stand.infectionPressure` is 0, the harvest disease factor is 1.0 and no `crop:infection` alert is
+  raised.
+- **Negative regression scenario:** on consecutive wet days the persisted values equal today's
+  recomputed values and the harvest factor is unchanged.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F17-1 | High | OPEN | `src/farmbench/engine/pests.ts:797-801` still returns `Math.max(rainHours, dewHours)` instead of accumulating wetness; no register fix. |
-| F17-2 | High | OPEN | Observation still publishes `greenhouseDiseaseFactor` (`src/farmbench/engine/observe-views.ts:2311-2314`) while settlement uses `greenhouseSettlementDiseaseFactor` (`agronomy.ts:1677-1679`); no register fix. |
-| F17-3 | Medium | OPEN | The forecast alert still scans every `PEST_PROFILES` entry (`src/farmbench/engine/observe-alerts.ts:1916-1942`), including provisional profiles that `profileForCropState` excludes (`pests.ts:544-546`; `lat.md/precision-agronomy.md:51` names it the single authority); no register fix. |
-| F17-4 | Medium | OPEN | `src/farmbench/engine/pests.ts:665-677` still feeds one scouting scalar to weeds, insects and disease; no register fix. |
-| F17-5 | Medium | OPEN | `src/farmbench/engine/agronomy.ts:1611-1617` still calls `pestPressureComponents` without `weather` although the signature accepts it (`:896-899`); no register fix. |
-| F17-6 | Low | OPEN | `src/farmbench/engine/pests.ts:896` still defaults canopy susceptibility to 1, and `crop-zones.ts:1745-1755` passes none; no register fix. |
-| F17-7 | Low | OPEN | `src/farmbench/engine/weather.ts:488-497` still ignores wind and floors humidity at 30, and `harvest-moisture.ts:353-356` still falls back to neutral; no register fix. |
-<!-- closure-pass:end -->
+---
+
+## HL-06 - Free weather forecast and storage aeration read are regime-blind
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/observe.ts#observeToolEntries` `get_weather_forecast`
+  (`observe.ts:496-...`, forecast call at `:551-556`); `get_storage_status` at
+  `observability.ts:259-268`; contrast `src/farmbench/engine/observe-views.ts:1873-1884` and
+  `src/farmbench/engine/observe-alerts.ts:2029-2038`.
+- **Why:** `forecastWeatherWithConfidence` accepts field options carrying `climate`/`yearIndex`, and
+  the observation forecast and pest forecast pass them, but the free `get_weather_forecast` tool
+  does not. `get_storage_status` calls `dailyWeather(seed, day)` directly. Under an active regime an
+  agent planning a spray or aeration from these reads sees neutral weather while settlement uses
+  the regime-shifted day, so its humidity/rain decisions can be wrong.
+- **Exact fix:** pass `{ climate: state.climate, yearIndex: state.clock.yearIndex }` (plus the field
+  profile when field-scoped) at `observe.ts:551-556`, and resolve `get_storage_status` weather
+  through `weatherForStateRead`.
+- **Positive regression scenario:** under a wet regime the forecast's rain/humidity band differs from
+  the neutral regime and matches `get_observation`'s `forecastOutlook` for the same target day.
+- **Negative regression scenario:** with no persisted regime the forecast and aeration equilibrium
+  moisture are unchanged.
+
+---
+
+## HL-07 - Field microclimate adjusts temperature and rain but keeps regional humidity
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/weather.ts#fieldWeather` (`weather.ts:848-904`, spread at
+  `:895-903`), consumed by `src/farmbench/engine/crop-zones.ts#cropWeatherStress`
+  (`crop-zones.ts:1916-1925`).
+- **Why:** `fieldWeather` perturbs `tMinC`, `tMaxC` and `precipMm` for elevation, frost pocket and convective cells, but `relativeHumidityPct` is copied unchanged from the regional day. Leaf wetness then mixes local temperature/rain with regional humidity, so a colder wetter pocket does not get its own dew credit and a drier ridge keeps the regional humidity.
+- **Exact fix:** recompute `relativeHumidityPct: relativeHumidityForDay(seed, day, { tMinC, tMaxC, precipMm })` after the field adjustments in `fieldWeather`, or document that humidity is intentionally regional-only and publish that in the tool readout.
+- **Positive regression scenario:** a cold frost-pocket field on a clear night reports higher local humidity and at least as many leaf-wetness hours as the regional value.
+- **Negative regression scenario:** a neutral-profile field reproduces today's regional humidity and wetness exactly.
+
+---
+
+## HL-08 - Field microclimate readout omits relative humidity
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/observability.ts#getFieldMicroclimate`
+  (`observability.ts:2377-2449`), local weather at `:2421-2429`, regional precip at `:2430`.
+- **Why:** the tool promises local weather versus the regional signal, but publishes only
+  temperature, precipitation and wind. Humidity - the variable that drives leaf wetness - is
+  missing, so an agent cannot see the local humidity it is being judged on.
+- **Exact fix:** add `relativeHumidityPct: local.relativeHumidityPct` beside `windMs` and the
+  regional RH beside `regionalPrecipMm`.
+- **Positive regression scenario:** the row shows local and regional humidity and they differ on a day with a microclimate profile.
+- **Negative regression scenario:** existing keys and values are unchanged; a field without a profile still returns the id-derived centroid.
+
+---
+
+## HL-09 - Pest alert pools all guilds from one scout entry
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/pests.ts#pestScoutingAccumulatedPressure`
+  (`pests.ts:249-275`), `#pestObservationAlerts` (`pests.ts:634-699`);
+  `src/farmbench/tools/registry/field-work.ts#scout_field` entry at `field-work.ts:915-940`.
+- **Why:** the accumulated pressure is the max over the last seven days of history regardless of each entry's focus, and it is passed to weeds, insects and disease alike. A high weed scout can raise a disease alert naming a disease profile and recommending `spray_field`. The scout history entry also stores a single `max(weeds, insects, disease)` pressure instead of the per-guild values the tool returns.
+- **Exact fix:** store per-guild pressures on the scouting entry and filter accumulated pressure by the guild being evaluated (or carry `focus`/`profileId` into the function).
+- **Positive regression scenario:** a weed-only high-pressure scout produces no disease alert; a disease scout above threshold produces one.
+- **Negative regression scenario:** a single-guild entry (only disease present) still produces the same alert id and message as today.
+
+---
+
+## HL-10 - Zonal disease pressure is not fed by the humidity infection chain
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (`crop-zones.ts:1861-1972`,
+  whole-field stand write), `src/farmbench/engine/crop-zone-commit.ts#applySpilloverProducer`
+  (`crop-zone-commit.ts:1674-1716`), `src/farmbench/engine/state/realism-contracts.ts:26`,
+  `src/farmbench/tools/registry/field-work.ts:754-761`,
+  `src/farmbench/tools/registry/observability.ts:1349`,
+  `src/farmbench/engine/spatial/grid-tick.ts:692`.
+- **Why:** infection pressure is written only to the whole-field stand. Zone `diseaseLevel` is only spread from pre-existing zone values, so on a multi-zone field it stays 0/null for humidity-driven disease. Zone-scoped scouting reads `zone.diseaseLevel`, and zone rows in `get_field_status` publish it, so the zonal agent surface reports no disease while the whole-field surface reports real pressure.
+- **Exact fix:** when writing stand telemetry (or during zone commit), write the stand `infectionPressure` into each zone's `diseaseLevel` scaled by the zone's share, then let `spreadPestZoneToZone` act as the spatial kernel on top.
+- **Positive regression scenario:** a zone-scoped scout on a stand with infection pressure 0.4 reports a non-zero zone disease level.
+- **Negative regression scenario:** a field with no disease profile keeps zone `diseaseLevel` at 0 and its zone rows hash identically to today.

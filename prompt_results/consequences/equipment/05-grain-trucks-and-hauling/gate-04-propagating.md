@@ -1,12 +1,22 @@
 # Gate 4 — Propagating
 
-| Field | Value |
-|---|---|
-| Engine symbols | `[[src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal]]`, `[[src/farmbench/engine/scheduler/capacity.ts#TRUCK_DOUBLE_BOOKING_CODE]]` (per `lat.md/machinery-labor.md`); `pauseWorkOrder` |
-| Spread path | one truck down → shared slot lost → combine/bin/elevator starve |
-| Evidence class | source-verified by design doc + symbol search / not read in full |
+**Gate verdict: PASS for truck/order/lot/elevator/capacity propagation; spill propagation cannot occur.**
 
-Assessment: the double-booking refusal is the key anti-dup guard for shared truck
-slots. A truck breakdown pauses the haul order through the shared machinery
-path. I did not trace the full starvation chain from a lost truck slot to a
-stopped combine in this pass.
+## Propagation paths (source-verified)
+
+| From | To | Mechanism | Source |
+|---|---|---|---|
+| Truck breakdown | Haul order | `broken` set → order paused; truck slot held | [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]] |
+| Truck unavailable | Second haul order | `TRUCK_ALREADY_BOUND` / truck slot count | [[src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal]] |
+| Spring axle limit | Booking/dispatch | `haulLoadGate` and `haulComplianceVerdict` | [[src/farmbench/engine/crop-haul.ts#haulLoadGate]], scheduler |
+| Delivery booking | Haul | Booking consumed only after work-order creation succeeds | `haul_load` |
+| Source lot | Elevator lot | quantity/value split with all quality/identity fields carried | [[src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder]] |
+| Pest-contaminated lot | Buyer | `storagePestBuyerGate` blocks with enabling tool | same |
+| Wet holding | Stored lot | wet-holding clock advances while haul is pending | storage/drying |
+| Truck slot | Combine/bin | A down truck starves harvest/unload | scheduler capacity |
+| Haul spill | Waste liability | **not propagated**: helpers uncalled | [[src/farmbench/engine/crop-haul.ts#recordHaulSpill]] |
+| Trailer carryover | Next product | **not propagated**: no registered bed | [[src/farmbench/engine/crop-haul.ts#trailerCarryoverBlocked]] |
+
+## Evidence
+
+Source-verified. No runtime probe.

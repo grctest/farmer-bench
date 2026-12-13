@@ -1,57 +1,37 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation: tile condition, drainage capacity and sediment status
 
-Does the agent see tile condition, drainage capacity, blowout state and sediment status?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_drainage_status` in `src/farmbench/tools/registry/infrastructure.ts:878` |
-| Reachable | Yes | Dispatcher tool entry, phase `*` (`infrastructure.ts:884`) |
-| Executed | Yes | `invoke` reads `state.fields` and drainage (`infrastructure.ts:903-960`) |
-| Effective | Partial | tile condition, effective mm/day, blowout, storm probability, waterway condition exposed; sediment kg/ha not exposed here |
-| Observable | Yes | Per-field rows plus `rainMm`/`windMs` context |
-| Settled/durable | N/A (read-only) | Returns `state` unchanged |
-| Repeatable/economical | Yes | Read-only, no cost |
-
-## Trace
-
-- Tool/schema: `get_drainage_status`, domain `operations`, action `get_drainage_status`
-  (`src/farmbench/tools/registry/infrastructure.ts:881-886`).
-- Registration/availability: single entry at order 60.01, phase `*` (`infrastructure.ts:879-884`).
-- Handler: `invoke` filters fields with a `drainage` record and optional `fieldId`
-  (`infrastructure.ts:910-913`).
-- Engine mutation: none — pure read.
-- Persisted state read: `drainage.tileInstalled`, `tileBlowout`, `tileCondition`, effective
-  coefficient, `assetServiceFactor`, outlet control/block, retention, waterway condition
-  (`infrastructure.ts:917-935`).
-- Observation/alert: blown-out fields also raise an alert with `enablingTool: 'repair_tile'`
-  (`src/farmbench/engine/observe-alerts.ts:1128-1134`); `observe-views.ts:2210-2212` carries
-  `tileBlowout` into the view.
-
-## What works
-
-The agent can read, per field: tile installed, blowout flag, condition %, effective drainage mm/day,
-infrastructure derate, outlet mode/block/day, retention %, waterway condition % and today's
-storm-driven blowout probability.
+- `get_drainage_risk` (order 1.91, observe, phase `*`, read-only) returns water-filled pore space,
+  pond depth, slope, `tileInstalled`, `tileBlowout`, `tileConditionPct`, outlet state,
+  `effectiveDrainageMmPerDay`, `waterwayConditionPct`, `blowoutProbability`, `sedimentLossKgHa`
+  and an `enablingTool` (`repair_tile` when tiled, else `install_tile`)
+  (`src/farmbench/tools/registry/observability.ts#getDrainageRisk`).
+- `get_drainage_status` (operations, order 60.01) adds the per-field tile design, retention,
+  waterway condition, a storm blowout probability and enabling tool
+  (`src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`).
+- `get_erosion_status` (order 1.92) publishes season soil loss, P/K runoff and waterway sediment
+  with the cover-management lever.
+- Observation alerts name a blown-out run and its fix: "effective drainage is throttled to 15%;
+  call repair_tile" with `enablingTool: 'repair_tile'`
+  (`src/farmbench/engine/observe-alerts.ts`). `get_work_orders` exposes the queued repair order.
 
 ## What is broken or missing
 
-- Sediment loss is not surfaced by this tool; the agent sees waterway *condition* but not the
-  kg/ha loss or whether it is being debited. A separate observability path computes
-  `waterwaySedimentLossForField` (`src/farmbench/tools/registry/observability.ts:2437`), so it is
-  reachable elsewhere but not in the drainage status row.
-- When there is no blowout, `enablingTool` is `'manage_water'` (`infrastructure.ts:958`), but the
-  tool that owns drainage/outlet work is `manage_water_ops` (`lat.md/land-water.md:103`).
-  `manage_water` is a real tool (`tools/livestock/livestock.ts:142`) - the livestock water actions -
-  so the hint routes to the wrong domain rather than a dangling name. See finding F-49-L1.
+- **The quoted blowout probability is not the hazard that fires.** `get_drainage_risk` calls
+  `blowoutProbabilityForField({field, rainMm})` without `storm: true` and without wind, so it
+  quotes the plain-rain curve; `get_drainage_status` uses the storm formula but with regional
+  `weatherForRunDay`; the Night roll uses `weatherForField` plus `storm: true` and field wind
+  (`src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`). Three different
+  numbers for one hazard (STB-06).
+- No waterway configuration or maintenance is exposed: `install_tile` ignores a caller
+  `waterwayFraction` (echoed as ignored) and defaults it to 0
+  (`src/farmbench/tools/registry/field-work.ts`), so the waterway readout is always the default.
+- No repair-order status on the drainage readout; the agent has to cross-read work orders.
 
-## Fix
+## How to fix
 
-Surface `waterwaySedimentLossKgHa` (or the live `waterwaySedimentLossForField` value) alongside
-`waterwayConditionPct`, and correct the enabling-tool id to `manage_water_ops`.
-
-## Source symbols
-
-`src/farmbench/tools/registry/infrastructure.ts#get_drainage_status` (entry),
-`src/farmbench/engine/observe-alerts.ts:1128`. Evidence class: source-verified.
+1. Resolve field-local weather with `weatherForField` and pass `storm: true` with wind in both
+   status reads, so the quoted probability matches the roll.
+2. Accept a bounded `waterwayFraction` on `install_tile` and add a waterway maintenance action.
+3. Include the pending `repair_tile` order id/status in `get_drainage_risk`.

@@ -1,45 +1,59 @@
 # Stage 5 - Outcome
 
-Question: does a fixed-seed hot week show an incident, cash and owner-workload delta, and are forged certification or PPE flags rejected?
+Does a fixed-seed hot week show an incident, cash and owner-workload delta, and are forged
+certification or PPE flags rejected?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Hot week produces an incident | **Not verifiable**; expected count is ~0.006-0.02, so usually none | arithmetic from `src/farmbench/engine/safety-system.ts:7-18,73-76` | source-verified (arithmetic) |
-| Incident produces a cash delta | Yes, when it fires: comp claim posts | `src/farmbench/engine/labor-system.ts:986-1033` | source-verified |
-| Cash delta when no incident | Zero (heat has no other cash cost) | same | source-verified |
-| Owner-workload delta from heat | None: the owner is short-circuited out of the injury roll, and owner wellbeing never reads `heatInjuryFactor` | `src/farmbench/engine/labor-system.ts:666-679,347-359` | source-verified |
-| Forged certifications at hire | Rejected | `src/farmbench/tools/registry/labor.ts:497-513` | source-verified |
-| Certifications only via paid exam | Yes | `src/farmbench/engine/labour-management.ts:496-526` | source-verified |
-| Forged PPE flags at gates | No path: gates read persisted PPE stock | `src/farmbench/engine/labour-compliance.ts:198-205`; `src/farmbench/engine/bin-entry.ts` (caller-attested harness/oxygen ignored) | source-verified |
-| Caller-declared workersComp | Accepted (a cost choice, not a safety forge) | `src/farmbench/tools/registry/labor.ts:584-597` | source-verified |
+- Cash: Night comp claims (`insurance`/cash), incident posts (`professional_fees`),
+  `buy_ppe`, `train_worker`, `set_workers_comp`.
+- Owner workload: `get_wellbeing_status` / `get_owner_status`
+  (`src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload`), advanced by
+  `labor-system.ts#advanceOwnerWellbeingTick`.
+- Forged flags: `buy_ppe`, `train_worker`, `manage_workforce`, spray activation.
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** hire (`hire_worker`), cert exam (`manage_workforce`), PPE (`buy_ppe`), activation (`activate_work_order`).
-- **Registration / availability:** registry entries for each.
-- **Handler:** hire validation (`labor.ts:497-599`), Night roll (`labor-system.ts:212-276`).
-- **Engine mutation:** worker record, injury, ledger, notices.
-- **Scheduler / Night caller:** Night worker loop (`labor-system.ts:799-810`).
-- **Persisted state / invariants:** worker certifications are part of `WorkerState`; PPE stock under `labourCompliance`.
-- **Observation / alert:** `WORKER_INJURY`, `WORKER_COMP_CLAIM`, `get_safety_status`.
-- **Ledger / NAV:** comp claim (`labor-system.ts:1001-1016`).
-- **Source symbol:** `rollInjury` (`labor-system.ts:212`), `hireWorker` tool handler (`labor.ts` around 499).
-- **Evidence class:** source-verified; the hot-week outcome is not runtime-probed.
+`lat.md/community-welfare.md#Owner work capacity`: owner hours and fatigue constrain work;
+hired workers follow a whole-day fatigue cycle and recover at Night. `lat.md/environmental-
+systems.md#Worker safety`: heat, PPE, fatigue and certification price the hazard, and
+incidents cost cash.
+
+## Source trace
+
+- A Night injury creates a comp claim priced by `workersCompClaimCents(severity, dailyWage,
+  daysLost)` and charged to `insurance` against cash (covered) or more (uncovered); a notice is
+  filed. The worker carries `injury.daysRemaining` and is unavailable while injured
+  (`workerAvailable`).
+- `recordSafetyIncident` posts 5,000 cents with AP deferral.
+- Owner wellbeing advances from hours worked and distress only; `advanceOwnerWellbeing`
+  has no heat, PPE or injury term.
+- Forged flags: `buy_ppe` only adds stock (`buyPPE`); certifications are read from
+  `worker.certifications` written by the seeded exam; `set_workers_comp` sets coverage, not
+  protection; the spray gate reads the worker's stored certs.
 
 ## What works
 
-Credential and PPE forgery are closed: certifications must be earned through the paid seeded exam, and bin-entry attestations are ignored in favour of state. An actual injury posts real cash.
+- Injuries have real cash consequences (comp premiums/claims) and remove a worker from work.
+- PPE and certifications cannot be forged through tool arguments - they are state-derived.
+- Purchases and exams are real costs.
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-1. **The hot-week outcome cannot be demonstrated.** The hazard is too small per week, and no counterfactual readout shows the heat-attributable expected loss, so the agent (and an auditor) cannot observe a heat effect without a live run.
-2. **No owner exposure.** The owner is returned early from the worker loop (`labor-system.ts:667-679`), so heat and strain never reach the owner's wellbeing or workload.
-3. **No aggregate safety KPI.** Cash, injury count and incident count are split across three records with no single reconciled delta.
+1. **A hot week is unlikely to show any incident (Medium).** From the source constants a hot
+   week multiplies a 0.0002-scale nightly rate; with a small crew the chance of an incident is
+   well under one percent, so a fixed-seed hot week is not expected to show an incident or a
+   cash delta. The heat lens is live but not observable at the published rates.
+2. **No owner-workload delta from heat (Medium).** Owner wellbeing has no heat, PPE or injury
+   term; a hot week changes owner fatigue only through hours worked. The owner is also exempt
+   from certification gates and is only fatigue-gated at 90.
+3. **No way to see the delta in the safety status (Medium).** Even when an injury occurs, its
+   cash and count appear in the labour-management snapshot and notices, not in
+   `get_safety_status` (stage 1).
 
-## Fixes
+## How to fix
 
-- Publish an expected-loss readout (`sum of rates x exposure`) in `get_safety_status` so the heat effect is observable without an incident.
-- Include the owner in the heat/strain roll (or apply `heatInjuryFactor` to owner wellbeing hours) so an owner-only farm is not immune.
-- Reconcile `labour.injuries`, `safety.incidents` and comp-claim cash into one surfaced summary.
+- Calibrate the heat term so a hot week is observable (heat-specific rate or a larger slope),
+  and add a heat alert with mitigation.
+- Add a heat exposure term to owner wellbeing and apply PPE there.
+- Surface worker injuries and comp cash in `get_safety_status`.

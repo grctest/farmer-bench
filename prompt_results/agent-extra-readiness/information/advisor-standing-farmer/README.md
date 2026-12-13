@@ -1,37 +1,52 @@
-# Advisor-standing farmer audit
+# Advisor-standing farmer — audit report
 
-Narrow lens: whether a published advisor standing band is a live trust signal that changes advice weighting without leaking hidden truth.
+Entity: published advisor standing bands are a live trust signal that changes advice
+weighting without leaking hidden truth.
+
+- Prompt: `prompts/extra-prompts/information/14-advisor-standing-farmer.md`
+- Lens: standing-weighted advice is live, observable and correct without leaking truth.
+- Source root: `/workspace/farmer-bench/src/farmbench` (read-only audit).
+- Fixed setup: `--seed 1`; 365-day horizon. **Runtime not re-probed** (source-only audit
+  per `prompt_results/_rerun/RULES.md`); no dispatcher probe or model provider was run.
 
 ## Overall verdict
 
-**Partially functional.** The standing band is computed and published, and the advice payload never leaks hidden `truth`. But the standing weight is **display-only**: `advisorAdvice` computes `standingWeight` and writes it into the payload text (`appliedWeighting`), yet no advice source, fidelity multiplier, ordering, work order or price path reads it. Standing is not a live weighting signal. `get_info_network` also surfaces neither the band nor the advice, and advisor standing is disjoint from counterparty reputation / `reputationPriceMultiplier`.
+**ready-with-findings** on the truth guard, **not-ready** on the "live trust signal" claim.
 
-## Technical vs economic result
+What the source actually contains:
 
-- Technical: standing contract and truth guard work; advice-weighting and reputation-link stages do not.
-- Economic: a standing change cannot move cash, NAV or a `plant_field`/`spray_field` decision through advice. The only economic path is the reverse (cash/debt drive the band). No profitability claim is made; the fixed scripted reference year is unprofitable on seeds 1-3 per `README.md:3`.
+- `standingRating` is a band over the **farm's own** cash/debt/operating-line posture
+  (`engine/advisories.ts:38-51`), not an advisor's earned standing. `get_standing` returns
+  that band plus counterparty reputation and community reports
+  (`tools/registry/observe.ts:1413-1436`).
+- `advisorAdvice` has a live caller (`get_advice` free-guidance branch,
+  `tools/registry/info-advice.ts:378-390`), but `standingWeight` (1 / 1.25 / 1.5) is only
+  interpolated into a sentence and returned; no advice value, source choice, error band or
+  work order is weighted by it (`engine/advisories.ts:53-91`, `106-112`).
+- `get_advice` explicitly reports `standingEffect: 'none'`
+  (`tools/registry/info-advice.ts:340`, `744`).
+- The hidden-truth guard holds for advice: `AdviceObservation` has no `truth` field
+  (`engine/info-network.ts:419-432`), and the pending-advice observation projection omits
+  the persisted `groundedValue` (`engine/observe.ts:3509-3524`). However the raw truth
+  snapshot *is* persisted in canonical state (`engine/market-advice.ts:122`,
+  `350-353`, `396-398`).
+- Counterparty reputation, a separate mechanism, is a live settlement signal
+  (`engine/reputation.ts#reputationPriceMultiplier` used by
+  `engine/market-sale-paths.ts:621`, `engine/buyer-standing.ts:87`, `144-147`).
 
 ## Documents
 
-- [stage-1-standing-contract.md](./stage-1-standing-contract.md) - `standingRating` band computation.
-- [stage-2-advice-shaping.md](./stage-2-advice-shaping.md) - `advisorAdvice` weighting.
-- [stage-3-tool-surface.md](./stage-3-tool-surface.md) - `get_advice` / `get_info_network` / `get_standing`.
-- [stage-4-weighting-change.md](./stage-4-weighting-change.md) - does a band change change weighting?
-- [stage-5-truth-guard.md](./stage-5-truth-guard.md) - hidden `truth` never published.
-- [stage-6-reputation-link.md](./stage-6-reputation-link.md) - standing vs `reputationPriceMultiplier`.
-- [stage-7-decision.md](./stage-7-decision.md) - advice to a real work order.
-- [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) - cash/state settlement.
-- [findings-and-fixes.md](./findings-and-fixes.md) - ranked findings and exact fixes.
-- [verification.md](./verification.md) - what was and was not verified.
+| File | Stage |
+|---|---|
+| [01-standing-contract.md](01-standing-contract.md) | What the standing band is |
+| [02-advice-shaping.md](02-advice-shaping.md) | Advice weighting |
+| [03-tool-surface.md](03-tool-surface.md) | `get_advice`/`get_info_network`/`get_standing` |
+| [04-weighting-change.md](04-weighting-change.md) | Does a band change the weighting |
+| [05-truth-guard.md](05-truth-guard.md) | Hidden truth in published payloads |
+| [06-reputation-link.md](06-reputation-link.md) | Standing vs reputation pricing |
+| [07-decision.md](07-decision.md) | Does advice change a work order |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Cash/state effect |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | What was and was not verified |
 
-## Stale assumption recorded
-
-The brief's suspected seam "`advisorAdvice` has no non-test caller" is no longer true: it is called at `src/farmbench/tools/registry/info-advice.ts:383`. The dead seam that *does* remain is the unused weight, not the function.
-
-## Enhancement pass
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional**
-(unchanged; all four findings re-verified, AS-1's proposed fix direction corrected, one new Low
-added: `advisorAdvice` accepts a caller-supplied standing band). Counts:
-**4 confirmed / 0 corrected / 0 invalidated / 1 new**. Runtime not re-probed; see
-`verification.md`.
+Verdict scale: `ready` / `ready-with-findings` / `not-ready`.

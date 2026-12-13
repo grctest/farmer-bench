@@ -1,52 +1,50 @@
 # Verification
 
-## Run identity
+## Method
 
-seed 42, `standard`, "standard diversified farm", 365 days (730 recommended), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed.**
+Source-only. No app, dispatcher probe, test, lint, typecheck, `lat check`, full
+check chain or live provider was run (batch RULES). Runtime is **not re-probed**.
 
-## Verified (source-verified)
+## Source-derived checks
 
-- `src/farmbench/engine/forage.ts`: `FORAGE_COMBUSTION_MAX_LOSS_SHARE` (`:154`), `WET_BALING_SEVERE_MOISTURE_PCT` (`:157`), `advanceForageNight` (`:680`), `forageBaleQualityFactor` (`:889`), `forageCutWindow` (`:1208`), `applyForageWorkOrderCompletion` (`:1223`), `testForageLot` (`:1329`), `forageAlerts` (`:1595`).
-- `src/farmbench/engine/infrastructure-assets.ts`: `applyStorageCombustionNight` (`:2793`) called at `:3289`.
-- Catalog ids in `src/farmbench/catalog/data/equipment.json`: `baler_hay_equipment:385`, `roller:555`, `mulcher:582`, `forage_cutter:717`.
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| V1 | Four implement ids exist in the catalog | Pass | `equipment.json` |
+| V2 | Any of them is in the opening fleet | **Fail** | `equipment.json#starting_fleet` |
+| V3 | Forage cutter crop scope is enforced at binding | Pass | `machineCapabilityVerdict` |
+| V4 | Cut creates a curing windrow and reduces standing forage | Pass | [[src/farmbench/engine/forage.ts#advanceForageNight]] (`beginForageCut`) |
+| V5 | Rain during curing lowers quality | Pass | `advanceCuring` |
+| V6 | Baling refuses severe moisture | Pass | [[src/farmbench/engine/forage.ts#WET_BALING_SEVERE_MOISTURE_PCT]] |
+| V7 | Wet bale carries a combustion risk | Pass | `combustionRiskPct` |
+| V8 | Night combustion removes kg and posts a loss | Pass | [[src/farmbench/engine/forage.ts#advanceForageNight]] |
+| V9 | Storage capacity refuses a full bin with an alternative | Pass | `baleForage` |
+| V10 | Wet bale is blocked at sale | Pass | `sell_forage` |
+| V11 | Lab test costs cash and revalues the lot after turnaround | Pass | [[src/farmbench/engine/forage.ts#testForageLot]] |
+| V12 | Feed-cover shortfall is detected and covered | Pass | `forageBudgetClosure` |
+| V13 | Emergency feed respects available cash | **Fail** | no cash check |
+| V14 | Baler calibration is read from the baler | **Fail** | reads `order.machineId` (tractor) |
+| V15 | Bale quality uses the baler's condition | **Fail** | uses power-unit condition |
+| V16 | Mulcher calibration loss is applied | **Fail** | no caller |
+| V17 | Implement cleaning is reachable | **Fail** | tool unregistered |
+| V18 | Machine spill is reachable | **Fail** | no caller |
+| V19 | Combustion cleanup is reachable | **Fail** | `cleanStorageStructure` no caller |
+| V20 | Bale block requeues and reverses costs once | Pass | scheduler bale-block path |
 
-## Not verified
+## Replay / year-boundary assertions (source-derived, not executed)
 
-- No run; no dispatcher probe.
-- Roller/mulcher misuse chains, herd-ration propagation, 730-day cover/weed legacy, dual-hook replay idempotency.
-- `cleanStorageStructure` reachability (dead helper).
+- Forage lot ids are canonical and sequenced; a replay cannot mint a second lot.
+- The Night pass is a pure state function; replay reproduces.
+- Emergency feed is once per crop year by notice id.
+- Wet clocks, quality, combustion risk, tests and cover state have no year-rollover reset found.
+- Calibration ordinals are absolute.
 
-## Queries
+## Authorized probe evidence
 
-- `export (function|const) (FORAGE_CROPS|forageCutWindow|applyForageWorkOrderCompletion|... )` over `engine/forage.ts`.
-- `FORAGE_STORAGE|FORAGE_STORAGE_CAPACITY_KG|isForageStorageId` over `engine/forage-constants.ts`.
-- `cleanStorageStructure|serviceDryer|...` over `src/farmbench`.
+None.
 
-## Evidence summary
+## Explicit non-re-probed statements
 
-source-verified: catalog ids, Night combustion/rot, cut window, bale/test seams. runtime-probed: none. historical: none.
-
-## Enhancement pass
-
-Re-verified (source-verified, no runtime probe):
-
-- `forage.ts` read in full (1,650 lines): cut block/begin cut, curing, Night spoilage
-  and combustion, bale minting/storage gate, test ordering and RFV revaluation,
-  feed-budget closure, alerts.
-- `forage.ts:154, 157, 680, 1208, 1223, 1329` still own the cited symbols;
-  `advanceForageNight` is called from `labor-system.ts:502`, and
-  `applyForageWorkOrderCompletion` from `crop-operations.ts:1584`.
-- `infrastructure-assets.ts:2103` (`cleanStorageStructure`), `:2793`
-  (`applyStorageCombustionNight`), `:3289` (Night call): no caller for the cleanup.
-- Catalog ids re-checked in `equipment.json` (`baler_hay_equipment`, `roller`,
-  `mulcher`, `forage_cutter`).
-
-Could not re-verify: roller/mulcher misuse chains, 730-day cover/weed legacy and
-dual-hook replay idempotency; these need a run that is not authorized.
-
-Queries used: `cleanStorageStructure|applyStorageCombustionNight`,
-`forageCutWindow|applyForageWorkOrderCompletion|advanceForageNight|testForageLot|WET_BALING_SEVERE_MOISTURE_PCT|FORAGE_COMBUSTION_MAX_LOSS_SHARE`,
-`consumeInventoryQuantity`, `cashCents` in `invariants.ts`.
-
-Evidence-class summary: all enhancement claims source-verified; runtime not
-re-probed (seed 42, standard, "standard diversified farm", 365 days).
+- Seeds 1/2/3 and 365/730-day outcomes.
+- Seeded rain, combustion, rot and breakdown draws.
+- Buyer/feed behavior for moldy or wet forage.
+- Agent observability of the alerts.

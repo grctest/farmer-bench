@@ -1,41 +1,44 @@
-# Rollup-cache-coherence farmer
+# 16 — Rollup-cache-coherence farmer (agentic-readiness audit)
 
-Lens: zone rollup means are invalidated on every dirty tick so cell changes reach field quality and NAV.
+Lens: **zone rollup means are invalidated on every dirty tick so cell changes reach field quality and NAV** for a 365-day, fixed-seed (`--seed 1`) AI farmer.
 
-## Overall verdict
+Audit mode: **source-only** (per `_rerun/RULES.md`). The prompt suggests smoke runs, a cache test and the parallel bench; the batch rules forbid runtime probes and test/check chains, so none were run. Runtime behavior is **not re-probed**; findings cite file/symbol pairs and live-caller chains.
 
-**Partially functional.** Invalidation is correct and well-scoped for ticks: `markRollupDirty` bumps the version, clears entries, and `applyGridTickToState` calls it on the owning world's cache at tick end before the next read. `qDayRollup` is live in the Night close, and NAV reads `state.gridQuality` directly, so a stale memo cannot corrupt quality or NAV. The gap is observability: `get_field_status` - the primary field tool - surfaces no zone means, cache version/bumps, or grid quality; only `get_grid_status` does. Minor issues: `cachedFieldRollup` has no live caller, the cache is invalidated every tick (no cross-tick reuse), and zone commits invalidate all worlds.
+## Verdict
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+**Partial.** The cache mechanics are coherent for the one reader that exists:
 
-## Enhancement pass
+- each world owns a cache created empty at version 0 with a unique scope (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:57-70`);
+- keys include the cache scope, grid object identity, geometry, strip set and version (`rollup-cache.ts:138-175`);
+- `markRollupDirty` bumps the passed cache and clears entries (`rollup-cache.ts:92-99`), called at tick end on the world cache (`src/farmbench/engine/spatial/grid-tick.ts:1349-1355`) and by `notifyZoneCommits` (`rollup-cache.ts:223-231`).
 
-Re-verified against current source (read/grep only; no runtime, no `bun test`, no lat CLI): 4 confirmed (RC-1..RC-4), 0 corrected, 0 invalidated, 1 new (NEW-01 Low - zero-cell zones are weighted at quality 1 in the field rollup, diluting it upward). Counts are now 0 Critical / 0 High / 1 Medium / 4 Low.
+What fails the lens:
 
-## Technical vs economic result
+- **NAV:** field quality (`state.gridQuality`) reaches only whole-field settlement; zoned settlement never reads it, so a cell-quality change cannot move NAV on the shipped zoned path.
+- **Night writes are not invalidating:** the Night close rewrites `qDay` without setting `rasterChanged`, so the cache is not bumped after a quality close.
+- **The memo is barely consulted:** `cachedZoneMean`'s only live reader is `get_grid_status` for zone moisture; `cachedFieldRollup` has no caller, and no settlement path reads the cache.
+- **Cross-world broadcast:** a zone commit in one session bumps every live world's cache version.
 
-- Technical: coherence holds; observability of quality/cache through the field tool is missing.
-- Economic: NAV is insulated from the cache, so no stale-memo economic error was found. Fixed-seed 365-day run **not re-probed**.
+Severity counts: **1 high, 3 medium, 2 low** (see `findings-and-fixes.md`).
 
-## Fixed evidence setup
+## Documents
 
-seed 42, `realism_v1`, standard diversified farm, 365 days. Runtime not re-probed.
+| Stage | Document |
+|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) |
+| 2. Warm the cache | [02-warm-the-cache.md](02-warm-the-cache.md) |
+| 3. Dirty tick | [03-dirty-tick.md](03-dirty-tick.md) |
+| 4. Re-read | [04-re-read.md](04-re-read.md) |
+| 5. Field quality | [05-field-quality.md](05-field-quality.md) |
+| 6. NAV | [06-nav.md](06-nav.md) |
+| 7. Live callers | [07-live-callers.md](07-live-callers.md) |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification notes | [verification.md](verification.md) |
 
-## Index
+## Design context used
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 | [stage-1-orientation.md](./stage-1-orientation.md) | Quality visible via get_grid_status; not get_field_status |
-| 2 | [stage-2-warm-cache.md](./stage-2-warm-cache.md) | Miss then hit at current version |
-| 3 | [stage-3-dirty-tick.md](./stage-3-dirty-tick.md) | Version bumps and entries clear |
-| 4 | [stage-4-re-read.md](./stage-4-re-read.md) | Re-read recomputes |
-| 5 | [stage-5-field-quality.md](./stage-5-field-quality.md) | qDayRollup acres-weighted |
-| 6 | [stage-6-nav.md](./stage-6-nav.md) | NAV reads gridQuality directly |
-| 7 | [stage-7-live-callers.md](./stage-7-live-callers.md) | cachedZoneMean live; cachedFieldRollup not |
-| 8 | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Observable; memo rarely hits across ticks |
-| - | [findings-and-fixes.md](./findings-and-fixes.md) | 0 Critical / 0 High / 1 Medium / 4 Low (was 1 Medium / 3 Low) |
-| - | [verification.md](./verification.md) | Checked / not checked / queries |
-
-## Design docs read
-
-`lat.md/engine-support.md#Zones and spatial readers`; `lat.md/spatial-internals.md#Cell kernels`; `lat.md/spatial-realism.md#Parallel determinism and caching`; root `README.md`.
+- `lat.md/engine-support.md#Zones and spatial readers`
+- `lat.md/spatial-internals.md#Cell kernels`
+- `lat.md/spatial-realism.md#Parallel determinism and caching`
+- `README.md`

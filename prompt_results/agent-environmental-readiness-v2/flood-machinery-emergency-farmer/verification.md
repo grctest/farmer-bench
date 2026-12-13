@@ -1,49 +1,44 @@
-# Verification
+# Verification ledger
 
-## What was verified
+Method: read the non-test `lat.md` documents (`weather`, `environmental-systems`,
+`compliance-trade`, `tool-domains`, `tool-catalog` and the rest of the top-level set),
+`README.md`, the prompt, and the cited source files/symbols. Every claim in this folder is
+source-derived. No app, dispatcher probe, season, or model provider was run in this batch, so
+runtime behavior is **not re-probed**.
 
-- Flood catalog event probability and duration.
-- `flood` incident playbook, auto-open from the event system, manual `open_incident`.
-- `respond_to_incident` cost posting, action recording, containment and asset stamps.
-- `advanceIncidentsNight` loss posting, escalation, dedup and cap.
-- `applyFloodAssetExposure` machine/structure/asset damage, cold-store factors and one-shot keys.
-- `protect_flood_assets` registration and targeting.
-- `EVENT_MAGNITUDES.flood` and the absence of a `major_flood` live trigger.
-- Absence of a flood-specific profit driver.
+## Claims checked against source
 
-## What was not verified
+| Claim | Evidence |
+|---|---|
+| Flood auto-opens an incident | `src/farmbench/engine/events.ts#createEventSystem` -> `openIncident` |
+| Flood playbook has 3 priced actions, 22,000c/day | `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` |
+| Responses charge once-keyed cash and mutate assets | `#respondToIncident`, `#applyPlaybookAssetEffect` |
+| Nightly losses are once per deadline key | `#advanceIncidentsNight` (`incidentLossOnceKey`) |
+| Losses cap at four | `MAX_UNMITIGATED_LOSSES = 4` |
+| Exposure requires an **open** flood incident | `events.ts` Night branch (`status === 'open'`) |
+| Events system runs before labor | `src/farmbench/engine/systems.ts#createStandardSystems` |
+| Protection stamps are never read | grep: only writes/clears of `floodProtectedThroughDay`/`YearIndex` |
+| Cold store only set by `check_cold_chain` | grep `coldStore` across `src/` |
+| `coldStoreDamagedIds` discarded | `events.ts` keeps `.state` only |
+| Flood trigger is a seeded draw, no weather gate | `createEventSystem` (live gates: heat dome, derecho) |
+| `major_flood` has no live trigger | `CALIBRATED_EXTREMES` entry, `extremeTriggerBasis` |
+| Two flood durations | catalog `duration_ticks: 12` vs `armCatalogEvent`/`majorFloodDurationTicks` |
+| Incident cap is swallowed | `openIncident` `RECORD_CAP_EXCEEDED`; `if (!opened.ok) continue;` |
+| `payForSandbags` not in provider schema | `fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS`, not `V4_HANDLER_ARG_KEYS` |
+| Cold-store factors 0.5 / 0.5 | `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR` |
+| Condition loss reaches NAV | `src/farmbench/engine/scoring.ts` machinery/structures basis |
 
-- No runtime probe, no model provider, no `bun test`, no check chain.
-- Actual seed-42 flood occurrence and NAV impact.
-- Real dispatcher path success for any tool.
+## Not performed (per batch rules)
 
-## Queries used (scoped to `src/farmbench`, include `*.ts`)
+- `bun test`, `bun run check`, `lat check`, or any full gate chain.
+- `farmbench run`/`season`, dispatcher probes, or any live provider call.
+- Any edit to source, tests, catalogs, configuration, or `lat.md/`.
 
-- `INCIDENT_PLAYBOOKS|openIncident|respondToIncident|advanceIncidentsNight|REPLANT_SEED_UNITS|flood`
-- `openIncident|advanceIncidentsNight|respondToIncident`
-- `applyFloodDamage|protectFloodAssets|settleFlood|floodDamage`
-- `applyFloodAssetExposure|protectFloodAssets|protect_flood_assets|markFloodProtection`
-- `COLD_STORE_FLOOD|flood|coldStore`
-- `compoundLossFactor`
-- `EVENT_MAGNITUDES|flood|compoundLossFactor`
+## Open questions for a runtime pass
 
-## Evidence summary
-
-Source-verified at the cited lines. The positive evidence is a complete trigger -> incident -> response ->
-loss -> asset-damage loop; the negative evidence is its one-shot/per-night bounds and the unreachable cold-store
-seam.
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days, runtime not re-probed.
-
-## Enhancement pass
-
-Re-derived every material claim against current source; runtime not re-probed.
-
-- Re-verified (source-verified): `applyFloodAssetExposure` (`src/farmbench/engine/infrastructure-assets.ts:1636-1836`), cold-store constants (":130-131"), targeted protection stamping (`:1569-1634`), flood incident playbook and response effects (`src/farmbench/engine/emergency-response.ts:162`, `:250-269`, `:270-278`, `:425-530`, `:557-650`), event-to-incident handoff and Night asset exposure (`src/farmbench/engine/events.ts:1096-1137`, `:1197-1218`), event magnitude band (`src/farmbench/engine/events-breadth.ts:15-52`), extreme metadata (`src/farmbench/engine/calibrated-weather.ts:315-426`), observation fields (`src/farmbench/engine/observe.ts:2265-2273`, `:2342-2354`), and targeted tool pricing (`src/farmbench/tools/registry/infrastructure.ts:786-875`).
-- Corrected: F2 - `check_cold_chain` marks every structure as a cold store, and `coldStoreDamagedIds` is never consumed.
-- New: N1 - targeted flood protection is free during a flood while the incident sandbag action costs 2,500c.
-- Not verified: actual seed-42 flood occurrence and NAV impact, and the net reward of mitigation versus neglect - runtime not re-probed, no committed artifact.
-- Queries used: `coldStore` and `coldStoreDamagedIds` (include `*.ts`, path `src/farmbench`); `floodProtectedThroughDay|floodProtectedYearIndex` (same scope); direct reads of the flood, incident, events, observation and infrastructure tool files.
-- Evidence-class summary: 8 original findings - 7 confirmed, 1 corrected, 0 invalidated; 1 new; all source-verified. No runtime-probed or committed-artifact claims were added.
+1. With seed 1 and 365 days, does a flood occur, and on which day/phase?
+2. Does the armed-flood path (`armCatalogEvent`) actually produce the 70-tick event and open the
+   incident with the same descriptor?
+3. Is the incident cap reached in a doubled-shock year before the flood draw?
+4. Does a sandbagged cold store still lose condition on the second exposure night (expected yes
+   from source)?

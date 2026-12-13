@@ -1,38 +1,36 @@
-# Corn → soybean rotation seam readiness audit
+# Corn -> soybean rotation seam - individual-entity readiness audit
 
-- **Entity:** the corn→soybean hand-off (history, continuous-corn penalty, rotation acceptance, nutrient hand-off, repeatability)
-- **Prompt:** `prompts/plan-prompt/crops-18-corn-soybean-rotation-seam.md`
-- **Repo:** `/workspace/farmer-bench` (TypeScript under `src/farmbench`)
-- **Evidence base:** direct source reads + `lat.md` design docs. No runtime probe, no `bun test`, no model provider, no `lat` CLI (not installed).
-- **Seed / ruleset / scenario / horizon:** not fixed; no run executed. Runtime behaviour is **not re-probed**.
+Prompt: `prompts/plan-prompt/crops-18-corn-soybean-rotation-seam.md`
+Target: `prompt_results/entity-readiness/crops/corn-soybean-rotation-seam/`
+Evidence base: **source-only**. No runtime probe. Persona parameters: seed 42, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days - **not re-run**.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support: largely functional.** History persistence, the continuous-corn penalty and the corn nutrient debit are wired to live harvest callers. The soybean legume N credit is banked at harvest.
-- **Economic viability: not established.** No fixed-seed multi-season run was executed, so a corn→soy→corn profit path and year-boundary durability are unproven at runtime.
+- Technical support: field history is written once per crop year and bounded, the continuous-corn penalty is live at harvest, and the soybean legume N credit plus the harvest nutrient debit both run. But the rotation establishment quality (the soybean-year bonus) is computed only by a helper with no production caller, so in a default run the corn-to-soybean hand-off changes nothing except the history row and the nutrient balance.
+- Economics: **not established** (no run).
 
-## Enhancement pass
+## Findings summary
 
-- **Verdict:** Partially functional -> Partially functional (unchanged; economic viability still not established).
-- **Counts:** 3 findings - 3 confirmed, 0 corrected, 0 invalidated, 0 new.
-- Every finding was re-derived against current source; no runtime probe was authorised or performed.
+| Id | Severity | One line |
+|---|---|---|
+| CS-01 | High | `plantingRotationQuality` / `withPlantingHistoryQuality` have no production caller; `initialQuality` is never written from rotation, so the advisory penalty and the 2% legume-predecessor bonus never reach a stand. Only strict-mode rejection is live. |
+| CS-02 | Low | The soybean legume N credit is a flat catalog constant (40 lb/ac), decoupled from the fixation that already reduced soil N uptake during growth and from the harvest N debit. |
+| CS-03 | Low | A cover-crop termination row is overwritten by the cash crop in the same year (year-authoritative history), so a cover in the rotation is invisible to `yearsSinceHistoryCrop` and interval checks. |
 
-## Stage matrix
+Note: the prior caveat "CS-01 continuous-corn penalty has no live harvest caller" is **not reproducible** in current source - `harvestedYield` is called with rotation context at harvest (`src/farmbench/engine/crop-completion-harvest.ts:604-609`). See [verification.md](verification.md).
 
-| # | Stage | Verdict | Evidence |
-|---|-------|---------|----------|
-| 1 | History write | Fully functional | SV |
-| 2 | Continuous-corn penalty | Fully functional | SV |
-| 3 | Rotation acceptance | Partially functional | SV |
-| 4 | Nutrient hand-off | Partially functional | SV |
-| 5 | Repeatability | Fully functional (technical), economic unproven | SV |
+Full detail: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Top findings
+## Stage index
 
-1. **Medium – `settleCropNutrientsAtHarvest` does not apply soybean fixation; the soybean legume credit is a separate soil bank.** `src/farmbench/engine/crop-nutrients.ts:347` special-cases only `alfalfa`; soybean's 40 lb/ac credit is added in `crop-completion-harvest.ts:617-640` while fixation reduced soil uptake during growth (`crop-nutrients.ts:247`). The prompt's stage-4 description does not match the code; a reconciliation test is warranted.
-2. **Low – Dead planting-time rotation-quality helper.** `field-history.ts:644` (`plantingRotationQuality`) and `:669` (`withPlantingHistoryQuality`) have no production caller; the live rotation quality is `refinedRotationQualityFactor` + `zonedRotationPenaltyFactor` in `agronomy.ts:2031-2045`.
-3. **Low – Prompt caveat CS-01 is stale.** The continuous-corn penalty now has a live harvest caller (`crop-completion-harvest.ts:603` → `yield.ts:75-90`).
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | History write | Fully functional | [stage-01-history-write.md](stage-01-history-write.md) |
+| 2 | Continuous-corn penalty | Fully functional | [stage-02-continuous-corn-penalty.md](stage-02-continuous-corn-penalty.md) |
+| 3 | Rotation acceptance | Partially functional | [stage-03-rotation-acceptance.md](stage-03-rotation-acceptance.md) |
+| 4 | Nutrient hand-off | Fully functional | [stage-04-nutrient-hand-off.md](stage-04-nutrient-hand-off.md) |
+| 5 | Repeatability | Not established | [stage-05-repeatability.md](stage-05-repeatability.md) |
 
-See `findings-and-fixes.md` and `verification.md`.
+Counts: Critical 0, High 1, Medium 0, Low 2.

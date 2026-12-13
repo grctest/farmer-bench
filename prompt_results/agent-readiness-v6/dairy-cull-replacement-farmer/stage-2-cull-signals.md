@@ -2,31 +2,21 @@
 
 Are cull class, weight/condition value, dry-off timing, SCC and lateness state-derived, and can caller labels only worsen the quote?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `manage_livestock action=sell` plus the read-only cull quote path |
-| Reachable | Pass | no phase lock on the sale action |
-| Executed | Pass | `sellLivestock` -> `cullQuoteForHerd` -> `cullPriceCurve` |
-| Effective | Pass | quote and settlement use the same state-derived class/lateness |
-| Observable/recoverable | Pass | quote is separate from mutation so an agent can quote first |
-| Settled/durable | Pass | settlement posts through the ledger |
-| Repeatable | Pass | deterministic per herd state |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `manage_livestock action=sell` (`head`, optional `animalIds`, `cullClass`, `monthsLate`, price keys accepted for compatibility).
-- **Registration/availability:** `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` claims `sell` in the core handler table.
-- **Handler:** `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` (private) calls `cullQuoteForHerd`.
-- **Engine mutation:** head/value removal via `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; proceeds posted through `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-- **Scheduler/Night caller:** cull quote is synchronous; the Night herd pass does not re-price a completed sale.
-- **Persisted state/invariants:** herd head/value and movement row; `assertLivestock` validates.
-- **Observation/alert:** cull-readiness is surfaced through the observation views; a rejected sale is non-destructive.
-- **Ledger/NAV:** cash and livestock asset accounts post; NAV moves once through the same head/value write-down.
-- **Source symbols:** `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd`; `src/farmbench/engine/livestock-breeding.ts#cullValueCents`, `#defaultCullPriceCentsPerHead`, `#DEFAULT_CULL_WEIGHT_KG`; `src/farmbench/engine/livestock-ration.ts#cullPriceCurve`; `src/farmbench/engine/dairy-operations.ts#shouldDryOff`; `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd`.
-- **Evidence class:** source-verified (read at `registry-livestock.ts:2539-2574` and `:2694-2729`).
+| Gate | Tool/action | Engine | Persisted | Observation | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Cull class | read + sell | `cullClassForHerd(herd)` (prime, dairy_cow, open_cow, aged_sow, lame_ewe, spent_hen) with `monthsLate` and reason | herd state | `sales.culls[].cullClass/monthsLate/reason` | - | `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` | source-verified |
+| Weight/condition | - | `cullValueCents(weightKg, priceCentsPerKg, conditionScore)` with condition factor 0.6..1.0 over scores 1..5 | `avgWeightKg`, `conditionScore` | quote | - | `src/farmbench/engine/livestock-breeding.ts#cullValueCents`, `#DEFAULT_CULL_WEIGHT_KG` | source-verified |
+| Price curve | - | `cullPriceCurve({cullClass, basePriceCentsPerHead, monthsLate})` | - | quote | - | `src/farmbench/engine/livestock-ration.ts#cullPriceCurve` | source-verified |
+| Dry-off timing | - | `shouldDryOff(daysInMilk, dryPeriodDays)` and `dairyDryOffDue` (day 245) | lactation day | herd detail | - | `src/farmbench/engine/dairy-operations.ts#shouldDryOff`, `src/farmbench/engine/calibrated-livestock.ts#dairyDryOffDue` | source-verified |
+| Caller class | `manage_livestock action=sell` | caller `cullClass` accepted only when its discount is worse than the state class; otherwise rejected into `rejectedCullArgs` | - | result | - | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` | source-verified |
+| Caller lateness | same | caller `monthsLate` only raises, never lowers, the state value | - | result | - | same | source-verified |
+| Caller price | same + `cull_livestock` | `priceCentsPerHead`/`priceCentsPerKg` echoed as ignored | - | `ignoredArgs` | - | same, `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified |
+| Procedure history | sale | `procedureAdjustedSaleCents(base, procedureSaleMultiplier(...))` and welfare multiplier | `herd.procedures` | quote | - | `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD` | source-verified |
 
 ## Assessment
 
-Fully functional at the signal layer. `cullValueCents` applies a condition factor `0.6 + (conditionScore-1)/4*0.4`, so a thin cull realizes only 60% of a prime one. Caller `priceCentsPerHead`/`priceCentsPerKg` are echoed as ignored. A caller `cullClass` is accepted only when its discount is *worse* than the state class (else it is rejected into `rejectedCullArgs`), and `monthsLate` can only be raised, never lowered. `cullClassForHerd` converts SCC from thousands of cells/mL and considers yield only during active lactation, so dry cows are not culled for zero yield.
+The quote is fully state-derived. Caller cull class and lateness can only worsen it (`CULL_CLASS_DISCOUNT` comparison and `Math.max`), and caller prices never settle. The cull quote is explicitly labelled for the sell outlet (`enablingTool: 'manage_livestock action:sell'`), so it is not a promise for `cull_livestock` (see F3). No finding at this stage.

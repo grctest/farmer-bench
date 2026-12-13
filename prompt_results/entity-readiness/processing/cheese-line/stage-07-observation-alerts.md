@@ -1,29 +1,31 @@
 # Stage 7 - Observation and alerts
 
-`get_value_added_status`, `buildObservation` and the alert pass disclose lines, batches, spoilage and expiry, but the status tool does not compute remaining daily capacity, age/days-to-expiry, or a next enabling tool for healthy finished lots.
+**Prompt claim.** Verify `get_value_added_status`, `buildObservation` and spoilage alerts disclose capacity, batches, age, shelf life and the next enabling tool (`process_value_added_batch`, a sale).
+
+**Stage verdict: Present, with readout gaps.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Status tool exposed | `get_value_added_status`, read-only, phase `*` | `registry/value-added-processing.ts:151-207` | source-verified |
-| Status discloses lines/batches/profiles | returns the raw arrays and `PROCESSING_LINES` | `registry/value-added-processing.ts:164-167` | source-verified |
-| Status discloses finished-lot price/revenue | per lot `salePriceCentsPerKg`, `expectedRevenueCents` | `registry/value-added-processing.ts:168-183` | source-verified |
-| Status discloses spoilage next tool | only when `batch.spoiled`; `enablingTool: dispose_expired_finished_good` | `registry/value-added-processing.ts:184-189` | source-verified |
-| Status discloses remaining capacity | **absent** - only static `profiles.capacityKgPerDay`, no remaining-today | `registry/value-added-processing.ts:161-206` | source-verified |
-| Status discloses age/days-to-expiry | **absent** - only raw `producedDay`/`shelfLifeDays` in `batches` | `registry/value-added-processing.ts:164-166` | source-verified |
-| Status next tool for healthy lot | **absent** - no `enablingTool` unless spoiled or flower | `registry/value-added-processing.ts:184-202` | source-verified |
-| Observation includes value-added summary | `valueAddedObservation`: line/batch/spoiled counts | `observe.ts:3501-3504`; `observe-alerts.ts:2028-2040` | source-verified |
-| Spoilage alert | `value_added:spoilage`, enabling `get_value_added_status` | `observe-alerts.ts:1987-2005` | source-verified |
-| Pending-expiry alert | within 7 days, enabling `sell_direct`, with age and days-to-expiry | `observe-alerts.ts:1961-2025` | source-verified |
-| Lineage observation | source→output lot rows | `observe.ts:2621-2648` | source-verified |
+| Status tool exposed | `get_value_added_status` (`tools/registry/value-added-processing.ts:167-295`), phase `*`, read-only | source-verified | PASS |
+| Capacity disclosed | per line `capacityKgPerDay`, `usedTodayKg` (`:212-219`) | source-verified | PASS |
+| Batch age and shelf life | `ageDays`, `shelfLifeRemainingDays`, `spoilageSharePct` per batch (`:180-199`) | source-verified | PASS |
+| Finished-lot price and expected revenue | `salePriceCentsPerKg`, `expectedRevenueCents`, zero when spoiled/expired (`:232-290`) | source-verified | PASS |
+| Spoiled lot names a next tool | `enablingTool: 'dispose_expired_finished_good'` when spoiled (`:270-275`) | source-verified | PASS |
+| Unspoiled lot names a next tool | no `enablingTool` on an ordinary finished lot | source-verified | GAP - CL-10 |
+| Source lineage disclosed | no `sourceLotId` in the `finishedLots` projection (it is in `batches`) | source-verified | GAP - CL-10 (Low) |
+| Observation section | `src/farmbench/engine/observe.ts:3954-3957` adds `valueAdded: valueAddedObservation(...)`; `observe-alerts.ts:2188-2203` reports counts only (lines, batches, in-flight, spoiled) | source-verified | PASS - summary is deliberately compact |
+| Spoilage alert | `observe-alerts.ts#valueAddedAlerts` (`:2114-2186`) emits `value_added:spoilage` with `get_value_added_status` |
+| Pending-expiry alert with deadline | `value_added:pending_expiry:<batch>`, 7-day window (`VALUE_ADDED_PENDING_EXPIRY_DAYS`, `:2113`), severity high at <= 2 days, enabling tool `sell_direct`, `deadlineDay` wrapped into a valid crop-year day (`:2158-2181`) | source-verified | PASS - the year-rollover wrap is present in current source |
+| Night notices mirrored | `recordNightNotice` writes the notice and a non-payable scheduled deadline row (`value-added-processing.ts:354-395`) | source-verified | PASS |
 
 ## Trace
 
-- Observation: `buildObservation` includes `valueAddedObservation` and `lineage` (`observe.ts:3501-3504`, `:2622-2648`).
-- Alerts: `valueAddedAlerts` derives spoilage and pending-expiry purely from persisted batch fields (`observe-alerts.ts:1965-2026`).
-- Deadline bug: `deadlineDay: producedDay + shelfLifeDays` (`observe-alerts.ts:2016`) ignores year rollover, while `daysToExpiry` (`:1969-1974`) is ordinal-correct. A lot produced late in a year reports a deadline beyond day 365. See F-CHEESE-04 (Low).
+Observation is assembled per tick by `buildObservation`; the value-added slices come from the persisted `extendedSystems.valueAdded` seam, the inventory finished lots and the clock. Alerts are derived, never stored: `valueAddedAlerts` recomputes age from `producedYearIndex/producedDay` and the batch's own `shelfLifeDays`, so a caller cannot move a deadline. Night additionally writes durable Inbox notices for the 7-day warning and for the settled expiry, keyed by batch id.
 
-## Stage verdict
+The readout does not expose the next enabling tool for a healthy lot (process another batch or sell), and the finished-lot rows omit the batch's source lot id even though the batch record has it.
 
-Partially functional: alerts are good; the status tool is thin.
+## Findings
+
+- CL-10 (Low): status/observation readout gaps (no enabling tool on healthy finished lots, no source lineage on finished-lot rows, no line-level next action).

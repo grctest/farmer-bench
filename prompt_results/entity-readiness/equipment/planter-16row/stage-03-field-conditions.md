@@ -1,35 +1,34 @@
-# Stage 03 - Best and worst field conditions
+# Stage 3: Best and worst field conditions
 
-**Stage question:** Do `machineGrounded`/`GROUNDED_CONDITION` and trafficability gates refuse `plant` on an untrafficable field; do mud/frozen/forced multipliers apply; does the agent see soil temperature, moisture and trafficability before committing so 9 ac/h is a real, risk-weighted window?
+Verdict: **Functional**.
 
-## Gate verdicts
+Best: a firm, trafficable, adequately dry field wide enough to use the 12.2 m
+swath. Worst: wet/crusted/frozen/compacted ground, where the wide implement
+magnifies compaction and mud wear.
 
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `get_field_status` (`src/farmbench/tools/registry/observability.ts:505-650`)
+→ `plant_field` booking gate (`src/farmbench/tools/registry-work-order-planting.ts:834-842`)
+→ scheduler `machineCapabilityVerdict` for frozen/cold refusals →
+`weatherWearMultiplier` at the machinery wear pass
+(`src/farmbench/engine/machinery-system.ts:372-379, 454-456, 504`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Grounded below 40 | `src/farmbench/engine/machinery.ts#machineGrounded` (705-707), `#GROUNDED_CONDITION` (636) | source-verified | Confirmed |
-| Mud x2.5 / frozen x1.6 / forced x1.5 | `#weatherWearMultiplier` (193-216) | source-verified | Confirmed |
-| Soil context from persisted state | `src/farmbench/engine/machinery-system.ts#workWeatherContext` (155-200) | source-verified | Confirmed |
-| Trafficability assessed | `src/farmbench/engine/work-windows.ts` (188-290) | source-verified | Confirmed |
-| 9 ac/h drives acres | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` (1147) | source-verified | Confirmed |
-| Capacity not in primary observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Gap (Low) |
+| Agent sees soil temperature, moisture, trafficability before committing | `observability.ts:589-643` | `trafficable`, `soilWaterMm`, `soilTempC`, `waterFilledPoreSpace`, `trafficabilityReason`, `compaction` all published | source-verified |
+| Untrafficable field refuses a plant order | `registry-work-order-planting.ts:834-842` | `FIELD_NOT_TRAFFICABLE` with `soilTrafficBlock` unless `trafficOverride:true` | source-verified |
+| Frozen ground stops active work | `machinery-system.ts:300-310`, pause at `539-548` | Active order paused `frozen_ground`; `FROZEN_GROUND` notice | source-verified |
+| Mud wear ×2.5, frozen ×1.6, forced ×1.5 | `weatherWearMultiplier` `src/farmbench/engine/machinery.ts:218-241`; constants `198-214` | Exactly 2.5 / 1.6 / 1.5 (forced multiplies the base) | source-verified |
+| Grounded machine refuses work | `machineGrounded`/`GROUNDED_CONDITION` `machinery.ts:689, 758`; verdict `machine-capability.ts:186-197`; pause `machinery-system.ts:346-355` | `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`), `repair_machine` enabling tool | source-verified |
+| Wide implement magnifies damage | `compactionAfterPass` `src/farmbench/engine/crop-operations.ts:454-472`; weight fold `src/farmbench/engine/crop-completion.ts:1167-1190` | Compaction uplift rises with implement weight; per-acre cost is paid on every planted acre | source-verified |
 
-## Trace
+## Notes
 
-Soil -> weather context -> wear/fuel. Work window -> trafficability -> pause/refuse. Rate -> `advanceWorkOrder`.
-
-## Source-verified specifics and gaps
-
-- Bad-ground work is priced and can be refused (source-verified).
-- The higher capacity increases exposure to a late breakdown, but that is modelled only through the shared acres/condition math, not a separate swing-risk term. Capacity itself is not surfaced in the primary observation (Low).
+- `machineGrounded` gates **machine condition**, not field trafficability; the
+  field side is the trafficability gate and the frozen pause. The prompt text
+  conflates the two authorities, but both refusals exist with distinct codes.
+- Trafficability is risk-weighted into the window only through mud/frozen wear
+  and compaction; there is no explicit yield discount for planting into
+  wet-but-trafficable soil beyond the seedbed/saturation factors in
+  `plantingSeedbedFactor`.

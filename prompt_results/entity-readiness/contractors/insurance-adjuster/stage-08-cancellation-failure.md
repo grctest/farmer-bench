@@ -1,36 +1,26 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8 - Cancellation, penalties and failure modes
 
-**Gate verdict: Fully functional** (source-verified), with the timing caveat INS-1.
+Verdict: **Functional.** Cancellation, lapse, denial and appeal failures have defined, non-destructive outcomes with specific codes.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Cancel policy defined | Pass | Allowed only before a current-year claim; non-refundable; blocked after claim/prevented claim (`insurance.ts:124-176`). |
-| Second cancel rejected | Pass | `PRECONDITION_FAILED` (`134-140`). |
-| Denied claim non-destructive | Pass | Policy marked settled with 0; denial notice (`insurance-night.ts:316-338`). |
-| Returned appeal defined | Pass | `APPEAL_DENIED` with reason `not_denied`/`late`/`insufficient_evidence`/`already_appealed` (`insurance.ts:787-848`). |
-| Rejection codes specific | Pass | `UNKNOWN_POLICY`, `PRECONDITION_FAILED`, `VALIDATION_ERROR`, `MISSING_DOCUMENT`, `ALREADY_FILED`, `APPEAL_DENIED`, `UNLINKED_EVENT`, `ACREAGE_REPORT_MISSING`, `INVALID_ACRES`, `CLAIM_DENIED`. |
-| Failed claim cannot leave premium with no record | Pass | Blocked settlement writes a denial notice and `settledYear` (`insurance-night.ts:316-338`). |
-| Indemnity without covered event | Partial | Crop loss needs policy + loss day (caller-controlled, INS-1); prevented planting needs an event; non-crop needs evidence (`insurance.ts:1227-1261`). |
-| Guards leave cash/NAV intact | Pass | Rejections return `state` unchanged; negative paths post no payout. |
+| Cancel is refused after a current-year claim or prevented claim | `registry/insurance.ts:206-229` (`PRECONDITION_FAILED`) | source-verified |
+| Cancel is non-refundable and blocks later claims | `registry/insurance.ts:232-241`; `report_crop_loss` refuses a cancelled policy (`:462-471`) | source-verified |
+| Cancel of an unknown or already-cancelled policy is specific | `:196-205` (`UNKNOWN_POLICY`, `PRECONDITION_FAILED`) | source-verified |
+| Lapse is detected and noticed | `non-crop-insurance.ts#settleDueNonCropPremiums` (`NON_CROP_LAPSED`); `registry/insurance.ts:477-487` | source-verified |
+| Non-crop claim denial is specific | `registry/insurance.ts:1591-1610` (`CLAIM_DENIED` with active/notice reason) | source-verified |
+| Appeal failure is specific | `registry/insurance.ts:987-1011`, `:1044-1054` (`APPEAL_DENIED` + reason) | source-verified |
+| No indemnity without a covered event | `resolveNonCropLoss` (incident/event requirement) -> `NO_LOSS_RECORD` (`registry/insurance.ts:1519-1549`); crop claim requires policy/loss/readiness | source-verified |
+| Premium charged with a recorded claim outcome | settlement pays, denies with notice, or fraud-notices; cancel/lapse have notices | source-verified |
+| Guards leave cash and NAV intact on refusal | refusal branches return the original `state` (`registry/insurance.ts` rejections) | source-verified |
 
 ## Trace
 
-- **Tool / schema:** `enroll_insurance` (`action=cancel`), non-crop lapse.
-- **Handler:** `insurance.ts:124-176`; non-crop `CLAIM_DENIED` (`1290-1305`).
-- **Engine mutation:** policy `status: cancelled`; settled markers.
-- **Scheduler / Night:** billing skips cancelled? settlement skips cancelled
-  (`insurance-night.ts:260-267`).
-- **Persisted state / invariants:** cancelled policies validated
-  (`invariants-insurance.ts`).
-- **Observation / alert:** cancellation payload `refundCents: 0`.
-- **Ledger / NAV:** no refund posted.
-- **Source symbols:** `createInsurancePolicy`, `claimPayoutCents`,
-  `policyActive`.
-- **Evidence class:** source-verified; runtime not re-probed.
+Cancel -> status cancelled (no refund) -> later report refused. Returned/denied claim -> block notice + denial -> appeal -> accepted (pay) or denied reason. Non-crop lapse -> re-enroll -> claim active again.
 
 ## Notes
 
-Non-refundability is explicit and reported (`refundCents: 0`), unlike the
-beekeeper deposit case. No penalty defect found here.
+- Non-crop claims are paid synchronously by the tool; the settled key prevents replay.
+- The fraud branches can post a fine to `accounts_payable` when cash is short (`insurance-night.ts:210-240`), which is a deliberate liability rather than a silent truncation.

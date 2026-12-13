@@ -1,39 +1,27 @@
-# Stage 02 — Work enabled and compatibility
+# Stage 2: Work enabled and compatibility
 
-**Stage question:** Must a `till` order bind the plow, a >=150 hp tractor, an operator and an eligible field, with a specific underpowered rejection, a 0.5 h attach charge, no shadow `till` registration, and no way to work unattached?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `start_work_order` (`src/farmbench/tools/registry/scheduler.ts:336-363`)
+with `operation:'till'` → `createOperationWorkOrder`
+(`src/farmbench/tools/registry-work-orders.ts:531-610, 780-830`) →
+`configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts:225`)
+→ `checkMachineConfigure` (`src/farmbench/engine/machinery.ts:885`) →
+`machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:124`)
+→ dispatch.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| `till` is one work-order operation | `engine/scheduler/work-orders.ts:70` (`WORK_ORDER_OPERATIONS`) | source-verified | true |
-| One `start_work_order` entry (no shadow till tool) | `tools/registry/scheduler.ts:341` | source-verified | true |
-| Activation binds machine + operator | `tools/registry-work-order-activation.ts:165-182` | source-verified | true |
-| Underpowered tractor refused with hp reason | `engine/machinery.ts:885-900` (`checkMachineConfigure`) | source-verified | true |
-| Till/roll require a mounted implement | `tools/registry-work-order-activation.ts:1281-1307`; `engine/scheduler/machine-capability.ts:563-583` | source-verified | true |
-| Implement cannot power its own order | `engine/scheduler/machine-capability.ts:585-607` | source-verified | true |
-| Attach/switch time 0.5 h | `engine/machinery.ts:761` (`ATTACH_SWITCH_HOURS`) | source-verified | true |
+| Binds plow, ≥150 hp tractor, operator, eligible field | `machine-capability.ts:844-878`; `required_power_hp:150`; `activate_work_order` operator gate | Under-150 hp → `IMPLEMENT_INCOMPATIBLE` with the hp reason | source-verified |
+| Underpowered rejection is specific | `checkMachineConfigure` `machinery.ts:949-963`; `machine-capability.ts:870-880` | Code + reason string | source-verified |
+| Attachment exposed, 0.5 h switch charged | `ATTACH_SWITCH_HOURS` `machinery.ts:814`; `machinery-configure.ts:622-640` | Matches | source-verified |
+| No shadow `till` registration | registry scan | One till path through `start_work_order`; no duplicate tool name | source-verified |
+| Cannot work unattached | mounted-operation gate `machine-capability.ts:1074-1096` (`till` is in the mounted set) | Bare tractor refused `IMPLEMENT_INCOMPATIBLE` | source-verified |
+| Field that forbids tillage is refused | `assertTillageSystem`/`tillageSystemForbids` `src/farmbench/engine/tillage-policy.ts:98-110`; booking refusal `src/farmbench/tools/registry-work-orders.ts:531-541`; invariant `src/farmbench/engine/state/invariants-extra.ts:2056` | `TILLAGE_SYSTEM_CONFLICT` on no-till/strip-till; ridge refuses plow only | source-verified |
 
-## Trace
+## Notes
 
-`start_work_order` (`tools/registry/scheduler.ts:341`) -> `createOperationWorkOrder` (`tools/registry-work-orders.ts`) validates field, tillage policy, depth/pass, capacity from 3.7 m -> order appended with plan -> `activate_work_order` (`scheduler.ts:373`) -> `activateOperationWorkOrder` -> `resolveMachineBinding` (`registry-work-order-activation.ts:1249`) resolves power unit + attachment, calls `checkMachineConfigure` -> scheduler dispatch re-checks with `machine-capability.ts` -> persisted order `machineId`/`configuredAttachmentId` -> attach hours charged to the order.
-
-## Specifics and gaps
-
-- A till order with the tractor as `machineId` and no `attachmentId` is refused because `boundEquip.capabilities` (tractor) lacks `till` and a tractor-mounted till implement exists in the catalog.
-- A till order with the plow itself as `machineId` and no attachment is refused at dispatch: `boundEquip.mount === 'tractor'` and `required_power_hp` is non-null (`machine-capability.ts:585-607`).
-- No second `till` registration was found.
+- The chisel plow's catalog row publishes no `working_speed_kph`; the geometric
+  plan uses the 6 kph published fallback (`src/farmbench/tools/registry-work-orders.ts:373, 977`).

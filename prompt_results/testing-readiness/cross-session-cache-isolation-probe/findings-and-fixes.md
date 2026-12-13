@@ -1,118 +1,62 @@
 # Findings and fixes
 
-Ranked Critical / High / Medium / Low. All source-verified; none runtime-probed. Counts
-after enhancement: **Critical 0, High 0, Medium 1, Low 5** (original: Critical 0, High 0,
-Medium 1, Low 4; NEW-01 added).
+Ranked by severity. Counts: **Critical 0, High 0, Medium 1, Low 3.**
+
+All findings are `source-verified`; no runtime probe was run.
 
 ---
 
-## Medium
+## MED-1: `activeEquipmentView` is a module-global catalog view shared by every session
 
-### CS-1 - Module-global roll-up cache has a fixed scope shared by all world-less callers
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#globalRollupCache]],
-  [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean]],
-  [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]] (line 1270)
-- **Why:** `globalRollupCache` is a singleton created once with scope `world-1`. When no explicit world is passed
-  (direct engine calls, raw runs, legacy tests), two callers share one key namespace. The zone key is
-  `scope|fieldId|zoneId|layer|version` and does not include the grid geometry or strip identity, so a mean computed
-  for one grid can be returned for another with the same field/zone/layer and the same version. The per-tick bump
-  reduces but does not eliminate the window (a read between ticks of two worlds can collide).
-- **Exact fix:** Require a world/cache for `cachedZoneMean`, or key the global cache by the field grid identity
-  (e.g. `field.grid.fieldId` + geometry digest) instead of the constant `world-1` scope; or drop the global
-  fallback and always allocate a per-run `GridWorld`.
-- **Positive regression:** two grids with the same field/zone ids but different moisture must return their own
-  means.
-- **Negative regression:** one grid read twice at the same version still returns the memoized value with one miss
-  then one hit.
-- **Re-verified:** `rollup-cache.ts:117-125` (key omits geometry), `rollup-cache.ts:188` (singleton scope
-  `world-1`), `grid-tick.ts:1270` (world optional). Reachability note: the only production reader,
-  `tools/registry/grid.ts:71`, always passes the session cache, so the collision is latent for world-less/direct
-  callers rather than live today. Severity kept at Medium because the fallback is the documented path for direct
-  engine callers and tests.
+- Severity: Medium
+- Evidence class: source-verified
+- File/symbol:
+  `src/farmbench/engine/machinery-system.ts:129-141` (global + setter),
+  `:264` (`createMachinerySystem` writes it at construction),
+  `:896-917` (fuel accounting reads `input.equipment ?? activeEquipmentView`)
+- Why: the machinery system publishes its catalog equipment view into one mutable module variable so an earlier tick system (fuel/cost posting, which has no catalog of its own) can read the same burn rates. Every `createMachinerySystem` call overwrites it. Two sessions in one process built from different catalogs (tests, a replay beside a live session, any multi-catalog host) therefore read whichever view was installed last; the system-set cache (`facade.ts:42`, `319-329`) means the overwrite happens exactly when the catalog differs - the case that matters.
+- Exact fix: thread the equipment view through the tick context (`TickSystemContext` already carries `seed`; add the catalog-backed options there) or key a small cache by `catalog.hash` instead of a single global; alternatively pass `equipment` into the fuel-accounting call from the system that owns the catalog. Delete `registerEquipmentView`/`activeEquipmentView`.
+- Positive regression scenario: build session A from catalog A, then session B from catalog B, interleave ticks; A's fuel burn uses A's `fuel_l_per_hour`, B's uses B's.
+- Negative regression scenario: two sessions on the same catalog produce identical hashes to a single-session run.
 
 ---
 
-## Low
+## LOW-1: The legacy module-global grid store is shared by every world-less direct call
 
-### CS-2 - `notifyZoneCommits` invalidates every live cache process-wide
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#notifyZoneCommits]]
-- **Why:** It walks the global `liveCaches` registry and bumps all caches, so a commit in session A discards
-  session B's warm entries. Over-invalidation only: it forces recompute, never returns stale data.
-- **Exact fix:** Pass the committing session's cache (or world) into `notifyZoneCommits` and bump only that one;
-  keep the global sweep only for the shared default.
-- **Positive regression:** a commit in A leaves B's `version` unchanged.
-- **Negative regression:** the committing session's entries are cleared.
-- **Improved fix:** the scheduler currently has no session or world reference (`scheduler/index.ts:190-195`
-  documents this), so the fix needs a carrier: add `rollupCache?: RollupCache` to
-  `SchedulerSystemOptions` (`scheduler/index.ts:2069-2076`), pass
-  `options.gridWorld?.rollupCache` from `createStandardSystems` (`systems.ts:172-184`, where `gridWorld` is
-  already available), and make `notifyZoneCommits(count, cache?)` bump the supplied cache plus the global
-  default only. Regression to watch: a direct engine run without a world must still invalidate the global
-  cache.
-
-### CS-3 - `liveCaches` WeakRef registry is never pruned
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#liveRollupCaches]]
-- **Why:** `createRollupCache` pushes a `WeakRef` per cache and nothing removes dead refs, so the array grows with every session/run for the process lifetime.
-- **Exact fix:** Compact the array inside `liveRollupCaches` (filter out `deref() === undefined`) or use a `Set` and delete on disposal.
-- **Positive regression:** after N sessions, registry length stays bounded.
-- **Negative regression:** live caches are still returned and bumped.
-- **Re-verified:** `rollup-cache.ts:47-49` (array), `65` (push), `70-77` (no pruning) (source-verified).
-
-### CS-4 (Low, corrected evidence) - `cachedFieldRollup` has no live caller
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedFieldRollup]]
-- **Why:** No production caller exists in `src/`. The original "only in its own module" wording is corrected: `tests/unit/parallel-rollup-cache.test.ts:16,97,108` imports and exercises it, so it is a tested helper with no live loop, not dead code.
-- **Exact fix:** Wire it into the field roll-up read path, or mark it explicitly as a test/bench helper (or remove it).
-- **Positive regression:** a consumer exercises it.
-- **Negative regression:** removing it changes no hash.
-
-### CS-5 - Zone cache key omits strip/grid identity
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#zoneKeyFor]]
-- **Why:** The key is `scope|fieldId|zoneId|layer|version`; correctness relies entirely on a version bump whenever strips or geometry change. A same-version call with different strips returns the old mean.
-- **Exact Fix:** Fold a strips/geometry digest (or the `FieldGrid` identity) into the key.
-- **Positive regression:** same zone id with different strips misses and recomputes.
-- **Negative regression:** identical input still hits.
-- **Re-verified:** `rollup-cache.ts:117-125` (source-verified).
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/engine/spatial/grid-tick.ts:280` (`lastStats`), `:321` (`gridStore`), `:324-329` (`resolveStore`), `resetGridTickStore:344-354`
+- Why: sessions always pass their own `GridWorld`, but any direct engine call that omits a world shares one process-wide raster store keyed only by `${seed}::${fieldId}` (`storeKey:365-367`). Two direct runs with the same seed but different catalog/soil geometry would reuse each other's `FieldGrid`, and `lastGridTickStats()` without a world reports the last caller's stats. The source comment itself calls this a legacy default.
+- Exact fix: remove the implicit default (require a `GridWorld`), or key the default store by seed *and* catalog/soil identity and reset it between runs.
+- Positive regression scenario: two direct runs with the same seed and different soil produce independent grids.
+- Negative regression scenario: an unchanged single direct run behaves as before.
 
 ---
 
-## New findings (enhancement pass)
+## LOW-2: The live roll-up cache registry is never pruned and invalidates every session
 
-### NEW-01 - `lastGridTickStats` is a module-global shared by every session
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/engine/spatial/parallel/rollup-cache.ts:49-54` (`liveCaches`), `:71-78` (`liveRollupCaches`), `:223-229` (`notifyZoneCommits`), `:57-77` (`createRollupCache`)
+- Why: every created cache pushes a `WeakRef` and nothing ever removes dead ones, so the array grows for the process lifetime. `notifyZoneCommits` (called on every zone commit, `scheduler/index.ts:1169`) bumps the dirty version of every live cache - including other sessions' - forcing redundant recomputation. Correctness is untouched (the values recompute identically), but the cost is cross-session.
+- Exact fix: compact `liveCaches` while iterating (drop refs whose `deref()` is undefined) and pass the committing session's cache/world to `notifyZoneCommits` instead of invalidating all.
+- Positive regression scenario: create and drop many worlds; the registry length stays bounded and another session's cache version does not move.
+- Negative regression scenario: a zone commit still invalidates the committing session's own means.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/spatial/grid-tick.ts#lastGridTickStats` (module variable at 274, written at 1273), read by `src/farmbench/tools/registry/grid.ts` (95, 106-120).
-- **Why:** `lastStats` is a single module-level variable overwritten by every `applyGridTickToState` call in the process. `get_grid_status` then looks up the requested field id in that global (`lastGridTickStats().find(...)`) and reports its `lodDegraded`, `phase`, `dirtyBefore`, `dirtyClosed`, `qDayByZone` and `checksum` as if they belonged to the calling session. With two interleaved sessions (the probe's exact setup), session B can display session A's tick diagnostics for a shared field id. Diagnostics only - it never enters `FarmState` or a hash - but it is cross-session state leakage of the same class the probe targets, and the original report's "no shared mutable registry object was found on the session path" is too strong.
-- **Exact fix:** move the last-tick stats onto the run-scoped `GridWorld` (e.g. `world.lastStats`) and have `applyGridTickToState` write it through `options.world`, with `lastGridTickStats(world?)` reading it; keep the module default only for world-less callers. Alternatively reset it in `createSession`/`resetGridTickStore`.
-- **Positive regression:** two sessions ticking different grids return each their own `lastGridTickStats` from `get_grid_status`.
-- **Negative regression:** a single session still reports the stats of its most recent tick, and a world-less direct call still gets the default store's stats.
+---
 
-## Enhancement pass summary
+## LOW-3: `lensSeedProfitability` caches promises forever, including rejections
 
-| Item | Disposition |
-| --- | --- |
-| CS-1 global rollup cache fixed scope | Confirmed (reachability nuance added; `rollup-cache.ts:117-125,188`) |
-| CS-2 process-wide invalidation | Confirmed; fix improved (`scheduler/index.ts:190-195,2069-2076`, `systems.ts:172-184`) |
-| CS-3 unpruned WeakRef registry | Confirmed (`rollup-cache.ts:47-49,65,70-77`) |
-| CS-4 `cachedFieldRollup` no live caller | Corrected evidence: test-only helper (`tests/unit/parallel-rollup-cache.test.ts:16,97`) |
-| CS-5 zone key omits strips/geometry | Confirmed (`rollup-cache.ts:117-125`) |
-| NEW-01 `lastStats` cross-session leak | New (Low) |
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/runner/scenario-library.ts:849-865`
+- Why: a module-level `Map<string, Promise<boolean>>` memoizes the result of a scripted year per seed with no bound and no eviction. Because the *promise* is cached, a transient failure (rejected promise) is replayed to every later caller and session for the same seed, and fulfilled entries accumulate for the process lifetime.
+- Exact fix: cache only fulfilled values and `delete` the entry on rejection; bound the map or key it by a run identity.
+- Positive regression scenario: a failed lens run is retried on the next call instead of returning the cached rejection.
+- Negative regression scenario: a successful lens run is still memoized and returns the same boolean.
 
-Confirmed 4, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 1.
-Overall verdict unchanged: **Partially functional** (the per-session path is isolated; module-global
-diagnostics/fallback state is not). Runtime not re-probed.
+## Notes (not counted)
+
+- `uniformCache` / `prefixCache` (`core/rng.ts:126`, `174`) are bounded and fully seed-keyed; no action needed.
+- `CANONICAL_STRING_CACHE` (`core/canonical.ts:16`) is identity-keyed; shared catalog objects are frozen, so a shared encoding is correct.
+- `SYSTEM_SET_CACHE` (`facade.ts:42`) is correctly keyed; its only unsound element is the machinery global above.

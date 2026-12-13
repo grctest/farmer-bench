@@ -1,33 +1,25 @@
-# Negotiated sale farmer — sales/valuation readiness audit
+# 44 - Negotiated sale farmer audit (agent-sales-readiness-v2)
 
-Entity: a negotiation-led farm that opens sessions, makes offers across rounds, watches geometric counter-quotes, and settles an accepted output negotiation into cash.
+Audit of the negotiated-sale tech tree (hidden reservation, geometric
+concessions, hard settlement band) for agentic readiness over a 365-day season.
+Source-only audit: runtime behavior is **not re-probed** (see
+`verification.md`).
 
-**Overall verdict: Fully functional -> Partially functional** (technical support). The hidden seeded reservation, geometric concession schedule, engine-derived agreed price, hard settlement band and cash settlement are all wired end to end, but an accepted session can be unsettleable with no recovery path (NEW-01) and settlement can silently pay less than the price it reports (F44-1).
+## Stage documents
 
-**Economic result: Not verified.** No probe was authorized; 365-day proceeds are `not re-probed`. The settlement band is source-verified but the realised price is not quantified.
-
-Fixed setup for anything stated: seed 42 (brief default; persona suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days.
-
-**Enhancement pass:** 2 confirmed (F44-1, F44-2), 2 corrected (F44-3 Low -> Medium, F44-4 scope extended to `open_negotiation`), 0 invalidated, 2 new (NEW-01, NEW-02). All claims re-derived from current source; runtime still not re-probed.
-
-## Files
-
-- [stage-1-2-orientation-and-reservation.md](stage-1-2-orientation-and-reservation.md)
-- [stage-3-4-concessions-and-offers.md](stage-3-4-concessions-and-offers.md)
-- [stage-5-6-agreed-price-and-band.md](stage-5-6-agreed-price-and-band.md)
-- [stage-7-8-settlement-and-evidence.md](stage-7-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Stage verdicts
-
-| Stage | Verdict | Core evidence |
+| Stage | Document | Headline result |
 |---|---|---|
-| 1 Orientation | Fully functional | `open_negotiation` (tools/registry/advanced-systems.ts:324); `publicNegotiationSessions` redacts the reservation (advanced-systems-negotiation.ts:8) |
-| 2 Reservation | Fully functional | `seededReservationPriceCents` (engine/negotiation.ts:181) persisted at :305; caller `reserve`/`fairPriceCents` ignored (advanced-systems.ts:411-425) |
-| 3 Concessions | Fully functional | `counterQuoteForRound` (:256) called by `submitNegotiationOffer` (:445) |
-| 4 Offers | Fully functional | `make_negotiation_offer` (advanced-systems.ts:470) persists the session (:522-533) |
-| 5 Agreed price | Fully functional | `negotiationAgreedPriceCents` (:487) is the settlement price (advanced-systems.ts:586, :656) |
-| 6 Hard band | Fully functional | `negotiatedSalePriceWithinBand` (:116) enforced at advanced-systems.ts:625 |
-| 7 Settlement | Fully functional with a caveat | `settle_negotiated_sale` (advanced-systems.ts:558) → `sellSpotLot` (:651); see F44-1 |
-| 8 Settlement/evidence | Partially verifiable | ledger posting source-verified; 365-day outcome not re-probed |
+| 1 Orientation | `01-orientation.md` | Counterparty profile and standing are readable; the reservation is redacted from public sessions. |
+| 2 Reservation | `02-reservation.md` | `seededReservationPriceCents` is seed/state-derived and caller `reserve`/`fairPriceCents` are ignored. |
+| 3 Concessions | `03-concessions.md` | `counterQuoteForRound` is a live geometric schedule, but it recomputes a reservation that can drift from the persisted acceptance threshold. |
+| 4 Offers | `04-offers.md` | `submitNegotiationOffer` persists rounds through `make_negotiation_offer`. |
+| 5 Agreed price | `05-agreed-price.md` | `negotiationAgreedPriceCents` is the price settlement uses. |
+| 6 Hard band | `06-hard-band.md` | `negotiatedSalePriceWithinBand` rejects out-of-band agreed prices before any sale posts; an accepted deal can be unsettleable. |
+| 7 Settlement | `07-settlement.md` | `settle_negotiated_sale` posts real cash, consumes the lot and records buyer reputation. |
+| 8 Settlement and evidence | `08-settlement-and-evidence.md` | Cash, inventory and standing mutate; no runtime year replayed. |
+
+## Findings and fixes
+
+`findings-and-fixes.md` ranks every finding by severity with the exact
+file/symbol fix. `verification.md` records method, constraints and caller
+chains.

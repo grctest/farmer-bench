@@ -1,20 +1,33 @@
-# Stage 9 — Drainage interaction
+# Stage 9 - Drainage interaction
 
-**Verdict: Fully functional.** Drainage changes the same field soil-water state that irrigation changes, so over-irrigation and blocked drainage compound.
+**Stage question:** Do tile drainage curves and outlet control change the same field water state the right irrigates, so over-irrigation and blocked drainage compound instead of cancelling silently?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Effective coefficient | condition × outlet × asset derates (blowout ×0.15, blocked ×0.25) | `engine/tile-drainage.ts:185` | source-verified |
-| Daily drainage | capacity over excess mm and hours | `engine/tile-drainage.ts:206` | source-verified |
-| Field soil-water drain | called from the Night field-weather pass | `engine/tile-drainage.ts:229`; `engine/agronomy-field-weather.ts:315` | source-verified |
-| Waterlogging factor | relief share of drained water, uses `drainageTrafficabilityGain` | `engine/tile-drainage.ts:281`, `:293` | source-verified |
-| Trafficability gain | live via `drainedWaterloggingFactor` and `drainageNightEffects` | `engine/tile-drainage.ts:368`, `:420`, `:765` | source-verified |
-| Outlet control | `manage_water_ops` action `outlet` → `setDrainageOutlet` | `engine/water-operations.ts:637`; `tools/registry/water-operations.ts:248-270` | source-verified |
-| Outlet block | `manage_water_ops` action `block`/`unblock` → `setOutletBlocked` | `engine/tile-drainage.ts:171`; `tools/registry/water-operations.ts:271-309` | source-verified |
-| Grid cell drainage | spatial tick uses the same coefficient | `engine/spatial/grid-tick.ts:644` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Tile drainage removes surplus from the same soil water pool | `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater` (229-245); `src/farmbench/engine/agronomy-field-weather.ts` (312-328) | source-verified | confirmed |
+| Effective coefficient derates blowout ×0.15 and blocked outlet ×0.25 | `#effectiveDrainageCoefficientMmPerDay` (185-203) | source-verified | confirmed |
+| Outlet block/unblock is a live action | `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries` (`manage_water_ops`, 341-342); `tile-drainage.ts#setOutletBlocked` (171-177) | source-verified | confirmed |
+| Waterlogging and trafficability factors | `#drainedWaterloggingFactor` (293), `#drainageTrafficabilityGain` (368) | source-verified | confirmed |
+| Both irrigation and drainage settle through `updateSoilWithFlux` on `field.soil` | `soil.ts#updateSoilWithFlux` (518); `water-rights.ts#applyIrrigateCompletion` | source-verified | confirmed |
 
 ## Trace
 
-Irrigation raises `field.soil.waterMm` (stage 5). The Night drainage pass removes water down to the drainage coefficient and the excess above field capacity; a blocked outlet multiplies the coefficient by 0.25 and a blowout by 0.15, so a blocked tile keeps the field wetter after the same irrigation pass instead of cancelling it. Outlet mode and blocked state are persisted on `field.drainage` and readable from status. No ledger entry is created by drainage itself.
+Irrigation adds mm to `field.soil.waterMm`; the quarter-day agronomy flux applies ET and tile drainage to the same pool; a blocked outlet or blowout throttles drainage, so wet soil persists into trafficability and waterlogging.
+
+## Gaps
+
+- None source-verified. Note that zoned irrigation writes `zoneSoils` (see the field-zones audit) while the field water balance writes `field.soil`; for the single-source domestic well on a non-flower field the field path is authoritative.

@@ -1,32 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 - Orientation: forage lots, storage, RFV results and sale tools
 
-Does `buildObservation` surface forage lots, storage, RFV test results and sale tools?
+## Intended
 
-## Gate verdict
+The observation should show hay lots, storage bands, RFV results and the sale tool before the agent acts.
 
-**Partially functional.** Storage bands and forage alerts are surfaced with enabling tools; a
-per-lot RFV readout is not.
+## Source
 
-## Evidence matrix
+- `buildObservation` (`observe.ts`) projects a `forage` block (`observe.ts:531-548`): eligible crops, `storageBands` from `FORAGE_STORAGE` (`forage-constants.ts:7-12`), active fields, early-cut premium, `priceFactorNow`, `cutWindow` from a 3-day weather forecast, `enablingTool: 'manage_forage'`.
+- `observation.profitOpportunities` keeps `sell_forage_byproduct` persona-critical (`observe.ts:103-118`), mapping to `sell_forage` (`profit-opportunities.ts:363-366`).
+- Combustion-risk readouts are projected from forage lots (`observe-views.ts:768-785`).
+- Individual lots with `testedRfv` are **not** in the observation; `manage_forage` action `status` reports `testedRfv` per lot (`registry-work-order-forage.ts:310`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Storage bands | `FORAGE_STORAGE` entries published | `src/farmbench/engine/observe.ts:533` | source-verified |
-| Forage alerts | `forageAlerts` feeds observation | `src/farmbench/engine/forage.ts` (via `crops.md:117`) | source-verified |
-| Sale enabling tool | `manage_forage` action `sell_forage` | `src/farmbench/engine/forage.ts:1020` | source-verified |
-| Sale tool | `sell_forage` registered once | `src/farmbench/tools/registry/markets.ts:631` | source-verified |
-| RFV per lot | not published in the observation slice I traced | - | not found |
+## Assessment
 
-## What works
+Mostly works: storage bands, cut window and the sale hint are visible. RFV results are only visible through `manage_forage` status, not the default observation (F3, low). Fix: project the current lots (`lotId`, `inventoryLotId`, `quantityKg`, `testedRfv`, `storageId`) into the forage block.
 
-- An agent sees storage options and receives alerts that name `manage_forage`/`sell_forage`.
-
-## What is broken
-
-- The tested RFV lives on the inventory lot (`forage.ts:838-844`) but is not obviously echoed in
-  observation; the agent must call `manage_forage status`.
-
-## Fix
-
-Add a `forage` observation slice listing each lot's `testedRfv`, quantity, storage id, spoilage and
-the `sell_forage` enabling tool.
+Runtime: not re-probed.

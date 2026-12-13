@@ -1,15 +1,33 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
 
-Verdict: **Not verifiable** (source paths documented, not re-probed).
+**Verdict: Pass with one bounded-detail caveat.** One sick bird reaches flock-mates through the shared herd disease state, litter and coop, and HPAI can force a flock-wide order. Above the sentinel cap, per-bird claims are bounded.
 
-| Trace field | Value |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Spread within flock | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` seeds `withinHerdPrevalencePct` and grows it via `src/farmbench/engine/livestock-cohorts.ts#withinHerdIncidencePct` (per `lat.md/livestock-systems.md:43`). **committed-artifact** |
-| Spread to egg lot | floor-egg contamination stamp flows into the collected lot as `grade:'contaminated'`, `quarantined:true`, `hazardAssay:'contaminated'` (species-husbandry.ts:426-431). **source-verified** |
-| Spread to buyer | `src/farmbench/engine/food-safety.ts#eggLotContaminationShare` → shared consumption gate `UNSOUND_LOT` (per `lat.md/livestock-systems.md:173`). **committed-artifact** |
-| HPAI flock-wide | `POULTRY_HPAI_ANNUAL_RISK` under `realism_v1` only; `orderStandstill`/`depopulationPlan` (livestock-reportable.ts). Not re-read. **not verified** |
-| Crew / feed-water points | shared crew coupling not verified. |
-| Evidence class | mixed, as tabulated. |
+| Public tool/action and schema | Introduce a diseased bird (buy), feed a hazardous lot, dirty litter, shared crew |
+| Registration/availability predicate | Detail seam for per-head SEIR; otherwise aggregate prevalence |
+| Handler | `advanceHerdDisease`, `advanceAnimalsSeir` via `advanceHerdDetail` |
+| Engine mutation | `disease.withinHerdPrevalencePct`, `individuals[].healthStatus`, `materialVectorEpisodeIds`, farm `healthEpisodes`, `controlZoneMiles` on an ordered standstill |
+| Scheduler/Night caller | Night tick; `livestock-detail-tick.ts:481` |
+| Persisted state | `disease`, per-head status, vaccination records, material-vector ids |
+| Observation/alert | `HERD_INFECTION`, `HERD_PREVALENCE`, `MATERIAL_VECTOR_EXPOSURE`, standstill status |
+| Recovery action | Vaccinate, treat, quarantine, cull, depopulate |
+| Buyer/disposal gate | QUARANTINE_BLOCK / CLINICAL_SICK / WITHDRAWAL / CONTROL_ZONE_BLOCK |
+| Ledger/NAV settlement | Treatment, depopulation indemnity, evasion fine |
+| Exact source symbol | `advanceHerdDisease` (`livestock-disease.ts:188`), `advanceAnimalsSeir` (`livestock-cohorts.ts:542`), `orderStandstill` (`livestock-reportable.ts:201`), `insideControlZone` (`:139`) |
+| Evidence class | source-verified |
 
-No runtime probe was authorized, so propagation is asserted only where source/docs
-were read.
+## Real links
+
+- **Bird -> flock:** aggregate prevalence grows at a capped 2 pp/night and prices mortality; a per-head table moves animals healthy -> exposed -> infected -> recovered/dead under pen pressure (`livestock-cohorts.ts:542-610`).
+- **Shared litter/coop air:** stale litter debits health and ammonia pressure rises when the herd carries the hygiene seam (`livestock-husbandry.ts:537-545,1919-1940`).
+- **Shared crew:** chore capacity is bounded by `HERD_CHORE_PHASE_CAP` and crew hours, so one flock's work competes with another's (`herd-work.ts#recordDirectHerdChore`).
+- **Egg lot and buyer:** a contaminated floor-egg lot is stamped `contaminated` and quarantined at creation (`species-husbandry.ts:426-432`), and the same lot is refused by `lotConsumptionBlock`.
+- **HPAI:** a natural poultry draw exists under the shipped mode (`POULTRY_HPAI_ANNUAL_RISK = 0.001`, `poultryHpaiDrawEnabled: true`), and an operator `report_disease high_path_ai` persists the control zone, which blocks movement inside it (`insideControlZone`).
+- **Depopulation order:** reaches the whole flock (`depopulationPlan`).
+
+## Caveat
+
+Above `FULL_INDIVIDUAL_TABLE_CAP` the flock is represented by sentinel samples plus a mean/std distribution (`livestock-cohorts.ts#ensureIndividuals`), so per-bird spread claims are explicitly bounded, not exact.

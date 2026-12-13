@@ -1,40 +1,33 @@
-# Stage 07 — Growth and monitoring (`sunflower_flowers`)
+# Stage 7 — Growth and monitoring
 
-## Stage question
-Do stand creation, GDD, stage, climate advance, photoperiod and stage fractions advance the stand to the bloom stage, and does `get_field_status` publish population, stage, predicted bloom, pollination status, water/nitrogen stress, stem-quality outlook and next enabling tool?
+**Stage question:** Do the stand helpers advance to bloom, regrow after each cut, and publish population, stage, bloom projection, pollination status and stresses?
 
 ## Gate verdicts
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | Pass | source-verified | `get_field_status` |
-| Reachable | Pass | source-verified | |
-| Executed | Pass | source-verified | Night tick |
-| Effective | Pass | source-verified | stage/gdd change |
-| Observable & recoverable | Pass (partial) | source-verified | cut counter, bloom date; no stem-quality outlook |
-| Settled & durable | Pass | source-verified | |
-| Repeatable & economical | Pass | source-verified | regrow branch |
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Partial | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Partial | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact location | Class | Verdict |
-|-------|----------------|-------|---------|
-| Stand creation with flower ledger | `src/farmbench/engine/crop-completion.ts:1084-1146` | source-verified | true |
-| Stage advance | `src/farmbench/engine/phenology.ts:608-700` | source-verified | true |
-| Stress weights for sunflower_flowers | `phenology.ts:813` | source-verified | true |
-| Cut counter + GDD-to-next-cut + enabling tool published | `src/farmbench/tools/registry/observability.ts:685-699` | source-verified | true |
-| Predicted flowering day published | `observability.ts:674-683` | source-verified | true |
-| Pollination status observable | `src/farmbench/engine/observe-alerts.ts:2934,3051` | source-verified | true |
-| Water/N stress published | field status water and N blocks (`observability.ts`) | source-verified | true |
-| Stem-quality outlook published | not found | source-verified | gap (Medium, OS-OBS-01) |
-| Regrow after non-final cut | `crop-completion.ts:1572-1589` | source-verified | true |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Stand creation | `src/farmbench/engine/phenology.ts#createCropStand` | source-verified | confirmed |
+| GDD/stage advance | `#gddForDay`, `#stageForGdd`, `#stageForStandGdd`, `#advanceStandDayWithClimate` | source-verified | confirmed |
+| Photoperiod and solar modifiers | `#photoperiodFactor`, `#solarGddModifier` | source-verified | confirmed |
+| Regrowth after cut | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (reset branch) | source-verified | confirmed |
+| Cut counter published | `src/farmbench/tools/registry/observability.ts` (`flowerCutting.cutsThisYear`, `gddToNextCut`) | source-verified | confirmed |
+| Bloom projection published | `predictedFloweringDay`, `floweringProjection` (advisory) | source-verified | confirmed |
+| Projection updated after a cut | not recomputed in the reset branch | source-verified | **OS-06 (Medium)** |
+| Pollination status published | `get_crop_guide` pollination fields; hive counts in observation | source-verified | confirmed |
+| Water/N stress published | `get_field_status` stress fields | source-verified | confirmed |
 
-## End-to-end trace
-`plant_crop` → stand → Night `advanceStandDayWithClimate` → `advanceCropStandTick` → `stageForStandGdd` → `get_field_status` → agent.
+## Trace
 
-## Source-verified specifics
-- The cut counter and GDD-to-next-cut are published (the prompt's OS-04 caveat is stale in current source).
-- Pollination status surfaces at bloom for pollination-dependent crops.
-
-## Gaps
-- OS-OBS-01: stem-length/bloom-quality outlook not published.
+Plant → GDD → flowering → cut → stand reset (GDD 0, cut counter +1) → regrow → repeat until the plan's cuts are exhausted.

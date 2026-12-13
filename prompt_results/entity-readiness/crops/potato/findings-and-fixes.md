@@ -1,130 +1,161 @@
-# Potato findings and fixes
+# Potato (`potato`) - findings and fixes
 
-Severity-ranked. Evidence is source-verified against the current tree; no runtime probe was performed. Prompt drift is Low unless a capability is actually absent.
-
----
-
-## PT-01 - Warm-lifted potato lot is refused storage with the default clamp hold
-
-- **Severity:** Medium
-- **Location:** `src/farmbench/tools/registry/storage.ts#store_root_crop` (`clampHoldDays` default at 2330-2332; validation 2334-2345); `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` (curingDays 5/8/14/21 at 148-155).
-- **Claim vs current source:** The prompt says a potato lot can be cured and stored. Current source stamps `quality.curingDays` from soil temperature (5 when >25 C, 8 when >20 C, 14 when 7-20 C, 21 below 7 C). `store_root_crop` defaults `clampHoldDays` to that value but then rejects anything outside 10-30 with `INVALID_CLAMP_HOLD_DAYS`. A warm-lifted lot therefore cannot be stored unless the caller explicitly overrides `clampHoldDays` to >=10.
-- **Why it matters:** The most common warm harvest (soil >20 C) is exactly when a cellar is most needed to cool the tubers, yet the default path rejects it. The agent sees a validation error rather than a sensible default.
-- **Exact fix:** In `store_root_crop`, clamp the default to the valid band, e.g. `const clampHoldDays = Number.isFinite(raw) ? raw : Math.min(30, Math.max(10, quality.curingDays ?? 14));` and keep the strict validation for an explicit caller value. Alternatively publish curingDays as a *minimum* and default to 14 for storage while keeping the short cure as a grade input.
-- **Positive regression:** harvest at soil 26 C (curingDays 5), call `store_root_crop` with no `clampHoldDays`; expect success with a 10-day hold and a notice that the warm-lift cure is short.
-- **Negative regression:** call `store_root_crop` with explicit `clampHoldDays: 5`; expect `INVALID_CLAMP_HOLD_DAYS` unchanged.
-- **Re-verified (enhancement pass):** `storage.ts:2329-2348` defaults `clampHoldDays` to `quality.curingDays ?? 14` and then rejects anything outside 10-30; `crop-quality.ts:148-155` returns 5 (>25 C), 8 (>20 C), 14 (7-20 C) or 21 (<7 C) (source-verified). Fix valid as written.
+Severity-ranked and source-derived. None is runtime-probed. IDs are local to this audit (POT-nn).
+No source, test, catalog, configuration or `lat.md/` file was modified.
 
 ---
 
-## PT-02 - The cure window is a static grade input, not a temporal cure clock
-
-- **Severity:** Medium
-- **Location:** `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` (127-200), `#advanceStoredCropQuality` (1217-1592); `src/farmbench/tools/registry/storage.ts:2332`.
-- **Claim vs current source:** The prompt describes a 10-14 day cure at 13-16 C before sale/storage. Current source computes `curingDays` but never advances a cure clock: there is no persisted cure-elapsed field and no pass that withholds sale or the cellar multiplier until the cure completes. `advanceStoredCropQuality` applies rot from the first stored night using `storability` computed at harvest.
-- **Why it matters:** Cure is a real management decision (curing too short increases rot), but here it is instantaneous and unmanaged: the agent cannot ruin or improve a cure by timing.
-- **Exact fix:** Add a persisted `cureStartedDay`/`cureCompletedDay` on `InventoryStorageQualityState` at harvest, count elapsed cure days in `advanceStoredCropQuality`, and apply a `cellarMultiplier` uplift (e.g. up to the warm/wet penalty) until `curingDays` have elapsed at 13-16 C. Expose cure progress in `potatoStorageHoldingWindow`.
-- **Positive regression:** store a lot the same day it is lifted; expect a higher early rot multiplier and a "cure incomplete" advisory until day 14, then a step down.
-- **Negative regression:** a lot held in the field 14+ days before storage should enter the cellar at the full protected multiplier with no double penalty.
-- **Re-verified (enhancement pass):** `advanceStoredCropQuality` (`crop-quality.ts:1218-1592`) has no cure-elapsed state; `curingDays` is only the clamp default (`storage.ts:2332`), a result field (`storage.ts:2474`) and a non-negative-integer invariant (`invariants-sensing-marketing-water.ts:150-151`, `:179-180`) (source-verified). Fix valid.
-
----
-
-## PT-03 - Potato outlet refusal matrix is advisory only
-
-- **Severity:** Medium
-- **Location:** `src/farmbench/tools/registry/markets-specialty.ts:1591` (`potatoGradeAdvisory`), `src/farmbench/engine/crop-quality.ts#POTATO_GRADE_OUTLET_ROWS` (2360-2376), `#cropQualitySaleOverlay` (`advisoryOnly: true`, 2400-2477).
-- **Claim vs current source:** The prompt asks whether a US No.2 or sample lot earns less or is refused per outlet. The matrix says `processor` refuses `sample`, but the settlement path only attaches the decision as a disclosure field; no refusal is raised and the lot settles at the sample grade discount.
-- **Why it matters:** An advertised refusal is not consequential, so an agent can sell a sample lot to a processor that is documented to refuse it. This is economically optimistic and misleading.
-- **Exact fix:** In `markets-specialty.ts` before `postSpecialtySettlement`, branch on `potatoOutletGradeDecision(outletId, grade) === 'refuse'` and return a `CROP_QUALITY_REFUSED`-style code with `enablingTool` (e.g. `sell_spot` or `manage_storage`); apply a bounded extra haircut for `discount`.
-- **Positive regression:** a `sample` potato lot sold to `processor` is refused with a specific code.
-- **Negative regression:** a US No.1 lot to `processor`, and a sample lot to `food_hub`, still settle.
-- **Re-verified (enhancement pass):** `markets-specialty.ts:1585-1610` still attaches `potatoGradeAdvisory` as data only; `POTATO_GRADE_OUTLET_ROWS` is at `crop-quality.ts:2360-2366`; `cropQualitySaleOverlay` still declares `advisoryOnly: true` (`crop-quality.ts:2424`) (source-verified). Fix valid.
-
----
-
-## PT-06 - `deliver_to_coop` is bushel-only, so root lots cannot use it (shared with sugar beet)
-
-- **Severity:** Medium
-- **Location:** `src/farmbench/tools/registry/community.ts:513-519` (`if (lot.unit !== 'bu') return VALIDATION_ERROR`; the original citation 508-516 pointed at the lot-selection block, which now starts at 503).
-- **Claim vs current source:** Potato lots are `cwt`, sugar-beet lots are `t`; the dedicated co-op delivery tool accepts only bushel grain. Root crops must instead use `sell_direct` on the `coop_contract` channel.
-- **Why it matters:** The agent-facing co-op delivery path is inconsistent: a root crop in the coop channel cannot be delivered through the named tool, producing a `VALIDATION_ERROR` that looks like the lot is invalid.
-- **Exact fix:** In `deliver_to_coop`, accept `isRootWeightUnit(lot.unit)` and route root quantities through `settledLotPriceCents` with the same capacity/standing gates; or reject with a specific `ROOT_LOT_USE_SELL_DIRECT` code and `enablingTool: 'sell_direct'`.
-- **Positive regression:** a `t` sugar-beet lot can be delivered to the co-op and posts cash once.
-- **Negative regression:** a bushel grain lot still settles exactly as before.
-- **Re-verified (enhancement pass):** the guard is at `community.ts:513-519`; potato `cwt` and sugar-beet `t` lots are both refused with `VALIDATION_ERROR` (source-verified). Fix valid.
-
----
-
-## PT-04 - Pollination claim drift
-
-- **Severity:** Low
-- **Location:** `src/farmbench/catalog/data/crops/potato.json:71-73` (flags `["root_crop","row_crop"]`, `pollination_effect: null`); `src/farmbench/engine/bees.ts:626-647` (`CROP_POLLINATION` has no potato row).
-- **Claim vs current source:** The prompt says potato carries `pollination_dependent` (fs25_boosted). Current catalog has neither the flag nor an effect, and the engine has no potato pollination row, so `harvestPollination` is neutral.
-- **Why it matters:** Documentation/prompt drift only; potato tuber yield does not need pollination, so no capability is lost, but an auditor or agent reading the prompt expects a pollination interaction that does not exist.
-- **Exact fix:** Correct the prompt/catalog description to `root_crop, row_crop` with `pollination_effect: null`. If a boost is intended, add the flag, effect and `CROP_POLLINATION.potato` row together (the loader at `catalog/loader.ts:488` enforces flag/effect agreement).
-- **Positive regression:** catalog parse succeeds and `pollinationSensitivity('potato')` stays 0.
-- **Negative regression:** adding only a flag without an effect must still fail the loader check.
-- **Re-verified (enhancement pass):** `potato.json:71-72` still has `pollination_effect: null` with `["root_crop","row_crop"]`, and `CROP_POLLINATION` (`bees.ts:626-647`) still has no potato row (source-verified). Fix valid.
-
----
-
-## PT-05 - `rootHoldingDays` collapses the published 7-14 day potato window to 11 days
-
-- **Severity:** Low
-- **Location:** `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (358-379), specifically `Math.round(clamp((hours.min + hours.max) / 48, 10, 30))`.
-- **Claim vs current source:** The catalog potato profile is 168-336 h (7-14 d) but the function averages to 10.5 and clamps the minimum to 10, returning 11 days. The 7-day lower bound and 14-day upper bound are lost, and the same clamp forces every root crop to at least 10 days.
-- **Why it matters:** Holding-window alerts and cellar rot timing are keyed to a single averaged number that misstates the published band; a lot at 8 days is treated as "inside" a window the catalog says it has already half-exceeded.
-- **Exact fix:** Preserve the band, e.g. return `{ minDays, maxDays }` and use `maxDays` for hard alerts and `minDays` for the optimal window; at minimum change the clamp to `[7,30]` for potato.
-- **Positive regression:** a potato lot held 8 days raises no hard alert but is flagged past the optimal 7-day point at 10 days.
-- **Negative regression:** sugar-beet (240-720 h -> 20 d) keeps its current behaviour.
-- **Re-verified (enhancement pass):** `rootHoldingDays` (`crop-quality.ts:358-379`) still computes `Math.round(clamp((168+336)/48, 10, 30)) = 11` for potato and 20 for sugar beet (source-verified). Fix valid.
-
----
-
-## Items checked and found resolved (not re-reported)
-
-- Crop-scoped `potato_planter_4row` / `potato_harvester_2row` and the mandatory plow are live through `headerCoversCrop` and the plow markers.
-- Caller-controlled sale pricing is blocked by `settledLotPriceCents`.
-- `waterStressKyDiagnostics` is published from observation (the live water-stress path is the ET deficit; `waterStressFactor` is advisory by design).
-
----
-
-## New findings (enhancement pass)
-
-### NEW-01 - Zoned potato harvest bypasses the potato cure/grade settlement and mints a bushel grain lot
+## POT-01 - A zoned potato lift mints a bushel-unit lot that root storage refuses
 
 - **Severity:** High
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/crop-zone-commit.ts:349-377` (non-flower zone planting passes no `yieldUnit`), `:488-512` (zone harvest passes no moisture/combine data); `src/farmbench/engine/crop-zones.ts:504-505` (zone GDD), `:1092` (`moisture = input.moisturePct ?? null`), `:1123` (`harvestGrade(...)` is the grain ladder), `:1131` (lot id), `:1136` (`unit: stand.yieldUnit`), `:1132-1155` (`harvestToInventory` with no storage quality).
-- **Claim vs current source:** a potato zone planted through `plant_field` with `zoneId`/`zones[]` gets the `plantZone` default `yieldUnit: 'bu'` (`crop-zones.ts:544`) and is harvested by `harvestZone`, which grades only on generic grain moisture/test weight and never calls `harvestQualityOverlay`/`potatoCureOutcome`. The lot has no `storageQuality`, so `store_root_crop` rejects it twice: `INVALID_ROOT_UNIT` (`storage.ts:2302-2311`) and `NO_ROOT_QUALITY` (`:2313-2325`). The US No.1/No.2/sample ladder, bruise ceiling, storability and 1-12%/30-day storage loss never apply.
-- **Why it matters:** the opening scenario is zoned (`scenario.ts:726-744`), so the default path silently bypasses the entire potato grading and storage loop this report describes; the agent gets a grain-graded "potato" bushel lot that cannot be cellared.
-- **Exact fix:** in `harvestZone`/`applyZoneDECommit`, run the whole-field `harvestQualityOverlay` branch for specialty crops (potato cure inputs, `storageQuality`, catalog yield unit), or refuse zone planting for root/produce handling classes with an explicit `ZONE_HARVEST_UNSUPPORTED` plus `enablingTool: plant_field`. Fix the shared helper once; the same root cause is reported as `SBA-01` (soybean), `CAN-01`, `SUF-01`, `WW-C02` and NEW-01 in the pumpkin and sorghum reports.
-- **Positive regression:** plant and harvest a potato zone; the lot is `cwt`, carries `curingDays`/`storability`, and a sample-grade lot is priced below US No.1.
-- **Negative regression:** a corn zone harvest is unchanged, and a whole-field potato harvest still produces the same lot it does today.
+- **Location:** `src/farmbench/engine/crop-zone-commit.ts` (`plantZone(...)` calls for non-flower crops pass no
+  `yieldUnit`; the flower branch is the only one that sets one); `src/farmbench/engine/crop-zones.ts:563`
+  (`yieldUnit: input.yieldUnit ?? 'bu'`); `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest`
+  (`unit: stand.yieldUnit`); `src/farmbench/tools/registry/storage.ts#store_root_crop` (`INVALID_ROOT_UNIT`
+  unless cwt/t/short_ton).
+- **Claim vs current source:** A potato zone planted through `plant_field` with `zoneId`/`zones[]` gets a
+  stand with `yieldUnit: 'bu'`, because only flower crops pass a catalog unit. The zoned harvest now runs the
+  shared quality overlay (`harvestQualityOverlay` -> `potatoCureOutcome`, `storageQuality`), but the lot is
+  still minted in `bu`. `store_root_crop` then refuses it with `INVALID_ROOT_UNIT`. Grain test-weight and
+  moisture-band math also run against a `bu` potato stand. The opening scenario is zoned, so the default
+  path can reach this.
+- **Why it matters:** The advertised cellar loop is unreachable for a zoned potato lot; the cwt yield basis
+  is mislabelled and the lot cannot be cured/stored even though its cure grade was computed.
+- **Fix:** In the zone planting branch pass the catalog yield unit for every crop
+  (`catalogCrop?.yield_ceiling?.unit.split('/')[0]`), not only flowers, and assert at zoned harvest that a
+  root-handling crop's stand unit is a root weight unit. Add a `ZONE_HARVEST_UNSUPPORTED` refusal with an
+  `enablingTool` only if some crop genuinely cannot settle a zone.
+- **Positive regression scenario:** Plant a potato zone and lift it; the lot is `cwt`, carries
+  `curingDays`/`storability`, and `store_root_crop` accepts it.
+- **Negative regression scenario:** A corn zone lift still mints `bu` and is unchanged; a whole-field potato
+  lift is unchanged.
 
-## Enhancement pass summary
+---
 
-| ID | Disposition |
-|---|---|
-| PT-01 | Confirmed (`storage.ts:2329-2348`) |
-| PT-02 | Confirmed (`crop-quality.ts:1218-1592`) |
-| PT-03 | Confirmed (`markets-specialty.ts:1585-1610`) |
-| PT-04 | Confirmed (`potato.json:71-72`; `bees.ts:626-647`) |
-| PT-05 | Confirmed (`crop-quality.ts:358-379`) |
-| PT-06 | Confirmed; line citation refreshed 508-516 -> 513-519 |
-| NEW-01 | New: zoned potato harvest bypasses cure/grade and root storage |
+## POT-02 - The cure window is a static grade input, not a temporal cure clock
 
-Counts: 6 confirmed / 0 corrected / 0 invalidated / 1 new. No finding was superseded or invalidated. Every claim is source-verified; no runtime probe was authorized, so runtime behaviour remains not re-probed.
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` (curingDays from harvest soil
+  temperature, not the documented 13-16 C cure band); `#advanceStoredCropQuality` has no cure-elapsed state;
+  `src/farmbench/tools/registry/storage.ts#store_root_crop` uses `curingDays` only as the clamp default;
+  `catalog/data/grain-handling.json` barley notes for potato: "Cure wounds at 10-15 C and 95% RH for 10-14
+  days before cooling" (the prompt states 13-16 C).
+- **Claim vs current source:** `curingDays` is computed at harvest and recorded, but no persisted cure
+  start/complete day exists and no pass withholds sale or the cellar multiplier until cure completes.
+  `advanceStoredCropQuality` applies rot from the first stored night. Holding at the documented cure
+  temperature is priced as out-of-band warm by `rootCellarConditionMultiplier` (band 4-10 C), so a correct
+  cure looks like bad storage, and skipping the cure entirely carries no distinct penalty.
+- **Why it matters:** Cure is a real management decision; here it is instantaneous and unmanaged, and the
+  documented cure band conflicts with the storage band.
+- **Fix:** Persist `cureStartedDay`/`cureCompletedDay` on `InventoryStorageQualityState` at harvest, count
+  elapsed cure days in `advanceStoredCropQuality`, apply a cure-phase multiplier until `curingDays` elapse at
+  the documented cure temperature, then transition to the 4-10 C storage band. Publish cure progress in
+  `get_storage_status`/`potatoStorageHoldingWindow`. Reconcile the 10-15 C and 13-16 C statements to one
+  published band.
+- **Positive regression scenario:** Storing a lot the day it is lifted shows a "cure incomplete" advisory and
+  a higher early rot multiplier until day 14, then a step down.
+- **Negative regression scenario:** A lot held 14+ days before storage enters the cellar at the protected
+  multiplier with no double penalty.
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+---
 
-Related fixes have been implemented in source since this report was written:
+## POT-03 - Potato outlet refusal matrix is advisory only
 
-- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+- **Severity:** Medium
+- **Location:** `src/farmbench/tools/registry/markets-specialty.ts` (`potatoGradeAdvisory` attached as data);
+  `src/farmbench/engine/crop-quality.ts#POTATO_GRADE_OUTLET_ROWS` (`processor: sample -> refuse`);
+  `#cropQualitySaleOverlay` (`advisoryOnly: true`).
+- **Claim vs current source:** The matrix says a processor refuses a `sample` potato lot, but settlement only
+  attaches the decision as a disclosure field. No refusal is raised, so a sample lot can be sold to a
+  processor that the published matrix says refuses it.
+- **Why it matters:** An advertised refusal is not consequential; the sale is economically optimistic.
+- **Fix:** Before `postSpecialtySettlement`, branch on `potatoOutletGradeDecision(outletId, grade)`:
+  `refuse` returns a `CROP_QUALITY_REFUSED`-style code with an enabling tool, and `discount` applies a
+  bounded extra haircut.
+- **Positive regression scenario:** A `sample` potato lot to `processor` is refused with a specific code.
+- **Negative regression scenario:** A US No. 1 lot to `processor`, or a sample lot to `food_hub`, still
+  settles.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+---
+
+## POT-04 - A generic planter is accepted for potato planting
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/scheduler/machine-capability.ts` (the scoped-planter check only constrains a planter with a non-empty `crop_scope`); `catalog/data/equipment.json` (`planter_8row`/`planter_16row` crop_scope `[]`, `potato_planter_4row` scope `['potato']`).
+- **Claim vs current source:** Harvest correctly requires the scoped root lifter, but planting accepts the universal row-crop planter because an empty scope is treated as unrestricted. The prompt names "using a generic planter instead of the crop-scoped machine" as worst practice; nothing prices or blocks it.
+- **Why it matters:** The crop-scoped capital decision only binds on one side of the cycle; potato seed-piece metering and depth are not distinguished from row-crop planting.
+- **Fix:** For root/tuber crops require a planter whose catalog scope covers the crop (mirror the root-crop harvest gate), returning `CROP_SCOPE_MISMATCH` with `enablingTool: buy_machine` when only a generic planter is bound.
+- **Positive regression scenario:** Planting potato with `planter_8row` is refused; `potato_planter_4row` succeeds.
+- **Negative regression scenario:** Planting corn with `planter_8row` is unchanged.
+
+---
+
+## POT-05 - `deliver_to_coop` refuses root lots with a generic validation error
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/tools/registry/community.ts#deliver_to_coop` (`if (lot.unit !== 'bu') return VALIDATION_ERROR`).
+- **Claim vs current source:** Potato lots are `cwt` (sugar beet `t`); the dedicated co-op delivery tool accepts only bushel grain. Root crops must use `sell_direct` on the co-op channel instead, but the agent sees a generic `VALIDATION_ERROR` that looks like an invalid lot.
+- **Why it matters:** The agent-facing co-op path is inconsistent for a specialty crop the co-op is meant to buy.
+- **Fix:** Accept `isRootWeightUnit(lot.unit)` and route root quantities through `settledLotPriceCents` with the same capacity/standing gates, or reject with a specific `ROOT_LOT_USE_SELL_DIRECT` code and `enablingTool: 'sell_direct'`.
+- **Positive regression scenario:** A `cwt` potato lot can be delivered to the co-op and posts cash once.
+- **Negative regression scenario:** A bushel grain lot settles exactly as before.
+
+---
+
+## POT-06 - PVY and blackleg are advisory profiles with no grade channel or spray window
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/pests.ts#PEST_PROFILES` (`potato_pvy`, `potato_blackleg`, `provisional: true`, with an in-source comment that grade effects "need a dedicated persisted pressure channel and are not claimed"); `#CROP_SPRAY_WINDOWS.potato` (late blight only).
+- **Claim vs current source:** The prompt expects late-blight/PVY/blackleg spray windows to be real label-compliant gates. PVY and blackleg exist only as advisory pressure/treatment readouts; no persisted pressure channel reaches grade, and no spray-window rule is published for them.
+- **Why it matters:** Two named potato diseases have no consequential loop; an agent can neither manage them nor see a grade effect.
+- **Fix:** Add a persisted disease-pressure channel on the stand/lot for PVY and blackleg, extend `CROP_SPRAY_WINDOWS` with their windows and action thresholds, and fold the pressure into `potatoCureOutcome`/harvest grade. Until then, label them advisory explicitly in the guide.
+- **Positive regression scenario:** High PVY pressure with no rogueing/spray lowers the seed or table grade.
+- **Negative regression scenario:** Late-blight pressure and its window are unchanged.
+
+---
+
+## POT-07 - `rootHoldingDays` collapses the 7-14 day potato window into 11 days
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (`Math.round(clamp((hours.min + hours.max) / 48, 10, 30))`).
+- **Claim vs current source:** The profile is 168-336 h (7-14 d) but the function averages and clamps to 11 days; the 7-day lower and 14-day upper bounds are lost, and the clamp forces every root crop to at least 10 days.
+- **Why it matters:** Holding alerts and cellar rot timing key off one averaged number.
+- **Fix:** Return `{ minDays, maxDays }` and use `maxDays` for hard alerts, `minDays` for the optimal window; at minimum clamp to `[7,30]` for potato.
+- **Positive regression scenario:** A lot held 8 days raises no hard alert but is flagged past the optimal 7-day point at 10.
+- **Negative regression scenario:** Sugar beet (20 d) is unchanged.
+
+---
+
+## POT-08 - Documented `pollination_dependent` identity is absent
+
+- **Severity:** Low
+- **Location:** `catalog/data/crops/potato.json` (`flags: ["root_crop","row_crop"]`, `pollination_effect: null`); `src/farmbench/engine/bees.ts#CROP_POLLINATION` has no potato row.
+- **Claim vs current source:** The prompt describes a `pollination_dependent` (fs25_boosted) flag; the catalog has neither the flag nor an effect, and no pollination channel reads potato, so `harvestPollination` is neutral.
+- **Why it matters:** Documentation drift only; tuber yield is vegetative, so no capability is lost, but an agent reading the prompt expects an interaction that does not exist.
+- **Fix:** Correct the documented identity to `root_crop, row_crop` with `pollination_effect: null`; if a boost is intended, add the flag, effect and `CROP_POLLINATION.potato` row together (the loader enforces flag/effect agreement).
+- **Positive regression scenario:** Catalog parse succeeds and `pollinationSensitivity('potato')` stays 0.
+- **Negative regression scenario:** Adding only a flag without an effect still fails the loader check.
+
+---
+
+## POT-09 - No flowering/tuber-bulking heat rule for potato
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` (no potato branch); `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` (potato absent).
+- **Claim vs current source:** The prompt lists heat as a bad-season driver, and potato's 29 C GDD upper bound only caps thermal time. No flowering or tuber-bulking heat loss exists, so a hot bulking period is not priced as heat stress.
+- **Why it matters:** Heat is a documented potato risk; the current model prices it only indirectly.
+- **Fix:** Add a potato heat rule (tuber initiation/bulking stage, threshold near 29 C) and map it in `floweringHeatGroup`.
+- **Positive regression scenario:** A >29 C bulking stretch lowers yield or grade.
+- **Negative regression scenario:** Blight and water-stress pricing are unchanged.
+
+---
+
+## POT-10 - The 0.8 contract fallback at harvest has no cash outlet for a strict-contract crop
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` (barley...), `#CONTRACT_SALE_STRICT_CROPS` (`potato`, `pumpkin`), `#CONTRACT_FALLBACK_FACTOR` (0.8); `src/farmbench/engine/crop-completion-harvest.ts` (`contractFactor`); `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`contractSaleMode` -> `no_contract` refusal).
+- **Claim vs current source:** Harvest prices an unsigned potato lot at 0.8 of contract value, but every shared outlet refuses an unsigned potato lot (`contractSaleMode` returns `no_contract` for strict crops). The priced fallback lot therefore has no sale path; only signing a contract releases it.
+- **Why it matters:** The harvest and sale authorities disagree about what an unsigned lot is worth; book value implies a market that the sale gate denies.
+- **Fix:** Either allow strict crops a spot/feed outlet at the 0.8 fallback (with an explicit code), or stop applying the 0.8 value at harvest for strict crops and publish the lot as unsellable-until-contract.
+- **Positive regression scenario:** An unsigned potato lot can be liquidated at the published 0.8 fallback through one named outlet.
+- **Negative regression scenario:** A signed potato lot still settles at contract value; a barley lot keeps its existing spot fallback.

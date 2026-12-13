@@ -1,52 +1,45 @@
-# Flower cooler (`flower_cooler`) entity audit
+# Flower cooler (infrastructure asset) — agentic readiness audit
 
-Fixed evidence setup for every claim in this folder: seed **42**, current ruleset,
-opening scenario **"standard diversified farm"**, horizon **365 days**. No
-dispatcher/harness probe was run (not authorized); runtime behaviour is marked
-**not re-probed**. `rg` is not installed in this environment, so searches used the
-Grep tool / `grep -rn` with equivalent patterns (recorded in `verification.md`).
+**Prompt:** `prompts/plan-prompt/infrastructure-09-flower-cooler.md`
+**Entity:** the `flower_cooler` structure plus its linked `flower_cooler` infrastructure asset.
+**Evidence setup:** seed `42`, ruleset `realism_v1` (the only ruleset), opening scenario `standard` diversified farm, horizon 365 days (`yearIndex 0`, days 1–365).
+**Evidence classes:** source-verified = read from current `src/`; committed-artifact = checked-in test/reference (never re-executed); runtime-probed = none.
+**Runtime:** **not re-probed.** No dispatcher probe was authorized, so no path success/failure is claimed.
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional
--> Partially functional)
+**Partially functional** (technically), with two Critical defects in the money path.
 
-> **Enhancement pass:** all 10 findings re-derived from current source; confirmed 10,
-> corrected 0, invalidated 0, new 0. Runtime not re-probed. See
-> `findings-and-fixes.md#enhancement-pass-summary`.
+- **Technical support: Partially functional.** Contrary to the prompt's opening premise, current source has the `flower_cooler` kind, a bunch-capacity `StructureState`, a build tool, a hold gate, a nightly decay caller and harvest/sale enabling gates. The defects are in valuation and disposal: building appends both a 500,000c structure and a 400,000c infrastructure asset against 400,000c cash, minting 500,000c of NAV (FC-C1, Critical); selling the structure leaves the asset behind so NAV is retained and a rebuild crashes on the duplicate asset id (FC-C2, Critical); a failed cooler asset with condition above 20 does not accelerate spoilage (FC-H1, High). The shared infrastructure-asset clock and storm-stamp defects also apply (H-01, H-02).
+- **Economic result: Not verifiable.** No fixed-seed entity-level run. Source arithmetic: 400,000c build, a nightly energy/handling charge, 15,000c repairs, and grade preservation that is real but unquantified here.
 
-- **Technical support:** the cooler is a real, buildable, uniquely identified
-  structure with bunch capacity, a live Night decay caller, operating cost,
-  repair/failure plumbing, observation and a persisted-grade florist sale. It is
-  *not* a complete loop: harvest bypasses the capacity gate, sale only requires
-  *some* cooler to exist rather than the lot being cooled, the failed asset does
-  not accelerate decay, there is no setpoint action, and NAV double counts the
-  asset.
-- **Economic result:** **not verifiable** (no fixed-seed run). One source-verified
-  economic defect exists: the cooler contributes 900,000c to NAV for a 400,000c
-  capital outlay (structure basis 500,000c plus infrastructure-asset basis
-  400,000c).
+## Findings summary
 
-## Index
-
-| File | Stage |
+| Severity | Count |
 | --- | --- |
-| `stage-01-identity-discovery.md` | Identity, catalog and discovery |
-| `stage-02-construction.md` | Construction: cash, lead and placement |
-| `stage-03-capacity-entry.md` | Capacity in bunches and the entry gate |
-| `stage-04-holding-setpoints.md` | Holding temperature and relative humidity |
-| `stage-05-nightly-decay.md` | Nightly decay and grade/spoilage |
-| `stage-06-decay-to-price.md` | Decay-to-price |
-| `stage-07-failure-repair-weather.md` | Inspection, failure, repair and weather |
-| `stage-08-enabling-tool.md` | The cooler as an enabling tool |
-| `stage-09-operating-cost.md` | Operating cost and labour |
-| `stage-10-observation-recovery.md` | Observation and recovery |
-| `stage-11-resale-nav.md` | Resale and NAV |
-| `stage-12-failure-modes.md` | Failure modes and recovery |
-| `stage-13-profit-repeatability.md` | Profit, invariants and repeatability |
-| `findings-and-fixes.md` | Ranked findings with fixes and regression scenarios |
-| `verification.md` | What was verified, commands, evidence classes |
+| Critical | 2 |
+| High | 3 |
+| Medium | 0 |
+| Low | 3 |
 
-## Finding counts
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Critical 0, High 3, Medium 5, Low 2 (see `findings-and-fixes.md`).
+## Stage index
+
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1 Identity, catalog, discovery | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Functional |
+| 2 Construction | [stage-02-construction.md](stage-02-construction.md) | Functional at the tool; NAV mint (FC-C1) |
+| 3 Bunch capacity and entry gate | [stage-03-capacity-entry-gate.md](stage-03-capacity-entry-gate.md) | Functional |
+| 4 Holding temperature and RH | [stage-04-holding-temperature-rh.md](stage-04-holding-temperature-rh.md) | Functional; setpoints fixed (FC-L2) |
+| 5 Nightly decay and grade | [stage-05-nightly-decay-grade.md](stage-05-nightly-decay-grade.md) | Partially functional (FC-H1) |
+| 6 Decay to price | [stage-06-decay-to-price.md](stage-06-decay-to-price.md) | Functional |
+| 7 Inspection, failure, repair, weather | [stage-07-inspection-failure-repair-weather.md](stage-07-inspection-failure-repair-weather.md) | Partially functional (H-01, H-02) |
+| 8 Cooler as an enabling tool | [stage-08-enabling-tool.md](stage-08-enabling-tool.md) | Functional |
+| 9 Operating cost and labour | [stage-09-operating-cost-labour.md](stage-09-operating-cost-labour.md) | Partially functional (FC-L1) |
+| 10 Observation and recovery | [stage-10-observation-recovery.md](stage-10-observation-recovery.md) | Functional |
+| 11 Resale and NAV | [stage-11-resale-nav.md](stage-11-resale-nav.md) | Not functional (FC-C1, FC-C2) |
+| 12 Failure modes and recovery | [stage-12-failure-modes-recovery.md](stage-12-failure-modes-recovery.md) | Partially functional (FC-C2, FC-H1) |
+| 13 Profit, invariants, repeatability | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) | Not verifiable (economics) |
+
+Method, queries and evidence-class summary: [verification.md](verification.md).

@@ -1,52 +1,26 @@
 # Stage 1 - Orientation
 
-Can the agent see active supply shocks and current fuel/fertilizer quotes before
-committing to a sale?
+Question: can the agent see active supply shocks and current fuel/fertilizer quotes before committing to a sale?
 
-**Verdict: Fully functional.**
+## Verdict
+
+Fully functional. Active shocks are published on the input-market read with their records, and every product quote carries the applied multiplier and shock ids.
 
 ## Evidence matrix
 
-| Element | Detail | Evidence |
-|---|---|---|
-| Public tool | `get_input_market` (domain `markets`, phase `*`) | `src/farmbench/tools/registry/markets.ts:1881-1932` |
-| Registration | `marketsToolEntries` spread into the registry | `src/farmbench/tools/registry.ts:165` |
-| Quote derivation | `inputMarketQuote` per catalog product | `src/farmbench/tools/registry/market-input-quote.ts:65-221` |
-| Active shocks surfaced | `activeSupplyShocks` passed and returned as `activeShocks` | `markets.ts:1893-1896`, `:1928` |
-| Shock ids per product | `shockIds` from `supplyShockAffectsProduct` | `market-input-quote.ts:216-220` |
-| Rationing visible | `rationingPct`, `substitutes` | `market-input-quote.ts:136-137`, `:212-213` |
-| Price multiplier visible | `priceMultiplier` | `market-input-quote.ts:85-89`, `:194` |
-| Macro readout | `commodityMovePct`, beta readout | `market-input-quote.ts:195-197` |
-| State | read-only; returns `state` unchanged | `markets.ts:1915-1931` |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Active shocks on the read | `tools/registry/markets.ts#get_input_market` line 2043 (`activeShocks`) | source-verified | Pass |
+| Per-product shock multiplier | `tools/registry/market-input-quote.ts#inputMarketQuote:83` (`supplyShockPriceMultiplier`) and the returned `shockIds` | source-verified | Pass |
+| Rationing and substitutes on the quote | `market-input-quote.ts:150` and the returned `rationingPct`/`substituteUsed` | source-verified | Pass |
+| Rhythm/event readout | `marketStatus: {rhythm, events}` (`markets.ts:2044-2047`) | source-verified | Pass |
+| Shock notices | `SUPPLY_SHOCK_STARTED`/`SUPPLY_SHOCK_EXPIRED` mapped to `get_input_market` (`observe-alerts.ts:3834-3835`) | source-verified | Pass |
+| Sale-price effect disclosed | `market-rhythm.ts#supplyShockReadContext` (337-372) publishes `context: 'input-cost'` and `salePriceEffect: 'none'` | source-verified | Pass (honest) |
 
 ## Trace
 
-`get_input_market` reads `state.supplyShocks.records`, filters to active records
-for the current clock, derives the corn commodity move from `state.market`, and
-maps every catalog product through `inputMarketQuote`. Each quote reports the
-base price, final unit price, the shock multiplier, rationing percent,
-substitutes, active `shockIds`, stock caps, in-transit quantity and ETA. Active
-shocks are also returned raw at the top level.
+The input-market read lists every active shock record with category, severity, expiry, multiplier, rationing and affected products, and each product quote independently resolves the tightest active multiplier and rationing cap for its category. The read context explicitly labels shocks as input-cost context with no sale-price effect, so an agent is told what the shocks do and do not touch before trading.
 
-## What works
+## Findings
 
-- The agent can see which shocks are active, which products they hit, and the
-  resulting quote/rationing before ordering.
-- `get_observation` also surfaces shock notices (`SUPPLY_SHOCK_STARTED` /
-  `SUPPLY_SHOCK_EXPIRED`) appended by `appendShockNotices`
-  (`src/farmbench/engine/supply-shocks.ts:617-654`).
-
-## What is missing for an AI agent
-
-- No shock-specific "opportunity" or "days remaining" field in the quote rows;
-  the agent must diff `activeShocks[].expiresDay` against the clock itself.
-- No output-commodity price row is shown next to the input quote (see Stage 4).
-
-## Fix
-
-Add `daysRemaining` and `affectedSalePriceEffect` to each quote row in
-`inputMarketQuote` so the agent can plan around expiry in one read.
-
-## Evidence class
-
-source-verified (read-only tool path). Runtime outcome not re-probed.
+None at this stage (the absence of output shocks is recorded as SS-1).

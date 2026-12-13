@@ -1,99 +1,46 @@
-# Field worker findings and fixes
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. No Critical or High findings were established in this
-source-only pass. Evidence setup: seed 42, current ruleset, opening `standard`, horizon 365.
+Six findings: **0 Critical · 0 High · 1 Medium · 5 Low**. Every entry names an exact source symbol and a positive and negative regression scenario. No source, test, catalog, config or `lat.md` file was modified by this audit.
 
-Summary: **Critical 0 · High 0 · Medium 0 · Low 4** (unchanged by the enhancement pass).
+## FW-01 (Medium) — `soil_test` enabling tool is inverted
 
----
+- Evidence: `src/farmbench/tools/registry/field-work.ts:1195-1212`: when `workerWithinDailyCap` is false (cap exceeded) the payload says `enablingTool: 'hire_worker'`; when the cap is fine but the worker is unrested/unemployed it says `'set_worker_schedule'`.
+- Impact: the agent is sent to hire another worker when it should rest/reschedule, and to reschedule when it should hire or rest.
+- Fix: swap the ternary (`workerWithinDailyCap ? 'hire_worker' : 'set_worker_schedule'`) or, better, `'rest_worker'` for the fatigue case and `'set_worker_schedule'` for the cap case.
+- Positive regression: a fatigued bound worker returns `rest_worker`; a capped worker returns `set_worker_schedule`.
+- Negative regression: an unknown worker id still returns `UNKNOWN_WORKER` and no hours are charged.
 
-## FLD-01 (Low) The "14-day ramp" is conditional and can be 16 days
+## FW-02 (Low) — Sub-floor hires cannot do field work
 
-- **Evidence class:** source-verified.
-- **Exact source:** `onboardingRampDays` (`engine/labour-ramp.ts:54-64`) returns 0 once
-  `worker.skill >= 0.8`, and adds `ONBOARDING_RAMP_PEAK_EXTRA_DAYS = 2` during
-  planting/harvest/calving. The default hire skill is 1 (`tools/registry/labor.ts:416`).
-- **Re-verified:** `src/farmbench/engine/labour-ramp.ts:54-64` (`:58` skill cutoff, `:60-63` peak
-  extra days), `:5`/`:20`/`:23` constants; default `requestedSkill = 1` at
-  `src/farmbench/tools/registry/labor.ts:416` (source-verified).
-- **Why it matters:** the documented flat "14-day ramp" is really "up to 16 days, and none at all
-  for a skilled hire". An agent budgeting a fixed 14 days will be wrong in peak phases and will
-  over-budget for default-skill hires.
-- **Exact fix:** either document the conditional 14–16 window and the `skill >= 0.8` cutoff, or
-  make the ramp depend on elapsed hire days alone (remove the skill cutoff) if the intent is a
-  fixed onboarding period.
-- **Regression scenarios:**
-  - *Positive:* a skill-0.5 hire during planting shows 16 ramp days remaining on day 0.
-  - *Negative:* a skill-1.0 hire shows 0 ramp days and 1.0× hours factor.
+- Evidence: hire accepts skill 0.3–2.0 (`labor.ts:406-436`), but every work-order binding requires ≥ 0.5 (`scheduler/index.ts:335`).
+- Fix: warn in the hire result when skill < `FIELD_WORK_MIN_SKILL`, naming `manage_workforce` training.
+- Positive regression: hiring at 0.3 returns a warning field.
+- Negative regression: hiring at 0.6 returns no warning.
 
-## FLD-02 (Low) `hireWorker`/`hireMarketCandidate` are not the hire action
+## FW-03 (Low) — The 0.5 floor is not shared by chores
 
-- **Evidence class:** source-verified.
-- **Exact source:** `hireWorker` is a pure append (`labour-management.ts:22-27`);
-  `hireMarketCandidate` is a seeded candidate generator (`:717-770`). The default-role and
-  validation logic live in the `hire_worker` tool handler (`tools/registry/labor.ts:319-727`).
-- **Re-verified:** `src/farmbench/engine/labour-management.ts:22-27`, `:717-770`;
-  `src/farmbench/tools/registry/labor.ts:319-727` (handler ends at `:727`; role default `:340`,
-  skill range `:423-429`, wage bands `:432-484`) (source-verified).
-- **Why it matters:** the design text says to verify default-role creation "in
-  `hireWorker`/`hireMarketCandidate`"; those symbols cannot establish it, so an agent following
-  the citation would miss the real gate.
-- **Exact fix:** cite the `hire_worker` handler as the authority for role defaulting and wage/skill
-  validation, and describe `hireWorker` as an append helper.
-- **Regression scenarios:**
-  - *Positive:* a `hire_worker` call with no role creates an `operator` with a validated wage.
-  - *Negative:* `hireWorker` called directly with an out-of-band wage does not validate (documents
-    where validation actually lives).
+- Evidence: `TASK_KIND_SPECS` chores can require as little as 0.3 (`task-assignments.ts:63-90`), while the work-order path requires 0.5 (`scheduler/index.ts:335`).
+- Fix: document the two floors or reuse one constant for both.
+- Positive regression: a 0.3-skill hand can do a 0.3 chore but not a field work order, and the docs say so.
+- Negative regression: a 0.6-skill hand can do both.
 
-## FLD-03 (Low -> Low, scope corrected) Specialty "requirements" are hard gates only for `stockperson`
+## FW-04 (Low) — Vague instructions penalized twice
 
-- **Evidence class:** source-verified.
-- **Exact source:** `SPECIALTY_TASK_REQUIREMENTS` (`task-assignments.ts:453-465`) maps e.g.
-  `harvest_support: 'machine_operator'`, but `planChore` only hard-rejects when the requirement is
-  `stockperson` (`:852-870`); other entries are consumed by `specialtySkillFactor` for grading
-  (`:471-480`).
-- **Correction:** "only `stockperson`" is incomplete. `spray` is also hard-gated on its specialty:
-  `TASK_KIND_SPECS.spray.requiredCertifications = ['sprayer_applicator', 'wps_handler']`
-  (`src/farmbench/engine/task-assignments.ts:114-120`) and the certification branch rejects when
-  `assignedSpecialty !== requiredSpecialty` (`:873-892`). The grade-only entries are the
-  remaining mapped kinds (`harvest_support`, `ditch_mowing`, `milking`, `flower_cut`) via
-  `specialtySkillFactor` (`:471-480`).
-- **Why it matters:** the name suggests all mapped specialties are required; in fact a field worker can take harvest support without the machine_operator specialty (only a grade penalty), while spray requires both the specialty and the certs.
-- **Exact fix:** document explicitly that `stockperson` is always a hard gate and `spray` is hard
-  gated together with its certifications, while the other mapped specialties grade only; or
-  enforce the mapped specialty for the others too if that is the intent.
-- **Regression scenarios:**
-  - *Positive:* a non-stockperson is refused a `night_check` chore; a non-spray_hand without certs is refused a spray chore.
-  - *Negative:* a non-machine_operator is allowed `harvest_support` but graded lower.
+- Evidence: chore effective hours × 1.5 (`task-assignments.ts:1054`) and crew clarity factor (`scheduler/capacity.ts:380-390`).
+- Fix: decide one penalty and document it, or apply clarity to capacity only.
+- Positive regression: one vague order shows one documented penalty in the readout.
+- Negative regression: a clear order shows no penalty on either path.
 
-## FLD-04 (Low) Night helpers cited as source symbols are module-private
+## FW-05 (Low) — `rollInjury` has no direct seam
 
-- **Evidence class:** source-verified.
-- **Exact source:** `rollInjury` (`engine/labor-system.ts:211-276`), `rollWorkerIllness`
-  (`:282-310`), `runNightDomainPasses` (`:487-525`) are not exported.
-- **Re-verified:** `src/farmbench/engine/labor-system.ts:212`, `:283`, `:487` - all plain
-  `function` declarations with no `export` keyword (source-verified).
-- **Why it matters:** stale citations to private symbols mislead tooling and agents.
-- **Exact fix:** export them if they are a public seam, otherwise update the citations.
-- **Regression scenarios:**
-  - *Positive:* each cited symbol resolves after the fix.
-  - *Negative:* a missing symbol is still reported.
+- Evidence: private (`labor-system.ts:253-323`).
+- Fix: export a pure injury-roll helper.
+- Positive regression: fixed-seed unit test forces an injury.
+- Negative regression: an uninjured Night leaves state unchanged.
 
----
+## FW-06 (Low) — Soil-test worker hours are capped and registry-owned
 
-## New findings (enhancement pass)
-
-None. All field-worker stage claims were re-checked around their cited symbols and no additional
-material defect was established.
-
-## Enhancement pass summary
-
-| Finding | Disposition |
-|---|---|
-| FLD-01 | Confirmed (source-verified) |
-| FLD-02 | Confirmed (source-verified) |
-| FLD-03 | Corrected (scope: `spray` is also hard-gated with its certs; severity unchanged) |
-| FLD-04 | Confirmed (source-verified) |
-
-Counts: confirmed 3 · corrected 1 · invalidated 0 · new 0. No severity changed. Runtime not
-re-probed.
+- Evidence: `SOIL_TEST_WORKER_HOURS_PER_COMPOSITE = 0.5` in the tool registry (`field-work.ts:134`); total clamped to 4 (`field-work.ts:1170-1180`).
+- Fix: move the constant to the engine beside the soil-test cost model and publish the 4-hour clamp in the tool description.
+- Positive regression: a 20-composite test reports 4 worker hours and the description says so.
+- Negative regression: a 1-composite test reports 0.5 hours.

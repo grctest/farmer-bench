@@ -1,18 +1,48 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Does a fixed-seed 365-day year reward cold-chain management and punish heat-driven
-dumps through lost milk and quality, or is it cosmetic?
+Does a fixed-seed 365-day year reward cold-chain management and punish
+heat-driven dumps, or is it cosmetic?
 
-## What works
+Source-only: no season was run for this audit (RULES.md), so this is a
+mechanics argument, not a measured P&L.
 
-- Heat is consequential: passive gain from a real `tMaxC` can exceed the default 1.5 C/tick cooler capacity in midsummer, so an unmanaged tank warms and dumps. Servicing the cooler raises capacity toward the required value, so the management lever changes the outcome.
-- Full dumps post a real loss, so the worst case hits profit.
+## What reaches the P&L
 
-## What is broken or missing
+- Ambient heat raises the persisted tank temperature every tick
+  (`dairy-operations.ts#nextTankTempC`), and the graded dump share cuts new
+  production and sale revenue (`livestock-tick-helpers.ts:526`,
+  `registry-livestock-sales.ts:1279`).
+- A full dump posts a valued loss (`livestock-tick.ts:632-659`).
+- Paid mitigation has real costs: `cool_tank` 900, `service_cooler` 4,500,
+  cooler calibration, tank repair.
 
-- The reward/punish signal is muted: partial dumps cost only forgone new production, the cooler-failure event cannot be ended so a bad event bleeds milk regardless of spend, and the status readout is binary. An agent can pay for service_cooler and still see the tank dump.
-- If the cooling action cannot resolve the failure, the marginal value of mitigation spend is near zero during the event, which undermines the intended "cold-chain management pays" story.
+## What is cosmetic or mispriced
 
-## How to fix
+1. **Heat matters, but the mitigation does not durably control it.** The
+   cooler-failure event keeps the +3 C/tick rise after service, so money spent
+   during the event buys one tick of relief at best (stage 5).
+2. **Dumps are inconsistently settled.** Partial dumps are free if the tank
+   cools before sale, while the emergency path wipes all held milk for a
+   placeholder 1 unit per herd (stage 6). The realized cost of a dump is not
+   monotone in the actual loss.
+3. **The counterfactual lens is static.** `runner/lifecycle-drivers-environmental.ts:910-916`
+   registers `heat-milk-cold-chain-farmer` through `lotLens`, which compares two
+   static milk-lot patches (`{valueCents: 120_000, grade: 'A'}` vs
+   `{valueCents: 40_000, grade: 'processing'}`) rather than running a 365-day
+   managed-vs-unmanaged season. It demonstrates the pricing seam, not that
+   cold-chain management pays over a year.
 
-Close F-H1 and F-H2 first, then re-baseline a fixed-seed reference year (`bun run reference:year`) to confirm a managed tank out-earns an unmanaged one. See findings and fixes.
+## Verdict
+
+The cold chain is consequential (heat raises tank temperature and dumps cost
+money), but the reward landscape is distorted: the cheapest path is to cool the
+tank just before sale, while the failure event and the emergency path can
+destroy milk with little or mispriced compensation. An agent is not yet
+rewarded for continuous cold-chain management.
+
+## Fixes
+
+- Settle dumps at dump time with one once-key and the real held units.
+- Let paid service suppress an active failure rise.
+- Add a fixed-seed reference season asserting the signed NAV difference
+  between a managed and an unmanaged cold chain.

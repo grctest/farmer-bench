@@ -2,46 +2,44 @@
 
 Does `macroAdjustedUnitPriceCents` apply the beta to the real supplier quote?
 
-**Verdict: Fully functional (commodity leg) / Partially functional (energy leg).**
+**Verdict: Functional.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Helper | `base * (1 + (bCom*com + bEne*ene)/100)`, floor 1 | `src/farmbench/engine/input-market.ts:119-142` |
-| Unknown index | passes through unchanged | `input-market.ts:129-131` |
-| Range guard | rejects non-finite moves and unsafe result | `input-market.ts:125-140` |
-| Purchase path | applied after shock quote | `input-market.ts:756-774` |
-| Quote tool | applied after shock quote | `src/farmbench/tools/registry/market-input-quote.ts:90-97` |
-| Machinery fuel | applied after shock quote | `src/farmbench/engine/machinery.ts:1341-1359` |
-| Supplier shock after | `supplierQuotedUnitPriceCents` then applied | `input-market.ts:779-796` |
+| Helper | `round(base * (1 + (commodityBeta*move + energyBeta*move)/100))`, floored at 1 cent | `src/farmbench/engine/input-market.ts:119-142` |
+| Base quote on order path | supply-shock multiplier applied to catalog `base_price` first | `src/farmbench/engine/input-market.ts:751-758` |
+| Macro after shock | macro quote wraps `shockQuotedCents` | `src/farmbench/engine/input-market.ts:770-774` |
+| Supplier price shock | applied on top of the macro quote | `src/farmbench/engine/input-market.ts:775-796` |
+| Supplier standing | multiplier applied last | `src/farmbench/engine/input-market.ts:797-802` |
+| Read path | identical ordering in `inputMarketQuote` | `src/farmbench/tools/registry/market-input-quote.ts:82-133` |
+| Unknown index | passes through unchanged | `src/farmbench/engine/input-market.ts:129-131` |
 
 ## Trace
 
-The base price is first multiplied by active supply shocks, then macro-adjusted,
-then (if the seeded draw fires) supplier-shock-adjusted, then multiplied by the
-standing factor. The commodity term is real; the energy term receives 0.
+The composition is single-authority and consistent between the read board and
+the order path: catalog base -> supply shock -> macro -> seeded supplier shock
+-> standing -> bulk discount. Unit tests pin the arithmetic
+(`tests/unit/engine/input-macro-stockout.test.ts`) and the honesty test
+reconstructs the displayed quote from the published terms and asserts the order
+path settles the same number (`tests/unit/engine/enh-input-market-honesty.test.ts`
+"the displayed quote is exactly supplierQuotedUnitPriceCents").
 
 ## What works
 
-- The beta is applied to the actual quote, not a label, and the result reaches
-  the ledger.
-- Unknown indices are safe no-ops.
+- The beta is applied to the real supplier quote, not a parallel number.
+- Non-finite moves throw; the result is floored at 1 cent.
 
 ## What is broken
 
-- Energy term inert (see MC-1).
-- Because the macro adjustment is folded into the unit price *before* the
-  supplier-shock quoter is called with `priceIndexPct = 100`, the supplier
-  shock is correctly a pure 25% on top; no double-count. But the commodity move
-  is recomputed only from corn, so a feed order and a fertilizer order see the
-  same move (see MC-3).
+- Only the commodity argument is ever supplied (see stage 2), so the energy
+  share of the formula is structurally zero regardless of the product.
 
 ## Fix
 
-Thread an energy reference and a per-index commodity reference through the
-helper; add a unit test asserting `macroAdjustedUnitPriceCents(base,'diesel',0,10)`
-differs from `(...,0,0)`.
+Pass a real `energyMovePct` at every call site; add a regression that
+`macroAdjustedUnitPriceCents(1000, 'diesel', 0, 10) > macroAdjustedUnitPriceCents(1000, 'diesel', 0, 0)`.
 
 ## Evidence class
 

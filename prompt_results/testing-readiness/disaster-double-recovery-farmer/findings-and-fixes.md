@@ -1,45 +1,105 @@
 # Findings and fixes
 
-Ranked by severity. Runtime was not re-probed; findings are source-verified.
+Ranked by severity. Every finding is source-verified against the current
+checkout; none is runtime-probed.
 
-## H1 — Insurance settlement does not offset prior disaster aid
+## F-38-1 (High) - insurance settlement never nets disaster aid, so both can pay
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` (indemnity posting at 268-366); `src/farmbench/engine/disaster-aid.ts#disasterRecoveryPaidCents` (194-211)
-- **Why:** The recovery cap is designed to include both aid and insurance (`disasterRecoveryPaidCents` adds `insuredRecoveryCentsForEvent`). But the cap is only consulted when aid is claimed. Aid can settle before day 365 (`disaster-aid.ts:507`), at which point `insuredRecoveryCentsForEvent` sees no settled policy (`disaster-aid.ts:173-175`) and aid pays up to the full cap. The year-end insurance settlement then pays the full indemnity without reading `disaster_recovery:` markers. Total recovery can exceed the cap.
-- **Re-verified:** `insuranceSettlementNight` settles only when `clock.day === 365` and posts the full indemnity with no `disaster_recovery` read (`insurance-night.ts:131-142,268-366`); the aid marker is written at claim time (`tools/registry/disaster-aid.ts:278-284`) and the cap consults only settled policies (`disaster-aid.ts:165-211,457-469`) (source-verified). Canonical duplicate: `DA-1` in `prompt_results/testing-readiness/backdated-event-ordering-probe/findings-and-fixes.md`.
-- **Exact fix:** In `insuranceSettlementNight`, before posting an indemnity, compute the prior aid for the policy's event/field/year (`disasterRecoveryPaidCents` minus the insurance component) and reduce the indemnity to `max(0, cap - priorAid)`. Persist the combined recovery under `disasterRecoveryKey` so the aid path sees it too. Alternatively, settle insurance before aid can pay and reject aid when a policy for the same event/field/year is unsettled.
-- **Improved fix:** Do not compare the whole-policy indemnity with one event/field cap. A policy can cover several fields and its `claimLossDay` maps to one event, so attribute the indemnity per (event, field, year) before capping. Prefer `DA-1`'s option (a): reserve the prospective indemnity (`indemnityCentsFromPolicy`, `insurance-engine.ts:264`) at aid-decision time, then reconcile after settlement under `disasterRecoveryKey`. Reordering settlement before aid would change the Night order (settlement runs seventh, `insurance-night.ts:1-7`) and regress finance-night ordering tests, so it needs a coordinated change, not a local one.
-- **Positive regression:** An aid payment of `X` for event/field/year followed by insurance settlement yields total `<= disasterRecoveryCapCents(acres)`.
-- **Negative regression:** Insurance with no prior aid still pays the full computed indemnity; aid with no prior insurance still pays up to the pool and cap.
+- Severity: High
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/engine/disaster-aid.ts#insuredRecoveryCentsForEvent]]
+  (disaster-aid.ts:171-197), [[src/farmbench/engine/disaster-aid.ts#disasterRecoveryPaidCents]]
+  (disaster-aid.ts:199-217),
+  [[src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid]]
+  (disaster-aid.ts:480-507),
+  [[src/farmbench/tools/registry/disaster-aid.ts#disasterAidToolEntries]]
+  (registry/disaster-aid.ts:264-315),
+  [[src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight]]
+  (finance/insurance-night.ts:131-377).
+- Why: the aid cap counts insurance only when `policy.settledYear ===
+  yearIndex`, and crop policies settle solely on day-365 Night. An aid claim
+  filed before day 365 therefore sees `priorRecoveryCents = 0` and may take the
+  full `acres x 12,000` cap; the later insurance settlement pays the full
+  indemnity without consulting `disasterRecoveryPaidCents`. Filing after
+  settlement would instead be capped - total recovery depends on order, not on
+  one ceiling.
+- Exact fix: make the cap a single shared ledger. At insurance settlement,
+  subtract prior disaster-aid recovery for the same event/field/year (and
+  refuse or reduce the indemnity accordingly); or record insurance entitlement
+  as a persisted recovery estimate when the claim is filed so aid sees it
+  before settlement. Keep one `disasterRecoveryKey` writer per event/field/year.
+- Positive regression: with aid already paid on an event, the year-end
+  indemnity is reduced so aid + indemnity <= `acres x 12,000`.
+- Negative regression: an aid claim filed after a settled indemnity is still
+  capped exactly once, and a legitimate loss below the cap is unaffected.
 
-## M1 (Medium, corrected scope) — Recovery attribution ignores unsettled policies
+## F-38-2 (Medium) - non-crop insurance has no aggregate annual indemnity cap
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/disaster-aid.ts#insuredRecoveryCentsForEvent` (165-191)
-- **Why:** A policy counts only when `settledYear === yearIndex`. A policy whose claim is pending (adjuster hold) contributes zero, so the ordering hole in H1 is invisible to aid. It also under-reports prior recovery in the aid status rows.
-- **Correction (incomplete scope):** the status rows call `disasterRecoveryPaidCents` with `fieldId: undefined` (`disaster-aid.ts:289-294`), which reads the `disaster_recovery:...:farm:<year>` key, while a field-scoped claim writes `disaster_recovery:...:<field>:<year>` (`disaster-aid.ts:457-461`; `tools/registry/disaster-aid.ts:278-284`). So a settled field-level aid payment is also invisible to `get_disaster_aid_status`, independently of the pending-policy gap. Fix assessment: valid; `DA-1` fix option (a) already closes the pending-policy half, and the status reader should iterate the field-scoped keys (or the claim should record a farm-level rollup).
-- **Exact fix:** Include an estimate for a pending policy (projected indemnity from `indemnityCentsFromPolicy`) as a committed or reserved recovery, or block aid while a policy for the same event/field/year is unsettled.
-- **Positive regression:** With a pending policy, aid is capped or refused with a reason naming the pending insurance claim.
-- **Negative regression:** A settled policy is still counted exactly once (no double count of estimate and settled amount).
+- Severity: Medium
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents]]
+  (non-crop-insurance.ts:119-151),
+  [[src/farmbench/engine/non-crop-insurance.ts#nonCropSettledClaimKey]]
+  (non-crop-insurance.ts:372-401),
+  [[src/farmbench/tools/registry/insurance.ts#insuranceToolEntries]]
+  (`claim_non_crop_loss`, registry/insurance.ts:1446-1685).
+- Why: the settled-claim key is per evidence reference (incident/event id), and
+  each payout is capped only by `min(carried, sumInsured)`. Opening several
+  incidents (up to 12, `MAX_INCIDENTS`) or claiming several events on one policy
+  yields several payouts, each up to the carried value, with no per-policy-year
+  aggregate ceiling. A second claim on the same asset can exceed its insured
+  value.
+- Exact fix: track paid indemnity per policy and crop year (a funds marker
+  already exists as `noncrop_claim_count_`; add a paid-cents marker) and cap
+  each payout at `min(carried, sumInsured) - paidThisYear`. Keep the per-
+  reference settled key.
+- Positive regression: after a 60% payout, a second claim on a new incident
+  pays at most the remaining 40% of the carried value.
+- Negative regression: two policies on different assets still each pay their
+  own share.
 
----
+## F-38-3 (Medium) - recovery cap does not aggregate across field scopes
 
-## New findings (enhancement pass)
+- Severity: Medium
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/engine/disaster-aid.ts#disasterRecoveryKey]]
+  (disaster-aid.ts:162-168), called from
+  [[src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid]]
+  (disaster-aid.ts:475-499) and registry/disaster-aid.ts:250-263.
+- Why: the key embeds `fieldId ?? 'farm'`. A farm-wide claim and a field-scoped
+  claim on the same event/year use different keys, so each reads its own prior
+  recovery and applies its own `acres x 12,000` cap. One filing's acres can be
+  recovered twice under the two scopes.
+- Exact fix: aggregate prior recovery across scopes - read both the farm key
+  and every field key for the event/year (or make `fieldId` mandatory and key
+  the cap on filed acres once per event/year). Apply the cap to the aggregate.
+- Positive regression: after a farm-wide claim, a field claim on the same
+  event/year returns `CLAIM_DENIED`/reduced payment.
+- Negative regression: separate fields with separate losses still each pay up
+  to the shared total cap.
 
-None beyond the corrected scope of M1: the recovery-stacking surface was re-read around
-`disaster-aid.ts`, `insurance-night.ts` and `registry/disaster-aid.ts`, and the two existing
-findings cover the observed defects.
+## F-38-4 (Low) - eventLossCents can exceed the quoted exposure
 
-## Enhancement pass summary
+- Severity: Low (documentation versus code)
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/engine/events-breadth.ts#eventLossCents]]
+  (events-breadth.ts:128-149); documented in
+  [[lat.md/events-markets.md#Event magnitude and breadth]].
+- Why: the compound factor is clamped to `[1, 2]` and multiplies the capped
+  magnitude, so the result can be `2 x exposure`, while the doc says it "never
+  exceeds the quoted exposure". The fire call site (events.ts:938-943) passes a
+  compound factor.
+- Exact fix: either clamp the result with `Math.min(exposureCents, ...)` or
+  correct the doc to state the `2x` compound bound. Do not change the factor
+  silently.
+- Positive regression: a test pinning the documented maximum for
+  `compoundFactor: 2`.
 
-| Finding | Disposition | Evidence |
-| --- | --- | --- |
-| H1 | Confirmed (canonical duplicate DA-1) | `insurance-night.ts:131-142,268-366`; `disaster-aid.ts:165-211,457-469`; `registry/disaster-aid.ts:278-284` |
-| M1 | Corrected (scope: status rows read the farm-level key) | `disaster-aid.ts:289-294,457-461` |
-| New findings | 0 | - |
+## Notes (not findings)
 
-Counts: confirmed 1, corrected 1, invalidated 0, new 0. Evidence class: source-verified;
-runtime not re-probed.
+- Damage enters the stand once through agronomy/harvest; claim handlers only
+  write policies, funds, scheduled items and receivables.
+- The response score is data-only and full containment still leaves 25% of the
+  incident loss (emergency-response.ts:686).
+- Aid filing documents are semantic attestations verified against the persisted
+  filing, not inspected artifacts - the documented seam.

@@ -1,35 +1,29 @@
-# Stage: truncated-view replay
+# Stage: replay
 
-Whether the truncated view is preserved for replay so a dropped item can be
-audited after the fact.
+Design intent: `lat.md/runner-internals.md#Turn transcripts` says transcript records and bounded tool payloads keep evidence exact and small, and `boundToolResultData` returns `{truncated, bytes, limit, digest, critical, preview}`. The prompt asks that the truncated view is recorded for replay.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Window record | none | n/a | `PromptWindow` | none | none | carried on transcript entry | dropped ids/tools/sections | none | `src/farmbench/providers/prompt.ts:54-96` | source-verified |
-| Content hash | none | n/a | `promptContentHash` option | none | none | recorded | hash of prompt | none | `src/farmbench/providers/prompt.ts:931-933` | source-verified |
-| Transcript entry | none | n/a | `TranscriptEntry` | none | none | persisted attempt evidence | prompt fingerprint, error code | none | `src/farmbench/providers/session.ts` (via `ProviderDayResult`) | source-verified |
-| Bounded tool result | none | n/a | `boundToolResultData` | none | none | digest + preview | critical preview | none | `src/farmbench/runner/dispatcher-transcript.ts` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | transcript records are returned by the runner and status tools. |
+| Reachable | Yes | every dispatcher call. |
+| Executed | Yes | `recordTranscriptEntry` appends each turn (`src/farmbench/runner/dispatcher-transcript.ts`). |
+| Effective | Yes | large tool results are bounded with a digest and a decision-critical preview (`boundToolResultData`). |
+| Observable/recoverable | Yes | `truncated: true` plus `bytes/limit/digest/preview` is persisted (`dispatcher-transcript.ts:261`, `:278`). |
+| Settled/durable | Yes | transcript tails are bounded (5,000 in memory, persisted sessions trim on commit). |
+| Repeatable/economical | Yes | digest makes the bounded view reproducible. |
 
-## Trace
+## Per-stage trace
 
-- **Window record:** `PromptWindow` exposes `alertsDropped`,
-  `criticalAlertsDropped`, `droppedCriticalAlertIds`,
-  `droppedDeadlineAlertIds`, `droppedCriticalEnablingTools`,
-  `unobservableCriticalAlerts`, `trimmedSections` and `truncated`
-  (`prompt.ts:54-96`), so a truncated view is described structurally rather than
-  only as a shorter string.
-- **Deduplication:** `droppedCriticalEnablingTools` is built from a `Set` and
-  sliced to `MAX_DROPPED_CRITICAL_ALERT_IDS` (`prompt.ts:895-903`), matching the
-  doc claim that ids are deduplicated.
-- **Replay:** transcript entries carry prompt fingerprints and error codes into
-  the attempt manifest; `boundToolResultData` attaches a canonical digest so a
-  truncated preview remains auditable against the original payload
-  (`lat.md/runner-internals.md:13`).
-- **Limit:** runtime replay was not exercised (not re-probed).
+- **Turn record:** `recordTranscriptEntry` appends the observation/action/result record.
+- **Result bound:** `boundToolResultData` caps at `MAX_TOOL_RESULT_BYTES` (512 KiB) and reserves preview space for critical fields (`decisionCriticalPreview`), per `lat.md/runner-internals.md#Turn transcripts`.
+- **Day suffix:** `currentDayTranscript` computes the day offset from the clock ordinal.
+- **Prompt view:** the prompt-level truncation is separately recorded on the `PromptWindow` (`src/farmbench/providers/prompt.ts:66-119`, `:932`), so a cut prompt is distinguishable from a cut tool result.
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/runner/dispatcher-transcript.ts#recordTranscriptEntry`, `#boundToolResultData`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional by source reading: the truncation decision and its dropped
-payload are recorded, not just applied.
+Both truncation layers (prompt window and tool result) leave a replayable record: the prompt window carries dropped ids/causes/deadlines/enabling tools, and the tool result carries a digest plus critical preview. No finding in this stage.

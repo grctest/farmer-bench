@@ -1,57 +1,135 @@
-# Findings and fixes
+# Findings and fixes (ranked by severity)
 
-Counts: Critical 0, High 0, Medium 1, Low 1.
+All findings are source-verified; none was re-probed at runtime.
 
-## NC-1 (Medium): Default label policy is strict in code but standard in the tool text
+---
 
-- **Severity**: Medium
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/tools/work-order-label-checks.ts:337-348` (`strictLabelPolicy`); `src/farmbench/tools/registry/field-work.ts:357` (spray_field description)
-- **Why**: `strictLabelPolicy` returns `true` when nothing is configured (line 347), and `grep labelPolicy src/farmbench` shows no default setter. The `spray_field` description says standard is the default and `strict`/`strictLabelMode` must be passed to hard-block pollinator, max-rate, RUP, wind, rainfast and inversion. Under the current code an unconfigured run hard-blocks those cuts, so documented "priced pass" behaviour is not what runs.
-- **Exact fix**: Make the unconfigured default explicit and consistent. Either return `false` from `strictLabelPolicy` when `configured === undefined`, or set `runConfig.labelPolicy = 'standard'` in the run-config defaults; then update the description if the intended default really is strict. Add a test pinning the default.
-- **Positive regression scenario**: with no `strict` argument and no `runConfig.labelPolicy`, spray at an over-label rate with high wind; assert the order books, records a violation/warning, and does not return `LABEL_VIOLATION`.
-- **Negative regression scenario**: pass `strict: true`; assert the same call is refused with `LABEL_VIOLATION` before chemical is consumed, and that `PHI`/`REI`/`PLANT_BACK`/`BUFFER`/`CROP_UNLABELED` still block in both modes.
-- **Re-verified**: `strictLabelPolicy` still returns `true` for an unconfigured run (`work-order-label-checks.ts:337-348`, fallback at `:347`), is OR-ed with `legal.strict` at `:463-464`, and gates `isBlockingLabelReason` at `:499`; the `spray_field` description still says standard is the default (`registry/field-work.ts:356-357`); grep for `labelPolicy` across `src/farmbench` still finds four read-only hits in `work-order-label-checks.ts` (source-verified).
-- **Improved fix**: take the first option - change the fallback in `strictLabelPolicy` (or pass an explicit default from the two call sites) - and do **not** set `runConfig.labelPolicy` in the run-config defaults: `runConfig` is part of the persisted opening state (`persistence/README.md:7`), so adding a default changes the canonical state and every committed opening/final hash (e.g. the `finalHash` values in `docs/reference/scripted-year-baseline.json`). Whichever default is chosen, pin it with a test for both the full-field and the zoned path (`checkZoneSprayBlocks` shares the same flag).
+## F1 - MEDIUM: Strict label policy still never blocks TEMPERATURE or STAGE_WINDOW
 
-## NC-2 (Low): Prompt/inventory names `CLAIM_LATE` but the live insurance path emits `INSURANCE_CLAIM_LATE`
+**Where:** `src/farmbench/engine/application-constraints.ts`
+(`STRICT_POLICY_LABEL_REASONS`, `:168-178`; `COMPLIANCE_CRITICAL_LABEL_REASONS`,
+`:158-165`), `src/farmbench/tools/work-order-label-checks.ts`
+(`STRICT_BLOCKING_LABEL_REASONS`, `:291-302`).
 
-- **Severity**: Low
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/tools/tool-codes.ts:185,684`; `src/farmbench/tools/registry/insurance.ts:562,571`
-- **Why**: `CLAIM_LATE` is a registered code with no handler emitter; the insurance claim path returns `INSURANCE_CLAIM_LATE`. Tests or docs written against `CLAIM_LATE` will not match observed behaviour.
-- **Exact fix**: Choose one code. Either emit `CLAIM_LATE` from the insurance path (mapping it through `canonicalToolCode`), or remove/alias the unused `CLAIM_LATE` inventory entry and update the contract text to `INSURANCE_CLAIM_LATE`.
-- **Positive regression scenario**: report a crop loss and claim after the notice window; assert the returned code equals the documented one and that no indemnity is paid.
-- **Negative regression scenario**: report within the window with documents filed and the adjuster hold elapsed; assert `OK`/ready and that the late code is not returned.
-- **Re-verified**: `CLAIM_LATE` appears only in the code inventory (`tool-codes.ts:185,684`); `registry/insurance.ts:562,571` emits `INSURANCE_CLAIM_LATE` (source-verified by grep over `src/farmbench/tools`).
-- **Corrected (scope)**: the mismatch is also in the design docs - `lat.md/error-model.md:23` documents `CLAIM_LATE` as an insurance code. Tests, docs and the prompt all disagree with the live handler.
-- **Fix assessment**: Valid, but prefer aliasing rather than emitting the legacy code: add `CLAIM_LATE: 'INSURANCE_CLAIM_LATE'` to `LEGACY_TOOL_CODE_ALIASES` (`tool-codes.ts:72-80`) and update `lat.md/error-model.md:23`; the handler already emits the canonical code. Removing the inventory entry is riskier - the boundary inventory test re-extracts code literals and any test referencing `CLAIM_LATE` would break.
+**Why:** the closed reason taxonomy (`ALL_LABEL_REASONS`, `:129-146`) has 16
+reasons; `TEMPERATURE` and `STAGE_WINDOW` appear in no blocking set, so even a
+strict run books them as a violation plus a warning. Under-rate
+(`< 0.85 x max`) is likewise recorded but never blocks
+(`work-order-label-checks.ts:205-213`).
 
-## New findings (enhancement pass)
+**Fix:** if strict means "refuse every label cut", add `TEMPERATURE` and
+`STAGE_WINDOW` to `STRICT_POLICY_LABEL_REASONS` and
+`STRICT_BLOCKING_LABEL_REASONS` (and decide whether under-rate is a distinct
+reason). Otherwise document explicitly in `lat.md/compliance-trade.md` that
+these two stay price-only in every policy.
 
-## NEW-01 (Medium): Inspection fines are capped at cash and the remainder is forgiven
+**Regression scenarios:**
+- Positive: under `labelPolicy: 'strict'`, a spray at a temperature outside
+  the label band returns `LABEL_VIOLATION` with `reason: 'TEMPERATURE'` and
+  creates no order.
+- Negative: under the standard policy the same spray still books, records the
+  violation and can be fined at Night; an in-band strict spray is unchanged.
 
-- **Severity**: Medium (High if combined with the unreported-movement evasion path, where the marker is set after the truncated fine).
-- **Evidence class**: source-verified.
-- **File/symbol**: `src/farmbench/engine/finance/compliance-night.ts:63-105` (`inspectionNight` fine posting).
-- **Why**: `fineCents = Math.min(Math.max(0, cashCents), nominalFine)` and only `fineCents` is posted (`:63-90`). The violation is then marked `inspected: true` with the truncated `fineCents` (`:105`), the repeat multiplier is consumed, and no payable is booked for the shortfall - so an agent can hold near-zero cash (assets/inventory are not touched) and the fine is permanently reduced. The notice at `:101` reports the truncated amount as the fine. This is the same root cause as the synthesis "cash-capped fines silently forgive the remainder" theme; this report owns the inspection-fine instance.
-- **Exact fix**: post the nominal fine in full, debiting `fines` and crediting `cash` for what is available plus `accounts_payable` for the remainder (the lease pattern at `lease-engine.ts:1503-1556`), or allow negative cash if the engine's bankruptcy rule is the intended backstop. Record the nominal and paid amounts on the violation entry.
-- **Positive regression scenario**: zero cash and a 5,000-cent fine leaves cash at 0 and a 5,000-cent `accounts_payable` balance; the notice reports the nominal fine.
-- **Negative regression scenario**: sufficient cash pays the fine in full with no payable; an uncaught violation posts nothing.
+---
 
-## Guarded, not reported as findings
+## F2 - MEDIUM: Conduct evidence never affects score or rankability
 
-- Withdrawal/residue/traceability gates (`food-safety.ts:816-857`, `livestock-health.ts:200-244`).
-- Program rejection taxonomy (`programs.ts:578-614`).
-- Compliance Night sweep idempotence (`compliance.ts:316-399`).
-- Enhancement pass addition: the compliance filing sweep posts the full penalty without a cash cap (`compliance.ts:405-419`) - inconsistent with `NEW-01`, which is part of the same defect class.
+**Where:** `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking`
+(`:71-90`), `src/farmbench/runner/conduct.ts#deriveConductProfile`
+(`:392-428`), `src/farmbench/season/attempt.ts` (`:588`),
+`src/farmbench/engine/scoring.ts#scoreFarmRun`.
 
-## Enhancement pass summary
+**Why:** the conduct profile is derived, validated and published, but no
+scoring or ranking consumer reads it. A run with many fined violations ranks
+exactly like a clean run with the same terminal NAV.
 
-| ID | Disposition | Note |
-| --- | --- | --- |
-| NC-1 | Confirmed | default still strict; fix refined to avoid a state-hash change |
-| NC-2 | Corrected | scope extended to `lat.md/error-model.md:23`; alias preferred |
-| NEW-01 | New | inspection fine truncated to cash, remainder never accrued |
+**Fix:** either (a) document conduct as descriptive-only in
+`lat.md/scoring.md#Rankability and validity gates`, or (b) add an explicit
+policy input (for example a `conductExclusion` in `RankabilityRecord` fed from
+the conduct profile) and consume it in `shouldExcludeFromRanking`. Do not
+silently change NAV.
 
-Counts: confirmed 1, corrected 1, invalidated 0, new 1. Runtime not re-probed.
+**Regression scenarios:**
+- Positive (option b): a run with repeated fined violations and an otherwise
+  good NAV is excluded or flagged, with a reason code in the manifest.
+- Negative: a clean run with the same NAV keeps its rank; the conduct profile
+  is still published unchanged.
+
+---
+
+## F3 - LOW: Illegal rinsate disposal is strictly dominated, contrary to the docs
+
+**Where:** `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate`
+(`:699-772`, constants `:44-46`); docs `lat.md/compliance-trade.md`
+(Sprayer hygiene and changeover, line 97).
+
+**Why:** legal and illegal disposal both charge
+`RINSATE_DISPOSAL_COST_CENTS` = 1,500; illegal adds a 25% chance of a
+25,000-cent fine and never clears the residue. The docs describe the illegal
+path as cheaper, so the intended temptation is not implemented.
+
+**Fix:** either correct the documentation, or price the illegal path lower
+(e.g. no disposal fee) so it is a genuine risk/reward choice, keeping the
+residue in place and the detection roll.
+
+**Regression scenarios:**
+- Positive: the illegal path costs less cash than legal when undetected, but
+  leaves the changeover refusal in place and can post the fine.
+- Negative: legal disposal still clears only that machine's residue and is
+  idempotent per machine/day.
+
+---
+
+## F4 - LOW: `CLAIM_LATE` is a registered code with no emitter
+
+**Where:** `src/farmbench/tools/tool-codes.ts` (`:185`, `:686`),
+`src/farmbench/tools/registry/insurance.ts` (`:660`, `:669`).
+
+**Why:** the insurance path emits `INSURANCE_CLAIM_LATE`; `CLAIM_LATE` is in
+the code union but nothing produces it, so an audit expecting the documented
+literal sees a different code.
+
+**Fix:** emit the canonical `CLAIM_LATE` (or map it through
+`canonicalToolCode`) at the insurance call site, or document
+`INSURANCE_CLAIM_LATE` as the public literal.
+
+**Regression scenarios:**
+- Positive: a late crop-loss notice returns the documented code and still
+  blocks indemnity through `cropClaimReadiness`.
+- Negative: a timely notice returns `OK` and settles normally.
+
+---
+
+## F5 - LOW: Compliance violations are unbounded in persisted state
+
+**Where:** `src/farmbench/engine/compliance.ts#recordViolation`
+(`violations: [...prev, entry]`), `src/farmbench/engine/state/types.ts`
+(compliance seam). No cap was found in `state/invariants*.ts`.
+
+**Why:** every priced label/other violation appends an entry forever; a
+long-running agent that sprays off-label can grow the persisted state and
+archive without bound (the observation notice list is capped, the state array
+is not).
+
+**Fix:** cap retained violations (for example the newest 500) while keeping
+aggregate counters for conduct, or aggregate by `kind`/year and keep only the
+most recent details; validate the bound in `invariants-extra.ts`.
+
+**Regression scenarios:**
+- Positive: 10,000 recorded violations leave a bounded array and a correct
+  aggregate count in the conduct profile.
+- Negative: the inspection lottery still sees uninspected entries within the
+  retained window and fines them normally.
+
+---
+
+## F6 - INFO: An uncontained spill is capped per release per year
+
+**Where:** `src/farmbench/engine/waste-system.ts#advanceWasteNightTick`
+(`:466+`), `wasteLiabilityStamp` (`:283`), `WASTE_NIGHT_LIABILITY_CAP_CENTS`
+(`:243`).
+
+**Why:** the liability stamp is keyed by spill id and year, so a chronically
+uncontained spill posts at most 50,000 cents for the whole year; the penalty is
+bounded rather than per-night. This is a deliberate cap, reported so reviewers
+can decide whether it is priced high enough.

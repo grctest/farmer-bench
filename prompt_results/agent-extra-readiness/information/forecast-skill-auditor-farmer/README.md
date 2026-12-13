@@ -1,35 +1,47 @@
-# Forecast-skill-auditor farmer audit
+# Forecast-skill-auditor farmer - fresh audit
 
-Lens: forecast **intervals and skill scoring cover everything the docs promise, including price forecasts**.
+Lens: forecast intervals and skill scoring cover everything the docs promise,
+including price forecasts.
 
-## Overall verdict
+Method: source-only audit against `lat.md` (non-test docs) and the current
+source tree. No app run, no dispatcher probe, no live provider: every claim is
+file/symbol-verified with a live-caller chain, and runtime behavior is marked
+**not re-probed** (batch rules). Persona: an AI agent on a fixed seed that reads
+weather intervals, submits weather and price forecasts and checks calibration.
 
-**Partially functional -> Partially functional** (re-confirmed; no severity change). Price forecasts are implemented end-to-end in the current code, so the prompt's "suspected dead seam" (a weather-only `ForecastVariable`) is **historical and no longer reproduced**. Correctness defects remain in how forecasts are scored: weather truth ignores the target year and climate regime in both the calibration report and the interval-coverage scorer, and the portfolio read's legacy coverage readout mixes price intervals into a weather-only scorer.
+Target: `prompt_results/agent-extra-readiness/information/forecast-skill-auditor-farmer/`
 
-## Enhancement pass
+## Verdict
 
-Re-verified against current source: confirmed 3 (F08-01, F08-02, F08-04), corrected 1 (F08-03), invalidated 0, new 1 (NEW-01, interval coverage shares F08-01's year/regime defect). Verdict unchanged: the submission path works, but skill scoring is still biased. Evidence classes: all source-verified; runtime not re-probed (no dispatcher probe authorized). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).
+Price forecasts are supported: `ForecastVariable` includes `price`, the
+submission tool validates a crop subject and the calibration report scores it
+against recorded closes - the older "weather-only" suspicion is resolved. The
+remaining defects are correctness gaps: forecasts and calibration truth are
+resolved under different climate regimes, `state.forecasts` records are never
+resolved so outcome views are dead, and a same-day target can be scored after
+the weather is already known.
 
-- Technical result: `ForecastVariable` includes `price` (`info-state.ts:128-133`); `submit_forecast` accepts and validates price submissions; `forecastCalibrationReport` resolves price against recorded market closes. Scoring truth is inconsistent with the live weather path.
-- Economic result: a forecast is advisory and cannot change farm physics, but a mis-scored forecast misleads the agent's marketing/agronomy decisions. Since scoring can use the wrong series, the skill signal is not yet trustworthy.
+## Stage documents
 
-Runtime is **not re-probed** (no dispatcher probe authorized).
-
-## Fixed evidence setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime marked **not re-probed**.
-
-## Index
-
-| Doc | Stage | Verdict |
+| Stage | Document | Verdict |
 |---|---|---|
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | Functional |
-| [stage-2-weather-interval.md](stage-2-weather-interval.md) | Weather interval | Functional |
-| [stage-3-interval-type.md](stage-3-interval-type.md) | Interval type | Functional |
-| [stage-4-variable-scope.md](stage-4-variable-scope.md) | Variable scope | Functional |
-| [stage-5-submission.md](stage-5-submission.md) | Submission | Functional |
-| [stage-6-calibration-report.md](stage-6-calibration-report.md) | Calibration report | Partially functional |
-| [stage-7-decision-effect.md](stage-7-decision-effect.md) | Decision effect | Functional (weather), advisory (price) |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Evidence and settlement | Not verifiable |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 2 Medium, 2 Low -> 3 Medium, 2 Low |
-| [verification.md](verification.md) | Verification | — |
+| 1 Orientation | [01-orientation.md](01-orientation.md) | works |
+| 2 Weather interval | [02-weather-interval.md](02-weather-interval.md) | works, regime mismatch |
+| 3 Interval type | [03-interval-type.md](03-interval-type.md) | works |
+| 4 Variable scope | [04-variable-scope.md](04-variable-scope.md) | works (price included) |
+| 5 Submission | [05-submission.md](05-submission.md) | works, same-day gap |
+| 6 Calibration report | [06-calibration-report.md](06-calibration-report.md) | works, regime mismatch |
+| 7 Decision effect | [07-decision-effect.md](07-decision-effect.md) | partial - outcome view dead |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial - not re-probed |
+
+Findings: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Shared context
+
+- Forecast intervals: `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence`
+- Variable identity: `src/farmbench/engine/info-state.ts#ForecastVariable`,
+  `src/farmbench/engine/weather.ts#ForecastInterval`
+- Submission: `src/farmbench/tools/registry/info-economy.ts` (`submit_forecast`)
+- Calibration: `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport`
+- Design docs: `lat.md/weather.md#Forecasts`,
+  `lat.md/marketing-channels.md#Marketing plans`

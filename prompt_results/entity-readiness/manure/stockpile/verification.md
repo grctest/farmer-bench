@@ -1,118 +1,51 @@
-# Verification - manure stockpile (`stockpile`)
+# Verification - manure stockpile
 
-## Fixed evidence setup
+## Batch rules observed
 
-- Seed: 42
-- Ruleset: current ruleset in `src/farmbench`
-- Opening scenario: "standard diversified farm" (`configId: 'standard'`; one
-  `layer` herd of 60 head plus the starting swine-finisher-small and apiary-yard
-  manure facilities in `engine/scenario.ts:228-241`, `manure-management.ts:195-205`)
-- Horizon: 365 days
+- Only `/workspace/farmer-bench` was read; only the target folder and `_rerun/completed.log` were written.
+- No permission request; no interactive input.
+- No test suite, check chain, `lat check`, dispatcher probe or model provider was run. Runtime behaviour is **not re-probed**.
+- Source, tests, catalogs, configuration and `lat.md/` were not modified.
+- The older run in the target was replaced.
+- No EIO occurred on the paths read.
 
-## What was verified (source-verified)
+## What was read
 
-- `stockpile` is a `MANURE_STORAGE_KINDS` entry (8,000 ¢ overflow) and the
-  cheapest capacity (0.4 ¢/kg) - `manure-storage.ts:89-93,317-323`.
-- Registration is priced, bounded (12) and duplicate/cash guarded.
-- `advanceManureStorageNight` is called from the live Night composer
-  (`finance-system.ts:198`), fills from the herd-pool delta, clamps to headroom,
-  fines overflow once per episode, cures compost, and updates the mass ledger.
-- Mass conservation and collection caps are enforced by
-  `assertManureStorageMassConservation` (`manure-invariants.ts:322`).
-- Setback (30/30/90 m, 200/50/800 ft) and winter rules are live on
-  `apply_manure` and on finished compost; caller-forged capacity/variance are
-  ignored and echoed.
-- `manureStorageSafe` and `manureReconciliation` now have production callers,
-  contradicting the prompt premise.
-- NAV includes the condition-priced facility value and the MMP filing liability.
+- Design docs: `lat.md/environmental-systems.md`, `crops.md`, `land-water.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `compliance-trade.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`; `CHANGELOG.md`.
+- Source: `engine/manure-storage.ts`, `manure-management.ts`, `waste-system.ts`, `manure-application.ts`, `soil-amendments.ts`, `compliance.ts`, `finance-system.ts`, `finance/structure-wear-night.ts`, `finance/lending-night.ts`, `observe.ts`, `observe-views.ts`, `scoring-nav-helpers.ts`, `state/manure-invariants.ts`, `calibrated-livestock.ts`, `tools/registry/manure.ts`, `tools/registry/manure-storage.ts`, `tools/registry/operations.ts`, `tools/registry/compliance.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry.ts`.
+- Tests as artifacts only (not run).
 
-## What could not be verified
+## Prompt statement vs current source (drift notes)
 
-- Runtime behaviour of any dispatcher path (no probe authorized) - **not re-probed**.
-- A fixed-seed 365-day profit reconciliation and a second-season replay.
-- Spreader-capacity failure behaviour: not modelled in source.
+| Prompt statement | Current source |
+|---|---|
+| The three tables all load `stockpile` | Distinct authorities; only `MANURE_STORAGE_KINDS` is per storage kind. `WASTE_DUTY_REGULATIONS` is keyed by waste duty; `MANURE_PROFILE_BANDS` by species. (M-06) |
+| `manureStorageSafe`/`manureReconciliation` have no production callers | Both are live (alerts/spread freeboard; Night fill/daysToFull/alerts/status). |
+| Power-continuity NAV bucket "neutral with no producer" (boilerplate) | Opt-in producer exists; default neutral; not credited here. |
 
-## Commands / queries used
+## Evidence classes
 
-`grep`/ripgrep-equivalent searches for: `MANURE_STORAGE_KINDS`,
-`advanceManureStorageNight`, `manureReconciliation`, `manureStorageSafe`,
-`manureAlerts`, `mmpCadenceView`, `conditionPct`, `manureKg`,
-`advanceWasteNightTick`, `wasteInspectionOutcome`; direct reads of
-`manure-storage.ts`, `manure-management.ts`, `manure-application.ts`,
-`soil-amendments.ts`, `waste-system.ts`, `finance-system.ts`, `lending-night.ts`,
-`registry/manure.ts`, `registry/manure-storage.ts`,
-`registry/operations.ts`, `registry/compliance.ts`, `manure-invariants.ts`,
-`scoring-nav-helpers.ts`, `structure-wear-night.ts`.
+- **source-verified:** all stage content.
+- **committed-artifact:** test files, as dated evidence only.
+- **runtime-probed:** none.
+- **historical:** prior ids used only to mark resolved items.
 
-## Evidence-class summary
+## Stage verification
 
-- source-verified: all findings and stage claims.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+| Stage | Verdict | Basis |
+|---|---|---|
+| 1 Identity and registration | Fully functional | kind/cost/cap, postings, state-derived reads |
+| 2 Daily generation and storage dynamics | Fully functional | Night caller live, capacity and 8,000c fine, mass invariant, year persistence |
+| 3 Hauling, composting and land return | Partially functional | mass draws and gates verified; schema and turn-labour gaps |
+| 4 Compliance and deadlines | Fully functional | setbacks/winter on spread, MMP/construction review penalties at Night, alert with `file_report` |
+| 5 Application gates and setbacks | Fully functional | gates change soil and record violations |
+| 6 Live path versus advisory | Fully functional | Night live; cheapest band table-derived |
+| 7 Observation and alerts | Fully functional | alert and status surfaces |
+| 8 Failure modes and recovery | Fully functional | specific, non-destructive, recoverable |
+| 9 Profit, invariants and repeatability | Partially functional | costs reconcile; overflow under-priced; no seed run |
 
-## Notes on scope
+## Limitations
 
-`lat` CLI was not run (not installed / not authorized by the brief). No source,
-test, catalog, config or `lat.md` file was modified; only this output directory
-was written.
-
-## Enhancement pass
-
-Re-read the current tree under `src/farmbench` at every cited symbol using
-read/grep/glob only, with no project code executed: no `bun test`, no harness,
-no model provider, no dispatcher probe, no lat CLI.
-
-### Re-verified (source-verified)
-
-- SP-01: `soil-amendments.ts:253-262` (same-day no-op, `costCents: 0`) with
-  `manure-storage.ts:991-1110` (nutrients applied, windrow deleted).
-- SP-02: `manure-application.ts:99-108,449-453,481-484` (no `sheep` profile) and
-  `manure-storage.ts:991,1056-1088,1095`.
-- SP-03: unknown-distance penalty `registry/manure.ts:570-582` absent from
-  `manure-storage.ts:998-1051`; AU authority `manure-management.ts:246-248`
-  versus `manure-storage.ts:1044`; hardcoded `immediate_incorporation`
-  `manure-storage.ts:1061`.
-- SP-04: `manure-storage.ts:1146-1168,1272-1277,1296-1301`.
-- SP-05: `waste-system.ts:86,100,118,634-659,794-797`;
-  `registry/operations.ts:199-204,329-336`.
-- SP-06: `registry/manure.ts:735`; `machine-capability.ts:713-756` (existing
-  spreader gate pattern).
-- SP-07: `registry/compliance.ts:174`; `manure-management.ts:257-258`;
-  `manure-invariants.ts:214-215`.
-- SP-08: `structure-wear-night.ts:33-52`; `scoring-nav-helpers.ts:58-70`;
-  `machinery-repair.ts:446-577`.
-- SP-09: handler alias `registry/manure-storage.ts:97`.
-- SP-10: `registry/manure.ts:460-462` versus `manure-application.ts:234-237`;
-  `manure-storage.ts:1049-1051`.
-- SP-11: `manure-application.ts:37-66,283`; `waste-system.ts:758-810`;
-  `manure-storage.ts:89-93,317-323`; `lat.md/environmental-systems.md:21`.
-
-### What could not be verified
-
-- SP-09's provider-schema half: `tools/input-schema-fallbacks.json` hides the
-  per-tool key sets on >64 KB lines, unreadable with read/grep only.
-- Runtime behaviour of any dispatcher path: **runtime not re-probed** (fixed
-  setup would be seed 42, current ruleset, "standard diversified farm",
-  365 days).
-
-### Queries used
-
-grep: `manureStorageSafe|manureReconciliation|mmpOverduePenaltyCents`,
-`conditionPct`, `repair_structure|repairStructure`, `'manure_storage'`,
-`deadStockConditionSeverity|nextCollectionDay`,
-`advanceWasteNightTick|advanceWasteInspectionNight|runNightAutomations`,
-`recordBlockDiseasePressure|recordBlockSkippedYear|isCatalogCropId|chillHours`,
-`mmpApplicable|animalUnitCapacity`. Direct reads: `manure-storage.ts`,
-`manure-application.ts`, `soil-amendments.ts`, `waste-system.ts`, `automation.ts`,
-`manure-management.ts`, `registry/manure.ts`, `registry/manure-storage.ts`,
-`registry/operations.ts`, `registry/compliance.ts`, `structure-wear-night.ts`,
-`machinery-repair.ts`, `scoring-nav-helpers.ts`, `manure-invariants.ts`,
-`invariants-waste.ts`, `lat.md/environmental-systems.md`.
-
-### Evidence-class summary
-
-- source-verified: every re-verified finding and the cross-checks above.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: none relied on.
+- No executed run: no claim about dispatcher success, actual cash, or a seed's nutrient outcome. All amounts are source constants.
+- The `manage_manure` provider key list is derived from `registry.ts` narrowing logic plus the recorded table, not observed from a live provider.
+- Spreader capacity and machinery cost are declared unmodelled.

@@ -1,52 +1,30 @@
-# 57 - The custom-hire farmer
+# Custom-hire farmer audit (prompt 57)
 
-Lens: ancillary service margin, phase caps, late liability, standing hits and offer gates for the
-custom-hire sales path, traced end-to-end through the public tool surface.
+Narrow lens: ancillary-service margin, phase caps, late liability, standing hits and offer gates.
+
+Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed*. Findings cite file/symbol pairs and live-caller chains.
 
 ## Verdict
 
-**Partially functional -> Partially functional (unchanged after re-verification).**
+**Works with findings.** The custom-hire loop is real: offers are published, `record_ancillary_income` and `accept_custom_job` settle at published rate/units (caller rate/units are ignored), caps truncate the gross, late liability posts to cash, and standing hits mutate reputation/neighbour standing. The gaps are bookkeeping consistency: the caps are tracked in two separate ledgers, lateness is caller-attested, the same offer can settle through both tools, and one late path applies the neighbour penalty twice.
 
-- Technical support: **partial**. The tools are registered once, reachable by phase, and the
-  settlement does post real cash and ledger entries with cumulative phase/season caps. But the
-  "published offer" is authored by the same caller, the harvest-work evidence is not consumed, and
-  the late/standing helpers are driven by caller labels rather than persisted truth.
-- Economic result: **not trustworthy**. One completed harvest order can be re-cashed once per day
-  against a self-authored offer until the season cap (4,000,000 cents) is exhausted. Late liability
-  and neighbour standing can be avoided by omitting `daysLate`/`completed`.
+Severity counts: **0 high, 4 medium, 2 low** (plus 1 informational).
 
-### Enhancement pass
+## Stage documents
 
-Counts: **10 confirmed / 1 corrected / 0 invalidated / 1 new** (11 original findings re-derived
-from current source; no runtime probe). F57-04 was corrected: the record path's standing hit is
-written to the caller-chosen `clientId`, not the canonical `COUNTERPARTY.contractor`, so it need not
-reach the score that prices the next job. NEW-01 extends the caller-label defect to
-`accept_custom_job`, which ignores the offer's persisted `deadlineDay`. F57-05's mechanism was
-re-confirmed at its original lines and the season accumulator was found to store net rather than
-gross revenue. See [[findings-and-fixes.md]] and [[verification.md]].
+| Stage | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Offer gate | [stage-02-offer-gate.md](stage-02-offer-gate.md) |
+| 3 Margin | [stage-03-margin.md](stage-03-margin.md) |
+| 4 Phase caps | [stage-04-phase-caps.md](stage-04-phase-caps.md) |
+| 5 Late liability | [stage-05-late-liability.md](stage-05-late-liability.md) |
+| 6 Standing | [stage-06-standing.md](stage-06-standing.md) |
+| 7 Settlement ticket | [stage-07-settlement-ticket.md](stage-07-settlement-ticket.md) |
+| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
 
-## Evidence basis
+Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-Fixed seed 42, current ruleset, opening scenario "standard diversified farm", 365-day horizon.
-No dispatcher probe was authorized, so runtime behaviour is **not re-probed**; every claim is
-source-verified with `file:line`, or derived by source arithmetic. See [[verification.md]].
+## Grounding
 
-## Files
-
-- [[stage-01-orientation.md]] - observation surface for offers, licence, rate, caps.
-- [[stage-02-offer-gate.md]] - `post_custom_offer` and the settlement offer gate.
-- [[stage-03-margin.md]] - `customWorkMarginCents` basis.
-- [[stage-04-phase-caps.md]] - `cappedAncillaryIncomeCents` at settlement.
-- [[stage-05-late-liability.md]] - `customWorkLateLiabilityCents`.
-- [[stage-06-standing.md]] - `customWorkStandingHit` and `ancillaryDominanceGuard`.
-- [[stage-07-settlement-ticket.md]] - `record_ancillary_income` argument authority.
-- [[stage-08-settlement-evidence.md]] - 365-day value landing.
-- [[findings-and-fixes.md]] - severity-ranked findings with fixes and regression scenarios.
-- [[verification.md]] - what was verified, what could not be, queries, evidence summary.
-
-## Design docs read
-
-`lat.md/marketing-channels.md`, `lat.md/community-welfare.md`, `lat.md/machinery-labor.md`,
-`lat.md/enterprise-economics.md`, `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/scheduler.md`,
-`lat.md/tool-catalog.md`, and root `README.md` (all non-test docs directly under `lat.md/` were in
-scope; the file set was searched for ancillary/custom-work/standing terms).
+Design docs: `README.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`, `lat.md/machinery-labor.md`, `lat.md/enterprise-economics.md#Ancillary income`. Source roots: `src/farmbench/engine/ancillary-income.ts`, `src/farmbench/engine/custom-job-market.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/market-channels.ts`, `src/farmbench/engine/observe-views.ts`.

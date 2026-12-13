@@ -1,30 +1,21 @@
-# Stage 12 — Profit and repeatability
+# Stage 12 - Profit and repeatability
 
-**Gate verdict: Not verifiable (economic) / Fully functional (renewal mechanics, source-verified).**
+Verdict: **Not established.** Economic value of insurance was not measured.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Second year requires renewal | Pass | `coverageYearIndex` must be renewed (`tools/registry/insurance.ts:178-232`); settlement skips other-year policies (`insurance-night.ts:147-154`). |
-| Renewal before sales closing | Pass | `DEADLINE_PASSED` (`insurance.ts:191-201`). |
-| Renewal restores coverage from renewal day | Pass | `coverageStartDay = clock.day` (`insurance.ts:216-221`); loss before it rejected (`insurance.ts:473-488`). |
-| Denied-and-appealed claim reconciles | Partial | Appeal pays `deniedCents` on success (`insurance.ts:850-866`); success path constrained by INS-2. |
-| Premium vs indemnity economic result | Not verifiable | No runtime probe; no season simulation. |
+| Premium cost is real and published | `insurance.ts#INSURANCE_RATES`; `rmaProducerPremiumCentsPerAcre`; subsidy `insuranceSubsidyCents` | source-verified |
+| Indemnity is real and capped by policy terms | `indemnityCentsFromPolicy`; `claimPayoutCents` (non-crop) | source-verified |
+| A second year requires renewal | `registry/insurance.ts:243-297` (renew sets coverage year/start day); `cropPolicyCoversDay` requires the coverage year |
+| A denied-and-appealed path exists | `appeal_insurance_denial` + `insuranceAppealDecision` | source-verified |
+| Neither a scripted reference nor one seed would establish profitability | prompt requirement; no run performed | historical |
 
-## Trace
+## What would be needed
 
-- **Tool / schema:** `enroll_insurance` (`action=renew`), `appeal_insurance_denial`.
-- **Handler:** `insurance.ts`.
-- **Engine mutation:** coverage year/start day.
-- **Scheduler / Night:** premium and settlement.
-- **Persisted state / invariants:** `coverageYearIndex`, `coverageStartDay`.
-- **Observation / alert:** status tool.
-- **Ledger / NAV:** premium vs indemnity.
-- **Source symbols:** `createInsurancePolicy`, `insuranceAppealDecision`.
-- **Evidence class:** source-verified mechanics; economic result not established.
+A fixed-seed 365-day run under a declared ruleset with a complete package of insured acres, at least one loss reported inside 72h, a denied claim and an accepted appeal, and a non-crop claim, recording premium paid, indemnity received, appeal payout and year-end NAV. No such run was performed.
 
 ## Notes
 
-A second year needs an explicit renewal, which is correct. Profitability is not
-asserted: a single seed or the scripted reference would not prove it.
+- Technical support and economics are separate: the loop is mostly supported (with INS-01..05), while the value of insurance remains unmeasured.

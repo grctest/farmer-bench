@@ -1,44 +1,59 @@
-# Verification — hunting-lease-easement farmer
+# Verification - hunting-lease-easement-farmer
 
 ## Fixed evidence setup
 
-- Seed: 42 (shared brief; prompt example `--seed 1`). Current ruleset. Opening scenario "standard diversified farm". Horizon 365 days.
-- **No dispatcher probe was run**; runtime behaviour marked **not re-probed**.
+- Seed: `1` (fixed seed of record). No run was made under the source-only batch rules.
+- Ruleset: current working tree at `/workspace/farmer-bench`.
+- Horizon for the intended probe: 365 days.
+- Runtime statements are "not re-probed"; no runtime ledger delta is claimed.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- `LAND_ENTERPRISES` terms and accounts (src/farmbench/engine/land-enterprises.ts:63-82).
-- `enrollLandEnterprise`, `terminateLandEnterprise`, `honourLandEnterpriseDuty`, `advanceLandEnterpriseNight`, `landEnterpriseAlerts`, `landEnterpriseStatusView` (src/farmbench/engine/land-enterprises.ts:169-679).
-- `croppingAcresForLandEnterprise` consumers: agronomy share (src/farmbench/engine/agronomy.ts:1190-1206), zoned order gate (src/farmbench/engine/zone-fanout.ts:40-68).
-- Whole-field planting gate (src/farmbench/tools/registry-work-order-planting.ts:594-604).
-- NAV bucket consumed by scoring (src/farmbench/engine/scoring.ts:616, 698, 748).
-- Night caller (src/farmbench/engine/events.ts:1228).
-- Tool surface (src/farmbench/tools/registry/land-enterprises.ts:19-140).
+- Bands and terms: `src/farmbench/engine/land-enterprises.ts:63-107`.
+- Enrollment mutation and ledger: `land-enterprises.ts:174-299`.
+- Termination and clawback: `land-enterprises.ts:348-431`.
+- Duty handling: `land-enterprises.ts:433-607`; Night caller
+  `src/farmbench/engine/events.ts:1237`.
+- Acre commitment: `land-enterprises.ts:38-59`;
+  `src/farmbench/engine/agronomy.ts:1212, :1221-1222, :2061`;
+  `src/farmbench/engine/zone-fanout.ts:45, :67`;
+  `src/farmbench/tools/registry-work-order-planting.ts:624-632`.
+- NAV line: `land-enterprises.ts:736-745`; `src/farmbench/engine/scoring.ts:856, :979,
+  :1029`.
+- Tool surface and schema: `src/farmbench/tools/registry/land-enterprises.ts:19-140`;
+  generated argument vocabulary includes `kind`, `fieldId`, `acres`, `enrollmentId`
+  (`src/farmbench/tools/input-schema-fallbacks.ts`).
 
-## Not verified
+## What could not be verified
 
-- Exact cash/NAV delta over a 365-day run (no probe).
-- Whether a harvest order on a partially committed field is gated (checked plant only; harvest uses `cropFullyCommittedForField` in agronomy but the tool path was not exhaustively read).
+- The actual net cash of an enroll/terminate cycle over a run: dispatcher probes are
+  forbidden in this batch; the arithmetic is read from the posting code
+  (payment = rate * acres * remaining/365; clawback = 0.2 * payment).
+- Whether the NAV double count is visible in a scored year: read from the scoring caller,
+  not executed.
+- Second-seed direction stability: the logic is seed-independent, but no run was made.
 
-## Queries used
+## Commands/queries used
 
-- `enrollLandEnterprise|terminateLandEnterprise|croppingAcresForLandEnterprise|landEnterpriseAlerts|landEnterpriseToolEntries|LAND_ENTERPRISES`
-- `enterpriseUse`, `advanceLandEnterpriseNight|sweepExpiredLandEnterprises`, `landEnterprise` in `scoring.ts`
-
-The environment's directory-wide grep returned incomplete results for some patterns; "not called" claims were confirmed by reading the caller files directly.
+- `read` of the source files and line ranges above.
+- Content searches over `src/farmbench` for
+  `croppingAcresForLandEnterprise|croppingAcresZoneIds|enterpriseUse|enrolledAcres` and
+  `landEnterpriseNavBucket|advanceLandEnterpriseNight|landEnterpriseAlerts`.
+- `read` of `lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/finance.md`,
+  `lat.md/tool-catalog.md` (relevant sections) and the project `README.md`.
 
 ## Evidence-class summary
 
-- source-verified: all material claims.
+- source-verified: 4 findings (F67-01 .. F67-04).
+- committed-artifact: none.
 - runtime-probed: none.
+- historical: none.
 
-## Enhancement pass
+## Environment limitations
 
-- Re-verified against current source (2026-12-08), no probe:
-  - Enrollment/payment/term: `land-enterprises.ts:205-246`, `:219`, `:302-338`.
-  - Partial-commitment gate: `:247-263`; whole-field plant gate `registry-work-order-planting.ts:594-604`; zoned gate `zone-fanout.ts:40-61`, callers `:209`, `:288`.
-  - Duty breach clawback: `:492-530`; Night caller `events.ts:1228`.
-  - NAV: `scoring.ts:616`, `:698`, `:748`, total `:700-722`, comment `:755-758`, `:816`; `navAssetTotalCents` `:1116-1139` excludes the bucket.
-- Grep queries used: `croppingAcresForLandEnterprise`; `rejectOversizedCroppingOrder`; `landEnterprise`; `advanceLandEnterpriseNight`; `enrolledAcres`; `paymentAuthority`.
-- Could not re-verify: exact cash/NAV delta over a 365-day run and the harvest order shape (no probe authorised).
-- Evidence-class summary: source-verified for every re-checked claim; runtime-probed 0.
+- The `lat` CLI/MCP is rooted at the session working directory and did not resolve
+  FarmerBench sections; the FarmerBench `lat.md` files were read directly instead.
+- No `lat check` was run (forbidden by the batch rules and out of scope for this read-only
+  audit).
+- No source, test, catalog, configuration or `lat.md` file was modified; all writes are
+  confined to this directory.

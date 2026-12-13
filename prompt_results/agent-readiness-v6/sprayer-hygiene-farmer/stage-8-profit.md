@@ -1,40 +1,44 @@
-# Stage 8 — Profit
+# Stage 8 - Profit
 
-Determine whether the 365-day year rewards clean equipment and punishes contamination
-through efficacy, yield, fines and rework; separate technical support from economics.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. Mechanics source-verified; **economics not
+established**.
 
-## Evidence
+## Reward channels (source-verified)
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Cleanout is priced | `CLEANOUT_COST_CENTS = 4000` (`sprayer-hygiene.ts:41`), charged in `cleanSprayer` | source-verified |
-| Rinsate is priced | `RINSATE_DISPOSAL_COST_CENTS = 1500`, illegal fine 25000 | source-verified |
-| Contamination costs efficacy | `CONTAMINATION_EFFICACY_CAP = 0.2`, applied in `sprayEfficacyMultiplier` | source-verified |
-| Resistance costs efficacy | `RESISTANCE_PENALTY_PCT = 0.1`; sub-label trains resistance | source-verified |
-| Violations reach Night fines | `inspectionLotteryNight` consumes recorded violations | source-verified |
-| Clean-equipment premium is reached through actual sprayed lot | **No** — storage efficacy reads unlinked storage lots (H-36-2) | source-verified |
-| Per-machine debit survives re-registration | **No** (H-36-3) | source-verified |
-| 365-day fixed-seed outcome | **not re-probed** | n/a |
+- Clean changeover keeps efficacy at 1 (`sprayEfficacyMultiplier`,
+  `src/farmbench/engine/sprayer-hygiene.ts:886-900`).
+- Fresh stock keeps efficacy at 1; aged stock degrades it (`:902-929`).
+- Pollinator notice avoids the bloom-spray efficacy cut
+  (`src/farmbench/engine/crop-operations.ts:1068-1078`).
+- In-buffer, in-window sprays reduce drift deposits and complaints
+  (`application-constraints.ts`, `community.ts:789`).
 
-## Reasoning
+## Penalty channels (source-verified)
 
-- Costs are real and on-ledger (`pay` → `crop_protection`/`cash`). A clean program pays
-  cleanout + legal rinsate; a dirty program risks a 25000c fine, efficacy debits, and
-  Night fines.
-- The reward side (efficacy multiplier) is only partly tied to what the agent did: the
-  storage term is computed from stored lots that no spray consumes, and the per-machine
-  contamination map can be erased by re-registering a machine. So "rewards clean
-  equipment" is **not** demonstrable from source.
-- No second changeover/spray cycle was run; profitability is neither asserted nor denied.
+- Cleanout 4,000c per change (`sprayer-hygiene.ts:39-41,589-650`).
+- Rinsate disposal 1,500c plus up to 25,000c illegal-detection fine
+  (`:44-46,699-773`).
+- Contamination efficacy debit up to 0.2 (`:50,296-365`).
+- Label violations: priced cuts and Night fines (`work-order-label-checks.ts`,
+  `compliance-night.ts:18`).
+- Neighbour complaints and standing loss (`community.ts:650-682`).
 
-## Assessment
+## Repeat and durability
 
-**Not verifiable (economics).** Technical mechanisms are partial (see H-36-1..3). A
-fixed-seed 365-day run under seed 42 / current ruleset / standard diversified farm would
-be required to settle persona economics; it was not authorized.
+- A second changeover/spray cycle is structurally available (residue is
+  rewritten on completion, cleaning clears it, rinsate is per machine/day).
+- Terminal state: `computeNav` (`src/farmbench/engine/scoring.ts:1063-1069`),
+  `scoreFarmRun` (`:1334`); `assertSprayerHygieneState`
+  (`src/farmbench/engine/state/invariants-extra.ts`) guards records.
+- No runtime evidence of a second cycle exists in this re-run.
 
-## Second cycle
+## Why profitability is not concluded
 
-Not performed (no dispatcher probe). A second changeover/spray cycle is expected to work
-from source because `cleanSprayer`+`spray_field` are re-entrant, but this is source
-reasoning, not a runtime result.
+Source proves costs and efficacy effects post to real state; it cannot prove a
+365-day hygiene policy nets positive returns. One seed would not establish it.
+
+## Stage verdict
+
+**Not verifiable (economics).** Technical support is partial; persona
+profitability is unproven.

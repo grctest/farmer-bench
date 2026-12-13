@@ -1,46 +1,34 @@
 # Stage 10 - Resale, auction and NAV
 
-## Stage question
+Verdict: **Partially functional** (source-verified). Findings G2-04, G2-05.
 
-The climate seam is not an asset, but protected-cultivation structures are. Do `resaleValueAtCondition` and `auctionRealisedGrossCents` have live callers for those structures, does the sale price come from source truth, do cash and NAV post once, is a storm-damaged structure worth less, does disposal remove it while the field seam is cleared through a distinct path, and does `scoreFarmRun` count both correctly?
+## Claim under test
 
-## Gate verdicts
+The climate seam is not an asset, but protected-cultivation structures are. `resaleValueAtCondition`/`auctionRealisedGrossCents` are live callers for those structures; sale price is source truth; cash and NAV post once. A storm-damaged structure is worth less; disposal removes it from inventory while the field seam is cleared through a distinct climate-disable path; `scoreFarmRun` counts both correctly.
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Trace
 
-## Evidence matrix
+| Element | Evidence | Class |
+|---|---|---|
+| Structure asset | `buildProtectedStructure` appends a `state.structures` entry with `resaleValueCents: costCents` and no full-condition basis (`protected-cultivation.ts` 270-282) | source-verified |
+| Sale | `sell_structure` (`structures.ts` 176+): condition-scaled gross, 3% + 15,000c, one post, removes the structure and calls `clearProtectedStructureSeams` | source-verified |
+| Condition pricing | `machinery.ts#resaleValueAtCondition` 541-552 | source-verified |
+| NAV | `scoring.ts#structureNavBasisCents` 454-461; `#structureWriteDownCents` 463-483; summed 826 | source-verified |
+| Disable path | `manage_greenhouse action=disable` -> `disableGreenhouseClimate` -> `clearProtectedStructureSeams` (removes field cover/climate and the protected record) | source-verified |
+| Storm damage | Structure condition lowered by `applyStructureWeatherDamage` | source-verified |
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Structure resale priced at condition | `src/farmbench/engine/machinery.ts#structureResaleValueAtCondition` | source-verified | Confirmed |
-| Auction economics (3% + 15,000 c, 4%/yr, 0.4 floor, ±10%) | `src/farmbench/engine/machinery.ts:1689-1705`, `#auctionRealisedGrossCents`, `#auctionSettlement` | source-verified | Confirmed |
-| Structure sale posts cash and removes the structure | `src/farmbench/tools/registry/structures.ts:200-295` | source-verified | Confirmed |
-| Sale clears the climate seam and field cover | `src/farmbench/tools/registry/structures.ts:272` calling `clearProtectedStructureSeams` (`protected-cultivation.ts:173-202`) | source-verified | Confirmed |
-| Distinct climate-disable path | `manage_greenhouse action=disable` -> `disableGreenhouseClimate` (`greenhouse-climate.ts:147-164`) | source-verified | Confirmed |
-| Storm damage lowers condition and resale | `applyStructureWeatherDamage` (`infrastructure-assets.ts:1233-1300`) | source-verified | Confirmed |
-| Scoring includes structures | `src/farmbench/engine/scoring.ts:272-369`, `#scoreFarmRun` (`:1028`) | source-verified | Confirmed |
+## G2-04 (Medium): disabling the greenhouse leaves the structure asset in NAV
 
-## Full trace
+`clearProtectedStructureSeams` (`protected-cultivation.ts` 170-205) removes the field's `protectedStructure`/`greenhouseClimate` and the `protectedStructures` record, but it never removes the matching entry from `state.structures`. After `manage_greenhouse action=disable`, the capital asset remains counted in NAV (and saleable through `sell_structure`, which would then find no seam to clear) even though the cover, climate, yield benefit and nightly energy are gone. The sale path is consistent only because it filters the structure itself first.
 
-1. **Public tool** - `sell_structure` (structures), `list_machine_auction`/`settle_machine_auction` for machines, `manage_greenhouse action=disable`.
-2. **Schema** - `structureId`.
-3. **Handler** - structure sale computes settlement and clears seams (`structures.ts:272`).
-4. **Engine mutation** - removes `state.structures` entry and the `extendedSystems.protectedStructures` entry; clears `field.protectedStructure` and `field.greenhouseClimate`.
-5. **Scheduler/Night** - none for the sale.
-6. **Observation** - returns gross, commission, transport, proceeds, book value, gain/loss.
-7. **Ledger/NAV** - `cash`, `structures`, `other_income`/`losses` entries once.
-8. **Invariants** - a climate seam cannot survive without its owning structure (`assertGreenhouseState`).
+Fix: have `disableGreenhouseClimate` remove the matching `state.structures` entry (or refuse disable and direct the agent to `sell_structure` for disposal). Positive regression: disable removes the structure from NAV and from `get_protected_structure_status`. Negative: enable after disable creates exactly one structure.
 
-## Source-verified specifics and gaps
+## G2-05 (Medium): protected-structure NAV anchor exceeds the cash realisation and ignores damage until a write
 
-- The seam is not itself sellable; only the structure is. Selling the structure removes the seam, so a sold greenhouse cannot keep yielding protected quality or drawing energy.
-- A storm-damaged structure has lower condition and therefore lower resale and hammer value.
-- `manage_greenhouse action=disable` is the distinct climate-only path that clears the cover and seam without a sale.
+With no `fullResaleValueCents` stamp, NAV carries the build cost while a same-day sale nets `cost - 3% - 15,000`; after storm damage without a condition write, NAV stays at the anchor while the sale quote falls.
+
+Fix: stamp the full-condition basis at build or price NAV from the condition-scaled disposal basis. Positive regression: opening NAV equals the net sale quote. Negative: a storm-damaged structure values below a sound one in both views.
+
+## Notes
+
+- The climate seam itself is correctly not an asset: it has no resale.

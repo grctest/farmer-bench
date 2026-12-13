@@ -1,56 +1,116 @@
-# Findings and fixes - fish pond
+# Findings and fixes - fish pond / aquaculture
 
-No runtime probe was run.
+Source-only audit. No runtime probe. Severity: Critical / High / Medium / Low.
 
 | ID | Severity | One line |
 |---|---|---|
-| FP-F04 | Medium | Water-shortfall and feed-quality consequences reach mortality/growth only through unverified fields |
-| FP-F01 | Low | Pond season start/end values not re-read, so 120-day-window feasibility is not concluded |
-| FP-F03 | Low | Post-harvest residue/nutrient path not established from source |
+| FP-06 | High | Grade-C fish lots are unsellable and undisposable; the published 0.85 multiplier is unreachable |
+| FP-02 | Medium | Pond chores do not bind labour; `CARE_TASK_SPECS.pond` is unreachable through `recordCareTask` |
+| FP-05 | Medium | Stocking capital is never relieved; harvest mints inventory with no ledger entry |
+| FP-07 | Medium | Season bounds gate only stocking and harvest; Night growth/mortality run year-round |
+| FP-04 | Low | No named pond disease/treatment model (numeric pressure + generic treat only) |
+| FP-08 | Low | Stale `stockedYearIndex` after harvest permits off-season restocking |
+| FP-09 | Low | Published remediation symbols drift (`pondWaterDeliveredL` absent; `pondDroughtSeverity` private) |
+| FP-10 | Low | `residueLb` is persisted but has no consumer (no nutrient credit or disposal) |
+| FP-11 | Low | Harvest work-order creation does not check stocked/ready/season |
+| FP-12 | Low | `advance_aquaculture_night` preview disagrees with the real growth rule |
+| FP-13 | Low | `fish` has no catalog product identity; only `sell_fish` understands the lot |
+| FP-14 | Low | One unsound fish lot refuses the entire sale request |
 
-## [INVALIDATED] FP-F04 - Consequence depth (Medium)
+Counts: 1 High, 3 Medium, 8 Low.
 
-- Where: `src/farmbench/engine/animal-enterprises.ts` aquaculture Night/update helpers.
-- Fix: trace and, if missing, add explicit pond-health and weight terms from water/feed state; add an invariant that fish count never exceeds stocked capacity.
-- Positive regression: low water or overfeeding lowers survivors/weight at harvest.
-- Negative regression: adequate water and feed reach the 1.5 lb target.
-- Reason: the consequence chain is present in current source - delivered water shortage raises `resourceStress`, cutting health and raising mortality (`animal-enterprises.ts:893-935`); over-ration costs health and under-ration halves growth-day accrual (`:907-943`); shortage, mortality and health are persisted and surfaced (`:963-975`, `1049-1099`). The count is also clamped to the stocked number (`:929-935`). The proposed capacity invariant remains a suggestion, not an established defect. (source-verified)
+## FP-06 (High) - Grade-C fish are a dead end
 
-## [INVALIDATED] FP-F01 - Season length (Low)
+- **Where:** `src/farmbench/engine/animal-enterprises.ts#fishLotConsumptionBlock` (`lot.grade === 'C' -> UNSOUND_LOT`), `#sellFish`, `#FISH_GRADE_MULTIPLIER` (C: 0.85).
+- **Why:** the published grade table prices C at 0.85 and the stage brief says fish sell at the multiplier, but the sole fish outlet refuses every C lot. There is no diversion, compost, render or discard path for `fish` inventory (`grep productId === 'fish'` finds only `sellFish`, the lien guard and alerts). Early harvest (`growthDays < 60`) or health below 70 reliably produces C, so a whole crop can be stranded.
+- **Exact fix:** either (a) allow C lots to settle at the published 0.85 multiplier (keep the hard refusal only for `dead`), or (b) keep the refusal and add a disposal path (e.g. a pond-sludge/compost action that removes C lots at zero or negative value and posts the loss). Do not leave the 0.85 table advertised without a reachable outlet.
+- **Positive regression:** a pond harvested at 50% health with grade C either pays `lb * 500 * 0.85` or is removed by an explicit disposal that posts `losses`, and inventory returns to zero.
+- **Negative regression:** a grade-A lot still pays 550c/lb, and a `dead` lot is still refused with `DEAD_FISH_NOT_SALEABLE`.
 
-- Where: `POND_SEASON_START_DAY`/`POND_SEASON_END_DAY`.
-- Fix: read the constants and assert `end - start >= FISH_GROWTH_DAYS`; if shorter, raise a finding.
-- Positive regression: a season at least 120 days admits a full grow-out.
-- Negative regression: out-of-season harvest is refused.
-- Reason: the season is day 60 to day 330 (`lifecycle-chains.ts:318-322,356-357`), i.e. 270 days, which is longer than `FISH_GROWTH_DAYS = 120` (`animal-enterprises.ts:55`); growth-day accrual is one per Night at health >= 50 (`:939-943`), so the 120-day window fits inside the season within the 365-day horizon. No impossibility exists. (source-verified)
+## FP-02 (Medium) - Pond labour is not bound
 
-## FP-F03 - Residues (Low)
+- **Where:** `careForFishPond`, `aerateFishPond`, `treatFishPond` (`workerAvailable` check only), `src/farmbench/engine/care.ts#CARE_TASK_SPECS` (`pond` spec), `#recordCareTask` (herd-only).
+- **Why:** the handlers find an available worker but never reserve hours, update shift load or post a wage; the 500c care charge is booked to `feed`. `CARE_TASK_SPECS.pond` (1 h, 500c, +10 health, duty `care`) exists but `recordCareTask` only indexes `state.livestock` by herd id, so a pond id always no-ops, and `careForFishPond` does not call it. Repair has no worker check at all.
+- **Exact fix:** extend `recordCareTask` (or a pond-specific recorder) to address ponds, have `careForFishPond` use it, and reserve/pay the worker hours; add the same worker gate to `repairFishPond`.
+- **Positive regression:** three pond-day care visits leave the worker with 3 fewer available hours and post 3 h of wages; the pond carries three care records.
+- **Negative regression:** a blocked care action charges no cash and names `hire_worker`.
 
-- Where: pond aftermath helpers.
-- Fix: document the safe exclusion or add a nutrient credit with once-only accounting.
-- Positive regression: residues are either credited once or charged as disposal.
-- Negative regression: no double credit.
-- Re-verified: harvest stamps `residueLb = survivors * POND_RESIDUE_LB_PER_FISH` on the pond (`animal-enterprises.ts:118-119,1453-1459`), the state invariant only checks it is a non-negative finite number (`state/invariants-extra.ts:234-235`), and no nutrient-credit consumer reads it. That is a documented safe exclusion; the remaining work is to credit it once or state the exclusion in the tool docs. (source-verified)
+## FP-05 (Medium) - Fish cost basis is never relieved
 
-## New findings (enhancement pass)
+- **Where:** `stockFishPond` (`livestock` debit), `harvestFishPond` (no posting), `sellFish` (full revenue to `livestock_sales`), `advanceAquacultureNight` (disposal posts `losses` but no asset relief).
+- **Why:** the stocking charge lands on the `livestock` asset account, but no herd record carries it and nothing credits it back at death, harvest or sale. Harvest adds an inventory lot to NAV without a ledger entry, and sale credits full revenue. The income statement has fish revenue with no cost of goods, and the asset account keeps a phantom balance (this feeds tax and account-balance reports).
+- **Exact fix:** at stocking, debit a fish inventory/production asset (or expense) that the harvest relieves; at harvest, post `inventory` debit / the stocking asset credit for the harvested basis and `losses` for the dead share; at sale, credit inventory and recognize only the margin in `livestock_sales`.
+- **Positive regression:** after stock + harvest + sale the stocking asset account is zero and cumulative income equals sale revenue minus stocking and care costs.
+- **Negative regression:** a pond that dies before harvest posts the loss and leaves no phantom asset.
 
-### NEW-01 - Survival floor silently stops mortality at 40% (Low)
+## FP-07 (Medium) - Season is not applied to the Night simulation
 
-- Where: `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight` (`:924-935`).
-- Why: `survivalPct` is clamped to `Math.max(40, ...)` and the surviving count is derived from the ratio `survivalPct / previousSurvivalPct`; once survival reaches 40%, the ratio is 1 and no more fish die even though the 0.005/day rate plus stress keeps compounding. Mortality disposal cash (`:936-937`) and mass-mortality detection (`:1078-1087`) stop with it, so the advertised compounding is optimistic and the persisted `survivalPct` is not true survival. (source-verified)
-- Fix: either publish the 40% floor as a design bound in the pond status readout, or remove it and clamp only at zero with a durable mass-mortality state. Positive regression: a pond under sustained stress keeps losing stock below 40% and posts disposal until zero. Negative regression: a healthy pond's survival matches `(1 - 0.005)^nights` and a 100% pond is unchanged. (runtime not re-probed)
+- **Where:** `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`, `#pondActionInSeason`, `POND_SEASON_START_DAY`/`POND_SEASON_END_DAY`.
+- **Why:** only `stockFishPond` and `harvestFishPond` call `pondActionInSeason`; the Night tick advances growth, mortality, water and disease for every stocked pond in every season, and care/aerate/treat/repair/sale have no season check. A pond stocked on day 329 grows and dies all winter.
+- **Exact fix:** gate the productive part of the Night tick on the season (e.g. no growth outside it, reduced or maintained mortality), or document carry-over explicitly and add the season check to the actions that claim to be seasonal.
+- **Positive regression:** a pond stocked late in the season stops accumulating growth days after the season closes and the status says so.
+- **Negative regression:** a pond stocked in-season still reaches 120 growth days inside days 60-330.
 
-### NEW-02 - Restocking inherits the previous cycle's residue and worst-night stamps (Low)
+## FP-04 (Low) - Generic disease model
 
-- Where: `src/farmbench/engine/animal-enterprises.ts#stockFishPond` (`:1267-1282`).
-- Why: restock destructures out only the matured fields; `residueLb`, `worstNightDeaths`, `worstNightDeathsYearIndex/Day` and the aeration/treatment stamps from the prior cycle survive into the new one. `residueLb` is never credited, but `worstNightDeaths` is the persisted mass-mortality marker and would misreport a fresh pond. (source-verified)
-- Fix: clear all pond-cycle fields on stock (residue, worst-night deaths, aeration/treatment stamps) in the same single writer. Positive regression: a restocked pond reports zero residue and no worst-night history. Negative regression: the pond's identity, acres, installed date and structure condition survive the restock. (runtime not re-probed)
+- **Where:** `pondDiseasePressure`, `treatFishPond`, `POND_DISEASE_ALERT_PCT`.
+- **Why:** disease is one 0..100 number reduced 50 points by a 1,200c generic treatment; there is no named pathogen, no contagion event, no withdrawal and no condemned lot. Shared-water exposure is the only spread.
+- **Exact fix:** add a named disease state with a treatment record and (if treated) a withdrawal that reaches fish sale, or document the numeric model as the intended ceiling.
+- **Positive regression:** an outbreak names a disease, persists, and its treatment is recorded on the pond.
+- **Negative regression:** a healthy pond has no disease state and no withdrawal.
 
-## Enhancement pass summary
+## FP-08 (Low) - Off-season restock through stale carried dates
 
-- FP-F04: Invalidated (Medium) - consequence chain is wired and persisted.
-- FP-F01: Invalidated (Low) - 270-day season admits the 120-day grow-out.
-- FP-F03: Confirmed (Low) - residue is a validated, documented safe exclusion.
-- NEW-01: New (Low) - 40% survival floor caps mortality.
-- NEW-02: New (Low) - restock keeps stale cycle fields.
-- Runtime: not re-probed (no probe authorized).
+- **Where:** `pondActionInSeason` (carry-over exception), `harvestFishPond` (keeps `stockedYearIndex`/`stockedDay`), `stockFishPond`.
+- **Why:** after harvest the pond keeps last year's stocking dates; before day 60 of the next year `pondActionInSeason` returns true for a "carry-over" pond, and `stockFishPond` accepts a new stock even though nothing is carried over.
+- **Exact fix:** require `pond.fingerlings !== undefined` for the carry-over exception, or clear the stocking dates at harvest.
+- **Positive regression:** restocking day 30 of the next year is `OUT_OF_SEASON`.
+- **Negative regression:** harvesting a carry-over pond stocked last year before day 60 still works.
+
+## FP-09 (Low) - Remediation symbol drift
+
+- **Where:** `src/farmbench/engine/animal-enterprises.ts#pondDroughtSeverity` (private), `pondWaterDeliveredL` (absent).
+- **Why:** the task's post-remediation notes name both as new/renamed live symbols; source has only a private drought helper and inline delivered-litre arithmetic.
+- **Exact fix:** export `pondDroughtSeverity` and factor the delivered litres into a named `pondWaterDeliveredL` (or correct the notes where they are maintained - not in this audit).
+- **Positive regression:** both symbols exist and are imported by the Night path.
+- **Negative regression:** no behaviour change; delivered litres are identical before and after the rename.
+
+## FP-10 (Low) - Inert residue seam
+
+- **Where:** `harvestFishPond` (`residueLb`), `src/farmbench/engine/state/invariants-extra.ts`.
+- **Why:** the residue is written and bounded but never valued, credited to soil nutrients or disposed.
+- **Exact fix:** connect it to a nutrient credit when the pond is drained/cleaned, or post a disposal cost, or document the safe exclusion in the tool readout.
+- **Positive regression:** cleaning a post-harvest pond yields a bounded soil nutrient credit or a disposal charge and clears `residueLb`.
+- **Negative regression:** an unharvested pond has no residue.
+
+## FP-11 (Low) - Permissive harvest order creation
+
+- **Where:** `createFishHarvestWorkOrder`.
+- **Why:** it checks only pond and field existence; it will book an order for an unstocked, immature or out-of-season pond that harvest later refuses.
+- **Exact fix:** validate stocked, `growthDays > 0`, in-season and no existing open fish order before creating.
+- **Positive regression:** an order is refused for an unstocked pond with a specific code.
+- **Negative regression:** a ready stocked pond still gets an activatable order.
+
+## FP-12 (Low) - Preview disagrees with the tick
+
+- **Where:** `advance_aquaculture_night` tool entry 152.7 vs `advanceAquacultureNight`.
+- **Why:** the preview always shows `growthDays + 1`; the tick adds 0 when health < 50 and 0.5 under the `under` ration.
+- **Exact fix:** compute the preview from the same rule (health/ration) or return a range instead of a single projection.
+- **Positive regression:** an `under`-ration pond previews +0.5.
+- **Negative regression:** a healthy `plan` pond previews +1.
+
+## FP-13 (Low) - No catalog identity for fish
+
+- **Where:** `src/farmbench/catalog/data/products/*` (no `fish` row), `sellFish`.
+- **Why:** the lot is `productId: fish`, unit lb, but no product definition exists, so generic inventory/product tooling cannot name, price or route it.
+- **Exact fix:** add a `fish` product row (category livestock, unit lb) and have `sellFish` read its base price instead of the provisional constant.
+- **Positive regression:** inventory listings and alerts show a named `fish` product with the 500c/lb reference.
+- **Negative regression:** the sole-outlet rule still holds (no general buyer lane).
+
+## FP-14 (Low) - Whole-sale refusal on one unsound lot
+
+- **Where:** `sellFish` (loop over all fish lots, `fishLotConsumptionBlock` on each reached lot).
+- **Why:** a single C/dead lot refuses a request that could be filled from sound lots, and the outcome depends on lot order.
+- **Exact fix:** skip unsound lots when computing availability and consume only sound lots, or refuse with the unsound lot ids and a partial-sale alternative.
+- **Positive regression:** with one A lot and one C lot, selling the A quantity succeeds.
+- **Negative regression:** selling more than the sound quantity still refuses.

@@ -1,57 +1,48 @@
 # Verification - food bank
 
-## Fixed setup
-Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+## Method
 
-## Verified from source
-- `neighbour-foodbank` identity (kind `food_bank`, 3.1 km south, standing 50), uniqueness and
-  classification.
-- `donate` preconditions (kind, town distance, authority, phase, replay), intake cap, safety gates.
-- No cash/receivable on product donation; cash donation is a distinct charity expense.
-- NAV neutralization of donated standing and the persisted receipt invariant.
-- Night reset preserves receipt/standing history.
-- `trade_with_neighbour` does not accept the food bank.
+Source-only audit of the current `/workspace/farmer-bench` workspace. Intent
+read from `lat.md/` (non-test), `README.md`, `CHANGELOG.md`; reality re-derived
+from `TOOL_REGISTRY`, `catalog/data/community/neighbours.json`,
+`registry/community.ts`, `engine/community.ts`, `engine/food-safety.ts`,
+`engine/state/community-state.ts`, `engine/state/invariants-community.ts`,
+`engine/finance/lifecycle-night.ts`, `engine/reputation.ts`, `engine/scoring.ts`
+and `engine/ledger.ts`.
 
-## Could not verify
-- A dispatcher path succeeding at runtime, or any 365-day economics.
-- Whether `trade_with_neighbour` for food banks was ever intended (no design doc states it).
+## Fixed evidence setup
 
-## Queries used
-`rg "FOOD_BANK_INTAKE_PHASES|FOOD_BANK_DAILY_INTAKE_CAP_UNITS|donationStandingPoints|DonationRecord|FoodBankIntakeState|donations"`,
-`rg "donationOutletDecision|deriveDonationTransferId|FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT|foodBank"`,
-`rg "resetFoodBankIntake"`, `rg "assertFoodBankIntake|assertCoopState"`.
+Seed 42, current ruleset, standard diversified farm, 365-day horizon.
 
 ## Evidence classes
-source-verified: all stage claims and findings. committed-artifact: none. runtime-probed: none.
-historical: none relied upon.
 
-## Enhancement pass
+| Class | Used | Notes |
+|---|---|---|
+| source-verified | Yes - all findings and verdicts | exact file:line |
+| committed-artifact | Cited only | existing donation/community tests; not executed |
+| runtime-probed | **No** | no probe authorization; no app, dispatcher or provider run |
+| historical | No | prior reports not used for status |
 
-- **Re-verified (source-verified):**
-  - Identity: `neighbour-foodbank` is kind `food_bank`, 3.1 km south, standing 50
-    (`catalog/data/community/neighbours.json:61-71`).
-  - FB-L1: `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`engine/community.ts:99-102`); the
-    trade handler rejects any other kind (`tools/registry/community.ts:873-884`); the donation
-    allow-list accepts `food_bank`/`town` (`engine/community.ts:94-97`,
-    `tools/registry/community.ts:268-278`).
-  - Donation gate: authority, intake phase, replay via `transferId` (`tools/registry/community.ts:262-326`);
-    cap pre-check (`:1408-1422`, `:1509-1526`); safety gate (`:1423-1437`); product branch posts no
-    ledger entry and returns no `ignoredArgs` (`:1454-1480`); cash branch debits `cash`/credits
-    `charity` (`:1527-1544`).
-  - NAV neutralization: `pricedStandingPoints` subtracts donated points above the default standing
-    (`engine/community.ts:464-473`), and `communityStandingView` publishes `pricedStanding` and the
-    intake window (`:475-567`).
-- **Corrected:** FB-L2 - the mechanism sentence. `donationOutletDecision` computes `ignoredArgs`
-  only from an `overrides` argument (`engine/community.ts:282-304`), and the `donate` handler never
-  passes caller input as overrides (it uses `resolveDonationLot` at `tools/registry/community.ts:1379`
-  and `donationPreconditions` at `:1401`). The agent-visible defect (silently ignored grade/price
-  args, no echo) is real; severity stays Low.
-- **Invalidated:** none.
-- **Could not re-verify:** runtime dispatcher success, the food bank's economic viability, and
-  whether `trade_with_neighbour` for food banks was ever intended.
-- **Queries used:** grep for `TRADE_COUNTERPARTY_KINDS`, `donationOutletDecision`,
-  `TOWN_DONATION_MAX_DISTANCE_KM`, `adjustNeighbourStanding`, `FOOD_BANK`,
-  `pricedStandingPoints`; direct reads of `engine/community.ts`, `tools/registry/community.ts`,
-  `catalog/data/community/neighbours.json`, `catalog/community.ts`.
-- **Evidence-class summary:** source-verified for all re-checks; committed-artifact none;
-  runtime-probed none; historical none relied upon.
+## Verified
+
+- `neighbour-foodbank` catalog identity, uniqueness, `get_community` exposure.
+- `donate` registration/schema and aliases; `donationPreconditions`;
+  `commitDonation`; `deriveDonationTransferId`; `resolveDonationLot`;
+  `donationOutletDecision`.
+- Shared food-safety gate use and rejection codes.
+- Intake cap, phase window, Night reset, invariant validation.
+- No cash mint: product gift posts nothing; cash gift debits `charity`.
+- NAV neutralization of donated standing.
+- `trade_with_neighbour` counterparty-kind boundary.
+
+## Not verified
+
+- Any runtime dispatch or 365-day run (not authorized). Runtime behaviour is
+  **not re-probed**.
+- Economic viability: arithmetic only; no run.
+- Test execution (suite not run under the unattended batch rules).
+
+## Environment
+
+Workspace mount read normally; no EIO encountered. No source, test, catalog,
+config or `lat.md/` file modified; only this target folder was written.

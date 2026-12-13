@@ -2,76 +2,53 @@
 
 ## Fixed evidence setup
 
-- Seed: **42**
-- Ruleset: **current**
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed**. No `bun test`, no check chain, no model provider, no dispatcher probe, no lat CLI (not installed).
+- Seed: **42** (fixed for this audit; the documented `F-05`/`F-07` test values are seed-independent source arithmetic).
+- Ruleset: **`realism_v1`** (the only ruleset; `resolveRunConfig` always resolves it).
+- Opening scenario: **`standard`** diversified farm (`buildStartingState`), horizon **365 days** (`yearIndex 0`, days 1–365).
+- Runtime: **not re-probed.** No `bun test`, no full check chain, no model provider, no dispatcher probe, no app run. No runtime success or failure is claimed.
+
+## Evidence classes used
+
+- **source-verified** — read directly from current `src/` (all matrix rows unless marked otherwise).
+- **committed-artifact** — checked-in tests/reference documents cited without executing them (`tests/unit/asset-fixes-infrastructure.test.ts`, `tests/unit/final-assets-infrastructure.test.ts`, `lat.md/*`).
+- **runtime-probed** — none.
+- **historical** — none relied on for a current claim.
 
 ## What was verified (source-verified)
 
-- `gate` is in `INFRASTRUCTURE_ASSET_KINDS`; `infrastructureDueDay('gate') = 140`; registration cost 100,000c; repair cost 15,000c.
-- `addInfrastructureAsset` stamps `registeredYearIndex`, takes an engine-supplied due day, rejects duplicate ids.
-- `assertInfrastructureState` bounds dueDay 1–365, condition 0–100, <= 100 assets, unique ids, valid field refs, complete inspection/failure dates.
-- `inspectInfrastructureAsset` risk formula and seeded `machinery` / `infrastructure:<id>` draw; failure stamps without changing condition.
-- `advanceInfrastructureNight` risk formula, `machinery` / `infrastructure-night:<year>:<id>` draw, −15 on failure, due-notice stamping, failed/due notices with enabling tools; called from `automation.ts:501`.
-- `repairInfrastructureAsset` restores 100/`failed:false`, posts one ledger entry, is idempotent; tool guards `NO_REPAIR_NEEDED`/`INSUFFICIENT_CASH`.
-- `applyInfrastructureConstruction` idempotent on `lastConstructWorkOrderId`, gains at most 10; no cash.
-- `infrastructureBlocksField` restricts to `DRAINAGE_ASSET_KINDS`; `failedInfrastructureKinds` feeds `validatePastureAssignment`.
-- Theft is live: `THEFT_UPLIFT_BY_ASSET.gate = 0.2` → `theftExposureFactor` → `theftDeterrenceFactor` → `theftNight`.
-- Storm cap 40 and flood cap 15 apply to assets with per-event stamps.
-- NAV is condition-priced at the registration basis with one `repairCostCents` write-down while failed, restored on repair.
-- Observation projection includes an `assets` array (`observe-views.ts:1873`); the prompt's "no assets array" caveat is stale.
+- `gate` is one of 13 `INFRASTRUCTURE_ASSET_KINDS`; `infrastructureDueDay('gate') = 140`; registration 100,000c; repair 15,000c; `INFRASTRUCTURE_SERVICE_DERATES.gate = 0.7`.
+- `register_infrastructure_asset` is exposed once, derives id/kind/due day/repair cost, ignores and echoes caller `conditionPct`/`dueDay`/`repairCostCents`, checks cash, posts one ledger pair, and rejects duplicate ids without retaining the posting.
+- `addInfrastructureAsset` stamps `registeredYearIndex` and condition; `assertInfrastructureState` bounds condition 0–100, due day 1–365, ≤100 assets, unique ids, real fields and complete inspection/dust/failure dates; it runs from the invariant hub.
+- `inspectInfrastructureAsset` uses `min(0.95, ((100−condition)/100)×0.3 + overdue×0.002)` with the `machinery` stream at `infrastructure:<id>`; failure stamps the asset and applies −15 only when newly failed; a pass stamps the inspection date.
+- `advanceInfrastructureNight` (called from `automation.ts` on the Night tick) uses `min(0.9, ((100−condition)/100)×0.2 + overdue×0.002)` with `infrastructure-night:<year>:<id>`, applies −15 on failure, and emits `INFRASTRUCTURE_INSPECTION_DUE`/`INFRASTRUCTURE_FAILED`/`INFRASTRUCTURE_FAILED_GATE` once per asset per year with enabling tools.
+- `infrastructureBlocksField`/`infrastructureFieldGate` cover only ditch/culvert/lane/field-entrance; a failed gate instead blocks pasture assignment through `failedInfrastructureKinds` and raises theft exposure.
+- `THEFT_UPLIFT_BY_ASSET.gate = 0.2` → `theftExposureFactor` → `theftDeterrenceFactor` → `theftNight`, with the catalog theft event reachable.
+- Storm damage caps at 40 and flood exposure at 15 (+10 runoff), per event stamps, with protection consumed; both feed the same condition/`failed` book.
+- NAV prices the asset once inside the structures bucket from the registration basis, condition and a failed repair-cost write-down, in both bases, with the audit sub-bucket excluded from totals; repair restores it.
+- Observation includes `infrastructure.assets`, `assetWatch` gate rows with `affects: ['theft']`, and `get_infrastructure_status` with overdue days, service factor and enabling tools.
+
+## Defects established (see findings-and-fixes.md)
+
+H-01 overdue clock; H-02 storm stamp keyed by catalog event id; M-01 registration cap/field guard; M-02 unread general field derate; M-03 construct completion two-step; L-01 year-blind inspection draw; L-02 storm notice write-down; L-03 committed NAV test drift; L-04 registration description drift.
 
 ## What could not be verified
 
-- Any runtime success/failure of a dispatcher path (no probe).
+- Any runtime success/failure of a dispatcher path, including the register → inspect → night-fail → repair loop (no probe authorized).
+- A fixed-seed 365-day farm run, a second-year run and terminal state.
 - Theft frequency/severity and therefore gate profitability.
-- A second-year run and 365-day terminal state.
-- Full market consumption of `failedStorageSpoilageFactor` (import verified, path not re-probed; not material for a gate).
+- Whether the committed tests currently pass (not executed; L-03 is source arithmetic against a committed assertion).
 
 ## Queries / commands used
 
-`rg` was unavailable; equivalent searches used the repository grep tool and `grep`/`python3` on the JSON fallback. Patterns:
+`rg` was unavailable in the shell; the repository grep tool and `grep` were used over `src/`, `tests/` and `lat.md/`. Patterns:
 
-- `INFRASTRUCTURE_ASSET_KINDS|infrastructureDueDay|infrastructureRegistrationCostCents|CONSTRUCT_CONDITION_GAIN_PCT|MAX_STORM_STRUCTURE_DAMAGE_PCT|MAX_FLOOD_EXPOSURE_DAMAGE_PCT|STRUCTURE_DAMAGE_EVENT_IDS|FAILED_BIN_SPOILAGE_STEP`
-- `infrastructureBlocksField|failedInfrastructureKinds|infrastructureFieldGate|fieldInfrastructureServiceFactor|infrastructureServiceFactor|infrastructureKindFactor|drainageAssetServiceFactor|assetServiceFactor`
-- `advanceInfrastructureNight|applyInfrastructureConstruction|applyStructureWeatherDamage|STRUCTURE_DAMAGE_EVENT_IDS`
-- `validatePastureAssignment|theftExposureFactor|failedPerimeterAssetIds|theftDeterrenceFactor`
-- `'fence'|"fence"|'gate'|"gate"`
-- `register_infrastructure_asset|inspect_infrastructure_asset|repair_infrastructure_asset|get_infrastructure_status|construct_infrastructure`
+- `failedInfrastructureKinds|failedInfrastructureCount|infrastructureBlocksField|infrastructureFieldGate|fieldInfrastructureServiceFactor|infrastructureServiceFactor|infrastructureKindFactor|infrastructureAssetNavCents|infrastructureAssetNavValueCents|advanceInfrastructureNight|inspectInfrastructureAsset|repairInfrastructureAsset|applyInfrastructureConstruction|applyStructureWeatherDamage|STRUCTURE_DAMAGE_EVENT_IDS|THEFT_UPLIFT_BY_ASSET|theftExposureFactor`
+- `structureProvidesService|failedStorageSpoilageFactor|theftNight|failedPerimeterAssetIds|securityStatusView`
+- `construct_infrastructure|construct_structure|applyFieldOperationCompletion`
+- `lastStormDamageEventId|eventId|EventState`
+- `infrastructureServiceFactor` (to prove the lack of readers)
+- `MAX_INFRASTRUCTURE_ASSETS`
 
-## Evidence-class summary
+## Environment limitations
 
-| Class | Count (material claims) |
-| --- | --- |
-| source-verified | all findings and stage traces |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 (prompt caveat treated as stale against current source) |
-
-## Enhancement pass
-
-Re-verified every finding against current source (no bash, no harness, no lat CLI;
-runtime not re-probed).
-
-- **Re-verified in source:** F-01 (`infrastructure-assets.ts:708-748,2949-2954`;
-  `registry/infrastructure.ts:123-203`), F-02 (`infrastructure-service.ts:227-288`),
-  F-03 (`infrastructure-service.ts:103-115`), F-04 (`registry-work-orders.ts:407-432`;
-  `registry/infrastructure.ts:294`), F-05 (`housing.ts:515-521`), F-06
-  (`infrastructure-assets.ts:1264-1357`), F-07 (`observe-views.ts:1873-1881`), F-09
-  (`input-schema-fallbacks.ts:193`; `registry/infrastructure.ts:216-218`).
-- **Partially re-verified:** F-08 - the handler half (ignored `dueDay`/`conditionPct`/
-  `repairCostCents`, `ignoredArgs` echo) is source-verified (`registry/infrastructure.ts:170-191`);
-  the schema-admission half cites the minified `input-schema-fallbacks.json`, whose records
-  exceed the read/grep limits available in this pass, and the TS override at
-  `input-schema-fallbacks.ts:192` lists only `assetId`/`asset_id`/`kind`.
-- **Could not be re-verified:** any runtime dispatcher path, theft frequency and gate
-  profitability, a second-year run (unchanged; no probe authorized).
-- **Queries used:** Grep for `infrastructureServiceFactor`, `fieldInfrastructureServiceFactor`,
-  `\.infrastructureServiceFactor`, `applyInfrastructureConstruction`,
-  `construct_infrastructure`, `register_infrastructure_asset`, `coldStore`; direct reads of
-  the cited ranges.
-- **Evidence-class summary:** source-verified 9 + 1 new; committed-artifact 0;
-  runtime-probed 0; historical 0. Dispositions: confirmed 9, corrected 0, invalidated 0,
-  new 1 (NEW-01).
+None encountered: every path under the workspace was readable in this run (no EIO).

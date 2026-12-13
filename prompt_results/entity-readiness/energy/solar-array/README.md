@@ -1,27 +1,24 @@
-# Solar array — individual-entity readiness audit
+# Solar array - individual-entity readiness audit
 
-**Entity:** one `solar` energy site (field-converted photovoltaic installation).
+**Entity:** one `solar` energy site (a field converted to a photovoltaic installation).
 **Prompt:** `prompts/plan-prompt/energy-01-solar-array.md`
 **Repo:** `/workspace/farmer-bench` (TypeScript under `src/farmbench`).
-**Evidence base:** current source read directly; `lat.md/` design docs; committed tests read as artifacts (never executed). No runtime probe was authorised or performed.
-**Fixed persona record (declared, not executed):** seed `solar-audit-0`, ruleset `standard`, opening scenario `standard` with an empty field and funded cash, horizon 365 days. Because no dispatcher probe was authorised, the seed is recorded for reproducibility only; no claim below depends on running it.
+**Evidence base:** current source read directly, `lat.md/` design docs, committed tests read as artifacts (never executed). No runtime probe was authorised or performed in this unattended batch, so every runtime claim below is marked "not re-probed".
+
+**Persona record (declared, not executed):** seed `solar-audit-0`, ruleset `standard`, opening scenario `standard`, horizon 365 days (one crop year, second year for durability). The agent converts one empty field to `solar`, pays capital and decommission, settles the annual contract, sells exports and tracks NAV. The seed is recorded for reproducibility only; no claim depends on running it.
 
 ## Overall verdict
 
 **Partially functional.**
 
-The solar site is catalog-backed, converted through a real structure seam, generates from the state weather stream, settles once per year, and feeds a real grid-export meter that pays at the published tariff. The core loop is wired. It is not fully functional because several gates are partial: the export settlement's grid-down gate is `powerAvailable` (so a generator can let an export settle while the grid is down), the contracted floor is non-monotonic at zero generation, conversion does not refuse fields occupied by a perennial block, pond or other enterprise use, staged conversion occupies the whole field, and settlement/export are purely manual with no Night caller or deadline alert.
+The solar site is catalog-backed, converts through a real field+structure seam, generates from the regime-aware weather stream, settles once per site-year behind ledger once keys, credits a real grid-export meter that pays at the published tariff, and carries its decommission payable into NAV and out through one retirement path. It is not fully functional because conversion accepts fields that are already occupied by another enterprise, a staged conversion blocks the whole field while only the staged acres earn, and settlement has no ownership-window proration and no deadline alert.
 
-## Enhancement pass
+- **Technical support:** **Partially functional.** Every named tool is registered once and provider-visible, and the handler -> engine -> ledger -> meter -> NAV path exists. The open defects are gate/coverage/observability gaps, not a dead loop.
+- **Economic viability:** **Not established by this audit.** Source arithmetic at the Ames anchor mean gives ~119,100c/yr gross per acre at 8c/kWh for 1 acre against 900,000c capital (~7.6-year payback), close to the 120,000c catalog figure. That is arithmetic from source constants, not a seeded run, and one seed cannot establish entity profitability.
 
-**Verdict:** Partially functional -> Partially functional (unchanged; EN-SOL-01 remains High and is shared with PE-01/EN-WIN-01).
+## Severity counts
 
-Counts: **9 confirmed / 0 corrected / 0 invalidated / 1 new**. All EN-SOL findings were re-derived from current source. New: NEW-01 (Medium) - `diversifiedDisposalProceedsCents` multiplies the already condition-adjusted `structure.resaleValueCents` by the condition factor again, so retiring a damaged structure realizes too little (this also affects the digester branch today and the proposed EN-SOL-09 fix). No runtime probe was performed.
-
-## Technical support vs economics (reported separately)
-
-- **Technical support:** **Partially functional.** Every named tool (`convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`, `settle_power_export`, `get_enterprise_status`, `get_power_status`) is registered once and provider-visible, and the handler → engine → ledger → meter path exists. Gaps are gate/coverage defects, not a dead loop (details in `findings-and-fixes.md`).
-- **Economic viability:** **Not established by this audit.** Source arithmetic for 1 acre solar: capital 900,000¢, contracted+export revenue at 8¢/kWh is roughly 106,000¢/yr against a published 120,000¢/yr catalog figure, implying a payback of roughly 7.5–8.5 years. This is arithmetic from source constants, not a seeded run, and one seed cannot establish entity profitability.
+**Critical 0 / High 0 / Medium 4 / Low 7** (11 findings; see `findings-and-fixes.md`).
 
 ## Stage matrix
 
@@ -32,24 +29,40 @@ Counts: **9 confirmed / 0 corrected / 0 invalidated / 1 new**. All EN-SOL findin
 | 3 | Generation physics | Fully functional | source-verified |
 | 4 | Weather dependence | Fully functional | source-verified |
 | 5 | Contract settlement | Partially functional | source-verified |
-| 6 | Export meter and power | Partially functional | source-verified |
+| 6 | Export meter and power | Fully functional | source-verified |
 | 7 | NAV, decommission and resale | Partially functional | source-verified |
 | 8 | Observation and alerts | Partially functional | source-verified |
 | 9 | Failure modes and recovery | Partially functional | source-verified |
 | 10 | Profit, invariants and repeatability | Partially functional | source-verified |
 
-## Top findings
+## Findings (summary)
 
-1. **EN-SOL-01 (High)** Export settlement gates on `powerAvailable`, not `gridUp`; with a usable generator an export pays cash during a grid outage. `src/farmbench/engine/power-system.ts#settlePowerExport` (line 624).
-2. **EN-SOL-02 (Medium)** Contracted-floor revenue is non-monotonic: zero generation pays `annualRevenue × 0.4`, while any small positive generation collapses `contractedShare` toward 0.5 and can pay less. `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (lines 822-828).
-3. **EN-SOL-03 (Medium)** `convertFieldToEnergy` refuses `cropStand` and `energyUse` only; a field holding a perennial block, fish pond or `enterpriseUse` can be converted, leaving the old asset NAV in place while adding the energy structure. `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (lines 583-592).
-4. **EN-SOL-04 (Medium)** A staged conversion (`acres` < field size) still writes `energyUse` on the whole field, so the entire field stops cropping while only the staged acres earn. `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (lines 660-668).
-5. **EN-SOL-05 (Low)** Reported `navDeltaCents` is `energyNavDeltaCentsPerAcre × acres`, which counts one year of revenue as an asset and does not match `computeNav` (structure basis minus payable). `src/farmbench/engine/diversified-enterprises.ts#energyNavDeltaCentsPerAcre`.
-6. **EN-SOL-06 (Low)** `get_enterprise_status` advertises `settle_energy_contracts` for a farm with only a digester, and the `energyExport` observation slice is always present because it is gated on the constant `digesterNavDeltaCents() > 0`. `src/farmbench/engine/observe-views.ts` (line 1268).
+1. **EN-SOL-01 (Medium)** - conversion refuses only a live crop stand or an existing energy use; a field carrying a perennial block, a conservation easement, a fish pond, pasture or a protected structure is converted anyway, leaving that enterprise's state and NAV in place while the energy site also earns.
+2. **EN-SOL-02 (Medium)** - a staged conversion (`acres` below field size) still writes whole-field `energyUse`, so the unconverted acres stop cropping while only the staged acres earn.
+3. **EN-SOL-03 (Medium)** - annual settlement sums a full 365-day weather year regardless of when the site was installed, so a late-year conversion collects a full contract year immediately; there is also no Night caller or deadline alert, and a skipped year is silently forfeited (no catch-up).
+4. **EN-SOL-04 (Medium)** - the export meter is a standing receivable that only settles by an explicit second tool call; a grid outage can hold it for many nights and nothing but a status read prompts settlement.
+5. **EN-SOL-05 (Low)** - the conversion response's `navDeltaCents` counts one year of revenue as an asset (`resale + revenue - capital - decommission`) and does not match `computeNav` on the converted state; the digester quote uses a different method.
+6. **EN-SOL-06 (Low)** - NAV prices the structure through `structureWriteDownCents`, not `energyCapacityFactor`; generation derates linearly on condition while NAV follows the resale basis (the prompt's SO-02).
+7. **EN-SOL-07 (Low)** - the sales `energyExport` slice is gated on `digesterNavDeltaCents() > 0`, but that constant is exactly 0, so the digester disjunct is dead and a digester-only farm gets no energy export slice.
+8. **EN-SOL-08 (Low)** - `CROSSFIX_HANDLER_ARG_KEYS` admits `site` for `convert_field_to_energy`, but the handler reads only `fieldId`/`field_id`; `site` is neither honoured nor echoed.
+9. **EN-SOL-09 (Low)** - `CLEAR_SKY_SOLAR_MEAN_MJ` is privately duplicated in `diversified-enterprises.ts` although the docs call it shared with `weather.ts`; `catalogPowerPrices` also has no production caller that supplies a catalog.
+10. **EN-SOL-10 (Low)** - rejection guidance is incomplete: the 20-site cap returns bare `RECORD_CAP_EXCEEDED`, a duplicate settlement names no next-year path, and `data.conditionFactor` reports only the first site's value.
+11. **EN-SOL-11 (Low)** - after divesting all sites, a same-year/same-day reconversion with the same acreage is refused `ALREADY_CONVERTED` by the retired asset's ledger once keys even though no live site exists.
 
-## Files written
+Re-derived as **resolved** in current source (not re-reported open): export settlement now refuses a grid outage even when a generator can carry farm load (`settlePowerExport`, `GRID_DOWN`); the contracted floor is monotone in generation (`max(floor, contractedKwh x price)`); disposal proceeds no longer apply a second condition factor; retirement discharges each asset's payable once and clears `energyUse`.
+
+## Files
 
 - `README.md`
-- `stage-01-identity-and-economics.md` … `stage-10-profit-invariants-repeatability.md`
+- `stage-01-identity-and-economics.md`
+- `stage-02-field-conversion-and-structure.md`
+- `stage-03-generation-physics.md`
+- `stage-04-weather-dependence.md`
+- `stage-05-contract-settlement.md`
+- `stage-06-export-meter-and-power.md`
+- `stage-07-nav-decommission-resale.md`
+- `stage-08-observation-and-alerts.md`
+- `stage-09-failure-modes-and-recovery.md`
+- `stage-10-profit-invariants-repeatability.md`
 - `findings-and-fixes.md`
 - `verification.md`

@@ -1,31 +1,29 @@
-# Stage 6 — Rainfast
+# Stage 6 - Rainfast: does post-spray rain revoke efficacy and force rework?
 
-Does post-spray rain revoke efficacy and force rework? `rainfastMet`.
+## What works (source-verified)
 
-## Evidence matrix
+- `rainfastMet(hoursSinceRain, requiredHours)` is a real comparison, and the label gate refuses a
+  spray with the `RAINFAST` reason when recent rain has not dried long enough
+  (`src/farmbench/engine/application-constraints.ts#rainfastMet`,
+  `#checkApplicationLabel`).
+- Application conditions are assembled from geometry and field state
+  (`applicationConditionsFromGeometry`), and the refusal reason is part of the canonical label
+  reason set.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | rainfast is a label reason |
-| Reachable | Yes | `checkApplicationLabel` |
-| Executed | Pre-spray only | `rainfastMet` gates the booking |
-| Effective | No post-spray effect | washoff helper uncalled |
-| Observable | Pre-spray yes | `RAINFAST` refusal reason |
-| Settled | Partial | no efficacy debit after rain |
-| Repeatable | Yes | deterministic |
+## What is broken or missing
 
-## Trace
+- **No post-spray washoff.** `rainfastMet` is only consulted before the spray (label check at
+  order time and in the work-order label checks). Once the product is applied, rain does not
+  revoke efficacy, force rework, or trigger a re-spray - so the rainfast interval is a pre-spray
+  gate only, not the post-spray physics the stage asks about.
+- `hoursSinceRain` is a caller/condition input at order time; the actual rain after the application
+  is not tracked against the label's rainfast hours.
+- There is no observation of "rainfast window remaining" for a just-sprayed field.
 
-- Tool/schema: spray creation reads conditions and label; `rainfastHours` is a label field (`src/farmbench/engine/application-constraints.ts:212`).
-- Handler: `rainfastMet(hoursSinceRain, requiredHours)` is `hoursSinceRain >= requiredHours` (`:295`). It is consulted by `checkApplicationLabel` (`:540`) and `applicationViolationReasons` (`:1499`), so an application too soon after rain is refused or flagged.
-- Engine mutation: refusal prevents the spray; there is no post-application mutation.
-- Scheduler/Night caller: none for post-spray washoff.
-- Persisted state/invariants: none for washoff.
-- Observation/alert: pre-spray `RAINFAST` reason only.
-- Ledger/NAV: none.
-- Source symbols: `src/farmbench/engine/application-constraints.ts:295`, `:540`, `:1499`; `src/farmbench/engine/crop-interventions.ts:304` (`sprayRainWashoffFactor`, no callers).
-- Evidence class: `source-verified`.
+## How to fix
 
-## Notes
-
-`sprayRainWashoffFactor` (`src/farmbench/engine/crop-interventions.ts:304`) is fully written: it reads field weather, returns 0 on a dry day, draws hours-after-spray on the `weather` stream and returns a bounded wash-off share when rain falls inside the rainfast window. A repository-wide search finds only its definition and no call site. So the pre-spray gate is real, but post-spray rain cannot revoke efficacy or force rework in the live loop (Medium, FB53-M1). This is exactly the "rainfast intervals" part of the persona that is not yet honest.
+1. Persist the application time and label rainfast hours on the spray record, and at Night check
+   rain since application; if the window was not met, debit efficacy and emit a rework notice
+   with the enabling tool (re-spray).
+2. Publish the remaining rainfast window in the field status.
+3. Price the rework (product + labour) rather than silently keeping full efficacy.

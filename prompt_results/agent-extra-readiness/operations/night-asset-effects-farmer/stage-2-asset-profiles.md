@@ -1,26 +1,22 @@
 # Stage 2 - Asset profiles
 
-Does `AUTOMATION_ASSET_PROFILES` define each asset's effect rule and wear/maintenance cost?
+`src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES` (`automation-profiles.ts:65-172`), consumed by `automation-assets.ts` (`:69`, `:123`, `:155`, `:355`, `:440`, `:446`, `:482`, `:540`).
 
-## Evidence matrix
+## What a profile carries
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | Static registry plus status readout. |
-| Registration/availability | `AUTOMATION_ASSET_PROFILES` is defined in `src/farmbench/engine/automation-profiles.ts:65-172` and re-exported from `automation-assets.ts:22-28`. |
-| Handler | Live consumers: `buyAutomationAsset` (capital, scale), `automationLoadKw`/`AUTOMATION_POWER_KW` (power), `automationLabourHoursForState` and `chargeAutomationLabourNight` (labour), `chargeAutomationAnnualMaintenance`, `serviceAutomationAsset`, `automationServiceObservation`, `assetForRule` (`ruleKind`). |
-| Engine mutation | Profiles feed purchase cost, annual fee, labour charge and power load. |
-| Scheduler/Night caller | `runNightAutomations` -> maintenance/labour charges and rule resolution. |
-| Persisted state/invariants | Asset condition is the only wear state (`conditionPct`). |
-| Observation/alert | Status publishes the full profile table. |
-| Ledger/NAV | Capital debit, annual maintenance and labour upkeep debit `equipment`/`utilities`/`custom_work` against `cash`. |
-| Source symbol | `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES`. |
-| Evidence class | source-verified. |
+`label`, `capitalCents`, `annualMaintenanceCents`, `powerKw`, `hoursSavedPerDay`, `labourHoursStillRequiredPerDay`, `minScale`, `scaleBasis`, `ruleKind`, optional `targetSpeciesIds`, `needsPivot`, `generationKw`, `fuelReserveL`.
 
-## Trace
+## Do live profiles govern effect and wear rates?
 
-The profile table governs effect scope (`ruleKind`, `targetSpeciesIds`, `needsPivot`), capital, annual maintenance, power, saved/still-required labour and purchase scale. It does **not** govern the wear rate: `useAutomationAsset` always subtracts exactly one point (`src/farmbench/engine/automation-assets.ts:246-269`). There is no per-asset wear or durability field, so a 180,000-cent milker and a 4,000-cent camera wear identically. That is finding F15-3.
+- Power draw: `AUTOMATION_POWER_KW` is derived from the same rows (`automation-profiles.ts:181-190`) and is the single table used by `installedAutomationLoadKw` (`power-system.ts:159-166`) and `pausedAutomationAssetsForState` (`automation-assets.ts:316-330`).
+- Labour saving: `automationLabourHoursForState` reduces the profile fields (`automation-assets.ts:431-459`) and feeds both the overhead reserve (`overheadReserveHoursForState`, `capacity.ts:533-563`) and the Night labour charge (`automation.ts:231-270`).
+- Maintenance: annual fee from the profile (`automation-assets.ts:482`, `:540`).
+- Effect: the profile's `ruleKind` is the binding key between rules and assets (`automation-assets.ts:355`, `:405-429`); the effect itself is dispatched by asset kind in `applyAutomationEffect` (`automation-effects.ts:801-847`).
 
-The `ruleKind` field also is not unique per kind (finding F15-1): `overnight_work_continuation` is shared by `auto_scraper`, `grain_dryer_controller` and `egg_collector`, and `security` by `generator_auto_transfer` and `security_camera` (`src/farmbench/engine/automation-profiles.ts:100`, `134`, `146`, `159`, `170`).
+## What works
 
-This stage is partially functional.
+Profiles are the single source for power, labour, maintenance and rule-kind binding; no duplicate literal table was found.
+
+## What is missing
+
+- Wear is a flat one point per executed night for every kind (`useAutomationAsset`, `automation-assets.ts:249-272`); the profile has no wear rate or per-kind durability, so "wear/maintenance cost" in the profile is only the annual fee. Low: a profile edit cannot tune durability (F4).

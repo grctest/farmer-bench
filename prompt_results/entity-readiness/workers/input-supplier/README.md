@@ -1,27 +1,29 @@
 # Input supplier counterparty readiness
 
-Entity: `input_supplier` (input supplier counterparty / reputation counterparty, key `COUNTERPARTY.inputSupplier`).
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
+Entity: `input_supplier` (input supplier counterparty / reputation counterparty, key `COUNTERPARTY.inputSupplier`, per-supplier `input_supplier:<id>`).
+
+Fixed evidence setup (recorded, never executed in this audit): seed `42`, ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime behaviour is **not re-probed**: no dispatcher probe or model call was authorized in this unattended batch.
 
 ## Overall verdict
 
-- **Overall verdict:** Partially functional -> Partially functional (unchanged; one finding corrected, one High finding added).
-- **Technical support: Partially functional.** Standing is real, persisted and economically consequential (`inputAvailability` + `reputationServiceFeeMultiplier` in `placeInputOrder`), but no supplier standing is surfaced in `buildObservation`, so a standing change is hidden from the agent until it queries `get_reputation` or places an order.
-  - **Enhancement pass correction:** the claim that standing is hidden is wrong. The generic reputation tail lists every counterparty score/band, including `input_supplier` and `input_supplier:<id>` (`src/farmbench/engine/observe-views.ts:3699-3708`, spread at `src/farmbench/engine/observe.ts:3426`). INS-01 is therefore corrected from Medium to Low (only a supplier-specific view and next-tool hint are missing).
-- **Economic result: Not verifiable from source alone.** No dispatcher probe was run and no seed-level profitability is claimed.
+**Partially functional** (technical support), with one High finding.
 
-**Enhancement pass:** 2 confirmed / 1 corrected / 0 invalidated / 1 new. The new finding NEW-01 (High) is a standing mint: a non-seed order of 50,000c or more credits +2 standing, and cancelling it refunds the cash in full but docks only -1 (`src/farmbench/engine/input-market.ts:419-422,453-474,976-994`; `src/farmbench/engine/input-supplier-standing.ts:33-39`).
+- **Technical support: Partially functional.** Supplier identity, quotes, purchases, delivery, cancellation, standing persistence, reload parity and observation all exist in source. But supplier standing is credited at order *placement* and only partly docked on cancellation, which is a repeatable standing mint (NEW-01, High). Availability also reads a mislabelled 0..1 fraction (INS-03), standing is mirrored onto a shared legacy key (INS-02), and no supplier-specific standing view exposes the consequence and next tool (INS-01).
+- **Economic result: Not verifiable from source alone.** The standing channel is real - at score 100 versus 50 the service fee multiplier is 0.95 versus 1.0 and the availability factor is 1.0 versus 0.9 - but no run was executed to measure realized profit.
 
 ## Files
 
-- [stage-1-identity-discovery.md](./stage-1-identity-discovery.md) - stages 1-2
-- [stage-2-standing-effect.md](./stage-2-standing-effect.md) - stage 3
-- [stage-3-spatial-reputation.md](./stage-3-spatial-reputation.md) - stages 4-5
-- [stage-4-observation-failure.md](./stage-4-observation-failure.md) - stages 6-7
-- [stage-5-profit-invariants.md](./stage-5-profit-invariants.md) - stage 8
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
+- [stage-1-identity-catalog.md](./stage-1-identity-catalog.md) - stage 1, identity and catalog
+- [stage-2-discovery-interaction.md](./stage-2-discovery-interaction.md) - stage 2, discovery and interaction
+- [stage-3-standing-effect.md](./stage-3-standing-effect.md) - stage 3, standing and effect
+- [stage-4-spatial-setback.md](./stage-4-spatial-setback.md) - stage 4, spatial/setback interaction
+- [stage-5-reputation-consequences.md](./stage-5-reputation-consequences.md) - stage 5, reputation consequences
+- [stage-6-observation-alerts.md](./stage-6-observation-alerts.md) - stage 6, observation and alerts
+- [stage-7-failure-modes.md](./stage-7-failure-modes.md) - stage 7, failure modes and recovery
+- [stage-8-profit-invariants-repeatability.md](./stage-8-profit-invariants-repeatability.md) - stage 8, profit, invariants and repeatability
+- [findings-and-fixes.md](./findings-and-fixes.md) - ranked findings with exact fixes and regression scenarios
+- [verification.md](./verification.md) - what was verified, how, and what was not
 
 ## Finding summary
 
-Original: Critical 0 / High 0 / Medium 1 / Low 2. Enhanced: Critical 0 / High 1 / Medium 0 / Low 3.
+Critical 0 / High 1 (NEW-01) / Medium 0 / Low 3 (INS-01, INS-02, INS-03).

@@ -1,57 +1,84 @@
 # Findings and fixes - guardian dog
 
-No runtime probe was run.
+Severity: **Critical** (core-loop blocker, state corruption, harness crash, money mint),
+**High** (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), **Medium** (partial mechanic, hidden state, material agent
+friction), **Low** (localized schema/document/helper drift).
 
-| ID | Severity | One line |
-|---|---|---|
-| GD-F01 | Low | Prompt claims no housing-cap entry; source has the bounded `guardian_dog: 4` entry |
-| GD-F02 | Low | Sale-attempt rejection code for a dog not verified |
-| GD-F03 | Low | Dog age/lifecycle row not re-read this session |
+Totals: 1 Critical, 0 High, 1 Medium, 7 Low. All are source-verified; none was
+runtime-probed.
 
-## GD-F01 - Housing entry drift (Low)
+---
 
-- Where: `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`.
-- Fix: update the prompt/notes; no code change (the cap is safe).
-- Positive regression: a fifth dog is rejected by both species and housing caps.
-- Negative regression: four dogs accepted.
-- Re-verified: `HERD_HOUSING_CAPS.guardian_dog = WORKING_DOG_CAP` (`livestock-constants.ts:16,64`) and `HERD_CAPACITY_CAPS.guardian_dog = WORKING_DOG_CAP` (`registry-livestock-sales.ts:1500-1509`); a fifth dog returns `WORKING_DOG_LIMIT_EXCEEDED` (`registry-livestock-sales.ts:1749-1761`). (source-verified)
+## Critical
 
-## GD-F02 (Low, corrected) - Sale rejection
+### GD-04 - The auction outlet pays cash for a guardian dog
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` (auction branch) with `#auctionBookValueCentsPerHead`; `predation`/product paths are not consulted.
+- **What:** the no-product identity is enforced on the product and processor paths, but the live auction path prices any herd from `herd.valueCents/head`. For a dog there is no cull product, so the base is the 40,000 c purchase basis times welfare, less 200 bps commission, yardage, 2.5 % shrink and transport - a real cash payment and a `sale` movement for an animal that should have no sale outlet. With a welfare premium above 1 the net can approach or slightly exceed the purchase price. Economically it is a bounded book-value recovery rather than an unbounded mint, but the brief classifies any cash-for-dog path as Critical and the identity is breached.
+- **Exact fix:** in the auction branch (and `sell`/`cull` if they ever price a dog), refuse `guardian_dog` and any species without a `CULL_PRODUCT_BY_SPECIES` entry with a specific `NO_SALE_OUTLET` code pointing to `euthanize_livestock`/disposal or a transfer action.
+- **Positive regression:** `auction` on a dog returns `NO_SALE_OUTLET`, cash and head unchanged.
+- **Negative regression:** a swine auction still settles at its graded price.
 
-- Where: cull/sale module (unreadable in this session).
-- Fix: verify a specific non-destructive code; if absent, add `WORKING_DOG_NOT_SALEABLE`.
-- Positive regression: selling a dog returns a specific code and no cash.
-- Negative regression: a saleable species is unaffected.
-- Corrected: the sale is not rejected with a specific code. `CULL_PRODUCT_BY_SPECIES` has no dog row (`animal-enterprises.ts:148-156`) and the cull weight/price tables have no dog row (`livestock-breeding.ts:116-140`), so `defaultCullPriceCentsPerHead` returns 0 (`:148-166`) and `sellLivestock` settles `OK` at 0c/head, posts no cash or revenue (`registry-livestock.ts:2902-2916`), removes the head and writes off its book value. That is a non-destructive zero-price transfer, not a money mint, but it is also not the specific rejection the brief expects. (source-verified)
-- Improved fix: add an explicit `WORKING_DOG_NOT_SALEABLE` (or `WORKING_DOG_TRANSFER_ONLY`) rejection before the generic live-head sale, or route dog removal through an explicit disposal/transfer action. Regression scenarios: (positive) selling a dog returns the specific code with no cash and no head change; (negative) a feedlot or dairy sale is unaffected; (guard) a dead dog still returns the deadstock code first.
+---
 
-## [INVALIDATED] GD-F03 - Lifecycle row (Low)
+## Medium
 
-- Where: `livestock-cohorts.ts` (unreadable in this session).
-- Fix: retry verification; no code change assumed.
-- Positive regression: aged dog replacement decision priced at acquisition cost.
-- Negative regression: healthy young dog stays prime.
-- Reason: `SPECIES_LIFECYCLE_BASELINES.guardian_dog = { daysToMarket: 0, feedConversionRatio: 3, dailyMortalityRate: 0.0002, manureKgPerHeadPerDay: 0.5 }` (`calibrated-livestock.ts:87-92`); there is deliberately no growth-curve entry (`livestock-growth.ts:48-135`), and the general cull branch handles the species (`livestock-cohorts.ts:1690-1700`). No code change is needed. (source-verified)
+### GD-05 - `workingAnimal` is persisted but never read
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:2261` (writer); `src/farmbench/engine/state/herd-state.ts#HerdState.workingAnimal` (type); no reader anywhere.
+- **What:** the working-animal classification is a stored flag with no consumer; all behaviour keys on `speciesId === 'guardian_dog'`.
+- **Exact fix:** consume it in `species-husbandry.ts#guardianWalkReduction` / `predation.ts#assignGuardian`, or remove the field.
+- **Positive regression:** the guardian gate names the persisted flag and still refuses a non-guardian.
+- **Negative regression:** non-working species are unaffected.
 
-## New findings (enhancement pass)
+---
 
-### NEW-01 - Guardian walk has no effect until the dog's own predation seam is registered (Medium)
+## Low
 
-- Where: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (`walk_guardian_dogs`, `:453-481`), `src/farmbench/engine/predation.ts#assignedGuardianReduction`/`#assignGuardian` (`:272-294`, `:304-345`), `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (`:2054-2108`).
-- Why: a freshly bought dog herd has no `predation` record - `registerPredation` is the only writer (`predation.ts:232-262`) and purchase does not seed one. The walk chore stamps `predation.guardianWalkYearIndex/Day` only when that record already exists (`species-husbandry.ts:465-481`), and `guardianWalkReduction` reads only `herd.predation` (`:590-634`), so `assignGuardian` returns `GUARDIAN_WALK_STALE` (`predation.ts:327-329`). The documented chain ("buy it ... walk it ... then assign_guardian", `tools/registry/predation.ts:32`) and the yard-siting alert (`species-husbandry.ts:702-731`) never mention `manage_predation action=register` on the dog herd, so the walk silently has no protective effect. (source-verified)
-- Fix: seed the predation seam for working animals at purchase (or have `walk_guardian_dogs` create it), and add `register` to the documented chain and the yard alert. Positive regression: buy -> walk -> assign works without a hidden step, and `predationRisk` falls. Negative regression: a dead or stale dog is still rejected. (runtime not re-probed)
+### GD-01 - The brief's guardian registration path is stale
+- **Where:** `predation.ts#installPredatorControl` (`PREDATOR_CONTROLS` has no guardian_dog; the risk function filters legacy guardian controls) vs `predation.ts#assignGuardian`.
+- **What:** the brief says the dog is registered through `installPredatorControl`; current source uses `assign_guardian` and ignores legacy controls.
+- **Exact fix:** correct the brief/`lat.md` text; no code change.
+- **Positive regression:** docs name `assign_guardian`.
+- **Negative regression:** installing a fence still works.
 
-### NEW-02 - `walk_guardian_dogs` is not a `CARE_TASK_SPECS` id (Low)
+### GD-02 - `walk_guardian_dogs` is not a `CARE_TASK_SPECS` id
+- **Where:** `species-husbandry.ts#SPECIES_CHORES.walk_guardian_dogs` vs `care.ts#CARE_TASK_SPECS`.
+- **What:** the walk chore is real but lives in the species-chore table, not the care-task table named by the brief.
+- **Exact fix:** correct the brief/`lat.md`; no code change.
+- **Positive regression:** docs name the species chore.
+- **Negative regression:** `husbandry_task` unchanged.
 
-- Where: `src/farmbench/engine/care.ts#CARE_TASKS` (`:22-39`), `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (`:213-219`).
-- Why: the walk exists only as a species chore, so the care-task surface (`husbandry_task`, care projections and care-task records) cannot express it, even though it is a paid health chore. It is reachable through `perform_species_chore` (`tools/registry/species-husbandry.ts:71`), so the capability is not dead - the two task taxonomies simply disagree. (source-verified)
-- Fix: add a `walk_guardian_dogs` care task (or a documented alias into the species-chore path) so care projections and the chore agree. Positive regression: the walk appears in both the care-task and species-chore surfaces with the same cost/health effect. Negative regression: the species-chore path and its 7-day interval are unchanged. (runtime not re-probed)
+### GD-03 - The "no housing cap entry" premise is stale
+- **Where:** `livestock-constants.ts#HERD_HOUSING_CAPS.guardian_dog = WORKING_DOG_CAP`.
+- **What:** the species has a housing cap entry (4); the absence is handled safely everywhere anyway (`?? 100` fallbacks).
+- **Exact fix:** correct the brief/`lat.md` text; no code change.
+- **Positive regression:** docs match source.
+- **Negative regression:** the cap still refuses a fifth dog.
 
-## Enhancement pass summary
+### GD-06 - A `yard` herd is scored as confined
+- **Where:** `livestock-welfare.ts#herdWelfare` (housing kind undefined -> `(herd.housing ?? 'confined') === 'range' ? 20 : 12`).
+- **What:** an outdoor working dog gets the confined housing score and a `confined` issue, even with a secured, sheltered yard.
+- **Exact fix:** map `housing === 'yard'` to the outdoor points and read `yardSiting` for facilities.
+- **Positive regression:** a secured yard scores as outdoor housing.
+- **Negative regression:** indoor species unchanged.
 
-- GD-F01: Confirmed (Low) - housing/species caps exist and are enforced.
-- GD-F02: Corrected (Low) - sale settles OK at 0c/head; no specific rejection, no mint.
-- GD-F03: Invalidated (Low) - calibrated baseline row exists; no growth curve by design.
-- NEW-01: New (Medium) - walk needs the dog's own registered predation seam.
-- NEW-02: New (Low) - walk chore is outside the care-task taxonomy.
-- Runtime: not re-probed (no probe authorized).
+### GD-07 - No dog-specific thermal alert
+- **Where:** `src/farmbench/engine/observe-alerts.ts`.
+- **What:** heat/cold reaches health, but no alert names `shelter`, `repair_yard` or `water_yard` before loss.
+- **Exact fix:** add a `dog:thermal:<herd>` alert on heat onset or dangerous wind chill when the yard is unsheltered.
+- **Positive regression:** the alert appears before health loss.
+- **Negative regression:** a sheltered yard gets no alert.
+
+### GD-08 - A dead dog's id remains in `guardianHerdIds`
+- **Where:** `predation.ts#assignedGuardianReduction` (contribution 0 but id kept).
+- **What:** the risk math is correct; the persisted list is stale and can mislead a status read.
+- **Exact fix:** prune dead ids on the death settlement or in the reduction loop and report them.
+- **Positive regression:** the list no longer names a dead dog.
+- **Negative regression:** a live dog stays listed.
+
+### GD-09 - No fixed-seed paired proof of the deterrence magnitude
+- **Where:** `docs/reference/scripted-year-baseline.json` (no guardian-dog lens).
+- **What:** the direction of the effect is source-verified; the economic magnitude is unproven.
+- **Exact fix:** add a zero-dog vs 1-4-dog counterfactual lens on a fixed seed and publish the avoided-loss delta.
+- **Positive regression:** a published delta.
+- **Negative regression:** the no-op seed is unchanged.

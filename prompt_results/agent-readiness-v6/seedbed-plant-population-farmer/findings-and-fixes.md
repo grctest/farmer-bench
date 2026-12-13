@@ -1,104 +1,55 @@
-# Findings and fixes -- seedbed and plant-population farmer
+# Findings and fixes - seedbed and plant-population farmer
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed. Counts (enhanced): 0 Critical, 0 High, 0 Medium,
-4 Low; 1 Medium invalidated (SP-01, already implemented in current source).
+Ranked, source-verified against current source. No runtime probe.
 
----
+Counts: **Critical 0, High 1, Medium 2, Low 1**.
 
-## [INVALIDATED] SP-01 (Medium) -- Population target is not surfaced by `get_field_status`
-
-- Evidence class: source-verified (current code invalidates the original claim).
-- Invalidated: `get_field_status` now publishes `targetPlantsPerAcre` (`observability.ts:640-645`)
-  and an `establishment` block containing `populationFactor`, `seedQuality`,
-  `yieldPotentialPerAcre` and `seedPopulationBand` (`observability.ts:1145-1150` ->
-  `w3-read-tools.ts:84-104`). The proposed fix (both fields) is already implemented; no action.
-- Original claim (kept for history): the stand persists `targetPlantsPerAcre`
-  (`src/farmbench/engine/crop-completion.ts:1119-1123`) and replant advice reads it, but
-  `get_field_status` had no target-population readout.
+Prior ids (P5-*, SP-*) were historical hints. SP-03 re-derives as resolved (`crustingEmergenceLossFraction` gets the real texture; the loam-hardcoded wrapper is deprecated, `src/farmbench/engine/timing-curves.ts:230-244`).
 
 ---
 
-## SP-02 (Low) -- Mass/volume units can be read as seeds
+## F-SP-01 - Zoned planting trusts a caller `seedSkuId` at the signed-programme gate and persists it as lot identity (High)
 
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`
-  (`:85`-`:91`).
-- Why: when `seedRateSeedsPerAcre` returns `null` (no seed-count metadata for a `lb/ac` or
-  `bu/ac` rate), the code falls back to `rawSeedsPerAcre`, treating pounds/bushels as a seed
-  count. For catalog crops `assertSeedPopulations` prevents this, but the fallback silently
-  mis-scales any future crop without metadata.
-- Exact fix: when the unit is mass/volume and conversion returns `null`, skip the population
-  factor (or reject with a specific code) instead of substituting the raw quantity.
-- Regression scenario (positive): a `seeds/ac` rate uses the raw quantity directly.
-- Regression scenario (negative): a `lb/ac` rate with no metadata must not be interpreted as
-  seeds/acre.
-- Re-verified: `crop-interventions.ts:82-91` (source-verified) -- the `?? rawSeedsPerAcre`
-  fallback is unchanged; `assertSeedPopulations` still guards catalog crops
-  (`catalog/seed-populations.ts:268`, called from `catalog/crops.ts:109`).
+- Exact location: `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (`:2048-2055` gate, `:2110-2112` persisted effectData), downstream `src/farmbench/engine/crop-zones.ts:576-578` and `src/farmbench/engine/state/realism-contracts.ts:38`.
+- Why: the whole-field path derives the SKU from the named seed lot's product id or `seedProductId` (`registry-work-order-planting.ts:1252-1275`), but the zoned path reads `input['seedSkuId']` verbatim when it is a string, uses it for `seedSkuGateMet`, and copies it into `effectData.seedSkuId`. An agent holding an unapproved seed lot can pass an approved SKU string, clear the programme gate, and have the forged identity persisted on the zone stand. This is a caller-trusted identity at a compliance gate.
+- Exact fix: derive the SKU from the seed lot (`state.inventory.find(lot => lot.id === seedLotId)?.productId`) or `seed-<cropId>`, exactly as the whole-field path; echo any caller value as `ignoredArgs` and never persist it.
+- Positive regression: zoned planting of an unapproved corn lot with `seedSkuId: 'seed-corn'` is refused `UNKNOWN_PRODUCT` naming the lot's real SKU.
+- Negative regression: a legitimate approved lot still plants, and the stored `seedSkuId` equals the lot's `productId`.
 
----
-
-## SP-03 (Low) -- `SEEDEBED_ESTABLISHMENT_BONUS_PCT` is a fraction
+## F-SP-02 - No catalog-default target population, so the thin-stand and replant alerts are dead by default (Medium, prior SP-01)
 
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/crop-interventions.ts` (`:126`, used `:117`, `:121`).
-- Why: the constant is named `_PCT` but is `0.08` and is used both as the bonus and as the
-  upper cap (`1 + SEEDEBED_ESTABLISHMENT_BONUS_PCT`). The naming invites a future caller to
-  pass `8` for "8 percent".
-- Exact fix: rename to `SEEDBED_ESTABLISHMENT_BONUS_FRACTION` (value 0.08) and update callers,
-  or store `8` and divide by 100 at use.
-- Regression scenario (positive): a fully prepared same-year seedbed gains exactly 8%.
-- Regression scenario (negative): a prior-year seedbed flag gains 0%.
-- Re-verified: `crop-interventions.ts:117,121,126` (source-verified) -- the constant is still
-  `0.08` and is still used both as the bonus scale and as the `1 +` cap; the `SEEDEBED` typo is
-  unchanged.
+- Exact location: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (`:1118-1123`), `src/farmbench/engine/phenology.ts#createCropStand` (`:410-419`), thin-stand alert `src/farmbench/engine/observe-alerts.ts:1239-1248`.
+- Why: for every crop except canola, `targetPlantsPerAcre` is stamped only when the caller passed `targetPopulationPerAcre`; without it `createCropStand` never stamps `emergedPlantsPerAcre` either, and the alert requires both. A default planting therefore cannot produce the advertised early warning or drive `replantRecommended`; only an agent that already knows to pass a target gets the mechanic. The catalog band is available through `get_seed_population_guide` (`src/farmbench/tools/registry/w3-read-tools.ts:351-380`).
+- Exact fix: derive the default target from the crop catalog (`typical_final_stand_fraction` x planted rate - the same source canola uses) in `applyPlantCompletion`, and keep an explicit caller target authoritative.
+- Positive regression: planting corn with default args stamps a catalog-derived target, and a simulated 60% emergence raises the alert naming `get_replant_advice`.
+- Negative regression: a healthy 95% stand raises no alert, and an explicit caller target still wins.
 
----
-
-## SP-04 (Low) -- Stale note: plate/meter/cleanout were "warning-only"
-
-- Evidence class: source-verified (current code), historical (prior note).
-- File/symbol: `src/farmbench/tools/registry-work-order-planting.ts` (`:1162`, `:1179`, `:1197`).
-- Why: the prior SP-02 said mismatches only warn. Current source returns blocking codes
-  `PLATE_MISMATCH`, `METER_MISMATCH`, `TENDER_CLEANOUT_REQUIRED` with `enablingTool:
-  configure_machine`. The note is stale.
-- Exact fix: update the audit note to record the hard gate.
-- Regression scenario (positive): matching plate/meter and verified cleanout -> order proceeds.
-- Regression scenario (negative): mismatched plate -> `PLATE_MISMATCH`, no order booked.
-- Re-verified (corrected line refs): the hard gates now sit at
-  `registry-work-order-planting.ts:1168` (`PLATE_MISMATCH`), `:1185` (`METER_MISMATCH`) and
-  `:1204` (`TENDER_CLEANOUT_REQUIRED`), each with `enablingTool: configure_machine`
-  (source-verified). The finding itself is confirmed; only the cited line numbers drifted.
-
----
-
-## SP-05 (Low) -- Deprecated crusting helper hard-codes loam
+## F-SP-03 - Planter-setup validation is substring-based and silently dropped on the zoned path (Medium, prior SP-02)
 
 - Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/timing-curves.ts#crustingStandFactor` (`:233`, `:244`).
-- Why: the deprecated wrapper calls `crustingEmergenceLossFraction(rain, 'loam')`, so any
-  remaining caller would get loam behaviour regardless of the field texture, while the live
-  path (`crop-zones.ts:1585`) passes the real texture. Two paths can disagree.
-- Exact fix: delete the wrapper (no live caller) or make it accept a texture argument and
-  delegate faithfully.
-- Regression scenario (positive): live path on clay_loam uses clay_loam bands.
-- Regression scenario (negative): a sandy field must not get loam crusting loss.
-- Re-verified: `timing-curves.ts:233-245` (source-verified) -- the wrapper still calls
-  `crustingEmergenceLossFraction(rainMmSincePlanting, 'loam')` at `:244`, and grep finds no
-  caller of `crustingStandFactor` outside its own definition.
+- Exact location: whole-field checks `registry-work-order-planting.ts:1202-1251`; zoned path `:2030-2130` (no validation or persistence of depth, downforce, plate, meter, tender, weight, tyre; only `populationFactor` echoed as ignored at `:2196-2204`); downstream consumer `src/farmbench/engine/crop-completion.ts#plateMeterEstablishmentFactor`.
+- Why: `seedPlateId.toLowerCase().includes(cropId)` accepts a fabricated token such as `corn_whatever`, and omitting the plate is neutral. On a zoned field the same arguments are neither validated nor copied into each zone's effectData, so the establishment penalties never apply there and the caller's setup choices are silently lost.
+- Exact fix: validate against the catalog's real plate/meter ids for the crop and machine instead of substring matching; fan the setup fields into each zone's effectData or reject/echo them as `ignoredArgs` on the zoned path.
+- Positive regression: an unknown plate id returns `PLATE_MISMATCH`; zoned planting with `downForcePsi` prices it in settlement or reports it in `ignoredArgs`.
+- Negative regression: the correct catalog plate and a valid downforce still plant, with non-zoned behavior unchanged.
+
+## F-SP-04 - Partial seed inventory is not consumed; full provisional cash cost is charged while stock remains (Low)
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry-work-order-planting.ts#resolveSeedInventory` (`:434-461`), `#postPlantingSeedExpense` (`:504-571`).
+- Why: on the whole-field path inventory is consumed only when `matchingSeedQty >= seedUnits`; with half the seed in stock the handler posts the full provisional seed expense to cash and leaves the existing lots untouched, so the covered half is paid twice (cash now, leftover later). The zoned path uses `consumeSeedInventoryForPlantOrder` after a full-stock gate and does not have this half-paid state.
+- Exact fix: consume `min(matchingSeedQty, seedUnits)` and charge only the remainder in cash.
+- Positive regression: ordering 100 units with 50 in stock posts 50 units of inventory credit and 50 units of cash.
+- Negative regression: zero stock keeps the current full-cash path, and full stock posts no cash.
 
 ---
 
-## Enhancement pass summary
+## Not filed (checked and cleared)
 
-| ID | Severity | Disposition |
-| --- | --- | --- |
-| SP-01 | Medium | Invalidated -- `get_field_status` now surfaces `targetPlantsPerAcre` and the `establishment.populationFactor` block (`observability.ts:640-645`, `:1145-1150`). |
-| SP-02 | Low | Confirmed -- fallback unchanged (`crop-interventions.ts:82-91`). |
-| SP-03 | Low | Confirmed -- `SEEDEBED_ESTABLISHMENT_BONUS_PCT = 0.08` used as fraction (`:117`, `:121`, `:126`). |
-| SP-04 | Low | Corrected -- hard gates confirmed, cited lines moved to `1168`/`1185`/`1204`. |
-| SP-05 | Low | Confirmed -- deprecated wrapper hard-codes `'loam'` (`timing-curves.ts:244`) and has no caller. |
-| NEW | -- | None added; no additional defect was found in the seedbed/population area that meets the evidence standard. |
-
-Counts: confirmed 3, corrected 1, invalidated 1, new 0.
+- SP-03: crusting loss uses actual texture; the deprecated wrapper is labelled.
+- Seed-rate units: converted through `seedRateSeedsPerAcre`; the crop loader asserts populations.
+- Trafficability: blocked work names the operation and honours `trafficOverride` with priced mud wear/fuel.
+- Queued orders: no stand is created and no seed is charged until a machine/operator binds.
+- Frost/replant: a replant is gated on a failed stand or recorded recommendation, and recovery is explicit.

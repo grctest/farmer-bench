@@ -1,86 +1,121 @@
 # Findings and fixes - dairy cow
 
-No runtime probe was run; all findings are source-verified or explicitly marked unverified.
+Severity: **Critical** (core-loop blocker, state corruption, harness crash, money mint),
+**High** (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), **Medium** (partial mechanic, hidden state, material agent
+friction), **Low** (localized schema/document/helper drift).
 
-| ID | Severity | One line |
-|---|---|---|
-| DC-01 | Medium | Production dries off at day 245 but the alert fires at day 305 (argument mismatch) |
-| DC-F02 | Medium | Calving resets the herd age clock to 0 |
-| DC-02 | Low | "Two SCC discount tables" caveat appears stale - both wrappers use `milkSettlementMultiplier` |
-| DC-F03 | Low | Stale `createLivestockSystem` citation |
-| DC-F04 | Low | `headWeightedTankTempC` has only an in-module caller; live path not confirmed |
-| DC-F06 | Low | `sire-dairy-001` genetics row could not be verified this session |
+Totals: 2 High, 6 Medium, 7 Low. All are source-verified; none was runtime-probed.
+DC-01 and DC-02 preserve prior caveat ids and are re-derived from current source.
 
-## DC-01 - Dry-off mismatch (Medium)
+---
 
-- Where: `src/farmbench/engine/calibrated-livestock.ts#dairyDryOffDue` (245) vs `src/farmbench/engine/observe-alerts.ts` `shouldDryOff(herd.lactationDay)` (default 0 -> 305).
-- Fix: pass the 60-day dry period (or call `dairyDryOffDue`) in the alert.
-- Positive regression: alert and production stop agree on day 245.
-- Negative regression: neither fires on day 244.
-- Re-verified: `observe-alerts.ts:1728` calls `shouldDryOff(herd.lactationDay)` with the default `dryPeriodDays = 0`, i.e. day 305 (`dairy-operations.ts:1000-1005`); production stops at `livestock-tick-helpers.ts:511` via `dairyDryOffDue` (245, `calibrated-livestock.ts:318-327`); the Night breeding pass already passes `CALIBRATED_DAIRY.dryPeriodDays` and pins an open cow's clock at 245 (`livestock-breeding.ts:275-281`). (source-verified)
-- Improved fix: call `dairyDryOffDue(herd.lactationDay)` in the alert so one authority serves production, breeding and alerts. Note that an open cow's `lactationDay` is pinned to 245 each Night, so the 305-day alert can only fire for a bred cow; the alert should also cover the pinned case. Regression scenarios: (positive) an open cow and a bred cow both alert at day 245 and production stops there; (negative) no alert at day 244; (guard) a bred cow past day 305 is not double-alerted and the 245 pin still holds for an open cow.
+## High
 
-## DC-F02 - Age clock (Medium)
+### DC-03 - Milk catalog price is 2.2x its documented anchor
+- **Where:** `src/farmbench/catalog/data/products/livestock.json` milk row (`amount_cents: 42`, unit `lb`, note "$19/cwt anchor ~42c/lb"); consumed by `src/farmbench/tools/livestock/registry-livestock-sales.ts#livestockProductBaseQuoteCents`.
+- **What:** $19/cwt = 19 c/lb; 42 c/lb is 19 c/lb converted to per-kg (19 x 2.2046). Every milk sale pays 2.2x the Class III anchor, while component/SCC adjustments are computed against the 1,850 c/cwt Class III base (`dairy-operations.ts#MILK_CLASS_III_BASE_CENTS_PER_CWT`).
+- **Exact fix:** set milk `base_price.amount_cents` to `19` with unit `lb` (or use unit `kg` and convert the lot unit), then have `livestockProductBaseQuoteCents` assert the unit.
+- **Positive regression:** 25 lb/day settles at 475 c before quality, matching $19/cwt.
+- **Negative regression:** the fat/protein and SCC multipliers still apply on top.
 
-- Where: `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`.
-- Fix: separate dam and newborn clocks.
-- Positive regression: aged cow keeps its cull age after calving.
-- Negative regression: calf colostrum window unchanged.
-- Re-verified: the calving branch returns `daysSinceBirth: 0` (`livestock-breeding.ts:334`) and `lactationDay: 0` for dairy (`:342`; the lactation reset is correct). `daysSinceBirth` is the dairy lifespan/cull input (`livestock-cohorts.ts:1601`), so a calved cow reads as newborn to the cull logic. (source-verified)
+### DC-04 - A mature cow cannot re-breed for 450 days after calving
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock` (readinessAge = `daysSinceBirth`), `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (returns `daysSinceBirth: 0` at calving), `BREEDING_WINDOWS.cow.minAgeDays = 450`; the same gate in `src/farmbench/engine/advanced-reproduction.ts#isBreedingReady`.
+- **What:** after calving the herd's age clock restarts, so the 450-day cow floor overrides the 60-day `REBREEDING_WAIT_DAYS.cow`. The next calving is at least 733 days later, not the 365-day cycle the 305+60 model implies, and timed AI is blocked too.
+- **Exact fix:** persist a mature age (born date or parity) separate from the newborn clock, or apply the age floor only when the herd has no calving history.
+- **Positive regression:** a cow 60 days post-calving at BCS 3 breeds.
+- **Negative regression:** a heifer under 450 days is refused with `BREEDING_NOT_READY`.
 
-## DC-02 - SCC table (Low)
+---
 
-- Where: `dairy-operations.ts#milkSccDiscountFactor`, `livestock-depth.ts#sccDiscountFactor`.
-- Fix: none; update the prompt note. Reopen if a second table appears.
-- Positive regression: equal SCC -> equal discount everywhere.
-- Negative regression: invalid SCC rejected.
-- Re-verified: both wrappers delegate to `milkSettlementMultiplier` (`dairy-operations.ts:1036-1043`, `livestock-depth.ts:341-342`), whose SCC leg is `sccPriceAdjustmentCentsPerCwt` (`dairy-operations.ts:1089-1134`, `calibrated-livestock.ts:282-316`). No second live table exists; the prompt's "still open" caveat is doc drift. (source-verified)
+## Medium
 
-## DC-F03 (Low, corrected) - Stale citation
+### DC-01 - Dry-off authority: day 245 vs the 305-day lactation
+- **Where:** `src/farmbench/engine/dairy-operations.ts#DAIRY_DRY_OFF_LACTATION_DAY` (= 305-60 = 245), `#dairyDryOffDue`; `src/farmbench/engine/calibrated-livestock.ts#woodLactationYieldLbPerDay` (zero past 305); `livestock-tick-helpers.ts#productUnitsPerHead` (zero when due).
+- **What:** milking stops at 245, so the dry period is 120 days and the published 305-day RHA is unreachable.
+- **Exact fix:** dry off relative to the next calving date (due - 60) or document a 245-day milking window and recompute the RHA.
+- **Positive regression:** the realized 305-day total matches the RHA band.
+- **Negative regression:** a late-bred cow is not dried 60 days before calving.
 
-- Where: prompt section 1.
-- Fix: point to `registry-livestock-sales.ts#buyLivestock`.
-- Corrected: `createLivestockSystem` does exist - it is the herd tick system at `src/farmbench/engine/livestock.ts:368`, constructed in `src/farmbench/engine/systems.ts:194` - so the citation is stale only in that it is not the acquisition path. Acquisition is `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1677`). (source-verified)
+### DC-02 - Two SCC authorities
+- **Where:** `dairy-operations.ts#MILK_SCC_THRESHOLDS` (limit 400k) in `#milkAndBlock`/`#milkGrade` vs `calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` (penalty 350-500k, reject 750k) in `#milkSettlementMultiplier`.
+- **What:** a 450k lot is dumped at collection but would be paid a penalty; a 600k cow passes collection but would be rejected at settlement.
+- **Exact fix:** import the calibrated bands into `milkAndBlock` and use one table.
+- **Positive regression:** a 450k cow is treated the same at both gates.
+- **Negative regression:** a <=100k cow keeps the premium at both.
 
-## [INVALIDATED] DC-F04 - Tank-temp helper (Low)
+### DC-05 - Three mastitis-antibiotic withdrawal values
+- **Where:** `livestock-husbandry.ts#TREATMENT_PRODUCT_RULES` (`mastitis-antibiotic` 96 ticks), vs `herd-health-programme.ts` and `animal-care.ts` (`(milkDiscardMaxHours/24)*4 = 16` ticks), vs `ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscard*` (72-96 h).
+- **What:** the 96-hour milk discard was copied as 96 *ticks* (24 days) in the product table, 6x the calibrated discard.
+- **Exact fix:** add a separate milk withdrawal (hours) beside the meat withdrawal and use it in every mastitis path.
+- **Positive regression:** milk returns after ~4 days while meat stays held.
+- **Negative regression:** a non-mastitis antibiotic keeps its meat clock.
 
-- Where: `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC` (caller at line 379 inside the module).
-- Fix: confirm the line-379 caller is reachable from the tick; otherwise wire it or mark advisory.
-- Positive regression: mixed-herd tank temperature is head-weighted in the live status.
-- Negative regression: one herd returns its own temperature.
-- Reason: `headWeightedTankTempC` (`dairy-operations.ts:352`) is consumed by `bulkTankObservation` (`dairy-operations.ts:372-385`), which is called from live observation, sale and care paths - `observe.ts:309,557`, `observe-views.ts:2653,2676,3667`, `registry-livestock-sales.ts:819`, `animal-care.ts:1961`. The prompt's "no live caller yet" note is stale. (source-verified)
+### DC-06 - Newborn calves count as milking head
+- **Where:** `livestock-breeding.ts#advanceHerdGestation` (head += litter) and `livestock-tick-helpers.ts#productUnitsPerHead`/`livestock.ts#updateLivestock` (per-head milk x head).
+- **What:** each calving permanently raises the milk base by one head until the calf is sold.
+- **Exact fix:** track `milkingHead` separately and multiply yield by it.
+- **Positive regression:** a calving does not raise milk.
+- **Negative regression:** dry-off still zeroes yield.
 
-## [INVALIDATED] DC-F06 - Genetics row (Low)
+### DC-07 - Bulk tank is not a hard prerequisite at collection
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` (capacity checked only when a `bulk_tank` machine is found).
+- **What:** a parlor with no tank can collect unbounded milk, and the capacity cap is skipped.
+- **Exact fix:** require a delivered bulk tank for dairy milk collection and derive the cold chain only from it.
+- **Positive regression:** no tank -> refusal naming `buy_machine`.
+- **Negative regression:** with a tank, collection and the cap are unchanged.
 
-- Where: catalog genetics data (unreadable this session).
-- Fix: retry verification; no code change assumed.
-- Positive regression: `sire-dairy-001` merit reaches `selectionIndex`.
-- Negative regression: an unknown sire id is rejected.
-- Reason: `sire-dairy-001` exists with `milk_lb` 1200, `fat_lb` 45 and `protein_lb` 38 (`src/farmbench/catalog/data/genetics/genetics.json:5-22`); reference animals are validated (`catalog/genetics.ts:23-37`) and consumed for dairy merit (`livestock-genetics.ts:814-826`, `836-859`) and `selectionIndex` (`livestock-genetics.ts:238-253`). No code change is needed. (source-verified)
+### DC-08 - HPAI quarantine clearable by vet
+- **Where:** `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` -> `livestock-disease.ts#clearHerdDisease`.
+- **What:** a paid vet visit removes the HPAI disease/quarantine (cow sale unblocks) while the milk hold remains; no reportable guard exists.
+- **Exact fix:** refuse to clear reportable orders (`high_path_ai`, `asf`, `prrs`) until they expire or a depopulation path runs.
+- **Positive regression:** vet refusal keeps both blocks.
+- **Negative regression:** a respiratory infection still clears.
 
-## New findings (enhancement pass)
+---
 
-None added. The open questions were documentation drift (DC-F03, DC-F04, DC-F06) rather than new defects; no new dairy-cow defect was established in this pass.
+## Low
 
-## Enhancement pass summary
+### DC-09 - Documented daily lactation curve has no caller
+- **Where:** `dairy-operations.ts#lactationCurveFraction` (no callers); `#dailyMilkKg` uses Wood.
+- **What:** the docs describe `1 - exp(-5*days/305)` as the daily path, but the live path is Wood.
+- **Exact fix:** delete it or correct the documentation.
+- **Positive regression:** docs and code name one curve.
+- **Negative regression:** no state change.
 
-- DC-01: Confirmed (Medium) - three dry-off call sites still disagree; improved fix.
-- DC-F02: Confirmed (Medium).
-- DC-02: Confirmed (Low) - single live SCC table; prompt caveat stale.
-- DC-F03: Corrected (Low) - the symbol exists as the tick system.
-- DC-F04: Invalidated (Low) - helper is live through `bulkTankObservation`.
-- DC-F06: Invalidated (Low) - catalog row exists and reaches dairy merit.
-- New: 0.
-- Runtime: not re-probed (no probe authorized).
+### DC-10 - RHA band not reached at the peak midpoint
+- **Where:** `calibrated-livestock.ts#CALIBRATED_DAIRY.rollingHerdAverageLbPerYear` (24,500-26,500) vs the Wood integral at 92.5 lb peak (~23,453 lb over 305 days).
+- **What:** only the top of the 85-100 peak band reaches the published RHA.
+- **Exact fix:** raise the Wood scale or narrow the published band.
+- **Positive regression:** the midpoint lands inside the band.
+- **Negative regression:** the peak-day shape is unchanged.
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+### DC-11 - The 2,190-day lifespan never fires for a productive cow
+- **Where:** `livestock-cohorts.ts#cullClassForHerd` (age from `daysSinceBirth`), reset at calving.
+- **What:** the age clock restarts each year, so "aged out" is unreachable while the cow calves.
+- **Exact fix:** read a persistent born-date/parity age.
+- **Positive regression:** an aged cow is flagged. Negative regression: a young cow is unchanged.
 
-Related fixes have been implemented in source since this report was written:
+### DC-13 - No dairy-specific heat alert naming the next action
+- **Where:** `src/farmbench/engine/observe-alerts.ts`.
+- **What:** heat is a generic forecast band; nothing names ventilation/water/cooling ahead of mortality.
+- **Exact fix:** add a `dairy:heat:<herd>` alert above `HEAT_BANDS.intakeOnsetC` naming `microclimate` and `water`.
+- **Positive regression:** the alert appears before a heat wave. Negative regression: no alert in moderate weather.
 
-- `FIX-DAIRY-CULL` - Dairy replacement priced from persisted lactation state. Source: `engine/dairy-operations.ts; tools/livestock/registry-livestock.ts`. Test: `tests/unit/engine/enh-dairy-cull.test.ts`.
+### DC-14 - No tank-check chore
+- **Where:** `care.ts#CARE_TASK_SPECS`.
+- **What:** a warm tank is the largest dairy loss, but there is no care task that reads the tank.
+- **Exact fix:** add a `tank_check` care task that reads `tankTempC` and offers `manage_dairy action=service_cooler`.
+- **Positive regression:** the chore appears with the current tank temperature. Negative regression: no effect for non-dairy species.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+### DC-15 - The calf is not a separate animal record
+- **Where:** `advanceHerdGestation` / herd aggregate.
+- **What:** a newborn calf is head on the dairy herd, not an individual with its own health/value, so it cannot be tracked until weaned (and it inflates milk, DC-06).
+- **Exact fix:** materialise newborn rows on the per-head table (`ageDays: 0`, `status: 'active'`).
+- **Positive regression:** the calf appears in herd detail. Negative regression: aggregate head is unchanged.
+
+### DC-16 - No dairy fixed-seed reference
+- **Where:** `docs/reference/scripted-year-baseline.json`.
+- **What:** repeatability and economics are unproven for this entity.
+- **Exact fix:** add a dairy careful-vs-neglect lens.
+- **Positive regression:** a published NAV delta. Negative regression: the no-op seed is unchanged.

@@ -1,27 +1,35 @@
-# Stage 3 — Feasibility gates
+# Stage 3 - Feasibility gates
 
-**Verdict: Partially functional.** Every named rejection code is implemented, specific and non-destructive, but the codes do not carry an enabling tool and the parcel-capability path can synthesize a free legacy right.
+**Stage question:** Are `parcelSupportsIrrigation`, `checkIrrigationFeasibility` and every rejection code specific, non-destructive and paired with an actionable next tool?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Gate | Condition | Code | Symbol (file:line) | Evidence |
-|---|---|---|---|---|
-| Parcel capability | needs `irrigation_pivot` or `home_yard` | (returns undefined → NO_WATER_RIGHT) | `engine/water-rights.ts:108` | source-verified |
-| Burst | live burst stamp | `PIPE_BURST_ACTIVE` (+ `enablingTool: repair_burst_pipe`) | `engine/water-rights.ts:655`, `:1093` | source-verified |
-| No right / expired | `ensureFieldWater` undefined | `NO_WATER_RIGHT` | `engine/water-rights.ts:678`, `:1442` | source-verified |
-| Soil saturated | `waterMm ≥ fieldCapacityMm` | `SOIL_SATURATED` | `engine/water-rights.ts:690` | source-verified |
-| Below wilting | `waterMm < wiltingPoint` and no stand | `BELOW_WILTING_POINT` | `engine/water-rights.ts:702` | source-verified |
-| Acreage | `acres > right.acres` | `WATER_RIGHT_ACREAGE_EXCEEDED` | `engine/water-rights.ts:719` | source-verified |
-| Volume | `mm > remainingRightMm` | `WATER_RIGHT_EXCEEDED` | `engine/water-rights.ts:731` | source-verified |
-| Capacity | `mm > capacityMm` (drought-adjusted, minus pumped today) | `WELL_CAPACITY_EXCEEDED` | `engine/water-rights.ts:746` | source-verified |
-| Order-time gate | shared by `irrigate_field`, `schedule_irrigation`, `schedule_fertigation` | mirrors the codes | `tools/registry/field-work-irrigation-gates.ts:32-143` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| A parcel supports irrigation only with `irrigation_pivot` or `home_yard` unless a right already exists | `src/farmbench/engine/water-rights.ts#parcelSupportsIrrigation` (111-119); `#ensureFieldWater` (198-201) | source-verified | confirmed |
+| Feasibility gates, in order: burst, no right, saturated, below wilting, acreage, annual limit, well capacity | `#checkIrrigationFeasibility` (643-760) | source-verified | confirmed |
+| Every named code is returned with detail: `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`, `SOIL_SATURATED`, `BELOW_WILTING_POINT` | `#checkIrrigationFeasibility` (658-760) | source-verified | confirmed |
+| Capacity rejection names remedies and an enabling tool | `#checkIrrigationFeasibility` (735-760) | source-verified | confirmed |
+| Order-time gate shared by irrigate, schedule_irrigation and schedule_fertigation | `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` (60-140) | source-verified | confirmed |
+| Settlement re-reads the same burst gate | `#applyBurstFromField` (1670-1707); `#applyIrrigateCompletion` (1692-1707) | source-verified | confirmed |
+| Rejections are non-destructive: no state change on refusal | `field-work-irrigation-gates.ts` (returns `state` unchanged per code); `water-rights.ts` (1670-1742) | source-verified | confirmed |
 
 ## Trace
 
-`irrigate_field` (order 15.1, `field_work`, phase `M/A/E`) invokes `assertIrrigationOrderGates(state, createIrrigateWorkOrder(...))` (`tools/registry/field-work.ts:452-470`). On failure the gate returns `{ state, code, data }` with the original state, so no order, water, cash or soil write occurs. `SOIL_SATURATED`/`BELOW_WILTING_POINT` are checked before permit accounting so a saturated field is refused even with allocation left. Capacity is the same `wellCapacityMm` used at settlement (`engine/water-rights.ts:746` vs `:1671`), so order-time and settlement agree.
+Order creation → `assertIrrigationOrderGates` → `checkIrrigationFeasibility` (burst → right → soil → acreage → limit → capacity) → refusal with code and enabling tool, or `water` persisted on the order. Completion re-checks burst and clamps to remaining limit/capacity with a disclosure notice.
 
-## Findings
+## Gaps
 
-- **DW-04 (Medium):** feasibility rejection data lacks `enablingTool` for all codes except the burst gate.
-- **DW-01 (High):** `parcelSupportsIrrigation` true with no right creates a free 3,000 LPM / 25 ML default well instead of rejecting.
-- Note: the setback breach is *not* a rejection here; it is a warning at order time and a 0.7 efficacy factor at settlement (see stage 8).
+- None source-verified.

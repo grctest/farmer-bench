@@ -1,31 +1,20 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year show the reserve constraining dispatch in settled work, or is reported capacity cosmetic?
+## Is the reserve constraining settled work, or cosmetic?
 
-## Evidence matrix
+Source evidence that it binds real dispatch:
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Capacity payload and queue statuses. |
-| Reachable | Yes | Every phase. |
-| Executed | Not re-probed | No runtime probe authorized. |
-| Effective | Source-verified | `index.ts` 758-778. |
-| Observable | Yes | `availableCrewHours`, `schedulableCrew`, `queued`. |
-| Settled/durable | Yes | Work-order status in `FarmState`. |
-| Repeatable | Yes | Deterministic. |
+- The reserve is resolved once per scheduler pass and converted to `crewHoursBudget`; `bookingCrewSlots` is zero when the budget is exhausted (`src/farmbench/engine/scheduler/index.ts:734-742`).
+- The per-order hour share `remainingCrewHours / max(1, availableSlots + 1)` caps total progressed hours (`index.ts:830-834`).
+- The same helper feeds activation gating (`src/farmbench/tools/registry-work-order-activation.ts:1027`) and herd-work chore pricing (`engine/herd-work.ts:223-226`), so it changes decisions, not just a readout.
+- The capacity tool publishes `overheadReserveHours`, `overheadReserveHoursPerDay` and `availableCrewHours` from the same derivation (`tools/registry/scheduler.ts:212-285`), so the agent sees the number that binds.
 
-## Trace
+## What is not proven here
 
-- **Tool/schema:** `get_action_capacity`.
-- **Handler:** `scheduler.ts`, 198-335.
-- **Engine mutation:** binding/queueing of work orders (`index.ts`, 775-780).
-- **Scheduler/Night caller:** `createSchedulerSystem` -> `runScheduler`.
-- **Persisted state/invariants:** `WorkOrderState.status` and bindings.
-- **Observation/alert:** queued counts and phase-capacity reason.
-- **Ledger/NAV:** fuel/wear postings by the scheduler.
-- **Source symbol:** `src/farmbench/engine/scheduler/index.ts#runScheduler`.
-- **Evidence class:** source-verified; runtime not collected.
+- No `--seed 1` 365-day run was executed in this batch, so end-to-end evidence that the reserve changes settled outcomes across a season is **not re-probed**. The claim rests on the call graph above, not on runtime output.
+- `schedulableCrewSlots` is published but not used by dispatch (F2), so any external consumer relying on it gets a different bound than the engine applies.
+- `capacityTruthView.dispatchSlots` (`capacity.ts:1003-1008`) uses `boundMachineIds(...).length`/`boundOperatorIds(...).length` on arrays rather than Sets; dispatch uses Sets (`index.ts:1267-1270`). Duplicate holders would make the readout pessimistic - finding F4.
 
-## Result
+## Verdict
 
-Not verifiable at runtime in this audit. Source arithmetic shows the reserve reduces `crewHoursBudget` and can zero `bookingCrewSlots`, which forces queueing, so the reported capacity is not cosmetic. A `--seed 1` 365-day probe comparing queued-vs-active orders while varying hires is the needed runtime evidence.
+The reserve and slot bounds are functional and observable in the capacity tool; the truck/operator binding truth is the missing observability piece (F1).

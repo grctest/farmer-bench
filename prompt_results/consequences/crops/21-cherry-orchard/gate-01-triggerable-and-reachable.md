@@ -1,23 +1,20 @@
-# Gate 1 — Triggerable and reachable (cherry orchard)
+# Gate 1 — Triggerable and reachable
+
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
 ## Trace tuple
 
-| Element | Current source | Evidence | Verdict |
-|---|---|---|---|
-| Public tools/actions and schema | `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` (`src/farmbench/tools/registry/perennial-blocks.ts:137-589`) | source-verified | Pass |
-| Registration / availability | Appended at `src/farmbench/tools/registry.ts:155`; phases `M/A/E`/`*`; no `available` predicate (`registry.ts:747-771`) | source-verified | Pass |
-| Required args / aliases | field/crop/training alternatives (`registry.ts:374-378`); thin `fieldId`+`cropLoadPct` (`379`); aliases (`registry/perennial-blocks.ts:147-199,281-308`) | source-verified | Pass |
-| Handler | `registry/perennial-blocks.ts:200-235,247-269,309-331,343-372,384-392,403-431,443-455` | source-verified | Pass |
-| Engine mutation | `establishBlock`, `pruneBlock`, `thinFruit`, `harvestBlock`, `sellPerennialFruitLot`, `recordBlockYield`, `removeBlock` (`perennial-blocks.ts:328,431,478,850,1001,560,1193`) | source-verified | Pass |
-| Scheduler/Night caller | Synchronous owner-hour gate (`registry/perennial-blocks.ts:42-64`); winter injury from agronomy tick (`src/farmbench/engine/agronomy.ts:1310-1320`) | source-verified | Pass |
-| Persisted state | `field.perennialBlock` (`perennial-blocks.ts:367-387`), structures (`415`), fruit lot (`964-989`) | source-verified | Pass |
-| Observation / alert | `get_perennial_status` (`registry/perennial-blocks.ts:515-589`), `perennialBlockAlerts` (`perennial-blocks.ts:1395-1518`) in `observe-views.ts:3401` | source-verified | Pass |
-| Recovery | prune/thin/harvest/sell/remove | source-verified | Pass |
-| Buyer / disposal | `sellPerennialFruitLot` (`1001`); `disposePerennialFruitLot` (`1133`) | source-verified | Pass |
-| Ledger / NAV | Establishment `388-400`; care `536-543`; sale `1074-1086`; structure NAV `scoring.ts:584-590` | source-verified | Pass |
-
-## Gate verdict
-**Pass with a severe horizon caveat.** Every omission is reachable through a public tool, but a
-cherry harvest is unreachable within 365 **and** 730 days: `bearingAgeYears: 5`
-(`perennial-blocks.ts:141`) and `age < 5 → NOT_BEARING` (`863-864`). This is disclosed
-(`registry/perennial-blocks.ts:495-497`), not hidden.
+| Element | Evidence |
+|---|---|
+| Public tool/action and schema | `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `record_block_yield`, `sell_perennial_fruit`, `remove_perennial_block`, `get_perennial_status`, `get_perennial_profiles` |
+| Registration/availability predicate | `cherry` is a `PERENNIAL_PROFILES` key accepted by `isPerennialCropId` (`src/farmbench/tools/registry/perennial-blocks.ts`) |
+| Handler | `establishBlock`, `pruneBlock`, `thinFruit`, `harvestBlock`, `recordBlockYield`, `sellPerennialFruitLot`, `removeBlock` |
+| Engine mutation | `field.perennialBlock`, `PERENNIAL-<fieldId>` structure, `FRUIT-<fieldId>-<year>` lot, ledger |
+| Scheduler/Night caller | Synchronous tools; Night winter-injury stamp via `winterInjuryStampedField` (`src/farmbench/engine/agronomy.ts`) |
+| Persisted state | Block, structure condition/resale, four-entry history, year marks, field history |
+| Observation/alert | `perennialBlockAlerts`, `perennialBlockView` |
+| Recovery action | Prune, thin, removal, paid disposal |
+| Buyer/disposal gate | `sellPerennialFruitLot`, `disposePerennialFruitLot` |
+| Ledger/NAV settlement | `equipment`/`cash`, `labor`/`cash`, `cash`/`crop_sales`, `cash`/`equipment`, `losses`/`cash` |
+| Exact source symbol | `PERENNIAL_PROFILES.cherry`, `establishBlock`, `harvestBlock` |
+| Evidence class | source-verified |

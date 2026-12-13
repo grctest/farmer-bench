@@ -1,102 +1,129 @@
-# Findings and fixes — thermal-index early-warning farmer
+# Findings and fixes - thermal-index early warning
 
-Severity-ranked with exact file/symbol fixes.
+Fresh source-only audit. Every finding is source-verified at file/symbol level
+in the current tree. No runtime probe, dispatcher probe or live model provider
+was run (RULES.md), so no finding claims a runtime outcome. Carried items were
+re-checked against current source.
 
-## Summary
+Summary: **1 High, 2 Medium, 3 Low**.
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 4 |
+## TIE-01 - The broiler heat-window alert can throw past year end
 
-## Medium
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts`
+  broiler loop (`2890-2913`); `src/farmbench/engine/weather.ts#weatherForRunDay`
+  (`1974-1986`), `#weatherForStateRead` (`2035-2065`), `#dailyWeather` (`374-381`)
+- Why: the loop resolves `clock.day + offset` for offset 0..3 with
+  `yearIndex: clock.yearIndex`. `dailyWeather` throws for a day above 365,
+  `weatherForStateRead` swallows that and returns undefined, and
+  `weatherForRunDay` then throws `RangeError`. On the last days of the year -
+  guaranteed on day 365 - any broiler herd makes observation construction
+  throw. The adjacent feedlot loop has the intended guard
+  (`if (targetDay > 365) break`, `2918-2919`).
+- Exact fix: mirror the feedlot guard, or resolve the target as an absolute day
+  with year rollover:
+  `const targetDay = clock.day + offset; if (targetDay > 365) break;` (or pass
+  the rolled `day`/`yearIndex`).
+- Regression, positive: with a broiler herd and a cold day 365,
+  `buildObservation` completes and reports no hot window.
+- Regression, negative: on days 1-362 hot-window detection is unchanged.
 
-### M1 — Danger booleans carry no enabling tool and delivery is observation-only
+## TIE-02 - Two heat-danger rules disagree and the THI rule is dead
 
-- **Where:** `src/farmbench/engine/observe-views.ts` thermal block (`heatDanger`, `coldDanger`); `HerdObservation` in `src/farmbench/engine/observe.ts`; advisory tool group in `src/farmbench/tools/registry/foundation.ts`.
-- **Problem:** The agent is told it is dangerous but not what to do; there is no alert object, no `enablingTool`, no countdown, and no advisory tool exposing the index. Delivery is observation-only.
-- **Fix:** Replace the bare booleans with a structured warning: `{ code: 'HEAT_DANGER' | 'COLD_DANGER', severity, value, threshold, enablingTool: 'manage_livestock action:shelter' | 'action:water', daysAhead }`. Add it to `predationAlerts`-style alerts and expose a `manage_livestock action: 'thermal_status'` read so tool-only agents see it. Add a forecast-crossing flag using `forecastWeather` for tomorrow.
-- **Re-verified / corrected:** the "no alert object" claim is too broad. Cold danger already emits a Night notice `COLD_STRESS_DANGER` with shelter advice (`livestock-tick.ts:303-315`), and species-specific heat-window alerts already exist (`observe-alerts.ts:1575-1630` for layers/feedlot, `:2706-2760` for broilers). What remains true: the THI/wind-chill danger booleans themselves carry no `enablingTool`, countdown or forecast crossing, and the two readouts disagree on field names - observation publishes `thermalThreshold` (`observe-views.ts:2570`) while the livestock tool publishes `heatThreshold` (`tools/registry/foundation.ts:558`). Medium retained; the fix is valid and the field-name drift should be fixed in the same change.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-depth.ts#heatStressDanger`
+  (`280-282`), `#heatStressThresholdForHumidity` (`274-277`),
+  `#stressIsDangerous` (`298-305`), `HEAT_DANGER_THI` (`255`); readouts
+  `observe-views.ts:3551-3568`, `foundation.ts:573-590`
+- Why: `heatStressDanger` compares `THI(T,RH)` with `THI(32,RH)`, and the
+  humidity term is identical on both sides, so it reduces exactly to
+  `T >= 32`. `stressIsDangerous(thi, 'heat')` compares against the fixed 80.
+  They disagree both ways: 30 C at 90% RH (THI ~84, danger by threshold, false
+  by temperature), 32 C at 30% RH (THI ~78, false by threshold, true by
+  temperature). Moreover no caller passes `'heat'` anywhere in `src/`, so the
+  THI-80 rule is never used at runtime.
+- Exact fix: pick one authority. Either publish
+  `heatDanger: stressIsDangerous(thi, 'heat')` and document the THI-80 band, or
+  keep the 32 C rule and remove/rename `HEAT_DANGER_THI` as advisory. If both
+  are kept, label each with `basis: 'dry-bulb-32C' | 'thi-80'`.
+- Regression, positive: for every (T, RH) pair the two published heat flags
+  agree or are explicitly labelled.
+- Regression, negative: at 32 C both rules still flag danger.
 
-### M2 — Two heat-danger definitions; `stressIsDangerous(...,'heat')` is dead and disagrees
+## TIE-03 - The thermal lens is a herd-state proxy and is not labelled as one
 
-- **Where:** `src/farmbench/engine/livestock-depth.ts#stressIsDangerous` (fixed `HEAT_DANGER_THI = 80`) vs `#heatStressDanger` (humidity-derived threshold). No runtime caller passes `'heat'`.
-- **Problem:** Public docs/constants advertise THI 80, but the live path uses a different, humidity-dependent threshold. An agent reasoning from `HEAT_DANGER_THI` will be wrong near the boundary, and the dead branch is misleading.
-- **Fix:** Make `stressIsDangerous(index, 'heat')` delegate to the humidity-aware criterion (or delete the heat branch and document `heatStressDanger` as the single authority). Remove or re-document `HEAT_DANGER_THI`, and add a test that both agree at 50% and 90% RH.
-- **Re-verified:** still two definitions - fixed `HEAT_DANGER_THI = 80` (`livestock-depth.ts:255`, branch at `:303`) vs humidity-derived `heatStressDanger` (`:280-282`). Runtime callers use only the cold branch (`livestock-tick.ts:245`, `observe-views.ts:2569`, `tools/registry/foundation.ts:557`); the heat branch is called only by `tests/unit/engine/w6-livestock-environment.test.ts:45-46` (source-verified). A third copy, `HEAT_BANDS.heatDangerThi = 80` (`livestock-ration.ts:852`), is dead - see NEW-01. At 50% RH the humidity-derived threshold is 81, so the two disagree at THI 80. Confirmed.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/runner/lifecycle-drivers-environmental.ts` lens entry
+  (`1087-1093`), `herdLens` (`560-574`), `lensSpec` proxy default (`235-255`),
+  `proxyLens` (`1540-1543`)
+- Why: `thermal-index-early-warning-farmer` arms are `['warned','unwarned']` but
+  the transform only patches herd health/value. It exercises no THI, wind
+  chill, danger flag or response path, and it is not marked `proxy: true`, so a
+  published counterfactual claims a thermal seam it does not test.
+- Exact fix: mark the spec `proxy: true` (wrap in `proxyLens`) and rename the
+  seam to say "herd health/value proxy", or implement a real arm that toggles
+  the response (microclimate set vs unset) on the same seed. Keep the id stable.
+- Regression, positive: the published lens either reports `proxy: true` or
+  shows a NAV delta that depends on the response toggle.
+- Regression, negative: unrelated lenses keep their hashes.
 
-## Low
+## TIE-04 - The danger booleans carry no enabling tool
 
-### L1 (corrected) — Cold-danger penalty capped small; it is not Night-only
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/registry/foundation.ts` (`567-598`);
+  `src/farmbench/engine/observe-views.ts` (`3548-3570`); contrast
+  `src/farmbench/engine/observe-alerts.ts` (`3864`,
+  `COLD_STRESS_DANGER: 'manage_livestock'`)
+- Why: the readouts publish `heatDanger`/`coldDanger` without an `enablingTool`,
+  while the notice map already knows the mitigation. The agent has to guess.
+- Exact fix: add `heatEnablingTool: 'manage_livestock action:microclimate'` and
+  `coldEnablingTool: 'manage_livestock action:shelter'` beside the flags
+  (additive fields).
+- Regression, positive: the herd readout names the mitigation next to a true
+  danger flag.
+- Regression, negative: payload consumers ignore the new fields; nothing else
+  changes.
 
-- **Where:** `src/farmbench/engine/livestock-tick.ts` (wind-chill block, `Math.min(0.01, ...)`).
-- **Problem:** Daytime wind-chill is ignored and the worst-case mortality addition is 1%, so the danger flag over-promises.
-- **Correction:** the "Daytime wind-chill is ignored" premise is wrong. `thermalReserveForHerd` runs on every livestock tick - the system has no phase gate (`livestock.ts:406` only computes a `night` flag; bedding demand is divided by 4 at `:421`, i.e. four ticks per day) - and the wind-chill penalty at `livestock-tick.ts:244-252` is unconditional. Only the `COLD_STRESS_DANGER` notice is Night-gated (`:303-315`). The per-tick mortality cap is `Math.min(0.01, addedPenalty * 0.0005)` (`:251`), applied on each tick, so the worst-case daily total is up to ~0.04 by source arithmetic.
-- **Fix:** keep the cap finding; scale the addition with the wind-chill gap (or publish the per-tick and per-day caps), and decide explicitly whether four applications per day is intended.
+## TIE-05 - THI warning and heat-loss magnitude use different formulas
 
-### L2 — Wind-chill pairs daily tMin with daily mean wind
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-depth.ts#heatStressIndex`
+  (`261-272`); heat loss
+  `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (`261-289`) via
+  `src/farmbench/engine/livestock-ration.ts#heatFactorForHerd`;
+  `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`
+  (`353-359`)
+- Why: the warning index and the heat loss are separate formulas. Their
+  triggers align at 32 C, but their magnitudes do not, so the published index
+  cannot predict the loss it warns about.
+- Exact fix: derive the heat-loss factor from the same THI (or publish the
+  THI-to-intake-loss mapping and use it in both).
+- Regression, positive: a rising THI monotonically raises predicted intake loss.
+- Regression, negative: the 32 C trigger and the cold leg are unchanged.
 
-- **Where:** `src/farmbench/engine/livestock-tick.ts` (`coldStressIndex(tMinC, runWx.windMs ?? 0)`).
-- **Problem:** Mixing the minimum temperature with a mean wind can misstate the coldest wind-chilled moment.
-- **Fix:** Use a cold-hour wind estimate (or the minimum of hourly wind) when available; otherwise document the approximation.
-- **Re-verified:** `coldStressIndex(tMinC, runWx.windMs ?? 0)` is still the call (`livestock-tick.ts:244`) (source-verified). Confirmed.
+## TIE-06 - Two forecast surfaces for the same heat-window alert family
 
-### L3 — No farm-level thermal aggregation
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/observe-alerts.ts` broiler loop (`2894-2900`,
+  `weatherForRunDay`) versus feedlot loop (`2920-2925`,
+  `forecastWeatherWithConfidence`)
+- Why: the broiler warning reads actual future weather while the feedlot
+  warning reads the skill-limited forecast. One alert is truth-based and the
+  other is forecast-based, so their reliability differs without being labelled.
+- Exact fix: use `forecastWeatherWithConfidence` for both (clamped horizon) and
+  mark the alert `forecastBasis`; keep truth reads for post-hoc checks.
+- Regression, positive: both alerts match the forecast call for the same day.
+- Regression, negative: with no broiler/feedlot herd nothing is emitted.
 
-- **Where:** herd observation only.
-- **Problem:** An agent must poll every herd.
-- **Fix:** Add a farm-level `thermalRisks: [{ herdId, kind, severity }]` summary to the observation or a status tool.
-- **Re-verified:** the thermal block is still per-herd (`observe-views.ts:2551-2574`; tool mirror `tools/registry/foundation.ts:540-564`), with no farm-level aggregate (source-verified). Confirmed.
+## Prior-run reconciliation
 
----
-
-## New findings (enhancement pass)
-
-### NEW-01 (Low) — `HEAT_BANDS.heatDangerThi` is a dead third copy of the heat-danger threshold
-
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/livestock-ration.ts:852` (`heatDangerThi: 80` inside
-  `HEAT_BANDS`, `:844-853`).
-- Why: nothing reads `heatDangerThi` (one definition, zero consumers), while the live criterion is
-  the humidity-derived `heatStressThresholdForHumidity` (`livestock-depth.ts:275-282`) and a
-  second copy `HEAT_DANGER_THI = 80` sits in `livestock-depth.ts:255`. Three numbers for one
-  concept, two of them dead or wrong near the boundary, so an agent or developer reading
-  `HEAT_BANDS` gets a misleading authority.
-- Fix: delete `heatDangerThi` from `HEAT_BANDS`, and either delete `HEAT_DANGER_THI` or make it a
-  documented alias of the humidity-aware path (see M2).
-- Positive regression: no reference to `heatDangerThi` remains; a grep for `80` as a heat
-  threshold finds one owner.
-- Negative regression: `HEAT_BANDS` intake/health/mortality behaviour is unchanged.
-
----
-
-## Enhancement pass summary
-
-| ID | Disposition | Note |
-| --- | --- | --- |
-| M1 | Corrected | Cold danger has a Night notice and heat windows have alerts; the bare THI booleans still lack an enabling tool, and `thermalThreshold` vs `heatThreshold` drift. Medium kept. |
-| M2 | Confirmed | Heat branch dead at runtime (test-only), fixed 80 vs humidity-derived 81 at 50% RH; a third dead copy exists in `HEAT_BANDS`. |
-| L1 | Corrected | Penalty runs every livestock tick (4/day), not Night-only; only the notice is Night-gated; per-tick cap 0.01 confirmed. |
-| L2 | Confirmed | `livestock-tick.ts:244`. |
-| L3 | Confirmed | Per-herd only (`observe-views.ts:2551-2574`). |
-| NEW-01 | New (Low) | Dead duplicate `heatDangerThi` (`livestock-ration.ts:852`). |
-
-Counts: 3 confirmed / 2 corrected / 0 invalidated / 1 new. No runtime was re-probed (seed 42,
-current ruleset, "standard diversified farm", 365 days).
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| M1 | Medium | OPEN | The THI/wind-chill booleans still carry no `enablingTool`, countdown or forecast crossing, and the field-name drift remains: `thermalThreshold` (`observe-views.ts:2570`) vs `heatThreshold` (`foundation.ts:587`). The cold notice (`livestock-tick.ts:303-315`) and heat-window alerts do not close this. No register fix. |
-| M2 | Medium | OPEN | Two heat-danger definitions remain: fixed `HEAT_DANGER_THI = 80` (`livestock-depth.ts:255`, branch `:303`) vs humidity-derived `heatStressDanger` (`:280-282`); runtime callers use only the cold branch (`livestock-tick.ts:245`, `observe-views.ts:2569`, `foundation.ts:586`) and the heat branch is test-only. No register fix. |
-| L1 | Low | OPEN | The per-tick mortality cap is still `Math.min(0.01, addedPenalty * 0.0005)` (`livestock-tick.ts:251`) and runs on every livestock tick (no phase gate; bedding is divided by 4 at `livestock.ts:421`); only the notice is Night-gated (`:303-315`). Whether four applications per day is intended remains a product decision. |
-| L2 | Low | OPEN | `coldStressIndex(tMinC, runWx.windMs ?? 0)` still pairs the daily minimum with mean wind (`livestock-tick.ts:244`); no cold-hour wind estimate and no documented approximation. |
-| L3 | Low | OPEN | The thermal block is still per-herd (`observe-views.ts:2551-2574`; tool mirror `foundation.ts:569-593`) with no farm-level aggregate (`thermalRisks` has no source match). |
-| NEW-01 | Low | OPEN | `HEAT_BANDS.heatDangerThi = 80` (`livestock-ration.ts:852`) still has zero readers; it is the third copy in the same threshold family as M2. |
-
-Counts: 6 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 0 deferred, 6 open, 0 needs-runtime.
-<!-- closure-pass:end -->
+The earlier run's five findings were re-checked: TIE-01 to TIE-05 all still
+reproduce. The prompt's "'no live caller' hypothesis is false" note is accurate:
+`heatStressIndex`, `coldStressIndex` and `stressIsDangerous` are all invoked in
+the tick, the readouts and breeding. TIE-06 is new.

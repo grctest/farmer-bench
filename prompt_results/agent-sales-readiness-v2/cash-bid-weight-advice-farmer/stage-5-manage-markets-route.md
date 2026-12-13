@@ -1,30 +1,28 @@
-# Stage 5 — Manage-markets route
+# Stage 5 - Manage-markets route
 
-Gate: **Fully functional** for data; routes are intentionally read-only.
+Question: do `manage_markets action=bid` and `action=weight` dispatcher routes exist and return real state, not just notices?
 
-Do the `manage_markets action=bid` and `action=weight` dispatcher routes exist
-and return real state, not just notices?
+## Verdict
+
+Fully functional as read routes. Both are registered under one tool entry, dispatch through a real switch, and return state-derived payloads (they mutate nothing by design).
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `manage_markets` with `action` in `enable`/`calendar`/`bid`/`weight` |
-| Registration | single `manage_markets` entry (`market-rhythm.ts:46-283`); no duplicate |
-| Handler | switch on `action` (`market-rhythm.ts:65-279`) |
-| Engine mutation | only `enable` mutates; `calendar`/`bid`/`weight` return state unchanged |
-| Scheduler/Night caller | n/a |
-| Persisted state | reads market/inventory/herd |
-| Observation/alert | structured `data` objects, not notice strings |
-| Ledger/NAV settlement | none |
-| Source symbol | `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Single registration | `marketRhythmToolEntries` has one `manage_markets` entry (44-48) | source-verified | Pass |
+| Dispatcher switch | `stringArgAny(input, 'action', 'verb')` then enable/calendar/bid/weight (60-271) | source-verified | Pass |
+| `bid` route | 79-172 | source-verified | Pass |
+| `weight` route | 173-268 | source-verified | Pass |
+| Unknown action | `VALIDATION_ERROR` with the action (269-270) | source-verified | Pass |
+| Returns farm state | Both branches return the input `state` unchanged | source-verified | Pass (read-only by design) |
+| Mutation flag | Absent from both payloads | source-verified | Gap (F03-3) |
+| Phase | M/A/E | source-verified | Pass |
 
 ## Trace
 
-All four actions are dispatched by one tool entry with no duplicate registration
-(`rg "name: 'manage_markets'"` finds only `market-rhythm.ts:50`). `bid` and
-`weight` return real structured data and validate their inputs with specific
-codes (`UNKNOWN_CROP`, `UNKNOWN_LOT`, `UNKNOWN_ID`, `VALIDATION_ERROR`). They do
-not mutate state by design; the payloads should say so explicitly (see
-`findings-and-fixes.md#F03-3`).
+`manage_markets` is a single registered tool whose handler switches on the action (or `verb`) alias. The bid route validates the crop or lot against state, refuses flower lots on the bushel-only gate, and returns the quote/bid/spread; the weight route validates species against an optional herd and returns the class assessment. Neither writes state. The only concern is presentation: an agent could read a successful bid response as a placed or reserved bid, because nothing in the payload says it was a read.
+
+## Findings
+
+- **F03-3 (Low)** - no `executable`/`mutated` flag on the read payloads.

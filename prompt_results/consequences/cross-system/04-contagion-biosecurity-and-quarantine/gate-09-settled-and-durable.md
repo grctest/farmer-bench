@@ -1,24 +1,27 @@
-# Gate 9 — Settled and durable
-
-**Verdict: Fully functional (source-verified).**
+# Gate 09 — Settled and durable
 
 Head/lot removal, fine, payable and NAV post once and survive replay/year rollover.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `sell_product`, processor delivery, `manage_waste`, `end_phase` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore`, `facade.ts#endPhase` |
-| Engine mutation | `ledger.ts#postLedgerEntry`; `livestock-processing.ts#processorSlotLedgerKey`; `waste-system.ts#chargeWasteDuty` |
-| Scheduler / Night caller | `runTick` |
-| Persisted state | `processorSlotLedger`, `LedgerState.postings`, `finance.cashCents` |
-| Observation / alert | `previousDayResult` |
-| Recovery action | n/a |
-| Buyer / disposal gate | processor capacity |
-| Ledger / NAV settlement | `computeNav`, `forcedLiquidationNav`, `scoreFarmRun` |
-| Exact source symbol | `src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey` |
-| Evidence class | source-verified |
 
-## Notes
-`processorSlotLedgerKey` (`processor:year-day`) makes a second booking for the same processor/day visible to `processorBookedHead`, so capacity cannot be double-booked (`livestock-processing.ts:180-219`). `cullSettlementCents` is one settlement breakdown for every cull outlet (`:589-640`). `postLedgerEntry` is balanced and once-keyed.
+- **Public tool/action and schema**: sale, processing, treatment, disposal, year close.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: handlers calling [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
+- **Engine mutation**: ledger postings, cash, payables.
+- **Scheduler/Night caller**: `finance`, `scoring`.
+- **Persisted state**: `LedgerState.postings` (`onceKey`, `POST-<n>`), obligations, cash.
+- **Observation/alert**: payables.
+- **Recovery action**: pay.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]], [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
+- **Exact source symbols**: `postEvasionFine` (`livestock-sale-gate.ts:345-455`), `postLedgerEntry` (`ledger.ts:147`).
+- **Evidence class**: source-verified.
+
+## Assessment
+
+- The evasion fine debits `fines` for the full amount, credits cash for what is affordable and credits `accounts_payable` for the remainder (`livestock-sale-gate.ts:391-411`); the once key prevents a retry from double-posting. The prior finding that a partial-cash fine was permanently forgiven is **resolved** by this payable leg.
+- Processor, treatment and disposal postings are balanced and once-keyed.
+- Inventory/head removal and cash settlement occur in one handler result.
+- The invariant hub reconciles ledger cash to `finance.cashCents`.
+
+**Result: PASS.**

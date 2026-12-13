@@ -1,33 +1,46 @@
-# Paid-consultation farmer audit
+# Paid-consultation farmer - fresh audit
 
-Lens: consultation **fee, delivery latency, confidence scope and per-specialist cap** all hold through the public tool surface and the 365-day season.
+Lens: consultation fee, delivery latency, confidence scope and per-specialist
+cap all hold.
 
-## Overall verdict
+Method: source-only audit against `lat.md` (non-test docs) and the current
+source tree. No app run, no dispatcher probe, no live provider: every claim is
+file/symbol-verified with a live-caller chain, and runtime behavior is marked
+**not re-probed** (batch rules). Persona: an AI agent on a fixed seed that
+requests each specialist, checks the fee debit, waits the promised nights,
+checks confidence scope and hits the cap.
 
-**Fully functional** (source-verified) -> **Partially functional** (one Medium rebooking defect; the four lens guarantees still hold). The fee is a real ledger debit, replies are gated on elapsed nights, topics are scoped to the specialist, suggestions come from a closed vocabulary, and the per-specialist cap blocks the request. Runtime is **not re-probed** (no dispatcher probe authorized); the seasonal evidence stage is therefore not verifiable rather than passed.
+Target: `prompt_results/agent-extra-readiness/information/paid-consultation-farmer/`
 
-- Technical result: all four guarantees are enforced in the engine and reachable through `manage_consultation`, its `request_consultation` alias and `consult_union_rep`.
-- Economic result: a consult costs 5,000–30,000c and buys a bounded suggestion plus, for the accountant/nutritionist/union-rep, a consumable deliverable. Whether it pays for itself is a runtime question left unprobed.
+## Verdict
 
-## Enhancement pass
+The four guarantees are enforced in code: the fee posts a real ledger entry,
+the reply resolves only on or after the arrival day, suggestions come from a
+closed vocabulary scoped to the specialist's topic, and both tool paths share
+one capped booking function. Remaining issues are metadata/robustness: status
+counters are lifetime while the cap is per year, record ids can collide after a
+cancel, the reliability draw is seed-recomputable, and the 24-record total cap
+is never pruned.
 
-Re-verified all three original findings against current source and found one new Medium defect: a consultation id is derived from the retained record count, so cancelling one and rebooking the same day can reuse an id and be rejected by the invariant gate (NEW-01). Counts: 3 confirmed, 0 corrected, 0 invalidated, 1 new.
+## Stage documents
 
-## Fixed evidence setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime marked **not re-probed**.
-
-## Index
-
-| Doc | Stage | Verdict |
+| Stage | Document | Verdict |
 |---|---|---|
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | Functional |
-| [stage-2-tool-exposure.md](stage-2-tool-exposure.md) | Tool exposure | Functional |
-| [stage-3-fee-debit.md](stage-3-fee-debit.md) | Fee debit | Functional |
-| [stage-4-latency.md](stage-4-latency.md) | Latency | Functional |
-| [stage-5-confidence-scope.md](stage-5-confidence-scope.md) | Confidence scope | Functional |
-| [stage-6-suggestion-vocabulary.md](stage-6-suggestion-vocabulary.md) | Suggestion vocabulary | Functional |
-| [stage-7-per-specialist-cap.md](stage-7-per-specialist-cap.md) | Per-specialist cap | Functional (display mismatch) |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Evidence and settlement | Not verifiable |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 1 Medium, 3 Low |
-| [verification.md](verification.md) | Verification | — |
+| 1 Orientation | [01-orientation.md](01-orientation.md) | works |
+| 2 Tool exposure | [02-tool-exposure.md](02-tool-exposure.md) | works |
+| 3 Fee debit | [03-fee-debit.md](03-fee-debit.md) | works |
+| 4 Latency | [04-latency.md](04-latency.md) | works |
+| 5 Confidence scope | [05-confidence-scope.md](05-confidence-scope.md) | works |
+| 6 Suggestion vocabulary | [06-suggestion-vocabulary.md](06-suggestion-vocabulary.md) | works |
+| 7 Per-specialist cap | [07-per-specialist-cap.md](07-per-specialist-cap.md) | works - counters misleading |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial - not re-probed |
+
+Findings: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Shared context
+
+- Engine: `src/farmbench/engine/consultation.ts`
+- Tools: `src/farmbench/tools/registry/consultation.ts`
+- Night settlement: `src/farmbench/engine/finance-system.ts:196`
+- Observation alerts: `src/farmbench/engine/observe-views.ts:4410`
+- Design doc: `lat.md/information-programs.md#Professional consultations`

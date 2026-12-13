@@ -1,69 +1,41 @@
-# Fail-fast invariant hub farmer
+# Fail-fast invariant farmer audit
 
-Audit of FarmBench under one lens: every mutation boundary funnels through the
-fail-fast invariant hub (`assertStateInvariants`). Evidence setup: seed 42,
-current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime status: **not re-probed** (no dispatcher probe was authorized for this
-run); all findings are source-verified unless labelled otherwise.
+Agentic-readiness audit of FarmBench through one lens: **every mutation boundary funnels through the fail-fast invariant hub**. Source-only audit of the current `realism_v1` tree; fixed setup seed 1, 365-day horizon. Runtime was **not re-probed** (no dispatcher probe, no test suite, no model provider) per the overnight re-run rules, so every finding cites a file/symbol pair with its live-caller chain rather than an observed run.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional** (unchanged; enhancement pass confirmed all three Low findings). The hub is genuinely live and enforced at the
-agent-visible mutation boundaries (tool dispatch, Night close, persisted read,
-restore, effects, scheduler), and it delegates to the full per-domain validator
-set. It is not literally run on every phase tick in the run loop (Night-only by
-default), the cheap summary tier is dormant unless an env flag is set, and the
-typed canonical-envelope helpers have no production caller. None of these is
-cosmetic corruption: the dispatcher re-checks every agent tool result.
+**Partially functional.** The hub is a real single entry point (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `invariants.ts:121-211`) and it is wired to the tick, the per-call dispatcher commit, the facade (create/restore/phase), effects, scheduler commits and snapshot reads. The gaps are not "no hub"; they are (a) several delegated validators that are weaker than the writer they guard, and (b) boundaries adjacent to the hub that skip it or misattribute its failures.
 
-Technical result: hub wiring is complete for agent operations; three Low gaps
-are cadence/dormancy/unwired-helper issues, not missing domain validators.
-Economic result: not assessed at runtime (no probe); no source evidence that the
-hub blocks a profitable year.
+Counts: **Critical 0, High 1, Medium 4, Low 6** (see [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Findings summary
+## Stage documents
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 3 |
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Functional |
+| 2. Tool commit boundary | [02-tool-commit-boundary.md](02-tool-commit-boundary.md) | Functional (`F-08`) |
+| 3. Night tick boundary | [03-night-tick-boundary.md](03-night-tick-boundary.md) | Functional with residual risk (`F-06`) |
+| 4. Canonical envelope construction | [04-canonical-envelope.md](04-canonical-envelope.md) | Documented opt-in, no production caller (`F-07`) |
+| 5. Persisted read boundary | [05-persisted-read-boundary.md](05-persisted-read-boundary.md) | Functional |
+| 6. Delegated validators | [06-delegated-validators.md](06-delegated-validators.md) | Partially functional (`F-01`, `F-02`, `F-03`, `F-04`, `F-05`, `F-11`) |
+| 7. Fail-fast enforcement | [07-failfast-enforcement.md](07-failfast-enforcement.md) | Functional with attribution gap (`F-08`, `F-09`) |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Source-verified; runtime not re-probed |
 
-See `findings-and-fixes.md`.
+Method, evidence classes and environment limits: [verification.md](verification.md).
 
-## Enhancement pass
+## Hub call graph (source-verified)
 
-- F-FF-01 confirmed: summary tier gated by `FARMBENCH_VALIDATE_SUMMARY` at `src/farmbench/engine/tick.ts:109-115`; the flag is a module-level const (`:17-18`).
-- F-FF-02 confirmed: `toCanonical`/`parseCanonicalEnvelope` and the `model-canonical.ts` wrappers have no production caller; the persisted read uses `canonicalStringify` (`src/farmbench/persistence/snapshot-storage.ts:332-349`).
-- F-FF-03 confirmed: Night-only hub in the run loop (`src/farmbench/engine/facade.ts:333-339`).
-- Counts: **3 confirmed / 0 corrected / 0 invalidated / 0 new**. Runtime not re-probed.
+`assertStateInvariants` live callers in `src/`:
 
-## Stage index
+- `src/farmbench/engine/tick.ts:117` (`runTick`, after every tick unless `validate: false`)
+- `src/farmbench/engine/facade.ts:218` (create run), `:278` (restore run), `:337` (endPhase, when `validate` is true)
+- `src/farmbench/runner/dispatcher.ts:1540` (after every tool invocation that is not read-only or that changed state)
+- `src/farmbench/engine/effects.ts:115` (`applyEffects`, after each effect batch)
+- `src/farmbench/engine/scheduler/index.ts:1549` (work-order commit)
+- `src/farmbench/engine/scenario.ts:826` (opening build)
+- `src/farmbench/persistence/snapshot-storage.ts:344` (snapshot read)
+- `src/farmbench/persistence/run-manifest.ts:84` (manifest verify)
+- `src/farmbench/cli/commands/verify-run.ts:28` (CLI verify)
+- `src/farmbench/tools/registry/machinery-repair.ts:461` (defence in depth inside one tool)
 
-1. [Orientation](stage-1-orientation.md)
-2. [Tool commit boundary](stage-2-tool-commit-boundary.md)
-3. [Night tick boundary](stage-3-night-tick-boundary.md)
-4. [Canonical envelope construction](stage-4-canonical-envelope.md)
-5. [Persisted read boundary](stage-5-persisted-read.md)
-6. [Delegated validators](stage-6-delegated-validators.md)
-7. [Fail-fast enforcement](stage-7-fail-fast-enforcement.md)
-8. [Evidence and settlement](stage-8-evidence-settlement.md)
-
-## Primary sources
-
-- `lat.md/invariants.md#Invariant hub`, `lat.md/state-model.md#Canonical envelopes`,
-  `lat.md/error-model.md`, `lat.md/engine-support.md`.
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `src/farmbench/engine/state/invariants.ts#assertSummaryInvariants`
-- `src/farmbench/engine/state/canonical.ts#toCanonical` / `#parseCanonicalEnvelope`
-- `src/farmbench/runner/dispatcher.ts:1518-1535`
-- `src/farmbench/engine/facade.ts:333-351`
-- `src/farmbench/engine/tick.ts:87-120`
-- `src/farmbench/persistence/snapshot-storage.ts:328-350`
-- `src/farmbench/engine/observe.ts#buildObservation`
-
-## What was not done
-
-No `bun test`, no check chain, no model provider, no lat CLI, no dispatcher
-probe. Runtime claims are explicitly marked "not re-probed".
+`assertSummaryInvariants` (the cheap tier) is called only from `tick.ts:110`, behind the `FARMBENCH_VALIDATE_SUMMARY === '1'` environment flag (`tick.ts:17-18`).

@@ -1,23 +1,28 @@
-# Verification - food safety residue lab
+# Verification
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+- Source-only audit under `prompt_results/_rerun/RULES.md`: no test suite, no check chain, no dispatcher probe, no live model provider.
+- Docs read: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; residue-relevant: `livestock.md`, `livestock-systems.md`, `compliance-trade.md`, `provenance-integrity.md`, `marketing-channels.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scheduler.md`, `scoring.md`, `invariants.md`.
+- Source read: `engine/food-safety.ts` (full), `tools/registry/food-safety-residue-lab.ts` (full), `engine/state/invariants.ts#assertFoodSafetyState`, `engine/compliance.ts#recordViolation`, `engine/livestock-sale-gate.ts` (residue aggregation), `engine/market-sale-paths.ts` (lot blocks), `engine/herd-work.ts`/`engine/livestock-husbandry.ts`/`engine/calibrated-livestock.ts` (treatment withdrawal clock origin), `engine/observe.ts` (withdrawal/residue readouts).
+- Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. **Not executed.**
 
-- `src/farmbench/tools/registry/food-safety-residue-lab.ts`: `run_residue_test` (:55), `cancel_residue_test` (:259), `clear_honey_residue` (:308).
-- `src/farmbench/engine/food-safety.ts`: `RESIDUE_TEST_FINE_CENTS = 30_000` (178), `RESIDUE_TEST_FEE_CENTS = 1_500` (186).
-- Withdrawal windows and the sale gate are shared with the livestock health path (`src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` at livestock-health.ts:31, `livestockSaleGate`), the 18-28 d / 5-7 d / 72-96 h numbers live in `src/farmbench/engine/calibrated-livestock.ts:493-498`, and `get_food_safety_status` is listed in `lat.md/tool-catalog.md:57`.
+## Evidence classes used
 
-## Not verified
+- source-verified: every material claim in this audit.
+- committed-artifact / runtime-probed / historical: none used to establish current status.
 
-- The exact residue-test outcome draw and the fine-posting path (constant verified, handler not traced).
-- Any economic outcome (no probe).
+## What was not verified
 
-## Enhancement pass
+- Runtime dispatcher behaviour and RNG (not re-probed).
+- Economic viability (no fixed-seed run).
+- Exact injectable/feed/milk withdrawal day bands: the treatment authority persists `withdrawalTicks` from husbandry rules and the calibrated antibiotic bands; this audit verified the clock and gates, not the veterinary model (out of scope).
 
-Re-verified: the tool registrations and line numbers, the fine and fee constants, the withdrawal windows and their consumers (`herdWithdrawalActive`, `matchingWithdrawalActive`, `lotWithdrawalProbe`, `residueTestAcrossLots`), `residueTestOutcome`, `withPersistedResidueResults`, `lotConsumptionBlock`, `apiarySaleBlocked`, the honey clearance path, `get_food_safety_status`/`get_residue_status`, and the fine-posting branch.
-Could not re-verify: any runtime draw or economic outcome - no dispatcher probe was authorized, so runtime is not re-probed (a fixed run would be seed 42, `realism_v1`, "standard diversified farm", 365 days).
-Queries used: grep `residueTestResult`, `withPersistedResidueResults`, `lotConsumptionBlock`, `residueTestAcrossLots`, `lotWithdrawalProbe`, `matchingWithdrawalActive`, `withdrawalTicksRemaining`, `withdrawalDays`, `milkDiscard`, `disposeRefusedLot`, `honeyTradeBlocked`, `RESIDUE_TEST_FINE_CENTS`; reads of food-safety.ts, food-safety-residue-lab.ts, registry-livestock-sales.ts (residue branch), markets.ts (product sale), quotes.ts and w3-read-tools.ts.
-Evidence-class summary: all enhancement findings are **source-verified**; none is runtime-probed or committed-artifact.
-Findings: NEW-01 (High) a failed result is permanent with no re-sample/disposal path; NEW-02 (Medium) caller `productId` overrides the lot product; NEW-03 (Low) `testKind` has no effect; NEW-04 (Medium) the fine is forgiven when cash is short and never accrued; NEW-05 (Low) `clear_honey_residue` names a function as `enablingTool`.
-Cross-report note: NEW-04 is the same cash-capped-fine class recorded in `prompt_results/_synthesis/03-overlooked-issues.md` (section 2); the fix should use one shared `payOrAccrue` helper so it does not diverge from lease/insurance/compliance settlement.
+## Notes on prompt premises
+
+- The prompt names `residueTestRequired`/`residueTestOutcome` as if they were the public tools. They are engine authorities; the public tools are `run_residue_test`, `cancel_residue_test` and `clear_honey_residue` (`registry/food-safety-residue-lab.ts`).
+- The prompt's H-1 note says withdrawal-backed draws can yield a residue outcome and persisted fine. That is true, but the fine is only posted when cash covers it (LAB-02).
+
+## Environment
+
+- Workspace readable throughout; no EIO retry or skipped path.

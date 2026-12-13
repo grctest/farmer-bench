@@ -1,26 +1,29 @@
 # Stage 6 - Resume decision
 
-Does `autoResumeDecision` follow bounded resume rules instead of a generic cancel?
+`src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` (`carry-over.ts:665-774`).
 
-## Evidence matrix
+## Decision order (verified against source)
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | `get_resume`, `resume_work_order`, `activate_work_order`, plus the Night carry-over resume plan. |
-| Registration/availability | `get_resume` (`src/farmbench/tools/registry/scheduler.ts:1160-1226`), resume handler (`1370-1403`), activation (`392-414`), Night plan (`src/farmbench/engine/scheduler/index.ts:2264-2298`), dispatch resume (`1646-1658`, `1750-1763`). |
-| Handler | `autoResumeDecision` orders decisions: past cap / closed window -> cancel; work-window code -> hold; plow hold; operator pause -> hold; missing observations -> hold; unmet gates -> hold; no operator -> hold; else resume (`src/farmbench/engine/scheduler/carry-over.ts:640-749`). |
-| Engine mutation | Cancels go through `applyResumeCancel` in tool and Night-plan paths; resumes rebind an operator (`applyResumeDecisionPlan`, `src/farmbench/engine/scheduler/index.ts:2010-2067`). |
-| Scheduler/Night caller | Four live call sites, listed above. |
-| Persisted state/invariants | Cancel books sunk cost and a notice; resume clears `pausedDay`/`pausedYearIndex` (`src/farmbench/engine/scheduler/work-orders.ts:806-831`). |
-| Observation/alert | Tool returns `action`, `decisionCode`, `reason`, `sunkCostCents`. |
-| Ledger/NAV | `applyResumeCancel` posts losses/cash when sunk cost > 0 (`src/farmbench/engine/scheduler/carry-over.ts:771-783`). |
-| Source symbol | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `#applyResumeCancel`. |
-| Evidence class | source-verified. |
+1. Pause TTL at 21 days -> `cancel` with sunk cost (`:685-695`).
+2. Closed weather/smoke/lightning/trafficability window -> `hold` with enabling tool and restart delay (`:696-722`).
+3. Agronomic window closed -> `cancel` (`:723-730`).
+4. Plow-obligation hold (`:731-738`).
+5. `paused_operator` and `allowOperatorResume !== true` -> `hold` (`:739-748`).
+6. Resume gates with no observed conditions -> `hold`; unmet gates -> `hold` (`:749-765`).
+7. No operator -> `hold` (`:766-772`).
+8. Otherwise `resume` (`:773`).
 
-## Trace
+## Can a generic path bypass it?
 
-The decision function is the bounded rule set and is reachable from tools and from the Night plan. It never auto-resumes an operator pause (except the explicit repaired-machine path with `allowOperatorResume: true`, `src/farmbench/engine/scheduler/index.ts:1750-1763`), and it cancels before holding.
+- Manual entries pass `allowOperatorResume: true` through `resumeContextFor` (`registry/scheduler.ts:1536-1547`), used by `resume_work_order` and `activate_work_order` (`:391`, `:1379`). The Night path (`index.ts:2396-2413`) does not, so operator pauses stay held automatically - as documented.
+- `activate_work_order` runs the decision before `activateOperationWorkOrder` (`registry/scheduler.ts:391-430`), so a paused order cannot skip re-validation.
+- The Night TTL cancel (`index.ts:2281-2296`) runs before the plan, so a cap breach is cancelled even if a decision would have held.
 
-The documented plow-obligation hold is unreachable in production (finding F13-2): `plowObligationResumeDecision` runs only when `context.field` is supplied (`src/farmbench/engine/scheduler/carry-over.ts:706-713`), but none of the callers supply `field` - the Night plan (`src/farmbench/engine/scheduler/index.ts:2272-2289`), the dispatch resume (`1646-1658`) and the tool context (`src/farmbench/tools/registry/scheduler.ts:1527-1545`) omit it.
+## What works
 
-This stage is partially functional: the bounded rules execute, but one documented branch is dead.
+The state machine is the single re-validation seam for both automatic and manual resume, and the cancel branch books a deterministic sunk cost through `applyResumeCancel` (`:784-830`).
+
+## What is missing
+
+- `autoResumeDecision`'s cancel branch and the Night TTL path are two separate implementations of the same cap (F1 in [stage 3](stage-3-ttl-boundary.md)); keep the shared comparator.
+- The manual tool path exposes `reason`/`action` in the envelope but not `enablingTool`/`resumeAfterTick` from a hold decision (`registry/scheduler.ts:415-424` drops them), so the agent cannot see the enabling tool the decision computed.

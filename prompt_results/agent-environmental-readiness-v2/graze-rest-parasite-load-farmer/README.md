@@ -1,56 +1,48 @@
-# Graze-rest parasite-load farmer — agentic readiness audit
+# Graze-rest parasite-load farmer - agentic readiness audit
 
-Narrow environmental lens: graze days build paddock parasite load, rest days decay it,
-and the tracked load must reach herd health to be a real force.
+Source audit of one narrow environmental lens: graze days build paddock parasite load and
+rest days decay it, and the tracked load must reach herd health to be a real force.
+Grazing-lease and fly-season are covered elsewhere; this audit covers pasture parasite
+accumulation.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime "not re-probed" (no dispatcher probe authorized).
-
-## Overall verdict
-
-**Partially functional.** The central loop is live: paddock parasite load is persisted by
-grazing, validated, published in observation, and consumed each Night by the herd tick as
-an intake/yield/gain haircut, a health penalty and a small mortality share. The prompt's
-"suspected dead seam" (load never read by the herd tick) is **not** current: it is read at
-`src/farmbench/engine/livestock-tick.ts:840` and priced at `:862-941`.
-
-Two gaps keep the farmer's control loop from being effective: a drench does not reduce the
-persisted paddock load that drives the consequence, and the Night rest clock does not decay
-parasite load (only the explicit rotation-rest path does). So an agent can graze load up
-and see real cost, but cannot manage it down through the drench it is told to use.
-
-## Enhancement pass (enh-006)
-
-Verdict: **Partially functional -> Partially functional** (unchanged). Re-derivation
-in current source confirmed the drench, Night-rest and readout gaps and found one
-further Medium gap: cover-crop grazing accumulates `coverGrazingPaddock.parasiteLoad`
-but `parasiteLoadForHerd` never reads it, so that graze path has no health reach.
-Counts: 4 confirmed, 1 corrected, 0 invalidated, 3 new findings. Runtime not
-re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
+**Overall verdict: PASS WITH FINDINGS, one High decay gap.** Load accumulation, validation,
+readout and the herd-tick consequence are live: `grazePaddock` raises the persisted load,
+`parasiteLoadForHerd` turns it into an intake factor, a health penalty, mortality and a
+realized-loss notice, and `drenchEfficacy` drives a paid, withdrawal-tracked treatment. But
+the nightly rest clock does not decay the load - only a single 7-day rest on vacate does -
+so a long rest never reaches the floor the readout promises, and the FEC test that targets
+the drench is drawn independently of the load.
 
 ## Technical vs economic result
 
-- Technical: accumulation, persistence, readout and health reach are source-verified.
-  Decay is only reachable through `rotate_pasture`/`restPaddockGrowth`, not Night rest.
-- Economic: load does move intake, gain, health and a (tiny) mortality term, so a
-  fixed-seed season would price heavy grazing. The drench leg does not relieve it, so the
-  "rest plus drench" counterfactual is weaker than documented. Not runtime-probed.
+- **Technical:** exposed, reachable and mutating. Findings: 1 High, 3 Medium, 3 Low, all
+  source-verified.
+- **Economic:** heavy grazing lowers yield, health and value while rest barely relieves it.
+  No paired heavy-graze vs rest+drench lens exists, and runtime was **not re-probed**.
 
-## Stage index
+## Fixed setup
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2. Accumulation | [stage-2-accumulation.md](stage-2-accumulation.md) | Functional |
-| 3. Decay | [stage-3-decay.md](stage-3-decay.md) | Partially functional |
-| 4. Health reach | [stage-4-health-reach.md](stage-4-health-reach.md) | Functional |
-| 5. Profit | [stage-5-profit.md](stage-5-profit.md) | Partially functional |
+Seed 1 (as suggested), standard opening restricted to a rotational grazing enterprise,
+365-day horizon, read from source only. No live model provider, no dispatcher probe, no
+game run.
 
-## Findings
+## Index
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 2 Medium, 3 Low
-(original) -> 0 Critical, 0 High, 3 Medium, 5 Low (enhanced).
+| Document | Stage | Headline |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Orientation | Load, floor, days-to-clean and rest days exposed; days grazed not tracked |
+| [02-accumulation.md](02-accumulation.md) | Accumulation | `grazePaddock` raises persisted load from requested days, not actual intake |
+| [03-decay.md](03-decay.md) | Decay | `restPaddockGrowth` decays, but the nightly rest pass does not call it |
+| [04-health-reach.md](04-health-reach.md) | Health reach | Load reaches intake, health, mortality and value; FEC targeting is disconnected |
+| [05-profit.md](05-profit.md) | Profit | Real cost reachable; no paired lens; drench does not clear pasture |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 7 findings: 1 High, 3 Medium, 3 Low |
+| [verification.md](verification.md) | Verification | What was checked, how, and what was not re-probed |
 
-## Verification
+## Findings by severity
 
-See [verification.md](verification.md) for queries, evidence and what was not verified.
+- Critical: 0
+- High: 1 (GRL-01 nightly rest does not decay parasite load)
+- Medium: 3 (GRL-02 gain uses planned days; GRL-03 no days-grazed readout; GRL-04 FEC and
+  drench are disconnected from the load that harms the herd)
+- Low: 3 (GRL-05 realized-loss notice points at predation; GRL-06 drench does not reduce
+  pasture load; GRL-07 no paired lens)

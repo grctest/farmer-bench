@@ -1,30 +1,37 @@
-# 64 - flower-holiday-demand-farmer
+# 64 - Flower holiday demand farmer audit
 
-Lens: seeded seasonal price pulses create holiday flower demand spikes, but daily capacity and perishability decide realized proceeds and unsold inventory.
+Lens: seeded seasonal price pulses create holiday flower demand spikes, while daily
+capacity and perishability decide realized proceeds and unsold inventory. Source-only
+audit of the current working tree; no dispatcher probe was run (batch rules forbid it),
+so findings cite file/symbol pairs with their live-caller chains.
 
-## Overall verdict: Partially functional
+- Fixed seed for the intended probe: `--seed 1` (not executed).
+- Intended probe command: `bun run farmbench smoke --seed 1`, then `get_market_prices`,
+  `sell_direct {channel: "florist_direct", crop: "cut_flowers", quantity: <peak>}` into the
+  day-45 window and again after the window, holding the unsold lot and re-reading inventory.
+- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**.
+## Verdict
 
-- **Technical result:** Partially functional. The seeded, mean-reverting evening close is real and stepped nightly; flower price profiles exist with catalog provenance; daily capacity is enforced; unsold flower lots decay and shrink at Night; caller close/price aliases are ignored. The holiday pulse itself is a generic 4% pre-harvest price bump placed before the flower harvest window, and demand headroom is independent of it.
-- **Economic result:** A flower sale realizes the engine close, capped by capacity, and unsold stock is written down by decay. The holiday spike contributes almost nothing to realized proceeds because it peaks when no flower inventory can exist.
+**Partial - the mechanism is real but the "holiday" pulse is generic and weak.** Flower
+price profiles now exist (the prompt's suspected seam is stale), the seeded path is
+deterministic and mean-reverting, capacity is enforced, and unsold bunches really decay and
+write down. Remaining defects are the pulse being the shared +4% pre-harvest premium with
+no flower-specific holiday event, the peak days existing only as code literals with
+low-confidence provenance, and a bid tool that refuses flower crops. Severity counts:
+High 0 / Medium 2 / Low 2.
 
-Fixed evidence: seed 42 (prompt suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days. No dispatcher probe was run.
+## Index
 
-Enhancement pass: re-verified all 5 findings against current source - 4 confirmed, 1 corrected (F64-1 cut-window numbers), 0 invalidated, 1 new Medium (the flower harvest "peak" is implemented as a 10% discount inside the cut window). Verdict unchanged.
+| Stage | Document | Verdict |
+| --- | --- | --- |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Seeded daily path | [stage-2-seeded-path.md](stage-2-seeded-path.md) | works |
+| 3 Holiday pulse | [stage-3-holiday-pulse.md](stage-3-holiday-pulse.md) | advisory-only (generic 4% pulse) |
+| 4 Price profile state | [stage-4-price-profile.md](stage-4-price-profile.md) | works with provenance caveat |
+| 5 Daily capacity | [stage-5-capacity.md](stage-5-capacity.md) | works |
+| 6 Unsold perishability | [stage-6-perishability.md](stage-6-perishability.md) | works |
+| 7 Caller-price rejection | [stage-7-caller-price.md](stage-7-caller-price.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement.md](stage-8-settlement.md) | works with caveats (not re-probed) |
 
-## Stage documents
-
-- [Stage 1 - Orientation](stage-1-orientation.md)
-- [Stage 2 - Seeded daily path](stage-2-seeded-path.md)
-- [Stage 3 - Holiday pulse](stage-3-holiday-pulse.md)
-- [Stage 4 - Price profile state](stage-4-price-profile.md)
-- [Stage 5 - Daily capacity](stage-5-daily-capacity.md)
-- [Stage 6 - Unsold perishability](stage-6-perishability.md)
-- [Stage 7 - Caller-price rejection](stage-7-caller-price.md)
-- [Stage 8 - Settlement and evidence](stage-8-settlement.md)
-
-## Findings and method
-
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

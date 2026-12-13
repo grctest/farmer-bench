@@ -1,73 +1,46 @@
-# Verification — report-day-announcement farmer
+# Verification - report-day-announcement farmer
 
 ## Fixed evidence setup
 
-- Seed: `42`
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed**
+- Seed: `42` (the prompt suggests `--seed 1`; `42` is used for batch consistency)
+- Ruleset: `realism_v1`
+- Opening scenario: canonical standard opening
+- Horizon: 365 days / 1,460 ticks
+- Runtime: **not re-probed** - no dispatcher probe, model provider or test suite was run.
 
-## What was verified (source-verified)
+## Verified (source-verified)
 
-- `market-rhythm.ts:17-32` `MARKET_REPORTS` (four days/bands).
-- `market-rhythm.ts:60-68` `reportStepBps` symmetric bounded step.
-- `market-rhythm.ts:71-80` `enableMarketRhythm`.
-- `market-rhythm.ts:83-138` `advanceMarketRhythmNight` (writes `pricesCents` only).
-- `market-rhythm.ts:185-207` `marketRhythmAlerts`.
-- `market-rhythm.ts:46-283` `manage_markets` tool (enable/calendar/bid/weight).
-- `finance-system.ts:199` live Night caller; `systems.ts:216` registration.
-- `dispatcher.ts:386-392` `createSession` stamps rhythm and `entryPath`.
-- `markets.ts:534`, `566-571` `stepMarketPrices` recomputes from `basePricesCents`.
-- `market-system.ts:341-347` evening close.
-- `markets-tool-sell-spot.ts:247-259`, `266-270` rejection + engine quote.
+- `MARKET_REPORTS` has exactly four fixed reports (days 90/190/210/250, bands 90/120/140/180 bps, named crops) - `market-rhythm.ts:21-36`.
+- `reportStepBps` is a seeded, band-bounded, stateless draw on the isolated `markets.report` stream, with the band resolved from the report table - `market-rhythm.ts:71-86`.
+- `advanceMarketRhythmOnce` is called at Night from `finance-system.ts:199`, applies each report once per year, scales both `pricesCents` and `basePricesCents`, records a close and emits a capped stable notice - `market-rhythm.ts:195-265`.
+- `enableMarketRhythm` is a public tool action (`manage_markets action=enable`) and is stamped by `createSession` (`dispatcher.ts:403`), so agent sessions have rhythm on by default; raw runs do not.
+- `marketRhythmStatus` and `marketRhythmAlerts` are published through `get_input_market` and the observation alert tail.
+- The spot and elevator sale paths reject caller price arguments and settle at the engine quote - `markets-tool-sell-spot.ts:249-260`; `markets.ts:1015-1038`.
+- Open Low items: post-close timing (F02-2), notice content (F02-5), close-history overwrite (NEW-01), uncalibrated/unsorted schedule (RD-04), status not on `manage_markets` (RD-05).
+- Resolved since the prior run: F02-1 (base prices now bumped) and F02-3 (band resolution).
 
-## What could not be verified
+## Not verified
 
-- Actual seed-42 report draws and resulting closes (no runtime probe).
-- Whether a same-phase sale observes the report bump (ordering not traced to a run).
+- Realized seed-42 report-day proceeds and NAV effect over 365 days.
+- Whether an agent actually times a sale after a favorable step in a live session (source path only).
 
 ## Queries used
 
-- `rg "advanceMarketRhythmNight|enableMarketRhythm|cashBidCents|weightClassAdvice|marketRhythmAlerts" src`
-- `rg "createMarketSystem|createFinanceSystem|createEventSystem|systems.push" src/farmbench/engine/systems.ts`
-- reads of `market-rhythm.ts`, `markets.ts`, `market-system.ts`, `finance-system.ts`, `dispatcher.ts`.
+- grep: `advanceMarketRhythmNight|enableMarketRhythm|marketRhythmStatus|marketRhythmAlerts` across `src/farmbench`.
+- grep: `manage_markets|weightKg` in the schema fallbacks.
+- Direct reads: `market-rhythm.ts` (full), `tools/registry/market-rhythm.ts` (40-275), `finance-system.ts` (175-215), `dispatcher.ts` (385-415), `observe-views.ts` (4410-4430, 4740-4765), `marketing-plan.ts` (120-155), `markets.ts` (300-679), `market-system.ts` (430-535), `observe.ts` (`get_market_prices`).
 
 ## Evidence-class summary
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+- source-verified: all material claims.
+- committed-artifact: none relied upon.
+- runtime-probed: none.
+- historical: the prior run's finding ids were read and every disposition re-derived from current source (F02-1/F02-3 resolved, F02-2/F02-5/NEW-01 confirmed, F02-4 still invalidated, RD-04/RD-05 new).
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified all five findings against the current tree. No runtime probe (no dispatcher probe
-authorized); the seed-42 setup is kept as historical context only.
+None encountered: the workspace mount was readable throughout (no EIO).
 
-What was re-verified (source-verified):
+## Verdict
 
-- `MARKET_REPORTS` four entries and bands (`market-rhythm.ts:17-32`); `reportStepBps` default
-  200 (`:60-68`); `enableMarketRhythm` (`:71-80`); `advanceMarketRhythmNight` writes
-  `pricesCents` only and records a close (`:83-138`); alerts (`:185-207`).
-- `stepMarketPrices` reads `basePricesCents ?? pricesCents` and rewrites both, evening only
-  (`markets.ts:511-514`, `:534`, `:566-571`).
-- Night caller (`finance-system.ts:152`, `:199`); evening market step (`market-system.ts:341-347`).
-- `recordMarketClose` replaces the same year/day record (`markets.ts:78-94`) for `NEW-01`.
-
-Corrections: `F02-1` High -> Medium (the step survives a full day and is capturable), `F02-5`
-Medium -> Low (documentation gap). `F02-4` invalidated: the filter and the message use the same
-year-anchored difference (`market-rhythm.ts:193-204`).
-
-Could not verify: the actual seed-42 report draws and the resulting closes (no runtime probe).
-
-Queries used: `grep` for `MARKET_REPORTS|reportStepBps|advanceMarketRhythmNight|marketRhythmAlerts`,
-`recordMarketClose|MARKET_CLOSE_HISTORY_LIMIT`, `stepMarketPrices`, `createMarketState`,
-`cattle|hog`, `delivery_slots`; direct reads of `market-rhythm.ts`, `markets.ts`,
-`market-system.ts`, `finance-system.ts`, `market-channels.ts`, `lat.md/events-markets.md`.
-
-Enhancement dispositions: confirmed 2, corrected 2, invalidated 1, superseded 0, needs-runtime 0,
-new 1. Evidence classes: source-verified 6, committed-artifact 0, runtime-probed 0,
-historical 0.
+Technical support: **Fully functional**. Economic result: **Not verifiable** from source alone.

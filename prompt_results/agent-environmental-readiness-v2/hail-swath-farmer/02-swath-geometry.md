@@ -1,39 +1,29 @@
-# Stage 2 — Swath geometry
+# Stage 2 - Swath geometry
 
-Does a hail day produce a directional swath whose path depends on wind rather
-than hitting every field equally?
+Question: does a hail day produce a directional swath whose path depends on wind rather than hitting every field equally?
 
-## What works
+## Field-level authority: `weather.ts#hailSwathIntensity`
 
-- `hailSwathIntensity` (`weather.ts:1519`) builds a seeded band: a perpendicular
-  offset (±3,000 m), an along-track offset (±10,000 m), a default 600 m width
-  (min 50 m), rotated by `windDirectionDeg`. Fields whose perpendicular distance
-  exceeds `width/2` return 0, so location genuinely matters.
-- The grid path `hailSwathForDay` (`spatial/weather-field.ts:129`) likewise
-  seeds a cross-field band (`centreU`, `halfWidthU`, `peak`) using wind
-  direction (`0.25 * Math.cos(direction) * (seededCentre - 0.5)`) so neighbouring
-  cells correlate rather than speckle.
+- Location: the field's persisted microclimate `locationM` if set, otherwise `fieldLocationFromId(fieldId)` - an FNV-1a hash of the id mapped to a +/-5,000 m square.
+- Wind: caller `windDirectionDeg` (agronomy passes the local day's `windDirectionDeg`), otherwise the same seeded daily direction `uniform(seed,'weather',day,'day',5) * 360`.
+- Geometry: the field position is projected onto the wind track: along-track offset `(u1-0.5)*20,000` m and perpendicular offset `(u0-0.5)*6,000` m, both seeded per day on the `'hail-swath'` phase. The perpendicular distance is compared with `width/2` (default 600 m, minimum 50 m).
+- Intensity: linear band taper `bandStrength = 1 - perpendicular/(width/2)`, times a core draw, `(0.5 + 0.5*bandStrength) * (0.6 + 0.4*core)`, so in-band values run 0.3..1.
 
-## What is broken or missing for an AI agent
+This is genuinely directional and field-specific: two fields kilometres apart do not share a hit, and changing the wind rotates the band.
 
-- **Two independent swath implementations.** `weather.ts#hailSwathIntensity`
-  (used by agronomy for stand damage) and `spatial/weather-field.ts#hailSwathForDay`
-  (used by the grid tick and `cellWeatherInputs`) use different geometry:
-  metres/perpendicular-band versus normalised column fractions. Nothing asserts
-  they agree, so the grid's visual/spatial hail and the agronomic hail can
-  disagree for the same field/day.
-- **Grid swath probability is binary.** `grid-tick.ts:628-635` passes
-  `input.hailActive ? 1 : 0` as `hailProbability`, so on a hail day
-  `roll < 1` always holds and every field gets an `active` swath; on a non-hail
-  day none does. The per-field/day draw (salt 40) documented at
-  `weather-field.ts:124-128` never actually discriminates fields.
-- **Dead code in the band test.** `weather.ts:1553-1554`:
-  `if (perpendicular > width / 2) return 0;` followed by
-  `if (perpendicular > width) return 0;` — the second is unreachable.
+## Cell-level authority: `spatial/weather-field.ts#hailSwathForDay` + `cellDelta`
 
-## Fix
+- A per-field/day activation roll on phase `grid/<fieldId>/swath` salt 40 (agronomy passes probability 1 while a hail event is active).
+- `centreU` in field-column fraction from a seeded centre (salt 41) plus `placementU` from the field's x displacement and `0.25 * cos(direction) * (seededCentre - 0.5)`.
+- `halfWidthU` 0.05..0.20 of the field span (salt 42), `peak` 0.35..1 (salt 43).
+- Per cell, `hailSwath01 = clamp(1 - |columnFraction - centreU|/halfWidthU) * peak * shelter`, where `shelter` is the microclimate `hailRiskMultiplier`.
 
-1. Make agronomy consume the same `hailSwathForDay` geometry (or extract one shared pure function) so grid and stand hail cannot diverge.
-2. Pass the real per-field hail probability (or a severity-scaled value) rather
-   than `1`, so the salt-40 draw discriminates fields as documented.
-3. Delete the unreachable line at `weather.ts:1554`.
+## Why the two disagree
+
+They are independent formulas with different units (metres versus field-span fraction), different width models, different wind coupling (full 2-D projection versus a cosine shift of the centre), and different RNG phases/salts (`'hail-swath'` 0/1/2 versus `grid/<field>/swath` 40-43). A field can be outside the field-level band while its grid cells are marked hail-hit, or the reverse (HS-04).
+
+Downstream, they also price damage differently: the field path uses the stage-weighted `yield.ts#hailDamageFactor`, while the grid path applies a flat `(1 - 0.5 * hailSwath01)` to the physical quality channel (`spatial/grid-tick.ts`).
+
+## Stage verdict
+
+Directional swath: yes at both levels. Single coherent geometry: no - two authorities.

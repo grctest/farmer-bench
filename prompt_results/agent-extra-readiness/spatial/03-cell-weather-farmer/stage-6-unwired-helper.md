@@ -1,34 +1,22 @@
-# Stage 6: Unwired helper
+# Stage 6 — Unwired helper
 
-Find live callers of `cellWeatherInputs`: is it consumed by a tick or tool, or only built in docs/tests?
+Question: find live callers of `cellWeatherInputs`; is it consumed by a tick or tool, or only built in docs/tests?
 
-Verdict: **Functional — the prompt's premise is wrong; the helper is live.**
+## Answer: it is consumed by the tick
 
-## Evidence matrix
+- Definition: `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs` (`weather-field.ts:337`).
+- Import: `src/farmbench/engine/spatial/grid-tick.ts:138`.
+- Call: `grid-tick.ts:736` inside `updateDirtyChunks`.
+- Other references: `tests/unit/microclimate-tails.test.ts:12,310`, `tests/unit/engine/weather.test.ts:7,618`, plus doc mentions in `lat.md/weather.md#Field weather`.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `weather-field.ts:296`. |
-| Reachable | Yes | `grid-tick.ts:701`. |
-| Executed | Yes | Per dirty cell. |
-| Effective | Yes | Converts day precip/temperature and the cell delta into `waterCellTick` and thermal inputs. |
-| Observable/recoverable | n/a | Internal. |
-| Settled/durable | Yes | Feeds moisture and quality. |
-| Repeatable/economical | Yes | Pure. |
+The module header states it is "the live helper used by the realism_v1 grid tick" (`weather-field.ts:11-13`), which matches the call site.
 
-## Per-stage trace
+## The actually-unwired helper
 
-- Tool/schema: none.
-- Registration/availability: exported helper.
-- Handler: `cellWeatherInputs(precip/4, tMin, tMax, delta)` (`grid-tick.ts:701-706`).
-- Engine mutation: via `waterCellTick` and thermal quality.
-- Scheduler/Night caller: `updateDirtyChunks`.
-- Persisted state/invariants: moisture layer.
-- Observation/alert: none.
-- Ledger/NAV: through quality.
-- Source symbol: `spatial/weather-field.ts#cellWeatherInputs`.
-- Evidence class: source-verified.
+`standardCellWeatherFor` (`weather-field.ts`) is recorded in `src/farmbench/validity/authority-map.ts:108-118` as `advisory-no-caller`: "Advisory helper exercised only by tests; live per-cell truth comes from cellWeatherInputs on the settlement path."
 
-## Correctly unwired helper
+## Assessment
 
-`standardCellWeatherFor` (`weather-field.ts:347`) has no engine caller. The authority map records it as an advisory helper exercised only by tests (`validity/authority-map.ts:111-116`). That is a documented test-only helper, not a live tick input; it is recorded as Low in findings for completeness.
+The prompt's suspected seam does not exist for `cellWeatherInputs`; it is live. `standardCellWeatherFor` is the dead exported helper and should be removed or documented as legacy. No probe was run.
+
+Runtime behavior: **not re-probed**.

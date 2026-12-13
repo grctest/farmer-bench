@@ -1,29 +1,35 @@
 # One-metre-grid farmer audit
 
-Lens: a 1 m grid allocates rasters, ticks 1460 times and degrades visibly past the mask cap. Fixed setup: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+Lens: a 1 m grid allocates rasters, ticks 1,460 times and degrades visibly past the mask cap.
 
-## Overall verdict
+**Verdict: PARTIAL** (1 High, 2 Medium, 3 Low)
 
-**Partially functional -> Partially functional (re-verified).** The 1 m grid is genuinely allocated and advanced: the opening field carries a 1 m `gridRef`, `ensureFieldGrid` allocates 27 layers per cell through `allocFieldGrid`, and `GRID_TICKS_PER_YEAR` is 1,460 with `applyGridTickToState` running every phase. The degradation story is weak: work-order coverage defaults to `cellM: 10`, and when an agent asks for 1 m the 40-acre opening (161,800 cells) exceeds `WORK_ORDER_MASK_CELL_CAP` (100,000) so coverage silently falls back to permille bands with only an effect-stream note.
+Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider, per `_rerun/RULES.md`. Runtime behavior is **not re-probed**.
 
-## Enhancement pass
+## Documents
 
-Re-verified against current source: 7 confirmed, 0 corrected, 1 invalidated, 0 new findings. P4-L1 is invalidated: `field.gridRef` uses the persisted `GridRef` from `state/realism-contracts.ts`, a different interface from `spatial/grid.ts#GridRef`, not a mismatched shape. See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: grid existence, cell size, ruleset gating |
+| [stage-2-geometry.md](stage-2-geometry.md) | `createGridRef` geometry and chunking |
+| [stage-3-allocation.md](stage-3-allocation.md) | `allocFieldGrid` live allocation |
+| [stage-4-deterministic-addressing.md](stage-4-deterministic-addressing.md) | `cellRngIndex` stability |
+| [stage-5-tick-cadence.md](stage-5-tick-cadence.md) | `gridTickEnabled`, `GRID_TICKS_PER_YEAR`, 1,460 ticks |
+| [stage-6-coverage-cap.md](stage-6-coverage-cap.md) | `WORK_ORDER_MASK_CELL_CAP` behaviour |
+| [stage-7-visible-degradation.md](stage-7-visible-degradation.md) | Is the cap fallback observable? |
+| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | Method and coverage limits |
 
-## Technical vs economic result
+## Core reading
 
-- Technical: 1 m geometry, allocation, deterministic addressing and 1,460-phase cadence are live. Coverage at 1 m is not usable on a realistic field.
-- Economic: grid quality reaches harvest and NAV, but the 1 m coverage mask never drives the deposit.
+- `lat.md/spatial-realism.md#Grid truth`
+- `lat.md/scheduler.md#Coverage and zones`, `#Coverage encoding and zone commits`
+- `lat.md/simulation.md`
+- `lat.md/architecture.md#Rulesets and comparability`
+- `src/farmbench/engine/spatial/grid.ts`, `layers.ts`, `grid-tick.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
 
-## Index
+## Headline
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-geometry.md](stage-2-geometry.md)
-- [stage-3-allocation.md](stage-3-allocation.md)
-- [stage-4-addressing.md](stage-4-addressing.md)
-- [stage-5-tick-cadence.md](stage-5-tick-cadence.md)
-- [stage-6-coverage-cap.md](stage-6-coverage-cap.md)
-- [stage-7-visible-degradation.md](stage-7-visible-degradation.md)
-- [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+The 1 m grid is the default and is genuinely allocated and ticked every phase of the year. The mask cap is the weak point: at 1 m a field over ~24.7 acres exceeds `WORK_ORDER_MASK_CELL_CAP`, so the true cell-mask path is unavailable for most fields and the run falls back to permille bands. The fallback is logged through a live effect stream, so it is visible, but the 1 m coverage truth the lens promises is not actually delivered at that scale.

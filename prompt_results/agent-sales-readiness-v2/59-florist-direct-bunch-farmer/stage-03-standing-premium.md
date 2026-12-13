@@ -1,37 +1,20 @@
-# Stage 3 - Standing premium
+# Stage 3 - Standing premium: does standing scale the realized bunch price?
 
-Do `directPremiumPct` and `directSalePriceCents` produce an engine-derived bunch price the sale
-settles from, with standing scaling the realized premium?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, set the florist standing via real sales, then `sell_direct` a florist bunch at standing 70 vs 100 and diff the per-unit price. No observed delta is claimed.
 
-**Fully functional** that the premium is live; **unverified** whether standing is applied twice is
-intended.
+## Source inspected
 
-## Evidence matrix
+- `directPremiumPct(headline, standing) = headline * clamp(standing,0,100)/100` (`engine/direct-channels.ts:92-98`).
+- `directSalePriceCents(base, headline, standing) = round(base * (1 + directPremiumPct/100))` (`:101-112`).
+- Florist (non-livestock) sale: `market-channels.ts:1189-1195` calls `directSalePriceCents(basePrice, channelPremiumPct(channel.price_premium_pct), standing)`, where `standing = getBuyerStanding(state, channelId).score` (`:962-968`).
+- `channelPremiumPct` clamps the catalog percent to 0..200 (`direct-channels.ts:213-215`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Premium | `headline * (standing/100)` | `src/farmbench/engine/direct-channels.ts:92-98` | source-verified |
-| Bunch price | `round(base * (1 + premium/100))` | `direct-channels.ts:101-112` | source-verified |
-| Caller | `channelPrice = directSalePriceCents(...)` | `src/farmbench/tools/registry/market-channels.ts:1095-1099` | source-verified |
-| Standing read | `getBuyerStanding(state, channelId).score` | `market-channels.ts:894-895`; `src/farmbench/engine/buyer-standing.ts:100-145` | source-verified |
-| Settlement | `settledLotPriceCents(marketPriceCentsPerUnit: channelPrice, counterpartyScore: standing)` | `market-channels.ts:1100-1115`; `src/farmbench/engine/market-sale-paths.ts:614-627`, `:702-709` | source-verified |
-| Premium normalization | `channelPremiumPct` clamps 0..200 | `direct-channels.ts:213-215` | source-verified |
-| Catalog premium | 18% | `markets.json:106` | source-verified |
+## Assessment
 
-## What works
+Works on the flower path: the florist bunch price is engine-derived and standing-scaled, and the settled price is handed to `settledLotPriceCents` (comment at `market-channels.ts:1200-1206` says standing is applied once).
 
-- The price is engine-derived; caller price args are echoed ignored
-  (`market-channels.ts:855-865`).
-- Standing scales the premium and also feeds counterparty terms.
+Cross-cutting inconsistency (F3, medium): the livestock-product branch (`market-channels.ts:1025-1035`) applies `channelPremiumPct` directly as a post-hoc `channelRevenue = baseRevenue * (1 + premiumPct/100)` and never calls `directPremiumPct`, so standing does not scale the realized premium for livestock products. Fix: use the same `directSalePriceCents`/`directPremiumPct` authority in both branches.
 
-## What is broken
-
-- Standing enters both the premium (`standing/100`) and `reputationPriceMultiplier` in
-  `applyCounterpartyTerms`, so a low-standing farm is penalized twice (F59-04). This may be
-  intended, but nothing documents it.
-
-## Fix
-
-Document the stacking or drop one of the two standing applications.
+Runtime: not re-probed.

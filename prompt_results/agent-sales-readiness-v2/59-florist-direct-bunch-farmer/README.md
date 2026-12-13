@@ -1,49 +1,30 @@
-# 59 - The florist-direct-bunch farmer
+# Florist-direct-bunch farmer audit (prompt 59)
 
-Lens: standing-priced florist direct channel, bunch capacity, accepted grades, bunching labour and
-caller-price rejection.
+Narrow lens: a standing-priced florist direct channel that buys daily bunch capacity at accepted grades, deducts bunching labour and rejects caller prices.
+
+Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed*, and no observed ledger delta is claimed. Every stage cites the probe that would be run, the fixed seed, and the source symbols actually inspected.
 
 ## Verdict
 
-**Partially functional -> Partially functional (unchanged after re-verification).**
+**Works with one high finding.** The current tree does have the flower-specific wiring the prompt suspected missing: `markets.json` carries `florist_direct` (cut_flowers/sunflower_flowers, bunch unit, florist_a/b/c grades, 18% premium, 2,400 bunches/day, 2 labour min/bunch) and `flower_cull`; `sell_direct` calls `directSalePriceCents`, `directCapacityRemaining`, `directLabourCostCents`, `directDeliveryOutcome` and `directStandingDelta`; capacity overruns are refused; labour is posted to cash; standing is state-derived and feeds the next premium. The high finding is that a caller-named `lotId` bypasses the accepted-grade filter, so a cull/off-grade bunch can settle at the florist channel.
 
-- Technical support: **substantial**. `florist_direct` and `flower_cull` channels exist with bunch
-  units and accepted grades, and `sell_direct` enforces grade, capacity, standing, labour and cash.
-  Several seams are still wrong: delivery standing can be credited on-time after a miss, capacity
-  is counted per crop instead of per channel, and two flower grade resolvers disagree.
-- Economic result: **the real path can pay a standing-scaled premium net of labour**, but the only
-  committed 365-day evidence for this prompt is an explicitly marked **priced proxy**, not the
-  bunch sale (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1551-1558`).
+Severity counts: **1 high, 2 medium, 2 low** (plus 1 informational).
 
-### Enhancement pass
+## Stage documents
 
-Counts: **6 confirmed / 1 corrected / 0 invalidated / 1 new** (7 original findings re-derived from
-current source; no runtime probe). F59-01 was downgraded to Medium: the outcome also reads past-due
-bookings, but Night deletes the booking and clears the miss marker after charging the penalty, and
-the sale then overwrites the delivery-standing component with a blended score. NEW-01 records that
-`settle_florist_demand` is a second florist outlet that skips accepted grades, daily capacity,
-bunching labour and standing. `get_market_channels` now exists (`src/farmbench/tools/registry/quotes.ts:274-345`),
-so the Stage 1/7 "no channel read tool" claims were corrected. See [[findings-and-fixes.md]] and
-[[verification.md]].
+| Stage | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Accepted grades | [stage-02-accepted-grades.md](stage-02-accepted-grades.md) |
+| 3 Standing premium | [stage-03-standing-premium.md](stage-03-standing-premium.md) |
+| 4 Daily bunch capacity | [stage-04-daily-capacity.md](stage-04-daily-capacity.md) |
+| 5 Bunching labour | [stage-05-bunching-labour.md](stage-05-bunching-labour.md) |
+| 6 Standing feedback | [stage-06-standing-feedback.md](stage-06-standing-feedback.md) |
+| 7 Catalog and tool wiring | [stage-07-catalog-tool-wiring.md](stage-07-catalog-tool-wiring.md) |
+| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
 
-## Premise corrections
+Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-The prompt says the catalog has no florist channel, no bunch unit and no ornamental crop id. Current
-source disagrees: `src/farmbench/catalog/data/markets/markets.json:101-132` defines `florist_direct`
-and `flower_cull` with `capacity_unit: "bunch"`, `accepted_grades: ["florist_a","florist_b","florist_c"]`
-and `["cull"]`, and crop ids `cut_flowers`/`sunflower_flowers`. `FLOWER_SALE_UNIT = 'bunch'` and the
-`FLOWER_GRADES` ladder live in `src/farmbench/engine/flower-contract.ts:25-38`. Those are recorded
-as stale premises, not as code defects.
+## Grounding
 
-## Files
-
-- [[stage-01-orientation.md]]
-- [[stage-02-accepted-grades.md]]
-- [[stage-03-standing-premium.md]]
-- [[stage-04-daily-capacity.md]]
-- [[stage-05-bunching-labour.md]]
-- [[stage-06-standing-feedback.md]]
-- [[stage-07-catalog-tool-wiring.md]]
-- [[stage-08-settlement-evidence.md]]
-- [[findings-and-fixes.md]]
-- [[verification.md]]
+Design docs: `README.md`, `lat.md/marketing-channels.md#Direct channels`, `lat.md/flowers.md` (catalog identity and units, channel definitions), `lat.md/catalog-domains.md`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/compliance-trade.md#Certifications`, `lat.md/crops.md#Yield and harvest`, `lat.md/enterprise-economics.md#Chains and sale paths`. Source roots: `src/farmbench/engine/direct-channels.ts`, `tools/registry/market-channels.ts`, `engine/market-sale-paths.ts`, `engine/markets.ts`, `engine/flower-contract.ts`, `engine/flower-quality.ts`, `engine/buyer-standing.ts`, `catalog/data/markets/markets.json`.

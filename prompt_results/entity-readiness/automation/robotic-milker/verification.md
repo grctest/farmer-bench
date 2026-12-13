@@ -1,39 +1,39 @@
-# Verification - robotic milker
+# Verification - robotic milker (`robotic_milker`)
 
-## Method
+## Scope and method
 
-Source-first audit of the current tree. Verified in this session:
+Source-first audit of the current tree. No app run, dispatcher probe, model provider, test suite or check chain. Fixed setup if a probe were later authorised: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days.
 
-- `AUTOMATION_ASSET_PROFILES.robotic_milker` = 18,000,000c / 900,000c / 6 kW / 4 h saved / 1.5 h hands / min 40 head / dairy only / rule `set_milking` (`automation-profiles.ts`).
-- `AUTOMATION_RULE_KINDS` now includes `set_milking` (`state/advanced-systems-state.ts:371-378`).
-- `runNightAutomations` resolves the asset, checks power/backup, wear and executes once per asset per night; advisory and power paths change no state (`automation.ts`).
-- `applyAutomationEffect` case `robotic_milker` -> `autoMilking`, which stamps `missedMilkings: 0`, `lastMilkDay`, `lastMilkYear` and mints no milk (`automation-effects.ts:262-294`).
-- `missedMilkingFactor` = 15% cut per missed session (`dairy-operations.ts:167`).
-- `buyAutomationAsset` gates, id, posting; `useAutomationAsset` wear; `serviceAutomationAsset`; `automationLoadKw`/`automationLoadWithinBackup`.
-- Live observation callers in `operations.ts` and `observe-views.ts`.
+Evidence classes: **source-verified** (used for every finding), **committed-artifact** (not used for current status), **runtime-probed** (none), **historical** (none).
+
+## Files read
+
+Engine: `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `automation-profiles.ts`, `power-system.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `tick.ts`, `clock.ts`, `ledger.ts`, `livestock-tick.ts`, `livestock-tick-helpers.ts`, `dairy-operations.ts`, `machinery.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`, `state/herd-state.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `direct-channels.ts`.
+
+Tools/runner: `tools/registry/operations.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `tools/livestock/registry-livestock.ts`, `tools/livestock/registry-livestock-husbandry.ts`.
+
+Docs: `lat.md/scheduler.md`, `scoring.md`, `land-water.md`, `providers.md` plus `lat search`/`lat locate`; `README.md`/`CHANGELOG.md` as shared batch context.
+
+## Key checks
+
+- Profile numbers vs the prompt (exact match).
+- Purchase gates, id minting, single posting, no posting on failure.
+- `set_milking` membership in `AUTOMATION_RULE_KINDS` (the prompt's stage-3 claim is stale; RM-01 is resolved).
+- Night advisory/power/execute path and wear-once.
+- Stamp -> `missedMilkingFactor`/mastitis downstream reads; collect gate.
+- Power load 6 kW and `report_grid_outage` schema.
+- Live callers of the observation helpers (test-only suspicion refuted).
+- NAV/forced liquidation/resale; invariants and year-boundary persistence.
+
+## Committed artifacts
+
+`docs/reference/tools/*.json` are dated 2026-11-27 while registry sources changed 2026-12-10/11; they were not used to establish current schemas.
 
 ## Not verified
 
-- Any runtime execution or economic outcome (no probe).
-- Automation asset resale.
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited.
+- Runtime execution, 365-day profitability, second season.
+- Live dispatcher purchase/milking path (not authorised).
 
-## Enhancement pass
+## Environment
 
-Re-verified source-only against the current tree (no runtime probe authorised; fixed setup if runtime is ever used: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days).
-
-Re-verified:
-- Profile 18,000,000c / 900,000c / 6 kW / 4 h / 1.5 h / 40 head / dairy / `set_milking` (`automation-profiles.ts:79-90`).
-- `set_milking` in `AUTOMATION_RULE_KINDS` (`advanced-systems-state.ts:371-378`).
-- `autoMilking` stamp-only mutation (`automation-effects.ts:262-294`); `missedMilkingFactor` consumed at `livestock-tick.ts:1021-1033` and `livestock-tick-helpers.ts:525`.
-- Wear 1/night (`automation-assets.ts:246-269`); observation callers live (`operations.ts:768-769`, `observe-views.ts:3431`); resale live (`operations.ts:685-696`, `automation-assets.ts:505-569`).
-
-New issues:
-- NEW-01: `executeAutomationAsset` passes `asset.linkedId` only (`automation.ts:194-199`); `autoMilking` scopes on `linkedId` (`automation-effects.ts:262-272`); `set_automation` requires `herdId` only for `auto_feeder` (`operations.ts:427-433`); `buyAutomationAsset` does not require a milker link (`automation-assets.ts:146-190`).
-- NEW-02: `lastMilkDay` written without a milk lot (`automation-effects.ts:281-282`) feeds `daysUncollected` at milk sale (`registry-livestock-sales.ts:1132-1147`) into `milkSpoilageShare` (`dairy-operations.ts:579-595`).
-
-Grep/read queries used: `missedMilkingFactor|missedMilkings`, `lastMilkDay`, `pivotUniformityPct` (cross-check), `automationAssets`, `sellAutomationAsset`, `set_automation|AUTOMATION_RULE_KINDS`, `assetForRule`, `useAutomationAsset`.
-
-Stage documents edited: stage-09 (verdict Partially functional -> Fully functional, resale live), stage-04 (scope and spoilage notes appended).
-
-Evidence-class summary: all enhanced claims source-verified; no runtime probe; no committed artifact used.
+No I/O errors occurred in this audit.

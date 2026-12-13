@@ -1,26 +1,55 @@
 # Stage 1 - Identity and terms
 
-Instrument: `futures position` (`FuturesPosition` in `src/farmbench/engine/markets.ts`). Marked to market with margin.
+Entity: `futures position` (Futures, a marked-to-market futures position with margin).
+Evidence class: source-verified unless labelled otherwise. Runtime behaviour: not re-probed.
+
+## What the entity is
+
+`FuturesPosition` is a persisted record on `MarketState.positions` with `id`, `crop`,
+`expiryDay`, `expiryYearIndex`, `quantityBu`, `side` (`long|short`), `entryPriceCents`,
+`marginCents`, plus nightly mark fields (`markCents`, `unrealizedCents`, `lastMarkDay`,
+`lastMarkYearIndex`) and margin-call fields (`marginCallDeadlineDay`,
+`marginCallYearIndex`). Source: `src/farmbench/engine/markets.ts#FuturesPosition`.
+
+The position is cash-settled financial state: `settleExpiredFutures` moves no bushels and
+`futuresSettlementEntries` only posts margin release and P&L. It is not a physical-delivery
+or financing instrument. Source-verified: `src/farmbench/engine/market-system.ts#settleExpiredFutures`.
+
+## Terms and their authority
+
+| Term | Published value | Authority | Caller-settable? |
+| --- | --- | --- | --- |
+| Initial margin | `FUTURES_INITIAL_MARGIN_RATE = 0.08` | `src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE` | No: `buy_futures` computes `marginCents` from the engine quote and notional |
+| Maintenance margin | `FUTURES_MAINTENANCE_MARGIN_RATE = 0.06` | `src/farmbench/engine/markets.ts#FUTURES_MAINTENANCE_MARGIN_RATE` | No: `futuresMaintenanceFloorCents` derives the floor |
+| Daily carry | `FUTURES_CARRY_BPS_PER_DAY = 0.6` | `src/farmbench/engine/markets.ts#FUTURES_CARRY_BPS_PER_DAY` | No: `futuresQuoteCents` applies it |
+| Convergence horizon | `FUTURES_CONVERGENCE_DAYS = 120` | `src/farmbench/engine/markets.ts#FUTURES_CONVERGENCE_DAYS` | No: legacy compatibility constant only; the mark prices from the entry quote authority |
+
+The underscore aliases `_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS`
+are single-sourced forwards to the canonical constants, not a second authority
+(`src/farmbench/engine/markets.ts`). This confirms the prompt's remaining caveat FUT-03 as
+resolved-by-design; it is not re-reported.
+
+## Readout
+
+`get_futures_positions` (`src/farmbench/tools/registry/quotes.ts`, order 75) is phase `*`,
+read-only, and derives per-position `markCents`, `unrealizedPnlCents`,
+`initialMarginAtMarkCents`, `maintenanceFloorCents` from `futuresMarkPriceCents` and
+`futuresMaintenanceFloorCents`, with `marginBasis: 'mark'`. No rate, price, premium or
+deadline is accepted from the caller: the tool's handler takes no pricing argument and the
+schema fallback keys for `get_futures_positions` carry no pricing fields
+(`src/farmbench/tools/input-schema-fallbacks.json`).
 
 ## Evidence matrix
 
-| Field | Value | Source | Evidence |
-|---|---|---|---|
-| Initial margin | `FUTURES_INITIAL_MARGIN_RATE = 0.08` | `engine/markets.ts:126` | source-verified |
-| Maintenance margin | `FUTURES_MAINTENANCE_MARGIN_RATE = 0.06` | `engine/markets.ts:133` | source-verified |
-| Daily carry | `FUTURES_CARRY_BPS_PER_DAY = 0.6` | `engine/markets.ts:136` | source-verified |
-| Convergence horizon | `FUTURES_CONVERGENCE_DAYS = 120` | `engine/markets.ts:139` | source-verified |
-| Prompt aliases | `_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS` | `engine/markets.ts:147-149` | source-verified |
-| Terms readout | initial margin, maintenance floor, mark, unrealized P&L, expiry | `tools/registry/quotes.ts:653-701` | source-verified |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Terms are constants in markets.ts | `#FUTURES_INITIAL_MARGIN_RATE`, `#FUTURES_MAINTENANCE_MARGIN_RATE`, `#FUTURES_CARRY_BPS_PER_DAY`, `#FUTURES_CONVERGENCE_DAYS` | source-verified |
+| Underscore aliases forward to canonical constants | same file, alias block | source-verified |
+| Entry price is engine-derived | `markets.ts#futuresQuoteCents`; `registry/markets.ts` `buy_futures` | source-verified |
+| Readout exposes mark-based values | `registry/quotes.ts#getFuturesPositions` | source-verified |
 
-## Trace
+## Verdict
 
-`buy_futures` derives the entry price from the engine term structure (`futuresQuoteCents`, `engine/markets.ts:616`) and the margin from the engine notional, not from a caller rate. `get_futures_positions` recomputes `maintenanceFloorCents` through `futuresMaintenanceFloorCents(state, position, markCents)` (`quotes.ts:686-688`), which includes the standing uplift (`market-system.ts:1110-1119`). The underscore names are compatibility aliases that forward to the single authorities, not a second value source.
-
-## Caveat
-
-`get_futures_positions` also publishes `initialMarginCents` recomputed from the *current* mark (`quotes.ts:683-685`), not the margin actually posted (`position.marginCents`, which is spread in the row). It is a hypothetical figure beside a real one and can mislead. Recorded as a Low finding.
-
-## Stage verdict
-
-**Fully functional** for identity/terms. Constants and readout are state-derived; no caller-supplied rate or deadline is accepted.
+Fully functional for identity and terms. No finding in this stage. The terms are
+state/catalog-derived and exposed; nothing in the open or read paths accepts a caller rate,
+price or deadline.

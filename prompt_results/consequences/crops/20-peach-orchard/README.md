@@ -1,47 +1,29 @@
-# Consequence audit — peach orchard block (`peach`, label Peach orchard)
+# Consequence audit — peach orchard block
 
-## Scope
-One `peach` perennial block: profile identity, `PERENNIAL-<fieldId>` NAV structure, care work,
-harvest, fruit lot and removal. `peach` is an engine block id in `PERENNIAL_PROFILES` and is
-**absent** from catalog `CROP_IDS`; no annual plant path or catalog quote exists for it.
+Fresh source audit of one `peach` perennial block. A block id is an engine `PERENNIAL_PROFILES` id, **not** a catalog `CROP_IDS` entry; no annual crop id or plant path is invented. Replaces the earlier run. Runtime behavior was **not re-probed**; claims are **source-verified** unless labelled `committed-artifact` or `historical`.
 
-## Run identity (fixed evidence setup)
-seed `42` (repeat 1/2/3), ruleset `standard`, opening scenario "standard diversified farm",
-observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`,
-stance `pragmatist`, horizon `365` days (`730` for bearing/removal), `realism_v1` only for
-weather seams. Runtime behaviour **not re-probed**: no test, lint, typecheck, `lat check`,
-provider or dispatcher probe was run.
+## Run identity
 
-## Evidence classes
-source-verified (`file:line`) · committed-artifact (none) · runtime-probed (none) · historical
-(prompt premises, may be stale).
+| Field | Value |
+|---|---|
+| Seed / ruleset | 1 (seeds 2 and 3 declared, not re-probed) / `standard` |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for bearing/removal claims |
+| Realism seam | `realism_v1` where weather/frost seams are named |
+| Evidence classes | source-verified, committed-artifact, historical; no runtime-probed evidence |
 
 ## Overall verdict
-**Partially functional -> Partially functional** (enhancement pass re-verified the verdict; no finding was invalidated and new issues were added).
 
-- **Technical support: partial.** Establishment, windowed paid prune/thin, factor arithmetic,
-  harvest, sale, refusal/disposal, lien guard, removal and alerts have live callers. Two
-  consequence seams are incomplete: `recordBlockSkippedYear` and
-  `recordBlockDiseasePressure` have no live caller (`findings-and-fixes.md`). Three more gaps
-  were added in the enhancement pass: sellable block structure (NEW-01), lien-guard bypass on
-  removal (NEW-02) and a no-op thinning path (NEW-03).
-- **Economic result: no in-horizon monetisation.** `bearingAgeYears: 3`
-  (`perennial-blocks.ts:125`); `harvestBlock` rejects `age < 3` with `NOT_BEARING`
-  (`perennial-blocks.ts:863-864`). Neither a 365-day nor a 730-day run can sell peach fruit
-  (day 730 is still yearIndex 1, age 2; first bearing harvest is day 731); `get_perennial_profiles`
-  discloses `noMonetizationPath: true` (`registry/perennial-blocks.ts:495`).
+**Partially functional.**
 
-## Enhancement pass
-Re-derived from current source on 2026-12-08. Dispositions: **7 confirmed, 0 corrected, 0 invalidated, 5 new** (see `findings-and-fixes.md`). New High: the block's `PERENNIAL-<fieldId>` structure can be sold via `sell_structure` while the block stays live, after which removal throws on a zero-amount ledger posting. Runtime not re-probed.
+- **Technical support:** Partially functional. Establishment, NAV structure, wrap-aware dormant prune, in-window thin, owner-hour cap, harvest grading, biennial history, skipped-year backfill, paid removal and instant-sale fruit settlement are implemented. The thin has no bearing benefit, in-life disease has no acquisition path, and advisory history can evict real records.
+- **Economic result:** Partially functional. A juvenile peach block cannot monetise in a 365-day run (bearing year 3); the capital exit returns structure resale; `sample` fruit can only be disposed at a flat cost. Bearing lots settle at quality-adjusted book value with no caller price.
+- **Not fully functional** for those care-contract seams, and no runtime probe was authorized.
 
 ## Coverage caveats
-- The prompt premise that `ROTATION_PATHOGEN_HOST_GROUPS` has no `peach` is **stale**:
-  `peach: 'orchard_replant'` (`src/farmbench/engine/crop-quality.ts:1636`).
-- The prompt premise that no disease state exists in `perennial-blocks.ts` is **stale**:
-  `diseasePressurePct` exists and is consumed (`perennial-blocks.ts:54-61,1297-1299`), though its
-  in-season writer is uncalled.
-- Cold chain is deliberately absent: fruit settles instant-sale at book value
-  (`perennial-blocks.ts:280-284`).
 
-## Files
-`gate-01` … `gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+- `peach` is absent from `CROP_IDS`; `isPerennialCropId` and `get_perennial_profiles` are the identity surface.
+- Salvable NAV structure id is `PERENNIAL-<fieldId>`.
+- Fruit settles through `sell_perennial_fruit`; no cooler/cold-chain seam exists for fruit.
+- Owner hours are capped only when the `wellbeing` seam exists (present in the default scenario).

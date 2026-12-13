@@ -1,41 +1,68 @@
 # Stage: safety, PPE and certification
 
-Docs: `lat.md/environmental-systems.md#Worker safety`,
-`lat.md/compliance-trade.md#Employment compliance and PPE`.
+Design intent from `lat.md/environmental-systems.md` (Worker safety),
+`lat.md/compliance-trade.md` (Employment compliance and PPE) and
+`lat.md/community-welfare.md` (Owner work capacity).
 
-## Evidence matrix
+## One hazard product
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `buy_ppe`, `manage_workforce` certify, `get_safety_status` |
-| Reachable | Yes | registered |
-| Executed | Yes | Night labour injury roll reads heat/PPE/cert |
-| Effective | Yes | `ppeHazardFactor` lowers hazard; certification halves base rate |
-| Observable | Yes | `workerStrainExposure` published |
-| Settled/durable | Yes | PPE inventory seam; injury notices |
-| Repeatable/economical | Yes | |
+`src/farmbench/engine/safety-system.ts#safetyIncidentRate` (7-18):
 
-## Per-stage trace
+```
+certifiedDiscount(baseRate, certified) * (1 + fatigue/100) * clamp(ppeFactor, 0.2, 1)
+```
 
-- **PPE:** `buyPPE` (`labour-compliance.ts:471`) stocks equipment;
-  `ppeHazardFactor` (`:178`) reduces hazard and is read by the Night labour
-  roll (`labor-system.ts:254`) and machine breakdown
-  (`machinery-system.ts:439-440`).
-- **Certification:** `certifiedRateMultiplier` (`safety.ts:6`) halves the
-  base hazard through `applyCertifiedDiscount` (`safety.ts:11`), used by
-  `safetyIncidentRate` (`safety-system.ts:7`) in the Night labour pass
-  (`labor-system.ts:254`) and `ergonomicInjuryRate` (`safety-system.ts:24`,
-  `labor-system.ts:231`).
-- **Heat:** `heatInjuryFactor` (`safety-system.ts:73`) raises the injury
-  multiplier above 32 C; the Night pass applies it from live weather
-  (`labor-system.ts:797-798`).
-- **Observation:** `workerStrainExposure` (`safety-system.ts:42`) is published
-  by `get_safety_status`/labor tools (`observe.ts:1478`, `labor.ts:2079`).
-- **Source symbol:** `src/farmbench/engine/labour-compliance.ts#buyPPE`,
-  `src/farmbench/engine/safety-system.ts#safetyIncidentRate`.
-- **Evidence class:** source-verified.
+`#heatInjuryFactor` (73-76) adds 8% per °C above `HEAT_STRESS_TEMP_C = 32`;
+`#ergonomicInjuryRate` (24-39) starts after six hours and is capped at 0.002.
+The Night labour roll consumes it (`src/farmbench/engine/labor-system.ts:295`),
+and machinery breakdown hazard is multiplied by the same PPE factor
+(`machinery-system.ts:441-442`).
 
-## Notes
+## Certification halves the rate
 
-This stage is fully functional: missing PPE/certification raises the Night
-injury hazard and buying PPE or certifying lowers it.
+`src/farmbench/engine/safety.ts#certifiedRateMultiplier` (6+) returns 0.5 for a
+certified operator and `#safetyHazardRate` (20+) applies it. Four certifications
+are published (`sprayer_applicator`, `cdl`, `equipment_training`,
+`wps_handler`), earned through the seeded `manage_workforce certify` exam
+(`lat.md/machinery-labor.md` Worker skill section). An uncertified treadmill
+agent pays the full base rate.
+
+## PPE is stocked, allocated and capped
+
+`src/farmbench/engine/labour-compliance.ts`:
+
+- `#PPE_PROFILES` (132+) prices seven lines with hazard factors: respirator
+  4,500c/0.5, gloves 1,200c/0.8, goggles 900c/0.85, hearing 1,500c/0.9,
+  applicator respirator 6,500c/0.35, cut gloves 2,800c/0.6, fall harness
+  12,000c/1.
+- `#usablePPEQuantity` (172-175) allocates at most one unit per employed hand
+  (owner counts via `max(1, heads)`), so one respirator cannot protect a crew.
+- `#ppeHazardFactor` (184-204) takes the strongest stocked line, scales by its
+  coverage share and returns `1 - coverage * (1 - best)`; no stock returns 1.
+- `#buyPPE` (486+) validates the id and quantity, caps **distinct lines** at
+  `MAX_PPE_LINES = 12` (117), refuses without cash, and posts an
+  `equipment`/`cash` entry.
+- `#sprayPPEStocked` (213-220) requires applicator respirator stock, and spray
+  activation refuses without it (`registry-work-order-activation.ts:513`).
+
+So a treadmill agent that never buys PPE runs at `ppeFactor = 1`, gets no
+certification discount, and cannot activate a spray work order at all (it can
+still spray through the contractor path, which skips that gate - S-11-03).
+
+## Heat and strain
+
+Heat is weather-derived, never caller-supplied: the factor rises above 32 °C
+from the live day's maximum. Ergonomic strain starts after six worked hours and
+is mitigated by PPE and certification (`safety-system.ts:24-39`), so the same
+unprotected, uncertified agent also loses the strain mitigation. The owner
+workload seam (`wellbeing`) feeds capacity fatigue (`scheduler/capacity.ts:111-127`)
+but does not model injury or death (`lat.md/community-welfare.md` Owner
+wellbeing).
+
+## Contractor path
+
+`hire_contractor` immediate spray does not consult `sprayPPEStocked`,
+certifications or `ppeHazardFactor` (`hire-contractor.ts:984-1046`). The
+contractor is treated as bringing its own kit; the farm's own PPE stock is
+irrelevant on that path, which is consistent with hiring a crew but means the
+treadmill agent's "never buy PPE" choice has no consequence there.

@@ -1,25 +1,50 @@
 # Stage 2 - Bunch revenue by grade
 
-## Evidence matrix
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
-| Item | Detail | Source | Evidence |
-|---|---|---|---|
-| Grade ladder | `florist_a: 0`, `florist_b: 0.08`, `florist_c: 0.22`, `cull: 0.65` | `engine/grade-discounts.ts:58-64` | source-verified |
-| Persisted grade | `persistedFlowerSaleGrade` prefers stamped lot grade then snapshot, floors to cull | `engine/flower-quality.ts:240-252` | source-verified |
-| Sale price | `settledLotPriceCents` with persisted grade and market quote | `engine/market-sale-paths.ts`; `engine/flower-enterprise.ts:352-361` | source-verified |
-| Florist settlement | `settleFloristDemand` takes saleable bunches, prices per lot grade | `flower-enterprise.ts:300-370` | source-verified |
-| Caller price | `settle_florist_demand` lists `priceCents`/`price` in `ignoredArgs` | `tools/registry/diversification.ts:620-626` | source-verified |
-| Specialty florist outlet | programme-scoped, persisted grade accepted set | `tools/registry/markets-specialty.ts:1083-1139` | source-verified |
-| Generic channel | flower cooling gate, grade acceptance | `tools/registry/market-channels.ts:699-715` | source-verified |
+## Pricing sources
 
-## Trace
+- `settledLotPriceCents` (`engine/market-sale-paths.ts`) is the canonical graded-lot price;
+  `GRADE_DISCOUNTS` applies persisted grade haircuts; `lotQualityPricingInputs` carries the
+  flower quality (grade, turgor, stem length, damage) into it.
+- `buildSettlementTicket` (`engine/elevator.ts`) reconciles quantity/shrink/drying/net cents.
+- Flower grades come from `flower-quality.ts#persistedFlowerSaleGrade`, with `cull` the
+  failed grade.
+- `marketPriceForLot` fails closed when the lot unit is not the crop's quote unit (`bunch`),
+  so an oilseed per-lb or per-bu quote cannot price a bunch lot.
 
-Grade ordering is strict (a > b > c > cull) and the discount table is monotone. Sale grade is read from persisted lot/quality state, not a caller label. Florist settlement prices each taken bunch through `settledLotPriceCents` using its effective grade, so a Night decay downgrade reaches cash. A cull lot is refused by the florist path (`QUALITY_REFUSED`) and routed to paid disposal.
+## Outlets
+
+- `settle_florist_demand` prices each take from the lot's persisted grade via
+  `settledLotPriceCents`, not from a caller price (caller `priceCents`/`price` are ignored
+  and echoed).
+- `sell_direct`, `sell_product` (finished flower goods) and `sell_spot` (where a flower lot is
+  admitted) apply the persisted flower grade through the shared market-sale-path helpers.
+- Caller price arguments are not authoritative at any of these outlets.
+
+## Grade ordering
+
+`cull` is excluded from florist settlement (`QUALITY_REFUSED`, enabling `sell_direct`), and
+cull lots settle only through the cull/direct or paid-disposal channels. The grade
+discount table orders the named grades; `cull` never earns the top band because it is
+refused at the florist outlet and discounted at the others.
 
 ## Gap
 
-The demand cap (stage 6) is not checked in the generic channel or the specialty florist outlet, so bunch revenue can be realized beyond the seeded demand through those outlets.
+Revenue in the enterprise budget is reconstructed from ledger memo suffixes
+(`salePostings`), not from a structured crop id on the posting. A sale whose memo does not
+end with `: <cropId>` (e.g. a neighbour or co-op sale) is omitted. See FBE-11.
+
+## Evidence matrix
+
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Graded settlement is the authority | `market-sale-paths.ts#settledLotPriceCents`; `markets.ts#sellSpotLot` | source-verified |
+| Unit mismatch fails closed | `markets.ts#marketPriceForLot` | source-verified |
+| Cull is refused at florist settlement | `flower-enterprise.ts#settleFloristDemand` | source-verified |
+| Revenue is memo-derived | `flower-enterprise.ts#salePostings`, `#cropRevenueCents` | source-verified |
 
 ## Verdict
 
-**Partially functional.** Grade-priced, caller-proof revenue exists; demand-capped revenue does not hold at every outlet.
+Partially functional: grade pricing is source-true at the outlets, but the budget's revenue
+attribution is fragile.

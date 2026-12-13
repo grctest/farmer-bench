@@ -1,31 +1,65 @@
 # Findings and fixes
 
-Ranked. Evidence classes: source-verified, committed-artifact, runtime-probed, historical.
+All findings are **source-verified**; no runtime probe was run.
 
-## Prior finding NSC-01 - High - RESOLVED (not re-reported as open)
+## F112-01 - Medium - `respond_to_complaint` restores standing from a caller-chosen complaint kind
 
-`deliver_to_coop` now resolves the persisted lot (`tools/registry/community.ts:503-509`) and passes it to `neighbourSaleBlock(state, lot.productId, lot, seed)` (`572-577`). Held/residue-failed lots no longer bypass the shared gate through that path. Confirmed at the current symbol owner.
+- **Where:** `src/farmbench/tools/registry/community.ts:1769-1777` (`kind`
+  resolution) and `:1811` (`debit = |complaintStandingDelta(kind)|`).
+- **What:** the restored standing and the mitigation price are derived from the
+  caller's `kind` argument when it is a valid kind, before the notice code is
+  consulted. A caller can answer an odour notice while declaring `drift` and
+  receive the drift band's restoration. The notice's own persisted cause is not
+  authoritative.
+- **Fix:** derive `kind` only from `notice.code` / persisted neighbour or
+  complaint state, echo any caller `kind` in `ignoredArgs`, and price the
+  mitigation from the same derived debit. Exact symbol:
+  `respond_to_complaint`.
+- **Positive regression:** an odour complaint notice answered with
+  `kind: 'drift'` restores exactly the odour debit and reports
+  `ignoredArgs.kind = 'drift'`.
+- **Negative regression:** a notice whose code matches no kind still falls back
+  deterministically and consumes the notice once; a replay finds
+  `UNKNOWN_NOTICE`.
 
-Re-verified (enhancement pass): `tools/registry/community.ts:503-509,572-577`; `engine/community.ts#neighbourSaleBlock` `:388-462` (lot-level gate `:422-435`, graded gate `:436-446`, finished-good gate `:450-461`). The other two call sites also pass the lot (`community.ts:973`, `:1426`). Source-verified.
+## F112-02 - Low - Complaints are a counter, not durable per-complaint records
 
-## NSC-02 - Low - source-verified
+- **Where:** `src/farmbench/engine/community.ts#recordNeighbourComplaint:669-677`
+  (increments `complaints`); `src/farmbench/tools/registry/community.ts:1610-1658`
+  (`file_complaint` emits no notice or id).
+- **What:** only the spray-drift path persists a unique complaint id
+  (`NOTICE-SPRAY-DRIFT-<order>-<neighbour>`). Farm-filed and Night-filed
+  complaints leave an integer counter and a standing delta with no addressable
+  record, so an agent cannot enumerate or answer its own filed complaints, and
+  replay safety relies on callers rather than a persisted key.
+- **Fix:** append a bounded `ComplaintRecord {id, neighbourId, kind, magnitude,
+  day, yearIndex, source}` to persisted community state in
+  `recordNeighbourComplaint`, and let `respond_to_complaint` resolve that record
+  id.
+- **Positive regression:** filing two complaints appends two records with
+  distinct ids and the counter equals the record count.
+- **Negative regression:** a replayed filing with the same source key does not
+  append a second record or debit standing twice.
 
-**File/symbol:** [[src/farmbench/engine/community.ts#resolveDonationLot]] (`307-326`) used at `tools/registry/community.ts:1379-1389`.
+## F112-03 - Low - Drift risk ignores the spray buffer distance
 
-**Why:** Without an explicit `lotId`, the product fallback returns the first lot that passes the donation gate, ignoring the requested `quantity`. If that lot holds fewer units than requested, the handler returns `INSUFFICIENT_INVENTORY` even when another sound lot of the same product could cover the gift. The agent is told to retry with an explicit lot id only implicitly.
+- **Where:** `src/farmbench/engine/community.ts#driftComplaintRisk:789-827`
+  (inputs: neighbours, wind, sprayed crop only).
+- **What:** the published `sprayDriftDecision` risk is identical whether the
+  agent leaves an adequate buffer or none; buffer adequacy is enforced only by
+  the separate label gate (`application-constraints#bufferMet`). The strategy's
+  "mitigated drift" recovery is therefore not reflected in the risk readout the
+  agent uses to plan.
+- **Fix:** thread the field buffer distance into `driftComplaintRisk` (or
+  document explicitly in the tool description that buffer compliance is a
+  label-gate input, not a risk input). Exact symbols: `driftComplaintRisk`,
+  `get_drift_risk`.
+- **Positive regression:** a larger compliant buffer lowers the reported risk.
+- **Negative regression:** with no neighbours the risk stays 0; unknown wind
+  direction still uses 0.5 alignment.
 
-**Exact fix:** Pass the requested quantity into `resolveDonationLot` (or select in the handler) and prefer the first allowed lot whose `quantity >= requested`, falling back to the current behavior when none can cover it so the specific block is still reported.
+## Resolved since the prior audit
 
-**Positive regression:** Two lots of the same product (1 unit and 100 units); donating 50 resolves the 100-unit lot and succeeds. **Negative regression:** A held lot with enough quantity is still refused with its specific block, and a request larger than all lots still returns `INSUFFICIENT_INVENTORY`.
-
-Re-verified (enhancement pass): `engine/community.ts:307-326` returns the first gate-passing lot regardless of quantity; `tools/registry/community.ts:1379-1389` rejects when that lot has fewer units than requested. Source-verified. Fix assessment: valid as written; note that `resolveDonationLot` has one caller, so changing its signature is safe.
-
-## Enhancement pass summary
-
-| ID | Disposition |
-|---|---|
-| NSC-01 | Confirmed resolved (High closed) |
-| NSC-02 | Confirmed (Low) |
-| New | None substantiated |
-
-Counts: confirmed 1 / corrected 0 / invalidated 0 / new 0 (plus the NSC-01 resolution re-confirmed). No new defect was found in the drift, complaint, sale-block, donation or recovery paths; runtime frequency and the multi-season recovery curve remain unprobed.
+- **NSC-01** - `deliver_to_coop` now passes the persisted lot and seed to
+  `neighbourSaleBlock` (`src/farmbench/tools/registry/community.ts:583-588`).
+  Not re-reported as open.

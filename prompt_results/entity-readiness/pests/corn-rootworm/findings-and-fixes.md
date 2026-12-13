@@ -1,100 +1,52 @@
-# Findings and fixes: corn_rootworm
+# corn_rootworm - findings and fixes
 
-Ranking: Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, Low 4.
+Ranked findings for the `corn_rootworm` audit. Source-verified unless noted; runtime not re-probed. No Critical or High finding.
 
-## CR-M1 (Medium) — Insect harvest settlement is priced by disease pressure
+## WLD-CRW-M1 - Insect harvest settlement is priced by disease pressure
 
-- **Evidence:** source-verified.
-- **Where:** `src/farmbench/engine/crop-completion-harvest.ts:1234-1256`
-  (`settlementProfile` / `pestValueFactor`) and `:1280-1295` (`pestEconomics`).
-- **Why it matters:** `settlementProfile` is selected from
-  `{weeds:0, insects:0, disease: diseasePressure}`. A persisted insect profile
-  (e.g. `corn_rootworm`, stamped at `agronomy.ts:2071`) is recovered via
-  `persistedProfileId`, and then `pestSettledValueFactor` is called with
-  `pressure: diseasePressure`. The rootworm loss band (maxLoss 0.25, efficacy
-  0.75) is therefore driven by gray-leaf-spot wetness pressure, not rootworm
-  pressure. If no insect profile persisted, the branch silently uses the disease
-  profile and `pestValueFactor` stays 1. The booked `pestEconomics` metadata is
-  equally mis-attributed.
-- **Exact fix:** persist the per-guild pressure at stamp time (a
-  `settledPestPressure` beside `settledPestProfileId` in `cropQuality`) and pass
-  that value, not `diseasePressure`, to `pestSettledValueFactor` /
-  `pestSettlementEconomics`. Alternatively restrict the branch to
-  `settlementProfile.kind === 'insect'` and use a persisted insect pressure.
-- **Positive regression:** corn field, seed 42, threshold scouting + rootworm pressure;
-  assert the lot's `pestEconomics.profileId === 'corn_rootworm'` and that
-  `pestEconomics.pressure` equals the persisted insect pressure, not the
-  gray-leaf-spot infection pressure.
-- **Negative regression:** same field with high gray-leaf-spot wetness but zero
-  rootworm history; assert `pestValueFactor === 1` for the insect branch (no
-  rootworm band priced from disease).
-- Re-verified: `crop-completion-harvest.ts:1235-1253` (profile chosen with `{weeds:0, insects:0, disease:diseasePressure}` plus `persistedProfileId`; value factor always fed `diseasePressure`) and `:1280-1289` (`pestEconomics` equally mis-attributed) - source-verified. Two additional precision notes from the re-read: `:1245-1249` also short-circuits the insect band to 1 when `diseasePressure <= 0` even with a persisted insect profile, and the same pressure is simultaneously priced as gray leaf spot in the disease branch (`:1004-1028`), so the loss can be charged twice.
+- **Severity:** Medium | **Evidence:** source-verified
+- **Where:** `src/farmbench/engine/crop-completion-harvest.ts:1232-1250,1277-1286`.
+- **What:** `settlementProfile` may resolve to the persisted insect profile (`corn_rootworm`) through `settledPestProfileId`. The pressure passed to `pestSettledValueFactor`/`pestSettlementEconomics` is always `diseasePressure` (stand infection pressure). With disease pressure > 0 the rootworm max loss/efficacy is applied to a disease reading, on top of the disease factor already applied at `:1024-1028`. With disease pressure 0 the rootworm profile settles nothing.
+- **Why:** Mis-attributed and double-counted loss; the reported `pestEconomics` is not the rootworm economics.
+- **Fix:** Price each settled profile against its own persisted pressure (store the insect pressure with the profile id, or select a disease profile for the disease pressure and skip cross-guild pricing).
+- **Positive regression:** persisted rootworm profile with insect pressure 0.4 and disease pressure 0 -> rootworm factor applied once from 0.4.
+- **Negative regression:** persisted rootworm profile with insect pressure 0 and disease pressure 0.4 -> no rootworm factor; disease priced once.
 
-## CR-L1 (Low) — Degree-day pressure band is advisory-only
+## WLD-CRW-L1 - Degree-day helpers are advisory-only
 
-- **Evidence:** source-verified.
-- **Where:** `src/farmbench/engine/pests.ts:905-923` (`pestDegreeDayPressure`),
-  `:1062-1108` (`pestDailyGrowth`).
-- **Why it matters:** documented caveat V-03; the band never settles loss. This
-  is a known gap, not a regression.
-- **Fix:** label the helper advisory in its JSDoc (it is) and keep it out of
-  settlement; no code change required unless the band is promoted.
-- **Positive regression:** forecast alert still fires from the band.
-- **Negative regression:** removing the band must not change any harvested lot value.
-- Re-verified: `pestDegreeDayPressure` (`pests.ts:905-923`) is called only from `observe-alerts.ts:1930` and `field-work-advisory.ts:232`; `pestDailyGrowth` (`:1062-1108`) has no caller outside pests.ts/tests - source-verified.
+- **Severity:** Low | **Evidence:** source-verified
+- **Where:** `src/farmbench/engine/pests.ts:905-923` (`pestDegreeDayPressure`); `:1062-1130` (`pestDailyGrowth`); `:1192-1248` (`projectResistanceTrajectory`).
+- **What:** `pestDegreeDayPressure` is only used by observation/advice (`observe-views.ts:2698`, `observe-alerts.ts:2073`, `field-work-advisory.ts:232`); `pestDailyGrowth` and `projectResistanceTrajectory` have no production caller. `pestLossBand` is now live through `pestSettlementEconomics` (`crop-completion-harvest.ts:1280`), unlike the prompt's older premise.
+- **Fix:** Keep them labelled advisory (already done in `harvestExplainView`); do not credit them as settlement.
+- **Regression:** an audit assertion that these helpers have no settlement caller; `pestLossBand` retains its settlement caller.
 
-## CR-L2 (Low) — Threshold alert collapses all guilds to one scalar
+## WLD-CRW-L2 - Threshold alert collapses all guilds and scouting focuses to one scalar
 
-- **Evidence:** source-verified.
-- **Where:** `src/farmbench/engine/pests.ts:667-677` (`pestObservationAlerts`).
-- **Why it matters:** the persisted scouting `pressure` is the max of the three
-  guilds, then is passed as weeds=insects=disease. Profile selection therefore
-  falls to registry iteration order (rootworm before gray leaf spot on corn),
-  so the alert may name the wrong pest for the observed guild.
-- **Fix:** persist the guild-specific components in the scouting entry and feed
-  them to `profileForCropState`.
-- **Positive regression:** a disease-dominant scout read alerts gray_leaf_spot.
-- **Negative regression:** an insect-dominant read still alerts corn_rootworm.
-- Re-verified: `pests.ts:667-677` passes the one accumulated scalar as weeds=insects=disease; `corn_rootworm` (`:349`) precedes `gray_leaf_spot` (`:377`) in registry order - source-verified.
+- **Severity:** Low | **Evidence:** source-verified
+- **Where:** `src/farmbench/engine/pests.ts:656-688`; `src/farmbench/tools/registry/field-work.ts:915-940`.
+- **What:** `scout_field` stores `pressure = max(weeds, insects, disease)` with focus weed/pest; `pestObservationAlerts` feeds that scalar as all three guilds. A disease spike or a non-pest walk can select and alert the wrong profile.
+- **Fix:** persist per-guild pressure (or the selected profile id and its pressure) and feed only that guild to the alert.
+- **Positive regression:** high rootworm insect pressure with low disease -> rootworm alert with the correct pressure.
+- **Negative regression:** high disease pressure alone -> no rootworm alert.
 
-## CR-L3 (Low) — `projectResistanceTrajectory` has no production caller
+## WLD-CRW-L3 - Profile treatment cost is advisory, not the ledger charge
 
-- **Evidence:** source-verified.
-- **Where:** `src/farmbench/engine/pests.ts:1192-1227`.
-- **Why it matters:** it is a multi-season projection helper only; the live
-  resistance path is `fieldMoaResistance` using `resistanceFactorAfterSpray`.
-  The prompt note that it is "consumed" is inaccurate.
-- **Fix:** none required; document as advisory, or wire it into a resistance
-  advisory tool if a multi-season readout is wanted.
-- **Positive regression:** advisory tool prints projected trajectory.
-- **Negative regression:** removing it does not change `fieldMoaResistance`.
-- Re-verified: `projectResistanceTrajectory` (`pests.ts:1192-1227`) has no reference outside its definition (grep) - source-verified.
+- **Severity:** Low | **Evidence:** source-verified
+- **Where:** `src/farmbench/engine/pests.ts:304-312` (`pestTreatmentChargeCents`) versus `src/farmbench/tools/registry-work-orders.ts:1790-2070`.
+- **What:** The 2,600 c/acre constant drives threshold advice; `pestTreatmentChargeCents` is billed only for completed weed passes (`src/farmbench/engine/agronomy.ts:775-815`), while a rootworm spray posts catalog product cost plus application/machinery, so the advertised per-acre figure does not reconcile to a spray charge.
+- **Fix:** Use the catalog-derived spray cost in the threshold decision, or publish the profile figure explicitly as a provisional threshold input.
+- **Positive regression:** threshold net benefit uses the same per-acre cost the ledger will charge.
+- **Negative regression:** a caller-supplied cost/efficacy is still rejected or ignored.
 
-## CR-L4 (Low) — Treatment cost is advisory, not charged per acre
+## WLD-CRW-L4 - The live pressure "accumulator" is one day deep
 
-- **Evidence:** source-verified.
-- **Where:** `src/farmbench/engine/pests.ts:304-312`, `:963-1019`; spray charges
-  product inventory at `field-work.ts:352-407`.
-- **Why it matters:** the 2,600¢/acre figure drives threshold/benefit math but no
-  ledger entry charges exactly that; the real cost is the product lot, machine
-  hours and labour. This is defensible but it means `netBenefitCentsPerAcre` is
-  not the realized cash delta.
-- **Fix:** if exact reconciliation is required, post an application-fee ledger
-  line equal to `pestTreatmentChargeCents(profile, acres)` on spray completion,
-  or document the inventory-based cost authority.
-- **Positive regression:** a completed rootworm spray debits the product lot and
-  the advisory net benefit reconciles to the realised delta within the fee.
-- **Negative regression:** a below-threshold spray is refused and no charge posts.
-- Re-verified: `pestTreatmentChargeCents` (`pests.ts:304-312`) prices `pestTreatmentDecision` (`:963-1019`); the only ledger-side use is `weedCompletionCharges` for `operation === 'weed'` orders (`agronomy.ts:770-811`), while a rootworm spray is a `spray` order (`field-work.ts:173`) charged through product inventory - source-verified.
+- **Severity:** Low | **Evidence:** source-verified
+- **Where:** `src/farmbench/engine/agronomy.ts:912-944` (base `{weeds:0.1, insects:0.08, disease:0.05}` re-supplied every call); `src/farmbench/engine/pests.ts:87-116`.
+- **What:** `advancePestPressure` implies persistence, but each tick restarts from constants, so pressure is a closed-form function of day/days-planted/weather, not an epidemic that accumulates.
+- **Fix:** Persist the accumulator on the stand (or document the closed-form model as intentional).
+- **Positive regression:** multi-day pressure is monotone until a spray and drops after one.
+- **Negative regression:** a fixed day/seed reproduces the same value (determinism preserved).
 
 ## Enhancement pass summary
 
-| ID | Disposition | Evidence |
-|---|---|---|
-| CR-M1 | Confirmed | `crop-completion-harvest.ts:1235-1253,1280-1289` |
-| CR-L1 | Confirmed | `pests.ts:905-923,1062-1108`; only advisory callers |
-| CR-L2 | Confirmed | `pests.ts:667-677,349,377` |
-| CR-L3 | Confirmed | `pests.ts:1192-1227` no production caller |
-| CR-L4 | Confirmed | `pests.ts:304-312,963-1019`; `agronomy.ts:770-811` |
-
-No finding was corrected or invalidated and no new defect was established beyond CR-M1's scope; the two precision notes above are recorded under CR-M1 rather than as separate findings because they share its root cause.
+Re-verified against current source (seed 42, current ruleset, standard diversified farm, 365 days; no runtime probe). Prior findings: harvest mis-attribution (M1) confirmed; advisory degree-day band (L1) confirmed with the `pestLossBand` update; threshold alert (L2) confirmed; treatment cost (L3) confirmed. New: L4 (one-day accumulator). No finding invalidated; no new Critical.

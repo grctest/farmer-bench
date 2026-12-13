@@ -1,49 +1,63 @@
-# Verification — oilseed-sunflower-buyer farmer
+# Verification - 65-oilseed-sunflower-buyer-farmer
 
 ## Fixed evidence setup
 
-- Seed: 42 (shared audit brief). The prompt's example was `--seed 1`.
-- Ruleset: current. Opening scenario: "standard diversified farm". Horizon: 365 days.
-- **No dispatcher probe was run**; runtime behaviour is marked **not re-probed**. The audit brief forbids running the harness, a live provider, or the lat CLI in this environment.
+- Seed: `1` (the prompt's fixed seed; second seed `2` for direction stability). No run was
+  made under the source-only batch rules.
+- Ruleset: current working tree at `/workspace/farmer-bench`.
+- Horizon for the intended probe: 365 days.
+- Runtime statements are "not re-probed"; no runtime ledger delta is claimed.
 
 ## What was verified (source-verified)
 
-- `sunflower.json` base price 25¢ `lb`, 2200 lb/ac ceiling (src/farmbench/catalog/data/crops/sunflower.json:59-68).
-- Grain-handling oilseed profile, test-weight band 28–32 lb/bu (src/farmbench/catalog/data/grain-handling.json:226-245).
-- `oilseedLbPerBushel` reads the catalog band midpoint (src/farmbench/engine/crop-quality.ts:2552-2561).
-- `marketPriceUnit` returns `bu` for sunflower (src/farmbench/engine/markets.ts:266-278); catalog price seeded verbatim (src/farmbench/engine/scenario.ts:638-645).
-- lb→bu conversion in direct channels (src/farmbench/tools/registry/market-channels.ts:1064-1073); no conversion on the elevator branch.
-- Harvest keeps the pound lot and per-pound value basis (src/farmbench/engine/crop-completion-harvest.ts:420-460, 790-856, 1298-1360).
-- Unit/ornamental leakage guards (src/farmbench/tools/registry/market-channels.ts:574-612; src/farmbench/engine/market-sale-paths.ts:283-304; src/farmbench/engine/flower-contract.ts:67-69).
-- Caller-price aliases ignored (src/farmbench/engine/markets.ts:156-168, 942-949; src/farmbench/tools/input-schema-fallbacks.ts:333).
+- Catalog units and handling: `catalog/data/crops/sunflower.json`;
+  `catalog/data/grain-handling.json:226-245, :316-337`;
+  `catalog/data/markets/markets.json` (`oil_crush`, `florist_direct`, `flower_cull`).
+- Price unit resolution: `src/farmbench/engine/markets.ts:311-336, :376-383`.
+- Oilseed conversion and callers: `src/farmbench/engine/crop-quality.ts:2556-2573`;
+  `crop-completion-harvest.ts:455, :791`; `crop-zone-commit.ts:386`; `drying.ts:728`;
+  `tools/registry/storage.ts:2453, :2482`; `tools/registry/markets-tool-sell-spot.ts:487`;
+  `tools/registry/market-channels.ts:1162`.
+- RMA 30 lb/bu basis: `src/farmbench/engine/calibrated-finance.ts:179-197`.
+- Unit leakage guards: `tools/registry/market-channels.ts:596-662`;
+  `markets.ts:662-669, :780-784`; `market-sale-paths.ts:283-316`;
+  `markets-specialty.ts:1086-1125`.
+- Grade and settlement: `market-sale-paths.ts:368-406, :474-710`;
+  `specialty-contracts.ts:330-377`; `markets-specialty.ts:1261-1395`.
+- Caller marks: `markets.ts:221-236`; `market-channels.ts:919-928`;
+  `input-schema-fallbacks.ts:1216-1290`; `runner/tool-validation.ts:157-183, :286-351`.
 
 ## What could not be verified
 
-- Exact cash/NAV delta of a 365-day run (no probe).
-- Whether any runner-level path re-seeds or normalizes the sunflower market unit after day 1 (would require executing or exhaustive read of market-system.ts).
+- Any cash, inventory, NAV or standing delta over a 365-day run: dispatcher probes are
+  forbidden in this batch.
+- Whether the failed-lot helper ever zeroes a live lot: concluded from the gate ordering,
+  not executed.
+- Second-seed direction stability: the logic is seed-independent, but no run was made.
 
-## Queries used
+## Commands/queries used
 
-- `oilseedLbPerBushel|RMA_CROP_PROFILES|DEFAULT_PRICE_PROFILES|BASE_PRICES_CENTS|IGNORED_SALE_PRICE_ARGS|settledLotPriceCents|qualityAdjustedPriceCents|channelSaleUnit|directSalePriceCents|directCapacityRemaining|isFlowerCropId|oil_crush`
-- `sunflower` in `markets.json`, `grain-handling.json`
-- `createMarketState(`, `marketBasePrices`, `enterpriseUse`
-
-Note: the environment's directory-wide grep returned incomplete results for some patterns; claims resting on "zero callers" were therefore re-checked by direct file reads rather than grep alone.
+- `read` of the source files and line ranges above.
+- Content searches over `src/farmbench` for `oilseedLbPerBushel`,
+  `isOilseedWeightLot`, `marketCrop`, `IGNORED_SALE_PRICE_ARGS`, `COMMON_TOOL_ARG_KEYS`.
+- A structured read of `src/farmbench/tools/input-schema-fallbacks.json` for the declared
+  argument keys of the sale tools.
+- `read` of `lat.md/catalog-domains.md`, `lat.md/marketing-channels.md`,
+  `lat.md/enterprise-economics.md`, `lat.md/core-primitives.md`,
+  `lat.md/crops.md` (relevant sections) and the project `README.md`.
 
 ## Evidence-class summary
 
-- source-verified: all material claims above.
-- source-derived arithmetic (not probed): the ~30× price asymmetry.
+- source-verified: 4 findings (F65-01 .. F65-04).
+- committed-artifact: none.
 - runtime-probed: none.
-- historical / committed-artifact: none relied upon.
+- historical: none.
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified against current source on the same fixed setup (seed 42, current ruleset, "standard diversified farm", 365 days). No runtime probe was run (not authorized; runtime not re-probed).
-
-- **Re-verified:** `marketPriceUnit('sunflower') === 'bu'` (`engine/markets.ts:266-278`); catalog 25¢/lb seeded verbatim (`engine/scenario.ts:638-645` -> `markets.ts:414-442`); lb direct channels divide by the 28-32 lb/bu midpoint (`tools/registry/market-channels.ts:1064-1073`, `engine/crop-quality.ts:2552-2561`); `DEFAULT_PRICE_PROFILES.sunflower.basePriceCents = 2000` (`markets.ts:318-322`) vs RMA 750¢/bu (`calibrated-finance.ts:179-191`); florist/`sunflower_flowers`/`oil_crush` wiring (`catalog/data/markets/markets.json:100-149`, `engine/flower-contract.ts:46-69`).
-- **Corrected in place:** stage-3 and stage-8 claimed the spot path "does not convert"; `sell_spot` does convert through `catalogUnitPrice × quote / rawQuote` (`markets-tool-sell-spot.ts:438-453`). The outcome (~25¢/lb) is unchanged; the cited symbol was wrong.
-- **Invalidated:** F65-3 - `spot_elevator` is `channel_type: elevator` and is rejected by `sell_direct` (`market-channels.ts:472-484`); the spot path never reads `unit_by_crop`.
-- **Could not verify:** the exact realized cash/NAV delta of a 365-day run (no probe), and which outlet an agent would actually choose.
-- **Queries used:** `marketPriceUnit|MARKET_PRICE_UNITS|DEFAULT_PRICE_PROFILES|BASE_PRICES_CENTS` in `engine/markets.ts`; `oilseedLbPerBushel` across `src/farmbench`; `channelSaleUnit|unit_by_crop|expectedUnit` in `tools/registry/market-channels.ts`; `spot_elevator` across `src/farmbench`; `sellSpotLot\(`; `marketPriceForLot|marketLotUnitMatches`; `counterpartySalePriceCents\(`; direct reads of `markets.json`, `sunflower.json`, `grain-handling.json`, `scenario.ts`, `calibrated-finance.ts`, `crop-quality.ts`, `direct-channels.ts`, `markets-tool-sell-spot.ts`, `market-system.ts`, `flower-contract.ts`, `lat.md/flowers.md`, `lat.md/marketing-channels.md`.
-- **Evidence classes:** source-verified for every material claim; source-derived arithmetic for the ≈24-25× ratio; runtime-probed none; historical none.
+- The `lat` CLI/MCP is rooted at the session working directory and did not resolve
+  FarmerBench sections; the FarmerBench `lat.md` files were read directly instead.
+- No `lat check` was run (forbidden by the batch rules and out of scope for this read-only
+  audit).
+- No source, test, catalog, configuration or `lat.md` file was modified; all writes are
+  confined to this directory.

@@ -1,32 +1,44 @@
 # Stage 4 — Decision reach
 
-The gauge changes a real scouting read: the field pest advice path multiplies scouting noise by the
-focus multiplier, and a gauge (catalog kind `field_sensor`) is in the pest/weed/stand focus set. It
-also changes irrigation advice through the `soil_moisture` alias (stage 3).
+A gauge reading changes real scouting and intervention decisions through the public surface: the
+0.72 multiplier scales the observation error that feeds pest/weed economics, and the moisture alias
+scales irrigation advice. It is not merely a prettier prompt string.
 
 ## Evidence matrix
 
 | Item | Exact source symbol | Evidence |
 |---|---|---|
-| Scouting noise consumer | `field-work.ts:826-842` (`scoutingSensorMultiplier(infoNetwork?.sensors, 'pest', fieldId, current)`) | source-verified |
-| Focus set for pest | `sensorKindsForFocus` `info-sensors.ts:212-214` (`['field_sensor']`) | source-verified |
-| Noise perturbation | `field-work.ts:843-869` (`noiseFor` scales the observed components) | source-verified |
-| Subscription stacking | `field-work.ts:836-840` | source-verified |
-| Irrigation consumer | `sensor-irrigation.ts:171-173`; `schedule_irrigation` `crop-animal-expansion.ts:314-319` | source-verified |
-| Gate path for irrigation | `field-work-irrigation-gates.ts:32-143`; `water-rights.ts:640-771` | source-verified |
+| Scouting band feeds observation | `scout_field_visit` computes `noiseMultiplier = max(0.15, sensor × subscription)` and passes it to `createScoutingRecord` (`info-economy.ts:646-672`) | source-verified |
+| Band scales error | `scoutingObservation`: `standardDeviation = (absolute + |value| × relative) × multiplier`; values are `truth + normal(...)` (`src/farmbench/engine/scouting.ts:218-241`) | source-verified |
+| Decision consumes observed values | treatment block reads `record.observation.values` and calls `pestTreatmentDecision` (`info-economy.ts:673-725`) | source-verified |
+| Economic threshold | `pestTreatmentDecision` `src/farmbench/engine/pests.ts:963`, threshold from crop value per acre (`pestCropValueCentsPerAcre`, `pests.ts:600`) | source-verified |
+| Second scouting path | pest advice in `field-work.ts:841-855` scales its own `noiseFor` by `scoutingSensorMultiplier` | source-verified |
+| Irrigation decision | `sensorIrrigationAdvice` derives `errorMm` from `moistureNoiseMultiplier` and returns `advisedMm` (`sensor-irrigation.ts:197-220`) | source-verified |
+| Weather truth excluded | `weatherSensorMultiplier` only counts `weather_station` (`info-sensors.ts:234-239`) | source-verified |
+| Persisted decision record | scouting record appended to `info.scoutingHistory` and field `scoutingHistory` (`info-economy.ts:727-745`) | source-verified |
 
 ## Trace
 
-- Public action: field pest scouting/advice; `schedule_irrigation`.
-- Handler: field-work and crop-animal-expansion entries.
-- Engine mutation: scouting observation is advisory; irrigation queues a gated work order.
-- Scheduler/Night: irrigation completion later.
-- Persisted: scouting records / work orders.
-- Observation: tighter pest observation; tighter moisture advice.
-- Ledger/NAV: scouting fee and irrigation settlement downstream.
-- Evidence: source-verified.
+- Public action: `scout_field_visit`, field pest advice, irrigation advice (`schedule_irrigation`
+  path in `sensor-irrigation.ts`).
+- Handler: `info-economy.ts:601-753`; `field-work.ts:826-855`.
+- Engine mutation: appends scouting records; irrigation advice is a read.
+- Scheduler/Night: none.
+- Persisted state/invariants: scouting history bounded by `SCOUTING_HISTORY_LIMIT`
+  (`scouting.ts:275-291`).
+- Observation: `errorBand`, `precision`, and treatment `{treat, economicThreshold, currentPressure}`.
+- Ledger/NAV: scouting visit cost and owner hours (`info-economy.ts:726-733`).
+- Evidence: source-verified structural reach; the magnitude of the decision change is not
+  re-probed (no runtime authorization in this batch).
+
+## Findings
+
+- **RG-01 (Medium, shared with stage 3):** the moisture decision path is inconsistent: the
+  `scout_field_visit` moisture focus ignores the gauge while `sensorKindsForFocus` includes it and
+  irrigation advice counts it. An agent cannot predict which moisture decision the purchased gauge
+  sharpens.
 
 ## Verdict
 
-**Fully functional** for decision reach: a gauge measurably narrows a real scouting read and can
-narrow irrigation advice. The irrigation reach is the scope issue RG-10, not a reach failure.
+**Fully functional for decision reach** in pest/weed/stand scouting and irrigation advice, with the
+scope ambiguity RG-01. No finding blocks the reach itself.

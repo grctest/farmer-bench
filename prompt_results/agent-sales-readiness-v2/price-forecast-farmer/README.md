@@ -1,34 +1,30 @@
 # Price-forecast farmer - agent sales readiness audit
 
 Lens: documented price forecasts with intervals and forecast-driven selling
-versus weather-only forecast variables. Fixed evidence setup: seed 42, current
-ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime
-**not re-probed**.
+versus weather-only forecast variables. Fixed evidence setup: seed 1
+(`--seed 1`), current ruleset, standard opening scenario, horizon 365 days.
+Runtime is **not re-probed**; every claim is source-verified.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional** (headline unchanged; the five original
-findings were re-verified and two new Low defects added).
+**Partially functional.**
 
-## Enhancement pass
+- Technical result: the forecast subsystem is real and covers price.
+  `ForecastVariable` includes `'price'` (`src/farmbench/engine/info-state.ts:128-133`),
+  `submit_forecast` validates and persists price forecasts with intervals
+  (`src/farmbench/engine/marketing-plan.ts:331-421`,
+  `src/farmbench/tools/registry/info-economy.ts:1152-1327`), and
+  `forecastCalibrationReport` scores them against recorded evening closes
+  (`marketing-plan.ts:465-617`). `stepMarketPrices` produces the close the
+  forecast predicts (`src/farmbench/engine/markets.ts:574-647`).
+- Economic result: forecasts are advisory. No sale path reads a forecast, a
+  calibration score or a marketing-plan target; accurate forecasting changes
+  no price, fee, reward or buyer standing beyond the agent's own timing
+  decision. The persisted public forecast records also never resolve, and the
+  500-entry ring can mint duplicate ids.
 
-Re-verified every finding against current source (no runtime probe; seed 42 setup kept as
-historical context). Counts: **confirmed 4 / corrected 1 / invalidated 0 / new 2**. `PF-2` was
-corrected from Medium to Low: `MARKET_CLOSE_HISTORY_LIMIT` is 3650 days
-(`src/farmbench/engine/markets.ts:36`), so a within-year forecast cannot fall out of the history;
-the residual defect is the silent `pending` bucket when no close exists. New: `NEW-01`
-(duplicate forecast ids once the 500-entry ring is full), `NEW-02` (`submit_forecast` reports
-`pending` as the total submission count). See `findings-and-fixes.md`.
-
-- Technical result: the forecast subsystem is real and now covers price. The
-  prompt's named suspect seam ("ForecastVariable is weather-only") is stale -
-  the union includes `'price'` (`src/farmbench/engine/info-state.ts:128-133`).
-  `submit_forecast` validates and persists price forecasts with intervals, and
-  `forecastCalibrationReport` scores them against recorded evening closes.
-- Economic result: forecasts are advisory. Nothing binds a forecast to a sale
-  price, a fee, or a reward; accurate forecasting has no settlement effect beyond
-  the agent's own timing decision. Verification also silently skips target days
-  whose close was not recorded, leaving submissions pending indefinitely.
+Counts: Critical 0, High 1, Medium 2, Low 3 (see
+[findings-and-fixes.md](findings-and-fixes.md)).
 
 ## Files
 

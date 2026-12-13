@@ -1,45 +1,49 @@
-# Stage 01 — Identity, catalog and discovery (barley)
+# Stage 1 - Identity, catalog and discovery
 
-**Stage question:** Does `barley` resolve as `Barley (spring type)` with a 90 lb/ac seed rate and 0.85 stand, live stubble/storage/straw flags, a resolvable `malting` programme, a 48 lb/bu grain profile, and discoverable guide/status?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; no seed, ruleset, opening scenario or horizon was exercised. Runtime behavior is **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `get_crop_guide` / `get_field_status` registered (`observability.ts` ~1633/~460). |
-| Reachable | ✔ | source-verified | `CROP_IDS` includes `barley` (`schemas.ts:54`); catalog JSON loads. |
-| Executed | ✔ | source-verified | `findCropDefinition` / `seedPopulationForCrop` run on the definition. |
-| Effective | ◐ | source-verified | Malting programme and seed SKU resolve; final-planting deadline now surfaced by the guide (B-05 invalidated). |
-| Observable & recoverable | ◐ | source-verified | Guide publishes window/stages/flags/programmes and `finalPlantingDay` (`observability.ts:1787`). |
-| Settled & durable | ✔ | source-verified | Static catalog reference. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`get_crop_guide` → registry `observability.ts` → `findCropDefinition` → `catalog/data/crops/barley.json` → assembled `window`, `stages`, `catalogDetail` (seed rates, flags, varieties, specialty programmes, handling profile) → observation.
+`barley` is a first-class catalog crop with id `barley`, display name `Barley (spring type)`, a GDD basis
+of 4/28 C and 1,100 C-days, a Mar 20-Apr 25 planting window (optimum Mar 25-Apr 10), a Jul 5-Aug 10
+harvest window, a 95 bu/ac yield ceiling, a 450¢/bu feed-bid reference and 80 lb/ac nitrogen reference.
+Its stubble, storage-sensitive and straw-yielding flags must be live branches, the malting programme must
+resolve through the specialty programme terms, and its grain-handling profile must publish the moisture
+and test-weight bands.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Id/name `barley` / `Barley (spring type)` | `src/farmbench/catalog/data/crops/barley.json` | source-verified | Present |
-| `CROP_IDS` contains barley | `src/farmbench/catalog/schemas.ts:54` | source-verified | Present |
-| Seed rate 90 lb/ac | `barley.json` `planting.seed_rates` | source-verified | Present |
-| 0.85 stand fraction | `barley.json` `typical_final_stand_fraction` | source-verified | Present |
-| Seeds/lb 13,600 | `src/farmbench/catalog/seed-populations.ts` `SEED_COUNT_ROWS` | source-verified | Present |
-| Planted = 90×13,600 = 1,224,000/ac | `seed-populations.ts#seedRateSeedsPerAcre` | source-verified | Accepted in band 700k–2M |
-| 48 lb/bu profile | `src/farmbench/catalog/data/grain-handling.json` barley `test_weight_lb_per_bu` 48 | source-verified | Present |
-| Malting programme | `src/farmbench/engine/specialty-contracts.ts:735` `malting_barley` | source-verified | Present |
-| `seed-barley` SKU | `src/farmbench/catalog/data/products/seed.json:166` | source-verified | Present |
-| fs25 rate 265 L/ha provenance-only | `barley.json` `fs25_reference_seed_rate`; guide labels it provenance-only | source-verified | Not used for population |
-| Final planting day | `src/farmbench/engine/timing-curves.ts:959` `FINAL_PLANTING_DAYS.barley = 125` | source-verified | Present in engine and published by `get_crop_guide` (`observability.ts:1787`) |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| `barley` is a published catalog id | `src/farmbench/catalog/schemas.ts#CROP_IDS` (barley at index 10) | source-verified |
+| The catalog loads it | `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` (delegates to `isCatalogCropId`) | source-verified |
+| Catalog identity and windows | `src/farmbench/catalog/data/crops/barley.json` (`id`, `name`, `gdd`, `planting.window`, `planting.optimal_window`, `harvest.window`) | source-verified |
+| 90 lb/ac seed rate and 0.85 stand fraction load | `barley.json` `planting.seed_rates`, `typical_final_stand_fraction`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` (reads only `seed_rates`) | source-verified |
+| FS25 reference rate is advisory only | `src/farmbench/tools/registry/observability.ts#getCropGuide` (`fs25ReferenceNote: 'provenance-only FS25 rate; not used for planted population'`); `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (`seedRateAdvisory.advisoryOnly`) | source-verified |
+| `stubble_crop` is a live branch | `src/farmbench/engine/crop-completion-harvest.ts` (`isStubbleCrop` -> `STUBBLE_RESIDUE_FRACTION`), `src/farmbench/engine/crop-zone-commit.ts` | source-verified |
+| `storage_sensitive` is a live branch | `src/farmbench/catalog/crops.ts#isStorageSensitiveCrop` -> `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` (1.5x aging) and `src/farmbench/engine/market-system.ts` | source-verified |
+| `straw_yielding` is a live branch | `src/farmbench/engine/crop-completion-harvest.ts` (`recoveredStrawKg` -> straw lot), `src/farmbench/engine/crop-zone-commit.ts` | source-verified |
+| Malting programme resolves | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`programmeId: 'malting_barley'`, `approvedSkuIds: ['seed-barley']`, `premiumCentsPerBu: 150`) | source-verified |
+| Grain profile | `catalog/data/grain-handling.json` barley: typical 16-20%, ideal 12.5-13%, safe 12-13%, severe 15%, test weight 48, drying gate 13.5% | source-verified |
+| Discovery surface | `src/farmbench/tools/registry/observability.ts#getCropGuide` (window, stages, aliases, moisture gates, soil-temp gates), `#getFieldStatus` (stand, stage, projected moisture, projected protein) | source-verified |
 
-## Source-verified specifics
+## End-to-end trace
 
-- The `fs25_reference` seed provenance (265 L/ha) does not override the canonical 90 lb/ac population: `seedPopulationForCrop` reads `planting.seed_rates`, and the guide prints an explicit provenance-only note.
-- `REPLANT_TRIGGERS.barley = { threshold 1,040,000, target 1,224,000, deadline 125 }` (`timing-curves.ts:542`) matches the 90 lb/ac × 13,600 seeds/lb conversion.
+- **Public tool/action:** `get_crop_guide` (`observe` domain, order 7.5, phase `*`) and `get_field_status`
+  (order 1.5, phase `*`).
+- **Schema/registration/availability:** `observabilityToolEntries` in
+  `src/farmbench/tools/registry/observability.ts`; both are read-only and always available.
+- **Handler:** `getCropGuide` reads `findCropDefinition(context.catalog.crops, crop)`; `getFieldStatus`
+  reads the field stand and the barley protein projection.
+- **Engine mutation:** none - read-only.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** none.
+- **Observation/alert:** the guide publishes `barleyNote` ("vegetative=tillering and flowering=heading;
+  16-20% field moisture, 12.5-13% ideal, 15% severe gate") and spring-grain stage aliases; the field status
+  publishes `projectedGrainProteinPct` and `projectedGrainProteinHint` with enabling tools.
+- **Ledger/NAV settlement:** none.
 
-## Gaps
+## Discrepancies
 
-- **[INVALIDATED] B-05:** `FINAL_PLANTING_DAYS.barley = 125` **is** exposed by `get_crop_guide` - `finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id)` is returned for every crop (`observability.ts:1780-1787`). The sorghum-only branch at `:1673-1675` belongs to the nested `window` object, not the guide-level field.
-- The malting programme resolves, but whether the harvest grade can ever be `malting` is examined in stage 09 (B-01).
+None at this stage. The FS25 seed-rate provenance is correctly advisory: no planted population reads it.

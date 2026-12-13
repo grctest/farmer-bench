@@ -1,36 +1,23 @@
 # Stage 4 - Copper assessment and consequence
 
-Does read-only `assess_copper_risk`, then committing through `action=minerals`, book toxicity for sheep x cattle-mineral, apply health/head loss, veterinary cost, individual stamps or group treatment, and honour the 100-head attribution cap rather than silently refusing?
+After read-only `assess_copper_risk`, does a committed `manage_livestock action=minerals` dose of cattle mineral to sheep book toxicity, health/head loss, veterinary cost, individual stamps or group treatment, and the 100-head cap rather than silently refusing?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `assess_copper_risk` read + `minerals` commit |
-| Reachable | Pass | same lot validation |
-| Executed | Pass | `assessCopperPoisoning` -> `applyCopperPoisoning` |
-| Effective | Pass | health, head, value, treatment/withdrawal change |
-| Observable/recoverable | Pass | warns, posts vet cost, reports dosed/capped |
-| Settled/durable | Pass | treatment rows and withdrawal persist |
-| Repeatable | **Partial** | outcome differs by detail tier (MN-01) |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `assess_copper_risk` (`speciesId`, `productId`, `quantityKg`, `head`); `minerals` commit.
-- **Registration/availability:** `w3ReadToolEntries` / `animalCareToolEntries`; `registry-livestock-followups.ts`.
-- **Handler:** copper branch `registry-livestock-followups.ts:697-790`.
-- **Engine mutation:** `applyCopperPoisoning` (`livestock-nutrition.ts:758`).
-- **Scheduler/Night caller:** SEIR progresses stamped individuals on Night; group treatment withdrawal consumed by the gate.
-- **Persisted state/invariants:** `herd.treatments`, `herd.individuals`, `herd.copperAttributionCapped`.
-- **Observation/alert:** result `outcome`, `warning`, `severity`, `deathsHead`, `capped`, withdrawal.
-- **Ledger/NAV:** vet cost debited to `veterinary`, credited to `cash`.
-- **Source symbols:** `src/farmbench/engine/livestock-nutrition.ts#assessCopperPoisoning` (`:528`), `#assessCopperRisk` (`:645`), `#applyCopperPoisoning` (`:758`), `#COPPER_DOSING_PER_HEAD_CAP` (100), `#COPPER_TOXICITY_WITHDRAWAL_DAYS` (28), `#copperAttributionDisclosure`.
-- **Evidence class:** source-verified (read `livestock-nutrition.ts:500-839`).
+| Gate | Tool/action | Engine | Persisted | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Read-only risk | `assess_copper_risk` | `assessCopperPoisoning` (clean for non-sheep or copper-free SKU) | none | none | `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`, `#assessCopperPoisoning` | source-verified |
+| Poisoning trigger | `manage_livestock action=minerals` | sheep x `mineral-mix` only; dose curve `severity = min(1, doseMg/COPPER_TOXIC_MG_PER_HEAD)`, deaths, health penalty, vet cost, 28-day withdrawal | - | - | same, `#COPPER_TOXICITY_WITHDRAWAL_DAYS` (28) | source-verified |
+| Commit | same | lot consumed, herd supplemented, then `applyCopperPoisoning` | `herd.head`, `healthPct`, `valueCents`, `individuals`, `treatments`, `copperAttributionCapped` | vet fee posted `veterinary`/`cash` | `#applyCopperPoisoning` | source-verified |
+| Herd detail | - | group treatment record with withdrawal; `WITHDRAWAL_BLOCKED` from the legacy gate | `treatments` | - | `#applyCopperPoisoning` (no-individuals branch) | source-verified |
+| Individual detail | - | up to `COPPER_DOSING_PER_HEAD_CAP` (100) animals stamped `exposed`/`infected` with per-head withdrawal, dead marked; **no group treatment record** | `individuals[]` | - | same (individual branch) | source-verified |
+| Capped disclosure | - | `capped`, `attributionCapped`, `attributionDisclosure {capHead, affectedHead, flockHead, groupWithdrawalDays}` | - | - | `#copperAttributionDisclosure` | source-verified |
+| Sale-gate disclosure | - | gate publishes `attributionCapped`, `attributionCapHead` | - | - | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
 
-## Assessment
+## Findings
 
-Partial (MN-01). Only sheep dosed from `mineral-mix` poison; `sheep-mineral` and other species dose clean. Deaths, health penalty and vet cost are dose-scaled. The attribution cap is honoured rather than silently refusing:
-- Individual detail: at most 100 animals are stamped; overflow leaves clean animals, producing `COHORT_MIXED_WITHDRAWAL`.
-- Herd detail (no individuals): a group treatment record is appended, so the gate blocks the whole herd (`WITHDRAWAL_BLOCKED`).
-
-The `attributionCapped` field now exists on both `applyCopperPoisoning` output and `LivestockSaleGateResult` (`livestock-sale-gate.ts:316,414`), so that half of MN-01 is resolved. The remaining issue is that the same dose yields a different sale-gate outcome by detail tier.
+- **F1 (Medium): capped attribution is disclosed but the documented group withdrawal is not applied.** The doc comment on `CopperAttributionDisclosure` says "the whole dosed flock shares one bounded group withdrawal", but the individual branch (`applyCopperPoisoning`, lines 869-885) returns no treatment record and leaves every animal above the 100-head cap without a withdrawal stamp. The gate's `attributionCapped` field is informational only (set in `base`, never branched on). Consequence: a 200-ewe herd dosed with cattle mineral has 100 blocked animals (mixed withdrawal) under individual detail, but the whole herd blocked under herd detail. Fix: append one bounded group treatment (or set a herd-level withdrawal until day) whenever `attributionCapped`, and have the gate treat it as a herd withdrawal for the uncapped head.
+- Positive regression: a 200-ewe copper dose blocks all 200 at every outlet under both detail tiers, with `attributionCapped: true`.
+- Negative regression: a 50-ewe dose keeps the existing per-head `WITHDRAWAL_ACTIVE` outcome.

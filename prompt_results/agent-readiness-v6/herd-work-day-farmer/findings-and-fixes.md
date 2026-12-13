@@ -1,148 +1,62 @@
-# Findings and fixes — herd-work-day farmer
+# Findings and fixes - herd-work-day farmer
 
-Ranked by severity. Counts: **Critical 0 · High 0 · Medium 4 · Low 4** (original). Enhanced counts after re-verification: **Critical 0 · High 0 · Medium 4 · Low 5** (HW-03 re-graded Medium -> Low, HW-05 invalidated, NEW-01 added).
+Ranked, source-verified against current source. No runtime probe.
 
-The muster tools dispatch to real engine mutations; the findings are a missing scheduler binding, silent argument drops, a cold-chain disconnect and a non-recoverable fridge penalty. All source-verified; none runtime-probed.
+Counts: **Critical 0, High 1, Medium 4, Low 0**.
 
----
-
-## HW-01 — Scheduling posts the fee but creates no work order or activation path
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` (`:283-314`).
-- **Why:** The handler debits `labor` and credits `cash`, then appends a `HerdWorkSession` to `herdWork.sessions`. Nothing creates a scheduler order, reserves crew hours, or binds the operator; completion is only a later manual `manage_herd_work` call. The cost is sunk even if the session is never completed, and there is no cancel/refund action. (This is the open HW-01 in the prompt.)
-- **Fix:** Either route the session through the scheduler as a real work order (with `herdWorkPhaseHours` as capacity and an operator binding) and refund/cancel on abandonment, or refund the fee when a session is cancelled and state explicitly in the tool description that booking is a paid muster record, not capacity.
-- **Positive regression:** Schedule a weigh session, never complete it, cancel → fee refunded and no capacity consumed.
-- **Negative regression:** Completed session still charges exactly once and appears in `status`.
-- **Re-verified:** `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` now spans `:246-315` (ledger post `:283-299`); no work-order, crew reservation or cancel path exists (source-verified).
-- **Fix assessment:** Valid as written. No known cross-report collision, but the scheduler route must reuse `scheduler/capacity.ts` without changing its shared `phaseCapacity` semantics for other systems.
+Prior ids (HWD-*, HW-*) were historical hints; each was re-derived. HWD-05 (lifetime session cap) re-derives as **resolved** (`pruneCompletedHerdSessions`, `src/farmbench/engine/herd-work.ts:250-269`, called at `:289`).
 
 ---
 
-## HW-02 — A caller `skill` is ignored on success without being echoed
+## F-HW-01 - Vaccine cold chain is a one-way ratchet: after enough unpowered nights every vaccination fails forever (High)
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/herd-work.ts` (`ignoredOperatorArgs`, `:106-109`, returned only in the `OPERATOR_NOT_QUALIFIED` branch `:117-124`).
-- **Why:** When the operator is qualified, the success branches (`schedule` `:145-150`, `weigh` `:156-161`, `trim` `:168-173`) omit `ignoredArgs`, so an agent that supplied `skill` believes it influenced the outcome. Only the drench branch echoes FEC-related ignored args (`:190,215`).
-- **Fix:** Include `...ignoredOperatorArgs.length ? { ignoredArgs: ignoredOperatorArgs } : {}` in every success payload, or reject a supplied `skill` explicitly.
-- **Positive regression:** Qualified operator + `skill: 0.1` → success data contains `ignoredArgs: ['skill']`.
-- **Negative regression:** No `skill` supplied → no `ignoredArgs` key.
-- **Re-verified:** `src/farmbench/tools/registry/herd-work.ts`: `ignoredOperatorArgs` `:106-109`, operator rejection `:110-126`; success branches schedule `:145-151`, weigh `:156-162`, trim `:168-174` still omit it; drench echoes only its own FEC args `:180-190,215` (source-verified).
-- **Fix assessment:** Valid as written. It collides with the systemic `ignoredArgs` policy gap (synthesis 02 §3); prefer the central `validateToolArgs` policy over a herd-work-only echo so other outlets do not diverge further.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/herd-work.ts#checkVaccineFridge` (`:590-612`), `#advanceHerdWorkNight` (`:614-628`), `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy` (`:6-9`), consumers `src/farmbench/tools/registry/animal-care.ts:600-627` and `src/farmbench/engine/herd-health-programme.ts:316-356`.
+- Why: an unpowered Night adds 4 C (capped at 20 C) and increments `fridgeExcursions` whenever the temperature is at least 9 C. Efficacy is `max(0, 1 - excursions*0.1)` and nothing in `src/` resets excursions or replaces vaccine stock. A 30-day grid outage (`src/farmbench/engine/power-system.ts#MAX_OUTAGE_DAYS`) or a few shorter outages therefore drives efficacy to 0 permanently; thereafter every `vaccinate` task pays its cost and every programme vaccination fails the cold-chain roll. The status tool advertises the degraded efficacy but names no recovery tool. This kills the persona's core prevention capability with no in-run remedy.
+- Exact fix: add a paid recovery action (e.g. `manage_herd_work action=restock_vaccine`) that resets `fridgeExcursions` to 0 at a published cost, and/or decay excursions after N consecutive powered nights. Surface it as the enabling tool in the fridge alert.
+- Positive regression: after an outage that produced 5 excursions, a restock returns `vaccineEfficacy` to 1 and the next `husbandry_task task=vaccinate` can write a vaccination record; the alert names the restock action.
+- Negative regression: an unpowered fridge still accumulates excursions and a restock is refused for free while power is down; efficacy stays bounded 0..1.
 
----
+## F-HW-02 - Booking posts cash with no scheduler order, activation path, cancel or refund (Medium)
 
-## HW-03 (Medium -> Low) — Cold-chain `vaccineEfficacy` never reaches the disease roll
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` (`:271-346`, ledger at `:314-343`); tool branch `src/farmbench/tools/registry/herd-work.ts:130-152`.
+- Why: the booking debits labor and credits cash immediately, but creates no work order and reserves no crew hours; completion is gated later by `herdWorkCompletionGate` (`herd-work.ts:231-243`). A session booked on a day whose phase budget is already spent, or on a herd the agent cannot work, is sunk cash with no `cancel` action and no refund. The tool also drops the engine's `costCents` from the success payload (`tools/registry/herd-work.ts:145-151` vs `herd-work.ts:344`).
+- Exact fix: create a scheduler work order at booking (with an activation path), or check `herdWorkPhaseHours` before charging; add `action=cancel` that removes an incomplete session and refunds its unearned cost; return `costCents` on success.
+- Positive regression: booking when the current phase has fewer free crew hours than the session needs is either queued with a visible activation path or refused without a cash movement.
+- Negative regression: a completed session cannot be cancelled or double-refunded, and one booking posts exactly one ledger entry.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (`:1103-1131`) versus `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (`vaccineEfficacy?`, `:204,226-231,277-282`).
-- **Why:** The Night caller never passes `vaccineEfficacy`, so fridge excursions cannot lower coverage in the main infection path; `vaccineEfficacy(state)` is read only by `herd-health-programme.ts:333` and the status tool. The persona's central cold-chain edge therefore does not change disease outcomes.
-- **Fix:** Pass `vaccineEfficacy(state)` into `advanceHerdDisease` in `advanceHerdForTick`.
-- **Positive regression:** Several fridge excursions → higher seeded infection probability than a cold chain for the same vaccinations.
-- **Negative regression:** Zero excursions → efficacy 1, identical seeded draw.
-- **Re-verification (corrected):** The narrow fact holds: `advanceHerdForTick` calls `advanceHerdDisease` without `vaccineEfficacy` (`src/farmbench/engine/livestock-tick.ts:1102-1132`), so that optional input (`livestock-disease.ts:204`) has no production caller. But the broader claim is wrong: cold-chain efficacy *does* reach the disease roll through stored vaccination records. `runHealthDiagnostic` rolls against `vaccineEfficacy(state)` and records a vaccination only when effective (`herd-health-programme.ts:333-355`); coverage then multiplies each record's stored efficacy (`livestock-disease.ts:97-123`, consumed at `:226-231,277-282`). Excursions therefore lower disease coverage already, and "does not change disease outcomes" is false. Re-graded Medium -> Low: the residual defect is a dead optional parameter, not a disconnected persona edge (source-verified).
-- **Improved fix:** Do not simply pass `vaccineEfficacy(state)` into `advanceHerdDisease`: `vaccinationCoverageFor` treats an efficacy override as a *replacement* for stored per-dose efficacy (`livestock-disease.ts:116-121`), so it would retroactively re-price already-administered doses and could regress the herd-health programme. Either delete the unused parameter, or define it as an explicit additional multiplier with its own documented contract and a test that a vaccinated herd with zero excursions is unchanged.
+## F-HW-03 - Persisted drench resistance is written and displayed but never consumed by efficacy (Medium)
 
----
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/herd-work.ts#runDrenchDecision` (`:505-530` resistance update, `:550-557` persistence), `src/farmbench/engine/livestock-husbandry.ts#drenchEfficacy` (`:948-989`).
+- Why: `drenchEfficacy`'s input has no resistance field; it decides 0.95/0.6/0.45 from FEC targeting, rotation and refugia only. The agent sees `resistance` rise in status and in each result, but a herd at resistance 1.0 drenches exactly as effectively as one at 0.0 - misleading feedback rather than a modeled mechanism.
+- Exact fix: pass the persisted resistance into `drenchEfficacy` and scale efficacy (for example `efficacy * (1 - resistance)`) and/or raise `resistanceRisk`; or remove the field from status until consumed.
+- Positive regression: the same product and FEC at resistance 0.8 yields materially lower efficacy than at 0.
+- Negative regression: a rotated product still reports `rotated: true`, resistance stays clamped to 0..1, and a low-resistance herd keeps the published 0.95.
 
-## HW-04 — Fridge excursions are permanent and unrecoverable
+## F-HW-04 - A weigh session on an unweighed herd stamps the mature species cull weight, not an age-structured reading (Medium)
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/herd-work.ts#checkVaccineFridge` (`:559-581`) and `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy` (`:6-9`).
-- **Why:** `fridgeExcursions` only increments; `vaccineEfficacy = max(0, 1 - excursions*0.1)` never recovers, and there is no `manage_fridge` repair/reset action or restock path. Restoring power stops further loss but leaves the herd permanently at reduced efficacy. The prompt asks how the agent recovers power; power recovery exists, efficacy recovery does not.
-- **Fix:** Add a paid repair/restock action (or let a sustained powered period decay excursions toward zero) and expose the enabling tool in the fridge alert.
-- **Positive regression:** After an outage and a paid fridge service, efficacy returns to 1.
-- **Negative regression:** Without service, efficacy stays reduced.
-- **Re-verified:** `checkVaccineFridge` is `src/farmbench/engine/herd-work.ts:560-581`; `vaccineEfficacy` is `src/farmbench/engine/vaccine-efficacy.ts:6-9` and has no reset input; no `manage_fridge`/service action exists in the tool registry (grep over `src/farmbench` finds none) (source-verified).
-- **Fix assessment:** Valid as written. `vaccineEfficacy` is shared by `herd-health-programme.ts:333` and the `animal-care.ts:598,858` readout, so a reset changes all consumers by design; existing `TreatmentRecord`/vaccination records carry their own stored efficacy and must not be rewritten by the repair action.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/herd-work.ts#runWeighSession` (`:377-382`); fallback table `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG` (`:116-124`); contrast `src/farmbench/engine/livestock-tick.ts:546-553` (`weightAtAgeKg`).
+- Why: `buy_livestock` only stamps `avgWeightKg` for feedlot (`registry-livestock-sales.ts:2011-2013`), so every other freshly bought herd has none until the next Night tick. A same-day weigh then records 600 kg for a dairy/beef herd, 80 kg for sheep, 2 kg for a chick - the mature cull default - and that value persists as the growth starting point (`livestock-tick.ts:549-553`) and prices cull/auction quotes (`registry-livestock.ts:2533-2582`). That is a fabricated performance read, not a measurement of the herd.
+- Exact fix: use the same age authority as the tick - `herd.avgWeightKg ?? weightAtAgeKg(species, daysSinceBirth ?? 0) ?? START_WEIGHT_KG[species]` - and reject the session when no weight basis exists.
+- Positive regression: a day-old broiler flock weighed on purchase day records its age-curve weight (well below 2 kg), and the cull quote reflects it.
+- Negative regression: a herd with a persisted average weight is still re-read within ±3% and its condition history is refreshed.
 
----
+## F-HW-05 - Advertised `skill`/`operatorSkill` arguments are ignored without an `ignoredArgs` echo on success (Medium)
 
-## [INVALIDATED] HW-05 — A weigh session cannot seed a BCS buffer that was never started
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/herd-work.ts#runWeighSession` (`:354-364`) with `src/farmbench/engine/livestock-depth.ts#nextBcsHistory` (`:149-162`).
-- **Why:** `nextBcsHistory` returns `undefined` unless `history !== undefined`. The comment says a muster "seeds or refreshes" the trend, but an untracked herd stays untracked; only `track_condition mode=start` can seed it.
-- **Fix:** When `conditionScoreHistory` is undefined, seed `[score]` from the weigh session; keep the 14-entry cap.
-- **Positive regression:** Untracked herd + weigh → a one-entry history is created.
-- **Negative regression:** Tracked herd still appends and caps at 14.
-- **Invalidated:** `src/farmbench/engine/herd-work.ts:357-358` now calls `nextBcsHistory({ history: weighed.conditionScoreHistory ?? [], ... })`, so an untracked herd is passed `[]` (defined) and `src/farmbench/engine/livestock-depth.ts:155-161` appends and caps it. The proposed seed fix is already implemented; only `track_condition` semantics differ (`track_condition mode=stop` can still clear it).
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/herd-work.ts:106-126` (echo only inside the `OPERATOR_NOT_QUALIFIED` refusal).
+- Why: `fallbackArgKeysFor('manage_herd_work')` includes the shared `skill` key (`src/farmbench/tools/input-schema-fallbacks.ts:1012`, `:1419-1437`), so the provider schema advertises it, but the handler derives operator skill from state and silently drops the caller value on every successful action. That violates the published ignored-argument policy (a declared argument must be honoured, echoed or rejected).
+- Exact fix: append `ignoredArgs: ['skill']` (and the supplied spelling) to every success payload when either key was supplied.
+- Positive regression: a successful weigh with `skill: 9` returns `ignoredArgs` naming skill.
+- Negative regression: a call without skill adds no `ignoredArgs`.
 
 ---
 
-## HW-06 — Booking fee is non-refundable and sessions cannot be cancelled
+## Not filed (checked and cleared)
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` (`:283-314`) and `tools/registry/herd-work.ts` (no `cancel` action).
-- **Why:** The fee posts at booking; there is no `cancel` action, so an agent that books and cannot complete a session (capacity, withdrawal, herd sold) has no recovery. This is agent friction on top of HW-01.
-- **Fix:** Add `action=cancel` that refunds the unspent fee and removes an incomplete session.
-- **Positive regression:** Cancel an incomplete session → cash restored and it disappears from status.
-- **Negative regression:** A completed session cannot be cancelled or refunded.
-- **Re-verified:** `scheduleHerdWorkDay` posts at `src/farmbench/engine/herd-work.ts:283-299`; the registry switch (`tools/registry/herd-work.ts:129-241`) still has no `cancel` action (source-verified).
-- **Fix assessment:** Valid as written, but it shares a fix owner with HW-01: implement one cancel/refund path that also releases any scheduler binding added for HW-01, or the two fixes will disagree about what cancellation reverses.
-
----
-
-## HW-07 — Drench treatment is recorded whole-herd with no individual scope
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/herd-work.ts#runDrenchDecision` (`:506-514`).
-- **Why:** `recordTreatment(..., undefined, sessionId)` passes no `animalIds`, so `checkLivestockSaleAllowed`/`saleGateForHerd` block every animal in the herd for the full withdrawal even if the drench targeted one cohort. The weigh path supports an animal scope but the drench path does not expose it.
-- **Fix:** Accept `animalIds` on the drench action and pass them into `recordTreatment`, matching the per-head attribution cap used elsewhere.
-- **Positive regression:** Drench a subset → only those animals' lots are withdrawal-blocked.
-- **Negative regression:** Whole-herd drench still blocks all animals.
-- **Re-verified:** `recordTreatment(herd.id, product, clock.ticks, withdrawalTicks, undefined, sessionId)` is at `src/farmbench/engine/herd-work.ts:507-514`; a record without `animalIds` blocks every animal even in a subset check (`livestock-health.ts:196-220`) (source-verified).
-- **Fix assessment:** Valid as written. Note the cross-reference in `stage-04-drench-decisions.md` calls this HW-08; the canonical id is HW-07. The registry schema must cap `animalIds` at 100 or `recordTreatment` throws a `RangeError` (`livestock-health.ts:160-162`) - a harness fault, not a validation envelope.
-
----
-
-## HW-08 — Prompt-named design documents are absent
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md` do not exist.
-- **Why:** Following the read list literally yields missing paths; archive copies are historical.
-- **Fix:** Restore current docs under `lat.md/` or update the reference list.
-- **Positive regression:** Every named path resolves.
-- **Negative regression:** A link checker flags the missing path.
-- **Re-verified:** Current `lat.md/` listing still has no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or `navigation.md` (source-verified; directory listing).
-- **Fix assessment:** Valid but lowest priority; alternatively fix the prompt's read list rather than restoring docs, since `lat.md/tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `tool-domains.md` do exist.
-
----
-
-## New findings (enhancement pass)
-
-## NEW-01 — The 24-session cap counts completed sessions forever, permanently disabling the muster loop
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` (`MAX_HERD_SESSIONS` check `:259-261`, `MAX_HERD_SESSIONS` `:47`).
-- **Why:** `current.sessions.length >= MAX_HERD_SESSIONS` counts complete and incomplete sessions alike, and no code ever removes or archives a session (the array is only appended at booking and mapped at completion). A 365-day persona that weighs weekly exhausts 24 sessions in under half a season; every later `schedule` call returns `RECORD_CAP_EXCEEDED` permanently, so trims and drenches become unbookable even with zero open sessions.
-- **Fix:** Apply the cap to open (`!complete`) sessions only, or move completed sessions into a bounded history field while keeping `status` output capped. Do not simply raise the constant: the status payload grows unboundedly.
-- **Positive regression:** Complete 24 sessions, then book a new weigh → succeeds and the new session is listed.
-- **Negative regression:** 24 *open* sessions still reject a 25th booking; `status` remains bounded.
-
----
-
-## Enhancement pass summary
-
-| ID | Disposition | Note |
-|---|---|---|
-| HW-01 | Confirmed | `herd-work.ts:246-315`; no work order or cancel path |
-| HW-02 | Confirmed | `tools/registry/herd-work.ts:106-126`; success branches omit `ignoredArgs` |
-| HW-03 | Corrected | Medium -> Low; efficacy reaches disease via stored vaccination records; only the optional direct parameter is dead |
-| HW-04 | Confirmed | `herd-work.ts:560-581`; monotonic excursions, no repair action |
-| HW-05 | Invalidated | `herd-work.ts:357-358` passes `?? []`, so weigh already seeds the BCS buffer |
-| HW-06 | Confirmed | No `cancel` action in the registry |
-| HW-07 | Confirmed | `herd-work.ts:507-514`; whole-herd treatment record |
-| HW-08 | Confirmed | Four prompt-named `lat.md/` docs still absent |
-| NEW-01 | New | Lifetime session cap disables booking permanently |
-
-Verdict: unchanged - Partially functional. Economics remain Not verifiable (no fixed-seed season; runtime not re-probed).
+- Session lifetime cap: completed sessions are pruned on the next booking, so a second cycle is bookable.
+- One-time completion (`ALREADY_CONTAINED`), due/capacity gate, closed kind set, `trim`->`hoof_trim` alias, product/species gate, caller FEC ignored and echoed, withdrawal recorded and enforced at every sale outlet: source-verified as wired.
+- Zero-head herds: `schedule` does not check head, but completion refuses; no normal public path persists a zero-head herd, so this is a guardrail note in the stage document rather than a filed defect.

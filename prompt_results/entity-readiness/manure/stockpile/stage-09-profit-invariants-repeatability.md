@@ -1,26 +1,43 @@
 # Stage 9 - Profit, invariants and repeatability
 
-## Verdict: partially functional
+**Verdict: Partially functional.**
+**Evidence class: source-verified arithmetic; no runtime probe was performed.**
 
-Mass conservation, caps, NAV inclusion and condition-priced valuation are all
-source-verified. A full profit reconciliation and a second-season replay were
-not executed (no harness probe authorized), and the facility has no repair path,
-so repeatability of NAV is one-directional (decay only).
+## Question
+
+Can a fixed-seed stockpile year be reconciled through facility cost, hauling, fees and fines against nutrients returned, and does a second season persist mass and due dates?
 
 ## Evidence matrix
 
-| Gate | Subject | Mechanism | Source | Evidence |
-| --- | --- | --- | --- | --- |
-| Settled | mass | `filled - applied - hauled - windrowFeed - clampLoss == sum(levels)` within 1 kg | `manure-invariants.ts:322-...` | source-verified |
-| Settled | caps | facilities <= 12, windrows <= 12, hauls <= 24*(year+1) | `manure-invariants.ts:...` | source-verified |
-| Settled | NAV asset | registration cost * condition / 100 added to `structures` | `scoring-nav-helpers.ts:58-70`; `scoring.ts:583-590` | source-verified |
-| Settled | NAV liability | MMP filing fee exposure while records retained | `scoring-nav-helpers.ts:79-93` | source-verified |
-| Partial | condition | -0.5 % every 30 days; no repair path for manure facilities | `structure-wear-night.ts:16,33-52` | source-verified |
-| Not verified | profit | facility cost, hauling, fees/fines vs nutrients returned | n/a | not re-probed |
+| Trace item | Evidence |
+|---|---|
+| Facility cost | `capacityKg x 0.4` (`src/farmbench/engine/manure-storage.ts:317-339`); NAV `cost x condition` (`scoring-nav-helpers.ts:58-70`), condition worn 0.5/month (`finance/structure-wear-night.ts:42-48`). |
+| Overflow fine | 8,000c per episode (`manure-storage.ts:89-93`, `:592-598`). |
+| MMP fees | 25,000c initial + 15c/AU/yr (1,500-50,000); 25,000c construction-review fee at 1,000 AU (`manure-management.ts:17-25`, `:386-398`). |
+| Haul economics | Freight by loads; sale at the catalog/provisional price (`manure-storage.ts:781-784`). |
+| Nutrients returned | `calculateManureNutrients` into soil with the efficacy factor (`tools/registry/manure.ts`). |
+| Invariants | Mass conservation and year-scaled haul caps (`state/manure-invariants.ts:322-350`); ledger/power invariants through `runTick`. |
+| Year boundary | Facilities, ledger, marks, hauls and MMP stamps persist; haul allowance is year-stamped. |
+| Exact symbols | `registerManureFacility`, `advanceManureStorageNight`, `haulManure`, `applyFinishedCompost`, `mmpCadenceView`, `assertManureStorageMassConservation`. |
 
-## Trace
+## Reconciliation (arithmetic example)
 
-- Ledger postings are balanced double entries (`pay()` posts a cost debit, a revenue credit and a net cash leg), and cash is recomputed from the ledger balance rather than adjusted blindly.
-- Haul revenue is credited once and the resulting lot is `saleSettled`, so `sell_bulk_lot` cannot pay twice.
-- Because condition only decays and `repair_structure` touches `state.structures` (not `manureStorage.facilities`), the stockpile's NAV monotonically declines; a second season cannot restore it -> SP-08.
-- Economic viability is **not established**: source arithmetic suggests a positive per-haul margin at provisional prices, but that is not a fixed-seed 365-day result and is not claimed as profitability.
+- Register 20,000 kg stockpile: 8,000c out, NAV 8,000 at condition 100.
+- Design 800 AU: MMP required, construction review not required.
+- Overflow: 8,000c once per episode.
+- Haul and sell 20,000 kg: gross at 1.2c/kg minus freight.
+- Net = nutrient value + haul revenue - fines - fees - freight; no seed run is claimed.
+
+## What holds
+
+- Costs are published constants used once; mass conserved; second season reachable.
+
+## Gaps
+
+- Ongoing overflow under-priced (MNP-STK-02).
+- Provider schema blocks core actions (MNP-STK-01).
+- Economics not established: nutrients not monetised, no seed run.
+
+## Finding links
+
+MNP-STK-01 (High), MNP-STK-02 (Medium), MNP-STK-03 (Medium).

@@ -1,52 +1,43 @@
-# Stage 4 — Repair
+# Stage 4 - Repair: can the agent order repairs that restore capacity at a cost?
 
-Can the agent order repairs that restore capacity at a cost?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `repair_tile` tool (`src/farmbench/tools/registry/infrastructure.ts:969-974`) |
-| Reachable | Yes | phase `M/A/E` (`infrastructure.ts:972`) |
-| Executed | Yes | `invoke` checks blowout, cash, posts ledger (`infrastructure.ts:975-1055`) |
-| Effective | Partial | clears blowout and restores tile condition ≥0.9 (`tile-drainage.ts:591-599`); waterway condition unchanged |
-| Observable | Yes | `restoredDrainageMmPerDay`, `repairCostCents`, `boundWorkOrderId` (`infrastructure.ts:1044-1053`) |
-| Settled/durable | Yes | ledger debit to `structures`, cash credit; field updated (`infrastructure.ts:990-1007`) |
-| Repeatable/economical | Yes | priced at 8% of per-acre install cost (`tile-drainage.ts:559-568`) |
-
-## Trace
-
-- Direct tool: refuses with `NO_BLOWOUT` / `INSUFFICIENT_CASH`; on success posts a balanced
-  `structures`/`cash` ledger entry and calls `repairTileBlowout` (`infrastructure.ts:983-1007`).
-- Double-charge mitigation: if a live `repair_tile` work order exists, the tool marks it complete
-  with `repairCostCents: 0` so the scheduled completion cannot charge again (`infrastructure.ts:1008-1032`).
-- Scheduled path: `repair_tile` order completion routes `crop-operations.ts:1555-1556` →
-  `applyTileRepairCompletion` (`src/farmbench/engine/crop-interventions.ts:177-209`), which charges
-  only when `effectData.repairCostCents > 0`.
-- `repairTileBlowout` sets `tileBlowout: false`, `outletBlocked: false`, `tileCondition: max(0.9, …)`
-  (`tile-drainage.ts:591-599`).
-
-## What works
-
-Repair is reachable, priced and settled; capacity is restored and the agent gets a restored mm/day
-readout. The bound-work-order zeroing prevents the obvious double charge.
+- `repair_tile` (operations, phase M/A/E) charges `tileBlowoutRepairCostCents` (8% of the tile
+  install value for the field's acres), refuses insufficient cash with
+  `enablingTool: borrow_operating_line`, posts a ledger entry (structures debit / cash credit),
+  clears the blowout and restores capacity via `repairTileBlowout`, and marks the bound repair
+  order complete with `repairCostCents: 0`
+  (`src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`).
+- The scheduler path is also live: completing a `repair_tile` order charges its recorded
+  `repairCostCents` once and stamps `lastTileInspectionDay/Year`
+  (`src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion`, reached from
+  `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` and
+  `crop-completion.ts#applyCropWorkOrderCompletion`).
+- Capacity restoration is measurable: `effectiveDrainageCoefficientMmPerDay` goes from 15% back
+  to condition-scaled design flow, and the tool reports `restoredDrainageMmPerDay`.
 
 ## What is broken or missing
 
-`applyTileBlowout` lowers `waterwayCondition` (×0.7), but `repairTileBlowout` never restores it
-(`tile-drainage.ts:583-585` vs `591-599`). After a storm the waterway stays degraded permanently,
-sustaining sediment loss and reducing conveyance (`waterwayConveyanceShare`, `tile-drainage.ts:361-365`).
-See finding F-49-H1.
+- **Two independent cash-posting sites without a shared once-key.** The direct tool posts
+  `tileBlowoutRepairCostCents`; the completion path posts `effectData.repairCostCents`. The tool
+  zeroes only the first bound order it finds. If a different order survives (stale effect data,
+  an already-active order processed independently, or a duplicate order), the same physical
+  repair charges twice. This was not reproduced at runtime (not re-probed), but nothing in
+  source makes it impossible.
+- **The direct path bypasses labour and the inspection record.** It consumes no machine or
+  operator hours and does not write `lastTileInspectionDay/Year`, so it is strictly cheaper in
+  resources than the scheduler path for the same repair.
+- **Repair never restores the waterway.** `repairTileBlowout` clears the blowout and outlet but
+  leaves `waterwayCondition` at the degraded value; there is no waterway repair tool.
+- **Repair over-restores tile condition.** `repairTileBlowout` sets
+  `tileCondition = max(0.9, prior)`. After a blowout (prior x 0.6) even a healthy 1.0 tile lands
+  at 0.9, and a long-decayed 0.35 tile jumps to 0.9 - a free condition gain worth many years of
+  decay, never quoted or priced.
 
-## Fix
+## How to fix
 
-In `repairTileBlowout`, restore `waterwayCondition` to at least its pre-blowout value (or to 1 with a
-priced waterway-repair component). A minimal change is to add
-`waterwayCondition: Math.max(0.9, field.waterwayCondition ?? 1)` and, if a bill is desired, extend
-`tileBlowoutRepairCostCents` to include a waterway share.
-
-## Source symbols
-
-`src/farmbench/tools/registry/infrastructure.ts#repair_tile`,
-`src/farmbench/engine/tile-drainage.ts#repairTileBlowout`,
-`src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion`. Evidence class: source-verified.
+1. Make repair cash once-keyed (`settlement:tile-repair:<field>:<year>:<day>` or the order id) so
+   at most one posting exists, and refuse direct repair while a live order is bound.
+2. Charge owner/operator hours on the direct path and stamp the inspection record.
+3. Restore `waterwayCondition` in `repairTileBlowout` (priced) or add a waterway repair action.
+4. Quote the condition gain and charge for it (or clamp restoration to the pre-blowout value).

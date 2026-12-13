@@ -1,22 +1,28 @@
-# Stage 4: Rasterization
+# Stage 4 - Rasterization
 
 Does `rasterizeOrderCoverage` at `cellM` 1/5/10 cover exactly the worked prefix and recompute rather than append on each advance?
 
-**Verdict: Functional** for the supported `cellM` values.
+## What works
 
-| Trace field | Evidence |
-|---|---|
-| Tool/schema | `rasterizeOrderCoverage` (`work-orders.ts:989-1023`), `coverageGridForOrder` (`work-orders.ts:911-959`) |
-| Registration/availability | exported; called from `advanceWorkOrder` (`work-orders.ts:1234-1242`) only when `grid !== null` and no polygon path |
-| Handler | `coverageColumnSlices` (`work-orders.ts:966-980`) + `rasterizePasses` from `../spatial/coverage.ts` |
-| Engine mutation | builds a fresh `Float32Array(grid.cells)` and `DirtyChunks` each call (`work-orders.ts:995-996`) |
-| Scheduler/Night caller | `advanceWorkOrder` inside the scheduler advance loop (`scheduler/index.ts:1038-1052`) |
-| Persisted state/invariants | resulting `doneRuns`/`doneAcres` written back (`work-orders.ts:1275-1293`), then `assertCoverageInvariants` |
-| Observation/alert | `doneRuns` persisted but not observed (see stage 1) |
-| Ledger/NAV | none |
-| Source symbol | `src/farmbench/engine/scheduler/work-orders.ts#rasterizeOrderCoverage` |
-| Evidence class | source-verified |
+- `coverageGridForOrder` (`src/farmbench/engine/scheduler/work-orders.ts:928-974`) accepts only `cellM` 1/5/10, synthesizes a square grid from `order.acres` (or real geometry when supplied), and returns `null` when `grid.cells > WORK_ORDER_MASK_CELL_CAP` (`:969-973`).
+- `rasterizeOrderCoverage` (`:990-1030`) allocates a fresh `Float32Array(grid.cells)` and a fresh `DirtyChunks` on every call - it recomputes, never appends. Per zone it takes a column slice (`coverageColumnSlices`, `:980-988`) and marks the south-to-north worked prefix up to `progressM = pct/100 * heightM` (`:997-1023`). Adjacent zone slices share boundaries (`c0 = previous c1`), so a cell is never assigned to two zones.
+- `advanceWorkOrder` consumes it at `:1242-1285` and derives `doneRuns` from the encoded mask (`encodeMaskRuns`, `:1065-1108`), keeping `doneAcres`/`zoneProgress` acres-exact (`progressPct = doneAcres/acres*100`, `:1300`).
+- `commitZone` is idempotent (`:1367-1384`), so replay cannot inflate progress.
+- The cell-mask path is a function of total progress only: given the same `zoneProgress` and `acres`, the mask is identical, which is what makes pause/resume idempotent.
 
-The mask is a deterministic function of total zone progress: a new zero mask is allocated every advance and each zone fills its column slice up to `progressM = pct/100 * heightM`. Nothing is appended to the previous mask, so committed cells cannot be double-counted. Column slices are intended to be disjoint (zones split width), but `coverageColumnSlices` floors `c0` while rounding `c1`, so a boundary column can belong to two zones (NEW-01); a headland remainder (`sum(zones) < orderAcres`) leaves trailing columns at zero because `endFrac` is capped by accumulated zone acres.
+## What is broken or missing
 
-`coverageGridForOrder` accepts only `cellM` 1, 5 or 10 (`work-orders.ts:930-931`); any other value returns `null` without a note (stage 6, FB-05-03).
+- **`FB-05-02` (Low): `cellM = 1` triggers the cell cap for orders above ~24.71 acres.** 100,000 cells at 1 m = 100,000 m² = 24.71 acres (ACRES_TO_SQM = 4046.8564224). Standard fields are tens to hundreds of acres, so at the highest resolution the true mask path is unavailable and the order falls back to permille bands (with a note). At 5 m the threshold is ~617.8 acres and at 10 m ~2,471 acres, so only 1 m is affected. The prompt's expectation that "`cellM = 1` alone does not trigger fallback" is therefore false above the threshold; the cap is documented, but the highest-resolution path is effectively dead for typical fields.
+- The mask-vs-acres disagreement check (`:1267-1278`) only emits a note; it never corrects or rejects, so a badly mismatched rasterization would be advisory (acres math stays authoritative, which is the documented intent).
+- With real geometry supplied (`coverageGeometryFromFieldEnabled`), `grid.cells` can exceed `area/cellM²` due to rounding, while the null-path note recomputes cells from area (`:1286-1298`) - the logged reason can understate the true count.
+
+## How to fix
+
+- Scale the cell cap with resolution (e.g. allow 1 m up to a fixed memory budget), make it run-configurable, or document the 24.71-acre threshold in `lat.md/scheduler.md#Coverage and zones`.
+- Log the grid's actual `cells`/`cols` when the grid is null instead of re-deriving from area.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/work-orders.ts:928-1030,1065-1108,1242-1300,1367-1384`; cap `WORK_ORDER_MASK_CELL_CAP` (`:888`).
+- `lat.md/scheduler.md#Coverage and zones`.
+- Runtime: not re-probed (no probe script run).

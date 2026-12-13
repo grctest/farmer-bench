@@ -1,39 +1,48 @@
-# Irrigation and water-rights farmer audit
+# Irrigation and water-rights farmer - agentic readiness audit
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", 365-day horizon. Source-only audit; runtime **not re-probed** (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Technical and economic results are reported separately.
 
-## Overall verdict
+- **Technical result:** water rights, wells, irrigation settlement, VRI, fertigation, frost arms, pivot service and winterisation are registered, dispatched, and run by Night, with a bounded water invariant (source-verified). One High defect remains in variable-rate water accounting. No runtime probe was run.
+- **Economic result:** **Not verifiable** from source. No fixed-seed 365-day run was executed.
 
-**Partially functional -> Partially functional** (unchanged by the enhancement pass). Water rights, irrigation completion, VRI, sensors, frost protection, winterisation and burst-pipe outcomes are implemented with real engine symbols and Night callers. But irrigation accounting is inconsistent: the permit and pumping energy are charged on the **ordered/applied** millimetres while soil water is credited on the **acre-weighted effective** millimetres after VRI, stage, uniformity and setback multipliers. That both wastes paid water under VRI and credits more soil water than was pumped at peak stages.
+## Audit header
 
-- Technical result: **Partially functional**.
-- Economic result: **Not established** (no fixed-seed 365-day run).
+| Field | Value |
+| --- | --- |
+| Prompt | `prompts/scenario-prompts/27-irrigation-water-rights-farmer.md` |
+| Ruleset | `realism_v1` (sole ruleset) |
+| Opening scenario | Canonical standard opening |
+| Horizon | 365 crop days, 4 phases/day |
+| Seed | Fixed seed 1 designated; **no run executed** |
+| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
+| Evidence classes | `source-verified`; `committed-artifact` (prior F27-01 lead); no `runtime-probed` |
 
-## Enhancement pass
+## Documents
 
-Re-verified against current source: 3 original findings -> 3 confirmed (F27-01 High, F27-02 Medium, F27-03 Low), 0 corrected, 0 invalidated, 0 new. Verdict unchanged.
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
+| [stage-2-rights.md](stage-2-rights.md) | Rights and wells |
+| [stage-3-scheduling.md](stage-3-scheduling.md) | Scheduling |
+| [stage-4-precision-water.md](stage-4-precision-water.md) | Variable-rate and fertigation |
+| [stage-5-frost-winter.md](stage-5-frost-winter.md) | Frost, pivot, winterisation |
+| [stage-6-settlement.md](stage-6-settlement.md) | Settlement and sale gates |
+| [stage-7-profit.md](stage-7-profit.md) | Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings, fixes, regressions |
+| [verification.md](verification.md) | Coverage and limitations |
 
-## Findings summary
+## Severity summary
 
 | Severity | Count |
 | --- | --- |
 | Critical | 0 |
 | High | 1 |
-| Medium | 1 |
-| Low | 1 |
+| Medium | 0 |
+| Low | 0 |
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+Finding: `F27-01` (High) - VRI alters the depth delivered to soil per zone, but the permit and pumping energy are charged on the full ordered depth for the whole field, so low multipliers waste paid water and high multipliers deliver water that was never charged.
 
-## Stage index
+## Blockers
 
-1. [Orientation](stage-1-orientation.md)
-2. [Rights](stage-2-rights.md)
-3. [Scheduling](stage-3-scheduling.md)
-4. [Precision water](stage-4-precision-water.md)
-5. [Frost and winter](stage-5-frost-winter.md)
-6. [Settlement](stage-6-settlement.md)
-7. [Profit](stage-7-profit.md)
-
-## Evidence basis
-
-Source under `src/farmbench` read directly; docs under `lat.md/` (non-test) plus README/CHANGELOG. No tests, check chain, provider or lat CLI were run.
+- No runtime evidence: a fixed-seed public-dispatcher probe is needed to upgrade any stage from source-verified.
+- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.

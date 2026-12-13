@@ -1,32 +1,23 @@
 # Stage 2 - Installation
 
-Install tile on a field, paying the catalog-derived cost and persisting the drainage design.
+Trace `install_tile`: field aliases, spacing/depth/coefficient bounds, frozen-ground and cash gates, catalog-derived cost, ledger posting, and the registry `*` phase versus dispatcher mutation locks.
+
+Verdict: **Partially functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `install_tile` registered once at order 19. |
-| Reachable | Pass | `M/A/E`, real field, not already tiled, soil temperature > 0 C, enough cash. |
-| Executed | Pass | Handler calls `installTile` and posts the ledger. |
-| Effective | Partial | Tile record and cost persist; caller design args are ignored and the capital has no NAV asset. |
-| Observable/recoverable | Pass | Already tiled, frozen ground, bad field and insufficient funds return specific validation codes. |
-| Settled/durable | Partial | Ledger/cash agree; NAV does not include the tile capital. |
-| Repeatable/economical | Fail for NAV | Full capital cost leaves NAV with no offsetting asset. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | One registration in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`field-work.ts:1366-1500`), domain `field_work`, phase **M/A/E** (not `*`). | source-verified |
+| Aliases | Handler reads `fieldId|field_id` (`:1377`). | source-verified |
+| Reachable | Needs an untiled field, soil above freezing (`soil.temperatureC <= 0` -> `VALIDATION_ERROR` "frozen ground cannot be trenched", `:1397-1403`) and cash for `tileInstallationCostCents(acres, DEFAULT_TILE_SYSTEM)` (`:1450-1463`); insufficient cash names `borrow_operating_line`. | source-verified |
+| Executed | `src/farmbench/engine/tile-drainage.ts#installTile` validates the system and writes `tileInstalled: true` with the design (`tile-drainage.ts:163-168`); the handler posts `structures`/`cash` through `postLedgerEntry`. | source-verified |
+| Effective | The installed `tile` is what `effectiveDrainageCoefficientMmPerDay`, `tileDrainageForSoilWater` and `tileReopensField` consume. | source-verified |
+| Observable | Success returns `system`, `tileCondition`, `waterwayCondition` and any `ignoredArgs` (`:1480-1496`). | source-verified |
+| Settled | Capitalized to `structures` (correct for an asset), but cash is written as `state.finance.cashCents - costCents` rather than recomputed from the ledger (`:1471-1478`, D-03). | source-verified |
 
 ## Trace
 
-- **Tool/schema:** `install_tile` (`M/A/E`, `field_work`), reads `fieldId`/`field_id` (`src/farmbench/tools/registry/field-work.ts:1357-1365`).
-- **Registration/availability:** order 19; no `available` predicate. The registry entry is `M/A/E`, not `*` as one prompt line suggests.
-- **Handler:** validates field id, existence, not already tiled, soil temperature > 0 C; uses `DEFAULT_TILE_SYSTEM`; reports `spacingM`, `depthM`, `drainageCoefficientMmPerDay`, fractions and conditions as `ignoredArgs` when supplied; prices `tileInstallationCostCents`; checks cash; posts `structures`/cash; writes drainage (`src/farmbench/tools/registry/field-work.ts:1363-1474`).
-- **Engine mutation:** `installTile` validates the system and writes `tileInstalled: true` plus the tile design (`src/farmbench/engine/tile-drainage.ts:161-168`). `TILE_DESIGN_BOUNDS` are 5-60 m spacing, 0.3-3 m depth, 1-50 mm/day (`84-92`).
-- **Scheduler/Night caller:** none; direct install.
-- **Persisted state/invariants:** `field.drainage.tileInstalled`, `tile`, `tileCondition`, fractions and waterway condition; invariants enforce the design bounds (`src/farmbench/engine/state/invariants-extra.ts:1906-1913`).
-- **Observation/alert:** status shows installed and next tool; work-window alerts name `install_tile`.
-- **Ledger/NAV:** `structures` debit and cash credit (`field-work.ts:1435-1446`). `computeNav` does not read the `structures` ledger account; its structures bucket is `state.structures` + infrastructure + manure facilities (`src/farmbench/engine/scoring.ts:574-590`, `626-647`). The tile capital therefore reduces cash and NAV without an asset.
-- **Source symbol:** `src/farmbench/engine/tile-drainage.ts#installTile`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`.
-- **Evidence class:** source-verified.
-
-## Stage result
-
-Installation is technically live but the design surface is not: the handler always installs the default and only echoes the caller's design keys (IC-63-4). The capital treatment is the larger economic defect (IC-63-3).
+- `install_tile { fieldId, ...design }` -> frozen gate -> `system = DEFAULT_TILE_SYSTEM` (the only design ever installed) -> cost 95,000 c/ac x acres -> ledger -> `field.drainage`.
+- Caller design keys (`spacingM`, `depthM`, `drainageCoefficientMmPerDay`, `wetSpotFraction`, `waterwayFraction`, `tileCondition`, `waterwayCondition`) are collected into `ignoredArgs` when present (`:1404-1413`) but never validated against `TILE_DESIGN_BOUNDS` (`tile-drainage.ts:78-93`). `validateTileSystem` has no public-surface caller; it runs only on persisted state and engine helpers (`invariants-extra.ts:2101`, `tile-drainage.ts:148`, `:165`, `:444`, `:565`). The prompt's note that TD-01 is resolved by validating caller design is **not** borne out by current source (D-02).
+- Waterway fractions are not installable: the handler always starts from `wetSpotFraction: 0, waterwayFraction: 0` for a drainage-less field (`:1414-1430`), so a waterway can never be created through this tool; `waterwayFraction` can only persist from the opening scenario.

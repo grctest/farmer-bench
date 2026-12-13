@@ -1,19 +1,21 @@
-# Gate 8 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-**Verdict: Pass (source-verified).**
+Every crop/storage outlet consumes the same stone/weed/grade truth; no caller
+label or weaker outlet launders damaged output.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Harvest/sale of crop from a stony field; machine resale |
-| Handler | `stoneQualityFactor` (`soil-grading.ts:258`) via `soilGradingQualityFactor` (`:533`), harvest dockage (`crop-completion-harvest.ts:692`) |
-| Engine mutation | lot grade/value reduced by stone load × crop sensitivity |
-| Scheduler / Night caller | harvest completion |
-| Persisted state | stored lot quality |
-| Observation | `stoneBruiseRiskPct`, ceiling view |
-| Recovery action | pick before harvest |
-| Buyer / disposal gate | shared lot outlet grade gate |
-| Ledger / NAV | crop sale from the same lot grade |
-| Exact source symbol | `stoneQualityFactor`, `stoneDockageSensitivityForCrop` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-The same persisted stone/grade truth is consumed at settlement; a caller cannot relabel grade (shared outlet gate ignores grade args). Machine resale uses `resaleValueAtCondition`.
+- Harvest lots price persisted grade, bruise and moisture through
+  `settledLotPriceCents`; stone dockage is applied at lot creation.
+- Implement resale uses `withRecomputedResale`/`auctionSettlement`.
+- Lien guards block pledged assets.
+- Weed resistance and carryover feed spray decisions; caller resistance labels are echoed as ignored (`crop-operations.ts#weedResistanceForOrder`).
+- Caller stone/load labels are not accepted at completion.
+
+## Gaps
+
+- The zoned commit derives seedbank reduction from a constant, not from the tool decision, so a zoned pass can be as effective as a proper whole-field pass regardless of implement (F2).
+
+## Verdict
+
+Valuation is state-derived; zoned efficacy is not.

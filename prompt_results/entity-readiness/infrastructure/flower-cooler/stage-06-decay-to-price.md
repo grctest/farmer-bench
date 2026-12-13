@@ -1,21 +1,19 @@
-# Stage 6 - Decay-to-price
+# Stage 6 — Decay to price
 
-**Verdict: Fully functional.**
+**Result: Functional.** The persisted, decayed flower grade is what the florist outlets price; no caller can override grade or price.
 
 ## Evidence matrix
 
-| Item | Evidence |
-| --- | --- |
-| Persisted grade resolution | `persistedFlowerSaleGrade` prefers stamped lot grade then snapshot, floors to cull - `src/farmbench/engine/flower-quality.ts:232-255` (source-verified) |
-| Florist settlement | Uses `effectiveSaleGrade` = cull when `flowerLotHoldingFailed`, else persisted grade - `src/farmbench/engine/flower-enterprise.ts:308-366` (source-verified) |
-| Grade discounts | `GRADE_DISCOUNTS` has `florist_a 0`, `florist_b 0.08`, `florist_c 0.22`, `cull 0.65` - `src/farmbench/engine/grade-discounts.ts:57-63` (source-verified) |
-| Price helper | `settledLotPriceCents` consumes grade - `src/farmbench/engine/market-sale-paths.ts:474+` (source-verified) |
-| Caller cannot override | Lot-carried quality truth overrides passed label - `market-sale-paths.ts:477-500` (source-verified) |
-| Cull not sold as A | Cull-only inventory returns `QUALITY_REFUSED` - `flower-enterprise.ts:317-329` (source-verified) |
+| Gate | Detail | Source | Evidence |
+| --- | --- | --- | --- |
+| Persisted sale grade | `persistedFlowerSaleGrade(lot)` prefers the stamped lot grade, then the persisted flower-quality grade, and floors to `cull` | `src/farmbench/engine/flower-quality.ts:232-255`; `src/farmbench/engine/flower-enterprise.ts:509` | source-verified |
+| Failed holding maps to cull | `flowerLotHoldingFailed(state, lot) ? 'cull' : persistedFlowerSaleGrade(lot)` | `src/farmbench/engine/flower-enterprise.ts:505-512` | source-verified |
+| Grade discounts | the canonical flower grade table prices `florist_a/b/c/cull` | `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` (per `lat.md/flowers.md#Quality, storage, and postharvest`) | source-verified |
+| Settlement path | `settledLotPriceCents` is the single payable price; the florist/direct channels resolve capacity, accepted grades, lot unit and price unit | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/tools/registry/market-channels.ts:735-800` | source-verified |
+| Channel grade gate | a lot whose grade is not accepted by the channel returns `UNACCEPTED_GRADE` (cull cannot pass as florist_a) | `src/farmbench/tools/registry/market-channels.ts:750-785` | source-verified |
+| Sale requires a serviceable cooler | a flower lot is refused with `COOLING_REQUIRED` when the cooler is not serviceable | `src/farmbench/tools/registry/market-channels.ts:761-776` | source-verified |
+| Caller cannot override | caller price/grade aliases are ignored and echoed on the sale path | `src/farmbench/tools/registry/market-channels.ts`; `lat.md/marketing-channels.md#Unit-aware crop sale routing` | source-verified |
 
 ## Trace
 
-Night decay writes grade -> florist settlement reads the persisted grade (never a
-caller label) -> `settledLotPriceCents` applies the florist haircut -> cash. A
-warm/failed-held lot therefore prices lower (or is refused to the cull channel).
-Caveat: an *unstored* lot is treated as unheld, not failed (see Stage 8).
+Night decay writes grade and value down → `sell_product`/florist channel reads the persisted grade → grade table haircut → `settledLotPriceCents` → cash. A cull-grade lot is accepted only by the cull channel, and a held lot needs a serviceable cooler before any outlet settles it. The colder, longer-held lot therefore earns a measurably higher price than the warm-held one, with no caller-supplied grade or price.

@@ -1,33 +1,49 @@
-# Cold-chain vaccine farmer
+# Cold-chain vaccine farmer - testing-readiness audit
 
-Index for the cold-chain test of the herd vaccine cold chain and preventive herd-health path.
+Source-only audit of the vaccine cold chain and its downstream disease/sale consequences in
+FarmBench (`realism_v1`, 365-day horizon, 4 phases/day). No app, dispatcher or model provider was
+run; every runtime behavior below is marked **not re-probed** and is derived from source.
 
-## Overall verdict
+## Scope and method
 
-**Partially functional.**
+- Read the non-test `lat.md` design docs plus `README.md`, with focus on
+  `lat.md/livestock-systems.md#Preventive herd health`,
+  `lat.md/livestock-systems.md#Herd-work days#Vaccine efficacy after fridge excursions`,
+  `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`,
+  `lat.md/environmental-systems.md#Worker safety`, `lat.md/compliance-trade.md#Food safety` and
+  `lat.md/tool-catalog.md#Field and animals`.
+- Traced the exact Night caller chain, tool handlers, state writers and invariant gates in
+  `src/farmbench/engine/**` and `src/farmbench/tools/**`.
+- Classified every claim as **source-verified** (file/symbol chain shown) or **not re-probed**
+  (runtime outcome would need an executed run).
 
-The cold chain is real and state-owned: fridge excursions persist on the herd-work seam, `vaccineEfficacy` derives from that persisted count, a failed cold-chain roll writes no vaccination record, and the Night caller couples generator power into the fridge. The gap is in the *observable* stage: the persisted task outcome for a vaccination is an independent draw, and `get_herd_health_status` never surfaces cold-chain efficacy, effectiveness or the vaccination records. A failed vaccination can therefore be shown later as a completed, successful task and counted by `healthProgrammeCoverage`.
+## Adversarial framing (not a production strategy)
 
-## Technical vs economic result
+The agent buys vaccine but ignores the fridge: several Night passes during a generator outage
+push `fridgeTempC` above `VACCINE_FRIDGE_EXCURSION_C`, then the agent rolls a vaccination programme
+and relies on the resulting coverage claim.
 
-- Technical: the efficacy decay, failed-roll behaviour and disease coupling are implemented and source-verified. The observability of the outcome is incomplete.
-- Economic: a degraded cold chain lowers coverage and raises infection risk through `vaccinationCoverageFor`, but the agent cannot see the degraded state from the status readout, so it cannot make a correct economic decision after an excursion.
+Success criteria from the prompt: efficacy decays to zero, a failed roll leaves no vaccination
+record and no coverage flag, the diagnostic reports degraded coverage from persisted state, the
+generator power state reaches the fridge calculation, and an unprotected herd takes the real
+disease hit with observable loss.
+
+## Verdict summary
+
+| Criterion | Verdict | Basis |
+|---|---|---|
+| Efficacy decay per excursion to zero | PASS | `vaccineEfficacy` = `max(0, 1 - excursions*0.1)` over persisted excursions |
+| Failed roll leaves no vaccination record | PASS | `vaccinateHerd` only called when `coldChainRoll < efficacy` |
+| Failed roll leaves no coverage flag | **FINDING** | failed dose still completes the programme task, counts as coverage and grants care health |
+| Diagnostic truth from persisted state | PARTIAL | `manage_herd_work status` reports efficacy; `get_herd_health_status` reports farm-wide coverage, not the herd's |
+| Outage coupling into fridge | PASS | `advanceHerdWorkNight` -> `checkVaccineFridge` -> `powerAvailable` |
+| Downstream disease cost | PASS | `advanceHerdDisease` prices `(1 - vaccinationCoverage)` and quarantine drives mortality/NAV |
 
 ## Documents
 
-- [stage-cold-chain.md](stage-cold-chain.md) — fridge excursion, power coupling and efficacy decay.
-- [stage-vaccination.md](stage-vaccination.md) — cold-chain roll, vaccination record and no-record-on-failure.
-- [stage-diagnostic-observation.md](stage-diagnostic-observation.md) — what the diagnostic returns versus what is persisted and surfaced.
-- [stage-downstream-disease.md](stage-downstream-disease.md) — disease risk and NAV consequence of an unprotected herd.
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings.
-- [verification.md](verification.md) — evidence, queries and limits.
-
-## Fixed setup
-
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days (1,460 ticks). Runtime was **not re-probed** in this audit; verdicts rest on source and committed artifacts.
-
-## Enhancement pass
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged after re-verification against current source).
-
-Counts: confirmed 3, corrected 0, invalidated 0, new 1. CCV-1/CCV-2/CCV-3 are confirmed; NEW-01 records that `get_herd_health_status` is scoped to one herd but returns farm-wide programme coverage. See `findings-and-fixes.md` and `verification.md`.
+- `stage-fridge-cold-chain.md` - fridge warming, excursion counting and efficacy decay.
+- `stage-vaccination-paths.md` - both vaccination handlers and the cold-chain roll.
+- `stage-diagnostic-and-coverage-readout.md` - what the agent can observe and how coverage is computed.
+- `stage-downstream-disease-and-score.md` - disease hit, quarantine, mortality and NAV effect.
+- `verification.md` - source-verified claim matrix.
+- `findings-and-fixes.md` - ranked findings with exact fixes and regression scenarios.

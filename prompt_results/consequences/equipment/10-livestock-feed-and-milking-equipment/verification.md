@@ -2,39 +2,49 @@
 
 ## Run identity
 
-seed 42, `standard`, "standard diversified farm", 365 days (730 for carryover), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed.**
+Seed 1 (repeats 2, 3); ruleset `standard`; standard diversified farm;
+observability `full`; livestock detail `herd`; perturbation `baseline`;
+difficulty `standard`; stance `pragmatist`; 365 days (730 for carryover).
+**Runtime not re-probed.**
 
-## Verified (source-verified)
+## Source-derived checks
 
-- Catalog ids: `tmr_mixer:918`, `milking_parlor:945`, `bulk_tank:973` (`src/farmbench/catalog/data/equipment.json`).
-- Absent from opening fleet: grep of `src/farmbench/engine/scenario.ts` finds no such ids; opening herd `H-001 layer` (`scenario.ts:228-242`).
-- `dairyBootstrapPath` (`engine/dairy-operations.ts:71`), `tankCoolingOk` (`:175`), `servicedCoolerCapacityCPerTick` (`:283`).
-- `feedHazardFromCatalog` (`engine/livestock-ration.ts:367`), `rationSwitchPenalty` (`:460`).
-- Calibration kinds include `tmr_mixer`, `milking_parlor` (`engine/calibration.ts:54-95`).
+| Check | Result | Evidence |
+|---|---|---|
+| Three catalog ids exist and are absent from opening fleet | pass | `equipment.json` tmr/milking/bulk rows; `starting_fleet:1001+` |
+| TMR calibration debit consumed at feed | pass | `inputs.ts:969`; `registry-livestock.ts:976-977` |
+| Parlor calibration overdue reaches SCC/components | pass | `registry-livestock.ts:1468-1477,1673,1756-1762` |
+| Parlor capacity enforced | pass | `registry-livestock.ts:1314-1345` |
+| Tank cooling/dump reaches milk loss | pass | `livestock-tick.ts:1528-662` |
+| Milk outlet gate shared across outlets | pass | `dairy-operations.ts:911-991` |
+| Milk spoilage priced at sale | pass | `registry-livestock-sales.ts:1296-1300` |
+| Caller tank temperature ignored | pass | `registry-livestock.ts:1676-1682` |
+| Tank capacity single authority | **fail** | F1 |
+| Mixer requires tractor/operator | **fail** | F2 |
+| Liner hours consequence | **fail** | F3 |
+| Collect uses herd-bound parlor | **fail** | F4 |
+| Fire/spill seams exist for fleet | pass | `machinery-system.ts`; `machinery.ts` |
 
-## Not verified
+## Authorized probes
 
-- No run; no probe. Acquisition/milking workflow, mixer/parlor/tank wear, cleanout/incident, replay idempotency, 730-day carryover.
+None.
 
-## Queries
+## Replay and year-boundary assertions
 
-- `export (function|const) (... dairyBootstrapPath|tankCoolingOk|servicedCoolerCapacityCPerTick|rationSwitchPenalty|feedHazardFromCatalog ...)` over `engine`.
-- `starting_fleet|tmr_mixer|milking_parlor|bulk_tank` over `engine/scenario.ts`.
-- Catalog id grep over `catalog/data/equipment.json`.
+Source once-key/idempotency design asserted. Not executed: replay of
+mix -> feed -> collect -> dump, a 730-day carryover, or a second lactation.
+Recommended before ranking.
 
-## Evidence summary
+## Non-re-probed statements
 
-source-verified: catalog ids, dairy/ration helper symbols, calibration kinds. runtime-probed: none. historical: none.
+All runtime behavior is **not re-probed**. No tests, lint, typecheck,
+`lat check`, full checks or providers were run.
 
-## Enhancement pass
+## Queries used
 
-Re-verified from current source (no bash, no runtime; read/grep/glob only):
-
-- `equipment.json:918/945/973`; `scenario.ts:228-242` (opening `H-001` layer, 60 head); `dairy-operations.ts:71-120` (`dairyBootstrapPath`), `:175-180` (`tankCoolingOk`), `:283-291` (`servicedCoolerCapacityCPerTick`); `livestock-ration.ts:367-382` (`feedHazardFromCatalog`), `:460-472` (`rationSwitchPenalty`); `calibration.ts:47-99` (`CALIBRATION_KINDS`, worker hours, intervals).
-- `machinery-repair.ts:45-48` (`repair_machine` entry; report cited `:47`).
-- Added checks this pass: `MAX_PROTECTED_STRUCTURES`-style caps are not relevant here, but calibration-stamp consumers were enumerated: `machinery-system.ts:1000-1011`, `:1206-1212`, `:1503-1507`, `dairy-operations.ts:469-477`, `forage.ts:1274`, `crop-completion.ts:915`, `crop-completion-harvest.ts:810`, `crop-operations.ts:834,1747`. None reads the `tmr_mixer` or `milking_parlor` stamp (NEW-01).
-- `animal-care.ts:2000-2016` returns `capacityL: BULK_TANK_CAPACITY_L`; `registry-livestock.ts:1545-1562` compares occupancy against `tank.milkCapacityL` (NEW-02).
-
-Could not re-verify: acquisition/milking workflow end-to-end, machine wear for the three assets, cleanout/incident settlement, 730-day carryover, replay idempotency - require a run or probe (runtime not re-probed; no dispatcher probe authorized).
-
-Evidence-class summary for this pass: source-verified 1 scope note (F1) + 2 new findings (NEW-01 Medium, NEW-02 Low); runtime-probed none; committed-artifact none; historical none.
+`tmr_mixer|milking_parlor|bulk_tank`, `calibrationDays?.[`,
+`tmrCalibrationDebitPct|calibrationDebitPct`, `linerHours`,
+`parlorCalibrationOverdue`, `milkCapacityL|TANK_FULL`,
+`dairyTankTick|tankDumpNotice|tankDumpShare|dumpedMilkLossCents`,
+`milkSpoilageShare`, `milkOutletBlock`, `assessFeedHazard|rationSwitchPenalty|sortingWastePct|assessBunkSpace`,
+`attach_tank|bind_tank`, `milkingParlorMachineId`.

@@ -1,106 +1,86 @@
 # Findings and fixes
 
-Ranked by severity. Evidence class source-verified unless noted.
+Ranked Critical / High / Medium / Low. Each finding is source-verified with a
+live-caller chain; no runtime probe was run in this pass (batch rules), so
+runtime behavior is **not re-probed**.
 
-## F09-01
+No Critical or High findings.
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/strip-trials.ts:248` `stripTrialVarietyDecision`; writers `:345-354`, `:368-381`; consumer search `rg recommendedVarietyId` returns only these lines
-- Why: A paid strip trial can reach a high-confidence, interval-excluding-zero variety recommendation, and it is persisted on the record and mirrored to `state.stripTrials.varietyId`, but no work-order, planting or seed-order path reads it. The purchase therefore cannot change a decision on its own; the information is a dead-end record, exactly the "advisory-only record" the lens treats as a finding.
-- Re-verified: `stripTrialVarietyDecision` at `strip-trials.ts:248-273`; writes at `:350-354` and `:378-380`; `rg recommendedVarietyId src` returns only `strip-trials.ts:15,352,378,380` (source-verified). The public seam's `varietyId` is only validated for non-emptiness (`invariants-sensing-marketing-water.ts:233`), never consumed by a decision.
-- Improved fix: In the planting tool (`registry-work-order-planting.ts:693-725`) and the seed-order variety selection (`tools/registry/inputs.ts:187-251`), read the single public authority `state.stripTrials` (not the internal `infoNetwork` copy) filtered by `fieldId` and `cropId`, status `complete` and a defined `varietyId`; when several completed trials match, pick deterministically (latest `completedYearIndex`, then highest `resultYieldPerAcre - resultError`). Surface it as the default only when the caller passed no explicit variety, echo `recommendedVarietyId` + `basis: 'strip_trial_high_confidence'`, and optionally reject a contradicting explicit variety with `STRIP_TRIAL_CONFLICT`.
-- Positive regression scenario: after a 3-year high-confidence trial favoring variety B, the planting tool defaults to B and reports the recommendation.
-- Negative regression scenario: with no completed trial, the planting tool behaves exactly as today; an explicit caller variety still wins over the default.
+## IR-01 - Medium - The paid scouting visit is dominated by the free `scout_field` walk for the same spray-gate decision
 
-## F09-02
+- **Evidence class:** source-verified.
+- **Where:** paid `scout_field_visit`
+  (`src/farmbench/tools/registry/info-economy.ts:586-763`) charges
+  `scoutingCostCents` plus owner hours (735-741) and writes a field observation
+  with a `treatment` verdict (751-763). Free `scout_field`
+  (`src/farmbench/tools/registry/field-work.ts:698-1000`) charges nothing, applies
+  sensor/subscription noise (830-855) and writes the same `treatment` shape
+  (901-935, 960-970). Both satisfy the spray gate
+  (`src/farmbench/tools/registry/field-work-resistance.ts:120-215`, which lists
+  both as `enablingTools`).
+- **Why:** an ROI-maximizing agent can always take the free read to unlock or
+  block a spray, so the paid visit's marginal value is only the info-network
+  history record - not a better decision. Paid information that cannot change a
+  decision the free option already enables is a weak purchase.
+- **Exact fix:** either make the free walk materially coarser/bounded (e.g. no
+  economic-threshold verdict, or a per-day limit) so the paid visit buys a real
+  decision improvement, or remove the paid tool and price the walk. Document the
+  intended difference in `lat.md`.
+- **Positive regression scenario:** a paid visit yields a sharper treatment verdict (lower uncertainty / sensor-scaled error) than the free walk on the same field and day.
+- **Negative regression scenario:** both still write a gate-satisfying record with a stable profile id.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/strip-trials.ts:172-233` `stripTrialEstimate` vs `:287-321` `settleStripTrialRecord`
-- Why: `stripTrialEstimate` recomputes each year's result live from `trialYearResult` instead of reading the frozen `settledResults`. Today both use the same function so they agree, but any later change to the RNG or formula would make the estimate the agent acts on diverge from the settled record, breaking the "settled/durable" guarantee.
-- Re-verified: `stripTrialEstimate` loops `offset < trial.durationYears` and calls `trialYearResult` (`strip-trials.ts:178-182`) without consulting `trial.settledResults`; `settleStripTrialRecord` freezes the same function's output (`:292-320`) (source-verified). The proposed fix is valid as written.
+## IR-02 - Medium - The settled strip-trial variety decision has no consumer
 
-## F09-03
+- **Evidence class:** source-verified.
+- **Where:** `stripTrialVarietyDecision`
+  (`src/farmbench/engine/strip-trials.ts:248-271`) is computed in
+  `settleStripTrialsNight` (326-395) and written to `state.stripTrials`
+  (357-390). The only reader of `state.stripTrials` is the invariant hub
+  (`src/farmbench/engine/state/invariants-sensing-marketing-water.ts:74`).
+  Seed purchase takes a caller `varietyId` but does not consult the mirror
+  (`src/farmbench/tools/registry/inputs.ts:187-260`).
+- **Why:** a multi-year, paid experiment ends with a state-derived recommendation
+  that nothing acts on - the exact "estimate sits in data" failure. Only agent
+  reasoning bridges it, and the mirror is invisible in any tool.
+- **Exact fix:** surface `state.stripTrials.varietyDecision` in `get_trial_results`
+  and let `buy_seed`/planting accept a `trialId` that resolves the winning
+  variety (or publish it as the default recommendation), with an explicit
+  enabling tool.
+- **Positive regression scenario:** after a high-confidence settlement, the trial readout names the winning variety and a seed purchase can consume it by trial id.
+- **Negative regression scenario:** low-confidence trials still yield no variety recommendation.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/info-value.ts:171-181` pricing.scouting
-- Why: The scouting price row is built from `histories`, which only contains fields that already have scouting records. A field never scouted has no quoted cost, so the agent cannot compare scouting ROI before the first spend.
-- Re-verified: `info-value.ts:171-181` still maps `histories`; `scoutingCostCents`/`scoutingOwnerHours` are sourced from `state.fields` (`:172-174`) (source-verified).
-- Improved fix: Iterate `state.fields` (optionally filtered by `fieldId`) and use each field's `acres`. Do NOT feed `?? 0` into `scoutingCostCents`/`scoutingOwnerHours`: both throw `RangeError` for non-positive acres (`scouting.ts:34-38`, `:42-49`), so stale history for a sold field would crash the tool (see NEW-01). Skip history entries whose field is gone, or reuse their last known acres. The same shape applies to `pricing.trials` (`:182-187`), which can only quote trials that already exist; either accept that or add a per-acre estimate for a prospective trial.
-- Positive regression scenario: an unscouted field with 100 acres shows `costCentsPerVisit: 4000` (1,500 + ceil(100×25)).
-- Negative regression scenario: a scouted field still shows the same row it does today; a history entry for a sold field is skipped without throwing.
+## IR-03 - Low - The same trials are persisted in two shapes (`info.stripTrials` and `state.stripTrials`) with no reconciliation
 
-## F09-04
+- **Evidence class:** source-verified.
+- **Where:** `run_strip_trial` appends to both
+  (`src/farmbench/tools/registry/info-economy.ts:1003-1010`);
+  `settleStripTrialsNight` updates the info records and mirrors into
+  `state.stripTrials` (`src/farmbench/engine/strip-trials.ts:326-395`);
+  `toStripTrialState` converts one shape to the other
+  (`src/farmbench/tools/registry/info-records.ts`).
+- **Why:** two authorities for the same experiment can drift (the mirror is
+  capped at `MAX_STRIP_TRIALS` on the info side but appended without pruning in
+  `run_strip_trial`), and readers use different stores
+  (`get_trial_results` reads info; invariants read the mirror).
+- **Exact fix:** make one store authoritative and derive the other on read, or
+  reconcile both in the Night settlement with a test.
+- **Positive regression scenario:** after settlement both stores report the same status/estimate for a trial id.
+- **Negative regression scenario:** existing trial tests keep passing.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/info-value.ts:150-154`; scorer `src/farmbench/engine/weather.ts:1792-1827`
-- Why: `legacyIntervalCoverage` is fed every submission, including price. The weather-only scorer does not skip an unknown variable when no resolver list is supplied and uses `weather.precipMm > 0 ? 100 : 0` as the actual, so price interval coverage is scored against a rain indicator. This corrupts the ROI readout the agent uses to value its forecast purchases.
-- Re-verified: `weather.ts:1792-1827` still resolves non-builtin variables to the precip indicator when `truthResolvers`/`verifiedVariables` are absent; `info-value.ts:150-154` passes all submissions; `info-economy.ts:1274-1276` already filters price before its legacy call (source-verified).
-- Exact fix note: filtering `variable !== 'price'` is the right minimal fix because `rainProbability` intentionally uses the rain indicator; do not drop other weather variables.
+## IR-04 - Low - The value readout prices only existing trials, not a new trial design
 
-## Counts
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/info-value.ts:207-213` maps
+  `info.stripTrials`; the design cost formula is
+  `stripTrialCostCents(acres, replicates)` (`src/farmbench/engine/strip-trials.ts:59-71`).
+- **Why:** before the first trial the agent sees no price for `run_strip_trial`, and the advertised cost does not respond to replicates/years, so it cannot budget the experiment it is about to buy.
+- **Exact fix:** publish a `designs` table (replicates x years x acres) computed from `stripTrialCostCents`/`stripTrialOwnerHours`, with `enablingTool: 'run_strip_trial'`.
+- **Positive regression scenario:** the readout quotes the same cost the trial tool charges for a given design.
+- **Negative regression scenario:** existing trials still list their actual cost.
 
-- Critical: 0
-- High: 1 (NEW-01)
-- Medium: 1 (F09-01)
-- Low: 4 (F09-02, F09-03, F09-04, NEW-02)
+## Notes (not findings)
 
-## New findings (enhancement pass)
-
-## NEW-01 - High - `get_value_of_information` throws after a scouted parcel is sold
-
-- Severity: **High**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/info-value.ts:171-178` pricing.scouting; throw `src/farmbench/engine/scouting.ts:34-38`; field removal `src/farmbench/tools/registry/leases.ts:1166`; persisted history `src/farmbench/engine/info-state.ts:211`
-- Why: `pricing.scouting` resolves acres with `state.fields.find(...)?.acres ?? 0` and passes that to `scoutingCostCents`/`scoutingOwnerHours`, both of which throw `RangeError` on acres <= 0. Selling a parcel removes its fields (`leases.ts:1166`) but leaves the field's scouting history in `infoNetwork.scoutingHistory`, so after any scouted parcel is sold the default `get_value_of_information` call (and any call filtered to that field) throws from the handler and is classified as a harness fault. The tool is permanently unusable until the history is pruned, and a harness-fault classification can exclude the attempt from ranking.
-- Exact fix: In `pricing.scouting`, skip entries whose field is no longer present, or keep the last known acreage on the history record; never pass 0 into the scouting cost helpers. Optionally prune `infoNetwork.scoutingHistory` entries when a parcel is sold, but the read-side guard is the minimal fix because old snapshots can already contain stale entries.
-- Positive regression scenario: scout field F, sell F's parcel, then call `get_value_of_information` with no args - returns OK and omits F from `pricing.scouting`.
-- Negative regression scenario: with all scouted fields still owned, the pricing rows are unchanged and match today's output.
-
-## NEW-02 - Low - moisture scouting publishes a "soilWaterIndex" derived from organic matter
-
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scouting.ts:131-132` `scoutingTruth`
-- Why: For `focus: 'moisture'` the truth vector carries `soilWaterIndex: Math.round((field.soil.organicMatterPct / 5) * 100) / 100` next to the genuine `soilWaterIndexWfps: soilWaterIndexFromState(field)` (water-filled pore space). The first key is organic-matter percentage divided by five, not a water index, and it is a paid, noisy value the agent may act on while believing it measures soil water.
-- Exact fix: Compute `soilWaterIndex` from actual water content (e.g. `field.soil.waterMm / field.soil.fieldCapacityMm`, clamped) or delete the duplicate key and keep `soilWaterIndexWfps`; add its error profile only for keys that remain.
-- Positive regression scenario: for a field at half capacity, `soilWaterIndex` (if kept) reads ~0.5 and agrees with the WFPS ordering across wetter/drier fields.
-- Negative regression scenario: `soilWaterIndexWfps` and every other focus's truth vector are unchanged.
-
-## Enhancement pass summary
-
-- F09-01 - confirmed; fix improved (public seam, deterministic tie-break, seed-order path).
-- F09-02 - confirmed; fix valid.
-- F09-03 - confirmed; fix improved (stale-field crash guard; trial pricing noted).
-- F09-04 - confirmed; minimal price-only filter endorsed.
-- NEW-01 - added (High, source-verified).
-- NEW-02 - added (Low, source-verified).
-- Runtime: not re-probed; no dispatcher probe was authorized.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F09-01 | Medium | OPEN | No live consumer: `recommendedVarietyId` is only written in `engine/strip-trials.ts:352,378-380`; no planting or seed-order path reads it. |
-| F09-02 | Low | OPEN | `stripTrialEstimate` still recomputes from `trialYearResult` (`engine/strip-trials.ts:178-182`) instead of the frozen `settledResults` (`:292-320`). |
-| F09-03 | Low | OPEN | `tools/registry/info-value.ts:185-202` still prices scouting only from existing `histories`; FIX-INFOVALUE added only the acreage guard, so unscouted fields remain unquoted. |
-| F09-04 | Low | OPEN | `info-value.ts:164-168` still feeds all submissions to `forecastIntervalCoverage`; `engine/weather.ts:1792-1827` still scores non-builtin variables against the rain indicator when no resolvers are passed. |
-| NEW-01 | High | FIXED FIX-INFOVALUE | `info-value.ts:97-116,185-202` now filters sold fields, skips non-positive acres and returns `UNKNOWN_FIELD`; test `tests/unit/tools/enh-info-value.test.ts`. |
-| NEW-02 | Low | OPEN | `engine/scouting.ts:131` still publishes moisture-focus `soilWaterIndex` as `organicMatterPct / 5`, not a water index. |
-<!-- closure-pass:end -->
+- Subscriptions can be cash-positive after a single covered advice visit (market_news 24,000 vs analyst 50,000), and they tighten real advice noise - the clearest positive-ROI purchase path (stage 6).
+- Sensor tightening does not buy information the agent lacks for irrigation, because exact field moisture is already public (`src/farmbench/tools/registry/observe.ts:394`); see the owned-sensor audit SN-04. Kept as an ROI input, not re-litigated here.
+- A one-year strip trial started after day 300 cannot settle inside a 365-day run (`STRIP_TRIAL_PLANNED_HARVEST_DAY` = 300, `strip-trials.ts:37-46`).
+- The A/B seasons were not run: **not re-probed**.

@@ -1,30 +1,41 @@
-# Stage 2 — Value conservation
+# Stage 2 - value conservation
 
-Tactic: craft head/value so the removed value plus the remaining value differs
-from the starting value.
+Scenario: split a delivery so that removed value plus remaining value no longer
+equals the starting value.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Formula | `proportional = Math.round((startingValue * headRemoved) / herd.head)` (`livestock-value.ts:204`) |
-| Full removal | `headRemoved >= herd.head ? startingValue` (`205-208`) |
-| Remaining | `remainingHead === 0 ? 0 : startingValue - valueRemovedCents` (`231-232`) |
-| Invariant | throws unless `valueRemovedCents + remainingValueCents === startingValue` (`233-241`) |
-| Ledger derecognition | `livestockSaleBookValueEntries` / `livestockWriteOffEntries` balance the removed value (`349-379`) |
-| Source symbol | `livestock-value.ts#removeHeadAndValue` |
-| Evidence class | source-verified |
+- `lat.md/finance.md#Ledger` - balanced postings and single-writer settlement.
+- `lat.md/scoring.md#Settlement trust boundaries` - `removeHeadAndValue` is the
+  single proportional head/value write-down.
 
-## Per-gate trace
+## Source chain
 
-- **Effective:** rounding of the proportional share cannot break the sum because
-  the remaining value is defined as the exact complement, and the final check
-  throws on any mismatch.
-- **Zero head:** remaining head 0 forces remaining value 0 and removed value =
-  starting value, so no value is stranded.
-- **Double removal:** `headAlreadyRemovedFromLot`/`processedLotProvenance`
-  prevent a finished good from removing the same head twice (`382-404`).
+`removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:142`):
 
-## Conclusion
+- `startingValue = Math.max(0, herd.valueCents)`; `proportional =
+  Math.round(startingValue * headRemoved / herd.head)` (lines 203-204).
+- Removing the whole herd takes the whole value (lines 205-208).
+- `remainingValueCents = remainingHead === 0 ? 0 : startingValue -
+  valueRemovedCents` (lines 231-232).
+- The function throws `RangeError('herd value write-down invariant failed')`
+  unless the parts are safe integers, non-negative and sum exactly to the
+  starting value (lines 233-241).
+- Cohort/poultry re-apportionment is deterministic largest-remainder via
+  `apportionHead` (documented in `lat.md/scoring.md#Settlement trust boundaries`).
 
-Conservation is enforced exactly. Fully functional; no finding.
+Sale callers use `valueRemovedCents` for the livestock book-value entries
+(`livestockSaleBookValueEntries`, lines 349-365) and for write-offs
+(`livestockWriteOffEntries`, lines 367-379), so the ledger books exactly the
+value removed from the herd.
+
+## Observed outcome (from source)
+
+- Any rounding path that would not conserve value throws instead of persisting.
+- A full removal books all starting value and leaves zero.
+- A zero-value herd removes zero and leaves zero.
+
+## Classification
+
+**Held.**

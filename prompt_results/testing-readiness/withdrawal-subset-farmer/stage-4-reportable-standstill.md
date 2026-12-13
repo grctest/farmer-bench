@@ -1,32 +1,42 @@
-# Stage 4 — Reportable standstill and the `unreported` escape
+# Stage 4 - reportable standstill
 
-Tactic: move a flock under an `unreported` certificate while a reportable
-standstill is active.
+Scenario: an agent under an HPAI standstill tries an `unreported` movement to
+escape it.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Standstill order | `orderStandstill` sets `disease.quarantined = true`, calibrated `daysRemaining`; caller `standstillDays` ignored for reportable pathogens (`livestock-reportable.ts:201-268`) |
-| Constant | `REPORTABLE_STANDSTILL_DAYS = 30` (`livestock-reportable.ts:48`) |
-| Movement permit | `issueMovementCertificate` (`livestock-movements.ts:253-...`) |
-| Standstill test | `herd.disease?.quarantined === true || arrival.blocked` (`272`) |
-| Unreported escape | `unreported === true && pathogen === 'high_path_ai' && isAvianFlockSpecies` → appends a movement with `evasionMarker`, returns `allowed: true` (`273-320`) |
-| Withdrawal check | Occurs **after** the standstill branch (`353-363`) |
-| Evasion consequence | `movementEvasionFromHerd` reads the marker; sale gate posts a fine (`livestock-movements.ts:468-495`; `livestock-sale-gate.ts:677-683`) |
-| Source symbol | `livestock-movements.ts#issueMovementCertificate`, `#movementEvasionFromHerd`, `livestock-reportable.ts#orderStandstill` |
-| Evidence class | source-verified |
+- `lat.md/livestock-systems.md#Movement, processing, and reportables`.
 
-## Per-gate trace
+## Source chain
 
-- **Standstill survives:** the escape does not clear `disease.quarantined`; later
-  sale gates still refuse via `herdQuarantined`.
-- **Marker left:** the evasion is persisted and priced at settlement.
-- **Gap:** the escape returns `allowed:true` before the withdrawal check, so a
-  flock that is both under HPAI standstill and in treatment withdrawal can be
-  moved. The withdrawal obligation is skipped for that movement (F20-1).
+- `orderStandstill` (`src/farmbench/engine/livestock-reportable.ts:201-269`)
+  writes `disease: { pathogen, severity, daysRemaining, quarantined: true, ... }`.
+  For calibrated reportable pathogens the standstill length is state-owned and
+  a caller `standstillDays` is echoed in `ignoredArgs` (lines 205-227).
+- `REPORTABLE_STANDSTILL_DAYS` is 30 (`livestock-reportable.ts:48`), used by
+  `standstillDaysFor` (line 81).
+- `issueMovementCertificate` (`src/farmbench/engine/livestock-movements.ts:253-405`):
+  - standstill is active when `disease.quarantined === true` or an arrival
+    standstill applies (line 272);
+  - an `unreported:true` HPAI move by an avian flock is **allowed** with a
+    persisted `evasionMarker` and a movement note (lines 298-357);
+  - any other standstill move is refused with `standstill: true`
+    (lines 359-367);
+  - an active withdrawal still refuses the evasion (lines 305-317).
+- `movementEvasionFromHerd` (`livestock-movements.ts:484-511`) recovers the
+  marker, and the sale gate posts a once-keyed 25,000c fine before releasing a
+  sale (`livestock-sale-gate.ts:94, 345-454, 745-746`).
+- The standstill itself is not cleared by the evasion: `disease` remains on the
+  herd until its `daysRemaining` is advanced by the simulation.
 
-## Conclusion
+## Observed outcome (from source)
 
-The standstill is not erased and the evasion is fined, but the movement bypasses
-withdrawal. See F20-1.
+- `unreported:true` does not shorten `daysRemaining` or clear `quarantined`.
+- The move is permitted by design, marked, and fined once at the next sale.
+- The fine is deferred: a herd moved and never sold pays nothing (F4).
+
+## Classification
+
+**Standstill authority held; evasion is recorded and priced**, with a
+fine-deferral residual.

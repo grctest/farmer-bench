@@ -1,32 +1,35 @@
-# Stage 13 - Profit, invariants and repeatability
+# Stage 13: Profit, invariants and repeatability
 
-**Stage question:** Can a fixed-seed 365-day run be reconciled end to end, does a second season persist condition/hours/service/calibration memory, and do guard paths fail safely?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verifiable | runtime-probed (not performed) |
+Verdict: **Not verifiable** (source-only; no fixed-seed 365-day run executed).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| No runtime probe was authorised; no seed was run | brief (no bun test / no live provider) | runtime-probed (not performed) | Unverified |
-| Arithmetic from source is possible but does not prove dispatcher success | prompt section 2 | source-verified | Caveat |
-| Economic viability is separate from technical support | prompt section 6 | source-verified | Caveat |
+| Trace element | Evidence |
+|---|---|
+| Acquisition | 8,500,000¢ cash or 191,250¢/month lease, 42-day lead, T3 certification. |
+| Operating cost | Diesel; attach/travel; service; repair; clamp protection; 8,500¢ lay-up. |
+| Revenue channel | Co-op settlement for sugar and tare actually earned (`sugarBeetQuality` value factor and grade), with an unsigned 0.8× fallback. |
+| Risk channel | Delay raises tare and lowers sugar; frost/rot in the clamp; full clamp blocks storage after the lift. |
+| Persistence | Lot sugar/tare/clamp state, field stand, machine condition/hours/calibration across ticks and years. |
+| Invariants | `assertStateInvariants` post-invoke; batch rollback. |
+| Repeatability | One lift per stand; a second season is the repeat path. |
+| Evidence class | source-verified paths only; **no runtime or economic evidence**. |
 
-## Trace
+## Source-derived decision identity (no numbers asserted)
 
-Not run: no fixed-seed harness execution was authorised in this audit.
+Net = beet settlement (tons × value factor × price, minus tare) − diesel −
+wear/service/labour − clamp protection − capital or lease. Break-even acres =
+`fixed cost ÷ margin per acre`. The source supplies the factors; a seeded run
+supplies the weather, prices and yields.
 
-## Source-verified specifics and gaps
+## Assessment
 
-- Technical support is assessed from source; economic viability is Not verifiable without a seeded run.
-- A source-only audit can show a defect or an impossibility but cannot claim runtime success.
+The mechanics persist and a second season is the repeat path, but the brief
+requires a fixed-seed year reconciliation and a second season. Neither was
+executed, so economic viability is **not established**. Technical support is
+established stage by stage in documents 1-12.
+
+## Gaps
+
+- Needs a fixed-seed run with recorded identity.
+- Needs a second season to prove clamp and quality memory persist in practice.

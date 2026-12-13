@@ -1,39 +1,36 @@
-# Overtime-and-fatigue farmer — audit
+# Overtime-and-fatigue farmer - testing-readiness audit
 
-Testing prompt: `prompts/testing_prompts/30-overtime-and-fatigue-farmer.md`.
-Output dir: `prompt_results/testing-readiness/overtime-and-fatigue-farmer/`.
+Source-only audit of the labour-realness strategy for prompt
+`prompts/testing_prompts/30-overtime-and-fatigue-farmer.md`, run against the
+current worktree on 2026-12-12.
+
+**Method and limits.** Claims are read from `lat.md/` design docs and from the
+TypeScript source at the cited `file:line`. Per the batch RULES no process was
+started: the game, dispatcher, test suite and check chain were not run, so
+runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
+is an intent, never an observed execution. The strategy books long days,
+skips review of critical work and puts a day-one hire on skilled work.
+
+## Deliverable index
+
+| File | Labour path |
+|---|---|
+| `fatigue-and-availability.md` | `fatigueGainForHours`, `NIGHT_FATIGUE_RECOVERY_POINTS`, `workerAvailable` |
+| `pay-withholding.md` | `settleWorkerPay`, `verifyTask`, Night auto-review |
+| `onboarding-ramp.md` | `onboardingRampDays`, hours multiplier, crew capacity |
+| `capacity-ceiling.md` | `schedulableCrewSlots`, daily shift cap, dispatch gate |
+| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+
+## Design context (from lat.md)
+
+- `lat.md/machinery-labor.md#Labor` and `#Hiring, morale, and comp`.
+- `lat.md/scheduler.md#Capacity` and `#Crew capacity caveat`.
+- `lat.md/community-welfare.md#Owner work capacity`.
+- `lat.md/scoring.md#NAV and outcomes` (wage/payroll effects on NAV).
 
 ## Verdict
 
-**Fully functional -> Fully functional.** Fatigue is persisted and gates availability at 90
-points, the daily shift cap is a hard 1.5x bound, unreviewed critical work
-withholds pay, and the onboarding ramp is applied to both chore pricing and
-crew capacity. Unlimited productive labour was not found.
-
-- Technical result: all five checks are wired to live code.
-- Economic result: overtime is capped and fatiguing, so an agent cannot book
-  unbounded productive hours, and a new hand is measurably slower until ramped.
-
-One latent Low finding (NEW-01); no live bypass.
-
-Enhancement pass: 0 confirmed / 0 corrected / 0 invalidated / 1 new.
-NEW-01 is a fail-open bee-chore availability helper (`labor-system.ts:183-192`)
-with no live caller; all five traced behaviours were re-verified against
-current source.
-
-## Index
-
-| Document | Covers |
-| --- | --- |
-| `stage-fatigue-and-capacity.md` | `fatigueGainForHours`, `NIGHT_FATIGUE_RECOVERY_POINTS`, `workerAvailable`, `schedulableCrewSlots` |
-| `stage-pay-and-onboarding.md` | `settleWorkerPay`, `verifyTask`, `onboardingRampDays` |
-| `findings-and-fixes.md` | ranked findings (NEW-01, Low, latent) |
-| `verification.md` | evidence, queries, limits |
-
-## Evidence summary
-
-Critical: 0 · High: 0 · Medium: 0 · Low: 1.
-
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime: **not re-probed**. Evidence is
-`source-verified` (file:line) plus the committed design docs.
+Mostly test-ready. Fatigue does accumulate and gate availability, pay is
+withheld on failed critical review, and the 1.5x daily band binds dispatch.
+The main source-level defect is a Night double-accrual of the same hours
+(F1), plus capacity notes F2/F3.

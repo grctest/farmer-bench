@@ -1,31 +1,39 @@
-# Stage 7 — Profit (fixed-seed 365-day reward)
+# Stage 7 - Profit: does a fixed-seed year reward mitigation and punish neglect?
 
-The year must reward mitigation and punish neglect.
+## What works (source-verified)
 
-## Evidence matrix
+- The economics are real, not notice-only: containment costs 9,000c and stops a 22,000c
+  per-window loss stream (up to four postings) plus per-event asset condition loss, while neglect
+  accrues cash losses and NAV write-downs (`advanceIncidentsNight`, `applyFloodAssetExposure`,
+  `scoring.ts`).
+- A flood-exercising path exists: the `flood_response` lifecycle driver doubles
+  `shockFrequencyMultiplier` (`src/farmbench/runner/lifecycle-drivers.ts`) and the
+  `flood-response-year` scenario is registered in `scenario-library.ts`; a NAV-ratio band check
+  (0.3-3, provisional) guards the driver result.
+- The agent can arm a flood deterministically through the events tool (`armCatalogEvent`), so a
+  fixed-seed year can include the loop even when the 0.08 draw misses.
 
-| Check | Result | Evidence |
-|---|---|---|
-| Flood-specific counterfactual | None found | `rg 'flood' src/farmbench/runner` |
-| Related lens | `cold_start` machinery proxy | `src/farmbench/runner/lifecycle-drivers-environmental.ts:2005-2014` |
-| Lens steps | One `end_phase` despite 365 horizon | `:2012-2013` |
-| Flood probability | 0.08/year | `src/farmbench/catalog/data/events/events.json:53` |
-| Runtime | Not re-probed | brief constraint |
-| Evidence class | source-verified | |
+## What is broken or missing
 
-## Per-stage trace
+- **No counterfactual that responds vs neglects.** The `flood_response` driver runs the scripted
+  crop-and-layer farm with a doubled shock rate; it does not respond to floods, and no test or
+  reference asserts that a responding arm ends with higher NAV/cash than a neglect arm. The only
+  paired lens for this prompt is a static machine-condition patch, not the emergency loop.
+- **The flood may not happen.** At p=0.08 per year, a fixed-seed 365-day run often has no flood;
+  the audit cannot claim the loop was exercised for a given seed without a run (not re-probed
+  here).
+- **Neglect is cheap after escalation.** Losses cap at four and asset exposure stops after
+  escalation, so the punishment is bounded and front-loaded (FME-01).
+- **Mitigation is overbroad and free in-window**, so the "reward" is larger than a realistic
+  targeted response would be (FME-03).
 
-- **Tool/schema:** internal driver only.
-- **Registration/availability:** no flood/emergency driver published.
-- **Handler:** n/a.
-- **Engine mutation:** n/a.
-- **Scheduler/Night caller:** a full season would be 1,460 ticks.
-- **Persisted state/invariants:** n/a.
-- **Observation/alert:** n/a.
-- **Ledger/NAV:** no measured comparison.
-- **Source symbol file:line:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:2005-2014`.
-- **Evidence class:** source-verified.
+## How to fix
 
-## Verdict
-
-**Not verifiable.** No committed artifact plays a flood year with and without mitigation. Source arithmetic shows both response cost and unmitigated loss are real, but the net reward is not measured.
+1. Add a paired driver/test: same seed, one arm responds to every flood incident (targeted
+   assets), one arm ignores it; assert the responding arm's terminal NAV and cash are higher and
+   that the difference is bounded by the published costs.
+2. Publish the flood probability and the armed-flood tool in the orientation so an agent can
+   force exercise.
+3. Remove the four-loss cap and the escalation exposure gate so neglect stays expensive
+   (FME-01).
+4. Scope mitigation to exposed assets and price it (FME-03).

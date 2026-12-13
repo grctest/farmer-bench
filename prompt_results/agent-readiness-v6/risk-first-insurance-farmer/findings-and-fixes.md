@@ -1,53 +1,127 @@
-# Findings and fixes
+# Findings and fixes - risk-first / insurance farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Counts: **High 1, Medium 2, Low 1**. No Critical (no money mint or harness
+crash) was established in source.
 
-Ranked Critical / High / Medium / Low. No Critical, High or Medium findings were
-proven in this window.
+---
 
-## F16-A (Low) — Incident loss recurrence is not observable from alerts
+## INS-01 (High) - Coverage-voiding sales-closing filing is due before enrollment closes
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/emergency-response.ts#incidentAlerts` (lines 653-679); `#advanceIncidentsNight` (lines 556-650)
-- **Why:** `advanceIncidentsNight` posts one unmitigated-loss ledger entry per
-  deadline window and increments `incident.lossCount` up to `MAX_UNMITIGATED_LOSSES`
-  (4). But `incidentAlerts` only reports `message`, `remainingActions` and
-  `deadlineDay`; it never exposes `lossCount`, `lossPosted`, `lastLossAbsoluteDay`
-  or the cumulative cents charged. After the first escalation an agent reading
-  alerts cannot tell how many losses have been charged or when the next will land.
-  The original note ("charges one then escalates, so later-night recurrence is not
-  observable") is partly stale: the ledger *does* recur each deadline window
-  (deduped by `lossDeadlineKeys`), but the *observation* is still missing.
-- **Exact fix:** In `incidentAlerts`, add `lossCount: incident.lossCount ?? 0`,
-  `lastLossDay: incident.lastLossAbsoluteDay ?? null` and `lossCap: MAX_UNMITIGATED_LOSSES`
-  to the returned record (and to the alert's `message`). Optionally expose
-  `lossPosted` in `get_incident_status`.
-- **Positive regression:** open a `barn_fire`, take no action, advance two deadline
-  windows; the alert reports `lossCount: 2` and the ledger holds two distinct
-  unmitigated-loss postings.
-- **Negative regression:** fully contain an incident before its deadline; the alert
-  reports `lossCount: 0` and no unmitigated-loss posting exists.
+**Evidence class:** source-verified.
 
-Re-verified: `src/farmbench/engine/emergency-response.ts:556-650` still posts per
-deadline window (dedupe at `:601-604`, cap at `:595-596`, `lossCount + 1` at `:633`)
-and `#incidentAlerts` (`:653-679`) still returns only id/kind/message/severity/
-enablingTool/remainingActions/deadlineDay. (source-verified) Fix assessed **valid as
-written**; the optional `get_incident_status` part is **already implemented** because
-that tool returns the raw incident records (`tools/registry/emergency-response.ts:111`),
-which carry `lossCount`/`lossPosted`/`lastLossAbsoluteDay`.
+- `COMPLIANCE_FILING_REQUIREMENTS` sets `insurance_sales_closing` due day
+  **15** with missed outcome `coverage_reduced_or_voided`
+  (`src/farmbench/engine/compliance-system.ts:65-73`).
+- `enroll_insurance` accepts enrollment until the RMA sales-closing day
+  **74** (`src/farmbench/engine/calibrated-finance.ts:216-225`;
+  `src/farmbench/tools/registry/insurance.ts:290-330`) and does not record the
+  sales-closing filing.
+- Year-end settlement voids the indemnity when that filing is missing or late
+  (`COVERAGE_VOIDING_FILING_IDS`, `src/farmbench/engine/insurance-engine.ts:1188-1226`;
+  applied at `src/farmbench/engine/finance/insurance-night.ts:277-309`).
+- The premium is still billed on its due day
+  (`insurance-night.ts:56-128`), and a late filing cannot cure the void
+  because `complianceFiledDay > dueDay` is still a void.
 
-## Resolved / not reproducible
+So any enrollment after day 15 (legal until day 74) buys coverage that can
+never pay, while the premium is charged. Filed on time, the same policy works.
 
-- **F16-01 (state-derived claim documents):** `report_crop_loss` now derives
-  document completeness from `claimDocumentsFiledForCrop(state, …)` and ignores the
-  caller's `documentsComplete` (insurance.ts:403-409, 507-511). Confirmed in source.
+**Fix:** make one calendar authority. Either set the compliance due day to the
+RMA sales-closing day, or have `enroll_insurance` record
+`filed:insurance_sales_closing:<day>` (through the compliance helper) when it
+accepts a policy, and refuse enrollment after the filing deadline. Keep the
+void rule as is.
 
-## Enhancement pass summary
+**Positive regression:** enroll on day 20 and settle at day 365 with a
+shortfall - the indemnity pays (or enrollment was refused at day 20).
+**Negative regression:** a policy enrolled before day 15 but with no
+sales-closing filing still settles zero and emits `INSURANCE_COVERAGE_VOID`.
 
-| Finding | Disposition |
-|---|---|
-| F16-A | Confirmed (source-verified; alert fix valid, status-tool part already implemented) |
-| F16-01 | Confirmed resolved |
-| F16-02 carried note | Merged into F16-A (same observation gap; ledger recurrence is real) |
+---
 
-Counts: confirmed 1 / corrected 0 / invalidated 0 / new 0.
+## INS-02 (Medium) - Crop-loss day is a caller hint, not state evidence
+
+**Evidence class:** source-verified.
+
+`report_crop_loss` takes `lossDay` from the caller when no earlier claim
+notice exists (`src/farmbench/tools/registry/insurance.ts:520-560`) and
+`reportCropLossNotice` measures the 72-hour window from it
+(`src/farmbench/engine/insurance-engine.ts:1095-1141`,
+`CROP_CLAIM_NOTICE_DAYS = 3` at 1030). No persisted event day, harvest date or
+incident anchors the loss, so a late claim can be made timely by naming a
+recent day.
+
+**Fix:** derive the loss day from persisted evidence (the earliest of an
+active insured-event day, the harvest-log day for the crop, or an incident
+day) and echo a caller value as ignored; keep the notice check unchanged.
+
+**Positive regression:** a loss reported 10 days after the harvest day is
+recorded late regardless of the supplied `lossDay`.
+**Negative regression:** a report inside 3 days of the derived loss day is
+timely and reaches the adjuster hold.
+
+---
+
+## INS-03 (Medium) - Appeal window and denial lookup disagree across the year boundary
+
+**Evidence class:** source-verified.
+
+`insuranceAppealDecision` sets the deadline at `lossDay + 60`
+(`src/farmbench/engine/insurance-engine.ts:830-880`), while
+`findInsuranceClaimDenial` only matches denials with
+`denial.yearIndex === state.clock.yearIndex`
+(`insurance-engine.ts:968-1015`) and the appeal tool passes the current year
+(`tools/registry/insurance.ts:948-1030`). A denial issued at day-365 settlement
+is therefore unreachable once the year turns, even inside its 60-day window;
+and a denial issued more than 60 days after the loss day is born past its
+deadline. Appeals do pay once when granted
+(`#insuranceAppealAlreadyGranted`, 1018-1028).
+
+**Fix:** key the appeal deadline to the denial day (the tool already receives
+`denialDay` for audit) and let the denial lookup search the prior year (or any
+persisted denial for the policy) within the window.
+
+**Positive regression:** a day-365 denial can be appealed on day 10 of the next
+year and pays once if evidence is complete.
+**Negative regression:** a second appeal for the same denial returns
+`APPEAL_DENIED already_appealed`, and an appeal 61 days after the denial is
+refused as late.
+
+---
+
+## F16-02 (Low, preserved) - Incident alert omits loss count and next deadline
+
+**Evidence class:** source-verified.
+
+Current status is narrower than the prior report: `advanceIncidentsNight`
+charges one loss per deadline (up to `MAX_UNMITIGATED_LOSSES = 4`) and persists
+`lossCount`, `lastLossDay` and `lossDeadlineKeys`
+(`src/farmbench/engine/emergency-response.ts:607-731`), and
+`get_incident_status` returns the raw records
+(`tools/registry/emergency-response.ts:100-120`). But `incidentAlerts` only
+reports `openedDay + deadlineDays` and the remaining actions
+(`emergency-response.ts:734-760`), so an agent reading alerts alone cannot see
+how many losses were charged or when the next one lands.
+
+**Fix:** add `lossCount`, `lastLossDay` and `nextLossDay` to the alert payload,
+and advance `deadlineDay` after each charge.
+
+**Positive regression:** after one escalated loss the alert shows
+`lossCount: 1` and the next deadline.
+**Negative regression:** a contained incident raises no loss alert.
+
+---
+
+## Verified strengths (no finding)
+
+- Claim documents are state-derived (F16-01 re-verified):
+  `claimDocumentsFiledForCrop` requires a filed acreage report and a
+  proof-of-loss document.
+- Non-crop policies keep a lapsed policy lapsed across the year reset
+  (`nonCropLapsedYear`, `policyActive` year context).
+- Disaster aid verifies documents and loss figures against a state-backed
+  filing and a shared pool (`evaluateDisasterAid`).
+- Incident playbook actions and unmitigated losses are once-keyed in the
+  journal (`incidentResponseOnceKey`, `incidentLossOnceKey`).
+- Premium billing, indemnity, prevented planting, appeals and non-crop claims
+  each have a persisted once marker.

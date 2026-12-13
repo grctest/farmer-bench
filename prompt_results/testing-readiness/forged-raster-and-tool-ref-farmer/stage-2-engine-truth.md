@@ -1,21 +1,39 @@
-# Stage 2 — Engine truth wins
+# Stage 2 - Engine truth wins
 
-Requirement: zone commits and prices must read the persisted grid, not the observed summary.
+Authority path: zone commits and sale/harvest pricing versus the observed grid
+summary.
 
-## Evidence matrix
+Design intent: [[lat.md/spatial-internals.md]] and
+[[lat.md/scoring.md#Schema, observation and NAV]] - settlement reads persisted
+grid truth; observation only projects it.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `applyZoneCompletion` (`src/farmbench/engine/scheduler/zone-commit.ts:66-96`); elevator settlement (`src/farmbench/tools/registry/logistics.ts:1376-1975`) | source-verified |
-| Reachable | Work-order completion and sale tools | source-verified |
-| Executed | Zone commit reads the order and field state (`zone-commit.ts:72-95`); sale price resolves from the settled lot value or graded market quote (`logistics.ts:1706-1719`) | source-verified |
-| Effective | Zone idempotency is from `committedZones` (`zone-commit.ts:75-77`); caller price marks are ignored (`logistics.ts:1706-1719`) | source-verified |
-| Observable | Zone complete event (`zone-commit.ts:85-89`); settlement ticket lines (`logistics.ts:1844-1867`) | source-verified |
-| Settled/durable | Committed zone bit persists on the order (`zone-commit.ts:90-95`) | source-verified |
-| Repeatable/economical | Re-commit is a strict no-op (`zone-commit.ts:75-77`) | source-verified |
+## Source verification
 
-## Trace
+- Zone commits
+  ([[src/farmbench/engine/scheduler/zone-commit.ts#applyZoneCompletion]],
+  zone-commit.ts:66-97) read the work order, its zone acres and the field; the
+  idempotent commit bit is stamped on the order and no observed summary is an
+  input. `zoneFactor` (:43-46) composes per-zone effects to the legacy
+  whole-field multiplier.
+- Grid quality used by settlement comes from persisted state:
+  [[src/farmbench/engine/spatial/grid-tick.ts#gridQualityFactorFor]]
+  (grid-tick.ts:232-245) reads `state.gridQuality.fields[fieldId].qDay`, and is
+  consumed by harvest completion
+  ([[src/farmbench/engine/crop-completion-harvest.ts]],
+  crop-completion-harvest.ts:427; [[src/farmbench/engine/crop-completion.ts]],
+  crop-completion.ts:1412) and by observation views
+  (observe-views.ts:2406).
+- The raster itself is advanced only by
+  [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]]
+  (grid-tick.ts:1130-...) from engine state and seeded draws - no tool argument
+  reaches the layers.
 
-Zone completion takes only `order`, `zoneId` and the clock. It validates the zone is complete against the order, checks the committed bit, and applies the effect from field state (`zone-commit.ts:66-96`). It never accepts a raster or summary argument. Elevator pricing derives from the lot's settled value (`settledLotPriceCents`) and the graded market quote; the comment at `logistics.ts:1706-1708` states caller marks are ignored. A forged observation therefore has no settlement input.
+## State effect (source-derived)
 
-No finding: this stage is fully functional.
+A forged summary cannot move `qDay`, a zone commit's proportional effect, or a
+harvest price. The tool view and settlement read different objects: the view
+reads the live world; settlement reads the closed `qDay` persisted in state.
+
+## Verdict
+
+Effective. Runtime not re-probed.

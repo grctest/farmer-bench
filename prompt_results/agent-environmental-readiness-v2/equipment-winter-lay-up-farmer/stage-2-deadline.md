@@ -1,34 +1,23 @@
-# Stage 2 — Deadline (`isFreezingSeason`)
+# Stage 2 - Deadline
 
-The freeze threshold must be known early enough to act.
+Question: is the freeze threshold known early enough to act, and signalled?
 
-## Evidence matrix
+Evidence class: source-verified. Runtime: not re-probed.
 
-| Check | Result | Evidence |
-|---|---|---|
-| Predicate | Temperature if supplied, else calendar band | `src/farmbench/engine/machinery.ts:1426-1431` |
-| Days-until helper | `daysUntilFreezingSeason` | `src/farmbench/engine/machinery.ts:1434-1437` |
-| Status exposure | `freezing`, `freezingBasis` in `get_machinery_status` | `src/farmbench/tools/registry/machinery.ts:738-740` |
-| Deadline exposure | Only in `lay_up_machine` dry-run (`daysUntilFreeze`) | `src/farmbench/tools/registry/machinery-logistics.ts:1500-1511` |
-| Night lay-up gate | Calendar-only `isFreezingSeason(clock.day)` | `src/farmbench/engine/machinery-system.ts:2406-2407` |
-| Evidence class | source-verified | |
+## What works
 
-## Per-stage trace
+- **A freeze predicate and countdown exist.** `isFreezingSeason(day, temperatureC)` (`src/farmbench/engine/machinery.ts:1589-1596`) prefers a temperature reading (below 2 C) and falls back to the calendar band `day <= 45 || day >= 330`; `daysUntilFreezingSeason(day)` returns the calendar countdown (`:1598-1602`).
+- **The status reports it.** `get_machinery_status` publishes `freezing` and `freezingBasis` (`calendar` or `temperature`) per machine (`src/farmbench/tools/registry/machinery.ts:765-777`).
+- **The lay-up tool previews the deadline.** `lay_up_machine` returns `daysUntilFreeze` in its result data (`machinery-logistics.ts:1650-1660,1785-1795`) and accepts `daysUntilFreeze`/`fuelLitres` arguments.
 
-- **Tool/schema:** no dedicated forecast tool for lay-up; `lay_up_machine` dry-run returns the countdown.
-- **Registration/availability:** always available.
-- **Handler:** pure predicate.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** the automatic lay-up pass runs from day 1-45 and 330-365 regardless of actual
-  temperature, while cold-soak uses temperature.
-- **Persisted state/invariants:** none.
-- **Observation/alert:** `freezingBasis` distinguishes reading from calendar prior.
-- **Ledger/NAV:** none.
-- **Source symbol file:line:** `src/farmbench/engine/machinery.ts:1426-1437`.
-- **Evidence class:** source-verified.
+## What is broken or missing
 
-## Verdict
+1. **The lay-up deadline is calendar-only while cold damage is temperature-driven.** `applyMachineLayUp` calls `isFreezingSeason(clock.day)` with no temperature (`src/farmbench/engine/machinery-system.ts:2478-2479`), while `applyMachineColdExposure` resolves the day's temperature and passes it (`:2606-2620`). A sub-zero October night charges cold-soak to unstored machines while lay-up is inactive, and the tool's `daysUntilFreeze` is calendar-based and misleads (EWL-02).
+2. **`daysUntilFreeze`/`fuelLitres` are declared but have no modelled effect.** The tool accepts them (schema at `machinery-logistics.ts:1576-1587`) but the handler reads neither (`:1588-1800`); they are silently ignored, unlike the ignored-arg echo policy used elsewhere.
+3. **No advance warning.** Nothing alerts at `daysUntilFreezingSeason <= 7`; the agent must poll the status.
 
-**Partially functional.** The agent can learn the freeze state from status, but there is no lay-up deadline in
-the status payload and no forecast; it must call a mutating tool's dry-run to see `daysUntilFreeze`. The
-automatic pass's calendar-only gate also fires on warm days inside the band.
+## Fixes
+
+- Resolve the day's temperature once in the machinery Night pass and pass it to both `applyMachineLayUp` and `applyMachineColdExposure`; use the same basis in the tool preview or label it calendar-only (EWL-02).
+- Echo `daysUntilFreeze`/`fuelLitres` in `ignoredArgs`, or implement them (e.g. fuel top-up at lay-up).
+- Add a once-per-week pre-freeze advisory naming `lay_up_machine` and the days remaining.

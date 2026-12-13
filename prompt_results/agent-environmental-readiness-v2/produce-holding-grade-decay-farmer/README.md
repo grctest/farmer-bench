@@ -1,51 +1,46 @@
-# Produce-holding grade-decay farmer
+# Produce-holding grade-decay farmer - agentic readiness audit
 
-Audit of perishable vegetable and fruit lots after harvest: holding-time decay, catalog profiles, clamp/cool conditions, grade settlement and the profit counterfactual.
+Source audit of one narrow environmental lens: perishable vegetable and fruit lots losing
+grade with holding time and clamp condition after harvest. Stored-grain moisture and mould
+are covered elsewhere; this audit covers non-grain holding.
 
-## Fixed setup
-
-- Seed: `42`
-- Ruleset: current single ruleset (`realism_v1`)
-- Opening scenario: `standard diversified farm`
-- Horizon: `365` days
-- Runtime: **not re-probed** (no dispatcher probe authorized; source and committed artifacts only)
-
-Evidence labels: `source-verified`, `committed-artifact`, `runtime-probed`, `historical`.
-
-## Overall verdict
-
-**Partially functional.**
-
-Enhancement pass: original verdict `Partially functional` -> enhanced verdict
-`Partially functional` (unchanged). Counts after re-verification: confirmed 3,
-corrected 0, invalidated 0, new 1.
-
-The produce holding loop is wired: harvest stamps a produce storage record, `hold_produce` records real temperature and humidity, and the Night agronomy pass applies the catalog-derived decay to persisted grade and value. The consolidated observation still does not publish a produce holding row with holding hours and projected grade, and the Night write-down does not post a matching ledger entry. No paired clamp counterfactual exists.
+**Overall verdict: PASS WITH FINDINGS.** The decay is physical: the Night pass calls
+`produceHoldingLoss` with the catalog profile, writes the persisted `storageLossPct`,
+chilling share and grade back onto the lot, reduces `valueCents`, and the decayed grade is
+priced by `GRADE_DISCOUNTS` through `effectiveGradeForLot` at every outlet. The defects are
+that holding temperature is a static midpoint rather than the linked cooler or actual
+weather, that a paid clamp-protection action is a no-op for produce, and that the
+consolidated observation has no produce row or projected grade.
 
 ## Technical vs economic result
 
-- **Technical:** `produceHoldingProfileForCrop` selects from `grain-handling.json` by persisted crop id; `produceHoldingLoss` is applied on Night and its result is written to `lot.grade`, `lot.valueCents` and `storageQuality.storageLossPct`.
-- **Economic:** A cool, humid hold lowers the computed loss and can keep a premium grade, while warm/dry/wet holds raise it. The value write-down reaches NAV but not the ledger. No fixed-seed profit delta was runtime-probed.
+- **Technical:** exposed, reachable and mutating. Findings: 0 High, 3 Medium, 3 Low, all
+  source-verified.
+- **Economic:** grade decay lowers value and eventual sale price; a cool, humid hold lowers
+  the loss. No paired clamp counterfactual is pre-built, and runtime was **not re-probed**.
 
-## Stage index
+## Fixed setup
 
-| Stage | Document | Verdict | Summary |
-|---|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | Conditions and risk fields exist; projected grade is not in the consolidated observation. |
-| 2. Profile | [stage-2-profile.md](stage-2-profile.md) | Fully functional | Catalog profile selected by persisted crop id, not caller label. |
-| 3. Decay | [stage-3-decay.md](stage-3-decay.md) | Partially functional | Grade/value persist on Night; no ledger write-down. |
-| 4. Clamp | [stage-4-clamp.md](stage-4-clamp.md) | Fully functional | Cool/humid conditions reduce loss; root clamp condition is priced. |
-| 5. Profit | [stage-5-profit.md](stage-5-profit.md) | Not verifiable | No paired clamp counterfactual was run. |
+Seed 1 (as suggested), standard opening restricted to perishable produce, 365-day horizon,
+read from source only. No live model provider, no dispatcher probe, no game run.
 
-## Findings
+## Index
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+| Document | Stage | Headline |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Orientation | `hold_produce` reports hours/conditions/projection; consolidated observation has no produce row |
+| [02-profile.md](02-profile.md) | Profile | Catalog `handling_class: produce` profile selected by crop id; committed pumpkin band is explicit |
+| [03-decay.md](03-decay.md) | Decay | Night pass writes loss, chilling, grade and value; quantity is not reduced |
+| [04-clamp.md](04-clamp.md) | Clamp | Cool/humid readings lower the loss; `protect_clamp` is a paid no-op for produce; cooler temp is ignored |
+| [05-profit.md](05-profit.md) | Profit | Decayed grade prices lower at every outlet; no paired clamp counterfactual |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 6 findings: 3 Medium, 3 Low |
+| [verification.md](verification.md) | Verification | What was checked, how, and what was not re-probed |
+
+## Findings by severity
 
 - Critical: 0
 - High: 0
-- Medium: 2
-- Low: 2
-
-## Verification
-
-See [verification.md](verification.md).
+- Medium: 3 (PRD-01 cooler/weather ignored; PRD-02 paid `protect_clamp` no-op on
+  produce; PRD-03 no produce row in consolidated observation)
+- Low: 3 (PRD-04 immediate `chilled` grade at zero hours; PRD-05 no paired counterfactual;
+  PRD-06 `hold_produce` can report zero projected loss before the first stored stamp)

@@ -1,35 +1,42 @@
-# Stage 4 — Single grade gate
+# Stage 4 - Single grade gate
 
-`effectiveGradeForLot` is the one grade every outlet consumes; a `sample` lot
-cannot settle at a better price through a caller label.
+`effectiveGradeForLot` is meant to be the one grade every outlet consumes - but
+`settle_specialty_contract` never calls it and never runs the hold gate.
 
 ## Evidence matrix
 
 | Attribute | Value | Evidence |
 |---|---|---|
-| Gate | `effectiveGradeForLot(lot)` from persisted lot state only | source-verified `src/farmbench/engine/drying.ts:970-1064` |
-| Refusal/hold inputs | `refusalReason`, `cropQualityRefusal`, bruise, chilling, mycotoxin/co-storage risk | source-verified `drying.ts:998-1063` |
-| Sample threshold | `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` | source-verified `drying.ts:1063` |
-| Spot market | `grade = effectiveGradeForLot(lot)` | source-verified `src/farmbench/engine/markets.ts:785` |
-| Spot refusal | `effectiveGradeForLot(lot) === 'sample'` blocks | source-verified `markets.ts:946` |
-| Direct channel | shares the same mycotoxin/grade gate | source-verified `src/farmbench/tools/registry/market-channels.ts:124-149` |
-| Elevator | `effectiveGradeForLot` then `binGradeAfterMixing` then inspection reveal | source-verified `src/farmbench/tools/registry/logistics.ts:1693-1705` |
-| Specialty contract | reads raw `lot.grade` (no `effectiveGradeForLot`, no hold gate) | source-verified `src/farmbench/tools/registry/markets-specialty.ts:1261-1265`, `:1272-1305` |
-| Warehouse receipt | per-lot key, single gate-bound receipt | source-verified `src/farmbench/engine/lender.ts:156-189` |
+| Shared grade gate | `effectiveGradeForLot` (refusal, crop matrix, bruise, chilling, bin-heating/co-storage risk -> `sample`) | source-verified `src/farmbench/engine/drying.ts:1383-1479` |
+| Shared hold gate | `lotGradeHoldQuarantineBlock` | source-verified `src/farmbench/engine/food-safety.ts:553-588` |
+| Full consumption gate | `lotConsumptionBlock` = hold + traceability + residue | source-verified `food-safety.ts:858-920` |
+| Elevator outlet | applies `effectiveGradeForLot` then mixing grade | source-verified `src/farmbench/tools/registry/logistics.ts:1733-1745` |
+| Spot quote | applies `effectiveGradeForLot` | source-verified `src/farmbench/engine/markets.ts:874`, `:1036` |
+| Direct channel | applies both | source-verified `src/farmbench/tools/registry/market-channels.ts:187`, `:251` |
+| Night limit fill | applies hold + byproduct gate, prices via `spotQuoteForLot` | source-verified `src/farmbench/engine/market-system.ts:1540-1560`, `:1750-1760` |
+| Specialty contract | `settle_specialty_contract` uses `lot.grade` directly | source-verified `src/farmbench/tools/registry/markets-specialty.ts:811`, `:1259-1266`, `:1272-1305` |
+| Specialty quality inputs | `settledLotPriceCents` with `lotQualityPricingInputs` (DON, moisture, bruise, refusal reason) | source-verified `markets-specialty.ts:1272-1305`, `src/farmbench/engine/market-sale-paths.ts:182-229` |
+| Specialty hold gate | absent | source-verified (no `lotConsumptionBlock`/`lotGradeHoldQuarantineBlock` import or call in `markets-specialty.ts`) |
+| Caller grade label | not read; `contaminated: true` can only downgrade | source-verified `markets-specialty.ts:1259-1266` |
 
 ## Trace
 
-Most outlets compute the sale grade from the shared gate: the spot market
-(`markets.ts:785`, `:946`), the direct channel
-(`market-channels.ts:146-149`) and the elevator (`logistics.ts:1693`). The
-specialty contract outlet instead takes `lot.grade` (defaulting to
-`grade_1`) and feeds it straight to `settledLotPriceCents`
-(`markets-specialty.ts:1261-1305`). It also never calls
-`lotGradeHoldQuarantineBlock`, which the Night and spot paths use.
+The shared gate resolves the persisted grade through refusal, crop-quality
+matrix, bruise/chilling ceilings and the bin-air mycotoxin index (including
+co-storage contagion). Every inspected grain outlet applies it - elevator
+(`logistics.ts:1738`), spot (`markets.ts:874`), direct (`market-channels.ts:187`)
+and Night limit fills (`spotQuoteForLot`). `settle_specialty_contract` resolves
+its own grade from `lot.grade` (`markets-specialty.ts:1259-1266`) and prices it
+(`:1272-1305`); it applies DON/moisture/refusal dockage through
+`lotQualityPricingInputs` but not the bin-heating/chilling dimensions and no
+hold/quarantine/traceability/residue gate.
 
 ## Gates
 
-- Exposed: **pass** (gate is exported and used by three outlets).
-- Effective: **fail for one outlet** see F1 (specialty settlement bypasses the gate).
-- Caller label: **pass** at the outlets that use the gate (caller grade args are
-  ignored/echoed per `src/farmbench/runner/tool-validation.ts:59-94`).
+- Exposed: **pass**.
+- Reachable: **pass** - a signed specialty contract and a matching lot.
+- Executed: **pass** - settlement consumes the lot once.
+- Effective: **fail** (F1) - a heating, chilled or held lot that spot and the
+  elevator grade `sample` can settle here at its persisted grade.
+- Observable: **pass** - the result reports the settlement and conditions.
+- Durable: **pass** - lot consumed, cash posted.

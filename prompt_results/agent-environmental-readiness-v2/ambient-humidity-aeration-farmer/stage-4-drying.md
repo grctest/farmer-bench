@@ -1,45 +1,32 @@
-# Stage 4 — Drying
+# Stage 4 - Drying: does the agent burn fuel to hit target moisture?
 
-Do `estimateDrying` / `dryerBatchFuelGallons` burn fuel to hit target moisture?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `manage_storage` drying action |
-| Reachable | Yes | `storage.ts:930-999` |
-| Executed | Yes | `dryGrainLot` → `estimateDrying` → `dryerBatchFuelGallons` (`drying.ts:450-499`, `144-193`, `651-670`) |
-| Effective | Yes | moisture rewritten to target, shrink applied (`drying.ts:486-499`) |
-| Observable | Yes | estimate fields returned (`storage.ts:1200-1223`) |
-| Settled/durable | Partial | fuel cost is `0` when no persisted dryer (`storage.ts:998-999`) |
-| Repeatable/economical | Partial | depends on persisted dryer fuel |
-
-## Trace
-
-- `estimateDrying` computes shrink `qty*(100-m)/(100-target)`, hours and `fuelGallons`
-  (`drying.ts:157-192`).
-- `dryerBatchFuelGallons = qty * points * rate` (`drying.ts:643-670`).
-- Tool settlement: `fuelCostCents = persistedDryer === undefined ? 0 : dryerFuelCostCents(fuelGallons)`
-  (`storage.ts:998-999`); it also refuses when the persisted dryer lacks fuel (`storage.ts:983-996`).
-
-## What works
-
-Drying mutates moisture and shrinks bushels, and when a persisted dryer exists it checks fuel availability
-and prices the fuel.
+- `manage_storage action=dry_batch` resolves the persisted dryer (`resolveDryer`), refuses an
+  out-of-service dryer (`DRYER_BROKEN`), caps the batch by `capacityBuPerHour x availableHours`,
+  plans the batch with `planDryerBatch`, burns metered fuel, and posts the fuel cost
+  (`src/farmbench/tools/registry/storage.ts` `dry_batch` handler,
+  `src/farmbench/engine/drying.ts#planDryerBatch`).
+- `estimateDrying` computes shrink-preserving output bushels, moisture points removed, drying
+  hours, fuel gallons and cost; `dryerBatchFuelGallons` is the one metered formula
+  (`quantityBu * points * gallonsPerBuPerPoint`)
+  (`src/farmbench/engine/drying.ts#estimateDrying`, `#dryerBatchFuelGallons`).
+- Caller overrides (`capacityBuPerHour`, `fuelLitresPerBu`, `rateCentsPerBu`, `dryingTempC`,
+  `exposureHours`) are ignored and echoed; the persisted dryer is the authority.
+- Dried lots are repriced on moisture and grade, and the wet clock clears at safe moisture.
 
 ## What is broken or missing
 
-Without a persisted dryer the fuel cost is silently zero even though `estimateDrying` reports a
-non-zero `fuelGallons` (`storage.ts:998-999` vs `drying.ts:167-173`). The agent can dry for free by
-not having a dryer, which inverts the intended economics. See F-52-M1.
+- `estimateDrying` uses `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` while the tool uses the persisted
+  dryer's capacity, so the engine estimate and the actual batch can disagree.
+- Drying fuel is assumed from a fixed rate per bushel-point (`DRYER_FUEL_GALLONS_PER_BU_PER_POINT`)
+  rather than from an energy balance on the moisture removed.
+- There is no weather linkage in the dryer path - deliberately, but it means "use aeration instead
+  of fuel" is only an implicit tradeoff, not a quoted comparison.
 
-## Fix
+## How to fix
 
-Either require a persisted dryer for the drying action (refuse with an enabling tool), or charge the
-catalog fuel rate when `persistedDryer` is undefined instead of `0`.
-
-## Source symbols
-
-`src/farmbench/engine/drying.ts#estimateDrying`,
-`src/farmbench/engine/drying.ts#dryerBatchFuelGallons`,
-`src/farmbench/tools/registry/storage.ts:983-999`. Evidence class: source-verified.
+1. Have `estimateDrying` accept the resolved dryer capacity (or read the same `resolveDryer`).
+2. Quote the aeration-vs-drying cost comparison for the current lot and weather so the agent can
+   choose the cheaper path.
+3. Publish an energy-based fuel curve or a calibration source for the fixed rate.

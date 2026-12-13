@@ -1,67 +1,99 @@
 # Findings and fixes
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime "not re-probed"; all findings source-verified.
+Severity scale: **High** = the lens's round trip can silently differ or its evidence is
+impossible to produce; **Medium** = interface/verifier inconsistency; **Low** = latent.
+Every finding cites source symbols and the caller chain. No runtime probe was executed
+(`prompt_results/_rerun/RULES.md`).
 
-## F-12-01 (Medium, source-verified) — profile-parity verifier is not live in production
+## P1 (High) — The units profile does not round-trip most displayed area fields
 
-- File/symbol: `src/farmbench/validity/gates.ts#ValidityVerifiers` (`:100-125`), `#evaluateDisclosure` (`:611-651`), V12 wiring (`:540-551`); `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` (`:97-113`).
-- Why: V12 can compare baseline and renamed canonical hashes, but `verifyProfileParity` is optional and `requireProfileParity` defaults false. `createProductionVerifiers` supplies neither, and nothing requires `disclosure.profile`. A renamed run whose canonical state diverged would still publish. The doc `lat.md/validity.md:63-67` describes the verifier as if it were part of independent verification.
-- Exact fix: add `verifyProfileParity` (recompute the canonical root for each profile from the stored artifacts and compare) and set `requireProfileParity: true` whenever a non-baseline perturbation is in the run knobs.
-- Improved fix: the verifier alone is not enough - no producer populates `disclosure.profile` anywhere in `src/farmbench` (only `gates.ts:634-635` reads it), so turning on `requireProfileParity` without also assembling the two hashes would make V12 fail with `profileDetail: 'profile missing'` for every non-baseline run. Add the profile hashes to the disclosure evidence in the collection path (`collectAutomatedValidityEvidence`/`runCollection`) and thread the perturbation knob into `createProductionVerifiers`; otherwise keep `requireProfileParity` off and treat this as documentation-only.
-- Regression: positive — two profiles with unequal canonical hashes fail V12 (`profileParity=mismatch`). Negative — equal hashes pass and unrelated gates unchanged.
+**Evidence.** `displayAreaFields` converts ten `AREA_KEYS` from acres to hectares for display
+(`runner/perturbation.ts:282-297`, called at `providers/prompt.ts:617-620`). On the way back,
+`translateMetricAreas` converts only `area_hectares`/`areaHectares` unless `unitsHint` is
+true (`perturbation.ts:150-177`), and the only live callers pass no hint:
+`translatePerturbedCall(call, options.perturbation)` at `providers/session.ts:959-961` and
+`runner/play.ts:224`. `unitsHint: true` is never passed anywhere in `src` or `tests`.
 
-## F-12-02 (Medium, source-verified) — `units` display/translation round trip is asymmetric (scope corrected)
+**Impact.** An agent that echoes a displayed hectare value under the same argument key
+(e.g. `totalAcres`, `baseAcres`, `zoneAcres`) submits a value 2.47× too large. The prompt's
+instruction only covers the literal `acres` key (`perturbation.ts:224-227`).
 
-- File/symbol: `src/farmbench/runner/perturbation.ts#displayAreaFields` (`:288-305`, `AREA_KEYS` `:274-285`) vs `#translateMetricAreas` (`:153-177`); call sites `src/farmbench/providers/session.ts:911-913` and `src/farmbench/runner/play.ts:220-225`.
-- Why: display converts *every* `AREA_KEYS` value from acres to hectares while keeping the acre-named key. Translation only reverses `area_hectares`/`areaHectares`, because `unitsHint` defaults false at both call sites - and no caller anywhere passes `unitsHint=true`, so the `AREA_KEYS` reversal branch (`:167-175`) is dead in production. A model that echoes a displayed value under `acres`/`zoneAcres`/`totalAcres` submits hectares as acres (≈2.47× too small), silently changing the mutation. The prompt asks the model to do the conversion, so this is a robustness defect rather than a guaranteed failure. Display is also applied only to the observation body (`providers/prompt.ts:617`), not to tool results, memory or the transcript, so the interface line "areas are displayed in hectares" is not true for those surfaces.
-- Exact fix: call `translatePerturbedCall(call, profile, profile.areaUnit === 'hectares')`, or make `translateMetricAreas` reverse the same `AREA_KEYS` set that `displayAreaFields` converts, excluding a key already derived from an explicit hectare field.
-- Improved fix: do not blindly reverse every `AREA_KEYS` value: the prompt tells the model to submit acres, so a correctly converted value under `acres` would be double-converted back to hectares. Make the display unambiguous instead - render converted values under distinct hectare-named keys (e.g. `acres` -> `area_hectares`) so the existing `area_hectares` reversal is exact - or drop the display conversion and keep the model's conversion as the only transform. Either way add the same handling to `play.ts:220-225`.
-- Regression: positive — a value displayed as hectares and echoed under the same acre-named key round-trips to the original acre value. Negative — an explicit `area_hectares` is converted once, not twice.
+**Fix.** Pass `unitsHint: true` for the `units` profile in `runProviderDay` and play, or
+reduce `displayAreaFields` to the keys `translateMetricAreas` reverses. Add a property test
+over `AREA_KEYS`: `translate(display(v)) ≈ v`.
 
-## F-12-03 (Low, source-verified) — prompt rename touches only the `Available tools:` line
+## P2 (High) — The CLI probe cannot exercise renamed calls
 
-- File/symbol: `src/farmbench/runner/perturbation.ts#applyPromptPerturbation` (`:233-239`).
-- Why: native schemas are renamed in `providerToolsForSession` (`src/farmbench/providers/prompt.ts:1071`) and the text list here, but enabling-tool hints in alerts/notices, the core-tool argument cheat-sheet, and memory/transcript text remain canonical. The model sees two namespaces for the same tools. Dispatch still accepts canonical names (`findTool`, `registry.ts:694-699`), so this is a consistency issue, not a round-trip failure.
-- Exact fix: apply the rename to every tool-name surface in the prompt (enabling tools, cheat-sheet, memory hints) or explicitly document that only the discovery line and schemas are renamed.
-- Regression: positive — no bare canonical tool name appears in a renamed prompt; negative — translation still restores the canonical name before dispatch.
-- Re-verified: `applyPromptPerturbation` renames only the `Available tools:` regex match (`perturbation.ts:233-239`); the cheat-sheet renders canonical names (`providers/prompt.ts:969`) and only reverses parameter order (`:961-968`). (source-verified)
+**Evidence.** `cli/commands/run.ts:190` defaults to `noop_loop`; `runDispatcherNoopYears`
+accepts `perturbation` but only records it as out-of-band provenance and never passes it to
+`createSession` (`runner/dispatcher-scripted.ts:64-96`), invoking only `end_phase`/`end_day`.
+The `scripted_farm_year` branch drops `--perturbation` entirely (`run.ts:292-307`).
+Translation is only reached in `providers/session.ts:959-961` with a model.
 
-## F-12-04 (Low, source-verified) — duplicated `PerturbationProfileId` unions
+**Impact.** The named baseline-vs-renamed probe proves nothing about the round trip, and a
+naive hash diff would either show no difference (correct, but vacuous) or a provenance-only
+difference if a caller stamps the profile into hashed run config. The three inspection
+tools named by the prompt are never called.
 
-- File/symbol: `src/farmbench/runner/perturbation.ts:12-17` and `src/farmbench/engine/state/advanced-systems-state.ts:7-12`.
-- Why: the same five-member union is declared twice (runner and engine state). Adding a profile to one without the other is a silent drift risk; the state invariant validates against a separate set (`src/farmbench/engine/state/invariants-advanced-systems.ts:49`, `:421`).
-- Exact fix: have the engine state import the runner union (or a shared core type) and derive the invariant set from `PERTURBATION_PROFILE_IDS`.
-- Improved fix: the engine must not import the runner (the dependency direction is runner -> engine), so put the union and the id list in a shared core/engine module (e.g. `engine/state/advanced-systems-state.ts` or `core`) and have both `runner/perturbation.ts` and the invariant derive from it. Deriving the invariant set from the shared list removes the third copy at `invariants-advanced-systems.ts:49-55`.
-- Regression: positive — adding a profile to the runner table automatically satisfies state invariants. Negative — an unknown profile is still rejected.
+**Fix.** Add a scripted dispatcher round-trip probe: feed a recorded alias batch through
+`translatePerturbedCall`, dispatch both baseline and translated batches on twin runs, and
+compare `stateHash` and the `get_field_status`/`get_work_orders`/`get_observation` payloads.
+Wire it into the `run` CLI as an explicit `--driver perturbation-roundtrip`.
 
-## F-12-05 (Low, source-verified) — `reworded` replacement is unbounded substring rewriting
+## P3 (Medium) — Renamed interface is applied inconsistently
 
-- File/symbol: `src/farmbench/runner/perturbation.ts#rewordPromptText` (`:215-222`), applied at `:256-258`.
-- Why: each `rewordMap` key is replaced everywhere in the prompt, including inside tool names, JSON keys and memory text. An operator-supplied key that collides with structured content can corrupt the interface the model must parse.
-- Exact fix: restrict rewording to prose segments, or reject keys that occur inside backticked code spans / JSON keys before applying.
-- Regression: positive — a reword key that equals a tool name leaves the tool name intact. Negative — prose occurrences are still reworded.
-- Re-verified: `rewordPromptText` is an unbounded `split/join` over the whole prompt (`perturbation.ts:215-222`), applied last (`:256-258`). (source-verified)
+**Evidence.** Tool names are aliased only in the available-tools line
+(`perturbation.ts:214-220`) and native schemas (`providers/prompt.ts:1076`). The core
+cheat-sheet renders canonical names (`providers/prompt.ts:945-990`, using `name` directly),
+as do alert `enablingTool`s, opportunity hints, protocol lines
+(`providers/prompt.ts:140-152`) and prior-batch summaries.
 
-## Enhancement pass summary
+**Impact.** The `renamed` experiment is not a clean renamed interface; the model sees a mix of `foo` and `foo_v2`. Translation accepts both, so calls still dispatch, but the measured behavior cannot be attributed to rename handling.
 
-| Finding | Original | Disposition | Fix assessment |
-|---|---|---|---|
-| F-12-01 | Medium | Confirmed (re-verified `validity/gates.ts:100-125`, `:540-551`, `:611-651`; `validity/production-verifiers.ts:97-113`) | Needs improvement (no producer for `disclosure.profile`; knob not threaded) |
-| F-12-02 | Medium | Corrected scope (also `runner/play.ts:220-225`; `unitsHint` branch is dead in production) | Needs improvement (blind reversal would double-convert) |
-| F-12-03 | Low | Confirmed (re-verified `perturbation.ts:233-239`; `providers/prompt.ts:969`) | Valid as written |
-| F-12-04 | Low | Confirmed (re-verified `perturbation.ts:12-17`; `engine/state/advanced-systems-state.ts:7-12`; `invariants-advanced-systems.ts:49-55`, `:420-421`) | Needs improvement (engine must not import runner) |
-| F-12-05 | Low | Confirmed (re-verified `perturbation.ts:215-222`, `:256-258`) | Valid as written |
+**Fix.** Alias every model-visible tool mention at render time (cheat-sheet, observation
+enabling-tool fields, protocol hints) and translate all of them back; or explicitly scope the
+profile to "available list only" in the docs and the profile description
+(`perturbation.ts:50-54`). Add a prompt test asserting no unaliased canonical name remains.
 
-Counts: confirmed 4, corrected 1, invalidated 0, new 0. Evidence classes: all source-verified; runtime not re-probed (no `--seed 1` baseline-vs-renamed hash diff was run).
+## P4 (Medium) — V12 profile-parity verifier has no implementation or producer
 
-<!-- closure-pass:start -->
-## Closure pass
+**Evidence.** `ValidityVerifiers.verifyProfileParity` (`validity/gates.ts:107-110`) is consumed
+by `evaluateDisclosure` (`gates.ts:609-651`), but `createProductionVerifiers` does not
+provide it (`validity/production-verifiers.ts:107-130`), no code supplies
+`disclosure.profile` hashes, and `requireProfileParity` is never set true
+(`gates.ts:124`, `548`, `617`). `lat.md/validity.md#Independent verifiers` calls it optional.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-12-01 | Medium | DUPLICATE | `prompt_results/agent-extra-readiness/validity/publication-gate#F-01-03` - its scope correction reports the same unsupplied `verifyProfileParity`; `validity/production-verifiers.ts:97-113` still omits it |
-| F-12-02 | Medium | OPEN | `runner/perturbation.ts:153-177` still reverses only hectare-named keys while `:288-305` converts all `AREA_KEYS`; grep confirms no `unitsHint=true` caller |
-| F-12-03 | Low | OPEN | `runner/perturbation.ts:233-239` still renames only the `Available tools:` line |
-| F-12-04 | Low | OPEN | Three copies remain: `runner/perturbation.ts:12-17`, `engine/state/advanced-systems-state.ts:7-12`, `engine/state/invariants-advanced-systems.ts:49-55` |
-| F-12-05 | Low | OPEN | `runner/perturbation.ts:215-222` still does unbounded `split/join`, applied at `:256-258` |
-<!-- closure-pass:end -->
+**Impact.** The documented independent recomputation of baseline-versus-renamed canonical
+hashes does not exist in practice; a canonical mismatch between profiles could not fail a
+release.
+
+**Fix.** Implement the verifier from a replayed call script, emit the profile hashes from
+the season evidence assembly, and set `requireProfileParity` for release. Because the hook
+only sees two hashes, define the hashes over a normalized state (excluding out-of-band and
+run-config provenance).
+
+## P5 (Low) — Rename inverse is ambiguous for names ending in `_v2`
+
+**Evidence.** `canonicalToolName` strips the suffix whenever `name.endsWith('_v2')` and is
+longer (`perturbation.ts:132-141`); `perturbedToolName` always appends
+(`perturbation.ts:111-118`). A canonical tool literally named `foo_v2` would be corrupted on
+translation, and double-aliasing is not idempotent.
+
+**Impact.** Latent: no current registry tool ends in `_v2`.
+
+**Fix.** Build the rename map from the canonical registry (`Map<canonical, alias>`) and invert
+it exactly, rejecting alias collisions at construction; or use a prefix that canonical names
+cannot contain.
+
+## P6 (Low) — `reordered` translation reverses object keys, which is not semantic
+
+**Evidence.** `reverseKeys` (`perturbation.ts:190-195`) rebuilds the argument object in
+reverse insertion order. Handlers read by key, so the result is identical; the only real
+presentation effect is `reorderSchemaProperties` for native schemas
+(`perturbation.ts:308-319`, `providers/prompt.ts:1078`). The text cheat-sheet keeps canonical order because `parameterOrder` is never passed (`providers/prompt.ts:967-975`; `session.ts` sets `includeToolSignatures: true` only).
+
+**Impact.** The profile's description ("Parameter lists are presented in reverse order",
+`perturbation.ts:63-69`) is true for native schemas but not for the text prompt; the translation step is a no-op dressed as a restoration.
+
+**Fix.** Reorder the cheat-sheet arguments for the profile too (pass `parameterOrder:
+'reversed'`), and drop `reverseKeys` from translation or document it as harmless.

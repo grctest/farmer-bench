@@ -1,34 +1,45 @@
 # Stage 2 - Premium
 
-Does `optionPremiumCentsPerUnit` compute intrinsic plus time value, or just a flat catalog premium?
+Does `optionPremiumCentsPerUnit` compute intrinsic plus time value, or just a
+flat catalog premium?
+
+**Verdict: Functional - the suspect seam is only half true.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Intrinsic value is computed from the underlying | `quoteOptionPremiumCents` `src/farmbench/engine/options.ts:87-90` | source-verified | Pass |
-| Time value is added | `options.ts:91-107` | source-verified | Pass |
-| Catalog premium is a floor | `options.ts:74-77`, `:108-111` | source-verified | Pass |
-| Standing widens/narrows premium | `standingPriceFactor` `options.ts:118-129` | source-verified | Pass |
-| Open path passes live underlying and days | `src/farmbench/tools/registry/advanced-systems.ts:730-773`; `openOptionPosition` `options.ts:201-261` | source-verified | Pass |
-| Flat catalog form is still reachable | two-argument early return `options.ts:145-153` | source-verified | Only for read/fallback callers |
+| Element | Detail | Evidence |
+|---|---|---|
+| Two-argument form | flat catalog floor `strike * premium_pct`, times standing factor | `src/farmbench/engine/options.ts:50-64`, `:138-164` |
+| Live form | with underlying and days remaining, routes to `quoteOptionPremiumCents` | `src/farmbench/engine/options.ts:144-164` |
+| Live caller | `openOptionPosition` always supplies underlying, days, standing | `src/farmbench/engine/options.ts:233-296`, `src/farmbench/tools/registry/advanced-systems.ts:995-1005` |
+| Intrinsic | call `max(0, S-K)`, put `max(0, K-S)` | `src/farmbench/engine/options.ts:88-94` |
+| Floor | premium never below the catalog percentage | `src/farmbench/engine/options.ts:103-110` |
+| Standing | ±10% premium spread, neutral 50 is 1.0 | `src/farmbench/engine/options.ts:124-136` |
 
 ## Trace
 
-- Public tool: `open_option` (`domain: options`, phase `*`).
-- Handler: `advanced-systems.ts:699-878`; underlying from `marketPrice(market, contract.underlying_crop_id)` (`:730-734`), days from expiry (`:741-745`).
-- Engine: `optionPremiumCentsPerUnit` -> `quoteOptionPremiumCents`.
-- Persisted state: `premiumCentsPerUnit` on the position (`options.ts:250`).
-- Ledger: long debits marketing and credits cash; short debits cash and credits marketing (`advanced-systems.ts:793-830`).
+The flat catalog number is the *documented floor*, not the quote the agent
+pays: the open path supplies the engine close and days remaining, so the
+premium is `max(catalogFloor, round(intrinsic + timeValue))` scaled by
+standing. A deep out-of-the-money option near expiry therefore trades at the
+floor, while an in-the-money one carries real intrinsic.
 
 ## What works
 
-The named suspect seam is **not present**: with a live market and days remaining, the premium is `max(catalogFloor, intrinsic + timeValue)` scaled by standing.
+- The live premium links to the underlying close and the calendar.
+- Caller marks cannot enter; standing comes from persisted reputation
+  (`advanced-systems.ts:993`).
 
-## What is broken
+## What is missing
 
-The time-value base is the catalog premium, not the underlying or strike notional, so time value is a percentage of an arbitrary catalog number. It is internally consistent with the mark but not a real option model. Low.
+- The underlying is always spot; options with a deferred expiry carry no
+  forward/curve adjustment (OP-2, Low).
 
-## How to fix
+## Fix
 
-Document the model explicitly (or replace it with a notional-based volatility term). Keep the two-argument form only for pure catalog reads.
+Price the underlying at the contract expiry through `futuresQuoteCents` when a
+futures curve exists for the crop.
+
+## Evidence class
+
+source-verified.

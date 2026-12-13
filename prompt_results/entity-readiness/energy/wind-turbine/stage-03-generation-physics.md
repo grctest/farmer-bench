@@ -1,40 +1,61 @@
-# Stage 3 — Generation physics
+# Stage 3 - Generation physics
 
-## Stage question
+**Verdict: Fully functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does wind settlement use `capacityKw × performanceRatio × 8760 × windMultiplier` while `energyKwhForDay` remains the solar helper (not credited for wind), with integer kWh/cents, condition derating and no caller-supplied kWh?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `settle_energy_contracts` registered once. |
-| Reachable | Pass | source-verified | Needs a wind site. |
-| Executed | Pass | source-verified | Tool computes season wind then calls the engine. |
-| Effective | Pass | source-verified | kWh and revenue written from the wind branch. |
-| Observable | Pass | source-verified | `kwhGenerated`, `windMultiplier`, `lastSettledWindMultiplier`. |
-| Settled & durable | Pass | source-verified | Wind multiplier persisted and invariant-bounded (WI-R3). |
-| Repeatable | Pass | source-verified | Once per year. |
+Does wind settlement use `capacityKw x performanceRatio x 8760 x windMultiplier`, never the solar helper, derate by condition, persist integer kWh, price integer cents, and refuse a caller-supplied kWh?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Wind branch formula | `#settleEnergyContracts` line 811 | source-verified | `capacityKw * performanceRatio * 8760 * seasonWindMultiplier`. |
-| Solar helper not used for wind | lines 809-812 ternary | source-verified | `energyKwhForDay` only on the solar branch. |
-| Multiplier bounded 0..2 at settlement | lines 793-796 | source-verified | Clamp. |
-| Resource multiplier curve 0.4..1.6 | `#windResourceMultiplier` 146-149; reference 6 m/s line 143 | source-verified | `clamp(meanWind / 6, 0.4, 1.6)`. |
-| Season mean from daily wind | `#windSeasonMeanMs` 152-165 | source-verified | Tolerant of missing readings; defaults to 6. |
-| Condition derates | line 808, 813 | source-verified | `Math.round(resourceKwh * conditionFactor)`. |
-| Integer kWh/cents | 813, 824-838 | source-verified | Confirmed. |
-| No caller kWh | tool passes only engine weather; export handler ignores `exportKwh` | source-verified | diversification.ts 107-109. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `settle_energy_contracts` (`markets`, `M/A/E`), order 132 (`diversification.ts:259`). |
+| Schema | Generated fallback; the description names no kWh, multiplier, price or share argument as authoritative, and the handler reads no args. |
+| Handler | `diversification.ts:267-296`: `windMultiplier = windResourceMultiplier(windSeasonMeanMs(365, day => weather.windMs))` and both are passed to the engine. |
+| Engine | `settleEnergyContracts` (`diversified-enterprises.ts:855`): wind branch `resourceKwh = capacityKw * performanceRatio * 8760 * seasonWindMultiplier` (`:902-905`); `energyKwhForDay` is only the solar branch (`:905`). |
+| Multiplier | `ENERGY_WIND_REFERENCE_MS = 6` (`:143`); `windResourceMultiplier(m) = clamp(m/6, 0.4, 1.6)` (`:146-149`); `windSeasonMeanMs` averages finite daily readings and returns 6 when none resolve (`:152-165`); settlement clamps the multiplier to `[0, 2]` (`:886-889`). |
+| Condition | `energyCapacityFactor(condition)` multiplies wind output too (`:901`, `:906`). |
+| Integer quantities | `Math.round` for kWh (`:906`), export (`:909`) and cents (`:928`). |
+| Caller-proofing | Capacity/PR from the persisted site; multiplier from state weather; price from `catalogPowerPrices()`. |
+| Persisted meter | `lastSettledWindMultiplier` (invariant 0..2, `invariants-extra.ts:285-288`), `lastSettledKwhGenerated`, `lastSettledConditionFactor`. |
+| Observation | `get_enterprise_status` reports `lastSettledWindMultiplier`, `energyWindReferenceMs`, today's `windMs`. |
+| Ledger / NAV | Contracted revenue posts `cash`/`other_income` under a site-year once key; export share is credited to the meter. |
+| Exact symbols | `windResourceMultiplier`, `windSeasonMeanMs`, `ENERGY_WIND_REFERENCE_MS`, `settleEnergyContracts`, `energyCapacityFactor`. |
 
 ## Trace
 
-`settle_energy_contracts` → `regimeWeatherForDay` per day → `windSeasonMeanMs(365, day => weather.windMs)` → `windResourceMultiplier(mean)` → `settleEnergyContracts(..., {windMultiplier})` → clamp 0..2 → per site: capacity × PR × 8760 × multiplier × condition → round → split → ledger → persist `lastSettledWindMultiplier`.
+1. The handler averages the regime-aware daily wind series (the regime multiplier is already inside `windMs`) over 365 days.
+2. The linear capacity-factor curve maps that mean to a bounded multiplier; the engine clamps it again.
+3. kWh = 6 x 0.35 x 8760 x multiplier = 18,396 x multiplier per acre, rounded after the condition factor.
+4. The 50% export split and the 40% floor then apply exactly as for solar.
 
-## Source-verified specifics and gaps
+## Arithmetic (per acre, source constants)
 
-- The wind branch is genuinely distinct from the solar day helper (source-verified), matching the prompt.
-- WI-R3 holds: the multiplier is persisted and `assertDiversifiedState` bounds it to 0..2 (`invariants-extra.ts` lines 284-287).
-- No defect found in the per-kWh wind math. The regime observability caveat is stage 4.
+| Mean wind | Multiplier | kWh | Contracted | Export | Total cents |
+|---|---|---|---|---|---|
+| 2.4 m/s (floor) | 0.40 | 7,358 | 32,000 (floor) | 29,432 | 61,432 |
+| 3.0 | 0.50 | 9,198 | 36,792 | 36,792 | 73,584 |
+| 3.6 | 0.60 | 11,038 | 44,152 | 44,152 | 88,304 |
+| 4.0 | 0.67 | 12,264 | 49,056 | 49,056 | 98,112 |
+| 6.0 (reference) | 1.00 | 18,396 | 73,584 | 73,584 | 147,168 |
+| 9.6 | 1.60 | 29,434 | 117,736 | 117,736 | 235,472 |
+
+Floor = 160,000 x 0.4 x 0.5 = 32,000c.
+
+## What holds
+
+- The wind branch is distinct from `energyKwhForDay`; the solar helper is not credited for wind.
+- The multiplier is persisted and invariant-bounded.
+- Units and integer rounding are consistent; the caller cannot supply kWh.
+
+## Gaps
+
+- `windSeasonMeanMs` defaults to the 6 m/s reference (multiplier 1.0) when no day resolves, which overpays relative to the 0.4 floor rather than failing closed. EN-WIN-12.
+- The linear mean-wind multiplier does not model the cubic power curve; it is a documented bounded capacity-factor curve, not a physical turbine curve (calibration note, stage 4).
+- `data.conditionFactor` reports only the first site; `lastSettledSolarMjTotal` is stamped on wind sites (EN-WIN-11).
+
+## Finding links
+
+EN-WIN-11 (Low), EN-WIN-12 (Low).

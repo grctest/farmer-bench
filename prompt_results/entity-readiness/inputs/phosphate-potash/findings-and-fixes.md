@@ -1,86 +1,96 @@
 # Findings and fixes: `fertilizer-p2o5` / `fertilizer-k2o`
 
-Counts: **Critical 0 · High 0 · Medium 2 · Low 4**.
-All findings are source-verified. Runtime behaviour is **not re-probed**.
+Counts: **Critical 0 · High 1 · Medium 2 · Low 7**.
+All findings are source-verified. Runtime behaviour is **not re-probed** (no probe authorized).
 
----
+| ID | Severity | Title |
+|---|---|---|
+| PK-1 | Medium | P/K runoff gated to "managed" fields |
+| PK-2 | Low | Field-status runoff bypasses the managed-field gate |
+| PK-3 | Low | P/K burn thresholds effectively unreachable in a year |
+| PK-4 | Low | P stratification always booked as surface; no K analogue |
+| PK-5 | Low | No P/K stage window or duplicate-application guard |
+| PK-6 | Low | Alert is a pool threshold, not a runoff/sufficiency projection |
+| PK-7 | Medium | Economics not evidenced |
+| PK-8 | Low | P/K maximum rate enforced but not published |
+| PK-9 | Low | `fertilise_field` fallback schema over-advertises keys |
+| PK-10 | High | `RATE_ABOVE_MAX` rejection is an unregistered code → HARNESS_ERROR |
 
-## PK-1 (Medium) P/K runoff is gated to "managed" fields
+## PK-1 (Medium) P/K runoff gated to "managed" fields
 
-- **Evidence class:** source-verified.
-- **Where:** [[../../../src/farmbench/engine/soil.ts]]:1392-1397 returns `{0,0}` unless the field has a crop stand, residue, or an erosion record.
-- **Why it matters:** a pre-plant P/K application to a bare opening field cannot exhibit the documented runoff loss (thresholds 12/90 kg/ha, soil.ts:1355-1456) until a stand or residue exists, so "worst use" is unobservable in the most likely application window.
-- **Exact fix:** treat a non-zero applied P/K pool (or a recent application stamp) as managed, or compute runoff whenever the pool exceeds the agronomic band.
-- **Positive regression:** bare field with P above 12 kg/ha and 25 mm rain → non-zero P runoff.
+- **Evidence:** `runoffForField` returns `{0,0}` unless the field has a crop stand, residue or an erosion record (`src/farmbench/engine/soil.ts:1392-1397`); agronomy only computes runoff when `managedField` (`src/farmbench/engine/agronomy-field-weather.ts:157-160, 357-367`).
+- **Why it matters:** the most likely P/K application window is pre-plant on a bare field, where the documented runoff loss cannot occur even with high P/K and heavy rain.
+- **Exact fix:** treat a non-zero P/K pool or a recent P/K application record as managed, or compute runoff whenever the pool exceeds the agronomic band.
+- **Positive regression:** bare field, P above 12 kg/ha, 25 mm rain → non-zero P runoff applied to the pool.
 - **Negative regression:** bare field below the band → zero runoff.
-- **Re-verified:** `soil.ts:1355-1357,1379-1412,1420-1456`; the same `managedField` gate is at `agronomy-field-weather.ts:157-160,357-367` (source-verified).
 
-## PK-4 (Medium) Economics not evidenced
+## PK-2 (Low) Field-status runoff bypasses the managed-field gate
 
-- **Evidence class:** source-verified (absence of calibration).
-- **Where:** provisional sufficiency magnitudes ([[../../../lat.md/nutrient-herd-detail.md]]:19); no committed P/K response benchmark.
-- **Why it matters:** profitability of applying P/K cannot be established from source, and one seed would not establish it.
-- **Exact fix:** add a committed fixed-seed P/K response benchmark with a published band, or mark the entity non-evaluable economically.
-- **Positive regression:** committed report reproduces net return for seed 42.
-- **Negative regression:** unfertilized control returns less by the documented margin.
-- **Re-verified:** provisional sufficiency labels remain in `lat.md/nutrient-herd-detail.md`; no committed P/K response benchmark exists (source-verified absence).
+- **Evidence:** `src/farmbench/engine/observe-views.ts:2997-3006` calls `phosphorusPotassiumRunoffKgHa` directly; `src/farmbench/tools/registry/observability.ts:2538-2555` uses gated `runoffForField`.
+- **Why it matters:** two agent-facing readouts can disagree on a bare field; the status view can show a loss the tick never applies.
+- **Exact fix:** use `runoffForField` in `observe-views.ts` so displayed and settled runoff share one authority.
+- **Positive regression:** bare high-P field → status runoff 0, equal to settlement.
+- **Negative regression:** cropped high-P field after heavy rain → status equals applied loss.
 
-## PK-2 (Low) No K stratification/placement memory
+## PK-3 (Low) P/K burn thresholds effectively unreachable in a year
 
-- **Evidence class:** source-verified.
-- **Where:** stratification is updated only for `fertilizer-p2o5` ([[../../../src/farmbench/engine/crop-operations.ts]]:618-626).
-- **Why it matters:** K placement effects are not represented even though P's are.
-- **Exact fix:** add an analogue for K₂O or document why K stratification is intentionally omitted.
-- **Positive regression:** surface K₂O raises a K stratification field consumed by `soilMemoryYieldFactor`.
-- **Negative regression:** incorporated K leaves the field unchanged.
-- **Re-verified:** `crop-operations.ts:615-628` (source-verified). Additional scope: the P stratification call passes `surfaceApplied: true, tillage: false` unconditionally, so even an incorporated P application is booked as surface placement.
+- **Evidence:** `phosphorusBurn`/`potassiumBurn` require soil P/K > `PK_BURN_MIN_SOIL_KGHA` (1500) and ratio > `PK_BURN_RATIO_TRIGGER` (25) (`src/farmbench/engine/spatial-nutrients-spray-health.ts:88-98, 276-299`); opening pools are 10-20 (P) and 90-150 (K) (`src/farmbench/engine/soil.ts:172-186`); the per-order cap is 300 lb/ac (`src/farmbench/engine/nutrient-timing.ts:458-475`).
+- **Why it matters:** the documented burn/waste penalty for P/K over-application cannot be observed in the scored horizon; excess is penalised only through runoff and erosion.
+- **Exact fix:** recalibrate the P/K burn trigger to the reachable pool band (or state explicitly that burn is multi-season only), and add a bounded salt-index/antagonism term at high single-season rates.
+- **Positive regression:** 300 lb/ac P₂O₅ on a low-test field reduces quality versus a 100 lb/ac band.
+- **Negative regression:** 100 lb/ac → no burn.
 
-## PK-3 (Low, corrected) No standing P/K sufficiency or runoff alert
-- **Evidence class:** source-verified.
-- **Where:** a pool-threshold alert does exist: `nutrient:status:<field>` fires when erosion > 0 or soil P > 12 or soil K > 90 kg/ha and names `get_nutrient_status` ([[../../../src/farmbench/engine/observe-alerts.ts]]:1149-1161). The P/K runoff figure is a status field ([[../../../src/farmbench/engine/observe-views.ts]]:2197-2207), and no alert consumes the computed runoff or a Liebig sufficiency projection.
-- **Why it matters:** an agent gets a crude pool-threshold advisory, not a loss or shortage projection, so it must poll status to notice actual runoff or deficiency.
-- **Correction (enhancement pass):** the original claim "`buildObservation` emits no P/K advisory" is false (`observe-alerts.ts:1149-1161`); the remaining gap is that the advisory is threshold-based and does not use runoff or sufficiency.
-- **Exact fix:** emit an alert when computed runoff exceeds zero or Liebig P/K sufficiency projects below a threshold, naming `fertilise_field`.
-- **Positive regression:** high-P field after heavy rain raises an alert.
-- **Negative regression:** a balanced field stays quiet.
+## PK-4 (Low) P stratification always booked as surface; no K analogue
 
-## PK-5 (Low) No P/K over-application penalty beyond runoff
+- **Evidence:** only `fertilizer-p2o5` updates stratification, with `surfaceApplied: true, tillage: false` unconditionally (`src/farmbench/engine/crop-operations.ts:668-677`; `src/farmbench/engine/soil.ts:1342-1352`); no K update exists.
+- **Why it matters:** an incorporated P application is recorded as surface placement, and K placement memory is absent, so `soilMemoryYieldFactor` cannot distinguish placement.
+- **Exact fix:** derive `surfaceApplied`/`tillage` from the order's implement/tillage context and add a K stratification field or document the omission.
+- **Positive regression:** incorporated P lowers stratification versus surface P.
+- **Negative regression:** surface P unchanged from today.
 
-- **Evidence class:** source-verified.
-- **Where:** no burn/carryover term for P/K; `nitrogenFruitSetFactor` is N-only ([[../../../src/farmbench/engine/crop-nutrients.ts]]:92-110).
-- **Why it matters:** the 300 lb/ac cap is the only bound; excess is otherwise only lost to runoff.
-- **Exact fix:** add a bounded P/K excess penalty (e.g., salt index / antagonism) in `applyCropNutrientUptake`.
-- **Positive regression:** 300 lb/ac P₂O₅ reduces quality versus a banded rate.
-- **Negative regression:** banded rate → no penalty.
-- **Re-verified:** `crop-nutrients.ts:92-125` (the function ends at 125; cited range was 92-110), `nutrient-timing.ts:418-449` (source-verified).
+## PK-5 (Low) No P/K stage window or duplicate-application guard
 
-## PK-6 (Low) No P/K window gate or duplicate guard
-
-- **Evidence class:** source-verified.
-- **Where:** `createFertilizerWorkOrder` ([[../../../src/farmbench/tools/registry-work-orders.ts]]:1190); only inventory reservation bounds repetition (registry-work-orders.ts:1603-1629).
-- **Why it matters:** a retried call is a second real application; P/K have no stage cutoff.
-- **Exact fix:** add a duplicate-open-order check or idempotency key; document the deliberate absence of a P/K window.
+- **Evidence:** `createFertilizerWorkOrder` has no idempotency key (`src/farmbench/tools/registry-work-orders.ts:1190-1674`); `isTopDressPastCutoff` covers N crops only (`src/farmbench/engine/nutrient-timing.ts:269-293`).
+- **Why it matters:** a retried call doubles the application when inventory allows; there is no documented P/K timing window.
+- **Exact fix:** reject an identical open order or accept an idempotency key; document the deliberate absence of a P/K window.
 - **Positive regression:** identical second call → `DUPLICATE_ORDER`.
-- **Negative regression:** an intentional second pass at a different stage → accepted.
-- **Re-verified:** `registry-work-orders.ts:1190,1603-1629` (source-verified).
+- **Negative regression:** intentional second pass → accepted.
 
-## New findings (enhancement pass)
+## PK-6 (Low) Alert is a pool threshold, not a runoff/sufficiency projection
 
-## NEW-01 (Low) Field-status runoff is computed without the managed-field gate that settlement applies
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/observe-views.ts:2188-2207` calls `phosphorusPotassiumRunoffKgHa` directly for the `runoffPKgHa`/`runoffKKgHa` readout; the agronomy settlement only computes and applies runoff when `managedField` is true (`src/farmbench/engine/agronomy-field-weather.ts:157-160,357-374`), and `runoffForField` itself returns `{0,0}` for unmanaged fields (`src/farmbench/engine/soil.ts:1392-1397`).
-- **Why it matters:** on a bare opening field (no stand, residue or erosion record) `get_field_status` can display a positive runoff figure while the tick applies zero loss. The agent sees an impact that never reaches the soil pools, which is a misleading observation and inflates the apparent worst-case penalty.
-- **Exact fix:** gate the observe-views computation with the same managed-field predicate (or call `runoffForField`), so displayed and settled runoff share one authority.
-- **Positive regression:** bare field with high P and rain → status runoff equals 0, matching the settlement.
-- **Negative regression:** cropped field with high P and heavy rain → status runoff is non-zero and equals the applied loss.
+- **Evidence:** `nutrient:status` fires on erosion or P > 12 / K > 90 (`src/farmbench/engine/observe-alerts.ts:1183-1192`); no alert consumes `runoffPKgHa` or Liebig sufficiency.
+- **Why it matters:** actual runoff and deficiency are only visible by polling `get_nutrient_status`.
+- **Exact fix:** emit an alert when computed runoff > 0 or P/K sufficiency projects below a threshold, naming `fertilise_field`.
+- **Positive regression:** high-P field after heavy rain raises the alert.
+- **Negative regression:** balanced field stays quiet.
 
-## Enhancement pass summary
+## PK-7 (Medium) Economics not evidenced
 
-- PK-1: Confirmed, Medium kept.
-- PK-2: Confirmed, Low kept; scope expanded (P stratification is always booked as surface).
-- PK-3: Corrected, Low kept; a pool-threshold alert exists (`observe-alerts.ts:1149-1161`), the runoff/sufficiency projection does not.
-- PK-4: Confirmed, Medium kept (economics not evidenced).
-- PK-5: Corrected, Low kept; cited line range fixed to `crop-nutrients.ts:92-125`.
-- PK-6: Confirmed, Low kept.
-- NEW-01: New Low (status runoff bypasses the managed gate).
-- Counts: confirmed 4, corrected 2, invalidated 0, new 1.
+- **Evidence:** provisional sufficiency (`src/farmbench/engine/crop-nutrients.ts:158-188`); no committed fixed-seed P/K response benchmark.
+- **Why it matters:** profitability cannot be claimed from source.
+- **Exact fix:** add a committed fixed-seed P/K response benchmark with a published band, or mark the entity non-evaluable economically.
+- **Positive regression:** the committed report reproduces the same net return for seed 42.
+- **Negative regression:** an unfertilized control returns less by a documented margin.
+
+## PK-8 (Low) P/K maximum rate enforced but not published
+
+- **Evidence:** `FERTILIZER_MAX_RATE_LB_PER_ACRE['fertilizer-p2o5'|'fertilizer-k2o']` (`src/farmbench/engine/nutrient-timing.ts:458-475`), `RATE_ABOVE_MAX` (`src/farmbench/tools/registry-work-orders.ts:1304-1320`), no schema/observation field.
+- **Why it matters:** the agent learns the cap only by rejection (F-I2 caveat partially stale).
+- **Exact fix:** publish the cap in `get_crop_guide` or the `fertilise_field` description.
+- **Positive regression:** 301 lb/ac → `RATE_ABOVE_MAX`; negative: 300 accepted.
+
+## PK-9 (Low) `fertilise_field` fallback schema over-advertises keys
+
+- **Evidence:** `schemaWithExtraArgs` merges `fallbackArgKeysFor` including `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/registry/schema-extras.ts:20-46`).
+- **Why it matters:** the model sees keys the handler never reads (F-I4).
+- **Exact fix:** add an explicit `fertilise_field` key list to `TOOL_ARG_KEYS_BY_NAME`.
+- **Positive regression:** schema keys equal the handler surface (`tests/unit/tool-schema-parity.test.ts`).
+- **Negative regression:** legacy camelCase aliases still validate.
+
+## PK-10 (High) `RATE_ABOVE_MAX` rejection is an unregistered code → HARNESS_ERROR
+
+- **Evidence:** the shared fertilizer handler returns `code: 'RATE_ABOVE_MAX'` above the P₂O₅/K₂O cap (`src/farmbench/tools/registry-work-orders.ts:1304-1320`), but the literal is absent from the result-code union (`src/farmbench/tools/tool-codes.ts`); the dispatcher converts unregistered codes into `HARNESS_ERROR` and records them in `session.harnessErrors` (`src/farmbench/runner/dispatcher.ts:1495-1512`).
+- **Why it matters:** a 301 lb/ac order is an agent mistake, not a harness fault, yet it is scored as one. The cap works; only its code is unregistered.
+- **Exact fix:** register `RATE_ABOVE_MAX` in `TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES` (`src/farmbench/tools/tool-codes.ts`), or return the registered `VALIDATION_ERROR` with the same data.
+- **Positive regression:** 301 lb/ac → status `rejected`, code `RATE_ABOVE_MAX`, `harness: false`.
+- **Negative regression:** 300 lb/ac → accepted, no harness error.

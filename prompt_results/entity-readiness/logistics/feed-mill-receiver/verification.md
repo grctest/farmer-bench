@@ -1,81 +1,42 @@
-# Verification — `feed_mill` receiving destination
+# Verification - feed-mill receiving destination
 
 ## Fixed evidence setup
-- Seed `42` · current ruleset · opening "standard diversified farm" · horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe; no `bun test`, check chain or live provider).
+
+- Seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**.
+- Runtime **not re-probed**: no dispatcher probe, no test suite, no check chain, no live model provider (no operator authorization in this batch).
 
 ## Verified (source-verified)
-- `feed_mill` loads a distinct receiving band (6,000 bu/day) from the receiving catalog
-  (`receiving.json:24-28`), consumed by `BUYER_RECEIVING_CAPACITY_BU` and `receivingCapacityBu`
-  (`registry/logistics.ts:119-144`). No caller-supplied capacity is read (`:686,1312`).
-- Canonical destination mapping exists and is applied by booking and booked sums
-  (`logistics.ts:229-245,539-555,666,1272`).
-- Free-space read `remainingReceivingBu` (`:153-168`) and matrix `receivingDestinationCapacities`
-  (`:176-191,901-904`).
-- Booking gate adds farm + NPC occupancy and returns `SLOT_FULL` with `nextAvailableDay`
-  (`:684-701,1310-1343`).
-- Ranking is channel-driven and filters on farm-remaining capacity (`:442-536`, filter `:486-487`).
-- Haul requires and consumes a same-day booking once, posts freight once
-  (`:1038-1056,1113-1133,1194-1220`).
-- Settlement ticket (`engine/elevator.ts:916`), replay guard (`:1252`; `logistics.ts:1399-1429`),
-  cash reconciliation and single persisted settlement (`logistics.ts:1944-1975`).
-- NAV counts the inventory lot until settlement consumes it (`scoring.ts:565-566,777`).
 
-## Contradicted in current source (prompt notes)
-- The prompt note "L-02 `rankHaulDestinations` does not skip a zero-free-capacity receiver" is **not
-  reproduced literally**: the ranker filters on `remainingReceivingBu >= quantity` (`:486-487`).
-  What does reproduce is that both the ranker and the matrix ignore competitor occupancy that the
-  booking gate enforces (L-02 as restated).
-- The prompt note "feed_mill ... ranking ... live" is **not reproduced**: `feed_mill` is absent from
-  `markets.channels`, so it is never ranked (L-03).
+- `feed_mill` has its own receiving row at 6,000 bu/day (`src/farmbench/catalog/data/grain-handling/receiving.json:26-30`).
+- Capacity and canonical keys come from the same band list (`src/farmbench/tools/registry/logistics.ts:120-126`, `238-246`).
+- `feed_mill` has a 24 km haul distance (`logistics.ts:198-206`; also `src/farmbench/engine/crop-haul.ts:348-356`, `src/farmbench/engine/task-assignments.ts:279-289`).
+- `receivingDestinationCapacities` lists all seven receiving keys including `feed_mill` (`logistics.ts:177-192`, `917-920`).
+- `rankHaulDestinations` iterates market channels only and filters on remaining capacity (`:481-489`); `markets.json` has no `feed_mill` channel.
+- `get_elevator_matrix` refuses a requested destination that is not ranked (`:849-864`).
+- `schedule_delivery` accepts any destination string, canonicalizes it and enforces farm + NPC occupancy against the band (`:1312-1356`).
+- `remainingReceivingBu` subtracts only farm bookings (`:154-169`), unlike the gate (`:688-689`, `:1354-1357`).
+- A same-day booking is required and consumed once by the haul (`:1078-1096`, `1155-1177`).
+- Elevator settlement is once-keyed by a state-derived ticket id (`:1441-1473`) and uses the pure `src/farmbench/engine/elevator.ts#buildSettlementTicket`.
+- NAV sums the lot as inventory until settled (`src/farmbench/engine/scoring.ts:805-813`).
 
 ## Not verified
-- Dispatcher success, actual queue times, and economic outcome at seed 42 (not probed).
-- Whether `feed_mill` is intentionally a non-market receiver (design intent not in the docs read).
+
+- Runtime routing of a second truck.
+- Economic advantage of the feed mill.
+- Whether a `feed_mill` channel row is planned elsewhere (no design doc states it).
 
 ## Queries used
-- `grep` for `feed_mid|remainingReceivingBu|canonicalDeliveryDest|rankHaulDestinations|SLOT_FULL`
-  across `src/farmbench` (precise pattern `feed_mill`).
-- `python3` parse of `markets.json` (channel ids), `receiving.json` (bands) and
-  `input-schema-fallbacks.json` (perennial arg surfaces).
-- Direct reads of `registry/logistics.ts` (capacity, ranking, booking, haul, settle),
-  `engine/elevator.ts` (ticket symbols), `engine/scoring.ts` (NAV).
+
+- `grep` over `src/farmbench` for: `feed_mill`, `receivingBands`, `receivingCapacityBu`, `remainingReceivingBu`, `canonicalDeliveryDest`, `rankHaulDestinations`, `bookedDeliveryBu`, `competitorQueueBuForDay`, `SLOT_FULL`, `ELEVATOR_DAILY_BU_CAP`.
+- Direct reads of `logistics.ts`, `receiving.json`, `markets.json`, `crop-haul.ts`, `task-assignments.ts`, `negotiation.ts`, `elevator.ts`, `scoring.ts`.
 
 ## Evidence-class summary
-| Class | Use |
-|---|---|
-| source-verified | all material claims and all findings |
-| committed-artifact | the provisional 6,000 bu/day value |
-| runtime-probed | none |
-| historical | prior L-01/L-02 ids used only as cross-checks |
 
-## Notes
-- `lat.md` not modified and `lat check` not run, per the audit brief.
+| Class | Count |
+| --- | --- |
+| source-verified | FM-01..FM-03 and the provenance half of FM-04 |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
 
-## Enhancement pass
-
-Re-verified against current source under the same fixed setup; runtime not
-re-probed.
-
-- **Re-verified (source-verified):** L-03 - `markets.json` channels exclude
-  `feed_mill`, the ranker iterates `markets.channels` only
-  (`logistics.ts:480-488`), and the matrix falls back to `ranked[0]`
-  (`:847-851`). L-02 - `remainingReceivingBu` subtracts farm bookings only
-  (`:153-168`) while the gate adds `competitorQueueBuForDay`
-  (`:684-701,1310-1343`). L-01 - `receiving.json:3` still marks the band
-  provisional/low confidence. L-04 - capacity table keyed by receiving key,
-  callers pass buyer id (`:119-125,486,920-924`). L-05 - `deliverySlotsForDest`
-  selects only co-op or spot (`:247-258`).
-- **New:** NEW-01 - `competitorQueueBuForDay` sums one day-wide slot pool with
-  no destination key (`:289-297`) and the booking gates subtract it from every
-  receiver (`:684-701,1310-1343`), so NPC occupancy at one buyer blocks all.
-- **Not re-verified:** dispatcher success, queue times and the economic result
-  at seed 42; whether `feed_mill` is intentionally non-market.
-
-Queries used in this pass: `grep feed_mill`, `grep remainingReceivingBu`,
-`grep competitorQueueBuForDay`, `grep rankHaulDestinations`,
-`grep deliverySlotsForDest`, `grep receivingCapacityBu`; direct reads of
-`logistics.ts`, `receiving.json` and `markets.json`.
-
-Evidence-class summary: source-verified for all dispositions;
-committed-artifact for the provisional band; runtime-probed none.
+FM-04's economic claim is **needs-runtime**. The prompt note "L-02 `rankHaulDestinations` does not skip a zero-free-capacity receiver" is **stale**: current ranking filters on `remainingReceivingBu >= quantityBu` (`logistics.ts:487-488`).

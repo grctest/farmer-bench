@@ -1,31 +1,50 @@
 # Stage 1 - Orientation
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works**.
+Can an agent see the florist programme terms, required documents, identity/variety
+requirements, delivery slots and settlement status before attempting a delivery?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, then `get_specialty_terms
+  {programmeId: "florist_recurring"}`, `get_observation`, `get_upcoming_obligations`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only batch rules). Read-only tools
+  would not move cash anyway; no runtime output is claimed.
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Terms tool exposed | `get_specialty_terms` lists every programme id, or one programme's full terms | `src/farmbench/tools/registry/markets-specialty.ts:765` | source-verified |
-| Florist programme listed | `FLORIST_PROGRAMME_ID` row in `SPECIALTY_PROGRAMME_TERMS` | `src/farmbench/engine/specialty-contracts.ts:1010` | source-verified |
-| Required documents visible | `documents` array on the terms row | `src/farmbench/engine/specialty-contracts.ts:1012` | source-verified |
-| Slots visible | `deliverySlots: ['morning','afternoon']` | `src/farmbench/engine/specialty-contracts.ts:1034` | source-verified |
-| Settlement status visible | `get_market_standing` exposes direct sales and counterparty standing | `src/farmbench/tools/registry/market-channels.ts:388` | source-verified |
-| Contract record readable | signed contracts persisted on the extended seam | `src/farmbench/engine/specialty-contracts.ts:54` (`signedSpecialtyContractsFor`) | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries` - the
+  `get_specialty_terms` entry at :765-807 and `specialtyContractDeadlines` at :102-126.
+- `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (:1004-1032) -
+  the florist row with `documents`, `deliverySlots`, `recurring`,
+  `shortfallPenaltyCentsPerUnit`, `unit`.
+- `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (:577-594) - pushes
+  `specialty:delivery:<id>` with `settle_specialty_contract` as the enabling tool.
+- `src/farmbench/tools/registry/observability.ts` (:1814-1819) - crop guide
+  `specialtyProgrammes` filter.
 
-An agent can call `get_specialty_terms` with no id to discover `florist_recurring`, then with the id to read its documents, premium text, obligations, traps, unit (`bunch`), slots, recurring flag and shortfall rate. Signed contracts and their filed documents are part of persisted state and are returned by settlement responses.
+## Verdict: advisory-only
 
-## What works
+Works:
 
-The programme terms, documents, slots, premium and shortfall are all discoverable before a delivery is attempted.
+- `get_specialty_terms` returns the full florist terms row (paperwork, premium,
+  obligations, traps, slots, unit, recurring, shortfall rate) from the same table the
+  settlement code reads (`specialtyProgrammeTerms` at :1036-1046).
+- Signed specialty deliveries appear in the deadline scan with due day/year and the
+  enabling tool `settle_specialty_contract` (observe-alerts.ts:577-594).
 
-## What is broken
+Broken / missing:
 
-Nothing in this stage.
+- There is no read surface for a signed contract's status, filed documents, booked slot,
+  committed quantity or settled lots. The only specialty tools are sign, file, sample,
+  record isolation, terms and settle (`markets-specialty.ts:368-1653`), and the only
+  observation of the seam is the deadline list. An agent must remember what it filed.
+- The crop guide advertises `specialtyProgrammes` by `terms.programmeId.includes(crop.id)`
+  (observability.ts:1814-1819); `florist_recurring` does not contain `cut_flowers`, so the
+  flower crop page shows no florist programme even though `allowedCropIds` accepts it.
 
-## Fix
+Fix:
 
-None.
+- Add a `get_specialty_contract` read (or an observation slice) that returns per-contract
+  status, filed/missing documents, slot, due day, committed quantity and settledLotIds.
+- Match the crop guide by `allowedCropIds` instead of substring on `programmeId`.
+
+Findings: F62-10, F62-11.

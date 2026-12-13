@@ -1,33 +1,18 @@
-# Stage 6 - Byproduct path
+# Stage 6 - Byproduct path: is there a live byproduct sale or a no-op?
 
-`sellLivestockProduct` byproducts: is there a live byproduct sale, or does it no-op?
+## Intended
 
-## Gate verdict
+Livestock and crop byproducts should have a real outlet, or be explicitly unsellable with a recovery tool.
 
-**Not functional as a byproduct sale.** There is no byproduct branch; only catalog livestock
-products settle.
+## Source
 
-## Evidence matrix
+- Livestock products (`wool`, `honey`, `eggs`, `milk`, ...) settle through `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:477+`), called by `sell_product` (`tools/registry/markets.ts:1049`) and the direct channel (`market-channels.ts:1018`). Price marks are refused with `INVALID_SALE` (`:519-531`); the catalog is the price authority.
+- Generic lots pass `byproductSaleGate` (`diversified-enterprises.ts:304`), which blocks only seed and digestate; live callers are the Night fill (`market-system.ts:1551`), specialty settlement (`markets-specialty.ts:915`) and market channels (`market-channels.ts:475`).
+- Straw is a real byproduct lot minted at small-grain harvest (`crop-completion-harvest.ts:1517-1557`), baled via a work order and sold through the lot gates.
+- Manure byproducts settle through `sell_bulk_lot` (`tools/registry/manure.ts:930`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Handler | `sellLivestockProduct` | `src/farmbench/tools/livestock/registry-livestock-sales.ts:401` | source-verified |
-| Category gate | must be `product.category === 'livestock'` | `registry-livestock-sales.ts:448-453` | source-verified |
-| Species map | `isMappedLivestockProduct` required | `registry-livestock-sales.ts:454-463` | source-verified |
-| Byproduct branch | none (`byproduct` does not appear in the handler) | `registry-livestock-sales.ts` | source-verified |
-| Digestate | apply-only, not sold | `src/farmbench/engine/diversified-enterprises.ts:318-325` | source-verified |
-| Byproduct gate | `byproductSaleGate` used at direct/specialty only | `market-channels.ts:422`; `markets-specialty.ts:912` | source-verified |
+## Assessment
 
-## What works
+Works: byproducts are not a no-op; they have live outlets and explicit refusals for the two that must not be sold. No finding.
 
-- Milk, eggs, wool, honey and meat lots settle at catalog prices.
-
-## What is broken
-
-- A byproduct lot (seed, digestate, or any non-livestock coproduct) is rejected `UNKNOWN_ID` by this
-  handler; the only byproduct handling is a refusal gate plus `apply_digestate`.
-
-## Fix
-
-Add an explicit byproduct outlet (or document in observation that coproducts are applied, not
-sold) and route it through `byproductSaleGate` so the decision is one authority.
+Runtime: not re-probed.

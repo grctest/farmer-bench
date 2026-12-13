@@ -1,46 +1,89 @@
-# Stage 2 - Mode changes and opt-in
+# Stage 2 - Mode changes
 
-Question: do opt-in and mode changes mutate state and charge `CLIMATE_ENERGY_CENTS` on the shared Night pass, including owner-only farms?
+Do opt-in and mode changes mutate state and charge `CLIMATE_ENERGY_CENTS` on the shared Night
+pass, including owner-only farms?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Opt-in requires a protected structure | Yes (`PREREQUISITE` otherwise) | `src/farmbench/engine/greenhouse-climate.ts:107-137` | source-verified |
-| Opt-in seeds mode/humidity/setpoint/records | Yes | `src/farmbench/engine/greenhouse-climate.ts:121-134` | source-verified |
-| Mode change mutates state | Yes, exactly one of vent/heat/closed | `src/farmbench/engine/greenhouse-climate.ts:167-212` | source-verified |
-| Mode/setpoint/humidity validation | Yes: mode enum, 2-40 C, 30-95% | `src/farmbench/engine/greenhouse-climate.ts:176-201` | source-verified |
-| Fault blocks control | Yes: sensor fault blocks all, heater/vent fault blocks its own mode | `src/farmbench/engine/greenhouse-climate.ts:179-191` | source-verified |
-| Night energy charged | Yes, per seam field | `src/farmbench/engine/greenhouse-climate.ts:454-462` | source-verified |
-| Owner-only farm still runs it | Yes: labor system is unconditional in the standard set | `src/farmbench/engine/systems.ts:204`; `src/farmbench/engine/labor-system.ts:510` | source-verified |
-| Energy charge fails closed on short cash | No - it is skipped silently | `src/farmbench/engine/greenhouse-climate.ts:316-317` | source-verified |
-| Base structure energy also charged | Yes via the automation pass, so climate fields pay both | `src/farmbench/engine/automation.ts:784-794`; `src/farmbench/engine/greenhouse-climate.ts:477-493` | source-verified |
+- `build_protected_structure` -> `src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure`
+- `manage_greenhouse action=enable|disable|climate` ->
+  `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate`,
+  `#disableGreenhouseClimate`, `#setGreenhouseClimate`
+- Night: `src/farmbench/engine/labor-system.ts#runNightDomainPasses` ->
+  `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight`
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** `manage_greenhouse action=enable|climate|disable`, phase `M/A/E` (`src/farmbench/tools/registry/greenhouse.ts:59-111`).
-- **Registration / availability:** registry entry (`src/farmbench/tools/registry.ts:134`).
-- **Handler:** enable/climate/disable delegate to `enableGreenhouseClimate`, `setGreenhouseClimate`, `disableGreenhouseClimate` (`src/farmbench/tools/registry/greenhouse.ts:60-73,89-111`).
-- **Engine mutation:** `withClimate` patches one field's seam (`src/farmbench/engine/greenhouse-climate.ts:94-105`).
-- **Scheduler / Night caller:** `advanceGreenhouseNight` is called from `runNightDomainPasses` inside the labor system (`src/farmbench/engine/labor-system.ts:510`); the labor system is always part of `createStandardSystems` (`src/farmbench/engine/systems.ts:204`), so there is no owner-only bypass in the system set.
-- **Persisted state / invariants:** `FieldState.greenhouseClimate` (`src/farmbench/engine/state/field-state.ts:57`), validated by `assertGreenhouseState` (`src/farmbench/engine/state/invariants-extra.ts:1002-1059`).
-- **Observation / alert:** mode and setpoint in status/field view; fault alert via `greenhouseAlerts` (`src/farmbench/engine/greenhouse-climate.ts:690-699`).
-- **Ledger / NAV:** climate energy debits `utilities`, credits `cash` (`src/farmbench/engine/greenhouse-climate.ts:318-321`); base structure energy debits `utilities` from `advanceProtectedNight` (`src/farmbench/engine/protected-cultivation.ts:302-310`).
-- **Source symbol:** `setGreenhouseClimate` (`src/farmbench/engine/greenhouse-climate.ts:167`), `chargeGreenhouseEnergy` (line 310).
-- **Evidence class:** source-verified.
+`lat.md/crops.md#Greenhouse climate and IPM`: opting in and choosing a mode are real
+decisions; the nightly call runs in the shared night pass so owner-only farms also drift
+humidity and pay climate energy; `CLIMATE_ENERGY_CENTS` is 400 vent / 2,400 heat / 800 closed.
+
+## Source trace
+
+- `buildProtectedStructure` requires cash for the capital (greenhouse 6,000,000 cents),
+  posts `equipment`/cash, adds a field `protectedStructure`, a `state.structures` row and an
+  `extendedSystems.protectedStructures` record. It refuses an already-protected field, a fish
+  pond field or an energy site.
+- `enableGreenhouseClimate` requires `field.protectedStructure`, refuses a second enable, and
+  writes mode `closed`, setpoint 18, humidity/target 70, degreeHours 0, sticky 0, releases 0.
+- `setGreenhouseClimate` refuses a missing seam, an unknown mode, an out-of-band setpoint
+  (2-40) or target humidity (30-95), and refuses a mode blocked by an active fault (sensor
+  blocks all, heater/vent block their own mode). It writes mode/setpoint/target.
+- `advanceGreenhouseNight` runs for every field with a seam inside `runNightDomainPasses`,
+  which both the hired-labour path and the owner-only path call (`labor-system.ts`), so
+  energy and drift are applied on owner-only farms too.
+- Energy is `round(CLIMATE_ENERGY_CENTS[mode] × greenhouseEnergyFactorForDay(seed, day,
+  climate))` debited to `utilities` against cash (`chargeGreenhouseEnergy`), only when cash
+  covers it.
 
 ## What works
 
-Opt-in, mode change, setpoint and target-humidity changes all mutate persisted state and are validated. The Night pass runs on every farm shape because the labor system is unconditional. The weather multiplier makes heat on a cold night cost more than the base rate, and vent on a hot night costs more too (`greenhouseEnergyFactorForDay`, `src/farmbench/engine/greenhouse-climate.ts:292-307`).
+- Opt-in and mode changes mutate persisted state and are visible in status and observation.
+- The Night pass is shared; owner-only farms are not skipped.
+- A faulted controller cannot be switched into its faulted mode, and a sensor fault blocks all
+  modes until serviced.
+- Energy scales with outside temperature (heat demand and vent demand bounded to ×2).
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-1. **Double energy charge.** The automation Night pass posts `Protected-structure energy` for every installed structure (`src/farmbench/engine/automation.ts:784-794`), including fields that carry a climate seam. Later the climate pass sees that posting and skips its own per-structure loop (`src/farmbench/engine/greenhouse-climate.ts:477-493`) but has already charged the mode energy for the same field (`:454-462`). A heated greenhouse therefore pays 900c base + 2,400c+ climate per night. The `climateFieldIds` skip at line 485 shows the intended rule was "climate fields pay climate energy instead of base energy", which the ordering defeats.
-2. **Fails open on short cash.** `chargeGreenhouseEnergy` returns the state unchanged when `cashCents < energyCents` (`:316-317`), with no debt, notice or alert. A nearly insolvent agent runs heat for free, and the unrepaired-fault residual debit is skipped the same way (`:356-362`), breaking the documented "waiting out a fault must stay strictly worse than servicing it" invariant (`:43-52`). [Enhancement-pass correction: the residual path does append its `GREENHOUSE_FAULT_CLEARED_UNREPAIRED` notice at `:338-355`; only the 1,500c debit is skipped, so the invariant still breaks but the failure is not silent.]
-3. **Faulted heater still billed.** Energy is charged from `climate.mode` regardless of an active fault (`:431-462`), even though a faulted heater provides no control (`inside = outside + 3`, line 434-435).
+1. **Energy fails open (Medium).** `chargeGreenhouseEnergy` returns the state unchanged when
+   `finance.cashCents < energyCents`; the climate still operates, humidity still drifts and
+   heat mode still raises inside temperature. A cash-strapped agent gets heating for free,
+   which removes the "leaving a structure on heat is a real cash decision" consequence.
+2. **Base structure energy is charged on top of climate energy (Medium).** `runNightAutomations`
+   (`src/farmbench/engine/automation.ts`) calls `advanceProtectedNight`, which charges
+   `PROTECTED_STRUCTURES[kind].energyCentsPerNight` for **every** installed structure,
+   including climate-seamed ones; `advanceGreenhouseNight` then charges the climate mode as
+   well. The fallback loop inside `advanceGreenhouseNight` explicitly skips climate fields
+   (`if (climateFieldIds.has(structure.fieldId)) continue`), so the two paths disagree about
+   whether a climate-controlled structure also pays base energy. Heat mode on a greenhouse can
+   therefore pay 900 + up to 4,800 cents a night.
+3. **A faulted controller bills full mode energy (Medium).** With a heater fault the inside
+   temperature falls to `outside + 3`, but `CLIMATE_ENERGY_CENTS.heat` is still charged (and
+   scaled by heating demand). Fault nights should not bill the unusable mode at full rate.
+4. **`disable` destroys the cover but keeps the asset (Medium).** `disableGreenhouseClimate`
+   calls `clearProtectedStructureSeams`, which removes the field cover and climate and the
+   `protectedStructures` record but leaves the structure in `state.structures` (still NAV)
+   and pays nothing. There is also no way to stop climate energy while keeping cover:
+   `closed` still costs 800 cents a night.
+5. **Defaults overwrite tuned settings (Low).** `manage_greenhouse action=climate` defaults
+   `setpointC` to 18 and `targetHumidityPct` to 70, so switching mode without repeating them
+   silently resets a previously tuned setpoint/target.
+6. **Regime-bypassed weather (Medium).** `advanceGreenhouseNight` and
+   `greenhouseEnergyFactorForDay` call `dailyWeather(seed, clock.day)` rather than
+   `src/farmbench/engine/weather.ts#weatherForRunDay`/`#weatherForField`, so the climate
+   regime and the greenhouse site's microclimate are not consumed (see stage 3).
 
-## Fixes
+## How to fix
 
-- In `advanceGreenhouseNight`, charge base structure energy only for structures whose field has no climate seam (move the `climateFieldIds` filter ahead of the aggregate posting), or make `advanceProtectedNight` skip fields present in `climateFieldIds`.
-- In `chargeGreenhouseEnergy`, when cash is short, post an observable unpaid-energy notice (and, optionally, defer to an accounts-payable balance) instead of returning silently; apply the same to `postGreenhouseFaultResidual`.
-- Charge heat energy only when the heater is not faulted.
+- In `chargeGreenhouseEnergy`, either refuse the mode when cash is short (alert + fallback to a
+  cheaper mode) or accrue an unpaid-energy receivable; never silently operate free.
+- Decide one authority for base energy: either skip climate-seamed structures in
+  `advanceProtectedNight`, or document that climate energy is additive and remove the
+  contradictory skip in the fallback.
+- Zero (or heavily discount) mode energy while the matching fault is active.
+- Make `disable` either a pure climate-off (keep cover) or route it through the
+  `sell_structure` settlement; add a "climate off" mode with zero energy.
+- Only override setpoint/target when the caller supplied them (`input['setpointC'] !==
+  undefined`).
+- Route the Night weather read through `weatherForRunDay`/`weatherForField`.

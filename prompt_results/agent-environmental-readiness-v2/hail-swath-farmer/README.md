@@ -1,56 +1,43 @@
-# Hail-swath farmer — agentic readiness audit
+# Hail-swath farmer - audit index
 
-Audit of whether **wind-driven hail swaths** work end-to-end through
-FarmBench's public tool surface over a full 365-day season: swath geometry,
-per-field intensity, stage-weighted damage, response, settlement and profit.
+Lens: wind-driven hail swaths - swath geometry and per-field multipliers deciding which fields are struck and how hard - end to end through the public tool surface over a 365-day season. Workspace: `/workspace/farmer-bench`, current tree. Prompt: `prompts/environmental-prompts/14-hail-swath-farmer.md`.
 
-Persona: an AI agent playing one seeded season, reading wind direction and
-swath geometry, understanding that some fields sit under the swath and others
-do not, and using per-field exposure to focus scouting and replant effort. The
-edge is spatial hail exposure, not fertility, irrigation or marketing.
+Evidence discipline: source-only audit. No app run, dispatcher probe, test suite or model provider was used. Claims are source-verified (`file:line` via symbol) or read from a committed artifact; runtime behavior is marked **not re-probed**.
 
-## Design references
+## Overall verdict
 
-- `lat.md/weather.md` — Field weather (hail swaths, wind).
-- `lat.md/spatial-realism.md` — per-field spatial variation.
-- `lat.md/crops.md` — Yield and harvest (hail damage factors).
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — field/observation tools.
+**Partial.** Hail is a real catalogued event with a wind-oriented per-field swath, per-field intensity, stand damage and a kill gate, and it settles into yield. But the per-field differentiation is undercut by a 0.3 background floor equal to the swath edge, the persisted damage percentage is stored and read in different units, and the microclimate exposure dial is free and caller-controlled. Two independent swath geometries and three severity tables disagree, and the grid and field damage models differ.
 
-## Stage documents
+## What works
 
-| # | Stage | Document |
-|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) |
-| 2 | Swath geometry | [02-swath-geometry.md](02-swath-geometry.md) |
-| 3 | Per-field intensity | [03-per-field-intensity.md](03-per-field-intensity.md) |
-| 4 | Damage | [04-damage.md](04-damage.md) |
-| 5 | Response | [05-response.md](05-response.md) |
-| 6 | Settlement | [06-settlement.md](06-settlement.md) |
-| 7 | Profit | [07-profit.md](07-profit.md) |
+- The `hail` catalog event exists (annual probability 0.2, 2-tick duration, severity medium), can be rolled from weather, and can be publicly armed through `arm_disaster_campaign eventId=hail`.
+- `weather.ts#hailSwathIntensity` places a seeded band oriented along the wind direction, with a perpendicular offset and along-track offset, returning 0 outside the band and 0..1 inside.
+- `weather.ts#hailDamageForField` combines regional severity, swath intensity and the field's `hailRiskMultiplier`.
+- `yield.ts#hailDamageFactor` is stage-weighted (emergence 0.85 down to mature 0.25), so harder-hit fields lose more realized physical quality.
+- `agronomy.ts#createAgronomySystem` applies the swath intensity to the stand kill gate (`HAIL_KILL_THRESHOLD` 0.6) and physical quality, and stamps `hailDamagePct` on whole-field stands.
+- A hail incident playbook exists (`emergency-response.ts#INCIDENT_PLAYBOOKS.hail`) and a hail alert is emitted (`observe-alerts.ts`).
+- Insurance treats hail as a prevented-planting event and force majeure (`insurance-engine.ts#PREVENTED_PLANTING_EVENT_IDS`), and the event can auto-open a hail incident.
 
-## Findings
+## What is broken or missing
 
-Severity-ranked findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification method and limits: [verification.md](verification.md).
+- `hailDamagePct` is persisted 0..100 but compared to 0.2/0.35 as if 0..1, and the flower overlay multiplies it by 100 again.
+- Fields outside the swath still take 30% of regional intensity - exactly the in-band edge - so only the swath core is distinguishable.
+- `set_field_microclimate` lets the caller set `locationM` (+/-5 km) and `hailRiskMultiplier` (0..3) for free, with no ledger or history, despite claiming to be priced.
+- The field-level swath (`hailSwathIntensity`) and the per-cell swath (`hailSwathForDay`) are different formulas on different RNG phases.
+- Three severity tables disagree (`HAIL_EVENT_INTENSITY`, `EVENT_SEVERITY_MAGNITUDE`, `EVENT_MAGNITUDES.hail`).
+- Forecasts carry no hail threat, and the only forward notice is a one-day watch for a 2-tick event.
+- Zoned stands never persist hail damage for the alert/readers.
 
-## Headline verdict
+## Index
 
-**Partially ready.** A directional swath exists and applies per-field
-multipliers, and hail damage reaches stand quality. But the per-field promise
-is undermined by a **0.3 background intensity share** that damages every field
-during a hail event, **two parallel swath implementations** that can disagree,
-and a **free `set_field_microclimate` tool** that lets the agent zero its own
-hail risk. Damage is also under-calibrated against the published stage band.
+- [01-orientation.md](01-orientation.md) - wind, field locations and hail threat before impact.
+- [02-swath-geometry.md](02-swath-geometry.md) - directional band and its two authorities.
+- [03-per-field-intensity.md](03-per-field-intensity.md) - per-field intensity, exposure multiplier and background floor.
+- [04-damage.md](04-damage.md) - intensity to stand damage and kill, and the unit bug.
+- [05-response.md](05-response.md) - scouting, replant, insurance response.
+- [06-settlement.md](06-settlement.md) - bushels, revenue, claims.
+- [07-profit.md](07-profit.md) - does swath placement change the bottom line.
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact fixes and regressions.
+- [verification.md](verification.md) - what was verified and what was not.
 
-## Enhancement pass (enh-006)
-
-Verdict: **Partially ready -> Partially ready** (unchanged). Every finding was
-re-derived in current source. HS-07 was corrected and downgraded: a hail-keyed
-prevented-planting claim and a generic crop-loss claim path exist, so what is
-missing is hail attribution/per-field loss, not insurance altogether. One new
-Medium finding was added: the 0.3 background branch bypasses the exposure
-multiplier and can exceed in-swath edge intensity, making per-field damage
-non-monotone. Counts: 8 confirmed, 1 corrected, 0 invalidated, 1 new. Note the
-prompt's "no-floor fix remains in place" note is stale - `agronomy.ts:1717-1722`
-still applies the 0.3 background share. Runtime not re-probed (seed 42, current
-ruleset, "standard diversified farm", 365 days).
+Finding counts: High 3, Medium 4, Low 4.

@@ -1,34 +1,32 @@
-# Pasture and grazing-lease farmer audit
+# Pasture and grazing-lease farmer - agent-readiness audit
 
-Persona: a grass renter playing a full 365-day season through the public tool surface, whose edge is leased forage (pasture by acre or AUM), paddock rotation on rest/residual rules, and converting grass into herd condition without owning ground.
+Persona: a grass renter whose edge is leased forage - pasture by acre or AUM, rotation inside rest/residual rules, and grass converted into herd condition without owning ground.
 
-## Overall verdict
+- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, 40-acre lease, opening layer herd `H-001`; the persona buys or converts ruminant stock and leases pasture).
+- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime **not re-probed**.
 
-**Partially functional -> Partially functional** (enhanced verdict unchanged).
+## Verdict
 
-Enhancement pass: 3 confirmed (F-81-1, F-81-2, F-81-3), 0 corrected, 0 invalidated, 2 new (NEW-01 Critical, NEW-02 Medium).
+- Overall: **Partially functional**.
+- Technical support: the paddock loop (establish, rotate, graze, rest, fence, water, parasite load) and the pasture-assignment loop are wired end to end. Two mechanics undercut the rotation edge: the vacated-paddock rest clock is credited 7 days per move (PG-5) and `lease_pasture` discards a caller's partial acres (PG-4).
+- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic: a grazing lease costs a full annual rent while paddock/field forage is free standing grass, so profitability hinges on herd gain versus rent, which this audit cannot measure without a run.
 
-- **Technical support:** the grazing loop is substantially implemented in source: `lease_pasture`, `assign_pasture`, `manage_pasture`, `establish_paddock`, `check_rotation`, `rotate_pasture`, `graze_paddock`, `fence_check`, `heat_paddock_water`, `get_herd_status`, `get_field_status`, `get_lease_status`; `grazePaddock`, `restPaddockGrowth`, `checkRotation` and the stocking-density helpers exist at their current owners. One Critical free-forage/NAV mint (NEW-01), one Medium lease-basis mismatch (NEW-02), one Medium unit-basis defect (AUM≡acre) and two Low defects remain.
-- **Economic viability:** **not established.** Source-only audit; no fixed-seed 365-day run was authorized.
+## Document index
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed.**
+| Document | Stage |
+| --- | --- |
+| `01-orientation.md` | 1 Orientation |
+| `02-leasing.md` | 2 Leasing |
+| `03-rotation-and-enabling.md` | 3 Rotation and enabling |
+| `04-growth-and-recovery.md` | 4 Growth and recovery |
+| `05-stocking.md` | 5 Stocking |
+| `06-reserves-and-condition.md` | 6 Reserves and condition |
+| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
+| `findings-and-fixes.md` | all |
+| `verification.md` | all |
 
-## Index
+## Re-audit guard
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source-verified) |
-| 2 Leasing | [stage-2-leasing.md](stage-2-leasing.md) | Functional with caveat (F-81-1, F-81-2) |
-| 3 Rotation and enabling | [stage-3-rotation-enabling.md](stage-3-rotation-enabling.md) | Functional (source-verified) |
-| 4 Growth and recovery | [stage-4-growth-recovery.md](stage-4-growth-recovery.md) | Functional (source-verified) |
-| 5 Stocking | [stage-5-stocking.md](stage-5-stocking.md) | Functional (source-verified) |
-| 6 Reserves and condition | [stage-6-reserves-condition.md](stage-6-reserves-condition.md) | Functional (source-verified) |
-| 7 Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Not verifiable (economic) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 Critical (NEW-01), 0 High, 2 Medium (F-81-1, NEW-02), 2 Low (F-81-2, F-81-3).
-
-Verification and limits: [verification.md](verification.md).
-
-## Evidence labels
-
-source-verified · committed-artifact · runtime-probed (none) · historical.
+- F1 (Medium, prior: `pastureIntake` debits only the first eligible leased field while stocking density aggregates all `pastureAcres`) - **confirmed with nuance** at `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` + `livestock-tick.ts:1280-1327`: intake walks fields in order and stops when the (demand-limited) quarterly need is met, while density divides by all grazeable acres. Re-reported as PG-1.
+- F2 (prior: `lease_pasture` lists honoured rate inputs in `ignoredArgs`) - **not reproduced**: current `lease_pasture` returns an always-empty `ignoredArgs` even though it clamps rates and overrides caller acres with the bound field. Re-reported as PG-2 (the opposite drift).
+- F3 (prior: 65th paddock throws `TypeError`) - **not reproduced**: `src/farmbench/engine/housing.ts#establishPaddockResult` returns `RECORD_CAP_EXCEEDED` at 64 instead of throwing.

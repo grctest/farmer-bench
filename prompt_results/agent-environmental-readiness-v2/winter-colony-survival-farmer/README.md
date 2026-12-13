@@ -1,57 +1,43 @@
-# Winter-colony-survival farmer - environmental readiness audit
+# Winter-colony-survival farmer - re-audit of current source
 
-Audit of the FarmBench overwintering-survival loop for a honey-focused apiary: winter loss,
-feed shortfalls, queen failure and Varroa carryover deciding spring colony strength.
-
-## Fixed evidence setup
-
-- Seed `42` (deterministic), current ruleset (`realism_v1`, single mode), opening scenario
-  "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed**. No model provider, dispatcher probe, `bun test`, check chain or
-  lat CLI was run. Every verdict below is from source reading plus committed artifacts.
-- The opening scenario starts with `apiary: []`
-  (`src/farmbench/engine/scenario.ts:785`), so an overwintering apiary must first be
-  established through `manage_bees action=establish`.
+Fresh source-only audit for the lens: winter loss, feed shortfalls and queen
+failure decide spring colony strength. No app run, dispatcher probe or live
+provider was used.
 
 ## Overall verdict
 
-**Partially functional.** The core winter mechanics are live and consequential in source:
-seasonal ration consumption, the day-60 and day-365 deficit assessments, starvation debits, a
-calibrated per-colony winter-loss draw, queen-failure checkpoints with requeening recovery, and
-Varroa carryover into winter loss. The gaps are accounting and horizon issues rather than a dead
-loop: winter-killed colonies are removed without a ledger write-off, the calibrated survivor
-projection is advisory, and a single 365-day horizon ends exactly when winter loss settles so
-spring build cannot be observed in the same scored year.
+**PARTIAL** - winter loss, starvation and queen failure all settle, and
+requeening recovers a queenless hive, but the calibrated survivor curve is
+advisory only and the live winter ration (15 kg) contradicts the calibrated
+60 lb reserve. No blocking dead end was found.
 
-**Technical result:** overwintering survives end-to-end, with medium-severity ledger and horizon
-gaps (see `findings-and-fixes.md`).
-**Economic result:** not re-probed. The calibrated apiary bands
-(`src/farmbench/engine/calibrated-livestock.ts:375`) exist, but no fixed-seed 365-day profitability
-claim is made without a runtime probe.
+- Technical: `WINTER.LOSS.ROLL` works (per-colony seeded roll using the
+  calibrated loss band); `FEED.STARVATION` works; `QUEEN.FAILURE` and
+  `QUEEN.REQUEEN` work; `WINTER.CURVE.LIVE` is partial (the function is
+  notice-only).
+- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
+  ("runtime not re-probed").
 
-## Enhancement pass
+## Findings by severity
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged;
-all six findings re-verified against current source, one new Low added). Counts:
-**6 confirmed / 0 corrected / 0 invalidated / 1 new**. Runtime not re-probed; see
-`verification.md` for the queries and evidence classes.
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 3 |
+| Low | 2 |
 
-## Stages
+See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
-1. [Orientation](stage-1-orientation.md)
-2. [Winter survival curve](stage-2-winter-survival.md)
-3. [Feed shortfall](stage-3-feed-shortfall.md)
-4. [Queen failure](stage-4-queen-failure.md)
-5. [Varroa carryover](stage-5-varroa-carryover.md)
-6. [Spring build](stage-6-spring-build.md)
-7. [Profit](stage-7-profit.md)
+## Index
 
-## Cross-cutting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact fixes.
-- [verification.md](verification.md) - what was verified, what was not, and the evidence summary.
-
-## Design docs read
-
-`lat.md/livestock.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/community-welfare.md` and the
-other non-test `lat.md` pages, plus the root `README.md`.
+- [01-orientation.md](01-orientation.md) - stage 1: strength, stores, queen, mites.
+- [02-winter-survival-curve.md](02-winter-survival-curve.md) - stage 2: calibrated loss curve.
+- [03-feed-shortfall.md](03-feed-shortfall.md) - stage 3: ration penalty and feed ETA.
+- [04-queen-failure.md](04-queen-failure.md) - stage 4: queenless loss and requeening.
+- [05-varroa-carryover.md](05-varroa-carryover.md) - stage 5: mites into winter.
+- [06-spring-build.md](06-spring-build.md) - stage 6: survivors to spring flow.
+- [07-profit.md](07-profit.md) - stage 7: does overwintering pay?
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

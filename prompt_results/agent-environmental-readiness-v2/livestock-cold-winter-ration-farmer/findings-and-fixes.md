@@ -1,99 +1,194 @@
-# Findings and fixes — livestock cold winter ration
+# Findings and fixes - livestock cold-winter ration
 
-Severity counts: **High 1 · Medium 3 · Low 2.** Enhanced counts: **High 0 · Medium 3 · Low 3** (H1 regraded; NEW-01 added).
+Severity-ranked against the current tree. Evidence class: **source-verified** unless
+stated. Runtime was **not re-probed**: no dispatcher probe, test suite or model provider
+was used. Fixed setup for any future runtime check: seed 1, current ruleset, opening
+scenario, 365 days.
 
----
+Counts: **Critical 0, High 1, Medium 5, Low 3.**
 
-## High (H1 regraded to Low; kept here for traceability)
-
-### H1 (High -> Low). Confined housing silently assumes heated water
-
-- **Where:** `src/farmbench/engine/grazing.ts:559` (`const heated = input.waterHeated ?? input.housing === 'confined'`), called without `waterHeated` from `src/farmbench/engine/livestock-tick.ts:1337-1342`.
-- **What happens:** Any confined herd reports `frozenWaterFraction = 0` and `iceBreakingHoursPerDay = 0` even when no heater was installed. The heater/ice-breaking decision the winter persona is built around is bypassed by a default.
-- **Why it matters:** Unheated confined water never raises water demand, cuts intake, or charges labour; winter preparation at the trough is invisible to reserves and profit.
-- **Fix:** Default `heated` to the herd's actual water state (`waterQuality.heated` / installed heater), not to the housing kind. Pass `waterHeated: herd.waterQuality?.heated === true` from the tick. If confined barns are genuinely heated by construction, require an explicit persisted flag and charge for it. Add a test: confined + unheated + `tMinC = -15` yields a positive frozen fraction and ice-breaking hours.
-- **Re-verified / severity corrected (High -> Low):** the default is still at `src/farmbench/engine/grazing.ts:559`, but its practical claim is wrong in the current tree. The live water-availability path computes heating from real state (`herd.waterQuality?.heated` or heated troughs) at `src/farmbench/engine/livestock-tick-helpers.ts:206-215`; reserve coverage and frozen-water alerts do the same at `src/farmbench/engine/livestock-reserves.ts:321-323,789`; and one heating authority, `effectiveWaterHeated`, already exists at `src/farmbench/engine/livestock-husbandry.ts:728-738`. Moreover, the `frozenWaterFraction`/`iceBreakingHoursPerDay` outputs of `winterRationForHousing` are not consumed anywhere (see NEW-01), so the wrong default has no live economic consequence. It is localized helper drift, not a High capability gap.
-- **Improved fix:** In every `winterRationForHousing` caller pass `waterHeated: effectiveWaterHeated({ herd, housing, waterOps })` rather than only `waterQuality.heated`; then either consume the water outputs in the tick/wellbeing pass or delete them so the helper cannot mislead again.
-
----
-
-## Medium
-
-### M1. Cold feed uplift only fires outside the growing season
-
-- **Where:** `src/farmbench/engine/livestock-tick.ts:1328-1392` (block gated on `winterActive = !isPastureGrowingSeason(cropYearDay)`).
-- **What happens:** A freezing snap during the growing season still drives thermal-band cold penalties and wind-chill mortality (`:244-252`) but never raises `feedNeedPerHead`. Demand and mortality disagree on the same cold day.
-- **Fix:** Apply the temperature-driven uplift whenever `tMinC < 0`, independent of the stored-ration switchover. Keep `winterActive` only for the hay/silage substitution and bedding peak. Add a test with a sub-zero day inside the growing season.
-- **Re-verified:** `src/farmbench/engine/livestock-tick.ts:1327-1392` still gates the whole cold-uplift block on `winterActive = ... !isPastureGrowingSeason(cropYearDay)`; the thermal-band cold penalty is applied earlier at `:236-252` regardless of season. Confirmed.
-
-### M2. Never-bedded herds escape the winter bedding shortfall
-
-- **Where:** `src/farmbench/engine/livestock-husbandry.ts:807-828` (requires `beddingAgeDays !== null`).
-- **What happens:** A herd that has never been bedded returns `age = null` and gets no shortfall penalty, even though no bedding is worse than stale bedding. `beddingDryFor` also treats `null` as not dry.
-- **Fix:** Treat `null` as an unbounded age for the shortfall check (or as "no bedding" with its own stronger penalty). Distinguish "never recorded" from "freshly bedded" in the observation payload.
-- **Re-verified:** `winterBeddingShortfall` still returns inactive for `beddingAgeDays === null` at `src/farmbench/engine/livestock-husbandry.ts:811-828`; the caller passes `beddingAgeDays(herd, clockOrdinal)` at `:597`. Note `src/farmbench/engine/livestock-welfare.ts:150-155` already treats `null` as a separate "no bedding" case, so the two consumers disagree. Confirmed.
-
-### M3. Bedding freshness uses two different windows and ignores the year index
-
-- **Where:** `src/farmbench/engine/observe-alerts.ts:1639-1641` uses a 2-day window and `clock.day - beddingDay`; `src/farmbench/engine/observe-views.ts:2600-2606` also uses day-only arithmetic; `src/farmbench/engine/livestock-husbandry.ts:704`, `:786-804` use `BEDDING_DRY_DAYS = 7` and a year-aware `clockOrdinal`.
-- **What happens:** The alert can call bedding wet when the husbandry path calls it dry (or the reverse), and bedding refreshed in December reads as a huge or negative age in January.
-- **Fix:** Export one helper (e.g. `beddingAgeDays(herd, clockOrdinal)`) and use it in every observation and alert path; delete the 2-day literal. Add a year-boundary test.
-- **Re-verified:** the 2-day, day-only window is still at `src/farmbench/engine/observe-alerts.ts:1639-1641` (newborn cold-wet assessment) and the day-only `BEDDING_DRY_DAYS` arithmetic at `src/farmbench/engine/observe-views.ts:2600-2610`, while `src/farmbench/engine/livestock-husbandry.ts:704,786-804` is year-aware. `beddingAgeDays` is already exported, so the fix is a direct substitution. Confirmed.
+| Id | Severity | Summary |
+|---|---|---|
+| CW-01 | High | Confined housing silently assumes heated water while the tick freezes the trough |
+| CW-02 | Medium | Cold uplift applies only inside the calendar winter |
+| CW-03 | Medium | Wind-chill never raises feed demand; the uplift is flat and binary |
+| CW-04 | Medium | Bedding shortfall only harms poultry while bedding is charged to all herds |
+| CW-05 | Medium | `get_herd_status` water read is regime-blind and falls back to +10 C |
+| CW-07 | Medium | Status cover-days use baseline feed, not winter-uplifted need |
+| CW-06 | Low | No forecast-driven cold alert; danger is only same-day |
+| CW-08 | Low | A never-bedded herd is "wet" for cold-wet but exempt from winter shortfall |
+| CW-09 | Low | Bedding dryness has three windows and the view ignores the year boundary |
 
 ---
 
-## Low
+## CW-01 - Confined housing silently assumes heated water while the tick freezes the trough
 
-### [INVALIDATED] L1. Infinite coverage days can reach the agent surface
+- **Severity:** High
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/grazing.ts#winterRationForHousing` (547-590,
+  `heated = input.waterHeated ?? input.housing === 'confined'`);
+  `src/farmbench/engine/livestock-tick.ts` (1342-1347 calls it without `waterHeated`);
+  `src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd`;
+  `src/farmbench/tools/registry/field-work.ts#get_winter_ration` (1880-1890, passes
+  `effectiveWaterHeated`).
+- **Why:** a confined herd with no heater is projected with `frozenWaterFraction = 0` and
+  zero ice-breaking hours, but the live tick freezes the reserve unless
+  `waterQuality.heated` is true or a trough heater was bought. `get_winter_ration` returns
+  a third answer because it passes the effective heater. An agent can provision a confined
+  herd perfectly and still lose it to thirst.
+- **Exact fix:** delete the housing-based default. Every caller passes
+  `waterHeated: effectiveWaterHeated({ herd, housing, waterOps })`, so the projection, the
+  status and the tick share one heater authority. Housing should change only
+  `shelterThermalRelief`, never water temperature.
+- **Positive regression scenario:** a confined herd with no heater at -10 C projects a
+  0.75 frozen fraction in `winterRationForHousing`, `get_winter_ration`, `get_herd_status`
+  and the tick; installing a heater sets all four to 0.
+- **Negative regression scenario:** a herd with a trough heater keeps 0 frozen fraction and
+  unchanged bedding/ice-breaking numbers; a range herd's values are unchanged.
 
-- **Where:** `src/farmbench/engine/livestock-reserves.ts:284` returns `Number.POSITIVE_INFINITY` when daily need is 0; `UNBOUNDED_DAYS_SENTINEL` exists at `:352`.
-- **What happens:** JSON serialisation of `Infinity` becomes `null` or a string depending on the transport, which the agent may misread.
-- **Fix:** Clamp/sentinel coverage values at the boundary (`publishedCoverDays`) and document the sentinel in the tool output.
-- **Invalidated:** the boundary clamp already exists. `roundDays` maps every non-finite value to `999` (`src/farmbench/engine/livestock-reserves.ts:702-704`), and every published path goes through it: `feedDaysRemaining`/`waterDaysRemaining` at `:346-347`, `publishedCoverDays` at `:354-356` and `:401-405`, and `src/farmbench/engine/livestock-ration.ts:1558-1559`. `reserveCoverageDaysForHerd` (the only raw exported route) has no callers. No Infinity can reach the agent surface today.
+## CW-02 - Cold uplift applies only inside the calendar winter
 
-### [INVALIDATED] L2. Shelter does not reduce the base cold-band penalty
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-tick.ts` (1333-1397);
+  `src/farmbench/engine/grazing.ts#winterRationForHousing` (556-580) and
+  `#isPastureGrowingSeason` (75-78).
+- **Why:** the uplift is nested under `winterActive` (outside days 1-245). A frost on day
+  100 or 230 raises the thermal health penalty (bands are temperature-based) but not feed
+  demand, so the herd pays the cold cost without the ration response.
+- **Exact fix:** apply the uplift whenever the effective temperature is below the cold
+  threshold, independent of `winterActive`; keep the stored hay/silage switchover tied to
+  `winterActive` if that is the intended pasture rule.
+- **Positive regression scenario:** a day-100 night at -6 C raises feed need by the
+  ruminant uplift and draws reserve.
+- **Negative regression scenario:** a day-100 night at 12 C leaves the baseline ration
+  exactly as today.
 
-- **Where:** `src/farmbench/engine/livestock-tick.ts:244-252` (shelter scales only the wind-chill add-on) versus `src/farmbench/engine/livestock-ration.ts:1144-1149` (raw `tMinC` bands).
-- **What happens:** A barn cuts wind chill but not the -20 °C band penalty, so housing under-performs its documented purpose in extreme cold.
-- **Fix:** Route the band penalty through `mitigateThermalLoad`'s cold leg (which already has `coldFactor`) or scale the cold band by shelter before settlement.
-- **Invalidated:** the band penalty already goes through `mitigateThermalLoad`'s cold leg. The tick adds wind chill to the band penalty and then calls `mitigateThermalLoad` (`src/farmbench/engine/livestock-tick.ts:236-260`); that function splits heat from cold and multiplies the whole cold leg by `relief.coldFactor` (`src/farmbench/engine/livestock-ration.ts:1080-1092`), so a barn's 0.1 cold factor applies to the -20 °C band as well. The raw-band lines cited are the input to that mitigation, not the settled value.
+## CW-03 - Wind-chill never raises feed demand; the uplift is flat and binary
 
-## New findings (enhancement pass)
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-tick.ts` (244-252 wind-chill,
+  1342-1396 ration); `src/farmbench/engine/grazing.ts#winterRationForHousing` (564-569).
+- **Why:** `coldStressIndex`/`stressIsDangerous` drive a health/mortality penalty, but the
+  ration uplift keys only on `tMinC < 0`: a -2 C calm night and a -15 C wind-chilled night
+  get the same 12%/20%, and a windy -5 C night gets the -5 C ration. The agent cannot feed
+  for the cold it is warned about.
+- **Exact fix:** pass the effective temperature (`coldStressIndex(tMinC, windMs)`) into the
+  uplift trigger and scale the uplift monotonically from 0 to the published cap between
+  the cold threshold and the danger band.
+- **Positive regression scenario:** at -5 C with a 15 m/s wind (wind-chill near -15 C) the
+  ruminant uplift is larger than on a calm -5 C night, and reserve draw increases.
+- **Negative regression scenario:** a calm -2 C night keeps the current 12% uplift; a +2 C
+  night keeps 0.
 
-### NEW-01. `winterRationForHousing` water outputs have no consumer
+## CW-04 - Bedding shortfall only harms poultry while bedding is charged to all herds
+
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock.ts` (400-520 need for every herd, draw and
+  notice); `src/farmbench/engine/livestock-tick.ts#adjustedHealthPct` (379-399).
+- **Why:** `adjustedHealthPct` deducts 0.25 health for a shortfall only when the species is
+  layer or broiler on a Night tick; cattle, sheep, swine and feedlot get a notice with no
+  consequence. Bedding is charged for every herd with head regardless of housing, and only
+  `straw-bedding` lots count. The winter bedding decision is cosmetic for the species the
+  lens is about and unavoidable for grazing stock.
+- **Exact fix:** apply a condition/health consequence to all housed species on a shortfall
+  (or explicitly document poultry-only), gate the need on confined/housed herds, and list
+  accepted SKUs plus an `enablingTool` in the shortfall notice.
+- **Positive regression scenario:** a beef herd with no bedding for a week loses
+  condition/health and shows the notice with an enabling tool.
+- **Negative regression scenario:** a herd on pasture with zero bedding consumes nothing
+  and keeps its health; a poultry flock's 0.25 deduction is unchanged.
+
+## CW-05 - `get_herd_status` water read is regime-blind and falls back to +10 C
+
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/tools/registry/foundation.ts#herdStatus` (304-309,
+  351-358); `src/farmbench/engine/water-operations.ts#waterSystemStatus` (272-312).
+- **Why:** the herd weather is resolved regime-aware, but `waterSystemStatus` re-derives
+  the frozen fraction from `dailyWeather(seed, day)` without the climate regime, and
+  `tMinC` falls back to `10` when the read fails. Under a non-neutral regime the frozen
+  share the agent plans with differs from the tick's, and an unresolvable weather day
+  reads as warm instead of failing closed.
+- **Exact fix:** pass the already-resolved regime-aware `DailyWeather` (or
+  `weatherForStateRead` with `state.climate`) into `waterSystemStatus`, and replace
+  `?? 10` with an explicit unavailable marker and an alert.
+- **Positive regression scenario:** under a cold climate regime, `get_herd_status` frozen
+  share equals `waterAvailabilityForHerd`'s frozen share for the same herd and day.
+- **Negative regression scenario:** in the neutral regime every value is unchanged.
+
+## CW-07 - Status cover-days use baseline feed, not winter-uplifted need
+
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/tools/registry/foundation.ts#herdStatus` (363-370);
+  `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` (296-350).
+- **Why:** `reserveQualityReport` receives `dailyFeedKg: animal.daily_feed_kg_per_head`, not
+  the winter hay/silage ration or cold uplift that the Night tick settles. In winter the
+  reported cover days are too long, so an agent waits too long before buying feed while
+  the tick is already drawing down faster.
+- **Exact fix:** compute the daily need through the same `winterRationForHousing`/cold
+  uplift path the tick uses (and the effective water heater), then pass it to
+  `reserveQualityReport`.
+- **Positive regression scenario:** on a -10 C winter day, status cover days match
+  `reserve / (winterRation + uplift) * head` and the tick's draw for the same herd.
+- **Negative regression scenario:** in the growing season the cover days are unchanged.
+
+## CW-06 - No forecast-driven cold alert; danger is only same-day
 
 - **Severity:** Low
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/engine/grazing.ts:547-590` (`frozenWaterFraction`, `iceBreakingHoursPerDay`); consumers `src/farmbench/engine/livestock-tick.ts:1337-1392`, `src/farmbench/engine/livestock.ts:415-421`, `src/farmbench/engine/livestock-nutrition.ts:49-58`.
-- **Why:** every caller uses only hay/silage/bedding kilograms. The frozen-water and ice-breaking-hour outputs are never read, so even with a correct `waterHeated` input the "heater versus ice-breaking labour" mechanic is dead. Water availability and frozen-water alerts are computed separately (`livestock-tick-helpers.ts:206-215`; `livestock-reserves.ts:321-323,789`).
-- **Fix:** either consume `iceBreakingHoursPerDay` as owner/labour hours (and `frozenWaterFraction` as a water-quality input) in the Night pass, or delete the fields and document that water heating is owned by the water-operations path.
-- **Positive regression:** an unheated confined herd at `tMinC = -15` shows a positive frozen fraction and a non-zero ice-breaking labour line; a heated herd shows zero.
-- **Negative regression:** heated herds and herds with no stored ration keep today's hay/silage and bedding amounts bit-for-bit.
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/observe-views.ts` herd projection (3550-3570);
+  `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (303-315).
+- **Why:** `COLD_STRESS_DANGER` is raised on the completed night and the observation
+  exposes only today's `windChillC`/`coldDanger`. `weatherForStateRead` can resolve a
+  future day, but no alert or readout offers tomorrow's cold with enabling tools, so
+  preparation always happens after the loss.
+- **Exact fix:** add a next-day forecast alert when `coldStressIndex` is at or below
+  `COLD_DANGER_WINDCHILL_C`, carrying `enablingTool` hints for shelter, heater and feed.
+- **Positive regression scenario:** the evening before a -20 C wind-chill night the
+  observation shows the alert with shelter/heater/feed tools.
+- **Negative regression scenario:** a mild next day adds no alert and the observation
+  payload is otherwise unchanged.
 
-## Enhancement pass summary
+## CW-08 - A never-bedded herd is "wet" for cold-wet but exempt from winter shortfall
 
-| Finding | Disposition | Evidence |
-|---|---|---|
-| H1 confined housing heated-water default | Corrected (High -> Low) | `grazing.ts:559`; `livestock-tick-helpers.ts:206-215`; `livestock-reserves.ts:321-323,789`; `livestock-husbandry.ts:728-738` |
-| M1 cold uplift only off-season | Confirmed | `livestock-tick.ts:1327-1392` |
-| M2 never-bedded herd escapes shortfall | Confirmed | `livestock-husbandry.ts:597,811-828`; `livestock-welfare.ts:150-155` |
-| M3 bedding windows/year index | Confirmed | `observe-alerts.ts:1639-1641`; `observe-views.ts:2600-2610`; `livestock-husbandry.ts:704,786-804` |
-| L1 Infinity on the agent surface | Invalidated | `livestock-reserves.ts:346-347,354-356,401-405,702-704`; `livestock-ration.ts:1558-1559` |
-| L2 shelter does not cut cold band | Invalidated | `livestock-ration.ts:1080-1092`; `livestock-tick.ts:236-260` |
-| NEW-01 winterRation water outputs unconsumed | New (Low) | `grazing.ts:547-590`; `livestock-tick.ts:1337-1392` |
+- **Severity:** Low
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-husbandry.ts#beddingDryFor` (785-791) and
+  `#winterBeddingShortfall` (810-827).
+- **Why:** `beddingDryFor` returns false for a null age (worst case), while
+  `winterBeddingShortfall` returns inactive for null age (exempt). An agent that never
+  beds sees cold-wet risk but no winter shortfall debit.
+- **Exact fix:** treat null as stale in `winterBeddingShortfall` (or as unknown in both),
+  since no bedding is not dry bedding.
+- **Positive regression scenario:** a never-bedded ruminant in freezing weather gets the winter shortfall debit.
+- **Negative regression scenario:** recently bedded herds are unaffected.
 
-Counts: confirmed 3, corrected 1, invalidated 2, superseded 0, needs-runtime 0, new 1. All source-verified; runtime not re-probed.
+## CW-09 - Bedding dryness has three windows and the view ignores the year boundary
 
-<!-- closure-pass:start -->
-## Closure pass
+- **Severity:** Low
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-husbandry.ts#BEDDING_DRY_DAYS` (703);
+  `src/farmbench/engine/care.ts#beddingStalenessPenaltyPerDay` (467-473);
+  `src/farmbench/engine/observe-views.ts` (3595-3610);
+  `src/farmbench/engine/observe-alerts.ts` (1665-1671).
+- **Why:** the tick uses 7 days, care hardcodes 7 with a year-aware age, the observation
+  view computes `clock.day - beddingDay` (negative across New Year, reading stale bedding
+  as dry), and the newborn alert uses a 2-day window. The same concept is measured four
+  ways.
+- **Exact fix:** export one `dryBeddingWindowDays` and one year-aware `beddingAgeDays`, and
+  call them from the view, the alert and the care penalty.
+- **Positive regression scenario:** bedding set on day 360, observed on day 5, is stale (age 10) everywhere.
+- **Negative regression scenario:** same-year behaviour is unchanged.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| H1 confined housing heated-water default | Low | BY-DESIGN lat.md/tests/unit-engine.md:1177 | Published test spec: "confined barns stay heated: no freeze, no ice labor; range freezes"; default at `grazing.ts:559`. |
-| M1 cold uplift only off-season | Medium | OPEN | `livestock-tick.ts:1328-1392` still gates the whole uplift block on `winterActive`; the thermal penalty applies regardless at `:236-252`. |
-| M2 never-bedded herd escapes shortfall | Medium | DUPLICATE prompt_results/agent-environmental-readiness-v2/cold-wet-newborn-farmer/findings-and-fixes.md#NEW-02 | Same `beddingAgeDays === null` skip at `livestock-husbandry.ts:816-823`. |
-| M3 bedding windows/year index | Medium | DUPLICATE prompt_results/agent-environmental-readiness-v2/cold-wet-newborn-farmer/findings-and-fixes.md#M1 | Same 2-day/day-only versus year-aware `beddingAgeDays` inconsistency (`observe-alerts.ts:1639-1641`; `observe-views.ts:2600-2610`; `livestock-husbandry.ts:786-804`). |
-| NEW-01 winterRation water outputs unconsumed | Low | OPEN | `grazing.ts:547-590`; no caller reads `frozenWaterFraction`/`iceBreakingHoursPerDay` (`livestock-tick.ts:1337-1392`). |
+---
 
-L1 and L2 were already invalidated in the enhancement pass (clamped coverage sentinel; shelter applies to the whole cold leg) and are not re-dispositioned.
-<!-- closure-pass:end -->
+## Verified-correct (not re-reported)
+
+- `RUMINANT_COLD_UPLIFT`, `MONOGASTRIC_COLD_UPLIFT`, `winterRationForHousing` and the
+  `coldStressIndex`/`stressIsDangerous` helpers exist and are live.
+- `dailyMortality` and `reserveCoverageDays` are real settlement/read authorities.
+- Housing placement (`create_housing`, `move_herd`) mutates state and enforces capacity.

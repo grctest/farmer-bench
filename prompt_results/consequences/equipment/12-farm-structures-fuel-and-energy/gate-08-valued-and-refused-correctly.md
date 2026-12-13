@@ -1,19 +1,24 @@
-# Gate 8 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-**Verdict: Partial (source-verified).**
+Structure/asset and stored-product outlets consume the same condition,
+spoilage, safety and grade truth; no caller label or weaker outlet launders it.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | `sell_structure`, diesel sale/burn/collateral/hire/feed/insurance, stored-product sale |
-| Handler | `sell_structure` (`structures.ts:137`), `fuelLotOutletGate` (`fuel-pricing.ts:166`), `failedStorageSpoilageFactor` (`infrastructure-assets.ts:1172`) |
-| Engine mutation | structure removed; diesel lot refused if contaminated; lot quality drives price |
-| Scheduler / Night caller | n/a |
-| Persisted state | structures list; lot quality |
-| Observation | `ignoredArgs`; gate `code`/`detail` |
-| Recovery action | `get_inventory` disposal |
-| Buyer / disposal gate | `fuelLotExitGate` across `FUEL_LOT_EXIT_OUTLETS`; collateral value 0 for contaminated (`:127`) |
-| Ledger / NAV | proceeds net of 3% commission + transport (`auctionSettlement`, `structures.ts:196`); diesel disposal cost only |
-| Exact source symbol | `fuelLotOutletGate`, `structuresToolEntries` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-Diesel is refused at every outlet and caller grade/price/buyer labels are ignored and echoed (`ignoredLotOutletArgs`). Structure sale ignores caller prices. Gap: a damaged protected structure still grants full yield/frost benefit before sale (F12-1), so its economic service is not valued from the same condition truth.
+- Structure resale prices the condition-adjusted basis; sale ignores caller
+  price/transport and echoes them; in-use and liened assets are refused.
+- Stored grain settles through `effectiveGradeForLot` and
+  `settledLotPriceCents`, so bin spoilage and mycotoxin reach the outlet.
+- Fuel grade gates every outlet (`fuelLotExitGate`), including burn, sale,
+  collateral, custom hire, feed diversion and insurance.
+- Refused lots pay zero with a disposal cost across outlets.
+- Power export refuses below a live grid.
+
+## Gaps
+
+- Protected-crop benefit does not consume the structure condition, so a damaged structure still yields as if sound (F1).
+- A greenhouse with a standing crop can be sold and its seams cleared (F4).
+
+## Verdict
+
+Valuation is state-derived; protected-cultivation condition truth is not consumed.

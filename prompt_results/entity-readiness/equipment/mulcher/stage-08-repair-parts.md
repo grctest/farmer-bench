@@ -1,34 +1,21 @@
-# Stage 8 — Repair and parts
+# Stage 8: Repair and parts
 
-**Question:** Does `repairQuoteCents`/`repairDowntimeDays`/`repairToolEntries` expose all three paths with an exact schema, consume nothing on rejection, and restore condition/hours to the quote?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial (prompt drift) | source-verified |
+Trace: `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts:51`)
+→ `machineRepairQuote` (`src/farmbench/engine/machinery.ts:1180`) →
+`repairQuoteCents`/`repairDowntimeDays` → `outOfService`/`readyTick` →
+`completeReadyRepairs` (`src/farmbench/engine/machinery-system.ts:1071`) →
+`applyIdempotentRepair` (`machinery.ts:2655`).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Repair schema with vendor/express/conditionGain | `repairToolEntries` `src/farmbench/tools/registry/machinery-repair.ts:43` | source-verified | Pass |
-| Parts 0/5/2, downtime 2 or 4 base | `repairPartsDelayDays` `machinery.ts:980`; `repairDowntimeDays` `:994` | source-verified | Pass |
-| Express ×1.5 cash, −1 day; yard half cash, −1 day | `repairQuoteCents` `:1025`; `machinery-repair.ts:277` | source-verified | **Drift** |
-| Yard skill ≥0.5, 4 crew-hours | `machinery-repair.ts:136`, `:30` | source-verified | Pass |
-| Rejected quote consumes nothing | early returns `machinery-repair.ts:83-110` | source-verified | Pass |
-| Restored condition matches quote | `repairMachine` + `conditionGainApplied` | source-verified | Pass |
-
-## Trace
-
-`repair_machine` → handler → gain clamp → quote/downtime → `repairMachine` → `outOfService`/`readyTick` → ledger post → invariants.
-
-## Specifics and gaps
-
-- Prompt says downtime is "2 or 4 days plus parts delay, express at 1.5×"; current formula also subtracts a day for express and a day for yard.
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Parts 0/5 peak/2 baseline | `repairPartsDelayDays` `machinery.ts:1033-1039` | Matches | source-verified |
+| Downtime 2 or 4 days | `repairDowntimeDays` `machinery.ts:1047-1075` | base 2 (gain ≤20)/4, min 1 | source-verified |
+| Express 1.5× | `REPAIR_EXPRESS_MULTIPLIER` `machinery.ts:1030` | Matches | source-verified |
+| Yard half cash, skill ≥0.5, 4 crew-hours | `machinery-repair.ts:39`; `machinery.ts:1215-1218`; gates `machinery-repair.ts:177, 223`; hours `489` | Matches | source-verified |
+| Exact schema for all three paths | `machinery-repair.ts:61-100` | `express`, `vendor` admitted | source-verified |
+| Rejected quote consumes neither days nor parts | gates `machinery-repair.ts:136-260` before posting `416` | No mutation | source-verified |
+| Restored condition/hours match the quote | `machineRepairQuote` `machinery.ts:1201-1228`; `applyIdempotentRepair` `2655-2671` | Yes, capped at 100 | source-verified |

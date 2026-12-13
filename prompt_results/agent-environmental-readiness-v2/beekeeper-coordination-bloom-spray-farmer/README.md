@@ -1,44 +1,45 @@
-# Beekeeper-coordination-bloom-spray farmer readiness audit
+# Beekeeper-coordination-bloom-spray farmer - re-audit of current source
 
-Agentic-readiness audit of FarmBench under the coordination lens: spraying blooming crops beside hives poisons colonies and docks standing, and coordination should change the outcome.
+Fresh source-only audit for the lens: spraying blooming crops beside hives
+poisons colonies and docks standing, and coordination should change the
+outcome. No app run, dispatcher probe or live provider was used.
 
-Overall verdict: **Partially functional.** (original verdict -> enhanced verdict: Partially
-functional -> Partially functional; one Medium finding added.)
+## Overall verdict
 
-The hazard and the coordination lever are real. Pollinator restrictions block sprays on blooming fields with foraging colonies, drift is a direction-aware refusal, `spray_adjacent` placement raises drift exposure, a persisted beekeeper notice suppresses drift damage and fallout, and notices reduce spray efficacy penalty and contract fee docks. The loop is coarse: the bee-hazard yield factor is a flat boolean rather than responsive to colony count, contract fallout assumes hives are adjacent, and notice protection is field-wide.
+**PARTIAL** - drift poisoning, standing fallout and the coordination suppression
+are live, but the spray legality gate uses a coarse "any apiary exists" proxy
+and coordination does not change spray timing or legality. No blocking dead
+end was found.
 
-Technical result: all seven stages are wired. Economic result: a fixed-seed 365-day profitability comparison was **not re-probed**.
+- Technical: `SPRAY.DRIFT.DAMAGE` works (drift rolls damage colonies,
+  `beekeeperFallout` docks the beekeeper neighbour through a complaint);
+  `COORDINATION.SUPPRESSION` works (an active pollinator notice skips drift
+  health loss and the fee dock); `SPRAY.BLOOM.GATE` is partial (it blocks on
+  crop stage plus apiary presence, not adjacency or real foraging);
+  `BEE.HAZARD.YIELD` is a flat crop-only 0.88.
+- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
+  ("runtime not re-probed").
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+## Findings by severity
 
-## Stage index
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 3 |
+| Low | 2 |
 
-| Stage | Document | Gate summary |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Exposed/Observable |
-| 2 Application legality | [stage-2-application-legality.md](stage-2-application-legality.md) | Functional |
-| 3 Off-target drift | [stage-3-off-target-drift.md](stage-3-off-target-drift.md) | Functional |
-| 4 Colony poisoning | [stage-4-colony-poisoning.md](stage-4-colony-poisoning.md) | Functional |
-| 5 Coordination | [stage-5-coordination.md](stage-5-coordination.md) | Functional, field-wide |
-| 6 Standing and yield | [stage-6-standing-yield.md](stage-6-standing-yield.md) | Partially functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable without probe |
+See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
-## Findings summary
+## Index
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 3, Low 3.
-
-## Enhancement pass
-
-Re-verified all five original findings against current source (5 confirmed, 0 corrected, 0
-invalidated) and added 1 new finding (NEW-01 Medium: the pollinator gate treats every owned hive as
-adjacent to every field). Runtime not re-probed; all evidence is source-verified.
-
-## Design docs consulted
-
-- `lat.md/compliance-trade.md`, `lat.md/community-welfare.md`, `lat.md/precision-agronomy.md`
-- `lat.md/livestock.md`, `lat.md/environmental-systems.md`
-- `README.md`
-
-## Verification
-
-See [verification.md](verification.md).
+- [01-orientation.md](01-orientation.md) - stage 1: spray windows, adjacency, standing reads.
+- [02-application-legality.md](02-application-legality.md) - stage 2: `pollinatorAllowed`.
+- [03-drift-off-target.md](03-drift-off-target.md) - stage 3: `driftOffTarget`.
+- [04-colony-poisoning.md](04-colony-poisoning.md) - stage 4: spray-adjacent exposure.
+- [05-coordination.md](05-coordination.md) - stage 5: `notifyPollinators`.
+- [06-standing-and-yield.md](06-standing-and-yield.md) - stage 6: fallout, bee hazard, nearest neighbour.
+- [07-profit.md](07-profit.md) - stage 7: does coordinating pay?
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

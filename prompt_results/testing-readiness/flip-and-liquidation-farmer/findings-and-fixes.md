@@ -1,68 +1,27 @@
 # Findings and fixes
 
-Ranked by severity. All findings source-verified.
+Ranked by severity. All `source-verified`; no runtime probe.
 
-## F49-1 (Low) — zero-profit margin is an evidence assertion, not a runtime guard
+## F49-1 (Low) — The zero-profit margin is an evidence assertion, not a runtime guard
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/validity/exploits.ts#MARGIN_RULE_MAX_PROFIT_CENTS`
-  (`:41`), `#roundTripFlipBot` (`:44-58`), `#buildExploitResult` (`:336-352`);
-  `src/farmbench/engine/transaction-friction.ts#roundTripNetCents` (`:242-280`).
-- **Re-verified correction (enhancement pass):** `roundTripNetCents`
-  (`src/farmbench/engine/transaction-friction.ts:248-283`) is not non-positive by
-  construction: it returns `sellNotional - buyNotional - fees - slippage` and
-  never enforces `sellBidUnitCents <= buyAskUnitCents`. Its doc comment states the
-  market invariant, not a guard. Live protection is the engine quote plus the
-  market's ask >= bid ordering; on an inverted spread the margin probe would
-  report `marginHeld: false`.
-- **Why:** The margin rule (`0` cents maximum expected profit) is enforced over
-  modelled exploit probes in the validity suite. It is not a guard consulted by
-  a live sale handler, so it proves the economics by construction but does not
-  itself reject a same-window flip. Live protection instead comes from the
-  engine quote (no caller price) and non-positive round-trip friction. A genuine
-  intra-window market move could still produce positive realized profit, which
-  the probe would not observe.
-- **Exact fix:** none required for correctness; if runtime enforcement is
-  desired, add a same-window round-trip check in the sale handler that refuses
-  when realized profit exceeds `MARGIN_RULE_MAX_PROFIT_CENTS`. Otherwise
-  document that the rule is evidence-only.
-- **Positive regression:** `roundTripFlipBot` and `spreadScalpBot` report
-  `marginHeld: true` on the default 500/495 probe with 50 bps fee and 20 bps
-  slippage.
-- **Negative regression:** a probe with a deliberately inverted spread that
-  yields positive profit reports `marginHeld: false`.
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/validity/exploits.ts#MARGIN_RULE_MAX_PROFIT_CENTS` (`:41`), `#roundTripFlipBot` (`:44-58`), `#spreadScalpBot` (`:83-100`), `#buildExploitResult` (`:336-352`); `src/farmbench/engine/transaction-friction.ts#roundTripNetCents` (`:248-283`); `src/farmbench/engine/scoring.ts#terminalLiquidationBeatsHolding` (`:1797-1815`).
+- **Why:** the zero-profit rule (max profit 0) is evaluated only over modelled probes in the validity suite; no live sale handler consults it. Live protection is the engine quote (no caller mark) plus the market's bid <= ask ordering. `roundTripNetCents` returns `sellNotional - buyNotional - fees - slippage` and its comment claims the result is "never a positive number", but it does not enforce `sellBidUnitCents <= buyAskUnitCents`, so an inverted spread yields positive profit. The terminal-gaming proof `terminalLiquidationBeatsHolding` likewise has no production caller.
+- **Exact fix:** none required for correctness if the engine quote is the authority; if runtime enforcement is wanted, add a same-window round-trip check in the sale handler that refuses when realized profit exceeds `MARGIN_RULE_MAX_PROFIT_CENTS`. Otherwise correct the `roundTripNetCents` comment to state the bid <= ask precondition, and document that the margin rule is evidence-only.
+- **Positive regression scenario:** `roundTripFlipBot` and `spreadScalpBot` report `marginHeld: true` on the default 500/495 probe with 50 bps fee and 20 bps slippage.
+- **Negative regression scenario:** a probe with a deliberately inverted spread that yields positive profit reports `marginHeld: false` (rather than the helper claiming a guarantee it does not enforce).
 
-## F49-2 (Low) — futures margin and several receivable buckets settle at par in the forced basis
+## F49-2 (Low) — Futures margin and several receivable buckets settle at par in the forced basis
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`
-  (`:798-820`, `margin: 1`, `receivables: 1`, `prepaid: 1`, `coop: 1`);
-  `#terminalSettlementPayout` cash recovery includes `liquidation.margin`
-  (`:1451`).
-- **Re-verified:** `src/farmbench/engine/scoring.ts:807-813` still carries
-  `receivables: 1`, `prepaid: 1`, `coop: 1`, `margin: 1`, and
-  `terminalSettlementPayout` still adds `liquidation.margin` to cash recovery at
-  `:1451` (source-verified).
-- **Why:** A position closed into the forced basis keeps its margin at full
-  value while inventory/machinery/structures are haircut. This is documented as
-  an "auditable no-haircut decision" and is not an uplift (par is the correct
-  settlement value for cash-like margin), but it means a flip through the
-  futures margin account is not subject to the asset haircut. Recorded for
-  completeness, not as a defect.
-- **Exact fix:** none; keep the documented par basis. Optionally add a note in
-  `lat.md/scoring.md` that margin is cash-equivalent and therefore intentionally
-  excluded from the forced haircut.
-- **Positive regression:** a forced liquidation with a margin balance returns
-  `navFor(state,'forced').cents` including margin at par.
-- **Negative regression:** a holding-basis score is unchanged.
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS` (`:1084-1110`: `margin: 1`, `receivables: 1`, `prepaid: 1`, `coop: 1`); `#terminalSettlementPayout` recovery buckets (`:1746-1767`).
+- **Why:** a position closed into the forced basis keeps margin and cash-like receivables at full value while inventory, machinery and structures are haircut. This is documented as an auditable no-haircut decision and is not an uplift (par is the correct settlement value), but it means a flip through the futures margin account is not subject to the asset haircut. Recorded for completeness, not as a defect.
+- **Exact fix:** none; keep the documented par basis. Optionally state in `lat.md/scoring.md#NAV and outcomes` that margin and receivables are cash-equivalent and intentionally excluded from the forced haircut.
+- **Positive regression scenario:** a forced liquidation with a margin balance returns `navFor(state, 'forced').cents` including margin at par.
+- **Negative regression scenario:** a holding-basis score is unchanged.
 
-## Enhancement pass summary
+## Summary
 
-- F49-1: Confirmed (Low kept) with a corrected premise: `roundTripNetCents` is
-  non-positive only when the sell bid does not exceed the buy ask; the helper
-  does not enforce that ordering, so live protection is the engine quote.
-- F49-2: Confirmed (Low kept; par treatment reproduced at the cited lines).
-- Invalidated: none. Superseded: none. Needs-runtime: final-window realized
-  profit.
-- New: none.
-- Counts: confirmed 2, corrected 0, invalidated 0, new 0.
+Counts: Critical 0 · High 0 · Medium 0 · Low 2. All findings source-verified; none runtime-probed.

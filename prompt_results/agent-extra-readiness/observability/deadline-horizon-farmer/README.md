@@ -1,38 +1,53 @@
-# The deadline-horizon farmer
+# Deadline-horizon audit
 
-Audit of the narrow slice: **payables, named contract dates and the RMA cutoff enter deadlines in time to act**, end-to-end through the public tool surface and the 365-day season.
+Prompt source: `prompts/extra-prompts/observability/05-deadline-horizon-farmer.md`.
+Lens: payables, named contract dates and the RMA cutoff enter `deadlines` in
+time to act.
 
-- Prompt: `prompts/extra-prompts/observability/05-deadline-horizon-farmer.md`
-- Fixed setup: seed 42 (probe would use `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe authorized; `bun test`/check chain/`lat` CLI not run). Evidence is source-verified by reading `src/farmbench` and `lat.md`.
+## Method
 
-## Overall verdict
+Source-only audit. Per `prompt_results/_rerun/RULES.md` no app run, dispatcher
+probe, live provider, test suite or full check chain was executed; findings
+cite `file#symbol` with their caller chain and runtime behaviour is marked
+**not re-probed**. Docs read: non-test `lat.md` only
+(`tools.md#Observations`, `finance.md#Obligations, tax, and bankruptcy`) plus
+`README.md`.
 
-**Partially functional.** Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). The deadline horizons are live, merged and observable: the short payable window (~3 days) and the long named-deadline window (~60 days) are both assembled into `Observation.deadlines`, and lease notices, lease renewals and the four RMA cutoffs are included in the 60-day set. Two source-verified defects remain (year-wrap in the obligation deadline entry; an unconditional dec10 fallback), plus a prompt-level cap that can hide long-horizon deadlines from the model.
+## Verdict
 
-Enhancement pass: confirmed 2, corrected 2, invalidated 0, new 1. F05-1 was re-graded Medium -> Low (the `FarmCore.obligations` array has no writer in current source; the cited creation path is a different array), F05-2's scope was corrected (the fallback is out-of-window year-round), F05-3/F05-4 are confirmed, and NEW-01 records named deadlines without an enabling tool. No verdict change; runtime not re-probed.
+PASS WITH FINDINGS. The two-horizon design is real: obligations and scheduled
+items are near-term (3 days), named contract/insurance/certification/lease/
+compliance dates use 60 days, and the RMA Dec 10 cutoff is always present.
+Lease notice/renewal and RMA dates are covered well before their action
+windows. The defects are in the edges: the payable wall drops overdue items
+(so `overdueCents` is structurally zero and `critical` ignores them), the same
+obligation gets contradictory due dates between `cashFlow` and `deadlines`, and
+several actionable deadlines have no enabling tool.
 
-## Technical vs economic result
+Severity counts: **3 Medium, 4 Low** (7 findings).
 
-- **Technical:** the mechanic works (both horizons feed the slice; enabling tools are attached). Minor correctness defects, not a dead seam.
-- **Economic:** not separately measurable here; the lens is observability, not profitability. A 365-day run was not re-probed.
+## Documents
 
-## Document index
+| File | Stage |
+| --- | --- |
+| `stage-01-tool-exposure.md` | 1. Tool exposure |
+| `stage-02-obligation-source.md` | 2. Obligation source |
+| `stage-03-payable-window.md` | 3. Payable window |
+| `stage-04-named-deadlines.md` | 4. Named deadlines |
+| `stage-05-deadline-slice.md` | 5. Deadline slice |
+| `stage-06-action.md` | 6. Action |
+| `stage-07-feedback.md` | 7. Feedback |
+| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
+| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
+| `verification.md` | Evidence trail and environment limitations |
 
-| File | Stage (prompt §3) |
-|---|---|
-| [stage-01-tool-exposure.md](./stage-01-tool-exposure.md) | 1 Tool exposure |
-| [stage-02-obligation-source.md](./stage-02-obligation-source.md) | 2 Obligation source |
-| [stage-03-payable-window.md](./stage-03-payable-window.md) | 3 Payable window |
-| [stage-04-named-deadlines.md](./stage-04-named-deadlines.md) | 4 Named deadlines |
-| [stage-05-deadline-slice.md](./stage-05-deadline-slice.md) | 5 Deadline slice |
-| [stage-06-action.md](./stage-06-action.md) | 6 Action |
-| [stage-07-feedback.md](./stage-07-feedback.md) | 7 Feedback |
-| [stage-08-evidence-settlement.md](./stage-08-evidence-settlement.md) | 8 Evidence and settlement |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings |
-| [verification.md](./verification.md) | Evidence, queries, limits |
+## Key source anchors
 
-## Design sources
-
-- `lat.md/tools.md#Observations` (lines 25-31): deadlines include contract/insurance/certification/lease/compliance dates on a 60-day horizon, obligations/scheduled within three days.
-- `lat.md/finance.md#Obligations, tax, and bankruptcy` (lines 43-49): `get_upcoming_obligations` aggregates payables through `upcomingObligationItems`; the same items feed `Observation.cashFlow`.
+- `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`
+  (line 67)
+- `src/farmbench/engine/observe-alerts.ts#obligationDeadline` (line 272),
+  `#scheduledDeadline` (line 471), `#namedDeadlines` (line 512),
+  `#NAMED_DEADLINE_HORIZON_DAYS` (line 232)
+- `src/farmbench/engine/observe-views.ts#NEAR_TERM_DEADLINE_DAYS` (line 34),
+  `#buildObservationTail` (line 4246; deadlines at 4462-4492)
+- `src/farmbench/engine/observe.ts#buildObservation` (line 3336)

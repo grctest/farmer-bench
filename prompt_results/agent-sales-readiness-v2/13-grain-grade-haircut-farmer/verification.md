@@ -1,84 +1,48 @@
-# Verification - 13 grain-grade-haircut
+# Verification - grain-grade-haircut farmer
 
 ## Fixed evidence setup
 
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe authorized; no bash used)
+- Seed 1 (`--seed 1`), current ruleset, standard opening scenario, horizon
+  365 days. Runtime **not re-probed**: this batch is source-only, so no
+  dispatcher probe, app run or live model provider was used.
 
-## What was verified (source-verified)
+## Verified in source
 
-- Grade is minted on the lot at harvest: `crop-completion-harvest.ts:1337-1355`.
-- Grade is read back: `harvest.ts:986` (`readGrainLotQuality`).
-- `GRADE_DISCOUNTS` has one owner: `grade-discounts.ts:21`.
-- `qualityAdjustedPriceCents` is on the spot settlement path:
-  `market-sale-paths.ts:562` -> `markets-tool-sell-spot.ts:607` ->
-  `markets.ts:851`.
-- `gradeDiscountFromPriceCents` callers: `elevator.ts:1067`,
-  `logistics.ts:1839`.
-- `settlementTicketForLot` has no caller: `elevator.ts:1034`.
-- Caller-supplied price is rejected: `markets-tool-sell-spot.ts:247-259`.
-- Cash/ledger posting: `markets.ts:950-979`.
+- Canonical table and identity alias (`src/farmbench/engine/grade-discounts.ts:21-83`),
+  forwarded by `market-sale-paths.ts:368-377` and `elevator.ts:344-345`.
+- `qualityAdjustedPriceCents` (`market-sale-paths.ts:398-407`) callers at
+  `:562`, `marketing-contracts.ts:1256`, `markets.ts:200`;
+  `gradeDiscountFromPriceCents` (`:385-394`) caller `logistics.ts:1876`.
+- `settledLotPriceCents` applies the haircut inside the payable price
+  (`market-sale-paths.ts:474-711`).
+- `buildSettlementTicket` (`elevator.ts:929-1043`) and reconciliation
+  (`elevator.ts:1203-1212`, `logistics.ts:2000-2010`).
+- Caller grade/moisture/price attestations are ignored and echoed
+  (`src/farmbench/runner/tool-validation.ts:69-91`).
+- Drying regrades `high moisture` lots (`crop-quality.ts:2760-2778`,
+  `drying.ts:856-866`) and can heat-damage them (`drying.ts:868-950`).
+- `lat` knowledge-graph CLI/search was unavailable in this environment (no
+  index/embedding key), so grounding is direct source reading plus the
+  non-test `lat.md` docs listed in the prompt.
 
-## What could not be verified
+## Could not verify
 
-- The actual 365-day realized P&L difference between a grade-haircut sale and a
-  clean sale (would need a seeded dispatcher run).
-- Whether every sale outlet applies the same grade gate (spot, elevator,
-  contract, direct) - only spot and the elevator ticket were traced here.
+- The realized cash delta of a graded sale at seed 1 over 365 days (needs the
+  harness).
+- Whether GG-3 produces an observable grade difference between outlets in a
+  real season (the seam is source-verified, not run).
 
-## Queries used (grep tool, not rg CLI)
+## Commands / queries used
 
-- `settledLotPriceCents`
-- `qualityAdjustedMarketPriceCents|qualityAdjustedPriceCents|gradeDiscountFromPriceCents`
-- `sell_spot`
-- `moistureDiscountCents|drydownMoisture|moistureSettlementPreview`
+- `grep -rn "settledLotPriceCents|qualityAdjustedPriceCents|gradeDiscountFromPriceCents|GRADE_DISCOUNTS|GRADE_MULTIPLIERS" src`
+- `grep -rn "buildSettlementTicket|settlementCashReconciliation|effectiveGradeForLot" src`
+- Direct reads of `market-sale-paths.ts`, `grade-discounts.ts`, `elevator.ts`,
+  `logistics.ts`, `markets.ts`, `markets-tool-sell-spot.ts`,
+  `markets-specialty.ts`, `drying.ts`, `crop-quality.ts`, `observe-views.ts`.
 
 ## Evidence-class summary
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe, no lat CLI):
-
-- `settlementTicketForLot` (`elevator.ts:1034`) still has no caller in `src/`
-  or `tests/`, and is not re-exported by `public/engine-markets.ts:30-42`
-  (corrected from "published" to internal dead export; Medium -> Low).
-- Elevator ticket paths already embed the grade haircut in the price
-  (`tools/registry/community.ts:704-709`, `:1066-1071`), so the proposed wiring
-  would double-apply it (`market-sale-paths.ts:345-347`).
-- `sell_spot` is defined at `markets-tool-sell-spot.ts:126`; `markets.ts` has
-  no definition (confirmed).
-- `gradeDiscountCents` still names two functions (`market-sale-paths.ts:394`
-  cents, `elevator.ts:348` rate); the public barrel exposes the rate version
-  (`public/engine-markets.ts:39-42`).
-- Observation drift confirmed: `observe-views.ts:797-798` (raw stored grade)
-  vs `:823` (`spotQuoteForLot` -> `effectiveGradeForLot`, `markets.ts:785`,
-  `drying.ts:970`).
-- `harvestGrade` (`harvest.ts:275-297`) still reads only moisture and test
-  weight; protein only enters the barley malting branch
-  (`crop-completion-harvest.ts:759-789`, `crop-quality.ts:2321-2349`).
-- New: `spotQuoteForLot` uses `getReputationScore` (`markets.ts:786`) instead
-  of `getBuyerStanding` (`buyer-standing.ts:100-136`), while `sell_spot` prices
-  with the blended standing and delivery-miss penalty
-  (`markets-tool-sell-spot.ts:648-649`).
-
-What could not be re-verified: the realized 365-day P&L effect of the grade
-haircut and the exact per-sale magnitude of the new quote drift - both need a
-seeded dispatcher run (runtime not re-probed).
-
-Queries used (grep/read tools only): `settlementTicketForLot`,
-`gradeDiscountCents`, `harvestGrade(`, `effectiveGradeForLot`, `sell_spot`,
-`settledLotPriceCents`, `qualityAdjustedPriceCents`, `gradeDiscountFromPriceCents`.
-
-Evidence-class summary for the enhancement pass: source-verified (all new and
-corrected claims); committed-artifact 0; runtime-probed 0; historical 0;
-needs-runtime (365-day magnitude).
+- source-verified: all findings.
+- committed-artifact: none.
+- runtime-probed: none.
+- historical: none.

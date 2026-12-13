@@ -1,34 +1,33 @@
-# 33 — Elevator buyer ranking farmer
+# 33 - Elevator buyer ranking farmer
 
-Lens: offers ranked by net revenue with caller-supplied basis; competitor occupancy may not touch the queue or price.
+Sales/valuation audit of the buyer-ranking lens: **offers ranked by net revenue, caller basis ignored, competitor occupancy should not secretly touch the queue or price**.
 
 ## Overall verdict
 
-**Partially functional** (original verdict -> enhanced verdict: **Partially functional -> Partially functional**, unchanged).
+**Functional with material defects** - source-verified; no runtime probe was run in this batch.
 
-**Enhancement pass:** 2 findings confirmed (F33-3, F33-4), 2 corrected (F33-1: the no-`buyerId` scenario is latent in normal play, the reachable variant is rank exclusion at settlement; F33-2: settlement also consumes the load before pricing the queue), 0 invalidated, 2 new (NEW-01 booking removes the buyer from the ranking; NEW-02 deferred payload reports the storage structure as `dest`). F33-1's proposed fix was improved because it would have overridden the haul-time `buyerId`. No runtime probe was run.
+- The ranking helper is live: `elevatorBuyerAlternatives` is called by `rankHaulDestinations`, which is called by `get_elevator_matrix`, `haul_load`, `settle_elevator`, `sell_spot` and storage overflow. It sorts by net revenue (`netRevenueCents`), then queue wait, then buyer id (`src/farmbench/engine/elevator.ts:619-700`; callers in `src/farmbench/tools/registry/logistics.ts:443-537`, `:842`, `:1044`, `:1567`; `markets-tool-sell-spot.ts:311`; `storage.ts:1969`). The suspected "pure helper never called by the sale tool" seam is **not** confirmed.
+- The defects are that the ranked net revenue is not the amount settlement pays, competitor occupancy is a static catalog share rather than a dynamic action, and the capacity readouts behind the ranking disagree with the booking gate.
+- Totals: **0 High, 4 Medium, 3 Low, 0 Critical**. See [findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical result:** the ranking stack is live. `elevatorBuyerAlternatives` is called by `rankHaulDestinations`, which is called by `get_elevator_matrix`, `haul_load`, `settle_elevator` and `sell_spot` (scheduleHaul). Net-revenue ordering is correct and deterministic. Caller price/basis/premium are ignored at settlement and echoed in `ignoredArgs`.
-- **Economic result:** destination premium/basis reaches the settled price, freight is paid on the haul, and queue idle cost is posted. Two seams weaken it: `settle_elevator` does not default to the top-ranked buyer, and the ranking queue model differs from the settlement queue model.
+## Stage documents
 
-No runtime probe was run (audit brief). See [[verification]].
+| Stage (prompt section 3) | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Alternatives | [stage-02-alternatives.md](stage-02-alternatives.md) |
+| 3 Basis rejection | [stage-03-basis-rejection.md](stage-03-basis-rejection.md) |
+| 4 Competitor occupancy | [stage-04-competitor-occupancy.md](stage-04-competitor-occupancy.md) |
+| 5 Queue interaction | [stage-05-queue-interaction.md](stage-05-queue-interaction.md) |
+| 6 Rank tool | [stage-06-rank-tool.md](stage-06-rank-tool.md) |
+| 7 Realized buyer | [stage-07-realized-buyer.md](stage-07-realized-buyer.md) |
+| 8 Settlement and evidence | [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) |
 
-## Evidence setup
+## Supporting documents
 
-Seed 42 (audit brief; the prompt suggests `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Nothing was executed, so all behavioural claims are **source-verified**, not runtime-probed.
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact file/symbol fixes.
+- [verification.md](verification.md) - evidence classes and batch limitations.
 
-## Documents
+## Fixed evidence setup
 
-| Stage | Document |
-|---|---|
-| 1 Orientation, 2 Alternatives | [stage-1-2-orientation-and-alternatives.md](stage-1-2-orientation-and-alternatives.md) |
-| 3 Basis rejection | [stage-3-basis-rejection.md](stage-3-basis-rejection.md) |
-| 4 Competitor occupancy, 5 Queue interaction | [stage-4-5-competitor-occupancy-and-queue.md](stage-4-5-competitor-occupancy-and-queue.md) |
-| 6 Rank tool, 7 Realized buyer, 8 Settlement evidence | [stage-6-7-8-rank-realized-settlement.md](stage-6-7-8-rank-realized-settlement.md) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
-
-## Design references
-
-`lat.md/marketing-channels.md#Elevator and freight`, `lat.md/events-markets.md#Supply shocks and competitors`, `lat.md/community-welfare.md#Counterparty reputation`.
+The prompt asks for a fixed seed (for example `--seed 1`) and a dispatcher probe. This batch's rules forbid running the app, dispatcher probes, tests or a live model provider, so **no probe was run and no runtime result is claimed**. Seed 1 is the intended reproduction seed (`docs/reference/scripted-year-baseline.json`, `scenarioSeed: 1`). See [verification.md](verification.md).

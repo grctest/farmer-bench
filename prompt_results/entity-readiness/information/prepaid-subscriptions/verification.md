@@ -1,80 +1,55 @@
-# Verification - prepaid information subscriptions
+# Verification
 
-## Fixed setup
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
-- Seed: 42
-- Ruleset: current (`src/farmbench` as checked out)
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe, test run, model provider or lat CLI; `rg`
-  and the lat CLI are not installed here).
+## Fixed evidence setup
 
-## What was verified (source-verified)
+- Seed: 42. Ruleset: current/standard. Opening scenario: default `buildOpeningState`
+  (`src/farmbench/engine/scenario.ts`). Horizon: 365 days.
+- All four feeds were checked separately for coverage, fee waiver, lag and noise.
 
-- Catalog identity and caller rejection: `SUBSCRIPTION_CATALOG` (info-subscriptions.ts:32-85),
-  `subscriptionDefinition` (:92-100), `subscribe` (info-economy.ts:451-546).
-- Purchase/term/dedupe: `createActiveSubscription` (info-subscriptions.ts:103-120),
-  `hasActiveSubscription` (:146-154), `pruneExpiredSubscriptions` (:138-143),
-  info-economy.ts:480-527.
-- Coverage-scoped benefit: `adviceSubscriptionMultiplier` (info-subscriptions.ts:252-287),
-  `coveredNoiseMultiplier` (:229-245), `subscriptionNoiseMultiplier` (:158-169),
-  `scoutingSubscriptionMultiplier` (:207-222); consumed info-advice.ts:549-567,
-  info-economy.ts:652-660, :952-954.
-- Lag and visit cost: `advisedLagDays` (info-subscriptions.ts:190-204),
-  `advisedVisitCostCents` (:172-182); consumed info-advice.ts:445-450, :537-542, :578.
-- Expiry: `activeSubscriptions` (info-subscriptions.ts:123-136), `infoNotExpired`
-  (info-state.ts:324-332), renewal visibility info-advice.ts:407-430.
-- Persistence/invariants: invariants-community.ts:287-289,
-  invariants-sensing-marketing-water.ts:582-589.
+## Evidence classes used
 
-## What could not be verified
-
-- Whether any subscription pays back over a season - needs a fixed-seed run (not authorised).
-- Runtime behaviour of any dispatcher path - source proves wiring only.
-- Actual delivery timing of lagged signals - scheduler not run.
-
-## Queries used
-
-`grep` for `buy_subscription|get_subscriptions|subscribe`,
-`createActiveSubscription|hasActiveSubscription|pruneExpiredSubscriptions`,
-`advisedLagDays|advisedVisitCostCents|adviceSubscriptionMultiplier`,
-`subscriptionRecords|\.subscriptions\b`,
-`PUBLISHED_ADVICE_SOURCES`, plus `read` of info-subscriptions.ts, info-advice.ts,
-info-economy.ts, info-state.ts and info-network.ts.
-(`rg` unavailable; the repository `grep` tool was used.)
-
-## Evidence-class summary
-
-| Class | Use |
-| --- | --- |
-| source-verified | all matrix rows and findings |
-| committed-artifact | none relied on |
+| Class | Use here |
+|---|---|
+| source-verified | every finding, trace and line reference |
+| committed-artifact | none relied on; the previous run in this folder was replaced |
 | runtime-probed | none |
-| historical | prompt caveat that no matching readiness audit exists; `pruneExpiredSubscriptions` has no separate live caller (it has one, info-economy.ts:480) |
+| historical | the prompt's "resolved" list, re-checked |
 
-## Enhancement pass
+## Prompt caveat re-check
 
-Re-verified in current source (runtime not re-probed; seed 42, current ruleset, "standard
-diversified farm", 365 days):
+- `pruneExpiredSubscriptions` **does** have a live caller: `subscribe` calls it
+  (`src/farmbench/tools/registry/info-economy.ts:480-485`); the prompt's "no separate live caller"
+  caveat is stale in current source.
+- `hasActiveSubscription` is the duplicate authority (`info-subscriptions.ts:150-158`, called
+  `info-economy.ts:486-498`).
+- The nearest previous audit was `information/prepaid-subscriptions`; this document set replaces it.
 
-- `SUBSCRIPTION_CATALOG` (info-subscriptions.ts:32-85): four feeds, `durationDays: 365` at
-  :39/:52/:65/:78, `advisory_desk` covers `farm_lender` + `equipment_dealer` at :80.
-- `createActiveSubscription` :103-120; `activeSubscriptions` :123-136; `pruneExpiredSubscriptions`
-  :138-143; `hasActiveSubscription` :146-154; `subscriptionNoiseMultiplier` :158-169;
-  `advisedVisitCostCents` :172-182; `advisedLagDays` :190-204; `scoutingSubscriptionMultiplier`
-  :207-222; `coveredNoiseMultiplier` :229-245; `adviceSubscriptionMultiplier` :252-287.
-- `subscribe` info-economy.ts:451-546; `get_subscriptions` :550-587 (active only, no expired list).
-- `get_advice` expired-id block info-advice.ts:407-430; `subscriptionWaiver` :736.
-- `infoNotExpired`/`addInfoDays` info-state.ts:307-332.
-- `PUBLISHED_ADVICE_SOURCES` info-network.ts:54-135 (zero-cost sources: neighbour_coffee,
-  extension_bulletin, farm_lender, equipment_dealer).
+## Documents read
 
-Could not be re-verified: any dispatcher runtime behaviour, actual lagged delivery, and the
-season economics (no harness run authorised).
+- `lat.md/information-programs.md` (Sensors and subscriptions, Professional consultations,
+  Information dating, Final program readout), `README.md`/`CHANGELOG.md` information entries.
+- Missing in this checkout: `lat.md/plan-prompts.md`, `lat.md/agent-readiness.md`,
+  `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`
+  (not among the 58 files under `lat.md/`). The prompt's referenced contract section could not be
+  read locally; recorded as a documentation-availability limitation, not a source finding.
 
-Queries used: `grep` for `info\.subscriptions|\.subscriptions\b`, `MAX_SUBSCRIPTIONS`,
-`conditionPct`, and direct `read` of info-subscriptions.ts, info-economy.ts (440-609),
-info-advice.ts (400-459, 720-799), info-state.ts (300-344), info-network.ts (40-139).
+## Source files read
 
-Evidence-class summary: 7 findings source-verified (5 confirmed, 2 corrected); 0
-committed-artifact; 0 runtime-probed; 0 new.
+`engine/info-subscriptions.ts`, `info-network.ts`, `info-state.ts`, `observe.ts`, `observe-alerts.ts`,
+`state/invariants-community.ts`, `state/invariants-sensing-marketing-water.ts`,
+`tools/registry/info-economy.ts`, `info-advice.ts`, `info-common.ts`, `tools/registry.ts`,
+`tools/registry-types.ts`, `tools/input-schema-fallbacks.ts(.json)`, `runner/dispatcher.ts`,
+`runner/tool-validation.ts`.
+
+## Environment limitations
+
+- `lat locate` / `lat search` returned no sections; direct reads were used.
+- No EIO was encountered; no path was skipped.
+
+## Method limits
+
+Source-derived arithmetic proves coverage and term relationships but not runtime success. Economic
+viability is reported separately and is not demonstrated.

@@ -1,41 +1,25 @@
 # Stage 12 - Profit, invariants and repeatability
 
-## Stage question
+**Verdict: Not verifiable** (source wiring verified; no fixed-seed run).
 
-Can a fixed-seed 365-day truck year be reconciled through purchase/lease, distance fuel, maintenance, repair, lay-up and disposal into freight, receivables and NAV; do hours, km, condition and the 500 km clock persist; and do invariants and scoring include the asset?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Invariants run on post-invoke state | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts` (post-invoke) | source-verified |
+| Machinery NAV scored | `src/farmbench/engine/scoring.ts` (machinery bucket) | source-verified |
+| Tick ordering / Night passes | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | source-verified |
+| Ledger once | `src/farmbench/engine/ledger.ts#postLedgerEntry`; repair idempotency `#repairCompletionKey` | source-verified |
+| Observations | `src/farmbench/engine/observe.ts#buildObservation`; `get_machinery_status` | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | All tools present. |
-| Reachable | Pass | source-verified | Opening state supports hauling. |
-| Executed | Pass | source-verified | Wiring traced. |
-| Effective | Partial | source-verified | Distance fuel under-charges the return leg. |
-| Observable & recoverable | Pass | source-verified | Notices and status. |
-| Settled & durable | Pass | source-verified | Invariants at dispatch/tick; scoring prices machinery. |
-| Repeatable & economical | **Not verifiable** | none | No fixed-seed run. |
+## Reconciliation sketch (source arithmetic, not a run)
 
-## Evidence matrix
+- Capital: 4,000,000 c new (or 2,100,000 c used) + freight, fuel, service, repair, lay-up; exit via sale (condition x haircut) or auction (gross x 0.97 - 15,000 c).
+- Revenue: elevator settlement at market price with grade/drying/shrink dockage minus 3 c/bu handling and freight at 185 c/km/load.
+- Hours and kilometres persist across a year boundary (`engineHours`, `odometerKm`, `lastServiceEngineHours`); the 500 km clock resets only on service.
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Invariants include machine | `state/invariants-foundation.ts:330-345` | source-verified | Wired |
-| Dispatch-boundary invariants | `runner/dispatcher.ts:1520` | source-verified | Wired |
-| Scoring NAV | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Wired |
-| 500 km clock persists | `machine.odometerKm`; `applyMachineOdometer` | source-verified | Wired |
-| Profitability | requires a run | none | Unproven |
+## Why not verifiable
 
-## Full trace
-
-- Cash out: purchase/lease, fuel, maintenance, repair, lay-up. Cash in: freight on hauled bushels plus disposal. NAV: truck resale + receivables.
-- Each leg has a source-verified writer.
-
-## Source-verified specifics
-
-- The 500 km service clock and engine hours persist across seasons.
-
-## Gaps
-
-- Economic viability is **not established**.
-- The distance-fuel gap (T25-F01) biases any profit estimate in the truck's favour.
+- RULES.md forbids running the full suite or a dispatcher probe in this batch, so no 365-day fixed-seed run was executed.
+- Technical support and economic viability are therefore reported separately: technical wiring is source-verified; economic viability is **not established**.
+- Guard paths (mud, frost, overweight, empty tank, breakdown, cold start) are documented as source-verified code paths, not exercised.

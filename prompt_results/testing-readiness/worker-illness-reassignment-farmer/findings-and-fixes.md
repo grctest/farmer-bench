@@ -1,33 +1,61 @@
 # Findings and fixes
 
-Counts: Critical 0, High 0, Medium 0, Low 1 (the single Low, WI-1, was invalidated in the enhancement pass; open Low 0).
+All findings are source-verified; none was re-probed at runtime.
 
-## [INVALIDATED] WI-1 (Low): Recovery and a new illness onset can occur in the same Night
+---
 
-Invalidated: `rollWorkerIllness` returns early while `worker.illness !== undefined` (`labor-system.ts:289`), and the `updated` worker passed at `:838` is built by `updateWorkerDay` from the pre-decrement worker, which preserves the old illness (`labor.ts:186-190`); a worker whose illness expires this Night therefore cannot be re-rolled in the same Night.
+## F1 - LOW: Illness reuses `OPERATOR_EXHAUSTED` and advertises `rest_worker`, which cannot cure it
 
-- **Severity**: Low
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/engine/labor-system.ts:691-698` (decrement/clear) and `:836-845` (onset roll)
-- **Why**: Both run in the same per-worker iteration. When the last illness day elapses, `illness` becomes undefined, and the subsequent independent 0.3% roll can immediately assign a new absence. The hand may never be observed available between the two, which weakens the "recovery restores availability" contract. The duration remains bounded and persisted, so no order is lost or duplicated.
-- **Exact fix**: Roll new illness only when the worker was not ill at the start of the Night (capture `wasIll` before the decrement), or apply the onset roll before the recovery decrement. Add a test that a worker with `daysRemaining === 1` either recovers or stays ill, never transitions recovered→ill in one Night.
-- **Positive regression scenario**: force the onset draw to fire while `daysRemaining === 1`; assert the worker is available for at least one day before a new illness can start.
-- **Negative regression scenario**: a worker with `daysRemaining === 3` decrements to 2 and cannot be re-rolled while still ill; assert the duration never exceeds 4.
-- **Fix disposition**: Already implemented - the stale-`illness` guard at `labor-system.ts:289` already suppresses the same-Night re-roll the fix describes; the proposed test should be kept as a regression guard.
+**Where:** `src/farmbench/engine/delegation.ts` (`:715-721`),
+`src/farmbench/tools/registry/labor.ts` (`:1195-1208`),
+`src/farmbench/tools/registry/delegation.ts` (`:284`, `:311-322`).
 
-## Guarded, not reported as findings
+**Why:** an ill hand is rejected with the fatigue code `OPERATOR_EXHAUSTED`
+and `enablingTool: 'rest_worker'`, but `rest_worker` books approved time off
+(`timeOffDays`) and does not clear `illness` - only the Night pass does. The
+agent is told to take an action that cannot resolve the block.
 
-- Seeded deterministic onset and bounded duration (`labor-system.ts:278-310`; `invariants-foundation.ts:450-453`).
-- Availability exclusion and active-order pause (`labor.ts:452-463`; `scheduler/index.ts:800-817`).
-- Reassignment without loss/duplication (`delegation.ts:668-716`; `scheduler/index.ts:1290-1301`).
+**Fix:** register a distinct code (e.g. `WORKER_ILL`) in
+`src/farmbench/tools/tool-codes.ts` and return it for
+`worker.illness !== undefined`, with `enablingTool` omitted or pointing at a
+read-only status tool; keep `OPERATOR_EXHAUSTED` + `rest_worker` for fatigue.
 
-## Enhancement pass summary
+**Regression scenarios:**
+- Positive: delegating/assigning to an ill hand returns the illness code with
+  `reason: 'worker is ill'` and the order/state is unchanged.
+- Negative: a merely fatigued hand still returns `OPERATOR_EXHAUSTED` with
+  `enablingTool: 'rest_worker'`, and the owner path is unaffected.
 
-| Finding | Disposition | Note |
-|---|---|---|
-| WI-1 | Invalidated | `rollWorkerIllness` guard (`labor-system.ts:289`) sees the pre-decrement illness on `updated` (`:838`; `labor.ts:186-190`), so no same-Night re-onset |
-| Guarded: seeded onset/duration | Confirmed | `labor-system.ts:278-310`; `invariants-foundation.ts:450-453` |
-| Guarded: availability/pause | Confirmed | `labor.ts:452-463`; `scheduler/index.ts:800-817` |
-| Guarded: reassignment | Confirmed | `delegation.ts:668-716`; `scheduler/index.ts:1290-1301` |
+---
 
-Counts: confirmed 0, corrected 0, invalidated 1, new 0 (findings only; guarded items re-verified separately).
+## F2 - LOW: `delegateWorkOrder` ignores supervisor illness
+
+**Where:** `src/farmbench/engine/delegation.ts#delegateWorkOrder`
+(`:697-699`), compared with `assignReport` (`:197-202`) and `verifyTask`
+(`:246-252`).
+
+**Why:** `assign_report` and `verify_task` refuse an unavailable foreman
+with `MANAGER_EXHAUSTED` via `supervisorAvailable`, but `delegate_work_order`
+checks only `canSupervise`, so an ill foreman can still supervise a
+delegation and approve its spend authority.
+
+**Fix:** replace the `canSupervise(state, managerId)` check (or add after it)
+with `supervisorAvailable(state, managerId)`, returning
+`MANAGER_EXHAUSTED` (owner remains exempt by `supervisorAvailable`).
+
+**Regression scenarios:**
+- Positive: an ill foreman delegating returns `MANAGER_EXHAUSTED` and no
+  order changes.
+- Negative: a healthy foreman and the owner still delegate successfully.
+
+---
+
+## F3 - INFO: A bound order can remain assigned to an ill hand when no replacement exists
+
+**Where:** `src/farmbench/engine/scheduler/index.ts` (`:1346-1392`).
+
+**Why:** at dispatch the scheduler rebinds only when another qualified
+operator is available; otherwise the order stays queued with its stale
+`operatorId` and a `CAPACITY_SHORTFALL` notice. Nothing is lost or duplicated,
+and recovery restores the hand, so this is reported for completeness rather
+than as a defect.

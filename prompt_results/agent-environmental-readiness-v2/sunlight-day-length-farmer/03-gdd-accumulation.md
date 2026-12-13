@@ -1,53 +1,47 @@
-# Stage 3 — GDD accumulation
+# Stage 3 - GDD accumulation
 
-Does each day add heat units from actual daily temperature, with the right base
-and upper cutoff, rather than a flat calendar advance?
+Does each day add heat units from actual daily temperature, with the right base and
+upper cutoff, rather than a flat calendar advance?
 
-## What is supposed to happen
+**Status: works, with a narrowed solar path (L-2).**
 
-`lat.md/crops.md` → "Crop development": GDD is canonical Celsius-days from daily
-min/max against the crop base temperature with an upper cutoff; it accrues only
-while the field is trafficable and the thermal gate is open.
+## Source trace
 
-## What the code does
-
-- `src/farmbench/engine/phenology.ts#gddForDay(baseTempC, tMinC, tMaxC, upperTempC, growingSeasonShiftDays)`
-  computes the capped average method:
-  `max(0, (min(tMax, upper) + max(tMin, base))/2 - base) * max(0, 1 + shift/100)`.
-- `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` divides by 4 per tick and
-  feeds `effectiveGddForDay`.
-- `src/farmbench/engine/phenology.ts#effectiveGddForDay` multiplies thermal GDD
-  by vernalization fraction, photoperiod factor, and `solarGddModifier`.
-- Solar: `src/farmbench/engine/agronomy.ts#cropSolarForDay` returns
-  `{ solarMj, baselineSolarMj, sensitivity }`; `solarGddModifier`
-  (`phenology.ts:1103`) bounds the effect to `±sensitivity` (default 0.1, max
-  0.25).
-- Live agronomy passes `{ seed, solarMj: weather.solarMj }` at agronomy.ts:1334.
+- `src/farmbench/engine/phenology.ts#gddForDay(baseTempC, tMinC, tMaxC, upperTempC,
+  growingSeasonShiftDays)` computes
+  `max(0, (min(tMax, upper) + max(tMin, base))/2 - base)` and scales by
+  `max(0, 1 + shift/100)`. It validates finite, ordered temperatures and an upper
+  bound above base.
+- `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` divides that by four for the
+  quarter-day tick, then applies `phenology.ts#effectiveGddForDay`:
+  - vernalization progress and photoperiod only when
+    `#photoperiodResponseClassForStand` is `long_day`;
+  - `solarGdd` only when the caller supplies a solar input.
+- The agronomy call site supplies `{ seed, solarMj: weather.solarMj }` **only for
+  long-day stands**.
+- `src/farmbench/engine/crop-zones.ts` mirrors the long-day treat
+  (`effectiveGddForDay` + `vernalizationProgress`) for zoned stands.
+- Unrealized heat: GDD accrues only while the seedbed is trafficable and the thermal
+  gate is open (`lat.md/crops.md#Crop development`), so cold or waterlogged days are
+  lost rather than banked.
 
 ## What works
 
-- Heat units come from the actual daily temperature record, not a calendar
-  constant; the upper cutoff is applied.
-- Solar genuinely modulates thermal time in the live path (the prompt notes
-  `solarGddModifier` is now called), and it is bounded so a cloudy day cannot
-  zero development.
-- GDD accrual is gated on trafficability in `createAgronomySystem`, matching the
-  doc's "cold or waterlogged field loses growing days".
+- Real daily temperature drives the increment; the base and upper cutoff are applied
+  exactly once; the growing-season shift is bounded.
+- `solarGddModifier` is now called from the live degree-day path for long-day stands
+  (S-01 partly resolved), bounded to 1 +/- 0.25 by sensitivity.
 
-## Gaps for an AI agent
+## Gap (L-2)
 
-- `growingSeasonShiftDays` scales thermal time by `1 + shift/100` uniformly and
-  is opaque to the agent; a non-zero shift silently inflates/deflates every
-  day's GDD (finding S-06).
-- The solar baseline in the live path defaults to the annual Ames mean
-  (`AMES_ANCHOR.solarMjPerM2PerDay`) rather than the day's clear-sky mean, so
-  the modifier mostly encodes seasonal cloudiness, not the day's actual
-  radiation anomaly. This is defensible but should be documented.
-- Upper cutoff `upperTempC` is per-stand; if a crop has none it defaults to
-  `Infinity`, which lets a heat spike over-credit GDD.
+`SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS` publishes both `long_day: 0.15` and
+`day_neutral: 0.1`, and `cropSolarForDay` accepts any response class. But the agronomy
+call site passes solar only for long-day stands, so the day-neutral sensitivity is
+unreachable and every day-neutral crop develops on pure thermal time. Since winter
+wheat is the only long-day crop and cannot mature in-year (L-1), solar currently
+changes no harvestable crop. Fix: pass solar for every stand and let the response
+class set sensitivity; keep the photoperiod gate long-day-only.
 
-## Fix direction
+## Verdict
 
-- Expose `growingSeasonShiftDays` and the solar baseline used in the field
-  status so the agent can audit the multiplier.
-- Require a finite `upperTempC` for major crops.
+Thermal time is real. Solar pacing is dead for day-neutral crops; see L-2.

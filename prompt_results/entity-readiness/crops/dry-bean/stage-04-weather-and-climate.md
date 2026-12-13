@@ -1,46 +1,31 @@
-# Stage 4 — Weather and climate: good and bad
+# Stage 04 - Weather and climate: good and bad
 
-**Stage question:** Do dry-bean GDD (10/30 °C, 1,100 °C-days), the 10 °C soil gate, crusting, waterlogging, pod-set ET deficit, flowering heat, hail, wet harvest and humidity/leaf wetness reach dry-bean yield, quality and alerts?
+**Verdict: Fully functional.** GDD, the 30 C upper ceiling, crusting/replant economics, waterlogging, the pod-set Ky path, flowering heat, hail and the wet-harvest moisture risk are all live, and the Sclerotinia/leaf-wetness gate is real.
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | weather and field tools |
-| Reachable | PASS | source-verified | weather is exogenous |
-| Executed | PASS (source) | source-verified | agronomy pass advances GDD/stress |
-| Effective | PARTIAL | source-verified | Ky applies; flowering heat does not |
-| Observable & recoverable | PARTIAL | source-verified | flowering/frost/Sclerotinia published; no drydown forecast |
-| Settled & durable | PASS | source-verified | telemetry persists |
-| Repeatable & economical | PARTIAL | source-verified | no run |
+GDD basis 10/30 C, 1,100 C-days, no vernalization, 10 C soil gate. Bad seasons deliver crusting (`CRUSTING_EMERGENCE`, `crustingEmergenceLossFraction`, deprecated `crustingStandFactor`, `replantTriggered`, `replantEconomics`), waterlogging, ET deficit through `WATER_STRESS_KY`/`waterStressFactor`, flowering heat, hail, and rain on a mature crop driving moisture past 22%. Fahrenheit scales x1.8; predicted flowering is published; smoke/humidity/leaf wetness reach a real Sclerotinia/spray gate.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| GDD basis 10/30 °C, 1,100 | `catalog/data/crops/dry_bean.json` (`gdd`) | source-verified | PASS |
-| Fahrenheit degree-days scale by 1.8 | `core/units.ts:168-180` | source-verified | PASS |
-| Soil gate 10 °C | `engine/timing-curves.ts:118-125`, `:212` | source-verified | PASS |
-| Crusting curve and replant fields | `engine/timing-curves.ts` (`crustingEmergenceLossFraction`, `crustingStandFactor`) | source-verified | PASS |
-| Pod-set Ky | `engine/yield.ts:210`; stage map `:281`; `waterStressCropIdFor` `:234` | source-verified | PASS |
-| Flowering heat rule | `engine/timing-curves.ts:624-694` (no `dry_bean`) | source-verified | **GAP** |
-| Waterlogging stress | `engine/yield.ts` (`waterloggingStressFactor`) | source-verified | PASS |
-| Wet harvest raises moisture | `engine/harvest-moisture.ts` (`fieldRewetPctPerMm` 1.1 in the catalog profile) | source-verified | PASS |
-| Sclerotinia pressure published | `engine/observability.ts:650-670`; `engine/pests.ts:565-585` | source-verified | PASS |
-| Spray window relative to flowering | `engine/pests.ts:1253-1261` (`CROP_SPRAY_WINDOWS.dry_bean`) | source-verified | PASS |
-| Drydown forecast in field status | `engine/observability.ts:840-870` | source-verified | **GAP** |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| GDD Celsius, 30 C ceiling | Live | `phenology.ts#gddForDay` with the catalog upper | source-verified |
+| Fahrenheit x1.8 | Proven at primitives | `core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY`; catalog GDD unit assertion | source-verified |
+| No vernalization | Live | `dry_bean.json` `vernalization_included: false` | source-verified |
+| Soil-temperature gate | Live, 10 C | `PLANTING_SLOPES.dry_bean.minSoilTempC = 10`, matching the prompt and GDD base | source-verified |
+| Predicted flowering | Live (advisory) | `predictedFloweringDayFor` at 12 GDD/day; `floweringProjection` advisory | source-verified |
+| Crusting + replant | Live | `crustingEmergenceLossFraction`; `REPLANT_TRIGGERS` has no dry_bean, so the replant order cannot fire (same class as the other crops; the crust loss itself is live) | source-verified |
+| Waterlogging | Live | WFPS waterlogging stress and kill gates | source-verified |
+| ET deficit Ky | Live | `WATER_STRESS_KY.dry_bean` {overall 0.9, pod set 1.15}; `waterStressStageFor` maps `grain_fill -> pod set`, matching `water_sensitivity_peak: "pod set"` | source-verified |
+| Flowering heat | Live | `FLOWERING_HEAT_RULES.dry_bean` (32 C, 4%/day, 1 hot day) -> thermal quality | source-verified |
+| Hail / frost | Live | Hail swath; frost kill gate | source-verified |
+| Wet mature harvest | Live | `field_rewet_pct_per_mm` 1.1 and `moistureCoupledHarvestLossPct`; severe 22% refusal at sale | source-verified |
+| Leaf wetness -> Sclerotinia | Live | `sclerotiniaDiseasePressure(infectionPressure, leafWetnessHours)` consumed by the harvest branch and `get_field_status.sclerotiniaPressure`; `CROP_SPRAY_WINDOWS.dry_bean` raises the protectant alert | source-verified |
 
 ## Trace
 
-Seeded `dailyWeather` → agronomy tick → `gddForDay`/`effectiveGddForDay` → stand stage/telemetry → Ky ET deficit at pod set → Sclerotinia pressure from leaf wetness and infection pressure → harvest moisture and shatter → value/quantity → observation → no direct ledger → stand invariants.
-
-## Source-verified specifics
-
-- Dry bean is the only field crop with a `water_sensitivity_peak` mapped to Ky stage `pod set` (`yield.ts:281`).
-- Dry bean has a flowering-relative Sclerotinia spray window (`pests.ts:1253-1261`) and a mature-crop shatter deadline (`observe-alerts.ts:1346-1360`).
-- Humidity and leaf-wetness hours do reach the Sclerotinia pressure calculation, so they are more than a notice for dry bean.
-
-## Gaps
-
-- **No flowering-heat rule for dry bean.** The table has corn, soybean, small grain, sorghum, sunflower, pumpkin, canola and flowers; `floweringHeatYieldFactor('dry_bean', …)` has no rule, so a hot bloom costs nothing (Medium, DB-05).
-- **No drydown forecast in `get_field_status`** itself; the agent can see a per-field projection through the separate `get_field_harvest_outlook` tool (`tools/registry/quotes.ts:1076-1135`) before booking the combine (Low, DB-06 - regraded from Medium in the enhancement pass).
+- Weather: `dailyWeather` -> `weatherForField` -> agronomy.
+- GDD/heat: `quarterlyCropGdd` -> `gddForDay` -> `stageForStandGdd`; heat through kill gates.
+- Disease: leaf wetness and infection pressure recorded on the stand -> Sclerotinia at harvest.
+- Observation: `get_field_status` (`leafWetnessHours`, `infectionPressure`, `sclerotiniaPressure`, `floweringHotDays`), `get_crop_guide`.

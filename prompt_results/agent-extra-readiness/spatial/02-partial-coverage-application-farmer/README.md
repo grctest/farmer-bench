@@ -1,29 +1,35 @@
 # Partial-coverage application farmer audit
 
-Lens: half-field applications burn locally, spread pests and respect buffers. Fixed setup: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+Lens: half-field applications burn locally, spread pests and respect buffers, across the public tool surface and a 365-day season.
 
-## Overall verdict
+**Verdict: NOT READY** (3 High, 3 Medium, 3 Low)
 
-**Partially functional -> Partially functional (re-verified).** Half-field application is real and zone-local: `applyFertilizerToZones`, `applyManureToZones`, `applySprayToZones` and `spreadPestZoneToZone` are called from the live zone-commit path. Two guarantees fail from source evidence: setback buffers are never enforced as a per-cell block (`bufferMaskBlocked` has no caller), and weather/drift does not condition the zone application (no wind is passed). The deposits also land in `zoneSoils`, not the grid rasters that settle `qDay`.
+Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider was used, per `_rerun/RULES.md`. Every finding cites a file/symbol pair and its live-caller chain; runtime behavior is marked **not re-probed**.
 
-## Enhancement pass
+## Documents
 
-Re-verified against current source: 6 confirmed, 1 corrected, 0 invalidated, 2 new findings (NEW-01, NEW-02). P2-M3 is corrected: the year-index arithmetic is real but the zone REI stamp is never consumed at all. NEW-01: the partial-pass rate cap is inert because `workedFraction` is always 1 at a live zone commit. NEW-02: pest spillover compounds per zone commit and can saturate a field in one tick. See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: coverage masks, zone acreage, setback geometry |
+| [stage-2-coverage-truth.md](stage-2-coverage-truth.md) | Is the worked mask carried into the application? |
+| [stage-3-local-nutrient-deposit.md](stage-3-local-nutrient-deposit.md) | Half-field doubled-rate fertilizer deposit and burn |
+| [stage-4-manure-and-buffers.md](stage-4-manure-and-buffers.md) | Manure partial coverage and setbacks |
+| [stage-5-spray-damage-and-pests.md](stage-5-spray-damage-and-pests.md) | Local spray damage and pest spillover |
+| [stage-6-weather-coupling.md](stage-6-weather-coupling.md) | Wind, drift and hail coupling to a local spray |
+| [stage-7-live-callers.md](stage-7-live-callers.md) | Live callers of the four deposit helpers |
+| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | Method and coverage limits |
 
-## Technical vs economic result
+## Core reading
 
-- Technical: local deposit and local spray damage work; buffer enforcement and weather coupling do not.
-- Economic: zone soil feeds some settlement reads, but the grid quality multiplier that prices harvest and NAV is driven by separate rasters, so a half-field pass's economic signal is split across two stores.
+- `lat.md/spatial-internals.md#Cell nutrient and spray health`, `#Coverage masks`
+- `lat.md/weather.md#Field weather`
+- `lat.md/scheduler.md#Coverage and zones`, `#Coverage encoding and zone commits`
+- `src/farmbench/engine/spatial-nutrients-spray-health.ts`
+- `src/farmbench/engine/spatial/coverage.ts`
+- `src/farmbench/engine/crop-zone-commit.ts`
 
-## Index
+## Headline
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-coverage-truth.md](stage-2-coverage-truth.md)
-- [stage-3-local-nutrient-deposit.md](stage-3-local-nutrient-deposit.md)
-- [stage-4-manure-buffers.md](stage-4-manure-buffers.md)
-- [stage-5-spray-pests.md](stage-5-spray-pests.md)
-- [stage-6-weather-coupling.md](stage-6-weather-coupling.md)
-- [stage-7-live-callers.md](stage-7-live-callers.md)
-- [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Zones touched by a partial pass do receive the (rate-capped) deposit and unworked zones are left alone, and pest spillover between zones is live. But the coverage mask never reaches the application, buffer masking has no caller, and neither the deposited nutrients nor the spray damage feed the grid quality/settlement path, so a half-field application has no observable local burn or NAV consequence.

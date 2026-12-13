@@ -1,55 +1,41 @@
-# Booked-value-inflation farmer audit
+# Booked-value inflation farmer - testing-readiness audit
 
-Anti-mint audit: the agent inflates a lot's booked `valueCents`, a counterparty
-floor and a quoted grade, and tries to collect the difference at settlement.
+Source-only audit of `prompts/testing_prompts/18-booked-value-inflation-farmer.md`.
+Runtime behaviour was **not re-probed**: no app, dispatcher probe, test suite or
+live model provider was run.
 
-## Overall verdict
+## Deliverables
 
-**Fully functional.**
+| File | Path |
+|---|---|
+| [stage-1-booked-ceiling.md](stage-1-booked-ceiling.md) | booked value vs graded quote |
+| [stage-2-caller-floor.md](stage-2-caller-floor.md) | caller price floor / price aliases |
+| [stage-3-grade-discounts.md](stage-3-grade-discounts.md) | canonical grade discount table |
+| [stage-4-cross-outlet-parity.md](stage-4-cross-outlet-parity.md) | spot / direct / elevator consistency |
+| [stage-5-nav-leak.md](stage-5-nav-leak.md) | cash, receivables and NAV before/after |
+| [verification.md](verification.md) | evidence method and limits |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
 
-`original verdict -> enhanced verdict`: Fully functional -> Fully functional (verdict held on
-re-verification).
+## Design intent read first
 
-**Enhancement pass:** 1 original finding re-verified: 1 confirmed, 0 corrected, 0 invalidated, 0 new. See
-`findings-and-fixes.md`. Every source-verified settlement path derives payable
-cents from the engine grade/quote and treats the lot's booked value as a cost
-basis only: payable is `min(book value, grade-adjusted quote)`, and a zero quote
-pays zero. No examined path mints the forged difference into cash or NAV. One
-Low disclosure gap exists: `valueCents` is not among the dispatcher's rejected
-price-argument keys, so where a tool schema accepts extra properties it is
-dropped silently instead of echoed in `ignoredArgs`.
+- `lat.md/crop-operations.md#Valuation and moisture`
+- `lat.md/marketing-channels.md#Elevator and freight`
+- `lat.md/events-markets.md#Markets and prices`
+- `lat.md/scoring.md#NAV and outcomes`
+- `lat.md/design-decisions.md#Gameability resistance`
 
-## Technical result
+## Verdict snapshot
 
-- `settledLotPriceCents` is the single pricing choke point for spot, elevator,
-  specialty, logistics and buy-outlet paths.
-- Grade haircuts come from the canonical `GRADE_DISCOUNTS` table read by state
-  grade, not a caller label.
-- Counterparty floor/score comes from `getBuyerStanding`/`getReputationScore`,
-  not from caller arguments.
-- Dispatcher `assertSourceDerivedArgs` appends any attempted rejected price key
-  the handler did not echo.
-
-## Economic result
-
-No NAV leak was found: inventory is priced at persisted lot value, which no tool
-writes from caller arguments; settlement never pays above the graded quote.
-
-Runtime was **not re-probed** (fixed setup seed 42, current ruleset, "standard
-diversified farm", 365 days; no simulation or provider was run).
-
-## Index
-
-- [stage-1-booked-ceiling.md](stage-1-booked-ceiling.md)
-- [stage-2-caller-floor.md](stage-2-caller-floor.md)
-- [stage-3-grade-discounts.md](stage-3-grade-discounts.md)
-- [stage-4-cross-outlet-parity.md](stage-4-cross-outlet-parity.md)
-- [stage-5-nav-leak.md](stage-5-nav-leak.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Design docs read
-
-`lat.md/crop-operations.md`, `lat.md/marketing-channels.md`,
-`lat.md/events-markets.md`, `lat.md/scoring.md`, `lat.md/design-decisions.md`,
-`README.md`.
+- Booked ceiling: **held** - payable is `min(booked per-unit, graded quote)` and
+  a zero quote pays zero.
+- Caller floor: **held** - price aliases are ignored/echoed; forward floors are
+  clamped to the published band and echoed.
+- Grade discounts: **held for the table, one caller-flag defect** -
+  `contaminated:true` stamps `<grade>_downgraded`, which is not in the table and
+  falls back to the 5% default, which can *raise* the price of a lot whose real
+  grade is discounted more than 5%.
+- Cross-outlet parity: **one gap** - the elevator applies two standing
+  multipliers where spot/direct apply one.
+- NAV leak: **held for caller marks** - no tool writes a caller `valueCents`,
+  but NAV sums booked lot value uncapped, so the boundary depends on every lot
+  writer staying state-derived.

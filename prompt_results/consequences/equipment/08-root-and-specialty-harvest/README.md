@@ -1,29 +1,56 @@
-# Root and specialty harvest consequence audit
+# Consequence audit - root and specialty harvest
 
-Scope: `potato_harvester_2row`, `beet_defoliator_lifter`, `flower_cutter` (potato planter is a coupling path only).
+Scope: `potato_harvester_2row`, `beet_defoliator_lifter`, `flower_cutter`.
+`potato_planter_4row`, tractors, root cellars, flower coolers, florist demand and
+markets are coupling paths only.
 
-Run identity: seed 42, `standard`, "standard diversified farm", 365 days (730 recommended for clamp/root-cellar carryover), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed.**
+## Run identity
 
-## Overall verdict: Partially functional -> Partially functional (enhanced)
+| Item | Value |
+|---|---|
+| Seed | 1 (repeats 2, 3) |
+| Ruleset | standard (zoned-field claims use `realism_v1`) |
+| Opening scenario | standard diversified farm |
+| Observability / detail | full / herd (individual where a claim needs it) |
+| Perturbation | baseline |
+| Difficulty | standard |
+| Stance | pragmatist |
+| Horizon | 365 days; 730 days for clamp/root-cellar carryover |
+| Runtime | **not re-probed** (no dispatcher probe authorized) |
 
-- Technical support: **Partially functional**. Root quality, frost exposure, potato cure/blight, sugar-beet quality, flower cut window/grade and root-storage tools are implemented (`src/farmbench/engine/crop-quality.ts`, `flower-contract.ts`, `flower-quality.ts`, `tools/registry/storage.ts`). Specialist calibration seams and fire/spill paths were not fully traced; flower cold-chain capacity is not reserved at harvest (NEW-01).
-- Economic result: **Not verifiable**. No run was executed.
+## Overall verdict: Partially functional
 
-## Enhancement pass
+Technical support: **Partially functional**. The three specialist rows exist in
+the catalog and the scope, grade, holding, frost, cooler and settlement seams
+are live, but several advertised consequence branches are caller-declared or
+unreachable (F1, F2, F5, F6, F7). Flower harvest reserves no cooler capacity
+(F3) and the potato outlet refusal matrix is advisory only (F4).
 
-Re-verified against current source (no runtime probe). Counts: 1 confirmed,
-0 corrected, 0 invalidated, 1 new. F1 remains a coverage limit; NEW-01 records
-that flower harvest stamps cooler temperature/RH without a capacity check or a
-`storageStructureId` link (`crop-completion.ts:1445-1486`, `storage.ts:1325-1335`).
+Economic result: **Partially functional**. Root losses, tare shrink, sugar and
+tare decay, frost haircuts and florist demand are priced against persisted
+state, but free caller-declared clamp protection dominates the paid protection
+tool and the clamp-hold window is a dead field. No run was executed, so the
+economic magnitude is not independently measured.
 
-## Evidence
+## Evidence classes
 
-- Catalog ids present: `flower_cutter:749`, `potato_harvester_2row:864`, `beet_defoliator_lifter:891` (`src/farmbench/catalog/data/equipment.json`).
-- `rootFrostExposureLossPct` (`src/farmbench/engine/crop-quality.ts:471`), `flowerCutWindowAllows` (`engine/flower-contract.ts:113`), `flowerHarvestGrade` (`engine/flower-quality.ts:55`).
-- Root storage tools `store_root_crop`, `configure_root_store` and the `manage_storage` action `protect_clamp` (`src/farmbench/tools/registry/storage.ts:2204`, `:2604`, `:1856`).
+- **source-verified** - read in current source with file/symbol evidence.
+- **committed-artifact** - catalog JSON shipped in the repo.
+- **historical** - prior `prompt_results/` only; used as leads, never proof.
+- **runtime-probed** - none in this audit.
 
 ## Files
 
-`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+`gate-01-triggerable-and-reachable.md` ... `gate-10-repeatable-and-economical.md`,
+`causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
 
-Caveats: no tests/lint/typecheck/lat/provider; horizon nominal.
+## Caveats
+
+- No tests, lint, typecheck, `lat check`, full checks or providers were run.
+- The prompt's "35/42-day parts lead" premise is not what source implements:
+  acquisition lead is 35/42 days, while repair parts delay is 0/5/2 days
+  (`repairPartsDelayDays`) and shop parts 1-5 days. Recorded, not treated as a
+  defect by itself.
+- `lat.md/agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md` and `navigation.md` do not exist in this tree;
+  the remaining current lat.md map was used.

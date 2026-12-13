@@ -2,32 +2,42 @@
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session (`src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/agronomy.ts`):
+Source-only audit of the current tree. Docs read: root `README.md`, `CHANGELOG.md`, `lat.md/precision-agronomy.md` (Pest pressure, Beneficial insects), `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/invariants.md`, `lat.md/crops.md` (beneficial references), plus the current implementation map files as needed. Code read: `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `pests.ts`, `crop-operations.ts`, `observe.ts`, `observe-alerts.ts`, `state/invariants-extra.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/registry/field-work.ts`, `tools/input-schema-fallbacks.ts`, `catalog/provisional.ts`, `catalog/data/products/bee_supply.json`, `catalog/data/crops/soybean.json`, `core/ids.ts`, `engine/tick.ts`.
 
-- `BENEFICIAL_PROFILES.lady_beetle` = soybean_aphid, 0.35 efficacy, 1,800c/acre, 30 days.
-- `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6`; active-only counting via `isActiveBeneficialRelease` (winter kill by year).
-- `MIN_SUPPRESSION = 0.4`; `beneficialSuppression` returns `max(0.4, 1 - strongest)`.
-- `releaseBeneficials`: field/product/crop/compatibility validation, cap, optional inventory lot consumption, cash charge `acres * costCentsPerAcre`, `crop_protection`/`cash` posting.
-- `cropRelevantBeneficialSuppression` is imported and called by `agronomy.ts` (line 826), which reaches field pest quality.
+No code was executed against the farm. No dispatcher probe, no `bun test`, no full check chain, no model provider. Runtime behavior is **not re-probed**.
 
-## Not verified
+## Probe configuration (reserved, not executed)
 
-- Any runtime effect or economic outcome (no probe): the suppression-to-yield/grade elasticity was not exercised.
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited.
+- Seed: `farmbench`
+- Ruleset: `realism_v1`
+- Opening scenario: standard campaign start
+- Horizon: 365 days (one full year)
 
-## Enhancement pass
+No evidence in this audit is classified `runtime-probed`; a future probe with this configuration would be needed to upgrade any claim.
 
-Re-verified in place against the current tree; no runtime probe (runtime not re-probed). Fixed setup for any future run: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+## Evidence classes used
 
-Re-verified (source-verified):
+| Class | Meaning | Used for |
+|---|---|---|
+| source-verified | Re-derived from current code and docs | All findings and stage verdicts |
+| committed-artifact | Dated artifact from an earlier run | Not used to establish current status |
+| runtime-probed | Live execution | None (not authorised) |
+| historical | Earlier report claim | Only used as a starting point, then re-derived |
 
-- `BENEFICIAL_PROFILES.lady_beetle` = soybean_aphid, 0.35, 1,800c, 30 days (`beneficials.ts:24-32`); `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` (63); `MIN_SUPPRESSION = 0.4` (66).
-- `releaseBeneficials` validates field/product/crop/compatibility, counts active releases only, consumes at most one matching lot, charges `max(1, round(acres * costCentsPerAcre))`, and posts `crop_protection`/`cash` (`beneficials.ts:133-221`).
-- Settlement seam: `beneficialSuppression` (360-383) -> `cropRelevantBeneficialSuppression` (335-357) -> `agronomy.ts#fieldPestSuppression` (814-832) -> `fieldPestQuality` at harvest (`agronomy.ts:1655-1674`). The scouting read uses `beneficialFieldFactor` (`field-work.ts:760-788`). `agronomy.ts:826` is still the call site cited by the report.
-- Observation: `activeBeneficialReleaseView` is published by `scout_field` (`field-work.ts:975`) and field observation (`observe-alerts.ts:3030`).
-- Catalog: `beneficial:lady_beetle` exists at `bee_supply.json:66-79` (unit "each", 1,800c); the provisional band is per acre (`provisional.ts:837-845`). The lot-consumption path is therefore reachable.
-- NEW-01: lot consumption does not offset the per-acre cash charge (`beneficials.ts:159-175, 202`).
+## Environment notes
 
-Queries/reads used: `read` of `beneficials.ts`, `agronomy.ts:800-840` and `1600-1674`, `field-work.ts:750-789`, `920-1000`, `1690-1770`, `greenhouse.ts:140-213`, `observe-alerts.ts:3005-3045`, `bee_supply.json:55-126`, `provisional.ts:828-877`, `source-register.ts:1448-1510`; `grep` for `cropRelevantBeneficialSuppression|beneficialFieldFactor|activeBeneficialReleaseView`, `release_beneficials`, `beneficial:`, `SOYBEAN_APHID|corn_rootworm`.
+- The prompt's deliverable path text says `prompt_results/entity-readiness/beneficials/lady-beetle/`; the batch target (and existing on-disk folder) is `prompt_results/entity-readiness/beneficial/lady-beetle/`. The batch target was used, per the run instruction.
+- No I/O errors were encountered on the paths read.
 
-Evidence-class summary: all enhancement claims are source-verified; none are runtime-probed. Could not re-verify: the suppression-to-yield/grade elasticity and entity profitability at runtime.
+## Commands used
+
+- File reads and `grep` over the paths above; `lat_locate`/`lat_section` fallbacks via direct reads when semantic search was unavailable.
+- No test, build or run command.
+
+## Re-verification checklist for a future pass
+
+1. `LB-01`: confirm whether `fieldPestSuppression` still receives a single settled profile id.
+2. `LB-02`: confirm the lot-consumption path still posts the full per-acre charge.
+3. `LB-03`: check `lat.md/precision-agronomy.md` line 65.
+4. `LB-04`: check `untilDay` arithmetic and clamp.
+5. `LB-05`: check for a beneficial expiry alert.

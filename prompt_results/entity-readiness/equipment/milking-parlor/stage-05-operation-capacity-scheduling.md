@@ -1,46 +1,21 @@
 # Stage 5 - Operation, capacity, buffers and scheduling
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Is throughput bounded by 6 stalls, hours per 40 cows and 2-3 milkings/day; does the work order consume operator-hours and cow-time; does a full bulk tank block milking; and are `dailyMilkKg`, milkLbDay, SCC and components written to persisted cow state and received by `dairyTankTick`?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Throughput bound by 6 stalls and operator hours | `src/farmbench/tools/livestock/registry-livestock.ts` (stall/session checks); `src/farmbench/engine/machinery.ts#parlorMilkingHours` | source-verified |
+| 40+ cow herds consume the published time | `#PARLOR_HOURS_PER_40_COWS` (2.5 h per milking), linear in head and cadence | source-verified |
+| Operator-hours persisted per session | `parlorOperatorHoursToday`, `parlorSessionCows`, `parlorSessionYearIndex/Day` | source-verified |
+| Bulk-tank buffer blocks milking when full/unserviceable | registry-livestock (`COOLER_UNAVAILABLE` for a broken/undelivered/grounded/missing bound tank) | source-verified |
+| Per-cow milk, SCC, components written to persisted state | `src/farmbench/engine/dairy-operations.ts#dailyMilkKg`; herd/animal `scc`, `mastitis`; `livestock-detail-tick.ts` | source-verified |
+| Tank receives the milk | `dairy-operations.ts#dairyTankTick`; herd `bulkTankUsedL` | source-verified |
+| Milk lot + value posted | registry-livestock (inventory lot, `valueCents`) | source-verified |
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Partial (NEW-01 session cap) | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Hours scale with head and milkings | `src/farmbench/engine/machinery.ts:390-405` (`parlorMilkingHours`) | source-verified | Confirmed |
-| Operator hours debited | `registry-livestock.ts:1820-1860` (`updateWorkerDay`, `recordOperatorHoursWorked`) | source-verified | Confirmed |
-| Per-cow milk/SCC/components persisted | `registry-livestock.ts:1860-1900` | source-verified | Confirmed |
-| Tank capacity gate | `registry-livestock.ts:1520-1560` (`TANK_FULL`) | source-verified | Confirmed |
-| Tank cooler gate | `registry-livestock.ts:1440-1450` (`COOLER_UNAVAILABLE`) | source-verified | Confirmed |
-| Tank tick | `src/farmbench/engine/dairy-operations.ts#dairyTankTick` | source-verified | Confirmed |
-| Daily milk helper | `dairy-operations.ts#dailyMilkKg` | source-verified | Confirmed |
-| Scheduler reserves milking hours | `src/farmbench/tools/registry/scheduler.ts:273-276` (`milkingHoursReserved`) | source-verified | Confirmed |
-
-## Full trace
-
-1. **Public tool** - `manage_livestock action:collect`.
-2. **Schema** - herd, product, cow ids, worker.
-3. **Handler** - `collectLivestock`.
-4. **Engine mutation** - per-cow state, milk lot, worker day, parlor session.
-5. **Scheduler/Night** - `dairyTankTick`, livestock tick.
-6. **Observation** - capacity/milking hours reserved, tank temp.
-7. **Ledger/NAV** - milk lot, wages.
-8. **Invariants** - session cows <= stalls; tank occupancy.
-
-## Source-verified specifics and gaps
-
-- A 40+ cow herd does **not** simply consume the published hours: without `animalIds` it is refused `PARLOR_OVER_CAPACITY` (`registry-livestock.ts:1290-1305`), and after 6 cows the day's session is full because `parlorSessionCows` is never released (`:1306-1322,1457-1465`) - NEW-01. A full tank blocks the collect with `TANK_FULL` and `enablingTool: 'sell_product product=milk'`.
-- A milking that only changed a counter would be a finding, but the handler writes per-cow `milkLbDay`, `scc`, fat/protein and the tank fields.
+- A milking changes real cow and tank state (milk lot, SCC, session counters, machine wear, operator hours), not only a counter.
+- A full or failed tank fails closed before milk is minted.
+- No runtime milking was probed.

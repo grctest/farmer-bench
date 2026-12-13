@@ -1,26 +1,34 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 - Profit, invariants and repeatability
 
-**Verdict: Not verifiable (economics); Partially functional (invariants/guards).**
+**Stage question:** Can a fixed-seed 365-day season using river_surface_right be reconciled and repeated, and do the guard paths (no right, exceeded limit, well capacity, saturated soil, active burst) fail safely with the drought cutoff?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Not verifiable | - |
+| Effective | Not verifiable | - |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Annual reset | once per year | `engine/water-rights.ts:119-136` | source-verified |
-| Expiry | persisted, checked `<` | `engine/water-rights.ts:199`, `:1643` | source-verified |
-| Burst persists | `burstUntilDay` + `burstCostPosted` | `engine/water-rights.ts:1023`, `:1051` | source-verified |
-| Drought | from persisted events | `engine/water-rights.ts:307` | source-verified |
-| Guards | no-right / limit / capacity / saturated / burst all non-destructive | `engine/water-rights.ts:678`, `:731`, `:746`, `:690`, `:1093` | source-verified |
-| Invariants | state-boundary water invariants | `engine/state/invariants-foundation.ts:878` | source-verified |
-| Scoring assets | water-right capital in NAV | `engine/scoring.ts:243`, `:610` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Right expiry persists and is enforced | `water-rights.ts#ensureFieldWater` (202-207), `#acquireWaterRight` (252) | source-verified | confirmed |
+| Drought state is recomputed from events each tick | `#droughtSeverityForState` (310-319) | source-verified | confirmed |
+| Burst history persists as an absolute until-day | `#applyBurstToField` (1073-1085), `#burstActive` (1088-1096) | source-verified | confirmed |
+| Guard paths are non-destructive | stage 3 evidence | source-verified | confirmed |
+| A held right keeps delivering through a drought the catalog says cuts the river off | `water-rights.ts#wellCapacityMm` (297-299) vs `catalog/water.ts#waterSourceDroughtAvailability` (70-90) | source-verified | **RS-01** |
+| Profit is not established: no fixed-seed run | - | - | not verified |
 
-## Deterministic reconciliation (40 acres, 1 year)
+## Trace
 
-Outflow: 282,000¢ purchase + `80 × (0.9/0.65) × 11 ≈ 1,218¢` energy + 6,000¢ winterisation = 289,218¢ (≈ $2,892), before frost nights and bursts. NAV residual 400¢. Yield gain per mm is not measurable from source.
+Intended: seed 1, `realism_v1`, 120-acre pivot field, buy the river right (362,000¢/yr), irrigate stage-weighted depths, pay 11¢ energy, winterise by day 280, handle a drought, compare to an unirrigated control, then a second season for expiry/drought/burst persistence. Source shows the pieces; no runtime evidence was produced.
 
-## Findings
+## Gaps
 
-- **RS-01 (High):** the drought-insensitive settlement makes the season's water availability, and hence any profit, inconsistent with the advertised source.
-- **RS-08 (Low):** one extra year of validity.
-- **RS-03 (High):** same-year allocation reset.
-- Not established: terminal-state completion of a 365-day run and one-seed profitability (need a runtime probe).
+- Runtime **not re-probed**; economics unproven; the drought sensitivity that defines this entity is not applied to delivery (RS-01).

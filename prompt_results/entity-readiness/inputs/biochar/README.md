@@ -1,31 +1,31 @@
-# Biochar (`biochar`) entity audit
+# Biochar (`biochar`) readiness audit
 
-Single input: `biochar` (Biochar, 9,800¢/acre) from `src/farmbench/catalog/data/products/soil_amendment.json:31`.
+Entity: **`biochar`** (Biochar; engine profile `AMENDMENT_PROFILES.biochar`; catalog SKU in `soil_amendment.json`; 9,800 ¢/acre).
+Fixed evidence setup: **seed 42 · current ruleset (`realism_v1`) · opening scenario "standard diversified farm" · horizon 365 days**.
+Evidence mode: **source-only**. No dispatcher probe was authorized, so runtime behaviour is **not re-probed** and no runtime success is claimed.
 
-## Verdict
+## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged after re-verification)
+**Partially functional.**
 
-- **Technical support: partial.** Application, persisted field record, uptake/water/N-credit effects, window gate, over-application penalty, observation and invariants are real and source-verified. Inventory is consumed when a delivered lot covers the field (`soil-amendments.ts:279-292`), but partial lots are ignored and the full cash price is charged (NEW-01), the tool exposes no explicit inventory-vs-cash choice, and the status read still hides inventory, window and remaining days.
-- **Economic result: not established.** A one-acre biochar application costs 9,800¢ for a +7% uptake multiplier (globally capped at 1.2). Whether that pays back depends on a nutrient-limited stand and on the other active amendments; one seed cannot establish profitability. No fixed-seed run was probed.
+- **Technical support: supported with gaps.** Biochar is priced, recorded with a 730-day authored window that survives the year boundary, and its +7 % uptake and +0.12 water-holding effects are live in agronomy. The out-of-window refusal returns an unregistered code that the dispatcher turns into `HARNESS_ERROR`, expired records are never pruned so the six-record cap becomes permanent, and partial inventory is silently ignored.
+- **Economic result: not evidenced.** Efficacy magnitudes are provisional and no committed fixed-seed biochar-response reconciliation exists.
 
-**Enhancement pass:** all 6 original findings were re-derived from current source (4 confirmed, 1 corrected, 1 invalidated) and 1 new finding was added: **4/1/1/1** confirmed/corrected/invalidated/new. The High `BC-01` "never consumed" claim no longer reproduces; the remaining inventory defect is Medium (`NEW-01`). Runtime was not re-probed.
+## Stage index
 
-Fixed evidence setup for every claim: seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and catalog | [stage-1-identity-and-catalog.md](stage-1-identity-and-catalog.md) | Pass |
+| 2 Purchase and inventory | [stage-2-purchase-and-inventory.md](stage-2-purchase-and-inventory.md) | Pass |
+| 3 Application mechanics | [stage-3-application-mechanics.md](stage-3-application-mechanics.md) | Partial |
+| 4 Best and worst use | [stage-4-best-and-worst-use.md](stage-4-best-and-worst-use.md) | Partial |
+| 5 Interaction with the enterprise | [stage-5-enterprise-interaction.md](stage-5-enterprise-interaction.md) | Pass |
+| 6 Observation and alerts | [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) | Pass |
+| 7 Failure modes and recovery | [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) | Partial |
+| 8 Profit, invariants and repeatability | [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md) | Partial (economics not evidenced) |
 
-## Deliverables
+## Findings
 
-- [stage-1-identity-and-catalog.md](stage-1-identity-and-catalog.md)
-- [stage-2-purchase-and-inventory.md](stage-2-purchase-and-inventory.md)
-- [stage-3-application-mechanics.md](stage-3-application-mechanics.md)
-- [stage-4-best-and-worst-use.md](stage-4-best-and-worst-use.md)
-- [stage-5-interaction-with-enterprise.md](stage-5-interaction-with-enterprise.md)
-- [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md)
-- [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md)
-- [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md): **Critical 0 · High 1 · Medium 2 · Low 5**.
 
-## Evidence classes
-
-source-verified (primary), historical (prompt premises cross-checked against source), committed-artifact/none, runtime-probed/none.
+Method and limits: [verification.md](verification.md).

@@ -1,87 +1,59 @@
-# Findings and fixes - advanced-reproduction farmer
+# Findings and fixes
 
-Ranked. None are runtime-probed.
+All findings are **source-verified** against current `src/farmbench`. Runtime behaviour **not re-probed**. Severity: Critical (core-loop blocker, state corruption, harness crash, money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material friction), Low (localized schema/document/helper drift).
 
-## [INVALIDATED] AR-01 - Provider schema does not admit the handler's own argument names
+## F1 - Medium - Live timed AI never receives a sire/semen/nitrogen selection
 
-- Severity: **High** (original; no longer applies)
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/advanced-reproduction.ts` (invoke reads `protocolId`/`protocol_id` at line 30 and `donorHerdId`/`recipientHerdId` at lines 57-68); `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` (lines 778-...) and `#V4_HANDLER_ARG_KEYS` (lines 534-608).
-- Invalidated: `input-schema-fallbacks.ts:253-266` now defines `REPRODUCTION_ID_ARG_KEYS` (`protocolId`, `protocol_id`, `donorHerdId`, `recipientHerdId`, `recipient_id`) and merges it for `schedule_sync_protocol`/`transfer_embryo` through `TOOL_ARG_KEYS_BY_NAME` (287-315), which `fallbackArgKeysFor` (973-992) feeds into `fallbackInputSchema` (`tools/registry.ts:259-273`). `registry-types.ts:325-326` aliases `donorId -> donorHerdId` and `recipientId -> recipientHerdId`, and `V4_HANDLER_ARG_KEYS` includes `donorId`/`donor_id`/`recipientId`/`recipient_id` (567-570). The TS fallback surface therefore admits every argument the handlers read; the generated JSON table is merged with these keys, so it cannot close them out.
-- Why: the TS fallback key sets contain `donorId`/`donor_id`/`recipientId`/`recipient_id` but not `donorHerdId`/`recipientHerdId`, and contain neither `protocolId` nor `protocol_id`. A closed provider schema built from `fallbackArgKeysFor(name)` therefore cannot express the arguments the handler requires, even though the handler accepts them. (The generated minified JSON table was not inspected in this no-shell audit, so the JSON half is not re-verified; the TS half is.)
-- Exact fix: add `protocolId`, `protocol_id`, `donorHerdId`, `donor_herd_id`, `recipientHerdId`, `recipient_herd_id` to `V6_HANDLER_ARG_KEYS` (or a dedicated advanced-reproduction key set merged in `fallbackArgKeysFor`), and add matching alias entries in `TOOL_ARG_ALIASES`.
-- Positive regression: `exportToolSchemas` for `schedule_sync_protocol`/`transfer_embryo` lists every argument the handler reads, and a schema-validating caller can book a protocol and transfer an embryo.
-- Negative regression: an unknown key is still rejected by `validateToolArgs`; no `additionalProperties: true` regression.
+- Evidence: `src/farmbench/engine/labor-system.ts#runNightDomainPasses` calls `advanceReproductionNight(next, clock, seed)` with no `insemination`; `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` calls `syncProtocolConception({args:{}, tMaxC})`; `src/farmbench/engine/livestock-genetics.ts#syncProtocolSireSelection` is otherwise uncalled.
+- Impact: semen SKU is always `standard`, sire is empty, nitrogen-tank factor is always 1 - the conception-probability seam is inert.
+- Fix: pass `{sireId, semenSku, nitrogenTankLevelPct}` from genetics/inventory (or new tool arguments) into `advanceReproductionNight`.
+- Positive regression: a premium semen SKU and a half-empty tank change the computed `chance` for the same herd/day.
+- Negative regression: unknown SKU falls back to `standard` and never throws.
 
-## AR-03 - Embryo-transfer records are written only to the recipient and are unbounded
+## F2 - Medium - The 8-protocol cap is a lifetime cap because completed records are never pruned
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` (record appended at lines 446-449 only for the recipient); `src/farmbench/engine/state/invariants-extra.ts` (lines 607-625 validate fields, no transfers length cap).
-- Re-verified: `advanced-reproduction.ts:446-449` (recipient-only), `:394-398` (transfer count is read, not capped), `invariants-extra.ts:607-627` (validates each transfer, no length bound), `FOUNDATION_BOUNDS.maxSyncProtocols = 8` with no transfer bound (`foundation-seams.ts:12`) (source-verified).
-- Why: the stage contract is records on both sides and bounded records. The donor's `advancedReproduction.transfers` never changes, so donor history is invisible, and nothing caps the recipient's transfer list; a long season with repeated transfers grows state without an invariant limit (protocols are capped at 8, transfers are not).
-- Exact fix: append the same record to the donor's `transfers` as well, and add a `maxEmbryoTransfers` bound in `FOUNDATION_BOUNDS` enforced in `transferEmbryo` and in `assertExpansionState`.
-- Positive regression: one transfer appears in both herds' lists with the same id; exceeding the cap returns `RECORD_CAP_EXCEEDED` without posting cash.
-- Negative regression: a failed transfer still records the attempt once per side and does not set `breeding`.
-- Fix assessment: Valid as written. Add a `role: 'donor' | 'recipient'` to the record so the two lists can be told apart, and enforce the same cap in `assertExpansionState`, not only in the handler.
+- Evidence: `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` counts `protocols.length` against `FOUNDATION_BOUNDS.maxSyncProtocols`; no pruning exists; `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` enforces the same total.
+- Impact: after eight lifetime protocols a herd can never book another, even when all are completed.
+- Fix: retain only the most recent completed protocols (or count `!completed` only) and mirror the rule in the invariant.
+- Positive regression: eight completed protocols then a ninth booking succeeds.
+- Negative regression: nine simultaneous records still fail the cap/invariant.
 
-## AR-04 - Embryo transfer ignores recipient age/condition readiness
+## F3 - Medium - Embryo transfer skips breeding readiness
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` (lines 388-393 check only `breeding.status !== 'open'`), versus `#isBreedingReady` used by `scheduleSyncProtocol` (lines 175-177, 97-125).
-- Re-verified: `advanced-reproduction.ts:388-393` (recipient open-status only), `:97-125` (`isBreedingReady`), `:175-177` (sync booking uses it) (source-verified).
-- Scope note: the donor is never readiness-checked either - `transferEmbryo:371-387` checks species compatibility only - so the same gap exists on both sides of the transfer; the fix should call `isBreedingReady` for the recipient and at least validate donor age/condition.
-- Why: a recipient with no `breeding` record passes the open check regardless of age or condition, so a calf or a very thin ewe can be implanted and set to `bred`. Sync booking on the same herd would be refused as `BREEDING_NOT_READY`. The two assisted paths disagree on readiness.
-- Exact fix: call `isBreedingReady(recipient)` in `transferEmbryo` before charging, and return `BREEDING_NOT_READY` when it fails.
-- Positive regression: an immature or over-thin recipient is refused and no 250,000-cent fee posts; a ready open recipient succeeds.
-- Negative regression: a recipient already `bred` still returns `BREEDING_NOT_READY` and no fee.
-- Fix assessment: Valid as written for the recipient; extend it to the donor (see scope note).
+- Evidence: `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` checks only `recipient.breeding.status`; `#scheduleSyncProtocol` additionally calls `isBreedingReady` (age/condition via `BREEDING_WINDOWS`/`breedingReady`).
+- Impact: an under-age or low-condition recipient can be implanted and calve.
+- Fix: reuse `isBreedingReady(recipient)` before charging.
+- Positive regression: a mature, conditioned, open recipient succeeds.
+- Negative regression: a day-old calf recipient returns `BREEDING_NOT_READY` and is not charged.
 
-## AR-02 (residual) - Embryo-transfer forecast row clamps the due day to 365
+## F4 - Medium - Embryo transfers are unbounded and the donor side is unrecorded
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/advanced-reproduction.ts` (scheduled row `dueDay: Math.min(365, ...)` at lines 459-472, `dueYearIndex: clock.yearIndex`).
-- Re-verified: `advanced-reproduction.ts:459-474` (clamped `dueDay`, current `dueYearIndex`, `forecastOnly: true`); `scheduleSyncProtocol:190-200` correctly derives `aiYearIndex`/`aiDay` with no clamp (source-verified). The prompt's "aiDay is clamped" note is stale for the sync path.
-- Why: a transfer late in the year projects a parturition row due within the current year instead of after gestation, because `dueDay` is clamped while `dueYearIndex` is not advanced. The row is `forecastOnly`, so the real birth is not lost, but the projection is misleading. The originally cited `aiDay` clamp is no longer present in `scheduleSyncProtocol` (it correctly rolls `aiYearIndex`).
-- Exact fix: compute `dueOrdinal = clock.day + gestationDays` and derive `dueYearIndex`/`dueDay` by division, with no clamp.
-- Positive regression: a day-300 transfer forecasts a due date in the next year at the correct gestation length.
-- Negative regression: the forecast row remains `forecastOnly` and never adds a calf.
+- Evidence: no cap check in `transferEmbryo`; `FOUNDATION_BOUNDS` (`src/farmbench/engine/state/foundation-seams.ts`) has `maxSyncProtocols` but no transfer cap; `assertExpansionState` validates transfer day/success only; the donor gets only a genetics stamp.
+- Impact: unbounded per-herd record growth and a one-sided audit trail for a 250,000-cent operation.
+- Fix: add `maxEmbryoTransfers`, enforce it in `transferEmbryo` and the invariant, and record the donor-side flush (or document the read-only donor as intended).
+- Positive regression: transfers stop at the cap with `RECORD_CAP_EXCEEDED`.
+- Negative regression: the invariant rejects a transfers array over the cap.
 
-## New findings (enhancement pass)
+## F5 - Low - AR-01 no longer reproduces, but `donorHerdId` survives schema narrowing by accident
 
-## NEW-01 (Medium) - Completed sync protocols are never pruned, so the lifetime cap permanently blocks a herd
+- Evidence: `REPRODUCTION_HANDLER_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts` supplies `protocolId`/`protocol_id`, `donorHerdId`, `recipientHerdId`; `src/farmbench/tools/registry.ts#mutationToolArgKeys` keeps them only when a word appears in the description (`donorHerdId` matches on "herd", not "donor"). `TOOL_ARG_ALIASES` in `src/farmbench/tools/registry-types.ts` maps `donorId`/`recipientId`.
+- Impact: today the keys are admitted; a description edit would silently drop the donor field.
+- Fix: hand-written `inputSchema` for `transfer_embryo` declaring both herd ids.
+- Positive regression: schema exposes `donorHerdId` and `recipientHerdId` regardless of description text.
+- Negative regression: an unrelated tool's description change cannot affect this schema.
 
-- **Severity:** Medium.
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol`
-  (cap check 178-184; append 194-226); `src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS.maxSyncProtocols`
-  (line 12); `src/farmbench/engine/state/invariants-extra.ts:607-630`.
-- **Why:** the cap counts every protocol, completed or not, and nothing ever
-  removes or archives a completed protocol (`protocols` is only appended and
-  mapped). After 8 lifetime bookings on one herd, `RECORD_CAP_EXCEEDED` is
-  returned forever even though no protocol is pending and the herd is ready.
-  The stage-2 matrix already records this as Repeatable: Partial.
-- **Fix:** prune completed protocols outside a retention window (or count only
-  incomplete/current-year records against the cap) before the cap check; keep a
-  bounded archive if history is needed.
-- **Positive regression:** after 8 completed protocols a ready herd can book a
-  9th.
-- **Negative regression:** a herd with one incomplete protocol is still refused
-  by the `PRECONDITION_FAILED` guard, and the stored list stays bounded by the
-  invariant.
+## F6 - Low - ET forecast parturition row clamps to day 365 of the same year
 
-## Enhancement pass summary
+- Evidence: `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` writes `dueDay: Math.min(365, clock.day + gestationDays)` with `dueYearIndex: clock.yearIndex`, `forecastOnly: true`.
+- Impact: a transfer after day ~82 publishes a compressed same-year due date. The real birth path (`herd.breeding.daysBred` via `advanceHerdGestation`) is unaffected.
+- Fix: compute the due date with the same year-rollover arithmetic as `scheduleSyncProtocol`.
+- Positive regression: a day-300 transfer forecasts the next year's correct day.
+- Negative regression: the forecast row still never drives the birth.
 
-| Finding | Disposition |
-| --- | --- |
-| AR-01 | Invalidated - fallback schema now admits `protocolId`/`donorHerdId`/`recipientHerdId` (`input-schema-fallbacks.ts:253-266,287-315`; `registry-types.ts:325-326`) |
-| AR-03 | Confirmed - still true at `advanced-reproduction.ts:446-449`; fix valid, extended |
-| AR-04 | Confirmed - still true at `:388-393`; scope note: donor readiness is unchecked too |
-| AR-02 (residual) | Confirmed - still true at `:459-474`; the sync `aiDay` clamp no longer exists |
-| NEW-01 | New - sync-protocol lifetime cap (Medium) |
+## Prior-finding status
 
-Counts after enhancement: Critical 0 · High 0 · Medium 3 · Low 1.
-
-Confirmed 3 · Corrected 0 · Invalidated 1 · New 1.
+| Prior id | Claim | Current status |
+| --- | --- | --- |
+| AR-01 | Closed provider schemas omit `protocolId`/`donorHerdId`/`recipientHerdId` | **Not reproducible**: keys are in `TOOL_ARG_KEYS_BY_NAME` and the closed validation key set. Residual fragility F5. |
+| AR-02 | `aiDay` clamped to day 365 | **Not reproducible** at `scheduleSyncProtocol` (year rollover handled). Residual same-year clamp in the ET forecast row (F6). |
+| (prior) | Missing unique transfer id | Resolved: `ET-<year>-<day>-<recipient>-<globalTransfers+1>`. |

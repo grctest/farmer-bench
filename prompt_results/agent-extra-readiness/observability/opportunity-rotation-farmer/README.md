@@ -1,31 +1,49 @@
-# Opportunity-rotation farmer audit
+# Opportunity-rotation audit
 
+Prompt source: `prompts/extra-prompts/observability/04-opportunity-rotation-farmer.md`.
 Lens: opportunities rotate to newly active domains across a pivot season.
+
+## Method
+
+Source-only audit. Per `prompt_results/_rerun/RULES.md` no app run, dispatcher
+probe, live provider, test suite or full check chain was executed; findings
+cite `file#symbol` with their caller chain and runtime behaviour is marked
+**not re-probed**. Docs read: non-test `lat.md` only
+(`tools.md#Observations`, `state-model.md#Active domains`) plus `README.md`.
 
 ## Verdict
 
-**Partially functional.** Rotation is real: `visibleProfitOpportunities` recomputes relevance from live state on every observation, and relevance rises when a domain becomes active (`apiary` 35, `pollination_contract` 32, `dairy`/`poultry` 31, `diversified` 25, `pond` 25, and so on). The bounded slice also matches the documented count: `MAX_OBSERVED_OPPORTUNITIES = 8` and `lat.md/tools.md` says "up to eight". The slice-selection step is where it breaks: it can only ever show one persona-critical lever, and it prepends that lever so the returned list is not in the documented descending-relevance order.
+PASS WITH FINDINGS. The opportunity feed is live, relevance-ranked and
+state-driven; a newly active domain that raises a lever's relevance can enter
+the eight-slot slice. The claim that cannot be substantiated from source is
+that rotation is *guaranteed*: the coverage assertion only proves each lever
+has a relevance case, not that it can outrank the permanently high-relevance
+set, and no test asserts rotation. The documented count is accurate (eight, not
+four).
 
-**Enhancement pass:** original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). Counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new. All three findings re-derived from current source at the cited symbols; runtime not re-probed.
+Severity counts: **1 Medium, 4 Low** (5 findings).
 
-## Technical vs economic result
-
-- Technical: rotation, ordering and slicing are source-verified. See `stage-*.md`.
-- Economic: a `--seed 1` pivot season was **not re-probed**; no profit figure is claimed.
-
-## Index
+## Documents
 
 | File | Stage |
 | --- | --- |
-| `stage-1-tool-exposure.md` | observe tool registered/routed |
-| `stage-2-opportunity-source.md` | `visibleProfitOpportunities` build and order |
-| `stage-3-active-domain-trigger.md` | new domains generate opportunities |
-| `stage-4-slice-selection.md` | fixed leading slice vs rotating |
-| `stage-5-count-reconciliation.md` | doc count vs source count |
-| `stage-6-action.md` | acting on a surfaced opportunity |
-| `stage-7-feedback.md` | feed updates after acting |
-| `stage-8-evidence-settlement.md` | 365-day evidence |
-| `findings-and-fixes.md` | ranked findings |
-| `verification.md` | what was and was not verified |
+| `stage-01-tool-exposure.md` | 1. Tool exposure |
+| `stage-02-opportunity-source.md` | 2. Opportunity source |
+| `stage-03-active-domain-trigger.md` | 3. Active-domain trigger |
+| `stage-04-slice-selection.md` | 4. Slice selection |
+| `stage-05-count-reconciliation.md` | 5. Count reconciliation |
+| `stage-06-action.md` | 6. Action |
+| `stage-07-feedback.md` | 7. Feedback |
+| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
+| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
+| `verification.md` | Evidence trail and environment limitations |
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+## Key source anchors
+
+- `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` (line 22)
+- `#visibleProfitOpportunities` (line 1031)
+- `#opportunityRelevance` (line 748), `#opportunityAvailable` (line 502)
+- `#assertOpportunityRelevanceCoverage` (line 1009)
+- `src/farmbench/engine/observe.ts#selectObservedOpportunities` (line 647),
+  `#MAX_OBSERVED_OPPORTUNITIES` (line 102), `#buildObservation` (line 3336)
+- `src/farmbench/tools/registry/profit-levers.ts` (`get_profit_levers`)

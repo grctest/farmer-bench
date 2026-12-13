@@ -1,34 +1,32 @@
-# Stage 2 - Inspection and condition decay
+# Stage 2: Inspection and condition decay
 
-Verdict: **partially functional**. Inspection is live; *decay* is failure-only,
-not age-based.
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
+Runtime not re-probed; source-verified.
 
-## Evidence matrix
+| Mechanic | Behaviour | file:line | Evidence |
+|---|---|---|---|
+| Tool | `inspect_infrastructure_asset` (operations, M/A/E) requires the run seed | `src/farmbench/tools/registry/infrastructure.ts:237-290` | source-verified |
+| Risk | `min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)` | `src/farmbench/engine/infrastructure-assets.ts:916-927` | source-verified |
+| Seeded draw | `uniform(seed, 'machinery', day, 'infrastructure:<id>')` | `infrastructure-assets.ts:920-926` | source-verified |
+| On failure | sets `failed`, `failedYearIndex`, `failedDay`, and applies `max(0, condition-15)` for a *newly* failed asset | `infrastructure-assets.ts:927-946` | source-verified |
+| On pass | stamps `lastInspectedDay`/`lastInspectedYearIndex`, clears the due-notice stamp | `infrastructure-assets.ts:929-935` | source-verified |
+| Night decay | a Night-detected failure also applies `max(0, condition-15)` | `infrastructure-assets.ts:3253` | source-verified |
 
-| Element | Surface / symbol | Evidence | Result |
-| --- | --- | --- | --- |
-| Public tool | `inspect_infrastructure_asset` - infrastructure.ts:207-245 | source-verified | pass |
-| Handler | `inspectInfrastructureAsset` - infrastructure-assets.ts:876-927 | source-verified | pass |
-| Risk formula | `min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)` - infrastructure-assets.ts:890-893 | source-verified | pass |
-| Seeded stream | `uniform(seed,'machinery',day,'infrastructure:<id>',0)` - infrastructure-assets.ts:894-900 | source-verified | pass |
-| Failed draw effect | sets `failed/failedYearIndex/failedDay`, does **not** change condition - infrastructure-assets.ts:901-913 | source-verified | pass |
-| Passed inspection | sets `lastInspectedDay/YearIndex` - infrastructure-assets.ts:902-905 | source-verified | pass |
-| Night penalty | `max(0, conditionPct-15)` applied by `advanceInfrastructureNight` - infrastructure-assets.ts:3123-3130 | source-verified | pass |
-| Overdue clock | `infrastructureOverdueDays` uses persisted origin across year boundary - infrastructure-service.ts:103-115 | source-verified | pass |
-| Seed needed | tool rejects without run seed - infrastructure.ts:219-225 | source-verified | pass |
+Correction to the prompt premise: the -15 condition penalty is applied by
+*inspection* as well as Night, but only once per failure episode
+(`newlyFailed = failed && existing.failed !== true`, `:931-932`); re-inspection
+never charges it again. There is no gradual condition wear outside failures -
+`structuresWearNight` covers `state.structures`, not infrastructure assets.
 
-## Trace
+**INF-01 (Low):** `infrastructureOverdueDays`
+(`infrastructure-service.ts:103-115`) uses only `lastInspectedYearIndex`, not
+`lastInspectedDay`, so an inspection after the due day leaves a phantom overdue
+offset of up to 365 days in the following year (pinned by
+`tests/unit/asset-fixes-infrastructure.test.ts:150-186`: never-inspected grows
+365/year; inspected at day 120 with due 110 still reports 10). The Night roll and
+due notice are additionally gated on `clock.day >= asset.dueDay`
+(`infrastructure-assets.ts:3236-3241`), so the two disagree in the early part of
+a year. The inflated overdue feeds the failure risk, so a healthy asset can
+carry a large risk penalty.
 
-Inspection computes overdue days from the persisted origin, draws a seeded
-uniform, and marks the asset failed if the draw is under risk. It always
-stamps the inspection date and clears the due-notice stamp. It never lowers
-condition. The only condition penalty is the `-15` applied inside the Night
-failure pass. Because `dueDay` is fixed, the clock rolls forward across a year
-boundary through `(yearIndex-origin)*365 + day - dueDay`.
-
-## Notes
-
-- There is no age- or usage-based wear: a lucky, uninspected ditch can stay at
-  100% condition indefinitely. Two different failure semantics coexist
-  (inspection marks `failed` with no condition loss; Night failure marks
-  `failed` **and** removes 15 points). See F-DITCH-5.
+Stage verdict: **fully functional** with INF-01.

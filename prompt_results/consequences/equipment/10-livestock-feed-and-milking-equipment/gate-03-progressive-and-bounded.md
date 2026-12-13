@@ -1,12 +1,24 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-Verdict: **Partially verified**.
+Health/SCC, spoilage, temperature, wear, breakdown hazard and debt worsen with
+elapsed time under explicit clamps and integer settlement.
 
-| Process | Bound | Symbol | Evidence |
-|---|---|---|---|
-| SCC discount | threshold bands | `MILK_SCC_THRESHOLDS`, `milkSccDiscountFactor` (`engine/dairy-operations.ts`) | source-verified (symbols) |
-| Tank spoilage | share bounded | `milkSpoilageShare`, `tankDumpShare` (`dairy-operations.ts`) | source-verified (symbols) |
-| Cooler capacity | ambient-dependent | `servicedCoolerCapacityCPerTick` (`:283`) | source-verified |
-| Ration switch penalty | bounded | `rationSwitchPenalty` (`engine/livestock-ration.ts:460`) | source-verified (symbol) |
+## Bounded curves (source-verified)
 
-Exact clamps were not read line-by-line; no unbounded behaviour is asserted.
+- `missedMilkingFactor`: -15% per missed session, bounded at 3 misses.
+- `mastitisSccUplift`/`milkSccDiscountFactor`: SCC discount is a bounded factor;
+  `milkAndBlock` uses identical thresholds for collect and sell.
+- `nextTankTempC`: passive heat leak toward ambient, bounded by cooler capacity
+  and `TANK_TEMP_FULL_DUMP_C` (9 C) for a full dump; `TANK_TEMP_SAFE_MAX_C` 4 C.
+- `tankDumpShare`: 0..1 graded share; production scales `(1 - share)`.
+- `milkSpoilageShare`: 0..1 from warmth and hours uncollected.
+- `potato`/machine wear: capped at 5 points per pass; breakdown hazard capped
+  0.25 standalone / 0.6 combined.
+- `tmrCalibrationDebitPct`: fixed 0.1, bounded so it cannot zero production.
+- Feed hazard: catalog-bounded per product/species; bunk space and sorting waste
+  are percentages.
+- Upkeep/deferred debt: time-weighted with a yearly cap.
+
+## Verdict
+
+Progressive and bounded with no instant reset found in source.

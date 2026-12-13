@@ -1,54 +1,51 @@
-# Verification - futures margin, mark-to-market and liquidation
+# Verification - futures-margin-liquidation farmer
 
 ## Fixed evidence setup
 
-- Seed: 42 (the brief's fixed evidence seed; the prompt's persona example is `--seed 1`).
-- Ruleset: current single mode (the former `realism_v1` baseline).
-- Opening scenario: "standard diversified farm".
-- Horizon: 365 days.
-- Runtime behaviour: **not re-probed**. The brief does not authorise a dispatcher probe and forbids running the harness or the full check chain.
+- Seed 1 (`--seed 1`), current ruleset, standard opening scenario, horizon
+  365 days. Runtime **not re-probed**: this batch is source-only, so no
+  dispatcher probe, app run or live model provider was used.
 
-## Verified in current source
+## Verified in source
 
-- `FuturesPosition` fields, 8% initial and 6% maintenance rates, carry/convergence constants: `src/farmbench/engine/markets.ts:101-149`.
-- `buy_futures` prices from `futuresQuoteCents`, checks cash, posts the margin pair, and appends the position: `src/farmbench/tools/registry/markets.ts:1047-1188`.
-- `close_position` exits at `futuresMarkPriceCents` and posts `futuresSettlementEntries`: `src/farmbench/tools/registry/markets.ts:1191-1265`.
-- `deposit_futures_margin`: `src/farmbench/engine/market-system.ts:1126-1216`; tool at `registry/markets.ts:1268-1300`.
-- Night pipeline order (expiry, mark, maintenance, limit fills): `src/farmbench/engine/market-system.ts:436-445`.
-- Balanced settlement arithmetic, including the accounts-payable fallback: `src/farmbench/engine/market-system.ts:1060-1102`.
-- Maintenance floor, call notice, cure window and forced liquidation: `src/farmbench/engine/market-system.ts:1110-1314`.
-- Margin is a NAV asset: `src/farmbench/engine/ledger.ts:64`; `src/farmbench/engine/scoring.ts:695`, `:813`, `:841`.
-- Observation slice: `src/farmbench/engine/observe-views.ts:883-952`.
+- `FuturesPosition` fields (`src/farmbench/engine/markets.ts:97-125`);
+  `FUTURES_INITIAL_MARGIN_RATE = 0.08` (`:127`),
+  `FUTURES_MAINTENANCE_MARGIN_RATE = 0.06` (`:127-134`), stale comment at
+  `:96-101`.
+- `buy_futures` (`src/farmbench/tools/registry/markets.ts:1113-1256`) debits
+  margin and cash, posts the exchange fee, and appends the position;
+  `close_position` (`:1269-1354`) settles at the engine mark;
+  `deposit_futures_margin` (`:1356-1385`) cures calls.
+- Night chain: `settleExpiredFutures` -> `markFuturesToMarket` ->
+  `enforceFuturesMaintenance` (`src/farmbench/engine/market-system.ts:552-560`);
+  settlement helper (`:1197-1236`); floor (`:1227-1248`); call/cure
+  (`:1249-1354`); liquidation (`:1401-1456`).
+- Margin is a NAV asset at par (`src/farmbench/engine/scoring.ts:159`,
+  `:1099`).
+- The finance system is not the margin authority: the market system posts the
+  margin/P&L entries directly to the ledger and refreshes
+  `finance.cashCents`; NAV reads the ledger-derived balances
+  (`src/farmbench/engine/finance-system.ts:142-185`).
+- `lat` knowledge-graph CLI/search was unavailable in this environment (no
+  index/embedding key), so grounding is direct source reading plus the
+  non-test `lat.md` docs listed in the prompt.
 
 ## Could not verify
 
-- Any actual 365-day cash/NAV outcome (no probe).
-- That the dispatcher reaches each handler in a live session (only registration and phase gating were read).
-- Whether the reference baseline exercises a profitable or losing futures path (the baseline was not re-run or re-read numerically).
+- The realized cash/NAV path at seed 1 over 365 days (needs the harness).
+- Whether a call is practically reachable in a season (needs a run); the
+  threshold arithmetic is source-verified only.
 
-## Queries used (rg patterns)
+## Commands / queries used
 
-`FUTURES_INITIAL_MARGIN_RATE|FUTURES_MAINTENANCE_MARGIN_RATE|FUTURES_CARRY_BPS_PER_DAY|FUTURES_CONVERGENCE_DAYS|interface FuturesPosition`, `futuresSettlementEntries|enforceFuturesMaintenance|depositFuturesMargin|futuresMaintenanceFloorCents|buy_futures|close_position`, `marginCallDeadline|MARGIN_CALL|marginCallRisk|futures_expiry`, `createMarketSystem|createFinanceSystem`, `createMarketState\(`.
+- `grep -rn "FUTURES_INITIAL_MARGIN_RATE|FUTURES_MAINTENANCE|futuresSettlementEntries|enforceFuturesMaintenance|markFuturesToMarket" src`
+- `grep -rn "buy_futures|close_position|deposit_futures_margin" src/farmbench/tools/registry`
+- Direct reads of `markets.ts`, `market-system.ts`, `scoring.ts`,
+  `finance-system.ts`, `reputation.ts`.
 
 ## Evidence-class summary
 
-- source-verified: all findings and stage verdicts above.
-- committed-artifact: existence of the scripted futures scenario and the reference baseline file (not rechecked).
+- source-verified: all findings.
+- committed-artifact: none.
 - runtime-probed: none.
-- historical: none relied on.
-
-## Overall verdict
-
-**Partially functional.** Technical support is real (balanced margin/P&L/liquidation with live callers), but observation/enforcement disagree, a recovered call leaves a stale deadline, and margin standing is keyed to the wrong counterparty. Economic result over a full year is **not verified**.
-
-## Enhancement pass
-
-- Re-verified against current source (2026-12-08), no probe:
-  - `FuturesPosition` `markets.ts:101-122`; rates `:126-139`.
-  - `buy_futures` `registry/markets.ts:1047-1188`; `close_position` `:1191-1265`; `deposit_futures_margin` `market-system.ts:1126-1216`.
-  - Night order `market-system.ts:436-445`; settlement helper `:1060-1102`; floor `:1110-1119`; maintenance/call/liquidation `:1219-1314`.
-  - Observation slice `observe-views.ts:883-952`.
-  - New: position-id allocation `registry/markets.ts:1135`, `advanced-systems.ts:1290`.
-- Grep queries used: `FUTURES_INITIAL_MARGIN_RATE|FUTURES_MAINTENANCE_MARGIN_RATE|FUTURES_CARRY_BPS_PER_DAY|FUTURES_CONVERGENCE_DAYS`; `futuresSettlementEntries|enforceFuturesMaintenance|depositFuturesMargin|futuresMaintenanceFloorCents`; `COUNTERPARTY.processor`; `optionMarginCallCents`; `positions.*padStart`; `assertStateInvariants`.
-- Could not re-verify: any 365-day cash/NAV outcome, live dispatcher reachability, or the reference baseline (no probe authorised).
-- Evidence-class summary: source-verified for every re-checked claim; runtime-probed 0; committed-artifact not rechecked.
+- historical: none.

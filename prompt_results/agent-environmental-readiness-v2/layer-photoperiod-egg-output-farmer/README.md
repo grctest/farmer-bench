@@ -1,49 +1,48 @@
-# Layer-photoperiod egg-output farmer
+# Layer-photoperiod egg-output farmer - agentic readiness audit
 
-Audit of the layer flock loop around the 14-hour stimulatory photoperiod: light setting, lay response, molt suppression, Night program advance and egg settlement.
+Source audit of one narrow environmental lens: light hours around the 14-hour stimulatory
+point multiplying egg output, with molt suppressing it further. Poultry lifecycle is
+covered elsewhere; this audit follows the light-to-lay production curve.
 
-## Fixed setup
-
-- Seed: `42`
-- Ruleset: current single ruleset (`realism_v1`)
-- Opening scenario: `standard diversified farm`
-- Horizon: `365` days
-- Runtime: **not re-probed** (no dispatcher probe authorized; source and committed artifacts only)
-
-Evidence labels: `source-verified`, `committed-artifact`, `runtime-probed`, `historical`.
-
-## Overall verdict
-
-**Partially functional -> Partially functional (unchanged).**
-
-> Enhancement pass: confirmed 3, corrected 2, invalidated 0, new 0. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-The light-to-lay path is live: a persisted per-batch photoperiod feeds `layerLayMultiplier`, the daily livestock tick applies it to egg accrual, and molt suppresses the multiplier to 0.15. Lighting is free, only the first laying/rearing batch can be targeted, shell quality is not coupled to feed or health, and the Night program pass does not post the egg lot (collection does).
+**Overall verdict: PASS WITH FINDINGS.** The light programme is a real persisted tool with
+8-18 h bounds, the lay multiplier reads the persisted hours and bird-weighted molt
+suppression, egg units accrue through the livestock tick, and the `collect_eggs` chore mints
+a graded egg lot once per day that reaches inventory and NAV. The defects are economic and
+readout consistency: lighting costs nothing, the `manage_poultry status` multiplier omits
+the age factor, the flock observation reports one batch instead of the flock, and shell
+quality does not respond to feed or health.
 
 ## Technical vs economic result
 
-- **Technical:** `setLayerLightProgram` persists 8-18 hours with no ledger effect; `layerProductionFactor` combines light, age, shell and molt; `perform_species_chore collect_eggs` mints the egg lot.
-- **Economic:** Because light is free, there is no cost tradeoff between 14 and 18 hours; the agent's only reason to stay at 14 is the clamp. No fixed-seed maintained-versus-short-day revenue comparison was runtime-probed.
+- **Technical:** exposed, reachable and mutating. Findings: 0 High, 3 Medium, 4 Low, all
+  source-verified.
+- **Economic:** a 12 h programme halves lay versus 14 h, and molt drops it to 0.15, so the
+  revenue difference is real; there is no paired maintained-vs-short-day lens, and runtime
+  was **not re-probed**.
 
-## Stage index
+## Fixed setup
 
-| Stage | Document | Verdict | Summary |
-|---|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | Light, lay multiplier and molt appear; age/clock factor is omitted. |
-| 2. Light programme | [stage-2-light-programme.md](stage-2-light-programme.md) | Partially functional | Persisted and bounded, but free and single-batch. |
-| 3. Lay response | [stage-3-lay-response.md](stage-3-lay-response.md) | Fully functional | Light and molt reach the daily egg accrual. |
-| 4. Night write | [stage-4-night-write.md](stage-4-night-write.md) | Partially functional | Night advances molt/rearing; egg lot is collect-time. |
-| 5. Profit | [stage-5-profit.md](stage-5-profit.md) | Not verifiable | No paired lighting counterfactual was run. |
+Seed 1 (as suggested), standard opening restricted to a layer flock, 365-day horizon, read
+from source only. No live model provider, no dispatcher probe, no game run.
 
-## Findings
+## Index
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+| Document | Stage | Headline |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Orientation | Herd status shows true multiplier; `manage_poultry status` is age-blind; flock view is single-batch |
+| [02-light-programme.md](02-light-programme.md) | Light programme | Persisted 8-18 h tool, but free and not tied to natural day length |
+| [03-lay-response.md](03-lay-response.md) | Lay response | `layerLayMultiplier` drives egg accrual; molt applied outside it |
+| [04-night-write.md](04-night-write.md) | Night write | `advanceLayerProgramNight` does not post eggs; the collect chore does, once per day |
+| [05-profit.md](05-profit.md) | Profit | Real light and molt revenue difference; no paired lens |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 7 findings: 3 Medium, 4 Low |
+| [verification.md](verification.md) | Verification | What was checked, how, and what was not re-probed |
+
+## Findings by severity
 
 - Critical: 0
 - High: 0
-- Medium: 3
-- Low: 2
-
-## Verification
-
-See [verification.md](verification.md).
+- Medium: 3 (LPE-01 free lighting; LPE-02 age-blind status multiplier; LPE-03 single-batch
+  flock readout)
+- Low: 4 (LPE-04 natural day length not wired; LPE-05 split egg authority / molt outside
+  the multiplier; LPE-06 shell quality ignores feed and health; LPE-07 no paired
+  maintained-vs-short-day lens)

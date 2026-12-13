@@ -1,30 +1,39 @@
 # Worker illness and reassignment audit
 
-Audit of the seeded temporary worker illness path: onset, availability, reassignment, recovery, observation and invariants.
+Fresh source-only audit of the seeded temporary worker-illness path and the
+reassignment of queued work away from an unavailable hand.
 
-## Overall verdict
+## Fixed scenario
 
-**Partially functional -> Fully functional.** Onset, availability, reassignment, recovery and observation are implemented and source-verified. WI-1 (same-Night recovery and re-onset) was invalidated in the enhancement pass: `rollWorkerIllness` guards on `worker.illness !== undefined` (`labor-system.ts:289`) and the worker object passed to it at `:838` still carries the pre-decrement illness, so a worker whose illness expires this Night is not re-rolled. Runtime **not re-probed**.
+| Input | Choice |
+|---|---|
+| Seed | `worker-illness-audit-1` |
+| Ruleset | single mode (`realism_v1` is the baseline; no ruleset flag) |
+| Opening scenario | default `createRun` opening state (owner + starting cash/land) |
+| Horizon | 30 days (well inside one crop year) |
+| Entry point | `createSession` on the default run, standard systems |
 
-Enhancement pass: confirmed 0, corrected 0, invalidated 1, new 0 findings (WI-1 invalidated; all guarded items re-verified).
+Because this is a source-only audit, no run was executed: onset day, worker
+id and duration for that seed are **deterministic by construction** but were
+**not re-probed at runtime**. Every statement below is source evidence
+(committed-artifact/historical claims are not used).
 
-## Technical vs economic result
+## Documents
 
-- Technical: the illness seam is deterministic, bounded and persisted; an ill hand is excluded from assignment and an active order is paused.
-- Economic: an ill hand earns no work hours; reassignment does not lose or duplicate the order. Wage effects were traced only at the availability boundary.
+| File | Step |
+|---|---|
+| `01-onset.md` | seeded Night illness roll and determinism |
+| `02-availability.md` | exclusion from work, bounded persisted absence |
+| `03-reassignment.md` | rejecting the ill worker and rebinding the order |
+| `04-recovery.md` | Night clear of an expired absence |
+| `05-observation-invariants.md` | notices, status views, state validation |
+| `findings-and-fixes.md` | gaps with exact symbols and regression scenarios |
 
-## Fixed evidence setup
+## Summary
 
-Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
-
-## Stage index
-
-| Stage | File | Verdict |
-| --- | --- | --- |
-| Illness onset | [stage-1-illness-onset.md](stage-1-illness-onset.md) | Fully functional |
-| Availability | [stage-2-availability.md](stage-2-availability.md) | Fully functional |
-| Reassignment | [stage-3-reassignment.md](stage-3-reassignment.md) | Fully functional |
-| Recovery | [stage-4-recovery.md](stage-4-recovery.md) | Fully functional (WI-1 invalidated in the enhancement pass) |
-| Observation and invariants | [stage-5-observation-invariants.md](stage-5-observation-invariants.md) | Fully functional |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+The illness mechanism is small and well bounded: a per-worker-night seeded
+roll, a 2-4 day persisted absence, exclusion from all work via
+`workerAvailable`, deterministic reassignment at dispatch, and Night recovery.
+The gaps are misleading remedy hints (`OPERATOR_EXHAUSTED` → `rest_worker`
+for an illness that rest does not cure) and one supervisor path
+(`delegate_work_order`) that checks role but not illness.

@@ -2,69 +2,53 @@
 
 ## Fixed evidence setup
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe authorized; harness not run).
+- Seed: `42`
+- Ruleset: `realism_v1` (the only ruleset)
+- Opening scenario: canonical standard opening (`CANONICAL_OPENING_ID`, empty seed)
+- Horizon: 365 days / 1,460 ticks
+- Runtime: **not re-probed** - no dispatcher probe, model call or test suite was run in this unattended batch.
+
+## Method
+
+Source-only audit: the non-test `lat.md/` corpus, root `README.md`/`CHANGELOG.md`, then registry -> schema/availability -> handler -> engine -> scheduler/Night -> observation -> ledger/invariants for the flower cutting crew. `rg` is unavailable here, so the built-in grep tool was used.
 
 ## Verified (source-verified)
 
-- `flower_cutter` specialty exists (`src/farmbench/engine/workforce.ts:34`).
-- Per-cut hours exist (`src/farmbench/engine/labor.ts:19`, `:26`, `:193`; `src/farmbench/engine/labor-system.ts:567`).
-- `cut_flowers` is a work-order operation and maps to `flower_cutter` (`src/farmbench/engine/scheduler/work-orders.ts:93`, `src/farmbench/engine/scheduler/index.ts:258`).
-- The real flower harvest is created as `harvest` (`src/farmbench/tools/registry-work-order-harvest.ts:577`).
-- `postFlowerCutLabour` gates on employed + `cut_gloves` + shift cap, not specialty (`src/farmbench/engine/labor.ts:233`).
-- Completion falls back to a cash charge and still completes (`src/farmbench/engine/crop-completion.ts:1595`).
-- `cut_gloves` PPE exists (`src/farmbench/engine/labour-compliance.ts:154`).
-- Fatigue/overtime/recovery are live (`src/farmbench/engine/labor.ts:163`, `:171`, `:323`).
+- `flower_cutter` **is** in `WORKER_SPECIALTIES` (`workforce.ts:44`, minSkill 0.6) - correcting the prompt's stale "no flower-cutting specialty" premise.
+- `cut_flowers` is a registered `WorkOrderOperation` (`scheduler/work-orders.ts:93`) and maps to `flower_cutter` (`scheduler/index.ts:267`), but every harvest order is created with operation `harvest` (`registry-work-order-harvest.ts:573-580`), which maps to `machine_operator` (`index.ts:257`) - FCC-01.
+- `postFlowerCutLabour` (`labor.ts:235-330`) checks employed, `cut_gloves` PPE, published rate and shift cap; it does not check specialty, skill or `workerAvailable`; `workerSkillFactor` is not used in the flower completion - FCC-02.
+- `applyFlowerHarvestCompletion` ignores the posting refusal, posts cash, mints the lot and advances the cut - FCC-03 (`crop-completion.ts:1510-1660`).
+- No synchronous heat/safety roll at the cut - FCC-04.
+- `flower_cut` is absent from `TASK_KINDS` and `CARE_TASKS`, so the chore/care maps cannot fire - FCC-05.
+- Two 12/8 h/ac authorities: `capacity.ts#HAND_HARVEST_LABOUR` and `labor.ts#FLOWER_CUT_HOURS_PER_ACRE` - FCC-06.
+- Custom-crew booking (`harvest-logistics.ts:117-190`) plus the per-cut wage posting charge the same hand-cut labour - FCC-07.
+- `flowerCutHoursForAcres` saturates at 24 h on one worker - FCC-08.
+- The `flowerCutLabour` seam has no invariant - FCC-09.
+- Owner labour is explicitly unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, `labor.ts:479,619-624`) and owner cut hours are not recorded on the day seam (`recordOperatorHoursWorked` no-ops for `W-owner`, `labor.ts:565-567`).
+- PPE/filings are real: `PPE_PROFILES` includes `cut_gloves`, `flowerCutPPEStocked` exists, `buy_ppe` and `file_labour_compliance` are registered, and `advanceLabourComplianceNight` prices late filings.
 
 ## Not verified
 
-- Live dispatcher success of a flower harvest across a season.
-- Whether heat/injury would occur on an actual cut (no runtime probe).
-- Crew profitability for any seed.
-
-## Prompt-premise drift
-
-The prompt states "no flower-cutting specialty and no per-cut crew booking for a flower cut". Current source contradicts this: both exist. The audit therefore records the specialty and per-cut hours as resolved and focuses on the wiring defects (FCC-01..FCC-03).
+- Live dispatcher success of hire -> assign -> crew booking -> harvest -> payroll over 365 days.
+- Realized crew profitability (reference-year figures are unprofitable on every seed and are not evidence about this crew).
+- Second-season persistence beyond structural state carry within one run.
 
 ## Queries used
 
-- `rg "WORKER_SPECIALTIES|workerSkillFactor|SPECIALTY_FOR_OPERATION|WORK_ORDER_OPERATIONS|cut_flowers|flower_cut"`
-- `rg "'cut_flowers'" src`
-- `rg "HAND_HARVEST_LABOUR|handHarvestLabourRequirementForCrop"`
-- `rg "FLOWER_CUT_HOURS_PER_ACRE|flowerCutBookedHours|flowerCutHoursForAcres"`
-- `rg "SKILL_REQUIRED_FOR_CARE_TASK|SPECIALTY_FOR_CARE_TASK"`
-- direct reads of `workforce.ts`, `labor.ts`, `labor-system.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `crop-completion.ts`, `registry-work-order-harvest.ts`, `labour-compliance.ts`.
+- grep: `'cut_flowers'` over `src/farmbench`; `flower` over worker/task/care modules; `workerSkillFactor`, `FLOWER_CUT_HOURS_PER_ACRE`, `postFlowerCutLabour`, `flowerCutPostingKey`, `bookCustomCrew`, `handHarvestLabourRequirementForCrop`, `ownerLaborCostCents`, `flowerCutPPEStocked`, `flowerCutLabour`.
+- Direct reads: `workforce.ts` (39-133, 1140-1185), `scheduler/index.ts` (250-360, 930-955), `scheduler/work-orders.ts` (75-115), `registry-work-order-harvest.ts` (150-200, 240-330, 560-660), `labor.ts` (1-100, 160-370, 470-640), `crop-completion.ts` (1510-1660), `crop-completion-harvest.ts` (1250-1275), `labour-compliance.ts` (20-70, 130-250), `harvest-logistics.ts` (110-200), `task-assignments.ts` (55-180, 340-480), `care.ts` (20-60), `foundation-seams.ts` (79-105), `equipment.json` (flower_cutter row).
 
 ## Evidence-class summary
 
 - source-verified: all material claims.
-- committed-artifact: none.
+- committed-artifact: none relied upon.
 - runtime-probed: none.
-- historical: none relied upon.
+- historical: the prior flower-cutting-crew audit was read for finding ids only; every disposition was re-derived from current source (all six FCC items and NEW-01 still present; the specialty now exists).
+
+## Environment limitations
+
+None encountered: the workspace mount was readable throughout (no EIO).
 
 ## Verdict
 
-Partially functional (technical support). Economic result: not verifiable from source alone.
-
-## Enhancement pass
-
-- **Re-verified (source-verified):**
-  - FCC-01: `registry-work-order-harvest.ts:575-580` (operation `harvest`), `scheduler/index.ts:248`,
-    `:258`, `:344-349`.
-  - FCC-02: `labor.ts:233-271` (employed + PPE + shift cap only; no specialty/skill/`workerAvailable`).
-  - FCC-03: `crop-completion.ts:1595-1648` (cash fallback then lot minted and cut counter advanced).
-  - FCC-04: `labor.ts:272-282` vs Night-only heat/safety `labor-system.ts:254`, `:797-810`.
-  - FCC-05: `workforce.ts:93-123`; `care.ts:22-39`; rejection at `animal-care.ts:377-383`, map read at `:432`.
-  - FCC-06: `capacity.ts:180-193` vs `labor.ts:19-22`.
-- **New:** NEW-01 (Medium) - `flowerCutPostingKey` is `crop:year:cut` without the field, so two fields of
-  the same flower crop at the same cut number share one posting (`labor.ts:210-216`, `:243-245`;
-  `crop-completion.ts:1518-1529`).
-- **Corrected:** none; no original severity changed.
-- **Invalidated:** none.
-- **Could not re-verify:** runtime cut success, heat/injury on a real cut, crew profitability.
-- **Queries used:** grep for `cut_flowers`, `FLOWER_CUT`, and direct reads of `labor.ts`,
-  `labor-system.ts`, `crop-completion.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`,
-  `scheduler/work-orders.ts`, `workforce.ts`, `care.ts`, `animal-care.ts`,
-  `registry-work-order-harvest.ts`.
-- **Evidence-class summary:** source-verified for all re-checks; committed-artifact none;
-  runtime-probed none; historical none relied upon.
+Technical support: **Partially functional** (Critical: FCC-03; High: FCC-01, FCC-02). Economic result: **Not verifiable** from source alone.

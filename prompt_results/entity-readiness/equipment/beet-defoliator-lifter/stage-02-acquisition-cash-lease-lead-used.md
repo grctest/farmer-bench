@@ -1,36 +1,34 @@
-# Stage 02 - Acquisition: cash, lease, lead and used condition
+# Stage 2: Acquisition: cash, lease, 42-day lead and used condition
 
-**Stage question:** Does `buy_machine` debit 8,500,000 c once and apply the 42-day lead before the unit is usable; does the lease path charge 191,250 c through the ledger; and does a used unit at condition 58 / 2000 h lower price and work rate while raising breakdown hazard?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Verdict: **Functional**, with finding **USED-BASIS**.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Buy posts one equipment/cash ledger pair, then appends the asset | src/farmbench/tools/registry/machinery.ts buy_machine (820-1300); src/farmbench/engine/equipment-acquisition.ts#buyMachine (53) | source-verified | Confirmed |
-| Lead is stamped on availableYearIndex/availableDay and gated by machineDelivered | src/farmbench/engine/machinery.ts#machineDelivered (694), #machineAvailableOrdinal (683) | source-verified | Confirmed |
-| Used units mint at USED_MACHINE_CONDITION 58 with 2000 h and the used market price | src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION (639); registry/machinery.ts buy_machine used branch | source-verified | Confirmed |
-| Lease cost is monthly lease x months | src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents (107) | source-verified | Confirmed |
-| Late orders are refused before cash moves | src/farmbench/tools/registry/machinery.ts#latePlantingWindowVerdict (515), #liftingWindowRefusal (180) | source-verified | Confirmed |
-| Condition lowers the work-rate factor and raises breakdown hazard | src/farmbench/engine/machinery.ts#machineWorkRateFactor (374), #breakdownHazard (317) | source-verified | Confirmed |
+| Trace element | Evidence |
+|---|---|
+| Public tool/action | `buy_machine`, `lease_machine` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`). |
+| Schema | Handler-read fallback schema; `recommendationId` admitted via `input-schema-fallbacks.ts#fallbackArgKeysFor` (COMMON-06 resolved). |
+| Engine | `src/farmbench/engine/equipment-acquisition.ts#buyMachine`; `#leaseMachineCostCents`. |
+| Cash | One `equipment`/`cash` posting of 8,500,000¢, then `buyMachine(..., {cashAlreadyPosted:true})`. |
+| Lead | Catalog 42; availability stamped; `machineDelivered` gates binding (`machinery.ts:704-755`); `LEAD_TIME_EXCEEDS_HORIZON` refusal (`:995-1010`). |
+| Lifting window | `liftingWindowRefusal` at buy and lease (`machinery.ts:1011-1030`), returning `OUTSIDE_LIFTING_WINDOW` with the window data. |
+| Tier gate | `machineTierAllowedFor` (`equipment-acquisition.ts:38-50`): T3 needs `equipment_training`; `TIER_NOT_QUALIFIED` names `manage_workforce`. |
+| Lease | Month 1 `rent`/`cash` 191,250¢, months 2-12 scheduled, expiry stamped, zero NAV. |
+| Duplicate guard | `DUPLICATE_EQUIPMENT` (`machinery.ts:980`, `:1767`). |
+| Used | Condition 58, 2,000 h, 4,462,500¢, immediate delivery; rate 0.86; higher hazard. |
+| Invariants | `assertStateInvariants` post-invoke. |
+| Observation | `get_machinery_status` delivery/lease/resale fields. |
+| Ledger / NAV | Balanced; leased kit zero NAV. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-buy_machine -> catalog row -> tier qualification -> used/lead resolution -> late-window refusal -> dealer quote -> applyEffects(equipment debit, cash credit) -> buyMachine -> order marker/idempotency. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+Purchase debits once, the 42-day lead gates use, and an order placed outside the lifting window is refused specifically on both buy and lease. Leasing charges the monthly rate with the same lead and no equity. Used is a genuine downgrade.
 
-## Source-verified specifics and gaps
+## Gap: used NAV basis
 
-- Used price is the catalog used figure and arrives at condition 58 / 2000 h with a 0-day lead; new units keep the full purchase value until wear recomputes it.
-- The horizon guard (`LEAD_TIME_EXCEEDS_HORIZON`) and the planting/lifting window guards both run before cash is debited.
-- A duplicate equipment acquisition is refused with an enabling sell path, and a repeat same-day order replays idempotently.
+`appraisalResaleCents({appraisalCents: 8,500,000 × 0.58 = 4,930,000,
+engineHours: 2000, ageYears: 2, haircutPct: 0.25})` = `4,930,000 × 0.5 × 0.75` =
+**1,848,750¢** against a 4,462,500¢ paid price (`machinery.ts#realisticResaleValueCents`;
+`transaction-friction.ts#appraisalResaleCents`): a 2,613,750¢ immediate loss. See
+[findings-and-fixes.md](findings-and-fixes.md#used-basis-used-beet-set-nav-is-under-half-its-price).

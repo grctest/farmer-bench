@@ -1,29 +1,23 @@
 # Stage 4 - Crew-hour slots
 
-Does `availableCrewHours` bound how many operator slots bind in a phase?
+`src/farmbench/engine/scheduler/capacity.ts#availableCrewHours` (`capacity.ts:616`).
 
-## Evidence matrix
+## Live callers
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `availableCrewHours` in the payload. |
-| Reachable | Yes | `crewSlotsAfterReserves` (capacity.ts, 620-628) and dispatch (index.ts, 759-766). |
-| Executed | Yes | Per tick and per capacity call. |
-| Effective | Yes | `slots = crewHours > 0 ? effectiveCrew : 0` (627); dispatch uses `bookingCrewSlots` (766). |
-| Observable | Yes | `schedulableCrew`. |
-| Settled/durable | N/A | Per-phase. |
-| Repeatable | Yes | Deterministic. |
+- `capacity.ts#crewHoursAfterReserves` (`:640`) -> `crewSlotsAfterReserves` (`:691-692`) -> scheduler dispatch (`index.ts:735-742`), `get_action_capacity` (`registry/scheduler.ts:214`), `capacityTruthView` (`capacity.ts:993`), activation checks (`tools/registry-work-order-activation.ts:1027`), and `herd-work.ts:223`.
 
-## Trace
+## Does it bound how many operator slots bind?
 
-- **Definition:** `capacity.ts#availableCrewHours` (572-584): `max(0, round(crewHours - reserveShare))`.
-- **Roster/parlor:** `crewHoursAfterReserves` (591-607) subtracts the rostered duty reserve and parlor milking hours.
-- **Slots:** `crewSlotsAfterReserves` (620-628).
-- **Dispatch:** `index.ts` 759-773 caps `availableSlots` by `bookingCrewSlots - boundOperatorIds`.
-- **Engine mutation:** none directly; it limits order binding.
-- **Source symbol:** `src/farmbench/engine/scheduler/capacity.ts#availableCrewHours`.
-- **Evidence class:** source-verified.
+Indirectly and correctly: the scheduler converts the post-reserve hour budget into `crewHoursBudget` and apportions it across binding orders:
 
-## Result
+- `bookingCrewSlots = crewHoursBudget > 0 ? slots : 0` (`index.ts:741-742`) - a fully reserved phase books zero slots.
+- Each progressing order gets `remainingCrewHours / max(1, availableSlots + 1)` field hours (`index.ts:830-834`), so total progressed hours cannot exceed the budget.
+- `remainingSlots` is recomputed with `availableSlotsFor` per order (`index.ts:1253-1257`, `:1322-1327`).
 
-Functional. Hours bind slots: when the reserve consumes the window's hours, `slots` collapses to 0 and dispatch queues instead of binding (`index.ts`, 776-778). The reserve reduces hours, not headcount, as documented.
+## What works
+
+The reserve reduces hours, not headcount (documented at `capacity.ts:683-685`): a one-hand farm keeps its single binding while productive hours remain. This is the documented "crew hours can overstate what is schedulable" caveat from `lat.md/scheduler.md#Crew capacity caveat`, handled by the hours apportioning rather than a slot subtraction.
+
+## What is missing
+
+`get_action_capacity` publishes `availableCrewHours` but not the per-order apportioned budget or the machine/operator-adjusted `dispatchSlots`; see F1 in [findings-and-fixes.md](findings-and-fixes.md).

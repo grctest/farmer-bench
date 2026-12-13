@@ -1,39 +1,43 @@
-# neighbour-town (Milltown) entity audit
+# Neighbour town audit (Milltown)
 
-Entity: `neighbour-town` — Milltown, a `town` neighbour 2.5 km south (`src/farmbench/catalog/data/community/neighbours.json:50-60`), eligible for donations because `town` is in `DONATION_COUNTERPARTY_KINDS` (`src/farmbench/engine/community.ts:94-97`).
+Entity: `neighbour-town` - "Milltown", kind `town`, 2.5 km south, standing 50,
+a `DONATION_COUNTERPARTY_KINDS` member (donation outlet).
 
-Evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
+## Overall verdict: Partially functional
 
-## Overall verdict
+- **Technical support: present, with a reachable money mint and thin economics.**
+  Catalog identity, discovery, donation safety/intake, standing persistence,
+  drift exposure and observation are real. But `share_equipment` (available with
+  every neighbour, including the town) mints unbounded cash and standing through
+  lend/return repeats (TWN-C1), and town standing has no priced consumer
+  (TWN-M1).
+- **Economic viability: not verifiable from source alone.** The town pays no
+  revenue; donations are one-way and their standing is NAV-neutral. No
+  fixed-seed run was executed.
 
-**Partially functional.**
+No runtime probe was performed. Claims are **source-verified** or
+**committed-artifact**; runtime behaviour is **not re-probed**.
 
-- **Technical support:** the donation outlet is complete end to end — eligibility derived from catalog kind, owner authorization, phase window, daily cap, replay guard, food-safety gate, durable receipt and mirrored standing. The Night complaint path has the same reputation-mirror gap as other neighbours.
-- **Economic result:** donation standing is deliberately neutralized in NAV, and a town cannot trade, so Milltown standing changes almost no priced variable. Donation economics are a bounded non-cash goodwill trade, not an income stream.
+## Fixed evidence setup
 
-## Enhancement pass
+Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
+horizon 365 days.
 
-Verdict unchanged: **Partially functional**. Counts across the 4 original findings: confirmed 1,
-corrected 3 (NT-01 targeting, NT-02 scope, NT-04 tail premise), invalidated 0, new 0. Details in
-[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and
-[verification.md](verification.md#enhancement-pass).
+## Documents
 
-## Stage documents
+| Document | Section-3 stages |
+|---|---|
+| [stage-01-identity-discovery-standing.md](./stage-01-identity-discovery-standing.md) | 1 identity, 2 discovery/interaction, 3 standing/effect |
+| [stage-02-spatial-reputation.md](./stage-02-spatial-reputation.md) | 4 spatial/setback, 5 reputation consequences |
+| [stage-03-observation-failure.md](./stage-03-observation-failure.md) | 6 observation/alerts, 7 failure/recovery |
+| [stage-04-profit-invariants.md](./stage-04-profit-invariants.md) | 8 profit, invariants and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
+| [verification.md](./verification.md) | evidence classes, setup, limits |
 
-- [stage-1-identity-catalog.md](stage-1-identity-catalog.md)
-- [stage-2-discovery-interaction.md](stage-2-discovery-interaction.md)
-- [stage-3-standing-effect.md](stage-3-standing-effect.md)
-- [stage-4-spatial-setback.md](stage-4-spatial-setback.md)
-- [stage-5-reputation-consequences.md](stage-5-reputation-consequences.md)
-- [stage-6-observation-alerts.md](stage-6-observation-alerts.md)
-- [stage-7-failure-recovery.md](stage-7-failure-recovery.md)
-- [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md)
+## Interaction loop
 
-## Index
-
-- [findings-and-fixes.md](findings-and-fixes.md) — 2 Medium, 2 Low.
-- [verification.md](verification.md)
-
-## Documents consulted
-
-`lat.md/community-welfare.md`, `lat.md/land-water.md`, `lat.md/marketing-channels.md`, `lat.md/finance-night.md`, `lat.md/compliance-trade.md`, plus the prompt and shared brief.
+`get_community` -> `donate` (product or cash, explicit `actingAs`) to
+`neighbour-town` -> safety gate + daily intake cap -> persisted receipt and
+bounded standing -> `get_reputation('neighbour:neighbour-town')` /
+`get_community`. `trade_with_neighbour` refuses the town by kind; `spray_field`
+can file drift complaints against it within 3 km.

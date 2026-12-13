@@ -1,74 +1,52 @@
-# Verification
+# Verification - domain-activation tick-set farmer
 
 ## Fixed setup
 
-- Seed: 42 (prompt persona uses `--seed 1`; the brief fixes 42)
-- Ruleset: current, `realism_v1`
-- Opening scenario: `standard diversified farm`
-- Horizon: 365 days
-- Runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`,
-  model provider, or lat CLI)
+- Project: `/workspace/farmer-bench`, current working tree.
+- Ruleset: the single forced ruleset (`realism_v1`,
+  `src/farmbench/engine/run-config.ts#resolveRunConfig`).
+- Opening scenario: canonical `standard` (`src/farmbench/engine/state/opening-scenarios.ts:23`).
+- Seed and horizon for any future probe: `--seed 1`, 365 days / 1,460 ticks.
+- Runtime: **not re-probed**. No app, dispatcher probe, model provider or test
+  suite was run; the batch rules forbid the full check chain and no probe was
+  authorized.
 
-## What was verified
+## Verified (source-verified)
 
-- Active-domain derivation is state-presence based and recomputed per call
-  (`active-domains.ts:11-35`).
-- Domain list and capability report are published in the observation
-  (`observe.ts:3240-3241`).
-- Tool gating uses `hasDomain` (`registry.ts:757-762`; `dispatcher.ts:1175-1194`).
-- Tick systems are assembled from catalog options, not active domains
-  (`systems.ts:142-231`), and both dispatcher and facade supply the expected
-  name list (`dispatcher.ts:434-435`; `facade.ts:323-332`).
-- `assertSameSystemSet` is invoked on the live `runTick` path
-  (`tick.ts:94-96`, `:127-141`).
-- `assertDomainCapabilities` has live callers (`facade.ts:220`, `:280`, `:338`)
-  but is tautological (`active-domains.ts:52-118`).
+| Claim | Evidence |
+|---|---|
+| Domains derive from state presence, not config | `src/farmbench/engine/active-domains.ts:11-35` |
+| Apiary activation publishes `apiary` and `bees` together | `active-domains.ts:16-18` |
+| Capability map and assertion | `active-domains.ts:49-107`, `:110-118` |
+| Assertion is tautological | `active-domains.ts:26-27` vs `:83-84`; `:31` vs `:90`; `:52-53` vs `:58` |
+| Assertion live callers | `src/farmbench/engine/facade.ts:220`, `:280`, `:338` |
+| Tick set keyed only on options | `src/farmbench/engine/systems.ts:142-160`, `:163-231` |
+| Aquaculture slot unconditional but inert without ponds | `systems.ts:199`; `src/farmbench/engine/animal-enterprises.ts:807-818` |
+| Session assembles systems and expected set once | `src/farmbench/runner/dispatcher.ts:445-446` |
+| Exact-set assertion on the live tick | `src/farmbench/engine/tick.ts:94-96`, `:127-141`; `src/farmbench/runner/phase-advance.ts:116`; `facade.ts:344` |
+| Observation publishes domains/capabilities | `src/farmbench/engine/observe.ts:3668-3669` |
+| Observation `systems` is domain-derived | `observe.ts:3120-3128`, `:3670` |
+| `systemNames` option has no caller | grep over `src/`: only `observe.ts:724`, `:2901`, `:3670` |
+| Purchase tools are ungated enabling tools | `src/farmbench/tools/livestock/livestock.ts:106`; `src/farmbench/tools/livestock/apiary.ts:42-58` |
+| Activation from real state writes | `src/farmbench/tools/livestock/registry-livestock-sales.ts:1854`; `src/farmbench/tools/livestock/registry-livestock-bees.ts:273-345`; `src/farmbench/engine/equipment-acquisition.ts:53-79`; `src/farmbench/engine/animal-enterprises.ts:1098`; `src/farmbench/tools/registry/compliance.ts:65`, `:503-509` |
+| Only `livestock` gates tools by domain | grep `prerequisite:` under `src/farmbench/tools` |
+| `activeEnterpriseDomains` is uncalled | grep over `src/`, `tests/` |
 
-## What was not verified
+## Not verified
 
-- No runtime season was executed, so "domains grow while the system set stays
-  fixed over 365 days" is source-verified only, not observed.
-- Economic profitability is out of scope for this lens.
-- No dispatcher probe was authorized, so no `--seed 1` observed result is
-  claimed.
+- A full 365-day pivot run and end-of-year NAV (needs a dispatcher probe).
+- Bit-identical replay hashes before/after an enterprise addition.
+- That establishing an apiary is profitable, or that any purchase is.
+- Golden/reference hashes for post-pivot state.
+- Any runtime value of `get_observation.systems` (the finding is source-level).
 
-## Search queries used
+## Queries used
 
-- `rg "assertDomainCapabilities|createStandardSystems|standardSystemNames|assertSameSystemSet" src/farmbench`
-- `rg "activeDomains|hasDomain|domainCapability|activeEnterpriseDomains" src/farmbench`
-- `rg "prerequisite: '(bees|apiary|machinery|storage|manure|aquaculture|farm|livestock)'" src/farmbench/tools`
-- `rg "buy_livestock|buy_machine|manage_bees" src/farmbench/tools`
-
-## Evidence summary
-
-Source-verified: 5 findings (1 Medium, 4 Low). No Critical/High.
-The central invariance contract is fully functional; only the capability gate
-is not effective.
-
-## Enhancement pass
-
-Re-verified against the current tree:
-
-- `activeDomains`/`hasDomain` still derive from state presence
-  (`active-domains.ts:6-35`).
-- `domainCapabilityMap` rows still make `enabled` imply `present`
-  (`active-domains.ts:49-106`), so `assertDomainCapabilities`
-  (`:110-118`) still cannot throw; call sites remain `facade.ts:220`, `:280`,
-  `:338`.
-- `activeEnterpriseDomains` is still defined and unused
-  (`active-domains.ts:38`).
-- The only tool prerequisite field value remains `livestock`
-  (`registry-types.ts:64`; gating at `tools/registry.ts:757-762`).
-- `observe.ts:3240-3241` still publishes `domains` and `capabilities`.
-
-Queries/reads used: grep `activeEnterpriseDomains`, `assertDomainCapabilities`,
-`prerequisite`, `capabilities:|domains:` over `src/farmbench`; reads of
-`engine/active-domains.ts`, `engine/tick.ts`, `engine/systems.ts`,
-`tools/registry.ts`.
-
-Could not re-verify: a 365-day fixed-seed season (no dispatcher probe
-authorized; runtime not re-probed).
-
-Evidence-class summary: all enhancement claims **source-verified**; none
-runtime-probed. Counts: confirmed 4, corrected 1 (F01-4 scope),
-invalidated 0, new 0.
+```
+rg "assertDomainCapabilities|activeDomains\(|domainCapabilityMap|hasDomain|activeEnterpriseDomains" src tests
+rg "standardSystemNames|createStandardSystems|assertSameSystemSet|expectedSystems" src tests
+rg "systemNames" src tests
+rg "prerequisite:" src/farmbench/tools
+rg "initialFiledAt|manureManagementPlan" src/farmbench
+rg "establish" src/farmbench/tools/livestock/registry-livestock-bees.ts
+```

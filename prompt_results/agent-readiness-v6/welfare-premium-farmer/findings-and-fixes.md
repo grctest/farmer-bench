@@ -1,161 +1,63 @@
-# Findings and fixes - welfare-premium farmer
+# Findings and fixes - welfare premium farmer
 
-Ranked. Source-verified. No runtime probe was run.
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**; all findings are **source-verified** unless labeled.
 
-## Summary
+**Counts: Critical 0, High 0, Medium 4, Low 2.**
 
-| Severity | Count |
-|----------|-------|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 -> 3 |
-| Low | 2 |
+WP-03 is resolved in current source (`DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD`, `livestock-processing.ts:481`) and is not re-listed as open.
 
 ---
 
-## WP-50-A
+## WP-04 (Medium) - Below the buyer minimum a herd still sells at 0.9-1.0 on direct and auction outlets
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-welfare.ts#farmMeetsWelfareStandard`
-  (286-288), `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`
-- **Why:** `farmMeetsWelfareStandard` is called only by certification (`certifications.ts:395`) and
-  the processor/auction depth path (`registry-livestock-depth.ts:581-592`, `:871`). The primary
-  live-head `manage_livestock sell` and `sell_product` outlets apply `welfarePremiumMultiplier`
-  but never reject a herd below `WELFARE_MINIMUM_STANDARD`; `livestockSaleGate` has no welfare
-  branch. A herd in the `cruel` band can still be sold (at ~0.9x) rather than blocked, so the
-  "buyer-standard" advertised by the welfare report is not the gate the agent might infer.
-- **Re-verified:** `livestock-welfare.ts:286-288` (flag), `certifications.ts:395` (only gating
-  caller), `registry-livestock-depth.ts:577-595` (per-herd score gates; `farmCompliant` is only
-  reported at `:871`), `livestock-sale-gate.ts` (imports `procedureSaleMultiplier` at `:45`; no
-  welfare branch). Confirmed Medium (source-verified).
-- **Fix assessment:** Needs improvement. `livestockSaleGate` is shared by live-animal **and**
-  livestock-product outlets, so a blanket `WELFARE_BLOCK` would also stop milk/egg sales from a
-  below-standard herd. Scope the rejection to live-head outlets (or the herd's own sale path) and
-  include an enabling tool plus a recovery path; otherwise take the documentation branch.
-- **Exact fix:** add a welfare check to `livestockSaleGate` (reject below
-  `WELFARE_MINIMUM_STANDARD` with `WELFARE_BLOCK`, `enablingTool: 'manage_livestock'`), or explicitly
-  document that the standard is a price signal only and make the processor floor the sole hard gate.
-- **Improved fix:** apply the rejection only on live-head sale paths (the herd's own sell/auction/
-  processor route), never on shared livestock-product outlets; keep the price multiplier on product
-  sales, and add `enablingTool` plus a documented recovery path. Regression: a below-standard herd's
-  live sale is blocked with no head/cash change; milk from the same herd still settles at the
-  discounted multiplier; a herd raised above the minimum sells normally.
-- **Positive regression:** herd at welfare 40, call `sell`; assert either a `WELFARE_BLOCK` with an
-  enabling tool or a documented discount, and no cash/head change on rejection.
-- **Negative regression:** herd at welfare 80 sells at the premium multiplier and removes exactly the sold head.
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/livestock-welfare.ts#welfarePremiumMultiplier` (`77-93`), applied at `src/farmbench/tools/livestock/registry-livestock.ts:2794-2801` and `registry-livestock-depth.ts:410-416`; the hard floor exists only at `src/farmbench/engine/livestock-processing.ts:973-974`.
+- Why: the multiplier below `WELFARE_MINIMUM_STANDARD` is `0.9 + score/min*0.1`, so a `cruel` herd (score 0) still receives 0.9x at the ring or direct sale; only processor delivery refuses. The "welfare gate" therefore does not gate the two main live-animal outlets, and the persona earns its premium without ever clearing the standard.
+- Fix: apply `meetsMinimumStandard` as a gate (or a much steeper discount) in the direct-sale and auction handlers, consistent with the processor floor, or publish the discount curve as the intended policy and stop calling it a gate.
+- Positive regression: a herd at score 20 is refused (or heavily discounted) at every live-animal outlet and the refusal names `get_welfare_report`.
+- Negative regression: an `excellent` herd still receives its capped premium and sells.
 
----
+## WP-05 (Medium) - Auction transport can violate welfare without recording a violation
 
-## WP-50-B
+- Evidence class: source-verified.
+- Where: `src/farmbench/tools/livestock/registry-livestock-depth.ts:410-470` (transport computed, no violation record) versus `src/farmbench/tools/livestock/registry-livestock.ts:2927-2929`, `registry/markets.ts` processor path and `registry/animal-care.ts:1076`.
+- Why: `transportWelfare` returns `violation: true` for a critical score or a long poor-condition journey; sell, cull and processor delivery record it, the auction applies only the payout multiplier. The buyer-visible compliance record depends on which outlet the agent picks.
+- Fix: in the auction branch, call `recordWelfareViolation(gate.state, herd.id)` when `transport.violation` before settlement (mirroring `sellLivestock`).
+- Positive regression: a poor 12-hour auction transport produces one welfare violation record.
+- Negative regression: a careful short auction transport records none and the price is unchanged.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-welfare.ts#WELFARE_MAX_PREMIUM` (30),
-  `#welfarePremiumMultiplier` (77-93)
-- **Why:** the maximum welfare premium is 8% (`WELFARE_MAX_PREMIUM = 0.08`) while a herd at score 0
-  still receives 0.9x - a floor of only a 10% haircut. The entire economic edge of a
-  "welfare-premium" persona is therefore at most +8%, which may be smaller than the care, bedding,
-  housing and procedure costs the score rewards. This is an economic-design concern, not a
-  correctness bug, but it materially limits persona viability.
-- **Re-verified:** `livestock-welfare.ts:27-30` (`WELFARE_PREMIUM_FLOOR` 65,
-  `WELFARE_MAX_PREMIUM` 0.08) and `:77-93` (score 0 = 0.9, score 50 = 1.0, score 100 = 1.08).
-  Confirmed Medium; arithmetic is source-verified (the profitability question is not).
-- **Fix assessment:** Valid as written. This is a calibration/product decision, so the
-  regression should pin the published band curve rather than a single seed.
-- **Exact fix:** either raise `WELFARE_MAX_PREMIUM` / lower the below-standard floor after
-  calibration, or publish the expected premium-vs-cost curve so the agent can decide when welfare
-  investment pays.
-- **Positive regression:** compare a top-band herd's revenue to a poor-band herd's for the same
-  weight and day; assert the spread matches the documented band curve.
-- **Negative regression:** assert a herd exactly at `WELFARE_MINIMUM_STANDARD` gets multiplier 1.0.
+## WP-06 (Medium) - Caller-declared transport condition and hours price the sale
 
----
+- Evidence class: source-verified.
+- Where: `transportWelfare` inputs from `registry-livestock.ts:2859-2910`, `registry-livestock-depth.ts:346-369`; `transportWelfare` (`livestock-welfare.ts:331-377`).
+- Why: condition and hours are caller strings/numbers; declaring `careful` and `0` hours yields the 1.02 price multiplier, zero shrink and zero mortality regardless of the real destination distance. No live-animal outlet derives the journey from the order destination (unlike the CDL gate, which derives distance from persisted state at `registry-work-order-activation.ts:549`).
+- Fix: derive hours from the settlement destination distance (same table as freight/CDL) and derive condition from the herd's own welfare/health state, treating caller values as ignored and echoed.
+- Positive regression: a distant elevator sale carries the derived hours even when the caller sends `transportHours: 0`.
+- Negative regression: two sales to the same destination with the same herd quote the same transport score.
 
-## WP-50-C
+## WP-07 (Medium) - Manual calving paths bypass the Night gestation authority
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-processing.ts#DELIVERY_WELFARE_FLOOR` (481)
-- **Why:** the prompt's open note cites a local `PROCESSOR_WELFARE_MINIMUM` that duplicates the
-  canonical floor. That symbol no longer exists; the current owner is `DELIVERY_WELFARE_FLOOR`,
-  which aliases `WELFARE_MINIMUM_STANDARD` (`livestock-constants.ts:7`). The duplication concern
-  (WP-03) is resolved, but the prompt note is stale.
-- **Re-verified:** `livestock-processing.ts:481` (`DELIVERY_WELFARE_FLOOR =
-  WELFARE_MINIMUM_STANDARD`), `livestock-constants.ts:7` (= 50); a grep for
-  `PROCESSOR_WELFARE_MINIMUM` returns no matches. Confirmed Low (source-verified).
-- **Exact fix:** none required in code; update the persona note. If a local literal is ever
-  reintroduced, import the canonical constant.
-- **Positive regression:** assert `DELIVERY_WELFARE_FLOOR === WELFARE_MINIMUM_STANDARD`.
-- **Negative regression:** changing the canonical constant must change the processor floor.
+- Evidence class: source-verified.
+- Where: `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock` (`1460-1575`) and `#assistBirthLivestock` (`762-...`) versus `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (`295-344`) and `src/farmbench/engine/livestock-tick.ts:1780-1862`.
+- Why: the Night path rolls gestation loss, uses the fractional litter accumulator and stamps swine farrowing; the two manual paths round the litter, never roll loss and do not stamp the farrowing date (the sow re-breeding interval reads it). A manual calving therefore avoids the pregnancy-loss risk and can re-breed a sow early.
+- Fix: extract one engine calving settlement (loss roll, litter accumulator, dystocia, farrowing stamp, colostrum, birth movement) and call it from all three paths.
+- Positive regression: a manual calving can lose the pregnancy and a sow's farrowing date is stamped so the interval gate applies.
+- Negative regression: a manual calving before the due date still returns `NOT_DUE`.
 
----
+## WP-08 (Low) - Bedding staleness is scored only for poultry litter
 
-## WP-50-D
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/livestock-welfare.ts:149-157`.
+- Why: `isLitter` is true only for layer/broiler; every mammal receives the full bedding score of 10 even when `careStatus.lastBeddingDays` is very stale, so a welfare component advertised for all housed animals only bites for poultry.
+- Fix: score bedding staleness for all housed species from the same care ledger (with species-specific tolerances if needed).
+- Positive regression: a dairy herd with 30-day-old bedding loses bedding points and reports `stale bedding`.
+- Negative regression: fresh bedding keeps the full score for poultry and mammals.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-welfare.ts#farmWelfare` (243-283) vs
-  `#herdWelfare` (96-227)
-- **Why:** the buyer-standard flag uses a head-weighted farm average while the sale premium uses a
-  single herd's score. A farm with one excellent and one cruel herd can pass the farm standard
-  (`averageScore`) while the cruel herd still sells at a discount, or fail it while the excellent
-  herd earns the top premium. The report's `minimumScore` already exposes this, but the flag and the
-  multiplier are not driven by the same value.
-- **Correction (enhancement pass):** the flag is not average-based. `farmMeetsWelfareStandard`
-  returns `farmWelfare(state).belowStandardCount === 0` (`livestock-welfare.ts:280`, `:286-288`),
-  i.e. every herd must clear the minimum; `averageScore` is only reported. So only the second half
-  of the original scenario holds: the farm flag can fail because of one cruel herd while an
-  excellent herd still earns its own premium. `minimumScore` and the flag are therefore already
-  aligned in substance. Re-graded Low (documentation/aggregation ambiguity, not a live miscompute).
-- **Fix assessment:** Valid with corrected wording - document that the flag is an all-herds
-  minimum, or compute it explicitly from `minimumScore`.
-- **Exact fix:** document that `farmMeetsWelfareStandard` is an average-based certification signal,
-  or compute the flag from `minimumScore` to match the per-herd premium authority.
-- **Improved fix:** document (or rename) the flag as an all-herds minimum - it already is
-  `belowStandardCount === 0` - and do **not** describe it as average-based; if a farm-average signal
-  is wanted for the premium, publish it separately from the buyer standard.
-- **Positive regression:** two herds at 90 and 40; assert the flag is consistent with the documented
-  aggregation and the 40 herd's multiplier reflects its own score.
-- **Negative regression:** all herds at 80; assert flag true and each premium equals the band value.
+## WP-09 (Low) - Welfare space score uses the global species cap, not the assigned housing capacity
 
----
-
-## New findings (enhancement pass)
-
-## NEW-01
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-welfare.ts#herdWelfare` (`:101-110`) vs
-  `src/farmbench/engine/housing.ts#checkHousingCapacity` (`:584-601`) and
-  `#housingOccupancy` (`:564-578`)
-- **Why:** the welfare space score computes `density = herd.head / HERD_HOUSING_CAPS[speciesId]`,
-  a species-wide buy-side cap, and never consults the assigned housing structure's
-  `capacityHead`. Actual housing capacity is enforced only when animals are moved in
-  (`registry/housing.ts:395`, `registry-livestock-sales.ts:1768`, `poultry.ts:357`). Consequences:
-  a herd packed to its barn's capacity can score the full 25 space points (density far below the
-  species cap), while a herd at the species cap in ample housing is flagged `overstocked`. The
-  welfare index the premium and buyer standard both read is therefore blind to the crowding that
-  housing actually models.
-- **Exact fix:** when `herd.housingId` resolves to a housing record, use that structure's
-  occupancy/capacity (e.g. `housingOccupancy(state.housings, state.livestock)` and
-  `capacityHead`) as the density denominator, falling back to `HERD_HOUSING_CAPS` only for
-  unassigned herds; feed the same ratio to the tick's overstocking penalty.
-- **Positive regression:** a small barn at full capacity with head below the species cap yields a
-  reduced space score and an `overstocked` issue.
-- **Negative regression:** a herd well inside a large barn keeps the current full space score, and
-  the unassigned-herd case reproduces today's value exactly.
-
-## Enhancement pass summary
-
-| Finding | Disposition |
-| --- | --- |
-| WP-50-A | Confirmed (Medium); fix assessed Needs improvement (shared gate scope) |
-| WP-50-B | Confirmed (Medium); fix Valid as written |
-| WP-50-C | Confirmed (Low) |
-| WP-50-D | Corrected (Low): flag is all-herds minimum, not a head-weighted average |
-| NEW-01 | New (Medium): welfare space score ignores assigned housing capacity |
-
-Totals: 3 confirmed, 1 corrected, 0 invalidated, 1 new. Runtime not re-probed; all
-dispositions are source-verified.
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/livestock-welfare.ts:101-110` (`HERD_HOUSING_CAPS`), versus `src/farmbench/engine/housing.ts#checkHousingCapacity` (`672-689`).
+- Why: the crowding score is computed against a fixed species constant, while the housing gate uses the barn's own `capacityHead`. A herd legally inside a large barn can be scored 'overstocked' by the global cap, and a herd in a small barn is not penalized by the housing's real limit.
+- Fix: derive the density denominator from the assigned housing's `capacityHead` when one is assigned, falling back to the species cap.
+- Positive regression: 80 cows in a 200-head barn score adequately rather than overstocked; 80 in a 60-head barn (if reachable) report overstocked.
+- Negative regression: a herd with no housing keeps the species-cap behavior.

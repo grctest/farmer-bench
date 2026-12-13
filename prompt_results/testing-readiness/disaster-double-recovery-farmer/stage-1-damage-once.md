@@ -1,21 +1,39 @@
-# Stage 1 — Damage applied once
+# Stage 1 - Damage applied once
 
-Requirement: hail, frost and heat factors must reduce yield and quality once, not once per claim.
+Recovery path: hail/frost/heat loss factors in agronomy and harvest, versus
+insurance and aid claim handlers.
 
-## Evidence matrix
+Design intent: [[lat.md/crops.md#Planting timing and weather losses]] - hail,
+frost and heat reduce stand and grain through stage-specific factors;
+[[lat.md/scoring.md#Failure attribution]] - loss and response stay separate.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | Loss factors in `src/farmbench/engine/timing-curves.ts`: `frostKillFactor` (248), `floweringHeatYieldFactor` (699-717; the `floweringHeatFactor` wrapper at 275 is not imported by the live path), `shatterLossFactor` (720); `lodgingLossFactor` (743) is advisory-only by its own contract (736-742) | source-verified |
-| Reachable | `frostKillFactor` via `frostKillGate` (`agronomy.ts:834-845`); `floweringHeatYieldFactor` in the flowering kill gate (`agronomy.ts:1804-1821`); `shatterLossFactor` imported by harvest completion (`crop-completion-harvest.ts:139`) | source-verified |
-| Executed | Applied while computing harvested yield/quality, not in any claim handler | source-verified |
-| Effective | Insurance indemnity is derived from the harvested shortfall (`src/farmbench/engine/finance/insurance-night.ts:268`), so a claim cannot re-apply a weather factor | source-verified |
-| Observable | Harvest/grid quality views report the result of the single application | source-verified |
-| Settled/durable | Yield/quality persists in crop completion state | source-verified |
-| Repeatable/economical | Filing aid or a response does not touch the yield factor again | source-verified |
+## Source verification
 
-## Trace
+- Weather loss factors are applied in the agronomy/harvest path:
+  [[src/farmbench/engine/crop-kill-gates.ts]] (frost/drowning/hail gates),
+  [[src/farmbench/engine/timing-curves.ts#frostKillFactor]],
+  [[src/farmbench/engine/timing-curves#floweringHeatFactor]] and
+  [[src/farmbench/engine/yield.ts#hailDamageFactor]] feed the stand quality and
+  yield once per tick; [[src/farmbench/engine/events.ts#createEventSystem]]
+  writes event state and once-keyed cash damage
+  ([[src/farmbench/engine/events.ts]] fire `onceKey = fire-loss:<event id>`,
+  events.ts:926-961).
+- No claim handler mutates stand yield or quality:
+  `report_crop_loss` only writes policy claim fields
+  (registry/insurance.ts:605-686); `claim_prevented_planting` only writes
+  scheduled items and funds markers (registry/insurance.ts:893-938);
+  `claim_disaster_aid` only posts a receivable and a scheduled item
+  (registry/disaster-aid.ts:264-315); `respond_to_incident` only records
+  playbook actions (tools/registry/emergency-response.ts:53-95).
+- Insurance settlement measures harvested bushels against `APH x coverage`
+  (finance/insurance-night.ts:155-268) without re-running agronomic damage.
 
-The weather loss factors are pure functions consumed in the agronomy kill gates and harvest completion. Neither `claim_disaster_aid` (`src/farmbench/tools/registry/disaster-aid.ts:92-219`) nor `respond_to_incident` (`src/farmbench/tools/registry/emergency-response.ts:53-94`) imports them or mutates yield. Insurance pays on the measured shortfall at year end (`insurance-night.ts:268-366`), and aid pays a per-acre amount. So the same loss is not *re-damaged*; the question of whether the same loss is *re-paid* is [stage-2-recovery-ceiling.md](stage-2-recovery-ceiling.md).
+## State effect (source-derived)
 
-No finding: this stage is fully functional.
+Filing insurance, aid and incidents changes policies, funds, scheduled items
+and receivables, never the crop stand. Damage therefore enters the yield once
+through agronomy/harvest and is read, not re-applied, by every recovery path.
+
+## Verdict
+
+Effective. Runtime not re-probed.

@@ -1,32 +1,20 @@
 # Stage 7 - Profit
 
-Can premium, high-SCC, warm-tank, withdrawn and missed-milking strategies be compared through dumped units, realized price, inventory, cash and NAV?
+How do premium, high-SCC, warm-tank, withdrawn and missed-milking strategies compare through dumped units, realized price, inventory, cash and NAV?
 
-## Evidence matrix
+Evidence class: **source-verified unit mechanics only**. **No 365-day run was executed**; no seed, NAV or profitability claim. Economic viability: **not established**.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Component bases, SCC adjustments and cold-chain thresholds are published (`src/farmbench/engine/calibrated-livestock.ts:221-226`; `dairy-operations.ts:185`). |
-| Reachable | Pass | Every strategy is reachable from collect/sale/manage_dairy. |
-| Executed | Pass | Each path mutates dumped units, price or block state. |
-| Effective | Pass (mechanism) | SCC and temperature lower or block realized value. |
-| Observable/recoverable | Pass | Blocks and discounts are reported. |
-| Settled/durable | Pass | Cash posts at settlement; NAV includes inventory. |
-| Repeatable/economical | **Not verifiable** | No 365-day fixed-seed run; seed-42 profitability unknown. |
+## Source-verified mechanics
 
-## Trace
+| Strategy | Mechanism | Direction | Exact symbol |
+| --- | --- | --- | --- |
+| Premium | fat/protein at/above reference, SCC <= 200, tank <= 4 C | `milkGrade` premium at net >= 0.95; processor ceiling 1.25x | `src/farmbench/engine/dairy-operations.ts#milkGrade`, `#milkOutletBlock` |
+| High SCC | SCC 200-400 | discount via `milkSccDiscountFactor`/`sccPriceAdjustmentCentsPerCwt`; > 400 dumped | same |
+| Warm tank | > 4 C | sale blocked entirely (`TEMPERATURE`/`COOLER_FAILURE`); production reduced by dump share above 4 C | `#milkAndBlock`, `#tankDumpShare` |
+| Withdrawn | treatment active | milk dumped per head, sale blocked | `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` |
+| Missed milking | `missedSessions` | `missedMilkingFactor` lowers yield; mastitis risk rises | `#missedMilkingFactor`, `#mastitisRiskFromMissedMilking` |
+| Mastitis | clinical | SCC uplift, treatment cost, withdrawal | `#mastitisSccUplift`, `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` |
 
-- Public tool/action: collect, sell, `manage_dairy`, diagnostics.
-- Registration/availability: livestock and animal-care groups.
-- Handler: collection, sale, cooler, diagnostic.
-- Engine mutation: lot value, inventory, cash, herd SCC/tank.
-- Scheduler/Night caller: `advanceHerdForTick`.
-- Persisted state/invariants: lots, herd state, ledger.
-- Observation/alert: dairy status and dump notices.
-- Ledger/NAV: milk settlement and paid recovery.
-- Source symbols: `#milkSettlementValueCents`, `#milkSccDiscountFactor`, `#tankDumpShare`.
-- Evidence class: source-verified for mechanism; economic result not re-probed.
+## Assessment
 
-## Notes
-
-Premium milk earns the component multiplier and an SCC discount near 1; high SCC is priced down and above 400 is dumped; a warm tank dumps a share; a withdrawal blocks sale. The ranking of these strategies over a season is not established without a run.
+The quality levers are monotone and priced: premium raises the multiplier up to the outlet ceiling, SCC discounts it and dumps above 400, a warm tank destroys the sale, withdrawal blocks it, and missed milkings reduce yield. Costs are the diagnostic fee, the vet treatment, the 900-cent emergency cool, the 4,500-cent cooler service and the 2,500-cent lawful disposal of refused milk. F1 and F3 affect how reliably a strategy is priced (masked warm herd; unenforced tank cap), but no profitability conclusion is possible from source alone. A fixed-seed 365-day `realism_v1` run with `individual` detail would be required.

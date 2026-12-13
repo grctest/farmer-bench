@@ -1,39 +1,41 @@
-# Stage 5 - Short-option margin call and settlement
+# Stage 5 - Margin call
 
-Does `optionMarginCallCents` raise a real cash debit for a short position, with `settleOptionPosition` closing it?
+Does `optionMarginCallCents` raise a real cash debit for a short position, with
+`settleOptionPosition` closing it?
+
+**Verdict: Functional on the debit; missing a cure/liquidation path.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Call helper computes a shortfall | `optionMarginCallCents` `src/farmbench/engine/options.ts:501-520` | source-verified | Pass |
-| Night pass posts a real cash debit | `postOptionMarginCalls` `src/farmbench/engine/market-system.ts:1888-1947` | source-verified | Pass |
-| Call is recorded in position margin | `market-system.ts:1919-1928` | source-verified | Pass |
-| Settlement closes the position | `settleOptionPosition` `options.ts:392-444`; `financial-lifecycle.ts:77-142`; tool `advanced-systems.ts:880-1035` | source-verified | Pass |
-| Margin is released on settlement | `optionSettlementCashFlowCents` `options.ts:473-498` | source-verified | Pass |
-| Margin requirement uses the option's mark/liability | `options.ts:515-519` | source-verified | **Fail** |
-| Cash sufficiency is checked before a call | `market-system.ts:1903-1911`; `financial-lifecycle.ts:175-183` | source-verified | **Fail** |
-| A forced liquidation exists for short options | `financial-lifecycle.ts:77-208` (settle only at expiry) | source-verified | **Fail** |
-| Settlement loss beyond margin books a payable | `advanced-systems.ts:949-986`; `financial-lifecycle.ts:94-111` | source-verified | **Fail** (unlike futures) |
+| Element | Detail | Evidence |
+|---|---|---|
+| Call amount | `max(0, round(underlying * qty * maintenancePct/100) - margin)` | `src/farmbench/engine/options.ts:541-561` |
+| Maintenance rate | `OPTION_MAINTENANCE_MARGIN_RATE = 0.2` | `src/farmbench/engine/options.ts:371-380` |
+| Night posting | margin debit / cash credit, no affordability check | `src/farmbench/engine/market-system.ts:2124-2175` |
+| Margin bookkeeping | posted margin increased by the call so it is charged once per shortfall | `src/farmbench/engine/market-system.ts:2140-2155` |
+| Manual settle | `settle_option` refuses an early short close | `src/farmbench/tools/registry/advanced-systems.ts:1165-1184` |
+| Auto settle | expiring options settle or expire in the finance lifecycle | `src/farmbench/engine/financial-lifecycle.ts:78-140` |
+| Cash flow | margin released on settlement, premium not paid twice | `src/farmbench/engine/options.ts:513-539` |
 
 ## Trace
 
-- Required margin = `underlyingPrice * quantity * maintenancePct / 100 - postedMargin` (`options.ts:515-519`).
-- Two Night passes call it: `postOptionMarginCalls` (20%) and `financial-lifecycle` (`max(20%, 6%)`). The finance pass runs after the market pass (`src/farmbench/engine/systems.ts:207-229`), so the second shortfall is normally zero.
-- Cash posting: debit `margin`, credit `cash`; no cash check, no refusal code.
-- Settlement: `cashCents` for a short exercise is `intrinsic + premiumTotal` (intrinsic negative), posted as `marketing` debit / `cash` credit, plus margin release.
+The call is a real ledger posting, not a notice, and the margin balance on the position is updated so the same shortfall is not charged twice. Settlement (manual at/after expiry or automatic in the Night lifecycle) releases margin and books the exercise/expiry cash exactly once.
+
+The gap: unlike futures, there is no cure window, no deadline and no forced liquidation. `postOptionMarginCalls` debits cash unconditionally; if cash is insufficient the ledger still posts and `finance.cashCents` can go negative, with only the bankruptcy counters responding later. A short can also not be closed early by the agent.
 
 ## What works
 
-A short position that breaches the requirement is charged real cash into margin, the charge is recorded so it is not repeated, and settlement closes the position and releases margin.
+- Real cash debit and margin accounting; idempotent per shortfall.
+- Expiry settlement is automatic and balanced.
 
 ## What is broken
 
-1. **Put margin is inverted.** As the underlying falls, the required margin falls toward zero, while a short put's liability rises toward the strike. A deep-ITM short put can carry almost no margin while facing a strike-sized settlement loss.
-2. **No liquidation and no payable fallback.** Unlike futures (`futuresSettlementEntries` books `accounts_payable`), option settlement can drive cash negative with no remedy or terminal accounting.
-3. **Unchecked cash debit.** A call can overdraw cash and seed bankruptcy instead of being refused or capped.
-4. **Ordering-dependent de-duplication.** Two passes post the same conceptual call; only the market-before-finance order prevents a double charge.
+- No affordability gate, cure path or forced close (OP-1, Medium).
 
-## How to fix
+## Fix
 
-Require `max(underlying, strike) * qty * pct` (or `markValue` plus a buffer) for shorts, add a liquidation/cure deadline, refuse or payable-book a call that exceeds available cash, and keep a single Night authority for option margin.
+Mirror the futures pattern: record a call with a deadline, refuse or partially cover when cash is short, and liquidate the short at the engine mark after the deadline.
+
+## Evidence class
+
+source-verified.

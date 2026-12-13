@@ -1,32 +1,42 @@
-# Stage 3 — Incident open (`openIncident`, `INCIDENT_PLAYBOOKS`)
+# Stage 3 - Incident open: does a flood open a real incident automatically?
 
-A flood must open a real incident.
+## What works (source-verified)
 
-## Evidence matrix
+- A triggered flood event maps to incident kind `flood` and calls
+  `openIncident(base, 'flood', clock, seed, { eventId, severity, deadlineTick })` inside
+  `createEventSystem` (`src/farmbench/engine/events.ts#createEventSystem`). The incident state is
+  persisted in `state.extendedSystems.incidents` (`IncidentState` in
+  `src/farmbench/engine/emergency-response.ts`).
+- `openIncident` writes a high-severity notice `INCIDENT_FLOOD` and returns
+  `remainingActions` (move_machinery, sandbag, pump), `deadlineDay`, `lossPerDayCents` and
+  `enablingTool: respond_to_incident`; the event loop adds a second handoff notice
+  `INCIDENT_FLOOD_OPENED` with the same enabling tool.
+- The playbook is published data: `INCIDENT_PLAYBOOKS.flood` = 22,000c/day loss, 2-day deadline,
+  three priced actions (`src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`).
+- The public `open_incident` tool also lets an agent report a flood manually (phase M/A/E) with
+  `kind`/`incidentKind` (`src/farmbench/tools/registry/emergency-response.ts`).
 
-| Check | Result | Evidence |
-|---|---|---|
-| Playbook | `flood`: 22,000c/day, 2-day deadline, 3 actions | `src/farmbench/engine/emergency-response.ts:47-60` |
-| Auto-open | Triggered `flood` event -> `openIncident(..., 'flood', ...)` | `src/farmbench/engine/events.ts:1096-1137` |
-| Handoff notice | `INCIDENT_FLOOD_OPENED` naming `respond_to_incident` | `src/farmbench/engine/events.ts:1113-1136` |
-| Manual open tool | `open_incident` (`kind`) | `src/farmbench/tools/registry/emergency-response.ts:20-43` |
-| Record cap | `MAX_INCIDENTS = 12` | `src/farmbench/engine/emergency-response.ts:157` |
-| Persisted state | `extendedSystems.incidents` | `:327-332,396-405` |
-| Evidence class | source-verified | |
+## What is broken or missing
 
-## Per-stage trace
+- **Silent cap.** `MAX_INCIDENTS = 12` and incidents are never pruned. When the list is full,
+  `openIncident` returns `RECORD_CAP_EXCEEDED` and the event loop does `if (!opened.ok) continue;`
+  - no incident, no notice, no exposure. The agent is never told a flood happened without an
+  incident. Multi-year runs and doubled-shock scenarios are the likely triggers.
+- **Duplicate ids from the public tool.** The incident id is
+  `INC-${yearIndex}-${day}-${floor(uniform(seed,'events',day,'incident:kind')*1e6)}`, so calling
+  `open_incident` twice for the same kind on the same day mints two incidents with the same id.
+  `respondToIncident` then always resolves the first (`findIndex`), and the loss once-key
+  (`incidentLossOnceKey(id, deadlineKey)`) is shared, so the twin can never post its own loss.
+- **No location.** The incident carries no field/yard id, so later asset effects cannot be scoped
+  (see Stage 4/6).
+- The descriptor `deadlineTick` is persisted but never used for grading (Stage 5).
 
-- **Tool/schema:** `open_incident`, and the event system as an automatic caller.
-- **Registration/availability:** `emergencyResponseToolEntries` registered (`tools/registry.ts:178`).
-- **Handler:** validates kind, draws a stable id, appends the incident and a high-severity notice.
-- **Engine mutation:** appends to the incident seam and notices.
-- **Scheduler/Night caller:** `createEventSystem` on a triggered event.
-- **Persisted state/invariants:** bounded by the record cap.
-- **Observation/alert:** `INCIDENT_FLOOD` and the handoff notice.
-- **Ledger/NAV:** no post at open; losses begin after the deadline.
-- **Source symbol file:line:** `src/farmbench/engine/emergency-response.ts:357-422`.
-- **Evidence class:** source-verified.
+## How to fix
 
-## Verdict
-
-**Functional.** A flood auto-opens a flood incident with a real playbook and an actionable notice.
+1. Prune or archive `contained` incidents (or raise the cap) and surface a notice plus an
+   `enablingTool` when opening fails; never swallow `RECORD_CAP_EXCEEDED`.
+2. Make the id collision-proof (append `incidents.length` or a stable sequence) and reject a
+   duplicate open for the same kind/day in the tool.
+3. Carry a location (field id or asset ids) on `IncidentDescriptor` and `IncidentState` so
+   mitigation and exposure can be scoped.
+4. Grade against `deadlineTick` (Stage 5).

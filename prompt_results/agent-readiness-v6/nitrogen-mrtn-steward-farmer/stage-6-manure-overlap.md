@@ -1,32 +1,58 @@
-# Stage 6 — Manure overlap
+# Stage 6 - Manure overlap
 
-`apply_manure` (`*`) only where the opening makes it reachable; species/profile units, `calculateManureNutrients`, incorporation/volatilization, setbacks/winter flags, soil pools, compliance records.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365.
+Runtime not re-probed. Evidence class: source-verified.
 
-## Evidence matrix
+## Reachability
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | `manureToolEntries` (`registry/manure.ts`) |
-| Reachable | conditional | requires an accumulated herd/manure stock; the standard diversified farm opening must be checked at runtime |
-| Executed | pass | `calculateManureNutrients` (`manure-application.ts`) |
-| Effective | pass | `hoursToIncorporation` accepted (`manure.ts:396`) |
-| Observable/recoverable | pass | rejection codes for setbacks/winter rule |
-| Settled/durable | pass | compliance records persisted |
-| Repeatable/economical | not re-probed | no runtime |
+- `apply_manure` is registered in `manureToolEntries`
+  (`src/farmbench/tools/registry/manure.ts:844`), phase per its entry, handler
+  `applyManure` (`manure.ts:213-...`).
+- The handler resolves `herdId` against `state.livestock`
+  (`manure.ts:228-233`) and returns `UNKNOWN_ID` when no herd exists. The
+  `farm-year-1y` opening is a general farm, but this persona does not run
+  livestock; without an existing herd the tool cannot be used. The rejection
+  payload is `{herdId}` with no `enablingTool` hint (`manure.ts:231`), which is
+  material agent friction but not a blocker for the nitrogen-only persona.
+- No livestock enterprise was added for this audit, per the prompt.
 
-## Trace
+## The traced path (when a herd exists)
 
-- Tool/schema: `apply_manure`.
-- Registration/availability: one entry.
-- Handler: `manureToolEntries`.
-- Engine mutation: field N/P/K via `applyNutrients`; compliance manure records.
-- Scheduler/Night caller: none specific.
-- Persisted state/invariants: `manureApplicationRecords`.
-- Observation/alert: `get_nutrient_status`; MRTN tool counts manure credit (`observe.ts:778-786`).
-- Ledger/NAV: none direct (manure already accumulated).
-- Source symbols: `calculateManureNutrients` `engine/manure-application.ts`; `manureIncorporationTiming`; `manureVolatilizationLossFraction`.
-- Evidence class: source-verified (symbols); reachability of a herd on the fixed opening **not verified**.
+- Herd manure pool: `availableManureKg = herd.manureKg`
+  (`manure.ts:257-263`), debited synchronously with storage
+  (`removeManureFromPool`, `drawManureFromStorage`, `manure.ts:713-724`).
+- Species/profile units: `calculateManureNutrients`
+  (`src/farmbench/engine/manure-application.ts`, called at `manure.ts:420`)
+  with `validateManureProfile` (`manure.ts:430-445`).
+- Incorporation/volatilization: `manureIncorporationTiming`
+  (`manure-application.ts`, called `manure.ts:603`) and
+  `manureVolatilizationLossFraction` (`manure-application.ts:496`).
+- Setbacks/winter flags are assessed from state distances, weather and soil
+  (`manure.ts:560-640`), not from caller flags; a caller value for
+  `animalUnitCapacity` or snow cover is echoed as ignored
+  (`manure.ts:324-330, 496-510`).
+- Soil: `applyNutrients(field.soil, scaled.soilApplication)` plus organic
+  matter (`manure.ts:709-716`).
+- Compliance record: appended to
+  `extendedSystems.compliance.manureApplicationRecords` (`manure.ts:812`).
 
-Double counting is guarded: the MRTN read subtracts recorded manure once through `authoritativeCreditedNRecommendation` (`observe.ts:780-796`), the same function the builder uses.
+## Double-count comparison with the MRTN readout
 
-Verdict: **Partially functional** (reachability limit documented).
+- The MRTN readout and the fertilizer builder both derive the manure credit
+  from the same records via `recordedManureNitrogenCreditLbNPerAcre`
+  (`src/farmbench/engine/nutrient-recommendations.ts:485-504`; callers
+  `observe.ts:780`, `registry-work-orders.ts:1483`). One record source, so the
+  guidance and the builder agree.
+- The credit uses `yearOneAvailableNitrogenLb / acres * efficacyFactor`
+  (`nutrient-recommendations.ts:494-503`), while the soil received
+  `appliedNitrogenLb * efficacyFactor` at application (`manure.ts:709-716`).
+  No reconciliation between the two bases is published, so an agent cannot
+  tell whether the rate credit exactly matches the N already banked in the
+  soil. This is a documentation/observability gap, not a proven double count.
+
+## Stage verdict
+
+**Partially functional / reachability-limited.** The manure path is fully
+implemented and its credit source is shared with the MRTN guidance, but it is
+unreachable for this persona without a herd, and the applied-N versus credited-N
+bases are not reconciled in the public output.

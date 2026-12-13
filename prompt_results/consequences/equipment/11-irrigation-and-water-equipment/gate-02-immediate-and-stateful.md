@@ -1,16 +1,24 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 - Immediate and stateful
 
-**Verdict: Pass (source-verified).** The first material effect changes persisted state, not a transient counter.
+First material effect changes persisted field water/soil moisture, crop,
+livestock water, pivot/well/pump/structure condition or liability.
 
-| Field | Evidence |
+## First persisted mutations (source-verified)
+
+| Trigger | First mutation |
 |---|---|
-| Public tool / schema | `irrigate_field` completion |
-| Handler | `applyIrrigateCompletion` (`water-rights.ts:1594`) |
-| Engine mutation | `fields[fieldIndex].soil.waterMm = targetWater` (`:1851`); `rights[].usedMl += volumeMl` (`:1794`); `irrigationEvents` append (`:1810`) |
-| Persisted state | field soil water, water right usage, irrigation event, `lastIrrigationYearIndex/Day` |
-| Observation | `IRRIGATION_OVERAPPLICATION` when `wastedWaterMm > 0`; `PIVOT_UNIFORMITY` |
-| Ledger / NAV | utilities debit / cash credit (`:1930-1938`); `finance.cashCents -= costCents` (`:1944`) |
-| Exact source symbol | `applyIrrigateCompletion` |
-| Evidence class | source-verified |
+| Irrigation completion | `field.soil.waterMm` raised to target, `water.usedMl` raised, energy expense posted, pivot/right stamps, possible `PIVOT_UNIFORMITY`/`IRRIGATION_OVERAPPLICATION` notice |
+| Over-allocation | `irrigation_allocation` violation recorded while applied mm is clamped |
+| Winterisation | field `winterisedYearIndex/Day`; 6,000c posted by the tool |
+| Missed winterisation + cold snap | `burstUntilDay`, `burstCostPosted`, balanced `repairs`/`cash` posting at Night |
+| Pivot service | `pivotUniformityPct` raised, 6,000c `repairs` posting |
+| Inspect pivot | `pivotUniformityPct` written from caller reading (free) - F2 |
+| Pump/well failure | asset `failed: true`, `pumpDependentOrdersGate` blocks dependent orders |
+| Stock-water freeze | trough record, ice-breaking cost, herd water reserve effect |
+| Water-system storm/flood | structure/asset condition and resale write-down once per event |
+| Fire | condition loss, `outOfService`, cleanup cost once |
 
-Burst: `applyBurstToField` writes `field.burstUntilDay` (`:1023`). Winterise: `applyWinteriseCompletion` writes `winterisedYearIndex/Day` (`:1139`). Well test: `tools/registry/water.ts:491` writes `condition` and `lastTest*`.
+## Verdict
+
+Every trigger persists state (moisture, water use, ledger, condition, notice,
+liability).

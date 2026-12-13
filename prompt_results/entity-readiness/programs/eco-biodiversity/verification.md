@@ -1,82 +1,69 @@
 # Verification - `eco-biodiversity`
 
-## Fixed evidence setup
+How this audit was produced and what was not executed. No runtime probe was
+performed.
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- No dispatcher probe was run (not authorized). No `bun test`, no full check chain, no
-  live provider.
+## Environment
 
-## Commands / queries used
+- Workspace: `/workspace/farmer-bench`, readable throughout; no EIO.
+- Target folder: `prompt_results/entity-readiness/programs/eco-biodiversity/`.
+  The previous run's files were replaced by this audit.
+- Nothing outside the target folder was written.
 
-No `rg` binary is available in this environment, so the built-in content-search tool was
-used instead of ripgrep. Patterns:
+## Executed
 
-- `eco-biodiversity|eco-carbon-cover` (all `src`)
-- `ecosystem` (tools/registry, engine)
-- `programStackingAllowed|programStackingConflict|ecosystemStackingConflict`
-- `certificationHabitatWorkRecorded|pollinator`
-- `\.verification|third_party|permanence_years|credit_unit`
-- `expireEcosystemRecordsForState`
-- `hasDomain(` and `prerequisite` (registry availability)
+Static reads of `src/farmbench/engine/ecosystem-markets.ts`,
+`src/farmbench/engine/imagery.ts`,
+`src/farmbench/engine/certifications.ts`,
+`src/farmbench/engine/scoring.ts`,
+`src/farmbench/engine/compliance.ts`,
+`src/farmbench/tools/registry/advanced-systems.ts`,
+`src/farmbench/tools/registry/programs.ts`,
+`src/farmbench/tools/registry/imagery.ts`,
+`src/farmbench/tools/registry/records.ts`,
+`src/farmbench/engine/operations-log.ts`,
+`src/farmbench/engine/state/invariants-advanced-systems.ts`,
+`src/farmbench/catalog/ecosystem-markets.ts` and
+`src/farmbench/catalog/data/ecosystem-markets/programs.json`.
+Caller searches for `programStackingAllowed`, `ecosystemStackingConflict`,
+`certificationHabitatWorkRecorded`, `ecosystemImageryEvidence`,
+`ecosystemCreditsNavCents` and `expireEcosystemRecordsForState`.
 
-Direct reads: `src/farmbench/engine/ecosystem-markets.ts` (full),
-`src/farmbench/tools/registry/advanced-systems.ts:1560-1870`,
-`src/farmbench/tools/registry/programs.ts:1000-1290`,
-`src/farmbench/catalog/data/ecosystem-markets/programs.json`,
-`src/farmbench/engine/certifications.ts:320-450`,
-`lat.md/marketing-channels.md`, `lat.md/information-programs.md`,
-`lat.md/finance-night.md`, `lat.md/enterprise-economics.md`.
+## Not executed
 
-## Verified
+- `bun test`, the check chain and `lat check` (out of scope per RULES.md).
+- No dispatcher probe, app run or live model provider.
 
-- Catalog row loads and validates; fields match the prompt's premise
-  (`programs.json:41-63`).
-- `ecosystemPracticeEligible` is practice+crop exact (`ecosystem-markets.ts:107-118`).
-- Season enroll persists a record, charges 400 c/acre, and guards duplicates/stacking
-  (`programs.ts:1060-1151`).
-- Verification binds evidence to field and agent-filed operations
-  (`ecosystem-markets.ts:200-226`, `:498-578`).
-- Payment is state-priced and settles through both manual and Night paths
-  (`ecosystem-markets.ts:666-758`, `advanced-systems.ts:1787-1868`, `compliance.ts:321`).
-- Permanence clawback exists (`ecosystem-markets.ts:784-823`, `programs.ts:1232-1267`).
+## Documentation note
 
-## Not verified / not verifiable from source
+`lat.md/plan-prompts.md` (cited by the prompt) does not exist in this tree; the
+contract was taken from the prompt itself and the surrounding `lat.md` pages.
 
-- Whether a fixed-seed 365-day run reaches verification and settlement (runtime not
-  re-probed).
-- Realized economic return per acre in a live season (requires the harness).
-- Whether provider schemas admit every arg the handlers read (generated schema is
-  validated only by the full check chain, which was not run). The `loggedActions` key is
-  shown absent from the fallback vocabulary (EB-08).
+## Stage coverage
 
-## Evidence-class summary
+| Prompt stage | Document | Verdict |
+|---|---|---|
+| 1 Catalog identity | `stage-01-catalog-identity.md` | row is the authority; not enumerable |
+| 2 Eligibility | `stage-02-eligibility.md` | practice/crop gate rejects labels |
+| 3 Enrollment | `stage-03-enrollment.md` | season tool shortens the term (EB-03) |
+| 4 Evidence authority | `stage-04-evidence-authority.md` | log-bound; imagery advisory (EB-02) |
+| 5 Payment, permanence, stacking | `stage-05-payment-permanence-stacking.md` | catalog-priced; acre-year key and certification overlap |
 
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all findings and stage gates |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+## Independent checks
 
-## Enhancement pass
+- Duplicate registration: each ecosystem tool appears once.
+- Schema parity: no caller price; no `practiceVerified` argument.
+- Caller-forged values: `loggedActions` must match persisted log entries;
+  `measurementUncertaintyPct` remains caller-controlled (EB-05).
+- Units: `habitat-acre-year`, credits to thousandths, payment to whole cents.
+- Invariants: `assertEcosystemRecord` rejects duplicate ids, unknown fields,
+  bad dates and unbounded credits.
+- Repeatability: the per-record-year gate repeats; the acre-year key does not
+  (EB-01).
 
-- **Re-verified against current source**: every EB finding and the stage traces were
-  re-derived from `src/farmbench/engine/ecosystem-markets.ts`,
-  `src/farmbench/tools/registry/{advanced-systems,programs}.ts`,
-  `src/farmbench/catalog/data/ecosystem-markets/programs.json`,
-  `src/farmbench/engine/state/{advanced-systems-state,invariants-advanced-systems}.ts`,
-  `src/farmbench/engine/scoring.ts` and `src/farmbench/runner/dispatcher.ts`.
-- **Could not be re-verified**: runtime reachability and realized economics (no probe
-  authorized; fixed setup seed 42, current ruleset, "standard diversified farm", 365
-  days); the generated provider-schema vocabulary for `loggedActions` (minified generated
-  JSON, no tooling run).
-- **Queries used**: `ecosystem`,
-  `programStackingAllowed|programStackingConflict|ecosystemStackingConflict`,
-  `permanence_years|contract_years`, `program\.verification|program\.measurement`,
-  `verification|measurement|permanence` in `ecosystem-markets.ts`,
-  `enroll_ecosystem_market_season`, `assertEcosystemMarkets|assertStateInvariants`,
-  `ecosystemPendingClawbackCents|ecosystemCreditsNavCents|ecosystemNavCents`,
-  plus direct reads of the cited ranges.
-- **Evidence-class summary**: source-verified - all re-checked findings and new findings;
-  committed-artifact - 0; runtime-probed - 0; historical - 1 (EB-09, by absence).
-- **Dispositions**: 5 confirmed, 4 corrected, 0 invalidated, 4 new (NEW-01..NEW-04).
+## Overall verdict
+
+**Partially functional.** The evidenced, catalog-priced payment and clawback are
+live; the advisory remote-sensing path, term override, acre-year key, status
+gate, caller uncertainty, program discoverability and certification overlap are
+material gaps. Economics are not established without a runtime probe.

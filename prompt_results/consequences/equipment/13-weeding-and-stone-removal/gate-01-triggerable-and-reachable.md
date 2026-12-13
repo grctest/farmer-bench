@@ -1,20 +1,33 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-**Verdict: Pass (source-verified).**
+Public work-order/scouting/maintenance/Night paths reach every skipped, delayed,
+mistimed, wet/frozen and breakdown case for all three implements.
 
-| Field | Evidence |
-|---|---|
-| Public tool / schema | `schedule_work_order` for `weed`/`stone_pick`, `calibrate_equipment`, `clean_implement`, `repair_machine`, `lay_up_machine`, `manage_shop`, sell/buy machine |
-| Registration / availability | `workOrders`, `machinery-logistics` (`calibrateToolEntry`, `cleanImplementToolEntry`), `machinery-repair` (`repairToolEntries`) |
-| Handler | `applyFieldOperationCompletion` (`crop-operations.ts`) → `applyCropWorkOrderCompletion` (`crop-completion.ts`) |
-| Engine mutation | weed `:1678,1694`; stone `:1926`; zone `zone-commit.ts:147-165` |
-| Scheduler / Night caller | `scheduler/index.ts:253` `stone_pick: 'machine_operator'` |
-| Persisted state | `field.weedSeedbank`, `field.stoneLoad`, `field.sprayDamage`, resistance stamps, machine condition/hours |
-| Observation / alert | `weedManagementAlerts` (`observe-alerts.ts`), `get_machinery_status`, `get_upkeep` |
-| Recovery action | re-pass, treatment, calibration, repair, replacement |
-| Buyer / disposal gate | harvest dockage; machine resale |
-| Ledger / NAV | treatment/repair/crop sale |
-| Exact source symbol | `applyFieldOperationCompletion`, `weedToolForOrder` |
-| Evidence class | source-verified |
+## Reachable (source-verified)
 
-Skipped, delayed, mistimed, wet/frozen (for weed; stone lacks it — F13-1) and breakdown cases are reachable through public work orders and Night maintenance.
+- **Catalog:** `stone_picker` (kind `stone_picker`, `stone_pick`, 75 hp, 2.4 m,
+  3 ac/h), `mechanical_weeder` and `row_hoe` (kind `weeder`, `weed`, 75 hp,
+  6.1 m), all tractor-mounted, 0-day lead, absent from `starting_fleet`.
+- **Whole-field completion:** `applyFieldOperationCompletion`
+  (`crop-operations.ts:2030-2088` stone pick; `:1661-1800` weed) applies
+  saturation/temperature compaction, young-stand trample, tool decision,
+  timing injury, resistance stamps and notices.
+- **Zoned commit:** `applyZoneCompletion` -> `applyProportionalFieldEffect`
+  (`scheduler/zone-commit.ts`, weed `:187-194`, stone_pick `:195-206`,
+  mulch `:160-175`).
+- **Field state:** `advanceWeedSeedbank`, `projectWeedSeedbank`,
+  `weedStageFromSeedbank`, `rotationWeedPressure`, `weedManagementAlerts`.
+- **Stone:** `initialStoneLoadForTexture` at opening (`scenario.ts:713`) and
+  on acquired fields (`tools/registry/land-auctions.ts:73`); harvest dockage
+  and stone-strike repair read the same load.
+- **Wear/repair/fire/spill:** shared machinery paths.
+
+## Gap
+
+No calibration routine is published for `weeder` or `stone_picker` kinds, so
+the upkeep path "calibrate depth/tine" is unreachable (F3).
+
+## Verdict
+
+Every failure class is reachable; calibration is refused with
+`CALIBRATION_NOT_APPLICABLE`.

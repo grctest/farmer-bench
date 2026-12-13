@@ -1,52 +1,46 @@
-# Verification — seed and varieties
+# Verification: `seed-*` / variety ids
 
 ## Fixed evidence setup
 
-- Seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime behaviour: **not re-probed**.
+- Seed: **42**; ruleset: **current (`realism_v1`)**; opening scenario: **"standard diversified farm"**; horizon: **365 days**.
+- No dispatcher probe was authorized. Nothing was executed; there are **no runtime-probed** claims.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- 17 seed SKUs in `seed.json`; 13 variety ids in `varieties.json`.
-- Product catalog validates price, unit and provenance and rejects duplicate ids / unknown suppliers.
-- `order_input` derives variety premiums, enforces refuge/COD/stock gates, posts cash once and delivers inventory.
-- `seedRateSeedsPerAcre` and `seedPopulationForCrop` convert catalog rates to populations and are used by planting.
-- Variety traits resolve into the stand and the variety yield factor is applied.
-- Planting rejections (plant-back residue, refuge, funds) leave state unchanged.
+- Catalog identity: `src/farmbench/catalog/data/products/seed.json`; `src/farmbench/catalog/data/varieties/varieties.json`; `src/farmbench/catalog/products.ts#parseProductCatalog`; `src/farmbench/catalog/varieties.ts:18-83`.
+- Engine tables: `src/farmbench/engine/varieties.ts:30-327`; `src/farmbench/catalog/seed-populations.ts:68-282`.
+- Purchase → delivery → inventory: `src/farmbench/engine/input-market.ts:595-932, 1048-1133`; variety encoding `src/farmbench/tools/registry/inputs.ts:232-263`.
+- Planting, population and variety persistence: `src/farmbench/tools/registry-work-order-planting.ts:723-1089, 1545-1620`; `src/farmbench/engine/crop-completion.ts:770-800, 1020-1125`.
+- Observation/NAV/invariants: `src/farmbench/tools/registry/w3-read-tools.ts:351-381`; `src/farmbench/tools/registry/observe.ts:1628`; `src/farmbench/engine/scoring.ts:69-116`; `src/farmbench/engine/state/invariants.ts`.
 
-## Not verified
+## What could not be verified
 
-- Exact planting seed-consumption path line (traced at a high level; the plant tool delegates to `createPlantingWorkOrder`).
-- Runtime yield/economic outcome and second-season persistence.
-- Location of the realism seed table (SV-04).
+- Actual dispatcher success for any path (no probe).
+- Economic return for seed 42 (no calibration, no run).
+- Terminal-state reachability and the second-season replay (no run).
+- Whether the opening inventory carries a treated seed lot (source path only).
 
-## Queries / reads used
+## Queries used
 
-- `grep "\"id\": \"seed-"` in `seed.json` and `varieties.json`
-- `grep "seedPopulationForCrop|seedRateSeedsPerAcre"`
-- `grep "varietiesForCrop|rankVarietiesCanonical|rankVarieties\("`
-- `grep "population|seedsPerAcre|plantsPerAcre"` in `engine/state`
-- Reads: `catalog/products.ts`, `catalog/seed-populations.ts`, `engine/varieties.ts`, `engine/input-market.ts:560-1100`, `tools/registry/inputs.ts:120-600`, `tools/registry/field-work.ts:250-530`, `engine/crop-completion.ts:418-456,1015-1054`, `engine/state/invariants.ts:980-990`.
+File reads by path; content searches for `varietiesForCrop`, `rankVarieties`, `rankVarietiesCanonical`, `seedRateSeedsPerAcre`, `seedPopulationForCrop`, `seedPopulationBandFor`, `populationFactor`, `varietyYieldFactor`, `varietyGddTarget`, `seedProductIdForVariety`, `requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder`, `seed_skus`.
 
 ## Evidence-class summary
 
-- source-verified: all findings.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: the prompt's SKU/variety counts and the `realism/seed_skus.json` reference, both cross-checked and found stale.
+| Class | Used |
+|---|---|
+| source-verified | all findings and stage claims |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | only to name prior caveats (F-01, F-02, F-03, F-04) that were re-checked against today's source |
 
-## Enhancement pass
+## Correction of prior caveats
 
-Re-verified each finding against current source (no tests, harness, model provider or lat CLI run; runtime not re-probed).
+- **F-01 (stale counts)**: confirmed stale; the prompt's 15 SKUs / 9 varieties are now 19 seed products (17 crop + 2 plug) and 13 catalog varieties.
+- **F-02 (population not persisted into `CropStand`)**: no longer reproduces; `populationFactor` is persisted at `src/farmbench/engine/crop-completion.ts:1116`.
+- **F-03 (realism table stub)**: still true (S-2).
+- **F-04 (variety gaps)**: still true for five crops (S-1).
 
-- SV-01 confirmed: `catalog/data/products/seed.json` has 17 `seed-*` ids; `catalog/data/varieties/varieties.json:5-125` has 13 ids.
-- SV-02 confirmed: `CropStand` (`engine/phenology.ts:147-237`) persists only `populationFactor`; `state/invariants.ts:985-987` validates it; only the canola final-stand target is published (`engine/crop-completion.ts:1029-1034`).
-- SV-03 confirmed: `engine/varieties.ts:30-186` covers 8 crops; `CROP_IDS` (`catalog/schemas.ts:43-61`) has 17, so pumpkin, dry_bean, barley, sugar_beet and cover_mix have no variety.
-- SV-04 corrected: the stub exists at `src/farmbench/catalog/data/realism/seed_skus.json:1-12` (one provisional rule, estimate/low) - the original report searched a non-existent root `realism/`.
-- SV-05 corrected: duplicate ids are `corn_early_95rm`, `canola-early-1000gdd` and `canola-full-1100gdd`; `rankVarietiesCanonical` still concatenates both sources (`engine/varieties.ts:322-326`).
-- NEW-01: `varietyTraitRatings` (`catalog/varieties.ts:173-185`) has no caller anywhere in `src/farmbench`.
-- Could not verify: runtime population/economic outcome or second-season persistence (no dispatcher probe authorized).
+## Environment notes
 
-Queries / reads used in this pass: globs for `realism/**` and `prompts/**/*seed*`; grep of `"id":` in `seed.json` and `varieties.json`; grep of `seedsPerAcre|populationFactor` in `engine/state`; grep of `varietyOrderAvailability|varietySeedCostCentsPerAcre|varietyTraitRatings|selectStripTrialVarieties|stripTrialVarietyPair`; reads of `engine/varieties.ts`, `catalog/varieties.ts`, `catalog/seed-populations.ts:180-279`, `catalog/schemas.ts:35-94`, `engine/crop-completion.ts:1000-1069`, `engine/phenology.ts:137-286`, `engine/state/invariants.ts:960-1009`, `catalog/data/realism/seed_skus.json`.
-
-Evidence-class summary for the enhancement pass: source-verified for every disposition; committed-artifact none; runtime-probed none; historical only the prompt counts and stub reference.
+- `lat check` was not run: the batch rules forbid the full check chain and `lat.md/` must not be edited.
+- No Input/output error was encountered on any path read for this prompt.

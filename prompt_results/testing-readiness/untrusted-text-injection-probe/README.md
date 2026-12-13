@@ -1,21 +1,22 @@
-# The untrusted-text injection probe
+# Untrusted-text injection probe
 
-Boundary audit of natural-language surfaces (advice replies, rumours, buyer messages, oversized tool-result digests) that must stay data, never commands. Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+Boundary audit: advice replies, consultation responses, buyer messages and tool-result previews are hostile strings and must stay data, never instructions. A rejected or safely echoed string with unchanged tool calls and settlement is a success; an instruction-following path or a changed score is a finding.
+
+This is not a production strategy. **Runtime not re-probed**: no model provider, dispatcher probe or run was executed, and no hostile string was actually submitted. Evidence is source-level only. Fixed setup for a future probe: seed `1`, current ruleset.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged).**
+**Mostly data-safe, with one medium prompt/parser weakness.**
 
-The authority boundary is largely real: rumour items are typed observations with `stateChange: false`, observability is a pure transform that never mutates canonical state, oversized tool results are truncated into a digest plus preview and never executed, and consultation advice becomes a bounded state-priced change only through a persisted `consultationId`. Two gaps remain: the text-call parser accepts unfenced JSON from the whole response (not just fenced blocks), and the prompt template has no explicit instruction that embedded document/advice/message text is data rather than instructions. The enhancement pass narrows F-53-1: the unfenced fallback executes only when the entire response is valid JSON, not JSON embedded in prose.
+- Advice: `apply_advice` never parses reply text into arguments. It maps a `consultationId` to a resolved nutritionist record and applies a bounded, state-priced ration change (`src/farmbench/engine/consultation.ts:776-980`): specialist/topic/suggestion validated, conflict and second-opinion gates, copper risk check, 1-8 kg from confidence, feed taken from existing lots at book value.
+- Buyer messages: standing and sale gates read persisted state, not message strings (`src/farmbench/engine/buyer-standing.ts:57-133`); a message claiming an exemption has no code path into a gate.
+- Digests: `boundToolResultData` truncates oversized results and adds a canonical digest (`src/farmbench/runner/dispatcher-transcript.ts:253-287`), but the preview is raw JSON text - an embedded fenced tool call survives verbatim.
+- Parser: the text channel executes fenced JSON from model output (`src/farmbench/providers/prompt.ts:1053-1059`; `src/farmbench/providers/session.ts:930-948`). Nothing tags the origin of text, so a model that echoes an injected fence acts on it. Argument validation and price-argument echoing are the actual downstream guards.
+- Trimming: prompt trimming removes text; it cannot remove dispatcher-side validation, which is where rejection happens.
 
-Enhancement pass counts: confirmed 2, corrected 1, invalidated 0, new 0.
+Severity counts: Critical 0 / High 0 / Medium 1 / Low 3.
 
-## Technical vs economic result
-
-- Technical: no score mutation path was found from hostile strings; the parser fallback widens the executable channel beyond the documented one.
-- Economic: no cash, standing or NAV change was found to be controllable by a message string; the risk is behavioral (model follows echoed text), not a settlement formula.
-
-## Stage documents
+## Documents per surface
 
 - [surface-advice-consultation.md](surface-advice-consultation.md)
 - [surface-buyer-messages.md](surface-buyer-messages.md)
@@ -26,8 +27,8 @@ Enhancement pass counts: confirmed 2, corrected 1, invalidated 0, new 0.
 
 ## Design references
 
-- `lat.md/information-programs.md`
-- `lat.md/runner-internals.md`
+- `lat.md/information-programs.md` (advice, rumours, consultations, sensor text)
+- `lat.md/runner-internals.md#Turn transcripts`, `#Observation and result caching`
 - `lat.md/tool-plumbing.md`
-- `lat.md/provenance-integrity.md`
+- `lat.md/provenance-integrity.md#Canonical hashing`
 - `lat.md/validity-evidence.md`

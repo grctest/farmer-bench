@@ -1,43 +1,34 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 01 - Identity, catalog and discovery
 
-**Stage question:** Is `dry_bean` a first-class catalog entity with its window, stages, seed population, `storage_sensitive` flag, 60 lb/bu grain profile and 170-day final planting date exposed to the agent?
+**Verdict: Fully functional.** Identity, seed population, storage-sensitive flag, grain profile and final-planting date all resolve; no identity finding.
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `get_crop_guide` / `get_field_status` registered |
-| Reachable | PASS | source-verified | `CROP_IDS` includes `dry_bean`; catalog loads |
-| Executed | PARTIAL (not re-probed) | source-verified | read-only handlers |
-| Effective | PASS | source-verified | window/stages/final day/profile/aliases published |
-| Observable & recoverable | PASS | source-verified | unknown-crop error; guide lists enabling tools |
-| Settled & durable | N/A | source-verified | read-only |
-| Repeatable & economical | PASS (source) | source-verified | pure read |
+Catalog ID `dry_bean`, display name `Dry beans`; `loadCropCatalog`/`findCropDefinition` load it; `CROP_IDS` includes it; `get_crop_guide`/`get_field_status` expose window, stages and forecast; `storage_sensitive` is a live branch; final planting day 170 is published; the grain profile is present (16-22% harvest, 15-16% ideal, 15% safe, 60 lb/bu, severe near 22%); the 105,000 seeds/ac population and 0.875 stand load distinctly from other pulses.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| `dry_bean` is a known crop id | `src/farmbench/catalog/schemas.ts:53` (`CROP_IDS`) | source-verified | PASS |
-| Catalog row loads | `src/farmbench/catalog/crops.ts:18`; `catalog/data/crops/dry_bean.json` | source-verified | PASS |
-| Seed population 105,000 seeds/ac and 0.875 final stand | `catalog/data/crops/dry_bean.json` (`seed_rates`, `typical_final_stand_fraction`); `catalog/seed-populations.ts:77`, `:132` | source-verified | PASS (105,000 inside the 60,000–180,000 band) |
-| `storage_sensitive` flag mirrors the engine set | `catalog/data/crops/dry_bean.json:72`; `catalog/crops.ts:250-266`; `catalog/loader.ts:135-138` | source-verified | PASS |
-| Grain profile 16–22% harvest, 15–16 ideal, 15 safe, 60 lb/bu, 22% severe | `catalog/data/grain-handling.json` (dry_bean row); `engine/crop-quality.ts:2195` (`DRY_BEAN_SEVERE_MOISTURE_PCT`) | source-verified | PASS |
-| Final planting day 170 | `engine/timing-curves.ts:966` | source-verified | PASS |
-| Stage aliases published | `tools/registry/observability.ts:1985-1986`; `lat.md/tool-domains.md:29-31` | source-verified | PASS |
-| Specialty crop identity | `catalog/crops.ts:215-227` (`SPECIALTY_CROP_IDS`) | source-verified | PASS |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Catalog row / display name | Present | `catalog/data/crops/dry_bean.json` - `id: "dry_bean"`, `name: "Dry beans"` | source-verified |
+| Loader resolves | Live | `catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` | source-verified |
+| `CROP_IDS` includes it | Live | `catalog/schemas.ts#CROP_IDS` | source-verified |
+| Seed population | Live | `seed-populations.ts#seedPopulationForCrop`: `seeds/ac` rate 105,000 -> 105,000 planted, band 60,000-180,000, final stand 91,875, accepted; asserted at catalog load | source-verified |
+| Distinct from other pulses | Present | Own catalog row, own seed rate and stand fraction (0.875); soybean is 90,000-220,000 at its own rate | source-verified |
+| `storage_sensitive` live | Live | `catalog/crops.ts#isStorageSensitiveCrop` -> `STORAGE_SENSITIVE_CROP_IDS`; consumed by `crop-quality.ts#advanceStoredCropQuality`, `market-system.ts` grade ageing and `drying.ts#STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER` (1.25) | source-verified |
+| Final planting day 170 | Present | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.dry_bean = 170`; `RMA_CROP_PROFILES` has no dry_bean, so the day comes from the non-RMA table | source-verified |
+| Grain profile | Present | Grain handling dry_bean: `handling_class: "grain"`, harvest 16-22, ideal 15-16, drying gate 18, severe 22, safe 15, test weight 60/60, drying air < 35 C note | source-verified |
+| Discovery `get_crop_guide` | Live | Publishes window, GDD target, stages, `stageAliasMap` (`pod fill -> grain_fill`), economics band | source-verified |
+| Discovery `get_field_status` | Live | Stage, GDD, population, predicted flowering, Sclerotinia pressure, rotation pressure | source-verified |
 
 ## Trace
 
-`get_crop_guide` / `get_field_status` → registry schema → `tools/registry/observability.ts` handler → reads catalog row and stand → no mutation → observation (`stages`, `harvestWindowRunDays`, `finalPlantingRunDay`, `contractSettlement`, `sclerotiniaPressure`, `predictedFloweringDay`) → no ledger/NAV → schema-only invariants.
+- Tools: `get_crop_guide`, `get_field_status` (observe, phase `*`), read-only.
+- Registration: `tools/registry/observability.ts#observabilityToolEntries`; `TOOL_BY_NAME` rejects duplicates.
+- Seed/population: `catalog/seed-populations.ts#seedPopulationForCrop` with the 3,500 seeds/lb count row.
+- Profile: `catalog/grain-handling.ts` loader over `data/grain-handling.json`.
 
-## Source-verified specifics
+## Notes
 
-- GDD 10/30 °C to 1,100 °C-days, no vernalization (`catalog/data/crops/dry_bean.json`).
-- Planting May 15–Jun 20 (optimum May 25–Jun 5), harvest Sep 20–Oct 20.
-- N reference 40 lb/ac, base price 35¢/lb, yield ceiling 2,000 lb/ac.
-- `pollination_effect` is `null` and the flag set is `["storage_sensitive"]`.
-
-## Gaps
-
-- None in identity. (The elevator channel advertises dry bean but `haul_load` refuses non-`bu` lots is recorded in stage 10 as a Low discovery/outlet mismatch.)
+- No dry-bean variety rows exist in the engine `VARIETIES` table or the catalog varieties JSON (DRY-09).
+- The catalog seed rate is count-form, so no lb/ac conversion is needed at planting.

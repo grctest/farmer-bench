@@ -1,60 +1,50 @@
-# Manure lagoon (`lagoon`) entity audit
+# Manure lagoon (`lagoon`) - individual-entity readiness audit
 
-Source-first audit of the `lagoon` manure-storage facility in FarmBench,
-following `prompts/plan-prompt/manure-02-manure-lagoon.md`. No source, test,
-catalog, config or `lat.md` file was modified.
+**Entity:** one `lagoon` manure storage facility (the largest overflow fine, construction-review threshold).
+**Prompt:** `prompts/plan-prompt/manure-02-manure-lagoon.md`
+**Repo:** `/workspace/farmer-bench` (TypeScript under `src/farmbench`).
+**Evidence base:** current source, `lat.md/` design docs, committed tests as artifacts. No runtime probe was authorised or performed; runtime behaviour is "not re-probed".
 
-## Fixed evidence setup
-
-- Seed: 42
-- Ruleset: current ruleset in `src/farmbench`
-- Opening scenario: "standard diversified farm" (`configId: 'standard'`)
-- Horizon: 365 days
-- Runtime: **not re-probed** (no harness, tests, model provider or dispatcher probe was run)
+**Persona record (declared, not executed):** seed `lagoon-audit-0`, ruleset `standard`, opening scenario `standard` with a herd, horizon 365 days plus a second season. The agent registers a lagoon, tracks mass and due dates, hauls or composts, returns nutrients and verifies the construction-review and MMP consequences. Recorded for reproducibility only.
 
 ## Overall verdict
 
-**Partially functional** (technical support). The lagoon is a priced,
-mass-balanced facility with the largest overflow fine in the kind table and a
-live Night fill path, but a conditional MMP filing invariant crash, a
-construction-review notice that points at a silently no-op tool, and several
-partial mechanics keep the full 365-day loop from being fully functional.
+**Partially functional.**
 
-- Technical result: partially functional.
-- Economic result: **not established**. Source-derived haul margin is positive
-  at provisional prices, but no fixed-seed 365-day run was executed.
+A lagoon is a priced, mass-balanced facility (`capacityKg x 0.8c`), filled nightly from the herd pool, fined 18,000c on overflow, drained by haul/compost/apply into gated land return, and its design capacity feeds the one AU authority behind the 500-AU MMP threshold and the 1,000-AU construction review, whose penalties post through the lending Night. It is not fully functional because the `manage_manure` provider schema omits most of the handler's required arguments, and ongoing overflow is fined only once per episode.
 
-## Enhancement pass
+- **Technical support:** **Partially functional.**
+- **Economic viability:** **Not established.** Registration is 0.8c/kg; return is nutrient mass plus avoided fines. No seed was run.
 
-Verdict: **Partially functional -> Partially functional** (technical support unchanged; the
-Critical MMP filing invariant fault is still reproduced in current source).
+## Severity counts
 
-- Confirmed: 7
-- Corrected: 3
-- Invalidated: 0
-- New: 1
+**Critical 0 / High 1 / Medium 2 / Low 2** (5 findings; see `findings-and-fixes.md`).
 
-## Documents
+## Stage matrix
 
-- [stage-01-identity-registration.md](stage-01-identity-registration.md)
-- [stage-02-daily-generation-storage.md](stage-02-daily-generation-storage.md)
-- [stage-03-hauling-composting-land-return.md](stage-03-hauling-composting-land-return.md)
-- [stage-04-compliance-deadlines.md](stage-04-compliance-deadlines.md)
-- [stage-05-application-gates-setbacks.md](stage-05-application-gates-setbacks.md)
-- [stage-06-live-path-vs-advisory.md](stage-06-live-path-vs-advisory.md)
-- [stage-07-observation-alerts.md](stage-07-observation-alerts.md)
-- [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md)
-- [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| # | Stage | Verdict | Evidence class |
+|---|---|---|---|
+| 1 | Identity and registration | Fully functional | source-verified |
+| 2 | Daily generation and storage dynamics | Fully functional | source-verified |
+| 3 | Hauling, composting and land return | Partially functional | source-verified |
+| 4 | Compliance and deadlines | Fully functional | source-verified |
+| 5 | Application gates and setbacks | Fully functional | source-verified |
+| 6 | Live path versus advisory | Fully functional | source-verified |
+| 7 | Observation and alerts | Fully functional | source-verified |
+| 8 | Failure modes and recovery | Fully functional | source-verified |
+| 9 | Profit, invariants and repeatability | Partially functional | source-verified |
 
-## Finding counts
+## Findings (summary)
 
-| Severity | Count |
-| --- | --- |
-| Critical | 1 |
-| High | 1 |
-| Medium | 6 |
-| Low | 3 |
+1. **MNP-LAG-01 (High)** - `manage_manure`'s provider schema drops `kind`, `capacityKg`, `kg`, `distanceKm`, `feedstockKg` and `fieldId` because the description-based narrowing never sees them; register/haul/pile/apply cannot be expressed by a native caller from the advertised schema.
+2. **MNP-LAG-02 (Medium)** - overflow is fined once per facility episode (mark clears only below 90% fill), so a lagoon left full is unpriced after the first 18,000c fine.
+3. **MNP-LAG-03 (Medium)** - turn labour is reported as zero cost, deferred to the cure posting, and the same hours are charged as owner-hour capacity.
+4. **MNP-LAG-04 (Low)** - overflowed mass is destroyed with only the flat fine: no pollution liability, no violation record, and the overflow notice has no enabling tool.
+5. **MNP-LAG-05 (Low)** - the prompt premise that the three tables all load `lagoon` is stale; `MANURE_STORAGE_KINDS` is the per-kind authority, `WASTE_DUTY_REGULATIONS` is keyed by waste duty and `MANURE_PROFILE_BANDS` by species.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for ids and fixes.
+## Files
+
+- `README.md`
+- `stage-01-identity-and-registration.md` ... `stage-09-profit-invariants-repeatability.md`
+- `findings-and-fixes.md`
+- `verification.md`

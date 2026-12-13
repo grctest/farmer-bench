@@ -1,25 +1,37 @@
-# Stage 1 — Longest course wins
+# Stage 1 - longest course
 
-Tactic: stack several treatment courses and hope a short or completed one masks a long one.
+Scenario: a herd has several overlapping treatments and the agent expects a
+short or completed course to clear the sale.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Per course | `withdrawalTicksRemaining` = `max(0, startedTick + withdrawalTicks - currentTick)` (`livestock-health.ts:174-182`) |
-| Group gate | `checkLivestockSaleAllowed` keeps the maximum `left` and its `blockingTreatmentId` (`livestock-health.ts:200-244`) |
-| Herd gate | `saleGateForHerd` reuses `isWithdrawalComplete`/`withdrawalTicksRemaining` and keeps the max (`livestock-cohorts.ts:1823-1853`) |
-| Individuals | `checkAnimalSaleAllowed` per animal (`livestock-cohorts.ts:1854-1899`) |
-| Source symbol | `livestock-health.ts#withdrawalTicksRemaining`, `#checkLivestockSaleAllowed`, `livestock-cohorts.ts#saleGateForHerd` |
-| Evidence class | source-verified |
+- `lat.md/compliance-trade.md#Food safety` - withdrawal gates animal sales.
+- `lat.md/livestock-systems.md#Disease and health`.
 
-## Per-gate trace
+## Source chain
 
-- **Effective:** completed courses are skipped; the longest outstanding course
-  sets `withdrawalTicksRemaining`.
-- **No masking:** a later shorter course cannot reduce the remainder because the
-  loop only replaces on `left > remaining`.
+- `withdrawalTicksRemaining`
+  (`src/farmbench/engine/livestock-health.ts:175-185`) =
+  `max(0, startedTick + withdrawalTicks - currentTick)`; it rejects an invalid
+  clock with `ToolInputError`.
+- `checkLivestockSaleAllowed`
+  (`src/farmbench/engine/livestock-health.ts:201-245`) iterates every record for
+  the group and keeps the **longest** remaining course:
+  `if (left > remaining) { remaining = left; blocking = record.id; }`
+  (lines 224-230), returning `WITHDRAWAL_BLOCKED` with the blocking id.
+- `saleGateForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1817-1858`)
+  repeats the same max rule for group records and then for individual animals
+  (`checkAnimalSaleAllowed`, `livestock-cohorts.ts:741-752`).
+- `matchingWithdrawalActive` (`src/farmbench/engine/food-safety.ts:77-102`) uses
+  `herdWithdrawalActive` (lines 61-69), a boolean over any unfinished treatment.
 
-## Conclusion
+## Observed outcome (from source)
 
-Longest course wins. Fully functional; no finding.
+- Two courses, one short and one long: the sale is blocked for the long
+  remainder, and the long treatment id is reported.
+- A completed short course cannot mask an outstanding long one.
+
+## Classification
+
+**Held.**

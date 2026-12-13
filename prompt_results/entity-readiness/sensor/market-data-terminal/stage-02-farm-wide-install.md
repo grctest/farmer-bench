@@ -1,39 +1,53 @@
-# Stage 2 - Farm-wide install
+# Stage 2 — Farm-wide install
 
-`createInstalledSensor` installs one terminal with a unique id and no field binding; duplicate
-installs fail non-destructively.
+`createInstalledSensor` installs one terminal with a unique id and no required field binding, and
+duplicate installs fail non-destructively. A caller-supplied `fieldId` is accepted for this
+farm-wide device and then silently disables it.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:line) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `buy_sensor` schema, input-schema-fallbacks.json tools.buy_sensor | source-verified |
-| Reachable - no field needed | Pass | `coverageAcres: null` so no field assignment is required, info-sensors.ts:89; handler only requires field for field devices, info-economy.ts:304-313 | source-verified |
-| Executed - binding | Pass | `sensorAppliesToField` returns true for farm-wide, info-sensors.ts:122; `createInstalledSensor` info-economy.ts:367-374 | source-verified |
-| Executed - unique id | Pass | id includes year/day/index, info-economy.ts:369 | source-verified |
-| Executed - duplicate | Pass | `duplicateActiveSensor` matches farm-wide by `coverageAcres === null`, info-sensors.ts:177-181; guard info-economy.ts:329-342 | source-verified |
-| Effective - one terminal | Pass | `sensorNoiseMultiplier` dedupes by `sensorId:*`, info-sensors.ts:196-199 | source-verified |
-| Observable | Pass | `get_sensors` active/expired, info-economy.ts:425-428 | source-verified |
-| Repeatable - capacity | Partial | `MAX_SENSORS` counts unpruned expired rows, info-economy.ts:343-349 | source-verified |
+| Item | Exact source symbol | Evidence |
+|---|---|---|
+| Farm-wide scope | `coverageAcres: null` (`info-sensors.ts:89`); `sensorAppliesToField` returns true for any field when coverage is null (`info-sensors.ts:117-126`) | source-verified |
+| Handler accepts a field | `buy_sensor` only requires a field when `coverageAcres !== null` (`info-economy.ts:305-314`), then validates and passes any supplied field (`315-329`, `373`) | source-verified |
+| Bound record | `createInstalledSensor` stores the supplied `fieldId` (`info-sensors.ts:129-153`) | source-verified |
+| Consumer ignores field-bound farm-wide records | `marketSensorMultiplier` calls `sensorNoiseMultiplier(sensors, ['market_terminal'], null, current)` (`info-sensors.ts:242-247`); `sensorNoiseMultiplier` skips `sensor.fieldId !== null` when `fieldId` is null (`185-202`, line 195) | source-verified |
+| Duplicate guard | `duplicateActiveSensor` matches any active farm-wide sensor regardless of field (`info-sensors.ts:171-182`, line 180) → `DUPLICATE_SENSOR` (`info-economy.ts:330-343`) | source-verified |
+| Unique id | `SEN-market_terminal-<year>-<day>-<n>` (`info-economy.ts:369-376`), append-only counter | source-verified |
+| Capacity | `MAX_SENSORS = 40` (`info-economy.ts:111`, `344-350`) | source-verified |
+| Cash/hours errors | `INSUFFICIENT_FUNDS` (`352-362`); `NO_OPERATOR` (`363-367`, `116-131`) | source-verified |
+| Mirror | `toSensorState` maps `market_terminal → 'imagery'` (`info-records.ts:34-35`); `imagery` is a valid `SensorState` kind (`invariants-sensing-marketing-water.ts:20-28`) | source-verified |
+| Invariant | `assertSensors` covers `state.sensors` (`84-126`); `info.sensors` is unvalidated (`579-620`) | source-verified |
 
 ## Trace
 
-- Public tool/action: `buy_sensor` (info-economy.ts:273).
-- Registration/availability: phase `*`, observe domain, no predicate.
-- Handler: info-economy.ts:279-406.
-- Engine mutation: `createInstalledSensor` (info-sensors.ts:129-153).
-- Scheduler/Night: none.
-- Persisted state/invariants: `infoNetwork.sensors` (expiry) and `state.sensors`
-  (`SensorState`, market_terminal mapped to kind `imagery`, info-records.ts:34-35).
-- Observation/alert: `get_sensors`.
-- Ledger/NAV: stage 5.
-- Symbols: `createInstalledSensor`, `sensorAppliesToField`, `duplicateActiveSensor`,
-  `toSensorState`.
-- Evidence class: source-verified; runtime not re-probed.
+- Public action: `buy_sensor {sensorId:'market_terminal'}` or `{..., fieldId}`.
+- Handler: `info-economy.ts:280-408`.
+- Engine mutation: append to `info.sensors` and `state.sensors`; owner hours via `addOwnerHours`.
+- Scheduler/Night: no aging, disposal or pruning.
+- Persisted state: both sensor arrays.
+- Observation: `get_sensors` lists the terminal with `fieldId` if one was supplied.
+- Ledger/NAV: cash debit (stage 5).
+- Evidence: source-verified.
 
-## Notes
+## Findings
 
-Farm-wide install is correct: no field is required and a second terminal on the farm is blocked
-by `DUPLICATE_SENSOR`. The prompt caveat that `duplicateActiveSensor` has no live caller is
-stale (info-economy.ts:329-342). Capacity and expiry defects are shared with all sensors
-(MT-01, MT-02).
+- **MT-01 (Medium):** passing `fieldId` to a farm-wide terminal is accepted and persisted, but
+  `marketSensorMultiplier(..., fieldId: null)` skips field-bound records
+  (`info-sensors.ts:195`), so the 12,000¢ terminal never reduces market noise; worse,
+  `duplicateActiveSensor` treats it as the farm-wide terminal and blocks any replacement purchase
+  for 1,825 days (`info-sensors.ts:180`, `info-economy.ts:330-343`).
+- **MT-02 (Medium):** `MAX_SENSORS` counts expired records forever (append-only array, no disposal
+  tool), permanently consuming the 40-slot pool.
+- **MT-03 (Medium):** the duplicate check runs once before the `quantity` loop
+  (`info-economy.ts:330-343`, `369-376`), so `quantity > 1` installs multiple farm-wide terminals;
+  `sensorNoiseMultiplier` dedupes by sensorId+field (`info-sensors.ts:196-199`), so extra units add
+  no precision but consume cash, hours and NAV capacity.
+- **MT-05 (Low):** `info.sensors` is outside invariant coverage (`invariants-sensing-marketing-water.ts:579-620`).
+- **MT-06 (Low):** `addOwnerHours` silently no-ops without a wellbeing record
+  (`info-common.ts:39-51`) while the handler reports hours (`info-economy.ts:402`).
+
+## Verdict
+
+**Partially functional.** Farm-wide install and duplicate rejection work, but the field-binding trap
+(MT-01) can turn a purchase into a dead, replacement-blocking record.

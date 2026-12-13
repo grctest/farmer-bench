@@ -1,53 +1,33 @@
-# Stage 2 — Ordering
+# Stage 2 - Ordering
 
-Trace `order_input` and `cancel_input_order`: aliases, supplier/variety selection,
-delivery timing, full prepaid total, seed deposit, partial fills, refunds.
+Trace `order_input` and `cancel_input_order`: product/item and quantity aliases, supplier and variety selection, delivery timing, full prepaid total, seed deposit/restocking share, partial fills, and refunds.
+
+Verdict: **Functional** (source-verified) with two schema drifts.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `inputsToolEntries` in `src/farmbench/tools/registry/inputs.ts:154`; `order_input` order 51, `cancel_input_order` order 51.2 |
-| Reachable | Pass (source) | Phase `M/A/E`; requires catalog product + supplier; cash gate |
-| Executed | Pass (source) | Handler → `placeInputOrder` (`input-market.ts:595`); cancel → `cancelInputOrder` (`input-market.ts:395`) |
-| Effective | Pass (source) | Prepaid debit + cash credit posted; scheduled delivery carries quantity/cost |
-| Observable/recoverable | Pass (source) | Specific codes `UNKNOWN_ID`, `VALIDATION_ERROR`, `STOCK_OUT`, `INSUFFICIENT_FUNDS`, `COD_REQUIRED`, `PARTIAL_FILL` |
-| Settled/durable | Pass (source) | Delivery posts inventory debit / prepaid credit (`input-market.ts:1076`) |
-| Repeatable/economical | Not re-probed | Persona profitability not established |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `order_input` (`src/farmbench/tools/registry/inputs.ts:158-490`) and `cancel_input_order` (`inputs.ts:492-...`) registered once, domain `inputs`, phase `M/A/E`. | source-verified |
+| Aliases | `product|item`; `quantity|qty`; `supplier|supplier_id`; `variety|varietyId|variety_id`; `deliveryDay|delivery_day|deliverDay`; `savedSeed|saved_seed|farmSaved`; `germTested|germ_tested`; `traitLicensed|trait_licensed`; `refugeAcres|refuge_acres|refuge`; `refugeTotalAcres|refuge_total_acres|totalAcres|total_acres` (`inputs.ts:169-293`). `product_id` is declared but not read (S-04). | source-verified |
+| Reachable | A known catalog product and supplier; cash for the prepaid total; a COD gate for low credit ratings returns `COD_REQUIRED` (`inputs.ts:377-400`). | source-verified |
+| Executed | `src/farmbench/engine/input-market.ts#placeInputOrder` (`input-market.ts:595-1046`): positive safe-integer quantity, supplier category check, seed refuge gate, seeded stock-out/strike/shock/rationing, macro price, standing multiplier, bulk tier, saved-seed share, cash check, seed-lot minting, forward delivery or lead-time scheduling, prepaid ledger posting. | source-verified |
+| Effective | Delivery is a Morning pass: `deliverDueInputOrders` (`:1048-1120`) moves `prepaid_expenses` to `inventory` and creates the lot exactly once (it throws on a duplicate lot id). Seeded consumption is one-time at work-order binding (`requireSeedInventoryForPlantOrder`/`consumeSeedInventoryForPlantOrder` callers in `src/farmbench/tools/registry-work-order-planting.ts:1540-1610`). | source-verified |
+| Observable | Order data returns the scheduled row, ETA tick, unit price, gross, discount, cost, standing delta, requested/fulfilled quantities and rationing; a short fill adds an `INPUT_ETA_REVISED` notice (`inputs.ts:430-470`). | source-verified |
+| Settled | Prepaid debit / cash credit at order time (`input-market.ts:900-930`); on delivery inventory debit / prepaid credit (`:1080-1100`); cancellation refunds prepaid less the seed restocking fee and files a notice (`:390-490`). | source-verified |
+| Partial fill | `supplierOrderFill` floors `min(stock, quantity) * availability/100`; code `PARTIAL_FILL` when below the request (`:145-170`, `:1010-1015`). | source-verified |
+| Refunds | `cancelInputOrder` refunds `amount - fee` where the seed fee is the deposit share; other categories refund in full (`:404-455`). | source-verified |
 
 ## Trace
 
-- **Tool/schema.** `order_input` reads `product|item`, `quantity|qty`,
-  `supplier|supplier_id`, `variety|varietyId|variety_id`, `deliveryDay|delivery_day`,
-  refuge keys and seed-lot keys (`inputs.ts:165-364`). `cancel_input_order` reads
-  `orderId|order_id|order`.
-- **Registration/availability.** `inputs.ts:154`; phase `M/A/E`; schema via
-  `inputActionSchema` (`inputs.ts:56`) over generated fallback keys.
-- **Handler.** `placeInputOrder` validates positive safe-integer quantity
-  (`input-market.ts:616`), supplier category coverage (623), seed refuge gate (635),
-  and cash sufficiency (839).
-- **Engine mutation.** Lead time from supplier delivery policy (654); order id
-  `PO-<n>` from ledger length (850); scheduled `input_delivery` item (906); ledger
-  `prepaid_expenses` debit / `cash` credit (920).
-- **Scheduler/Night caller.** `deliverDueInputOrders` is called from the markets
-  system at `src/farmbench/engine/market-system.ts:861`, which posts
-  inventory/prepaid settlement and catches up late orders with a notice.
-- **Persisted state/invariants.** Scheduled item holds `seedLot` and
-  `specialtyIdentity`; delivery rejects a duplicate inventory lot id
-  (`input-market.ts:1071`).
-- **Observation/alert.** `INPUT_ETA_REVISED` on short fill (`inputs.ts:465`);
-  `INPUT_DELIVERY_LATE` on catch-up (`input-market.ts:1124`).
-- **Ledger/NAV.** Prepaid until delivered, then inventory at the paid amount.
-- **Seed deposit.** `seedOrderDepositCents` = 10% (`input-market.ts:311`),
-  reported in the result; forfeited on cancellation via
-  `seedOrderCancellationFeeCents` (`input-market.ts:421`).
-- **Refunds.** `cancelInputOrder` refunds prepaid less fee and docks supplier
-  standing once (`input-market.ts:395-509`).
-- **Evidence class.** source-verified.
+- `order_input` -> `placeInputOrder` -> scheduled `input_delivery` + prepaid posting; `deliverDueInputOrders` on Morning -> inventory lot.
+- Deposit: `seedOrderDepositCents` (10% of a seed order) is the non-refundable piece inside the prepaid total; cancellation keeps it (`input-market.ts:314-326`).
+- Variety: the product is re-keyed to `seedProductIdForVariety(...)`, its price premium adjusted, and availability checked before ordering (`inputs.ts:193-262`).
+- Caller stock position: `supplierStockUnits` is accepted but ignored and echoed (`input-market.ts:684-686`) - S-05.
+- Order id: `PO-${ledger.postings.length + 1}` (`:839`), unique in practice but not a persisted sequence (S-08).
 
-## Notes
+## Defects
 
-The seed deposit is not a separate posting: it is a share of the prepaid total and
-becomes a restocking fee only on cancellation. That is internally consistent, but
-the agent cannot pre-commit a deposit without paying the whole order. Stage
-verdict: **implemented, runtime not re-probed.**
+- **S-04 (Low)**: `product_id` is declared in the surface but the handler reads only `product`/`item`.
+- **S-05 (Low)**: `supplierStockUnits`/`supplierStock` are classified honoured yet ignored and echoed.
+- **S-08 (Low)**: order ids derive from ledger posting count rather than a stored sequence.

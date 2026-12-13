@@ -1,40 +1,43 @@
 # Stage: published band derivation
 
-`adviceObservation` must derive its band from published source parameters and
-the reported magnitude, never from the hidden noise draw. Docs:
-`lat.md/information-programs.md#Advice and rumours`,
-`lat.md/providers.md#Fidelity and perturbation`,
+Information path: `errorBand` must be computed from published parameters and
+the reported value, never from the realized error, so `value ± errorBand`
+cannot be inverted into hidden truth.
+
+Docs: `lat.md/information-programs.md#Advice and rumours`,
 `lat.md/validity.md#Exploits, metamorphic, and counterfactual`.
 
-## Evidence matrix
+## Source authorities
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | band published on every read (`AdviceObservation.errorBand`) |
-| Reachable | pass | `get_advice` `/` delivered signal |
-| Executed | pass | `adviceObservation` (`src/farmbench/engine/info-network.ts:431`) |
-| Effective | pass | bound uses `bias`, `spread`, `abs(rounded)`, `1.5`, `fidelity` (`:455-460`) |
-| Observable/recoverable | pass | `value ± errorBand` returned (`market-advice.ts:502`) |
-| Settled/durable | pass | band stored on delivered signal (`advanceAdviceNight`) |
-| Repeatable/economical | pass | no formula term reads `noise` |
+- `src/farmbench/engine/info-network.ts#adviceObservation` (`:445-484`):
+  - `spread = 1 - source.accuracy`
+  - `value = truth * (1 + bias) + noise * spread * |truth or 1|`, rounded to 2dp.
+  - `fidelity = max(MIN_ADVICE_ERROR_BAND_MULTIPLIER,
+    min(1, fidelityMultiplier))`
+  - `bound = (|bias| + spread) * max(1, |rounded|) * 1.5 * fidelity`
+  - `errorBand = ceil(bound * 4) / 4`
+- `src/farmbench/engine/info-network.ts#MIN_ADVICE_ERROR_BAND_MULTIPLIER` =
+  `0.15` (`:404`).
+- The published shape `AdviceObservation` (`:419-432`) has no `truth` field,
+  and `PriceSignal` (`market-advice.ts:71-102`) stores only the observation.
 
-## Per-stage trace
+## Verified behavior
 
-- Value: `truth*(1+bias) + noise*spread*|truth|` (`info-network.ts:446-447`).
-- Band: `(bias + spread) * max(1,|rounded|) * 1.5 * fidelity`, rounded up to
-  0.25 (`:455-460`). `noise` is absent from this expression.
-- Fidelity: clamped to `[0.15, 1]` (`:451-454`).
-- Documentation states the band is *not* a guaranteed upper bound
-  (`:392-404`), so a large draw may exceed it; that asymmetry is intentional
-  and prevents solving for truth.
+- The band formula contains no `|rounded - truth|` term and does not read the
+  noise draw directly. It is derived from `bias`, `accuracy`, the reported
+  magnitude and the fidelity chain (the docs' "published parameters").
+- Caveat, already documented in source and docs: the reported `rounded` value
+  is itself a function of the noise draw, so the band is not statistically
+  independent of the error; and it is explicitly **not an upper bound** - a
+  large draw can exceed it (`info-network.ts:441-443`). That is a disclosure
+  limitation, not an algebraic leak: a band that can be too small gives an
+  adversary no exact equation for truth.
+- The floor is enforced inside `adviceObservation`, so no caller can narrow the
+  band below `0.15` even by passing `fidelityMultiplier = 0`.
+- `errorBand` is rounded up to quarter units, so even the bucket boundary does
+  not disclose the exact bound.
+- `adviceSignalView` (`market-advice.ts:697-744`) and the `get_advice` read
+  republish `value`/`errorBand` with `standingEffect: 'none'`; no truth field
+  reaches the tool layer.
 
-## Evidence class
-
-source-verified. Runtime "not re-probed".
-
-## Notes
-
-Algebraically, `truth = (value - noise*spread*|truth|)/(1+bias)`. The agent
-knows neither `noise` nor the exact `truth`, and the band excludes `noise`, so
-solving `value ± errorBand` yields an interval, not the concealed value. No
-exact recovery path was found.
+Runtime: not re-probed.

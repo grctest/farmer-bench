@@ -1,46 +1,20 @@
 # Stage 7 - Repair and parts
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Do `repairQuoteCents`, `repairDowntimeDays` and `repairToolEntries` produce 2- or 4-day downtime plus parts delay, express 1.5x and yard half cash with skill >= 0.5 and 4 crew-hours; is the quote payable once; does a rejected repair debit nothing; and can the wagon not mix while downtime is active?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Quote from NAV basis, express x1.5 | `src/farmbench/engine/machinery.ts#repairQuoteCents`, `#dealerRepairQuoteCents`, `#REPAIR_EXPRESS_MULTIPLIER` | source-verified |
+| Downtime 2/4 days + parts delay, -1 express/yard, floor 1 | `#repairDowntimeDays`, `#repairPartsDelayDays`, `#isPeakRepairSeason` | source-verified |
+| Yard repair half quote + stocked part + skill/crew gate | `#machineRepairQuote`; `src/farmbench/tools/registry/machinery-repair.ts` (`repair_machine`) | source-verified |
+| Quote payable once; rejected repair no cash/condition change | `#repairCompletionKey`, `#isRepairDuplicate`, `#applyIdempotentRepair`; `repair_machine` early rejections | source-verified |
+| No mixing during downtime | `mix_tmr` refuses `outOfService === true` | source-verified |
+| NAV debits true cost once | `#repairValueGainCents`, `#repairNetNavCents` | source-verified |
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Parts delay 0/5/2 | `src/farmbench/engine/machinery.ts:980-986` | source-verified | Confirmed |
-| Downtime 2/4 + adjustments, floor 1 | `machinery.ts:994-1022` | source-verified | Confirmed |
-| Express 1.5x | `machinery.ts:977`, `:1025-1037` | source-verified | Confirmed |
-| Yard repair half cash | `src/farmbench/tools/registry/machinery-repair.ts:250-350` | source-verified | Confirmed |
-| Repair tool exposed | `machinery-repair.ts#repairToolEntries` | source-verified | Confirmed |
-| Downtime blocks mixing | `src/farmbench/engine/machinery-system.ts:1035-1055` (`completeReadyRepairs`); `inputs.ts:840-860` | source-verified | Confirmed |
-| Rejected repair debits nothing | handler returns `{ state, code }` before any posting | source-verified | Confirmed |
-
-## Full trace
-
-1. **Public tool** - `repair_machine`.
-2. **Schema** - `machineId`, `conditionGain`, `express`, `vendor`.
-3. **Handler** - `repairToolEntries`.
-4. **Engine mutation** - condition gain, `readyTick`, parts status.
-5. **Scheduler/Night** - `completeReadyRepairs`.
-6. **Observation** - quote, downtime, net NAV.
-7. **Ledger/NAV** - one `repairs`/`cash` posting.
-8. **Invariants** - condition bounded.
-
-## Source-verified specifics and gaps
-
-- The wagon cannot mix while `outOfService` is true; the readiness window is persisted in `readyTick`.
-- A yard repair needs a spare-parts lot and a skilled worker for 4 crew-hours, both checked by the handler.
-- No gap found.
+- A repair in progress returns `REPAIR_ALREADY_PENDING`; a rejected repair (unknown machine, invalid gain, full condition) returns unchanged state.
+- The wagon is blocked from mixing while `outOfService` is set, so downtime is a real operational gate.
+- No runtime repair was probed.

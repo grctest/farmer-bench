@@ -1,18 +1,44 @@
-# Irrigation controller (`irrigation_controller`) - individual-entity readiness audit
+# Irrigation controller (`irrigation_controller`) - entity-readiness audit
 
-Prompt: `prompts/plan-prompt/automation-05-irrigation-controller.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+- Prompt: `prompts/plan-prompt/automation-05-irrigation-controller.md`
+- Target: `prompt_results/entity-readiness/automation/irrigation-controller/`
+- Evidence basis: **source-only**. No dispatcher probe, no 365-day run, no live provider.
+- Fixed setup recorded for any future probe: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days. Nothing was run.
 
 ## Overall verdict
 
-**Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged verdict; one new High defect).**
+**Partially functional.** The tuning effect and the timer work order are both live and distinct, and the completion path really applies water through the water-right gate. But the opt-in auto-activation path binds the automation asset id as a work-order `machineId`; the scheduler cannot resolve it as a machine and pauses the order in the same tick, so the advertised `auto_activated` path never delivers water. Economic viability is **not established**.
 
-Enhancement pass (source-only): 3 confirmed / 1 corrected / 0 invalidated / 2 new. IR-F01 is confirmed but incomplete: when auto-activation is enabled, the order binds the automation asset id as its machine and the scheduler pauses it as unavailable, so the automatic path cannot deliver water (NEW-01). The tuning effect also ignores the rule's field scope (NEW-02). Economic result still not established.
+Severity counts: **Critical 0 / High 1 / Medium 4 / Low 6**.
 
-- Two distinct paths are real: (a) the `irrigation_timer` rule reads soil moisture against `triggerPct ?? 40` and creates an `irrigate_run` work order carrying `mm = amount ?? 6`; (b) the `irrigation_controller` asset tunes tracked pivots by `AUTO_IRRIGATION_UNIFORMITY_GAIN = 2` points/night with `AUTOMATION_NO_PIVOT` when none exists. The code explicitly says the tuning is separate from the timer.
-- Auto-activation of the order is **opt-in**: it requires `autoActivateIrrigationEnabled(runConfig)` (default false), a controller, power/backup, and a free qualified operator. Otherwise the order is proposed and needs `activate_work_order`. Not advisory-only, but not automatic either.
-- Economic result: **not established.**
+## Stage index
 
-Stage docs: [01](stage-01-purchase-scale.md) · [02](stage-02-timer-binding.md) · [03](stage-03-night-execution.md) · [04](stage-04-two-effects.md) · [05](stage-05-condition-service.md) · [06](stage-06-power.md) · [07](stage-07-enterprise.md) · [08](stage-08-observation.md) · [09](stage-09-nav-repeatability.md) · [10](stage-10-failure-modes.md) · [11](stage-11-profit.md)
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Identity and profile | Fully functional | [stage-01-identity-profile.md](stage-01-identity-profile.md) |
+| 2 | Purchase and scale gate | Fully functional (schema defect) | [stage-02-purchase-scale-gate.md](stage-02-purchase-scale-gate.md) |
+| 3 | Rule setup and enabling tools | Partially functional | [stage-03-rule-setup-enabling-tools.md](stage-03-rule-setup-enabling-tools.md) |
+| 4 | Night execution and advisory trap | Partially functional | [stage-04-night-execution-advisory.md](stage-04-night-execution-advisory.md) |
+| 5 | Effect on persisted state | Partially functional (High: auto-activation) | [stage-05-persisted-effect.md](stage-05-persisted-effect.md) |
+| 6 | Condition decay and service | Partially functional | [stage-06-condition-decay-service.md](stage-06-condition-decay-service.md) |
+| 7 | Power and load | Partially functional | [stage-07-power-and-load.md](stage-07-power-and-load.md) |
+| 8 | Interaction with the enterprise | Partially functional | [stage-08-enterprise-interaction.md](stage-08-enterprise-interaction.md) |
+| 9 | Observation and alerts | Partially functional | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
+| 10 | NAV, resale and repeatability | Fully functional (repeatability unprobed) | [stage-10-nav-resale-repeatability.md](stage-10-nav-resale-repeatability.md) |
+| 11 | Failure modes and recovery | Partially functional | [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md) |
+| 12 | Profit, invariants and repeatability | Not established (economic) | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) |
 
-Findings: 6 (0 Critical, 1 High, 1 Medium, 3 Low, 1 note) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+## Findings
+
+Full register: [findings-and-fixes.md](findings-and-fixes.md).
+
+- **IC-H1 (High)** - `auto_activated` orders are bound to the automation asset id as `machineId`; the scheduler pauses them as "assigned machine unavailable" and no water is applied.
+- **IC-M1 (Medium)** - `service_automation` re-bills the full 90,000 annual fee per wear cycle, on top of the annual charge.
+- **IC-M2 (Medium)** - labour saving credited and labour upkeep charged for worn or rule-unbound assets.
+- **IC-M3 (Medium)** - provider schemas hide `linkedId` (`buy_automation`) and `assetId` (`set_automation`).
+- **IC-M4 (Medium)** - `report_grid_outage` advertises `extend` and reads `cause`, both rejected by the closed validation schema.
+- **IC-L1..L6 (Low)** - advisory wording, missing last-execution read, worn-out notice mapping, dangling rule after resale, engine service guard, misc status/no-pivot/applied logging gaps.
+
+## Method
+
+[verification.md](verification.md). Every material claim is **source-verified** unless marked otherwise; no runtime probe exists.

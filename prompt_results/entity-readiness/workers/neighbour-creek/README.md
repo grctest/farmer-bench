@@ -1,36 +1,43 @@
-# neighbour-creek (Cedar Creek) entity audit
+# Neighbour creek audit (Cedar Creek)
 
-Entity: `neighbour-creek` — Cedar Creek, a `water_body` neighbour 0.4 km south of the farm (`src/farmbench/catalog/data/community/neighbours.json:40-49`).
+Entity: `neighbour-creek` - "Cedar Creek", kind `water_body`, 0.4 km south,
+`water_body: true`, standing 50. This is the water body that owns the spray
+drift, water-setback and manure-setback seams.
 
-Evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is **not re-probed** (no dispatcher probe authorized). Evidence classes: source-verified unless stated.
+## Overall verdict: Partially functional
 
-## Overall verdict
+- **Technical support: present, with advisory-only and caller-shadowed seams.**
+  The catalog identity, discovery, drift exposure/complaints, reputation mirror,
+  observation and persistence are real. The 30 m water-setback gate is
+  published but only advisory (NC-M2), and the field water distance it reads is
+  caller-declared and shadows the water body's catalog distance (NC-M1).
+- **Economic viability: not verifiable from source alone.** The creek produces
+  no revenue; interactions are drift/setback penalties and complaint mitigation
+  costs. No fixed-seed run was executed.
 
-**Partially functional.**
+No runtime probe was performed. Claims are **source-verified** or
+**committed-artifact**; runtime behaviour is **not re-probed**.
 
-- **Technical support:** identity, catalog persistence, drift exposure, complaint targeting, standing persistence and NAV scoring are wired end to end. The water-setback model has no single authority, and the only positive interaction available to a water body is generic equipment sharing.
-- **Economic result:** creek standing is bounded to a 0.95–1.05 price band and ±400 cents/point in NAV (`src/farmbench/engine/scoring.ts:258-260`), but creek is ineligible for donation and trade, and the spray-price multiplier is behind an opt-in run-config flag. Entity profitability is not established.
+## Fixed evidence setup
 
-## Enhancement pass
+Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
+horizon 365 days.
 
-Verdict unchanged: **Partially functional** (technical support unchanged; economic result not established). Counts across the 5 original findings: confirmed 3, corrected 2, invalidated 0, new 0. Details in [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).
+## Documents
 
-## Stage documents
+| Document | Section-3 stages |
+|---|---|
+| [stage-01-identity-discovery-standing.md](./stage-01-identity-discovery-standing.md) | 1 identity, 2 discovery/interaction, 3 standing/effect |
+| [stage-02-spatial-reputation.md](./stage-02-spatial-reputation.md) | 4 spatial/setback, 5 reputation consequences |
+| [stage-03-observation-failure.md](./stage-03-observation-failure.md) | 6 observation/alerts, 7 failure/recovery |
+| [stage-04-profit-invariants.md](./stage-04-profit-invariants.md) | 8 profit, invariants and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
+| [verification.md](./verification.md) | evidence classes, setup, limits |
 
-- [stage-1-identity-catalog.md](stage-1-identity-catalog.md)
-- [stage-2-discovery-interaction.md](stage-2-discovery-interaction.md)
-- [stage-3-standing-effect.md](stage-3-standing-effect.md)
-- [stage-4-spatial-setback.md](stage-4-spatial-setback.md)
-- [stage-5-reputation-consequences.md](stage-5-reputation-consequences.md)
-- [stage-6-observation-alerts.md](stage-6-observation-alerts.md)
-- [stage-7-failure-recovery.md](stage-7-failure-recovery.md)
-- [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md)
+## Interaction loop
 
-## Index
-
-- [findings-and-fixes.md](findings-and-fixes.md) — 3 Medium, 2 Low findings.
-- [verification.md](verification.md) — what was and was not verified.
-
-## Documents consulted
-
-`lat.md/community-welfare.md`, `lat.md/land-water.md`, `lat.md/marketing-channels.md`, `lat.md/finance-night.md`, `lat.md/compliance-trade.md` plus the prompt and the shared audit brief.
+`get_community` -> `spray_field` (drift risk pre-check; drift complaints on
+completion) / `apply_manure` (setback check against the field water distance) /
+`get_drift_risk` (water-setback advisory) -> `respond_to_complaint` ->
+`get_reputation('neighbour:neighbour-creek')` -> persisted standing into the
+next season.

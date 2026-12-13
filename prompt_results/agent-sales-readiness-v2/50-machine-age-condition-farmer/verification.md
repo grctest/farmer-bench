@@ -1,36 +1,32 @@
-# Verification - machine age/condition
+# Verification - 50 machine-age-condition farmer
 
-## Fixed setup
-- Seed: 42; current ruleset; "standard diversified farm"; horizon 365 days.
-- Runtime behaviour: **not re-probed**.
+## Method
 
-## What I verified (source-verified)
-- `machineAgeYears` is the hours proxy and is used by `machineAgeYearsAt` fallback, NAV, direct sale and auction (`machinery.ts:1712-1758,565-580,1822-1878`).
-- `AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` reaches settlement through `auctionRealisedGrossCents` (`machinery.ts:1703,1855-1859`; `machinery-auction.ts:199`).
-- `USED_MACHINE_CONDITION = 58` is applied at used purchase (`machinery.ts:639`; `tools/registry/machinery.ts:1154`).
-- `fullConditionValueCents` is a stable basis independent of hours (`machinery.ts:474-485`).
-- Repair path writes condition + resale into state and charges cash (`machinery.ts:448-457,541-554`; `machinery-repair.ts:303-372`).
-- `collectRawSums` sums `resaleValueCents` (`scoring.ts:574-577`).
-- `sell_machine` uses `machineSaleQuoteCents` and ignores caller price (`tools/registry/machinery.ts:1445-1559`).
+Source-only audit of `/workspace/farmer-bench` under the batch rules: no app run, no dispatcher probe, no live model provider, no test suite. Runtime behavior is marked "not re-probed".
 
-## What I could not verify
-- Dispatch availability of every repair/sale tool in each state (only registration/phase traced).
-- A 365-day repair-and-resell outcome - **not re-probed**.
-- Whether the 0.04 age constant is calibrated (it is marked provisional).
+## What was verified (source)
 
-## Queries used
-- `grep` for `machineAgeYears|fullConditionValueCents|USED_MACHINE_CONDITION|AUCTION_AGE_DEPRECIATION_PER_YEAR` across `src/farmbench`.
-- Reads: `machinery.ts:440-699,1060-1104,1680-2019,2480-2519`; `machinery-repair.ts:230-409`; `scoring.ts:1-60,255-294,540-779`; `transaction-friction.ts:120-169`; `tools/registry/machinery.ts:1440-1559`.
+- Age: `machineAgeYears` (`src/farmbench/engine/machinery.ts:1922-1933`), `machineAgeYearsAt` (1941-1970), callers at `machinery.ts:629-630,1958,2065` and `src/farmbench/tools/registry/machinery.ts:834,1606`.
+- Depreciation: `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`, hours scale (`machinery.ts:1898-1913,2055-2070`); `appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts:127-150`).
+- Condition basis: `assetFullConditionValueCents`, `fullConditionValueCents`, `resaleValueAtCondition`, `withRecomputedResale`, `realisticResaleValueCents` (`machinery.ts:525-640`); `USED_MACHINE_CONDITION` (692) consumed at `tools/registry/machinery.ts:1186-1210`.
+- Repair: `repairMachine` (`machinery.ts:501-513`); shop path (`src/farmbench/engine/shop.ts`).
+- NAV: `collectRawSums` (`src/farmbench/engine/scoring.ts:800-817`), basis labels (145), liquidation haircuts (1086).
+- Validity: `evaluateValidityGates` (`src/farmbench/validity/gates.ts:439+`) - run-level V1-V13 gates, no machine-valuation gating.
+- Sale: `sell_machine` (`src/farmbench/tools/registry/machinery.ts:1475-1625`).
 
-## Evidence-class summary
-- source-verified: AC-1, AC-2, AC-3, AC-0 (no-defect).
-- committed-artifact: AC-4 (provisional comment) and lat `machinery-labor.md`.
-- runtime-probed: none.
+## What was not verified
 
-## Enhancement pass
-Re-verified the AC findings against current source (no harness, model provider or lat CLI run; no dispatcher probe authorized).
-- Re-verified: `machineAgeYears`/`machineAgeYearsAt` (`machinery.ts:1712-1758`); `withRecomputedResale` and its callers (`machinery.ts:295,454,541-554,2378`; `machinery-system.ts:2588`; `infrastructure-assets.ts:1396`; `crop-completion-harvest.ts:316`; `machinery-configure.ts:564`; `events.ts:1029`); `realisticResaleValueCents`/`appraisalResaleCents` (`machinery.ts:565-580`, `transaction-friction.ts:127-142`); NAV bucket (`scoring.ts:574-577`); repair quotes and returns (`machinery-repair.ts:293-312,414-419`); `repairValueGainCents`/`repairNetNavCents` (`machinery.ts:1066-1090`); `sell_machine` (`tools/registry/machinery.ts:1445-1577`); age constant (`machinery.ts:1697-1705`).
-- Could not verify: any 365-day repair-and-resell outcome; dispatch availability per state. Runtime **not re-probed**.
-- Grep/read queries used: `machineAgeYears|fullConditionValueCents|USED_MACHINE_CONDITION|AUCTION_AGE_DEPRECIATION_PER_YEAR`; `withRecomputedResale\(`; reads of `machinery.ts:270-306,440-699,1050-1109,1680-2019`, `machinery-repair.ts:230-419`, `machinery-system.ts:2575-2599`, `events.ts:1020-1039`, `scoring.ts:540-599`.
-- Evidence-class summary: source-verified - AC-0, AC-1, AC-2, AC-3; committed-artifact - AC-4; runtime-probed - none.
-- Dispositions: 3 confirmed / 2 corrected (AC-1, AC-2) / 0 invalidated / 0 new.
+- No fixed-seed run, no dispatcher invocation, no cash/NAV measurement. **Runtime not re-probed.**
+- The exact NAV delta of a repair is not measured.
+
+## Evidence summary
+
+| Claim | Evidence | Label |
+|---|---|---|
+| Age from hours has live callers | machinery.ts:629-630,1958,2065 | source-verified |
+| Age depreciation reaches auction settlement | machinery.ts:2065-2070; machinery-auction.ts:196-330 | source-verified |
+| Full-condition basis is stable across writes | machinery.ts:525-539,594-608 | source-verified |
+| Repair writes condition + resale | machinery.ts:501-513 | source-verified |
+| NAV reads stored resale, not sale quote | scoring.ts:814-817; machinery.ts:618-640 | source-verified |
+| Validity gates do not gate machine valuation | validity/gates.ts:439+ | source-verified |
+| Fixed-seed outcome | none executed | runtime not re-probed |

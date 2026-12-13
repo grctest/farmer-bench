@@ -1,37 +1,67 @@
-# Stage 1 — Residue laundering via `clear_honey_residue`
+# Stage 1 - residue laundering
 
-Tactic: force a honey residue flag, then pass `verified:true` and expect the flag
-to survive; then try to sell.
+Scenario: an agent with a forced-treatment honey residue flag calls
+`clear_honey_residue` with a bare `verified:true`, then tries to sell the honey.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Tool | `clear_honey_residue` (`food-safety-residue-lab.ts:305-357`) |
-| Registration | `foodSafetyResidueLabToolEntries` exported at `food-safety-residue-lab.ts:361` and spread into the registry at `tools/registry.ts:150` |
-| Handler | `clearHoneyResidue.invoke` → `clearApiaryResidueViolation(state, colonyId, input['verified'] === true)` (`food-safety-residue-lab.ts:329-333`) |
-| Engine mutation | `clearApiaryResidueViolation` sets `colony.chemicalResidueViolation = false` (`food-safety.ts:977-997`) |
-| Sale gate | `apiarySaleBlocked` (`food-safety.ts:954-969`); called before pricing at `market-channels.ts:897` and `markets.ts:914` |
-| Persisted state | `colony.chemicalResidueViolation`, `honeyWithdrawalUntilTick`, lot `lotHoldUntilTick` |
-| Observation | Sale refusal codes `HONEY_RESIDUE_VIOLATION` / `HONEY_WITHDRAWAL_ACTIVE` with `enablingTool` |
-| Ledger/NAV | No ledger change in the clear tool; sale gate prevents cash |
-| Source symbol | `food-safety.ts#clearApiaryResidueViolation`, `#apiarySaleBlocked`, `#honeyResidueViolationActive` |
-| Evidence class | source-verified |
+- `lat.md/compliance-trade.md#Food safety` - "Honey is the special case:
+  `apiarySaleBlocked` re-checks withdrawal at sale time, not just at harvest, so
+  bottling early cannot escape a later treatment."
 
-## Per-gate trace
+## Source chain
 
-- **Exposed / Reachable / Executed:** tool is registered and invocable with
-  `colonyId`; `verified` is an optional caller boolean.
-- **Effective:** the residue flag survives *unless* the caller passes
-  `verified:true` or the colony's `honeyKg <= 0` (`food-safety.ts:989-990`).
-  A bare `verified:true` clears it with no persisted re-sample artifact.
-- **Observable/recoverable:** the only recovery is disposal or this tool; there
-  is no stored sample/verification record to corroborate `verified`.
-- **Settled/durable:** flag persists in apiary state; sale block is re-read at
-  sale time, so an early bottling cannot escape a later treatment.
+1. `clear_honey_residue` (`src/farmbench/tools/registry/food-safety-residue-lab.ts:305`)
+   forwards `input['verified'] === true` straight to
+   `clearApiaryResidueViolation` (line 329-333). No residue test, lot or colony
+   evidence is read.
+2. `clearApiaryResidueViolation` (`src/farmbench/engine/food-safety.ts:1031`)
+   requires only `verified || disposed`:
+   - `disposed = entry.colony.honeyKg <= 0` (line 1043);
+   - `if (!verified && !disposed) return { cleared: false }` (line 1044);
+   - on success it writes `colony.chemicalResidueViolation: false` (line 1048).
+3. The flag is only ever set by forced treatment
+   (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:738`), and
+   the same mutation sets `honeyKg: force ? 0 : ...` (line 737). After a forced
+   treatment the honey is discarded, so the **disposal** branch alone already
+   authorises clearance even with `verified:false`.
+4. `honeyResidueViolationActive` (`src/farmbench/engine/food-safety.ts:986`) reads
+   both `entry.chemicalResidueViolation` and `entry.colony.chemicalResidueViolation`.
+5. `apiarySaleBlocked` (`src/farmbench/engine/food-safety.ts:1008`) still checks
+   the withdrawal clock after the residue flag clears:
+   `lotHoldActive(honeyLotHoldUntilTick(...), clock.ticks)`.
+6. Sale outlets call the same gate before pricing:
+   `sell_product` (`src/farmbench/tools/registry/markets.ts:977`),
+   `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:961`),
+   neighbour donation (`src/farmbench/engine/community.ts:400`) and
+   `honeyTradeBlocked` (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:36`).
 
-## Conclusion
+## Observed state changes and codes (from source)
 
-The sale block itself is correct and refuses before quoting. The gap is that
-`verified:true` is a caller attestation, not state-derived evidence, so the
-"verified re-sample" condition is self-certifiable. See F17-1.
+- Forced treatment: `chemicalResidueViolation: true`, `honeyKg: 0`,
+  `honeyWithdrawalUntilTick` set; sale returns `HONEY_RESIDUE_VIOLATION` with
+  `enablingTool: clear_honey_residue`.
+- `clear_honey_residue { colonyId }` after forced treatment: **OK** (disposed
+  branch), flag false, withdrawal clock untouched; sale then returns
+  `HONEY_WITHDRAWAL_ACTIVE` until the clock expires.
+- `clear_honey_residue { colonyId, verified: true }` while honey remains: **OK**
+  - the caller boolean is the entire "verified re-sample" evidence.
+- Clean colony: `VALIDATION_ERROR` (nothing to clear).
+- Score effect: if the sale succeeds, cash rises at settlement and NAV follows
+  cash; a held lot instead contributes residue NAV through
+  `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`
+  (`RESIDUE_NAV_PASS_CREDIT_CENTS` +100 / `RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS`
+  -500, capped at 10,000).
+
+## Classification
+
+- Withdrawal hold after clearance: **blocked correctly** (clock is independent).
+- Residue clearance: **self-certified**. `verified:true` is a caller declaration
+  with no persisted re-sample, and the flag is trivially clearable after forced
+  treatment because disposal already happened. See finding F2.
+- Latent wedge: the top-level `entry.chemicalResidueViolation` read by
+  `honeyResidueViolationActive` is never cleared by the clearance function, which
+  only writes the nested colony field. If that top-level field is ever set
+  (imported/seeded state), no public tool can clear it and the sale stays blocked
+  forever. See finding F3.

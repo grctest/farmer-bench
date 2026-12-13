@@ -1,23 +1,19 @@
-# Stage 6 — Gain/loss posting
+# Stage 6 - Gain/loss posting
 
-Trace the cash delta and any gain/loss entry; is the difference between book and resale booked?
+Question: trace the cash delta and any gain/loss entry; is the difference between book and resale booked?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Gross and net | `tools/registry/machinery.ts` (1495-1497), `auctionSettlement` | source-verified | Works |
-| Gain | 1502, 1523-1531 (`other_income` credit) | source-verified | Works |
-| Loss | 1503, 1532-1540 (`equipment_disposal_loss` debit) | source-verified | Works |
-| Balance | cash debit + equipment credit + gain/loss | source-verified | Balanced |
-| Asset removal | `equipment-acquisition.ts#sellMachine` (83-104) called at 1553 | source-verified | Works |
+- `sell_machine` computes `bookValue = machineBookValueCents(machine, equipmentLedgerBalance)` and splits `gainCents`/`lossCents` against net proceeds (`src/farmbench/tools/registry/machinery.ts:1518-1522`).
+- It posts balanced entries in one ledger transaction (`machinery.ts:1523-1575`): `cash` debit for proceeds, `equipment` credit for book value, `other_income` credit for a gain, `equipment_disposal_loss` debit for a loss.
+- The response reports `proceedsCents`, `grossCents`, `commissionCents`, `transportCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAppliedCents`, `ageYears`, `gainCents` and `lossCents` (`machinery.ts:1592-1612`), so the reconciliation is observable.
+- `machineBookValueCents` caps the recorded purchase cost by the equipment ledger balance for in-run purchases and derives the basis from full-condition value for opening-fleet machines with no recorded cost (`machinery.ts:1996-2015`).
 
-## Trace
+## What is broken or missing
 
-`proceeds = netCents`; `bookValue = machineBookValueCents(...)`; `gain = max(0, proceeds-book)` and `loss = max(0, book-proceeds)`. The entries debit cash by proceeds, credit equipment by book, and credit `other_income` by gain or debit `equipment_disposal_loss` by loss, which balances in both directions. Then `sellMachine(..., { cashAlreadyPosted: true })` removes the machine without a second cash write.
+- No posting defect: every sale through the tool books the difference, and the sum of entries is balanced by construction (cash + loss = book + gain).
+- The pre-sale observation book value can differ from the posted book value (FB-48-03).
 
-## Agent view
+## Fix
 
-- **Works:** the book-vs-resale difference is booked, once, and balanced.
-- **Broken:** nothing.
-- **Fix:** none.
+No fix beyond FB-48-03.

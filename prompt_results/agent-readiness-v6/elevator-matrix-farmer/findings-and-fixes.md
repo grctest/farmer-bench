@@ -1,49 +1,91 @@
-# Findings and fixes
+# Findings and fixes - elevator-matrix farmer
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+All source-verified against current `src/farmbench`. Fixed setup: seed 42,
+ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365 days. Runtime not
+re-probed. Counts: Critical 0, High 0, Medium 1, Low 3.
 
-## P30-01 (Medium) — Unknown `dest` is silently treated as the top-ranked buyer
+## Medium
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/logistics.ts:847-851` in `getElevatorMatrix`.
-- Why: `requested` is matched with `ranked.find(...) ?? ranked[0]`; when the caller names a nonexistent buyer, the matrix reports `dest` = top-ranked and `rankingBypassed: true` instead of rejecting. An agent that mistypes a destination believes it is pricing its chosen elevator, and `haul_load` later chooses a different `dest`, producing a mismatch between preview and execution.
-- Exact fix: when `requested` is non-empty and not found in `ranked`, return `{ code: 'UNKNOWN_DEST', data: { dest: requested, available: ranked.map(o => o.buyerId) } }`.
-- Regression scenario (positive): `get_elevator_matrix` with `dest: 'nope'` → `UNKNOWN_DEST` listing valid buyers.
-- Regression scenario (negative): `dest` omitted → top-ranked chosen and `rankingBypassed: false`.
-- Re-verified: `src/farmbench/tools/registry/logistics.ts:847-851` (source-verified; current owner unchanged).
-- Fix assessment: Valid as written. Read-only tool, no other consumer; an empty `ranked` list should also return a specific code rather than `dest: null`.
+### E30-R1 - Receiving-capacity truth is split across three public surfaces
 
-## P30-02 (Low) — Design-doc references point at missing files
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/logistics.ts:155-170`
+  (`remainingReceivingBu`), `:488-500` (ranking filter),
+  `:1353-1385` (`schedule_delivery` capacity check),
+  `src/farmbench/engine/observe-views.ts:1520-1540` (`get_market_standing`
+  slice), `src/farmbench/engine/competitor-arena.ts:120-150`.
+- **Why:** the matrix and ranking compute remaining capacity as
+  `capacity - farm scheduled`, ignoring NPC `bookedUnits`; `schedule_delivery`
+  rejects when farm + NPC + requested exceeds capacity; the standing slice
+  reports `capacity - bookedUnits - farmBookedUnits`. A destination shown with
+  room can be unbookable, and the three numbers disagree.
+- **Fix:** one helper `availableReceivingBu(state, dest, day, year)` used by all
+  three surfaces, subtracting both farm (`state.scheduled` / `farmBookedUnits`
+  kept in sync) and NPC bookings.
+- **Positive regression:** with NPC slots at capacity, the matrix lists no
+  remaining capacity and `schedule_delivery` returns `SLOT_FULL` - the two
+  agree.
+- **Negative regression:** an empty day reports full capacity and books
+  successfully.
 
-- Evidence class: source-verified.
-- File/symbol: `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md` named by the brief but absent.
-- Why: the implementation map cannot be consulted.
-- Exact fix: regenerate those docs or repoint the brief.
-- Regression scenario (positive): every referenced doc resolves.
-- Regression scenario (negative): a missing doc is surfaced by the doc-link check.
-- Re-verified: `lat.md/` still contains no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or `navigation.md` (source-verified; the index at `lat.md/lat.md` does not include them).
+## Low
 
-## New findings (enhancement pass)
+### E30-R2 - `haul_load` can consume a booking made for a different buyer
 
-### NEW-01 (Low) - Caller `moisturePct` is silently ignored when the lot carries moisture
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/logistics.ts:1057-1090`.
+- **Why:** the covering booking is the first same-day delivery item with
+  `quantity >= bushels`; the lot's crop and the intended buyer are not matched.
+  With two same-day bookings the load can be routed to the wrong buyer and the
+  wrong booking consumed. The result echoes `dest`/`bookingDest`, so it is
+  observable, not silent.
+- **Fix:** filter the covering booking by `canonicalDeliveryDest(requestedDest)`
+  when the caller names a destination, and by the lot's market crop otherwise.
+- **Positive regression:** two same-day bookings (A and B); `haul_load` with
+  `dest: B` consumes B's booking and routes to B.
+- **Negative regression:** no booking for B -> `SLOT_REQUIRED` with B named.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/logistics.ts:835-839` and `:882-885` in `getElevatorMatrix`.
-- Why: moisture is always `lot?.moisturePct ?? typical`; a caller-supplied `moisturePct` is never used. The `ignoredArgs` echo is added only when `lot?.moisturePct === undefined`, so when the named lot has moisture the argument is dropped with no disclosure - the trust-boundary failure the `ignoredArgs` field exists to prevent.
-- Exact fix: either honour caller `moisturePct` when no lot is named, or include `'moisturePct'` in `ignoredArgs` whenever `input['moisturePct']` is supplied and differs from the value used.
-- Regression scenario (positive): `get_elevator_matrix` with a lot at 14% moisture and `moisturePct: 20` returns `moisturePct: 14` and `ignoredArgs: ['moisturePct']`.
-- Regression scenario (negative): `moisturePct` omitted returns no `ignoredArgs`.
+### E30-R2b - `farmBookedUnits` drifts from the booking authority
 
-## Prior leads re-derived
+- **Evidence class:** source-verified.
+- **Where:** `logistics.ts:1142-1168` (booking consumption), `:307-331`
+  (mirror), `src/farmbench/engine/market-system.ts:1117-1119` (miss removal).
+- **Why:** hauling and missed windows remove `state.scheduled` entries but not
+  the mirrored `farmBookedUnits`, so the standing readout under-reports
+  available capacity for the rest of the day.
+- **Fix:** decrement `farmBookedUnits` wherever a delivery item is consumed or
+  missed (or derive the slot view from `state.scheduled` and keep one source).
+- **Positive regression:** after a haul, the standing slice's available units
+  return to their pre-booking value.
+- **Negative regression:** an unconsumed booking still reserves its bushels.
 
-- **V30-02 (Low), "no public ranking/summary tool exposes the elevator matrix": not reproducible.** `get_elevator_matrix` (`logistics.ts:796-930`) ranks destinations, prints per-buyer remaining capacity, the chosen buyer's realized price, queue wait/idle cost and settlement ticket lines.
-- **V30-01, reputation-priced settlement:** confirmed live (`elevatorSettlementWithReputation` `elevator.ts:1357`).
+### E30-R3 - The matrix preview ticket omits several settlement stages
 
-## Enhancement pass summary
+- **Evidence class:** source-verified.
+- **Where:** `logistics.ts:870-893` (preview) vs `:1650-2010` (settlement).
+- **Why:** the preview uses the realized price and the offer's drying/discount
+  lines but not scale shrink, severe-moisture rejection, the mycotoxin grade
+  cap, inspection reveal or the certification premium. The preview
+  `settlementCents` can overstate the real net.
+- **Fix:** build the preview through the same ticket builder as settlement
+  (sharing shrink/dockage helpers), and mark unavailable stages explicitly.
+- **Positive regression:** a 20% moisture lot shows shrink and drying in the
+  preview and the preview net equals the settled net for a dry, clean lot.
+- **Negative regression:** a severely wet lot is flagged as rejectable in the
+  preview instead of showing a positive settlement.
 
-- P30-01 - Confirmed (source-verified, `logistics.ts:847-851`); fix valid as written.
-- P30-02 - Confirmed (source-verified; the four `lat.md/` docs remain absent).
-- Prior lead V30-02 - Invalidated: `get_elevator_matrix` is a real public ranking/summary tool (`logistics.ts:796-930`).
-- Prior lead V30-01 - Confirmed resolved (`elevatorSettlementWithReputation`, `elevator.ts:1357`).
-- NEW-01 - New Low finding (caller `moisturePct` silently ignored).
-- Not re-checked: seed-42 365-day economics, multi-party queue timing, minified fallback schema rows (runtime not re-probed).
+### E30-R4 - The delivery-miss penalty fund is added and cleared in the same Night pass
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/market-system.ts:1069-1106`;
+  `src/farmbench/engine/buyer-standing.ts:132-138`.
+- **Why:** miss bushels are added to `funds[delivery_miss:<buyer>]` and then
+  subtracted before saving, so `deliveryMissPenaltyCents` reads zero in later
+  sales. The cash penalty and standing drop do persist; only the per-bushel
+  price penalty is dead.
+- **Fix:** either keep the fund populated until the next sale clears it (and
+  document the double charge against the Night cash penalty), or remove the
+  fund/penalty field and rely on standing alone.
+- **Positive regression:** after a miss, the next sale shows the documented
+  per-bushel penalty exactly once.
+- **Negative regression:** a sale with no prior miss shows zero penalty.

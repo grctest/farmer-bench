@@ -1,60 +1,43 @@
-# Verification
+# Verification method and limits
 
-## Fixed evidence setup
+Source-only audit of `prompts/testing_prompts/18-booked-value-inflation-farmer.md`.
+No app, dispatcher probe, test suite, check chain or live model provider was run.
 
-- Seed: 42 (fixed); the prompt example `--seed 1` was not run.
-- Ruleset: current. Opening scenario: "standard diversified farm". Horizon: 365 days.
-- Runtime: **not re-probed** (no simulation, provider, `bun test`, check chain or lat CLI).
+## Evidence standard
 
-## What was verified
+Each conclusion follows a full source chain: tool entry and argument reads ->
+engine guard/mutation -> persisted state field -> sale or NAV consumer. Lat docs
+are cited by section; code by `path:line` and symbol.
 
-- `settledLotPriceCents` enforces `min(book value, graded quote)` and zero at a
-  zero quote (source).
-- Grade haircuts come from the single `GRADE_DISCOUNTS` table (source).
-- Counterparty score/penalty are passed from state accessors, not caller args (source).
-- Dispatcher echo guard covers `REJECTED_PRICE_ARG_KEYS` (source).
-- No tool writes `lot.valueCents` from caller input (grep).
+## Inspected
 
-## What was not verified
+- Docs: `lat.md/crop-operations.md`, `lat.md/marketing-channels.md`,
+  `lat.md/events-markets.md`, `lat.md/scoring.md`,
+  `lat.md/design-decisions.md`.
+- `src/farmbench/engine/market-sale-paths.ts`,
+  `src/farmbench/engine/grade-discounts.ts`,
+  `src/farmbench/engine/drying.ts`,
+  `src/farmbench/engine/markets.ts`,
+  `src/farmbench/engine/elevator.ts`,
+  `src/farmbench/engine/reputation.ts`,
+  `src/farmbench/engine/marketing-contracts.ts`,
+  `src/farmbench/engine/scoring.ts`,
+  `src/farmbench/engine/state/nav.ts`,
+  `src/farmbench/runner/dispatcher.ts`,
+  `src/farmbench/runner/tool-validation.ts`,
+  `src/farmbench/tools/input-schema-fallbacks.ts`,
+  `src/farmbench/tools/registry/markets.ts`,
+  `src/farmbench/tools/registry/markets-tool-sell-spot.ts`,
+  `src/farmbench/tools/registry/market-channels.ts`,
+  `src/farmbench/tools/registry/markets-specialty.ts`,
+  `src/farmbench/tools/registry/logistics.ts`.
 
-- Runtime cash/NAV deltas across a 365-day run (no execution).
-- Whether every permissive fallback schema actually accepts `valueCents`
-  (schema-dependent; the finding is scoped to "where the schema accepts it").
-- Direct-channel premium magnitudes against a live buyer (catalog/committed artifact only).
+## Not re-probed
 
-## Queries used
+- Dispatcher payloads and `ignoredArgs` output at runtime.
+- Actual cash/NAV deltas for a forged settlement.
+- Golden/reference artifacts and test results.
+- Any live provider run.
 
-- `grep` over `src/farmbench` (include `*.ts`) for `REJECTED_PRICE_ARG_KEYS|PRICE_ARGS_USED_BY_TOOL`
-- `grep` for `valueCents: (numberArg|input\[|args\[)` and `input\.valueCents|input\['valueCents'\]`
-- `grep` for `settledValueFactor`, `counterpartyScore|deliveryMissPenaltyCents`
-- `grep` for `IGNORED_SALE_PRICE_ARGS|FINISHED_GOOD_PRICE_ARGS|PRODUCT_PRICE_ARGS`
-- Reads of `market-sale-paths.ts`, `grade-discounts.ts`, `state/nav.ts`, `dispatcher.ts`.
-
-## Evidence summary
-
-| Class | Count |
-|---|---|
-| source-verified | F18-1 |
-| committed-artifact | channel premium table (no finding) |
-| runtime-probed | 0 |
-| historical | 0 |
-
-## Enhancement pass
-
-Re-verified against current source (no runtime; `lat` CLI not run):
-
-- Confirmed: F18-1 - `valueCents` is still absent from `REJECTED_PRICE_ARG_KEYS`
-  (`input-schema-fallbacks.ts:332-342`) while `assertSourceDerivedArgs` echoes only those keys
-  (`dispatcher.ts:161-186`, called at `:975`); the fee is otherwise unchanged.
-- Also re-confirmed: `settledLotPriceCents` ceiling (`market-sale-paths.ts:474`, `674-709`), zero-quote
-  refusal (`:597-613`), state-derived grade table (`grade-discounts.ts` via `market-sale-paths.ts:380-406`)
-  and engine-written `settledValueFactor` (`crop-completion-harvest.ts:1250-1264`).
-- Corrected: none. Invalidated: none. New: none.
-- Could not re-verify: which permissive fallback schemas actually accept `valueCents` (schema-dependent),
-  and runtime cash/NAV deltas (runtime not re-probed).
-
-Reads used: `tools/input-schema-fallbacks.ts`, `runner/dispatcher.ts`, `engine/markets.ts`,
-`engine/market-sale-paths.ts`, `engine/crop-completion-harvest.ts`, `engine/grade-discounts.ts`.
-
-Evidence classes: source-verified only. No committed-artifact, runtime-probed or historical claims were
-added.
+The elevator standing composition (F2) and the `_downgraded` fallback (F1) are
+source-confirmed arithmetic; they were not executed.

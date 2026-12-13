@@ -1,22 +1,31 @@
-# Stage 1 — Identity and catalog
+# Stage 1: Identity and catalog
 
-Goal: both biological profiles are catalog-backed with derived price/units/provenance.
+Entities `mycorrhizal_inoculant` / `seed_treatment`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| `mycorrhizal_inoculant` profile (2,600¢, 1.12, 120 d) | `soil-amendments.ts:47-55` | source-verified |
-| `seed_treatment` profile (1,500¢, 1.05, 60 d) | `soil-amendments.ts:56-64` | source-verified |
-| Catalog rows | `catalog/data/products/soil_amendment.json:41-60` | source-verified |
-| Validated price/unit schema | `catalog/products.ts:73-103` | source-verified |
-| Charge uses catalog price | `soil-amendments.ts:91-100`, `:239-245` | source-verified |
-| Profile prices unused by charge | `soil-amendments.ts:50`, `:59` | source-verified |
+| Engine profiles | `AMENDMENT_PROFILES.mycorrhizal_inoculant` (`uptakeFactor 1.12`, `persistenceDays 120`, 2,600 ¢/acre) and `.seed_treatment` (`uptakeFactor 1.05`, `persistenceDays 60`, 1,500 ¢/acre) (`src/farmbench/engine/soil-amendments.ts:47-64`). | source-verified |
+| Catalog SKUs | Both are catalog products priced per `acre` with `estimate`/low provenance (`src/farmbench/catalog/data/products/soil_amendment.json:44-67`). | source-verified |
+| Validated | `parseProductCatalog` validates the manifest against `ProductCatalogSchema` through the shared Ajv instance (`src/farmbench/catalog/products.ts#ProductCatalogSchema`, `#parseProductCatalog`). | source-verified |
+| Price authority | Settlement reads the catalog through `catalogAmendmentPriceCentsPerAcre` (`src/farmbench/engine/soil-amendments.ts:91-100, 239-278`); the profile `costCentsPerAcre` is unread (F-01 duplicate authority). | source-verified |
+| Reachable | `apply_soil_amendment` is one `field_work` entry, order 24.95, phase `M/A/E` (`src/farmbench/tools/registry/soil-amendments.ts:43-81`); `order_input` supplies the SKUs; `seed_treatment` is also consumed at planting from a treated seed lot (`src/farmbench/engine/crop-completion.ts:1239-1253`). | source-verified |
+| Effective | Active records multiply uptake in agronomy (`src/farmbench/engine/agronomy.ts:1795`), capped by `MAX_AMENDMENT_UPTAKE_FACTOR` 1.2 (`src/farmbench/engine/soil-amendments.ts:74`). | source-verified |
 
 ## Trace
 
-`apply_soil_amendment` validates the id against `AMENDMENT_PROFILES` (`registry/soil-amendments.ts:31-33`) and charges `catalogAmendmentPriceCentsPerAcre`; the caller supplies no price. Both catalog rows are `unit: acre`.
+- Public tools/schemas: `apply_soil_amendment`, `get_amendment_status` (`src/farmbench/tools/registry/soil-amendments.ts:43-117`); `order_input`.
+- Handler: `applySoilAmendment` (`src/farmbench/engine/soil-amendments.ts:221`); planting path `recordPrepaidAmendment` (`:439`).
+- Engine mutation: record append plus a balanced ledger posting (`:308-375`).
+- Scheduler/Night caller: agronomy per-tick pass (`src/farmbench/engine/agronomy.ts:1795`).
+- Persisted state: `AmendmentRecord` (`:308-317`); invariant cap and `untilDay` bounds (`src/farmbench/engine/state/invariants-extra.ts:497-511`).
+- Observation: `get_amendment_status` (`src/farmbench/tools/registry/soil-amendments.ts:103-114`).
 
-## Assessment
+## Findings
 
-Identity is complete and state-derived; the only defect is the duplicated (unused) profile price (**BI-02, Low**). Stage verdict: **fully functional**.
+- **BIO-5 (Low):** duplicated price authority; the catalog is the only read source (`src/farmbench/engine/soil-amendments.ts:47-64, 91-100`).
+
+## Stage verdict
+
+**Pass.**

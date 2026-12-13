@@ -1,42 +1,30 @@
-# Stage: character budget and floor
+# Stage: truncation
 
-Whether truncation respects the 12,000-character default budget and the
-4,000-character usable floor, and whether it fails closed only on genuine
-overflow.
+Design intent: `lat.md/providers.md#Agent observability` says `buildDayPrompt` defaults to a 12,000-character observation budget, the usable window is floored at 4,000 characters, and `truncatePromptToFloor` keeps a marker plus at most 8 critical alerts and 8 nearest deadlines. The prompt asks that truncation respects the 12,000-character budget and the 4,000-character floor.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Default budget | none | n/a | `buildDayPrompt` default arg | none | none | none | 12,000 chars | none | `src/farmbench/providers/prompt.ts:492-499` | source-verified |
-| Usable floor | none | n/a | `runProviderDay` | none | none | none | 4,000 char floor | none | `src/farmbench/providers/session.ts:256,400,570-590` | source-verified |
-| Trim ladder | none | n/a | `trimSteps` loop | none | none | none | bounded sections | none | `src/farmbench/providers/prompt.ts:684-868` | source-verified |
-| Floor cut | none | n/a | `truncatePromptToFloor` | none | none | none | marker + critical payload | none | `src/farmbench/providers/prompt.ts:373-479,869-892` | source-verified |
-| Overflow flag | none | n/a | window record | none | none | none | `overflow: estimatedChars > maxPromptChars && !truncated` | none | `src/farmbench/providers/prompt.ts:912` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | `buildDayPrompt` options and `PromptWindow`. |
+| Reachable | Yes | every day prompt. |
+| Executed | Yes | `maxPromptChars = maxObservationChars - toolSchemaChars - outputReserveChars`, then the floor cut (`src/farmbench/providers/prompt.ts:670-690`, `:875-895`). |
+| Effective | Yes | floor = `Math.max(maxPromptChars, options.minPromptChars)` and the cut returns null only if even the critical payload cannot fit (`:880-884`, `:477-481`). |
+| Observable/recoverable | Yes | `truncated: true` and the window record are emitted (`:932`). |
+| Settled/durable | N/A | per-prompt. |
+| Repeatable/economical | Yes | deterministic trim order. |
 
-## Trace
+## Per-stage trace
 
-- **Budget:** `maxPromptChars = maxObservationChars - toolSchemaChars - outputReserveChars`
-  (`prompt.ts:668-676`), so native schema cost and completion reserve are
-  subtracted before the observation body is sized.
-- **Trim ladder:** notices → alerts → transcript → postings → events →
-  infrastructure → externalities → activity → tool-transcript → opportunities →
-  weather → reputation → yesterday (`prompt.ts:688-859`), stopping as soon as the
-  rendered prompt fits.
-- **Floor:** the session computes `floorChars` from `minPromptChars ?? MIN_USABLE_PROMPT_CHARS`
-  and passes it to `buildDayPrompt` (`session.ts:400,570-590`). When the prompt
-  is still too large, `truncatePromptToFloor` keeps the marker plus critical
-  alerts, enabling tools and nearest deadlines, and returns `null` only if even
-  the floor payload cannot fit (`prompt.ts:475-478`). `null` leaves `overflow`
-  true and the day reports context overflow rather than calling a provider with
-  an empty prompt.
-- **Observability interaction:** `applyObservability` runs before ranking
-  (`prompt.ts:530-533`); `unobservableCriticalAlerts` records critical alerts
-  removed by a reduced level with `presentInPrompt: false`
-  (`prompt.ts:534-551`), so a fidelity gap is not advertised as a present remedy.
+- **Budget:** default `maxObservationChars = 12_000` (`:497`); session resolves the same default (`src/farmbench/providers/session.ts:300-346`).
+- **Floor:** `MIN_USABLE_PROMPT_CHARS = 4_000` (`src/farmbench/providers/session.ts:262`), passed as `minPromptChars` (`:438-446`).
+- **Trim order:** notices, alerts, transcript, postings, events, then other sections; each step is skipped when the section is already small (`:694-820`).
+- **Floor payload:** marker + up to 8 critical alerts + 8 nearest deadlines + dropped warning ids/causes/enabling tools + memory/opportunities when preserved (`:375-481`).
+- **Failure mode:** `null` only for a genuine context overflow, which the caller reports rather than aborting silently (`:477-481`).
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/providers/prompt.ts#truncatePromptToFloor`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional by source reading. The 12,000/4,000 budgets are wired, the
-trim ladder is ordered, and genuine overflow is the only path that yields
-`overflow: true`.
+The floor and the critical payload are respected; the dropped-critical bookkeeping is published on the window record. No finding in this stage.

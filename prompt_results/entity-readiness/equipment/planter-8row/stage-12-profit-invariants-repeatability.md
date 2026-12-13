@@ -1,35 +1,24 @@
 # Stage 12 - Profit, invariants and repeatability
 
-**Stage question:** Can a fixed-seed 365-day year be reconciled through purchase/lease, options, calibration, maintenance, repairs and lay-up against planted acres and crop outcome/NAV; does a second year persist condition, calibration date and compaction; do `assertStateInvariants`, `postLedgerEntry` and `runTick` hold?
+**Verdict: Not verifiable** (source wiring verified; no fixed-seed run).
 
-## Gate verdicts
+## Required trace
 
-| Gate | Verdict | Evidence class |
+| Element | Exact source symbol | Evidence |
 |---|---|---|
-| Exposed | n/a | - |
-| Reachable | n/a | - |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | n/a | - |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verifiable | - |
+| Invariants post-invoke | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts` | source-verified |
+| Planter scored | `src/farmbench/engine/scoring.ts` (machinery bucket) | source-verified |
+| Persistence across year boundary | `MachineState` (condition, calibrationDays), field stand/compaction | source-verified |
+| Tick/Night ordering | `src/farmbench/engine/tick.ts#runTick`; `machinery-system.ts#createMachinerySystem` | source-verified |
+| Ledger once | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `#repairCompletionKey` | source-verified |
 
-## Evidence matrix
+## Reconciliation sketch (source arithmetic, not a run)
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Invariants on post-invoke state | `src/farmbench/runner/dispatcher.ts` line 1520 | source-verified | Confirmed |
-| Tick entry | `src/farmbench/engine/tick.ts#runTick` | source-verified | Confirmed |
-| Ledger authority | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Confirmed |
-| Calibration date and condition persist | `MachineState.calibrationDays`, `condition` | source-verified | Confirmed |
-| Compaction persists on field | `FieldState.compaction` written in `crop-operations.ts` | source-verified | Confirmed |
-| Fixed-seed 365-day reconciliation | not performed | - | Not verified |
+- Cost: 1,800,000 c new (or 945,000 used / 40,500 per month lease), options 45,000/85,000 c, seed, tractor fuel, calibration hours, maintenance, repairs, lay-up 8,500 c, sale or auction.
+- Benefit: planted acres and the eventual crop outcome, with stand quality reduced by calibration error and compaction.
+- One seed or a reference margin cannot establish planter profitability.
 
-## Trace
+## Why not verifiable
 
-`runTick` -> scheduler advances orders -> completion writes stand/compaction -> machinery Night wear/service -> ledger -> `scoreFarmRun` -> `assertStateInvariants`.
-
-## Source-verified specifics and gaps
-
-- Technical support is established (persisted state, invariants, ledger).
-- Economic viability is **not verifiable** here; no fixed-seed run was executed, and one seed would not prove profitability.
+- RULES.md forbids the suite and a dispatcher probe, so no fixed-seed 365-day planting year or second season was executed.
+- Technical support is source-verified. Economic viability is **not established**.

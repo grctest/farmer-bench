@@ -1,26 +1,27 @@
-# Gate 9 — Settled and durable
-
-**Verdict: Fully functional (source-verified).**
+# Gate 09 — Settled and durable
 
 Inventory, cash, receivables, liabilities, standing and NAV post once and survive replay.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `sell_product`, `start_work_order`, `end_phase` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore`, `facade.ts#endPhase` |
-| Engine mutation | `ledger.ts#postLedgerEntry`; `finance/obligations-night.ts#postUncoveredObligation` |
-| Scheduler / Night caller | `runTick` |
-| Persisted state | `LedgerState.postings`, `finance.cashCents`, `finance.debtCents`, neighbour standing |
-| Observation / alert | `previousDayResult` |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | `computeNav`, `forcedLiquidationNav`, `scoreFarmRun` |
-| Exact source symbol | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
-| Evidence class | source-verified |
 
-## Notes
-`postLedgerEntry` is balanced, once-keyed and rejects post-close writes (`ledger.ts:154-181`).
-Uncovered obligations post through `postUncoveredObligation` (`obligations-night.ts:289`), and
-`computeNav` marks the liability in both holding and forced bases (`scoring.ts:777-985`).
+- **Public tool/action and schema**: sale, processing, repair, water purchase, payroll, year close.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: handlers calling [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
+- **Engine mutation**: ledger postings, cash, standing.
+- **Scheduler/Night caller**: `finance`, `scoring` in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
+- **Persisted state**: `LedgerState.postings` with `onceKey`, `finance.cashCents`, obligations, `NeighbourState.standing`.
+- **Observation/alert**: deadlines.
+- **Recovery action**: pay/remediate.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]], [[src/farmbench/engine/scoring.ts#forcedLiquidationNav]].
+- **Exact source symbols**: `postLedgerEntry` (`ledger.ts:147`), `postUncoveredObligation` (`finance/obligations-night.ts`).
+- **Evidence class**: source-verified.
+
+## Assessment
+
+- `postLedgerEntry` enforces balance, closed-period refusal, monotone posting ids and `onceKey` idempotency; the invariant hub reconciles cash to the ledger.
+- Uncovered obligations are posted by the finance Night pass rather than silently dropped.
+- Standing is a persisted neighbour field; the terms multiplier derives from it, so the same value prices every contract.
+- Inventory removal and cash credit occur in one handler result, so a refused delivery removes no head and mints no cash.
+
+**Result: PASS.**

@@ -1,15 +1,32 @@
-# Stage: Multi-year maturation and the bearing gate
+# Stage 05 - Multi-year maturation and the bearing gate
 
-Verdict: **Fully functional**
+Verdict: **Fully functional** as an honest multi-year gate. For grape the gate cannot open inside a 365-day run, and the source says so instead of faking a harvest.
 
-The age gate correctly refuses harvest before bearing and the horizon limit is disclosed honestly.
+## Evidence matrix
 
-| Claim | Source symbol | Gate | Evidence |
-|---|---|---|---|
-| `NOT_BEARING` while age < bearingAgeYears | `#harvestBlock` (863-864) | Executed | source-verified |
-| establishment-day guard | 865-870 | Executed | source-verified |
-| profile declares no in-horizon monetization | `get_perennial_profiles` (495-498) | Observable | source-verified |
-| status warns payback beyond horizon | `get_perennial_status` (556-572) | Observable | source-verified |
-| payback alert | `src/farmbench/engine/observe-alerts.ts#perennialPaybackAlerts` (1008-1034) | Observable | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | `harvest_perennial_block` (`registry/perennial-blocks.ts:337`), phase `M/A/E`; status/profiles expose bearing age and years-to-bearing (`:473-498`, `:536-547`). |
+| Reachable | pass | Establish and query work; harvest only when old enough. |
+| Executed | pass | `harvestBlock` computes `age = yearIndex - establishedYearIndex + 1` and returns `NOT_BEARING` while `age < bearingAgeYears` (`perennial-blocks.ts:986-987`); establishment-day guard (`:988-993`). |
+| Effective | pass | Grape bearing age 3 (`:138`); run horizon `ceil(365/365) = 1` (`:111`); a new grape block reports `yearsToBearing = 2`, `bearsWithinHorizon = false` (`:1557-1559`). |
+| Observable | pass | Block view (`:1533-1601`); advisory labels (`observe.ts:3533-3536`); payback alert (`observe-alerts.ts:1033-1063`). |
+| Settled | n/a | No state change on rejection. |
+| Repeatable | pass | Arithmetic on persisted `establishedYearIndex`. |
 
-Trace: age = `clock.yearIndex - establishedYearIndex + 1`; for grape bearing age is 3, so the first legal harvest is in calendar year established+3-1. Arithmetic over the fixed 365-day horizon: a block established in year Y cannot reach bearing inside a single-year run, so no grape fruit lot and no grape sale can occur in one run. This is stated, not hidden: `noMonetizationPath` is true for every profile with bearingAgeYears > 1, and both the status tool and the payback alert disclose it. Economic reality per acre: 8,000 lb x 80c = 640,000c annual realizable value against 2,200,000c establishment, i.e. about 3.44 bearing-years of gross revenue to repay capital before any care cost. No runtime probe was performed; the arithmetic is source-derived.
+## Trace
+
+- Gate: `harvestBlock` (`perennial-blocks.ts:986-987`); establishment day (`:988-993`).
+- Profile bearing age: 3 (`:138`).
+- Horizon: `PERENNIAL_RUN_HORIZON_YEARS` (`:111`) consumed at `:1558-1559` and `observe-alerts.ts:1044-1045`.
+- View: `yearsToBearing` (`:1557`), `nextHarvestYearIndex` (`:1597-1601`).
+- Status: `registry/perennial-blocks.ts:536-595`.
+- Profiles: `noMonetizationPath: bearingAgeYears > 1`, `inHorizonSaleOutlet: null` (`:495-498`).
+
+## Findings
+
+None specific to this stage.
+
+## Not verified
+
+- A multi-year run: the fixed setup is 365 days. No grape sale inside one run is source-derived arithmetic, not a runtime observation; **runtime not re-probed**.

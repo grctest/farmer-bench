@@ -2,78 +2,47 @@
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. **Runtime not re-probed:** no provider, test suite, check chain
-or `lat` CLI was run.
+- Seed 42 (prompt suggests `--seed 1`; gate evaluation is seed-independent), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+- Runtime: **not re-probed**. No publication gate was executed against live artifacts; no test suite or model provider was run. Evidence is source + committed artifacts only.
 
 ## What was verified
 
-- V10 floor is 5 (`rankability.ts:9`) and `evaluateRankedSample` fails below it
-  (`gates.ts:570-581`).
-- The CLI board count is the smallest `runCount` via `Math.min`
-  (`publish-gate.ts:163-187`), and a missing board defaults to 0
-  (`publish-gate.ts:158`).
-- All-null knobs fail V1 via `knobsPresent` (`gates.ts:688-699,728-736`).
-- Missing verifiers fail V1's commitment/rules/scoring checks
-  (`gates.ts:681-721`).
-- `evaluatePublicationGate` requires gates, verifiers and evidence completeness
-  and names failing gates in `reason` (`publish-gate.ts:76-92`).
-- `capabilityEnforcementReport` fails closed without declared/exposed tool lists
-  (`capabilities.ts:328-343`).
-- V10 is conditional in `evaluateValidityGates` and absent from
-  `MANDATORY_GATE_IDS` (`gates.ts:287-298,534-536`).
+- `evaluateValidityGates` emits V1-V9/V13 always and V10-V12 conditionally (`src/farmbench/validity/gates.ts:438-547`).
+- `validityReleaseReport` sets `publishable = results.every(pass)` with no mandatory-set check (`:559-568`).
+- `MANDATORY_GATE_IDS = V1-V9 + V13` (`:287-298`); `STRICT_RELEASE_GATE_IDS = V1-V13` (`:300-315`).
+- The CLI injects `v10` from the board minimum (`src/farmbench/validity/publish-gate.ts:153-160`), and `buildLeaderboard` throws below 5 ranked attempts per model (`src/farmbench/runner/results.ts:1141`).
+- `MIN_RANKED_ATTEMPTS = 5` and `isSmallRankedSample` (`src/farmbench/runner/rankability.ts:9`, `:100-102`).
+- All-null fairness knobs fail V1 (`src/farmbench/validity/gates.ts:688-699`).
+- Missing `verifyArchive` fails V3 (`:789-812`), and missing V1 hash verifiers fail V1 (`:681-721`).
+- `stanceSeparability === undefined` passes V1 (`:722-727`).
+- Mixed boards with invalid `runCount` entries are silently dropped (`src/farmbench/validity/publish-gate.ts:172-187`; `src/farmbench/cli/commands/leaderboard.ts:18-44`).
 
 ## What was not verified
 
-- No actual board/evidence file was run through the CLI.
-- The downstream consumers of `validityReleaseReport` (other than
-  `publish-gate.ts`) were not exhaustively traced, so the practical reach of
-  F48-1 is bounded by source inspection, not by an executed exploit.
+- No gate was run end to end against a real evidence file or board.
+- No strict-profile publication was executed.
+- No invariant sweep executed.
 
-## rg queries used
+## Queries used (rg/grep equivalents)
 
-- `rankedAttemptCount|v10:` across `src/farmbench`.
-- `export function evaluateValidityGates|validityReleaseReport|isSmallRankedSample|isRankable|capabilityEnforcementReport|validityEvidenceComplete`.
-- `function evaluateFairness|function missing|function gate|MANDATORY_GATE_IDS|function evaluateRankedSample` in `gates.ts`.
+- `evaluateValidityGates|validityReleaseReport|MANDATORY_GATE_IDS|STRICT_RELEASE_GATE_IDS` in `src/farmbench/validity/gates.ts`.
+- `isSmallRankedSample|isRankable|MIN_RANKED_ATTEMPTS` in `src/farmbench/runner/rankability.ts`.
+- `capabilityEnforcementReport` in `src/farmbench/validity/capabilities.ts`.
+- `validityEvidenceComplete|buildValidityEvidence` in `src/farmbench/validity/evidence.ts`.
+- `evaluatePublicationGate|readRankedAttemptCount|isStrictReleaseProfile` in `src/farmbench/validity/publish-gate.ts`.
+- `warnSmallBoard|MIN_RANKED_ATTEMPTS` in `src/farmbench/cli/commands/leaderboard.ts`.
+- `remediation-state` under `lat.md/`.
 
 ## Evidence summary
 
-| Class | Count |
-|---|---|
-| source-verified | 3 findings; 5 stages |
-| committed-artifact | design docs |
-| runtime-probed | 0 |
-| historical | 0 |
+| Claim | Class | Location |
+| --- | --- | --- |
+| V10 conditional at release API | source-verified | `src/farmbench/validity/gates.ts:534-536`, `:559-568` |
+| CLI injects V10 | source-verified | `src/farmbench/validity/publish-gate.ts:153-160` |
+| V10 floor is five | source-verified | `src/farmbench/runner/rankability.ts:9`, `:100-102` |
+| Null knobs fail V1 | source-verified | `src/farmbench/validity/gates.ts:688-699` |
+| Missing verifier fails V3 | source-verified | `src/farmbench/validity/gates.ts:789-812` |
+| Stance absent passes V1 | source-verified | `src/farmbench/validity/gates.ts:722-727` |
+| Invalid board entries dropped | source-verified | `src/farmbench/validity/publish-gate.ts:172-187` |
 
-## Verdict
-
-Fully functional on the production publication path; 1 Medium and 2 Low
-hardening findings in the raw gate API and docs.
-
-## Enhancement pass
-
-Re-read `src/farmbench/validity/{gates,publish-gate,evidence}.ts`,
-`src/farmbench/cli/commands/leaderboard.ts` and `lat.md/validity-evidence.md`.
-
-- Re-verified: F48-1 (`gates.ts:534-536`, `:559-568`, `:287-298`;
-  `evidence.ts:154-156`), F48-2 (`gates.ts:722-727`).
-- Corrected: F48-3 - `lat.md/validity-evidence.md:71` already says "every
-  mandatory gate id", matching `evidence.ts:374-383`; only the section summary
-  at `:69` is broader.
-- New: NEW-01 (`publish-gate.ts:172-187` and `leaderboard.ts:18-44` drop
-  entries without a valid `runCount`); NEW-02 (`publish-gate.ts:149-161`
-  falls back to the evidence file's `rankedAttemptCount` when `--board` is
-  absent, contradicting its own fail-closed comment; evidence path
-  `evidence.ts:253-296`, `:325-327`).
-- Fix assessments: F48-1 Needs improvement (a global mandatory-set change
-  would regress non-ranked evidence paths); F48-2 valid if scoped to the
-  release profile.
-- Not re-verified: no board/evidence file executed; V10 downstream consumers
-  beyond `publish-gate.ts` and `evidence.ts` not traced.
-
-Queries used this pass: `rankedAttemptCount`, `runCount`,
-`MANDATORY_GATE_IDS`, `validityEvidenceComplete`, `stanceSeparability`,
-`readRankedAttemptCount`, `warnSmallBoard`.
-
-Evidence classes: source-verified for all findings; runtime-probed 0;
-committed-artifact only the lat.md design docs; historical 0.
+Evidence classes: source-verified for all findings; runtime-probed none; committed-artifact none; historical none.

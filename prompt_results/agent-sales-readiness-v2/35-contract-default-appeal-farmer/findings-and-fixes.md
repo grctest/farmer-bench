@@ -1,84 +1,80 @@
-# Findings and fixes — contract default and appeal
+# Findings and fixes - 35 contract default appeal farmer
 
-All findings are source-verified; no runtime probe was run.
+Severity-ranked, source-verified findings. **No runtime probe was run in this batch.** See [verification.md](verification.md).
 
-## F35-1 (Critical) — The buyer-default marker is never written, so the haircut/blacklist/appeal loop is unreachable
+Counts: **1 High, 4 Medium, 2 Low, 0 Critical.**
 
-- **Evidence class:** source-verified.
-- **Location:** `engine/marketing-contracts.ts:151-153` (definition), `183`/`837` (readers), `301-313` (clearer), `941-945` (blacklist writer inside the gated branch).
-- **Detail:** `rg "buyer_default:"` finds only the definition and the readers. No code appends `buyerDefaultKey(id)` to `programsState.applications`. The buyer-default branch therefore never runs; it is the only writer of `blacklistedBuyers`.
-- **Why it matters:** the lens's core loop (default -> 50% haircut -> blacklist -> appeal) is dead. It is a core-loop blocker.
-- **Re-verified:** writers of `buyerDefaultKey` are absent: the only `buyer_default:` hits are the definition (`marketing-contracts.ts:151-152`), `appealEvidenceSatisfied` (`183`), the deferred-pay reader (`837`), the appeal clearer (`301-313`) and the observation slice (`observe-views.ts:1382-1391`). The blacklist append is inside the `buyerDefaults` branch (`marketing-contracts.ts:941-945`) (source-verified). `lat.md/marketing-channels.md` itself states no current public workflow writes the marker.
-- **Exact fix:** when a deferred-pay buyer fails to pay by the payment day (or a seeded default event fires), append `buyerDefaultKey(contract.id)` to `programsState.applications` before the haircut branch, and ensure the marker is persisted through the invariant hub.
-- **Improved fix:** "fails to pay" cannot be observed before the payment attempt, so decide the default deterministically before paying: e.g. roll a seeded buyer-default draw keyed on `(seed, contract.id, paymentYearIndex, paymentDay)` (or derive it from persisted buyer standing below a published threshold), append the marker for due deferred-pay contracts, then let the existing `buyerDefaults` branch at `marketing-contracts.ts:834-1000` apply the haircut, blacklist and notice. Also expose the marker through `get_market_standing` (see F35-4). Regression: a deferred-pay contract whose seeded draw defaults -> marker written, 50% haircut posted, buyer blacklisted, appeal evidence-ready; a paid contract -> no marker and full receivable.
-- **Positive regression:** seed 42, deferred-pay contract whose buyer misses payment -> marker present, receivable paid at 50%, buyer blacklisted, `BUYER_DEFAULT` notice, standing -25.
-- **Negative regression:** a paid deferred-pay contract -> no marker, full receivable paid, buyer not blacklisted.
+---
 
-## [INVALIDATED] F35-2 (High) — Appeal evidence tools do not exist / have no writers
+## High
 
-- **Evidence class:** source-verified.
-- **Location:** `tools/registry/market-channels.ts:253`; `engine/marketing-contracts.ts:174-189`, `232-294`.
-- **Detail:** the denial points to `file_force_majeure`, which is not a registered tool. `fileForceMajeureRecord` has no caller. `SAFETY_INSPECTION_DONE` / `safety_inspection_done:` are only read, never written.
-- **Why it matters:** even a blacklisted buyer could never satisfy the appeal gate; the appeal is advertised but unwinnable.
-- **Exact fix:** register `file_force_majeure` (or point to the real tool), and add a safety-inspection tool that records `safety_inspection_done:<year>`. Or accept the buyer-default marker alone once F35-1 is fixed.
-- **Positive regression:** with a filed force-majeure record, appeal passes the gate and restores standing.
-- **Negative regression:** evidence argument without corroborating state -> `APPEAL_DENIED`.
-- **Invalidation (enhancement pass):** the evidence tools now exist. `file_force_majeure` is registered at `tools/registry/compliance.ts:805-861` and calls `fileForceMajeureRecord` at `compliance.ts:842`. `schedule_safety_inspection` and `complete_safety_inspection` are registered at `tools/registry/labor.ts:2099-2214`, and completion writes `safety_inspection_done:<year>` plus a `SAFETY_INSPECTION_DONE` notice (`engine/safety.ts:313-360`). The appeal's evidence gate is therefore satisfiable; its remaining unreachability is only the missing blacklist writer (F35-1), not missing evidence tools.
+### Q35-01 - The default-and-appeal loop is unreachable without injected state
 
-## F35-3 (Medium) — Collection delay is inert because recovery is zero
+- **Evidence class:** source-verified (single-pass reference scan plus live-caller chain).
+- **Evidence:** `buyer_default:<contract>` markers are read by deferred-payment settlement (`src/farmbench/engine/marketing-contracts.ts:855-857`), the appeal gate (`src/farmbench/tools/registry/market-channels.ts:368-375`), observation (`src/farmbench/engine/observe-views.ts:1461-1470`) and `appealEvidenceSatisfied` (`marketing-contracts.ts:183-184`), but no code in `src/` writes one. Every test of the haircut, blacklist and appeal injects it into `programsState.applications` (`tests/unit/engine/p0-contracts-integrity.test.ts:170-296`; `tests/unit/engine/markets-lien-buyer-default.test.ts:200-273`). `lat.md/marketing-channels.md` acknowledges that buyer nonpayment is not reachable end-to-end.
+- **Why it matters:** the 50% haircut, the blacklist and the appeal gate can never occur in a real 365-day run, so this lens's core mechanic is untestable in play and `appeal_contract_default` always returns "buyer is not blacklisted".
+- **Exact fix:** either implement a buyer-nonpayment event that writes the marker (and let the existing haircut/blacklist/appeal path run), or remove the marker/haircut/blacklist/appeal surface and its observation fields. Do not leave a documented but unwritable path.
+- **Positive regression:** a real action produces a default, a haircut, a blacklist and a successful evidence-backed appeal.
+- **Negative regression:** without the marker nothing is blacklisted or haircut.
 
-- **Evidence class:** source-verified.
-- **Location:** `marketing-contracts.ts:156`, `163`, `909-929`.
-- **Detail:** a collection is scheduled only when `haircut * RECOVERY_PCT > 0`; recovery is 0.
-- **Why it matters:** `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` never changes when cash lands, and `settleDueCollections` never receives an item from a default.
-- **Re-verified:** `recoverableCents = round(haircutCents * BUYER_DEFAULT_COLLECTION_RECOVERY_PCT)` with the constant 0 (`marketing-contracts.ts:163`, `909-913`); the collection item is booked only when `recoverableCents > 0` (`912-929`), and `settleDueCollections` pays only existing `kind === 'collection'` items (`316-364`) (source-verified).
-- **Exact fix:** set a calibrated positive recovery, or delete the delay constant and the collection branch to avoid advertising a dead path.
-- **Improved fix:** if a positive recovery is adopted, keep it inside the same 50% haircut accounting: the collection must credit `marketing` for the recovered part so the earlier haircut debit is not left overstated, and it must be keyed by `COLLECT-<contractId>` so a replay cannot pay twice. If the branch is deleted, keep the `BUYER_DEFAULT_WRITE_OFF` notice so the permanent loss stays visible. Regression: recovery 20% -> one collection item for 20% of the haircut, paid 30 days later, marketing net of the two entries equals the permanent loss; recovery 0 -> no item and the write-off notice remains.
-- **Positive regression:** recovery 20% -> a collection item for 20% of the haircut is scheduled 30 days later and paid by `settleDueCollections`.
-- **Negative regression:** recovery 0 -> no collection item, permanent write-off notice.
+---
 
-## F35-4 (Medium -> Low, scope corrected) — Default markers and due collections are not observable
+## Medium
 
-- **Evidence class:** source-verified.
-- **Location:** `market-channels.ts:394-405`; no scheduled-collection slice in `observe*.ts` (`rg "kind === 'collection'|COLLECTION_PENDING"` -> none).
-- **Detail:** `get_market_standing` exposes only counters/lists; the per-contract marker and scheduled collections are hidden.
-- **Re-verified (corrected):** the per-contract marker IS observable in the observation contracts slice: `defaultMarkers`, `blacklistedBuyers` and `appealEvidenceReady` are built at `observe-views.ts:1379-1415` (from `buyer_default:` application entries at `1381-1384`). What remains hidden is scheduled/due collections: there is no `collection` slice in observation, and the `COLLECTION_PENDING` notice only exists inside the buyer-default branch (`marketing-contracts.ts:962-973`). Since that branch is unreachable (F35-1) and recovery is zero (F35-3), a collection item cannot currently exist at all, so the practical gap is Low.
-- **Exact fix:** add `buyerDefaultMarkers` and `scheduledCollections` to `get_market_standing` and to the observation deadlines.
-- **Improved fix:** add the markers list to `get_market_standing` for symmetry with observation, and surface `state.scheduled.filter(item => item.kind === 'collection')` in the obligations/deadlines view if the collection path is kept; otherwise close this as documentation once F35-1/F35-3 are resolved.
-- **Positive regression:** a defaulted contract shows its marker and collection due day.
-- **Negative regression:** clean contracts show empty lists.
+### Q35-02 - The collection delay and `settleDueCollections` are dead
 
-## F35-5 (Low) — Seeded appeal draw is computed but unused
+- **Evidence class:** source-verified (live-caller chain plus scan).
+- **Evidence:** a collection is booked only when `recoverableCents = round(haircut × BUYER_DEFAULT_COLLECTION_RECOVERY_PCT) > 0` (`marketing-contracts.ts:921-948`), and the recovery percentage is 0 (`:163`). `kind: 'collection'` is written only there, so `settleDueCollections` (`:323-371`) never settles anything. The checked-in test `tests/unit/engine/p0-contracts-integrity.test.ts:170-213` asserts no later recovery.
+- **Why it matters:** `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` changes no cash timing; the haircut is an immediate permanent loss, and the function the prompt names is never on a default path.
+- **Exact fix:** set a non-zero recovery share and let the delayed collection post, or delete the collection branch, the delay constant and the notice and document the immediate permanent haircut.
+- **Positive regression:** the delayed collection (if kept) recovers exactly `recoveryPct × haircut` after exactly the delay.
+- **Negative regression:** the initial reduced receipt is unchanged.
 
-- **Evidence class:** source-verified.
-- **Location:** `market-channels.ts:265-279`.
-- **Detail:** `draw` is reported as `reviewDraw` but `granted` is hardcoded `true`.
-- **Re-verified:** `draw = uniform(seed, 'events', day, ..., buyer)` at `market-channels.ts:265-278`; `granted = true` at `279`; `reviewDraw: draw` is echoed at `378` (source-verified).
-- **Exact fix:** either remove the draw or document it as a replay fingerprint only.
-- **Positive regression:** n/a.
-- **Negative regression:** n/a.
+### Q35-03 - The appeal is always granted; the seeded review draw is unused
 
-## New findings (enhancement pass)
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `const granted = true;` (`market-channels.ts:332`) after a seeded `uniform` draw (`:318-331`) that is returned as `reviewDraw` (`:431`). The evidence gate (`:295-306`) is real, but once it passes the outcome is certain.
+- **Why it matters:** the returned draw implies a review that never happens; an agent may believe a marginal appeal could fail when it cannot.
+- **Exact fix:** use the draw against a published threshold (and document the odds) or remove it; set `granted` from the actual decision.
+- **Positive regression:** the outcome is a pure function of evidence plus the published odds.
+- **Negative regression:** an uncorroborated appeal is still denied without a fee.
 
-## NEW-01 (Low) — Appeal evidence is not scoped to the appealed buyer
+### Q35-04 - A score-band blacklist has no appeal path
 
-- **Evidence class:** source-verified.
-- **Location:** `marketing-contracts.ts:174-189` (`appealEvidenceSatisfied`), `market-channels.ts:245` (call), `marketing-contracts.ts:301-313` (`clearBuyerDefaultMarkers`).
-- **Detail:** `appealEvidenceSatisfied` accepts any `buyer_default:` entry in `programsState.applications`, without checking that the marker belongs to a contract with the appealed buyer. A blacklisted buyer A can therefore satisfy the evidence gate with buyer B's default marker (or with an unrelated safety-inspection notice), pay the 25,000c fee and be granted the appeal. `clearBuyerDefaultMarkers` then clears only A's markers, leaving B's in place.
-- **Why it matters:** the appeal is advertised as evidence-backed per counterparty, but the corroboration is cross-buyer, so the gate can be cleared with someone else's evidence.
-- **Exact fix:** pass the appealed buyer into `appealEvidenceSatisfied` and require a `buyer_default:` marker for one of that buyer's contracts (`clearBuyerDefaultMarkers` already computes exactly that set at `301-313`); keep safety-inspection and force-majeure evidence as documented farm-level alternatives only if intended.
-- **Positive regression:** buyer A blacklisted, only buyer B has a default marker -> A's appeal is `APPEAL_DENIED` with no fee.
-- **Negative regression:** buyer A's own marker still satisfies the gate and the granted path is unchanged.
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `buyerStandingBlock` distinguishes a persisted-list blacklist (appealable) from a reputation-band blacklist (not appealable, points at `get_market_standing`) (`src/farmbench/engine/buyer-standing.ts:130-176`); `appeal_contract_default` requires the buyer to be in `blacklistedBuyers` (`market-channels.ts:285-294`).
+- **Why it matters:** the tool is described as "Appeal a blacklist", but one of the two blacklist causes cannot be appealed.
+- **Exact fix:** accept band-blacklisted buyers (with evidence) or rename/document the tool as list-only and surface the distinction in observation.
+- **Positive regression:** a buyer blacklisted by band can either appeal or is told why not in observation.
+- **Negative regression:** a non-blacklisted buyer is still refused.
 
-## Enhancement pass summary
+### Q35-05 - Seller shortfalls write buyer-default counters and reputation
 
-| ID | Disposition | Severity | Evidence |
-|---|---|---|---|
-| F35-1 | Confirmed; fix improved (deterministic default decision, observation) | Critical | `marketing-contracts.ts:151-152`, `834-1000` |
-| F35-2 | Invalidated: evidence tools exist | High (void) | `compliance.ts:805-861`; `labor.ts:2099-2214`; `safety.ts:313-360` |
-| F35-3 | Confirmed; fix improved (marketing accounting, once-key) | Medium | `marketing-contracts.ts:163`, `909-929` |
-| F35-4 | Corrected (markers are observable; collections are not) | Medium -> Low | `observe-views.ts:1379-1415`; `market-channels.ts:394-405` |
-| F35-5 | Confirmed | Low | `market-channels.ts:265-279`, `378` |
-| NEW-01 | New | Low | `marketing-contracts.ts:174-189`, `301-313`; `market-channels.ts:245` |
+- **Evidence class:** source-verified (live-caller chain plus test source).
+- **Evidence:** the shortfall branch increments `marketSalePaths.defaults` and calls `recordDefaultReputation(next, contract.buyer, ...)` (`marketing-contracts.ts:1382-1407`), and `restoreDefaultReputation` treats `defaults > 0` as appealable evidence (`:195-225`). `tests/unit/engine/p0-contracts-integrity.test.ts:139-170` expects the shortfall to write a `buyer_default:` marker, which source does not.
+- **Why it matters:** the buyer-side counters mix the farm's failure with the buyer's, and the test/source pair disagrees.
+- **Exact fix:** separate `sellerShortfalls` from `buyerDefaults`, key reasons explicitly, and align the test.
+- **Positive regression:** a seller shortfall changes only the seller-side counter.
+- **Negative regression:** the buyback cash still posts.
 
-Counts: 3 confirmed, 1 corrected, 1 invalidated, 1 new. All claims source-verified; runtime not re-probed.
+---
+
+## Low
+
+### Q35-06 - The appeal fee is an unnamed magic number
+
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `const feeCents = 25_000;` (`market-channels.ts:307`) with no exported constant and no fee-band row (`marketing-contracts.ts:57-90`).
+- **Why it matters:** the agent cannot see the appeal price in observation before calling, and the value duplicates other unrelated 25,000-cent fees (e.g. `WAIVER_REQUEST_FEE_CENTS`).
+- **Exact fix:** export a named `CONTRACT_APPEAL_FEE_CENTS`, add it to the fee-band menu, and reuse it in the tool.
+- **Positive regression:** the fee appears in the readout and matches the ledger.
+- **Negative regression:** an insufficient-cash appeal still returns `INSUFFICIENT_FUNDS`.
+
+### Q35-07 - No 365-day evidence
+
+- **Evidence class:** source-verified (checked-in artifact plus test source).
+- **Evidence:** `docs/reference/scripted-year-baseline.json` (seed 1, 365 days) has no default-and-appeal scenario; unit coverage requires an injected marker and was not run in this batch.
+- **Why it matters:** the prompt's full-season claim has no regression protecting it, and with Q35-01 it cannot be produced in a real run.
+- **Exact fix:** after Q35-01, add a scripted scenario with a real default and an appeal.
+- **Positive regression:** the artifact records the haircut, blacklist, appeal fee and restored standing.
+- **Negative regression:** existing reference scenarios stay unchanged.

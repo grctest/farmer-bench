@@ -1,28 +1,36 @@
-# Oilseed-sunflower-buyer farmer — audit index
+# 65 - Oilseed sunflower buyer farmer audit
 
-Narrow sales lens: oilseed `sunflower` sells in **pounds** to an oil manufacturer, while ornamental `sunflower_flowers` sells in **bunches** to a florist. The two units and outlets must not leak into each other.
+Lens: `sunflower` is an oilseed sold in pounds to oil manufacturers, while ornamental
+`sunflower_flowers` bunches are a separate florist channel - the two units and outlets must
+not leak into each other. Source-only audit of the current working tree; no dispatcher
+probe was run (batch rules forbid it), so findings cite file/symbol pairs with their
+live-caller chains.
 
-- **Overall verdict: Partially functional** (enhancement pass: Partially functional -> Partially functional, unchanged)
-- **Technical result:** the pound/bunch separation and the caller-price rejection are real and fail closed, but the oilseed **price unit** is inconsistent across outlets.
-- **Economic result:** on the same pound lot the oil manufacturer and lb-declared direct channels pay about 1/30 of what the elevator/spot path pays, because a per-pound catalog price is consumed as a per-bushel market quote and then divided by the 30 lb/bu test weight.
+- Fixed seed for the intended probe: `--seed 1` (not executed).
+- Intended probe command: `bun run farmbench smoke --seed 1`, harvest sunflower, then
+  `sell_direct {channel: "oil_crush", crop: "sunflower", quantity: <lb>, lotId}` and
+  `sell_direct {channel: "florist_direct", crop: "sunflower_flowers", lotId: <sunflower lb lot>}`.
+- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
 
-Evidence setup (not re-probed): seed 42 (shared brief; prompt example `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was run in this audit.
+## Verdict
 
-## Enhancement pass
+**Partial - the oilseed and ornamental paths exist and stay separate, with one unit-naive
+helper and three low-severity authority/provenance gaps.** The prompt's suspected seam is
+stale: the oil-crush buyer channel, the `sunflower_flowers` crop, its florist channels and
+the 30 lb/bu conversion are all present and wired. Severity counts: High 0 / Medium 1 /
+Low 3.
 
-Re-verified against current source (no runtime probe): 4 original findings -> 3 confirmed, 1 invalidated, 0 corrected; 2 new findings. F65-1/F65-2/F65-4 reproduce at the cited symbols; F65-3's mechanism and fix target are wrong (spot elevator is not a `sell_direct` channel and the spot path does convert), so it is invalidated rather than deleted. New: NEW-01 (Low, dead/always-zero unit helpers) and NEW-02 (Medium, spot vs direct price-authority fork). Verdict unchanged.
+## Index
 
-## Links
+| Stage | Document | Verdict |
+| --- | --- | --- |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Oilseed lot units | [stage-2-oilseed-units.md](stage-2-oilseed-units.md) | works |
+| 3 Oil-manufacturer buyer | [stage-3-oil-buyer.md](stage-3-oil-buyer.md) | works |
+| 4 Unit leakage guard | [stage-4-unit-leakage.md](stage-4-unit-leakage.md) | works |
+| 5 Grade truth | [stage-5-grade-truth.md](stage-5-grade-truth.md) | works with a latent unit defect |
+| 6 Caller-price rejection | [stage-6-caller-price.md](stage-6-caller-price.md) | works with a low alias gap |
+| 7 Catalog and tool wiring | [stage-7-wiring.md](stage-7-wiring.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement.md](stage-8-settlement.md) | works with caveats (not re-probed) |
 
-- [Stage 1 — Orientation](./stage-1-orientation.md)
-- [Stage 2 — Oilseed lot units](./stage-2-lot-units.md)
-- [Stage 3 — Oil-manufacturer buyer](./stage-3-oil-buyer.md)
-- [Stage 4 — Unit leakage guard](./stage-4-leakage-guard.md)
-- [Stage 5 — Grade truth](./stage-5-grade-truth.md)
-- [Stage 6 — Caller-price rejection](./stage-6-caller-price.md)
-- [Stage 7 — Catalog and tool wiring](./stage-7-catalog-wiring.md)
-- [Stage 8 — Settlement and evidence](./stage-8-settlement.md)
-- [Findings and fixes](./findings-and-fixes.md)
-- [Verification](./verification.md)
-
-Finding counts: Critical 0 · High 1 · Medium 2 · Low 1 (enhanced: Critical 0 · High 1 · Medium 3 · Low 2).
+Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,39 +1,41 @@
-# Stage 4 — Settlement and once-only posting
+# Stage 4 - Settlement and once-only posting
 
-## Stage question
+**Verdict: Fully functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
+
+## Question
 
 Does `settlePowerExport` post cash once, reject a duplicate specifically, and honour the lien guard?
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | One entry per name; alias documented in data. |
-| Reachable | Pass | source-verified | Needs a positive meter balance. |
-| Executed | Pass | source-verified | Shared handler. |
-| Effective | Pass | source-verified | Cash posts at the quote; meter zeroed. |
-| Observable | Pass | source-verified | Data returns kWh, tariff, credit, accumulated kWh, stamps. |
-| Settled & durable | Partial | source-verified | Ledger and meter stamps persist; meter fields are not invariant-checked (PE-03). |
-| Repeatable | Pass | source-verified | Sequence guard re-opens only after a new credit. |
-
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Duplicate guard | `#settlePowerExport` 635-655 | source-verified | `ALREADY_SETTLED` when a same-year sequence is already consumed. |
-| No balance | 656-665 | source-verified | `NO_POWER_EXPORT`, `enablingTool: settle_energy_contracts`. |
-| Cash post | 666-678 | source-verified | cash debit / other_income credit. |
-| Meter reset and stamps | 679, 689-709 | source-verified | `exportMeterKwh: 0`, totals, year/day/sequence. |
-| Lien guard | `diversification.ts#powerExportLienBlock` 83-96 | source-verified | `lienSaleGuard` over `power_export` + each site id. |
-| Lien code | `settlePowerExportTool` 119-125 | source-verified | `SALE_REQUIRES_LIEN_RELEASE`. |
-| Second call never pays | after settlement meter is 0 → `NO_POWER_EXPORT`; with a fabricated meter but no new sequence → `ALREADY_SETTLED` | source-verified | Pays nothing either way. |
+| Trace item | Evidence |
+|---|---|
+| Tool | `sell_power_export` (canonical) and `settle_power_export` (alias) (`diversification.ts:298-321`). |
+| Handler | `settlePowerExportTool` (`:99-144`): lien check, then `settlePowerExport(state, state.clock)`; echoes ignored args; marks canonical/alias. |
+| Engine | `settlePowerExport` (`src/farmbench/engine/power-system.ts:634-759`). |
+| Once-only | Ledger once key `power-export-settlement:<year>:<sequence>` (`:619-624`), checked `:672-694`, stamped by the posting `:705-718`. |
+| Duplicate | Replayed sequence or existing once key -> `ALREADY_SETTLED` with meter and sequence data (`:675-694`); empty meter -> `NO_POWER_EXPORT` (`:695-704`). |
+| Cash posting | Balanced `cash` debit / `other_income` credit of `creditCents`; cash re-derived from the ledger (`:705-745`). |
+| Meter mutation | On success only: `exportMeterKwh: 0`, `exportedKwh += paid`, `exportCreditCents`, `exportCreditTotalCents`, `lastExportYearIndex/Day`, `lastExportSequence`, `exportCreditSequence` (`:738-747`). |
+| Lien guard | `powerExportLienBlock` checks `power_export` and every energy-site id; `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` (`diversification.ts:82-95`, `:109-124`). |
+| Invariants | Meter fields and sequence ordering (`invariants-extra.ts:351-391`). |
+| Exact symbols | `settlePowerExport`, `powerExportSettlementOnceKey`, `powerExportLienBlock`. |
 
 ## Trace
 
-`sell_power_export`/`settle_power_export` → `settlePowerExportTool` → `powerExportQuoteCents` → `powerExportLienBlock` → `settlePowerExport` → `powerAvailable` gate → sequence guard → balance guard → ledger → meter/stamps → dispatcher `assertLeverageState`.
+1. The lien gate runs before any state change; a blocked payout returns the original state.
+2. The grid gate runs next (stage 6).
+3. The once key is computed from the current credit sequence; a replay of the same sequence is refused even with a forged meter.
+4. A successful settlement posts once, zeroes the meter and advances the history.
+5. A second call finds an empty meter and is refused without posting.
 
-## Source-verified specifics and gaps
+## What holds
 
-- Once-only posting is correct: a paid balance cannot be paid again without a new meter credit (source-verified).
-- The duplicate path is `NO_POWER_EXPORT` when the meter is empty and `ALREADY_SETTLED` only when a balance exists but its sequence was consumed; both are specific and non-destructive (PE-06 observation, Low).
-- Lien gate is enforced before settlement; it also fires with an empty meter (PE-04).
+- Exactly-once posting proven by ledger truth, not by the meter stamp.
+- Duplicate and empty-meter paths are specific and non-destructive.
+- Lien enforcement on the meter and every site.
+
+## Gaps
+
+- The empty-meter code differs between canonical and alias, and the canonical code does not say the meter is empty (EN-PE-04).

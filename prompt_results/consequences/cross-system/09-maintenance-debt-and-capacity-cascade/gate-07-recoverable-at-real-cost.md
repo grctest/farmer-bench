@@ -1,36 +1,27 @@
 # Gate 7 — Recoverable at real cost
 
-**Verdict: partial.**
+Service, repair, parts and replacement are reachable, bounded and charged once; repair does not erase wear history or restore full value free. Evidence class: **source-verified**.
 
-Every remedy is reachable and charged, but the maintenance remedy charges a flat fee for a full restore, and repair idempotency is not wired.
+| Recovery | Tool | Quote | Bounded gain | Residual | Once-only |
+|---|---|---|---|---|---|
+| Routine service | `schedule_maintenance` then Night pass | 2% of purchase/resale + 12,000 c | condition to 100 (see F09-02) | engine hours kept | `maintenanceScheduled` cleared, per-machine notice id |
+| Direct repair | `repair_machine` | resale-at-condition × gain / 100 | gain points | hours/history kept | `repairLedgerOnceKey` + pending guard |
+| Shop repair | `manage_shop open_job` / `complete_job` | full-basis × gain / 100 + 4 bay hours + one part | 20 points | job history | job `complete` flag, bay cap |
+| Parts | `manage_shop order` | catalog part cost | enables the job | none | arrival day per line |
+| Yard repair | `repair_machine vendor: yard` | half labour + stocked part | gain points | consumes one `spare-parts` unit | settlement key |
+| Calibration | `calibrate_equipment` | published fee | restores calibration factor | calibration interval restarts | catalog-applicable kind required |
+| Lay-up | `lay_up_machine` | 8,500 c | avoids cold exposure | year-scoped | `layUpYearIndex` |
+| Replacement cover | `book_custom_hire_replacement` | fee × days + per-acre | contractor capacity for the window | recorded-only booking | pool and bay checks |
+| Sale / auction | `sell_machine`, `list_machine_auction` | state quote; auction reserve | cash recovery | listing history | listing status `sold`, machine removed |
+| Lien release | `pay_off_lien` → `release_lien` | payoff | unblocks sale | pledge history | idempotent |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | `repair_machine`; `schedule_maintenance`; `manage_shop {open_job, order_parts, complete_job}`; `lay_up_machine` |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob`; `src/farmbench/engine/machinery.ts#applyIdempotentRepair` |
-| Scheduler/Night caller | `runScheduledMaintenance`; `completeReadyRepairs` |
-| Persisted state | condition gain, outOfService, readyTick, partsStatus, workshopJobId, lastRepairKey/lastRepairTick |
-| Observation/alert | `REPAIR_COMPLETED`; shop ready alert |
-| Recovery action | dealer vs yard repair, shop job, service, lay-up |
-| Buyer/disposal gate | resale recomputed from the same condition write |
-| Ledger/NAV settlement | `repairs` debit plus `inventory` credit for yard parts, `cash` credit |
-| Exact source symbol | `src/farmbench/engine/machinery.ts#applyIdempotentRepair`, `#repairCompletionKey`, `#isRepairDuplicate` |
-| Evidence class | source-verified |
+## Where the cost/gain contract breaks
 
-## Findings
+- F09-01: `dealerRepairQuoteCents` prices from `resaleValueAtCondition(machine, machine.condition)`. At condition 0 that basis is 0, so the quote floors at 1 cent for up to 100 condition points, while `withRecomputedResale` immediately revalues the asset at the restored condition. The shop path prices the same gain from `fullConditionValueCents` instead (`shop.ts:325-328`), so two repair authorities disagree.
+- F09-02: `runScheduledMaintenance` calls `repairMachine(machine, 100 - machine.condition, 0)` and charges only the flat routine-service fee, so a heavily worn machine is fully healed for a fee unrelated to the condition restored.
 
-- **G7-1 (High)** Routine service restores 100 condition at a flat fee (see Gate 3).
-- **G7-2 (Medium)** `applyIdempotentRepair`/`repairCompletionKey`/`isRepairDuplicate`
-  are defined but have **no callers** outside `machinery.ts` (grep over
-  `src/farmbench`). `repair_machine` guards only on
-  `outOfService && readyTick > ticks` (`REPAIR_ALREADY_PENDING`), and
-  `completeRepairJob` guards on `job.complete`. The shared replay-safe marker is
-  therefore helper-only, contrary to the prompt's requirement that duplicate
-  repair/replay cannot double-charge or double-heal.
-- **G7-3 (Medium)** `completeReadyRepairs` clears `outOfService` when `readyTick`
-  elapses without applying the shop job's condition gain; the gain is only
-  applied when `completeRepairJob` is later called. A paid shop repair can return
-  the machine to service with no repair applied, or apply the gain after the
-  machine is already back in service.
+Both are paid actions with real cash, but the paid amount is not proportional to the value restored, which is the "free restore" failure this gate tests.
+
+## Verdict
+
+Gate 7 does **not** fully pass: recovery is reachable and once-only, but the repair price is degenerate at low condition (F09-01) and the maintenance pass restores full condition for a flat fee (F09-02).

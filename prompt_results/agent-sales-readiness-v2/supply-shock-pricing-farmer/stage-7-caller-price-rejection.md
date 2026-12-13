@@ -1,38 +1,26 @@
 # Stage 7 - Caller-price rejection
 
-Is a caller-supplied shocked price rejected in favour of the engine-derived quote?
+Question: is a caller-supplied shocked price rejected in favour of the engine-derived quote?
 
-**Verdict: Fully functional.**
+## Verdict
+
+Fully functional. The shock multiplier and rationing are engine-derived from persisted records, and the purchase/sale tools reject or ignore caller price inputs.
 
 ## Evidence matrix
 
-| Element | Detail | Evidence |
-|---|---|---|
-| `order_input` handler | computes everything engine-side, passes no caller price | `src/farmbench/tools/registry/inputs.ts:395-418` |
-| Price authority | `placeInputOrder` derives unit price from catalog/shock/macro/standing | `src/farmbench/engine/input-market.ts:751-802` |
-| Caller stock arg | ignored and reported in `ignoredArgs` | `input-market.ts:681-682`, `:1020` |
-| Sale-side cap | caller price capped at twice authoritative quote | `src/farmbench/engine/markets.ts:763-814` (doc `lat.md/events-markets.md:15`) |
-| Negotiated sale | agreed engine price, caller price ignored | `src/farmbench/tools/registry/advanced-systems.ts:563-687` |
-| Forged signal refs | only persisted signals resolve | `src/farmbench/engine/market-advice.ts:475-498` |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Input order prices from engine | `input-market.ts#placeInputOrder` resolves the catalog price, shock multiplier and standing; caller stock is echoed as `ignoredArgs` (681-682) | source-verified | Pass |
+| Input quote is a pure projection | `market-input-quote.ts` mutates nothing and derives all terms from state | source-verified | Pass |
+| Spot sale rejects caller price | `markets-tool-sell-spot.ts:249-260` (`CALLER_PRICING_IGNORED`) | source-verified | Pass |
+| Engine refuses caller settlement | `markets.ts#sellSpotLot:1015-1038` | source-verified | Pass |
+| Shock records not caller-writable | Records are written only by `advanceSupplyShocks`/`createSupplyShockRecord` from catalog definitions | source-verified | Pass |
+| Arming is catalog-bounded | No tool accepts a shock multiplier, category or magnitude | source-verified | Pass |
 
 ## Trace
 
-`order_input` accepts quantity, product, supplier and optional delivery/refuge
-fields. It does not accept a unit price at all; `placeInputOrder` computes the
-quote internally. The input-market read tool likewise reports engine values. On
-the sale side `sell_spot` derives its quote from market state and caps any caller
-mark; advice-led sales resolve a persisted `signalRef`, never a caller value.
+The multiplier and rationing cap are read from persisted shock records created by the engine from catalog definitions. The agent cannot supply a price, multiplier or category: input orders echo caller stock as ignored, spot sales reject price arguments, and `sellSpotLot` overrides non-state-derived prices. The only shock-related input the agent has is indirect (buying during a shock).
 
-## What works
+## Findings
 
-- No caller-supplied input price can move cash.
-- Ignored caller fields are disclosed rather than silently used.
-- The advice path rejects unknown/stale refs before any sale.
-
-## What is broken
-
-- Nothing material found on this stage.
-
-## Evidence class
-
-source-verified.
+None at this stage.

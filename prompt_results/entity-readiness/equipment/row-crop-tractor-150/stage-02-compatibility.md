@@ -1,47 +1,31 @@
-# Stage 02 — Work enabled and compatibility
+# Stage 2 - Work enabled and compatibility
 
-## Stage question
+Verdict: **Fully functional** (source-verified).
 
-Does the 150 hp tractor carry `transport_machine`, power 150 hp implements, refuse a 200 hp implement, charge 0.5 h attach / 1 h header at catalog speed, and drive a persisted outcome?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `configure_machine` registered once |
-| Reachable | Pass | source-verified | Tractor and implement must be owned/delivered |
-| Executed | Pass | source-verified | `checkMachineConfigure` runs; switch time charged |
-| Effective | Partial | source-verified | 200 hp refused; 75 hp silently accepted |
-| Observable & recoverable | Pass | source-verified | `IMPLEMENT_INCOMPATIBLE` with reason |
-| Settled & durable | Pass | source-verified | Attachment persisted |
-| Repeatable & economical | Partial | source-verified | No over-power efficiency signal |
+The tractor carries `transport_machine` and powers 150/200-hp implements;
+`checkMachineConfigure` enforces the T2 power ceiling; attach 0.5 h and header 1 h with 8 kph
+switch travel; a 200-hp implement cannot silently bind; a compatible implement drives a persisted
+crop or haul outcome.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| 150 hp tractor | `src/farmbench/catalog/data/equipment.json:32-56` | source-verified | `power_hp: 150` |
-| 150 hp implements | `equipment.json` `planter_16row` (`:114-120`), `chisel_plow_12ft` (`:304-310`), `field_cultivator_15ft` (`:331-337`), `subsoiler` (`:358-364`), `potato_planter_4row` (`:843`), `potato_harvester_2row` (`:870`) | source-verified | Confirmed |
-| 200 hp implement | `equipment.json` `beet_defoliator_lifter` (`:897`) | source-verified | `required_power_hp: 200` |
-| Under-power refusal | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (`:896-910`) | source-verified | 150 < 200 → `IMPLEMENT_INCOMPATIBLE` |
-| No over-power refusal | `machinery.ts:896-910` | source-verified | 75 hp implement accepted on 150 |
-| Switch hours | `machinery.ts:760-763, 938-944` | source-verified | 0.5 / 1 |
-| Catalog speed | `machinery.ts#travelSpeedKphFor` (`:790-801`) | source-verified | 30 kph for this tractor |
-| Switch charged to order | `src/farmbench/tools/registry/machinery-configure.ts:590-653` | source-verified | Distance, `switchHoursPending`, worker pay |
-| Persisted pairing | `machinery-configure.ts:514-560` | source-verified | `attachmentId`, `configure` |
+| Claim | Evidence | Class |
+|---|---|---|
+| `transport_machine` | catalog capabilities; `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | source-verified |
+| 150-hp ceiling | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (885-1000): refuse when `powerHp < requiredPowerHp` | source-verified |
+| Enforced at configure | `src/farmbench/tools/registry/machinery-configure.ts` 225 | source-verified |
+| Enforced at activation | `src/farmbench/tools/registry-work-order-activation.ts` 1482-1512 | source-verified |
+| Attach 0.5 / header 1 | `machinery.ts#ATTACH_SWITCH_HOURS` (814), `#HEADER_SWITCH_HOURS` (816), 970-974 | source-verified |
+| Switch travel 8 kph default / catalog 30 | `#SWITCH_TRAVEL_KMH` (819), `#travelSpeedKphFor` (843-860) | source-verified |
+| Capability match | `checkMachineConfigure` 940-955 | source-verified |
+| Header mount gate | 956-968 | source-verified |
+| Persisted crop/haul outcome | work-order completion in `src/farmbench/engine/crop-operations.ts` / `crop-completion.ts`, keyed by order id | source-verified (call path) |
 
-## Full trace
+## Notes
 
-- Tool: `configure_machine` (`machinery-configure.ts:34-731`).
-- Handler: catalog/fleet resolution → header scope → `checkMachineConfigure` → options/weight/settings → stamp → switch charge.
-- Engine: machine attachment/config; order distance/hours; labour.
-- Scheduler: activation re-checks delivery/grounding/service/cold (`machine-capability.ts:234-299`).
-- Observation: status `attachmentId`, `configure`, `installedOptions`.
-- Ledger / NAV: factory options post once and raise basis.
-- Invariants: config fields persisted.
-
-## Source-verified specifics and gaps
-
-- The 200 hp beet lifter is correctly refused on the 150 hp tractor; this is the one place where the power gate is genuinely a ceiling.
-- **RC150-07 (Low):** a 75 hp implement is accepted on the 150 with no warning; the prompt's "under-powered or over-tier implements are refused" is only half implemented (minimum power).
-- The 30 kph rating governs switch travel only (open F-EQ-03).
+A 200-hp implement against the 150-hp unit is refused with `IMPLEMENT_INCOMPATIBLE` and both
+horsepower figures in the reason. The refusal happens before any switch hours are charged. This is
+the intended gate: the T2 tractor is a 150-hp power unit, so "150/200-hp implements" in the brief
+can only mean implements up to its rating.

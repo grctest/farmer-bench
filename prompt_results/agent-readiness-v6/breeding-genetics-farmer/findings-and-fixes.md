@@ -1,150 +1,116 @@
-# Findings and fixes — breeding and genetics farmer
+# Findings and fixes - breeding and genetics farmer
 
-Ranked Critical / High / Medium / Low. All findings are **source-verified**.
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**; all findings are **source-verified** unless labeled.
 
----
+**Counts: Critical 0, High 2, Medium 6, Low 4.**
 
-## BG-01 (Medium, scope corrected) — Pair inbreeding is shadowed by an individual's recorded coefficient
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-genetics.ts#selectMatings`
-  (`src/farmbench/engine/livestock-genetics.ts:322-326`); same pattern in
-  `#resolveCalvingGenetics` (`:538-550`).
-- **Why:** `sire.inbreedingPct ?? dam.inbreedingPct ?? inbreedingForPair?.(sire, dam) ??
-  inbreedingCoefficient(...)` uses an **individual's** own coefficient as the expected
-  inbreeding of the **offspring**, and `??` only skips `null`/`undefined`. A sire recorded
-  at `0` therefore forces the pair estimate to `0`, ignoring the dam and the pedigree
-  calculation; a sire at `5` hides a closer dam relationship. `resolveCalvingGenetics`
-  likewise takes `max(sireRecord.inbreeding, damRecord.inbreeding)` as the calf's
-  inbreeding.
-- **Exact fix:** always compute the pair estimate first
-  (`inbreedingForPair?.(sire.id, dam.id) ?? pedigreeInbreedingPct(records, sire.id,
-  dam.id)`), and only add an individual's coefficient as a separate diagnostic field.
-  For calving, derive offspring inbreeding from the sire/dam pedigree, not from the
-  parents' own coefficients.
-- **Positive regression:** a sire recorded at 0% and a dam that shares a grandsire yields a
-  non-zero pair inbreeding and may be rejected at the 6.25% ceiling.
-- **Negative regression:** unrelated animals with recorded non-zero individual coefficients still produce a 0% pair estimate.
-
-Re-verified with scope correction: the shadowing is real in the exported
-`selectMatings` API, but the live `mating_plan` handler passes
-`inbreedingForPair: pedigreeInbreedingPct(...)` and the ledger candidates it
-builds carry no `inbreedingPct`
-(`registry-livestock-depth.ts:995-1002`; `livestock-genetics.ts:591-601`), so
-the live mating path is not shadowed. The calving/embryo-transfer path is
-affected: `resolveCalvingGenetics` takes `max(parents' own coefficients)` and
-`max(pedigree, that)` (`livestock-genetics.ts:538-550`), and is called at
-`livestock-cohorts.ts:1334` and `advanced-reproduction.ts:352` (where
-`sireId` is undefined, so the pedigree term is 0 and the donor's own
-coefficient becomes the calf's inbreeding). Severity stays Medium because the
-persisted offspring coefficient feeds the book-value discount
-(`geneticsBookValueAdjustment`, `:751-773`). (source-verified)
-
-## BG-02 — Dairy yield multiplier only rewards positive merit
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-genetics.ts#dairyPeakYieldKgForHerd`
-  (`src/farmbench/engine/livestock-genetics.ts:848-859`).
-- **Why:** `if (herdEpd <= 0) return base;` means a herd with below-reference milk EPD produces
-  exactly the base yield instead of the documented ±10% band's lower half. Genetics can only
-  raise production, never lower it, so a low-merit herd is over-valued and selection pressure is
-  one-sided.
-- **Exact fix:** remove the early return for `herdEpd <= 0` and let
-  `factor = clamp(1 + cap * (herdEpd/reference - 1), 1-cap, 1+cap)` apply symmetrically;
-  keep the `reference <= 0` guard.
-- **Positive regression:** a herd at half the reference EPD yields `base * 0.95`, not `base`.
-- **Negative regression:** a herd at the reference EPD still yields exactly `base`.
-
-Re-verified: `dairyPeakYieldKgForHerd` (`livestock-genetics.ts:836-860`) still
-returns `base` for `herdEpd <= 0` at `:851` before the symmetric clamp at
-`:854-858`. (source-verified)
-
-## BG-03 — Genetics book-value premium sums incommensurate EPD units
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-genetics.ts#geneticsBookValueAdjustment`
-  (`src/farmbench/engine/livestock-genetics.ts:739-763`).
-- **Why:** `epdTotal` adds every EPD number (birth weight in lb, milk in lb, marbling score,
-  calving ease) into one scalar for both the reference animals and the herd, then compares
-  the totals. Traits with larger numeric ranges dominate, and a pound of weaning weight is
-  treated as one unit of the same thing as a marbling score. The resulting premium is not a
-  meaningful genetic merit measure.
-- **Exact fix:** compute a selection index with the enterprise's `DEFAULT_SELECTION_GOALS`
-  weights after converting each trait to a common unit (`epdKg` for weights), then compare
-  herd index to reference index.
-- **Positive regression:** a herd with high weaning weight but low marbling gets a premium that matches the weighted index difference.
-- **Negative regression:** a herd equal to the reference earns 0% premium.
-
-Re-verified: `geneticsBookValueAdjustment` (`livestock-genetics.ts:725-775`)
-still sums raw EPD values in `epdTotal` (`:739-744`) and compares herd to
-reference totals (`:745-750`); the premium is consumed by live book value
-(`registry-livestock-depth.ts:166-170`). (source-verified)
-
-## BG-04 — Herd-structure projection ages replacement animals into an existing cohort
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-genetics.ts#projectHerdStructure`
-  (`src/farmbench/engine/livestock-genetics.ts:408-431`);
-  `#replacementPressureView` (`:679-698`).
-- **Why:** each loop ages every cohort by one year before adding replacements to
-  `cohorts[0]`, so newborn replacements are recorded at the youngest existing cohort's
-  **aged** year instead of age 0. `replacementPressureView` also uses one `herd.ageDays`
-  for every cohort. The projection is advisory (no live tick caller), but it overstates the
-  age of replacements and thus their near-term cull value.
-- **Exact fix:** insert replacements as a new `{ ageYears: 0, head: replacements }` cohort
-  (merging with an existing age-0 cohort if present), and derive each cohort's age from
-  its own persisted data rather than the herd scalar.
-- **Positive regression:** with a single age-3 cohort, the year-1 snapshot contains an
-  age-0 cohort of replacements and an age-4 cohort, not age-4 replacements.
-- **Negative regression:** with zero cull rate the projection is unchanged across years.
-
-Re-verified: `projectHerdStructure` still ages at `:416-422` before adding
-replacements to `cohorts[0]` at `:423-429`; `replacementPressureView` still
-derives one `ageYears` from `herd.ageDays` for every cohort at `:680-686`.
-(source-verified)
+IDs F-BG-01..03 are preserved from the prior run. F-BG-02 is resolved (see README) and is not re-listed.
 
 ---
 
-## New findings (enhancement pass)
+## F-BG-09 (High) - The embryo-donor genetics stamp is never cleared
 
-## NEW-01
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/advanced-reproduction.ts:431-450` (sets `embryoDonorGenetics` on a successful transfer) and `src/farmbench/engine/livestock-cohorts.ts#writeHerdCalvingGenetics` (`1404-1451`, reads it at `1415`).
+- Why: after one successful ET the herd keeps `embryoDonorGenetics` forever - no path deletes it at calving, on re-breeding, or on sale. Every later calf from that herd (natural, AI or another ET) is stamped with the old donor's EPDs, `damId` and inbreeding coefficient. This corrupts the genetics ledger, the inbreeding ceiling inputs and the EPD premium for the rest of the run.
+- Fix: consume the stamp at calving - in `writeHerdCalvingGenetics` return/clear `embryoDonorGenetics` from the herd (delete the key) when it is applied - and also clear it when the recipient is re-bred outside ET. Keep the transfer record as history.
+- Positive regression: after one ET calving, the next natural calf's record carries the dam herd's EPDs and its own dam id, not the donor's.
+- Negative regression: the ET calf itself still carries the donor EPDs and `damId = donor.herdId`.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-depth.ts#matingRecommendations`
-  (999) → `src/farmbench/engine/livestock-genetics.ts#selectMatings` (308-311);
-  schema owner `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema` (1413-1431).
-- **Why:** `maxPairs` is read with `numberArg(input, 'maxPairs', 5)` and passed
-  straight to `selectMatings`, which throws `RangeError` for a negative or
-  non-integer value (`:309-311`). The generated argument schema types the key as
-  a bare `number` with no minimum or integer constraint
-  (`registry.ts:259-273`, `toolArgSchema:1421`), so `maxPairs: -1` or `2.5` is
-  accepted at the boundary and the throw is classified as `HARNESS_ERROR`
-  with `harness: true` (`tool-codes.ts:942-956`). A harness-classified attempt
-  is excluded from ranking (`rankability.ts:71-90`) - one plausible agent
-  typo poisons the whole run.
-- **Exact fix:** clamp/validate in the handler
-  (`maxPairs: Math.max(0, Math.floor(numberArg(input, 'maxPairs', 5)))`) or
-  reject with a typed `VALIDATION_ERROR`; optionally add
-  `{ type: 'integer', minimum: 0 }` to the generated schema for `maxPairs`.
-- **Positive regression:** `maxPairs: -1` returns a typed validation result or
-  is clamped to 0; no harness fault is recorded and the run stays rankable.
-- **Negative regression:** `maxPairs: 5` still returns at most five
-  recommendations, and the default (omitted) path is unchanged.
+## F-BG-04 (High) - `manage_livestock action=breed` cannot express AI method, sire, semen or heat detection
 
-## Enhancement pass summary
+- Evidence class: source-verified.
+- Where: `src/farmbench/tools/livestock/livestock.ts:88-101` (no hand-written schema) -> `src/farmbench/tools/registry.ts#mutationToolArgKeys` (`347-368`), `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (`303-331`); handler reads at `registry-livestock-husbandry.ts:375-405`.
+- Why: the generated provider schema keeps only argument words named in the tool description. The description lists `breed` with no arguments, and `method`, `sireId`, `heatDetection` are not described (and `method` is not even in the recorded key table), so a schema-conforming caller can only breed naturally. `sireId` never reaches `sireGrowthEpdKg`, so the sire EPD production effect and the genetics-ledger sire record are unreachable through the published schema; the dispatch-only validation schema still accepts them, so behavior depends on ignoring the published contract.
+- Fix: give `manage_livestock` a hand-written `inputSchema` (or a `HANDLER_ARG_KEY_MAPS` entry plus a description that names `method`, `sireId`, `semenSku`, `heatDetection`, `technicianId`, `nitrogenTankLevelPct`).
+- Positive regression: `exportToolSchemas()` declares those keys and `breed method=ai semenSku=premium` reaches the AI branch.
+- Negative regression: `method=bogus` is still refused with `VALIDATION_ERROR` listing the allowed values.
 
-| Finding | Disposition | Evidence |
-| --- | --- | --- |
-| BG-01 | Corrected (scope: live mating path not shadowed; calving/ET path is) | `registry-livestock-depth.ts:995-1002`; `livestock-genetics.ts:538-550`; `advanced-reproduction.ts:352` |
-| BG-02 | Confirmed | `livestock-genetics.ts:851` |
-| BG-03 | Confirmed | `livestock-genetics.ts:739-750`; `registry-livestock-depth.ts:166-170` |
-| BG-04 | Confirmed | `livestock-genetics.ts:416-429,680-686` |
-| BG-16 (prior lead) | Confirmed resolved | `advanced-reproduction.ts:515-523` |
-| NEW-01 | New | `registry-livestock-depth.ts:999`; `livestock-genetics.ts:308-311`; `tool-codes.ts:942-956`; `rankability.ts:71-90` |
+## F-BG-05 (Medium) - Timed AI forgets the chosen sire/semen/heat detection and charges no straw or tank use
 
-Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new. Runtime not re-probed.
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` (`188-227`, record has no sire/semen fields), `#advanceReproductionNight` (`280-298`, `syncProtocolConception({args:{}})`), caller `src/farmbench/engine/labor-system.ts:545` (no insemination input); `SyncProtocolRecord` in `src/farmbench/engine/state/herd-state.ts`.
+- Why: the AI resolved by the protocol is not the AI the agent set up - `syncProtocolConception` falls back to `semenSku: 'standard'` and `heatDetection: 'synchronized'`, ignoring any sire/semen chosen at scheduling, and no semen fee or nitrogen-tank draw is charged (the direct AI path charges both, `husbandry.ts:445-540`). The synchronization premium buys a conception draw with default inputs.
+- Fix: persist `sireId`, `semenSku` and `heatDetection` on `SyncProtocolRecord` at scheduling, pass them into `syncProtocolConception` at Night, and charge the semen fee / draw the tank exactly like the breed AI path.
+- Positive regression: scheduling with `semenSku: premium` makes the Night conception probability equal `conceptionProbability({semenSku:'premium', heatDetection:'synchronized', ...})` and debits the premium fee.
+- Negative regression: a protocol with no semen args still resolves with the standard defaults and the standard fee.
+
+## F-BG-06 (Medium) - Manual parturition diverges from the Night calving path
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock` (`1460-1575`) versus `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (`295-344`) and `src/farmbench/engine/livestock-tick.ts:1780-1862`.
+- Why: the manual path requires `daysBred >= gestation`, then rounds the litter (`Math.round(litterSize)`, so ewes always get 2), skips the seeded gestation-loss roll, skips the fractional `litterAccumulator`, skips dystocia, and does not stamp `lastFarrowingYearIndex/Day` for swine - which the sow rebreeding interval gate reads. A sow calved manually can be re-bred without the farrowing interval.
+- Fix: factor the Night calving settlement into one engine function (loss roll, accumulator, dystocia, farrowing stamp, birth movement, colostrum) and call it from both `parturitionLivestock` and `livestock-tick`.
+- Positive regression: a manual parturition can lose the pregnancy and a ewe's second lambing carries the fractional litter the Night path would produce.
+- Negative regression: a manual calving before the gestation day still returns `NOT_DUE`, and a successful manual calving still adds head and records a birth movement.
+
+## F-BG-07 (Medium) - Genetics premium/discount applies only at auction; welfare premium only at direct sale
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/tools/livestock/registry-livestock-depth.ts:341-345` (auction book value includes `geneticsBookValueAdjustment`) versus `src/farmbench/tools/livestock/registry-livestock.ts:2533-2582,2794-2801` (direct sale uses `defaultCullPriceCentsPerHead` + welfare multiplier) and `send_to_processing` (`markets.ts:1386-...`).
+- Why: the same animal is worth more at the ring if its herd EPDs are good, but worth nothing extra at the direct-sale or processor outlet; welfare raises the direct price but not the auction price. An agent optimizing genetic value is steered to one outlet by pricing alone, and the outlets disagree about the same herd's quality.
+- Fix: put the shared quality adjustments into one per-head quote helper (`geneticsBookValueAdjustment` + `welfarePremiumMultiplier` + condition) and call it from sell, auction and processing.
+- Positive regression: the same herd's per-head quote carries the same genetics premium and welfare multiplier on all three outlets.
+- Negative regression: an inbred herd still takes the discount and a low-welfare herd no premium.
+
+## F-BG-08 (Medium) - The genetics ledger cap silently prunes active ancestors
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/livestock-cohorts.ts#GENETICS_LEDGER_CAP` (`81`), `#appendGeneticsRecord` (`974-993`); consumers `src/farmbench/engine/livestock-genetics.ts#pedigreeAncestors` (`435-465`), `#resolveCalvingGenetics` (`506-552`).
+- Why: at 400 records the append removes the first dead/sold/culled record; when all records are active it shifts the oldest active record. Pedigree walks resolve parents by id in the current ledger, so evicted ancestors vanish and the inbreeding estimate silently drops; calving EPD lookups also lose the sire. No notice or status field reports the truncation.
+- Fix: retain ancestors referenced by active animals (pin records with children), or persist ancestors on the offspring record at birth (`ancestors` chain) so pedigree does not depend on ledger retention; disclose the cap/evictions in `get_genetics`.
+- Positive regression: with 400 active records and a new calf, the sire's record is still resolvable and the pair inbreeding matches the pre-cap value.
+- Negative regression: dead records are still pruned first, and the ledger stays at or under 400.
+
+## F-BG-10 (Medium) - Embryo transfer skips breeding readiness
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` (`388-393`).
+- Why: only donor/recipient species compatibility and recipient open status are checked; age (cow 450 d / ewe 240 d) and condition floors that `breedingReady` enforces for breed and sync are not applied, so a juvenile or thin herd can be made pregnant by a 250,000c transfer.
+- Fix: reuse `isBreedingReady(recipient)` (already in the same module, `97-125`) before charging.
+- Positive regression: a 200-day-old recipient is refused with `BREEDING_NOT_READY` and no cash moves.
+- Negative regression: a mature open recipient still transfers.
+
+## F-BG-01 (Medium, prior) - The pair inbreeding value is taken from a parent before the pedigree coefficient
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/livestock-genetics.ts#selectMatings` (`322-332`).
+- Why: `sire.inbreedingPct ?? dam.inbreedingPct ?? inbreedingForPair(...) ?? inbreedingCoefficient(...)` uses a parent's own coefficient for the progeny ceiling and skips the pair estimate whenever either parent has a value. Ledger candidates currently carry no `inbreedingPct`, so the tool path is mostly unaffected, but the helper is wrong for any caller that does supply one.
+- Fix: compute the pair first - `inbreedingForPair?.(sire.id, dam.id) ?? inbreedingCoefficient(sire.ancestors, dam.ancestors)` - and use recorded parent values only as a fallback.
+- Positive regression: a sire/dam pair sharing a grandsire is rejected above the ceiling even when a parent record carries `inbreedingPct: 0`.
+- Negative regression: unrelated candidates still return an accepted near-zero recommendation.
+
+## F-BG-11 (Low) - `schedule_sync_protocol` says timed AI resolves on the next Night but waits the protocol interval
+
+- Evidence class: source-verified.
+- Where: description `src/farmbench/tools/registry/advanced-reproduction.ts:26` versus `advanced-reproduction.ts#scheduleSyncProtocol` (`190-203`) and `#advanceReproductionNight` (`266-272`).
+- Fix: state the protocol's `daysToAi` (7/10/14) in the description or echo `aiDay`/`aiYearIndex` as the due date (the record already carries them).
+- Positive regression: the description matches the resolved `aiDay` returned to the agent.
+- Negative regression: an overdue protocol still resolves on the first Night at or after its due date.
+
+## F-BG-12 (Low) - The ET parturition forecast row clamps the day but not the year
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/advanced-reproduction.ts:453-477`.
+- Why: `dueDay: Math.min(365, clock.day + gestationDays)` with `dueYearIndex: clock.yearIndex` puts a transfer late in the year on day 365 of the current year rather than the correct day of the next year. The row is `forecastOnly`, so settlement is unaffected, but the projection misleads.
+- Fix: compute the absolute ordinal and split it into year/day like the breed handler (`husbandry.ts:551-560`).
+- Positive regression: a day-300 transfer of a 283-day gestation projects into the next year on the right day.
+- Negative regression: a day-1 transfer still projects within the same year.
+
+## F-BG-13 (Low) - The donor stamp sums EPDs across records
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/advanced-reproduction.ts#donorGeneticsStamp` (`336-358`).
+- Why: for each trait it adds every donor record's value, so a donor with two records has double the EPD; the stamp then overstates the donor's merit in every ET calf.
+- Fix: average (or take the most recent active record) per trait instead of summing.
+- Positive regression: a donor with two records yields the mean EPD, not the sum.
+- Negative regression: a single-record donor is unchanged.
+
+## F-BG-03 (Low, prior) - `replacementRate` can return a negative share
+
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/livestock-genetics.ts#replacementRate` (`362-378`).
+- Why: `(cullRate + mortalityRate - growthRate)` is rounded without a lower clamp, so growth above cull+mortality yields a negative "share" that flows into projection displays.
+- Fix: clamp the result to `0..1`.
+- Positive regression: cull 0.1, mortality 0.02, growth 0.2 returns 0, not -0.08.
+- Negative regression: the normal case is unchanged.

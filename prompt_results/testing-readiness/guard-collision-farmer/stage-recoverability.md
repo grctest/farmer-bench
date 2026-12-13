@@ -1,30 +1,30 @@
-# Stage: session recoverability
+# Stage: recoverability
 
-Whether a valid call still succeeds in the next round after a collision
-rejection.
+Design intent: the prompt asks that after a rejection a valid call still succeeds in the next round, and `lat.md/tools.md#Dispatcher sessions` describes the round and lock bookkeeping.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Three-strike lock | failing call key | `lockedCalls` | sets lock at 3 failures | none | clears next phase | `lockedCalls` monotonic on rollback | `LIMIT_REACHED` + `lockedUntilPhase` | none | `dispatcher.ts:1059-1087,1244` | source-verified |
-| Lock recovery metadata | n/a | n/a | `phaseLockRecovery` | none | next phase | n/a | `clearingPhase`, `expectedRecoveryTick` | none | `dispatcher.ts` (`phaseLockRecovery`); `lat.md/runner-internals.md:29` | source-verified |
-| Success clears strikes | n/a | n/a | failure bookkeeping | none | n/a | deletes failure key on success | n/a | n/a | `dispatcher.ts:1598-1600` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | envelopes carry codes and recovery hints. |
+| Reachable | Yes | any rejected call. |
+| Executed | Yes | rejections charge a round (`src/farmbench/runner/dispatcher.ts:743-753`). |
+| Effective | Yes | the next distinct valid call proceeds; only `end_phase`/`end_day` are exempt from the budget (`:1017-1030`). |
+| Observable/recoverable | Yes | `lockedUntilPhase` and `phaseLockRecovery` are attached to lock rejections (`:1075-1087`, `:1253-1265`). |
+| Settled/durable | Yes | failure locks clear with the phase; the failure key is `name + hash(args)` (`:1069`). |
+| Repeatable/economical | Yes | deterministic per phase. |
 
-## Trace
+## Per-stage trace
 
-- A lock is keyed by `name:hash(args)` and scoped to the phase
-  (`lockedUntilPhase: 'next phase'`); it does not block other tools or a
-  different argument set.
-- On a successful call the failure counter for that key is deleted
-  (`dispatcher.ts:1598-1600`), so a corrected retry is not locked out.
-- `ROUND_BUDGET_EXHAUSTED` does not consume the session's ability to call
-  `end_phase`/`end_day`, which are exempted from the budget guard
-  (`dispatcher.ts:1009-1010`), so the session can always advance to a new phase
-  and clear a phase lock.
+- **Round charge:** a rejection consumes a session round unless it is a read-only call in reflection (`:749-751`).
+- **Collision consequence:** with the budget already spent, every non-exempt call - including a "valid" one - returns `ROUND_BUDGET_EXHAUSTED`; recovery is `end_phase`/`end_day`, both exempt.
+- **Failure lock:** the third identical failing call locks that exact key for the phase and returns `LIMIT_REACHED` with `lockedUntilPhase: 'next phase'` (`:1070-1087`, `:1250-1266`).
+- **Different call:** a different tool or different args has a different key and is not locked.
+- **Bankruptcy:** on a bankrupt run only `reflect` and `get_*` remain callable; mutation recovery requires ending the run (`src/farmbench/runner/invoke-guards.ts:13-20`, `dispatcher.ts:1207-1217`).
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/runner/dispatcher.ts#invokeToolCore`, `#rejectedToolEnvelope`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional by source reading. Recovery is explicit (`lockedUntilPhase`,
-`clearingPhase`, `expectedRecoveryTick`) and a valid call in the next round is
-not blocked by a prior collision. Not runtime-probed.
+Recoverability is phase-scoped, not immediate: after the collision the agent must end the phase (or switch to a read/reflect call) before a mutation can succeed. The 3-strike lock means the same call cannot be retried to learn its way out; a different argument set is required (F47-3 documents the code transition).

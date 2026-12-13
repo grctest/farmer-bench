@@ -1,39 +1,30 @@
-# Stage 6 — Settlement
+# Stage 6 - Settlement
 
-Do field-specific hail losses flow into harvested bushels, revenue and claims?
+Question: do field-specific hail losses flow into harvested bushels, revenue and any claims?
 
-## What works
+## Bushels
 
-- `hailQualityFactor` enters `physicalQuality` (`agronomy.ts:1766`), which is a
-  settled input to `advanceFieldCrop`; lower quality means lower realised
-  yield at harvest, so hail reaches bushels and revenue.
-- Hail-killed stands are marked `failed` (`agronomy.ts:1915-1928`), which the
-  harvest and replant paths treat as near-zero value.
-- Event financial losses for asset damage use `eventLossCents` with the
-  event's compound factor (`events.ts:929`), so severe overlapping events
-  price higher.
+Field-specific hail intensity enters `physicalQuality` (`hailDamageFactor`) and the young-stand kill gate. `physicalQuality` is one channel of `dailyQualityProduct`; the Night average becomes `dailyQuality`, then `qualityHistory` -> `seasonQualityIndex` -> `cumulativeQuality` -> `biologicalYieldPerAcre` and harvest yield. A stand killed by hail settles `failed` with cumulative quality capped at 0.02.
 
-## What is broken or missing for an AI agent
+Because intensity is per field, harder-hit fields do settle lower yields - the per-field chain is real. The unit bug does not change settlement here (the damage factor itself is 0..1); it corrupts the *reported* percentage and every reader that decides replant/grade from it.
 
-- **Loss is not field-specific at settlement.** Because out-of-swath fields
-  keep 0.3 of regional intensity, the harvested-bushel difference between a
-  hit and a miss field is muted; "field location changes the bottom line" is
-  only weakly true.
-- **No hail claim/indemnity settlement.** `heat_dome`/`hail` are not in an
-  insured peril path that pays out; the agent cannot recover losses the way the
-  persona implies ("file insurance").
-  [Enhancement-pass correction: a hail-keyed prevented-planting indemnity does
-  settle (`insurance-engine.ts:92-100,438-538`) and crop-loss claims settle from
-  policy terms (`:799-894`). What is absent is a claim keyed to the swath's
-  per-field loss - see corrected HS-07.]
-- **Kill is coarse.** A field is either fine or `failed`; there is no graded
-  stand reduction settling partial hail loss for mature crops.
-- **Profit is a proxy.** There is no per-event P&L attribution for hail, so the
-  agent cannot read whether a scouting/replant decision paid.
+## Other event settlement
 
-## Fix
+A hail event also:
+- can take the grid down (`GRID_OUTAGE_EVENT_IDS` includes hail through `STORM_OUTAGE_EVENT_IDS`) and open a power outage;
+- applies structure and machine storm damage (`STORM_DAMAGE_EVENT_IDS` includes hail through `applyStructureWeatherDamage`/`applyMachineStormDamage`) using `eventSeverityMagnitude`;
+- opens a hail incident whose response actions post repairs costs.
 
-1. Remove the background floor so per-field losses actually differ at harvest.
-2. Add a hail indemnity path priced from the per-field realised loss.
-3. Grade stand loss rather than a binary fail.
-4. Emit a per-event loss record that the observation surface can sum.
+These are real cash/condition effects, but they are regional-event effects, not swath-position effects: they do not depend on where a field sits in the band.
+
+## Revenue
+
+Revenue is harvested quantity times the engine sale quote. Hail changes revenue through reduced bushels and through the flower grade collapse caused by the double-percentage bug (HS-01). Hail does not change the market price.
+
+## Claims
+
+Hail is a prevented-planting event and force majeure (`insurance-engine.ts`). The generic crop-loss notice + APH settlement is the only indemnity path; there is no hail-event-linked claim id. The hail incident's repair costs are posted to `repairs`/`cash`, and insurance may cover the loss only through the ordinary year-end yield settlement.
+
+## Stage verdict
+
+Field-specific losses reach bushels and revenue: yes. Claims: generic only. The per-field severity is not correctly carried into the decision readouts.

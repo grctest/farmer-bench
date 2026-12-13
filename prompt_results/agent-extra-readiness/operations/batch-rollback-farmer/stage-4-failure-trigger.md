@@ -1,32 +1,22 @@
 # Stage 4 - Failure trigger
 
-Does a mid-batch failing step abort deterministically and skip later calls?
+## Path
 
-## Evidence matrix
+`invokeBatch` inspects each `ToolEnvelope` from `invokeToolInternal` (`dispatcher.ts:1729-1736`). `ok` is derived in `invokeToolCore` from the tool status: `status === 'ok' || 'queued' || 'partial'` (`dispatcher.ts:1610-1611`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | A failing tool returns `ok:false`; the agent sees the code/status. |
-| Reachable | Yes | Any rejected/errored call inside a batch. |
-| Executed | Yes | `if (!result.ok)` branch (`dispatcher.ts`, 1717). |
-| Effective | Yes | `restoreSessionMutable` then `break` (1728-1739) stops the loop. |
-| Observable | Yes | Failed call keeps its own envelope; earlier calls are rewritten with `ROLLED_BACK`. |
-| Settled/durable | Yes | Store truncated to checkpoint (`truncateRunAfter`, stage 5). |
-| Repeatable | Yes | Same failure set produces the same lock/strike result. |
+On the first `!result.ok`:
 
-## Trace
+- `CERT_EXAM_FAILED` with exactly one call is the documented exception: no restore, the fee and retry cooldown commit (`:1738-1747`; covered by `tests/unit/runner/invoke-batch-rollback.test.ts:135`).
+- Otherwise `restoreSessionMutable(session, snapshot)` runs (`:1748`), the batch may be charged one round (`:1749-1755`), and the loop `break`s (`:1759`). Later calls are never invoked.
 
-- **Tool/schema:** any registered tool.
-- **Registration/availability:** failing call passes or fails the normal guards in `invokeToolCore`.
-- **Handler:** `invokeToolInternal` returns the rejection envelope (`dispatcher.ts`, 938-985).
-- **Engine mutation:** handler may have mutated state before returning `ok:false` (partial mutation), which is exactly why restore runs.
-- **Scheduler/Night caller:** `end_phase` failures also roll back later effects because it is last.
-- **Persisted state/invariants:** restore truncates durable rows (`session-snapshot.ts`, 151-159).
-- **Observation/alert:** envelope `code`, `status`.
-- **Ledger/NAV:** corrected to restored hash/NAV (1756-1782).
-- **Source symbol:** `src/farmbench/runner/dispatcher.ts#invokeBatch`.
-- **Evidence class:** source-verified.
+## What works
 
-## Result
+- The trigger is the envelope, not a thrown error, so a tool that returns a rejected envelope (validation, budget, lock, domain rejection) still triggers rollback.
+- A thrown handler exception is classified in `invokeToolCore` (`:1477-1493`) and converted to a rejected envelope, which also triggers rollback; the classification distinguishes agent input (`VALIDATION_ERROR`) from programming faults (`HARNESS_ERROR`).
+- `results` only contains executed calls, so no later call can mutate state after the restore.
+- Envelopes for earlier successful calls are rewritten to `ok:false`, `code:VALIDATION_ERROR`, `reason:'ROLLED_BACK'`, `rolledBack:true`, `failedIndex` (`:1803-1814`), so the agent is told those effects were undone.
 
-Functional. One documented exception: a single-call batch failing with `CERT_EXAM_FAILED` does **not** restore - the exam fee and retry cooldown are meant to commit (1718-1727). Later calls are always skipped after `break`.
+## What is missing
+
+- The failed call's own envelope is returned but not cached (`:1791` only runs when `failedIndex === -1`), which is correct for retry; the failure strike survives rollback by design through the monotonic merge in `restoreSessionMutable` (`session-snapshot.ts:122-134`).
+- The exception path can leave `harnessErrors` behind - finding F1 in [findings-and-fixes.md](findings-and-fixes.md).

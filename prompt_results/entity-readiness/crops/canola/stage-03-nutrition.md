@@ -1,47 +1,32 @@
-# Stage 03 - Nutrition (canola)
+# Stage 03 - Nutrition: good and bad
 
-**Stage question:** Does the 80 lb/ac N reference drive real N/P/K uptake, sufficiency stress and harvest export on the 50 lb/bu basis, does canola receive **no** automatic legume N credit, and are over-application, stale lime and wet-ground losses modelled?
+**Verdict: Fully functional.** The 80 lb/ac reference, beta uptake, Liebig sufficiency, burn factors and harvest export run for canola, and the legume N credit is structurally absent.
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass (`fertilise_field`, `get_nutrient_status`) | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass (whole-field) | source-verified |
-| Effective | Pass (uptake, sufficiency, export, no legume credit) | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Partial (whole-field export settles; zone harvest does not) | source-verified |
-| Repeatable & economical | N/A (nutrition stage) | source-only |
+Reference N is 80 lb/ac; fertiliser, beta uptake and harvest export move N/P/K; low sufficiency reduces the N stress factor; export at 60 bu/ac debits the pool on the 50 lb/bu basis; canola receives no automatic legume N credit; over-application, stale lime, fall N on wet ground and a late top-dress are priced.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| 80 lb/ac N reference | `src/farmbench/catalog/data/crops/canola.json:103` | source-verified | present |
-| Uptake shape | `src/farmbench/engine/nutrient-demand.ts:58` | source-verified | present |
-| Target-yield demand (50 bu/ac, 154 kg N/ha) | `src/farmbench/engine/nutrient-demand.ts:204-210` | source-verified | present |
-| Per-unit removal: 1.6 lb N/bu, 0.7 P2O5, 0.5 K2O | `src/farmbench/engine/nutrient-demand.ts:339-344` | source-verified | present |
-| 50 lb/bu test weight | `src/farmbench/core/units.ts:36` | source-verified | present |
-| `cumulativeBetaUptake` / `betaUptakePeak` | `src/farmbench/engine/nutrient-demand.ts` | source-verified | live |
-| `applyCropNutrientUptake` | `src/farmbench/engine/crop-nutrients.ts` | source-verified | live in agronomy |
-| `settleCropNutrientsAtHarvest` | `src/farmbench/engine/crop-nutrients.ts`; called `src/farmbench/engine/crop-completion-harvest.ts:606-613` | source-verified | whole-field only |
-| `nitrogenStressFactor` | `src/farmbench/engine/yield.ts:98-108` | source-verified | live |
-| **No legume N credit** from a preceding soybean/alfalfa/cover | `src/farmbench/engine/nutrient-recommendations.ts:261-270` (credit is only for alfalfa/dry-bean predecessors, and is a corn recommendation); `src/farmbench/engine/crop-quality.ts:624-636`; `src/farmbench/engine/field-history.ts:61-72` | source-verified | excluded |
-| Denitrification / leaching on wet ground | `dailyDenitrificationLossKgHa`, `nutrientMassBalance` in `src/farmbench/engine/soil.ts` | source-verified | exported |
+| Reference N = 80 lb/ac | Present | `canola.json` `nitrogen_reference_lb_ac: 80`; read by N guidance, work-order planning and economics | source-verified |
+| Fertiliser -> N/P/K | Live | `fertilizer.ts#fertilizerNutrientApplication`; unknown product ids rejected at the boundary | source-verified |
+| Beta uptake and peak | Live | `nutrient-demand.ts#cropUptakeShapes.canola` ({N 3/3.5, P 3.8/2.5, K 2.5/4}); `cumulativeBetaUptake`/`betaUptakePeak` over the elapsed GDD interval | source-verified |
+| Soil draw | Live | `crop-nutrients.ts#applyCropNutrientUptake` (min of demand and pool per nutrient) | source-verified |
+| N stress factor | Live | `nitrogenStressFactor((uptake + fixation) / potential)` is the single N sufficiency writer | source-verified |
+| Harvest export at 50 lb/bu | Live | `NUTRIENT_REMOVALS.canola` is per bushel (yieldUnit `bu`); `settleCropNutrientsAtHarvest` removes net export capped by the soil pool; the 50 lb/bu test weight is used where canola bushels convert to mass (`crop-completion.ts#BUSHEL_LB.canola = 50`) | source-verified |
+| No automatic legume N credit | Live | `legumeNCreditForCrop('canola')` = 0; harvest credit is soybean-only; +2% rotation quality is explicitly ineligible for canola | source-verified |
+| Denitrification / leaching | Live | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` in the agronomy flux pass | source-verified |
+| Lime correction and staleness | Live | `applyLime`/`phQualityFactor`; `soil-grading.ts#limeStaleStatus` + `#limeStalenessYieldFactor` | source-verified |
+| Late top-dress | Live | `nutrient-timing.ts#isTopDressPastCutoff`; `#splitNitrogenEfficacy` | source-verified |
+| 80 lb/ac not replaced by a generic default | Met | The reference comes from the canola catalog row; the gross uptake baseline is a separate biological number (target 50 bu/ac, below the 60 bu/ac ceiling) | source-verified |
 
-## End-to-end trace
+## Trace
 
-`fertilise_field` -> `fertilizerNutrientApplication` -> `applyNutrientFlux` -> agronomy `cropNutrients` (beta uptake, sufficiency) -> `nitrogenStressFactor` -> harvest `settleCropNutrientsAtHarvest` -> soil pool debit; `nutrientMassBalance` closes.
-
-## Source-verified specifics
-
-- The defining negative test passes: canola is not a legume and is explicitly excluded from the legume +2% quality credit, and no legume N credit is added for it. An agent following soybean sees no free N bonus on canola.
-- `canola.json` has `nitrogen_credit_lb_ac: null`, so canola banks no credit for a successor either.
-- 60 bu/ac at 1.6 lb N/bu implies ~96 lb N removal against an 80 lb/ac reference - the recommendation is below removal at the ceiling, i.e. a recommendation, not a cap.
-
-## Gaps
-
-- `settleCropNutrientsAtHarvest` is only called from the whole-field completion; the zoned harvest commit (`crop-zone-commit.ts:488-497`) does not debit the soil pool. (Part of CAN-01.)
+- Tools: `fertilise_field`, `schedule_fertigation`, `get_nitrogen_guidance`, `get_crop_guide` -> `tools/registry-work-orders.ts#createFertilizerWorkOrder` -> `engine/crop-operations.ts#applyFertilizerWorkOrder` -> `applyNutrients`/`applyLime`.
+- Growth: agronomy tick -> `applyCropNutrientUptake(soil, stand, gdd)`.
+- Export: `applyHarvestCompletion`/`settleZonedHarvest` -> `settleCropNutrientsAtHarvest`.
+- Persisted: `field.soil` pools, `stand.soilNutrientUptakeKgHa`; soil invariant in `assertStateInvariants`.
+- Observation: `get_field_status.soil`, `get_nutrient_status`, N guidance.
+- Ledger: input purchase cost only.

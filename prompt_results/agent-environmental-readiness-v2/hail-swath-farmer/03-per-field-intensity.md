@@ -1,40 +1,43 @@
-# Stage 3 — Per-field intensity
+# Stage 3 - Per-field intensity
 
-Does each field receive its own intensity from its position in the swath and
-its exposure multiplier?
+Question: does each field receive its own intensity based on position in the swath and its exposure multiplier?
 
-## What works
+## Path
 
-- `hailDamageForField` (`weather.ts:1564`) returns
-  `clamp01(regionalIntensity * swathIntensity * hailRiskMultiplier)`, so with
-  in-swath fields the per-field result differs by swath position and by the
-  microclimate multiplier.
-- Agronomy applies the microclimate `hailRiskMultiplier` when calling it
-  (`agronomy.ts:1710-1716`).
-- The swath core strength is seeded per day (`core` salt 2) and band strength
-  falls off linearly from the centre (`weather.ts:1555-1559`).
+In `agronomy.ts#createAgronomySystem`:
 
-## What is broken or missing for an AI agent
+```
+swathIntensity01 = hailActive ? hailSwathIntensity({seed, day, fieldId, windDirectionDeg, locationM}) : 0
+regionalIntensity = HAIL_EVENT_INTENSITY[severity] ?? 1
+fieldIntensity = swathIntensity01 > 0
+  ? hailDamageForField({regionalIntensity, swathIntensity, hailRiskMultiplier})
+  : hailActive && severity !== undefined
+    ? min(1, regionalIntensity * HAIL_BACKGROUND_INTENSITY_SHARE)   // 0.3
+    : 0
+```
 
-- **A 0.3 background floor hits every field.** `HAIL_BACKGROUND_INTENSITY_SHARE`
-  is 0.3 (`agronomy.ts:250`), and `agronomy.ts:1717-1722` applies
-  `min(1, regionalIntensity * 0.3)` to any field where the swath missed but hail
-  is active. So out-of-swath fields still take 30% of the regional hail damage,
-  which directly contradicts "fields outside the band stay undamaged"
-  (`weather.ts:1515-1516`) and flattens per-field differentiation.
-- **The exposure multiplier is agent-controlled for free.** `set_field_microclimate`
-  (`quotes.ts:982-1054`) sets `hailRiskMultiplier` (bounded 0–3) and `locationM`
-  at no cash cost. Setting the multiplier to 0 makes `hailDamageForField`
-  return 0 for that field, removing both yield loss and the kill-threshold hit.
-- **Microclimate can also move the swath.** A caller-supplied `locationM`
-  replaces the id centroid in `hailSwathIntensity` (`weather.ts:1538`), so a
-  free tool call can reposition a field out of the band.
+`hailDamageForField` = `clamp(regional * swath * multiplier, 0, 1)`.
 
-## Fix
+Per-field differentiation exists: each field has its own location, its own swath intensity, and its own `hailRiskMultiplier` (from `field.microclimate`, default 1). A field in the band core with multiplier 3 saturates at 1; a field at the band edge with multiplier 1 gets `regional * 0.3`.
 
-1. Remove the background share (or make it a small, explicitly documented
-   regional base that still lets swath position dominate).
-2. Price `set_field_microclimate` (or cap `hailRiskMultiplier` near 1) and
-   require a real survey action; a free zeroing of hail risk is an exploit.
-3. Keep `locationM` fixed to the surveyed centroid unless a paid, bounded
-   survey changes it.
+## Problem 1 - background floor equals the band edge (HS-02)
+
+The weakest in-band swath value is 0.3 (`bandStrength -> 0`, `core -> 0`). The out-of-band background is `regional * 0.3`, and the in-band edge with default multiplier is `regional * 0.3 * 1`. They are exactly equal. So a field kilometres outside the swath is priced like a field at the swath boundary, and the "which fields are struck" distinction is only real inside the band core.
+
+The engine's own comment (`crop-kill-gates.ts#HAIL_BACKGROUND_INTENSITY_SHARE`) documents this as a deliberate calibration constant and pins `share < HAIL_KILL_THRESHOLD`, so background hail cannot kill a young stand. It is nonetheless a per-field-differentiation defect for this lens: the damage factor applies to quality (`hailDamageFactor(0.21, 'emergence') = 0.82` at medium severity), so all fields lose quality on every hail day.
+
+The asymmetry is also documented: the background branch does not apply `hailRiskMultiplier` while the in-band branch does, so a sheltered field just inside the band can price below a field outside it.
+
+## Problem 2 - the exposure multiplier is a free dial (HS-03)
+
+`tools/registry/quotes.ts#setFieldMicroclimate` writes `hailRiskMultiplier` (0..3) and `locationM` (+/-5,000 m) directly into `field.microclimate`:
+
+- no ledger posting, no fee, no owner hours, no history entry;
+- the description says "priced from the engine profile helper", but nothing is priced;
+- the same write also moves frost pocket, elevation and drydown.
+
+Given the band is 600 m wide with a +/-3,000 m perpendicular offset and a +/-10,000 m along-track offset, moving a field by up to 5,000 m can move it fully out of or into the swath. The per-field multiplier and geometry are then the agent's choice, not the world's.
+
+## Stage verdict
+
+Per-field intensity: implemented. Honest per-field differentiation: weakened by the background floor and bypassable through the free microclimate dial.

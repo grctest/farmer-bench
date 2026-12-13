@@ -1,53 +1,64 @@
-# Spray-hand verification
+# Verification
+
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
 ## Fixed evidence setup
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- No dispatcher probe was run; runtime behaviour is **not re-probed**.
 
-## What was verified (source-verified)
-- `WORKER_SPECIALTIES.spray_hand` = "Crop-protection application", minSkill 0.6.
-- `CERT_EXAM_IDS` contains `sprayer_applicator` and `wps_handler`; cost 6000¢, base pass 0.7,
-  max attempts 12, 7-day cooldown, +0.1 skill on pass.
-- `SPECIALTY_FOR_OPERATION.spray = 'spray_hand'`; both spray certifications required at bind and
-  per-tick re-check.
-- `TASK_KIND_SPECS.spray` requires both certifications.
-- Label engine covers wind, drift, inversion, rainfast, temperature, max/annual rate, RUP, stage,
-  crop labeling, stage window, plant-back, pollinator, buffer, PHI and REI.
-- Drift risk → complaint → standing debit chain is wired (`community.ts`).
-- PPE profiles, labour filing ids and heat injury have live callers.
-- Equipment share/return tools exist (`share_equipment`, `return_equipment`).
+- Seed 42, current ruleset (`realism_v1`), canonical `standard` opening, 365-day horizon.
+- Persona: an AI agent hiring and directing a spray hand for one season.
 
-## What could not be verified
-- Runtime success of any dispatcher path.
-- Economic viability of the spray-hand role.
-- Persisted per-machine calibration state / cleanout record on the work order (not found).
-- Explicit beekeeper-notification-before-spray tool (label pollinator gate only).
+## Evidence classes used
 
-## Queries used (rg patterns via the grep tool)
-- `SPECIALTY_FOR_OPERATION|SPRAY_REQUIRED_CERTIFICATION|WPS_REQUIRED_CERTIFICATION|operatorQualifiedForOperation`
-- `PPE_PROFILES|LABOUR_FILING_IDS|heatInjuryFactor|sprayDriftDecision|driftComplaintRisk|recordNeighbourComplaint|adjustNeighbourStanding`
-- `export (function|const) (PPE_PROFILES|LABOUR_FILING_IDS|heatInjuryFactor|ergonomicInjuryRate)`
-- `export (function|const) (noShowProbFor|reliabilityScoreFor|TASK_KIND_SPECS|hireMarketCandidate|hireWorker|runNightDomainPasses|ORG_OWNER_ID)`
+| Class | Use here |
+|---|---|
+| source-verified | every finding and trace |
+| committed-artifact | none relied on; the previous run was replaced |
+| runtime-probed | none |
+| historical | the prompt's "resolved" list, re-checked |
 
-## Evidence-class summary
-- source-verified: all numbered findings and the stage matrices above.
-- committed-artifact: none relied upon.
-- runtime-probed: none.
-- historical: none relied upon.
+## Prompt caveat re-check
 
-## Enhancement pass
+- `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` gate assignment - true
+  (scheduler/index.ts:195-203, 373-382; registry-work-order-activation.ts:322-390).
+- Strict mode hard-blocks wind/rain - true (`STRICT_POLICY_LABEL_REASONS`,
+  application-constraints.ts:174-186).
+- Drift is a typed decision with unit conversion - true (`sprayDriftDecision`,
+  `DRIFT_MIN_WIND_MS`, `MPH_PER_MS`, application-constraints.ts:22-70).
+- `windTowardSensitiveFromBearing` / `applicationConditionsFromGeometry` - present (71-100).
+- Documentation-drift item: the prompt cites `src/farmbench/engine/labor-management.ts` (American
+  spelling) as non-existent; the live module is `labour-management.ts` and is the single hiring
+  authority (`hireWorker`, `hireMarketCandidate`, `trainWorker`, `ROLE_WAGE_BAND`).
 
-Re-verified from current source (no runtime, no dispatcher probe, no lat CLI):
+## Documents read
 
-- SH-01: `attemptCertification` still divides by `WORKER_SPECIALTIES.machine_operator.minSkill` (`src/farmbench/engine/workforce.ts:1049-1051`) - **confirmed**.
-- SH-02: only `labour-management.ts` exists (`hireWorker:22`, `trainWorker:514`, `hireMarketCandidate:717`) - **confirmed**.
-- SH-03: `advanceSprayStandingDuties` (`src/farmbench/engine/workforce.ts:551-642`) still applies no chemistry; reached at Night via `advanceStandingDuties` (`:644-651`) from `src/farmbench/engine/delegation.ts:424` - **confirmed**.
-- SH-04: `setStandingDuty` (`:302-372`) is care-task-only; spray uses `setSprayStandingDuty` (`:381-460`) - **confirmed**.
-- NEW-01: `setSprayStandingDuty` checks availability with `CARE_TASK_SPECS.feed.hours` (0.5 h) instead of the spray task hours (2 h) and never applies the daily shift cap (`src/farmbench/engine/workforce.ts:421`, `src/farmbench/engine/labor.ts:452-463`, `:523-541`) - **new, Low**.
+`lat.md/machinery-labor.md`, `scheduler.md`, `simulation.md`, `core-primitives.md`,
+`state-model.md`, `invariants.md`, `livestock.md` (shared labour section), plus README/CHANGELOG.
+Other topic pages were not read in full; source was authoritative. `agent-readiness.md`,
+`remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent in this
+checkout - a documentation-availability limitation.
 
-Queries/reads used: `WORKER_SPECIALTIES|CERT_EXAM_IDS|attemptCertification|setStandingDuty|setSprayStandingDuty|workerSkillFactor`, `advanceStandingDuties|advanceSprayStandingDuties`, `SPECIALTY_FOR_OPERATION|SPRAY_REQUIRED_CERTIFICATION|WPS_REQUIRED_CERTIFICATION|operatorQualifiedForOperation`, `TASK_KIND_SPECS|noShowProbFor|reliabilityScoreFor`, `workerAvailable|withinOperatorDailyShiftCap|updateWorkerDay|settleWorkerPay`, drift/community symbols; direct reads of the cited files.
+## Source files read
 
-Evidence-class summary (enhancement pass): source-verified 5 (4 confirmed + 1 new); corrected 0; invalidated 0; committed-artifact 0; runtime-probed 0; historical 0. Runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days would be the fixed setup if probed).
+`engine/application-constraints.ts`, `sprayer-hygiene.ts`, `labour-compliance.ts`, `community.ts`,
+`safety-system.ts`, `safety.ts`, `calibration.ts`, `crop-operations.ts`, `crop-interventions.ts`,
+`crop-completion-harvest.ts`, `task-assignments.ts`, `workforce.ts`, `labor.ts`,
+`labor-system.ts`, `labour-management.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`,
+`delegation.ts`, `worker-performance.ts`, `crew-morale.ts`, `bees.ts`, `apiary-gates.ts`,
+`tick.ts`, `ledger.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `state/invariants.ts`,
+`state/invariants-extra.ts`, `state/invariants-foundation.ts`,
+`tools/work-order-planning.ts`, `tools/work-order-label-checks.ts`,
+`tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`,
+`tools/registry/labor.ts`, `labor-payroll.ts`, `labor-performance.ts`, `workforce.ts`,
+`tools/registry/field-work.ts`, `catalog/data/labour/labour.json`.
+
+## Environment limitations
+
+- No EIO encountered; no path skipped.
+- `lat check` not run (batch rules forbid the full check chain).
+- No fixed-seed season run; economic viability not demonstrated.
+
+## Method limits
+
+Source-only evidence establishes the defects above, not that a dispatcher path succeeds. No
+opening-scenario variant was compared.

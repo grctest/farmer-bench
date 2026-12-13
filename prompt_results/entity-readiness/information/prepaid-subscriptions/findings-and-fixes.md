@@ -1,155 +1,84 @@
-# Findings and fixes - prepaid information subscriptions
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. No Critical or High finding: all four feeds are catalogued,
-purchasable once per term, source-bound for fee waiver/lag/fidelity, and expire on every benefit
-path.
+Six findings: **0 Critical · 0 High · 0 Medium · 6 Low**. Every entry names an exact source symbol
+and a positive and negative regression scenario. No source, test, catalog, config or `lat.md` file
+was modified by this audit.
 
-| Id | Severity | Title |
-| --- | --- | --- |
-| SUB-02 | Medium | `get_subscriptions` hides expired feeds and offers no renewal/enabling tool |
-| SUB-01 | Low | `subscriptionWaiver` is true for free sources even without a subscription |
-| SUB-03 | Low | `subscriptions` id array retains expired ids until the next purchase; no Night prune |
-| SUB-04 | Low | `pruneExpiredSubscriptions` is a redundant alias of `activeSubscriptions` |
-| SUB-05 | Low | Kind-scoped `subscriptionNoiseMultiplier` still drives the headline, scouting and strip trials |
-| SUB-06 | Low | 365-day term with inclusive expiry yields 366 calendar days of benefit |
-| SUB-07 | Low | `adviceSubscriptionMultiplier` default branch grants `advisory` fidelity to any covered fall-through kind |
+## PS-01 (Low) — Expiry transition is silent
 
----
+- Evidence: `get_subscriptions` lists `activeSubscriptions(...)` only (`info-economy.ts:565-573`);
+  no subscription alert exists (`observe-alerts.ts` has no subscription reference); the observe
+  info slice publishes the catalogue with `enablingTool: 'subscribe'`
+  (`src/farmbench/engine/observe.ts:3463-3470`).
+- Impact: after expiry the feed vanishes from the status tool and the agent must infer it from a
+  multiplier returning to 1.
+- Fix: include an `expired` array (with expiry dates) in `get_subscriptions` and/or emit a
+  bounded notice in `observeAlerts` naming `subscribe` within N days of expiry.
+- Positive regression: a feed expiring tomorrow appears in an `expiring`/`expired` list with the
+  `subscribe` enabling tool.
+- Negative regression: an active feed is never listed as expired, and its multipliers stay < 1.
 
-## SUB-02 - Expired feeds are not observable from the status tool
+## PS-02 (Low) — Subscription invariant bounds but does not pin catalog terms
 
-- Severity: Medium. Evidence class: source-verified.
-- Location: `src/farmbench/tools/registry/info-economy.ts:556-587` (`get_subscriptions` returns
-  `activeSubscriptions` only), versus `src/farmbench/tools/registry/info-advice.ts:407-430`
-  (the only place that reports expired ids + `enablingTool: 'subscribe'`).
-- Why it matters: an agent checking `get_subscriptions` after a term ends sees no feed and no
-  hint that it expired or how to renew; it must guess to call `get_advice` with no source. That
-  is material agent friction for a prepaid entity whose whole loop is buy -> use -> renew.
-- Fix: in `get_subscriptions`, also return `expired: (info.subscriptionRecords ?? []).filter(r => !infoNotExpired(r, current))`,
-  `renewable: SUBSCRIPTION_CATALOG` ids that are expired, and `enablingTool: 'subscribe'`
-  when any is expired (reuse the block already in `get_advice`).
-- Regression scenarios:
-  - Positive: buy `market_news`, advance 366 days, call `get_subscriptions` -> expired list
-    contains `market_news` and `enablingTool` is `subscribe`.
-  - Negative: with an active `market_news`, the expired list is empty.
-- Re-verified: `info-economy.ts:556-587` still returns `activeSubscriptions` only; the expired-id +
-  `enablingTool:'subscribe'` block is still only at `info-advice.ts:407-430` (source-verified).
-- Fix assessment: **Valid as written.** Reuse the `get_advice` block; only add `enablingTool` when
-  the expired list is non-empty so the response shape stays stable.
+- Evidence: `assertSubscriptions` (`src/farmbench/engine/state/invariants-community.ts:284-320`)
+  checks a known id, unique ids and numeric bounds (`costCents ≥ 0`, `0 ≤ noiseMultiplier ≤ 1`,
+  `lagReductionDays ≤ 365`, `coveredSourceIds` is an array) but never compares them with
+  `SUBSCRIPTION_CATALOG`, despite its comment claiming a forged cost would be caught (`281-284`).
+- Impact: a tampered or migrated save can carry a near-zero noise multiplier or free cost and pass
+  validation, changing the price of information silently.
+- Fix: compare each record's `costCents`, `noiseMultiplier`, `lagReductionDays` and
+  `coveredSourceIds` with `subscriptionDefinition(record.subscriptionId)`.
+- Positive regression: a record with `noiseMultiplier: 0.01` fails the invariant.
+- Negative regression: a record produced by `createActiveSubscription` passes.
 
-## SUB-01 (Low, corrected) - Misleading waiver label
+## PS-03 (Low) — `noiseMultiplier` is accepted at the boundary and silently ignored
 
-- Severity: Low. Evidence class: source-verified.
-- Location: `src/farmbench/tools/registry/info-advice.ts:736`
-  (`subscriptionWaiver: visitCostCents === 0`).
-- Why it matters: sources with `costCents: 0` (farm_lender, extension_bulletin, neighbour_coffee
-  and, corrected in this pass, equipment_dealer - `info-network.ts:106-114`) report
-  `subscriptionWaiver: true` even when no subscription exists, so the label does not mean
-  "a subscription waived this".
-- Fix: compute `const waived = source.costCents > 0 && visitCostCents === 0;` and report that.
-- Regression scenarios:
-  - Positive: free source with no subscription -> `subscriptionWaiver: false`.
-  - Negative: `market_analyst` with `market_news` -> `subscriptionWaiver: true`, cost 0.
-- Re-verified: `info-advice.ts:734-736` unchanged; four zero-cost sources, not three
-  (`info-network.ts:56-135`) (source-verified).
-- Fix assessment: **Valid as written.** It covers all four zero-cost sources.
+- Evidence: `noiseMultiplier` is in the broad validation key set (`input-schema-fallbacks.ts`
+  `raw.all`), but is not declared on `subscribe`'s schema, so Ajv accepts it while
+  `unsupportedToolArgs` only inspects declared keys (`runner/tool-validation.ts:157-183`); the
+  handler never reads it (`info-economy.ts:461-467`).
+- Impact: a caller can believe it tuned the feed's fidelity when nothing happened; no state changes.
+- Fix: reject undeclared-but-known keys in `unsupportedToolArgs` (or add `noiseMultiplier` to the
+  audited unsupported set for `subscribe`).
+- Positive regression: `subscribe {subscriptionId:'market_news', noiseMultiplier:0.01}` is rejected
+  with `unsupportedArgs`, or the value is echoed as ignored.
+- Negative regression: a valid `subscribe` call still succeeds.
 
-## SUB-03 - Id array not pruned
+## PS-04 (Low) — Dead capacity constant
 
-- Severity: Low. Evidence class: source-verified.
-- Location: `src/farmbench/tools/registry/info-economy.ts:480, :527-535`;
-  `src/farmbench/engine/info-subscriptions.ts:138-143`.
-- Why it matters: `infoNetwork.subscriptions` keeps expired ids until the next `subscribe`.
-  Nothing grants benefit from that array (all benefits read `subscriptionRecords`), so this is
-  cosmetic/invariant drift only.
-- Fix: prune `subscriptions` in the same Night/read path that prunes records, or drop the array
-  and derive it from `subscriptionRecords`.
-- Regression scenarios:
-  - Positive: after 366 days `subscriptions` no longer contains the expired id.
-  - Negative: an active id remains.
-- Re-verified: `info-economy.ts:527-535` rewrites `subscriptions` from retained records on
-  purchase; nothing else reads the array except the bounded-array invariant
-  (`invariants-sensing-marketing-water.ts:582-589`) (source-verified).
-- Fix assessment: **Valid as written.** Deriving the array from `subscriptionRecords` removes the
-  second representation entirely and is the lower-risk option.
+- Evidence: `MAX_SUBSCRIPTIONS = 12` (`info-economy.ts:112`, checked `499-505`) versus four catalog
+  feeds and the invariant cap `SUBSCRIPTION_CATALOG.length` (`invariants-community.ts:288`).
+- Impact: misleading limit; the handler cap can never bind, and a future catalog growth past 4
+  would make the invariant reject a handler-legal state.
+- Fix: derive both from `SUBSCRIPTION_CATALOG.length` (or a single exported constant).
+- Positive regression: the invariant and handler use the same limit for a 5-feed catalog.
+- Negative regression: duplicates of an active feed are still rejected by `ALREADY_ACTIVE`.
 
-## SUB-04 - Redundant prune alias
+## PS-05 (Low) — `advisory_desk` fee-waiver benefit is vacuous
 
-- Severity: Low. Evidence class: source-verified.
-- Location: `src/farmbench/engine/info-subscriptions.ts:138-143` (returns `activeSubscriptions`).
-- Why it matters: the "explicit exported reader" adds no unique behaviour and one caller
-  (info-economy.ts:480); it invites future divergence.
-- Fix: delete it and call `activeSubscriptions`, or make it the only implementation that
-  `activeSubscriptions` delegates to.
-- Regression scenarios:
-  - Positive: both functions return identical arrays for an expired record.
-  - Negative: an active record is retained by both.
-- Re-verified: `info-subscriptions.ts:138-143` is still a one-line delegation to
-  `activeSubscriptions`; the single caller is `info-economy.ts:480` (source-verified).
-- Fix assessment: **Valid as written.** Deleting the alias is preferable to keeping two names.
+- Evidence: `advisory_desk` covers `farm_lender` and `equipment_dealer`
+  (`info-subscriptions.ts:72-84`), both with `costCents: 0` (`info-network.ts:95-114`); the
+  description promises waived visit fees.
+- Impact: the most expensive feed (60,000¢) delivers only noise reduction; the economic result is
+  not demonstrated.
+- Fix (evidence or pricing): either add a genuinely priced covered source, or state in the
+  description that the desk's value is fidelity only; a committed fixed-seed artifact would settle
+  the economics.
+- Positive regression: with `advisory_desk` active, a covered lender read reports the 0.55
+  fidelity multiplier and `costCents: 0`; if a priced source is added to its coverage,
+  `subscriptionWaiver: true` appears.
+- Negative regression: an uncovered veterinarian read is still charged its full fee and fidelity 1.
 
-## SUB-05 - Kind-scoped noise path still live
+## PS-06 (Low) — Purchase result and persisted expiry differ by one day
 
-- Severity: Low. Evidence class: source-verified.
-- Location: `src/farmbench/engine/info-subscriptions.ts:158-169` (`subscriptionNoiseMultiplier`),
-  used at info-economy.ts:568-572, :952-954, and via :207-222.
-- Why it matters: the prompt describes source-bound benefit, but the headline multiplier,
-  scouting and strip trials use kind-scoped products. The tool labels the headline "not
-  per-source" (info-economy.ts:572), so it is disclosed, not hidden.
-- Fix: route scouting and strip trials through the focus/source-scoped helpers, or document the
-  kind-scoped paths in `lat.md/information-programs.md#Sensors and subscriptions`.
-- Regression scenarios:
-  - Positive: a `weather_premium` feed does not change a `market` scouting focus.
-  - Negative: an `agronomy_service` feed still lowers the `nutrient` focus multiplier.
-- Re-verified: `info-subscriptions.ts:158-169` unchanged; kind-scoped uses at
-  `info-economy.ts:568-572` (labelled "not per-source" at `:572`) and `:952-954`; scouting at
-  `info-subscriptions.ts:207-222` (source-verified).
-- Fix assessment: **Needs improvement.** `scout_field_visit` carries only a focus, not a source id,
-  so it cannot be routed through a source-scoped helper without extending its API; documenting the
-  kind-scoped path in `lat.md/information-programs.md#Sensors and subscriptions` is the realistic
-  half of the fix, and the strip-trial call site should be named explicitly.
-
-## SUB-06 (Low, citation corrected) - Term off-by-one
-
-- Severity: Low. Evidence class: source-verified.
-- Location: `durationDays: 365` in `SUBSCRIPTION_CATALOG` (`src/farmbench/engine/info-subscriptions.ts:39, :52, :65, :78`), consumed at `src/farmbench/engine/info-subscriptions.ts:108`, and
-  `src/farmbench/engine/info-state.ts:324-332` (inclusive expiry).
-- Why it matters: a feed bought day 1 is still active on day 1 of the next year (366 inclusive
-  days), a one-day over-grant.
-- Fix: store `expires = addInfoDays(startedAt, durationDays - 1)` or make expiry exclusive.
-- Regression scenarios:
-  - Positive: day 366 after purchase -> inactive.
-  - Negative: day 365 -> active.
-- Re-verified: `addInfoDays` (`info-state.ts:307-316`) plus the `<=` comparison at `:328-331`
-  yields 366 inclusive calendar days for a 365-day term (source-verified). The original line 108
-  citation pointed at the consumer, not the literal 365.
-- Fix assessment: **Valid as written.** `durationDays - 1` keeps the inclusive comparison and gives exactly 365 days; making expiry exclusive touches every benefit path and is riskier.
-
-## SUB-07 - Default advisory fidelity branch
-
-- Severity: Low. Evidence class: source-verified.
-- Location: `src/farmbench/engine/info-subscriptions.ts:286`.
-- Why it matters: any covered source whose kind is not one of the named branches silently receives `advisory` fidelity. Today farm_lender (`lender`) relies on this; a future feed could grant fidelity to an unrelated kind by accident.
-- Fix: make the default branch return 1 and add explicit `lender` handling.
-- Regression scenarios:
-  - Positive: an unknown covered kind gets multiplier 1.
-  - Negative: `advisory_desk` still lowers `equipment_dealer` fidelity.
-- Re-verified: `info-subscriptions.ts:286` is the default `['advisory']` branch; `farm_lender`
-  has kind `lender` (`info-network.ts:96-104`) and is covered by `advisory_desk`
-  (`info-subscriptions.ts:80`) (source-verified).
-- Fix assessment: **Valid as written.** Add the explicit `lender` branch in the same edit, or
-  `farm_lender` loses its `advisory_desk` fidelity benefit.
-
-## Enhancement pass summary
-
-| Id | Disposition | Notes |
-| --- | --- | --- |
-| SUB-01 | Corrected | fourth zero-cost source `equipment_dealer` omitted; severity unchanged |
-| SUB-02 | Confirmed | `get_subscriptions` still hides expired feeds |
-| SUB-03 | Confirmed | id array still not pruned outside `subscribe` |
-| SUB-04 | Confirmed | still a one-line alias |
-| SUB-05 | Confirmed | kind-scoped path still live; fix needs improvement (scouting has no source id) |
-| SUB-06 | Corrected | citation corrected (365 lives in the catalog rows, consumed at `:108`); arithmetic confirmed |
-| SUB-07 | Confirmed | default advisory branch still present |
-
-Totals: 5 confirmed, 2 corrected, 0 invalidated, 0 new. Severity mix unchanged: 1 Medium, 6 Low.
+- Evidence: result `expiresAt: addInfoDays(current, offer.durationDays)` (`info-economy.ts:544`) vs
+  record expiry `startedAt + durationDays - 1` (`info-subscriptions.ts:108-112`, inclusive by
+  `infoNotExpired`).
+- Impact: the agent sees one last-active day from `subscribe` and another from
+  `get_subscriptions`.
+- Fix: publish the record's `expiresYearIndex`/`expiresDay` in the result (or label the result day
+  as the first inactive day).
+- Positive regression: `subscribe`'s `expiresAt` equals the record expiry reported by
+  `get_subscriptions`.
+- Negative regression: a read on the reported last-active day still gets the benefit, and one day
+  later does not.

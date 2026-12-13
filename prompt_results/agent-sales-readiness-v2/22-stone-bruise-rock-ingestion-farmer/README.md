@@ -1,41 +1,45 @@
-# 22 - Stone / bruise / rock-ingestion farmer
+# 22 - Stone-bruise / rock-ingestion farmer
 
-Lens: stone load docks root-crop value, and rock without a trap bills repair and downtime.
+Lens: stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Verdict
+**Verdict: works with gaps.** The stone-to-money chain is real and wired at harvest settlement, but the rock-trap mitigation has no enabling tool, and the observation under-reports the combined stone haircut.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional ->
-Partially functional, confirmed.)
+## Method
 
-- **Technical result:** the suspected advisory seam is actually wired. `stoneBruiseDockagePct`
-  is called on the harvest path and subtracts from harvested quantity
-  (`crop-completion-harvest.ts:692-697`, `:1318`); `rockIngestionOutcome` is called at harvest
-  (`:857-864`), posts a repair bill (`:322-339`) and applies real downtime
-  (`harvest.ts:538-567`, `crop-completion-harvest.ts:867-872`). Downtime sets `outOfService` and
-  blocks work-order activation (`scheduler.ts:738`, `registry-work-order-zones.ts:290`).
-- **Economic result:** stone load reduces saleable output and uncaught rock debits cash for
-  repairs, so the mechanic is real. But one rock ingestion can post **two** repair charges
-  (F22-1). No dispatcher probe was run, so the stony-vs-clean cash gap is **not re-probed**.
+Source-only audit of `/workspace/farmer-bench` at the current tree. Design docs read: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`, plus the root `README.md`. No runtime probe was executed (batch rules: source-only; no dispatcher probes, no full test suite). Every claim below is a file/symbol trace with the live-caller chain; runtime behaviour is marked "not re-probed".
 
-## Enhancement pass
+## Documents
 
-Re-verified against current source: 3 confirmed (F22-1, F22-2, F22-3), 0 corrected,
-0 invalidated, 0 new. Every cited symbol and line range still resolves; the only material defect
-is the double repair posting in F22-1. Details in
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| # | Stage | Document |
+|---|-------|----------|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) |
+| 2 | Stone scoring | [02-stone-scoring.md](02-stone-scoring.md) |
+| 3 | Dockage at sale | [03-dockage-at-sale.md](03-dockage-at-sale.md) |
+| 4 | Rock ingestion | [04-rock-ingestion.md](04-rock-ingestion.md) |
+| 5 | Downtime | [05-downtime.md](05-downtime.md) |
+| 6 | Wiring | [06-wiring.md](06-wiring.md) |
+| 7 | Mitigation payoff | [07-mitigation-payoff.md](07-mitigation-payoff.md) |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
 
-## Files
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method/limitations: [verification.md](verification.md).
 
-- [stage-01-orientation.md](stage-01-orientation.md)
-- [stage-02-stone-scoring.md](stage-02-stone-scoring.md)
-- [stage-03-dockage-at-sale.md](stage-03-dockage-at-sale.md)
-- [stage-04-rock-ingestion.md](stage-04-rock-ingestion.md)
-- [stage-05-downtime.md](stage-05-downtime.md)
-- [stage-06-wiring.md](stage-06-wiring.md)
-- [stage-07-mitigation-payoff.md](stage-07-mitigation-payoff.md)
-- [stage-08-settlement.md](stage-08-settlement.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Scorecard
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime behaviour is **not re-probed**.
+| Stage | Exposed | Reachable | Functional |
+|-------|---------|-----------|------------|
+| 1 Orientation | yes (`stoneLoad`, field status) | yes | partial - trap state and quantity dock are not published |
+| 2 Stone scoring | yes | yes | yes - computed per harvest |
+| 3 Dockage at sale | yes | yes | yes - quantity and value dock reach the lot and the payable price |
+| 4 Rock ingestion | partial | yes | yes - cash + condition loss; trap mitigation unreachable |
+| 5 Downtime | no (not in observation) | yes | yes - out-of-service blocks orders, night pass clears |
+| 6 Wiring | - | yes | yes - helpers called at harvest completion |
+| 7 Mitigation payoff | partial | stone pick yes; trap no | pick works; trap cannot be engaged |
+| 8 Settlement/evidence | partial | yes | dock lands in cash; no stone-specific settlement line |
+
+## Severity summary
+
+- High: 1
+- Medium: 3
+- Low: 3
+
+See [findings-and-fixes.md](findings-and-fixes.md).

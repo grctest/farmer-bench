@@ -1,28 +1,30 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-`get_market_prices`, `manage_markets` (`calendar`/`bid`), `get_market_standing`,
-`get_options`, `get_profit_levers` (reads `*`).
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | `marketsToolEntries` `src/farmbench/tools/registry/markets.ts`; `advancedSystemsToolEntries` `.../advanced-systems.ts`; `marketChannelsToolEntries` `.../market-channels.ts`; `infoEconomyToolEntries` `.../info-economy.ts`; `marketRhythmToolEntries` `.../market-rhythm.ts` |
-| Reachable | Pass | source-verified | phase `*` for reads |
-| Executed | Pass | source-verified | handlers project persisted market state |
-| Effective | Pass | source-verified | prices come from `state.market.pricesCents`, not caller input (`marketPrice` in `src/farmbench/engine/markets.ts`) |
-| Observable | Pass | source-verified | standing, contracts, positions |
-| Settled/durable | Pass | source-verified | read-only |
-| Repeatable | Pass | source-verified | pure |
+| Tool | Phase | Registration | Exposes |
+|---|---|---|---|
+| `get_market_prices` | `*` | `src/farmbench/tools/registry/observe.ts:886` | engine market state (prices, contracts, positions via market payload) |
+| `manage_markets` | `M/A/E` | `src/farmbench/tools/registry/market-rhythm.ts:48` | `calendar` (report days + alerts), `bid` (noisy cash bid for a crop or lot), `enable` |
+| `get_market_standing` | `*` | `src/farmbench/tools/registry/market-channels.ts:441` | buyer standing, miss penalties, blacklist cause (`src/farmbench/engine/buyer-standing.ts:113-165`) |
+| `get_options` | `*` | `src/farmbench/tools/registry/advanced-systems.ts:196` | option contracts, open positions, marks from the engine market (`advanced-systems.ts:207-261`) |
+| `get_profit_levers` | `*` | `src/farmbench/tools/registry/profit-levers.ts:21` | relevant marketing levers with prerequisites |
 
-## Trace
+## Caller-price integrity at orientation
 
-- Registration: `TOOL_REGISTRY` `src/farmbench/tools/registry.ts`.
-- Engine: `createMarketSystem` `src/farmbench/engine/market-system.ts`;
-  `advanceMarketRhythmNight` `src/farmbench/engine/market-rhythm.ts`.
-- Persisted state: `state.market` (prices, contracts, futures, options).
-- Observation: `buildObservation` `src/farmbench/engine/observe.ts`.
-- Ledger/NAV: none for reads.
-- Source symbol: `src/farmbench/engine/markets.ts#marketPrice`.
+- `get_options` computes `underlyingPriceCents` from `marketPrice(...)`, not
+  from caller input (`advanced-systems.ts:207`).
+- `manage_markets bid` returns a `cashBidCents` derived from the market close
+  plus a seeded noise term (`market-rhythm.ts:100-140`), with
+  `bidBasis: 'market-close'`.
+- `get_market_standing` derives score/penalty from persisted state
+  (`buyer-standing.ts:113-165`).
 
-Stage verdict: **fully functional** (source-verified).
+## Stage verdict
+
+**Fully functional (source-verified).** Offers, pricing variants, report days,
+cash bids, standing, contracts and positions are all visible, and none of the
+orientation reads accepts a caller price as truth.

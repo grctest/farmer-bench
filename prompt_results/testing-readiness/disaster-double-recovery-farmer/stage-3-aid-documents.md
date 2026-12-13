@@ -1,21 +1,49 @@
-# Stage 3 — Aid documents and prerequisites
+# Stage 3 - Aid documents
 
-Requirement: `evaluateDisasterAid` must require its own notice, documents and acre cap.
+Recovery path: `file_disaster_aid_documents` -> `claim_disaster_aid` ->
+`evaluateDisasterAid`.
 
-## Evidence matrix
+Design intent: [[lat.md/information-programs.md#Insolvency and support]] -
+disaster aid requires its own notice, documents and acre cap; a caller
+assertion cannot substitute.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `claim_disaster_aid` (`src/farmbench/tools/registry/disaster-aid.ts:86-324`); `evaluateDisasterAid` (`src/farmbench/engine/disaster-aid.ts:355-512`) | source-verified |
-| Reachable | Requires a filed acreage report and active crop insurance (`registry/disaster-aid.ts:60-68, 135`) | source-verified |
-| Executed | Event link, 30-day notice, documents, filing agreement, acres (`disaster-aid.ts:360-456`) | source-verified |
-| Effective | `UNLINKED_EVENT`, `LATE_NOTICE`, `MISSING_DOCUMENT`, `UNVERIFIED_DOCUMENT`, `INVALID_LOSS`, `INVALID_ACRES`, `NO_FILING` each return `paymentCents: 0` | source-verified |
-| Observable | Structured decision codes returned to the agent (`registry/disaster-aid.ts:179-219`) | source-verified |
-| Settled/durable | `recoveryKey` and pool accounting in the decision (`disaster-aid.ts:457-511`) | source-verified |
-| Repeatable/economical | Dedupe per event/field/year via `disasterAidDedupeKey` (`registry/disaster-aid.ts:71-78`) | source-verified |
+## Source verification
 
-## Trace
+- The filing tool
+  ([[src/farmbench/tools/registry/logistics.ts#logisticsToolEntries]],
+  `file_disaster_aid_documents`, logistics.ts:2150-2237) validates an event id,
+  a loss day inside 1..365 and not after the clock, positive acres within
+  `farmAcreageForAid`, an active event covering the loss day, and documents
+  from the closed `DISASTER_AID_DOCUMENT_IDS` set; it persists one
+  `AidFiling` (event, year, loss day, filed day, acres, documents) through
+  `recordAidFiling` (disaster-aid.ts:90-114).
+- `evaluateDisasterAid`
+  ([[src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid]],
+  disaster-aid.ts:363-531) requires the filing, the event active on the filed
+  loss day (`UNLINKED_EVENT`), a 30-day notice from persisted loss to persisted
+  filing (`LATE_NOTICE`, `DISASTER_AID_NOTICE_DAYS` = 30), exact document
+  agreement with the filing (`MISSING_DOCUMENT`/`UNVERIFIED_DOCUMENT`), filed
+  loss day and acres equal to the filing with acres within farm acreage
+  (`INVALID_LOSS`/`INVALID_ACRES`), and a positive remaining recovery cap.
+- `claim_disaster_aid` also requires a current-year acreage report and an
+  active insurance policy (`disasterProgramPrerequisites`,
+  registry/disaster-aid.ts:44-69), returns `NO_FILING`/`NO_LOSS_RECORD`
+  without a filing, and refuses a duplicate `disaster_aid:<kind>:<event>:<field>:<year>`
+  key (`ALREADY_FILED`, :250-263).
 
-The handler does not trust caller hints. It resolves the state-backed filing first (`registry/disaster-aid.ts:120-134`), then substitutes `filing.lossDay`, clamps acres to the filing and field, and uses the filing's documents (`registry/disaster-aid.ts:136-144`). `evaluateDisasterAid` re-checks the event on the loss day (`disaster-aid.ts:365-373`), the notice clock (`374-384`), unknown/missing documents (`385-400`), agreement between caller documents/loss/acres and the filing (`401-433`), positive acreage bounded by the farm (`434-447`), and that a filing exists (`448-456`).
+## State effect (source-derived)
 
-No finding: this stage is fully functional.
+Without a filing the claim returns `NO_LOSS_RECORD` and posts nothing. A
+filing with documents that differ from the claim returns `UNVERIFIED_DOCUMENT`.
+The caller cannot raise acres above the filing, the field or the farm.
+
+## Caveat
+
+The filing itself is caller-authored (loss day, acres, semantic document ids);
+the engine verifies the claim against it rather than against external evidence.
+That is the documented seam, but it means "documents" are attestations, not
+inspected artifacts.
+
+## Verdict
+
+Effective. Runtime not re-probed.

@@ -1,32 +1,49 @@
 # Stage 5 - Provenance registers
 
-Do `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` actually back the quoted base prices, or are they dead data?
+Do `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` actually back the quoted base
+prices, or are they dead data?
+
+**Verdict: Partially functional - the registers are live but do not cover base
+prices.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Provisional register is loaded and asserted | `src/farmbench/catalog/provisional.ts:53`; `src/farmbench/catalog/loader.ts:331-341` | source-verified | Live |
-| Source register is loaded and asserted | `src/farmbench/catalog/source-register.ts:63`; `loader.ts:331-341` | source-verified | Live |
-| Either register carries a base-price constant | no row in `provisional.ts` or `source-register.ts` for `BASE_PRICES_CENTS`/`DEFAULT_PRICE_PROFILES` | source-verified | **Fail** |
-| Required-id coverage is enforced | `REQUIRED_SOURCE_CONSTANT_IDS` `source-register.ts:1517+` | source-verified | Pass for listed ids |
-| Registers back other engine constants | e.g. fish price `provisional.ts:835`; options pct `:388-403` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Provisional register | many tagged estimates (weather, soils, fish price, FSA prices, ...) | `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` |
+| Coverage gate | asserts every tagged constant has a row | `src/farmbench/catalog/provisional.ts#assertProvisionalCoverage` |
+| Source register | rows with confidence/tolerance/edition; URLs null | `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` |
+| Required constants | 95-id list; no market base-price id | `src/farmbench/catalog/source-register.ts:1517-...` |
+| Base price backing | none: no crop base-price row in either register | grep `PROVISIONAL_REGISTER`/`REQUIRED_SOURCE_CONSTANT_IDS` for market/corn/price |
+| Actual base-price provenance | catalog crop `provenance.economics` | `src/farmbench/engine/scenario.ts:647-665` |
 
 ## Trace
 
-- `PROVISIONAL_REGISTER` is a list of `{constantId, value, owner, issue, tolerancePct, unit, sourceId, limitation}`.
-- `SOURCE_REGISTER` is a list of `SourceRecord` rows with citation, confidence, edition and test id.
-- `assertProvisionalCoverage` / `assertSourceRegister` validate shape and cross-links at catalog load.
-- Base prices are attributed through the crop catalog instead (`scenario.ts:647-665`).
+Both registers are consumed for many constants (provisional coverage fails
+closed; the source register drives provenance gap reports), so they are not
+dead data in general. But neither contains the market base prices: the market
+profile literals (`markets.ts:343-480`) are outside their coverage, and the
+catalog base prices are covered by catalog provenance rather than the register.
+The prompt's "untagged in both registers" suspicion is therefore true for the
+code-literal base prices, and false for the run-opening catalog prices, which
+do carry provenance.
 
 ## What works
 
-The registers are not dead data: they are loaded, validated and cross-referenced, and they back many engine constants. They also feed the evidence-status report.
+- Registers are enforced and reported.
+- Catalog crop prices carry per-crop provenance at run creation.
 
 ## What is broken
 
-They do not back the quoted base prices at all. A reader looking for the source of `BASE_PRICES_CENTS` in the registers finds nothing; the real binding is the crop catalog. The fallback literals are therefore unregistered.
+- The fallback base-price literals and seasonal peaks have no register row
+  (LO-4).
 
-## How to fix
+## Fix
 
-Register the fallback base-price constants (or delete them in favour of a required catalog) and note in the register that catalog crop economics is the live authority for base prices.
+Add the market fallback constants to `PROVISIONAL_REGISTER` and the required
+source ids (or remove the fallback), keeping the catalog provenance for run
+opening.
+
+## Evidence class
+
+source-verified.

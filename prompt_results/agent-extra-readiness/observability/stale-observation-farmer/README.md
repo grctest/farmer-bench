@@ -1,39 +1,64 @@
-# Stale-observation farmer audit
+# The stale-observation farmer - audit report
 
-Lens: can an AI agent distinguish a fresh reading from a stale one before acting, through the public tool surface over a 365-day season?
-
-- Prompt: `prompts/extra-prompts/observability/09-stale-observation-farmer.md`
-- Fixed setup: seed 42 (source audit; the prompt suggests `--seed 1` for a dispatcher probe), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe authorized, no model provider, no test/check chain run). Evidence is source-verified and committed-artifact/historical.
+Prompt: `prompts/extra-prompts/observability/09-stale-observation-farmer.md`
+Lens: the agent can distinguish fresh from stale readings before acting.
+Project: `/workspace/farmer-bench`.
+Evidence: **source-only**. No dispatcher probe, no live model, no app run. Runtime
+behavior is *not re-probed* (see [verification.md](verification.md)).
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged).** The freshness primitives are live and correct at their boundaries: `infoNotExpired` is inclusive and has many live callers, `offsetInfoDays` has a live caller, `imageryAlerts` fires *before* as well as after expiry and names `order_imagery`, and `sensorNoiseMultiplier` reaches installed sensors (including imagery confidence). The loop is not fully functional because retained imagery orders are never pruned, so once twelve orders exist a stale reading can no longer be refreshed even though the alert keeps telling the agent to order. The enhancement pass adds three surface defects: year-end orders are rejected by an invariant that compares day-of-year across a year wrap, the apply tool discards the engine's enabling-tool data, and the status `stale` count includes not-yet-stale readings.
+**FUNCTIONAL - freshness is live and correctly timed, with one Medium dead end.**
 
-## Enhancement pass
+The 365-day information algebra is one shared implementation
+(`infoNotExpired` is inclusive, `offsetInfoDays` is signed and clamped), imagery
+expiry is derived from the order date plus the product revisit band, and
+`imageryAlerts` fires *before*, at, and after expiry - not only after it. Every
+imagery alert carries `enablingTool: order_imagery`, and a stale prescription
+names `order_imagery` while a missing-zone rejection names `soil_test`.
+`sensorNoiseMultiplier` has real installed-sensor callers and the imagery
+confidence is computed from its multiplier.
 
-Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed). Counts: **3 confirmed / 1 corrected / 0 invalidated / 3 new**. Findings: [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary). The verdict is unchanged because the refresh dead-end (F-09-01) still stands; F-09-02 was downgraded to Low and NEW-01/02/03 were added.
+The Medium defect is the retained-order cap: imagery orders are capped at 12
+and never pruned, so after 12 lifetime purchases `order_imagery` fails forever
+and the ecosystem-market imagery evidence guard can no longer find a reading.
+Three Low findings cover an inverted stale/expiring severity, a year-boundary
+fallback for legacy orders without a stored expiry year, and a nominal
+"per-zone" prescription with no applied marker (repeat applications charge
+again).
 
-Technical result: staleness is detectable and dated, but the refresh path can dead-end.
-Economic result: not measured here (no live season run); the mechanic is not purely cosmetic because prescriptions consume fresh readings.
+Economic result: not assessed as a profitability question - the lens is
+freshness correctness.
 
-## Document index
+## Findings summary
 
-| File | Stage |
-| --- | --- |
-| [stage-1-tool-exposure.md](stage-1-tool-exposure.md) | Imagery order/prescription tools registered and callable |
-| [stage-2-date-arithmetic.md](stage-2-date-arithmetic.md) | `infoNotExpired` / `offsetInfoDays` |
-| [stage-3-reading-validity.md](stage-3-reading-validity.md) | `validUntilDay` from ordered date and revisit band |
-| [stage-4-stale-alert-timing.md](stage-4-stale-alert-timing.md) | `imageryAlerts` timing |
-| [stage-5-enabling-tool.md](stage-5-enabling-tool.md) | Stale reading names the refreshing tool |
-| [stage-6-sensor-noise.md](stage-6-sensor-noise.md) | `sensorNoiseMultiplier` reaches a sensor and confidence |
-| [stage-7-action.md](stage-7-action.md) | Refresh / apply a fresh reading and settle |
-| [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Fixed-seed year produces distinguishable freshness evidence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | What was verified and what was not |
+| id | severity | title |
+|----|----------|-------|
+| SO-01 | Medium | Imagery orders are capped at 12 with no eviction - imagery dies permanently |
+| SO-02 | Low | Stale/expiring severity is inverted and the `stale` count conflates both |
+| SO-03 | Low | Legacy orders without `validUntilYearIndex` expire across a year boundary early |
+| SO-04 | Low | Prescription is nominally per-zone and has no applied marker (repeat charge) |
+| SO-05 | Info | Alert message text omits the tool name; only the structured field carries it |
 
-## Design sources read
+Counts: 0 High, 1 Medium, 3 Low, 1 Info. Details and exact fixes in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Stage documents
+
+| stage (prompt section 3) | document |
+|---|---|
+| 1 Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) |
+| 2 Date arithmetic | [02-date-arithmetic.md](02-date-arithmetic.md) |
+| 3 Reading validity | [03-reading-validity.md](03-reading-validity.md) |
+| 4 Stale alert timing | [04-stale-alert-timing.md](04-stale-alert-timing.md) |
+| 5 Enabling tool | [05-enabling-tool.md](05-enabling-tool.md) |
+| 6 Sensor noise | [06-sensor-noise.md](06-sensor-noise.md) |
+| 7 Action | [07-action.md](07-action.md) |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+
+## Key design documents
 
 - `lat.md/information-programs.md#Information dating`
 - `lat.md/crops.md#Precision imagery and decision support`
-- plus the remaining non-test `lat.md` docs and root `README.md`.
+- `lat.md/information-programs.md#Sensors and subscriptions`
+- `README.md` (project root)

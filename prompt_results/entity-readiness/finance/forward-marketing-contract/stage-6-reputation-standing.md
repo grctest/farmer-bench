@@ -1,22 +1,43 @@
 # Stage 6 - Reputation and standing
 
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+
+## What is wired
+
+- `COUNTERPARTY` (`src/farmbench/engine/reputation.ts`) provides the well-known keys
+  (elevator, processor, landlord, contractors, regulator, coop, input supplier, ...). Buyer
+  standing is resolved per buyer id through `buyer-standing.ts#getBuyerStanding`, which
+  blends counterparty reputation with delivery standing, scales regulator compliance by
+  `REGULATOR_COMPLIANCE_WEIGHT = 0.25` and subtracts delivery-miss liability.
+- `reputationPriceMultiplier` and `reputationTermsMultiplier` price the forward at delivery:
+  `effectiveBasePrice * standing.priceMultiplier`, and the shortfall adder uses
+  `(2 - standing.termsMultiplier)`.
+- `recordDefaultReputation` is called on a **seller shortfall** (`marketing-contracts.ts`
+  ~1403) and on the deferred-pay **buyer default** branch (~1018). A granted default appeal
+  restores the recorded hit (`restoreDefaultReputation`, `APPEAL_REPUTATION_RESTORATION_POINTS
+  = 30`).
+- `recordBuyerSale` rewards a clean full delivery.
+
+## Gaps
+
+- The buyer-default branch that would remember a buyer default is unreachable because no
+  producer writes `buyer_default:<contractId>` (FWD-05).
+- The score-band blacklist (buyer standing low enough to be `blacklisted`) has no appeal
+  path: `appeal_contract_default` only accepts listed buyers
+  (`buyer-standing.ts#buyerStandingBlock`).
+- `appeal_contract_default` computes a seeded `uniform(...)` draw and then ignores it,
+  granting every eligible appeal; the draw is dead (FWD-09).
+
 ## Evidence matrix
 
-| Item | Detail | Source | Evidence |
-|---|---|---|---|
-| Counterparty registry | `COUNTERPARTY` | `engine/reputation.ts:18` | source-verified |
-| Buyer standing | `getBuyerStanding(state, buyer)` from persisted score + compliance | `engine/buyer-standing.ts:100-135` | source-verified |
-| Price multiplier | `reputationPriceMultiplier` | `engine/reputation.ts:109`; `marketing-contracts.ts:1098-1102` | source-verified |
-| Terms multiplier | `reputationTermsMultiplier` | `engine/reputation.ts:115` | source-verified |
-| Service-fee multiplier | `reputationServiceFeeMultiplier` | `engine/reputation.ts:127` | source-verified |
-| Buyer default memory | `recordDefaultReputation` after a buyer default | `marketing-contracts.ts:999` | source-verified |
-| Seller shortfall memory | standing hit + `recordDefaultReputation` | `marketing-contracts.ts:1334-1368` | source-verified |
-| Blacklist | buyer added to `blacklistedBuyers` on default | `marketing-contracts.ts:940-949` | source-verified |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Standing prices delivery terms | `settleDueForwardContracts`; `buyer-standing.ts#getBuyerStanding` | source-verified |
+| Default records reputation | `recordDefaultReputation` call sites | source-verified |
+| Buyer-default branch unreachable | no writer of `buyer_default:` in `src/` | source-verified |
+| Appeal draw is unused | `registry/market-channels.ts` `appeal_contract_default` (`granted = true`) | source-verified |
 
-## Trace
+## Verdict
 
-Delivery price is `effectiveBasePrice * standing.priceMultiplier`, where standing comes from persisted counterparty data, never a caller argument. A buyer default applies the published haircut, blacklists the buyer, lowers standing and calls `recordDefaultReputation`. A seller shortfall separately lowers standing and records a default; the code comments correctly keep the two directions distinct.
-
-## Stage verdict
-
-**Fully functional.** Standing is persisted and consequential in both directions.
+Partially functional: standing genuinely moves contract terms and a seller shortfall is
+remembered, but the buyer side's default memory and appeal are not reachable.

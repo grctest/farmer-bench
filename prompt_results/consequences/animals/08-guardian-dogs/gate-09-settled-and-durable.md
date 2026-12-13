@@ -1,15 +1,17 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Cash, receivables, inventory, NAV must post once and survive snapshots, replay and year rollover.
+**Verdict: pass (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Ledger authority | `postLedgerEntry` for chores (species-husbandry.ts:538), controls/disposal (predation.ts:218), liability (wellbeing-system.ts:274-290). |
-| Once-only guards | Same-tick chore guard (species-husbandry.ts:296-311); liability day stamp `NOTICE-GUARDIAN-LIABILITY-<id>-<year>-<day>` prevents re-posting (1408-1434); control ids `PRED-CTRL-<herd>-<n>` append-only (predation.ts:506). |
-| Cash truth | `finance.cashCents` recomputed from the ledger balance after every posting (species-husbandry.ts:562-565; predation.ts:222-229). |
-| NAV | `computeNav`/`scoreFarmRun` consume herd value and liabilities (scoring.ts). |
-| Durability | All stamps use absolute year/day ordinals; no year-boundary reset observed. |
+| Event | Ledger legs | Once-key / guard | Source |
+|---|---|---|---|
+| Feed / water care | feed/utilities debit; inventory or cash credit | same-day credit guard | `care.ts#creditCareReserves` |
+| Walk / yard chores | labor debit / cash credit | chore phase stamp | `species-husbandry.ts#performSpeciesChore` |
+| Predator control | repairs debit / cash credit | control record appended once | `predation.ts#installPredatorControl` |
+| Hygiene | bedding debit / cash credit | care stamps | `predation.ts#checkBarnHygiene` |
+| Disposal | veterinary debit / cash credit | paired death/disposal | `predation.ts#chooseDisposalMethod` |
+| Bite liability | losses debit / cash credit | notice stamp + incident history length 1 | `species-husbandry.ts#advanceHerdIncidentsNight` (:1405-1436) |
+| Dog purchase | livestock debit / cash credit | head cap | `registry-livestock-sales.ts#buyLivestock` |
+| Dog sale (if permitted) | cash debit; sales credit; book-value exit | movement row | `registry-livestock.ts#sellLivestock` |
+| Nightly dog death | livestock write-off | tick wrapper before/after value | `livestock.ts`:554-568, :651-661 |
 
-## Verdict: Fully functional
-Postings are balanced, once-guarded and derived from the ledger; stamps are ordinal and durable
-across the year boundary.
+Durability: ledger rows persist across snapshots and rollover; no dog-specific year reset exists. Replay cannot double-post the bite liability for the same incident because the notice stamp and history length are checked, though the stamp is per day. Evidence class: source-verified; replay not executed.

@@ -1,36 +1,29 @@
-# Stage 6 — Recovery
+# Stage 6 - Recovery: does the system work again after repair?
 
-Does the system work again after repair, or stay broken for the season?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `repair_burst_pipe` (`infrastructure.ts:599-604`) |
-| Reachable | Yes | phase `M/A/E` (`:602`) |
-| Executed | Yes | clears the stamp via `clearBurstFromField` (`:670-673`) |
-| Effective | Yes | `burstActive` becomes false, so `applyBurstFromField` unblocks irrigation (`water-rights.ts:1035-1043`, `1093-1107`) |
-| Observable | Yes | `burstActive`/`burstUntilDay` null in status |
-| Settled/durable | Yes | stamp and cost-posted marker removed (`water-rights.ts:1051-1058`) |
-| Repeatable/economical | Yes | can be called again next year |
-
-## Trace
-
-- `clearBurstFromField` strips `burstUntilDay` and `burstCostPosted` (`water-rights.ts:1051-1058`).
-- Irrigation feasibility and settlement both read the single gate
-  (`applyBurstFromField`, `water-rights.ts:1093-1107`), so the field is usable again after repair.
-
-## What works
-
-Recovery is real: the physical irrigation block is lifted and the field is not bricked for the season.
-The 21-day window also ends on its own even without repair.
+- A live burst physically blocks irrigation: `pipeBurstIrrigationGate` /
+  `applyBurstFromField` return `PIPE_BURST_ACTIVE` with `burstUntilDay` and
+  `enablingTool: repair_burst_pipe`, and the same gate is read at order time and at settlement
+  (`src/farmbench/engine/water-rights.ts#applyBurstFromField`,
+  `src/farmbench/engine/water-rights.ts` feasibility call sites, `src/farmbench/engine/agronomy.ts`).
+- `repair_burst_pipe` clears `burstUntilDay` and `burstCostPosted`, so irrigation feasibility returns
+  immediately after the paid repair instead of waiting out the 21-day window.
+- If the agent does not repair, the stamp expires after `BURST_REPAIR_WINDOW_DAYS` (21) through
+  `burstActive`, so the system does recover eventually.
 
 ## What is broken or missing
 
-None found for recovery. Note the burst notice remains in `state.notices` for the year, so a repaired
-but still-unwinterised field will not burst a second time that year; this is documented intent.
+- Recovery does not require winterisation: after repair the field is back in service and, because
+  of the once-per-year burst cap (Stage 4), cannot burst again that year - so the agent can skip
+  winterisation after a single paid repair.
+- The 21-day window is an absolute-day stamp; there is no observation of days remaining beyond
+  `burstUntilDay`.
+- Nothing distinguishes a repaired system from a never-burst system in the status read (other
+  than the absent stamp).
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/water-rights.ts#clearBurstFromField`,
-`src/farmbench/engine/water-rights.ts#applyBurstFromField`. Evidence class: source-verified.
+1. Re-arm the burst hazard after repair while the field is unwinterised (Stage 4 fix).
+2. Publish `burstDaysRemaining` in the status readout.
+3. Record the repair in `lastTileInspection`-style history so the agent can see it happened.

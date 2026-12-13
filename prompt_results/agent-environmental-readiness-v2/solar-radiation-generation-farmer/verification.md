@@ -1,61 +1,46 @@
-# Verification — solar radiation generation
+# Verification
 
-## What was verified
+What this audit checked, with which evidence class, and what it deliberately did not run.
 
-- `dailyWeather` computes day-varying `solarMj` from a clear-sky envelope,
-  cloud factor and the Ames anchor (`src/farmbench/engine/weather.ts:359-418`).
-- `forecastWeatherWithConfidence` publishes `solarMj` intervals
-  (`weather.ts:666-670`).
-- `AMES_ANCHOR.solarMjPerM2PerDay = 15.3` is a real station normal
-  (`src/farmbench/engine/calibrated-weather.ts:28`).
-- `convertFieldToEnergy` posts capital, records a structure and sets the
-  `energyUse` seam (`src/farmbench/engine/diversified-enterprises.ts:571-720`).
-- `energyKwhForDay` is linear in solar radiation (`diversified-enterprises.ts:111-120`).
-- `settleEnergyContracts` derives kWh from season solar, applies condition,
-  splits export, and posts cash (`diversified-enterprises.ts:766-924`).
-- The settlement tool sums all 365 days irrespective of clock day
-  (`src/farmbench/tools/registry/diversification.ts:269-284`).
-- `energyPaybackYears` uses the flat constant (`diversified-enterprises.ts:379-382`).
+## Method
 
-## What was NOT verified
+- Read-only source inspection under `/workspace/farmer-bench` (`src/`, `lat.md/`, `docs/reference/`, `tests/`).
+- No application run, no dispatcher probe, no test suite, no check chain and no model provider were used (batch rules). Fixed setup if runtime were used: seed 1, current single ruleset, standard opening, 365 days, public tool surface. Not executed - **not re-probed**.
 
-- No runtime probe of the dispatcher or tool invocation.
-- No 365-day simulation re-run; no numeric revenue comparison across radiation
-  years was metered.
-- Forecast skill/interval coverage was not scored at runtime.
+## Evidence per finding
 
-## Queries used
+| Id | Class | Re-checked in current source |
+|---|---|---|
+| SR-01 | source-verified | yes - `diversified-enterprises.ts:855-886,981-1003`; tool `diversification.ts:261-296` |
+| SR-02 | source-verified | yes - `diversified-enterprises.ts:379-382` |
+| SR-03 | source-verified absence | yes - `lifecycle-drivers-environmental.ts:1006-1012,609-646`; no energy scenario/driver; baseline artifact |
+| SR-04 | source-verified | yes - `diversified-enterprises.ts:85-94,282,908,913-928,969`; `power-system.ts:55-83` |
+| SR-05 | source-verified | yes - `diversification.ts:270-273`; `diversified-enterprises.ts:825-838` |
+| SR-06 | source-verified | yes - `diversified-enterprises.ts:384-398,791` vs postings `:713-765` |
+| SR-07 | source-verified arithmetic | yes - `ENERGY_ECONOMICS` vs 365-day horizon |
+| SR-08 | source-verified | yes - `diversified-enterprises.ts:687-706` vs `:855-906` |
+| SR-09 | source-verified | yes - `diversification.ts:67-74`; `diversified-enterprises.ts:830-837`; `calibrated-weather.ts:43-49` |
+| SR-10 | source-verified + committed artifact | yes - `diversified-enterprises.ts:85-103` |
+| SR-11 | source-verified | yes - `diversified-enterprises.ts:981-1003` vs `diversification.ts:478-507` |
 
-- `grep ENERGY_ECONOMICS|convertFieldToEnergy|settleEnergyContracts|energyPaybackYears` (`*.ts`)
-- `grep solarMj|AMES_ANCHOR|solarGddModifier` (`*.ts`)
-- `grep POWER_BUY_CENTS_PER_KWH|ENERGY_GRID_EXPORT_SHARE|ENERGY_SETTLEMENT_DAYS` (`engine/*.ts`)
-- `grep regimeWeatherForDay` (`*.ts`)
+## Checks that pass
 
-## Evidence summary
+- `solarMj` is generated per day with seasonal and cloud variation and validated (`src/farmbench/engine/weather.ts:414-423,527`).
+- Forecast confidence bands exist for solar (`src/farmbench/engine/weather.ts:620-681`).
+- Solar is anchored to the Ames station normals and the generator is normalized to the anchor (`src/farmbench/engine/calibrated-weather.ts:18-48`, `src/farmbench/engine/weather.ts:356,365-371`).
+- Conversion is a real mutation with once-keyed postings, structure, decommission payable and field lock-out (`src/farmbench/engine/diversified-enterprises.ts:638-797`; agronomy skip `src/farmbench/engine/agronomy.ts:1296-1306`).
+- Settlement meters kWh from capacity, PR, solar total and condition, posts once-keyed cash, and splits the export share to the export meter (`src/farmbench/engine/diversified-enterprises.ts:893-1025`; `src/farmbench/engine/power-system.ts:600-660`).
+- Settlement weather is the same regime-aware series as observation (`src/farmbench/tools/registry/diversification.ts:61-75` -> `src/farmbench/engine/weather.ts:1974-1986,2035-2066`).
 
-| Class | Count |
-| --- | --- |
-| source-verified | H1, H2, M1, L1 |
-| committed-artifact | 0 |
-| runtime-probed | 0 (not re-probed) |
-| historical | 0 |
+## Not verified
 
-## Fixed setup
+- Any actual 365-day solar/energy run (none exists - SR-03).
+- The realised annual kWh and revenue on a seed (arithmetic in [5-settlement.md](5-settlement.md) is from constants, not a run).
+- The p10/p90 forecast coverage at runtime.
+- Dashboard rendering of energy status.
 
-Seed 42, current ruleset, "standard diversified farm", 365 days. No model
-provider, no dispatcher probe, no lat CLI.
+## How to re-verify after fixes
 
-## Enhancement pass
-
-Re-verified every finding against current source with read/grep only (no bash, no runtime probe; runtime not re-probed).
-
-Queries used:
-
-- `read diversification.ts:40-90, 230-320, 440-520` - settlement tool summing `ENERGY_SETTLEMENT_DAYS` with no clock gate (`:268-284`); status energy sections (`:454-505`).
-- `read diversified-enterprises.ts:60-140, 360-420, 720-950` - economics (`:84-92`), floor share (`:108`), kWh conversion (`:111-120`), payback (`:379-382`), NAV delta (`:384-400`), season total (`:744-757`), settlement and once-key (`:766-924`).
-- `grep ENERGY_SETTLEMENT_DAYS|ENERGY_GRID_EXPORT_SHARE|energySeasonSolarMjTotal` - `:281`, `:284`, `diversification.ts:272,277`.
-- `grep POWER_BUY_CENTS_PER_KWH|catalogPowerPrices|exportCentsPerKwh` - `power-system.ts:52-82`; settlement tool does not pass a price catalog.
-- `read weather.ts:330-440, 1300-1390, 1920-1990` - solar curve is a pure function of (seed, day); year variation enters only through the climate regime.
-- `grep settleEnergyContracts\(` - the tool is the only caller.
-
-Evidence-class summary: all dispositions source-verified; none runtime-probed. Nothing in the corpus was committed-artifact or historical. The fixed-seed revenue comparison across radiation years was not metered (no runtime probe authorized).
+1. Create a session on seed 1, convert a field with `convert_field_to_energy technology=solar fieldId=...`, call `settle_energy_contracts` on day 100 (expect a not-due rejection) and on day 365 (expect one posting per site-year), then `get_enterprise_status` and reconcile `lastSettledKwhGenerated` with the published solar total.
+2. Compare `energyPaybackYears` before and after a structure-condition change; it must move.
+3. Run a two-year driver and compare a high-solar seed with a low-solar seed; energy revenue must track the solar totals above the floor.

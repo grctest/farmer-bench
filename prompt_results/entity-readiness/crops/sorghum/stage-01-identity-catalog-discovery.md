@@ -1,43 +1,38 @@
-# Stage 1 – Identity, catalog and discovery
+# Stage 01 - Identity, catalog and discovery (`sorghum`)
 
-**Stage question:** Does `sorghum` exist once, with the documented identity, seed population, GDD basis, stubble/storage flags, price and drought-hedge curve?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** id `sorghum`, name `Sorghum (millet)`; `loadCropCatalog`/`findCropDefinition`; `CROP_IDS`; `get_crop_guide`/`get_field_status`; 70,000 seeds/ac; stubble/storage flags; GDD 10/38/1,300; 110 bu/ac ceiling; 450c/bu; **no `WATER_STRESS_KY` entry** and generic fallback; no seed/programme alias collapses it into corn.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – `CROP_IDS` includes it; catalog loads it | source-verified |
-| Reachable | Pass – `findCropDefinition`/`get_crop_guide`/`get_field_status` resolve it | source-verified |
-| Executed | Pass – no alias collapses it into corn | source-verified |
-| Effective | Pass – 70,000 seeds/ac, 10/38/1300 GDD, 110 bu/ac, 450¢/bu | source-verified |
-| Observable & recoverable | Pass – guide/status expose window and stages | source-verified |
-| Settled & durable | N/A at this stage | — |
-| Repeatable & economical | N/A at this stage | — |
+Sorghum should be one canonical row with a unique high-heat GDD basis and a 56 lb/bu handling profile, distinct from corn.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Catalog id/display name | `src/farmbench/catalog/data/crops/sorghum.json:2-3` | SV | `sorghum` / "Sorghum (millet)" |
-| `CROP_IDS` includes sorghum | `src/farmbench/catalog/schemas.ts:43-49` | SV | present |
-| Storage-sensitive set includes sorghum | `src/farmbench/catalog/crops.ts:250-257` | SV | present |
-| Seeding 70,000 seeds/ac | `catalog/data/crops/sorghum.json:33-38`; `seed-populations.ts:229-265` reads `seeds/ac` directly | SV | planted = 70,000 |
-| Final stand fraction 0.85 | `sorghum.json:39` | SV | applied |
-| GDD base/upper/target 10/38/1300 | `sorghum.json:4-10`; `crop-zones.ts:142,161` | SV | consistent |
-| Stubble + storage flags | `sorghum.json:72` | SV | `stubble_crop`, `storage_sensitive` |
-| Yield ceiling 110 bu/ac, price 450¢/bu, N ref 100 | `sorghum.json:59-68,103` | SV | as documented |
-| Explicit Ky entry 0.65 | `yield.ts:195-217`; `waterStressCropIdFor` `yield.ts:233` | SV | **entry exists** |
-| Variety | `engine/varieties.ts:124-127` (`sorghum-1300gdd`) | SV | present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `get_crop_guide` `src/farmbench/tools/registry/observability.ts#getCropGuide`; `get_field_status` via `buildObservation` |
+| Catalog row | Pass | `src/farmbench/catalog/data/crops/sorghum.json` - 10/38/1300, May 15 - Jul 5 (optimal May 25 - Jun 20), 70,000 seeds/ac, 0.85 stand, Sep 15 - Oct 31 harvest, 110 bu/ac, 450c/bu, 100 lb/ac N reference, flags `stubble_crop`,`storage_sensitive` |
+| Canonical id | Pass | `src/farmbench/catalog/schemas.ts#CROP_IDS` includes `sorghum` |
+| Loader | Pass | `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` |
+| Seed population | Pass | `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`: 70,000 seeds/ac, band 40,000-150,000, final stand 59,500 |
+| GDD uniqueness | Pass | 10/38/1300 is sorghum's own triple |
+| Ceiling/price | Pass | 110 bu/ac, 450c/bu (distinct from corn's 460c spot reference) |
+| Handling profile | Pass | `src/farmbench/catalog/data/grain-handling.json` sorghum 56 lb/bu, severe 18%, safe 13-13.5% |
+| Flags | Pass | stubble/storage; `STORAGE_SENSITIVE_CROP_IDS` contains sorghum |
+| Varieties | Pass | `src/farmbench/engine/varieties.ts#VARIETIES.sorghum-1300gdd` matches the catalog GDD |
+| Specialty programme | Pass | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS.ip_sorghum` (40c/bu, SKU `seed-sorghum`) |
+| No corn alias | Pass | separate catalog id, seed product `seed-sorghum`, market crop `sorghum` (`src/farmbench/engine/markets.ts#marketCrop` maps only `corn_early` -> corn and `winter_wheat` -> wheat) |
 
 ## Trace
 
-public `get_crop_guide` → `findCropDefinition(catalog.crops, 'sorghum')` (`tools/registry/observability.ts`) → catalog JSON → guide publishes window/stages/forecast. Seed population path: `seedPopulationForCrop` (`seed-populations.ts:229`) sums `seedRateSeedsPerAcre` over `planting.seed_rates`; a `seeds/ac` rate returns its quantity verbatim (`seed-populations.ts:211`), so the 15,000 seeds/lb count row is not used for population.
+`plant_field` -> `TOOL_REGISTRY` -> `src/farmbench/runner/dispatcher.ts#availableToolsForState` -> `#normalizeToolArgKeys`/`#validateToolArgs` -> `invokeTool` -> `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` -> `src/farmbench/catalog/crops.ts#findCropDefinition` -> `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` -> `src/farmbench/engine/phenology.ts#createCropStand` -> persisted stand -> `buildObservation` -> `get_field_status`.
 
-## Source-verified specifics
+## Findings
 
-- The prompt's "no `WATER_STRESS_KY` entry" premise is stale: sorghum has an explicit `{ overall: 0.65 }`. `lat.md/crops.md:47` documents "sorghum uses Ky 0.65".
-- The 0.65 is deliberately shallower than corn's 1.3 overall / 1.5 flowering, so the drought hedge is explicit rather than emergent.
+No identity finding. The prompt's "no `WATER_STRESS_KY` entry" premise is stale: the current source has an explicit `sorghum` entry (see stage 04 and verification).
 
-## Gaps
+## Notes
 
-- Prompt/implementation drift on the Ky entry (Low, `findings-and-fixes.md` SOR-01). No capability gap.
+`get_crop_guide` publishes the sorghum final planting day explicitly (`catalogCrop.id === 'sorghum'` special case in `getCropGuide`). No runtime probe.

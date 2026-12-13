@@ -1,30 +1,35 @@
-# Stage: no stranded output (no unbacked lot, dangling work order, half-written payable)
+# Failure point 3 - No stranded output
+
+Objective: no unbacked inventory lot, dangling work order or half-written payable survives the failure.
 
 ## Evidence matrix
 
-| Axis | Evidence |
-| --- | --- |
-| Tool/schema | Engine state is immutable: handlers return a new state, never mutate in place (`lat.md/design-decisions.md#Immutable state`; `dispatcher.ts:1536`). |
-| Registration/availability | Rollback runs on every failed multi-call batch (`dispatcher.ts:1717-1740`). |
-| Handler | A handler that creates a lot/cash/receivable returns a new state; the failed call returns rejected. |
-| Engine mutation | `session.run = snapshot.run` discards the whole new state graph (`session-snapshot.ts:106`). |
-| Scheduler/Night caller | Work orders queued by an earlier call live in state and are discarded with it. |
-| Persisted state/invariants | Durable task/memory/grid rows past the checkpoint are deleted (`run-store.ts:1084-1111`). |
-| Observation/alert | Rolled-back envelopes report `rolledBack:true`. |
-| Ledger/NAV | Ledger rows are retained but content-addressed; `posting_watermark`/`event_watermark` reset to 0 so the next commit rescans and converges idempotently (`run-store.ts:1102-1113`). |
-| Source symbol | `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable`; `src/farmbench/persistence/run-store.ts#truncateRunAfterImpl`. |
-| Evidence class | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| State is one value | Yes | `session.run.state` holds inventory, work orders, obligations and ledger together (`src/farmbench/engine/state/types.ts#FarmState`). |
+| Rollback restores the whole state | Yes | `session.run = snapshot.run` (`src/farmbench/runner/session-snapshot.ts:106`). |
+| Grid is separate | Yes | Grid world rasters restored from cloned entries (`:141-147`). |
+| Store rows after checkpoint | Deleted for day log, snapshot, tasks, memory, grid, transcript (`src/farmbench/persistence/run-store.ts:1106-1111`). |
+| Ledger/event rows | Retained by design (`:1112-1114`, `lat.md/persistence.md:17`). |
+| Invariants on next commit | Yes | `assertStateInvariants` on validated ticks and persisted reads (`lat.md/invariants.md#Invariant hub`; `snapshot-storage.ts:343-348`). |
+| Executed | Not re-probed | Runtime not re-probed. |
 
 ## Trace
 
-1. Any lot/cash/receivable created by a handler is part of the returned `state`, assigned
-   into `session.run` only on success.
-2. On failure the reference is reverted, so the created graph is unreachable.
-3. Work orders and payables are entries in the same state graph and are discarded with it.
-4. The store truncation removes derived rows so the database prefix agrees with memory
-   (`lat.md/persistence.md#Run store`).
+- A mint in call 1 is part of the `FarmState` value; call 2's failure restores the previous state reference, so the lot, posting, work order and obligation disappear together.
+- The SQLite snapshot rows written by the failed batch are truncated; the next commit re-persists from the restored state.
+- Ledger/event normalized rows are content-addressed and intentionally kept so a retry converges (`run-store.ts:1112-1114`, comment at `:154-157`).
 
-## Verdict
+## Observed state changes, rejection codes, score effects
 
-Stage satisfied. No unbacked lot, dangling work order or half-written payable survives the
-failed batch; ledger rows that remain are content-addressed and re-converge on retry.
+| Path | Observation | Rejection code | Score effect |
+| --- | --- | --- | --- |
+| Unbacked lot | Removed with restored state | none | none |
+| Dangling work order | Removed with restored state | none | none |
+| Half-written payable | Removed with restored state | none | none |
+| Orphan ledger row in the table | Can survive if the retry does not recreate it | none | none by itself; replay/evidence may list it |
+| Invariant violation | Would throw on the next validated tick/read | `TypeError` from the hub; `INVALID_PERSISTED_DATA` on read | blocks the run |
+
+## Result
+
+**No stranded output in farm state.** The remaining exposure is evidence-table retention for a retry that takes a different path (F-54-2), not an unbacked asset.

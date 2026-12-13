@@ -1,46 +1,41 @@
-# Stage 4 - Decision reach
+# Stage 4 — Decision reach
 
-The noisy yield view feeds a real decision: strip-trial variety comparison and field scouting,
-whose pooled estimate can recommend a variety the agent can then plant.
+The monitor changes one real decision: it narrows strip-trial plot error, which feeds the pooled
+estimate, the 80% interval and the Night-computed variety recommendation. It does not reach any
+harvest-location or per-pass yield decision, because no such sensor-consuming path exists.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:line) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed - trial tool | Pass | `run_strip_trial` (info-economy.ts:829), `get_trial_results` (:1024) | source-verified |
-| Reachable | Pass | phase `*`, observe domain; field must exist, two registered varieties, cash and hours guards, info-economy.ts:842-989 | source-verified |
-| Executed - record | Pass | `createStripTrialRecord` with `noiseMultiplier`, info-economy.ts:956-975 | source-verified |
-| Executed - settlement | Pass | `settleStripTrialsNight` -> `settleStripTrialRecord` at year boundary, strip-trials.ts (Night section) | source-verified |
-| Effective - estimate | Pass | `stripTrialEstimate` returns noisy means, SE, 80% CI, confidence, strip-trials.ts:174-229 | source-verified |
-| Effective - decision | Pass | `stripTrialVarietyDecision` requires high confidence and CI excluding 0, strip-trials.ts:230-...; written to `recommendedVarietyId`, strip-trials.ts (settle) | source-verified |
-| Effective - agent consumes | Advisory | recommendation surfaces via `get_trial_results`; no automatic planting hook (grep found no consumer outside strip-trials.ts) | source-verified |
-| Observable | Pass | `get_trial_results` and `stripTrialAlerts` with `enablingTool`, strip-trials.ts alert section | source-verified |
-| Recoverable | Pass | `UNKNOWN_ID`, `VALIDATION_ERROR`, `INSUFFICIENT_FUNDS`, `NO_OPERATOR`, `LIMIT_REACHED` | source-verified |
-| Economical | Not verified | no fixed-seed run performed | historical/not probed |
+| Item | Exact source symbol | Evidence |
+|---|---|---|
+| Trial stores the band | `run_strip_trial` `info-economy.ts:946-971` | source-verified |
+| Band scales plot error | `trialYearResult` `strip-trials.ts:464` (`0.08 * noiseMultiplier`) | source-verified |
+| Pooled statistics | `stripTrialEstimate` `strip-trials.ts:200-232` | source-verified |
+| Confidence gate | `stripTrialVarietyDecision` requires `confidence === 'high'` and an interval excluding 0 (`strip-trials.ts:248-266`) | source-verified |
+| Night decision write | `settleStripTrialsNight` stores `recommendedVarietyId` and `decisionAnnualMeanDifference` (`strip-trials.ts:328-380`) | source-verified |
+| Public read | `get_trial_results`/`get_strip_trials` (`info-economy.ts:1025-1059`; `info-value.ts:57-65`) | source-verified |
+| Scouting reach | monitor kind `field_sensor` counts for pest/weed/stand in `scout_field_visit` and field pest advice (`info-economy.ts:646-655`, `field-work.ts:841-855`) | source-verified |
+| Harvest reach | none: harvest modules (`harvest.ts`, `harvest-summary.ts`, `crop-completion-harvest.ts`) contain no sensor reads | source-verified |
 
 ## Trace
 
-- Public tool/action: `run_strip_trial` (action `run_trial`), `get_trial_results`.
-- Registration/availability: phase `*`, no predicate.
-- Handler: info-economy.ts:829-1018 and :1030-1053.
-- Engine mutation: `createStripTrialRecord`; Night `settleStripTrialsNight` writes
-  `settledResults`, `settledAnnualMeanDifference`, `recommendedVarietyId`,
-  `decisionAnnualMeanDifference`, and mirrors to `state.stripTrials`.
-- Scheduler/Night caller: `settleStripTrialsNight`.
-- Persisted state/invariants: `infoNetwork.stripTrials` and `state.stripTrials`;
-  `assertStripTrials` (invariants-sensing-marketing-water.ts:74).
-- Observation/alert: `stripTrialAlerts`, `get_trial_results`.
-- Ledger/NAV: setup fee through `payCash`, info-economy.ts:990-994.
-- Symbols: `stripTrialEstimate`, `stripTrialVarietyDecision`, `settleStripTrialsNight`,
-  `trialYearResult`.
-- Evidence class: source-verified; runtime not re-probed.
+- Public action: `run_strip_trial`, then `get_trial_results` after year-end settlement.
+- Handler: `info-economy.ts:838-1059`.
+- Engine mutation: trial record, then Night writes settled results and recommendation.
+- Scheduler/Night: `settleStripTrialsNight` (`strip-trials.ts:328-380`).
+- Persisted state: `info.stripTrials` and mirrored `state.stripTrials`.
+- Observation: estimate with `confidence80`, confidence band, recommended variety.
+- Ledger/NAV: trial cost/owner hours; monitor purchase (stage 5).
+- Evidence: source-verified structural reach; no runtime probe.
 
-## Notes
+## Findings
 
-Decision reach is real but advisory: the monitor makes the trial estimate more precise, the
-trial recommends a variety, and the agent must choose to act on it. There is no automatic
-variety-selection consumer, which is acceptable for an advisory signal but means the "economic
-result" cannot be claimed without a run. The trial's underlying yield is a seeded synthetic model
-(strip-trials.ts:447-463), so the monitor refines a modelled signal rather than the canonical
-harvest truth - intentional (it keeps hidden yield out of the observation) and noted, not filed
-as a defect.
+- **YM-01 (High, shared with stage 3):** the advertised per-pass yield observation and any
+  harvest-location choice do not exist; only the generic trial/scouting path reacts to the monitor.
+- **YM-02 (Medium, shared with stage 3):** the moisture-focus path is inconsistent, so the monitor's
+  moisture reach depends on the tool.
+
+## Verdict
+
+**Partially functional.** One real decision path (variety comparison from strip trials) works; the
+yield-observation decision paths are absent.

@@ -1,38 +1,42 @@
-# Verification - veterinarian
+# Verification - veterinarian (`vet`)
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+Source-only audit of the current tree (`/workspace/farmer-bench`). No app, dispatcher, test suite, check chain or model provider was run. Fixed setup for any future probe: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Semantic `lat search` was unavailable; navigation used direct reads.
 
-- `src/farmbench/engine/consultation.ts`: `SPECIALISTS.vet` (25,000c, 2 days, 0.90, 0.04, no conflict), `MAX_CONSULTATIONS = 24`, `MAX_CONSULTS_PER_SPECIALIST = 6`, `MIN_BRIEF_CHARS = 12`, `STALE_ADVICE_DAYS = 90`, `CONSULT_TOPICS`/`SPECIALIST_TOPICS`, `requestConsultation` (306), `advanceConsultationNight` (527), `resolveSecondOpinion` (1007), `consultEnablingTool` (1112).
-- `src/farmbench/tools/registry/consultation.ts`: single `manage_consultation` entry with alias `request_consultation`.
-- `lat.md/information-programs.md`: consultation replies are advisory, confidence-scored suggestions, never hidden farm truth.
+## Verified in this session (source-verified)
+
+- `src/farmbench/engine/consultation.ts`: `SPECIALISTS` (vet 25,000c/2d/0.90/0.04/no conflict), `SPECIALIST_TOPICS`, `MAX_CONSULTATIONS` (24), `MAX_CONSULTS_PER_SPECIALIST` (6), `MIN_BRIEF_CHARS` (12), `STALE_ADVICE_DAYS` (90), `requestConsultation` (306), `advanceConsultationNight` (527), `resolveSecondOpinion` (1007), `consultEnablingTool` (1112), `unionRepLabourAdvice` (1176), `contractReviewFor` (1250), `cancelConsultation` (1412), `vetConsultStanding` (1532).
+- `src/farmbench/tools/registry/consultation.ts`: `manage_consultation`, `consult_union_rep`, `request_consultation` alias.
+- `src/farmbench/tools/registry.ts`: alias included in `TOOL_REGISTRY` (1066).
+- `src/farmbench/engine/finance-system.ts`: `advanceConsultationNight` in the Night composer (196).
+- `src/farmbench/engine/livestock/call-vet.ts`: `callVetLivestock`, 8,000c fee, script gate, healthy-herd refusal, disease clear, +10 health, standing +1.
+- `src/farmbench/tools/registry/animal-care.ts`: `issue_vet_script` (1510), `euthanize_livestock` (1577), `husbandry_task` (344).
+- `src/farmbench/engine/livestock-husbandry.ts`: `VET_SCRIPT_VALID_DAYS` (1133), `vetScriptFor` (1140), `issueVetScriptForState` (1156).
+- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`: `call_vet` handler (1588), pregnancy check (671), assisted birth (762), routine procedures (1373).
+- `src/farmbench/engine/care.ts`: `CARE_TASK_SPECS` (58).
+- `src/farmbench/engine/herd-health-programme.ts`: `HEALTH_TASKS` (24).
+- `src/farmbench/engine/advanced-reproduction.ts`: `SYNC_PROTOCOLS` (52), `EMBRYO_TRANSFER_COST_CENTS` (77), `transferEmbryo` (361).
+- `src/farmbench/engine/reputation.ts`: `COUNTERPARTY` (18), multipliers (108-129).
+- `src/farmbench/engine/state/invariants-extra.ts`: `assertConsultationState` (1438).
+- `lat.md/information-programs.md`, `lat.md/livestock-systems.md`, `lat.md/community-welfare.md`.
+
+## Corrected prior claims
+
+- S-03 ("no ready-reply advisory alert for most specialists") does not reproduce in the current source: `consultationAlerts` emits both pending and resolved-advice events for the vet (`consultation.ts:1329-1390`) and `CONSULT_REPLY_READY` is emitted at Night (`:683-694`). The remaining vet observability gap is VET-09 (the pending alert names `call_vet` too early).
+- S-04 (silent forfeiture on cancel) is now disclosed by the `CONSULTATION_CANCELLED` notice, but the forfeiture itself remains (VET-02).
 
 ## Not verified
 
-- Runtime dispatch and the exact advice-quality model.
-- Any economic outcome (no probe).
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited.
+- Runtime dispatch, reply timing and the advice-quality draw.
+- Any economic outcome (consult fee vs avoided herd loss).
+- Whether a seeded run can reach a terminal state without a harness fault.
 
-## Enhancement pass
+## Environment
 
-Re-verified against the current tree on the enhancement pass, source-only. Runtime not re-probed (seed 42 / current ruleset / "standard diversified farm" / 365 days if a dispatcher probe is ever authorised).
+- Workspace `/workspace/farmer-bench` readable throughout; no EIO was encountered on the paths read.
+- Only files under `prompt_results/entity-readiness/contractors/veterinarian/` were written.
 
-What was re-verified:
+## Evidence classes
 
-- `SPECIALISTS.vet` profile, `SPECIALIST_TOPICS.vet = ['health']`, `isSpecialistId`, the 24/6 caps, the 12-char brief gate, the 90-day stale/duplicate window, reply scheduling through `advanceConsultationNight` and the `CONSULT_REPLY_READY` notice (`consultation.ts:36-43,90-107,158-167,306-515,527-722,683-694`).
-- The single `manage_consultation` registry entry and the `request_consultation` alias (`tools/registry/consultation.ts:30-32,35-308,367-396`).
-- Vet standing is persisted state: `COUNTERPARTY.vet` (`reputation.ts:18-30`), `adjustReputation` on booking/settlement/cancel (`consultation.ts:477-485,699-720,1490-1498`), and `vetConsultStanding` (`consultation.ts:1531-1538`).
-- `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` exists and is wired as `call_vet` (`tools/livestock/registry-livestock-husbandry.ts:11,1573`); it enforces `VET_SCRIPT_REQUIRED`, refuses a healthy herd, posts the 8,000c base fee (also scaled by vet standing) and clears disease/quarantine with +10 health.
-
-What was corrected:
-
-- The fee is not fixed at 25,000c: `requestConsultation` multiplies it by `reputationServiceFeeMultiplier` from persisted vet standing (`consultation.ts:400-411`; neutral score 50 -> 1.0, `reputation.ts:127-129`).
-
-What could not be settled from source:
-
-- The economic value of a consult versus avoided herd loss (still needs a seeded run).
-
-Grep/read queries used: `SPECIALISTS`, `reputationServiceFeeMultiplier`, `COUNTERPARTY.vet`, `resolveSecondOpinion`, `seek_second_opinion`, `perSpecialistUsed`, `callVetLivestock`, `call_vet`, `issue_vet_script`.
-
-Evidence-class summary: source-verified for all claims above; committed-artifact for `lat.md/information-programs.md`; runtime-probed: none; historical: none relied on.
+source-verified: all findings and stage claims. committed-artifact: `lat.md/*`. runtime-probed: none. historical: prior S-01/S-03/S-04 notes (re-checked in source).

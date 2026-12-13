@@ -1,15 +1,29 @@
 # Gate 3 - Progressive and bounded
 
-Mortality, health decline and stalled growth must worsen under clamped rates; no instant reset or
-unbounded integer.
+Mortality, health decline and stalled growth must worsen under clamped rates with no
+instant reset or unbounded integer.
 
-| Trace item | Evidence |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Public tool | Night after stocking / care / ration. |
-| Handler | `advanceAquacultureNight` (animal-enterprises.ts:887-1001). |
-| Progressive rule | Health = clamp(30..100, prev + (cared?+3:-2) + (over?-3:0) - resourceStress*5 - diseaseStress) (907-917). Stress = (100-health)/100 + hotDry 0.5 + resourceStress 0.5 + diseaseStress (918-922). Mortality = `FISH_DAILY_MORTALITY_RATE * (1+stress)` (923). Growth +1/day (0.5 under) only if health >= 50 (939-943). |
-| Bounds | `FISH_DAILY_MORTALITY_RATE = 0.005` (138); survival floored at 40 (925-928); health floor 30 (907); growth capped `FISH_GROWTH_DAYS = 120` (55, 939-940); oxygen/disease clamped 0..100 (521-525). |
-| Water | Delivered litres = demand x allocation factor; shortage clamped 0..1 (893-898); shared supply across ponds (480-519, 869-884). |
+| Public tool/action and schema | Night aquaculture pass; `manage_fish_pond` |
+| Registration/availability predicate | At least one stocked pond |
+| Handler | `advanceAquacultureNight` |
+| Engine mutation | `healthPct = clamp(30..100, prior + (caredRecently ? +3 : -2) - (over ? 3 : 0) - resourceStress*5 - diseaseStress)`; `mortality = FISH_DAILY_MORTALITY_RATE * (1 + stress)`; `survivalPct = clamp(40..100, prior*(1-mortality))`; `growthDays` capped at `FISH_GROWTH_DAYS`; structure wear `clamp(2 + healthWear + shortageWear, 0..10)`/stocked Night |
+| Scheduler/Night caller | `createAquacultureSystem` |
+| Persisted state | Pond fields above; structure `condition`; `worstNightDeaths*` |
+| Observation/alert | Mortality/health/oxygen/disease/water notices |
+| Recovery action | Care (+3 health), ration correction, aeration, treatment, repair |
+| Buyer/disposal gate | Dead stock is not saleable (no lot is minted for dead fish) |
+| Ledger/NAV settlement | Disposal cents post `losses`/`cash`; structure wear prices into NAV |
+| Exact source symbol | `animal-enterprises.ts#advanceAquacultureNight` (:867-1095) |
+| Evidence class | source-verified |
 
-## Verdict: Fully functional
-Rates are explicit, clamped and compounding; the survival floor is an explicit lower bound so losses cannot run to an unbounded integer.
+## Assessment
+
+**Pass with a caveat.** All rates are clamped and integer deaths are settled. The
+`survivalPct` floor of 40 is a hard stop: once survival reaches 40, the count ratio
+is 1 and deaths become 0, so a neglected pond cannot die out completely. That is a
+published bound, not a bug, but it means worst-case loss is capped at 60% of the
+stocked count rather than total mortality.

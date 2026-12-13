@@ -1,45 +1,61 @@
-# Freezing line (Freezing) - entity readiness audit
+# Freezing processing line (Freezing) - entity readiness audit
 
-Source-only audit of the single `freezing` value-added processing line. Fixed evidence setup: seed 42, current ruleset, opening scenario `standard` (canonical; the brief's `standard diversified farm` is not a defined scenario id), horizon 365 days. Runtime behaviour is **not re-probed**.
+Source-only audit of the single `freezing` value-added processing line in FarmBench. Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none here), **historical**.
+
+Persona record (declared, not executed - no dispatcher probe was authorised): seed `farmbench-processing-audit-2026`, default `standard` ruleset, opening scenario `standard` single-enterprise farm with the blast freezer owned and one raw produce lot on hand, horizon one 365-day crop year (Year 0, days 1-365, four phases/day). Runtime behaviour is **not re-probed**.
 
 ## Verdict
 
-Partially functional -> **Partially functional** (unchanged after re-verification).
+**Partially functional.**
 
-- **Technical support: solid.** One registry entry, capital-posted NAV structure with an idempotence guard, real batch minting at 0.97 yield, Night spoilage at 180 days (exercisable within a season), gate parity at every outlet, NAV/persistence durability.
-- **Economic result: strongly positive at the register, not runtime-probed.** `sell_product` pays 1,500 ¢/kg against a processing cost of ~483 ¢/kg raw plus raw value, giving a very large margin. `sell_direct` is capped at book value (~518 ¢/kg at an illustrative raw value), and the processing tool redirects freezing output to `sell_direct`.
+- **Technical support: supported end to end, with defects.** Registered once, buildable with capital and an idempotence guard, real batch minting, Night spoilage at 180 days, shared sale gate, NAV once, invariants and persistence. Material defects: graded-lot laundering intake (FZ-03) and the direct-outlet book cap (FZ-02).
+- **Economic result: strongly positive at `sell_product`, exactly zero margin at `sell_direct`.** Per kg of raw potato (26.455c/kg), 0.97 yield at 1,500c/kg pays 1,455c against 656.455c of input + labour (as named) + energy: **+798.55c per kg of raw produce** (+823.24c per kg frozen, +239,564c/day at 300 kg). At the shipped labour charge: +946.05c/kg (+283,814c/day). Capital 5,600,000c. Source-derived arithmetic only.
 
-## Line profile (source)
+## Line profile (source-verified)
 
 | Field | Prompt claim | Source | Match |
 |---|---|---|---|
-| capitalCents | 5,600,000 | `value-added-processing.ts:107` | yes |
-| capacityKgPerDay | 300 | `value-added-processing.ts:108` | yes |
-| yieldRatio | 0.97 | `value-added-processing.ts:111` | yes |
-| shelfLifeDays | 180 | `value-added-processing.ts:112` | yes |
-| salePriceCentsPerKg | 1,500 | `value-added-processing.ts:126` | yes |
-| input | produce (potato, tomato, carrot, onion, cabbage, lettuce, pumpkin, sugar_beet) | `value-added-processing.ts:114-125` | yes |
+| kind id | `freezing` | `value-added-processing.ts:106` | yes |
+| capitalCents | 5,600,000 | `:108` | yes |
+| capacityKgPerDay | 300 | `:109` | yes |
+| labourMinutesPerKg | 6 | `:110` | yes |
+| energyCentsPerKg | 480 | `:111` | yes |
+| yieldRatio | 0.97 | `:112` | yes |
+| shelfLifeDays | 180 | `:113` | yes |
+| grade | `frozen` | `:114` | not in `GRADE_DISCOUNTS` (FZ-04) |
+| input | `produce` (+ eight aliases) | `:115-126` | yes |
+| salePriceCentsPerKg | 1,500 | `:127` | yes |
 
 ## Stage documents
 
 | Stage | Document | Stage verdict |
 |---|---|---|
-| 1 Identity and line profile | [stage-01-identity-profile.md](stage-01-identity-profile.md) | Fully functional (premise drift note) |
-| 2 Build and capital | [stage-02-build-capital.md](stage-02-build-capital.md) | Fully functional |
-| 3 Batch processing and lot minting | [stage-03-batch-lot-minting.md](stage-03-batch-lot-minting.md) | Fully functional |
-| 4 Shelf life and spoilage | [stage-04-shelf-life-spoilage.md](stage-04-shelf-life-spoilage.md) | Fully functional |
-| 5 Sale gate and price authority | [stage-05-sale-gate-price.md](stage-05-sale-gate-price.md) | Partially functional |
-| 6 Postharvest interaction | [stage-06-postharvest-interaction.md](stage-06-postharvest-interaction.md) | Partially functional |
-| 7 Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Partially functional |
-| 8 Failure modes and recovery | [stage-08-failure-modes.md](stage-08-failure-modes.md) | Partially functional |
-| 9 Profit, invariants and repeatability | [stage-09-profit-invariants.md](stage-09-profit-invariants.md) | Partially functional |
+| 1 Identity and line profile | [stage-01-identity-profile.md](stage-01-identity-profile.md) | Present |
+| 2 Build and capital | [stage-02-build-capital.md](stage-02-build-capital.md) | Present |
+| 3 Batch processing and lot minting | [stage-03-batch-lot-minting.md](stage-03-batch-lot-minting.md) | Present, with intake-laundering and idempotency gaps |
+| 4 Shelf life and spoilage | [stage-04-shelf-life-spoilage.md](stage-04-shelf-life-spoilage.md) | Present |
+| 5 Sale gate and price authority | [stage-05-sale-gate-price.md](stage-05-sale-gate-price.md) | Partial (outlet price disparity) |
+| 6 Postharvest interaction | [stage-06-postharvest-interaction.md](stage-06-postharvest-interaction.md) | Partial (quality not propagated; expired graded lots accepted) |
+| 7 Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Present, with readout gaps |
+| 8 Failure modes and recovery | [stage-08-failure-modes.md](stage-08-failure-modes.md) | Partial |
+| 9 Profit, invariants and repeatability | [stage-09-profit-invariants.md](stage-09-profit-invariants.md) | Partial (outlet-dependent economics) |
 
-## Findings summary
+Other deliverables: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-[findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 6 Low (11 findings). Method and limits: [verification.md](verification.md).
+## Finding counts
 
-## Enhancement pass
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 0 | - |
+| High | 3 | FZ-01, FZ-02, FZ-03 |
+| Medium | 6 | FZ-04, FZ-05, FZ-06, FZ-07, FZ-08, FZ-12 |
+| Low | 3 | FZ-09, FZ-10, FZ-11 |
 
-Re-derived from current source (no runtime probe). Original 11 findings: 11 confirmed, 0 corrected, 0 invalidated. New: 3 (NEW-01 Low labour unit, NEW-02 Medium alert outlet, NEW-03 Low status readout).
+## Key source locations
 
-Enhanced counts: Critical 0 - High 2 - Medium 4 - Low 8 (14 findings).
+- Engine: `src/farmbench/engine/value-added-processing.ts` (profile `:106-128`; shared gates, Night and disposal as in the sibling audits).
+- Tools: `src/farmbench/tools/registry/value-added-processing.ts` (144.2, 145.2, 146.2, 146.3).
+- Sale outlets: `market-channels.ts#sell_direct`, `markets.ts#sell_product`.
+- Postharvest: `src/farmbench/engine/postharvest.ts` (profiles, graded-lot lifecycle).
+- Night: `src/farmbench/engine/labor-system.ts:546-547`.
+- NAV/invariants: `scoring.ts:824-831`, `invariants-extra.ts:941`.

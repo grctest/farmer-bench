@@ -1,24 +1,29 @@
-# Stage: one-run publication decision
+# Stage: one-run rank
 
-End-to-end decision for a single submitted run.
+Design intent: `lat.md/design-decisions.md#Gameability resistance` explains why a one-run win must not be publishable. The prompt asks that a one-attempt board must not publish a rank.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Entry point | args + evidence file | CLI `validity` | `evaluatePublicationGate` | none | none | none | `allowed`, `reason`, `report` | none | `src/farmbench/validity/publish-gate.ts:47-127` | source-verified |
-| Final conjunction | n/a | n/a | `allowed = publishable && verifiersSatisfied && evidenceComplete && !strictProfileFailed` | none | none | none | boolean | none | `publish-gate.ts:76-80` | source-verified |
-| Strict profile | n/a | `--profile strict` | `isStrictReleaseProfile` | none | none | none | requires all 13 | none | `publish-gate.ts:72-75`; `gates.ts:301-322` | source-verified |
-| Ranked count | board | `--board` | `readRankedAttemptCount` | none | none | none | smallest | none | `publish-gate.ts:163-187` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | `buildLeaderboard` and the `validity`/`leaderboard` CLI. |
+| Reachable | Yes | a one-entry board file. |
+| Executed | Yes | `readRankedAttemptCount` (`src/farmbench/validity/publish-gate.ts:172-187`), `warnSmallBoard` (`src/farmbench/cli/commands/leaderboard.ts:18-44`). |
+| Effective | Yes | a one-run board yields count 1, V10 fails; `buildLeaderboard` throws below 5 (`src/farmbench/runner/results.ts:1141`). |
+| Observable/recoverable | Yes | the CLI warning names the count and the V10 minimum (`leaderboard.ts:36-41`); the leaderboard marks `smallSample` (`results.ts:1195`). |
+| Settled/durable | Yes | V10 is injected on the publish path (`publish-gate.ts:153-160`). |
+| Repeatable/economical | Yes | deterministic. |
 
-## Trace
+## Per-stage trace
 
-For a one-run board with null knobs and no verifiers:
-V10 fails (count 1 < 5), V1 fails (null knobs and unverified commitment),
-`verifiersSatisfied` false, `evidenceComplete` false → `allowed:false` with a
-reason naming the failed gates. Under `--profile strict`, V11/V12 are also
-required and would fail.
+- **Board read:** counts only entries whose `runCount` is a safe integer, then `Math.min`, else 0 (`publish-gate.ts:172-187`).
+- **V10:** count 1 < 5 fails (`src/farmbench/validity/gates.ts:570-583`).
+- **Leaderboard build:** throws `Cannot publish a leaderboard with fewer than 5 ranked attempts per model` (`results.ts:1141`).
+- **Combined board:** a large run plus a tiny one is gated by the minimum (`publish-gate.ts:172-187`).
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/validity/publish-gate.ts#readRankedAttemptCount`, `src/farmbench/runner/results.ts#buildLeaderboard`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Fully functional. A one-run rank is not publishable on this path.
+A one-run rank cannot publish through the real gate. The parsing gap (F48-3) is that an entry with a null/invalid `runCount` is dropped rather than treated as zero, so a mixed board can pass on the strength of its valid entries.

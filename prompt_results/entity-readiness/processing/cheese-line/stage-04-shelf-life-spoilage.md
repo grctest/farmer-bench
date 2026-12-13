@@ -1,35 +1,32 @@
 # Stage 4 - Shelf life and spoilage
 
-Finished cheese lots carry a 60-day dated shelf life; the Night pass marks an expired batch spoiled, applies one 60% value haircut, and posts the matching cash-neutral write-down.
+**Prompt claim.** Verify `advanceProcessingNight` (called from `labor-system.ts`) ages stock and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 60-day life, so an old lot visibly loses value.
+
+**Stage verdict: Present.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Executed | `advanceProcessingNight` runs in the nightly domain pass | `src/farmbench/engine/labor-system.ts:76`, `:500` | source-verified |
-| Shelf life | batch stores `shelfLifeDays = 60` (cheese) | `value-added-processing.ts:63`, `:799-800` | source-verified |
-| Expiry | `now >= produced + shelfLifeDays` marks spoiled once | `value-added-processing.ts:931-938` | source-verified |
-| Haircut | `SHELF_LIFE_SPOILAGE_SHARE = 0.6` applied to lot value | `value-added-processing.ts:294`, `:946-953`, `:977-986` | source-verified |
-| Ledger | debit `losses`, credit `inventory` by the haircut; cash-neutral | `value-added-processing.ts:954-973` | source-verified |
-| Single write-down | only batches `!spoiled` are expired; next night is a no-op | `value-added-processing.ts:933-940` | source-verified |
-| Effective | sale gate returns `EXPIRED_PRODUCT` for a spoiled batch | `value-added-processing.md` stage 5; `finishedGoodSaleGate` `:443` | source-verified |
-| Observable | spoilage alert names `get_value_added_status`; status marks the lot spoiled and points to disposal | `src/farmbench/engine/observe-alerts.ts:1987-2005`; `registry/value-added-processing.ts:184-189` | source-verified |
-| Recoverable | `dispose_expired_finished_good` removes lot + batch at a posted cost | `value-added-processing.ts:1003-1077` | source-verified |
-| NAV durability | scoring reads the reduced `lot.valueCents` after the Night pass (labor before scoring) | `tick.ts:33-50`, `:106-118`; `scoring.ts:565-569` | source-verified |
+| Spoilage share is 0.6 | `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` (`:295`) | source-verified | PASS |
+| Night pass is live | `src/farmbench/engine/labor-system.ts:546` calls `advanceProcessingNight(next, clock)` inside `runNightDomainPasses` | source-verified | PASS |
+| Ages from persisted production date | `now = yearIndex*365 + day`; `expiryOrdinal = producedYearIndex*365 + producedDay + shelfLifeDays` (`:1035-1041`) | source-verified | PASS |
+| 60-day life comes from the batch | `shelfLifeDays: profile.shelfLifeDays + (packaged ? 7 : 0)` (`:903-904`) | source-verified | PASS |
+| Expiry applies the 0.6 haircut | `valueCents * (1 - 0.6)` on the finished lot (`:1089-1098`) | source-verified | PASS |
+| Write-down is posted and cash-neutral | ledger debits `losses`, credits `inventory` by the same amount (`:1058-1085`) | source-verified | PASS |
+| One haircut only | `expired` filters `!batch.spoiled`; batch is stamped `spoiled: true` (`:1039-1041`, `:1104-1108`) | source-verified | PASS |
+| Sale is blocked after expiry | `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` when `batch.spoiled` or `now >= expires` (`:533-548`) | source-verified | PASS |
+| Disposal removes lot and batch, posts cost | `disposeExpiredFinishedGood` (`:1141-1215`) via `dispose_expired_finished_good` tool, once-keyed (`:1181-1188`) | source-verified | PASS - requires `batch.spoiled` (`:1157`) |
+| Deadline notice before expiry | `PROCESSING_EXPIRY_WARNING_DAYS = 7`; `NOTICE-VALUE-ADDED-EXPIRY-DEADLINE-<batch>` (`:1042-1046`, `:1114-1125`) | source-verified | PASS |
+| Expired notice after settlement | `NOTICE-VALUE-ADDED-EXPIRED-<batch>` (`:1128-1136`) | source-verified | PASS |
+| Notice ids do not duplicate on replay | `recordNightNotice` keys by id and updates in place (`:354-395`) | source-verified | PASS |
 
 ## Trace
 
-- Trigger: Night domain pass inside the `labor` tick system (`labor-system.ts:486-501`).
-- Engine mutation: batch `spoiled: true`, lot value ×0.4, ledger write-down (`value-added-processing.ts:974-999`).
-- Persisted state: `batches[].spoiled`, reduced `inventory[].valueCents`.
-- Observation: `value_added:spoilage` alert and pending-expiry alerts at 7 days (`observe-alerts.ts:1961-2025`).
-- Ledger/NAV: losses +0.6×value, inventory -0.6×value; NAV inventory falls by the same amount.
-- Invariants: generic non-negative and ledger-balance checks (`state/invariants.ts:117-203`).
+Night phase -> `runNightDomainPasses` -> `advanceProcessingNight` -> active batches (output lot still in inventory with positive quantity, `:629-639`) -> expired set (not already spoiled, `now >= expiry`) -> one `losses`/`inventory` ledger entry -> lot value x 0.4 and `batch.spoiled = true` -> deadline and settlement notices mirrored onto `state.scheduled` as non-payable rows. A sold or disposed output lot is pruned from the active set without clearing `batchSequence`, so ids never recycle (`:580-585`).
 
-## Economics note
+Committed test evidence (read, not run): `tests/unit/engine/value-added-processing.test.ts:193` "finished goods spoil once after their shelf life"; `tests/unit/engine/enh-flower-night-notices.test.ts:79` expiry notice once.
 
-At 60 days and a 365-day horizon a cheese lot can spoil roughly six times over if held; a well-run line sells inside the window. The write-down is 60% of book value and the disposal charge is additional (`food-safety.ts` `LOT_DISPOSAL_COST_CENTS`), so holding past expiry is strictly value-destroying.
+## Findings
 
-## Stage verdict
-
-Fully functional.
+None. The shelf-life loop is complete and single-shot. Residual book value (40%) can only leave via the disposal tool, which writes it off and charges `LOT_DISPOSAL_COST_CENTS`.

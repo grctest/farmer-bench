@@ -1,29 +1,32 @@
-# Stage 4 — Yield path
+# Stage 4 - Yield path
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
 Tools: `record_block_yield`, `harvest_perennial_block`.
+Engine: `#recordBlockYield` (649-689), `#harvestBlock` (968-1124),
+`#perennialBlockFactor` (1470-1519), `#boundedYieldHistory` (912-931),
+`#backfillSkippedYears` (938-965).
 
 ## Evidence matrix
 
-| Gate | Source symbol | Evidence class | Result |
-| --- | --- | --- | --- |
-| Advisory history | `src/farmbench/engine/perennial-blocks.ts#recordBlockYield` (line 560) | source-verified | Bounded `MAX_BLOCK_YIELD_HISTORY` (4); advisory entries excluded from biennial mean. |
-| Duplicate year | `harvestBlock` (lines 873-882) | source-verified | `ALREADY_HARVESTED` for a real prior yield; skipped/advisory markers do not block. |
-| Juvenile gate | `harvestBlock` (lines 863-870) | source-verified | `age = yearIndex - establishedYearIndex + 1`; `age < bearingAgeYears` → `NOT_BEARING`. |
-| Quality factor | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` (lines 1275+) | source-verified | Age, prune, load, disease, frost. |
-| Lot creation | `harvestBlock` (lines 883-966) | source-verified | `FRUIT-<field>-<year>` lot with grade and book value. |
-| Caller yield | `recordBlockYield` marks `advisory: true` | source-verified | Caller-entered yield is history only; the harvest quantity is engine-computed (acres × yieldAtBearing × quality × training). |
+| Gate | Result | Detail | Source symbol | Evidence |
+| --- | --- | --- | --- | --- |
+| Exposed | Pass | one entry each, phase `M/A/E` | tools `337-373,395-433` | source-verified |
+| Effective | Pass | `record_block_yield` is advisory only: it writes a bounded observation, never changes biennial bearing and never consumes the year's real harvest record | tools `402-430`; `perennial-blocks.ts:661-672` | source-verified |
+| Reachable | Pass | invalid score (non-finite or outside 0..1) returns `PRECONDITION_FAILED` (F17-02 re-verified); duplicate advisory year returns `PRECONDITION_FAILED` | tools `406-418`; engine `664-672` | source-verified |
+| Bounded | Pass | history capped at `MAX_BLOCK_YIELD_HISTORY = 4`, trimming skipped markers first so a real harvest is never evicted by old markers | `perennial-blocks.ts:262,678-686,912-931` | source-verified |
+| Effective | Pass | harvest refuses a juvenile block (`NOT_BEARING`), a harvest on the establishment day, a second harvest in the year, and a duplicate lot id | `perennial-blocks.ts:983-1008` | source-verified |
+| Effective | Pass | harvest quantity = acres x yieldAtBearing x quality factor x training yield factor; grade from the quality factor; lot value = lb x profile price x grade factor (provisional haircut for strawberry) | `perennial-blocks.ts:1010-1086` | source-verified |
+| Effective | Pass | harvest records the real annual yield observation (biennial authority) and backfills skipped-year markers for bearing years with no record | `perennial-blocks.ts:1034-1059` | source-verified |
+| Effective | Pass | quality factor consumes prune recency, crop load, frost injury, disease, biennial history and seeded noise, clamped 0.6..1.2 | `perennial-blocks.ts:1470-1519` | source-verified |
+| Effective | Partial | caller-entered `record_block_yield` cannot create value (it has no economy side), and harvest value comes from the block's persisted acres/profile/quality - no caller yield argument is read (PB-01 is the load-side gap only) | `perennial-blocks.ts:1014-1033` | source-verified |
+| Observable | Pass | harvest data returns lot id, lb, unit, value, grade, instant-sale basis, quality factor, training yield factor and sale redirect | `perennial-blocks.ts:1101-1122` | source-verified |
+| Recoverable | Pass | refusals occur before the lot is minted | `perennial-blocks.ts:983-1008` | source-verified |
 
-## Trace
+## Notes
 
-- Exposed: both entries registered.
-- Reachable: `record_block_yield` validates finite `yieldScore` in [0,1] (F17-02 fixed, `PRECONDITION_FAILED` otherwise).
-- Executed: harvest appends a fruit lot to inventory; records a non-advisory yield entry.
-- Effective: lot quantity and grade derive from the block and clock, never from the caller.
-- Observable: `NOT_BEARING`, `ALREADY_HARVESTED`, `DUPLICATE_LOT`.
-- **Boundary:** in year 0 the age is 1, so apple (4), grape (3), peach (3) and cherry (5) are all `NOT_BEARING`; only strawberry (1) can harvest.
-
-## Verdict
-
-**Partially functional (source-supported).** The yield path is sound but unreachable in-year for four of five crops (F17-A). Runtime not re-probed.
+- Advisory observations and real harvests share one bounded history but are
+  distinguished by the `advisory` flag, so an agent cannot poison the
+  biennial mean with a caller score.
+- No yield record or harvest was executed.

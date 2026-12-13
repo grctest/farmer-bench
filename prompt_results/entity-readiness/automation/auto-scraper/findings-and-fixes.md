@@ -1,49 +1,66 @@
-# Findings and fixes - auto scraper
+# Findings and fixes - auto scraper (`auto_scraper`)
 
-No runtime probe was run.
+Source-only audit. No runtime probe, no fixed-seed run. Severity counts: **Critical 0 / High 1 / Medium 4 / Low 6**.
 
-| ID | Severity | One line |
-|---|---|---|
-| AS-F01 | High | The scraper multiplies manure by 0.6 (destroying 40% of nutrient value) with no hygiene, health or storage benefit |
-| AS-F02 | Low | Prompt's "test-only callers" suspicion refuted (no fix) |
-
-## AS-F01 - Effect is a cost, not a benefit (High)
-
-- Where: `src/farmbench/engine/automation-effects.ts#autoScraping`.
-- Impact: manure is a nutrient asset (2c/kg, land-applicable); the Night handling wage is per head so removal saves nothing; no pen-cleanliness or welfare variable is changed. The agent pays 4,000,000c + 240,000c/yr for a nightly loss.
-- Fix: transfer the removed share to manure storage/pasture credit (mass conserved) and add a persisted pen-condition benefit read by welfare/health; or document an intended environmental loss and remove the "benefit" framing.
-- Positive regression: scraper on -> manure store increases by the removed kilograms and welfare improves; total manure mass conserved.
-- Negative regression: scraper off -> manure stays on the herd with the same handling charge.
-
-Re-verified: `src/farmbench/engine/automation-effects.ts:296-324` (0.6 multiply at 313); `src/farmbench/engine/livestock-constants.ts:53`; `src/farmbench/catalog/data/products/livestock.json:194-208` (source-verified).
-
-Improved fix: use the existing pool authority rather than editing `herd.manureKg` directly. `src/farmbench/engine/manure-storage.ts#removeManureFromPool` (lines 392-439) draws from the canonical herd pool and keeps `manureStorageLastHerdKg` reconciled; credit the removed kilograms to a manure-storage facility (or pasture nutrient record) through the same storage authority, and add a persisted pen-cleanliness/welfare field consumed by health. The present branch bypasses the reconciliation stamp (`manureStorageLastHerdKg`), so the next `advanceManureStorageNight` (`manure-storage.ts:558-696`) can under-credit storage even after the scraper's deletion. Positive regression: removed kilograms appear in storage and `manureReconciliation` shows `fillKg` unchanged; negative regression: no storage facility -> the mass is credited to a pasture/soil nutrient record or the effect is refused with an enabling tool, never silently deleted.
-
-## AS-F02 - Prompt's "test-only callers" suspicion refuted (Low, note)
-
-The prompt asks to confirm or refute test-only callers for `automationServiceObservation`, `automationAssetConditionAlerts` and `lowGeneratorReserveAlert`. All three are called from live paths: `src/farmbench/tools/registry/operations.ts:768-769,864-866` and `src/farmbench/engine/observe-views.ts:3391,3431`.
-
-Re-verified: same call sites (source-verified). No fix required.
-
-## New findings (enhancement pass)
-
-### NEW-01 (Medium) - A shared rule kind binds only the first matching asset
+## AS-H1 (High) - The scraper destroys 40% of the herd manure pool with no destination or benefit
 
 - Evidence class: source-verified.
-- Where: `src/farmbench/engine/automation-profiles.ts:91-101` (`auto_scraper`) and `:136-147` (`egg_collector`) both declare `ruleKind: 'overnight_work_continuation'`; `src/farmbench/engine/automation-assets.ts#assetForRule` lines 313-328 returns the first matching asset; `src/farmbench/engine/automation.ts:682-739,745-783`.
-- Why: with a scraper and an egg collector (or grain dryer) installed, one enabled rule without `assetId` binds whichever asset comes first in purchase order; the other asset is skipped as `no_enabled_rule` while still charging maintenance and labour. The ambiguity is only avoidable if the agent knows to pass `assetId` (`src/farmbench/tools/registry/operations.ts:434-470`), and nothing in the advisory says another asset shares the kind.
-- Fix: make `ruleKind` unique per asset kind, require `assetId` when more than one installed asset shares a rule kind, or let one rule execute every matching serviced asset. Positive regression: scraper + collector + one `overnight_work_continuation` rule -> either both execute or `set_automation` refuses with the conflicting asset ids. Negative regression: a single installed asset behaves exactly as today.
-- Shared: the same defect is recorded for the egg collector report; fix once in `assetForRule`/`set_automation`.
+- Where: `src/farmbench/engine/automation-effects.ts#autoScraping` (339-366), mutation at 349-358.
+- Why: `herd.manureKg` is the single herd manure pool (`src/farmbench/engine/manure-storage.ts#herdManureKg`, 392-400) that feeds storage (`advanceManureStorageNight`, 558-566, via `manureReconciliation().fillKg`, 444-461), field nutrient application (`src/farmbench/tools/registry/manure.ts:255-278`) and paid removal (`src/farmbench/tools/livestock/registry-livestock.ts:3095+`). Multiplying by 0.6 removes 40% permanently: no storage credit, no mass-ledger entry, no `removeManureFromPool` call, and no modeled hygiene/health benefit to offset it. Because `manureStorageLastHerdKg` is the previous Night's snapshot (696), the cut can also stall the storage fill until the pool regrows.
+- Fix: in `autoScraping`, move the scraped share through the existing seam (`removeManureFromPool` + a storage/mass-ledger credit or documented pit), keep the last-herd snapshot reconciled, and/or implement the housing-hygiene benefit the asset is meant to buy.
+- Positive regression: pool 100 kg with storage headroom -> pool 60 kg, storage +40 kg, mass ledger balanced (or bedding/health improves at the same pool level).
+- Negative regression: no storage facility -> pool unchanged plus a note naming the enabling tool, instead of silent deletion.
 
-## Enhancement pass summary
+## AS-M1 (Medium) - Service re-bills the full annual maintenance per wear cycle
 
-Counts: **2 confirmed / 1 corrected / 0 invalidated / 1 new**.
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (530-571), cost 539-540; annual charge (469-527).
+- Why: ~100-night wear cycle -> ~3.65 repairs/yr at 240,000 plus the 240,000 annual charge: ~1.12M/yr against the advertised 240,000.
+- Fix: pro-rate the repair to condition restored or fold one repair into the annual fee.
+- Positive regression: two repairs in one year cost less than 2x the annual fee while the annual charge posts once.
+- Negative regression: a worn asset repaired once is at 100 and the year stamp blocks a second annual charge.
 
-| Disposition | Item |
-|---|---|
-| Confirmed | AS-F01 (High, mechanism and numbers unchanged) |
-| Confirmed | AS-F02 (live callers) |
-| Corrected | stage-09 "no resale handler traced" - `sell_automation` is live (`operations.ts:685-705` -> `automation-assets.ts:505-572`) |
-| Also improved (not a finding) | AS-F01 fix now names `removeManureFromPool` and the reconciliation stamp; AS-F02 evidence cites exact live call sites |
-| Invalidated | none |
-| New | NEW-01 shared rule kind binds only the first asset |
+## AS-M2 (Medium) - Labour saving credited and upkeep charged for worn or unbound assets
+
+- Evidence class: source-verified.
+- Where: `automation-assets.ts#automationLabourHoursForState` (431-459); `automation.ts#chargeAutomationLabourNight` (231-274); `scheduler/capacity.ts#overheadReserveHoursForState` (533-565).
+- Why: a worn or rule-unbound scraper still yields 1 h saved / 0.25 h required, reducing the reserve while charging 450 c/night.
+- Fix: filter to `conditionPct > 0` and `boundAssetIdsForRules(state)` for both credit and charge.
+- Positive regression: worn/unbound -> `netHoursSavedPerDay: 0`, no upkeep posting, reserve unchanged.
+- Negative regression: serviced, bound scraper -> 1/0.25 h and reserve reduced by 0.75 h.
+
+## AS-M3 (Medium) - Provider schemas hide handler arguments
+
+- Evidence class: source-verified.
+- Where: `buy_automation` reads `linkedId` (`tools/registry/operations.ts:688`); `set_automation` reads `assetId` (462); `mutationToolArgKeys` (`tools/registry.ts:347-368`) drops both.
+- Why: the shared `overnight_work_continuation` rule kind needs `assetId` to disambiguate a scraper from a dryer or egg collector, yet the key is not in the provider schema. Both are accepted by the broad validation schema.
+- Fix: name the keys in the descriptions or hand-write the schemas; add `reason`/`enablingTool` to the purchase rejection.
+- Positive regression: `exportToolSchemas()` contains `linkedId` for `buy_automation` and `assetId` for `set_automation`.
+- Negative regression: an invalid purchase still posts nothing.
+
+## AS-M4 (Medium) - `report_grid_outage` advertises/reads arguments the boundary rejects
+
+- Evidence class: source-verified.
+- Where: `operations.ts:834-871`; `power-system.ts#reportGridOutage` (248-327); `registry.ts#validationSchemaFor` (242-261).
+- Why: `cause`/`extend` are not in the closed validation key set and `days` is filtered from the provider schema, so `extend=true` is unreachable.
+- Fix: declare the keys (or an explicit schema) or delete the dead reads and the advertised sentence.
+- Positive regression: `{days:2}` then `{extend:true, days:5}` keeps the cause and the larger count.
+- Negative regression: `{days:0}` is refused without state change.
+
+## Low findings
+
+| ID | Finding | Where | Fix | Positive / negative regression |
+|---|---|---|---|---|
+| AS-L1 | Advisory has no `enablingTool` and conflates buy/service | `automation.ts:702-710` | Attach the tool, distinguish worn from herd mismatch | Advisory names a tool / valid binding executes |
+| AS-L2 | `get_automation_status` omits last execution | `operations.ts:779-829` vs 929-930 | Publish `lastAutomationNight` | Advisory Night visible / successful Night shows wear |
+| AS-L3 | Worn-out notice maps to `buy_automation`, which refuses a duplicate | `observe-alerts.ts:3811` | Map to `service_automation` | Worn notice resolves to service |
+| AS-L4 | Sale leaves the bound rule pointing at a removed asset | `automation-assets.ts:573-640` | Cancel/disable rules on sale | No repeated advisory after sale |
+| AS-L5 | Engine service lacks the 100%-condition guard | `automation-assets.ts:530-571` vs `operations.ts:758-764` | Move the guard into the engine | Direct call at 100% refuses / worn repairs |
+| AS-L6 | Unlinked scraper cleans every herd and no tool explains the scope | `automation-effects.ts:81-90,343-346` | Document the scope or require `linkedId` | Scope shown / linked scraper stays scoped |
+
+## Previously noted items checked
+
+- A-F1 (empty/partial provider schema): the schemas are closed and generated, but the `linkedId`/`assetId` gap survives (AS-M3).
+- A-F2 (worn-out alert told the agent to buy): the alert itself now names `service_automation` (`automation-assets.ts:814,823`); the separate notice-code map still says `buy_automation` (AS-L3).
+- A-F3 (no resale): resolved by `sell_automation` (`operations.ts:721-741`).
+- The "test-only callers" suspicion is refuted (stage 9).

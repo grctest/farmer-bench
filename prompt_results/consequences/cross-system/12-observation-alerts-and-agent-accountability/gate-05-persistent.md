@@ -1,24 +1,23 @@
 # Gate 5 — Persistent
 
-**Verdict: pass.**
+Warnings, deadlines and enabling tools survive ticks, truncation, replay and the year boundary until resolved. Evidence class: **source-verified**; the 730-day replay is **not re-probed**.
 
-Warnings, deadlines and enabling tools survive ticks, truncation, replay and the year boundary until resolved.
+| State | Persistence | Year boundary |
+|---|---|---|
+| Notices (with enabling tool) | `state.notices[]`, stable ids | kept until the notice cap drops the oldest; ids do not reset |
+| Deadlines | derived each observation from persisted due year/day | recomputed with `daysUntilYearDay`, so a carried deadline stays visible |
+| Alerts | derived each observation from persisted state | same derivation in the new year |
+| Withdrawal / hold / quarantine | herd/lot stamps | absolute ticks/ordinals |
+| Insurance / contract deadlines | policy and contract year/day | year-aware |
+| Forced window | derived from finance counters | counters persist |
+| Prompt truncation | per-round window; the floor re-injects critical payload | not persisted, but re-derived each round |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | `get_observation` |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/providers/prompt.ts#truncatePromptToFloor` preserves critical alerts, their enabling tools and nearest deadlines |
-| Scheduler/Night caller | `buildDayPrompt` |
-| Persisted state | deadlines derive from absolute ordinals (`namedDeadlines` uses `yearIndex/day`) |
-| Observation/alert | critical payload retained in the truncation marker |
-| Recovery action | preserved enabling tools |
-| Buyer/disposal gate | n/a |
-| Ledger/NAV settlement | n/a |
-| Exact source symbol | `src/farmbench/providers/prompt.ts#truncatePromptToFloor` |
-| Evidence class | source-verified |
+At day 365, no alert source resets: `namedDeadlines` reads persisted contract/policy/lease dates, the herd/lot gates read absolute stamps, and `buildObservation` recomputes from the same state. A deadline due in December remains due on absolute day arithmetic into January.
 
-Notes: `truncatePromptToFloor` keeps up to `MAX_DROPPED_CRITICAL_ALERT_IDS`
-dropped critical alerts with severity, message, enabling tool and deadline, and
-up to 8 nearest deadlines.
+## Year-boundary case O-YEAR
+
+Baseline: a contract delivery due day 360, a policy deadline day 5 of the next year, an active withdrawal, a blacklisted buyer and a forced-window breach. Trigger: `end_day` into year 1. Immediate effect: clock increments. Delayed effect: the day-5 deadline becomes "nearest", the withdrawal counts down. Spread: same entities. Persistence: notices and stamps remain; ids are stable. Recovery: `schedule_delivery`, wait, appeal. Settlement: `namedDeadlines` and `forcedWindowDeadline` recompute. Verdict: pass.
+
+## Verdict
+
+Gate 5 passes on source evidence.

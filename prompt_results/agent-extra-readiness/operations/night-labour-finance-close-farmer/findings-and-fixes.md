@@ -1,94 +1,48 @@
-# Findings and fixes - night-labour-finance-close farmer
+# Findings and fixes
 
-Counts: **Critical 0, High 0, Medium 1, Low 4.**
+Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain. Runtime probes were not run in this batch (see [verification.md](verification.md)).
 
-All source-verified. Runtime was not re-probed.
+## Summary
 
-## F16-1 - Critical-review pay withholding lasts only the failure Night
+| ID | Severity | Finding |
+| --- | --- | --- |
+| F1 | Medium | Unreviewed-critical ranking exclusion has no production caller |
+| F2 | Low | No-labour branch runs delegation on interactive phases and skips it at Night |
+| F3 | Low | Unreviewed-critical failure penalises the worker, not the reviewer |
+| F4 | Low | Withheld pay is an escrow, not a payroll block; release needs owner review |
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/labor-system.ts:623-638`, `927-951`; `src/farmbench/engine/labor.ts#settleWorkerPay` (`351-393`), `#failedReviewWithholdingCents` (`431-449`).
-- **Live-caller chain:** Night labour pass -> `advanceDelegationNight` -> `justFailedTaskIds` -> `reviewFailedState` -> `failedReviewWithholdingCents` -> `settleWorkerPay`.
-- **Why:** The withholding authority is built only from tasks whose status changed to failed this Night. `settleWorkerPay` then clears the worker's `reviewState`. On the next Night the failed task is no longer "just failed", so new accrued wages are released in full even though the critical task is still unreviewed. The hold is a one-night event, not a durable fail-closed state.
-- **Exact fix:** Build the withholding set from all tasks that are `status === 'failed' && reviewState !== 'reviewed_ok'` (not just tonight's), and keep the worker review flag until `verify_task` resolves it.
-- **Positive regression:** A worker with an unreviewed failed critical task has each subsequent Night's wage withheld until review.
-- **Negative regression:** A reviewed-ok task releases the hold and pays the escrow.
-- **Re-verified:** `src/farmbench/engine/labor-system.ts:623-638` still filters the withholding authority to tasks that transitioned to failed this Night, and `src/farmbench/engine/labor.ts#settleWorkerPay` (351-393) still clears `reviewState` (source-verified).
-- **Fix assessment:** Needs improvement. Reusing the same task-derived amount every Night would withhold the same task's price repeatedly against new accruals (`settleWorkerPay` clamps to that Night's `payAccruedCents`, but `withheldPayCents` accumulates). Track a per-task escrow (task id -> withheld cents) and withhold only the unescrowed remainder. Keeping `reviewState` set would also make the fallback withhold the worker's entire accrued pay each Night, not just the task amount.
+Counts: Critical 0, High 0, Medium 1, Low 3.
 
-## F16-2 - Performance pass runs after payroll settlement
+---
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/labor-system.ts:931` (settle) vs `1135` -> `497` (performance).
-- **Live-caller chain:** `createLaborSystem` -> `settleWorkerPay`; later `runNightDomainPasses` -> `advanceWorkerPerformanceNight`.
-- **Why:** Tonight's task outcomes update performance only after tonight's pay is settled, so retention/satisfaction decisions that read performance lag by a Night. The documented "fixed position after delegation" is satisfied relative to delegation but not relative to payroll.
-- **Exact fix:** Call `advanceWorkerPerformanceNight` immediately after `delegationNight` and before the `workers.map` settlement (or document the intentional one-night lag).
-- **Positive regression:** A failed task lowers performance before the same Night's satisfaction/retention computation.
-- **Negative regression:** No-task Nights remain byte-identical.
-- **Re-verified:** settlement at `src/farmbench/engine/labor-system.ts:931-934` still precedes `advanceWorkerPerformanceNight` via `runNightDomainPasses` at `1135` -> `497` (source-verified).
-- **Fix assessment:** Valid as written; moving the pass changes satisfaction/retention inputs for the same Night, so it needs a golden-hash review. The documented-lag alternative is the lower-risk fix.
+## F1 - Rankability exclusion is unwired (Medium)
 
-## F16-3 - Owner-only Night branch skips delegation
+**Evidence.** `rankability.ts:57-79` excludes an attempt when `reviewedBad > 0` or `unreviewed > verified`. Its production callers pass no review telemetry: `season/attempt.ts:574-577` passes only `{ outcome, failureClass }`; `validity/gates.ts:753-755` passes only `{ outcome: status }`. The conduct profile does compute `verification` counts (`runner/conduct.ts:319-345`, `:423`) and `verificationFieldsFor` computes `delegatedReview` (`engine/verification.ts:846-909`), but neither reaches the rankability record. `ops-runner.ts:149` only re-exports the helper.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/labor-system.ts:591-609`, `487-495`.
-- **Live-caller chain:** `createLaborSystem` with `state.labour === undefined` -> `runNightDomainPasses(alone, clock, seed, isNight, ...)`.
-- **Why:** At Night `isNight` is passed as `delegationAdvanced: true`, but `advanceDelegationNight` was never called in that branch. So owner-only farms skip the delegation/standing-duty Night pass. Impact is bounded because delegation tools normally require an employed worker, but the flag is clearly inverted.
-- **Exact fix:** Pass `false` (or call `advanceDelegationNight` first) on the Night owner-only path.
-- **Positive regression:** Owner-only Night runs advance delegation exactly once.
-- **Negative regression:** Hired-labour runs do not double-advance.
-- **Re-verified:** `src/farmbench/engine/labor-system.ts:591-609` still passes `isNight` as `delegationAdvanced` into `runNightDomainPasses` at Night (source-verified).
-- **Correction:** `advanceDelegationNight` is not "never" called in that branch - it runs on every non-Night tick (`607-609`); the defect is that the Night path skips it while non-Night paths run it. Severity Low stands.
-- **Fix assessment:** Valid.
+**Impact.** A season full of unreviewed critical delegated work can still be ranked, contrary to the documented explicit consequence. Worker-level withholding still applies, so this is an attempt-level gap, not a total bypass.
 
-## F16-4 - Night-pass order is positional only, with no runtime assertion
+**Fix.** In `season/attempt.ts`, build the rankability record with `verification: conductProfile.verification` (or `delegatedReview` from `verificationFieldsFor`), and keep `failureClass` handling unchanged. Cover it with a unit test that an attempt with `unreviewed > verified` is excluded.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/systems.ts:163-231`; `src/farmbench/engine/finance-system.ts:142-208`; `src/farmbench/engine/labor-system.ts:487-525`.
-- **Live-caller chain:** `createStandardSystems` returns an ordered array consumed by the tick loop.
-- **Why:** `createFinanceSystem` has no check that labour settled first, and `runNightDomainPasses` has no check on sub-pass order. A caller composing systems in a different order would settle finance against stale payroll with no engine error; only the canonical hash/golden test would notice.
-- **Exact fix:** Export one ordered pipeline constant (or assert a `nightPassesCompleted` marker in state) so a wrong order fails loudly.
-- **Positive regression:** Reordering the array throws or fails a dedicated ordering test.
-- **Negative regression:** The shipped order is unchanged.
-- **Re-verified:** `src/farmbench/engine/systems.ts:163-231` still composes the array positionally, and `createFinanceSystem` (`src/farmbench/engine/finance-system.ts:142-208`) still has no labour-order assertion (source-verified).
-- **Fix assessment:** Valid as written.
+## F2 - No-labour branch deviates from the Night order (Low)
 
-## F16-5 - The Night-pass order is not exposed to the agent
+**Evidence.** `labor-system.ts:638-659`: when `state.labour === undefined`, Night calls `runNightDomainPasses(alone, clock, seed, isNight, ...)` (`:643-649`) with `delegationAdvanced = true`, which skips `advanceDelegationNight` (`:541`); non-Night phases call `advanceDelegationNight` directly (`:651`). Hired-labour runs only advance delegation at Night (`:662-665`). Real runs start without a `labour` seam (`buildStartingState` has no labour), so this is the default early-game path.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/labor-system.ts:487-525`; `src/farmbench/engine/finance-system.ts:171-205`; `src/farmbench/tools/registry/delegation.ts:330`.
-- **Live-caller chain:** `get_delegation_status` / `get_task_queue` read task state but not pass order.
-- **Why:** The agent can see review state and payroll inputs but cannot see the fixed order that determines why payroll or scoring changed, so it cannot diagnose ordering effects from the tool surface.
-- **Exact fix:** Add the canonical pass order (names only) to `get_delegation_status` or the Evening summary.
-- **Positive regression:** The status output lists the order.
-- **Negative regression:** No state changes.
-- **Re-verified:** `src/farmbench/tools/registry/delegation.ts:327-349` (`get_delegation_status`) still reads delegation/task state only, not the pass order (source-verified).
-- **Fix assessment:** Valid as written.
+**Impact.** Delegation runs up to three times per day and not at Night for owner-only farms, so overdue critical tasks can fail during the day and performance sees them at Night without the same ordering as hired-labour runs. No payroll exists in that branch, so the financial consequence is limited.
 
-## New findings (enhancement pass)
+**Fix.** Pass `false` (or run delegation explicitly once) at Night in the no-labour branch, and stop running it on interactive phases.
 
-## NEW-01 - The review-backlog alert drops a task once it fails, so an outstanding review becomes invisible (Low)
+## F3 - Failure consequence lands on the worker (Low)
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/observe-views.ts:2932-2937` (`criticalUnreviewed`), `3342-3353` (review backlog alert).
-- **Live-caller chain:** `buildObservation` -> `buildAlertDeadlineSections` -> `criticalUnreviewed` -> `reviewBacklogAlert`.
-- **Why:** The alert only counts tasks with `status === 'accepted' && reviewState === undefined`. Once Night marks an overdue critical task `failed`, it leaves the alert even though it is still unreviewed and still holds escrowed wages; after the failure-Night notice, nothing in the observation reminds the agent on later days.
-- **Exact fix:** Prefer a separate durable `crew:review_failed_backlog` alert naming `verify_task`; if `criticalUnreviewed` is widened instead, note it also feeds the observation count/taskIds at `src/farmbench/engine/observe.ts:3481-3486` and `observe-views.ts:3122`.
-- **Positive regression scenario:** A failed unreviewed critical task keeps producing a review alert on every following day until `verify_task`.
-- **Negative regression scenario:** Reviewed-ok tasks and non-critical tasks never appear in the backlog alert.
+**Evidence.** `advanceDelegationNight` fails an unreviewed critical task (`delegation.ts:471-481`); payroll withholds the worker's pay (`labor-system.ts:976-999`; `labor.ts:444-460`); performance scores quality 0 and increments incidents (`worker-performance.ts:294-327`). The task was unreviewed by the manager, not necessarily badly done.
 
-## Enhancement pass summary
+**Impact.** An owner who forgets to review punishes the hand's pay and score. It is recoverable (`verify_task` releases the hold, `delegation.ts:360-405`) but it is a misattributed incentive.
 
-- F16-1: Confirmed (fix improved: bound the escrow per task).
-- F16-2: Confirmed.
-- F16-3: Confirmed (detail corrected: delegation runs on non-Night ticks).
-- F16-4: Confirmed.
-- F16-5: Confirmed.
-- NEW-01: New Low - failed unreviewed tasks vanish from the review backlog alert.
-- Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.
+**Fix.** Withhold the manager's review-driven authority or record a manager-side incident as well, and/or do not decrement worker performance until a `reviewed_bad` verdict exists.
+
+## F4 - Withholding is escrow, not a block (Low)
+
+**Evidence.** `settleWorkerPay` withholds only the priced failed-task amount and still pays the rest (`labor.ts:364-406`); `pay_payroll` can pay the remaining `wagesPayableCents` (`registry/labor-payroll.ts:19-60`, `:149-185`); the withheld amount stays on `worker.withheldPayCents` and blocks new task assignment (`task-assignments.ts:746`) until an owner review releases it (`delegation.ts:360-405`).
+
+**Impact.** "Fail closed" is partial: the worker keeps working only if no new tasks are assigned, and the escrow can sit indefinitely if the owner never reviews.
+
+**Fix.** Document the escrow semantics in the agent-facing payroll notice (already partly done) and add a deadline/reminder for withheld pay, or make `pay_payroll` report the escrow explicitly.

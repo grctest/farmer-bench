@@ -1,32 +1,53 @@
-# Transplant nursery farmer - agent readiness audit
+# Plug-and-transplant nursery farmer - agentic readiness audit (v6)
 
-Narrow strategy audited: raising plugs/transplants in a nursery or greenhouse as the limiting enterprise, then establishing fields from those batches.
+Prompt: `prompts/scenario-prompts/102-transplant-nursery-farmer.md`
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour: **not re-probed** (no dispatcher probe authorized).
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified
+farm", horizon 365 days. **Runtime not re-probed** (no dispatcher probe authorized).
+Claims are **source-verified** unless marked otherwise.
 
 ## Overall verdict
 
-**Partially functional.** The batch lifecycle (raise -> consume -> work order -> settlement) is exposed, reachable, executed, and observable. Two gaps remain in the effective/economical gates: a persisted-zero establishment bonus silently discards the transplant leg on a field that has already grown a crop, and weather "survival" is capped at a 10% haircut with no mortality path.
+**Partially functional.**
 
-Enhancement pass (source re-verification): original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**. Counts: confirmed 4, corrected 0, invalidated 0, new 1 (NEW-01, Medium: zoned-field transplant bonus applied at 1/100 strength). See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Technical vs economic result
-
-- Technical: the loop is wired end to end (`raise_transplants` -> `plant_transplants` -> `createPlantingWorkOrder` -> `useTransplantBatch` -> settlement / zone commit). No harness-fault or money-mint path was found by source reading.
-- Economic: not verified by a run. Source arithmetic shows the establishment leg is worth at most 2.5% and can be lost entirely under the `??`-chain defect below; profitability of the strategy is unproven and must not be assumed.
+- **Technical support: functional with one Low guard gap.** Batches are bounded and
+  uniquely sequenced (`src/farmbench/engine/transplants.ts#raiseTransplants`), the
+  batch is consumed into a real planting work order (`#useTransplantBatch` +
+  `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`),
+  abandoned planting restores the batch (`restoreTransplantBatchAfterAbandonedPlanting`,
+  `scheduler/index.ts:147,2380`), batch health is advanced at Night from nursery
+  disease pressure (`#advanceTransplantNight`), banked onto the field, and multiplied
+  into stand population at completion (`crop-completion.ts:920-935`,
+  `crop-zone-commit.ts:826-846`), and frost stand failure has its own 30-65% risk
+  (`water-rights.ts:1293`). F102-01 is resolved in current source. The residual gap:
+  a zero-health batch can still be planted (F102-02).
+- **Economic viability: not established.** No fixed-seed 365-day nursery run exists
+  or was executed; plug cost, labour and lost-batch risk are not reconciled against
+  the established crop's sale in any margin view.
 
 ## Index
 
-| File | Stage |
-| --- | --- |
-| [stage-1-batch-identity.md](stage-1-batch-identity.md) | Batch identity and caps |
-| [stage-2-planting-handoff.md](stage-2-planting-handoff.md) | Planting hand-off |
-| [stage-3-weather-survival.md](stage-3-weather-survival.md) | Weather survival |
-| [stage-4-alerts-windows.md](stage-4-alerts-windows.md) | Alerts and windows |
-| [stage-5-economics.md](stage-5-economics.md) | Economics over two cycles |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Verification record |
+| Document | Contents |
+|---|---|
+| `01-batch-identity.md` | Stage 1 - batch identity and caps |
+| `02-planting-hand-off.md` | Stage 2 - batch to work order |
+| `03-weather-survival.md` | Stage 3 - health, weather and stand |
+| `04-alerts-and-windows.md` | Stage 4 - alerts, readiness, expiry |
+| `05-economics.md` | Stage 5 - costs, cycles, margin |
+| `findings-and-fixes.md` | Ranked findings with exact fixes and regressions |
+| `verification.md` | Fixed setup, verified / not verified, queries, environment |
 
-## Evidence labels
+## Finding counts
 
-source-verified (file:line) / committed-artifact / runtime-probed / historical. All material claims below are source-verified unless stated.
+Critical 0 - High 0 - Medium 0 - Low 1
+
+## Prior finding IDs re-checked
+
+- F102-01: **resolved in current source** - `TransplantBatchState` HAS `healthPct`
+  (`transplants.ts`), `advanceTransplantNight` updates it, `useTransplantBatch` banks
+  `transplantHealthPct`, and `crop-completion.ts:920-935` multiplies stand population
+  by it (with a separate frost stand-failure risk). A killed plug cannot establish a
+  full-value crop.
+- Resolved per source notes: planting hand-off is live through
+  `createPlantingWorkOrder`; `replantRecommended` counts as a failed stand;
+  `TRANSPLANT_CROPS` includes flower crops.

@@ -1,104 +1,51 @@
-# Findings and fixes - Lender-covenant and collateral farmer
+# Findings and fixes - lender covenant and collateral
 
-Ranked Critical / High / Medium / Low. Counts: Critical 0, High 1, Medium 2, Low 2.
+## LEND-01 - High - One unconsented operating-line draw permanently breaches the `no_new_debt` covenant
 
-## F-43-1 - Released collateral can never be pledged again
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/finance.ts:426-455` writes `withCovenantMarker(borrowed, COVENANT_NEW_DEBT_MARKER)`; `src/farmbench/engine/lender.ts:1050` reads `applications.includes('new_debt_without_consent')`; `src/farmbench/engine/finance/lending-night.ts:152-190` runs the check from day 306.
+- **Why:** the marker is never removed, is not year-scoped, and the later `lender_consent:new_debt` marker (`finance.ts:426`) is never consulted. A single ordinary draw (even one later repaid, or one followed by a granted consent) breaches the covenant in every future year, causing waiver fees, a rate step-up and eventually default. `checkLenderCovenants` only drops `COVENANT_BREACH_PREFIX` entries (`lender.ts:1082-1085`).
+- **Fix:** stamp the marker with the crop year (`new_debt_without_consent:<year>`), clear/skip it once consent for that debt is recorded, or derive the input from debt added after the latest consent or package filing date. Also clear it at the year boundary like other breach markers.
+- **Positive regression:** borrow without consent, then obtain consent and repay → day 306 has no `no_new_debt` breach, and the next year starts clean.
+- **Negative regression:** borrow without consent and never cure → day 306 still breaches, waiver fee posts once, default after the cure window.
 
-- Severity: **High**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/lender.ts#recordCollateralPledge` (`:640-651`), `#recordLienRelease` (`:767-783`), `#isCollateralPledged` (`:632-637`); `src/farmbench/tools/registry/finance-credit.ts:811-856`.
-- Why: `recordLienRelease` appends a release marker but leaves the original
-  `collateral_pledge:` marker. `recordCollateralPledge` returns early whenever
-  the pledge marker exists, so after a payoff and release the asset can never be
-  re-pledged. `pledge_collateral` still returns `OK` with `alreadyPledged: true`
-  and writes a collateral value into `funds`, while `deriveCollateralFunds`
-  drops it again because the release marker is present (`lender.ts:756-762`).
-  The agent sees success but gains no borrowing capacity - a misleading,
-  unrecoverable state on the persona's core credit-access loop.
-- Exact fix: in `recordCollateralPledge`, treat a released pledge as unpledged
-  (if `hasLienRelease`, remove the old pledge/release/payoff markers and append a
-  fresh pledge), or key pledges by an epoch so a new pledge supersedes the
-  release. Have the tool report the resulting lien status rather than a stale
-  `alreadyPledged`.
-- Positive regression: pledge -> payoff -> `release_lien` -> `pledge_collateral`
-  restores the lien and the borrowing headroom.
-- Negative regression: a second pledge without release still does not duplicate
-  markers, and a pledged-but-unreleased asset still refuses sale.
-- Re-verified: `recordCollateralPledge` still early-returns on the pledge marker (`lender.ts:640-651`), `recordLienRelease` keeps that marker and appends only `lien_release:` (`:767-783`), and `deriveCollateralFunds` skips released ids (`:756-762`). Downstream, `borrow_operating_line` computes headroom from `deriveCollateralFunds` (`finance.ts:366-369`) and `pledgedCollateralValueCents` also drops released ids (`credit.ts:841-857`), so the reported success yields no capacity (source-verified). Fix is valid as written.
+## LEND-02 - High - Government guarantee adds the guaranteed portion to disbursed principal
 
-## F-43-2 - Pending pledge markers are not idempotent
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts:416-428` (`guaranteePct = 0.9`, `guaranteedCents = amountCents * guaranteePct`, `approvedAmountCents = min(amountCents + guaranteedCents, COMMERCIAL_CREDIT_MAX_CENTS)`), consumed by `settleDueCreditDisbursements` (`src/farmbench/engine/finance.ts:834-857`).
+- **Why:** the guarantee is a credit enhancement on one loan, but its covered share is added as extra principal: a request of X disburses 1.9X (up to the 100M-cent commercial cap) while the fee (`guaranteePricingCents`, `lender.ts:1303-1345`) is 150 bps of 0.9X and the rate discount is 200 bps × 0.9. The reported `guaranteePct`/`guaranteedCents` then describe only ~47% of the disbursed loan. The product cap is also applied before the uplift (`finance-credit.ts:283` vs `:425-428`).
+- **Fix:** disburse `amountCents` with the guarantee covering `guaranteedCents` of it (fee/rate as priced), or if extra lending is intended, derive the total first and price the guaranteed share from that total; keep the product cap on the final principal.
+- **Positive regression:** request 10M cents guaranteed → scheduled principal is 10M, guarantee covers 9M, fee 15,000 cents, rate reduced by 180 bps.
+- **Negative regression:** same request without the guarantee → 10M principal at the base rate and no fee.
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/lender.ts#recordPendingPledge` (`:654-666`), `#pendingPledgeFor` (`:669-681`).
-- Why: unlike `recordCollateralPledge` and `recordLienRelease`, it always
-  appends `${pendingPrefix}${scheduledId}:${collateralId}`. A retried or
-  duplicated settlement request accumulates identical markers, and
-  `pendingPledgeFor` only ever returns the first, so the extra entries are
-  hidden state that can never be resolved.
-- Exact fix: return unchanged when the exact marker already exists.
-- Positive regression: calling twice yields one marker.
-- Negative regression: two different collateral ids for one scheduled id remain distinguishable (and should be refused upstream).
-- Re-verified: `recordPendingPledge` still appends unconditionally (`lender.ts:654-666`) and `pendingPledgeFor` returns the first match (`:669-681`) (source-verified).
+## LEND-03 - Medium - Lien payoff artifact survives new borrowing, so release can proceed with debt outstanding
 
-## F-43-3 - Frozen operating line has no recovery path
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts:995-1115` (`pay_off_lien` records `lender_payoff:<id>` after repaying the whole operating principal), `src/farmbench/engine/lender.ts:798-810` (`recordLienRelease` needs only pledge + payoff), `src/farmbench/tools/registry/finance.ts:358-470` (`borrow_operating_line` never invalidates payoff artifacts).
+- **Why:** pay off → artifact; borrow again → new operating debt; `release_lien` still clears the pledge and the sale guard, letting pledged security be sold while the line is drawn.
+- **Fix:** in `release_lien`, require current `operating_loan` principal to be zero (or covered by a persisted payoff amount); in `borrow_operating_line`, drop outstanding payoff artifacts when new debt is drawn.
+- **Positive regression:** pay off, borrow, release → `SALE_REQUIRES_LIEN_RELEASE`/`PAYOFF_REQUIRED`, pledge remains.
+- **Negative regression:** pay off, release without re-borrowing → release recorded once and the collateral sells.
 
-- Severity: **Medium**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/lender.ts#rolloverOperatingLine` (`:1126-1161`).
-- Why: when the day-275 rollover fails, it appends `line_frozen:<year>` and
-  shrinks `operatingLineCents` to `min(line, debt)`. No tool or Night path clears
-  the marker or restores the line after the agent repays debt, cures covenants,
-  or files a complete package. The persona can only wait for a future year, and
-  the marker/notice are appended on every call on day 275 without an existence
-  guard.
-- Exact fix: add an unfreeze/reinstate path gated on cure + complete package +
-  borrowing base (tool or Night), and guard the marker and notice with an
-  `applications.includes(...)` check.
-- Positive regression: after a cure and repayment, the line is restored to the priced limit.
-- Negative regression: a still-breached farm stays frozen and does not get duplicate notices.
-- Re-verified: `rolloverOperatingLine` still shrinks the line and writes `line_frozen:<year>` with no clear path (`lender.ts:1126-1161`; `line_frozen` has exactly one occurrence, the writer at `:1146`), so the unfreeze gap is confirmed. Correction to scope: the only caller is `lending-night.ts:179`, which runs on day 275 once per year, so the "appended on every call" duplicate-marker concern is not reachable in the current Night wiring; the existence guard is still cheap hardening (source-verified).
+## LEND-04 - Low - `pledge_collateral` accepts an unvalidated loan id
 
-## F-43-4 - `debtToNav` is infinite when debt and NAV are both zero
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts:790-796`, `:880`.
+- **Why:** any string is echoed into the notice as the loan the collateral secures; nothing checks the loan exists.
+- **Fix:** validate against operating-line/term-loan ids or remove the field.
+- **Positive regression:** an unknown loan id → `VALIDATION_ERROR`.
+- **Negative regression:** a real term-loan id is bound and shown in the notice.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/lender.ts#covenantResults` (`:476-479`).
-- Why: `inputs.navCents <= 0` forces `POSITIVE_INFINITY`, so a debt-free farm
-  with zero NAV is reported as breaching `max_debt_to_nav`. The correct ratio
-  when debt is zero is 0.
-- Exact fix: return 0 when `debtCents === 0`; otherwise treat non-positive NAV
-  with positive debt as a breach.
-- Positive regression: debt 0, NAV 0 -> ratio 0, not breached.
-- Negative regression: positive debt with non-positive NAV -> still breached.
-- Re-verified: `inputs.navCents <= 0` still forces `POSITIVE_INFINITY` regardless of debt (`lender.ts:476-479`) (source-verified).
+## LEND-05 - Low - Implementation-map documents named by the prompt are absent
 
-## F-43-5 - Stale remediation note: M-43-1 is not reproducible
+- **Evidence class:** source-verified (directory listing of `lat.md/`).
+- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` do not exist.
+- **Fix:** restore the maps or point the prompts at the current documents.
+- **Positive regression:** every `lat.md/...` path in the prompt resolves.
+- **Negative regression:** removing a referenced map fails the prompt-lint check.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/lender.ts#eligibleCollateralFromState` (`:233-305`).
-- Why: the note claims livestock and insured-crop collateral are hardcoded to
-  zero. Current source computes `livestockWithIdCents` from tagged herds
-  (`:254-259`) and `insuredGrowingCropCents` from active policies and growing
-  acres (`:278-297`), and `collateralAdvanceCents` includes them via
-  `eligibleCollateralCents` (`:313-335`).
-- Exact fix: mark the remediation entry resolved with the owner symbols; no
-  engine change.
-- Positive regression: next audit does not re-report it.
-- Negative regression: no behavior change (documentation only).
-- Re-verified: `eligibleCollateralFromState` still computes `livestockWithIdCents` (`lender.ts:254-259`) and `insuredGrowingCropCents` (`:278-297`), and `collateralAdvanceCents` includes them via `eligibleCollateralCents` (`:313-335`) (source-verified).
+## Notes
 
-## Enhancement pass summary
-
-Re-derived against current source (no runtime; seed 42 / current ruleset / "standard diversified farm" / 365 days not executed).
-
-| Finding | Disposition | Evidence |
-|---|---|---|
-| F-43-1 | Confirmed (High) | `lender.ts:640-651`, `:767-783`, `:756-762`; `finance.ts:366-369`; `credit.ts:841-857` |
-| F-43-2 | Confirmed (Medium) | `lender.ts:654-666`, `:669-681` |
-| F-43-3 | Corrected (core unfreeze defect confirmed; duplicate-marker sub-claim narrowed - single caller `lending-night.ts:179`) | `lender.ts:1126-1161`, `:1146` |
-| F-43-4 | Confirmed (Low) | `lender.ts:476-479` |
-| F-43-5 | Confirmed (Low) | `lender.ts:233-305`, `:313-335` |
-
-Counts: 4 confirmed, 1 corrected, 0 invalidated, 0 new. No proposed fix was found to regress another consumer; F-43-1's fix and F-43-3's unfreeze path touch the same marker store and should be landed together under one lien-lifecycle owner.
+- M-43-1 does not reproduce: livestock and insured-crop collateral are computed from state (`lender.ts:233-307`).
+- No Critical finding: no proof of a money mint or state corruption; LEND-02 is credit inflation bounded by the commercial cap, LEND-01 is a compliance-state error.
+- All runtime behaviour is not re-probed.

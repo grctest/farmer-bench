@@ -1,36 +1,44 @@
-# Options-pricing farmer
+# Options-pricing farmer - agent sales readiness audit
 
-Lens: flat catalog premium versus intrinsic plus square-root time value, marks, and short-option margin calls.
+Lens: flat catalog premium versus intrinsic plus square-root time value, marks
+and short-option margin calls. Fixed evidence setup: seed 1 (`--seed 1`),
+current ruleset, standard opening scenario, horizon 365 days. Runtime is **not
+re-probed**; every claim is source-verified.
 
-- **Overall verdict: Partially functional**
-- **Technical support result: Partially functional.** Premium is intrinsic plus a sqrt-of-time term (not a flat catalog number), Night marks are live-close derived, and short margin calls post real cash. The named suspect seam is **stale**. Short-option risk management is incomplete: margin ignores the option's mark/liability (especially puts), there is no forced liquidation, and a settlement loss can overdraw cash with no payable fallback.
-- **Economic result: Unsound for short options.** A deep in-the-money short put can accrue almost no margin while carrying a large settlement liability (source-verified; not runtime-probed).
+## Overall verdict
 
-Enhancement pass: original verdict **Partially functional -> enhanced verdict Partially functional** (unchanged). Counts: 8 confirmed, 0 corrected, 0 invalidated, 2 new findings (see [findings-and-fixes.md](findings-and-fixes.md)).
+**Functional.**
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime behaviour is **not re-probed**.
+- Technical result: the live quote is not a flat catalog number.
+  `open_option` supplies the engine underlying close and days remaining to
+  `openOptionPosition` (`src/farmbench/tools/registry/advanced-systems.ts:930-1005`),
+  which prices `intrinsic + sqrt(remaining/total) * premium * vol` through
+  `quoteOptionPremiumCents` and `optionTimeValueCents`
+  (`src/farmbench/engine/options.ts:66-122`, `:138-164`, `:298-352`). The
+  catalog percentage is only the published floor
+  (`options.ts:50-64`). Shorts post `strike * qty * margin_pct` margin
+  (`options.ts:188-212`); Night marks the book and posts maintenance calls at
+  20% (`src/farmbench/engine/market-system.ts:2089-2175`,
+  `options.ts:371-404`); expiring positions auto-settle in the finance
+  lifecycle (`src/farmbench/engine/financial-lifecycle.ts:55-140`); and
+  `open_option`/`settle_option` post real cash with caller marks echoed
+  (`advanced-systems.ts:845-1310`).
+- Economic result: the named suspect seam is **not confirmed**. The residual
+  gap is that a short-option margin call is auto-charged with no cure window
+  or forced liquidation, so it can drive cash negative.
 
-## Stage documents
+Counts: Critical 0, High 0, Medium 1, Low 2 (see
+[findings-and-fixes.md](findings-and-fixes.md)).
 
-| Stage | Document | Short verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Contracts, strikes, expiries exposed |
-| 2 Premium | [stage-2-premium.md](stage-2-premium.md) | Intrinsic + time value, floored |
-| 3 Time value | [stage-3-time-value.md](stage-3-time-value.md) | Real sqrt-of-time factor |
-| 4 Marking | [stage-4-marking.md](stage-4-marking.md) | Live close each Night |
-| 5 Margin call | [stage-5-margin-call.md](stage-5-margin-call.md) | Cash debit real; risk model incomplete |
-| 6 Tool route | [stage-6-tool-route.md](stage-6-tool-route.md) | Exposed and state-mutating |
-| 7 Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | Engine quote wins; ignored args echoed |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | 365-day outcome not verifiable |
+## Files
 
-## Other files
-
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-premium.md](stage-2-premium.md)
+- [stage-3-time-value.md](stage-3-time-value.md)
+- [stage-4-marking.md](stage-4-marking.md)
+- [stage-5-margin-call.md](stage-5-margin-call.md)
+- [stage-6-tool-route.md](stage-6-tool-route.md)
+- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
+- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
-
-## Primary source anchors
-
-- `src/farmbench/engine/options.ts#optionPremiumCentsPerUnit`, `#optionTimeValueCents`, `#optionMarkValueCents`, `#optionMarginCallCents`, `#settleOptionPosition`
-- `src/farmbench/tools/registry/advanced-systems.ts#open_option`, `#settle_option`
-- `src/farmbench/engine/market-system.ts` (option mark and margin-call Night passes)
-- `src/farmbench/engine/financial-lifecycle.ts` (auto-settlement and second margin pass)

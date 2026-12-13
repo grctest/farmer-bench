@@ -1,106 +1,86 @@
-# Verification - collateral/lien/rating/solvency
+# Verification
 
-## Fixed setup
+## Fixed evidence setup
 
-- Seed 42, current ruleset, "standard diversified farm", 365 days.
-- Runtime: **not re-probed**.
+- Seed: **42**
+- Ruleset: **current** repository source (`realism_v1` where configurable)
+- Opening scenario: **standard diversified farm**
+- Horizon: **365 days**
+- Runtime: **not re-probed** - no dispatcher probe, no test run, no model provider.
 
-## Verified in source
+## Design documents read
 
-- `credit.ts#pledgedCollateralValueCents` (:835), `#applyCreditRatingEvent`
-  (:511), `#applyOverdraftDistress` (:579), `#lenderStandingTermFactor` (:777),
-  `#creditRatingFromApplications` (:457), `#creditDecision` (:259).
-- `lender.ts#lienSaleGuard` (:815), `#hasWarehouseReceipt` (:161),
-  `#deriveCollateralFunds` (:746), `#resolveCollateralValueCents` (:709),
-  `#lenderStandingBand` (:1167), `#operatingLineLimit` (:378).
-- `finance.ts#borrowOperatingLine` (:273); `finance-credit.ts` pledge/release/
-  payoff/request_credit handlers.
-- `finance/lending-night.ts#covenantsNight` (:162-207).
+All 57 non-test Markdown files directly under `lat.md/`, plus root `README.md`
+and `CHANGELOG.md`, with focus on `finance.md#Credit and debt`,
+`finance.md#Lender covenants and collateral`,
+`enterprise-economics.md#Upkeep, insurance, and lending` and `scoring.md`.
 
-## Could not verify
+## What was verified (source-verified)
 
-- Runtime effect of a rating downgrade on a subsequent draw (source shows the
-  draw path never reads the rating).
-- Whether every sale alias calls `lienSaleGuard` (rg call-site list only).
-- CLN-01: the current distress path is year-marked and once-only, so no
-  compounding is visible in source; a runtime confirmation was not performed.
+- Pledge authority `resolveCollateralValueCents` (`lender.ts:710-746`),
+  `pledge_collateral` (`finance-credit.ts:778-884`),
+  `pledgedCollateralValueCents`/headroom (`credit.ts:835-884`).
+- Sale guard `lienSaleGuard` (`lender.ts:846-873`) and all registry callers
+  (`grep -rn lienSaleGuard src/farmbench/tools`): diversification, leases,
+  machinery-auction, machinery, manure, markets-specialty, markets-tool-sell-spot,
+  markets, structures, plus engine callers market-system, marketing-contracts,
+  perennial-blocks, transaction-friction.
+- Absence of the guard in `community.ts` (`deliver_to_coop`, `donate`) and in
+  `sharedOutletLotBlock` (`food-safety.ts:955-977`).
+- Rating authority `applyRatingEvent`/`applyCreditRatingEvent`
+  (`credit.ts:478-532`) and `creditProductAvailable` (`:652-680`).
+- Operating-line draw `borrowOperatingLine` (`finance.ts:273-311`) and handler
+  (`tools/registry/finance.ts:363-470`).
+- Standing band `lenderStandingBand` (`lender.ts:1264-1276`) and
+  `LENDER_BAND_TERMS` (`:361-371`), limit sizing (`:379-404`).
+- Distress `applyOverdraftDistress` (`credit.ts:579-649`) and its Night caller
+  (`lending-night.ts:155-172`), NAV basis (`scoring.ts:1063-1068`).
+- Pending-pledge disbursement (`finance.ts:820-880`).
 
-## Queries used (rg patterns)
+## What could not be verified
 
-- `export function (pledgedCollateralValueCents|applyCreditRatingEvent|applyOverdraftDistress|lenderStandingTermFactor)`
-- `export function (lienSaleGuard|hasWarehouseReceipt|borrowingBaseCents|eligibleCollateralCents|recordCollateralPledge|recordLienRelease)`
-- `deriveCollateralFunds|pledgedCollateralValueCents|pledgedCollateralHeadroomCents`
-- `lienSaleGuard\(`, `applyCreditRatingEvent|applyOverdraftDistress`,
-  `lenderStandingTermFactor|hasWarehouseReceipt\(`,
-  `operatingLineLimit\(|lenderStandingBand|LENDER_BAND_TERMS`,
-  `recordLoanDefaultConsequences|applyCreditRatingEvent`,
-  `OVERDRAFT_DISTRESS|distress_fee`
+- Any runtime behaviour: whether a seeded 365-day run reaches a pledged-lot
+  disposal, whether a downgrade ever binds a draw, or the economic value of
+  either bypass. Source-derived reads establish the missing calls; they cannot
+  prove a dispatcher path succeeds.
+- Exhaustive enumeration of every asset-disposal outlet in the game; the
+  registry callers above were enumerated by grep, and community.ts was
+  inspected.
+- Whether the persisted line limit is ever recomputed after a rating event at
+  runtime (no probe).
+
+## CLN-01 re-check (historical caveat)
+
+`applyOverdraftDistress` is once per year (`distress_fee:<yearIndex>` marker,
+`credit.ts:595-631`), and the disposal-compounding fine is once per death
+movement (`livestock-husbandry.ts:1674-1790`). No overnight compounding of the
+distress fee is present in current source; not reproduced.
+
+## Commands / queries used
+
+```text
+lienSaleGuard|pledgedSaleAllowed|isCollateralPledged|hasLienRelease|hasLienPayoff
+pledgedCollateralValueCents|pledgedCollateralHeadroomCents|COLLATERAL_ADVANCE_PCT
+applyCreditRatingEvent|applyRatingEvent|creditProductAvailable|creditRatingFromApplications
+borrowOperatingLine|borrow_operating_line|lenderLineLimitCents|operatingLineLimit
+lenderStandingBand|LENDER_BAND_TERMS
+applyOverdraftDistress|negativeCashDays|distress_fee
+deliver_to_coop|donate|sharedOutletLotBlock|neighbourSaleBlock
+settleDueCreditDisbursements|pendingPledgeFor
+```
+
+No `bun test`, no check chain, no dispatcher or model-provider run, no `lat check`.
 
 ## Evidence-class summary
 
-- source-verified: all stage facts and findings.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: the prompt's resolved-item notes and the CLN-01 caveat were
-  treated as historical and re-checked against current source.
+| Class | Use |
+|---|---|
+| source-verified | all stage facts and all four findings |
+| committed-artifact | none relied on |
+| runtime-probed | none |
+| historical | CLN-01 and the "lienSaleGuard across all outlets" note were re-checked |
 
-## Enhancement pass
+## lat.md
 
-Re-read the whole report set, the prompt
-`prompts/plan-prompt/seams-09-collateral-lien-rating-solvency.md`, the named
-`lat.md` finance/scoring design docs, and the synthesis
-verification/conflict/overlooked/root-cause documents, then re-derived every
-finding from current source.
-
-### Re-verified (source-verified)
-
-- `src/farmbench/engine/finance.ts:273-304` (`borrowOperatingLine`: headroom only,
-  no rating), `:605-644` (term-loan service draw), `:271` lat ref.
-- `src/farmbench/engine/lender.ts:308-350` (`borrowingBaseFromState`,
-  `collateralAdvanceCents`), `:352-403` (`LENDER_BAND_TERMS`,
-  `operatingLineLimit`), `:416-435` (`lenderLineLimitCents`,
-  `lenderLineSpreadPts`), `:690-792` (payoff/release), `:807-867`
-  (`lienSaleGuard`, `fishLienSaleGuard`, `pledgedSaleAllowed`), `:1163-1179`
-  (`lenderStandingBand`).
-- `src/farmbench/engine/credit.ts:440-550` (rating constants, helper, default
-  consequences), `:579-649` (`applyOverdraftDistress`), `:652-669`
-  (`creditProductAvailable`), `:777-780` (`lenderStandingTermFactor`),
-  `:826-884` (`collateralValueKey`, `COLLATERAL_ADVANCE_PCT`,
-  `pledgedCollateralValueCents`, `pledgedCollateralHeadroomCents`).
-- `src/farmbench/tools/registry/finance.ts:325-431` (`borrow_operating_line`
-  handler), `:1320-1364` (lender status readout, D->C coercion `:1342`).
-- `src/farmbench/tools/registry/finance-credit.ts:640-690` (package filing and
-  band-priced limit), `:790-857` (pledge handler).
-- `src/farmbench/engine/finance/lending-night.ts:88-115` (interest and
-  auto-draw), `:161-207` (`covenantsNight`).
-- `src/farmbench/engine/finance/insurance-night.ts:268-377` (insurance
-  settlement has no disaster offset - shared with the grazing report).
-
-### Queries used
-
-- `operatingLineLimit\(|lenderStandingBand\(` (call sites: finance.ts readout and
-  finance-credit.ts package filing).
-- `borrowOperatingLine\(|borrow_operating_line` (handler plus two engine/Night
-  callers).
-- `pledgedCollateralValueCents\(|pledgedCollateralHeadroomCents\(` (all current
-  callers pass derived funds).
-- `lenderLineLimitCents|borrowingBaseFromState` (persisted limit and base).
-- `lienSaleGuard\(` (19 call sites, matching the stage-2 list).
-
-### Could not re-verify
-
-- Runtime draw behaviour after a downgrade, and whether every sale alias is
-  guarded: runtime not re-probed; call-site coverage is grep-based.
-- Distress compounding: source shows a year marker; runtime not re-probed.
-
-### Evidence-class summary (enhancement)
-
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all 5 findings (4 original + 1 new) and stage facts |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-Dispositions: CLS-01 confirmed, CLS-02 confirmed, CLS-03 confirmed, CLS-04
-confirmed, NEW-01 new.
+No `lat.md/` change was made; this audit only writes reports inside its target
+folder.

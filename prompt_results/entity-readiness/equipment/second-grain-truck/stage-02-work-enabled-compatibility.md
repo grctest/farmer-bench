@@ -1,46 +1,20 @@
-# Stage 2 - Work enabled and compatibility (parallelisation)
+# Stage 2 - Work enabled and compatibility (parallel binding)
 
-## Stage question
+**Verdict: Fully functional** (source-verified; parallelisation at dispatch level).
 
-Does `checkMachineConfigure` bind the second truck only to haul/unload work, does a haul order check payload, GVW, the Feb-Apr axle limit and the CDL exemption, can two trucks be bound to two distinct loads at the same tick, and do both move bushels through the storage/settlement path?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| `haul`, `unload_grain`, `transport_machine` capabilities | `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | source-verified |
+| Configure binds no header to a truck; incompatibility codes | `src/farmbench/engine/machinery.ts#checkMachineConfigure` | source-verified |
+| Two trucks = two truck slots | `src/farmbench/engine/scheduler/capacity.ts#isTruckMachine`, `#TRUCK_OPERATIONS`, `#capacityResourcesFor` (`trucks: serviceableTrucks`, `truckHours: windowHours * resources.trucks`) | source-verified |
+| One unit cannot be double-bound | `src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal`, `#TRUCK_DOUBLE_BOOKING_CODE` | source-verified |
+| Payload/GVW/axle/CDL gates per load | `src/farmbench/engine/crop-haul.ts#haulLoadGate`; `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| Both trucks move bushels through the same receiving path | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder`; `src/farmbench/tools/registry/logistics.ts` (`haul_load`, `settle_elevator`) | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `haul_load` registered once. |
-| Reachable | Pass | source-verified | Second truck delivered after acquisition. |
-| Executed | Pass | source-verified | `haulLoadGate` + activation checks per order. |
-| Effective | Pass | source-verified | Two distinct `machineId`s can hold two orders; `truckDoubleBookingRefusal` only blocks the same truck. |
-| Observable & recoverable | Pass | source-verified | Specific refusal codes. |
-| Settled & durable | Pass | source-verified | Per-order receipt id. |
-| Repeatable & economical | **Unproven** | source-verified wiring | Crew/queue/dryer can cap the gain. |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Payload/GVW/axle gate | `src/farmbench/engine/crop-haul.ts:384-452` | source-verified | Wired |
-| CDL exemption | `src/farmbench/engine/task-assignments.ts:214`; `registry-work-order-activation.ts:558` | source-verified | Wired |
-| One truck cannot be double-booked | `src/farmbench/engine/scheduler/capacity.ts:240-279` (`truckDoubleBookingRefusal`) | source-verified | Wired |
-| Truck slots = serviceable trucks | `scheduler/capacity.ts:360-381`; `scheduler/index.ts:518` (`boundTruckSlots`) | source-verified | Wired |
-| Crew = 1 + employed | `scheduler/capacity.ts:370-372` | source-verified | Bottleneck |
-
-## Full trace
-
-- Public tool: `haul_load`.
-- Handler: `haulLoadGate` then order creation binds a specific `machineId`.
-- Engine mutation: `applyHaulWorkOrder` per order; two orders settle independently.
-- Scheduler/Night: `boundTruckSlots` counts active haul orders against `trucks`; crew hours gate how many run in a phase.
-- Observation: ticket per order.
-- Ledger/NAV: freight/handling per order.
-
-## Source-verified specifics
-
-- The double-booking refusal is keyed to a single truck, so two trucks are not blocked from two loads.
-- The scheduler's `trucks` count rises with the second serviceable truck, so the slot gate admits a second haul.
-
-## Gaps
-
-- **S2-F01 (Medium)**: crew hours, the shared elevator queue and the dryer are not increased by a second truck; a single-owner operation may not run both at once.
-- **S2-F03 (Medium)**: 56 lb/bu payload default.
+- Parallelisation is real at the capacity layer: truck slots equal the count of serviceable `grain_truck*` machines, and the double-booking guard is per machine ID, so two distinct IDs can hold two live haul orders in the same tick. A single unit is refused with `TRUCK_ALREADY_BOUND`.
+- The shared bottleneck is downstream: both loads count into `bookedDeliveryBu` and the elevator's unified queue (`src/farmbench/tools/registry/logistics.ts#unifiedReceivingQueue`), and both draw on one yard tank and one dryer. The second truck adds truck-hours, not elevator hours.
+- Whether the extra truck actually delivers more bushels before the window closes is the economic claim; it is not established here (stage 12).

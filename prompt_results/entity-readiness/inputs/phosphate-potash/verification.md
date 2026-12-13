@@ -2,28 +2,28 @@
 
 ## Fixed evidence setup
 
-- Seed: **42**; ruleset: **current**; opening scenario: **"standard diversified farm"**; horizon: **365 days**.
-- No dispatcher probe was authorized; nothing was executed. There are no runtime-probed claims.
+- Seed: **42**; ruleset: **current (`realism_v1`)**; opening scenario: **"standard diversified farm"**; horizon: **365 days**.
+- No dispatcher probe was authorized. Nothing was executed; there are **no runtime-probed** claims.
 
 ## What was verified (source-verified)
 
-- Catalog identity and price authority: fertilizer.json:17-40; fertilizer.ts:6-21; input-market.ts:661.
-- Purchase → inventory: input-market.ts:595-932, 1048-1133.
-- Conversion and application: fertilizer.ts:74-84; crop-operations.ts:448-565; soil.ts:683-692, 747-788.
-- Runoff thresholds and transport: soil.ts:1355, 1357, 1379-1456; callers agronomy-field-weather.ts:358, automation.ts:299.
-- Uptake and removal: crop-nutrients.ts:192, 264; nutrient-demand.ts:296-302.
-- Observation/NAV/invariants: observe-views.ts:2197; scoring.ts:70-116; state/invariants.ts:3.
+- Catalog identity and price authority: `src/farmbench/catalog/data/products/fertilizer.json:18-41`; `src/farmbench/engine/fertilizer.ts:6-21, 50-85`; `src/farmbench/engine/input-market.ts:661, 751-831`.
+- Purchase → delivery → inventory: `src/farmbench/engine/input-market.ts:595-932, 1048-1133`.
+- Application: `src/farmbench/tools/registry-work-orders.ts:1190-1674`; `src/farmbench/engine/crop-operations.ts:531-582, 668-677, 804-849`.
+- Conversions and runoff: `src/farmbench/engine/soil.ts:829-837, 1355-1456, 1392-1397`; settlement caller `src/farmbench/engine/agronomy-field-weather.ts:145-160, 350-383`.
+- Uptake and removal: `src/farmbench/engine/crop-nutrients.ts:192-413`; `src/farmbench/engine/nutrient-demand.ts:296-302, 505-516`.
+- Observation/NAV/invariants: `src/farmbench/engine/observe-views.ts:2829-2833, 2997-3006`; `src/farmbench/tools/registry/observability.ts:2538-2555`; `src/farmbench/engine/observe-alerts.ts:1183-1192`; `src/farmbench/engine/scoring.ts:69-116`; `src/farmbench/engine/state/invariants.ts:940-967`.
 
 ## What could not be verified
 
-- Dispatcher success for any path (no probe).
-- Full provider schema key coverage for `fertilise_field` (generated fallback data not enumerated).
+- Actual dispatcher success for any path (no probe).
 - Economic return for seed 42 (no calibration, no run).
-- Terminal-state reachability over 365 days (no run).
+- Terminal-state reachability and second-season replay (no run).
+- Full provider-schema key coverage for `fertilise_field` (the generated fallback table was not enumerated key by key).
 
 ## Queries used
 
-Content searches for `fertilizerNutrientApplication`, `p2o5KgHaToElementalPKgHa`, `k2oKgHaToElementalKKgHa`, `phosphorusPotassiumRunoffKgHa`, `runoffForField`, `PHOSPHORUS_RUNOFF_THRESHOLD_KGHA`, `POTASSIUM_RUNOFF_THRESHOLD_KGHA`, `nutrientSufficiency`, `fertilizerMaxRateLbPerAcre`.
+File reads by path; content searches for `fertilizerNutrientApplication`, `p2o5KgHaToElementalPKgHa`, `k2oKgHaToElementalKKgHa`, `phosphorusPotassiumRunoffKgHa`, `PHOSPHORUS_RUNOFF_THRESHOLD_KGHA`, `POTASSIUM_RUNOFF_THRESHOLD_KGHA`, `runoffForField`, `managedField`, `burnFactorsForSoil`, `PK_BURN_MIN_SOIL_KGHA`, `updatePhosphorusStratification`, `applyErosionSoilDebit`, `nutrientSufficiency`.
 
 ## Evidence-class summary
 
@@ -32,17 +32,9 @@ Content searches for `fertilizerNutrientApplication`, `p2o5KgHaToElementalPKgHa`
 | source-verified | all findings and stage claims |
 | committed-artifact | none |
 | runtime-probed | none |
-| historical | prior F-I2 caveat, re-checked against source |
+| historical | only to name prior caveats (F-I1, F-I2, F-I4, F-I5) that were re-checked against today's source |
 
-`lat check` was not run; the lat CLI is unavailable and the brief forbids editing `lat.md/`.
+## Environment notes
 
-## Enhancement pass
-
-Re-verified the report against the current tree; runtime not re-probed (seed 42 · current ruleset · standard diversified farm · 365 days).
-
-- Re-verified in source: `engine/soil.ts:1335-1456` (thresholds, managed gate, runoff math); `engine/agronomy-field-weather.ts:150-160,335-374`; `engine/crop-operations.ts:590-636`; `engine/observe-views.ts:2185-2209`; `engine/observe-alerts.ts:1137-1161`; `engine/crop-nutrients.ts:92-125`; `engine/nutrient-timing.ts:418-449`; `tools/registry-work-orders.ts:1190-1320,1603-1629`.
-- PK-3 corrected: `nutrient:status:<field>` alert exists at `observe-alerts.ts:1149-1161` (pool-threshold, not runoff/sufficiency); PK-5 line range corrected.
-- New: NEW-01 (Low) - the field-status runoff readout bypasses the managed-field gate used by settlement, so a bare field can display loss that is never applied.
-- Could not be verified: dispatcher success, economic return for seed 42, terminal-state reachability. No runtime probe authorized.
-- Grep/read queries used: `phosphorusPotassiumRunoffKgHa`, `runoffForField`, `managedField`, `PHOSPHORUS_RUNOFF_THRESHOLD_KGHA`, `POTASSIUM_RUNOFF_THRESHOLD_KGHA`, `phosphorusStratification`, `updatePhosphorusStratification`, `nitrogenFruitSetFactor`, `fertilizerMaxRateLbPerAcre`, `phosphorusKgHa|potassiumKgHa`.
-- Evidence-class summary: source-verified for every re-checked claim; no committed-artifact, runtime-probed or historical evidence used.
+- `lat check` was not run: the batch rules forbid the full check chain and `lat.md/` must not be edited.
+- No Input/output error was encountered on any path read for this prompt.

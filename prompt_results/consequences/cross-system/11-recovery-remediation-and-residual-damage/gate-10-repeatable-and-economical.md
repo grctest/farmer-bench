@@ -1,25 +1,19 @@
 # Gate 10 — Repeatable and economical
 
-**Verdict: partial.**
+A second cycle reaches terminal state without harness faults; support-cost evidence is separate from economic viability. Evidence class: **source-verified** plus **committed-artifact**; no runtime.
 
-A second cycle is deterministic and reaches terminal state, but residual economics are skewed by rounded apportionment and a non-decaying compaction term.
-
-| Field | Trace |
+| Claim | Evidence |
 |---|---|
-| Public tool/action and schema | all recovery tools; Night passes |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `livestock-value.ts#removeHeadAndValue`; `scoring.ts#environmentalQualityBreakdown`; `soil-grading.ts#deepCompactionCarryover` |
-| Scheduler/Night caller | Night settlement |
-| Persisted state | herd head/value, soil compaction, residue bucket |
-| Observation/alert | notices |
-| Recovery action | repeat recovery |
-| Buyer/disposal gate | sale settlement |
-| Ledger/NAV settlement | balanced integer cents |
-| Exact source symbol | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` |
-| Evidence class | source-verified |
+| Deterministic multi-season runs | seed-addressed draws, canonical hashing, `runDispatcherNoopYears`, scripted `--years` |
+| Terminal outcomes | `bankruptcyReason`, `scoreFarmRun` |
+| Guard paths fail safely | repair/shop/treatment/disposal handlers return typed codes (`UNKNOWN_MACHINE`, `REPAIR_ALREADY_PENDING`, `ALREADY_SETTLED`, `NOT_READY`, `ALREADY_CONTAINED`, `INSUFFICIENT_FUNDS`, `PARTS_UNAVAILABLE`, `NO_SUCH_LOT`, `LOT_NOT_REFUSED`, ...) |
+| Bounded settlement | integer cents; clamps per gate 3 |
+| Support cost separate from viability | recovery expenses are postings; the score keeps NAV bases and profit; the committed scripted reference year is unprofitable on seeds 1–3 (README, committed-artifact) |
 
-## Findings
+## Economic caveat
 
-- **R10-1 (Low)** `removeHeadAndValue` uses `Math.round(value * removed / head)`, not the largest-remainder apportionment described in the prompt's matrix. Totals are conserved (`valueRemoved + remaining === starting`), so no value is minted, but repeated partial removals can shift value away from the last head.
-- **R10-2 (Low)** `environmentalQualityBreakdown` prices `field.deepCompaction`, which is never decayed at rollover (see prompt 10, W1), so the residual NAV drag persists indefinitely instead of following the published 0.9/year persistence.
+F11-01 makes the repair loop economically generous at low condition, and F11-02 weakens a documented food-safety refusal. Neither causes a harness fault.
+
+## Verdict
+
+Gate 10 passes for terminal/repeatability; economic integrity is qualified by F11-01/F11-02.

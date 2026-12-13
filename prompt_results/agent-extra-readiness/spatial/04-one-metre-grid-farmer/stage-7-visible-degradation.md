@@ -1,32 +1,23 @@
-# Stage 7: Visible degradation
+# Stage 7 — Visible degradation
 
-Is the cap fallback observable to the agent through state or observation, not only an internal log?
+Question: is the cap fallback observable to the agent through state or observation, not only in an internal log?
 
-Verdict: **Partially functional.**
+## What works
 
-## Evidence matrix
+- The scheduler's live sink pushes `{ type: 'emit', code: 'WORK_ORDER_MASK_FALLBACK', message }` (`scheduler/index.ts:1117-1121`).
+- `applyEffects` turns an `emit` effect into a `NoticeState` with a generated id, day, year, phase, code and message (`src/farmbench/engine/effects.ts:165-180`).
+- Notices are part of canonical `FarmState` and are readable through `get_notices` / the observation briefing (`src/farmbench/tools/registry/observe.ts`).
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | Effect `WORK_ORDER_MASK_FALLBACK` (`scheduler/index.ts:1043-1049`); `WORK_ORDER_MASK_FALLBACK_NOTE` (`work-orders.ts:887`). |
-| Reachable | Yes | Every cap hit. |
-| Executed | Yes | Pushed to the tick effect list. |
-| Effective | Partial | Not included in `get_grid_status`; the agent sees it only if effects surface as notices/transcript. |
-| Observable/recoverable | Partial | `get_work_orders` shows `doneRuns` (permille), from which a fallback can be inferred. |
-| Settled/durable | Partial | `order.coverage.doneRuns` persisted. |
-| Repeatable/economical | Yes | Idempotent. |
+So the fallback is not confined to an internal log.
 
-## Per-stage trace
+## What is missing
 
-- Tool/schema: `get_work_orders`, `get_grid_status`.
-- Registration/availability: effect stream.
-- Handler: `noteMaskFallback` (`work-orders.ts:895-901`).
-- Engine mutation: none beyond `doneRuns`.
-- Scheduler/Night caller: `scheduler/index.ts:1038-1052`.
-- Persisted state/invariants: `WorkOrderCoverage`.
-- Observation/alert: effect code `WORK_ORDER_MASK_FALLBACK`; grid tool shows active orders and dirty zones (`grid.ts:196-230`) but no `maskFallback` flag.
-- Ledger/NAV: none.
-- Source symbol: `engine/scheduler/index.ts#runScheduler`.
-- Evidence class: source-verified.
+- The notice does not say what was lost (which chunks/cells had no mask, or that dirty-chunk persistence is skipped). It only says the cap was exceeded and gives a reason string.
+- `get_grid_status` does not report the fallback or the coverage encoding in use; an agent must scan notices.
+- Because `dirtyChunks` is not persisted on the fallback path, the grid tick marks all chunks dirty for a progressing order (`grid-tick.ts:1300-1310`), which is a silent precision/perf loss not stated in the notice.
 
-The note is routed to the live effect stream rather than being test-only, which is an improvement over the documented past. But the dedicated grid observation does not report it, so the agent must inspect permille-shaped `doneRuns` to infer the degradation.
+## Assessment
+
+Visible, but thin. The degradation is disclosed, not explained.
+
+Runtime behavior: **not re-probed**.

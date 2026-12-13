@@ -1,25 +1,42 @@
 # Stage 1 - Identity, catalog and acquisition
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Entity:** `feedlot` ("Feedlot"), calibrated alias `beef_feedlot`. **Scenario:** seed `farmer-seed-14`, `realism_v1`, 20 head, pen + confinement barn, 365 days (chosen, not simulated). Source-verified.
 
-| Gate | Evidence | Class |
+**Stage verdict: Partially functional.** The `feedlot` catalog entry, 60-head cap, 120,000c/head debit and herd creation are live; the advertised `beef_feedlot` alias is unreachable (FF-F01).
+
+## Evidence matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| Catalog | `animals.json`: `feedlot`, "Feedlot", `units: "0-60"`, products `graded-carcass` + `manure`, 10 kg feed, 40 L water, 20 kg manure, 120000c/head | source-verified |
-| Cap | `HERD_CAPACITY_CAPS.feedlot = 60` and `HERD_HOUSING_CAPS.feedlot = 60` (`registry-livestock-sales.ts`, `livestock-constants.ts`) | source-verified |
-| Alias (calibrated) | `ENGINE_SPECIES_TO_CALIBRATED.feedlot = 'beef_feedlot'` and `SPECIES_LIFECYCLE_BASELINES.beef_feedlot` (`src/farmbench/engine/calibrated-livestock.ts`) | source-verified |
-| Alias (acquisition) | `SPECIES_ID_ALIASES` has `feeder`, `feeder_cattle`, `feedlot_cattle`, but **not** `beef_feedlot`; `canonicalSpeciesId` -> `normalizeLivestockSpeciesId` (`registry-livestock-sales.ts`) | source-verified |
-| Cash gate | `buyLivestock` debits cash + starter reserve before mutation | source-verified |
+| Exposed | PARTIAL | `buy_livestock` is provider-visible, but its species schema is a union of `ANIMAL_IDS` literals, which contains `feedlot` and not `beef_feedlot`. |
+| Reachable | PARTIAL | `feedlot` reachable; `beef_feedlot` fails schema validation, and if it reached the handler `canonicalSpeciesId` would return it unchanged (no alias entry) and the catalog lookup would return `UNKNOWN_SPECIES`. |
+| Executed | PASS | `buyLivestock` posts a balanced entry and creates a herd with a stable id. |
+| Effective | PASS | 120,000c/head; `HERD_CAPACITY_CAPS.feedlot = 60`; housing/facility headroom checked. |
+| Observable | PASS | `HOUSING_CAP_EXCEEDED` carries cap/current/requested; `UNKNOWN_SPECIES` for an unresolved id. |
+| Settled / durable | PASS | Herd id, 380 kg start weight, 180-day start age persist. |
+| Repeatable | PASS | Second placement appends to the same herd. |
 
-## Findings
+## Trace
 
-### FF-F04 - `beef_feedlot` alias is not accepted at the acquisition boundary (Medium)
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Catalog | `parseAnimalCatalog` | startup | `parseAnimalCatalog` | validates `feedlot` | n/a | catalog | guide | none | `src/farmbench/catalog/animals.ts#parseAnimalCatalog` | source-verified |
+| Alias resolve | `buy_livestock {species:'beef_feedlot'}` | schema first | `canonicalSpeciesId` -> `normalizeLivestockSpeciesId` | **no `beef_feedlot` alias**; returns `beef_feedlot`; catalog lookup undefined -> `UNKNOWN_SPECIES` | n/a | unchanged | error data | none | `registry-livestock-sales.ts#canonicalSpeciesId`; `calibrated-livestock.ts#SPECIES_ID_ALIASES` | source-verified |
+| Buy | `buy_livestock {species:'feedlot', head}` | livestock domain | `buyLivestock` | ledger + herd | n/a | `state.livestock[]` | result | cash credit / livestock debit | `registry-livestock-sales.ts#buyLivestock` | source-verified |
+| Cap | same | before mutation | `HERD_CAPACITY_CAPS.feedlot = 60` | reject over 60 | n/a | unchanged | cap data | none | `registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | source-verified |
+| Placement state | same | same | `buyLivestock` | `avgWeightKg = 380`, `daysSinceBirth = 180` | n/a | herd fields | result | none | `registry-livestock-sales.ts#buyLivestock`; `livestock-growth.ts#FEEDLOT_PURCHASE_WEIGHT_KG` | source-verified |
 
-`buy_livestock species=beef_feedlot` normalises through `SPECIES_ID_ALIASES`, which lacks `beef_feedlot`, then fails the animal-catalog lookup with `UNKNOWN_SPECIES`. The alias only exists in the calibrated baseline map, so an agent following the documented name is rejected while `feedlot` works. It does not hide a distinct species (there is one feedlot definition), but the advertised alias is dead at the public boundary.
+## Findings in this stage
 
-- Fix: add `beef_feedlot: 'feedlot'` to `src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES` (or normalise via `normalizeCalibratedSpeciesId` in `canonicalSpeciesId`).
-- Positive regression: `canonicalSpeciesId('beef_feedlot') === 'feedlot'` and a purchase succeeds.
-- Negative regression: an unknown `beefalo` still returns `UNKNOWN_SPECIES`.
+- **FF-F01 (High)** - the tool description advertises "feedlot or alias beef_feedlot", but `ANIMAL_IDS` has no `beef_feedlot` literal, and `SPECIES_ID_ALIASES` has `feeder`, `feeder_cattle`, `feedlot_cattle` but not `beef_feedlot`. The alias is documented and dead. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#ff-f01).
 
-### FF-F05 (Low, corrected) - Stale `createLivestockSystem` citation
+## Positive evidence
 
-The prompt cites `src/farmbench/engine/livestock.ts#createLivestockSystem`; the symbol exists as the herd tick system (`livestock.ts:368`, constructed in `systems.ts:194`), so the citation is stale only because herd creation/acquisition is `buyLivestock` (`registry-livestock-sales.ts:1677`).
+- `feedlot` is a distinct catalog row; `beef_feedlot` is the calibrated-baseline id mapped from `feedlot` (`ENGINE_SPECIES_TO_CALIBRATED`), which is why the alias exists in prose - but the reverse mapping is missing.
+- The species cap is checked before housing headroom and cannot be raised by an argument.
+- Placement persists the 380 kg purchase weight and 180-day age, so the pen does not start at the curve's day-0 birth weight.
+
+## Negative evidence / gaps
+
+- The alias is dead at both layers (FF-F01).
+- The catalog advertises `0-60` head, but `buy_livestock` requires `head >= 1`, so the effective range is 1-60 and an empty pen cannot be "placed" (a low drift, not a separate finding).

@@ -1,36 +1,25 @@
-# Stage 07 — Repair and parts
+# Stage 7: Repair and parts
 
-**Stage question:** Are downtime, parts delay, express and yard paths live and non-destructive on rejection, and can a subsoiler under repair not till?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts:51`)
+→ `machineRepairQuote` (`src/farmbench/engine/machinery.ts:1180`) →
+`repairQuoteCents`/`repairDowntimeDays` → `outOfService`/`readyTick` →
+`completeReadyRepairs` (`src/farmbench/engine/machinery-system.ts:1071`) →
+`applyIdempotentRepair` (`machinery.ts:2655`).
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Parts delay 0/5/2 | `engine/machinery.ts:980-987` | source-verified | true |
-| Downtime 2/4, express -1, yard -1 | `engine/machinery.ts:994-1023` | source-verified | true |
-| Express 1.5x | `engine/machinery.ts:977`, `:1025` | source-verified | true |
-| Yard skill >= 0.5, 4 crew-hours | `tools/registry/machinery-repair.ts:47` | source-verified | true |
-| Rejected repair debits nothing | `machinery-repair.ts` early returns | source-verified | true |
-| Under-repair cannot activate | `registry-work-order-activation.ts:200-205` | source-verified | true |
+| 2/4 downtime + parts delay | `machinery.ts:1047-1075`; `repairPartsDelayDays` `1033-1039` | base 2/4, +0 stocked/+5 peak/+2 otherwise, min 1 | source-verified |
+| Express 1.5× | `machinery.ts:1030` | 1.5, one day shorter | source-verified |
+| Yard half cash, skill ≥0.5, 4 crew-hours | `machinery-repair.ts:39`; `machinery.ts:1215-1218`; gates `machinery-repair.ts:177, 223`; hours `489` | Matches | source-verified |
+| Rejected repair debits nothing | gates `machinery-repair.ts:136-260` before posting `416` | No ledger write | source-verified |
+| Subsoiler under repair cannot till | `machine-capability.ts:124-131`; `machinery-system.ts:357-359` | Blocked; order paused | source-verified |
+| Quote/condition once | `machinery.ts:2620-2671` | Duplicate returns unchanged | source-verified |
 
-## Trace
+## Notes
 
-`repair_machine` -> validate -> quote/downtime -> `applyEffects` -> out-of-service + readyTick -> Night `completeReadyRepairs` -> persisted -> NAV.
-
-## Specifics and gaps
-
-- A second claim while pending returns `REPAIR_ALREADY_PENDING` without re-posting.
+- A structural break uses the same `outOfService`/`readyTick` path
+  (`machinery-system.ts:500-517`).

@@ -1,49 +1,43 @@
-# Verification - bankruptcy terminal freeze
+# Verification - bankruptcy terminal freeze (re-run)
 
-## What was verified
+Source-only re-run. No dispatcher probe, season, or live provider was run; runtime not
+re-probed. Evidence classes: source-verified (file:line) and committed-artifact (tests).
 
-- The single bankruptcy authority and its derived predicates: `bankruptcyReason` (`src/farmbench/engine/scoring.ts:1516`), `isBankrupt` (`:786`).
-- Caller-override immunity in `scoreFarmRun` (`src/farmbench/engine/scoring.ts:1034-1037`) and its propagation to `assessNavAcrossStates` (`src/farmbench/engine/state/nav.ts:48-61`).
-- Basis consistency across snapshot (`src/farmbench/engine/facade.ts:399-405`), observation (`src/farmbench/engine/observe.ts:3273`) and manifest (`src/farmbench/season/attempt.ts:552-553`).
-- Dispatcher blocking path and guard order (`src/farmbench/runner/dispatcher.ts:1196`, `src/farmbench/runner/invoke-guards.ts`).
-- Clock/tick freeze (`src/farmbench/engine/facade.ts:340`, `src/farmbench/runner/dispatcher.ts:1394`, `src/farmbench/runner/phase-advance.ts:319`).
-- The paid `get_*` gap: `get_advice` `readOnly:false` (`src/farmbench/tools/registry/info-advice.ts:243`) and its cash/ledger/owner-hours writes (`:626-645`, `:681-690`).
-- Committed specs: `tests/unit/runner/invoke-guards.test.ts`, `tests/unit/scoring/nav-basis.test.ts`.
+## Verified
 
-## What was not verified
+| Claim | Evidence |
+|---|---|
+| One bankruptcy authority | `src/farmbench/engine/scoring.ts:1817-1838`; callers `:1073`, `:1328`; `src/farmbench/runner/dispatcher.ts:1207`; `src/farmbench/runner/dispatcher-scripted.ts:89`; `src/farmbench/tools/registry/finance.ts:1665` |
+| Caller-supplied outcome overridden | `scoring.ts:1326-1329`; `tests/unit/scoring/nav-basis.test.ts:44-56` |
+| Engine freezes a bankrupt run | `src/farmbench/engine/facade.ts:340-342`; `src/farmbench/runner/phase-advance.ts:299-326` |
+| Guard predicate is name-prefix based | `src/farmbench/runner/invoke-guards.ts:18-20` |
+| `get_advice` is a mutating `get_` tool | `src/farmbench/tools/registry/info-advice.ts:238-243`, `626-645`, `681-691` |
+| Guard applied in dispatcher | `src/farmbench/runner/dispatcher.ts:1206-1216` |
+| Guard test only covers names | `tests/unit/runner/invoke-guards.test.ts:7-17` |
+| `availableTools` empty when bankrupt | `src/farmbench/runner/dispatcher.ts:1632-1634` |
+| Provider loop treats empty list as terminal | `src/farmbench/providers/session.ts:598`, `1172` |
+| `get_insolvency_status` publishes reason | `src/farmbench/tools/registry/finance.ts:1657-1690` |
+| Snapshot NAV uses forced basis when bankrupt | `src/farmbench/engine/facade.ts:399-406`, `408-432`; `tests/unit/scoring/nav-basis.test.ts:57-70` |
+| Scoring NAV additionally applies NPC adjustment | `src/farmbench/engine/scoring.ts:1279-1299`, `1346-1372` |
+| Guard precedence doc differs from code | `lat.md/runner-internals.md:29` vs `dispatcher.ts:1099-1113`, `1163-1183`, `1206-1216` |
+| Credit/lender views omit bankruptcy reason | `tools/registry/finance.ts:1348`, `1627-1646` |
 
-- No fixed-seed 365-day dispatcher run; no `bun test`; no check chain; no model provider; no lat CLI. Runtime is **not re-probed**.
-- No claim about the profitability of the seed-42 year.
-- Whether every sale/settlement tool outside the ones named is blocked was argued from the single guard, not enumerated tool-by-tool.
+## Not verified
+
+- No bankrupt session was driven and no `get_advice` call was attempted: forbidden by the
+  re-run rules. Fixed setup if run later: seed 1, drive to bankruptcy, invoke `get_advice`
+  with a paid source in the morning, compare `session.run.state` before/after, and compare
+  `snapshot(run).navCents` with `scoreFarmRun(opening, terminal).terminal.total`.
+- No season was run, so no `--seed 1` dispatcher probe result exists in this audit.
 
 ## Queries used
 
-- `grep "isTerminatedCallBlocked|BANKRUPT|isBankrupt|bankruptcyReason"` over `src/farmbench` (`*.ts`)
-- `grep "availableToolsForSession|get_advice|readOnly.*false"` over `src/farmbench`
-- `grep "readOnly: false"` over `src/farmbench/tools/registry` (`*.ts`)
-- `grep "bankruptcyReason|scoreFarmRun|FarmOutcome|completed.*outcome"` over `src/farmbench/engine/scoring.ts`
-- `grep "terminalSettlementPosting|navBasis|bankrupt"` over `src/farmbench/season` (`*.ts`)
-
-## Evidence summary
-
-| Finding | Severity | Evidence |
-| --- | --- | --- |
-| F13-1 paid `get_*` bypass | Medium | source-verified |
-| F13-2 advertised-vs-guard mismatch | Low | source-verified |
-| F13-3 probe not run | Low | caveat |
-
-## Fixed setup
-
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime):
-
-- Re-derived directly: the name-prefix guard (`runner/invoke-guards.ts:18-20`), its use in `invokeToolCore` (`runner/dispatcher.ts:1196-1206`), the availability check that follows it (`:1208-1212`), `get_advice`'s `readOnly:false` and its cash/ledger/owner-hours writes (`tools/registry/info-advice.ts:243,626-645,681-690`), `availableTools` returning `[]` when bankrupt (`runner/dispatcher.ts:1612-1615`), the registry's lack of a bankruptcy short-circuit (`tools/registry.ts:747-771`), and the observation/insolvency NAV basis split (`engine/observe.ts:3271-3273`, `tools/registry/finance.ts:1522-1527`).
-- Re-confirmed the surrounding freeze claims: `runTick` no-op (`engine/facade.ts:340-342`), phase-cascade break (`runner/dispatcher.ts:1392-1394`), sleep stop (`runner/phase-advance.ts:317-326`), and bankruptcy-authoritative scoring (`engine/scoring.ts:1034-1037`).
-- Checked the fix surface: `findTool` exists (`tools/registry.ts:694`); no `registeredReadOnlyToolNames` helper exists; `providers/session.ts:553,1115` treat an empty `availableTools` list as the bankruptcy exit.
-- Could not re-verify: the fixed-seed dispatcher behaviour and the paid-advice rejection in a live session - no `bun test`, dispatcher probe, provider or lat CLI authorized. Runtime not re-probed.
-- Queries used: `grep isTerminatedCallBlocked`, `grep availableToolsForSession|availableToolsForState|function availableTools`, `grep bankruptcyReason\(`, `grep invokeToolCore`, `grep get_insolvency_status|isReadOnlyTool|readOnlyToolNames`, `grep bankrupt`, plus targeted reads of the files and line ranges listed above.
-
-Evidence summary: 3 findings confirmed (F13-1 Medium, F13-2 Low, F13-3 caveat), all source-verified or committed-artifact; 0 corrected, 0 invalidated, 0 new. No runtime evidence was produced.
+- `grep -rn "bankruptcyReason(" src/farmbench --include=*.ts`
+- `grep -rn "availableTools(" src/farmbench --include=*.ts`
+- `grep -rn "isTerminatedCallBlocked" src --include=*.ts`
+- `grep -rn "readOnly: false" src/farmbench/tools/registry/*.ts`
+- `grep -n "npcCapacityNavAdjustmentCents|withNpcCapacityAdjustment" src/farmbench/engine/scoring.ts`
+- `grep -n "lienSaleGuard"` (cross-lens context, not used here)
+- reads of `scoring.ts` (reason, score), `invoke-guards.ts`, `dispatcher.ts` (guard order,
+  availableTools), `info-advice.ts`, `finance.ts` (insolvency/credit/lender), `session.ts`,
+  `facade.ts` (snapshot), `nav-basis.test.ts`, `invoke-guards.test.ts`.

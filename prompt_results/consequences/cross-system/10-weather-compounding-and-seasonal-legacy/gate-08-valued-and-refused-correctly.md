@@ -1,23 +1,25 @@
 # Gate 8 — Valued and refused correctly
 
-**Verdict: pass.**
+Downgraded grade, stressed herd and damaged structures price through the same sale/insurance gates; caller relief is not accepted. Evidence class: **source-verified**.
 
-Downgraded grade, stressed herd and damaged assets price through the same sale/insurance gates; caller labels cannot recover premium value.
+| Case | Verdict | Evidence |
+|---|---|---|
+| Frost/hail/heat loss reaches harvest grade | **Pass** | `harvestGradeForCrop`, `harvestQualityOverlay`, `rootFrostExposureLossPct`/`applyRootFrostExposure` called from agronomy, `effectiveGradeForLot` at every grain outlet; grade ladder only moves down |
+| Stressed herd reaches sale gate | **Pass** | `herdWelfare` → `welfarePremiumMultiplier`; `livestockSaleGate` reads health/withdrawal/quarantine; `processorDeliveryAcceptance` reads welfare |
+| Damaged structure prices lower | **Pass** | `applyStructureWeatherDamage` writes condition + resale together; `computeNav` prices the pair once |
+| Insurance consumes the same loss | **Pass** | `report_crop_loss` needs a real event and acreage report; `cropClaimReadiness`; `indemnityCentsFromPolicy`; `preventedPlantingClaimKey`/`PaidKey` |
+| Caller weather/grade override ignored | **Pass at settlement** | `weatherForStateRead` from state; grazing rotation echoes caller `tMinC` as ignored; irrigation `resolveWaterCallerInputs` refuses asserted grade/price; `callerAttestationIgnoredArgs` drops listed attestation keys |
+| Forecast cannot be spent as fact | **Pass** | forecast helpers are pure; advice tools stage requests with lag; no mutation path takes a forecast as weather |
+| Frost gate and settlement agree | **Fail under non-neutral regime** | F10-03: `frostHarvestGateForField` (`water-operations.ts:287`) uses `dailyWeather(seed, day)` while `settleFieldWeatherAndSoil` resolves `weatherForField` with `state.climate` (`agronomy-field-weather.ts:132-143`) and `applyClimateRegime` shifts `tMinC` by ±2 °C |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | sell, insurance and harvest tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `#rootFrostExposureLossPct`, `#applyRootFrostExposure`; `src/farmbench/engine/market-sale-paths.ts` |
-| Scheduler/Night caller | harvest completion |
-| Persisted state | grade, quality, stand, herd health |
-| Observation/alert | grade/quality notices |
-| Recovery action | dry, replant, treat |
-| Buyer/disposal gate | sale paths consume persisted grade |
-| Ledger/NAV settlement | settlement at the persisted grade |
-| Exact source symbol | `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` |
-| Evidence class | source-verified |
+## Bypass attempts
 
-Notes: `callerAttestationIgnoredArgs` discards caller weather/grade overrides on
-attested tools, so a relabelled lot cannot recover premium value.
+- Relabel a damaged lot: the canonical grade readers use persisted lot truth, not the caller label (`settledLotPriceCents` overrides `rawGrade` from DON/germination/bruise/moisture).
+- Year rollover: no reset found (gate 5).
+- Replant reset: a new stand is possible but the failed stand stays in history and late-start fitness still applies (`field-history.ts`).
+- Ownership transfer: parcels/machines carry state; no transfer path resets weather damage found.
+- Insurance claim after loss: capped and keyed; no windfall.
+
+## Verdict
+
+Gate 8 passes except for the frost-gate/settlement parity break (F10-03).

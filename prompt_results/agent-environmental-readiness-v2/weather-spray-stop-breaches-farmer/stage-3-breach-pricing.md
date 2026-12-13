@@ -1,31 +1,36 @@
-# Stage 3 — Breach pricing
+# Stage 3 - Breach pricing: is there a real financial penalty for continuing?
 
-Is there a real financial penalty for working through a stop? `priceSprayStopBreach`.
+## What works (source-verified)
 
-## Evidence matrix
+- `priceSprayStopBreach` records a `spray_drift` violation and routes the order through
+  `applySprayDriftComplaints`; it returns the breach reasons and `SPRAY_STOP_COST_HOURS` (2)
+  (`src/farmbench/engine/spray-ticket-terms.ts#priceSprayStopBreach`,
+  `SPRAY_STOP_COST_HOURS`).
+- At completion, `crop-operations.ts` converts the stop hours into a real ledger debit
+  (`stopCostHours * SPRAY_STOP_HOURLY_COST_CENTS` = 2 x 1,500 = 3,000 cents) to `crop_protection`
+  and emits a `SPRAY_STOP_BREACH` notice
+  (`src/farmbench/engine/crop-operations.ts` spray completion block).
+- Drift complaints are seeded and geometry-based per neighbour, with a per-order/neighbour notice
+  id so a replay cannot double-file
+  (`src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`).
+- Compliance notices for spray breaches are tracked (the filing/notice sweep reads
+  `sprayStopBreachFieldId`, `src/farmbench/engine/compliance.ts`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | reached from spray settlement |
-| Reachable | Yes | `crop-operations.ts:1175` |
-| Executed | Yes | runs on every completed spray |
-| Effective | Yes | posts ledger debit + violation + complaint |
-| Observable | Yes | `SPRAY_STOP_BREACH` notice, `SPRAY-STOP-BREACH-<order>` id |
-| Settled | Yes | cash credited, `crop_protection` debited |
-| Repeatable | Yes | deterministic, once-keyed notice |
+## What is broken or missing
 
-## Trace
+- **A missing stop rule means no breach.** `sprayStopBreach` returns `breached: false` when the
+  ticket has no `stopRule`, so an agent that omits the cutoff pays neither the stop cost nor the
+  complaint route from this path (strict completeness is the only counterweight, and it is
+  opt-in).
+- The pricing is binary: one breach costs a flat 2 hours plus the complaint odds, regardless of
+  how far the cutoff was exceeded or for how long.
+- The rebook debit is charged even though nothing was actually rebooked - the job completed.
+- The `SPRAY_STOP_BREACH` notice names no enabling tool or repair path.
 
-- Tool/schema: no direct tool; invoked by the spray work-order completion.
-- Registration/availability: inside `applySprayWorkOrder` in `src/farmbench/engine/crop-operations.ts`.
-- Handler/engine mutation: `priceSprayStopBreach` (`src/farmbench/engine/spray-ticket-terms.ts:287`) computes weather (or takes a supplied one), calls `sprayStopBreach`, and on breach calls `recordViolation({kind:'spray_drift'})` then `applySprayDriftComplaints` (`:320`, `:324`). The completion site then adds `stopPenaltyCents = stopCostHours × SPRAY_STOP_HOURLY_COST_CENTS` (`src/farmbench/engine/crop-operations.ts:1185`) and posts a balanced `crop_protection`/`cash` entry (`:1217`).
-- Scheduler/Night caller: spray completion is driven by the scheduler; `recordSprayStopBreachViolations` later folds the notice into the inspection lottery (`src/farmbench/engine/compliance.ts:882`, called at `:322`).
-- Persisted state/invariants: violation entry on extended compliance state; notice once-keyed by `NOTICE-SPRAY-STOP-BREACH-${order.id}`.
-- Observation/alert: `SPRAY_STOP_BREACH` notice with reasons (`src/farmbench/engine/crop-operations.ts:1199`).
-- Ledger/NAV: debit `crop_protection`, credit `cash`; finance cash updated (`:1217`).
-- Source symbols: `src/farmbench/engine/spray-ticket-terms.ts:287`; `src/farmbench/engine/crop-operations.ts:1175`, `:1185`, `:1217`; `src/farmbench/engine/compliance.ts:882`.
-- Evidence class: `source-verified`.
+## How to fix
 
-## Notes
-
-The penalty is binary: any breach (wind or rain) charges the same `SPRAY_STOP_COST_HOURS` (2) rebook hours, independent of how far the cutoff was exceeded or how long the pass ran past it. That is a real cost but a coarse one (Low). The standing debit comes from the drift complaint routed in `applySprayDriftComplaints`, so the economic consequence is breach → complaint → standing → terms, not a direct fine table.
+1. Treat an absent stop rule as a ticket defect for any crop-protection spray, or default a
+   conservative rule from the product label.
+2. Scale the penalty with the magnitude and duration of the exceedance, and price an actual
+   stop-and-resume path (Stage 5).
+3. Name the resolution (rebook/resume) in the breach notice.

@@ -1,39 +1,31 @@
-# Strawberry planting block (`strawberry`) readiness audit
+# Strawberry planting block (`strawberry`) - FarmBench entity audit
 
-Entity: one `strawberry` perennial block (Strawberry planting; 400 chill hours; dormant 340–60;
-thin 90–150; bearing age 1; 600,000¢/acre establishment; 14,000 lb/acre at 110¢/lb). It is the only
-perennial that can bear inside a 365-day horizon, and its yield/price are tagged
-`FAST_BEARING_PERENNIAL_PROVISIONAL`.
+Overall verdict: **Partially functional**.
 
-Fixed evidence setup: seed `42`, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime behaviour is **not re-probed**.
+- **Technical support: partially supported.** This is the only perennial that can complete an in-year cycle: establish, prune, harvest, sell and remove are all source-wired, and the harvest path is reachable after the establishment day. Four block tools (`prune_perennial_block`, `harvest_perennial_block`, `record_block_yield`, `remove_perennial_block`) have provider-facing schemas that omit `field_id` (H-01); care-window alert metadata has defects (M-01, M-02, L-01); thinning at target is cost-only (M-03); and the structures NAV bucket differs from the removal salvage basis (M-05).
+- **Economic result: in-year viable on provisional source arithmetic, not established.** With the dormant prune done, a first-year harvest is about 684,600-705,800c against 612,000c of establishment + prune cost (positive margin); without the prune it is about 494,700-509,900c (net loss), because the unpruned factor also drops the grade to US No. 2. The yield/price are `FAST_BEARING_PERENNIAL_PROVISIONAL` plan estimates with a 50% haircut, disclosed on the profile and carried on the lot - one seed cannot establish profitability and nothing was runtime-probed.
 
-## Overall verdict: Partially functional
+Entity facts (source-verified in `PERENNIAL_PROFILES`): 400 chill hours, dormancy days 340-60 (wrap), thinning days 90-150, bearing at 1 year, 600,000c/acre establishment, 14,000 lb/acre at 110c/lb, biennial strength 0.05, target crop load 75%, prune 12,000c/acre, thin 18,000c/acre.
 
-- **Technical support: Partially functional.** Establishment, prune/thin, the one-year bearing gate,
-  graded harvest, provisional marking, sale, NAV structure and removal are all wired to live tools
-  (`src/farmbench/tools/registry/perennial-blocks.ts:137-590`). Gaps: `chillHours` is dead data, the
-  profile's `realizableValueCentsPerAcre` is computed on the *unhaircut* basis while the actual lot is
-  haircut 50%, and the prune once/year guard is not season-aligned.
-- **Economic result: In-year sale is possible but unverified/marginal.** Per acre, first-year gross is
-  ≈14,000 lb × 110¢ × factor ≈ 1.41M¢ at factor 0.92, halved by the provisional haircut to ≈0.71M¢,
-  against 600,000¢ establishment plus annual care. The band is a plan estimate, not a sourced trial;
-  one seed does not establish profitability.
-
-## Documents
-- [stage-01-03-identity-establishment-training.md](stage-01-03-identity-establishment-training.md)
-- [stage-04-pruning.md](stage-04-pruning.md)
-- [stage-05-06-bearing-yield.md](stage-05-06-bearing-yield.md)
-- [stage-07-08-harvest-sale.md](stage-07-08-harvest-sale.md)
-- [stage-09-10-nav-alerts.md](stage-09-10-nav-alerts.md)
-- [stage-11-12-failures-repeatability.md](stage-11-12-failures-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. All evidence is **source-verified**; **runtime behaviour was not re-probed**.
 
 ## Finding counts
-Critical 0 · High 0 · Medium 5 · Low 3
 
-## Enhancement pass
-Verdict: **Partially functional** (unchanged; no stage verdict changed). All 7 original findings
-re-verified against current source: 7 confirmed, 0 corrected, 0 invalidated, 1 new (`NEW-01`,
-Medium). Counts: 7/0/0/1. Runtime not re-probed; every disposition is source-verified.
+**Critical 0, High 1, Medium 5, Low 11** (see [findings-and-fixes.md](findings-and-fixes.md)). ST-01 (provisional yield/price) is an accepted, disclosed limitation, not a defect.
+
+## Files
+
+- [Stage 01 - Identity, catalog exclusion and discovery](stage-01-identity.md) - Fully functional
+- [Stage 02 - Establishment and block creation](stage-02-establishment.md) - Fully functional
+- [Stage 03 - Training system and crop load](stage-03-training-crop-load.md) - Partially functional
+- [Stage 04 - Dormant pruning and annual work](stage-04-pruning.md) - Fully functional
+- [Stage 05 - Multi-year maturation and the bearing gate](stage-05-bearing-gate.md) - Fully functional (in-year bearing)
+- [Stage 06 - Yield factor mechanics](stage-06-yield-factor.md) - Fully functional
+- [Stage 07 - Harvest and grade](stage-07-harvest-grade.md) - Partially functional (schema gap; in-year reachable)
+- [Stage 08 - Sale and outlet gates](stage-08-sale-outlets.md) - Partially functional
+- [Stage 09 - NAV, value and removal](stage-09-nav-removal.md) - Partially functional (NAV/salvage bucket gap)
+- [Stage 10 - Alerts and observation](stage-10-alerts-observation.md) - Partially functional
+- [Stage 11 - Failure modes and recovery](stage-11-failure-recovery.md) - Partially functional
+- [Stage 12 - Profit, invariants and repeatability](stage-12-profit-invariants.md) - Partially functional (in-year margin on provisional arithmetic)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

@@ -1,16 +1,17 @@
 # Gate 9 — Settled and durable
 
-Run identity: seed 1, standard, 730-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
-| Posting | Authority | Evidence |
-|---|---|---|
-| Establishment | Cash/labour debit once | `establishBlock` |
-| Prune / thin | `labor` debit / `cash` credit | `applyBlockWork:536` |
-| Harvest lot | Inventory addition | `:947` |
-| Sale / receivable | `postLedgerEntry` cash / crop_sales | `:1074` |
-| Removal salvage | cash debit / equipment credit at resale basis | `:1236` |
-| NAV | `computeNav` includes structure resale + lots | `scoring.ts#computeNav` |
-| Invariants | `assertStateInvariants` | `state/invariants.ts` |
+## Trace tuple
 
-Duplicate guards: `ALREADY_HARVESTED` (`:881`), `DUPLICATE_LOT` (`:885`),
-once-per-year care stamps. **Verdict: pass (source-verified; replay not re-probed).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | Establish, care, harvest, sale, removal, disposal |
+| Handler | `applyBlockWork`, `harvestBlock`, `sellPerennialFruitLot`, `removeBlock`, `disposePerennialFruitLot` |
+| Duplicate guards | Field-level `lastPerennialHarvestYearIndex` survives block removal; block-level history check; duplicate lot id `DUPLICATE_LOT`; prune season and thin year guards; structure removal is one-way |
+| Ledger | Balanced postings: establishment `equipment`/`cash`, care `labor`/`cash`, sale `cash`/`crop_sales`, removal `cash`/`equipment`, disposal `losses`/`cash` |
+| Inventory | Sale and disposal both consume the lot exactly once via `consumeInventoryQuantity` |
+| Replay | Same-year harvest/removal marks and duplicate lot ids make a replay a refusal, not a second posting |
+| NAV | `computeNav` reads cash, inventory and the structure resale; removal credits only carried resale |
+| Exact source symbol | `postLedgerEntry`, `removeBlock`, `harvestBlock` |
+| Evidence class | source-verified |

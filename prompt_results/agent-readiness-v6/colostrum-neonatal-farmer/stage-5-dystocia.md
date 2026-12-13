@@ -1,40 +1,23 @@
-# Stage 5 — Dystocia
+# Stage 5 - Dystocia
 
-Trace `manage_livestock action=assist_birth`, calving/parturition aliases, method
-costs, operator skill, seeded losses and dam/calf outcomes.
+Trace `manage_livestock action=assist_birth`, calving/parturition aliases, method costs, operator skill, seeded losses, and dam/calf outcomes.
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `assist_birth` action on `manage_livestock`; husbandry registry |
-| Reachable | Pass (source) | Herd in calving window |
-| Executed | Pass (source) | `dystociaAtCalving` (`livestock-husbandry.ts:635`) via `manageLivestockHusbandry` |
-| Effective | Pass (source) | Risk from `dystociaRisk` (`livestock-ration.ts:609`) affects losses |
-| Observable/recoverable | Pass (source) | Dam-side risk published (`foundation.ts:359`) |
-| Settled/durable | Pass (source) | Live births/deaths recorded once |
-| Repeatable/economical | Not re-probed | Method cost vs loss not measured |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `manage_livestock` action `assist_birth` handled by `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#assistBirthLivestock` (`registry-livestock-husbandry.ts:762-905`). |
+| Aliases | Method via `stringArg(input,'method')` (`jack|vet|section`); operator via `operatorId|operator_id`. |
+| Reachable | Only within the last 7 days of gestation: `breeding.status === 'bred'` and `daysBred >= gestationDays - 7`, otherwise `VALIDATION_ERROR` with `daysBred` (`:768-785`). |
+| Costs | `ASSIST_FEES_CENTS` per method (jack/vet/section), checked against cash and posted to `veterinary`/`cash` (`:816-870`). |
+| Operator skill | `routineOperatorSkill(state, operatorId)` clamped 0-1; the caller cannot set it (`:807-812`). |
+| Seeded losses | Jack on a non-routine case draws on the `livestock` stream keyed by year/phase/herd; loss probability scales with `2 - operatorSkill`; section always saves the calf at a dam health penalty (`:838-858`). |
+| Dam/calf outcomes | Head gain, `newbornHead`, dam health penalty, breeding reset to open, and birth/death movements are written once (`:858-905`). |
+| Automatic parity | The Night calving path uses the same `dystociaRisk` via `src/farmbench/engine/livestock-husbandry.ts#dystociaAtCalving` (`:634-677`) with a different RNG coordinate, and records birth/death in `src/farmbench/engine/livestock-tick.ts:1810-1850`. |
 
 ## Trace
 
-- **Tool/schema.** `manage_livestock action=assist_birth` with dam herd id and
-  method.
-- **Handler.** `manageLivestockHusbandry` (`registry-livestock-husbandry.ts`)
-  calls `dystociaAtCalving`.
-- **Engine mutation.** Method cost, seeded losses, dam/calf outcomes; births go
-  through `recordHerdBirth` (`livestock-nutrition.ts:407`).
-- **Scheduler/Night caller.** `advanceGestation` (`livestock-breeding.ts:69`) /
-  `advanceHerdGestation` (241) drive due dates.
-- **Persisted state/invariants.** Gestation and newborn records.
-- **Observation/alert.** `damSideDystociaRisk` in `get_herd_status`.
-- **Ledger/NAV.** Assist cost posted; dead calf removes value.
-- **Source symbols.** `dystociaAtCalving`, `dystociaRisk`, `advanceGestation`,
-  `advanceHerdGestation`, `manageLivestockHusbandry`.
-- **Evidence class.** source-verified.
-
-## Notes
-
-CN-E is resolved: dam-side dystocia risk is published. Assisted and automatic
-calving share `dystociaRisk`, and birth recording is centralized in
-`recordHerdBirth`, which makes double-counting unlikely. Stage verdict:
-**implemented, runtime not re-probed.**
+- `assist_birth { herdId, method, operatorId }` -> due check -> risk -> fee -> seeded outcome -> `recordHerdBirth` -> movement -> withdrawal/sale state unchanged.
+- A repeat call is refused because breeding resets to `open` after a successful birth.

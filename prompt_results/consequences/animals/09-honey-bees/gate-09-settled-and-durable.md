@@ -1,15 +1,19 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Pollination fees, honey sales, feed/treatment, disposal, liabilities and NAV must post once and
-survive snapshots, replay and year rollover.
+**Verdict: pass (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Posting authority | `postLedgerEntry` (bees.ts:45, 1911-1922, 1978-1988; contracts registry). |
-| Pollination settlement | Booking-fee share when undelivered: `feeCentsPerHive * colonyIds.length * POLLINATION_BOOKING_FEE_SHARE` (registry-apiary-contracts.ts:439); contract carries `settlementKind: 'delivery' | 'booking'` (bees.ts:388). |
-| Once-guards | Harvest once per day (bees.ts:309-311); dispose/sell remove the colony so a retry returns `UNKNOWN_ID` (1902-1903, 1957-1958); liability/oversupply keyed on lot. |
-| Cash truth | `finance.cashCents` recomputed from ledger after sale/dispose (1929-1932, 1995-1998). |
-| NAV | `computeNav` reads apiary asset value; grade book adjustment in scoring.ts:456-461. |
+| Event | Ledger legs | Once-key / guard | Source |
+|---|---|---|---|
+| Colony establish | apiary debit / cash credit | high-water id | bees actions; `apiary-gates.ts` |
+| Feed / treatment / water / move | expense (feed/veterinary/labor) debit; inventory or cash credit | supply consumption + chore phase stamp | bees actions |
+| Pollination deposit | cash/receivable leg | `pollinationDepositOnceKey` | `apiary-booking-fee.ts#pollinationDepositOnceKey` |
+| Deposit refund on loss | reversal | `pollinationDepositRefundOnceKey` | `apiary-booking-fee.ts#pollinationDepositRefundOnceKey` |
+| Pollination settlement | fee leg with booking share 0.25 when no colonies delivered | `pollinationSettlementOnceKey` | `apiary-booking-fee.ts#pollinationSettlementOnceKey` |
+| Honey harvest | inventory asset, labor expense | once per apiary day (`lastHoneyHarvest*`) | `registry-apiary-harvest.ts` |
+| Honey sale | cash debit / sales credit; book-value exit | lot quantity | `registry-livestock-sales.ts#sellLivestockProduct` |
+| Hive sale | cash debit / apiary credit | colony removal once | `bees.ts#sellHiveColony` |
+| Colony disposal | losses debit / apiary credit | colony removal once | `bees.ts#disposeColony` |
+| Winter loss | loss posting once per colony-year | `winterLossAppliedYearIndex` | `bees-winter-storage.ts`; `bees.ts` |
+| Oversupply/carry-over | discount to price; storage cost | market surplus | `bees.ts#resolveHoneyOversupply` |
 
-## Verdict: Fully functional
-Settlements are ledger-derived, once-guarded, and the booking-vs-delivery fee split is explicit and persisted on the contract.
+Durability: ledger once-keys are derived from the weather-independent contract identity, so replay cannot double-pay the deposit, refund or settlement; harvest is once per day; high-water ids persist. Evidence class: source-verified; replay not executed.

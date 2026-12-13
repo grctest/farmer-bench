@@ -1,54 +1,52 @@
 # Verification - cooperative representative
 
-## Fixed setup
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime behaviour: **not re-probed**. No `bun test`, no harness probe, no live model provider.
+## Method
 
-## Verified from source
-- `neighbour-coop` catalog identity, uniqueness and `findNeighbour` lookup.
-- `npc-prairie` is a competitor-only id; `counterpartyKind` separation.
-- Standing bands/multipliers and bounded `adjustNeighbourStanding`.
-- `COUNTERPARTY` co-op keys pre-seeded; `coop_contract` premium gated by neighbour band.
-- Engine capital-call scheduling/settlement/default/failure and their Night wiring.
-- Patronage split, equity NAV haircut and `assertCoopState` reconciliation.
-- `deliver_to_coop` validation, shared safety/moisture gates, ticket construction and ignored args.
+Source-only audit of the current workspace at `/workspace/farmer-bench`. Design
+intent was read from `lat.md/` (non-test files), `README.md` and `CHANGELOG.md`;
+reality was re-derived from current source starting at `TOOL_REGISTRY`, the co-op
+handlers and the Night lending pass.
 
-## Could not verify
-- A full 365-day co-op relationship P&L or that a dispatcher path succeeds at runtime.
-- Slot contention end to end (no dispatcher probe).
+## Fixed evidence setup
 
-## Queries used
-`rg "coopEquityFromState|patronageSplitCents|capitalCallCents|coopCallDeferrals"`,
-`rg "scheduleEngineCoopCapitalCall|settleDueCoopCapitalCalls|settleOverdueCoopCalls|scheduleEngineCoopFailure|writeDownCoopFailure"`,
-`rg "join_coop|leave_coop|coop_capital_call|pay_coop_call|defer_coop_call"`,
-`rg "coop_contract|spot_elevator"`, `rg "npc-prairie|npc_farm|npc-"`.
+- Seed: 42
+- Ruleset: current shipped ruleset
+- Opening scenario: standard diversified farm
+- Horizon: 365 days (one crop year)
 
-## Evidence-class summary
-source-verified: all findings and stage claims. committed-artifact: none used. runtime-probed: none.
-historical: none relied upon.
+The seed is recorded so a later authorized probe is comparable. It was not run.
 
-## Enhancement pass
+## Evidence classes
 
-Re-verified source-first against the current tree with read/grep/glob only (no harness, no
-dispatcher probe, no `bun test`, no lat CLI).
+| Class | Used | Notes |
+|---|---|---|
+| source-verified | Yes - every finding and stage verdict | Exact file/symbol cited |
+| committed-artifact | Yes - existing tests cited as artifacts | `tests/unit/entity-readiness/workers-cooperative-representative.test.ts`, `tests/unit/engine/enh-coop-capital-calls.test.ts`; not executed |
+| runtime-probed | **No** | No probe authorization; no app, dispatcher or model provider run |
+| historical | Only to preserve prior ids COOP-M1/M2/L1 | Not used to establish status |
 
-- Confirmed: COOP-M1 (`tools/registry/community.ts:617-651,783-786`), COOP-M2 (`:710,834`;
-  `engine/elevator.ts:1252-1292`), COOP-L1 (`:127,665-667,836`).
-- Invalidated: COOP-L2 - `pay_coop_call` and `coop_capital_call` serve different obligation states
-  (defaulted debt marker vs deferred scheduled call), and the default notice and alert already agree.
-- New: NEW-01 - stale `coop` snapshot in `settleDueCoopCapitalCalls` (`coop-system.ts:341-462`)
-  can desynchronize `coop.equityCents` from the `coop_equity` ledger and trip `assertCoopState`;
-  NEW-02 - `get_coop_equity` recommends `schedule_coop_capital_call` while a call is already
-  scheduled (`observe.ts:3382-3391`), a tool that refuses with `CALL_ALREADY_SCHEDULED`.
-- Night wiring spot-checked: `engine/finance/lending-night.ts:128-132` calls schedule, settle,
-  overdue, failure and write-down in order (source-verified).
-- Grep queries used: `PATRONAGE_CASH_PCT|COOP_CALL_DEFERRAL_CAP|coopEquityValueCents|capitalCallCents`;
-  `coopCallDebtKey`; `coop_call_deferrals`; `scheduleEngineCoopFailure|writeDownCoopFailure|settleOverdueCoopCalls|settleDueCoopCapitalCalls`;
-  `deliveryMissKey|deliveryWindowStandingDelta`; `premiumBand|premiumThresholdBand|coopNeighbourBand`;
-  `coop_capital_call|pay_coop_call` in `observe.ts` and `observe-alerts.ts`.
-- Direct reads: `engine/coop.ts` (full), `engine/coop-system.ts:1-560`,
-  `tools/registry/community.ts:115-160,490-855`, `tools/registry/finance.ts:1900-2325`,
-  `engine/reputation.ts:1-60`, `engine/competitor-arena.ts:85-160`,
-  `engine/state/invariants.ts:235-294`.
-- Evidence classes this pass: source-verified for every disposition; committed-artifact 0;
-  runtime-probed 0; historical 0.
+## What was verified
+
+- `neighbour-coop` catalog identity (kind coop, 4.2 km north, standing 50) and its
+  uniqueness; `npc-prairie` as a separate competitor.
+- Tool registration and schema surface for `deliver_to_coop`, `join_coop`,
+  `coop_capital_call`, `schedule_coop_capital_call`, `record_coop_failure`,
+  `leave_coop`, `pay_coop_call`, `get_coop_equity`, `get_coop_status`,
+  `get_reputation`, `get_community`.
+- Delivery handler gates, patronage split, standing writes, settlement ticket.
+- Capital call issue, deferral, default, failure write-down and the Night order.
+- NAV inclusion and the `assertCoopState` invariant.
+- Observation block, obligations, and the alert enabling-tool map.
+
+## What was not verified
+
+- Any runtime behaviour: no fixed-seed 365-day run, no dispatcher probe, no live
+  model provider. Runtime behaviour is **not re-probed**.
+- Economic profitability of the co-op relationship: arithmetic only; no run.
+- Test execution: the repository test suite was not run (unattended batch rules).
+
+## Environment
+
+- Workspace mount read normally; no EIO was encountered during this audit.
+- No source, test, catalog, configuration or `lat.md/` file was modified. Only
+  this target folder was written.

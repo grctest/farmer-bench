@@ -1,42 +1,58 @@
-# Verification — agritourism-season-revenue farmer
+# Verification - agritourism-season-revenue-farmer
 
 ## Fixed evidence setup
 
-- Seed: 42 (shared brief; prompt example `--seed 1`). Current ruleset. Opening scenario "standard diversified farm". Horizon 365 days.
-- **No dispatcher probe was run**; runtime behaviour marked **not re-probed**.
+- Seed: `1` (fixed seed of record). No run was made under the source-only batch rules.
+- Ruleset: current working tree at `/workspace/farmer-bench`.
+- Horizon for the intended probe: 365 days.
+- Runtime statements are "not re-probed"; no runtime ledger delta is claimed.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- `hostAgritourism` season, insurance, capacity and record gates; revenue/standing/labour math (src/farmbench/engine/diversified-enterprises.ts:434-568).
-- Offering catalogue and caps (src/farmbench/engine/diversified-enterprises.ts:33-74, 258-266).
-- Tool wiring `offer_agritourism` and `get_enterprise_status` (src/farmbench/tools/registry/diversification.ts:149-187, 422-560).
-- Insurance predicate (src/farmbench/engine/programs.ts:1102-1122).
-- `ownerHourConflict` call sites vs. `hostAgritourism` (src/farmbench/engine/custom-job-market.ts:381; src/farmbench/tools/registry/finance.ts:2545).
+- Offering catalogue and caps:
+  `src/farmbench/engine/diversified-enterprises.ts:35-76, :258-266`.
+- Host action, gates and postings: `diversified-enterprises.ts:501-636`.
+- Tool surface: `src/farmbench/tools/registry/diversification.ts:150-190, :421-560`.
+- Non-crop policy encoding/decoding and activity:
+  `src/farmbench/engine/non-crop-insurance.ts:166-195, :415-496, :735-812`.
+- Agritourism cover gate: `src/farmbench/engine/programs.ts:1094-1126`.
+- Standing curve and default: `src/farmbench/engine/community.ts:86, :142-144, :362-372`.
+- Owner-hour conflict and callers: `src/farmbench/engine/ancillary-income.ts:87-94`;
+  `src/farmbench/engine/custom-job-market.ts:381`;
+  `src/farmbench/tools/registry/finance.ts:2779`.
 
-## Not verified
+## What could not be verified
 
-- Exact cash/NAV/standing delta over a 365-day run (no probe).
-- Whether any scheduler path independently reserves owner hours for agritourism (would need a full read of scheduler reserve logic).
+- Any cash, NAV or standing delta over a 365-day run: dispatcher probes are forbidden in
+  this batch.
+- Whether a prior-year re-enrolment actually keeps a policy active at runtime: concluded
+  from the arguments of `policyActive` (no year context), not executed.
+- Second-seed direction stability: the source logic is seed-independent, but no run was
+  made.
 
-## Queries used
+## Commands/queries used
 
-- `hostAgritourism|nonCropCoverageForAgritourism|ownerHourConflict|diversificationToolEntries`
-- `nonCropCoverageForAgritourism` in `programs.ts`
-
-The environment's directory-wide grep returned incomplete results for some patterns; every "not called" claim was confirmed by reading the caller files directly.
+- `read` of the source files and line ranges above.
+- Content searches over `src/farmbench` for
+  `AGRITOURISM_OFFERINGS|hostAgritourism|agritourism`,
+  `encodeNonCropPolicy|decodeNonCropPolicy`, `ownerHourConflict`,
+  `nonCropCoverageForAgritourism`, `MAX_AGRITOURISM_*`,
+  `COMMUNITY_DEFAULT_STANDING|communityStandingMultiplier`, `neighbours[0]`.
+- `read` of `lat.md/enterprise-economics.md`, `lat.md/finance.md`,
+  `lat.md/community-welfare.md` (relevant sections) and the project `README.md`.
 
 ## Evidence-class summary
 
-- source-verified: all material claims.
+- source-verified: 4 findings (F66-01 .. F66-04).
+- committed-artifact: none.
 - runtime-probed: none.
-- source-derived arithmetic: revenue = pricePerHead × heads × standingFactor.
+- historical: none.
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified against current source on the same fixed setup (seed 42, current ruleset, "standard diversified farm", 365 days). No runtime probe was run (not authorized; runtime not re-probed).
-
-- **Re-verified:** `hostAgritourism` gates and postings (`diversified-enterprises.ts:434-568`); `nonCropCoverageForAgritourism` ignores `sumInsuredCents`/asset (`programs.ts:1102-1122`, record fields at `non-crop-insurance.ts:404-406`); `ownerHourConflict` is defined in `ancillary-income.ts:87` and called only from `custom-job-market.ts:381` and `tools/registry/finance.ts:2545`; `get_enterprise_status` still publishes only `offerings` (`diversification.ts:555`); cash-vs-labour check precedes revenue (`diversified-enterprises.ts:508-510`).
-- **New:** the 40-event cap is lifetime because events are append-only (`diversified-enterprises.ts:258, 497-499, 564`; invariant `invariants-extra.ts:248`); `standingFactor` can only reach 0.9..1.0 because neighbour standing is bounded 0..100 (`diversified-enterprises.ts:500-504`; `invariants-community.ts:43-45`).
-- **Could not verify:** exact cash/NAV/standing delta over a 365-day run (no probe); whether a scheduler path independently reserves owner hours (no full read of scheduler reserve logic).
-- **Queries used:** `ownerHourConflict`, `MAX_AGRITOURISM_EVENTS|events.*slice|events.filter`, `hostAgritourism|nonCropCoverageForAgritourism`, `adjustNeighbourStanding|neighbour.*standing|standing.*100`; direct reads of `diversified-enterprises.ts`, `programs.ts`, `non-crop-insurance.ts`, `diversification.ts`, `ancillary-income.ts`, `custom-job-market.ts`, `invariants-extra.ts`, `invariants-community.ts`, `finance/obligations-night.ts`.
-- **Evidence classes:** source-verified for every disposition; runtime-probed none; historical none.
+- The `lat` CLI/MCP is rooted at the session working directory and did not resolve
+  FarmerBench sections; the FarmerBench `lat.md` files were read directly instead.
+- No `lat check` was run (forbidden by the batch rules and out of scope for this read-only
+  audit).
+- No source, test, catalog, configuration or `lat.md` file was modified; all writes are
+  confined to this directory.

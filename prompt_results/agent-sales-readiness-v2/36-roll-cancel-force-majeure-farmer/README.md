@@ -1,30 +1,34 @@
-# 36 — Roll cancel force majeure farmer
+# 36 - Roll cancel force majeure farmer
 
-Lens: priced rolls, spot buybacks and evidence-gated relief must pay published fees.
+Sales/valuation audit of the relief lens: **priced rolls, spot buybacks and evidence-gated relief must pay published fees**.
 
 ## Overall verdict
 
-**Partially functional** (original verdict -> enhanced verdict: **Partially functional -> Partially functional**, unchanged).
+**Functional with material defects** - source-verified; no runtime probe was run in this batch.
 
-**Enhancement pass:** 3 findings confirmed (F36-2, F36-4, F36-5), 1 corrected (F36-3, Medium -> Low: the fee is in the tool result, only the ledger line is missing), 1 invalidated (F36-1: `file_force_majeure` and the safety-inspection tools are registered and do write the evidence), 1 new (NEW-01: rolling an HTA bypasses the one-shot `price_hta` lock). No runtime probe was run.
+- All three decision helpers are live in the registry tools: `contractRollOutcome` in `roll_forward_contract` (`src/farmbench/tools/registry/advanced-systems.ts:1307-1468`; helper `src/farmbench/engine/marketing-contracts.ts:1522-1571`), `contractCancelOutcome` in `cancel_forward_contract` (`advanced-systems.ts:1653-1822`; helper `marketing-contracts.ts:1588-1641`), and `forceMajeureClaimStatus` in `claim_force_majeure` (`advanced-systems.ts:1824-1915`; helper `marketing-contracts.ts:1655-1680`). The suspected "pure helpers not applied by the tools" seam is **not** confirmed.
+- Roll and cancel fees really leave cash (`advanced-systems.ts:1391-1408`, `:1757-1775`); a granted force-majeure claim writes `relieved` and the shortfall-cancellation fee is charged at delivery (`marketing-contracts.ts:1022-1081`).
+- The main defect is a roll that overwrites a min-price floor with the current spot while reporting the payoff from the old floor.
+- Totals: **1 High, 4 Medium, 2 Low, 0 Critical**. See [findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical result:** all three tools (`roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure`) are registered and mutate state. Roll charges the published per-bushel fee and re-prices the contract. Cancel buys back at the engine spot plus the shortfall adder and nets the cancellation fee. The force-majeure tool correctly refuses a claim without evidence, and the evidence itself is producible via `file_force_majeure` / `complete_safety_inspection`.
-- **Economic result:** roll and cancel post real cash movements. Force-majeure relief is reachable in normal play (corrected), but the cancel net formula can be arbitraged by signing and immediately cancelling a high-priced forward, and rolling an HTA re-locks it cheaply.
+## Stage documents
 
-No runtime probe was run (audit brief). See [[verification]].
+| Stage (prompt section 3) | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Outcome helpers | [stage-02-outcome-helpers.md](stage-02-outcome-helpers.md) |
+| 3 Fee bands | [stage-03-fee-bands.md](stage-03-fee-bands.md) |
+| 4 Roll | [stage-04-roll.md](stage-04-roll.md) |
+| 5 Cancel | [stage-05-cancel.md](stage-05-cancel.md) |
+| 6 Force majeure | [stage-06-force-majeure.md](stage-06-force-majeure.md) |
+| 7 Dispatcher probe | [stage-07-dispatcher-probe.md](stage-07-dispatcher-probe.md) |
+| 8 Settlement and evidence | [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) |
 
-## Evidence setup
+## Supporting documents
 
-Seed 42 (audit brief), current ruleset, "standard diversified farm", 365 days. Nothing executed.
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact file/symbol fixes.
+- [verification.md](verification.md) - evidence classes and batch limitations.
 
-## Documents
+## Fixed evidence setup
 
-| Stage | Document |
-|---|---|
-| 1 Orientation, 2 Outcome helpers, 3 Fee bands | [stage-1-2-3-orientation-helpers-fees.md](stage-1-2-3-orientation-helpers-fees.md) |
-| 4 Roll, 5 Cancel | [stage-4-5-roll-and-cancel.md](stage-4-5-roll-and-cancel.md) |
-| 6 Force majeure, 7 Probe | [stage-6-7-force-majeure-and-probe.md](stage-6-7-force-majeure-and-probe.md) |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
+The prompt asks for a fixed seed (for example `--seed 1`) and a dispatcher probe. This batch's rules forbid running the app, dispatcher probes, tests or a live model provider, so **no probe was run and no runtime result is claimed**. Seed 1 is the intended reproduction seed (`docs/reference/scripted-year-baseline.json`, `scenarioSeed: 1`). See [verification.md](verification.md).

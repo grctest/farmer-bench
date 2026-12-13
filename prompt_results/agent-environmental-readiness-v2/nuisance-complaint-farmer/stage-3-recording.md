@@ -1,29 +1,37 @@
-# Stage 3 — Recording
+# Stage 3 - Recording: do events create real complaints?
 
-Do events create real complaints? `recordNeighbourComplaint`, `applyCommunityComplaintEvents`.
+## What works (source-verified)
 
-## Evidence matrix
+- `applyCommunityComplaintEvents` runs in the Night lifecycle pass
+  (`src/farmbench/engine/finance/lifecycle-night.ts`). For each active catalog complaint event it
+  records one complaint (notice id `NOTICE-COMPLAINT-<event>` deduped), with the kind from
+  `complaintKindForEvent` and the magnitude from `eventMagnitude`
+  (`src/farmbench/engine/community.ts#applyCommunityComplaintEvents`).
+- `recordNeighbourComplaint` docks the target neighbour's standing through
+  `adjustNeighbourStanding`, mirrors the applied delta into the reputation graph and increments
+  the complaint count (`src/farmbench/engine/community.ts#recordNeighbourComplaint`).
+- Night causal signals record real complaints from persisted nuisance state with the same path,
+  and wildlife/security night paths add their own complaints.
+- `respond_to_complaint` consumes the complaint notice, charges a priced mitigation
+  (`max(100, |standingDelta(kind)| * 100)` cents to repairs) and restores bounded standing, then
+  replaces the notice with `COMPLAINT_RESPONDED`
+  (`src/farmbench/tools/registry/community.ts`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `file_complaint`, `respond_to_complaint` |
-| Reachable | Yes | Night pass and tool path |
-| Executed | Yes | called from `lifecycle-night.ts:24` |
-| Effective | Yes | standing docked, complaint count incremented |
-| Observable | Yes | `COMMUNITY_COMPLAINT` / `COMPLAINT_<KIND>` notices |
-| Settled | Yes | persisted on neighbour state |
-| Repeatable | Yes | once per event/notice id |
+## What is broken or missing
 
-## Trace
+- **Event complaints mostly target the wrong neighbour.** For odour, noise, trespass and
+  crop damage the target is `(next.neighbours ?? [])[0]`, not the nearest or most exposed
+  neighbour, even though `complaintTargetForKind` exists and is used for causal signals. A noise
+  complaint can dock a distant farm instead of the town.
+- **Fixed 7-day dedup.** A causal complaint of a kind suppresses all further complaints of that
+  kind for seven days (`notice.day > clock.day - 7`), regardless of magnitude or new evidence, so
+  persistent nuisances are undercounted.
+- The response cost is derived from the kind's default standing delta, not the actual complaint's
+  magnitude, so a mild and a severe complaint cost the same to answer.
 
-- Tool/schema: `file_complaint` (`src/farmbench/tools/registry/community.ts:1568`), `respond_to_complaint` (`:1711`).
-- Night caller: `applyCommunityComplaintEvents(state, ctx.clock)` in `src/farmbench/engine/finance/lifecycle-night.ts:24`.
-- Handler: `recordNeighbourComplaint` (`src/farmbench/engine/community.ts:625`) computes `complaintStandingDelta(kind, magnitude ?? 1)`, calls `adjustNeighbourStanding`, then increments `neighbours[].complaints`.
-- Persisted state: neighbour `standing`, `complaints`, `lastInteractionDay/YearIndex` (`:570`).
-- Observation: notice with neighbour id and magnitude (`:1421`, `:1457`).
-- Source symbols: `src/farmbench/engine/community.ts:625`, `:1370`; `src/farmbench/engine/finance/lifecycle-night.ts:24`.
-- Evidence class: source-verified.
+## How to fix
 
-## Notes
-
-Recording is one-way and persisted; a caller cannot re-roll it because standing lives in extended state re-validated by the invariant hub (`lat.md/community-welfare.md`). Event complaints dedup by notice id, so each event files once.
+1. Use `complaintTargetForKind` for every recorded complaint (event and causal).
+2. Replace the fixed dedup with a per-source cooldown or a cap on complaints per neighbour per
+   week, and keep magnitude in the notice.
+3. Price the response from the notice's recorded magnitude.

@@ -1,33 +1,52 @@
-# Ecosystem-credit stacking farmer audit
+# Ecosystem-credit stacking farmer - agentic readiness audit (v6)
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour: **not re-probed** (source-only audit).
+Prompt: `prompts/scenario-prompts/101-ecosystem-credit-stacking-farmer.md`
 
-## Overall verdict: Partially functional
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified
+farm", horizon 365 days. **Runtime not re-probed** (no dispatcher probe authorized).
+Claims are **source-verified** unless marked otherwise.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**.
+## Overall verdict
 
-Practice mapping, evidence authority, single payment and NAV settlement all trace to live handlers and Night callers. The prior High F101-01 is **resolved**: the three catalog practices now require distinct operations-log actions. Two issues remain in the cancellation/clawback path; the year-offset half of F101-02 is re-graded to High because it lets an agent avoid a pending permanence clawback.
+**Partially functional.**
 
-- **Technical result:** mostly functional. Enrolment (annual and season), state-bound verification, once-per-year payment, NAV and permanence clawback exist and are wired.
-- **Economic result:** not established; no fixed-seed run. The clawback path can drive cash negative, and the cancellation report can claim success when nothing was cancelled.
+- **Technical support: partially functional.** All three credit programs load from
+  `src/farmbench/catalog/data/ecosystem-markets/programs.json`; eligibility is
+  practice-and-crop bound (`ecosystemPracticeEligible`); the live verify tool binds
+  caller evidence to filed operations-log rows (`verifyEcosystemCreditsFromState`,
+  `src/farmbench/tools/registry/advanced-systems.ts:2095`); verification is once per
+  program-year with a programme-priced payment and no caller price; permanence
+  clawback posts a real fine (`cancel_ecosystem_enrollment`,
+  `ecosystemPermanenceClawback`); NAV counts verified unsettled records
+  (`ecosystemCreditsNavCents`). Gaps: the annual enrollment tool lacks the duplicate
+  and stacking guards the season tool enforces (EC-01), and practice evidence is not
+  year-bound (EC-02).
+- **Economic viability: not established.** No fixed-seed 365-day credit-stacking run
+  exists or was executed; registry fees, measurement uncertainty and clawback are not
+  reconciled against payments in any margin view.
 
-## Stages
+## Index
 
-| # | Stage | Verdict | Document |
-|---|-------|---------|----------|
-| 1 | Practice mapping | Fully functional | [stage-1-practice-mapping.md](./stage-1-practice-mapping.md) |
-| 2 | Evidence authority | Fully functional | [stage-2-evidence-authority.md](./stage-2-evidence-authority.md) |
-| 3 | Single payment | Fully functional | [stage-3-single-payment.md](./stage-3-single-payment.md) |
-| 4 | Permanence | Partially functional | [stage-4-permanence.md](./stage-4-permanence.md) |
-| 5 | Reachability | Fully functional | [stage-5-reachability.md](./stage-5-reachability.md) |
+| Document | Contents |
+|---|---|
+| `01-practice-mapping.md` | Stage 1 - three programs, distinct practices |
+| `02-evidence-authority.md` | Stage 2 - state-bound evidence, stale records |
+| `03-single-payment.md` | Stage 3 - once-per-year payment, cross-program duplicates |
+| `04-permanence.md` | Stage 4 - clawback and NAV |
+| `05-reachability.md` | Stage 5 - tools, enabling paths, second season |
+| `findings-and-fixes.md` | Ranked findings with exact fixes and regressions |
+| `verification.md` | Fixed setup, verified / not verified, queries, environment |
 
-## Findings summary
+## Finding counts
 
-- Critical: 0
-- High: 1 (F101-02, re-graded from Medium; the day-offset mismatch is exploitable)
-- Medium: 0
-- Low: 1
+Critical 0 - High 0 - Medium 2 - Low 2
 
-Enhancement pass counts: 1 confirmed / 1 corrected / 0 invalidated / 0 new. Runtime not re-probed.
+## Prior finding IDs re-checked
 
-See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+- F101-01: **resolved in current source** - `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`
+  (`src/farmbench/catalog/ecosystem-markets.ts`) now maps `cover_crop: ['plant']`,
+  `nutrient_management: ['fertilize']`, `habitat_strip: ['plant', 'terminate']`, so
+  one filed action cannot substantiate all three claims (and one field-year cannot
+  hold two active records at verification).
+- Program-authority wave: resolved items (certification confirmation, FSA day-137
+  check, CRP Night rental, persisted default consequences) are not re-reported.

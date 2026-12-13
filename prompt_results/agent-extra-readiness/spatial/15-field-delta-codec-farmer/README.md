@@ -1,41 +1,44 @@
-# Field-delta-codec farmer
+# 15 — Field-delta-codec farmer (agentic-readiness audit)
 
-Lens: the live `GridChunkDelta` replay codec is what persistence uses, not the bench snapshot-delta codec.
+Lens: **the live `GridChunkDelta` replay codec is what persistence uses, not the bench snapshot-delta codec** for a 365-day, fixed-seed (`--seed 1`) AI farmer.
 
-## Overall verdict
+Audit mode: **source-only** (per `_rerun/RULES.md`). The prompt suggests smoke runs, a test file and a persistence harness; the batch rules forbid runtime probes and test/check chains, so none were run. Runtime behavior is **not re-probed**; findings cite file/symbol pairs and live-caller chains.
 
-**Partially functional.** The codec chain is genuinely shared: persistence encodes with `encodeRecordFieldDelta` -> `encodeChunkSlices` -> `encodeDelta`, and replay decodes with `decodeFieldDelta` -> `decodeDelta`; `decodeFieldDelta` validates geometry and `decodeDelta` verifies the FNV checksum before overlaying onto a copy. The `snapshot-delta` module is therefore not a bench-only path. The gap is that the persisted record still stores the **full base raster** for every layer *and* the per-layer deltas, so the delta adds bytes instead of removing them and replay re-applies values the base already has; the live-world `encodeFieldDelta` entry point also has no production caller.
+## Verdict
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+**Partial.** The persistence path does use the field-level `grid-chunk-delta-v1` record built on the shared deterministic `encodeDelta`:
 
-## Enhancement pass
+- `persistGridSnapshots` encodes every layer with `encodeRecordFieldDelta` (`src/farmbench/persistence/grid-snapshots.ts:53-84`);
+- `encodeRecordFieldDelta` packs the dirty chunk slices and calls `encodeDelta` (`src/farmbench/engine/spatial/grid-tick.ts:1636-1662`, `1568-1583`);
+- CLI replay restores through `restoreFieldGrid` + `decodeFieldDelta` + checksum assertions (`src/farmbench/persistence/grid-snapshots.ts:228-256`, `src/farmbench/cli/commands/replay.ts:344`).
 
-Re-verified against current source (read/grep only; no runtime, no `bun test`, no lat CLI): 2 confirmed (FD-1, FD-2), 0 corrected, 0 invalidated, 1 new (NEW-01 Low - `replay --resume` reports grid checksums but gates only on the state hash). FD-1's proposed fix needs improvement because zeroing the base would fail `restoreGrid`'s legacy checksum before the delta overlay. Counts are now 0 Critical / 0 High / 1 Medium / 2 Low.
+Gaps:
 
-## Technical vs economic result
+- `encodeFieldDelta` (the live-entry encoder the docs name) has **no caller outside tests**;
+- the delta overlay is **not** applied on session resume, only on CLI replay;
+- the persisted record keeps the **full base rasters**, so the deltas save nothing and replay would round-trip even if the deltas were wrong;
+- `decodeDelta` does not authenticate its header or validate payload length.
 
-- Technical: deterministic encode/decode round-trip works and is wired to persistence/replay; wire format is redundant.
-- Economic: not assessed. Fixed-seed 365-day replay was **not re-probed**.
+Severity counts: **0 high, 3 medium, 2 low** (see `findings-and-fixes.md`).
 
-## Fixed evidence setup
+## Documents
 
-seed 42, `realism_v1`, standard diversified farm, 365 days. Runtime not re-probed.
+| Stage | Document |
+|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) |
+| 2. Dirty chunks | [02-dirty-chunks.md](02-dirty-chunks.md) |
+| 3. Field delta encode | [03-field-delta-encode.md](03-field-delta-encode.md) |
+| 4. Field delta decode | [04-field-delta-decode.md](04-field-delta-decode.md) |
+| 5. Persistence call | [05-persistence-call.md](05-persistence-call.md) |
+| 6. Bench codec check | [06-bench-codec-check.md](06-bench-codec-check.md) |
+| 7. Replay | [07-replay.md](07-replay.md) |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification notes | [verification.md](verification.md) |
 
-## Index
+## Design context used
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 | [stage-1-orientation.md](./stage-1-orientation.md) | Snapshot ids/layers/dirty chunks/checksums exposed |
-| 2 | [stage-2-dirty-chunks.md](./stage-2-dirty-chunks.md) | Dirty bits drive encoded chunks |
-| 3 | [stage-3-encode.md](./stage-3-encode.md) | Sorted chunks, explicit chunkLens, deterministic payload |
-| 4 | [stage-4-decode.md](./stage-4-decode.md) | Base not mutated; geometry rejected |
-| 5 | [stage-5-persistence-call.md](./stage-5-persistence-call.md) | Persistence writes field-level delta records |
-| 6 | [stage-6-bench-codec.md](./stage-6-bench-codec.md) | snapshot-delta is shared, not bench-only |
-| 7 | [stage-7-replay.md](./stage-7-replay.md) | Replay path live and compares checksums (resume mode: hash only) |
-| 8 | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Round-trip tested; year run not re-probed |
-| - | [findings-and-fixes.md](./findings-and-fixes.md) | 0 Critical / 0 High / 1 Medium / 2 Low (was 1 Medium / 1 Low) |
-| - | [verification.md](./verification.md) | Checked / not checked / queries |
-
-## Design docs read
-
-`lat.md/spatial-realism.md#Grid snapshots`; `lat.md/spatial-internals.md#Delta encoding`, `#Grid IO`; root `README.md`.
+- `lat.md/spatial-realism.md#Grid snapshots`
+- `lat.md/spatial-internals.md#Delta encoding`
+- `lat.md/persistence-formats.md#Grid snapshots`
+- `README.md`

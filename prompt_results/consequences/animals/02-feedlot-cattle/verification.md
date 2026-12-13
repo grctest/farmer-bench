@@ -1,87 +1,37 @@
-# Verification — feedlot cattle
+# Verification - feedlot cattle
 
-## Fixed evidence setup
+## Method
 
-Seed `1` (repeats `2`/`3` not re-probed), ruleset `standard`, opening scenario "standard
-diversified farm", observability `full`, detail `herd`, perturbation `baseline`,
-difficulty `standard`, stance `pragmatist`, horizon 365 days (730 carry-over).
+Source review only. No runtime probe was authorized, so **no dispatcher calls, seeds or state hashes are recorded**. Each row is an assertion an authorized probe should make and the symbol that makes it true.
 
-## Verified from source
+## Source-derived checks
 
-- Opening livestock only `H-001` layer: `scenario.ts:228-242`; feedlot cap 60:
-  `livestock-constants.ts:56-65`; CFO/open-lot facilities:
-  `catalog/data/animals/animals.json:230-253`.
-- Ration/water/thermal: `TMR_COMPONENTS` (`livestock-ration.ts:98`),
-  `evaluateRation` (`:210`), `rationSwitchPenalty` (`:460`), `sizeWater` (`:490`),
-  `assessBunkSpace` (`:743`), `heatIntakeFactor` (`:925`), `thermalBandsForDay` (`:1110`),
-  `mitigateThermalLoad` (`:1065`).
-- Pen/manure: `penConditionBand` (`livestock-husbandry.ts:1870`),
-  `penConditionGainFactor` (`:1884`), `stockWaterOutage` (`:1893`),
-  `penManureKgPerDay` (`grazing.ts:595`), `penManureZoneSpread` (`:642`),
-  `manureHandlingEconomics` (`:769`), `consumeHerdIncidentTick` (`:1083`).
-- Disease/treatment: `HERD_PATHOGENS` (`livestock-disease.ts:15`),
-  `advanceHerdDisease` (`:188`), `vaccinateHerd` (`:361`), `recordTreatment`
-  (`livestock-health.ts:143`), `withdrawalTicksRemaining` (`:174`),
-  `feedHazardHealthFactor` (`:257`), `healthCoverageRiskFactor` (`:247`).
-- Grade/refusal/queue: `beefCarcassGrade` (`livestock-processing.ts:296`),
-  `beefCarcassGradeForHerd` (`:333`), `processorDeliveryAcceptance` (`:964`),
-  `processorDailyCapacity` (`:75`), `processorSlotLedgerKey` (`:180`),
-  `withProcessorSlotBooking` (`:227`), `applyLateSaleDiscountCents` (`:446`),
-  `livestockSaleGate` (`livestock-sale-gate.ts:405`),
-  `lotFoodSafetyBlock` (`:164`), `livestockResidueTest` (`:185`),
-  `manageProcessorQueue` (`registry-livestock-depth.ts`).
-- Score/NAV: `computeNav` (`scoring.ts:777`), `FORCED_LIQUIDATION_HAIRCUTS` (`:798`),
-  `scoreFarmRun` (`:1028`).
+| # | Check | Expected assertion | Authority |
+|---|---|---|---|
+| 1 | Purchase | `buy_livestock speciesId=feedlot head=6` -> new `herd.id`, purchase weight seeded, starter reserves, one `purchase` row, cash reduced by herd + starter feed | `registry-livestock-sales.ts#buyLivestock` |
+| 2 | Species cap | Buying past 60 head returns `HOUSING_CAP_EXCEEDED`, state unchanged | `registry-livestock-sales.ts:1926-1938` |
+| 3 | Not breedable | `manage_livestock action=breed` on feedlot returns `FEEDLOT_NOT_BREEDABLE` | `livestock-breeding.ts:49`, `registry-livestock-husbandry.ts:229-243` |
+| 4 | Ration completeness | Incomplete mix -> `PRECONDITION_FAILED` with `RATION_INCOMPLETE` unless `allowIncompleteRation` | `registry-livestock.ts:640-675` |
+| 5 | Switch penalty | Changing ration starts a 0.6 health/day penalty for `RATION_TRANSITION_DAYS` | `livestock-ration.ts#rationSwitchPenalty`, `livestock-husbandry.ts:373-380` |
+| 6 | Bunk crowding | `bunkCmPerHead` below the species rule -> gain and yield multipliers below 1 and a notice | `livestock-ration.ts#assessBunkSpace`, `livestock-husbandry.ts:519-531` |
+| 7 | Frozen water | Unheated trough below 0 C -> frozen fraction > 0, `waterSufficiency < 1`, `WATER_AVAILABILITY_LOW` | `livestock-reserves.ts#waterFreezeFraction`, `livestock-tick-helpers.ts:169-231` |
+| 8 | Density | Pen above 85% of cap -> `overstock > 0`, welfare `overstocked`, mortality uplift | `livestock-tick.ts:1094-1100,1305-1324`, `housing-grazing.ts#overstockingMortalityUplift` |
+| 9 | BRD quarantine | New infection -> `disease.quarantined = true`; every outlet returns `QUARANTINE_BLOCK` | `livestock-disease.ts:341-357`, `livestock-sale-gate.ts:536-545` |
+| 10 | Treatment withdrawal | Treated lot refused until `startedTick + withdrawalTicks` | `livestock-health.ts#withdrawalTicksRemaining` |
+| 11 | Slot ledger | Two bookings of the same processor/day: second is refused by capacity, not overwritten | `livestock-processing.ts#processorSlotLedgerKey`, `#withProcessorSlotBooking`, `markets.ts:1556,1928` |
+| 12 | Grade from state | Caller `grade` is ignored; carcass grade derives from weight share, ration, health, disease | `livestock-processing.ts#beefCarcassGrade`, `markets.ts:1637-1665` |
+| 13 | Late load | Batch past the market window gets the 5% late-sale discount | `livestock-processing.ts#applyLateSaleDiscountCents` |
+| 14 | Receivable once | Processing payment posts `cash`/`receivables` once and deletes the row | `market-system.ts#settleProcessingItems` |
+| 15 | Disposal once | Night re-run posts no second disposal charge | `livestock-husbandry.ts:1684-1701` |
+| 16 | Replay determinism | Same seed and action log -> identical state | `core/rng.ts#uniform`, `livestock-cohorts.ts#headDraw` |
 
-## Not verified
+## Replay and year-boundary assertions
 
-- End-to-end dispatch and 365-day terminal state (runtime not authorized).
-- Fire/spill animal consequences.
-- Exact queue revenue at runtime.
+- Replay: every livestock draw is seed/stream/day/phase-addressed; per-head inputs sort by id (`headDraw`). Source-verified, not executed.
+- Year boundary: `advancePhase` only moves the clock; disease/withdrawal/quarantine/pen/lot/slot state carries (Gate 5). A replacement herd id migrates outstanding stamps (`migrateHerdHealthStamps`).
 
-## Queries used
+## Explicit non-re-probed statements
 
-`rg` over `src/farmbench` for ration/pen/manure/disease/grade/queue symbol groups; direct
-reads of the files above.
-
-## Evidence-class summary
-
-| Class | Notes |
-|---|---|
-| source-verified | most claims with file:line above |
-| committed-artifact | disease risk formula, movement cap, removal path |
-| runtime-probed | 0 |
-| historical | prior-audit only (none present) |
-
-## Non-re-probed statement
-
-Runtime was not re-probed; all bounds are source-derived arithmetic, not observed dispatcher behaviour.
-
-## Enhancement pass
-
-Re-verified in current source (source-verified):
-
-- F-01: `finance/lifecycle-night.ts:51`; `enableDisposalCompounding` only at
-  `livestock-husbandry.ts:54` (documented legacy/unread at `:50-53`, always-on at
-  `:1667-1669`); `lat.md/livestock-systems.md:79` still says opt-in.
-- F-02: `penCleaningDueDays` feedlot gate and null-bedding return
-  (`care.ts:352-355`), shared `lastBedding*` clock for bedding/clean/pen_cleaning
-  (`care.ts:561-563`), bedding debit `care.ts:467-473`, `penManureKgPerDay`
-  (`grazing.ts:595-608`), `remove_manure` recording `clean`
-  (`registry-livestock.ts:3171`).
-- Opening state layer-only `H-001` (`scenario.ts:228-242`); feedlot cap 60
-  (`livestock-constants.ts:60`); processor slot key/booking
-  (`livestock-processing.ts:180,227`); sale gate (`livestock-sale-gate.ts:405`).
-
-Not re-verified: end-to-end dispatch, 365-day terminal state and exact queue revenue
-(runtime not authorized, not re-probed); fire/spill animal consequences.
-
-Queries used: `grep` over `src/farmbench` for `enableDisposalCompounding`,
-`advanceDisposalCompounding`, `penCleaningDueDays`, `penManureKgPerDay`,
-`beddingStalenessPenaltyPerDay`, `removeManureLivestock`, `processorSlotLedgerKey`;
-direct reads of `care.ts`, `grazing.ts`, `registry-livestock.ts`,
-`livestock-husbandry.ts`, `finance/lifecycle-night.ts`.
-
-Evidence-class summary: source-verified - both findings and the stage re-checks;
-committed-artifact - the `lat.md` contract F-01 compares against; runtime-probed - 0;
-historical - 0.
+- No `farmbench run`, dispatcher probe, test, lint, typecheck, `lat check` or provider was executed.
+- Weight-gain, FCR and finishing economics are source arithmetic only and are not runtime-confirmed.
+- The economic verdict is **not verifiable** without an authorized fixed-seed run.

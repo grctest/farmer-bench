@@ -1,67 +1,31 @@
-# Safe-integer quantity farmer
+# Safe-integer quantity farmer audit
 
-Audit of FarmBench under one lens: every inventory quantity and money field
-stays a non-negative safe integer. Evidence setup: seed 42, current ruleset,
-opening scenario "standard diversified farm", horizon 365 days. Runtime status:
-**not re-probed** (no dispatcher probe was authorized); findings are
-source-verified unless labelled historical.
+Agentic-readiness audit of FarmBench through one lens: **every inventory quantity and money field stays a non-negative safe integer**. Source-only audit of the current `realism_v1` tree; fixed setup seed 1, 365-day horizon. Runtime was **not re-probed** (no dispatcher probe, no test suite, no model provider) per the overnight re-run rules; findings cite file/symbol pairs with live-caller chains.
 
 ## Overall verdict
 
-**Partially functional.** Original verdict -> enhanced verdict: **unchanged**
-(Partially functional). The invariant hub does sweep a concrete list of
-inventory, money, ledger and work-order fields for safe non-negative integers at
-every tool commit, and ledger account totals and NAV outputs are asserted at
-their write seams. But `assertSafeInteger` is only called at a few write sites,
-the unit converters return unrounded floating-point values, and only
-`toScaledInteger` rounds. A caller that stores a converted t/cwt/kg value without
-scaling can therefore produce a fractional quantity that the hub then rejects as
-a whole-commit failure rather than rounding it; the enhancement pass confirmed a
-live caller for this in the post-harvest processing line.
+**Partially functional.** The hub does sweep a set of quantity and money fields and rejects non-safe-integer inventory quantities (`src/farmbench/engine/state/invariants.ts#assertNonNegative`, `invariants.ts:1419-1558`), and money helpers guard key ledger/report arithmetic (`core/money.ts#assertSafeInteger`, `units.ts#toScaledInteger`). But the sweep is partial, the shared inventory consumer accepts fractional quantities, and the post-harvest conversion path stores fractional remainders that the hub then rejects - so a legitimate tool call fails.
 
-Technical result: the invariant is live and fail-fast, with a Medium rounding
-gap and a Low structural-coverage gap. Economic result: not assessed at runtime.
+Counts: **Critical 0, High 1, Medium 3, Low 1** (see [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Findings summary
+## Stage documents
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 1 |
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Functional |
+| 2. Unit conversion | [02-unit-conversion.md](02-unit-conversion.md) | Broken for lb/cwt/t (`S-01`, `S-05`) |
+| 3. Rate application | [03-rate-application.md](03-rate-application.md) | Partially guarded (`S-02`, `S-03`) |
+| 4. Money postings | [04-money-postings.md](04-money-postings.md) | Partially swept (`S-04`) |
+| 5. Guard invocation | [05-guard-invocation.md](05-guard-invocation.md) | `assertSafeInteger` live but narrow (`S-03`) |
+| 6. Hub assertion | [06-hub-assertion.md](06-hub-assertion.md) | Partial sweep (`S-04`) |
+| 7. Long-season accumulation | [07-long-season-accumulation.md](07-long-season-accumulation.md) | Source-level; runtime not re-probed |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Source-verified; runtime not re-probed |
 
-See `findings-and-fixes.md`.
+Method and limits: [verification.md](verification.md).
 
-## Stage index
+## Key facts (source-verified)
 
-1. [Orientation](stage-1-orientation.md)
-2. [Unit conversion](stage-2-unit-conversion.md)
-3. [Rate application](stage-3-rate-application.md)
-4. [Money postings](stage-4-money-postings.md)
-5. [Guard invocation](stage-5-guard-invocation.md)
-6. [Hub assertion](stage-6-hub-assertion.md)
-7. [Long-season accumulation](stage-7-long-season-accumulation.md)
-8. [Evidence and settlement](stage-8-evidence-settlement.md)
-
-## Primary sources
-
-- `lat.md/core-primitives.md#Money and rounding`,
-  `lat.md/invariants.md#Invariant hub`, `lat.md/finance.md`,
-  `lat.md/engine-support.md`.
-- `src/farmbench/core/money.ts#assertSafeInteger`,
-  `#assertNonNegativeInteger`.
-- `src/farmbench/core/units.ts#toScaledInteger`, `#convertByFactor`.
-- `src/farmbench/engine/state/invariants.ts#assertNonNegative` (`1411-1538`).
-
-## What was not done
-
-No `bun test`, no check chain, no model provider, no lat CLI, no dispatcher
-probe, no 365-day season harness.
-
-## Enhancement pass
-
-Re-verified against current source (2026-12-07). Counts: confirmed 1,
-corrected 1, invalidated 0, new 0. F-SI-01 was upgraded from a latent path to a
-confirmed live caller (`postharvest.ts:486,503-518,539-542,581`); F-SI-02 still
-holds. Runtime not re-probed.
+- `assertNonNegative` requires safe non-negative integers for scanned values; only `workOrders.<id>.acres` is exempt via `fractionalLabels` (`invariants.ts:1546-1558`).
+- Inventory lot `quantity` **is** scanned (`invariants.ts:1459-1462`), so a fractional lot quantity cannot commit at a validated boundary.
+- `core/money.ts#assertSafeInteger` (`money.ts:22-27`) is called from `core/units.ts`, `engine/financial-report.ts`, `engine/ledger.ts` and `engine/state/nav.ts`; `assertNonNegativeInteger` has exactly one `src/` caller (`markets.ts:1154`).
+- `engine/storage-logistics.ts#consumeInventoryQuantity` (`:885-930`) accepts any finite positive quantity and stores `candidate.quantity - take`.

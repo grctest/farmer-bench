@@ -1,80 +1,120 @@
-# Findings and fixes - flood waterlogging farmer
+# Findings and fixes - flood waterlogging
 
-Severity-ranked. Original counts: Critical 0, High 2, Medium 2, Low 2. Enhanced counts: Critical 0, High 0, Medium 3, Low 2 (H-2 and L-1 invalidated; NEW-01 added; H-1 regraded Medium).
+Ranked Critical / High / Medium / Low. Every finding is source-verified at file:line.
+No runtime probe was authorized, so no finding is runtime-probed.
 
----
+Counts: Critical 0, High 0, Medium 3, Low 5.
 
-## High
+## FLO-01 - Tile drainage is applied at full daily capacity every quarter-day tick
 
-### H-1 (High -> Medium) Field-level replant completion has no production caller
-- Evidence: `applyReplantFieldCompletion` (`src/farmbench/engine/water-operations.ts:752`) is called only by `replantFieldWorkOrderAlias` (`water-operations.ts:769`), and the alias is not registered as a tool or work-order handler. Grep finds no other caller. The function also selects `state.fields.find((item) => item.cropStand?.stage === 'failed')` rather than the requested field.
-- Correction: the "wrong field" sub-claim is overstated. `applyReplantFieldCompletion` returns the state unchanged when the first failed stand is not the requested `fieldId` (`water-operations.ts:757-760`), and the alias pre-checks the same condition (`:774-779`); it refuses to act rather than mutating the wrong field. The real defect is that only the first failed stand in field order is ever addressable through this path.
-- Correction: `plant_field` with `replant: true` is a live production replant path for a failed stand (`src/farmbench/tools/registry-work-order-planting.ts:757-796`), so drowned stands are not fully stranded; what is dead is the field-level completion helper and the playbook's ability to target a chosen field (`applyPlaybookAssetEffect` also picks the first failed field, `src/farmbench/engine/emergency-response.ts:212-217`).
-- Re-verified: `water-operations.ts:752-785`; grep for both symbols returns only these three lines (source-verified).
-- Impact (regraded Medium): the advertised per-field replant completion is unreachable, and the `replant_squeeze` playbook can only replant the first failed field; a multi-field flood leaves later failed fields to the generic `plant_field` path.
-- Fix: register the alias (or route the `replant_field` playbook action through `applyReplantFieldCompletion`), and resolve the stand by `fieldId` instead of first-failed. Improved fix: pass `fieldId` into `applyPlaybookAssetEffect` so both the alias and `respond_to_incident` replant the requested field, and add a two-failed-fields regression test (requesting the second field must replant the second field and leave the first untouched).
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/agronomy-field-weather.ts:317`-`320`
+  (`tileDrainageForSoilWater` without `hours`), `src/farmbench/engine/tile-drainage.ts:206`-`217`
+  (default `hours = 24`), `agronomy-field-weather.ts:321`-`329` (`updateSoilWithFlux` with
+  `hours: 6`, four phases/day).
+- Why: the tile removes up to one full design day of water on each of four daily phases while
+  excess water exists, i.e. up to 4x the design coefficient per day. Waterlogging duration and
+  trafficability reopening are therefore faster than calibrated, and the drainage benefit is
+  overstated.
+- Exact fix: pass `hours: 6` (or the phase window) at `agronomy-field-weather.ts:317`, matching
+  the soil flux interval.
+- Regression, positive: over one day a design tile removes at most one design day of excess.
+- Regression, negative: the Night `DRAINAGE_NIGHT` notice and drainage/post-drain WFPS readouts
+  keep their shape; no RNG draw changes.
 
-### [INVALIDATED] H-2 Calibrated major-flood trafficability band is unwired to settlement
-- Reason: the calibrated band does reach the trafficability gate. `armCatalogEvent` sets the flood event duration from `majorFloodDurationTicks` (`src/farmbench/engine/events.ts:370-373`), and agronomy settlement computes `floodActive` from `isEventActive(state.events, 'flood', ...)` and forces `trafficable = false` while it is active (`src/farmbench/engine/agronomy.ts:1391-1416`), persisting `trafficable` (`:1506`), which the scheduler and work-order tools refuse (`src/farmbench/engine/scheduler/index.ts:893-901`). `floodActive` also feeds the drown kill condition (`agronomy.ts:1858-1860`). The band therefore blocks fieldwork for the calibrated 17.5-day midpoint and is economically consequential. The residual truth is only that `majorFloodTrafficabilityDays` is consumed indirectly through duration, not read by `soilTrafficabilityReason` itself.
+## FLO-02 - The calibrated major-flood band is not wired to settlement
 
----
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/calibrated-weather.ts:333`-`341` (`major_flood`:
+  `lowlandYieldLoss [1,1]`, `zeroTrafficabilityDays [14,21]`), `:473`-`482`,
+  `src/farmbench/engine/events.ts:370`-`373`,
+  `src/farmbench/catalog/data/events/events.json:50`-`57` (`duration_ticks: 12`).
+- Why: `majorFloodDurationTicks` is used only when a flood event is armed through
+  `armCatalogEvent`; natural flood rolls use the catalog's 12 ticks (3 days), and the
+  lowland yield loss band is never read anywhere. The calibrated severity therefore does not
+  govern the flood the agent actually experiences.
+- Exact fix: resolve flood duration through `majorFloodDurationTicks(PHASES_PER_DAY)` for every
+  flood event (roll and arm), and price `lowlandYieldLoss` in `applyFloodAssetExposure` or a
+  stand-loss term.
+- Regression, positive: a natural flood lasts the calibrated 14-21 days (midpoint 17.5) and
+  lowland yield loss is priced.
+- Regression, negative: other event durations and the compound campaign scheduling are
+  unchanged.
 
-## Medium
+## FLO-03 - A blown-out tile can reopen a field
 
-### M-1 Trafficability ignores pond depth
-- Evidence: `soilTrafficabilityReason` (`src/farmbench/engine/soil.ts:464`) checks only `temperatureC` and available-water/WFPS; `pondDepthMmForField` (`src/farmbench/engine/tile-drainage.ts:275`) is stored separately and never gates work.
-- Re-verified: `soil.ts:464-474`; work-order gates call it directly (`src/farmbench/tools/registry-work-order-planting.ts:797-806`, `src/farmbench/tools/registry/machinery/hire-contractor.ts:311`) (source-verified). Nuance: pond depth does drive stand drowning (`DROWN_POND_MM = 10`, `src/farmbench/engine/agronomy.ts:252-253`, `:1858-1859`) and is published (`src/farmbench/engine/observe-views.ts:2128-2138`); the gap is specifically the trafficability/work-order gate.
-- Impact: a ponded field can accept a work order when WFPS is just below threshold.
-- Fix: block when `pondDepthMm` exceeds a published threshold, and surface the reason as `ponded` with an enabling tool.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/tile-drainage.ts:407`-`412` (fast path returns true before
+  blowout/outlet checks), `:416`-`427` (effective coefficient only used above the threshold).
+- Why: for soil water between the 0.85 wet gate and the 0.95 threshold, `tileReopensField`
+  returns true whenever a tile record exists - even if `tileBlowout` is set or the outlet is
+  blocked. Agronomy ORs it with `isTrafficable` (`src/farmbench/engine/agronomy.ts:1433`), so a
+  broken tile bypasses the traffic gate exactly in the wet band.
+- Exact fix: return `false` before the fast path when `field.tileBlowout === true` or
+  `field.outletBlocked === true`.
+- Regression, positive: broken drainage cannot reopen wet ground; repair becomes necessary.
+- Regression, negative: a healthy tile's behavior and the seeded blowout roll are unchanged.
 
-### M-2 Flood magnitude is not tied to ponding or playbook urgency
-- Evidence: `EVENT_MAGNITUDES.flood` (`src/farmbench/engine/events-breadth.ts:26`, provisional 0.65-1.25) feeds `eventMagnitude` severity but is not read by pond-depth, drainage or `INCIDENT_PLAYBOOKS.flood` loss-per-day.
-- Re-verified: `events-breadth.ts:26`; `eventMagnitude` consumers are display/summary and generic market/community helpers (`events-breadth.ts:118`, `:146`, `:173`), while flood pond depth comes from runoff/infiltration (`src/farmbench/engine/agronomy-field-weather.ts:376-391`) and `INCIDENT_PLAYBOOKS.flood.lossPerDayCents` is a fixed 22 000 (`src/farmbench/engine/emergency-response.ts:47-50`) (source-verified).
-- Impact: the physical ponding and the incident urgency can disagree, and the magnitude band is effectively cosmetic for this lens.
-- Fix: derive pond depth and the flood playbook loss from the same magnitude/observed depth.
+## FLO-04 - The flood playbook `pump` action is a notice-only no-op
 
----
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/emergency-response.ts:51`-`64` (pump priced 3,000c),
+  `:254`-`276` (`applyPlaybookAssetEffect` has no `pump` branch and returns state).
+- Why: the agent pays 3,000c for an action that changes no state; only the containment count
+  (and thus the missed-deadline loss) benefits.
+- Exact fix: add a `pump` branch that lowers `field.drainage.pondDepthMm` (or adds a bounded
+  drainage credit) for the flood's fields, behind the existing once key.
+- Regression, positive: every paid action has a settlement-visible effect.
+- Regression, negative: the once-key ledger and other playbooks are unchanged.
 
-## Low
+## FLO-05 - `applyReplantFieldCompletion` has no production caller
 
-### [INVALIDATED] L-1 Flood incidents must be opened manually
-- Reason: flood incidents are auto-opened by the event engine. When a flood event triggers, `events.ts` maps it to `incidentKind = 'flood'`, calls `openIncident(...)` and appends an `INCIDENT_FLOOD_OPENED` notice pointing at `respond_to_incident` (`src/farmbench/engine/events.ts:1096-1137`). `open_incident` remains available as a manual entry point but is not the only one.
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/water-operations.ts:813`-`846`.
+- Why: its wrapper `replantFieldWorkOrderAlias` is uncalled and not registered; the equivalent
+  effect is live through `applyPlaybookAssetEffect` (`emergency-response.ts:216`-`250`), so the
+  symbol implies a second replant authority that does not exist.
+- Exact fix: delete both functions, or register the alias as a water-operations action that
+  delegates to the playbook effect.
+- Regression, positive: one replant authority.
+- Regression, negative: `replant_squeeze` playbook hashes are unchanged.
 
-### L-2 Reopening timeline is not published
-- Evidence: `tileReopensField` (`src/farmbench/engine/tile-drainage.ts:387`) and `drainageTrafficabilityGain` are not in the default field observation.
-- Re-verified: `tileReopensField` is only consumed by agronomy settlement (`src/farmbench/engine/agronomy.ts:1405-1411`); `get_field_status` publishes pond depth, effective drainage and `trafficabilityReason` but no reopen verdict or gain (`src/farmbench/tools/registry/observability.ts:2442-2473`) (source-verified).
-- Impact: the agent cannot tell whether a field reopens today without inverting the model.
-- Fix: publish both in `get_field_status` and `buildObservation`.
+## FLO-06 - Pond depth is not a trafficability input
 
----
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/soil.ts:464`-`474`, `:677`; persisted at
+  `src/farmbench/engine/agronomy-field-weather.ts:391`.
+- Why: the agent sees `pondedMm`, but `isTrafficable` decides from soil water/WFPS only. In
+  most ponded states the soil is also saturated, so this is a gap rather than a bypass, but the
+  reason text does not reflect the visible water.
 
-## New findings (enhancement pass)
+## FLO-07 - `get_drainage_risk` uses regional rain for blowout probability
 
-### NEW-01 (Low) Flood incident carries two conflicting deadlines
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/events.ts:1120` stores `deadlineTick: event.expiresAtTick` (17.5 days for flood); `src/farmbench/engine/emergency-response.ts:579-601` ignores it and escalates/posts losses from `openedDay + INCIDENT_PLAYBOOKS.flood.deadlineDays` (2 days); `respond_to_incident` reports `deadlineDay: clock.day + profile.deadlineDays` (`:511`, `:521`).
-- Why: the persisted `deadlineTick` is never read, so the agent is told a 2-day deadline while the flood event runs 17.5 days. The two authorities can disagree after a refactor of either side.
-- Fix: choose one deadline authority - either read `deadlineTick` when present in `advanceIncidentsNight`/`incidentAlerts`, or stop persisting it and document that the playbook deadline governs.
-- Positive regression scenario: after the fix, `get_incident_status` and the escalation loss agree on the same deadline for an auto-opened flood.
-- Negative regression scenario: a manually opened incident without `deadlineTick` still escalates on the playbook deadline.
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/registry/observability.ts:2467`-`2474` versus
+  `src/farmbench/engine/agronomy-field-weather.ts:177`-`181`.
+- Why: the readout computes `blowoutProbabilityForField` from `weatherForRead` (regional)
+  while settlement rolls from field-local weather, so the forecast probability can differ from
+  the draw actually used.
+- Exact fix: resolve weather with `weatherForField` and the field's profile in the readout.
 
----
+## FLO-08 - No committed evidence that drainage/flood response pays
 
-## Enhancement pass summary
+- Severity: Low
+- Evidence class: source-verified
+- Where: `README.md:3` (all published seeds unprofitable); no paired drainage lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts`.
+- Why: the persona's profit claim is unmeasured, and a proxy lens would not test it.
+- Exact fix: after FLO-01/FLO-02, add a paired drained-versus-undrained, prompt-versus-late
+  response counterfactual and publish its NAV delta.
 
-- Confirmed: M-1, M-2, L-2 (3)
-- Corrected: H-1 (severity High -> Medium; wrong-field and impact claims corrected) (1)
-- Invalidated: H-2, L-1 (2)
-- New: NEW-01 (Low) (1)
+Positive regression: the drainage/response edge is evidenced on a fixed seed.
 
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| H-1 | Medium | DUPLICATE `prompt_results/agent-environmental-readiness-v2/compound-disaster-campaign-farmer#F20-6` | Same dead replant alias: `replantFieldWorkOrderAlias` remains the only caller of `applyReplantFieldCompletion` (`water-operations.ts:752,769,780`); first-failed targeting is also noted in `hail-swath-farmer/05-response.md`. |
-| M-1 | Medium | OPEN | `soilTrafficabilityReason` (`soil.ts:464-474`) still reads only temperature and water/WFPS, never `pondDepthMm`; no register fix covers it. |
-| M-2 | Medium | OPEN | `EVENT_MAGNITUDES.flood` (`events-breadth.ts:15`) is still not read by pond depth (`agronomy-field-weather.ts:376-391`) or `INCIDENT_PLAYBOOKS.flood.lossPerDayCents` (`emergency-response.ts:47-50`); no register fix. |
-| L-2 | Low | OPEN | `get_field_status` publishes `trafficabilityReason` (`observability.ts:2470`) but not `tileReopensField` or `drainageTrafficabilityGain`; no register fix. |
-| NEW-01 | Low | OPEN | `deadlineTick` is persisted (`events.ts:1129`) and echoed (`emergency-response.ts:521`) while escalation uses `profile.deadlineDays` (`:585-601`); no register fix. |
-<!-- closure-pass:end -->
+Negative regression: existing reference attempts and hashes are unchanged.

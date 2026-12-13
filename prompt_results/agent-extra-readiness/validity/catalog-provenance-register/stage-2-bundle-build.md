@@ -1,30 +1,17 @@
 # Stage 2 - Bundle build
 
-From a fixed-seed season, is a catalog bundle built with a canonical hash?
+Question: from a `--seed 1` season, is a catalog bundle built with a canonical hash?
 
-## Evidence matrix
+## What works
 
-| Field | Result |
-|---|---|
-| Tool/schema | `loadCatalogBundle()` -> `buildCatalogBundle()` (`catalog/loader.ts:202`, `:338`). |
-| Registration/availability | Exported and re-exported through the public catalog barrel (`public/catalog.ts:72`). |
-| Handler | `buildCatalogBundle` validates cross-references and attaches `provenance` and `hash`. |
-| Engine mutation | Catalog is frozen (`freezeCatalogBundle`, `loader.ts:322`). |
-| Scheduler/Night caller | Every run opens through the catalog loader. |
-| Persisted state/invariants | `catalogCache` keyed by fingerprint and re-hashes on read (`loader.ts:209-215`). |
-| Observation/alert | Cache miss recomputes; a hash mismatch simply reloads. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/catalog/loader.ts#buildCatalogBundle`, `#hashCatalogBundle`, `#hashCatalogProvenance` |
-| Evidence class | source-verified |
+`loadCatalogBundle` (`src/farmbench/catalog/loader.ts:204`) reads the catalogs, calls `buildCatalogBundle` (`loader.ts:287`) and caches by fingerprint. `buildCatalogBundle` (`loader.ts:357`) returns `LoadedCatalogBundle` with `provenance: hashCatalogProvenance()` and `hash: hashCatalogBundle(bundle)` (`loader.ts:415-416`). `hashCatalogProvenance` (`loader.ts:331-337`) canonical-hashes `{sourceRegister, provisionalRegister, requiredSourceConstantIds}`; `hashCatalogBundle` (`loader.ts:421`) includes the full bundle contents *and* the provenance digest. `canonicalHash` (`src/farmbench/core/canonical.ts`) sorts keys by code unit and rejects unstable values, so the digest is order-independent.
 
-## Trace
+The live chain is real, not advisory: `createRun`/`restoreRun` load the bundle (`src/farmbench/engine/facade.ts:147`, `:261`), bind `catalogHash: catalog.hash` into run config (`facade.ts:223`, `:283`), and `restoreRun` refuses a snapshot whose recorded hash differs from the loaded catalog (`facade.ts:262-265`). Season orchestration loads the same bundle (`src/farmbench/season/orchestration.ts:238`).
 
-`buildCatalogBundle` asserts the source register is internally valid, checks required-id
-coverage, validates cross references, then sets `provenance: hashCatalogProvenance()` and
-`hash: hashCatalogBundle(bundle)` (`loader.ts:339-397`). `hashCatalogBundle` hashes every
-catalog section **and** `provenance` (`loader.ts:401-436`), so a register edit changes the
-bundle hash. This stage is fully functional.
+Seed does not enter the catalog hash: bundle content and registers are seed-independent, so `--seed 1` and any other seed share one catalog hash. That is correct for provenance but means the hash says nothing about the seed-specific run inputs.
 
-## Result
+## What is broken
 
-Functional.
+Nothing at this stage. The canonical hash exists and is bound to the run. Its weakness is coverage of *what* it hashes, handled in stages 5-7: it binds the registers, not every catalog constant to a register row.
+
+Runtime: not re-probed; `--seed 1` build was not executed under the batch rules.

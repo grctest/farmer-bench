@@ -1,13 +1,29 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
 
-Verdict: **Partially verified**.
+Real paths reach fields, crops, ditches/culverts/lanes/fences, drainage, workers,
+neighbors and shared capacity.
 
-| Spread path | Mechanism | Symbol | Evidence |
-|---|---|---|---|
-| Construct → structure | condition gain, clear linked failure | `repair_structure` (`tools/registry/machinery-repair.ts:538-541`) | source-verified |
-| Failed asset → field service | `infrastructureBlocksField` | `engine/infrastructure-assets.ts:1216` | source-verified |
-| Storm → structure | condition/resale loss | `applyStructureWeatherDamage` (`:1233`) | source-verified |
-| Drainage → field | tile blowout | `get_drainage_status`/`repair_tile` (`tools/registry/infrastructure.ts:878`, `:966`) | source-verified |
-| Attachment → loader | shared work-hour/fuel | `workingMachineId` (`engine/machinery-system.ts`) | source-verified (symbol) |
+## Verified propagation (source-verified)
 
-Neighbour/worker/liability propagation was not traced end-to-end (not re-probed).
+- **Asset -> field access:** `infrastructureBlocksField` blocks work only for
+  failed access/drainage asset kinds; `infrastructureFieldGate` names the asset
+  ids, kinds and repair tool (`infrastructure-assets.ts:1249+`).
+- **Asset -> drainage:** `effectiveDrainageCoefficientMmPerDay` derates for
+  failed ditch/culvert/lane/entrance assets (`tile-drainage.ts`), reaching
+  waterlogging, trafficability and yields.
+- **Storm/flood -> assets/machines/structures:** event callers at
+  `events.ts:1192-1230` write condition and resale loss once per event.
+- **Machine -> crops:** harvest stone damage and compaction reach field and lot
+  truth; a failed machine pauses its orders and blocks rebinding.
+- **Worker:** fatigue/injury gates assignment; the loader safety gate computes
+  injury risk (but has no live order path - F2).
+- **Neighbour:** drift/crop-damage complaints move standing; construct defects
+  in shared ditches can only affect the farm's own assets.
+- **Shared capacity:** a broken loader consumes the same crew/machine slots and
+  pauses every construct order it was bound to.
+
+## Verdict
+
+Propagation is real for infrastructure/drainage/access, storm, machine
+breakdown and worker availability. Misuse/overload and tip hazard do not
+propagate because they are never settled.

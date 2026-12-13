@@ -1,37 +1,39 @@
-# Stage 04 - Settings and calibration
+# Stage 4: Settings and calibration (best and worst)
 
-**Stage question:** Is calibration due every 365 days / 1 h; do the calibration authorities make overdue real; does the overdue penalty reach the stand across the larger acreage; does a fresh planter give the correct population; is the 1 h cost posted once per interval?
+Verdict: **Partial**. The 365-day / 1 h planter calibration is real and its
+population-error consequence reaches the persisted stand, but a newly bought
+planter is calibration-overdue from day 0 unless the purchase included the
+`calibration_kit` (finding NEW-CAL-DEBT).
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+Trace: `calibrate_equipment` (`src/farmbench/tools/registry/machinery-logistics.ts:112`)
+→ `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS`
+(`src/farmbench/engine/calibration.ts:57-99`) → `calibrationDays.planter` stamp →
+`applyCalibrationConsequences` (`src/farmbench/engine/machinery-system.ts:1234`)
+→ `PLANTER_UNCALIBRATED` notice → `applyPlantCompletion`/`applyCropWorkOrderCompletion`
+(`src/farmbench/engine/crop-completion.ts:905-950`) → stand `populationFactor` and
+seed quality (`crop-completion.ts:928-950, 1116`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Planter 365 d / 1 h | `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` (87), `#CALIBRATION_WORKER_HOURS` (69) | source-verified | Confirmed |
-| 12% seed error / squared emergence | `#planterSeedErrorPct`, `#unevenEmergencePenaltyPct` | source-verified | Confirmed |
-| Consumed by stand creation | `src/farmbench/engine/crop-completion.ts` lines 909-941 | source-verified | Confirmed |
-| `PLANTER_UNCALIBRATED` notice | `src/farmbench/engine/machinery-system.ts` lines 1264-1277 | source-verified | Confirmed |
-| Bought 16-row stamped at purchase | `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` (332-347) | source-verified | Confirmed |
-| No once-per-interval guard | `src/farmbench/tools/registry/machinery-logistics.ts` lines 271-305 | source-verified | Gap |
+| Calibration due every 365 days | `CALIBRATION_INTERVAL_DAYS.planter` `calibration.ts:86-99` | 365 | source-verified |
+| Takes 1 h | `CALIBRATION_WORKER_HOURS.planter` `calibration.ts:72-84` | 1 | source-verified |
+| `CALIBRATION_KINDS` contains planter | `calibration.ts:57-70` | Yes | source-verified |
+| Overdue state is real | `calibrationOverdue` `calibration.ts:307-334`; missing stamp counts as overdue | Missing record returns `true` | source-verified |
+| Population error consumed by stand settlement | `planterSeedErrorPct` `calibration.ts:335-337`; `UNCALIBRATED_SEED_ERROR_PCT` `calibration.ts:280` = 0.12; consumer `crop-completion.ts:905-950` | 12% population thin + emergence penalty `0.12² = 1.44%` seed-quality loss | source-verified |
+| `PLANTER_UNCALIBRATED` alert names the fix | `machinery-system.ts:1336-1349` | Notice cites `calibrate_equipment {kind:'planter'}` | source-verified |
+| 1 h cost posts once per interval | calibrate handler accrues `CALIBRATION_WORKER_HOURS[kind]` through the labour path (`machinery-logistics.ts:207-260`); interval stamped at calibration | One accrual per call; no duplicate cash line | source-verified |
+| Freshly calibrated planter seeds correctly | `calibrationOverdue` false → `planterSeedErrorPct(false)` = 0 | No population penalty | source-verified |
+| New planter starts calibrated | `kitCalibrationDays`/`deliveredCalibrationDays` `src/farmbench/tools/registry/machinery.ts:327-351` | Without `calibration_kit` purchase there is no stamp → overdue from day 0 | source-verified |
 
-## Trace
+## Findings
 
-`calibrate_equipment` -> stamp -> worker pay. Completion -> `calibrationOverdue` -> population/quality penalty over every planted acre.
-
-## Source-verified specifics and gaps
-
-- The overdue penalty scales with acres planted, so a wrong calibration on a 9 ac/h day is penalised across the whole block (source-verified).
-- Because `planter_16row` is not in the starting fleet and purchase stamps `planter`, the NEW-CAL-DEBT issue does not apply here (unlike the 8-row unit).
-- Repeated calibration is not blocked when current (Low).
-- Enhancement pass: the purchase stamp (`planter`) makes the unconditional tyre check fire (`machinery-system.ts:1401-1411`) while the planter mapping omits `tyres` (`machinery-logistics.ts:99`), so `TYRES_UNCALIBRATED` is emitted and cannot be cleared (NEW-02; source-verified). The `calibration_kit` option is also a no-op because the same stamp is applied with or without it (`registry/machinery.ts:1223-1233`) (NEW-01).
+- **NEW-CAL-DEBT** (Medium): a planter bought without `calibration_kit` has no
+  `calibrationDays.planter`, so its first planting takes the 12% error. The
+  purchase tool can include the kit, but the default purchase is penalised.
+  Fix: stamp a delivery calibration for planter-capable machines at purchase, or
+  make the first `plant` order issue a blocking advisory before committing.
+  Positive regression: buy planter without kit, plant, expect no
+  `PLANTER_UNCALIBRATED` before 365 days. Negative: plant at day 366 without
+  recalibration and expect the 12% population error.

@@ -1,29 +1,30 @@
 # Stage 2 - Build and capital
 
-`build_processing_line` charges 4,500,000 ¢ from state, appends one NAV-bearing structure, and refuses a repeat or over-cap build before posting anything.
+**Prompt claim.** Verify `buildProcessingLine` charges 4,500,000c from state, creates a NAV-bearing structure with an idempotence guard, and that a failed build posts nothing.
+
+**Stage verdict: Present.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Exposed | single `build_processing_line` entry | `tools/registry/value-added-processing.ts:74-94` | source-verified |
-| Reachable | opening cash 10,000,000 ¢ exceeds 4,500,000 ¢ | `src/farmbench/engine/scenario.ts:83` | source-verified |
-| Idempotence | `ALREADY_INSTALLED` before posting | `value-added-processing.ts:552-554` | source-verified |
-| Cap | `RECORD_CAP_EXCEEDED` at 6 lines | `value-added-processing.ts:555-557` | source-verified |
-| Funds | `INSUFFICIENT_FUNDS` before posting | `value-added-processing.ts:558-560` | source-verified |
-| Ledger | debit `equipment`, credit `cash` 4,500,000 | `value-added-processing.ts:562-578` | source-verified |
-| NAV | structure `resaleValueCents = capitalCents`; counted in NAV | `value-added-processing.ts:579-586`; `scoring.ts:584-590` | source-verified |
-| Failed build posts nothing | all guards precede the ledger | `value-added-processing.ts:548-560` | source-verified |
+| Tool exposed once | `build_processing_line` (`tools/registry/value-added-processing.ts:85-107`) | source-verified | PASS |
+| Kind validated | `kind`/`lineKind` -> `isProcessingLineId`, else `UNKNOWN_PRODUCT` (`:96-100`) | source-verified | PASS |
+| Repeat build refused before posting | `value-added-processing.ts#buildProcessingLine` `:657-659` -> `ALREADY_INSTALLED` | source-verified | PASS |
+| Six-line cap | `:660-662` -> `RECORD_CAP_EXCEEDED` | source-verified | PASS |
+| Cash gate | `:663-665` -> `INSUFFICIENT_FUNDS` when cash < 4,500,000 | source-verified | PASS |
+| Capital charged from state | `postLedgerEntry` equipment debit / cash credit 4,500,000 (`:667-683`), cash recomputed (`:698-701`) | source-verified | PASS |
+| NAV-bearing structure | `StructureState` with capacity 180 kg/day, condition 100, resale 4,500,000 (`:684-697`) | source-verified | PASS - counted once in `computeNav` structures (`scoring.ts:824-831`) |
+| Failed build posts nothing | handler returns original state on `{ok:false}` (`tools/registry/value-added-processing.ts:101-104`) | source-verified | PASS |
+| Line record persisted | `extendedSystems.valueAdded.lines` (`:706-714`) | source-verified | PASS |
+| Invariant | `assertValueAddedState` (`invariants-extra.ts:941-993`) | source-verified | PASS |
 
 ## Trace
 
-- Public tool: `build_processing_line` (`kind`/`lineKind`).
-- Handler: `buildProcessingLine(state, kind, state.clock)` (`:542`).
-- Engine mutation: appends `StructureState` and `ProcessingLineState` (`:579-611`).
-- Persisted state: `structures`, `extendedSystems.valueAdded.lines`.
-- Ledger/NAV: capital is reclassified from cash to equipment/structure; NAV unchanged at build.
-- Invariants: structure references and line cap (`tick.ts:116-118`).
+`build_processing_line` -> `buildProcessingLine` -> guard chain -> ledger posting -> `structures[]` append -> `lines[]` append. The structure id equals the line id (`VAL-butter-<year>-<day>-<n>`), so status can join resale value. The `equipment` ledger account is not separately included in `computeNav`, so the 4,500,000 is counted once, through the structure's resale basis.
 
-## Stage verdict
+Committed test evidence (read, not run): `tests/unit/engine/value-added-processing.test.ts:57`.
 
-Fully functional.
+## Findings
+
+None specific to this stage.

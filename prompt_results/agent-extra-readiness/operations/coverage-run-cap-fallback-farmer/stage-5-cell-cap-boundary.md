@@ -1,28 +1,23 @@
 # Stage 5 - Cell-cap boundary
 
-Past `WORK_ORDER_MASK_CELL_CAP`, does the path silently return null?
+## Constant and paths
 
-## Evidence matrix
+`WORK_ORDER_MASK_CELL_CAP = 100_000` (`src/farmbench/engine/scheduler/work-orders.ts:888`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Fallback effect (via `advanceWorkOrder`). |
-| Reachable | Yes | Large order at fine `cellM`. |
-| Executed | Yes | `coverageGridForOrder` returns null (957); `advanceWorkOrder` else branch notes (1268-1271). |
-| Effective | Yes | Permille bands used. |
-| Observable | Yes at live caller | `noteMaskFallback(order.id, '... cells over cap', onNote)`. |
-| Settled/durable | Partial | Bands persisted; note transient. |
-| Repeatable | Yes | Deterministic. |
+- `coverageGridForOrder` returns **null silently** once `grid.cells > WORK_ORDER_MASK_CELL_CAP` (`:970`). Same for a non-standard `cellM`, non-positive acres or invalid geometry (`:943-968`).
+- In `advanceWorkOrder`, a null grid enters the else branch (`:1286-1298`), which recomputes cells from `order.acres / cellM²`:
+  - unsupported `cellM` -> note `unsupported cellM N`;
+  - cells over cap -> note `N cells over cap`;
+  - otherwise -> **no note at all**, silent permille fallback.
 
-## Trace
+## So is it silent?
 
-- **Constant:** `WORK_ORDER_MASK_CELL_CAP = 100_000` (`work-orders.ts`, 875).
-- **Helper:** `coverageGridForOrder` returns `null` when `grid.cells > WORK_ORDER_MASK_CELL_CAP` (957) - silently to its direct caller.
-- **Live caller:** `advanceWorkOrder` (1219-1222) handles `grid === null`: it recomputes `cells = areaSqM / (cellM*cellM)` and, when over cap, emits the note (1263-1271). So the live path is **not** silent.
-- **Scheduler/Night caller:** effect stream (`index.ts`, 1038-1052).
-- **Source symbol:** `src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder`, `#WORK_ORDER_MASK_CELL_CAP`.
-- **Evidence class:** source-verified.
+At the helper level, yes (a bare `null` carries no reason). At the `advanceWorkOrder` level the cell-cap case is logged, contrary to the prompt's suspicion - but only because the caller re-derives the reason. The geometry-driven null (when field geometry makes the grid over-cap while area-based cells are under it) falls into the silent branch: `useFieldGeometry` passes `geometry` (`:1238-1245`) but the note computation ignores geometry and uses `order.acres`.
 
-## Result
+## What works
 
-Functional at the live caller; the suspected "silent cell-cap null" is refuted for `advanceWorkOrder`. Caveats: (a) the helper itself is silent to any future direct caller; (b) the note for an unsupported `cellM` (not 1/5/10, line 931) is not emitted because cells may be under cap - a resolution-driven silent fallback for direct engine callers (finding F12-4). The public zone tool restricts `cellM` to 1/5/10.
+`doneRuns` falls back to `permilleBandsForProgress` in every null case (`:1298`), so settlement math is unchanged and invariants still hold.
+
+## Fix
+
+Return a discriminated `{ grid } | { reason }` from `coverageGridForOrder` and pass the reason to `noteMaskFallback`, so every fallback is logged exactly once with its true cause (finding F2).

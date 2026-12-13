@@ -1,20 +1,27 @@
-# Stage 5: Machine hold
+# Stage 5 - Machine hold
 
 Is `MACHINE_HOLD_DAYS` honored before a held order can resume?
 
-**Verdict: Functional with an off-by-one boundary.** The hold bounds machine retention; it is not itself a resume gate.
+## What works
 
-| Trace field | Evidence |
-|---|---|
-| Tool/schema | `MACHINE_HOLD_DAYS = 5` (`carry-over.ts:93`), `isStale` (`:396-405`), `releaseStaleMachine` (`:413-425`), `reassignStaleMachine` (`:435-454`) |
-| Registration/availability | exported; used by the Night pass (`scheduler/index.ts:2177`) and resume rebinding (`:1557-1587`) |
-| Handler | `isStale` returns `pausedDays > MACHINE_HOLD_DAYS` |
-| Engine mutation | after the hold, `machineId` is cleared and `stale` set; a stale order can later claim a free compatible machine |
-| Scheduler/Night caller | Night carryover pass; weather-resume binding handover |
-| Persisted state/invariants | `machineId`, `stale` persisted; `boundMachineIds` excludes paused orders whose machine was released |
-| Observation/alert | `machineHoldRemainingDays` in `CarryoverObservation` (`observe.ts:2742-2744`), `stale` flag |
-| Ledger/NAV | none |
-| Source symbol | `src/farmbench/engine/scheduler/carry-over.ts#isStale` |
-| Evidence class | source-verified |
+- `MACHINE_HOLD_DAYS = 5` (`src/farmbench/engine/scheduler/carry-over.ts:93`). `isStale` is true when a paused order's age is **strictly greater** than the hold (`pausedDays > MACHINE_HOLD_DAYS`, `:397-407`).
+- The Night pass calls `releaseStaleMachine` on every carried paused order (`src/farmbench/engine/scheduler/index.ts:2301-2305`), which drops `machineId` and marks `stale: true` once the hold expires (`carry-over.ts:415-427`).
+- A stale, machine-less pause can later claim a free compatible machine through `reassignStaleMachine` in the resume path (`carry-over.ts:437-456`; caller `scheduler/index.ts:1670-1685`), so the hold is a retention bound, not a permanent block.
+- Resuming *within* the hold is allowed and desirable - the order keeps its machine and operator slot accounting.
+- The hold interacts with `RESOURCE_HOLDING_STATUSES`: a paused order keeps its machine slot until release (`work-orders.ts:1724-1744`).
 
-Resume itself requires a non-null `machineId` (`resumeWorkOrder`, `work-orders.ts:818-820`); the hold releases that binding so a resume must re-acquire a machine. The strict `>` means an order paused exactly 5 days keeps its machine for one more day; the observation reports `machineHoldRemainingDays = 0` at day 5 while `isStale` is still false (FB-07-04, Low).
+## What is broken or missing
+
+- **`FB-07-03` (Low): the published remaining-days readout disagrees with the release by one day.** `carryoverObservation` reports `machineHoldRemainingDays = Math.max(0, MACHINE_HOLD_DAYS - age)` (`src/farmbench/engine/observe.ts:3147-3150`), so at age 5 it reports 0 while `isStale` (age > 5) still holds the machine until age 6. An agent that trusts 0 will expect the machine to be free a day early.
+- The release only happens in the Night pass; if the Night tick were skipped by bankruptcy or a phase bug, the hold would not be enforced (no other caller releases stale machines).
+
+## How to fix
+
+- Report `Math.max(0, MACHINE_HOLD_DAYS + 1 - age)` or expose the absolute expiry day; document the `>` boundary.
+- Move the stale release into a shared helper invoked wherever paused orders are reconciled, not only the Night carry-over block.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/carry-over.ts:93,397-456`; `src/farmbench/engine/scheduler/index.ts:1670-1685,2301-2305`; `src/farmbench/engine/observe.ts:3147-3150`; `src/farmbench/engine/scheduler/work-orders.ts:1724-1744`.
+- `lat.md/scheduler.md#Carry-over and resume`.
+- Runtime: not re-probed.

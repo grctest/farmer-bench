@@ -1,53 +1,84 @@
-# Findings and fixes - agent memory archival recall
+# Findings and fixes
 
-Counts: Critical 0, High 0, Medium 0, Low 3.
+Severity scale: **High** = memory loss is silent in a documented-recoverable case;
+**Medium** = recall can skip entries or loss is unobservable; **Low** = identity/no-op
+issues. Every finding cites source symbols and caller chain. No runtime probe was executed
+(`prompt_results/_rerun/RULES.md`).
 
-## ME-1 (Low) - Identical rewrite with reordered fields creates archive churn
+## M1 (High) — Scratchpad overwrites are never archived
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/memory.ts#applyMemoryPatch` (`:607-618`).
-- Why: change detection is `JSON.stringify(previousEntry) !== JSON.stringify(entry)`, which is sensitive to object key order. A semantically identical entry resubmitted with fields in a different order is archived as `overwritten`, contradicting `lat.md/agent-memory.md:19` ("an identical re-write creates no churn") and accelerating bounded-archive overflow.
-- Exact fix: compare canonically, e.g. reuse `compareCodeUnits` on sorted keys or `canonicalStringify` from `src/farmbench/core/canonical.ts`, instead of raw `JSON.stringify`.
-- Positive regression: writing `{ what, due_day }` then `{ due_day, what }` leaves `archive.length` unchanged.
-- Negative regression: a genuinely changed entry value is still archived exactly once.
-- Re-verified: `src/farmbench/engine/memory.ts:607-618` (source-verified); `canonicalStringify` exists at `src/farmbench/core/canonical.ts:11` and sorts object keys (`:180-190`), so the proposed fix is valid as written.
+**Evidence.** `applyMemoryPatch` assigns `scratchpad: patch.scratchpad ?? memory.scratchpad`
+with no archive append (`engine/memory.ts:635`). Only `clearScratchpad` archives, and only
+when given an `archivedAt` stamp (`memory.ts:646-675`), from
+`runner/phase-advance.ts#clearRunScratchpad` at day close (`phase-advance.ts:126-132`,
+`179-186`). The docs claim "applyMemoryPatch archives every previous value it overwrites or
+deletes" (`lat.md/agent-memory.md#Updates and patches`).
 
-## ME-2 (Low) - Empty `refs` array accepted despite the documented non-empty rule
+**Caller chain.** `update_memory` tool (`tools/registry/memory.ts:416-526`) →
+`parseMemoryPatch` → `applyMemoryPatch`.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/memory.ts#isValidEntryField` (`:198-219`), `isStringArray` (`:190-195`).
-- Why: `isStringArray([])` is `true` (`every` on an empty array), so `refs: []` passes, while `lat.md/agent-memory.md:13` states `refs` must be a non-empty string array. An empty refs entry is unreachable by `recallByRefs` and wastes a section slot.
-- Exact fix: require `value.length > 0 && isStringArray(value)` for the `refs` field.
-- Positive regression: `refs: []` returns a schema violation naming `refs`.
-- Negative regression: `refs: ['field-1']` is still accepted.
-- Re-verified: `src/farmbench/engine/memory.ts:190-195` (`every` on `[]` is `true`) and `:203-205` (source-verified). `lat.md/agent-memory.md:13` still says `refs` is a non-empty string array. Fix valid as written.
+**Impact.** An agent that iterates on its scratchpad within a day silently loses every
+earlier draft; the archive cannot recover them, contradicting the audit's core contract.
 
-## ME-3 (Low) - `deleteSection` removes legacy text but leaves structured entries
+**Fix.** In `applyMemoryPatch`, when `patch.scratchpad` is defined and differs from
+`memory.scratchpad`, append an archive entry (`section: 'notes'`, `entryId: 'scratchpad'`,
+`value: memory.scratchpad`, `reason: 'overwritten'`, same `archivedAt`) before assigning.
+Add a unit test with two writes in one day.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/memory.ts#applyMemoryPatch` (`:571-582`).
-- Why: the legacy `deleteSection` path deletes only `sections[section]`; `entries[section]` is untouched. An agent asking to delete a section can still see its structured entries through `get_memory`, which is a surprising partial success.
-- Exact fix: when `patch.deleteSection` is set, also archive and remove each `entries[deleteSection]` entry (or reject `deleteSection` for sections that have structured entries and point to the structured form).
-- Positive regression: deleting `notes` removes both its legacy text and its entries, archiving each.
-- Negative regression: deleting an empty section is unchanged.
-- Re-verified: `src/farmbench/engine/memory.ts:571-582` (source-verified); `entries` is copied at `:556-558` but the `deleteSection` branch never reads or writes it. Fix valid as written.
+## M2 (Medium) — Archive pagination can skip entries after overflow
 
-## Enhancement pass summary
+**Evidence.** `paginateMemoryArchive` uses an index cursor into the filtered archive
+(`engine/memory.ts:743-765`), while `appendArchiveEntry` drops entries from the **front**
+when the cap is exceeded (`memory.ts:50-61`). Entries have no sequence id
+(`MemoryArchiveEntry`, `memory.ts:111-118`).
 
-| ID | Original severity | Disposition | Evidence |
-|---|---|---|---|
-| ME-1 | Low | Confirmed | `memory.ts:607-618` source-verified |
-| ME-2 | Low | Confirmed | `memory.ts:190-219` source-verified |
-| ME-3 | Low | Confirmed | `memory.ts:571-582` source-verified |
+**Impact.** A caller paging with `nextCursor` across a mutation that overflows skips exactly
+`dropped` entries; "pages the append-only history ... without omission" is false in that
+interleaving. Identical values archived on the same day are also indistinguishable.
 
-Counts: confirmed 3, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 0. All three fixes assessed valid as written. Runtime not re-probed; no archive-overflow or persist/restore probe was run.
+**Fix.** Add a monotonic `seq` (or archive id) to each entry and make the cursor
+`seq`-based (`entries.filter(e => e.seq > cursor)`), so front-drops cannot shift the resume
+point. Keep the index cursor as a deprecated alias if needed.
 
-<!-- closure-pass:start -->
-## Closure pass
+## M3 (Medium) — Archive overflow is not visible in the prompt
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| ME-1 | Low | OPEN | `src/farmbench/engine/memory.ts:607-618` still compares entries with order-sensitive `JSON.stringify`, so a semantically identical entry with reordered fields is archived as `overwritten`; `canonicalStringify` exists at `src/farmbench/core/canonical.ts:11`. No register fix covers memory. |
-| ME-2 | Low | OPEN | `isStringArray([])` is still `true` (`src/farmbench/engine/memory.ts:190-195`) and `refs` still delegates to it (`:203-205`), while `lat.md/agent-memory.md:13` requires a non-empty string array. No register fix covers memory. |
-| ME-3 | Low | OPEN | The `deleteSection` branch (`src/farmbench/engine/memory.ts:571-582`) still deletes only `sections[deleteSection]` and never removes or archives `entries[deleteSection]`. No register fix covers memory. |
-<!-- closure-pass:end -->
+**Evidence.** The prompt memory payload is `{sections, scratchpad, entries}`
+(`providers/prompt.ts:564-575`); `archive`/`archiveOverflowCount` are omitted.
+`get_memory({archive:true})` exposes them (`tools/registry/memory.ts:311-328`), but that
+requires the agent to ask.
+
+**Impact.** Retention loss is recorded but not surfaced to the model, so a long season can
+silently lose old notes unless the agent polls the archive.
+
+**Fix.** Add `archiveLength` and `archiveOverflowCount` to the memory digest (or to
+`memoryReminderView`), and mention the archive query in the memory tool hint.
+
+## M4 (Low) — JSON.stringify change detection is key-order sensitive
+
+**Evidence.** Structured overwrite detection compares `JSON.stringify(previousEntry)` with
+`JSON.stringify(entry)` (`engine/memory.ts:607-618`); entries preserve caller key order
+(`parseMemoryEntry`, `memory.ts:257-267`).
+
+**Impact.** A semantically identical re-send with reordered keys archives a false overwrite, wasting the bounded archive.
+
+**Fix.** Compare canonical hashes or sorted-key serializations; add a test that key order does not archive.
+
+## M5 (Low) — `memory_snapshot` and `tasks` tables are write-only
+
+**Evidence.** `persistTasksAndMemory` inserts into both tables
+(`persistence/snapshot-storage.ts:291-319`), but no SELECT exists anywhere - only the
+insert and cleanup deletes (`snapshot-storage.ts:44-57`; `persistence/run-store.ts:1088-1092`).
+Restore reads `state_snapshot.state_json` only (`snapshot-storage.ts:352-377`).
+
+**Impact.** Redundant storage that can drift silently; persistence of memory actually relies on `state_json`.
+
+**Fix.** Either verify-read the redundant rows against `state_json` on restore (fail closed), or remove the writes.
+
+## M6 (Low) - Paginators for sections/entries can skip on insertion between pages
+
+**Evidence.** `paginateMemory` and `paginateMemoryEntries` use numeric offsets
+(`engine/memory.ts:700-741`), while the doc claims paging "without omission or duplication" as notes are inserted (`lat.md/agent-memory.md`).
+
+**Impact.** An insertion or deletion before the cursor between two calls skips or repeats an item.
+
+**Fix.** Use a keyset cursor (last returned key/entryId) instead of an offset.

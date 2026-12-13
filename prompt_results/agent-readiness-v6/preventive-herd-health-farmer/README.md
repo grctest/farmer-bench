@@ -1,65 +1,30 @@
-# Preventive herd-health farmer - agentic readiness audit
+# Preventive herd-health farmer (preventive-medicine veterinarian) - agent-readiness v6 re-audit
 
-Persona: a preventive-medicine veterinarian whose edge is scheduled care (vaccination, pregnancy
-check, lameness scoring, faecal egg counts, somatic-cell tests) plus a working vaccine cold chain,
-played for a full 365-day season through the public tool surface.
+Persona: an agent whose edge is scheduled care - vaccinations, pregnancy checks, lameness scoring, faecal egg counts and somatic-cell tests run on time behind a working vaccine cold chain.
 
-## Overall verdict
+Fixed setup for every claim: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (`buildStartingState`), horizon 365 days. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified**, **committed-artifact** or **historical**, as labeled.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
-functional. The enhancement pass confirmed all five original findings and added three; the two new
-Medium defects are still seam/cold-chain accounting gaps, not core-loop blockers.)
+## Overall verdict: Partially functional
 
-### Enhancement pass
+- **Technical support: Partially functional.** The programme loop is wired: tasks are scheduled for free, diagnostics are paid and skill-gated with caller skill ignored, results persist on the herd programme, vaccination routes through `vaccinateHerd` and feeds the Night disease-introduction multiplier, the fridge warms during outages and lowers `vaccineEfficacy`, and overdue work raises alerts with an enabling tool. Material defects remain: the provider schema for `manage_herd_work` cannot name a session kind and `husbandry_task` cannot name its task; three of four diagnostic results have no consumer; a vaccine dose inside the minimum interval is silently skipped while still charged; cold-chain damage never recovers; and rescheduling resets the interval gate.
+- **Economic result: Not established.** No 365-day run was executed. Scheduled-care costs are small (vaccinate 2,500c, preg 1,800c, lameness 900c, FEC 1,200c, SCC 800c) against a 0.02-base annual disease risk halved at best by full coverage, but the season-level payoff was not measured.
 
-Counts: 5 confirmed / 0 corrected / 0 invalidated / 3 new. Enhanced severity totals: Medium 4,
-Low 4, High 0, Critical 0 (see the summary table below for the original counts and
-[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) for dispositions). Every
-original finding re-verified in source; no runtime was re-probed. Three fixes were assessed as
-needing improvement (PHH-B, PHH-C, PHH-D); PHH-A and PHH-E fixes are valid as written.
+## Index
 
-- **Technical result:** the preventive-health tech tree is exposed, reachable, and executes
-  through real handlers. Scheduling, due gating, diagnostics, care stamping, veterinary charges,
-  disease introduction risk from coverage, quarantine sale blocks, Night cold-chain warming, and
-  observation alerts all have live callers. Two seam gaps and one cold-chain accounting gap keep
-  it from being fully functional.
-- **Economic result:** **not verifiable** from source. Cost posting is balanced and real, but
-  whether a full-programme season out-earns a deliberate-gap season depends on seeded disease
-  draws that were not re-probed (no dispatcher probe authorized).
+| Document | Scope |
+| --- | --- |
+| [01-orientation.md](./01-orientation.md) | Stage 1: orientation reads |
+| [02-scheduling.md](./02-scheduling.md) | Stage 2: preventive programme scheduling |
+| [03-diagnostics.md](./03-diagnostics.md) | Stage 3: diagnostics and result consumers |
+| [04-vaccination.md](./04-vaccination.md) | Stage 4: vaccination routing |
+| [05-cold-chain.md](./05-cold-chain.md) | Stage 5: vaccine cold chain |
+| [06-coverage.md](./06-coverage.md) | Stage 6: programme coverage and disease risk |
+| [07-profit.md](./07-profit.md) | Stage 7: profit and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](./verification.md) | Source map, evidence classes, limitations |
 
-## Fixed evidence setup
+Finding counts (this re-audit): **Critical 0, High 1, Medium 6, Low 6**.
 
-- Seed: 42 (not re-probed)
-- Ruleset: current ruleset in the workspace
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (source-only audit; no `bun test`, no check chain, no provider, no
-  dispatcher probe).
+## Prior-audit state
 
-## Stage documents
-
-| # | Stage | Document | Result |
-|---|-------|----------|--------|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 | Scheduling | [stage-2-scheduling.md](stage-2-scheduling.md) | Functional (one report drift) |
-| 3 | Diagnostics | [stage-3-diagnostics.md](stage-3-diagnostics.md) | Partially functional |
-| 4 | Vaccination routing | [stage-4-vaccination-routing.md](stage-4-vaccination-routing.md) | Partially functional |
-| 5 | Cold chain | [stage-5-cold-chain.md](stage-5-cold-chain.md) | Partially functional |
-| 6 | Coverage | [stage-6-coverage.md](stage-6-coverage.md) | Partially functional |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (source) |
-
-## Findings summary
-
-Ranked detail in [findings-and-fixes.md](findings-and-fixes.md).
-
-| Severity | Count |
-|----------|-------|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 3 |
-
-## Verification
-
-See [verification.md](verification.md) for the rg queries, evidence classes, and what was and was
-not established.
+PHH-8 and PHH-11 are preserved and re-verified as open (Low). PHH-6 (`taskIsDue` gate) and PHH-4 (`routineOperatorSkill` replaces caller skill) are confirmed resolved in current source (`herd-health-programme.ts:245-259`, `registry/herd-health.ts:91-93`). `advanceHerdWorkNight` is confirmed Night-live from `runNightDomainPasses` (`labor-system.ts`).

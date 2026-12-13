@@ -1,30 +1,37 @@
 # Stage 1 - Orientation
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works**.
+Do `buildObservation` and lot reads expose each flower lot's stored grade, the published
+grade haircuts, buyer standing and the sale terms before grading or selling?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, then `get_observation`,
+  `get_inventory`, `get_market_standing`, `get_crop_guide {crop: "cut_flowers"}`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (read-only path; source-only audit).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Lot grade observable | observation exposes flower grade and vase life | `src/farmbench/engine/zone-observability.ts:619` | source-verified |
-| Haircuts readable | engine table exported through the sale authority | `src/farmbench/engine/market-sale-paths.ts:368` | source-verified |
-| Buyer standing readable | `get_market_standing` exposes counterparty standing | `src/farmbench/tools/registry/market-channels.ts:388` | source-verified |
-| Sale terms readable | `get_market_channels` lists channel premium/capacity/grades | `src/farmbench/tools/registry/quotes.ts:277` | source-verified |
-| Accepted grades in catalog | `florist_direct` accepts `florist_a/b/c`; `flower_cull` accepts `cull` | `src/farmbench/catalog/data/markets/markets.json:109`, `:126` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/tools/registry/observability.ts` - flower lot slice at :344-365
+  (grade, vase life, turgor, damage, holding temp/RH, enabling tools), crop guide at
+  :1814-1819.
+- `src/farmbench/tools/registry/market-channels.ts#get_market_standing` :441-460.
+- `src/farmbench/catalog/data/markets/markets.json` - `florist_direct`
+  (`accepted_grades: florist_a/b/c`) and `flower_cull` (`accepted_grades: ["cull"]`).
+- `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` :21-65.
 
-Before selling, an agent can read the lot's persisted grade (stamped at harvest and decayed at Night), the published haircut for that grade, its standing with the florist buyer, and the channel's accepted-grade list. The cull outlet is separate from the premium florist outlet.
+## Verdict: works
 
-## What works
+- The flower lot slice exposes the persisted grade (snapshot first, stamped lot grade
+  second), remaining/initial vase life, turgor, damage and cooler setpoints with enabling
+  tools (`hold_flowers`, `get_storage_status`).
+- `get_market_standing` exposes per-buyer `counterpartyStanding` and direct-channel sales,
+  so the standing input to the price is readable before a sale.
+- The channel's `accepted_grades` rows publish which florist grades each outlet takes.
 
-All the inputs an agent needs to predict a grade price are visible.
+Gap: the numeric haircut rates themselves are not surfaced in the observation or crop
+guide - an agent sees the accepted grade names but must infer the rate from the returned
+quote. Low impact because the sale response reports the settled grade and price.
 
-## What is broken
+Fix: add the published `GRADE_DISCOUNTS` rate to the flower lot readout or to the
+`get_crop_guide` handling profile so the haircut is observable, not inferred.
 
-Nothing.
-
-## Fix
-
-None.
+Findings: F63-07 (crop-guide programme listing).

@@ -1,43 +1,35 @@
-# Stage 5 — Management practices: best and worst
+# Stage 05 - Management practices: best and worst
 
-**Stage question:** Do the pumpkin interventions (seedbed prep, seeding depth/downforce, residue plan, scouting, label/PHI/REI, pollination contract, hand-picking) change persisted state, and do the worst cases (wet/frozen seedbed, untrafficable field, bad calibration, spraying beside hives) fail safely and recoverably?
+**Verdict: Partially functional.** Whole-field practices and the hand-harvest labour binding are live. One Medium gap: hives cannot be hired without an apiary, and owned hives are farm-wide (PUM-04).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | plant/spray/manage_harvest/manage_bees tools |
-| Reachable | PASS | source-verified | prerequisites are state-derived and reported |
-| Executed | PASS (source) | source-verified | plant/spray/harvest handlers mutate state |
-| Effective | PASS | source-verified | depth, trafficability, PHI, bee hazard, hand labour all price |
-| Observable & recoverable | PASS | source-verified | blocked orders stay proposed/queued with enabling tools |
-| Settled & durable | PASS | source-verified | stand, spray records and crew bookings persist |
-| Repeatable & economical | PARTIAL | source-verified | per-acre labour is posted; no run executed |
+Best practice: prepared seedbed at 1.5 lb/ac with 0.85 stand, correct depth/downforce, residue plan, scouting, labels/PHI/REI, an active pollination contract. Worst: wet/frozen seedbed, untrafficable field, miscalibrated planter/sprayer, bloom spray beside foraging hives. Each must change persisted state, blocked work must be recoverable, and hand picking must be a real labour-bound work order (crew, hours, cost per acre) rather than a free action.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Hand-pick labour requirement (3 crew, 8 h/ac, 12,000¢/ac) | `src/farmbench/engine/scheduler/capacity.ts:169-175` (`HAND_HARVEST_LABOUR.pumpkin`) | source-verified | PASS |
-| Harvest is queued without a booked crew | `src/farmbench/tools/registry-work-order-harvest.ts:581-604` (`HAND_HARVEST_CREW_REQUIRED`) | source-verified | PASS |
-| Crew booking charges cash and persists crew terms | `src/farmbench/engine/harvest-logistics.ts:117-205` (`bookCustomCrew`) | source-verified | PASS |
-| Per-acre hand labour is charged at completion | `src/farmbench/engine/crop-completion.ts:1591-1611` | source-verified | PASS (entry memo says "Flower cut labour", cosmetic) |
-| Wet/frozen seedbed and depth penalties | `src/farmbench/engine/timing-curves.ts:771-782` (`SEEDING_DEPTH`), `soilTemperatureGate` | source-verified | PASS |
-| Planter/sprayer calibration outcomes | `src/farmbench/engine/machinery.ts:832` (`checkMachineConfigure`), `machinery-system.ts:1510-1514` | source-verified | PASS |
-| PHI/REI violation stamps the lot | `src/farmbench/engine/crop-completion-harvest.ts:648-665`, `application-constraints.ts` | source-verified | PASS |
-| Bloom spray beside foraging hives cuts value | `src/farmbench/engine/crop-quality.ts:2036-2042`, `crop-completion-harvest.ts:1091-1100` | source-verified | PASS |
-| Rough/careful hand-pick distinction is wired | `src/farmbench/engine/crop-quality.ts:857`, `src/farmbench/engine/harvest.ts:870` | source-verified | **GAP** — no caller passes `handHarvestHandling` |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| 1.5 lb/ac and depth/downforce | Live | `applyPlantCompletion`/`plantingSeedbedFactor`/`downForceEstablishmentFactor`; `PLANTER_DEPTH.pumpkin` 1 in | source-verified |
+| 0.85 stand priced | **Not applied** | `crop-completion.ts:1006` applies the stand fraction only to canola (PUM-05) | source-verified |
+| Cold/wet seedbed | Priced | `soilTemperatureGate('pumpkin', ...)` at 12 C; cold seedbeds reduce predicted germination | source-verified |
+| Untrafficable field | Degraded / priced | `isTrafficable` gates GDD and work windows; forced passes pay mud wear/fuel | source-verified |
+| Planter calibration | Live | `calibration.ts#planterSeedErrorPct` | source-verified |
+| Sprayer calibration | Live | `agronomy-spray-efficacy.ts#sprayEfficacyForField`, `sprayer-hygiene.ts#storageEfficacyFactor` | source-verified |
+| Label / PHI / REI | Live | `checkApplicationLabel`, `reiEntryOutcome`, `applySprayLabelChecks` (pollinator hazards are strict-mode blocking reasons) | source-verified |
+| Bloom spray beside hives | Live on whole-field path | `beeHazardYieldFactor` at `crop-completion-harvest.ts:1096`; `get_field_status.pollination.bloomSprayHiveRisk` at flowering; omitted on the zoned settlement (PUM-02) | source-verified |
+| Hand harvest is labour-bound | Live | `scheduler/capacity.ts#HAND_HARVEST_LABOUR.pumpkin` {crew 3, 8 h/ac, 12,000 c/ac}; `registry-work-order-harvest.ts#handHarvestCrewCovers` returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED` if the crew window is not covered; completion books `cutLabourCents` per acre | source-verified |
+| Blocked work recoverable | Live | Work orders queue with enabling tools; `manage_harvest` books custom crews | source-verified |
+| Hive is a real capacity input | Partial | Pollination factor is live, but hives cannot be hired without colonies and owned hives count for every field (PUM-04) | source-verified |
+
+## Finding
+
+**PUM-04 (Medium) - no hive-rental path for a grower without an apiary; owned hives are not field-scoped.** `tools/livestock/registry-apiary-contracts.ts#pollinationOffers` returns nothing when the farm has no live colonies, and no tool sells hive service. `bees.ts#effectiveHives` counts every colony for every field. For pumpkin - the crop with the strongest pollination sensitivity - the agent cannot buy the one input that most moves yield unless it runs an apiary.
 
 ## Trace
 
-`plant_field` / `spray_field` / `manage_harvest` / `manage_bees` → schemas → handlers in `tools/registry*.ts` → `applyCropWorkOrderCompletion` / `bookCustomCrew` / apiary handlers → stand, soil, spray record, crew booking → scheduler activates only with machine + operator + crew → observation notices → ledger entries for inputs, crew and labour → state invariants.
-
-## Source-verified specifics
-
-- A harvest order without a crew returns `QUEUED` with `handHarvestLabour`, `enablingTool: activate_work_order` and `crewEnablingTool: manage_harvest` (`registry-work-order-harvest.ts:587-604`).
-- Crew booking refuses overlapping slots, a ninth crew (`MAX_CUSTOM_CREWS = 8`) and insufficient cash (`harvest-logistics.ts:129-160`).
-- Completed pumpkin harvest posts `costCentsPerAcre × field.acres` (divided by the booked-hours factor) as labour expense (`crop-completion.ts:1591-1611`), so hand harvest is not free.
-
-## Gaps
-
-- The `handHarvestHandling: 'careful' | 'rough'` branch is dead: no caller passes it, so rough picking never adds the documented 18% bruise. Harvest bruise still comes from stones/delay (`crop-completion-harvest.ts:1134`). (Low, PK-06.)
+- Plant: `plant_field` -> `createPlantingWorkOrder` -> `applyPlantCompletion`.
+- Spray: `spray_field` -> `createSprayWorkOrder` -> `applySprayWorkOrder`.
+- Harvest: `harvest_field` -> `createHarvestWorkOrder` (hand-labour gate) -> `applyHarvestCompletion` (labour debit).
+- Pollination: `manage_bees` / `manage_apiary_contracts` actions inside the apiary tool.
+- Ledger: seed/spray/fuel/wear/labour postings.

@@ -1,63 +1,36 @@
-# 11 — Recovery, remediation and residual damage
+# Consequence audit 11 — recovery, remediation and residual damage
 
-## Scope
-
-Audits paid, bounded recovery and the residual damage it leaves: existing
-consequential state → reachable recovery action → real cost and bounded gain →
-residual damage that still governs re-sale price and survives replay and year
-rollover. Production, weather and general valuation are coupling paths only.
+Scope: paid, bounded recovery and the residual damage it leaves: from an existing consequential state through a reachable recovery action, its real cost and bounded gain, to residual damage that still governs re-sale price and survives replay and year rollover.
 
 ## Run identity
 
-| Setting | Value |
+| Field | Value |
 |---|---|
-| Seed | 1 (repeat 2, 3 specified) |
-| Ruleset | standard (realism_v1 where extra seams matter) |
-| Opening scenario | default |
-| Observability / detail | full / herd |
-| Perturbation | baseline |
-| Difficulty | standard |
-| Stance | pragmatist |
-| Horizon | 365 days (730 for residual, re-sale and year-boundary claims) |
+| Seed | 1 (repeats 2, 3) |
+| Ruleset | `realism_v1` (sole resolved ruleset) |
+| Opening scenario | `standard` |
+| Observability / detail | `full`; livestock detail requested `herd`, engine default `individual` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for residual damage, re-sale and year-boundary claims |
+| Runtime | **Not re-probed.** No dispatcher probe authorized. No tests, lint, typecheck, `lat check` or providers run. |
 
-Runtime was **not re-probed**: no minimal fixed-seed public-dispatcher probe was
-authorized. All claims are source-derived.
-
-## Evidence classes
-
-- **source-verified** — read in current `src/farmbench/`.
-- **committed-artifact** — `lat.md/`, README, CHANGELOG.
-- **runtime-probed** — none.
-- **historical** — prior `prompt_results/`; not current truth.
+Evidence classes: **source-verified**, **committed-artifact**, **historical**. No runtime-probed claim.
 
 ## Overall verdict
 
 **Partially functional.**
 
-Verdict: `Partially functional -> Partially functional (unchanged)`.
+- Technical support: treatment with withdrawal, sprayer cleanout with per-machine isolation, shop jobs with real downtime, drying/regrade, replant under planting-day fitness, cull/remove apportionment and once-keyed settlement all have live callers and persisted state. Two gaps: the repair price is not a function of the value restored at low condition (F11-01, same source fact as audit 09's high finding), and the documented uniform sale-side spray-residue refusal has no caller (F11-02).
+- Economic result: residual damage generally survives (grade ladders, withdrawal clocks, wear history, perennial history, field history). The repair pricing can convert a nearly worthless machine back to full value for ~1 cent, which is the "full reset" this prompt forbids.
 
-### Enhancement pass
-
-Re-derived against current source (no runtime re-probe). Counts:
-**5 confirmed / 0 corrected / 0 invalidated / 1 new** (R1-R5 confirmed;
-NEW-01 added). The verdict is unchanged: the shop repair completion seam still
-returns a machine to service before its paid gain lands, and the residual
-apportionment/compaction economics remain only partly honest.
-
-- **Technical support: partially functional.** Treatment/withdrawal, sprayer
-  cleanup isolation, drying/regrade, replant carry-over, cull apportionment,
-  disposal compliance, residue NAV caps and exactly-once keys are implemented
-  with real callers. The shop repair completion path can return a machine to
-  service before its paid condition gain is applied.
-- **Economic: partially functional.** Residual grade, hold, residue and
-  replacement history mostly price honestly, but partial head removal uses
-  rounded (not largest-remainder) apportionment and the deep-compaction residual
-  never decays, so multi-season pricing is only partly honest.
+Severity counts: **1 High, 1 Medium, 1 Low.**
 
 ## Coverage caveats
 
-- Source read only; no harness run, tests, lint, typecheck or `lat check`.
-- Lot/herd/machine ids are seed-derived at runtime and shown symbolically.
-- Some peripheral sale outlets were checked through `lienSaleGuard` call sites
-  rather than read end-to-end.
-- No prior audit output existed for this prompt directory at run time.
+- Source-only; no post-recovery sale, replay or 730-day observation.
+- Dynamic ids (`L-*`, `H-*`, `M-*`, `TRT-*`, `JOB-*`) are state-derived and not invented.
+- Prior runs in this folder were replaced and not carried forward as truth.
+
+## Deliverables
+
+`gate-01`..`gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.

@@ -1,72 +1,32 @@
-# Verification: regenerative no-till / cover-crop farmer
+# Verification
 
-## What was verified
+## Scope and header
 
-- Tillage policy persists on the field (`field-work.ts:1686`) and is consumed by the agronomy tick (`agronomy-field-weather.ts:161`), scheduler fuel (`scheduler/index.ts:2357`) and phosphorus stratification (`agronomy.ts:1449`); `till` is refused under no-till (`registry-work-orders.ts:531`, `hire-contractor.ts:298`).
-- Intercropping has catalog profiles (`intercropping.ts:42`), planting (`162`), termination with a minimum age (`432-451`) and a live quality factor (`499`, used `agronomy.ts:1764`).
-- Amendments have profiles (`soil-amendments.ts:28`), a paid application (`221`), uptake/water/N-credit factors (`478`, `494`, `508`) consumed by agronomy (`agronomy.ts:1762-1764`, `2008`, `1363`).
-- Cover N credit (`soil.ts:942`) and cover fraction (`soil.ts:1369`) are consumed in source (`crop-operations.ts:1428`, `agronomy-field-weather.ts:303`).
-- Rotation history is written and consumed (`field-history.ts:138`, `516`; `crop-quality.ts:640`).
-- Harvest grading (`crop-quality.ts:2682`) and nutrient export (`crop-nutrients.ts:331`) run on completion.
-- `cropPlanLedgerVariance` matches postings by structured `fieldId` (`crop-plan.ts:267`).
+- Prompt: `prompts/scenario-prompts/22-regenerative-no-till-cover-crop-farmer.md`
+- Ruleset: `realism_v1`; opening: canonical standard; horizon: 365 days; seed: fixed seed 1 designated, no run executed.
+- Runtime: **not re-probed** - source-only audit. No test suite, check chain, app run or model provider was used.
 
-## What was not verified
+## Evidence classes
 
-- No runtime probe: seed 42 / 365-day terminal state and full dispatcher acceptance are **not re-probed**.
-- Economic viability (profitability of the regenerative rotation) is not established.
-- Livestock, bees, greenhouse and processing were out of scope.
-
-## Search queries used
-
-- `grep TILLAGE_POLICIES|tillagePolicyFor|coverCropNitrogenCredit|amendmentUptakeFactor|amendmentWaterFactor|amendmentNitrogenCredit|intercropFactor|INTERCROP_PROFILES|AMENDMENT_PROFILES|cropPlanLedgerVariance|coverFractionForField|nitrateLeachingKgHa|harvestGradeForCrop`
-- `grep export function (plantIntercrop|terminateIntercrop|applySoilAmendment|recordCropPlan|cropPlanBudget|applyCropNutrientUptake|settleCropNutrientsAtHarvest|rotationPenaltyForFieldZone|rotationAcceptance|refinedRotationQualityFactor|applyCropWorkOrderCompletion|applyFieldOperationCompletion|runScheduler|createAgronomySystem)`
-- `grep tillagePolicySettlement|tillageStratifiesPhosphorus|tillageFuelMultiplier`
-- `grep tillageSystemForbids|assertTillageSystem|tillageConflictReason|TILLAGE_FORBIDDEN_OPERATIONS`
-- `grep function postingFieldId|postingFieldId`
-
-## Evidence summary
-
-| Claim | Evidence class |
+| Class | Use |
 | --- | --- |
-| Tillage policy shapes real agronomy/scheduler behavior | source-verified (`agronomy-field-weather.ts:161`, `scheduler/index.ts:2357`) |
-| No-till refuses `till` | source-verified (`registry-work-orders.ts:531`) |
-| Amendment/cover factors reach uptake | source-verified (`agronomy.ts:1762-1764`) |
-| F22-01 does not reproduce | source-verified (`crop-plan.ts:23-27`, `267`) |
-| Cover N credit ignores biomass | source-verified (`intercropping.ts:455-466`) |
-| Persona profitability | not established |
+| `source-verified` | Every matrix row, read from current `src/farmbench` and `lat.md`. |
+| `committed-artifact` | Prior finding id F22-01 used only as a lead, then re-derived from source. |
+| `runtime-probed` | None. |
+| `historical` | None used for current status. |
 
-## Fixed setup
+## What was read
 
-Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime: not re-probed.
+- `lat.md/` non-test sections: `crops`, `crop-operations`, `nutrient-herd-detail`, `land-water`, `environmental-systems`, `enterprise-economics`, `scheduler`, `simulation`, `state-seams`, `marketing-channels`, `finance`, `scoring`, `tool-catalog`, `tool-plumbing`, `tools`, `tool-domains`; plus `README.md` and `CHANGELOG.md`.
+- Source: `engine/tillage-policy.ts`, `engine/crop-plan.ts`, `engine/intercropping.ts`, `engine/soil-amendments.ts`, `engine/soil.ts` (cover credit, nutrient application), `engine/crop-operations.ts` (cover termination path), `engine/crop-completion-harvest.ts` (field-stamped postings), `engine/agronomy.ts` (amendment/intercrop/rotation consumers), `engine/agronomy-field-weather.ts`, `engine/scheduler/index.ts` (fuel multiplier, work window), `engine/field-history.ts`, `engine/crop-quality.ts`, `engine/market-sale-paths.ts`, `tools/registry/field-work.ts`, `tools/registry/soil-amendments.ts`, `tools/registry/intercropping.ts`, `tools/registry/observability.ts`, `tools/registry-work-orders.ts`, `tools/registry/machinery/hire-contractor.ts`, `tools/work-order-label-checks.ts`, `engine/state/invariants-extra.ts`.
 
-## Enhancement pass
+## Verdict basis
 
-**Re-verified (source-verified):**
+- **Technical: Partially functional.** All seven stages have registered entries, live handlers, engine mutations and consuming agronomy/scheduler paths; two Medium defects remain; no stage is runtime-proven.
+- **Economic: Not verifiable.** No fixed-seed 365-day run was executed.
 
-- R-01: `postingFieldId` returns the structured `posting.fieldId` (`crop-plan.ts:23-27`) and
-  `cropPlanLedgerVariance` filters on it (`:267`); F22-01 does not reproduce.
-- R-02: no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or
-  `navigation.md` exists directly under `lat.md/` (directory read).
-- R-03: `terminateIntercrop` reads `field.forageKgHa` (`intercropping.ts:455`) but banks
-  `profile.nitrogenCreditKgHa` unconditionally (`:459`); residue uses biomass (`:467`).
-- Stage citations spot-checked against current source: `tillagePolicyFor` (`tillage-policy.ts:68`),
-  `tillageSystemForbids` (`:98`), `tillageStratifiesPhosphorus` (`:122`), `tillagePolicySettlement`
-  (`:144`), `coverCropNitrogenCredit` (`soil.ts:942`), `coverFractionForField` (`soil.ts:1369`),
-  `harvestGradeForCrop` (`crop-quality.ts:2682`), `refinedRotationQualityFactor` (`:640`),
-  `rotationAcceptance` (`field-history.ts:138`), `rotationPenaltyForFieldZone` (`:516`),
-  `settleCropNutrientsAtHarvest` (`crop-nutrients.ts:331`).
-- NEW-01: only `crop-completion-harvest.ts:284`, `:325` writes `posting.fieldId` (via
-  `withPostingFieldId`); `cropPlanLedgerVariance` sums lots by `productId` alone (`crop-plan.ts:276-278`).
+## Limitations
 
-**What could not be re-verified:** seed-42 365-day outcomes and dispatcher acceptance; runtime was
-not re-probed (no probe authorized). Economic viability remains not established.
-
-**Queries used:** `grep` for `withPostingFieldId|postingFieldId`, `cropPlanLedgerVariance`,
-`tillagePolicyFor|tillageSystemForbids|tillagePolicySettlement|tillageStratifiesPhosphorus`,
-`coverCropNitrogenCredit|coverFractionForField|nitrateLeachingKgHa`,
-`harvestGradeForCrop|refinedRotationQualityFactor`, `settleCropNutrientsAtHarvest|applyCropNutrientUptake`,
-`rotationPenaltyForFieldZone|rotationAcceptance`; direct reads of `crop-plan.ts:1-60`, `:230-289`,
-`intercropping.ts:1-110`, `:400-529`, `crop-completion-harvest.ts:250-349`.
-
-**Evidence classes:** source-verified for R-01, R-02, R-03 and NEW-01; committed-artifact: none;
-runtime-probed: none; historical: prior F22-01 note (re-derived and not reproduced).
+- Static reading proves wiring and defects, not runtime success.
+- No hashes, NAV or profit figures are reported because none were produced.
+- F22-B is outside the no-livestock persona's own path but inside the cover-crop tech tree it audits.

@@ -1,102 +1,108 @@
-# Findings and fixes
+# Findings and fixes - drought and heat at bloom
 
-Severity-ranked. Counts: Critical 0, High 0, Medium 3, Low 2.
+Ranked Critical / High / Medium / Low. All findings are **source-verified**;
+no runtime probe was performed.
 
----
-
-## F34-01 [Medium] Climate regime is not agent-selectable
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/weather.ts#applyClimateRegime` (`:1309-1390`); seeded caller `:1946-1977`; observation `src/farmbench/engine/observe-views.ts:2877-2887`.
-- **Why:** The prompt's stage 2 asks whether "selecting a dry/hot regime" changes weather. There is no registered tool that sets a regime; the regime is drawn from the weather RNG stream per year. The mutation is real but the selection is impossible, so an agent cannot deliberately test or hedge a chosen regime.
-- **Exact fix:** If regime selection is intended for agents, add an explicit tool (e.g. `set_climate_regime` for scenario/debug modes) that writes `state.climate.regime` through `applyClimateRegimeState`; otherwise document that the regime is read-only and remove the "selecting" wording.
-- **Positive regression scenario:** In a debug run, selecting `drought` raises tMax, cuts precipitation to 35% and lowers forage.
-- **Negative regression scenario:** Default scored runs remain seed-determined and unchanged.
-- Re-verified: `weather.ts:1309-1390`, `weather.ts:1946-1977` (source-verified); no climate-regime tool exists in `tools/registry/events.ts`.
+Summary: 0 Critical, 1 High, 3 Medium, 1 Low.
 
 ---
 
-## F34-02 (Medium -> Low) [corrected] Drought does not scale the nectar-flow multiplier
+## F34-01 (High) - Anthesis heat never reaches bee pollination, honey or colony health
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/bees.ts:1213-1223` (nectar flow) vs `:1192-1196` (dearth) and `src/farmbench/engine/apiary-quality.ts:107-110` (desiccation).
-- **Why:** Drought severity enters `forageIndex` (and thus `forageWeather` and contract settlement) and triggers dearth health loss, but `nectarFlow` itself has no drought term. A queenright colony in season still accrues full nectar during a severe drought, contrary to the "dry regimes desiccate nectar" intent.
-- **Correction (enhancement pass):** The narrow claim is true - the `nectarFlow` term at `bees.ts:1213-1223` has no drought factor - but the consequence is overstated. `updateColony` multiplies the honey gain by `update.forageWeather` (`bees.ts:426-431`), and the caller passes `forageIndex(...)` which already includes `droughtDesiccationFactor` (`bees.ts:1200-1208`, `apiary-quality.ts:435`). At severity 1.0 the desiccation factor is 0 (`apiary-quality.ts:107-110`), so honey accrual is 0, not "full nectar". The remaining gap is cosmetic/reporting only (the `nectarFlow` intermediate does not reflect drought), so severity drops Medium -> Low. Re-verified: `bees.ts:426-431` (source-verified).
-- **Exact fix:** Multiply `nectarFlow` by `droughtDesiccationFactor(droughtSeverity)` (or by `forageWeather`) so drought directly reduces honey accrual, keeping the existing dearth health path.
-- **Fix assessment: Wrong target.** Applying the original fix would double-apply drought (once through `nectarFlow`, once through `forageWeather` in `updateColony`), quadratically suppressing honey. **Improved fix:** leave honey accrual alone; if the intermediate `nectarFlow` value must be drought-aware for reporting, remove the drought factor from the `forageWeather` argument used for the honey product in the same change, and add a test that honey at severity 1.0 stays 0 and at severity 0 is unchanged.
-- **Positive regression scenario:** At severity 1.0, nectar flow is multiplied by ~0.25.
-- **Negative regression scenario:** At severity 0, nectar flow is unchanged.
+- Evidence class: source-verified.
+- Location: crop heat `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`
+  (699-728) and `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`
+  (161-193, 262-265); bee path `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`
+  (8-33) -> `src/farmbench/engine/bees.ts#pollinationFactor` (700-725) ->
+  `#forageWeatherFactor` (734-758); apiary tick `src/farmbench/engine/bees.ts#createApiarySystem`
+  (1260-1318).
+- Why: heat loss is applied only to the crop stand's quality/kill. The bee
+  service factor gets its weather from `forageWeatherFactor`, whose
+  temperature term `0.25 + 0.75 * clamp((meanC - 5) / 20)` is 1 at any mean
+  of 25 C or more, so 35-40 C flowering days have no effect. `bloomBonusForField`
+  and the apiary nectar-flow formula do not read heat at all. A heat wave at
+  anthesis can therefore cost the farmer yield while leaving honey, colony
+  health and the pollination fee (unless the stand dies) unchanged.
+- Exact fix: pass `floweringHeatYieldFactor(...)` (or a dedicated
+  high-temperature term) into `canonicalPollinationFactor`/`forageIndex` and
+  scale the apiary nectar flow by it; publish the factor in the apiary and
+  contract `deliveryBasis`.
+- Positive regression: a 34 C flowering day for corn yields a pollination
+  factor below the 25 C day.
+- Negative regression: a non-flowering crop keeps factor 1.
 
----
+## F34-02 (Medium) - Two disagreeing drought severities
 
-## F34-03 [Medium] Flowering-heat kill ignores per-crop minimum hot days
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/bees.ts#createApiarySystem` (1125-1135)
+  versus `src/farmbench/engine/water-rights.ts#droughtSeverityForState`
+  (310-319), used by `foundation.ts` (800-807) and `observe-views.ts`
+  (3694-3695, 3806).
+- Why: the apiary hardcodes event drought at 0.8 regardless of the event's
+  severity band, adds 0.6 for a drought regime, and adds a dry-streak term;
+  `droughtSeverityForState` returns the persisted event severity magnitude
+  (with compound amplification) and 0 without an event. The same state can
+  therefore be a zero-severity drought in the readout and a 0.8 desiccation in
+  settlement, or vice versa for a regime.
+- Exact fix: call `droughtSeverityForState` in the apiary tick, using the
+  regime severity only when no event is active, and drop the local ladder.
+- Positive regression: a light drought event yields the same severity in the
+  apiary tick and `get_apiary_quality`.
+- Negative regression: no drought yields 0 in both and the desiccation factor
+  is 1.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/agronomy.ts:1902-1913`; `HEAT_DOME_REQUIRED_HOT_DAYS` (`src/farmbench/engine/events.ts:531`).
-- **Why:** The kill gate uses the global `HEAT_DOME_REQUIRED_HOT_DAYS` (1) rather than each crop's `FLOWERING_HEAT_RULES[crop].minimumHotDays`. Soybean (4) and pumpkin (2) can be killed after a single hot night even though their yield curves require more.
-- **Exact fix:** Gate the kill on `floweringHotDays >= (heatGroup ? FLOWERING_HEAT_RULES[heatGroup.crop].minimumHotDays : HEAT_DOME_REQUIRED_HOT_DAYS)`.
-- **Positive regression scenario:** A soybean stand survives one 33 °C flowering night and only loses yield; four nights kill it.
-- **Negative regression scenario:** Corn (minimum 1) still dies on one qualifying night.
-- Re-verified: `agronomy.ts:1902-1913`, `events.ts:531`, `timing-curves.ts:624-696` (source-verified).
+## F34-03 (Medium) - Live regime path drops ET0 scaling; no agent-facing regime selection
 
----
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/weather.ts#applyClimateRegime` (1354-1410)
+  versus `#applyClimateRegimeState` (1927-1980), selected at
+  `#weatherForStateRead` (1995-2015); tool surface `get_climate`
+  (`advanced-systems.ts` 2696-2730).
+- Why: the enum variant scales `et0Mm` by regime (drought 1.25, heat 1.3, wet
+  0.9, cool 0.85); the state variant - used whenever a persisted regime exists
+  - leaves `et0Mm` untouched. The catalog-driven live path therefore applies
+  less drying than the published regime. Separately, no tool mutates the
+  regime; `get_climate` is read-only, so an agent can read but never select a
+  regime.
+- Exact fix: scale `et0Mm` in `applyClimateRegimeState` by the same regime
+  factors (or delegate to `applyClimateRegime`), and keep regime selection a
+  scenario/run-config input with the readout naming it.
+- Positive regression: a drought regime under `applyClimateRegimeState` raises
+  ET0 by 25%.
+- Negative regression: neutral regime leaves ET0 unchanged.
 
-## F34-04 [Low] Declared calibrated extreme diverges from the live heat-dome trigger
+## F34-04 (Medium) - Calibrated extremes are metadata; declared heat/drought triggers are not the live ones
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/calibrated-weather.ts:350-362`; `src/farmbench/engine/events.ts:524-580`; `src/farmbench/engine/timing-curves.ts:624-631`.
-- **Why:** The calibrated extreme declares "above 35 C for at least 5 July days"; the live trigger is 32 °C for 1 day in July, and the corn flowering rule threshold is 32 °C. The `liveTrigger.note` documents the divergence, but the audit-facing numbers and the stale agronomy comment disagree (see F34-05 note at `agronomy.ts:1908-1910`).
-- **Exact fix:** Reconcile the declared extreme band with the live rule (or clearly label the 35 °C/5-day figure as aspirational in every consumer), and update the `agronomy.ts` comment to the live 32 °C / one-night rule.
-- **Positive regression scenario:** `get_extreme_outlook` returns a documented trigger consistent with the kill gate.
-- **Negative regression scenario:** Neutral years are unaffected.
-- Re-verified: `calibrated-weather.ts:350-362` (declared 35 C/5 days), `events.ts:524-580` (live 32 C/1 day), `agronomy.ts:1908-1910` (stale comment) (source-verified).
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES`
+  (315-...); `#extremeTriggerBasis` (413-...); `#aspirationalExtremeIds`
+  (430); `src/farmbench/engine/events.ts#HEAT_DOME_TRIGGER_TEMP_C` (529),
+  `#HEAT_DOME_REQUIRED_HOT_DAYS` (536), `#HEAT_DOME_LIVE_MONTHS` (577),
+  `#heatDomeArmedForYear` (650-657).
+- Why: the declared heat-dome trigger is "above 35 C for at least 5 July
+  days", but the live dome arms on a 5-day streak at 32 C (July-only under live
+  hazard enforcement) and its severity band is used only as a dome midpoint.
+  The `severe_drought` row declares "PDSI below -3.5" with no live trigger at
+  all; drought is a seeded event, not a PDSI computation. `derecho` is flagged
+  aspirational with a derived wind band. The metadata is honest
+  (`aspirational: true`, `extremeTriggerBasis`), but an agent reading
+  `CALIBRATED_EXTREMES` gets numbers the simulation does not enforce.
+- Exact fix: either implement the declared triggers as live bands or mark every
+  metadata-only row `aspirational` and publish the live band beside it (the
+  heat/derecho pattern) in the `get_extreme_outlook` readout.
+- Positive regression: `aspirationalExtremeIds` includes `severe_drought` until
+  a PDSI-based trigger exists.
 
----
+## F34-05 (Low) - No apiary heat alert; dry-streak drought invisible to reads
 
-## F34-05 [Low] `floweringHeatFactor` has no production caller
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/timing-curves.ts#floweringHeatFactor` (`:275-287`).
-- **Why:** The wrapper hardcodes the corn rule and is never called outside its own definition; the live path is `floweringHeatYieldFactor` from `agronomy.ts:1804`. An agent or reader could mistake it for the authority.
-- **Exact fix:** Remove it, or mark it `@deprecated`/advisory and point to `floweringHeatYieldFactor`.
-- **Positive regression scenario:** No behaviour change (no caller).
-- **Negative regression scenario:** None.
-- Re-verified: `timing-curves.ts:275-287`; no production caller found (source-verified).
-
----
-
-## Enhancement pass summary
-
-| ID | Original severity | Disposition | Enhanced severity |
-|---|---|---|---|
-| F34-01 | Medium | Confirmed | Medium |
-| F34-02 | Medium | Corrected (honey is scaled by `forageWeather`; fix would double-count) | Low |
-| F34-03 | Medium | Confirmed | Medium |
-| F34-04 | Low | Confirmed | Low |
-| F34-05 | Low | Confirmed | Low |
-
-Counts: confirmed 4, corrected 1, invalidated 0, new 0. Runtime not re-probed.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F34-01 | Medium | BY-DESIGN `lat.md/weather.md#Climate regimes` | Regimes are drawn per crop year by `climateRegimeForYear` and agents read them through `get_climate`; the tool surface exposes no setter. |
-| F34-02 | Low | BY-DESIGN `src/farmbench/engine/bees.ts:426-431` | Honey gain is multiplied by `forageWeather`, which already carries drought desiccation (`apiary-quality.ts:107-110`); `nectarFlow` is an internal intermediate, so adding drought there would double-count (see fix assessment). |
-| F34-03 | Medium | FIXED FIX-HEAT-SPLIT | Kill gate now reads per-crop `FLOWERING_HEAT_RULES[].minimumHotDays` (`agronomy.ts:262-268`, `:1810`, `:1924`); test `tests/unit/engine/enh-heat-thresholds.test.ts`. |
-| F34-04 | Low | FIXED FIX-HEAT-SPLIT | Dome arming is now 5 hot days (`events.ts:536`); the declared 35 C band is marked `aspirational` with an accurate `liveTrigger` note (`calibrated-weather.ts:350-362`) and the stale agronomy comment is gone. |
-| F34-05 | Low | DUPLICATE `prompt_results/agent-environmental-readiness-v2/flowering-heat-shatter-farmer#F-06` | Same unused corn-hardcoded wrapper (`timing-curves.ts:275-287`); F-06 owns the fix. |
-<!-- closure-pass:end -->
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/bees.ts#apiaryAlerts` (854-978);
+  `src/farmbench/engine/observe-alerts.ts` flowering-heat alert (1263-1271);
+  `foundation.ts#apiaryQuality` (800-807).
+- Why: the apiary alert list has no heat or drought entry, and the quality read
+  only supplies drought severity when `droughtActiveForState` is true, so the
+  apiary tick's dry-streak severity has no readout. The crop heat alert exists
+  but points at `get_field_status`, not the hives.
+- Exact fix: add an apiary alert for high flowering-heat days on linked bloom
+  fields and for active drought severity, with `manage_bees` as the enabling
+  tool.

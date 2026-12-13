@@ -1,27 +1,21 @@
 # Stage 6 - Defaults
 
-Are `DEFAULT_CAPACITY_RESOURCES` only a baseline overridden by live state?
+`src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES` (`capacity.ts:86-90`) = `{ crew: 2, machines: 1, trucks: 1 }`, consumed as the default `base` of `capacityResourcesForState` (`:364`) and by callers that build capacity without state.
 
-## Evidence matrix
+## Is the baseline overridden by live state?
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Exported constant. |
-| Reachable | Yes | Default argument of `createSession` and `capacityResourcesForState`. |
-| Executed | Yes | Every session. |
-| Effective | Partial | Crew/machines overridden; trucks always recomputed; `base.trucks` never used for stateful callers. |
-| Observable | Yes | Reported crew/machines/trucks. |
-| Settled/durable | N/A | Derived. |
-| Repeatable | Yes | Deterministic. |
+Inside `capacityResourcesForState` (`capacity.ts:362-433`):
 
-## Trace
+- `crew: 1 + employed` - always derived; `base.crew` is never read. (Comment at `:409-411` says it is a fallback, but the code overrides unconditionally.)
+- `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : base.machines` - the only field that actually falls back to the default, when the farm owns no machine at all.
+- `trucks: serviceableTrucks` - always derived; `base.trucks` is never read. A farm with no serviceable truck gets 0 truck slots, so the truck gate is real rather than inert (comment at `:418-422`).
 
-- **Definition:** `capacity.ts#DEFAULT_CAPACITY_RESOURCES` (78-82): `{ crew: 2, machines: 1, trucks: 1 }`.
-- **Override:** `capacityResourcesForState` (326-389) spreads `base` then sets `crew: 1 + employed` (372), `machines` from serviceable fleet or `base.machines` when none owned (374-377), and `trucks: serviceableTrucks` unconditionally (381).
-- **Callers:** `createSession` (`dispatcher.ts`, 380), `get_action_activation` context (`dispatcher.ts`, 1440-1443), `get_action_capacity` (scheduler.ts, 199-203), dispatch (`index.ts`).
-- **Source symbol:** `src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES`.
-- **Evidence class:** source-verified.
+`get_action_capacity` passes the dispatcher-provided `capacityResources` as `base` (`registry/scheduler.ts:199-203`), and the dispatcher already derived it with `capacityResourcesForState(state, session.capacityResources)` (`dispatcher.ts:1458-1463`), so the second derivation is idempotent for crew/trucks and only the no-fleet machine fallback consults `base`.
 
-## Result
+## Verdict
 
-Partial. Live state overrides the baseline for crew and machines (with a no-fleet fallback for machines). `base.trucks` is dead for every caller that goes through `capacityResourcesForState` - stateless callers included, because an empty state yields 0 serviceable trucks: a farm with no serviceable truck gets 0 truck hours even though the default says 1. Only a direct `phaseCapacity(clock, DEFAULT_CAPACITY_RESOURCES)` caller sees the 1. The docs describe the truck count as "fallback, never a floor" (`lat.md/scheduler.md#Capacity`), so the live behavior is intentional, but `DEFAULT_CAPACITY_RESOURCES.trucks` is then misleading (finding F11-4, Low, corrected in the enhancement pass).
+The default is a genuine no-fleet fallback, not a phantom-slot floor: hiring and buying raise slots because live state wins. `DEFAULT_CAPACITY_RESOURCES.crew`/`trucks` are effectively dead for state-backed callers - finding F3 (informational): the type comment promises a baseline that the implementation does not honour for those two fields. `lat.md/scheduler.md#Crew capacity caveat` describes it as "the floor", which is accurate only for the no-machine case.
+
+## Fix
+
+Either read `base.crew`/`base.trucks` when no people/fleet exist, or correct the comment and docs to say only the machine count falls back.

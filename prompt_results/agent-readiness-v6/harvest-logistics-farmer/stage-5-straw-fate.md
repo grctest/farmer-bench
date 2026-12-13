@@ -1,29 +1,32 @@
-# Stage 5 — Straw fate
+# Stage 5 - Straw fate
 
-`manage_harvest action=straw` (`M/A/E`) with `bale`/`chop`/`graze`.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | straw branch `src/farmbench/tools/registry/harvest-logistics.ts:91-109` |
-| Reachable | Pass | source-verified | any known field |
-| Executed | Pass | source-verified | `setStrawFate` writes `field.strawFate` `src/farmbench/engine/harvest-logistics.ts:207-224` |
-| Effective | **Fail** | source-verified | repo-wide grep: `strawFate` is only written (`field-state.ts:55`) and echoed (`observe-views.ts:2037`); no residue/nutrient/erosion/bale/grazing caller |
-| Observable | Pass | source-verified | `status` echoes strawFates |
-| Settled/durable | Pass | source-verified | persisted on field |
-| Repeatable | Pass | source-verified | idempotent overwrite |
+| Trace field | Value |
+|---|---|
+| Tool | `manage_harvest action=straw` (`src/farmbench/tools/registry/harvest-logistics.ts:101-108`) |
+| Handler | `setStrawFate` (`src/farmbench/engine/harvest-logistics.ts:207-224`) |
+| Validation | field must exist (`UNKNOWN_FIELD`, `:213`); fate is `'bale' | 'chop' | 'graze'` from the schema/handler |
+| Mutation | sets `field.strawFate` (`src/farmbench/engine/state/field-state.ts:55`) |
+| Persisted state | `FieldState.strawFate` |
+| Display readers | `observe-views.ts:2854`, `registry/harvest-logistics.ts:118-123` |
+| Residue/nutrient readers | **none** - grep `strawFate` over `src/farmbench` finds only the write, the type, the display and the readout |
+| Bale/grazing work orders | **none** - no bale or graze work-order reads `strawFate` |
+| Erosion | `runoffForField`/erosion helpers read residue kg/ha and cover, not `strawFate` |
 
-## Trace
+## Consequence
 
-- Engine mutation: field record only.
-- Scheduler/Night caller: **none**.
-- Persisted state: `FieldState.strawFate`
-  (`src/farmbench/engine/state/field-state.ts:55`).
-- Residue path: `residueKgHaForHarvest`
-  (`src/farmbench/engine/crop-completion.ts`) does not read `strawFate`.
-- Ledger/NAV: none.
-- Source symbols: `src/farmbench/engine/harvest-logistics.ts#setStrawFate`.
+`bale` does not reduce residue or export nutrients, `chop` does not return
+residue, and `graze` does not create grazing work or residue removal. Harvest
+residue is written independently by `residueKgHaForHarvest` at completion
+(`src/farmbench/engine/crop-completion.ts`, called in the harvest path), so the
+straw choice is purely cosmetic today.
 
-Stage verdict: **not functional** as residue/nutrient accounting — advisory seam
-only (H2).
+## Stage verdict
+
+**Not functional as a residue/nutrient accounting mechanic.** The action is
+reachable and persisted, but nothing consumes it - the prior V33-03 finding is
+re-derived as still open.

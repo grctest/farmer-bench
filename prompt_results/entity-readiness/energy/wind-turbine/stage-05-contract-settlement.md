@@ -1,37 +1,54 @@
-# Stage 5 — Contract settlement
+# Stage 5 - Contract settlement
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does `settleEnergyContracts` run once per year, enforce the 40% floor at 8¢/kWh, and refuse a second settlement with `ALREADY_SETTLED` paying nothing?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | One entry. |
-| Reachable | Pass | source-verified | Needs a site and an unsettled year. |
-| Executed | Pass | source-verified | Synchronous mutation and ledger post. |
-| Effective | Partial | source-verified | Floor non-monotonic (EN-WIN-02). |
-| Observable | Pass | source-verified | `windMultiplier`, `contractedFloorShare`, `kwhGenerated`. |
-| Settled & durable | Pass | source-verified | `lastSettledYearIndex`. |
-| Repeatable | Pass | source-verified | Next year re-opens. |
+Does `settleEnergyContracts` run once per wind site-year, pay the contracted share with the 40% floor at 8c/kWh, and refuse a duplicate without paying?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| 40% floor | `#ENERGY_CONTRACTED_FLOOR_SHARE` line 108 | source-verified | 0.4 (exported, not private). |
-| 8¢ buy price | line 106; `power-system.ts` line 55 | source-verified | Engine constant. |
-| Once per year | lines 773-785 | source-verified | Duplicate → `ALREADY_SETTLED`, no post. |
-| Floor formula | lines 822-828 | source-verified | Non-monotonic at zero generation. |
-| Revenue ledger | 845-857 | source-verified | Balanced. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `settle_energy_contracts` (`markets`, `M/A/E`), order 132. |
+| Handler | `src/farmbench/tools/registry/diversification.ts:267-296` (state weather, wind multiplier). |
+| Engine | `settleEnergyContracts` (`src/farmbench/engine/diversified-enterprises.ts:855-1026`). |
+| Constants | `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4` (`:108`), `ENERGY_GRID_EXPORT_SHARE = 0.5` (`:284`), price `catalogPowerPrices().buyCentsPerKwh` default `POWER_BUY_CENTS_PER_KWH = 8` (`power-system.ts:59`, `:68-86`). |
+| Once guard | Due filter on `lastSettledYearIndex` **and** `energy-settlement:<lifecycle>:<year>` ledger key (`:862-869`); posting carries the same key (`:938-959`). |
+| Duplicate | `ALREADY_SETTLED` (or `NO_ENERGY_SITES`), original state, no postings (`:870-878`). |
+| Math | `floorCents = round(annualRevenue x 0.4 x 0.5)` = 32,000c/acre; `revenue = max(floor, round(contractedKwh x 8))` (`:909-930`). |
+| Persisted | `lastSettledYearIndex`, `lastSettledWindMultiplier`, `lastSettledKwhGenerated`, `lastSettledConditionFactor`. |
+| Observation | Per-site `lastSettledYearIndex`, `contractedFloorShare`, `settlementDueDay: 365`, enabling tool; energy lever in profit-opportunities. |
+| Ledger / NAV | Balanced cash/other_income posting per site-year; export share goes to the meter. |
+| Exact symbols | `settleEnergyContracts`, `energySettlementOnceKey`, `ENERGY_CONTRACTED_FLOOR_SHARE`. |
 
 ## Trace
 
-`settle_energy_contracts` → season weather → `settleEnergyContracts` → `due` filter → wind kWh → export/contracted split → floor/max → ledger → stamps → `creditPowerExportMeter`.
+1. Due sites are selected by ledger truth plus stamp, so a forged stamp cannot repay.
+2. The wind season multiplier comes from the state weather series; the engine reads no caller kWh.
+3. Contracted revenue is the larger of the catalog floor and the contracted meter value; the export half is credited to the meter.
+4. A second call in the same year is refused and moves no cash.
 
-## Source-verified specifics and gaps
+## Arithmetic (1 acre)
 
-- The once-per-year guard is correct.
-- The non-monotonic floor is shared with solar: zero generation pays `0.4 × annualRevenue`, small positive generation pays ≈`0.2 × annualRevenue` and can pay less (EN-WIN-02).
-- Manual-only: no Night caller settles energy (EN-WIN-05).
+- Floor 32,000c.
+- At the 0.4 multiplier the contracted half is 29,432c, so the floor binds (32,000c) - the guarantee is worth more than generation in a poor wind year.
+- At the reference 1.0 multiplier contracted is 73,584c.
+- A duplicate settlement pays 0.
+
+## What holds
+
+- Exactly-once settlement per site-year.
+- No caller kWh or price.
+- Non-destructive duplicate.
+- Floor protects a weak wind year.
+
+## Gaps
+
+- The 365-day window is not tied to installation day and the floor is not pro-rated; a late conversion collects a full contract year at once. EN-WIN-03.
+- No Night caller and no year-end alert; a skipped year is silently forfeited (the next settlement keys only the current year). EN-WIN-03.
+
+## Finding links
+
+EN-WIN-03 (Medium).

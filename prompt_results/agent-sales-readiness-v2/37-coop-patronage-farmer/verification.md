@@ -1,63 +1,42 @@
-# 37 - Verification
+# Verification - 37 co-op patronage farmer
 
-## Fixed evidence setup
+## Verdict
 
-- Seed: 42 (audit brief default; the prompt suggests `--seed 1`, but no run was executed)
-- Ruleset: current single ruleset
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime status: **not re-probed** - no dispatcher probe, harness, model provider or lat CLI was run
+**Functional with material defects** - 0 High, 3 Medium, 3 Low, 0 Critical. All findings are source-verified; none is a runtime observation from this batch.
 
-## What was verified
+## Evidence classes used
 
-| Area | Verified | Evidence |
-|---|---|---|
-| Patronage split helper and constant | Yes | `coop.ts:14`, `:73-89` |
-| Split live at delivery and Night | Yes | `community.ts:726`, `transfers-night.ts:73` |
-| Night caller of `patronageNight` | Yes | `finance-system.ts:181` |
-| Night distribution reachability | No - always zero eligible bushels | `community.ts:798-801` + `transfers-night.ts:67-71` |
-| NAV haircut in scoring | Yes | `scoring.ts:176-177` |
-| Haircut caller-override rejection | Yes | `finance.ts:1817-1821` |
-| Capital call scheduling/settlement | Yes | `coop-system.ts:114-140`, `:341-462`, `lending-night.ts:128-130` |
-| Capital call tools | Yes | `finance.ts:1938-2134` |
-| Failure write-down and NAV effect | Yes | `coop-system.ts:465-552`, `scoring.ts:176-177` |
-| Ledger/state equity invariant | Yes | `invariants.ts:245-284` |
-| Buyer/neighbour standing on delivery | Yes | `community.ts:768-818` |
-| Retained margin deduction | No - helper has no live caller | `coop.ts:106-117` |
-| Patronage due observability | No | `finance.ts:1809-1849` |
+| Class | Meaning |
+| --- | --- |
+| Source-verified (chain) | `file.ts#symbol` plus the live-caller chain. |
+| Source-verified (scan/arithmetic) | Reference scan over `src/**/*.ts` or arithmetic on published constants. |
+| Test source | A checked-in test read as evidence of intent, never executed. |
+| Checked-in artifact | `docs/reference/scripted-year-baseline.json`, read as text, not regenerated. |
 
-## What could not be verified
+## What was read
 
-- End-of-season economic outcome (cash, NAV) for a fixed seed: requires executing the harness, which the brief forbids.
-- Whether the delivered-equals-patronized invariant was intentional: code and docs conflict, so it is recorded as a defect rather than asserted as a bug beyond evidence.
-- Dispatcher-level availability ordering: checked by registry symbol, not by an actual `availableToolsForState` invocation.
+- Design docs: `README.md`; `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`, `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`.
+- Source: `src/farmbench/engine/coop.ts` (full), `src/farmbench/engine/coop-system.ts` (co-op sections), `src/farmbench/engine/finance/transfers-night.ts` (`patronageNight`, taxable income), `src/farmbench/engine/finance/lending-night.ts` (call/failure order), `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/finance.ts` (co-op tools), `src/farmbench/tools/registry/community.ts` (`deliver_to_coop`), `src/farmbench/engine/observe.ts` and `observe-views.ts` (co-op readouts), `src/farmbench/engine/scoring.ts` (co-op NAV pricer), `src/farmbench/engine/state/invariants.ts` (`assertCoopState`), `src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts`.
+- Tests read as evidence (not run): `tests/unit/sales-tails-coop.test.ts`, `tests/unit/tools/wave-c-coop.test.ts`, `tests/coop-call.test.ts`, `tests/unit/engine/enh-night-exactly-once.test.ts`, `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`.
 
-## Queries used
+The non-test `lat.md` corpus is about 1.15 MB; this audit read the focus docs and directly relevant sections of the others, and grepped all of them for co-op/patronage/equity references. No claim depends on an unread document.
 
-- `grep` over `src/farmbench/**/*.ts` for `patronageNight|settleDueCoopCapitalCalls|writeDownCoopFailure|settleOverdueCoopCalls|scheduleEngineCoopCapitalCall|scheduleEngineCoopFailure|coopEquityValueCents|coopEquityFromState|patronageSplitCents`
-- `grep` for `join_coop|coop_capital_call|pay_coop_call|leave_coop|coopFailure|coopPatronage`
-- `grep` for `deliveredBushels|patronizedBushels|cashPatronageCents|lastPatronageYearIndex|membershipShares|capitalCallCents`
-- `grep` for `retainedMarginCents`
-- Direct reads: `coop.ts`, `coop-system.ts`, `transfers-night.ts`, `lending-night.ts`, `finance-system.ts`, `finance.ts` (1780-2339), `community.ts` (540-855), `scoring.ts` (150-194), `observe.ts` (3370-3429), `invariants.ts` (240-284)
+## What was deliberately not done (batch rules)
 
-## Evidence-class summary
+- No test runner, no single test file.
+- No dispatcher probe, app start or live model provider.
+- No `lat check` or full check chain. `lat search` returned no results (no embedding key configured); direct reads were used.
+- No source, test, catalog, configuration or `lat.md/` edit.
+- No EIO path errors occurred.
 
-- source-verified: all findings and stage claims
-- runtime-probed: none
-- committed-artifact: none used
-- historical: none used
+## Runtime status
 
-No files outside `prompt_results/agent-sales-readiness-v2/37-coop-patronage-farmer/` were modified.
+The co-op loop is **not re-probed**. The checked-in 365-day baseline is seed 1 but has no co-op scenario; the Night patronage tests inject a state the delivery path cannot produce (C37-01). [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) lists the acceptance criteria for a future probe.
 
----
+## Reproducing the findings without running the game
 
-## Enhancement pass
-
-Re-verified every finding against the current tree (source only; no dispatcher probe, harness, provider or lat CLI was run).
-
-- Re-verified: F37-01 (`transfers-night.ts:54-71`, `community.ts:798-801`, `invariants.ts:257-269`), F37-02 (`coop.ts:106-117`, `observe.ts:3418-3421`, `public/engine.ts:765`), F37-03 (`community.ts:749-766`, `transfers-night.ts:35-51,119-138`), F37-04 (`coop-system.ts:353,440-447`), F37-05 (`coop.ts:41`, `coop-system.ts:291,325,364`), F37-06 (`finance.ts:2136-2170`, `coop-system.ts:471-477,513-552`), F37-07 (`finance.ts:1809-1849`, `observe.ts:3402-3423`, `observe-views.ts:1302-1307`, `tools/registry/observe.ts:1540-1563`).
-- Also checked: `lending-night.ts:118-133` (Night sweep order), `finance-system.ts:167-184` (patronage/tax order), `scoring.ts:174-182` (NAV pricer), `coop-system.ts:80-299` (call terms, default, failure scheduling).
-- Could not be re-verified: end-of-season cash/NAV outcome and the day-365 patronage branch - these need a runtime probe, which is not authorized here ("runtime not re-probed").
-- Grep/read queries used: `patronageNight|patronizedBushels|deliveredBushels|lastPatronageYearIndex`, `retainedMarginCents`, `writeDownCoopFailure|settleDueCoopCapitalCalls|settleOverdueCoopCalls`, `coopPatronageCents`, plus direct reads of `transfers-night.ts`, `coop.ts`, `community.ts` (680-859), `coop-system.ts` (80-589), `finance.ts` (1790-2322), `observe.ts` (2070-2109, 3380-3449), `observe-views.ts` (1270-1329), `scoring.ts` (150-189), `invariants.ts` (240-289), `lending-night.ts` (100-149), `finance-system.ts` (160-199), `tools/registry/observe.ts` (1530-1579).
-- Evidence classes: all enhancement dispositions are source-verified; runtime-probed: none; committed-artifact: none; historical: none.
-- Dispositions: 5 confirmed, 2 corrected, 0 invalidated, 1 new (NEW-01).
+1. Read `deliver_to_coop`'s patronage block (`community.ts:742-783`) and its `coop` update (`:807-818`), then `patronageNight`'s eligibility (`transfers-night.ts:83-86`).
+2. Read `leave_coop` (`finance.ts:2410-2476`) and the call gates (`coop-system.ts:341-354`; `finance.ts:2120-2127`).
+3. Follow `coopCallDebtKey` from `applyCoopCallDefault` (`coop-system.ts:185-238`) to `pay_coop_call` (`finance.ts:2496-2500`).
+4. Read `record_coop_failure` (`finance.ts:2379-2403`) and `join_coop`'s cooldown (`:2023-2038`).
+5. Read the NAV pricer (`scoring.ts:327-328`) with `coopEquityValueCents` (`coop.ts:134-145`).

@@ -1,26 +1,39 @@
-# Stage 8 — Profit, invariants and repeatability
+# Stage 8: Profit, invariants and repeatability
 
-Goal: reconcile a year of biochar cost vs yield/quality gain, repeat a second season, and confirm `assertStateInvariants` holds.
+Entity `biochar`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Cost per acre | 9,800¢ (`soil-amendments.ts:41`; catalog `soil_amendment.json:31-40`) | source-verified |
-| Uptake benefit | ×1.07, capped 1.2 (`soil-amendments.ts:42`, `:73-74`, `:488-490`) | source-verified |
-| Water benefit | +0.12 capped 0.3 (`soil-amendments.ts:43`, `:494-505`) | source-verified |
-| N credit | 0 kg/ha for biochar (`soil-amendments.ts:44`) | source-verified |
-| Duration | 730 days (`soil-amendments.ts:45`, `:179-197`) | source-verified |
-| Record invariants | `invariants-extra.ts:469-484` | source-verified |
-| Scoring includes costs | `finance` ledger posts; `scoreFarmRun` reads ledger/NAV (`engine/scoring.ts`) | source-verified (existence), magnitude not re-probed |
+| At-most-once posting | One balanced posting per application (`src/farmbench/engine/soil-amendments.ts:318-353`); purchase/delivery as stage 2. | source-verified |
+| No double count | Inventory credit replaces the cash charge when a full-field lot is consumed (`:293-297, 328-351`). | source-verified |
+| Invariants | `assertStateInvariants` each tick; amendment cap and `untilDay` bounds (`src/farmbench/engine/state/invariants-extra.ts:497-511`). | source-verified |
+| NAV | `NavBreakdown` carries `inventory`, `prepaidExpenses`, `obligations`, `debt`, `total` (`src/farmbench/engine/scoring.ts:69-116`). | source-verified |
+| Survives year boundary | `durationDays` 730 and ordinal-based activity keep a late-year application live into year 2 (`src/farmbench/engine/soil-amendments.ts:179-209`). | source-verified |
+| Second season | The same record still contributes in the next crop year (`:199-209`). | source-verified |
+| Economics | Efficacy bands are provisional engine constants; no committed fixed-seed biochar-response benchmark exists. | source-verified (absence) |
 
-## Arithmetic (source-derived, fixed setup)
+## Source-derived arithmetic
 
-- One acre of biochar: −9,800¢ immediately, +7% uptake while active for ~730 days.
-- The uptake multiplier only helps when uptake is the limiting factor. With a second same-id application the multiplier is `1.07²=1.1449` (still < 1.2); a third adds 1.225 → capped 1.2, plus a 900¢/acre penalty and 9,800¢ cost for **no** additional uptake multiplier. Water holding still rises, though: two active records give 1.24 and a third reaches the 0.3 cap (1.30), so the third is not strictly dominated - it buys +0.06 water factor for 10,700¢/acre (corrected in the enhancement pass; see BC-06).
+- Cost: 9,800 ¢/acre (`soil_amendment.json:36`), so 40 acres costs 392,000 ¢.
+- Uptake: +7 % quality while active, capped at +20 % combined (`src/farmbench/engine/soil-amendments.ts:73-74`).
+- Water: +12 % water-holding, capped at +30 % combined (`:494-504`).
+- Duration: 730 days ≈ two crop years, so the per-year cost is roughly half the sticker.
+- This bounds magnitudes; it does **not** prove a positive return.
 
-## Assessment
+## Trace
 
-Persistence across the year boundary is supported by `amendmentDurationDays` reading the authored span rather than the capped `untilDay` stamp, and by the invariant accepting the record. Repeatability is structurally possible. **Economic viability is not established** from source: no payback calculation exists for an amendment, and the benefit is a multiplicative quality term whose cash value depends on the crop and market. Runtime second-season persistence was not re-probed.
+- Public tools: `order_input`, `apply_soil_amendment`, `get_nav_breakdown`.
+- Settlement: `placeInputOrder`, `deliverDueInputOrders`, `applySoilAmendment`.
+- Scheduler/Night: agronomy per-tick pass; finance Night composer (`src/farmbench/engine/finance-system.ts#createFinanceSystem`).
+- Persisted state/invariants: ledger, inventory, `field.amendments`.
+- Observation/NAV: `computeNav` / `scoreFarmRun` (`src/farmbench/engine/scoring.ts`).
 
-Stage verdict: **partially functional / not economically verifiable**. Findings BC-04 (inclusive end day) and BC-06 (dominated stacking).
+## Findings
+
+- **B-3 (Medium):** economics not evidenced (provisional efficacy, no committed fixed-seed benchmark).
+
+## Stage verdict
+
+**Partial.** Technical durability is supported (the 730-day record survives the year boundary); **economic viability is not evidenced**. No fixed-seed 365-day run was executed, so terminal-state reachability is reasoned from source, not probed.

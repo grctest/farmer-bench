@@ -1,61 +1,37 @@
-# Verification
+# Verification - intercrop-grazing farmer
 
-Fixed setup: seed **42**, current ruleset (`realism_v1` per docs), opening scenario **standard diversified farm**, horizon **365 days**. Runtime: **not re-probed**.
+## What was done
 
-## Verified
+- Read the non-test `lat.md/` docs, `README.md` and `CHANGELOG.md`.
+- Traced the companion-herd seam in current source: tool entries, planting, grazing and paddock math, termination, herd reserves, agronomy competition, observation and NAV.
+- Re-derived prior findings: M-60-1 resolved, C-60-1 not reproducible, L-60-1r re-verified. The area-scaled grazing credit (F-60-01) was found from the arithmetic in `grazeCoverCrop` and the NAV feed-reserve bucket.
 
-- The four intercrop tools are registered exactly once in `intercroppingToolEntries` (`src/farmbench/tools/registry/intercropping.ts:22-193`).
-- `plant_intercrop` mutates `field.intercrop`, charges seed cost and adds forage (`src/farmbench/engine/intercropping.ts:161-213`).
-- `graze_cover_crop` mutates grazing records, soil N, forage, herd feed reserve/value and manure (`src/farmbench/engine/intercropping.ts:254-429`).
-- `terminate_intercrop` is reachable directly on a companion field and banks profile N/residue (`src/farmbench/tools/registry/intercropping.ts:97-129`; `src/farmbench/engine/intercropping.ts:432-480`). The prompt note `C-60-1` was not reproduced.
-- `intercropFactor` is applied in the live agronomy quality product (`src/farmbench/engine/agronomy.ts:1764`).
-- Feed reserve value is included in NAV (`src/farmbench/engine/scoring.ts:565-573`).
-- `manureHandlingEconomics` has a `manage_livestock` read caller, not a Night settlement caller (`src/farmbench/tools/livestock/registry-livestock.ts:3075`).
-- `allocateSequentialShares` is a deprecated alias; the current authority is `allocateProportionalShares` (`src/farmbench/engine/livestock-reserves.ts:513`, `545-548`).
+## What was not done (and why)
 
-## Not verified
+- No `bun test`, full `check` chain or `lat check` (re-run rules).
+- No live model provider and no dispatcher probe: runtime behavior is **not re-probed**.
+- No source, test, catalog, config or `lat.md/` edits; only this target folder was written.
 
-- No dispatcher call was made, so no tool path is claimed runtime-probed.
-- No 365-day run, no repeat-cycle run, no year-boundary run, no profitability result.
-- The generated fallback schema for `plant_intercrop` could not be fully read without the lat CLI; `companionId` schema parity is therefore not re-probed. The handler reads both `companionId` and `companion_id`.
+## Fixed setup record
 
-## Search queries used
+Seed `1`; ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`); canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`); 365-day / 1,460-tick horizon. Recorded for a future authorized probe; none was run.
 
-Scoped to `src/farmbench` and `lat.md` with include filters:
+## Evidence classes
 
-- `terminate_intercrop|createTerminateWorkOrder|terminate_cover`
-- `intercropFactor|createAgronomySystem|coverCropNitrogenCredit|applyCropNutrientUptake|cerealRyeImmobilizationPenaltyLbAc`
-- `coverGrazingPaddock|coverGrazingHistory`
-- `feedReserveValueCents|feedReserveKg|manureKg|allocateSequentialShares|reserveCoverageDays|advanceHerdForTick`
-- `manureHandlingEconomics\(`
-- `intercropAlerts\(|cover_ready|salesAlertEnablingTool|fieldDecisionProjection|noticeEnablingTool`
+- **source-verified** - all stage rows and findings.
+- **committed-artifact**, **runtime-probed** - none.
+- **historical** - prior audit ids as hints only.
 
-## Evidence summary
+## Environment limitations
 
-| Claim | Class | Source |
-| --- | --- | --- |
-| Area-inflated feed/manure credit | source-verified | `src/farmbench/engine/intercropping.ts:337-340`, `349`, `397-408` |
-| Feed value in NAV | source-verified | `src/farmbench/engine/scoring.ts:565-573` |
-| No cover regrowth during rest | source-verified | `src/farmbench/engine/intercropping.ts:243-249`; `src/farmbench/engine/grazing.ts:190-195` |
-| Termination zeroes shared forage | source-verified | `src/farmbench/engine/intercropping.ts:461-473` |
-| Direct termination reachable | source-verified | `src/farmbench/tools/registry/intercropping.ts:103-125` |
-| Status alert count only | source-verified | `src/farmbench/tools/registry/intercropping.ts:188` |
+No mount `EIO` encountered.
 
-## Finding counts
+## Source map
 
-Critical 1, High 0, Medium 4, Low 3.
+- Tools: `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`, `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`.
+- Engine: `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES`, `#plantIntercrop`, `#grazeCoverCrop`, `#terminateIntercrop`, `#coverTerminationReady`, `#intercropFactor`, `#intercropAlerts`, `#FORAGE_KG_PER_HEAD_DAY`, `#MANURE_KG_PER_HEAD_DAY`, `#MIN_COVER_FORAGE_KG_HA`; `src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED`, `#RESIDUAL_MIN_CM`, `#checkRotation`, `#grazePaddock`, `#restPaddockGrowth`, `#PARASITE_DECAY_PER_REST_DAY`, `#manureHandlingEconomics`; `src/farmbench/engine/housing-grazing.ts#pastureGrowthKgHa`, `#stockingDensityAuHa`, `#overstockingConditionPenalty`; `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays`, `#allocateSequentialShares`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/soil.ts#coverCropNitrogenCredit`; `src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/manure-application.ts#calculateManureNutrients`.
+- Cross-cutting: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Enhancement pass: Critical 1, High 0, Medium 4, Low 4 (NEW-01 added).
+## Not covered
 
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (no dispatcher probe, no `bun test`, no lat CLI):
-
-- `src/farmbench/engine/intercropping.ts` in full: profiles `42-84`, constants `90-102`, `plantIntercrop` `161-213`, `coverPaddockFor` `215-252`, `grazeCoverCrop` `254-429`, `terminateIntercrop` `431-480`, `coverTerminationReady` `482-496`, `intercropFactor` `498-512`, `intercropAlerts` `514-568`.
-- `src/farmbench/engine/grazing.ts`: `paddockGrowthKgHa` `173-196`, `grazePaddock` `243-308` (water share `261-267`), `restPaddockGrowth` `322-359`, `checkRotation` `449-486`.
-- `src/farmbench/tools/registry/intercropping.ts`: tool entries `22-193`, terminate branch `95-130`, status filter `146-188`.
-- `src/farmbench/engine/scoring.ts:559-577` (feed reserve in NAV); `src/farmbench/engine/observe-views.ts:2044-2062` (cover-mix view), `3411` (alerts merge); `src/farmbench/engine/livestock-reserves.ts:64` (nominal feed value 30 cents/kg); `lat.md/crops.md:103` (documented first-60-days competition and per-head-day constants).
-
-Dispositions: IC-60-1 through IC-60-8 all Confirmed (IC-60-2's fix improved), NEW-01 New (status omits cover-mix-only stands). Counts: confirmed 8, corrected 0, invalidated 0, new 1.
-
-Could not re-verify: runtime grazing value, herd consumption after the mint, whether a second graze is possible in a real run, and the generated fallback schema parity. All claims above are source-verified; none are runtime-probed.
+Runtime dispatcher behavior, seed-level profitability and full-year completion were not probed.

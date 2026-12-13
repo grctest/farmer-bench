@@ -1,23 +1,26 @@
 # Gate 6 — Observable and actionable
 
-**Verdict: pass.**
+`buildObservation`, machinery status, work-order and debt alerts disclose cause, ids, deadline and enabling repair before loss. Evidence class: **source-verified**; tool registration checked.
 
-Cause, affected ids and an enabling repair action are disclosed before the service window is lost.
+| Condition | Earliest observation | Discloses | Enabling tool | Registered |
+|---|---|---|---|---|
+| Low fuel reserve | `FUEL_RESERVE_LOW` alert / `lowFuelReserveObservation` | tank, reserve, usable litres | `refuel` | yes |
+| Dry tank pause | order pause reason `machine refuel — tank dry` | machine | `refuel` | yes |
+| Overdue service | `SERVICE_DUE` notice (`NOTICE-SERVICE-DUE-...`) | machine id, 100 h/500 km, cost phrase | `schedule_maintenance` | yes |
+| Grounded | `MACHINE_GROUNDED` notice | order id, 40-point threshold | `repair_machine`/`schedule_maintenance` | yes |
+| Breakdown pause | order status `paused_operator` with reason, shop ready alert | machine, ready tick | `repair_machine`, `manage_shop` | yes |
+| Cold exposure | cold-exposure comparator notice | condition loss, laid-up comparison | `lay_up_machine` | yes |
+| Repair quote | `repair_machine` data `repairQuote`, `repairNetNavCents` | parts, labour, days, vendor | n/a (the action itself) | yes |
+| Maintenance due | `get_maintenance_due`/shop alert | hours, km, overdue | `schedule_maintenance`, `manage_shop` | yes |
+| Deferred upkeep | `UPKEEP_DEBT_ACCRUAL` notice + `get_upkeep` debt points | posting cents, points | `complete_upkeep_item` | yes |
+| Replacement cover | shop alert with `replacementCover` quote | fee, window, reason | `book_custom_hire_replacement` | yes |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | read tools (`get_machinery_status`, `get_field_status`); `schedule_maintenance` |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#namedDeadlines`, `#noticeEnablingTool` |
-| Scheduler/Night caller | observation built from persisted machinery/scheduler state |
-| Persisted state | machine condition, outOfService, readyTick, coldStartRiskPct, partsStatus, order pause status |
-| Observation/alert | `due_service` deadline names `schedule_maintenance`; `MACHINE_GROUNDED` names `repair_machine`/`schedule_maintenance`; `FUEL_RESERVE_LOW` names refuel; `IMPLEMENT_STRUCTURAL_BREAK` sets `enablingTool: 'repair_machine'` |
-| Recovery action | the named tool resolves in the registry (`repair_machine`, `schedule_maintenance`) |
-| Buyer/disposal gate | n/a for observation |
-| Ledger/NAV settlement | n/a |
-| Exact source symbol | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (lines ~992-1003) |
-| Evidence class | source-verified |
+The enabling-tool references are validated at the observation boundary by `validateRegisteredToolReference` / `noticeEnablingTool`.
 
-Notes: the `due_service` deadline is emitted from the same `machineServiceOverdue`
-predicate that drives the Night debit, so the warning and the charge agree.
+## Caveat
+
+A breakdown stamps `readyTick` but not `repairTimeDays` (`machinery-system.ts:500-517`), while the replacement-cover quote reads `machine.repairTimeDays` and defaults to one day when absent (`shop.ts:499-536`). The disclosed cover window therefore understates the actual 2-5 day breakdown downtime (F09-03).
+
+## Verdict
+
+Gate 6 passes on disclosure.

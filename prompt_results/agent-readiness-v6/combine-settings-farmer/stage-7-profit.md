@@ -1,31 +1,45 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Whether a recorded 365-day year rewards tuned machines and punishes wrong
-headers, rocks, poor timing and downtime.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. Mechanics source-verified; **economics not
+established**.
 
-## Evidence matrix
+## Reward channels (source-verified)
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Rewards tuning | Pass (mechanism) | source-verified | out-of-window concave/fan/speed raises rotor loss `src/farmbench/engine/harvest.ts:366-404` |
-| Punishes wrong header | Pass (mechanism) | source-verified | 18% loss + 5% dockage `src/farmbench/engine/harvest.ts:437-468` |
-| Punishes rocks | Partial | source-verified | damage+downtime `src/farmbench/engine/harvest.ts:517-528`; no trap toggle (H1) |
-| Punishes downtime | Pass (mechanism) | source-verified | `outOfService` blocks binding via `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts` |
-| Second cycle | Not verified | — | no runtime probe |
-| Terminal ledger/NAV/invariants | Not verified at runtime | source-verified invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+- Avoiding settings-driven rotor loss protects saleable bushels
+  (`src/farmbench/engine/harvest.ts:355-407`).
+- Timely calibration removes the 2% base rotor loss
+  (`crop-completion-harvest.ts:812-820`).
+- A compatible header avoids the 18% mismatch loss
+  (`harvest.ts:454-...`); a rock trap avoids the $250 damage bill and two
+  downtime days (`harvest.ts:507-540`).
 
-## Trace
+## Penalty channels (source-verified)
 
-- Scheduler/Night: `scoreFarmRun` `src/farmbench/engine/scoring.ts`.
-- Persisted state: terminal ledger, inventory, NAV.
-- Evidence class: mechanism is source-verified; **persona profitability is not
-  established** (no fixed-seed run; seed 42 only a declared setup).
+- Rotor loss on quantity and cracked-grain dockage on value
+  (`harvest.ts:355-407`; `crop-completion-harvest.ts:834-846`).
+- Header mismatch loss/dockage with override (`harvest.ts:454`).
+- Rock damage, downtime and blocked later orders (`harvest.ts:540-566`).
+- Moisture/shatter/delay losses (`crop-completion-harvest.ts:570-607`).
+- Wear, breakdown and repair costs in the machinery Night system
+  (`machinery-system.ts`).
 
-## Separation
+## Repeat and durability
 
-- Technical: the loss levers exist and are consumed; rock avoidance is not
-  reachable.
-- Economic: unknown. One seed or a reference farm would not prove it.
+- A second harvest cycle is structurally available (tools stay in phase, fields
+  rotate, machinery persists).
+- Terminal NAV and score: `computeNav` (`src/farmbench/engine/scoring.ts:1063-1069`),
+  `scoreFarmRun` (`:1334`), settled by `state/nav.ts:59` and
+  `persistence/run-store.ts:436`.
 
-Stage verdict: **not verifiable** economically; **partially functional**
-technically.
+## Why profitability is not concluded
+
+Source proves the loss/downtime/repair channels are real, not that a fixed-seed
+365-day tuning policy earns positive returns. Because settings are penalty-only
+(C32-R2), the tuning policy's best play is the default plus calibration, which
+is a narrow edge. No runtime evidence exists in this re-run.
+
+## Stage verdict
+
+**Not verifiable (economics).** Technical support is broad; persona
+profitability is unproven.

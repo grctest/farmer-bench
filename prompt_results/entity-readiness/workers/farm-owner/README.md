@@ -1,45 +1,29 @@
-# Farm owner (`W-owner`, role `owner`) — entity readiness audit
+# Farm owner (`W-owner`, role `owner`) readiness audit
 
-- **Entity:** the farm owner as an operational worker/supervisor, id `W-owner`, role string `owner`.
-- **Evidence setup:** seed 42, current ruleset, opening scenario `standard` (canonical), horizon 365 days.
-- **Overall verdict:** **Partially functional**.
-- **Technical support:** owner hours, the 12 h/day cap, the overtime band, fatigue slip, the
-  certification exemption and span-of-control are implemented and reachable through real paths,
-  but the owner is **not** a `WorkerState`: availability/fatigue live in the separate
-  `extendedSystems.wellbeing` seam, and several prompt-named symbols do not exist in current source.
-- **Economic result:** the owner's labour is correctly **unpriced** (`0` ledger cents), so an
-  owner-only farm cannot be made to "pay itself"; the 1.5× owner overtime band is defined but
-  economically inert because owner pay is always zero. Owner-only profitability is not asserted
-  from one seed.
+Entity: the owner as an operational worker and supervisor - identity, unpriced labour, daily hours, fatigue, delegation authority and interactions with hired hands. Owner household, injury/illness, retirement, succession and death are out of scope.
 
-## Files
+**Overall verdict: Partially functional** (technical support), economic result **not demonstrated**.
 
-| File | Covers |
-|---|---|
-| `stage-01-04-identity-assignment-skills-scheduling.md` | stages 1–4: identity/role, best/worst assignment, certs/training exemption, scheduling/capacity/fatigue/12 h cap |
-| `stage-05-08-authority-payroll-safety-performance.md` | stages 5–8: supervision/span, payroll/unpriced labour, worker safety/illness, performance/autonomy |
-| `stage-09-12-duties-capacity-observation-economics.md` | stages 9–12: duties/system interaction, gate rejection, observation/recovery, economics/invariants/repeatability |
-| `findings-and-fixes.md` | ranked findings OWN-01.. with exact fixes and regression scenarios |
-| `verification.md` | what was verified, what was not, rg patterns, evidence-class summary |
+- Technical support: **Partially functional.** The owner is the stable root of `orgChart`, its labour is unpriced at exactly 0 everywhere, the 12-hour band and 1.5x overtime band come from the labour catalog, fatigue feeds scheduler capacity and slip, the span is enforced, and payroll never pays it. But the owner is **not** a `WorkerState`: `labour.workers` is `undefined` on owner-only farms and the org invariant rejects any employed `W-owner` record, so `workerAvailable`, the per-operator daily-hours seam, injury/illness/time-off and `workerSkillFactor` never govern the owner. The audit contract's "owner present in WorkerState with the owner band" reality is absent, though an equivalent wellbeing-based mechanism covers hours and fatigue.
+- Economic result: **Not demonstrated.** Owner hours cost 0 by construction, so accounting profit is overstated by the owner's opportunity cost; off-farm wages are the only priced owner time (`record_ancillary_income` with a dominance guard). No fixed-seed owner-only vs hired-crew run was performed.
 
-## Verdict summary
+Fixed evidence setup: seed **42**, current ruleset, default opening scenario (`buildOpeningState`, `src/farmbench/engine/scenario.ts`, labour `undefined`), horizon **365 days**. Runtime behaviour is **not re-probed**; every claim is source-verified unless labelled otherwise.
 
-| Aspect | Result |
-|---|---|
-| Owner identity / root of org chart | Pass (source-verified) |
-| Owner hours / 12 h cap / overtime band | Pass at activation, with a coarse 2 h-per-order projection (OWN-02) |
-| Owner unpriced labour / no owner wage | Pass (source-verified) |
-| Owner certification exemption | Pass (real branch) |
-| Owner fatigue → availability | Partial: modelled in wellbeing, not `WorkerState`/`workerAvailable` (OWN-01) |
-| Prompt-cited symbols (`ownerCapacityMultiplier`, `WorkerWorkOutcome`, `updateWorkerDay` owner fatigue) | Drift (OWN-03) |
-| Off-farm income / owner income posting | Implemented: `record_ancillary_income` (`tools/registry/finance.ts:2383`); OWN-05 invalidated |
-| Runtime 365-day owner-only run | **Not re-probed** |
+Stage documents:
 
-## Enhancement pass
+- [stage-01-identity-role.md](stage-01-identity-role.md)
+- [stage-02-assignment-working-conditions.md](stage-02-assignment-working-conditions.md)
+- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
+- [stage-04-scheduling-capacity-fatigue.md](stage-04-scheduling-capacity-fatigue.md)
+- [stage-05-supervision-span.md](stage-05-supervision-span.md)
+- [stage-06-payroll-unpriced-labor.md](stage-06-payroll-unpriced-labor.md)
+- [stage-07-safety-illness.md](stage-07-safety-illness.md)
+- [stage-08-performance-autonomy.md](stage-08-performance-autonomy.md)
+- [stage-09-duties-system-interactions.md](stage-09-duties-system-interactions.md)
+- [stage-10-capacity-gate-rejection.md](stage-10-capacity-gate-rejection.md)
+- [stage-11-observation-recovery.md](stage-11-observation-recovery.md)
+- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
 
-- Verdict unchanged: Partially functional -> Partially functional (technical support); economic
-  result still not asserted from one seed.
-- OWN-01..OWN-04 re-verified against current source (line references refreshed). OWN-05 invalidated:
-  off-farm income is implemented by `record_ancillary_income` with `engine/ancillary-income.ts`
-  helpers; the original pass only traced the owner pay branch.
-- Counts: confirmed 4 · corrected 0 · invalidated 1 · new 0. Runtime not re-probed.
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+Finding counts: **0 Critical · 0 High · 2 Medium · 5 Low** (OWN-01..OWN-07).

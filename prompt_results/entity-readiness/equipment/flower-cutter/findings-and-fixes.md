@@ -1,134 +1,71 @@
-# Findings and fixes — flower cutter
+# Findings and fixes - flower cutter
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
-365 days. Runtime not re-probed.
+Fresh source audit. Ids are this run's. Severity per the prompt rubric. The
+prompt's opening premise "no flower_cutter entry exists" is stale: the catalog
+entry exists (stage 1), and the remaining defects are below.
 
-## FC-04 (Medium) Economics are not evidenced
+## FC-H1 - High - `cut_flowers` is an advertised work-order operation with no crop-scope gate and no settlement
 
-- Evidence class: committed-artifact / arithmetic.
-- Exact symbols: catalog provenance `estimate/low`
-  (`equipment.json:768-771`); hand-cut labour
-  (`scheduler/capacity.ts:180-186`).
-- Re-verified: `equipment.json:768-771` (provenance estimate/low) and
-  `scheduler/capacity.ts:180-186` (crew 4, 12 h/acre, 48000¢/acre) still
-  match (source-verified).
-- Why it matters: no calibrated bunch value exists to compare against 850000¢
-  purchase, 12 h/acre crew wages, fuel, service and lay-up. Profitability is
-  unknown.
-- Exact fix: calibrate a bunch-value basis per grade and add a fixed-seed
-  benchmark season.
-- Positive regression: a seeded season with the cutter shows positive net
-  value at a fair bloom window.
-- Negative regression: a rain-hit season shows negative net value.
+- Evidence: `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`
+  includes `cut_flowers` (line 93) and
+  `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` maps it to
+  `flower_cutter` (line 267), and
+  `src/farmbench/engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR` prices cut
+  flowers. But `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
+  has no `cut_flowers` branch (it returns the state) and
+  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
+  treats only mow/rake/terminate/harvest as crop-scoped, so a `cut_flowers`
+  order on any crop completes with no lot, grade, labour or crop-scope refusal.
+- Impact: an agent that follows the published operation list books a cut that
+  silently does nothing (or wastes machine hours), and the flower-cutting
+  specialty is attached to that dead operation.
+- Fix: route `cut_flowers` through the flower harvest settlement in
+  `crop-completion.ts` (same cooler, labour and lot path) or remove it from
+  `WORK_ORDER_OPERATIONS`/`SPECIALTY_FOR_OPERATION` and map flower cutting to
+  `harvest`; add it to `cropScopedOperation`.
+- Regression (positive): a `cut_flowers` order on a bloom-window `cut_flowers`
+  stand books a bunch lot and a cut-labour posting.
+- Regression (negative): the same order on corn is refused with
+  `CROP_SCOPE_MISMATCH` and no lot is created.
 
-## FC-01 (Low) Display-name drift
+## FC-M1 - Medium - Cooler capacity is advisory; a cut can exceed bunch capacity
 
-- Evidence class: source-verified.
-- Exact symbol: `equipment.json:750` ("Flower cutting bar and bunching
-  wagon").
-- Re-verified: `equipment.json:750` still reads "Flower cutting bar and
-  bunching wagon" (source-verified).
-- Why it matters: the prompt/entity doc says "Flower cutting implement"; the
-  catalog name differs, which misleads discovery.
-- Exact fix: align the doc with the catalog name, or rename the catalog row.
-- Positive regression: doc and catalog agree.
-- Negative regression: a name-based lookup misses the entry.
+- Evidence: `src/farmbench/engine/crop-completion.ts` uses
+  `flowerCoolingGate` (existence/serviceability) at line 1442, while
+  `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` is
+  consumed only by `src/farmbench/engine/observe-alerts.ts` (line 2469).
+- Impact: harvest accepts bunches beyond the cooler's remaining capacity; the
+  capacity warning never blocks.
+- Fix: call `flowerCoolerCapacityGate(state, bunches)` before booking the lot in
+  `crop-completion.ts` and queue with `COOLER_FULL` and the selling/expanding
+  enabling tool.
+- Regression (positive): a cut within remaining capacity books normally.
+- Regression (negative): a cut above remaining capacity queues with
+  `COOLER_FULL`, stand intact, no lot.
 
-## FC-02 (Low) Stale "FC-01 remains High" caveat
+## FC-M2 - Medium - The settled flower operation requires the generic machine-operator specialty
 
-- Evidence class: source-verified.
-- Exact symbols: `scheduler/work-orders.ts:93` (`cut_flowers` in
-  `WORK_ORDER_OPERATIONS`), `scheduler/index.ts:258`
-  (`cut_flowers → flower_cutter`), `scheduler/capacity.ts:180` (crew/hours).
-- Re-verified: `scheduler/work-orders.ts:93`, `scheduler/index.ts:258` and
-  the `flower_cutter` specialty at `workforce.ts:34` (minSkill 0.6) are all
-  live (source-verified).
-- Why it matters: the caveat claims the cut is not schedulable or specialized,
-  which current source contradicts.
-- Exact fix: remove the caveat from the prompt/plan notes.
-- Positive regression: a `cut_flowers` order can be created and qualified.
-- Negative regression: the note would be correct only if the operation were
-  absent.
+- Evidence: the real cut settles on `harvest` (`applyCropWorkOrderCompletion`),
+  and `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION.harvest = 'machine_operator'`;
+  `flower_cutter` is mapped only to the unsettled `cut_flowers` operation
+  (`src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES`).
+- Impact: a crew without the flower-cutting specialty can perform the cut, and
+  a flower-cutting specialist gets no qualification credit for it.
+- Fix: resolve specialty per operation *and crop* (harvest of a flower crop ->
+  `flower_cutter`), or route the settled cut through `cut_flowers`.
+- Regression (positive): a flower harvest with a `flower_cutter` specialist is
+  accepted and posts labour.
+- Regression (negative): a flower harvest with no flower-qualified hand is
+  refused with `train_worker`/`hire_worker` guidance.
 
-## FC-03 (Low) Cutter has no fuel tank of its own
+## FC-L1 - Low - A mower-kind cutter is stamped with combine calibration at purchase
 
-- Evidence class: source-verified.
-- Exact symbols: `equipment.json:759`, `:773`
-  (`fuel_l_per_hour: null`, `fuel_capacity_l: null`); the row is
-  `mount: tractor` (`:753`).
-- Re-verified: `equipment.json:753` (`mount: tractor`), `:759`
-  (`fuel_l_per_hour: null`), `:773` (`fuel_capacity_l: null`)
-  (source-verified).
-- Why it matters: diesel is debited from the tractor, not the cutter; the
-  prompt's "diesel and engine hours" for the cutter are indirect.
-- Exact fix: document the tractor-burns-fuel rule, or give the cutter a tank
-  if it is meant to be self-powered.
-- Positive regression: the tractor tank drains on a cut.
-- Negative regression: the cutter row has no independent tank.
-
-## No High or Critical finding (original pass)
-
-The catalog entry exists with exact scope, the no-combine gate is enforced,
-and the crew/specialty/scheduler paths are live. The prompt's Critical-absence
-premise is stale, not a current defect.
-
-Enhancement note: this holds for the original findings only. The enhancement
-pass below adds two High findings (NEW-01, NEW-02) in the per-cut labour and
-zoned-cut paths.
-
-## New findings (enhancement pass)
-
-## NEW-01 (High) Flower-cut labour posting key is not field-unique
-
-- Evidence class: source-verified.
-- Exact symbols: `flowerCutPostingKey` (`engine/labor.ts:210-216`) builds
-  `${cropId}:${yearIndex}:${cut}`; `postFlowerCutLabour` returns the existing
-  posting unchanged (`labor.ts:243-245`); caller
-  `applyFlowerHarvestCompletion` (`engine/crop-completion.ts:1518-1529`,
-  `:1605-1626`).
-- Why it matters: `cut` is the per-stand counter (`cutsThisYear + 1`), so a
-  second flower field cutting the same crop at the same cut number in the
-  same year reuses the first field's posting. No worker hours, fatigue or
-  wage accrual are posted for the second cut, and `bookedHoursFactor` /
-  `valueCentsPerUnit` are computed from the first field's acres and booked
-  hours. The wage bill is skipped while the lot is still booked
-  (economically exploitable, hidden state).
-- Fix: include the field (or zone) in the key, e.g.
-  `flowerCutPostingKey(cropId, yearIndex, cut, fieldId)`, so each field-cut
-  has exactly one posting.
-- Positive regression: two `cut_flowers` fields each cut #1 in one year ->
-  two postings and two wage accruals with their own booked hours.
-- Negative regression: re-completing the same field-cut (retry) must find its
-  own posting and must not double-post.
-
-## NEW-02 (High) Zoned flower cuts bypass the cooler gate and hand-cut labour
-
-- Evidence class: source-verified.
-- Exact symbols: `applyZoneDECommit` harvest branch
-  (`engine/crop-zone-commit.ts:461-500`) applies only the quality overlay;
-  the whole-field path gates on `flowerCoolingGate`
-  (`engine/crop-completion.ts:1445-1478`) and posts
-  `postFlowerCutLabour` (`:1520-1526`). Readiness is bloom-only
-  (`crop-zones.ts:717-728`).
-- Why it matters: a flower cut on a zoned field books grade/stem lots with no
-  serviceable-cooler gate and no crew hours or wage bill, so the cutter's
-  defining crew-operable constraint is bypassed exactly where zones are used.
-- Fix: route the zoned flower harvest through the same settlement seam as the
-  whole-field path (cooler gate, `postFlowerCutLabour`, nutrient settlement),
-  e.g. a shared `settleFlowerCut` used by both callers.
-- Positive regression: a zoned cut with no serviceable cooler queues the
-  order; with a cooler it posts exactly one hand-cut wage line.
-- Negative regression: non-flower zone harvests keep their current path and
-  costs unchanged.
-- Collision: this is the same family as the zoned-harvest findings in the
-  canola/soybean/sunflower/winter-wheat reports (synthesis
-  `02-cross-report-conflicts` §8); fix the shared helper once rather than per
-  crop.
-
-## Enhancement pass summary
-
-- FC-04: Confirmed (Medium). FC-01: Confirmed (Low). FC-02: Confirmed (Low).
-  FC-03: Confirmed (Low).
-- Corrected: none. Invalidated: none. Superseded: none. Needs-runtime: none.
-- New: NEW-01 (High), NEW-02 (High).
-- Counts: 4 confirmed / 0 corrected / 0 invalidated / 2 new.
+- Evidence: `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays`
+  maps capability `harvest` to kind `combine` regardless of `machine.kind`;
+  `flower_cutter` has `kind: mower` and `capabilities: [harvest, cut_flowers]`.
+- Impact: `calibrationDays.combine` is stamped on a mower, so the combine
+  calibration interval/consequence applies instead of the mower one.
+- Fix: derive the calibration kind from the catalog `kind` (mower -> mower)
+  before the capability fallback.
+- Regression (positive): a flower cutter is stamped `calibrationDays.mower`.
+- Regression (negative): a combine is still stamped `calibrationDays.combine`.

@@ -1,25 +1,36 @@
-# Stage 5 — Volume, energy and stage weights
+# Stage 5 - Volume, energy and stage weights
 
-**Verdict: Fully functional.** Volume, energy and stage weight all change persisted field water and the posted cash cost, not just a notice.
+**Stage question:** Do volume conversion, well capacity with drought, pumping energy and tariff, and stage weights change persisted field water and cash rather than only a notice?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Formula | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Volume | `mm × acres × 4,046.8564224` L | `engine/water-rights.ts:774` | source-verified |
-| Well capacity mm | `capacityLpm × 1,440 × condition/100 × (1 − 0.25·drought) / (acres × 4,046.8564224)` | `engine/water-rights.ts:283` | source-verified |
-| Energy kWh | `ML × (kWh/ML ÷ efficiency)` | `engine/water-rights.ts:785` | source-verified |
-| Energy cost | `round(kWh × ¢/kWh)` safe integer | `engine/water-rights.ts:800` | source-verified |
-| Tariff | right's catalog tariff, else surface 11 / reclaimed 10 / else 12 | `engine/water-rights.ts:1779-1791` | source-verified |
-| Stage weights | corn flowering 1.5, grain fill 1.25; soybean grain fill 1.4; planted/emergence 0.7; mature/failed 0.5 | `engine/water-rights.ts:819`, `:839` | source-verified |
-| Applied at settlement | `deliveryFactor = stageWeight × uniformity × setback`; permit/energy account pumped mm, soil gains effective mm | `engine/water-rights.ts:1724-1763` | source-verified |
-| Persisted water | `usedMl += volumeMl`, `irrigationEvents` appended, `soil.waterMm = targetWater` | `engine/water-rights.ts:1792-1852` | source-verified |
-| Ledger | debit `utilities`, credit `cash` by `costCents` once | `engine/water-rights.ts:1930-1946` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Volume = mm × acres × 4,046.8564224 L/acre-mm | `src/farmbench/engine/water-rights.ts#LITRES_PER_ACRE_MM` (60), `#irrigationVolumeLitres` (762-776) | source-verified | confirmed |
+| Well capacity = LPM × 1,440 × condition × (1 − 0.25·drought) / (acres × L/acre-mm) | `#wellCapacityMm` (286-301) | source-verified | confirmed |
+| At 138 LPM on 240 ac: 138×1440/(240×4046.86) = 0.205 mm/day; on 40 ac: 1.227 mm/day | arithmetic | source-verified arithmetic | confirmed |
+| Energy kWh = ML × energyPerMl / pump efficiency (0.05..1) | `#irrigationEnergyKwh` (793-806) | source-verified | confirmed |
+| Energy cost = kWh × tariff (persisted right tariff or 12¢ default) | `#irrigationEnergyCostCents` (812-829); `src/farmbench/tools/registry/water.ts` (261-272) | source-verified | confirmed |
+| Stage weights table and fallbacks (peak, 0.7 seedling, 0.5 mature/failed) | `#IRRIGATION_STAGE_WEIGHTS` (831-849), `#irrigationStageWeight` (851-875) | source-verified | confirmed |
+| Settlement applies the depth to field soil water and records the event | `#applyIrrigateCompletion` (1670-1900) | source-verified | confirmed |
+| Energy cost at the published rate is ≈0.13¢/acre-mm (1.8/0.65×12 = 33.2¢/ML) | arithmetic | source-verified arithmetic | calibration note |
 
 ## Trace
 
-Tool/action: `irrigate_field` (`field_work`, `M/A/E`) creates a work order; completion routes through `applyIrrigateCompletion` (`engine/crop-completion.ts:1694`). Capacity clamp is disclosed (`IRRIGATION_CAPACITY_CLAMPED`, `:1686-1707`), over-application is disclosed (`IRRIGATION_OVERAPPLICATION`, `:1872-1888`), over-allocation records an `irrigation_allocation` violation (`:1712-1719`). A zero delivered depth posts no cash (`:1720`). Stage weight is effective: 1.5× at flowering raises the soil-water gain (capped at field capacity) for the same pumped mm.
+Order with `mm` → feasibility at acres → completion clamps to remaining limit/capacity → soil water += appliedMm → well capacity consumed for the day → irrigation event persisted → energy ledger debit (integer cents).
 
-## Findings
+## Gaps
 
-- **DW-03 (Medium):** the energy *cost authority* is correct, but the status readout advertises the pre-efficiency catalog cost, so the agent-visible tariff is lower than the settled tariff.
+- Calibration note: the catalog's 1.8 kWh/ML is physically low for pumping (≈0.13¢ per acre-mm), so energy does not constrain irrigation. Recorded as an economic caveat, not a code defect (provenance `estimate`/`low`).

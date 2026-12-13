@@ -1,82 +1,53 @@
-# Findings and fixes
+# Findings and fixes - conservation easement
 
-Originally: no Critical, High or Medium finding was established from source;
-three Low findings. Enhancement pass: those three are confirmed and one Medium
-was added (NEW-01).
+Fixed setup for any future runtime evidence: seed **42**, `realism_v1`, standard diversified farm, 365 days. Runtime was **not re-probed**.
 
-## F-01 (Low) — `paymentDueDay` is published but never read
+## CE-01 - Enroll/terminate/re-enroll mints 80% of the annual payment per cycle
 
-- **Evidence class:** source-verified
-- **Symbol:** `src/farmbench/engine/land-enterprises.ts:71,104,139,218`
-  (`paymentDueDay`), payment booked at `:229-246`.
-- **Why it matters:** the bands and the enrollment advertise a payment day (30)
-  that no code honours; the payment posts at enrollment. `paymentAuthority:
-  'enrollment'` suggests this is intentional, but the field is dead metadata an
-  agent may plan around.
-- **Exact fix:** either post the annual payment in the Night sweep on
-  `paymentDueDay` (and drop the synchronous posting), or remove `paymentDueDay`
-  from the bands/enrollment and document "paid at enrollment".
-- **Positive regression:** after enrollment, the payment ledger entry exists
-  exactly once and its posted day equals `paymentDueDay` (if honoured).
-- **Negative regression:** a second enrollment in the same year posts no second
-  payment.
-- Re-verified: `land-enterprises.ts:71,104,139,218`; a grep for `paymentDueDay`
-  over `src/farmbench` returns only `land-enterprises.ts` (definition, band,
-  record field, write) - no reader (source-verified).
+- **Severity: Critical**
+- **Evidence class: source-verified**
+- **Where:** `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise:174-299`, `#terminateLandEnterprise:348-431`; tools at `src/farmbench/tools/registry/land-enterprises.ts:19-93`.
+- **Why it matters:** Enrollment pays immediately (prorated), termination claws back only 20% and deletes both the enrollment and the field flags. Nothing records that the acres already collected for the year, so the same field can be enrolled again in the same phase. On day 1 each cycle nets `0.8 x 6,500c x acres`, repeatable until the dispatcher budget stops it. This is money minting, not a display error.
+- **Exact fix:** Leave a durable per-field/per-year marker when an enrollment is terminated (for example a `land_enrollment_history` entry keyed `fieldId:yearIndex` on `programsState.applications`, or keep the enrollment row with `status: 'terminated'`), and refuse a new enrollment for that field/year with a specific code. Alternatively make termination's clawback the full annual payment within a cooling window.
+- **Positive regression:** Enroll, terminate, then attempt to re-enroll the same field in the same year; assert a specific refusal and no second payment.
+- **Negative regression:** A field enrolled and expired at year end can enroll again in the next year and receives one payment.
 
-## F-02 (Low) — Duplicate/existing-use guard reads pre-sweep field state
+## CE-02 - NAV double counts the easement payment
 
-- **Evidence class:** source-verified
-- **Symbol:** `src/farmbench/engine/land-enterprises.ts:196-204` reads
-  `state.fields`; `swept.fields` is computed at `:178`.
-- **Why it matters:** if an enrollment expired this year, the sweep (`:301-338`)
-  clears `enterpriseUse`/`enrolledAcres` in `swept`, but the guard inspects the
-  un-swept `state.fields`, so a same-call re-enroll can spuriously return
-  `PRECONDITION_FAILED`.
-- **Exact fix:** use `swept.fields` instead of `state.fields` in the guard.
-- **Positive regression:** re-enrolling a field whose prior easement expired in
-  the same call succeeds.
-- **Negative regression:** re-enrolling a field with an active easement still
-  returns `PRECONDITION_FAILED`.
-- Re-verified: `swept` is computed at `land-enterprises.ts:178`, and the guard
-  at `:196-204` still reads `state.fields` rather than `swept.fields`
-  (source-verified).
+- **Severity: High**
+- **Evidence class: source-verified**
+- **Where:** `src/farmbench/engine/land-enterprises.ts:229-246` (cash receipt), `:729-745` (`landEnterpriseNavCents`), `src/farmbench/engine/scoring.ts:856`, `979`, `1029` (bucket added to NAV).
+- **Why it matters:** The annual amount is credited to cash at enrollment and then added again as `landEnterpriseReceivable`. NAV is overstated by the payment for every active enrollment, and the bucket has no matching liability or deferral.
+- **Exact fix:** If the payment is immediate, drop the NAV bucket (or set it to zero for paid enrollments). If it is meant to be deferred, do not post cash at enrollment; accrue a receivable and settle it on `paymentDueDay`. Pick one model and make the ledger, NAV and published `paymentDueDay` agree.
+- **Positive regression:** After enrollment, NAV minus the land-enterprise bucket equals NAV computed with the bucket removed, and the total reconciles to cash + assets.
+- **Negative regression:** With no enrollment the bucket is exactly zero.
 
-## F-03 (Low) – Land NAV is not marked down for the cropping restriction
+## CE-03 - The documented payment day is never honoured
 
-- **Evidence class:** source-verified (intent unverified)
-- **Symbol:** `src/farmbench/engine/scoring.ts:604` `landMarketValueCents(state)`
-  versus the excluded `landEnterpriseReceivable` (`:107,698,748`).
-- **Why it matters:** encumbered land is valued at full cropland value while the
-  compensating payment is excluded from assets. This may be intentional (the
-  easement payment is the compensation), but it is not documented as a NAV
-  decision.
-- **Exact fix:** if intended, document it beside the `landEnterprise` haircut
-  note in `scoring.ts`; if not, apply an easement haircut to the affected acres.
-- **Positive regression:** NAV with an active easement equals NAV without it
-  plus the documented treatment (no silent change).
-- **Negative regression:** removing the easement does not increase NAV twice.
-- Re-verified: `scoring.ts:604` uses `landMarketValueCents` (`:1223-1233`,
-  tenure-owned market value only) and `landEnterpriseReceivable` (`:698`) is
-  enumerated in the breakdown but excluded from `total` (`:700-722`)
-  (source-verified). Intent remains unverified.
+- **Severity: Medium**
+- **Evidence class: source-verified**
+- **Where:** `LAND_ENTERPRISES.conservation_easement.paymentDueDay = 30` (`land-enterprises.ts:71`), copied to the enrollment (`:218`) and the bands (`:104`); no Night payment pass (`src/farmbench/engine/events.ts:1237` only sweeps expiry/duty).
+- **Why it matters:** The published terms say the payment is due on a day, but the amount is paid at enrollment and prorated by remaining days. An agent planning around day 30 is misled, and the proration makes the same acres worth different amounts depending on when the tool is called.
+- **Exact fix:** Either pay the full annual amount on `paymentDueDay` from the persisted enrollment (and do not pay at enrollment), or remove `paymentDueDay` from the published bands and document the prorated upfront payment.
+- **Positive regression:** Enrolling in the morning of day 10 leaves the payment unscheduled until day 30, when exactly one full payment posts.
+- **Negative regression:** A day-200 enrollment cannot collect the full annual amount if the upfront model is kept.
 
-## New findings (enhancement pass)
+## CE-04 - Enrollment does not refuse a field with a standing crop
 
-## NEW-01 (Medium) - Duty-breach clawback is capped at cash and the remainder is forgiven
+- **Severity: Medium**
+- **Evidence class: source-verified**
+- **Where:** `enrollLandEnterprise:184-203` (guards field id, acres, cap, prior enrollment, `enterpriseUse` only); the agronomy skip at `src/farmbench/engine/agronomy.ts:1303`, `2048` affects crop development, not an existing stand or its harvest.
+- **Why it matters:** A farmer can enroll a field that already holds a crop, collect the prorated easement payment, and still harvest the standing crop from the same acres - the payment and the crop revenue stack.
+- **Exact fix:** Refuse enrollment when the field has an active crop stand or pending crop work (`PRECONDITION_FAILED` with `enablingTool: harvest_field` or `terminate_work_order`), or enroll only the acres with no stand.
+- **Positive regression:** A bare field enrolls; a field with a growing stand is refused with a named enabling tool and unchanged cash.
+- **Negative regression:** After harvest completes, the same field can enroll.
 
-- **Severity:** Medium (economically exploitable, hidden state)
-- **Evidence class:** source-verified
-- **Location:** `engine/land-enterprises.ts:492-530` (`advanceLandEnterpriseNight`)
-- **Why it matters:** the breach penalty is `Math.min(next.finance.cashCents, round(annualPaymentCents * 0.2 * breached / totalDuties))`, and the duty is then marked `breached: true` unconditionally. If the farm holds less cash than the penalty at the night tick, only the available cash is clawed back and the rest is never collected - the breach marker prevents any retry. An agent can deliberately stay cash-poor on the night of the due day and keep the unclawed share. The notice at `:538-551` records only the truncated amount; nothing records the uncollected remainder.
-- **Exact fix:** post the unpaid remainder to `accounts_payable` (or a land-enterprise receivable) exactly as `transfers-night.ts:348-385` does for the CRP breach fine, or mark the duty `breached` only after the full penalty is collected; keep the cash debit capped for solvency.
-- **Positive regression:** zero cash + unhonoured duty leaves cash at zero, a payable equal to the unpaid clawback, and NAV lower by that payable; with sufficient cash there is no payable.
-- **Negative regression:** a second night pass does not claw back the same duty again (once the payable is recorded), and an honoured duty is never clawed back.
+## CE-05 - Economics not evidenced
 
-## Enhancement pass summary
-
-- F-01: Confirmed (Low; `paymentDueDay` has no reader).
-- F-02: Confirmed (Low; guard reads pre-sweep `state.fields`).
-- F-03: Confirmed (Low; NAV intent still undocumented - intent unverified).
-- NEW-01: New (Medium; cash-capped breach clawback is forgiven permanently).
-- Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed.
+- **Severity: Low**
+- **Evidence class: source-verified for provenance; needs-runtime for the economic claim**
+- **Where:** `LAND_ENTERPRISES` rate 6,500c/acre (`land-enterprises.ts:63-72`); no fixed-seed season.
+- **Why it matters:** Easement income versus the forgone crop margin on the same acres cannot be established from source.
+- **Exact fix:** Run a fixed-seed 365-day season with and without the easement on the same parcel and compare NAV and net income.
+- **Positive regression:** The easement improves NAV in a low-margin season.
+- **Negative regression:** A high-flower-margin seed shows the easement costing more than it pays, without a harness fault.

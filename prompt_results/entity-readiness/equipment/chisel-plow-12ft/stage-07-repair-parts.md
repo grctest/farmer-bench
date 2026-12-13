@@ -1,37 +1,25 @@
-# Stage 07 — Repair and parts
+# Stage 7: Repair and parts
 
-**Stage question:** Are downtime, parts delay, express and yard paths live and non-destructive on rejection, and can a plow under repair not till?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts:51`)
+→ `machineRepairQuote` (`src/farmbench/engine/machinery.ts:1180`) →
+`repairQuoteCents`/`repairDowntimeDays` → `outOfService`/`readyTick` →
+`completeReadyRepairs` (`src/farmbench/engine/machinery-system.ts:1071`) →
+`applyIdempotentRepair` (`machinery.ts:2655`).
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Parts delay 0 in stock, 5 peak, 2 otherwise | `engine/machinery.ts:980-987` (`repairPartsDelayDays`) | source-verified | true |
-| Downtime 2 or 4 days, express -1, yard -1 | `engine/machinery.ts:994-1023` (`repairDowntimeDays`) | source-verified | true |
-| Express 1.5x | `engine/machinery.ts:977`, `:1025` (`repairQuoteCents`) | source-verified | true |
-| Yard needs skill >= 0.5 and 4 crew-hours | `tools/registry/machinery-repair.ts:47` (`repair_machine`) | source-verified | true |
-| Rejected repair debits nothing | `machinery-repair.ts` early returns before `applyEffects` | source-verified | true |
-| Under-repair machine cannot activate | `tools/registry-work-order-activation.ts:200-205` (`MACHINE_OUT_OF_SERVICE`) | source-verified | true |
-| Repair posts once, idempotent | `engine/machinery.ts:2410-2485` (`repairCompletionKey`, `applyIdempotentRepair`) | source-verified | true |
+| 2/4 downtime + parts delay | `repairDowntimeDays` `machinery.ts:1047-1075`; `repairPartsDelayDays` `1033-1039` | base 2/4, +0 stocked/+5 peak/+2 otherwise, min 1 | source-verified |
+| Express 1.5× | `REPAIR_EXPRESS_MULTIPLIER` `machinery.ts:1030` | 1.5, one day shorter | source-verified |
+| Yard half cash, skill ≥0.5, 4 crew-hours | `REPAIR_YARD_LABOUR_HOURS` `machinery-repair.ts:39`; `machinery.ts:1215-1218`; gates `machinery-repair.ts:177, 223`; hours `489` | Matches | source-verified |
+| Rejected repair debits nothing | gates `machinery-repair.ts:136-260` before posting `416` | No ledger write | source-verified |
+| Plow under repair cannot till | `outOfService` `machine-capability.ts:124-131`; wear skip `machinery-system.ts:357-359` | Blocked, order paused | source-verified |
+| Quote/condition once | `repairCompletionKey`/`applyIdempotentRepair` `machinery.ts:2620-2671` | Duplicate returns unchanged | source-verified |
 
-## Trace
+## Notes
 
-`repair_machine` -> validates machine, condition gain, vendor, operator skill/fatigue, parts -> `repairQuoteCents`/`repairDowntimeDays` -> `applyEffects` posts cash -> machine `outOfService=true`, `readyTick` -> Night `completeReadyRepairs` restores condition and recomputes resale -> persisted -> NAV via `scoreFarmRun`.
-
-## Specifics and gaps
-
-- A second claim while `outOfService` and `readyTick > clock.ticks` returns `REPAIR_ALREADY_PENDING` without re-posting.
+- A structural tillage break sets `outOfService` with a 2–5 day `readyTick`
+  (`machinery-system.ts:500-517`), so the same repair/recovery path applies.

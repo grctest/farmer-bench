@@ -1,36 +1,20 @@
 # Stage 2 - Registration
 
-Goal: trace `register_species_detail` and confirm free enrollment, species
-gates, repeat-registration rejection and implicit enabling by a chore.
+Does `register_species_detail herdId` enroll for free, gate by species, return `PRECONDITION_FAILED` on repeat, and can `perform_species_chore` enable the seam implicitly?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | One registry entry, phase `M/A/E`, livestock domain (`src/farmbench/tools/registry/species-husbandry.ts:22-39`) |
-| Reachable | Pass | Free (no cash check), any compatible herd |
-| Executed | Pass | Handler calls `registerSpeciesDetail` and returns its code (`:31-37`) |
-| Effective | Pass | Writes `herd.speciesDetail = { kind }` (`species-husbandry.ts:811-813`) |
-| Observable/recoverable | Pass | Repeat returns `PRECONDITION_FAILED`; unknown herd `UNKNOWN_HERD`; wrong species `WRONG_SPECIES` (`:805-810`) |
-| Settled/durable | Pass | Persisted on `HerdState.speciesDetail` |
-| Repeatable/economical | Pass | Free and idempotent-by-rejection |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- Tool/schema: `register_species_detail`, args `herdId`/`herd_id`
-  (`species-husbandry.ts:32`).
-- Handler: `registerSpeciesDetail(state, herdId)` (`:33`).
-- Engine mutation: maps `detailKindFor(herd.speciesId)` to
-  `poultry`/`small_ruminant`/`working_dog` (`:265-272`, `:806-813`).
-- Persisted state: `speciesDetail.kind`.
-- Ledger/NAV: none.
-- Source symbols: `src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail`,
-  `#detailKindFor`.
-- Evidence class: source-verified.
+| Gate | Tool/action | Engine | Persisted | Observation | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `register_species_detail herdId/herd_id` | `speciesHusbandryToolEntries` order 94.6, livestock domain, phase `M/A/E` | - | - | - | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` | source-verified |
+| Free | - | no ledger entry | - | - | no cash | same | source-verified |
+| Species gate | - | `detailKindFor(speciesId)` null -> `WRONG_SPECIES` | - | code | - | `src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail` | source-verified |
+| Unknown herd | - | `UNKNOWN_HERD` | - | code | - | same | source-verified |
+| Repeat | - | `speciesDetail !== undefined` -> `PRECONDITION_FAILED` | - | code | - | same | source-verified |
+| Implicit enable | `perform_species_chore` | `const detail = herd.speciesDetail ?? { kind }` and the final herd always writes `speciesDetail` | `herd.speciesDetail` | - | chore cost | `#performSpeciesChore` | source-verified |
 
-## Implicit enabling
+## Assessment
 
-`performSpeciesChore` falls back to `const detail = herd.speciesDetail ?? { kind }`
-and always writes the merged detail back with `lastChoreId`/phase stamps
-(`species-husbandry.ts:293`, `:524-531`). So a chore on an unregistered herd
-registers the seam implicitly, matching the tool description.
+Registration matches the documented contract exactly: free, species-gated, idempotent-by-rejection, and implicitly created by the first chore. No finding at this stage.

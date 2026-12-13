@@ -1,20 +1,28 @@
 # Gate 08 — Valued and refused correctly
 
-Every outlet consumes one grade/hold/unit truth; no weaker-channel laundering.
+Every outlet consumes one grade/hold/unit truth; no premium relabel or weaker-channel laundering.
 
-- **One grain grade gate:** `effectiveGradeForLot` (`drying.ts:970-1064`) caps grade from
-  persisted refusal, crop-quality refusal, bruise, chilling and mycotoxin/DON. Consumed at
-  spot, direct/channel, logistics/elevator and the spot tool (see gate-04).
-- **Grade discounts:** `gradeDiscountFromPriceCents`/`qualityAdjustedPriceCents` read the
-  canonical `GRADE_DISCOUNTS` table with `DEFAULT_GRADE_DISCOUNT` for unknown grades
-  (`market-sale-paths.ts:380-406`, `grade-discounts.ts:21-73`).
-- **Unit gate:** `bushelOnlyLotBlock` returns `NON_BUSHEL_LOT` for flower/bunch lots at every
-  bushel outlet (`market-sale-paths.ts:283-304`), including drying (`drying.ts:463`) and the
-  elevator (`elevator.ts:468`).
-- **Hold/residue/unsound:** `lotConsumptionBlock` and `sharedOutletLotBlock` gate cash,
-  donation, neighbour sale, insurance and water (`food-safety.ts:816,904`).
-- **Honey/fish:** `apiarySaleBlocked` (`food-safety.ts:954`) and `fishLienSaleGuard`
-  (`lender.ts:834`, used at `crop-animal-expansion.ts:674`).
+## Trace tuple
 
-Verdict: **pass** (source-verified outlet parity). Caller-supplied grade/price is discarded via
-`CALLER_ATTESTATION_ARG_KEYS`/`callerAttestationIgnoredArgs` (`tool-validation.ts:61`).
+- **Public tool/action and schema**: `sell_product`, `sell_forage`, elevator/spot/direct/specialty/processing, `donate`, feed diversion, insurance/collateral.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: sale/processing handlers.
+- **Engine mutation**: none (gate read).
+- **Scheduler/Night caller**: `markets`.
+- **Persisted state read**: lot grade/quality/hold/residue/unit, milk grade, forage factor, fish lien.
+- **Observation/alert**: refusal notice.
+- **Recovery action**: dry/cool.
+- **Buyer/disposal gate**: [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]], [[src/farmbench/engine/food-safety.ts#sharedOutletLotBlock]], [[src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock]], [[src/farmbench/engine/lender.ts#fishLienSaleGuard]], [[src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade]], [[src/farmbench/engine/drying.ts#effectiveGradeForLot]].
+- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
+- **Exact source symbols**: `lotConsumptionBlock` (`food-safety.ts:858`), `sharedOutletLotBlock` (`:955`), `bushelOnlyLotBlock`, `NON_BUSHEL_LOT_CODE`, `gradeDiscountFromPriceCents` (`market-sale-paths.ts`), `failedLotPriceCents` (`specialty-contracts.ts`).
+- **Evidence class**: source-verified.
+
+## Assessment
+
+- Bushel-denominated outlets refuse flower bunches and other non-bushel products via `bushelOnlyLotBlock`.
+- Held, quarantined or unsound lots are refused at donation, neighbour, feed, slaughter, salvage, insurance and collateral through the shared outlet union.
+- Specialty contracts downgrade contaminated lots and pay the failed-lot price.
+- Fish with a lien are blocked by `fishLienSaleGuard`.
+- Caller grade/moisture/price attestations are discarded and echoed (`CALLER_ATTESTATION_ARG_KEYS`).
+
+**Result: PASS.**

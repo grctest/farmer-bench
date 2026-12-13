@@ -1,27 +1,43 @@
 # Stage 12 - Profit, invariants and repeatability
 
-**Verdict: Partially functional** (source-verified; economic result not established).
+**Entity:** `layer`. **Scenario:** seed `farmer-seed-11`, `realism_v1`, 60 hens, coop + range, 365 days (chosen, **not simulated**). Source-verified.
+
+**Stage verdict: Partially functional.** Every settlement seam needed for a 365-day reconciliation exists and the invariants cover poultry state, but no fixed-seed run was executed and the lifecycle/pricing defects above mean a full profitable cycle is not demonstrated.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Tick boundary | `src/farmbench/engine/facade.ts#createRun` -> `#endPhase` -> `src/farmbench/engine/tick.ts#runTick`; `CANONICAL_SYSTEM_ORDER` + `assertSameSystemSet` | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` (delegates to `observe-alerts.ts`, `observe-views.ts`); poultry readout `poultryFlockObservation` is called live in `observe-alerts.ts` | source-verified |
-| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry`; cash/receivables/inventory/NAV post through the ledger | source-verified |
-| Scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` includes assets and liabilities | source-verified |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Persistence | Run store commits each phase (`src/farmbench/persistence/run-store.ts#openRunStore`) | source-verified |
-| Repeatability | No runtime probe was run; second-cycle behaviour is inferred from state design, not proven | not verifiable |
+| Exposed | PASS | `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` are all engine entry points.
+| Reachable | PASS | A layer scenario reaches all of them without hidden state.
+| Executed | PARTIAL | Each seam has live callers; no end-to-end run was performed in this audit.
+| Effective | PARTIAL | Eggs/spent hens/manure/receivables are consumed by settlement; lay factor and spent-hen price are defective (L-F01, L-F02).
+| Observable | PASS | `buildObservation` publishes poultry state and next actions; status tools publish herd detail.
+| Settled / durable | PASS | NAV counts herd value, inventory and receivables; invariants run at boundaries.
+| Repeatable / economical | NOT VERIFIED | Second cycle (molt/next batch) is supported at source; profitability is not established.
 
 ## Trace
 
-Starter purchase -> feed/water/bedding/vet/chores -> daily egg dozens -> graded sale -> spent-hen cull -> manure -> receivables -> NAV -> `scoreFarmRun`. Year boundary uses `yearIndex` ordinals; batches and poultry cycle live on the herd and survive phase snapshots.
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Tick | `runTick` | always | system pipeline | advances clock, livestock, finance, market | Night pass | whole state | observation | postings | `tick.ts#runTick` | source-verified |
+| Observe | `buildObservation` | always | observation builder | none (read) | n/a | reads state | poultry fields | n/a | `observe.ts#buildObservation` | source-verified |
+| Ledger | every paid action | always | `postLedgerEntry` | balanced entries | Night settlement | ledger, `finance.cashCents` derived | receipts | double-entry | `ledger.ts#postLedgerEntry` | source-verified |
+| Score | `scoreFarmRun` | run end | scoring | NAV, income, conditions | n/a | reads opening vs current | report | NAV | `scoring.ts#scoreFarmRun` | source-verified |
+| Invariants | boundary | always | `assertStateInvariants` | throws on invalid state | n/a | poultry/livestock/apiary | harness error | n/a | `state/invariants.ts#assertStateInvariants` | source-verified |
 
-## Findings
+## Findings in this stage
 
-- Economic viability: **not established** from source. Egg reference price 320c/dozen is low-confidence, and the layer registration trap (LH-F01) can dominate a season's economics.
-- Repeatability risk: molt memory (`moltCount`), batch ages and the 540-day calibrated horizon exceed a 365-day run, so a second season is where the age decline and spent-hen cull become decisive; this needs a fixed-seed multi-year probe to confirm.
-- Technical support is substantial but not complete: LH-F01 (High), LH-F03, LH-F04a, LH-F08b, LH-F10 and NEW-01 materially change what a layer season can earn. (Enhancement pass: LH-F02 was invalidated - heat already reduces egg units through `effectiveYieldMultiplier`.)
+No new finding. The economic result is capped by L-F01 and L-F02, and no fixed-seed result exists.
 
-Suggested probe (requires operator authorisation): fixed seed 1, `realism_v1`, layers-only opening, 365 days, collect/sell daily, register at day 1, compare eggs and NAV with and without registration.
+## Positive evidence
+
+- Herd value is not marked to live weight: `livestockNavValueCents` scales opening book value by head/health/condition ratios only, so a growing batch does not accrue unrealized weight gain into NAV. This matches the live-sale-only intent.
+- `scoreFarmRun` has a herd-condition seam whose basis is `livestockNavValueCents against the opening herd value`; herd assets and liabilities are included in the NAV breakdown.
+- `assertPoultryState` fails closed: duplicate batch ids, out-of-range photoperiod, negative molt count and a placed broiler without an age stamp are harness errors rather than silent drift.
+
+## Negative evidence / gaps
+
+- **No fixed-seed 365-day run** was performed; technical support is source-verified, not runtime-proven.
+- **Economic viability is not established**: the 320c/dozen and 150c/head anchors are provisional; feed, chore, bedding and vet costs are state-priced, but no net-margin arithmetic can substitute for a run.
+- A second cycle is supported (molt recovery, terminal batch compaction), but the molt multiplier and the registration penalty mean the second cycle is worse than the first without any offsetting benefit.

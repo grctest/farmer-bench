@@ -1,30 +1,49 @@
-# Stage 6 — Missed windows
+# Stage 6 - Missed windows
 
-Scheduled deliveries and `applyDeliveryWindowMisses` at Night, penalty funds, receivable/cash effects, recovery, year-boundary behaviour; `DELIVERY_REQUIRED`, `DELIVERY_DEFERRED`, `SLOT_REQUIRED`, `NOT_AT_ELEVATOR` specificity.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365.
+Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | codes emitted by `logisticsToolEntries`; miss notice `DELIVERY_WINDOW_MISSED` |
-| Reachable | pass | Night pass |
-| Executed | pass | `applyDeliveryWindowMisses` defined `market-system.ts:889`, called `:439` |
-| Effective | pass | standing delta + penalty fund + notice (`:911-939`) |
-| Observable/recoverable | pass | notice names booking, buyer, days late |
-| Settled/durable | pass | missed booking removed so the penalty is charged once (`:885-887`, `:932`) |
-| Repeatable/economical | not re-probed | no runtime |
+| Trace field | Value |
+|---|---|
+| Night caller | `createMarketSystem(...).run` -> `applyDeliveryWindowMisses(next, clock)` when `clock.phase === 'night'` (`src/farmbench/engine/market-system.ts:555`); installed at `src/farmbench/engine/systems.ts:207` |
+| Handler | `applyDeliveryWindowMisses` (`market-system.ts:1026-1130`) |
+| Detection | `state.scheduled` delivery items with quantity > 0 whose window `deliveryWindowMissed` |
+| Effects | standing delta (`:1056-1059`), notice `DELIVERY_WINDOW_MISSED` (`:1060-1067`), cash penalty `postMarketRealizedLoss(... bushels * DELIVERY_MISS_PENALTY_CENTS_PER_BU ...)` (`:1071-1086`), removal of missed items (`:1117-1119`), fund bookkeeping (`:1069-1106`) |
+| Recovery | notice carries `enablingTool: MARKET_REALIZED_LOSS_ENABLING_TOOL`; the agent can rebook with `schedule_delivery` |
 
-## Trace
+## Rejection-code specificity
 
-- Tool/schema: n/a (Night).
-- Registration/availability: n/a.
-- Handler: `createMarketSystem` (`market-system.ts:305`).
-- Engine mutation: `scheduled` filtered, `programsState.funds` penalty, standing.
-- Scheduler/Night caller: `market-system.ts:439`.
-- Persisted state/invariants: `deliveryMissKey(buyer)` fund.
-- Observation/alert: `DELIVERY_WINDOW_MISSED` notice (`:923-930`).
-- Ledger/NAV: penalty receivable/cash.
-- Source symbols: `applyDeliveryWindowMisses` `market-system.ts:889`; `deliveryMissPenaltyCents` `:881`.
-- Evidence class: source-verified.
+| Code | Where | Non-destructive? | Actionable? |
+|---|---|---|---|
+| `DELIVERY_REQUIRED` | `sell_spot` (`markets-tool-sell-spot.ts:371-383`) | yes, no mutation | offers `scheduleHaul:true` or haul/settle |
+| `DELIVERY_DEFERRED` | `settle_elevator` (`logistics.ts:1618-1634`) | yes | queue data; retry after receiving clears |
+| `SLOT_REQUIRED` | `haul_load` (`logistics.ts:1080-1090`) | yes, before mutation | `schedule_delivery` |
+| `NOT_AT_ELEVATOR` | `settle_elevator` (`logistics.ts:1519-1562`) | yes | `haul_load`, plus pending-haul queue position |
+| `SLOT_FULL` | `schedule_delivery` (`logistics.ts:1381-1399`) | yes | `nextAvailableDay` |
 
-Verdict: **Fully functional** (source-verified).
+All five codes are registered in `src/farmbench/tools/tool-codes.ts`
+(163, 218, 220, 232, 346, 402-403).
+
+## Verified defect
+
+- **E30-R4 (Low):** within `applyDeliveryWindowMisses` the miss bushels are
+  added to `programsState.funds[delivery_miss:<buyer>]` (`market-system.ts:1077`)
+  and then subtracted again in the same pass (`:1090-1103`) before the state is
+  saved. `getBuyerStanding.deliveryMissPenaltyCents`
+  (`buyer-standing.ts:132-138`) therefore reads zero for later sales unless
+  another writer repopulates the fund. The cash penalty and standing drop are
+  real; the per-bushel settlement penalty is effectively dead.
+
+## Year boundary
+
+Missed items are removed from `scheduled` and the standing record persists in
+`extendedSystems.marketSalePaths`, which survives the year boundary with the
+rest of `extendedSystems`. No year-boundary-specific miss handling was found
+(`dueYearIndex` is honoured by the window comparison, `market-system.ts:1034-1039`).
+
+## Stage verdict
+
+**Fully functional for detection, cash penalty, standing and recovery
+(source-verified)**; the miss-penalty fund hand-off is inconsistent (E30-R4).

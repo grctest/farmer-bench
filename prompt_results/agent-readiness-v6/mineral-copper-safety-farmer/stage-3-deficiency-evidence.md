@@ -1,32 +1,19 @@
 # Stage 3 - Deficiency evidence
 
-Do `set_mineral_deficiencies` / `set_deficiencies` / `record_deficiencies` validate `deficiencyFlags`, and can caller-reported flags create or clear economic/health effects without state-backed diagnosis?
+Does `manage_livestock action=set_mineral_deficiencies` (aliases `set_deficiencies`, `record_deficiencies`) validate `deficiencyFlags`, and can caller flags create or clear economic/health effects without state-backed diagnosis?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | action + aliases |
-| Reachable | Pass | herd lookup |
-| Executed | Pass | `deficienciesFollowup` |
-| Effective | **Refuted caller authority** | caller flags ignored; state-derived flags written |
-| Observable/recoverable | Pass | `source:'state-derived'`, `ignoredArgs` |
-| Settled/durable | Pass | flags persist |
-| Repeatable | Pass | idempotent-ish |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `set_mineral_deficiencies` (accepts `deficiencyFlags`/`flags`/`deficiencies`).
-- **Registration/availability:** `registry-livestock-followups.ts:1532`.
-- **Handler:** `deficienciesFollowup` (`:822-864`).
-- **Engine mutation:** `deriveMineralDeficiencies` -> `setMineralDeficiencies`.
-- **Scheduler/Night caller:** flags feed the Night health penalty/reserve logic.
-- **Persisted state/invariants:** `herd.minerals.deficiencyFlags`.
-- **Observation/alert:** result `deficiencyFlags`, `source:'state-derived'`.
-- **Ledger/NAV:** none.
-- **Source symbols:** `src/farmbench/engine/livestock-nutrition.ts#setMineralDeficiencies` (`:241`), `#deriveMineralDeficiencies` (`:257`); `registry-livestock-followups.ts#deficienciesFollowup` (`:822`).
-- **Evidence class:** source-verified.
+| Gate | Tool/action | Handler | Engine | Persisted | Observation | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `manage_livestock action=set_mineral_deficiencies|set_deficiencies|record_deficiencies` | `deficienciesFollowup` | - | - | - | `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups` | source-verified |
+| Caller flags | `deficiencyFlags` / `flags` / `deficiencies` | parsed into `rawFlags` | **not used** - echoed as `ignoredArgs` | - | result `source: 'state-derived'` | same | source-verified |
+| State-derived flags | - | `deriveMineralDeficiencies(herd)`: `minerals low` (cover < 2 days), `low condition` (< 2.5), `poor health` (< 60) | `setMineralDeficiencies(herd, flags)` (deduped, max 16) | `herd.minerals.deficiencyFlags` | returned | `src/farmbench/engine/livestock-nutrition.ts#deriveMineralDeficiencies`, `#setMineralDeficiencies` | source-verified |
+| Economic/health effect | - | `deficiencySeverity` feeds health penalty; Night `applyMineralTick` clears flags | - | - | - | `#deficiencySeverity`, `#applyMineralTick` | source-verified |
+| Chain audit | - | records a `livestock-herd/health` duty with `evidenceTool: manage_livestock` | `chainAudit.records` | - | - | `src/farmbench/engine/chain-audit.ts#recordChainAudit` | source-verified |
 
 ## Assessment
 
-Functional. The handler never applies caller labels: `flags = deriveMineralDeficiencies(herd)` and any supplied list is echoed as `ignoredArgs`. So caller-reported flags cannot create or clear economic/health effects. Note MN-03: the engine helper `setMineralDeficiencies` itself just dedupes/slices; it does not validate a published set, contrary to the implementation note's wording.
+Caller-asserted deficiency labels cannot create or clear effects: the handler overwrites with state-derived flags and echoes the caller list. This confirms the prompt note's refutation of the prior "caller-forged deficiency flags" finding. No finding at this stage.

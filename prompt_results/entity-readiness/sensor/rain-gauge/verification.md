@@ -1,80 +1,63 @@
-# Verification — rain gauge
+# Verification
+
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
 ## Fixed evidence setup
 
-- Seed **42**, current ruleset, opening scenario **"standard diversified farm"**, horizon **365 days**.
-- Runtime behaviour **not re-probed**: no dispatcher probe, no `bun test`, no full check chain, no
-  live model provider, no `lat` CLI.
+- Seed: 42. Ruleset: current/standard. Opening scenario: default `buildOpeningState`
+  (`src/farmbench/engine/scenario.ts`). Horizon: 365 days.
+- Recorded for a future authorized probe; no claim in this folder depends on a runtime result.
 
-## What was verified (source-verified)
+## Evidence classes used
 
-- Catalog row: `rain_gauge`, kind `field_sensor`, 18,000¢, 80 acres, 1,825 days, noise 0.72
-  (`info-sensors.ts:35-46`).
-- `buy_sensor`/`get_sensors` are registered once, provider-visible, phase `*`, no availability
-  predicate; forged id rejected; price from catalog (`info-economy.ts:269-447`).
-- Field device requires an existing field before cash (`info-economy.ts:303-325`); install id is
-  unique (`367-373`); `duplicateActiveSensor` is called (`330`) but only once per call.
-- `toSensorState` maps `rain_gauge` to public kind `soil_moisture` (`info-records.ts:29-38`);
-  `moistureNoiseMultiplier` accepts `soil_moisture` (`sensor-irrigation.ts:171-173`).
-- `sensorKindsForFocus` puts `field_sensor` in pest/weed/stand and moisture (`info-sensors.ts:205-216`);
-  the field pest advisory consumes the pest multiplier (`field-work.ts:826-842`).
-- The gauge is not in `RECALIBRABLE_SENSOR_KINDS` (`sensor-irrigation.ts:229-233`), so it accrues no
-  drift and receives no drift notice.
-- `sensorResidualCents('soil_moisture')` returns the 18,000¢ rain-gauge cost (`info-sensors.ts:254-266`);
-  NAV counts each active record once with a 0.5 haircut (`scoring.ts:234-240`, `609`, `811`).
-- `state.sensors.active` is never cleared, so expiry is not durable (`info-records.ts:39-50`;
-  `info-sensors.ts:156-169`).
+| Class | Use here |
+|---|---|
+| source-verified | every finding, trace and line reference |
+| committed-artifact | none relied on: the previous run in this folder was treated only as a format template and fully replaced |
+| runtime-probed | none |
+| historical | the prompt's "resolved" list, re-checked against source |
 
-## What could not be verified
+## Prompt caveat re-check
 
-- The economic return of sharper scouting over 365 days (requires a dispatcher run).
-- Whether the gauge's moisture-advice contribution is intentional; the prompt notes call the scope
-  mapping "resolved", while the stage-3 text says the gauge should not cover moisture. The source is
-  unambiguous about the behaviour; intent is a documentation question (RG-10/RG-15).
-- No disposal/sale path exists for sensors, so residual recovery was not tested.
+The prompt says `duplicateActiveSensor` is exported without a live caller. Current source disagrees:
+`buy_sensor` calls it at `src/farmbench/tools/registry/info-economy.ts:330-343`. That caveat is
+resolved in current source (though RG-04 shows the guard is quantity-bypassable). The prompt's other
+resolved items were also re-derived: `publishedSensorNoiseMultiplier` is used by
+`moistureNoiseMultiplier` (`sensor-irrigation.ts:187`), field existence is checked before cash
+(`info-economy.ts:315-326`), and install ids are unique (`369-376`).
 
-## Queries / commands used
+## Documents read
 
-`rg` was unavailable; equivalent patterns were run with the grep tool and `grep -rn` in the repo:
+- `lat.md/information-programs.md` (Sensors and subscriptions, Information dating),
+  `lat.md/catalog-domains.md` (Water, sensors, and contracts), `lat.md/precision-agronomy.md`
+  (Variable rate), `README.md`/`CHANGELOG.md` sensor entries.
+- Prompt-referenced docs that do not exist in this checkout: `lat.md/plan-prompts.md`,
+  `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`,
+  `lat.md/navigation.md`. They are absent from the 58 files under `lat.md/`; the prompt's
+  "Land and water entities" contract section could therefore not be read locally. This is a
+  documentation-availability limitation, not a source finding.
 
-- `createInstalledSensor|duplicateActiveSensor|sensorResidualCents|SENSOR_CATALOG|publishedSensorNoiseMultiplier|sensorAppliesToField|sensorNoiseMultiplier|sensorKindsForFocus|weatherSensorMultiplier|marketSensorMultiplier|scoutingSensorMultiplier|activeSensors`
-- `sensorIrrigationAdvice|moistureNoiseMultiplier`
-- `settleVariableIrrigation|withIrrigationSettlement|variableIrrigationZoneFactors`
-- `state.sensors|active: false`
+## Source files read
 
-## Evidence-class summary
+`src/farmbench/engine/info-sensors.ts`, `info-state.ts`, `scouting.ts`, `pests.ts`,
+`sensor-irrigation.ts`, `imagery.ts`, `scoring.ts`, `automation-assets.ts`,
+`state/invariants-sensing-marketing-water.ts`, `state/types.ts`,
+`tools/registry/info-economy.ts`, `info-value.ts`, `info-common.ts`, `info-records.ts`,
+`field-work.ts`, `info-advice.ts`, `tools/registry.ts`, `tools/registry-types.ts`,
+`tools/input-schema-fallbacks.ts(.json)`, `runner/dispatcher.ts`, `runner/tool-validation.ts`,
+`catalog/sensors.ts`, `catalog/data/sensors/sensors.json`, `public/catalog.ts`.
 
-- source-verified: all stage traces and RG-10..RG-15.
-- committed-artifact: prompt text for RG-15.
-- runtime-probed: none.
-- historical: none used for current status.
+## Environment limitations
 
-## Verdict recap
+- `lat locate` / `lat search` returned no sections in this checkout; direct reads were used, as the
+  prompt permits.
+- No EIO was encountered; no path was skipped.
+- The bundled `catalog/data/sensors/sensors.json` is not consumed by the engine; it is only loaded
+  for the public catalog export (RG-06).
 
-Overall **Partially functional**. Technical **Partially functional**; economic **Not demonstrated**
-(18,000¢ purchase is carried at 9,000¢ under the forced-liquidation haircut, and scouting value is
-unproven).
+## Method limits
 
-## Enhancement pass
-
-Re-verified against current source (`info-sensors.ts`, `info-economy.ts`, `info-records.ts`,
-`sensor-irrigation.ts`, `scoring.ts`):
-
-- RG-10: `rain_gauge` maps to public kind `soil_moisture` (`info-records.ts:29-38`), which
-  `moistureNoiseMultiplier` accepts (`sensor-irrigation.ts:171-173`); `sensorKindsForFocus('moisture')`
-  also includes `field_sensor` (`info-sensors.ts:209-211`).
-- RG-11: `active: true` is never cleared; `sensorCapitalCents` counts it (`scoring.ts:234-240`).
-- RG-12: one duplicate guard then a `quantity`-sized loop (`info-economy.ts:329-374`);
-  `moistureNoiseMultiplier` does not dedupe.
-- RG-13: `coverageAcres` is copied (`info-sensors.ts:150`) but read by no multiplier.
-- RG-14: handler aliases (`info-economy.ts:281`) absent from `TOOL_ARG_ALIASES`.
-- RG-15: `duplicateActiveSensor` has a caller at `info-economy.ts:330`; the four named lat.md files
-  are absent; the stage-3 "not moisture" statement contradicts source.
-
-Could not be re-verified: the economic return of sharper scouting (needs a dispatcher run) and
-whether the gauge's moisture-advice contribution is intentional (a documentation question).
-Queries used (read/grep only): `rain_gauge`, `sensorKindsForFocus`, `moistureNoiseMultiplier`,
-`toSensorState`, `sensorResidualCents`, `active: false`, `recalibrat`.
-
-Evidence-class summary: source-verified - all six findings; committed-artifact - prompt text for
-RG-15; runtime-probed - none; historical - none relied on.
+Source-derived arithmetic proves the NAV and noise relationships above but cannot prove a
+dispatcher path succeeds at runtime. Economic viability is reported separately from technical
+support and is not demonstrated.

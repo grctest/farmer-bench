@@ -1,122 +1,120 @@
-# Fusarium head blight (`fusarium_head_blight`) — findings and fixes
+# Fusarium head blight - findings and fixes (fresh audit)
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon. Runtime: **not re-probed**. Severity per the brief's rubric.
+Fixed setup: seed 42, `realism_v1`, standard diversified farm, 365-day horizon. Runtime: **not re-probed**. Severity per the brief rubric. Prior-run ids are preserved where the independently re-derived finding matches; every status below is re-verified in current source.
 
 ---
 
-## FB-1 — Winter wheat head-blight never reaches `mycotoxinRiskIndex`
+## FB-1 - Whole-field winter-wheat harvest never stamps DON (Medium)
 
-- **Severity:** High
 - **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/crop-completion-harvest.ts:973-978` (`donRiskPct` and `fusariumRejected` set only when `crop.id === 'barley'`); consumer `src/farmbench/engine/drying.ts:918` (`mycotoxinRiskIndex` reads `donRiskPct`).
-- **Why it matters:** the mycotoxin authority and its docs claim a cool dry bin cannot hide head-blight risk. For winter wheat, no `donRiskPct` is stamped on the lot, so `mycotoxinRiskIndex(lot.moisturePct, …, {donRiskPct})` has nothing to raise the floor with. A high-pressure unsprayed winter-wheat head-blight season can pass with a mycotoxin index of near zero. This is a food-safety/compliance gap and contradicts the single-authority design (`crop-quality.ts:1871`, `donAdjustedMycotoxinRisk`).
-- **Exact fix:** in the `winter_wheat || barley` branch, set `donRiskPct = Math.round(diseasePressure * 100)` for both crops (not only barley), and stamp it on the lot (`crop-completion-harvest.ts:1329` already carries it when defined). Keep `fusariumRejected`/malting logic barley-only if desired.
-- **Regression scenario (positive):** winter wheat harvested at `diseasePressure = 0.6` yields a lot with `donRiskPct ≈ 60` and a raised `mycotoxinRiskIndex` at sale.
-- **Regression scenario (negative):** winter wheat with dry heads (`diseasePressure = 0`) keeps no `donRiskPct` and a zero mycotoxin floor contribution.
-- **Re-verified:** `crop-completion-harvest.ts:973-978` (barley-only stamp), `:1329` (lot carries it), `drying.ts:918-960`, `crop-quality.ts:2641-2662` (source-verified).
-- **Fix assessment:** valid as written.
+- **Location:** `src/farmbench/engine/crop-completion-harvest.ts:973-979` (`donRiskPct` and `fusariumRejected` set only when `crop.id === 'barley'`), lot stamp `:1326`, consumer `src/farmbench/engine/drying.ts:1331` (`mycotoxinRiskIndex` reads `donRiskPct` via `mycotoxinRiskContextForLot` `:1274-1294`).
+- **Why it matters:** the mycotoxin authority is advertised as a floor a cool dry bin cannot hide. On the whole-field path a winter-wheat lot carries no `donRiskPct`, so its head-blight risk never raises the index. The zoned path already does it for both crops (`src/farmbench/engine/crop-zone-commit.ts:531-532`), proving the intended contract and the inconsistency. Reachability: zoned fields settle through `settleZonedHarvest` (`crop-zone-commit.ts:1049`, fanned out at `scheduler/index.ts:2582-2594`); the whole-field path applies on fields without zones (e.g. a non-spatial ruleset).
+- **Exact fix:** in the `winter_wheat || barley` branch set `donRiskPct = diseasePressure > 0 ? Math.round(diseasePressure * 100) : undefined` for both crops and keep `fusariumRejected`/malting logic barley-only.
+- **Positive regression:** winter wheat harvested with `diseasePressure = 0.6` on a zone-less field yields `donRiskPct = 60` and a raised `mycotoxinRiskIndex` at sale.
+- **Negative regression:** dry heads (`diseasePressure = 0`) leave no `donRiskPct` and an unchanged index.
 
 ---
 
-## FB-2 — No crop-bound fungicide window for winter wheat
+## FB-2 - No crop-bound fungicide window for winter wheat (Medium)
 
-- **Severity:** Medium
 - **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/pests.ts:1250-1282` (`CROP_SPRAY_WINDOWS` lacks `winter_wheat`).
-- **Why it matters:** `fusarium_head_blight` hosts winter wheat, and the harvest branch protects it, but the agent gets a flowering fungicide-window alert only for barley. Winter wheat head-blight spray timing is a hidden prerequisite.
-- **Exact fix:** add a `winter_wheat` rule (`profileId:'fusarium_head_blight'`, `enablingTool:'spray_field'`, flowering-relative window, `actionPressure` from the profile's `actionThreshold`). Update `CROP_SPRAY_WINDOWS`'s keyed type accordingly.
-- **Regression scenario (positive):** winter wheat at flowering with pressure ≥ threshold raises a window alert with a `deadlineDay`.
-- **Regression scenario (negative):** outside the window or below threshold → no alert.
-- **Re-verified:** `pests.ts:1237-1282` (rule type and `CROP_SPRAY_WINDOWS` still lack `winter_wheat`), `observe-alerts.ts:1292-1299` (source-verified).
-- **Fix assessment:** valid; the keyed type at `pests.ts:1238` must be widened with the entry.
+- **Location:** `src/farmbench/engine/pests.ts:1237-1282` (`CropSprayWindowRule.cropId` union and `CROP_SPRAY_WINDOWS` lack `winter_wheat`); consumer `src/farmbench/engine/observe-alerts.ts:1310-1328`.
+- **Why it matters:** winter wheat is a host and is protected at harvest, but only barley gets the flowering-relative window alert with a deadline. The wheat spray timing is a hidden prerequisite.
+- **Exact fix:** widen the union at `pests.ts:1238` and add a `winter_wheat` rule (`profileId: 'fusarium_head_blight'`, `enablingTool: 'spray_field'`, 7/7 days around flowering, `actionPressure` from `PEST_PROFILES.fusarium_head_blight.actionThreshold`).
+- **Positive regression:** winter wheat at flowering with pressure >= 0.16 raises `crop:spray_window:winter_wheat:<field>` with `deadlineDay`.
+- **Negative regression:** outside the window or below action pressure yields no alert.
 
 ---
 
-## FB-3 — The profile's 0.3 max loss is not consumed by settlement
+## FB-3 - Published 0.3 max loss does not bound the head-timing settlement (Medium)
 
-- **Severity:** Medium
 - **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/crop-quality.ts:1973-1988` (`fusariumTimingAdjustment` hardcodes value factors and grade thresholds, independent of `PEST_PROFILES['fusarium_head_blight'].maxYieldLossPct`).
-- **Why it matters:** the audit prompt expects the 0.3 maximum loss to price the head-timing settlement. In reality the curve is fixed (`1+0.05(1-p)`, `0.7-0.1p`, `0.88`, `0.6`) and never reads the profile, so changing the profile's max loss has no settlement effect. The published band and the applied band can diverge.
-- **Exact fix:** pass `profile.maxYieldLossPct` into `fusariumTimingAdjustment` (or derive the untreated value factor as `1 - pressure*maxLoss`) so the profile is the single source of truth.
-- **Regression scenario (positive):** raising `maxYieldLossPct` lowers the harvest value factor monotonically at fixed pressure.
-- **Regression scenario (negative):** a zero-pressure harvest is unaffected by the profile value.
-- **Re-verified:** `crop-quality.ts:1964-1989` (source-verified) - the curve still hardcodes `1+0.05(1-p)`, `0.7-0.1p`, `0.88` and `0.6` and never reads the profile.
-- **Fix assessment:** valid as written.
+- **Location:** `src/farmbench/engine/crop-quality.ts:1968-1993` (`fusariumTimingAdjustment` hardcodes `0.7 - pressure*0.1`, `0.88`, `1 + 0.05*(1-pressure)` and never reads `PEST_PROFILES.fusarium_head_blight.maxYieldLossPct`).
+- **Why it matters:** at pressure 1 the value factor is 0.6 (40% loss) and at 0.5 it is 0.7 (30%), while the profile publishes 0.3 as the maximum. Changing the profile does not change settlement, so the published band and the applied band can diverge.
+- **Exact fix:** pass the profile (or its `maxYieldLossPct`) into `fusariumTimingAdjustment` and derive the untreated factor as `1 - pressure * maxYieldLossPct`, keeping the sprayed premium bounded.
+- **Positive regression:** raising `maxYieldLossPct` lowers the harvest value factor monotonically at fixed pressure.
+- **Negative regression:** zero-pressure harvest is unchanged by the profile value.
 
 ---
 
-## [INVALIDATED] FB-4 — Harvest-stage profile gate can drop the pest-economics report
+## FB-5 - Pest threshold alert uses a constant crop value (Low)
 
-- **Severity:** Low
 - **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/crop-completion-harvest.ts:1235-1253` (`settlementProfile` via `profileForCropState` with `stand.stage`).
-- **Why it matters:** `fusarium_head_blight.susceptibleStages = ['flowering']`; at `mature` harvest `settlementProfile` is usually undefined unless stamped, so `pestEconomics` is omitted from the report even though the timing loss was applied. Reporting inconsistency, not a loss miss.
-- **Exact fix:** for the report, allow the persisted/season profile (or compute the economics from the same profile used by the branch).
-- **Regression scenario (positive):** a mature wheat harvest with head-blight history still reports pest economics.
-- **Regression scenario (negative):** a clean crop reports none.
-- **Invalidation:** already fixed. `crop-completion-harvest.ts:1235-1244` passes
-  `field.cropQuality.settledPestProfileId`, and `pests.ts:539-543` returns the
-  persisted profile before the stage gate; `agronomy.ts:2059-2073` stamps it
-  every Night during flowering. The report is therefore produced when a
-  head-blight stand was settled, not dropped by the mature-stage gate.
+- **Location:** `src/farmbench/engine/observe-views.ts:4426` calls `pestObservationAlerts(state)` with no catalog; fallback `src/farmbench/engine/pests.ts:593` (`PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000`).
+- **Why it matters:** the catalog-derived crop value (`pests.ts:600-610`) is bypassed in the live observation, so the economic threshold shown by the alert is not the crop's own.
+- **Exact fix:** thread the catalog through `ObservationOptions`/`buildObservationContext` and pass it at `observe-views.ts:4426`.
+- **Positive regression:** a barley alert computes its threshold from 42,750¢/acre.
+- **Negative regression:** without a catalog the fallback is used and labelled.
 
 ---
 
-## FB-5 — Live pest alert uses a constant crop value
+## NEW-01 - DON risk ignores head-spray protection (Medium)
 
-- **Severity:** Low
 - **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/observe-views.ts:3428` (`pestObservationAlerts(state)` without catalog); fallback `src/farmbench/engine/pests.ts:593`.
-- **Why it matters:** the crop-specific value fix (V-04) does not reach the live observation call, so thresholds use `100_000` regardless of crop.
-- **Exact fix:** thread the catalog through `ObservationOptions`/`buildObservationContext` and pass it here.
-- **Regression scenario (positive):** a live alert for barley uses the barley crop value.
-- **Regression scenario (negative):** absent catalog, the fallback is used and labelled.
-- **Re-verified:** `observe-views.ts:3428` still calls `pestObservationAlerts(state)`
-  without a catalog; fallback at `pests.ts:593` (source-verified).
-- **Fix assessment:** valid; same fix as `potato-late-blight/PB-4` - thread the
-  catalog once rather than patching each report separately.
+- **Location:** `src/farmbench/engine/crop-completion-harvest.ts:973-979` (`donRiskPct = round(diseasePressure * 100)` regardless of `sprayedAtHead`), `src/farmbench/engine/crop-quality.ts:1868` (`MALTING_DON_REJECT_RISK_PCT = 50`), refusal `crop-quality.ts:2316-2324`.
+- **Why it matters:** a timely head fungicide protects grade/value but not the toxin stamp. At pressure >= 0.5 the barley lot is refused at every outlet even after a compliant spray, so the treatment's advertised benefit does not reach the toxin authority.
+- **Exact fix:** apply the profile's `treatmentEfficacy` to the pressure used for `donRiskPct` when `sprayedAtHead` (e.g. `round(diseasePressure * (1 - 0.6 * protectedShare) * 100)`), leaving the unsprayed value unchanged.
+- **Positive regression:** sprayed barley at pressure 0.6 stamps `donRiskPct < 50` and stays eligible.
+- **Negative regression:** unsprayed at 0.6 stamps 60 and is refused; dry heads stamp nothing either way.
 
 ---
 
-## New findings (enhancement pass)
+## NEW-02 - The 2,400¢/acre control cost is not what a treatment charges (Medium)
 
-## NEW-01 — Head-spray protection is not reflected in DON risk
-
-- **Severity:** Medium
 - **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/crop-completion-harvest.ts:973-978`
-  (`donRiskPct = Math.round(diseasePressure * 100)` regardless of
-  `sprayedAtHead`); `src/farmbench/engine/crop-quality.ts:1912-1917`,
-  `:1864` (`MALTING_DON_REJECT_RISK_PCT = 50`); sale cap
-  `src/farmbench/engine/market-sale-paths.ts:509-511`.
-- **Why it matters:** a fungicide booked at heading protects grade and value
-  through `fusariumTimingAdjustment`, but the DON risk stamped on the lot is the
-  raw pressure. At pressure ≥ 0.5 the lot is still rejected to feed/sample for
-  DON even after a timely 2,400¢/acre spray, so the spray's advertised benefit
-  does not reach the toxin authority.
-- **Exact fix:** pass `sprayedAtHead` into the DON computation and apply the
-  profile's `treatmentEfficacy` to the pressure used for `donRiskPct`
-  (for example `donRiskPct = round(diseasePressure * (1 - efficacy * protectedShare) * 100)`),
-  keeping the unsprayed value unchanged.
-- **Positive regression scenario:** sprayed barley at `diseasePressure = 0.6`
-  yields `donRiskPct` below 50 and stays malting-eligible; unsprayed at the
-  same pressure yields 60 and is rejected.
-- **Negative regression scenario:** a dry head with zero pressure keeps no
-  DON contribution whether sprayed or not.
+- **Location:** `src/farmbench/engine/pests.ts:415` (profile cost), `src/farmbench/engine/crop-operations.ts:932-971` (spray posts product inventory value), `src/farmbench/catalog/data/products/crop_protection.json:36-44` (`fungicide-generic` 4,100¢/L), `src/farmbench/engine/application-constraints.ts:741-753` (max 1 L/ac), and `src/farmbench/engine/agronomy.ts:773-815` (`weedCompletionCharges` applies `pestTreatmentChargeCents` to `operation === 'weed'` with a settled profile).
+- **Why it matters:** the advisory threshold and the harvest stamp use 2,400¢/acre, but the actual pass costs the catalog product value (up to 4,100¢/acre at full rate) plus machine cost; conversely, a herbicide weed pass on a field whose settled profile is fusarium is billed 2,400¢/acre instead of the weed-ladder 2,800¢. The economics the agent sees and the economics it pays disagree.
+- **Exact fix:** either charge the profile's published application cost on a matching `spray_field` completion (per-acre, state-derived) or make `pestTreatmentDecision`/`pestSettlementEconomics` read the realized catalog cost; restrict `weedCompletionCharges` to weed-kind profiles (`candidate.kind === 'weed'`) so a disease profile never prices a weed pass.
+- **Positive regression:** a fusarium fungicide pass debits the same per-acre cost the threshold used.
+- **Negative regression:** a weed pass on a fusarium-settled field is priced by the weed ladder, not the disease profile.
 
 ---
 
-## Enhancement pass summary
+## NEW-03 - Persisted infection pressure is a last-tick snapshot, not the flowering-window maximum (Medium)
 
-| Finding | Disposition | Basis |
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/crop-zones.ts:1944-1959` (pressure computed per tick), `src/farmbench/engine/agronomy.ts:1934-1936` (telemetry written only when `infectionPressure > 0`, overwriting the prior value), persisted field `stand.infectionPressure` consumed at `crop-completion-harvest.ts:949-979`.
+- **Why it matters:** the harvest grade/DON consequence reads whichever wet flowering tick last had positive pressure. A severe early-flowering infection followed by a milder wet day is replaced by the milder number; a dry tail preserves the earlier value only because zero writes are skipped. There is no accumulation or max, so the settled loss is not monotone in outbreak severity.
+- **Exact fix:** persist a rolling maximum (or an accumulated infection integral) on the stand during `susceptibleStages`, and settle from that value; keep the latest-read field for observation.
+- **Positive regression:** two wet flowering days at 0.8 then 0.3 settle at 0.8.
+- **Negative regression:** a single dry day does not change the persisted maximum.
+
+---
+
+## NEW-04 - No beneficial release can target the head-blight guild (Medium)
+
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/beneficials.ts:24-57` (`BENEFICIAL_PROFILES.targetPestIds` are only `soybean_aphid`/`corn_rootworm`), `:310-326` (`cropRelevantPestIds`/`beneficialTargetsCrop`), `:149-151` (`INCOMPATIBLE_BENEFICIAL`), consumer `src/farmbench/engine/agronomy.ts:1687-1692`.
+- **Why it matters:** the documented beneficial-suppression path is structurally inert for `fusarium_head_blight` on both hosts because every release is refused before any ledger write. The agent's only in-season disease lever is chemistry.
+- **Exact fix:** add at least one beneficial profile targeting `fusarium_head_blight` (with a provisional register row), or make the refusal data name which guilds are unsupported so the agent stops retrying.
+- **Positive regression:** a release targeting the head-blight guild is accepted on wheat and lowers the suppression factor.
+- **Negative regression:** an unrelated beneficial is still refused with `INCOMPATIBLE_BENEFICIAL` and no ledger move.
+
+---
+
+## NEW-05 - `pestDailyGrowth` is a dead export (Low)
+
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/pests.ts:1062-1108`; no caller in `src/` (the live pressure path uses `advancePestPressure` + `pestWeatherGrowthFactor`).
+- **Why it matters:** a published helper with no caller invites audits or agents to credit it as live growth; it also duplicates part of the wetness math.
+- **Exact fix:** delete it, or mark it explicitly advisory with a doc comment and a test-only consumer.
+- **Positive regression:** a caller-census test asserts every exported pest helper has a caller or an advisory label.
+- **Negative regression:** removing it leaves the live pressure path bit-identical.
+
+---
+
+## Summary
+
+| Finding | Severity | Status |
 |---|---|---|
-| FB-1 | Confirmed (High) | `crop-completion-harvest.ts:973-978`, `drying.ts:918-960` |
-| FB-2 | Confirmed (Medium) | `pests.ts:1237-1282`; no winter-wheat window |
-| FB-3 | Confirmed (Medium) | `crop-quality.ts:1964-1989` |
-| FB-4 | Invalidated | persisted profile threaded at `crop-completion-harvest.ts:1240-1242` |
-| FB-5 | Confirmed (Low) | `observe-views.ts:3428`, `pests.ts:593` |
-| NEW-01 | New (Medium) | DON ignores head-spray protection |
+| FB-1 | Medium | Open |
+| FB-2 | Medium | Open |
+| FB-3 | Medium | Open |
+| FB-5 | Low | Open |
+| NEW-01 | Medium | Open |
+| NEW-02 | Medium | Open |
+| NEW-03 | Medium | Open |
+| NEW-04 | Medium | Open |
+| NEW-05 | Low | Open |
 
-Counts: confirmed 4, corrected 0, invalidated 1, new 1 (superseded 0,
-needs-runtime 0). Runtime was not re-probed.
+Counts: 0 Critical, 0 High, 7 Medium, 2 Low. Runtime was not re-probed.

@@ -1,19 +1,15 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-**Verdict: Pass (source-derived); runtime not re-probed.**
+A second season terminates without harness faults; guard paths fail safely and
+support cost is separate from economic viability.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Second season of the same structure/fuel/power tools |
-| Handler | Optional seams default empty; `power` absent is neutral (`power-system.ts:217`) |
-| Engine mutation | none that traps the harness |
-| Scheduler / Night caller | `advancePowerNight` returns cleanly when grid is up (`:344-348`); `advanceProtectedNight` returns when no structures (`protected-cultivation.ts:295`) |
-| Persisted state | optional records |
-| Observation | n/a |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | guard paths return typed codes without mutation |
-| Exact source symbol | `advancePowerNight`, `advanceProtectedNight` |
-| Evidence class | source-derived |
+## Assessment
 
-Guard paths fail safely (e.g. `reportGridOutage` returns `ALREADY_OUT`/`VALIDATION_ERROR`, `power-system.ts:249-267`; structure repair returns `STRUCTURE_AT_FULL_CONDITION`, `machinery-repair.ts:490`). Support cost is separate from economic viability because the seams are opt-in. Two-season termination is not runtime-verified.
+- **Termination:** bounded structure/asset loops, capped incident and outage days.
+- **Fail safely:** insufficient cash, lien, in-use, unknown ids and capacity return codes; the protected-structure cap is the exception - it is accepted then throws at the invariant (F3).
+- **Second season:** condition/stamps/spoilage persist; protected structures persist; outage and fuel reserve re-roll per year.
+- **Economical:** no run executed. Capital (barn 2.5M, shed 2.0M, hopper 0.8M, fuel tank 0.3M, water system 0.5M, fence 0.4M cents) and upkeep against shelter/service benefit are not measured here.
+
+## Verdict
+
+Repeatable in source structure; economic viability not verifiable without a run.

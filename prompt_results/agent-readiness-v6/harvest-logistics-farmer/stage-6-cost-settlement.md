@@ -1,31 +1,36 @@
-# Stage 6 — Cost settlement
+# Stage 6 - Cost settlement
 
-Reconcile crew bookings, contractor expenses, scheduler fuel/wear,
-repair/downtime, and harvested quantity/value to one ledger and NAV.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | no separate tool; settlement runs inside handlers/Night |
-| Reachable | Pass | source-verified | same as stages 2-3 |
-| Executed | Pass | source-verified | `postLedgerEntry` `src/farmbench/engine/ledger.ts`; `settleDueContractorBookings` `src/farmbench/engine/coop-system.ts:963` |
-| Effective | Pass | source-verified | immediate crew debit `harvest-logistics.ts:161-173`; scheduled contractor items settled Night |
-| Observable | Pass | source-verified | ledger + `get_financial_report` |
-| Settled/durable | Pass | source-verified | balanced entries; `assertLedgerBalanced` |
-| Repeatable | Pass | source-verified | booking cost posted once at booking |
+| Cost | Immediate | Deferred | Night owner |
+|---|---|---|---|
+| `manage_harvest crew` | cash posted at booking (`src/farmbench/engine/harvest-logistics.ts:161-201`) | none | none |
+| `hire_contractor` | when `bookOnly` false / immediate | `scheduled` contractor booking items | `settleDueContractorBookings` (`src/farmbench/engine/coop-system.ts:967-...`) called from `src/farmbench/engine/labor-system.ts:563` |
+| Cancellation | 25% forfeiture at cancel (`contractor-capacity.ts:472-487`, `registry/machinery.ts:2014-2030`) | - | standing -3 on expired/missed |
+| Scheduler fuel/wear | per operation completion | - | machinery Night (`machinery-system.ts`) |
+| Repair/downtime | repair orders | parts delay via `readyTick` | `completeReadyRepairs` (`machinery-system.ts:272,1071`) |
+| Harvest quantity/value | lot at completion (`crop-completion-harvest.ts:1292-1335`) | - | NAV (`scoring.ts:1063`) |
 
-## Trace
+## Duplicate-charge checks
 
-- Immediate: `manage_harvest` crew = `contractor_expense` debit / cash credit.
-- Deferred: `hire_contractor` bookings settled by the Night caller
-  (`labor-system.ts:516`).
-- Scheduler: fuel/wear from `postWorkOrderCosts` `src/farmbench/engine/scheduler/index.ts`.
-- Harvested value: lot from `harvestToInventory` `src/farmbench/engine/harvest.ts:811-969`.
-- NAV: `computeNav` `src/farmbench/engine/scoring.ts`.
-- Duplicate charge check: `manage_harvest` posts once per booking; no cart/fuel
-  charge exists; contractor settlement is once-keyed.
-- Source symbols: `src/farmbench/engine/ledger.ts#postLedgerEntry`,
-  `src/farmbench/engine/coop-system.ts#settleDueContractorBookings`.
+- **Crew labour:** charged at booking and again at hand-harvest completion
+  (H33-R2). No once-key spans the two.
+- **Crew gate:** the booking record is consumed by nothing, so it is not
+  released after the harvest; it stays for `days` and can satisfy a later gate
+  (H33-R3).
+- **Contractor booking:** `settleDueContractorBookings` charges each item once
+  (notice id guard, `coop-system.ts:1000-1010`) and expires stale items with a
+  forfeiture rather than leaving a silent liability.
+- **Fuel/wear:** one machinery Night owner; no logistics record posts fuel.
+- **Reconciliation:** the harvest lot value and the elevator ticket reconcile
+  to posted cash in the elevator path
+  (`src/farmbench/tools/registry/logistics.ts:2010-2028`).
 
-Stage verdict: **fully functional** for the paths that post (source-verified).
+## Stage verdict
+
+**Partially functional.** Contractor, fuel, wear, repair and NAV settlement are
+single-owner and durable; custom-crew labour is double-charged and its record is
+never consumed.

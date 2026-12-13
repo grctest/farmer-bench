@@ -1,30 +1,21 @@
 # Stage 3 - Lock metadata
 
-Does a locked tool report `lockedUntilPhase` so the agent knows when to retry?
+## What the locked call returns
 
-## Evidence matrix
+`rejectedToolEnvelope(session, 'LIMIT_REACHED', { tool, reason, lockedUntilPhase: 'next phase', ...phaseLockRecovery(session) })` at `dispatcher.ts:1253-1263` (and the unknown-tool variant at `:1075-1085`). `phaseLockRecovery` (`dispatcher.ts:150-159`) advances a copy of the clock to the next phase (skipping reflection to morning) and returns `clearingPhase` and `expectedRecoveryTick`.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | On the `LIMIT_REACHED` rejection payload. |
-| Reachable | Yes | Third identical failing call. |
-| Executed | Yes | Pre-check at `dispatcher.ts` 1239-1255; post-failure lock at 1592-1597. |
-| Effective | Yes | Locked calls stay rejected for the phase. |
-| Observable | Yes | `lockedUntilPhase: 'next phase'`, `clearingPhase`, `expectedRecoveryTick`. |
-| Settled/durable | Partial | In-memory; cleared at phase advance (793-795, 1406-1408, 1555-1557, 1581-1583). |
-| Repeatable | Yes | Failure key is `name:canonicalHash(args)`. |
+## Is the lock real?
 
-## Trace
+- The lock is checked before the handler (`dispatcher.ts:1250-1266`), keyed by `failureKey = name:canonicalHash(args)` (`:1069`), so argument key order cannot evade it.
+- Counts increment on non-ok handler results (`:1612-1617`) and lock at 3 (`:1615-1617`).
+- Counts and locks are cleared when the phase actually changes or closes: `end_phase` success (`:1601-1603`), sleep (`:1575-1577`), `end_day`/`advance_one_day` (`:1426-1428`), and round-budget closure (`:804-806`). That makes `lockedUntilPhase: 'next phase'` accurate.
+- Batch rollback deliberately keeps strikes monotonic (`runner/session-snapshot.ts:122-134`), so a failed batch cannot erase its lock progress.
 
-- **Tool/schema:** any tool.
-- **Handler:** `invokeToolCore`.
-- **Engine mutation:** `session.failureCounts` / `session.lockedCalls`.
-- **Scheduler/Night caller:** N/A.
-- **Persisted state/invariants:** session-only, not persisted.
-- **Observation/alert:** rejection payload; `get_observation` `phaseLocks` (`PhaseLockView`, `tool-codes.ts` 113-119).
-- **Source symbol:** `src/farmbench/runner/dispatcher.ts#phaseLockRecovery` (150-159), `#invokeToolCore` (1239-1255, 1592-1597).
-- **Evidence class:** source-verified.
+## What works
 
-## Result
+The lock metadata is complete and correct for handler-level failures, and the observation repeats it (`PhaseLockView`).
 
-Functional. `lockedUntilPhase` is a literal `'next phase'`, accompanied by the derived `clearingPhase` and `expectedRecoveryTick`. Note `phaseLockRecovery` for a reflection phase loops until `morning` (154-158), so the reported clearing phase is actionable.
+## What is missing
+
+- Lock metadata is not attached to the horizon `LIMIT_REACHED` (`dispatcher.ts:1334-1346`, `:1384-1396`) - correct, because that is not a phase lock, but the code name is shared.
+- Repeated identical `VALIDATION_ERROR` calls never lock (F3), so the agent can burn its round budget on the same malformed call without the documented three-strike protection.

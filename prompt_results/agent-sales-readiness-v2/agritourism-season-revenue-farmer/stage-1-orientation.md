@@ -1,24 +1,42 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Does the status/offer tool disclose offerings, season, headcount gate and the policy requirement?
+Does the status and offer tool disclose offerings, season, headcount gate and the policy
+requirement?
 
-**Result: partially functional (disclosure gap).**
+- Probe command (intended): `bun run farmbench smoke --seed 1`, then
+  `get_enterprise_status` and `offer_agritourism {offeringId: "u_pick", heads: 60}`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (read-only path; source-only audit).
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured.
+- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` - the
+  `offer_agritourism` entry :150-190 and `get_enterprise_status` :421-560.
+- `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` :35-76,
+  `MAX_AGRITOURISM_HEADS_PER_DAY` :264, `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` :266,
+  `MAX_AGRITOURISM_EVENTS` :258.
 
-## Evidence matrix
+## Verdict: advisory-only
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| Tool exists and accepts `offeringId`/`heads` | `offer_agritourism` | src/farmbench/tools/registry/diversification.ts:150-187 | source-verified |
-| Status publishes the offering catalogue (price, season, per-offering max heads) | `get_enterprise_status` → `offerings` | src/farmbench/tools/registry/diversification.ts:555 | source-verified |
-| Per-offering season window and max heads are in the catalogue | `AGRITOURISM_OFFERINGS` | src/farmbench/engine/diversified-enterprises.ts:33-74 | source-verified |
-| >20-head non-crop policy requirement | `nonCropCoverageForAgritourism` | src/farmbench/engine/programs.ts:1102-1122 | source-verified |
-| Farm-wide 80 head/day and 8 owner-hour/day caps | `MAX_AGRITOURISM_HEADS_PER_DAY`, `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` | src/farmbench/engine/diversified-enterprises.ts:264-266 | source-verified |
+Works:
 
-## Trace notes
+- `get_enterprise_status` returns the persisted events and the full
+  `AGRITOURISM_OFFERINGS` map, so the agent can read each offering's label, price per
+  head, labour minutes, per-offering max heads, season start/end and standing delta.
+- The offer tool names the season and headcount in its description and returns the engine
+  revenue on success.
 
-The offering catalogue is exposed, including each offering's season and per-event head cap. But the status payload does **not** publish the >20-head non-crop policy requirement, the 80 head/day farm cap, the 8 owner-hour/day cap, or today's already-booked heads/hours. The agent only learns these from an `INSURANCE_REQUIRED`/`CAPACITY_EXCEEDED` rejection. Recoverable, but hidden until failure.
+Missing:
+
+- The status does not report the non-crop policy requirement or current coverage versus
+  the per-head exposure, the aggregate daily caps (80 heads, 8 owner-hours), or the
+  standing factor applied to gross. An agent cannot see the gates it must satisfy before
+  trying, and must discover them by failure (`INSURANCE_REQUIRED`, `CAPACITY_EXCEEDED`).
+- `offer_agritourism` accepts no `heads` default warning: omitting `heads` silently hosts
+  a one-head event (`numberArg(input, 'heads', 1)`, diversification.ts:172).
+
+Fix: add a `gates` block to the enterprise status (season window, remaining heads and
+owner hours, required liability cover and whether an active policy meets it, standing
+factor) and require `heads` explicitly.
+
+Findings: F66-03, F66-04.

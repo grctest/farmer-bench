@@ -1,33 +1,47 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation: can the agent see flood risk, incident status and at-risk assets?
 
-The agent must see flood risk, incident status and at-risk equipment or cold stores.
+## What works (source-verified)
 
-## Evidence matrix
+- `get_incident_status` (`src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries`,
+  order 95.3, phase `*`, read-only) returns every incident, `incidentAlerts` (kind, status,
+  remaining actions, deadline day, enabling tool `respond_to_incident`) and a farm-wide
+  containment percentage. It reads the same `state.extendedSystems.incidents` the engine writes.
+- `get_observation` folds `incidentAlerts(state)` into its alert list and publishes an
+  `incidents` view with status, remaining actions, deadline, daily loss and a response score, plus
+  a `floodProtected` count of machines/structures
+  (`src/farmbench/engine/observe-views.ts`, composed with `incidentAlerts` at the observation tail).
+- Event orientation exists: `get_events` (raw records, `action=summary` staged summaries) and
+  `get_events_summary` use `eventStage`/`summarizeEventBreadth`
+  (`src/farmbench/tools/registry/events.ts#eventsToolEntries`,
+  `src/farmbench/engine/events-breadth.ts#summarizeEventBreadth`). Watch/warning notices for the
+  next seeded events are emitted by `stagedEventNotices`
+  (`src/farmbench/engine/events.ts#stagedEventNotices`) through `nextScheduledEvent`.
+- Static parcel exposure is readable: a catalog `flood_risk` parcel surfaces `floodRisk: true` with
+  a note in `get_field_status` and land auctions
+  (`src/farmbench/tools/registry/observability.ts`, `land-auctions.ts`).
 
-| Check | Result | Evidence |
-|---|---|---|
-| Incident status tool | Open incidents, playbook progress, containment rate | `src/farmbench/tools/registry/emergency-response.ts:97-118` |
-| Observation incidents | id, kind, status, remaining actions, deadline, loss/day | `src/farmbench/engine/observe.ts:2342-2354` |
-| Flood protection counts | Protected machines/structures | `src/farmbench/engine/observe.ts:2351-2354` |
-| Machine flood state | `floodSafe` in `get_machinery_status` | `src/farmbench/tools/registry/machinery.ts:769` |
-| Structure flood state | `floodProtected` per structure | `src/farmbench/engine/observe.ts:2265-2273` |
-| Cold-store state | **Not surfaced**; `coldStore` set only by an incident action | `src/farmbench/engine/emergency-response.ts:270-278` |
-| Alerts | `incidentAlerts`, `FLOOD_ASSET_DAMAGE` -> `protect_flood_assets` | `src/farmbench/engine/emergency-response.ts:652-679`; `observe-alerts.ts:3294` |
-| Evidence class | source-verified | |
+## What is broken or missing
 
-## Per-stage trace
+- **No live flood forecast an agent can act on.** The watch/warning notices are notices only;
+  `protect_flood_assets` checks `state.events` (an active or armed event), not the staged notice
+  (`src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`). The lead for a
+  flood is one day (`leadTicks = max(4, ceil(duration_ticks*0.25))` with `duration_ticks = 12`).
+- **No cold-store exposure view.** `coldStore` is only ever written by the power-outage playbook
+  action (`src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect`), so the agent
+  cannot see which structures are actually cold stores or what contents are at risk.
+- **No "losses remaining" readout.** After four unmitigated postings the loss stream silently
+  stops (`MAX_UNMITIGATED_LOSSES` in `advanceIncidentsNight`); neither the alert nor
+  `get_incident_status` says so.
+- Incident severity in `get_incident_status` is always `high` from `incidentAlerts`, even though
+  the event descriptor carried a real severity.
 
-- **Tool/schema:** `get_incident_status`, `get_machinery_status`, observation block.
-- **Registration/availability:** standard operations tools.
-- **Handler:** projects persisted incidents and asset flags.
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** `extendedSystems.incidents`, `floodSafe`, `floodProtected`.
-- **Observation/alert:** incident alerts point at `respond_to_incident`.
-- **Ledger/NAV:** none.
-- **Source symbol file:line:** `src/farmbench/engine/observe.ts:2342-2354`.
-- **Evidence class:** source-verified.
+## How to fix
 
-## Verdict
-
-**Partially functional.** Incidents and protection flags are visible, but at-risk cold stores are not identifiable: the only cold-store marker is set by an unrelated power-outage action.
+1. Feed staged flood notices into `protect_flood_assets` (treat a watch/warning notice id for
+   `flood` as a forecast window) or publish a `floodForecast` observation field with the
+   scheduled onset and let the tool read it.
+2. Stamp `coldStore` at structure construction/catalog time and publish a cold-store inventory
+   view with contents value; drop the `check_cold_chain` redefinition of every structure.
+3. Add `lossesRemaining` (and the cap) to `incidentAlerts` and `get_incident_status`, or remove
+   the cap (see FME-01).
+4. Report the descriptor severity in `incidentAlerts` instead of a constant.

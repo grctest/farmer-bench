@@ -1,30 +1,29 @@
 # Stage: combustion
 
-Design intent: an over-moisture bale must risk a one-night combustion loss, not just a quality note.
+Design intent: `lat.md/crops.md#Forage enterprise` says wet baling above the catalog severe-moisture gate risks a combustion loss of at most 20% in one night; the prompt asks for a real one-night loss, not just a quality note.
 
 ## Evidence matrix
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| Exposed | Yes | `combustionRiskPct` on the forage lot (`src/farmbench/engine/forage.ts:1090`). |
-| Reachable | Yes | set when moisture exceeds the crop safe-band ceiling (`:1027-1038`). |
-| Executed | Yes | nightly roll on the `forage.combustion` stream (`:734-796`). |
-| Effective | Yes | burns a share of the lot and posts a balanced loss (`:743-781`). |
-| Observable/recoverable | Yes | `FORAGE_COMBUSTION` notice with `manage_forage`/`sell_forage`. |
-| Settled/durable | Yes | inventory and ledger updated together. |
-| Repeatable/economical | Yes | per-night. |
+| Exposed | Yes | baling above the safe band stamps `combustionRiskPct` (`src/farmbench/engine/forage.ts:1025-1038`). |
+| Reachable | Yes | moisture between the safe-band ceiling and 22 is baled (severe gate refuses at 22, `:922-924`). |
+| Executed | Yes | Night rolls `uniform(seed, 'forage.combustion', day, lot)` (`:734-743`). |
+| Effective | Yes | a hit burns `share = min(0.2, 0.02 + risk/400)` of the lot and consumes inventory (`:747-761`). |
+| Observable/recoverable | Yes | `FORAGE_COMBUSTION` notice names the lot and points to `manage_forage`/`sell_forage` (`:782-794`). |
+| Settled/durable | Yes | balanced `losses` debit / `inventory` credit posting (`:762-781`). |
+| Repeatable/economical | Partial | risk is stamped at baling and never decays or clears (F-L2). |
 
 ## Per-stage trace
 
-- **Tool/schema:** baling at or above severe moisture is refused (`:922-924`), so risk is bounded below 100%.
-- **Engine mutation:** `fireRoll < combustionRiskPct/100`; `share = min(FORAGE_COMBUSTION_MAX_LOSS_SHARE, 0.02 + risk/400)` (`:743-750`).
-- **Scheduler/Night caller:** `advanceForageNight`.
-- **Persisted state/invariants:** burned kg removed from inventory; lot quantity reduced (`:759-761`).
-- **Observation/alert:** notice carries the action.
-- **Ledger/NAV:** `losses` debit / `inventory` credit (`:762-781`), so NAV and ledger agree for this loss.
-- **Source symbol:** `src/farmbench/engine/forage.ts#advanceForageNight`.
+- **Risk derivation:** `(moisture - safeCeiling) / (22 - safeCeiling) * 100`, clamped to 100 (`:1027-1038`); zero at or below the safe band.
+- **Roll:** independent per lot per day on the `forage.combustion` stream (`:734-742`).
+- **Loss:** bounded by `FORAGE_COMBUSTION_MAX_LOSS_SHARE = 0.2` (`:154`, `:747-750`); the value is posted at `lot.valueCentsPerKg` (`:762`).
+- **Ledger/NAV:** the posting reduces the `inventory` account; the inventory lot quantity is also reduced, so NAV falls.
+- **Sale gate:** `forageLotSaleBlockReason` refuses when `unsaleable` or moisture >= 22 or `haySiloHeatingRisk` (`:325-348`), but see F-L1.
+- **Source symbol:** `src/farmbench/engine/forage.ts#advanceForageNight` combustion block; `#haySiloHeatingRisk`.
 - **Evidence class:** source-verified.
 
 ## Notes
 
-This stage is fully functional: risk is state-derived from persisted moisture and the loss is posted.
+The combustion mechanic is live and correctly bounded: a wet bale can lose up to 20% in a night with a real ledger loss. It is not a mere quality note.

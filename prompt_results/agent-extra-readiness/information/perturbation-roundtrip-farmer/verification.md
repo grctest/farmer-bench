@@ -1,57 +1,35 @@
 # Verification
 
-## Fixed setup
+Run: unattended source-only audit under `prompt_results/_rerun/RULES.md`.
 
-Seed 42, current ruleset, "standard diversified farm", 365 days. No dispatcher probe, model provider, `bun test`, check chain, or lat CLI was run. Runtime evidence: **not re-probed**.
+## Verified from source
 
-## What was verified
+- `applyPromptPerturbation` is a pure string transform (`runner/perturbation.ts:206-236`)
+  called from `providers/prompt.ts:665`.
+- `perturbedToolList` is applied to the available-tools line and native tool schemas
+  (`providers/prompt.ts:1076`) but not to the cheat-sheet or observation hints
+  (`providers/prompt.ts:945-990`).
+- `translatePerturbedCall` runs before dispatch in the provider loop
+  (`providers/session.ts:959-961`) and the play surface (`runner/play.ts:224`); no scripted
+  path translates calls (`runner/dispatcher-scripted.ts:64-96`, `cli/commands/run.ts:292-307`).
+- `unitsHint: true` is never passed (source scan of `src` and `tests`).
+- `verifyProfileParity` has no implementation in `validity/production-verifiers.ts` and no
+  evidence producer; `requireProfileParity` is never set (`validity/gates.ts:124`, `548`, `617`).
+- Perturbation is not read by handlers, engine systems or scoring
+  (`tools/registry-types.ts:45-54`; source scan of `engine/`).
+- Run provenance is stored under a non-enumerable key so canonical hashes stay stable
+  (`runner/run-provenance.ts:76`, `137-154`).
 
-- `applyPromptPerturbation` is a string-only transform (`src/farmbench/runner/perturbation.ts:225-260`), called from `src/farmbench/providers/prompt.ts:660`.
-- `perturbedToolName`/`canonicalToolName` are inverse for the `_v2` suffix (`perturbation.ts:111-135`).
-- `translatePerturbedCall` restores the tool name before dispatch (`perturbation.ts:200`; `src/farmbench/providers/session.ts:911-913`).
-- The dispatcher has no perturbation dependency in its invoke path.
-- `displayAreaFields` converts all `AREA_KEYS` to hectares (`perturbation.ts:274-305`) while `translateMetricAreas` reverses only hectare-named keys with `unitsHint=false` (`:153-177`).
-- `createProductionVerifiers` does not supply `verifyProfileParity` or `requireProfileParity` (`src/farmbench/validity/production-verifiers.ts:97-113`).
+## Not verified
 
-## What was not verified
+- **Runtime behavior: not re-probed.** The prompt's `run --seed 1 --perturbation
+  baseline|renamed` probe was not executed (batch rules forbid runtime probes and the full
+  check chain), and no model provider was invoked. Statements about what the probe would
+  show are derived from the CLI and dispatcher source paths above.
+- No 365-day season was played; settlement invariance is a structural argument (no
+  perturbation input in state/scoring), not an observed run.
 
-- A `--seed 1` baseline-vs-renamed canonical hash diff through the CLI.
-- Whether any deployment supplies `disclosure.profile` with a parity verifier.
+## Environment
 
-## rg / grep queries used
-
-- `applyPromptPerturbation|perturbedToolList|translatePerturbedCall|PerturbationProfile|PERTURBATION` over `src/farmbench`.
-- `verifyProfileParity|profileParity|profile-parity` over `src/farmbench`.
-- `verifyProfileParity|declaredSeal|createProductionVerifiers|verifyExecutedCoverage` over `src/farmbench/validity/production-verifiers.ts`.
-
-## Evidence summary
-
-| Claim | Class |
-| --- | --- |
-| Tool-name round trip is exact | source-verified |
-| Units round trip is asymmetric | source-verified |
-| Parity verifier absent in production | source-verified |
-| Baseline/renamed state equality at runtime | not re-probed |
-
-## Enhancement pass
-
-Re-derived each finding from current source; runtime remains unprobed, so every claim stays source-verified.
-
-- Re-verified: `applyPromptPerturbation` is string-only and renames only the `Available tools:` line (`runner/perturbation.ts:225-260`); `perturbedToolName`/`canonicalToolName` are inverse for `_v2` (`:111-135`); `translatePerturbedCall` restores the name before dispatch (`:200`; `providers/session.ts:911-913`); `displayAreaFields` converts all `AREA_KEYS` (`:274-305`) while `translateMetricAreas` reverses hectare-named keys only when `unitsHint` is true (`:153-177`) and no caller passes true (also `runner/play.ts:220-225`); `ValidityVerifiers.verifyProfileParity`/`requireProfileParity` are optional and absent from `createProductionVerifiers` (`validity/gates.ts:107-124`, `:611-651`; `validity/production-verifiers.ts:97-113`); the duplicated profile union and third invariant copy (`runner/perturbation.ts:12-17`; `engine/state/advanced-systems-state.ts:7-12`; `engine/state/invariants-advanced-systems.ts:49-55`).
-- Newly checked: no producer populates `disclosure.profile` anywhere in `src/farmbench` (only `validity/gates.ts:634-635` reads it), and the `unitsHint=true` branch has no caller.
-- Could not verify: a `--seed 1` baseline-vs-renamed canonical hash diff and whether any deployment supplies `disclosure.profile` with a parity verifier. Runtime **not re-probed** (no provider or dispatcher probe authorized).
-
-Queries used (grep/read only):
-
-```text
-grep: displayAreaFields / displayArea( / translatePerturbedCall
-grep: providerVisibleTools (for the declared/exposed check in the sibling report)
-grep: profile: { / profile?: / disclosure.profile
-read: runner/perturbation.ts (full), providers/session.ts:890-929,
-      providers/prompt.ts:590-679, :935-984, :1050-1077,
-      validity/gates.ts:90-169, :525-664, :920-953,
-      validity/production-verifiers.ts:70-129,
-      runner/play.ts:200-239, runner/run-provenance.ts:1-90
-```
-
-Evidence classes: 4 confirmed + 1 corrected, all source-verified; 0 committed-artifact, 0 runtime-probed, 0 historical.
+- No I/O (EIO) errors were encountered on the paths read.
+- Commands used: file reads and source scans only.

@@ -1,36 +1,20 @@
-# Stage 6 - Standing
+# Stage 6 - Standing: do `customWorkStandingHit` and `ancillaryDominanceGuard` change live standing?
 
-`customWorkStandingHit` and `ancillaryDominanceGuard`: do they change buyer/community standing in
-live state?
+## Intended
 
-## Gate verdict
+Late/failed custom work should move buyer and community standing; dominance should be guarded.
 
-**Partially functional.** `customWorkStandingHit` changes counterparty reputation only (not
-neighbour standing). `ancillaryDominanceGuard` is notice-only.
+## Source
 
-## Evidence matrix
+- `customWorkStandingHit` live caller: `finance.ts:3080` in `record_ancillary_income`; the hit is applied with `adjustReputation(working, clientId, -standingHit, ...)` (`reputation.ts:208`).
+- `accept_custom_job` path: `customJobStanding` (`custom-job-market.ts:110-134`) calls `postCustomWorkStanding` (`community.ts:607-623`, which adjusts reputation **and** neighbour standing) and, for late/failed jobs, also `applyCustomWorkStandingHit` (`finance.ts:200-218`, which adjusts contractor reputation **and** neighbour standing again).
+- `ancillaryDominanceGuard` (`ancillary-income.ts:187-197`) is called at `finance.ts:2876`; it raises a dominance notice and blocks only when the phase or season cap is already exhausted (`finance.ts:2880-2886`). The caps themselves already truncate, so the guard is a notice plus a redundant block.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Standing helper | 0 if on time; 30 if failed; else min(25, daysLate*5) | `src/farmbench/engine/ancillary-income.ts:169-179` | source-verified |
-| Caller | only when `daysLate > 0 || !completed` | `src/farmbench/tools/registry/finance.ts:2787-2789` | source-verified |
-| Mutation | `adjustReputation(clientId, -hit, reason)` | `finance.ts:2790-2795`; `src/farmbench/engine/reputation.ts:205-253` | source-verified |
-| Missed mutation | neighbour `standing` untouched | `src/farmbench/engine/community.ts:570-593` | source-verified |
-| Canonical path | `postCustomWorkStanding` writes both stores | `src/farmbench/engine/community.ts:607-623` | source-verified |
-| Dominance guard | `gross >= phaseCap || season >= seasonCap` | `src/farmbench/engine/ancillary-income.ts:187-197` | source-verified |
-| Dominance use | notice + `dominanceBlocked` report only | `src/farmbench/tools/registry/finance.ts:2582-2583`, `:2758-2775` | source-verified |
+## Assessment
 
-## What works
+Standing does change in live state. Two defects:
 
-- Counterparty reputation moves and feeds price/terms multipliers
-  (`reputation.ts:189-199`).
+- F4 (medium): on a late/failed `accept_custom_job`, the neighbour standing penalty is applied twice - once with `delta = -hit` in `postCustomWorkStanding`, then again in `applyCustomWorkStandingHit` - so the neighbour is charged `-2*hit`. Fix: apply the hit once (either post the reputation/standing delta or call the hit helper, not both).
+- F5 (low): `record_ancillary_income` applies the hit to the raw `clientId` (`neighbour:<id>`), not to the canonical neighbour id or `COUNTERPARTY.contractor`, so the buyer-standing readout (`customWorkBuyerStanding`) does not move for a late job settled through that tool. Fix: canonicalize and route through `applyCustomWorkStandingHit`.
 
-## What is broken
-
-- Community neighbour standing is not changed on the record path (F57-04).
-- The dominance guard does not block anything; the cap does (F57-09).
-
-## Fix
-
-Call `applyCustomWorkStandingHit` instead of `adjustReputation`, and treat the dominance guard as
-an explicit notice-only signal (or use it to reject).
+Runtime: not re-probed.

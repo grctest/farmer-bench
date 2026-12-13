@@ -1,142 +1,173 @@
-# Pumpkin findings and fixes
+# Findings and fixes - pumpkin
 
-Severity-ranked. Every finding is source-derived; none was runtime-probed. No source, test, catalog or `lat.md` file was modified.
-
----
-
-## PK-01 — High — Contract guidance promises a 0.8x fallback that the sale path refuses
-
-- **Location:** `src/farmbench/engine/timing-curves.ts:1069-1073` (`CONTRACT_SALE_STRICT_CROPS`), `src/farmbench/engine/market-sale-paths.ts:112-130` (`noContractRefusal`), `:572-577` (`contractSaleMode` branch), `src/farmbench/tools/registry/observability.ts:810-813` and `:1935` (agent-facing notes).
-- **Claim vs current source:** the guide/field-status note says "harvest and sale still work at the 0.8x spot/feed fallback (no hard gate)". Current source puts `pumpkin` in the strict set, so `contractSaleMode` returns `no_contract` and `settledLotPriceCents` returns a zero-price refusal. `contractSettlementMode` (used for the note and harvest report) ignores the strict set and reports `spot_fallback`.
-- **Why it matters:** an agent that harvests without a buyer on the stated assumption can be left with an unsellable lot (or a disposal cost), and the harvest report books a 0.8x value that can never be realised.
-- **Exact fix:** make one authority. Either (a) remove `pumpkin` from `CONTRACT_SALE_STRICT_CROPS` so the 0.8 fallback is real, or (b) keep strict gating and change `contractSettlementMode`/the guide note/field-status note to state that a signed buyer is required, with `enablingTool: sign_forward_contract`. Whichever is chosen, `contractSettlementMode` must consult `CONTRACT_SALE_STRICT_CROPS`.
-- **Positive regression scenario:** pumpkin lot with no contract → guide says "signed buyer required"; `settledLotPriceCents` refuses; if the design is fallback instead, the same lot sells at 0.8x and the guide says so.
-- **Negative regression scenario:** a signed open pumpkin contract still earns the full band, and dry bean (non-strict) keeps its 0.8x fallback with no refusal.
-- **Re-verified (enhancement pass):** `CONTRACT_SALE_STRICT_CROPS` still contains `pumpkin` (`timing-curves.ts:1069-1072`); `contractSaleMode` (`:1082-1091`) returns `no_contract`, while `contractSettlementMode` (`:1102-1108`) ignores the strict set; `settledLotPriceCents` refuses at `market-sale-paths.ts:566-593`; the guide/status notes are still at `observability.ts:805-816` and `:1933-1938` (source-verified). Fix valid; option (b) matches the intentional `no_contract` gate.
+All findings are **source-verified** against the current `/workspace/farmer-bench` tree. No runtime probe was performed. Counts: 0 Critical, 1 High, 7 Medium, 5 Low.
 
 ---
 
-## PK-02 — Medium — `hold_produce` accepts caller-declared cool conditions with no cooler prerequisite
-
-- **Location:** `src/farmbench/tools/registry/storage.ts:2507-2600` (`hold_produce`).
-- **Claim vs current source:** the persona and the reachability gate assume a cool holding space. The handler validates only physical ranges (`−30…50 °C`, `0…100%`) and writes them to the lot; it does not require a serviceable cooling structure, does not compare against the catalog band, and emits no out-of-band warning (unlike `configure_root_store`, which reports `withinCatalogBand`).
-- **Why it matters:** the agent can declare ideal 11.5 °C / 72.5% holding with no asset or cost, so the rot/chilling model is driven by a caller assertion rather than state-derived capacity.
-- **Exact fix:** in `hold_produce`, resolve a produce-cooling structure (or reuse the flower-cooler serviceability pattern in `infrastructure-assets.ts:413-530`) and either require it or return `withinCatalogBand: false` with an alert and the catalog band, as `configure_root_store` does.
-- **Positive regression scenario:** a 4 °C hold with no cooler is flagged (or refused) and the lot still prices chilling; an 11.5 °C hold with a serviceable cooler is accepted.
-- **Negative regression scenario:** a warm/wet (20 °C / 90% RH) hold is still accepted as a physical reading but flagged out-of-band and rots faster.
-- **Re-verified (enhancement pass):** `hold_produce` (`storage.ts:2507-2598`) validates only -30..50 °C / 0..100% and returns `safeTemperatureC`/`safeRelativeHumidityPct` with no `withinCatalogBand` flag and no cooler prerequisite; `configure_root_store` still does the opposite (`:2703-2739`) (source-verified). Fix valid.
-
----
-
-## PK-03 — Medium — Pumpkin is absent from `WATER_STRESS_KY`
-
-- **Location:** `src/farmbench/engine/yield.ts:195-215` (`WATER_STRESS_KY`), `:225-245` (`waterStressCropIdFor`), `src/farmbench/engine/agronomy.ts:1944-1956` (`etWaterQualityFactor` call).
-- **Claim vs current source:** the catalog declares `water_sensitivity_peak: fruit set` and the prompt expects `WATER_STRESS_KY`/`waterStressFactor` to reach pumpkin yield. `waterStressCropIdFor('pumpkin')` returns `undefined`, so the ET-deficit factor is bypassed and the legacy `1 − waterStress(soil)` channel is used; `waterStressKyDiagnostics('pumpkin', …)` returns `ky: 0`, `kyStageFallback: true`.
-- **Why it matters:** drought at fruit set is not priced any harder than drought during vine growth, despite being the crop's declared peak sensitivity.
-- **Exact fix:** add a `pumpkin` entry to `WATER_STRESS_KY` (e.g. `{ overall: 0.9, 'fruit set': 1.2 }`), map `pumpkin` in `waterStressCropIdFor`, and map stage `flowering`/`fruit set` in `waterStressStageFor`.
-- **Positive regression scenario:** a dry flowering pumpkin stand loses more yield than an equally dry vegetative stand.
-- **Negative regression scenario:** a well-watered stand stays neutral and dry bean's existing pod-set Ky is unchanged.
-- **Re-verified (enhancement pass):** `WATER_STRESS_KY` (`yield.ts:195-217`) still has no `pumpkin` key and `waterStressCropIdFor` (`:222-246`) still returns undefined for it (source-verified). Fix valid.
-
----
-
-## PK-04 (Medium, corrected) - No weather-driven harvest-moisture/drydown forecast in `get_field_status`
-
-- **Location:** `src/farmbench/tools/registry/observability.ts:840-870` (frost projection only); `src/farmbench/engine/observe-views.ts:816-855` (moisture preview only for stored lots).
-- **Claim vs current source:** the prompt asks for a frost and drydown forecast before hand labour is booked. Frost risk is published; `estimateFieldHarvestMoisturePct`/`drydownMoisture` are consumed at harvest and for stored-lot previews, but no field-level projection is exposed.
-- **Why it matters:** the agent commits a crew and cash without seeing whether the crop will still be too wet to grade or hold.
-- **Exact fix:** add `projectedHarvestMoisturePct` (using `estimateFieldHarvestMoisturePct` with the field weather profile and the catalog drydown rate) and the frost-adjusted harvest window to the `get_field_status` row.
-- **Positive regression scenario:** a rainy field shows a projected moisture above the ideal band and the agent delays.
-- **Negative regression scenario:** a dry field shows a projection at or below the ideal band and the agent books harvest.
-- **Correction (enhancement pass):** the original "no field-level projection is exposed" scope is stale. `get_field_status` now publishes `predictedHarvestMoisture` (`observability.ts:1151-1160`) from `w3-read-tools.ts#predictedHarvestMoistureFor` (`:134-215`). For a produce crop that is the catalog fruit-water band (typical midpoint, ideal band, basis `catalog produce fruit-water profile (no field drydown)`), so the remaining defect is narrower: the value is a static catalog number, not a weather-driven 7-day drydown. Keep Medium (the agent still cannot see weather response before booking hand labour); the "add projectedHarvestMoisturePct" half of the fix is already implemented.
-
----
-
-## PK-05 — Medium — No pumpkin disease/spray window
-
-- **Location:** `src/farmbench/engine/pests.ts:1250-1282` (`CROP_SPRAY_WINDOWS`).
-- **Claim vs current source:** the prompt asks whether smoke, humidity and leaf-wetness hours reach a real pumpkin disease or spray gate. There is no `pumpkin` rule, so `cropSprayWindowFor('pumpkin')` is `undefined` and `cropSprayWindowAlert` can never fire for pumpkin.
-- **Why it matters:** humidity/leaf wetness is observable but has no pumpkin decision consequence beyond generic infection pressure.
-- **Exact fix:** add a `pumpkin` rule (e.g. powdery/downy mildew or fruit-rot profile) with a `PEST_PROFILES` entry and action threshold, or explicitly document that no pumpkin disease model is published so the field is a known limitation.
-- **Positive regression scenario:** a wet flowering pumpkin field raises a spray-window alert with `enablingTool: spray_field`.
-- **Negative regression scenario:** a dry stand raises no alert and other crops' windows are unchanged.
-- **Re-verified (enhancement pass):** `CROP_SPRAY_WINDOWS` (`pests.ts:1250-1282`) still contains only dry_bean, barley and potato; `cropSprayWindowFor('pumpkin')` is undefined (source-verified). Fix valid.
-
----
-
-## PK-06 — Low — Dead `handHarvestHandling` careful/rough branch
-
-- **Location:** `src/farmbench/engine/crop-quality.ts:837`, `:857`; `src/farmbench/engine/harvest.ts:116`, `:870`.
-- **Claim vs current source:** `lat.md` says rough hand-picking prices a bounded bruise. No caller passes `handHarvestHandling`, so the 18% rough-pick bruise can never occur; only stone/delay bruise applies.
-- **Why it matters:** an advertised handling-quality lever is inert.
-- **Exact fix:** pass `handHarvestHandling` from the harvest work-order args through `crop-completion-harvest.ts:667` and `harvestToInventory`, with a schema field; or delete the branch and its docs.
-- **Positive regression scenario:** a `rough` harvest produces a bruise grade ceiling; a `careful` harvest does not.
-- **Negative regression scenario:** the default (unset) keeps today's zero handling bruise.
-- **Re-verified (enhancement pass):** `handHarvestHandling` appears only in the type/branch sites (`harvest.ts:116`, `:870`; `crop-quality.ts:837`, `:857`); no production caller passes it (source-verified). Fix valid.
-
----
-
-## PK-07 — Low — Prompt drift: 10 °C soil gate vs published 12 °C
-
-- **Location:** `src/farmbench/engine/timing-curves.ts:126-133`; `src/farmbench/tools/work-order-planning.ts:238-243`; `catalog/source-register.ts:1068-1080`.
-- **Claim vs current source:** the prompt says the soil-temperature gate is 10 °C; the published gate is 12 °C, explicitly registered as a warm-cucurbit 60 °F gate. This is prompt drift, not a code regression.
-- **Why it matters:** an auditor or agent using the prompt figure would mis-plan planting.
-- **Exact fix:** update the prompt (not code) to 12 °C, or recalibrate the gate with a new source-register entry.
-- **Positive regression scenario:** planting at 11 °C is refused with the 12 °C reason.
-- **Negative regression scenario:** planting at 13 °C is allowed.
-- **Re-verified (enhancement pass):** `PLANTING_SLOPES.pumpkin.minSoilTempC` is 12 (`timing-curves.ts:126-133`) and the catalog/calibration rows agree (source-verified). This is prompt drift, not a code defect; Low is correct.
-
----
-
-## PK-08 — Low — Elevator channel advertises pumpkin but cannot receive it
-
-- **Location:** `src/farmbench/catalog/data/markets/markets.json:29`; `src/farmbench/tools/registry/logistics.ts:963`.
-- **Claim vs current source:** the elevator channel lists `pumpkin`, but `haul_load` rejects any non-`bu` lot with `VALIDATION_ERROR` ("elevator hauling handles bushel grain lots only"), and pumpkin lots are pounds.
-- **Why it matters:** discovery shows an outlet the logistics path cannot reach.
-- **Exact fix:** remove `pumpkin` from the elevator channel's `crop_ids`, or add a produce receiving path with a weight basis.
-- **Positive regression scenario:** the channel list matches what `haul_load` accepts.
-- **Negative regression scenario:** `sell_spot` for a pumpkin lot remains available as the weight-unit outlet.
-- **Re-verified (enhancement pass):** `markets.json:20-35` still lists `pumpkin` on `spot_elevator`, and `haul_load` still refuses non-`bu` lots (`logistics.ts:963-972`) (source-verified). Fix valid.
-
----
-
-## New findings (enhancement pass)
-
-### NEW-01 - Zoned pumpkin harvest bypasses the produce quality overlay and holding-clock stamp
+## PUM-01 - Zoned stand growth bypasses every daily quality channel on the default opening
 
 - **Severity:** High
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/crop-zone-commit.ts:349-377` (non-flower zone planting passes no `yieldUnit`), `:488-512` (zone harvest passes no moisture/combine data and no frost nights); `src/farmbench/engine/crop-zones.ts:1092` (`moisture = input.moisturePct ?? null`), `:1123` (`harvestGrade(...)`), `:1132-1155` (`harvestToInventory` with no `storageQuality`).
-- **Claim vs current source:** a pumpkin zone planted through `plant_field` with `zoneId`/`zones[]` gets `yieldUnit: 'bu'` (the `plantZone` default at `crop-zones.ts:544`) and is harvested by `harvestZone`, which never calls `harvestQualityOverlay` for the produce branch. The lot therefore has no produce `storageQuality` (`handlingClass: 'produce'`, holding-band stamp), no frost-injury grade ceiling (`pumpkinFrostInjuryPct`/`pumpkinFrostGradeCeiling`), no immature grade, and a generic grain test weight. The Night produce-holding branch (`crop-quality.ts:1367-1405`) skips it because `quality.handlingClass` is undefined.
-- **Why it matters:** the opening scenario is zoned (`scenario.ts:726-744`), so the default path bypasses pumpkin's produce quality, frost and holding mechanics; a pumpkin lot arrives in bushels with grain grading and does not rot on the produce clock.
-- **Exact fix:** run the whole-field produce overlay in `harvestZone`/`applyZoneDECommit` (frost nights, moisture, `storageQuality`, catalog yield unit), or refuse zone planting for produce/root handling classes with `ZONE_HARVEST_UNSUPPORTED` plus `enablingTool: plant_field`. Fix once in the shared helper; the same root cause is `SBA-01`, `CAN-01`, `SUF-01`, `WW-C02` and NEW-01 in the potato and sorghum reports.
-- **Positive regression:** a pumpkin zone harvest yields a `lb` lot with a produce holding record and a frost-capped grade; a 4 °C hold then prices chilling.
-- **Negative regression:** a corn zone harvest is unchanged and a whole-field pumpkin harvest still produces the same lot as today.
+- **Location:** `src/farmbench/engine/agronomy.ts:2078-2120` (`advanceAllZones` call); `src/farmbench/engine/crop-zones.ts:695-860` (`advanceZoneTick`).
+- **Claim vs current source:** The whole-field path supplies water, nutrient, thermal, pest, physical, management and pollination channels. The zoned path is called with kill-gate inputs but no `quality`; `advanceZoneTick` defaults every channel to 1 and only applies frost/heat kill gates plus GDD. The default opening materializes zones on every field (`scenario.ts#buildOpeningStripZonesForField`), and whole-field verbs fan out per zone.
+- **Why it matters:** On the default path, drought, nutrient deficiency, pest pressure, rotation penalties and pollination deficit never reduce zoned yield. For pumpkin - the strongest pollination crop - a failed pollination season is invisible in growth. This is an economically exploitable overstatement and breaks the benchmark's core stress model.
+- **Exact fix:** In the `advanceAllZones` call, pass a `quality` object per zone computed from the same authorities as the whole-field sample (soil water/nutrient sufficiency, pest pressure, management/rotation, and `canonicalPollinationFactor` at flowering), or route zone advancement through the same quality pipeline as `advanceFieldCrop`.
+- **Positive regression:** a rainfed zoned pumpkin stand under drought accrues less biomass than an irrigated one; a flowering zone with zero hives has a pollination factor below 1 in `qualityHistory`.
+- **Negative regression:** a well-watered, well-fed zone with full hives advances exactly as today (quality 1).
 
-## Enhancement pass summary
+---
 
-| ID | Disposition |
-|---|---|
-| PK-01 | Confirmed (`timing-curves.ts:1069-1072`, `:1102-1108`; `market-sale-paths.ts:566-593`) |
-| PK-02 | Confirmed (`storage.ts:2507-2598`) |
-| PK-03 | Confirmed (`yield.ts:195-217`, `:222-246`) |
-| PK-04 | Corrected: `predictedHarvestMoisture` now exists (`observability.ts:1151-1160`), but produce uses the catalog fruit-water band, not a weather drydown; scope narrowed, Medium kept |
-| PK-05 | Confirmed (`pests.ts:1250-1282`) |
-| PK-06 | Confirmed (`harvest.ts:116`, `:870`; no caller) |
-| PK-07 | Confirmed (`timing-curves.ts:126-133`) |
-| PK-08 | Confirmed (`markets.json:29`; `logistics.ts:963-972`) |
-| NEW-01 | New: zoned pumpkin harvest bypasses produce quality/frost/holding |
+## PUM-02 - Zoned harvest settlement omits the pollination value factor and bee hazard
 
-Counts: 7 confirmed / 1 corrected / 0 invalidated / 1 new. No finding was superseded. All dispositions are source-verified; no runtime probe was authorized.
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/crop-zone-commit.ts:250-690` (`settleZonedHarvest`), `:640-660` (`valueFactor`).
+- **Claim vs current source:** The whole-field harvest multiplies `harvestPollination` and `beeHazardYieldFactor` into the lot value; the zoned settlement does not.
+- **Why it matters:** Hive investment and bloom-spray damage are unpriced at harvest on the default path for the most pollination-sensitive crop.
+- **Exact fix:** Mirror `canonicalPollinationFactor` (same hive count incl. `rentedHivesForField`, same weather) and `beeHazardYieldFactor` into `settleZonedHarvest`'s `valueFactor`.
+- **Positive regression:** zoned and whole-field lots of the same stand settle the same pollination factor.
+- **Negative regression:** no hives and no bloom spray leaves the factor unchanged.
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+---
 
-Related fixes have been implemented in source since this report was written:
+## PUM-03 - No `WATER_STRESS_KY` entry for pumpkin
 
-- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/yield.ts:195-219` (`WATER_STRESS_KY`, `waterStressCropIdFor`); `src/farmbench/engine/agronomy.ts:179-213` (`etWaterQualityFactor`, `waterStressKyDiagnostics`).
+- **Claim vs current source:** `waterStressCropIdFor('pumpkin')` returns undefined, so `etWaterQualityCounterfactual` returns the legacy soil-water quality and the Ky diagnostic is omitted. The catalog declares `water_sensitivity_peak: "fruit set"`.
+- **Why it matters:** The calibrated ET-deficit relation used for the major crops does not apply; water stress is only the generic soil-water factor, and no Ky stage is published.
+- **Exact fix:** Add `pumpkin: { overall: <value>, 'fruit set': <higher value> }` to `WATER_STRESS_KY`, map `pumpkin` in `waterStressCropIdFor`, and map the machine stage (`flowering`/`grain_fill`) to `fruit set` in `waterStressStageFor`. Tag magnitudes `estimate/low`.
+- **Positive regression:** the same ET deficit cuts pumpkin quality more at fruit set than at vine stage, and telemetry publishes `waterStressKyStage`.
+- **Negative regression:** other crops' Ky tables and a no-deficit day (factor 1) are unchanged.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+---
+
+## PUM-04 - No hive-rental path for a grower without an apiary; owned hives are not field-scoped
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/tools/livestock/registry-apiary-contracts.ts:59-180`; `src/farmbench/engine/bees.ts:793-837`.
+- **Claim vs current source:** `pollinationOffers` returns nothing when the farm has no live colonies; no tool sells hive service; `effectiveHives` counts all farm colonies for every field.
+- **Why it matters:** The strongest pollination input cannot be bought unless the agent runs an apiary, and placement near a field is not modelled for owned hives.
+- **Exact fix:** Add a hive-rental booking (cash debit, field-scoped hive credit) or let a crop owner accept offers backed by NPC colonies; scope owned-hive credit to colonies assigned to the field.
+- **Positive regression:** a grower with no apiary can pay for hives and sees the factor rise.
+- **Negative regression:** hives on field A do not lift field B.
+
+---
+
+## PUM-05 - Published 0.85 final-stand fraction is not applied to pumpkin yield
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/crop-completion.ts:1002-1010`.
+- **Claim vs current source:** The fraction is applied only for canola.
+- **Why it matters:** Realized yield is priced on 100% of planted seed, about 18% above the catalog stand assumption.
+- **Exact fix:** Generalize the `finalStandFraction` branch to every crop with a non-null fraction (or add pumpkin).
+- **Positive regression:** 5,250 seeds/ac yields a ceiling reflecting 4,462.5 plants/ac.
+- **Negative regression:** crops with a null/1 fraction are unchanged.
+
+---
+
+## PUM-06 - No RMA crop profile, so pumpkin crop insurance and prevented planting are unavailable
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/calibrated-finance.ts:134-215` (`RMA_CROP_PROFILES`); `src/farmbench/tools/registry/insurance.ts:296-302`.
+- **Claim vs current source:** `RMA_CROP_PROFILES` has corn, corn_early, soybean, sunflower and canola only; `enroll_insurance` returns `UNSUPPORTED_CROP` for pumpkin. The day-160 deadline exists only through `NON_RMA_FINAL_PLANTING_DAYS`.
+- **Why it matters:** The prompt asks to verify that insurance prevented-planting uses the same calendar; no pumpkin policy can be written, so prevented planting, indemnity and the day-160 insurance calendar are unreachable.
+- **Exact fix:** Add a provisional `pumpkin` RMA profile (projected/harvest price on the 4 c/lb basis converted to a per-unit figure, APH from the 25,000 lb/ac ceiling, premium placeholders, final planting day 160, prevented-planting factor) so enrollment and the shared calendar work; tag it `estimate/low`.
+- **Positive regression:** `enroll_insurance crop=pumpkin` succeeds and a prevented-planting claim after day 160 is refused while one before it is accepted.
+- **Negative regression:** the existing four crops' terms do not change.
+
+---
+
+## PUM-07 - `contractSettlementMode` reports `spot_fallback` for a strict-gated crop
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/timing-curves.ts:1102-1120` (`contractSettlementMode`); `src/farmbench/engine/market-sale-paths.ts` (`contractSaleMode` use in `settledLotPriceCents`); `src/farmbench/tools/registry/observability.ts` contract-settlement readout.
+- **Claim vs current source:** `contractSettlementMode` never returns `no_contract`; `get_field_status.contractSettlement` therefore publishes `spot_fallback` with the note that sale still works at 0.8x. `contractSaleMode('pumpkin', false)` returns `no_contract` and the sale path refuses.
+- **Why it matters:** The observation misleads the agent into harvesting for a sale that will be refused.
+- **Exact fix:** Make the readout use the same `contractSaleMode` authority (or add a `strict` flag to `contractSettlementMode`) and publish `no_contract` with the enabling tool `sign_forward_contract` for strict crops.
+- **Positive regression:** an unsigned pumpkin field shows `mode: no_contract`, `enablingTool: sign_forward_contract`.
+- **Negative regression:** a signed contract shows `contract`, and non-strict discounted crops still show `spot_fallback`.
+
+---
+
+## PUM-08 - Nutrient uptake baseline targets 50,000 lb/ac, twice the ceiling
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/nutrient-demand.ts:231-240` (`CROP_UPTAKE_BASELINES.pumpkin`).
+- **Claim vs current source:** `targetYield: 25`, `targetYieldUnit: 't/ac'` = 50,000 lb/ac, versus the 25,000 lb/ac catalog ceiling.
+- **Why it matters:** `cropNutrientYieldScale` is halved at the ceiling, understating gross N/P/K demand and making nutrient sufficiency too easy.
+- **Exact fix:** Set the target to 12.5 t/ac (25,000 lb/ac) or document the intentional gross-uptake basis and add the missing multiplier.
+- **Positive regression:** a ceiling-yield stand receives the full baseline demand.
+- **Negative regression:** other crops' baselines are untouched.
+
+---
+
+## PUM-09 - No pest/disease profile for pumpkin
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/pests.ts:349-500` (`PEST_PROFILES`).
+- **Claim vs current source:** No profile names `pumpkin` (corn, soybean, wheat/barley, potato, waterhemp, dry-bean/sunflower only).
+- **Why it matters:** Squash bug, vine borer and powdery mildew never occur; `pestQuality` stays neutral and no pest alert fires. Frost, chilling and rot are modelled, which limits the impact.
+- **Exact fix:** Add a provisional pumpkin pest/disease profile (powdery mildew, squash bug) with susceptible stages; tag `estimate/low`.
+- **Positive regression:** a humid vine-stage field accrues pressure and raises a `spray_field` alert.
+- **Negative regression:** a dry, clean field stays at quality 1.
+
+---
+
+## PUM-10 - Planting soil-temperature gate is 12 C, not the documented 10 C
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/timing-curves.ts:126-134` (`PLANTING_SLOPES.pumpkin`).
+- **Claim vs current source:** `minSoilTempC: 12` while the catalog GDD base and the prompt's gate are 10 C; no calibrated window pins a value.
+- **Why it matters:** Two published numbers disagree, so the agent cannot tell which gate will reject a 10-11 C seedbed.
+- **Exact fix:** Decide one authority (warm-season cucurbit guidance favours >= 12 C) and align the guide text and the catalog note; publish `soilTempGateSource` with the chosen value.
+- **Positive regression:** the guide quotes 12 C and a 12 C seedbed is accepted.
+- **Negative regression:** a 9 C seedbed is refused.
+
+---
+
+## PUM-11 - `get_field_status` has no generic next-enabling-tool for the crop
+
+- **Severity:** Low
+- **Location:** `src/farmbench/tools/registry/observability.ts:497-1222`.
+- **Claim vs current source:** Only block-specific hints exist.
+- **Why it matters:** A text-only agent must infer the next action from stage and alerts.
+- **Exact fix:** Add a derived `nextTool` per field row, validated through `validateRegisteredToolReference`.
+- **Positive regression:** a mature pumpkin row returns `harvest_field`; a flowering row with a pollination deficit returns `manage_bees`.
+- **Negative regression:** no hint names an unregistered tool.
+
+---
+
+## PUM-12 - No pumpkin varieties exist in the engine or catalog
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/varieties.ts#VARIETIES`; `catalog/data/varieties/varieties.json`.
+- **Claim vs current source:** Neither table has a `pumpkin` row, so `varietiesForCrop('pumpkin')` is empty and no variety traits (maturity, disease resistance, seed cost) can be selected.
+- **Why it matters:** The variety reweighting of stress sensitivities and maturity cannot be used; the crop is locked to the generic catalog stand.
+- **Exact fix:** Add two provisional pumpkin varieties (early/full-season) with maturity offsets and disease resistance, and matching catalog SKUs.
+- **Positive regression:** selecting a variety changes the staged maturity and sensitivity weights.
+- **Negative regression:** a run with no variety keeps today's neutral behaviour.
+
+---
+
+## PUM-13 - Market quote unit for pumpkin is `bu` while its price and lots are pounds
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/markets.ts:324-330` (`marketPriceUnit`), `:379-390` (`DEFAULT_PRICE_PROFILES.pumpkin`); `src/farmbench/engine/market-system.ts:1460-1472` (`counterpartySalePriceCents`).
+- **Claim vs current source:** `MARKET_PRICE_UNITS` has no pumpkin and the default profile publishes no unit, so `marketPriceUnit('pumpkin')` is `'bu'`; the catalog base price and the harvest lot are `lb`. Unit-checked readers return 0/no-match for a pumpkin lot. `sell_spot` compensates by converting the catalog unit price to the lot unit, and direct channels leave `expectedUnit` undefined, so ordinary sales still work.
+- **Why it matters:** A latent trap: limit-order/quote paths that compare the lot unit with the quote unit fail closed for pumpkin.
+- **Exact fix:** Add `pumpkin: 'lb'` to `MARKET_PRICE_UNITS` (or set `unit: 'lb'` on the pumpkin profile) so the quote unit matches the catalog price and lot unit.
+- **Positive regression:** `marketPriceUnit('pumpkin')` is `lb` and a pumpkin limit order is no longer unit-rejected.
+- **Negative regression:** grain crops keep `bu` and flower crops keep `bunch`.
+
+---
+
+## Shared positive regression scenarios
+
+- A full pumpkin year on a fixed seed completes: plant -> grow -> hand harvest -> hold -> sell, with a balanced ledger and reconciling NAV.
+- Replaying the same seed and calls yields identical state hashes.
+- A second pumpkin crop in year 3 harvests a distinct year-stamped lot.
+
+## Shared negative regression scenarios
+
+- A caller price never changes pumpkin sale cash.
+- A combine header cannot be bound to a pumpkin harvest.
+- A chilled or rotted lot cannot be sold at the sound grade.

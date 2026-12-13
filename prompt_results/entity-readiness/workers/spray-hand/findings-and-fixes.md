@@ -1,97 +1,79 @@
-# Spray-hand findings
+# Findings and fixes - spray hand
 
-Ranked Critical / High / Medium / Low. No Critical or High findings were established from source.
+All findings **source-verified** (seed 42, current ruleset, canonical opening, 365-day horizon; no
+runtime probe). Summary: **0 Critical · 1 High · 2 Medium · 4 Low**.
 
-## SH-01 — Certification pass probability divides by the machine-operator skill floor
-- **Severity:** Low
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/workforce.ts:1051` in `attemptCertification`
-- **Why it matters:** `passProbability = CERT_EXAM_BASE_PASS_PROB * Math.min(1, worker.skill /
-  WORKER_SPECIALTIES.machine_operator.minSkill)`. The spray hand's exam difficulty is keyed to the
-  machine-operator constant. It is numerically identical today (both 0.6), but any future change to
-  `machine_operator.minSkill` would silently change spray/WPS exam difficulty.
-- Re-verified: `src/farmbench/engine/workforce.ts:1049-1051` (source-verified); both floors are 0.6 at `:32-33`.
-- **Fix:** divide by `WORKER_SPECIALTIES.spray_hand.minSkill` when examining a spray credential, or
-  by a per-certification specialty map; never by an unrelated specialty constant.
-- **Positive regression:** with `machine_operator.minSkill` hypothetically changed, a spray exam
-  pass probability is unchanged.
-- **Negative regression:** an exam whose specialty floor is 0.6 yields pass probability 0.7 at
-  skill 0.6, 0.35 at skill 0.3.
+---
 
-## SH-02 — Stale citation: American-spelling `labor-management.ts`
-- **Severity:** Low
-- **Evidence:** source-verified
-- **File/symbol:** prompt/reference cites `src/farmbench/engine/labor-management.ts`; the module on
-  disk is `src/farmbench/engine/labour-management.ts` (`hireWorker:22`, `hireMarketCandidate:717`).
-- **Why it matters:** documentation drift; an agent following the old path finds nothing.
-- Re-verified: `glob src/farmbench/engine/labo*r-management.ts` resolves only `labour-management.ts`; `hireWorker` at `:22`, `hireMarketCandidate` at `:717`, `trainWorker` at `:514` (source-verified).
-- **Fix:** update references to the British-spelling module; keep it the single hiring authority.
-- **Positive regression:** a docs link check resolves `labour-management.ts`.
-- **Negative regression:** no second `labor-management.ts` is introduced.
+## SPRAY-01 (High) - Caller-supplied `bufferM` disables the buffer hard block
 
-## SH-03 — Spray standing duty is a reservation only and never applies chemistry
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/workforce.ts:551` `advanceSprayStandingDuties`
-- **Why it matters:** the Night pass advances the window, rotates assignees and docks
-  reliability/morale on no-show/late, but performs no spray application and touches no crop
-  chemistry. A "spray duty" therefore cannot itself satisfy a crop-protection need; the agent must
-  still book an explicit spray order. The prompt's scheduling stage implies the duty drives spray
-  work.
-- Re-verified: `src/farmbench/engine/workforce.ts:551-642` (source-verified) - the function only rotates assignees, advances `roundCount`, and docks reliability/morale/notices; no crop or chemical mutation. It is reached at Night through `advanceStandingDuties` (`:644-651`), called from `src/farmbench/engine/delegation.ts:424`.
-- **Fix:** either (a) document the roster as a pure reservation and surface that in observations
-  with a next-enabling tool (`spray_field`), or (b) have the roster emit a pending spray work order
-  that the normal activation path binds and executes.
-- **Positive regression:** a rostered spray hand with a due window either produces a bound spray
-  order or an explicit "reservation only; book spray_field" notice.
-- **Negative regression:** a no-show spray duty never mints crop protection or chemical savings.
+- Evidence: [[src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer]] reads
+  `bufferMRequired`/`zoneBufferM`/`requiredBufferM` from the caller (453-456) and returns
+  `{ bufferM: bufferRaw }` unconditionally (536). [[src/farmbench/tools/work-order-label-checks.ts]]
+  then overrides the label's buffer with it (462-470), and `BUFFER` is a legal-mirror hard block
+  (application-constraints.ts:149-157, `bufferMet` 335-349).
+- Impact: `spray_field { bufferM: 0 }` makes every setback pass, including next to a water body or
+  a sensitive neighbour. A compliance gate is caller-controlled.
+- Fix: derive `bufferM` from state (label buffer, field water distance, neighbour distance and
+  bearing) and refuse a caller value that is *smaller* than the derived one; echo any discarded
+  argument in `ignoredArgs`. Keep a larger caller-setback admissible.
+- Positive regression: `bufferM: 0` beside a 10 m water body is refused with `LABEL_VIOLATION`
+  reason `BUFFER`. Negative regression: a 50 m field distance passes with the label buffer.
 
-## SH-04 — `setStandingDuty` is care-task-only; spray uses a separate roster
-- **Severity:** Low
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/workforce.ts:302` (`setStandingDuty`), `:381`
-  (`setSprayStandingDuty`)
-- **Why it matters:** docs that say `setStandingDuty` places a spray hand are stale; the spray
-  roster is a distinct function and state seam.
-- Re-verified: `src/farmbench/engine/workforce.ts:302-372` (`setStandingDuty`, `CareTask`-only) and `:381-460` (`setSprayStandingDuty`) (source-verified).
-- **Fix:** update docs/observations to point spray rostering at `setSprayStandingDuty`.
-- **Positive regression:** tool docs name `setSprayStandingDuty` for spray rosters.
-- **Negative regression:** `setStandingDuty` rejects a spray task rather than silently mis-rostering.
+## SPRAY-02 (Medium) - Worker skill does not affect application quality or drift risk
 
-## Not reported as defects
-- `PPE_PROFILES`, `LABOUR_FILING_IDS` (`labour-compliance.ts:20,132`) and `heatInjuryFactor`
-  (`safety-system.ts:73`) all exist with live callers (`labor-system.ts:62,798`).
-- `SPECIALTY_FOR_OPERATION`, `SPRAY_REQUIRED_CERTIFICATION`, `WPS_REQUIRED_CERTIFICATION` and
-  `operatorQualifiedForOperation` exist in `scheduler/index.ts:186-392`.
+- Evidence: the conditions in `applySprayLabelChecks` (work-order-label-checks.ts:400-450) and
+  `checkStandardSprayBlocks` never read the worker's skill; `driftComplaintRisk` (community.ts:789-827)
+  takes no operator. `workerSkillFactor` is used by chore planning and harvest/milk settlement, not
+  by the spray path (scheduler/index.ts; crop-interventions.ts).
+- Impact: a 0.6-skill and a 2.0-skill certified hand produce identical drift probability, rate and
+  residue. The advertised "high-skill worker behaves differently" is not implemented.
+- Fix: pass `workerSkillFactor(state, operatorId)` into the application conditions (e.g., scale
+  `windTowardSensitive` margin or the complaint probability by `1 - skillFactor`), and record the
+  factor on the spray effect.
+- Positive regression: the same seed/wind gives a lower complaint probability for a 1.5-skill hand.
+  Negative regression: an uncertified hand is still refused.
 
-## New findings (enhancement pass)
+## SPRAY-03 (Medium) - Sprayer setup quality is advisory only
 
-## NEW-01 (Low) Spray roster validates availability with the feed-task hours, not the spray hours or the daily cap
+- Evidence: [[src/farmbench/engine/application-constraints.ts#sprayerCoverageFactor]] (1236-1280)
+  is computed and turned into a `streaky_coverage` warning (work-order-label-checks.ts:260-280);
+  the rate and outcome are unchanged.
+- Impact: a bad nozzle/pressure/boom/water volume is a notice, not a consequence.
+- Fix: multiply the applied rate or the efficacy by the coverage factor in the spray completion
+  (`applyCropWorkOrderCompletion`), and persist it on the effect.
+- Positive regression: pressure 10 psi reduces efficacy and raises the logged coverage loss.
+  Negative regression: a correct setup stays at 1.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/workforce.ts:421` in `setSprayStandingDuty` - `workerAvailable(worker, CARE_TASK_SPECS.feed.hours)`.
-- **Why it matters:** `CARE_TASK_SPECS.feed.hours` is `0.5` (`src/farmbench/engine/care.ts:59-65`), while a spray order is `2` base hours (`src/farmbench/engine/task-assignments.ts:114-120`). `workerAvailable` only checks `hours <= shiftHours * 1.5` (`src/farmbench/engine/labor.ts:452-463`); it never checks hours already worked today, and `withinOperatorDailyShiftCap` (`:523-541`) is not consulted. A hand already booked to the daily cap can therefore be made the spray-duty assignee; the roster is supposed to reserve real capacity (`src/farmbench/engine/workforce.ts:374-380`).
-- **Exact fix:** validate with `TASK_KIND_SPECS.spray.baseHours` and `workerWithinDailyShiftCap(state, worker, TASK_KIND_SPECS.spray.baseHours)`, returning the existing `OPERATOR_EXHAUSTED`/shift-cap code with `enablingTool: 'rest_worker'`.
-- **Positive regression:** a worker with less than 2 h of remaining daily cap is refused a spray roster slot.
-- **Negative regression:** a rested worker with full cap is accepted exactly as today, and `advanceSprayStandingDuties` behaviour is unchanged.
+## SPRAY-04 (Low) - Rate unit-name mismatch
 
-## Enhancement pass summary
+- Evidence: `rateLPerAcre` is passed as `rateLbPerAcre` (work-order-label-checks.ts:186, 425) while
+  the label ceiling is `maxRateLPerAcre` (application-constraints.ts:696+); `rateWithinLabel`
+  compares them directly (350-358).
+- Impact: correct only because both sides are L/ac; a future lb/ac caller would silently mis-gate.
+- Fix: rename the condition to `rateLPerAcre` end to end (or convert explicitly).
+- Positive regression: a 3 L/ac application against a 2.5 L/ac ceiling is refused.
+  Negative regression: 2 L/ac passes.
 
-- SH-01: Confirmed (Low) - `src/farmbench/engine/workforce.ts:1049-1051`.
-- SH-02: Confirmed (Low) - `src/farmbench/engine/labour-management.ts:22`, `:514`, `:717`.
-- SH-03: Confirmed (Medium) - `src/farmbench/engine/workforce.ts:551-642`, reached via `delegation.ts:424`.
-- SH-04: Confirmed (Low) - `src/farmbench/engine/workforce.ts:302-372`, `:381-460`.
-- NEW-01: New (Low) - feed-task hours used for the spray roster availability check.
+## SPRAY-05 (Low) - Documentation drift on caller precedence
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+- Evidence: `lat.md/scheduler.md` (Spray legal context and standing) says "numeric caller values
+  take precedence over each derived value"; the code prefers derived values and uses caller numbers
+  only as fallbacks (work-order-planning.ts:513-536).
+- Fix: correct the lat.md sentence (documentation owner) to describe the actual safer precedence.
+- Positive regression: the doc matches a derived-value-wins probe. Negative regression: none.
 
-Related fixes have been implemented in source since this report was written:
+## SPRAY-06 (Low) - The certificate pair can substitute for the specialty
 
-- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+- Evidence: `effectiveSpecialty` becomes `spray_hand` when both certs are held (scheduler/index.ts:349-360), and activation's spray branch checks the specialty separately (registry-work-order-activation.ts:432-455).
+- Impact: the specialty label is not strictly required to bind a spray order; the certs are.
+- Fix: if the specialty is the intended authority, require it in both paths; otherwise document the cert path as canonical.
+- Positive regression: a certified non-spray_hand can bind (current behavior documented).
+  Negative regression: an uncertified hand cannot.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+## SPRAY-07 (Low) - Night duty hours escape the daily band
+
+- Evidence: labor-system.ts:774-793 (`bookedHours = max(...)`), no `workerWithinDailyShiftCap` in
+  `advanceStandingDuties`, double fatigue, and a double overtime premium when duty hours exceed the shift.
+- Fix: sum the day, cap at 1.5x shift, price straight and overtime once, write fatigue once.
+- Positive regression: 8 order hours + 4 duty hours caps at 12. Negative regression: stacked duties report `excessHoursIgnored` with no extra pay.

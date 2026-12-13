@@ -1,19 +1,25 @@
-# Gate 9 — Settled and durable
+# Gate 9 - Settled and durable
 
-**Verdict: Pass with caveat (source-verified).**
+Repairs, cleanup, energy, product sales, receivables, liabilities, insurance and
+NAV post once and survive replay/year rollover.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Repair, sale, fuel delivery, leak cleanup, generator refuel |
-| Handler | `postLedgerEntry`, `postOnceKeyedLedgerEntry` (`fuel-pricing.ts:297`) |
-| Engine mutation | balanced entries; cash from ledger balance (`structures.ts:281`, `machinery-system.ts:2171`) |
-| Scheduler / Night caller | Night leak/power ticks |
-| Persisted state | ledger postings + once keys |
-| Observation | `posted` flag, `onceKey` |
-| Recovery action | n/a |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | repairs/fuel/cash; structures/other_income/losses on sale (`structures.ts:207-244`) |
-| Exact source symbol | `postOnceKeyedLedgerEntry`, `auctionSettlement` |
-| Evidence class | source-verified |
+## Once-only evidence (source-verified)
 
-Replay is guarded by the fuel-leak once key and storm asset event id. Caveat: protected-structure energy can be skipped entirely (F12-2), so its expense is not always settled.
+- Balanced ledger postings with monotonic ids; fire/spill/leak/repair once keys
+  (`hasLedgerOnceKey`, `postOnceKeyedLedgerEntry`, `postFuelTankLeakCostOnce`).
+- Storm damage is stamped by event id (`lastStormDamageEventId`), so one event
+  cannot charge twice.
+- Storage explosion/combustion settle once per stamped event.
+- Generator fuel is drawn per outage night with a bounded notice.
+- Structure repair posts once per call and clears the linked asset failure without a
+  second charge.
+- `assertStateInvariants` runs on validated ticks and snapshot reads.
+
+## Not verified
+
+Replay identity and a 730-day structure/asset cycle were not executed. Source
+once-key design is present; fixed-seed replay is recommended.
+
+## Verdict
+
+Source-level single-posting holds; runtime not re-probed.

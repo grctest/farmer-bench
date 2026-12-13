@@ -1,49 +1,37 @@
-# Stage 10 - Sale economics by quality grade (canola)
+# Stage 10 - Sale economics by quality grade
 
-**Stage question:** Does a 1,050c/bu spot settle from persisted truth at every outlet, with no caller price, grade/moisture/identity gates enforced, no phantom legume credit, and a specialty oil premium only after its oil/identity thresholds?
+**Verdict: Partially functional.** The bushel quote authority is sound and every outlet prices from persisted truth with caller prices ignored. One Medium finding: the `canola_oil` specialty programme declares an oil-quality spec it never enforces (CAN-04).
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass (`sell_spot`, `sell_product` redirect, `sell_specialty`, channel tools) | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass (grade haircut, docks, standing, IP premium) | source-verified |
-| Observable & recoverable | Pass (refusal reasons + disposal) | source-verified |
-| Settled & durable | Pass (post once through the ledger) | source-verified |
-| Repeatable & economical | N/A (year economics in stage 13) | source-only |
+Spot reference 1,050 c/bu; channels `spot_elevator`, co-op contract, `direct_csa`, `food_hub`, plus a specialty oil contract with its own gates and spread. `specialtyCropEconomicsBand`, `settledLotPriceCents` and `buildSettlementTicket` must apply freight, shrink, moisture dockage, liens and collections at every outlet; caller price must be ignored; `sell_spot` `scheduleHaul:true` and the `sell_product` redirect must agree; standing must move price; a lower grade or wetter lot must earn less; no phantom legume credit may inflate the economics; and the oil lot must meet its oil/FFA or identity thresholds before the premium.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Spot reference 1,050c/bu | `src/farmbench/catalog/data/crops/canola.json:64-68` | source-verified | present |
-| `settledLotPriceCents` single authority | `src/farmbench/engine/market-sale-paths.ts:474` | source-verified | live |
-| Caller price ignored | `src/farmbench/engine/market-sale-paths.ts:474-720`; sale tools report ignored args | source-verified | present |
-| `buildSettlementTicket` | `src/farmbench/engine/elevator.ts:916` | source-verified | live |
-| Severe-moisture gate 13% at the canola profile | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:460-499` | source-verified | live |
-| Drying fee and shrink on the 50 lb/bu basis | `markets-tool-sell-spot.ts:470-530`; `src/farmbench/engine/elevator.ts:209` | source-verified | live |
-| Specialty outlet uses persisted gates | `src/farmbench/tools/registry/markets-specialty.ts:1230-1380` | source-verified | live |
-| IP premium per bushel | `markets-specialty.ts:1346-1362`; `src/farmbench/engine/specialty-contracts.ts#ipPremiumCents` | source-verified | live |
-| `canola_oil` programme premium 120c/bu, oil-quality spec, 2% off-type | `src/farmbench/engine/specialty-contracts.ts:923-942` | source-verified | present |
-| Unsigned canola oil lot - note: canola is **not** in `CONTRACT_DISCOUNTED_CROPS` | `src/farmbench/engine/timing-curves.ts:1041-1065` | source-verified | see note |
-| `specialtyCropEconomicsBand` per crop | `src/farmbench/engine/crop-quality.ts:1800` | source-verified | present |
-| Buyer standing moves price | `src/farmbench/engine/market-sale-paths.ts` (`reputationPriceMultiplier` in `settledLotPriceCents`) | source-verified | live |
+| Spot reference and unit | Present | `canola.json` 1,050 c/bu; `marketPriceUnit('canola')` = `bu` | source-verified |
+| One quote authority | Live | `settledLotPriceCents` used by spot, elevator, specialty, direct, limit, insurance and drying paths | source-verified |
+| Caller price ignored | Live | `sell_spot` rejects price args; `settle_elevator` echoes caller price/basis/premium; specialty ignores `priceCentsPerUnit`; `sellSpotLot` uses the canonical quote unless state-derived | source-verified |
+| Bushel x cents | Live | Lot unit `bu`, quote unit `bu`; `buildSettlementTicket` multiplies quantity x per-unit price | source-verified |
+| Grade affects cash | Live | `GRADE_DISCOUNTS` via `qualityAdjustedPriceCents`; `high moisture` 12%, `US No. 2` 2%, `sample` 15% | source-verified |
+| Wet lot earns less | Live | `sell_spot` scale shrink + drying fee + severe gate; elevator drying/shrink; 13% severe gate at bu outlets | source-verified |
+| Buyer standing | Live | `spotQuoteForLot` -> `getReputationScore`; `sell_spot` destination standing once; `buyerStandingBlock` | source-verified |
+| Lien gates every outlet | Live | `lienSaleGuard`/`lienSaleStatusForLot` at spot, elevator, specialty, direct, donation, disposal | source-verified |
+| Collections | Live | `marketing-contracts.ts#settleDueCollections` with buyer-default haircut | source-verified |
+| `sell_product` redirect agrees | Live | Raw crop lots redirect to `sell_spot`/`sell_direct`/`settle_elevator`; canola is bu so `settle_elevator` is offered | source-verified |
+| No phantom legume credit | Live | Canola excluded from the +2% quality credit and absent from the legume N table; harvest credit is soybean-only | source-verified |
+| Specialty band published | Live (advisory) | `specialtyCropEconomicsBand` with `SPECIALTY_BAND_SPREAD.canola` {0.16, 0.11} in `get_crop_guide` | source-verified |
+| Specialty oil quality gate | **Not enforced** | `canola_oil` lists `oil_quality_spec` and states an oil/FFA band, but `specialtyIdentityGates` has no oil gate and the handler reads no oil/FFA value (CAN-04) | source-verified |
 
-## End-to-end trace
+## Finding
 
-`sell_spot` / `sell_product` / `sell_specialty` -> lot lookup -> handling profile -> severe gate -> drying fee/shrink -> `settledLotPriceCents` (grade, mycotoxin, refusal, standing) -> `buildSettlementTicket` -> `postLedgerEntry` -> cash.
+**CAN-04 (Medium) - `canola_oil` oil-quality/FFA spec is declared but not gated.** The programme's document list and premium text promise oil-quality evidence, but the sale path validates only approved SKU, isolation, cleanout, off-type, refuge and stewardship audit. A lot with poor oil or high FFA can still earn the 120 c/bu premium. The canola feed-diversion branch is available on an identity failure, which mitigates the hard-stop risk but not the missing quality gate.
 
-## Source-verified specifics
+## Trace
 
-- Canola is a bushel lot with a bushel price, so no pound/bushel conversion is needed at sale.
-- No phantom legume credit inflates the economics: the +2% quality credit and any legume N credit are excluded for canola (stage 02/03).
-- The buyer cannot use a caller-supplied price.
-
-## Gaps / note
-
-- Unlike sunflower, canola is **not** in `CONTRACT_DISCOUNTED_CROPS`, so `contractSettlementMode('canola', false)` returns `contract`, not the 0.8 fallback. The `canola_oil` programme's unpaid-premium behaviour therefore depends on the specialty tool's identity gates rather than the shared fallback set. I could not confirm in source that an unsigned canola oil lot is priced down consistently with sunflower; recorded as an open question in verification.md rather than a finding.
-- CAN-05 (Low): the no-catalog fallback profile is 1,800, not 1,050.
+- Spot: `sell_spot` -> `sellSpotLot` -> `spotQuoteForLot` -> `settledLotPriceCents` -> ledger.
+- Specialty: `sell_specialty` -> `markets-specialty.ts` -> `specialtyIdentityGates` -> `identityPreservedSettlementCents` -> `postSpecialtySettlement`.
+- Direct: `sell_direct` -> `market-channels.ts` -> `channelSaleUnit` -> `directSalePriceCents` -> `settledLotPriceCents`.
+- Elevator: `haul_load`/`sell_spot scheduleHaul` -> `applyHaulWorkOrder` -> `settle_elevator` -> `buildSettlementTicket`.
+- Persisted: inventory lot, ledger, elevator settlement tickets, scheduled delivery items.

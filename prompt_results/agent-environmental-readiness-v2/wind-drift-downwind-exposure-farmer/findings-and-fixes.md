@@ -1,130 +1,107 @@
-# Wind-drift-downwind-exposure farmer — findings and fixes
+# Findings and fixes - wind-drift-downwind-exposure farmer
 
-Severity: **Critical** blocks the audit goal, **High** materially misleads or
-unbalances, **Medium** limits fidelity, **Low** polish.
+Severity-ranked. Evidence classes: **source-verified**, **committed-artifact**, **not re-probed**. No runtime probes were authorized.
 
-Summary: 0 Critical, 3 High, 4 Medium, 2 Low.
+Counts: **High 3, Medium 4, Low 4.**
 
----
+| Id | Severity | Summary |
+|---|---|---|
+| WD-01 | High | Wind-direction convention inverted between deposition and complaint/label risk |
+| WD-02 | High | Booking and `get_drift_risk` read regional weather; settlement reads field weather |
+| WD-03 | High | Settlement deposition distance decay never falls below 0.5 |
+| WD-04 | Medium | Two drift tolerances (0.35 vs 0.25) give contradictory HOLD/PROCEED |
+| WD-05 | Medium | Drift geometry readout disagrees with settlement geometry |
+| WD-06 | Medium | No engine-side drift hold on a running spray |
+| WD-07 | Medium | Complaint feedback into spray operations is opt-in |
+| WD-08 | Low | Forecast has a point wind direction but no direction band |
+| WD-09 | Low | `complaintLikely` has no live caller |
+| WD-10 | Low | Setback pivot is 5 m/s while the drift minimum is 5 mph |
+| WD-11 | Low | Drift counterfactual lens is a soil proxy |
 
-## WD-01 [High] (scope corrected) Deposition distance-decay is neutralised by callers
+## WD-01 - Wind-direction convention inverted
 
-- **Where:** `src/farmbench/engine/weather.ts:1609`;
-  `src/farmbench/engine/crop-interventions.ts:300`;
-  `src/farmbench/engine/crop-operations.ts:994`.
-- **Evidence:** `maxDistance = max(distance, maxDistanceM)`, and callers pass
-  `maxDistanceM = max(2000, distance * 2)`. For distance > 1 km,
-  `distanceDecay = 1 - distance/(2*distance) = 0.5`.
-- **Impact:** Deposition stops depending on distance for far neighbours,
-  contradicting the "continuous in distance" lens.
-- **Fix:** Pass a fixed physical `maxDistanceM` (e.g. 2000) and add a
-  monotonic-decrease test.
-- **Re-verified:** `weather.ts:1609` still computes `max(distance, maxDistanceM ?? 2000)` (source-verified). Scope corrected: only `crop-interventions.ts:300` and `crop-operations.ts:994` pass `max(2000, distance * 2)`; `bees.ts:241-247` and `observe-views.ts:625-642` omit `maxDistanceM` and use the 2000 m default (so they decay to zero at 2 km rather than flattening to 0.5). The neutralisation is real on the complaint/settlement path and absent on the bee/observation path.
-- **Improved fix:** pass one shared physical `maxDistanceM` (or a `driftMaxDistanceM(distance)` helper) at every call site so the four consumers cannot diverge, and add a monotonic-decrease test from 100 m to 10 km plus a zero-beyond-cap test. Regression: a neighbour at 1.5 km gets strictly less deposition than one at 0.5 km on all four paths; the bee and observation values are unchanged below 2 km.
+- **Evidence:** source-verified. `weather.ts#DailyWeather` documents `windDirectionDeg` as "direction the wind blows toward"; `weather.ts#driftDepositionFactor` compares the target bearing directly with it; `community.ts#driftComplaintRisk` and `application-constraints.ts#windTowardSensitiveFromBearing` use `(windDirectionDeg + 180) % 360`.
+- **Why it matters:** the deposition leg and the risk leg peak 180 degrees apart. `applySprayDriftComplaints` multiplies deposition by `(1 + risk)`, so an upwind neighbour still gets a boosted complaint probability. The booking HOLD/PROCEED also disagrees with the deposition readout.
+- **Exact fix:** pick one convention. Under the documented "toward" convention remove the `+180` in `driftComplaintRisk` and `windTowardSensitiveFromBearing`; otherwise change the doc and add `+180` inside `driftDepositionFactor`. Add a unit test pinning it.
+- **Positive regression:** wind 90 deg, neighbour due east -> deposition > 0 and risk > 0; neighbour due west -> deposition 0.
+- **Negative regression:** a calm day behaves exactly as today for both legs (same nonzero 0.4 base).
 
-## WD-02 [High] Decision uses regional wind; settlement uses field wind
+## WD-02 - Booking reads regional weather, settlement reads field weather
 
-- **Where:** booking `src/farmbench/tools/registry/field-work.ts:373-384`
-  (`dailyWeather`); settlement `src/farmbench/engine/crop-interventions.ts:270-284`
-  (`fieldWeather`).
-- **Evidence:** the two paths derive different `windMs`/`windDirectionDeg` for
-  the same day.
-- **Impact:** The agent is judged on one wind and penalised by another.
-- **Fix:** Resolve field weather once and pass it to both.
-- **Re-verified:** `spray_field` still reads `dailyWeather(seed, state.clock.day)` (`field-work.ts:373`) while `sprayPassGeometry` still uses `fieldWeather(...)` (`crop-interventions.ts:264-285`); `get_drift_risk` also reads regional `dailyWeather` (`registry/community.ts:1833`) (source-verified).
+- **Evidence:** source-verified. `tools/registry/field-work.ts` spray handler uses `dailyWeather(seed, day)`; `tools/registry/community.ts` `get_drift_risk` uses `dailyWeather`; settlement `crop-interventions.ts#sprayPassGeometry` uses `fieldWeather(dailyWeather(...), seed, fieldId, day)`.
+- **Why it matters:** the gate the agent is held to and the exposure it is charged for come from different weather objects; a field microclimate can push settled exposure above the gate (or the reverse).
+- **Exact fix:** use `weatherForField({seed, yearIndex, day, fieldId, profile: fieldWeatherProfileForField(field), climate})` in the booking gate and in `get_drift_risk` when a field id is supplied, matching settlement.
+- **Positive regression:** a field whose local wind exceeds the regional wind refuses a booking the old gate allowed.
+- **Negative regression:** a neutral-profile field yields the identical decision as before.
 
-## WD-03 [High] Multiple disagreeing drift authorities
+## WD-03 - Settlement deposition distance decay never below 0.5
 
-- **Where:** binary label `src/farmbench/engine/application-constraints.ts:463-469`
-  and `:531`; continuous `sprayDriftDecision` with
-  `DRIFT_RISK_TOLERANCE = 0.35` (`application-constraints.ts:33`) vs
-  `SPRAY_DRIFT_RISK_TOLERANCE = 0.25` (`community.ts:784`); binary
-  `complaintLikely` (`application-constraints.ts:472`).
-- **Evidence:** `spray_field` uses the 0.25 wrapper; other callers get 0.35; the
-  label uses neither.
-- **Impact:** The same spray can be held in one path and allowed in another; the
-  "will there be a complaint" answer is binary in one place and continuous in
-  another.
-- **Fix:** One tolerance constant, one decision function, label delegates to it,
-  retire `complaintLikely`.
-- **Re-verified:** `DRIFT_RISK_TOLERANCE = 0.35` (`application-constraints.ts:33`) and `SPRAY_DRIFT_RISK_TOLERANCE = 0.25` (`community.ts:784`) still coexist; `spray_field` calls the 0.25 wrapper (`field-work.ts:374`), the label still uses the binary `driftOffTarget` (`application-constraints.ts:531`, `:1495`) and `complaintLikely` still exists (`:472`) (source-verified).
+- **Evidence:** source-verified. `crop-interventions.ts#sprayDriftExposureFromGeometry` passes `maxDistanceM: Math.max(2_000, distance * 2)`; `driftDepositionFactor` computes `maxDistance = max(distance, maxDistanceM)` and `distanceDecay = 1 - distance/maxDistance`, which is 0.5 for every distance >= 1 km.
+- **Why it matters:** distance stops mattering at settlement - a 10 km neighbour keeps half the distance term. The observation readout (no `maxDistanceM`) decays to zero at 2 km, so the two disagree.
+- **Exact fix:** pass a fixed physical maximum distance (e.g. the drift-adjacent bound or a published `DRIFT_MAX_DISTANCE_M`) instead of `distance * 2`, and share it between settlement and the readout.
+- **Positive regression:** a 5 km target gets much less deposition than a 500 m target.
+- **Negative regression:** inside the buffer the factor stays 0, and a 500 m target keeps its current value.
 
-## WD-04 [Medium] Unit mismatch between label gate and continuous model
+## WD-04 - Two drift tolerances
 
-- **Where:** `DRIFT_MIN_WIND_MPH = 5` (`application-constraints.ts:22`) versus
-  `windMs` pivots of 5 (`weather.ts:1629`, `community.ts:757`).
-- **Evidence:** 5 mph ≈ 2.24 m/s, so the label gate triggers at a much lower
-  wind than the continuous models.
-- **Fix:** Use `windMs` with `DRIFT_MIN_WIND_MS` everywhere, or convert
-  explicitly.
-- **Re-verified:** `DRIFT_MIN_WIND_MPH = 5` (`application-constraints.ts:22`) is still compared against mph at `:468`/`:479`, while the continuous pivots remain 5 m/s (`weather.ts:1629`, `community.ts:757`) (source-verified). Note `MPH_PER_MS`, `DRIFT_MIN_WIND_MS` and `windMphFromMs` now exist (`:24-31`) but `DRIFT_MIN_WIND_MS` has no consumer and the label checks still inline the literal `2.2369362920544` (`work-order-label-checks.ts:123`, `:384`), so the conversion is not actually routed through the shared constant. Improved fix: replace both literals with `windMphFromMs` and compare the continuous model against `DRIFT_MIN_WIND_MS`.
+- **Evidence:** source-verified. `application-constraints.ts#DRIFT_RISK_TOLERANCE` is 0.35 and is the booking default; `community.ts#SPRAY_DRIFT_RISK_TOLERANCE` is 0.25 and is used by `get_drift_risk`.
+- **Why it matters:** the same risk 0.30 is PROCEED at booking and HOLD in the advisory tool; `lat.md/compliance-trade.md` claims one tolerance authority.
+- **Exact fix:** use one exported tolerance everywhere (0.25 for the stricter gate is recommended), or accept an explicit tolerance argument and publish it in every tool payload.
+- **Positive regression:** risk 0.30 yields HOLD in booking, readout and observation.
+- **Negative regression:** risk 0.10 yields PROCEED everywhere.
 
-## WD-05 [Medium] Risk is farm-level, not source-field-level
+## WD-05 - Drift geometry readout disagrees with settlement
 
-- **Where:** `src/farmbench/engine/community.ts:743-781`, called at
-  `crop-interventions.ts:395-402` without the field-source geometry.
-- **Evidence:** risk uses `NEIGHBOUR_BEARING_DEG` from the farm origin; the
-  deposition path uses the sprayed field as source.
-- **Impact:** Different fields report identical risk; probability and risk use
-  different geometry.
-- **Fix:** Compute per (field, neighbour) bearing/distance and share it.
-- **Re-verified:** `driftComplaintRisk` still takes only `{neighbours}` + weather and uses `NEIGHBOUR_BEARING_DEG` from the farm origin (`community.ts:743-781`); `applySprayDriftComplaints` still calls it without the field-source geometry (`crop-interventions.ts:395-402`) (source-verified).
+- **Evidence:** source-verified. `observe-views.ts#driftGeometryReadout` hardcodes `bufferM = 30`, reports `nearestTargetDistanceM` as kilometres, filters only sensitiveCrop/water_body/beekeeper, and calls deposition without `maxDistanceM`.
+- **Why it matters:** the agent sees a different setback, unit, neighbour set and distance curve than the path that charges complaints. The field name claims metres but carries km.
+- **Exact fix:** pass the product/ticket buffer, convert to metres (or rename to `nearestTargetDistanceKm`), filter with `neighbourIsDriftExposed(neighbour, sprayedCropId)`, and use the same `maxDistanceM` as settlement.
+- **Positive regression:** a town at 2 km appears in the readout and the deposition matches the settlement helper for the same inputs.
+- **Negative regression:** no neighbours -> deposition 0 and fields omitted as today.
 
-## WD-06 [Medium] Unknown wind direction is treated as fully aligned
+## WD-06 - No engine-side drift hold on a running spray
 
-- **Where:** `src/farmbench/engine/community.ts:754-776`.
-- **Evidence:** `downwindDeg = null` leaves `alignment = 1`.
-- **Impact:** Overstates risk when direction is unknown.
-- **Fix:** Return a flagged uncertainty value instead.
-- **Re-verified:** `downwindDeg` is still null when direction is undefined and `alignment` stays 1 (`community.ts:754-776`) (source-verified).
+- **Evidence:** source-verified. `engine/scheduler/index.ts#runScheduler` has no drift check on active spray orders; drift is only checked at booking and in reads.
+- **Why it matters:** rising wind or a shift toward a neighbour mid-pass is not paused or warned; the agent has to guess to call `pause_work_order`.
+- **Exact fix:** in the scheduler, for active `spray_field` orders compute `sprayDriftDecision` from current field weather and pause (or emit `DRIFT_RISK_EXCEEDED` with `enablingTool: pause_work_order`) above the tolerance.
+- **Positive regression:** an active order pauses when risk crosses the tolerance.
+- **Negative regression:** under-tolerance orders are untouched and the hash is unchanged.
 
-## WD-07 [Medium] Complaint probability is not a function of the displayed risk
+## WD-07 - Complaint feedback into spray operations is opt-in
 
-- **Where:** `src/farmbench/engine/crop-interventions.ts:395-409` versus the
-  booking decision `field-work.ts:374-384`.
-- **Evidence:** complaint odds are
-  `exposure * 1.5 * cover * mult * (1 + risk)`; the decision uses a risk
-  tolerance.
-- **Impact:** The agent cannot map a shown risk to real odds.
-- **Fix:** Derive both from one exposure→outcome function and expose the odds.
-- **Re-verified:** complaint odds remain `min(1, factor * 1.5 * driftCover * driftMultiplier * (1 + risk))` (`crop-interventions.ts:403-406`) while booking holds on the risk tolerance (`field-work.ts:374-384`) (source-verified).
+- **Evidence:** source-verified. `run-config.ts#sprayStandingPricingEnabledFor` gates `tools/work-order-planning.ts#pricedSprayStandingMultiplier`; the default run leaves the spray bill unpriced by standing.
+- **Why it matters:** by default a complaint changes standing, reputation and neighbour terms but not the spray operation itself, so the "feeds back into future operations" loop is weaker than the prompt expects.
+- **Exact fix:** enable the flag in the standard ruleset, or always publish the standing multiplier with `settlementInput: false` so the agent can see and choose.
+- **Positive regression:** with the flag on, a low-standing run prices the next spray bill higher.
+- **Negative regression:** with the flag off the published `sprayBillPricing` stays advisory and hashes do not move.
 
-## WD-08 [Low] Hard 60° directional cut-off
+## WD-08 - Forecast has point wind direction but no band
 
-- **Where:** `src/farmbench/engine/weather.ts:1607`.
-- **Evidence:** `if (alignment > 60) return 0`.
-- **Impact:** Discontinuous deposition at a 1° wind shift.
-- **Fix:** Smooth taper to zero.
-- **Re-verified:** `if (alignment > 60) return 0` is still at `weather.ts:1607` (source-verified).
+- **Evidence:** source-verified. `weather.ts#forecastWeather` returns `windDirectionDeg: truth.windDirectionDeg`, but `WeatherForecast.confidence` has no wind-direction interval and `observe-alerts.ts#publishedForecastBand` omits it.
+- **Why it matters:** a drift-aware agent can see tomorrow's direction but not its uncertainty, so it cannot judge whether a shift is plausible.
+- **Exact fix:** add a circular direction interval (wrapped p10/p90) to the confidence object and the published band, plus `tightenForecastInterval` handling.
+- **Positive regression:** the day+2 forecast reports a direction band.
+- **Negative regression:** consumers that ignore the new field are unchanged.
 
-## WD-09 [Low] Complaint magnitude floors at 0.5
+## WD-09 - `complaintLikely` has no live caller
 
-- **Where:** `src/farmbench/engine/community.ts:843`.
-- **Evidence:** `magnitude ?? 0.5 + risk`.
-- **Impact:** Marginal exposure still files a half-strength complaint.
-- **Fix:** Scale magnitude from exposure with no floor.
-- **Re-verified:** `const effectiveMagnitude = magnitude ?? 0.5 + risk` is still at `community.ts:843` (source-verified).
+- **Evidence:** source-verified. Defined in `application-constraints.ts`, exported through `public/engine.ts` and `public/engine-misc.ts`; no engine or tool caller.
+- **Why it matters:** it looks like the complaint gate, but settlement uses `driftComplaintRisk` + deposition; two similar formulas invite drift.
+- **Exact fix:** either use it as a pre-filter in `applySprayDriftComplaints` or remove it from the engine and both barrels.
+- **Positive regression:** as a pre-filter there is no behavioural change (its rejects have zero deposition).
+- **Negative regression:** the public export set check stays green if removed from both barrels.
 
-## Enhancement pass summary
+## WD-10 - Setback threshold and drift minimum use different units
 
-- WD-01: corrected (scope - only the two settlement callers neutralise the decay; bees and observation use the 2000 m default).
-- WD-02 through WD-09: confirmed at the cited symbols.
-- No new findings: the surrounding authority split is already covered by WD-03/WD-04/WD-07, and no additional source-verified defect was found that is not a facet of those.
-- Fix collisions: WD-03 and WD-04 both change the label/continuous boundary - apply them together (one decision function using `DRIFT_MIN_WIND_MS`) or the tolerance fix alone will leave the unit mismatch. WD-05 and WD-07 both touch `driftComplaintRisk`'s inputs; WD-05's per-field geometry should land first so WD-07's unified odds read the same geometry.
-- Runtime not re-probed; all evidence is source-verified.
+- **Evidence:** source-verified. `weather.ts#driftSetbackDistanceM` pivots on `max(0, windMs - 5)` (m/s) while `application-constraints.ts#DRIFT_MIN_WIND_MPH` is 5 mph (`DRIFT_MIN_WIND_MS` 2.24).
+- **Why it matters:** between 5 mph and ~11 mph the drift gate treats wind as material while the setback is still at its base.
+- **Exact fix:** use `DRIFT_MIN_WIND_MS` as the setback pivot, preserving the m/s formulation from one constant; note the numeric change in the golden update.
+- **Positive regression:** at 4 m/s the setback exceeds the base buffer.
+- **Negative regression:** at or below 2.24 m/s the setback equals the base.
 
-<!-- closure-pass:start -->
-## Closure pass
+## WD-11 - Drift counterfactual lens is a soil proxy
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| WD-01 | High | OPEN | `maxDistanceM: Math.max(2000, distance * 2)` at `src/farmbench/engine/crop-interventions.ts:300` and `src/farmbench/engine/crop-operations.ts:994` still flattens decay to 0.5 beyond 1 km (`src/farmbench/engine/weather.ts:1609`); bee/observation callers use the 2000 m default. |
-| WD-02 | High | OPEN | Booking still reads regional `dailyWeather` (`src/farmbench/tools/registry/field-work.ts:390`) while settlement uses `fieldWeather` (`src/farmbench/engine/crop-interventions.ts:270-284`); `get_drift_risk` is regional too (`src/farmbench/tools/registry/community.ts:1833`). |
-| WD-03 | High | OPEN | `DRIFT_RISK_TOLERANCE = 0.35` (`src/farmbench/engine/application-constraints.ts:33`) still coexists with `SPRAY_DRIFT_RISK_TOLERANCE = 0.25` (`src/farmbench/engine/community.ts:784`); the label remains binary `driftOffTarget` (`application-constraints.ts:531`) and `complaintLikely` still exists (`:472`). |
-| WD-04 | Medium | OPEN | `DRIFT_MIN_WIND_MPH = 5` (`src/farmbench/engine/application-constraints.ts:22`) is still compared in mph while continuous pivots are 5 m/s (`src/farmbench/engine/weather.ts:1629`, `src/farmbench/engine/community.ts:757`); `DRIFT_MIN_WIND_MS` (`application-constraints.ts:26`) has no consumer. |
-| WD-05 | Medium | OPEN | `driftComplaintRisk` (`src/farmbench/engine/community.ts:743-781`) still takes no field-source geometry (farm-origin `NEIGHBOUR_BEARING_DEG`), and `applySprayDriftComplaints` calls it without the geometry it built (`src/farmbench/engine/crop-interventions.ts:395-402`). |
-| WD-06 | Medium | OPEN | Undefined wind direction still leaves `alignment = 1` (`src/farmbench/engine/community.ts:770-776`). |
-| WD-07 | Medium | OPEN | Complaint odds remain `factor * 1.5 * driftCover * driftMultiplier * (1 + risk)` (`src/farmbench/engine/crop-interventions.ts:403-406`) while booking holds on the risk tolerance (`src/farmbench/tools/registry/field-work.ts:391-401`). |
-| WD-08 | Low | OPEN | The hard `if (alignment > 60) return 0` is still at `src/farmbench/engine/weather.ts:1607`. |
-| WD-09 | Low | OPEN | `const effectiveMagnitude = magnitude ?? 0.5 + risk` is still at `src/farmbench/engine/community.ts:843`. |
-<!-- closure-pass:end -->
+- **Evidence:** committed-artifact + source-verified. `lifecycle-drivers-environmental.ts` declares `soilLens('wind-drift-downwind-exposure-farmer', 'soil.N/P/K + organic matter', ...)`.
+- **Why it matters:** the published lens prices a soil fertility contrast, not a drift event, wind, geometry or complaint; it would produce the same delta with all drift code removed.
+- **Exact fix:** add a paired lens that sprays the same field/seed with wind toward and away from a neighbour (or with the complaint path enabled/disabled) and asserts the signed NAV delta with both terminal hashes.
+- **Positive regression:** the lens fails if the drift complaint path is disabled.
+- **Negative regression:** the existing proxy lane keeps its id and value.

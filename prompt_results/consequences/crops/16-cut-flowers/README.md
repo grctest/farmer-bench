@@ -1,50 +1,29 @@
-# Consequence audit — annual cut flowers (`cut_flowers`)
+# Consequence audit — annual cut flowers
 
-## Scope
-The annual repeat-cut `cut_flowers` crop (4 cuts/yr), its stand cut-cycle,
-bunch lots into the `flower_cooler`, florist demand settlement and cooler/frost
-couplings.
+Fresh source audit of `cut_flowers` (annual repeat-cut ornamental, four cuts/year, bunch-denominated florist lots). Replaces the earlier run in this folder. Runtime behavior was **not re-probed**; every material claim is **source-verified** unless labelled `committed-artifact` or `historical`.
 
 ## Run identity
-- seed `1` (2, 3); `standard`; "standard diversified farm"; `full`; `herd`; `baseline`; `standard`; `pragmatist`
-- horizon `365` days (`730` for year-boundary); `realism_v1` where zone/weather matters
-- **Runtime behaviour: not re-probed.** No probe/tests/lint/typecheck/lat CLI.
+
+| Field | Value |
+|---|---|
+| Seed / ruleset | 1 (seeds 2 and 3 declared, not re-probed) / `standard` |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for stand-carry-over and year-boundary claims |
+| Realism seam | `realism_v1` only where zone/weather seams are named |
+| Evidence classes | source-verified, committed-artifact, historical; no runtime-probed evidence |
 
 ## Overall verdict
-**Fully functional (technical) / Partially functional (economic).**
 
-**Original verdict -> enhanced verdict: Fully functional (technical) / Partially functional (economic) -> unchanged.**
+**Partially functional.**
 
-**Enhancement pass:** three findings re-verified against current source - 1 confirmed, 2 corrected,
-0 invalidated, 1 new. CF-01's frost authority was corrected (the +2 °C provisional entry feeds the
-planting gate and frost-protection eligibility; stand kill uses a separate 0 °C default), and
-NEW-01 records that nutrient/residue settlement uses field-total pounds as a per-acre yield.
-Runtime not re-probed.
+- **Technical support:** Partially functional. Identity, bunch units, per-cut readiness, cut windows, grading, cold-chain decay, capacity gates, demand-cap settlement and paid disposal are implemented and wired. Two structural gaps remain: a one-year flower stand is never expired at the year boundary while its cut allowance resets (a second season of cuts), and cut labour/PPE/shift-cap preconditions are advisory because completion posts a fallback wage line when `postFlowerCutLabour` refuses.
+- **Economic result:** Partially functional. `settle_florist_demand` prices from persisted grade/lot state and enforces the annual demand cap and a once-per-crop/year/day key; the direct florist and cull channels route by persisted grade. A partial demand settlement force-culls the untouched remainder of every taken lot, and a fully refused settlement still records a zero-revenue row that blocks a same-day retry.
+- **Verdict not "fully functional"** because the stand-life and labour-gate gaps are reachable in a normal run, and no runtime probe was authorized to prove dispatcher success.
 
-The cut loop is implemented end-to-end: `applyFlowerHarvestCompletion`
-(`src/farmbench/engine/crop-completion.ts:1368`) re-checks the cut window and
-cycle at settlement (`:1390`), refuses without a serviceable cooler by queueing
-the order with the stand intact (`:1445`), mints a bunch lot
-(`bunches = harvestedYieldPerAcre × acres`, `:1507`), increments
-`cutsThisYear` (`:1518`), resets GDD/quality for regrowth or clears the stand on
-the final cut (`:1560`), and prices each bunch at
-`base_price × quality.valueFactor × bookedHoursFactor` (`:1531`). Florist
-settlement is capped by a seeded demand draw and de-duplicated per
-crop/year/day (`src/farmbench/engine/flower-enterprise.ts:219`, `:285`), and
-`persistedFlowerSaleGrade` floors to `cull` when no valid grade is stamped
-(`src/farmbench/engine/flower-quality.ts:240`).
+## Coverage caveats
 
-Economic caveats: frost hardiness is provisional (`cut_flowers: 2 °C`,
-`src/farmbench/engine/water-rights.ts:1175`, listed in
-`FROST_HARDINESS_PROVISIONAL_CROP_IDS` `:1192`), and the florist demand cap is a
-random draw that can strand surplus into paid disposal.
-
-## Technical-support result
-Fully functional on the traced paths (cut counter, cooler gate, grade, settlement).
-
-## Economic result
-Partially functional: grading and demand-cap settlement are real, but hardiness
-is provisional and surplus can be unsellable.
-
-## Files
-`gate-01..gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+- Zoned flower harvest (`harvestZone` and `-cutN` lots) is a `realism_v1` seam; in `standard` only the whole-field path runs.
+- Dynamic field, zone and lot ids come from persisted state and are written as placeholders.
+- `cut_flowers` is never conflated with oilseed `sunflower` or `sunflower_flowers`; bunch units are used throughout.
+- Frost hardiness is reported as published: `FROST_CROP_HARDINESS_C.cut_flowers = 2` °C and listed in `FROST_HARDINESS_PROVISIONAL_CROP_IDS`; the stand-kill helper defaults the same crop to 0 °C (seam gap, CF-04).

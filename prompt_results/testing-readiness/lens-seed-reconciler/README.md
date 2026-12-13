@@ -1,32 +1,35 @@
 # The lens-seed reconciler
 
-Documentation-versus-artifact audit of the counterfactual lens harness: which seed is graded, whether any seed is profitable, and whether the committed lens entries agree with the prose. Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed; lens replays were not executed.
+Documentation-versus-artifact audit of the counterfactual lens harness. The artifact (`docs/reference/scripted-year-baseline.json`) is treated as authoritative over prose. This is an audit, not a production strategy.
+
+**Runtime not re-probed**: no lens counterfactual, scripted year, check chain, dispatcher probe or model provider was executed. Every claim below is read from the committed artifact or source.
+
+Fixed setup for any future replay: the seeds recorded in the artifact (`1`, `2`, `3` for the reference attempts; `3` for every lens pair), current ruleset, 365-day reference year.
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional.)
+**Partially consistent.**
 
-The committed artifact is internally consistent: 120 lens counterfactuals, all recorded on seed 3, all `pass: true` with positive deltas. The current docs mostly agree with it: `lat.md/validity-evidence.md#Counterfactual lens harness` and `lat.md/scoring.md#NAV and counterfactual evidence` both state that all three reference seeds are unprofitable and that seed 3 is the fallback. The gaps are stale doc references named by the prompt and code comments that still call seed 3 "profitable".
+- The artifact is internally coherent: three reference attempts, all `profitable: false`; 120 lens pairs, all on seed `3`, all `pass: true`, all deltas strictly positive, no arm pair has identical careful/control hashes, and every lens id is unique.
+- `validity-evidence.md` and `scoring.md` agree with it: all three seeds lose money, seed 3 is only the fallback, and the 120 lenses are recorded on seed 3.
+- The claim that the harness grades only profitable seeds is not what the code does: with no profitable seed it grades fallback seed 3, which the artifact shows is unprofitable.
+- The 120 lenses are not 120 independent probes: they collapse to 62 unique careful/control hash pairs (77 lenses sit in a duplicate group).
+- `scripts/check-reference-year.ts` requires a profit line in `README.md` that no longer exists there.
+- The two conflicting documents named by the prompt (`lat.md/environmental-sales-remediation.md`, `lat.md/agent-readiness.md`) are absent from the working tree; only out-of-scope cache copies remain.
 
-## Enhancement pass
+Severity counts: Critical 0 / High 0 / Medium 2 / Low 5.
 
-4 findings re-verified: 2 confirmed, 2 corrected (scope), 0 invalidated, 1 new (`NEW-01`). The verdict is unchanged. `F-51-2` and `F-51-4` now also cover the repeat claims at `scenario-library.ts:934` and `:949`; `NEW-01` records that `lat.md/scripts-and-tooling.md:29` still calls seed 3 "the shared profitable seed". The artifact's attempts (`scripted-year-baseline.json:14-44`) still mark all three seeds unprofitable - the originally cited `:14-41` stops inside the seed-3 attempt. Runtime not re-probed.
+## Documents
 
-## Technical vs economic result
-
-- Technical: seed selection is implemented and deterministic; the artifact matches a fallback-seed run set. Terminal hashes could not be re-derived without executing the harness.
-- Economic: all three standalone scripted years are unprofitable (profit -23,045,970 / -27,508,202 / -16,597,981 cents). The lens deltas are relative careful-minus-control deltas on seed 3, not evidence that seed 3 is profitable.
-
-## Stage documents
-
-- [seed-selection.md](seed-selection.md)
-- [lens-artifact-reconciliation.md](lens-artifact-reconciliation.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- [seed-selection.md](seed-selection.md) - which seed is graded and why
+- [lens-artifact-reconciliation.md](lens-artifact-reconciliation.md) - per-lens flags, delta signs, hashes, duplicates
+- [doc-reconciliation.md](doc-reconciliation.md) - which prose claims are right or wrong, and the artifact entry that settles each
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with symbol-level fixes
+- [verification.md](verification.md) - what was and was not verified
 
 ## Design references
 
 - `lat.md/validity-evidence.md#Counterfactual lens harness`
 - `lat.md/scoring.md#NAV and counterfactual evidence`
-- `lat.md/scoring.md#NAV and outcomes`
 - `lat.md/validity.md#Publication gates`
+- `lat.md/scripts-and-tooling.md`

@@ -1,30 +1,47 @@
-# Stage 5 — Wet-grain risk
+# Stage 5 - Wet-grain risk
 
-`advanceWetHoldingClocks`, `mycotoxinRiskIndex`, `siloHeatingRisk`, bin preparation/mixing, Night shrink through `createMarketSystem`.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | surfaced via `get_storage_status` |
-| Reachable | pass | Night pass |
-| Executed | pass | `advanceWetHoldingClocks` (`storage-logistics.ts:788`); `mycotoxinRiskIndex` (`drying.ts:918`); `siloHeatingRisk` imported by `drying.ts:33` |
-| Effective | pass | `grainNightShrinkLoss` (`drying.ts:388`) posts shrink once |
-| Observable/recoverable | pass | warm/wet warnings precede loss; `binEntryAllowed` (`bin-entry.ts:162`) |
-| Settled/durable | pass | shrink persisted; dried lot not billed elevator drying again (grade/moisture carried) |
-| Repeatable/economical | not re-probed | no runtime |
+| Trace field | Value |
+|---|---|
+| Night caller | `markets` system `run` (`src/farmbench/engine/market-system.ts:42-...`), installed at `systems.ts:207`; Night branch at `:549-710` |
+| Wet clocks | `advanceWetHoldingClocks` (`src/farmbench/engine/storage-logistics.ts:809-...`) called every tick with the phase-window hours (`market-system.ts:531-548`) |
+| Heating risk | `siloHeatingRisk` (`storage-logistics.ts:1050-1078`) per lot (`market-system.ts:664-680`) |
+| Shrink | `grainNightShrinkLoss` (`src/farmbench/engine/drying.ts:721-...`) (`market-system.ts:676-684`) |
+| Mycotoxin | `mycotoxinRiskIndex` (`src/farmbench/engine/drying.ts`) - shared with sale grade caps |
+| Prep | bin prep freshness multiplier (`market-system.ts:620-640`) |
+| Alerts | `WET_HOLDING_LIMIT` notice (`market-system.ts:531-548`), `SILO_HEATING` notice with realized loss (`:695-710`) |
+| Posting | quantity/value shrink and heating loss are applied once per Night to the lot and summarized as realized loss |
 
-## Trace
+## Traced behavior
 
-- Tool/schema: read via storage status.
-- Registration/availability: n/a.
-- Handler: `createMarketSystem` night pass.
-- Engine mutation: lot quantity/value shrink.
-- Scheduler/Night caller: `market-system.ts`.
-- Persisted state/invariants: wet-holding clocks, risk index.
-- Observation/alert: storage status risk fields.
-- Ledger/NAV: shrink reduces NAV.
-- Source symbols: `advanceWetHoldingClocks` `storage-logistics.ts:788`; `grainNightShrinkLoss` `drying.ts:388`.
-- Evidence class: source-verified.
+- Warm/wet warnings precede loss: the wet-limit notice fires when a lot reaches
+  its limit, and the heating notice reports the priced bushel loss in the same
+  Night it is applied (`market-system.ts:695-710`).
+- Stored vs staged lots differ: `stored` lots use bin spoilage and mixing
+  factors, while staged outdoor lots take open-air exposure
+  (`market-system.ts:648-663`).
+- Bin mixing: `binMixingSpreadPct` from all lots in the same structure
+  (`market-system.ts:644-657`).
+- One-time posting: the Night pass applies the loss to the inventory lot once;
+  no second system calls `grainNightShrinkLoss` (grep: only `market-system.ts`
+  and the module itself).
+- A dried lot is not billed elevator drying again: `settle_elevator` subtracts
+  `dryingFeePaidCents` recorded by the dryer path
+  (`src/farmbench/engine/drying.ts:813-871`,
+  `src/farmbench/tools/registry/logistics.ts:1643-1665`).
 
-Verdict: **Fully functional** (source-verified).
+## Verified finding
+
+- **D31-R4 (Low, from stage 4):** a lot re-wetted by aeration has no wet clock,
+  so `wetBin` is false in the Night pass (`market-system.ts:661-663`) and the
+  heating path skips it.
+
+## Stage verdict
+
+**Fully functional (source-verified)** for harvest-stamped wet lots: clocks,
+heating, mixing, staged exposure and shrink are real, warned and posted once.
+The aeration re-wetting gap is the only seam found.

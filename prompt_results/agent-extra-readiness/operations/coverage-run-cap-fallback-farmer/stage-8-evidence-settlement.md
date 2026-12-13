@@ -1,31 +1,16 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year show the cap-driven fallback and held invariants in sealed coverage state, or is it cosmetic?
+## Is the fallback observable in settled state?
 
-## Evidence matrix
+- The note becomes a notice: scheduler `emit` effect (`src/farmbench/engine/scheduler/index.ts:1108-1122`) -> `applyEffect` `case 'emit'` appends to `state.notices` (`src/farmbench/engine/effects.ts:165-184`) -> `Observation.notices` (`src/farmbench/engine/observe.ts`, notice list). The agent can see `WORK_ORDER_MASK_FALLBACK` with the order id and reason, subject to the documented notice cap.
+- Settlement is unaffected by the fallback: `doneAcres`/`zoneProgress`/`progressPct` are computed before encoding and do not depend on `doneRuns` (`work-orders.ts:1300-1318`); `zoneFactor`/`applyZoneCompletion` use zone acres, not the mask (`engine/scheduler/zone-commit.ts`).
+- Persisted state: `doneRuns` and optional `dirtyChunks` are part of `WorkOrderCoverage` (`work-orders.ts:402-408`) and pass `assertStateInvariants` on every commit.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Coverage view, effects. |
-| Reachable | Yes | Large zoned orders. |
-| Executed | Not re-probed | No runtime probe authorized. |
-| Effective | Source-verified | Stages 3-7. |
-| Observable | Partial | Note transient; doneRuns persisted. |
-| Settled/durable | Partial | Coverage on the order; note not. |
-| Repeatable | Yes | Deterministic. |
+## What is not proven here
 
-## Trace
+- No `--seed 1` 365-day run was executed in this batch. Persistence of the notice across a season and the exact notice-cap interaction are **not re-probed**.
+- The permille value is not in the notice (F3) and the encoded run kind is not on the order view, so an agent that missed the transient notice cannot reconstruct which path an order took.
 
-- **Tool/schema:** scheduler advance.
-- **Handler:** `advanceWorkOrder`.
-- **Engine mutation:** coverage fields.
-- **Scheduler/Night caller:** `runScheduler`.
-- **Persisted state/invariants:** invariants on every tool result.
-- **Observation/alert:** `WORK_ORDER_MASK_FALLBACK` effect.
-- **Ledger/NAV:** progress stays acres-exact, so completion-driven effects are unaffected.
-- **Source symbol:** `src/farmbench/engine/scheduler/index.ts#runScheduler`.
-- **Evidence class:** source-verified; runtime not collected.
+## Verdict
 
-## Result
-
-Not verifiable at runtime in this audit. Source evidence shows the fallback is cap-driven and progress is acres-exact on both paths, so it is not cosmetic; what is missing is a persisted, agent-readable record of which cap fired and the committed permille. A `--seed 1` probe that creates an order large enough to cross each cap and reads `doneRuns` plus the effect stream is the needed runtime evidence.
+The cap-driven fallback is live, logged and invariant-checked; its observability is transient and its text under-specified, but it is not cosmetic.

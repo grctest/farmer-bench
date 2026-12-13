@@ -1,79 +1,50 @@
-# Findings and fixes - 54 net-metering farmer
+# Findings and fixes - net-metering farmer (prompt 54)
 
-Ranked Critical / High / Medium / Low. No Critical findings.
+Severity scale: high = value flow unreachable or wrong; medium = reachable but misleading/stranded surface; low = polish/consistency. Every finding cites a file/symbol pair and its live-caller chain; runtime is not re-probed in this batch.
 
-Enhancement pass (source re-verification only, no runtime probe): every finding below was re-derived from current source. Dispositions are listed in the summary at the end.
-
-Fix assessment: F54-1, F54-3, F54-4 and F54-5 are valid as written; F54-2 is improved below because `get_power_status` currently advertises a tool that cannot credit standalone surplus.
-
-## High
-
-### F54-1 - Prompt/audit premise is stale: a grid-export path exists
-
-- **Severity:** High
-- **Evidence class:** source-verified
-- **Evidence:** `sell_power_export` / `settle_power_export` are registered (`tools/registry/diversification.ts:299-322`), settle from state (`engine/power-system.ts:598-719`) and are documented in `lat.md/machinery-labor.md:119`. The battery of benchmark lenses also maps `54-net-metering-farmer` to the `power availabilityFactor` seam rather than the export-credit seam (`runner/lifecycle-drivers-environmental.ts:609-646, 1475-1478`).
-- **Why it matters:** an audit or scoring lens that assumes net metering is absent (or that measures availability instead of export credit) misreports readiness and can miss a real money path.
-- **Exact fix:** update the prompt/design assumption and, in the runner, point the 54 lens at the export meter/credit (e.g. `exportCreditTotalCents` or `exportMeterKwh`) instead of `power availabilityFactor`.
-- **Positive regression:** two arms with the same availability but different export meter balances must produce different lens outcomes when the lens is credited-vs-unmetered.
-- **Negative regression:** both arms identical -> lens factor equal.
-- Re-verified: `src/farmbench/runner/lifecycle-drivers-environmental.ts:1475-1478` still registers `powerLens('54-net-metering-farmer', 'power availabilityFactor', 1, 0.55, ['credited', 'unmetered'])`, and `powerLens` (`:609-646`) transforms only `availabilityFactor` plus an electricity lot. The export tools are unchanged at `src/farmbench/tools/registry/diversification.ts:299-322`.
+Counts: **0 high, 3 medium, 3 low, 2 informational.**
 
 ## Medium
 
-### F54-2 - Export meter has no public generation source without an energy site
+### F1 - Electricity catalog row is stranded (buy-only, no supplier, no consumer, no sale)
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Evidence:** meter credited only by `settleEnergyContracts` (`engine/diversified-enterprises.ts:907-909`); `creditStandalonePowerSurplus` is advisory with no tool (`tools/registry/diversification.ts:545-551`; `engine/power-system.ts:566-572`).
-- **Why it matters:** a power-aware farm that buys electricity but has no solar/wind site can never earn an export credit; the surplus path is a helper with no live caller.
-- **Exact fix:** expose a public crediting tool for validated on-farm generation, or document that metered export requires an energy site and surface that prerequisite in `get_power_status`.
-- **Positive regression:** generate surplus with no energy site and assert a tool credits the meter.
-- **Negative regression:** no generated kWh -> meter stays zero and settlement returns `NO_POWER_EXPORT`.
-- Re-verified: the only `creditPowerExportMeter` caller is `src/farmbench/engine/diversified-enterprises.ts:908`; `creditStandalonePowerSurplus` is called nowhere outside its definition. Additional instance of the misleading advisory: `get_power_status` reports `standaloneSurplus.meteredKwh` with `enablingTool: 'settle_power_export'` (`src/farmbench/tools/registry/operations.ts:880-887`), but that tool settles only the already-credited meter and will return `NO_POWER_EXPORT` for standalone surplus.
-- Improved fix: in addition to the original fix, change the `standaloneSurplus` readout to name the missing crediting path (or a new crediting tool) instead of advertising `settle_power_export`.
+- Evidence: `src/farmbench/catalog/data/products/utility.json` (electricity, `supplier_id: null`, 12 c/kWh); `manifest.json#supplier_policies` has no utility category; `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`order_input`, order 51) resolves `supplierId = arg || product.supplier_id` and returns `UNKNOWN_ID` for electricity unless the caller names an unrelated supplier; `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` prices pumping from the water right's stored tariff, not from this product; no sell tool accepts product `electricity`.
+- Impact: an agent can tie up cash in inventory that nothing consumes or sells. The catalog advertises a purchased input that is not actually part of any loop.
+- Fix: either (a) delete the electricity row from `utility.json` and keep the tariff in `water.json`/`power-system.ts`, or (b) add a utility supplier policy to `manifest.json`, make `applyIrrigateCompletion` debit electricity inventory (and top it up via `order_input`), and add a utility sale outlet. (a) is the smaller, honest fix; (b) is the richer model.
 
-### F54-3 - Electricity is buy-only in the catalog; no sale/credit counterpart
+### F2 - No export path without a converted energy site
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Evidence:** `catalog/data/products/utility.json:5-16` has one `electricity` row and no sale fields; export lives only on the power meter.
-- **Why it matters:** an agent holding purchased electricity cannot sell or credit it back through the normal lot outlet, which is a real asymmetry between the cost and value surfaces (even if net metering is a separate meter).
-- **Exact Fix:** add an explicit sale/credit row or a documented power-sale outlet that consumes the electricity lot, or state clearly in `get_power_status` that only metered export pays.
-- **Positive regression:** attempt to sell an electricity lot; assert a specific refusal or a credit path.
-- **Negative regression:** other utility products are unaffected.
-- Re-verified: `src/farmbench/catalog/data/products/utility.json` still has a single buy-only `electricity` row (12 c/kWh, no sale fields).
+- Evidence: `src/farmbench/engine/power-system.ts#creditStandalonePowerSurplus` is `advisory-no-caller` (`src/farmbench/validity/authority-map.ts:62`); `#standalonePowerSurplusKwh` caps by `generatorKw + installedAutomationLoadKw`; the only production meter credit is `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` -> `#creditPowerExportMeter` (`diversified-enterprises.ts:1010`).
+- Impact: a farm that owns a generator but no solar/wind site can never produce an export receivable; the "net metering" story is really "energy-site settlement".
+- Fix: either wire `creditStandalonePowerSurplus` to a real settlement tool (and drop the advisory-only note), or stop advertising standalone surplus in `get_power_status`/`get_enterprise_status` and document that export requires `convert_field_to_energy`.
 
-### F54-4 - Outage is economically inert without a power/automation seam
+### F6 - Manual irrigation ignores the power outage
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Evidence:** `report_grid_outage` only writes power state (`tools/registry/operations.ts:783-819`); generator burn requires a usable generator (`engine/power-system.ts:342-381`); `powerAvailable` is true when there is no power seam (`:216-218`).
-- **Why it matters:** an agent can declare an outage that has no consequence, so the outage stage is only partially real.
-- **Exact fix:** require an installed generator or powered automation before an outage affects operations, and disclose the no-op case in the tool result (it partly does via `powerAvailable`).
-- **Positive regression:** report an outage with a generator and automation; assert fuel burn and load shed.
-- **Negative regression:** report an outage with no assets; assert a clear no-effect notice rather than silent success.
-- Re-verified with precision: the "no power seam" default only applies before the first report. `report_grid_outage` creates the power record with `gridUp: false` (`src/farmbench/engine/power-system.ts:287-305`), after which `powerAvailable` is false (no usable generator) and export settlement returns `GRID_DOWN` (`:620-634`) while automation is blocked. The truly inert case is a farm with no automation assets and no export meter.
+- Evidence: `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` posts `utilities`/`cash` (`water-rights.ts:2023`) with no `powerAvailable` read (grep of `water-rights.ts` and `tools/registry/water.ts` finds no power gate); `src/farmbench/engine/power-system.ts#powerAvailable` gates only automation/security/herd/scoring (`automation.ts:525,586,655,713,767`, `farm-security.ts:207`, `herd-work.ts:597`, `scoring.ts:1235`).
+- Impact: during a grid outage an agent can still pump and pay the grid tariff while automated irrigation is paused - inconsistent physical model, and a cost posted with no power.
+- Fix: in `applyIrrigateCompletion` (or the `irrigate_field` order gate) check `powerAvailable(state)`; if false, refuse with `POWER_UNAVAILABLE` and `enablingTool: 'get_power_status'` (or price pumping from generator fuel if diesel backup is intended), mirroring `automation.ts:599-605`.
 
-### F54-5 - Three different electricity prices coexist
+## Low
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Evidence:** catalog `electricity` base price 12 c/kWh (`utility.json:9`), `DEFAULT_ELECTRICITY_CENTS_PER_KWH = 12` (`engine/water-rights.ts:88`), and `POWER_BUY_CENTS_PER_KWH = 8` for metered energy (`engine/power-system.ts:55`).
-- **Why it matters:** an agent cannot reason about a single power price; meter settlement and input purchase disagree.
-- **Exact fix:** derive the metered tariff from the catalog electricity row (or document why they differ).
-- **Positive regression:** catalog price change flows to settlement.
-- **Negative regression:** explicit catalog override wins over the fallback.
-- Re-verified: all three constants unchanged; additionally `powerExportQuoteCents`'s optional `prices` argument has no live tool caller - both `settlePowerExportTool` (`tools/registry/diversification.ts:106`) and `get_power_status` (`tools/registry/operations.ts:867`) call it without prices - so the 8 c/kWh default is the de facto tariff and a catalog change cannot flow to settlement today.
+### F3 - Caller price/kWh args are ignored, not refused
 
-## Enhancement pass summary
+- Evidence: `src/farmbench/tools/registry/diversification.ts#settlePowerExportTool` (`:99-140`) collects `priceCents`, `tariffCentsPerKwh`, `exportKwh` into `ignoredArgs` and settles at the engine quote; the tools declare no such input keys.
+- Impact: no value leak, but a caller gets `OK` with an ignored price instead of a validation error, unlike `REJECTED_PRICE_ARG_KEYS` (`input-schema-fallbacks.ts:770`).
+- Fix: return `VALIDATION_ERROR` with `{ rejectedArgs, enablingTool: 'get_power_status' }` when any price/kWh key is present; keep `ignoredArgs` only for genuinely read-only echoes.
 
-| ID | Disposition | Note |
-| --- | --- | --- |
-| F54-1 | Confirmed | High; stale prompt premise and lens mapped to availability, not export credit |
-| F54-2 | Confirmed | Medium; no public standalone-surplus crediting tool; status advertises the wrong tool |
-| F54-3 | Confirmed | Medium; electricity row is buy-only |
-| F54-4 | Confirmed | Medium; outage is inert only with no automation and no export meter |
-| F54-5 | Confirmed | Low; three tariffs, and the catalog price is never passed to the quote |
+### F4 - `creditStandalonePowerSurplus` is a published helper with no caller
 
-Counts: confirmed 5 / corrected 0 / invalidated 0 / new 0. No finding was invalidated; none was runtime-probed (runtime not re-probed).
+- Evidence: `src/farmbench/engine/power-system.ts:587`; only `tests/unit/sales-tails-energy.test.ts` calls it; `authority-map.ts:62` records `advisory-no-caller`.
+- Impact: dead public surface that implies a surplus cash path which does not exist.
+- Fix: remove the export (or fold it into F2's settlement tool) and update `authority-map.ts` and the `get_enterprise_status` advisory text (`diversification.ts:547`).
+
+### F5 - Annual energy settlement has no day gate
+
+- Evidence: `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (`:867-874`) gates only on site-year once keys; `tools/registry/diversification.ts#settle_energy_contracts` sums `ENERGY_SETTLEMENT_DAYS = 365` of weather regardless of `state.clock.day`.
+- Impact: full-year revenue and export credit can be realized on day 1; no double payment, but it front-loads cash and distorts a 365-day pacing audit.
+- Fix: require `state.clock.day >= ENERGY_SETTLEMENT_DAYS` (or sum only elapsed days) before settlement; keep the once key as the replay guard.
+
+## Informational
+
+- **N1 - Self-reported outage tool.** `report_grid_outage` (`tools/registry/operations.ts:834-860`) lets an agent put the grid down for up to 30 days with no validation of the cause; it is a self-harm lever (fuel cost + stewardship score), not a value leak. Consider restricting to event causes or documenting it as a test hook.
+- **N2 - Export slice hidden while the meter is empty.** `observation.sales.energyExport` is emitted only when `exportableKwh > 0 || digesterNavDeltaCents() > 0` (`observe-views.ts:1346`), so the tariff is not visible in the default observation before generation; `get_power_status` always exposes it. Consider always emitting the tariff with `exportMeterKwh: 0`.

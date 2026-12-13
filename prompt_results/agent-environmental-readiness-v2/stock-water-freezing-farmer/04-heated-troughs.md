@@ -1,19 +1,58 @@
-# Stage 4 — Heated troughs
+# Stage 4 - Heated troughs
 
-`checkStockWater`, `installTroughHeater`, and whether heater actions mutate water state.
+`checkStockWater`, `installTroughHeater`, and whether the heater actions
+actually mutate water state.
 
 ## What works
 
-- `installTroughHeated`-style action: `installTroughHeater` ([[src/farmbench/engine/water-operations.ts#installTroughHeater]]) validates the herd, refuses duplicates (`ALREADY_CONTAINED`), caps at 16, charges `TROUGH_HEATER_COST_CENTS = 3_500` through the ledger, and appends the herd id to `heatedTroughs`.
-- The registry handler ([[src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries]], action `heater`) additionally sets `herd.waterQuality.heated = true` and `frozenFraction = 0`, so the heater is visible to both `waterSystemStatus.heaterEffective` and the tick's `troughHeated`.
-- The tick consumes `heatedTroughs` in [[src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd]] (called from the nightly livestock tick) so a heated trough really does stop intake loss.
+- `installTroughHeater` (`water-operations.ts:514-547`) is a real mutation:
+  it validates the herd, refuses duplicates and a 16-slot cap, charges 3,500
+  cents to `repairs`, appends the herd id to `waterOps.heatedTroughs`, and the
+  registry action also stamps `waterQuality.heated: true` and
+  `frozenFraction: 0` (`tools/registry/water-operations.ts:186-214`).
+- `checkStockWater` (`water-operations.ts:549-623`) records a
+  `StockWaterRecord` (bounded to 24), posts a `STOCK_WATER_FROZEN` notice, and
+  returns `clear`, `frozenFraction` and the charge in tool data.
+- `manage_water_ops action:status` exposes trough checks, heated troughs and
+  alerts (`tools/registry/water-operations.ts:346-405`).
+- `waterSystemStatus` honours the water-ops list, a paddock heater and a
+  same-day clear stamp (`water-operations.ts#stockWaterHeated`, 167-182).
 
 ## What is broken or missing
 
-- `checkStockWater` ([[src/farmbench/engine/water-operations.ts#checkStockWater]]) reads only `heatedTroughs.includes(herdId)` for `heated`; it ignores `herd.waterQuality.heated` and `herd.stockWaterClearDay` that `waterSystemStatus` honours. The two freeze authorities can disagree for the same herd.
-- When the trough is frozen (`frozen >= 0.25`), `checkStockWater` charges `STOCK_WATER_ICE_BREAKING_CENTS = 600` but writes no thaw: `frozenFraction`, `waterQuality` and `stockWaterClearDay` are unchanged. The round is a pure cost with a notice, not a state mutation.
-- The frozen notice tells the agent to "use heat_trough or thaw", but no tool named `heat_trough` exists (the real paths are `manage_water_ops` action `heater` or `manage_livestock` water action `thaw`).
+1. **The paid round does not reach the tick.** `checkStockWater` charges
+   600 cents of ice-breaking when the trough is frozen, but the tick's heater
+   predicate is only `herd.waterQuality.heated === true ||
+   heatedTroughs.includes(herd.id)` (`livestock-tick.ts:816`,
+   `livestock-tick-helpers.ts:206-207`). The 600-cent round changes notices and
+   tool data, not the night's drinkable share. Severity: High.
+2. **Three heating authorities.** `stockWaterHeated` (water-operations)
+   includes any heated paddock and the same-day clear stamp;
+   `effectiveWaterHeated` (`livestock-husbandry.ts:727-737`) includes the herd
+   flag, paddock heaters and the water-ops list; the tick's inline boolean
+   includes only the herd flag and the water-ops list. A heated paddock
+   therefore satisfies rotation but not the tick, and `stockWaterHeated` heats
+   every herd from any paddock. Severity: High.
+3. **Heater economics are degenerate.** `waterQuality.heated` is never cleared
+   (`livestock-tick.ts:316-324` only rewrites `frozenFraction`; thaw at
+   `registry-livestock.ts:2293-2331` sets `heated: true` permanently for 1,800
+   cents). The heater has no operating cost, no uninstall action, and
+   `heatedTroughs` is append-only (`water-operations.ts:543`; only the
+   invariant at `state/invariants-extra.ts:1218` checks the cap), so sold or
+   dead herds keep slots. Severity: Medium.
+4. **The trough round does not update the observed water state.** No
+   `waterQuality.frozenFraction` write exists in `checkStockWater`; the
+   observation keeps showing the last night's fraction.
 
-## How to fix
+## Fixes
 
-Make `checkStockWater` share `waterSystemStatus`'s `heaterEffective`, and on ice-breaking reduce the recorded frozen fraction (or set a thaw marker the tick consumes). Correct the notice's `enablingTool` to `manage_water_ops`. See findings F-H1, F-H3 and F-M3.
+- Pass `state`, the clock day and the seed into the tick and use one
+  `waterSystemStatus(...).heaterEffective` (or an extended
+  `effectiveWaterHeated` that includes the clear-day ordinal) for both the
+  reserve fraction and `waterAvailabilityForHerd`.
+- Make `heated` day-scoped for thaw/fill, add a published nightly utilities
+  cost per active trough and an `uninstall` action, and prune
+  `heatedTroughs` against live herd ids.
+- Write the round's frozen fraction (and a day-scoped thaw) into the herd's
+  water state.
+- Replace the "any paddock" branch with a paddock-to-herd lookup.

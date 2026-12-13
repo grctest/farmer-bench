@@ -1,34 +1,29 @@
 # Stage 5 - Restore
 
-Does `restoreSessionMutable` reset every captured watermark and transcript/idempotency buffer?
+`src/farmbench/runner/session-snapshot.ts#restoreSessionMutable` (`session-snapshot.ts:102`).
 
-## Evidence matrix
+## Verified restore list
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Internal | Exported runner helper. |
-| Reachable | Yes | Called on batch failure (`dispatcher.ts`, 1728). |
-| Executed | Yes | On every non-exam batch failure. |
-| Effective | Mostly | Restores all captured fields; `harnessErrors` is outside the snapshot. |
-| Observable | Partial | Resulting hash/NAV only. |
-| Settled/durable | Yes | `truncateRunAfter` to checkpoint. |
-| Repeatable | Yes | Idempotent given the same snapshot. |
+- `session.run = snapshot.run` (`:106`) - reference identity is reverted because the dispatcher always assigned a fresh run object per mutating call (`dispatcher.ts:1556`, `:1608`).
+- Counters and phase state (`:107-121`), reflection tracker (`lastPostingCount` exact, `nextRevision` monotonic `Math.max`, `:116-121`).
+- `failureCounts` and `lockedCalls` are **merged monotonically** (`:122-134`), deliberately: a failed batch must not erase its own strikes (documented in `lat.md/runner-internals.md#Session snapshots and perturbation` and commented at `:122`).
+- `idempotency` map replaced with the snapshot copy (`:135`).
+- `transcript.length = snapshot.transcriptLength` (`:136`) and `persistedTranscriptLength = min(...)` (`:137`).
+- Grid store cleared and refilled from the deep clone; rollup cache entries cleared (`:141-147`).
+- `snapshotCache = null` (`:150`).
+- Durable rows truncated after the checkpoint and `lastCommitted` reset (`:151-159`).
 
-## Trace
+## What works
 
-`src/farmbench/runner/session-snapshot.ts#restoreSessionMutable` (102-160):
+- `checkpointRun` never returns `null` in practice (`MAX(id) ?? 0`, `persistence/run-store.ts:1043-1068`) and `createRun` writes an opening snapshot (`run-store.ts:328-347`), so the truncate branch always has watermarks when persistence is attached. The `checkpoint === null` skip only applies to sessions without persistence, which have no rows.
+- The unit contract test asserts state, transcript, day logs and snapshots are restored (`tests/unit/runner/invoke-batch-rollback.test.ts:17`).
 
-- `session.run = snapshot.run` (106) - `run` identity is **not** reverted; it is reassigned to the saved reference.
-- Counters, reflection flags, tracker (with `nextRevision` monotonic `Math.max`, 116-119).
-- `failureCounts` and `lockedCalls` are **monotonic merged** (125-134): strikes earned in the failed batch survive, by design.
-- `idempotency = snapshot.idempotency` (135); transcript truncated to `transcriptLength` (136); `persistedTranscriptLength` clamped (137-140).
-- Grid store cleared then repopulated from `snapshot.gridStore` (141-144); `rollupCache.entries.clear()` (147).
-- `lastReflectionResolved`, `toolNameCache` restored; `snapshotCache = null` (148-150).
-- If a checkpoint exists and persistence is present: `truncateRunAfter` and `lastCommitted = checkpoint` (151-159).
+## What is not restored
 
-- **Source symbol:** `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable`.
-- **Evidence class:** source-verified.
+- `session.harnessErrors` - finding F1.
+- Transcript entries dropped by `commitSessionPhase`'s 5 000-entry splice (`session-commit.ts:109-115`) cannot be reconstructed from a length - finding F2.
+- `gridWorld.lastStats` and rollup counters - finding F3.
 
-## Result
+## Fix
 
-Partial. Every captured seam is restored and the durable tail is truncated. The uncaptured `harnessErrors` list is left as-is (finding F09-1), and `run` restore relies on `run.state` never being mutated in place (finding F09-2).
+Extend the snapshot with `harnessErrors: [...session.harnessErrors]`, a shallow `transcript` copy (or the dropped prefix), and reset the two diagnostics in `restoreSessionMutable`; keep the monotonic merges unchanged.

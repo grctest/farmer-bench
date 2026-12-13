@@ -1,35 +1,57 @@
-# Stage 4 — Servicing
+# Stage 4 - Servicing
 
-`repay_operating_line`, `refinance_loan`, Night interest accrual, term-loan
-service, emergency-micro period charges, automatic line draws, overdraft
-distress.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | `repay_operating_line`/`refinance_loan` in `src/farmbench/tools/registry/finance.ts` |
-| Reachable | Pass | source-verified | cash or debt required |
-| Executed | Pass | source-verified | `repayOperatingLine` `src/farmbench/engine/finance.ts:319-364`; `accrueInterest` `:367-410`; `serviceDueTermLoans` `:596-` |
-| Effective | Pass | source-verified | payment capped at `min(amount, debt, cash)` (`:328-332`) |
-| Observable | Pass | source-verified | `get_financial_report`; distress via `applyOverdraftDistress` `src/farmbench/engine/credit.ts` |
-| Settled/durable | Pass | source-verified | principal/interest posted once; due dates validated across years (`issueTermLoan` `finance.ts:417-432`) |
-| Repeatable | Pass | source-verified | replay cannot exceed debt/cash |
+| Trace field | Value |
+|---|---|
+| Tools | `repay_operating_line` (`src/farmbench/tools/registry/finance.ts:473`), `refinance_loan` (`finance.ts:615-...`) |
+| Phase | `M/A/E` |
+| Engine | `repayOperatingLine` (`src/farmbench/engine/finance.ts:319-...`), `issueTermLoan` (`:434-511`), `accrueInterest`, `accrueTermLoanInterest` (`:512-570`), `accrueEmergencyMicroInterest` (`:571-639`), `serviceDueTermLoans` (`:640-730`), `syncDebt` (`:314-318`) |
+| Night caller | `interestAccrualNight` (`src/farmbench/engine/finance/lending-night.ts:65-105`) from `createFinanceSystem` (`src/farmbench/engine/finance-system.ts`) |
+| Mutation | cash, `finance.debtCents`, `finance.termLoans`, ledger interest/principal postings |
+| One-time guard | term-loan default settles once per loan id (`finance.ts:660-675`) |
 
-## Trace
+## Night order (source-verified)
 
-- Night order: `interestAccrualNight`, `settlementSweepsNight`, `covenantsNight`
-  in `src/farmbench/engine/finance/lending-night.ts`, assembled by
-  `createFinanceSystem` `src/farmbench/engine/finance-system.ts`.
-- `accrueInterest` posts `interest` debit / `accrued_interest` credit and raises
-  `debtCents` (`finance.ts:382-409`).
-- Term loans: `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`.
-- Insufficient-cash deferral: repayment silently clamps (returns state when
-  payment <= 0, `:333`) — no explicit deferral notice here; obligation/deadline
-  alerts cover it (stage 6).
-- Ledger/NAV: liabilities in `computeNav`; `assertLedgerBalanced`.
-- Source symbols: `src/farmbench/engine/finance.ts#repayOperatingLine`,
-  `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`.
+`interestAccrualNight`:
 
-Stage verdict: **fully functional** (source-verified), with a minor
-observability gap on clamped repayment noted in stage 6.
+1. line interest at a state-derived rate (rating, spread step-up, package
+   spread, standing factor) - `lending-night.ts:69-88`.
+2. `accrueTermLoanInterest` - `:90`.
+3. `accrueEmergencyMicroInterest` - `:91`.
+4. `serviceDueTermLoans` - `:92` (draws the operating line if cash is short,
+   else records a default once).
+5. `settleDueCreditDisbursements` - `:93`.
+6. automatic line draw for negative cash, capped by available credit - `:95-105`.
+
+`covenantsNight` then checks covenants, rolls the operating line, and applies
+overdraft distress (`:145-200`).
+
+## Reconciliation
+
+- Repayment reports `paidCents` as `debtBefore - debtAfter` and the outstanding
+  balance (`finance.ts:497-515`), so the tool cannot claim more than the engine
+  paid.
+- `syncDebt` is called by `release_lien`/`pledge_collateral` flows
+  (`finance-credit.ts:1097`) so debt and collateral stay consistent.
+- Term-loan service posts repayment and removes the loan exactly once
+  (`finance.ts:700-730`).
+- Due dates carry `dueYearIndex`, so year crossing is explicit
+  (`requestEmergencyMicro` computes `crossesYearBoundary`,
+  `finance.ts:770-800`).
+
+## Deferral and failure
+
+An insufficient-cash term loan draws available operating credit first; if still
+short, it records a single default (rating/reputation hit, `defaultedLoanId`,
+marker), observable via `get_credit_status` and recoverable through refinance or
+repayment. Negative cash beyond the line triggers `applyOverdraftDistress`
+(`credit.ts:579-...`).
+
+## Stage verdict
+
+**Fully functional (source-verified).** Accrual, service, defaults and
+automatic draws post once and reconcile to cash/debt.

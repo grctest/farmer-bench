@@ -1,18 +1,25 @@
 # Gate 7 - Recoverable at real cost
 
-Care, ration correction, water wait, rebuild and replacement must be reachable, bounded and charged
-once; recovery must not erase history.
+Care, ration correction, water wait, rebuild and replacement must be reachable,
+bounded and charged once; recovery must not erase history.
 
-| Recovery | Cost / bound | Evidence |
-|---|---|---|
-| Care + ration | 500c per pond-day; `ALREADY_CARED` same-day guard; ration plan/under/over | animal-enterprises.ts:1469-1548 |
-| Aeration | 800c + worker; +30 oxygen; once per day (`ALREADY_AERATED`) | 577-636 |
-| Disease treatment | 1,200c + worker; -50 disease, +5 health; once per day | 639-699 |
-| Structure repair | 400c per restored condition point; clamped to missing points | 707-780 |
-| Water wait | Night allocation recovers when drought/rights allow | 480-519 |
-| Rebuild / replace | New pond capital 400,000c/acre (MAX_FISH_PONDS 20) | 1118-1219 |
+## Complete trace tuple
 
-Recovery preserves history: repair only restores structure condition; residue, worst-night deaths and lot grades are retained. Same-day stamps prevent double-charge.
+| Element | Value |
+|---|---|
+| Public tool/action and schema | `manage_fish_pond` `care`/`aerate`/`treat`/`repair` (with `ration`, `points`); `stock_fish_pond` after harvest |
+| Registration/availability predicate | Pond stocked (care/aerate/treat); pond structure present (repair); worker available for care/aerate/treat |
+| Handler | `careForFishPond`, `aerateFishPond`, `treatFishPond`, `repairFishPond` |
+| Engine mutation | Care `+10` health and ration stamp; aeration `+30` oxygen; treatment `-50` disease and `+5` health; repair restores condition points |
+| Scheduler/Night caller | Effects consumed by the same-day Night pass guards (`ALREADY_CARED`, `ALREADY_AERATED`, `ALREADY_TREATED`)
+| Persisted state | Last-care/aerate/treat stamps, condition, health, oxygen, disease |
+| Observation/alert | `POND_CARE` notice; `POND_CARE_DUE`, oxygen/disease alerts |
+| Recovery action | The four paid actions; each once per pond-day |
+| Buyer/disposal gate | Not yet |
+| Ledger/NAV settlement | care `feed`/cash 500c; aerate `fuel`/cash 800c; treat `veterinary`/cash 1,200c; repair `repairs`/cash 400c per point |
+| Exact source symbol | `animal-enterprises.ts#careForFishPond` (:1449-1528), `#aerateFishPond` (:557-616), `#treatFishPond` (:619-679), `#repairFishPond` (:687-760) |
+| Evidence class | source-verified |
 
-## Verdict: Partially functional
-All paid recoveries exist and are bounded once per day. No recovery outlet exists for a harvested grade-C lot (F3), and aeration/treatment do not consume labour hours (F8).
+## Assessment
+
+**Partial.** Recovery is reachable, bounded and once-guarded, and history is kept (stamps and condition are not reset). Two weaknesses: care, aeration and treatment require an available worker but never consume worker hours or wages (F8), and repair restores only NAV condition, not any production consequence, because condition does not gate production (FISH-N1). Treatment's effect is also re-derived each Night from persisted health/survival/oxygen, so the same pressure sources can raise it again.

@@ -1,52 +1,37 @@
-# Flower-zone specialist farmer audit
+# Flower-zone specialist farmer - agentic readiness audit
 
-Persona: a zone-based flower producer that plants bloom crops per zone, records a cut count, grade and lot per zone, holds stems in bunch units, and repeats cuts with per-zone parity.
+Audit header (applies to every document here):
 
-## Fixed evidence setup
+- Persona: zone-based cut-flower producer tracking per-zone cut counts, units, quality and lot ids with no bushel fallback.
+- Seed: `--seed 1` (fixed recorded seed; no dispatcher probe run).
+- Ruleset: `standard` default; zones are enabled by `SPATIAL_DEFAULTS` in current source (single realism mode).
+- Opening scenario: default opening farm (opening strip zones are materialized on every field via `buildOpeningStripZonesForField`), 365-day horizon. No live model provider.
+- Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+- Runtime behavior is **not re-probed**.
 
-| Item | Value |
-|---|---|
-| Seed | 42 |
-| Ruleset | `realism_v1` (current single ruleset; `RulesetId` is `'realism_v1'` only) |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Runtime | **not re-probed** (no dispatcher probe authorized) |
+## Verdict
 
-Evidence classes used: **source-verified** (file:line), **committed-artifact**, **historical**. No `runtime-probed` claim is made.
+- Overall: **Partially functional**.
+- Technical support: **Partially functional** - per-zone planting/harvest, per-zone flower lots with `cutN`, bunch units and the flower zone-observability line are real; zoned flower cuts bypass the flower cooler gate and `zoneStandPlanterParity` has no live caller.
+- Economic viability: **Not verifiable** from source alone.
 
-## Overall verdict
+## Index
 
-**Partially functional -> Partially functional** (unchanged by the enhancement pass; the two new findings are Low).
+| Document | Stage |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | Orientation |
+| [02-zone-setup.md](02-zone-setup.md) | Zone setup |
+| [03-per-zone-planting.md](03-per-zone-planting.md) | Per-zone planting |
+| [04-per-zone-cut-counts.md](04-per-zone-cut-counts.md) | Per-zone cut counts |
+| [05-units-and-quality-per-zone.md](05-units-and-quality-per-zone.md) | Units and quality per zone |
+| [06-lot-ids-and-no-bushel-fallback.md](06-lot-ids-and-no-bushel-fallback.md) | Lot ids and no bushel fallback |
+| [07-repeat-cut-parity.md](07-repeat-cut-parity.md) | Repeat-cut parity |
+| [08-observation-durability-profit.md](08-observation-durability-profit.md) | Observation, durability, profit |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
+| [verification.md](verification.md) | Method and limits |
 
-### Enhancement pass
+Severity counts: High 1, Medium 1, Low 1.
 
-Re-verified against current source: 5 confirmed / 0 corrected / 0 invalidated / 2 new (both Low). All cited symbols still resolve at their reported owners; FZ-05's proposed throw was re-assessed as a regression risk for its typed callers. Runtime not re-probed.
+## Headline
 
-The zoned flower loop is real in source: a flower zone is planted with the catalog cutting plan and a bunch yield unit, each cut mints its own `-cutN` lot with a flower grade and ornamental storage snapshot, the stand resets between cuts, and a flower-specific zone alert reads the lots. But the loop is not fully settled or economical for this persona: the per-zone cut counter surfaced to the agent is derived from *unsold inventory lots*, not the persisted cut counter; `zoneStandPlanterParity` has no live caller; and the `plantZone` yield unit still defaults to `'bu'` if a caller omits it.
-
-## Technical vs economic result
-
-- Technical support: **Partially functional** — planting, cut settlement, lot minting, reset and alert are implemented and reachable; counter observability and one helper's liveness are not.
-- Economic viability: **Not established** — no runtime probe was authorized, and neither reference profitability nor one seed proves persona profitability.
-
-## Stage index
-
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Zone setup | [stage-2-zone-setup.md](stage-2-zone-setup.md) | Functional |
-| 3 Per-zone planting | [stage-3-per-zone-planting.md](stage-3-per-zone-planting.md) | Functional |
-| 4 Per-zone cut counts | [stage-4-per-zone-cut-counts.md](stage-4-per-zone-cut-counts.md) | Partially functional |
-| 5 Units and quality per zone | [stage-5-units-quality-per-zone.md](stage-5-units-quality-per-zone.md) | Partially functional |
-| 6 Lot IDs and no bushel fallback | [stage-6-lot-ids-no-bushel-fallback.md](stage-6-lot-ids-no-bushel-fallback.md) | Functional |
-| 7 Repeat-cut parity | [stage-7-repeat-cut-parity.md](stage-7-repeat-cut-parity.md) | Functional |
-| 8 Observation, durability, profit | [stage-8-observation-durability-profit.md](stage-8-observation-durability-profit.md) | Partially functional |
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Finding counts
-
-- Critical: 0
-- High: 0
-- Medium: 3
-- Low: 4 (2 original + 2 added in the enhancement pass)
+Zone flower production is real in current source: `harvestZone` mints a `-cutN` lot per zone cut, keeps bunch units, books per-zone cut labour, and `zone-observability.ts` publishes `cutCount`/`flowerGrade`/`vaseLifeDaysRemaining` with a flower alert line (ZO-05 resolved). The gaps are that zoned cuts never pass the cooler gate that whole-field cuts must pass, and the planter-parity helper is dead code (ZO-04).

@@ -1,35 +1,21 @@
-# Stage 3 - No cash for cull
+# Stage 3 - No cash for cull: does settlement refuse rather than mint?
 
-Does `settledLotPriceCents` return zero for an unquoted or unsellable cull grade, and does the
-dispatcher refuse rather than post phantom cash?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, attempt `sell_direct` of a `cull`-graded flower lot to `florist_direct`, to `flower_cull`, and `donate` the same lot; diff cash, standing and inventory. No observed result is claimed.
 
-**Fully functional** for refusal; the cull *salvage* channel is dead (F60-01).
+## Source inspected
 
-## Evidence matrix
+- Unsound gate: `food-safety.ts#UNSOUND_LOT_GRADES` includes `cull` (`:486-495`); `lotGradeHoldQuarantineBlock` (`:551-588`) returns `UNSOUND_LOT` with `enablingTool: 'sample_lot'`.
+- `sell_direct` calls `lotConsumptionBlock` for non-graded, non-livestock, non-finished lots (`market-channels.ts:890-912`), so a stamped cull lot is refused before pricing.
+- `settledLotPriceCents` (`market-sale-paths.ts:474-610`) returns `priceCentsPerUnit: 0` with a refusal for an unsellable/unquoted crop; a booked lot value cannot lift a zero market quote (`:595-610`).
+- `GRADE_DISCOUNTS` (`grade-discounts.ts`) already has `cull: 0.65` (plus florist_a/b/c), so the prompt's suspected missing flower-cull grade is present; `DEFAULT_GRADE_DISCOUNT` is 0.05 for unknown grades (`:73`).
+- Refused disposal: donation/forced-sale paths call `disposeFlowerLot` (25c/bunch) for cull flower lots (`tools/registry/community.ts:221-260`, `market-channels.ts:209-260`, `flower-enterprise.ts:665-720`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Unsound grade set | includes `cull` | `src/farmbench/engine/food-safety.ts:480-489` | source-verified |
-| Consumption gate | returns `UNSOUND_LOT` | `food-safety.ts:547-582`, `:816-857` | source-verified |
-| Sale gate caller | flower sale reaches it | `src/farmbench/tools/registry/market-channels.ts:828-853` | source-verified |
-| Unsellable quote | zero payable, cannot be lifted by lot value | `src/farmbench/engine/market-sale-paths.ts:595-613` | source-verified |
-| Grade multiplier | cull = 0.65 haircut | `src/farmbench/engine/grade-discounts.ts:64` | source-verified |
-| Cull disposal | 25 cents/bunch costed disposal | `src/farmbench/engine/flower-enterprise.ts:38`, `:470` | source-verified |
-| Cull channel | accepts only `cull` | `src/farmbench/catalog/data/markets/markets.json:117-132` | source-verified |
+## Assessment
 
-## What works
+Mostly works, with one inconsistency (F3, medium): the `flower_cull` channel accepts only `cull`, but a lot whose `lot.grade === 'cull'` is refused by the unsound gate before the channel grade filter, so the dedicated cull outlet is reachable only when the cull status lives in the snapshot and the stamped grade is a sound florist grade. The same cull condition is thus either blocked or sold for cash depending on representation. Fix: make the cull channel the explicit exception in `lotConsumptionBlock` (sell for disposal) or remove the cull channel and route all cull to `disposeFlowerLot`; do not let representation decide.
 
-- A cull lot cannot settle for cash at an ordinary channel; the refusal is explicit and zero-pay.
-- A cull lot at a channel that rejects it is routed to a costed disposal.
+No mint defect found for the stamped cull path: it pays zero and charges disposal.
 
-## What is broken
-
-- At the one channel that accepts cull (`flower_cull`) the consumption gate then blocks it, because
-  `cull` is in `UNSOUND_LOT_GRADES`. The channel can never settle its only accepted grade.
-
-## Fix
-
-Decide one authority: either remove `flower_cull` as a sale channel, or exempt a documented
-disposal outlet from the human-consumption gate and price it at the cull haircut.
+Runtime: not re-probed.

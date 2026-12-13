@@ -1,38 +1,29 @@
-# Stage 01 — Identity, catalog and acquisition
+# Stage 1: Identity, catalog and acquisition
 
-**Stage question:** Does `subsoiler` resolve once as a tillage T1 `till` implement with 900,000¢/472,500¢/20,250¢, a 7-day lead, 150 hp and 3 m, and does a purchase activate only after the lead while a lease never becomes a free permanent asset?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `buy_machine`/`lease_machine` → catalog row `subsoiler` →
+`buyMachine` (`src/farmbench/engine/equipment-acquisition.ts:72`) →
+equipment/cash posting (`src/farmbench/tools/registry/machinery.ts:1267-1285`) →
+`MachineState` → `machineDelivered` (`src/farmbench/engine/machinery.ts:747`) →
+`MACHINE_DELIVERED` notice (`src/farmbench/engine/machinery-system.ts:2267`) →
+NAV (`src/farmbench/engine/scoring.ts:814-817`).
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| One row, tillage/T1/tractor, 150 hp, 3 m, speed 5 kph, `["till"]`, lead 7 | `src/farmbench/catalog/data/equipment.json:357-381` | source-verified | true |
-| Prices 900,000 / 472,500 / 20,250 | same row | source-verified | true |
-| Lead time read from catalog | `engine/machinery.ts:652-670` (`equipmentLeadTimeDays`) | source-verified | true |
-| Delivery gate blocks early activation | `engine/machinery.ts:694-703` (`machineDelivered`); `registry-work-order-activation.ts:216-222` | source-verified | true |
-| Used arrives condition 58, immediate | `engine/machinery.ts:639`; `tools/registry/machinery.ts:1154-1156` | source-verified | true |
-| Lease 12 months, repossessed at expiry, not sellable | `tools/registry/machinery.ts:1653`; `:1470-1478` | source-verified | true |
-| Second buy refused (not in starting fleet) | `tools/registry/machinery.ts:607-613` | source-verified | true |
+| Id `subsoiler`, name "Subsoiler", tillage T1 `till` | `src/farmbench/catalog/data/equipment.json`; `parseEquipmentCatalog` `src/farmbench/catalog/equipment.ts:191`; `EQUIPMENT_OPERATIONS` `equipment.ts:8` | One row: tractor mount, `["till"]` | source-verified |
+| New 900,000¢ | row `purchase_price_cents`; `machinery.ts:907-911` | Matches | source-verified |
+| Used 472,500¢ | row `used_price_cents` | Matches (52.5%) | source-verified |
+| Lease 20,250¢/month | row; `leaseMachineCostCents` `equipment-acquisition.ts:107` | Matches | source-verified |
+| 7-day lead | row `lead_time_days:7`; `equipmentLeadTimeDays` `machinery.ts:705-722` | New waits 7 days; used is immediate (`machinery.ts:910`) | source-verified |
+| Used condition 58, 2,000 h | `USED_MACHINE_CONDITION` `machinery.ts:692`; `1186-1200` | Matches | source-verified |
+| T1 tier gate admits | `machineTierAllowedFor` `equipment-acquisition.ts:48` | T1 returns true without a certification | source-verified |
+| Cash once, idempotent | replay marker `machinery.ts:941-959`; `buyMachine(...,{cashAlreadyPosted:true})` | One posting | source-verified |
+| Lease is never free equity | expiry stamps; `repossessExpiredLeases` `machinery-system.ts:1641`; lease-expired refusal `machine-capability.ts:160-181`; leased resale 0 `machinery.ts:623` | Matches | source-verified |
 
-## Trace
+## Notes
 
-`get_machinery_status` -> `buy_machine`/`lease_machine` -> lead/horizon check -> `availableYearIndex/availableDay` -> `machineDelivered` gate at activation -> persisted machine -> NAV.
-
-## Specifics and gaps
-
-- Unlike the starting-fleet implements, a second `subsoiler` purchase is refused with `DUPLICATE_EQUIPMENT`, so COMMON-01 does not apply here.
-- A used listing bypasses the 7-day lead (`leadTimeDays = used ? 0`), which is consistent with a used unit sitting on the lot.
+- The subsoiler is not in the starting fleet, so `duplicateEquipmentAcquisition`
+  (`machinery.ts:606-618`) refuses a second purchase of this id.

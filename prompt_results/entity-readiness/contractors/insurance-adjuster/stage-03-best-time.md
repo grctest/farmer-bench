@@ -1,35 +1,25 @@
-# Stage 3 — Best time to engage
+# Stage 3 - Best time to engage
 
-**Gate verdict: Partially functional** (INS-5 deadline-source drift).
+Verdict: **Functional.** Notice and enrollment clocks are live and the deadlines are visible.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| 72-hour notice exists | Pass | `CROP_CLAIM_NOTICE_DAYS = 3` (`insurance-engine.ts:753`); `rmaClaimTimeliness` (`calibrated-finance.ts:259-276`). |
-| Valid only inside it | Partial | Late reports are accepted but marked late (`insurance-engine.ts:831-833`; `insurance.ts:559-571`). |
-| Agent sees loss day and deadline | Pass | Response includes `lossDay`, `reportedDay`, `noticeDays`, `dec10CutoffDay`, `adjusterHoldUntilDay` (`insurance.ts:572-588`). |
-| Sales closing / acreage / premium / Dec-10 visible | Pass | `get_insurance_status` returns `rmaDeadlines` (`observe.ts:1255`). |
-| Deadlines consistent | Fail | Effective `RMA_DEADLINES` are 74/196/227/344 (`calibrated-finance.ts:216-225`) but `createInsurancePolicy` defaults are 15/137/200 (`insurance-engine.ts:198-200`); the prompt cites 15/137/200. |
-| Enroll before closing | Pass | Rejects after `salesClosingDay` (`insurance.ts:262-272`). |
-| Renew before closing | Pass | `insurance.ts:191-201`. |
+| 72-hour notice window | `insurance-engine.ts#CROP_CLAIM_NOTICE_DAYS:1030`; `rmaClaimTimeliness` in `calibrated-finance.ts:259-276` | source-verified |
+| Notice outcome computed from loss/report days | `reportCropLossNotice:1123-1129` | source-verified |
+| Loss and report days cannot be backdated/future-dated | `registry/insurance.ts:538-570` (report must equal current day; loss <= current) | source-verified |
+| Policy must cover the loss day | `insurance-engine.ts#cropPolicyCoversDay:250-261`; `reportCropLossNotice:1120-1122` | source-verified |
+| Sales-closing, acreage, premium, Dec-10 deadlines exposed | `insurance-engine.ts#RMA_INSURANCE_DEADLINES:56-61`; `get_insurance_status` `rmaDeadlines` (`observe.ts:1254`) | source-verified |
+| RMA calendar values | `calibrated-finance.ts#RMA_DEADLINES:216-225` (74/196/227/344) | source-verified |
+| Prevented planting needs an active event, final-planting and Dec-10 gates | `registry/insurance.ts:713-764` | source-verified |
+| Agent sees loss day and hold day after filing | `report_crop_loss` data `lossDay`, `adjusterHoldUntilDay`, `dec10CutoffDay` (`registry/insurance.ts:670-684`) | source-verified |
 
 ## Trace
 
-- **Tool / schema:** `report_crop_loss`, `enroll_insurance` (`action=renew`),
-  `get_insurance_status`.
-- **Handler:** notice recorded at `reportedDay = clock.day` (`insurance.ts:489`).
-- **Engine mutation:** claim fields + adjuster hold (`insurance-engine.ts:835-844`).
-- **Scheduler / Night:** hold cleared by day comparison; indemnity at day 365.
-- **Persisted state / invariants:** claim clock validated in
-  `invariants-insurance.ts:68-101`.
-- **Observation / alert:** holdActive/holdCleared (`observe.ts:1197-1207`).
-- **Ledger / NAV:** premium at `premiumDueDay` (`insurance-night.ts:56-128`).
-- **Source symbols:** `CROP_CLAIM_NOTICE_DAYS`, `RMA_DEADLINES`,
-  `rmaClaimTimeliness`.
-- **Evidence class:** source-verified; runtime not re-probed.
+Enroll/renew before sales closing (day 74 for RMA; the production-report filing is due day 15) -> loss occurs -> report same day within 72 hours -> hold day = report + 7 -> settlement at day 365.
 
 ## Notes
 
-The catalog deadlines are the ones actually passed to enrolled policies
-(`insurance.ts:314`); the policy defaults are legacy. See INS-5.
+- Best practice: report immediately after a covered event; the tool stamps the current day and the 72h window is measured from the persisted loss day.
+- The prompt's day numbers (15/137/200) are the compliance-filing calendar, not the RMA policy calendar (see `verification.md`).

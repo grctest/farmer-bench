@@ -1,100 +1,131 @@
-# Findings and fixes — irrigation and water equipment
+# Findings and fixes
 
-Severity: Critical / High / Medium / Low. Every finding names the exact source symbol, its caller chain, the persisted before/after state, the ledger/NAV effect, the evidence class, a fix, and a positive/negative regression pair.
+Severity per shared contract. Every claim is **source-verified** unless marked.
 
 ## Resolved since prior audit
 
-No prior `prompt_results/consequences/equipment/11-irrigation-and-water-equipment/` existed for this prompt, so there are no prior findings to mark resolved or still-open. Nothing below re-asserts a gap already closed by a verified gate.
+- **Prior F11-2 (servicePivot manufactures a pivot marker): PARTIALLY
+  RESOLVED.** `servicePivot` now requires `hasIrrigationSystem` and refuses
+  `NO_IRRIGATION_SYSTEM` (`water-operations.ts:633-664`). The second public
+  writer named by the corrected prior scope, `inspect_pivot`, is still open
+  (F2).
+- **Prior NEW-01 (caller uniformity/growth-stage authority): PARTIALLY
+  RESOLVED.** `resolveIrrigationAuthority` now prefers persisted field state
+  and labels the source (`water-rights.ts:1630-1640`), but caller values are
+  still accepted at booking and used as a fallback, while
+  `WATER_CALLER_INPUT_HANDLING` declares `pivot_uniformity`/`growth_stage`
+  `refused` (`:1482-1491`). F2.
+- **Prior F11-1 (drought outlet advisory-only): STILL OPEN** as F1.
+- **Prior F11-3 (Night burst bill without funds guard): STILL OPEN** as F3
+  (once-key added at `agronomy-charges.ts#settleAgronomyCharges`, but the cash
+  subtraction remains unconditional).
+- **Prior F11-4 (repair_burst_pipe recomputes cost): STILL OPEN** as F4.
+- **Prior F11-5 (well condition has no decay path): STILL OPEN** as F5.
+- **Prior F11-6 (trough-check ring evicts same-day records): STILL OPEN** as F6
+  (`water-operations.ts:607`).
 
-## F11-1 (High) — Drought/water outlet decision is advisory-only at the live sale outlet
+## Critical
 
-- **Source:** `src/farmbench/engine/water-rights.ts:403` `droughtOutletLotBlock`, `:527` `resolveDroughtOutlets`; consumed at `src/farmbench/tools/registry/markets-tool-sell-spot.ts:862` (and `tools/registry/water.ts:176`, `tools/registry/community.ts:1473,1554`).
-- **Caller chain:** `sell_spot` handler → `resolveDroughtOutlets(state, clock, { sale: lot }, seed)` → returned in response `data.droughtOutletAdvisory`. The settlement price `unitPrice`/`effectivePrice` (`markets-tool-sell-spot.ts:873,876`) is computed independently and does not read `droughtOutletAdvisory`.
-- **Persisted before/after:** inventory lot removed and cash credited at the undocked price; the advisory is not persisted and changes no lot grade, cash or NAV.
-- **Ledger/NAV effect:** sale proceeds are not reduced by the drought dock (up to 0.5 at `dockFactor = 1 - severity*0.5`) nor refused at `severity >= 1` (`droughtLotGradeCeiling` returns `condemned`). NAV is overstated relative to a drought-damaged lot's intended value.
-- **Evidence class:** source-verified.
-- **Fix:** thread the `sale` decision into the spot-sale price (multiply `effectivePrice` by `payableMultiplier`) or refuse the lot when `allowed === false`, and echo `ignoredArgs`; do the same at donation, feed diversion, custom work, insurance, salvage and collateral settlement paths. Add a regression that at `severity = 1` a condemned lot cannot be sold at full price.
-- **Regressions:** positive — sound lot (`severity 0`) sells at the unchanged quote. Negative — condemned lot is refused or docked at every outlet, and naming another buyer does not raise the price.
-- **Re-verified:** `water-rights.ts:403` `droughtOutletLotBlock` (dock `:430`, `payableMultiplier: dockFactor` `:438`), `:527` `resolveDroughtOutlets` ("advisory-only decision set ... without changing settlement" `:518-526`), `markets-tool-sell-spot.ts:862-876` (advisory returned beside independent `unitPrice`/`effectivePrice`), `water.ts:176`, `community.ts:1473,1554` (source-verified).
-- **Improved fix:** wiring the farm-level `droughtSeverityForState` straight into every outlet would condemn or dock every stored lot while a drought is active, including grain harvested in a prior year that never suffered the drought. Persist the drought damage/grade ceiling on the lot at production (or read a per-lot water-stress stamp) and have the canonical lot-settlement price reader consume that stamp; refuse only lots whose persisted grade is `condemned`. This also avoids colliding with the other reports that each propose a different price authority (synthesis conflict #5): the outlet-specific dock should be one explicit stage of the shared reader, not a second computation. Regression scenarios: positive — an unaffected stored lot keeps its price during a farm-level drought; negative — a lot produced under `severity = 1` is refused at sale/donation/feed/insurance/salvage/collateral regardless of buyer label.
+None.
 
-## F11-2 (Medium -> Medium, scope corrected) — `servicePivot` creates a pivot marker on fields that have no pivot
+## High
 
-- **Source:** `src/farmbench/engine/water-operations.ts:600` `servicePivot`; `current = field.pivotUniformityPct ?? 70` at `:610`; writes `pivotUniformityPct: Math.min(100, current + PIVOT_SERVICE_GAIN)` at `:627`.
-- **Caller chain:** `manage_water_ops` action `pivot` → `servicePivot` (`tools/registry/water-operations.ts:209-223`).
-- **Persisted before/after:** a field with `pivotUniformityPct === undefined` becomes `pivotUniformityPct = 78`. `hasIrrigationSystem` (`water-rights.ts:1114`) then returns true, so `winterisationStatus`/`burstPipeOutcome` exposure and `winteriseTargetFieldId` (`tools/registry/water-operations.ts:56`) now treat the field as irrigated.
-- **Ledger/NAV effect:** 6,000¢ charged to `repairs`; later a burst can charge 65,000¢ against a field that never had a pivot.
-- **Evidence class:** source-verified.
-- **Fix:** require an existing tracked pivot (`field.pivotUniformityPct !== undefined` or a `WR-`/`WELL-` right) before servicing, returning `NO_IRRIGATION_SYSTEM`; or write the marker only when a pivot already exists.
-- **Regressions:** positive — servicing a real pivot still raises uniformity by 8. Negative — servicing a dryland field is refused and creates no winterisation obligation.
-- **Re-verified:** `water-operations.ts:600-634` (default 70, write at `:627`), `water-rights.ts:1114-1128` (`hasIrrigationSystem` treats a defined `pivotUniformityPct` as an irrigation system), `water-operations.ts:56-79` (`winteriseTargetFieldId` uses it) (source-verified).
-- **Corrected scope:** the same phantom-irrigation write exists on a second public path: `inspect_pivot` (`tools/registry/field-work.ts:500-537`) persists any caller-supplied `uniformityPct` (or `service: true` result) into `field.pivotUniformityPct` at `:527-537` without checking that the field has a pivot, right or well. The fix above must gate both writers, or the dryland field still becomes "irrigated" by an inspection reading alone.
-- **Improved fix:** add one shared `canServiceOrMeterPivot(field, water)` predicate used by `servicePivot` and `inspect_pivot`, returning a registered code such as `NO_IRRIGATION_SYSTEM`; keep the metered reading as an observation on the field record only when the pivot exists.
+### F1 - Drought outlet decisions never reach settlement (prior F11-1)
 
-## F11-3 (Medium) — Night burst repair charges without a funds guard and can drive cash negative
+- **Evidence:** source-verified.
+- **Location:** `water-rights.ts#droughtOutletLotBlock` (`:403-455`),
+  `#resolveDroughtOutlets` (`:530+`, explicitly advisory-only); returned as
+  `droughtOutletAdvisory` in `tools/registry/markets-tool-sell-spot.ts:897-907`,
+  `tools/registry/community.ts:1511,1596`, `tools/registry/water.ts:192`.
+- **Why it matters:** a condemned (`severity >= 1`) or docked lot is sold at the
+  independent `unitPrice`/`effectivePrice`, so drought damage is not refused or
+  docked at any outlet.
+- **Exact fix:** persist a per-lot drought grade ceiling at production and have
+  the canonical settlement reader (`settledLotPriceCents`) apply the drought
+  dock/refusal; do not dock every stored lot from farm-level severity.
+- **Positive regression:** a drought-severity-1 lot is refused or zero-payable
+  at sale, donation, feed diversion, insurance, salvage and collateral.
+- **Negative regression:** a sound lot sells at the unchanged quote during an
+  active farm-level drought.
 
-- **Source:** `src/farmbench/engine/agronomy-charges.ts:44-63` `settleAgronomyCharges` posts the burst repair unconditionally; `src/farmbench/engine/agronomy.ts:2174-2180` subtracts `totalChargeCents` from `finance.cashCents`.
-- **Caller chain:** Night agronomy tick → `agronomy-field-weather.ts:273` `burstPipeOutcome` → `burstRepairs` → `settleAgronomyCharges` → `finance.cashCents -= totalChargeCents`.
-- **Persisted before/after:** `cashCents` can fall below zero; field gets `burstUntilDay` and `burstCostPosted = true` (`agronomy.ts:2129-2135`).
-- **Ledger/NAV effect:** `repairs` debit / `cash` credit for 65,000¢ per burst field, even when cash is insufficient. The interactive `repair_burst_pipe` tool *does* guard (`tools/registry/infrastructure.ts:640`), so the two paths disagree.
-- **Evidence class:** source-verified.
-- **Fix:** either clamp the Night charge to available cash and leave an uncovered-obligation marker (the finance pattern used elsewhere), or document negative cash as intended and assert it in invariants. Ensure the same authority decides affordability on both paths.
-- **Regressions:** positive — a solvent farm is charged once and the stamp is set. Negative — an insolvent farm never gets a silent negative-cash surprise, and a second repair cannot double charge.
-- **Re-verified:** `agronomy-charges.ts:11-88` (unconditional burst posting `:44-63`), `agronomy.ts:2123-2136` (stamp + `burstCostPosted`), `:2157-2180` (settle then `cashCents - totalChargeCents`), `infrastructure.ts:634-647` (tool funds guard) (source-verified). Note `state/invariants.ts:210,1131` only assert ledger-cash equality, not non-negativity, so the negative balance does not itself trip an invariant; the defect is the inconsistent affordability authority.
+## Medium
 
-## F11-4 (Low) — `repair_burst_pipe` recomputes cost instead of reading the posted record
+### F2 - Free caller pivot-uniformity writes remain (prior F11-2 remainder and NEW-01 remainder)
 
-- **Source:** `src/farmbench/tools/registry/infrastructure.ts:623-630` calls `burstPipeOutcome({ winterised:false, overdue:true, coldSnap:true, ... })` rather than reading `burstCostPosted`/the stored `repairCostCents`.
-- **Caller chain:** `repair_burst_pipe` tool → recomputed `repairCostCents` returned in `data`.
-- **Persisted before/after:** none when `burstCostPosted === true` (it skips the ledger), but the reported `data.repairCostCents` is a recomputation, so it can diverge from what Night actually posted if the cost authority changes.
-- **Ledger/NAV effect:** none today (both authorities currently yield 65,000¢), latent mismatch tomorrow.
-- **Evidence class:** source-verified.
-- **Fix:** persist the posted `repairCostCents` on the field with `burstCostPosted` and return that stored value; keep `burstPipeOutcome` as the single writer at Night.
-- **Regressions:** positive — reported repair cost equals the ledger posting. Negative — changing the cost constant cannot make the tool display a different number from the charge.
-- **Re-verified:** `infrastructure.ts:623-647` (recompute at `:623-630`, skip ledger when posted at `:634-647`), `water-rights.ts:991-1010` (`burstPipeOutcome` cost authority) (source-verified).
+- **Evidence:** source-verified.
+- **Location:** `inspect_pivot` writes any caller `uniformity_pct` (0-100) into
+  `field.pivotUniformityPct` for free, with no pivot/right/well requirement and
+  no alert (`tools/registry/field-work.ts:510-554`); `createIrrigateWorkOrder`
+  accepts `uniformityPct`/`growthStage` onto the effect
+  (`registry-work-orders.ts:2227-2266`); settlement falls back to them when the
+  field value is absent (`water-rights.ts:1804-1816`) although
+  `WATER_CALLER_INPUT_HANDLING` says `refused` (`:1489-1490`).
+- **Why it matters:** an agent can set delivery efficiency to 100% for free
+  instead of paying the 6,000c pivot service, or supply a peak stage. Persisted
+  authority wins when present, but the gap-fill path and the free writer
+  re-open it.
+- **Exact fix:** gate `inspect_pivot` on `hasIrrigationSystem` and charge (or
+  refuse to raise) uniformity; remove `uniformityPct`/`growthStage` from the
+  irrigate effect or list them as `advisory` with an explicit echo.
+- **Positive regression:** servicing a real pivot is the only paid way to raise
+  uniformity; an order without keys settles identically.
+- **Negative regression:** `inspect_pivot {uniformity_pct:100}` on a dryland or
+  clogged field is refused or does not raise the factor; caller keys appear in
+  `ignoredArgs`.
 
-## F11-5 (Low) — `WellCapacityState.condition` has no decay path
+### F3 - Night burst repair posts without a funds guard (prior F11-3)
 
-- **Source:** `src/farmbench/engine/water-rights.ts:161` default `condition: 100`, `:257` acquisition `condition: 100`; only `test_well` raises it (`tools/registry/water.ts:493`, `+5`, cap 100). `wellCapacityMm` (`water-rights.ts:283`) reads it.
-- **Caller chain:** `wellCapacityMm` ← `checkIrrigationFeasibility` / `applyIrrigateCompletion`.
-- **Persisted before/after:** condition never falls, so the capacity factor stays 1 unless a separate `pump`/`well` infrastructure asset fails (`infrastructure-assets.ts:2587` `pumpDependentOrdersGate`).
-- **Ledger/NAV effect:** no maintenance debt accrues on the well condition seam itself; `test_well`'s 25,000¢ fee only ever helps.
-- **Evidence class:** source-verified.
-- **Fix:** decide the owner: either let pump/well infrastructure condition drive `WellCapacityState.condition`, or remove the duplicate field and document that failure lives only in `infrastructure.assets`. Do not leave two authorities for one physical pump.
-- **Regressions:** positive — a well with a failed pump asset still blocks irrigation. Negative — a worn well cannot silently deliver full capacity.
-- **Re-verified:** `water-rights.ts:154-163` (default 100), `:251-258` (acquisition 100), `:283-298` (capacity reads condition), `tools/registry/water.ts:491-496` (test_well +5) (source-verified). A grep of `wells:` writers found only `water-rights.ts:185,238,266`, `water-operations.ts:178`, `water.ts:184,502`; no other code writes `well.condition`, so the decay gap stands.
+- **Evidence:** source-verified.
+- **Location:** `agronomy-charges.ts#settleAgronomyCharges` posts the repair
+  with `postOnceKeyedLedgerEntry`; `agronomy.ts:2157-2186` still does
+  `finance.cashCents - totalChargeCents` unconditionally. The interactive
+  `repair_burst_pipe` does guard cash (`tools/registry/infrastructure.ts:655`).
+- **Why it matters:** two paths disagree on affordability; the Night path can
+  drive cash negative without an obligation marker.
+- **Exact fix:** share one affordability decision: either clamp the Night charge
+  and record an uncovered obligation (`postUncoveredObligation` pattern), or
+  document negative cash as intended and assert it in invariants.
+- **Positive regression:** solvent farm is charged once and stamped.
+- **Negative regression:** insolvent farm gets a recorded payable, not a silent
+  negative cash jump.
 
-## F11-6 (Low) — Stock-water check history is a shared ring that can evict same-day records
+## Low
 
-- **Source:** `src/farmbench/engine/water-operations.ts:581` `troughChecks: [...ops.troughChecks, record].slice(-24)`; alerts read `slice(-3)` at `:1030`.
-- **Caller chain:** `manage_water_ops` action `trough` → `checkStockWater` → `waterOpsAlerts`.
-- **Persisted before/after:** with more than 24 herd/day records the oldest are dropped; a frozen-trough alert for an early herd can disappear before it is acted on.
-- **Ledger/NAV effect:** none directly; the 600¢ ice-breaking charge is still posted per check, but the alert can be lost.
-- **Evidence class:** source-verified.
-- **Fix:** cap per herd/day (dedupe by `id`) rather than a global FIFO, or surface unresolved frozen checks until cleared.
-- **Regressions:** positive — one herd's check is unchanged. Negative — a frozen trough stays alerted until heated or thawed.
-- **Re-verified:** `water-operations.ts:576-596` (ring append `:581`), `:1005-1041` (alerts `slice(-3)` `:1030`) (source-verified).
+### F4 - `repair_burst_pipe` recomputes the cost instead of reading the posted record (prior F11-4)
 
-## New findings (enhancement pass)
+- **Location:** `tools/registry/infrastructure.ts:648-660` calls
+  `burstPipeOutcome` rather than reading the stored `repairCostCents`/
+  `burstCostPosted`.
+- **Fix:** persist the repair cost on the field and return it.
+- **Regressions:** positive - reported cost equals the ledger posting;
+  negative - changing the constant cannot make the display differ from the charge.
 
-## NEW-01 (High) — Caller-supplied `uniformityPct`/`growthStage` override persisted pivot and crop-stage authority at irrigation settlement
+### F5 - Well condition has no decay path (prior F11-5)
 
-- **Severity:** High (caller trust at an internal boundary; free economic gain).
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry-work-orders.ts:2225-2241` (validates and accepts `uniformityPct`/`uniformity_pct`), `:2242-2252` (`growthStage`/`growth_stage`), `:2253-2266` (both written into the `irrigate_field` effect data); `src/farmbench/engine/water-rights.ts:1724-1730` (`effectData.growthStage ?? field.cropStand?.stage`, `effectData.uniformityPct ?? field.pivotUniformityPct`), `:1747-1763` (both multiply `deliveryFactor` and therefore `effectiveMm`); `:1452-1459` `WATER_CALLER_INPUT_HANDLING` (claims to be the complete caller-controlled surface; neither key is listed), `:1549-1564` `resolveIrrigationCallerInputs` (only the listed aliases are refused/echoed).
-- **Caller chain:** public `irrigate_field` (`tools/registry/field-work.ts:449-470`) → `createIrrigateWorkOrder` → effect data on the `irrigate_run` order → `applyIrrigateCompletion` at completion.
-- **Why it matters:** a field with a clogged pivot (persisted `pivotUniformityPct` low) or a crop outside its peak stage can pass `uniformityPct: 100` and a peak `growthStage` and receive up to 2x (uniformity 0.5 -> 1) times 1.5 (stage weight) the effective soil water from the same pumped millimetres, while paying the same water-right usage and electricity. It bypasses `inspect_pivot`/`servicePivot` and the peak-window observation, and the values are not echoed in `ignoredArgs`, so the agent is not told they were trusted.
-- **Fix:** stop carrying these two keys on the effect seam: settlement should read only persisted `field.pivotUniformityPct` and `field.cropStand.stage`. If a metered reading must be transactable, add it to `WATER_CALLER_INPUT_HANDLING` with an explicit handling (record it through `inspect_pivot` into persisted state, or refuse and echo it).
-- **Positive regression:** an order without extra keys settles exactly as before, and a serviced pivot raises delivered mm through the persisted uniformity.
-- **Negative regression:** passing `uniformityPct: 100` on a 60-uniformity field or a non-peak `growthStage` does not raise the delivery factor; the keys appear in `ignoredArgs` (or are refused), and a second completion cannot apply them twice.
+- **Location:** `water-rights.ts` `WellCapacityState.condition` defaults 100 and
+  only `test_well` raises it (`tools/registry/water.ts`); `wellCapacityMm` reads
+  it while pump/well infrastructure assets carry their own condition.
+- **Fix:** let the infrastructure well/pump condition drive the capacity field,
+  or remove the duplicate.
+- **Regressions:** positive - a failed pump asset blocks irrigation; negative -
+  a worn well cannot deliver full capacity.
 
-## Enhancement pass summary
+### F6 - Stock-water check history is a shared ring (prior F11-6)
 
-- F11-1 — Confirmed (High); fix improved (lot-scoped damage and canonical price reader).
-- F11-2 — Corrected (Medium, scope): `inspect_pivot` is a second writer of the phantom pivot marker; fix improved.
-- F11-3 — Confirmed (Medium).
-- F11-4 — Confirmed (Low).
-- F11-5 — Confirmed (Low).
-- F11-6 — Confirmed (Low).
-- NEW-01 — New (High).
-- Totals: 5 confirmed / 1 corrected / 0 invalidated / 1 new.
+- **Location:** `water-operations.ts:607` appends and slices the last 24
+  globally; alerts read the last 3. A frozen-trough alert for an early herd can
+  be evicted.
+- **Fix:** dedupe/cap per herd-day or keep unresolved frozen checks.
+- **Regressions:** positive - one herd's check is unchanged; negative - a frozen
+  trough stays alerted until heated.
+
+## Enhancement summary
+
+| ID | Severity | Disposition |
+|---|---|---|
+| F1 | High | prior F11-1, still open |
+| F2 | Medium | prior F11-2 remainder + NEW-01 remainder |
+| F3 | Medium | prior F11-3, still open |
+| F4 | Low | prior F11-4, still open |
+| F5 | Low | prior F11-5, still open |
+| F6 | Low | prior F11-6, still open |

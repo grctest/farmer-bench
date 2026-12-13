@@ -1,89 +1,38 @@
-# Verification — beekeeper pollination contract
+# Verification - beekeeper pollination contract
 
-## Fixed setup
+## Method
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime is **not re-probed** (no dispatcher probe authorized;
-`bun test`, the check chain, model providers and the `lat` CLI were not run).
+Source-only audit of the current tree (`/workspace/farmer-bench`). No app, dispatcher, test suite, check chain or model provider was run. Fixed setup for any future probe: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Semantic `lat search` was unavailable; navigation used direct reads.
 
-## What was verified (source-verified)
+## Verified in this session (source-verified)
 
-- Registry surface: single `manage_bees` entry (`tools/livestock/apiary.ts:42-54`),
-  registered at `tools/registry.ts:199` (corrected in the enhancement pass;
-  `:170` is the insurance group), contract actions dispatched at
-  `apiary.ts:18-27`.
-- Neighbour identity: `catalog/data/community/neighbours.json:28-38`
-  (Willow Creek Apiary, beekeeper, 0.6 km west, standing 50).
-- Offer generation and ID formats: `registry-apiary-contracts.ts:69-218`.
-- Accept / cancel / inspect handlers and rejection codes:
-  `registry-apiary-contracts.ts:222-538`.
-- Reservation, seams, on-farm exclusion, field credit:
-  `bees.ts:751-831`, `agronomy.ts:1237-1244,1337-1356`,
-  `crop-completion-harvest.ts:1085-1099,1193-1202`.
-- Price authority: `calibrated-livestock.ts:385,420-426`; legacy 5000 note in
-  `catalog/data/apiary/README.md:9`.
-- Night settlement, ledger posting and beekeeper standing:
-  `bees.ts:1457-1871`.
-- Invariants: `invariants-livestock.ts:522-624`,
-  `invariants-foundation.ts:46,552`, `invariants.ts` (insurance and hub wiring).
+- `src/farmbench/catalog/data/community/neighbours.json`: Willow Creek Apiary, kind beekeeper, 0.6 km west, standing 50.
+- `src/farmbench/tools/livestock/registry-apiary-contracts.ts`: `pollinationOffers`, `manageApiaryContracts` (offers, accept_contract, inspect_contracts, cancel_contract), offer ids, capacity, bidFactor fee, deposit posting, seam briefing, refund.
+- `src/farmbench/engine/apiary-booking-fee.js/ts`: `POLLINATION_BOOKING_FEE_SHARE` (0.25), deposit/refund/settlement once-keys, `pollinationDepositPostedCents`.
+- `src/farmbench/engine/bees.ts`: `POLLINATION_SETTLEMENT_RISK_FACTORS`, `pollinationSettlementRiskFactor`, `activePollinationContractColonyIds`, `isColonyReservedForPollination`, apiary contribution exclusion, Night settlement (risk/coverage/forage/fallout factors), deposit reconciliation, standing.
+- `src/farmbench/engine/calibrated-livestock.ts`: `calibratedPollinationFeeCentsPerHive`.
+- `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe-views.ts`: consumers of the active contract colony ids.
+- `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/negotiation.ts`: beekeeper counterparty.
+- `src/farmbench/engine/state/invariants-livestock.ts`: `assertApiaryContracts`.
+- `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/spatial-realism.md`, `lat.md/state-seams.md`, `lat.md/crops.md`, `lat.md/marketing-channels.md`, `lat.md/finance-night.md`.
 
-## What was not verified
+## Corrected prior claims
 
-- Any runtime dispatcher path, including whether the opening scenario actually
-  has a pollination-sensitive stand and living colonies on the relevant day.
-- A full 365-day fixed-seed run reaching terminal state.
-- Economic profitability of a contract.
-- `scoreFarmRun` net-worth treatment of contract/hive assets line by line.
-- Whether the apiary cap of 30 is enforced in all colony-creation paths.
+- "No fee posts at acceptance" is not current: a 25% booking deposit posts (cash received / `custom_work`), and cancel reverses it. The full fee is still not posted at acceptance.
+- "The 25% advance is neither reversed nor disclosed" is resolved: cancel reports `feePolicy`/`refundedCents` and posts the refund once.
+- "Risk strings do not price the fee" is partly current: they do not change the quoted per-hive fee, but they price the Night settlement.
 
-## Queries used
+## Not verified
 
-- `grep pollinationOffers|activePollinationContractColonyIds|POLLINATION_BOOKING_FEE_SHARE|beeHazardYieldFactor|requiredHivesPerAcre|pollinationSensitivity|apiaryBloomActive|calibratedPollinationFeeCentsPerHive` over `src/farmbench`.
-- `grep manageApiaryContracts|accept_contract|inspect_contracts` over `src/farmbench/**/*.ts`.
-- `grep apiaryContracts|apiarySeams` in `engine/state/types.ts`.
-- `grep pollinationSettlementRiskFactor`, `grep rentedHivesForField|effectiveHives(`.
-- Direct reads of the files cited in each stage document.
+- Runtime dispatch, offer generation in a live run and colony seam movement.
+- Economic outcome (pollination income vs lost on-farm contribution) and any seeded run.
+- Whether a fixed-seed 365-day run reaches a terminal state without a harness fault.
 
-## Evidence summary
+## Environment
 
-| Evidence class | Count in this audit |
-|---|---|
-| source-verified | All stage traces and findings |
-| committed-artifact | none used to establish current status |
-| runtime-probed | none |
-| historical | Prompt implementation notes only, and shown stale (BK-6) |
+- Workspace `/workspace/farmer-bench` readable throughout; no EIO was encountered on the paths read.
+- Only files under `prompt_results/entity-readiness/contractors/beekeeper-pollination-contract/` were written.
 
-## Conclusion
+## Evidence classes
 
-Technical support: **Partially functional**. Economic viability: **Not
-established**. Overall: **Partially functional**.
-
-## Enhancement pass
-
-Re-verified against the current tree (source-only; no runtime probe, no test
-runner, no `lat` CLI). The original IDs and text are preserved in
-[findings-and-fixes.md](findings-and-fixes.md).
-
-- **Re-verified:** `registry-apiary-contracts.ts` in full (offer generation
-  `69-218`, accept/cancel `222-538`); `bees.ts:440-483` (risk factors,
-  sensitivity), `:626-831` (pollination factor, rental seams), `:1457-1874`
-  (settlement, ledger, standing); `ledger.ts:1-374` (account types and
-  `accountBalanceCents`); `invariants-livestock.ts:522-624`;
-  `apiary-quality.ts:1148-1168`; `apiary.json`; `neighbours.json:28-38`;
-  `apiary.ts:1-55`; `registry.ts:160-200,730-771`.
-- **Corrected:** stage 1 registration line and reachability (no livestock gate);
-  BK-3's deposit direction and severity; stage 8/10 deposit wording; BK-2's
-  deposit-direction note.
-- **Could not verify:** any runtime dispatcher path, a 365-day fixed-seed run,
-  the economic profitability of a contract, and `scoreFarmRun`'s NAV treatment
-  of contract/hive assets line by line. Runtime not re-probed (fixed setup if
-  mentioned: seed 42, current ruleset, "standard diversified farm", 365 days).
-- **Queries used:** `grep` for
-  `POLLINATION_SETTLEMENT_RISK_FACTORS|pollinationSettlementRiskFactor|rentedHivesForField|activePollinationContractColonyIds|POLLINATION_BOOKING_FEE_SHARE|CROP_POLLINATION|requiredHivesPerAcre|pollinationFactor|beeHazardYieldFactor|createApiarySystem`,
-  `grep` for `manageApiaryContracts|accept_contract|inspect_contracts`,
-  `grep` for `ApiaryPollinationContract|apiaryContracts|apiarySeams`, and
-  direct reads of the files listed above.
-- **Evidence summary:** source-verified for every finding and correction;
-  committed-artifact none used for current status; runtime-probed none;
-  historical only for the prompt's implementation notes (BK-6).
-
+source-verified: all findings and stage claims. committed-artifact: `lat.md/*` and catalog JSON. runtime-probed: none. historical: prior-run BK notes (re-checked in source).

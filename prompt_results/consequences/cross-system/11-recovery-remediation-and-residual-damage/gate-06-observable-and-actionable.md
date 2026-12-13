@@ -1,22 +1,25 @@
 # Gate 6 — Observable and actionable
 
-**Verdict: pass.**
+`buildObservation`, alerts and enabling tools disclose damage, cost and deadline before the recovery window closes. Evidence class: **source-verified**; registration checked.
 
-Damage, enabling recovery, cost and deadline are disclosed before the recovery window closes.
+| Condition | Observation | Discloses | Enabling tool | Registered |
+|---|---|---|---|---|
+| Withdrawal | herd detail `withdrawal`; sale readouts | product, days remaining | `manage_livestock action:treat` | yes |
+| Clinical sickness | herd status, sale refusal | `CLINICAL_SICK` | `manage_livestock action:treat` | yes |
+| Sprayer residue | `sprayerHygieneAlerts`, status | residues, cleanout days, per-field factors | `manage_sprayer clean` | yes |
+| Rinsate | status counts | pending rinsate | `manage_sprayer rinsate` | yes |
+| Machine damage | shop alerts, service due, grounded notice | machine, ready tick, quote | `repair_machine`, `manage_shop` | yes |
+| Wet grain / drying need | storage status, wet holding alerts | moisture, dryer option | `manage_storage dry_batch` | yes |
+| Replant window | work-window and planting-window deadlines | final planting day, late tiers | `plant_field` | yes |
+| Residue NAV | `get_food_safety_status` | result, fine | `sample_lot` | yes |
+| Perennial injury | `perennialBlockAlerts` | block, care tool | `prune_perennial_block` | yes |
+| Custom work | `record_ancillary_income` refusal with `NO_WORK_EVIDENCE` | evidence requirement | completed work order | yes |
+| Insurance | deadlines and claim codes | due day, missing docs | `report_crop_loss` | yes |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | read/status tools; the recovery tools themselves |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `observe.ts#buildObservation`; `observe-alerts.ts#noticeEnablingTool`, `#namedDeadlines` |
-| Scheduler/Night caller | observation from persisted state |
-| Persisted state | held lots, out-of-service machines, contaminated fields |
-| Observation/alert | withdrawal countdown, shop ready/replacement cover, residue refusal with `enablingTool: 'manage_sprayer clean'`, block alerts |
-| Recovery action | the named tool resolves in the registry |
-| Buyer/disposal gate | n/a |
-| Ledger/NAV settlement | n/a |
-| Exact source symbol | `src/farmbench/engine/sprayer-hygiene.ts` `SprayResidueRefusal.enablingTool` |
-| Evidence class | source-verified |
+## Caveat
 
-Notes: the residue refusal carries a single resolving tool across every outlet, so the hint is not dead.
+For spray residue above the published refusal threshold, the alert/status surface exists (`manage_sprayer status`), but the documented sale-side refusal `RESIDUE_REFUSAL` is never raised at an outlet (F11-02), so the disclosed consequence is weaker than the documentation.
+
+## Verdict
+
+Gate 6 passes on disclosure.

@@ -431,3 +431,174 @@ Another fourteen parallel slices, each with tests in `tests/unit/engine/enh-slic
 | 26 trade/food-safety | F46-1; M-37-B; L-37-D; F13-1/F14-3; T3/U2/D2; E30-2 | engine/food-safety.ts, elevator.ts |
 | 27 automation | CW-01; FOR-01; FOR-03; AU NEW-01; EG NEW-01; VN NEW-01; F14-3/F14-4 | engine/worker-performance.ts, automation-effects.ts, automation-assets.ts |
 | 28 NAV/realism | F07-4; F07-3; F-28-3; F-28 NEW-01; F5/YM-02; SCORE-05 | engine/scoring.ts, realism/zone-observation.ts |
+
+## Batch slice fixes, round 2 (slices 01-14, second pass)
+
+Continuation of the same 14 slices; tests in `tests/unit/engine/enh-slice-NNb.test.ts`.
+
+| Slice | Round-2 fixed finding ids |
+|---|---|
+| 01b livestock | F20-1/UMF-1; F20 NEW-02/UMF NEW-01; F20-3; F20 NEW-01; TMR-01; TMR NEW-01 |
+| 02b spatial | F11-02/ZR-02/GWI NEW-1; 14-NEW-01/P1-H2/P4-M3; 14-NEW-02; P3-M2; F11-04; 11-NEW-01 |
+| 03b finance | CLS-NEW-01; EM-NEW-01; FB12-M1; TL-F3; OL-F4; TL-F1; OL-F5; GOV-NEW-01 |
+| 04b manure | CRE-04; pit/lagoon NEW-01; MNP-03; F-59-04; compost-windrow NEW-01; MNP-05; MNP-07 |
+| 05b storage | F24-03; F-42-1; SPL-02/ENV72-M1; F24-05; F17-5; 06-grain NEW-01/seams NEW-01 |
+| 06b crops | F41-3; W-07; F17-5; F17-6; F13-1; F13-3; F-4 |
+| 07b markets | F01-2; F18-1; F3; F02-1; F02-3; processor NEW-01 |
+| 08b insurance | F-70-5/F-69-6; F-70-3/F-69-3; F-69-4 residual; acreage NEW-01; F68-2/repeat-claim M2 |
+| 09b options | FWD-A1; F108-02; F108-01; F108 NEW-01/F44 NEW-02; F44 NEW-01; F44-1; F36-5; F36-3 |
+| 10b water | irrigation-winterisation NEW-01/F11-2; stock-water-freezing NEW-01; F-M3; F-L3; F11-6; WD-02; WD-03; F-ID-01 (partial) |
+| 11b labour | MK-02; FOR NEW-01; FOR NEW-02; WSP-02/F-83-1; WSP-03; WSP-05; overtime NEW-01 |
+| 12b observation | honey NEW-01; F35-02; F35-03; F41-1; F-M2; F-M1 |
+| 13b machinery | FB-EQ01-02; MA-3; MA-5; MA-6/AC-3; NEW-02; NEW-03; AC-2 |
+| 14b structures | BS-02/F12-4; BS-01; BS-NEW-02; F12-5; P-10; perennial-orchard NEW-02/NEW-01; LS-5 |
+
+## Batch slice fixes, round 2 (slices 15-28)
+
+Tests in `tests/unit/engine/enh-slice-NNb.test.ts`.
+
+| Slice | Round-2 fixed finding ids |
+|---|---|
+| 15b programs | EB-06; season NEW-04; F67-1; conservation F-02; F66-1; EB-08; EC-P1-07/EW-P1-07 (unit half) |
+| 16b leases/land | HP-04/HQ-03/RB-03; pasture F-81 NEW-02; CRP NEW-01; CRP-F05; notice F-L1 residual; LA-5; HP NEW-01 |
+| 17b community | NT-01/NC-01/NF NEW-01; WD-06; PR-01; PR-02; LH-02; NF NEW-02/NC-04 |
+| 18b weather/events | HS NEW-01; HS-09; forecast-skill NEW-01; F09-04; compound NEW-01 |
+| 19b scheduler | F-08-1; FB-05-05; sorting NEW-01; F12-4; FB-06-01; zone-commit NEW-01 |
+| 20b state | DA-5; EN-WIN-07/EN-SOL-08/PE-03; pit-overflow F3; conservation L6; crp NEW-01 |
+| 21b catalog | P1-L2; F04-1; L-03; CPR-02 (operator half); WW-L01; L-D |
+| 22b contracts | SP-03; F40-02; F39-06; F39-07; F33-NEW-01; F33-NEW-02 |
+| 23b information | F111-01; SUB-06; SUB-07; rumour F2; rumour F4 |
+| 24b season | RANK-01; F16-3; RPS-03; F16-1 |
+| 25b misc tools | FWD-A3; M4; FUT-03; WD-05; WD-09; night-asset NEW-01; night-passes NEW-01; storm M1 |
+| 26b trade/food-safety | buyer-rep NEW-01; F-01 disposal; 14-moisture NEW-02; 07-valuation NEW-01 |
+| 27b automation | GD NEW-01; GD NEW-03; GD NEW-05; F15-4; F78 NEW-01; F15-1/AS NEW-01/GD NEW-04; EG-F02 |
+| 28b NAV/realism | LOW-1; donation F1; 51-structure NEW-02; WI-09/RS-09; SOIL_QUALITY export; F08-1 framing |
+
+## Sprint 1 (post-synthesis pass)
+
+Fixes implemented after this synthesis was written, verified with the repo's bun (1.4.5) where tests exist.
+
+## FIX-NEGOTIATION-BASE - Negotiation base price is session state only
+
+- Source: `engine/negotiation.ts`
+- Test: `tests/unit/engine/enh-negotiation-persisted-price.test.ts`
+- Reports matched: 1
+  - `prompt_results/agent-sales-readiness-v2/44-negotiated-sale-farmer` (F-44-01)
+
+## FIX-APIARY-LOSS - Colony loss reconciles contracts; disposal refuses reserved colonies
+
+- Source: `engine/bees.ts; engine/state/invariants-livestock.ts; engine/apiary-booking-fee.ts; tools/livestock/registry-apiary-contracts.ts`
+- Test: `tests/unit/engine/enh-apiary-colony-loss.test.ts`
+- Reports matched: 1
+  - `prompt_results/agent-readiness-v6/pollination-service-apiary-farmer` (P100-01)
+
+## FIX-ZONE-VERNALIZATION - Zoned stands credit Night chilling and gate maturity on stage
+
+- Source: `engine/crop-zones.ts; engine/chill-photoperiod.ts (new shared authority); engine/agronomy.ts (re-exports)`
+- Test: `tests/unit/engine/enh-zone-vernalization.test.ts`
+- Reports matched: 2
+  - `prompt_results/entity-readiness/crops/winter-wheat` (WW-C01)
+  - `prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer` (related chill/photoperiod lens)
+
+## FIX-PAY-OR-ACCRUE - Fines charge the full amount; remainder accrues to accounts payable
+
+- Source: `engine/ledger.ts (payOrAccrue); engine/automation.ts; engine/livestock-husbandry.ts; engine/finance/compliance-night.ts; engine/finance/transfers-night.ts`
+- Test: `tests/unit/engine/enh-pay-or-accrue.test.ts`
+- Reports matched: 0 (raised by the synthesis "overlooked issues" #2)
+
+## Phase 3 (settlement authority unification)
+
+## FIX-KILL-GATES - One kill-gate authority shared by whole-field and zoned stands
+
+- Source: `engine/crop-kill-gates.ts (new); engine/agronomy.ts (re-exports); engine/crop-zones.ts; engine/crop-zone-commit.ts`
+- Test: `tests/unit/engine/enh-zone-kill-gates.test.ts`; extended `enh-zoned-harvest-settlement.test.ts`
+- Reports matched: `entity-readiness/crops/winter-wheat` (WW-C01 residual), `consequences/crops/*` settlement parity
+
+## FIX-PRICE-AUTHORITY - Caller prices cannot settle; one base-price reader at the main outlets
+
+- Source: `engine/markets.ts; engine/market-sale-paths.ts; tools/registry/markets-tool-sell-spot.ts; tools/registry/market-channels.ts; tools/registry/markets.ts; tools/registry/logistics.ts; engine/flower-enterprise.ts; engine/animal-enterprises.ts; engine/lease-engine.ts; engine/market-system.ts; tools/registry/community.ts`
+- Test: `tests/unit/engine/enh-price-authority.test.ts`
+- Reports matched: settledLotPriceCents cluster; sunflower per-pound/per-bushel unit underpayment (reproduced and fixed)
+- Remaining follow-up: `sell_product` livestock/honey/egg/milk/wool/meat still re-derives a catalog base price.
+
+## FIX-ENERGY-LIFECYCLE - One kWh authority, once-keyed settlement, decommission booked/read/discharged once
+
+- Source: `engine/diversified-enterprises.ts; engine/power-system.ts; tools/registry/diversification.ts (energy branches)`
+- Test: `tests/unit/engine/enh-energy-lifecycle.test.ts`
+- Reports matched: `agent-sales-readiness-v2/53-solar-wind-electricity-farmer`; `entity-readiness/seams/03-*`; `entity-readiness/energy/*`; `agent-readiness-v6/diversified-ancillary-income-farmer`
+- Behaviour change: retirement refuses `INSUFFICIENT_FUNDS` when cash + disposal proceeds cannot cover the booked liability.
+
+## Phase 4 (schema honesty and observation contract)
+
+## FIX-IGNORED-ARGS-POLICY - Declared args are honoured or rejected; echo only when returned
+
+- Source: `runner/tool-validation.ts; tools/input-schema-fallbacks.ts; tool schema declarations`
+- Test: `tests/unit/runner/enh-ignored-args-policy.test.ts`; `scripts/check-ignored-args.ts` reports zero silent ignores
+- Reports matched: `ignoredArgs` cluster (11 High)
+
+## FIX-ENABLING-TOOLS - Refusals name a registered enabling tool or an allowlisted terminal reason
+
+- Source: `tools/** handler bodies; scripts/check-enabling-tools.ts (new); package.json`
+- Test: `tests/unit/tools/enhancing-tool-coverage.test.ts`
+- Reports matched: `enablingTool` cluster (72 entities)
+- Result: 118 refusal sites gained a hint, 17 wrong hints corrected, 0 invalid hints of 391; 597 ratcheted refusals remain.
+
+## FIX-OBSERVATION-VISIBILITY - Cold-exposure notices are capped/sorted/counted; every lever rotates; pre-expiry advice alerts
+
+- Source: `engine/observe-views.ts; engine/observe.ts; engine/profit-opportunities.ts; engine/observe-alerts.ts`
+- Test: `tests/unit/engine/enh-w43-observation-visibility.test.ts`
+- Reports matched: `agent-extra-readiness/observability/notice-cap` (NC-01); `opportunity-rotation-farmer` (OR-01); information-staleness (F-STL-01)
+
+## Phase 5 (capacity, storage and realism)
+
+## FIX-CAPACITY-ARBITER - One binding owner; releases on every terminal transition; night charged once
+
+- Source: `engine/scheduler/{capacity,index,work-orders,machine-capability,carry-over}.ts`
+- Test: `tests/unit/engine/enh-capacity-arbitration.test.ts` (14)
+- Reports matched: capacity clusters in `agent-extra-readiness/operations/*`, `consequences/cross-system/*`
+- Fixed: missing night import (ReferenceError on any lit night dispatch), unload truck double-booking, owner hours charged on released pauses, slot-count double binding, completion escaping its hours charge, night/owner overtime band, catalog threading.
+
+## FIX-STORAGE-CASCADE - Persisted lot quality reaches every storage hop and outlet
+
+- Source: `engine/drying.ts; engine/bin-entry.ts; engine/storage-logistics.ts; tools/registry/storage.ts; engine/market-system.ts; engine/crop-haul.ts; tools/registry/{market-channels,logistics,markets-tool-sell-spot,observability}.ts`
+- Test: `tests/unit/engine/enh-storage-quality-cascade.test.ts` (8); `enh-storage-quality-outlets.test.ts` (6)
+- Reports matched: `agent-sales-readiness-v2/17-stored-quality-aging-farmer`, `13-grain-grade-haircut-farmer`, `14-moisture-shrink-drying-farmer`; `consequences/equipment/06-grain-storage-and-drying`; `entity-readiness/equipment/grain-bin-and-silo`, `grain-dryer`; `agent-environmental-readiness-v2/ambient-humidity-aeration-farmer`, `silo-heating-warm-wet-grain-farmer`
+
+## FIX-WEATHER-CALIBRATION - Hail share documented, regimes applied once, frost chains verified, light counterfactual
+
+- Source: `engine/weather.ts; engine/crop-kill-gates.ts; engine/calibrated-weather.ts; engine/phenology.ts`
+- Test: `tests/unit/engine/enh-weather-calibration.test.ts` (16)
+- Reports matched: `agent-environmental-readiness-v2` hail/regime/frost families; `entity-readiness/crops/sunflower` light sensitivity (S-01)
+
+## FIX-LIVESTOCK-CLOSURE - Poultry batch lifecycle, per-batch controls, depopulation guard, colostrum/copper
+
+- Source: `engine/poultry.ts; engine/livestock-husbandry.ts; engine/dairy-operations.ts; engine/livestock-cohorts.ts; tools/livestock/registry-livestock-followups.ts; engine/livestock-nutrition.ts`
+- Test: `tests/unit/engine/enh-livestock-closure.test.ts` (16); `poultry.test.ts` (13, incl. a 3-year invariant run)
+- Reports matched: `agent-readiness-v6/chicken-farmer` (F-CK-01/02); broiler/beef/dairy entity families (LH-F01, F-BD-01, CN-G/CN-J)
+- Open (reported, outside the owned surface): herd-work session cap (HWD-05), calving newborn age seam (BC-F01/F03).
+
+## Phase 6 (tail, documentation, repeatability)
+
+## FIX-LIVESTOCK-PRODUCT-PRICE - Livestock product sales settle through one base reader
+
+- Source: `tools/livestock/registry-livestock-sales.ts; docs/authorities.md (lot price now OWNED)`
+- Test: `tests/unit/engine/enh-livestock-price-authority.test.ts` (8)
+- Reports matched: settledLotPriceCents cluster (livestock products)
+
+## FIX-RETIRE-SCHEMA - retire_enterprise schema accepts the handler's documented aliases
+
+- Source: `tools/registry/diversification.ts; tools/input-schema-fallbacks.ts`
+- Test: `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` retirement case
+- Reports matched: p0 schema drift (pre-existing)
+
+## FIX-HERD-WORK-CAP - Herd-work sessions retire so the cap is not permanent
+
+- Source: `engine/herd-work.ts`
+- Test: `tests/unit/engine/herd-work-session-cap.test.ts` (2)
+- Reports matched: HWD-05 (agent-readiness-v6 livestock family)
+
+## FIX-SCRIPTED-RUNTIME - Reference driver chain: watering cap, deadstock disposal, registered CLINICAL_SICK
+
+- Source: `runner/scripted.ts; tools/tool-codes.ts`
+- Reports matched: none (runtime probes W6.3)
+- Evidence (bun 1.4.5): catalog check PASS; smoke seeds 1-3 PASS; no-op year `run --seed 1` PASS twice with identical finalHash and NAV; smoke repeat identical. `scripted_farm_year` now completes a full 365-day year via the CLI (`bun run farmbench run --driver scripted_farm_year --seed 1 --years 1`), after also fixing the phase desync caused by repeated blocked egg sales burning phase rounds. The scripted unit tests still time out on this machine (90 s per-test budget vs ~30 min for a full year), so their pass/fail is not runtime evidence here.

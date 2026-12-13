@@ -1,41 +1,38 @@
 # No-op / subsistence control farmer
 
-Audit of the baseline control: an agent that only advances phases and days.
-It establishes the score floor, verifies Night settlement/upkeep/bankruptcy
-still run, and gives other scenarios a reference point.
+Source-only audit of the deliberate do-nothing control: advance phases and days
+until day 365 with no farming actions, and check that the phase clock, Night
+settlement, upkeep debt, bankruptcy gate, score floor and persistence behave as
+documented.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher probe was
-authorized; no model provider invoked).
+Fixed setup described by the prompt: seed 1, single shipped ruleset
+(`realism_v1`), 365-day horizon, only `end_phase`, `end_day`, `reflect` and
+sleep. **Runtime: not re-probed.** Per the overnight re-run rules no app,
+dispatcher probe, test suite or live model provider was run; exact terminal NAV
+and outcome for seed 1 are not measured here.
 
-## Verdict: Partially functional
+## Verdict: Control behaves as designed; no High or Medium defect found
 
-The phase clock, canonical tick order, Night settlement, upkeep accrual,
-bankruptcy gate and dual-basis scoring are implemented and wired. The no-op
-driver advances the full 365-day year through the dispatcher and stops on
-bankruptcy. The control is **not** fully functional as a persisted reference:
-the default no-op `farmbench run` does not create a scored run archive, and
-the driver never calls `reflect`.
+The no-op loop advances every phase through the canonical tick, runs the
+ordered Night finance composer once per day, freezes on bankruptcy, and scores
+on the documented dual-basis rule. Four Low findings concern what the control
+does *not* expose or exercise: the result envelope drops the NAV basis and
+bankruptcy reason, the control never touches persistence, `reflect`/sleep are
+not exercised, and the committed reference artifact still says
+`ruleset: "standard"`. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Technical vs economic result
 
-- **Technical:** four phases per day, 1,460 ticks per crop year, invariants
-  checked on the Night-close cadence, bankruptcy freezes the clock.
-- **Economic:** the no-op has no revenue but still pays fixed costs, so its
-  NAV should be at or below the opening mark. The exact terminal NAV is **not
-  re-probed**; the committed `docs/reference/scripted-year-baseline.json`
-  describes the scripted driver, not the no-op, and is not a profitability
-  claim for it.
-
-## Enhancement pass
-
-Re-verified against current source (`dispatcher-scripted.ts`, `run.ts`,
-`clock.ts`, `phase-advance.ts`, `dispatcher.ts`, `README.md`): 2 confirmed,
-1 corrected, 0 invalidated, 1 new (Low). The persistence gap and missing
-bankruptcy outcome still hold; F-10-01 was corrected for the current result
-shape (optional provenance labels) and its fix needs the terminal state/score
-to reuse `persistScoredRun`. NEW-01 notes the control never exercises
-multi-day sleep. See [findings-and-fixes.md](findings-and-fixes.md).
+- **Technical:** `runDispatcherNoopYears` calls only `end_phase` (or `end_day`
+  in a reflection window) until `years * 1460` ticks elapse or
+  `bankruptcyReason` is non-null (`src/farmbench/runner/dispatcher-scripted.ts:35-111`).
+  `runTick` advances the clock first and runs the exact canonical system set
+  (`src/farmbench/engine/tick.ts:87-120,127-163`).
+- **Economic:** this is a floor, not a profitability claim. The committed
+  no-op baseline for seed 1 is NAV 12,083,605 cents against a 35,110,638-cent
+  opening (`src/farmbench/validity/baselines.ts:110-133`), i.e. a large loss
+  from unpaid obligations and no revenue. The published scripted-year artifact
+  is likewise unprofitable on seeds 1-3 (`docs/reference/scripted-year-baseline.json:14-45`).
 
 ## Documents
 

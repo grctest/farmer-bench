@@ -1,35 +1,44 @@
-# Debt-spiral / bankruptcy farmer audit
+# Debt-spiral / bankruptcy audit
 
-Audit of the insolvency path: over-leverage, missed payments, covenants, distress charges, liquidation priority and the terminal bankruptcy check. Expected denials and a terminal failure are passes.
+Fresh source-only audit of FarmBench's insolvency path from the perspective of
+an agent that over-leverages, pledges collateral, misses payments and takes
+repeated emergency credit. Expected denials and a terminal failure are
+successful outcomes; an insolvent farm continuing silently is a finding.
 
-## Overall verdict
+## Method and evidence labels
 
-**Partially functional.** Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (re-verified; one new Medium, no verdict change). Credit, covenant, distress and terminal scoring gates are implemented and share one bankruptcy authority, but insolvency-day accrual uses the holding NAV while the glossary names forced liquidation as the insolvency authority (DB-1), and the payable wall drops past-due items (DB-2). Runtime **not re-probed**.
+- **Scope:** `/workspace/farmer-bench` only; no network, installs, git, source
+  edits or runtime probes.
+- **Source-verified:** each gate was traced from the documented contract to
+  the exact source symbol. No run was made (fixed seed is irrelevant here),
+  so no gate is claimed to have fired at runtime.
+- **Docs:** the non-test `lat.md` pages named by the prompt (`finance.md`,
+  `information-programs.md`, `enterprise-economics.md`, `scoring.md`,
+  `finance-night.md`, `tool-catalog.md`) plus the root `README.md`.
+  `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were not
+  read.
+- **Classification:** **guarded** (source enforces the denial or terminal
+  state), **partially guarded**, **unguarded** (an insolvent path continues
+  silently or a cap is not enforced).
 
-## Enhancement pass
+## Documents
 
-Re-derived the two findings and the credit/distress path against source. Counts:
-confirmed 2 (DB-1, DB-2), corrected 0, invalidated 0, new 1 (NEW-01: the emergency
-micro-credit distress gate rejects distressed farms and admits healthy ones, the inverse
-of its documented contract). DB-1's scope was extended to the covenant NAV input.
+| File | Failure stage |
+|---|---|
+| `01-credit-gates.md` | credit decision, rating, denial reasons, FSA fallback, micro cap |
+| `02-covenants-and-collateral.md` | covenants, borrowing base, pledges, lien sale guard |
+| `03-distress-and-interest.md` | overdraft accrual, distress fee, term vs micro interest |
+| `04-payables-and-cash-flow.md` | payable wall and projected shortfall |
+| `05-night-settlement.md` | ordered passes, once-only postings, no NAV leak |
+| `06-terminal-path.md` | bankruptcy threshold across snapshots/dispatcher/scoring |
+| `07-recovery.md` | whether the gate can clear |
+| `findings-and-fixes.md` | ranked findings with exact fixes |
 
-## Technical vs economic result
+## Summary
 
-- Technical: the terminal gate is single-sourced (`bankruptcyReason`) and used by dispatcher and scoring.
-- Economic: a farm whose forced-liquidation NAV is negative but holding NAV positive may never accrue `insolventDays`, so it can continue.
-
-## Fixed evidence setup
-
-Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
-
-## Stage index
-
-| Stage | File | Verdict |
-| --- | --- | --- |
-| Credit gates and covenants | [stage-1-credit-covenants.md](stage-1-credit-covenants.md) | Fully functional |
-| Distress and payables | [stage-2-distress-payables.md](stage-2-distress-payables.md) | Partially functional (DB-2) |
-| Night settlement ordering | [stage-3-night-settlement.md](stage-3-night-settlement.md) | Fully functional |
-| Terminal bankruptcy and liquidation | [stage-4-terminal-bankruptcy.md](stage-4-terminal-bankruptcy.md) | Partially functional (DB-1) |
-| Recovery | [stage-5-recovery.md](stage-5-recovery.md) | Fully functional |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+The terminal gate is one authority (`bankruptcyReason`), scoring overrides a
+caller "completed" outcome when the terminal state is bankrupt, and the Night
+settlement is idempotent per obligation. The gaps found are: a per-draw (not
+aggregate) emergency micro cap, a per-request (not aggregate) credit cap, a
+default marker that repayment cannot clear, and credit screens that treat the
+operating-line counter as total debt.

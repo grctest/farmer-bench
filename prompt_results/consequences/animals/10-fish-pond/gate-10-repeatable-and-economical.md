@@ -1,14 +1,31 @@
 # Gate 10 - Repeatable and economical
 
-A second pond cycle must reach terminal state without harness faults; guards fail safely; support
-cost is separate from economic viability.
+A second pond cycle must reach terminal state without harness faults; guard paths
+must fail safely; support cost must stay separate from economic viability.
 
-| Trace item | Evidence |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Second cycle | Harvest clears cycle fields and leaves `fingerlings` undefined so `stockFishPond` can restock (1232-1234, 1406-1452). Survival floor 40 means `fingerlings` never reaches 0 through mortality, so `NO_SURVIVORS` is not reachable and no pond is stranded (925-928, 1349-1355). |
-| Fail-safe | Overstock refused (1245-1251); out-of-season refused (1235-1240, 1319-1324); harvest without active order refused (1326-1344); dead/invalid quantity refused (1579-1602). |
-| Economics | Capital 400,000c/acre (52); fingerling+feed 300c each (53-54); 1.5 lb/fingerling (56); 500c/lb (64); A premium 1.1 (108-112). Structure wear 2-10 condition points per stocked Night (1013-1017) with repair 400c/point (125). |
-| Margin caveat | Over a 120-day grow-out, base wear alone is ~240 condition points, so a pond reaches condition 0 within ~50 nights and needs paid repair to protect resale/NAV (F4). |
+| Public tool/action and schema | Harvest, then `stock_fish_pond` again on the same pond; `build_fish_pond` up to `MAX_FISH_PONDS` |
+| Registration/availability predicate | Pond unstocked after harvest; pond count below 20 |
+| Handler | `stockFishPond`, `harvestFishPond`, `buildFishPond` |
+| Engine mutation | Harvest clears cycle fields (not stocking stamps); restock rewrites fingerlings and resets growth/health/survival |
+| Scheduler/Night caller | `advanceAquacultureNight` |
+| Persisted state | Pond record persists across cycles; structure remains |
+| Observation/alert | Status and notices
+| Recovery action | Restock
+| Buyer/disposal gate | Sale gate per lot |
+| Ledger/NAV settlement | Second cycle repeats the same postings; the prior basis was never relieved, so it compounds on `livestock`
+| Exact source symbol | `animal-enterprises.ts#harvestFishPond` (:1386-1444), `#stockFishPond` (:1202-1281) |
+| Evidence class | source-verified (no runtime)
 
-## Verdict: Partially functional
-The cycle is repeatable and guards fail safely, but structure wear can make a normal grow-out economically marginal and the grade-C outlet gap strands value.
+## Assessment
+
+**Not verifiable without runtime; source support partial.** Guards fail safely with
+codes before charging (`POND_NOT_STOCKED`, `ALREADY_STOCKED`, `OUT_OF_SEASON`,
+`FINGERLING_CAP_EXCEEDED`, `INVALID_QUANTITY`, `INSUFFICIENT_FUNDS`). But the second cycle
+inherits the unrelieved first-cycle basis and stale `stockedYearIndex` (F6), and the
+provisional fish price (500c/lb, `FISH_PROVISIONAL_PRICE`) is not a verified
+economic result. Support cost (capital 400,000c/acre, fingerlings 200c + feed 100c,
+care 500c/day, repair 400c/point) is separate from any asserted margin.

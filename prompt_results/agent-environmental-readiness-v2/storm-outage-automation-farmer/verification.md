@@ -1,70 +1,50 @@
-# Verification — storm outage automation
+# Verification
 
-## What was verified
+Method, evidence and limits for the storm-outage automation audit.
 
-- `report_grid_outage` is bounded by `MAX_OUTAGE_DAYS = 30`, guarded by
-  `ALREADY_OUT`, and persists the power seam
-  (`src/farmbench/engine/power-system.ts:111`, `227-299`;
-  `src/farmbench/tools/registry/operations.ts:789-819`).
-- `advancePowerNight` decrements the outage, burns and charges fuel, and
-  restores the grid at zero (`power-system.ts:342-415`).
-- `powerAvailable` requires grid up or a usable generator covering load
-  (`power-system.ts:215-224`).
-- `runNightAutomations` skips irrigation, other rules and assets when power is
-  unavailable (`src/farmbench/engine/automation.ts:580-606`, `704-719`,
-  `758-773`) and advances power after evaluation (`797`).
-- Compound campaign `power_outage` steps are injected and cut the grid
-  (`src/farmbench/engine/events.ts:426-429`, `733-744`, `866-904`,
-  `1138-1148`; `weather-compound-disasters.ts:37-197`).
-- `INCIDENT_PLAYBOOKS.power_outage` exists (`emergency-response.ts:84-100`).
-- `report_grid_outage`/`get_power_status` are exposed
-  (`operations.ts:783`, `823`).
+## Method
 
-## What was NOT verified
+- Read-only inspection of `/workspace/farmer-bench` (`src/`, `lat.md/`, `docs/reference/`, `tests/`).
+- No application run, dispatcher probe, test suite, check chain or model provider (batch rules). Fixed setup if runtime were used: seed 1, current ruleset, standard opening, 365 days. Not executed - **not re-probed**.
 
-- No runtime probe; whether seed 42 produces an outage in 365 days is unknown.
-- No measured fuel cost or season score.
-- Automation resume timing across the outage-end night was read, not observed.
+## Evidence per finding
 
-## Queries used
+| Id | Class | Re-checked in current source |
+|---|---|---|
+| SOA-01 | source-verified | yes - `lifecycle-drivers-environmental.ts:1020-1026,609-646` |
+| SOA-02 | source-verified | yes - `scoring.ts:718-722,1225-1236` |
+| SOA-03 | source-verified | yes - `power-system.ts:334-342,363-390,159-175` |
+| SOA-04 | source-verified | yes - `events.ts:1145-1156`; `weather-compound-disasters.ts:37-98` |
+| SOA-05 | source-verified | yes - `emergency-response.ts:88-103,188-286,440-560` |
+| SOA-06 | source-verified | yes - `powerAvailable` consumers; `power-system.ts:770-800` |
+| SOA-07 | source-verified | yes - `power-system.ts:288-331`; `operations.ts:834-877` |
+| SOA-08 | source-verified | yes - `automation-assets.ts:573-640` |
+| SOA-09 | source-verified | yes - `automation.ts:586-600,713-717,767-775` |
 
-- `grep MAX_OUTAGE_DAYS|reportGridOutage|advancePowerNight|powerAvailable` (`*.ts`)
-- `grep COMPOUND_DISASTER_CAMPAIGNS|INCIDENT_PLAYBOOKS|runNightAutomations` (`*.ts`)
-- `grep GRID_OUTAGE_EVENT_IDS|STORM_OUTAGE_EVENT_IDS` (`engine/*.ts`)
-- `grep armDisasterCampaign|compoundDisasterSchedule|activeCompoundDisasters` (`*.ts`)
+## Checks that pass
 
-## Evidence summary
+- A reported or storm outage really sets `gridUp: false` and a bounded `outageDaysRemaining` (`src/farmbench/engine/power-system.ts:248-331`).
+- Automation rules really skip while power is unavailable and record the reason (`src/farmbench/engine/automation.ts:586-600,713-717,767-775`).
+- A usable generator really keeps power on while burning and posting fuel (`src/farmbench/engine/power-system.ts:236-245,363-446`).
+- The outage really expires and the grid is restored once per Night decrement (`power-system.ts:374-390`).
+- Campaign power-outage steps really reach the grid (`src/farmbench/engine/events.ts:899-916,1145-1156`).
+- Tools are exposed: `report_grid_outage` (79), `get_power_status` (80), `set_automation`, `get_automation_status`, `buy_automation`, `service_automation`, `refuel_generator` (`src/farmbench/tools/registry/operations.ts:387,673,746,779,834,877`; `src/farmbench/tools/registry/infrastructure.ts:730`).
 
-| Class | Count |
-| --- | --- |
-| source-verified | H1, M1, L1 |
-| committed-artifact | 0 |
-| runtime-probed | 0 (not re-probed) |
-| historical | 0 |
+## Prior-audit check
 
-## Fixed setup
+- F-01 (campaign power step cuts the grid): verified resolved.
+- "Profit lens is a 1-day power proxy": verified as SOA-01, but the lens is a static availability transform rather than a one-day run; the H rating in the prompt note is kept because the lens does not exercise the outage loop.
+- "Repeated report_grid_outage can silently extend": now explicit (`extend` argument, remaining days returned); kept as SOA-07 (Low) because it is still unbounded within the year.
+- The prior SOA-03 claimed campaign outage steps are "always 3 days"; current source passes `stormOutageDays('storm', severity)`, so days follow severity (`ceil(severity*4)`) while the step's declared `durationDays` is ignored - SOA-04 states that current behavior.
 
-Seed 42, current ruleset, "standard diversified farm", 365 days. No model
-provider, no dispatcher probe, no lat CLI.
+## Not verified
 
-## Enhancement pass
+- Outage nights, skipped rules, litres and NAV attribution from any fixed-seed run.
+- The generator-vs-skip economics.
+- Whether a loader/operator is available for the outage playbook path at runtime.
 
-Re-derived every material claim from current source. No runtime probe; the fixed
-setup above is recorded as runtime not re-probed.
+## How to re-verify after fixes
 
-- Re-verified: H1's core claim - `get_power_status` has no multi-day/season
-  outage-cost projection (`operations.ts:855-890`); M1 - `extend` bound
-  (`power-system.ts:284-286`) and undocumented forwarding (`operations.ts:787-795`);
-  L1 - `powerAvailable` returns true without a power seam (`power-system.ts:215-217`).
-- Corrected: H1 cited `powerSystemSummary`, which no longer exists; the current
-  symbol at `power-system.ts:741-756` is `powerLoadSheddingPolicy`. M1's proposed
-  cause cap is already implemented (`power-system.ts:278-283`).
-- Could not verify: whether seed 42 produces an outage, measured fuel cost, or a
-  season score (all require a dispatcher/season run, not authorized).
-- Queries used: read `power-system.ts:90-330,330-450,720-799`,
-  `tools/registry/operations.ts:760-894`, `automation.ts:480-620,690-812`,
-  `events.ts:415-440,1130-1160`, `weather-compound-disasters.ts:30-60`;
-  grep `powerSystemSummary`, `MAX_OUTAGE_DAYS`, `reportGridOutage`,
-  `advancePowerNight`, `powerAvailable`, `runNightAutomations`, `power_outage`.
-- Evidence classes: source-verified for H1/M1/L1; committed-artifact 0;
-  runtime-probed 0 (runtime not re-probed); historical 0.
+1. Seed 1 session: `report_grid_outage days=3`, inspect `get_power_status` before/after a Night, and reconcile `generatorFuelL` with the ledger posting and with `installedAutomationLoadKw`.
+2. Arm `derecho_recovery`, run the campaign day, and confirm the outage length matches the campaign step (not the severity): compare `outageDaysRemaining` with `durationDays`.
+3. Open a `power_outage` incident, run `respond_to_incident start_generator`, and assert the power state changes (grid stays down, generator carried) rather than only a ledger charge.

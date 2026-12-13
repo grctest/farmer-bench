@@ -1,37 +1,39 @@
-# Bee-foraging-weather farmer — environmental readiness audit
+# Bee foraging weather - agentic readiness audit
 
-Narrow-lens audit of FarmBench agentic readiness for a honey-focused apiary operator: an AI agent playing a full 365-day season through the public tool surface, establishing and placing hives, watching daily temperature, rain and wind, timing colony work and harvest around flyable days, and feeding colonies when weather blocks nectar flow. Crop agronomy, cattle, poultry, greenhouse and marketing are out of scope except where pollination needs a crop field or weather changes honey gain.
+Lens: can an AI agent run a 365-day season through the public tool surface
+while rain, wind and temperature gate bee flight and nectar collection - placing
+hives, watching flyable days, timing colony work and harvest, and feeding when
+weather blocks nectar - and does the year reward that timing?
 
-Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
+Fresh source-only audit. No runtime probe, dispatcher probe or live model
+provider was run (RULES.md), so runtime behavior is **not re-probed**. The
+earlier run in this folder was re-read and replaced; every carried finding was
+re-checked against the current tree.
+
+## Documents
+
+| Doc | Stage | Main sources |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Quality/guard/observation alerts, per-hive weather and forage index | `apiary-quality.ts#apiaryQualityReport`, `observe-views.ts` apiary block |
+| [02-placement.md](02-placement.md) | `manage_bees place`, `assessHiveSiting`, `geographyForageFactor`, `bloomBonusForField` | `apiary-quality.ts`, `bees.ts:1250-1305` |
+| [03-flight-gating.md](03-flight-gating.md) | `forageIndex`, temperature bands, rain/wind suppression | `apiary-quality.ts:29-45, 398-445` |
+| [04-nectar-collection.md](04-nectar-collection.md) | Daily honey gain vs weather, `updateColony` | `bees.ts:1080-1320` |
+| [05-pollination-overlap.md](05-pollination-overlap.md) | `pollinationForageWeather`, `canonicalPollinationFactor` | `agronomy.ts:381-427`, `agronomy-field-weather.ts:8-28` |
+| [06-harvest-grade.md](06-harvest-grade.md) | `manage_bees harvest`, `honeyGrade`, `harvestCapacity` | `registry-apiary-harvest.ts`, `apiary-quality.ts#honeyGrade` |
+| [07-profit.md](07-profit.md) | Is weather consequential for the honey year? | `runner/lifecycle-drivers-environmental.ts`, `bees.ts` |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and exact fixes | all of the above |
+| [verification.md](verification.md) | Method, evidence classes, limits | - |
 
 ## Verdict
 
-**Pass with caveats.** (original verdict -> enhanced verdict: Pass with caveats -> Pass with caveats;
-re-verified, one Medium observation finding added.) Weather-gated foraging is live and consequential: `forageIndex` combines bloom temperature bands, wind, rain, frost, smoke and drought and is consumed both by the daily colony update (through `updateColony`'s `forageWeather` multiplier on honey gain) and by pollination-contract settlement; `forageWeatherFactor` is live through the canonical pollination path; the temperature bands are ordered and real. The gaps are that the prompt-cited `pollinationForageWeather` is still a dead helper, honey grade is not weather-driven, the out-of-band temperature floor is 0.2 rather than zero, and two different temperature models are used for the same "forage weather" concept.
+**Partially ready.** The weather gate is live: the apiary system resolves
+regime-aware weather each day, computes `forageIndex`, and drives
+`updateColony`/honey gain from it; the temperature bands are ordered and
+consumed; and pollination settlement consumes a weather factor. But the bloom
+calendar is mis-mapped (flat 30-day months against a March-start calendar), two
+inconsistent weather models score honey and pollination, harvest pollination
+reads non-regime weather, honey grade ignores foraging weather, and the
+published `pollinationForageWeather` is dead.
 
-## Index
-
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-placement.md](stage-2-placement.md)
-- [stage-3-flight-gating.md](stage-3-flight-gating.md)
-- [stage-4-nectar-collection.md](stage-4-nectar-collection.md)
-- [stage-5-pollination-overlap.md](stage-5-pollination-overlap.md)
-- [stage-6-harvest-grade.md](stage-6-harvest-grade.md)
-- [stage-7-profit.md](stage-7-profit.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Severity summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 3 |
-| Low | 3 |
-
-## Enhancement pass
-
-Re-verified all five original findings against current source (5 confirmed, 0 corrected, 0
-invalidated) and added 1 new finding (NEW-01 Medium: the per-hive forage readout uses calendar bloom
-while the colony loop uses field bloom). Runtime not re-probed; all evidence is source-verified.
+Counts: **0 High, 4 Medium, 3 Low** - see
+[findings-and-fixes.md](findings-and-fixes.md).

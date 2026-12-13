@@ -1,48 +1,74 @@
-# Verification record — crops-only farmer
+# Verification
+
+## Fixed evidence setup
+
+- Seed: `1` (persona example). Current ruleset (`standard`). Opening scenario: "standard
+  diversified farm". Horizon: 365 days.
+- No dispatcher probe, harness run, `bun test`, full check chain or live model provider was
+  used. Runtime behaviour is **not re-probed**; every claim is **source-verified** from the
+  current tree.
+
+## Environment notes
+
+- One broad recursive `grep` over `src/` for a single symbol exceeded the 120 s command
+  timeout; it was retried as a narrow search over the owning directories and succeeded.
+  Environment/tooling limitation, not a source finding. No EIO was returned.
 
 ## What was verified
 
-- Work-order lifecycle functions exist and are internally consistent: `createWorkOrder` (`engine/scheduler/work-orders.ts:570`), `advanceWorkOrder` (`:1125`), `completeWorkOrder` (`:1437`), `isOrderCoverageComplete` (`:1322`), with `assertCoverageInvariants` (`:1379`).
-- Planting seed is consumed at dispatch, not proposal, with a queued `order_input` recovery (`engine/scheduler/index.ts:1329-1384`).
-- `scheduleHaulBooking` is a helper (`tools/registry/logistics.ts:607`) used by `sell_spot` (`markets-tool-sell-spot.ts:79,357`) and is not a registered tool.
-- `settledLotPriceCents` applies lot-carried quality over caller grade (`engine/market-sale-paths.ts:474-563`).
-- `estimateDrying` computes engine-owned shrink/hours/fuel (`engine/drying.ts:144-193`); `MAX_DRYER_BUSHELS_PER_CALL` uses a literal 10-hour basis (`:64-65`).
+- Scheduler work-order lifecycle: `src/farmbench/engine/scheduler/index.ts:2400-2470`,
+  `:1112`; `src/farmbench/engine/scheduler/work-orders.ts:1184`, `:1320`;
+  `src/farmbench/tools/registry-work-orders.ts:2485-2635`.
+- Scheduler Night wiring: `src/farmbench/engine/systems.ts:172`;
+  `src/farmbench/engine/labor-system.ts:590-600`.
+- Harvest/storage: `src/farmbench/engine/crop-completion-harvest.ts:430-520`,
+  `:1565-1580`, `:1650-1690`; `src/farmbench/engine/drying.ts:1890-1970`;
+  `src/farmbench/tools/registry/storage.ts:2340-2500`.
+- Marketing: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:180-840`;
+  `src/farmbench/tools/registry/market-sale-redirect.ts:1-70`;
+  `src/farmbench/engine/marketing-contracts.ts:409-700`.
+- Inputs: `src/farmbench/tools/registry/inputs.ts:158-260`;
+  `src/farmbench/engine/observe.ts:301`, `:3787`.
+- Reference economics: `src/farmbench/runner/lifecycle-drivers.ts:300-330`,
+  `:690-720`.
+- Grid/zone gating: `src/farmbench/engine/spatial/grid-tick.ts:1-40`, `:347-351`;
+  `src/farmbench/engine/scenario.ts:240-300`.
 
-## What was NOT verified
+## What could not be verified
 
-- No dispatcher probe, model provider, `bun test`, check chain or `lat` CLI. Runtime **not re-probed**.
-- Full proposal→activation→scheduler→completion→settlement chain; all availability predicates; one-time settlement across outlets.
-- Persona economics (CRO-01) and zone VRI under `standard` (CRO-03).
+- The actual seed-1 crops-only run: yields, prices, cash, inventory and NAV. No runtime probe was authorized.
+- Tending tools (`scout_field` beyond registration, spray label/REI, `manage_water_ops`,
+  `set_tillage_system`, `terminate_crop`) at their state mutations.
+- Elevator settlement, haul freight and limit orders at posting.
+- Full schema parity for every work-order action/alias.
 
-## rg / grep queries used
+## Queries used
 
-- `export function (createWorkOrder|advanceWorkOrder|completeWorkOrder|isOrderCoverageComplete|allocateWorkOrderId|sortWorkOrders)`
-- `seed|Seed` in `engine/scheduler/index.ts`
-- `scheduleHaulBooking|schedule_haul` (registry scoped)
-- `export function settledLotPriceCents`, `export function cropSaleRedirectFor`
-- `MAX_DRYER_BUSHELS_PER_CALL`
+- `grep` over `src/farmbench` for `createWorkOrder`, `advanceWorkOrder`,
+  `completeWorkOrder`, `isOrderCoverageComplete`, `runScheduler`,
+  `maybeActivateCropWorkOrder`, `applyCropWorkOrderCompletion`,
+  `applyFieldOperationCompletion`, `harvestToInventory`,
+  `estimateFieldHarvestMoisturePct`, `estimateDrying`, `MAX_DRYING_AIR_TEMP_C`,
+  `publishedTestWeightBandForCrop`, `storageCapacityAvailable`, `sellSpotToolEntries`,
+  `cropSaleRedirectFor`, `scheduleHaulBooking`, `rankHaulDestinations`,
+  `buildSettlementTicket`, `settledLotPriceCents`, `resolveRunConfig`, `runTick`,
+  `assertStateInvariants`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`,
+  `gridTickEnabled`, `crops_only`.
+- Direct reads of the cited files and of the listed `lat.md` sections.
+- `lat search` / `lat locate` returned no sections in this workspace during the run, so
+  direct reads and `grep` were used instead.
 
-## Evidence summary
+## Evidence-class summary
 
-| Class | Use |
-|---|---|
-| source-verified | work-order invariants, seed-at-dispatch, helper-vs-tool, settlement quality override, drying math |
-| committed-artifact | `lat.md/scheduler.md`, `lat.md/crops.md`, `lat.md/crop-operations.md` |
-| runtime-probed | none |
-| historical | CRO-01, CRO-03 |
+| Class | Count |
+| --- | --- |
+| source-verified | all 5 findings |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
 
-## Fixed setup
+## Prior-audit notes checked
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
-
-## Enhancement pass
-
-**Re-verified (source-verified):** CRO-A (the four prompt-named `lat.md` files are still absent); CRO-B (`drying.ts:62-65` still derives the cap from a literal 10-hour basis); work-order owners `createWorkOrder:570`, `advanceWorkOrder:1125`, `isOrderCoverageComplete:1322`, `completeWorkOrder:1437`; `settledLotPriceCents` at `market-sale-paths.ts:474`.
-
-**New:** NEW-01 (High) - the zoned harvest commit (`crop-zone-commit.ts:433-578`) calls `harvestZone` (`crop-zones.ts:991-1216`) without moisture, combine loss or quality inputs and appends a lot id with no year/sequence (`crop-zones.ts:1131`, append at `crop-zone-commit.ts:537-556`); wet grain therefore escapes moisture shrink/dockage, drying cost and quality refusals.
-
-**Could not re-verify:** no dispatcher probe, model provider, `bun test`, check chain or lat CLI; runtime is not re-probed and no proposal→activation→completion→settlement chain was executed.
-
-**Queries used:** `MAX_DRYER_BUSHELS_PER_CALL|PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR|window hours`, `export function settledLotPriceCents`, `export function (createWorkOrder|advanceWorkOrder|completeWorkOrder|isOrderCoverageComplete)`, `harvestZone(`, `taskAssignments` (for the shared settlement contrast).
-
-**Evidence-class summary:** source-verified - both originals and NEW-01; committed-artifact - `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/scheduler.md`; runtime-probed - none; historical - CRO-01/CRO-03.
+- `PERSONA_CRITICAL_OPPORTUNITY_IDS` and the seed-reservation fix (CRO-04, resolved) were not re-examined in depth here.
+- CRO-01 (no fixed-seed crops-only margin) remains open: the reference band still sits near 0.35x opening NAV.
+- CRO-03 (zone VRI requires `realism_v1`) is confirmed from `grid-tick.ts` and `scenario.ts`.

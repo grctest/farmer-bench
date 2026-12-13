@@ -1,100 +1,157 @@
-# Findings and fixes — rainfall-regime farmer
+# Findings and fixes - rainfall regime
 
-Severity-ranked. Each finding cites the exact file/symbol and a concrete fix.
-Counts after the enhancement pass: High 1, Medium 4, Low 2 (originally High 1,
-Medium 3, Low 2).
+Severity-ranked, source-verified findings with exact file/symbol fixes and
+regression scenarios. Runtime claims are `not re-probed`.
+
+## Critical
+
+None.
 
 ## High
 
-### F-1: Forecast rows drop wet/dry band and streak
-`get_weather_forecast` calls `forecastWeatherWithConfidence(seed, targetDay, horizonDays, state.clock.day)` with no catalog/field option (`src/farmbench/tools/registry/observe.ts:551-556`). `forecastWeather` attaches `isWetDay`/`pWetTomorrow` only when a `catalog` is present (`src/farmbench/engine/weather.ts:634-636`), so every forecast row lacks the regime state the agent needs to sequence work.
+### H-1 Generator mean precipitation (805 mm) contradicts the Ames anchor (959 mm)
 
-**Fix:** thread the climate catalog (or `wetStateForDay`) into the forecast call and always include `isWetDay`, `pWetTomorrow`, `wetStreakDays`, `dryStreakDays` and the precipitation Gamma band in the point forecast; keep them advisory like the temperature bands. Note the doc path `src/farmbench/engine/forecastWeather.ts` cited in the prompt does not exist — forecasts live in `weather.ts`.
+- **Where:** `src/farmbench/engine/weather.ts:196-213` (`MONTHLY_NORMALS`),
+  `src/farmbench/engine/calibrated-weather.ts:18-41` (`AMES_ANCHOR`,
+  `LIVE_NORMAL_ANNUAL_PRECIP_MM`, `amesPrecipitationAnchorGapMm`),
+  `src/farmbench/engine/weather.ts:396-412` (amount scaling).
+- **What:** `dailyWeather` scales every wet-day Gamma amount so expected daily
+  precipitation equals `monthlyNormal / monthLength`. The monthly normals sum
+  to 805 mm, so the generator's expected annual total is 805 mm while every
+  anchor-gap read compares realized rain with 959 mm. `amesPrecipitationAnchorGapMm()`
+  returns 154 mm but has no caller, so the discrepancy is documented only in
+  an unused helper.
+- **Fix:** reconcile `MONTHLY_NORMALS` to the 959 mm anchor (raise monthly
+  values by 959/805 while keeping the seasonal shape), or change the
+  observation gap to compare against the generator's own normal and report
+  the anchor separately as a calibration target. Add a band test asserting the
+  annual expected total is within 10% of `AMES_ANCHOR.annualPrecipitationMm`.
+- **Positive regression:** for seed 1, `seasonAnchorGapMm` at day 365 is within
+  the published tolerance of zero in a normal regime.
+- **Negative regression:** a drought regime still reads a materially negative
+  gap, and the monthly normal sum test fails if a month is edited without the
+  total.
 
-**Re-verified:** `observe.ts:551-556` still passes no fifth argument; `weather.ts:634-636` still gates the two wet fields on `catalog`; `forecastWeatherWithConfidence` at `:641-681` forwards only point/confidence fields. Source-verified.
+### H-2 `get_weather_forecast` rows omit wet/dry band and streak
 
-**Improved fix:** do not thread the catalog just to obtain the wet fields. With `climateCatalog` set, `forecastWeather` switches its truth path to `weatherForField(..., fieldId: 'forecast')` (`weather.ts:585-596`), i.e. a fictitious field microclimate, and even then only `isWetDay`/`pWetTomorrow` are attached - the streak fields and the Gamma band are never emitted. Instead compute `wetStateForDay(seed, targetDay, mappedRegime)` directly in the forecast assembly and attach `isWetDay`, `pWetTomorrow`, `wetStreakDays`, `dryStreakDays`, `meteorologicalSeason` and the published Gamma band as advisory fields. Also pass `climate`/`yearIndex` so the forecast truth is regime-aware: today the forecast calls `dailyWeather(seed, targetDay)` with the default `normal` regime (`weather.ts:597-598`), while `get_climate` and `seasonToDatePrecipMm` use the mapped regime (`observe-views.ts:1707-1717`, `:1672-1684`) - the agent currently compares regime-aware realized rain against regime-blind forecasts. Negative regression: with `climate` absent the truth must stay bit-identical to today's `dailyWeather` path; premium band tightening must be unchanged.
+- **Where:** `src/farmbench/tools/registry/observe.ts:551-556` (call without
+  field options), `src/farmbench/engine/weather.ts:639-642` (wet fields only
+  when a catalog is present).
+- **What:** the forecast's own truth carries `isWetDay`, `pWetTomorrow` and
+  `meteorologicalSeason`, but the tool drops all three, so the rainfall-regime
+  agent cannot see the band or spell state in its primary forecast read.
+- **Fix:** attach the wet/dry fields unconditionally in `forecastWeather`
+  (they come from the truth `DailyWeather` and need no catalog), or have
+  `get_weather_forecast` call `wetStateForDay(seed, targetDay, regime)` and
+  merge `isWetDay`, `pWetTomorrow`, `wetStreakDays`, `dryStreakDays` and the
+  Gamma band id into each row.
+- **Positive regression:** a seven-day forecast row includes `pWetTomorrow`
+  and a `band` value in every row.
+- **Negative regression:** the point values and confidence bands are unchanged
+  for a fixed seed/day.
+
+### H-3 No season-scale regime or rainfall-tracking tool
+
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts:2700-2726`
+  (`get_climate`).
+- **What:** `get_climate` returns only regime, history, definition and update
+  stamps. There is no tool that answers "season-to-date rain vs anchor",
+  "wet days so far", "longest dry spell" or "current Markov state". The agent
+  must reconstruct all of it from the observation.
+- **Fix:** extend `get_climate` (or add `get_rainfall_regime`) with
+  `seasonToDatePrecipMm`, `anchorGapMm` via
+  `amesPrecipitationAnchorGapForSeason`, `wetDays`, `currentWetStreakDays`,
+  `currentDryStreakDays`, `pWetTomorrow`, and the current Gamma band. Reuse
+  `wetStateForDay` and `weatherForStateRead` so there is one authority.
+- **Positive regression:** the tool returns a wet-day count that equals a
+  manual count of `dailyWeather(seed, day).isWetDay` for days 1..clock.day.
+- **Negative regression:** with no seed the tool returns the persisted regime
+  only, without fabricated statistics.
 
 ## Medium
 
-### F-2: No season-scale regime read
-`wetStateForDay` can resolve any day (`src/farmbench/engine/weather.ts:306-317`) but no tool exposes the season sequence or aggregate wet-day count; `get_climate` shows only today (`src/farmbench/engine/observe-views.ts:1714-1717`).
+### M-1 Markov transitions imply about 141 wet days per year, not 101.8
 
-**Fix:** add a read (e.g. `get_regime_outlook`) returning the remaining-season wet/dry sequence summary, expected wet days and the current regime multiplier, sourced from `weatherYearFor` + `wetStateForDay`.
+- **Where:** `src/farmbench/engine/calibrated-weather.ts:139-190`
+  (`WET_DRY_MARKOV`, `wetDayStationaryProbability`), anchor at
+  `calibrated-weather.ts:18-31`.
+- **What:** stationary wet fractions are 0.393 (MAM), 0.532 (JJA), 0.322
+  (SON), 0.292 (DJF), a weighted mean near 0.386. The anchor is 101.8 wet days
+  (0.279). The Gamma amount scale hides the excess by making wet days lighter.
+  The transition convention is also flagged unconfirmed in the code
+  (`calibrated-weather.ts:132-137`).
+- **Fix:** confirm the source convention, then recalibrate `WET_DRY_MARKOV`
+  so the day-weighted stationary fraction is 101.8/365 within tolerance. Add a
+  band test on the annual wet-day count and on mean wet-day amount
+  (959/101.8 mm). Do not retune the Gamma shape to compensate.
+- **Positive regression:** the stationary wet-day fraction for each season is
+  pinned by a test and the annual count is within 10% of 101.8.
+- **Negative regression:** a wet regime still raises the wet-day probability
+  by the 1.35 multiplier.
 
-**Re-verified:** the only `wetStateForDay` callers in `src/farmbench` are `dailyWeather` (`weather.ts:390`) and `observe-views.ts:1717`; `weatherYearFor` (`weather.ts:1640-1659`) has no production caller, so the season-scale read is still missing and the helper the fix proposes to use is itself unexposed. Source-verified.
+### M-2 Every year repeats the same weather for a seed
 
-### F-3: The persona profit lens is a soil-fertility proxy
-`rainfall-regime-farmer` is a `soilLens` over `soil.N/P/K + organic matter` with arms `['wet-regime', 'dry-regime']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:782-788`), not a precipitation counterfactual.
+- **Where:** `src/farmbench/engine/weather.ts:251-264` (wet-chain draw keyed by
+  seed only), `388-390` (temperature draws keyed by seed/day),
+  `1680-1699` (`weatherYearFor`).
+- **What:** no draw includes `yearIndex`, so years in the same regime have
+  identical weather. Multi-year climate regimes only shift the threshold and
+  amount multiplier.
+- **Fix:** include the year index in the draw coordinates for multi-year
+  paths (for example `uniform(seed, 'weather', day, 'day', 0, yearIndex)`)
+  while keeping year zero bit-identical, or document explicitly that a
+  multi-year run repeats one weather year and add a test pinning it.
+- **Positive regression:** year one and year two of the same regime differ
+  for a fixed seed.
+- **Negative regression:** year zero hashes are unchanged.
 
-**Fix:** replace with a lens that varies precipitation (e.g. patch the regime passed to `dailyWeather`, or compare a `drought` vs `wet` climate state) while holding soil nutrients constant.
+### M-3 Scored environmental lens ignores the rainfall regime
 
-**Re-verified:** `COUNTERFACTUAL_SPECS` still registers `rainfall-regime-farmer` through `soilLens(... FERTILE, DEPLETED, ['wet-regime','dry-regime'])` at `lifecycle-drivers-environmental.ts:782-788`. Source-verified.
+- **Where:** `src/farmbench/engine/scoring.ts:603-729`
+  (`environmentalQualityBreakdown`).
+- **What:** the scored environmental quality is a soil N/P/K/compaction
+  proxy. It does not price runoff, water balance, or the realized rainfall
+  regime, so rainfall-regime skill is only indirectly rewarded.
+- **Fix:** add a regime-aware component, for example bounded NAV for
+  season-to-date water balance or erosion/runoff stamps
+  (`src/farmbench/engine/infrastructure-assets.ts#drainageRunoffStampsFor`),
+  behind a documented basis and with the existing haircut table.
+- **Positive positive regression:** two states differing only in runoff stamps
+  produce different environmental quality.
+- **Negative regression:** a state with no regime or runoff seam is exactly
+  neutral.
 
-**Improved fix:** `dailyWeather` is a pure function of `(seed, day, regime)` (`weather.ts:369-373`), so a lens cannot "patch the regime passed to dailyWeather"; patch `state.climate.regime.kind` instead (the harness applies state patches) and let `weatherForStateRead`/`weatherForRunDay` resolve it (`weather.ts:1932-1977`). Hold soil N/P/K at one value across both arms so the delta is attributable to rainfall. Negative regression: an unchanged-weather arm pair must produce an identical NAV delta, and the existing 120 committed lens results must stay byte-identical unless the artifact is regenerated deliberately.
+### M-4 The regime application can silently fall back to neutral
 
-### F-4 (Medium, scope corrected): Generator wet state ignores the anchor's 0.25 mm wet-day threshold
-`AMES_ANCHOR.wetDayThresholdMm = 0.25` (`src/farmbench/engine/calibrated-weather.ts:30`), but a wet day is the Markov binary state and the Gamma amount is not floored (`src/farmbench/engine/weather.ts:402-407`). With shape 0.65 many "wet" days are under 0.25 mm.
-
-**Fix:** either floor wet-day precipitation at the 0.25 mm threshold before scaling, or define the anchor's wet-day count in terms of the Markov stationary probability (`wetDayStationaryProbability`) so the two statistics match.
-
-**Correction (enhancement pass):** the finding is true but understates the mismatch. The Markov chain's own wet-day frequency, `wetDayStationaryProbability` (`calibrated-weather.ts:181-190`), is MAM 0.48/(0.48+0.74) ≈ 0.393, JJA 0.42/(0.42+0.79) ≈ 0.347, SON 0.39/(0.39+0.82) ≈ 0.322, DJF 0.35/(0.35+0.85) ≈ 0.292 - about 124 wet days per year at the normal regime multiplier, versus the anchor's 101.8 (`AMES_ANCHOR.wetDaysPerYear`). So the wet-day count differs even before the sub-0.25 mm share is counted, and the two proposed fix directions are not equivalent: flooring at 0.25 mm changes the Gamma draw, while redefining the anchor to the stationary probability hides the 101.8 normal entirely. The amount scale is derived from the monthly normal (`weather.ts:391-401`), so a flooring change must recompute that scale or it will inflate the annual precipitation total. Source-verified; the sub-threshold share itself is not simulated (same limit as the original).
-
-**Improved fix:** keep the generator's Gamma draw, publish the wet-day statistic the anchor actually uses (days with `precipMm >= 0.25`) and retune the Markov pairs (or the seasonal multipliers) so the effective count matches 101.8 ± 10%; add a test asserting the annual effective wet-day count and annual precipitation against `AMES_ANCHOR`.
+- **Where:** `src/farmbench/engine/weather.ts:2035-2067`
+  (`weatherForStateRead` catches and retries without climate).
+- **What:** if `applyClimateRegimeState` throws for any reason, the read
+  returns a weather day with no regime instead of surfacing the error, so a
+  regime bug becomes invisible neutral weather.
+- **Fix:** catch only the known invalid-day range error, or annotate the
+  returned day with `regimeFallback: true` and a notice so an agent can see
+  the degradation.
+- **Positive regression:** a malformed regime produces a visible fallback marker.
+- **Negative regression:** a valid regime returns byte-identical weather.
 
 ## Low
 
-### F-5: Markov transition convention is unconfirmed
-`src/farmbench/engine/calibrated-weather.ts:132-138` states the wetAfterWet/wetAfterDry reading may be inverted and needs source confirmation.
+### L-1 `dailyAnchorGapMm` is a one-day comparison
 
-**Fix:** confirm against the Plan 29 source; if inverted, swap the pairs in `WET_DRY_MARKOV` and add a stationary-probability test against the 101.8 wet-day anchor.
+- **Where:** `src/farmbench/engine/observe-views.ts:1819-1822`.
+- **What:** it calls the season pro-rater with `dayOfYear = 1` for a single
+  day's rain, which is arithmetically one day but reads like a season gap next
+  to `seasonAnchorGapMm`.
+- **Fix:** rename to `todayRainVsDailyNormalMm` and document it, or pass the
+  real `clock.day` and label it a cumulative gap.
+- **Positive regression:** the field name and value agree with the documented
+  window.
+- **Negative regression:** `seasonAnchorGapMm` is unchanged.
 
-**Re-verified:** the caveat comment is still at `calibrated-weather.ts:132-138`; `wetProbability` reads `previousDayWet ? wetAfterWet : wetAfterDry` (`:160-174`). The inversion cannot be settled from this repository (the Plan 29 source is external), so the finding stays open and Low. The stationary-probability test proposed here would also catch the F-4 mismatch.
+### L-2 Empty forecast at day 365 returns OK
 
-### F-6: Regime label collapses distinct climate kinds
-`src/farmbench/engine/observe-views.ts:1707-1713` maps `heat`→`dry` and `variable`→`normal`, so the agent cannot distinguish them in `get_climate`.
-
-**Fix:** publish the persisted `climateKind` alongside the derived draw regime, and only map to wet/normal/dry for the probability multiplier.
-
-**Re-verified:** `climateKind` is read at `observe-views.ts:1707` but is not returned; `forecastBand.regime` at `:1795` publishes only the mapped `weatherRegime`. `climateKind` has no other use in `src/farmbench` (grep). Source-verified.
-
-## New findings (enhancement pass)
-
-### NEW-01: Anchor gap is linearly pro-rated from 959 mm, so it is seasonally biased and never closes
-- **Severity:** Medium
-- **Evidence class:** source-verified (arithmetic from source constants).
-- **File/symbol:** `src/farmbench/engine/calibrated-weather.ts:53-67` (`amesPrecipitationAnchorGapForSeason`), `:33-41` (`LIVE_NORMAL_ANNUAL_PRECIP_MM`, `amesPrecipitationAnchorGapMm`), `src/farmbench/engine/weather.ts:196-213` (`MONTHLY_NORMALS`), `src/farmbench/engine/observe-views.ts:1740-1748`.
-- **Why:** the published gap is `realized - 959 * day/365`. Two problems: (a) the generator itself renormalizes each month's precipitation to `MONTHLY_NORMALS`, which total 805 mm (`weather.ts:391-401`, `:196-213`; the 154 mm difference is already published as `amesPrecipitationAnchorGapMm`), so a perfectly normal year still shows about -154 mm by day 365; (b) the linear pro-rate ignores the strong seasonal curve - January's normal is 25 mm (0.81 mm/day) against a 2.63 mm/day linear expectation, so a normal January alone contributes about -56 mm. `dailyAnchorGapMm` is even flatter: it always passes `dayOfYear = 1` (`observe-views.ts:1740-1743`), so its expected value is a constant 2.63 mm/day in every month. An agent reading the gap sees a permanent drought signal in winter and can mis-plan early-season work.
-- **Fix:** integrate the same monthly-normal curve the generator uses to the current day for the expected value (and use the current month's daily normal for `dailyAnchorGapMm`), or publish both gaps explicitly labelled "vs Ames 959 mm normals" and "vs generator monthly normals". Keep the 959 anchor as the calibration target and report the 154 mm annual shortfall separately.
-- **Positive regression:** in a normal-regime year the season gap stays near 0 at each month end (within noise), and a wet/dry regime still moves it in the expected direction by month end.
-- **Negative regression:** day 1 gives 0; the published `amesPrecipitationAnchorGapMm` remains 154; the daily gap on a normal June day is near 0, not -2 mm.
-
-## Enhancement pass summary
-
-| ID | Disposition | Note |
-| --- | --- | --- |
-| F-1 | Confirmed | High kept; fix improved (no catalog threading, regime-aware forecast) |
-| F-2 | Confirmed | `weatherYearFor` still has no production caller |
-| F-3 | Confirmed | Medium kept; fix must patch `state.climate.regime`, not `dailyWeather` args |
-| F-4 | Corrected | true, but scope incomplete: Markov stationary count ~124/yr vs 101.8 anchor |
-| F-5 | Confirmed | open; external Plan 29 source unavailable |
-| F-6 | Confirmed | `climateKind` still not published |
-| NEW-01 | New | anchor gap linearly pro-rated: seasonal bias and 154 mm annual shortfall (Medium) |
-
-Totals: confirmed 5, corrected 1, invalidated 0, new 1. Runtime not re-probed
-(seed 42, current ruleset, "standard diversified farm", 365 days); all
-dispositions are source-verified.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-1 | High | OPEN | `observe.ts:551-556` still passes no field/catalog option; `weather.ts:634-636` still gates `isWetDay`/`pWetTomorrow` on `catalog`. |
-| F-2 | Medium | OPEN | `wetStateForDay` callers remain only `weather.ts:390` and `observe-views.ts:1717`; `weatherYearFor` (`weather.ts:1640`) has no production caller. |
-| F-3 | Medium | OPEN | `rainfall-regime-farmer` is still the `soilLens` over soil N/P/K at `lifecycle-drivers-environmental.ts:782-788`, not a precipitation counterfactual. |
-| F-4 | Medium | OPEN | `AMES_ANCHOR.wetDayThresholdMm` is 0.25 (`calibrated-weather.ts:30`) while the wet day is the unfloored Markov state (`weather.ts:402-407`); stationary count ~124/yr vs 101.8. |
-| F-5 | Low | DEFERRED | Markov convention unconfirmed (`calibrated-weather.ts:132-138`); prerequisite: external Plan 29 calibration source. |
-| F-6 | Low | OPEN | `observe-views.ts:1707-1713` still maps `heat`→`dry` and `variable`→`normal`; `climateKind` is not returned. |
-| NEW-01 | Medium | OPEN | `calibrated-weather.ts:53-67` still pro-rates 959 mm linearly although generator normals total 805 mm (`weather.ts:196-213`, `:391-401`); `observe-views.ts:1740-1748` publishes both gaps. |
-<!-- closure-pass:end -->
+- **Where:** `src/farmbench/tools/registry/observe.ts:525`, `600-616`.
+- **What:** `availableDays = min(days, 365 - clock.day)` is zero on the last day, so the tool returns `OK` with `forecasts: []`.
+- **Fix:** return a terminal code or `availableDays: 0` with a `reason`.
+- **Positive regression:** day 365 returns an informative code.
+- **Negative regression:** days 1-364 are unchanged.

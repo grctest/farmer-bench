@@ -1,33 +1,21 @@
-# Stage 7: Live callers
+# Stage 7 — Live callers
 
-Trace live callers of the four deposit helpers.
+Question: trace live callers of the four deposit helpers; are they reached from a tool-driven work order, or only from tests?
 
-Verdict: **Functional (three of four); one helper dead.**
-
-## Evidence matrix
-
-| Gate | Status | Evidence |
+| Helper | Live caller chain | Verdict |
 | --- | --- | --- |
-| Exposed | Yes | All exported. |
-| Reachable | 3 of 4 | See table. |
-| Executed | 3 of 4 | From the scheduler zone commit. |
-| Effective | Yes for the three | Real `zoneSoils` mutations. |
-| Observable/recoverable | Partial | Zone detail. |
-| Settled/durable | Yes | `zoneSoils`. |
-| Repeatable/economical | Yes | Deterministic. |
+| `applyFertilizerToZones` | `crop-zone-commit.ts:1392` ← `applyZoneDECommit` ← `runScheduler` (`scheduler/index.ts:1157,2586`) ← scheduler tick ← `runTick` ← `endPhase` | Live |
+| `applyManureToZones` | `crop-zone-commit.ts:191` (`applyPenManureZoneSpread`) ← zone commit; tool `manure.ts` books the record | Live |
+| `applySprayToZones` | `crop-zone-commit.ts:1424` (same scheduler chain) | Live |
+| `applyLimeToZones` | `crop-zone-commit.ts:1355` (same scheduler chain) | Live |
+| `bufferMaskBlocked` | none; tests only (`tests/unit/engine/spatial-nutrients-spray-health.test.ts`) | Dead |
+| `sprayDamageForDeposit` | `crop-operations.ts:1168` (legacy field spray) and `sprayOutcomeForCell` (`spatial-nutrients-spray-health.ts:741`, reached from `applySprayToZones`) | Live |
+| `spreadPestZoneToZone` | `crop-zone-commit.ts:1692,1701` (`applySpilloverProducer`) | Live |
+| `coverageCappedRate` | inside the three zone appliers only | Live (internal) |
+| `workedFraction` | `work-orders.ts:1269` (acre sanity check), `coverage.ts#coverageMetadata` | Live but not an application input |
 
-## Live caller table
+## Assessment
 
-| Helper | Caller chain | Live? |
-| --- | --- | --- |
-| `applyFertilizerToZones` | `crop-zone-commit.ts:699` ← `applyZoneDECommit` ← `scheduler/index.ts:1084,2467` | Yes |
-| `applyManureToZones` | `crop-zone-commit.ts:123,625` | Yes |
-| `applySprayToZones` | `crop-zone-commit.ts:730` | Yes |
-| `bufferMaskBlocked` | none | No |
-| `spreadPestZoneToZone` | `crop-zone-commit.ts:998,1007` | Yes |
-| `coverageCappedRate` | internal `:544,821,1029` | Yes (indirect) |
+The application helpers are reached from tool-driven work orders. The coverage mask and the buffer mask are not: `workedFraction` is used for bookkeeping, `bufferMaskBlocked` is dead. That is the core partial-coverage gap.
 
-- Source symbol: `spatial-nutrients-spray-health.ts`.
-- Evidence class: source-verified via `grep` over `src/farmbench`.
-
-The three deposit helpers are reached from tool-driven work orders, not tests only. `bufferMaskBlocked` is the one published helper with no caller.
+Runtime behavior: **not re-probed**.

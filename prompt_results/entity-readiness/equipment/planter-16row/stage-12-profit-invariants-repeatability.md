@@ -1,33 +1,36 @@
-# Stage 12 - Profit, invariants and repeatability
+# Stage 12: Profit, invariants and repeatability
 
-**Stage question:** Can a fixed-seed year be reconciled through purchase/lease, options, calibration, maintenance, repairs and lay-up against planted acres, crop outcome and NAV, weighing the 9 ac/h window advantage against breakdown exposure; does a second year persist condition, calibration and compaction; do `assertStateInvariants`, `postLedgerEntry` and `runTick` hold?
+Verdict: **Not verifiable** (source-only audit). Technical support is
+source-verified; economic viability is not established.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | n/a | - |
-| Reachable | n/a | - |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | n/a | - |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verifiable | - |
+Declared replay identity (not executed): seed `farmer-bench-audit-planter-16row`,
+ruleset `standard`, opening scenario `default` 40-acre lease, horizon 365 days.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Invariants on post-invoke | `src/farmbench/runner/dispatcher.ts` line 1520 | source-verified | Confirmed |
-| Tick entry | `src/farmbench/engine/tick.ts#runTick` | source-verified | Confirmed |
-| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Confirmed |
-| Persisted condition/calibration/compaction | `MachineState`, `FieldState` | source-verified | Confirmed |
-| Fixed-seed 365-day reconciliation | not performed | - | Not verified |
+| Purchase/lease/options/maintenance/repair/lay-up all post to the ledger | `machinery.ts:1267-1285` (buy); lease handler; `machinery-configure.ts:573-590` (options); `machinery-system.ts:2746-2800` (service); `machinery-repair.ts:416` (repair); `machinery-system.ts:2530-2545` (lay-up) | One balanced posting per event | source-verified |
+| Ending NAV reconciles | `scoreFarmRun` `src/farmbench/engine/scoring.ts:1320`; machinery sum `814-817`; inventory and cash components | NAV is derived from persisted resale/inventory/cash, not from work-order labels | source-verified |
+| Invariants hold | `assertStateInvariants` `src/farmbench/engine/state/invariants.ts`; run on post-invoke state `src/farmbench/runner/dispatcher.ts` | Structural checks only; no runtime sweep executed here | source-verified |
+| Ledger stays balanced | `postLedgerEntry` `src/farmbench/engine/ledger.ts` | Debit/credit pairs at every machinery call site | source-verified |
+| Tick boundary persistence | `runTick` `src/farmbench/engine/tick.ts`; calibration and condition stamps persist on `MachineState` | Fields are state, not ephemeral locals | source-verified |
+| Repeatability over two years | calibration date and condition persist; `layUpThroughYearIndex` spans one year | Source supports persistence; a second-year run was not executed | source-verifiable, not proven |
+| 9 ac/h advantage vs breakdown exposure | `areaRateAcH` 9 vs `planter_8row` 5; `readyTickAfterDays` 2–5 days downtime | 180 acres of exposure per 2 repair days at 10 h/day; advantage 1.8× the 8-row rate | source-derived arithmetic |
+| Entity profitability | none | Not provable from one seed or a reference margin; no run executed | not established |
 
-## Trace
+## Technical vs economic
 
-`runTick` -> scheduler -> completion -> machinery Night -> ledger -> `scoreFarmRun` -> invariants.
+- Technical: the planter is supported end to end in source (acquisition,
+  binding, planting, stand, wear, service, repair, lay-up, resale) with the
+  documented gaps in stages 4, 5, 6, 8 and 9.
+- Economic: the higher capacity covers more acres in the good window, but the
+  same wide pass raises compaction per acre and a late breakdown strands more
+  acres. Whether this is profitable needs a fixed-seed 365-day run with the
+  declared identity above; it was not run in this batch.
 
-## Source-verified specifics and gaps
+## Guards
 
-- Technical support is established. The 9 ac/h window advantage versus breakdown exposure is a real trade-off in the cost model (6.5 M c purchase, 21-day lead, 150 hp tractor) but its profitability is **not verifiable** without a fixed-seed run.
+- `assertStateInvariants`, `postLedgerEntry` and `runTick` are the guard path
+  named by the prompt; their source contracts are intact. Driving them was not
+  permitted here (source-only, no full check chain).

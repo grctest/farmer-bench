@@ -2,94 +2,56 @@
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days. **Runtime: not re-probed.** No dispatcher probe was authorized.
+Seed 1, single shipped ruleset, 365-day attempt, default observability `full`
+unless a finding names another level.
 
-## What was verified (source-verified)
+**Runtime: not re-probed.** No test suite, check chain, dispatcher probe, model
+provider or `lat check` was run.
 
-- Guard precedence is documented and centralized
-  (`runner/invoke-guards.ts:1-10`); `invokeToolCore` is the single path
-  (`dispatcher.ts:997`).
-- Phase round limits come from `PHASE_WINDOWS`
-  (`engine/clock.ts:20`, `dispatcher.ts:188-192`).
-- 3-strike lock sets `lockedCalls` and returns `LIMIT_REACHED`
-  (`dispatcher.ts:1062-1072,1240-1250`); concrete recovery data is computed by
-  `phaseLockRecovery` (`:150-158`), while `lockedUntilPhase` is a literal.
-- Idempotency keys are content-addressed by name/args/callId
-  (`dispatcher.ts:889-890`).
-- `invokeBatch` snapshots and restores session state on failure
-  (`dispatcher.ts:1698,1728`) and marks rolled-back calls (`:1784-1793`).
-- Batch caps: 12 calls (`limits.ts:13`), final phase-advance, isolated exams
-  (`dispatcher.ts:1659-1697`).
-- `parseSleepRequest` bounds wake days to 2..30
-  (`phase-controller.ts:53-70`); `MAX_END_DAY_TRANSITIONS = 5` (`:26`).
-- `toolStatusForCode` maps codes to the five statuses
-  (`tools/registry-types.ts:423-441`).
-- Phase commits go through `endPhase → runTick` (`facade.ts:344`) and the run
-  store transaction (`persistence/run-store.ts:1181-1202`).
+## Verified in source
 
-## What was not verified
+| Claim | Evidence |
+| --- | --- |
+| Phase budgets 5/4/4/0 + 3 reflection | `engine/clock.ts:20-58` |
+| Round-budget guard | `runner/dispatcher.ts:1008-1030` |
+| Budget auto-close commits | `dispatcher.ts:756-815`; `phase-advance.ts:166-174` |
+| Night mutation gate | `dispatcher.ts:1164-1184` |
+| Terminated-run reads allowed | `runner/invoke-guards.ts:18-20` |
+| Idempotency key content-addressed | `dispatcher.ts:900-919` |
+| 3-strike lock and recovery fields | `dispatcher.ts:150-159, 1063-1069, 1250-1266, 1612-1620` |
+| Batch caps, ordering, rollback | `dispatcher.ts:1675-1816`; `runner/session-snapshot.ts:67-160` |
+| Batch keeps strikes monotonic | `session-snapshot.ts:122-134` |
+| Sleep parse and clamp | `runner/phase-controller.ts:20-70`; `dispatcher.ts:838-850`; `phase-advance.ts:294-382` |
+| End-day transition bound | `dispatcher.ts:1416`; `phase-advance.ts:335` |
+| Result-code mapping | `tools/registry-types.ts:435-453`; `tools/tool-codes.ts:944-958` |
+| Unknown handler code -> harness fault | `dispatcher.ts:1495-1508` |
+| Telemetry/observation locks | `dispatcher.ts:589-641`; `tools/tool-codes.ts:122-143` |
+| Observability config unconsumed | `run-config.ts:298-302`; `runner/observability.ts:185-275, 342-505` |
+| Replay resume compares hashes | `cli/commands/replay.ts:189-287` |
 
-- Actual round-budget exhaustion, Night-gate rejection codes, lock clearing at
-  the next phase, telemetry payloads, transcript contents, and post-stress year completion.
-- No state hashes were captured (no run was executed).
+## Not verified
+
+- No live saturated-phase run, so no measured lock timing or batch rollback
+  against a real store.
+- No assertions about how often `ROUND_BUDGET_EXHAUSTED` is actually reachable
+  through the public `invokeTool` path (the auto-close usually pre-empts it).
+- No replay round-trip executed.
+- No observability level was exercised end to end; findings are static.
 
 ## Queries used
 
-- `grep` over `src/farmbench` for
-  `PHASE_WINDOWS|invokeToolCore|invokeBatch|sessionOperatorTelemetry|idempotency|parseSleepRequest|MAX_END_DAY_TRANSITIONS|validateToolArgs|toolStatusForCode|invokeDryRun|lockedUntilPhase`.
-- Reads of `runner/limits.ts`, `runner/invoke-guards.ts`,
-  `runner/phase-controller.ts`, `runner/dispatcher.ts` (batch/lock sections),
-  `tools/registry-types.ts` (status mapping), `engine/tick.ts`.
+- `grep` over `lat.md` for `round|budget|strike|idempot|batch|sleep|observability|replay|lockedUntilPhase`.
+- `grep` over `src/farmbench` for `invokeToolCore|invokeBatch|idempotencyKey|failureKey|lockedUntilPhase|parseSleepRequest|MAX_END_DAY_TRANSITIONS|toolStatusForCode|classifyToolError|missingRecordPct|noisePct|delayHours|ambiguousAlertPct|horizonEndAbsoluteDay|snapshotSessionMutable|restoreSessionMutable`.
+- Targeted reads: `runner/dispatcher.ts` (guard and batch regions),
+  `runner/phase-controller.ts`, `runner/phase-advance.ts`, `runner/limits.ts`,
+  `runner/invoke-guards.ts`, `runner/tool-validation.ts`, `runner/observability.ts`,
+  `runner/session-snapshot.ts`, `tools/registry-types.ts`, `tools/tool-codes.ts`,
+  `tools/dry-run.ts`, `engine/run-config.ts`, `engine/facade.ts`,
+  `cli/commands/replay.ts`.
 
 ## Evidence summary
 
-The plumbing is implemented and internally consistent except for the constant
-`lockedUntilPhase` and the rollback relabeling. Runtime behavior remains
-unverified in this environment.
-
-## Enhancement pass
-
-Re-verified every material source claim in the findings and stages:
-
-- `PHASE_WINDOWS` and Night `maxRounds: 0`: `engine/clock.ts:20-49`;
-  `maxRoundsForPhase` `dispatcher.ts:188-193` - confirmed.
-- Guard precedence and `invokeToolCore` single path: `runner/invoke-guards.ts:1-10`;
-  `dispatcher.ts:997-1173` - confirmed (Night rejection is the phase gate at
-  `:1153-1173`, not the round budget, because the budget guard requires
-  `maxRounds > 0`, `:1006-1008`).
-- 3-strike lock: `dispatcher.ts:1060-1077,1239-1255,150-158`; `lockedUntilPhase`
-  is still the literal `'next phase'` at `:1070,1248` (DPF-01; rationale
-  corrected - `lat.md/tools.md:31` only promises the next phase).
-- Idempotency: `idempotencyKey` `dispatcher.ts:890-908`; cache reads
-  `:919-920,953-957`; store `:983`; phase clears `:795,1408,1557,1583`;
-  `MAX_CALL_ID_CHARS` `runner/limits.ts:16` - confirmed.
-- Batch transactionality: `invokeBatch` `dispatcher.ts:1655`; snapshot `:1698`;
-  restore `:1728`; rollback metadata `:1784-1795`; caps/finality/isolation
-  `:1659-1697`; `MAX_TOOL_CALLS_PER_ROUND` `limits.ts:13`;
-  `session-snapshot.ts:28,87,135` - confirmed.
-- Sleep/advance: `parseSleepRequest` `phase-controller.ts:53-70`;
-  `MAX_END_DAY_TRANSITIONS = 5` `:26`; dispatcher bound `dispatcher.ts:1396`;
-  sleep-scaled bound `phase-advance.ts:335` - confirmed.
-- Result codes and telemetry: `toolStatusForCode` `tools/registry-types.ts:420-441`;
-  applied `dispatcher.ts:684,1590`; `sessionOperatorTelemetry` `:578`;
-  `season/attempt.ts:615`; timeline ids `runner/timeline.ts:77,216` - confirmed.
-- Phase commit: `endPhase` -> `runTick` `engine/facade.ts:344`;
-  `persistence/run-store.ts:1179-1211` (Nightly checkpoint keeps the year boundary,
-  `:1194-1200`) - confirmed.
-
-What could not be verified: actual budget saturation, Night-gate codes, lock
-clearing, telemetry payloads, transcript contents and year completion (no runtime
-probe authorized).
-
-Queries used: reads of `engine/clock.ts`, `runner/dispatcher.ts` (guards, locks,
-idempotency, batch), `runner/phase-controller.ts`, `runner/phase-advance.ts`,
-`runner/session-snapshot.ts`, `runner/invoke-guards.ts`, `runner/limits.ts`,
-`tools/registry-types.ts`, `tools/dry-run.ts`, `engine/facade.ts`,
-`persistence/run-store.ts`, `season/attempt.ts`; greps for
-`rememberRawCallId`, `lockedUntilPhase`, `next phase`, `isReadOnlyTool`,
-`toolAcceptsDryRun`.
-
-Evidence-class summary: source-verified for all findings; no committed-artifact or
-runtime-probed claims. Runtime not re-probed (seed 42, current ruleset, "standard
-diversified farm", 365 days if it had been run).
+Guard order, budgets, locks, rollback and commit paths are coherent. The defects
+are mostly at the edges: persisted observability settings that do nothing, an
+evadable strike key, incomplete batch result arrays, and small contract
+mismatches.

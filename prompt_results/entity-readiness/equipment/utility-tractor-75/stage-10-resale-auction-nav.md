@@ -1,52 +1,43 @@
-# Stage 10 — Resale, auction and NAV value
+# Stage 10 - Resale, auction and NAV value
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with UT-01 on the used-purchase basis.
 
-Do `sell_machine`, `list_machine_auction`, `settle_machine_auction` and `relist_machine_auction` price from engine-derived resale functions, net 3% commission + 15,000¢ transport, depreciate ~4%/yr to a 0.4 floor with ±10% noise, charge 7,500¢ to relist, honour the lien gate, and post cash/receivable/NAV once with no buyer-supplied price?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Four tools registered once |
-| Reachable | Pass | source-verified | Machine must be owned, not leased, not bound, no open listing |
-| Executed | Pass | source-verified | Handlers compute gross, reserve, fees, ledger |
-| Effective | Partial | source-verified | Auction math is caller-proof; NAV basis at mint overstates the sale quote |
-| Observable & recoverable | Pass | source-verified | Returns gross/commission/transport/net/book/gain/loss; `not_sold` + relist |
-| Settled & durable | Pass | source-verified | Ledger posts once; listing status persisted in `machineAuctions` |
-| Repeatable & economical | Partial | source-verified | Fees and noise are real; economic outcome not established |
+`sell_machine`, `list_machine_auction`, `settle_machine_auction` and `relist_machine_auction`
+route through `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents`
+and `auctionSettlement`; auction nets 3% commission + 15,000c transport, ~4%/yr depreciation to a
+0.4 floor, +/-10% noise, 7,500c relist, lien-release gate; cash/receivable/NAV post once and no
+buyer supplies a price.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Resale at condition | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` (`:488-500`) | source-verified | Full-condition basis × condition |
-| Realistic resale | `machinery.ts#realisticResaleValueCents` (`:565-580`) | source-verified | Hours/age appraisal + 0.75 haircut; leased = 0 |
-| Auction gross | `machinery.ts#auctionRealisedGrossCents` (`:1822-1878`) | source-verified | book × condition × hours × age × (1+noise) |
-| 3% commission + 15,000¢ transport | `machinery.ts#AUCTION_COMMISSION_RATE` (`:1689`), `#AUCTION_TRANSPORT_CENTS` (`:1691`), `#auctionSettlement` (`:1973-1992`) | source-verified | Confirmed |
-| 4%/yr depreciation, floor 0.4 | `machinery.ts:1703-1705, 1855-1859` | source-verified | Confirmed |
-| ±10% noise | `machinery.ts:1694, 1860-1868` | source-verified | Registered RNG stream `machinery.auction` |
-| 7,500¢ relist | `machinery.ts:1697`; `src/farmbench/tools/registry/machinery-auction.ts:356` | source-verified | Flat fee on a failed reserve |
-| Lien gate | `src/farmbench/tools/registry/machinery.ts:1471-1485` | source-verified | `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool: release_lien` |
-| No caller price | `machinery-auction.ts:29-140`; `machinery.ts:1451-1455` | source-verified | Only reserve is caller-supplied; gross is engine-derived |
-| Direct sale net | `machinery.ts:1493-1555` | source-verified | `machineSaleQuoteCents` then `auctionSettlement` |
-| New-machine NAV stamp | `machinery.ts:1147-1181`; `src/farmbench/engine/scoring.ts:574-577` | source-verified | `resaleValueCents: costCents` for new units |
-| NAV/sale quote share basis (doc claim) | `machinery.ts:556-564` | source-verified | Comment claims shared basis; buy handler does not apply it for new units |
+| Claim | Evidence | Class |
+|---|---|---|
+| Resale at condition | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` (541-559) | source-verified |
+| Realistic resale | `#realisticResaleValueCents` (618-634): leased = 0, appraisal with haircut | source-verified |
+| Auction realised | `#auctionRealisedGrossCents` (2032-2090): book x condition x hours x age x noise | source-verified |
+| Age 4%/yr, floor 0.4 | `#AUCTION_AGE_DEPRECIATION_PER_YEAR` (1913), `#AUCTION_MIN_AGE_FACTOR` (1915) | source-verified |
+| Noise +/-10% | `#AUCTION_MARKET_NOISE_PCT` (1904), applied 2070-2085 | source-verified |
+| Commission 3% + transport 15,000 | `#AUCTION_COMMISSION_RATE` (1899), `#AUCTION_TRANSPORT_CENTS` (1901), `#auctionSettlement` (2183-2210) | source-verified |
+| Relist 7,500 | `#AUCTION_RELIST_COST_CENTS` (1907); `machinery-auction.ts#relist_machine_auction` (351-495) | source-verified |
+| Lien gate | `machinery-auction.ts` 183-196, 415-428 via `src/farmbench/engine/lender.ts#lienSaleGuard` | source-verified |
+| Leased kit barred | `machinery-auction.ts` 49-53, 395-403 | source-verified |
+| No caller price | settle draws the hammer from persisted machine identity/seed; no price argument in the schema | source-verified |
+| Posts once | listing status transitions (`listed` -> `sold`/`not_sold`/`relisted`) gate settlement | source-verified |
 
-## Full trace
+## Trace
 
-- Public tools: `sell_machine` (`:1445`), `list_machine_auction` (`machinery-auction.ts:29`), `settle_machine_auction` (`:123`), `relist_machine_auction` (`:356`).
-- Schema / registration: M/A/E; reserve/listingId args only.
-- Handler: ownership/lease/bound/lien checks; quote; reserve decision; fees; ledger entries; listing status.
-- Engine mutation: machine removed on sale; listing status; `machineAuctions` array.
-- Scheduler / Night: no Night caller; settlement is agent-driven.
-- Observation: `get_machinery_status` exposes `resaleValueCents`, `bookValueCents`, `saleQuoteCents`, `conditionAtResaleCents`, `estimatedAgeYears`.
-- Ledger / NAV: cash debit, equipment credit, gain/loss account; NAV drops when the asset is removed.
-- Invariants: `machineAuctions` bounded by `FOUNDATION_BOUNDS.maxMachineAuctions`.
+- Tools: `sell_machine` (`machinery.ts` 1477), `list_machine_auction` (`machinery-auction.ts` 30),
+  `settle_machine_auction` (127), `relist_machine_auction` (351).
+- Handler -> engine mutation: removes the machine (`equipment-acquisition.ts#sellMachine` 83-104)
+  or marks the auction listing settled; proceeds post to the ledger.
+- Persisted state/invariants: `machineAuctions` listings; machinery invariants.
+- Observation: status tools expose listing state and resale figures.
+- Ledger/NAV: cash/receivable credit; NAV loses the machine's resale bucket.
 
-## Source-verified specifics and gaps
+## Notes
 
-- **UT-03 (Medium):** a new machine is booked at purchase cost while `machineSaleQuoteCents` already applies the 0.75 haircut and hours factor. The persisted NAV therefore exceeds the liquidation quote from day 0; the first condition write (`withRecomputedResale`) steps NAV down. No money is minted, but NAV is momentarily overstated relative to the documented shared basis.
-- A used machine's full-condition basis is the **new** catalog price (`machinery.ts:1147-1149`), so its realistic resale after the 2,000-hour haircut is well below the used price paid. This is a deliberate appraisal model but a material economic datum for the persona.
-- Direct `sell_machine` and auction both net the same 3% + transport; the direct path is not fee-free.
-- No runtime probe was performed.
+UT-01 belongs here economically: the used asking price (1,470,000c) is far above the engine's
+day-0 NAV basis (~609,000c), so the resale path can never recover the used purchase price. See
+stage 1 for the arithmetic.

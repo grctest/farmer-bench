@@ -1,53 +1,36 @@
 # Verification - metered-export-outage-lien farmer
 
-## What was verified
+Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days.
 
-- Both export tool names share one handler (`settlePowerExportTool`) and one lien gate (`powerExportLienBlock`) (`diversification.ts:83-145,299-322`).
-- Caller price/quantity args are ignored (`diversification.ts:107-109`).
-- `power_outage` is a real catalog event id wired to `reportGridOutage` (`events.ts:426-433,1138-1147`).
-- Outage nights burn fuel and post a utilities ledger entry only when the generator carries (`power-system.ts:342-381`).
-- `cause` is normalized (`power-system.ts:268-283`).
-- Pledge/release notice ids use a sequence, not array length (`finance-credit.ts:813,834,888,935`).
-- Generator registration constants are `20 kW` / `100 L` (`power-system.ts:98-99`).
+## Probed?
 
-## What was not verified
+No. No dispatcher probe was authorized; runtime behavior is **not re-probed**. No full test suite, check chain or live model provider was run. Claims are **source-verified** against current `src/farmbench`.
 
-- No 365-day run, dispatcher probe, `bun test` or check chain (not authorized / not run). Runtime "not re-probed".
-- The complete forced-liquidation NAV basis and every asset bucket were not re-derived line by line; only the power availability factor and the lien/settlement path were traced.
-- Whether a compound-disaster `power_outage` step and a catalog `power_outage` event can double-report in one day was not resolved from source.
+## Verified (source-verified)
 
-## Search queries used
+- One settlement handler for `sell_power_export` and `settle_power_export`, caller price/kWh ignored (`src/farmbench/tools/registry/diversification.ts`; `src/farmbench/engine/power-system.ts#powerExportQuoteCents`, `#settlePowerExport`).
+- Meter credits from `settleEnergyContracts` and the bounded standalone helper only (`src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`; `src/farmbench/engine/power-system.ts#creditPowerExportMeter`, `#standalonePowerSurplusKwh`).
+- Outage event → `reportGridOutage`/`reportStormGridOutage`, incident handoff and notices (`src/farmbench/engine/events.ts`; `src/farmbench/engine/power-system.ts`; `src/farmbench/engine/emergency-response.ts`).
+- Night countdown, fuel burn and ledger posting (`src/farmbench/engine/power-system.ts#advancePowerNight`; `src/farmbench/engine/automation.ts#runNightAutomations`).
+- Automation skip on unavailable power and cold-chain warming (`src/farmbench/engine/automation.ts`; `src/farmbench/engine/herd-work.ts#advanceHerdWorkNight`).
+- Lien guard shared by both export names; pledge/payoff/release markers (`src/farmbench/engine/lender.ts#lienSaleGuard`, `#recordCollateralPledge`, `#recordLienPayoff`, `#recordLienRelease`; `src/farmbench/tools/registry/finance-credit.ts`).
+- NAV structure bucket and forced-liquidation haircuts (`src/farmbench/engine/scoring.ts#computeNav`, `#FORCED_LIQUIDATION_HAIRCUTS`).
 
-- `grep` over `src/farmbench/**/*.ts` for `sell_power_export|settle_power_export|lienSaleGuard|GENERATOR_REGISTRATION_KW|GENERATOR_REGISTRATION_FUEL_L|power_outage|generator_auto_transfer|generatorUsable`.
-- `grep` for `GRID_OUTAGE_EVENT_IDS|STORM_OUTAGE_EVENT_IDS|GRID_OUTAGE_DAYS`.
-- `grep` in `finance-credit.ts` for `NOTICE-LIEN|LIEN-|lien|nextCreditSequence`.
+## Not verified
 
-## Evidence summary
+- Any runtime outage window, fuel balance, export credit, lien release sequence or NAV figure.
+- Whether a fixed-seed 365-day run reaches terminal state without harness faults.
+- Economic viability of conversion capital versus export revenue and outage losses.
 
-| Claim | Class | Anchor |
-| --- | --- | --- |
-| Shared settlement + lien gate | source-verified | `diversification.ts:100-145,299-322` |
-| Outage cuts grid | source-verified | `events.ts:1138-1147`, `power-system.ts:256-305` |
-| Fuel burn is real | source-verified | `power-system.ts:351-381` |
-| Cause normalized | source-verified | `power-system.ts:268-283` |
-| generatorUsable trusts flag | source-verified | `power-system.ts:143-147` |
+## Queries used
 
-## Fixed setup
+- `grep "sell_power_export|settle_power_export"` across `src/farmbench`.
+- `grep "installGenerator|powerAvailable|generatorUsable|gridUp"`.
+- `grep "advancePowerNight"`, `grep "creditPowerExportMeter|creditStandalonePowerSurplus"`.
+- `grep "power_outage"` in `events.ts` and callers.
+- `grep "lienSaleGuard|release_lien|pledge"` in `lender.ts`/`finance-credit.ts`.
+- Direct reads of the cited files and `lat.md/enterprise-economics.md`.
 
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+## Environment limitations
 
-## Enhancement pass
-
-Re-verified against current source (read/grep only; no dispatcher probe, no runtime):
-
-- F104-N1: `generatorUsable` returns `true` when `automationAssets` is absent and when it has no `generator_auto_transfer` asset (`power-system.ts:143-151`). Confirmed. Fix assessed **Needs improvement**: `installGenerator` is also called from `tools/registry/infrastructure.ts:178-185`, which sets `autoTransfer: true` without creating the automation asset, so the proposed rule would disable a legitimately registered generator whenever any other automation asset exists.
-- F104-N2: `withoutCause` strips `cause` only when `remaining === 0` (`power-system.ts:350-381`). Confirmed; fix Valid as written.
-- M104-01: `reportGridOutage` normalizes `cause` against `knownCauses` (`power-system.ts:268-283`). Not reproducible.
-- M104-02: current code returns `true` without a live asset (inverse of F104-N1). Not reproducible as stated.
-- M104-03: notice ids use `nextCreditSequence(funds)` plus `uniqueNoticeId` (`finance-credit.ts:85,813,833,888,934`). Not reproducible.
-
-Could not verify: runtime outage/export economics, the full forced-liquidation NAV basis, and double-reporting of compound-disaster vs catalog `power_outage`.
-
-Queries used in this pass: `grep` for `installGenerator|generator_auto_transfer`, `nextCreditSequence|uniqueNoticeId`; reads of `engine/power-system.ts:90-209,250-475`, `tools/registry/finance-credit.ts` (notice id sites), `engine/automation-assets.ts:215-249` and `tools/registry/infrastructure.ts:160-194`.
-
-Evidence classes: source-verified only for the enhancement pass.
+None. No Input/output error was encountered.

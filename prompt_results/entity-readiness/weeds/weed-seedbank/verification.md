@@ -1,57 +1,45 @@
-# Weed seedbank — verification record
+# Verification - weed seedbank
 
-## Fixed evidence setup
-- Seed: **42**
-- Ruleset: **current** (default)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
+## Method
 
-## What was verified (source-verified)
-- `advanceWeedSeedbank`, `projectWeedSeedbank`, `decayHerbicideCarryover` bodies
-  (`src/farmbench/engine/soil.ts:1249-1340`).
-- Live Night-loop caller and writeback (`src/farmbench/engine/agronomy.ts:1425-1441`, `1498-1516`).
-- Control writers (`src/farmbench/engine/crop-operations.ts:1128-1152`, `1678-1698`).
-- Yield consumption (`src/farmbench/engine/yield.ts:373-382`, `agronomy.ts:1752-1761`).
-- Decision + economics + charge + settlement
-  (`application-constraints.ts:911-966`, `1620-1630`, `1716-1727`;
-  `agronomy.ts:770-812`, `2156-2169`).
-- Activation guards (`tools/registry-work-order-activation.ts:848-919`).
-- Observation (`tools/registry/observability.ts:390-455`;
-  `engine/observe-alerts.ts:2107-2182`; `engine/observe-views.ts:2140-2171`).
-- Invariants (`engine/state/invariants.ts:624-642`).
+Source-only audit of the current tree. Docs read: root `README.md`, `CHANGELOG.md`, `lat.md/crops.md` (soil / weed seedbank and herbicide carryover), `lat.md/compliance-trade.md` (weed-tool economics), `lat.md/precision-agronomy.md` (pest pressure and resistance), `lat.md/invariants.md`, `lat.md/tool-domains.md`, plus implementation-map files as needed. Code read: `src/farmbench/engine/soil.ts`, `agronomy.ts`, `application-constraints.ts`, `crop-operations.ts`, `crop-completion.ts`, `spatial-nutrients-spray-health.ts`, `yield.ts`, `observe-alerts.ts`, `observe-views.ts`, `state/invariants.ts`, `tools/registry/field-work.ts`, `tools/registry/observability.ts`, `tools/registry-work-orders.ts`, `tools/registry/scheduler.ts`, `validity/authority-map.ts`, `engine/tick.ts`.
 
-## What could not be verified
-- Whether a fixed-seed 365-day run reaches terminal state without harness faults.
-- Entity profitability or second-season economic magnitude.
-- Dispatcher success for any specific tool call (a source read cannot prove a
-  dispatcher path succeeds).
-- Whether `weed` work orders are ever pruned (which would silently reset
-  work-order-derived resistance) — not established here.
+No code was executed against the farm. No dispatcher probe, no `bun test`, no full check chain, no model provider. Runtime behavior is **not re-probed**.
 
-## Queries / commands used
-No shell was used (hard constraint). Reads and searches were done with the file
-read/grep/glob tools over `src/farmbench`. Representative search patterns:
-`advanceWeedSeedbank|decayHerbicideCarryover|projectWeedSeedbank`,
-`resistanceFactorAfterSpray|weedToolDecision|WEED_TOOL_ECONOMICS`,
-`weedSeedbank|herbicideCarryover`, `MIN_WEED_SEEDBANK_FOR_PASS|weedCompletionCharges`.
+## Probe configuration (reserved, not executed)
 
-## Evidence-class summary
-- source-verified: all material claims above.
-- committed-artifact: none used.
-- runtime-probed: **none** (not authorized).
-- historical: none relied on.
+- Seed: `farmbench`
+- Ruleset: `realism_v1`
+- Opening scenario: standard campaign start
+- Horizon: 365 days
 
-## Enhancement pass
+No evidence in this audit is classified `runtime-probed`.
 
-Re-derived each finding from current source (no runtime probe; setup seed 42, current ruleset, "standard diversified farm", 365 days).
+## Notes on prior claims
 
-- **Re-verified (source-verified):** WS-01 `application-constraints.ts:997-1022`, `registry-work-orders.ts:1003-1053`, `crop-operations.ts:1613`, `:916-921`, `:1620-1630`; WS-02 `agronomy.ts:1417`, `:1425-1436`, `soil.ts:1263`, `crop-operations.ts:1678-1698`, `:1128-1152`; WS-03 `agronomy.ts:1425-1441`, `:1472`, `:1515-1516`; WS-04 `observability.ts:446`, `observe-alerts.ts:2101-2105`, `:2128`.
-- **Corrected:** none.
-- **Invalidated:** none.
-- **New:** none.
-- **Fix improved:** WS-02 - `advanceWeedSeedbank`'s `control` term is per-call, not `days`-scaled, so wiring `controlled: weededRecently(...)` into the 4-ticks/day loop would over-control; scale control by `days` or call once per day.
-- **Could not re-verify:** terminal-state completion, entity profitability, dispatcher success, and work-order retention - these need a runtime probe, which was not authorized.
+- WD-03: the earlier "dead helper" claim about `projectWeedSeedbank` does not reproduce. It is called by `get_field_status` (`observability.ts` 486) and by the field alert (`observe-alerts.ts` 2288), and is marked advisory (`settlementInput: false`). Re-derived, not taken on trust.
+- The prompt's stage-2 description of the control term as live is only partly true: the caller passes `controlled: false` (WS-01).
 
-Queries used (read/grep only): `advanceWeedSeedbank|decayHerbicideCarryover|projectWeedSeedbank`, `weedToolForOrder`, `herbicideCarryover`, `plantBackAppliedDay|plantBackUntilDay`.
+## Evidence classes used
 
-Evidence-class summary for this pass: source-verified 4; runtime-probed none; committed-artifact none; historical none.
+| Class | Meaning | Used for |
+|---|---|---|
+| source-verified | Re-derived from current code and docs | All findings and verdicts |
+| committed-artifact | Dated artifact | Not used |
+| runtime-probed | Live execution | None |
+| historical | Earlier report claim | Starting point only |
+
+## Environment notes
+
+- The target folder is the batch target `weeds/weed-seedbank/` (the prompt names the same path).
+- No I/O errors were encountered.
+
+## Commands used
+
+- File reads and `grep`; no test, build or run command.
+
+## Re-verification checklist
+
+1. `WS-01`: confirm `agronomy.ts` still passes `controlled: false` and the projection passes `true`.
+2. `WS-02`: compare `get_field_status`, the observation tail and `scout_field` disclosure.
+3. `WS-03`: recompute saturation days from `advanceWeedSeedbank` and the alert threshold.

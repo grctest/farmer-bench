@@ -1,45 +1,30 @@
-# Foreman (role `foreman`) — entity readiness audit
+# Foreman (`foreman`) readiness audit
 
-- **Entity:** one hired foreman worker, role string `foreman`, span `FOREMAN_SPAN_OF_CONTROL = 5`.
-- **Evidence setup:** seed 42, current ruleset, opening scenario `standard`, horizon 365 days.
-- **Overall verdict:** Partially functional -> Partially functional (unchanged by the enhancement pass).
-- **Technical support:** hire and promotion both produce a real `foreman` `WorkerState`;
-  span-of-control, the chore allowlist, the spray/harvest blocklist, `set_autonomy_policy` and the
-  fail-closed Night review are implemented and reachable. The main gaps are caller-controlled
-  authority (`managerId` defaults to the owner) and a farm-wide coupling in `taskReviewScore`.
-- **Economic result:** the foreman is paid from the `machinery` wage band (role key ≠ band key),
-  settles once, and is subject to morale/resignation. Foreman profitability is not inferred from
-  one seed; the economic value of delegated review throughput is structurally present but not
-  measured here.
+Entity: one hired or promoted foreman - role string `foreman`, span `FOREMAN_SPAN_OF_CONTROL = 5`,
+chore allowlist, spray/harvest blocklist, and `set_autonomy_policy`-gated review authority.
 
-**Enhancement pass:** the five findings FOR-01..FOR-05 were re-derived from current source and all
-still reproduce; two new Medium authority findings were added (NEW-01: Night auto-verification
-ignores a foreman's availability/employment; NEW-02: haul-order review is not scoped to the
-operator's manager). Counts: 5 confirmed / 0 corrected / 0 invalidated / 2 new. Runtime not
-re-probed.
+**Overall verdict: Partially functional** (technical support), economic result **not demonstrated**.
 
-## Files
+- Technical support: **Partially functional.** Hire and promotion produce a real `foreman` `WorkerState`; span enforcement, the chore allowlist, the work-order blocklist, the owner root, fail-closed Night review and policy-gated manual review are all live and source-verified. The remaining Medium defect is that `taskReviewScore` is capped by the subordinate hand's rolling performance (default 0.85), so the published foreman critical-override floor of 0.9 is unreachable for any hand at default performance regardless of the foreman's own record. The prior run's two Medium authority findings (Night auto-verify ignoring foreman availability; haul review not scoped to the operator's manager) are fixed in current source.
+- Economic result: **Not demonstrated.** The foreman is paid once from the hired wage band at Night, with payroll penalties, workers' comp and morale-driven resignation live; the value of delegated-review throughput versus owner-only review is structurally present but unmeasured. No fixed-seed 365-day run was performed.
 
-| File | Covers |
-|---|---|
-| `stage-01-04-identity-assignment-skills-scheduling.md` | stages 1–4 |
-| `stage-05-08-authority-payroll-safety-performance.md` | stages 5–8 |
-| `stage-09-12-duties-failure-observation-economics.md` | stages 9–12 |
-| `findings-and-fixes.md` | ranked findings FOR-01.. |
-| `verification.md` | verified / not verified, rg patterns, evidence classes |
+Fixed evidence setup: seed **42**, current ruleset, default opening scenario (`buildOpeningState`, `src/farmbench/engine/scenario.ts`), horizon **365 days**. Runtime behaviour is **not re-probed**; every claim is source-verified unless labelled otherwise.
 
-## Verdict summary
+Stage documents:
 
-| Aspect | Result |
-|---|---|
-| Hire/promote to `foreman` | Pass (source-verified) |
-| Span of control = 5, enforced | Pass (`SPAN_EXCEEDED`) |
-| Chore allowlist enforced | Pass, but caller-controlled (`managerId` default owner) (FOR-02) |
-| Spray/harvest blocklist | Pass in scheduler + `delegate_work_order` |
-| Autonomy policy grant | Pass (`FOREMAN_NOT_AUTHORISED` without it) |
-| Critical work fails closed | Partial: Night ignores foreman availability (NEW-01) |
-| Review score coupling | Partial (farm-wide delegation quality) (FOR-01) |
-| Review authority scope | Partial: haul reviews unscoped (NEW-02) |
-| Wage band key mismatch | `foreman` → `machinery` (FOR-04) |
-| Night helpers exported | No (`rollInjury` private) (FOR-05) |
-| Runtime 365-day run | **Not re-probed** |
+- [stage-01-identity-role.md](stage-01-identity-role.md)
+- [stage-02-assignment-working-conditions.md](stage-02-assignment-working-conditions.md)
+- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
+- [stage-04-scheduling-capacity-fatigue.md](stage-04-scheduling-capacity-fatigue.md)
+- [stage-05-assignment-review-authority.md](stage-05-assignment-review-authority.md)
+- [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md)
+- [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md)
+- [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md)
+- [stage-09-duties-system-interactions.md](stage-09-duties-system-interactions.md)
+- [stage-10-failure-modes.md](stage-10-failure-modes.md)
+- [stage-11-observation-status.md](stage-11-observation-status.md)
+- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
+
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+Finding counts: **0 Critical · 0 High · 1 Medium · 4 Low** (FOR-01..FOR-05).

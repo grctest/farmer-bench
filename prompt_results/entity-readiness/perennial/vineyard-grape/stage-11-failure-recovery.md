@@ -1,19 +1,42 @@
-# Stage: Failure modes and recovery
+# Stage 11 - Failure modes and recovery
 
-Verdict: **Fully functional**
+Verdict: **Partially functional**. Failures are non-destructive and mostly specific, but four block tools cannot be addressed through their exported provider schema (H-01), and several refusals omit the reason, next bearing year or enabling tool (L-08, L-09).
 
-Rejections are specific, non-destructive and recoverable.
+## Evidence matrix
 
-| Scenario | Code | Destructive? | Evidence |
-|---|---|---|---|
-| unknown field | `UNKNOWN_FIELD` | no | source-verified (337, 439, 487, 857, 1199) |
-| occupied field | `FIELD_OCCUPIED` | no | source-verified (345-355) |
-| insufficient cash | `INSUFFICIENT_FUNDS` | no | source-verified (357-359, 453-455, 504-506) |
-| no block | `NO_PERENNIAL_BLOCK` | no | source-verified (440, 488, 859, 1201); `tool-codes.ts` (281,737) |
-| out of window / repeated work | `PRECONDITION_FAILED` | no | source-verified (443-448, 494-499) |
-| juvenile harvest | `NOT_BEARING` | no | source-verified (864-870) |
-| double harvest / duplicate lot | `ALREADY_HARVESTED` / `DUPLICATE_LOT` | no | source-verified (873-886) |
-| refused grade | `QUALITY_REFUSED` | no (paid disposal is the exit) | source-verified (1055-1057) |
-| pledged lot | `SALE_REQUIRES_LIEN_RELEASE` | no | source-verified (1058-1061) |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | partial | All tools registered once; prune/harvest/remove/record schemas omit `field_id` (H-01). |
+| Reachable | pass | Failures occur in normal play. |
+| Executed | pass | Rejections precede mutation; the registry returns the original state (`registry/perennial-blocks.ts:234`, `:264-268`, `:326-330`, `:359-371`, `:390`, `:454`). |
+| Effective | pass | No lot or cash is minted on failure. |
+| Observable | partial | Several bare `PRECONDITION_FAILED`/`NOT_BEARING`; sale lien refusal lacks enabling tool (L-08, L-09). |
+| Settled | pass | No ledger/inventory change on rejection. |
+| Repeatable | pass | Retry works after the blocking condition is removed. |
 
-Trace: every engine failure returns `ok:false` with a code and the tool returns the original `state`, so no failed action mints a lot or cash. Establishment builds the new state only after all checks pass. Recovery paths exist: prune clears frost injury, disposal clears a refused lot, `pay_off_lien` is the enabling tool for a lien block, and a not-bearing block remains a NAV asset. Retry after a same-year guard requires the next year, which the alert discloses (subject to M-02). No runtime probe was performed.
+## Failure matrix
+
+| Failure | Code | Specificity | Recovery | Evidence |
+|---|---|---|---|---|
+| Unknown field | `UNKNOWN_FIELD` | specific | real field | `perennial-blocks.ts:408`, `:521`, `:576`, `:975`, `:1345` |
+| Existing block | `PRECONDITION_FAILED` | vague | remove block | `:413-415` (L-08) |
+| Same-year re-establish | `PRECONDITION_FAILED` | vague | next crop year | `:419-424` (L-08) |
+| Field occupied | `FIELD_OCCUPIED` | specific | clear use | `:425-435` |
+| Insufficient cash | `INSUFFICIENT_FUNDS` | specific | earn/borrow | `:437-439`, `:541-543`, `:593-595` |
+| Out-of-window prune/thin | `PRECONDITION_FAILED` + window data | code vague, data actionable | wait | `:525-527`, `:583-585`; `registry/perennial-blocks.ts:110-134`, `:264-268`, `:326-330` |
+| Repeat work | `PRECONDITION_FAILED` + window data | code vague, data actionable | next season | `:534-536`, `:586-588` |
+| Juvenile harvest | `NOT_BEARING` | no next year/tool | wait | `:986-993` (L-08) |
+| Double harvest | `ALREADY_HARVESTED` | specific | none | `:983-985`, `:996-1005` |
+| Duplicate lot | `DUPLICATE_LOT` -> `PRECONDITION_FAILED` + reason | specific | none | `:1006-1009`; `registry/perennial-blocks.ts:361-369` |
+| Low grade | harvest `sample`; sale `QUALITY_REFUSED` | specific | paid disposal | `perennial-blocks.ts:1023-1030`, `:1186-1191`, `:1267-1328` |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | no enabling tool | release/pay off | `:1192-1195`; `registry/perennial-blocks.ts:390` (L-09) |
+| Lien-blocked removal | `SALE_REQUIRES_LIEN_RELEASE` + reason + `pay_off_lien` | specific | pay off | `:1365-1382` |
+| Stale structure | `UNKNOWN_STRUCTURE` + ids | specific | restore/replant | `:1352-1364` |
+
+## Findings
+
+- **H-01** (High), **L-08** (Low), **L-09** (Low).
+
+## Not verified
+
+- Runtime rejection envelopes: **runtime not re-probed**.

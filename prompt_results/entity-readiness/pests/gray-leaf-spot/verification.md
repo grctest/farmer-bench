@@ -1,62 +1,23 @@
-# Verification: gray_leaf_spot
+# gray_leaf_spot - verification record
 
-## Fixed evidence setup
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime behaviour: **not re-probed**.
+## Setup
 
-## Verified (source-verified)
-- `PEST_PROFILES.gray_leaf_spot` values incl. 12 h wetness threshold (`pests.ts:377-391`).
-- Live infection pressure: `diseaseInfectionPressure` in `crop-zones.ts:1645-1666`,
-  persisted to `stand.infectionPressure` (`agronomy.ts:1973-1974`).
-- Harvest settlement: `diseaseSeverityYieldFactor` with profile max loss
-  (`crop-completion-harvest.ts:1008-1028`), applied to lot value.
-- Degree-day band advisory-only (`pests.ts:905-923`).
-- No beneficial targets the disease (`beneficials.ts:26-55`, `:335-358`).
-- Same-mode resistance live (`application-constraints.ts:1805`, `agronomy.ts:617-723`).
-- Spray gate (`field-work-resistance.ts:120-265`).
-- Wetness alert (`observe-alerts.ts:1246-1252`).
+- Workspace `/workspace/farmer-bench` only; seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+- Runtime behaviour **not re-probed**: no dispatcher probe, app run or model provider; no `bun test` or full check chain (batch rules).
 
-## Not verified
-- Economic viability of a 365-day gray-leaf-spot season.
-- Runtime dispatcher success.
-- Second-season repeatability under real weather draws.
+## Evidence classes
 
-## Evidence-class summary
-- source-verified: all architecture and defect claims above.
-- committed-artifact: none relied upon.
-- runtime-probed: none.
-- historical: none relied upon for current status.
+- **source-verified** for stage claims and findings.
+- **committed-artifact** for `lat.md` intent (`precision-agronomy.md:47-59`).
+- **historical** for the older gray-leaf-spot run, read as a lead before replacement.
+- **runtime-probed**: none.
 
-## Queries used
-- `rg -n "gray_leaf_spot" src/farmbench --include=*.ts`
-- `rg -n "<symbol>" src/farmbench --include=*.ts` for the pest helper symbols.
-- `rg -n "infectionPressure" src/farmbench/engine --include=*.ts`
-- `rg -n "resistanceFactorAfterSpray|fieldMoaResistance" src/farmbench --include=*.ts`
+## Sources read
 
-## Enhancement pass
+Design docs: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md` (the four prompt-named docs absent from this checkout are noted in the goose verification and apply here).
 
-Re-verified against current source (no runtime re-probe): profile row
-(`pests.ts:377-391`), stage gate and profile selection (`pests.ts:514-561`),
-live infection pressure (`crop-zones.ts:1617-1668`,
-`agronomy.ts:1973-1974`), harvest loss and economics
-(`crop-completion-harvest.ts:1008-1028`, `:1235-1289`),
-`diseaseSeverityYieldFactor` default (`yield.ts:452-464`), beneficial targets
-(`beneficials.ts:24-57`, `:335-357`), advisory helpers (`pests.ts:905-923`,
-`:1062`, `:1192`) and the treatment-cost charge path
-(`agronomy.ts:770-812`).
+Source: `src/farmbench/engine/pests.ts` (whole pressure/economics surface incl. `PEST_PROFILES`, `diseaseInfectionPressure`, `profileForCropState`, `CROP_SPRAY_WINDOWS`), `crop-zones.ts` (`cropWeatherStress`, telemetry), `agronomy.ts` (`pestPressureComponents`, `fieldPestQuality`, `fieldMoaResistance`, tick call sites), `phenology.ts`, `crop-completion-harvest.ts` (disease settlement), `yield.ts` (`diseaseSeverityYieldFactor`), `beneficials.ts`, `application-constraints.ts`, `spatial-nutrients-spray-health.ts`, `observe-alerts.ts`, `observe-views.ts`, `state/invariants.ts`, `tools/registry/field-work.ts`, `tools/registry/field-work-advisory.ts`, `tools/registry-work-orders.ts`, `tools/work-order-label-checks.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`.
 
-Not re-verified: dispatcher success, 365-day economics and second-season
-repeatability; no probe was authorised.
+## Checks and limits
 
-Queries/reads used in this pass: grep `gray_leaf_spot`, `settledPestProfileId`,
-`profileForCropState`, `diseaseSeverityYieldFactor`,
-`beneficialSuppression|cropRelevantBeneficialSuppression`,
-`pestDegreeDayPressure|pestDailyGrowth|projectResistanceTrajectory`,
-`pestTreatmentChargeCents|weedCompletionCharges`; direct reads of the cited
-ranges.
-
-Evidence-class summary: source-verified for all enhancement dispositions; 0
-committed-artifact, 0 runtime-probed, 0 historical.
+Read-only inspection and arithmetic; only this target folder was written. No runtime evidence; the economic note is an upper-bound calculation, not a seed run. No EIO encountered.

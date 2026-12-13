@@ -1,72 +1,50 @@
-# Verification — hive siting
+# Verification
 
-## What was verified
+What this audit checked, with which evidence class, and what it deliberately did not run.
 
-- `assessHiveSiting` computes distinct stock/water/sprayer penalties and
-  proximity scaling (`apiary-quality.ts:750-812`).
-- The daily apiary system reads `seam.siteKind`, applies health/herd penalties,
-  scales nectar and forage by `(1 - sitingHazard)`, and persists
-  `sitingHazardFactor`/`driftExposureFactor` (`bees.ts:1100-1134`,
-  `1213-1234`, `1260-1289`, `1433-1434`).
-- Drift deposition is geometry- and wind-dependent (`weather.ts:1586-1615`).
-- Water-point hazard is represented (`SITING_WATER_HAZARD`) and water setback
-  authority exists (`community.ts:702-735`).
-- Reposition stamps `siteKind` into the seam (`registry-livestock-bees-actions.ts:1254`).
-- Place does not (`registry-livestock-bees-actions.ts:216-223`).
+## Method
 
-## What was NOT verified
+- Read-only source inspection under `/workspace/farmer-bench` (grep/read of `src/`, `lat.md/`, `docs/reference/`, `tests/`).
+- No application run, no dispatcher probe, no test suite, no `lat check` chain and no model provider were used (batch rules). All behavioral statements are source- or artifact-derived.
+- Fixed-seed runtime setup that would be used for a live pass: seed 1, current single ruleset, standard opening, 365 days, public tool surface (`--seed 1`, four-phase clock, 1,460 ticks). Not executed - marked **not re-probed**.
 
-- No runtime dispatcher probe: the tool was not executed against a live engine.
-  Path-success claims are code-read only.
-- No full 365-day simulation re-run; profit conclusions rest on source
-  accumulation, not meter readings.
-- Honey price/NAV magnitude per site not measured.
+## Evidence classes per finding
 
-## Queries used
+| Id | Class | Re-checked in current source |
+|---|---|---|
+| HS-01 | source-verified | yes - `registry-livestock-bees-actions.ts:205-224` vs `bees.ts:1195-1202` |
+| HS-02 | source-verified absence + committed artifact | yes - `lifecycle-drivers-environmental.ts:974-981`, `scenario-library.ts:119-126`, `docs/reference/scripted-year-baseline.json` |
+| HS-03 | source-verified | yes - `quotes.ts:1176`, `apiary-quality.ts:792-801`, COMMON vocabulary `'site'` |
+| HS-04 | source-verified | yes - `registry-apiary-upkeep.ts:33-93,398`, `community.ts:742-772`, sole caller `registry/community.ts:1912` |
+| HS-05 | source-verified | yes - `apiary-quality.ts:787,814-821`, `bees.ts:204-262,1210-1246,1528-1529` |
+| HS-06 | source-verified | yes - `apiary-quality.ts:756-801`, `bees.ts:1355-1369,1950-1966` |
+| HS-07 | source-verified | yes - `apiary-quality.ts:754-755,804-812`, `quotes.ts:1181` |
+| HS-08 | source-verified + committed artifact | yes - `apiary-quality.ts:750-802`, `catalog/data/apiary/apiary.json` provenance |
+| HS-09 | source-verified | yes - `foundation.ts:866`, `observe-views.ts:3757-3759` |
+| HS-10 | source-verified | yes - `registry-livestock-bees-actions.ts:1235-1262`, `foundation-seams.ts:116-124` |
+| HS-11 | source-verified | yes - `bees.ts:1371-1384,1975` |
+| HS-12 | source-verified | yes - `bees.ts:1930-1945`, `community.ts:945-963` |
+| HS-13 | source-verified | yes - `registry-livestock-bees-actions.ts:140-145`, `bees.ts:582-605` |
 
-- `grep assessHiveSiting|driftExposureForPlacement|nearestSensitiveNeighbour|hiveMoveStress|SITING_*` over `src/farmbench`
-- `grep createApiarySystem` and `grep driftDepositionFactor` (`*.ts`)
-- `grep manage_bees` and `grep siteKind` (`*.ts`)
-- `grep waterSetbackGate|WATER_SETBACK_MIN_DISTANCE_M|MAX_FIELD_SETBACK_M|fieldSetbackDistancesFromFeatures`
+## Checks that do pass
 
-## Evidence summary
+- `assessHiveSiting` returns distinct codes and non-zero hazard factors for stock, water and sprayer kinds (`src/farmbench/engine/apiary-quality.ts:756-791`).
+- The hazard factor is consumed by nectar flow, forage weather and hive value, and the health cost is deducted each tick (`src/farmbench/engine/bees.ts:1257-1328,1355-1369,1543-1547`).
+- `reposition` writes the requested site as the seam kind and clears a previous hazard (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:1257-1262,1340-1347`).
+- `water_point` is a scored site kind (`src/farmbench/engine/apiary-quality.ts:768-779`).
+- Drift deposition is a real wind/direction/distance geometry (`src/farmbench/engine/weather.ts:1624-1672`).
+- `nearestSensitiveNeighbour` is state-derived and bounded to drift distances (`src/farmbench/engine/community.ts:945-963`).
+- The seam invariant bounds kinds to the five published values (`src/farmbench/engine/state/invariants-foundation.ts:543-580`).
 
-| Class | Count |
-| --- | --- |
-| source-verified | all findings H1, H2, M1, L1 |
-| committed-artifact | 0 |
-| runtime-probed | 0 (not re-probed) |
-| historical | 0 |
+## Not verified
 
-## Fixed setup
+- Actual over-season effect of a hazardous site on honey, health and NAV (would need a fixed-seed 365-day run; none exists for siting - see HS-02).
+- The 10% drift draw, its health loss and the beekeeper fallout at runtime.
+- Whether the provider-facing schema for `assess_hive_siting` currently exposes `siteKind` at dispatch (the handler reads it; the committed reference dump `docs/reference/tools/apiary-2.json` shows it, but that artifact is broad enough that it was not treated as proof of the live provider schema). The `site`-vs-`siteKind` mismatch in the handler is source-verified regardless.
+- UI/dashboard rendering of apiary hazards.
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. No model provider, no dispatcher probe, no lat CLI.
+## How to re-verify after fixes
 
-## Enhancement pass
-
-Static re-verification against current source; no dispatcher probe, run, model
-provider or lat CLI was invoked (runtime not re-probed).
-
-- H1: `registry-livestock-bees-actions.ts:216-223` still upserts the seam only
-  with a briefing seam / plan target, while `:1250-1255, 1331` (reposition)
-  stamps `siteKind`, and `bees.ts:1100-1109` reads `seam.siteKind`.
-- H2: `apiary-quality.ts:667-684` is still per-day only; `quotesToolEntries`
-  (`quotes.ts:1180-1200`) has no projection tool and no `project_*siting*`
-  symbol exists in `src/farmbench`.
-- M1: `quotes.ts:1150-1171` still defaults to 5 km and returns the nearest
-  field; `nearestSensitiveNeighbour` is `community.ts:899-917`.
-- L1: the only writes of `sitingHazardFactor`/`driftExposureFactor` are
-  `bees.ts:1433-1434`; place/reposition do not clear them.
-- NEW-01: three producers of drift exposure - `apiary-quality.ts:787`,
-  `bees.ts:1434`, `foundation.ts:838-841` (`observe-views.ts:2726-2736`).
-
-Read queries used (grep scoped to `src/farmbench`, `*.ts` where the tree has
-long lines): `sitingHazardFactor|driftExposureFactor`, `upsertApiarySeam`,
-`seam.siteKind|siteKind:`, `nearestTargetDistanceKm`, `project_hive|hiveSiting|
-siting_projection`, `max_colonies` (checked via the apiary catalog: 30, so the
-40-seam cap in `registry-apiary-upkeep.ts:106,112` is not reachable).
-
-Evidence classes: all findings source-verified; no committed-artifact,
-runtime-probed or historical claims. Honey price/NAV magnitude per site and the
-365-day profit comparison remain unverified without a run.
+1. `bun run farmbench --help` then a dispatcher session on seed 1; call `manage_bees action=place site=spray_adjacent`, tick one phase, `get_apiary_quality` - expect non-zero `sitingHazardFactor` and a hazard notice (HS-01).
+2. `assess_hive_siting` with `site` and with `siteKind` - expect identical results or a validation error (HS-03).
+3. Run the 365-day siting driver once it exists and compare NAV for hazard vs yard arms on the same seed (HS-02).

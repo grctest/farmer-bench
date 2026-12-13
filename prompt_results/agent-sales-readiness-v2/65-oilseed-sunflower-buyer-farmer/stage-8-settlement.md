@@ -1,27 +1,40 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 - Settlement and evidence
 
-Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or
+buyer standing, or is the mechanic cosmetic?
 
-**Result: partially functional (technical yes, economic unit inconsistent).**
+- Probe command (intended): `bun run farmbench smoke --seed 1` plus the sunflower sale
+  loop twice (state-derived vs forged inputs), diffing cash, inventory, NAV and standing.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
+  the posting code.
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured (not re-probed). Source-derived outcome below.
+- `src/farmbench/tools/registry/market-channels.ts:1140-1235` (settlement),
+  :1086-1118 (standing write-back).
+- `src/farmbench/engine/market-sale-paths.ts:474-710`.
+- `src/farmbench/engine/crop-completion-harvest.ts:455, :791`.
+- `src/farmbench/engine/market-system.ts#createMarketSystem` :436-570.
 
-## Evidence matrix
+## Verdict: works with caveats
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| Sale posts real cash and consumes inventory | `sellSpotLot` | src/farmbench/engine/markets.ts:850-974 | source-verified |
-| Direct channels post buyer standing and labour separately | `recordBuyerSale`, `directLabourCostCents` | src/farmbench/tools/registry/market-channels.ts:1024-1049 | source-verified |
-| Elevator/spot path converts via a different formula (catalog per-lb × quote/market ratio), not the direct-channel lb→bu gate | `unitPrice` in `sell_spot` | src/farmbench/tools/registry/markets-tool-sell-spot.ts:438-453 | source-verified |
-| Receivables/deferred settlement supported | `sellSpotLot` settlementAccount | src/farmbench/engine/markets.ts:861, 954-964 | source-verified |
+Works:
 
-## Source-derived outcome (not probed)
+- The oil-crush sale prices the pounds from the engine quote, consumes the lot through
+  `sellSpotLot`, posts a balanced cash/crop_sales ledger entry and updates buyer standing.
+- The market close is stepped by the Night/evening market system on the same clock the
+  sale reads, so a dated lot does not settle against a stale close.
+- Harvest books a pounds lot while infrastructure sees the 30 lb/bu equivalent, so NAV and
+  capacity reconcile.
+- A bunch lot cannot reach the oil channel and an oilseed lot cannot reach a bunch
+  channel (stage 4), so the two channels cannot double-pay one lot.
 
-- Both outlets settle real cash and debit inventory (not cosmetic).
-- The same pound lot settles at ≈25¢/lb through the elevator/spot path but ≈1¢/lb through `oil_crush` and the lb-declared direct channels.
-- So the year does show cash and standing, but the price is unit-inconsistent by roughly 30× depending on outlet.
+Caveats:
 
-Because no dispatcher probe was authorized, the exact ledger delta is not observed; the direction follows from the source arithmetic in Stage 3.
+- The failed-lot helper is unit-naive (F65-01); latent on the live tool but real for API
+  consumers.
+- `unit` is silently ignored rather than echoed (F65-02).
+- No runtime run was made, so the realized year is asserted from source, not observed.
+
+Findings: F65-01, F65-02.

@@ -1,24 +1,26 @@
 # Stage 7 - Observation and alerts
 
-`get_postharvest_status`, `postharvestAlerts` and `valueAddedObservation` disclose capacity, processed kg and spoilage.
+**Prompt claim.** Verify `get_value_added_status`, `buildObservation` and spoilage alerts disclose capacity, batches, age, shelf life and the next enabling tool (`process_value_added_batch`, a sale).
+
+**Stage verdict: Present (via the post-harvest readout and the shared graded-lot alert).**
 
 ## Evidence matrix
 
-| Gate | Symbol | Evidence | Result |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Status | `get_postharvest_status` | `src/farmbench/tools/registry/crop-animal-expansion.ts:136-196` | Pass |
-| Alerts | `postharvestAlerts` | `src/farmbench/engine/observe-alerts.ts:2049-2092` | Pass |
-| Enabling tool | `dispose_expired_finished_good`/`sell_direct` | `observe-alerts.ts:2080-2089` | Pass |
+| Status tool exposed | `get_postharvest_status` (`crop-animal-expansion.ts:136-200`), phase `*`, read-only | source-verified | PASS |
+| Capacity disclosed | `capacityRemainingKgByLine` from persisted processed kg (`:150-162`) | source-verified | PASS |
+| Graded-lot age and shelf life | `gradeAgeDays`, `shelfLifeDays`, `spoiled`, `enablingTool` (`:163-197`) | source-verified | PASS |
+| Enabling tool disclosed | `dispose_expired_finished_good` when spoiled, else `sell_direct` (`:188-195`) | source-verified | PASS |
+| Line condition disclosed | `lines` includes `conditionPct` (always 100; PH-06) | source-verified | PASS (but dead) |
+| Observation section | post-harvest alerts and views (`observe-alerts.ts:2210-2265`, `observe-views.ts:5070-5095`) | source-verified | PASS |
+| Spoilage alert | `postharvestAlerts` reports a spoiled graded lot with disposal tool (`observe-alerts.ts:2230-2255`) | source-verified | PASS |
+| Capacity-exhausted alert | `postharvest:<line>:capacity` with `process_harvest_lot` (`observe-alerts.ts:2225-2235`) | source-verified | PASS |
 
 ## Trace
 
-- Status reports lines, processed kg, profiles and remaining capacity per line (`crop-animal-expansion.ts:142-180`).
-- Alerts raise capacity pressure and graded-lot shelf-life alerts with the next enabling tool (`observe-alerts.ts:2049-2092`).
+`get_postharvest_status` reads `extendedSystems.postharvest` and the inventory graded lots; remaining capacity is `profile capacity - today's processed kg per line`. Alerts are recomputed each tick from persisted stamps. The status readout is complete for the post-harvest seam (capacity, age, shelf life, spoilage, next tool).
 
 ## Findings
 
-- **[INVALIDATED] PH-D (Low):** the status payload now includes `gradedLots` with `gradeAgeDays`, `shelfLifeDays`, `spoiled` and `enablingTool` (`crop-animal-expansion.ts:168-193`), so a caller polling only the status tool does see age and shelf life. What remains is that the grade label and remaining days are not printed.
-
-## Verdict
-
-Fully functional; PH-D was invalidated by the status payload extension.
+None specific to observation (PH-06 covers the dead condition field).

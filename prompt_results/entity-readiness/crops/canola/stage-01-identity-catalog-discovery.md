@@ -1,55 +1,36 @@
-# Stage 01 - Identity, catalog and discovery (canola)
+# Stage 01 - Identity, catalog and discovery
 
-**Stage question:** Is `canola` a single, discoverable spring-type catalog entity with a unique 5/30/1,100 GDD basis, the 5.5 lb/ac seed rate, a 60 bu/ac and 1,050c/bu bushel basis, the `fs25_boosted` pollination flag, storage sensitivity and a distinct oil programme?
+**Verdict: Fully functional.** Every identity fact resolves from the catalog, is unique to `canola`, and is discoverable through registered read tools.
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass (static identity) | source-verified |
-| Repeatable & economical | N/A (identity stage) | source-only |
+Catalog ID `canola`, display name `Canola/rapeseed (spring type)`, the very small 5.5 lb/ac seed rate, a 0.65 stand fraction, `fs25_boosted` pollination, a 5/30 C 1,100 GDD basis, a 60 bu/ac ceiling and 1,050 c/bu price, a distinct specialty oil programme, and no confusion with a winter type.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Catalog row `id: canola`, `name: Canola/rapeseed (spring type)` | `src/farmbench/catalog/data/crops/canola.json:2-3` | source-verified | present |
-| GDD base 5, upper 30, 1,100 C-days, season basis, no vernalization | `canola.json:4-10` | source-verified | present |
-| Planting window Mar 15 - Apr 15, optimum Apr 1-15 | `canola.json:11-31` | source-verified | present |
-| Seed rate 5.5 lb/ac, 0.65 final stand, 7 L/ha reference | `canola.json:33-43` | source-verified | present |
-| Harvest window Jul 25 - Aug 15 | `canola.json:45-58` | source-verified | present |
-| Yield ceiling 60 bu/ac | `canola.json:59-62` | source-verified | present |
-| Base price 1,050 cents, unit `bu` | `canola.json:64-68` | source-verified | present |
-| Pollination effect `fs25_boosted` | `canola.json:71` | source-verified | present |
-| Flags `pollination_dependent`, `storage_sensitive` | `canola.json:72` | source-verified | present |
-| N reference 80 lb/ac | `canola.json:103` | source-verified | present |
-| `CROP_IDS` includes `canola` | `src/farmbench/catalog/schemas.ts:51` | source-verified | present |
-| Specialty + storage-sensitive identity sets include `canola` | `src/farmbench/catalog/crops.ts:225`, `:252` | source-verified | present |
-| Seed count 110,000 seeds/lb; 5.5 lb/ac = 605,000 seeds/ac in the 300k-1.2M band | `src/farmbench/catalog/seed-populations.ts:71`, `:116-120`, `:229` | source-verified | accepted |
-| 50 lb/bu bushel weight | `src/farmbench/core/units.ts:36` | source-verified | present |
-| `canola_oil` identity-preserved programme with `seed-canola`, oil-quality spec, 120c/bu premium | `src/farmbench/engine/specialty-contracts.ts:923-942` | source-verified | present |
-| Spring-type varieties (early 1,000 GDD, full 1,100 GDD) | `src/farmbench/engine/varieties.ts:165-185` | source-verified | present |
-| Oilseed handling profile: 50 lb/bu, 10-15% harvest, 8-9% ideal, 13% severe | `src/farmbench/catalog/data/grain-handling.json` (`crop_id: canola`) | source-verified | present |
-| Grain header scope includes canola | `src/farmbench/catalog/data/equipment.json` (`grain_header_20ft`) | source-verified | present |
-| `get_crop_guide` / `get_field_status` registered | `src/farmbench/tools/registry/observability.ts:460-462`, `:1633-1635` | source-verified | present |
+| Catalog row and display name | Present | `catalog/data/crops/canola.json` - `id: "canola"`, `name: "Canola/rapeseed (spring type)"` | source-verified |
+| Loader resolves it | Live | `catalog/crops.ts#loadCropCatalog` (filename must equal id), `#findCropDefinition` | source-verified |
+| `CROP_IDS` includes it | Live | `catalog/schemas.ts:51` | source-verified |
+| 5.5 lb/ac seed rate | Live | `canola.json` `seed_rates [{5.5, lb/ac}]`; `seed-populations.ts#seedPopulationForCrop` -> `seedRateSeedsPerAcre` uses the 110,000 seeds/lb row = 605,000 seeds/ac, inside the 300,000-1,200,000 band, `accepted: true` | source-verified |
+| 0.65 stand fraction | Present and priced | `typical_final_stand_fraction: 0.65`; applied to yield at `crop-completion.ts:1006` (canola branch) and to the target population at planting | source-verified |
+| Pollination / storage flags | Present | flags `pollination_dependent`, `storage_sensitive`; `pollination_effect: "fs25_boosted"` | source-verified |
+| GDD basis unique | Present | `base_c 5`, `upper_c 30`, `to_maturity_c_days 1100`, `basis: "season"`, `vernalization_included: false` | source-verified |
+| Yield and price | Present | `yield_ceiling 60 bu/ac`, `base_price 1,050 c/bu`; `marketPriceUnit('canola')` = `bu` (default profile unit) | source-verified |
+| Spring type, not winter | Present | only one `canola` id; `vernalization_included: false` means `stageForStandGdd` never gates it; `winter_wheat` is the only long-day vernalizing crop | source-verified |
+| Specialty oil programme | Present | `SPECIALTY_PROGRAMME_TERMS` row `canola_oil`, approved SKU `seed-canola` (exists in `products/seed.json`), 120 c/bu provisional premium, documents incl. `oil_quality_spec` | source-verified |
+| Discovery through `get_crop_guide` | Live | `observability.ts#getCropGuide` publishes window, GDD target, stages, `stageAliasMap` for canola, `oilseedPollination` prose and the specialty economics band | source-verified |
+| Discovery through `get_field_status` | Live | `getFieldStatus` (order 1.5, phase `*`) publishes stage, GDD, population, predicted flowering, pollination at flowering and rotation pressure | source-verified |
 
-## End-to-end trace
+## Trace
 
-`loadCropCatalog` -> `parseCropCatalog` -> `findCropDefinition` -> `seedPopulationForCrop` (`seed-populations.ts:229`) -> `get_crop_guide` / `get_field_status` -> agent sees window, stages, GDD, pollination flag, bushel price.
+- Tools: `get_crop_guide` and `get_field_status` (observe domain, phase `*`) -> read-only projections of catalog + state.
+- Registration: `tools/registry/observability.ts#observabilityToolEntries`; `tools/registry.ts#TOOL_BY_NAME` rejects duplicates.
+- Seed/population: `catalog/seed-populations.ts#seedPopulationForCrop`, asserted at catalog load by `#assertSeedPopulations`.
+- Price unit: `engine/markets.ts#marketPriceUnit('canola')` = `bu`; base 1,050 c/bu from the catalog.
 
-## Source-verified specifics
+## Notes
 
-- The spring type has `vernalization_included: false`, so no chilling requirement is applied; this is correct for a spring canola.
-- Canola is **not** a stubble crop (its flags omit `stubble_crop`), and it is deliberately absent from `MULCH_BONUS_CROPS` (`src/farmbench/engine/timing-curves.ts:1141-1150`) - an intentional difference from sunflower, not a defect.
-- `canola` is not a flower id, so it never enters the ornamental paths.
-
-## Gaps
-
-- None at identity level. The `markets.ts` fallback literal is a Low drift finding (CAN-05), overridden by the catalog in live runs (`src/farmbench/engine/scenario.ts:637-644`).
+- The 110,000 seeds/lb count row is tagged `estimate/low`; it is a population guardrail, not a calibrated seed count.
+- Canola has no `row_crop`/`stubble_crop` flag, unlike sunflower; residue handling therefore uses the generic residue fraction rather than a stubble-specific one.

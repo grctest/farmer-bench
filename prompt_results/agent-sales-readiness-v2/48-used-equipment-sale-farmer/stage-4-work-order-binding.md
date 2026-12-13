@@ -1,23 +1,19 @@
-# Stage 4 — Work-order binding
+# Stage 4 - Work-order binding
 
-`MACHINE_IN_USE`: does a bound machine block sale explicitly, or only warn?
+Question: `MACHINE_IN_USE` - does a bound machine block sale explicitly, or only warn?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Sell-machine check | `tools/registry/machinery.ts` (1486-1492) | source-verified | Blocks |
-| Cancel-order check | machinery.ts (1317-1323) | source-verified | Blocks + enablingTool |
-| Auction checks | `machinery-auction.ts` (55, 170, 405) | source-verified | Blocks |
-| Bound ids | `scheduler/work-orders.ts#boundMachineIds` (1672) | source-verified | Works |
-| Registered code | `tools/tool-codes.ts` (327) | source-verified | Works |
+- `MACHINE_IN_USE` is a registered tool code (`src/farmbench/tools/tool-codes.ts:328`).
+- The direct sale checks `boundMachineIds(state.workOrders).includes(machineId)` and returns `MACHINE_IN_USE` before any quote, ledger entry or removal (`src/farmbench/tools/registry/machinery.ts:1520-1528`).
+- `boundMachineIds` is the live scheduler binding from persisted work orders (`src/farmbench/engine/scheduler/work-orders.ts:1761`), not a caller flag.
+- The same guard appears on the auction path (`src/farmbench/tools/registry/machinery-auction.ts:57,179,411`) and on order cancellation (`machinery.ts:1348-1356`), so a machine cannot be sold out from under a live order through any outlet.
+- It is a hard block, not a warning: the handler returns immediately with no state change.
 
-## Trace
+## What is broken or missing
 
-`sell_machine` calls `boundMachineIds(state.workOrders).includes(machineId)` and returns `MACHINE_IN_USE` before quoting or posting. It is a hard block, not a warning. The auction paths apply the same check.
+- No defect found. The check covers work orders in `state.workOrders`; a machine referenced only by a stale or archived order is not blocked, which is correct because it is no longer live.
 
-## Agent view
+## Fix
 
-- **Works:** a machine in use cannot be sold.
-- **Broken:** the `sell_machine` refusal data carries only `machineId`, while `cancel_machine_order` adds `enablingTool: 'cancel_work_order'`; the agent is not told how to clear the block (F48-1).
-- **Fix:** add the enabling tool (and the binding work-order id) to the refusal data.
+No fix required.

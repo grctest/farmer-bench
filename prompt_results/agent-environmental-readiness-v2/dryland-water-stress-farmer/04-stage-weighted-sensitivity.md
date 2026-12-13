@@ -1,44 +1,44 @@
-# Stage 4 — Stage-weighted sensitivity
+# Stage 4 - Stage-weighted sensitivity
 
-Is the deficit converted to yield loss through a stage-weighted Ky factor rather
-than one flat drought penalty?
+Is the deficit converted to yield loss through a stage-weighted Ky factor rather than one
+flat drought penalty?
 
-## What is supposed to happen
+**Status: works.**
 
-`lat.md/crops.md` → "Yield and harvest": `1 - Y/Ym = Ky * (1 - ETa/ETm)` with a
-different Ky per crop and growth stage.
+## Source trace
 
-## What the code does
-
-- `src/farmbench/engine/yield.ts#WATER_STRESS_KY` publishes per-crop stage bands
-  (e.g. corn `{ overall: 1.3, V6_V12: 0.4, VT_R1: 1.5, R2_R5: 0.8 }`).
-- `waterStressCropIdFor` maps catalog ids to groups; `waterStressStageFor` maps
-  machine stages to Ky stages; `kyForCropStage` falls back to `overall`.
-- `src/farmbench/engine/yield.ts#etDeficitYieldFactor(cropId, ETa, ETm, stage)`
-  applies `max(0, 1 - Ky * (1 - ETa/ETm))`.
-- `src/farmbench/engine/yield.ts#waterStressFactor` is explicitly advisory with
-  no production caller (documented at yield.ts:88-99).
+- Table: `src/farmbench/engine/yield.ts#WATER_STRESS_KY` publishes per-crop bands, e.g.
+  corn `overall 1.3, V6_V12 0.4, VT_R1 1.5, R2_R5 0.8`; soybean `R1_R2 0.5,
+  R3_R5 1.1`; small grain `boot_anthesis 1.3`; potato
+  `tuber_initiation_bulking 1.25`.
+- Mapping: `#waterStressCropIdFor` maps catalog ids to the Ky group (corn/corn_early ->
+  corn, barley/oats/rye/spring wheat/winter wheat -> small_grain, and so on), and
+  `#waterStressStageFor` maps the machine stage to the sensitive band (corn
+  flowering -> VT_R1, grain_fill -> R2_R5, and so on).
+- Application: `#etDeficitYieldFactor` uses `#kyForCropStage`, which falls back to the
+  crop's `overall` band when no stage applies.
+- Readout: `agronomy.ts#waterStressKyDiagnostics` returns `{ ky, kyStageFallback }`,
+  surfaced in `observe-alerts.ts` and `observe-views.ts`. The legacy
+  `yield.ts#waterStressFactor` is explicitly advisory with no settlement caller
+  (`ADVISORY_LOSS_FACTOR_LABELS`).
 
 ## What works
 
-- The Ky table is genuinely stage-weighted and is used by settlement through
-  `etWaterQualityFactor` in the agronomy tick.
-- The advisory legacy helper is clearly marked and not double-applied.
+- Ky genuinely varies by stage: the same ET ratio costs more at corn flowering (1.5)
+  than vegetative (0.4), which is the physiological point of the lens.
+- The readout reports the stage fallback, so an agent knows when the generic band was
+  used.
+- Unmapped crops fall back to the legacy water-quality channel rather than crashing.
 
-## Gaps for an AI agent
+## Gaps
 
-- **The flat legacy channel can mask the stage weighting.** `waterChannel =
-  min(legacyWaterQuality, KyFactor)` (`etWaterQualityFactor`, agronomy.ts:174-180)
-  where `legacyWaterQuality = 1 - waterStress(soil)` is a stage-independent
-  available-water fraction. When soil is near wilting, the flat channel is
-  already 0 and the stage-specific Ky cannot make a dry spell at flowering
-  *worse* than at a tolerant stage (finding W-03).
-- Unmapped crops get `ky = 0` and `kyStageFallback: true`
-  (`waterStressKyDiagnostics`), so for them the Ky factor is 1 and only the flat
-  channel applies (W-06).
+- The effective applied factor is `min(legacyChannel, KyFactor)`. The published `ky` and
+  `etDeficitFactor` can therefore differ from the limiting channel, and the alert does
+  not say which one bound (low; see D-4 for the alert wording).
+- The Ky table has no entry for several catalog crops (e.g. cover mix, pumpkin); those
+  stands get no stage weighting at all. That is an honest fallback, but a crop without a
+  table cannot experience the stage-weighted edge.
 
-## Fix direction
+## Verdict
 
-- Make the stage-weighted Ky factor the sole water channel, or combine
-  multiplicatively (`legacy * kyFactor`) rather than by `min`.
-- Extend `WATER_STRESS_KY` (or a documented default Ky) to every catalog crop.
+Exposed, reachable and functional for the crops in the table.

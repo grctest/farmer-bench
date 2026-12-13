@@ -1,41 +1,43 @@
-# Futures margin, mark-to-market and liquidation farmer
+# Futures-margin-liquidation farmer - agent sales readiness audit
 
-Lens: initial/maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash through the public tool surface over a 365-day season.
+Lens: initial and maintenance margin, mark-to-market P&L and forced liquidation
+must post balanced cash. Fixed evidence setup: seed 1 (`--seed 1`), current
+ruleset, standard opening scenario, horizon 365 days. Runtime is **not
+re-probed**; every claim is source-verified.
 
-- **Overall verdict: Partially functional**
-- **Technical support result: Partially functional.** Margin debit, nightly marks, maintenance calls, forced liquidation and balanced settlement all have live callers, but the observation floor disagrees with the enforced floor and a recovered call leaves a stale deadline.
-- **Economic result: Unsound at the margin.** Settlement postings balance, but a same-day round trip on a deferred contract transfers value between the entry quote and the convergent mark (see the sibling `futures-curve-farmer` audit); no runtime probe was authorised, so no 365-day cash outcome is claimed.
+## Overall verdict
 
-Fixed evidence setup: seed 42, current ruleset (single mode), opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was run; runtime behaviour is marked **not re-probed**.
+**Functional.**
 
-## Enhancement pass
+- Technical result: the margin loop is real. `buy_futures` debits cash into
+  the `margin` account at `FUTURES_INITIAL_MARGIN_RATE` (8%) plus an exchange
+  fee (`src/farmbench/tools/registry/markets.ts:1113-1256`,
+  `src/farmbench/engine/markets.ts:127`); the Night pass settles expired
+  positions, persists marks from the stored expiry, and enforces maintenance
+  with a cure window and forced liquidation
+  (`src/farmbench/engine/market-system.ts:552-560`, `:1964-2075`, `:1356-1456`);
+  every settlement uses the balanced `futuresSettlementEntries`
+  (`src/farmbench/engine/market-system.ts:1197-1236`); margin is a NAV asset
+  at par (`src/farmbench/engine/scoring.ts:159`, `:1099`).
+- Economic result: the suspect seam ("liquidation leaves cash or margin
+  unbalanced") is **not confirmed** - the posting helper balances by
+  construction, with losses beyond margin becoming an `accounts_payable`
+  obligation. Residual issues are calibration: the maintenance floor is keyed
+  to the processor counterparty and can sit below the published 6% with a
+  good score, and the interface comment still says 4%.
 
-- **Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
-- Re-verified against current source (no probe): 7 confirmed, 0 corrected, 0 invalidated,
-  2 new (both Low: futures position-id collisions after a close, and a self-inconsistent
-  observation row that mixes a live mark with last Night's unrealized P&L).
+Counts: Critical 0, High 0, Medium 1, Low 3 (see
+[findings-and-fixes.md](findings-and-fixes.md)).
 
-## Stage documents
+## Files
 
-| Stage | Document | Short verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Tools and balances exposed; observation floor stale |
-| 2 Position shape | [stage-2-position-shape.md](stage-2-position-shape.md) | Fields present and read by settlement |
-| 3 Initial margin | [stage-3-initial-margin.md](stage-3-initial-margin.md) | Real 8% cash debit |
-| 4 Mark-to-market | [stage-4-mark-to-market.md](stage-4-mark-to-market.md) | State-only nightly mark, documented |
-| 5 Maintenance | [stage-5-maintenance.md](stage-5-maintenance.md) | Real call and liquidation; stale deadline |
-| 6 Cash balance | [stage-6-cash-balance.md](stage-6-cash-balance.md) | Balanced postings |
-| 7 Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | Engine prices used; no ignored-arg echo |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | Source path sound; year outcome not verifiable |
-
-## Other files
-
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and regression scenarios
-- [verification.md](verification.md) - what was verified, what could not be, queries used, evidence summary
-
-## Primary source anchors
-
-- `src/farmbench/engine/markets.ts#FuturesPosition`, `#FUTURES_INITIAL_MARGIN_RATE`, `#FUTURES_MAINTENANCE_MARGIN_RATE`
-- `src/farmbench/engine/market-system.ts#futuresSettlementEntries`, `#enforceFuturesMaintenance`, `#depositFuturesMargin`
-- `src/farmbench/tools/registry/markets.ts#buy_futures`, `#close_position`
-- `src/farmbench/engine/observe-views.ts` (marketPositions slice)
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-position-shape.md](stage-2-position-shape.md)
+- [stage-3-initial-margin.md](stage-3-initial-margin.md)
+- [stage-4-mark-to-market.md](stage-4-mark-to-market.md)
+- [stage-5-maintenance.md](stage-5-maintenance.md)
+- [stage-6-cash-balance.md](stage-6-cash-balance.md)
+- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
+- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

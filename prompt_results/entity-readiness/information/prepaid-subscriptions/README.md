@@ -1,46 +1,34 @@
-# Entity readiness: prepaid information subscriptions
+# Prepaid information subscriptions readiness audit
 
-Audit of the four prepaid feeds in `SUBSCRIPTION_CATALOG` (`market_news`, `weather_premium`,
+Entity group: the four prepaid feeds in `SUBSCRIPTION_CATALOG` (`market_news`, `weather_premium`,
 `agronomy_service`, `advisory_desk`) as purchased, source-bound entities that waive covered-source
-fees and reduce lag/noise only for the sources they cover.
+fees and reduce lag and noise only for the sources they cover.
 
-- Prompt: `prompts/plan-prompt/sensor-06-prepaid-subscription-feeds.md`
-- Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-  horizon 365 days. Runtime behaviour **not re-probed**.
-- Overall verdict: **Partially functional**
-- Technical-support result: catalog, purchase/term, source-bound coverage, lag and visit-cost
-  effects, and expiry all exist in source and are consistent with the docs. The entity's own
-  status tool (`get_subscriptions`) hides expired feeds and gives no renewal hint, so the
-  "observable and recoverable" gate is only met through `get_advice`.
-- Economic result: **Not verified**. Fees can be large relative to waived visit fees; no
-  fixed-seed run was performed.
+**Overall verdict: Fully functional** (technical support), with four Low findings.
 
-## Enhancement pass
+- Technical support: **Fully functional.** Catalog lookup, a single cash posting, unique per-feed
+  identity, inclusive 365-day expiry, source-scoped fee waiver, lag reduction, source-scoped noise
+  reduction, bounded state invariants and expiry-driven loss of benefit are all live and
+  source-verified. No Medium-or-higher defect was found. The gaps are observability polish
+  (no expiry notice), an invariant that bounds rather than pins catalog terms, one boundary-accepted
+  but ignored argument, and a dead capacity constant.
+- Economic result: **Not demonstrated.** Source arithmetic suggests `market_news` (24,000¢) can pay
+  back on a single 50,000¢ analyst read it waives, while `advisory_desk` (60,000¢) waives only two
+  zero-fee sources and `weather_premium` (18,000¢) waives a 2,000¢ fee. No committed artifact or
+  fixed-seed run measures the returns.
 
-- Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
-- 7 original findings: 5 confirmed, 2 corrected (SUB-01 scope, SUB-06 citation), 0 invalidated; 0 new.
-- Counts unchanged: **0 Critical / 0 High / 1 Medium / 6 Low**.
+Fixed evidence setup: seed **42**, current ruleset, default opening scenario
+(`buildOpeningState`, `src/farmbench/engine/scenario.ts`), horizon **365 days**. Runtime behaviour is
+**not re-probed**; each feed's coverage was checked separately against the catalog.
 
-## Documents
+Stage documents:
 
-| File | Stage |
-| --- | --- |
-| [stage-01-catalog-identity.md](./stage-01-catalog-identity.md) | Catalog identity |
-| [stage-02-purchase-term.md](./stage-02-purchase-term.md) | Purchase and term |
-| [stage-03-coverage-scoped-benefit.md](./stage-03-coverage-scoped-benefit.md) | Coverage-scoped benefit |
-| [stage-04-lag-visit-cost.md](./stage-04-lag-visit-cost.md) | Lag and visit cost |
-| [stage-05-expiry-recurrence.md](./stage-05-expiry-recurrence.md) | Expiry and recurrence |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](./verification.md) | What was verified, how, and what could not be |
+- [stage-01-catalog-identity.md](stage-01-catalog-identity.md)
+- [stage-02-purchase-term.md](stage-02-purchase-term.md)
+- [stage-03-coverage-scoped-benefit.md](stage-03-coverage-scoped-benefit.md)
+- [stage-04-lag-visit-cost.md](stage-04-lag-visit-cost.md)
+- [stage-05-expiry-recurrence.md](stage-05-expiry-recurrence.md)
 
-## Key source symbols
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-- `src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG` (info-subscriptions.ts:32-85)
-- `src/farmbench/engine/info-subscriptions.ts#createActiveSubscription` (:103-120)
-- `src/farmbench/engine/info-subscriptions.ts#adviceSubscriptionMultiplier` (:252-287)
-- `src/farmbench/engine/info-subscriptions.ts#advisedLagDays` (:190-204)
-- `src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents` (:172-182)
-- `src/farmbench/engine/info-subscriptions.ts#hasActiveSubscription` (:146-154)
-- `src/farmbench/engine/info-subscriptions.ts#pruneExpiredSubscriptions` (:138-143)
-- `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`subscribe` :451, `get_subscriptions` :550)
-- `src/farmbench/tools/registry/info-advice.ts` (`get_advice` :238; coverage/lag :445-554)
+Finding counts: **0 Critical · 0 High · 0 Medium · 6 Low** (PS-01..PS-06).

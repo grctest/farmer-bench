@@ -1,128 +1,188 @@
-# Findings and fixes
+# Findings and fixes - heat and the milk cold chain
 
-Counts: **High 2 · Medium 4 · Low 2**.
+Fresh source-only audit. Every finding is source-verified at file/symbol level
+in the current tree. No runtime probe, dispatcher probe or live model provider
+was run (RULES.md), so no finding claims a runtime outcome. Carried items were
+re-checked; one earlier item (MC-05) no longer reproduces.
 
-Enhancement pass: 5 confirmed · 2 corrected · 1 invalidated · 1 new.
+Summary: **1 High, 6 Medium, 3 Low**.
 
-## High
+## MC-10 - The night-emergency cooler path fabricates and multiplies the dump loss
 
-### F-H1 — No action ends a cooler-failure event
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/registry/labor.ts#resolve_night_emergency`
+  (`1790-1827`), `src/farmbench/engine/labour-management.ts#resolveNightEmergency`
+  (`273-326`, default at `291-295`), `src/farmbench/engine/dairy-operations.ts#dumpedMilkLossCents`
+  (`1394-1421`)
+- Why: the handler calls `resolveNightEmergency` without a `loss`, so
+  `productLostUnits` defaults to `1`. It then loops over every dairy herd,
+  posts a 1-unit loss per herd, and zeroes each herd's whole `productUnits`.
+  The real held milk is destroyed but only one placeholder unit per herd is
+  valued, charged once per dairy herd regardless of which herd was milked, and
+  the `herdId` argument is ignored on this path.
+- Exact fix: pass each herd's real held units into the loss settlement, honour
+  `herdId` (or settle each herd's own units once), and use the shared
+  once-key `bulk-milk-dump:<herd>:<year>:<day>`.
+- Regression, positive: a cooler emergency removes and values exactly the held
+  milk of the affected herd once.
+- Regression, negative: with two dairy herds, the loss posts twice only if both
+  actually held milk; no herd is wiped without a valued loss.
 
-- Where: [[src/farmbench/engine/livestock.ts#updateLivestock]] (`coolerFailure` from `isEventActive`), [[src/farmbench/tools/registry/animal-care.ts]] (`service_cooler`, `cool_tank`)
-- What: the tick's `coolerFailure` is an event flag; `service_cooler` only sets `herd.cooler.working`. The tank keeps warming 3 C/tick and dumping during the event even after a paid service. `cool_tank` is a one-shot reset that the next tick undoes while the event persists.
-- Fix: have a completed service/repair clear or suspend the `cooler_failure` event for that herd, and expose the event id in `get_dairy_status` so the agent knows the resolving action.
-- Re-verified: `livestock.ts:393-397` still derives `coolerFailure` from `isEventActive`; `animal-care.ts:2049-2089` (`service_cooler`) writes only `candidate.cooler`, and `:2018-2047` (`cool_tank`) only resets `tankTempC`. The night-emergency path (`labor-system.ts:431-449`) also reads the event without clearing it (source-verified).
-- Improved fix: when the service action completes, clear or shorten the herd's `cooler_failure` event (or add a per-herd `coolerServicedUntilTick` that `coolerFailure` honours), and publish `coolerFailureEventId` plus `resolvingAction` in `get_dairy_status`. Regression: servicing during an active event stops the 3 C/tick rise on the next tick; without service the event still runs to expiry.
+## MC-01 - Partial dump removes no held milk; the discount is recoverable
 
-### F-H2 — Partial dumps remove no saleable milk
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`
+  (`473-533`, `526`), `src/farmbench/engine/livestock-tick.ts` finalize
+  (`1781`), `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  (`1269-1279`)
+- Why: at `0 < dumpShare < 1` only new production is throttled; held units
+  stay whole and the sale discount is evaluated at sale time, so a tank that
+  cools before sale recovers the "dumped" share.
+- Exact fix: at Night reduce `productUnits` by `dumpShare` and write down the
+  value under the shared once-key; keep full-dump zeroing as the
+  `dumpShare = 1` case.
+- Regression, positive: a 50% dump halves held units and posts half the value
+  loss; a later sale cannot recover it.
+- Regression, negative: a cool tank leaves units untouched, and a full dump is
+  never double-removed.
 
-- Where: [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] (full-dump loss block), [[src/farmbench/engine/dairy-operations.ts#tankDumpShare]]
-- What: only `dumpShare >= 1` posts `dumpedMilkLossCents` against `heldUnits`. A graded share (0 < s < 1) just scales the next milking's `productUnitsPerHead`; stored milk stays saleable and no loss posts.
-- Fix: apply `dumpShare` to `heldUnits` and post the proportional loss for any positive share, and stamp the share onto the lot so settlement agrees.
-- Re-verified: `livestock-tick.ts:632-658` still guards the loss with `tankDumpShareValue >= 1`, and `livestock-tick-helpers.ts:526` still only scales new production by `(1 - tankDumpShareValue)` (source-verified).
+## MC-02 - Ambient is the daily maximum in every phase
 
-## Medium
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-tick.ts` (`1528-1536`,
+  `ambientC: runWx.tMaxC`), `src/farmbench/engine/weather.ts#DailyWeather`
+- Why: the tank warms toward the day's maximum at Night and dawn, when real
+  ambient is much cooler; warming and production loss are overstated outside
+  the afternoon.
+- Exact fix: pass a phase-aware ambient
+  (`tMinC + (tMaxC - tMinC) * diurnalWeight(phase)`) or resolve an hourly curve
+  from existing normals.
+- Regression, positive: Night warming is lower than afternoon warming on the
+  same day.
+- Regression, negative: the cooler-failure rise is unchanged by the ambient
+  curve.
 
-### F-M1 — (corrected: partially fixed) Head-weighted tank temperature has no multi-herd caller
+## MC-03 - A healthy default cooler cannot hold the target in summer
 
-- Where: [[src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC]], [[src/farmbench/engine/observe.ts]] / [[src/farmbench/engine/observe-views.ts]] call `bulkTankObservation([herd])`
-- What: the shared-tank average across herds never materialises; each read sees one herd.
-- Fix: aggregate all dairy herds drawing the same bulk tank in one `bulkTankObservation` call.
-- Correction: the milk sale path now aggregates: `bulkTankObservation(welfareHerds)` over every dairy herd at `registry-livestock-sales.ts:819-820` (head-weighted at `dairy-operations.ts:352-369`). The claim still holds for the observation/status callers (`observe.ts:309,557`, `observe-views.ts:2653,2676,3667`, `animal-care.ts:1961`), which all pass a one-element array (source-verified). The prompt note "no live caller yet" is stale for the sale path.
-- Improved fix: reuse the same head-weighted authority in the observation/status readouts instead of `[herd]`, and document which herds share a tank (`tankMachineId`) so the aggregation is by tank, not by species.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/dairy-operations.ts#nextTankTempC` (`209-250`),
+  `#COOLER_DEFAULT_CAPACITY_C_PER_TICK` (`260`),
+  `#TANK_PASSIVE_CONDUCTIVITY` (`199`)
+- Why: at 30 C ambient the passive gain is 3.24 C/tick against 1.5 C/tick
+  default removal, so the tank reaches the 9 C full-dump line in roughly four
+  ticks without paid service. The serviced cooler is the intended lever, but
+  there is no passive mitigation and no warning band before the tank is warm.
+- Exact fix: clamp passive gain to cooler capacity while the cooler works
+  (failure keeps its rise), or add a shade/insulation upgrade, plus a 3.5 C
+  pre-warm alert.
+- Regression, positive: on a 30 C day a working default cooler holds at or
+  below 4 C.
+- Regression, negative: with a failed cooler the tank still rises 3 C/tick.
 
-### F-M2 — Cooler-failure authority is split
+## MC-06 - The binary milking gate bypasses the graded dump discount
 
-- Where: [[src/farmbench/engine/livestock.ts#updateLivestock]] (event) vs [[src/farmbench/engine/observe-alerts.ts#dairyAlerts]] (notice scan)
-- What: the tick uses the event; the alert path infers from existing notices. They can disagree, so status can read OK while the tick dumps.
-- Fix: one `coolerFailureFor(state, herd, tick)` accessor shared by both.
-- Re-verified: `livestock.ts:393-397` reads the event, while `observe-alerts.ts:1704-1718` infers `coolerFailure` from same-day `COOLER_FAILURE` notices (source-verified).
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/dairy-operations.ts#milkAndBlock` (`786-843`)
+  vs `#tankDumpShare` (`642-655`), sale gate
+  `registry-livestock-sales.ts:1008-1040, 1269-1279`
+- Why: `milkAndBlock` refuses any tank above 4 C, while the tank and sale paths
+  grade the loss. For a live dairy herd a 4.1 C tank (dump share ~0.02) is
+  refused with `COOLER_FAILURE` instead of selling at the graded discount, so
+  the graded branch is unreachable in that range and the published `dumpShare`
+  disagrees with the gate.
+- Exact fix: use the same graded share at the milking/sale gate and reserve
+  `COOLER_FAILURE` for a full dump.
+- Regression, positive: a 4.1 C tank sells at 98% with the discount recorded.
+- Regression, negative: a 9 C tank is still refused, and SCC/withdrawal blocks
+  are unchanged.
 
-### F-M3 — (corrected: partially fixed) Status dump readout is binary
+## MC-07 - No action ends an active cooler-failure event
 
-- Where: [[src/farmbench/tools/registry/foundation.ts]] (`get_herd_status`)
-- What: reports warm as `(herd.tankTempC ?? 3) > 3 || cooler?.working === false` instead of the graded `dumpShare`.
-- Fix: publish `dumpShare` and `requiredCoolerCapacityCPerTick` from `bulkTankObservation`.
-- Correction: `manage_dairy action=get_dairy_status` now publishes graded `dumpShare`, `requiredCapacityCPerTick` and `holdsTarget` (`animal-care.ts:2281-2289`). Only `get_herd_status` remains binary (`foundation.ts:620-627`), so the original scope is too broad (source-verified).
-- Improved fix: make `get_herd_status` call `bulkTankObservation` for its `dumpShare` too, and remove the duplicated boolean formula.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock.ts` (`393-397`),
+  `src/farmbench/tools/registry/animal-care.ts` `cool_tank` (`1991-2022`) and
+  `service_cooler` (`2023-2062`), `src/farmbench/engine/dairy-operations.ts#nextTankTempC`
+  (`237-244`)
+- Why: the event's active window drives `coolerFailure`; no paid action
+  modifies `state.events`, and removal is zero while the event is active, so
+  service cannot stop the rise and `cool_tank` only resets the temperature
+  until the next tick.
+- Exact fix: have `service_cooler` resolve the active `cooler_failure` event
+  (or add a `servicedTick` suppressing the failure rise) and expose it.
+- Regression, positive: servicing during a failure stops the failure rise on
+  the next tick.
+- Regression, negative: servicing does not remove other events or refund the
+  retainer.
 
-### F-M4 — Tank is clamped down to ambient below target
+## MC-09 - Two dump paths can double-post the same milk loss
 
-- Where: [[src/farmbench/engine/dairy-operations.ts#nextTankTempC]]
-- What: `Math.min(ambient, ...)` lets a cold `tMaxC` push the tank below the 3 C target with no freezing floor or penalty.
-- Fix: floor at a milk-freezing minimum and add a freezing-quality penalty; only use ambient as an upward ceiling.
-- Re-verified: `dairy-operations.ts:241-245` still returns `Math.min(ambient, Math.max(TANK_TEMP_TARGET_C, ...))` (source-verified).
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-tick.ts` (`632-659`),
+  `src/farmbench/tools/registry/labor.ts` (`1790-1827`)
+- Why: both paths post a dumped-milk loss and zero dairy units with no shared
+  once-key.
+- Exact fix: one settlement owner keyed
+  `bulk-milk-dump:<herd>:<year>:<day>` used by both paths (main fix in MC-10).
+- Regression, positive: one loss posting per herd-day regardless of call order.
+- Regression, negative: a second, distinct dump day still posts.
 
-## Low
+## MC-04 - The dump notice reads pre-settlement product units
 
-### F-L1 — [INVALIDATED] `milkSpoilageShare` has no live caller
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-tick.ts` (`613-621` vs `1725-1783`)
+- Why: the notice is built from `updated.productUnits` before the final herd
+  applies the Night zeroing.
+- Exact fix: build the notice from the finalized herd.
+- Regression, positive: a full dump notice reports zero held units.
+- Regression, negative: a partial dump notice still reports the held units.
 
-- Where: [[src/farmbench/engine/dairy-operations.ts#milkSpoilageShare]]
-- What: no call site found in `src/`, so uncollected warm milk does not spoil.
-- Fix: wire it into Night settlement for warm, uncollected lots.
-- Invalidated: `milkSpoilageShare` is now called at `registry-livestock-sales.ts:1148-1152`, where it reduces milk sale revenue by the uncollected-days share. Uncollected warm milk now does spoil economically; only the proposed Night-settlement quantity loss is still absent (the caller is a sale-time revenue haircut). Re-check before re-filing.
+## MC-08 - The profit lens is a proxy, not a settled run
 
-### F-L2 — Ambient is the day's maximum, not the tick's condition
+- Severity: Low
+- Evidence class: source-verified (static-patch lens)
+- Where: `src/farmbench/runner/lifecycle-drivers-environmental.ts#lotLens`
+  (`592-607`) and the `heat-milk-cold-chain-farmer` registration
+  (`910-916`)
+- Why: the lens compares static milk-lot patches, not a 365-day NAV comparison
+  of managed vs unmanaged cold chains.
+- Exact fix: add a fixed-seed reference run asserting the signed NAV
+  difference.
+- Regression, positive: the lens fails if cold-chain management stops paying.
+- Regression, negative: unrelated lenses are unchanged.
 
-- Where: [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] (`ambientC: runWx.tMaxC`)
-- What: a hot afternoon is applied as the whole-day ambient, biasing warming upward on shoulder hours.
-- Fix: use a diurnal or tick-hour temperature for the ambient gap.
-- Re-verified: `livestock-tick.ts:1523-1531` still passes `ambientC: runWx.tMaxC` into `dairyTankTick` (source-verified).
+## MC-11 - The dairy status read gives no enabling tool when the target is missed
 
-## New findings (enhancement pass)
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/registry/animal-care.ts` `get_dairy_status`
+  (`2292-2340`)
+- Why: `holdsTarget: false` and `dumpShare > 0` are published without a
+  `service_cooler`/`cool_tank` hint; `enablingTool` only covers withdrawal and
+  antibiotic cases.
+- Exact fix: add the mitigation enabling tool when `!holdsTarget` or
+  `dumpShare > 0`.
+- Regression, positive: a warm tank read includes the cooling action.
+- Regression, negative: a healthy tank read is unchanged.
 
-### NEW-01 — Per-herd dump settlement and the head-weighted sale gate disagree
+## Prior-run reconciliation
 
-- Severity: Medium.
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/livestock-tick.ts:1523-1533, 632-658` versus
-  `src/farmbench/tools/livestock/registry-livestock-sales.ts:819-820, 1121-1131`.
-- Evidence: the Night tick warms, dumps and posts losses per herd from that
-  herd's own `tankTempC`, while the milk sale gate and price discount use one
-  head-weighted average over all dairy herds (`bulkTankObservation(welfareHerds)`).
-- Impact: one hot herd can be averaged down by cooler herds - its milk sells at
-  a mild discount even though the tick already dumped and charged it - or,
-  conversely, a hot herd's dump charge and the sale discount double-count the
-  same warm tank. The two authorities can never be reconciled by the agent.
-- Fix: use one basis for both. Either the tick settles per herd and the sale
-  gate blocks any herd above the full-dump threshold with a per-herd discount,
-  or the tick uses the same head-weighted tank so warming, dumping and sale all
-  read one number.
-- Regression: positive: with two dairy herds at 3 C and 9 C the sale discount
-  and the posted dump loss describe the same milk; negative: a uniformly warm
-  tank still blocks sale at `dumpShare >= 1` and a cool tank still sells at full
-  price.
-
-## Enhancement pass summary
-
-| ID | Original | Disposition |
-|---|---|---|
-| F-H1 | High | Confirmed (fix improved) |
-| F-H2 | High | Confirmed |
-| F-M1 | Medium | Corrected (partially fixed in the sale path) |
-| F-M2 | Medium | Confirmed |
-| F-M3 | Medium | Corrected (fixed in `manage_dairy`, open in `get_herd_status`) |
-| F-M4 | Medium | Confirmed |
-| F-L1 | Low | Invalidated (live caller at `registry-livestock-sales.ts:1148`) |
-| F-L2 | Low | Confirmed |
-| NEW-01 | — | New (Medium) |
-
-Counts: 5 confirmed, 2 corrected, 1 invalidated, 1 new.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-H1 | High | OPEN | `coolerFailure` still comes from `isEventActive` (`livestock.ts:393-397`); `service_cooler` (`animal-care.ts:2019-2060`) writes only `herd.cooler` and neither clears nor suspends the event. No register fix. |
-| F-H2 | High | OPEN | The loss block is still guarded by `tankDumpShareValue >= 1` (`livestock-tick.ts:632-658`); a graded share only scales new production (`livestock-tick-helpers.ts:526`). No register fix. |
-| F-M1 | Medium | OPEN | Sale path now aggregates `bulkTankObservation(welfareHerds)` (`registry-livestock-sales.ts:853`), but observation/status callers still pass `[herd]` (`observe.ts:309, 557`, `observe-views.ts:2653, 2676, 3667`, `animal-care.ts:1931`). |
-| F-M2 | Medium | OPEN | Tick reads the event (`livestock.ts:393-397`); alerts infer failure from same-day notices (`observe-alerts.ts:1706-1714`). No shared `coolerFailureFor` accessor. |
-| F-M3 | Medium | OPEN | `get_dairy_status` publishes graded values, but `get_herd_status` remains binary: `(herd.tankTempC ?? 3) > 3 || cooler?.working === false` (`foundation.ts:653-656`). |
-| F-M4 | Medium | OPEN | `nextTankTempC` still returns `Math.min(ambient, Math.max(TANK_TEMP_TARGET_C, ...))` with no milk-freezing floor or penalty (`dairy-operations.ts:245-248`). |
-| F-L1 | Low | BY-DESIGN | Invalidated: `milkSpoilageShare` is applied as a sale-time revenue haircut (`registry-livestock-sales.ts:1186-1190`); the proposed Night quantity-loss variant was not the stated defect and remains absent. |
-| F-L2 | Low | OPEN | `ambientC: runWx.tMaxC` is still applied as every tick's ambient rather than a diurnal/tick-hour value (`livestock-tick.ts:1529`). |
-| NEW-01 | Medium | OPEN | Per-herd Night dump settlement (`livestock-tick.ts:632-658`) still disagrees with the head-weighted sale gate/discount (`registry-livestock-sales.ts:853, 1156-1169`); no shared basis. |
-
-Counts: 9 dispositioned - 0 fixed, 0 duplicate, 1 by-design, 0 deferred, 8 open, 0 needs-runtime.
-<!-- closure-pass:end -->
+- MC-05 (`holdsTarget` ignoring condition/thermostat) **no longer reproduces**:
+  `get_dairy_status` now reads the cooler through `coolerForHerdWithTank`
+  (`animal-care.ts:1920-1934`), which applies tank condition and thermostat
+  lapse.
+- The prompt note "`headWeightedTankTempC` has no live caller" is stale:
+  `bulkTankObservation` calls it and is used by the observation, the sale gate
+  and `get_dairy_status` (`dairy-operations.ts:515-528`,
+  `observe-views.ts:3487, 4686`, `registry-livestock-sales.ts:944`,
+  `animal-care.ts:1934`). The status dump share is therefore graded, not
+  binary; the binary gate that remains is `milkAndBlock` (MC-06).
+- MC-01, MC-02, MC-03, MC-04, MC-06, MC-07, MC-08 and MC-09 still reproduce.
+  MC-10 and MC-11 are new in this audit.

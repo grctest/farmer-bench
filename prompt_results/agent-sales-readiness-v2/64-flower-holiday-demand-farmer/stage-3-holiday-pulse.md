@@ -1,30 +1,39 @@
 # Stage 3 - Holiday pulse
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **advisory-only / economically inert** (F64-1).
+Does `seasonalMarketFactor` place a flower-specific holiday pulse into the quoted close on
+the documented days, or does the flower crop have no profile at all?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, read `get_market_prices`
+  on days 30, 45, 60, 130, 250 and compare `pricesCents.cut_flowers` with the profile target.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Flower profile exists | `cut_flowers` `preHarvestPeakDay: 45`, `harvestPeakDay: 250` | `src/farmbench/engine/markets.ts:382` | source-verified |
-| Sunflower profile | `preHarvestPeakDay: 130`, `harvestPeakDay: 215` | `src/farmbench/engine/markets.ts:388` | source-verified |
-| Pulse amplitude | `PRE_HARVEST_PREMIUM = 0.04`, `HARVEST_DISCOUNT = 0.1` | `src/farmbench/engine/markets.ts:409` | source-verified |
-| Gaussian width | sigma 45 (pre-harvest), 36 (harvest) | `src/farmbench/engine/markets.ts:490` | source-verified |
-| Harvest windows | cut flowers Jun 1 - Sep 20; sunflowers Jul 5 - Sep 25 | `src/farmbench/catalog/data/crops/cut_flowers.json:9`; `src/farmbench/catalog/data/crops/sunflower_flowers.json:9` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` :343-455 - flower rows
+  :438-454 (`cut_flowers` peak 45/250, `sunflower_flowers` peak 130/215, unit bunch).
+- `src/farmbench/engine/markets.ts#seasonalMarketFactor` :547-571 -
+  `PRE_HARVEST_PREMIUM = 0.04`, `HARVEST_DISCOUNT = 0.1` (:485-486), Gaussian widths 45/36.
+- `src/farmbench/engine/events.ts:496` and `events-breadth.ts:28` - the random
+  `price_spike` event (not holiday-keyed).
 
-`seasonalMarketFactor` returns `1 + 0.04*preHarvestPulse - 0.1*harvestPulse`, where each pulse is a Gaussian around the peak day. For cut flowers the pre-harvest peak (day 45, mid-February) is far outside the June-September cut window (roughly days 152-273). At day 152 the pre-harvest pulse is `exp(-0.5*((152-45)/45)^2) ~= 0.06`, so the factor adds about 0.24% - effectively zero. The sunflowers peak at day 130, before their July cut window (day ~186+), with the same collapse. There is also no demand curve: the pulse is a price multiplier only, and the florist demand headroom (`floristDemandCapBunches`, `flower-enterprise.ts:219`) is drawn uniformly from the seed with no holiday term.
+## Verdict: advisory-only
 
-## What works
+The flower crop **has** a profile (the prompt's suspicion is stale), and the Valentine's
+and Mother's Day days are placed at day 45 and day 130. But the "holiday pulse" is not a
+distinct mechanic:
 
-The seasonal function and the profile plumbing are correct and deterministic.
+- It is the same generic pre-harvest premium curve every crop receives: a Gaussian lift of
+  at most `+4%`, with a 45-day width. There is no holiday calendar, no flower-specific
+  demand multiplier and no holiday-keyed event; `price_spike` is random.
+- With daily volatility of about `sqrt(0.006^2 + 0.012^2) ~= 1.3%`, a 4% seasonal lift is
+  only about three daily standard deviations peak-to-trough and is dwarfed by the -10%
+  harvest discount at day 250. The comment's "gift-holiday demand pulse" is a label on the
+  generic curve, not a modelled demand spike.
+- The magnitudes are provisional and uncalibrated.
 
-## What is broken
+Fix: give flowers a holiday-specific demand term (a keyed calendar multiplier or event)
+with a published magnitude, and calibrate it against a flower buyer quote; keep the
+generic pre-harvest curve for the ordinary season.
 
-The holiday pulse lands before any flower inventory can exist and is not linked to demand, so the "holiday demand spike" cannot be captured (F64-1, F64-2).
-
-## Fix
-
-Place flower peaks inside (or just before) the cut windows and make `settle_florist_demand` headroom respond to the seasonal factor. Regression: at a chosen holiday day inside the cut window the close is measurably above the base, and the demand cap for that day exceeds the off-season cap.
+Findings: F64-01.

@@ -1,21 +1,16 @@
-# Gate 7 — Recoverable at real cost (grape vineyard)
+# Gate 7 — Recoverable at real cost
+
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
 ## Trace tuple
 
-| Element | Current source | Evidence | Verdict |
-|---|---|---|---|
-| Prune | Paid, windowed, once per year (`perennial-blocks.ts:431-475`); clears frost injury stamp (`456-472`) | source-verified | Pass |
-| Thin | Paid, windowed, once per year; sets load (`478-521`) | source-verified | Pass |
-| Harvest | One real record per year; `ALREADY_HARVESTED` on duplicate (`873-882`) | source-verified | Pass |
-| Sell | Book value, refusal and lien gates (`1001-1124`) | source-verified | Pass |
-| Remove | Releases structure, credits resale salvage (`1193-1272`) | source-verified | Pass |
-| Bounded once-only | Prune/thin guard `lastPruneYearIndex === yearIndex` / `lastThinYearIndex === yearIndex` → `PRECONDITION_FAILED` (`446-448,497-499`) | source-verified | Pass |
-| No free restoration | Prune clears frost injury but does **not** restore lost yield history, age or grade; harvest recomputes from current factor | source-verified | Pass |
-
-## Cost arithmetic (1 acre)
-- Prune `28,000¢`; thin `26,000¢`; harvest owner hours `3`; remove `2` owner hours.
-- Removal salvage after 12 months wear ≈ `0.94 × 2,200,000 = 2,068,000¢`, not full establishment.
-
-## Gate verdict
-**Pass.** Every recovery is reachable, charged once, and bounded; no action restores full grade
-or establishment value for free.
+| Element | Evidence |
+|---|---|
+| Public recovery actions | Dormant prune (clears injury), thin, removal, disposal |
+| Handler | `pruneBlock`, `thinFruit`, `removeBlock`, `disposePerennialFruitLot` |
+| Cost | Prune 28,000¢/ac; thin 26,000¢/ac; disposal 2,500¢ flat; removal returns resale |
+| Bounded once-only | Prune once per dormant season; thin once per year; disposal whole-lot |
+| Residual damage | Lost history/biennial state and missed windows are not restored; disposal recovers nothing |
+| Free-credit check | Same-year harvest + removal charges the salvage (`sameYearRemovalChargeCents`) |
+| Exact source symbol | `pruneBlock`, `removeBlock` |
+| Evidence class | source-verified |

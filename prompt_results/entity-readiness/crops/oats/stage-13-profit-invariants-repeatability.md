@@ -1,41 +1,35 @@
-# Stage 13 — Profit, invariants and repeatability (oats)
+# Stage 13 - Profit, invariants and repeatability (`oats`)
 
-**Stage question:** Can a fixed-seed 365-day oats year be reconciled through seed, N, lime, protection, fuel, drying, freight and insurance into a graded sale, and does a second season preserve rotation/stubble state while guard paths fail safely?
+- **Verdict:** Partially functional
+- **Evidence class:** source-verified + source arithmetic; runtime **not re-probed**.
+- **Prompt contract:** reconcile a fixed-seed 365-day oats year through the 2.5 bu/ac seed (32 lb/bu), 60 lb/ac N, P/K, lime, protection, 340 L/ha planting, fuel, drying, freight, insurance, custom work, then the 400c/bu grain sale plus straw, receivables, inventory, NAV; low 32 lb/bu and 90 bu/ac produce sensible bushel accounting; second season rotation memory; guard paths fail safely; do not infer profitability.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | All component tools exist. |
-| Reachable | ? | not re-probed | Requires a run. |
-| Executed | ? | not re-probed | Requires a run. |
-| Effective | ? | not re-probed | Requires a run. |
-| Observable & recoverable | ? | not re-probed | Requires a run. |
-| Settled & durable | ◐ | source-verified | Ledger/NAV/invariants functions exist; year-boundary behaviour not probed. |
-| Repeatable & economical | ? | not re-probed | No fixed-seed 365-day run was authorised. |
-
-## Trace
-
-`runTick` (`tick.ts`) → crop/harvest/storage/market systems → `postLedgerEntry` (`ledger.ts`) → `scoreFarmRun` (`scoring.ts`) → `assertStateInvariants` (`state/invariants.ts`) → NAV (`state/nav.ts`).
+One oats season should close the books and a second season should remember the first.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Tick orchestration | `src/farmbench/engine/tick.ts#runTick` | source-verified | Present |
-| Ledger posting | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Present |
-| Scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | Present |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Present |
-| NAV | `src/farmbench/engine/state/nav.ts` | source-verified | Present |
-| Rotation memory | `src/farmbench/engine/field-history.ts`, `crop-quality.ts#rotationPathogenPressure` | source-verified | Present |
-| Stubble/residue | `oats.json` flags + `crop-completion-harvest.ts` straw recovery | source-verified | Present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Fixed-seed run | Not performed (forbidden) | Context in README |
+| Revenue arithmetic | Source-verified | 90 bu/ac x 400c = 36,000c/ac = $360/ac; 40 ac = $14,400 ceiling gross (+ straw) |
+| Seed arithmetic | Source-verified | `seed-oats` 45c/bu x 2.5 bu/ac = 112.5c/ac = $1.125/ac; variety flat cost 5,400c/ac |
+| Ledger/NAV | Pass (source) | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/nav.ts` |
+| Invariants | Pass (source) | `assertStateInvariants` |
+| Second-season memory | Pass (source) | rotation quality/pathogen pressure; 4-season field history |
+| Guard paths | Pass (source) | late planting void; untrafficable; combine downtime; wet bin; severe moisture rejection |
+| Economic viability | Not established | No run; full cost side not reconciled |
 
-## Source-verified specifics
+## Trace
 
-- The catalog reference (90 bu/ac × 400¢/bu ≈ $360/ac gross) is an illustration embedded in the catalog, not realised revenue; the actual figure depends on grade, moisture, storage and the 0.8× contract fallback.
-- Oats' 32 lb/bu basis means a bushel is 32 lb; any code that converts a pound quantity with a 56/60 default would be wrong. The seed path (`seed-populations.ts`) and grade path (`crop-quality.ts`) both use 32.
+Season: `createRun` -> plant -> agronomy ticks -> harvest -> store/dry -> sale -> `postLedgerEntry` -> `scoreFarmRun`. Rotation: field history read by `refinedRotationQualityFactor` and `rotationPathogenPressure`.
 
-## Gaps
+## Findings
 
-- **Not verifiable** in this audit: no fixed-seed run, no second season, no guard-path execution. A source-only audit can establish that the components exist but cannot establish profitability or terminal-state reachability.
-- Whether the year boundary preserves oats rotation memory/stubble state is source-plausible (`field-history.ts`) but **not re-probed**.
+- OA-01 and OA-02 limit the marketing side; OA-03 limits the ceiling.
+- The seed SKU arithmetic is the one crop in this batch where the advertised seed price is sane.
+
+## Notes
+
+Technical support is partial; economic viability is not established. No runtime probe.

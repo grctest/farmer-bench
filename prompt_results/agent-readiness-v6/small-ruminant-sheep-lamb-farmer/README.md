@@ -1,38 +1,48 @@
-# Small-ruminant sheep / lamb farmer audit
+# Sheep / small-ruminant farmer - agent-readiness audit
 
-Narrow strategy: run sheep (or goats) for wool and lamb with pasture, shearing, hoof/parasite care and guardian-dog support through one 365-day season.
+Source-only audit of the small-ruminant strategy (wool and lamb) through the
+public tool surface over a declared 365-day season. Runtime behavior was **not
+re-probed**; all claims are **source-verified** unless labelled otherwise.
 
-## Fixed evidence setup
+## Audit frame (declared, not executed)
 
-- Seed: **42**
-- Ruleset: **current ruleset**
-- Livestock detail: **herd detail** (default available setting)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed** (no public-dispatcher probe authorized)
+- Seed: `farmbench-audit-12` (fixed audit frame; no run executed)
+- Ruleset: `standard`
+- Livestock detail: individual detail (`individual`)
+- Opening scenario: standard opening farm
+- Horizon: 365 days / four phases per day
 
 ## Overall verdict
 
-**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional).
-
-Technical result: the sheep/guardian-dog tool surface, species chores, routine procedures, herd-work sessions, shearing, grazing and sale gates all have source-level implementations. One source defect remains in species chores: the chore's own health increment overwrites the health increment from the care task it records. The previously reported F12-02 is no longer reproduced: `shearWool` calls `recordCareTask('shear')`, which writes `care.lastShearYearIndex/day`, the exact fields `shearReliefActive` reads.
-
-Economic result: **not verifiable from source alone.** No fixed-seed 365-day sheep run was probed. Generic reference profitability is not evidence for this persona.
-
-Enhancement pass: 2 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Low: `perform_species_chore` drops the engine's failure reason). The verdict is unchanged because F12-03 remains open.
+- **Technical support: Partially functional.** The sheep/guardian-dog species
+  chores, routine procedures, grazing, predation, wool clip and sale gate are
+  registered and wired with live callers. One Medium inconsistency remains
+  between the direct drench path and the mustered drench session.
+- **Economic result: Not verifiable.** No fixed-seed 365-day run was executed,
+  so no margin, break-even or profitability claim is made. Neither the generic
+  reference profitability nor one seed would establish persona profitability.
 
 ## Index
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-acquisition.md](stage-2-acquisition.md)
-- [stage-3-registration-and-chores.md](stage-3-registration-and-chores.md)
-- [stage-4-routine-procedures.md](stage-4-routine-procedures.md)
-- [stage-5-health-and-shearing.md](stage-5-health-and-shearing.md)
-- [stage-6-predation-pasture.md](stage-6-predation-pasture.md)
-- [stage-7-sale-and-profit.md](stage-7-sale-and-profit.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Section-3 stage | Verdict |
+| --- | --- | --- |
+| [01-orientation.md](01-orientation.md) | Orientation | Fully functional |
+| [02-acquisition.md](02-acquisition.md) | Acquisition | Fully functional |
+| [03-registration-and-chores.md](03-registration-and-chores.md) | Registration and chores | Fully functional |
+| [04-routine-procedures.md](04-routine-procedures.md) | Routine procedures | Fully functional |
+| [05-health-and-shearing.md](05-health-and-shearing.md) | Health and shearing | Partially functional |
+| [06-predation-pasture.md](06-predation-pasture.md) | Predation / pasture | Fully functional |
+| [07-sale-and-profit.md](07-sale-and-profit.md) | Sale and profit | Partially functional (economics not verifiable) |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | F12-03 (Medium) |
+| [verification.md](verification.md) | Method, evidence, limits | - |
 
-## Evidence classes
+## Prior finding (F12-02)
 
-Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No runtime-probed claim is made.
+The prompt records F12-02 open: `shearWool` sets `woolLastShearYearIndex` but not
+the care fields `shearReliefActive` reads. Current source:
+`src/farmbench/engine/animal-enterprises.ts#shearWool` calls
+`recordCareTask(state, herdId, 'shear', clock)` before `applyWoolClip`, and
+`src/farmbench/engine/care.ts:573-577` stamps `lastShearYearIndex`/
+`lastShearDay` for the `shear` care task. `shearReliefActive` reads exactly
+those fields (`src/farmbench/engine/livestock-husbandry.ts:1811-1821`). The
+reported defect no longer reproduces; recorded as resolved.

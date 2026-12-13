@@ -1,30 +1,19 @@
-# Stage 6 - Donation boundary
+# Stage 6 - Donation boundary: can an unsound cull lot be laundered through the food bank?
 
-Does `lotConsumptionBlock`/`UNSOUND_LOT_GRADES` stop an unsound cull lot from being laundered through
-the food-bank donation outlet for standing credit?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, `donate { neighbourId, product: 'cut_flowers', lotId: <cull lot>, quantity }` and diff standing, cash and inventory. Seed 1. No observed result is claimed.
 
-**Fully functional.** Cull is an unsound grade and the donation outlet reads the shared gate.
+## Source inspected
 
-## Evidence matrix
+- `donate` (`tools/registry/community.ts:1380-1470`) resolves the lot with `resolveDonationLot` and re-checks the shared gate at gift time: `lotConsumptionBlock(...) ?? neighbourSaleBlock(...)` (`:1455-1465`).
+- `resolveDonationLot` (`engine/community.ts:307-326`) prefers a lot that passes `donationOutletDecision` but resolves an explicit id verbatim.
+- `donationOutletDecision` -> `sharedOutletLotBlock(lot, clock, 'donation')` -> `lotConsumptionBlock` -> `lotGradeHoldQuarantineBlock`, which returns `UNSOUND_LOT` for grade `cull` (`food-safety.ts:551-588`).
+- Refused flower lots are instead disposed at cost: `disposeRefusedLotForDonation` calls `disposeFlowerLot` (`tools/registry/community.ts:221-260`, `flower-enterprise.ts:665-720`, 25c/bunch).
+- `foodBankIntakeOf` / `deriveDonationTransferId` bound the window and replay (`community.ts:253-280`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Unsound set | includes `cull` | `src/farmbench/engine/food-safety.ts:480-489` | source-verified |
-| Gate | `lotGradeHoldQuarantineBlock` first | `food-safety.ts:816-825` | source-verified |
-| Shared outlet | `sharedOutletLotBlock(..., 'donation', ...)` | `food-safety.ts:904-919` | source-verified |
-| Donation outlet | food-bank intake reads the gate | `lat.md/community-welfare.md:25`; `src/farmbench/engine/community.ts` donation path | source-verified |
-| Transfer id | engine-derived | `src/farmbench/engine/community.ts#deriveDonationTransferId` | source-verified |
+## Assessment
 
-## What works
+Works: an unsound cull flower lot is refused for standing and exits through a costed disposal; no standing is granted. No finding.
 
-- A cull flower lot is `UNSOUND_LOT` at donation, so no standing credit can be earned from it.
-
-## What is broken
-
-- Nothing in this stage.
-
-## Fix
-
-None. Keep `cull` in `UNSOUND_LOT_GRADES`.
+Runtime: not re-probed.

@@ -1,79 +1,57 @@
-# Findings and fixes — live animal auction farmer
+# Findings and fixes - 43 live animal auction farmer
 
-Ranked Critical / High / Medium / Low. No Critical or High findings. Runtime was not probed.
+Verdict: **partial**. A successful auction really settles commission, shrink, yardage and transport into cash, and the bid ladder is seeded. But a reserve failure records no loss, and the reserve and fees are invisible and caller-uncontrollable. Severities: **2 high, 6 medium, 4 low**. Source-only audit: runtime not re-probed.
 
----
+## High
 
-## F43-1 (Medium) — The agent cannot set a reserve; `reserveCentsPerHead` is ignored
+### H1 - A reserve-failed auction records no loss
+- Evidence: `auctionSale` returns `RESERVE_NOT_MET` with zero settlement (`src/farmbench/engine/livestock-processing.ts:729-741`); the handler returns `AUCTION_UNSOLD` with unchanged state and no ledger/notice/movement (`src/farmbench/tools/livestock/registry-livestock-depth.ts:431-435`).
+- Fix: post an unsold cost (yardage + transport) to `losses`/`cash`, record a movement/notice and return `lossCents`.
 
-- **Evidence class:** source-verified
-- **Exact location:** `manageLivestockDepth` auction branch, `src/farmbench/tools/livestock/registry-livestock-depth.ts:384-390` (`auctionIgnoredArgs` includes `reserveCentsPerHead`) and :409-411 (reserve is always `welfareAdjustedAuctionBaseCentsPerHead * AUCTION_RESERVE_FRACTION`).
-- **Why it matters:** the prompt persona sets a reserve, and reserve choice is the central decision in a sealed-bid auction. The tool silently discards it (echoed as `ignoredArgs`), so the advertised capability is not real and the agent cannot protect a price floor.
-- **Exact fix:** accept a caller reserve, clamp it to a published band (e.g. 0.5×–1.5× the engine base), never allow it to exceed the engine base by more than the band, and report the applied value. Keep `commissionBps`/`shrinkPct`/`yardageCentsPerHead`/`bidSpreadFraction` ignored.
-- **Positive regression:** pass a reserve within the band; assert `appliedReserveCentsPerHead` equals it and a bid below it yields `AUCTION_UNSOLD`.
-- **Negative regression:** pass a reserve above the band; assert it is clamped (or rejected) and echoed in `ignoredArgs`, and that the cash/head outcome is unchanged from the clamped value.
-- **Re-verified:** `reserveCentsPerHead` still appears in `auctionIgnoredArgs` (registry-livestock-depth.ts:384-390) and the applied reserve is still `welfareAdjustedAuctionBaseCentsPerHead * AUCTION_RESERVE_FRACTION` (:409-411) (`source-verified`). Fix needs improvement: a clamped caller reserve must also feed `get_processor_queue`-style guidance, and the auction result should echo the applied reserve (see F43-4).
+### H2 - The reserve is engine-set, private and invisible to the agent
+- Evidence: `AUCTION_RESERVE_FRACTION = 0.85` is a non-exported local (`registry-livestock-depth.ts:89`) consumed at `:420-422`; a caller `reserveCentsPerHead` is echoed as ignored (`:371-380`); no read returns the reserve.
+- Fix: export/publish the reserve and add a bounded reserve argument (or state explicitly that it is engine-set), and expose it in `get_auction_quote`.
 
----
+## Medium
 
-## F43-2 (Medium) — A below-reserve auction records no loss
+### M1 - `AUCTION_UNSOLD` names no recovery tool
+- Evidence: `registry-livestock-depth.ts:431-435` returns only the `AuctionResult`.
+- Fix: add `enablingTool` and reserve/bid figures.
 
-- **Evidence class:** source-verified
-- **Exact location:** `auctionSale` failure returns at `src/farmbench/engine/livestock-processing.ts:728-746`; the tool returns `AUCTION_UNSOLD` with untouched state at `src/farmbench/tools/livestock/registry-livestock-depth.ts:421-427`.
-- **Why it matters:** the prompt's lens requires reserve failure to record a real unsold loss. Currently there is no yardage, no listing fee, no ledger entry and no buyer-standing effect, so a failed auction is economically identical to never trying. That is also exploitable in the reverse direction: the agent learns nothing and pays nothing for a failed attempt.
-- **Exact fix:** on `RESERVE_NOT_MET`/`NO_BIDS`, post the ring yardage (and any published listing fee) to `losses`/`cash` once, and apply a small buyer-standing/consignment penalty keyed to the attempt. Return the posted amount in `AUCTION_UNSOLD` data.
-- **Positive regression:** a reserve-failed auction posts exactly the yardage/listing fee and leaves the herd intact.
-- **Negative regression:** a reserve-met auction does not double-charge the unsold fee, and two failures post two separate fees (or one per attempt) without replay.
-- **Re-verified:** `auctionSale` still returns zero fees/net on `RESERVE_NOT_MET`/`NO_BIDS` (livestock-processing.ts:707-746) and the tool still returns `AUCTION_UNSOLD` with the untouched `state` (registry-livestock-depth.ts:421-427) (`source-verified`). Improved fix: key the unsold fee with `postOnceKeyedLedgerEntry` (engine/ledger.ts, as used at value-added-processing.ts:1043-1049) on a stable attempt key, and charge yardage per pen or per head deliberately - the current fee schedule charges `yardageCentsPerHead * head` on a sale, so a failed large lot must not accidentally post a larger penalty than a successful one unless that is the intent. This fix collides with F43-1: once a caller can choose a reserve, a caller can force a failure and the fee; clamp the reserve band and document who pays.
+### M2 - The auction action is missing from the tool description
+- Evidence: `manage_livestock`'s action list omits `auction` (`src/farmbench/tools/livestock/livestock.ts:99-105`), though the handler supports it (`registry-livestock.ts:416-419`).
+- Fix: document the action (and `processor_delivery`/`processor_queue`).
 
----
+### M3 - The pre-listing quote uses a different price basis
+- Evidence: `get_auction_quote` prices from `defaultCullPriceCentsPerHead` (`src/farmbench/tools/registry/quotes.ts:585-597`), while the sale uses `auctionBookValueCentsPerHead` × welfare × grade × genetics (`registry-livestock-depth.ts:395-422`).
+- Fix: share the base computation.
 
-## [INVALIDATED] F43-3 (Low) — `auctionBidsFromPrice` is published with no live caller
+### M4 - No buyer-standing effect on an auction sale
+- Evidence: the movement carries `counterpartyId` (`registry-livestock-depth.ts:445`) but no `recordBuyerSale`/reputation write follows (`:437-480`).
+- Fix: record the sale in the counterparty authority.
 
-**Invalidated in the enhancement pass:** `auctionBidsFromPrice` is imported and called by the `get_auction_quote` read tool at `src/farmbench/tools/registry/quotes.ts:31` and `:574` (`auctionBidsFromPrice({head, priceCentsPerHead: referenceCents, seedDraws: [0.25, 0.5, 0.75]})`), so it is not dead code. The auction outlet still uses `auctionBidsForState` (registry-livestock-depth.ts:403), so the two-ladder distinction below remains factually true, but there is no defect to fix.
+### M5 - Transport discounts proceeds without a freight cost; shrink is a private literal
+- Evidence: `transport.payoutMultiplier` scales net proceeds (`registry-livestock-depth.ts:429`; `livestock-processing.ts:595-643`); `AUCTION_SHRINK_PCT = 2.5` is private (`registry-livestock-depth.ts:88`).
+- Fix: model freight as a cost and derive/publish shrink.
 
-- **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/engine/livestock-processing.ts:1178-1185`; the live outlet calls `auctionBidsForState` at `src/farmbench/tools/livestock/registry-livestock-depth.ts:403`.
-- **Why it matters:** the brief treats a published helper with no caller as a defect. A reader following the prompt's citation may believe the fixed-spread ladder is what runs, when the live path uses the standing-derived spread.
-- **Exact fix:** either delete `auctionBidsFromPrice` or have it delegate to `auctionBidsForState` with a default state; update the prompt/doc citation.
-- **Positive regression:** the live auction's `appliedBidSpreadFraction` equals `auctionSpreadFractionForState(state)`, not the flat 0.16.
-- **Negative regression:** no second ladder can be reached by any caller-supplied spread.
+### M6 - A zero-net sale still removes the animal
+- Evidence: the ledger posts `result.netCents` with no minimum-proceeds guard (`registry-livestock-depth.ts:461-480`).
+- Fix: refuse non-positive net proceeds unless explicitly accepted.
 
----
+## Low
 
-## F43-4 (Low) — `AUCTION_RESERVE_FRACTION` is private and not observable
+### L1 - Duplicate commission default
+- Evidence: `auctionSale` defaults to literal `200` (`livestock-processing.ts:687`) instead of `AUCTION_BASE_COMMISSION_BPS` (`:47`).
+- Fix: use the constant.
 
-- **Evidence class:** source-verified
-- **Exact location:** `src/farmbench/tools/livestock/registry-livestock-depth.ts:88` (module-private const) used at :410.
-- **Why it matters:** the prompt asks whether the reserve fraction is consumed (it is) but an agent has no way to learn the effective reserve or guidance before selling. It is also not in `lat.md` as a published band.
-- **Exact fix:** export it from the engine, surface `reserveCentsPerHead` and `reserveFraction` in the auction result and in an observation/alert, and cite it in [[lat.md/livestock-systems]].
-- **Positive regression:** the result reports the reserve actually used and it equals base × fraction.
-- **Negative regression:** a caller cannot change the fraction.
-- **Re-verified:** `AUCTION_RESERVE_FRACTION = 0.85` is still a module-private const at registry-livestock-depth.ts:88 and is consumed at :409-411; the result data still omits it (the `OK` payload at :472-497 has no reserve field) (`source-verified`).
+### L2 - The documented bid helper is not the sale's generator
+- Evidence: `auctionBidsFromPrice` is used by the quote read (`quotes.ts:592`); the sale uses `auctionBidsForState` (`registry-livestock-depth.ts:414`).
+- Fix: document the sale authority.
 
----
+### L3 - Bids come from three fixed bidders
+- Evidence: `auctionBidsAtSpread` defaults to `buyer-a/b/c` (`livestock-processing.ts:1134-1158`).
+- Fix: derive bidders from buyer demand or standing.
 
-## F43-5 (Low) — Exported action list omits `auction` and has no consumer
-
-- **Evidence class:** source-verified
-- **Exact location:** `MANAGE_LIVESTOCK_ACTIONS` at `src/farmbench/tools/livestock/registry-livestock.ts:3361-3392`; no other `src` reference (searched `src/farmbench/tools`).
-- **Why it matters:** `manageLivestockDepth` handles `auction` (registry-livestock-depth.ts:267), but the exported enum does not list it and nothing consumes the enum. Discoverability of the auction action therefore depends on free-form action text, and the constant is dead advertising.
-- **Exact fix:** add `'auction'` (and `'processor_delivery'`, `'growth'`, `'genetics'` if handled) to the list and either consume it in the `manage_livestock` schema/description or remove it.
-- **Positive regression:** the tool description/action enum includes `auction` and the dispatcher accepts it.
-- **Negative regression:** an unknown action still returns `VALIDATION_ERROR`.
-- **Re-verified:** `MANAGE_LIVESTOCK_ACTIONS` at registry-livestock.ts:3361-3392 still lacks `auction` (and `processor_delivery`) and still has no consumer in `src`; `manageLivestockDepth` still handles `auction` at registry-livestock-depth.ts:267 (`source-verified`).
-
----
-
-## Enhancement pass summary
-
-| Disposition | Findings |
-|---|---|
-| Confirmed | F43-1 (Medium), F43-2 (Medium), F43-4 (Low), F43-5 (Low) |
-| Corrected | none |
-| Invalidated | F43-3 (has a live caller at quotes.ts:574) |
-| Superseded | none |
-| Needs-runtime | none (all claims re-derived from source) |
-| New | none |
-
-Runtime was not re-probed: no dispatcher probe was authorized, so proceeds and the unsold loss remain `not re-probed` under seed 42 / "standard diversified farm" / 365 days.
+### L4 - The receipt has no ledger entry id
+- Evidence: the payload (`registry-livestock-depth.ts:482-510`) reports the settlement but not the posting id.
+- Fix: return the ledger entry id.

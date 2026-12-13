@@ -1,24 +1,16 @@
 # Stage 1 - Orientation
 
-Does the agent see automation profiles, power status and service state before each night?
+## What the agent can see
 
-## Evidence matrix
+- `get_automation_status` (`src/farmbench/tools/registry/operations.ts:776-830`, domain `operations`, phase `*`): rules, engine asset-effect classes (`AUTOMATION_ASSET_EFFECTS`), exchange capabilities, each asset with `wornOut`, `serviceDue`, `enablingTool`, profiles, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, labour hours, `service` observation, condition alerts and the security note.
+- `get_power_status` (`operations.ts:882-950`): power state, `available: powerAvailable(state)`, generator kW/fuel, auto transfer, switch condition, low-reserve alert, export quote and `lastNightExecutions` (the Night pass log).
+- Observation alerts for worn-out/service-due assets (`automationAssetConditionAlerts` -> `observe-views.ts:4429`) and paused automation under an outage (`pausedAutomationAssetsForState` -> `observe-views.ts:2242`).
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | `get_automation_status`, `get_power_status`. |
-| Registration/availability | Both are registered operations tools (`src/farmbench/tools/registry/operations.ts:734-779`). |
-| Handler | Status returns each asset (kind, linked id, condition, `wornOut`, `serviceDue`, enabling tool), all profiles, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, labour, service observation, condition alerts and security state (`src/farmbench/tools/registry/operations.ts:742-777`). |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Reads the same state the Night loop consumes. |
-| Persisted state/invariants | Reads `extendedSystems.automationAssets`, `power`, `automation.rules`. |
-| Observation/alert | `automationServiceObservation` and `automationAssetConditionAlerts` (`src/farmbench/engine/automation-assets.ts:600-679`). |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/tools/registry/operations.ts` (`get_automation_status`); `src/farmbench/engine/automation-assets.ts#automationServiceObservation`. |
-| Evidence class | source-verified. |
+## What works
 
-## Trace
+Before each night the agent can see the profile of each asset, its condition/service state, total load vs backup capacity, whether automation currently has power, and the previous night's execution log. That satisfies the orientation stage.
 
-Before Night the agent can see which assets are installed, their condition and service-due status, the rated load versus backup capacity, the labour still required, and whether cameras are powered. Power status is a separate tool. The Evening prompt names the Night-resolving tools (`lat.md/scheduler.md#Standing night automations`).
+## What is missing
 
-This stage is functional.
+- `backupCapacityKw` reports raw `generatorKw` without `generatorInfrastructureFactor`, so it can overstate usable backup when the generator infrastructure has failed (F1).
+- The Night execution log is overwritten each night (`lastAutomationNight`), so there is no short history to reconcile a disputed wear charge (F4 note).

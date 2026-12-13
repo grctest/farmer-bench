@@ -1,39 +1,37 @@
-# Calibration waiver scope readiness audit
+# Calibration waiver scope - fresh audit
 
-Lens: whether deviation reviews can keep a calibration band green past their scope (wrong range, wrong source version, expired).
+- Prompt: `prompts/extra-prompts/validity/04-calibration-waiver-scope-farmer.md`
+- Output: `prompt_results/agent-extra-readiness/validity/calibration-waiver-scope/`
+- Evidence mode: **source-verified only**. Per the re-run rules no app, dispatcher probe, full suite or live provider was run; runtime behaviour is "not re-probed".
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+The scoped-review machinery inside `calibration.ts` is real: a review is matched by band id and source id, its signed-off observation range is enforced, and an `expiresOn` before the comparison date stops the waiver. But the scope is weaker than the docs claim. The comparison date is a hardcoded constant (`2026-11-14`) that no production caller overrides, so expiry is frozen in time; `sourceVersion` is checked against one global constant rather than the band's source edition; and every scope field is optional, so a review with no range or expiry waives the band forever. Most importantly, the V8 publication gate consumes caller-supplied `waived: true` booleans and never consults the review registry, so the whole scope check can be bypassed from the public `farmbench validity` path.
 
-- Technical result: the scoped-review logic in `deviationReviewFor` is real and exercised by the calibration report. It rejects a review for a different band or source id, an observation outside `observedMin`/`observedMax`, and a review whose `expiresOn` is before the supplied `asOf` (`src/farmbench/validity/calibration.ts:1578-1611`). `calibrationAcceptanceGate` fails closed on an unreviewed deviation (`calibration.ts:1409-1462`), and `scripts/calibration-report.ts` exits nonzero when the gate is not ok (`scripts/calibration-report.ts:1351-1359`, `1442-1447`), so the release workflow's `calibration-report` step blocks.
-- The gaps: (1) **the publication gate never uses this logic** - V8 accepts precomputed `withinBand`/`waived` booleans from a JSON file (`src/farmbench/validity/gates.ts:906-927`), so a hand-edited evidence file can mark an out-of-band band `waived: true`; (2) expiry is measured against a pinned constant date, not today; (3) a review that omits `sourceVersion` or the observed range is accepted for any version/observation.
-- Economic result: **not re-probed** (fixed setup: seed 42, standard diversified farm, 365 days).
+## Severity counts
 
-## Stage index
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 1 |
+| Medium | 4 |
+| Low | 2 |
 
-| Stage | Document | Verdict |
+## Documents
+
+| Document | Prompt stage | Purpose |
 |---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Fully functional |
-| 2. Band evaluation | `stage-2-band-evaluation.md` | Fully functional |
-| 3. Deviation lookup | `stage-3-deviation-lookup.md` | Fully functional |
-| 4. Scope validation | `stage-4-scope-validation.md` | Partially functional |
-| 5. Expiry check | `stage-5-expiry-check.md` | Partially functional |
-| 6. Waiver probe | `stage-6-waiver-probe.md` | Partially functional |
-| 7. Acceptance gate | `stage-7-acceptance-gate.md` | Partially functional |
-| 8. Evidence and settlement | `stage-8-evidence-settlement.md` | Not verifiable |
+| [01-orientation.md](01-orientation.md) | 1 | Bands, ranges and review rules an agent can discover |
+| [02-band-evaluation.md](02-band-evaluation.md) | 2 | All 68 bands evaluated against observations |
+| [03-deviation-lookup.md](03-deviation-lookup.md) | 3 | How a review is found for a deviating band |
+| [04-scope-validation.md](04-scope-validation.md) | 4 | Range and sourceVersion checks |
+| [05-expiry-check.md](05-expiry-check.md) | 5 | Expired review behaviour |
+| [06-waiver-probe.md](06-waiver-probe.md) | 6 | Out-of-range, wrong-version, expired and unbounded reviews |
+| [07-acceptance-gate.md](07-acceptance-gate.md) | 7 | Aggregate acceptance decision and V8 |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 | Fixed-seed year: live or advisory |
+| [findings-and-fixes.md](findings-and-fixes.md) | - | Severity-ranked findings with exact fixes |
 
-Findings: `findings-and-fixes.md` (1 High, 3 Medium, 2 Low). Method: `verification.md`.
+## Technical vs economic result
 
-## Source map
-
-- Bands, reviews, gate: `src/farmbench/validity/calibration.ts`
-- V8 consumer: `src/farmbench/validity/gates.ts#evaluateCalibration`
-- Publication path: `src/farmbench/validity/publish-gate.ts`, `src/farmbench/cli.ts`
-- Report and release: `scripts/calibration-report.ts`, `scripts/release.ts`
-- Docs: `lat.md/validity.md#Calibration and performance`
-
-## Enhancement pass
-
-Original verdict -> enhanced verdict: Partially functional -> Partially functional.
-Re-verified against current source: 5 confirmed, 0 corrected, 0 invalidated, 0 new, 1 superseded (F-04-04 by F-04-01). No dispatcher probe was authorized; runtime not re-probed.
+- Technical: scope checks exist but are time-frozen, globally versioned, optionally unbounded, and bypassable at V8.
+- Economic: benchmark-instrument machinery, not farm economics; no 365-day gameplay claim is made because runtime was not re-probed.

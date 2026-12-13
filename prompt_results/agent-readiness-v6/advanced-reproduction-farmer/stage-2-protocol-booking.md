@@ -1,33 +1,25 @@
 # Stage 2 - Protocol booking
 
-Does `schedule_sync_protocol` with exact IDs `ovsynch`, `presynch`, `co_synch` have schema parity, one incomplete protocol per herd, cost, interval and cash posting?
+Does `schedule_sync_protocol` expose exactly `ovsynch`, `presynch` and `co_synch`, with herd/protocol schema parity, one incomplete protocol per herd, cost, interval and cash posting?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Registered (`src/farmbench/tools/registry/advanced-reproduction.ts:18-45`); protocol IDs are exactly `ovsynch`, `presynch`, `co_synch` (`src/farmbench/engine/advanced-reproduction.ts:52-71`). |
-| Reachable | Pass | Requires a breedable, ready, open herd; refuses feedlot (`advanced-reproduction.ts:168-176`). |
-| Executed | Pass | Handler reads `protocolId`/`protocol_id` and calls `scheduleSyncProtocol` (`tools/registry/advanced-reproduction.ts:30-39`). |
-| Effective | Pass | Cost is posted to `veterinary`/`cash` and cash is re-derived (`engine/advanced-reproduction.ts:137-155,204-209`). |
-| Observable/recoverable | Pass | Specific codes: `UNKNOWN_PRODUCT`, `UNKNOWN_HERD`, `WRONG_SPECIES`, `BREEDING_NOT_READY`, `RECORD_CAP_EXCEEDED`, `PRECONDITION_FAILED`, `INSUFFICIENT_FUNDS` (`:165-187`). |
-| Settled/durable | Pass | Record persisted with AI year/day rollover (`:188-203`). |
-| Repeatable | Partial | Completed records are never pruned, so after `FOUNDATION_BOUNDS.maxSyncProtocols` (8) lifetime bookings the herd is permanently refused (NEW-01). |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- Public tool/action: `schedule_sync_protocol`.
-- Exact schema: `herdId`/`herd_id`, `protocolId`/`protocol_id` (schema admission re-verified: `input-schema-fallbacks.ts:253-266` merges `protocolId`/`protocol_id` for this tool).
-- Registration/availability: `advancedReproductionToolEntries`.
-- Handler: invoke -> `scheduleSyncProtocol`.
-- Engine mutation: `advancedReproduction.protocols`, ledger, cash.
-- Scheduler/Night caller: resolution on Night.
-- Persisted state/invariants: protocol record; `maxSyncProtocols`.
-- Observation/alert: pending AI alert.
-- Ledger/NAV: `veterinary` debit / `cash` credit.
-- Source symbols: `#SYNC_PROTOCOLS`, `#scheduleSyncProtocol`.
-- Evidence class: source-verified.
+| Gate | Public tool/action and schema | Registration | Handler | Engine | Persisted | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `schedule_sync_protocol` with `herdId/herd_id`, `protocolId/protocol_id` | `advancedReproductionToolEntries` order 94.9, domain `livestock`, phase `M/A/E` | inline | - | - | - | `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries` | source-verified |
+| Protocol ids | `isSyncProtocolId` -> `SYNC_PROTOCOLS` keys `ovsynch`, `presynch`, `co_synch` | - | - | - | - | - | `src/farmbench/engine/advanced-reproduction.ts#SYNC_PROTOCOLS`, `#isSyncProtocolId` | source-verified |
+| Prices/intervals | - | - | - | ovsynch 10 d / 32,000 c / 1.05; presynch 14 d / 26,000 c / 1.0; co_synch 7 d / 38,000 c / 1.1 | - | - | same | source-verified |
+| Reachability | herd must exist, be breedable, breeding-ready (age/condition/open), have cash | - | - | `isBreedingReady` uses `BREEDING_WINDOWS` + `breedingReady` | - | `INSUFFICIENT_FUNDS` gate | `src/farmbench/engine/advanced-reproduction.ts#isBreedingReady`, `src/farmbench/engine/livestock-breeding.ts#breedingReady` | source-verified |
+| One incomplete protocol | - | - | - | `protocols.some(entry => !entry.completed)` -> `PRECONDITION_FAILED` | - | - | `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` | source-verified |
+| Record cap | - | - | - | `protocols.length >= FOUNDATION_BOUNDS.maxSyncProtocols` (8) -> `RECORD_CAP_EXCEEDED` | - | - | same, `src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS` | source-verified |
+| Cash posting | - | - | - | `pay` posts `veterinary` debit / `cash` credit | - | balanced via `postLedgerEntry` | `src/farmbench/engine/advanced-reproduction.ts` (private `pay`) | source-verified |
+| AI date | - | - | - | `aiOrdinal = monthDayToOrdinal(start) + daysToAi`; `aiYearIndex = floor((aiOrdinal-1)/365)`; `aiDay = aiOrdinal - aiYearIndex*365` | `SyncProtocolRecord` | - | same | source-verified |
+| Invariants | - | - | - | protocols <= 8, valid protocol id, days 1..365 | `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | - | same | source-verified |
 
-## Notes
+## Findings
 
-AI day is computed with a proper year rollover (`aiOrdinal`, `aiYearIndex`, `aiDay`) and the invariant bounds `aiDay` to 1..365 (`src/farmbench/engine/state/invariants-extra.ts:616-617`). The prior AR-02 "aiDay clamped to 365" defect is not present at this symbol in current source; the remaining clamp is in the embryo-transfer forecast row (AR-02 residual, Low).
+- **F2 (Medium): the 8-record cap is a lifetime cap.** Completed protocols are never pruned (`scheduleSyncProtocol` appends; no other code removes records), but the cap and the invariant count every record. After eight lifetime protocols a herd can never book another, even though all eight are completed. Fix: prune completed protocols beyond the most recent (or count only `!completed`) in `scheduleSyncProtocol`, and relax `assertExpansionState` to the same rule.
+- Correct: exactly three protocol ids; a second unfinished protocol is refused; cost is engine-owned and posted double-entry; the AI date rolls over the year boundary (`aiYearIndex` derived from the ordinal).
+- Prior **AR-02** (aiDay clamped to day 365) is **not reproducible** at this owner: `aiYearIndex`/`aiDay` roll over correctly (documented as F7). The remaining clamp is in `transferEmbryo` (F6).

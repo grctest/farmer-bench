@@ -1,62 +1,47 @@
-# Verification — biologicals
+# Verification: `mycorrhizal_inoculant` / `seed_treatment`
 
 ## Fixed evidence setup
 
-- Seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime behaviour: **not re-probed**.
+- Seed: **42**; ruleset: **current (`realism_v1`)**; opening scenario: **"standard diversified farm"**; horizon: **365 days**.
+- No dispatcher probe was authorized. Nothing was executed; there are **no runtime-probed** claims.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- Both profiles exist with the stated uptake factors and persistence (120 d, 60 d) and matching catalog prices/units.
-- The apply handler persists dated records and posts one ledger entry; window, cap, idempotency and cash gates are enforced.
-- Uptake is consumed by the live agronomy quality product.
-- A prepaid `seed_treatment` record is written at planting without a second charge.
-- Expiry/over-application alerts reach observation; invariants validate the records.
+- Catalog and profile identity: `src/farmbench/catalog/data/products/soil_amendment.json:44-67`; `src/farmbench/engine/soil-amendments.ts:47-64`.
+- Purchase → delivery → inventory: `src/farmbench/engine/input-market.ts:595-932, 1048-1133`.
+- Application and effects: `src/farmbench/engine/soil-amendments.ts:91-519`; `src/farmbench/tools/registry/soil-amendments.ts:43-117`; `src/farmbench/engine/agronomy.ts:1795`.
+- Treated-seed path: `src/farmbench/engine/crop-completion.ts:1239-1253`; `src/farmbench/engine/soil-amendments.ts:439-475`.
+- Invariant and result-code boundaries: `src/farmbench/engine/state/invariants-extra.ts:497-511`; `src/farmbench/tools/tool-codes.ts`; `src/farmbench/runner/dispatcher.ts:1495-1512`.
+- Observation/NAV/invariants: `src/farmbench/engine/observe-views.ts:388`; `src/farmbench/engine/scoring.ts:69-116`.
 
-## Not verified
+## What could not be verified
 
-- Inventory-consuming application (path absent).
-- Economic payback and second-season persistence at runtime.
-- Persistence round-trip of `durationDays` through every save format.
+- Actual dispatcher success for any path (no probe).
+- Economic return for seed 42 (no calibration, no run).
+- Terminal-state reachability and second-season replay (no run).
+- Whether a treated seed lot is present in the opening inventory (the path is source-verified but its opening-state reachability was not enumerated).
 
-## Queries / reads used
+## Queries used
 
-- `grep "apply_soil_amendment|applySoilAmendment|order_input|purchase_input"`
-- `grep "amendmentUptakeFactor|amendmentWaterFactor|amendmentNitrogenCredit|amendmentAlerts"`
-- Reads: `engine/soil-amendments.ts`, `tools/registry/soil-amendments.ts`, `engine/input-market.ts:560-1100`, `catalog/data/products/soil_amendment.json`, `engine/crop-nutrients.ts:30-59`, `engine/agronomy.ts:1352-1376,1740-2010`.
+File reads by path; content searches for `AMENDMENT_PROFILES`, `applySoilAmendment`, `recordPrepaidAmendment`, `seedTreatment`, `amendmentDurationDays`, `amendmentUptakeFactor`, `amendmentAlerts`, `OUT_OF_WINDOW`, `MISSING_INVENTORY`, `RECORD_CAP_EXCEEDED`, `MAX_AMENDMENTS_PER_FIELD`, `MAX_AMENDMENT_UPTAKE_FACTOR`.
 
 ## Evidence-class summary
 
-- source-verified: all findings.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: prompt notes (treated-seed double charge, stacking bound) cross-checked; double charge is not present in the prepaid path, stacking is bounded at 1.2.
+| Class | Used |
+|---|---|
+| source-verified | all findings and stage claims |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | only to name prior caveats (F-01, F-02, F-03, F-05, F-I4) that were re-checked against today's source |
 
-## Enhancement pass
+## Correction of prior caveats
 
-Same fixed setup (seed 42, current ruleset, "standard diversified farm", 365 days); runtime **not re-probed**.
+- **F-02 (no inventory-consuming paid application)**: not reproducible in the full-field case; matching `acre` lots are consumed (`src/farmbench/engine/soil-amendments.ts:279-292`). The partial-inventory fallback remains (BIO-7).
+- **F-03 (no window gate)**: a stage window exists (`:102-111`), but its rejection code is unregistered (BIO-1).
+- **F-01 (duplicate price authority)**: still present as a dead profile constant (BIO-5).
+- **F-05 (latent duplicate N-credit helper)**: both biological profiles carry zero N credit (`:52, 62`), so no N-credit readout applies to these entities.
 
-### Re-verified against current source
+## Environment notes
 
-- `BI-01` (invalidated): `consumeAmendmentInventory` (`soil-amendments.ts:113-155`) runs from `applySoilAmendment` and its value is accepted when `valueCents > 0` (`:279-289`); a delivered `acre` lot (`input-market.ts:914`, `:1097-1112`) that covers the field is consumed, so the claimed always-cash double charge does not reproduce. Residual partial-lot defect: NEW-01 (`soil-amendments.ts:154`, `:279-300`).
-- `BI-02` (confirmed): both profile price literals are dead; catalog price is the charge (`soil-amendments.ts:50`, `:59`, `:91-100`, `:239-245`).
-- `BI-03` (confirmed): 120/60-day durations unchanged; uptake is a flat multiplier while active (`:54`, `:63`, `:478-491`).
-- `BI-04` (confirmed): prepaid and paid records dedupe only on the same clock stamp (`:450-459`, `:253-262`), so different-day records stack up to the penalty threshold (`:218`, `:263-275`).
-- `BI-05` (confirmed, scope extended): status omits inventory/window/remaining days and returns unfiltered records (`registry/soil-amendments.ts:63-73`); alerts both name `apply_soil_amendment` (`soil-amendments.ts:415`, `:424`).
-- New: `recordPrepaidAmendment` has no cap guard (`soil-amendments.ts:439-475`) while the invariant throws above 6 records (`invariants-extra.ts:469-472`), reachable from planting (`crop-completion.ts:1249-1255`) → NEW-02.
-
-### Could not be verified
-
-- Economic payback and second-season persistence at runtime; save/load round-trip of `durationDays`; dispatcher success for any path.
-
-### Queries / reads used in this pass
-
-- Grep: `costCentsPerAcre`, `amendmentWaterFactor|amendmentUptakeFactor|amendmentNitrogenCredit`, `recordPrepaidAmendment`.
-- Reads: `engine/soil-amendments.ts` (full), `tools/registry/soil-amendments.ts` (full), `engine/crop-nutrients.ts:30-69`, `engine/agronomy.ts:1330-1389,1990-2019`, `engine/crop-completion.ts:1235-1275`, `engine/state/invariants-extra.ts:455-504`, `catalog/data/products/soil_amendment.json`, `engine/input-market.ts:560-679,1030-1112`.
-
-### Evidence-class summary after the pass
-
-- source-verified: README verdict claims, all findings, NEW-01, NEW-02, stage-2 correction.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: prompt notes only.
+- `lat check` was not run: the batch rules forbid the full check chain and `lat.md/` must not be edited.
+- No Input/output error was encountered on any path read for this prompt.

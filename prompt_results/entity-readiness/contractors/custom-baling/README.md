@@ -1,52 +1,63 @@
 # Custom baling (`baling`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-05-custom-baling.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**. No runtime probe. Recorded setup for a future probe: seed `42`, ruleset `realism_v1`, default standard-difficulty opening (`createRun`, standard diversified farm), horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically (honestly recorded-only); economic result not established.**
+**Partially functional** (technical support; the recorded-only contract itself is fully functional). **Economic result: not established.**
 
-Published terms match source: `BASE_RATE_CENTS.baling = 1400`, `PEAK_WEEK.baling = 24`, `BASE_POOL_CREW_DAYS.baling = 30`, 2.5x ceiling (3,500c/acre), 25% cancellation (`src/farmbench/engine/contractor-capacity.ts`).
+The baling hire is honestly recorded-only: it charges one locked cost and records `bale_straw` crew-days, creates no feed, touches no machine, and the observation alert explicitly says curing/moisture risk stays with the farmer and points at `manage_forage`. Hay curing, wet-baling combustion risk and forage quality remain in the farmer-owned forage path. The prior-run claim `BA-01` ("immediate baling creates real feed despite the recorded-only label") is **not reproducible** in current source: the immediate branch never calls the straw-creating `bale_straw` completion, and the booked path returns unchanged state for recorded-only bookings.
 
-## Enhancement pass
+Remaining defects are shared capacity-model issues:
 
-Verdict: Fully functional technically -> unchanged. Counts: confirmed 0,
-corrected 2, invalidated 0, new 1 (CB-F01). Two stage-matrix claims were wrong
-against current source and are corrected below: the recorded-only hint is
-`haul_load`, not `bale_straw`, and the booking horizon is eight weeks, not
-nine. The prompt's remaining caveat BA-01 ("immediate baling creates real
-feed") was **not reproduced**: the immediate baling branch applies no field
-effect (`hire-contractor.ts:845-1084`), and the completed `bale_straw` order it
-appends is never run through a completion hook (the scheduler only settles
-orders it progressed, `scheduler/index.ts:2343-2428`). Runtime not re-probed.
+- `BA-01` (Medium) - immediate hires never persist crew-day drawdown.
+- `BA-02` (Medium) - published next-week hints can exceed bookable capacity at trusted standing.
+- `BA-03` (Medium) - an unaffordable forfeiture escapes the 25% cash penalty.
+
+## Published terms (source-verified)
+
+| Term | Value | Source |
+|---|---|---|
+| Service id | `baling` | `src/farmbench/engine/contractor-capacity.ts:32-42` |
+| Display label | Custom baling | `src/farmbench/engine/contractor-capacity.ts:45-57` |
+| Base rate | 1,400c/acre | `src/farmbench/engine/contractor-capacity.ts:60-70` |
+| Peak week | 24 | `src/farmbench/engine/contractor-capacity.ts:73-83` |
+| Season spread | 3 weeks | `src/farmbench/engine/contractor-capacity.ts:86` |
+| Base pool | 30 crew-days/week | `src/farmbench/engine/contractor-capacity.ts:89-99` |
+| Ceiling | 2.5x = 3,500c/acre | `src/farmbench/engine/commercial-helpers.ts:13-29` |
+| Cancellation | 25% of locked cost | `src/farmbench/engine/contractor-capacity.ts:102`; `src/farmbench/engine/coop-system.ts:559-572` |
+| Operation | `bale_straw` | `src/farmbench/tools/registry/machinery/hire-contractor.ts:776-787` |
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Service discovery | Fully functional | service id + "Custom baling" |
-| 2 | Recorded-only honesty | Fully functional | `RECORDED_ONLY_CONTRACTOR_SERVICES` (`hire-contractor.ts:60-64`); the recorded-only response sets `nextEnablingTool: 'haul_load'` (`:684`), not `bale_straw` - `bale_straw` is only the work-order operation mapping (`:778`); see CB-F01 |
-| 3 | No field effect | Fully functional | the hire books crew-days and debits one locked cost; hay curing/wet-baling quality risk stays with the farmer |
-| 4 | Capacity windows | Fully functional | peak 24, 3-week spread, 30 crew-days |
-| 5 | Booking/lead time | Fully functional | Eight-week horizon (offsets 0..7; `startWeek > currentWeek + 7` rejected, `hire-contractor.ts:493-528`), integer acres |
-| 6 | Pricing/reputation | Fully functional | rate curve, 2.5x cap |
-| 7 | Quality risk remains | Fully functional | curing/moisture handled by the forage system, not the hire |
-| 8 | Cancellation/failure | Fully functional | 25% penalty, -3 standing |
-| 9 | Profit/invariants | Not established | paying for crew-days that move nothing is economically questionable |
+| 1 | Identity, service id and discovery | Fully functional | [01-identity-and-discovery.md](01-identity-and-discovery.md) |
+| 2 | Real effect vs record | Fully functional (recorded-only honest) | [02-real-effect-vs-record.md](02-real-effect-vs-record.md) |
+| 3 | Seasonal capacity windows | Partially functional (`BA-01`) | [03-seasonal-capacity-windows.md](03-seasonal-capacity-windows.md) |
+| 4 | Booking, lead time and capacity | Partially functional (`BA-01`, `BA-02`, `BA-04`) | [04-booking-lead-time-and-capacity.md](04-booking-lead-time-and-capacity.md) |
+| 5 | Pricing, rate curve and reputation | Fully functional (Low `BA-05`) | [05-pricing-rate-curve-and-reputation.md](05-pricing-rate-curve-and-reputation.md) |
+| 6 | Quality and enabling-tool gates | Fully functional (Low `BA-06`) | [06-quality-and-enabling-gates.md](06-quality-and-enabling-gates.md) |
+| 7 | Cancellation, penalties and failures | Fully functional (Medium `BA-03`) | [07-cancellation-penalties-and-failures.md](07-cancellation-penalties-and-failures.md) |
+| 8 | Field, herd, machine and staff interaction | Fully functional (Low `BA-07`) | [08-field-herd-machine-staff-interaction.md](08-field-herd-machine-staff-interaction.md) |
+| 9 | Settlement and NAV | Fully functional | [09-settlement-and-nav.md](09-settlement-and-nav.md) |
+| 10 | Standing and reputation | Fully functional | [10-standing-and-reputation.md](10-standing-and-reputation.md) |
+| 11 | Observation and next enabling tool | Partially functional (`BA-06`, `BA-08`) | [11-observation-and-next-tool.md](11-observation-and-next-tool.md) |
+| 12 | Profit, invariants and repeatability | Not verifiable source-only | [12-profit-invariants-and-repeatability.md](12-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings summary
 
-No material finding in the original pass; the recorded-only limitation is
-stated in the tool description and points at
-`manage_forage`/`schedule_delivery`/`haul_load` (`hire-contractor.ts:199`).
+| ID | Severity | Summary |
+|---|---|---|
+| BA-01 | Medium | Immediate hires do not draw the physical pool. |
+| BA-02 | Medium | Published next-week hint exceeds bookable capacity at trusted standing. |
+| BA-03 | Medium | Unaffordable forfeiture avoids the 25% cash penalty. |
+| BA-04 | Low | Documented 9-week scan is an 8-week horizon. |
+| BA-05 | Low | Standing indirectly lowers the rate. |
+| BA-06 | Low | Recorded-only `nextEnablingTool` is `haul_load` while the real baling path is `manage_forage`. |
+| BA-07 | Low | `contractorSpec.startDay` persisted but undeclared. |
+| BA-08 | Low | Compact observation publishes no baling quote; booking capacity uses a year-0 draw. |
+| BA-09 | Low | Settlement notice lists delivery/sale tools for a recorded-only bale rather than the forage tool. |
 
-### CB-F01 - Recorded-only baling response points at `haul_load` instead of `manage_forage` (Low)
-
-- Where: `src/farmbench/tools/registry/machinery/hire-contractor.ts:684` and `:1163-1165` set `nextEnablingTool: 'haul_load'` for every recorded-only service (baling, hauling, trucking); the baling operation is `bale_straw` (`:778`).
-- Why: for baling, the next real step is curing/baling the windrow through `manage_forage`; `haul_load` moves grain and does nothing for hay. An agent that follows the hint wastes a call and may haul the wrong commodity. It is only a hint - no state changes - so Low.
-- Fix: branch the hint per service (`baling: 'manage_forage'`, `hauling/trucking: 'haul_load'`) in both the booked and immediate responses, or publish a per-service `nextEnablingTool` map beside `RECORDED_ONLY_CONTRACTOR_SERVICES`.
-- Positive regression: a baling booking response names `manage_forage`; a trucking booking still names `haul_load`.
-- Negative regression: no hint names a tool that is unavailable in the current phase/domain.
-
-Method: [verification.md](verification.md).
+Full evidence: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

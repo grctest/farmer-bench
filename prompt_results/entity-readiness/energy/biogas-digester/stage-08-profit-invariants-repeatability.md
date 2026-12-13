@@ -1,47 +1,57 @@
-# Stage 8 — Profit, invariants and repeatability
+# Stage 8 - Profit, invariants and repeatability
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified arithmetic; no runtime probe was performed.**
 
-Does a fixed-seed digester year reconcile through 2,000,000¢ capital, 1,000,000¢ flat revenue and digestate value, does a second year persist state and settlement history, and do invariants hold?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Build, settle, apply and status tools registered. |
-| Reachable | Pass | source-verified | A 100+ head farm with cash can complete the loop by hand. |
-| Executed | Pass | source-verified | Synchronous mutations. |
-| Effective | Partial | source-verified | Cash/ledger correct; NAV readout misleading (BG-01). |
-| Observable | Partial | source-verified | Constant-gated export slice (BG-04). |
-| Settled & durable | Pass | source-verified | Year stamp and lots persist; invariants run per call. |
-| Repeatable | Pass | source-verified | A second year settles again; digestate keeps accumulating. |
+Can a fixed-seed digester year be reconciled through 2,000,000c capital, 1,000,000c flat revenue and digestate value, and does a second year persist state and settlement history with invariants holding?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Capital + decommission posted once | `buildDigester` 1016-1041 | source-verified | Confirmed. |
-| Flat revenue once per year | `settleBiogasRevenue` 1107-1130 | source-verified | Confirmed. |
-| Digestate valued and cost-basis matched | 1111-1176 | source-verified | Confirmed. |
-| Second year settles | year guard on `lastSettledYearIndex` | source-verified | Confirmed. |
-| Digester invariants | `invariants-extra.ts#assertDiversifiedState` 302-330 | source-verified | Caps count, validates ids/dates/cents and `lastSettledYearIndex >= installedYearIndex`. |
-| Invariants run after each call | `dispatcher.ts` 1518-1535 | source-verified | Confirmed. |
+| Trace item | Evidence |
+|---|---|
+| Capital / resale / liability | 2,000,000 / 1,200,000 / 200,000c (`diversified-enterprises.ts:287`, `:1188`, `:1122-1124`). |
+| Annual cash | `+1,000,000` flat (`:1238-1255`) `- digestateValue (head x 10 x 2)` `- digestateCost (head x 10 x 1)` (`:1256-1301`). |
+| Digestate asset | `+head x 10 x 2` inventory (`:1317-1326`), consumed on application. |
+| Once keys | `digester-capital:`, `decommission-book:`, `biogas-settlement:`, `decommission-discharge:`. |
+| Invariants | `assertDiversifiedState` digester checks (`invariants-extra.ts:303-331`); ledger balance through `runTick`. |
+| Year boundary | `lastSettledYearIndex` persists; next year has a fresh once key; structure condition carries. |
+| Observation | `digesterStatus` history and lots. |
+| Exact symbols | `buildDigester`, `settleBiogasRevenue`, `applyDigestate`, `digesterNavDeltaCents`, `assertStateInvariants`. |
 
-## Source-verified arithmetic (100 head, one year)
+## Reconciliation (100-head herd, source constants)
 
-- Capital out 2,000,000¢; decommission payable 200,000¢; structure 1,200,000¢.
-- Flat biogas revenue +1,000,000¢.
-- Digestate lot: `100 × 10 = 1,000 kg × 2¢ = 2,000¢`; cash paid for it 2,000¢; handling 1,000¢.
-- Net cash from settlement: 1,000,000 − 2,000 − 1,000 = 997,000¢; inventory +2,000¢.
-- Simple payback on capital ≈ 2 years (ignoring decommission and digestate application benefits).
-- Applying digestate returns nitrogen (`0.075 kg N per kg`) and residue, which has no cash value but improves soil NAV.
+| Line | Cents |
+|---|---|
+| Capital out | -2,000,000 |
+| Structure asset 60% | +1,200,000 |
+| Decommission payable | -200,000 |
+| Holding NAV after build | **-1,000,000** |
+| Annual flat cash | +1,000,000 |
+| Digestate production cost | -2,000 |
+| Digestate handling cost | -1,000 |
+| Net annual cash | **+997,000** |
+| Digestate inventory asset | +2,000 (consumed when applied) |
+| Payback on net capital at risk (800,000) | ~0.8 yr of net cash |
 
-Arithmetic only, from source constants. Not a run.
+The advertised `navDeltaCents` of 0 differs from the measured -1,000,000 by exactly the annual revenue it treats as an asset.
 
-## Source-verified specifics and gaps
+## What holds
 
-- The loop is complete and repeatable by hand (source-verified).
-- BG-01: `navDeltaCents` is +200,000¢ while the actual build NAV change is −1,000,000¢.
-- BG-02: manual settlement only, no deadline.
-- BG-04: observation slice always present.
-- Runtime not re-probed; no runtime success claimed.
+- Every cash leg is once-keyed and ledger-balanced.
+- The structure and payable are priced once, and retirement at book value is NAV-neutral.
+- A second year is reachable: fresh once key, persisted history, bounded fields.
+- Digestate converts a byproduct into a soil mutation rather than free nutrients.
+
+## Gaps
+
+- **Flat payment survives feedstock loss** (EN-BG-01): with 0 head the settlement still pays 1,000,000c and mints 1 kg of digestate; the head gate is never re-checked.
+- **Advertised NAV delta is wrong** (EN-BG-02).
+- **Cash report overstates by digestate costs** (EN-BG-04).
+- **No deadline enforcement** (EN-BG-05).
+- Economic viability is not established: the payback above assumes the contract keeps paying and ignores future decommission cash and the opportunity cost of capital.
+
+## Finding links
+
+EN-BG-01 (Medium), EN-BG-02 (Medium), EN-BG-04 (Low), EN-BG-05 (Low).

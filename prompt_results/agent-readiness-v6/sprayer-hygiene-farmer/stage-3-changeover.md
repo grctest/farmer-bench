@@ -1,50 +1,46 @@
-# Stage 3 — Changeover
+# Stage 3 - Changeover
 
-Clean between incompatible loads; trace residue detection, cleanout cost, cash gate,
-residue clearing, `UNCLEANED_CHANGEOVER`, and the explicit `uncleanOverride` path.
-
-## Tools
-
-- `manage_sprayer action=clean` (`M/A/E`) → `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer`
-- `spray_field` (`M/A/E`) → `src/farmbench/tools/registry/field-work.ts:349-448`,
-  booking gate in `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`
-- Settlement: `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `clean` action + `spray_field` registered once each | source-verified |
-| Reachable | changeover only refuses when a registered machine carries a different mode | source-verified |
-| Executed | booking returns `UNCLEANED_CHANGEOVER` unless `uncleanOverride`; `cleanSprayer` clears residue | source-verified |
-| Effective | `recordSprayResidue` writes residue at settlement (`crop-operations.ts:1312-1317`); `recordContamination` on override (`:1299-1308`) | source-verified |
-| Observable | `status` shows residue; `sprayerHygieneAlerts` warns | source-verified |
-| Settled/durable | Cleanout posts 4000c to `crop_protection`/`cash`; residue persisted | source-verified |
-| Repeatable | Replayed legal rinsate returns `ALREADY_CONTAINED`; cleanout re-charged each call | source-verified |
+| Trace field | Value |
+|---|---|
+| Tools | `manage_sprayer action=clean` (`src/farmbench/tools/registry/sprayer-hygiene.ts:91-110`), `spray_field` (`field-work.ts:...`) |
+| Phase | `M/A/E` |
+| Engine | `changeoverReason` (`src/farmbench/engine/sprayer-hygiene.ts:265-295`), `cleanSprayer` (`:589-650`), `recordSprayResidue` (`:229-263`), `recordContamination` (`:296-341`), `contaminationFactor` (`:343-365`) |
+| Gate | `createSprayWorkOrder` -> `changeoverReason(state, sprayerMachineId, productId)` (`registry-work-orders.ts:1864-1875`) |
+| Cost | fixed `CLEANOUT_COST_CENTS` (4,000) with cash gate (`sprayer-hygiene.ts:39-41,597-603`) |
+| Override | `uncleanOverride`/`unclean_override` explicit boolean (`registry-work-orders.ts:1865-1870`), recorded in the effect and priced at completion (`crop-operations.ts:1327-1365`) |
+| Residue write | completion writes the applied product's mode on the registered machine (`crop-operations.ts:1363-1367`, `applySprayWorkOrder`) |
+| Contamination | only on `uncleanOverride` completion, seeded 45% roll, capped at 0.2 (`sprayer-hygiene.ts:296-341,50`), applied to efficacy via `sprayEfficacyMultiplier` (`:886-900`) |
 
-## Trace
+## Traced behavior
 
-- **Incompatibility:** `changeoverReason` (`sprayer-hygiene.ts:276-289`) compares
-  `residueMode` to incoming `productMode`; same mode or unknown incoming product passes.
-- **Booking gate:** `registry-work-orders.ts:1859-1873` returns the changeover code unless
-  `uncleanOverride`/`unclean_override` is true. The refusal is explicit and names
-  `fieldId`, `productId`, `sprayerMachineId`.
-- **Override:** `uncleanOverride` is persisted on the effect (`:2126`) and at settlement
-  rolls a bounded contamination event (`recordContamination`, 45% hit, 0.06–0.14 debit,
-  cap 0.2). Override is **not silent** in that residue is written and contamination is
-  probabilistic, but no notice/alert is emitted at override time.
-- **Cleanout:** `cleanSprayer` (`:589-645`) requires cash ≥ 4000c, clears that machine's
-  residue, recomputes `contaminationByField` from remaining machines, charges 4000c.
-- **Retry:** after cleaning, the changeover gate passes (residue removed).
-- **Failed bookings:** booking refusal returns `state` unchanged (no inventory leak).
+- Incompatible residue mode refuses with `UNCLEANED_CHANGEOVER` unless the
+  explicit override is set.
+- Cleaning clears the machine's residue and its per-machine contamination, and
+  re-derives the field roll-up as the strongest remaining machine
+  (`sprayer-hygiene.ts:608-640`).
+- Retry after cleaning works because the refusal is derived from live residue.
+- Failed bookings do not leak inventory or violations: the refusal happens
+  before work-order creation and inventory reservation
+  (`registry-work-orders.ts:1864-1875` precedes the inventory check at
+  `:1988`).
 
-## Findings touching this stage
+## Findings
 
-- **H-36-3** (register rebuild drops `contaminationByMachine`).
-- **M-36-3** (per-machine contamination not consumed by field-level efficacy read).
+- **S36-R3 (Medium):** the gate is keyed on the registered machine's residue
+  record. An unregistered sprayer never records residue
+  (`recordSprayResidue` no-op, `:229-263`) and never refuses, so the agent can
+  avoid changeover by not registering. Registration is opt-in, so this is a
+  caller-avoidable compliance gap rather than a hard block.
+- **M-36-3 (partially resolved):** contamination is now written per machine and
+  cleared per machine, but the production efficacy call
+  (`src/farmbench/engine/agronomy-spray-efficacy.ts:23-27`) omits `machineId`
+  and uses the field roll-up; only `manage_sprayer status` reads the machine map.
 
-## Assessment
+## Stage verdict
 
-**Partially functional.** The gate, override and cleanout are real and non-destructive,
-but the per-machine contamination record is fragile across registration and only
-consumed on the settlement path that writes it.
+**Partially functional.** The registered path is correct and priced; the opt-in boundary leaves the gate avoidable.

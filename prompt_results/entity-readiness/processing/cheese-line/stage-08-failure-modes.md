@@ -1,29 +1,40 @@
 # Stage 8 - Failure modes and recovery
 
-Most rejection paths are specific, non-destructive and recoverable without minting cash or lots. Two gaps: a "duplicate batch" is not detected as a duplicate (it becomes a second legitimate batch bounded by capacity/raw stock), and a blocked `sell_product` does not name the enabling tool.
+**Prompt claim.** Enumerate insufficient raw lot, the six-line cap, a caller-supplied price, a stale lot, a blocked lien sale and a duplicate batch. Verify each rejection is specific, non-destructive and recoverable without minting cash or lots.
+
+**Stage verdict: Partial.**
 
 ## Evidence matrix
 
-| Scenario | Behaviour | Source symbol (file:line) | Class |
-|---|---|---|---|
-| Insufficient raw lot | `INVALID_QUANTITY` when source quantity/kg is 0 | `value-added-processing.ts:632`, `:641-643` | source-verified |
-| Six-line cap | `RECORD_CAP_EXCEEDED` before posting | `value-added-processing.ts:555-557` | source-verified |
-| Caller-supplied price | echoed as `ignoredArgs`, never read | `registry/value-added-processing.ts:133-146` | source-verified |
-| Stale lot | Night marks spoiled; sale gate returns `EXPIRED_PRODUCT`; dispose available | `value-added-processing.ts:443`, `:1003-1077` | source-verified |
-| Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: release_lien` (direct) | `market-channels.ts:742-758` | source-verified |
-| Duplicate batch | **no duplicate guard**: a second call consumes more raw lot and charges again | `value-added-processing.ts:619-915` | source-verified |
-| Capacity exceeded | `CAPACITY_EXCEEDED` with capacity/remaining data | `value-added-processing.ts:684-693` | source-verified |
-| Insufficient funds | `INSUFFICIENT_FUNDS` | `value-added-processing.ts:754-756` | source-verified |
-| No provenance | `NO_PROVENANCE` | `value-added-processing.ts:761-763` | source-verified |
-| Withdrawal | `WITHDRAWAL_BLOCKED` at processing, `WITHDRAWAL_ACTIVE` at sale | `value-added-processing.ts:663-672`, `:457-467` | source-verified |
-| sell_product blocked | error data `{product, quantity}` only - **no enabling tool** | `markets.ts:865-867` | source-verified |
+| Failure | Source path | Code | Non-destructive | Recoverable |
+|---|---|---|---|---|
+| Unknown line | `value-added-processing.ts:731-733` | `UNKNOWN_ID` | yes | build the line |
+| Unknown raw lot | `:735-736` | `UNKNOWN_ID` | yes | acquire a milk lot |
+| Zero/negative raw lot | `:737` | `INVALID_QUANTITY` | yes | acquire a positive lot |
+| Wrong raw product | `:749-758` | `UNKNOWN_PRODUCT` | yes | use `milk` |
+| Withdrawal active | `:768-777` | `WITHDRAWAL_BLOCKED` | yes | wait or use a clean herd |
+| Daily capacity used | `:788-798` | `CAPACITY_EXCEEDED` with `capacityKgPerDay`, `remainingKg` | yes | next day |
+| Batch cap (24) | `:800-802` | `RECORD_CAP_EXCEEDED` | yes | sell or dispose old batches |
+| Insufficient cash | `:854-860` | `INSUFFICIENT_FUNDS` | yes | borrow / sell |
+| No provenance | `:865-867` | `NO_PROVENANCE` | yes | acquire a valued lot |
+| Insufficient cash to build | `:663-665` | `INSUFFICIENT_FUNDS` | yes | borrow |
+| Repeat build | `:657-659` | `ALREADY_INSTALLED` | yes | use the owned line |
+| Six-line cap | `:660-662` | `RECORD_CAP_EXCEEDED` | yes | none (cap by design) |
+| Caller price | tool echoes `ignoredArgs` (`tools/registry/value-added-processing.ts:149-161`) | `OK` with echo | yes | none needed |
+| Stale lot at sale | `finishedGoodSaleGate` (`:533-548`) | `EXPIRED_PRODUCT` | yes | `dispose_expired_finished_good` |
+| Lien-blocked sale | `market-channels.ts:813-825`, `markets.ts:197-201` | `SALE_REQUIRES_LIEN_RELEASE` | yes | `pay_off_lien` / release |
+| Duplicate batch call | no guard (`:884-889`) | `OK` - second batch minted | **no** (consumes more raw, posts more cost) | not recoverable; CL-05 |
+| Oversized direct quantity | `matchingLots` has no quantity filter for finished goods (`market-channels.ts:601-607`); `sellSpotLot` throws `RangeError` (`markets.ts:1009-1011`) | dispatcher `HARNESS_ERROR` (unexpected throw) | state unchanged, but a harness-class code | retry with a smaller quantity; CL-07 |
+| `sell_product` behind a spoiled first lot | `markets.ts:179-180` picks the first matching lot; gate at `:228` | `EXPIRED_PRODUCT` | yes | dispose the first lot; no lotId routing (CL-06) |
 
-## Trace / analysis
+## Trace
 
-- Rejections return `{state, code, data}` and never mutate state on failure (`ValueAddedResult` `ok:false`, `value-added-processing.ts:518-522`; registry returns `state` unchanged).
-- **Duplicate batch (F-CHEESE-06, Low):** there is no idempotency key on `process_value_added_batch`. A retried call after a successful mutation will consume the remaining raw lot and post a second cost. This is bounded by daily capacity and raw-lot quantity, so it does not mint cash or lots, but it is not an idempotent retry. A per-(line, source lot, day) guard or an explicit idempotency token would make retries safe.
-- **Blocked product sale (F-CHEESE-02, Medium):** `sell_product` selects the first matching lot (`markets.ts:170-175`). If that lot is spoiled, the gate rejects with `EXPIRED_PRODUCT` and no `enablingTool`, even when a fresh lot of the same product exists. Recovery requires the agent to discover `dispose_expired_finished_good` on its own. `sell_direct` does better (it returns `enablingTool`).
+Every engine rejection returns `{ok:false, code}`; the registry handler maps it to `{state, code, data}` with the **original** state (`tools/registry/value-added-processing.ts:101-104`, `:139-141`, `:310-312`). No rejection path posts a ledger entry, mints a lot or consumes inventory - verified by reading each guard before its mutation. `ALREADY_INSTALLED` is checked before the capital posting, and `MAX_PROCESSING_LINES` before it, so a failed build is a strict no-op.
 
-## Stage verdict
+The two exceptions are not rejections: a repeated `process_value_added_batch` call is a legitimate second batch (no idempotency), and an oversized direct sale escapes as a thrown `RangeError` rather than a domain rejection.
 
-Partially functional.
+## Findings
+
+- CL-05 (Medium): duplicate batch call is not idempotent.
+- CL-06 (Medium): `sell_product` first-lot blocking without a lot selector.
+- CL-07 (Medium): `sell_direct` oversized quantity -> `HARNESS_ERROR` instead of a domain rejection.

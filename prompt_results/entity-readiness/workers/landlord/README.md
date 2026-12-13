@@ -1,31 +1,31 @@
-# Landlord stakeholder audit index
+# Landlord stakeholder readiness audit
 
-**Entity:** the landlord counterparty behind leased land (reputation key `landlord`, named lessor
-`landlord-hansen`, negotiation profile `neg-landlord-standard`).
-**Overall verdict:** Partially functional -> Partially functional (unchanged by the enhancement pass).
-**Technical support:** Partially functional. The reputation key, the named lessor, the negotiation
-profile with the exact documented parameters, the lease engine with rent forms and rent settlement
-all exist. The prompt's central premise that **no named landlord ID exists is false**: the source
-ships `NAMED_LANDLORD_ID = 'landlord-hansen'` and a catalog row for it. Lease-form differentiation
-and grazing behaviour were not fully traced.
-**Economic result:** Not verifiable from source alone. No fixed-seed 365-day run was performed
-(runtime not re-probed).
+Entity: the landlord counterparty behind leased land - the `landlord` reputation key and the named
+lessor `landlord-hansen`, the `neg-landlord-standard` negotiation profile, the fixed/flex/
+crop-share/grazing lease forms, notice and renewal dates, conservation restrictions and clawbacks,
+rent renegotiation, standing in NAV, and year-boundary continuity. No home-life dimension.
 
-**Evidence setup:** seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. No dispatcher probe was authorized.
+**Overall verdict: Partially functional** (technical support). Economic result **not
+demonstrated**.
 
-**Enhancement pass:** 2 confirmed / 1 corrected / 0 invalidated / 1 new. LL-03 was corrected after
-tracing the grazing lease (`lease_pasture`, `src/farmbench/tools/registry/leases.ts:1195-1384`);
-NEW-01 (Medium) records that the renewal standing delta is fed a cash-solvency proxy rather than
-rent-payment conduct (`src/farmbench/engine/lease-engine.ts:1424-1429`) - the same shared defect as
-`landlord-hansen` NEW-01, which is the canonical entry.
+- Technical support: **Partially functional.** The reputation key, named lessor, negotiation
+  profile, notice/renewal deadline, missed-notice uplift, conservation clawback, rent
+  renegotiation expiry and NAV standing are real and persisted. But the lease forms partially
+  collapse (grazing is fixed rent on a crop field; crop-share has no persisted share), and the
+  landlord's "decision" is made by the agent itself rather than simulated.
+- Economic result: **Not demonstrated.** No fixed-seed 365-day lease cycle was run.
 
-## Files
-- [stage-identity-and-reachability.md](stage-identity-and-reachability.md) — stage 1
-- [stage-relations-and-negotiation.md](stage-relations-and-negotiation.md) — stages 2, 3, 4
-- [stage-assignment-and-settlement.md](stage-assignment-and-settlement.md) — stages 5, 6
-- [stage-compliance-and-performance.md](stage-compliance-and-performance.md) — stages 7, 8
-- [stage-lease-forms-and-land.md](stage-lease-forms-and-land.md) — stages 9, 10
-- [stage-failures-economics-deadlines-continuity.md](stage-failures-economics-deadlines-continuity.md) — stages 11, 12, 13, 14
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
+**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
+
+Stages: [01](stage-01-identity-reachability.md) · [02](stage-02-relations-lease-assignment.md) ·
+[03](stage-03-standing-credential-reputation.md) · [04](stage-04-negotiation-profile-rounds.md) ·
+[05](stage-05-task-assignment-delegation.md) · [06](stage-06-rent-settlement-nav.md) ·
+[07](stage-07-conservation-clawbacks.md) · [08](stage-08-performance-autonomy.md) ·
+[09](stage-09-lease-forms.md) · [10](stage-10-land-finance-events.md) ·
+[11](stage-11-failure-modes.md) · [12](stage-12-economics-invariants-repeatability.md) ·
+[13](stage-13-deadline-observability-recovery.md) · [14](stage-14-year-boundary-continuity.md)
+
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+Finding counts: **0 Critical · 0 High · 2 Medium · 3 Low** (LL-01..LL-05).

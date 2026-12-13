@@ -1,32 +1,22 @@
-# Stage 6 — Heat at flowering
+# Stage 6 - Heat at flowering
 
-Predicted/actual flowering through GDD/vernalization/photoperiod into stage-specific heat loss and final grade/yield.
+Predicted and actual flowering through GDD/vernalization/photoperiod into stage-specific heat loss, grade and yield. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | advisory forecast via `get_field_status`; heat rule internal |
-| Reachable | pass | stage gate from phenology |
-| Executed | pass | `floweringHeatYieldFactor` called by agronomy (`agronomy.ts:1804`) |
-| Effective | pass | stage-specific rule (`FLOWERING_HEAT_RULES`) applied only at the sensitive stage (`timing-curves.ts:712`) |
-| Observable/recoverable | pass | predicted flowering is advisory (`phenology.ts#predictedFloweringDayFor`, documented `crops.md:27`) |
-| Settled/durable | pass | daily quality product persists into yield |
-| Repeatable/economical | not re-probed | no runtime |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Stand creation | `createCropStand` records crop, planting day, target GDD and population | `src/farmbench/engine/phenology.ts#createCropStand` | source-verified | Pass |
+| GDD accrual | `gddForDay` uses daily temperature with the crop base; `solarGddModifier` adjusts for solar radiation | `phenology.ts#gddForDay`, `#solarGddModifier` (`:1095`) | source-verified | Pass |
+| Stage | `stageForGdd` and `stageForStandGdd` map accumulated GDD to stage; an un-vernalized winter stand stays vegetative | `phenology.ts#stageForGdd`, `#stageForStandGdd` (`:680`) | source-verified | Pass |
+| Vernalization | Chilling-hour requirement is enforced before reproductive stages | `phenology.ts#vernalizationProgress`, `#VERNALIZATION_REQUIRED_CHILLING_HOURS` | source-verified | Pass |
+| Photoperiod | Day length modulates development for sensitive crops | `phenology.ts#photoperiodFactor` | source-verified | Pass |
+| Predicted flowering | Flowering date is projected from the stand's GDD target and current progress, and is observable | `phenology.ts` flowering projection; `observability.ts` field status |
+| Heat loss | Stage-specific heat at flowering reduces yield through `floweringHeatYieldFactor`, consumed by the crop kill-gate path | `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`; `src/farmbench/engine/crop-kill-gates.ts:174` | source-verified | Pass |
+| Quality | `dailyQualityProduct` compounds daily quality factors, so heat at flowering reaches the persisted quality/grade | `phenology.ts#dailyQualityProduct`; `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` | source-verified | Pass |
+| Sale parity | The persisted grade/quality is the same lot field used by every sale outlet | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | source-verified | Pass |
 
-## Trace
+## Notes
 
-- Tool/schema: read path only.
-- Registration/availability: n/a.
-- Handler: agronomy tick.
-- Engine mutation: `floweringHeatFactor` folded into daily quality / yield.
-- Scheduler/Night caller: `createAgronomySystem`.
-- Persisted state/invariants: `dailyQualityProduct`.
-- Observation/alert: forecast marked advisory so the agent can compare with actual stage/GDD.
-- Ledger/NAV: indirect via yield.
-- Source symbols: `floweringHeatYieldFactor` `timing-curves.ts:699`; call `agronomy.ts:1804`.
-- Evidence class: source-verified.
-
-The heat effect is not cosmetic: the same factor feeds yield settlement, and the same persisted quality reaches sale via `spotQuoteForLot` (`crops.md:135`).
-
-Verdict: **Fully functional** (source-verified).
+- Heat loss is in the settlement/gate path, not a display-only advisory (source-verified caller `crop-kill-gates.ts:174`).
+- The same persisted quality reaches spot, elevator, direct and specialty outlets through the shared lot price reader (source-verified).

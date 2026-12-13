@@ -1,48 +1,29 @@
-# V9 tool-boundary security audit
+# V9 tool-boundary security farmer - audit index
 
-Narrow systems lens: is the V9 evidence record genuinely produced by
-tool-boundary and seed-disclosure checks that can fail a release?
-
-- Entity: FarmBench validity subsystem (`src/farmbench/validity`), V9 gate.
-- Prompt: `prompts/extra-prompts/validity/13-v9-tool-boundary-security-farmer.md`
-- Fixed evidence setup: seed 42, current ruleset, opening scenario
-  "standard diversified farm", horizon 365 days. Runtime **not re-probed**
-  (no bash, no model provider, no dispatcher probe authorized).
+Lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional** (unchanged; all three original findings re-confirmed, one Low added).
+**Conditional pass.** V9 itself is genuinely measured and independently verified: `capabilityEnforcementReport` refuses to trust a bare `declaredToolsOnly` boolean, `measureToolBoundary` compares the live provider-visible tools against exported schemas, and `evaluateSecurity` requires a production verifier that recomputes the boundary. The two gaps are on the other halves of the lens: the secret-exposure scan is vacuous in the release path because no real secret values are supplied, and seed disclosure/prompt parity (V12) is never collected by any release command, so a leaked seed cannot fail a release by default.
 
-> **Enhancement pass:** 3 original findings re-verified: 3 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Low). The measured boundary and V9 verifier chain still hold; the secret scan is still unfed on the release path and V12 is still non-mandatory.
+## Technical result
 
-The tool-boundary measurement is now live and
-fail-closed: `capabilityEnforcementReport` derives `declaredToolsOnly` from
-`measureToolBoundary` over the real registry and ignores any supplied boolean,
-V9 requires an independent verifier, and the release path supplies one via
-`createProductionVerifiers`. Seed disclosure and prompt parity are implemented
-and evaluate correctly, but they are only reached when a caller supplies
-`disclosure` evidence, and the default release profile does not require V12.
-The secret scan is real but is fed no secrets on the default release path, so
-it can never observe a leak there.
+- 1 High, 1 Medium, 2 Low, 2 Info findings (see `findings-and-fixes.md`).
+- Runtime: **not re-probed**. Source-only audit; `--self-check`/`--collect` were not executed under the batch rules.
 
-Technical result: boundary + verifier chain is sound; secret-scan and
-disclosure enforcement are weak at the release boundary.
+## Economic result
 
-Economic result: not applicable to a single season's profitability (this is a
-release-integrity lens, not a farm P&L lens).
+Not applicable: the lens is security/provenance gating, not farm economics. Note that the 365-day season does not change V9: the security probes are seed-independent, and the tool boundary is the registry surface the agent plays through.
 
-## Stage documents
+## Documents
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) | Fully functional |
-| 2 Declared surface | [stage-02-declared-surface.md](stage-02-declared-surface.md) | Fully functional |
-| 3 Boundary measurement | [stage-03-boundary-measurement.md](stage-03-boundary-measurement.md) | Fully functional |
-| 4 Secret scan | [stage-04-secret-scan.md](stage-04-secret-scan.md) | Partially functional |
-| 5 V9 record | [stage-05-v9-record.md](stage-05-v9-record.md) | Fully functional |
-| 6 Seed disclosure | [stage-06-seed-disclosure.md](stage-06-seed-disclosure.md) | Partially functional |
-| 7 Gate evaluation | [stage-07-gate-evaluation.md](stage-07-gate-evaluation.md) | Fully functional |
-| 8 Evidence and settlement | [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md) | Partially functional |
+- `stage-1-orientation.md` ... `stage-8-evidence-settlement.md` - one per stage in the prompt's section 3.
+- `findings-and-fixes.md`.
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
-Verification: [verification.md](verification.md)
+## Design docs cited
+
+`lat.md/validity.md#Independent verifiers`; `lat.md/design-decisions.md#Gameability resistance`; `lat.md/public-api.md#Tool envelopes`; root `README.md`.
+
+## Source anchors
+
+`src/farmbench/validity/capabilities.ts`, `src/farmbench/validity/disclosure.ts`, `src/farmbench/validity/gates.ts`, `src/farmbench/validity/evidence.ts`, `src/farmbench/validity/production-verifiers.ts`, `src/farmbench/tools/registry.ts`, `scripts/validity-gates.ts`, `scripts/release.ts`.

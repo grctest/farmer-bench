@@ -1,28 +1,32 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation: standing, complaint history, sensitive neighbours
 
-Does the agent see neighbour standing, complaint history and sensitive neighbours?
+## What works (source-verified)
 
-## Evidence matrix
+- `get_community` (and `get_reputation('neighbour:<id>')`) publishes each neighbour's standing,
+  band, complaint count, kind, distance/bearing, sensitive-crop and water-body flags, plus the
+  terms multiplier actually applied by neighbour trade pricing
+  (`src/farmbench/tools/registry/community.ts`).
+- `communityReport` summarizes neighbours and their exposure fields, and `communityAlerts`
+  turns complaint notices into agent alerts with `respond_to_complaint` as the enabling tool
+  (`src/farmbench/engine/community.ts#communityReport`, `#communityAlerts`).
+- `get_drift_risk` gives the continuous drift-complaint risk with the spray hold/proceed decision
+  and a caller-wind echo (`src/farmbench/tools/registry/community.ts`).
+- The observation publishes the farm-wide terms multiplier hint and per-neighbour standing
+  (`src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-views.ts`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_community`, `get_reputation`, `get_drift_risk` |
-| Reachable | Yes | observe/community domain |
-| Executed | Read-only | source-verified |
-| Effective | Yes | returns standing, band and complaint chain |
-| Observable | Yes | `communityObservationBlock` |
-| Settled | n/a | read |
-| Repeatable | Yes | pure read |
+## What is broken or missing
 
-## Trace
+- Only an aggregate `complaints` count and `lastInteractionDay` are persisted per neighbour; there
+  is no history of kind, magnitude or date, so an agent cannot tell whether the last hit was
+  drift or noise.
+- Complaint alerts are notice-derived and bounded by notice retention; once notices age out the
+  history is gone.
+- The `termsMultiplier` readout is the neighbour multiplier, while `buildObservation` publishes a
+  different farm-wide hint (`communityStandingNavHint`), so two "terms multiplier" numbers exist.
 
-- Tool/schema: `get_community` (`src/farmbench/tools/registry/community.ts:475`), `get_reputation` (`:406`), `get_drift_risk` (`:1824`).
-- Handler: `communityObservationBlock` (`src/farmbench/engine/community.ts:1239`) returns average standing, band, complaint chain, neighbour count, donation count and intake remaining. Per-neighbour history is read from persisted complaints and notices (`complaintChain`, `:1170`).
-- Observation: `buildObservation` surfaces community terms multiplier hints (`src/farmbench/engine/observe.ts:3414`) and `regulatorStandingView` (`observe-views.ts:4121`).
-- Ledger/NAV: none.
-- Source symbols: `src/farmbench/engine/community.ts:1239`, `:1170`; `src/farmbench/engine/reputation.ts:461`.
-- Evidence class: source-verified.
+## How to fix
 
-## Notes
-
-Orientation is strong: the agent can see standing, band, the complaint chain with per-notice kind/source/standing delta, and a separate regulator standing view. Sensitive-neighbour attributes (distance, bearing, sensitive crop, water body) are carried on neighbour state and used by the risk helper.
+1. Persist a bounded complaint history per neighbour (kind, magnitude, year/day).
+2. Label the two multipliers distinctly in the observation (`neighbourTermsMultiplier` vs
+   `averageCommunityTermsMultiplier`).
+3. Expose the sensitive-neighbour flags and the nearest sensitive neighbour in the community tool.

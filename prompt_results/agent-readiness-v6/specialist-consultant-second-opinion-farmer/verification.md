@@ -1,50 +1,54 @@
 # Verification
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
+## Method
 
-## Verified (source-verified)
+1. Read the design docs named by the prompt: `information-programs.md`
+   (Professional consultations, Advice and rumours, Information dating),
+   `compliance-trade.md` (Employment compliance and PPE, Specialty contracts),
+   `marketing-channels.md` (Specialty contracts, Elevator and freight),
+   `community-welfare.md`, `events-markets.md`, `finance.md`, `finance-night.md`,
+   `enterprise-economics.md`, plus `README.md` and `CHANGELOG.md`.
+2. Re-derived current reality from source before consulting any prior audit:
+   `src/farmbench/engine/consultation.ts` (read in full), the consultation tool
+   registry, `src/farmbench/tools/registry.ts` (registration/alias/export
+   paths), the sale handlers that call `contractReviewBlock`, and the payroll
+   handler that calls `unionRepLabourBlock`.
+3. Searched every named helper for callers (grep over `src`), and checked the
+   state invariant `assertConsultationState`.
 
-- `requestConsultation` derives the fee from `SPECIALISTS`, rejects duplicate briefs/keys and posts one balanced ledger entry.
-- `advanceConsultationNight` resolves replies on the arrival day with bounded confidence/suggestion and never reads hidden farm truth.
-- `contractReviewBlock` and `unionRepLabourBlock` are consumed in live sale/payroll handlers (`markets.ts`, `market-channels.ts`, `labor-payroll.ts`).
-- `request_consultation` alias is provider-visible (`registry.ts:858`), so F111-02 from the dated note is resolved and not re-reported.
-- `resolveSecondOpinion`'s `secondId` branch has no registry caller.
+## Evidence classes used
 
-## Not verified
+| Claim | Class |
+| --- | --- |
+| Tool schema, registration, handler wiring, engine mutations, callers | source-verified |
+| Fees, lags, accuracy, caps, staleness window | source-verified (constants) |
+| Any claim that a 365-day strategy is profitable | NOT MADE - no run executed |
+| Any claim that a specific dispatcher call succeeds at runtime | NOT MADE - runtime not re-probed |
 
-- Runtime confidence draws for a given seed (no dispatcher probe).
-- Whether a 365-day season can book two same-topic replies given `MAX_CONSULTS_PER_SPECIALIST = 6` and lag - source says yes for 2-6 day lags, not run.
+## Not re-probed
 
-## rg queries used
+Per batch rules, no test suite, check chain, dispatcher probe or live model
+provider was run. Runtime behavior is marked **not re-probed**. The audit frame
+(seed `farmbench-audit-111`, standard ruleset, standard opening, 365 days) is
+declared for reproducibility of a future probe, not executed here.
 
-- `contractReviewBlock|unionRepLabourBlock` in `src/farmbench`
-- `consultationAliasToolEntries|consultationToolEntries|CONSULTATION_TOOL_ALIASES` in `src/farmbench`
+## Environment
 
-## Evidence summary
+- Workspace: `/workspace/farmer-bench` (read-only for this audit except the
+  target folder).
+- No EIO (Input/output error) was encountered on any path read.
+- `rg` (ripgrep) is not installed in the environment; the built-in grep tool was
+  used instead. This is an environment detail, not a source finding.
 
-Source-verified: 3 findings (2 Medium, 1 Low). No runtime-probed claims.
+## Design-doc map note
 
-## Verdict
+The prompt names `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
+`lat.md/code-quality-improvements.md` and `lat.md/navigation.md` as part of the
+current implementation map. Those files are not present in this checkout's
+`lat.md/` directory; `tool-catalog.md`, `tool-plumbing.md` and `tools.md` are.
+The absence was treated as the post-remediation doc set, not as a source defect.
 
-Partially functional - advice is buyable, bounded and gated into real sale/payroll outcomes; second-opinion reconciliation is not reachable and the contract gate is unscoped.
+## Scope
 
-## Enhancement pass
-
-Re-verified against current source (no runtime probe; `bun test`, harness, model provider and lat CLI were not run):
-
-- F111-01: **confirmed**. `resolveSecondOpinion` two-reply branch `consultation.ts:1031-1069`,
-  eligibility gate `:1019-1028`; registry caller omits `secondId`
-  (`tools/registry/consultation.ts:279-284`).
-- F111-02: **confirmed**. `contractReviewFor` `consultation.ts:1250-1276` has no
-  contract/channel/lot scope; `contractReviewBlock` `:1284-1306` is called from
-  `markets.ts:168,706,940` and `market-channels.ts:448`; `STALE_ADVICE_DAYS = 90` (`:105`).
-- F111-03: **confirmed**. `unionRepLabourBlock` returns `null` for absent advice
-  (`consultation.ts:1228-1229`); stale/low-confidence replies do block (`:1230-1245`).
-
-Grep/read queries used in this pass: `resolveSecondOpinion|contractReviewFor|contractReviewBlock|
-unionRepLabourBlock` over `src/farmbench`; `contractReviewBlock|unionRepLabourBlock` callers;
-`consultationIsFresh|STALE_ADVICE_DAYS|expiresDay` within `engine/consultation.ts`; direct reads
-of `engine/consultation.ts:990-1109`, `:1120-1324` and `tools/registry/consultation.ts:245-324`.
-
-Could not re-verify: seeded confidence draws and a 365-day consultation season (need a runtime
-probe). Evidence classes: all enhancement claims are **source-verified**.
+Agentic farming operations only. Hired labour is treated as a capacity input.
+No source, test, catalog, config or `lat.md/` file was modified.

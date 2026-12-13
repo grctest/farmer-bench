@@ -1,42 +1,61 @@
-# Stage: canonical tick order and grid persistence
+# Stage: tick order, divergence guard, grid snapshots and replay
 
-Whether Night systems run in one canonical order, diverge loudly, and whether
-grid snapshots replay exactly. Runtime not re-probed; source-verified.
+Docs: `lat.md/simulation.md` (Tick ordering), `lat.md/spatial-realism.md`
+(Grid snapshots), `lat.md/spatial-internals.md` (Grid IO), `lat.md/persistence.md`.
 
-## Evidence matrix
+## Canonical order and divergence
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `CANONICAL_SYSTEM_ORDER`, `runTick` exported |
-| Reachable | Yes | every dispatched phase |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | Source-verified | set mismatch throws before mutation |
-| Observable | Yes | errors name missing/extra systems |
-| Settled/durable | Yes | grid snapshots persisted with phase commits |
-| Repeatable | Yes | fixed order + content-addressed snapshots |
+- `CANONICAL_SYSTEM_ORDER` (`src/farmbench/engine/tick.ts:33-50`) lists sixteen
+  slots: clock, climate, events, scheduler, agronomy, livestock, apiary,
+  aquaculture, machinery, labor, markets, supplyShocks, competitors, finance,
+  scoring, observation.
+- `runTick` (`tick.ts:87-120`) asserts the expected set when supplied, validates
+  order, advances the clock *first*, passes the pre-advance clock as
+  `completedClock`, then runs systems and checks invariants.
+- `validateSystemOrder` (`tick.ts:144-163`) rejects unknown, duplicate and
+  out-of-order systems; `clock` cannot be registered as a runnable system.
+- `assertSameSystemSet` (`tick.ts:127-141`) compares names exactly (no subsets,
+  no extras). It compares by name only, so a differently configured system in
+  the same slot still passes - an intentional, documented trade-off
+  (`lat.md/simulation.md:23`), not a silent physics change.
 
-## Trace
+## Grid snapshots and replay
 
-- **Handler:** `CANONICAL_SYSTEM_ORDER`
-  (`src/farmbench/engine/tick.ts:33-50`) lists sixteen slots; `runTick`
-  (`:87`) advances the clock (`:102-105`), runs systems in order, validates
-  order (`:97`), and re-runs invariants by default (`:116-118`).
-- **Divergence guard:** `assertSameSystemSet` (`tick.ts:127-141`) compares names
-  and throws listing missing/extra systems; `validateSystemOrder` (`:144`)
-  enforces sequence. `createStandardSystems`
-  (`src/farmbench/engine/systems.ts`) is the assembler.
-- **Grid persistence:** `persistGridSnapshots`
-  (`src/farmbench/persistence/grid-snapshots.ts`) is wired into snapshot writes
-  (`persistence/snapshot-storage.ts:103-104`) and replay reads them
-  (`cli/commands/replay.ts:231,355`).
-- **Engine mutation:** `runTick` is called from `endPhase`
-  (`src/farmbench/engine/facade.ts:344`), so every dispatched phase commits.
-- **Observation/alert:** n/a for ordering; a mismatch is a hard `TypeError`.
-- **Ledger/NAV:** scoring runs in its canonical slot; no NAV change from order.
-- **Evidence class:** source-verified.
+- `persistGridSnapshots` (`src/farmbench/persistence/grid-snapshots.ts:40-69`)
+  stores `grid-chunk-delta-v1` records with a canonical JSON hash per row.
+- `readLatestGridSnapshots` (`:86-114`) re-derives each row hash and throws
+  `INVALID_PERSISTED_DATA` on mismatch.
+- `restoreGridSnapshotsForReplay` (`:228-267`) restores the base rasters, overlays
+  each layer delta through `decodeFieldDelta`
+  (`src/farmbench/engine/spatial/grid-tick.ts:1664-1695`), then verifies
+  `checksumV2` (`grid-snapshots.ts:163-202`). A truncated or tampered record cannot
+  load silently.
+- `restoreGrid` rejects non-version-1 snapshots, validates array lengths and
+  throws `RangeError` on a legacy or v2 checksum mismatch
+  (`lat.md/spatial-internals.md:75`).
+- Dirty bits ride along in the record so a resumed run keeps the same
+  pending-chunk discipline, and restore reuses existing LOD warning flags and the
+  last-night-closed marker (`lat.md/spatial-realism.md:43`).
 
-## Notes
+## Observation / NAV comparability
 
-- `runTick` validates the system *set* and *order* by name, so a differently
-  configured instance of the same slot is allowed, but a missing or extra
-  physics system cannot silently change results.
+- `zoneCropValues` (`src/farmbench/engine/realism/zone-nav.ts:20-73`) sums zone
+  stands and returns `null` without them, so NAV has a single branch and no
+  double count against the field stand.
+- `zoneBriefingAlerts`, `criticalWakeAlerts` and `quietDayHint`
+  (`src/farmbench/engine/realism/zone-observation.ts:40-136`) are pure readers;
+  `quietDayHint` is year-aware for scheduled items
+  (`(dueYear - year) * 365 + dueDay - day`, `:125-129`).
+- `get_zone_detail` pages cells at 25 and rejects larger limits
+  (`src/farmbench/tools/registry/observability.ts:1226-1250`); `get_grid_status`
+  is the read-only snapshot/layer/dirty-chunk seam
+  (`src/farmbench/persistence/grid-snapshots.ts:133-161`,
+  `src/farmbench/tools/registry/grid.ts:133-150`), with no mutation path.
+
+## Storage observation
+
+The stored base record keeps every layer in full, and the delta repeats the
+dirty chunks on top (`persistGridSnapshots`, `grid-snapshots.ts:52-56`). Restore
+overlays identical values, so this is correct but redundant, and the comment on
+`encodeRecordFieldDelta` ("base rasters retained only for clean chunks",
+`grid-tick.ts:1631-1635`) does not match the stored shape. See RVF-06.

@@ -1,14 +1,19 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-Status/alerts must disclose cause, severity, affected ids, deadline and enabling tool in time.
+**Verdict: pass with the single-code and liability-readout caveats (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Yard siting | `speciesChoreAlerts` emits `species:<id>:yard_siting` with the missing flags and `enablingTool` `perform_species_chore choreId=repair_yard` or `manage_predation action=assign_guardian` (species-husbandry.ts:704-731). |
-| Due / missed chores | Due and twice-overdue `walk_guardian_dogs` alerts with `choreId`, `dueDay`, `enablingTool` (733-762); Night `SPECIES_CHORE_MISSED` notices (979-1003). |
-| Predation | `predationAlerts` surfaces bedding/pests/hygiene, undisposed carcasses with hours remaining, and recent kill/injury with enabling tools (predation.ts:849-949). `predationRiskView` exposes nightly risk, guardian efficacy and carcasses (452-477). |
-| Bite liability | `get_owner_status` publishes `guardianDisposition`, `guardianBiteProbability` and `guardianLiabilityCents` (wellbeing-system.ts:425-450). **Mismatch:** the readout projects liability from `probability > 0.01`, while the Night poster fires only on a fire/spill incident + fresh walk (species-husbandry.ts:1405-1435). |
+| Cause | Surface | Enabling tool | Source |
+|---|---|---|---|
+| Due walk / yard chores | `speciesChoreAlerts` and `speciesChoreProjection` | `perform_species_chore choreId=...` or `register_species_detail` | `species-husbandry.ts#speciesChoreAlerts` (:657) |
+| Bad yard / missing assignment | yard-siting alert | `repair_yard`, `water_yard`, then `manage_predation action=assign_guardian` | `species-husbandry.ts` (:704-731) |
+| Care neglect | `get_herd_status` → `careStatus.reasons` | `manage_livestock action=feed` | `care.ts#careStatus` |
+| Predation risk / protection effect | `predationRiskView` (band, controls, guardian efficacy, avoided risk) | `manage_predation` | `predation.ts#predationRiskView` |
+| Kill / injury | `PREDATION_EVENT`, kill/injury alerts | install control / treat | `predation.ts#predationAlerts` |
+| Dead stock | `DEAD_STOCK_OVERDUE` with deadline hours | `manage_predation action=dispose` | `predation.ts#deadStockDisposalGate` |
+| Bite liability | `get_owner_status` → `guardianDisposition`, `guardianBiteProbability`, `guardianLiabilityCents` | avoid handling, rest owner, reassign? | `wellbeing-system.ts` (:428-450) |
+| Assignment refusal | `GUARDIAN_NOT_LIVE`, `GUARDIAN_UNHEALTHY`, `GUARDIAN_WALK_STALE`, `RECORD_CAP_EXCEEDED`, `NOT_A_GUARDIAN_DOG` | walk / water / repair / assign | `predation.ts#assignGuardian` (:322-340) |
+| Welfare | `herdWelfare` band in status | care, density, facilities | `livestock-welfare.ts#herdWelfare` |
 
-## Verdict: Partially functional
-Yard, walk and predation observations are actionable with enabling tools and deadlines. The
-bite-liability readout and the poster disagree (finding G2).
+Caveats: (1) `assign_guardian` collapses bad-yard, stale-water and stale-walk into `GUARDIAN_WALK_STALE`, and the yard alert does not mention the 2-day water freshness window (GD-06). (2) The projected `guardianLiabilityCents` is a flat figure when probability > 0.01, while the Night poster fires from an incident record, so the readout is not a promise of a posting (GD-02). (3) No alert names the missing `manage_predation action=register` step on the dog (GD-04).
+
+Evidence class: source-verified; no runtime probe.

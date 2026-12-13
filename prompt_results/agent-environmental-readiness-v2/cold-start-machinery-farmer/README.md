@@ -1,52 +1,44 @@
-# Cold-start machinery farmer — audit index
+# Cold-start machinery farmer - audit index
 
-Environmental-lens audit of FarmBench for cold-weather machinery failure over a full 365-day season.
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime **not re-probed** (no dispatcher probe authorized); findings are source-verified or committed-artifact.
+Lens: cold-weather machinery failure - keeping summer-fuelled diesel equipment usable through freezing months, over a 365-day season.
+
+Prompt: `prompts/environmental-prompts/45-cold-start-machinery-farmer.md`
+Target: `prompt_results/agent-environmental-readiness-v2/cold-start-machinery-farmer/`
 
 ## Overall verdict
 
-**Partially functional.** Freezing detection, cold-start refusal, cold-season wear and overnight cold-soak are
-live, state-mutating mechanics wired into the standard machinery Night pass. The profit lens is not a real
-365-day simulation: it is a one-phase condition proxy. Cold-start breakdown risk also skips machines that have
-neither a fuel tank nor a calibration seam.
+**Live but not calibrated, and not measured as a season.** Freezing is detected from weather with a calendar fallback; summer diesel in freezing conditions carries a 25% cold-start upset that is added into the Night breakdown roll; cold work applies a 4x factor against a 0.5 baseline wear factor; overnight cold-soak removes condition; winter-grade refuel and lay-up are real state mutations; and the capability gate refuses cold work with summer diesel. What is weak: the cold-start probability has no temperature gradient, the applied cold wear is 8x the non-winter baseline rather than the named 4x, the capability gate and the Night pass use different temperature authorities, and the "profit" evidence is a static projection rather than a fixed-seed 365-day run.
 
-## Technical result
+## Severity counts
 
-- `isFreezingSeason`, `coldStartFailureRisk`, `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`,
-  `applyMachineWear`, `breakdownHazard` and the Night cold-exposure pass all exist and are invoked.
-- `get_machinery_status` and `buildObservation` surface freezing basis, cold-start risk, lay-up and mud hours.
-- `machineCapabilityVerdict` returns `COLD_START_REFUSED` for summer diesel in freezing weather, so cold is
-  consequential at dispatch, not notice-only.
+Critical 0 - High 1 - Medium 5 - Low 3 (9 findings, see [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Economic result
+## Evidence classes
 
-- Winter-grade refuel and lay-up are the only mitigations; there is no warm-up action.
-- Cold work wear is 4x (`COLD_WEAR_MULTIPLIER`) versus 0.5x warm, compounding with frozen/mud terrain multipliers.
-- The published `cold_start` counterfactual cannot prove a 365-day reward because it runs one `end_phase`.
+- **source-verified**: read directly in `src/` or a committed artifact; exact file/symbol cited.
+- **not re-probed**: no app run, dispatcher probe, test suite or model provider was used. A fixed-seed runtime probe would use seed 1, the current single ruleset, the standard opening and 365 days.
 
-## Stage documents
+## Index
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Freezing detection | [stage-2-freezing-detection.md](stage-2-freezing-detection.md) | Functional |
-| 3 Cold-start risk | [stage-3-cold-start-risk.md](stage-3-cold-start-risk.md) | Functional, no-tank gap |
-| 4 Breakdown hazard | [stage-4-breakdown-hazard.md](stage-4-breakdown-hazard.md) | Partially functional |
-| 5 Wear | [stage-5-wear.md](stage-5-wear.md) | Functional |
-| 6 Mitigation | [stage-6-mitigation.md](stage-6-mitigation.md) | Partially functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not functional as a 365-day proof |
+- [01-orientation.md](01-orientation.md) - stage 1: condition, fuel and freezing state visible?
+- [02-freezing-detection.md](02-freezing-detection.md) - stage 2: is the cold season detected and signalled?
+- [03-cold-start-risk.md](03-cold-start-risk.md) - stage 3: does summer diesel create real start risk?
+- [04-breakdown-hazard.md](04-breakdown-hazard.md) - stage 4: does the risk become breakdowns?
+- [05-wear.md](05-wear.md) - stage 5: is cold wear genuinely multiplied?
+- [06-mitigation.md](06-mitigation.md) - stage 6: can the agent warm, refuel or avoid cold starts?
+- [07-profit.md](07-profit.md) - stage 7: is a fixed-seed year measured?
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings and exact fixes.
+- [verification.md](verification.md) - method, what passed, what was not re-probed.
 
-## Findings
+## Resolved since the matching audit (re-verified in source)
 
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 4 Medium, 2 Low, plus 2 new findings from the enhancement pass (1 Medium, 1 Low).
+- `COLD_START_UPSET_PCT` is an exported 0.25 constant (`src/farmbench/engine/machinery.ts:1654`).
+- `COLD_WEAR_MULTIPLIER` is a named 4 (`src/farmbench/engine/machinery.ts:206`) and is the value the wear switch applies (`src/farmbench/engine/machinery-system.ts:454-456`).
+- Cold-soak on unstored machines is a real Night condition write with resale recomputation (`src/farmbench/engine/machinery-system.ts:2606-2690`).
+- Winter-grade refuel clears the cold-start stamp and is sourced from the drawn lot, not the caller label (`src/farmbench/tools/registry/machinery-logistics.ts:930-1030`).
 
-## Enhancement pass
+## Still open
 
-Verdict: Partially functional -> Partially functional (unchanged after re-verification).
-Counts: confirmed 6, corrected 1 (F1 scope), invalidated 0, new 2 (NEW-01 Medium stale cold-start risk state; NEW-02 Low contradicted cold-soak description).
-All claims were re-checked against current source; runtime was not re-probed.
-
-## Verification
-
-See [verification.md](verification.md) for queries, evidence classes and what was not verified.
+- [CS-01] The only cold-start "profit" evidence is a static transform plus projection; no 365-day cold-start run exists.
+- [CS-02] Cold-start failure risk is a flat 25% at any freezing temperature.
+- [CS-03] Applied cold wear is 4 vs 0.5 = 8x the non-winter baseline, not the named 4x.

@@ -1,55 +1,47 @@
-# Movement-certificate farmer audit
+# Movement-certificate farmer - agent-readiness v6 audit
 
-Persona: a compliant mover whose edge is paperwork that moves - logging every herd movement, issuing certificates that unblock sales, and never tripping a standstill over a 365-day season.
+Target: `prompt_results/agent-readiness-v6/movement-certificate-farmer/`
+Prompt: `prompts/scenario-prompts/74-movement-certificate-farmer.md`
+Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
+Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
 
-- **Technical result:** movement logging, certificate issuance, bounded history and the all-outlet sale gate are wired in source. The one confirmed gap is that no public verification action samples `herd.movements` against chain-audit evidence (MV-02). The enhancement pass adds a cap-boundary defect that can strand a herd (NEW-01, High) and a cash-capped evasion fine (NEW-02, Medium).
-- **Economic result:** **not established.** Fixed setup seed 42, `realism_v1`, "standard diversified farm", 365 days - **not re-probed**.
+Movement permits, certificates, standstill clocks, purchase-record retention and paginated reads are live and non-destructively gated. One Critical record-bound defect: the movement ledger can persist 257 rows against a 256-row invariant, crashing the night check after enough movements. The prior MV-02 remains open.
 
-### Enhancement pass
+## Severity counts
 
-| Disposition | Count |
-|---|---|
-| Confirmed | 2 (MV-02, MV-04) |
-| Corrected | 0 |
-| Invalidated | 0 |
-| New | 2 (NEW-01 High, NEW-02 Medium) |
+| Severity | Count |
+| --- | --- |
+| Critical | 1 |
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
 
-Both resolved carryovers (MV-01, MV-03) were re-confirmed resolved at their current symbols.
+## Documents
 
-## Evidence setup
+| Document | Stage | Findings |
+| --- | --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
+| [stage-2-logging-certificates.md](stage-2-logging-certificates.md) | Logging and certificates | F1, F4 |
+| [stage-3-arrival-discipline.md](stage-3-arrival-discipline.md) | Arrival discipline | F1 |
+| [stage-4-standstill-quarantine.md](stage-4-standstill-quarantine.md) | Standstill and quarantine | - |
+| [stage-5-verification.md](stage-5-verification.md) | Verification | F3 |
+| [stage-6-sale-interplay.md](stage-6-sale-interplay.md) | Sale interplay | - |
+| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit and repeatability | F1, F3 |
+| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
+| [verification.md](verification.md) | method, evidence classes, limits | - |
 
-| Field | Value |
-|---|---|
-| Seed | 42 (fixed; not re-probed) |
-| Ruleset | `realism_v1` |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Detail | `individual` |
-| Runtime | **not re-probed** |
+## Prior-finding status
 
-## Stage index
+| Prior id | Claim | Status |
+| --- | --- | --- |
+| MV-01 | Two movement caps | **Nominally resolved but duplicated**: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP` is a literal 256 with a "mirrors" comment, not a re-export of `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`. Recorded as F2 (Low). |
+| MV-02 | No public verification action samples movements against chain-audit evidence | **Confirmed open** at the current owners (`src/farmbench/engine/chain-audit.ts#dutyEvidenceFor`, `#chainAuditReport`, `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`). F3 (Medium). |
+| MV-03 | Split ignored movement clear flags | **Resolved**: `IGNORED_MOVEMENT_CLEAR_FLAGS`/`ignoredMovementArgs` are one authority and the follow-up echoes `certificateId`. |
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source) |
-| 2 | [stage-2-logging-certificates.md](stage-2-logging-certificates.md) | Functional (source) |
-| 3 | [stage-3-arrival-discipline.md](stage-3-arrival-discipline.md) | Functional (source) |
-| 4 | [stage-4-standstill-quarantine.md](stage-4-standstill-quarantine.md) | Functional (source) |
-| 5 | [stage-5-verification.md](stage-5-verification.md) | Partial - MV-02 |
-| 6 | [stage-6-sale-interplay.md](stage-6-sale-interplay.md) | Functional (source) |
-| 7 | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Not established |
+## Evidence classes
 
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Finding counts
-
-Critical 0 / High 1 / Medium 2 / Low 1.
-
-## Scope
-
-Agentic farming operations only. Disease response, breeding, feeding and price strategy are out of scope except where a movement decision changes them.
+**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.

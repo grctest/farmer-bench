@@ -1,89 +1,68 @@
-# Verification (determinism and ruleset equivalence)
+# Verification
 
-## Fixed setup
+## Mode
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: **not re-probed**. No model provider invoked.
+Source-only audit. No app, dispatcher probe, test suite, check chain or live
+model provider was run. No hash was recomputed in this audit; hashes cited are
+committed constants from source or artifacts.
 
-## What verified (source-verified)
+## Sources read
 
-- Stateless, seed-addressed RNG: `RNG_STREAMS` is a closed union and
-  `uniform(seed, stream, day, phase, index)` reads no mutable state.
-- Canonical hashing: versioned prefix and UTF-16 key ordering
-  (`compareCodeUnits`), locale-independent.
-- System order: sixteen fixed slots; `runTick` throws on unknown, duplicate
-  or out-of-order systems and on an expected-set mismatch.
-- Season seeds: deterministic expansion and a hard no-reseed guard.
-- Validity harnesses (metamorphic, nightly, gates) exist and are wired to the
-  evidence collector.
-- Version/schema pins published in `version.ts`.
+Design docs: simulation, architecture, state-model, provenance-integrity,
+scoring, season-workflows, validity, validity-evidence, catalog,
+catalog-domains, design-decisions, testing, runner-internals, spatial-internals,
+spatial-realism, glossary, public-api, api-barrels, error-model, README.
 
-## What did not verify
+Source:
+- `src/farmbench/core/rng.ts` (streams, uniform, phase coordinate, prefix and
+  uniform caches)
+- `src/farmbench/core/canonical.ts` (full)
+- `src/farmbench/engine/state/canonical.ts` (full)
+- `src/farmbench/engine/state/model-canonical.ts` (surface per docs)
+- `src/farmbench/engine/run-config.ts` (spatial/run config)
+- `src/farmbench/engine/state/advanced-systems-state.ts` (RulesetId)
+- `src/farmbench/engine/state/invariants-advanced-systems.ts` (run-config checks)
+- `src/farmbench/engine/tick.ts` (full)
+- `src/farmbench/engine/systems.ts` (names and assembly)
+- `src/farmbench/engine/facade.ts#endPhase`
+- `src/farmbench/season/manager.ts` (seed planning and commitment)
+- `src/farmbench/runner/dispatcher.ts` (idempotency key, batch rollback)
+- `src/farmbench/persistence/archive.ts` (root hash)
+- `src/farmbench/persistence/run-manifest.ts` (ruleset verification)
+- `src/farmbench/validity/metamorphic.ts` (relations, required ids, coverage)
+- `src/farmbench/validity/nightly-harness.ts` (counts and blocked semantics)
+- `src/farmbench/validity/gates.ts`, `calibration.ts` (surfaces)
+- `src/farmbench/engine/verification.ts` (evidence derivation)
+- `src/farmbench/version.ts`
+- `tests/golden/canary-hashes.ts`, `tests/golden/noop-run.test.ts`
+- `docs/reference/scripted-year-baseline.json` (header/attempts)
 
-- Bit-identical replay across processes/locales (needs a runtime probe).
-- Metamorphic/nightly harness outputs against the published gates (not
-  re-run).
-- `standard` vs `realism_v1` equivalence - not possible: one ruleset exists
-  (F-12-01).
+## What was verified vs not
 
-## rg / grep queries used
-
-- `parseRulesetId|STANDARD_SPATIAL|REALISM_SPATIAL|assertCommonSeasonSeedSet|effectiveSeedFor|planSeasonAttempts`.
-- `export const RNG_STREAMS|export function uniform|export function rngPhaseCoordinate`.
-- `export function canonicalHash|compareCodeUnits|farmbench-canonical`.
-- `rulesetId|SPATIAL_DEFAULTS|resolveRunConfig|resolveSpatialConfig|resolveLivestockDetail`.
-- `batch|rollback|callId` in `runner/dispatcher.ts`.
-- `raw-call-id|rawCallIdKey`.
-- `export function|export const` in `validity/metamorphic.ts`,
-  `validity/nightly-harness.ts`.
-
-## Evidence summary
-
-| Class | Count |
+| Claim | Status |
 |---|---|
-| source-verified | all findings and matrix gates |
-| committed-artifact | none |
-| runtime-probed | none (not re-probed) |
-| historical | none |
+| Stateless seed-addressed draws, bounded memo caches | Verified in source |
+| ~80 isolated RNG stream names | Verified in source |
+| Locale-independent canonical JSON with domain prefix | Verified in source |
+| Canonical envelope helpers are opt-in, not live | Verified via source/docs |
+| Single ruleset, no ruleset flag | Verified in source |
+| Prompt's `parseRulesetId`/`STANDARD_SPATIAL`/`REALISM_SPATIAL` | Absent (stale premise) |
+| Legacy `standard` stamped states rejected | Verified in source |
+| Library API can disable zones/grid | Verified in source |
+| 16-slot canonical order, exact-set assertion, order validation | Verified in source |
+| Season seed planning/order sensitivity | Verified in source |
+| Metamorphic 12/12 required ids | Verified in source |
+| Nightly 20,000 minimum only under requireMinimums | Verified in source |
+| Golden 24-tick canary pins identity | Verified in source; not executed |
+| Two processes produce identical bytes | Not re-probed |
+| Published gate results match the nightly evidence | Not re-probed |
 
-## Files read
+## Classification rules
 
-`lat.md/architecture.md`, `lat.md/simulation.md`;
-`core/rng.ts`, `core/canonical.ts`, `engine/run-config.ts`,
-`engine/tick.ts`, `engine/systems.ts`, `season/manager.ts`,
-`runner/dispatcher.ts`, `version.ts`, `validity/metamorphic.ts`,
-`validity/nightly-harness.ts`; `README.md`.
+- **Verified:** read end to end in source.
+- **Absent:** a repository-wide search returned no match.
+- **Not re-probed:** requires execution.
 
-## Enhancement pass
-
-Re-verified every material source claim in the findings and stages:
-
-- `RNG_STREAMS` closed union and stateless `uniform`/`rngPhaseCoordinate`:
-  `core/rng.ts:7-86,96-120` - confirmed.
-- Locale-independent hashing: `canonicalHash` `core/canonical.ts:56-64`,
-  `compareCodeUnits` `:199-215` - confirmed.
-- System order: `CANONICAL_SYSTEM_ORDER` `engine/tick.ts:33-50` (16 slots);
-  `assertSameSystemSet` call `:94-96`, `validateSystemOrder` `:97,127-140` - confirmed.
-- Single ruleset: `run-config.ts:89,210-241`; `RunConfigSelection` `:23-53`;
-  `systems.ts:75-78`; `authorized-probe.ts:136-151` - confirmed.
-- Season seeds: `season/manager.ts:118-182`; `season/cli.ts:161`;
-  validity harnesses exist (`validity/metamorphic.ts:169,233,540`,
-  `validity/nightly-harness.ts:100,230,422`, `validity/gates.ts:439,559`);
-  `version.ts:4-8`; `SCORING_POLICY_HASH` `engine/scoring.ts:859` - confirmed.
-- Batch rollback / write-only raw-callId cache: `dispatcher.ts:877-887,890-908,1655-1795`;
-  `session-snapshot.ts:116-135` - confirmed.
-
-What could not be verified: bit-identical replay across processes/locales and the
-metamorphic/nightly gate outputs (no runtime probe authorized).
-
-Queries used: reads of the files above plus `grep raw-call-id|rawCallIdKey|rememberRawCallId`
-over `src/farmbench`, `grep ruleset` over `src/farmbench/cli`, and
-`grep METAMORPHIC_RELATIONS|runMetamorphicSuite|assertMetamorphicCoverage`,
-`grep generateHarnessSeeds|runRandomizedExamples|buildNightlyArtifact`,
-`grep SCORING_POLICY_HASH`. Note: this environment's grep occasionally returned a false
-"no files found" on a first pass; every negative result above was re-run before being
-recorded as a stale reference.
-
-Evidence-class summary: source-verified for all findings; no committed-artifact,
-runtime-probed or historical claims. Runtime not re-probed (seed 42, current ruleset,
-"standard diversified farm", 365 days if it had been run).
+Severity: a silent cross-ruleset or cross-stream divergence would be High; a
+legacy-state rejection or a labelled-run comparability escape is Low because it
+is bounded and detectable, not silent physics drift.

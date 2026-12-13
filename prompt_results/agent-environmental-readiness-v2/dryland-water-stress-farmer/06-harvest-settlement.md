@@ -1,42 +1,37 @@
-# Stage 6 — Harvest settlement
+# Stage 6 - Harvest settlement
 
-Does the water-stress yield factor flow into actual harvested bushels and
-revenue at settlement?
+Does the water-stress yield factor flow into actual harvested bushels and revenue at
+settlement?
 
-## What is supposed to happen
+**Status: works.**
 
-`lat.md/crops.md` → "Yield and harvest": the accumulated daily quality product
-(which carries the water channel) multiplies yield potential, and the harvested
-lot is priced at the engine quote.
+## Source trace
 
-## What the code does
-
-- The water channel is folded into `dailyQualityProduct`
-  (`src/farmbench/engine/phenology.ts`), which becomes `cumulativeQuality`.
-- `src/farmbench/engine/yield.ts#biologicalYield(potential, dailyQualityProduct)`
-  and `harvestedYield(...)` produce the harvest quantity in
-  `src/farmbench/engine/crop-completion-harvest.ts`.
-- Revenue settles via `markets.ts#spotQuoteForLot` / `sellSpotLot`
-  (`lat.md/enterprise-economics.md` → "Chains and sale paths").
-- `yield.ts#waterStressFactor` is advisory and has no settlement caller
-  (authority map: `src/farmbench/validity/authority-map.ts:140`).
+- The water channel is folded into the stand's daily quality by
+  `src/farmbench/engine/phenology.ts#dailyQualityProduct` from the
+  `waterQuality` input passed by agronomy (`etWaterQualityFactor`).
+- Cumulative quality persists on the stand and harvest settlement uses
+  `yieldPotentialPerAcre x cumulativeQuality` (`lat.md/crops.md#Yield and harvest`).
+- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` grades,
+  dries and creates the inventory lot; `src/farmbench/engine/markets.ts#spotQuoteForLot`
+  and `#sellSpotLot` price the sale.
+- The harvest summary row records revenue, cost and net
+  (`src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`).
 
 ## What works
 
-- The stage-Ky water factor is a real input to `cumulativeQuality`, so it reaches
-  harvested bushels and therefore revenue.
-- No second flat water multiplier is applied at settlement; the legacy helper is
-  correctly excluded.
+- The stress factor is not a notice: it multiplies the same accumulated quality that
+  yield potential is multiplied by, so a drought-stressed stand harvests fewer bushels
+  and earns less.
+- The effect compounds over days because daily quality is a geometric product; a
+  multi-day dry spell at a sensitive stage is worse than a single bad day.
 
-## Gaps for an AI agent
+## Gaps
 
-- The water channel is one factor among many in a geometric quality product
-  (`dailyQualityProduct`), so its marginal effect on final bushels is not
-  separately visible; the agent cannot attribute a revenue shortfall to drought
-  vs pest vs nutrient (finding W-07 context).
-- No settlement-time report shows `ETa/ETm` or the realized Ky by stage.
+- D-1 biases the factor by stage (over-penalty at flowering, no penalty at emergence),
+  so the settled bushels carry that bias.
+- No runtime measurement of the bushel delta was made in this pass (rerun rules).
 
-## Fix direction
+## Verdict
 
-- Publish a per-channel quality decomposition at harvest (water, heat, pest,
-  nutrient) so the agent can attribute loss.
+The settlement link is real and single-sourced.

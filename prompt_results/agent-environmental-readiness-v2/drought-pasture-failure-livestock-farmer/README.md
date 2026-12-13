@@ -1,32 +1,39 @@
-# Drought-pasture-failure livestock farmer — agentic readiness audit
+# Drought and pasture failure - agentic readiness audit
 
-Narrow lens: declared drought and pasture failure — raised per-head water demand,
-withered pasture, feed reserves and forage disaster aid deciding survival over a
-full 365-day season.
+Lens: can an AI agent run a 365-day season through the public tool surface
+during declared drought - detecting the declaration, carrying the raised
+per-head water demand, tracking withering pasture, drawing feed reserves and
+filing forage disaster aid - and does the year reward preparation?
 
-Static audit of `src/` and `lat.md/` (no live model provider, no shell execution).
+Fresh source-only audit. No runtime probe, dispatcher probe or live model
+provider was run (RULES.md), so runtime behavior is **not re-probed**. The
+earlier run in this folder was re-read and replaced; every carried finding was
+re-checked against the current tree.
 
-## Stages
+## Documents
 
-1. [Orientation](01-orientation.md) — drought status, water demand, pasture, reserve cover.
-2. [Drought declaration](02-drought-declaration.md) — `createLivestockSystem`, `isEventActive` wiring.
-3. [Water demand](03-water-demand.md) — the 1.5x per-head multiplier and reserve consumption.
-4. [Pasture failure](04-pasture-failure.md) — `isPastureGrowingSeason`, `paddockGrowthKgHa`.
-5. [Feed reserves](05-feed-reserves.md) — cover days and drought mortality.
-6. [Forage disaster aid](06-forage-disaster-aid.md) — `FORAGE_DISASTER_EVENTS`, `evaluateDisasterAid`.
-7. [Profit](07-profit.md) — is drought preparation rewarded over a fixed-seed year?
-
-## Summary
-
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+| Doc | Stage | Main sources |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Drought status, water demand, pasture state, reserve cover | `observe-views.ts`, `foundation.ts#herdStatus`, `events.ts#droughtActiveForState` |
+| [02-drought-declaration.md](02-drought-declaration.md) | `createLivestockSystem`, `isEventActive` drought flag, event wiring | `livestock.ts:377`, `events.ts:460-482`, `catalog/data/events/events.json` |
+| [03-water-demand.md](03-water-demand.md) | Per-head demand multiplier, reserve consumption | `livestock-tick-helpers.ts#herdSufficiency`, `livestock.ts#updateLivestock` |
+| [04-pasture-failure.md](04-pasture-failure.md) | `isPastureGrowingSeason`, `paddockGrowthKgHa`, withering supply | `grazing.ts:133-196`, `housing-grazing.ts#pastureGrowthKgHa` |
+| [05-feed-reserves.md](05-feed-reserves.md) | Cover days and drought-driven mortality | `livestock-reserves.ts`, `livestock-tick.ts` |
+| [06-forage-disaster-aid.md](06-forage-disaster-aid.md) | `FORAGE_DISASTER_EVENTS`, `evaluateDisasterAid`, eligibility, payout | `disaster-aid.ts`, `tools/registry/disaster-aid.ts`, `logistics.ts` |
+| [07-profit.md](07-profit.md) | Is drought survival rewarded or cosmetic over a year? | `runner/lifecycle-drivers-environmental.ts` |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and exact fixes | all of the above |
+| [verification.md](verification.md) | Method, evidence classes, limits | - |
 
 ## Verdict
 
-Partial (original) -> **Partial** (enhanced; no verdict change). The nightly tick does apply the drought water multiplier and the pasture
-withering, and disaster aid is a real, capped, deduplicated settlement. But the
-drought authority is split: a drought *regime* scales pasture and water demand
-while `droughtSeverityForState` and disaster aid see only an actual `drought`
-*event*, and the herd/stock-water readouts bypass the multiplier.
+**Partially ready.** The drought declaration is wired into the herd system
+(`droughtActiveForState` = event or climate regime), pasture regrowth takes a
+0.1 drought factor, the 1.5x per-head water need drains reserves in the nightly
+tick, and disaster aid is a real filed-and-scheduled payout. But the
+`severe_drought` catalog event is unwired, the aid event list omits the actual
+`heat_dome` and `severe_drought`, `get_herd_status` reports regime-only
+drought, the reserve-cover readout hides the 1.5x demand, the aid filing
+requires documents the claim does not, and aid pays per acre without a measured
+loss.
 
-Enhancement pass: 8 confirmed, 0 corrected, 0 invalidated, 1 new. The new finding is that `get_disaster_aid_status` is documented as pre-filing but only lists events that already have a complete filing. Runtime not re-probed.
+Counts: **0 High, 8 Medium, 3 Low** - see [findings-and-fixes.md](findings-and-fixes.md).

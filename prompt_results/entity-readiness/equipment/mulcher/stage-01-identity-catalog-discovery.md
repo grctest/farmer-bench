@@ -1,35 +1,21 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1: Identity, catalog and discovery
 
-**Question:** Is `mulcher` exactly one entry with the published literals, both operations live, and are the three price figures consumed?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Trace: `parseEquipmentCatalog` (`src/farmbench/catalog/equipment.ts:191`) →
+`EQUIPMENT_OPERATIONS` (`equipment.ts:8`) → `TOOL_REGISTRY`/
+`providerVisibleTools` (`src/farmbench/tools/registry.ts:986`) →
+`get_machinery_status` projection (`src/farmbench/tools/registry/machinery.ts:690-712`).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| One entry: 1,200,000¢ / 630,000¢ / 27,000¢, lead 0, 75 hp, 4.6 m, 8 ac/h, `mulch`+`terminate_cover` | `src/farmbench/catalog/data/equipment.json` id `mulcher` | source-verified | Pass |
-| `mulch` and `terminate_cover` are distinct operations | `src/farmbench/catalog/equipment.ts:8` | source-verified | Pass |
-| Catalog validates | `src/farmbench/catalog/equipment.ts:191` | source-verified | Pass |
-| Price triplet read as price/residual/lease | `registry/machinery.ts:884`; lease `:1653` | source-verified | Pass |
-| Neither operation is a `mow_forage` alias | `EQUIPMENT_OPERATIONS` distinct strings | source-verified | Pass |
-| `terminate_cover` is not phase-locked to one phase | `terminate_crop` tool `src/farmbench/tools/registry/field-work.ts:558` | source-verified | Pass |
-
-## Trace
-
-`get_machinery_status` exposes the catalog row (`registry/machinery.ts:679`) → `buy_machine`/`lease_machine` consume the price figures → operations are booked by `start_work_order` (`registry/scheduler.ts:341`) and `terminate_crop` (`field-work.ts:558`).
-
-## Specifics and gaps
-
-- All three price figures are live inputs (purchase, realistic resale basis, lease).
-- The prompt says `machineryToolEntries` publishes both operations; the actual operation tools are `start_work_order`/`terminate_crop` (Low prompt drift, MULCHER-04).
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| One `mulcher` entry, name `Mulcher` | `src/farmbench/catalog/data/equipment.json`; duplicate guard `equipment.ts:197-204` | Exactly one | source-verified |
+| Class `mulcher` T1, 75 hp, 4.6 m, 8 ac/h, `mulch` + `terminate_cover` | row fields; `EQUIPMENT_OPERATIONS` | Matches | source-verified |
+| Cash 1,200,000¢, secondary 630,000¢, lease 27,000¢ | row `purchase_price_cents`/`used_price_cents`/`lease_cents_per_month` | Matches (52.5% used) | source-verified |
+| Zero-day lead | row `lead_time_days:0`; `equipmentLeadTimeDays` `src/farmbench/engine/machinery.ts:705-722` | Immediate | source-verified |
+| Both operations provider-visible | machinery tool surface + `terminate_cover` through work-order tools (`start_work_order`, `terminate_crop`) | Yes | source-verified |
+| Neither operation is a shadow alias of `mow_forage` | `mow_forage` is a separate operation routed to the forage plan (`src/farmbench/tools/registry-work-orders.ts:732-760`); `mulch`/`terminate_cover` settle crop-operations branches (`src/farmbench/engine/crop-operations.ts:1436-1530, 2100-2160`) | Distinct handlers and effects | source-verified |
+| `terminate_cover` not silently phase-locked | tool phase is the normal work phase (`M/A/E`), not a single phase | Yes | source-verified |
+| Prices are live inputs | purchase `machinery.ts:907-911`; lease `leaseMachineCostCents` `src/farmbench/engine/equipment-acquisition.ts:107`; used `machinery.ts:906-911` | Yes | source-verified |

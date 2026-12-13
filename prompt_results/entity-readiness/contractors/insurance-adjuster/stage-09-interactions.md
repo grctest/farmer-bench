@@ -1,32 +1,24 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9 - Interaction with fields, herds, machines and staff
 
-**Gate verdict: Fully functional** (source-verified) for state isolation; sale-outlet lien status not fully traced.
+Verdict: **Functional.** A claim touches policy, loss evidence and ledger state; it does not mutate field inventory or depend on labour.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Claim touches policy / crop loss / ledger | Pass | Policy fields, `programsState`, ledger, notices (`insurance.ts:524-589,707-747,1306-1356`). |
-| No work orders or machine capacity | Pass | No machinery/work-order mutation in the insurance tools. |
-| No hidden labour dependency | Pass | Handlers read only policy/state/ledger. |
-| Recording a loss does not mutate field inventory | Pass | `report_crop_loss` reads inventory only for the outlet decision (`insurance.ts:354-375`). |
-| Every sale outlet sees the same claim / lien status | Not verified | `insuranceOutletLotDecision` (`insurance.ts:78-108`) is shared with the insurance path; a full cross-outlet trace was outside this audit's budget. |
+| Non-crop policy id must be a real machine/equipment/structure | `registry/insurance.ts:1279-1290`; `non-crop-insurance.ts#hasInsuredAsset` | source-verified |
+| Non-crop loss must come from a recorded incident or active event on the asset | `non-crop-insurance.ts#resolveNonCropLoss`; `registry/insurance.ts:1137-1166`, `:1519-1550` | source-verified |
+| Crop policy indemnity reads harvest log and stands but does not mutate them | `indemnityCentsFromPolicy` is pure | source-verified |
+| Reporting a loss does not alter inventory | `report_crop_loss` writes only `insurance.policies` and notices (`registry/insurance.ts:646-685`) | source-verified |
+| Inventory-backed claim decision uses the shared lot-outlet gate | `registry/insurance.ts#insuranceOutletLotDecision:93-123` |
+| No labour or work-order dependency | `insurance.ts` imports no labour/work-order module; handlers do not call work orders | source-verified |
+| Sale outlets see claim/lien-free state consistently | lien gate is in the sale paths (`lender.ts#lienSaleGuard`); insurance does not write pledges | source-verified |
 
 ## Trace
 
-- **Tool / schema:** all insurance tools.
-- **Handler:** inline closures.
-- **Engine mutation:** policy/programs/ledger/notices.
-- **Scheduler / Night:** finance Night.
-- **Persisted state / invariants:** `invariants-insurance.ts`.
-- **Observation / alert:** status tool.
-- **Ledger / NAV:** cash / other income.
-- **Source symbols:** `insuranceOutletLotDecision`, `refusedLotDisposal`,
-  `fuelLotOutletGate`.
-- **Evidence class:** source-verified except the cross-outlet row; runtime not
-  re-probed.
+Enroll non-crop on an asset id -> incident/event recorded -> claim -> `resolveNonCropLoss` reads state -> payout capped by documented loss and policy terms -> ledger. Crop claim -> field stands and harvest log are read only.
 
 ## Notes
 
-No hidden labour or machinery coupling found. The lot-outlet decision is shared
-(`insuranceOutletLotDecision`), which is the right shape for consistency.
+- The evidence reference is engine-chosen, never the caller's asset label.
+- A lot named as evidence is checked through the same refused-lot/fuel gate as other outlets.

@@ -2,68 +2,72 @@
 
 ## Fixed evidence setup
 
-- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified farm".
-  Horizon: 365 days.
-- No harness run, no `bun test`, no live model provider and no lat CLI. Runtime behaviour is
-  **not re-probed**; claims are **source-verified** from current source.
+- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified
+  farm". Horizon: 365 days.
+- No dispatcher probe, harness run, `bun test`, full check chain or live model provider was
+  used. Runtime behaviour is **not re-probed**; every claim is **source-verified** from the
+  current tree.
+- No mount errors were encountered while reading this project.
 
 ## What was verified
 
-- Collateral eligibility and advance: `src/farmbench/engine/lender.ts:140-350`.
-- Pledge/payoff/release markers and guard: `src/farmbench/engine/lender.ts:560-867`.
-- Tools: `src/farmbench/tools/registry/finance-credit.ts:780-1064`, `:1270-1360`.
-- Sale-guard call sites: `markets-tool-sell-spot.ts:231`, `marketing-contracts.ts:1129`,
-  `market-system.ts:1425`, `logistics.ts:1448`, `markets.ts:176/695/929`,
-  `market-channels.ts:742`, `machinery.ts:1471`, `machinery-auction.ts:177/412`,
-  `leases.ts:1008`, `structures.ts:176`, `manure.ts:86`, `diversification.ts:89`.
-- Orientation: `src/farmbench/engine/observe.ts:2866-2912`.
-- Lien-lock descriptor: `src/farmbench/engine/transaction-friction.ts:362-390`.
+- Collateral valuation and warehouse receipts:
+  `src/farmbench/engine/lender.ts:130-351` (`EligibleCollateral`,
+  `WAREHOUSE_RECEIPT_PREFIX`, `recordWarehouseReceipt`, `eligibleCollateralFromState`,
+  `collateralAdvanceCents`).
+- Pledge, payoff, release and guard: `src/farmbench/engine/lender.ts:561-964`;
+  `src/farmbench/engine/credit.ts:827-889`.
+- Tools: `src/farmbench/tools/registry/finance-credit.ts:778-1427`
+  (`pledge_collateral`, `release_lien`, `pay_off_lien`, `record_warehouse_receipt`),
+  `src/farmbench/tools/registry/finance.ts:358-470` (`borrow_operating_line`),
+  `:1379-1650` (`get_lender_status`).
+- Sale outlets: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:180-840`;
+  `src/farmbench/engine/market-system.ts:1562`;
+  `src/farmbench/tools/registry/market-channels.ts:770-1020`;
+  `src/farmbench/engine/marketing-contracts.ts:1130-1210`;
+  `src/farmbench/tools/registry/machinery.ts:1490-1530`;
+  `src/farmbench/tools/registry/machinery-auction.ts:170-200`, `:400-440`;
+  `src/farmbench/tools/livestock/registry-livestock-sales.ts:477-1700`;
+  `src/farmbench/tools/registry/community.ts:1380-1600`.
+- NAV and recovery: `src/farmbench/engine/scoring.ts:1-40`, `:1063-1160`;
+  `src/farmbench/engine/fsa.ts` (grep for pledge/collateral/lien: none).
 
 ## What could not be verified
 
-- A full-play seed-1 run: whether a receipt is filed and pledged in practice, and the exact
-  operating-line limit change. No dispatcher probe was authorized.
-- Whether every single sale handler outside the ones listed calls the guard; the listed set is
-  broad but I did not exhaustively enumerate all 100+ tools.
-- Exact NAV bucket composition at runtime; only the documented lien-agnostic policy was checked.
+- The actual seed-1 dispatcher behaviour (whether a pledge is filed, the exact draw
+  ceiling, the sale of a pledged lot) - no probe was authorized.
+- Whether any invariant assertion rejects the intermediate states in the re-borrow/release
+  sequence; only the code path was read.
+- Whether `assertStateInvariants` validates the `applications` markers at all.
 
 ## Queries used
 
-- `grep` over `src/farmbench` for `lienSaleGuard`, `eligibleCollateralFromState`,
-  `collateralAdvanceCents`, `COLLATERAL_PLEDGE_PREFIX`, `LIEN_LOCK_MODE`,
-  `recordWarehouseReceipt`, `recordLienPayoff`.
-- Direct reads of the cited files and lat.md sections.
+- `grep` over `src/farmbench` for `LIEN_LOCK_MODE`, `COLLATERAL_PLEDGE_PREFIX`,
+  `eligibleCollateralFromState`, `collateralAdvanceCents`, `lienSaleGuard`,
+  `lienSaleStatusForLot`, `fishLienSaleGuard`, `pledgedCollateralHeadroomCents`,
+  `pledgedCollateralValueCents`, `collateralValueKey`, `deriveCollateralFunds`,
+  `lenderLineLimitCents`, `borrowingBaseFromState`, `warehouse_receipt`,
+  `record_warehouse_receipt`, `pledge_collateral`, `release_lien`, `pay_off_lien`,
+  `equipmentId`, `harvestLog`.
+- Direct reads of the cited files and of the listed `lat.md` sections.
+- `lat search` / `lat locate` returned no sections in this workspace during the run, so
+  direct reads and `grep` were used instead.
 
 ## Evidence-class summary
 
 | Class | Count |
 | --- | --- |
-| source-verified | all material claims |
+| source-verified | all 8 findings |
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
 
-## Enhancement pass
+## Known-good checks
 
-Re-verified against current source (no runtime probe):
-
-- `lender.ts:169-189` (receipt), `:233-305` (eligible collateral), `:308-335` (borrowing base),
-  `:632-651` (pledge), `:653-681` (pending pledge), `:699-706` (payoff), `:746-784`
-  (funds/release), `:815-867` (sale guard).
-- `finance-credit.ts:755-857` (pledge), `:860-949` (release), `:952-1064` (payoff),
-  `finance.ts:771-788` (disbursement converts a pending pledge).
-- `observe.ts:2866-2912`; `transaction-friction.ts:362-390`; `scoring.ts:14-15` (LC-16).
-- Sale-guard call sites re-grepped: 17 external `lienSaleGuard(` call sites (plus one inside
-  `fishLienSaleGuard`). The original verification list
-  is now incomplete - `perennial-blocks.ts:1058` also calls the guard; the rest match.
-- All six original findings reproduced. One new finding: a pending pledge neither reserves the lot
-  nor re-checks it at disbursement.
-- Could not verify: a full seed-1 run (whether a receipt is pledged in practice, the exact limit
-  change, NAV at runtime). Runtime not re-probed.
-
-Queries used: `grep` for `lienSaleGuard(`, `marketPriceForLot`, `recordPendingPledge`,
-`pendingPledgeFor`, `COLLATERAL_PLEDGE_PENDING_PREFIX`, `collateral_value`, `INPUT_STOCK_CAPS`,
-`policy.fields`; direct reads of the files above.
-
-Evidence-class summary: source-verified 7 findings (6 confirmed, 1 new); runtime-probed 0;
-committed-artifact 0; historical 0.
+- Caller-declared collateral value is ignored and echoed
+  (`src/farmbench/tools/registry/finance-credit.ts:797-804`).
+- Pledge markers are idempotent and headroom is derived from live markers
+  (`src/farmbench/engine/lender.ts:641-652`, `:777-795`).
+- Released collateral is excluded from headroom (`src/farmbench/engine/credit.ts:841-846`).
+- Sale of a released lot settles the same lot it priced and posts once
+  (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:752-776`).

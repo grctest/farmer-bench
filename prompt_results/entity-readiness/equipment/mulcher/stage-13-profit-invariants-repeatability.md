@@ -1,36 +1,24 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13: Profit, invariants and repeatability
 
-**Question:** Can a fixed-seed 365-day run reconcile purchase/lease, diesel, attach/travel, service, breakdowns, parts, lay-up and resale against biomass N/residue and prove a second season persists state?
+Verdict: **Not verifiable** (source-only audit). Technical support is
+source-verified; economic viability is not established.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | **Not verifiable** | not re-probed |
+Declared replay identity (not executed): seed `farmer-bench-audit-mulcher`,
+ruleset `standard`, opening scenario `default` (40-acre starting lease), horizon
+365 days.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Tick drives orders and Night passes | `src/farmbench/engine/tick.ts:87` | source-verified | Pass |
-| Ledger posts once | `src/farmbench/engine/ledger.ts:147` | source-verified | Pass |
-| Invariants on post-invoke state | `src/farmbench/engine/state/invariants.ts:117` | source-verified | Pass |
-| Score includes assets | `src/farmbench/engine/scoring.ts:1028` | source-verified | Pass |
-| Mulcher profitability | — | **not re-probed** | Unproven |
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Purchase/lease/diesel/attach-travel/service/repair/lay-up/resale post once | `src/farmbench/tools/registry/machinery.ts:1267-1285`; scheduler fuel post; `machinery-system.ts:2746-2800`; `machinery-repair.ts:416`; `machinery-system.ts:2530-2545`; auction settle | Balanced per event | source-verified |
+| Cover N and residue return credited | `src/farmbench/engine/crop-operations.ts:1480-1495`; `src/farmbench/engine/intercropping.ts:459-467` | Yes | source-verified |
+| Receivables and NAV reconcile | `scoreFarmRun` `src/farmbench/engine/scoring.ts:1320`; machinery `814-817` | From persisted state | source-verified |
+| Second-season persistence of condition/hours/service/intercrop memory | persisted `MachineState` and field `intercrop`/history | Fields persist; no second season executed | source-verifiable, not proven |
+| Guard paths fail safely | see stage 12 | Source-verified contracts | source-verified |
+| Entity profitability | none | Not provable from the scripted reference or one seed | not established |
 
-## Reconciliation sketch (source-derived)
+## Technical vs economic
 
-- Capital 1,200,000¢ new / 630,000¢ used / 27,000¢ per lease month.
-- Operating: tractor diesel, 100 h service (2% + 12,000¢), repairs, 8,500¢ lay-up.
-- Benefit: N credit `profile.nitrogenCreditKgHa` and residue from `terminateIntercrop`; +2.5% establishment from mulch-before-till.
-- No P&L is asserted: catalog economics are `estimate`/`low`, and no seed was run.
-
-## Specifics and gaps
-
-- Technical path source-verified; economic result not established.
+- Technical: supported end to end in source (buy/lease, both operations, capacity, fuel, wear, service, repair, lay-up, cover N/residue, resale) with the calibration and cold-cap gaps.
+- Economic: the mulcher is cheap per acre and its cover termination banks real N and residue, but the calibration debit is cosmetic and the used basis haircut is large. Whether owning beats hiring in a fixed-seed season needs the declared run; it was not executed.

@@ -1,11 +1,28 @@
-# Gate 8 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-Verdict: **Partially verified**.
+Milk grade/SCC/spoilage and machine resale/auction/collateral consume the same
+persisted truth; no caller label or weaker outlet launders refused milk or
+damaged assets.
 
-| Outlet | Consumes persisted truth | Symbol | Evidence |
-|---|---|---|---|
-| Milk grade | SCC/components | `milkGrade` (`engine/dairy-operations.ts`) | source-verified (symbol) |
-| Milk price | SCC discount | `milkSccDiscountFactor`, `milkSettlementMultiplier`, `milkSettlementValueCents` (`dairy-operations.ts`) | source-verified (symbols) |
-| Machine resale | condition | `resaleValueAtCondition` (`engine/machinery.ts:488`), `auctionSettlement` | source-verified |
+## Verified (source-verified)
 
-Bypass attempts (alternate processor, feed diversion) were not executed; no laundering is claimed closed without a run.
+- `milkOutletBlock` (`dairy-operations.ts:911-991`) derives grade, SCC discount,
+  dump share and payable multiplier once; `processor` maps to the shared
+  `neighbour_sale` lot gate and every alternate outlet (`MILK_ALTERNATE_OUTLETS`)
+  runs the same block. A caller tank-temperature override is echoed in
+  `ignoredArgs`, not applied.
+- A rejected (SCC), dumped or blocked lot pays zero with a disposal cost and an
+  enabling tool.
+- `milkSpoilageShare` reduces payable revenue on the sale path
+  (`registry-livestock-sales.ts:1296-1300`).
+- Machine resale uses `withRecomputedResale`; auction uses
+  `auctionSettlement`; lien sales are guarded.
+
+## Gaps
+
+- Two capacity authorities (`BULK_TANK_CAPACITY_L` reported vs
+  `machine.milkCapacityL` enforced) can disagree if either changes (F1).
+
+## Verdict
+
+Refusal is shared across outlets and caller-proof. Capacity authority is split.

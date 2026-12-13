@@ -1,84 +1,52 @@
-# Verification - compost windrow (`compost windrow`)
+# Verification - compost windrow
 
-## Fixed evidence setup
+## Batch rules observed
 
-- Seed: 42
-- Ruleset: current ruleset in `src/farmbench`
-- Opening scenario: "standard diversified farm" (`configId: 'standard'`)
-- Horizon: 365 days
+- Only `/workspace/farmer-bench` was read; only the target folder and `_rerun/completed.log` were written.
+- No permission request; no interactive input.
+- No test suite, check chain, `lat check`, dispatcher probe or model provider was run. Runtime behaviour is **not re-probed**.
+- Source, tests, catalogs, configuration and `lat.md/` were not modified.
+- The older run in the target was replaced.
+- No EIO occurred on the paths read.
 
-## What was verified (source-verified)
+## What was read
 
-- `COMPOST_TURNS_REQUIRED = 3`, `COMPOST_CURE_DAYS = 60`,
-  `COMPOST_FINISHED_SHARE = 0.55`, `MAX_COMPOST_WINDROWS = 12`
-  (`manure-storage.ts:102-111`).
-- `buildCompostPile`, `turnCompost` and `applyFinishedCompost` are live tool
-  handlers; the cure transition runs in the Night composer
-  (`finance-system.ts:198`).
-- `applyFinishedCompost` delegates to `applySoilAmendment` and to the shared
-  setback/winter gates, and changes field nutrient state.
-- Windrow feedstock is reconciled against the mass ledger by the invariant.
-- `manureStorageSafe` and `manureReconciliation` have live callers (prompt
-  premise stale).
+- Design docs: `lat.md/environmental-systems.md`, `crops.md`, `land-water.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `compliance-trade.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`; `CHANGELOG.md`.
+- Source: `engine/manure-storage.ts`, `manure-management.ts`, `waste-system.ts`, `manure-application.ts`, `soil-amendments.ts`, `compliance.ts`, `finance-system.ts`, `finance/structure-wear-night.ts`, `finance/lending-night.ts`, `observe.ts`, `observe-views.ts`, `scoring-nav-helpers.ts`, `state/manure-invariants.ts`, `calibrated-livestock.ts`, `tools/registry/manure.ts`, `tools/registry/manure-storage.ts`, `tools/registry/operations.ts`, `tools/registry/compliance.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry.ts`.
+- Tests as artifacts only (not run).
 
-## What could not be verified
+## Prompt statement vs current source (drift notes)
 
-- Runtime behaviour of any dispatcher path - **not re-probed**.
-- A fixed-seed 365-day profit reconciliation and a second-season replay.
-- Spreader-capacity failure behaviour: not modelled.
+| Prompt statement | Current source |
+|---|---|
+| `MANURE_STORAGE_KINDS`/`WASTE_DUTY_REGULATIONS`/`MANURE_PROFILE_BANDS` load `compost windrow` | Windrows are a separate bounded collection (`MAX_COMPOST_WINDROWS`), not a storage kind; the other two tables are keyed by waste duty and species. (M-06) |
+| `manureStorageSafe`/`manureReconciliation` have no production callers | Both are live (alerts/spread freeboard; Night fill/daysToFull/alerts/status). |
+| Turn/cure labour never charged or capacity-gated (M-07) | Cure labour is charged and the tool gates owner hours; turn labour is deferred and double-counted (MNP-CMP-02). |
+| Power-continuity NAV bucket "neutral with no producer" (boilerplate) | Opt-in producer exists; default neutral; not credited here. |
 
-## Commands / queries used
+## Evidence classes
 
-Searches for `buildCompostPile`, `turnCompost`, `applyFinishedCompost`,
-`COMPOST_TURNS_REQUIRED`, `COMPOST_CURE_DAYS`, `COMPOST_FINISHED_SHARE`,
-`MAX_COMPOST_WINDROWS`, `applySoilAmendment`, `conditionPct`; direct reads of
-`manure-storage.ts`, `soil-amendments.ts`, `manure-application.ts`,
-`registry/manure-storage.ts`, `registry/manure.ts`, `manure-invariants.ts`,
-`finance-system.ts`.
+- **source-verified:** all stage content.
+- **committed-artifact:** test files, as dated evidence only.
+- **runtime-probed:** none.
+- **historical:** prior ids used only to mark resolved items.
 
-## Evidence-class summary
+## Stage verification
 
-- source-verified: all findings and stage claims.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+| Stage | Verdict | Basis |
+|---|---|---|
+| 1 Identity and registration | Fully functional | bounded record and constants; premise correction |
+| 2 Daily generation and storage dynamics | Fully functional | Night cure and host fill live, mass reconciled |
+| 3 Hauling, composting and land return | Partially functional | mass/ids/gates verified; schema and turn-labour gaps |
+| 4 Compliance and deadlines | Fully functional | 3-turn/60-day gates, alerts with tools, MMP penalties live |
+| 5 Application gates and setbacks | Fully functional | amendment path plus manure gates change soil and record violations |
+| 6 Live path versus advisory | Fully functional | every named helper has a live caller |
+| 7 Observation and alerts | Fully functional | turn-due/ready and MMP alerts |
+| 8 Failure modes and recovery | Fully functional | specific, non-destructive, recoverable |
+| 9 Profit, invariants and repeatability | Partially functional | mass reconciles; labour and schema gaps; economics not established |
 
-## Enhancement pass
+## Limitations
 
-Re-checked against current source on the same fixed setup (seed 42, current ruleset, "standard
-diversified farm", 365 days). Runtime **not re-probed**; no dispatcher probe was authorized.
-
-What was re-verified (source-verified):
-
-- `applyFinishedCompost` and its settlement path: `soil-amendments.ts:221-376` (idempotent no-op
-  at `:253-261`, ledger at `:318-353`), `manure-storage.ts:976-1111` (nutrients `:1056-1088`,
-  windrow removal `:1095`).
-- Freeboard alert unreachability: `manure-storage.ts:1143-1168` and
-  `waste-system.ts:406-422`.
-- Turn/cure labour: `manure-storage.ts:625-676`, `:927-973`; owner hours
-  `tools/registry/manure-storage.ts:31-78,241-256`.
-- Facility wear and NAV: `finance/structure-wear-night.ts:12,33-52`;
-  `scoring-nav-helpers.ts:58-70`; `machinery-repair.ts:437-579`.
-- Winter boundary: `tools/registry/manure.ts:460-488`;
-  `manure-application.ts:234-237`; `manure-storage.ts:1044`.
-- Schema parity for `verb`: `tools/input-schema-fallbacks.ts:525,701,779,973-992`;
-  `tools/registry.ts:276-283,339-355`; `tools/registry-types.ts:274-283`.
-
-What was corrected or invalidated:
-
-- CW-03: `apply_manure` uses `animalUnitCapacity` (design + storage), not `effectiveAnimalUnits`.
-- CW-06: current line refs are `:12,33-52`; `repair_structure` rejects with `UNKNOWN_STRUCTURE`.
-- CW-08: invalidated - `verb` is admitted through the shared fallback key set.
-
-What could not be verified: any runtime behaviour, a fixed-seed 365-day profit reconciliation, or
-a second-season replay (unchanged from the original pass).
-
-Queries/reads used this pass: `grep` for `MANURE_STORAGE_KINDS|COMPOST_|applyFinishedCompost|
-turnCompost|manureStorageSafe|manureStorageAnimalUnits|manureWinterSpreadAssessment|
-mmpOverduePenaltyCents|mmpCadenceView|manureReconciliation|advanceManureStorageNight`; direct
-reads of `manure-storage.ts` (full), `manure-application.ts` (winter/setback/nutrient ranges),
-`soil-amendments.ts` (apply path), `waste-system.ts` (duty/inspection ranges),
-`input-schema-fallbacks.ts`, `registry.ts`, `registry-types.ts`, `registry/manure-storage.ts`.
-
-Evidence-class summary for this pass: all new/corrected claims are **source-verified**; no
-committed-artifact, runtime-probed or historical claim was added.
+- No executed run: no claim about dispatcher success, cash, labour totals or a seed's cure outcome. All figures are source constants.
+- The `manage_manure` provider key list is derived from `registry.ts` narrowing logic plus the recorded table, not observed from a live provider.
+- Compost nutrient value is not monetised, so no profitability figure is claimed.

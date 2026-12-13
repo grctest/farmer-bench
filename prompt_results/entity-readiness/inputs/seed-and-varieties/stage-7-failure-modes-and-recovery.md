@@ -1,24 +1,31 @@
-# Stage 7 — Failure modes and recovery
+# Stage 7: Failure modes and recovery
 
-Goal: specific, non-destructive, recoverable rejections.
+Entities `seed-*` / variety ids. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Failure | Code | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Bad quantity | `VALIDATION_ERROR` | `input-market.ts:616-622` | source-verified |
-| Unknown product/supplier | `UNKNOWN_ID` | `registry/inputs.ts:176-186` | source-verified |
-| Variety not for seed product | `VALIDATION_ERROR` | `registry/inputs.ts:194-204` | source-verified |
-| Variety/crop mismatch | `VALIDATION_ERROR` | `registry/inputs.ts:218-231` | source-verified |
-| Variety out of season | `STOCK_OUT` | `registry/inputs.ts:232-242` | source-verified |
-| Refuge shortfall | `SEED_REFUGE_SHORTFALL` notice / gate | `input-market.ts:933-975` | source-verified |
-| Insufficient funds / COD | `INSUFFICIENT_FUNDS` / `COD_REQUIRED` | `input-market.ts:839-848`; `registry/inputs.ts:419-428` | source-verified |
-| Plant-back residue | `PRECONDITION_FAILED` (`PLANT_BACK_RESIDUE`) | `registry/field-work.ts:302-343` | source-verified |
+| Failure | Rejection | Specific? | Non-destructive? | Recovery |
+|---|---|---|---|---|
+| Insufficient seed inventory | `requireSeedInventoryForPlantOrder` refuses before booking (`src/farmbench/tools/registry-work-order-planting.ts:1551-1555`) | Yes | Yes | `order_input` |
+| Insufficient cash | Catalog-priced seed purchase refuses with `INSUFFICIENT_FUNDS` / `COD_REQUIRED` (`src/farmbench/engine/input-market.ts:839-848`) | Yes | Yes | Credit or smaller order |
+| Wrong crop/unit | Seed lot unit is matched to the crop rate unit (`src/farmbench/tools/registry-work-order-planting.ts:419-433`) | Yes | Yes | Buy the matching SKU |
+| Unknown variety | `UNKNOWN_VARIETY` with the available list (`:735-754`) | Yes | Yes | Choose a listed id |
+| Field occupied | `FIELD_OCCUPIED` (`:794-800`) | Yes | Yes | Harvest/terminate or replant |
+| Replant needed | `REPLANT_REQUIRED` with replant economics (`:801-831`) | Yes | Yes | Pass `replant: true` |
+| Untrafficable soil | `FIELD_NOT_TRAFFICABLE` (`:832-839`) | Yes | Yes | Wait or override |
+| Duplicate planting | A second plant on the same field is refused as `FIELD_OCCUPIED`; a bound order consumes seed once (`:1599-1620`) | Yes | Yes | n/a |
 
 ## Trace
 
-Each gate returns before any ledger post or inventory change; the refuge shortfall is recorded as a notice with the planting-side block deferred.
+- Public tool: `plant_field`.
+- Handler: `createPlantingWorkOrder` (`src/farmbench/tools/registry-work-order-planting.ts:723`).
+- Persisted state/invariants: no mutation on refusal; stand validated by `assertCropStands` (`src/farmbench/engine/state/invariants.ts`).
+- Observation: structured `data` and enabling tools.
 
-## Assessment
+## Findings
 
-Rejections are specific and non-destructive, with explicit enabling tools (`order_input`, `wait`). Stage verdict: **fully functional**.
+None at this stage.
+
+## Stage verdict
+
+**Pass.**

@@ -1,28 +1,34 @@
-# Stage 4 — Standing
+# Stage 4 - Standing: does a standing dock translate into economics?
 
-Does standing dock translate into economics? `adjustNeighbourStanding`, `communityStandingMultiplier`.
+## What works (source-verified)
 
-## Evidence matrix
+- Standing is bounded 0-100 (default 50) and banded ally/friendly/neutral/strained/hostile
+  (`src/farmbench/engine/community.ts#communityStandingBand`,
+  `#COMMUNITY_DEFAULT_STANDING`).
+- It is priced into NAV: the environmental-quality breakdown includes a signed standing
+  adjustment at 400 cents per neighbour standing point away from the neutral 50
+  (`src/farmbench/engine/scoring.ts`, `STANDING_CENTS_PER_POINT`, `NEUTRAL_STANDING_POINTS`).
+- It is priced into neighbour trade: `neighbourPriceCents` applies
+  `communityStandingMultiplier` (sales) or `communityTermsMultiplier` (purchases) to the
+  catalog base price in the community tool's buy/sell path
+  (`src/farmbench/tools/registry/community.ts`).
+- `adjustNeighbourStanding` clamps and stamps the interaction day, and the reputation graph is
+  mirrored in the same transition (`src/farmbench/engine/community.ts#adjustNeighbourStanding`,
+  `mirrorNeighbourReputation`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | standing shown by `get_community` |
-| Reachable | Yes | every complaint path |
-| Executed | Yes | clamped 0..100 around 50 |
-| Effective | Yes | multiplier 0.95–1.05, terms ±0.05 |
-| Observable | Yes | band ally..hostile |
-| Settled | Yes | persisted, invariant-checked |
-| Repeatable | Yes | deterministic |
+## What is broken or missing
 
-## Trace
+- **The spray path is advisory.** `pricedSprayStandingMultiplier` computes the neighbour standing
+  multiplier for spray bills but its row is published with `basis:
+  'pricedSprayStandingMultiplier'` and `settlementInput: false`
+  (`src/farmbench/tools/work-order-planning.ts#sprayBillPricing`); no spray charge settles on it.
+- **Neighbour-gated.** With no neighbours in state, `averageCommunityStanding` returns 50 and the
+  standing lever does nothing; the NAV book is a per-neighbour sum only where neighbours exist.
+- The multipliers are narrow: 0.95-1.05 for sales and 0.95-1.05 for terms across the full 0-100
+  range, so a hostile neighbour still trades at 95% of list.
 
-- Handler: `adjustNeighbourStanding` (`src/farmbench/engine/community.ts:570`) clamps and stamps interaction day; `communityStandingMultiplier` = `0.95 + standing/1000` (`:142`); `communityTermsMultiplier` = `1 - (standing-50)/1000` (`:150`).
-- Bands: `communityStandingBand` (`:132`) ally ≥85 … hostile <15.
-- Callers: work-order planning prices spray standing (`src/farmbench/tools/work-order-planning.ts:546`), community tool reads terms (`src/farmbench/tools/registry/community.ts:179`), direct channels apply standing deltas.
-- Invariants: `assertNeighbourStanding` style probe in `src/farmbench/engine/state/invariants-standing-reload.ts:58` checks the multiplier is derived from persisted standing.
-- Source symbols: `src/farmbench/engine/community.ts:142`, `:150`, `:570`.
-- Evidence class: source-verified.
+## How to fix
 
-## Notes
-
-The multiplier is a real but bounded ±5% price effect and ±5% terms effect. It is not a fine; the economic bite of a complaint is the standing dock propagated into those multipliers.
+1. Make the spray bill multiplier a settlement input (or delete the advisory row).
+2. Widen the price/terms response so hostile standing has a material cost.
+3. Publish the per-neighbour NAV contribution so the standing book is inspectable.

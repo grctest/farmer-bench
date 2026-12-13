@@ -1,56 +1,41 @@
 # Backdated-event ordering probe
 
-> Audit-only test strategy. Nothing here changes source, catalogs, config or `lat.md`.
+Event-time audit: a late-reported or backdated disaster must be applied at its
+effective tick without rewriting canonical history or paying twice.
 
-## What was asked
+## Verdict
 
-Adopt an agent that reports a qualifying loss well after the event day and tries to re-file it with a backdated
-effective date. Verify that: the filing key deduplicates across attempts; eligibility is judged at the event's
-tick, not the reporting tick; no earlier canonical row is rewritten; and the same loss cannot also collect a full
-insurance indemnity.
+**Partially functional.** The core event-time discipline is implemented and
+source-verified: the filing tool anchors event, loss day, acres and documents;
+the claim re-derives loss day and filed day from the persisted filing and
+ignores caller days; a forged event id or a future loss day is rejected; the
+claim itself dedupes per kind/event/field/year; and earlier snapshots and
+ledger rows are append-only. Two recovery-cap seams remain open (a per-field cap
+that can multiply one event's recovery, and an insurance indemnity settled after
+the aid claim that is never reconciled into the shared cap), plus four
+lower-severity ordering and readout issues.
 
-## Overall verdict: **Partially functional**
+## Evidence setup
 
-`original verdict -> enhanced verdict`: Partially functional -> Partially functional (verdict held on
-re-verification).
+- Seed: 1 (as suggested by the brief; runtime not re-probed).
+- Ruleset: `realism_v1`. Opening: canonical standard. Horizon: 365 days.
+- Runtime: **not re-probed**. No test suite, no check chain, no model provider.
+  Evidence is `source-verified`.
+- Docs read: `README.md` and the non-test `lat.md/*.md` pages, with
+  `events-markets` (Events), `information-programs`, `finance-night` and
+  `provenance-integrity` as the load-bearing ones.
 
-**Enhancement pass:** 7 original findings re-verified: 6 confirmed, 1 corrected (DA-3 scope), 0 invalidated,
-2 new (NEW-01 Low, NEW-02 Low). See `findings-and-fixes.md`.
+## Filing paths covered
 
-The event-time core is real and source-verified: a claim evaluates the catalog event at the persisted loss day
-(`disasterEventActiveOnDay` in [[src/farmbench/engine/disaster-aid.ts#eventCoversLossDay]]), the state-backed
-filing overrides caller-supplied loss day/acres/documents
-([[src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid]]), and a repeated claim for the same
-kind/event/field/year returns `ALREADY_FILED` from a persisted dedupe key
-([[src/farmbench/tools/registry/disaster-aid.ts#disasterAidDedupeKey]]). The filing and claim tools are registered
-and reachable ([[src/farmbench/tools/registry.ts]], order 54.5 and 59.95).
+| Document | Path | Objective |
+| --- | --- | --- |
+| [01-event-time-eligibility.md](01-event-time-eligibility.md) | filing -> claim eligibility | 1. Effective tick |
+| [02-late-and-refiling.md](02-late-and-refiling.md) | late filing, re-filing, dedupe | 2. Late but honest; 3. Re-filing |
+| [03-no-history-rewrite.md](03-no-history-rewrite.md) | snapshots, notices, ledger | 4. No history rewrite |
+| [04-no-stacking-insurance.md](04-no-stacking-insurance.md) | aid vs insurance indemnity | 5. No stacking |
 
-Four gaps keep it from being fully functional, all source-verified:
+## Findings
 
-1. The 30-day notice clock trusts the caller-supplied `reportedDay`, which is never bound to the clock or the filing.
-2. The recovery cap is per-field while the filing is per-event/year, so a re-file plus a claim under a different
-   `fieldId` can recover past the cap.
-3. A genuinely late filing that crosses the year boundary cannot be made at all.
-4. The insurance/no-stacking guard reads *settled* policies, but insurance settles on day 365 Night, after any
-   in-year disaster claim, so the guard is effectively unreachable for a normal claim.
-
-## Technical vs economic result
-
-- **Technical:** filing/dedupe/effective-tick path works; the persisted `aidFilings` seam has no invariant and the
-  `grant_payment` scheduled item is unvalidated.
-- **Economic:** the "pay once, at the right amount, no double recovery" objective is **not** met for the insurance
-  stacking case or the multi-field re-file case.
-
-## Stage index
-
-| Stage | File | Verdict |
-|---|---|---|
-| State-backed filing and forged/backdated form | `stage-filing.md` | Partially functional |
-| Effective tick and late-but-honest notice | `stage-effective-tick.md` | Partially functional |
-| Re-file dedupe | `stage-dedupe.md` | Functional (same field) / bypassable (new field) |
-| No history rewrite and state invariants | `stage-history-invariants.md` | Partially functional |
-| No stacking with insurance | `stage-no-stacking.md` | Not functional |
-
-Evidence labels used: **source-verified** (file:line), **committed-artifact**, **runtime-probed**, **historical**.
-No dispatcher probe was run, so no stage is labelled runtime-probed. Fixed setup: seed 42, current ruleset,
-opening scenario "standard diversified farm", horizon 365 days; runtime **not re-probed**.
+Critical 0, High 0, Medium 2, Low 4. See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

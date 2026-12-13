@@ -1,36 +1,42 @@
-# Stage 4 — Application
+# Stage 4 - Application
 
-The fertiliser order debits inventory and cash once and
-`applyCropNutrientUptake` sees the credited pool.
+The fertiliser order reserves inventory, consumes it once at completion, and
+`applyCropNutrientUptake` draws from the credited soil pool.
 
 ## Evidence matrix
 
 | Attribute | Value | Evidence |
 |---|---|---|
-| Fertiliser order | `fertilise_field` / N work order in `registry-work-orders.ts`, `field-work.ts` | source-verified `field-work.ts:1243-1250`, `registry-work-orders.ts:1429-1499` |
-| Credited-rate warning | under-rate flagged `corn_underfed` against the credited recommendation | source-verified `registry-work-orders.ts:1494-1498` |
-| Uptake consumer | `applyCropNutrientUptake(amendedSoil, stand, gdd)` | source-verified `src/farmbench/engine/agronomy.ts:1375-1377` |
-| Sufficiency | `nitrogenStressFactor((uptake+fixation)/potential)` | source-verified `src/farmbench/engine/crop-nutrients.ts:244-265` |
-| Pool read | `soil.nitrogenKgHa` | source-verified `crop-nutrients.ts:250-255` |
-| Soil flux | `applyNutrientFlux` removes uptake | source-verified `crop-nutrients.ts:267-275` |
-| Quality output | `nutrientQuality` = min sufficiency × burn factors | source-verified `crop-nutrients.ts:298-314` |
+| Order tool | `create_fertilizer_work_order` (via `fertilise_field` / work-order registry) | source-verified `src/farmbench/tools/registry-work-orders.ts:1190-1660` |
+| Recommendation | `authoritativeCreditedNRecommendation` for corn on corn, N product | source-verified `registry-work-orders.ts:1476-1499` |
+| Rate authority | caller rate accepted with a warning when below the credited rate | source-verified `registry-work-orders.ts:1490-1498` |
+| Inventory reservation | reserves against open `fertilize_soil` orders | source-verified `registry-work-orders.ts:1587-1612` |
+| Order creation | `createOperationWorkOrder(state, 'fertilize', ..., { kind: 'fertilize_soil', productId, rateLbPerAcre })` | source-verified `registry-work-orders.ts:1655-1670` |
+| Completion | `consumeFertilizerInventory` then `applyNutrients(field.soil, baseApplication)` | source-verified `src/farmbench/engine/crop-operations.ts:540-586` |
+| Ledger | fertilizer debit / inventory credit at consumed value, once per order | source-verified `crop-operations.ts:586-605` |
+| Uptake | `applyCropNutrientUptake` reads `soil.nitrogenKgHa` and returns `nutrientQuality` | source-verified `src/farmbench/engine/crop-nutrients.ts:250-325` (`:300-314`) |
+| Agronomy fold | `nutrientQuality * phQualityFactor` into the daily quality product | source-verified `src/farmbench/engine/agronomy.ts:1970-1976`, `src/farmbench/engine/phenology.ts:740-777` |
 
 ## Trace
 
-The N order reads the latest completed test, derives the credited rate and
-warns when the caller's rate is below it (`registry-work-orders.ts:1440-1498`).
-Because settlement (stage 2) has written the credited nitrate into
-`field.soil`, the daily agronomy pass sees it in `amendedSoil` and
-`applyCropNutrientUptake` draws it as uptake, producing `nutrientQuality`
-(`agronomy.ts:1377`, `crop-nutrients.ts:192-322`). The fertiliser expense posts
-through the order's own ledger entry once per order.
+`create_fertilizer_work_order` validates the field/zone, checks the top-dress
+cut-off and fall-N gates, reserves inventory and queues a work order with the
+`fertilize_soil` effect. Activating/completing the order consumes the product
+lot, posts inventory -> fertilizer expense, and applies the nutrient to the
+field through `applyNutrients`. That application is exactly the same soil pool
+the nitrate settlement tops up, and the same pool `applyCropNutrientUptake`
+reads on the next agronomy tick.
 
 ## Gates
 
-- Exposed: **pass** (order tool provider-visible).
-- Reachable: **pass** (inventory, cash, work order).
-- Executed: **pass** (inventory/cash debited once).
-- Effective: **pass in the sense that the pool is seen**, but the pool is
-  inflated by F1, so the "credited pool" the crop draws from is larger than the
-  true measured supply.
-- Double-application of the same nitrate: **fail** see F1/F2.
+- Exposed: **pass**.
+- Reachable: **pass** - requires product inventory, an eligible field and a
+  free operator/machine.
+- Executed: **pass** - work order binds machine/operator; consumption and ledger
+  post once per order.
+- Effective: **pass** - the credited pool is the pool the crop draws from; the
+  callers share the authority. Caveat: the recommended rate is advisory - the
+  order warns but accepts a different caller rate (`registry-work-orders.ts:1490-1498`),
+  which is the documented design (`precision-agronomy.md` Soil testing paragraph).
+- Observable: **pass** - warnings and echo fields in the order result.
+- Durable: **pass** - normal work-order and ledger persistence.

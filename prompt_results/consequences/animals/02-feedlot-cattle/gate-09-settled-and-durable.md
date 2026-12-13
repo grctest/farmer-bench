@@ -1,17 +1,33 @@
-# Gate 9 — Settled and durable
+# Gate 9 - Settled and durable
+
+**Verdict: Pass with one open defect.** Processor receivables, live sales, product sales, treatment costs and mortality write-offs post once behind persisted keys; the multi-death disposal charge still mis-prices older deaths.
 
 ## Trace tuple
 
-| Element | Detail | Source symbol | Evidence |
-|---|---|---|---|
-| Head/value removal | single path | `removeHeadAndValue` (`lat.md/livestock.md:19`) | committed-artifact |
-| Slot revenue | keyed once per processor/day | `processorSlotLedgerKey` (`livestock-processing.ts:180`) | source-verified |
-| Cash/commission/yardage | auction schedule | `auctionSale` (`livestock-processing.ts:677`), `cullSettlementCents` (`:589`) | source-verified |
-| Disposal single-writer | keyed per death movement | `advanceDisposalCompounding` (`livestock-husbandry.ts:1675`), `MAX_DISPOSAL_SETTLEMENT_KEYS` (`:1665`) | source-verified |
-| Ledger | double-entry | `postLedgerEntry` (`livestock-tick.ts:687`) | source-verified |
-| NAV | livestock par/0.85 | `computeNav` (`scoring.ts:777`), `scoring.ts:798` | source-verified |
-| Score | dual-basis | `scoreFarmRun` (`scoring.ts:1028`) | source-verified |
+| Element | Evidence |
+|---|---|
+| Public tool/action and schema | `send_to_processing`, `manage_livestock action=sell`, `sell_product`, `treat`, `husbandry_task dispose`, Night close |
+| Registration/availability predicate | Live head, mapped product, traceable lot, due schedule row |
+| Handler | `sellLivestock`, `sellLivestockProduct`, `settleProcessingItems` (`market-system.ts`), `advanceDisposalCompounding` |
+| Engine mutation | Head/value removal, lot creation/consumption, scheduled rows, slot ledger, disposal key set |
+| Scheduler/Night caller | Market Night settlement; finance Night disposal |
+| Persisted state | Ledger once-keys, `scheduled`, `processorSlotLedger`, `disposalCompoundedMovementIds`, `marketSalePaths.residueFinePosted` |
+| Observation/alert | `PROCESSOR_PICKUP_MISSED`, `DISPOSAL_COMPOUND`, sale receipts |
+| Recovery action | Dispose, re-book pickup, wait out withdrawal |
+| Buyer/disposal gate | Gate before head/cash moves; disposal pairing before deadstock clears |
+| Ledger/NAV settlement | Revenue `cash`/`livestock_sales`; book value `livestock`/`livestock_sales`; mortality `losses`/`livestock`; receivable `receivables` then `cash`; fines `fines` + `cash`/`accounts_payable` |
+| Exact source symbol | `removeHeadAndValue` (`livestock-value.ts:142`), `settleProcessingItems` (`market-system.ts`), `advanceDisposalCompounding` (`livestock-husbandry.ts:1674`) |
+| Evidence class | source-verified |
 
-## Verdict
+## Invariants
 
-Functional. Head removal, slot booking and disposal are once-keyed; NAV includes livestock as a scored asset.
+- Head and value move together and balance (`livestock-value.ts:203-241`).
+- A processing sale books a receivable at send time and the Night collector credits `receivables` exactly once, deleting the scheduled row (`market-system.ts#settleProcessingItems`).
+- A missed pickup reschedules the same row by three days and cuts `amountCents`; the row is settled once at the reduced amount (`livestock.ts:663-739`).
+- Slot bookings are persisted by year/day key and cannot be overwritten by a second booking (`withProcessorSlotBooking`).
+- Evasion and residue fines are once-keyed (`livestock-sale-gate.ts#postEvasionFine`, `registry-livestock-sales.ts:831-867`).
+- Disposal charges now accrue unpaid amounts through `payOrAccrue` (`livestock-husbandry.ts:1704-1710`).
+
+## Open defect
+
+- `staleDisposalClock` prices every outstanding death from the newest death (`livestock-husbandry.ts:1575-1580`) while all keys are settled (`:1692-1701`). The older carcass can never be charged again at its true lateness.

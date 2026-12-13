@@ -1,35 +1,26 @@
-# Stage 4 — Enforcement (does lay-up actually protect?)
+# Stage 4 - Enforcement
 
-Storage must protect machines through winter, not just print a notice.
+Question: does lay-up actually protect machines through winter, or is it a notice-only no-op?
 
-## Evidence matrix
+Evidence class: source-verified. Runtime: not re-probed.
 
-| Check | Result | Evidence |
-|---|---|---|
-| Protection predicate | `layUpProtectionActive` (year or through-year) | `src/farmbench/engine/machinery-system.ts:2351-2361` |
-| Cover predicate | Shed must still exist and exceed failure threshold | `:2370-2381` |
-| Cold-soak gate | `if (layUpCoverActive(...)) return machine;` | `:2563` |
-| Fire ignition exemption | Laid-up machines skipped | `:1647` |
-| Dispatch refusal | `MACHINE_LAID_UP` with `enablingTool: 'unlay_machine'` | `src/farmbench/engine/scheduler/machine-capability.ts:173-184` |
-| Reversal tool | `unlay_machine`, priced 8,500c | `src/farmbench/tools/registry/machinery-logistics.ts:1626-1720` |
-| Evidence class | source-verified | |
+## What works
 
-## Per-stage trace
+- **Protection is real.** `applyMachineColdExposure` skips a machine when `layUpCoverActive(state, machine, clock.yearIndex)` is true (`src/farmbench/engine/machinery-system.ts:2442-2474,2656`). Laid-up machines therefore take no overnight cold-soak condition/resale loss.
+- **Protection is year-scoped and cover-dependent.** `layUpProtectionActive` requires `laidUp` and either the current `layUpYearIndex` or a `layUpThroughYearIndex` covering it (`:2423-2438`); cover requires the referenced shed to exist and be above `STRUCTURE_FAILED_CONDITION_PCT` (`:2442-2474`).
+- **The laid-up gate blocks dispatch and spraying.** A laid-up machine is excluded from work (the scheduler/machine gates read `machineLaidUpForYear`), and sprayer lay-up records a drained tank so spraying stays blocked for the year.
+- **The protective fields persist through the year boundary** (`layUpThroughYearIndex = yearIndex + 1`, `machinery-system.ts:2556-2558`), so spring work can draw the machine out with `draw_machine_from_layup`.
 
-- **Tool/schema:** `lay_up_machine` / `unlay_machine`.
-- **Registration/availability:** both in the machinery registry.
-- **Handler:** stamps and clears all lay-up fields the gate reads (`:1699-1717`).
-- **Engine mutation:** protection is read by the Night cold-exposure pass; laid-up machines are excluded from
-  the fire-ignition roll.
-- **Scheduler/Night caller:** `applyMachineColdExposure` (`machinery-system.ts:2534-2611`); capability verdict.
-- **Persisted state/invariants:** a shed sale must not leave a laid-up machine pointing at a missing shed
-  (`src/farmbench/engine/state/invariants.ts:715`).
-- **Observation/alert:** laid-up alert; `MACHINE_LAID_UP` refusal code.
-- **Ledger/NAV:** no post from protection itself; unlay posts 8,500c.
-- **Source symbol file:line:** `src/farmbench/engine/machinery-system.ts:2351-2381`.
-- **Evidence class:** source-verified.
+## What is broken or missing
 
-## Verdict
+1. **Losing cover is silent.** When a shed fails or is sold, stored machines resume cold-soak, but the only notice is the generic `MACHINE_COLD_EXPOSURE` whose text says "lay up before the freeze" to an agent whose machines are already laid up (`machinery-system.ts:2693-2705`). There is no `LAY_UP_COVER_LOST` notice naming the machine and shed (EWL-04).
+2. **No enforcement of lay-up at the freeze boundary for machines with no shed.** If no covered shed exists, the Night pass only emits `NO_COVERED_SHED` once and leaves every machine exposed (`:2500-2512`). The agent is told, but there is no fallback storage or rental.
+3. **Out-of-service machines are skipped by the Night pass** (`:2515`) and therefore stay exposed all winter unless the agent stores them through the tool - and a broken machine may be exactly the one needing cover.
+4. **The protection is not visible per machine.** The status does not report whether the lay-up is currently protective (EWL-04, stage 1).
 
-**Functional.** Lay-up is not notice-only: it suppresses cold-soak and fire ignition, blocks dispatch, and can
-be reversed at a price.
+## Fixes
+
+- Emit a distinct once-per-day `LAY_UP_COVER_LOST` notice (with `enablingTool: 'lay_up_machine'`) when `laidUp === true` but `layUpCoverActive` is false, and surface it in the observation.
+- Allow out-of-service machines to be stored (or explain why not) in both paths.
+- Publish `layUpProtective` in the status row.
+- Provide a fallback when no shed exists (lease storage, tarp cover with partial protection) or document that uncovered machines are expected to degrade.

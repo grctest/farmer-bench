@@ -1,35 +1,63 @@
-# Ancillary-dominance guard farmer
+# Ancillary-dominance guard farmer - audit index
 
-Audit of the ancillary-income cap/dominance lens for an AI agent playing a full 365-day FarmBench season through the public tool surface.
+Prompt: `prompts/extra-prompts/interaction/05-ancillary-dominance-guard-farmer.md`
+Project: FarmBench at `/workspace/farmer-bench`
+Lens: ancillary income cannot dominate a season, yet capped calls still post
+real cash.
 
-## Overall verdict: Partially functional
+Source-only audit. No app, dispatcher probe, model provider or test suite was
+run; runtime claims are marked **not re-probed**.
 
-The core `record_ancillary_income` path is live: it applies the phase and season caps cumulatively, posts real cash/receivables for a capped-but-accepted call, returns `OK` (never a rejection) when capped, and therefore does **not** feed the three-strike lockout. But the dominance *guard* is largely advisory, the agent cannot see phase headroom or strike status before acting, and a second live ancillary path (`accept_custom_job`) keeps its own season/phase accounting so the published ceiling is not actually global.
+## Verdict
 
-## Technical vs economic result
+**PARTIAL.** The suspected lockout is refuted for capped calls: a capped call
+returns `OK`, so it is neither a rejection nor a strike, and strikes only count
+rejected envelopes for the same tool+args within a phase
+(`src/farmbench/runner/dispatcher.ts:1613-1620`). Caps themselves are real and
+cumulative on the `record_ancillary_income` path
+(`src/farmbench/tools/registry/finance.ts:2888-2897`). But the dominance guard is
+not a guard: it returns a boolean that only gates a notice, and the paid amount
+is already `min(capped, remainingCap, remainingSeasonCap)` regardless of it
+(`finance.ts:2892-2897`). The custom-job-market settlement path applies the same
+published caps with its own independent phase and season ledgers
+(`src/farmbench/engine/custom-job-market.ts:390-412`), so the season ceiling can
+be paid once per path.
 
-- **Technical:** cap arithmetic and ledger posting on `record_ancillary_income` are source-verified correct (`finance.ts:2578-2590`, `2744-2750`). Two paths (`record_ancillary_income`, `accept_custom_job`) each enforce their own caps instead of one shared authority.
-- **Economic:** the season ceiling is bypassable by splitting income across the two paths, and the phase cap is non-cumulative on the `accept_custom_job` path. Under the fixed setup (seed 42, standard diversified farm, 365 days) this is an un-probed source-arithmetic conclusion, marked **not re-probed**.
+Severity counts: 2 high, 2 medium, 2 low (see `findings-and-fixes.md`).
 
-## Index
+## Stage index
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 | [stage-01-orientation.md](stage-01-orientation.md) | Partial — cap headroom/strike status not surfaced |
-| 2 | [stage-02-offer-enumeration.md](stage-02-offer-enumeration.md) | Functional |
-| 3 | [stage-03-dominance-guard.md](stage-03-dominance-guard.md) | Partial — advisory flag |
-| 4 | [stage-04-cap-computation.md](stage-04-cap-computation.md) | Partial — not global across paths |
-| 5 | [stage-05-capped-settlement.md](stage-05-capped-settlement.md) | Functional on record path |
-| 6 | [stage-06-rejection-vs-cap.md](stage-06-rejection-vs-cap.md) | Functional |
-| 7 | [stage-07-three-strike-lockout.md](stage-07-three-strike-lockout.md) | Functional |
-| 8 | [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md) | Not verifiable (runtime not re-probed) |
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | partial |
+| 2 | Offer enumeration | [02-offer-enumeration.md](02-offer-enumeration.md) | ready with caveats |
+| 3 | Dominance guard | [03-dominance-guard.md](03-dominance-guard.md) | advisory only |
+| 4 | Cap computation | [04-cap-computation.md](04-cap-computation.md) | partial |
+| 5 | Capped settlement | [05-capped-settlement.md](05-capped-settlement.md) | ready with caveats |
+| 6 | Rejection vs cap | [06-rejection-vs-cap.md](06-rejection-vs-cap.md) | ready |
+| 7 | Three-strike lockout | [07-three-strike-lockout.md](07-three-strike-lockout.md) | ready with caveats |
+| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial / not re-probed |
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Ranked findings: [findings-and-fixes.md](findings-and-fixes.md).
+Verification record: [verification.md](verification.md).
 
-## Fixed evidence setup
+## Design sources
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was run in this environment; runtime is **not re-probed**.
+- `lat.md/enterprise-economics.md#Ancillary income`
+- `lat.md/community-welfare.md#Owner work capacity`
+- `lat.md/finance-night.md` (checked: no ancillary section)
+- `lat.md/error-model.md`
 
-## Enhancement pass
+## Key source files
 
-Re-verified against current source with no runtime probe: 5 confirmed, 1 corrected (ADG-M3 scope widened to both ancillary paths), 0 invalidated, 1 new (the published `night` phase cap is unreachable). Verdict unchanged: **Partially functional.** See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).
+- `src/farmbench/engine/ancillary-income.ts`
+- `src/farmbench/tools/registry/finance.ts`
+- `src/farmbench/engine/custom-job-market.ts`
+- `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/registry-types.ts`,
+  `src/farmbench/tools/tool-codes.ts`
+- `src/farmbench/engine/observe.ts`, `src/farmbench/engine/finance-system.ts`
+
+## Fixed setup for any future runtime probe
+
+`--seed 1`, forced ruleset `realism_v1`, canonical opening `standard`, 365 days
+(1,460 ticks). Not executed in this audit.

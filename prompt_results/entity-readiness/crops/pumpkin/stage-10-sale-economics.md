@@ -1,47 +1,33 @@
-# Stage 10 — Sale economics by quality grade
+# Stage 10 - Sale economics by quality grade
 
-**Stage question:** Do every pumpkin outlet apply the same grade haircuts and settled price, forbid caller price/grade overrides, dock lower grades and over-held lots, and enforce the contract prerequisite consistently with what the agent is told?
+**Verdict: Partially functional.** Every outlet prices from the same settled quote and caller prices are ignored, but the contract-status readout tells the agent a 0.8x sale is available for a crop the sale path strictly refuses without a buyer (PUM-07). The specialty oil-style quality gate issue from the other audits is not repeated here because the fresh-pumpkin programme's gates are cool-holding/grade documents, which the identity gate set does cover partially; the grade/holding gates that are not enforced are noted in stage 11.
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `sell_spot`, `sell_direct`, `sell_product`, contract tools |
-| Reachable | PASS | source-verified | direct and spot channels list pumpkin |
-| Executed | PASS (source) | source-verified | sale handlers consume lots and post cash |
-| Effective | PARTIAL | source-verified | grade pricing works, but strict contract gate contradicts published guidance |
-| Observable & recoverable | PARTIAL | source-verified | refusal codes actionable; guidance says fallback exists when it does not |
-| Settled & durable | PASS | source-verified | once-only income stamp and ledger post |
-| Repeatable & economical | NOT VERIFIABLE | source-verified | no run; stale reference price |
+Base price 4 c/lb, contract estimate ~$600/ac, specialty and direct outlets rather than a grain elevator. `GRADE_DISCOUNTS`, `settledLotPriceCents` and `buildSettlementTicket` must apply at every outlet; a bruised/immature lot must earn less; caller price must be ignored; a lower grade or over-held lot must be docked; and the contract-gate prerequisite must be enforced before settlement with `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR = 0.8` and `CONTRACT_GATED_CROPS`.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Base price 4¢/lb | `src/farmbench/catalog/data/crops/pumpkin.json` (`base_price`) | source-verified | PASS |
-| One grade table for every outlet | `src/farmbench/engine/grade-discounts.ts:21-70`, `market-sale-paths.ts:368` | source-verified | PASS |
-| Settled price is the shared choke point | `src/farmbench/engine/market-sale-paths.ts:474` (`settledLotPriceCents`) | source-verified | PASS |
-| Caller price/grade is ignored at spot | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`CALLER_PRICING_IGNORED`, `ignoredPriceArgs`) | source-verified | PASS |
-| Direct channel uses the settled price | `src/farmbench/tools/registry/market-channels.ts:1080` | source-verified | PASS |
-| Pumpkin channels include direct/CSA/food hub | `src/farmbench/catalog/data/markets/markets.json:68`, `:81`, `:161` | source-verified | PASS |
-| Fresh-pumpkin programme has its own documents and 1¢/lb premium | `src/farmbench/engine/specialty-contracts.ts:895-925` | source-verified | PASS |
-| Pumpkin contract is strict at sale | `src/farmbench/engine/timing-curves.ts:1069-1073` (`CONTRACT_SALE_STRICT_CROPS`), `market-sale-paths.ts:572-577` | source-verified | PASS (gate) |
-| Guidance says a no-buyer lot still sells at 0.8x and is "not a hard gate" | `src/farmbench/tools/registry/observability.ts:810-813`, `:1935` | source-verified | **CONTRADICTION** |
-| Harvest books the 0.8 fallback factor | `src/farmbench/engine/crop-completion-harvest.ts:736-746`, `:1367-1371` | source-verified | PASS (but unrealisable for strict crops) |
-| Elevator channel is reachable for pumpkin | `catalog/data/markets/markets.json:29` vs `tools/registry/logistics.ts:963` | source-verified | **FAIL** (non-bu refused) |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Base 4 c/lb | Present | `pumpkin.json` `base_price {4, lb}`; `MARKET_PRICE_UNITS` has no pumpkin override, so `marketPriceUnit` falls back to `bu` while the price and lots are pounds (PUM-13) | source-verified |
+| One quote authority | Live | `settledLotPriceCents` at spot, direct, specialty, elevator, limit | source-verified |
+| Caller price ignored | Live | `sell_spot` rejects price args; `settle_elevator` echoes; specialty ignores `priceCentsPerUnit`; `sellSpotLot` canonical quote unless state-derived | source-verified |
+| Grade affects cash | Live | `GRADE_DISCOUNTS`: `C` 0.28, `B` 0.1, `immature` 0.2, `chilled` 0.25, `rotted` via grade table, `sample` 0.15 | source-verified |
+| Bruised / immature lot earns less | Live | Harvest stamps the grade; `qualityAdjustedPriceCents` applies it | source-verified |
+| Over-holding docked | Live | Produce holding loss reduces `valueCents` and grade at Night (stage 11) | source-verified |
+| Contract gate enforced | Live | `CONTRACT_SALE_STRICT_CROPS` includes pumpkin; `settledLotPriceCents` calls `contractSaleMode('pumpkin', hasSignedBuyer)` = `no_contract` when unsigned -> `noContractRefusal` -> zero payable | source-verified |
+| `contractSettlementMode` agrees | **No** | It returns `spot_fallback` for pumpkin without a contract, while `contractSaleMode` returns `no_contract`; `get_field_status.contractSettlement.note` therefore says the 0.8x fallback works and it is "not a hard gate" (PUM-07) | source-verified |
+| Fresh-pumpkin programme | Present | `SPECIALTY_PROGRAMME_TERMS.fresh_pumpkin` (1 c/lb premium, cool-holding/hand-harvest/grade documents) | source-verified |
+| Direct channels | Present | `direct_csa` and `food_hub` accept `pumpkin`; `channelSaleUnit` resolves the produce unit | source-verified |
+
+## Finding
+
+**PUM-07 (Medium) - contract-status readout contradicts the strict sale gate.** `timing-curves.ts#contractSettlementMode` always returns `contract` or `spot_fallback` (never `no_contract`), so `get_field_status.contractSettlement` reports `mode: spot_fallback`, `fallbackFactor: 0.8` and "harvest and sale still work at the 0.8x spot/feed fallback, not a hard gate" for an unsigned pumpkin contract. But `markets-tool-sell-spot`/`market-sale-paths.ts#settledLotPriceCents` uses `contractSaleMode`, which returns `no_contract` for pumpkin (strict crop) and refuses the sale with `noContractRefusal`. An agent that trusts the observation will harvest expecting a saleable 0.8x lot and then be unable to sell it.
 
 ## Trace
 
-`sell_spot` / `sell_direct` / `sell_product` → registry schemas → handler resolves lot and channel → `settledLotPriceCents` (grade table, lot-carried docks, contract mode) → `sellSpotLot`/`recordBuyerSale` → cash/crop-sales ledger entry + inventory consumption → income stamp prevents a second post → `get_nav_breakdown` → inventory/ledger invariants.
-
-## Source-verified specifics
-
-- `sell_spot` converts the per-bushel market quote to the lot's per-pound catalog unit (`markets-tool-sell-spot.ts:425-446`), so a pumpkin lot is not paid a bushel quote per pound.
-- Produce lots are exempted from the mycotoxin index at spot because fruit water is not grain moisture (`markets-tool-sell-spot.ts:568-570`).
-- Grade discounts include `immature: 0.2`, `chilled: 0.25`, `rotted: 0.4` (`grade-discounts.ts`).
-
-## Gaps
-
-- **PK-01 (High):** `contractSaleMode` returns `no_contract` for pumpkin without an open buyer, and `settledLotPriceCents` turns that into a refusal, while `get_crop_guide`/`get_field_status` say the crop is "harvestable and saleable at the 0.8x spot/feed fallback (no hard gate)". The agent is told a fallback exists that the sale path will not honour.
-- **PK-08 (Low):** the elevator channel lists pumpkin, but `haul_load` refuses non-`bu` lots, so that outlet cannot be reached with a pumpkin lot.
-- Economic viability is not established from source; the catalog gross is a stale illustration.
+- Spot/direct: `sell_spot`/`sell_direct` -> `sellSpotLot`/channel handler -> `settledLotPriceCents` (contract refusal) -> ledger.
+- Specialty: `sell_specialty` -> identity gates -> settlement.
+- Harvest contract factor: `crop-completion-harvest.ts` `contractFactor` = 0.8 without a contract (value haircut) while the sale remains refused.
+- Persisted: inventory lot value/grade, ledger, contracts.

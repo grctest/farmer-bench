@@ -1,21 +1,47 @@
-# Stage 3 — Advisory kernel
+# Stage 3 - Advisory kernel
 
-Requirement: `sprayDepositCell` must have no live system caller that produces tissue damage.
+Authority path: `sprayDepositCell` in the live grid tick and the reserved
+kernel seam.
 
-## Evidence matrix
+Design intent: [[lat.md/spatial-internals.md#Cell kernels]] - each cell kernel
+is pure; `sprayDepositCell` is described as "advisory-only - no live engine
+system calls it".
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `sprayDepositCell` (`src/farmbench/engine/spatial/kernels.ts:201`) | source-verified |
-| Reachable | **Live grid path:** `applyGridTickToState` → called from `src/farmbench/engine/agronomy.ts:2208`; enabled when a field has `gridRef` and `zones` (`src/farmbench/engine/spatial/grid-tick.ts:328-332, 1067`) | source-verified |
-| Executed | Called in the per-cell loop (`grid-tick.ts:785-789`) | source-verified |
-| Effective | Its `damage` output is accumulated into `layers.damage01`, which lowers `physicalQuality` (`grid-tick.ts:791-797`) | source-verified |
-| Observable | Damage feeds quality accumulation and harvest settlement | source-verified |
-| Settled/durable | `layers.damage01` persists in the grid layers | source-verified |
-| Repeatable/economical | Every grid tick re-accumulates damage | source-verified |
+## Source verification
 
-## Trace
+- `sprayDepositCell`
+  ([[src/farmbench/engine/spatial/kernels.ts#sprayDepositCell]],
+  kernels.ts:201-208) computes `deposit = rateVsLabel x nozzleCoverage x
+  driftRetention` and `damage = min(0.5, (deposit - 1.5) x 0.4)` only above
+  1.5x label.
+- It **is** called on the default grid tick:
+  [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]]
+  (grid-tick.ts:856-867, call at :858, import at :96), writing
+  `layers.sprayDeposit` and `layers.damage01`; `damage01` feeds
+  `physicalQuality` and `accumulateQualityTick`.
+- The reserved path
+  ([[src/farmbench/engine/spatial/reserved-kernels.ts#advanceReservedKernels]],
+  reserved-kernels.ts:108-113, :179-183) delegates to the same function only
+  when `reservedRasterKernelsEnabled` is set (grid-tick.ts:1142, :935-949).
+- The authority map records it as `advisory-with-caller` with a stale line
+  reference (`grid-tick.ts:712`) at
+  [[src/farmbench/validity/authority-map.ts]] (authority-map.ts:102-110).
 
-The design doc is explicit: `sprayDepositCell` "is advisory-only — no live engine system calls it, unlike the water/nutrient/quality kernels used by the grid tick" (`lat.md/spatial-internals.md:13`). The code contradicts this. The grid tick calls it (`grid-tick.ts:785`), writes deposit (`790`) and caps damage into `layers.damage01` (`791-794`). `applyGridTickToState` is invoked from `agronomy.ts:2208`, so this is not a test-only helper. The repository's own authority map also records it as called "on the live grid path to deposit spray and accrue cell damage" (`src/farmbench/validity/authority-map.ts:102-109`) and lists it in `VERIFIED_LIVE_ENGINE_CALLS` (`authority-map.ts:160-168`) — directly contradicting `spatial-internals.md`.
+## Why no tissue damage is produced
 
-Finding: **H1** in [findings-and-fixes.md](findings-and-fixes.md).
+`rateVsLabel` is the layer's own prior value (`sprayBefore`,
+grid-tick.ts:856-862). No other module writes `layers.sprayDeposit` (grep over
+`src/farmbench`), so the layer starts at zero and the update is a fixed point at
+zero: deposit 0, damage 0. An agent cannot seed it through any tool.
+
+## Finding (Low)
+
+The design doc statement "no live engine system calls it" is false as written,
+and the authority-map line number is stale. The kernel is live but inert. Fix
+the doc/line reference (or mark the layer as never seeded and delete the dead
+write path).
+
+## Verdict
+
+Effective in outcome (no tissue damage), inaccurate in documentation. Runtime
+not re-probed.

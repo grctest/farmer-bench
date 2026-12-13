@@ -2,32 +2,47 @@
 
 ## Method
 
-Source-first audit of the current tree (`src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/agronomy.ts`):
+Source-only audit of the current tree. Docs read: root `README.md`, `CHANGELOG.md`, `lat.md/precision-agronomy.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/invariants.md`, `lat.md/crops.md`, plus implementation-map files as needed. Code read: `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `pests.ts`, `crop-operations.ts`, `observe.ts`, `observe-alerts.ts`, `state/invariants-extra.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/registry/field-work.ts`, `tools/input-schema-fallbacks.ts`, `catalog/provisional.ts`, `catalog/data/products/bee_supply.json`, `catalog/data/crops/corn.json`, `catalog/data/crops/soybean.json`, `core/ids.ts`, `engine/tick.ts`.
 
-- Profile: soybean_aphid + corn_rootworm, 0.3 efficacy, 2,200c/acre, 35 days.
-- Cap 6 active releases; active-only counting across years.
-- Suppression floored at 0.4 from the strongest active release; consumed by agronomy's crop-relevant suppression which reaches field pest quality.
-- Release validation, optional input-lot consumption, cash charge and ledger posting.
+No code was executed against the farm. No dispatcher probe, no `bun test`, no full check chain, no model provider. Runtime behavior is **not re-probed**.
 
-## Not verified
+## Probe configuration (reserved, not executed)
 
-- Any runtime effect or economic outcome (no probe).
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited.
+- Seed: `farmbench`
+- Ruleset: `realism_v1`
+- Opening scenario: standard campaign start
+- Horizon: 365 days
 
-## Enhancement pass
+No evidence in this audit is classified `runtime-probed`.
 
-Re-verified in place against the current tree; no runtime probe (runtime not re-probed). Fixed setup for any future run: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+## Notes on prior claims
 
-Re-verified (source-verified):
+- The prompt's implementation notes say no `beneficial:` product row exists for lacewing. Current source contradicts that: `beneficial:lacewing` is a catalog product in `bee_supply.json` (81-94), so the lot-selection path is reachable. This is a **corrected** prior claim, not a finding.
+- The prompt's section-3 wording places `cropRelevantBeneficialSuppression` in `agronomy.ts`; the symbol is owned by `src/farmbench/engine/beneficials.ts` (335). Recorded as prompt drift, not a codebase finding.
 
-- `BENEFICIAL_PROFILES.lacewing` = soybean_aphid + corn_rootworm, 0.3, 2,200c, 35 days (`beneficials.ts:33-40`); cap 6 (63); `MIN_SUPPRESSION = 0.4` (66).
-- `releaseBeneficials` validation, active-only cap, optional single lot consumption, per-acre cash charge and ledger posting (`beneficials.ts:133-221`).
-- Settlement seam: `beneficialSuppression` (360-383) -> `cropRelevantBeneficialSuppression` (335-357) -> `fieldPestSuppression` (`agronomy.ts:814-832`) -> `fieldPestQuality` at harvest (`agronomy.ts:1655-1674`); scouting uses `beneficialFieldFactor` (`field-work.ts:760-788`). Corrected: the two helpers are siblings, not a chain.
-- Pest relevance: `beneficialTargetsCrop` needs at least one target to be crop-relevant (`beneficials.ts:319-326`; `PEST_PROFILES` at `pests.ts:349-376`). Corrected: "both target pest ids" was overstated.
-- Observation: active releases are published by `scout_field` (`field-work.ts:975`) and field observation (`observe-alerts.ts:3030`).
-- Catalog: `beneficial:lacewing` exists at `bee_supply.json:80-94` (unit "each", 2,200c); the provisional band is per acre (`provisional.ts:846-854`).
-- NEW-01: lot consumption does not offset the per-acre cash charge (`beneficials.ts:159-175, 202`).
+## Evidence classes used
 
-Queries/reads used: `read` of `beneficials.ts`, `agronomy.ts:800-840` and `1600-1674`, `field-work.ts:750-789`, `920-1000`, `1690-1770`, `greenhouse.ts:140-213`, `observe-alerts.ts:3005-3045`, `pests.ts:300-419`, `bee_supply.json:55-126`, `provisional.ts:828-877`; `grep` for `cropRelevantBeneficialSuppression|beneficialFieldFactor|activeBeneficialReleaseView`, `release_beneficials`, `beneficial:`, `soybean_aphid|corn_rootworm`.
+| Class | Meaning | Used for |
+|---|---|---|
+| source-verified | Re-derived from current code and docs | All findings and verdicts |
+| committed-artifact | Dated artifact | Not used to establish current status |
+| runtime-probed | Live execution | None |
+| historical | Earlier report claim | Only a starting point |
 
-Evidence-class summary: all enhancement claims are source-verified; none are runtime-probed. Could not re-verify: the suppression-to-yield/grade elasticity and entity profitability at runtime.
+## Environment notes
+
+- The prompt's deliverable path text says `beneficials/lacewing/`; the batch target is `beneficial/lacewing/`. The batch target was used.
+- No I/O errors were encountered.
+
+## Commands used
+
+- File reads and `grep`; no test, build or run command.
+
+## Re-verification checklist
+
+1. `LW-01`: confirm the settlement call still passes one profile id.
+2. `LW-02`: confirm the lot-consumption path still posts the per-acre charge.
+3. `LW-03`: check `lat.md/precision-agronomy.md` line 65.
+4. `LW-04`: check `untilDay` arithmetic and clamp.
+5. `LW-05`: check for a beneficial expiry alert.
+6. `LW-06`: check `activeBeneficialReleaseView` target selection.

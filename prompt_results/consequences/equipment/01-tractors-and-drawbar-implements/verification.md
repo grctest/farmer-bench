@@ -1,85 +1,56 @@
 # Verification
 
-## Fixed evidence setup
+## Method
 
-Seed 1 (repeat 2, 3), ruleset standard, opening scenario "standard diversified
-farm", observability full, livestock detail herd, perturbation baseline,
-difficulty standard, stance pragmatist, horizon 365 days (730 for year-boundary
-claims). **Runtime behaviour not re-probed**; no dispatcher probe was authorized.
+Source-only audit. Every check below was performed by reading current
+`src/farmbench/**`, `src/farmbench/catalog/data/equipment.json` and `lat.md/`.
+No app, dispatcher probe, test, lint, typecheck, `lat check` chain or live model
+provider was run (batch RULES). Runtime behavior is **not re-probed**.
 
-## Source-derived checks performed
+## Source-derived checks
 
-Read in current source:
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| V1 | Six assets exist in the catalog and opening state | Pass | `equipment.json` machine rows; `starting_fleet` |
+| V2 | `MachineState.machineId`/`equipmentId` equal catalog ids for opening fleet | Pass | [[src/farmbench/engine/scenario.ts#buildStartingState]] |
+| V3 | Purchased units get generated ids, not caller ids | Pass | `buy_machine`/`lease_machine` use `nextMachineId` |
+| V4 | Wrong implement refused (`IMPLEMENT_INCOMPATIBLE`) | Pass | [[src/farmbench/engine/machinery.ts#checkMachineConfigure]], [[src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict]] |
+| V5 | Underpowered tractor refused | Pass | same; required_power_hp versus bound power_hp |
+| V6 | Breakdown pauses the same order for power unit **and** implement | Pass | `broken` set + `workingMachineId` in machinery-system |
+| V7 | Wear grows with hours and weather clamps | Pass | [[src/farmbench/engine/machinery.ts#applyMachineWear]] |
+| V8 | Breakdown hazard bounded | Pass | [[src/farmbench/engine/machinery.ts#breakdownHazard]], [[src/farmbench/engine/machinery.ts#machineBreakdownProbability]] |
+| V9 | Till completion writes compaction, deep compaction, rooting depth, residue, seedbed, tillage stamps | Pass | [[src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion]] |
+| V10 | Repair posts once and resumes only persisted order ids | Pass | [[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]], [[src/farmbench/engine/machinery.ts#pausedWorkOrderIdsForMachine]] |
+| V11 | Sale/auction consume condition/hours/age, not caller price | Pass | [[src/farmbench/engine/machinery.ts#machineSaleQuoteCents]], [[src/farmbench/engine/machinery.ts#auctionRealisedGrossCents]] |
+| V12 | Lien blocks sale | Pass | [[src/farmbench/engine/lender.ts#lienSaleGuard]] |
+| V13 | Fire path is wired: ignition → damage → once-keyed loss → cleanup | Pass | [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]], [[src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup]] |
+| V14 | Spill seam has a writer | **Fail** | no caller of [[src/farmbench/engine/machinery.ts#recordMachineSpill]] |
+| V15 | `clean_implement` is registered | **Fail** | [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] omits it |
+| V16 | Fuel contamination stamp is written | **Fail** | no caller of [[src/farmbench/engine/machinery.ts#stampMachineFuelQuality]] |
+| V17 | Service is bounded and does not bypass downtime | **Fail** | `runScheduledMaintenance` full-heals and clears `outOfService` |
+| V18 | Automatic lay-up is once-per-year and cash-gated | **Fail** | `applyMachineLayUp`; no cash check, re-charge after draw-out |
+| V19 | Deep till requires a subsoiler | **Fail** | `createOperationWorkOrder` checks only global bounds |
 
-- `src/farmbench/catalog/data/equipment.json` lines 1-430, 760-1062: confirmed
-  all six asset ids exist; opening fleet includes the two tractors, chisel plow
-  and field cultivator; `row_crop_tractor_300` and `subsoiler` are catalog-only.
-  Catalog fuel capacities: utility 70 L, 150 hp tractor 250 L, 300 hp tractor
-  500 L.
-- `src/farmbench/engine/machinery.ts` (full): wear, weather multipliers,
-  breakdown hazard, work-rate factor, repair quotes, valuation, auction,
-  cold-start, cold exposure, fuel reserve, spill state, fire damage, repair
-  idempotency, neglect helpers.
-- `src/farmbench/engine/machinery-system.ts` (full): the phase tick, paired-unit
-  propagation, structural break, fire ignition/loss, spill settlement, yard tank
-  leak, cold exposure, lay-up, scheduled maintenance, calibration consequences,
-  combine loss, calibration advisories.
-- `src/farmbench/engine/calibration.ts` (full): calibration kinds/intervals,
-  overdue predicate, uplift constants.
-- `lat.md/machinery-labor.md` (full) for design intent.
+## Replay / year-boundary assertions (source-derived, not executed)
 
-## Queries used (rg)
+- Condition, engine hours, odometer, calibration ordinals and lay-up year stamps
+  are ordinary persisted fields; no year-rollover reset was found.
+- Deep compaction carries `0.9^years` by absolute ordinals
+  ([[src/farmbench/engine/soil-grading.ts#deepCompactionCarryover]]).
+- A prior-year lay-up does not create a next-year slot
+  ([[src/farmbench/engine/machinery.ts#machineLaidUpForYear]]).
+- Repair, fire, cleanup, leak and upkeep postings all check a persisted once-key
+  or marker before writing.
+- The automatic lay-up has no once-key, so the year-boundary "no phantom slot"
+  rule holds for the *gate* but not for the *charge*.
 
-- `machineryNeglectUpliftPct|machineryNeglectUpliftWithLedger|scheduledMaintenance|machineMaintenanceCostCents`
-- asset id alternation over `equipment.json`
-- `machinery_status|calibrate_equipment|configure_machine|repair_machine|schedule_maintenance|lay_up_machine|draw_machine_from_layup|sell_machine|haul_load|clean_implement`
+## Authorized probe evidence
 
-## Evidence-class summary
-
-| Claim | Class |
-|---|---|
-| Catalog rows/fleet | source-verified |
-| Wear/hazard/recovery/settlement helpers | source-verified |
-| Year-boundary no-reset | source-verified structurally; runtime unverified |
-| Replay/snapshot durability | source-verified for once-key guards; runtime unverified |
-| Buyer refusal/collateral | unverified |
-| Second-season termination | not verified (harness not run) |
+None. No probe was authorized in this batch.
 
 ## Explicit non-re-probed statements
 
-I did not run `bun test`, lint, typecheck, `lat check`, the full check chain, a
-live model provider, or a fixed-seed dispatcher probe. All numeric consequences
-are reasoned from source, not observed.
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (no runtime probe; seed 42 /
-standard ruleset / "standard diversified farm" / 365-day identity recorded but
-not executed):
-
-- **FB-EQ01-01** - `runScheduledMaintenance` (`machinery-system.ts:2614`) still
-  calls `repairMachine(machine, 100 - machine.condition, 0)` (`:2684`) and debits
-  `machineMaintenanceCostCents` (`:2657`; `machinery.ts:267-273` = 2% value +
-  12,000c). Confirmed.
-- **FB-EQ01-02** - `regimeFuelUplift` (`machinery-system.ts:993-1031`) still
-  applies tyre and till uplift; the `applyCalibrationConsequences` guard
-  (`:1194-1205`) exempts only `plant`/`bale_forage`/`bale_straw`, so the
-  cultivator (`:1307-1317`) and tyre (`:1401-1410`) notices stay suppressed for a
-  never-calibrated machine. Corrected line refs; behaviour unchanged.
-- **FB-EQ01-03** - automatic lay-up is hard-coded (`machinery-system.ts:2405`),
-  charges 8,500c per machine (`:2318`, `:2457-2474`). Confirmed.
-- **FB-EQ01-04** - the live factory passes no winterisation gate
-  (`systems.ts:200-203`); `calibration.ts:486` requires the flag to be `true`.
-  Confirmed.
-- **FB-EQ01-05** - `machineryNeglectUpliftPct` (`machinery.ts:746-756`) has no
-  caller; the tick uses `machineryNeglectUpliftWithLedger` (`:2002-2022`) at
-  `machinery-system.ts:442`. Confirmed.
-
-Queries used: `runScheduledMaintenance|machineMaintenanceCostCents|machineryNeglectUpliftPct|machineryNeglectUpliftWithLedger`,
-`regimeFuelUplift|applyCalibrationConsequences|layUpRequested|machineWinterisationGateEnabled|publishCalibrationReadinessAdvisories`,
-`TYRES_UNCALIBRATED|tyreFuelUpliftPct|PROVISIONAL_SERVICE_PARTS_RATE|PROVISIONAL_SERVICE_FEE_CENTS`,
-`MACHINE_LAY_UP_COST_CENTS`, `createMachinerySystem\(`, `odometerKm`,
-`machineServiceOverdue|MACHINE_SERVICE_DISTANCE_KM|machineHoursUntilService`.
-
-Evidence classes: all enhancement claims source-verified with file:line;
-runtime behaviour (seeds 1/2/3, 365/730 days) remains not re-probed.
+- Seeded breakdown/fire frequencies at seeds 1, 2, 3.
+- 365-day and 730-day outcomes, cash paths and terminal states.
+- Buyer behavior and auction draws.
+- Human/agent observability of notices in a live run.

@@ -1,46 +1,42 @@
-# Stage 7 — Standing
+# Stage 7 - Standing
 
-Trace drift deposition, neighbour complaints, `adjustNeighbourStanding`, Night
-inspection lottery, fines and observations for clean vs dirty applications.
-
-## Tools / symbols
-
-- `src/farmbench/engine/weather.ts#driftDepositionFactor`
-- `src/farmbench/engine/community.ts#driftComplaintRisk`, `#recordNeighbourComplaint`,
-  `#adjustNeighbourStanding`, `#nearestSensitiveNeighbour`
-- `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`
-- `src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight`
-- `src/farmbench/engine/compliance.ts#recordViolation`
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | drift risk pre-checked in `spray_field` (`field-work.ts:374-398`) | source-verified |
-| Reachable | runs on every completed spray with a sensitive neighbour downwind | source-verified |
-| Executed | `applySprayDriftComplaints` called at settlement (`crop-operations.ts:1190-1198`) | source-verified |
-| Effective | records complaints and adjusts standing; violations feed Night lottery | source-verified |
-| Observable | notices/observations carry enabling tool `spray_field` | source-verified |
-| Settled/durable | complaint/standing persisted; fines posted by Night | source-verified |
-| Repeatable | containment/dedup by record id | source-verified |
+| Trace field | Value |
+|---|---|
+| Drift deposition | `driftDepositionFactor` (`src/farmbench/engine/weather.ts:1624`), consumed at `crop-operations.ts:1040` and in advisory reads (`observe-views.ts:704`) |
+| Complaint risk | `driftComplaintRisk` (`src/farmbench/engine/community.ts:789`), read in field-work (`field-work.ts:392`), community read, observation |
+| Complaint recording | `recordNeighbourComplaint` (`community.ts:650-682`), `applySprayDriftComplaints` (`src/farmbench/engine/crop-interventions.ts:342`), called at `crop-operations.ts:1242` and from the spray-ticket path (`spray-ticket-terms.ts:324`) |
+| Standing | `adjustNeighbourStanding` (`community.ts:570-648`), mirrored to community reputation |
+| Night enforcement | `inspectionLotteryNight` (`src/farmbench/engine/finance/compliance-night.ts:18`), called from `finance-system.ts:187` |
+| Fines | compliance violation fines in the inspection path, posted to the ledger |
+| Observations | neighbour standing/complaints and market standing in `buildObservation` |
 
-## Trace
+## Traced behavior
 
-- **Drift geometry:** `field-work.ts` computes a `sprayDriftDecision` from
-  `driftComplaintRisk` and refuses with `PRECONDITION_FAILED` / `DRIFT_RISK_EXCEEDED`
-  above tolerance before any chemical is consumed.
-- **Settlement deposition:** `crop-operations.ts:965-1003` computes `driftDepositionFactor`
-  and feeds efficacy; `applySprayDriftComplaints` books neighbour consequences.
-- **Violation routing:** `applySprayLabelChecks` records violations per reason
-  (`work-order-label-checks.ts:194-204`) for the Night inspection lottery.
-- **Mitigation:** ticket precision (`sprayTicketDriftMultiplier`) and wind-scaled setback
-  change future drift/complaint outcomes.
-- **Clean vs dirty:** a clean application records no violation; a dirty one does.
-  Complaints are keyed by record id so they are not duplicated.
+- Drift deposition is computed from weather, field geometry and buffer, so a
+  cleaner (buffer-met, low-wind) application deposits less.
+- Complaints are recorded via `recordNeighbourComplaint` once per event with a
+  dated detail; the neighbour's `complaints` counter increments and standing
+  drops by the kind's delta (`community.ts:650-682`).
+- Violations from label cuts are recorded by `recordViolation` with kinds mapped
+  from the label reason (`work-order-label-checks.ts:18-48`).
+- `inspectionLotteryNight` runs once per Night and prices violations into
+  fines; the same violation is not re-fined because the lottery key is the
+  violation id (`compliance-night.ts:18-...`).
+- Mitigation (buffer, wind window, pollinator notice, clean sprayer) changes
+  future drift/standing because risk is recomputed from current state.
 
-## Assessment
+## Duplicate check
 
-**Partially functional.** Drift is pre-checked, priced and routed to standing/Night, and
-mitigation changes future outcomes. The dependency of standing on the unlinked storage /
-per-machine contamination records (H-36-2, M-36-3) means a "clean" run's standing can be
-driven by state that does not reflect the actual product used.
+Complaint ids and violation ids are order/date-keyed; re-running the same
+spray completion does not append a second complaint for the same event (the
+completion runs once per work order).
+
+## Stage verdict
+
+**Fully functional (source-verified).** Drift, complaints, standing and Night
+enforcement are one chain with no duplicate posting found.

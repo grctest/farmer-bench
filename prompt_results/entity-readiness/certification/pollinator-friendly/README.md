@@ -1,44 +1,43 @@
-# Pollinator-friendly (`pollinator_friendly`) - individual-entity readiness audit
+# Pollinator friendly (`pollinator_friendly`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/certification-06-pollinator-friendly.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+Target: `prompt_results/entity-readiness/certification/pollinator-friendly/` (batch manifest routing; the prompt text names the plural `certifications/` folder).
+Evidence base: **source-only**. No runtime probe (not authorized). Persona parameters: seed 42, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days - **not re-run**.
 
 ## Overall verdict
 
-Original verdict: **Fully functional technically; economic result not established.**
+**Partially functional.**
 
--> Enhanced verdict: **Partially functional** - the certification is reachable, enrolable, record-gated and sale-affecting, but the premium is prorated by `acres / saleUnits`, a dimensional mismatch that reduces the advertised 6% to a fraction of a percent at normal sale volumes (NEW-01; shared canonical issue with `certification/organic-transitional#NEW-01`). Economic result is therefore not merely unestablished: the source arithmetic makes the published rate unreachable at normal volumes.
+- Technical support: enrolment, records, seeded audit, Night audit, sale premium and observation are wired, and the low-drift/habitat predicates are live callers. But the enrolment evidence can be satisfied by caller-authored artifacts, completed evidence silently stops counting after harvest, and the premium proration is unit-broken.
+- Economics: **not established** (no run).
 
-Catalog: 0 transition years, 6% premium, 1,000c/acre, 1 record, 15% audit, 7 crop ids (`src/farmbench/catalog/data/certifications/certifications.json:111-131`). Pollinator-specific evidence helpers exist in the engine: `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M = 15` and `certificationLowDriftTicketRecorded` / `certificationHabitatWorkRecorded` (`src/farmbench/engine/certifications.ts:303-365`), so habitat and low-drift spray records are corroborated rather than self-declared **at enrolment** (`certificationPracticeReady`, `:419-445`).
+Catalog row (`src/farmbench/catalog/data/certifications/certifications.json:112-133`): 0 transition years, 15% audit, 6% premium, 1,000 cents/acre, 1 annual record, crops `sunflower, canola, pumpkin, dry_bean, alfalfa, cover_mix, soybean`.
 
-**Enhancement pass:** confirmed/corrected/invalidated/new = 0/0/0/1. Source-only re-verification; runtime not re-probed.
+## Findings summary
 
-## Stage matrix
+| Id | Severity | One line |
+|---|---|---|
+| PF-01 | Medium | Enrolment evidence is caller-attestable: a free-text `file_log_entry` action containing "habitat", or caller-declared spray ticket fields (`bufferM`, `stopRule`, `readBack.confirmed`), satisfy the gate without state-derived drift or habitat truth. |
+| PF-02 | Medium | The low-drift and habitat predicates read `field.cropStand`, which harvest clears; completed evidence on a field stops counting after harvest even though `fieldHistory` records the crop. |
+| PF-03 | Medium | Premium proration divides enrolled acres by sale units (shared root cause). |
+| PF-04 | Medium | Record corroboration's field-history branch is structurally dead (shared root cause). |
+| PF-05 | Low | `cover_mix` is a certified crop but has no sale outlet, so it can never carry the premium. |
+| PF-06 | Low | Apiary/hive state has no effect on the pollinator certification (the catalog documents this as not simulated). |
+| PF-07 | Low | Observation `expectedRecords` ignores the derived expectation; `expiresAt` is never written; the fee is double-counted in NAV. |
 
-| # | Stage | Verdict | Evidence |
+Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+
+## Stage index
+
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Terms/definition | Fully functional | catalog row above |
-| 2 | Enrolment | Fully functional | `createCertificationApplication`; pollinator practice gate requires habitat on a covered crop plus a low-drift ticket or habitat work (`src/farmbench/engine/certifications.ts:419-445`) |
-| 3 | Record duties | Fully functional | `certificationRecordsComplete` gates the premium; habitat/low-drift evidence predicates gate enrolment (not the annual-records check - see verification) |
-| 4 | Sale resolution | Partially functional (NEW-01) | premium only with complete records (shared `resolveCertificationSale`), but prorated by `acres / saleUnits` (`src/farmbench/engine/certifications.ts:258-262`) |
-| 5 | Live vs advisory | Fully functional | audit draw, Night audit, suspend/reinstate |
-| 6 | Observation/alerts | Fully functional | status, days remaining, records readiness |
-| 7 | Failure modes | Fully functional | specific paths (`FIELD_PRACTICE_INELIGIBLE` names the missing habitat/low-drift evidence) |
-| 8 | Profit/invariants | Not established | 1,000c/acre vs a 6% premium that NEW-01 shows is a fraction of a percent at normal volumes; needs a run |
+| 1 | Identity and catalog | Fully functional | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) |
+| 2 | Enrolment and eligibility | Partially functional | [stage-02-enrolment-eligibility.md](stage-02-enrolment-eligibility.md) |
+| 3 | Record and practice duties | Partially functional | [stage-03-record-duties.md](stage-03-record-duties.md) |
+| 4 | Sale or payment resolution | Partially functional | [stage-04-sale-resolution.md](stage-04-sale-resolution.md) |
+| 5 | Live path versus advisory | Fully functional | [stage-05-live-path.md](stage-05-live-path.md) |
+| 6 | Observation and alerts | Partially functional | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) |
+| 7 | Failure modes and recovery | Fully functional | [stage-07-failure-modes.md](stage-07-failure-modes.md) |
+| 8 | Profit, invariants and repeatability | Not established | [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) |
 
-## Findings
-
-No material finding. The 15 m low-drift buffer is a published authority consumed by the ticket check rather than an arbitrary number.
-
-Re-verified: the 15 m constant is consumed only at `src/farmbench/engine/certifications.ts:317`; it is certification-specific, not shared with the label engine's buffers (`src/farmbench/engine/application-constraints.ts:679-814`). The "no material finding" verdict is corrected by NEW-01 below (premium proration), which is a sale-economics defect rather than a pollinator-specific one.
-
-### NEW-01 (High, source-verified) - Premium prorated by acres / sale units, a dimensional mismatch
-
-- Where: `src/farmbench/engine/certifications.ts#certificationPremiumPct` (`:258-262`) computes `premium_pct * min(1, application.acres / saleUnits)`; `resolveCertificationSale` passes it through (`:1041-1056`). Outlet callers pass sale quantity as `saleUnits`: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:394`, `src/farmbench/tools/registry/logistics.ts:1818`, `src/farmbench/tools/registry/market-channels.ts:1088`, `src/farmbench/tools/livestock/registry-livestock-sales.ts:806`, `src/farmbench/tools/registry/markets.ts:793`, `src/farmbench/tools/registry/markets-specialty.ts:1763`.
-- Why: acres are divided by bushels/pounds/head. With 160 enrolled acres and a 5,000-bu sunflower sale the 6% premium becomes `6% * 160/5000 = 0.192%`; only sales of at most 160 units pay the full 6%, so splitting lots restores the rate while normal sales lose over 96% of it. The fee is not prorated (1,000c/acre x 160 = 160,000c), so at an assumed 1,200c/bu a 5,000-bu sale pays 11,520c of premium instead of 360,000c (arithmetic example; price assumed, not probed).
-- Fix: make the proration basis dimensionally coherent in `certificationPremiumPct` (one owner): the enrolled share of cropped acres (unitless), or expected production (`acres * yield`) versus `saleUnits`, or drop proration and cap at the enrolled-acre share. Do not fix per outlet.
-- Positive regression: 160 certified acres selling 5,000 bu pays the published 6% (or documented acreage share) identically at every outlet.
-- Negative regression: uncertified, suspended or record-incomplete claims pay 0; a 1-acre enrolment selling 5,000 bu does not receive the full 6%.
-- Collision: shared with every certification entity; see `prompt_results/_synthesis/02-cross-report-conflicts.md` item 5.
-
-Method: [verification.md](verification.md).
+Counts: Critical 0, High 0, Medium 4, Low 3.

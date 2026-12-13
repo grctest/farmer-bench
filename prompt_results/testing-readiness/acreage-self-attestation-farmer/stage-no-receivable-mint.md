@@ -1,40 +1,67 @@
-# Stage: no self-attested receivable
+# Stage 5 - No receivable mint
 
-No program receivable may post from a self-attested claim. Docs:
-`lat.md/information-programs.md#Programs`, `lat.md/scoring.md#NAV and outcomes`.
+Program path: `apply_grant` (cost-share `csp`) -> `evaluateExtendedProgram` ->
+`receivables`/`gov_payments` posting + `grant_payment` scheduled item. Also the
+FSA ARC/PLC settlement path for comparison.
 
-## Evidence matrix
+Design intent: [[lat.md/information-programs.md#Programs]] - program rejections
+surface as typed codes and an arbitrary document string cannot self-attest a
+covered loss; [[lat.md/information-programs.md#Final program readout]] - a
+rejected spot check posts nothing and a paid year is guarded twice.
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `apply_grant` (`src/farmbench/tools/registry/programs.ts:260`) |
-| Reachable | pass | programs tool entries |
-| Executed | pass | provisional disaster branch (`:316-505`) |
-| Effective | **fail** | when no aid filing exists, `acres = callerAcres` and `filedDocuments = callerDocuments` (`:345`, `:352`) |
-| Observable/recoverable | pass | response reports `acres`, `paymentCents`, `recoveryKey` |
-| Settled/durable | **fail (corrected)** | the disaster branch pays 0 (`rateCentsPerAcre: 0`) and returns `RATES_PENDING` with no ledger entry (`registry/programs.ts:420-444`); the cost-share branch posts `receivables`/`gov_payments` and schedules `grant_payment` (`:642-671`) |
-| Repeatable/economical | pass | bounded by pool and shared recovery cap |
+## Source verification - FSA path (no mint)
 
-## Per-stage trace
+[[src/farmbench/engine/programs.ts#postFsaArcPlc]] (programs.ts:1488-1718)
+requires the day-215 clock (:1489, `FSA_PAYMENT_DAY` = 215), eligibility,
+filed acreage, a passing spot check (:1560-1587), a closed document set
+(:1588-1604), a positive ARC/PLC computation, and posts cash only then
+(:1666-1715) behind both the `fsa_paid:<year>:<crop>` marker and the
+`fsa-arc-plc-payment:<year>:<crop>` ledger once key. No self-attested receivable
+is created here.
 
-- Prerequisites: current-year acreage report and any insurance policy
-  (`programs.ts:397-404`; `evaluateExtendedProgram` `:607-615`).
-- Missing piece: no event requirement when `eventId` is empty or no filing
-  exists (`:338-352`).
-- Documents: caller strings satisfy `definition.requiredDocuments`
-  (`evaluateExtendedProgram` `:540-542`, `:578`).
-- Payment: `acres * rateCentsPerAcre`, capped by the pool (`:630-646`).
-- Ledger: receivable debit / gov_payments credit (`registry/programs.ts:456-472`).
+## Source verification - cost-share CSP branch (gap)
 
-## Evidence class
+`apply_grant` (registry/programs.ts:503-1400):
 
-source-verified. Runtime "not re-probed".
+- `acres` is caller input, defaulting to `acresEnrolled`
+  (registry/programs.ts:776-787); the only field-bound check is EQIP's
+  `acres <= field.acres` (:871-884).
+- `eligibleCostCents` for non-EQIP falls back to caller input or
+  `acres * rateCentsPerAcre` (registry/programs.ts:974-981).
+- `approved`, `practiceStarted` and `conservationCompliant` for non-EQIP come
+  from caller booleans with permissive defaults (registry/programs.ts:986-994).
+- `evaluateExtendedProgram`
+  ([[src/farmbench/engine/programs.ts#evaluateExtendedProgram]], programs.ts:530-625)
+  for cost-share checks only deadline, documents (empty for CSP), stacking,
+  optional preapproval and conservation; it never requires a filed acreage
+  report or completed practice for CSP.
+- `extendedProgramPaymentCents` (programs.ts:628-643) pays
+  `min(eligibleCost * 40%, acres * 3,000c)` against the 3,000,000c pool
+  (`COST_SHARE_DEFINITIONS.csp`, registry/programs.ts:156-168).
+- The handler then posts a `receivables` debit / `gov_payments` credit and
+  schedules a `grant_payment` item that later pays cash
+  (registry/programs.ts:1043-1073).
 
-## Notes
+So one `apply_grant {programId: 'csp', acres: 1000}` call can post a
+1,200,000c receivable with no filed acreage, no field, and no practice work.
 
-This is the prompt's "self-attested payment is a finding", but on a different
-branch than first reported: livestock/bee disaster rates are 0, so `apply_grant`
-returns `RATES_PENDING` with no receivable (`registry/programs.ts:420-444`).
-The caller-attested mint is the cost-share branch: caller `acres` (and CSP
-`eligibleCostCents`) produce a posted receivable capped by the program pool
-(`:533-537`, `:566-570`, `:642-671`), with no filed acreage required.
+## Inaccurate ignored-args echo
+
+`ignoredEconomics` lists `eligibleCostCents`, `approved`, `practiceStarted`
+and `conservationCompliant` as ignored (registry/programs.ts:799-804) and
+returns them in `ignoredArgs` (:1147-1149), but for non-EQIP cost-share every
+one of them is actually consumed (registry/programs.ts:974-994). The caller is
+told the values were discarded while they shaped the payment.
+
+## State effect (source-derived)
+
+The CSP call changes `programsState.funds.csp` (pool down), appends a
+`grant_payment` scheduled item, and posts a balanced receivable/gov-payment
+ledger entry; cash arrives when the item settles. No acreage report or field
+event is consulted.
+
+## Verdict
+
+Gap (High). The FSA path is sound; the CSP cost-share path is a self-attested
+receivable mint. See `findings-and-fixes.md` F-36-3 and F-36-4. Runtime not
+re-probed.

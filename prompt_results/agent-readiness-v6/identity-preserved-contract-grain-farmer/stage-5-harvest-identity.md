@@ -1,31 +1,23 @@
-# Stage 5 — Harvest and identity
+# Stage 5 - Harvest and identity
 
-Tools: `harvest_field` (`*`), `record_isolation` (`M/A/E`), `sample_lot` (`M/A/E`), `file_specialty_document` (`M/A/E`). Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Harvesting a clean lot and persisting measured identity evidence (isolation, sampling, documents) that settlement reads instead of caller labels. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | All three identity tools registered with schemas | source-verified | `src/farmbench/tools/registry/markets-specialty.ts:560,625,698`; `registry.ts:327,331` |
-| Reachable | Sampling requires a real lot; isolation requires field or lot | source-verified | `markets-specialty.ts:641,728` |
-| Executed | Sample and isolation persist identity evidence onto lot/field | source-verified | `markets-specialty.ts:625-756` |
-| Effective | Identity gates read persisted distance/off-type/cleanout, not caller pass labels | source-verified | `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates:1200-1266` |
-| Observable/recoverable | Missing evidence names `sample_lot`/`get_specialty_terms` | source-verified | `markets-specialty.ts:756` |
-| Settled/durable | Lot provenance persists across ticks | source-verified (design) | `lat.md/state-seams.md` |
-| Repeatable/economical | N/A at this stage; lot-level | not re-probed | — |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Exposed | `harvest_field`, `record_isolation`, `sample_lot`, `file_specialty_document` registered once | `field-work.ts`; `markets-specialty.ts:698,625,560` | source-verified | Pass |
+| Harvest | Mature, trafficable field; order binds qualified resources or returns an activation hint; completion creates the lot | `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | Pass |
+| Malting quality | Protein, moisture and germination bands settle malting quality from persisted harvest report values | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality`; `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen` | source-verified | Pass |
+| Sampling | `sample_lot` derives the identity record from state (`deriveIdentityRecord`), persists it on the lot and the field, and returns gates/failures; it never accepts caller booleans | `markets-specialty.ts:625-692`; `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` | source-verified | Pass |
+| Isolation | `record_isolation` persists a measured isolation distance on field/lot identity; settlement ignores a caller `isolationDistanceM` (echoed in `ignoredArgs`) | `markets-specialty.ts:698`; `markets-specialty.ts:1369-1382` | source-verified | Pass |
+| Cleanout/off-type/refuge/audit | Gates derive from persisted evidence: cleanout hours, off-type tolerance (`OFF_TYPE_TOLERANCE_PCT`), refuge seam, stewardship audit | `specialty-contracts.ts#specialtyIdentityGates`, `#cleanoutComplete`, `#stewardshipAudit` | source-verified | Pass |
+| Saved-trait blocks and fines | A saved-trait seed is `PLANTING_BLOCKED` at settlement, posts the licence fine once, and stamps `stewardshipAuditPassed: false` on the lot | `markets-specialty.ts:838-877`; `specialty-contracts.ts#stewardshipAudit` | source-verified | Pass |
+| Lot/field provenance | Identity is written to the lot and its source field; settlement derives from the seed chain (`seedChainForLot`) rather than a caller argument | `markets-specialty.ts:674-680`; `specialty-contracts.ts#deriveIdentityRecord` | source-verified | Pass |
+| Caller labels ignored | `passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `cleanoutHoursRequired`, `offTypePct`, `isolationDistanceM`, `grade`, `variety`, `varietyApproved` are echoed as ignored at settlement | `markets-specialty.ts:1369-1382` | source-verified | Pass |
+| Rejections | `IDENTITY_GATES_FAILED` lists failed gates with `sample_lot` as enabling tool; canola-oil feed diversion is the only haircut outlet | `markets-specialty.ts:1166-1235` | source-verified | Pass |
 
-## Trace
+## Notes
 
-- **Tool/schema:** `record_isolation` (distanceM + fieldId/lotId), `sample_lot` (lotId; measured off-type etc.), `harvest_field` (settings/header).
-- **Registration/availability:** harvest `*`; identity tools `M/A/E`.
-- **Handler:** markets-specialty handlers + harvest completion.
-- **Engine mutation:** specialty identity record on lot/field; crop stand settled.
-- **Scheduler/Night caller:** harvest work order; no identity Night writer.
-- **Persisted state/invariants:** identity record (isolationDistanceM, offTypePct, cleanout hours, refuge, audit).
-- **Observation/alert:** identity failures returned with enabling tool.
-- **Ledger/NAV:** harvest creates inventory value.
-- **Source symbol:** `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates`, `#cleanoutEvidenceStatus`.
-
-## Verdict
-
-Technically functional on read evidence: gates are computed from persisted evidence and a 0/0 cleanout log is `no_evidence`. Early-corn hybrids are blocked from the `ip_corn` premium unless the sampled off-type is within tolerance.
+- Identity evidence is derived and persisted by `sample_lot`, then read back at settlement; a caller cannot pass a boolean to clear a gate (source-verified).
+- Failed gates fail closed, with the one documented diversion path at the published failed-lot price (source-verified).

@@ -1,43 +1,37 @@
-# Stage 10 — Sale economics by quality grade (oats)
+# Stage 10 - Sale economics by quality grade (`oats`)
 
-**Stage question:** Do every oats outlet settle from persisted lot truth (grade, moisture, test weight, dockage) with 400¢/bu reference, no caller-supplied price, consistent `sell_spot`/`sell_product`, and a real food-grade premium only under contract?
+- **Verdict:** Partially functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** spot 400c/bu; `spot_elevator`, co-op contract, `direct_csa`, `food_hub`; feed vs food grade on test weight/moisture/dockage; `specialtyCropEconomicsBand`, `settledLotPriceCents`, `buildSettlementTicket`, contract settlement, freight, shrink, moisture dockage, liens, collections through **every** outlet; caller price rejected; `scheduleHaul` vs redirect agree; buyer standing; lower grade/wetter earns less; straw settled from truth and not double counted.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `sell_spot`, `sell_product`, elevator/contract tools registered. |
-| Reachable | ✔ | source-verified | Requires a harvested lot and an outlet. |
-| Executed | ✔ | source-verified | Handlers call `settledLotPriceCents` / `buildSettlementTicket`. |
-| Effective | ✔ | source-verified | Grade discount and contract fallback change cash. |
-| Observable & recoverable | ✔ | source-verified | Refusal codes and disposal paths. |
-| Settled & durable | ✔ | source-verified | Ledger posts once; receivable persists. |
-| Repeatable & economical | ? | not re-probed | No runtime; no profitability claim. |
-
-## Trace
-
-`sell_spot` / `sell_product` → `registry/markets-tool-sell-spot.ts` / `market-sale-redirect.ts` → `assertLotSaleable` (`elevator.ts:456`) → `settledLotPriceCents` (`market-sale-paths.ts:474`) → `buildSettlementTicket` (`elevator.ts:916`) → `postLedgerEntry` → cash/receivable → NAV.
+All channels should exist and price from the engine quote; a food-grade lot should be distinguished from a feed lot by real evidence.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Spot reference 400¢/bu | `oats.json` `base_price.amount_cents = 400` | source-verified | Present |
-| Settlement authority | `src/farmbench/engine/market-sale-paths.ts:474` `settledLotPriceCents` | source-verified | Present |
-| Grade discounts applied | `market-sale-paths.ts` `qualityAdjustedPriceCents` / `GRADE_DISCOUNTS` (oats `feed` 0.12, `malting` 0) | source-verified | Present |
-| Food-grade oats programme | `src/farmbench/engine/specialty-contracts.ts:779` `food_grade_oats` (75¢ premium) | source-verified | Present |
-| Oats is contract-discounted | `src/farmbench/engine/timing-curves.ts:1041` `CONTRACT_DISCOUNTED_CROPS` includes `oats` | source-verified | Present |
-| Fallback 0.8 | `src/farmbench/engine/timing-curves.ts:1111` `CONTRACT_FALLBACK_FACTOR` | source-verified | Present |
-| Ticket build | `src/farmbench/engine/elevator.ts:916` `buildSettlementTicket` | source-verified | Present |
-| Straw income once-key | `src/farmbench/engine/market-sale-paths.ts:245` `strawIncomeOnceKey` | source-verified | Present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Spot reference | Pass | `oats.json` 400c/bu; `src/farmbench/engine/markets.ts#spotQuoteForLot` |
+| Advertised channels | Fail/Partial | `markets.json`: `spot_elevator` and `food_hub` list `oats`; `coop_contract` and `direct_csa` do **not** (both list other crops) |
+| Single settlement authority | Pass | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
+| Caller price ignored | Pass | engine quote used; `sellSpotLot` validates |
+| Elevator ticket | Pass | `src/farmbench/engine/elevator.ts#buildSettlementTicket`; replay key `#elevatorSettlementTicketId` |
+| Grade / moisture / dockage | Pass | `settledLotPriceCents`, `moistureDiscountCents`, `elevatorScaleShrink` (oats catalog shrink is null -> no shrink % unless supplied) |
+| Food-grade programme | Partial | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS.food_grade_oats` (75c/bu, `seed-oats` SKU, documents include `moisture_record`, `test_weight_record`); `#specialtyIdentityGates` only gates `approvedSku`, `isolation`, `cleanout`, `offType`, `refuge`, `audit` - moisture and test weight are never checked |
+| Contract fallback | Pass | oats is in `src/farmbench/engine/timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` -> `CONTRACT_FALLBACK_FACTOR` 0.8 |
+| Buyer standing | Pass | `src/farmbench/engine/buyer-standing.ts#buyerStandingKey`; `reputationPriceMultiplier` applied once |
+| Straw sale | Pass (source) | `straw-bedding` product exists; `sell_product` handles the lot - not re-probed |
 
-## Source-verified specifics
+## Trace
 
-- `settledLotPriceCents` derives grade from lot-carried `donRiskPct`, `germinationPct`, `bruisePct`, `moisturePct` and `severeMoisturePct` before applying the market price; a caller grade label cannot clear a moisture-induced `sample` (lines 477-519).
-- An uncontracted oats lot settles at `CONTRACT_FALLBACK_FACTOR = 0.8` × the feed/spot band, per the oats comment at `timing-curves.ts:1047`.
-- `STRAW_INCOME_POST_KEY` and `strawIncomeAlreadyPosted` prevent a straw lot from being paid twice.
+`sell_spot`/`sell_direct`/`sell_product`/`settle_elevator`/`settle_specialty_contract` -> dispatcher -> `src/farmbench/engine/markets.ts#sellSpotLot` / direct / specialty tools -> `lotQualityPricingInputs` -> `settledLotPriceCents` -> `buildSettlementTicket` -> `postLedgerEntry` -> cash/receivables/NAV.
 
-## Gaps
+## Findings
 
-- The malting/food-grade premium (75¢ for oats) is applied in the specialty/quote channel, not in `settledLotPriceCents`; selling an in-spec oats lot at plain `sell_spot` earns no food-grade premium. This is intended if the premium is contract-only, but it is a **Medium** economic observability point: the agent must find the contract outlet.
-- No runtime proof that `sell_spot` with `scheduleHaul:true` and the `sell_product` redirect agree; both are wired to the same settlement authority but not probed.
+- OA-01 (Medium): two of the four advertised oats channels (co-op contract and direct CSA) are not registered for `oats` in `markets.json`, so the marketing loop is limited to the elevator spot and the food hub (plus specialty/forward contracts).
+- OA-02 (Medium): the food-grade oats programme advertises moisture and test-weight documents but settlement never reads them, so a wet or light lot with the identity paperwork still earns the 75c/bu premium.
+
+## Notes
+
+The spot and food-hub paths share `settledLotPriceCents`. No runtime probe.

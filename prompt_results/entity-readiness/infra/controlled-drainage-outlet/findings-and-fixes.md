@@ -1,108 +1,41 @@
-# Findings and fixes - controlled drainage outlet
+# Findings and fixes — controlled drainage outlet
 
-Evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days.
-Runtime **not re-probed**. Counts: **Critical 0, High 0, Medium 1, Low 3.**
+Every finding is re-derived from current source in this run. Evidence class: **source-verified** (read from `src/`). No finding rests on a prior audit or a runtime probe.
 
----
-
-## FD-01 - Effective mm/day ignores the outlet's age while soil flux does not
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Where:** `src/farmbench/engine/tile-drainage.ts:8-18,185-203`, `src/farmbench/engine/agronomy-field-weather.ts:307-327`
-- **Why it matters:** `effectiveDrainageCoefficientMmPerDay` calls
-  `outletControlFactor(field)` without a day, so `controlledDrainageRetention`
-  computes age 0 and always returns 0.35 for a controlled outlet. The soil-water
-  flux and the status view pass the real `clock.day` and get 0.35..0.6. Two live
-  authorities therefore disagree about how much water a controlled outlet retains,
-  and the documented "retention grows as the outlet beds in" curve is dead in the
-  coefficient/trafficability path.
-- **Exact fix:** thread the current day into `effectiveDrainageCoefficientMmPerDay`
-  (e.g. an optional `currentDay` parameter forwarded to `outletControlFactor`) and
-  pass `state.clock.day` from every caller, or remove the age term from
-  `controlledDrainageRetention` so one constant is used everywhere.
-- **Regression scenarios:**
-  - Positive: on day 20 after setting `controlled`, the coefficient, the soil flux
-    and `retentionPct` all report the same retention (0.55).
-  - Negative: `free` mode still reports retention 0 in every consumer.
-- **Re-verified:** `tile-drainage.ts:185-203` still calls `outletControlFactor(field)` with no day
-  (`:193`), and `outletControlFactor` falls back to `field.outletSetDay` (`:8-18`), so age is 0;
-  `agronomy-field-weather.ts:308-311` passes the real `clock.day`; `infrastructure.ts:924-931`
-  returns the age-0 `effectiveDrainageMmPerDay` beside an age-aware `retentionPct` in the same
-  response; `tile-drainage.ts:492-495` also passes `outletSetDay` as "now" in the blowout helpers
-  (source-verified).
-- **Fix assessment: Valid as written**, but the "remove the age term" option is lower risk:
-  `dailyTileDrainageMm` (`tile-drainage.ts:206-220`) and both blowout helpers have no clock
-  parameter, so threading the day requires an API change through many callers. If threading is
-  chosen, fix the blowout helpers and the status projection in the same change.
+| Id | Severity | Title | Evidence |
+| --- | --- | --- | --- |
+| CD-M1 | Medium | The retention ramp reaches soil water and status but not the effective drainage coefficient | source-verified |
+| CD-L1 | Low | The exported `setDrainageBlocked` persists nothing | source-verified |
+| CD-L2 | Low | Outlet fields are outside the drainage invariant | source-verified |
 
 ---
 
-## FD-02 - `outletSetDay` has no year index, so retention age is wrong across the year boundary
+## CD-M1 (Medium) — The retention ramp reaches soil water and status but not the effective drainage coefficient
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Where:** `src/farmbench/engine/tile-drainage.ts:42-43`, `src/farmbench/engine/water-operations.ts:703-716`
-- **Why it matters:** `outletSetDay` stores a day-of-year only. After the year
-  boundary `currentDay` restarts at 1, so `age = max(0, currentDay - setDay)` either
-  collapses to 0 (retention 0.35) or jumps to a large value (retention 0.6),
-  depending on when the outlet was set. The stage gate "surviving the year boundary"
-  fails for the age curve.
-- **Exact fix:** store `outletSetYearIndex` alongside `outletSetDay` and compute age
-  on the (year*365 + day) ordinal, mirroring `SecurityPatrolStamp`.
-- **Regression scenarios:**
-  - Positive: an outlet set on day 350 retains the same computed age on day 5 of the next year.
-  - Negative: a fresh set on day 1 still starts at age 0.
-- **Re-verified:** `outletSetDay` is still a bare day-of-year (`tile-drainage.ts:42-43`), written at
-  `water-operations.ts:666`, and `age = Math.max(0, currentDay - setDay)` (`water-operations.ts:713-715`)
-  has no year term (source-verified).
-- **Fix assessment: Valid as written.** Also update `tileBlowoutProbability`/
-  `stormTileBlowoutProbability` (`tile-drainage.ts:492-495,548-551`), which receive `outletSetDay`
-  and would need the year-stamped ordinal too.
+**Evidence.** `controlledDrainageRetention` is `min(0.6, 0.35 + min(ageDays,30)/100)` (`src/farmbench/engine/water-operations.ts:763-777`). The agronomy tick passes the current day (`src/farmbench/engine/agronomy-field-weather.ts:306-327`), and the status/observation readouts do too (`src/farmbench/tools/registry/infrastructure.ts:954-964`; `src/farmbench/engine/observe-views.ts:637-652`). `outletControlFactor` calls it as `controlledDrainageRetention(field, currentDay ?? field.outletSetDay ?? 0)` (`src/farmbench/engine/tile-drainage.ts:8-18`), and no `effectiveDrainageCoefficientMmPerDay` caller supplies a day, so the coefficient always uses age 0 → 0.35.
 
----
+**Impact.** After 30 controlled days the agent sees `retentionPct: 60` and the soil threshold holds 60%, but the coefficient, trafficability gain and waterlogging relief are cut by only 35%. The advertised ramp is partially dead, and the readout disagrees with the applied coefficient.
 
-## FD-03 - Re-issuing `outlet=controlled` resets the retention age
+**Fix.** Resolve retention once (with the clock) and thread it into the coefficient path, or give `effectiveDrainageCoefficientMmPerDay` an optional resolved-retention input used by its live callers. Keep the no-clock default at the current 0.35 so legacy callers are unchanged.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Where:** `src/farmbench/engine/water-operations.ts:655-673`
-- **Why it matters:** Every call writes `outletSetDay: state.clock.day`, even when the mode is unchanged. A repeated `controlled` call drops retention from up to 0.6 back to 0.35 (after FD-01, from whatever it was). A no-op should not change physics.
-- **Exact fix:** only update `outletSetDay` when `mode` differs from the persisted `outletControl`.
-- **Regression scenarios:**
-  - Positive: calling `controlled` twice on consecutive days leaves retention unchanged.
-  - Negative: switching `free` -> `controlled` starts a fresh age.
-- **Re-verified:** `water-operations.ts:655-673` still writes `outletSetDay: state.clock.day`
-  unconditionally at `:666` (source-verified).
-- **Fix assessment: Valid as written.** Compare against the persisted `item.drainage.outletControl`
-  (the field being spread at `:664`), not the incoming `mode` alone.
+**Regression.** Positive: after 30 controlled days on a tiled field, the status fraction and the retention implied by the effective coefficient agree (0.60). Negative: on day 0 both read 0.35, and a free outlet reads 0 in both.
 
----
+## CD-L1 (Low) — The exported `setDrainageBlocked` persists nothing
 
-## FD-04 - Blocking mutation lives only in the tool layer
+**Evidence.** `setDrainageBlocked` validates the field and returns `state` unchanged with `outletBlocked` only in the result data (`src/farmbench/engine/water-operations.ts:738-761`). The tool wrapper performs the actual write with `setOutletBlocked` (`src/farmbench/tools/registry/water-operations.ts:306-330`; `src/farmbench/engine/tile-drainage.ts:170-177`).
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Where:** `src/farmbench/engine/water-operations.ts:677-700`, `src/farmbench/tools/registry/water-operations.ts:286-298`
-- **Why it matters:** `setDrainageBlocked` is named like a writer but returns the input state; the actual `outletBlocked` write is a second, hand-rolled `fields.map` in the registry. Any other caller of the engine function (or a future refactor) silently gets a no-op, and the two layers can drift.
-- **Exact fix:** make `setDrainageBlocked` apply `setOutletBlocked` itself and have the registry just forward its result.
-- **Regression scenarios:**
-  - Positive: calling `setDrainageBlocked` directly persists `outletBlocked`.
-  - Negative: an unknown field still returns `UNKNOWN_FIELD` with no mutation.
-- **Re-verified:** `water-operations.ts:677-700` still returns the input `state` unchanged, and the
-  only write is the registry `fields.map` at `tools/registry/water-operations.ts:288-298`
-  (source-verified).
-- **Fix assessment: Valid as written.** Update the registry comment (`:286-287`), the stage-3
-  wording that calls the no-op "intentional", and any test that asserts the engine validator does
-  not mutate.
+**Impact.** A direct engine caller (test, script or future handler) believes it blocked the outlet but nothing persisted. The public tool path is correct.
 
-## Enhancement pass summary
+**Fix.** Have `setDrainageBlocked` perform the `setOutletBlocked` write (and keep the wrapper thin), or rename it to a validation-only helper.
 
-| Finding | Disposition | Notes |
-| --- | --- | --- |
-| FD-01 | Confirmed | age-0 coefficient still disagree with the day-aware soil flux; scope includes blowout helpers |
-| FD-02 | Confirmed | `outletSetDay` still lacks a year index |
-| FD-03 | Confirmed | re-issuing `controlled` still resets the age |
-| FD-04 | Confirmed | blocked write still only in the registry |
+**Regression.** Positive: a direct engine call persists `outletBlocked`. Negative: the tool path's result and flag are unchanged, and an unknown field still fails.
 
-Totals: 4 confirmed, 0 corrected, 0 invalidated, 0 new. Severity mix unchanged: 1 Medium, 3 Low.
+## CD-L2 (Low) — Outlet fields are outside the drainage invariant
+
+**Evidence.** `assertDrainageState` bounds the tile design envelope and the optional `tileCondition`, `waterwayCondition`, `pondDepthMm` and `trafficabilityGain`, but does not validate `outletControl` (`free|controlled`), `outletBlocked` (boolean), `outletSetDay` (1..365) or `assetServiceFactor` (0..1) (`src/farmbench/engine/state/invariants-extra.ts:2068-2130`).
+
+**Impact.** A corrupted or hand-edited persisted outlet state passes the invariant hub and feeds the coefficient with an arbitrary value.
+
+**Fix.** Add those four bounds to the same validation loop.
+
+**Regression.** Positive: an invalid mode, a day outside 1..365 or a factor outside 0..1 fails validation. Negative: a valid outlet record passes unchanged.

@@ -1,48 +1,59 @@
-# Stage: idempotency and transactional batches
+# Stage: idempotency, three-strike locks and transactional batches
 
-Whether reused `callId`s replay safely and whether `invokeBatch` rolls back
-atomically. Runtime not re-probed; source-verified.
+Docs: `lat.md/tools.md` (Dispatcher sessions), `lat.md/runner-internals.md`
+(Session snapshots and perturbation), `lat.md/tool-domains.md` (Result codes).
 
-## Evidence matrix
+## Idempotency keys
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `invokeTool`, `invokeBatch` |
-| Reachable | Yes | provider loop and scripted paths |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | Source-verified | content-addressed key + snapshot restore |
-| Observable | Yes | envelopes carry codes and rollback metadata |
-| Settled/durable | Yes | session snapshot includes idempotency map |
-| Repeatable | Yes | key derived from name/args/callId |
+`idempotencyKey` (`src/farmbench/runner/dispatcher.ts:900-919`) hashes
+`{name, args, phase, day, yearIndex}`:
+`native:<round>:<digest>` without a callId, `content:<callId>:<digest>` with one.
+Consequences, source-verified:
 
-## Trace
+- A reused `callId` with **changed args** cannot replay a stale result, because
+  the digest changes. (The prompt's "must not replay" requirement holds.)
+- A reused `callId` with the **same args** is served from cache only inside the
+  same phase/day. After a phase advance (`idempotency.clear()` at
+  `dispatcher.ts:1428, 1577, 1603, 806`) the same callId+args executes again. If
+  the intent is exactly-once per callId, this is a gap. See DSF-04.
+- Guard rejections (budget, unknown tool, payload...) also store under
+  `raw-call-id:<callId>` (`:888-898`), which survives until the next phase clear.
 
-- **Tool/schema:** `invokeTool` (`runner/dispatcher.ts:913`) and
-  `invokeBatch` (`:1655`).
-- **Handler/idempotency:** `idempotencyKey(session, name, args, callId)`
-  (`dispatcher.ts:889-890`) is content-addressed; cached results are returned
-  (`:919-920,953-954`) and stored after execution (`:983`). Call ids are capped
-  at `MAX_CALL_ID_CHARS = 256` (`runner/limits.ts:16`).
-- **Batch transactionality:** `invokeBatch` snapshots mutable session state
-  (`dispatcher.ts:1698`), executes calls in order, and on the first failure
-  restores the snapshot (`:1728`) and breaks (`:1739`). Earlier successful
-  results are returned with `reason: 'ROLLED_BACK'`, `rolledBack: true` and
-  `failedIndex` (`:1784-1793`). Store writes and the transcript tail roll back
-  together (`:1736-1738`).
-- **Batch limits:** more than `MAX_TOOL_CALLS_PER_ROUND = 12`
-  (`limits.ts:13`) returns `BATCH_TOO_LARGE` (`dispatcher.ts:1659-1667`);
-  `end_phase`/`end_day` must be final (`:1669-1683`); certification exams must
-  be alone (`:1684-1697`).
-- **Persisted state/invariants:** `snapshotSessionMutable`/`restoreSessionMutable`
-  include `idempotency` (`runner/session-snapshot.ts:28,87,135`).
-- **Observation/alert:** rollback metadata is agent-visible in the envelope.
-- **Ledger/NAV:** ledger/event rows are content-addressed and converge on retry,
-  so rollback does not duplicate postings.
-- **Evidence class:** source-verified.
+## Three-strike lock
 
-## Notes
+- `failureKey = name + canonicalHash({args})` from the **raw** args
+  (`dispatcher.ts:1063-1069`).
+- The third identical failing call is rejected with `LIMIT_REACHED` before
+  execution (`:1250-1266`); a successful call clears the key (`:1618-1620`).
+- The rejection publishes `lockedUntilPhase: 'next phase'` and
+  `phaseLockRecovery`'s `clearingPhase`/`expectedRecoveryTick`
+  (`:150-159, 1081, 1259`), and the lock clears on phase advance.
+- Alias spelling bypasses the strike key: `{field_id:'F1'}` and `{fieldId:'F1'}`
+  are the same call after `normalizeToolArgKeys`, but hash differently here, so
+  an agent can evade the lock by alternating spellings. See DSF-02.
 
-- A reused `callId` with changed args produces a different key (args are in the
-  hash), so a stale result cannot replay for new args.
-- Rolled-back successes are relabeled `VALIDATION_ERROR` even though they had
-  succeeded before the failing call (see finding DPF-02).
+## `invokeBatch`
+
+`invokeBatch` (`dispatcher.ts:1675-1816`) enforces:
+
+- `MAX_TOOL_CALLS_PER_ROUND = 12` (`BATCH_TOO_LARGE`, `:1679-1688`).
+- `end_phase`/`end_day` must be last (`PHASE_ADVANCEMENT_NOT_FINAL`, `:1689-1703`).
+- A certification exam must run alone (`:1704-1717`).
+- One `snapshotSessionMutable` before the loop (`:1718`), and
+  `restoreSessionMutable` on the first failure (`:1748`), which restores run
+  state, round counters, idempotency, transcript tail, deep-cloned grid store and
+  the store checkpoint (`session-snapshot.ts:67-160`). Failure counts and locked
+  calls are kept monotonic so rollback cannot erase strikes.
+- Durable rows are truncated back to the snapshot checkpoint
+  (`session-snapshot.ts:151-159`), so a failed batch leaves no phantom phase.
+- One round is charged for the whole batch (`:1762-1767`), not one per call.
+
+Gaps found:
+
+- After a failure the loop breaks, so the returned array is shorter than the
+  request. The unexecuted calls have no envelope at all. See DSF-03.
+- Calls before the failure are rewritten to
+  `ok:false, status:'rejected', code:'VALIDATION_ERROR'` with
+  `data.reason = 'ROLLED_BACK'` (`:1802-1814`), even when the call actually
+  succeeded (and was rolled back). The rollback is honest, the code is
+  fabricated. See DSF-10.

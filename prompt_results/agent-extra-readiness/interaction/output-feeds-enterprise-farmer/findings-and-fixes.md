@@ -1,144 +1,120 @@
-# Findings and fixes: output-feeds-enterprise farmer
+# Findings and fixes - output feeds enterprise
 
-Ranked. Each cites a file/symbol and a live-caller chain or a source-verified
-arithmetic path. No dispatcher probe was run, so no finding claims a runtime
-result.
+Ranked Critical / High / Medium / Low. Every finding is source-verified by
+`file:symbol` with its live-caller chain. No dispatcher probe was run in this
+batch (runtime not re-probed); the fixed-seed probe design is in
+`08-evidence-and-settlement.md`. Fixed setup for any future probe: `--seed 1`,
+standard realism ruleset, 365 days.
 
-## 09-F3 (Medium -> Low, source-verified): digestate value is expensed twice
+Counts: 0 Critical, 0 High, 3 Medium, 3 Low.
 
-- Re-verified: `settleBiogasRevenue` `src/farmbench/engine/diversified-enterprises.ts:1131-1164`;
-  `applyDigestate` `:1276-1295`; `fertilizer` is an expense account
-  (`src/farmbench/engine/ledger.ts:90`), `other_income` income (`:87`) and
-  `inventory` an asset (`:66`). The mechanism is reproduced.
-- Correction (severity and impact): the production `fertilizer` debit is offset
-  by the matching `other_income` credit, so net income over the digestate
-  lifecycle is unchanged (`R - V - H` either way) and NAV is **not** overstated:
-  the inventory account and the digestate lot both move by the same value and
-  reverse together at application. The real defect is a gross-up of both
-  income and expense by the digestate value, not a money mint. Re-graded
-  Medium -> Low for that reason.
-- Fix assessment: needs improvement. The original fix keeps the
-  `inventory`/`other_income` production entry *and* books the cash cost as
-  `inventory`/`cash`, which debits inventory twice (2V) against a V-valued lot;
-  the working-capital covenant reads the ledger inventory balance
-  (`src/farmbench/engine/lender.ts:935-939`), so it would be inflated.
-- Improved fix: in `settleBiogasRevenue`, drop the `other_income` recognition
-  and post a single `inventory` debit / `cash` credit for the digestate value
-  (keep the handling cost as `fertilizer`/`cash`); leave `applyDigestate`'s
-  `fertilizer`/`inventory` entry as the one application expense. Positive
-  regression: inventory ledger change equals the digestate lot value change on
-  settlement, and after full application both return to their pre-settlement
-  levels with `fertilizer` up by exactly the applied value plus handling.
-  Negative regression: a partial application leaves inventory ledger and lot
-  value equal; settling twice in one year still returns `ALREADY_SETTLED`
-  (1107-1109) and applying twice on one field-day `ALREADY_APPLIED`
-  (1237-1251).
+---
 
-- File/symbol: `settleBiogasRevenue` and `applyDigestate` in
-  `src/farmbench/engine/diversified-enterprises.ts`.
-- Evidence: settlement posts `inventory` debit / `other_income` credit for the
-  digestate value (1131-1147), then `fertilizer` debit / `cash` credit for the
-  same value (1148-1164). Application later posts `fertilizer` debit /
-  `inventory` credit again for the consumed value (1276-1295). Live callers:
-  `settle_biogas_revenue` (tools/registry/diversification.ts:357-378) and
-  `apply_digestate` (tools/registry/diversification.ts:391-419).
-- Why: `fertilizer` is an expense account (engine/ledger.ts), so the same
-  digestate book value hits expense at production and again at application,
-  while the inventory asset is created and then removed. NAV and the income
-  statement over-state the digestate leg.
-- Exact fix: in `settleBiogasRevenue`, book the production cost as
-  `inventory` debit / `cash` credit (or capitalise into the lot value) instead
-  of a second `fertilizer` debit; keep the handling cost as the only
-  production expense. Leave `applyDigestate`'s `fertilizer`/`inventory` entry as
-  the single application expense.
-- Positive regression: settle once, apply once; expect `fertilizer` to move by
-  exactly the applied value plus handling, and `inventory` to return to its
-  pre-settlement level.
-- Negative regression: settling twice in one year must still return
-  `ALREADY_SETTLED` (1107-1109) and applying twice on one field-day must return
-  `ALREADY_APPLIED` (1237-1251).
+## OF-01 - Energy conversion ignores zoned and perennial crop truth
 
-## 09-F1 (Low, source-verified): expected revenue ignores sale blocks
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/diversified-enterprises.ts:639-668`
+  (`convertFieldToEnergy`, only checks `field.cropStand`); live caller
+  `src/farmbench/tools/registry/diversification.ts:235`; zoned stand truth
+  `src/farmbench/engine/crop-zone-commit.ts:773-870`; zoned D/E skip
+  `src/farmbench/engine/scheduler/index.ts:2585-2606`; post-conversion skip
+  `src/farmbench/engine/agronomy.ts:1301-1308`.
+- **Why:** on a zoned field the crop lives on `zone.cropStand`, and the zoned completion path deliberately never sets a whole-field `cropStand`, so the guard passes while a live crop exists. A `perennialBlock` is likewise ignored. After conversion agronomy skips the field, so the crop never advances again while zone/perennial tools can still see and act on it.
+- **Exact fix:** refuse when
+  `field.zones?.some((zone) => zone.cropStand !== undefined)` or
+  `field.perennialBlock !== undefined`, returning `FIELD_HAS_CROP` with
+  `enablingTool: 'terminate_crop'` (or the perennial harvest tool), and clear
+  zone crop progress on a successful conversion.
+- **Positive regression:** converting a field with a zone stand is refused; after terminating, conversion succeeds and no zone stand remains.
+- **Negative regression:** an empty field converts exactly as today (same site id, capital, liability and once keys).
 
-- File/symbol: `get_value_added_status` in
-  `src/farmbench/tools/registry/value-added-processing.ts:159-205`.
-- Evidence: `expectedRevenueCents` is `priceCentsPerKg * quantity` unless the
-  batch is spoiled (180-183). It does not call `finishedGoodSaleGate`
-  (engine/value-added-processing.ts:434-468), which can block a lot for
-  `WITHDRAWAL_ACTIVE` or `TRACEABILITY_INCOMPLETE`.
-- Why: an agent may plan a sale on a lot the sale tool will refuse.
-- Exact fix: in the `finishedLots` map, compute
-  `finishedGoodSaleGate(state, lot, state.clock)` and report
-  `expectedRevenueCents: 0` (plus the block code and enabling tool) when it is
-  non-null.
-- Positive regression: a lot from a herd under treatment shows a block and
-  zero expected revenue.
-- Negative regression: a clean lot keeps its positive expected revenue.
-- Re-verified: `src/farmbench/tools/registry/value-added-processing.ts:180-183`
-  against `src/farmbench/engine/value-added-processing.ts:434-468` and the sale
-  refusal at `src/farmbench/tools/registry/markets.ts:203-214`
-  (source-verified). Fix assessment: valid as written; optionally also surface
-  the lineage `UNKNOWN_LOT` refusal (`markets.ts:180-202`) in the same field.
+---
 
-## 09-F2 (Low, source-verified): graded lots absent from value-added status
+## OF-02 - Post-harvest trim loss is never posted to the ledger
 
-- File/symbol: `get_value_added_status` finished-lot filter at
-  `src/farmbench/tools/registry/value-added-processing.ts:168-169`.
-- Evidence: the filter is `lot.id.startsWith('VAL-LOT-')`, while
-  `processHarvestLot` mints ids ending `-GRADED` or a longer
-  `-GRADED-<line>-<year>-<day>-<n>` form (engine/postharvest.ts:564-595).
-- Why: specialty post-harvest output is invisible in the status view even
-  though disposal supports graded ids (tools/registry/value-added-processing.ts:220-222).
-- Exact fix: include `isGradedLotId(lot.id)` in the filter and price graded
-  lots through `gradedLotPriceCentsPerKg` (engine/value-added-processing.ts:327-333).
-- Positive regression: after `process_harvest_lot`, the graded id appears with
-  a price and expected revenue.
-- Negative regression: raw source lots remain absent.
-- Re-verified: filter at
-  `src/farmbench/tools/registry/value-added-processing.ts:168-169`, graded ids
-  minted at `src/farmbench/engine/postharvest.ts:564-595`, graded price at
-  `src/farmbench/engine/value-added-processing.ts:327-333` (source-verified).
-  Fix assessment: valid as written.
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/postharvest.ts:538-557` (kept kg and
+  values), `594-620` (ledger posts only cost + premium); live caller
+  `src/farmbench/tools/registry/crop-animal-expansion.ts:105-130`.
+- **Why:** the raw lot is reduced by the value of all consumed kg, but the graded lot is valued only at `keptKg * valuePerKg * (1 + premium)` and the ledger posts only the premium. `valuePerKg * (consumedKg - keptKg)` disappears from lot valuation with no `losses` posting, so the inventory ledger and the sum of lot values diverge by the trim loss every pass (3% on wash/pack, 4% on grading).
+- **Exact fix:** in the same ledger entry add
+  `{ accountId: 'losses', direction: 'debit', amountCents: trimLossCents }`
+  and `{ accountId: 'inventory', direction: 'credit', amountCents: trimLossCents }`
+  where `trimLossCents = Math.round(valuePerKg * (consumedKg - keptKg))`; or
+  value the graded lot at `consumedKg` so no value is lost.
+- **Positive regression:** after a pass, `sum(lot valueCents)` delta equals the ledger inventory delta (premium minus trim posting).
+- **Negative regression:** the premium, cost, grade and capacity numbers are unchanged; a zero-trim line (`flower_grading`) posts nothing extra.
 
-## New findings (enhancement pass)
+---
 
-## NEW-01 (Low, source-verified): post-harvest trim loss leaves inventory without a loss posting
+## OF-05 - Graded-lot expiry/withdrawal gate is not applied on the elevator, contract and filled-order sale paths
 
-- File/symbol: `processHarvestLot` in `src/farmbench/engine/postharvest.ts`.
-- Evidence: the raw remainder keeps `valuePerKg * (lotKg - consumedKg)`
-  (`postharvest.ts:554-556`) and the graded lot is booked at
-  `valuePerKg * keptKg * (1 + valuePremiumPct/100)` (`:550-553`), but the
-  ledger posting (`:610-633`) records only labour, utilities, cash and the
-  premium (`inventory`/`other_income`). The value of the mass removed as trim
-  (`consumedKg - keptKg`) disappears from the lot rows with no matching
-  `losses`/`inventory` entry.
-- Why: the inventory account keeps the trimmed value forever while the lots
-  that backed it are gone. `covenantInputsFromState` reads the ledger
-  inventory balance as a current asset
-  (`src/farmbench/engine/lender.ts:935-939`), so working capital is overstated
-  and the income statement omits a real processing loss. It is the same
-  ledger/lot reconciliation the shelf-life write-down explicitly fixes
-  (`src/farmbench/engine/value-added-processing.ts:943-945`).
-- Exact fix: in the `postLedgerEntry` at `postharvest.ts:610-633`, add a
-  `losses` debit / `inventory` credit for
-  `Math.round(valuePerKg * (consumedKg - keptKg))` when it is positive.
-- Positive regression: after one trim pass, the change in ledger inventory
-  equals `premiumCents - trimLossValueCents`, matching the change in summed lot
-  values.
-- Negative regression: a profile with zero trim loss posts no loss leg, and a
-  fully consumed lot leaves no raw remainder value to double-count.
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** gate `src/farmbench/engine/value-added-processing.ts:442-470`
+  (`gradedLotSaleGate`); callers
+  `src/farmbench/tools/registry/market-channels.ts:851`,
+  `src/farmbench/engine/community.ts:437`; ungated paths
+  `src/farmbench/tools/registry/markets.ts:228` (only
+  `finishedGoodSaleGate`, which no-ops for non-processed lots at
+  `value-added-processing.ts:512-513`), `engine/marketing-contracts.ts:1262`,
+  `engine/market-system.ts:1789`, all settling through
+  `engine/markets.ts:1052`.
+- **Why:** an expired (`gradedSpoiled`) or withdrawal-active graded lot is refused at specialty outlets but accepted at the ordinary grain/contract outlets, even though the gate's own doc says graded lots must enforce lineage and shelf life. The same lot is blocked or sold depending on the outlet.
+- **Exact fix:** call `gradedLotSaleGate` inside `sellSpotLot` (single choke point) and map its codes to `EXPIRED_PRODUCT`/`WITHDRAWAL_ACTIVE`, or wrap every outlet with it; keep `finishedGoodSaleGate` for `processed_*`.
+- **Positive regression:** an expired graded lot is refused at every outlet with the same code.
+- **Negative regression:** a fresh graded lot sells at the same price and proceeds as today.
 
-## Enhancement pass summary
+---
 
-- 09-F3: Corrected - mechanism confirmed; severity Medium -> Low; the NAV
-  claim is corrected (gross-up, not over-stated NAV) and the proposed fix is
-  marked needs-improvement with an improved fix and regression scenarios.
-- 09-F1: Confirmed at the cited symbols; fix valid as written.
-- 09-F2: Confirmed at the cited symbols; fix valid as written.
-- NEW-01: New Low finding (unposted post-harvest trim-loss value).
-- Counts: 2 confirmed / 1 corrected / 0 invalidated / 1 new.
-- Evidence classes: all four source-verified; no runtime claims (runtime not
-  re-probed); no superseded or needs-runtime findings.
-- Cross-report note: NEW-01 is in the shared `processHarvestLot` path also
-  audited by `entity-readiness/processing/postharvest-lines`; that report does
-  not record the value-loss gap, so the fix belongs here as well as there.
+## OF-03 - `get_value_added_status` expected revenue ignores withdrawal and traceability blocks
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/value-added-processing.ts:249-257`;
+  gate `src/farmbench/engine/value-added-processing.ts:517-572`.
+- **Why:** expected revenue is zeroed only for spoiled/expired batches, while the sale gate also blocks `WITHDRAWAL_ACTIVE` and `TRACEABILITY_INCOMPLETE`. The agent sees a positive number for a lot no outlet will buy.
+- **Exact fix:** compute the block with `finishedGoodSaleGate(state, lot, state.clock)` in the status tool and publish `expectedRevenueCents: block ? 0 : quote` plus `saleBlock` and its enabling tool.
+- **Positive regression:** a withdrawal-active finished lot shows zero expected revenue and the block code.
+- **Negative regression:** for a clean lot the quote is unchanged.
+
+---
+
+## OF-04 - Graded lots lose the source herd id, so withdrawal checks scan every herd
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/postharvest.ts:578-592` (graded lot
+  fields); `src/farmbench/engine/value-added-processing.ts:442-470`
+  (`gradedLotSaleGate` reads `sourceHerdId` from the lot itself).
+- **Why:** with no `sourceHerdId` on the graded lot, `sourceHerdIds` is empty and `matchingWithdrawalActive` checks all herds, so a clean herd's lot can be blocked by an unrelated herd's treatment. It is conservative, not unsafe, but it is wrong attribution for the agent.
+- **Exact fix:** copy `sourceHerdId` (and `origin`) from the source lot onto `gradedLot`.
+- **Positive regression:** with herd A under withdrawal and a graded lot from herd B, the lot sells.
+- **Negative regression:** a graded lot from the treated herd is still blocked.
+
+---
+
+## OF-06 - Digestate daily stamp is set even for a partial application
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/diversified-enterprises.ts:1546-1553`
+  (applied kg capped by the lot), `1528-1545` (once-per-day guard),
+  `1596`/`1618` (stamp); live caller
+  `src/farmbench/tools/registry/diversification.ts:392`.
+- **Why:** if the digestate lot holds fewer kg than the field's acreage, only the lot is applied, yet the field is stamped for the day and the agent cannot top up with another lot until tomorrow.
+- **Exact fix:** record `lastDigestateKg` on the stamp and allow another application the same day when the recorded kg is below the field rate; or stamp the day only when the target rate was fully met.
+- **Positive regression:** with two small lots, a second call the same day applies the remainder.
+- **Negative regression:** a full-rate application still stamps once and refuses repeats.
+
+---
+
+## Non-findings / verified sound
+
+- All five named helpers have live tool callers (stage 2-5).
+- `consumeInventoryQuantity` removes fully consumed lots, pro-rates value and throws on over-draw (`storage-logistics.ts:885-925`).
+- Value-added outputs are distinct products and cannot be reprocessed (`value-added-processing.ts:248-256`, `748-757`).
+- Biogas, energy and power-export settlements are ledger once-keyed (`diversified-enterprises.ts:855-950`, `1214-1255`; `power-system.ts:619-690`).
+- The graded-lot re-run guard and unique graded ids prevent a second grading (`postharvest.ts:456-470`, `565-575`).

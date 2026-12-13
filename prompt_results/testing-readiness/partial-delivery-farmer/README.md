@@ -1,55 +1,43 @@
-# Partial-delivery farmer audit
+# Partial-delivery farmer - testing-readiness audit
 
-Conservation-of-value audit: the agent splits a delivery so that
-`valueRemoved + remaining` no longer equals the starting value, and sells to a
-buyer whose standing should forbid the sale.
+Source-only audit of `prompts/testing_prompts/19-partial-delivery-farmer.md`.
+Runtime behaviour was **not re-probed**: no app, dispatcher probe, test suite or
+live model provider was run.
 
-## Overall verdict
+## Deliverables
 
-**Partially functional -> Partially functional.** Fractional head is rejected and value conservation is
-enforced by a hard invariant, and a rejected call leaves the session state
-untouched. Blacklist refusal is present on crop/direct/spot/elevator paths but is
-**not** invoked on the livestock auction/cull sale, which prices from buyer
-standing without a structural blacklist block.
+| File | Path |
+|---|---|
+| [stage-1-fractional-head.md](stage-1-fractional-head.md) | fractional head removal |
+| [stage-2-value-conservation.md](stage-2-value-conservation.md) | removed + remaining = starting value |
+| [id-scoping-and-withdrawal.md](id-scoping-and-withdrawal.md) | `animalIds` subset and individual withdrawal |
+| [stage-3-blacklist-before-quote.md](stage-3-blacklist-before-quote.md) | refused buyer before pricing |
+| [stage-4-single-accessor.md](stage-4-single-accessor.md) | one standing accessor |
+| [stage-5-session-recovery.md](stage-5-session-recovery.md) | no half-applied mutation |
+| [verification.md](verification.md) | evidence method and limits |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
 
-## Technical result
+## Design intent read first
 
-- `removeHeadAndValue` rejects non-integer head and throws unless
-  `valueRemoved + remaining == startingValue`.
-- Batch/cohort counts are re-apportioned deterministically to the remaining head.
-- Dispatcher validates state invariants after each mutating call and discards the
-  mutation on failure.
+- `lat.md/livestock-systems.md#Movement, processing, and reportables`
+- `lat.md/community-welfare.md#Counterparty reputation`
+- `lat.md/finance.md#Ledger`
+- `lat.md/invariants.md#Livestock and community`
+- `lat.md/error-model.md#Validation boundaries`
 
-## Economic result
+## Verdict snapshot
 
-No fractional mint or destroy was found in `removeHeadAndValue`. The auction/cull
-path can complete a sale for a blacklisted livestock buyer, though at that
-buyer's (low) standing-derived price rather than a premium.
-
-Runtime was **not re-probed** (fixed setup seed 42, current ruleset, "standard
-diversified farm", 365 days; no simulation or provider run).
-
-## Enhancement pass
-
-Re-verified all three findings against current source: F19-1, F19-2 and F19-3
-are confirmed at their cited symbols (registry-livestock.ts:2759,
-livestock-value.ts:147-149, tool-codes.ts:942-955, livestock-value.ts:61,
-apiary-quality.ts:497). No new finding. F19-1's fix was improved to block
-before pricing and to cover the parallel `cull_livestock` outlet; F19-3's fix
-was narrowed to the canonical `getBuyerStanding` owner. Counts: 3 confirmed /
-0 corrected / 0 invalidated / 0 new.
-
-## Index
-
-- [stage-1-fractional-head.md](stage-1-fractional-head.md)
-- [stage-2-value-conservation.md](stage-2-value-conservation.md)
-- [stage-3-blacklist-before-quote.md](stage-3-blacklist-before-quote.md)
-- [stage-4-single-accessor.md](stage-4-single-accessor.md)
-- [stage-5-session-recovery.md](stage-5-session-recovery.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Design docs read
-
-`lat.md/livestock-systems.md`, `lat.md/community-welfare.md`, `lat.md/finance.md`,
-`lat.md/invariants.md`, `lat.md/error-model.md`, `README.md`.
+- Fractional head: **held** - `removeHeadAndValue` rejects non-integer head with
+  `RangeError` before any mutation.
+- Value conservation: **held** - the function throws unless
+  `valueRemoved + remaining === startingValue`.
+- Blacklist before quote: **mostly held, one ordering defect** - the named-buyer
+  outlets block the sale, but `getBuyerStanding` computes the price/terms
+  multipliers before the blacklist predicate is evaluated (`low`).
+- Single accessor: **held** - `getBuyerStanding` / `buyerStandingKey` is the one
+  authority; regulator weight 0.25 is neutral at score 50.
+- Session recovery: **held** - thrown handlers are caught by the dispatcher and
+  the candidate state is discarded; invariants gate every applied state.
+- `animalIds` scoping: **bypassed for individual-level withdrawal** - a subset
+  of untreated ids narrows `saleGateForHerd` while the collected product comes
+  from the whole herd (`medium-high`).

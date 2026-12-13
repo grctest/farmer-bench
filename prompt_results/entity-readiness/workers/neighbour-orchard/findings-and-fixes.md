@@ -1,123 +1,125 @@
 # Findings and fixes - neighbour orchard
 
-Counts: Critical 0, High 0, Medium 2, Low 2 (original). After the enhancement pass: Medium 3 (ORC-M1, ORC-M2, NEW-01), Low 1 open (ORC-L2; ORC-L1 invalidated).
+Counts: **Critical 1, High 1, Medium 2, Low 2** (6 total).
+Evidence: source-verified. No runtime probe was performed.
 
-## ORC-M1 - Neighbour pricing bypasses the reputation-graph helpers
+---
 
-- Severity: Medium
-- Evidence: source-verified
-- Symbol: `registry/community.ts#trade_with_neighbour` (902-911, 1005-1011);
-  `engine/community.ts#communityStandingMultiplier` (142-144)
-- Why it matters: the audit contract names `reputationPriceMultiplier`,
-  `reputationTermsMultiplier` and `adjustReputation` as the standing authority for
-  `neighbour-orchard`. The trade handler instead prices from `neighbour.standing` through
-  community multipliers; the `neighbour:<id>` reputation record is written but not read for pricing
-  (the `get_reputation` neighbour branch even overrides the record with neighbour standing,
-  `registry/community.ts:420-447`). Two stores must stay in lockstep by convention rather than by
-  construction.
-- Fix: make one store authoritative. Either price from `getBuyerStanding`/`reputationTermsMultiplier`
-  on the mirrored key, or drop the mirrored reputation write and document the neighbour standing as
-  the single authority.
-- Positive regression: a complaint drops both stores and the next trade quote reflects the drop.
-  Negative: a direct write to `reputation.counterparties['neighbour:neighbour-orchard']` cannot
-  change the trade price while the neighbour standing is unchanged.
-- Re-verified: `src/farmbench/tools/registry/community.ts:902-911`, `:1005-1011`, `:420-447`;
-  `src/farmbench/engine/community.ts:142-144` (source-verified). The mirrored record is pre-seeded
-  at opening (`src/farmbench/engine/scenario.ts:806-810`), and `get_reputation` masks the record
-  with the row (`src/farmbench/tools/registry/community.ts:428-445`), so the record is effectively
-  write-only for neighbours.
-- Cross-report note (enhancement pass): the "drop the mirrored write" branch of the fix collides
-  with the mirror-completeness fixes in neighbour-creek NC-01, neighbour-town NT-01 and
-  neighbour-orchard NEW-01; do not remove the mirror while those are open.
+## NO-M1 - Lend/return equipment loop mints unbounded cash and standing
 
-## ORC-M2 - `get_drift_risk` lets caller wind values override weather
+- **Severity:** Critical (money mint / unbounded repeatable gain)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/tools/registry/community.ts:1160-1284`
+  (`share_equipment`: fee at `:1217-1240`, cash post at `:1224-1238`,
+  `onLoanTo` at `:1246-1255`), `:1286-1370` (`return_equipment`: no minimum
+  duration, standing +5 at `:1344-1360`), `src/farmbench/engine/machinery*`
+  (no consumer of `onLoanTo` outside set/clear and the invariant).
+- **Why it matters:** lending a machine credits `custom_work` income and cash
+  (up to 5,000 c per loan). Nothing removes the machine from work-order binding
+  or haul gates - `onLoanTo` is only written, cleared and invariant-checked - so
+  the farm keeps full use of it. `return_equipment` can be called immediately
+  (the due day is 30 days out, so it is never overdue), pays +5 standing, and
+  clears the loan; `share_equipment` then accepts the same machine again. One
+  day of lend/return cycles yields unbounded cash and neighbour standing.
+- **Exact fix:** make a lent machine unavailable (have work-order binding and
+  haul gates exclude machines with `onLoanTo` set) and gate the fee/standing on
+  actual elapsed loan time (e.g. pay the fee only at return, pro-rated by days),
+  or remove the cash fee from the lend path and treat the exchange as a
+  standing-only interaction.
+- **Positive regression:** lend a machine, advance 10 days, return it -> one fee and +5 standing; the machine was unusable while lent.
+- **Negative regression:** a same-day return pays no second fee and no standing; a second lend is refused until the first loan is returned.
 
-- Severity: Medium
-- Evidence: source-verified
-- Symbol: `registry/community.ts#get_drift_risk` (1836-1846); description 1829
-- Why it matters: the tool description says caller wind values are "advisory only", but
-  `windMs` and `windDirectionDeg` from the input are passed straight into
-  `driftComplaintRisk`, overriding `dailyWeather`. An agent can pass a headwind to make the orchard
-  look unexposed (or a tailwind to inflate risk). The spray path itself recomputes geometry from the
-  seed, so this is not a cash exploit, but the observation is caller-controllable and contradicts its
-  contract.
-- Fix: compute risk from `dailyWeather(seed, day)` and report any caller values as `ignoredArgs`
-  (or accept them only under an explicit `whatIf: true` that is labelled advisory).
-- Positive regression: with calm easterly wind toward the orchard, risk > 0 and the decision holds.
-  Negative: passing `windDirectionDeg: 270` does not change the reported real risk (or is echoed as
-  ignored).
-- Re-verified: `src/farmbench/tools/registry/community.ts:1829` (description "advisory only"),
-  `:1833-1846` (`dailyWeather(seed, day)` computed, then caller `windMs`/`windDirectionDeg`
-  override it), `:1842-1855` (risk and `sprayDriftDecision` from the overridden values)
-  (source-verified).
+---
 
-## [INVALIDATED] ORC-L1 - No pre-seeded reputation key for the orchard
+## NO-M2 - Borrowing equipment charges cash but delivers no machine
 
-**Invalidated (enhancement pass):** `src/farmbench/engine/scenario.ts:806-810` seeds `neighbour:<id>` for every catalog neighbour at opening, so `neighbour:neighbour-orchard` exists before any write and the graph is not empty. Fix disposition: already implemented (at scenario build rather than in `createReputationState`).
+- **Severity:** High (advertised capability dead; pure cost)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/tools/registry/community.ts:1187-1200`
+  (the "borrowed" machine must already be one of the farm's own),
+  `:1231` (borrow debits cash), `:1246-1255` (`onLoanTo` is only set for lend),
+  `:1320-1338` (return only clears `onLoanTo`).
+- **Why it matters:** `direction: 'borrow'` is documented as receiving a
+  neighbour machine, but the handler requires a farm-owned `machineId`, pays the
+  custom-work fee, and adds no machine to `state.machinery.machines`; no engine
+  consumer reads borrow loans. The agent pays money for a loan record.
+- **Exact fix:** model the borrowed machine explicitly (a temporary machine entry
+  with the neighbour as owner, removed on return), or reject `borrow` with a
+  specific `UNSUPPORTED` code until it is implemented.
+- **Positive regression:** borrow -> a temporary machine is usable for a haul and disappears on return.
+- **Negative regression:** borrowing a machine id the neighbour does not offer -> refusal, no cash moved.
 
-- Severity: Low
-- Evidence: source-verified
-- Symbol: `reputation.ts:18-42` (`COUNTERPARTY` has no neighbour entries); `reputation.ts:483-491`
-- Why it matters: `neighbour:neighbour-orchard` exists only after the first write, so
-  `get_reputation` without the neighbour-prefix special case would return a neutral default. The
-  neighbour branch masks this by reading `neighbours[].standing`, but the reputation graph itself is
-  empty at opening.
-- Fix: seed `neighbour:<id>` records for catalog neighbours in `createReputationState`, or document
-  that neighbour standing lives only in `neighbours[]`.
-- Positive: `get_reputation('neighbour:neighbour-orchard')` at opening returns the catalog standing.
-  Negative: seeding must not change any price at neutral 50.
+---
 
-## ORC-L2 - Complaint chain labels a sale multiplier as "terms"
+## NO-M3 - `get_reputation` with the bare neighbour id reports a fabricated neutral score
 
-- Severity: Low
-- Evidence: source-verified
-- Symbol: `community.ts:893` (`termsMultiplier: communityStandingMultiplier(standing)`)
-- Why it matters: `communityStandingMultiplier` is the sale-price multiplier; the purchase/terms
-  authority is `communityTermsMultiplier`. The chain field is named `termsMultiplier`, so consumers
-  can apply the wrong direction.
-- Fix: report both, or use `communityTermsMultiplier` for a field named terms and rename the price
-  field.
-- Positive: at standing 80 the reported terms match `communityTermsMultiplier(80)`. Negative: a
-  consumer cannot read a sale multiplier from a terms-labelled field.
-- Re-verified: `src/farmbench/engine/community.ts:893` is exactly
-  `termsMultiplier: communityStandingMultiplier(standing)` inside `recordDriftComplaintAtMagnitude`
-  (`:861-896`); `communityStandingMultiplier` is the sale-price multiplier (`registry/community.ts:177-180`),
-  the purchase/terms authority is `communityTermsMultiplier` (`:150-153`). No consumer of
-  `DriftComplaintChain.termsMultiplier` exists in `src/` (grep), so today the mislabel is API-level
-  only (source-verified).
+- **Severity:** Medium (hidden state / materially misleading)
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/tools/registry/community.ts:417-475`
+  (only the `neighbour:` prefix branch resolves the neighbour row;
+  `engine/reputation.ts:144-155` returns `defaultCounterpartyReputation()` for an
+  unknown key).
+- **Why it matters:** `get_community` prints ids like `neighbour-orchard`, so an
+  agent naturally calls `get_reputation` with that id and receives score 50 and a
+  neutral band even when the persisted standing is 20 after complaints. The real
+  value requires the undocumented `neighbour:neighbour-orchard` form.
+- **Exact fix:** in the generic branch, if the id matches a loaded neighbour id,
+  resolve it through the neighbour branch (or reject with an
+  `enablingTool`/format hint instead of returning a default record).
+- **Positive regression:** both `neighbour-orchard` and `neighbour:neighbour-orchard` return the persisted standing.
+- **Negative regression:** an unknown id keeps the neutral default record.
 
-## New findings (enhancement pass)
+---
 
-## NEW-01 (Medium) Drift and Night complaints update the orchard row but not `neighbour:neighbour-orchard`
+## NO-M4 - The pre-spray drift check ignores which field is being sprayed
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/community.ts#recordNeighbourComplaint` (`:625-642`);
-  `#applyCommunityComplaintEvents` (`:1370-1468`); `#recordDriftComplaintAtMagnitude` (`:861-896`);
-  spray caller `src/farmbench/engine/crop-interventions.ts:412-432`; bees/livestock callers
-  `src/farmbench/engine/bees.ts:1801-1811`, `src/farmbench/engine/livestock-husbandry.ts:1732-1736`.
-- Why it matters: the tool layer mirrors both stores through `mirrorNeighbourStanding`
-  (`src/farmbench/tools/registry/community.ts:157-169`), but every complaint raised by the engine
-  writes only `neighbours[].standing`. The observation `reputation` list and `get_reputation`
-  without an id read the graph (`src/farmbench/engine/observe-views.ts:3699-3708`), while
-  `get_community` and NAV read the row (`src/farmbench/engine/scoring.ts:424-447`); after a drift
-  complaint the two disagree. `respond_to_complaint` then adds its restore to the graph
-  (`src/farmbench/tools/registry/community.ts:1783-1796`), which can invert the gap.
-- Fix: mirror inside `recordNeighbourComplaint`, reconcile on response and add a row-vs-graph
-  invariant. Same root cause as neighbour-creek NC-01 and neighbour-town NT-01 - fix once.
-- Positive regression: one drift complaint against the orchard lowers both stores by the same
-  delta.
-- Negative regression: an unknown-neighbour complaint leaves both stores unchanged.
+- **Severity:** Medium
+- **Evidence:** source-verified
+- **Exact locations:** `src/farmbench/engine/community.ts:789-830`
+  (`driftComplaintRisk` takes only neighbours, weather and crop - no field),
+  `src/farmbench/tools/registry/field-work.ts:385-405` (pre-spray HOLD decision),
+  `src/farmbench/engine/crop-interventions.ts:330-430` (complaint path uses
+  field-relative geometry).
+- **Why it matters:** the advisory/pre-check contribution of the orchard is fixed
+  by its 1.2 km distance from the farm origin, not by the sprayed field's
+  position, while actual complaints are computed from the field geometry. A
+  spray far from the orchard can be held unnecessarily, and a spray adjacent to
+  it can pass the pre-check when the aggregate risk is under tolerance.
+- **Exact fix:** pass the field (or its position) into `driftComplaintRisk` and
+  compute neighbour-to-field distance/bearing, sharing the `sprayPassGeometry`
+  source with the complaint path.
+- **Positive regression:** a field adjacent to the orchard produces a higher pre-spray risk than a distant field under the same weather.
+- **Negative regression:** calm, non-downwind conditions keep the risk at 0 for both fields.
 
-## Enhancement pass summary
+---
 
-| ID | Disposition |
-|---|---|
-| ORC-M1 | Confirmed - mechanism re-verified; cross-report collision on dropping the mirror noted |
-| ORC-M2 | Confirmed - re-verified at `:1829-1855` |
-| ORC-L1 | Invalidated - neighbour reputation records are seeded at opening (`scenario.ts:806-810`) |
-| ORC-L2 | Confirmed - re-verified; no consumer today |
-| NEW-01 | New - drift/Night complaint paths do not mirror the reputation graph |
+## NO-L1 - Complaint chain reports the default-magnitude delta, not the applied one
 
-Counts across the 4 original findings: confirmed 3, corrected 0, invalidated 1, new 1. Evidence
-classes: source-verified for all material claims; committed-artifact 0; runtime-probed 0;
-historical 0. Runtime not re-probed.
+- **Severity:** Low
+- **Evidence:** source-verified
+- **Exact location:** `src/farmbench/engine/community.ts:1216-1285`
+  (`standingDelta: complaintStandingDelta(kind)` with no magnitude).
+- **Why it matters:** the actual complaint used a magnitude from 0.5 to 1.5, so
+  the chain can report -12 when -6 or -18 was applied; `get_community`'s chain
+  and the persisted neighbour standing disagree.
+- **Exact fix:** persist the applied delta on the notice (or the chain record)
+  and report that value.
+- **Positive regression:** a magnitude-0.5 complaint reports -6 and the standing matches.
+- **Negative regression:** a default complaint still reports -12.
+
+---
+
+## NO-L2 - Drift chain labels the sale-price multiplier as a terms multiplier
+
+- **Severity:** Low
+- **Evidence:** source-verified
+- **Exact location:** `src/farmbench/engine/community.ts:907-940`
+  (`termsMultiplier: communityStandingMultiplier(standing)`).
+- **Why it matters:** `communityStandingMultiplier` is the sale-price multiplier
+  (0.95-1.05); the buy-side terms authority is `communityTermsMultiplier`
+  (`:142-160`), and `get_reputation` reports the latter. Two different numbers
+  carry the same label.
+- **Exact fix:** rename the field to `priceMultiplier` or use
+  `communityTermsMultiplier`.
+- **Positive regression:** the chain's label matches `get_reputation`'s terms multiplier.
+- **Negative regression:** the sale-price multiplier is still available under its own name.

@@ -1,22 +1,37 @@
-# Stage 4 — Receipt id
+# Stage 4 - Receipt id
 
-Requirement: `elevatorSettlementTicketId` must be state-derived so a replayed ticket is refused.
+Provenance path: `settle_elevator` -> `elevatorSettlementTicketId` ->
+`persistElevatorSettlement`.
 
-## Evidence matrix
+Design intent: [[lat.md/marketing-channels.md#Elevator and freight]] - the
+settlement receipt uses a state-derived replay key, one row per payment, and a
+retry is refused before any ledger write.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `elevatorSettlementTicketId` (`src/farmbench/engine/elevator.ts:1252-1272`); `persistElevatorSettlement` (`elevator.ts:1274-1292`) | source-verified |
-| Reachable | Settlement tool (`src/farmbench/tools/registry/logistics.ts:1376-1428, 1968-1975`) | source-verified |
-| Executed | Id built from lot, year, day and work order (`logistics.ts:1399-1408`) | source-verified |
-| Effective | Same-day retry is refused with `ALREADY_SETTLED` before the lot lookup (`logistics.ts:1413-1429`) | source-verified |
-| Effective (gap) | The day is part of the id, so a later-day replay derives a different id and is not matched as a replay | source-verified |
-| Observable | `ALREADY_SETTLED` returns the existing ticket id (`logistics.ts:1420-1428`) | source-verified |
-| Settled/durable | Settlement records are persisted and checked by `ticketId` (`elevator.ts:1274-1292`) | source-verified |
-| Repeatable/economical | A consumed lot returns `UNKNOWN_LOT`, so no second cash is posted | source-verified |
+## Source verification
 
-## Trace
+- `elevatorSettlementTicketId`
+  ([[src/farmbench/engine/elevator.ts#elevatorSettlementTicketId]],
+  elevator.ts:1221-1241) builds
+  `SETTLE-<workOrderId>-<yearIndex>-<day>-<lotId>` from state, rejecting an
+  empty lot id or invalid crop day; `workOrderId` defaults to `manual`.
+- The tool derives it from the lot and clock
+  (registry/logistics.ts:1443-1452), looks up a persisted settlement by the
+  derived id or an echoed caller `ticketId` and refuses the call
+  (:1453-1470), then prices the lot from engine state.
+- Posting reconciles the ticket net against the actual cash movement
+  (`settlementCashReconciliation`, :1988-2007) and fails closed
+  (`SETTLEMENT_RECONCILIATION_FAILED`) on a variance.
+- `persistElevatorSettlement`
+  ([[src/farmbench/engine/elevator.ts#persistElevatorSettlement]],
+  elevator.ts:1243-1251) returns `replayed: true` instead of writing a second row,
+  and the settlement consumes the lot.
 
-The ticket id is `SETTLE-<workOrder>-<year>-<day>-<lot>` derived from persisted state, never a caller string (`elevator.ts:1245-1272`). The settlement handler recomputes it, then checks both the derived id and any echoed caller `ticketId` against persisted settlements (`logistics.ts:1397-1418`). The cash amount is reconciled against the ledger before persistence (`logistics.ts:1948-1975`). Because the id embeds the day, a retry on a later day is not recognized as the same ticket; it is caught only because `sellSpotLot` consumes the lot (`logistics.ts:1868-1879`), yielding `UNKNOWN_LOT`. There is no double credit in the traced path, but the stated "replayed ticket is refused" guarantee depends on lot consumption rather than on the receipt id.
+## State effect (source-derived)
 
-Finding: **L1** in [findings-and-fixes.md](findings-and-fixes.md).
+Resubmitting the same lot/day/work-order ticket with a changed amount is
+refused before pricing; a different ticket id cannot resurrect a consumed lot.
+A caller price is not authoritative.
+
+## Verdict
+
+Effective. Runtime not re-probed.

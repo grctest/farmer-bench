@@ -1,26 +1,32 @@
 # Stage 6: Observation and alerts
 
-Entity `fertilizer-n`. Setup: seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime **not re-probed**.
+Entity `fertilizer-n`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
 | Gate | Finding | Class |
 |---|---|---|
-| Status tool | `get_field_status` is a read-only tool in the field/observe surface; it publishes soil nutrient, nitrate-leaching and P/K-runoff readouts ([[../../../src/farmbench/engine/observe-views.ts]]:2197, 2275). | source-verified |
-| Inventory disclosure | Observation slices expose inventory lots and values; in-transit input exposure is reported by `inputMarketExtras` ([[../../../src/farmbench/tools/registry/market-input-read.ts]]:12-27). | source-verified |
-| Rate/window guidance | Order-time results echo the effective rate, source, MRTN credited recommendation and split-N staging warnings ([[../../../src/farmbench/tools/registry-work-orders.ts]]:1435-1498, 1743-1747). | source-verified |
-| Rejection guidance | `TOP_DRESS_CUTOFF`, `RATE_ABOVE_MAX`, `EXPIRED_PRODUCT`, `INSUFFICIENT_INVENTORY` carry the offending values (registry-work-orders.ts:1311-1318, 1360-1367, 1390-1396, 1619-1628). | source-verified |
-| Next enabling tool | Refusals from `createOperationWorkOrder`/activation carry `enablingTool` (see stage 7). | source-verified |
+| Inventory disclosed | `get_inventory` is a paged read of persisted lots (`src/farmbench/tools/registry/observe.ts#observeToolEntries`); undelivered orders appear as `pendingInputs` with due day (`lat.md/tools.md#Observations`). | source-verified |
+| Soil/uptake disclosed | `get_field_status` publishes `soilNitrogenKgHa`, nitrate, ammonium, active organic N and the stand's uptake (`src/farmbench/engine/observe-views.ts:2429-2433, 2829-2833, 3297-3308`). | source-verified |
+| Dedicated nutrient reads | `get_nutrient_status` (order in `observability`) and `get_nitrogen_balance` are registered and provider-visible (`src/farmbench/tools/registry/observability.ts:2578-2580, 2668-2670`). | source-verified |
+| Application history | `get_fertilizer_applications` returns completed applications with year, day, field, product, rate and acres (`src/farmbench/tools/registry/observe.ts:646-651`). | source-verified |
+| Alerts | `nutrient:status` fires on erosion or high P/K, not on N sufficiency (`src/farmbench/engine/observe-alerts.ts:1183-1192`); the WFPS waterlogging alert names `get_drainage_risk` (`:1154-1166`). | source-verified |
+| Enabling tool integrity | Every alert hint is normalised against the provider-visible registry (`src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`). | source-verified |
+| Hidden state | Lot expiry is not an engine field, so it cannot be hidden from the agent by omission; the agent-facing expiry check is only a caller flag or an `EXPIRED` lot id (see N-9). | source-verified |
 
 ## Trace
 
-- Build: `buildObservation` gathers alerts ([[../../../src/farmbench/engine/observe.ts]]); field decision projection uses the latest soil-test date ([[../../../src/farmbench/engine/observe-alerts.ts]]).
-- Inventory, rate, window and next tool are disclosed at order time and in field status.
+- Public reads: `get_observation`, `get_fields`, `get_inventory`, `get_field_status`, `get_nutrient_status`, `get_nitrogen_balance`, `get_fertilizer_applications`.
+- Producers: `buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`), `fieldDecisionProjection` (`src/farmbench/engine/observe-alerts.ts`), nutrient views in `observe-views.ts`.
+- Persisted source: soil pool, stand uptake, inventory, work orders; no caller-supplied value is echoed as truth.
+- Observation basis: projected numbers carry `ObservationBasis`; advisory slices are excluded from settlement (`lat.md/tools.md#Observations`).
 
 ## Findings
 
-- **N-7 (Low):** there is no standing field-status alert for N sufficiency below a threshold or for a pending N recommendation. The only underfeeding signal is the order-time `corn_underfed` warning string (registry-work-orders.ts:1494-1498), which an agent sees only after it has already booked an order.
+- **N-7 (Low):** no alert covers N sufficiency/deficiency; the generic nutrient alert keys off erosion or P/K levels (`src/farmbench/engine/observe-alerts.ts:1183-1192`). The reads exist, so this is friction rather than hidden state.
+- **N-9 (Low):** the expiry state an agent could be warned about is not engine-backed; see stage 7.
 
 ## Stage verdict
 
-**Partial.** State and rejection reasons are observable, but proactive N-advice is thin.
+**Partial.** Inventory, soil N, uptake, history and dedicated nutrient tools are disclosed with actionable hints, but the N-sufficiency alert is missing.
+

@@ -1,42 +1,22 @@
 # Stage 10 - Resale, auction and NAV value
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Does selling the second truck post cash and NAV once without disturbing the first truck's asset, through the same 3% + 15,000 c / 4%-to-0.4 / noise / 7,500 c relist / lien rules?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Sale quote from condition once + hours/age + 25% haircut | `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#realisticResaleValueCents`, `#machineSaleQuoteCents` | source-verified |
+| Sale removes only that machine | `src/farmbench/engine/equipment-acquisition.ts#sellMachine` (filters by `machineId`); `src/farmbench/tools/registry/machinery.ts` (`sell_machine`) | source-verified |
+| Auction settlement 3% + 15,000 c transport | `#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`, `#auctionSettlement` | source-verified |
+| Age depreciation to 0.4 floor, +/-10% noise | `#auctionRealisedGrossCents`, `#AUCTION_AGE_DEPRECIATION_PER_YEAR`, `#AUCTION_MIN_AGE_FACTOR`, `#AUCTION_MARKET_NOISE_PCT` | source-verified |
+| Relist 7,500 c, reserve gate | `#AUCTION_RELIST_COST_CENTS`, `#auctionMeetsReserve`, `#auctionHammerWithReserve`; `src/farmbench/tools/registry/machinery-auction.ts` (`relist_machine_auction`) | source-verified |
+| Lien-release gate | `src/farmbench/engine/lender.ts#lienSaleGuard`; `machinery-auction.ts` (`release_lien`) | source-verified |
+| No caller price | auction inputs are engine/state only | source-verified |
+| NAV/scoring once, first truck undisturbed | `src/farmbench/engine/scoring.ts` machinery bucket; `#withRecomputedResale` | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Four tools registered. |
-| Reachable | Pass | source-verified | Owned, unbound, unencumbered. |
-| Executed | Pass | source-verified | Handler resolves by `machineId`. |
-| Effective | Partial | source-verified | Hammer and net settlement are caller-proof; NAV at mint exceeds the sale quote (NEW-01). |
-| Observable & recoverable | Pass | source-verified | Specific codes. |
-| Settled & durable | Pass | source-verified | Listing status persists. |
-| Repeatable & economical | Pass (technical) | source-verified | Reserve path fails safely. |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Commission/transport | `src/farmbench/engine/machinery.ts:1689-1691,1973-1992` | source-verified | Confirmed |
-| Depreciation/noise | `machinery.ts:1703-1705,1866-1875` | source-verified | Confirmed |
-| Relist fee | `machinery.ts:1697`; `machinery-auction.ts:445-476` | source-verified | Wired |
-| Lien gate | `machinery-auction.ts:177-192,412-427` | source-verified | Wired |
-| Per-asset NAV | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Wired |
-| NAV at mint | `src/farmbench/tools/registry/machinery.ts:1163-1181`; `machinery.ts:565-580,1765,1773-1778` | source-verified | New = cost, quote = 75% (NEW-01) |
-
-## Full trace
-
-- Public tool: `sell_machine`, `list/settle/relist_machine_auction`.
-- Handler: filters the machine by id from `state.machinery.machines`; the first truck is untouched.
-- Ledger/NAV: cash + equipment + gain/loss.
-
-## Source-verified specifics
-
-- `sellMachine` filters by `machineId`, so disposing the second truck leaves the first in the fleet.
-
-## Gaps
-
-- **NEW-01 (Medium, enhancement pass)**: a new `grain_truck_second` at 4,500,000¢ is scored at 4,500,000¢ NAV (`resaleValueCents = costCents` for new units) while `machineSaleQuoteCents` returns ~3,375,000¢ (0.75 haircut plus hours/age). The ~1,125,000¢ gap persists until the first condition write, against the `machinery.ts:556-564` statement that NAV and quote share one basis. Fix: stamp new units through `realisticResaleValueCents`.
+- `sellMachine` filters the machine list by ID, so disposing the second truck leaves the first in `state.machinery.machines`. Leased units carry zero resale in `realisticResaleValueCents`.
+- Auction gross is book x condition x hours x age x noise, gated by reserve; a low reserve can fail without settling.
+- No auction was run at runtime.

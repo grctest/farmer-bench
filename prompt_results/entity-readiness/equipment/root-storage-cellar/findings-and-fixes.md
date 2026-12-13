@@ -1,94 +1,59 @@
-# Findings and fixes: Ventilated root cellar / root store
+# Findings and fixes - Ventilated root cellar / root store
 
-Counts: **Critical 0 · High 0 · Medium 3 · Low 1**.
+1 High, 4 Medium, 2 Low. No Critical. Source-verified unless noted.
 
-Enhancement pass: **2 confirmed, 2 corrected, 0 invalidated, 0 new** (details inline and in the summary). Note: the file numbers findings RC-01, RC-03, RC-04, RC-05 - there is no RC-02 section in this revision; the gap is a report-numbering artifact, not a source claim.
+## RC-05 (High) - Caller-reported cellar temperature/humidity drive decay
 
----
+- Where: `src/farmbench/tools/registry/storage.ts` `store_root_crop` (2793+, holding conditions) and `configure_root_store` (3201-3350); consumed by `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` 1428-1470.
+- Why: readings come from the agent, are only range-checked, and are persisted as cellar truth; out-of-band is an advisory alert, not a refusal. There is no weather/ventilation/structure-derived microclimate, so submitting 7 C / 92% always yields the minimum cellar multiplier.
+- Fix: derive holding temperature/humidity from state (weather, ventilation hours, structure condition) with provenance; at minimum refuse out-of-band readings and echo caller values as ignored.
+- Positive regression: a warm unventilated July cellar decays faster than a cold ventilated one; a caller's 7 C claim is ignored.
+- Negative regression: a genuinely cold ventilated store still gets the low multiplier.
 
-## RC-01 - `build_root_storage` is registered in the `operations` domain, not `storage`
+## RC-01 (Medium) - Build action is in the operations domain, not storage
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/operations.ts` lines 496-504.
-- **Why it matters:** an agent reasoning inside the storage tool surface
-  (`manage_storage`, `store_root_crop`, `configure_root_store`) will not find the build tool
-  where it expects it. `store_root_crop` only points at it via `enablingTool:
-  'build_root_storage'`. This is discoverability friction, not a dead loop.
-- **Fix:** move the entry into `storageToolEntries` (storage domain) or alias it there.
-- **Positive regression:** from the storage domain alone, the agent can build and then
-  store a potato lot.
-- **Negative regression:** a duplicate registration in both domains must be rejected by the
-  registry parity check.
+- Where: `src/farmbench/tools/registry/operations.ts` 527 (`domain: 'operations'`) vs `src/farmbench/tools/registry/storage.ts#storageToolEntries`.
+- Why: the prompt requires both build and load in the storage domain; only the load/configure/entry actions are there. The tool is provider-visible and functional otherwise.
+- Fix: move or alias the entry into `storageToolEntries`, one registration only.
+- Positive regression: storage lists `build_root_storage` and `store_root_crop`.
+- Negative regression: no duplicate action registration across domains.
 
-Re-verified: `operations.ts:496-504` (`name: 'build_root_storage'`, `domain: 'operations'`, order 59.7); the handler prices from `rootStoreBuildQuoteCents` and refuses cash/owner-hours/duplicate ids at `:519-555` (source-verified). Fix is valid; aliasing avoids moving the order sequence.
+## RC-03 (Medium) - Cure/hold is lot-day arithmetic; the 13-16 C cure band is penalized as warm
 
-## RC-03 - Cure/hold phases collapse into lot-day arithmetic
+- Where: `src/farmbench/engine/crop-quality.ts#rootCellarConditionMultiplier` 1146-1181; `#potatoCellarRotSharePct` 1189-1215; `curingDays` persisted at harvest/holding (130-240, 945, 974) but never staged.
+- Why: there is no cure phase state machine; any temperature above 10 C is scored as a warm-storage penalty, including the documented 13-16 C cure band, and the 10-14 / 7-14 day timers are not enforced separately.
+- Fix: persist a cure phase with a band and timer, transition to hold, and apply the appropriate multiplier per phase.
+- Positive regression: curing 14 days at 14 C then holding at 7 C yields less rot than 30 days at 14 C.
+- Negative regression: staying at 14 C past cure still accrues the warm penalty.
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`
-  (lines 1330-1332, 1414-1467).
-- **Why it matters:** the documented potato cure (13-16 C, 10-14 d) followed by hold
-  (4-10 C, 90-95% RH, 7-14 d) is not modeled as two timed phases with their own bands.
-  Decay is one elapsed-day curve from the stored day; cure only exists as `curingDays`
-  metadata and holding temp/RH are read where present. An interrupted or overlong cure has
-  no distinct consequence beyond the generic curve.
-- **Fix:** model a cure phase and a hold phase with explicit day windows and temperature
-  bands driving the loss multiplier, in `advanceStoredCropQuality`.
-- **Positive regression:** a lot cured 12 days at 15 C then held at 6 C loses less than one
-  cured 30 days at 15 C.
-- **Negative regression:** a lot stored at 4 C with no cure must not be treated as cured.
+## RC-04 (Medium) - Failed-structure spoilage does not reach root lots
 
-Re-verified: `crop-quality.ts:1330-1332` (single `elapsed` clock from `storedYearIndex/storedDay`), `:1414-1418` (`idealMonthlyLoss` from storability), `:1435-1442` (potato cellar multiplier), `:1443-1446` (clamp), `:1447-1457` (structure condition), `:1458` (ventilation) (source-verified).
+- Where: `src/farmbench/engine/market-system.ts` 610-625 (root lots skipped); `src/farmbench/engine/crop-quality.ts` 1428-1435 (uses `rootStructureConditionFactor`, not `failedStorageSpoilageFactor`); `src/farmbench/engine/infrastructure-assets.ts` 1205-1233.
+- Why: the documented +0.25 failed-asset step is never applied to root lots; only numeric condition is. A failed asset with high condition has no effect, and a healthy low-condition structure over-spoils.
+- Fix: multiply the root decay by `failedStorageSpoilageFactor(state, structure.id)` in the authoritative Night path, keeping condition as a separate term.
+- Positive regression: a failed asset adds the published step.
+- Negative regression: a healthy asset leaves the loss unchanged.
 
-**Corrected (scope extended):** `rootCellarConditionMultiplier` (`crop-quality.ts:1146-1181`) charges `max(0, temp - 10) * 0.12` for temperatures above 10 C (`:1169`). The documented 13-16 C cure is therefore treated as warm holding and *increases* loss - following the documented cure is worse than holding at 7 C. The missing cure phase is not merely neutral bookkeeping; the current curve actively penalises correct curing.
+## RC-06 (Medium) - Built root stores have no full-condition basis, so NAV ignores damage
 
-## RC-04 - Failed-structure .25 spoilage step does not reach root stores
+- Where: `src/farmbench/tools/registry/operations.ts` 588-595 (structure without `fullResaleValueCents`); `src/farmbench/engine/scoring.ts#structureNavBasisCents` 454-461 and `#structureWriteDownCents` 463-483; `src/farmbench/tools/registry/structures.ts#structureSaleGrossCents` 161-168.
+- Why: NAV carries the build cost while condition > 0, but sale pays the condition-scaled share; a storm-damaged or failed cellar is still booked at full cost.
+- Fix: stamp the full-condition basis at build (or route the build through `applyStructureConditionWrite`).
+- Positive regression: damaged NAV equals the sale basis.
+- Negative regression: a pristine cellar keeps the full value.
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/crop-quality.ts` lines 1448-1457 versus
-  `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` (1172-1200).
-- **Why it matters:** root decay scales only by `rootStructureConditionFactor(condition)`.
-  A root cellar whose linked infrastructure asset is `failed` gets no extra .25 step, so a
-  failed cellar can store near a healthy one if its numeric condition is still high. The
-  documented failed-structure penalty is not applied to roots.
-- **Fix:** fold `failedStorageSpoilageFactor` (asset-scoped) into the root monthly-loss
-  multiplier in `advanceStoredCropQuality`.
-- **Positive regression:** with the cellar's asset failed, a root lot loses materially more
-  than the same lot in a healthy cellar at equal condition.
-- **Negative regression:** a healthy cellar at condition 70 must lose the same as today.
+## RC-07 (Low) - Floating cwt conversion at an exact-capacity boundary
 
-Re-verified: `crop-quality.ts:1447-1457` uses only `rootStructureConditionFactor` (`storage-logistics.ts:216-219`, 1x at condition 100 to 2x at 0); `infrastructure-assets.ts:1189-1194` recognises only `grain_bin`, `silo` and `flower_cooler` failed assets (source-verified).
+- Where: `src/farmbench/engine/storage-logistics.ts` 136-160 (`CWT_PER_TONNE = 22.046226`); capacity compare in `store_root_crop` (`occupiedCwt + lotCwt > capacityCwt`).
+- Why: float sums can refuse an exactly-full store or accept an ulp overfill.
+- Fix: compare on one rounded integer basis with an explicit tolerance.
+- Positive regression: an exactly-full store accepts the last tonne lot.
+- Negative regression: capacity + 0.01 cwt is refused.
 
-**Corrected (premise):** a root store has no linked infrastructure asset at all - `build_root_storage` creates a bare `StructureState` (`operations.ts:556-563`) with no `infrastructureAssetId`, and the asset-scoped branch would not recognise a root kind even if one existed. The defect is therefore broader than a missing multiplier: there is no asset linkage and no root asset kind.
+## RC-08 (Low) - Explicit structure id is unconstrained
 
-**Improved fix:** either (a) extend `failedStorageSpoilageFactor` with a root-store asset kind and link the structure to an infrastructure asset at creation, or (b) apply the failed step directly from `StructureState.condition` in the root decay path (condition <= `STRUCTURE_FAILED_CONDITION_PCT` -> extra step). Prefer (b) for the root path because the structure condition is already the persisted truth the decay multiplier reads.
-
-## RC-05 - `ROOT-STORE-n` creation path does not exist
-
-- **Severity:** Low
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/storage-logistics.ts#nextRootStructureId`
-  (193-208).
-- **Why it matters:** the entity is documented as `ROOT-STORAGE-n` / `ROOT-STORE-n`, but the
-  generator only ever emits `ROOT-STORAGE-n` and merely avoids colliding with a legacy
-  `ROOT-STORE-n`. The second prefix is a doc/legacy artifact, not a creation path.
-- **Fix:** update the documentation to say only `ROOT-STORAGE-n` is created, or accept and
-  normalize both prefixes on read.
-- **Positive regression:** an opening that already has `ROOT-STORE-1` gets `ROOT-STORAGE-2`.
-- **Negative regression:** a caller supplying a duplicate id is refused with `DUPLICATE_ID`.
-
-Re-verified: `storage-logistics.ts:194-208` returns `ROOT-STORAGE-${sequence}` after skipping both prefixes (source-verified). Fix valid.
-
-## Enhancement pass summary
-
-Dispositions (all source-verified; no runtime probe):
-
-- RC-01: Confirmed - `operations.ts:496-504`.
-- RC-03: Corrected - scope extended: the 13-16 C cure band is penalised as warm holding (`crop-quality.ts:1169`); severity stays Medium.
-- RC-04: Corrected - premise fixed: no linked infrastructure asset exists and no root asset kind is recognised (`operations.ts:556-563`; `infrastructure-assets.ts:1189-1194`); improved fix added; severity stays Medium.
-- RC-05: Confirmed - `storage-logistics.ts:194-208`.
-- Invalidated: 0. New: 0.
-- Report hygiene: RC-02 is absent from this revision's numbering (README says Medium 3 / Low 1, which matches the four present sections only if RC-02 was merged or dropped); renumber or restore it in the next revision.
+- Where: `src/farmbench/tools/registry/operations.ts` 580-587; `nextRootStructureId` (`storage-logistics.ts` 220-233).
+- Why: a caller id may be any unique string (e.g. `silo`), colliding with infrastructure asset ids that id-keyed helpers later resolve.
+- Fix: require a root prefix and reject collisions with infrastructure asset ids when an explicit id is supplied.
+- Positive regression: `ROOT-STORE-7` is accepted.
+- Negative regression: `silo` is refused with `VALIDATION_ERROR`.

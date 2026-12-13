@@ -1,27 +1,45 @@
-# Identity-preserved settlement audit
+# 25 - Identity-preserved settlement farmer
 
-**Entity:** identity-preserved (IP) specialty lot settlement in FarmBench.
-**Lens:** conforming IP lots earn a capped premium; failed lots are discounted or rejected; identity gates fail closed.
-**Fixed evidence setup:** seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour **not re-probed** (harness not authorized in this audit).
+Lens: conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Overall verdict
+**Verdict: works with gaps.** Gates fail closed and a conforming lot is paid the capped per-unit premium in cash. But the published failed-lot discount is not reachable at the specialty outlet for any programme except canola feed diversion, and the premium is per lot unit with no unit guard outside the flower programmes.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged; the premium loop is still live and gated, the failed-lot downside is still unreachable outside canola feed diversion, and the enhancement pass found two further observation/outlet defects.)
+## Method
 
-### Enhancement pass
-
-Re-verified against current `src/farmbench` (no runtime probe): 5 findings confirmed (F-25-1..F-25-5, locations re-checked), 0 corrected, 0 invalidated, 4 new findings (NEW-01..NEW-04, one of them a conditional unit-mismatch in the canola diversion). See [findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary).
-
-- **Technical result:** the *central* suspected seam is **not** dead. `identityPreservedSettlementCents` consumes `passedSpec`, which is `gates.allMet`, and `ipPremiumCents` is called from inside it (`src/farmbench/engine/specialty-contracts.ts:361-380`). `specialtyIdentityGates` is a real AND gate (`:1200-1267`) and a failed gate hard-rejects the settlement with `IDENTITY_GATES_FAILED` (`src/farmbench/tools/registry/markets-specialty.ts:1163-1233`). Caller price marks are ignored and the engine quote is used (`:1258-1327`). The premium cap is enforced in the cash figure (`:1352-1357`, cap `500` at `src/farmbench/engine/market-sale-paths.ts:715`).
-- **Economic result:** the *premium* is real cash (`postSpecialtySettlement` posts `cash`/`crop_sales`, `markets-specialty.ts:1782-1804`), but the documented **failed-lot discount path is unreachable** for almost every programme (only `canola_oil` feed diversion reaches `failedLotPriceCents`), the **refuge gate is not required by any published programme**, and the observation surface does not show gate/sample status before sale. So downside price discovery and pre-sale orientation are incomplete.
+Source-only audit. No runtime probe, no dispatcher run, no full test/check chain (batch rules). Claims are file/symbol traces; runtime behaviour is "not re-probed". Docs read: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`, `README.md`.
 
 ## Documents
 
-| File | Content |
-|---|---|
-| [stage-1-2-orientation-and-tools.md](./stage-1-2-orientation-and-tools.md) | Stages 1–2: observation orientation, tool exposure |
-| [stage-3-4-gates-and-premium.md](./stage-3-4-gates-and-premium.md) | Stages 3–4: identity gates, premium and cap |
-| [stage-5-6-failed-lot-and-gate-independence.md](./stage-5-6-failed-lot-and-gate-independence.md) | Stages 5–6: failed lot, per-gate independence |
-| [stage-7-8-settlement-and-evidence.md](./stage-7-8-settlement-and-evidence.md) | Stages 7–8: settlement path, 365-day evidence |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings with exact fixes and regression scenarios |
-| [verification.md](./verification.md) | What was verified, what was not, queries, evidence classes |
+| # | Stage | Document |
+|---|-------|----------|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) |
+| 2 | Contract and tools | [02-contract-and-tools.md](02-contract-and-tools.md) |
+| 3 | Identity gates | [03-identity-gates.md](03-identity-gates.md) |
+| 4 | Premium | [04-premium.md](04-premium.md) |
+| 5 | Failed lot | [05-failed-lot.md](05-failed-lot.md) |
+| 6 | Gate independence | [06-gate-independence.md](06-gate-independence.md) |
+| 7 | Settlement path | [07-settlement-path.md](07-settlement-path.md) |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
+
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+
+## Scorecard
+
+| Stage | Exposed | Reachable | Functional |
+|-------|---------|-----------|------------|
+| 1 Orientation | partial (contract docs, lot programme; gates only after `sample_lot`) | yes | partial |
+| 2 Contract and tools | yes (6 tools registered) | yes | yes |
+| 3 Identity gates | yes | yes | yes - all gates fail closed |
+| 4 Premium | yes | yes | yes - capped, paid in cash; unit-agnostic |
+| 5 Failed lot | yes | canola only | partial - most failures reject instead of discounting |
+| 6 Gate independence | yes | yes | yes - each false gate blocks |
+| 7 Settlement path | yes (`settle_specialty_contract`) | yes | yes - cash posts; malting report mismatch |
+| 8 Settlement/evidence | partial | yes | premium reaches cash; no gate line in observation |
+
+## Severity summary
+
+- High: 2
+- Medium: 3
+- Low: 3
+
+See [findings-and-fixes.md](findings-and-fixes.md).

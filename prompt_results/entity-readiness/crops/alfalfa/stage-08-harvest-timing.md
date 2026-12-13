@@ -1,46 +1,42 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 8 - Harvest timing: right, too early, too late
 
-**Stage question:** Are the four harvest months [5,6,8,9], the 20–30% field moisture, the 14–16% ideal and the 15–18% safe band enforced, with a cure-window forecast visible before committing the cutter?
+**Stage verdict: Partially functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Fail (forage loop) | source-verified |
+Harvest months are [5, 6, 8, 9] - four cuts - with 20-30% field moisture, 14-16% ideal hay moisture and a
+15-18% safe band. Too early means low yield and poor root reserves; too late means lodging, bloom-stage
+quality loss, rain damage and a missed next cut. The moisture helpers must be consumed at settlement and
+published in `get_field_status`; `alfalfaForageQuality` must degrade with delayed cutting; and a cure-window
+forecast must be visible before the cutter is committed.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Months published | `alfalfa.json`; `observability.ts:1752-1754` | source-verified | confirmed |
-| Months *enforced* on harvest | `src/farmbench/tools/registry-work-order-harvest.ts:326-345` gates only `date_range` windows | source-verified | **not enforced for `months`** |
-| Forage loop one cut per field-year | `src/farmbench/engine/forage.ts:415-470` (`forageCutBlockReason`: `lastForageCutYearIndex === yearIndex` → `NO_FORAGE_STAND`) | source-verified | **limitation** |
-| Harvest loop multi-cut | `crop-completion-harvest.ts:196-219` (perennial reset + `cutIndex`) | source-verified | confirmed |
-| Field moisture estimate | `src/farmbench/engine/harvest-moisture.ts:30` (`estimateFieldHarvestMoisturePct`) | source-verified | confirmed |
-| Moisture-coupled loss | `harvest-moisture.ts:373` (`moistureCoupledHarvestLossPct`) | source-verified | confirmed |
-| Drydown | `src/farmbench/engine/harvest.ts:250` (`drydownMoisture`) | source-verified | confirmed |
-| Moisture discount | `harvest.ts:300` (`moistureDiscountCents`) | source-verified | confirmed |
-| Forage quality degrades on delay/rain | `crop-quality.ts:598-615` (`delayPenalty`, `rainPenalty`) | source-verified | confirmed |
-| Cure-window forecast | `forage.ts:1208` (`forageCutWindow`), surfaced in `manage_forage` status | source-verified | confirmed |
-| Windrow moisture rewets on rain | `forage.ts:575-595` (`advanceCuring`) | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Harvest months | `catalog/data/crops/alfalfa.json` (`months: [5,6,8,9]`) | source-verified |
+| Months are not a gate | `src/farmbench/tools/registry-work-order-harvest.ts` dated-window gate is `date_range`-only (dry bean, sugar beet, year_offset>=1) | source-verified (ALF-07) |
+| Maturity gate | `registry-work-order-harvest.ts` (`stand.stage === 'mature'` for non-flower stands) | source-verified |
+| Hay moisture estimate | `src/farmbench/engine/crop-completion.ts#estimateHarvestMoisture` for hay uses `src/farmbench/engine/harvest-moisture.ts#estimateHayHarvestMoisturePct` with weather RH; ideal/safe/typical from the profile | source-verified |
+| Moisture helpers live | `harvest-moisture.ts#moistureCoupledHarvestLossPct`; `harvest.ts#drydownMoisture`, `#moistureDiscountCents` (preview/elevator) | source-verified |
+| Delay degrades quality | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` (`cuttingDelayDays` penalty after 3 days, rain penalty) | source-verified |
+| Rain damage source | `src/farmbench/engine/crop-completion-harvest.ts` (`rainDamagePct` from four-day precipitation) | source-verified |
+| Cure forecast published | `src/farmbench/tools/registry/w3-read-tools.ts#predictedHarvestMoistureFor` supports hay but is only called for winter wheat in `observability.ts` | source-verified (ALF-04) |
 
-## Full trace
+## End-to-end trace
 
-`manage_forage`/`harvest_field` → work order → completion → `beginForageCut` (moisture from humidity, quality from stand) → `advanceForageNight`/`advanceCuring` (rain rewet, quality loss) → `baleForage` (moisture factor, rain pricing, grade) → inventory/ledger. In the harvest path: `harvest_field` → `applyHarvestFieldChanges` (perennial reset) → lot via `harvestToInventory` → `settledLotPriceCents`.
+- **Public tool/action:** `harvest_field` or `create_work_order` (`mow_forage`), `get_field_status`, `manage_forage`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`, `schedulerToolEntries`.
+- **Handler:** `createHarvestWorkOrder`; `applyHarvestCompletion`; `beginForageCut`.
+- **Engine mutation:** stand reset per cut; windrow/lot moisture and quality.
+- **Scheduler/Night caller:** scheduler; `advanceForageNight`.
+- **Persisted state/invariants:** stand `cutIndex`, windrow records.
+- **Observation/alert:** field status stage/forage stage; no projected hay moisture.
+- **Ledger/NAV settlement:** cut lot value.
 
-## Source-verified specifics
+## Discrepancies
 
-- Early/late penalties are real: `daysDelayed` reduces price at 1.5%/day (floor 0.75) and `rainedOn` takes a further 15% (`foragePriceFactor`), while cutting delay >3 days subtracts from the alfalfa quality score.
-- The 14–16% ideal band is a published profile field (`grain-handling.json:211`) but baling only branches on the 18% safe ceiling and the 22% severe gate; there is no explicit penalty for baling at 17% vs 15%.
-
-## Gaps
-
-- **AF-ALF-H1:** the [5,6,8,9] months are advisory; neither the harvest path nor the forage path requires the cut to fall in a listed month.
-- **AF-ALF-H1b:** the forage bale loop permits one cut per field-year, so a 4-cut perennial cannot be baled through the forage path.
-- No runtime probe.
+- **ALF-07 (Medium):** the harvest months are published but not enforced.
+- **ALF-04 (Medium):** no cure-window forecast in field status for alfalfa.
+- **ALF-01 (High):** only ~2 of the 4 documented cuts fit the season.

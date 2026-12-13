@@ -1,23 +1,33 @@
-# Stage 7 — Failure modes and recovery
+# Stage 7: Failure modes and recovery
 
-Goal: each rejection is specific, non-destructive and recoverable.
+Entity `biochar`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Failure | Code | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Unknown field | `UNKNOWN_FIELD` | `soil-amendments.ts:232-234` | source-verified |
-| Out-of-window | `OUT_OF_WINDOW` | `soil-amendments.ts:235-237` | source-verified |
-| Unknown product | `UNKNOWN_PRODUCT` | `soil-amendments.ts:243-245`; `registry/soil-amendments.ts:31-33` | source-verified |
-| Record cap | `RECORD_CAP_EXCEEDED` | `soil-amendments.ts:247-249` | source-verified |
-| Missing inventory | `MISSING_INVENTORY` | `soil-amendments.ts:290-292` (only when `requireInventory`, never from the public tool) | source-verified |
-| Insufficient cash | `INSUFFICIENT_FUNDS` | `soil-amendments.ts:296-300` | source-verified |
-| Duplicate application | idempotent `OK`, cost 0 | `soil-amendments.ts:253-262` | source-verified |
+| Failure | Rejection | Specific? | Non-destructive? | Recovery |
+|---|---|---|---|---|
+| Unknown field | `UNKNOWN_FIELD` (`src/farmbench/engine/soil-amendments.ts:232-234`) | Yes | Yes | Correct id |
+| Unknown product | `UNKNOWN_PRODUCT` (`:238-245`; tool `src/farmbench/tools/registry/soil-amendments.ts:60-62`) | Yes | Yes | Published amendment id |
+| Out of window | `OUT_OF_WINDOW` (`:235-237`) | Name yes, but unregistered (B-1) | Yes | Apply in a vegetative stage |
+| Record cap | `RECORD_CAP_EXCEEDED` (`:246-249`) | Yes | Yes | None once six records exist (B-2) |
+| Insufficient cash | `INSUFFICIENT_FUNDS` (`:296-300`) | Yes | Yes | Cash or credit |
+| Missing inventory | `MISSING_INVENTORY` (`:290-292`) | Unregistered and unreachable today (B-5) | Yes | n/a |
+| Duplicate | Same-day repeat `OK` cost 0 (`:250-262`); later repeats stack with a waste penalty at the third active record (`:263-275`) | Yes | Yes | Wait for expiry |
 
 ## Trace
 
-All refusals return the original `state` unchanged (`registry/soil-amendments.ts:40-42`) so no ledger or field mutation survives a rejection. Recovery: fix the field/stage/cash and retry; a duplicate retry is an acknowledged no-op.
+- Public tool: `apply_soil_amendment` (`src/farmbench/tools/registry/soil-amendments.ts:46`).
+- Handler: `applySoilAmendment` (`src/farmbench/engine/soil-amendments.ts:221`).
+- Persisted state/invariants: no mutation on rejection; record fields bounded at write (`:301-317`) and checked by `src/farmbench/engine/state/invariants-extra.ts:497-511`.
+- Observation: structured `data` on the result; `get_amendment_status`.
 
-## Assessment
+## Findings
 
-Rejections are specific and non-destructive. Insufficient inventory cannot be exercised through the public tool because the handler never passes `requireInventory` (`registry/soil-amendments.ts:34-39`); inventory that exists is consumed (see BC-01, invalidated as stated, and NEW-01). Stage verdict: **fully functional** for reachable failures; the missing-inventory path is dormant.
+- **B-1 (High):** `OUT_OF_WINDOW` is unregistered → `HARNESS_ERROR` (`src/farmbench/runner/dispatcher.ts:1495-1512`).
+- **B-2 (Medium):** no pruning, so the record cap is permanent.
+- **B-5 (Low):** `MISSING_INVENTORY` is unregistered (`src/farmbench/tools/tool-codes.ts`); latent because the tool never sets `requireInventory`.
+- **B-6 (Low):** partial inventory falls back to a full cash charge (`src/farmbench/engine/soil-amendments.ts:279-300`).
+
+## Stage verdict
+
+**Partial.** Most rejections are specific and non-destructive, but the window code is a harness error and the record cap has no recovery.

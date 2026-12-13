@@ -2,38 +2,48 @@
 
 ## Fixed evidence setup
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm",
-  horizon 365 days. Runtime **not re-probed** (no dispatcher probe authorized;
-  lat CLI not installed).
+- Seed 1 (`--seed 1`), current ruleset, standard opening scenario, horizon
+  365 days. Runtime **not re-probed**: this batch is source-only, so no
+  dispatcher probe, app run or live model provider was used.
 
 ## Verified in source
 
 - `MACRO_COUPLING_BETAS` has real commodity and energy values
-  (`src/farmbench/engine/input-market.ts:59-66`).
+  (`src/farmbench/engine/input-market.ts:59-66`); the catalog manifest declares
+  both `energy` and `commodity` correlation
+  (`src/farmbench/catalog/data/products/manifest.json`).
 - `macroCouplingReadout` returns `energyMovePct: 0` literally
   (`input-market.ts:81`).
-- `macroAdjustedUnitPriceCents` defaults `energyMovePct` to 0
-  (`input-market.ts:123`) and every caller omits it (`:770-774`,
-  `src/farmbench/tools/registry/market-input-quote.ts:93-97`,
-  `src/farmbench/engine/machinery.ts:1355-1359`).
-- `commodityReferenceMovePct` is fed the real corn close and profile base
-  (`input-market.ts:762-769`; `src/farmbench/engine/markets.ts:498-577`).
+- `macroAdjustedUnitPriceCents` defaults `energyMovePct` to 0 (`:123`); all
+  three callers omit it (`:770-774`,
+  `src/farmbench/tools/registry/market-input-quote.ts:91-95`,
+  `src/farmbench/engine/machinery.ts:1518-1522`).
+- `commodityReferenceMovePct` reads the live corn close and profile base
+  (`input-market.ts:762-769`; `markets.ts:651-653`), and the close comes from
+  the evening `stepMarketPrices` (`markets.ts:574-647`), recorded by
+  `recordMarketClose` (`markets.ts:79-95`, caller `market-system.ts:516-522`).
 - `FSA_CALIBRATED_REFERENCE_CENTS` is not referenced by any coupling caller
-  (only `fsa.ts:103-104`, `programs.ts:286`, `registry/programs.ts:185`).
-- `order_input` exposes no caller price; the quote is engine-derived
-  (`src/farmbench/tools/registry/inputs.ts:395-418`).
+  (only `fsa.ts:103-104`, `programs.ts:283`, `registry/programs.ts:191`).
+- `order_input` exposes no caller price; the dispatcher echoes source-derived
+  price args (`src/farmbench/runner/dispatcher.ts:162-188`,
+  `src/farmbench/tools/input-schema-fallbacks.ts:783-813`).
+- `lat` knowledge-graph CLI/search was unavailable in this environment (no
+  index/embedding key), so grounding is direct source reading plus the
+  non-test `lat.md` docs listed in the prompt.
 
 ## Could not verify
 
-- Actual cash/NAV delta at seed 42 over 365 days (needs the harness).
+- Actual cash/NAV delta at seed 1 over 365 days (needs the harness).
 - Any energy-leg effect, because the leg is inert by construction.
 
 ## Commands / queries used
 
-- `rg "macroAdjustedUnitPriceCents|commodityReferenceMovePct|MACRO_COUPLING_BETAS|macroCouplingReadout" src`
-- `rg "FSA_CALIBRATED_REFERENCE_CENTS" src/farmbench`
+- `grep -rn "MACRO_COUPLING_BETAS|commodityReferenceMovePct|macroAdjustedUnitPriceCents|energyMovePct" src`
+- `grep -rn "FSA_CALIBRATED_REFERENCE_CENTS" src`
 - Direct reads of `input-market.ts`, `market-input-quote.ts`, `machinery.ts`,
-  `markets.ts`, `calibrated-finance.ts`.
+  `markets.ts`, `calibrated-finance.ts`, `fsa.ts`, `programs.ts`,
+  `inputs.ts`, `market-input-read.ts`, `dispatcher.ts`,
+  `input-schema-fallbacks.ts`, plus the product catalog JSON.
 
 ## Evidence-class summary
 
@@ -41,12 +51,3 @@
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: none.
-
-## Enhancement pass
-
-- Re-verified from current source: `MACRO_COUPLING_BETAS`/`macroCouplingReadout`/`macroAdjustedUnitPriceCents`/`commodityReferenceMovePct` (src/farmbench/engine/input-market.ts:59-142), the purchase caller (:762-774), the read tool (src/farmbench/tools/registry/market-input-quote.ts:93-97, :197), machinery fuel pricing (src/farmbench/engine/machinery.ts:1348-1359), `FSA_CALIBRATED_REFERENCE_CENTS` (src/farmbench/engine/calibrated-finance.ts:281) and its users (src/farmbench/engine/fsa.ts:103-104, src/farmbench/engine/programs.ts:286, src/farmbench/tools/registry/programs.ts:185).
-- Corrected: MC-2 downgraded Medium -> Low. The FSA table is a program-payment reference, not a market baseline; the original fix would inject a nonzero macro move at equilibrium. All other findings re-verified unchanged.
-- New: none. The readout/energy observations are already MC-1/MC-4.
-- Could not verify: any 365-day cash/NAV delta (no harness run; runtime not re-probed).
-- Queries used: grep for `FSA_CALIBRATED_REFERENCE_CENTS`, `macroCouplingReadout|commodityMovePct`, `macro|MACRO_COUPLING|commodityReferenceMove|FSA_CALIBRATED_REFERENCE` in `lat.md`; reads of the listed source and stage files.
-- Evidence-class summary: source-verified for all re-checked claims; runtime-probed none.

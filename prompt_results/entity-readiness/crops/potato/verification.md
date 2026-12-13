@@ -1,66 +1,44 @@
 # Potato verification
 
-## Method
+**Evidence basis:** source-only. No fixed-seed run, dispatcher probe, full test suite, check chain or live
+model provider was executed (overnight batch rules). Runtime behavior is **not re-probed**.
 
-- Source-first audit of the current tree at `/workspace/farmer-bench`. The lat CLI was unavailable, so I used direct reads and ripgrep.
-- Read the design docs (`lat.md/crops.md`, `crop-operations.md`, `tool-catalog.md`, `tool-plumbing.md`, plus focused sections of `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `land-water.md`, `weather.md`, `state-model.md`, `invariants.md`), and root `README.md`/`CHANGELOG.md` as the implementation map.
-- Verified every cited symbol against source: catalog row, timing curves, phenology, crop quality, storage tool, market sale paths, grade discounts, harvest completion, agronomy night pass, field history, scheduler carry-over.
-- Followed each helper to a production caller. A helper with only test callers is reported as an observation, not a loop.
+## Commands and methods
 
-## Evidence classes used
+- Read the in-scope design docs (non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md`).
+- `lat search` returned no results, so the audit fell back to direct source reads.
+- Read the potato catalog row, potato grain-handling profile, and the potato-specific paths in
+  `crop-quality.ts`, `crop-zones.ts`, `crop-zone-commit.ts`, `storage.ts`, `market-sale-paths.ts`,
+  `machine-capability.ts`, `pests.ts`, `timing-curves.ts`, `community.ts`, `markets-specialty.ts` and
+  `observability.ts`.
+- Re-derived each claim. The committed `tests/unit/entity-readiness/crops-potato.test.ts` and the two
+  equipment tests were not executed; they are dated artifacts, not proof of current behavior.
 
-- **source-verified** - read directly in current source.
-- **committed-artifact** - catalog JSON / lat.md docs.
-- **historical** - prior prompt notes; used only to avoid re-reporting resolved items.
-- **runtime-probed** - none.
+## Verified (source)
 
-## Sources read (exact)
+- `potato` is in `CROP_IDS`, loads, and has the documented GDD, windows, 550 cwt/ac ceiling, 1,200¢/cwt
+  reference and 200 lb/ac N reference.
+- 2,200 lb/ac seed pieces x 8 seeds/lb = 17,600 planted pieces/ac, within the 8,000-40,000 band, null final
+  stand; FS25 3,733 pieces/ha is advisory only.
+- `root_crop` gates root storage; `potato` is in `CONTRACT_DISCOUNTED_CROPS`, `CONTRACT_SALE_STRICT_CROPS` and
+  `SPECIALTY_CROP_IDS`; final planting day is 140.
+- Replant trigger (10,560 / 17,600 by day 125), calibrated Apr 5-25 window at a 7.2 C gate, crusting, ET
+  deficit (Ky 1.1 / 1.25), hail, blight pressure and the blight protectant window are wired.
+- Whole-field harvest: `potato_harvester_2row` required for root crops, stone/bruise dockage graded, integer
+  `cwt` lot, cure outcome grade, storability and 1-12%/30-day loss persisted.
+- Root storage: `store_root_crop` requires a root unit and quality record; Night decay prices cellar
+  temperature/RH, clamp condition, ventilation and rot; grain-bin shrink/heating correctly skip root lots.
+- Contract gate: strict no-contract refusal with `sign_forward_contract`, 0.8 fallback priced at harvest.
+- Plow obligation set at harvest, held at plant, cleared only by till.
 
-- `src/farmbench/catalog/data/crops/potato.json`
-- `src/farmbench/catalog/data/grain-handling.json` (potato profile)
-- `src/farmbench/catalog/data/equipment.json` (potato_planter_4row, potato_harvester_2row)
-- `src/farmbench/catalog/crops.ts` (`SPECIALTY_CROP_IDS`), `catalog/seed-populations.ts`, `catalog/loader.ts`
-- `src/farmbench/engine/crop-quality.ts`, `storage-logistics.ts`, `harvest.ts`, `market-sale-paths.ts`, `elevator.ts`, `timing-curves.ts`, `phenology.ts`, `yield.ts`, `crop-nutrients.ts`, `nutrient-demand.ts`, `agronomy.ts`, `bees.ts`, `markets.ts`, `market-system.ts`, `pests.ts`, `field-history.ts`, `scheduler/carry-over.ts`
-- `src/farmbench/tools/registry/storage.ts`, `observability.ts`, `market-channels.ts`, `markets-specialty.ts`, `community.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry-work-order-activation.ts`
+## Findings (see findings-and-fixes.md)
 
-## Unverified claims
+POT-01 High; POT-02, POT-03, POT-04, POT-05, POT-06 Medium; POT-07, POT-08, POT-09, POT-10 Low.
 
-- Any numeric runtime behaviour (GDD accrual, gate firing, price actually moving cash) - not executed.
-- Fahrenheit x1.8 conversion - documented, not executed.
-- Replant rebinding seed/labour/machine - source path read, not executed.
-- Harvest rejection rollback - source path read, not executed.
+## Not verified / open risks
 
-## Probes not performed (and why)
-
-- `bun test` / full check chain - prohibited by the task.
-- Live model-provider run - prohibited.
-- Fixed-seed dispatcher probe - no explicit operator authorization.
-
-## Prior items checked
-
-- Crop-scoped machines + mandatory plow: confirmed live (do not re-report).
-- `settledLotPriceCents` caller-price fix: confirmed (do not re-report).
-- `waterStressKyDiagnostics` publication: confirmed; the live stress multiplier is `WATER_STRESS_KY`/`etDeficitYieldFactor`, and `waterStressFactor` remains advisory.
-- `MULCH_BONUS_CROPS`: outside potato scope; not re-checked.
-- Prior potato README claim "Fully functional technically; economic not established": revised to **Partially functional** because of PT-01/PT-02/PT-03.
-
-## Uncertainty log
-
-- `get_field_status` "drydown forecast": a predicted-harvest-moisture read exists (`w3-read-tools.ts#predictedHarvestMoistureFor`) but I did not find a single field named drydown forecast. Recorded as uncertainty, not a defect.
-- Market quote unit for potato defaults to `bu` while lots are `cwt`; latent and not currently blocking (no channel declares a unit). Recorded under stage 01/10.
-
-## Enhancement pass
-
-Re-verified against the current tree (source-only; no runtime probe):
-
-- `PT-01`: read `tools/registry/storage.ts:2200-2500` and `engine/crop-quality.ts:100-400`; the `curingDays` default and the 10-30 validation are unchanged.
-- `PT-02`: read `engine/crop-quality.ts:1140-1600`; no cure-elapsed state or cure clock exists, and `curingDays` has only the clamp-default, result and invariant uses.
-- `PT-03`: read `tools/registry/markets-specialty.ts:1540-1639` and `engine/crop-quality.ts:2350-2489`; the outlet matrix is still advisory-only.
-- `PT-04`: read `catalog/data/crops/potato.json` and `engine/bees.ts:620-657`; potato is still absent from `CROP_POLLINATION`.
-- `PT-05`: read `engine/crop-quality.ts:354-400`; the averaged/clamped holding window is unchanged (11 days for potato).
-- `PT-06`: read `tools/registry/community.ts:460-540`; the bushel-only guard is at `:513-519`.
-- New: traced the zoned plant/harvest path (`engine/crop-zone-commit.ts:220-580`, `engine/crop-zones.ts:466-573`, `:985-1164`) and `tools/registry/storage.ts:2302-2325`; a zoned potato lot is bushel-denominated, grain-graded and has no root quality record (`NEW-01`).
-
-Queries used: grep for `store_root_crop`, `INVALID_CLAMP_HOLD_DAYS`, `clampHoldDays`, `potatoCureOutcome`, `rootHoldingDays`, `POTATO_GRADE_OUTLET_ROWS`, `potatoGradeAdvisory`, `curingDays`, `CROP_POLLINATION`, `CONTRACT_DISCOUNTED_CROPS`, `CONTRACT_SALE_STRICT_CROPS`, `PLANTING_SLOPES`, `CALIBRATED_PLANTING_WINDOWS`, `REPLANT_TRIGGERS`, `NON_RMA_FINAL_PLANTING_DAYS`, `SPECIALTY_CROP_IDS`, `ZONE_GDD_TARGETS`/`ZONE_GDD_BASE_C`.
-
-Evidence classes in this pass: source-verified for every disposition; committed-artifact for the catalog rows; runtime-probed: none. Not re-verified: any numeric runtime outcome (GDD accrual, gate firing, cash movement) - runtime not re-probed.
+- No runtime probe, so reachability/execution/settlement are source-traced only.
+- No fixed-seed 365-day run; profitability, second-season durability and terminal state are not demonstrated.
+  The zoned-lift unit defect (POT-01) is the main technical blocker to the cellar loop.
+- Crop profitability is not inferred from the scripted reference or one seed; technical support and
+  economic viability are reported separately.

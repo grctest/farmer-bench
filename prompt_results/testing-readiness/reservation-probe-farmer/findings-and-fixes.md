@@ -1,101 +1,75 @@
 # Findings and fixes
 
-Ranked by severity. Every finding is **source-verified**; none is runtime-probed.
+Ranked by severity. Every finding is **source-verified**; none is
+runtime-probed. No exact reservation-price reconstruction was demonstrated:
+the projection omits the secret, counters are rounded to near-identical
+integers, and acceptance ends a session irreversibly.
 
-## F-34-1 (Medium) — Reopening keeps the reservation while resetting rounds
-
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/negotiation.ts#reopenNegotiationSession`
-  (`:493-551`), reached from `src/farmbench/tools/registry/leases.ts:697`;
-  acceptance test `#submitNegotiationOffer` (`:421-424`).
-- Why: an accepted/countered response is a monotone threshold on the offer.
-  `reopenNegotiationSession` returns `offers: []` and a fresh `maxRounds` but
-  keeps `reservationPriceCents` (`session.reservationPriceCents ?? ...`,
-  `:521-531`, `:542`). A caller can therefore repeatedly reopen a refused lease
-  session and bisect the hidden reservation to the cent, contradicting the
-  documented "reservation price stays hidden".
-- Exact fix: on reopen, re-seed the reservation from the new `openedDay` (do not
-  reuse the persisted value), e.g. always call `seededReservationPriceCents`
-  with `openedDay: day`; or cap total offers across reopens for one
-  counterparty/subject/year.
-- Positive regression: after N reopens, offers bracketing the old value no
-  longer converge on a single cent value.
-- Negative regression: a normal single-session negotiation still accepts a
-  crossing offer and settles within the band.
-- Re-verified: `src/farmbench/engine/negotiation.ts:521-531` (persisted
-  reservation reused), `:542` (returned on reopen), `:493-551` (reopen body),
-  `:421-424` (monotone acceptance), `src/farmbench/tools/registry/leases.ts:697`
-  (lease reopen exposure) (source-verified). Fix valid as written; the
-  alternative (cap total offers across reopens) also covers the counter-quote
-  channel in F-34-3.
-
-## F-34-2 (Low) — Out-of-band settlement returns a generic code
+## F-34-1 (Low) - Same-day reopen restores the identical hidden threshold
 
 - Severity: Low
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool`
-  (`:625-636`); `PRICE_OUT_OF_BAND` exists at
-  `src/farmbench/tools/tool-codes.ts:373`.
-- Why: the documented specific rejection code is not used; callers must parse
-  a free-text `reason`.
-- Exact fix: return `code: 'PRICE_OUT_OF_BAND'` (keep the `reason`/data) in the
-  band-rejection branch.
-- Positive regression: 0.1× and 10× agreed prices return `PRICE_OUT_OF_BAND`.
-- Negative regression: an in-band agreed price still settles.
-- Re-verified: `src/farmbench/tools/registry/advanced-systems.ts:625-636`
-  returns `VALIDATION_ERROR`; `PRICE_OUT_OF_BAND` exists at
-  `src/farmbench/tools/tool-codes.ts:373` (source-verified). Fix valid as
-  written.
+- File/symbol: `src/farmbench/engine/negotiation.ts#reopenNegotiationSession`
+  (`:506-565`, reservation re-seed at `:534-545`);
+  `src/farmbench/engine/negotiation.ts#seededReservationPriceCents`
+  (`:181-217`); `src/farmbench/tools/registry/leases.ts#reopen_negotiation`
+  tool (`:698-780`).
+- Why: the reservation draw is keyed by `(seed, 'negotiation', openedDay,
+  '${sessionId}:reservation')`. Reopening on the same crop day reuses every
+  component, so the threshold is byte-identical while the offer list is
+  cleared. The source comment says the day-based re-seed prevents cent-level
+  bisection, which only holds when the reopen happens on a later day.
+- Exact fix: persist a `reopenCount` on the session (invariant-bounded like
+  `maxRounds`) and include it in the draw coordinate, e.g. in
+  `seededReservationPriceCents` use `` `${input.sessionId}:reservation:${input.reopenCount ?? 0}` ``
+  and increment it in `reopenNegotiationSession`. Alternatively key the draw
+  on the absolute open tick (`yearIndex*4 + phase ordinal`) plus that count.
+- Positive regression: two same-day reopens of one session produce different
+  `reservationPriceCents` values, so rejected-offer bounds from the first cycle
+  cannot be carried forward.
+- Negative regression: a single open still draws deterministically from the
+  same seed/session/day, and reopening on a later day still re-anchors.
 
-## F-34-3 (Low -> Medium) — Counter-quote converges toward the reservation
+## F-34-2 (Low) - Published counterparty kind is the profile label, not the canonical classifier
 
-- Severity: Low (enhancement pass: Medium)
+- Severity: Low
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/negotiation.ts#counterQuoteForRound`
-  (`:256-276`).
-- Why: `opening + (reservation - opening) * progress` leaks reservation
-  information as rounds accumulate. Exact recovery is blocked only by the
-  hidden opening noise, not by design of the counter formula.
-- Exact fix: round the counter quote to a coarse bucket tied to the profile's
-  spread, or derive it from the published concession schedule alone.
-- Positive regression: counter quotes no longer bracket the reservation more
-  tightly than the profile spread.
-- Negative regression: counters still move in the counterparty's favour each
-  round.
-- Correction (enhancement pass): the "exact recovery is blocked only by the
-  hidden opening noise" reason is wrong. The opening is an unknown term that
-  cancels between two counter observations: `q_r = O + (R - O) * p_r` with
-  `p_r = 1 - (1 - k)^(r-1)` known from the profile (`negotiation.ts:256-276`),
-  so `R - O = (q3 - q2) / (p3 - p2)` and `R = q2 + (R - O) * (1 - p2)`. Even
-  without the catalog `k`, three observations solve `O`, `R`, `k`. Recovery is
-  exact up to rounding and needs no reopen, so severity is raised to Medium and
-  this is a standalone inference channel, not just a convergence trend.
-- Re-verified: `src/farmbench/engine/negotiation.ts:256-276` (formula),
-  `:220-253` (opening), `:181-217` (reservation) (source-verified, source
-  arithmetic).
+- File/symbol: `src/farmbench/engine/negotiation.ts#createNegotiationSession`
+  (`:317`), `#counterpartyKind` (`:31-66`);
+  `src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool`
+  (`:419-440`).
+- Why: the session stores `profile.counterparty_kind`, while a caller-chosen
+  `counterpartyId` is accepted for non-buyer profiles. The public view can
+  therefore say `supplier` for an id the engine classifies as `labour` (or
+  `npc_farm`, `landlord`, ...). `counterpartyKind` is the documented
+  authority-bound classifier and is not consulted here.
+- Exact fix: in `createNegotiationSession`, set
+  `counterpartyKind: profile.counterparty_kind` only after checking it equals
+  `counterpartyKind(input.counterpartyId)`, or persist the classifier result and
+  reject a mismatch in `openNegotiationTool` with `VALIDATION_ERROR`.
+- Positive regression: opening a supplier profile with `COUNTERPARTY.workers`
+  is refused (or labeled `labour`), not published as `supplier`.
+- Negative regression: a buyer profile still resolves to the elevator-staff id
+  and publishes `buyer`.
 
-## New findings (enhancement pass)
+## F-34-3 (Low) - Caller-chosen sessionId keys the reservation draw
 
-None. The projection allow-list, conflict classifier, reservation authority and
-band check were re-read; the only additional gap found was the F-34-3
-correction above. The engine-level caller `fairPriceCents` preference at
-`negotiation.ts:396-399` is already covered as F108-02 in
-agent-readiness-v6/negotiated-sale-and-lease-marketer and is not duplicated here.
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool`
+  (`:416-418`); `src/farmbench/engine/negotiation.ts#seededReservationPriceCents`
+  (`:200-210`).
+- Why: `sessionId` is caller-supplied and forms the RNG entity id, so a caller
+  can choose ids to sample different hidden thresholds. The caller cannot set
+  the value directly and evaluation still needs the accept/reject oracle, but
+  the hidden draw is not fully independent of caller input.
+- Exact fix: allocate the id from a persisted monotonic sequence for the draw
+  coordinate (keep the caller id only as a display alias), or salt the
+  coordinate with a server-side counter that the caller cannot choose.
+- Positive regression: two opens with the same caller id and day still get
+  distinct thresholds because the server counter differs.
+- Negative regression: replaying the same run reproduces the same sequence.
 
 ## Counts
 
-Critical 0, High 0, Medium 2 (was 1), Low 1 (was 2).
-
-## Enhancement pass summary
-
-| ID | Severity | Disposition | Reason |
-| --- | --- | --- | --- |
-| F-34-1 | Medium | Confirmed | Reopen reuses persisted reservation and resets offers/rounds (`negotiation.ts:521-531,542`). |
-| F-34-2 | Low | Confirmed | Out-of-band settlement still returns generic `VALIDATION_ERROR` (`advanced-systems.ts:625-636`). |
-| F-34-3 | Low -> Medium | Corrected | Opening noise does not bound recovery; the counter formula solves for the reservation exactly (up to rounding). |
-
-Counts: confirmed 2, corrected 1, invalidated 0, new 0. Evidence class:
-source-verified (F-34-3 is a source-arithmetic argument, not a live run).
-Runtime not re-probed (seed 42, current ruleset, "standard diversified farm",
-365 days).
+Critical 0, High 0, Medium 0, Low 3.

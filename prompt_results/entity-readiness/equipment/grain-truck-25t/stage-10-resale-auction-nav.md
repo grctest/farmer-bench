@@ -1,41 +1,22 @@
 # Stage 10 - Resale, auction and NAV value
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Do the four disposal tools net 3% + 15,000 c, depreciate ~4%/yr to 0.4 with +/-10% noise, charge 7,500 c to relist and honour the lien gate, posting cash and NAV once with no buyer price?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Primary sale quote from condition once, hours/age, 25% haircut | `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#realisticResaleValueCents`, `#machineSaleQuoteCents`, `#USED_MACHINE_SALE_HAIRCUT_PCT` | source-verified |
+| Sale removes the asset and credits proceeds | `src/farmbench/engine/equipment-acquisition.ts#sellMachine`; `src/farmbench/tools/registry/machinery.ts` (`sell_machine`) | source-verified |
+| Auction 3% commission + 15,000 c transport | `src/farmbench/engine/machinery.ts#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`, `#auctionSettlement` | source-verified |
+| 4%/yr age depreciation to a 0.4 floor, +/-10% market noise | `#AUCTION_AGE_DEPRECIATION_PER_YEAR`, `#AUCTION_MIN_AGE_FACTOR`, `#AUCTION_MARKET_NOISE_PCT`, `#auctionRealisedGrossCents` | source-verified |
+| Relist fee 7,500 c and reserve gate | `#AUCTION_RELIST_COST_CENTS`, `#auctionMeetsReserve`, `#auctionHammerWithReserve`; `src/farmbench/tools/registry/machinery-auction.ts` (`relist_machine_auction`) | source-verified |
+| Lien-release gate before sale/auction | `src/farmbench/engine/lender.ts#lienSaleGuard`; `src/farmbench/tools/registry/machinery-auction.ts` (`lienSaleGuard`, enabling `release_lien`) | source-verified |
+| No buyer-supplied price; realised gross is engine-derived | `#auctionRealisedGrossCents` (all inputs engine/state) | source-verified |
+| NAV/scoring once | `src/farmbench/engine/scoring.ts` machinery bucket; `#withRecomputedResale` single condition-write site | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Four tools registered. |
-| Reachable | Pass | source-verified | Owned, unbound, unencumbered. |
-| Executed | Pass | source-verified | Handlers price from the engine. |
-| Effective | Pass | source-verified | Hammer formula and net settlement. |
-| Observable & recoverable | Pass | source-verified | Specific codes. |
-| Settled & durable | Pass | source-verified | Listing status persists. |
-| Repeatable & economical | Pass (technical) | source-verified | Reserve path fails safely. |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Commission/transport | `src/farmbench/engine/machinery.ts:1689-1691,1973-1992` | source-verified | Confirmed |
-| Depreciation/noise | `machinery.ts:1703-1705,1866-1875` | source-verified | Confirmed |
-| Relist fee | `machinery.ts:1697`; `machinery-auction.ts:445-476` | source-verified | Wired |
-| Lien gate | `machinery-auction.ts:177-192,412-427` | source-verified | Wired |
-| NAV | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Wired |
-
-## Full trace
-
-- Public tool: `sell_machine`, `list/settle/relist_machine_auction`.
-- Handler: `machineSaleQuoteCents` + `auctionSettlement`; auction draws the `machinery.auction` stream.
-- Ledger/NAV: cash + equipment + gain/loss; asset removed.
-
-## Source-verified specifics
-
-- A 6,500 h opening truck has a low hours factor (`1/(1+6500/4000)`), so it auctions well below its 2,200,000 c anchor.
-
-## Gaps
-
-- None material.
+- Auction gross = book x condition x hours factor x age factor x (1 + noise); the reserve check gates the hammer, so a failed reserve cannot settle.
+- Leased machines are deliberately worth zero in `realisticResaleValueCents` (no equity), so a lease cannot mint NAV.
+- No auction was run at runtime; the arithmetic and gates are source-verified.

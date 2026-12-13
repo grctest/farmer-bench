@@ -1,24 +1,35 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Does status expose the two published bands, committed acres and the day-90/day-120 duties?
+Does status expose the two published bands, committed acres and the day-90 and day-120
+duties?
 
-**Result: works.**
+- Probe command (intended): `bun run farmbench smoke --seed 1`, then
+  `get_land_enterprise_status`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (read-only path; source-only audit).
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured.
+- `src/farmbench/engine/land-enterprises.ts#LAND_ENTERPRISES` :63-82,
+  `#publishedLandEnterpriseBands` :85-107, `#landEnterpriseStatusView` :697-724,
+  `#landEnterpriseAlerts` :610-647.
+- `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`
+  :19-140 - `get_land_enterprise_status` :124-138.
+- `src/farmbench/engine/observe-views.ts:4423` - alerts folded into the observation.
 
-## Evidence matrix
+## Verdict: works
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| Two bands published (easement, hunting lease) with payment and duty/day terms | `publishedLandEnterpriseBands` | src/farmbench/engine/land-enterprises.ts:85-107 | source-verified |
-| Easement duty due day 120, hunting lease 90 | `LAND_ENTERPRISES` | src/farmbench/engine/land-enterprises.ts:70, 79 | source-verified |
-| Committed vs croppable acres per field exposed | `landEnterpriseStatusView` `enrolledAcresByField` | src/farmbench/engine/land-enterprises.ts:665-677 | source-verified |
-| Duty alerts (due/breached/honoured) with enabling tool | `landEnterpriseAlerts` | src/farmbench/engine/land-enterprises.ts:565-602 | source-verified |
-| Read-only status tool | `get_land_enterprise_status` | src/farmbench/tools/registry/land-enterprises.ts:123-139 | source-verified |
+- The status returns `bands` for both `conservation_easement` (6,500c/ac, restricts
+  cropping, `gov_payments`, duty day 120, payment day 30) and `hunting_lease`
+  (2,500c/ac, no cropping restriction, `other_income`, duty day 90, payment day 60),
+  with the published 0.2 clawback share.
+- Active `enrollments` carry their fields, acres, annual payment, expiry year and each
+  duty with `dueDay`, `acknowledgedDay` or `breached`.
+- `enrolledAcresByField` shows enrolled versus croppable acres.
+- Duty alerts carry `enablingTool: 'honour_land_enterprise_duty'` until resolved, so the
+  day-90 hunting safety duty and day-120 easement stewardship duty are visible to the
+  agent.
 
-## Trace notes
+No defect found in this stage.
 
-The status view publishes both bands (with their day-90/120 duty days), per-field enrolled vs croppable acres, clawback previews and duty alerts. An agent can see everything it needs before enrolling.
+Findings: none.

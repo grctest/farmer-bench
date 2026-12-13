@@ -1,68 +1,37 @@
-# Consequence audit — unsellable output disposal and liability
+# Consequence audit 08 — unsellable output disposal and liability
 
-Scope: what happens to condemned, contaminated, spoiled, unsafe or otherwise unsellable output
-and the liabilities attached to it, from an unsound lot or carcass through disposal, donation,
-feed diversion, salvage and insurance to fines, standing and NAV.
+Scope: what happens to condemned, contaminated, spoiled, unsafe or otherwise unsellable output and the liabilities attached to it, from the unsound lot or carcass through disposal, donation, feed diversion, salvage and insurance to fines, standing and NAV. No cash mint, no laundering through a weaker outlet.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | 1 (repeat 2 and 3 not re-probed) |
-| Ruleset | standard |
-| Opening scenario | standard diversified farm |
-| Observability / detail | full / herd |
-| Perturbation / difficulty / stance | baseline / standard / pragmatist |
-| Horizon | 365 days (730-day liability claims not re-probed) |
+| Seed | 1 (repeats 2, 3) |
+| Ruleset | `realism_v1` (sole resolved ruleset; no ruleset switch in this tree) |
+| Opening scenario | `standard` |
+| Observability / detail | `full`; livestock detail requested `herd`, engine default `individual` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for standing, notice-to-comply, insurance and year-boundary claims |
+| Runtime | **Not re-probed.** No dispatcher probe authorized. No tests, lint, typecheck, `lat check` or providers run. |
 
-Runtime is **not re-probed**: no authorized fixed-seed dispatcher probe. Claims are
-source-derived; no test, lint, typecheck, `lat check` or provider was run.
-
-## Evidence classes
-
-source-verified (file/symbol cited), committed-artifact (`lat.md` design text), runtime-probed
-(none), historical (prior audits as leads only).
+Evidence classes: **source-verified**, **committed-artifact**, **historical**. No runtime-probed claim appears in this audit.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support: Partial.** The safety authority is shared and fail-closed: `UNSOUND_LOT_GRADES`
-  blocks every outlet (`food-safety.ts:480-489`, `:547-580`), and `sharedOutletLotBlock` covers
-  cash, donation, neighbour sale, insurance and water (`food-safety.ts:904`; callers
-  `community.ts:294,423`, `insurance.ts:99`, `water-rights.ts:409`). Disposal is zero-value with
-  a once-keyed posted cost (`disposeRefusedLot`, `food-safety.ts:660-720`;
-  `disposeContaminatedEggs`, `:737`). Waste liability is charged and capped
-  (`advanceWasteNightTick`, `waste-system.ts:443`, called from `lending-night.ts:181`;
-  `WASTE_NIGHT_LIABILITY_CAP_CENTS = 50_000`, `:236`). Donation resets capacity while keeping
-  history (`community.ts:341-357`). The remaining gap is that the flat disposal charge does not
-  scale with lot size (F-01).
-- **Economic result: Partial.** A condemned lot is written down at a real posted cost rather
-  than minting cash, and unpaid fines become obligations, but the flat disposal fee can
-  under-price the liability of a very large condemned lot.
+- Technical support: the refusal machinery (shared hold/residue/traceability/soundness gate, livestock sale gate, lien guard, once-keyed disposal and claims) is live. Two liability consequences are weaker than documented: the waste-inspection standing hit is computed and displayed but never persisted, and an uncontained spill's liability posts once per crop year rather than per tick (F08-01, F08-02). Two smaller year-boundary/severity inconsistencies are also open (F08-03, F08-04).
+- Economic result: no condemned path mints cash; disposal is a bounded loss (2,500–50,000 c per lot, 1,500 c tests, 30,000 c residue fine, 400–350,000 c duty bands, 50,000 c/tick spill cap). Insurance pays only capped, notice-complete, once-keyed indemnities. The liability under-accrual in F08-02 means an ignored spill is cheaper than the documentation implies.
 
-## Enhancement pass
-
-Verdict: **Partially functional -> Partially functional** (no severity change warranted; two
-Medium findings added).
-
-Counts: 1 confirmed, 0 corrected, 0 invalidated, 2 new.
-
-- F-01 re-verified: `LOT_DISPOSAL_COST_CENTS = 2_500` is reused unchanged by postharvest and
-  value-added processing.
-- NEW-01: spill liability is stamped once per spill-year with `alreadyPostedCents: 0`, so the
-  per-tick cap neither accrues the remainder within a year nor remembers what was posted in
-  earlier years.
-- NEW-02: `postEvasionFine` caps the fine at available cash and sets the permanent evasion
-  marker on any partial payment, forgiving the remainder.
+Severity counts: **2 Medium, 2 Low.**
 
 ## Coverage caveats
 
-- Dead-stock, spill, insurance and donation paths were traced to anchors, not executed.
-- 730-day liability/standing claims and `realism_v1` seams were not re-probed.
-- No disposal method, fine, claim code or donation id was invented; only symbols present in the
-  tree are cited.
+- Source-only audit: no 365/730-day replay, so seeded inspection samples, exact spill accruals and standing trajectories are derived from code, not observed.
+- Waste inspection, dead-stock and spill liability are Night paths; only their source wiring is asserted.
+- `feed_diversion` and `custom_slaughter` exist in the shared outlet vocabulary but have no standalone public tool; they are reached only through engine paths (milk outlet, drought advisory) and are not counted as independently reachable outlets.
+- Prior runs in this folder were replaced and not carried forward as truth.
 
-## Files
+## Deliverables
 
-`gate-01…gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+`gate-01`..`gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.

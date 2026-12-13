@@ -1,27 +1,38 @@
 # Stage 8 - Failure modes and recovery
 
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+
+| Failure | Behaviour | Specific? | Non-destructive? | Recoverable? |
+| --- | --- | --- | --- | --- |
+| Insufficient cash for payoff | `INSUFFICIENT_FUNDS` with `requiredCents`, `shortfallCents`, `borrow_operating_line` | Yes | Yes: before posting | Yes |
+| Ineligible collateral | `INELIGIBLE_COLLATERAL` with `record_warehouse_receipt` | Yes | Yes | Yes |
+| Unknown collateral | `UNKNOWN_COLLATERAL` naming machine/structure/lot | Yes | Yes | Choose a real asset |
+| Release without pledge | `NOT_PLEDGED` with `pledge_collateral` | Yes | Yes | Pledge first |
+| Release without payoff | `PAYOFF_REQUIRED` with `pay_off_lien` | Yes | Yes | Pay off first |
+| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` with the next tool; some outlets also mark a covenant breach | Yes | Mostly: no inventory/cash moves at the guarded sites | Yes via release, but the marker persists |
+| Covenant breach | waiver fee, step-up, cure deadline, default if uncured | Yes | Yes: persisted, no throw | Partial: default path is terminal |
+| Caller-forged collateral value | `collateralValueCents` is ignored and echoed | Yes | Yes | n/a |
+| Caller-forged lender rate | `get_lender_status` ignores rate args outside `whatIf`; inside `whatIf` the guarantee rate is caller-influenced but labelled hypothetical | Yes | Yes (read-only) | n/a |
+| Duplicate pledge/release | idempotent marker writers | Yes | Yes | n/a |
+| Bypass sale of pledged lot | Succeeds at the unguarded outlets (LIEN-05) | - | No: collateral is gone | Only through release before the sale |
+
+## Recovery notes
+
+- The blocked-sale path does not consume the lot at guarded outlets; the agent can pay off,
+  release and retry.
+- At the unguarded outlets there is no refusal to recover from; the release marker is never
+  consulted.
+- A covenant default is remembered and terminates the line; the appeal machinery is on the
+  contract-default side, not the covenant side.
+
 ## Evidence matrix
 
-| Failure | Rejection | Source | Non-destructive |
-|---|---|---|---|
-| Unknown collateral | `UNKNOWN_COLLATERAL` | `finance-credit.ts:799-810` | yes |
-| Stored grain without receipt | `INELIGIBLE_COLLATERAL` + `record_warehouse_receipt` | `finance-credit.ts:777-794` | yes |
-| Missing id | `VALIDATION_ERROR` | `finance-credit.ts:757-763` | yes |
-| Release not pledged | `NOT_PLEDGED` | `finance-credit.ts:881-887` | yes |
-| Release without payoff | `PAYOFF_REQUIRED` + `pay_off_lien` | `finance-credit.ts:889-898` | yes |
-| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | `engine/lender.ts:815-825` | yes |
-| Caller-supplied value | ignored + disclosed | `finance-credit.ts:766-773` | yes |
-| Duplicate pledge | idempotent | `engine/lender.ts:640-651` | yes |
-| Duplicate release | marker append gated by `hasLienRelease` | `engine/lender.ts:783-791` | yes |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Refusal codes are specific | `finance-credit.ts`; `lender.ts` | source-verified |
+| Pledge/release are idempotent | marker writers | source-verified |
+| Bypass outlets succeed | `sellSpotLot` callers without guard | source-verified |
 
-## Trace
+## Verdict
 
-Each rejection carries a specific code and returns the original state; recovery is a documented sequence: record receipt (if stored) -> pay off lien -> release lien -> sell. No path was found that mints cash: pledges move no cash, and release only records consent.
-
-## Gap
-
-`whatIf` in `get_lender_status` accepts caller `rating`, `guaranteePct` and `baseRateBps` (`tools/registry/finance.ts:1326-1336`) and returns them in top-level fields (via `lenderReadoutExtras`, `finance.ts:1355-1364`, spread at `:1422-1424` and `:1462-1464`). The response is marked `basis: 'hypothetical'`, but those top-level fields are not individually labelled. Correction from the enhancement pass: the echoed fields are `rating`, `standingBand` and `guarantee` (plus `lineLimit`/`rollover` from caller `tierCapCents`/`day`); top-level `rateBps` at `:1474-1478` is computed from the persisted rating and is not caller-influenced.
-
-## Stage verdict
-
-**Partially functional.** Recorded-path rejections are excellent; the `whatIf` echo is a misleading seam.
+Partially functional: individual refusals are specific and non-destructive, but the bypass outlets have no refusal to recover from.

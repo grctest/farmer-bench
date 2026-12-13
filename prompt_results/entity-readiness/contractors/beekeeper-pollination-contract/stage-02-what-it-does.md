@@ -1,49 +1,14 @@
-# Stage 2 — What it actually does vs what it only records
+# Stage 2 - What it actually does versus what it only records
 
-**Gate verdict: Fully functional** (source-verified).
+Verdict: **Fully functional** (the contract has real colony and field effects).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Trace | Evidence |
 |---|---|---|
-| Exposed | Pass | `accept_contract` action on `manage_bees`. |
-| Reachable | Pass | Requires an offer, living colonies and cash for the deposit. |
-| Executed | Pass | Handler builds a contract, reserves colony IDs and writes seams. |
-| Effective | Pass | Rented hives enter the flowering pollination factor. |
-| Observable | Pass | `inspect_contracts` returns contracts; apiary observation projects seams. |
-| Settled / durable | Partial | See stage 10 (payout differs from quote). |
-| Repeatable | See stage 12. | |
-
-## Trace
-
-- **Tool / schema:** `manage_bees action=accept_contract` with `offerId`,
-  `hiveCount`, optional `fieldId`/`cropId` (`registry-apiary-contracts.ts:318-322`).
-- **Handler:** selects unreserved living colonies and binds their IDs
-  (`registry-apiary-contracts.ts:400-423`); records
-  `status: accepted`, `direction: rent-out`, `settlementRisk`, `feePosted`,
-  `feeDepositCents`, `coverageShortfall` (`451-474`).
-- **Apiary seams:** each colony's seam is set to the contracted field at
-  signing (`477-489`), so delivery is not a paper record.
-- **Engine mutation:** `activePollinationContractColonyIds`
-  (`src/farmbench/engine/bees.ts:751-767`) excludes rented colonies from the
-  on-farm pool (`agronomy.ts:1237-1244`) and `rentedHivesForField`
-  (`bees.ts:805-831`) credits them to the field; the flowering pollination
-  factor uses `onFarm + rented` (`agronomy.ts:1337-1356`). Harvest also uses
-  rented foraging IDs (`crop-completion-harvest.ts:1085-1099`).
-- **Scheduler / Night:** settlement in the apiary system Night pass
-  (`bees.ts:1564-1870`).
-- **Persisted state / invariants:**
-  `state.apiaryContracts`, `state.apiarySeams`; validated by
-  `assertApiaryContracts` (`invariants-livestock.ts:522-624`) and
-  `assertApiarySeams` (`invariants-foundation.ts:46,552`).
-- **Ledger / NAV:** 25% booking deposit posted at acceptance
-  (`registry-apiary-contracts.ts:438-509`).
-- **Source symbols:** `manageApiaryContracts`, `activePollinationContractColonyIds`,
-  `rentedHivesForField`, `pollinationFactor`.
-- **Evidence class:** source-verified; runtime not re-probed.
-
-## Notes
-
-A contract is not merely recorded: it reserves colony IDs, writes seams and
-changes the pollination multiplier. Settlement quality is covered by stage 10
-and finding BK-2.
+| Contract binds specific colony ids | acceptance selects living, healthy, unreserved colonies and stores `colonyIds` | source-verified: `src/farmbench/tools/livestock/registry-apiary-contracts.ts:385-440` |
+| Colonies move onto the contracted field | apiary seams are updated to the offer's `fieldId` at signing | source-verified: `registry-apiary-contracts.ts:507-525` |
+| Active-contract read reflects it | `activePollinationContractColonyIds` filters accepted contracts by year and day window | source-verified: `src/farmbench/engine/bees.ts:761-776` |
+| Pollination effect consumed | the harvest/completion and agronomy paths use the active rented colony ids for pollination | source-verified: `src/farmbench/engine/crop-completion-harvest.ts:1085,1190`; `src/farmbench/engine/agronomy.ts:1255` |
+| Not only a record | colonies leave on-farm contribution and the field's pollination factor changes during the window | source-verified: `src/farmbench/engine/bees.ts:816-840`; `bees.ts:1088` |
+| Settlement at Night | `createApiarySystem` settles accepted contracts as income/expense with once-keys | source-verified: `src/farmbench/engine/bees.ts:1650-2000` |

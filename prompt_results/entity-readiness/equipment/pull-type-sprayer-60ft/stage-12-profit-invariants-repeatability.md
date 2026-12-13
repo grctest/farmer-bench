@@ -1,33 +1,29 @@
-# Stage 12 - Profit, invariants and repeatability
+# Stage 12: Profit, invariants and repeatability
 
-**Stage question:** Can a fixed-seed year be reconciled through purchase/lease, chemicals, calibration, maintenance, repairs and lay-up against crop protection and ending NAV, including over-application/overlap cost; does a second year persist condition, calibration and residue; do `assertStateInvariants`, `postLedgerEntry` and `runTick` hold?
+Verdict: **Not verifiable** (source-only audit). Technical support is
+source-verified; economic viability is not established.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | n/a | - |
-| Reachable | n/a | - |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | n/a | - |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verifiable | - |
+Declared replay identity (not executed): seed `farmer-bench-audit-sprayer-60ft`,
+ruleset `standard`, opening scenario `default` (40-acre starting lease), horizon
+365 days.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Invariants on post-invoke | `src/farmbench/runner/dispatcher.ts` line 1520 | source-verified | Confirmed |
-| Tick entry | `src/farmbench/engine/tick.ts#runTick` | source-verified | Confirmed |
-| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Confirmed |
-| Persisted condition/calibration/residue | `MachineState`, `FieldState`, hygiene records | source-verified | Confirmed |
-| Fixed-seed 365-day reconciliation | not performed | - | Not verified |
+| Purchase/chemicals/calibration/maintenance/repair/lay-up post to the ledger | `machinery.ts:1267-1285`; `crop-operations.ts:925-980`; `machinery-system.ts:2746-2800`; `machinery-repair.ts:416`; `machinery-system.ts:2530-2545` | One balanced posting per event | source-verified |
+| Crop protection achieved is priced | `sprayControlRecently` → `fieldPestQuality` → yield; harvest grade | Wired, but magnitude is seed/state dependent | source-verified (wiring) |
+| Over-application/overlap cost is real | extra chemical `crop-operations.ts:884-925`; cash waste `machinery-system.ts:1294-1324` | Yes | source-verified |
+| Ending NAV reconciles | `scoreFarmRun` `src/farmbench/engine/scoring.ts:1320`; machinery `814-817` | Derived from persisted state | source-verified |
+| Second-year persistence of condition, calibration date, residue | `MachineState` and sprayer-hygiene records persist; `assertDrinkingWaterCompatibility` style invariants | Fields are persisted state; a second year was not executed | source-verifiable, not proven |
+| Invariants, ledger, tick guards | `assertStateInvariants` `src/farmbench/engine/state/invariants.ts`; `postLedgerEntry` `src/farmbench/engine/ledger.ts`; `runTick` `src/farmbench/engine/tick.ts` | Contracts intact; not driven here | source-verified |
+| Entity profitability | none | Not provable from one seed or a reference margin | not established |
 
-## Trace
+## Technical vs economic
 
-`runTick` -> scheduler -> spray completion -> machinery Night -> ledger -> `scoreFarmRun` -> invariants.
-
-## Source-verified specifics and gaps
-
-- Technical support is established. Economic viability, including the cost of over-application/overlap when calibration lapses, is **not verifiable** without a fixed-seed run; one seed would not prove profitability.
+- Technical: supported end to end in source with the gaps in stages 4, 5, 6, 8
+  and 10.
+- Economic: the 7 ac/h boom covers ground, but the 180-day calibration clock,
+  chemical cost at an over-applied rate and the used-basis haircut all cut
+  margin. Whether a fixed-seed season is profitable needs the declared run;
+  it was not executed in this batch.

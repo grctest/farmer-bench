@@ -1,42 +1,36 @@
-# Stage 08 — Harvest timing: right, too early, too late (oats)
+# Stage 08 - Harvest timing: right, too early, too late (`oats`)
 
-**Stage question:** Are field harvest moisture, drydown, shatter/lodging loss, moisture discount and the 32 lb/bu basis consumed and published so the agent can time the Jul 5–25 harvest?
+- **Verdict:** Partially functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** harvest Jul 5-25; field moisture typically 14-18%, ideal 12.5-13%, safe 12-13%, 32 lb/bu, 16% severe gate; early = drying bill/shrink/immature/low test weight; late = shatter/lodging, sprout, mould from wet harvest; `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture`, `moistureDiscountCents`, `shatterLossFactor`, `lodgingLossFactor` consumed and published; drydown forecast visible; 32 lb/bu used in moisture model and bushel accounting.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | Harvest work order and storage/dry tools registered. |
-| Reachable | ✔ | source-verified | Requires mature stand, machine and PHI clearance. |
-| Executed | ✔ | source-verified | `estimateFieldHarvestMoisturePct` runs in completion. |
-| Effective | ✔ | source-verified | Moisture drives loss, discount and grade. |
-| Observable & recoverable | ◐ | source-verified | Drydown forecast exposure not oats-verified. |
-| Settled & durable | ✔ | source-verified | Moisture/test weight persisted on lot. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`harvest_crop` → `registry-work-order-harvest.ts` → `crop-completion-harvest.ts` → `estimateHarvestMoisture` (`crop-completion.ts:597`) / `estimateFieldHarvestMoisturePct` (`harvest-moisture.ts:30`) → `moistureCoupledHarvestLossPct` (`harvest-moisture.ts:373`) → `shatterLossFactor` / `lodgingLossFactor` (`timing-curves.ts:720/743`) → `harvestGradeForCrop` → lot (moisture, test weight, grade) → `get_field_status`.
+Oats moisture should be estimated and priced, the 32 lb/bu basis should govern bushel math, and a late wet harvest should be dangerous.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Harvest window Jul 5–25 | `oats.json` `harvest.window` | source-verified | Present |
-| Typical 14–18%, ideal 12.5–13, safe 12–13 | `grain-handling.json` oats profile | source-verified | Present |
-| Severe gate 16% | `grain-handling.json` oats `elevator_severe_moisture_pct = 16` | source-verified | Present |
-| 32 lb/bu test weight | `grain-handling.json` oats `test_weight_lb_per_bu` 32 | source-verified | Present |
-| Field moisture estimate | `src/farmbench/engine/harvest-moisture.ts:30` `estimateFieldHarvestMoisturePct` | source-verified | Present |
-| Drydown | `src/farmbench/engine/harvest.ts:250` `drydownMoisture` | source-verified | Present |
-| Moisture discount | `src/farmbench/engine/harvest.ts:300` `moistureDiscountCents` | source-verified | Present |
-| Shatter/lodging | `src/farmbench/engine/timing-curves.ts:720/743` | source-verified | Present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Harvest window | Pass (advisory) | `oats.json` Jul 5-25; not enforced (OA-04) |
+| Moisture bands | Pass | `grain-handling.json` oats typical 14-18, ideal 12.5-13, safe 12-13, severe 16, 32 lb/bu |
+| Field moisture estimate | Pass | `src/farmbench/engine/crop-completion.ts#estimateHarvestMoisture` -> `estimateCalibratedHarvestMoisturePct` |
+| Moisture-coupled loss | Pass | `src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` |
+| Shatter | Pass | `src/farmbench/engine/timing-curves.ts#shatterLossFactor` in `applyHarvestCompletion` |
+| Lodging | Pass | live `src/farmbench/engine/yield.ts#lodgingStressFactor`; `oats` susceptibility 0.8; legacy `lodgingLossFactor` advisory |
+| Moisture discount | Pass | `src/farmbench/engine/harvest.ts#moistureDiscountCents`; `elevatorScaleShrink` |
+| 32 lb/bu in bushel accounting | Pass | `harvestTestWeightLbPerBu` via `grainTestWeightBand` resolves the oats 32 lb/bu profile; lot unit is `bu`; `src/farmbench/core/units.ts#BUSHEL_WEIGHT_POUNDS.oats` = 32 |
+| Drydown forecast | Pass | `get_field_harvest_outlook`; `harvestExplainView` |
+| Sprout / mould | Pass | storage-sensitive flag + storage quality at harvest + `mycotoxinRiskIndex` (stage 11) |
 
-## Source-verified specifics
+## Trace
 
-- The oats grain-handling profile publishes `test_weight_lb_per_bu` 32 and `elevator_severe_moisture_pct` 16; the 32 lb/bu basis reaches grading through `grainTestWeightBand` (`crop-quality.ts:2698`).
-- `moistureDiscountCents` defaults to a 15.5% standard moisture; for oats the 13% ideal is used for the harvest grade ceiling (`grainMoistureBandsForCrop` → `gradeCeilingPct = min(15.5, 13) = 13`), so a 14% lot grades high moisture.
+`harvest_field` -> `createHarvestWorkOrder` -> scheduler -> `applyCropWorkOrderCompletion` -> `applyHarvestCompletion` -> moisture/delay/shatter/lodging -> `harvestToInventory` -> lot -> `settledLotPriceCents`.
 
-## Gaps
+## Findings
 
-- The default `standardMoisturePct = 15.5` in `moistureDiscountCents` is not the oats 13% ideal; if a caller uses the default, oats is under-discounted. This is a **Low/Medium** unit-default observation; the harvest grade path does use 13%.
-- No oats-specific proof that a drydown forecast is published before booking; the preview helper `moistureSettlementPreview` (`harvest.ts:1021`) exists.
+- OA-04 (Medium): the Jul 5-25 oats harvest window is advisory; `src/farmbench/tools/registry-work-order-harvest.ts` enforces `OUTSIDE_HARVEST_WINDOW` only for dry bean, sugar beet or year-offset crops. An out-of-window oats harvest only receives `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning`.
+
+## Notes
+
+No oats-specific shatter constant exists; it uses the generic `shatterLossFactor(moisture, daysDelayed)`, which is live. No runtime probe.

@@ -1,39 +1,28 @@
-# Stage 09 — Winter lay-up and cold start
+# Stage 9: Winter lay-up and cold start
 
-**Stage question:** Does `applyMachineLayUp` charge 8500¢ and change stored state so the roller cannot be hitched mid-winter without an activation path, is exposure capped at 8%/night and 6 nights/year, and is a lay-up reversal / cold-start retry a real non-destructive transition?
+Verdict: **Partial**. Lay-up and cold-start risk are real and reversible; the six-night annual cold-exposure cap is absent.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial (cold soak applies via water-freeze risk; cold start N-A) | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `lay_up_machine`/`unlay_machine`/`draw_machine_from_layup`
+(`src/farmbench/tools/registry/machinery-logistics.ts`) / Night
+`applyMachineLayUp` (`src/farmbench/engine/machinery-system.ts:2476-2599`) →
+`laidUp`/`layUpYearIndex` → cold exposure `applyMachineColdExposure`
+(`2606-2704`) → `machineColdExposureLossPct`
+(`src/farmbench/engine/machinery.ts:1688-1705`) → `coldStartFailureRisk`
+(`1657-1663`) → capability refusals (`machine-capability.ts:181-198, 286-300`).
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Lay-up 8,500¢ and ledger line | `engine/machinery-system.ts:2318`, `:2404-2505` | source-verified | true |
-| Explicit lay-up codes | `tools/registry/machinery-logistics.ts:1394` | source-verified | true |
-| Laid-up blocks activation, `unlay_machine` reverses | `registry-work-order-activation.ts:1351-1360` | source-verified | true |
-| Exposure 8%/night cap | `engine/machinery.ts:1525-1540` | source-verified | true |
-| No hard 6-night cap | `engine/machinery-system.ts:2578-2586` | source-verified | discrepancy |
-| Tankless implement NOT exempt when `winterExposureEligible` is true (it is set at `scenario.ts:600` / `machinery.ts:1158`); cold soak then uses `sprayerWaterFreezeRisk` | `engine/machinery-system.ts:2555-2573` | source-verified | Gap (RL-02 corrected) |
-| Cold-start risk 0.25 | `engine/machinery.ts:1491-1500` | source-verified | true (inapplicable: no fuel tank) |
+| Lay-up 8,500¢ and stored state | `MACHINE_LAY_UP_COST_CENTS` `machinery-system.ts:2390`; posting `2530-2545`; stamps `2556-2558` | Matches | source-verified |
+| Cannot be hitched mid-winter without an activation path | `MACHINE_LAID_UP` refusal with `enablingTool:'unlay_machine'` `machine-capability.ts:181-198` | Yes | source-verified |
+| Exposure capped 8%/night | `machinery.ts:1700-1704` | Matches | source-verified |
+| Capped 6 nights/year | searched `coldExposure`, `MAX_COLD` | Absent; decay `1/(1+0.25×count)` floor 0.1 (`machinery-system.ts:2667-2675`) | source-verified (absence) |
+| Cold-start 0.25 summer diesel in freeze | `machinery.ts:1654-1663` | Matches | source-verified |
+| Lay-up reversal and cold-start retry are real, non-destructive transitions | `unlay`/`draw_machine_from_layup` tools; `COLD_START_REFUSED` `machine-capability.ts:286-300` | Yes: state cleared or retry after refuel/thaw | source-verified |
 
-## Trace
+## Findings
 
-`lay_up_machine` -> shed check -> 8,500¢ -> `laidUp`/`layUpYearIndex` -> activation blocked -> `unlay_machine` -> Night auto lay-up in freezing season -> cold exposure (water-freeze branch for tankless implements).
-
-## Specifics and gaps
-
-- Cold soak applies to the roller too through the tankless water-freeze branch (RL-02 corrected); only cold start is N-A because there is no fuel tank.
-- The six-night cap is not a hard cap (RL-03).
-- The Night pass lays up and charges idle machines automatically, without a `lay_up_machine` request (NEW-01).
+- **COLD-EXPOSURE-CAP** (Medium): no annual cap. Fix: persist and enforce six
+  charged nights per year. Positive: the 7th night charges nothing. Negative: the
+  6th still charges.

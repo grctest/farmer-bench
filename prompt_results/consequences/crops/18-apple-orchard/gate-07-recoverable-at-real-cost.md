@@ -1,15 +1,18 @@
 # Gate 7 — Recoverable at real cost
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
-| Recovery | Reach | Bounded / once-only | Evidence |
-|---|---|---|---|
-| Prune | Dormant window | Once per year | `pruneBlock:446` |
-| Thin | Days 100–160 | Once per year | `thinFruit:497` |
-| Harvest | Bearing only | Once per year (`ALREADY_HARVESTED`) | `:873` |
-| Sell | Lien-clear | Once per lot | `:1058` |
-| Repair/wear | Nightly structure wear | Salvage at resale basis | `removeBlock:1213` |
-| Remove | Any time | One exit posting | `:1236` |
+## Trace tuple
 
-Pruning clears persisted frost injury (a real paid recovery, `:456`). No action
-restores lost yield history or biennial state for free. **Verdict: pass (source-verified).**
+| Element | Evidence |
+|---|---|
+| Public recovery actions | Dormant prune (clears frost injury), thin (corrects load), cooler/irrigation not applicable to fruit, removal at resale, paid disposal |
+| Handler | `pruneBlock`, `thinFruit`, `removeBlock`, `disposePerennialFruitLot` |
+| Cost | Prune 24,000¢/ac; thin 32,000¢/ac; removal returns structure resale; disposal 2,500¢ flat; each charged once per season/year |
+| Bounded once-only | Prune once per dormant season (`lastPruneSeasonStartYear`); thin once per year (`lastThinYearIndex`); disposal removes the whole lot once |
+| Residual damage | Prune clears injury but not lost history/biennial state; re-thinning does not recover a missed window; disposal recovers nothing |
+| Free-credit check | Removal after a same-year harvest charges the salvage it would return (`sameYearRemovalChargeCents`), so establish→harvest→remove is not a free option |
+| Exact source symbol | `pruneBlock`, `removeBlock` |
+| Evidence class | source-verified |
+
+Recovery is paid, bounded and leaves residual damage.

@@ -1,23 +1,40 @@
 # Stage 1 - Identity, catalog and acquisition
 
-**Verdict: Fully functional** (source-verified; not runtime-probed).
+**Entity:** `broiler` ("Broiler"). **Scenario:** seed `farmer-seed-12`, `realism_v1`, 300 chicks, brooder pen, 365 days (chosen, not simulated). Source-verified.
+
+**Stage verdict: Fully functional.** `broiler` is a distinct catalog animal, the 300 minimum and 2,500 cap are enforced on the buy path, 400c/head debits cash, and no caller can mint birds.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Catalog | `src/farmbench/catalog/data/animals/animals.json`: `id: broiler`, `name: "Broiler"`, `units: "300-2,500/batch"`, `housing: "brooder/pen"`, feed starter/grower/finisher, products `meat-chicken` + `manure`, `daily_product_units_per_head: 0`, `purchase_price_cents_per_head: 400` | source-verified |
-| Distinct from layer | `chicken` aliases to `broiler`, `hen`/`layers` to `layer` (`src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES`) | source-verified |
-| Batch bounds | `HERD_MIN_CAPACITY_CAPS.broiler = 300` and `HERD_CAPACITY_CAPS.broiler = 2500` (`src/farmbench/tools/livestock/registry-livestock-sales.ts`); below-min returns `BATCH_BELOW_MINIMUM`, over-cap `HOUSING_CAP_EXCEEDED` | source-verified |
-| Cash gate | Purchase debits 400c/head plus a 3-day starter feed reserve, `INSUFFICIENT_FUNDS` before mutation | source-verified |
-| Provider visibility | `buy_livestock` through `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` | source-verified |
+| Exposed | PASS | `buy_livestock` single livestock-domain entry; `broiler` is an `ANIMAL_IDS` literal. |
+| Reachable | PASS | No ownership prerequisite for a first purchase; cash, batch minimum and species cap checked before mutation. |
+| Executed | PASS | `buyLivestock` creates a herd with a stable id and posts a balanced entry. |
+| Effective | PASS | 400c/head from catalog; `HERD_MIN_CAPACITY_CAPS.broiler = 300`; `HERD_CAPACITY_CAPS.broiler = 2500`. |
+| Observable | PASS | `BATCH_BELOW_MINIMUM` carries `min`; `HOUSING_CAP_EXCEEDED` carries cap/current/requested; `UNKNOWN_SPECIES` for typos. |
+| Settled / durable | PASS | Herd id, head and book value persist. |
+| Repeatable | PASS | A second batch appends to the same herd (with the multi-batch caveat B-F02). |
 
 ## Trace
 
-`buyLivestock` -> catalog species -> integer head -> 300 minimum -> species cap 2,500 -> optional structure capacity -> age for broilers starts at 0 (`curveMaturityDays = 0`, deliberately, so the age clock advances through the 63-day grow-out) -> ledger -> herd created.
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Catalog | `loadAnimalCatalog` | startup | `parseAnimalCatalog` | validates schema and unique ids | n/a | catalog | guide | none | `src/farmbench/catalog/animals.ts#parseAnimalCatalog` | source-verified |
+| Buy | `buy_livestock {species: broiler, head}` | livestock domain | `buyLivestock` | ledger + herd create/append | n/a | `state.livestock[]` | result | cash credit / livestock debit | `registry-livestock-sales.ts#buyLivestock` | source-verified |
+| Min | same | before mutation | `HERD_MIN_CAPACITY_CAPS` | `head < 300` -> `BATCH_BELOW_MINIMUM` | n/a | unchanged | min in data | none | `registry-livestock-sales.ts#HERD_MIN_CAPACITY_CAPS` | source-verified |
+| Cap | same | before mutation | `HERD_CAPACITY_CAPS` + housing capacity | `current + head > 2500` -> `HOUSING_CAP_EXCEEDED` | n/a | unchanged | cap in data | none | `registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | source-verified |
 
-## Findings
+## Findings in this stage
 
-None new. `createLivestockSystem` is not present under that name in the current tree (the herd is created by the acquisition handler, as in the layer audit).
+None.
 
-**Enhancement pass - invalidated:** `createLivestockSystem` does exist at `src/farmbench/engine/livestock.ts:368` and is wired as the tick system from `src/farmbench/engine/systems.ts:194`; the herd is indeed created by `buyLivestock`. The prompt's premise is accurate and no correction is needed.
+## Positive evidence
+
+- `broiler` and `layer` are separate catalog rows with different products, prices and housing; `canonicalSpeciesId` maps the loose alias `chicken` to `broiler` (not to layer), so the identity is distinct rather than collapsed.
+- The purchase age for broilers is deliberately 0 (`curveMaturityDays = 0`), so the 63-day grow-out is reachable by elapsed time.
+- Starter feed and water reserves are charged at purchase; an unfunded purchase is rejected with `enablingTool: borrow_operating_line`.
+
+## Negative evidence / gaps
+
+- The catalog `daily_product_units_per_head` for broiler is 0, so no daily product accrues; all value must come from a sale. This is correct for a meat batch but means an agent that forgets to sell has no income.

@@ -1,51 +1,46 @@
-# Yard-runoff ditch-contamination farmer — agentic readiness audit
+# Yard-runoff ditch-contamination farmer - agentic readiness audit
 
-Narrow environmental lens: rain on an uncontained yard routes effluent toward the ditch and
-raises contamination risk through a single conveyance share.
+Source audit of one narrow environmental lens: rain on an uncontained yard routes effluent
+toward the ditch and raises contamination risk through a single conveyance share. Field
+erosion is covered elsewhere; this audit covers yard routing.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime: **not re-probed**.
-
-## Overall verdict
-
-**Not functional** for the yard-runoff lens. The routing helper computes a real share, but it
-is never enabled in live play: the only Night caller (`scheduler/index.ts:2100-2106`) passes
-no containment input, so `advanceDrainageNight` defaults to `yardRunoffTowardDitch: false,
-contained: true` (`automation.ts:312-313`) and `yardRunoffRouting` always returns
-`routedToDitch: false` (`tile-drainage.ts:695-697`). Even if enabled, the only effect is a
-notice (`automation.ts:321,373-390`); the computed `contaminationRisk` is discarded and never
-becomes a violation, complaint, cash cost or NAV change.
+**Overall verdict: FAIL WITH FINDINGS on the agentic loop, PASS on the helper math.** The
+routing helper, conveyance share and sediment curve are correct pure functions, and the
+waterway sediment path is consumed by live agronomy. But the only Night caller invokes
+`runNightAutomations` without any containment input, so `yardRunoffTowardDitch` is always
+false and `contained` always true: `yardRunoffRouting` can never route to the ditch, the
+computed contamination risk is never consumed, and no complaint can follow. There is also
+no yard containment state or tool for the agent to act on.
 
 ## Technical vs economic result
 
-- Technical: helper and conveyance math are source-verified; the yard leg is unreachable and
-  consequence-free.
-- Economic: no yard-runoff cost can settle in a fixed-seed wet year, so there is no
-  contained-vs-uncontained counterfactual to price. Not runtime-probed.
+- **Technical:** helper math works; the agent-facing loop is dead at the caller. Findings:
+  1 High, 2 Medium, 2 Low, all source-verified.
+- **Economic:** no standing or compliance cost can be realized from yard runoff today.
+  Runtime was **not re-probed**.
 
-## Enhancement pass
+## Fixed setup
 
-Original verdict -> enhanced verdict: **Not functional -> Not functional** (unchanged; all five
-findings re-verified, F78-5 re-graded Medium, one new Medium added: drainage Night reads
-regime-blind `dailyWeather`). Counts: **4 confirmed / 1 corrected / 0 invalidated / 1 new**.
-Runtime not re-probed; see `verification.md`.
+Seed 1 (as suggested), standard opening, 365-day horizon, read from source only. No live
+model provider, no dispatcher probe, no game run.
 
-## Stage index
+## Index
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Not functional |
-| 2. Routing | [stage-2-routing.md](stage-2-routing.md) | Partially functional |
-| 3. Conveyance | [stage-3-conveyance.md](stage-3-conveyance.md) | Partially functional |
-| 4. Consequence | [stage-4-consequence.md](stage-4-consequence.md) | Not functional |
-| 5. Profit | [stage-5-profit.md](stage-5-profit.md) | Not functional |
+| Document | Stage | Headline |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Orientation | No yard containment/ditch readout; drainage risk shows waterway only |
+| [02-routing.md](02-routing.md) | Routing | Helper derives share from rain and containment, but the only caller hardcodes contained |
+| [03-conveyance.md](03-conveyance.md) | Conveyance | Waterway conveyance/sediment is live for fields; yard mass is not linked to it |
+| [04-consequence.md](04-consequence.md) | Consequence | No contamination event or complaint follows; notice-only at best |
+| [05-profit.md](05-profit.md) | Profit | No realized cost; no contained-vs-uncontained counterfactual |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 5 findings: 1 High, 2 Medium, 2 Low |
+| [verification.md](verification.md) | Verification | What was checked, how, and what was not re-probed |
 
-## Findings
+## Findings by severity
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 0 Low
-(original header said 1 Low; F78-5 was labelled Low/Medium and is re-graded Medium), plus 1 new
-Medium from the enhancement pass.
-
-## Verification
-
-See [verification.md](verification.md).
+- Critical: 0
+- High: 1 (YRD-01 containment hardcoded at the only Night caller)
+- Medium: 2 (YRD-02 no yard containment state or tool; YRD-03 contamination risk has no
+  priced consequence or complaint)
+- Low: 2 (YRD-04 yard mass not linked to waterway conveyance; YRD-05 no paired
+  contained-vs-uncontained lens)

@@ -1,19 +1,20 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-**Verdict: Pass (source-verified).**
+Decay, write-down, spoilage, reserve draw, outage and debt worsen under explicit
+clamps and integer settlement.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Repeated storms, ongoing wear, sustained outage, low tank condition |
-| Handler | `applyStructureWeatherDamage` (`infrastructure-assets.ts:1233`), `applyFloodAssetExposure` (`:1641`), `tankLeakLossLitres` (`fuel-pricing.ts:192`), `advancePowerNight` (`power-system.ts:342`) |
-| Engine mutation | condition clamped `>= 0` (`:1274`); storm damage `<= 40`; flood `<= 15` (+10 runoff); leak `(40-condition)*2`; outage `<= 30` days |
-| Scheduler / Night caller | Night wear and power ticks |
-| Persisted state | condition, fuel quantity, outage days |
-| Observation | damage/leak notices |
-| Recovery action | repair/sandbag/refuel |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | integer cents; `tankLeakContainmentCostCents` requires a safe integer |
-| Exact source symbol | `MAX_STORM_STRUCTURE_DAMAGE_PCT`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` |
-| Evidence class | source-verified |
+## Bounded curves (source-verified)
 
-Decay, write-down, spoilage, reserve draw and outage all worsen under explicit clamps and integer settlement.
+- Storm damage capped at `MAX_STORM_STRUCTURE_DAMAGE_PCT` (40) and flood at
+  `MAX_FLOOD_EXPOSURE_DAMAGE_PCT`; condition floors at 0.
+- `failedStorageSpoilageFactor` adds bounded steps (0.25 each) capped.
+- Fuel reserve floor `FUEL_TANK_RESERVE_L` (5 L); leak litres and settlement bounded
+  by tank content.
+- Outage days capped at `MAX_OUTAGE_DAYS` (30); generator fuel exhaustion notice.
+- Protected-structure energy is a fixed nightly cents per kind.
+- Structure wear is a bounded monthly step; repair gain capped per call.
+- Deferred upkeep debt is time-weighted with a yearly cap.
+
+## Verdict
+
+Progressive and bounded. One silent path (F2).

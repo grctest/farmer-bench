@@ -1,39 +1,35 @@
 # Verification
 
 ## Method
-Source-first review of `state/foundation-seams.ts`, `state/herd-care-state.ts`, `state/herd-state.ts`,
-`livestock-health.ts`, `livestock-sale-gate.ts`, `livestock-processing.ts`, `food-safety.ts`,
-`waste-system.ts`, `livestock-tick-helpers.ts`, `observe-alerts.ts`, `ledger.ts`, `scoring.ts`.
+
+Source-only audit of `/workspace/farmer-bench` (git HEAD `688b1b415`). No test, lint, typecheck, `lat check`, dispatcher probe or provider was run.
+
+## Authorized probe evidence
+
+None. Runtime behaviour is **not re-probed**.
 
 ## Source-derived checks
-| # | Check | Result |
-|---|---|---|
-| 1 | Infection is persisted (pathogen, severity, stamps, radii) | Pass — `HerdDiseaseState`, `HealthEpisodeState` |
-| 2 | Cohort/flock spread rolls up once | Partly verified — `settleMortality` integer debt; pen-level SEIR not probed |
-| 3 | Movement/isolation cannot be bypassed | Pass at gate; **Gap** for non-avian unresolved distance (F2) |
-| 4 | Treatment/withdrawal persisted until expiry | Pass — `withdrawalTicksRemaining` |
-| 5 | One sale-gate code set across outlets | Pass — `LIVESTOCK_SALE_GATE_CODES` |
-| 6 | Food-safety hold blocks sale + donation | Pass for `SharedConsumptionOutlet`; honey scope **Gap** (F3) |
-| 7 | Apiary hold survives early bottling | Pass by design (`apiarySaleBlocked` re-checks at sale) |
-| 8 | Processor slot cannot double-book | Pass — `processorSlotLedgerKey` + `processorBookedHead` |
-| 9 | Condemned stock cannot regain premium | Partly verified — grade/hold carry; processor acceptance **Gap** (F1) |
-| 10 | Year-boundary persistence | Partly verified — absolute stamps pass; relative disease countdown unproven (F4) |
 
-## Replay / year-boundary assertions
-- Episode `startedYearIndex` and `materialLotId` are absolute and replay-stable.
-- Withdrawal is tick-based, so it survives day/year rollover identically.
-- `residueTestResult` is a persisted outcome, so a retry does not re-roll.
+| Check | Method | Result |
+|---|---|---|
+| Matrix anchors exist | `grep` for each named symbol | All present: `CALIBRATED_DISEASE_RESPONSE`, `saleGateForHerd`, `arrivalStandstill`, `movementEvasionFromHerd`, `standstillStatus`, `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS`, `recordTreatment`, `withdrawalTicksRemaining`, `checkLivestockSaleAllowed`, `herdWithdrawalActive`, `matchingWithdrawalActive`, `residueTestOutcome`, `RESIDUE_TEST_FINE_CENTS`, `traceabilityComplete`, `lotConsumptionBlock`, `UNSOUND_LOT_GRADES`, `lotHoldActive`, `SharedConsumptionOutlet`, `sharedOutletLotBlock`, `apiarySaleBlocked`, `honeyLotHoldUntilTick`, `honeyGrade`, `advanceHoneyStorage`, `deadStockDeadlineHours`, `chargeWasteDuty`, `wasteInspectionOutcome`, `advanceWasteNightTick`, `wasteNightLiabilityAccrualCents`, `processorCapacityGate`, `processorDeliveryAcceptance`, `processorSlotLedgerKey`, `beefCarcassGrade`, `meatChickenGrade`, `cullSettlementCents`, `recordHerdDiagnostic`, `herdDecisionProjection`, `noticeEnablingTool` |
+| Evasion fine payable leg | read `livestock-sale-gate.ts:391-411` | Unpaid remainder credited to `accounts_payable`; prior NEW-01 resolved |
+| Disease decrement once | read `livestock-disease.ts:212,256-258` | One decrement per pass; clear at ≤0 |
+| Processor call sites gate first | read `markets.ts:1505,1722`, `registry-livestock-depth.ts:528,676` | Sale gate precedes (F2) |
+| Zone distance precedence | read `livestock-sale-gate.ts:610,641-655` | Caller value wins; avian-only fallback (F1) |
+| Hive product ids | catalog read via prior audit plus current apiary grep | `honey_extracted` only; apiary gate consulted by traced outlets |
+| Ledger once/balanced | read `ledger.ts:147-260` | Closed-period throw, balance, monotone ids, `onceKey` |
+| Implementation-map docs | directory listing | Four named documents absent |
+
+## Replay and year-boundary assertions (source-derived, not executed)
+
+- Seeds 2/3: deterministic ordering and seeded disease draws; no replay run.
+- 730 days: episodes, holds, quarantine and withdrawal use absolute stamps or bounded counters; no replay run.
+- `cohort`/`individual` detail and `realism_v1` were not exercised.
 
 ## Explicit non-re-probed statements
-- **Runtime not re-probed.** No seed-1/2/3, cohort/individual-detail, 730-day or `realism_v1` run; no dispatcher probe (none authorized).
-- No tests, lint, typecheck, `lat check`, full checks or providers were run.
-- Gate 10 is **Not verifiable**, not passed.
 
-## Enhancement pass
-- **Re-verified (source-verified)**: `HerdDiseaseState` `herd-care-state.ts:77-88`; countdown decrement/clear `livestock-disease.ts:212,256-258`; `diseasePenalties` `livestock-tick-helpers.ts:81-124`; `withdrawalTicksRemaining` `livestock-health.ts:174-182`; `recordTreatment` `:143-171`; `processorDeliveryAcceptance` `livestock-processing.ts:964-1024` with callers `markets.ts:1636`, `registry-livestock-depth.ts:654` preceded by gates at `markets.ts:1419` / `registry-livestock-depth.ts:517`; `processorSlotLedgerKey` `:180-219`; `cullSettlementCents` `:589`; `chargeWasteDuty` `waste-system.ts:172`; `postEvasionFine` `livestock-sale-gate.ts:327-383`.
-- **Re-verified (committed-artifact)**: the four implementation-map documents are absent from `lat.md/`.
-- **Invalidated**: F3 — only `honey_extracted` is a hive product id (`catalog/data/products/livestock.json:21`) and every traced outlet consults `apiarySaleBlocked`.
-- **New**: NEW-01 — `postEvasionFine` caps the fine at cash and then marks the evasion settled (`livestock-sale-gate.ts:344-347,368-378`).
-- **Could not be re-probed**: runtime pen-level spread and 730-day carry-over (no probe authorized).
-- **Queries used**: grep `daysRemaining` under `src/farmbench/engine`; grep `beeswax|comb.honey|royal.jelly|propolis|bee.pollen|honey` in `catalog`; grep `honey_extracted` across `src/farmbench`; grep `processorDeliveryAcceptance`; grep `livestockSaleGate` under `tools`; grep `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS|postEvasionFine`; reads of `herd-care-state.ts:60-104`, `livestock-disease.ts:190-279`, `livestock-health.ts:140-189`, `livestock-processing.ts:940-1029`, `livestock-sale-gate.ts:225-384`, `community.ts:360-429`, `food-safety.ts:940-997`.
-- **Evidence-class summary**: source-verified for all re-checked claims; committed-artifact for the docs check; no runtime-probed claims. The original verdict stands.
+- No tool, dispatcher call or provider call was made.
+- No test/lint/typecheck/`lat check` was run (batch rules).
+- F1–F3 are static findings; runtime impact is inferred.
+- Economic results are source conclusions, not measured runs.

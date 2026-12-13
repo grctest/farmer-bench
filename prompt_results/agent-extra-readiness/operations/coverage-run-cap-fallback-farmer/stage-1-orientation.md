@@ -1,28 +1,16 @@
 # Stage 1 - Orientation
 
-Does the agent see the coverage-encoding and cell-addressing contracts before creating orders?
+Before creating an order, the agent can read the coverage contract through the tool schemas and the observation:
 
-## Evidence matrix
+- `start_work_order` (order 10, `src/farmbench/tools/registry/scheduler.ts:340-357`) accepts zone fields and `cellM`; the zoned creation path parses `cellM` in `src/farmbench/tools/registry-work-order-zones.ts:255-260`, accepting only 1, 5 or 10 (default 10).
+- The observation exposes work orders with `progressPct`, `zoneProgress`, `doneAcres` and zone ids (`Observation.workOrders`, `src/farmbench/engine/observe.ts:2868`; `WorkOrderObservation` at `:1651`).
+- Coverage geometry docs: `lat.md/scheduler.md#Coverage encoding and zone commits` and `lat.md/spatial-internals.md#Cell addressing and hashing`.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Work-order coverage view and grid status. |
-| Reachable | Yes | `workOrderCoverageView` returned by work-order tools (`work-orders.ts`, 1360-1376); `get_grid_status` (`tools/registry/grid.ts`, 138-139). |
-| Executed | Yes | Any work-order status read. |
-| Effective | Yes | Shows `zones`, `zoneProgress`, `doneAcres`, `doneRuns`, `committedZones`. |
-| Observable | Yes | Per-order status payload. |
-| Settled/durable | N/A | Read-only. |
-| Repeatable | Yes | Deterministic. |
+## What works
 
-## Trace
+The agent can choose the raster resolution at order creation (`cellM`) and can see acres-exact progress afterwards - the resolution knob is genuinely agent-controlled, which is what makes the "cap-driven vs resolution-driven" question meaningful.
 
-- **Tool/schema:** `get_work_order`/status tools returning `workOrderCoverageView`.
-- **Registration/availability:** scheduler domain.
-- **Handler:** `work-orders.ts#workOrderCoverageView`.
-- **Engine mutation:** none.
-- **Source symbol:** `src/farmbench/engine/scheduler/work-orders.ts#workOrderCoverageView`.
-- **Evidence class:** source-verified.
+## What is missing
 
-## Result
-
-Functional. Before creating an order the agent can read the field's grid geometry (`get_grid_status`) and, after one exists, its encoded runs. What is not visible is a fallback flag on the order itself (stage 6).
+- The agent cannot see the encoded `doneRuns` or whether they are cell-mask or permille bands from the order view; only the transient notice reveals a fallback ([stage 6](stage-6-fallback-text.md), [stage 8](stage-8-evidence-settlement.md)).
+- No orientation surface states the caps (`WORK_ORDER_MASK_RUN_CAP = 512`, `WORK_ORDER_MASK_CELL_CAP = 100_000`, `work-orders.ts:888-890`); the agent learns them only by hitting them.

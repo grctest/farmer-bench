@@ -1,32 +1,25 @@
 # Stage 7 - Profit
 
-Can skilled, under-skilled, repeated, skipped and complicated procedures be compared through welfare, production, sale access, cash and NAV?
+Compare skilled, under-skilled, repeated, skipped, and complicated procedures through welfare, production, sale access, cash, and NAV.
+
+Verdict: **Not established** (source-verified economics only; no run).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Evidence | Class |
 |---|---|---|
-| Exposed | Pass | Costs, welfare delta and complication flag are published per procedure (`src/farmbench/engine/routine-husbandry.ts:39-102`). |
-| Reachable | Pass | All economic levers are reachable from the tool surface except `pen_cleaning`. |
-| Executed | Pass | Cash posts and welfare/sale multipliers update. |
-| Effective | Pass (mechanism) | Procedure history changes realized sale price and welfare. |
-| Observable/recoverable | Partial | Cash and multiplier are observable; follow-up cost is not. |
-| Settled/durable | Pass | Ledger settles each procedure. |
-| Repeatable/economical | **Not verifiable** | Source arithmetic cannot prove the persona is profitable; no fixed-seed 365-day run was made. |
+| Cash out | `costCents` per head plus a 50% complication surcharge (`src/farmbench/engine/routine-husbandry.ts:262-265`, `:310-330`). |
+| Welfare | `welfareDelta` raises health, a complication lowers it by 5 (`:335-350`); welfare index reads the procedure score (`src/farmbench/engine/livestock-welfare.ts:198`). |
+| Sale access | Withdrawal blocks sale for 14 days after a complication (`src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining`). |
+| Sale price | `procedureAdjustedSaleCents` scales realized price by the procedure multiplier (`src/farmbench/engine/livestock-sale-gate.ts:151`, `:499`; `src/farmbench/tools/livestock/registry-livestock.ts:2618-2620`). |
+| Production | Health and welfare feed milk/egg/gain in the livestock tick. |
+| NAV | Herd value plus inventory plus structures (`src/farmbench/engine/scoring.ts`). |
+| Terminal 365-day state | No run executed. |
 
-## Trace
+## Sketch (source-derived, not a run)
 
-- Public tool/action: procedure actions plus livestock sale tools.
-- Registration/availability: `HUSBANDRY_ACTION_HANDLERS`, sale gate.
-- Handler: `routineProcedureHusbandry`, `procedureAdjustedSaleCents`.
-- Engine mutation: cash, procedures, welfare inputs.
-- Scheduler/Night caller: withdrawal clock only.
-- Persisted state/invariants: procedures, cash, ledger.
-- Observation/alert: procedure multiplier.
-- Ledger/NAV: per-head integer cost; complication surcharge; sale multiplier.
-- Source symbols: `src/farmbench/engine/livestock-welfare.ts#procedureSaleMultiplier`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
-- Evidence class: source-verified for mechanism; economic result not re-probed.
+A clean procedure adds +0.05 to a score that starts at 0.5 and is capped at 1, so a few clean procedures raise the sale multiplier materially; one complication costs 0.12 plus a 50% surcharge plus a 14-day sale block. Under-skilled hands are refused before spending, so the main economic lever is complication avoidance (skill/certification) rather than volume. These are model constants, not validated returns.
 
-## Notes
+## What a run would need
 
-Skilled versus under-skilled is a hard gate (`SKILL_TOO_LOW`), so under-skilled procedures fail rather than produce a cheaper worse outcome. Repeated procedures keep raising the score until the 365-day recency window and the 20-record cap limit returns. Skipped procedures earn no welfare or price benefit. Complicated procedures cost 1.5x and carry withdrawal. Whether the fees pay back within one season cannot be established without a run.
+Seed 1, current ruleset, "standard diversified farm", 365 days, five herds matched by species: owner-performed, skilled worker, under-skilled refused, repeated same-day, and skipped. Metrics: complications, treatment cost, sale multiplier at sale, production, cash, NAV.

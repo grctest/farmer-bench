@@ -1,17 +1,29 @@
 # Gate 7 — Recoverable at real cost
 
-Verdict: **Partial**.
+**Gate verdict: PARTIAL.** Aerate, dry, move, bait, inspect and repair are reachable and bounded; dust cleanup and dryer service are not.
 
-| Recovery | Reachable? | Cost | Symbol | Evidence |
+## Recovery comparison (source-verified)
+
+| Recovery | Tool | Cost | Bounded effect | Once guard |
 |---|---|---|---|---|
-| Aerate | yes (`manage_storage` `aerate`) | fan 120¢/h | `aerateStorage` (`tools/registry/storage.ts:1226`) | source-verified |
-| Re-dry | yes (`dry_batch`) | drying fee + fuel (fuel only if dryer exists) | `dryBatch` (`tools/registry/storage.ts:793`) | source-verified |
-| Move/isolate | yes (`manage_storage` `move`) | co-storage isolation 500¢ posted once keyed | `moveStorageLot` (`:1393`) | source-verified |
-| Prep/bait | yes (`prep_bin`, `bait`) | 2,500¢ prep, 4,000¢ bait | `prepBin` (`:514`), `baitStoragePests` (`engine/storage-logistics.ts:510`) | source-verified |
-| Inspect/repair asset | yes | asset repair cost | `repair_infrastructure_asset` (`tools/registry/infrastructure.ts:247`) | source-verified |
-| Repair structure | yes, but needs a completed loader construct order | resale-proportional | `repair_structure` (`tools/registry/machinery-repair.ts:407`) | source-verified |
-| Clean dust | **no live caller** | `STORAGE_DUST_CLEANUP_COST_CENTS` | `cleanStorageStructure` (`engine/infrastructure-assets.ts:2103`) | source-verified |
-| Service dryer | **no live caller** | `DRYER_SERVICE_COST_CENTS` | `serviceDryer` (`engine/infrastructure-assets.ts:2514`) | source-verified |
-| Service-adjusted dryer batch | **no live caller** | commercial schedule | `dryerServiceAdjustedBatch` (`engine/infrastructure-assets.ts:2399`) | source-verified |
+| Aerate | `manage_storage {aerate}` | fan hours / power | lowers equilibrium moisture, records metadata | per call |
+| Dry | `manage_storage {dry_batch}` | fee (catalog rate) + fuel | removes moisture, clears wet clock and loss share | `dryerBatchOnceKey` / `dryerBatchFeeOnceKey` |
+| Refuel dryer | `manage_storage {refuel_dryer}` | delivered fuel price | tops up persisted tank | fuel ledger |
+| Move lot | `manage_storage {move}` | none | transfers to another structure with capacity | capacity check |
+| Prep bin | `manage_storage {prep_bin}` | 2,500c + 2 owner hours | fresh prep multiplier for 180 days | year stamp |
+| Bait pests | `manage_storage {bait}` | 4,000c | resets/knocks down pests for 90 days | fresh-day stamp |
+| Inspect/repair infra | `inspect_infrastructure_asset`, `repair_infrastructure_asset` | repair quote | clears failed flag | asset record |
+| Enter bin | `manage_storage {enter_bin}` | n/a (safety) | measures atmosphere, records entry | per day |
+| Isolate co-storage | `manage_storage` isolation | 500c | clears stamp for the moved lot | once key |
+| Clean store | **not exposed** | n/a | n/a | n/a |
+| Service dryer | **not exposed** | n/a | n/a | n/a |
 
-Grep across `src/farmbench` for `cleanStorageStructure|serviceDryer|dryerServiceAdjustedBatch|authorizeStorageEntry` returns only their definitions. A broken dryer makes `dryBatch` return `DRYER_BROKEN` with `enablingTool: 'repair_dryer'` (`tools/registry/storage.ts:857`), but no `repair_dryer` tool exists. This is finding F1.
+## Bypass check
+
+- Caller moisture/grade labels are ignored: drying reads the lot and catalog profile; storage capacity re-derives from state.
+- Drying is once-keyed, so a replay cannot double-credit shrink or double-post fuel.
+- Dust cleanup cannot be bypassed or performed: no free restoration and no paid restoration.
+
+## Evidence
+
+Source-verified; integer cents.

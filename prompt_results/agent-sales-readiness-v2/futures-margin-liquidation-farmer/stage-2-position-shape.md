@@ -1,32 +1,48 @@
 # Stage 2 - Position shape
 
-Does `FuturesPosition` carry quantity, entry price and margin fields that settlement reads?
+Does `FuturesPosition` carry quantity, entry price and margin fields that
+settlement reads?
+
+**Verdict: Functional, with one stale comment.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Position carries qty, entry, margin, expiry | `FuturesPosition` `src/farmbench/engine/markets.ts:101-122` | source-verified | Pass |
-| Settlement reads margin | `futuresSettlementEntries(position.marginCents, ...)` `src/farmbench/engine/market-system.ts:1280`, `:1815`; `src/farmbench/tools/registry/markets.ts:1228-1231` | source-verified | Pass |
-| Settlement reads entry price and expiry | `futuresMarkPriceCents` `src/farmbench/engine/markets.ts:664-693` | source-verified | Pass |
-| Margin-call fields are persisted | `marginCallDeadlineDay`, `marginCallYearIndex` `markets.ts:118-121` | source-verified | Pass |
-| Position stores last mark | `markCents`, `unrealizedCents`, `lastMarkDay` `markets.ts:110-117` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Fields | `id`, `crop`, `expiryDay`, `expiryYearIndex`, `quantityBu`, `side`, `entryPriceCents`, `marginCents` | `src/farmbench/engine/markets.ts:97-125` |
+| Mark fields | `markCents`, `unrealizedCents`, `lastMarkYearIndex/Day` | `src/farmbench/engine/markets.ts:110-119` |
+| Call fields | `marginCallDeadlineDay`, `marginCallYearIndex` | `src/farmbench/engine/markets.ts:120-124` |
+| Settlement reads | expiry, quantity, side, entry, margin | `src/farmbench/engine/market-system.ts:1197-1236`, `:2000-2075` |
+| Maintenance reads | mark, entry, quantity, side, margin | `src/farmbench/engine/market-system.ts:1356-1430` |
 
 ## Trace
 
-- Shape: `id`, `crop`, `expiryDay`, `expiryYearIndex`, `quantityBu`, `side`, `entryPriceCents`, `marginCents`, optional mark/unrealized/last-mark and margin-call fields.
-- Handler: `buy_futures` constructs the record at `src/farmbench/tools/registry/markets.ts:1135-1148`.
-- Engine mutation: `markFuturesToMarket` writes mark fields (`market-system.ts:1725-1756`); `enforceFuturesMaintenance` writes/clears call fields (`:1219-1314`).
-- Settlement: close (`registry/markets.ts:1216-1231`), expiry (`market-system.ts:1800-1816`), liquidation (`:1280`), roll (`registry/advanced-systems.ts:1247-1302`).
+Every field is consumed:
+`quantityBu`/`entryPriceCents`/`side` price P&L; `marginCents` is released;
+`expiryDay`/`expiryYearIndex` drive settlement and the term-structure mark;
+the call fields drive liquidation; the mark fields are refreshed nightly.
+
+The interface doc comment says "8% initial, 4% maintenance"
+(`markets.ts:100-101`) while the live constant is
+`FUTURES_MAINTENANCE_MARGIN_RATE = 0.06` (`markets.ts:127-134`). The constant
+is the authority; the comment is stale (FM-2, Low).
 
 ## What works
 
-Every field settlement needs is on the persisted position; there is no hidden per-position side table.
+- Position shape is complete for settlement, marking and liquidation.
 
 ## What is broken
 
-No shape defect found. The mark fields are optional and are re-derived when absent, which is safe.
+- Stale doc comment (4% vs 6%).
+- `marginFloorCents` is persisted by `markFuturesToMarket`
+  (`market-system.ts:1985-1993`) but is not declared on the interface and is
+  read nowhere (FM-3, Low).
 
-## How to fix
+## Fix
 
-Nothing required for shape. Keep the optional fields optional so older snapshots migrate by re-derivation.
+Update the comment to 6% and either declare `marginFloorCents` on
+`FuturesPosition` or drop it from the persisted mark.
+
+## Evidence class
+
+source-verified.

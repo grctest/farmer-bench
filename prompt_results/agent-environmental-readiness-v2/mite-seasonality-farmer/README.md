@@ -1,49 +1,44 @@
-# Mite-seasonality farmer - environmental readiness audit
+# Mite-seasonality farmer - re-audit of current source
 
-Audit of FarmBench Varroa seasonality and treatment for a honey-focused apiary: mite pressure
-should track warm brood-rearing months and treatment must be effective, guarded and consequential.
-
-## Fixed evidence setup
-
-- Seed `42`, current ruleset, "standard diversified farm", 365 days.
-- Runtime: **not re-probed** (no provider, dispatcher probe, tests, check chain or lat CLI).
+Fresh source-only audit for the lens: Varroa pressure should track warm
+brood-rearing months, and mite growth should be seasonal rather than a flat
+constant. No app run, dispatcher probe or live provider was used.
 
 ## Overall verdict
 
-**Partially functional.** Mite growth is genuinely seasonal, treatment knocks mites down and
-imposes a real 56-day withdrawal, forced treatment condemns standing honey and docks standing, mite
-load feeds colony health and winter loss, and condemned honey is blocked from sale with a recovery
-tool. The remaining problems are observability and threshold consistency: the mite alert ignores
-season, four different mite thresholds are used across the alert, tool, health and winter-risk
-paths, and the tool never publishes a forward threshold-day projection.
+**PARTIAL** - mite growth is genuinely seasonal (a warm-brood bell curve plus a
+thermal term and a winter floor), treatment reduces mites and imposes a real
+withdrawal, and forced treatment condemns honey and docks standing. But the
+treatment window does not suppress mite growth while it runs, the seasonal
+constant's day basis is undocumented, and the threshold forecast is a stub. No
+blocking dead end was found.
 
-**Technical result:** the treatment loop works; the advisory layer is inconsistent.
-**Economic result:** not re-probed; no fixed-seed profitability claim is made.
+- Technical: `MITE.SEASONAL.GROWTH` works (caller multiplies by
+  `varroaSeasonFactor * MITE_SEASONAL_GAIN`); `MITE.TREAT` works with a
+  caveat; `MITE.FORCED` works; `MITE.FORECAST` is missing.
+- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
+  ("runtime not re-probed").
 
-## Enhancement pass
+## Findings by severity
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
-Re-derived against current `src/farmbench`: 3 findings confirmed, 1 corrected (F39-3 scope), 0
-invalidated, 1 new (NEW-01, Low). Mite growth, treatment, withdrawal, condemnation and sale-block
-mechanics re-verified in source; runtime not re-probed. See
-[verification.md](verification.md#enhancement-pass).
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 3 |
+| Low | 2 |
 
-## Stages
+See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
-1. [Orientation](stage-1-orientation.md)
-2. [Mite growth](stage-2-mite-growth.md)
-3. [Treatment](stage-3-treatment.md)
-4. [Forced treatment](stage-4-forced-treatment.md)
-5. [Colony impact](stage-5-colony-impact.md)
-6. [Sale](stage-6-sale.md)
-7. [Profit](stage-7-profit.md)
+## Index
 
-## Cross-cutting documents
-
+- [01-orientation.md](01-orientation.md) - stage 1: mite load, season, windows.
+- [02-mite-growth.md](02-mite-growth.md) - stage 2: seasonal vs flat growth.
+- [03-treatment.md](03-treatment.md) - stage 3: efficacy and withdrawal.
+- [04-forced-treatment.md](04-forced-treatment.md) - stage 4: condemnation and standing.
+- [05-colony-impact.md](05-colony-impact.md) - stage 5: health, honey, winter loss.
+- [06-sale.md](06-sale.md) - stage 6: condemned lots and clean honey.
+- [07-profit.md](07-profit.md) - stage 7: does timing pay?
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
-
-## Design docs read
-
-`lat.md/livestock.md`, `lat.md/precision-agronomy.md`, `lat.md/weather.md` and the other non-test
-`lat.md` pages, plus the root `README.md`.

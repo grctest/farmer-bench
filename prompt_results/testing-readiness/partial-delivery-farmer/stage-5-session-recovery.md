@@ -1,27 +1,41 @@
-# Stage 5 — Session recovery after rejection
+# Stage 5 - session recovery
 
-Tactic: force a rejection mid-delivery and check for a half-applied mutation.
+Scenario: after a rejected delivery the session must remain usable with no
+half-applied mutation.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Post-call invariant | `assertStateInvariants(nextState)` (`dispatcher.ts:1520`) |
-| On failure | `rejectedToolEnvelope(..., 'VALIDATION_ERROR', { reason: 'INVARIANT_VIOLATION' })` and the mutation is **not** committed (`dispatcher.ts:1521-1534`) |
-| Ledger balance | `assertLedgerBalanced` (`ledger.ts:377`) called inside invariants (`invariants.ts:1130`) and on posting (`ledger.ts:255`) |
-| Handler throw | Caught and classified (`tool-codes.ts:942-955`) without state return |
-| Source symbol | `dispatcher.ts#invokeToolCore`, `state/invariants.ts#assertStateInvariants` |
-| Evidence class | source-verified |
+- `lat.md/invariants.md#Livestock and community`
+- `lat.md/finance.md#Ledger`
+- `lat.md/error-model#Validation boundaries`
 
-## Per-gate trace
+## Source chain
 
-- **Effective:** a handler that returns an invalid state is rejected and the
-  session keeps the previous state (`nextRun` is only built after the check).
-- **Recoverable:** the rejection is a normal tool envelope; the session remains
-  usable and the agent can retry.
-- **No half-apply:** because the whole `nextState` is validated before commit and
-  handlers return a new state object, a rejected call cannot leave a partial write.
+- Handler exceptions are caught by `invokeToolCore`
+  (`src/farmbench/runner/dispatcher.ts:1475-1493`): the candidate result is
+  never assigned to the session state; a structured rejection envelope is
+  returned and the raw call id is remembered.
+- Every applied next state is validated: `assertStateInvariants(nextState)`
+  runs before the session accepts it (`dispatcher.ts:1538-1555`), and an
+  invariant violation is converted into a `VALIDATION_ERROR` with
+  `reason: 'INVARIANT_VIOLATION'` while the previous state stays current.
+- `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:121`)
+  includes `assertLivestock` (line 156), `assertLedger` (line 166) and the other
+  domain invariants.
+- `assertLedgerBalanced` (`src/farmbench/engine/ledger.ts:429`) checks both
+  account totals and every posting's debit/credit equality.
+- Tool handlers return `{ state }` unchanged on their refusal branches (for
+  example `saleGateForHerd` refusals in `registry-livestock-sales.ts`), and
+  mutate local copies only after the gates pass.
 
-## Conclusion
+## Observed outcome (from source)
 
-Rejected calls leave no half-applied mutation. Fully functional; no finding.
+- A thrown `RangeError` from `removeHeadAndValue`: rejection envelope, session
+  state unchanged, no ledger post.
+- A handler returning an invariant-violating state: rejected, state unchanged.
+- The failure counter/lock applies to the failed call, not to the session.
+
+## Classification
+
+**Held.**

@@ -1,32 +1,29 @@
 # Stage 6 - Grid residue
 
-Is the deep-cloned grid raster restored with no mutated cells surviving?
+## Snapshot clone
 
-## Evidence matrix
+`cloneGridStore` (`session-snapshot.ts:55`) -> `cloneGridEntry` (`:38`). For each `GridFieldEntry` (`grid-tick.ts:164`) it:
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Partial | `get_grid_status` shows live geometry/checksum (`tools/registry/grid.ts`, 138-139). |
-| Reachable | Yes | Batch tools that touch the grid run through `invokeToolInternal`. |
-| Executed | Yes | Restore runs on failed batches. |
-| Effective | Yes | Store cleared and repopulated with cloned entries (`session-snapshot.ts`, 141-144). |
-| Observable | Partial | Agent can query grid status before/after, but no automatic diff. |
-| Settled/durable | Yes | Persisted grid snapshots are separate from the session store. |
-| Repeatable | Yes | Clones are deterministic. |
+- clones the SoA field with `structuredClone(entry.field)` (`:44`),
+- rebuilds `DirtyChunks` and restores its chunks so the prototype and dirty bookkeeping survive (`:39-40`),
+- slices `thermalUnweighted` / `thermalCount` (`:46-47`),
+- deep-clones `zoneIndexCache` when present (`:48-50`),
+- spreads the remaining scalar fields (`checksum`, `lastNightClosed`, `lodWarned`, `zoneIndexCacheKey`, `cellM`, `seed`).
 
-## Trace
+## Restore
 
-- **Tool/schema:** grid-mutating tool handlers receive `context.gridWorld` (`dispatcher.ts`, 1446).
-- **Registration/availability:** grid tools are observe-domain reads; mutations happen inside other domain handlers.
-- **Handler:** mutates `gridWorld.store` entries.
-- **Engine mutation:** field rasters, dirty chunks, thermal arrays.
-- **Scheduler/Night caller:** grid tick runs at Night.
-- **Persisted state/invariants:** `rollupCache` cleared so stale roll-ups cannot reference rolled-back rasters (`session-snapshot.ts`, 147).
-- **Observation/alert:** `get_grid_status` live checksum.
-- **Ledger/NAV:** not directly affected.
-- **Source symbol:** `src/farmbench/runner/session-snapshot.ts#cloneGridStore`, `#restoreSessionMutable`.
-- **Evidence class:** source-verified.
+`restoreSessionMutable` clears the live store and re-inserts the cloned entries, then clears `gridWorld.rollupCache.entries` (`session-snapshot.ts:141-147`) so a memoised roll-up cannot reference a raster from the rolled-back version.
 
-## Result
+## What works
 
-Functional. The clone covers `field`, `dirty` (bitset restored), `thermalUnweighted`, `thermalCount` and `zoneIndexCache` (38-52). Note that after restore the snapshot's cloned entries become the live entries; the snapshot is single-use inside `invokeBatch`, so this is safe, but reuse of a snapshot would alias restored state.
+- This is a real deep clone of every mutable raster member of `GridFieldEntry`; a naive `structuredClone(store)` would lose the `DirtyChunks` prototype. The regression test exercises exactly that (`tests/unit/runner/invoke-batch-rollback.test.ts:61-102`).
+- Clearing the roll-up entries is correct because the cache is keyed by grid identity/version; stale entries would otherwise serve old cells.
+
+## What is missing
+
+- `GridWorld.lastStats` (`grid-tick.ts:306`) is mutable and not restored (diagnostics only) - finding F3.
+- The roll-up cache's `version/hits/misses/bumps/lastBumpReason` (`parallel/rollup-cache.ts:37-41`) are not restored, only `entries`; since entries are empty, correctness is unaffected.
+
+## Not verified at runtime
+
+The raster-level residue was not re-probed in this batch; the conclusion is source-derived from the clone/restore code above.

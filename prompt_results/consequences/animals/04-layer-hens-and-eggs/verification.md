@@ -1,76 +1,39 @@
-# Verification — layer hens and eggs
+# Verification - layer hens and eggs
 
-## Fixed identity
-seed `1` (repeats 2, 3 intended), ruleset `standard`, opening scenario "standard
-diversified farm", observability `full`, livestock detail `herd`, perturbation
-`baseline`, difficulty `standard`, stance `pragmatist`, horizon `365` days
-(`730` for molt/lay-cycle and year-boundary claims). **Runtime was not re-probed**:
-no fixed-seed public-dispatcher probe was authorized, and no tests/lint/typecheck/
-`lat check`/provider were run.
+## Method
 
-## Verified from source (file:line)
-- `species-husbandry.ts`: `SPECIES_CHORES` (:177), `performSpeciesChore` (:275),
-  once-per-phase guard (:296-303), `collect_eggs` lot creation (:346-444),
-  `eggChoreGrade` private (:90), `advanceSpeciesChoresNight` (:928), litter decay
-  (:953), floor-egg patch (:852-925), cold-chain grade stepping (:1018-1063).
-- `poultry.ts`: `floorEggDegradationFor` (:553), `collectableEggUnits` (:622),
-  `broodinessSuppressionFor` (:595), `layerLayMultiplier` (:466), molt recovery
-  (:667-683), `poultryAlerts` (:723), `poultryNextActions` (:878).
-- `livestock-reserves.ts`: `conditionDrift` (:138), `dailyMortality` (:196),
-  `hungerTierForShare` (:435), `thirstTierForShare` (:445),
-  `allocateProportionalShares` (:513).
-- `livestock-processing.ts`: `meatChickenGrade` (:891), `processorDeliveryAcceptance` (:964).
-- `livestock-sale-gate.ts`: `BROILER_MIN_MARKET_DAYS` (:105), gate (:405),
-  evasion fine (:88).
+Source review only. No runtime probe was authorized, so **no dispatcher calls, seeds or state hashes are recorded**. Each row is an assertion an authorized fixed-seed probe should make, with the symbol that makes it true.
 
-## Queries used (rg patterns)
-- `export (function|const) (eggChoreGrade|advanceSpeciesChoresNight|performSpeciesChore|floorEggNightPatch|speciesChoreAlerts|guardianWalkReduction)|export const (EGG_SAFE_STORAGE_TEMP_C|EGG_WARM_HAIRCUT_DAYS|EGG_WARM_SPOIL_DAYS|EGG_STALE_DAYS|SPECIES_CHORES)`
-- `eggChoreGrade|floorEggNightPatch|eggLotContamination|shellQuality|EGG_|collect_eggs|litterCondition|brooder`
-- `careStatus|herdIsNeglected|daysSinceShear|daysSinceFed|penCleaningDueDays|recordCareTask`
-- `export function (allocateSequentialShares|...)` in `livestock-reserves.ts`
+## Source-derived checks
 
-## Could not verify
-- ~~`src/farmbench/engine/care.ts` is unreadable~~ - **corrected in the enhancement pass:**
-  the file is readable; `careStatus` is at `care.ts:402`, `herdIsNeglected` at `:456`,
-  `penCleaningDueDays` at `:348` (source-verified).
-- ~~`src/farmbench/engine/scenario.ts` and `catalog/data/animals/animals.json` are
-  unreadable~~ - **corrected:** opening `H-001` is 60 layers at 126 days
-  (`scenario.ts:228-242`, source-verified); the layer catalog entry is readable under
-  `catalog/data/animals/animals.json`.
-- ~~Sale-side egg multipliers were not read~~ - **corrected:** `eggShellQualityMultiplier`
-  (`registry-livestock-sales.ts:225-274`), `eggHousingPremiumMultiplier` (`:284-298`) and
-  the private `eggLotShellMultiplier` (`:218-222`) all read persisted lot/flock state
-  (source-verified).
-- Disease → standstill → depopulation indemnity settlement and NAV posting were not
-  re-read end-to-end; `depopulationPlan` and `DEPOPULATION_INDEMNITY_RATE` exist
-  (`livestock-reportable.ts:50,329`, called at `registry-livestock-followups.ts:529`)
-  but the settlement path was not traced.
+| # | Check | Expected assertion | Authority |
+|---|---|---|---|
+| 1 | Opening flock | `H-001` has 60 layers, `daysSinceBirth = 126`, zero feed/water reserve | `scenario.ts#LIVESTOCK` |
+| 2 | Housing cap | Buying past 1,500 head returns `HOUSING_CAP_EXCEEDED` | `registry-livestock-sales.ts:1926-1938`, `livestock-constants.ts#HERD_HOUSING_CAPS` |
+| 3 | Registration | `manage_poultry action=register` seeds a laying batch without changing head | `poultry.ts#registerPoultryCycle` |
+| 4 | Accrual | Each tick adds layer product units from the light/age/shell factor, never more than head | `livestock-tick-helpers.ts:542-551`, `poultry.ts#layerProductionFactor` |
+| 5 | Collection books once | `collect_eggs` draws the persisted bucket and writes one deterministic lot id; a same-day retry is refused | `species-husbandry.ts:346-444` |
+| 6 | No minting | Collection cannot exceed accrued units; dozens are floored | `poultry.ts#collectableEggUnits`, `species-husbandry.ts:389-392` |
+| 7 | Floor-egg loss | Uncollected units age; broken/contamination shares are clamped and the union loss is deducted once | `poultry.ts:731-766`, `species-husbandry.ts:852-925` |
+| 8 | Broodiness | Uncollected units per head suppress lay by at most 50% | `poultry.ts:773-793` |
+| 9 | Litter decay | Night subtracts 2 points; below 40 health is debited | `species-husbandry.ts:951-960` |
+| 10 | Brooder band | A recorded brooder outside 24-35 C costs health | `species-husbandry.ts:971-977` |
+| 11 | Egg storage aging | A 21-day cold lot steps to `B`; a 7-day warm lot steps to `B` only when `holdingTempC` is stamped | `species-husbandry.ts:1018-1063` |
+| 12 | Grade monotone | Night never upgrades a lot grade; a caller grade is ignored at sale | `species-husbandry.ts:1043-1046`, `registry-livestock-sales.ts:483-522` |
+| 13 | Shell multiplier | Sale price multiplier is `min(flock shell, worst lot grade)` floored by contamination, bounded to `[0.25, 1]` | `registry-livestock-sales.ts#eggShellQualityMultiplier:253-297` |
+| 14 | Contaminated lot | Lot stamped `contaminated` is quarantined and refused by `lotConsumptionBlock` | `species-husbandry.ts:426-432`, `food-safety.ts:486-495` |
+| 15 | Withdrawal | Treated flock cannot book eggs until the withdrawal lapses | `species-husbandry.ts:361-374`, `livestock-health.ts#withdrawalTicksRemaining` |
+| 16 | HPAI / quarantine | Infection quarantines; every live and product outlet refuses | `livestock-disease.ts:341-357`, `livestock-sale-gate.ts:536-597` |
+| 17 | Depopulation | Explicit head count or `all:true` required; indemnity at the published rate | `livestock-reportable.ts#depopulationPlan` |
+| 18 | Replay determinism | Same seed and action log -> identical state | `core/rng.ts#uniform`, `livestock-cohorts.ts#headDraw` |
 
-## Evidence-class summary
-source-verified: chore/egg/floor-egg/cold-chain/grade mechanics and reserve tiers.
-committed-artifact: within-herd prevalence, egg-lot contamination disposal, spent-hen outlet.
-runtime-probed: none.
-historical: prior-audit context (none present).
+## Replay and year-boundary assertions
 
-## Enhancement pass
+- Replay: layer draws are seed/stream/day/phase-addressed and per-head draws sort ids first. Source-verified, not executed.
+- Year boundary: `advancePhase` only moves the clock; litter, shell quality, uncollected units, stamps, disease, quarantine, molt state and depopulation history carry (Gate 5). Egg lots are distinct rows whose grade never rises.
 
-Re-verified (source-verified): `FLOOR_EGG_COOP_TEMP_C` (`species-husbandry.ts:70,874`),
-`floorEggDegradationFor` warm term (`poultry.ts:553,568-570`), egg-lot creation without
-`holdingTempC` (`species-husbandry.ts:415-443`), the cold-chain default-to-safe read
-(`:1030-1032`), `eggChoreGrade` privacy (`:90`), the `allocateSequentialShares` alias
-(`livestock-reserves.ts:546-548`), `careStatus` (`care.ts:402`), opening `H-001`
-(`scenario.ts:228-242`), `computeNav` (`scoring.ts:777`) and the egg sale multipliers
-(`registry-livestock-sales.ts:218-298`).
+## Explicit non-re-probed statements
 
-Could not re-verify: runtime end-to-end dispatch and a 365/730-day terminal state
-(runtime not authorized, not re-probed); the full depopulation-indemnity settlement path.
-
-Queries used: `grep` over `src/farmbench` for `holdingTempC`, `allocateSequentialShares|
-allocateProportionalShares`, `eggShellQualityMultiplier|eggHousingPremiumMultiplier|
-eggLotShellMultiplier`, `disposeContaminatedEggs`, `careStatus`, `FLOOR_EGG_COOP_TEMP_C`,
-`depopulationPlan|DEPOPULATION_INDEMNITY_RATE`; direct reads of `species-husbandry.ts`,
-`poultry.ts`, `care.ts`, `registry-livestock-sales.ts`, `scenario.ts`.
-
-Evidence-class summary of the pass: source-verified - all 4 findings and the corrected
-stage claims; committed-artifact - none newly relied on; runtime-probed - 0;
-historical - 0.
+- No `farmbench run`, dispatcher probe, test, lint, typecheck, `lat check` or provider was executed.
+- Lay rates, egg multipliers and economics are source arithmetic only, not runtime-confirmed.
+- The economic verdict is **not verifiable** without an authorized fixed-seed run.

@@ -1,39 +1,64 @@
 # Stage 6 - Breeding and lifecycle timing (too early, too late)
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Status: Partially functional (source-verified).** The ewe window (240 days, BCS
+2.5), 147-day gestation, 1.5-litter accumulator and year-crossing pregnancy are
+live. Inbreeding is advisory only, and a mature ewe's re-breed is blocked by the
+240-day age gate after each lambing.
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Breeding gate | `BREEDING_WINDOWS.ewe = { minAgeDays: 240, minConditionScore: 2.5, gestationDays: 147 }` (`src/farmbench/engine/livestock-breeding.ts`) | source-verified |
-| Gestation authority | `advanceHerdGestation` uses `BREEDING_WINDOWS[species].gestationDays`; catalog and engine agree at 147 per the prompt note | source-verified |
-| Litter | `REPRODUCTION_CURVES.ewe.litterSize = 1.5` with the accumulator on the herd seam | source-verified |
-| Heat loss | `#gestationLossProbability` (0.25 cap) with THI | source-verified |
-| Growth | `SPECIES_GROWTH_CURVES.sheep`: 4/25/55/80 kg, 150 d, FCR 5, lifespan 2,190 | source-verified |
-| Genetics | `selectionIndex`/`inbreedingCoefficient` exist (`src/farmbench/engine/livestock-genetics.ts`) | source-verified |
-| Cross-year gestation | 147 days < 365, and the breeding seam persists across phases and the year boundary | source-verified |
+## Evidence matrix
+
+| Claim | Public surface | Source symbol | Persisted state | Observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Breed gate age 240 d / BCS 2.5 | `manage_livestock action:breed` | `livestock-breeding.ts#BREEDING_WINDOWS.ewe` (`240/2.5/147`), `#breedingReady`; `registry-livestock-husbandry.ts#breedLivestock` -> `BREEDING_NOT_READY` | `herd.breeding` | rejection reason (under-age / condition) | none | source-verified |
+| 147-day gestation | breed + Night | `BREEDING_WINDOWS.ewe.gestationDays=147`; `#advanceGestation`; `#advanceHerdGestation` on Night | `breeding.daysBred` | due date row (`forecastOnly: true`) | head += litter at term | source-verified |
+| 1.5 litter converges | Night | `livestock-growth.ts#REPRODUCTION_CURVES.ewe.litterSize=1.5`; fractional `litterAccumulator` in `advanceHerdGestation` | `herd.litterAccumulator` | head increase | newborns | source-verified |
+| Pregnancy crosses the year boundary | Night | `advanceHerdGestation` (daysBred on herd, no year reset); `clock.ts` year roll | `breeding.daysBred` | due year index on scheduled item | birth in a later tick | source-verified |
+| Too-early re-breed refused | breed | `dairy-operations.ts#rebreedingStatus` (`REBREEDING_WAIT_DAYS.ewe`) -> `REBREEDING_TOO_SOON` | `daysSinceBirth` | rejection | none | source-verified |
+| Sire genetics affect birth weight | breed | `sireGrowthEpdKg` + `epdAdjustedBirthWeightKg` + `dystociaRisk`; catalog sire banked via `appendGeneticsRecord` | `breedingInputs.sireBirthWeightKg`, genetics ledger | breed result dystocia note | calving risk | source-verified |
+| Selection index / inbreeding make the ram choice consequential | `get_genetics_status` only | `livestock-genetics.ts#selectionIndex`, `#inbreedingCoefficient`, `#selectMatings` called from `registry-livestock-depth.ts#matingRecommendations` | genetics ledger | recommendations | none (advisory) | source-verified |
+| Growth curve 4/25/55/80 kg, 150 d, FCR 5, replacement 0.2, lifespan 2,190 | reads | `livestock-growth.ts#SPECIES_GROWTH_CURVES.sheep`; `#weightAtAgeKg` | `avgWeightKg`, `daysSinceBirth` | `get_herd_status` | sale weight/value | source-verified |
+
+## Trace
+
+`breed` normalises the species to `ewe`, checks the rebreeding wait, then the
+240-day/BCS-2.5 window, then settles natural or AI conception. On success it sets
+`breeding.status='bred'` and a forecast-only parturition row. At Night,
+`advanceHerdGestation` increments `daysBred`; at 147 the dam reopens, head grows by
+the 1.5-litter accumulator, and `daysSinceBirth` resets to 0. The year index never
+resets `daysBred`, so a late-season breeding lambs in the next year.
 
 ## Findings
 
-### SH-08 (Low, corrected) - Lifespan is not advisory to culling
-
-`lifespanDays: 2190` is a growth-curve field, and `cullClassForHerd` DOES use the same 2,190-day threshold: `const aged = age >= 2190` (`src/farmbench/engine/livestock-cohorts.ts:1658`), folded into the `lame_ewe` decision at `:1664` and into `monthsLate` at `:1677`. The defect is not a missing reader but a duplicated literal: the cull branch would keep 2,190 even if the curve changed.
-
-- Fix: read `SPECIES_GROWTH_CURVES.sheep.lifespanDays` in `cullClassForHerd` (or document that the literal is the authority).
-- Positive regression: changing the curve constant changes the cull threshold.
-- Negative regression: a young lame ewe is still culled on health.
-
-Enhancement-pass note: the original claim "no reader consumes it for culling" was wrong (source-verified above).
-
-### [INVALIDATED] SH-F04 - Ram EPD consequence not traced (Low)
-
-`selectionIndex` exists, but whether a chosen ram's index changes lamb weight/grade was not traced in this session. Marked unverified.
-
-Invalidated in the enhancement pass (source-verified): sire growth EPDs are consumed by `sireEpdHerdProjection` (`src/farmbench/engine/livestock-cohorts.ts:1255-1290`) at `src/farmbench/engine/livestock-tick.ts:1715` and `src/farmbench/engine/observe-alerts.ts:3168`; per-head `epdGrowthMultiplier` applies at `livestock-cohorts.ts:669`; sire birth-weight EPD changes newborn weight in `calveAnimals` (`:1312-1318`). The consequence chain is present; only a regression test may be missing. (Note: this finding was mislabelled SH-F02 in the original stage doc; the canonical ID in `findings-and-fixes.md` is SH-F04.)
-
-### NEW-01 - Lambing resets herd age to 0 and blocks rebreeding for 240 days (Medium)
-
-`advanceHerdGestation` returns `daysSinceBirth: 0` when a pregnancy completes (`src/farmbench/engine/livestock-breeding.ts:334`). The rebreeding path then waits only the 45-day ewe voluntary wait (`REPRODUCTION_CURVES.ewe`, `src/farmbench/engine/livestock-growth.ts:395-400`) but the readiness gate requires `minAgeDays: 240` (`BREEDING_WINDOWS.ewe`, `livestock-breeding.ts:44`) from that reset clock (`registry-livestock-husbandry.ts:271-291`, `:320-371`; `advanced-reproduction.ts:104`). A second lambing inside the year is therefore impossible even though 45 + 147 days would fit.
-
-- Fix: keep dam age and newborn age separate (do not reset the herd clock at parturition), or use days-since-parturition in the rebreeding gate.
-- Positive regression: a herd that lambs on day 50 can be rebred after its 45-day wait and lamb twice in a year.
-- Negative regression: an immature never-bred ewe is still refused below 240 days.
+- **SHP-07 (Medium):** a mature ewe cannot re-breed at the published 40-day
+  voluntary wait (`REBREEDING_WAIT_DAYS.ewe`). `breedLivestock` gates on `daysSinceBirth` for age, and
+  `advanceHerdGestation` resets `daysSinceBirth` to 0 at every birth. The 240-day
+  ewe floor then overrides the 40-day `REBREEDING_WAIT_DAYS.ewe`, so the earliest
+  second breeding is 240 days post-lambing and a second 147-day gestation cannot
+  complete inside one 365-day year. Fix: keep a separate mature-age field (or
+  apply the age floor only when `breeding` history is absent) so a proven ewe is
+  gated by the rebreeding wait and body condition, not the newborn clock.
+  Positive: a ewe that lambed 45 days ago at BCS 3 can be bred. Negative: a
+  nulliparous ewe younger than 240 days is still refused.
+- **SHP-12 (Medium):** the inbreeding ceiling is not enforced on the live breed
+  path. `DEFAULT_MAX_INBREEDING_PCT` (6.25) and `inbreedingCoefficient` run only
+  in the advisory `get_genetics_status` matings; `breedLivestock` accepts a sire
+  that shares ancestors. Fix: in `breedLivestock`, when `sireId` resolves to a
+  banked sire, compute `pedigreeInbreedingPct` for the dam/sire pair and refuse
+  above the ceiling (or require an explicit override echoed in `ignoredArgs`).
+  Positive: a half-sib sire is refused with the coefficient in the data. Negative:
+  an unrelated catalog sire breeds normally.
+- **SHP-13 (Low):** no seasonal lambing window. Breeding is accepted in every
+  month, so "breeding too late misses the lambing window" has no engine penalty
+  beyond the rebreeding clock and annual shear. Fix (if intended): add a ewe
+  breeding season to `BREEDING_WINDOWS` and refuse out-of-season service with an
+  enabling path. Positive: a January breed under an autumn-only season is
+  refused. Negative: an in-season breed is unchanged.
+- **SHP-15 (Low):** two ewe voluntary-wait values disagree:
+  `dairy-operations.ts#REBREEDING_WAIT_DAYS.ewe` is `40` (live gate) while
+  `livestock-growth.ts#REPRODUCTION_CURVES.ewe.voluntaryWaitDays` is `45`.
+  Fix: make one authoritative (or import one from the other). Positive: the
+  rebreed rejection reports the same number the plan does. Negative: no state change.
+- **SHP-14 (Low):** the advisory `livestock-growth.ts#advanceReproduction` uses
+  `ageDays >= curve.gestationDays` (147) as its maturity gate, disagreeing with
+  the 240-day live window. It is advisory, but a planner reading it can be told a
+  150-day ewe is mature. Fix: read `BREEDING_WINDOWS` for the age floor.

@@ -1,43 +1,37 @@
 # Parasitic wasp release (`parasitic_wasp`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/beneficial-03-parasitic-wasp.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+Target: `prompt_results/entity-readiness/beneficial/parasitic-wasp/`
+Evidence base: **source-only**. No dispatcher probe, test suite or model provider was run.
+Probe configuration reserved but **not executed**: seed `farmbench`, ruleset `realism_v1`, standard opening scenario, 365-day horizon. Runtime behavior is "not re-probed".
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.**
+**Partially functional.**
 
-`BENEFICIAL_PROFILES.parasitic_wasp = { targetPestIds: ['corn_rootworm'], efficacy: 0.4, costCentsPerAcre: 2600, persistenceDays: 25 }` (`src/farmbench/engine/beneficials.ts`). At 0.4 it is the strongest of the four profiles, so its suppression floor is exactly `max(0.4, 1-0.4) = 0.6`.
+The `parasitic_wasp` release is technically supported end to end in source: profile `{ corn_rootworm }`, 0.40 efficacy, 2,600c/acre, 25 days; a purchasable `beneficial:parasitic_wasp` lot exists (`bee_supply.json` 96-109), contradicting the prompt's "no catalog row" caveat; `release_beneficials` charges, caps and records; suppression flows through `beneficialSuppression` -> `cropRelevantBeneficialSuppression` -> `fieldPestSuppression` -> `fieldPestQuality`; invariants and observation cover the record. The Medium settlement-conditionality defect (PW-01) keeps it from fully functional. Economic viability is **not established**; no fixed-seed run was performed.
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Profile and price | Fully functional | profile row; cost consumed at release |
-| 2 | Release action and cap | Fully functional | 6-active cap, optional `beneficial:parasitic_wasp` lot, cash charge, ledger posting; duplicate same-day release refused (`field-work.ts:1717-1731`). Lot consumption does not offset the cash charge - see NEW-01 |
-| 3 | Suppression math and live seam | Fully functional | `beneficialSuppression` = 0.6 for this release; reaches agronomy/field pest quality |
-| 4 | Pest interaction | Fully functional | corn_rootworm target gated by crop compatibility |
-| 5 | Expiry and repeatability | Fully functional | 25-day window, winter kill, strongest-release floor |
-| 6 | Observation and alerts | Fully functional | active releases disclosed with targets and days remaining |
-| 7 | Failure modes | Fully functional | specific non-destructive codes, including `PRECONDITION_FAILED`/`DUPLICATE_RELEASE` |
-| 8 | Profit and invariants | Not established | 2,600c/acre vs saved rootworm yield needs a run |
+| 1 | Identity and profile | Fully functional | [stage-1-identity-and-profile.md](stage-1-identity-and-profile.md) |
+| 2 | Release action and cost | Fully functional | [stage-2-release-action-and-cost.md](stage-2-release-action-and-cost.md) |
+| 3 | Suppression math and live seam | Fully functional | [stage-3-suppression-math-and-live-seam.md](stage-3-suppression-math-and-live-seam.md) |
+| 4 | Pest interaction | Partially functional | [stage-4-pest-interaction.md](stage-4-pest-interaction.md) |
+| 5 | Expiry and repeatability | Fully functional | [stage-5-expiry-and-repeatability.md](stage-5-expiry-and-repeatability.md) |
+| 6 | Observation and alerts | Fully functional | [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) |
+| 7 | Failure modes and recovery | Fully functional | [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) |
+| 8 | Profit, invariants and repeatability | Not established (economics); technically supported | [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings at a glance
 
-No material finding. Note PW-N1: a 0.4-efficacy release yields 0.6 suppression, the highest single-release value available; because suppression uses the strongest release, adding another beneficial cannot improve on it while it is active. PW-N1 re-verified at `beneficials.ts:360-383` (the four efficacy bands are 0.25/0.3/0.35/0.4 at `24-57`).
+| ID | Severity | Finding |
+|---|---|---|
+| PW-01 | Medium | Settlement suppression applies only when the settled pest profile is `corn_rootworm`; the release can be paid for and inert while the tool result reports `suppression: 0.6`. |
+| PW-02 | Low | 2,600c release price is per acre while the input lot is 2,600c "each"; consuming a lot does not offset the cash charge. |
+| PW-03 | Low | `lat.md/precision-agronomy.md` attributes settlement suppression to `beneficialFieldFactor`, which is the scouting helper. |
+| PW-04 | Low | The 25-day window is inclusive (`day + 25`), giving 26 active days, and is clamped at day 365. |
+| PW-05 | Low | No expiry alert; `daysRemaining` is poll-only and `0` is ambiguous. |
 
-### NEW-01 - Consuming a beneficial input lot does not offset the per-acre release charge (Low)
-
-- Severity: Low. Evidence class: source-verified.
-- Where: `src/farmbench/engine/beneficials.ts#releaseBeneficials` (159-175, 202, 224-233); catalog rows `src/farmbench/catalog/data/products/bee_supply.json:95-109`; band `src/farmbench/catalog/provisional.ts:855-863`.
-- Why: when a matching `beneficial:parasitic_wasp` lot exists, the release consumes exactly one unit and still posts the full `acres * costCentsPerAcre` cash charge. The catalog lot is priced at the same band in unit "each" (2,600c), while the release band is documented per acre, so buying the lot and then releasing pays the band twice on one acre and has no inventory gate or discount. The tool result now states `priceBasis: 'per_acre'` and `acres` (`field-work.ts:1751-1752`).
-- Fix: either treat a consumed lot as payment for the release (offset the cash charge, keeping the per-acre band as fallback), or drop lot consumption and price the lot in the same per-acre unit as the release. Publish the chosen basis in the tool result.
-- Positive regression: one matching lot + 10-acre field -> exactly one pricing authority charges, and the lot is decremented once.
-- Negative regression: no lot -> the per-acre cash charge is unchanged; a rejected release still posts no cash and consumes no lot.
-- Shared path: the same `releaseBeneficials` serves the greenhouse release (`src/farmbench/tools/registry/greenhouse.ts:192-212`) and the lady-beetle/lacewing reports carry the same defect; one fix must be tested on all callers.
-
-## Enhancement pass
-
-Re-verified against the current tree (no runtime probe; runtime not re-probed). Counts: 1 confirmed (PW-N1), 0 corrected, 0 invalidated, 1 new (NEW-01, Low). The original verdict is unchanged: **Fully functional technically; economic result not established**. The current catalog does contain `beneficial:parasitic_wasp` rows (`bee_supply.json:95-109`), contrary to the prompt's post-remediation caveat that no `beneficial:` product row exists.
-
-Method: [verification.md](verification.md).
+Details and fixes: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

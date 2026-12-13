@@ -1,13 +1,11 @@
-# Total mixed ration (`tmr-ration`) — entity readiness audit
+# Total mixed ration (`tmr-ration`) - entity readiness audit
 
-Fixed evidence setup: seed **42**, current ruleset, opening scenario **standard diversified farm**, horizon **365 days**. Runtime **not re-probed**; findings are source-derived.
+Fixed evidence setup: seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**. Runtime **not re-probed**; every claim below is source-derived from the current tree or labelled otherwise.
 
 ## Overall verdict: **Partially functional**
 
-(original verdict -> enhanced verdict: **Partially functional -> Partially functional**, unchanged. Enhancement pass counts: 4 confirmed / 1 corrected / 0 invalidated / 1 new (NEW-01, Medium: a mixed TMR lot fed with caller-declared components double-debits those lots).)
-
-- **Technical support: Partial.** The `mix_tmr` handler is real: it validates four component lots, consumes them into a uniquely identified `tmr-ration` lot carrying the persisted wagon-mix list, posts state-derived fuel/wear, and the completeness multiplier reaches nightly gain and milk volume. `evaluateRation` genuinely reads `SPECIES_RATIONS` and `TMR_COMPONENTS`.
-- **Economic result: Not evidenced.** No fixed-seed season was run; the ration price (45c/kg) and all feed prices are `estimate/low`.
+- **Technical support: Partial.** The entity exists end to end at the source level: a catalog feed row, an `order_input` purchase path, a `mix_tmr` wagon path that mints a uniquely identified `tmr-ration` lot carrying its persisted component list, a feed handler that evaluates the ration from product ids (never a caller nutrition value), a Night husbandry caller that consumes the completeness multiplier for gain/milk/health, and a milk path that consumes the 7-day TMR top-dress. Several gates are weaker than the brief requires: the switch penalty is evadable by a caller-declared `transitionDays`, a bare TMR label fed beside its four component lots still scores 0.75, a mixed lot is charged sorting waste as if it were 100% grain, and the 7-day milk top-dress is stamped without a completed feed.
+- **Economic result: Not evidenced.** The `tmr-ration` row is `estimate/low`, all component feed prices are provisional, and no fixed-seed season was run under this batch's no-runtime rule.
 
 ## Index
 
@@ -18,11 +16,19 @@ Fixed evidence setup: seed **42**, current ruleset, opening scenario **standard 
 | [stage-03-component-gate.md](./stage-03-component-gate.md) | 3 component gate |
 | [stage-04-growth-milk.md](./stage-04-growth-milk.md) | 4 growth or milk reach |
 | [stage-05-switch-discipline.md](./stage-05-switch-discipline.md) | 5 switch discipline |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Findings |
-| [verification.md](./verification.md) | Verification |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](./verification.md) | Evidence classes, queries, and what was not verified |
 
 ## Headline findings
-- **TMR-01 (Medium)** A label-only `tmr-ration` is accepted as complete at feed time but scored 0.75 the same night: `mixedComponents` is passed only by the feed handler.
-- **TMR-02 (Medium)** Nightly, nutrition and processing callers omit `mixedComponents`, so the "persisted wagon-mix is authoritative" claim holds only at feed time.
-- **TMR-03 (Medium)** The catalog marks `tmr-ration` as on-farm-made with `supplier_id: null`, yet it carries a purchase price and the same identity as a mixed lot.
-- **NEW-01 (Medium, enhancement pass)** Feeding a mixed TMR lot with caller-declared components double-debits the component lots.
+
+| ID | Severity | Finding |
+| --- | --- | --- |
+| TMR-01 | High | Caller-declared `transitionDays >= 7` suppresses the acidosis hazard and the 7-day switch penalty with no persisted transition evidence. |
+| TMR-02 | Medium | A bare `tmr-ration` label fed together with all four component lots still evaluates 0.75 because the dairy early return ignores fed components when `mixedComponents` is undefined. |
+| TMR-03 | Medium | `tmr-ration` is `supplier_id: null` and "made on-farm", yet `order_input` will buy it at 45c/kg when the caller names any supplier that stocks feed. |
+| TMR-04 | Medium | Feeding a mixed TMR computes grain inclusion from the `tmr-ration` label (100% grain) instead of the persisted `grainSharePct`, charging 25% sorting waste on a balanced mix. |
+| TMR-05 | Medium | The 7-day dairy top-dress is stamped by `mix_tmr` without any feeding, and by `feed` regardless of ration completeness. |
+| TMR-06 | Medium | Milk fat/protein are `volume-only`: the ration moves milk volume but never the components that set settlement price. |
+| TMR-07 | Low | Economics not evidenced: provisional prices and no fixed-seed season. |
+
+Counts: 1 High / 5 Medium / 1 Low, all **source-verified** except TMR-07's economic claim, which is **source-verified / needs-runtime**.

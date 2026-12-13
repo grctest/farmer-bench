@@ -1,40 +1,42 @@
-# Supplier-standing shock-hedger farmer audit
+# Supplier-standing shock-hedger farmer - agent-readiness audit
 
-Narrow strategy: manage input-supplier standing through rationing shocks, clear supplier holds, and substitute scarce inputs without inflating quantity or price.
+Source-only audit of FarmBench for the narrow strategy: manage input-supplier
+standing through rationing shocks, clear supplier holds and substitute scarce
+inputs without inflating quantity or price. Runtime behavior was **not
+re-probed**; all claims are **source-verified** unless labelled otherwise.
 
-## Fixed evidence setup
+## Audit frame (declared, not executed)
 
-- Seed: **42**
-- Ruleset: **current ruleset**
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed** (no public-dispatcher probe authorized)
-
-## Overall verdict
-
-**Partially functional.**
-
-Technical result: supplier standing is persisted and priced, shock rationing and shock pricing are live, and hold/clear actions exist. The substitution seam is not a real product substitution: it raises the deliverable quantity of the scarce product by a fixed recovery share without consuming any alternate product or posting its price. The input quote also remains a category-cap readout rather than an order-specific fill.
-
-Economic result: **not verifiable from source alone.** No fixed-seed 365-day run was probed. A substitution that inflates scarce-input quantity would make any observed profitability suspect.
-
-## Enhancement pass
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional** (unchanged). Re-verified against current source: 2 findings
-confirmed, 0 corrected, 0 invalidated, 1 new (`NEW-01` `substituteUsed` can be
-true without an actual substitution). Runtime remains **not re-probed**.
+- Seed: `farmbench-audit-119` (fixed audit frame; no run executed)
+- Ruleset: `standard` (supply shocks enabled in a standard run through
+  `runConfig.shockFrequencyMultiplier`)
+- Opening scenario: standard opening farm
+- Horizon: 365 days / four phases per day
 
 ## Index
 
-- [stage-1-standing.md](stage-1-standing.md)
-- [stage-2-shock.md](stage-2-shock.md)
-- [stage-3-hold.md](stage-3-hold.md)
-- [stage-4-substitution.md](stage-4-substitution.md)
-- [stage-5-expiry.md](stage-5-expiry.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Section-3 stage | Verdict |
+| --- | --- | --- |
+| [01-standing.md](01-standing.md) | Standing | Fully functional |
+| [02-shock.md](02-shock.md) | Shock | Fully functional |
+| [03-hold.md](03-hold.md) | Hold | Partially functional |
+| [04-substitution.md](04-substitution.md) | Substitution | Fully functional (provisional recovery) |
+| [05-expiry.md](05-expiry.md) | Expiry | Fully functional |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | SUP-02 (Medium) |
+| [verification.md](verification.md) | Method, evidence, limits | - |
 
-## Evidence classes
+## Overall verdict
 
-Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No runtime-probed claim is made.
+**Partially functional.** Supplier standing, shock rationing/pricing,
+substitution recovery and shock expiry are all live and state-derived. The
+supplier hold is enforced on supplier-credit requests but not on input
+procurement itself.
+
+## Prior finding (SUP-01)
+
+The prompt records SUP-01 open: the quote advertised the full category cap while
+the order applied `0.8 + 0.2 x standing`. Current
+`src/farmbench/tools/registry/market-input-quote.ts:150-157` applies the same
+`inputAvailability(orderStock, capUnits, supplierScore / 100)` formula as
+`placeInputOrder`, so the quoted available quantity now matches the order path.
+Recorded as resolved, not re-reported.

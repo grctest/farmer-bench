@@ -4,24 +4,24 @@
 
 ## Summary
 
-- Needs core work: 15
-- Not supported: 76
-- Partially supported: 647
-- status:core-deferred: 15
-- status:in-progress: 306
-- status:open: 341
-- status:triage: 76
+- Needs core work: 13
+- Not supported: 28
+- Partially supported: 697
+- status:core-deferred: 13
+- status:in-progress: 292
+- status:open: 405
+- status:triage: 28
 
 ## By domain
 
 | Domain | Reports | Supported | In progress | Open | Triage | Core-deferred |
 |---|---|---|---|---|---|---|
-| 01 | 3 | 0 | 0 | 2 | 0 | 1 |
+| 01 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 02 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 03 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 04 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 05 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 06 | 3 | 0 | 0 | 2 | 0 | 1 |
+| 06 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 07 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 08 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 09 | 3 | 0 | 0 | 3 | 0 | 0 |
@@ -44,18 +44,18 @@
 | 115 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 119 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 12 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 121 | 1 | 0 | 0 | 0 | 0 | 1 |
+| 121 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 13 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 14 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 15 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 16 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 17 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 18 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 19 | 3 | 0 | 0 | 2 | 1 | 0 |
-| 20 | 3 | 0 | 0 | 2 | 1 | 0 |
+| 19 | 3 | 0 | 0 | 3 | 0 | 0 |
+| 20 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 21 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 22 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 23 | 3 | 0 | 0 | 2 | 0 | 1 |
+| 23 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 24 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 25 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 26 | 3 | 0 | 0 | 3 | 0 | 0 |
@@ -66,25 +66,25 @@
 | 31 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 32 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 33 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 34 | 3 | 0 | 0 | 3 | 0 | 0 |
+| 34 | 3 | 0 | 0 | 2 | 0 | 1 |
 | 35 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 36 | 3 | 0 | 0 | 3 | 0 | 0 |
+| 36 | 3 | 0 | 0 | 2 | 1 | 0 |
 | 37 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 38 | 3 | 0 | 0 | 3 | 0 | 0 |
+| 38 | 3 | 0 | 0 | 2 | 1 | 0 |
 | 39 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 40 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 41 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 42 | 2 | 0 | 0 | 2 | 0 | 0 |
-| 43 | 3 | 0 | 0 | 2 | 1 | 0 |
+| 43 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 44 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 45 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 46 | 3 | 0 | 0 | 2 | 1 | 0 |
+| 46 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 47 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 48 | 3 | 0 | 0 | 3 | 0 | 0 |
+| 48 | 3 | 0 | 0 | 2 | 1 | 0 |
 | 49 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 50 | 3 | 0 | 0 | 3 | 0 | 0 |
-| 51 | 3 | 0 | 0 | 1 | 1 | 1 |
-| 52 | 3 | 0 | 0 | 2 | 0 | 1 |
+| 51 | 3 | 0 | 0 | 2 | 1 | 0 |
+| 52 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 53 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 54 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 55 | 3 | 0 | 0 | 3 | 0 | 0 |
@@ -93,7 +93,7 @@
 | 58 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 59 | 3 | 0 | 0 | 3 | 0 | 0 |
 | 60 | 2 | 0 | 0 | 2 | 0 | 0 |
-| 61 | 2 | 0 | 0 | 1 | 0 | 1 |
+| 61 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 62 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 63 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 64 | 2 | 0 | 0 | 2 | 0 | 0 |
@@ -103,137 +103,99 @@
 | 68 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 69 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 70 | 1 | 0 | 0 | 1 | 0 | 0 |
-| 71 | 2 | 0 | 0 | 2 | 0 | 0 |
-| 72 | 2 | 0 | 0 | 1 | 0 | 1 |
+| 71 | 2 | 0 | 0 | 1 | 1 | 0 |
+| 72 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 73 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 74 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 75 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 76 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 77 | 1 | 0 | 0 | 1 | 0 | 0 |
-| 78 | 2 | 0 | 0 | 1 | 1 | 0 |
-| 79 | 2 | 0 | 0 | 1 | 1 | 0 |
+| 78 | 2 | 0 | 0 | 1 | 0 | 1 |
+| 79 | 2 | 0 | 0 | 2 | 0 | 0 |
 | 80 | 1 | 0 | 0 | 1 | 0 | 0 |
-| 81 | 1 | 0 | 0 | 1 | 0 | 0 |
+| 81 | 1 | 0 | 0 | 0 | 1 | 0 |
 | 82 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 83 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 84 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 85 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 86 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 87 | 1 | 0 | 0 | 1 | 0 | 0 |
-| 88 | 1 | 0 | 0 | 1 | 0 | 0 |
+| 88 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 89 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 90 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 91 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 92 | 1 | 0 | 0 | 1 | 0 | 0 |
-| 93 | 1 | 0 | 0 | 1 | 0 | 0 |
+| 93 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 94 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 95 | 1 | 0 | 0 | 1 | 0 | 0 |
-| 96 | 1 | 0 | 0 | 1 | 0 | 0 |
+| 96 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 97 | 1 | 0 | 0 | 1 | 0 | 0 |
 | 98 | 1 | 0 | 0 | 1 | 0 | 0 |
-| 99 | 1 | 0 | 0 | 1 | 0 | 0 |
-| animals | 20 | 0 | 10 | 8 | 2 | 0 |
+| 99 | 1 | 0 | 0 | 0 | 1 | 0 |
+| animals | 20 | 0 | 10 | 10 | 0 | 0 |
 | automation | 9 | 0 | 9 | 0 | 0 | 0 |
-| beneficial | 4 | 0 | 4 | 0 | 0 | 0 |
-| certification | 6 | 0 | 6 | 0 | 0 | 0 |
-| competitor | 4 | 0 | 4 | 0 | 0 | 0 |
+| beneficial | 4 | 0 | 3 | 1 | 0 | 0 |
+| certification | 6 | 0 | 4 | 1 | 0 | 1 |
+| competitor | 4 | 0 | 2 | 0 | 0 | 2 |
 | contractors | 26 | 0 | 26 | 0 | 0 | 0 |
-| crops | 40 | 0 | 13 | 22 | 1 | 4 |
+| crops | 40 | 0 | 13 | 27 | 0 | 0 |
 | cross | 12 | 0 | 0 | 11 | 1 | 0 |
 | energy | 4 | 0 | 4 | 0 | 0 | 0 |
-| equipment | 56 | 0 | 34 | 13 | 8 | 1 |
-| finance | 12 | 0 | 11 | 0 | 1 | 0 |
-| information | 16 | 0 | 0 | 11 | 5 | 0 |
-| infra | 10 | 0 | 10 | 0 | 0 | 0 |
+| equipment | 56 | 0 | 32 | 22 | 0 | 2 |
+| finance | 12 | 0 | 10 | 2 | 0 | 0 |
+| information | 16 | 0 | 0 | 14 | 2 | 0 |
+| infra | 10 | 0 | 8 | 2 | 0 | 0 |
 | infrastructure | 1 | 0 | 1 | 0 | 0 | 0 |
-| input | 11 | 0 | 11 | 0 | 0 | 0 |
+| input | 11 | 0 | 9 | 2 | 0 | 0 |
 | inputs | 1 | 0 | 1 | 0 | 0 | 0 |
-| integrity | 15 | 0 | 0 | 13 | 2 | 0 |
-| interaction | 12 | 0 | 0 | 7 | 5 | 0 |
-| land | 10 | 0 | 9 | 0 | 0 | 1 |
+| integrity | 15 | 0 | 0 | 14 | 1 | 0 |
+| interaction | 12 | 0 | 0 | 10 | 1 | 1 |
+| land | 10 | 0 | 9 | 1 | 0 | 0 |
 | logistics | 1 | 0 | 1 | 0 | 0 | 0 |
-| manure | 6 | 0 | 6 | 0 | 0 | 0 |
-| observability | 13 | 0 | 0 | 6 | 7 | 0 |
-| operations | 16 | 0 | 0 | 8 | 8 | 0 |
+| manure | 6 | 0 | 5 | 1 | 0 | 0 |
+| observability | 13 | 0 | 0 | 11 | 1 | 1 |
+| operations | 16 | 0 | 0 | 15 | 1 | 0 |
 | perennial | 5 | 0 | 5 | 0 | 0 | 0 |
-| pest | 9 | 0 | 8 | 0 | 1 | 0 |
+| pest | 9 | 0 | 8 | 1 | 0 | 0 |
 | processing | 7 | 0 | 7 | 0 | 0 | 0 |
 | program | 8 | 0 | 8 | 0 | 0 | 0 |
-| sales | 72 | 0 | 69 | 0 | 3 | 0 |
+| sales | 72 | 0 | 68 | 3 | 0 | 1 |
 | seams | 6 | 0 | 6 | 0 | 0 | 0 |
 | sensor | 6 | 0 | 6 | 0 | 0 | 0 |
-| spatial | 16 | 0 | 0 | 5 | 11 | 0 |
-| validity | 17 | 0 | 0 | 3 | 14 | 0 |
+| spatial | 16 | 0 | 0 | 12 | 4 | 0 |
+| validity | 17 | 0 | 0 | 7 | 10 | 0 |
 | water | 7 | 0 | 7 | 0 | 0 | 0 |
 | weed | 3 | 0 | 3 | 0 | 0 | 0 |
 | wildlife | 5 | 0 | 5 | 0 | 0 | 0 |
-| workers | 23 | 0 | 22 | 0 | 0 | 1 |
+| workers | 23 | 0 | 22 | 1 | 0 | 0 |
 
 ## Non-open entries
 
 | Report | Verdict | Status |
 |---|---|---|
-| consequences/animals/09-honey-bees.md | Not supported | triage |
-| consequences/animals/10-fish-pond.md | Not supported | triage |
 | consequences/cross-system/03-chain-reaction-and-cross-entity-propagation.md | Not supported | triage |
-| consequences/equipment/10-livestock-feed-and-milking-equipment.md | Not supported | triage |
-| environmental-prompts/19-multi-year-climate-regime-farmer.md | Not supported | triage |
-| environmental-prompts/20-compound-disaster-campaign-farmer.md | Not supported | triage |
-| environmental-prompts/43-weather-damage-to-panels-farmer.md | Not supported | triage |
-| environmental-prompts/46-equipment-winter-lay-up-farmer.md | Not supported | triage |
-| environmental-prompts/51-grain-bin-dust-fire-farmer.md | Needs core work | core-deferred |
-| environmental-prompts/61-wet-traffic-compaction-farmer.md | Needs core work | core-deferred |
-| environmental-prompts/72-open-air-staged-grain-exposure-farmer.md | Needs core work | core-deferred |
-| environmental-prompts/78-yard-runoff-ditch-contamination-farmer.md | Not supported | triage |
+| environmental-prompts/48-flood-machinery-emergency-farmer.md | Not supported | triage |
+| environmental-prompts/71-transplant-chill-establishment-farmer.md | Not supported | triage |
+| environmental-prompts/78-yard-runoff-ditch-contamination-farmer.md | Needs core work | core-deferred |
 | extra-prompts/information/02-rumour-reliability-farmer.md | Not supported | triage |
-| extra-prompts/information/06-paid-consultation-farmer.md | Not supported | triage |
-| extra-prompts/information/11-stance-freeze-farmer.md | Not supported | triage |
-| extra-prompts/information/14-advisor-standing-farmer.md | Not supported | triage |
 | extra-prompts/information/17-agent-memory-archival-recall-farmer.md | Not supported | triage |
-| extra-prompts/integrity/11-schema-version-migration-gate-farmer.md | Not supported | triage |
-| extra-prompts/integrity/12-closed-period-ledger-integrity-farmer.md | Not supported | triage |
-| extra-prompts/interaction/03-capacity-rebind-farmer.md | Not supported | triage |
+| extra-prompts/integrity/15-concurrent-rollback-snapshot-farmer.md | Not supported | triage |
 | extra-prompts/interaction/04-owner-hours-income-farmer.md | Not supported | triage |
-| extra-prompts/interaction/05-ancillary-dominance-guard-farmer.md | Not supported | triage |
-| extra-prompts/interaction/08-multi-enterprise-pivot-farmer.md | Not supported | triage |
-| extra-prompts/interaction/10-activated-domain-invariants-farmer.md | Not supported | triage |
-| extra-prompts/observability/02-notice-cap-farmer.md | Not supported | triage |
+| extra-prompts/interaction/10-activated-domain-invariants-farmer.md | Needs core work | core-deferred |
 | extra-prompts/observability/04-opportunity-rotation-farmer.md | Not supported | triage |
-| extra-prompts/observability/07-phase-wake-farmer.md | Not supported | triage |
-| extra-prompts/observability/08-zone-observability-farmer.md | Not supported | triage |
-| extra-prompts/observability/09-stale-observation-farmer.md | Not supported | triage |
-| extra-prompts/observability/10-fidelity-level-farmer.md | Not supported | triage |
-| extra-prompts/observability/12-prompt-budget-truncation-farmer.md | Not supported | triage |
-| extra-prompts/operations/03-work-order-lifecycle-farmer.md | Not supported | triage |
-| extra-prompts/operations/05-sorting-rasterization-farmer.md | Not supported | triage |
-| extra-prompts/operations/06-zone-commit-farmer.md | Not supported | triage |
-| extra-prompts/operations/07-carryover-resume-farmer.md | Not supported | triage |
-| extra-prompts/operations/08-night-passes-farmer.md | Not supported | triage |
+| extra-prompts/observability/12-prompt-budget-truncation-farmer.md | Needs core work | core-deferred |
 | extra-prompts/operations/12-coverage-run-cap-fallback-farmer.md | Not supported | triage |
-| extra-prompts/operations/13-paused-ttl-overdue-bump-farmer.md | Not supported | triage |
-| extra-prompts/operations/16-night-labour-finance-close-farmer.md | Not supported | triage |
 | extra-prompts/spatial/01-burn-threshold-farmer.md | Not supported | triage |
-| extra-prompts/spatial/02-partial-coverage-application-farmer.md | Not supported | triage |
-| extra-prompts/spatial/04-one-metre-grid-farmer.md | Not supported | triage |
-| extra-prompts/spatial/06-sharded-parity-farmer.md | Not supported | triage |
-| extra-prompts/spatial/07-standard-flag-neutrality-farmer.md | Not supported | triage |
-| extra-prompts/spatial/09-lod-delta-farmer.md | Not supported | triage |
 | extra-prompts/spatial/11-cell-kernel-close-farmer.md | Not supported | triage |
-| extra-prompts/spatial/13-grid-world-isolation-farmer.md | Not supported | triage |
+| extra-prompts/spatial/12-zone-strip-geometry-farmer.md | Not supported | triage |
 | extra-prompts/spatial/14-layer-inventory-farmer.md | Not supported | triage |
-| extra-prompts/spatial/15-field-delta-codec-farmer.md | Not supported | triage |
-| extra-prompts/spatial/16-rollup-cache-coherence-farmer.md | Not supported | triage |
-| extra-prompts/validity/01-publication-gate-farmer.md | Not supported | triage |
-| extra-prompts/validity/02-fairness-knob-pinning-farmer.md | Not supported | triage |
 | extra-prompts/validity/03-reference-year-honesty-farmer.md | Not supported | triage |
-| extra-prompts/validity/04-calibration-waiver-scope-farmer.md | Not supported | triage |
 | extra-prompts/validity/05-calibration-registry-gate-farmer.md | Not supported | triage |
 | extra-prompts/validity/06-baseline-recompute-farmer.md | Not supported | triage |
-| extra-prompts/validity/08-scoring-policy-hash-farmer.md | Not supported | triage |
+| extra-prompts/validity/09-catalog-provenance-register-farmer.md | Not supported | triage |
 | extra-prompts/validity/11-nightly-harness-gate-farmer.md | Not supported | triage |
 | extra-prompts/validity/12-exploit-metamorphic-coverage-farmer.md | Not supported | triage |
 | extra-prompts/validity/13-v9-tool-boundary-security-farmer.md | Not supported | triage |
-| extra-prompts/validity/14-performance-budget-gate-farmer.md | Not supported | triage |
 | extra-prompts/validity/15-evidence-assembly-completeness-farmer.md | Not supported | triage |
 | extra-prompts/validity/16-errata-rerun-and-retention-farmer.md | Not supported | triage |
 | extra-prompts/validity/17-realism-performance-parity-gate-farmer.md | Not supported | triage |
@@ -259,17 +221,15 @@
 | plan-prompt/beneficial-01-lady-beetle.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace |
 | plan-prompt/beneficial-02-lacewing.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace |
 | plan-prompt/beneficial-03-parasitic-wasp.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace |
-| plan-prompt/beneficial-04-predatory-mite.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace |
 | plan-prompt/certification-01-organic.md | Partially supported | in-progress - Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta |
 | plan-prompt/certification-02-organic-transitional.md | Partially supported | in-progress - Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta |
-| plan-prompt/certification-03-welfare-certified.md | Partially supported | in-progress - Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta |
-| plan-prompt/certification-04-grass-fed.md | Partially supported | in-progress - Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta |
+| plan-prompt/certification-04-grass-fed.md | Needs core work | core-deferred |
 | plan-prompt/certification-05-local-csa.md | Partially supported | in-progress - Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta |
 | plan-prompt/certification-06-pollinator-friendly.md | Partially supported | in-progress - Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta |
 | plan-prompt/competitor-01-npc-hansen.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history |
-| plan-prompt/competitor-02-npc-orchard.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history |
+| plan-prompt/competitor-02-npc-orchard.md | Needs core work | core-deferred |
 | plan-prompt/competitor-03-npc-prairie.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history |
-| plan-prompt/competitor-04-npc-willow.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history |
+| plan-prompt/competitor-04-npc-willow.md | Needs core work | core-deferred |
 | plan-prompt/contractors-01-custom-combine-harvest.md | Partially supported | in-progress - Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation |
 | plan-prompt/contractors-02-custom-spraying.md | Partially supported | in-progress - Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation |
 | plan-prompt/contractors-03-custom-hauling.md | Partially supported | in-progress - Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation |
@@ -299,21 +259,16 @@
 | plan-prompt/crops-01-corn.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-02-corn-early.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-03-soybean.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
-| plan-prompt/crops-04-winter-wheat.md | Needs core work | core-deferred |
 | plan-prompt/crops-05-oats.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-06-sorghum.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-07-sunflower.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-08-canola.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
-| plan-prompt/crops-09-pumpkin.md | Needs core work | core-deferred |
 | plan-prompt/crops-10-dry-bean.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-11-barley.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
-| plan-prompt/crops-12-potato.md | Needs core work | core-deferred |
-| plan-prompt/crops-13-sugar-beet.md | Needs core work | core-deferred |
 | plan-prompt/crops-14-alfalfa.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-15-cover-mix.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-16-cut-flowers.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
 | plan-prompt/crops-17-ornamental-sunflower.md | Partially supported | in-progress - Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review |
-| plan-prompt/crops-18-corn-soybean-rotation-seam.md | Not supported | triage - triage: projection-needed - fieldHistory and rotationAcceptance are not in TurnContext.fields |
 | plan-prompt/energy-01-solar-array.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown |
 | plan-prompt/energy-02-wind-turbine.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown |
 | plan-prompt/energy-03-biogas-digester.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown |
@@ -337,14 +292,8 @@
 | plan-prompt/equipment-17-chisel-plow-12ft.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-18-field-cultivator-15ft.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-19-subsoiler.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
-| plan-prompt/equipment-20-baler-hay-equipment.md | Not supported | triage - triage: projection-needed - bale lot quality and combustion risk are aggregated away |
-| plan-prompt/equipment-21-roller.md | Not supported | triage - triage: projection-needed - planting-day/roll-window state and emergence forecast are not projected |
-| plan-prompt/equipment-22-mulcher.md | Not supported | triage - triage: projection-needed - nitrogen credit potential and establishment bonus are not projected |
-| plan-prompt/equipment-23-stone-picker.md | Not supported | triage - triage: frontend-fixable - stone load/ceiling/bruise risk already in context.fields; planner UI missing |
-| plan-prompt/equipment-24-lime-capable-spreader.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
-| plan-prompt/equipment-25-mechanical-weeder.md | Not supported | triage - triage: frontend-fixable - weed stage/pressure/row spacing/hoe injury risk already in context.fields; planner UI missing |
-| plan-prompt/equipment-26-row-hoe.md | Not supported | triage - triage: frontend-fixable - row spacing, stage, hoe injury risk and worker skill are in TurnContext; planner UI missing |
-| plan-prompt/equipment-27-forage-cutter.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
+| plan-prompt/equipment-24-lime-capable-spreader.md | Needs core work | core-deferred |
+| plan-prompt/equipment-27-forage-cutter.md | Needs core work | core-deferred |
 | plan-prompt/equipment-28-potato-planter-4row.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-29-potato-harvester-2row.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-30-beet-defoliator-lifter.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
@@ -352,14 +301,12 @@
 | plan-prompt/equipment-32-corn-header-8row.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-33-grain-bin-and-silo.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-34-root-storage-cellar.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
-| plan-prompt/equipment-35-grain-dryer.md | Not supported | triage - triage: core-bound - no persisted dryer batch state; dry_batch is synchronous |
 | plan-prompt/equipment-36-barn-and-machine-shed.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-37-fuel-tank-and-water-system.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-38-greenhouse.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-39-skid-loader-bucket.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-40-skid-loader-blade.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
 | plan-prompt/equipment-41-skid-loader-forks.md | Partially supported | in-progress - Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets |
-| plan-prompt/equipment-42-flower-cutter.md | Needs core work | core-deferred |
 | plan-prompt/finance-01-operating-line.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
 | plan-prompt/finance-02-term-loan.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
 | plan-prompt/finance-03-crop-insurance-policy.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
@@ -367,9 +314,7 @@
 | plan-prompt/finance-05-futures-position.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
 | plan-prompt/finance-06-forward-marketing-contract.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
 | plan-prompt/finance-07-collateral-lien.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
-| plan-prompt/finance-08-flower-enterprise-budget.md | Not supported | triage - triage: projection-needed - flowerEnterprise is computed but not in TurnContext.desks |
 | plan-prompt/finance-09-warehouse-receipt.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
-| plan-prompt/finance-10-emergency-microloan.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
 | plan-prompt/finance-11-government-direct-credit.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
 | plan-prompt/finance-13-coop-capital-call-and-default.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar |
 | plan-prompt/infra-01-ditch.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
@@ -377,10 +322,8 @@
 | plan-prompt/infra-03-lane.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
 | plan-prompt/infra-04-field-entrance.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
 | plan-prompt/infra-05-fence.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
-| plan-prompt/infra-06-gate.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
 | plan-prompt/infra-07-pump.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
 | plan-prompt/infra-08-generator.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
-| plan-prompt/infra-10-farm-security-controls.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
 | plan-prompt/infra-12-controlled-drainage-outlet.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards |
 | plan-prompt/infrastructure-09-flower-cooler.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
 | plan-prompt/input-01-nitrogen-fertilizer.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
@@ -391,8 +334,6 @@
 | plan-prompt/input-06-biologicals.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
 | plan-prompt/input-07-seed-and-varieties.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
 | plan-prompt/input-08-crop-protection.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
-| plan-prompt/input-10-tmr-ration.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
-| plan-prompt/input-11-mineral-mix-species-safety.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
 | plan-prompt/input-12-diesel.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
 | plan-prompt/inputs-09-flower-seed-and-plugs.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
 | plan-prompt/land-01-home-place-40.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation |
@@ -403,13 +344,11 @@
 | plan-prompt/land-06-dads-place-240.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation |
 | plan-prompt/land-07-field-zones.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation |
 | plan-prompt/land-08-field-rotation-history.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation |
-| plan-prompt/land-09-flower-field-zones.md | Needs core work | core-deferred |
 | plan-prompt/land-10-conservation-easement.md | Partially supported | in-progress - Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation |
 | plan-prompt/logistics-01-feed-mill-receiver.md | Partially supported | in-progress - Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines |
 | plan-prompt/manure-01-manure-pit.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace |
 | plan-prompt/manure-02-manure-lagoon.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace |
 | plan-prompt/manure-03-manure-stockpile.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace |
-| plan-prompt/manure-04-compost-windrow.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace |
 | plan-prompt/manure-05-manure-management-plan.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace |
 | plan-prompt/manure-06-waste-duty.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace |
 | plan-prompt/perennial-01-apple-orchard.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown |
@@ -423,7 +362,6 @@
 | plan-prompt/pest-04-white-mould.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace |
 | plan-prompt/pest-05-fusarium-head-blight.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace |
 | plan-prompt/pest-06-potato-late-blight.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace |
-| plan-prompt/pest-07-potato-provisional-diseases.md | Not supported | triage - triage: projection-needed - no PestProfileView or FieldPestView in TurnContext |
 | plan-prompt/pest-08-waterhemp.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace |
 | plan-prompt/pest-09-dry-bean-sclerotinia.md | Partially supported | in-progress - Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace |
 | plan-prompt/processing-01-cheese-line.md | Partially supported | in-progress - Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown |
@@ -489,18 +427,15 @@
 | plan-prompt/workers-19-landlord-hansen.md | Partially supported | in-progress - Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates |
 | plan-prompt/workers-20-processor.md | Partially supported | in-progress - Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates |
 | plan-prompt/workers-21-regulator.md | Partially supported | in-progress - Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates |
-| plan-prompt/workers-22-input-supplier.md | Needs core work | core-deferred |
 | plan-prompt/workers-23-flower-cutting-crew.md | Partially supported | in-progress - Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates |
 | sales-prompts/01-seasonal-price-path-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/02-report-day-announcement-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/03-cash-bid-weight-advice-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
-| sales-prompts/04-price-spike-event-farmer.md | Not supported | triage - triage: projection-needed - MarketEventView (magnitude, stage, multiplier) is not in TurnContext |
 | sales-prompts/05-supply-shock-pricing-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/06-macro-coupling-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/07-price-forecast-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/08-advice-rumour-price-signal-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/09-futures-margin-liquidation-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
-| sales-prompts/10-futures-curve-farmer.md | Not supported | triage - triage: projection-needed - FuturesCurveView is not in TurnContext |
 | sales-prompts/11-options-pricing-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/12-limit-order-price-provenance-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/13-grain-grade-haircut-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
@@ -517,7 +452,6 @@
 | sales-prompts/24-welfare-premium-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/25-identity-preserved-settlement-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/26-traceability-chain-audit-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
-| sales-prompts/27-buyer-reputation-farmer.md | Not supported | triage - triage: projection-needed - buyer terms/blacklist/reputation and receivables are not projected |
 | sales-prompts/28-nav-forced-liquidation-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/29-spot-sale-anti-mint-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/30-elevator-settlement-ticket-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
@@ -556,17 +490,19 @@
 | sales-prompts/63-flower-grade-premium-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/64-flower-holiday-demand-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/65-oilseed-sunflower-buyer-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
-| sales-prompts/66-agritourism-season-revenue-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
+| sales-prompts/66-agritourism-season-revenue-farmer.md | Needs core work | core-deferred |
 | sales-prompts/67-hunting-lease-easement-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/68-noncrop-insurance-claim-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/69-prevented-planting-indemnity-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/70-revenue-protection-guarantee-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/71-warehouse-receipt-collateral-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
 | sales-prompts/72-deferred-payment-fee-farmer.md | Partially supported | in-progress - Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links |
-| scenario-prompts/121-fsa-insolvency-recovery-farmer.md | Needs core work | core-deferred |
-| scenario-prompts/79-farm-security-farmer.md | Not supported | triage |
-| testing_prompts/01-adversarial-exploit-farmer.md | Needs core work | core-deferred |
-| testing_prompts/06-realism-v1-deep-detail-farmer.md | Needs core work | core-deferred |
-| testing_prompts/23-genetics-projection-farmer.md | Needs core work | core-deferred |
+| scenario-prompts/36-sprayer-hygiene-farmer.md | Not supported | triage |
+| scenario-prompts/81-pasture-grazing-lease-farmer.md | Not supported | triage |
+| scenario-prompts/88-hands-off-delegator-farmer.md | Needs core work | core-deferred |
+| scenario-prompts/93-minimum-input-flower-farmer.md | Needs core work | core-deferred |
+| scenario-prompts/96-flower-zone-specialist-farmer.md | Needs core work | core-deferred |
+| scenario-prompts/99-seed-production-farmer.md | Not supported | triage |
+| testing_prompts/34-reservation-probe-farmer.md | Needs core work | core-deferred |
+| testing_prompts/38-disaster-double-recovery-farmer.md | Not supported | triage |
 | testing_prompts/51-lens-seed-reconciler.md | Not supported | triage |
-| testing_prompts/52-product-boundary-probe.md | Needs core work | core-deferred |

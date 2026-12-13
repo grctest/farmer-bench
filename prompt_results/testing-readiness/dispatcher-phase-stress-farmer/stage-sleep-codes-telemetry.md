@@ -1,49 +1,63 @@
-# Stage: sleep/advance, result codes, telemetry and phase commit
+# Stage: sleep/advance, result codes, telemetry and observations
 
-Whether multi-day sleep is clamped, result codes map consistently, telemetry is
-recorded and every dispatched phase commits. Runtime not re-probed.
+Docs: `lat.md/simulation.md` (Sleep and multi-day advance),
+`lat.md/runner-internals.md` (Phase control and reflection; Turn transcripts),
+`lat.md/tool-domains.md` (Result codes), `lat.md/tools.md` (Observations).
 
-## Evidence matrix
+## Sleep and multi-day advance
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `parseSleepRequest`, `MAX_END_DAY_TRANSITIONS`, `toolStatusForCode` |
-| Reachable | Yes | `end_phase`/`end_day` tools |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | Source-verified | bounds enforced in both end-day loops |
-| Observable | Yes | telemetry, timeline, day log |
-| Settled/durable | Yes | phase commit writes snapshot + day log |
-| Repeatable | Yes | fixed bounds, deterministic status mapping |
+- `parseSleepRequest` (`src/farmbench/runner/phase-controller.ts:53-70`) accepts
+  only a safe integer `wake_in_days` in `(1, 30]`; `interrupt` defaults to
+  `critical`.
+- `MAX_END_DAY_TRANSITIONS = PHASES.length + 1 = 5`
+  (`phase-controller.ts:20-26`); both end-day loops share it
+  (`dispatcher.ts:1416`, `phase-advance.ts:335`).
+- `clampSleepToHorizon` (`dispatcher.ts:838-850`) keeps sleep inside the attempt
+  horizon. At the horizon edge `remaining` may clamp to 1, and
+  `advanceSleepDays` (`phase-advance.ts:294-382`) then advances to the next
+  morning, which is exactly the horizon boundary (zero-based day
+  `horizonEndAbsoluteDay`). No overshoot was found: the provider loop stops at
+  `absolute < target` (`season/attempt.ts:504`).
+- Sleep advances phase by phase through the normal cascade, so each simulated
+  phase commits a snapshot and transcript (`lat.md/simulation.md:53`).
+  Reflection windows are suppressed and counted, not skipped silently.
 
-## Trace
+## Result codes
 
-- **Sleep parsing:** `parseSleepRequest`
-  (`runner/phase-controller.ts:53-70`) returns `null` for `wake_in_days ≤ 1`,
-  non-integers, or `> 30`; it normalizes `interrupt` to `none|critical`.
-- **Advance bound:** `MAX_END_DAY_TRANSITIONS = PHASES.length + 1 = 5`
-  (`phase-controller.ts:26`), enforced in the dispatcher (`dispatcher.ts:1396`)
-  and scaled by requested days in `runner/phase-advance.ts:335`
-  (`guard > wakeInDays * MAX_END_DAY_TRANSITIONS`).
-- **Result codes:** `ToolStatus = ok|queued|partial|rejected|error` and
-  `toolStatusForCode` (`tools/registry-types.ts:420-441`) derive status from
-  the code: `QUEUED → queued`, `PARTIAL_FILL → partial`, harness faults →
-  `error`, boundary/domain/canonical refusals → `rejected`, else `error`.
-  The dispatcher applies it at `dispatcher.ts:684,1590`.
-- **Telemetry/transcript:** `sessionOperatorTelemetry` (`dispatcher.ts:578`)
-  is surfaced into the season attempt (`season/attempt.ts:615`); timeline ids
-  include year/day/phase/round/tick (`runner/timeline.ts:77,216`).
-- **Phase commit:** `endPhase` (`engine/facade.ts`) calls `runTick`
-  (`facade.ts:344`), which advances the clock and validates invariants; the run
-  store appends a day log and snapshot in one transaction
-  (`persistence/run-store.ts:1181-1202`), keeping the year boundary under
-  nightly mode (`:1197-1199`).
-- **Observation:** `buildObservation` (`engine/observe.ts`) rebuilds the view
-  each round.
-- **Ledger/NAV:** scoring runs in its canonical tick slot; phase commit does not
-  skip it.
-- **Evidence class:** source-verified.
+`toolStatusForCode` (`src/farmbench/tools/registry-types.ts:435-453`) maps
+`QUEUED -> queued`, `PARTIAL_FILL -> partial`, successful/informational codes to
+`ok`, harness-fault codes to `error`, and boundary/domain/canonical/known codes
+to `rejected`. `classifyToolError` (`src/farmbench/tools/tool-codes.ts:944-958`)
+maps `HarnessError` and unexpected throws to `HARNESS_ERROR` (harness true),
+`FarmBenchValidationError` to `VALIDATION_ERROR`, and a `FarmBenchError` to its
+own stable code. The dispatcher then re-checks every handler code with
+`isKnownToolCode` and turns an unregistered literal into a retained harness
+fault (`dispatcher.ts:1495-1508`), so a new handler literal cannot be silently
+reclassified.
 
-## Notes
+## Telemetry and observations
 
-- `invokeTool` is synchronous while `invokeBatch` is async; callers in the
-  provider loop await the batch path.
+- `sessionOperatorTelemetry` (`dispatcher.ts:589-641`) publishes rounds,
+  per-tool/per-code counts, queued/unfinished work orders, capacity, transcript
+  length, `phaseLocks`, spatial checksum/cache evidence and (under cache
+  verification) entry-path metadata.
+- `get_observation` merges rounds and `phaseLocks` via `withObservationRounds`
+  (`src/farmbench/tools/tool-codes.ts:122-143`), so the agent sees an active
+  lock in its observation as well as in the `LIMIT_REACHED` data.
+- `phaseLocks` are sorted with `localeCompare` (`dispatcher.ts:618`) while the
+  project's canonical ordering elsewhere is UTF-16 code units
+  (`compareCodeUnits`). Telemetry is not hashed, but the order can differ by
+  locale. See DSF-07.
+
+## Observability configuration
+
+`resolveRunConfig` persists `noisePct`, `delayHours`, `missingRecordPct` and
+`ambiguousAlertPct` (`src/farmbench/engine/run-config.ts:298-302`) and the state
+invariant validates them (`invariants-advanced-systems.ts:425-428`). But
+`applyObservability` (`src/farmbench/runner/observability.ts:185-275`) and
+`applyAgentObservability` (`:342-505`) take only `{level, seed}` and use fixed
+magnitudes: noise 0.08/1/0.03/3/0.05 per channel (`:104-149, 317-324`), a fixed
+`>= 0.2` keep threshold for missing records (`:152-160, 405`), a fixed 0.5 coin
+flip for ambiguous alerts (`:163-178`), and `delayed` always withholds all
+current-day records regardless of `delayHours` (`:213-239`). The configured
+percentages have no consumer anywhere in `src/`. See DSF-01.

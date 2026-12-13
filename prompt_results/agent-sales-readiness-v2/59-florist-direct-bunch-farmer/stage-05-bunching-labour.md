@@ -1,34 +1,18 @@
-# Stage 5 - Bunching labour
+# Stage 5 - Bunching labour: is it posted to cash, and is the hourly rate a loaded wage?
 
-Is `directLabourCostCents` posted against cash, and does `DIRECT_LABOUR_CENTS_PER_HOUR` trace to a
-loaded wage?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, `sell_direct` 100 florist bunches and diff cash and the `labor` expense against the `revenueCents`. No observed delta is claimed.
 
-**Fully functional** that labour is posted; the wage is a live but provisional literal.
+## Source inspected
 
-## Evidence matrix
+- `DIRECT_LABOUR_CENTS_PER_HOUR = 1_800` (`direct-channels.ts:12`, declared provisional).
+- `directLabourCostCents(minutesPerUnit, quantity, hourlyCents = 1_800) = round(minutes*quantity*hourly/60)` (`:129-144`).
+- Florist sale: `labourMinutes = channel.labour_minutes_per_unit ?? 0` (2 for florist_direct, `markets.json:110`), `labourCents = directLabourCostCents(...)` (`market-channels.ts:1239-1240`), insufficient-cash gate (`:1241-1251`), and the posting `labor` debit / `cash` credit (`:1267-1288`).
+- Livestock branch posts the same labour (`:978-1000`).
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Constant | 1,800 cents/hour | `src/farmbench/engine/direct-channels.ts:11-12` | source-verified |
-| Cost helper | `minutes * qty * hourly / 60` | `direct-channels.ts:129-144` | source-verified |
-| Caller | `labourCents = directLabourCostCents(labourMinutes, quantity)` | `src/farmbench/tools/registry/market-channels.ts:1138-1139` | source-verified |
-| Cash gate | rejects `INSUFFICIENT_FUNDS` if labour > cash | `market-channels.ts:1140-1146` | source-verified |
-| Posting | `labor` debit / `cash` credit | `market-channels.ts:1163-1189` | source-verified |
-| Catalog minutes | 2 min/bunch | `src/farmbench/catalog/data/markets/markets.json:110` | source-verified |
-| Doc basis | $18/h stated in design doc | `lat.md/marketing-channels.md:31` | source-verified |
+## Assessment
 
-## What works
+Labour reaches cash, so the helper is not advisory. But (F2, medium): the labour is cash-only - it does not consume worker hours or require a crew. `state.labour` is never read on this path, while field work orders require an operator. At the florist channel's 2,400 bunches/day and 2 min/bunch that is 80 labour hours/day that can be paid for with cash and no workers. Also, `DIRECT_LABOUR_CENTS_PER_HOUR` is a provisional literal, not tied to the payroll wage authority (the prompt's "loaded wage" check). Fix: charge hours against the labour pool (or cap daily bunches by available crew hours) and derive the hourly rate from the payroll/wage table.
 
-- Labour is a real cash cost, charged after a cash solvency check, not a display number.
-
-## What is broken
-
-- The hourly figure is a hand-written provisional literal, not derived from payroll or a loaded
-  wage (F59-05).
-
-## Fix
-
-Derive the hourly cost from the payroll/wage authority, or persist a calibration record with basis
-and confidence.
+Runtime: not re-probed.

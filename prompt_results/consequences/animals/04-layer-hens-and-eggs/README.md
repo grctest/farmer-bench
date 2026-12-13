@@ -1,60 +1,35 @@
-# Consequence audit — layer hens and eggs
+# Layer hens and eggs consequence audit
 
-Scope: the `layer` enterprise and egg/spent-hen/manure outputs, with shared systems
-(chores, disease, sale gate, ledger, scoring) traced only as coupling paths.
+**Overall verdict: Partially functional.** Feed/water neglect, litter decay, floor-egg degradation, disease, collection, egg-lot grading, cold-chain aging, depopulation and settlement are wired to persisted state. Two egg-specific seams remain incomplete (warm cold-chain storage is unreachable because no egg-lot writer stamps `holdingTempC`, and floor-egg aging ignores actual coop temperature), alongside shared defects.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | 1 (repeats 2, 3) |
-| Ruleset | standard |
-| Opening scenario | standard diversified farm |
-| Observability / detail | full / herd |
-| Perturbation / difficulty / stance | baseline / standard / pragmatist |
-| Horizon | 365 days (730 for molt/lay-cycle and year-boundary claims) |
-| Runtime | **not re-probed** — no fixed-seed dispatcher probe authorized |
-
-> Run-identity caveat: `lat.md/livestock.md:21` documents that `resolveRunConfig`
-> fixes `rulesetId` to `realism_v1` and detail to `individual` for the CLI. The
-> prompt's `standard`/`herd` defaults are the audit contract; where they diverge the
-> code path (not the prompt) is the authority. **source-verified (doc) / historical**
+| Seed | `1` (repeat `2`, `3` for determinism claims) |
+| Ruleset | `standard` as requested; single shipped mode based on the former `realism_v1` physics (`README.md` §Rulesets). The natural poultry HPAI draw is enabled by the tick (`poultryHpaiDrawEnabled: true`, `src/farmbench/engine/livestock-tick.ts:1135`). |
+| Opening scenario | `buildStartingState`: `H-001`, 60 layers at 126 days, **zero feed and water reserve** (`src/farmbench/engine/scenario.ts#LIVESTOCK`) |
+| Observability / detail | `full` / `herd` as requested; shipped `resolveRunConfig` resolves `individual`; above the sentinel cap per-bird claims are bounded (`FULL_INDIVIDUAL_TABLE_CAP`, `SENTINEL_SAMPLE_CAP`) |
+| Perturbation | `baseline` |
+| Difficulty / stance | `standard` / `pragmatist` |
+| Horizon | 365 days (730 for molt/lay-cycle and year-boundary) |
+| Runtime | **Not re-probed**; all claims source-verified or committed-artifact. |
 
 ## Evidence classes
 
-- **source-verified** — read directly in current source with file:line.
-- **committed-artifact** — taken from committed docs (`lat.md/`), not rechecked.
-- **runtime-probed** — none: nothing was executed.
-- **historical** — prior audit/prompt knowledge, not proof.
+source-verified / committed-artifact / historical / runtime-probed (none here). An advisory projection is not an egg-lot settlement.
 
-## Overall verdict
+## Technical support result
 
-**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional). Technical support: the egg-collection, grading, floor-egg
-degradation, broodiness and cold-chain storage loops are implemented and
-source-verified, and the previously unreadable files (`care.ts`, `scenario.ts`,
-`animals.json`) are now confirmed readable - `careStatus` exists at `care.ts:402` and
-the opening layer herd `H-001` (60 head, 126 days) is at `scenario.ts:228-242`.
-Flock-level NAV is scored through `computeNav` (`scoring.ts:777`). Two Medium
-findings remain (floor-egg coop temperature is a constant; egg lots carry no
-`holdingTempC`, so warm-storage downgrades are unreachable). Economic result: egg lots
-carry a settled grade (`A`/`free-range A`/`B`, `contaminated`) that the sale path
-prices from persisted lot and flock state (`registry-livestock-sales.ts:218-298`).
+Supported with gaps. The opening flock is live and accumulates product units each tick from `productUnitsPerHead` (`src/farmbench/engine/livestock-tick-helpers.ts:542-551`). Eggs are collected either by `manage_livestock action=collect` or the paid `collect_eggs` species chore, which books a graded, origin-stamped lot (`src/farmbench/engine/species-husbandry.ts#performSpeciesChore:346-444`). Night passes decay litter, age floor eggs, apply broodiness suppression and step stored egg grade (`advanceSpeciesChoresNight:928-1072`). Disease, HPAI, standstill and depopulation share the cattle paths.
 
-## Files
+## Economic result
 
-- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
-- `causal-chain-matrix.md`
-- `findings-and-fixes.md`
-- `verification.md`
+Not verifiable from source alone. Egg value depends on shell/housing multipliers, lot grade and volume; a season's profitability requires a runtime run.
 
 ## Coverage caveats
 
-- Opening `H-001` 60 layers at 126 days: now re-verified at `scenario.ts:228-242`.
-- Per-bird claims above the sentinel cap are explicitly bounded (not exercised here).
-
-## Enhancement pass
-
-Re-verified the 4 findings against current source: 2 confirmed (F04-01, F04-04),
-2 corrected (F04-02 evidence completed; F04-03's "symbol does not exist" is wrong),
-0 invalidated, 0 new. The verdict is unchanged, but three previously "unverifiable"
-stage claims (`care.ts`, opening state, egg sale multipliers) are now source-verified.
+- Only `lat.md/*.md` (excluding tests/cache), root `README.md` and `CHANGELOG.md` were used as design evidence; `plans/`/`deferred/` were not treated as truth.
+- Prior `prompt_results/` text was used only as a historical lead.
+- The opening flock starts with no reserves, so a "baseline" requires an immediate feed and water purchase; the first unfed Night already costs health through `updateLivestock`'s starvation branch.
+- No tests, lint, typecheck, `lat check` or providers were run.

@@ -1,34 +1,37 @@
-# Fairness knob pinning readiness audit
+# Fairness knob pinning - fresh audit
 
-Lens: whether fairness evidence pins every knob that can change what a model sees, and whether publication fails closed when one evidence section is missing.
+- Prompt: `prompts/extra-prompts/validity/02-fairness-knob-pinning-farmer.md`
+- Output: `prompt_results/agent-extra-readiness/validity/fairness-knob-pinning/`
+- Evidence mode: **source-verified only**. No app, dispatcher probe, full suite or live provider was run (re-run rules); runtime behaviour is "not re-probed".
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+The V1 fairness gate does pin the five run knobs that change what a model sees and requires them non-null, and it does fail closed when the V1 evidence section is missing. But the pinning is entirely self-attested: no production code computes the fairness hashes or knobs from a season, the model list is not bound to the season's actual models, the "seed set" commitment is a single-seed commitment, and the standalone `assertFairnessSettings` helper is dead and weaker than the gate. Conditional V11/V12 disappear when their evidence is dropped rather than failing, and the V12 profile-parity verifier is never supplied.
 
-- Technical result: V1 genuinely pins the seed-set commitment, start state, prompt, rules, tools, settings and the five run knobs (inspection probability, stance, difficulty, observability, perturbation), and all-null knobs no longer pass (`src/farmbench/validity/gates.ts:51-64`, `653-743`; `lat.md/validity.md:73`). The suspected seam "every evidence section is optional yet publication should fail closed" is **half confirmed**: missing mandatory sections do fail closed (`gates.ts:469-533`), but conditional V12 is omitted rather than failed (`gates.ts:534-551`) - V11 is materialized from the production verifier on the publication path - and that omission is explicitly documented (`lat.md/design-decisions.md:63`).
-- The concrete gap is **coverage of the knob inventory**: `FairnessModelEvidence` has no catalog hash, even though the catalog changes what a model sees and `detectAdapterDrift` treats a catalog-hash change as a drift dimension. It also has no calibration binding (calibration is a separate V8 section, not per-model fairness evidence).
-- Economic result: **not re-probed** (fixed setup: seed 42, standard diversified farm, 365 days).
-- Enhancement pass: verdict `Partially functional -> Partially functional` (unchanged). Counts: 4 confirmed, 2 corrected, 0 invalidated, 0 new.
+## Severity counts
 
-## Stage index
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 3 |
+| Medium | 4 |
+| Low | 2 |
 
-| Stage | Document | Verdict |
+## Documents
+
+| Document | Prompt stage | Purpose |
 |---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Fully functional |
-| 2. Knob inventory | `stage-2-knob-inventory.md` | Partially functional |
-| 3. Evidence assembly | `stage-3-evidence-assembly.md` | Partially functional |
-| 4. Fairness evidence shape | `stage-4-fairness-evidence-shape.md` | Partially functional |
-| 5. Coverage check | `stage-5-coverage-check.md` | Partially functional |
-| 6. Missing-section probe | `stage-6-missing-section-probe.md` | Partially functional |
-| 7. Publication attempt | `stage-7-publication-attempt.md` | Partially functional |
-| 8. Evidence and settlement | `stage-8-evidence-settlement.md` | Not verifiable |
+| [01-orientation.md](01-orientation.md) | 1 | Design rationale and what an agent can discover |
+| [02-knob-inventory.md](02-knob-inventory.md) | 2 | Knobs that change observations in a seeded run |
+| [03-evidence-assembly.md](03-evidence-assembly.md) | 3 | Which knobs have pinned evidence sections |
+| [04-fairness-evidence-shape.md](04-fairness-evidence-shape.md) | 4 | The `FairnessModelEvidence` record and exact pinned values |
+| [05-coverage-check.md](05-coverage-check.md) | 5 | Comparing observing knobs to evidence sections |
+| [06-missing-section-probe.md](06-missing-section-probe.md) | 6 | Dropping one evidence section: fail closed or disappear |
+| [07-publication-attempt.md](07-publication-attempt.md) | 7 | Publishing incomplete fairness evidence through the CLI |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 | Fixed-seed year: is fairness pinning live or advisory |
+| [findings-and-fixes.md](findings-and-fixes.md) | - | Severity-ranked findings with exact fixes |
 
-Findings: `findings-and-fixes.md` (0 High, 4 Medium, 2 Low). Method: `verification.md`.
+## Technical vs economic result
 
-## Source map
-
-- Fairness record and gate: `src/farmbench/validity/gates.ts`
-- Disclosure/parity: `src/farmbench/validity/disclosure.ts`
-- Publication path: `src/farmbench/validity/publish-gate.ts`, `scripts/release.ts`
-- Design docs: `lat.md/design-decisions.md`, `lat.md/validity.md`, `lat.md/validity-evidence.md`
+- Technical: V1 is implemented and fail-closed for a missing section, but the evidence it pins is hand-authored and cannot be traced to a run.
+- Economic: benchmark-instrument machinery, not farm economics; no 365-day claim is made because runtime was not re-probed.

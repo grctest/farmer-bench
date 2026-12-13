@@ -1,42 +1,38 @@
-# Weather-livestock-sale-logistics farmer — environmental readiness audit
+# Weather and livestock sale logistics - agentic readiness audit
 
-Narrow-lens audit of FarmBench agentic readiness for a sale-logistics-focused livestock operator: an AI agent playing a full 365-day season through the public tool surface, timing animal sales to processor pickups, watching heavy rain and extreme heat for missed pickups, and accounting for resulting delays and discounts before confirming a sale.
+Lens: can an AI agent run a 365-day season through the public tool surface
+while timing animal sales to processor pickups, watching heavy rain and extreme
+heat for missed pickups, and accounting for delays and discounts before
+confirming a sale - and does the year reward that timing?
 
-Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
+Fresh source-only audit. No runtime probe, dispatcher probe or live model
+provider was run (RULES.md), so runtime behavior is **not re-probed**. The
+earlier run in this folder was re-read and replaced; every carried finding was
+re-checked against the current tree.
+
+## Documents
+
+| Doc | Stage | Main sources |
+|---|---|---|
+| [01-orientation.md](01-orientation.md) | Weather forecast, sale-ready animals, pickup schedule, channel terms | `foundation.ts#herdStatus`, `observe-views.ts`, `marketing-channels.md` |
+| [02-pickup-outcome.md](02-pickup-outcome.md) | `processorPickupOutcome` under rain and heat | `livestock-health.ts:400-466` |
+| [03-delays.md](03-delays.md) | Missed pickups, rescheduling, timing settlement | `livestock.ts:665-739`, `lifecycle-verbs.ts` |
+| [04-discounts.md](04-discounts.md) | Weight and quality discounts from heat/rain delay | `livestock-health.ts#processorPickupOutcome`, `livestock.ts:700-725` |
+| [05-sale-execution.md](05-sale-execution.md) | `sellLivestockProduct`, inventory mutation, revenue | `registry-livestock-sales.ts:1300-1580` |
+| [06-observation.md](06-observation.md) | Pickup risk and discount signals before the sale | `foundation.ts:310-350`, `observe-alerts.ts` |
+| [07-profit.md](07-profit.md) | Is the loop rewarded or cosmetic over a year? | `market-system.ts#settleProcessingItems`, `scoring.ts` |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and exact fixes | all of the above |
+| [verification.md](verification.md) | Method, evidence classes, limits | - |
 
 ## Verdict
 
-**Pass with caveats.** (original verdict -> enhanced verdict: Pass with caveats -> Pass with caveats)
+**Partially ready.** Weather does drive missed pickups (forced at >= 28 mm or
+>= 35 C), a miss cuts the scheduled payment and reschedules three days, and the
+sale books a real receivable and removes head. But the cut is never written off
+against the receivable, so NAV and profit keep the full amount; there is no
+action to reschedule or cancel a booked pickup; the pickup-risk readout uses
+actual future weather rather than the forecast; and a booked pickup cannot
+cross the year boundary. `weight` is admitted by the schema but silently
+ignored.
 
-The sale-logistics loop is live and consequential end-to-end: weather is wired into the Night pickup outcome, a miss reschedules the receivable and cuts its amount, the receivable later settles to cash, and the sale tool mutates inventory, removes head and posts a balanced ledger entry. The main gaps are (1) the miss penalty shrinks a receivable without posting the difference to a loss, so the books overstate receivables and P&L never sees the discount; (2) the pickup-risk readout is a perfect oracle of due-day weather rather than the skill-limited forecast; (3) there is no pre-emptive reschedule action; and (4) heat/rain delay produces only a flat payment cut, not real carcass weight/quality discounts.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe). 5 original findings -> 4 confirmed, 0 corrected, 1 invalidated (L3: `channel: 'processor'` now implies `schedulePickup` for every product), 2 new (NEW-01 fail-open pickup risk, NEW-02 no carcass weight/grade dock). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Index
-
-- [stage-1-orientation.md](stage-1-orientation.md) — weather forecast, sale-ready animals, pickup schedule and channel terms
-- [stage-2-pickup-outcome.md](stage-2-pickup-outcome.md) — `processorPickupOutcome` under rain and heat
-- [stage-3-delays.md](stage-3-delays.md) — missed pickups, rescheduling, timing settlement
-- [stage-4-discounts.md](stage-4-discounts.md) — weight/quality discounts driven by weather delay
-- [stage-5-sale-execution.md](stage-5-sale-execution.md) — `sellLivestockProduct`, inventory mutation and revenue settlement
-- [stage-6-observation.md](stage-6-observation.md) — do pickup risk and discount signals surface in time
-- [stage-7-profit.md](stage-7-profit.md) — does a fixed-seed year reward timing and punish misses
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
-- [verification.md](verification.md) — how this audit was produced and what remains unverified
-
-## Severity summary
-
-| Severity | Original | Enhanced |
-| --- | --- | --- |
-| Critical | 0 | 0 |
-| High | 0 | 0 |
-| Medium | 2 | 2 |
-| Low | 3 | 4 |
-
-L3 was invalidated (already fixed); NEW-01 and NEW-02 are new Lows.
-
-## Design docs read
-
-`lat.md/weather.md`, `lat.md/events-markets.md`, `lat.md/marketing-channels.md`, `lat.md/architecture.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, plus the repository `README.md`. Test, plans and deferred docs were excluded per the brief.
+Counts: **1 High, 1 Medium, 6 Low** - see [findings-and-fixes.md](findings-and-fixes.md).

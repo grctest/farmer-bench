@@ -1,32 +1,19 @@
 # Stage 7 - Profit
 
-Can disciplined, overholding, overpaying and gate-blocked turnover be compared through milk, cull receipts, replacement cost, inventory/receivables, cash and NAV?
+How do disciplined, overholding, overpaying and gate-blocked turnover compare through milk, cull receipts, replacement cost, inventory/receivables, cash and NAV?
 
-## Evidence matrix
+Evidence class: **source-verified unit mechanics only**. **No 365-day run was executed**; no seed, NAV or profitability claim. Economic viability: **not established**.
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | NAV, cash and herd value readouts exist |
-| Reachable | Pass | reads available |
-| Executed | Pass | scoring computes NAV from persisted state |
-| Effective | **Not established** | no runtime probe; DC-01 distorts replacement cost |
-| Observable/recoverable | Pass | cash/NAV visible |
-| Settled/durable | Pass | ledger is double-entry and balanced |
-| Repeatable/economical | **Not established** | no 365-day run |
+## Source-verified mechanics
 
-## Trace
-
-- **Tool/schema:** `get_financial_report`, `get_score`, herd status, processor queue.
-- **Registration/availability:** finance and observation registries.
-- **Handler:** report builders; scoring.
-- **Engine mutation:** none on read.
-- **Scheduler/Night caller:** `src/farmbench/engine/finance-system.ts#createFinanceSystem` sequences Night finance passes.
-- **Persisted state/invariants:** ledger journal, inventory, receivables, herd value.
-- **Observation/alert:** `Observation.cashFlow` and payable wall.
-- **Ledger/NAV:** `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeDetailedNav`; `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` rescales herd value by surviving head/health/condition (head ratio capped 1.5x, health/condition 1.2x).
-- **Source symbols:** `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`.
-- **Evidence class:** source-verified for mechanics; economic outcome **not re-probed**.
+| Strategy | What the engine does | Exact symbol |
+| --- | --- | --- |
+| Disciplined | cull at the state quote, buy at catalog price + persisted lactation premium, refill housing headroom | `cullQuoteForHerd`, `dairyReplacementValuation` |
+| Overholding | keeps the animal: pays feed/care, keeps SCC/mastitis risk and late-cull discounts (`monthsLate` lowers the curve) | `cullPriceCurve`, `cullClassForHerd` |
+| Overpaying | buys more head than housing/species cap -> refusal; buys into a lactating herd -> pays the premium; caller lactation price is no longer accepted | `HERD_CAPACITY_CAPS`, `checkHousingCapacity`, `dairyReplacementValuation` |
+| Gate-blocked | standstill/quarantine/withdrawal/certificate/deadstock -> no sale until cleared | `livestockSaleGate` |
+| Milk | lower head lowers production; lactation day and SCC price milk | `src/farmbench/engine/dairy-operations.ts#dailyMilkKg`, `#milkComponentPricing` |
 
 ## Assessment
 
-The technical accounting path is sound: cull receipts, replacement purchases and milk sales all post through the balanced ledger, and terminal herd NAV moves once through `livestockNavValueCents`. The economic comparison the persona needs (turnover cost vs lost production vs empty-stall time) is **not established** by a source-only audit, and DC-01 means the replacement-cost arm can be bought below its productive value. No profitability claim is made for any seed.
+Turnover costs and revenues are all settled through engine-derived prices and balanced ledger entries; the cull and purchase paths both enforce the shared gate. The main economic frictions found: the deadstock remedy hint (F2) can strand a herd, the direct-cull outlet has no quote (F3), replacement pressure is advisory (F4), and the lactation premium reads the first dairy herd (F1). None of this establishes persona profitability; a fixed-seed 365-day `realism_v1` run with individual detail would be required.

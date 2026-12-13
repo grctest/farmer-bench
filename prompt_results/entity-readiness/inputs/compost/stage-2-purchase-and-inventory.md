@@ -1,23 +1,33 @@
 # Stage 2: Purchase and inventory
 
-Entity `compost`. Setup: seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime **not re-probed**.
+Entity `compost`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
 | Gate | Finding | Class |
 |---|---|---|
-| Purchase | `order_input` sells `compost` at the catalog price; quantity must be a positive safe integer ([[../../../src/farmbench/engine/input-market.ts]]:616-622, 661). | source-verified |
-| Cash once | Prepaid/cash then inventory/prepaid (input-market.ts:920-932, 1076-1092). | source-verified |
-| Inventory | Delivery writes an `acre` lot with the order value (input-market.ts:1097-1112). | source-verified |
-| Consumption | `consumeAmendmentInventory` matches `productId` and unit `acre`, pro-rates value, and requires the full requested acres to be covered ([[../../../src/farmbench/engine/soil-amendments.ts]]:113-155). | source-verified |
-| Inventory requirement | The tool calls `applySoilAmendment` with **no** `requireInventory` and no `inventoryLotId` ([[../../../src/farmbench/tools/registry/soil-amendments.ts]]:34-39); with no lot it simply charges cash (soil-amendments.ts:279-300). | source-verified |
-| Partial-lot edge | If an existing lot covers less than `field.acres`, `consumed` becomes `null` and the full cash price is charged while the lot stays stranded (soil-amendments.ts:154, 285-289). | source-verified |
+| Exposed | `order_input` is one `inputs` entry, phase `M/A/E` (`src/farmbench/tools/registry/inputs.ts:158-165`). | source-verified |
+| Integer units | `placeInputOrder` requires a positive safe-integer quantity (`src/farmbench/engine/input-market.ts:616-622`); compost is priced per acre-unit, so purchases are whole acre-units. | source-verified |
+| Cash debited once | One ledger entry per accepted order: `prepaid_expenses` debit / `cash` credit (`src/farmbench/engine/input-market.ts:920-932`). | source-verified |
+| Rejected purchase posts nothing | All guards return the unchanged state before the ledger call (`src/farmbench/engine/input-market.ts:616-848`). | source-verified |
+| Inventory added | `deliverDueInputOrders` creates the `acre` lot and posts prepaid→inventory (`src/farmbench/engine/input-market.ts:1048-1133`). | source-verified |
+| Lead time | `coop_standard` is `next_morning` → one-day lead (`src/farmbench/catalog/data/products/manifest.json:48-60`; `src/farmbench/engine/input-market.ts:654-659`). | source-verified |
+| Cancellation | Non-seed orders refund the prepaid total (`src/farmbench/engine/input-market.ts:395-405`). | source-verified |
+
+## Trace
+
+- Public tools: `order_input`, `cancel_input_order`.
+- Handler: `placeInputOrder` (`src/farmbench/engine/input-market.ts:595`).
+- Engine mutation: ledger posting + `input_delivery` scheduled item (`:906-932`).
+- Scheduler/Night caller: `deliverDueInputOrders` on the Morning tick (`:1048-1052`).
+- Persisted state/invariants: `scheduled`, `inventory`, `ledger`; delivery checks lot-id uniqueness and completeness (`:1062-1075`).
+- Observation: `pendingInputs` with due day (`lat.md/tools.md#Observations`).
+- Ledger/NAV: prepaid in transit (`:1140-1144`) → inventory book value.
 
 ## Findings
 
-- **C-1 (Medium):** the application tool does not require or deliberately select inventory, so the purchase stage is bypassable and a partial lot can cause a double payment.
-- **C-2 (Low):** the prior claim "catalog SKU never consumes inventory" is **not reproducible**; consumption is implemented when a valued lot exists.
+None at this stage.
 
 ## Stage verdict
 
-**Partial.** Purchase works, but the inventory stage is not enforced on the application path.
+**Pass.**

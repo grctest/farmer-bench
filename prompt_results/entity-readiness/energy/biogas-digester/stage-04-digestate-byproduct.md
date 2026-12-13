@@ -1,43 +1,47 @@
-# Stage 4 — Digestate byproduct
+# Stage 4 - Digestate byproduct
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Do `DIGESTATE_PRODUCT_ID = 'digestate'`, 10 kg/head/season at 2¢/kg produce a real inventory lot, and does `applyDigestate` move it into soil state once?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `apply_digestate` registered once (order 135); digestate constants exported. |
-| Reachable | Pass | source-verified | Requires a digester and a digestate lot; otherwise specific enabling tools. |
-| Executed | Pass | source-verified | Inventory consumption + nutrient application. |
-| Effective | Pass | source-verified | Soil nitrogen and residue increase; inventory decreases. |
-| Observable | Pass | source-verified | Returns field, lot, kg, consumed value, N rate, stamps. |
-| Settled & durable | Pass | source-verified | Field stamps `lastDigestateDay`/`lastDigestateYearIndex`. |
-| Repeatable | Pass | source-verified | Same field/day rejected `ALREADY_APPLIED`; next day allowed. |
+Do the digestate constants produce a real, integer, caller-proof inventory lot that `applyDigestate` moves into soil state exactly once, under the same gates as other manure products?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Product id, rate, value | `#DIGESTATE_PRODUCT_ID` 291, `#DIGESTATE_KG_PER_HEAD_PER_SEASON` 292, `#DIGESTATE_VALUE_CENTS_PER_KG` 293 | source-verified | Exact values. |
-| Handling cost | `#DIGESTATE_HANDLING_COST_CENTS_PER_KG` 294 | source-verified | 1¢/kg. |
-| Lot created at settlement | 1177-1201 | source-verified | `quantity: digestateKg`, `unit: 'kg'`, `valueCents`. |
-| Not sellable, points to application | `#byproductSaleGate` 318-325 | source-verified | `NOT_SELLABLE`, `enablingTool: apply_digestate`. |
-| Sale gate enforced on outlets | `market-system.ts`:1414, `market-channels.ts`:422, `markets-specialty.ts`:912 | source-verified | Confirmed callers. |
-| Application requires digester | `#applyDigestate` 1224-1230 | source-verified | `PRECONDITION_FAILED`, `build_digester`. |
-| Energy field refused | 1234-1236 | source-verified | `FIELD_IS_ENERGY_SITE`. |
-| Once per field per day | 1237-1251 | source-verified | `ALREADY_APPLIED` with stamps and `get_fields`. |
-| Lot required | 1252-1262 | source-verified | `NO_DIGESTATE_INPUT` → tool maps to `INVENTORY_SHORT` with `engineCode`. |
-| Consumption is one pathway | 1263-1275 | source-verified | `consumeInventoryQuantity`. |
-| Nutrients applied | 1296-1304 | source-verified | `applyNutrients` + residue. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `apply_digestate` (`markets`, `M/A/E`), order 135 (`diversification.ts:381`). |
+| Handler | `:390-419`: calls the engine, maps `NO_DIGESTATE_INPUT` to registered `INVENTORY_SHORT` and keeps the engine code in data. |
+| Engine | `applyDigestate` (`diversified-enterprises.ts:1513-1622`). |
+| Prerequisite | No digester -> `PRECONDITION_FAILED`, `enablingTool: build_digester` (`:1518-1524`). |
+| Guards | Unknown field -> `UNKNOWN_FIELD` (`:1525-1527`); energy field -> `FIELD_IS_ENERGY_SITE` (`:1528-1530`); same field/day replay -> `ALREADY_APPLIED` with `enablingTool: get_fields` (`:1531-1545`); no lot -> `NO_DIGESTATE_INPUT` with `enablingTool: settle_biogas_revenue` (`:1546-1556`). |
+| Mutation | `appliedKg = min(lot.quantity, max(1, round(field.acres)))`; proportional value consumed; `consumeInventoryQuantity`; ledger `fertilizer`/`inventory`; `applyNutrients(soil, { nitrogenKgHa: max(1, round(appliedKg x 0.075)) })`; residue `+round(kg x 0.25)`; stamps `lastDigestateDay/YearIndex` (`:1557-1598`). |
+| Sale gate | `byproductSaleGate('digestate')` refuses sale with `enablingTool: apply_digestate` (`:304-327`), applied at owned sale paths. |
+| Persisted state | Digestate inventory lot, field soil N, residue, last-application stamp. |
+| Invariants | Field soil asserted by `assertSoilState`; inventory quantity consumed through the canonical helper. |
+| Observation | `digesterStatus.digestateLots[]` (lot id, quantity kg, value cents); `enablingTool: apply_digestate` from the byproduct gate. |
+| Ledger / NAV | Inventory asset consumed; fertilizer expense debited; no cash movement on application. |
+| Exact symbols | `applyDigestate`, `DIGESTATE_PRODUCT_ID`, `DIGESTATE_KG_PER_HEAD_PER_SEASON`, `DIGESTATE_VALUE_CENTS_PER_KG`, `byproductSaleGate`. |
 
 ## Trace
 
-Settlement → inventory lot → `apply_digestate` → handler → `applyDigestate` → digester check → field check → per-day guard → first positive lot → applied kg = `min(lot.quantity, max(1, round(acres)))` → `consumeInventoryQuantity` → inventory ledger (fertilizer / inventory) → `applyNutrients` → field stamps.
+1. The lot is minted by the annual settlement with integer kg and value.
+2. Application consumes a bounded quantity from the lot, posts the inventory write-off, and updates field soil/residue with a date stamp.
+3. A repeat on the same field/day is refused; the field is not an energy site; a consumed lot cannot be sold.
 
-## Source-verified specifics and gaps
+## What holds
 
-- The lot is real, integer-valued and caller-proof; the sale gate is enforced on all three owned outlets (source-verified).
-- Application consumes at most one acre-kg per acre of the field per day; a large lot takes many days to apply, which is intended by the per-day guard.
-- No defect found in this stage.
+- Real inventory lot, integer quantities, canonical consumption.
+- Caller cannot forge nutrient values: N is derived from applied kg.
+- Digestate cannot be sold through an owned sale path.
+
+## Gaps
+
+- **No manure gates** (EN-BG-03): `applyNutrients` is called directly. `manureSetbackCheck`, `manureWinterSpreadAssessment` and an application window are not consulted, while `applyFinishedCompost` (also manure-derived) runs `applySoilAmendment` and both manure gates (`manure-storage.ts:1005-1064`). A digestate application near water or in a winter ban is accepted with no flag.
+- The lot is not tied to a facility's stored volume: digestate is minted into generic inventory while the digester's physical output is only that lot - mass bookkeeping is by lot, not by facility (acceptable for a flat-revenue design, but noted).
+- `find` consumes only the first positive lot, so older lots can linger (minor, not ranked separately).
+
+## Finding links
+
+EN-BG-03 (Medium).

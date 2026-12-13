@@ -1,31 +1,53 @@
 # Stage 5 - Dedupe
 
-Verdict: **not functional as specified**.
-
-The prompt requires prevented-planting and crop-loss claims to share one
-per-event key. They do not: prevented planting uses `pp_claim`/`pp_paid`
-markers, while the crop-loss indemnity uses the policy `settledYear` stamp.
+Prevented-planting and crop-loss claims do not share one per-acre-year key, so
+the same acre-year can collect from both paths.
 
 ## Evidence matrix
 
-| Item | Value |
-| --- | --- |
-| PP claim key | `preventedPlantingClaimKey` `src/farmbench/engine/insurance-engine.ts:438` (`pp_claim:<policy>:<event>:<year>`) |
-| PP paid marker | `preventedPlantingPaidKey` `insurance-engine.ts:425` (`pp_paid:<dedupe>`), consumed in `settleDuePreventedPlanting` `:447` |
-| PP filing guard | `insurance.ts:697-706` rejects `ALREADY_FILED` on an existing item id or a consumed claim key |
-| Crop-loss authority | `policy.settledYear`/`settledCents` (`insurance-night.ts:149`, `:340-344`) |
-| Cross-path link | none found: the PP path does not read or write `settledYear`, and the crop-loss path does not read `pp_claim`/`pp_paid` |
-| Evidence class | source-verified |
+| Attribute | Value | Evidence |
+|---|---|---|
+| PP claim identity | `pp_claim:<policy>:<event>:<year>` | source-verified `src/farmbench/engine/insurance-engine.ts:587-599` |
+| PP paid marker | `pp_paid:<policy>:<event>:<year>` stamped at settlement | source-verified `insurance-engine.ts:576-586`, `:797-810` |
+| PP acre pools | per crop-year and per policy-year | source-verified `insurance-engine.ts:631-660`, `tools/registry/insurance.ts:843-940` |
+| PP settlement | due scheduled item only; no `settledYear` read or write | source-verified `insurance-engine.ts:681-827` |
+| PP settlement caller | `settlementSweepsNight` | source-verified `finance/lending-night.ts:109-116` |
+| Crop-loss identity | `policy.settledYear` | source-verified `finance/insurance-night.ts:147-154`, `:342-356` |
+| Crop-loss acres | `policy.insuredAcres` (no PP netting) | source-verified `insurance-engine.ts:409-411` |
+| Ordering | crop-loss settlement (176) before settlement sweeps (195) | source-verified `finance-system.ts:176`, `:195` |
+| Shared key | none | source-verified (no `pp_` read in `insurance-night.ts`; no `settledYear` read in `settleDuePreventedPlanting`) |
 
 ## Trace
 
-- Within prevented planting, multi-day events are deduped: `preventedPlantingDedupeKey`
-  strips the filing day (`insurance-engine.ts:398-414`), the in-pass set stops
-  same-tick duplicates, and the persisted `pp_paid` marker stops later ticks
-  (`:460-493`).
-- Across paths there is no shared key. A partially planted policy can file a
-  prevented-planting claim for unplanted acres and also receive a day-365
-  shortfall indemnity: the PP payout does not stamp the policy, and the
-  indemnity uses total planted acres including acres already compensated by PP.
-- This is recorded as CIE-04 (High). Economic impact depends on the opening
-  scenario's insured/planted acre split; not re-probed.
+PP: `claim_prevented_planting` writes the scheduled item plus claim/acre markers
+(`tools/registry/insurance.ts:843-940`) -> Night sweep pays it, stamps
+`pp_paid` and removes the item (`insurance-engine.ts:681-827`). Crop loss:
+`report_crop_loss` sets claim fields -> day-365 Night computes the shortfall
+indemnity over `insuredAcres` and stamps `settledYear`
+(`insurance-night.ts:268-356`). Neither path consults the other.
+
+## Gates
+
+- Exposed: **pass** - both paths are public tools plus Night settlement.
+- Reachable: **pass** - an eligible event and an active policy.
+- Executed: **pass** - each path posts once for its own identity.
+- Effective: **fail** (F1) - the per-acre-year identity is not shared:
+  - With a PP share <= 5% of insured acres the fraud branch does not fire, and
+    the crop-loss indemnity is paid over all insured acres including the PP
+    acres - the same acres are indemnified twice in one policy-year.
+  - With a PP share > 5% the fraud branch fires on a lawful PP claim: the
+    indemnity is denied and a 25%-of-premium fine is posted
+    (`insurance-night.ts:192-247`), because PP acres are missing from
+    `plantedAcres`.
+- Observable: **partial** - the PP not paid markers are visible, but no readout
+  reconciles PP acres with the crop-loss base.
+- Durable: **pass** - markers persist in `programsState.funds`.
+
+## Source-derived arithmetic
+
+Policy: 100 insured acres, 50 planted, 50 prevented. PP pays
+`50 * guarantee * 0.55`. At day 365 `plantedAcres = 50`, `insuredAcres = 100 >
+52.5`, so the fraud branch denies the crop-loss indemnity and fines
+`0.25 * premiumCents`. With 2 PP acres the fraud branch does not fire, and the
+indemnity multiplies the shortfall by 100 acres although only 98 acres were
+planted.

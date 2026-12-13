@@ -1,46 +1,28 @@
-# Stage 10 — Resale, auction and NAV value
+# Stage 10 - Resale, auction and NAV value
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with SP-01 on the used basis.
 
-Do sale/auction price from engine resale, net 3% + 15,000¢, depreciate 4%/yr to 0.4 with ±10% noise, charge 7,500¢ to relist, honour the lien gate, and post once without a buyer price?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Four tools |
-| Reachable | Pass | source-verified | Owned, not leased/bound |
-| Executed | Pass | source-verified | Handlers settle |
-| Effective | Partial | source-verified | Caller-proof; NAV mint mismatch |
-| Observable & recoverable | Pass | source-verified | Gross/net/book/gain/loss |
-| Settled & durable | Pass | source-verified | Ledger + listings |
-| Repeatable & economical | Partial | source-verified | Viability not established |
+`sell_machine`/`list_machine_auction`/`settle_machine_auction`/`relist_machine_auction` price
+through `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents` and
+`auctionSettlement`; 3% + 15,000c; 4%/yr floor 0.4; +/-10% noise; 7,500c relist; lien gate; posts
+once; no caller price.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Condition resale | `src/farmbench/engine/machinery.ts:488-500` | source-verified | Confirmed |
-| Realistic | `machinery.ts:565-580` | source-verified | 0.75, hours/age |
-| Auction gross | `machinery.ts:1822-1878` | source-verified | Noise |
-| Fees | `machinery.ts:1689-1691, 1973-1992` | source-verified | 3% + 15,000 |
-| Depreciation | `machinery.ts:1703-1705, 1855-1859` | source-verified | 4%, floor .4 |
-| Noise | `machinery.ts:1694, 1860-1868` | source-verified | ±10% |
-| Relist | `machinery.ts:1697`; `src/farmbench/tools/registry/machinery-auction.ts:356` | source-verified | 7,500 |
-| Lien | `src/farmbench/tools/registry/machinery.ts:1471-1485` | source-verified | `release_lien` |
-| Caller price | `machinery-auction.ts:29-140` | source-verified | Reserve only |
-| NAV stamp | `machinery.ts:1147-1181`; `src/farmbench/engine/scoring.ts:574-577` | source-verified | New = cost |
+| Claim | Evidence | Class |
+|---|---|---|
+| Resale/realistic | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` (541-559), `#realisticResaleValueCents` (618-634) | source-verified |
+| Auction gross | `#auctionRealisedGrossCents` (2032-2090) | source-verified |
+| Age/floor/noise | `#AUCTION_AGE_DEPRECIATION_PER_YEAR` (1913), `#AUCTION_MIN_AGE_FACTOR` (1915), `#AUCTION_MARKET_NOISE_PCT` (1904) | source-verified |
+| Commission/transport | `#AUCTION_COMMISSION_RATE` (1899), `#AUCTION_TRANSPORT_CENTS` (1901), `#auctionSettlement` (2183-2210) | source-verified |
+| Relist 7,500 | `#AUCTION_RELIST_COST_CENTS` (1907); `src/farmbench/tools/registry/machinery-auction.ts#relist_machine_auction` (351-495) | source-verified |
+| Lien gate | `machinery-auction.ts` 183-196, 415-428 via `src/farmbench/engine/lender.ts#lienSaleGuard` | source-verified |
+| Leased barred | `machinery-auction.ts` 49-53, 395-403 | source-verified |
+| No caller price | no price argument; hammer from persisted identity/seed | source-verified |
 
-## Full trace
+## Notes
 
-- Tools: sell/list/settle/relist.
-- Handler: ownership/lease/bound/lien → quote → reserve → fees → ledger.
-- Engine: asset removal; listing status.
-- Observation: status.
-- Ledger / NAV: cash/equipment/gain/loss.
-- Invariants: bounded listings.
-
-## Source-verified specifics and gaps
-
-- **SPS-03:** NAV at mint exceeds the sale quote by the 25% haircut.
-- No runtime probe.
+SP-01: the used price (7,350,000c) exceeds the day-0 NAV basis (3,045,000c), so resale cannot
+recover it. See stage 1.

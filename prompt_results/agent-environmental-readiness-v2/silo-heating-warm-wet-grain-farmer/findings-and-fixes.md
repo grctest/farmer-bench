@@ -1,120 +1,74 @@
-# Findings and fixes — silo-heating warm-wet-grain farmer
+# Silo-heating warm-wet-grain farmer - findings and fixes
 
-Counts: Critical 0, High 0, Medium 3, Low 1. Each finding cites current source.
+Ranked Critical / High / Medium / Low. Every finding is **source-verified** against current `src/farmbench`; runtime was not re-probed (fixed setup for any future probe: `--seed 1`, current ruleset, "standard diversified farm", 365 days).
 
-Enhanced counts (original -> enhanced): Medium 3 -> 2, Low 1 -> 2, plus 1 invalidated (FB-SH-03); 1 new finding. See the enhancement pass summary at the end.
+Severity meaning: **Critical** = the loop cannot run or is unwinnable; **High** = the core lens mechanic is materially wrong or unreachable; **Medium** = partial, misleading or uncalibrated seam; **Low** = cosmetic, advisory or robustness.
 
-## FB-SH-01 (Medium -> Low) - `silo_heating` event is a proposal with no live caller
+## Summary
 
-- **Evidence class:** source-verified / committed-artifact.
-- **File/symbol:** `src/farmbench/engine/storage-logistics.ts:1048`
-  (`siloHeatingRiskLots`), `:1091-1112` (`SILO_HEATING_EVENT_PROPOSAL`).
-- **Why:** The event row is never added to the events catalog (no `silo_heating`
-  in any JSON or `events.ts`), and `siloHeatingRiskLots` is referenced only by
-  the proposal comment and a unit test. A helper with no live caller is not an
-  implemented loop. The notice and the loss still agree, but the "event gate"
-  claimed in the stage-5 lens does not roll.
-- **Exact fix:** Either implement the event (add the catalog row and gate the
-  roll on `siloHeatingRiskLots(inventory, PROVISIONAL_WARM_GRAIN_TEMP_C)`) or
-  delete `siloHeatingRiskLots` and `SILO_HEATING_EVENT_PROPOSAL` and mark the
-  event as out of scope.
-- **Positive regression:** warm wet lot present → event can fire and notice
-  matches loss.
-- **Negative regression:** dry, cool, short-held lots → no event, no loss.
-- **Re-verified:** `src/farmbench/engine/storage-logistics.ts:1048-1073` is still the only definition of `siloHeatingRiskLots`; `SILO_HEATING_EVENT_PROPOSAL` is at `:1091-1112`; grep for `silo_heating` across `src/farmbench` finds only the proposal text at `storage-logistics.ts:1076-1111`, with no event catalog row (`src/farmbench/catalog/data/events/events.json` has no silo/heating row). (source-verified)
-- **Severity correction:** downgraded from Medium to Low. The agent-facing heating consequence is live without the event: `src/farmbench/engine/market-system.ts:550-596` debits bushels and emits the priced `SILO_HEATING` notice. The unused proposal is internal helper drift, not a dead advertised capability.
-- **Fix assessment:** Valid as written, but prefer the delete option unless the event is genuinely wanted; if implemented, the proposal's `annual_probability: 0.5` must be a conditional-on-gate probability or the event can still miss a heating year. Regression to add: a heating lot with the event implemented always produces an event in the same year the loss notice fires.
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 0 | - |
+| High | 0 | - |
+| Medium | 3 | SH-1, SH-2, SH-3 |
+| Low | 3 | SH-4, SH-5, SH-6 |
 
-## FB-SH-02 (Medium, scope corrected) - Night predicate hardcodes 25 C while the readout uses lot temperature
+Resolved since the matching audit, re-confirmed in current source: the heating step is no longer notice-only - it debits bushels and value and posts a balanced ledger entry (`src/farmbench/engine/market-system.ts:664-790`); the oilseed threshold is used by the Night predicate and the storage readout for stored lots (`src/farmbench/engine/storage-logistics.ts:1050-1078`; `src/farmbench/engine/drying.ts:1776`, `1800`); and `get_storage_status` now passes each lot's recorded grain temperature (or the labelled 25 C provisional) instead of air temperature (`src/farmbench/tools/registry/observability.ts:276-298`). The prompt's caveat is therefore only half current: the 25 C assumption remains, the "grain gate for oilseed" holds only for lots without a bin record.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/market-system.ts:458,555`
-  (`PROVISIONAL_WARM_GRAIN_TEMP_C = 25`) vs
-  `src/farmbench/engine/observe-views-slices.ts:169`
-  (`lot.grainTemperatureC ?? 25`), field at `state/storage-state.ts:83`.
-- **Why:** Bins carry a real `grainTemperatureC` (stamped from air temperature,
-  `storage-logistics.ts:106`). The readout uses it, the Night loss does not. A
-  lot at 18 C can show "heating" in observation while the Night predicate at
-  25 C disagrees (or vice versa), so the notice and loss can diverge from what
-  the agent sees.
-- **Exact fix:** In `market-system.ts`, replace the constant with
-  `lot.grainTemperatureC ?? PROVISIONAL_WARM_GRAIN_TEMP_C` and use the same
-  value in `applyStorageCombustionNight`.
-- **Positive regression:** lot at 18 C, wet, long-held → Night and readout agree
-  (no heating).
-- **Negative regression:** lot at 30 C, wet, long-held → both report heating.
-- **Re-verified:** `src/farmbench/engine/market-system.ts:458` still declares `PROVISIONAL_WARM_GRAIN_TEMP_C = 25` and `:553-555` passes it; `src/farmbench/engine/observe-views-slices.ts:169` still calls `grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25)`. (source-verified)
-- **Scope correction:** the same 25 C assumption is duplicated at `src/farmbench/engine/infrastructure-assets.ts:2804-2809` (co-storage heating contagion) and `src/farmbench/engine/forage.ts:321` (silage heating). A fix only in `market-system.ts` would leave the contagion notice disagreeing with the Night loss.
-- **Improved fix:** Introduce one `heatingTemperatureC(lot)` reader (or extend `siloHeatingRiskLots`) and use it in `market-system.ts`, `infrastructure-assets.ts` and `forage.ts`. Caveat: `grainTemperatureC` is only stamped at bin entry (`src/farmbench/engine/storage-logistics.ts:106`; no other writer in `src/farmbench`), so replacing the constant with it makes the predicate read a possibly year-old entry temperature. Either refresh it from ambient air on the Night pass or keep the provisional constant but publish its origin; do not silently switch to a stale field. Also correct the stale doc at `storage-logistics.ts:1043-1047` ("Lots carry no temperature probe") since `InventoryLotState.grainTemperatureC` exists (`src/farmbench/engine/state/storage-state.ts:83`). Regression: positive - lot at 18 C, wet, long-held is not heating in readout, market loss or contagion; negative - lot at 30 C, wet, long-held is heating in all three and the notice's realized cents still equal the bushels removed.
+## Medium
 
-## [INVALIDATED] FB-SH-03 - Aeration does not feed the heating predicate
+### SH-1 - The oilseed gate depends on a bin record: pre-bin oilseed is judged as grain
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/market-system.ts:550-558`.
-- **Why:** The readout points the agent to `manage_storage` when heating, but
-  the Night predicate reads only moisture, the 25 C constant and holding hours.
-  `storageQuality.ventilationOn` is never consulted, so aeration alone cannot
-  clear the flag.
-- **Exact fix:** Include ventilation in the predicate, e.g. treat
-  `ventilationOn === true` as lowering the effective temperature or moisture,
-  or have aeration reduce `wetHoldingHours` overnight.
-- **Positive regression:** heating lot with aeration on → flag clears or loss
-  drops.
-- **Negative regression:** heating lot with aeration off → unchanged.
-- **Invalidation reason (enhancement pass):** grain aeration is `manage_storage action=aerate` → `aerateStorage` (`src/farmbench/tools/registry/storage.ts:1226-1274`) → `aerateGrainLot` (`src/farmbench/engine/drying.ts:1712-1839`), which lowers the lot's persisted `moisturePct` - one of the three inputs of `siloHeatingRisk`. So aeration can clear the heating flag through moisture. `storageQuality.ventilationOn` is a root-cellar field (`src/farmbench/engine/state/storage-state.ts:260-265`) and root lots are skipped by the grain heating path (`src/farmbench/engine/market-system.ts:505-507`), so the cited flag is not the grain aeration control. The original evidence ("aeration sets ventilationOn for root lots") conflated two systems.
-- **What remains true:** the heating predicate does not read an explicit aeration flag; its effect is indirect via moisture. FB-SH-02 still covers the temperature divergence.
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/storage-logistics.ts:1050-1109`; `src/farmbench/engine/market-system.ts:664-673`; `src/farmbench/engine/drying.ts:1776`, `1800`; `src/farmbench/tools/registry/storage.ts:375-398`, `1918-1922`, `2515-2520`; wet clock `src/farmbench/engine/drying.ts:1683-1716`.
+- Why: `wetHoldingLimitHours` is stamped at harvest for any wet grain/oilseed lot, but `storageQuality.handlingClass` (the oilseed flag) is only written at bin entry/move. A wet canola or sunflower lot staged in a wagon therefore has a heating clock yet is evaluated with the grain gate (20%/24 h) instead of the oilseed gate (15%/12 h) in both the Night predicate and the readout - so the lower oilseed threshold the lens advertises does not apply until the lot is binned.
+- Exact fix: derive the oilseed flag from the catalog handling profile (`grainHandlingCropIdFor(lot.productId)`) in `siloHeatingRiskLots` and `grainStorageRiskReadout`, falling back to `storageQuality.handlingClass` only when the catalog is unavailable.
+- Positive regression: a 16%-moisture canola lot with 20 holding hours and no storage record reports `siloHeatingRisk: true` and loses bushels at Night; the same lot under the grain gate does not.
+- Negative regression: a stored oilseed lot with a handling class behaves exactly as today, and a corn lot is unchanged.
 
-## FB-SH-04 [Low] — Grain temperature is not exposed in the lot readout
+### SH-2 - Staged wet lots are priced at Night but absent from the storage view
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/observe-views-slices.ts:167-211`.
-- **Why:** Only the boolean heating flag is published; the agent cannot see the
-  temperature used to decide it, making threshold crossings unpredictable.
-- **Exact fix:** Add `grainTemperatureC: lot.grainTemperatureC ?? 25` to the
-  grain lot row.
-- **Positive regression:** readout shows the temperature and flag together.
-- **Negative regression:** missing temperature → shows the 25 C default, no throw.
-- **Re-verified:** `src/farmbench/engine/observe-views-slices.ts:167-211` still publishes `wetHoldingHours`, `mycotoxinRiskIndex`, `sampleGradeSuspected` and `siloHeatingRisk` but not `grainTemperatureC`; the temperature is only an input at `:117` and `:169`. (source-verified) Coordinate this fix with FB-SH-02: publishing a value that is only stamped at bin entry would expose a stale number unless the temperature is refreshed first.
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/observe-views-slices.ts:159` (`storedLots` filter) versus `src/farmbench/engine/market-system.ts:600-650` (processes unstored lots with numeric moisture).
+- Why: a harvested wet lot staged outdoors (or whose bin was sold/removed) still accrues wet-holding hours and can heat, and the Night pass shrinks it, but the observation storage view lists only lots with a `storageStructureId`. The agent sees no heating row for the very lots losing bushels; only the post-hoc notice reports it.
+- Exact fix: in `grainStorageView`, include lots without a structure id that carry a numeric moisture (structure id `null`, `staged: true`) in `lotRows`, or add a `stagedLots` section with the same `grainStorageRiskReadout`.
+- Positive regression: an unstored wet lot with 30 holding hours appears with `siloHeatingRisk: true` and `enablingTool: 'manage_storage'`.
+- Negative regression: dry unstored lots and non-grain lots stay omitted, and stored-lot ordering is unchanged.
 
-## New findings (enhancement pass)
+### SH-3 - Ambient warmth never reaches stored grain temperature
 
-### NEW-01 [Medium] - Readout and co-storage contagion omit the wet-bin gate the Night loss uses
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/storage-logistics.ts:93-113` (`withAerationMetadata`, the only weather-driven writer), `src/farmbench/engine/bin-entry.ts:208-240` (bin entry); readers `src/farmbench/engine/market-system.ts:573`, `670`; `src/farmbench/engine/food-safety.ts:278-281`.
+- Why: `lat.md/weather.md#Daily weather` and the lens frame ambient warmth as the driver of heating, but a harvested lot starts with no temperature and stays at the provisional 25 C (or 20 C at the sale gate) until the agent aerates or enters the bin. Hot weather never raises bin temperature and cool weather never lowers it, so the seasonal weather stage of this lens is cosmetic, and the warm-wet predicate is mostly driven by moisture and hours.
+- Exact fix: in the Night storage pass, relax each lot's temperature toward a weather-derived bin temperature, e.g. `grainTemperatureC = prior + (ambientBinTempC - prior) * 0.1` with `ambientBinTempC` from the seeded daily tMin/tMax (faster cooling right after `lastAeratedDay`), clamped to a sensible range.
+- Positive regression: a lot held through a hot week without aeration shows a rising grain temperature and eventually crosses the 20 C gate; an autumn week lowers it.
+- Negative regression: a lot aerated on a cold day keeps the stamped cool temperature for that day, and a lot with no moisture clock is unchanged.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/market-system.ts:549-558` (Night loss requires `lot.wetHoldingLimitHours !== undefined`), versus `src/farmbench/engine/observe-views-slices.ts:167-170` → `src/farmbench/engine/drying.ts:1370-1372` (readout) and `src/farmbench/engine/infrastructure-assets.ts:2803-2810` (contagion).
-- **Why:** Three callers evaluate the same `siloHeatingRisk` predicate with different preconditions. Only the Night loss requires a wet-bin clock; the observation readout flags any moist lot above the temperature/holding thresholds, and the contagion pass flags lots with no wet-holding limit at all (defaulting missing moisture to 14). An agent can therefore see `siloHeatingRisk: true` and a "heating lot is warming co-stored lots" notice on a lot that will never be debited, or vice versa. The contagion pass also adds +6 wet-holding hours to co-stored lots, which can push them across the Night threshold - a real state mutation driven by the looser predicate.
-- **Fix:** Extract one `heatingRiskForLot(lot, temperatureC)` helper that owns the `wetHoldingLimitHours`/stored gate and the temperature source, and call it from all three paths (see FB-SH-02 for the temperature reader). Regression: positive - a moist lot with no wet-holding clock is not heating in the readout, the contagion pass or the Night loss; negative - a lot with a wet-holding clock over the thresholds is heating in all three and its co-stored mates still gain the contagion hours.
+## Low
 
-## Enhancement pass summary
+### SH-4 - The `silo_heating` event is a dead proposal, and `siloHeatingRiskLots` has no caller
 
-- FB-SH-01 - **Corrected** (Medium -> Low): confirmed dead proposal; severity lowered because the priced notice and bushel loss are live without it.
-- FB-SH-02 - **Corrected** (Medium, scope): confirmed 25 C hardcode, extended to `infrastructure-assets.ts:2804-2809` and `forage.ts:321`; fix improved with the stale-`grainTemperatureC` caveat.
-- FB-SH-03 - **Invalidated**: grain aeration lowers `moisturePct` via `aerateGrainLot`, so it does feed the predicate; the cited `ventilationOn` is a root-cellar field.
-- FB-SH-04 - **Confirmed** (Low).
-- NEW-01 - **New** (Medium).
-- Needs-runtime: the warm-wet vs aerated profit counterfactual; runtime not re-probed.
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/storage-logistics.ts:1123-1144` (`SILO_HEATING_EVENT_PROPOSAL`), `1080-1109` (`siloHeatingRiskLots`); absent from `src/farmbench/catalog/data/events/events.json`.
+- Why: the event never rolls, so the "flare" never reaches the agent - the notice path is the only signal - and the helper that would gate it is referenced only inside the proposal's own doc string. The proposal also hardcodes 25 C in its gate, which would not match the Night predicate for a lot with a recorded temperature.
+- Exact fix: either add the catalog row and gate its roll on `siloHeatingRiskLots(inventory, lot.grainTemperatureC ?? PROVISIONAL_WARM_GRAIN_TEMP_C).length > 0`, or delete the constant and document notice-only behaviour in `lat.md/environmental-systems.md`.
+- Positive regression: with the catalog row, a bin at 22% moisture and 30 h raises one `silo_heating` event; a clean farm never rolls it.
+- Negative regression: lots below the gates produce no event and the notice/loss boolean is unchanged.
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+### SH-5 - The 25 C warm-grain assumption is duplicated, and the sale gate uses 20 C
 
-Related fixes have been implemented in source since this report was written:
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/market-system.ts:573`; `src/farmbench/tools/registry/observability.ts:234`; `src/farmbench/engine/drying.ts:1773` (default 25); `src/farmbench/engine/food-safety.ts:278-281` (20 C fallback used by `effectiveGradeForLot` and the spot/elevator pricing).
+- Why: the assumption that binds the heating notice and the loss is a local literal in one file and an unnamed default in another, while the sale-grade gate that prices mycotoxin uses a different 20 C fallback. A calibration change in one place silently desynchronises the readout from settlement, and the same lot is scored at two different temperatures by two authorities.
+- Exact fix: export `PROVISIONAL_WARM_GRAIN_TEMP_C` from `storage-logistics.ts` and use it in the Night pass and readouts; make `lotBinTemperatureC` take the caller's assumption (or the shared constant) instead of its own 20 C literal, or document why the sale gate differs.
+- Positive regression: changing the shared constant moves every readout and the Night predicate together, and a lot reads the same temperature at the sale gate as in storage status.
+- Negative regression: no behaviour change at the current values.
 
-- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+### SH-6 - Structure `riskSummary.wetHolding` means "has a limit", not "limit exceeded"
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| FB-SH-01 | Low | OPEN | `siloHeatingRiskLots` still has no live caller and `events.json` has no `silo_heating` row; only the staged proposal at `storage-logistics.ts:1075-1112`. No register fix (FIX-HEAT-SPLIT covers crop heat-kill, not grain heating). |
-| FB-SH-02 | Medium | OPEN | `market-system.ts:458,555` still hardcodes 25 C for the Night predicate while `observe-views-slices.ts:169` reads `lot.grainTemperatureC ?? 25`. No register fix. |
-| FB-SH-04 | Low | OPEN | `observe-views-slices.ts:167-211` still publishes no `grainTemperatureC`, only the derived heating flag. No register fix. |
-| NEW-01 | Medium | OPEN | `market-system.ts:549-558` requires `wetHoldingLimitHours`; the readout (`observe-views-slices.ts:169`) and contagion pass (`infrastructure-assets.ts:2803-2810`) do not, and contagion adds +6 wet hours. No register fix. |
-
-FB-SH-03 was invalidated in the enhancement pass (grain aeration lowers `moisturePct`, so it does feed the predicate) and carries no closure disposition.
-<!-- closure-pass:end -->
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/observe-views-slices.ts:151-154` versus `src/farmbench/engine/drying.ts:1813-1822` (`status === 'wet_limit_exceeded'` when `hours >= limit`).
+- Why: any lot with a wet-holding clock makes the structure summary report `wetHolding: true` on the first hour, so the summary cannot distinguish a safe wet lot from one at its limit; only the per-lot `status` can.
+- Exact fix: `wetHolding: readouts.some((readout) => readout.status === 'wet_limit_exceeded')` (or rename the field to `hasWetClock` and add `wetLimitExceeded`).
+- Positive regression: a lot at 2 h of a 24 h limit shows `wetHolding: false`; after 24 h it shows true.
+- Negative regression: dry lots keep `wetHolding: false`.

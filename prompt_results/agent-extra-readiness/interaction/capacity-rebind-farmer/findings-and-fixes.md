@@ -1,95 +1,161 @@
-# Findings and fixes
+# Findings and fixes - capacity-rebind farmer
 
-Ranked by severity. Counts: Critical 0, High 0, Medium 0, Low 3
-(enhanced; originally Medium 1, Low 2).
-Evidence classes: source-verified unless stated. Runtime: not re-probed.
+Severity-ranked, source-verified. No dispatcher probe was run, so no finding rests
+on runtime output.
 
----
-
-## F03-1 (Medium -> Low): Empty fleet falls back to the published machine floor
-
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`
-  (lines 374-377), `src/farmbench/runner/dispatcher.ts#createSession` (lines 380, 436)
-- Why: `machines` is `state.machinery.machines.length > 0 ? serviceable.length -
-  grounded : base.machines`. The dispatcher stores the caller-supplied
-  `capacityResources` (default `DEFAULT_CAPACITY_RESOURCES`, `machines: 1`) on the
-  session (`dispatcher.ts:380`, `:436`) and passes it as `base`
-  (`dispatcher.ts:1440-1443`), so after the agent sells or loses the last machine
-  the empty fleet returns the published floor of 1 machine slot. That is a
-  phantom slot, contradicting `lat.md/scheduler.md#Capacity` ("never a phantom
-  slot"), although the same section also calls `DEFAULT_CAPACITY_RESOURCES` a
-  "machine floor".
-- Correction: the original "stale session snapshot ... old, larger count" claim
-  is wrong. `createSession` does not compute or snapshot owned machines:
-  `dispatcher.ts:395-398` calls `phaseCapacity` only for its validation side
-  effect, and every live caller passes `undefined` for `capacityResources`
-  (`runner/play.ts:115`, `runner/scripted.ts:263`,
-  `runner/dispatcher-scripted.ts:74`, `season/attempt.ts:450`), so `base` is the
-  constant floor (1), never the fleet size at session start. Re-graded Medium ->
-  Low because the phantom slot is a single documented floor, not a stale fleet
-  count.
-- Exact fix (improved): if the intent is truly no phantom machine slot, return 0
-  for a state that has a machinery array but no owned machines:
-  `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : (state.machinery === undefined ? base.machines : 0)`.
-  Alternatively document the machine floor explicitly and close the doc
-  conflict.
-- Positive regression: buy 3 machines, then sell all 3; `get_action_capacity`
-  reports 0 machine hours, not 1.
-- Negative regression: a caller with no machinery state still gets
-  `DEFAULT_CAPACITY_RESOURCES.machines`.
+Counts: **0 high, 2 medium, 4 low**.
 
 ---
 
-## F03-2: Published crew/truck defaults are never used (Low)
+## F1 - MEDIUM - Contractor crew days never become dispatch slots
 
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES`
-  (lines 78-82), `#capacityResourcesForState` (lines 368-388)
-- Why: `crew` is always `1 + employed` and `trucks` is always
-  `serviceableTrucks`; the returned object spreads `base` then overwrites both
-  fields unconditionally. Only `machines` can read `base`. So the published
-  `crew: 2` / `trucks: 1` defaults have no effect on any derived call.
-- Exact fix: either document that the constant only applies to callers that
-  bypass derivation, or use it explicitly for the no-state/no-fleet cases so the
-  published floor is real.
-- Positive regression: a state with no labour seam and no fleet reports the
-  documented floor.
-- Negative regression: a farm with 2 hands and 1 truck reports 3 crew and 1
-  truck (unchanged).
-- Re-verified: `capacity.ts:78-82`, `:372`, `:381` (source-verified) - `crew` and
-  `trucks` are still overwritten unconditionally; only `machines` reads `base`.
+**Evidence**
 
----
+- `capacityResourcesForState` (`src/farmbench/engine/scheduler/capacity.ts:362-425`)
+  reads only workers, machines, structures and wellbeing; it never reads
+  contractor bookings.
+- Contractor work is booked into a separate pool
+  (`src/farmbench/engine/contractor-capacity.ts#bookContractor`,
+  `#contractorPoolCrewDays`) and then applied immediately as synthetic
+  already-complete work orders with `machineId: 'CONTRACTOR'`,
+  `operatorId: 'CONTRACTOR'` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:948-957`,
+  `:1017-1023`, `:1064-1070`, `:1110-1115`).
+- `availableOperatorIds` never returns `CONTRACTOR`
+  (`src/farmbench/engine/scheduler/index.ts:1898-1936`), and
+  `operatorQualifiedForOperation` rejects an unknown operator id
+  (`scheduler/index.ts:287-314`), so contractor orders are not arbitrated by the
+  queue.
+- `lat.md/machinery-labor.md:87` says "See [[scheduler#Capacity]] for how the
+  resulting crew days are consumed", but the Capacity section does not mention
+  contractor crew days.
 
-## F03-3: Dead `phaseCapacity` call at session creation (Low)
+**Impact**
 
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/runner/dispatcher.ts#createSession` (lines 395-398)
-- Why: `phaseCapacity(sessionRun.state.clock, capacityResourcesForState(...))`
-  is called for its return value being discarded. It performs validation work
-  but stores nothing; the real capacity is recomputed in `runScheduler` and the
-  capacity tool.
-- Exact fix: delete the call, or store its result on the session if it was meant
-  to seed an initial readout.
-- Positive regression: session creation has no unused computation and behaviour
-  is unchanged.
-- Negative regression: invalid resource input is still rejected where it
-  matters (the scheduler/tool path).
-- Re-verified: `dispatcher.ts:395-398` (source-verified) - the `phaseCapacity`
-  return value is still discarded; only its RangeError validation side effect is
-  observed.
+The lens "hiring crew or contractors rebinds dispatch slots" holds for payroll
+crew only. Contractor capacity is real but settled outside dispatch, and the docs
+imply an integration that does not exist.
+
+**Fix**
+
+Either document explicitly that contractor crew days are consumed by
+`hire_contractor`'s immediate settlement and never by scheduler slots, or add a
+`contractorCrewDays` input to `capacityResourcesForState` and let booked
+contractor capacity raise `availableSlots` (machine id `CONTRACTOR` already flows
+through the order fields). Prefer documenting the current design unless a probe
+shows contractor orders queueing.
 
 ---
 
-## Enhancement pass summary
+## F2 - MEDIUM - Machine purchases rebind only after the delivery lead time, and the capacity readout hides the pending state
 
-- F03-1: Corrected (Medium -> Low) - the empty-fleet fallback returns the
-  published constant floor (1), not a stale snapshot of the owned fleet; the
-  improved fix targets the real phantom slot.
-- F03-2: Confirmed - `crew`/`trucks` defaults are still dead for derived calls.
-- F03-3: Confirmed - the session-creation `phaseCapacity` call is still
-  result-discarding.
-- Invalidated: none. New findings: none (the surrounding capacity derivation was
-  re-read; no additional defect met the evidence standard).
-- Counts: confirmed 2, corrected 1, invalidated 0, new 0.
+**Evidence**
+
+- `buy_machine` stamps `availableYearIndex`/`availableDay` when
+  `leadTimeDays > 0` (`src/farmbench/tools/registry/machinery.ts:1177-1179`,
+  `:1244-1252`).
+- `machineDelivered` (`src/farmbench/engine/machinery.ts:747-755`) gates on those
+  stamps, and `capacityResourcesForState` filters on it
+  (`scheduler/capacity.ts:391-398`).
+- `get_machinery_status` exposes the stamps (`tools/registry/machinery.ts:734-735`),
+  but `Observation.capacity`/`get_action_capacity` do not.
+
+**Impact**
+
+An agent that buys a machine and immediately re-runs a phase sees no extra slot;
+without reading the machinery status it cannot tell whether the purchase failed.
+The rebinding is correct, the feedback is incomplete.
+
+**Fix**
+
+Add `pendingMachines: [{ machineId, availableYearIndex, availableDay }]` (or a
+`machineSlotsPending` count) to the capacity observation and tool payload, and
+note the lead time in `lat.md/scheduler.md#Capacity`.
+
+---
+
+## F3 - LOW - The session-level `capacityResources` snapshot is an inert, misleading seam
+
+**Evidence**
+
+- Stored on the session (`src/farmbench/runner/dispatcher.ts:391`, `:447`) and
+  passed as `base` on every tool context (`:1460-1462`) and into system options
+  (`:415`; `src/farmbench/engine/systems.ts:171-185`).
+- Every consumer recomputes (`scheduler/index.ts:2219-2223`, `:700-704`), and
+  `capacityResourcesForState` overrides crew, trucks and (with a fleet) machines
+  (`capacity.ts:410-418`). Only the zero-fleet machine fallback can read it.
+
+**Impact**
+
+The field suggests capacity is pinned at session creation; it is not. A future
+caller could start relying on the fallback by accident.
+
+**Fix**
+
+Remove `ToolSession.capacityResources` and pass `DEFAULT_CAPACITY_RESOURCES`
+explicitly at the two fallback sites, or rename it `capacityFallback` and
+document it.
+
+---
+
+## F4 - LOW - `DEFAULT_CAPACITY_RESOURCES` can report a phantom machine slot while crew/trucks never fall back
+
+**Evidence**
+
+`src/farmbench/engine/scheduler/capacity.ts:86-90` defines crew 2 / machines 1 /
+trucks 1; `:405-418` uses `base.machines` only when `state.machinery.machines.length === 0`,
+and always overwrites crew and trucks. `availableSlotsFor` (`:874-887`) takes
+`min(machines - used, crewSlots - usedOperators)`.
+
+**Impact**
+
+A zero-fleet farm reports one machine-hour of capacity with nothing to bind; the
+docs call this a floor, not a phantom slot (`lat.md/scheduler.md#Capacity`).
+
+**Fix**
+
+Return 0 machines for an empty fleet and keep `base` only as an explicit
+caller fallback; add the unit test described in stage 6.
+
+---
+
+## F5 - LOW - `createSession` computes `phaseCapacity` and discards the result
+
+**Evidence**
+
+`src/farmbench/runner/dispatcher.ts:406-409` calls
+`phaseCapacity(sessionRun.state.clock, capacityResourcesForState(...))` with no
+assignment; its only effect is input validation (`capacity.ts:480-489`).
+
+**Fix**
+
+Use the value to seed the session's first capacity readout, or replace it with an
+explicit validation call and a comment.
+
+---
+
+## F6 - LOW - Slot count and effective crew hours move differently for a new hire, undocumented
+
+**Evidence**
+
+`capacity.ts:411` sets `crew: 1 + employed` immediately, while
+`:371-390` scales `effectiveCrewHoursFactor` by the onboarding ramp; the 14-day
+ramp is stated in `hire_worker`'s description
+(`tools/registry/labor.ts:322`) but not in `lat.md/scheduler.md#Capacity`.
+
+**Fix**
+
+Add one sentence to the Capacity section: a hire adds a slot immediately but
+hours ramp over onboarding; fatigue applies to the owner.
+
+---
+
+## What works (no finding)
+
+- Resources are re-derived from live state on every tick and tool call
+  (`scheduler/index.ts:2219-2223`, `:700-704`; `dispatcher.ts:1460-1462`).
+- `phaseCapacity` is a pure function of current resources and is live on dispatch
+  (`scheduler/index.ts:2233`, `:737`).
+- Purchases are real state mutations (`labor.ts:316-343`;
+  `machinery.ts:1177-1252`; `equipment-acquisition.ts:53-79`).
+- `DEFAULT_CAPACITY_RESOURCES` is not frozen into sessions
+  (`capacity.ts:362-425`).

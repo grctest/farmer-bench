@@ -1,45 +1,20 @@
 # Stage 1 - Identity, catalog and acquisition
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Is `milking_parlor` a specialist T1 `construct` asset loaded once with 9,000,000 c new, 4,500,000 c used, 200,000 c lease and a 28-day lead; does a used purchase arrive at condition 58 / 2,000 h; do buy/lease debit cash once and activate after the lead; and can a lease mint a permanent free asset or duplicate the entry?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Catalog row `milking_parlor`: "Milking parlor (6-stall)", kind `specialist`, tier T1, `construct`, 6 `stalls`, 9,000,000 c new / 4,500,000 c used / 200,000 c lease, 28-day lead | `src/farmbench/catalog/data/equipment.json` (machine row) | source-verified |
+| Loads once; duplicates rejected | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified |
+| Used mint 58 / 2,000 h | `src/farmbench/tools/registry/machinery.ts` (used branch); `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION` | source-verified |
+| 28-day lead activates only after delivery | `#equipmentLeadTimeDays`; `#machineDelivered`; `buy_machine` availability stamp and `LEAD_TIME_EXCEEDS_HORIZON` guard | source-verified |
+| Cash/NAV once; lease is a term with expiry | `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `#leaseMachineCostCents`; `#parlorLeaseExpired` | source-verified |
+| Specialist tier gate | `#machineTierAllowedFor` | source-verified |
+| Calibration seeds parlor fields | `src/farmbench/tools/registry/machinery-logistics.ts` (`vacuumKpa: 42`, `linerHours: 0` for `milking_parlor`) | source-verified |
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Catalog 9M/4.5M/200k, 28-day lead, 6 stalls | `src/farmbench/catalog/data/equipment.json` (`milking_parlor`) | source-verified | Confirmed |
-| Parses once | `src/farmbench/catalog/equipment.ts:191` | source-verified | Confirmed |
-| Used condition 58 / 2,000 h | `src/farmbench/engine/machinery.ts:639`; `tools/registry/machinery.ts:1154-1155` | source-verified | Confirmed |
-| Stall count stamped on the machine | `src/farmbench/tools/registry/machinery.ts:1183` (`parlorStalls: equipment.stalls`) | source-verified | Confirmed |
-| Tier qualification | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` | source-verified | Confirmed |
-| Lease has no equity | `src/farmbench/engine/machinery.ts:565-580` (leased returns 0) | source-verified | Confirmed |
-
-## Full trace
-
-1. **Public tools** - `buy_machine`, `lease_machine`, `get_machinery_status`.
-2. **Schema** - `equipmentId`, `used`, options/financing.
-3. **Handler** - buy (`machinery.ts:824`), lease (`:1657`).
-4. **Engine mutation** - `buyMachine`.
-5. **Scheduler/Night** - delivery gate.
-6. **Observation** - status exposes `parlorStalls`, `parlorSessionCows`.
-7. **Ledger/NAV** - cash debit; lease zero equity.
-8. **Invariants** - unique machine ids.
-
-## Source-verified specifics and gaps
-
-- Prices, lead and stalls match the prompt.
-- A lease cannot mint a free permanent asset; the expiry pass repossesses it and `parlorLeaseExpired` blocks milking first.
-- No gap found.
+- A leased parlor is refused for milking once its term ends (`parlorLeaseExpired` -> `PREREQUISITE`, enabling `lease_machine`) before the Night lease-return removes it; a lease never mints a permanent asset, and leased resale is zero in `realisticResaleValueCents`.
+- No runtime acquisition was probed.

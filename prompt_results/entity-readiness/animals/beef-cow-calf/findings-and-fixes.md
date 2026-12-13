@@ -1,65 +1,198 @@
-# Findings and fixes - beef cow-calf
+# Findings and fixes - beef cow-calf (`beef_cow_calf`)
 
-No runtime probe was run; all findings are source-verified or explicitly marked unverified.
+Source-only audit of the current tree. No runtime probe. Severity: Critical / High / Medium / Low.
 
-| ID | Severity | One line |
-|---|---|---|
-| BC-F01 | Medium -> High | Calving resets the herd `daysSinceBirth` to 0, conflating dam age with newborn age and locking re-breeding until the clock passes 450 days again |
-| BC-F03 | Medium | Same reset; corrected - it does not drive the beef cull class (default branch has no age test) but it does drive breeding readiness and growth weight |
-| BC-F06 | Medium -> invalidated | Pre-sale calf grade (C-F4) is present at source: `calfPreSaleQuote`/`calfCullGrade` are live in the sale path |
-| BC-F02 | Low -> invalidated | Missed colostrum is directly observable: `calvesMissed` is on the status readout and an un-fed-newborn alert names `give_colostrum` |
-| BC-F04 | Low -> resolved | Sire EPD -> calf weight/grade path is now traced end to end at source |
-| BC-F05 | Low -> invalidated | `livestock.ts#createLivestockSystem` exists at `livestock.ts:368`; the prompt citation is not stale |
+Summary: **0 Critical, 3 High, 3 Medium, 1 Low.**
 
-## BC-F01/BC-F03 - Age field conflation (Medium -> High)
+---
 
-- Where: `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` returns `daysSinceBirth: 0` on calving (`:331-343`); consumed by `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` and growth.
-- Correction to BC-F03: `cullClassForHerd`'s beef path is the default branch (`livestock-cohorts.ts:1690-1700`) and tests breeding status, `daysOpen > 90` and BCS - not age - so the "never reach an age-based cull threshold" claim is not true for `beef_cow_calf` (it applies to the layer/dairy/swine/sheep branches). The real consumers are growth weight (`weightAtAgeKg(herd.speciesId, herd.daysSinceBirth)` at `livestock-tick.ts:551-553`, `livestock-cohorts.ts:274`, `livestock-detail-tick.ts:260-261`) and the breeding-readiness age gate (`registry-livestock-husbandry.ts:320-371`, `advanced-reproduction.ts:104`).
-- Severity rationale: after a successful calving the dam herd is re-aged to 0 and increments one day per Night (`livestock-tick.ts:998-1001`), so `breedingReady` refuses re-breeding as "under-age" until it climbs back to `BREEDING_WINDOWS.cow.minAgeDays = 450`. That makes the advertised 343-day calving interval unreachable (it becomes about 733 days) and collapses the herd's age-derived weight. This is a materially broken advertised lifecycle, hence High.
-- Fix: separate dam age from newborn age (keep `newbornHead` for calf reads; add `newbornAgeDays`). Do not overwrite `daysSinceBirth` on the dam herd at calving.
-- Positive regression: a 2,000-day-old cow that calves still reports `age >= 400` for cull purposes while the calf's colostrum window uses the newborn clock, and can re-breed after the normal interval.
-- Negative regression: colostrum window still closes at 2 days; a first-calf heifer below 450 days is still refused.
-- Re-verified: `livestock-breeding.ts:331-343`; `livestock-tick.ts:549-553,998-1001`; `registry-livestock-husbandry.ts:320-371`; `advanced-reproduction.ts:97-125` (source-verified).
+## C-F01 - High - Calving folds the calf into the dam herd and resets the whole herd's age
 
-## BC-F06 - Calf grade (Medium -> invalidated)
+**Where**
 
-- Where: `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` (beef branch not line-verified).
-- Invalidated: `calfCullGrade` (`livestock-processing.ts:1041-1059`) derives A/B/C from persisted weight, condition, welfare and marbling EPD, and `calfPreSaleQuote` (`:1061-1099`) prices it with `gradeMultiplier`. It is live in the actual sale outlet: `tools/livestock/registry-livestock-depth.ts:630` computes `calfCullGrade` and `:762` applies `gradeMultiplier(deliveryGrade)`. `processorDeliveryAcceptance` (`:964-1024`) carries that state-derived grade (`:1022`) and ignores caller grade args. Quote tools also expose it (`tools/registry/quotes.ts:489`, `tools/registry/foundation.ts:663`). The earlier "unproven" status was a session I/O limit, not a source gap.
-- Fix: none needed.
-- Positive regression: heavier healthy calf > light sick calf (already the `calfCullGrade` demerit order).
-- Negative regression: caller grade ignored (already true: `carcassGrade` is outlet-supplied).
+- `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (calved branch returns `head: herd.head + litter`, `daysSinceBirth: 0`, `breeding: {status:'open', ...}`).
+- `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (computes `nextDaysSinceBirth`, then spreads `...gestation` afterwards, overwriting age).
+- `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (retires active individuals in id order when no ids are given).
+- `src/farmbench/tools/livestock/registry-livestock-followups.ts#weanFollowup` (wean gate on `herd.daysSinceBirth`).
 
-## BC-F02 - Colostrum observability (Low -> invalidated)
+**Evidence (source-verified)**
 
-- Where: `src/farmbench/engine/livestock-nutrition.ts#giveColostrum`, `livestock-tick-helpers.ts#settleMortality` neonatal input.
-- Invalidated: `colostrumStatus` returns `calvesMissed` (`livestock-nutrition.ts:366`) together with `newborns`/`calvesFed`, and `get_livestock_status` includes the colostrum block (`tools/registry/foundation.ts:364,418`); an un-fed-newborn alert with `enablingTool: 'give_colostrum'` fires at `foundation.ts:477-485`, and `livestock-reserves.ts:254` lists "colostrum missed" as a cause. The mortality input also consumes it (`livestock-tick-helpers.ts:306`). The missed calf is therefore individually observable after the event, not only through mortality.
-- Fix: none needed.
-- Positive regression: missed window raises neonatal mortality input next tick (already true).
-- Negative regression: fed window leaves it at baseline (already true).
+A calving adds the litter to the same herd head and sets the herd age to 0. There is no calf cohort, no calf-specific weight and no calf genetics at the herd level (detail-level newborns exist under `individual` detail, but the aggregate herd is one clock). Consequences:
 
-## BC-F04 - EPD depth (Low -> resolved)
+- `wean_calves` is refused for 180 days after any calving (`WEAN_NOT_READY`), even with older calves present.
+- The cow's 450-day breeding gate and 2,920-day lifespan cull restart at every calving.
+- The whole herd's growth restarts from the calving weight baseline.
+- Processing "beef-calf" head removes generic head; without `animalIds` the retirement loop can retire dams.
 
-- Where: `src/farmbench/engine/livestock-genetics.ts#selectionIndex`.
-- Resolved by tracing: sire birth-weight EPD reaches newborn weight at breeding (`registry-livestock-husbandry.ts:384-394` via `sireGrowthEpdKg`/`epdAdjustedBirthWeightKg`, `livestock-genetics.ts:163-206`); weaning/yearling EPDs feed `epdGrowthMultiplier` (`:214-235`) consumed at `livestock-cohorts.ts:669,1277`; marbling EPD feeds the calf grade (`livestock-processing.ts:1074-1092`). `selectionIndex` itself ranks mating recommendations (`livestock-genetics.ts:336-355`).
-- Fix: none needed; keep a runtime test as future work.
-- Positive regression: high weaning-weight EPD sire -> heavier weaned calf.
-- Negative regression: default sire unchanged (EPDs absent return 0).
+**Why it matters**
 
-## BC-F05 - Stale prompt citation (Low -> invalidated)
+This is the core lifecycle stage: the entity cannot distinguish dam from calf, so timing (wean, breed, cull, sell) is decided from one mashed clock. It is a state-corruption class defect, not a missing flourish.
 
-- Where: prompt section 1 vs current tree.
-- Invalidated: `createLivestockSystem` exists at `src/farmbench/engine/livestock.ts:368` and is the tick system wired from `systems.ts:194`; the prompt describes it correctly ("only the tick system"). No prompt update is needed.
-- Fix: none.
+**Fix**
 
-## Enhancement pass summary
+Persist an offspring cohort seam on the herd (head, birth year/day, weight curve) and never write `daysSinceBirth: 0` onto the dam herd at calving; keep the dam's age monotonic and advance the calf cohort separately. `wean` and calf processing read the cohort; `removeHeadAndValue` retires cohort members for a calf sale. If a cohort seam is out of scope, at minimum stop resetting the dam age and scope calf removals to non-dam individuals.
 
-| Finding | Disposition |
-|---|---|
-| BC-F01 | Confirmed; severity Medium -> High (breeding lockout, weight collapse) |
-| BC-F03 | Corrected (cull-threshold claim false for beef; breeding/growth consumers are real) |
-| BC-F02 | Invalidated (`calvesMissed` exposed + alert) |
-| BC-F04 | Resolved (EPD path traced) |
-| BC-F05 | Invalidated (`createLivestockSystem` exists) |
-| BC-F06 | Invalidated (`calfPreSaleQuote`/`calfCullGrade` live in sale path) |
+**Regression scenarios**
 
-Counts: confirmed 1, corrected 2, invalidated 3 (BC-F02, BC-F05, BC-F06), new 0. BC-F04 is resolved rather than invalidated: the finding was a verification gap and the trace now succeeds.
+- Positive: a cow that calves at 1,000 days is still 1,000 days old afterwards; its calf can be weaned at 180 days; the cow is not marked `open_cow` on day 1.
+- Negative: weaning a 10-day calf still fails; processing more "beef-calf" head than the cohort still fails.
+
+---
+
+## C-F02 - High - A purchased "bred" cow is silently open
+
+**Where**
+
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (`const bred = false; const breedingDays = 0;`; the `breeding` patch is written only `...(bred && breedingSpecies !== null ...)`; a forecast-only parturition row is scheduled when `daysBred` is supplied; `daysBred` is not in `ignoredPurchaseArgs`).
+
+**Evidence (source-verified)**
+
+Supplying `daysBred: 200` to `buy_livestock` for `beef_cow_calf` schedules a parturition forecast at 83 days but leaves `herd.breeding` undefined. `advanceHerdGestation` returns early unless `breeding.status === 'bred'`, so no calf is born. The caller has no signal that daysBred was ignored.
+
+**Why it matters**
+
+Buying bred stock is a standard cow-calf entry; the agent pays 150,000c/head and believes it has 83 days to calving, but it has an open cow. The forecast row is explicitly `forecastOnly: true`, so it does not double-count - it simply misleads.
+
+**Fix**
+
+When `daysBred` is a valid non-negative integer and `breedingSpecies !== null`, seed `breeding: {status:'bred', daysBred, species: breedingSpecies}` (and keep the forecast row consistent). Otherwise add `daysBred` to `ignoredPurchaseArgs`. Also consider stamping a purchase age so the 450-day gate is meaningful.
+
+**Regression scenarios**
+
+- Positive: buying with `daysBred: 200` results in `status: 'bred'`, `daysBred: 200`, and a calving 83 days later; buying without it leaves the cow open.
+- Negative: an invalid `daysBred: -5` is rejected or ignored visibly, and a feedlot purchase with daysBred is still rejected as not breedable.
+
+---
+
+## C-F03 - High - `daysOpen` has no writer and every open status is an immediate `open_cow` cull
+
+**Where**
+
+- `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` (`const daysOpen = herd.daysOpen ?? 0;` then `open = herd.breeding?.status === 'open' || daysOpen > 90 || condition <= 2`; monthsLate from `(daysOpen - 90)/30`).
+- `src/farmbench/engine/state/herd-state.ts#daysOpen` (field declared).
+- No engine path assigns `daysOpen` (grep: only reads, the invariant bound and the status readout).
+
+**Evidence (source-verified)**
+
+Post-calving `advanceHerdGestation` sets `status: 'open'`. The cull classifier treats that as `open_cow` immediately; the >90-day intent can never trigger because `daysOpen` is always 0.
+
+**Why it matters**
+
+The quote tells the agent to cull a just-calved productive cow while it can never flag a genuinely open cow that has failed to conceive. That is both a wrong economic signal and a welfare/replacement risk.
+
+**Fix**
+
+Derive `daysOpen` from persisted dates (last calving or last breeding attempt) in the Night tick, and require `status === 'open' && daysOpen > 90` (plus condition <= 2 or a health failure) for the `open_cow` class. Publish daysOpen in status from the same derivation.
+
+**Regression scenarios**
+
+- Positive: 10 days after calving the class is `prime`; at 100 days open it is `open_cow` with monthsLate 0; at 190 days monthsLate 3.
+- Negative: a bred cow is never `open_cow`, and a high-condition cow with daysOpen 0 is not culled.
+
+---
+
+## C-F04 - Medium - Calf settlement is flat per head; weight above the wean gate does not price
+
+**Where**
+
+- `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` (head-priced product: `quantity = headCount`, `valueCents = basePriceCents * quantity`).
+- `src/farmbench/catalog/data/products/livestock.json` (`beef-calf` 150,000c/head).
+- `src/farmbench/tools/registry/animal-care.ts#process_livestock`.
+
+**Evidence (source-verified)**
+
+A 180-day calf (about 387 kg on the beef curve) and a 500-day calf both mint 150,000c/head before grade. Weight enters only the grade helper's demerits, not the quantity/value.
+
+**Why it matters**
+
+Holding a calf to a heavier weight has no revenue upside, only feed cost - the opposite of the real cow-calf margin and of the prompt's "sell too early forfeits value / too late wastes feed against FCR 6" balance.
+
+**Fix**
+
+Price beef-calf (and other head-priced young stock) from persisted weight against the wean/market curve, e.g. a per-head base scaled by `clamp(weightKg / weanWeightKg, 0.5, 1.2)` with the grade multiplier on top, or convert to a per-kg/lb settlement. Publish the basis in the sale data.
+
+**Regression scenarios**
+
+- Positive: a 250 kg calf settles more than a 180 kg calf and less than a 500 kg calf of the same grade; the payout basis names weight.
+- Negative: a below-wean calf is still refused, and a caller-supplied weight is still ignored.
+
+---
+
+## C-F05 - Medium - Sire EPD consequences stop at birth weight/dystocia; `selectionIndex` has no live caller
+
+**Where**
+
+- `src/farmbench/engine/livestock-genetics.ts#selectionIndex` (exported; no caller outside the module).
+- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock` (uses `sireGrowthEpdKg(..., 'birth_weight')` and `epdAdjustedBirthWeightKg`).
+- `src/farmbench/engine/livestock-cohorts.ts#calveAnimals` (newborn genetics record carries only `birth_weight` EPD).
+
+**Evidence (source-verified)**
+
+Choosing sire `beef-001` shifts projected birth weight and dystocia risk, and the calf record stores the expressed birth-weight EPD. Weaning weight, yearling weight and marbling EPDs are banked on the sire record but are not consumed by calf growth or by the calf's own grade; `selectionIndex`/`selectMatings` are advisory only.
+
+**Why it matters**
+
+The prompt's breeding decision is supposed to be multi-trait; in source only birth weight is consequential, so sire choice is mostly a dystocia lever.
+
+**Fix**
+
+Route the calf's expressed weaning/yearling EPDs into the herd/cohort growth multiplier (bounded by `EPD_WEIGHT_EFFECT_CAP_SHARE`) and the marbling EPD into the calf's grade record; or have `breedLivestock` call `selectionIndex` to rank/reject a sire and publish the result. If multi-trait effects are intentionally deferred, document that in the breeding readout.
+
+**Regression scenarios**
+
+- Positive: two sires with different weaning-weight EPDs produce measurably different calf growth or grade, within the 10% cap.
+- Negative: an inbreeding-over-limit mating is refused (or warned), and a sire EPD cannot exceed the cap.
+
+---
+
+## C-F06 - Medium - Manure has no herd-to-lot sale outlet
+
+**Where**
+
+- `src/farmbench/engine/livestock-tick.ts` (`manureKg` accrual at 25 kg/head/day / 4).
+- `src/farmbench/tools/registry/manure.ts#applyManure`.
+- `src/farmbench/tools/livestock/registry-livestock.ts#removeManureLivestock`.
+- `src/farmbench/catalog/data/products/livestock.json` (`manure` 2c/kg).
+
+**Evidence (source-verified)**
+
+No path turns herd manure into an inventory lot or cash sale.
+
+**Why it matters**
+
+The byproduct stage's "applied or sold" is only half present, and the catalog price is unreachable.
+
+**Fix**
+
+Add a manure transfer/sale action that mints a `manure` lot at catalog value from `herd.manureKg` under the application gates, or remove the catalog price and document land application as the only outlet.
+
+**Regression scenarios**
+
+- Positive: 100 kg sold at 2c/kg posts 200c once.
+- Negative: stale bedding cannot be booked as manure.
+
+---
+
+## C-F07 - Low - Catalog `beef_cow_calf.feed` includes the poultry `layer-ration` SKU
+
+**Where**
+
+- `src/farmbench/catalog/data/animals/animals.json` (beef_cow_calf `feed: ["layer-ration", "hay", "silage", "mineral-mix"]`).
+- `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS.beef_cow_calf` (required hay + mineral-mix; substitutes silage, cattle-grain).
+
+**Evidence (source-verified)**
+
+The catalog lists a poultry ration that the engine does not recognize as a beef ration component; an agent that copies the catalog list into `feed` would include a non-ration SKU.
+
+**Why it matters**
+
+Catalog/engine drift can waste an agent's feed purchase and confuse the "required" list.
+
+**Fix**
+
+Replace `layer-ration` with `hay` (already present) or remove it, and add a catalog validation that each animal's `feed` entries are ration products for that species.
+
+**Regression scenarios**
+
+- Positive: the catalog feed list is a subset of `SPECIES_RATIONS` required + substitutes.
+- Negative: sheep still cannot be fed cattle `mineral-mix` (forbidden component).

@@ -1,34 +1,31 @@
-# Stage 1: Orientation
+# Stage 1 - Orientation
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
-Goal: reach a zero-owned-acre state and read lease/NAV/obligation status. The key question is whether a tenant opening is actually constructible from the real opening rather than assumed.
+Tools: `get_run_config`, `get_lease_status`, `get_land_auctions`,
+`get_upcoming_obligations`, `get_nav_breakdown`.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
-| --- | --- | --- | --- | --- |
-| Exposed | `get_run_config` | `foundation.ts:176` | source-verified | pass |
-| Exposed | `get_lease_status` | `leases.ts:1751` (phase `*`) | source-verified | pass |
-| Exposed | `get_land_auctions` | `land-auctions.ts:123` | source-verified | pass |
-| Exposed | `get_upcoming_obligations` | `finance.ts:947` | source-verified | pass |
-| Exposed | `get_nav_breakdown` | `observability.ts:1409` | source-verified | pass |
-| Reachable | zero-owned opening | `scenario.ts:579-587` | source-verified | pass |
-| Effective | NAV read | `observability.ts:1431` -> `computeDetailedNav` (`scoring.ts:1647`) | source-verified | pass |
+| Gate | Result | Tool | Registration | Readout | Source symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Exposed | Pass | `get_run_config` | one entry, read-only | ruleset, spatial, detail, active config | `src/farmbench/tools/registry/foundation.ts:205` | source-verified |
+| Exposed | Pass | `get_lease_status` | one entry | lease agreements, parcels, notice/renewal days, installments | `tools/registry/leases.ts:1912` | source-verified |
+| Exposed | Pass | `get_land_auctions` | one entry | auction listings and windows | `tools/registry/land-auctions.ts:132` | source-verified |
+| Exposed | Pass | `get_upcoming_obligations` | one entry | rent, loan, premium, payroll, program items with overdue flags | `tools/registry/finance.ts:1010`; `engine/finance/obligations-night.ts:67-290` | source-verified |
+| Exposed | Pass | `get_nav_breakdown` | one entry | land (owned only), structures, inventory, livestock, liabilities | `tools/registry/observability.ts:1452`; `engine/scoring.ts#computeDetailedNav` | source-verified |
+| Reachability of zero-owned | Pass | the standard opening is already a tenant farm | `buildStartingState` creates exactly one `leased` parcel from the catalog `starting_lease` row and no owned parcel | `src/farmbench/engine/scenario.ts:547-587` | source-verified |
+| Reachability of zero-owned | Pass | if an owned parcel is ever held, `sell_land` sells it at an engine quote, pays off mortgages, removes the parcel and its fields | `tools/registry/leases.ts:1062-1310` | source-verified |
+| Effective | Pass | leased land is not valued as owned in NAV: `landMarketValueCents` skips non-owned parcels | `src/farmbench/engine/scoring.ts:1524-1534` | source-verified |
+| Effective | Pass | remaining fixed rent is a visible liability line from the same helper as the obligations total | `scoring.ts:1541-1565`; `lease-engine.ts#remainingContractedLeaseRentCents` (457-475) | source-verified |
+| Observable | Pass | obligations report marks overdue items and names enabling tools where one exists | `obligations-night.ts:75-180` | source-verified |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** all five read tools are registered once in their domain registries with schemas resolved through `exportToolSchemas` (`registry.ts:844`) and argument keys through `TOOL_ARG_KEYS_BY_NAME` (`input-schema-fallbacks.ts:287`).
-- **Registration/availability:** `get_lease_status` is phase `*`; the others are read-only and available through `availableToolsForState` (`registry.ts:747`).
-- **Handler:** `get_lease_status` reads `state.leases.agreements` and annotates notice status (`leases.ts:1757-1794`).
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** none required.
-- **Persisted state/invariants:** lease agreements live under `leases.agreements`; parcels under `land.parcels` (`land-state.ts:21-23`).
-- **Observation/alert:** notice deadline and recurrence day are exposed via `leaseNoticeStatus` (`leases.ts:193-214`).
-- **Ledger/NAV:** `get_nav_breakdown` calls the same `computeDetailedNav` used for scoring.
-- **Source symbol:** `buildStartingState` (`scenario.ts:543`), `CANONICAL_OPENING_ID` (`opening-scenarios.ts:23`).
-- **Evidence class:** source-verified.
-
-## Result
-
-The canonical opening already materializes only the one starting **leased** parcel, so a zero-owned-acre run is the opening state itself; no sell-down or special tenant scenario is needed. No owned-land assumption blocks orientation. Not re-probed at runtime.
+- No "tenant opening" has to be constructed: the canonical opening is a
+  lease-only farm with one catalog parcel and one plantable field. The persona
+  starts there directly, and must not buy land.
+- `bid_on_land_auction` serves both land-sale lots and rent/renewal lots; a
+  tenant uses it only for the rent/renewal kind. `lease_pasture` and
+  `create_lease` are the direct acquisition paths.

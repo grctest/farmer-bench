@@ -1,15 +1,17 @@
 # Gate 5 — Persistent
 
-Run identity: seed 1, standard, 730-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
-| State | Survives | Evidence |
-|---|---|---|
-| Care stamps | `lastPruneYearIndex`, `lastThinYearIndex` | `:466`, `:515` |
-| Yield history | ≤4 entries (`MAX_BLOCK_YIELD_HISTORY`) | `:233`, `:1300` |
-| Skipped years | Skipped markers excluded from biennial mean | `:1301`, `:928` |
-| Block age | From `establishedYearIndex` | `:1284` |
-| Structure condition/resale | Nightly wear, salvage basis | `removeBlock:1213` |
-| Unharvested status | No yield record for the year | `:873` |
+## Trace tuple
 
-Stamps roll year-over-year by comparison to `clock.yearIndex`, so they are not
-reset by a year boundary. **Verdict: pass (source-verified).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | Day-365 rollover; block removal |
+| Handler | `advancePhase` (`src/farmbench/engine/clock.ts`) only moves time; `establishBlock`/`removeBlock` are the only block writers |
+| Engine mutation | Block, structure condition/resale wear, yield history, harvest/removal year marks and field history persist across years |
+| Persistence proof | `perennialBlock` is field state and is not cleared by the clock; `lastPerennialHarvestYearIndex` survives block removal (field-level guard); history is trimmed to four seasons but not reset |
+| Year-boundary check | A bearing block keeps bearing; a skipped year is backfilled as a `skipped` marker at the next harvest so the gap is not read as a phantom average |
+| Exact source symbol | `backfillSkippedYears`, `removeBlock` |
+| Evidence class | source-verified |
+
+No silent reset of bearing age, history, disease or structure value was found at rollover.

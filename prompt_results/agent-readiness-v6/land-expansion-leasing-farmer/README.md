@@ -1,42 +1,28 @@
-# Land-and-capital expansion farmer — audit index
+# Land-and-capital expansion farmer - agent-readiness v6 audit
 
-Narrow strategy: a scale-up farmer whose edge is acquiring and financing land, leases, water and machinery. The question is whether this capital/land tech tree works end-to-end through the public tool surface over a full 365-day season.
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** against current `src/farmbench` unless marked historical.
 
 ## Overall verdict: Partially functional
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+- **Technical support: Partially functional.** Credit, land purchase/auction, fixed/flex/crop-share/grazing leases, water rights, drainage, infrastructure, machinery and automation have live handlers, engine pricing and Night settlement. The rent-renegotiation surface is duplicated and self-approved with a caller-influenced accepted rent.
+- **Economic viability: Not established.** No fixed-seed 365-day expansion was run; payback of land, water and machinery within one season was not measured.
 
-- Technical result: the capital, land, lease, water/infrastructure, machinery and settlement surfaces are broadly present and engine-owned prices are used. Two lease-registry defects remain: rent renegotiation is registered twice under different names (F11-01, Low) and `create_lease` labels a catalog-priced lease as `source: 'negotiated'` (F11-02, Low). The enhancement pass also found that financed land purchase is unusable: `buy_land` posts a `term_loan` ledger credit without a term-loan record, so the dispatcher invariant gate rejects it (NEW-01, High; canonical HP-01). Full runtime behavior across 365 days was not re-probed.
-- Economic result: **not re-probed**. No dispatcher probe authorized; one-season payback of land/water/machinery capital is not measured.
+Finding counts: Critical 0, High 0, Medium 1, Low 1.
 
-## Enhancement pass
+## Index
 
-Re-verified in place against current source: 2 confirmed (F11-01, F11-02), 0 corrected, 0 invalidated, 1 new (NEW-01, High). Details in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| Document | Scope |
+| --- | --- |
+| [01-orientation.md](./01-orientation.md) | Stage 1: discovery/status readouts |
+| [02-capital.md](./02-capital.md) | Stage 2: credit, operating line, collateral, lien |
+| [03-land-acquisition.md](./03-land-acquisition.md) | Stage 3: auction, buy/sell land |
+| [04-leasing.md](./04-leasing.md) | Stage 4: lease structures, notices, rent |
+| [05-water-infrastructure.md](./05-water-infrastructure.md) | Stage 5: water rights, tile, infrastructure, power |
+| [06-machinery.md](./06-machinery.md) | Stage 6: machines, contractor, automation |
+| [07-settlement-profit.md](./07-settlement-profit.md) | Stage 7: obligations, bankruptcy, NAV, repeat |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, fixes, regression scenarios |
+| [verification.md](./verification.md) | Verified/not verified, queries, environment |
 
-## Fixed setup
+## Prior-audit state
 
-- Seed: 42
-- Ruleset: current single ruleset
-- Opening scenario: standard diversified farm
-- Horizon: 365 days
-- Runtime: not re-probed.
-
-## Stage documents
-
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-orientation.md](stage-orientation.md) | Fully functional |
-| 2 Capital | [stage-capital.md](stage-capital.md) | Fully functional |
-| 3 Land acquisition | [stage-land-acquisition.md](stage-land-acquisition.md) | Partially functional (NEW-01 financed purchase rejected) |
-| 4 Leasing | [stage-leasing.md](stage-leasing.md) | Partially functional (F11-01, F11-02) |
-| 5 Water and infrastructure | [stage-water-infrastructure.md](stage-water-infrastructure.md) | Fully functional |
-| 6 Machinery | [stage-machinery.md](stage-machinery.md) | Fully functional |
-| 7 Settlement and profit | [stage-settlement-profit.md](stage-settlement-profit.md) | Fully functional |
-
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High (NEW-01) and 2 Low (F11-01, F11-02).
-
-## Verification
-
-See [verification.md](verification.md).
+The prompt's guard says lease structure/rent/notice/termination and the fixed finance Night order are live, the land-enterprise NAV double count is removed and automation/credit-default consequences are wired; current source agrees. F11-01 is confirmed below as LAND-01.

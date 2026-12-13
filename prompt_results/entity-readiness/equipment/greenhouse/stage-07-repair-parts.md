@@ -1,47 +1,24 @@
 # Stage 7 - Repair and parts
 
-## Stage question
+Verdict: **Fully functional** (source-verified).
 
-Can failed climate equipment and protected structures be restored through real repair; does `repairStructureToolEntries` expose the protected-cultivation structures with matching schemas; does repair restore condition and clear storm damage only at full condition; do parts and labour post once; and is repair observable and reachable for a faulted greenhouse?
+## Claim under test
 
-## Gate verdicts
+`repairStructureToolEntries` exposes the protected-cultivation structures with matching schemas; repair restores condition and clears storm damage only at full condition; parts and labour post once; a faulted greenhouse reaches repair, the repair is observable, and a second claim in the same tick cannot mint condition or erase a fault twice.
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Trace
 
-## Evidence matrix
+| Element | Evidence | Class |
+|---|---|---|
+| Structure repair | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` `repair_structure`; `#repairStructureToolEntries` 646-657 is exactly that entry | source-verified |
+| Targets protected structures | The protected structure is a `state.structures` entry (`protected-cultivation.ts` 270-282), so `repair_structure` reaches it by id | source-verified |
+| Storm damage | Cleared only at condition 100, scaled otherwise (machinery-repair.ts 608-615) | source-verified |
+| Cost once | `basis * gainApplied / 100`, `INSUFFICIENT_CASH`, one `repairs`/`cash` post | source-verified |
+| Full condition | `STRUCTURE_AT_FULL_CONDITION` | source-verified |
+| Controller fault | Separately serviced by `manage_greenhouse action=service` (GREENHOUSE_SERVICE_COST_CENTS 2,500, once per day) | source-verified |
+| Observable | `get_structure_status` (`infrastructure.ts` 448); service result | source-verified |
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| `repair_structure` is provider-visible | `src/farmbench/tools/registry/machinery-repair.ts:410` | source-verified | Confirmed |
-| Structure slice is the filtered tool entry | `src/farmbench/tools/registry/machinery-repair.ts:558-560` (`repairStructureToolEntries`) | source-verified | Confirmed |
-| Repair requires a completed construct order + loader | `src/farmbench/tools/registry/machinery-repair.ts:432-462` | source-verified | Confirmed |
-| Protected greenhouse described in the tool | `machinery-repair.ts:403-408` (greenhouse, high tunnel, nursery, cold frame) | source-verified | Confirmed |
-| Cost from full-condition basis, one posting | `machinery-repair.ts:488-521` | source-verified | Confirmed |
-| Storm damage cleared only at 100 | `machinery-repair.ts:493-505`, `:507-509` | source-verified | Confirmed |
-| Second repair needs a new construct order | `constructReady: false` at `:502` | source-verified | Confirmed |
-| Controller fault is separately serviced | `greenhouse-climate.ts#serviceGreenhouseClimate` | source-verified | Confirmed |
+## Notes
 
-## Full trace
-
-1. **Public tool** - `repair_structure` (domain `machinery`).
-2. **Schema** - `structureId`, `conditionGain`.
-3. **Handler** - finds the structure in `state.structures`, requires `structure.constructReady === true` plus a completed `construct` order bound to a delivered loader.
-4. **Engine mutation** - `applyStructureConditionWrite`, storm-damage decay, `constructReady: false`.
-5. **Scheduler/Night** - none for this path.
-6. **Observation** - returns condition, cost, net NAV.
-7. **Ledger/NAV** - `repairs`/`cash` debit from the full-condition basis.
-8. **Invariants** - structure condition bounded.
-
-## Source-verified specifics and gaps
-
-- The protected structure is a real `state.structures` record, so the same repair path that fixes a barn fixes a greenhouse.
-- A faulted climate controller is repaired through `manage_greenhouse action=service`, not `repair_structure`; the prompt's stage-7 wording conflates the two, but both are reachable.
-- No double-mint path was found: the cost basis is the stable full-condition value and a second claim in the same tick finds `constructReady: false`.
+- Structure condition and controller fault are two independent repair seams (physical shell vs climate controller), each idempotent in its own way.
+- A second structure repair re-prices the remaining gain; it cannot exceed 100.

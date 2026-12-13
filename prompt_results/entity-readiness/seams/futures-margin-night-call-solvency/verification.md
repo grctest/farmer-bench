@@ -1,83 +1,75 @@
-# Verification - futures margin/Night call/solvency
+# Verification
 
-## Fixed setup
+## Fixed evidence setup
 
-- Seed 42, current ruleset, "standard diversified farm", 365 days.
-- Runtime: **not re-probed**.
+- Seed: **42**
+- Ruleset: **current** repository source (`realism_v1` where configurable)
+- Opening scenario: **standard diversified farm**
+- Horizon: **365 days**
+- Runtime: **not re-probed** - no dispatcher probe, no test run, no model provider.
 
-## Verified in source
+## Design documents read
 
-- `market-system.ts#futuresSettlementEntries` (:1060),
-  `#futuresMaintenanceFloorCents` (:1110), `#depositFuturesMargin` (:1126),
-  `#futuresMarginAssetCents` (:1349), `#enforceFuturesMaintenance` (:1219),
-  `#markFuturesToMarket` (:1725), `#settleExpiredFutures` (:1763), Night order
-  at `:436-445`.
-- `markets.ts` `FuturesPosition` and constants `:101-149`;
-  `futuresMarkPriceCents` `:664`.
-- `scoring.ts#computeNav` margin bucket `:611,643,695,717` and forced haircut
-  `:813,841`.
-- `tools/registry/markets.ts` `buy_futures` (:1050) and
-  `deposit_futures_margin` (:1270).
-- `state/invariants-advanced-systems.ts:604` position-margin validation.
+All 57 non-test Markdown files directly under `lat.md/`, plus root `README.md`
+and `CHANGELOG.md`, with focus on `finance.md#Night settlement`,
+`finance.md#Credit and debt`, `enterprise-economics.md#Options and negotiation`
+and `scoring.md`.
 
-## Could not verify
+## What was verified (source-verified)
 
-- Actual nightly ordering and liquidation at runtime (no probe).
-- Whether the margin-call deadline ever falls in the last three days on seed 42
-  (the defect is structural, not demonstrated on that seed).
-- SM-03 NAV-delta mismatch and CLN-01: no source evidence of a mismatch in
-  these paths; not reproducible without a runtime probe.
+- `buy_futures`/`close_position`/`deposit_futures_margin` handlers
+  (`tools/registry/markets.ts:1113-1385`).
+- `futuresSettlementEntries` (`market-system.ts:1197-1239`),
+  `futuresMaintenanceFloorCents` (`:1247-1256`),
+  `depositFuturesMargin` (`:1263-1352`), `enforceFuturesMaintenance`
+  (`:1356-1451`), `futuresMarginAssetCents` (`:1486-1490`),
+  `markFuturesToMarket` (`:1970-1992`), `settleExpiredFutures` (`:2000-2087`),
+  `postOptionMarginCalls` (`:2124-2180`), and the Night order (`:552-565`).
+- The agent-facing position view (`engine/observe-views.ts:954-1010`).
+- NAV margin bucket (`scoring.ts:851`, `:1063-1068`) and obligations
+  (`:1575-1600`).
+- Option margin shortfall (`options.ts:541-560`).
 
-## Queries used (rg patterns)
+## What could not be verified
 
-- `export function (futuresMaintenanceFloorCents|futuresSettlementEntries|futuresMarginAssetCents|depositFuturesMargin|settleExpiredFutures)`
-- `enforceFuturesMaintenance|markFuturesPositions|settleExpiredFutures|marginToMarket`
-  (then `markFuturesToMarket|markOptionsToMarket`)
-- `markFuturesToMarket|markOptionsToMarket`
-- `futuresMarginAssetCents|margin` in `scoring.ts`
-- `name: '(file_crop_claim|...|buy_futures|deposit_futures_margin|...)'`
-- `insurance|margin|collateral|futures` in `state/invariants.ts`
+- Any runtime behaviour: whether a seeded 365-day run opens a futures position,
+  triggers a call, or crosses the year boundary. Source reads establish the
+  logic; they cannot prove a dispatcher path succeeds.
+- The exact mark path for every crop (calibration provisional per source).
+- Full state invariants for futures positions (read, not executed).
+
+## CLN-01 and SM-03 re-check (historical caveats)
+
+- CLN-01: no overnight distress-fee compounding was found in these paths; the
+  margin settlement is once per position lifecycle and the distress fee is
+  year-marked (`credit.ts:595-631`).
+- SM-03: no NAV-delta mismatch was found in the margin bucket: the margin
+  account is counted once (`scoring.ts:851`). The remaining label drift
+  (option margin in the futures bucket) is F5.
+
+## Commands / queries used
+
+```text
+futuresMaintenanceFloorCents|futuresSettlementEntries|futuresMarginAssetCents
+depositFuturesMargin|FUTURES_MARGIN_ENABLING_TOOL|FUTURES_MARGIN_CURE_DAYS
+marginCallDeadlineDay|marginCallYearIndex|enforceFuturesMaintenance
+markFuturesToMarket|settleExpiredFutures|postOptionMarginCalls
+buy_futures|close_position|deposit_futures_margin
+FUTURES_INITIAL_MARGIN_RATE|FUTURES_MAINTENANCE_MARGIN_RATE
+```
+
+No `bun test`, no check chain, no dispatcher or model-provider run, no `lat check`.
 
 ## Evidence-class summary
 
-- source-verified: all stage facts and findings.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: the prompt's "resolved" notes (FMN-01 exposure, once-per-position
-  mark, balanced entries with a payable leg, expiry removal) were treated as
-  historical and re-checked; all four agree with current source.
+| Class | Use |
+|---|---|
+| source-verified | all stage facts and all six findings |
+| committed-artifact | none relied on |
+| runtime-probed | none |
+| historical | FMN-01 the prompt's resolved notes (exposed top-up, once-per-position mark, balanced payable leg, expiry removes positions) were re-checked |
 
-## Enhancement pass
+## lat.md
 
-Re-verified from current source (runtime not re-probed):
-
-- FMN-01: `market-system.ts:1242-1245` (year mismatch or `day >= deadline`),
-  `:1257` (`clock.day + FUTURES_MARGIN_CURE_DAYS`), notice message at `:1271`.
-- FMN-02: `depositFuturesMargin` `market-system.ts:1126-1216` has no request
-  key; tool `tools/registry/markets.ts:1276-1299` accepts only position/amount.
-- FMN-03: `futuresMarginAssetCents` `market-system.ts:1349-1351`;
-  option margin posted/released on the `margin` account at
-  `financial-lifecycle.ts:112-131`, `:175-183`; NAV bucket
-  `scoring.ts:611,643,695,717`.
-- NEW-01: `marginCallDeadlineDay`/`marginCallYearIndex` are read at
-  `market-system.ts:1242-1258` and cleared only at `:1189-1194`; a
-  `grep` over the whole tree found no other clearing site.
-- NEW-02: ornamental expiry branch `market-system.ts:1776-1799` posts no
-  ledger entries, while `:1840-1848` filters the position out; no invariant
-  reconciles the `margin` account (`invariants-advanced-systems.ts:577-610`).
-
-Could not verify: runtime liquidation timing, whether a call ever lands in the
-last three days on seed 42, and whether any legacy ornamental futures position
-exists in a real save (NEW-02). These remain source-level claims only.
-
-Queries/reads used: `grep` for
-`marginCallDeadlineDay|marginCallYearIndex`,
-`export function (futuresMaintenanceFloorCents|...)`, plus direct reads of
-`market-system.ts:1040-1369,1700-1859`, `scoring.ts:595-734`,
-`financial-lifecycle.ts:100-199`, `invariants-advanced-systems.ts:560-639`,
-`tools/registry/markets.ts:1260-1319`. No bash, no test/harness/lat CLI run.
-
-Evidence-class summary for the enhancement pass: source-verified - all
-re-verifications, NEW-01 and NEW-02 (NEW-02 legacy-path reachability not
-runtime-demonstrated); committed-artifact - none; runtime-probed - none;
-historical - the original prompt's resolved notes (unchanged).
+No `lat.md/` change was made; this audit only writes reports inside its target
+folder.

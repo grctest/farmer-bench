@@ -1,85 +1,95 @@
-# Findings and fixes - Potato harvester (2-row trailed)
+# Findings and fixes: Potato harvester (2-row trailed) (`potato_harvester_2row`)
 
-Severity-ranked; all locations from the current tree.
+Ranked by severity. Re-derived from current source. Severity counts:
+**Critical 0, High 0, Medium 5, Low 2**.
 
-## PH2-01 - No potato-lift contractor service
+## Medium
 
-- **Severity:** Medium
-- **Location:** src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICES (409)
-- **What the prompt claims:** The agent can compare a purchase/hire against a custom-hire quote for potato lifting.
-- **What the source does:** `CONTRACTOR_SERVICES` lists combine_harvest, spraying, hauling, tiling, baling, trucking, till, plant and drill; there is no potato or beet lift service.
-- **Why it matters:** The custom-hire alternative the persona is meant to weigh does not exist for this crop, so the economic comparison is one-sided.
-- **Exact fix:** Add a `potato_harvest`/`beet_harvest` contractor service with a published rate, or state that only combine harvest is available.
-- **Positive regression scenario:** `get_contractor_market` shows a potato-lift quote the agent can book.
-- **Negative regression scenario:** A combine-harvest booking still settles through the existing path.
+### HARV-01: no potato-lift contractor service
 
-## PH2-02 - Full-store preflight covers bushel lots only, not root crops
+- Evidence: `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS`
+  (`:89-99`) lists combine_harvest, spraying, hauling, tiling, baling,
+  trucking, till, plant and drill. No root/potato lifting service exists, so the
+  buy-versus-hire comparison the persona needs cannot be quoted.
+- Fix: add a `potato_lift` (or generic `root_harvest`) contractor service with a
+  pool, peak week and base rate, or document that ownership is the only path.
+- Positive regression: `crewPoolStatus` quotes a potato-lift rate and a booked
+  custom lift settles only for performed acres.
+- Negative regression: no other service's pool or rate changes, and the
+  harvester's own order path is unchanged.
 
-- **Severity:** Medium
-- **Location:** src/farmbench/engine/crop-completion-harvest.ts (451-485 BIN_FULL preflight); src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt (253)
-- **What the prompt claims:** The potato lot + root store is the buffer and a full store blocks the pass with an actionable path.
-- **What the source does:** The BIN_FULL preflight runs only when `expectedLotBushels !== null` and a bushel structure exists. Root (cwt/tons) lots produce null and are credited with no capacity check; `rootOccupancyCwt` is used only by the storage tools.
-- **Why it matters:** A potato or beet lot can be harvested into a full root store, over-running capacity instead of queuing with a sell/build path.
-- **Exact fix:** In `applyHarvestCompletion`, add a root-store capacity preflight using `rootOccupancyCwt` for cwt/short-ton lots.
-- **Positive regression scenario:** A full clamp queues the harvest with a sell_product/build_structure notice.
-- **Negative regression scenario:** A clamp with room accepts the lot normally.
+### HARV-02: full-store preflight is bushel-only and skips potato
 
-## PH2-03 - Catalog working speed is null; 8 kph is a fallback, not a rating
+- Evidence: `src/farmbench/engine/crop-completion-harvest.ts:448-500` computes
+  `expectedLotBushels` only for `bu` stands or oilseeds with a bushel weight
+  and sums only `capacityUnit === 'bu'` structures. Potato lots are cwt, so the
+  `BIN_FULL` re-queue never fires; the root-store authority
+  `rootOccupancyCwt` (`storage-logistics.ts:261`) is used only by storage tools.
+- Fix: make the preflight unit-aware (include cwt root stores via
+  `rootOccupancyCwt`/`rootStoreCapacity`) and return the same `nextStorage`
+  enabling path.
+- Positive regression: a full root store re-queues a potato lift with the stand
+  intact and names the next store/tool.
+- Negative regression: a store with room accepts the lift, and grain BIN_FULL
+  behaviour is unchanged.
 
-- **Severity:** Low
-- **Location:** src/farmbench/catalog/data/equipment.json (potato_harvester_2row); src/farmbench/engine/machinery.ts#travelSpeedKphFor (790), #FALLBACK_TRAVEL_SPEED_KMH (782)
-- **What the prompt claims:** The prompt treats 8 kph travel as this machine's figure.
-- **What the source does:** `working_speed_kph` is null for this row, so `travelSpeedKphFor` returns `FALLBACK_TRAVEL_SPEED_KMH = 8`.
-- **Why it matters:** The 8 kph is a shared default; a future change to the fallback would silently move this machine's travel time.
-- **Exact fix:** Publish `working_speed_kph` on the catalog row, or document that 8 kph is the fallback.
-- **Positive regression scenario:** Changing the fallback does not change this machine's travel time.
-- **Negative regression scenario:** The catalog value is used when present.
+### HARV-03: stone shapes the cure forecast but not the settled cure
 
-## PH2-04 - Cold-season wear multiplier is 4, not the documented 2
+- Evidence: `src/farmbench/engine/crop-quality.ts#potatoFieldCureForecast`
+  (`:214-245`) folds stone into delay, blight and quality before calling
+  `potatoCureOutcome`, while the settlement call at `:917` passes no stone.
+- Fix: pass persisted stone into the settlement cure (and keep the bruise
+  ceiling), or remove stone from the forecast; one authority.
+- Positive regression: forecast and settled cure agree on a stony field.
+- Negative regression: a stone-free field is unchanged and the bruise ceiling
+  still applies.
 
-- **Severity:** Low
-- **Location:** src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER (line 181); src/farmbench/engine/machinery-system.ts createMachinerySystem wearFactor
-- **What the prompt claims:** The prompt states a cold-season wearFactor of 2 against 0.5 in season.
-- **What the source does:** The exported authority is `COLD_WEAR_MULTIPLIER = 4`, and the Night wear pass uses `(freezing ? COLD_WEAR_MULTIPLIER : 0.5)`.
-- **Why it matters:** The documented wear model is wrong by 2x, so an agent reasoning about winter work underestimates condition loss.
-- **Exact fix:** Correct the prompt/lat.md prose to 4, or lower `COLD_WEAR_MULTIPLIER` if 4 is unintended.
-- **Positive regression scenario:** A documented cold-weather pass matches the applied multiplier.
-- **Negative regression scenario:** n/a (shared constant).
+### COLD-EXPOSURE-CAP: six-night annual cap absent
 
-## PH2-05 - Cold exposure has no hard six-night annual cap
+- Evidence: 8%/night cap `src/farmbench/engine/machinery.ts:1688-1705`;
+  unbounded nights damped only by `coldExposureCount`
+  (`machinery-system.ts:2667-2686`).
+- Fix: persist and enforce six charged nights per year, reset at rollover.
+- Positive regression: night 7 charges zero; night 6 still charges.
+- Negative regression: a laid-up harvester charges nothing; one charge per day.
 
-- **Severity:** Low
-- **Location:** src/farmbench/engine/machinery-system.ts#applyMachineColdExposure (2534); src/farmbench/engine/machinery.ts#machineColdExposureLossPct (1525)
-- **What the prompt claims:** The prompt says exposure is capped at 8% per night and six nights per year.
-- **What the source does:** The 8% per-night cap is real, but there is no six-night counter: loss is attenuated by `max(0.1, 1/(1 + exposureCount*0.25))` with a 10% floor, so exposure continues past six nights.
-- **Why it matters:** The bound is softer than documented; an unstored unit keeps losing condition across a long freeze.
-- **Exact fix:** Either add a six-night annual guard in `applyMachineColdExposure`, or update the prompt to describe the attenuating curve.
-- **Positive regression scenario:** A seventh freezing night adds zero loss.
-- **Negative regression scenario:** A laid-up machine takes zero loss on every night.
+### USED-BASIS: used harvester NAV is under half its price
 
-## New findings (enhancement pass)
+- Evidence: used 3,570,000¢ (`equipment.json:870`) vs
+  `3,944,000 × 0.5 × 0.75 = 1,479,000¢` (`machinery.ts:618-633`;
+  `transaction-friction.ts:127-142`).
+- Fix: reconcile the used listing price with the appraisal/NAV basis and
+  disclose the write-down before the debit.
+- Positive regression: used NAV is within a stated margin of the price paid.
+- Negative regression: an immediate used resale still cannot recover the price.
 
-### NEW-01 (Medium) - Calibration seams disagree: a `combine` stamp, no applicable routine, and an unclearable `TYRES_UNCALIBRATED` notice
+## Low
 
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/machinery.ts:332-347` (`deliveredCalibrationDays` maps `harvest` -> `combine` and runs for every purchase at `:1223-1233`); `src/farmbench/tools/registry/machinery-logistics.ts:86-105` (`calibrationKindsForMachine` has no `specialist` entry -> `[]`), `:149-163` (`CALIBRATION_NOT_APPLICABLE`); `src/farmbench/engine/machinery-system.ts:1401-1411` (unconditional tyre branch).
-- **What the prompt claims:** a harvest set is calibrated at purchase and a disclosed bad setting has an enabling tool.
-- **What the source does:** a bought `potato_harvester_2row` (kind `specialist`) is stamped `calibrationDays.combine`, but the calibrate tool offers it no kind at all, so the stamp can never be renewed. Because a calibration record now exists, `applyCalibrationConsequences` runs the unconditional `overdue('tyres')` branch and emits `TYRES_UNCALIBRATED` on every harvest pass; `calibrate_equipment {kind:'tyres'}` is refused with `CALIBRATION_NOT_APPLICABLE`. `applyCombineLoss` correctly skips the non-combine kind (`:1477-1482`), so the `combine` stamp itself has no effect.
-- **Why it matters:** a false, permanent alert on the main harvest operation, with no enabling tool, and a purchase stamp that implies a calibration the machine cannot use.
-- **Exact fix:** resolve the applicable kinds once and share them between the buy stamp, the calibrate tool and `applyCalibrationConsequences`; stamp only kinds the machine can actually hold, and gate the tyre notice on `tyres` being applicable. This is the same root cause as `planter-8row` NEW-02 (canonical); fix once centrally.
-- **Positive regression:** a bought potato harvester carries no `combine` stamp, and no `TYRES_UNCALIBRATED` notice is emitted for it.
-- **Negative regression:** a combine still gets its `combine` stamp and tyre notice; a tractor still clears the tyre notice by calibrating.
+### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
 
-## Enhancement pass summary
+- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at
+  `machinery-system.ts:453-456`.
+- Fix: settle the intended constant and update one authority.
 
-| ID | Original severity | Disposition | Enhanced severity |
-|---|---|---|---|
-| PH2-01 | Medium | Confirmed | Medium |
-| PH2-02 | Medium | Confirmed | Medium |
-| PH2-03 | Low | Confirmed | Low |
-| PH2-04 | Low | Confirmed | Low |
-| PH2-05 | Low | Confirmed | Low |
-| NEW-01 | - | New (calibration stamp/mapping/notice mismatch; shared canonical: planter-8row NEW-02) | Medium |
+### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
 
-Counts: confirmed 5, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 1.
-No runtime probe was performed; every disposition above is source-verified.
+- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
+- Fix: make it an option or delete the dead branch.
+
+## Stage verdict summary
+
+| Stage | Verdict |
+|---|---|
+| 1 Identity/scope | Functional |
+| 2 Acquisition/custom hire | Partial (HARV-01, USED-BASIS) |
+| 3 Crop scope | Functional |
+| 4 Field conditions | Functional |
+| 5 Calibration | Functional |
+| 6 Capacity/storage buffer | Partial (HARV-02) |
+| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
+| 8 Repair | Functional |
+| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
+| 10 Crop interaction | Partial (HARV-03) |
+| 11 Resale/NAV | Functional (USED-BASIS) |
+| 12 Failure/recovery | Functional |
+| 13 Profit/repeatability | Not verifiable |

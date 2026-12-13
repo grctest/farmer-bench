@@ -1,188 +1,174 @@
-# Findings and fixes (spray-resistance treadmill)
+# Findings and fixes
 
-Ranked by severity. Evidence labels; no runtime probe was performed.
-
----
-
-## F-11-01 - High - Contractor spray bypasses label, REI, buffer, changeover and threshold gates
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/machinery/hire-contractor.ts`
-  (`:981-1043`); compare `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`
-  (`:1864-1867`, `:2087`).
-- **Why:** the immediate contractor spraying branch only requires a
-  `productId` and a positive `rateLPerAcre`, then builds a synthetic
-  completed order and calls `applySprayWorkOrder`. It never calls
-  `checkApplicationLabel` (stage, buffer, REI, max rate, wind), never calls
-  `changeoverReason`, never calls `sprayThresholdBlock`, and never checks the
-  duplicate-spray window. An agent can therefore apply any product at an
-  arbitrary positive rate on any stage, over buffer/REI, with an uncleaned
-  incompatible sprayer, through the contractor path - exactly the gates the
-  owned `spray_field` path enforces. This is a tool-boundary inconsistency and
-  an exploitable bypass of the spray compliance system.
-- **Exact fix:** in the contractor spray branch, resolve the same gates
-  `spray_field` uses before settling: call `checkApplicationLabel` with
-  state-derived conditions (via the shared work-order planning context),
-  `changeoverReason` for the bound sprayer (or refuse when none is
-  registered), `sprayThresholdBlock`, and `duplicateSprayForField`; reject
-  with the same codes (`LABEL_VIOLATION`, `LABEL_RATE_EXCEEDED`,
-  `DUPLICATE_SPRAY`, `UNCLEANED_CHANGEOVER`). Alternatively route contractor
-  spray through `createSprayWorkOrder` + the scheduler rather than a
-  synthetic completed order.
-- **Positive regression:** a contractor spray at an over-label rate or on a
-  blocked-REI field is refused with the same code as `spray_field` and moves
-  no crop state.
-- **Negative regression:** a legal contractor spray still consumes the
-  product, settles drift complaints and records residue.
-- **Re-verified:** `hire-contractor.ts:981-1043` still validates only
-  `productId` plus a positive rate and calls `applySprayWorkOrder` on a
-  synthetic completed order. The owned path's gates are live elsewhere:
-  `spray_field` checks window/drift/threshold/label rate/duplicate spray
-  (`field-work.ts:367-442`) before `createSprayWorkOrder`
-  (`registry-work-orders.ts:1790`), which adds changeover
-  (`:1864-1873`), zone/standard label blocks (`:2040-2084`) and
-  `applySprayLabelChecks` (`:2087`). `applySprayWorkOrder` settles
-  drift/complaints but does not re-check the label gates
-  (`engine/crop-operations.ts:1190, 1277-1289`) (source-verified).
-- **Fix assessment:** Valid as written; routing through
-  `createSprayWorkOrder` + the scheduler is the safer variant because it keeps
-  one gate authority. One correction: do not refuse merely because no sprayer
-  is registered - `changeoverReason` is a no-op for unregistered machines
-  (`sprayer-hygiene.ts:276-289`), and the owned path with no `machineId` also
-  skips it; requiring a registered machine would regress legal contractor
-  spraying. Regression to watch: contractor spray deliberately has no
-  operator/machine state, so label context must be derived from the field,
-  product and clock, not from a sprayer that does not exist.
+Ranked by severity, source-verified only. Summary: 0 High, 3 Medium, 4 Low.
 
 ---
 
-## F-11-02 - Medium - Illegal rinsate disposal is not cheaper than the legal path
+## S-11-01 - Medium - Changeover residue is checked at order creation but not at settlement
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate`
-  (`:699-772`).
-- **Why:** both the legal and illegal branches charge the same
-  `RINSATE_DISPOSAL_COST_CENTS`. The illegal branch additionally risks
-  `ILLEGAL_RINSATE_FINE_CENTS` on a seeded detection roll and leaves the
-  tank residue (and the changeover refusal) in place, while the legal branch
-  clears residue. Illegal disposal is therefore strictly dominated - the
-  documented "cheaper illegal path with a seeded detection roll" has no
-  upside, so the risk/reward decision the mechanic is meant to create does
-  not exist.
-- **Exact fix:** make the illegal path cheaper (e.g. skip the disposal cost,
-  or price legal disposal higher to reflect containment), so the agent trades
-  a saved cost against the detection fine and residual contamination.
-- **Positive regression:** an undetected illegal disposal costs less cash than
-  a legal one and leaves residue; a detected one costs more.
-- **Negative regression:** the legal path still clears residue and posts one
-  balanced ledger entry.
-- **Re-verified:** both paths still pay `RINSATE_DISPOSAL_COST_CENTS = 1_500`
-  (`sprayer-hygiene.ts:44, 732`); illegal adds a 25% seeded detection roll
-  (`RINSATE_DETECTION_PROBABILITY = 0.25`, `:46, 721-730`) and a 25,000 cent
-  fine (`ILLEGAL_RINSATE_FINE_CENTS`, `:45, 731`), and only the legal path
-  clears residue (`:750-756`) (source-verified).
-- **Fix assessment:** Needs improvement. Simply skipping the disposal cost on
-  the illegal path still leaves negative expected value: 0.25 x 25,000 = 6,250
-  cents expected fine versus 1,500 saved, and illegal also keeps the residue
-  that refuses an incompatible changeover. Tune at least one more lever
-  (detection probability, fine, or a higher legal containment cost) so the
-  undetected illegal path is cheaper in expectation, or document the mechanic
-  as an intentionally dominated compliance choice. Regression to watch: the
-  same-day idempotency id (`rinsateRecordIdFor`, `:561-567`) means an illegal
-  disposal blocks a legal cleanup on the same machine-day.
+**Area:** changeover hygiene.
+
+**Evidence:** `src/farmbench/tools/registry-work-orders.ts:1859-1873` refuses an
+incompatible changeover at creation (unless `uncleanOverride`, stamped at
+2126). `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`
+(1329-1360) records residue at completion and rolls contamination only when
+`effectData.uncleanOverride === true` (1352). It never re-reads
+`changeoverReason` against the residue persisted by an earlier completion. Two
+orders booked while the sprayer was clean therefore both pass creation, and
+the second completes after the first left an incompatible residue - no
+refusal, no contamination roll, no override record. `sprayer-hygiene.ts:258-273`
+claims the settlement writer observes the same truth as the gate; it does not.
+
+**Exact fix:** in `applySprayWorkOrder` (`crop-operations.ts`), before
+`applySprayWorkOrderCore`, resolve the bound machine id and call
+`sprayChangeoverRefusal(state, machineId, effectData.productId)`. If refused
+and `effectData.uncleanOverride !== true`, record contamination anyway (the
+changeover did happen) or return the refusal to the caller; if an override is
+stamped, keep today's roll. Keep the creation gate unchanged.
+
+**Regression scenarios:**
+- Positive: book spray A (mode X) and B (mode Y) on one registered clean
+  sprayer, complete A then B; B either refuses or carries a recorded
+  contamination debit.
+- Negative: same-mode A then B is unchanged; unregistered machines remain
+  no-ops.
 
 ---
 
-## F-11-03 - Low - `zoneLabelCheck` has no live caller
+## S-11-02 - Medium - Changeover, contamination and residue apply only to sprayers the agent opts to register
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/spatial-nutrients-spray-health.ts#zoneLabelCheck`
-  (`:931`).
-- **Why:** the zone-scoped label helper is exported but only referenced in
-  comments; the zone spray path actually delegates to
-  `checkApplicationLabel` through `work-order-label-checks.ts`. It is a helper
-  with no live caller, which can mislead a reader into thinking zone labels
-  take a different authority.
-- **Exact fix:** remove `zoneLabelCheck` (or wire the zone path to it and drop
-  the duplicate), keeping one authority.
-- **Positive regression:** zone label refusals are unchanged.
-- **Negative regression:** no behaviour change.
-- **Re-verified:** `zoneLabelCheck` is still exported at
-  `spatial-nutrients-spray-health.ts:931` and still delegates to
-  `checkApplicationLabel` (`:953`); the only other references are comments in
-  `work-order-label-checks.ts:273, 353`. The live zone gate is
-  `checkZoneSprayBlocks` (`work-order-label-checks.ts:363`), called from
-  `registry-work-orders.ts:2041` (source-verified).
-- **Fix assessment:** Valid as written; removing the dead helper is safe. Do
-  not rewire the zone path to it - `checkZoneSprayBlocks` also applies the
-  legal-mirror blocking policy (`BLOCKING_LABEL_REASONS`, `:276-313`), so
-  swapping authorities would change which cuts refuse rather than book.
+**Area:** changeover hygiene reach.
 
----
+**Evidence:** `sprayer-hygiene.ts:1-9` states the seam is optional and the
+changeover gate is a no-op without a registered sprayer;
+`#changeoverReason` (276-289) returns undefined when no machine record exists;
+`registerSprayer` (192-226) is only reachable through the explicit
+`manage_sprayer register` action (`tools/registry/sprayer-hygiene.ts:71-90`).
+Nothing registers a sprayer at purchase/delivery. A treadmill agent that never
+registers can change modes freely and never accrues contamination.
 
-## F-11-04 - Low - Resistance season premise differs from the implemented design
+**Why it matters:** a guard that applies only when the agent volunteers is not
+a guard, and the "treadmill" premise is exactly an agent that does not
+volunteer.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/pests.ts#projectResistanceTrajectory`
-  (`:1192`), `src/farmbench/engine/agronomy.ts#fieldMoaResistance` (`:617`).
-- **Why:** `projectResistanceTrajectory` is a hypothetical multi-season
-  calculator with no settlement consumer; the settled resistance is rebuilt
-  from completed work by `fieldMoaResistance`. This is not a code defect
-  (`lat.md/precision-agronomy.md` already documents it), but the testing
-  premise that the projection degrades efficacy across the season is wrong,
-  so a test written against it would verify the wrong authority.
-- **Exact fix:** none in code; write resistance tests against
-  `fieldMoaResistance` and `resistanceStampAfterPass`, and keep the
-  projection as an advisory-only helper.
-- **Positive regression:** a same-mode season raises
-  `fieldMoaResistance`; rotation lowers it.
-- **Negative regression:** the projection's outputs are unchanged.
-- **Re-verified:** `projectResistanceTrajectory` still exists at
-  `engine/pests.ts:1192` and calls `resistanceFactorAfterSpray` (`:1218`), while
-  the settled authority `fieldMoaResistance` is defined at
-  `engine/agronomy.ts:617` and consumed by invariants, alerts and field-work
-  (`state/invariants.ts:637`; `observe-alerts.ts:2148`;
-  `field-work-resistance.ts:32`) (source-verified).
-- **Fix assessment:** Valid as written; this is a test-target correction, not
-  a code fix. No regression risk.
+**Exact fix:** in `realism_v1` (the only ruleset), seed a `SprayerResidueRecord`
+for every delivered spray-capable machine in `createRun`/machinery delivery, or
+make `changeoverReason` fall back to a per-field residue stamp written by
+`applySprayWorkOrder` regardless of registration. Keep the unregistered path
+hash-identical for non-realism callers if any remain.
+
+**Regression scenarios:**
+- Positive: a fresh run with a spraying machine refuses an incompatible
+  changeover without any `manage_sprayer register` call.
+- Negative: a farm with no sprayer keeps byte-identical state.
 
 ---
 
-No Critical findings. The owned-spray resistance, changeover, drift and
-safety/PPE loops are correctly implemented and wired.
+## S-11-03 - Medium - Immediate contractor spraying skips label, REI, PPE and certification gates
 
-## New findings (enhancement pass)
+**Area:** label/safety reach (same root cause as contractor audit F-09-02).
 
-### NEW-01 (Medium) Rinsate record cap permanently disables disposal after 24 records
+**Evidence:** `hire-contractor.ts:984-1046` calls `applySprayWorkOrder`
+directly. The gated path is `registry-work-orders.ts:2041-2108` (label blocks)
+plus `registry-work-order-activation.ts:513` (applicator PPE) and `:749` (REI).
+`applySprayWorkOrderCore` consumes inventory without refusing a shortfall
+(`crop-operations.ts:852-960`).
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate`
-  (`:718-720`), `MAX_RINSATE_RECORDS` (`:33`).
-- **Why:** `disposeRinsate` refuses with `RECORD_CAP_EXCEEDED` once
-  `current.rinsate.length >= MAX_RINSATE_RECORDS` (24). Records are appended
-  and never pruned or archived, so after 24 disposals (24 machine-days across a
-  365-day season) the tool is dead for the rest of the run: neither legal
-  cleanup nor illegal disposal can happen again. This is a hard lockout, not
-  the retention bound the other caps use (compare the movement ledger, which
-  slices, or `MAX_POLLINATOR_NOTICES`, which has the same refusal shape).
-- **Exact fix:** treat the cap as retention - keep the newest N records (and
-  optionally archive evicted ones), or prune records older than the current
-  crop year - instead of refusing new disposals. If refusal is intended, return
-  an enabling notice and a way to clear old records.
-- **Positive regression:** the 25th disposal succeeds, the oldest record is
-  retired/archived, and the same-day id replay still returns
-  `ALREADY_CONTAINED`.
-- **Negative regression:** the legal path still clears residue and posts one
-  balanced ledger entry; the illegal path still rolls detection.
+**Why it matters:** under the treadmill premise - ignore labels, REI and PPE -
+the contractor path is a frictionless way to keep spraying; resistance still
+accrues from completed orders, but the safety/compliance consequences do not.
 
-## Enhancement pass summary
+**Exact fix:** share the label/PPE/REI guard between the work-order and
+contractor spray paths (extract the guard from `createSprayWorkOrder` and call
+it in `hire-contractor.ts`), and require product inventory of at least
+`rateLPerAcre * acres` before applying.
 
-| Finding | Disposition |
-| --- | --- |
-| F-11-01 | Confirmed (source-verified); fix valid with the unregistered-sprayer caveat |
-| F-11-02 | Confirmed (source-verified); fix needs improvement (still negative EV) |
-| F-11-03 | Confirmed (source-verified); fix valid (remove, do not rewire) |
-| F-11-04 | Confirmed (source-verified); test-target correction |
-| NEW-01 | New - rinsate record cap lockout |
+**Regression scenarios:**
+- Positive: contractor spray with no applicator respirator or during REI is
+  refused with the same code and enabling tool as the work-order path.
+- Negative: a fully compliant contractor spray still applies once and charges
+  the same amount.
 
-Counts: confirmed 4, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+---
+
+## S-11-04 - Low - Settlement caps resistance at 0.5, so the treadmill has no marginal cost past the cap
+
+**Area:** resistance trajectory.
+
+**Evidence:** `agronomy.ts:1685` passes `Math.min(0.5,
+fieldMoaResistance(...))` into `fieldPestQuality`, while `fieldMoaResistance`
+can return up to 1 and the scouting/invariant readouts publish the full value
+(`field-work-resistance.ts:32`, `observe-alerts.ts:2312,3556`). After enough
+same-mode passes the quality penalty saturates; further passes only cost
+product and label violations.
+
+**Exact fix:** either use the full factor in `fieldPestQuality` (with the
+profile's own bounds keeping it safe), or add a separate yield/quality channel
+above 0.5 so late resistance still bites. Do not change the accrual constants.
+
+**Regression scenarios:**
+- Positive: a field at resistance 0.9 settles a worse quality than one at 0.5.
+- Negative: resistance below 0.5 is unchanged.
+
+---
+
+## S-11-05 - Low - The persisted mechanical resistance stamp holds one mode, losing the other mode's history
+
+**Area:** resistance persistence.
+
+**Evidence:** `crop-operations.ts#weedResistanceForOrder` (192-247) reads and
+replaces the single `field.weedResistance` record. `sameMode` is false on a mode
+switch, so `accrued` becomes 0 (207-210) and the new stamp overwrites the old
+factor. `lat.md/crops.md` says "Rotated modes start from their own stamp, so
+alternation still walks the treadmill back", which is true for the chemical
+`fieldMoaResistance` map but not for this single persisted stamp.
+
+**Exact fix:** store per-mode stamps (`weedResistanceByMode:
+Record<'weeder'|'hoe', WeedResistanceStamp>`) or read the prior factor for the
+target mode from a persisted map. Update the invariant and the observation
+read.
+
+**Regression scenarios:**
+- Positive: weeder x3, hoe x1, weeder again resumes the weeder factor instead
+  of restarting at 0.
+- Negative: a field with one mode keeps its current factor.
+
+---
+
+## S-11-06 - Low - Cleanout labour-hour and water constants are published but never consumed
+
+**Area:** hygiene pricing.
+
+**Evidence:** `CLEANOUT_LABOUR_HOURS = 0.5` and `CLEANOUT_WATER_LITRES = 200`
+(`sprayer-hygiene.ts:39-40`) have no reader; `#cleanSprayer` (589-645) posts
+only the flat `CLEANOUT_COST_CENTS = 4_000` (41). `lat.md/compliance-trade.md`
+describes cleanout as charging labour, water and disposal.
+
+**Exact fix:** either charge the crew hours through `recordOperatorHoursWorked`
+and the water through the water-rights path inside `cleanSprayer`, or retire the
+two constants and state that the 4,000c fee bundles them.
+
+**Regression scenarios:**
+- Positive (if charged): a cleanout reduces owner hours and water use, and the
+  cash fee reconciles to the components.
+- Negative: the 4,000c cash charge is unchanged either way.
+
+---
+
+## S-11-07 - Low - Pollinator notices accept any apiary id and share one global 12-record cap
+
+**Area:** pollinator protection.
+
+**Evidence:** `#notifyPollinators` (`sprayer-hygiene.ts:775-799`) validates the
+field but not `apiaryId`, and caps all notices at
+`MAX_POLLINATOR_NOTICES = 12` (35) with a sequence-based id. An agent can file a
+notice for a non-existent apiary, and a busy season can exhaust the cap across
+fields.
+
+**Exact fix:** require `apiaryId` to name a live apiary and key the id by
+`fieldId:year:day` so repeats dedupe; size the cap by fields or prune by
+validity window.
+
+**Regression scenarios:**
+- Positive: an unknown apiary id is refused with `UNKNOWN_APIARY`.
+- Negative: a valid notice still counts as coverage for its field for 30 days.

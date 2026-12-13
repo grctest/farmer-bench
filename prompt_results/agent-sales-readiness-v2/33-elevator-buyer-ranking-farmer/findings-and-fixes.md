@@ -1,83 +1,76 @@
-# Findings and fixes — elevator buyer ranking
+# Findings and fixes - 33 elevator buyer ranking farmer
 
-Severity scale per audit brief. No Critical/High findings in this lens. All findings are source-verified; no runtime probe was run.
+Severity-ranked, source-verified findings. **No runtime probe was run in this batch.** See [verification.md](verification.md).
 
-## F33-1 (Medium, reachability corrected) — `settle_elevator` does not default to the top-ranked buyer
+Counts: **0 High, 4 Medium, 3 Low, 0 Critical.**
 
-- **Evidence class:** source-verified.
-- **Location:** `src/farmbench/tools/registry/logistics.ts:1504-1539` (`settle_elevator`).
-- **Detail:** `rankHaulDestinations` is computed, but `dest` is `requestedDest || lot.buyerId || lot.storageStructureId || 'elevator'`. If the lot carries no `buyerId` and the caller omits `dest`, the top-ranked offer is never selected, and because `dest` is not in `ranked`, `destinationRealizedPriceCents` receives `[]` and returns zero premium/basis.
-- **Why it matters:** the persona's "top-ranked buyer receives the grain and pays" step silently fails unless the agent passes `dest` or used the haul path. An AI agent can believe it optimized the destination while settlement pays the flat quote.
-- **Re-verified (reachability corrected):** `dest` resolution is at `logistics.ts:1504-1511` and the `ranked.some(...) ? ranked : []` gate at `logistics.ts:1534-1539` (source-verified). However, `settle_elevator` only accepts lots whose `storageStructureId` is `elevator` (`logistics.ts:1463-1500`), and the only normal-play producer of such lots is the haul completion, which always stamps `buyerId: effectData.dest` (`crop-haul.ts:651`). The stated "no `buyerId`" scenario is therefore latent in normal play (it exists in scripted/validity fixtures, `runner/scripted.ts:1050`, `validity/engine-exploits.ts:155`). The reachable variant is that a previously ranked `dest` is absent from `ranked` at settlement - e.g. other same-day bookings fill the receiving band, or a direct channel loses certification/capacity - in which case the premium/basis is still silently zeroed by `1534-1539`.
-- **Exact fix:** default `dest` to `ranked[0]?.buyerId ?? lot.storageStructureId ?? 'elevator'`, and echo `rankingBypassed` when an explicit dest is not ranked.
-- **Improved fix:** the original fix drops `lot.buyerId` and would override the buyer the agent deliberately chose at haul time. Use `requestedDest || lot.buyerId || ranked[0]?.buyerId || lot.storageStructureId || 'elevator'` instead, and add `rankingBypassed: true` plus the ranked id to the settle payload when the resolved `dest` is absent from `ranked`. Regression: (a) hauled lot with `buyerId = processor` settles at processor terms even when another buyer ranks first; (b) lot moved straight to elevator storage with no `buyerId` settles at `ranked[0]` and pays its premium; (c) an explicit unranked `dest` still pays zero premium but reports `rankingBypassed`.
-- **Positive regression:** seed 42, two buyers with different premiums, lot without `buyerId`, no `dest` -> settlement `dest` equals `ranked[0].buyerId` and `premiumCentsPerBu` is non-zero.
-- **Negative regression:** explicit `dest` equal to a non-ranked buyer -> `rankingBypassed: true`, premium/basis zero, cash equals the raw quote ticket.
+---
 
-## F33-2 (Medium, scope corrected) — Ranking queue model diverges from settlement queue model
+## Medium
 
-- **Evidence class:** source-verified.
-- **Location:** `logistics.ts:494-527` (rank) vs `logistics.ts:570` (`unifiedReceivingQueue`).
-- **Detail:** ranking adds `occupancyShare = competitorBu / (1 + distance/18)` per buyer; settlement adds the full `competitorQueueBuForDay` for the chosen destination.
-- **Re-verified (scope corrected):** the divergence is broader than stated. Settlement also consumes the offered load before pricing the queue: `unifiedElevatorQueueBu` returns `max(0, farmBooked + npcBooked - consumedBu)` (`elevator.ts:1386-1395`, called at `logistics.ts:570-580`), while ranking prices `buyer.queuedBu` without subtracting the load (`elevator.ts:656-661`). So rank and settlement differ by (a) per-buyer distance-scaled share vs full shared NPC backlog and (b) no load consumption vs load consumption (source-verified).
-- **Why it matters:** the offer the agent ranks on can understate the queue idle cost it later pays, so the net-revenue ordering is not the realized ordering.
-- **Exact fix:** have both call sites use `unifiedReceivingQueue` (or pass the same per-destination occupancy figure into `rankHaulDestinations`).
-- **Positive regression:** rival slot occupies 5,000 bu; ranked queue wait for the chosen buyer equals the `queueWaitHours` reported by settlement.
-- **Negative regression:** zero rival occupancy -> both models report identical queue wait.
+### N33-01 - Ranked net revenue is not the settlement amount
 
-## F33-3 (Medium) — Competitor occupancy never affects basis or price
+- **Evidence class:** source-verified (live-caller chain plus arithmetic).
+- **Evidence:** `ElevatorBuyerOffer.netRevenueCents = gross(market) + basis + premium − catalog-midpoint drying − transport − queue idle` (`src/farmbench/engine/elevator.ts:644-692`). Settlement uses `settledLotPriceCents` on the grade (bin mixing, inspection), capped by lot value (`src/farmbench/tools/registry/logistics.ts:1738-1791`; `src/farmbench/engine/market-sale-paths.ts:674-709`), then a reputation price multiplier (`market-sale-paths.ts:614-628`), a second terms multiplier (`logistics.ts:1808-1811`), hardcoded 8 c/bu/point drying (`:1655`), shrink (`:1661-1678`), cracked/inspection dockage (`:1812-1816`, `:1871`), and malting/certification stages (`:1821-1870`). The queue idle cost in the offer cannot be charged (deferred gate, `:1618-1632`).
+- **Why it matters:** the agent optimizes a number it will never be paid; the ranking can prefer a buyer whose premium is absent from a fresh ranking at settlement (`:1567-1580`).
+- **Exact fix:** share one pricing pipeline between `rankHaulDestinations` and `settle_elevator`, or label the ranked figure as a pre-grade estimate and return the realized figure beside it.
+- **Positive regression:** matrix `settlementCents` equals the settled cash for the same lot/day and neutral standing.
+- **Negative regression:** a caller basis still cannot change the settlement.
 
-- **Evidence class:** source-verified.
-- **Location:** `logistics.ts:498-517`; `competitor-arena.ts:117-147`.
-- **Detail:** occupancy only enters `queuedBu`. Basis comes from `buyerTermsOverrides`/standing, premium from catalog `price_premium_pct`.
-- **Why it matters:** the prompt's "competitor occupancy may not touch the queue or price" is only half true: it touches the queue, never the price. A busy buyer still quotes the same basis.
-- **Re-verified:** `occupancyShare` enters only `queuedBu` (`logistics.ts:494-497`, `521-527`); basis/premium come from `channelTerms` (`logistics.ts:508-517`), which is `engineBuyerTermsOverrides` + `deriveBuyerTerms` + caller `overrides` (`logistics.ts:462-466`). No utilization is passed to either term source (source-verified).
-- **Exact fix:** derive a bounded basis/price pressure term from slot utilization in `deriveBuyerTerms`.
-- **Improved fix:** `deriveBuyerTerms` has no utilization input, so the original fix is not implementable as written. Compute the pressure where occupancy is known (`rankHaulDestinations`) and add it as an explicit, capped field on `ElevatorBuyerTerms` (e.g. `occupancyBasisCentsPerBu`), so the matrix can display it separately from standing basis. Do not fold it into `engineBuyerTermsOverrides`: that persisted map is shared by all outlets and would silently reprice settlement everywhere (collision with the price-authority cluster in `_synthesis/02-cross-report-conflicts.md` §5). Regression: a 100%-full slot quotes a lower basis than an empty one, and an empty slot keeps the current basis byte-identical.
-- **Positive regression:** a rival filling 100% of a slot lowers that buyer's quoted basis versus an empty slot.
-- **Negative regression:** empty slots leave basis byte-identical to today.
+### N33-02 - Competitor occupancy is a static catalog share, not a live crowding signal
 
-## F33-4 (Low) — Stale references in the prompt/design vocabulary
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `elevatorSlots` sets every slot's `bookedUnits` from `competitorBookedUnits(definition)` = catalog `contractor_capacity_pct` of 5,000, capped at 5,000 (`src/farmbench/engine/competitor-arena.ts:23-31`, `:103-150`). `advanceCompetitorArenaState` updates rival NAV/cash and re-stamps the same slots each day (`:265-334`). Only `ownerId` rotates per slot (`:135-147`). The share is read by `schedule_delivery` (`logistics.ts:1355`) and by the ranking (`:480`, `:495-528`).
+- **Why it matters:** a rival "filling capacity" is never an event; the occupancy is constant for the whole season, and per-owner readouts are an artifact of index rotation.
+- **Exact fix:** either model competitor elevator bookings as evolving state (consume/release per day) or document the fixed provisional share and stop presenting per-owner booked rows as if they varied.
+- **Positive regression:** a competitor gaining activity changes the booked units seen by the gate and the ranking.
+- **Negative regression:** the arena's NAV/cash advance stays deterministic.
 
-- **Evidence class:** source-verified.
-- **Location:** `logistics.ts:442`, `799-801`.
-- **Detail:** `rankHaulDestinations` is an engine helper, not a tool, and `preview_haul_destinations` is an action of `get_elevator_matrix`, not a tool name.
-- **Re-verified:** `rankHaulDestinations` is a plain exported function (`logistics.ts:442`); `get_elevator_matrix` is the tool name at `logistics.ts:799` with `action: 'preview_haul_destinations'` at `logistics.ts:801` (source-verified). The original cited line 799 (the name) rather than 801 (the action).
-- **Exact fix:** update the docs to name the helper and the owning tool.
-- **Positive regression:** doc grep finds the owning tool.
-- **Negative regression:** n/a (documentation only).
+### N33-03 - Capacity readouts disagree; the ranking can name an unbookable buyer
 
-## New findings (enhancement pass)
+- **Evidence class:** source-verified (four code paths).
+- **Evidence:** `remainingReceivingBu` ignores NPC occupancy and farm reservations (`logistics.ts:154-169`); `get_elevator_slots` ignores farm reservations (`src/farmbench/tools/registry/foundation.ts:998-1011`); observation includes both (`src/farmbench/engine/observe-views.ts:1508-1521`); the gate uses farm + NPC (`logistics.ts:1354-1357`). The ranking filters on the first (`:481-489`).
+- **Why it matters:** the top-ranked buyer can return `SLOT_FULL` on booking, so the ranking is not an actionable plan.
+- **Exact fix:** one `remainingReceivingBu` authority used by all four, with one decision about whether NPC occupancy is per buyer or shared.
+- **Positive regression:** the four readouts agree for one state and match the gate's allowance.
+- **Negative regression:** an overbooked day still returns `SLOT_FULL`.
 
-## NEW-01 (Medium) — Booking a delivery removes that buyer from the ranking, so the default haul path dead-ends
+### N33-04 - Basis has three authorities and caller basis is only softly ignored
 
-- **Evidence class:** source-verified.
-- **Location:** `logistics.ts:486-487` (capacity filter), `153-167` (`remainingReceivingBu`), `539-555` (`bookedDeliveryBu`), `1028-1037` (`haul_load` default destination), `1310-1343` (`schedule_delivery` booking check).
-- **Detail:** `haul_load` requires a same-day delivery booking (`logistics.ts:1044-1055`), so the natural sequence is `schedule_delivery` then `haul_load`. But `schedule_delivery` adds the booking to `state.scheduled` (`logistics.ts:1344-1360`), `remainingReceivingBu` subtracts that same booking (`logistics.ts:158-167`), and `rankHaulDestinations` filters out any channel whose remaining capacity is below the load (`logistics.ts:486-487`). With a 5,000 bu elevator band and a 3,000 bu load, booking 3,000 bu leaves 2,000 bu remaining, so the just-booked buyer disappears from `ranked`; `haul_load` without `dest` then picks the next buyer, finds no booking there, and returns `SLOT_REQUIRED`.
-- **Why it matters:** a required step of the workflow invalidates the ranking that the next step depends on. The agent has to know to pass the destination explicitly, and `get_elevator_matrix` stops showing the buyer it just reserved.
-- **Exact fix:** in `rankHaulDestinations`, treat the farm's own same-day booking as capacity the load will consume, e.g. filter on `remainingReceivingBu(state, channel.id, catalog) + bookedDeliveryBu(state, channel.id, state.clock.day, state.clock.yearIndex) >= quantityBu - 1e-9`. Alternatively, have `haul_load` resolve `dest` from the delivery booking that covers `bushels` before falling back to `ranked[0]`. Keep the existing booking check at `logistics.ts:1044`.
-- **Positive regression:** seed 42, book 3,000 bu at the top-ranked 5,000 bu buyer, then `haul_load` 3,000 bu without `dest` -> `dest` is the booked buyer and the queue cost uses the booked queue.
-- **Negative regression:** no booking -> `SLOT_REQUIRED` unchanged; a booking at a different buyer is not counted as capacity for the chosen one.
+- **Evidence class:** source-verified (live-caller chain plus scan).
+- **Evidence:** basis from raw `counterpartyStanding` (`logistics.ts:362-391`), blended score in `getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts:104-155`) applied as a price multiplier (`market-sale-paths.ts:614-628`), then a terms multiplier (`logistics.ts:1808-1811`). `buyerTermsOverrides` is read (`logistics.ts:343-352`) but never written anywhere in `src/` (reference scan). Caller `basisCentsPerBu` is echoed in `ignoredArgs` (`:1589-1592`, `:2089-2094`) rather than refused with a code.
+- **Why it matters:** the persona's "inject a caller basis, then rely on engine basis" test has no single engine basis to rely on, and the rejection is a soft echo.
+- **Exact fix:** one standing/basis authority; delete or wire `buyerTermsOverrides`; return a structured ignored-basis code (or document `ignoredArgs` as the contract).
+- **Positive regression:** one sale uses exactly one basis, from persisted state.
+- **Negative regression:** caller basis never changes cash.
 
-## NEW-02 (Low) — `DELIVERY_DEFERRED` reports the storage structure as `dest`, not the buyer used for the queue
+---
 
-- **Evidence class:** source-verified.
-- **Location:** `logistics.ts:1567` (`queueDest`), `1568-1573` (queue computed for `dest`), `1577-1589` (deferred payload).
-- **Detail:** the receiving queue is computed for `dest` (the buyer), but the deferred payload returns `dest: queueDest`, where `queueDest = lot.storageStructureId ?? 'elevator'`. A hauled lot always has `storageStructureId: 'elevator'` (`crop-haul.ts:585`) while its `buyerId` is the actual buyer, so a deferred settlement at `processor` reports `dest: 'elevator'`.
-- **Why it matters:** the refusal names a different destination from the one whose queue deferred the load, which misleads the agent's retry choice.
-- **Exact fix:** return `dest` (the resolved buyer) in the deferred payload and keep the storage structure in a separate `storageStructureId` field.
-- **Positive regression:** deferred load at a non-elevator buyer -> payload `dest` equals the buyer whose queue was priced.
-- **Negative regression:** a lot settled at `elevator` -> payload unchanged.
+## Low
 
-## Enhancement pass summary
+### N33-05 - `selectElevatorBuyer` has no caller
 
-| ID | Disposition | Severity | Evidence |
-|---|---|---|---|
-| F33-1 | Corrected (reachability: no-buyerId lot is latent; rank exclusion at settlement is the reachable path); fix needs improvement (would override `lot.buyerId`) | Medium | `logistics.ts:1463-1511`, `1534-1539`; `crop-haul.ts:651` |
-| F33-2 | Corrected (incomplete scope: settlement also consumes the load) | Medium | `elevator.ts:1386-1395`, `logistics.ts:570-580` |
-| F33-3 | Confirmed; fix not implementable as written | Medium | `logistics.ts:462-466`, `494-527` |
-| F33-4 | Confirmed (line 799 -> 799-801) | Low | `logistics.ts:442`, `799-801` |
-| NEW-01 | New | Medium | `logistics.ts:486-487`, `1028-1037`, `1310-1360` |
-| NEW-02 | New | Low | `logistics.ts:1567-1589`, `crop-haul.ts:585` |
+- **Evidence class:** source-verified (scan).
+- **Evidence:** `selectElevatorBuyer` (`src/farmbench/engine/elevator.ts:702-717`) is referenced outside its definition only by a type-assertion import in `tests/unit/engine/physical-delivery-hauling.test.ts:133-165`; the sale paths inline their selection (`logistics.ts:865-867`, `:1075-1077`; `markets-tool-sell-spot.ts:321-324`).
+- **Why it matters:** a published "select" authority that no path uses.
+- **Exact fix:** delete it or route the callers through it.
+- **Positive regression:** one function owns buyer selection.
+- **Negative regression:** ranking order is unchanged.
 
-Counts: 2 confirmed, 2 corrected, 0 invalidated, 2 new. All claims source-verified; runtime not re-probed.
+### N33-06 - Matrix ticket uses a moisture discount as a grade line
+
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `get_elevator_matrix` passes `gradeDiscountCents: chosen.discountCents` (`logistics.ts:882-890`), where `discountCents` is the moisture discount settlement explicitly does not charge (`src/farmbench/engine/elevator.ts:546-550`, `:636-639`, `:665-667`).
+- **Why it matters:** the preview ticket is not comparable with the settlement ticket.
+- **Exact fix:** drop the moisture discount line or label it `moisture_discount_preview` and exclude it from `settlementCents`.
+- **Positive regression:** the matrix ticket lines match the settle ticket for a dry lot.
+- **Negative regression:** the matrix stays read-only.
+
+### N33-07 - No 365-day evidence for the ranking loop
+
+- **Evidence class:** source-verified (checked-in artifact plus script source).
+- **Evidence:** `docs/reference/scripted-year-baseline.json` (seed 1, 365 days) asserts no ranking/basis/occupancy behaviour; no mechanic scenario covers ranking; the scripted crop sale passes `scheduleHaul` in a run with no opening elevator (`src/farmbench/runner/scripted.ts:829-834`).
+- **Why it matters:** the full-season claim is not regression-protected.
+- **Exact fix:** add a scripted ranking scenario with a persisted artifact (rank -> book top buyer -> haul -> settle -> compare cash).
+- **Positive regression:** the artifact records the ranked buyer, the delivered buyer and the cash.
+- **Negative regression:** existing reference scenarios stay unchanged.

@@ -1,111 +1,186 @@
-# Findings and fixes — livestock heat load
+# Findings and fixes - livestock heat load
 
-Severity counts: **High 1 · Medium 3 · Low 2.** Enhanced counts: **High 0 · Medium 5 · Low 3** (H1 -> Medium, M2 -> Low, NEW-01/NEW-02 added).
+Severity-ranked against the current tree. Evidence class: **source-verified** unless
+stated. Runtime was **not re-probed**: no dispatcher probe, test suite or model provider
+was used. Fixed setup for any future runtime check: seed 1, current ruleset, opening
+scenario, 365 days.
 
----
+Counts: **Critical 0, High 1, Medium 4, Low 3.**
 
-## High (H1 regraded to Medium; kept here for traceability)
-
-### H1 (High -> Medium). Shelter heat relief is divided out and multiplied back for gain/yield
-
-- **Where:** `src/farmbench/engine/livestock-tick.ts:872-901`.
-- **What happens:** `baseGainMultiplier = discipline.gainMultiplier / thermalFactor` and then `effectiveDiscipline.gainMultiplier = baseGainMultiplier * … * thermalFactor`. The `thermalFactor` from `thermalReserveForHerd` (which already includes shelter relief via `mitigateThermalLoad`) cancels for gain and yield. Only the independently computed heat factor inside `herdDiscipline` survives. The two computations use different inputs (`heatFactorForHerd` with humidity/airflow/density/water vs the thermal-band path), so mitigation can be double-counted or lost depending on the herd.
-- **Why it matters:** The agent's cooling investment is not reliably rewarded in production, only in mortality/health.
-- **Fix:** Choose one authority. Either (a) remove the `/ thermalFactor … * thermalFactor` round trip and let `thermalFactor` apply once, or (b) keep `thermalFactor` for mortality/health only and stop seeding `discipline.gainMultiplier` with a second heat factor. Add a test asserting that raising `shelterKind` from `open` to `barn` strictly improves gain and yield on a 36 °C day.
-- **Re-verified / severity corrected (High -> Medium):** the round trip is still at `src/farmbench/engine/livestock-tick.ts:872-906` and is algebraically an exact no-op for gain and yield (`base * thermalFactor / thermalFactor`), so `thermalFactor` never reaches those outputs. But the claim that cooling is rewarded only in mortality/health is too strong: `herdDiscipline` feeds `heatFactorForHerd` with the same `shelterKind` (`src/farmbench/engine/livestock-husbandry.ts:228-249`) and that factor survives in `gainMultiplier`/`yieldMultiplier`. The defect is a duplicated, divergent heat model and a fragile cancellation, not a dead mitigation. Severity Medium.
-
----
-
-## Medium (M2 regraded to Low; kept here for traceability)
-
-### M1. Unmanaged layer flocks pay the heat-intake penalty twice
-
-- **Where:** `src/farmbench/engine/livestock-husbandry.ts:276-277` (early return sets `gainMultiplier`/`yieldMultiplier` to `heatFactor`) and `src/farmbench/engine/livestock-tick.ts:836-839` (`baselineHeatFactor` for unmanaged layers), multiplied together at `:876-883`.
-- **What happens:** The comment claims the baseline avoids a double discount, but the early-return discipline already applied it.
-- **Fix:** Set `baselineHeatFactor = 1` for all herds and rely on `herdDiscipline`'s heat factor, or make the early return leave gain/yield at 1 and let the baseline own the unmanaged path. Add a cross-species parity test at the same tMax.
-- **Re-verified:** the early return still sets both multipliers to `heatFactor` (`src/farmbench/engine/livestock-husbandry.ts:274-279`) and the tick still multiplies `baselineHeatFactor = heatIntakeFactor(runWx.tMaxC)` for unmanaged layers (`src/farmbench/engine/livestock-tick.ts:836-839,876-883`). Confirmed.
-
-### M2 (Medium -> Low). Ventilation cools intake but not thermal mortality/health
-
-- **Where:** `src/farmbench/engine/livestock-ration.ts:970-973` (airflow improves `heatIntakeFactor`) versus `shelterThermalRelief` (`:1173-1212`) and `mitigateThermalLoad` (`:1065-1094`), which ignore `ventilationAirflowHours`.
-- **What happens:** The paid ventilation lever is only half-wired: it improves appetite but not the thermal mortality/health penalty that shelter relief does cut.
-- **Fix:** Thread `ventilationAirflowHours` into `mitigateThermalLoad` (or into `shelterThermalRelief` as a supplemental heat factor) with the same bounded relief, or document explicitly that ventilation is intake-only and expose that in the tool description.
-- **Re-verified / severity corrected (Medium -> Low):** `mitigateThermalLoad` still ignores airflow (`src/farmbench/engine/livestock-ration.ts:1065-1094`), but ventilation is not intake-only. Airflow raises the heat factor (`:969-973`), and the tick then scales thermal health and mortality by `1 / thermalFactor` (`src/farmbench/engine/livestock-tick.ts:261-289`) and mortality rate again by `thermalLoadMultiplier` (`:888-905`), so ventilation does reduce the thermal penalty indirectly. The proposed fix is a wrong target as written: adding ventilation to `mitigateThermalLoad` too would double-count it. Severity Low.
-- **Improved fix:** consolidate heat mitigation into one authority (see NEW-01) instead of adding a second ventilation relief path; add a test that airflow strictly lowers thermal health/mortality on a 36 °C day and that it is applied exactly once.
-
-### M3. Two incompatible heat-fertility models
-
-- **Where:** `heatFertilityFactor` (`src/farmbench/engine/livestock-ration.ts:890-902`, tMax-only, floor 0.5) used by `conceptionProbability`; `thiConceptionPenalty` (`src/farmbench/engine/livestock-breeding.ts:353-359`, THI with humidity, capped 0.15) used by `gestationLossProbability`.
-- **What happens:** The same hot-humid day can sharply cut conception while barely raising gestation loss, with no shared calibration. Also `conceptionProbability` is thermoneutral whenever a caller omits `tMaxC` (`livestock-ration.ts:568-569`), so unverified breed paths silently ignore heat.
-- **Fix:** Share a single heat-fertility curve (or justify the split in comments and tests), make `tMaxC` required for reproduction callers (or resolve it inside from the run weather), and add a test that a 38 °C / 80% RH day moves both conception and loss.
-- **Re-verified:** `heatFertilityFactor` is still tMax-only with a 0.5 floor (`src/farmbench/engine/livestock-ration.ts:890-902`), `conceptionProbability` still defaults to thermoneutral when `tMaxC` is omitted (`:568-569`), and `gestationLossProbability` still adds the humidity-aware, 0.15-capped `thiConceptionPenalty` (`src/farmbench/engine/livestock-breeding.ts:353-382`). Confirmed.
-
----
-
-## Low
-
-### L1. `mitigateThermalLoad` skips relief when health penalty is zero
-
-- **Where:** `src/farmbench/engine/livestock-ration.ts:1072`.
-- **What happens:** `if (!relief.applied || input.thermalHealthPenalty <= 0)` returns unmitigated, so a mortality-only load would not be sheltered. Current bands always pair mortality with health, but the guard encodes an implicit invariant.
-- **Fix:** Apply relief to `thermalMortality` independently of the health-penalty guard.
-- **Re-verified:** the early return `if (!relief.applied || input.thermalHealthPenalty <= 0)` is still at `src/farmbench/engine/livestock-ration.ts:1072`. Confirmed (Low).
-
-### L2. Warning threshold and loss threshold are separate constants
-
-- **Where:** `src/farmbench/engine/observe-alerts.ts:2722` (`HEAT_STRESS_TEMP_C`) versus `src/farmbench/engine/livestock-ration.ts:844-848` (`HEAT_BANDS.mortalityOnsetC = 35`).
-- **What happens:** The agent's heat alert and the tick's mortality band can disagree, so lead time is not tied to the loss curve.
-- **Fix:** Derive the alert threshold from `HEAT_BANDS` (or publish both in the alert payload).
-- **Re-verified:** `HEAT_STRESS_TEMP_C = 32` (`src/farmbench/engine/safety-system.ts:70`) is used by the forecast alert (`src/farmbench/engine/observe-alerts.ts:2718`), while `HEAT_BANDS.mortalityOnsetC = 35` (`src/farmbench/engine/livestock-ration.ts:848`). Confirmed; the 32 °C alert actually matches `healthOnsetC`, so the mismatch is specifically with the mortality band.
-
-## New findings (enhancement pass)
-
-### NEW-01. Shelter relief compounds on thermal health and mortality
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/engine/livestock-tick.ts:253-260` and `:261-289` and `:888-905`; `src/farmbench/engine/livestock-ration.ts:1065-1094`.
-- **Why:** the same shelter seam is applied at least twice. `mitigateThermalLoad` scales the thermal penalty by `heatFactor`/`coldFactor` (barn heat factor 0.5), then the tick computes `thermalFactor` from `heatFactorForHerd` (same shelter) and multiplies thermal health and mortality by `1 / thermalFactor`, and multiplies `discipline.mortalityRate` by `thermalLoadMultiplier = 1 / thermalFactor` again. A barn therefore gets compounded relief, and the amount depends on which clamp binds. This is hidden state: the agent cannot tell how much of its cooling investment is actually applied.
-- **Fix:** apply shelter relief exactly once. Keep `mitigateThermalLoad` as the authority for thermal health/mortality, and stop re-deriving a stress multiplier from the intake heat factor (or make the intake factor a pure intake input with no shelter term and let mortality read only the mitigated load).
-- **Positive regression:** on a 36 °C day, `barn` yields exactly one documented reduction in thermal health and mortality versus `open`, and the published relief note equals the applied factor.
-- **Negative regression:** an `open`-ground herd keeps today's unmitigated bands bit-for-bit, and a thermoneutral day is unchanged.
-
-### NEW-02. `heatFactorForHerd` ignores the shelter relief factors
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/engine/livestock-ration.ts:1035-1047`; `shelterThermalRelief` at `:1173-1214`.
-- **Why:** once any shelter is applied, intake recovery is `share = heatRecoveryShareFor(speciesId)` regardless of shelter kind. A `barn` (heat factor 0.5), `shelter` (0.6) and `windbreak` (0.8) therefore produce the identical intake factor, so the mitigation ladder is not reflected in appetite even though it is in mortality/health. The tool's shelter choice is economically under-priced.
-- **Fix:** use `relief.heatFactor` in the recovery formula (for example `1 - (1 - levered) * (1 - share) * (1 - relief.heatFactor)`) or interpolate the share by shelter kind; keep the species share as a cap.
-- **Positive regression:** on the same hot day, `barn` gives strictly better intake than `windbreak`, which is strictly better than `open`.
-- **Negative regression:** `open` and an unrecognised shelter keep the legacy factor, and a thermoneutral day returns 1.
-
-## Enhancement pass summary
-
-| Finding | Disposition | Evidence |
+| Id | Severity | Summary |
 |---|---|---|
-| H1 thermalFactor divide/multiply | Corrected (High -> Medium) | `livestock-tick.ts:872-906`; `livestock-husbandry.ts:228-249` |
-| M1 unmanaged layer double penalty | Confirmed | `livestock-husbandry.ts:274-279`; `livestock-tick.ts:836-839,876-883` |
-| M2 ventilation intake-only | Corrected (Medium -> Low; fix retargeted) | `livestock-ration.ts:1065-1094`; `livestock-tick.ts:261-289,888-905` |
-| M3 two fertility models | Confirmed | `livestock-ration.ts:890-902,568-569`; `livestock-breeding.ts:353-382` |
-| L1 mitigation skipped at zero health | Confirmed | `livestock-ration.ts:1072` |
-| L2 alert vs loss thresholds | Confirmed | `safety-system.ts:70`; `livestock-ration.ts:848`; `observe-alerts.ts:2718` |
-| NEW-01 compounded shelter relief | New (Medium) | `livestock-tick.ts:253-289,888-905`; `livestock-ration.ts:1080-1092` |
-| NEW-02 shelter factors ignored for intake | New (Medium) | `livestock-ration.ts:1035-1047,1173-1214` |
+| HL-01 | High | Unmanaged layer flocks pay the heat-intake penalty twice |
+| HL-02 | Medium | The heat intake cut never reduces feed demand or consumption |
+| HL-03 | Medium | Three heat-fertility authorities disagree across reproduction paths |
+| HL-04 | Medium | Husbandry notices are truncated to three, dropping heat warnings |
+| HL-05 | Medium | Forecast heat alerts use a hardcoded seed and cover only layers/feedlots |
+| HL-06 | Low | Ventilation relief has a setup fee but no operating cost or power gate |
+| HL-07 | Low | The heat-loss notice points at predation control |
+| HL-08 | Low | Heat danger is reported from the THI band while fertility falls from 27 C |
 
-Counts: confirmed 4, corrected 2, invalidated 0, superseded 0, needs-runtime 0, new 2. All source-verified; runtime not re-probed.
+---
 
-<!-- closure-pass:start -->
-## Closure pass
+## HL-01 - Unmanaged layer flocks pay the heat-intake penalty twice
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| H1 thermalFactor divide/multiply | Medium | OPEN | `livestock-tick.ts:872-906` is still an exact cancellation; the two divergent heat models remain. |
-| M1 unmanaged layer double penalty | Medium | OPEN | Early return sets gain/yield to `heatFactor` (`livestock-husbandry.ts:274-279`) and the tick multiplies `baselineHeatFactor` again (`livestock-tick.ts:836-839,876-883`). |
-| M2 ventilation half-wired | Low | DUPLICATE prompt_results/agent-environmental-readiness-v2/livestock-heat-load-farmer/findings-and-fixes.md#NEW-01 | Retargeted fix is consolidation into the single mitigation authority (see NEW-01); airflow already enters `thermalFactor` and is applied at `livestock-tick.ts:261-289`. |
-| M3 two fertility models | Medium | OPEN | `heatFertilityFactor` is tMax-only (`livestock-ration.ts:890-902`), `tMaxC` optional (`:568-569`), while `thiConceptionPenalty` is humidity-aware (`livestock-breeding.ts:353-382`). |
-| L1 mitigation skipped at zero health | Low | OPEN | Early return at `livestock-ration.ts:1072`. |
-| L2 alert vs loss thresholds | Low | OPEN | `HEAT_STRESS_TEMP_C = 32` (`safety-system.ts:70`) versus `mortalityOnsetC = 35` (`livestock-ration.ts:848`). |
-| NEW-01 compounded shelter relief | Medium | OPEN | Shelter enters `mitigateThermalLoad` (`livestock-ration.ts:1080-1092`), then `1/thermalFactor` scaling (`livestock-tick.ts:261-289`) and `thermalLoadMultiplier` (`:888-905`). |
-| NEW-02 shelter factors ignored for intake | Medium | OPEN | `heatFactorForHerd` uses only `relief.applied` and the species share, never `relief.heatFactor` (`livestock-ration.ts:1035-1047`). |
-<!-- closure-pass:end -->
+- **Severity:** High
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-tick.ts` (833-839 baseline heat,
+  876-911 combined multipliers); `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`
+  (215-286).
+- **Why:** for a layer herd without a husbandry seam, `herdUnderManagement` is false, so
+  `baselineHeatFactor = heatIntakeFactor(runWx.tMaxC)` is multiplied into the yield. The
+  discipline path already starts its yield at `heatFactorForHerd(...)`, and `thermalFactor`
+  is the same heat factor, so `(discipline.yield / thermalFactor) * baselineHeatFactor *
+  thermalFactor` leaves `heatFactor * heatIntakeFactor` - two applications of the same
+  heat loss. Managed layers get it once, so two flocks diverge for a reason unrelated to
+  management.
+- **Exact fix:** remove the `baselineHeatFactor` branch and rely on the single
+  `heatFactorForHerd` authority (the discipline heat leg is already unconditional), or set
+  `baselineHeatFactor = 1` whenever the discipline heat factor is in play.
+- **Positive regression scenario:** an unmanaged layer flock at 35 C / 50% RH has the same
+  yield multiplier as a managed flock with no other penalties (difference < 1e-9).
+- **Negative regression scenario:** at 30 C every factor is 1 and egg units equal today's
+  value; a flock with a husbandry seam is unchanged.
+
+## HL-02 - The heat intake cut never reduces feed demand or consumption
+
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-tick.ts` (1320-1398 feed need; 262-289
+  heat factor); `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency`
+  (234-360).
+- **Why:** `heatIntakeFactor` scales output only; `feedNeedPerHead` comes from the catalog
+  baseline, winter ration and cold uplift. A herd at 38 C eats and pays for the same
+  kilograms while laying/milking less, so the model charges heat twice and gives the agent
+  no way to economize feed during a heat event. The tool description calls this appetite
+  loss, which never happens in the simulation.
+- **Exact fix:** multiply `feedNeedPerHead` (bounded, never below the target-animal
+  requirement) by the same heat factor used for output, so a hot herd consumes less
+  reserve and pasture and the feed budget is honest.
+- **Positive regression scenario:** at 38 C a 100-head layer flock draws ~30% less feed
+  from reserves than at 25 C for the same head.
+- **Negative regression scenario:** at 25 C feed need is bit-identical to today and the
+  ration-completeness/hazard checks still run.
+
+## HL-03 - Three heat-fertility authorities disagree across reproduction paths
+
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-ration.ts#heatFertilityFactor` (890-902),
+  `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` (348-359),
+  `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` (274-298),
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (426-440, 519-528).
+- **Why:** a service (AI or natural) at 30 C is cut by `heatFertilityFactor` (~0.86),
+  while a pregnancy loss at the same 30 C gets zero from `thiConceptionPenalty` because
+  THI is below the humidity-matched danger threshold. Timed AI adds protocol efficacy on
+  top of the first curve. The same weather is priced three ways and none is visible in the
+  observation before 32 C.
+- **Exact fix:** publish one `heatFertilityCurve(tMaxC, rhPct)` in a dependency-free
+  module and use it for service conception, timed AI, gestation loss and embryo transfer;
+  expose its onset in the herd projection.
+- **Positive regression scenario:** at 33 C / 70% RH the conception probability and the
+  gestation-loss chance both derive from the same curve value, and the observation shows
+  a fertility warning.
+- **Negative regression scenario:** at 20 C every path returns the thermoneutral baseline
+  (probability unchanged, loss 0).
+
+## HL-04 - Husbandry notices are truncated to three, dropping heat warnings
+
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (617,
+  `notices: notices.slice(0, 3)`).
+- **Why:** the discipline collects heat, ration, phase, acidosis, parasite, fly, brooder,
+  trough, ammonia, lameness, cold-wet and bedding notices and keeps only the first three.
+  Heat is pushed first for managed herds, but a herd with brooder or parasite notices can
+  lose them, and the ordering is incidental rather than severity-based. A dropped notice
+  means the agent never sees the warning that would justify mitigation.
+- **Exact fix:** sort by loss-bearing severity before truncating, and keep a
+  `noticesDropped` count in the returned object so truncation is visible.
+- **Positive regression scenario:** a herd with five simultaneous notices still reports
+  the heat notice and a dropped count for the remainder.
+- **Negative regression scenario:** a herd with one or two notices is unchanged.
+
+## HL-05 - Forecast heat alerts use a hardcoded seed and cover only layers/feedlots
+
+- **Severity:** Medium
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts`
+  (1603-1650).
+- **Why:** the layer and feedlot heat-window alerts call
+  `forecastWeatherWithConfidence('farmbench', targetDay, offset, clock.day)` with the
+  literal seed `'farmbench'` instead of the run seed (the function signature has no seed
+  argument). The forecast can therefore disagree with the run's actual weather, so an
+  agent may prepare on the wrong day or miss a hot day. Only layers and feedlots get any
+  forecast alert; dairy, beef, sheep and swine get none.
+- **Exact fix:** thread the run seed (or `state.configId`/published weather seed) into
+  `environmentalReadinessAlerts` and use it for the forecast; extend the alert to every
+  herd species using the shared heat band.
+- **Positive regression scenario:** on a run where the seeded forecast is 36 C tomorrow,
+  every herd gets the alert the evening before, and the alert's tMax matches
+  `weatherForStateRead` for that day and seed.
+- **Negative regression scenario:** a mild next day adds no alert and the observation
+  payload is otherwise unchanged.
+
+## HL-06 - Ventilation relief has a setup fee but no operating cost or power gate
+
+- **Severity:** Low
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor` (969-973);
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (1225-1280).
+- **Why:** `airflowHours` improves the intake factor by up to 0.12, and changing it costs a
+  one-time 4,000 cents, but no Night pass charges electricity for those hours and a grid
+  outage does not zero the relief. Sustained airflow is therefore strictly better than a
+  paid shelter after the first change.
+- **Exact fix:** charge a daily per-head electricity cost proportional to airflow hours in
+  the Night pass and zero the relief when the power service fails.
+- **Positive regression scenario:** a herd running 16 h of airflow pays a positive
+  utilities cost and its net heat factor is still better than no airflow.
+- **Negative regression scenario:** 0 airflow posts no cost and leaves the factor
+  unchanged.
+
+## HL-07 - The heat-loss notice points at predation control
+
+- **Severity:** Low
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-tick.ts` (916-929).
+- **Why:** `HERD_ATTRITION` reports predation, heat and parasite cents in one message but
+  always sets `enablingTool: 'manage_predation action=install controlId=electric_fence'`
+  and a drench hint in the text. An agent that follows the enabling tool for a heat loss
+  buys the wrong mitigation.
+- **Exact fix:** choose the enabling tool from the largest loss component (heat →
+  `manage_livestock action=shelter`/`microclimate`, parasite → `manage_livestock
+  action=drench`, predation → `manage_predation`), or emit one notice per component.
+- **Positive regression scenario:** a heat-only loss notice names the shelter/microclimate
+  tool, and a predation-only notice keeps the fence tool.
+- **Negative regression scenario:** with zero realized loss no notice is posted.
+
+## HL-08 - Heat danger is reported from the THI band while fertility falls from 27 C
+
+- **Severity:** Low
+- **Evidence:** source-verified.
+- **Location:** `src/farmbench/engine/livestock-depth.ts#heatStressDanger` (295-297),
+  `src/farmbench/engine/livestock-ration.ts#heatFertilityFactor` (890-902),
+  `src/farmbench/tools/registry/foundation.ts#herdStatus` thermal block (560-600).
+- **Why:** the observation's `heatDanger` uses the THI danger threshold (~32 C at moderate
+  humidity), while conception is already reduced at 27 C and falls linearly to 38 C. The
+  agent sees "not dangerous" through the band where fertility is being lost, and no
+  fertility-specific warning exists.
+- **Exact fix:** add a fertility warning when `heatFertilityFactor(tMaxC) < 1`, with the
+  factor value and an enabling hint for shade/ventilation/breeding timing, separate from
+  the danger flag.
+- **Positive regression scenario:** at 30 C the status shows a fertility warning with the
+  factor while `heatDanger` stays false; at 35 C both are shown.
+- **Negative regression scenario:** at 20 C no fertility warning appears and the thermal
+  block is unchanged.
+
+---
+
+## Verified-correct (not re-reported)
+
+- `thermalBandsForDay` is one shared implementation used by the tick and shelter relief.
+- Shelter and microclimate actions mutate persisted herd fields and post ledger entries;
+  fees are bounded and refused without cash.
+- Timed-AI conception receives a real `tMaxC` (`advanceReproductionNight`), so the
+  suspected dead reproduction path did not reproduce.
+- `heatIntakeFactor` clamps all inputs and keeps the dry, humidity-free day bit-for-bit.

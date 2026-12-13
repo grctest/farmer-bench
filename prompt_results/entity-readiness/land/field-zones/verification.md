@@ -1,82 +1,37 @@
-# Verification — field zones
+# field_zones verification
 
-## Fixed evidence setup
+## Method
 
-- Seed `42`, ruleset `realism_v1` (cell size 5 m; `--cellM 1|5|10` supported by the
-  spatial grid), opening scenario `standard diversified farm`, horizon 365 days.
-- **Runtime not re-probed** (no dispatcher probe, tests, check chain, model
-  provider, or lat CLI).
+Source-first audit of the current `src/farmbench` tree; `lat.md/*.md` read as intent only. No `bun test`, no full check chain, no live provider, no dispatcher probe, no app run.
 
-## Verified from source
+## Persona record
 
-- Zone bounds/validator: `src/farmbench/engine/field-zones.ts:31-40,72-171`.
-- Zone builders and atomic commit: `field-zones.ts:314-363,381-399,465-527`.
-- Yield factor / soil / scalar roll-up: `field-zones.ts:174-189,196-240,253-271`.
-- Zone commit tool: `src/farmbench/tools/registry/advanced-systems.ts:2221,2247`.
-- Zone NAV: `src/farmbench/engine/realism/zone-nav.ts:26-75`.
-- Zone observation: `src/farmbench/engine/realism/zone-observation.ts:20-55`;
-  `src/farmbench/engine/zone-observability.ts:544`.
-- Zone work-order slicing and spray blocking:
-  `src/farmbench/tools/registry-work-orders.ts:2041`;
-  `src/farmbench/tools/work-order-label-checks.ts:363,433`;
-  `src/farmbench/engine/application-constraints.ts:129-168`.
-- Harvest zone history: `src/farmbench/engine/crop-zones.ts:991`;
-  `src/farmbench/engine/crop-zone-commit.ts:488`.
-- Zoned rotation penalty: `src/farmbench/engine/field-history.ts:538`;
-  `src/farmbench/engine/agronomy.ts:2035`.
-- History merge: `field-zones.ts:428-455`.
+- **Seed / ruleset / scenario / horizon:** none executed. Intended: seed 1, `realism_v1`, `--cellM 5`, opening scenario, one field managed as up to six zones, 365-day horizon. Plan only.
+- **Runtime:** `not re-probed` everywhere.
 
-## Queries used
+## Sources read
 
-- `grep -rln "<symbol>" src/farmbench` for `zoneStandPlanterParity`,
-  `rotationPenaltyForZonedStore`, `plantingRotationQuality`,
-  `withPlantingHistoryQuality`, `zonedRotationPenaltyFactor`,
-  `mergeZonedStoreToFieldHistory`, `createFieldZones`, `harvestZone`,
-  `zoneWorkOrderSlice`, `zoneSpray`, `checkZoneSprayBlocks`.
-- `grep -nE "^export (function|const)"` over the zone/history/drainage modules.
-
-## Not verified
-
-- Whether `fieldZonesYieldFactor` double-applies zone potential on top of zone
-  stand valuation (needs a runtime NAV probe).
-- A full 365-day `realism_v1` run, second-season persistence, and the rolled-up
-  sale economics.
-- `--cellM 1|5|10` behaviour differences (grid-tick not exercised).
+- `src/farmbench/engine/field-zones.ts`, `crop-zones.ts`, `crop-zone-commit.ts`, `field-history.ts`, `realism/zone-nav.ts`, `realism/zone-observation.ts`, `zone-observability.ts`, `zone-fanout.ts`, `soil.ts`, `soil-grading.ts`, `scoring.ts`, `tile-drainage.ts`, `agronomy.ts`, `agronomy-field-weather.ts`, `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-quality.ts`, `lease-engine.ts`, `lease-shared.ts`, `leases.ts`, `parcel-transfers.ts`, `water-rights.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `automation.ts`, `state/field-state.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `state/advanced-systems-state.ts`.
+- Tools: `registry.ts`, `registry-work-orders.ts`, `registry-work-order-zones.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `work-order-label-checks.ts`, `registry/advanced-systems.ts`, `registry/observability.ts`, `registry/field-work.ts`, `registry/infrastructure.ts`, `registry/water-operations.ts`, `registry/leases.ts`, `registry/land-auctions.ts`, `registry/finance.ts`, `registry/finance-credit.ts`.
+- Tests read as committed evidence (not run): `tests/unit/engine/field-zones.test.ts`, `zone-persistence.test.ts`, `enh-zone-nav.test.ts`, `enh-slice-28.test.ts`, `enh-slice-28b.test.ts`, `tests/unit/runner/zone-tools.test.ts`, `agent-i-observability.test.ts`.
 
 ## Evidence classes
 
-source-verified (all findings); committed-artifact (`lat.md/spatial-realism.md`,
-`lat.md/precision-agronomy.md`); runtime-probed none; historical none relied on.
+- **source-verified** for every stage claim.
+- **runtime-probed:** none.
+- **historical:** the prompt's `standard`-ruleset bit-identity requirement (the repository now has a single `realism_v1` ruleset) and prior IDs L-04/L-06.
 
-## Enhancement pass
+## Prior items checked against current source
 
-Re-verified against current source; runtime still not re-probed.
+- L-04 zone-history lag: `withFieldZoneHistories` is now called from the harvest mirror (`crop-zone-commit.ts:238-252`) and at zone commit, so zone history is live; no lag finding stands.
+- L-06 ordering/dedup invariant: `withFieldZoneHistories` dedupes by `cropId:yearIndex` and sorts, and `invariants-extra.ts` caps each series at four - resolved.
+- L-05 unwired history helpers: partially stands (`plantingRotationQuality` test-only) → FZ-05.
 
-- ZONE-F01 confirmed: `crop-zones.ts:575` `zoneStandPlanterParity` has no
-  reference outside its definition.
-- ZONE-F02 confirmed: `field-history.ts:497,644,669` are test-only. It is the
-  same set reported by `field-rotation-history` F-02/F-04 (cross-report
-  duplicate; one canonical fix).
-- ZONE-F03 corrected: `mergeZonedHistoryToField` (`field-zones.ts:432`) and
-  `mergeZonedStoreToFieldHistory` (`field-history.ts:314`) have no production
-  caller; the live latest-per-year collapse is
-  `mergeFieldZoneHistoriesToField` (`field-history.ts:339-359`) via
-  `withFieldZoneHistories` (`crop-zone-commit.ts:502`) and `createFieldZones`
-  (`field-zones.ts:504-512`).
-- ZONE-F04 confirmed: `field-zones.ts:90-96` dedupes ids, `:163-170` only
-  upper-bounds acres; no ordering check.
-- NEW-01 found: zone potential is folded into the stand at
-  `crop-zones.ts:484-502`, then multiplied again by
-  `fieldZonesYieldFactor` at `zone-nav.ts:70-73` (annual only; perennials at
-  `:59-65,74` are not scaled). Source arithmetic, no probe needed.
-- Could not verify: the full 365-day `realism_v1` run, second-season
-  persistence, and whether the double-counted NAV changes a scored outcome
-  (no runtime probe authorized).
-- Queries used: grep tool for `zoneStandPlanterParity`,
-  `mergeZonedHistoryToField`, `appendZonedHistory`,
-  `mergeZonedStoreToFieldHistory`, `plantingRotationQuality`,
-  `withPlantingHistoryQuality`, `rotationPenaltyForZonedStore`; reads of
-  `field-zones.ts`, `zone-nav.ts`, `crop-valuation.ts`, `crop-zones.ts`,
-  `field-history.ts`, `invariants-extra.ts`.
-- Evidence-class summary of this pass: source-verified 5 (3 confirmed, 1
-  corrected, 1 new); runtime-probed 0; committed-artifact 0; historical 0.
+## Unverified claims / uncertainty
+
+- Runtime behaviour of zone work orders, boundary commits, harvest settlement and NAV under a fixed seed.
+- Whether zone `soilClassMultiplier: 1` and the un-rolled-up `zoneSoils` are deliberate simplifications; source comments do not say so.
+
+## Probes not performed
+
+- No fixed-seed run, no `invokeTool` probe, no `bun test`, no full check chain.

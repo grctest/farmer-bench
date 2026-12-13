@@ -1,69 +1,45 @@
-# Verification - Weed-program farmer
+# Verification - weed program
 
-## What was verified
+## Fixed setup
 
-- Seedbank and carryover helpers and their Night callers (`src/farmbench/engine/soil.ts:1249-1340`, `src/farmbench/engine/agronomy.ts:1425-1441`).
-- Seedbank projection has a live read caller (`src/farmbench/tools/registry/observability.ts:446`), so L-41-3 is resolved.
-- Weed charge dedupe uses structured tags, not memo substrings (`src/farmbench/engine/agronomy.ts:734-812`), so M-41-1 is not reproducible.
-- Mechanical tool selection is resolved from the owned fleet (`src/farmbench/engine/application-constraints.ts:988-997`), and stage/crop refusals are coded (`:911-966`).
-- Tillage policy is enforced at booking with a coded envelope (`src/farmbench/tools/registry-work-orders.ts:531-540`).
-- Resistance rebuild from completed orders (`src/farmbench/engine/agronomy.ts:617-726`) and the mode-blind gate (`src/farmbench/tools/registry/field-work-resistance.ts:31-34`).
+- Seed: 42 (recorded; no run executed)
+- Ruleset: `realism_v1` (sole ruleset)
+- Opening scenario: default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty)
+- Horizon: 365 days
+- Runtime: **not re-probed**
+
+## What was verified (source-verified)
+
+| Query | Result |
+| --- | --- |
+| `read soil.ts:1249-1345` | `advanceWeedSeedbank`, `projectWeedSeedbank`, `decayHerbicideCarryover` with day scaling |
+| `read agronomy.ts:1420-1500` | Night caller of both dynamics with `days: 1/AGRONOMY_TICKS_PER_DAY`, `controlled: false` |
+| `grep createAgronomySystem src/` | registered `systems.ts:187` |
+| `read agronomy.ts:520-815` | `fieldMoaResistance`, weed charge computation, structured tag dedupe |
+| `read agronomy-charges.ts:26-107` | one balanced weed posting plus burst repairs |
+| `read agronomy.ts:2120-2200` | Night charge settlement and tag write |
+| `grep projectWeedSeedbank` | caller `observe-alerts.ts:2288` (labelled advisory) |
+| `read crop-operations.ts:1160-1215, 1770-1820` | chemical and mechanical completion seedbank effects |
+| `read application-constraints.ts:911-966, 1079-1091, 1598-1637, 1805-1826` | tool decision, mechanical math, memo helper, economics, resistance |
+| `read tillage-policy.ts:98-168` | policy conflict, fuel, stratification, settlement |
+| `grep tillagePolicySettlement/tillageSystemForbids/rotation*` | live callers in agronomy, work orders, contractor, co-op, crop-zones, field-history, crop-quality |
+| `grep withWeedOrderTags/ledgerRecordsWeedOrder` | tag writer `agronomy.ts:2176`, reader `:786` |
+| `grep weedChargeMemo/ledgerRecordsWeedCharge` | definitions only |
 
 ## What was not verified
 
-- No 365-day run, dispatcher probe, `bun test`, check chain, model provider or
-  lat CLI. Runtime: **not re-probed**.
-- Whether the seedbank gap materially changes a season's economics.
-- Any cross-year persistence claim beyond reading the code.
+- Registry/schema/dispatcher parity for `spray_field`, `start_work_order operation=weed`, `set_tillage_system`, `plant_field`.
+- The exact magnitude of weed-tool labour/fuel/wear charges beyond the per-acre ladder constants.
+- Whether the Night charge path can double-post when two weed orders complete in one Night with one posting (the posting carries both order tags, so the skip is expected to hold).
+- Any 365-day run or treatment-arm comparison.
 
-## Representative queries
+## Environment limitations
 
-- `grep -n "advanceWeedSeedbank|decayHerbicideCarryover|projectWeedSeedbank" src/farmbench/**/*.ts`
-- `grep -n "weedCompletionCharges|withWeedOrderTags|ledgerRecordsWeedOrder" src/farmbench/**/*.ts`
-- `grep -n "assertTillageSystem|tillageSystemForbids|tillageConflictReason" src/farmbench/**/*.ts`
-- `grep -n "export function (advanceWeedSeedbank|...)" src/farmbench`
+- None encountered (no mount EIO on any path read).
 
 ## Evidence summary
 
-All material claims are source-verified file:line. The two notes in the prompt
-were checked against current code: L-41-3 is resolved and M-41-1 is no longer
-reproducible. Two material gaps remain: the mode-blind resistance gate and the
-seedbank control path.
-
-## Fixed evidence setup
-
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days. Runtime: not re-probed.
-
-## Enhancement pass
-
-Re-verified every material claim against current source (runtime **not
-re-probed**; no dispatcher probe authorized):
-
-- F-41-1 confirmed: `field-work-resistance.ts:31-34`, `:256-268`;
-  `agronomy.ts:617-726` still returns the cross-mode peak and the gate blocks on it.
-- F-41-2 corrected (core confirmed; scope expanded): `agronomy.ts:1425-1436`
-  (`controlled: false`), `soil.ts:1249-1266` (flat 0.18 control vs day-scaled growth),
-  `application-constraints.ts:911-966`. `weedControl` is `weededRecently`
-  (`agronomy.ts:445-469`), so herbicide passes do not affect the seedbank at all.
-- F-41-3 confirmed as defensive: `crop-quality.ts:1715-1736` assumes append order,
-  and current writers do append chronologically (`field-history.ts:23-35`,
-  `field-zones.ts:413-426`, sorted merge at `:432-455`).
-- F-41-4 confirmed: structured tags at `agronomy.ts:734-763`, live charge at
-  `:770-812`; the exact-match memo helper (`application-constraints.ts:1598-1610`)
-  has no caller.
-
-Could not be re-verified without a run: whether the seedbank gap changes a
-season's economics, and cross-year persistence beyond reading the code.
-
-Queries used: `fieldMoaResistance|sprayResistanceDecision|sprayThresholdBlock`;
-`advanceWeedSeedbank|decayHerbicideCarryover|projectWeedSeedbank`;
-`rotationWeedPressure`; `weedCompletionCharges|ledgerRecordsWeedOrder|withWeedOrderTags|weedChargeMemo`;
-`weededRecently`; `enforcePayback|advisoryOnly`. Direct reads of
-`src/farmbench/engine/agronomy.ts`, `engine/soil.ts`, `engine/crop-quality.ts`,
-`engine/field-work-resistance.ts`, `engine/application-constraints.ts`,
-`engine/field-history.ts`, `engine/field-zones.ts`, `engine/agronomy-charges.ts`,
-`prompts/scenario-prompts/41-weed-program-farmer.md`.
-
-Evidence-class summary: source-verified for all four dispositions; no new
-committed-artifact, runtime-probed or historical claims.
+- 0 Critical, 0 High, 0 Medium, 3 Low (WEED-01..WEED-03).
+- M-41-1: not reproducible at current source.
+- Overall verdict: **Partially functional** (technically the persona loop is wired; the verdict is not "Fully functional" because no runtime path was probed and Low model/helper drift remains).
+- Economic result: **not verifiable** without an authorized fixed-seed run.

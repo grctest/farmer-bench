@@ -1,40 +1,30 @@
-# Dry bean sclerotinia entity audit
+# Dry bean sclerotinia (`dry_bean_sclerotinia`) entity-readiness audit
 
-Entity: `dry_bean_sclerotinia` disease profile in
-`src/farmbench/engine/pests.ts#PEST_PROFILES` (host crops `dry_bean`,
-`sunflower`; 10/28 °C, 380 degree-days, 12 h wetness, 3,200¢/acre control,
-0.6 efficacy, 0.25 max loss).
+- **Entity:** `dry_bean_sclerotinia` disease at `src/farmbench/engine/pests.ts:489`, hosts dry bean and sunflower.
+- **Profile values (source-verified):** 10/28 °C band, 380 degree-days, 12 h leaf wetness, 3,200¢/acre control, 0.6 efficacy, 0.25 max loss, stages flowering/grain_fill.
+- **Fixed evidence setup:** seed `42`, ruleset `realism_v1` (`src/farmbench/engine/run-config.ts:241`), opening scenario "standard diversified farm", 365-day horizon. **Runtime behaviour: not re-probed** (source-only).
+- **Docs read:** non-test Markdown directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime behavior was **not re-probed**
-(source-only audit).
+## Overall verdict: **Partially functional**
 
-## Overall verdict
+The whole-field harvest path settles sclerotinia end to end: persisted infection pressure -> `sclerotiniaDiseasePressure` -> severity factor at the published 0.25 max loss -> timing grade -> lot grade/value, with a head-rot alert and a dry-bean spray window. But the default zoned harvest path bypasses that branch entirely for dry bean and sunflower, the persisted pressure never decays, the 3,200¢/acre cost is never charged, and sunflower gets no window alert.
 
-Partially functional -> **Partially functional** (unchanged after the
-enhancement pass).
+## Results separated
 
-Enhancement pass: 4 confirmed, 0 corrected, 1 invalidated (S-04, already fixed
-in current source), 1 new (NEW-01). See
-[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+- **Technical support:** Partial (DS-1..DS-5).
+- **Economic viability:** **Not verifiable.** No fixed-seed run. Source arithmetic: dry bean 2,000 lb/ac x 35¢ = 70,000¢/acre gives an economic threshold `3200/(70000*0.25*0.6) = 0.305`; sunflower 2,200 lb x 25¢ = 55,000 gives `0.388`.
 
-- **Technical result:** this is the strongest of the three entities. Infection
-  pressure is computed from weather, persisted on the stand, alerted
-  (`crop:head_rot:*` and the crop spray window), and settled at harvest through
-  `sclerotiniaDiseasePressure`, a severity factor and a timing grade. The main
-  weakness is that the persisted pressure is sticky (written only when positive)
-  and never decays.
-- **Economic result:** the disease loss is applied to the lot value, but the
-  3,200¢/acre profile control cost is not charged from state; only the
-  purchased fungicide product is consumed. Entity profitability was not
-  runtime-probed.
+## Finding counts (fresh audit)
+
+| Critical | High | Medium | Low |
+|---|---|---|---|
+| 0 | 1 | 2 | 3 |
 
 ## Files
 
-- [stage-01-identity-and-pressure.md](stage-01-identity-and-pressure.md) - stages 1-2
-- [stage-02-advisory-vs-live.md](stage-02-advisory-vs-live.md) - stages 3-4
-- [stage-03-economics-and-loss.md](stage-03-economics-and-loss.md) - stages 5-6
-- [stage-04-resistance-and-biologicals.md](stage-04-resistance-and-biologicals.md) - stages 7-8
-- [stage-05-observation-recovery-repeat.md](stage-05-observation-recovery-repeat.md) - stages 9-11
+- [stage-01-02-identity-and-pressure.md](stage-01-02-identity-and-pressure.md) - stages 1-2.
+- [stage-03-04-advisory-vs-live-settlement.md](stage-03-04-advisory-vs-live-settlement.md) - stages 3-4.
+- [stage-05-08-economics-treatment-resistance-beneficials.md](stage-05-08-economics-treatment-resistance-beneficials.md) - stages 5-8.
+- [stage-09-11-observation-failure-profit.md](stage-09-11-observation-failure-profit.md) - stages 9-11.
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)

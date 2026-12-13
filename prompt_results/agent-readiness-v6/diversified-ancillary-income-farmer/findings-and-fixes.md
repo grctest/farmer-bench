@@ -1,90 +1,102 @@
-# Findings and fixes
+# Findings and fixes - diversified / ancillary-income farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Counts: **High 1, Medium 2**. No Critical established in source.
 
-Ranked Critical / High / Medium / Low. No Critical or High findings were proven.
+---
 
-## F18-A (Medium, NAV claim corrected) — Retiring an energy enterprise leaves an unattributed decommission payable
+## DI-01 (High) - Custom-work costs are caller-supplied
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
-  (`retire_enterprise`, lines 699-771); `src/farmbench/engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents` (402-416); `#convertFieldToEnergy` (628-644)
-- **Why:** Conversion credits the whole decommission liability to
-  `accounts_payable`. Retirement pays only `min(liability, payableBalance, cash)`
-  and then sets `energySites: []`. If cash is short, the balance stays on
-  `accounts_payable`, but because the sites are gone
-  `diversifiedDecommissionLiabilityCents` returns 0 and the NAV/enterprise view no
-  longer attributes the obligation. The result field `unpaidDecommissionCents` is
-  computed as `payableCents - cashPaidCents`, which understates the true residual
-  `liabilityCents - cashPaidCents` whenever the payable account was already drawn
-  down by other obligations.
-- **Exact fix:** In the retirement handler, compute
-  `residualCents = Math.max(0, liabilityCents - cashPaidCents)` and persist it (for
-  example a `diversifiedRetiredLiabilities: [{ id, residualCents }]` field consumed
-  by `diversifiedDecommissionLiabilityCents`), or keep the paid-off site records in
-  a `retiredEnergySites` list that still contributes to
-  `diversifiedDecommissionLiabilityCents` until fully paid. Return
-  `unpaidDecommissionCents: residualCents`.
-- **Positive regression:** convert a field to solar, drain cash, retire the energy
-  enterprise; `get_nav_breakdown` still reports the unpaid decommission liability
-  and `unpaidDecommissionCents` equals the original liability minus cash paid.
-- **Negative regression:** convert, keep enough cash, retire; the payable is fully
-  cleared and no residual liability remains in NAV or in the diversified state.
-- **Correction (enhancement pass):** `get_nav_breakdown` never attributed the obligation through `diversifiedDecommissionLiabilityCents`. NAV subtracts the whole `accounts_payable` balance through `outstandingObligationsCents` (`src/farmbench/engine/scoring.ts:1279,1296-1304`), so the residual payable is still in NAV after retirement. What drops to zero is the decommission attribution published by `get_power_status` (`src/farmbench/tools/registry/diversification.ts:553-554` reads `diversifiedDecommissionLiabilityCents`), plus the understated `unpaidDecommissionCents`. The positive regression should assert `get_power_status` still shows the residual and NAV still carries the payable, not that `get_nav_breakdown` shows a decommission line. (source-verified)
-- **Fix assessment:** **Needs improvement.** The attribution fix is right, but the residual must not be added to NAV a second time - it is already there via the payable. Persist it only for attribution/reporting (or better, keep a `retiredEnergySites` record so the existing reader attributes it) and return the true residual in `unpaidDecommissionCents`. Regression: NAV before and after the fix is identical; only the attribution fields change.
+**Evidence class:** source-verified.
 
-## F18-B (Low) — Power-export alias and canonical name return different codes for the same empty-meter condition
+`record_ancillary_income` reads `fuelCents`, `laborCents`, `wearCents` and
+`travelCents` from the request
+(`src/farmbench/tools/registry/finance.ts:2755-2760`) and passes them to
+`customWorkMarginCents` (`src/farmbench/engine/ancillary-income.ts:117-143`).
+The ledger posts expense debits for whatever the caller declares and credits
+the capped gross to `custom_work` (`finance.ts:2942-3050`). A caller that omits
+all four receives the full gross as cash with no cost posted, so the agent
+chooses its own margin. Rate and units are correctly offer-derived, and phase
+and season caps bound the exposure, but the cost authority is inverted.
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
-  (`settlePowerExportTool`, lines 126-139)
-- **Why:** `settle_power_export` (alias) maps `NO_POWER_EXPORT` to
-  `NOTHING_TO_SETTLE`, while `sell_power_export` (canonical) returns
-  `NO_POWER_EXPORT` for the identical engine result. An agent matching on a code
-  sees two outcomes for one condition. Settlement itself is shared, so this is
-  not a double-settlement risk.
-- **Exact fix:** Use one code for both names (return `NO_POWER_EXPORT` from both, or
-  map both to `NOTHING_TO_SETTLE`), and document the alias equivalence in the tool
-  description.
-- **Positive regression:** with an empty export meter, both tool names return the
-  same code and no ledger posting.
-- **Negative regression:** with a positive export balance, the first call settles
-  and posts once; the immediate repeat returns the empty-meter code with no
-  second posting.
-- Re-verified: the alias branch at `src/farmbench/tools/registry/diversification.ts:134-139` still maps `NO_POWER_EXPORT` to `NOTHING_TO_SETTLE` only for `settle_power_export`; `sell_power_export` returns `NO_POWER_EXPORT`. Both names are registered (`:302-320`) and share `settlePowerExportTool`. (source-verified)
-- Fix assessment: **Valid as written.** One code for both names is the right fix; keep the `aliasOf`/`canonicalTool` marker so the equivalence stays visible.
+**Fix:** derive the costs from persisted truth instead of the request - fuel
+from the machine's consumed litres for the bound harvest order, labour from
+operator hours x catalog wage, wear from the machine condition delta, travel
+from the destination distance table - and echo any caller cost as ignored.
 
-## Re-verified non-finding
+**Positive regression:** a custom-work settlement posts nonzero fuel, labour,
+wear and travel debits computed from the machine and order, and net cash equals
+gross minus those costs.
+**Negative regression:** a caller passing `fuelCents: 0` does not change the
+posted fuel cost, and the phase/season caps still truncate gross.
 
-- The `sell_power_export` / `settle_power_export` pair share one settlement engine
-  and ignore caller price/quantity (`ignoredArgs`), so they cannot double-settle.
+---
 
-## New findings (enhancement pass)
+## F18-01 (Medium, preserved) - Energy retirement can leave a decommission shortfall
 
-## NEW-01 (Medium) - Retiring energy removes the installation without realizing its structure resale value
+**Evidence class:** source-verified.
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` (`retire_enterprise` energy branch, `:699-771`); contrast the digester branch (`:780-819`) and `src/farmbench/engine/diversified-enterprises.ts#diversifiedDisposalProceedsCents` (`:419-431`).
-- **Why:** energy sites are backed by structures whose `resaleValueCents` counts in NAV (`convertFieldToEnergy` pushes `{ id: site.id, ... resaleValueCents }`, `diversified-enterprises.ts:675-685`). The energy retirement filters those structures out but posts no disposal proceeds, so the resale asset silently disappears; the digester retirement of the same kind of structure does post `realizedProceedsCents` to cash/`other_income`. The report's stage-6 table lists `diversifiedDisposalProceedsCents` as a general disposal path, but it is only used by the digester branch.
-- **Fix:** in the energy branch, compute `realizedProceedsCents` over `removedIds` with `diversifiedDisposalProceedsCents` and post it (cash debit / `other_income` credit) before paying the decommission payable, mirroring `:780-839`; return it in the result data. If forfeiture is intentional, document it in the tool description and lat.md.
-- **Positive regression:** convert a field to solar, note the structure resale value, retire energy; cash rises by the depreciated resale value and the NAV drop equals the structure value minus proceeds.
-- **Negative regression:** retiring with zero sites still returns `NOT_FOUND`; a second retirement never re-posts proceeds, and the decommission payable is unaffected by the proceeds posting.
+Current `retireDiversifiedEnterprise`
+(`src/farmbench/engine/diversified-enterprises.ts:1369-1510`) posts disposal
+proceeds, discharges each asset's booked decommission liability once (up to the
+pooled `accounts_payable` balance), removes the sites, structures and field
+seams, and refuses with `INSUFFICIENT_FUNDS` when cash plus proceeds cannot
+cover the payable. The residual defect: when the pooled `accounts_payable`
+balance is below the assets' booked liability (for example after another
+payable was discharged), the assets are still removed and the shortfall is
+only reported as `unpaidDecommissionCents`; the liability has no owning asset
+afterwards. Pooled accounts also cannot attribute a discharge to a specific
+asset.
 
-## Enhancement pass summary
+**Fix:** track the decommission payable per asset (sub-ledger key or persisted
+`decommissionPayableCents` per site/digester) and refuse retirement unless that
+amount can be discharged, or carry the residual as a named payable with its own
+obligation item.
 
-- F18-A: Corrected - defect confirmed (`diversification.ts:699-771`, `diversified-enterprises.ts:402-416`), but the NAV claim is wrong: the payable stays in NAV via `outstandingObligationsCents` (`scoring.ts:1279`); only the `get_power_status` attribution and `unpaidDecommissionCents` are lost. Severity kept Medium. Fix: needs improvement (do not double-count in NAV).
-- F18-B: Confirmed at `diversification.ts:134-139`. Fix: valid as written.
-- NEW-01: New - energy retirement forfeits structure resale proceeds while digester retirement realizes them.
-- Counts: confirmed 1, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 1.
+**Positive regression:** retiring an energy site discharges exactly its booked liability, and the sum of `accounts_payable` decreases by that amount.
+**Negative regression:** with insufficient cash, retirement is refused and
+sites/structures remain; a second retirement attempt returns `NOT_FOUND`.
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+---
 
-Related fixes have been implemented in source since this report was written:
+## DI-02 (Medium) - Owner hours for diversified work bypass the shared wellbeing seam
 
-- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+**Evidence class:** source-verified.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+Agritourism caps its own 8 owner hours per day
+(`src/farmbench/engine/diversified-enterprises.ts:266,539-551`) but never adds
+them to `extendedSystems.wellbeing.workedHoursToday`, which the perennial
+actions charge and read (`src/farmbench/tools/registry/perennial-blocks.ts:43-90`).
+Ancillary income checks availability against a local constant
+`OWNER_ANCILLARY_HOURS_AVAILABLE = 12`
+(`src/farmbench/tools/registry/finance.ts:167,2774-2786`) instead of
+`OWNER_OPERATOR_BANDS.maxHoursPerDay` and the persisted worked hours. Together
+an agent can book 8 agritourism hours plus 12 ancillary hours plus field work
+in one day, and the fatigue/wellbeing consequences never see it.
+
+**Fix:** use one owner-hour seam for all three: read
+`wellbeing.workedHoursToday` and `OWNER_OPERATOR_BANDS.maxHoursPerDay`, charge
+agritourism and ancillary hours into it, and drop the local 12.
+
+**Positive regression:** booking 8 agritourism hours then attempting ancillary work is refused once the shared 12-hour band is exhausted.
+**Negative regression:** a fresh day allows the first hours and the wellbeing score drifts down only after the charged hours.
+
+---
+
+## Non-finding (re-verified)
+
+- `sell_power_export` is canonical and `settle_power_export` is its labelled
+  alias over one engine (`settlePowerExport`), with caller price/quantity
+  reported as ignored and a meter-sequence once key
+  (`src/farmbench/tools/registry/diversification.ts:97-140,296-328`;
+  `src/farmbench/engine/power-system.ts:634-730`). No duplicate settlement.
+
+## Verified strengths
+
+- Energy and biogas capital, decommission booking and settlement are once-keyed
+  and replay-safe.
+- Agritourism requires real non-crop liability cover and posts balanced revenue
+  and labour.
+- Digestate is a valued, consumed inventory lot with a real soil-nutrient effect.
+- Custom-work rate and units come from posted offers, with completion evidence
+  and late liability.
+- Phase and season caps keep ancillary income from dominating the run.

@@ -1,53 +1,85 @@
 # Findings and fixes
 
-Ranked by severity. Runtime was not re-probed; findings are source-verified.
+Ranked by severity. Every finding is source-verified against the current
+checkout; none is runtime-probed.
 
-## M1 — Public-artifact seed guard is empty on the season-report path
+## F-39-1 (Medium) - movement append can exceed the 256-row invariant
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/runner/results.ts#assertPublicArtifactDisclosesNoSeed` (775-807); caller `src/farmbench/season/reports.ts#writeSeasonReport` (340)
-- **Why:** The guard scans only the `seeds` array it is given (`results.ts:790-798`). `writeSeasonReport` calls it with no seeds (`reports.ts:340`), so a seed embedded as a plain string under a benign key (not in `PRIVATE_ARTIFACT_KEYS`) is neither stripped nor detected; the `original !== stripped` check cannot see it. The leaderboard path does pass committed seeds (`results.ts:1413-1415`), so the protection is inconsistent across publication paths.
-- **Exact fix:** Thread the run/season seed list into `writeSeasonReport` and pass it to the guard, or make the guard require a non-empty seed list whenever the artifact carries run provenance. A commitment may be published; the seed itself may not.
-- **Positive regression:** A report containing `{"note":"<seed>"}` throws `public artifact discloses 1 operator seed(s)`.
-- **Negative regression:** A report containing only a seed commitment still writes, and a clean report with no seed writes unchanged.
-- **Re-verified:** `src/farmbench/season/reports.ts:340` still calls `assertPublicArtifactDisclosesNoSeed(artifact)` with no seed list; the seed loop is `src/farmbench/runner/results.ts:790-798`; the leaderboard callers pass seeds at `results.ts:1415` and `:1479`, and `validity/disclosure.ts:91,120` pass one seed (source-verified).
-- **Fix assessment:** Valid as written. Threading the run/season seeds into `writeSeasonReport` follows the existing disclosure callers and does not change leaderboard behaviour. Regression to watch: an empty seed list must still fail closed on private key names (`results.ts:804-806`), so the fix must add the seed scan, not replace the key-name comparison.
+- Severity: Medium
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/engine/livestock-movements.ts#appendHerdMovement]]
+  (livestock-movements.ts:161-177);
+  [[src/farmbench/engine/state/invariants-livestock.ts#assertLivestock]]
+  (invariants-livestock.ts:153-156).
+- Why: after `rows.slice(-HERD_MOVEMENT_CAP)`, a missing earliest purchase is
+  prepended and the array is sliced to `-(HERD_MOVEMENT_CAP + 1)`, i.e. 257
+  rows. The invariant rejects `movements.length > 256` with a `TypeError` at
+  the next validated tick, so a herd whose earliest purchase has rolled out of
+  the window fails the run on its next movement.
+- Exact fix: keep exactly 256 rows - when prepending the purchase, drop the
+  oldest non-purchase row (`[earliestPurchase, ...movements.slice(1)].slice(-256)`)
+  or raise the invariant to `HERD_MOVEMENT_CAP + 1` with a matching read cap.
+  Prefer the first so the published cap stays true.
+- Positive regression: appending after 300 movements keeps `movements.length
+  === 256`, contains the earliest purchase and passes `assertLivestock`.
+- Negative regression: a herd with fewer than 256 rows is unchanged and the
+  purchase-proof retention test still passes.
 
-## L1 — Elevator ticket id is day-scoped
+## F-39-2 (Low) - movement and certificate ids can be reused after rollover
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId` (1252-1272); guard `src/farmbench/tools/registry/logistics.ts#settle_elevator_ticket` (1413-1429)
-- **Why:** The id includes `day`, so a replay on a later day derives a different id and the replay guard does not match it. No double credit occurs only because the lot is consumed by `sellSpotLot` (`logistics.ts:1868-1879`) and the retry returns `UNKNOWN_LOT`.
-- **Exact fix:** Make the receipt identity independent of the settlement day (lot + work order + crop year), or record the consumed lot id as a settlement key so a later-day replay returns `ALREADY_SETTLED` regardless of day.
-- **Positive regression:** A same-lot replay on day N+1 returns `ALREADY_SETTLED` with the original ticket id.
-- **Negative regression:** A genuinely new lot settles normally on any day.
-- **Re-verified:** `elevatorSettlementTicketId` still embeds `day` (`src/farmbench/engine/elevator.ts:1252-1272`), the guard matches the derived id or an echoed `ticketId` (`src/farmbench/tools/registry/logistics.ts:1413-1429`), and `sellSpotLot` consumes the lot (`logistics.ts:1868-1879`) (source-verified).
-- **Fix assessment:** Needs improvement. A day-independent id is not enough on its own: `settle_elevator` accepts a partial `quantityBu` (`logistics.ts:1563-1566`) and leaves the remainder in the lot, so a lot+work-order+year key would refuse a legitimate second partial settlement with `ALREADY_SETTLED`. Either include the settled quantity/sequence in the key, make settlement all-or-nothing, or record `{lotId, settledQuantityBu}` as the replay key. The invariant only checks uniqueness of persisted ticket ids (`engine/state/invariants.ts:678-706`), so it does not constrain the format. Regression to watch: same-day full replay must still be refused and a later-day settlement of the remaining quantity must still succeed.
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/engine/livestock-movements.ts#appendHerdMovement]]
+  (`nextMovementId`, livestock-movements.ts:64-72), certificate id
+  (`movementCertificateId`, :105-121); documented in
+  [[lat.md/livestock-systems.md#Movement, processing, and reportables]].
+- Why: both high-water marks are `max` over the retained rows only. Once old
+  rows are dropped, the next id repeats a number that an archived movement or
+  certificate already used, breaking id-based audit joins.
+- Exact fix: persist a `movementHighWater` and `certificateHighWater` on the
+  herd seam and use `nextSequenceAfter`-style allocation (already in
+  [[src/farmbench/core/ids.ts#nextSequenceAfter]]), or include the absolute
+  year/day in the id so the window cannot recycle it.
+- Positive regression: after the cap rolls, the next certificate id is greater
+  than every previously issued id recorded in a test fixture.
 
-## L2 (Low -> Low, corrected detail) — Herd movement cap is a retention cap, not an issuance bound
+## F-39-3 (Low) - the seal helper trusts a caller-provided content hash
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` (54; truncation at 162-175, 482)
-- **Why:** The cap slices stored rows to 256. It does not limit how many movement certificates or rows an agent may create; it silently drops the oldest audit history instead. High-water id derivation (`livestock-movements.ts:64-72`) prevents id reuse but not history loss.
-- **Exact fix:** Keep the storage cap but archive truncated rows to a durable side log or emit an audit notice with the dropped id range; if issuance is meant to be bounded, add an explicit per-day/per-herd certificate limit.
-- **Positive regression:** Exceeding the cap emits a notice naming the dropped id range and the archive retains them.
-- **Negative regression:** Normal movement recording below the cap is unchanged and next ids still increment.
-- **Re-verified (corrected detail):** `HERD_MOVEMENT_CAP = 256` (`src/farmbench/engine/livestock-movements.ts:54`) and the write path slices to the newest 256 (`:162`), but it then re-prepends the earliest purchase row when that row was sliced out (`:163-176`), so the retained array can hold 257 rows. The general pagination reader is `livestock-movements.ts:400-411` (cursor/limit), not `:482`; `:482` is the evasion-marker scan. The core claim - retention, not issuance - is unchanged (source-verified).
-- **Fix assessment:** Valid as written. An audit notice plus a durable side log is the least disruptive option; adding a per-day/per-herd issuance limit would be a new game rule and must not silently refuse legitimate moves. Regression to watch: `certificateForHerd` (`livestock-movements.ts:423-462`) scans all retained movements, so archiving must not drop the earliest purchase row that the write path deliberately preserves.
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/season/manifests.ts#sealManifestContentHashes]]
+  (manifests.ts:108-121).
+- Why: `hash: manifest.contentHash ?? attemptContentHash(manifest)` seals the
+  declared hash when present. A direct caller can change a scored field and
+  keep the old `contentHash`, producing the same `archiveSeal`. Readers
+  recompute (manifests.ts:273) and `writeSeasonManifest` normalizes
+  (manifests.ts:186-211), so the gap is confined to direct callers of the
+  helper.
+- Exact fix: always call `attemptContentHash(manifest)` inside the seal and
+  drop the `??` shortcut (or reject a manifest whose declared hash differs).
+- Positive regression: a manifest with a stale `contentHash` produces a
+  different seal after a scored-field edit.
 
-## New findings (enhancement pass)
+## F-39-4 (Low) - `baseSeed` is a seed field outside the hygiene denylist
 
-No new findings. The enhancement pass re-read the seal, archive and ticket paths (`runner/results.ts:697-807`, `season/manifests.ts:255-321`, `persistence/archive.ts:225-301`, `engine/elevator.ts:1252-1292`, `tools/registry/logistics.ts:1397-1429`, `1968-1975`) and found no additional defect that meets the evidence standard. Padding with speculative issues was deliberately avoided.
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: [[src/farmbench/runner/results.ts#stripPrivateArtifactFields]]
+  (`PRIVATE_ARTIFACT_KEYS`, results.ts:740-750); `baseSeed` writers at
+  season/attempt.ts:223, :290; publication seed collection at
+  runner/results.ts:1379-1416; seed-free call at season/reports.ts:628.
+- Why: `baseSeed` carries the real seed, and publication code treats it as a
+  secret, but the stripper's denylist does not include it. Artifacts checked
+  without an explicit seed list - `writeSeasonReport` - would not catch it.
+- Exact fix: add `baseSeed` (and any other seed-bearing alias) to
+  `PRIVATE_ARTIFACT_KEYS`, or make the denylist an allowlist of publishable
+  keys and always pass the seed list to `assertPublicArtifactDisclosesNoSeed`.
+- Positive regression: an artifact containing `baseSeed` is rejected by
+  `assertPublicArtifactDisclosesNoSeed` even with an empty seed list.
 
-## Enhancement pass summary
+## Notes (not findings)
 
-| Finding | Disposition |
-| --- | --- |
-| M1 | Confirmed (source-verified); fix valid |
-| L1 | Confirmed (source-verified); fix needs improvement (partial settlements) |
-| L2 | Confirmed, corrected detail (257-row retention; pagination citation) |
-
-Counts: confirmed 2, corrected 1, invalidated 0, new 0. Runtime not re-probed.
+- `verifyRunBundle` proves internal consistency, not authenticity; the season
+  `archiveSeal` (which binds `archiveDigest`) is the external anchor.
+- Elevator settlement replay is refused before pricing and the cash posting is
+  reconciled against the ticket.

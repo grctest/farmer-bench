@@ -1,48 +1,35 @@
-# Stage 3 - Best and worst field conditions (trafficability, mud, frost, wear, fuel)
+# Stage 3 - Best and worst field conditions
 
-## Stage question
+Verdict: **Partially functional** (C7-02, C7-03).
 
-Under mud (water fraction >= 0.85), frozen ground (< 2 C) or a forced untrafficable field, does `applyMachineWear` apply the published multipliers, does `machineGrounded` stop impossible work, and does `machineFuelBurnL` debit 32 L/h against the 500 L tank; and does rock ingestion cost 25,000 c plus two downtime days?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Weather context is derived from the field seam, not a caller argument. |
-| Reachable | Pass | source-verified | `get_field_status` discloses trafficability. |
-| Executed | Pass | source-verified | Night pass computes `weatherWearMultiplier`, `terrainFuelUplift`, `fuelDraw` and the breakdown roll. |
-| Effective | Pass | source-verified | Wear reduces condition/resale; fuel reduces the tank; dry tank pauses the order. |
-| Observable & recoverable | Pass | source-verified | `FROZEN_GROUND`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW` notices name the recovery. |
-| Settled & durable | Pass | source-verified | Condition, `mudWorkHours`, `weatherWearDeltaPct` and tank persist. |
-| Repeatable & economical | Pass (technical) | source-verified | Deterministic RNG stream by machine/phase/day. |
+Wear is `min(5, hours x wearFactor x 0.1 x weatherMultiplier)` with cold wear 2 vs warm 0.5; mud >= 0.85
+x2.5, frozen below 2 C x1.6, forced x1.5; grounding stops work; fuel debits 32 L/h from 500 L; rock
+ingestion costs 25,000c and 2 downtime days.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| `wearPoints = min(5, hours * wearFactor * 0.1 * weatherMultiplier)` | `src/farmbench/engine/machinery.ts:276-306` (`applyMachineWear`) | source-verified | Confirmed (also `(1 + overloadUplift)`) |
-| Mud 2.5x, frozen 1.6x, forced 1.5x | `machinery.ts:173-189`, `:193-216` | source-verified | Confirmed |
-| Cold-season wearFactor | `machinery-system.ts:449-451` uses `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:181`) vs 0.5 warm | source-verified | Confirmed (prompt says 2) |
-| Grounding below 40 | `machinery.ts:636` (`GROUNDED_CONDITION`), `:705` (`machineGrounded`) | source-verified | Wired |
-| 32 L/h burn | `equipment.json:206`; `machinery.ts:1458` (`machineFuelBurnL`) | committed-artifact | Wired |
-| Tank reserve 5 L | `machinery.ts:1298` (`FUEL_TANK_RESERVE_L`), `:1399` (`fuelBurnAgainstReserve`) | source-verified | Wired |
-| Rock 25,000 c + two days | `src/farmbench/engine/harvest.ts:501` (`ROCK_INGESTION_DAMAGE_CENTS`), `:517` (`rockIngestionOutcome`) | source-verified | Wired |
+| Claim | Evidence | Class |
+|---|---|---|
+| Wear formula | `src/farmbench/engine/machinery.ts#applyMachineWear` (301-341) | source-verified |
+| Weather multipliers | `#weatherWearMultiplier` (218-242); constants 198-214 | source-verified |
+| Cold wear factor | `src/farmbench/engine/machinery-system.ts` 454-455 (`freezing ? COLD_WEAR_MULTIPLIER : 0.5`); `COLD_WEAR_MULTIPLIER` = 4 (`machinery.ts` 206) | source-verified |
+| Grounding | `#machineGrounded` (758-761), `#GROUNDED_CONDITION` (689) | source-verified |
+| 32 L/h / 500 L | catalog row; `machinery-system.ts#fuelRateLPerHour` (775-794); `#machineFuelBurnL` (1621-1652) | source-verified |
+| Rock ingestion 25,000c + 2 days | `src/farmbench/engine/harvest.ts#ROCK_INGESTION_DAMAGE_CENTS` (501), `#ROCK_INGESTION_DOWNTIME_DAYS` (503), `#rockIngestionOutcome` (517-530); applied `crop-completion-harvest.ts` 858, 1423 | source-verified |
 
-## Full trace
+## Findings
 
-- Public tool: `harvest_field` / `till_field` etc.; weather comes from `weatherForRunDay` + field soil.
-- Handler: work-order creation checks trafficability.
-- Engine mutation: Night machinery pass (`machinery-system.ts:370-531`) computes `weather`, `freezing`, `fuelDraw`, `wearFactor`, breakdown probability (capped at 0.6, `:447`), then `applyMachineWear` and the tank write.
-- Scheduler/Night: same pass pauses a dry or grounded order (`:534-605`).
-- Observation: notices `FROZEN_GROUND`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW`.
-- Ledger/NAV: fuel is priced at the work-order posting; wear moves resale/NAV.
-- Invariants: tank <= capacity, condition 0..100.
+### C7-02 (Low) - cold wear factor 4, not the brief's 2
+`COLD_WEAR_MULTIPLIER` = 4 (`machinery.ts` 206) vs 0.5 warm. Fix: reconcile/document.
+Positive regression: freezing pass matches the constant. Negative regression: warm wear stays 0.5.
 
-## Source-verified specifics
+### C7-03 (Medium) - no 6-exposure/year cap on cold soak
+`machinery-system.ts#applyMachineColdExposure` (2606-2700) only discounts later exposures; the
+brief's cap is not enforced. Fix: cap or document. Positive regression: the 7th exposure posts
+nothing. Negative regression: the first six post up to 8% each.
 
-- Mud and frozen are mutually exclusive in the multiplier (`muddy ? 2.5 : frozen ? 1.6 : 1`), then forced-work multiplies by 1.5.
-- A dry tank consumes everything above the 5 L reserve and then pauses the order without accruing wear that tick (`machinery-system.ts:423-430,514-519`).
+## Notes
 
-## Gaps
-
-- **C7-F03 (Low)**: the cold-season multiplier is 4 (exported `COLD_WEAR_MULTIPLIER`), not the prompt's 2; the warm factor is 0.5 as stated.
+Full 500 L tank at 32 L/h is ~15.6 h. Rock damage is a real cash/downtime consequence gated by the persisted rock-trap seam.

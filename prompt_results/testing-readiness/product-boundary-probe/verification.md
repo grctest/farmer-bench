@@ -2,57 +2,40 @@
 
 ## What was verified
 
-- Perennial bearing ages are explicit profile constants (`src/farmbench/engine/perennial-blocks.ts:85-171`), and harvest rejects `NOT_BEARING` (`:864`).
-- Strawberry yield/price is tagged provisional (`perennial-blocks.ts:178-185`; `lat.md/crops.md:91`).
-- Fish price resolves `fish-cents-per-lb` from `PROVISIONAL_REGISTER` but falls back to `FISH_CENTS_PER_LB` (`animal-enterprises.ts:64`, `:86-106`).
-- Refuge acres are a persisted attestation with a fail-closed compliance gate (`input-market.ts:1250-1327`; `specialty-contracts.ts:416-430`); no refuge opportunity credit exists in `profit-opportunities.ts`.
-- `tool-codes.ts` publishes `NOT_IMPLEMENTED` (`:351`) and `UNSUPPORTED` (`:474`).
-- No `fixedCost`/`fixed_cost`/`FIXED_COST` symbol exists under `src/farmbench`.
-- `lat.md/v6-remediation.md` and `lat.md/agent-readiness.md` do not exist.
+- Perennial boundary: `src/farmbench/engine/perennial-blocks.ts:105-214, 399-449, 984-993, 1521-1603`; `src/farmbench/tools/registry/perennial-blocks.ts:42-64, 141-200, 380-613`; `src/farmbench/engine/observe-alerts.ts:1043-1060`.
+- Fixed-cost calibration: `src/farmbench/engine/crop-valuation.ts:1-111`; call sites `crop-completion.ts:1150-1155`, `crop-zones.ts:465-471`, `profit-levers.ts:50-56`.
+- Fish price authority: `src/farmbench/engine/animal-enterprises.ts:44-110, 1340-1360, 1540-1620`; `src/farmbench/catalog/provisional.ts:827-836`; `src/farmbench/catalog/source-register.ts:1408-1419`; `src/farmbench/public/engine.ts:930`; `src/farmbench/tools/registry/crop-animal-expansion.ts:715-725`.
+- Refuge acres: `src/farmbench/engine/input-market.ts:315-390, 1150-1330`; `src/farmbench/engine/specialty-contracts.ts` refuge constants via `lat.md/compliance-trade.md:73-75`; `src/farmbench/tools/registry/inputs.ts:280-330`; `src/farmbench/tools/registry-work-order-planting.ts:1520-1600`; `src/farmbench/tools/registry/market-input-read.ts:1-60`.
+- Tool codes: `src/farmbench/tools/tool-codes.ts` contains `NOT_BEARING` (280), `UNKNOWN_FIELD` (438), `UNKNOWN_PRODUCT` (453), `FIELD_OCCUPIED` (240), `PRECONDITION_FAILED` (37).
+- Docs: `README.md`, `lat.md/crops.md:99-109`, `lat.md/crop-operations.md:67`, `lat.md/tools.md:51`, `lat.md/marketing-channels.md:109-125`, `lat.md/compliance-trade.md:73-75`, `lat.md/design-decisions.md:29-35`.
 
 ## What was not verified
 
-- Live tool-call responses for each requested seam (no dispatcher probe).
-- A full season with a deleted catalog row.
-- Whether any UI surface exposes a fixed-cost question.
+- No tool, run, dispatcher probe or model provider was executed. **Runtime not re-probed.**
+- No runtime attempt to pass extra arguments to a tool (schema-level analysis only).
+- No archive/golden regeneration or comparison.
+- `lat.md/v6-remediation.md#Product-decision boundaries` and `lat.md/agent-readiness.md#Final remediation pass` are named by the prompt but absent from the working tree; cached copies under `lat.md/.cache/` were not read, per the prompt's read rules.
 
-## rg queries used
+## Environment notes
 
-- `fixedCost|fixed_cost|FIXED_COST` over `src/farmbench/**/*.ts` -> no matches.
-- `fish-cents-per-lb` over `src/farmbench/**/*.ts` and `lat.md/**/*.md`.
-- `refugeAcres|refuge` over `src/farmbench/engine/**/*.ts` and `src/farmbench/tools/registry/**/*.ts`.
-- `bearingAgeYears|yearsToBearing` over `src/farmbench/engine/perennial-blocks.ts`.
-- `NOT_IMPLEMENTED|UNSUPPORTED|UNAVAILABLE|PRODUCT_DECISION` over `src/farmbench/tools/tool-codes.ts`.
+- No EIO or unreadable path was encountered.
+- `lat check` was not run: batch rules forbid the full check chain and no `lat.md/` file was edited.
+- Fixed setup for a future probe: seed `1`, current ruleset.
+
+## Queries used
+
+- `bearingAgeYears|yearsToBearing|PERENNIAL_PROFILES|NOT_BEARING` over `src/farmbench/engine/perennial-blocks.ts`, `observe-alerts.ts`, `tools/registry/perennial-blocks.ts`.
+- `FISH_CENTS_PER_LB|fishProvisionalPrice|FISH_PROVISIONAL_PRICE` over `src/farmbench`.
+- `refugeAcres|persistedRefugeAcres|refugeOrderGate|refugeComplianceMet` over `src/farmbench/engine`, `src/farmbench/tools`.
+- `PROVISIONAL_HARVEST_COST_RATE|harvestCostCentsPerUnit` over `src/farmbench`.
+- `fixed cost|fixedcost|fixed_cost` over `src/farmbench` and `lat.md`.
 
 ## Evidence summary
 
-| Seam | Evidence class | Verdict |
+| Finding | Evidence class | Confirmed by |
 | --- | --- | --- |
-| Bearing age | source-verified | Product decision, disclosed provisional |
-| Fish price | source-verified | Engine fallback remains (finding) |
-| Refuge acres | source-verified | Advisory/compliance only, no credit |
-| Fixed cost | source-verified (absence) | No invented constant, no explicit refusal |
-| Cited docs | source-verified | Missing (finding) |
-
-## Fixed setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. No live model provider was invoked.
-
-## Enhancement pass
-
-Re-verified against current source:
-
-- `perennial-blocks.ts`: `PERENNIAL_PROFILES` at `:85` (apple 4, grape 3, peach 3, cherry 5, strawberry 1 bearing years), `FAST_BEARING_PERENNIAL_PROVISIONAL` at `:178-185`, `NOT_BEARING` gate at `:864`, `yearsToBearing` at `:1354`; observation fields at `observe.ts:894,3086`; payback alert at `observe-alerts.ts:1012-1031`.
-- `animal-enterprises.ts`: `FISH_CENTS_PER_LB = 500` at `:64`, `fishProvisionalPrice` at `:80`, catalog branch `:89-100`, engine fallback `:101-106`; catalog row `catalog/provisional.ts:829`; source-register row `catalog/source-register.ts:1408`.
-- Refuge: `refugeOrderGate` at `input-market.ts:1250-1330` (fail-closed `REFUGE_REQUIRED`/`REFUGE_SHORTFALL`), attested input `:606-609`, persisted identity read `:1223-1236`, registry validation `tools/registry/inputs.ts:291-332`, `refugeComplianceMet` at `specialty-contracts.ts:416-431`.
-- `tool-codes.ts`: `NOT_IMPLEMENTED` at `:351`, `UNSUPPORTED` at `:474`.
-- No `fixedCost`/`fixed_cost`/`FIXED_COST` symbol under `src/farmbench`.
-- `lat.md/*.md` glob: no `v6-remediation.md`, no `agent-readiness.md`.
-
-What was corrected: F-52-1's premise. `lat.md/marketing-channels.md:149-151` documents the engine fallback instead of promising a single authority, so the finding stands only against the probe's no-fallback requirement.
-
-What could not be re-verified: live tool responses for each seam (no dispatcher probe authorized), and the runtime effect of deleting the catalog row.
-
-Queries used: `PERENNIAL_PROFILES|FAST_BEARING_PERENNIAL_PROVISIONAL|NOT_BEARING|yearsToBearing`; `FISH_CENTS_PER_LB|fishProvisionalPrice`; `fish-cents-per-lb`; `fixedCost|fixed_cost|FIXED_COST`; `refugeOrderGate|refugeAcres|refugeTotalAcres`; `refugeComplianceMet|refugeRequirementForSeedProduct`; `NOT_IMPLEMENTED|UNSUPPORTED`; glob `lat.md/*.md`.
-
-Evidence-class summary: every re-checked claim is source-verified with file:line; no runtime-probed or committed-artifact evidence was added. Runtime not re-probed.
+| F-52-1 fish fallback | source-verified | `animal-enterprises.ts:64, 80-107`; `public/engine.ts:930` |
+| F-52-2 refuge attestation | source-verified | `input-market.ts:1206-1243`; planting path `:1556-1595` |
+| F-52-3 unregistered profiles | source-verified | `perennial-blocks.ts:113-214` vs `provisional.ts` |
+| F-52-4 `yearsToBearing` ambiguity | source-verified | `tools/registry/perennial-blocks.ts:498` vs `:538-541` |
+| F-52-5 global harvest-cost rate | source-verified | `crop-valuation.ts:5-15` and three call sites |

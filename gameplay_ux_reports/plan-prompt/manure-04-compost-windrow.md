@@ -4,7 +4,7 @@
 
 ## Verdict
 
-Not supported. The engine can build, turn and apply windrows, but the dashboard's only compost surface is a one-line summary that cannot match a windrow record, and there is no yard, stage, clock or turn prompt anywhere.
+Partially supported. Windrow cards now render with a stage badge, temperature, feedstock, days since the last turn and a prefilled Turn button, but the yard of twelve slots, the cure clock with a projected ready date, the apply flow, the stop action and the cure-complete inbox card are still absent, so the build-turn-cure-apply loop cannot be completed from the card.
 
 ## What the prompt asks for
 
@@ -15,97 +15,109 @@ Not supported. The engine can build, turn and apply windrows, but the dashboard'
 - Labour visible: turns and hauling are work orders even when the wage is small.
 - The same setback and winter gates on the final application as any manure.
 - Yard grid, windrow detail, apply dialog, cure-complete inbox card and an empty state.
+- Warnings for turn overdue, cure interrupted, yard full, setback breach and winter closure.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Build a windrow from stored mass with expected finished mass | no | partial | partial | `manage_manure action:pile` (`manure-storage.ts:208-232`); a generic form field, no preview |
-| Yard of up to twelve windrows with stage chips and clocks | no | no | no | cap is engine-only (`manure-storage.ts:111`); the desk has no yard |
-| Turn when prompted (three turns, cure clock) | no | partial | partial | `action:turn` exists (`manure-storage.ts:233-252`); no prompt, no `0/3` display |
-| Cure sixty days and show days remaining | no | no | no | `COMPOST_CURE_DAYS` and the Night cure sweep (`manure-storage.ts:102-105`, `626-690`) are not surfaced |
-| Apply finished compost with gates | no | partial | partial | `applyFinishedCompost` (`manure-storage.ts:984-1160`); the form shows no setback or winter gate |
-| Stop a windrow and explain the mass | no | no | no | no stop action exists in the tool switch (`manure-storage.ts:97-286`) |
-| Warnings: turn overdue, yard full, gates, winter | no | partial | partial | `manureAlerts` emits `turn_due` and `cured` (`manure-storage.ts:1212-1235`); only raw alert lists in the journal |
-| Inbox card when curing completes | no | no | no | no typed inbox entry; the generic inbox lists notices (`journal-panel.tsx:119-124`) |
-| Empty state for no windrows | no | no | n/a | the desk's only empty copy is "No manure or nutrient records match" (`manure-desk.tsx:311-314`) |
-| Mass and nutrient credit recorded after apply | no | partial | partial | journal receipt has tool codes only (`journal-panel.tsx:158-190`) |
+| Build a windrow from stored mass with finished-mass and days-to-ready preview | partial | partial | partial | `manage_manure action:pile` (`src/farmbench/tools/registry/manure-storage.ts:216-241`); no Build control on the desk, only the generic quick action (`src/_astro/src/components/game/manure-desk.tsx:252-261`, `517-538`) |
+| Yard of up to twelve windrows with stage chips, ring, days remaining and finished kg | partial | no | no | cards exist but no slots, ring, days remaining or finished estimate (`src/_astro/src/components/game/manure-desk.tsx:296-357`; `src/_astro/src/game/manure-plan.ts:154-214`); cap is engine-only (`src/farmbench/engine/manure-storage.ts:111`) |
+| Turn when prompted, three turns, cure clock | partial | partial | partial | Turn button only while due, prefilled (`src/_astro/src/components/game/manure-desk.tsx:337-353`); `windrowId` is free text in the form (`src/farmbench/tools/registry/manure-storage.ts:242-257`); no ring and no next-turn countdown (the badge shows only `turn N/3`) |
+| Cure sixty days and show days remaining or a ready date | no | no | no | stage stops at `curing` with no age read (`src/_astro/src/game/manure-plan.ts:206-210`); engine cures at build age 60 with three turns (`src/farmbench/engine/manure-storage.ts:645-650`) |
+| Apply finished compost with field picker, gates, rate cap, nutrient preview and cost | partial | partial | partial | only `manage_manure action:apply` in the generic form (`src/farmbench/tools/registry/manure-storage.ts:258-279`); engine gates (`src/farmbench/engine/manure-storage.ts:1005-1096`); no compost apply dialog |
+| Stop a windrow and explain the mass | no | no | no | no stop case in the tool switch (`src/farmbench/tools/registry/manure-storage.ts:98-282`) |
+| Warnings: turn overdue, yard full, gates, winter | partial | partial | partial | engine emits `turn_due` and `cured` (`src/farmbench/engine/manure-storage.ts:1244-1266`); alerts render as text rows (`src/_astro/src/components/game/journal-panel.tsx:376-424`); no yard-full or cure-paused warning |
+| Inbox card when curing completes | no | no | no | inbox entries are per tool result only (`src/_elysia/app/src/sessions/manager.ts:168-193`, `869-893`) |
+| Empty state for no windrows | no | n/a | n/a | cards block renders nothing (`src/_astro/src/components/game/manure-desk.tsx:296`); the only empty copy is "No manure or nutrient records match" (`manure-desk.tsx:383-386`) |
+| Mass and nutrient credit recorded after apply | partial | partial | partial | engine returns nutrients, efficiency, finished and lost kg (`src/farmbench/engine/manure-storage.ts:1143-1150`) but the registry keeps only `id` (`src/farmbench/tools/registry/manure-storage.ts:269-273`) |
+| Windrow detail (turns done, cure days, estimate) | no | partial | partial | no detail panel; the records dialog lists windrow ids only (`src/_astro/src/components/game/records-dialog.tsx:76-99`) and the status read exposes five fields (`src/farmbench/tools/registry/manure-storage.ts:154-162`); the desk list excludes `windrow` because `MANURE_KIND` has no windrow term (`src/_astro/src/components/game/manure-desk.tsx:22-23`, `201-208`) |
+| Labour visible for turns and cure | no | partial | partial | turn returns `ownerHoursCharged` (`src/farmbench/tools/registry/manure-storage.ts:251-254`); cure labour is charged silently in the Night sweep (`src/farmbench/engine/manure-storage.ts:652-667`); cards read no `labourHours` |
 
-Legend: `yes` = shipped and legible in that mode; `partial` = data or a control exists but the player cannot see or complete the loop; `no` = nothing in that mode.
+Legend: `yes` = shipped and legible in that mode; `partial` = data or a control exists but the player cannot see or complete the loop; `no` = nothing in that mode; `n/a` = the mode has no surface for it.
 
 ## Gaps
 
-- **The compost summary never renders.** `compostStatus` requires a record kind matching `/compost/i` (`manure-plan.ts:130`), but a windrow is stored under `manureStorage.windrows[]` and arrives as kind `windrow` (`src/_elysia/app/src/sessions/records.ts:77-92`). The line at `manure-desk.tsx:279-285` is therefore dead, and even if it matched it would show only `?` placeholders for turns and curing.
-- **No yard and no stage.** There is no card per windrow, no `Building / Turning 1-3 / Curing / Ready` chip, no progress ring with text, and no days-remaining readout. The windrow fields (`turnCount`, `temperatureC`, `cured`, `finishedKg`, `lostKg`, `labourHours`) exist in state (`manure-storage.ts:126-149`) but are never selected or shown.
-- **No turn prompt or pause explanation.** The engine refuses a turn within seven days with code `PREREQUISITE` (`manure-storage.ts:935-982`), and the generic error text becomes "Prerequisite." (`language.ts:32-38`). The player is never told "needs a turn - cure paused" or when the next turn is allowed.
-- **Turns are not capped at three.** `turnCompost` increments `turnCount` without a maximum (`manure-storage.ts:960-967`); curing only requires `>= 3`. A UI that promises "max three" would contradict the engine.
-- **Cure labour and cost are invisible.** When a windrow cures, the Night sweep charges cure hours and posts the cost (`manure-storage.ts:640-690`); nothing previews or receipts it.
-- **Apply has no gates.** The dialog is the raw tool form; `NOT_READY` and `UNSUPPORTED` are not in the copy table (`language.ts:3-30`) and fall through to a generic sentence.
-- **No stop path.** The prompt's `Stop windrow` cannot be offered because the engine has no action for it; mass disposition is defined nowhere.
-- **No cure-complete inbox card.** The engine alert exists (`manure-storage.ts:1212-1220`) but is not a typed, actionable inbox entry.
-- **The compost glossary entry is the only teaching** (`glossary.ts:415-420`); no tutorial step mentions compost (`tutorial.ts:70-107`).
+- **No cure clock or ready date.** `WindrowCard` reads no build day and no cure age (`src/_astro/src/game/manure-plan.ts:184-196`), so a `curing` card shows only the word "curing" (`src/_astro/src/components/game/manure-desk.tsx:311-315`) even though the engine's cure is 60 days from build with three turns (`src/farmbench/engine/manure-storage.ts:645-650`). `COMPOST_CURE_DAYS` (60) is not mirrored in `manure-plan.ts`, only turns and the interval (`manure-plan.ts:166-169`).
+- **Days since turn is year-blind.** The card computes `today - lastTurnDay` (`src/_astro/src/game/manure-plan.ts:186-189`) from `session.day` alone (`src/_astro/src/components/game/manure-desk.tsx:204`), while `session.yearIndex` is a separate field (`src/_elysia/app/src/protocol.ts:587-588`). Across a year boundary it clamps to 0, hides the Turn button, and disagrees with the ordinal-based engine alert (`src/farmbench/engine/manure-storage.ts:949-953`, `1244-1256`).
+- **The turn-due sentence lies about the number.** It always says "7 days since the last turn" whenever `turnDue`, even when `daysSinceTurn` is 12 or undefined (`src/_astro/src/components/game/manure-desk.tsx:331-336`).
+- **No next-turn countdown.** When the interval has not elapsed the card shows "3 d since turn" but never "next turn in 4 days" or why the button is absent (`manure-desk.tsx:323-336`).
+- **A Ready card is a dead end.** The badge says "ready to apply" but the card has no Apply control (`manure-desk.tsx:302-316`); application is buried in the generic quick action list.
+- **No yard occupancy or Build affordance.** Nothing shows `N of 12` slots or a full-yard state; the cap is only enforced by `RECORD_CAP_EXCEEDED` (`src/farmbench/engine/manure-storage.ts:883-885`), whose code is not in the copy table (`src/_astro/src/game/language.ts:3-42`).
+- **No apply dialog with gates.** The generic form shows no setback, winter status, rate cap or nutrient preview; the spread wizard is hard-wired to `apply_manure` and never mentions compost (`src/_astro/src/components/game/manure-spread-wizard.tsx:59`, `98-110`).
+- **The compost summary line is still dead.** `compostStatus` needs a record kind matching `/compost/i` (`src/_astro/src/game/manure-plan.ts:126-152`), but the walk names windrows `windrow` and facilities `facility` (`src/_elysia/app/src/sessions/records.ts:78-90`), so the line at `manure-desk.tsx:289-295` never renders.
+- **Compost-specific error codes are missing from the copy table.** `NOT_READY`, `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`, `PREREQUISITE` and `OWNER_HOURS_EXCEEDED` fall through to the auto-humanised code (`src/_astro/src/game/language.ts:3-42`, `44-50`).
+- **No cure-complete inbox card.** The cured alert is a plain text row (`src/_astro/src/components/game/journal-panel.tsx:376-424`); inbox entries only exist for tool results (`src/_elysia/app/src/sessions/manager.ts:168-193`).
+- **AI cockpit files compost under "other".** `domainOfTool('manage_manure')` matches no exact domain or prefix and returns `other` (`src/_astro/src/game/decision-trace.ts:3-18`, `20-83`, `85-94`).
+- **AI status drops the schedule.** The status read publishes only `id`, feedstock, turn count, temperature and cured (`src/farmbench/tools/registry/manure-storage.ts:154-162`); `lastTurnDay`, stage, cure days and finished kg never reach the cockpit.
+- **The tutorial never teaches compost.** Objectives are plant, tend, harvest, sell and day 7 (`src/_astro/src/game/tutorial.ts:70-107`); the glossary entry is the only teaching (`src/_astro/src/game/glossary.ts:414-420`).
+- **Cured timestamps are truncated by the record projection.** `fieldsOf` keeps 14 fields (`src/_elysia/app/src/sessions/records.ts:137`, `161-177`); a cured windrow has 16 keys, so `curedOnYearIndex` and `curedOnDay` (`src/farmbench/engine/manure-storage.ts:145-146`, `672-673`) are dropped and a "ready since" line has no data.
 
 ## Proposed UX
 
-- **Compost yard tab** in the Manure hub: a grid of up to twelve windrow cards, grouped by stage when more than six exist. Each card: stage chip in words, progress ring plus `"Turn 2 of 3 - 18/60 days curing"`, estimated finished kg marked `estimate` until Ready, and the next step in plain words.
-- **Windrow detail:** a small timeline - built day, each turn with its date, cure start, cure end, finished estimate - plus `Turn`, `Apply` and `Stop` (once the engine has it).
-- **Turn button** enabled only when due, with the reason when not ("Next turn allowed in 3 days - cure paused").
-- **Apply dialog:** field picker, setback checklist, winter status, rate cap, nutrient preview marked estimate, and cost. Confirm disabled with a reason until gates pass.
-- **Cure-complete inbox card:** "Windrow 4 finished curing - ready to apply." with `Apply` and `View windrow`.
+- **Compost yard block** at the top of the Manure desk: a header with `3 / 12 windrows · 1 ready · 2 curing`, a Build button disabled with a reason when the yard is full or feedstock is short, and cards grouped by stage once more than six exist.
+- **Card anatomy:** stage chip in words (`Building`, `Turning 2 of 3`, `Curing 18 / 60 d`, `Ready`), a progress ring paired with text, temperature, feedstock kg, finished-kg estimate marked `estimate` until Ready, days to the next allowed turn, and the projected ready day computed from build day plus 60.
+- **Turn control:** one primary `Turn windrow` button when due; when not due, a disabled button whose label is the countdown ("Turn in 4 days"), not a hidden button.
+- **Apply from the card:** a Ready card opens a compost apply dialog with field picker, setback checklist (ok / warn / unknown), winter assessment, rate cap, nutrient preview marked estimate, efficacy estimate and cost; confirm stays enabled only if the engine truly blocks, otherwise it warns with the predicted penalty.
+- **Windrow detail drawer:** built day, each turn with its day, cure start and projected end, finished and lost kg, labour hours booked, and `Stop` once the engine has a mass disposition.
+- **Cure-complete inbox card:** "Windrow 4 finished curing - ready to apply." with `Apply` and `View windrow`, plus a plan-queue pin for a due turn.
 - **Empty state:** "No windrows yet. Build one from stored manure to start composting." with `Build windrow`.
-- Primary flow: notice raw manure piling up → `Build windrow` with feedstock kg and the expected finished mass → card appears as `Building` → turn when the card says due → cure counter runs → Ready → apply to a field with passing gates → the windrow empties and the field card rises.
+- Primary flow: notice stored manure and an open slot -> Build with feedstock kg and the finished-mass estimate -> card appears as Building -> turn when the countdown reaches zero -> cure counter runs -> Ready -> apply with gates -> the card empties and the field card rises.
 
 ## Data and server needs
 
-- A `ManureDeskView.windrows[]` projection: `id`, `facilityId`, `stage`, `turnCount`, `turnsRequired`, `nextTurnDay`, `cureDaysElapsed`, `cureDaysRequired`, `finishedKgEstimate`, `cured`, `feedstockKg`, `labourHours`, `temperatureC`, `enablingTool`.
-- Yard capacity (`12`) and a `yardFull` flag so Build can be disabled with the reason.
-- A turn-due and cured alert with the windrow id and enabling tool (`manureAlerts` already produces both at `manure-storage.ts:1212-1235`).
-- A `stop` action with an explicit mass disposition (returned to storage or lost with a note), or the UI omits Stop and the prompt's criterion stays open.
-- A cap on `turnCount` at `COMPOST_TURNS_REQUIRED` so the UI's `0/3` is true.
-- Cure labour and cost previewed from the same constants the Night sweep charges (`manure-storage.ts:102-109`).
-- Application nutrient credit and efficacy factor in the apply result so the receipt is itemized.
+- A `ManureDeskView.windrows[]` projection with `id`, `facilityId`, `stage`, `turnCount`, `turnsRequired`, `nextTurnDay`, `daysSinceTurn`, `builtDay`, `cureDaysElapsed`, `cureDaysRequired`, `projectedReadyDay`, `finishedKgEstimate`, `lostKg`, `labourHours`, `temperatureC`, `cured`, `curedOnDay` and `enablingTool`.
+- Yard capacity (`12`) and a `yardFull` flag so Build can be disabled with a reason.
+- Export the seven-day turn interval from the engine: it is a literal in `turnCompost` and in the alert (`src/farmbench/engine/manure-storage.ts:951`, `1256`), while the UI mirrors its own constant (`src/_astro/src/game/manure-plan.ts:169`).
+- Return the apply result's `nutrients`, `efficacyFactor`, `finishedKg` and `lostKg` through the registry instead of only `id` (`src/farmbench/tools/registry/manure-storage.ts:269-273` vs `src/farmbench/engine/manure-storage.ts:1143-1150`).
+- Add `lastTurnDay`, `stage`, cure days and finished kg to the status read (`src/farmbench/tools/registry/manure-storage.ts:154-162`).
+- Map `manage_manure` to the manure domain in the decision trace (`src/_astro/src/game/decision-trace.ts:3-94`).
+- A `stop` action with an explicit mass disposition (returned to storage or lost with a note), a turn cap at `COMPOST_TURNS_REQUIRED`, and a cure clock whose semantics are settled before the UI promises "cure paused".
 
 ## Accessibility
 
-- Progress rings are paired with text (`"Turn 2 of 3 - 18 days curing"`), never a ring alone.
-- Stage chips are words, not colours; each card's accessible name includes its stage.
-- The yard is a keyboard-navigable grid with focus order by stage then id, and each card is a single focus stop.
-- kg and days use tabular figures with units.
-- Reduced motion stops the steam animation; the chip and counters update statically.
+- Stage chips are already words, not colours (`src/_astro/src/components/game/manure-desk.tsx:302-316`); the card must keep that when a ring is added, with the ring text as the accessible name.
+- Each card is a plain `div` with a mono id and a button (`manure-desk.tsx:298-354`); give it a heading or `aria-label` including stage and id, and make the grid a list with one focus stop per card.
+- Within a card, temperature is the only `tabular-nums` value (`manure-desk.tsx:317-321`); apply tabular figures and thousands separators to feedstock kg, finished kg and day counters.
+- Announce stage changes and cure completion with `aria-live="polite"` on the yard, never assertively for routine turns.
+- Reduced motion: no steam or ring animation is required for meaning; the chip, counters and inbox card update statically.
+- The Turn dialog inherits the focus trap of `ActionDialog` (`src/_astro/src/components/game/action-dialog.tsx:64`); keep the windrow id visible in the dialog title so focus return is unambiguous.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has hauled manure once and knows compost is a slow, processed form of it.
-- **Likely misconception:** turning is optional maintenance. The card shows three required turns and a paused cure clock, so the sequence is visibly the process.
-- **First success:** build one windrow, turn it once, and see the stage chip move from Building to Turning 1.
-- **Teaching order:** build, turn three times, cure sixty days, apply, then juggling several windrows.
-- **Safe practice:** a stopped windrow explains what happens to the mass, and the yard accepts only up to twelve.
+- **Prerequisites:** the student has hauled manure once and knows compost is a slow, processed form of it; the glossary is the only current explanation (`src/_astro/src/game/glossary.ts:414-420`).
+- **Likely misconception:** turning is optional maintenance. The card should show three required turns and a cure age, so the sequence is visibly the process; today the badge only says `turn 1/3` while the cure counter is invisible.
+- **First success:** build one windrow, turn it once, and see the chip move from `Building` to `Turning 1 of 3`; today no `Building` stage exists (`src/_astro/src/game/manure-plan.ts:206-210`) and no Build control sits next to the cards.
+- **Teaching order:** build, turn three times, cure sixty days, apply, then juggling several windrows; the tutorial chain stops at plant-tend-harvest-sell (`src/_astro/src/game/tutorial.ts:70-107`).
+- **Safe practice:** a stopped windrow explains what happens to the mass and the yard accepts only twelve; neither is visible in the UI today.
 
 ## Usability risks
 
-- **Letting the cure clock stall unnoticed** - prevention: the card reads "needs a turn - cure paused" and sits in the plan queue; recovery: `Turn now` resumes the clock.
-- **Overbuilding the yard** - prevention: the yard shows `12 of 12` slots before Build is enabled; recovery: `Apply or stop one` frees a slot.
-- **Applying compost without checking the gates** - prevention: the apply dialog shows setbacks, winter status and rate cap like any manure spread; recovery: choose another field with the windrow kept.
-- **Trusting the finished-mass estimate as final** - prevention: the estimate is labelled until Ready; recovery: the apply result posts the actual credited nutrients.
+- **Letting a windrow stall unnoticed** - prevention: the card shows the next-turn countdown and a `needs a turn` line; recovery: `Turn now` from the card. Today the button simply disappears between turns (`src/_astro/src/components/game/manure-desk.tsx:337-353`).
+- **Overbuilding the yard** - prevention: show `12 of 12` slots and disable Build before the cap; recovery: `Apply or stop one`. Today the failure arrives as `RECORD_CAP_EXCEEDED` with generic copy.
+- **Applying compost without checking the gates** - prevention: the compost apply dialog shows setbacks, winter status and rate cap like a manure spread; recovery: choose another field with the windrow kept. Today the generic form shows none of it.
+- **Trusting a stale turn signal** - prevention: compute days since turn with the year ordinal, matching the engine alert; recovery: the card and alert never disagree across a year boundary. Today they can (`src/_astro/src/game/manure-plan.ts:186-189` vs `src/farmbench/engine/manure-storage.ts:1244-1256`).
+- **Trusting the finished-mass estimate as final** - prevention: label the estimate until Ready; recovery: the apply receipt posts the actual credited nutrients. Today neither the estimate nor the credit is shown (`src/farmbench/tools/registry/manure-storage.ts:269-273`).
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity about turning waste into something the field wants.
-- **During:** a patient craft rhythm - turn, wait, turn, watch the cure counter.
-- **After:** satisfaction when a Ready windrow empties into a field and the journal records the credit.
-- **Peak and ending:** applying the first finished compost is the peak; the full yard of Ready windrows is the ending.
+- **Before:** curiosity about turning waste into something the field wants; currently the only entry is a generic "Manage manure" form, so the curiosity has no home.
+- **During:** a patient craft rhythm - turn, wait, turn, watch the cure counter. Today there is no counter and no beat, only a temperature and a days-since-turn figure.
+- **After:** satisfaction when a Ready card empties into a field and the journal records the credit; today the Ready card does nothing and the receipt shows only an id.
+- **Peak and ending:** applying the first finished compost is the peak; a full yard of Ready windrows is the ending. Neither moment is staged, and the `ready to apply` badge without an Apply action is the opposite of a peak.
 
 ## Juice and feedback moments
 
-- **Turn** (level 1): the progress ring advances and the days-curing text refreshes; reduced motion: static text update; sound: pitchfork scrape, opt-in.
-- **Cure complete** (level 2): the stage chip changes to Ready and the inbox card arrives; reduced motion: instant chip change; sound: soft chime, opt-in.
-- **Apply finished compost** (level 2): the windrow empties and the field nutrient card fills; reduced motion: both update at once; sound: none.
+- **Turn** (level 1): the ring advances and the countdown resets, with the days-curing text refreshing; reduced motion: static text update; sound: pitchfork scrape, opt-in. Today the click only opens a form (`src/_astro/src/components/game/manure-desk.tsx:344-349`).
+- **Cure complete** (level 2): the chip flips to Ready and the inbox card arrives; reduced motion: instant chip change; sound: soft chime, opt-in. Today only an alert row appears (`src/_astro/src/components/game/journal-panel.tsx:376-424`).
+- **Apply finished compost** (level 2): the card empties and the field nutrient card fills; reduced motion: both update at once; sound: none. Today the receipt cannot show the nutrients (`src/farmbench/tools/registry/manure-storage.ts:269-273`).
 
 ## Open questions
 
-- Twelve windrows: is that a comprehensible yard at a glance, or does it need grouping by stage?
-- Does a turn reminder need to be automatic, or is the plan-queue pin enough?
-- How should the game explain that compost is worth more per field than raw spreading without hiding the time cost?
+- Twelve windrows: is that a comprehensible yard at a glance, or does it need grouping by stage once more than six are active?
+- Should the cure clock run from build (as the engine does) or from the third turn (as the fantasy implies), and which one should the card teach?
+- Does a turn reminder need to be automatic, or is a plan-queue pin enough?
+- How should the game explain that compost is worth more per field than raw spreading without hiding the sixty-day time cost?
 
 ## Acceptance criteria
 
@@ -121,7 +133,9 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 
 ## Core dependencies (out of scope)
 
-- Turns required, cure days, finished share and the windrow cap are engine constants.
-- Whether turn and cure labour is charged and capacity-gated is engine behaviour; the UI shows the labour it is told about and never promises a charge that is not enforced.
-- Nutrient effect on soil and setback rules are engine; the UI displays them.
-- A stop-windrow action and its mass disposition do not exist yet; they must be specified in the engine before the UI can offer them.
+- Turns required, cure days, finished share and the windrow cap are engine constants (`src/farmbench/engine/manure-storage.ts:101-111`).
+- The cure clock runs from build day, not from the last turn (`manure-storage.ts:645-650`), so "the cure clock is paused" cannot be promised until the engine changes.
+- `turnCompost` has no cap at three (`manure-storage.ts:955-958`); the UI's `0/3` is only true if the engine enforces it.
+- Setback and winter breaches halve efficacy and record a violation rather than refusing the application (`manure-storage.ts:1057-1096`); the apply dialog must reflect the engine's actual block-versus-penalty policy.
+- A stop-windrow action and its mass disposition do not exist yet (`src/farmbench/tools/registry/manure-storage.ts:98-282`).
+- Whether turn and cure labour is charged and capacity-gated is engine behaviour (`manure-storage.ts:652-667`, `src/farmbench/tools/registry/manure-storage.ts:37-78`); the UI shows only the labour it is told about.

@@ -1,27 +1,33 @@
-# Stage 5 — Recovery
+# Stage 5 - Recovery
 
-**Stage verdict: partially functional.**
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
-A caller-forged denial claim cannot create a loan, and a second request while a disbursement is pending is refused. But the duplicate guard is only "pending", not "per product per year" as its message claims, so a second same-product loan is allowed after the first disbursement settles.
+## Caller-forged denial
+
+`record_credit_denial` writes `unverified_denial_claim:<product>` and returns
+`ADVISORY_ONLY` (`authoritative: false`). `commercialDenialOnRecord` reads only
+`commercial_denial:` markers, so the forged claim changes no gate. The authoritative marker
+is written solely by an adverse commercial request outcome.
+
+## Second application
+
+- While a disbursement for the product is pending, `hasPendingCreditDisbursement` refuses
+  with `DUPLICATE_CREDIT_REQUEST` and the pending id/due day.
+- After the disbursement settles, the pending check no longer applies, and `request_credit`
+  can approve another loan for the same product in the same year. Each loan is balanced
+  (cash + debt), so this is not a ledger mint, but the per-product cap is per loan, not
+  aggregate, and the guard message's "per product per year" rule is not enforced
+  (GOV-07).
+- Ids cannot collide: the persisted `credit_request_seq` and `uniqueId` over `scheduled`.
 
 ## Evidence matrix
 
-| Gate | Evidence |
-|---|---|
-| Exposed | `request_credit` (`finance-credit.ts:156`); `record_credit_denial` (`:704`). |
-| Reachable | Any phase `M/A/E` call with a valid product/amount. |
-| Executed | Pending guard `finance-credit.ts:191-208` (also wrapped at `registry/finance.ts:288-309`). |
-| Effective | `hasPendingCreditDisbursement(state.scheduled, product)` blocks only when a matching scheduled item exists (`credit.ts:886-896`). Once `settleDueCreditDisbursements` removes it (`finance.ts:799-801`), a same-year request is approved again. |
-| Observable | `DUPLICATE_CREDIT_REQUEST` with `pendingId`, `pendingDueDay`, `enablingTool:'get_credit_status'` (`finance-credit.ts:197-207`). |
-| Settled | Each approved request posts its own term loan; no free cash, but repeated debt at the government rate. |
-| Repeatable | Yes — sequentially unbounded within a year. |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Forged denial is non-authoritative | `record_credit_denial`; `commercialDenialOnRecord` | source-verified |
+| Pending duplicates are refused | `request_credit` 208-226 | source-verified |
+| Post-disbursement repeat is allowed | absence of an aggregate check | source-verified |
 
-## Trace
+## Verdict
 
-- Denial forgery: `record_credit_denial` stores `unverified_denial_claim:` and reports `authoritative:false`; `commercialDenialOnRecord` ignores it (`finance-credit.ts:721-740`, `credit.ts:786-792`).
-- Duplicate: message says "one pending credit disbursement per product per year" (`finance-credit.ts:202`), but the predicate has no year dimension (`credit.ts:887-896`).
-- Persisted state: `scheduled`, `credit_request_seq`.
-
-## Assessment
-
-The pending duplicate is fixed relative to the prompt's GOV-01 note; the residual per-year gap is GOV-02 (Medium).
+Partially functional: forged-denial recovery is sound; aggregate exposure is not bounded.

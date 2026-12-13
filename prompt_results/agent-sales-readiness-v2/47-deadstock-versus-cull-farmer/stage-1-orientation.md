@@ -1,23 +1,18 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Does `buildObservation` surface deadstock, disposal deadlines and live cull candidates distinctly?
+Question: does `buildObservation` surface deadstock, disposal deadlines and live cull candidates distinctly?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Cull slice | `observe-views.ts` (1040-1072) | source-verified | Works (see 45 F45-2) |
-| Disposal slice | `observe-views.ts` (1075-1106) | source-verified | Partial |
-| Disposal deadline | 1087-1095 `deadStockConditionSeverity` + `deadStockDeadlineHours` | source-verified | Works |
-| Disposed flag | 1080-1086 (any `dispose` task after the latest death) | source-verified | Partial - not paired per death (enhancement NEW-01) |
-| Disposal enabling tool | 1101 `enablingTool: 'manage_livestock'` | source-verified | Wrong |
+- `buildObservation` publishes a `disposal` slice derived from each herd's death movements: `herdId`, `deathDay`, `deadlineHours`, `disposed`, `daysSinceDeath` and `enablingTool: manage_livestock` (`src/farmbench/engine/observe-views.ts:1155-1190`; field declared at `src/farmbench/engine/observe.ts:2004-2005`).
+- A separate cull slice lists live cull candidates with `cullClass`, `monthsLate`, `reason`, `readQuoteCentsPerHead` and `enablingTool: manage_livestock action:sell` (`observe-views.ts:1120-1155`), so deadstock and saleable culls are distinct records, not one conflated number.
+- The deadline is condition-scaled in observation: `deadStockConditionSeverity({healthPct, diseaseSeverity})` then `deadStockDeadlineHours(severity)` (`observe-views.ts:1170-1176`), matching the 24-72 h published window.
+- Withdrawal causes and sale blocks are also surfaced through the herd detail (`herdWithdrawalClocks`, `withdrawalCauseView`), which helps an agent distinguish "sick but alive" from "dead".
 
-## Trace
+## What is broken or missing
 
-The observation separates `culls` (live sale) from `disposal` (deadstock with `deathDay`, `deadlineHours`, `disposed`, `daysSinceDeath`). The disposal slice's `enablingTool` names `manage_livestock`, but the only registered disposal action is `manage_predation action=dispose` (predation.ts:98-121; overdue notice at predation.ts:817).
+- The disposal slice reports `disposed` as a boolean computed from any dispose task on or after the latest death day, but does not report the fine/charge already accrued or the pending compounding charge; an agent sees the deadline but not the running cost. This is informational, not a settlement gap.
 
-## Agent view
+## Fix
 
-- **Works:** deadstock and culls are distinct slices with a real deadline.
-- **Broken:** following the disclosed enabling tool leads to a tool that has no `dispose` action.
-- **Fix:** set `enablingTool: 'manage_predation action:dispose'` (and include `herdId`/method guidance).
+Add `compoundingChargeCents` and `outbreakPressure` from `disposalCompoundingPreview(herd, clockOrdinal)` (`src/farmbench/engine/livestock-husbandry.ts:1601-1635`) to the disposal slice so the orientation surface shows the money at risk.

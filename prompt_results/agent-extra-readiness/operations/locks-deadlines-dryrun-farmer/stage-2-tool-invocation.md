@@ -1,30 +1,26 @@
 # Stage 2 - Tool invocation
 
-Does `invokeTool` return documented result codes for a blocked or locked call?
+`src/farmbench/runner/dispatcher.ts#invokeTool` (`dispatcher.ts:924`).
 
-## Evidence matrix
+## Live callers
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Envelope `code`, `status`, `data`. |
-| Reachable | Yes | Every tool call goes through `invokeTool` (`dispatcher.ts`, 913). |
-| Executed | Yes | Guards run before the handler (`invokeToolCore`, 997-1283). |
-| Effective | Yes | Rejections return without invoking the handler. |
-| Observable | Yes | Code mapped by `toolStatusForCode`. |
-| Settled/durable | N/A | Rejections do not mutate state. |
-| Repeatable | Yes | Fixed failure key. |
+Provider rounds (`src/farmbench/providers/session.ts:1166`, `:1183`), play (`runner/play.ts:247`, `:260`, `:281`, `:288`), delegation (`runner/delegation.ts:302`), scripted drivers (`runner/scripted.ts:274`, `dispatcher-scripted.ts:87`), personas (`runner/personas.ts:778`), lifecycle drivers (`runner/lifecycle-drivers.ts:1386`), replay CLI (`cli/commands/replay.ts:246`) and validity probes (`validity/engine-exploits.ts:74`). Not a dead surface.
 
-## Trace
+## Blocked / locked result codes (verified)
 
-- **Tool/schema:** any registered tool.
-- **Handler:** `invokeToolCore`.
-- **Guard codes:** `ROUND_BUDGET_EXHAUSTED` (1012), `VALIDATION_ERROR` (1026, 1140, 1261, 1274), `PAYLOAD_TOO_LARGE` (1040), `UNKNOWN_TOOL` (1081), `LIMIT_REACHED` (1066, 1244), `PHASE_NOT_ALLOWED` (1092, 1163, 1221), `EXTERNAL_LABOR_DISABLED` (1112), `TOOL_NOT_AVAILABLE` (1181), `BANKRUPT` (1200), `NO_CREW` (1219).
-- **Engine mutation:** none for rejections; failures increment `failureCounts` (1592-1597).
-- **Observation/alert:** envelope.
-- **Ledger/NAV:** unchanged.
-- **Source symbol:** `src/farmbench/runner/dispatcher.ts#invokeTool`.
-- **Evidence class:** source-verified.
+- Unknown tool: `UNKNOWN_TOOL`, escalating to `LIMIT_REACHED` on the third identical call (`dispatcher.ts:1071-1089`).
+- Three-strike lock: `LIMIT_REACHED` with `reason: 'third identical failing call locked for this phase'` (`dispatcher.ts:1250-1266`).
+- Phase gate: `PHASE_NOT_ALLOWED` / `NO_CREW` (`dispatcher.ts:1229-1247`).
+- Round budget: `ROUND_BUDGET_EXHAUSTED` (`dispatcher.ts:1017-1030`).
+- Horizon: `LIMIT_REACHED` with `horizonEndAbsoluteDay` and `enablingTool` (`dispatcher.ts:1334-1346`, `:1384-1396`).
+- Bankruptcy and terminated-call gates run before handlers (`isTerminatedCallBlocked`, `runner/invoke-guards.ts:18`).
 
-## Result
+Codes are registered in `src/farmbench/tools/tool-codes.ts` and mapped to statuses by `src/farmbench/tools/registry-types.ts#toolStatusForCode`, matching `lat.md/error-model.md#Tool result codes`.
 
-Functional. Codes are canonicalized through `requireToolResultCode` (`envelope`, 684, 695), matching `lat.md/error-model.md#Tool result codes`.
+## What works
+
+Rejections are structured envelopes with an enabling tool where one applies, never thrown errors, so a blocked call is retriable within the round budget.
+
+## What is missing
+
+- Boundary rejections (validation, phase gate, budget) return before the failure counter at `dispatcher.ts:1612-1617`, so only handler failures and unknown tools feed the three-strike lock - finding F3.

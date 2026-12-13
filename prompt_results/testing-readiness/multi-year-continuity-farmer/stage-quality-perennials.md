@@ -1,47 +1,47 @@
 # Stage: stored quality, perennials and rotation memory
 
-Aging of stored lots and perennial block development across year boundaries.
-Runtime not re-probed; source-verified.
+Docs: `lat.md/crop-operations.md` (Hauling and storage), `lat.md/crops.md`
+(Crop quality and rotation memory; Orchard and perennial husbandry),
+`lat.md/crop-operations.md` (Quality grading).
 
-## Evidence matrix
+## What persists correctly
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `advanceStoredCropQuality`, `perennialBlockFactor`, `recordBlockYield` |
-| Reachable | Yes | agronomy Night pass and harvest paths call them |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | Source-verified | ordinal math spans years; age from `yearIndex` |
-| Observable | Yes | `perennialBlockView`, field status |
-| Settled/durable | Source-verified | persisted on the field/storage seams |
-| Repeatable | Source-verified | deterministic from clock + seed |
+### Stored lot ageing uses one ordinal
+`advanceStoredCropQuality` (`src/farmbench/engine/crop-quality.ts:1218`) computes
+`currentOrdinal = clock.yearIndex * 365 + clock.day` (`:1223`) and compares it with
+`storedYearIndex * 365 + storedDay` for flowers (`:1241`), grain/produce (`:1330`)
+and forage. Both sides are one-based, so day 365 year 0 to day 1 year 1 is exactly
+one elapsed day. A lot stored in December keeps ageing in January instead of
+seeing a negative elapsed value; the cumulative loss is capped at 0.95 and
+zero-quantity lots are dropped as documented (`lat.md/crops.md:71`).
 
-## Trace
+### Perennial age and history are year-indexed
+`perennialBlockFactor` (`src/farmbench/engine/perennial-blocks.ts:1470-1519`)
+derives age from `clock.yearIndex - establishedYearIndex + 1`, uses the
+year-aware prune-season helper, and draws its small noise on an RNG phase that
+folds `yearIndex` (`rngPhaseCoordinate`, `:1510-1516`). `recordBlockYield`
+(`:649-689`) de-duplicates one real and one advisory entry per year and keeps
+`MAX_BLOCK_YIELD_HISTORY` entries, so history is bounded but accumulated, not
+reset.
 
-- **Stored quality:** `advanceStoredCropQuality` is at
-  `src/farmbench/engine/crop-quality.ts:1218`. It computes
-  `currentOrdinal = clock.yearIndex * 365 + clock.day` (`:1223`), and flower
-  lots compare against `storedYearIndex * 365 + storedDay` (`:1241`). Aging thus
-  continues across the year boundary instead of resetting. Live caller:
-  `src/farmbench/engine/agronomy.ts:2139`.
-- **Perennials:** `perennialBlockFactor` (`src/farmbench/engine/perennial-blocks.ts:1275`)
-  derives age as `clock.yearIndex - establishedYearIndex + 1` (`:1284`), applies
-  prune-window, crop-load, frost-injury, disease and biennial-bearing effects,
-  and clamps to 0.6–1.2 (`:1317`). `recordBlockYield` appends one record per
-  year and trims to `MAX_BLOCK_YIELD_HISTORY` (`:560-599`), so juvenile →
-  bearing transitions accumulate bounded history.
-- **Rotation memory:** field-history carry-over markers are derived from
-  persisted history rows (`carryOverFieldMarkers`,
-  `src/farmbench/engine/scheduler/carry-over.ts:37-69`), and intercropping
-  amendments persist across year boundaries per `lat.md/crops.md:101`.
-- **Ledger/NAV:** established blocks contribute to NAV and are harvestable
-  (`lat.md/crops.md:89`); stored quality affects saleable grade, hence
-  liquidation value.
-- **Evidence class:** source-verified.
+### Rotation memory is bounded by seasons, not by year index reset
+Field and zone histories are keyed by crop year and clipped to the last four
+seasons (`lat.md/land-water.md:61`), and `withFieldHistoryOncePerCropYear`
+prevents a duplicate for one year. A new year adds a row; it does not clear the
+series.
 
-## Notes
+## What is off
 
-- `perennialBlockFactor` uses `Math.max(1, ...)` so a block established in year
-  0 has age 1, not 0; the juvenile factor is `0.25 + age / (bearingAge * 1.5)`.
-- Biennial suppression uses the full retained history's mean, so an old high
-  year keeps influencing the alternate-year decision until it ages out of the
-  bounded history.
+### `bearsWithinHorizon` is off by one
+`perennialBlockView` (`perennial-blocks.ts:1528-1603`) computes
+`yearsToBearing = max(0, bearingAgeYears - ageYears)` and
+`bearsWithinHorizon = yearsToBearing <= horizonYears` (`:1557-1559`) with
+`PERENNIAL_RUN_HORIZON_YEARS = ceil(365/365) = 1` (`:111`). A block that first
+bears in year 1 has `yearsToBearing === 1` and is reported as bearing within a
+one-year horizon, although a 365-day attempt ends before that harvest. The flag is
+advisory (field status / `get_perennial_status`) but overstates reachability. See
+MYF-05.
+
+### Upkeep debt clock restarts at the year boundary
+Not a perennial, but the same "does the clock carry a year" question: see
+`stage-certification-lease-upkeep.md` and MYF-02.

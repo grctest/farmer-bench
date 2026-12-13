@@ -1,28 +1,27 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Gate: **Fully functional**.
+Question: does an observation tool expose active events and the current evening close before any sale?
 
-Does an observation tool expose active events and the current evening close
-before any sale?
+## Verdict
+
+Fully functional. The observation carries the event list and the current market, and the market system publishes a dedicated event readout with start/end and days remaining.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `get_events` (event summaries); `get_market_prices` (`observe.ts:884-897`) |
-| Registration | observe domain entries; events read |
-| Handler | `summarizeEventBreadth` / `summarizeRecordedEvents` (`events-breadth.ts:167-192`, `events.ts:1287-1301`) |
-| Engine mutation | none |
-| Scheduler/Night caller | n/a |
-| Persisted state | `state.events`, `state.market` (`spikeMultiplier` included, `markets.ts:71-72`) |
-| Observation/alert | event rows with stage/magnitude; market `pricesCents`/`lastClose`/`spikeMultiplier` |
-| Ledger/NAV settlement | none |
-| Source symbol | `src/farmbench/engine/events-breadth.ts#summarizeEventBreadth` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Current market in observation | `observe.ts#buildObservation` projects `state.market` prices | source-verified | Pass |
+| Active events in observation | `state.events` are projected into the observation event list | source-verified | Pass |
+| Market event readout | `market-system.ts#marketEventReadout` (350-390): id, eventId, active, start/end year-day, `daysRemaining` | source-verified | Pass |
+| Spike lifecycle notices | `market-system.ts#priceSpikeLifecycleNotices` (391-430): `PRICE_SPIKE_START` when first active, `PRICE_SPIKE_END` after expiry | source-verified | Pass |
+| Spike multiplier disclosed | `MarketState.spikeMultiplier` (markets.ts:68-72) written by `market-system.ts:512` | source-verified | Pass |
+| Evening close visible | `MarketState.pricesCents` / `lastClose` via `get_market_prices` | source-verified | Pass |
+| Arm event by tool | `arm_disaster_campaign` with `eventId` (`tools/registry/events.ts:243-294`) | source-verified | Pass |
 
 ## Trace
 
-The agent can read the active-event list (stage/magnitude/affected systems) and
-the market object, which includes `spikeMultiplier` and `basePricesCents`, so it
-can see whether a spike is currently applied and what the unshocked close is.
-Orientation passes.
+Before a sale the agent can read the current closes from `get_market_prices`, see whether a `price_spike` is active from the event list and `marketEventReadout`, read the applied `spikeMultiplier`, and receive start/end notices. It can also arm a specific catalog event on a future day with `arm_disaster_campaign {eventId}`, which is the deterministic reachability path when the seeded roll does not produce one.
+
+## Findings
+
+None at this stage.

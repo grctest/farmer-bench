@@ -1,37 +1,31 @@
-# At-most-once ecosystem-credit settlement
+# At-most-once settlement farmer audit
 
-Audit of one narrow integrity lens: a verified ecosystem-credit record is paid **at most once** across the explicit `settle_ecosystem_credits` tool and the Night auto-settlement paths, through the public tool surface over a 365-day season.
+Agentic-readiness audit of FarmBench through one lens: **ecosystem credits cannot be paid twice by the explicit settlement tool and the Night auto-settlement path**. Source-only audit of the current `realism_v1` tree; fixed setup seed 1, 365-day horizon. Runtime was **not re-probed** (no dispatcher probe, no test suite, no model provider) per the overnight re-run rules; findings cite file/symbol pairs with live-caller chains.
 
 ## Overall verdict
 
-**Partially functional** (unchanged by the enhancement pass).
+**Functional for the lens.** Every path that can pay an ecosystem credit checks the same persisted completion marker before posting, and scoring excludes settled records from the NAV bucket. No double-credit was found in source. Three Low-severity consistency gaps remain around how the marker is shaped, how a settled record is displayed, and how the two Night passes price and name the same settlement.
 
-- Technical result: the explicit settlement tool is registered, reachable, posts exactly one `cash`/`other_income` pair, and refuses a replay with `ALREADY_SETTLED`. Every Night settlement branch is also guarded by a persisted completion marker, so no double payment was found on any reachable path. However, the Night auto-settlement branches only run when a record reaches its contract end, and a one-season contract enrolled in year 0 ends in year 1, so **both Night paths are unreachable inside the 365-day horizon**. The dual-path probe cannot be exercised in one season.
-- Economic result: where settlement is reachable it credits once. The claimed in-season automatic settlement (`expireEcosystemRecordsForState` comment, `financial-lifecycle.ts`) is not delivered within the benchmark horizon; an agent that only relies on Night auto-settlement ends the season with unpaid verified credits (which stay in NAV but never become cash).
+Counts: **Critical 0, High 0, Medium 0, Low 3** (see [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Fixed evidence setup
+## Stage documents
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher probe authorized). Findings are source-verified by file:line and by source arithmetic.
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Functional |
+| 2. Explicit settlement | [02-explicit-settlement.md](02-explicit-settlement.md) | Functional (`E-01`) |
+| 3. Night auto-settlement | [03-night-auto-settlement.md](03-night-auto-settlement.md) | Functional (`E-03`) |
+| 4. Record-completion guard | [04-record-completion-guard.md](04-record-completion-guard.md) | Functional |
+| 5. Dual-path probe | [05-dual-path-probe.md](05-dual-path-probe.md) | Source-only; no double pay |
+| 6. Related controls | [06-related-controls.md](06-related-controls.md) | Functional comparators |
+| 7. Ledger reconciliation | [07-ledger-reconciliation.md](07-ledger-reconciliation.md) | Functional (`E-02`) |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Source-verified; runtime not re-probed |
 
-## Evidence classes
+Method and limits: [verification.md](verification.md).
 
-- `source-verified` — read from code at the cited file:line.
-- `source-arithmetic` — an impossibility proven from constants and date math (can prove a path cannot fire; cannot prove a dispatcher path succeeds).
-- `committed-artifact` / `runtime-probed` / `historical` — not available in this run.
+## Key call graph (source-verified)
 
-## Index
-
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Explicit settlement | [stage-2-explicit-settlement.md](stage-2-explicit-settlement.md) | Fully functional |
-| 3 Night auto-settlement | [stage-3-night-auto-settlement.md](stage-3-night-auto-settlement.md) | Not functional in horizon |
-| 4 Record-completion guard | [stage-4-record-completion-guard.md](stage-4-record-completion-guard.md) | Partially functional |
-| 5 Dual-path probe | [stage-5-dual-path-probe.md](stage-5-dual-path-probe.md) | Not verifiable in horizon |
-| 6 Related controls | [stage-6-related-controls.md](stage-6-related-controls.md) | Fully functional |
-| 7 Ledger reconciliation | [stage-7-ledger-reconciliation.md](stage-7-ledger-reconciliation.md) | Fully functional |
-| 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Partially functional |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification: [verification.md](verification.md).
-
-Enhancement pass: 7 confirmed, 0 corrected, 0 invalidated, 1 new (Medium: a permanent settlement marker blocks later-year re-verified credits). The original seven findings all still reproduce against current source. Runtime not re-probed.
+- Explicit tool: `settle_ecosystem_credits` (`src/farmbench/tools/registry/advanced-systems.ts:2131-2210`, registered at `:2913`), guard at `:2151`, marker written at `:2189`.
+- Night path A: `advanceFinancialLifecycles` (`src/farmbench/engine/financial-lifecycle.ts:245-300`), reached from `finance/lifecycle-night.ts:39` in the Night composer.
+- Night path B: `expireEcosystemRecordsForState` (`src/farmbench/engine/ecosystem-markets.ts:667-745`), reached from `compliance.ts:319`.
+- Marker readers: `ecosystemCreditsSettled` (`ecosystem-markets.ts:360-367`), `scoring.ts:311`, `advanced-systems.ts:2151`.

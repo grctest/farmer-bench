@@ -1,31 +1,37 @@
-# Stage: conflict posture without truth leak
+# Stage: conflict posture
 
-`counterpartyKind` and declared conflicts must stay visible without leaking
-the reservation. Docs:
-`lat.md/information-programs.md#Professional consultations`,
-`lat.md/tool-domains.md#Negotiation session redaction`.
+Information path: the counterparty identity and any declared conflict must stay
+visible to the agent without exposing hidden truth.
 
-## Evidence matrix
+Docs: `lat.md/tool-domains.md#Negotiation session redaction`,
+`lat.md/information-programs.md#Professional consultations`.
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `counterpartyId`/`counterpartyKind` in public view (`advanced-systems-negotiation.ts:22-23`) |
-| Reachable | pass | `get_negotiation_status` |
-| Executed | pass | kind persisted from the catalog profile at open (`negotiation.ts:317`) |
-| Effective | pass | a state-derived classifier exists (`negotiation.ts:31`), so unknown ids stay `unknown` |
-| Observable/recoverable | pass | agent sees kind and relationship standing |
-| Settled/durable | pass | persisted on the session |
-| Repeatable/economical | pass | no truth field exposed |
+## Source authorities
 
-## Per-stage trace
+- `src/farmbench/engine/negotiation.ts#counterpartyKind` (`:31-66`) classifies a
+  counterparty id as `coop_buyer`, `npc_farm`, `buyer`, `supplier`, `landlord`,
+  `labour` or `unknown`, derived only from canonical ids.
+- `createNegotiationSession` (`:317`) stores
+  `counterpartyKind: input.profile.counterparty_kind` - the catalog profile's
+  label, not the classifier's verdict on `counterpartyId`.
+- `openNegotiationTool` (`advanced-systems.ts:419-440`): a buyer profile forces
+  `counterpartyId` to `COUNTERPARTY.elevatorStaff`; other profiles keep a
+  caller-supplied id (or default to the kind string). Standing is read from
+  buyer standing or landlord reputation and returned as
+  `standingSource`/`relationshipScore`/`resolvedReputationKey`.
 
-- `counterpartyKind(counterpartyId)` classifies coop/NPC/buyer/supplier/
-  landlord/labour from canonical ids (`negotiation.ts:31-66`).
-- Buyer profiles address the elevator-staff contact so standing matches the
-  elevator sale outlet (`advanced-systems.ts:389-399`).
-- Landlord standing uses the landlord reputation key (`:400-410`).
-- Nothing in this path reads or emits `reservationPriceCents`.
+## Verified behavior
 
-## Evidence class
+- Identity and the standing source are disclosed at open; no reservation
+  value is included.
+- The published `counterpartyKind` can disagree with
+  `counterpartyKind(counterpartyId)` when a caller supplies an id of another
+  class to a non-buyer profile (e.g. profile `supplier`, id `COUNTERPARTY.workers`
+  -> published `supplier`, classifier `labour`). No cash or hidden-threshold
+  effect follows, because settlement reads `counterpartyId` for standing and
+  `subjectKind` for direction. Recorded as F-34-2 (Low).
+- `counterpartyKind` itself is authority-bound and is used on the co-op path
+  (`tools/registry/community.ts:561`, `:864`); it is simply not consulted by the
+  negotiation session writer.
 
-source-verified. Runtime "not re-probed".
+Runtime: not re-probed.

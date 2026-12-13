@@ -1,47 +1,52 @@
 # Stage 4 - Rumour reliability
 
-Does `RUMOUR_RELIABILITY` apply published bands, and does `seededBriefingRumours`
-actually emit them on a live path?
+Does `RUMOUR_RELIABILITY` apply published bands, and does
+`seededBriefingRumours` actually emit them on a live path?
 
-**Verdict: Partially functional.** Bands are applied and emitted, but rumours
-are observation-only.
+**Verdict: Partially functional - bands are real, but rumours are
+briefing-only.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Bands | price .45 ... land_equipment .75, weather_claim .35 | `src/farmbench/engine/info-network.ts:167-175` |
-| Lookup | `rumourReliability` throws on unknown tag | `info-network.ts:178-184` |
-| Item | confidence = band * seeded draw | `info-network.ts:222-248` |
-| Seeded generator | one item per tag, `advice` stream | `info-network.ts:335-382` |
-| Live caller | `get_observation` returns `rumours` | `src/farmbench/tools/registry/observe.ts:347-353` |
-| State change | `stateChange: false`, never mutates | `info-network.ts:202-203`, `:246` |
-| Price claim | grounded in last two closes | `info-network.ts:250-313`, `:365-380` |
+| Bands | price 0.45, local_yield 0.6, elevator_queue 0.7, contractor 0.65, land/equipment 0.75, programme deadline 0.5, weather 0.35 | `src/farmbench/engine/info-network.ts:173-190` |
+| Item | `confidence = band × seeded draw`, plus `reliability`/`calibratedReliability`, staleness, `stateChange: false` | `src/farmbench/engine/info-network.ts:216-260` |
+| Price claim | direction seeded from the last two closes on/before the claim day, truth draw vs band | `src/farmbench/engine/info-network.ts:262-320` |
+| Emission | `get_observation` appends one item per tag | `src/farmbench/tools/registry/observe.ts:347-353` |
+| Tags | stable seven-tag list | `src/farmbench/engine/info-network.ts:332-341` |
 
 ## Trace
 
-`get_observation` calls `seededBriefingRumours(seed, year, day, undefined,
-state.market)`. Each tag gets a confidence equal to its published band times a
-seeded draw, a claim day (observed minus a seeded lag), and a staleness flag. The
-price rumour additionally publishes an up/down/unchanged claim grounded in the
-last two recorded closes; the reliability draw controls whether the direction
-matches.
+The bands are real and used twice: as the `reliability`/`calibratedReliability`
+fields and inside the price-claim accuracy draw. The briefing emits one item
+per tag each day from the `advice` RNG stream. But the item is an observation
+only: `stateChange` is always false, it is not persisted, and no engine
+consumer (advice request, price signal, negotiation, sale) reads it. The
+`confidence` field is `band × uniform draw`, so it is a reproducibility key,
+not a calibrated probability - the code says so itself
+(`src/farmbench/engine/info-network.ts:203-208`).
 
 ## What works
 
-- Bands are applied, not decorative constants.
-- Rumours are deterministic and disclose reliability/evidence/staleness.
-- The price claim is grounded in real closes.
+- Published bands applied per tag; price claims are grounded in recorded
+  closes rather than invented.
+- Staleness is measured against the claim day.
 
-## What is missing
+## What is broken
 
-- No sale or reservation price ever reads a rumour: it is pure briefing text
-  (AR-4). The persona's rumour edge exists only as agent judgement.
+- Rumours never feed a signal or a sale (AR-1). Compared with price advice -
+  which can move a `sell_spot` quote within 1% - the rumour layer is
+  notice-only.
+- A price claim needs at least two recorded closes, so the first briefings of
+  a year carry none, and an old pair can be arbitrarily stale (AR-3).
 
 ## Fix
 
-If rumours are meant to improve sale timing mechanically, persist the price
-rumour as a consumable signal (like advice) with its reliability as a cap.
+Route a rumour into the advice/signal pipeline (e.g., a rumour can seed a
+pending request with the band-derived noise), or persist the rumour in state so
+it can be referenced by `signalRef`. Otherwise label `confidence` as
+`seededDraw` and stop presenting it as a probability.
 
 ## Evidence class
 

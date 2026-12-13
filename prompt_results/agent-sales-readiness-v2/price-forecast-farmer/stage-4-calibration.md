@@ -3,46 +3,47 @@
 Does `forecastCalibrationReport` score price accuracy, or only weather-only
 outcomes?
 
-**Verdict: Fully functional for price, with a caveat on unverifiable days.**
+**Verdict: Functional for scoring, with a silent-skip gap.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Report | per-submission errors plus aggregates | `src/farmbench/engine/marketing-plan.ts:465-619` |
-| Price branch | resolves realized close via resolver | `marketing-plan.ts:480-488` |
-| Weather branch | `dailyWeather` record | `marketing-plan.ts:489-501` |
-| Per-variable metrics | MAE/RMSE/bias/Brier | `marketing-plan.ts:522-572` |
-| Mixed-unit flag | `mixedUnits` when >1 variable | `marketing-plan.ts:615` |
-| Price resolver | recorded close history only by default | `marketing-plan.ts:126-151` |
-| Unverifiable day | `continue` (silently pending) | `marketing-plan.ts:487` |
+| Price branch | resolves the realized close via the resolver | `src/farmbench/engine/marketing-plan.ts:480-488` |
+| Weather branch | deterministic weather record | `src/farmbench/engine/marketing-plan.ts:489-504` |
+| Metrics | MAE, RMSE, bias per submission and per variable; Brier for rain probability | `src/farmbench/engine/marketing-plan.ts:505-617` |
+| Mixed units | flagged when more than one variable verifies | `src/farmbench/engine/marketing-plan.ts:615` |
+| Interval coverage | all-variable coverage splits weather and price | `src/farmbench/engine/marketing-plan.ts:621-...` |
+| Resolver | cached; recorded closes first, deterministic replay fallback opt-in | `src/farmbench/engine/marketing-plan.ts:126-152` |
+| Live callers | submit result, calibration tool, value tool | `src/farmbench/tools/registry/info-economy.ts:1282-1315`, `:1343-1368`, `src/farmbench/tools/registry/info-value.ts:151-166` |
 
 ## Trace
 
-For each submission whose target day has passed, a price forecast is scored
-against `realizedMarketPriceCents` using the run's `closeHistory`; weather is
-scored against the deterministic weather record. Aggregates are grouped by
-variable, and the top-level aggregate mixes them with only a `mixedUnits` flag.
+Price submissions are scored exactly like weather ones: target day must have
+passed, then the realized value is resolved from the recorded close history
+supplied by the tool callers (`cachedPriceResolver(state.market?.closeHistory)`).
+The aggregate is honest about mixed units. The weather-only figure remains as
+`legacyIntervalCoverage`.
+
+The gap: when the resolver returns `null` (no recorded close for that day),
+the submission is silently skipped (`continue`, `:487`) and simply stays in
+`pending` - the report never says "unverifiable". Because `pending` is the
+residual count, an agent cannot tell "not yet due" from "will never verify".
 
 ## What works
 
-- Price forecasts are genuinely scored, not skipped, when a close is recorded.
-- Per-variable metrics keep units separate.
+- Price forecasts are scored against the real close, with per-variable
+  metrics and interval coverage.
 
 ## What is broken
 
-- If the target day's close is absent from `closeHistory` (history is bounded by
-  `MARKET_CLOSE_HISTORY_LIMIT`, `markets.ts:92`), the submission is silently
-  treated as still pending forever - no error, no `unverifiable` bucket. This is
-  PF-2.
-- The top-level MAE/RMSE mixes cents with degrees/mm (PF-5); `mixedUnits` is
-  only a flag.
+- Unverifiable price forecasts are indistinguishable from pending ones
+  (PF-6).
 
 ## Fix
 
-Surface an `unverifiable` count with reason `missing_close`, and when
-`mixedUnits` is true return `null` for the top-level aggregates (or force
-per-variable reads).
+Count skipped submissions per reason (`not_due`, `no_close`) and expose them
+in the report.
 
 ## Evidence class
 

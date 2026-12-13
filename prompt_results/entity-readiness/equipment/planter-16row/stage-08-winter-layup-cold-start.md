@@ -1,34 +1,35 @@
-# Stage 08 - Winter lay-up and cold start
+# Stage 8: Winter lay-up and cold start
 
-**Stage question:** Does lay-up charge 8,500 c and persist; does cold-start risk give 0.25; is exposure capped at 8%/night and 6 nights/year; does a failed start recover; can a spring calibration be skipped because the implement is laid up or frozen?
+Verdict: **Partial**. Lay-up, the 0.25 cold-start risk and the 8%/night exposure
+cap are real; the prompt's "6 nights per year" cap is not implemented.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+Trace: `lay_up_machine` (`src/farmbench/tools/registry/machinery-logistics.ts`)
+or the automatic Night pass `applyMachineLayUp`
+(`src/farmbench/engine/machinery-system.ts:2476-2599`) → `laidUp`/
+`layUpYearIndex`/`layUpThroughYearIndex` → shed cover gate
+`layUpCoverActive` (`machinery-system.ts:2442-2453`) → cold exposure
+`applyMachineColdExposure` (`machinery-system.ts:2606-2704`) →
+`machineColdExposureLossPct` (`src/farmbench/engine/machinery.ts:1688-1705`) →
+capability cold refusal (`machine-capability.ts:273-300`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Lay-up 8,500 and state | `src/farmbench/engine/machinery-system.ts` (2318, 2404-2527) | source-verified | Confirmed |
-| Tool codes | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (1391-1529) | source-verified | Confirmed |
-| Cold-start 0.25 | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (1494-1500) | source-verified | Confirmed |
-| 8%/night cap | `#machineColdExposureLossPct` (1525-1542) | source-verified | Confirmed |
-| No 6-night cap | `machinery-system.ts#applyMachineColdExposure` (2534-2605) | source-verified | Gap |
-| Laid-up/frozen calibration blocked | `machinery-logistics.ts` (165-204) | source-verified | Confirmed |
+| Lay-up charges 8,500¢ | `MACHINE_LAY_UP_COST_CENTS` `machinery-system.ts:2390`; posting `2530-2545` | One repairs/cash entry | source-verified |
+| Persists across the year boundary | `layUpYearIndex`, `layUpThroughYearIndex = year+1` `machinery-system.ts:2556-2558`; `layUpProtectionActive` `2423-2433` | Protection survives into the next year and is refused for binding (`MACHINE_LAID_UP`) | source-verified |
+| Cold-start failure 0.25 with summer diesel in a freeze | `COLD_START_UPSET_PCT` `machinery.ts:1654`; `coldStartFailureRisk` `1657-1663` | 0.25 only when freezing and not winter diesel | source-verified |
+| Exposure loss capped 8%/night | `machineColdExposureLossPct` `machinery.ts:1700-1704` (`Math.min(8, …)`) | Matches | source-verified |
+| Capped 6 nights/year | searched `coldExposure`, `MAX_COLD`, machinery-system | Not implemented; instead loss decays `1/(1+0.25×count)` floored at 0.1 (`machinery-system.ts:2667-2675`) with no annual count cap | source-verified (absence) |
+| Failed cold start is recoverable | `COLD_START_REFUSED` with `enablingTool:'refuel'` `machine-capability.ts:286-300`; `coldStartRiskPct` alert and `FUEL_GELLING_RISK` notice `machinery-system.ts:2291-2341` | Winter fuel or thaw clears it | source-verified |
+| Spring calibration cannot be silently skipped | `calibrate_equipment` gates `MACHINE_LAID_UP` (`machinery-logistics.ts:169-182`) and `FROZEN_GROUND` (`195-206`) | Explicit refusal with recovery hint (`unlay_machine`, thaw) | source-verified |
 
-## Trace
+## Findings
 
-Lay-up -> shed check -> 8,500 c -> `laidUp`. Freezing night -> exposure loss. Calibration -> gates.
-
-## Source-verified specifics and gaps
-
-- Lay-up and gates live; missing six-night cap and no discrete failed-restart recovery (shared Low/Medium).
+- **COLD-EXPOSURE-CAP** (Medium): the documented six-night annual cap is absent.
+  A machine left out accumulates loss every freezing night (decayed but never
+  zero until the 0.1 floor), so exposure is bounded per night but not per year.
+  Fix: add a persisted annual cap (e.g. 6 charged nights via
+  `coldExposureCount`) in `applyMachineColdExposure`, or document the decay as
+  the intended bound. Positive regression: 7 freezing nights charge 6. Negative:
+  the seventh night charges nothing while the machine is still unprotected.

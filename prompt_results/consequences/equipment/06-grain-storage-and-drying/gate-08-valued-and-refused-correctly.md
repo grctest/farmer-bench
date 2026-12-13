@@ -1,17 +1,24 @@
 # Gate 8 — Valued and refused correctly
 
-Verdict: **Pass (with dead dust-entry gate)**.
+**Gate verdict: PASS for grain lot grade/moisture/pest and storage structure valuation; PARTIAL where cleanup/refusal state cannot resolve.**
 
-| Outlet / valuation | Consumes persisted truth | Symbol | Evidence |
+## Valuation truth (source-verified)
+
+| Outlet | Basis | Refusal / discount | Source |
 |---|---|---|---|
-| Sale grade | stored grade + moisture + DON + bruise/chilling + co-stored risk | `effectiveGradeForLot` (`engine/drying.ts:970`) | source-verified |
-| Severe moisture gate | catalog severe gate; one code from every outlet | `assertLotSaleable` (`engine/elevator.ts:456`) | source-verified |
-| Mixing dockage | moisture spread at settlement | `binMixingDockageCents` (`engine/elevator.ts:374`) | source-verified |
-| Settled price | persisted grade/moisture | `settledLotPriceCents` (`engine/market-sale-paths.ts:474`) | source-verified |
-| Pest refusal | `pestContaminated` | `storagePestBuyerGate` (`engine/storage-logistics.ts:606`) | source-verified |
-| Structure resale | condition | `resaleValueAtCondition` (`engine/machinery.ts:488`) | source-verified |
-| NAV | inventory haircut, structures haircut | `computeNav` (`engine/scoring.ts:777`), `FORCED_LIQUIDATION_HAIRCUTS` (`:798`) | source-verified |
+| Grain sale | `settledLotPriceCents` with grade discounts and moisture shrink | grade haircut | [[src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents]] |
+| Lot grade | `effectiveGradeForLot` (moisture, mycotoxin, heat, storage aging, mixing) | sample/feed downgrade | [[src/farmbench/engine/drying.ts#effectiveGradeForLot]] |
+| Elevator receipt | `settlementGradeAfterStorage`, `elevatorMoistureDisposition` | moisture/grade discount | [[src/farmbench/engine/elevator.ts]] |
+| Pest-contaminated lot | `storagePestBuyerGate` | refusal with bait/clean enabling tool | [[src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate]] |
+| Structure sale | `resaleValueAtCondition` → `machineSaleQuoteCents`/auction | condition discount | [[src/farmbench/engine/machinery.ts#resaleValueAtCondition]] |
+| NAV | structure basis + asset value; machine resale | failed/damaged structure lower | [[src/farmbench/engine/scoring.ts#computeNav]] |
 
-Bypass attempts: caller grade/moisture labels are ignored (`effectiveGradeForLot` reads only persisted fields); lot split/merge does not clear `pestContaminated`; donation/feed diversion still goes through the shared `assertLotSaleable`. Year rollover does not reset grade or contamination.
+## Gaps
 
-Gap: dust load is not part of the sale or entry gate because `authorizeStorageEntry` is dead (F2).
+- A dust-refused bin cannot be cleaned, so its lots keep the refusal and the structure keeps the damage indefinitely (P6-01).
+- Explosion liability posts to `accounts_payable` and stays as an obligation (NAV subtracts it).
+- A broken persisted dryer cannot be serviced, so drying capacity refusal has no legal resolution (P6-02).
+
+## Evidence
+
+Source-verified. Buyer behavior: **not re-probed**.

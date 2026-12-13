@@ -1,66 +1,36 @@
-# 09 — Maintenance debt and capacity cascade
+# Consequence audit 09 — maintenance debt and capacity cascade
 
-## Scope
-
-Audits the chain from deferred service or skipped repair → degraded machine →
-queue stall → shared crew/machine capacity loss → replacement decision → debt
-carried into the next season. Coupling into crop, finance and weather systems is
-traced only where machinery/capacity state crosses into them.
+Scope: how deferred upkeep becomes breakdown, missed windows, lost enterprise capacity and revenue loss; from an overdue service or skipped repair through a degraded machine, a queue stall, a shared crew/machine capacity loss, a replacement decision and debt carried into the next season.
 
 ## Run identity
 
-| Setting | Value |
+| Field | Value |
 |---|---|
-| Seed | 1 (repeat 2, 3 specified) |
-| Ruleset | standard |
-| Opening scenario | default |
-| Observability / detail | full / herd |
-| Perturbation | baseline |
-| Difficulty | standard |
-| Stance | pragmatist |
-| Horizon | 365 days (730 for debt, replacement lead time and year-boundary claims) |
+| Seed | 1 (repeats 2, 3) |
+| Ruleset | `realism_v1` (sole resolved ruleset; the deferred-upkeep Night observer runs in it) |
+| Opening scenario | `standard` |
+| Observability / detail | `full`; livestock detail requested `herd`, engine default `individual` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for deferred-upkeep debt, replacement lead time and year-boundary claims |
+| Runtime | **Not re-probed.** No dispatcher probe authorized. No tests, lint, typecheck, `lat check` or providers run. |
 
-Runtime was **not re-probed**: no minimal fixed-seed public-dispatcher probe was
-authorized for this run. All claims are source-derived.
-
-## Evidence classes
-
-- **source-verified** — read directly in current source under `src/farmbench/`.
-- **committed-artifact** — read in `lat.md/`, README or CHANGELOG.
-- **runtime-probed** — none in this run.
-- **historical** — prior `prompt_results/` audits; not used as current truth.
+Evidence classes: **source-verified**, **committed-artifact**, **historical**. No runtime-probed claim.
 
 ## Overall verdict
 
 **Partially functional.**
 
-Verdict: `Partially functional -> Partially functional (unchanged)`.
+- Technical support: wear, service clocks, breakdown gating, repair downtime, parts lead time, resume-on-repair, capacity derivation and deferred-upkeep accrual are all live and persisted. The economic integrity of the repair price is not: the direct `repair_machine` quote collapses toward one cent at low condition (F09-01) while the shop path prices the same gain from the full-condition basis, and the Night maintenance pass restores condition to 100 for a flat fee (F09-02).
+- Economic result: breakdowns and neglect are real (bounded hazard, real pauses, real debt), but recovery is mispriced in the farm's favour at low condition, so the maintenance-debt cascade is not economically honest end to end.
 
-### Enhancement pass
-
-Re-derived against current source (no runtime re-probe). Counts:
-**5 confirmed / 1 corrected / 0 invalidated / 1 new** (F1, F2, F3, F5, F6
-confirmed; F4 corrected; NEW-01 added). The overall verdict is unchanged: the
-same two recovery seams (unbounded service restore, unwired repair idempotency)
-and the same capacity-resume friction remain, and the Night service path can
-additionally clear an active out-of-service state (NEW-01).
-
-- **Technical support: partially functional.** Wear, breakdown gating, grounding,
-  capacity derivation, repair-as-time, lien guards and one-shot ledger keys exist
-  and are wired through real callers. Two recovery seams are incomplete: routine
-  maintenance performs an uncapped full condition restore, and repair completion
-  is not idempotent at the engine seam.
-- **Economic: partially functional.** The repair quote/value/NAV chain is
-  state-derived and balanced, but scheduled maintenance is far cheaper per
-  condition point than repair and can lift a grounded machine straight back to
-  100, which distorts the repair-vs-replace decision.
+Severity counts: **1 High, 1 Medium, 1 Low.**
 
 ## Coverage caveats
 
-- Source read only; no harness run, tests, lint, typecheck or `lat check`.
-- Catalog `equipmentId` rows were not exhaustively enumerated; instance
-  `machineId` values are state-derived at runtime and are shown as symbolic ids.
-- Scheduler, shop, finance and machinery anchors were traced; peripheral
-  enterprise call sites were sampled through grep rather than exhaustively.
-- No prior audit output existed for this prompt directory at run time
-  (`prompt_results/consequences/cross-system/` was absent).
+- Source-only: no seeded breakdown, auction or 730-day debt observation.
+- Catalog `equipmentId` values are named only where the source names them; instance ids (`M-*`) are state-derived and not invented here.
+- Prior runs in this folder were replaced and not carried forward as truth.
+
+## Deliverables
+
+`gate-01`..`gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.

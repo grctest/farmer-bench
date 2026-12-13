@@ -1,45 +1,46 @@
-# Postharvest lines - verification
+# Verification - postharvest lines
 
-## Fixed evidence setup
+## What was done
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime behaviour **not re-probed**: no dispatcher probe authorized; no `bun test`, live provider or lat CLI.
+Source-only audit of the post-harvest line seam (`wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, plus the shared `flower_grading` bench code) in `/workspace/farmer-bench`. No dispatcher probe, no `bun test`, no full check chain, no live model provider. Nothing was modified outside this target folder.
 
-## Verified (source-verified)
+## Persona and evidence setup
 
-- `POSTHARVEST_LINES` (five kinds), `MAX_POSTHARVEST_LINES = 8`, `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7`, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7`.
-- `buildPostharvestLine`, `processHarvestLot`, `advancePostharvestNight`, `disposeExpiredGradedLot`.
-- Night callers in `labor-system.ts:500-501`.
-- `gradedLotSaleGate` call-site inventory: only `market-channels.ts:787` and `community.ts:437`.
-- `get_postharvest_status`, `postharvestAlerts`, postharvest invariants, `computeNav` structures.
+| Item | Value |
+|---|---|
+| Seed | `farmbench-processing-audit-2026` (declared; not executed) |
+| Ruleset | default `standard` |
+| Opening scenario | `standard` single-enterprise farm, one post-harvest line owned, one raw produce lot on hand |
+| Horizon | one 365-day crop year (Year 0, days 1-365, four phases/day) |
 
-## Could not verify
+## Evidence classes
 
-- End-to-end profitability or a terminal 365-day state (no probe).
-- Whether a real seeded run ever reaches capacity limits.
+**source-verified** from current source; **committed-artifact** from committed tests/docs read but not run; **runtime-probed** none; **historical** prior reports for context only.
 
-## Queries/commands used
+## Files and symbols examined
 
-- `grep -rn "advancePostharvestNight" src/farmbench`
-- `grep -rn "gradedLotSaleGate" src/farmbench`
-- `grep -rn "isGradedLotId|gradedSpoiled|GRADED" src/farmbench/engine/elevator.ts src/farmbench/tools/registry/markets-tool-sell-spot.ts src/farmbench/engine/market-sale-paths.ts`
-- Direct reads of `postharvest.ts`, `crop-animal-expansion.ts`, `market-channels.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `observe-alerts.ts`, `invariants-extra.ts`.
+- `src/farmbench/engine/postharvest.ts` (all 818 lines read in the relevant regions: profiles `:45-102`, caps/constants `:160-193`, `kgToLotUnit` `:251-284`, `pruneProcessedDays` `:294-330`, `buildPostharvestLine` `:355-429`, `processHarvestLot` `:427-663`, `advancePostharvestNight` `:676-742`, `disposeExpiredGradedLot` `:745-824`).
+- `src/farmbench/engine/value-added-processing.ts` (`SHELF_LIFE_SPOILAGE_SHARE` `:295`, `gradedLotPriceCentsPerKg` `:426-432`, `gradedLotSaleGate` `:444-470`, `processValueAddedBatch` intake `:724-758`).
+- `src/farmbench/tools/registry/crop-animal-expansion.ts:60-200` (`build_postharvest_line`, `process_harvest_lot`, `get_postharvest_status`).
+- `src/farmbench/tools/registry/market-channels.ts` (`sell_direct` graded gate `:851-870`), `markets.ts` (`sellSpotLot` `:940-1110`), `market-system.ts:1611-1623`, `community.ts:437-457`.
+- `src/farmbench/engine/labor-system.ts:546-547` (Night callers), `scoring.ts:824-831` (NAV), `state/invariants.ts` / `state/invariants-extra.ts:2137-2225` (graded-lot invariants), `observe-alerts.ts:2210-2265`, `observe-views.ts:5070-5095`.
+- `src/farmbench/engine/grade-discounts.ts`, `flower-quality.ts`, `flower-contract.ts` (units and net weights).
+- Catalog: `crops/potato.json` (1,200c/cwt), `crops/pumpkin.json` (4c/lb), `crops/sugar_beet.json` (4,800c/t).
+- Docs: `lat.md/crop-operations.md`, `lat.md/marketing-channels.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`.
 
-## Evidence-class summary
+## Stale premises checked and corrected
 
-- source-verified: all stage matrices and findings.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none used to establish current status.
+1. **"PH-01 is addressed by the single graded gate shared by spot, elevator, logistics and Night outlets"** - not true in current source: `gradedLotSaleGate` is called only from `sell_direct` and the community outlet; spot/elevator/logistics do not read the graded stamps (PH-01).
+2. **"`POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` is the shelf life"** - it is the capacity-ledger window; the graded shelf life is the separate `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7`.
+3. **`buildProcessingLine`/`processValueAddedBatch`/`VAL-LOT`/integer kilograms** - the post-harvest seam uses `buildPostharvestLine`/`processHarvestLot`, `-GRADED` ids and preserved lots/units (PH-08).
+4. **The "packaged bonus unreachable (VF4)" caveat** - `packaged` is schema-admitted (`input-schema-fallbacks.ts:249`) and handler-read (`tools/registry/value-added-processing.ts:131`).
 
-## Enhancement pass
+## Environment limitations
 
-Re-verified without a runtime probe. Re-checked in current source: (a) `POSTHARVEST_LINES` five kinds, the 8-line cap and both window constants (`postharvest.ts:45-101,160-185`); (b) `pruneProcessedDays` as the only window consumer (`:294-321`) and the 3-key invariant (`invariants-extra.ts:138-146`); (c) graded-lot stamping and Night spoilage (`postharvest.ts:577-595,676-742`); (d) `gradedLotSaleGate` call sites (`market-channels.ts:787`; `community.ts:437`) versus `sell_spot` (`markets-tool-sell-spot.ts:607-650`) and the elevator; (e) the premium ledger (`postharvest.ts:557-560,610-631`); (f) the status payload (`crop-animal-expansion.ts:142-196`).
+None. No path returned EIO.
 
-Re-checked and changed: PH-D is invalidated by the status payload's new `gradedLots` block; PH-B is downgraded because the constants are already distinct and documented.
+## What could not be established
 
-Could not re-verify: runtime profitability, capacity saturation, dispatcher outcomes (no probe authorized). Fixed setup remains seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
-
-Grep/read queries used this pass: `gradedLotSaleGate`, `gradedLotPriceCentsPerKg`, `POSTHARVEST_PROCESSING_WINDOW_DAYS`, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, `POSTHARVEST_MAX_RETAINED_DAY_KEYS`, `POSTHARVEST_LABOUR_CENTS_PER_MINUTE`, `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`, `packaged`; direct reads of `postharvest.ts`, `value-added-processing.ts`, `market-channels.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `crop-animal-expansion.ts`, `observe-alerts.ts`, `invariants-extra.ts`.
-
-Evidence-class summary for this pass: source-verified for every disposition; committed-artifact, runtime-probed and historical: none.
+- Fixed-seed 365-day dispatcher behaviour and terminal state (would need an authorised probe).
+- Actual produce supply, harvested lot values and channel availability.
+- Any executed-randomness outcome.

@@ -1,36 +1,26 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12: Profit, invariants and repeatability
 
-**Stage question:** Does a fixed-seed 365-day year reconcile high-draft diesel, maintenance, repairs and lay-up against measured compaction relief and crop response, do condition/compaction/drainage persist, and do invariants/tick/ledger hold?
+Verdict: **Not verifiable** (source-only audit). Technical support is
+source-verified; economic viability is not established.
 
-**Evidence base:** source-verified wiring; economic reconciliation **not performed**.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | **Not verifiable** | not re-probed |
+Declared replay identity (not executed): seed `farmer-bench-audit-subsoiler`,
+ruleset `standard`, opening scenario `default` (40-acre starting lease), horizon
+365 days.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Night tick runs machinery | `engine/tick.ts:87` | source-verified | true |
-| Ledger single cash mutation | `engine/ledger.ts:147` | source-verified | true |
-| Invariants on post-invoke state | `engine/state/invariants.ts:117` | source-verified | true |
-| NAV includes machinery | `engine/scoring.ts:574` | source-verified | true |
-| Deep state persists | `engine/state/field-state.ts:97-99` | source-verified | true |
+| Purchase/high-draft diesel/maintenance/repair/lay-up post once | `src/farmbench/tools/registry/machinery.ts:1267-1285`; scheduler fuel post; `machinery-system.ts:2746-2800`; `machinery-repair.ts:416`; `machinery-system.ts:2530-2545` | Balanced per event | source-verified |
+| Measured compaction relief and crop response | `crop-operations.ts:1925-1945`; `soil-grading.ts:549-551`; `crop-completion-harvest.ts:700` | Wired, magnitude seed-dependent | source-verified (wiring) |
+| Ending NAV reconciles | `scoreFarmRun` `src/farmbench/engine/scoring.ts:1320`; machinery `814-817` | From persisted state | source-verified |
+| Second-year persistence of condition/compaction/drainage | persisted `MachineState`/`FieldState`; `deepCompactionCarryover` `src/farmbench/engine/soil-grading.ts:158-180` | Fields persist; no second year executed | source-verifiable, not proven |
+| Invariants/ledger/tick guards | `assertStateInvariants` `src/farmbench/engine/state/invariants.ts`; `postLedgerEntry` `src/farmbench/engine/ledger.ts`; `runTick` `src/farmbench/engine/tick.ts` | Contracts intact; not driven | source-verified |
+| Entity profitability | none | Not provable from one seed or a reference margin | not established |
 
-## Trace
+## Technical vs economic
 
-`runTick` -> machinery Night pass -> ledger -> `assertStateInvariants` -> `scoreFarmRun` (deep compaction/rooting in soil quality) -> snapshot -> next year.
-
-## Specifics and gaps
-
-- **Economic: not verified.** The high-draft fuel uplift and the modest default relief make the benefit/cost balance seed-dependent; no claim is made.
-- **Technical:** settlement and persistence seams are wired; no double-post found in source.
+- Technical: supported end to end with the gaps in stages 5, 6, 8 and 9.
+- Economic: a deep pass has a measured, persisted benefit but the highest draft
+  fuel and shank wear of the tillage entities. Whether a fixed-seed season
+  profits needs the declared run; it was not executed.

@@ -1,30 +1,28 @@
-# Stage 4 — Signal interpretation
+# Stage 4 - Signal interpretation
 
-Gate: **Fully functional**.
+Question: can the agent combine bid and advice into a concrete sell decision for a specific lot?
 
-Can the agent combine bid and advice into a concrete sell decision for a
-specific lot?
+## Verdict
+
+Partially functional. The agent can form a decision and execute a sale for a named lot, but the bid does not price that sale - `sell_spot` settles at the close - so the bid half of the signal cannot change the outcome.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `manage_markets action=bid` with `lotId` (`market-rhythm.ts:125-180`) |
-| Handler | `spotQuoteForLot(state, lot.id)` then `cashBidCents(..., quote)` (`157-163`) |
-| Engine mutation | none |
-| Scheduler/Night caller | tool-only |
-| Persisted state | lot inventory; herd weights |
-| Observation/alert | `...quote`, `unit`, `bidCents`, `spotQuoteCentsPerUnit`, `spreadCentsPerUnit`, `bidBasis: 'lot-quote'`, `enablingTool: 'sell_spot'` |
-| Ledger/NAV settlement | none, but names the settling tool |
-| Source symbol | `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Bid for a specific lot | `manage_markets action=bid` with `lotId` returns the lot quote, bid, spread and `enablingTool: 'sell_spot'` (`tools/registry/market-rhythm.ts:121-171`) | source-verified | Pass |
+| Known lot required | `UNKNOWN_LOT` otherwise (124-130) | source-verified | Pass |
+| Crop must match the lot | `VALIDATION_ERROR` with reason (136-150) | source-verified | Pass |
+| Ornamental lots refused | `bushelOnlyLotBlock` (131-134) | source-verified | Pass |
+| Concrete sale exists | `sell_spot` tool and engine settlement | source-verified | Pass |
+| Sale pays the bid | `sell_spot` prices from the close (`markets-tool-sell-spot.ts` quote path), not `cashBidCents` | source-verified | **Gap - F03-1** |
+| Weight advice actionable | Returns the class and, on sell, an enabling tool - but no settlement channel | source-verified | Partial (F03-2) |
 
 ## Trace
 
-For a named lot the bid is anchored to the authoritative `spotQuoteForLot`
-rather than a raw market number, and the payload reports the spread between the
-noisy bid and the settleable quote plus the `sell_spot` enabling tool
-(`market-rhythm.ts:157-178`). Non-bushel lots are refused through
-`bushelOnlyLotBlock` (`137-140`). The agent can therefore form a concrete
-"sell this lot at this quote" decision. What it cannot do is execute *at the
-bid* (stage 8).
+For a named lot the tool computes the authoritative quote via `spotQuoteForLot`, wraps it in the seeded bid noise, and reports the spread and `sell_spot` as the enabling tool. The agent can therefore compare bid and quote and decide, and it can execute the sale. What it cannot do is capture the bid: the sale settles at the quote, so a favorable bid is information about the close, not a price the agent can obtain. Weight advice likewise informs a processing decision without changing its price.
+
+## Findings
+
+- **F03-1 (High)** - bid not tradable.
+- **F03-2 (Medium)** - weight advice not priced.

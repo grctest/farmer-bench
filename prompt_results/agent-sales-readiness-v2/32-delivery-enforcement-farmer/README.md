@@ -1,26 +1,34 @@
 # 32 - Delivery enforcement farmer
 
-**Entity:** run one default seed season and one with delivery enforcement, call `sell_spot` in each, and record whether cash required a completed booking and haul. Try to settle without a booking and expect a rejection naming the enabling logistics tool.
+Sales/valuation audit of the delivery-enforcement lens: **does a run-level seam turn spot sales into delivery-required, or do default runs silently settle direct?**
 
-**Lens:** a run-level seam turns spot sales into delivery-required; default runs may silently settle direct.
+## Overall verdict
 
-## Verdict
+**Functional with material defects** - source-verified; no runtime probe was run in this batch.
 
-- **Overall: Partially functional.**
-- **Technical result:** `deliveryEnforcementEnabled` exists and the `sell_spot` DELIVERY_REQUIRED / deferred branches are real. But the run-level setting is **bypassed in the default standard run**: `sell_spot` uses a local `hasDeliveryInfrastructure` helper that omits `configId === 'standard'`, so it computes `enforceDelivery = false` even though `deliveryEnforcementEnabled` returns `true` for a standard run. The sale then settles cash directly with no booking or haul.
-- **Economic result:** the enforced path (when `enforceDelivery: true` is passed or elevator state exists) does gate on delivery; the default run does not. No 365-day run was performed (fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days).
+- The seam exists and is documented as escalate-only: `deliveryEnforcementEnabled` returns true for the standard config and cannot be turned off by a caller (`src/farmbench/engine/market-system.ts:273-304`), and `sell_spot` refuses an undelivered lot with `DELIVERY_REQUIRED` and can book a haul instead (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:342-368`).
+- But `sell_spot` does not use that function to decide. It first checks a private `hasDeliveryInfrastructure` and, when that is false, forces `enforceDelivery = false` (`markets-tool-sell-spot.ts:288-293`, `:85-105`). The default opening state has no `elevator` and a `standard` config id, so the default `--seed 1` run **does settle direct** and `scheduleHaul: true` is silently ignored - exactly the suspected seam.
+- Once a lot is delivered, `sell_spot` can settle it directly, so `settle_elevator` is not the only settlement path when enforcement is on (`tests/unit/engine/physical-delivery-hauling.test.ts:83-104` records this; read, not run).
+- Totals: **1 High, 5 Medium, 3 Low, 0 Critical**. See [findings-and-fixes.md](findings-and-fixes.md).
 
-Note: the prompt's premise "`deliveryEnforcementEnabled` may default off" is **wrong** - it defaults ON for `configId === 'standard'` (market-system.ts:262). The seam is real but caused by a divergent duplicate gate, not a default-off flag.
+## Stage documents
 
-### Enhancement pass
+| Stage (prompt section 3) | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Flag source | [stage-02-flag-source.md](stage-02-flag-source.md) |
+| 3 Sell branches | [stage-03-sell-branches.md](stage-03-sell-branches.md) |
+| 4 Booking dependency | [stage-04-booking-dependency.md](stage-04-booking-dependency.md) |
+| 5 Settlement path | [stage-05-settlement-path.md](stage-05-settlement-path.md) |
+| 6 Default-run probe | [stage-06-default-run.md](stage-06-default-run.md) |
+| 7 Evidence | [stage-07-evidence.md](stage-07-evidence.md) |
+| 8 Settlement and evidence | [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) |
 
-Re-verified by source reading only (no harness run; runtime not re-probed). Verdict unchanged: **Partially functional -> Partially functional**. Counts: **4 confirmed / 0 corrected / 0 invalidated / 1 new**. All four original findings still reproduce. NEW-01 (Medium) was added: a named-but-unknown `lotId` is never rejected, so `preflightLot`/`lot` stay undefined and the delivery gate is skipped before `sellSpot` settles the first matching lot.
+## Supporting documents
 
-## Files
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact file/symbol fixes.
+- [verification.md](verification.md) - evidence classes, checked-in artifacts, documents read and batch limitations.
 
-- [stage-1-2-orientation-flag-source.md](./stage-1-2-orientation-flag-source.md)
-- [stage-3-4-sell-branches-booking.md](./stage-3-4-sell-branches-booking.md)
-- [stage-5-6-settlement-default-probe.md](./stage-5-6-settlement-default-probe.md)
-- [stage-7-8-evidence-settlement.md](./stage-7-8-evidence-settlement.md)
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
+## Fixed evidence setup
+
+The prompt asks for two fixed-seed runs (default and enforcement-enabled) and a probe. This batch's rules forbid running the app, dispatcher probes, tests or a live model provider, so **no run was made and no runtime result is claimed**. Every finding is source-verified or cites a checked-in artifact. Seed 1 is the intended reproduction seed (`docs/reference/scripted-year-baseline.json`, `scenarioSeed: 1`). See [verification.md](verification.md).

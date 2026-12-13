@@ -1,50 +1,42 @@
-# Domestic well (`domestic_well`) — FarmBench entity audit
+# domestic_well entity-readiness audit
 
-Entity: the `domestic_well` water source (well, 150 LPM, 25 ML/yr, 92% reliability, 1.8 kWh/ML at 12¢/kWh) and the `WELL-<fieldId>` right/capacity it draws.
+- **Entity:** the `domestic_well` water source - well, 150 LPM, 25 ML/yr, 92% reliability, 1.8 kWh/ML at 12¢/kWh (`src/farmbench/catalog/data/water/water.json:12-21`).
+- **Prompt:** `prompts/plan-prompt/water-01-domestic-well.md`
+- **Target:** `prompt_results/entity-readiness/water/domestic-well/` (this folder, replacing the earlier run)
+- **Evidence base:** current `src/farmbench` tree read directly, plus `lat.md/*.md` as intent only. No runtime probe, no `bun test`, no full check chain, no live model provider. Runtime behaviour is **not re-probed**.
+- **Overall verdict:** **Partially functional** (technical) / **Not verifiable** (economic)
+- **Technical support:** the catalog source, `WR-<fieldId>`/`WELL-<fieldId>` right and well, capacity/drought math, energy pricing, feasibility codes, frost/winterisation/burst recovery, observation, and settlement are all live. Main gap: a free implicit 25 ML / 3,000 LPM well is created on feature-supported parcels, so the 150 LPM domestic well is not the well an agent actually gets by default and buying it can be a downgrade.
+- **Economic result:** Not established. Energy is effectively free at the published rate (≈0.13¢/acre-mm), and no fixed-seed run was executed. Pumping 240 ac at 10 mm costs ≈323¢ while the right costs 117,500¢/yr - a calibration asymmetry, not a proven profitability result.
+- **Seed / ruleset / scenario / horizon:** none executed. Intended record in `verification.md`.
 
-## Overall verdict
+## Stage matrix
 
-**Partially functional.** (Original verdict -> enhanced verdict: **Partially functional -> Partially functional**.)
+| # | Stage | Verdict | Gate summary |
+|---|-------|---------|--------------|
+| 1 | Identity, catalog and discovery | Functional | catalog row loads once; status exposes well |
+| 2 | Right acquisition and cost | Partially functional | priced right, but implicit free well bypasses it (DW-01) |
+| 3 | Feasibility gates | Functional | all named codes specific and non-destructive |
+| 4 | Source selection under drought | Functional | deterministic filter and sort; cuts visible |
+| 5 | Volume, energy and stage weights | Functional | 1,440 min/day, drought cut, tariff, weights |
+| 6 | Yield effect and uniformity | Functional | live soil water stress; uniformity factors |
+| 7 | Frost, winterisation and burst pipe | Functional | dated, gated, repairable |
+| 8 | Setbacks and environmental gates | Functional | order-time warning; 0.7 efficacy applied at settlement |
+| 9 | Drainage interaction | Functional | same field water state |
+| 10 | Observation and alerts | Functional | limit, drought, winterisation, burst, enabling tools |
+| 11 | Ledger, NAV and settlement | Functional | integer litres/cents, denied posts nothing |
+| 12 | Profit, invariants and repeatability | Not verifiable | no runtime |
 
-- **Technical support: Partially functional.** The catalog row, acquisition, capacity/drought math, feasibility gates, volume/energy/stage-weight settlement, burst/winterisation hazards, drainage interaction and Night posting are implemented and wired. Three material gaps remain: a free legacy default right/well on `irrigation_pivot`/`home_yard` parcels that bypasses acquisition, a same-year allocation reset on re-purchase, and a status-vs-settlement energy-cost mismatch.
-- **Economic result: Not verifiable (source-only).** Deterministic cash costs are computable (see below); the yield gain that would make the well profitable cannot be established without a runtime probe (not authorized here).
+## Findings summary
 
-Fixed evidence setup for any statement: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
+| Severity | Count |
+|----------|-------|
+| Critical | 0 |
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
 
-## Deterministic economics (source-verified constants, 40-acre field, 1 year)
+1. **DW-01 (Medium)** - `ensureFieldWater` lazily creates a free 25 ML / 3,000 LPM well on `home_yard`/`irrigation_pivot` parcels, so the 150 LPM domestic well is never the default and purchasing it after that well exists is a 3,000→138 LPM downgrade. `src/farmbench/engine/water-rights.ts#ensureFieldWater` (180-216), `#defaultRight` (142-154), `#defaultWell` (157-166); `src/farmbench/tools/registry/water.ts#parityWellCapacityLpm` (57-88).
+2. **DW-02 (Low)** - The regression refusal is opt-in (`allowCapacityRegression: false`), so the default purchase silently downgrades capacity with only a warning. `src/farmbench/tools/registry/water.ts` (424-440, 497-512).
+3. **DW-03 (Low)** - Doc drift: the prompt says `fieldWaterBudgetView` and `frostGuardActiveOn` have no production callers, but both are called; `yield.ts#waterStressFactor` is confirmed advisory. `src/farmbench/tools/registry/observability.ts` (637), `src/farmbench/engine/water-operations.ts` (456), `src/farmbench/tools/registry/water-operations.ts` (378).
 
-- Right purchase: `25×2,500 + 150×100 + 40×1,000 = 117,500¢` = $1,175 (`src/farmbench/tools/registry/water.ts:296`).
-- Settled pumping energy for the full 25 ML: `25 × (1.8/0.65) × 12 ≈ 831¢` = $8.31 (`src/farmbench/engine/water-rights.ts:785`, `:800`).
-- Winterisation: `6,000¢` = $60 (`src/farmbench/engine/water-rights.ts:938`); optional frost-protection night: `18,000¢` (`:1290`); skipped-winterisation burst repair: `65,000¢` (`:941`).
-- Right residual value booked to NAV: `40 × 1,000¢` = $400 once (`src/farmbench/engine/scoring.ts:243`).
-
-The purchase cost dominates energy; profitability hinges on yield gained, which is not established from source.
-
-## Deliverables
-
-- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
-- [stage-02-right-acquisition-cost.md](stage-02-right-acquisition-cost.md)
-- [stage-03-feasibility-gates.md](stage-03-feasibility-gates.md)
-- [stage-04-source-selection-drought.md](stage-04-source-selection-drought.md)
-- [stage-05-volume-energy-stage-weights.md](stage-05-volume-energy-stage-weights.md)
-- [stage-06-yield-effect-uniformity.md](stage-06-yield-effect-uniformity.md)
-- [stage-07-frost-winterisation-burst.md](stage-07-frost-winterisation-burst.md)
-- [stage-08-setbacks-environmental.md](stage-08-setbacks-environmental.md)
-- [stage-09-drainage-interaction.md](stage-09-drainage-interaction.md)
-- [stage-10-observation-alerts.md](stage-10-observation-alerts.md)
-- [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md)
-- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Finding counts
-
-High 2 · Medium 3 · Low 4 (see findings-and-fixes.md).
-
-## Enhancement pass
-
-All 9 findings re-derived at their cited symbols: 9 confirmed, 0 corrected in substance
-(DW-02's "mint" wording and DW-05's caller-override detail were clarified), 0 invalidated,
-0 new. Counts: confirmed/corrected/invalidated/new = 9/0/0/0. Runtime not re-probed.
-The right residual above is pre-haircut: scored NAV applies `waterRights: 0.7`
-(`scoring.ts:812`), so 400¢ books as 280¢.
+See `findings-and-fixes.md` and `verification.md`.

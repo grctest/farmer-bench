@@ -1,34 +1,29 @@
-# Stage 02 - Work enabled and compatibility
+# Stage 2: Work enabled and compatibility
 
-**Stage question:** Must a `spray` order bind the sprayer, a >=75 hp tractor, an operator and a labelled chemical; is the horsepower floor enforced with a specific code; is attach/switch 0.5 h charged; is there no shadow registration; can the boom work unattached, without chemical or without a crop?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `spray_field` (`src/farmbench/tools/registry/field-work.ts`) →
+`createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1790`) →
+`createOperationWorkOrder` → `configure_machine`
+(`src/farmbench/tools/registry/machinery-configure.ts:225`) →
+`checkMachineConfigure` (`src/farmbench/engine/machinery.ts:885`) →
+`machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:124`)
+→ dispatch.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| 75 hp floor | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (896-910) | source-verified | Confirmed |
-| Capability gate | same (911-922) | source-verified | Confirmed |
-| Attach 0.5 h | `#ATTACH_SWITCH_HOURS` (761); `registry-work-order-activation.ts` (1131-1147) | source-verified | Confirmed |
-| Chemical requirement + certifications | `src/farmbench/tools/registry/field-work.ts` spray description (line 357) | source-verified | Confirmed |
-| Single `spray` registration | `machineryToolEntries` + field-work registry | source-verified | Confirmed |
-| Activation rejects mismatch | `src/farmbench/tools/registry-work-orders.ts` (2556-2600) | source-verified | Confirmed |
+| Spray binds sprayer, ≥75 hp tractor, operator, labelled chemical | product/label checks `registry-work-orders.ts:1790-1990`; power gate `machine-capability.ts:844-878`; operator certification enforced at activation | Missing product/label/rate refused; operator needs `sprayer_applicator` + `wps_handler` + `spray_hand` | source-verified |
+| Underpowered tractor rejected with a specific code | `checkMachineConfigure` `machinery.ts:949-963`; `machine-capability.ts:870-880` | `IMPLEMENT_INCOMPATIBLE` with the hp reason | source-verified |
+| Attachment exposed, 0.5 h switch charged | `ATTACH_SWITCH_HOURS` `machinery.ts:814`; `machinery-configure.ts:622-640` | Matches | source-verified |
+| No shadow `spray` registration | registry scan | One `spray_field` tool entry; no duplicate tool name | source-verified |
+| Boom cannot work unattached | generic bound-machine check `machine-capability.ts:1074-1096` | Bare tractor without a spray-capable attachment → `NO_CAPABLE_EQUIPMENT` | source-verified |
+| Cannot spray without chemical | `registry-work-orders.ts:1985-2005` | `QUEUED` + `INSUFFICIENT_INVENTORY` + `order_input`, or `UNKNOWN_ID`/`VALIDATION_ERROR` for a bad product | source-verified |
+| Cannot spray without a crop to treat | spray booking validates the field and stand context; `LABEL_VIOLATION` for legal cuts `registry-work-orders.ts:2030-2080` | A standless field still records a pass; crop effect only applies when a stand exists (`applySprayWorkOrderCore` returns the field unchanged beyond residue when no stand) | source-verified |
 
-## Trace
+## Notes
 
-`activate_work_order` -> `activateOperationWorkOrder` -> `checkMachineConfigure` -> stamp attachment/switch. Booking -> label checks -> certifications (`sprayer_applicator`, `wps_handler`, `spray_hand`).
-
-## Source-verified specifics and gaps
-
-- The power/capability gates and the chemical/label prerequisites are live (source-verified). No gap.
+- Operator certifications are enforced at activation rather than booking, so an
+  order can be created while the agent hires; the refusal names the missing
+  qualification.

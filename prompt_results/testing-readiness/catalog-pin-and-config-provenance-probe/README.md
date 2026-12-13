@@ -1,61 +1,43 @@
-# Catalog-pin and configuration-provenance probe
+# Catalog pin and configuration provenance probe
 
-Comparability audit: a run must pin its catalog and behaviour-affecting configuration at
-creation, refuse a mid-season swap, and never share a leaderboard row with a differently
-configured run.
+Comparability audit: a run must pin its catalog and behaviour-affecting
+configuration at creation, refuse a mid-season swap, and never let two
+differently configured runs share one leaderboard row.
 
 ## Verdict
 
-**Partially functional.** The catalog hash is recorded in the run identity and
-`restoreRun` refuses a mismatched catalog, but the *session/replay* path loads the catalog
-from disk and never checks it against the recorded hash. Behaviour-affecting knobs
-(livestock detail, spatial cell size, ruleset) are hardcoded in result provenance rather
-than read from configuration, and the adapter-config digest omits stance, inspection
-probability, difficulty, observability, perturbation and cell size.
-
-`original verdict -> enhanced verdict`: Partially functional -> Partially functional (verdict held on
-re-verification).
-
-**Enhancement pass:** 5 original findings re-verified: 5 confirmed, 0 corrected, 0 invalidated, 1 new
-(NEW-01 Low). See `findings-and-fixes.md`.
-
-## Technical result
-
-- Pin recorded: `facade.ts:223` stores `catalogHash: catalog.hash`.
-- Pin enforced on restore: `facade.ts:262-266` throws `TypeError` on mismatch.
-- Pin NOT enforced in `createSession`: `dispatcher.ts:378-424` uses `run.catalog`
-  directly; `runReplay`/`runReplayResume` pass `catalogHash` from the run meta but the
-  session ignores it (`replay.ts:221-232`, `345-356`).
-- Provenance mislabels config: `results.ts:589-591` writes `rulesetId:'realism_v1'`,
-  `livestockDetail:'cohort'`, `spatialCellM:1` regardless of input, while
-  `resolveRunConfig` stamps `livestock.detail:'individual'` and allows cellM 5/10
-  (`run-config.ts:243`, `122-127`).
-- Drift detection incomplete: `detectAdapterDrift`/`adapterConfigDigest` cover rules,
-  catalog, scoring, engine build, CLI identity, model settings, horizon, season
-  commitment, bundle - not the optional knobs (`bundles.ts:86-116`,
-  `results.ts:680-694`).
-
-## Economic result
-
-A silently repriced replay or a merged leaderboard row can misstate a run's score without
-any ledger error. Not re-probed at runtime.
+**Partially functional.** The catalog is content-hashed at load and the pin is
+recorded in `run_meta`, the run manifest and result provenance; `restoreRun`
+refuses a mismatched hash. But the pin is **not enforced at the real reopen
+seams** (CLI replay, replay-resume, the live human-session restore), because
+those build a session from whatever catalog is on disk and only echo the
+recorded hash. Run identity also omits behaviour-affecting configuration, and
+the scored CLI run persists an opening state built from a different config than
+the run that produced the terminal state.
 
 ## Evidence setup
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm",
-horizon 365 days. Runtime **not re-probed**.
+- Seeds: 1 (and 2 where a second seed is illustrative). Ruleset: `realism_v1`.
+  Opening: canonical standard. Horizon: 365 days.
+- Runtime: **not re-probed**. No model provider, no test suite. Evidence is
+  `source-verified` only; no file outside this target folder was modified.
+- Docs read: `README.md` and the non-test `lat.md/*.md` pages, with
+  `provenance-integrity`, `validity`, `runner-internals`, `design-decisions`,
+  `architecture`, `catalog-loaders` and `persistence-formats` as the
+  load-bearing ones.
 
-## Stages
+## Provenance paths
 
-- [stage-pin-at-creation.md](stage-pin-at-creation.md)
-- [stage-no-hot-swap.md](stage-no-hot-swap.md)
-- [stage-config-in-provenance.md](stage-config-in-provenance.md)
-- [stage-publication-gate.md](stage-publication-gate.md)
-- [stage-replay-uses-pin.md](stage-replay-uses-pin.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Path | Objective |
+| --- | --- | --- |
+| [01-pin-at-creation.md](01-pin-at-creation.md) | `createRun` / `createManagedRun` | 1. Pin at creation |
+| [02-no-hot-swap.md](02-no-hot-swap.md) | reopen seams and in-memory bundle | 2. No hot swap |
+| [03-config-in-provenance.md](03-config-in-provenance.md) | run manifest, identity, opening state | 3. Config in provenance |
+| [04-publication-gate.md](04-publication-gate.md) | V1 fairness, adapter drift, board rows | 4. Publication gate |
+| [05-replay-uses-the-pin.md](05-replay-uses-the-pin.md) | `replay`, `replay --resume`, verify-run | 5. Replay uses the pin |
 
 ## Findings
 
-High 1, Medium 2, Low 2 (original) -> High 1, Medium 2, Low 3 (enhanced: +NEW-01). See
-[findings-and-fixes.md](findings-and-fixes.md).
+Critical 0, High 0, Medium 2, Low 3. See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

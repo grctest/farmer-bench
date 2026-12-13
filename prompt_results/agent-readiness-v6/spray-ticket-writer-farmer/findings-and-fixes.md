@@ -1,67 +1,160 @@
 # Findings and fixes
 
-Ranked. Source-verified in the current tree. No source modified.
+All findings are **source-verified** against current
+`/workspace/farmer-bench/src/farmbench` (2026-12-13). No runtime probe was
+authorized; none is claimed. Prior ids T-01/T-02 are noted only where the
+prompt's re-audit notes map to them.
 
-## T-01 (High) — Blank and vague tickets book and run identically
+## SP-01 (High) - blank/vague tickets book and run like complete ones
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/spray-ticket-terms.ts:528-571` (`extractSprayTicketFields`), `src/farmbench/tools/registry-work-orders.ts:127-143` (`strictPolicyFromInput`), `:1917-1949` (`createSprayWorkOrder` ticket gate), `:145-164` (`withStrictTicketPolicy`).
-- **Why:** all five precision fields are optional; the `INCOMPLETE_TICKET` gate runs only when `ticketPolicy` is `strict`, and `strictPolicyFromInput` defaults to `advisory`. A blank ticket therefore books, activates and settles exactly like a complete one; only the drift multiplier differs at completion. `sprayTicketCompleteness` never gates booking.
-- **Re-verified:** the ticket block is still `registry-work-orders.ts:1917-1949`; the strict gate at `:1920-1949`; `strictPolicyFromInput` `:127-143`; `withStrictTicketPolicy` persists the flag at `:145-164` and `:2138` (source-verified). Corrected scope: "run identically" overstates the defect at settlement. `sprayTicketDriftMultiplier` prices the ticket at completion (`crop-operations.ts:1163-1166`): blank = 1.0, vague = 1.5 (`VAGUE_HOURS_MULTIPLIER`, `task-assignments.ts:202`), complete or specific = 0.75, complete + confirmed read-back = 0.5 (`spray-ticket-terms.ts:169-185`). Also, `strictTicketPolicy` is not write-only: `runScheduler` uses it to pause an order when the stop cutoff is exceeded during dispatch or activation (`scheduler/index.ts:627-660`, `:996-1010`, `:1304-1324`). The defect is therefore the **advisory default**, which books a blank/vague ticket and leaves the stop rule unenforced until after-the-fact pricing.
-- **Exact fix:** make completeness a booking gate for at least `stopRule` + `mapRef` (or default `ticketPolicy` to `strict` for `spray_field`), returning `INCOMPLETE_TICKET` with `missing` and `enablingTool: spray_field`. Keep a documented opt-out for low-stakes passes.
-- **Positive regression:** `spray_field` with no ticket fields returns `INCOMPLETE_TICKET` naming `mapRef, bufferM, stopRule, rateCardId, readBack`.
-- **Negative regression:** a fully specified ticket with confirmed read-back books and its drift odds are 0.5× the blank-ticket odds.
+- **Evidence.** `extractSprayTicketFields` treats every ticket field as
+  optional (`spray-ticket-terms.ts:528-571`); the completeness verdict is
+  consulted only when `strictPolicyFromInput(input,'ticketPolicy')` is
+  `'strict'` (`registry-work-orders.ts:1920-1949`), and
+  `strictTicketPolicy` is stamped only in that branch
+  (`registry-work-orders.ts:145-164, 2138`). Prior T-01.
+- **Impact.** The persona's core control has no default teeth; a blank
+  ticket passes every gate except the label checks that are independent of
+  the ticket.
+- **Fix.** In `createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts`),
+  require at least a `stopRule` and a positive `bufferM` for every spray
+  order, or default `ticketPolicy` to strict for `spray_field` while keeping
+  an explicit `ticketPolicy: 'advisory'` opt-out. Reuse
+  `scoreSprayTicketInstruction` rather than a second check.
+- **Positive regression.** A `spray_field` call with product and rate but no
+  ticket is refused with `INCOMPLETE_TICKET` naming `stopRule`; adding all
+  five precision fields books `OK`.
+- **Negative regression.** A legacy scripted run that passes
+  `ticketPolicy: 'advisory'` books exactly as today (hash unchanged).
 
-## T-2 (Medium) — Vague-ticket rework hours have no consumer
+## SP-02 (Medium) - instruction wording never reaches spray drift pricing
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/spray-ticket-terms.ts:222-238` (`sprayTicketReworkHours`).
-- **Why:** a grep over `src/farmbench` finds only the definition; no caller feeds it into labour hours, cost or scheduling. The documented vague-ticket rework cost is therefore not an implemented loop.
-- **Re-verified:** definition at `spray-ticket-terms.ts:222-238`; the only match in `src/farmbench` is that definition (source-verified).
-- **Exact fix:** call `sprayTicketReworkHours` from spray completion (or the scheduler capacity path) and charge the hours to the operator/day or the rebook cost; or delete the helper and its doc claim.
-- **Positive regression:** a vague ticket at completion adds the drawn rework hours to the worker/day record.
-- **Negative regression:** a specific ticket adds zero rework hours.
+- **Evidence.** `crop-operations.ts:1215-1218` calls
+  `sprayTicketDriftMultiplier({fieldId, effectData})` with no
+  `instructionText`; `applySprayTicketDriftTerm` (`spray-ticket-terms.ts:188-215`)
+  has no caller. Prior T-02.
+- **Impact.** A well-written but incomplete ticket is scored on the empty
+  string and lands in the 1.5 "vague" tier; wording cannot earn 0.75.
+- **Fix.** Pass `instructionText: order.instructionText` at
+  `src/farmbench/engine/crop-operations.ts:1215` and settle through
+  `applySprayTicketDriftTerm` so the multiplier and base probability stay in
+  one helper.
+- **Positive regression.** Two orders with identical fields, one with a
+  20-word instruction naming field and cutoff and one with "spray it", yield
+  multipliers 0.75 and 1.5 respectively.
+- **Negative regression.** An order with no instruction text keeps the
+  current 1.5 vague outcome.
 
-## T-3 (Medium) — Read-back identity and day are not validated or consumed
+## SP-03 (Medium) - stop cutoff is unbounded and self-declared
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/spray-ticket-terms.ts:106-108` (`isReadBackConfirmed`), `:480-521` (`parseSprayReadBack`).
-- **Why:** the parser accepts `day` and `operatorId`, but completeness and the drift multiplier only look at `confirmed`. A read-back claiming confirmation with a wrong day or a non-existent operator receives the full 0.5 drift benefit, so read-back is an unchecked caller assertion.
-- **Re-verified:** `isReadBackConfirmed` `:106-108`; `parseSprayReadBack` `:480-521` (the original cited `:500-520` is now the day/operator parsing tail); `sprayTicketCompleteness` `:66-103`. The only other consumer of the read-back is `certifications.ts:316-319`, which also checks only `readBack?.confirmed === true` for the low-drift pollinator certificate; `day` and `operatorId` have no consumer anywhere (source-verified).
-- **Exact fix:** when scoring, require `readBack.day === order day` and `readBack.operatorId` to name the bound operator (or omit both fields from the schema). Return a specific code such as `READ_BACK_MISMATCH`.
-- **Positive regression:** read-back with the correct day/operator yields multiplier 0.5.
-- **Negative regression:** read-back with day+1 or an unknown operator yields no read-back credit and a `READ_BACK_MISMATCH` warning.
+- **Evidence.** `parseSprayStopRule` accepts any finite non-negative cutoff
+  (`spray-ticket-terms.ts:436-477`); no label wind, rainfast or forecast
+  authority is consulted at booking or completion.
+- **Impact.** `windKphMax: 999` makes a breach impossible, so stop-breach
+  pricing and the compliance follow-up never fire.
+- **Fix.** In `parseSprayStopRule`, cross-check against
+  `CROP_PROTECTION_LABELS[productId].windMph`-derived limits (or the strict
+  label wind reason) and refuse cutoffs above the label authority; persist
+  the effective cutoff in `effectData` and read it in
+  `get_spray_stop_status` by `orderId`.
+- **Positive regression.** A cutoff above the label wind limit is refused with
+  the label value; a cutoff at or below it books.
+- **Negative regression.** A ticket with no cutoff still books in advisory
+  mode.
 
-## T-4 (Low) — Read-back day rejects day 0 but accepts any later day
+## SP-04 (Medium) - caller buffer buys drift immunity
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/spray-ticket-terms.ts:500-507`.
-- **Why:** validation is only `isSafeInteger && >= 1`; it neither bounds the day to the run horizon nor compares it to the order. This is the schema half of T-3 and is listed separately for the parser fix.
-- **Re-verified:** `spray-ticket-terms.ts:502-507` (source-verified).
-- **Exact fix:** validate `1 <= day <= TICKS/365 horizon` at parse and defer identity to T-3.
-- **Positive regression:** current-day read-back parses.
-- **Negative regression:** day 100000 is refused.
+- **Evidence.** `bufferM` is only checked finite and non-negative
+  (`spray-ticket-terms.ts:535-545`), then replaces the label buffer in
+  geometry (`crop-interventions.ts:356-363`); a target inside the buffer gets
+  zero deposition (`weather.ts:1641`), while label legality checks the label
+  buffer (`application-constraints.ts:624`).
+- **Impact.** A huge buffer suppresses every neighbour complaint without
+  maintaining any real setback.
+- **Fix.** Clamp `bufferM` to the label buffer (or the nearest-neighbour
+  distance) in `extractSprayTicketFields` or `createSprayWorkOrder`, and echo
+  an over-large value in `ignoredArgs`.
+- **Positive regression.** `bufferM: 1e9` is clamped to the label buffer and
+  the deposited factor matches the label-buffer run.
+- **Negative regression.** A legitimate larger voluntary buffer within the
+  nearest-neighbour distance is honored.
 
-## New findings (enhancement pass)
+## SP-05 (Low) - read-back day/operator not validated
 
-### NEW-01 (Medium) — Caller-supplied ticket buffer can zero out drift exposure
+- **Evidence.** `parseSprayReadBack` stores `day` and `operatorId`
+  (`spray-ticket-terms.ts:500-520`); `sprayTicketCompleteness` only reads
+  `confirmed` (`spray-ticket-terms.ts:106-108`).
+- **Impact.** A read-back can be claimed by anyone for any day and still earn
+  the 0.5 tier.
+- **Fix.** In `createSprayWorkOrder`, compare `readBack.day` with the
+  scheduled day and `readBack.operatorId` with the bound operator; downgrade
+  or refuse on mismatch.
+- **Positive regression.** A read-back naming the bound operator and the spray day counts.
+- **Negative regression.** A mismatched read-back is ignored and the ticket scores 0.75.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/spray-ticket-terms.ts:535-545` (`extractSprayTicketFields` buffer validation), `src/farmbench/engine/crop-interventions.ts:356-364` (`sprayPassGeometry` input), `src/farmbench/engine/weather.ts:1596-1603` (`driftDepositionFactor`).
-- **Why:** the ticket `bufferM` is validated only as finite and non-negative, then used as the base setback for drift geometry. `driftDepositionFactor` returns 0 whenever the target distance is at or inside the buffer. A ticket writer can therefore claim an arbitrarily large buffer (e.g. `bufferM: 1e9`) and suppress every neighbour drift complaint without changing the actual application. The label buffer is the legal floor, but the ticket value overrides it in this path (`effectData.bufferM ?? CROP_PROTECTION_LABELS[...]?.bufferM ?? 0`), and the pollinator certificate only requires `>= 15` (`certifications.ts:303-317`).
-- **Exact fix:** clamp the ticket buffer to the catalog label buffer (or reject values above it), and validate it against the actual field-to-sensitive-neighbour distance before use; use the label buffer as the geometry authority and treat the ticket value as an additional no-spray constraint that cannot exceed what is physically applied.
-- **Positive regression:** a ticket buffer equal to the label buffer produces the same deposition as a ticket with no buffer.
-- **Negative regression:** a ticket buffer larger than the nearest sensitive neighbour distance is rejected (or clamped with an explicit warning) instead of zeroing deposition.
+## SP-06 (Low) - mapRef/rateCardId have no consumer beyond scoring
 
-## Enhancement pass summary
+- **Evidence.** They are persisted in `effectData` (`registry-work-orders.ts:2137`)
+  and read only by `sprayTicketCompleteness` (`spray-ticket-terms.ts:79-92`).
+- **Impact.** They are documentation fields, not controls.
+- **Fix.** Either surface them in the verification packet
+  (`sprayTicketsForAudit`) and observation, or document them explicitly as
+  completeness-only in the tool schema.
+- **Positive regression.** `get_spray_stop_status`/verification returns the ticket's map ref.
+- **Negative regression.** Omitting them keeps today's behavior.
 
-| Finding | Disposition |
-| --- | --- |
-| T-01 | Confirmed - booking gate still strict-only; scope corrected (drift odds differ, strict mode also arms scheduler stop pauses) |
-| T-2 | Confirmed - still no caller |
-| T-3 | Confirmed - read-back day/operator still unconsumed |
-| T-4 | Confirmed - day has no upper bound |
-| NEW-01 | New - ticket buffer is caller-trusted in drift geometry |
+## SP-07 (Low) - sprayTicketReworkHours has no caller
 
-Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not
-re-probed; all dispositions are source-verified.
+- **Evidence.** `spray-ticket-terms.ts:222-238`; no reference outside the file.
+- **Fix.** Wire it to the completion rework charge (or delete it).
+- **Positive regression.** A vague ticket's rework hours are seeded, deterministic and charged once.
+- **Negative regression.** A specific ticket returns 0.
+
+## SP-08 (Medium) - pause advice encourages raising the cutoff
+
+- **Evidence.** `scheduler/index.ts:1076-1080` and `1390-1410` message:
+  "reschedule or raise the ticket cutoff then resume_work_order".
+- **Impact.** Stop discipline is undermined and a raised cutoff leaves no
+  record.
+- **Fix.** Change the message in `src/farmbench/engine/scheduler/index.ts`
+  to advise rescheduling and, if a cutoff changes, require a recorded ticket
+  amendment.
+- **Positive regression.** Message names `resume_work_order` after reschedule.
+- **Negative regression.** Existing resume behavior is unchanged.
+
+## SP-09 (Low) - in-flight stop pause is caller-flag-only
+
+- **Evidence.** `strictStopRuleBreach` returns early unless
+  `order.strictTicketPolicy === true` (`scheduler/index.ts:643-663`).
+- **Fix.** Same as SP-01: make the stop rule enforced by default.
+- **Positive regression.** An advisory-flagged order still pauses on a breached cutoff.
+- **Negative regression.** An order with no cutoff is never paused.
+
+## SP-10 (Medium) - applicator skill does not change spray execution
+
+- **Evidence.** `workerSkillFactor` is consumed by harvest
+  (`crop-completion-harvest.ts:1263`) and milking (`registry-livestock.ts:1754`);
+  the spray path uses certification gates only. The prompt's own warning
+  ("do not assume a harvest/task skill factor is a spray caller") is
+  confirmed.
+- **Impact.** Execution quality is flat across skill once certified.
+- **Fix.** Feed `workerSkillFactor(state, order.operatorId)` into
+  `sprayCoverageEfficacy` (e.g. as a bounded `setupFactor` term) in
+  `src/farmbench/engine/crop-operations.ts:1072`.
+- **Positive regression.** A 0.9-skill operator has higher efficacy than a 0.5-skill one on identical state.
+- **Negative regression.** Owner-only runs with no worker seam keep factor 1.
+
+## SP-11 (High, economic/product) - ticket-quality edge is only probabilistic standing
+
+- **Evidence.** The only monetary ticket channels are the 3,000 c stop penalty
+  and lottery fines (`crop-operations.ts:1237-1294`;
+  `compliance.ts:876-897`); drift itself only moves standing
+  (`community.ts#recordDriftComplaint`).
+- **Impact.** The persona's edge is expected-loss reduction, and a blank ticket
+  is free unless a complaint fires. Profitability is not established.
+- **Fix (product).** Decide whether standing loss should translate into
+  priced terms on the next spray/sale (it already does through
+  `communityTermsMultiplier`) and publish a calibration note; no code mint is
+  implied.
+- **Positive regression.** A fixed-seed season with complete tickets shows strictly lower complaint count and no breach penalty versus blank tickets.
+- **Negative regression.** A season with no neighbours shows identical NAV for both arms.

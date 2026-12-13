@@ -1,29 +1,39 @@
 # Stage 8 - Failure modes and recovery
 
-Rejections are specific and non-destructive; gaps are the absent duplicate-batch idempotency and the missing enabling tool on a blocked `sell_product`.
+**Prompt claim.** Enumerate insufficient raw lot, the six-line cap, a caller-supplied price, a stale lot, a blocked lien sale and a duplicate batch. Verify each rejection is specific, non-destructive and recoverable without minting cash or lots.
+
+**Stage verdict: Partial.**
 
 ## Evidence matrix
 
-| Scenario | Behaviour | Source symbol (file:line) | Class |
-|---|---|---|---|
-| Insufficient raw lot | `INVALID_QUANTITY` | `value-added-processing.ts:632`, `:641-643` | source-verified |
-| Six-line cap | `RECORD_CAP_EXCEEDED` | `value-added-processing.ts:555-557` | source-verified |
-| Caller price | echoed `ignoredArgs` | `tools/registry/value-added-processing.ts:133-146` | source-verified |
-| Stale lot | `EXPIRED_PRODUCT`; dispose path | `value-added-processing.ts:443`, `:1003-1077` | source-verified |
-| Lien sale | `SALE_REQUIRES_LIEN_RELEASE` + `release_lien` | `market-channels.ts:742-758` | source-verified |
-| Duplicate batch | **no guard** | `value-added-processing.ts:619-915` | source-verified |
-| Capacity | `CAPACITY_EXCEEDED` with data | `value-added-processing.ts:684-693` | source-verified |
-| Funds | `INSUFFICIENT_FUNDS` | `value-added-processing.ts:754-756` | source-verified |
-| No provenance | `NO_PROVENANCE` | `value-added-processing.ts:761-763` | source-verified |
-| Withdrawal | `WITHDRAWAL_BLOCKED` / `WITHDRAWAL_ACTIVE` | `value-added-processing.ts:663-672`, `:457-467` | source-verified |
-| sell_product blocked | no `enablingTool` | `markets.ts:865-867` | source-verified |
+| Failure | Source path | Code | Non-destructive | Recoverable |
+|---|---|---|---|---|
+| Unknown line / raw lot | `value-added-processing.ts:731-736` | `UNKNOWN_ID` | yes | build/acquire |
+| Zero/negative lot | `:737` | `INVALID_QUANTITY` | yes | acquire |
+| Wrong raw product | `:749-758` | `UNKNOWN_PRODUCT` | yes | use accepted produce id |
+| Withdrawal active (meat inputs) | `:768-777` | `WITHDRAWAL_BLOCKED` | yes | wait / clean herd |
+| Capacity used | `:788-798` | `CAPACITY_EXCEEDED` + remaining kg | yes | next day |
+| Batch cap 24 | `:800-802` | `RECORD_CAP_EXCEEDED` | yes | sell/dispose |
+| Insufficient cash | `:854-860` | `INSUFFICIENT_FUNDS` | yes | borrow/sell |
+| No provenance | `:865-867` | `NO_PROVENANCE` | yes | acquire valued lot |
+| Build without cash | `:663-665` | `INSUFFICIENT_FUNDS` | yes | borrow |
+| Repeat build | `:657-659` | `ALREADY_INSTALLED` | yes | use owned line |
+| Six-line cap | `:660-662` | `RECORD_CAP_EXCEEDED` | yes | by design |
+| Caller price | echo (`tools/registry/value-added-processing.ts:149-161`) | `OK` + `ignoredArgs` | yes | none |
+| Stale lot at sale | `finishedGoodSaleGate` (`:533-548`) | `EXPIRED_PRODUCT` | yes | dispose |
+| Lien-blocked sale | `market-channels.ts:813-825`, `markets.ts:197-201` | `SALE_REQUIRES_LIEN_RELEASE` | yes | release |
+| Expired graded lot at intake | no guard (`:735-758`) | `OK` - laundered | **no** | not recoverable; FZ-03 |
+| Duplicate batch | no guard (`:884-889`) | `OK` - second batch | **no** | not recoverable; FZ-06 |
+| Oversized direct quantity | `market-channels.ts:601-607`, `markets.ts:1009-1011` | `HARNESS_ERROR` | state unchanged | retry smaller; FZ-08 |
+| Spoiled first lot at `sell_product` | `markets.ts:179-180`, gate `:228` | `EXPIRED_PRODUCT` | yes | dispose; no lot selector (FZ-07) |
 
-## Analysis
+## Trace
 
-- Failures return the unchanged state; no cash or lots are minted.
-- F-FREEZING-07 (Low): retries are bounded by capacity/stock but not idempotent.
-- F-FREEZING-04 (Medium): a spoiled first lot blocks the product sale without a hint.
+Rejections return `{ok:false, code}` and handlers return the original state (`tools/registry/value-added-processing.ts:101-104`, `:139-141`, `:310-312`); guards precede mutations. The two non-rejection escapes are the silently accepted expired graded lot and the unguarded duplicate batch.
 
-## Stage verdict
+## Findings
 
-Partially functional.
+- FZ-03 (High): expired graded lot accepted.
+- FZ-06 (Medium): duplicate batch not idempotent.
+- FZ-07 (Medium): `sell_product` first-lot blocking.
+- FZ-08 (Medium): oversized direct sale -> `HARNESS_ERROR`.

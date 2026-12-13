@@ -1,19 +1,35 @@
-# Stage 5 — Uniqueness
+# Stage 5 - Uniqueness
 
-Confirm duplicate ids are collapsed without losing distinct alerts.
+## Contract
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `selectPromptAlerts` (prompt.ts:275) |
-| Reachable | Pass | prompt assembly |
-| Executed | Not re-probed | — |
-| Effective | **Partial** | dedup only in the prompt; `Observation.alerts` keeps duplicates (F06-1) |
-| Observable/recoverable | Pass | highest severity wins (ranked first) |
-| Settled/durable | n/a | read-only |
-| Repeatable/economical | Pass | Set-based |
+Duplicate ids must be collapsed without losing distinct alerts.
 
-- Prompt path: sort by priority, then `Set`-filter by id (prompt.ts:280-290).
-- Engine path: no dedup (observe.ts:3511-3519).
-- Distinct alerts are preserved by the Set; only duplicate ids are removed.
-- Source symbol: `src/farmbench/providers/prompt.ts#selectPromptAlerts`.
-- Evidence class: source-verified.
+## What works (source-verified)
+
+- The prompt-level `selectPromptAlerts` sorts by severity then id and filters
+  by a `seen` id set, so the highest-severity row for an id survives and exact
+  duplicates are dropped (`src/farmbench/providers/prompt.ts:277-293`).
+- `byId` is a deterministic code-unit comparison, so equal-id rows sort
+  adjacently and collapse predictably (`observe-alerts.ts:4082-4087`).
+
+## What is broken or missing
+
+- **A-01 (Medium):** the `Observation.alerts` surface itself performs no
+  de-duplication. `buildObservation` concatenates four groups and sorts
+  (`engine/observe.ts:3964-3972`); nothing asserts id uniqueness, and there is
+  no invariant for alert ids (unlike notices, `state/invariants.ts:1299-1302`).
+  A duplicate id from two feeds remains twice in `get_observation` output and
+  in any consumer that counts or hashes the list.
+- When duplicates carry different messages or enabling tools, the prompt keeps
+  the first after severity sort; the observation keeps both, so the tool and
+  prompt surfaces disagree.
+
+## Evidence
+
+| Claim | Source |
+| --- | --- |
+| Prompt dedup | `providers/prompt.ts:277-293` |
+| No observation dedup | `engine/observe.ts:3964-3972` |
+| Deterministic id order | `observe-alerts.ts:4082-4087` |
+
+Observed duplicate rate in a seeded run: **not re-probed**.

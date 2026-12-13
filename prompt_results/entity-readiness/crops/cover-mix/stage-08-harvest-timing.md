@@ -1,6 +1,6 @@
-# Stage 8 — Harvest timing: right, "too early", "too late" (termination)
+# Stage 8 — Harvest timing: right, "too early", "too late"
 
-**Stage question:** Is spring termination the "harvest", is the termination window published, does termination bond a machine/labour and change soil/residue state, and is grazing a real alternative?
+**Stage question:** For a terminated cover, is the spring termination window published, does termination bond a machine or labour and change soil/residue state, and is grazing a real alternative?
 
 ## Gate verdicts
 
@@ -10,36 +10,32 @@
 | Reachable | Pass | source-verified |
 | Executed | Pass | source-verified |
 | Effective | Partial | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
+| Observable & recoverable | Partial | source-verified |
+| Settled & durable | Partial | source-verified |
 | Repeatable & economical | Partial | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Termination is the harvest | `cover_mix.json` `harvest.kind:'season'`, `season:'spring'`; bulletin `observability.ts:1836-1840` (`harvestMeans:'termination_or_grazing'`) | source-verified | confirmed |
-| Window published | `observability.ts:1108-1114` (startDay 60, endDay 151) | source-verified | confirmed |
-| `terminate_crop` creates work order | `src/farmbench/tools/registry/field-work.ts:558` (`terminate_crop` → `createTerminateWorkOrder`) | source-verified | confirmed |
-| `terminate_intercrop` engine | `intercropping.ts:432` | source-verified | confirmed |
-| Minimum termination age | `intercropping.ts:93` (`INTERCROP_MIN_TERMINATION_AGE_DAYS = 30`), `:445` | source-verified | confirmed |
-| Termination changes soil/residue | `intercropping.ts:456-470`; `crop-operations.ts:1440-1455` | source-verified | confirmed |
-| Grazing alternative | `intercropping.ts:255` | source-verified | confirmed (herd-gated) |
-| Service credit only on cropStand path | `crop-operations.ts:1461-1507` | source-verified | **seam split** |
-| No month enforcement | `registry-work-order-harvest.ts:326-345` (only date_range gated) | source-verified | partial |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Termination window published (spring, day 60-151) | `src/farmbench/tools/registry/observability.ts` (`terminationWindow`), `src/farmbench/engine/observe-views.ts` ~2855-2861 | source-verified | confirmed |
+| Window is not enforced by the terminate tool | `src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder` (only stand eligibility, no day gate) | source-verified | **CM-10 (Low)** |
+| Termination requires a work order with a machine/operator binding | `src/farmbench/engine/scheduler/machine-capability.ts` ~309, ~530 (`terminate_cover` in machine paths) | source-verified | confirmed |
+| Termination deposits residue and N | `src/farmbench/engine/crop-operations.ts#applyCoverTermination` | source-verified | confirmed |
+| Service credit is granted in full regardless of biomass at termination | `applyCoverTermination` posts `COVER_MIX_SERVICE_CREDIT_CENTS_AC × acres` whenever a cover stand terminates and the field-year watermark is clear | source-verified | **defect (CM-03, High)** |
+| N credit scales with biomass (too-early penalty) | `applyCoverTermination` (`biomassFraction` into `38 × 1.12085 × fraction`) | source-verified | confirmed |
+| Grazing is an alternative with manure/biomass effects | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | source-verified | confirmed |
+| Grazing unreachable without a herd | `src/farmbench/tools/registry/intercropping.ts` line 53 | source-verified | CM-07 |
+| Late termination delays the following crop | shared phase clock / planting window | source-verified | confirmed (by calendar) |
+| Seed-set/regrowth risk after late termination is modelled | no explicit weed conversion on late termination; stand is removed | source-verified | **partial** |
 
-## Full trace
+## Trace
 
-`terminate_crop` → `createTerminateWorkOrder` (`terminate_cover`) → scheduler binds machine/operator → completion `applyCoverTermination` (`crop-operations.ts:1327`) → soil N + residue + service credit → `terminateIntercrop` if an intercrop exists (`crop-operations.ts:1573`) → field status.
-
-## Source-verified specifics
-
-- Both termination routes change persisted soil/residue state; neither is a mere notice.
-- The window (day 60–151) is published so the agent can time termination.
-- Late termination cost is indirect (the cover can set seed/regrow), not a modelled penalty.
+Stand reaches spring regrowth → `get_field_status` shows the window and `nextTool: 'terminate_crop'` → `terminate_crop` creates a `terminate_cover` work order (machine/operator bound) → scheduler completes it → `applyCoverTermination` removes the stand, banks N (biomass-scaled), residue and the flat 0.85 seedbank factor, and posts the service credit once per field-year.
 
 ## Gaps
 
-- The dedicated `terminate_intercrop` tool posts no service credit; only the work-order path does (CM-SEAM-H1).
-- The termination window is not a hard gate.
+- CM-03: "too early" termination is penalised only in the N credit; the headline 5,000¢/ac service credit is full value at any biomass, so terminate-at-emergence is strictly profitable (seed expense fallback is also zero, CM-08). This is the economic exploit the prompt asks to check.
+- Late termination becoming a weed is not modelled; the stand is simply removed.
+- Grazing is not reachable for a no-herd persona (CM-07).
 - No runtime probe.

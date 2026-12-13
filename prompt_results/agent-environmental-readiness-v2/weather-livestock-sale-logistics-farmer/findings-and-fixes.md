@@ -1,99 +1,152 @@
-# Findings and fixes — weather-livestock-sale-logistics farmer
+# Findings and fixes - weather livestock sale logistics
 
-Severity-ranked. Each finding names the exact file/symbol and the fix.
-Enhanced in place: original IDs and text kept; corrections annotated.
+Fresh source-only audit. Every finding is source-verified at file/symbol level
+in the current tree. No runtime probe, dispatcher probe or live model provider
+was run (RULES.md), so no finding claims a runtime outcome. Carried items were
+re-checked against current source.
 
-## Summary
+Summary: **1 High, 1 Medium, 6 Low**.
 
-| Severity | Original | Enhanced |
-| --- | --- | --- |
-| Critical | 0 | 0 |
-| High | 0 | 0 |
-| Medium | 2 | 2 |
-| Low | 3 | 4 |
+## SL-01 - A missed pickup's discount never posts a loss, so NAV/profit keep the full receivable
 
-## Medium
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock.ts` (`700-725`);
+  `src/farmbench/engine/market-system.ts#settleProcessingItems` (`1152-1190`);
+  `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`1498-1510`);
+  `src/farmbench/engine/scoring.ts` (`845, 933, 992, 1015, 1093`)
+- Why: the sale books `receivables` at full revenue. The miss cuts the
+  scheduled `amountCents`; later settlement credits receivables only by the
+  reduced amount. No entry writes off the difference, and receivables counts in
+  NAV at par. Profit is a NAV difference, so the discount has zero effect on
+  the score - only cash is lower and later. The `PROCESSOR_PICKUP_MISSED`
+  notice claims a payment cut the books never recognize.
+- Exact fix: on a miss, post a balanced loss entry (`livestock_sales` or a new
+  `pickup_shortfall` debit, `receivables` credit) for
+  `amount - reducedAmount`, and reduce the receivable record; keep the
+  reschedule.
+- Regression, positive: after a miss, terminal NAV is lower by exactly the
+  penalty, the loss is in the ledger, and the receivable matches the remaining
+  scheduled item.
+- Regression, negative: a pickup that is not missed leaves the receivable and
+  NAV unchanged and the sale ledger entry byte-identical.
 
-### M1 — Miss penalty shrinks a receivable without posting a loss
+## SL-02 - No pre-emptive reschedule or cancel of a booked processor pickup
 
-- **Where:** `src/farmbench/engine/livestock.ts` (Night reschedule writes `amountCents: reducedAmount`); `src/farmbench/engine/market-system.ts#settleProcessingItems` (credits `receivables` by the reduced amount).
-- **Problem:** At sale, `sellLivestockProduct` debits `receivables` by the full `revenueCents`. After a miss, only `reducedAmount` is ever collected. The difference remains as an unexplained receivable balance and no loss/expense entry is posted, so the ledger overstates receivables and P&L does not reflect the weather discount.
-- **Fix:** When reducing the item, post a balanced write-off for the penalty: debit a loss account (e.g. `livestock_sales` or a dedicated `pickup_delay_loss`) and credit `receivables` by `amount - reducedAmount`, on the miss notice's clock. Alternatively, decrement the receivable at the same time the item amount is reduced, keyed to `item.id` so a retry is idempotent. Add a unit test asserting `receivables` returns to zero after settlement of a missed item.
-- Re-verified: `registry-livestock-sales.ts:1343-1348` (receivables debit at full revenue); `livestock.ts:702-724` (amount reduced, no ledger entry); `market-system.ts:1022-1052` (settles reduced amount) (source-verified).
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  (`555-566, 1443-1467`); `src/farmbench/tools/livestock/lifecycle-verbs.ts`
+  (`83-95`); no reschedule tool (the automatic +3 days is
+  `engine/livestock.ts:707-723`)
+- Why: `pickupDay` is fixed at booking. The agent can see the pickup risk but
+  has no action to move or cancel the pickup, so it cannot act on the weather
+  signal - the timing edge is decided blind at booking time. The lifecycle
+  guide lists only booking as the pickup path.
+- Exact fix: add a reschedule action accepting a scheduled item id and a new
+  absolute day (validated against capacity) that updates
+  `dueDay`/`dueYearIndex`; optionally a cancel that reverses the receivable and
+  restores head.
+- Regression, positive: an agent that sees a high-risk band can move the
+  pickup out of the heat wave and avoid the miss.
+- Regression, negative: without a reschedule call the automatic miss path is
+  unchanged.
 
-### M2 — `CAPACITY` pickup misses are arbitrary, and no pre-emptive reschedule exists
+## SL-03 - `processorPickupRisk` reads actual future weather, not the forecast
 
-- **Where:** `src/farmbench/engine/livestock-health.ts#processorPickupOutcome` (no capacity input); `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` / `manage_livestock action:processor_queue` (no reschedule action).
-- **Problem:** A non-weather, non-welfare miss is labelled `CAPACITY` even though no processor capacity is consulted, so the agent cannot manage queue to avoid it. Separately, an agent cannot move an already-booked pickup before a forecast heat/rain event; it can only choose `pickupDay` at sale time or eat the miss.
-- **Fix:** Pass `processorCapacityForState(state)` / `processorBookedHead` into `processorPickupOutcome` and only allow a `CAPACITY` reason when the day is over capacity. Add a `manage_livestock action:reschedule_pickup` (or a `manage_predation`-style tool) that re-dates a `processing` item before its due day, priced by an admin fee, so dodging a forecast is a real, bounded decision.
-- Re-verified: `livestock-health.ts:399-465` (no capacity input; `CAPACITY` is the residual label at `:450-456`); `registry-livestock-depth.ts:97-137` (`processor_queue` is read-only); `livestock-processing.ts:146,193` (`processorCapacityForState`, `processorBookedHead`) (source-verified).
-- **Improved fix:** also gate at booking time - `sellLivestockProduct` books the pickup without calling `processorCapacityGate` (the gate is used only by the queue/delivery tools, `registry-livestock-depth.ts:105`), so a sale can schedule an already-over-capacity slot. Regression: an over-capacity day rejects or re-dates the booking with the enabling tool named; an under-capacity day is unchanged.
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/registry/foundation.ts` (`327-350`)
+- Why: the band is computed from `weatherForStateRead` at the future due day -
+  ground truth - rather than `forecastWeather` with its skill-limited error.
+  The displayed risk can be perfect while the agent's forecast-based plan is
+  not, and it is inconsistent with the forecast the agent can query.
+- Exact fix: compute the band from `forecastWeather` at a clamped 0-7 day
+  horizon and mark it `forecastBasis` with confidence; keep the truth-based
+  path for post-hoc verification.
+- Regression, positive: the displayed band matches the forecast call for the
+  same day and horizon.
+- Regression, negative: with no scheduled pickup the band stays `low` and the
+  herd payload is unchanged.
 
-## Low
+## SL-04 - `pickupDay` is validated against day-of-year only
 
-### L1 — Pickup-risk readout is an oracle, not a forecast
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  (`555-566`); `src/farmbench/engine/livestock-processing.ts#processorPickupFromSale`
+  (`488-520`)
+- Why: validation compares `pickupDayArg < state.clock.day` with no year
+  index. Near year end the agent cannot schedule an early-day pickup in the
+  next year, even though `processorPickupFromSale` already rolls the requested
+  day into the next year.
+- Exact fix: accept `pickupYearIndex` (default: roll forward when
+  `pickupDay < clock.day`), validate the absolute ordinal, and publish the
+  resolved absolute day.
+- Regression, positive: on day 350 the agent books a pickup for day 10 of the
+  next year.
+- Regression, negative: an in-year pickup day keeps today's behavior.
 
-- **Where:** `src/farmbench/tools/registry/foundation.ts` (`processorPickupRisk` IIFE uses `weatherForStateRead` for the due day).
-- **Problem:** The risk band reveals actual due-day weather, removing planning under uncertainty.
-- **Fix:** Derive the band from `forecastWeather` / `forecastWeatherWithConfidence` at the current day (with its p10/p90 bands), and keep the actual-weather computation only for the Night outcome. Label the readout `forecastBasis: true`.
-- Re-verified: `foundation.ts:298-321` (the variable named `forecast` is `weatherForStateRead`, i.e. actual weather) (source-verified).
+## SL-05 - `weight` is schema-admitted but silently ignored by the sale handler
 
-### L2 — Discount schedule is not published before a sale
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  (`488-518`); `src/farmbench/tools/input-schema-fallbacks.ts` (`880, 1590`)
+- Why: the fallback schema lets a native caller pass `weight`, but the handler
+  neither reads it nor lists it in `ignoredCallerArgs`, so the caller cannot
+  tell whether it mattered.
+- Exact fix: add `weight` (and other admitted-but-unread aliases) to
+  `ignoredCallerArgs`, or remove them from this tool's fallback pool.
+- Regression, positive: passing `weight` returns `ignoredCallerArgs: ['weight']`.
+- Regression, negative: the settlement amount and ledger are unchanged.
 
-- **Where:** `src/farmbench/engine/livestock-health.ts#processorPickupOutcome` (`penaltyPct`); channel terms readout absent.
-- **Problem:** The agent cannot compute expected net proceeds before choosing a pickup day.
-- **Fix:** Publish the penalty schedule (base 10%, +weather severity up to 10%, welfare 15%) in the processor channel readout or `processorPickupDue`, so risk band → expected penalty is visible.
-- Re-verified: `livestock-health.ts:460-461`; no penalty schedule in the registry readouts (`foundation.ts`, `markets.ts`), only the post-miss notice (`livestock.ts:717`) (source-verified).
+## SL-06 - Repeated misses compound without a cap
 
-### [INVALIDATED] L3 — `channel` argument is ignored for non-honey products
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-health.ts` (`417-428`);
+  `src/farmbench/engine/livestock.ts` (`700-725`)
+- Why: a forced miss persists while `tMaxC >= 35`, each miss reschedules three
+  days and cuts 10-20%, so a long heat dome can multiply the receivable toward
+  zero with no floor or aggregate cap.
+- Exact fix: cap the aggregate pickup penalty per receivable (for example 30%)
+  and publish the remaining budget, or force one miss per heat event.
+- Regression, positive: three misses in one heat wave cut at most the
+  published cap.
+- Regression, negative: a single miss keeps its current 10-20% cut.
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (`saleChannel` derivation).
-- **Problem:** Passing `channel: 'processor'` for meat without `schedulePickup: true` books no pickup.
-- **Fix:** Treat `channel === 'processor'` as implying `schedulePickup` for all livestock products (as it already does for honey), or reject the inconsistent combination with a `VALIDATION_ERROR` naming `schedulePickup`.
-- **Invalidated:** no longer true. `schedulePickup = input['schedulePickup'] === true || channel === 'processor'` (`registry-livestock-sales.ts:468-470`) already applies to every product, and `saleChannel` becomes `'processor'` whenever `schedulePickup` (`:523-528`). The honey-only block at `:483-522` only validates honey channel names. Already fixed in current source.
+## SL-07 - The miss notice names no enabling tool
 
-## New findings (enhancement pass)
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock.ts` (`708-718`)
+- Why: `PROCESSOR_PICKUP_MISSED` carries the reason and the cut but no
+  `enablingTool`, so the agent is not pointed at the channel/reschedule
+  surface it could use next time.
+- Exact fix: attach `enablingTool` (`sell_product` for channel choice, or the
+  new reschedule action) and the remaining receivable.
+- Regression, positive: the notice resolves to a registered tool reference.
+- Regression, negative: the notice id and settlement are unchanged.
 
-### NEW-01 (Low) — Pickup-risk readout fails open
+## SL-08 - A delayed pickup has no holding cost because head is removed at booking
 
-- **Where:** `src/farmbench/tools/registry/foundation.ts:298-321`.
-- **Problem:** the `try { ... } catch { return 'low'; }` turns any weather-resolution failure into a `low` risk band, indistinguishable from genuinely safe weather. An agent scheduling a pickup on a broken read sees green.
-- **Fix:** return `'unknown'` with a `reason` and an enabling tool on failure, and keep `'low'` only for a real low-severity forecast.
-- **Positive regression:** an injected resolver error yields `unknown`, not `low`.
-- **Negative regression:** a calm due day still yields `low`.
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  (`1470-1490`)
+- Why: the herd head and book value are removed when the pickup is booked, so
+  waiting for a rescheduled truck costs no feed, no weight shrink and no
+  welfare penalty - the delay only cuts the payment percentage.
+- Exact fix: keep head on the herd until pickup (with feed/welfare demand), or
+  model a holding/shrink charge on the scheduled item.
+- Regression, positive: a three-day delay has a real holding cost in the ledger.
+- Regression, negative: an on-time pickup settles exactly as today.
 
-### NEW-02 (Low) — Weather delay produces only a flat payment penalty, no carcass weight/grade dock
+## Prior-run reconciliation
 
-- **Where:** `src/farmbench/engine/livestock-health.ts:460-461` (`penaltyPct`), `src/farmbench/engine/livestock.ts:702-724` (amount cut only).
-- **Problem:** the delay discount is a flat percentage of the receivable. No carcass shrink, grade drop or weight dock is derived from `weatherSeverity` or the number of misses, even though the processor grade helpers exist. The agent cannot improve the outcome by protecting animals during a delay, only by avoiding the miss.
-- **Fix:** derive a weight/grade dock from `weatherSeverity` (and the reschedule count) and feed it into the processing settlement, or document explicitly that the model is a flat payment cut.
-- **Positive regression:** a forced heat miss yields a lower grade/weight than a mild miss.
-- **Negative regression:** a clean pickup settles exactly as today.
-
-## Enhancement pass summary
-
-| ID | Disposition |
-| --- | --- |
-| M1 | Confirmed |
-| M2 | Confirmed (improved fix) |
-| L1 | Confirmed |
-| L2 | Confirmed |
-| L3 | Invalidated (already fixed) |
-| NEW-01 | New (Low) |
-| NEW-02 | New (Low) |
-
-Totals: confirmed 4, corrected 0, invalidated 1, new 2.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| M1 | Medium | OPEN | A miss rewrites `amountCents` to the reduced value (`livestock.ts:702-724`) with no loss posting; settlement then credits receivables only by that reduced amount (`market-system.ts:1022-1052`), leaving the difference unexplained. |
-| M2 | Medium | OPEN | `processorPickupOutcome` (`livestock-health.ts:399-465`) takes no capacity input and labels the residual miss `CAPACITY` (`:450-456`); `processor_queue` is read-only and no reschedule action exists (`tools/livestock/registry-livestock.ts:300`). |
-| L1 | Low | OPEN | `processorPickupRisk` reads actual due-day weather through `weatherForStateRead` (`foundation.ts:327-346`) and names it `forecast`, so it is an oracle. |
-| L2 | Low | OPEN | Only the post-miss notice publishes the penalty (`livestock.ts:717`); no pre-sale discount schedule appears in the processor or channel readouts (`foundation.ts`, `markets.ts`). |
-| L3 | Low | BY-DESIGN registry-livestock-sales.ts:503-504,517-528 | `schedulePickup` is `input.schedulePickup === true || channel === 'processor'` for every product; the honey block only validates honey channel names. Already fixed in source. |
-| NEW-01 | Low | OPEN | The pickup-risk `try/catch` returns `'low'` on any resolver failure (`foundation.ts:347-349`), indistinguishable from genuinely calm weather. |
-| NEW-02 | Low | OPEN | Delay settlement only cuts `amountCents` by `penaltyPct` (`livestock.ts:702-724`); no carcass weight or grade dock derives from `weatherSeverity` even though processing grade helpers exist (`livestock-processing.ts`). |
-<!-- closure-pass:end -->
+The earlier run's six findings were re-checked: SL-01 to SL-06 all still
+reproduce. The prompt's "forward-looking pickup risk" is true in the sense that
+the band looks at the future due day, but it reads actual weather rather than
+the forecast (SL-03), so the earlier caveat is only partly resolved. SL-07 and
+SL-08 are new in this audit.

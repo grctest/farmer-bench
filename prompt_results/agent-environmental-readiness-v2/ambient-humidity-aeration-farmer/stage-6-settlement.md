@@ -1,37 +1,21 @@
-# Stage 6 — Settlement
+# Stage 6 - Settlement: are final moisture and heat damage in bushels and revenue?
 
-Are final moisture and heat damage reflected in delivered bushels and revenue?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | lot moisture/grade in readouts |
-| Reachable | Yes | every grain outlet uses the shared grade gate |
-| Executed | Yes | `effectiveGradeForLot` (`src/farmbench/engine/drying.ts:964-1010`) |
-| Effective | Yes | moisture bands set grade; heat stamp docks value |
-| Observable | Yes | lot grade and value |
-| Settled/durable | Yes | inventory quantity/value written (`drying.ts:486-499`, `storage.ts:956-981`) |
-| Repeatable/economical | Yes | per lot |
-
-## Trace
-
-- Drying shrink: `quantity = round(qty*(100-m)/(100-target))` (`drying.ts:479`).
-- Grade after drying: `grainGradeAfterDrying` (`drying.ts:491-497`).
-- Heat dock: value × (1-heatShare), grade `heat_damaged` (`storage.ts:968-981`).
-- Sale: `effectiveGradeForLot` applies the persisted grade/moisture/heat state at every outlet
-  (`drying.ts:964-1010`).
-
-## What works
-
-Moisture and heat damage are written onto the lot and honoured by the single sale-grade gate, so they
-reach delivered bushels and revenue rather than a display.
+- Moisture changes settle into the lot: the aeration handler recomputes quantity from the moisture ratio, reprices with `gradeValueRetention`, writes the new moisture and grade, and charges fan cost (`src/farmbench/engine/drying.ts#aerateGrainLot`).
+- The dryer path burns real fuel from the persisted tank and posts the fuel cost; the batch is recorded on the drying queue (`src/farmbench/tools/registry/storage.ts`).
+- Sale-side economics exist: `storageValueCents` computes gross, shrink, damage and storage cost from moisture, target moisture, price and damage share
+  (`src/farmbench/engine/drying.ts#storageValueCents`), and `effectiveGradeForLot` caps suspect lots at `sample`.
+- The smoke/heat grade flows to the sale grade, so moisture and grade reach revenue.
 
 ## What is broken or missing
 
-None found for settlement.
+- Heat damage cannot reach settlement because the share is always 0 (Stage 5); `damageShare` in `storageValueCents` is a caller input, not fed from the stored heat-damage marker automatically.
+- Moisture shrink is computed in several places (storage valuation, drying, sale grading); no single published reconciliation shows input bushels, shrink and final value for a lot.
+- Aeration that raises moisture has no guard at settlement: quantity is unchanged while moisture rises (the quantity formula only applies when moisture falls), so value per bushel silently degrades.
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/drying.ts#effectiveGradeForLot`,
-`src/farmbench/tools/registry/storage.ts:930-999`. Evidence class: source-verified.
+1. Feed the stored heat-damage share into sale valuation automatically.
+2. Publish a per-lot settlement report (initial bu/moisture/grade, operations, final bu/moisture/grade/value).
+3. Refuse or flag wetting aeration at the tool boundary.

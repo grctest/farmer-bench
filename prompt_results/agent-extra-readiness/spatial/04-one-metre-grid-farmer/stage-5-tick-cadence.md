@@ -1,32 +1,22 @@
-# Stage 5: Tick cadence
+# Stage 5 — Tick cadence
 
-Check `gridTickEnabled` and `GRID_TICKS_PER_YEAR`: does a 365-day, four-phase season advance the grid the full 1460 ticks?
+Question: check `gridTickEnabled` and `GRID_TICKS_PER_YEAR`; does a 365-day, four-phase season advance the grid the full 1,460 ticks?
 
-Verdict: **Functional (source-verified) for cadence; mutation is partial.**
+## Source evidence
 
-## Evidence matrix
+- `GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR` (`grid-tick.ts:144`), and `TICKS_PER_CROP_YEAR = DAYS_PER_CROP_YEAR × PHASES_PER_DAY = 365 × 4 = 1,460` (`src/farmbench/core/calendar.ts`, `lat.md/simulation.md#Absolute day and horizons`).
+- `gridTickEnabled` (`grid-tick.ts:344-350`) is true when any field has both `gridRef` and `zones`.
+- `applyGridTickToState` is called at the tail of the agronomy system on every phase (`agronomy.ts:2219`), and agronomy runs once per phase in `CANONICAL_SYSTEM_ORDER` (`lat.md/simulation.md#Tick ordering`).
+- Therefore a full year gives 1,460 agronomy calls and, for a grid-enabled run, 1,460 grid ticks (M/A/E update, Night close).
+- The per-tick nutrient demand slice is `totals / GRID_TICKS_PER_YEAR` (`grid-tick.ts:788-802`), so the annual uptake sums to the crop total.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `gridTickEnabled` (`grid-tick.ts:328`), `GRID_TICKS_PER_YEAR` (`:143`). |
-| Reachable | Yes | `applyGridTickToState` (`:1056`) from `agronomy.ts:2208`. |
-| Executed | Yes | Every phase. |
-| Effective | Partial | Runs 1,460 times; moisture is written each dirty tick, nutrient layers are not. |
-| Observable/recoverable | Yes | `get_grid_status` dirty counts, `lastNightClosed`. |
-| Settled/durable | Yes | Night close persists `qDay`. |
-| Repeatable/economical | Yes | Dirty-chunk work only. |
+## What is missing
 
-## Per-stage trace
+- The grid tick runs even at Night for fallow fields (dirty bits are cleared) and skips only when `gridTickEnabled` is false. There is no per-run counter exposed to assert "1,460 advanced"; `GridFieldStats` is per tick.
+- `GRID_TICKS_PER_YEAR` is a season constant; a run shorter than 365 days simply ticks fewer times, which is correct but means the constant is a denominator, not an enforced horizon.
 
-- Tool/schema: none.
-- Registration/availability: `applyGridTickToState`.
-- Handler: M/A/E `updateDirtyChunks`; Night `closeNightChunks` (`:1134-1185`).
-- Engine mutation: moisture (`:718`), running-day quality (`:839-851`); N/P/K uptake discarded (`:740-765`).
-- Scheduler/Night caller: agronomy tail, after scheduler and before livestock.
-- Persisted state/invariants: `GridWorld` store + `gridQuality`.
-- Observation/alert: `get_grid_status`.
-- Ledger/NAV: `qDay`.
-- Source symbol: `spatial/grid-tick.ts#GRID_TICKS_PER_YEAR`, `#applyGridTickToState`.
-- Evidence class: source-verified.
+## Assessment
 
-`GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR = 4 × 365 = 1460` (`:143`, `core/calendar.ts`). The tick is invoked on every phase, so the cadence is exactly 1,460 per crop year. `gridTickEnabled` returns true for the opening farm because every opening field carries `gridRef` and `zones` (`scenario.ts:724-745`). It does **not** check the ruleset, despite `spatial-realism.md:5` saying it returns false for `standard`.
+The cadence arithmetic is correct: four phases × 365 days. Whether exactly 1,460 ticks execute in a given run is a runtime fact and was **not re-probed**.
+
+Runtime behavior: **not re-probed**.

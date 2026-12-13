@@ -1,21 +1,31 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-Verdict: **Partial**.
+Every density, litter, water, phase, heat and disease case must be reachable from a
+public tool or the Night path, not from a helper alone.
 
-| Trace field | Value |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Public tool/action & schema | `buy_livestock`, `manage_poultry` (`set_eggs`, `place`, `status`), `perform_species_chore`, `send_to_processing`. Schemas not re-read. |
-| Registration / availability | `registerPoultryCycle` (poultry.ts:135) accepts layer/broiler; `registerSpeciesDetail` maps broiler→poultry (species-husbandry.ts:266). |
-| Handler | `poultry.ts#setIncubatorEggs` (:187), `#placeChicks` (:330); `species-husbandry.ts#performSpeciesChore` (:275). |
-| Engine mutation | incubator batches, herd head + hatched, `daysSinceBirth`/`avgWeightKg` reset on placement (poultry.ts:375-385). |
-| Scheduler / Night | `poultry.ts#advanceHatcheryNight` (:260), `#advanceLayerProgramNight` (:636); `species-husbandry.ts#advanceSpeciesChoresNight` (:928). |
-| Persisted state | `poultryCycle.batches[]`, `HerdState.head`, `speciesDetail`, `conditionScore`, `healthPct`, `productUnits`. |
-| Observation | `poultryAlerts` (:723), `poultryNextActions` (:878), `speciesChoreAlerts` (:657). |
-| Recovery | thinning, water restore, ration correction, litter, treatment, pickup, disposal. |
-| Buyer / disposal | `livestockSaleGate` (livestock-sale-gate.ts:405), `processorDeliveryAcceptance` (livestock-processing.ts:964). |
-| Ledger / NAV | `postLedgerEntry`; `scoring.ts#computeNav`. |
-| Exact symbols | `broilerPhaseForAge` (livestock-ration.ts:120), `meatChickenGrade` (livestock-processing.ts:891). |
-| Evidence class | **source-verified** symbols; hatch→place reachability **not re-probed**. |
+| Public tool/action and schema | `buy_livestock` (speciesId, head, housing, housingId, facilityId); `manage_livestock` actions `feed`, `water`, `treat`, `sell`, `microclimate`, `movement`, `report_disease`, `depopulate`, `standstill_status`; `register_species_detail`; `perform_species_chore` (check_brooder, manage_litter, mortality_pickup); `manage_poultry` (register, set_eggs, place, status); `process_livestock`; `send_to_processing`; `sell_product` (`meat-chicken`) |
+| Registration/availability predicate | Animal catalog `broiler`; tools available when `state.livestock.length > 0`; species detail gated by `detailKindFor` -> `poultry`; `manage_poultry` requires a herd with `poultryCycle` for most actions |
+| Handler | `buyLivestock`, `manageLivestock` feed/water/treat/sell handlers, `performSpeciesChore`, `registerSpeciesDetail`, `poultryToolEntries`, `process_livestock`, `send_to_processing` |
+| Engine mutation | `advanceHerdForTick`, `herdDiscipline`, `advanceHerdDisease`, `settleMortality`, `advanceSpeciesChoresNight`, `advanceHatcheryNight`, `advanceLayerProgramNight`, `placeChicks`, `removeHeadAndValue` |
+| Scheduler/Night caller | `createLivestockSystem` (system before labor); `runNightDomainPasses` -> `advanceHatcheryNight`, `advanceLayerProgramNight`, `advancePredationNight`, `advanceSpeciesChoresNight`, `advanceHerdIncidentsNight`; `finance-system.ts:188` -> `advanceDisposalCompounding` |
+| Persisted state | `HerdState` (head, healthPct, avgWeightKg, daysSinceBirth, feed/water reserves, disease, treatments, poultryCycle, speciesDetail, brooderTempC, predation), inventory lots, ledger |
+| Observation/alert | `poultryAlerts`, `speciesChoreAlerts`, `poultryNextActions`, `domainObservationAlerts` (broiler heat window), `HERD_INFECTION`, `HERD_PREVALENCE`, `CARE_OVERDUE`, `HERD_ATTRITION`, `DISPOSAL_COMPOUND`, sale-gate codes |
+| Recovery action | feed/water, treat (withdrawal), manage_litter, check_brooder, microclimate, predation hygiene, pen remediation, disposal, depopulate |
+| Buyer/disposal gate | `livestockSaleGate`, `processorDeliveryAcceptance`, `withProcessorSlotBooking`, `applyLateSaleDiscountCents`, `manage_predation action=dispose` |
+| Ledger/NAV settlement | `postLedgerEntry`, `removeHeadAndValue`, `livestockSaleBookValueEntries`, `computeNav` (herd `valueCents`) |
+| Exact source symbol | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`; `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` |
+| Evidence class | source-verified; committed-artifact for catalog ids |
 
-Notes: the opening has no broiler herd; every batch id is generated (`BATCH-<herd>-<year>-<day>-<n>`,
-poultry.ts:234). Over-cap placement is rejected by `checkHousingCapacity` (:357).
+## Assessment
+
+**Pass with gaps.** Density (`HERD_HOUSING_CAPS.broiler` 2500, `checkHousingCapacity`),
+heat (`heatFactorForHerd`), phase ration (`broilerPhaseForAge`), disease
+(`advanceHerdDisease`), water shortfall and processing are all reachable. Three
+reachability gaps are carried to findings: the litter chore cannot reach the ammonia
+authority (M4); brooder expiry cannot reach the persisted top-level `brooderTempC`
+(M3); a `finish` broiler batch has no enabling action (L7). Runtime reachability is
+not re-probed.

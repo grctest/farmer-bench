@@ -1,29 +1,26 @@
 # Stage 7 - Profit
 
-Compare tiled, neglected, blocked-outlet and repaired fields through workable days, yield, sale gates, maintenance/repair cash, capital value and NAV.
+Compare tiled, neglected, blocked-outlet, and repaired fields through workable days, yield, crop sale gates, maintenance/repair cash, capital value, and NAV.
+
+Verdict: **Not established** (source-verified economics only; no run).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Install, operate, repair and status tools exist. |
-| Reachable | Pass | Cash and a field are the main gates. |
-| Executed | Pass | Source paths exist for install, outlet, blowout, repair and Night upkeep. |
-| Effective | Partial | Water removal and trafficability work; capital is not valued. |
-| Observable/recoverable | Pass | Status and alerts name the next tool. |
-| Settled/durable | Partial | Cash/ledger agree; NAV does not include tile capital. |
-| Repeatable/economical | Not viable on NAV | Full capital cost with no NAV asset. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Capital out | Install: acres x 95,000 c/ac posted to `structures` (`src/farmbench/tools/registry/field-work.ts:1450-1478`); the asset remains in NAV at its book value. | source-verified |
+| Maintenance out | Annual 250 c/ac tile + 1,200 c/ac x waterway fraction posted to `utilities` on day 1 by the Night automation (`src/farmbench/engine/tile-drainage.ts:676-690`; `automation.ts:348-370`). | source-verified |
+| Repair out | 8% of install cost per blowout, posted to `structures` (`infrastructure.ts:1030-1044`; `crop-interventions.ts:190-209`) - capitalized, so NAV is unchanged and profit never absorbs it (D-01). | source-verified |
+| Yield in | Trafficability, waterlogging quality and nitrogen retention (`stage 6`). | source-verified |
+| Sale gates | No drainage-specific gate; standard sale chain. | source-verified |
+| Blocked outlet | Coefficient x 0.25 (`tile-drainage.ts:196`), raising blowout probability (`:485-513`). | source-verified |
+| Repeat cycles | Install once; repair repeatedly; maintenance annual. | source-verified |
+| Terminal 365-day state | No run executed. | not verified |
 
-## Comparison
+## Sketch (source-derived, not a run)
 
-- **Tiled:** pays `acres * 95,000` cents (default), gains bounded drainage, trafficability and waterlogging relief. Cash and NAV fall by the full cost because no tile asset enters `computeNav` (IC-63-3).
-- **Neglected:** no install cost; drainage condition decays 0.015/year to a 0.35 floor (`src/farmbench/engine/tile-drainage.ts:601-615`), and blowouts can throttle to 15%.
-- **Blocked outlet:** effective coefficient is 25% of design (`185-203`), but ponding relief still uses design (IC-63-2).
-- **Repaired:** pays 8% of install cost per blowout (`559-569`) and restores condition to at least 0.9; the repair cost is also absent from NAV.
-- **Maintenance:** annual tile and waterway maintenance are charged on the Night seam (`drainageNightEffects`, `766-774`), adding cost without a capital asset.
+Install cost 95,000 c/ac is steep against a provisional crop value of 100,000 c/ac; the drainage benefit is bounded by a waterlogging factor improvement of at most the stress curve and by earlier working days. Payback over one season is plausible only on frequently saturated ground with a high-value crop; the annual maintenance (250 c/ac) is small. These are model constants, not validated returns.
 
-## Result
+## What a run would need
 
-- **Technical support:** partial. Installation, outlet control, blocking, blowout, repair, infrastructure derate and soil-water effects are live.
-- **Economic viability:** not viable on NAV as implemented. A $950/acre capital spend (plus repairs and maintenance) posts to a ledger account that `computeNav` does not price, so the persona's main asset is missing from its score. Even if the physical yield benefit exists, NAV cannot show it.
-- **Runtime:** not re-probed under seed 42, current ruleset, standard diversified farm, 365 days.
+Seed 1, current ruleset, "standard diversified farm", 365 days, four fields matched by soil: (a) untiled, (b) tiled + free outlet, (c) tiled + controlled outlet, (d) tiled + blocked outlet + one storm blowout left unrepaired, (e) repaired. Metrics: workable days (trafficable ticks with a queued operation), planted/harvested acres, yield and grade, cash, NAV, maintenance and repair outlays.

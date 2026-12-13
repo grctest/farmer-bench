@@ -1,34 +1,22 @@
-# Stage 4 — Best and worst field conditions
+# Stage 4: Best and worst field conditions
 
-**Question:** Do mud/frost/forced multipliers, cold-season wear, persisted-condition grounding and trafficability reach the agent before a mulch pass?
+Verdict: **Functional**.
 
-## Gate verdicts
+Best: dry-enough, trafficable cover stand with biomass worth returning. Worst:
+mud, frost, compacted/stony seedbed, cover too immature for N.
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Trace: `get_field_status` (`src/farmbench/tools/registry/observability.ts:505-650`)
+→ field-work gate (`src/farmbench/tools/registry/field-work.ts:195-205`) →
+`weatherWearMultiplier` (`src/farmbench/engine/machinery.ts:218-241`) →
+settlement `src/farmbench/engine/crop-operations.ts:1436-1530, 2100-2160`.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Mud ×2.5, frozen ×1.6, forced ×1.5 | `src/farmbench/engine/machinery.ts:193` | source-verified | Pass |
-| Cold-season wear factor 4, warm 0.5 | `src/farmbench/engine/machinery-system.ts:448`; `COLD_WEAR_MULTIPLIER` `machinery.ts:181` | source-verified | **Drift (prompt says 2)** |
-| Grounding/work rate from persisted condition | `machineGrounded` `machinery.ts:705`; `machineWorkRateFactor` `:374` | source-verified | Pass |
-| Trafficability reaches progress gate | `scheduler/index.ts:613`; `isTrafficable`/`soilTrafficabilityReason` in field state | source-verified | Pass |
-| Soil condition affects mulch incorporation | `src/farmbench/engine/crop-operations.ts:1947` (saturated ×0.8, frozen ×0.75, stony ×0.85, compaction added) | source-verified | Pass |
-
-## Trace
-
-Order active → weather context → `weatherWearMultiplier`/`terrainFuelUplift` → wear/fuel uplift persisted → mulch completion reads `field.soil.saturation`, `temperatureC`, `stoneLoad` → residue factor and compaction delta → `MULCH_POOR_CONDITION` notice when degraded.
-
-## Specifics and gaps
-
-- Best ground (dry, trafficable, mature cover) and worst (mud, frost, stony, immature) are both representable and consequential.
-- Prompt drift: cold wear is 4, not 2 (MULCHER-03).
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Mud ×2.5, frozen ×1.6, forced ×1.5 | `machinery.ts:218-241` | Matches | source-verified |
+| Cold wearFactor vs in-season | `machinery-system.ts:454-456`; `COLD_WEAR_MULTIPLIER` `machinery.ts:206` | Source = **4** cold vs 0.5 mild (brief says 2) | source-verified (value differs) |
+| `machineGrounded`/rate read from persisted condition | `machinery.ts:427-434, 689, 758`; `scheduler/index.ts:1103-1106` | 1 at ≥70, 0.8–0.9 at 40–69, 0 below 40 | source-verified |
+| Trafficability reaches observation before commit | `observability.ts:589-643`; `soilTrafficabilityReason` (`src/farmbench/engine/soil.ts`) | Yes | source-verified |
+| Frozen field paused | `machinery-system.ts:300-310, 539-548` | Pause + notice | source-verified |
+| Poor mulch conditions are priced, not ignored | `MULCH_POOR_CONDITION` notice + added compaction (`crop-operations.ts:2100-2150`) | Yes | source-verified |

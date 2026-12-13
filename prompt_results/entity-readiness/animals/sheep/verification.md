@@ -2,36 +2,61 @@
 
 ## Method
 
-Source-first audit of the current tree (`plans/`/`deferred/` not read). Verified in this session:
+Source-first, per the re-run rules:
 
-- Catalog row and caps: sheep 8-80, 25000c/head, 2 kg feed, 5 L water, 1 kg manure; housing cap 80.
-- Ration card with `forbidden: ['mineral-mix']` and the `FORBIDDEN_COMPONENT` path; copper constants (`COPPER_TOXIC_MG_PER_HEAD = 50`, cattle mineral copper) and `assessCopperPoisoning`.
-- `BREEDING_WINDOWS.ewe = 240 d / BCS 2.5 / 147 d`; litter accumulator 1.5.
-- Annual shear gate (`woolLastShearYearIndex`), `WOOL_KG_PER_HEAD = 3.5`, `woolGradeForHerd` from persisted fleece state.
-- Flystrike risk 0.4 unshorn vs 0.15 shorn; shear relief consumed by the tick.
-- Product prices wool 113c/lb and lamb 180c/lb.
-- Shared sale gate, manure accounting, mortality and invariants.
+1. Read every non-test Markdown file directly under `lat.md/` (no `tests/**`, no
+   `.cache/**`), plus root `README.md` and `CHANGELOG.md`. `lat.md/agent-readiness.md`,
+   `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`,
+   `tool-plumbing.md`, `tools.md` and `navigation.md` do not exist in this checkout,
+   so the current map came from `livestock.md`, `livestock-systems.md`,
+   `nutrient-herd-detail.md`, `catalog*.md`, `weather.md`, `scheduler.md`,
+   `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`,
+   `tool-domains.md`, `simulation.md`, `scoring.md` and `invariants.md`.
+2. Resolved each named symbol in `src/farmbench/**` with search/read tools, then
+   followed callers upward to the registered tool, the dispatcher, the tick and the
+   ledger/invariant.
+3. Recorded the persona (seed `7`, `realism_v1`, default opening, 365 days) without
+   running it.
 
-## Not verified
+## Verified (source-verified)
 
-- Runtime behaviour and profitability (no probe).
-- Ram EPD -> lamb consequence (SH-F04).
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited and nothing was inferred from unreadable files.
+- Catalog: `sheep` loads with units 8-80, 25,000 c/head, hay/sheep-mineral ration,
+  lamb/wool/manure products, 147 d gestation; ids unique; facility species resolved.
+- Acquisition: 8-head minimum, 80-head species cap, structure headroom, cash check,
+  balanced ledger, purchase movement, no minting on refusal.
+- Housing/grazing: cap as welfare/heat/ammonia denominator, paddock rest/rotation,
+  overstock condition/mortality, 120-day shear relief.
+- Ration: hay + sheep-mineral complete; `mineral-mix` forbidden and refused unless
+  `allowHazard`; copper dose curve, 20 % mortality share, 112-tick withdrawal,
+  5,000 + 750/head vet; pre-feed copper alert.
+- Weather/thermal: heat intake 32-38 C, humidity deepening, shorn share 0.5,
+  flystrike 0.4/0.15, cold wind-chill notices.
+- Health: treatment/withdrawal helpers, SEIR progression, welfare index, paid vet.
+- Breeding: ewe 240 d/BCS 2.5/147 d, 1.5-litter accumulator, year-crossing gestation,
+  dystocia from sire EPD, advisory selection/inbreeding.
+- Products: one wool clip per year (`WOOL-<year>-<herd>`), state-derived fleece
+  grade, state-derived sheep carcass grade, sale gate before head removal.
+- Cull/pricing: `lame_ewe` class from persisted state, caller cannot upgrade.
+- Manure: 1 kg/head/day accrual, Night handling wage, application/storage tools,
+  mass-conservation invariants.
+- Death: proportional head/value removal, deadstock gate, disposal.
+- Scoring/invariants: livestock in the canonical tick order, NAV herd bucket,
+  Night invariant hub, year roll.
 
-## Enhancement pass
+## Not verified (and why)
 
-Re-verified in current source this pass:
+- **Runtime behavior: not re-probed.** No dispatcher probe, no live model provider,
+  no `bun test`, no full check chain (re-run rules). Every "works" claim above is a
+  source claim, not an execution result.
+- **Economic viability:** no fixed-seed 365-day sheep run was executed; catalog
+  prices are provisional.
+- **Committed artifacts:** none were regenerated or treated as current proof; no
+  prior report was used to establish a finding's status.
+- **Prior-run caveats:** SH-04 (pre-purchase siting) and SH-08 (lifespan advisory)
+  recur here as SHP-08 and SHP-22, re-derived from source rather than inherited.
 
-- Catalog identity and caps: `animals.json:78-94` (sheep 8-80, 25000c/head, 2 kg feed, 5 L water, 1 kg manure); `HERD_CAPACITY_CAPS.sheep = 80` (`registry-livestock-sales.ts:1500-1509`); `HERD_HOUSING_CAPS.sheep = 80` (`livestock-constants.ts:56-65`); minimum 8 (`registry-livestock-sales.ts:1517-1522`).
-- SH-04: `housing.ts:286-299` `getHousingGuide` returns only the static matrix; no proposed-paddock rest/THI/strike dry-run.
-- SH-F02: `livestock-cohorts.ts:1656-1688` herd-level cull read; generic cohort validation `invariants-advanced-systems.ts:332-349`; no head-sum invariant.
-- SH-08 (corrected): `livestock-cohorts.ts:1658` (`aged = age >= 2190`), `:1664`, `:1677`, `:1683`; curve constant `livestock-growth.ts:87-98`.
-- SH-F03 (corrected): `createLivestockSystem` exists at `livestock.ts:368`, registered at `systems.ts:194`; acquisition owner `registry-livestock-sales.ts#buyLivestock`.
-- SH-F04 (invalidated): `sireEpdHerdProjection` `livestock-cohorts.ts:1255-1290`, consumed at `livestock-tick.ts:1715` and `observe-alerts.ts:3168`; per-head EPD at `livestock-cohorts.ts:669`; sire birth-weight EPD at `:1312-1318`; `selectionIndex` `livestock-genetics.ts:238-253`.
-- NEW-01: `daysSinceBirth: 0` on calving `livestock-breeding.ts:334`; rebreeding gates `registry-livestock-husbandry.ts:271-291`, `:320-371`; `advanced-reproduction.ts:104`; `BREEDING_WINDOWS.ewe` `livestock-breeding.ts:44`; `REPRODUCTION_CURVES.ewe` `livestock-growth.ts:395-400`.
+## Commands deliberately not run
 
-Grep/read queries used (repository-wide): `createLivestockSystem`, `selectionIndex\(|sireEpdHerdProjection\(|epdGrowthMultiplier\(`, `advanceHerdGestation|daysSinceBirth: 0|BREEDING_WINDOWS`, `WOOL_KG_PER_HEAD|woolLastShearYearIndex|MAX_SOW_HEAD|COPPER_TOXIC_MG_PER_HEAD|COPPER_MG_PER_KG_CATTLE_MINERAL`, `SPECIES_HEAT_RECOVERY_SHARE|SPECIES_FLY_RISK|REPRODUCTION_CURVES|swine_finish|fleeceConditionGrade`, `getHousingGuide|dryRun|dry_run`, plus direct reads of `livestock-cohorts.ts`, `livestock-breeding.ts`, `livestock-genetics.ts`, `livestock-growth.ts`, `livestock.ts`, `livestock-ration.ts`, `housing.ts`, `registry-livestock-husbandry.ts`, `registry-livestock-sales.ts`, `advanced-reproduction.ts`, `animals.json`, `products/livestock.json`.
-
-Could not re-verify: any runtime outcome, seed-specific lambing/wool result or profitability - no dispatcher probe is authorised; runtime not re-probed.
-
-Evidence-class summary for the enhancement pass: source-verified for all finding dispositions; no committed-artifact or runtime-probed evidence was added.
+`bun test`, `bun run check`, `farmbench run`, `farmbench smoke`, any dispatcher or
+provider probe, `lat check` on the project graph (the audit did not modify
+`lat.md/`).

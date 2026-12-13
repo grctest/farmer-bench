@@ -1,38 +1,32 @@
-# Logistics driver audit
+# Logistics driver (role `logistics`) readiness audit
 
-Entity: role string `logistics` ("Logistics driver"). Hired worker, kept strictly distinct from
-CONTRACTOR hauling services. Output of a source-first audit of `/workspace/farmer-bench`; no source,
-test, catalog, config or `lat.md/` file was modified.
+Entity: the hired `logistics` "Logistics driver" - the 1700-3000 c/hr wage band, the haul gate
+(skill plus CDL or the 150-mile farm exemption), the 25-short-ton grain truck, the Feb-Apr
+15,000 lb axle limit and 80,000 lb GVW, elevator queue wait, the 5 L fuel reserve and the absent
+per-diem. Hired driving is kept strictly distinct from CONTRACTOR hauling.
 
-## Overall verdict
+**Overall verdict: Partially functional** (technical support). Economic result **not
+demonstrated**.
 
-**Partially functional** -> **Partially functional** (enhancement pass: verdict retained).
+- Technical support: **Partially functional.** The role, band, truck, fuel reserve, GVW/axle gates
+  and haul settlement are real and state-backed, and hire/activation/dispatch agree on the
+  specialty and skill gates. But every weight gate weighs bushels at a fixed 56 lb/bu regardless of
+  crop, the CDL requirement is unreachable because no destination is past the 150-mile exemption,
+  and elevator queue wait is a readout (or a sale-side fee) that never consumes driver time.
+- Economic result: **Not demonstrated.** No fixed-seed 365-day driver season was run; freight,
+  wages and queue fees are separately sourced, but driver profitability is not measured here.
 
-- **Enhancement pass:** 4 original findings re-checked against current source: 3 confirmed, 1
-  corrected (LG-02 scope), 0 invalidated, 0 new. One stage-2 claim was corrected: the 5 L fuel
-  reserve is a hard pre-bind gate, not just an alert. See
-  [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
-- **Technical result:** The `logistics` role exists and hires from its own `1700-3000` c/hr band;
-  the haul path enforces the 25-short-ton payload, 80,000 lb GVW, Feb-Apr frost axle limit, CDL or
-  farm-exemption gate, elevator queue and a 5 L fuel reserve (hard `FUEL_EMPTY` refusal at
-  `machine-capability.ts:285-300`). Two material defects: the `logistics` role is not the operator
-  authority for hauling (the real gate is the `machine_operator` specialty), and every haul
-  weight/axle gate prices crops at 56 lb/bu, understating soybean loads and letting an overweight
-  soybean haul pass.
-- **Economic result:** **Not verifiable** here. Freight, queue idle, fuel and wage paths are
-  source-verified, but no fixed-seed season was run. Hired-haul economics are not the CONTRACTOR
-  economics and neither is established by the scripted reference.
+Fixed evidence setup: seed **42**, current ruleset (`realism_v1`), canonical `standard` opening
+(`buildOpeningState`), horizon **365 days**. No runtime probe; every claim source-verified unless
+labelled otherwise.
 
-## Evidence setup
+Stages: [01](stage-01-identity-hire.md) · [02](stage-02-assignment-working-conditions.md) ·
+[03](stage-03-skills-certifications-training.md) · [04](stage-04-scheduling-capacity-queue-fuel.md) ·
+[05](stage-05-task-assignment-review-authority.md) · [06](stage-06-payroll-morale-retention.md) ·
+[07](stage-07-safety-ppe-health.md) · [08](stage-08-performance-coaching-autonomy.md) ·
+[09](stage-09-driver-duties-interactions.md) · [10](stage-10-failure-modes.md) ·
+[11](stage-11-observation-status.md) · [12](stage-12-economics-invariants-repeatability.md)
 
-Seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days.
-Runtime **not re-probed**.
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Files
-
-- [stage-1-identity-and-qualification.md](stage-1-identity-and-qualification.md) - stages 1-3.
-- [stage-2-scheduling-and-authority.md](stage-2-scheduling-and-authority.md) - stages 4-6.
-- [stage-3-safety-and-performance.md](stage-3-safety-and-performance.md) - stages 7-8.
-- [stage-4-effectiveness-and-economics.md](stage-4-effectiveness-and-economics.md) - stages 9-12.
-- [findings-and-fixes.md](findings-and-fixes.md).
-- [verification.md](verification.md).
+Finding counts: **0 Critical · 0 High · 4 Medium · 5 Low** (LOG-01..LOG-09).

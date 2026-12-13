@@ -2,59 +2,66 @@
 
 ## Fixed evidence setup
 
-- Seed: 42 (prompt suggests `--seed 1`; no run was made).
-- Ruleset: current working tree.
-- Opening scenario: "standard diversified farm".
-- Horizon: 365 days.
-- Runtime statements are "not re-probed".
+- Seed: `1` (the prompt's fixed seed). No run was made under the source-only batch rules.
+- Ruleset: current working tree at `/workspace/farmer-bench`.
+- Horizon for the intended probe: 365 days.
+- Runtime statements are "not re-probed"; no runtime ledger delta is claimed.
 
 ## What was verified (source-verified)
 
-- Florist grade ladder: `src/farmbench/engine/flower-contract.ts:33`.
-- Harvest grade and persisted snapshot: `src/farmbench/engine/flower-quality.ts:55`, `:16`, `:153`.
-- Sale-grade resolution: `src/farmbench/engine/flower-quality.ts:240`.
-- Canonical haircuts and alias: `src/farmbench/engine/grade-discounts.ts:21`, `:61`, `:82`.
-- Grade-adjusted price: `src/farmbench/engine/market-sale-paths.ts:398`, `:562`.
-- Lot value cap: `src/farmbench/engine/market-sale-paths.ts:597`, `:687`.
-- Standing premium and clamp: `src/farmbench/engine/direct-channels.ts:92`, `:101`, `:208`.
-- Standing double application: `src/farmbench/tools/registry/market-channels.ts:1095`, `:1113`; `src/farmbench/engine/reputation.ts:109`.
-- Caller alias handling: `market-channels.ts:857`; `markets.ts:824`; `markets-specialty.ts:1358`; `diversification.ts:620`.
-- Catalog channel grades: `src/farmbench/catalog/data/markets/markets.json:109`, `:126`.
-- Florist demand settlement from lot grade: `src/farmbench/engine/flower-enterprise.ts:352`.
+- Florist haircuts present and monotonic: `src/farmbench/engine/grade-discounts.ts:58-64`;
+  `DEFAULT_GRADE_DISCOUNT` :73; `CANONICAL_GRADE_DISCOUNTS` :82-83.
+- Forwarded table and multipliers: `src/farmbench/engine/market-sale-paths.ts:368-377,
+  :385-406, :725-744`.
+- Harvest stamp and Night decay: `src/farmbench/engine/crop-quality.ts:873-903,
+  :1240-1320`; `src/farmbench/engine/flower-quality.ts:55-130, :153-255`.
+- Standing-scaled direct price: `src/farmbench/engine/direct-channels.ts:92-113,
+  :208-210`; `src/farmbench/tools/registry/market-channels.ts:959, :1086-1118,
+  :1189-1229`.
+- Caller marks echoed: `market-channels.ts:919-928`;
+  `markets-specialty.ts:1328-1383`; `engine/markets.ts:221-236`;
+  `runner/tool-validation.ts:77-105, :286-351`.
+- Lot-value cap: `market-sale-paths.ts:474-710`.
+- Catalog channel grade rows: `src/farmbench/catalog/data/markets/markets.json:101-127`.
+- Downgrade inversion: `markets-specialty.ts:1268-1271`;
+  `elevator.ts:317-330`.
+- Dead helper: `flower-quality.ts:225-230` (zero callers).
+- Standing gap on specialty/demand: `markets-specialty.ts:1363-1417`;
+  `flower-enterprise.ts:508-558`.
 
 ## What could not be verified
 
-- Any 365-day ledger delta, standing change or capacity effect: the dispatcher probe is not authorized and the harness was not run.
-- Exact cent-level standing effect: derived from the two formulas, not executed.
+- Any cash, inventory, NAV or standing delta over a 365-day run: dispatcher probes are
+  forbidden in this batch.
+- The actual price of a `florist_c` versus `florist_a` bunch at the direct channel: read
+  from the table and the multiplication order, not observed.
+- Whether the dormant `contaminated` branch is ever admitted by a future schema change:
+  today it is rejected by the closed Ajv schema.
 
 ## Commands/queries used
 
-No shell was available. Directory-scoped `grep` (include `*.ts`, path `src/farmbench`) and direct `read` of the files above. Some grep calls missed strings that were later read in the file, so every load-bearing symbol was confirmed by `read`.
+- `read` of the source files and line ranges above.
+- Content searches over `src/farmbench` for
+  `flowerLotGrade|persistedFlowerSaleGrade|isFlowerGrade|flowerHarvestGrade|...`,
+  `contaminationDowngrade`, `gradeMultiplier|GRADE_MULTIPLIERS|worstGrade`,
+  `buyerStandingPriceMultiplier|buyerStanding|HoneyGrade|honeyGrade`,
+  `IGNORED_SALE_PRICE_ARGS`, `directPremiumPct|directSalePriceCents|clampStanding`.
+- `read` of `lat.md/enterprise-economics.md`, `lat.md/crops.md`,
+  `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`,
+  `lat.md/catalog-domains.md` (relevant sections) and the project `README.md`.
 
 ## Evidence-class summary
 
-- source-verified: 5 findings.
+- source-verified: 7 findings (F63-01 .. F63-07).
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: none.
 
-## AGENTS.md checklist
+## Environment limitations
 
-`lat.md`, source and tests were not modified (audit brief), and `lat check` could not run (lat CLI not installed, no shell). All output is confined to this directory.
-
-## Enhancement pass
-
-Re-verified against the current tree (read/grep/glob only; no dispatcher probe, no model provider, no lat CLI):
-
-- `F63-1` double standing: `market-channels.ts:1095`, `:1111-1113`; `reputation.ts:109-112`; `buyer-standing.ts:115-118`; `direct-channels.ts:92-112` (scope corrected: second application is conditional; standing already embeds reputation; same root cause as F61-4).
-- `F63-2` florist haircuts present: `grade-discounts.ts:21-65`, alias `:82-83`.
-- `F63-3` cull key: `flower-contract.ts:33-38`.
-- `F63-4` silent alias drop: `diversification.ts:620-626`.
-- `F63-5` `gradeMultiplier` doc/code mismatch: `market-sale-paths.ts:735-740`.
-- New `NEW-01`: `market-channels.ts:126-150` vs `flower-quality.ts:240-255`.
-
-What could not be re-verified: any 365-day ledger delta or standing change - a dispatcher probe is not authorized. The cent-level standing effect is derived from the two formulas, not executed.
-
-Queries used: `grep` in `src/farmbench` for `directSalePriceCents|directPremiumPct|reputationPriceMultiplier|GRADE_DISCOUNTS|gradeMultiplier|persistedFlowerSaleGrade`, plus direct `read` of the line ranges above.
-
-Evidence-class summary: source-verified 5 findings + 1 new; committed-artifact 0; runtime-probed 0; historical 0.
+- The `lat` CLI/MCP is rooted at the session working directory and did not resolve
+  FarmerBench sections; the FarmerBench `lat.md` files were read directly instead.
+- No `lat check` was run (forbidden by the batch rules and out of scope for this read-only
+  audit).
+- No source, test, catalog, configuration or `lat.md` file was modified; all writes are
+  confined to this directory.

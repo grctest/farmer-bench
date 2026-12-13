@@ -1,122 +1,100 @@
 # Findings and fixes
 
-Ranked Critical / High / Medium / Low.
+All findings are **source-verified** against current
+`/workspace/farmer-bench/src/farmbench` (2026-12-13). No runtime probe was
+authorized.
 
----
+## CW-01 (Medium) - a lost calf still banks a colostrum newborn
 
-## C-01 (Low) — `mortalityCheck` is an uncalled compatibility shim
+- **Evidence.** The loss branch calls `recordHerdBirth` with
+  `COLOSTRUM_LITRES_PER_CALF` and no surviving calf
+  (`registry-livestock-husbandry.ts:869-887`); `recordHerdBirth` adds
+  `litres / COLOSTRUM_LITRES_PER_CALF` newborns and reserve
+  (`livestock-nutrition.ts:410-431`); `giveColostrum` reads newborns
+  (`livestock-nutrition.ts:434-500`).
+- **Fix.** Skip `recordHerdBirth`'s reserve/newborn on loss (or pass 0 litres
+  and the real surviving count) in `assistBirthLivestock`.
+- **Positive regression.** A jack loss leaves newborns and reserve unchanged.
+- **Negative regression.** A successful assisted birth still banks one newborn.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/livestock.ts#mortalityCheck`
-  (line 181); comment at `livestock-tick.ts:3`.
-- **Why:** grep finds no caller. The live mortality engine is `dailyMortality`
-  (`livestock-reserves.ts:196`) called from `livestock-tick-helpers.ts:424`,
-  with neonatal inputs from `colostrumMortalityInputs`
-  (`livestock-tick-helpers.ts:306`, `livestock-tick.ts:1256`). The shim is dead
-  code, not a dead capability. (The dated lead ranked this High; the capability
-  is live, so the honest rank is Low.)
-- **Exact fix:** delete `mortalityCheck`, or mark it `@deprecated` and add a
-  code comment pointing at `dailyMortality`.
-- **Positive regression:** grep for `mortalityCheck(` finds no call site.
-- **Negative regression:** neonatal mortality for a herd with zero colostrum
-  cover is strictly higher than with full cover through
-  `colostrumMortalityInputs`.
-- **Re-verified:** `mortalityCheck` still has no caller
-  (`livestock.ts:181`; only the superseded-stub comment at `livestock-tick.ts:3`);
-  live mortality is `dailyMortality` (`livestock-reserves.ts:196`) called at
-  `livestock-tick-helpers.ts:424` with colostrum inputs at `:305-309` and
-  `livestock-tick.ts:1256-1265` (source-verified).
+## CW-02 (Medium) - caller declares the nitrogen tank level for AI service
 
----
+- **Evidence.** `nitrogenTankLevelPct` is read from input, bounded 0..100 and
+  persisted (`registry-livestock-husbandry.ts:401-414`); conception reads it
+  (`registry-livestock-husbandry.ts:435-440`).
+- **Fix.** Derive tank state from persisted inventory/refills; refuse a caller
+  value.
+- **Positive regression.** Omitting the level uses the persisted tank.
+- **Negative regression.** A low persisted tank lowers conception.
 
-## C-02 (Low) — Calving due-day is forecast-only
+## CW-03 (Medium) - same-phase retries reuse the seeded draw
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/foundation.ts:679-691`,
-  `src/farmbench/engine/observe-views.ts:2540-2546`,
-  `src/farmbench/engine/livestock-breeding.ts#advanceGestation`.
-- **Why:** `calvingDue.dueDay` is now published (partially closed), but the
-  scheduled `parturition` item is stamped `forecastOnly`; the actual birth is
-  triggered by `daysBred >= gestationDays`, not by the scheduled item. Both use
-  `BREEDING_WINDOWS`, so they agree, but the item is advisory.
-- **Exact fix:** either document `forecastOnly` in the tool description, or
-  consume the scheduled parturition item when firing the birth so one clock is
-  authoritative.
-- **Positive regression:** a bred cow's `calvingDue.dueDay` equals
-  `breedDay + BREEDING_WINDOWS.cow.gestationDays`.
-- **Negative regression:** a caller-supplied `gestationDays` does not change
-  `dueDay`.
-- **Re-verified:** `calvingDue` at `foundation.ts:679-694` and
-  `observe-views.ts:2540-2549`; the birth trigger is `advanceGestation`
-  (`livestock-breeding.ts:79-86`, `daysBred + 1 >= gestationDays`), and the
-  forecast row is cleared at `livestock.ts:726-738` (source-verified).
+- **Evidence.** `rngPhaseCoordinate(yearIndex, phase, 'ai_conception'|'natural_conception', herd.id)`
+  (`registry-livestock-husbandry.ts:472-484, 532-544`).
+- **Fix.** Include an attempt counter or the tick in the coordinate.
+- **Positive regression.** A second AI attempt in the same phase can succeed.
+- **Negative regression.** Two different herds keep independent draws.
 
----
+## CW-04 (Medium) - gestation loss is silent
 
-## C-05 (Low) — Breed schema accepts arguments the handler ignores
+- **Evidence.** The loss branch reopens the dam with no notice
+  (`livestock-breeding.ts:317-327`), and the Night caller emits none
+  (`livestock-tick.ts:787-800`).
+- **Fix.** Emit one deduplicated `PREGNANCY_LOST` notice with herd id and the
+  contributing reasons.
+- **Positive regression.** A loss produces one alert naming the herd.
+- **Negative regression.** A normal calving produces none.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:245-252`.
-- **Why:** `gestationDays` and `sireBirthWeightKg` are accepted from the caller
-  but echoed in `ignoredBreedingArgs` and never used; gestation comes from
-  `BREEDING_WINDOWS`. This is safer than trusting the caller but is silent
-  friction: the argument appears to work.
-- **Exact fix:** remove them from the accepted schema, or keep them and always
-  return `ignoredArgs` in the success payload.
-- **Positive regression:** `manage_livestock {action:'breed', gestationDays: 10}`
-  returns `ignoredArgs: ['gestationDays']` and the birth still occurs at the
-  species window.
-- **Negative regression:** `sireBirthWeightKg` supplied through the tick
-  (`livestock-tick.ts:721`) still feeds `dystociaRisk`.
-- **Re-verified:** the breed handler ignores caller `gestationDays` /
-  `sireBirthWeightKg` (`registry-livestock-husbandry.ts:245-252`), echoes them at `:654-656`, and
-  uses the catalog/published sire weight (`:384-398`); the tick's dam-side
-  fallback writes `sireBirthWeightKg` at `livestock-tick.ts:712-724`
-  (source-verified).
+## CW-05 (Medium) - mortalityCheck is a dead compatibility shim (prior C-01)
 
-## New findings (enhancement pass)
+- **Evidence.** `livestock.ts:181-190` has no caller; the live path is
+  `dailyMortality` at `livestock-tick-helpers.ts:424`.
+- **Fix.** Delete or mark `@deprecated` and document `dailyMortality` as the
+  authority.
+- **Positive regression.** No dead export remains.
+- **Negative regression.** Live mortality is unchanged.
 
-### NEW-01 (Medium) - `assist_birth` delivers one calf and ignores the litter curve
+## CW-06 (Low) - forecast parturition item is never retired
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#assistBirthLivestock`
-  (`:859-878`); automatic path `src/farmbench/engine/livestock-tick.ts:1793-1829`;
-  litter resolution `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`
-  (`:314-343`).
-- **Why:** the assisted path hard-codes one newborn: `head + 1`,
-  `newbornHead: 1`, `COLOSTRUM_LITRES_PER_CALF` and no `litterAccumulator`
-  update (`registry-livestock-husbandry.ts:860-878`). The automatic Night path
-  uses the species litter draw and carries the fractional remainder
-  (`livestock-breeding.ts:314-343`, `livestock-tick.ts:1823-1829`). For ewes
-  (~1.5) and sows (~10) the paid, safer assisted route therefore produces fewer
-  offspring than doing nothing - a perverse incentive - and the two birth paths
-  disagree on head. The assist path also banks one colostrum ration even when
-  `calfLost` is true (`:877`), while the automatic path banks zero
-  (`livestock-tick.ts:1826-1828`).
-- **Exact fix:** extract one `resolveBirthLitter(herd)` helper returning
-  `{ head, remainder }` from the curve + accumulator and use it in both
-  `advanceHerdGestation` and `assistBirthLivestock` for `head`, `newbornHead`,
-  the colostrum bank (zero when the calf is lost) and the birth movement row.
-- **Positive regression:** assisting a ewe at term across two cycles yields the
-  same accumulated head as two automatic calvings (1.5-average curve).
-- **Negative regression:** a lost calf adds no head **and** banks no colostrum;
-  the litter accumulator is consumed exactly once.
+- **Evidence.** `forecastOnly` scheduled item (`registry-livestock-husbandry.ts:559-573`)
+  has no settlement consumer (only read at `observe-views.ts:3648`).
+- **Fix.** Remove or expire it when the calving/loss is stamped.
 
-## Enhancement pass summary
+## CW-07 (Low) - breeding technician is stored but unvalidated
 
-| Finding | Disposition | Fix assessment |
-| --- | --- | --- |
-| C-01 | Confirmed (Low; capability is live, so the original High lead is correctly downgraded) | Valid as written |
-| C-02 | Confirmed (Low) | Valid as written |
-| C-05 | Confirmed (Low) | Valid as written; central `ignoredArgs` policy is the cross-report resolution |
-| NEW-01 | New (Medium) | Valid as written |
+- **Evidence.** `technicianId` persisted (`registry-livestock-husbandry.ts:399-414, 595-607`);
+  no roster check or labour charge.
+- **Fix.** Validate against the crew and record operator hours.
 
-Counts: 0 Critical, 0 High, 1 Medium, 3 Low (original 0/0/0/3).
+## CW-08 (High) - unassisted calving ignores dystocia risk
 
----
+- **Evidence.** `advanceHerdGestation` never calls `dystociaRisk`
+  (`livestock-breeding.ts:295-343`), while `assistBirthLivestock` does
+  (`registry-livestock-husbandry.ts:801-857`).
+- **Fix.** Apply a seeded dystocia outcome in the unassisted Night path using
+  the same persisted sire/dam inputs.
+- **Positive regression.** A severe-risk unassisted birth can lose the calf.
+- **Negative regression.** A routine birth is unchanged.
 
-## Counts
+## CW-09 (Medium) - no assist-window alert
 
-Critical 0 · High 0 · Medium 0 · Low 3 (original; after the enhancement pass:
-Critical 0 · High 0 · Medium 1 · Low 3).
+- **Evidence.** Only `calvingDue.dueDay` is published
+  (`observe-views.ts:3640-3655`).
+- **Fix.** Publish an assist-window deadline with `manage_livestock` as the
+  enabling tool.
+- **Positive regression.** The deadline appears seven days before due.
+- **Negative regression.** Other herds' alerts are unaffected.
+
+## CW-10 (Medium, economic) - reproductive edge confounded
+
+- **Evidence.** CW-01, CW-03, CW-08; no run.
+- **Impact.** Profitability is not established.
+
+## Re-audit guard status
+
+- **C-01:** still present (CW-05) as a dead shim; the live loop is healthy.
+- **C-02:** partially closed - `calvingDue.dueDay` is published with
+  `forecastOnly` (`observe-views.ts:3640-3655`); no assist-window deadline
+  (CW-09).
+- **C-04:** not independently re-derivable from source notes; no scratch-file
+  claim is made here.

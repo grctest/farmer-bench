@@ -1,22 +1,20 @@
 # Gate 8 — Valued and refused correctly
 
-**Verdict: pass.**
+Re-sale and collateral consume post-recovery grade/condition and residual damage; no premium relabel or weaker outlet. Evidence class: **source-verified**.
 
-Re-sale and collateral consume post-recovery grade/condition and residual damage; no premium relabel or weaker outlet.
+| Case | Verdict | Evidence |
+|---|---|---|
+| Repair then resell | **Fail** | `machineSaleQuoteCents` correctly reads post-repair condition, but the repair that produced it can cost 1 cent at condition 0 (F11-01), so the residual loss is erased for free. |
+| Dry then grade | **Pass** | `effectiveGradeForLot` reads persisted post-dry grade; `gradeDiscountFromPriceCents` applies the canonical table; drying fee is real. |
+| Replant after window | **Pass** | `applyPlantCompletion` folds planting-day fitness; field history keeps the failed stand. |
+| Partial cull / block removal | **Pass** | `removeHeadAndValue` conserves value; `removeBlock` salvage tracks carried NAV and refuses liened structures. |
+| Treat then sell | **Pass** | Withdrawal gate blocks; history remains. |
+| Clean one of two sprayers | **Pass** | `cleanSprayer` recomputes field value from remaining machines. |
+| Sale-side spray residue refusal | **Fail** | `sprayResidueRefusal` has no caller (F11-02), so a contaminated lot is not refused at any outlet by that gate. |
+| Failed residue test | **Pass with gap** | `lotConsumptionBlock` refuses the lot at shared outlets; nav writes down; but no verified re-sample path exists (F11-03) unlike honey's `clearApiaryResidueViolation`. |
+| Caller grade/condition override | **Pass** | `callerAttestationIgnoredArgs` and `LOT_OUTLET_OVERRIDE_KEYS` echo; repair derives gain from state. |
+| Year rollover | **Pass** | No clearing path (gate 5). |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | sell, pledge, donate, process tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `market-sale-paths.ts#settledLotPriceCents`, `#gradeDiscountFromPriceCents`; `drying.ts#effectiveGradeForLot`; `machinery.ts#machineSaleQuoteCents`; `livestock-sale-gate.ts#livestockSaleGate`, `#livestockLotWithdrawalBlock` |
-| Scheduler/Night caller | n/a |
-| Persisted state | post-recovery grade/condition, hold |
-| Observation/alert | refusal notices |
-| Recovery action | n/a |
-| Buyer/disposal gate | `lienSaleGuard`; withdrawal block; residue refusal |
-| Ledger/NAV settlement | settlement at the persisted grade, reputation terms once |
-| Exact source symbol | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#applyReputationTermsToSettlement` |
-| Evidence class | source-verified |
+## Verdict
 
-Notes: `settledLotPriceCents` lets a lot's own value only reduce payable cash, never exceed the market quote; `elevatorSettlementWithReputation` throws if reputation is applied twice.
+Gate 8 does **not** fully pass: F11-01 and F11-02.

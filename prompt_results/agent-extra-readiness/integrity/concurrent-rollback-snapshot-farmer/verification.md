@@ -1,43 +1,41 @@
-# Verification - concurrent rollback snapshot
+# Verification - concurrent-rollback snapshot farmer (re-run)
 
-## What was verified
+Source-only re-run. No dispatcher probe, season, or live provider was run; runtime not
+re-probed. Evidence classes: source-verified (file:line) and committed-artifact (docs).
 
-- The snapshot seam list and its exact key set (`src/farmbench/runner/session-snapshot.ts:11-35`; `tests/unit/zz-todo-v3-contracts.test.ts:224-255`).
-- Monotonic failure/lock restore and reflection revision restore (`src/farmbench/runner/session-snapshot.ts:116-134`).
-- Deep-cloned grid and cleared roll-up cache (`src/farmbench/runner/session-snapshot.ts:37-63`, `:141-147`; `tests/unit/runner/invoke-batch-rollback.test.ts:61-102`).
-- FIFO, abort-safe semaphore (`src/farmbench/runner/semaphore.ts`; `tests/unit/runner/semaphore.test.ts`).
-- Run-scoped durable truncation (`src/farmbench/persistence/run-store.ts:1077-1104`).
-- Length-only transcript restore vs. the trimming writers (`src/farmbench/runner/session-snapshot.ts:136-140`, `src/farmbench/runner/dispatcher-transcript.ts:105-114`, `src/farmbench/runner/session-commit.ts:108-116`).
+## Verified
 
-## What was not verified
+| Claim | Evidence |
+|---|---|
+| Snapshot captures the documented mutable seams | `src/farmbench/runner/session-snapshot.ts:11-35`, `67-100` |
+| Restore reassigns each seam and truncates the store | `session-snapshot.ts:101-160` |
+| Failure counts / locked calls are max-merged (monotonic) | `session-snapshot.ts:124-135` |
+| Grid entries are deep-cloned with `DirtyChunks` and typed arrays | `session-snapshot.ts:45-64` |
+| Roll-up cache entries are cleared on restore | `session-snapshot.ts:147` |
+| Roll-up telemetry counters are not restored | `engine/spatial/parallel/rollup-cache.ts:36-46`; `session-snapshot.ts:101-160` |
+| `run` is snapshotted/restored by reference | `session-snapshot.ts:71`, `106` |
+| Transcript is restored by length only | `session-snapshot.ts:136-139`; trim at `session-commit.ts:109-116`; `limits.ts:19` |
+| `harnessErrors` is not snapshotted | `SessionMutableSnapshot` (`session-snapshot.ts:11-35`); `dispatcher.ts` fault append |
+| Batch rolls back on first failure and marks prior results | `dispatcher.ts:1718`, `1748-1812` |
+| Run lock serializes writers | `persistence/run-directory.ts:237-292` |
+| Semaphore caps provider calls only | `runner/semaphore.ts:19-111` |
+| Checkpoint watermarks merge by max | `runner/session-commit.ts:62-75` |
+| Operator telemetry exposes limits, locks and spatial stats | `runner/dispatcher.ts:572-645` |
+| `capacityResources` is not mutated after construction | grep finds no assignment; `engine/scheduler/capacity.ts:476-...` is pure |
 
-- No two-session contention probe; no transcript-trim rollback probe; no fixed-seed 365-day run; no `bun test`; no check chain; no provider; no lat CLI. Runtime **not re-probed**.
-- The cross-session truncation is latent in the shipped one-run-per-attempt orchestration; it was not observed at runtime.
+## Not verified
+
+- No two-session, forced-failure probe was run: forbidden by the re-run rules. Fixed setup if
+  run later: seed 1, two sessions against one run directory, fail a batch mid-way, compare
+  restored `run.state`, counters, transcript and grid with the pre-batch snapshot.
+- No fixed-seed season was run, so no `--seed 1` dispatcher probe result exists in this audit.
 
 ## Queries used
 
-- `grep "MAX_TRANSCRIPT_ENTRIES|splice|shift\\(|transcript.length|slice\\(-MAX"` over `src/farmbench/runner` (`*.ts`)
-- `grep "truncateRunAfter|checkpointRun"` over `src/farmbench/persistence` (`*.ts`)
-- `grep "restoreSessionMutable|snapshotSessionMutable|cloneGridStore"` over `tests` (`*.ts`)
-- glob `tests/**/*snapshot*`, `tests/**/*rollback*`, `tests/**/*semaphore*`, `tests/**/*session-commit*`
-- `grep "interface GridFieldEntry|zoneIndexCache|thermalUnweighted"` over `src/farmbench/engine/spatial`
-
-## Evidence summary
-
-| Finding | Severity | Evidence |
-| --- | --- | --- |
-| F15-1 cross-session truncation | High | source-verified |
-| F15-2 transcript length-only restore | Medium | source-verified |
-| F15-3 stale contending watermark | Low | source-verified |
-
-## Fixed setup
-
-seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-
-## Enhancement pass
-
-- **Re-verified against current source**: `snapshotSessionMutable`/`restoreSessionMutable` seam list (`session-snapshot.ts:11-35`, `:67-160`); run-scoped checkpoint and truncation (`run-store.ts:97-101`, `:1042-1074`, `:1077-1124`); stale-watermark merge (`session-commit.ts:62-75`); transcript trims (`dispatcher-transcript.ts:105-114`, `session-commit.ts:109-116`, `limits.ts:19`).
-- **Checked and not raised**: `lastNightClosed` reference sharing (`session-snapshot.ts:41-50`), retained ledger/event rows after rollback (`run-store.ts:1076`), the module-level `LAST_PROJECTED_OBSERVATION` WeakMap (`dispatcher-transcript.ts:46`) - immutable-by-convention or consistent with the delta contract.
-- **Could not re-verify**: no two-session contention probe, no transcript-trim probe, no fixed-seed 365-day run, no `bun test`, no provider, no lat CLI. Runtime **not re-probed**; the committed specs were not re-executed.
-- **Queries used**: read of `src/farmbench/runner/session-snapshot.ts`, `session-commit.ts`, `dispatcher-transcript.ts`, `limits.ts`, `run-store.ts` (checkpoint/truncate region), `snapshot-storage.ts` (ledger/event persistence); grep `LAST_PROJECTED_OBSERVATION`, `RunCheckpoint`, `restoreSessionMutable|snapshotSessionMutable`, `session.run =`, `session.idempotency|session.roundsByPhase|session.toolNameCache`.
-- **Evidence classes**: all enhancement claims source-verified (file:line above); no new committed-artifact or runtime-probed claims.
+- `grep -rn "snapshotSessionMutable|restoreSessionMutable" src --include=*.ts`
+- `grep -n "transcript" src/farmbench/runner/dispatcher.ts`
+- `grep -n "MAX_TRANSCRIPT_ENTRIES" src/farmbench/runner/limits.ts src/farmbench/runner/session-commit.ts`
+- `grep -n "rollupCache" src/farmbench/runner/session-snapshot.ts src/farmbench/engine/spatial/parallel/rollup-cache.ts`
+- `grep -rn "capacityResources =" src/farmbench --include=*.ts`
+- reads of `session-snapshot.ts`, `dispatcher.ts` (`invokeBatch`, telemetry), `session-commit.ts`,
+  `semaphore.ts`, `run-directory.ts` (lock), `rollup-cache.ts`.

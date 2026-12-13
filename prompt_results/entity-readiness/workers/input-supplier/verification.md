@@ -2,58 +2,52 @@
 
 ## Fixed evidence setup
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed**.
+- Seed: `42`
+- Ruleset: `realism_v1` (the only ruleset)
+- Opening scenario: canonical standard opening (`CANONICAL_OPENING_ID`, empty seed)
+- Horizon: 365 days / 1,460 ticks
+- Runtime: **not re-probed** - no dispatcher probe, model call or test suite was run in this unattended batch.
+
+## Method
+
+Source-only audit: the non-test `lat.md/` corpus, root `README.md`/`CHANGELOG.md`, then the tool registry -> schema/availability -> handler -> engine -> Night -> observation -> invariants path for the input supplier. `rg` is unavailable here, so the built-in grep tool was used.
 
 ## Verified (source-verified)
 
-- `COUNTERPARTY.inputSupplier` exists and is pre-seeded (`src/farmbench/engine/reputation.ts:41`, `src/farmbench/engine/scenario.ts:806`).
-- Per-id key and single writer (`src/farmbench/engine/reputation.ts:347`, `:371`).
-- Availability and quote both consume persisted standing (`src/farmbench/engine/input-market.ts:176`, `:688`, `:797`).
-- Settlement credits once per order via a persisted marker (`src/farmbench/engine/input-supplier-standing.ts:13`).
-- Cancellation docks once (`src/farmbench/engine/input-market.ts:461`).
-- Invariant and reload parity (`src/farmbench/engine/state/invariants-community.ts:196`, `src/farmbench/engine/state/invariants-standing-reload.ts:67`).
+- `COUNTERPARTY.inputSupplier` exists (`reputation.ts:41`), per-id key `input_supplier:<id>` (`reputation.ts:381-385`) and both are seeded/created through `createReputationState` (`scenario.ts:806-810`).
+- Supplier ids are catalog supplier policies (`products/manifest.json`), and products bind `supplier_id`.
+- `order_input` and `cancel_input_order` are registered once, provider-visible, phase `M/A/E`, with no availability predicate; `get_input_market` and `get_reputation` are phase `*` reads.
+- Purchase price and quote read persisted standing via `reputationServiceFeeMultiplier` (`input-market.ts:686-689`, `market-input-quote.ts:76-81`).
+- Availability reads `supplierScore / 100` (`input-market.ts:687,692`) into a fraction-typed parameter named `reputation` (INS-03).
+- Standing is credited at placement (`input-market.ts:976-994`) and docked `-1` on cancellation with a full non-seed refund (`:419-474`) - NEW-01.
+- The writer mirrors to the legacy key (`reputation.ts:428-434`) - INS-02.
+- Persistence, reload parity and invariants: `invariants-community.ts:195-228`, `invariants-standing-reload.ts:29-104` (called at `invariants.ts:189`).
+- No supplier-specific observation view (INS-01); score/band exposed through the generic reputation list (`observe-views.ts:4736-4747`, `observe.ts:3879`).
 
 ## Not verified
 
-- Live dispatcher success of `order_input`/`cancel_input_order`.
-- Whether the missing observation view materially changes an agent's season outcome.
-- Seed-level profitability.
+- Live dispatcher success of `order_input`/`cancel_input_order`/`get_input_market` in a full 365-day run.
+- Realized economic materiality of the standing channel and the mint.
+- Second-season behaviour beyond structural persistence.
 
 ## Queries used
 
-- `rg "inputSupplier|input_supplier|inputStanding" src/farmbench/engine/observe-views.ts`
-- `rg "inputSupplier|input_supplier" src/farmbench/tools`
-- `rg "PESTICIDE_STORAGE_CENTS_PER_L|STORAGE_EFFICACY_HALF_LIFE_DAYS" src/farmbench/engine/sprayer-hygiene.ts`
-- direct reads of `input-market.ts`, `input-supplier-standing.ts`, `reputation.ts`, `buyer-standing.ts`.
+- grep tool: `inputSupplier|input_supplier` over `src/farmbench` (engine, observation, tools).
+- grep: `withSupplierSettlementStanding|recordInputSupplierStanding|inputAvailability|cancelInputOrder|deliverDueInputOrders|placeInputOrder` in `input-market.ts`.
+- grep: `get_input_market`, `supplierStanding`, `inputMarketObservation`, `reputationHit`.
+- Direct reads: `reputation.ts` (full), `input-supplier-standing.ts`, `input-market.ts` (150-249, 380-509, 660-739, 930-1109, 1570-1617), `inputs.ts` (120-330), `market-input-quote.ts` (68-216), `markets.ts` (1985-2075), `schema-extras.ts`, `invariants-community.ts`, `invariants-standing-reload.ts`, `products/manifest.json`.
 
 ## Evidence-class summary
 
 - source-verified: all material claims.
-- committed-artifact: none.
+- committed-artifact: none relied upon.
 - runtime-probed: none.
-- historical: none relied upon.
+- historical: the prior input-supplier audit was read only for finding ids; every disposition was re-derived from current source (INS-01 corrected, INS-02/INS-03 confirmed, NEW-01 still open).
+
+## Environment limitations
+
+None encountered: the workspace mount was readable throughout (no EIO).
 
 ## Verdict
 
-Partially functional (technical support), driven by INS-01. Economic result: not verifiable from source alone.
-
-## Enhancement pass
-
-Re-verified from current source (no runtime probe, no lat CLI, no dispatcher probe):
-
-- INS-01 **Corrected** (Medium -> Low) - the score/band is already in the observation tail: `src/farmbench/engine/observe-views.ts:3699-3708` builds the counterparty list and `src/farmbench/engine/observe.ts:3426` spreads it in; only a supplier-specific view with consequence and next tool is missing (`regulatorStandingView` call at `observe-views.ts:4121`).
-- INS-02 **Confirmed** (Low) - `src/farmbench/engine/reputation.ts:371-401` writes both `input_supplier:<id>` and `input_supplier`.
-- INS-03 **Confirmed** (Low) - `src/farmbench/engine/input-market.ts:176-183` takes a 0..1 fraction; callers at `:685-693` pass `supplierScore / 100`.
-- NEW-01 **New** (High) - standing is credited at placement (`input-market.ts:976-994`; `input-supplier-standing.ts:33-39`) but cancellation refunds non-seed orders in full and docks only -1 (`input-market.ts:419-422,453-474`), a repeatable cash-neutral standing mint.
-
-Could not re-verify: dispatcher success, season-level economic effect, second-cycle behaviour (not
-re-probed).
-
-Queries used in this pass: `grep` for `inputSupplier|input_supplier` across `src/farmbench`;
-direct reads of `input-market.ts` (`:150-199`, `:380-509`, `:590-729`, `:940-1019`,
-`:1538-1617`), `input-supplier-standing.ts`, `reputation.ts` (`:20-199`, `:330-509`),
-`observe-views.ts` (`:3690-3719`, `:4120-4121`) and `observe.ts` (`:3390-3449`).
-
-Evidence-class summary for the pass: source-verified for every disposition; committed-artifact,
-runtime-probed and historical none. Counts: 2 confirmed / 1 corrected / 0 invalidated / 1 new.
+Technical support: **Partially functional** (High: NEW-01). Economic result: **Not verifiable** from source alone.

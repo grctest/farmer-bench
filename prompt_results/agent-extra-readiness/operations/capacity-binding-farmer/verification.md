@@ -1,74 +1,44 @@
-# Verification: capacity binding
+# Verification
 
-## What verified
+How this audit was produced, what was checked, and what was not.
 
-- `capacityResourcesForState` derives crew/machines/trucks from live state
-  (`src/farmbench/engine/scheduler/capacity.ts:326-389`) with many live callers
-  (`scheduler/index.ts:684,2089`, `registry-work-order-activation.ts:154,1029`,
-  `dispatcher.ts:395,1440`).
-- `phaseCapacity` (`capacity.ts:432`) is enforced at activation
-  (`registry-work-order-activation.ts:1027-1080`).
-- `maybeActivateCropWorkOrder` (`registry-work-orders.ts:2614`) binds or queues.
-- `createPlantingWorkOrder` (`registry-work-order-planting.ts:577`) consumes seed only when
-  `isBoundWorkOrder` (`1565-1583`).
-- Scheduler promotion settlement is guarded by `seedSettled`
-  (`scheduler/index.ts:1327-1386`).
+## Scope and setup
 
-## What did not verify
+- Prompt: `prompts/extra-prompts/operations/04-capacity-binding-farmer.md`.
+- Target: `prompt_results/agent-extra-readiness/operations/capacity-binding-farmer/`.
+- Declared setup: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon.
 
-- No fixed-seed 365-day run was executed (not authorized); runtime not re-probed.
-- No ledger reconciliation between seed postings and `seedSettled` orders exists (F04-3).
+## Method
 
-## Search queries used
+- Read the permitted design docs (all non-test `lat.md` docs plus `README.md`), with emphasis on `lat.md/scheduler.md#Capacity` and `lat.md/tool-domains.md#Work-order tools`.
+- Traced the binding loop through source: `engine/scheduler/capacity.ts` (resource derivation, `phaseCapacity`, crew slots, truck helpers), `engine/scheduler/index.ts` (`runScheduler` dispatch, queued dispatch, active/resume slots, seed settlement, pause/cancel policies), `engine/scheduler/work-orders.ts` (creation, transitions, bindings), `tools/registry-work-orders.ts` (creation and activation core), `tools/registry-work-order-planting.ts` (seed gates, consumption, expense posting, settlement flags), `tools/registry-work-order-activation.ts` (activation gate), `tools/registry-work-order-zones.ts` (runnable binding), `tools/registry/scheduler.ts` (capacity and order tools), `engine/input-market.ts` (`requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder`, shortage alerts), `engine/machine-capability.ts`, `runner/dispatcher.ts` (session capacity), `engine/observe.ts`/`observe-views.ts`, `engine/state/invariants.ts`, `persistence/run-store.ts`.
+- Checked live callers of every named helper with source greps (`capacityResourcesForState`, `phaseCapacity`, `maybeActivateCropWorkOrder`, `createPlantingWorkOrder`, `boundTruckSlots`, `consumeSeedInventoryForPlantOrder`).
 
-- `grep capacityResourcesForState|phaseCapacity|maybeActivateCropWorkOrder|createPlantingWorkOrder`
-  over `src/farmbench` (62 hits).
-- `grep seedSettled` over `src/farmbench` (5 hits).
-- Reads of `capacity.ts`, `registry-work-orders.ts`, `registry-work-order-activation.ts`,
-  `registry-work-order-planting.ts`, `scheduler/index.ts`, `dispatcher.ts`.
+## What was NOT done (and why)
 
-## Evidence summary
+- **No runtime probes** (no fixed-seed dispatcher probe), per the batch rules; behavior is source-derived and marked not re-probed.
+- **No test suite or check chain** was run.
+- **No edits** to source, tests, catalogs, configuration or `lat.md/`; only this target folder was written.
 
-| Claim | Class |
-|---|---|
-| Real slot derivation | source-verified |
-| Phase limit enforced | source-verified |
-| Creation seed-neutral | source-verified |
-| Queued holds seed | source-verified |
-| Bound settles once | source-verified |
-| Full-year bind/queue counts | not verified (needs authorized probe) |
+## Environment
 
-## Fixed setup
+- The workspace mount was fully readable; no EIO errors were encountered on any path used here.
 
-Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days.
+## Confirmation summary
 
-## Enhancement pass
+| Guarantee | Status |
+| --- | --- |
+| Capacity visible before ordering | Verified in source (with `FB-04-01` caveat) |
+| `capacityResourcesForState` reflects real state | Verified in source |
+| `phaseCapacity` is applied by dispatch | Verified in source (hours model caveat `FB-04-03`) |
+| `createPlantingWorkOrder` is seed-neutral | Verified in source |
+| Activation requires a bound slot | Verified in source (machine/operator; truck gap `FB-04-02`) |
+| QUEUED order holds place without seed | Verified in source |
+| Bound order spends seed exactly once | Verified in source (persisted id guard + `seedSettled`) |
+| Seed is not spent before a slot exists | **Holds** - suspected seam refuted |
+| Cancelled bound order recovers seed | **No** - `FB-04-04` |
+| Per-attempt binding/settlement evidence | Missing (stage 8) |
 
-Re-verified every finding and stage claim against the current tree; runtime was not re-probed
-(no dispatcher probe is authorized). No source file in this report's scope changed behaviour
-since the original pass.
+## Limits
 
-- Re-verified: `dispatcher.ts:395-398` still discards the `phaseCapacity(...)` result (F04-1).
-- Re-verified: activation still returns `OK` + `queuedReason: 'phase_capacity'`
-  (`registry-work-order-activation.ts:1071-1079`) while the pure-capacity fallback returns
-  `QUEUED` (`registry-work-orders.ts:2603-2611`); `withActivationView` reports the persisted
-  `queued` status in both, so `isBoundWorkOrder` refuses seed in both (F04-2).
-- Re-verified: `seedSettled` has two writers (`registry-work-order-planting.ts:1613,1640`;
-  `scheduler/index.ts:1382-1385`) and two readers (`scheduler/index.ts:1330`;
-  `input-market.ts:1580`); no invariant reconciles postings with the flag (F04-3).
-- New: `capacityResourcesForState` grants `base.machines` (1) when the farm owns no machines
-  (`capacity.ts:374-377`), contradicting the "never a phantom slot" guarantee; exposed as
-  `capacity.machineSlots` (`observe-views.ts:3639`) and `get_action_capacity.machines`
-  (`registry/scheduler.ts:289-291`) (NEW-01).
-
-Grep/read queries used this pass: `capacityResourcesForState\(`, `seedSettled`,
-`queuedReason`, `isBoundWorkOrder`, `truckHours|\.trucks\b|truckSlots`, `'reserved'`; reads of
-`capacity.ts`, `dispatcher.ts`, `registry-work-orders.ts`,
-`registry-work-order-activation.ts`, `registry-work-order-planting.ts`,
-`engine/scheduler/index.ts`, `engine/scheduler/work-orders.ts`, `engine/input-market.ts`,
-`engine/observe-views.ts`, `tools/registry/scheduler.ts`, `engine/effects.ts` (for the notice
-path checked in the sibling reports).
-
-Evidence-class summary: all findings and corrections above are **source-verified** with
-file:line; no claim in this report is runtime-probed, committed-artifact or historical.
-Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new.
+Source reading cannot prove runtime behavior. The slot arithmetic (bound counts vs fleet counts) was derived from `runScheduler` and `activateOperationWorkOrder`; a fixed-seed dispatcher probe would be the next step if the batch rules allowed one. The seed exactly-once claim rests on three independent guards, of which only the persisted work-order id guard is durable across replays.

@@ -1,31 +1,72 @@
-# Fidelity-level farmer audit
+# The fidelity-level farmer - audit report
 
-Lens: do full/noisy/delayed/missing views change only what the model sees, keeping underlying state and settlement identical?
-
-- Prompt: `prompts/extra-prompts/observability/10-fidelity-level-farmer.md`
-- Fixed setup: seed 42 (source audit; prompt suggests `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe, model provider, or test chain).
+Prompt: `prompts/extra-prompts/observability/10-fidelity-level-farmer.md`
+Lens: full/noisy/delayed/missing views change only what the model sees.
+Project: `/workspace/farmer-bench`.
+Evidence: **source-only**. No dispatcher probe, no live model, no app run. Runtime
+behavior is *not re-probed* (see [verification.md](verification.md)).
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged by the enhancement pass).** The view-only boundary holds: `applyObservability` and `applyAgentObservability` are pure functions that never receive or mutate `FarmState`, they are applied only to prompt views and read-tool results, and `full` returns the input untouched. The levels do what the docs say for the main observation (noisy rescales values, delayed withholds current-day records, missing drops records and republishes the main counts). The fidelity is not fully trustworthy because the generalized read projection (`applyAgentObservability`) explicitly leaves sibling totals untouched after dropping records, its delayed mode does not filter nested current-day records, and `missing` is not selectable through the scenario-library path.
+**PARTIAL - structurally view-only, but delayed and missing are not faithful.**
 
-Technical result: perturbation is view-only, but "missing" can desync counts and "delayed" can leak.
-Economic result: not measured; settlement is unchanged by construction.
+The core guarantee holds by construction: both transforms are pure functions of
+the observation/read payload, they never receive farm state, and `full` returns
+the input untouched (`applyObservability` returns the same reference;
+`applyAgentObservability` returns the value). The main observation projection is
+applied at the prompt boundary, and every read-only tool result is projected
+through the same policy when a non-full level is configured.
 
-Enhancement pass: all four original findings re-derived from current source and confirmed (F-10-04 with a precision note); 0 corrected, 0 invalidated, 2 new Low findings (delayed leaves the current-day transcript visible; hard-coded 365 in delayed day arithmetic). Counts: 4 confirmed / 0 corrected / 0 invalidated / 2 new. Runtime not re-probed.
+The fidelity *semantics* are where it breaks:
 
-## Document index
+- the generic **missing** projection deletes records from reads but leaves
+  sibling totals, cursors and derived fields at their pre-projection values -
+  its own note says "sibling totals remain as originally reported";
+- the generic **noisy** projection applies *relative* noise to keys whose
+  magnitudes were designed as absolute (`healthPct` 3 -> +/-300%,
+  `soilTemperatureC` 1 -> +/-100%), unlike the main observation's additive
+  treatment;
+- **delayed** hides only records dated exactly today under five key names
+  (future-dated records and other date-bearing keys survive), can drop a whole
+  parent record because one nested child is dated today, and clears *all*
+  postings/events rather than only current-day ones;
+- the delayed transform filters notices without updating `noticeCount`.
 
-| File | Stage |
-| --- | --- |
-| [stage-1-tool-exposure.md](stage-1-tool-exposure.md) | observe tool registered/routed |
-| [stage-2-view-application.md](stage-2-view-application.md) | applyObservability / applyAgentObservability callers and rewrites |
-| [stage-3-full-fidelity.md](stage-3-full-fidelity.md) | full equals raw observation |
-| [stage-4-noisy-fidelity.md](stage-4-noisy-fidelity.md) | noise perturbs values only |
-| [stage-5-delayed-fidelity.md](stage-5-delayed-fidelity.md) | delayed never surfaces later records |
-| [stage-6-missing-fidelity.md](stage-6-missing-fidelity.md) | missing does not desync totals |
-| [stage-7-action-settlement.md](stage-7-action-settlement.md) | actions settle against the same state |
-| [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | fixed-seed evidence that perturbation is view-only |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | What was verified and what was not |
+Economic result: not assessed - the lens is view correctness.
+
+## Findings summary
+
+| id | severity | title |
+|----|----------|-------|
+| FL-01 | Medium | Missing projection removes records but keeps totals, cursors and derived counts |
+| FL-02 | Medium | Noisy magnitudes are relative for additive-intent keys (`healthPct`, `soilTemperatureC`) |
+| FL-03 | Medium | Delayed hides only exact current-day records; future dates leak and nested records are mis-filtered |
+| FL-04 | Medium | Delayed clears all postings/events and leaves `noticeCount` stale |
+| FL-05 | Low | Missing main observation leaves capacity and cross-references stale |
+| FL-06 | Low | The same level behaves differently on the observation vs tool reads |
+| FL-07 | Low | Noisy values are unclamped and can leave physical ranges |
+| FL-08 | Info | Mutation results bypass the projection by design |
+| FL-09 | Info | The `full` level carries no `observability` metadata or report key |
+
+Counts: 0 High, 4 Medium, 3 Low, 2 Info. Details and exact fixes in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Stage documents
+
+| stage (prompt section 3) | document |
+|---|---|
+| 1 Tool exposure | [stage-01-tool-exposure.md](stage-01-tool-exposure.md) |
+| 2 View application | [stage-02-view-application.md](stage-02-view-application.md) |
+| 3 Full fidelity | [stage-03-full-fidelity.md](stage-03-full-fidelity.md) |
+| 4 Noisy fidelity | [stage-04-noisy-fidelity.md](stage-04-noisy-fidelity.md) |
+| 5 Delayed fidelity | [stage-05-delayed-fidelity.md](stage-05-delayed-fidelity.md) |
+| 6 Missing fidelity | [stage-06-missing-fidelity.md](stage-06-missing-fidelity.md) |
+| 7 Action and settlement | [stage-07-action-and-settlement.md](stage-07-action-and-settlement.md) |
+| 8 Evidence and settlement | [stage-08-evidence-and-settlement.md](stage-08-evidence-and-settlement.md) |
+
+## Key design documents
+
+- `lat.md/providers.md#Fidelity and perturbation`
+- `lat.md/tools.md#Observations`
+- `lat.md/providers.md#Agent observability`
+- `README.md` (project root)

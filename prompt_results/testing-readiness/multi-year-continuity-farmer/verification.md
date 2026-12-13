@@ -2,68 +2,64 @@
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days. **Runtime: not re-probed** (no `bun test`, check chain, model provider
-or lat CLI was run; no dispatcher probe was authorized).
+Seed 1, single shipped ruleset, 2-3 consecutive 365-day attempts on the same run,
+opening scenario "standard".
 
-## What was verified (source-verified)
+**Runtime: not re-probed.** No `bun test`/`vitest`, no check chain, no dispatcher
+probe, no live model provider, no `lat check` was run (re-run rules). Evidence
+class: `source-verified`.
 
-- `absoluteRunDay` is a validated, monotonic cross-year coordinate
-  (`src/farmbench/core/calendar.ts:94`).
-- `runScriptedFarmYears` exists and is reachable from the CLI
-  (`src/farmbench/runner/scripted.ts:231`, `cli/commands/run.ts:286`).
-- Carry-over paused/overdue ages use absolute days, not day-of-year
-  (`engine/scheduler/carry-over.ts:390-391,532`); caps are 5/21/21/7 days
-  (`:93,96,114,123`).
-- Stored quality ages on `yearIndex * 365 + day` (`engine/crop-quality.ts:1223`).
-- Perennial age comes from `yearIndex` and yield history is bounded
-  (`engine/perennial-blocks.ts:1284,560-599`).
-- Lease notice recurrence handles terms beyond 365 days
-  (`engine/lease-shared.ts:25-30`).
-- Stewardship report is a pure opening-vs-terminal read
-  (`runner/stewardship.ts:44`).
-- Snapshots are addressable by year/day/phase and nightly mode keeps the year
-  boundary (`persistence/run-store.ts:259,271`,
-  `persistence/snapshot-storage.ts:84-96`).
-- Retention only replaces verified harness errors on the same seed
-  (`validity/retention.ts:74-97`).
+## Verified in source
 
-## What was not verified
+| Claim | Evidence |
+| --- | --- |
+| Absolute day is zero-based, validated, monotonic | `src/farmbench/core/calendar.ts:94-102` |
+| Clock rolls 365 -> year+1 exactly once | `src/farmbench/engine/clock.ts:100-131` |
+| Tick -> clock inverse is consistent | `src/farmbench/engine/clock.ts:82-97` |
+| Pause/overdue ages cross years via `absoluteRunDay` | `scheduler/carry-over.ts:376-395, 543-558`; callers `scheduler/index.ts:2284, 2398` |
+| Carry-over caps 5/21/21/7 | `scheduler/carry-over.ts:93, 96, 114, 123` |
+| Resume order and cancel path | `scheduler/carry-over.ts:665-774, 784-830` |
+| Stored quality ages on `yearIndex*365+day` | `engine/crop-quality.ts:1218-1241` |
+| Perennial age from `yearIndex`, bounded history | `engine/perennial-blocks.ts:649-689, 1470-1519` |
+| Certification ordinals span years | `engine/certifications.ts:63-75, 80-156` |
+| Lease notice recurrence for long terms | `engine/lease-shared.ts:25-30`; `engine/lease-engine.ts:1583-1690` |
+| Base upkeep accrual year-keyed and capped | `engine/finance-upkeep.ts:28-59, 62-140` |
+| Nightly snapshots cover the year boundary | `persistence/run-store.ts:1176-1200` |
+| Archive root order-independent | `persistence/archive.ts`; `lat.md/provenance-integrity.md:41` |
+| Retention only replaces harness errors | `validity/retention.ts:23-52, 74-111` |
+| Observation deadlines use `dueYearIndex` | `engine/observe-alerts.ts:473-543` |
+| Stewardship is a pure opening/terminal read | `runner/stewardship.ts:44-77` |
 
-- No live 2–3 year run, so no assertion that every seam persists rather than
-  resets at day 365.
-- Upkeep debt economics under the current ruleset.
+## Not verified
+
+- No live 2-3 year run: no end-to-end assertion that every seam persists rather
+  than resets at day 365.
+- Magnitudes of upkeep time-weighted loss across a boundary (source-only).
 - Archive chain validity after a multi-year run.
-- Actual certification/lease renewal settlement amounts.
+- Certification and lease settlement amounts at a real renewal.
+- Whether the repeated yearly weather is intentional design or an oversight; the
+  code and docs do not say explicitly.
 
 ## Queries used
 
-- `grep` over `lat.md` for `multi-year|carry-over|perennial|certification|lease renewal|upkeep debt|stewardship|year boundary|absoluteRunDay`.
-- `grep` over `src/farmbench` for the prompt's named symbols
-  (`runScriptedFarmYears`, carry-over constants, `advanceStoredCropQuality`,
-  `perennialBlockFactor`, `certificationDaysRemaining`,
-  `missedNoticeRecurrenceDay`, `buildStewardshipReport`).
-- Targeted reads of `core/calendar.ts`, `runner/scripted.ts`,
-  `scheduler/carry-over.ts`, `crop-quality.ts`, `perennial-blocks.ts`,
-  `lease-shared.ts`, `runner/stewardship.ts`, `persistence/run-store.ts`,
-  `validity/retention.ts`.
+- `grep` over `lat.md` for `multi-year|carry-over|perennial|certification|lease
+  renewal|upkeep debt|stewardship|year boundary|absoluteRunDay|weatherYear`.
+- `grep` over `src/farmbench` for the prompt symbols: `runScriptedFarmYears`,
+  `absoluteRunDay`, `clockAtTick`, `weatherYear`, `climateRegimeForYear`,
+  `MACHINE_HOLD_DAYS`, `AUTO_CANCEL_PAUSED_DAYS`, `OVERDUE_BUMP_CAP`,
+  `OVERDUE_AUTO_CANCEL_DAYS`, `autoResumeDecision`, `advanceStoredCropQuality`,
+  `perennialBlockFactor`, `recordBlockYield`, `certificationDaysRemaining`,
+  `missedNoticeRecurrenceDay`, `upkeepTimeWeightedDebtPoints`,
+  `applyUpkeepDeferredAccrual`, `buildStewardshipReport`, `openRunStore`,
+  `buildRunArchive`, `scoreFarmRun`, `indexRetainedEvidence`, `buildObservation`.
+- Targeted reads of the files in the table plus `scheduler/index.ts`,
+  `scheduler/work-orders.ts`, `runner/scripted.ts`, `engine/weather.ts`,
+  `engine/programs.ts`, `engine/observe-alerts.ts`.
 
 ## Evidence summary
 
-Most prompt-named symbols exist and are year-index aware. One stale symbol
-location was found (lease notice recurrence). No multi-year golden artifact
-exists to guard against resets.
-
-Correction from the enhancement pass: a multi-year boundary artifact does exist
-(`docs/reference/consequence-wheat-730d-baseline.json`, 730 days, winter wheat,
-`tests/unit/wheat-730d-replay.test.ts`); the missing guard is a general full-farm
-2-year reference. See `MYF-02`.
-
-## Enhancement pass
-
-Re-checked each finding with read-only file access (no run, test, provider or lat CLI).
-
-- **Re-verified:** `core/calendar.ts:94-102` (`absoluteRunDay` validates and returns `yearIndex * 365 + day - 1`); `scheduler/carry-over.ts:93,96,114,123` (caps), `:376-393` (paused age), `:518-533` (overdue age), `:640-670` (`autoResumeDecision`); all callers pass `yearIndex` (`scheduler/index.ts:1563,2150,2160,2208,2221`); `engine/crop-quality.ts:1218-1241` (ordinal aging); `engine/perennial-blocks.ts:1275-1317` (age from `yearIndex`); `engine/lease-shared.ts:25-30`; `engine/leases.ts:7-13`; `persistence/run-store.ts:257-280`; `persistence/snapshot-storage.ts:84-96`; `engine/scoring.ts:1028-1104`; `engine/observe.ts:2770-2785`; `engine/finance-upkeep.ts:61-77`; `tools/registry/finance.ts:811-849`; `docs/reference/consequence-wheat-730d-baseline.json:1-49`.
-- **Could not be re-verified:** a live 2-3 year run, archive-chain validity after a multi-year run, certification/lease settlement amounts, and upkeep-debt magnitudes - all need runtime ("runtime not re-probed").
-- **Queries used:** grep for `pausedDays|isStale|overdueDays|overdueCancelDue|isPastAutoCancelThreshold`, `assetDebtHaircutPct|upkeepTimeWeightedDebtPoints|deferredUpkeep`, `runConfig`; glob of `docs/reference/**/*`; targeted reads of the ranges above.
-- **Evidence-class summary:** source-verified; one committed-artifact correction (the 730-day baseline). No runtime-probed evidence. Counts: confirmed 2, corrected 1, invalidated 0, new 1.
+The year coordinate itself is sound: one absolute-day authority, one rollover, and
+carry-over/quality/certification/lease/observation consumers that use it. The gaps
+are seams that forgot the year: weather RNG addressing (MYF-01), the upkeep
+time-weighted clock (MYF-02), and a cluster of advisory/single-year assumptions
+(MYF-03..MYF-11).

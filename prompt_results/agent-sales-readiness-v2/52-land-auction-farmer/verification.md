@@ -1,35 +1,30 @@
-# Verification - land auction
+# Verification - 52 land-auction farmer
 
-## Fixed setup
-- Seed: 42; current ruleset; "standard diversified farm"; horizon 365 days.
-- Runtime: **not re-probed**.
+## Method
 
-## What I verified (source-verified)
-- `landAuctionsToolEntries` exposes `get_land_auctions`, `bid_on_land_auction`, `request_rent_renegotiation`, `decide_rent_renegotiation` (`land-auctions.ts:119,236,602,708`), registered at `registry.ts:202`.
-- `leaseAuctionReserveCentsPerAcre` formula uses cap rate, soil multiplier and clamped commodity cycle (`lease-engine.ts:769-791`); it is the gate for rent/renewal only (`land-auctions.ts:307-309`).
-- `neighbourAuctionBids` is deterministic from state and consumed by `settleLeaseAuction` (`lease-engine.ts:820-869,887-952`).
-- Clearing mutates parcel/field/lease and posts cash on a sale win (`land-auctions.ts:431-595`).
-- Price aliases ignored and echoed (`land-auctions.ts:317-321`).
-- Below-reserve refusal is explicit and leaves parcel/cash untouched except the audit stamp (`land-auctions.ts:338-362`).
+Source-only audit of `/workspace/farmer-bench` under the batch rules: no app run, no dispatcher probe, no live model provider, no test suite. Runtime behavior is marked "not re-probed".
 
-## What I could not verify
-- Whether `bid_on_land_auction` is available in every phase/state via `availableToolsForState` (only phase/registration traced).
-- Neighbour `kind` distribution in the opening catalog - if neighbours are not `farm`, no bids are generated. Not confirmed from catalog.
-- A 365-day clearing outcome - **not re-probed**.
+## What was verified (source)
 
-## Queries used
-- `grep` for `leaseAuctionReserveCentsPerAcre|neighbourAuctionBids|settleLeaseAuction`, `landAuctionsToolEntries|get_land_auctions`, `parcelCapitalGainCents|parcelClosingCostsCents`.
-- Reads: `tools/registry/land-auctions.ts` (full), `lease-engine.ts:750-959`, `observe-views.ts:960-1037`.
+- Tools: `landAuctionsToolEntries` - `get_land_auctions`, `bid_on_land_auction`, `request_rent_renegotiation`, `decide_rent_renegotiation` (`src/farmbench/tools/registry/land-auctions.ts:128-869`).
+- Reserve: `leaseAuctionReserveCentsPerAcre` (`src/farmbench/engine/lease-engine.ts:791-820`), `commodityCycleIndex` (756-790), wrapper `engineReserveCentsPerAcre` (`land-auctions.ts:102-125`).
+- Neighbour bids: `neighbourAuctionBids`, `stableUnitInterval` (`lease-engine.ts:825-900`).
+- Clearing: `settleLeaseAuction` (`lease-engine.ts:909-1000`); win settlement (`land-auctions.ts:480-681`); reserve failure (`land-auctions.ts:399-430,465-500`).
+- Observation: `auctions.landLots` (`src/farmbench/engine/observe-views.ts:1057-1090`).
 
-## Evidence-class summary
-- source-verified: LA-1..LA-5.
-- committed-artifact: lat `land-water.md:21` (docs say `bid_on_land_auction` replaces the internal helper).
-- runtime-probed: none.
+## What was not verified
 
-## Enhancement pass
-Re-verified the LA findings against current source (no harness, model provider or lat CLI run; no dispatcher probe authorized).
-- Re-verified: `landAuctionsToolEntries` (full file `land-auctions.ts`); `leaseAuctionReserveCentsPerAcre`, `neighbourAuctionBids`, `settleLeaseAuction` (`lease-engine.ts:740-952`); observation slices (`observe-views.ts:978-1038`, `observe-views-slices.ts:36`); catalog-only lot merge (`land-auctions.ts:129-210`) versus state writers (`financial-lifecycle.ts:364-381`).
-- Could not verify: neighbour `kind` distribution in the opening catalog; a 365-day clearing outcome; dispatch availability per state. Runtime **not re-probed**.
-- Grep/read queries used: `landAuctions:`; `landAuctions` in `runner/` and `scenario.ts`; reads of `land-auctions.ts` (full), `lease-engine.ts:740-969`, `observe-views.ts:970-1049`, `observe-views-slices.ts`, `financial-lifecycle.ts:355-384`.
-- Evidence-class summary: source-verified - LA-1, LA-2, LA-3, LA-4, LA-5, NEW-01, NEW-02; committed-artifact - lat `land-water.md`; runtime-probed - none.
-- Dispositions: 4 confirmed / 1 corrected (LA-2) / 0 invalidated / 2 new.
+- No fixed-seed run, no dispatcher invocation, no cash/NAV/lease measurement. **Runtime not re-probed.**
+- Profitability of auction participation.
+
+## Evidence summary
+
+| Claim | Evidence | Label |
+|---|---|---|
+| Bid/settle action is exposed | land-auctions.ts:306-681 | source-verified |
+| Reserve uses soil and cycle | lease-engine.ts:791-820 | source-verified |
+| Sale-lot gate uses catalog reserve | land-auctions.ts:370-430 | source-verified |
+| Neighbour bids are deterministic and consumed | lease-engine.ts:842-1000; land-auctions.ts:432-445 | source-verified |
+| Win posts cash and parcel/lease state | land-auctions.ts:505-681 | source-verified |
+| Failed bid leaves no record and returns bids | land-auctions.ts:445-500 | source-verified |
+| Fixed-seed outcome | none executed | runtime not re-probed |

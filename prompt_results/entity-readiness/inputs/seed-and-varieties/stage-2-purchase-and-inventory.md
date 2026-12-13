@@ -1,27 +1,33 @@
-# Stage 2 — Purchase and inventory
+# Stage 2: Purchase and inventory
 
-Goal: seed purchase debits cash once, adds integer units, enforces lead time; rejection posts nothing.
+Entities `seed-*` / variety ids. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Purchase tool | `order_input` (`registry/inputs.ts:158-488`) | source-verified |
-| Positive integer quantity | `input-market.ts:616-622` | source-verified |
-| Variety premium derived | `registry/inputs.ts:243-262` | source-verified |
-| Variety/crop match gate | `registry/inputs.ts:215-231` | source-verified |
-| Refuge gate | `registry/inputs.ts:327-344`; `input-market.ts:634-653` | source-verified |
-| COD gate | `registry/inputs.ts:376-428` | source-verified |
-| Seeded strike/stock-out | `input-market.ts:672-726` | source-verified |
-| Cash posted once (prepaid) | `input-market.ts:920-932` | source-verified |
-| Seed lot minted | `input-market.ts:856-877` | source-verified |
-| Delivery into inventory | `input-market.ts:1048-1099` | source-verified |
-| Rejected order leaves state | `input-market.ts:616-668`, `:839-848` | source-verified |
+| Exposed | `order_input` is one `inputs` entry, phase `M/A/E` (`src/farmbench/tools/registry/inputs.ts:158-165`). | source-verified |
+| Integer units | `placeInputOrder` requires a positive safe-integer quantity (`src/farmbench/engine/input-market.ts:616-622`). | source-verified |
+| Cash debited once | One ledger entry: `prepaid_expenses` debit / `cash` credit (`src/farmbench/engine/input-market.ts:920-932`). | source-verified |
+| Rejected purchase posts nothing | Guards return the unchanged state before the ledger call (`:616-848`). | source-verified |
+| Inventory added | `deliverDueInputOrders` creates the lot (with seed-lot metadata) and posts prepaid→inventory (`:1048-1133`; seed lot minting `:856-877`). | source-verified |
+| Lead time | `coop_standard` is `next_morning` → one-day lead (`src/farmbench/catalog/data/products/manifest.json:48-60`; `src/farmbench/engine/input-market.ts:654-659`). | source-verified |
+| Variety encoding | A purchased variety rewrites the product id to `seed-<crop>::<variety>` and applies the premium/discount to the catalog price (`src/farmbench/tools/registry/inputs.ts:232-263`; `src/farmbench/catalog/varieties.ts:66-83`). | source-verified |
+| Cancellation | Seed orders refund the prepaid total less a restocking fee (`src/farmbench/engine/input-market.ts:395-405`). | source-verified |
 
 ## Trace
 
-`order_input` resolves the product/supplier, applies variety pricing from catalog/engine state, runs refuge and COD gates, charges `prepaid_expenses`/`cash`, and schedules delivery. The seed lot carries germination, vigour, purity, storage, harvest year and trait licence. Delivery posts `inventory`/`prepaid_expenses` at the due morning tick.
+- Public tools: `order_input`, `cancel_input_order`.
+- Handler: `placeInputOrder` (`src/farmbench/engine/input-market.ts:595`).
+- Engine mutation: ledger posting + `input_delivery` scheduled item (`:906-932`).
+- Scheduler/Night caller: `deliverDueInputOrders` on the Morning tick (`:1048-1052`).
+- Persisted state/invariants: `scheduled`, `inventory`, `ledger`; delivery checks lot-id uniqueness and completeness (`:1062-1075`).
+- Observation: `pendingInputs` with due day (`lat.md/tools.md#Observations`).
 
-## Assessment
+## Findings
 
-Purchase is state-derived, at-most-once, and refusal-safe. Stage verdict: **fully functional**.
+None at this stage.
+
+## Stage verdict
+
+**Pass.**

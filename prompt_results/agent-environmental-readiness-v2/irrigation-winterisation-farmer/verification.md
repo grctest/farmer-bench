@@ -1,65 +1,37 @@
-# Verification
+# Verification ledger
 
-## Fixed setup
+Method: read the non-test `lat.md` documents, `README.md`, the prompt, and the cited source
+files/symbols. Every claim in this folder is source-derived. No app, dispatcher probe, season, or
+model provider was run, so runtime behavior is **not re-probed**.
 
-Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+## Claims checked against source
 
-## What was verified (source-verified)
-
-- Deadline and status logic: `water-rights.ts:927`, `959-975`.
-- Burst decision and 21-day window: `water-rights.ts:941-944`, `991-1010`.
-- Night coldSnap wiring and stamp persistence: `agronomy-field-weather.ts:253-302`,
-  `agronomy.ts:2123-2136`.
-- Automatic cost posting and double-charge guard: `agronomy-charges.ts:29-63`,
-  `infrastructure.ts:631-689`.
-- Repair/clear/recovery: `water-rights.ts:1035-1107`, `infrastructure.ts:599-693`.
-- Winterisation tool and completion stamp: `field-work.ts:475-481`,
-  `registry-work-orders.ts:2277-2349`, `water-rights.ts:1139-1160`,
-  `crop-completion.ts:1697-1699`.
-- `servicePivot` does not winterise: `water-operations.ts:600-634`.
-
-## What was not verified
-
-- A full 365-day profit outcome.
-- That a specific seed produces a post-day-280 freeze in the same year.
-- Runtime scheduling of the winterise work order to completion.
-
-## Queries used
-
-- grep `WINTERISATION_DEADLINE_DAY|winterisationStatus|burstPipeOutcome|BURST_PIPE_REPAIR_COST_CENTS|hasIrrigationSystem|BURST_REPAIR_WINDOW_DAYS|clearBurstFromField|pipeBurstIrrigationGate|PIPE_BURST_IRRIGATION_CODE`.
-- grep `servicePivot|winteris|PIVOT_SERVICE`.
-- grep `applyBurstToField|burstCostPosted|repair_burst_pipe|winterise_irrigation`.
-- Read `water-rights.ts:920-1169`, `water-operations.ts:590-649`, `agronomy-charges.ts`,
-  `agronomy.ts:2100-2136`, `infrastructure.ts:530-699`, `field-work.ts:470-549`,
-  `registry-work-orders.ts:2270-2349`, `machine-capability.ts:1015-1059`,
-  `lat.md/land-water.md`.
-
-## Evidence summary
-
-| Class | Count |
+| Claim | Evidence |
 |---|---|
-| source-verified | 2 findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+| Deadline is day 280 and crop-year scoped | `water-rights.ts#WINTERISATION_DEADLINE_DAY`, `#winterisationStatus` |
+| Burst requires overdue + freeze + unwinterised | `water-rights.ts#burstPipeOutcome` |
+| Burst is checked at Night only | `agronomy-field-weather.ts` (`phase === 'night'` gate) |
+| Burst bill posts once per field-year | `agronomy-charges.ts#burstIrrigationRepairOnceKey` |
+| One burst notice per field-year | `NOTICE-BURST-PIPE-${field.id}-${yearIndex}` |
+| Repair clears the stamp and marker | `water-rights.ts#clearBurstFromField` |
+| Repair tool avoids a second charge | `infrastructure.ts` (`burstCostPosted`) |
+| Irrigation is blocked while burst is live | `water-rights.ts#applyBurstFromField` |
+| Winterisation fee is 6,000c and posts at creation | `registry-work-orders.ts#createWinteriseIrrigationWorkOrder` |
+| Winterisation stamps the field | `water-rights.ts#applyWinteriseCompletion` |
+| Direct path is labour-free | `createWinteriseIrrigationWorkOrder` (no machine branch) |
+| `servicePivot` does not winterise | `water-operations.ts#servicePivot`; caller warning |
+| Paired lens prices soil water/N | `lifecycle-drivers-environmental.ts` |
+| Observation exposes deadline/dueCount/forecast | `observe-views.ts` winterisation block |
 
-Verdict: **Partially functional**.
+## Not performed (per batch rules)
 
-## Enhancement pass
+- `bun test`, `bun run check`, `lat check`, or any full gate chain.
+- `farmbench run`/`season`, dispatcher probes, or any live provider call.
+- Any edit to source, tests, catalogs, configuration, or `lat.md/`.
 
-Re-verified against current source (no runtime probe, no bash):
+## Open questions for a runtime pass
 
-- `WINTERISATION_DEADLINE_DAY`, `winterisationStatus`, `burstPipeOutcome`, `hasIrrigationSystem`,
-  `applyWinteriseCompletion` - `src/farmbench/engine/water-rights.ts:926-1161`.
-- Night burst wiring - `src/farmbench/engine/agronomy-field-weather.ts:253-302`;
-  `src/farmbench/engine/agronomy.ts:2120-2164`.
-- Automatic charge and repair guard - `src/farmbench/engine/agronomy-charges.ts:29-63`;
-  `src/farmbench/tools/registry/infrastructure.ts:596-694`.
-- `servicePivot` and its route - `src/farmbench/engine/water-operations.ts:599-634`;
-  `src/farmbench/tools/registry/water-operations.ts:209-247`.
-
-Could not be verified: a full 365-day profit outcome; that a specific seed produces a post-day-280 freeze; runtime scheduling of the winterise work order (runtime not re-probed).
-
-Queries used (grep tool): `servicePivot|PIVOT_SERVICE_COST_CENTS|PIVOT_SERVICE_GAIN`.
-
-Evidence-class summary: 3 source-verified findings (2 confirmed + 1 new); 0 committed-artifact; 0 runtime-probed; 0 historical.
+1. With seed 1, does a sub-zero night occur after day 280, and does the 65,000c bill post?
+2. Can a winterise work order be cancelled after the fee posts (IW-02)?
+3. Does a repaired field really avoid a second burst that year (IW-01)?
+4. Does the Night posting overdraw cash (IW-08)?

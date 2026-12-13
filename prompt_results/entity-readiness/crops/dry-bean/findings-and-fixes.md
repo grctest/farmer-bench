@@ -1,109 +1,137 @@
-# Dry-bean findings and fixes
+# Findings and fixes - dry beans
 
-Severity-ranked. Every finding is source-derived; none was runtime-probed. No source, test, catalog or `lat.md` file was modified.
-
----
-
-## DB-01 — High — Real pound-denominated dry-bean lots cannot be dried
-
-- **Location:** `src/farmbench/tools/registry/storage.ts:822-830` (`dry_batch`, code `NON_GRAIN_LOT`); `src/farmbench/engine/drying.ts:467-469` (`dryGrainLot` throws "only bushel grain lots can be dried").
-- **Claim vs current source:** the prompt and the crop's grain profile require bringing a 16–22% harvest lot to 15%. Harvest lots are pounds: the catalog yield unit is `lb/ac` (`catalog/data/crops/dry_bean.json:59-62`) and the stand's `yieldUnit` is copied from it (`engine/crop-completion.ts:1137-1141`). `dry_batch` and `dryGrainLot` accept only `unit === 'bu'`.
-- **Why it matters:** a wet dry-bean harvest cannot be dried, so it carries a wet-holding clock, rots at Night, and is refused above 22% or docked below it. The central post-harvest operation for this crop is unavailable.
-- **Re-verified:** `tools/registry/storage.ts:821-832` (`NON_GRAIN_LOT` before any profile lookup); `engine/drying.ts:467-469` (`RangeError` for non-bu). (source-verified)
-- **Fix assessment:** Valid as written. Needs improvement: gate the bridge on `handling_class === 'grain'` only (not oilseed, which has its own bridge) and keep dry-matter conservation from `dryGrainLot`; the same lb->bu bridge is proposed by DB-03, so implement one shared helper rather than two.
-- **Exact fix:** in `dry_batch` (`tools/registry/storage.ts`) and `dryGrainLot` (`engine/drying.ts`), accept pound lots whose grain-handling profile is `handling_class: grain` by converting to bushel-equivalents with the catalog `test_weight_lb_per_bu` (60 for dry bean), running the existing drying math, and converting the dried quantity and loss back to pounds. Do not extend this to produce/root classes.
-- **Positive regression scenario:** a 2,000 lb dry-bean lot at 20% moisture dries to 15% and its wet-holding clock/value improve; a 5,000 lb corn lot is unchanged.
-- **Negative regression scenario:** a pumpkin produce lot still returns `NON_GRAIN_LOT`, and an oilseed pound lot keeps its existing oilseed conversion.
+All findings are **source-verified** against the current `/workspace/farmer-bench` tree. No runtime probe was performed. Counts: 0 Critical, 2 High, 4 Medium, 4 Low.
 
 ---
 
-## DB-02 — High — The 35 °C drying-air ceiling is not enforced on the live `dry_batch` path
+## DRY-01 - `dry_batch` and the Night dryer refuse lb dry-bean lots, so the 35 C drying ceiling is unreachable
 
-- **Location:** `src/farmbench/tools/registry/storage.ts:897` (`dryingTempC`), `:903` (`planDryerBatch` without crop/temperature options), `:906-911` (`dryingHeatShare`), `:926` (`dryGrainLot(lot, target, rate)`); `src/farmbench/tools/registry/infrastructure.ts:99-107` (`dryingHeatShare` calls generic `heatDamageShare`); `src/farmbench/engine/drying.ts:1467` (`MAX_DRYING_AIR_TEMP_C = 60`), `:1476` (`DRY_BEAN_MAX_DRYING_AIR_TEMP_C = 35`).
-- **Claim vs current source:** the crop-aware `cropHeatDamageShare` (35 °C for dry bean) exists, but the tool path computes heat damage with the generic 60 °C helper and never passes `dryingTempC` into `dryGrainLot`, so a 40 °C dryer on wet beans yields no heat damage. The committed acceptance test asserts `MAX_DRYING_AIR_TEMP_C === 35` and damage at 40 °C (`tests/unit/entity-readiness/crops-dry-bean.test.ts:142-166`), contradicting current source.
-- **Why it matters:** the advertised dry-bean handling limit is not enforced where the agent acts; seed coats can be "split" for free. The test suite cannot be trusted to detect this while the assertion disagrees with source.
-- **Re-verified:** `storage.ts:897-911` (generic `dryingHeatShare`, `planDryerBatch` without options), `:950` (`dryGrainLot(lot, target, rate)` with no air temperature), `:1059` (returns `maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C` = 60 even for beans); `drying.ts:1467` (60), `:1476` (35), `:1482-1486` (`maxDryingAirTempCForCrop`). (source-verified)
-- **Fix assessment:** Valid as written, and cheaper than stated: the engine support already exists - `planDryerBatch` accepts `{dryingTempC, cropId}` options (`drying.ts:750-805`), `cropHeatDamageShare` applies the 35 C bean ceiling (`:1530-1551`), and `dryGrainLot` accepts `dryingTempC` and has the bean heat seam (`:500-535`). Only the three call sites in `tools/registry/storage.ts` (plan, heat share, dry call) need wiring, plus the response's `maxDryingAirTempC`. Avoid double-docking: the tool currently applies `heatShare` to value/grade at `:968-981` and `dryGrainLot` would apply its own seam if given the temperature - pass the temperature to only one of them or reconcile the stamps.
-- **Exact fix:** pass `dryingTempC` (and `cropId: lot.productId`) into `planDryerBatch` and `dryGrainLot` from `tools/registry/storage.ts`, and replace `dryingHeatShare` with `cropHeatDamageShare(..., lot.productId)`; update `MAX_DRYING_AIR_TEMP_C` references in the test to `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` if the generic ceiling is intentionally 60.
-- **Positive regression scenario:** a persisted dryer at 40 °C on an 18% dry-bean lot produces `heat_damaged` grade and a lower value; at 34 °C it does not.
-- **Negative regression scenario:** corn at 40 °C remains undamaged (below its 60 °C ceiling).
-
----
-
-## DB-03 — High — Pound dry-bean lots cannot be stored in a bushel bin
-
-- **Location:** `src/farmbench/tools/registry/storage.ts:1668-1680` and `:1925-1935` (`store_grain`, code `NON_GRAIN_STORAGE_PROFILE`).
-- **Claim vs current source:** `store_grain` accepts `unit === 'bu'` grain or pound oilseed lots. Dry bean is `handling_class: grain` with a 60 lb/bu test weight but a pound lot, and it is not an oilseed (`isOilseedWeightLot` is false, `oilseedLbPerBushel` returns undefined). It is therefore rejected.
-- **Why it matters:** a `storage_sensitive` crop cannot be put in a prepped, baited, aerated bin, so bin-based silo heating and bin-mixing management are unreachable even though the Night code supports them.
-- **Re-verified:** `storage.ts:1919-1936` rejects `lot.unit !== 'bu'` unless the lot is an oilseed pound lot; `dry_bean` is `handling_class: grain` and not an oilseed. (source-verified)
-- **Fix assessment:** Valid as written; share the lb->bu bridge helper with DB-01 so the two fixes cannot diverge.
-- **Exact fix:** in `store_grain`, convert pound grain lots to bushel-equivalent occupancy with the catalog test weight (mirroring the oilseed bridge) and convert back on readout; keep produce/root classes rejected.
-- **Positive regression scenario:** a 60,000 lb dry-bean lot occupies 1,000 bu in a bin, gets aeration/prep multipliers, and bin-mixing risk can be evaluated.
-- **Negative regression scenario:** a pumpkin produce lot is still rejected with `NON_GRAIN_STORAGE_PROFILE`, and an oilseed lot keeps its 30 lb/bu bridge.
+- **Severity:** High (near-critical)
+- **Location:** `src/farmbench/tools/registry/storage.ts:1172-1185`; `src/farmbench/engine/drying.ts:783-802` (`dryGrainLot`); `src/farmbench/engine/automation-effects.ts:631` (Night dryer controller).
+- **Claim vs current source:** Dry beans harvest at 16-22% (grain-handling profile) with 15% safe storage. The tool guard returns `NON_GRAIN_LOT` for `unit !== 'bu'`, `dryGrainLot` throws, and the Night controller filters non-bu lots. Dry-bean lots are minted in `lb` (`yield_ceiling` lb/ac). Therefore no drying path accepts them, and `DRY_BEAN_MAX_DRYING_AIR_TEMP_C`/`cropHeatDamageShare` inside the dry-bean branch of `dryGrainLot` are unreachable.
+- **Why it matters:** The intended harvest -> dry -> store loop for the crop's normal moisture range is impossible. The wet clock, 1.25x storage-sensitive rot and mycotoxin accrue with only aeration as mitigation, and the documented 35 C ceiling cannot be verified or violated.
+- **Exact fix:** Normalize pound grain lots to a bushel-equivalent before drying (the same 50 lb/bu conversion `grainNightShrinkLoss` uses), then convert the dried quantity back to pounds. In `dryGrainLot`, replace the `unit !== 'bu'` throw with a normalization for lots carrying a grain/oilseed handling class; in the storage tool guard admit those lots with the converted capacity; in the Night controller remove the `lot.unit !== 'bu'` filter for profile-backed grain lots.
+- **Positive regression:** a 20% dry-bean lot (e.g. 30,000 lb = 600 bu-equivalent at 50 lb/bu) dries to 15%; the lot stays in `lb`, the wet clock clears, and the drying fee is charged on 600 bu.
+- **Negative regression:** a 15% lot is `ALREADY_DRY` with no charge, and drying air above 35 C applies the bounded heat-damage step while 30 C does not.
 
 ---
 
-## DB-04 — Medium — No replant trigger for dry bean
+## DRY-02 - `seed-dry_bean` at 1 c/seed x 105,000 seeds/ac costs $1,050/ac, above the $700/ac gross ceiling
 
-- **Location:** `src/farmbench/engine/timing-curves.ts:522-580` (`REPLANT_TRIGGERS`), `:593` (`hasReplantTriggerForCrop`).
-- **Claim vs current source:** the prompt expects a replant work order after crusting/stand kill. `REPLANT_TRIGGERS` has corn, soybean, oats, barley, pumpkin, canola, potato and others but no `dry_bean`, so `replantTriggered('dry_bean', …)` is never true and `get_replant_advice` has no target.
-- **Why it matters:** a crusted dry-bean stand cannot trigger the replant decision/economics path.
-- **Re-verified:** `timing-curves.ts:522-580` has no `dry_bean` key; `:592-594` (`hasReplantTriggerForCrop`). (source-verified)
-- **Fix assessment:** Valid as written. Note `replantTriggered` throws `RangeError` for an unknown crop (`:602-605`), so callers must keep guarding with `hasReplantTriggerForCrop` after the entry is added.
-- **Exact fix:** add `dry_bean` to `REPLANT_TRIGGERS` using 105,000 seeds/ac × 0.875 = 91,875 target and roughly 60% as the thin-stand threshold, with a deadline inside the Jun 20 window.
-- **Positive regression scenario:** a stand at 40,000 plants/ac before the deadline recommends replant.
-- **Negative regression scenario:** a healthy 85,000 plants/ac stand does not.
-
----
-
-## DB-05 — Medium — No flowering-heat rule for dry bean
-
-- **Location:** `src/farmbench/engine/timing-curves.ts:624-694` (`FLOWERING_HEAT_RULES`).
-- **Claim vs current source:** the prompt expects `FLOWERING_HEAT_RULES`/`floweringHeatYieldFactor` to model heat at flowering. The table has no `dry_bean` key, so the yield factor is neutral.
-- **Why it matters:** a hot bloom has no yield cost for a crop whose pod set is heat-sensitive.
-- **Re-verified:** `timing-curves.ts:624-694` has no `dry_bean` key. (source-verified)
-- **Fix assessment:** Valid as written. Regression check: `FLOWERING_HEAT_RULES` is shared with the flower grading path, so keep the new entry stage-scoped (`flowering`) and confirm pumpkin/canola untouched.
-- **Exact fix:** add a dry-bean rule (e.g. threshold 32 °C, 2–4% per hot day, minimum 2 hot days, stage `flowering`) and a test.
-- **Positive regression scenario:** sustained >32 °C at flowering lowers dry-bean yield.
-- **Negative regression scenario:** normal bloom temperatures stay neutral, and pumpkin's existing 32 °C rule is unchanged.
+- **Severity:** High
+- **Location:** `src/farmbench/catalog/data/products/seed.json` (`seed-dry_bean`); `src/farmbench/catalog/economics.ts` (`FLOOR_PRICED_SEED_COST_SHARE`).
+- **Claim vs current source:** The SKU is 1 c/seed with an explicit "provisional integer-cents floor, bulk bag pricing needs calibration" note. At 105,000 seeds/ac that is 105,000 c/ac. The crop's gross at the yield ceiling (2,000 lb x 35 c) is 70,000 c/ac.
+- **Why it matters:** A single input costs more than the entire crop's maximum revenue, so no management or weather can make the entity profitable while the SKU is the purchase authority. The 10%-of-gross floor ($70/ac) is 15x lower.
+- **Exact fix:** Calibrate a bulk-bag seed price per acre (or per pound with the seed count) for `seed-dry_bean` and regenerate the economics indicators; keep the floor only for genuinely unpriced inputs.
+- **Positive regression:** a 105,000 seeds/ac planting order charges a per-acre cost consistent with the catalog margin table.
+- **Negative regression:** an unpriced seed still falls back to the 10% floor rather than zero.
 
 ---
 
-## DB-06 (Medium -> Low) — No drydown/harvest-moisture forecast in `get_field_status`
+## DRY-03 - Zoned stand growth bypasses every daily quality channel on the default opening
 
-- **Severity:** Low (was Medium). A forecast is available through a dedicated observation tool, so the gap is convenience/consistency, not a missing capability.
-- **Location:** `src/farmbench/tools/registry/observability.ts:840-870`; `src/farmbench/engine/observe-views.ts:816-855`.
-- **Claim vs current source:** the prompt asks for a drydown forecast before booking the combine and for it in `get_field_status`. Frost risk is published; the field-status row has no projected moisture. **Correction:** the original claim that the moisture preview "only exists for stored lots" is wrong - `get_field_harvest_outlook` publishes a per-field predicted harvest moisture from field-resolved weather and the calibrated drydown estimate (`src/farmbench/tools/registry/quotes.ts:1076-1135`; `engine/harvest-moisture.ts:270-315`). What is missing is only its inclusion in `get_field_status`.
-- **Why it matters:** the agent must call a second tool instead of reading the primary status row; the decision information exists.
-- **Exact fix:** in the `get_field_status` row, add `projectedHarvestMoisturePct` by reusing the same `estimateCalibratedHarvestMoisturePct` inputs as `get_field_harvest_outlook` (do not duplicate the drydown constants), plus days-to-15%.
-- **Positive regression scenario:** a wet field projects above 15% in both tools and the agent delays.
-- **Negative regression scenario:** a dry field projects at or below 15% and both tools agree.
-
----
-
-## DB-07 — Low — Elevator channel advertises dry bean but cannot receive it
-
-- **Location:** `src/farmbench/catalog/data/markets/markets.json:30`; `src/farmbench/tools/registry/logistics.ts:963`.
-- **Claim vs current source:** the channel lists `dry_bean`, but `haul_load` rejects any non-`bu` lot and dry-bean lots are pounds.
-- **Why it matters:** the discovery surface advertises an outlet the logistics path cannot reach.
-- **Exact fix:** remove `dry_bean` from the elevator channel, or add a pound-grain receiving path.
-- **Positive regression scenario:** channel lists match `haul_load` acceptance.
-- **Negative regression scenario:** `sell_spot` and direct channels remain available for dry bean.
-- **Re-verified:** `markets.json:30` lists `dry_bean` under `spot_elevator`; `tools/registry/logistics.ts:963-973` rejects non-bu lots for `haul_load`. (source-verified)
-- **Fix assessment:** Valid as written. `sell_spot` itself is not bushel-gated (its `bushelOnlyLotBlock` only rejects flower lots, `markets-tool-sell-spot.ts:136-151`), so keep the direct spot sale while fixing the advertised haul path.
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/agronomy.ts:2078-2120`; `src/farmbench/engine/crop-zones.ts:695-860`.
+- **Claim vs current source:** `advanceAllZones` is called with kill-gate inputs but no `quality`; `advanceZoneTick` defaults every channel to 1. The default opening is zoned.
+- **Why it matters:** Dry-bean drought, nutrient, pest, rotation and Sclerotinia-surrogate stresses never reduce zoned yield; only frost/heat gates and GDD apply.
+- **Exact fix:** Supply a per-zone `quality` computed from the same authorities as the whole-field sample (soil water/nutrients, pest pressure, management/rotation), or route zones through the whole-field quality pipeline.
+- **Positive regression:** a drought-stressed zoned stand accrues less biomass than an irrigated one.
+- **Negative regression:** a healthy zone advances exactly as today.
 
 ---
 
-## Enhancement pass summary
+## DRY-04 - Zoned harvest settlement omits the Sclerotinia disease branch
 
-| ID | Disposition | Severity now | Fix assessment |
-|---|---|---|---|
-| DB-01 | Confirmed | High | Valid; share the lb->bu bridge with DB-03 |
-| DB-02 | Confirmed | High | Valid and cheaper than stated: engine helpers already exist; only tool call sites need wiring; avoid double heat-docking |
-| DB-03 | Confirmed | High | Valid; share the bridge with DB-01 |
-| DB-04 | Confirmed | Medium | Valid; keep `hasReplantTriggerForCrop` guards (unknown id throws) |
-| DB-05 | Confirmed | Medium | Valid; stage-scope the new rule |
-| DB-06 | Corrected (Medium -> Low; "only stored lots" claim wrong) | Low | Needs improvement; reuse `get_field_harvest_outlook` inputs |
-| DB-07 | Confirmed | Low | Valid |
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/crop-zone-commit.ts:250-690` (`settleZonedHarvest`).
+- **Claim vs current source:** The whole-field path (`crop-completion-harvest.ts:1029`) applies `dry_bean_sclerotinia`, the dry-bean spray window, protectant efficacy and `sclerotiniaTimingGrade`; the zoned path branches only for `winter_wheat`/`barley`.
+- **Why it matters:** On the default zoned opening, a missed fungicide window and a wet stand cost nothing at harvest.
+- **Exact fix:** Mirror the whole-field Sclerotinia block in `settleZonedHarvest` using the same helpers and the zone stand's `infectionPressure`/`leafWetnessHours`.
+- **Positive regression:** a sprayed-in-window zoned lot loses less value than an unsprayed one with the same pressure.
+- **Negative regression:** zero pressure leaves the factor at 1.
 
-Invalidated: none. Superseded: none. Needs-runtime: the committed `crops-dry-bean.test.ts` DB-02 expectations (`:141-166`) contradict current source; they are a committed artifact and were not run.
+---
+
+## DRY-05 - Published 0.875 final-stand fraction is not applied to dry-bean yield
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/crop-completion.ts:1002-1010`.
+- **Claim vs current source:** The fraction is applied only for canola.
+- **Why it matters:** Yield is priced on 100% of planted seed, ~14% above the catalog assumption.
+- **Exact fix:** Generalize the `finalStandFraction` branch to every crop with a non-null fraction (or add dry_bean).
+- **Positive regression:** 105,000 seeds/ac yields a ceiling reflecting 91,875 plants/ac.
+- **Negative regression:** other crops are unchanged.
+
+---
+
+## DRY-10 - The dry-bean legume N credit is unreachable
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/crop-zones.ts:191-196` (`LEGUME_N_CREDIT_LB_AC`), `:1547`; `src/farmbench/engine/crop-completion-harvest.ts:624`; `src/farmbench/engine/crop-zone-commit.ts:635`.
+- **Claim vs current source:** `LEGUME_N_CREDIT_LB_AC.dry_bean = 15`, but both writers of the harvest credit are gated on `crop.id === 'soybean'`.
+- **Why it matters:** A harvested dry-bean stand returns no N credit to the next crop, though the engine publishes one and dry bean is a legume. The catalog's `nitrogen_credit_lb_ac` is null, a second inconsistency.
+- **Exact fix:** Bank the credit for every crop with a positive `legumeNCreditForCrop` (or explicitly document why only soybean), and align the catalog row.
+- **Positive regression:** after a dry-bean harvest the next crop's soil N is credited by 15 lb/ac once.
+- **Negative regression:** a consecutive dry bean does not stack a second credit.
+
+---
+
+## DRY-06 - Market quote unit for dry bean is `bu` while its price and lots are pounds
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/markets.ts:324-330`, `:379` (`DEFAULT_PRICE_PROFILES`); `src/farmbench/engine/market-system.ts:1460-1472` (`counterpartySalePriceCents`).
+- **Claim vs current source:** `MARKET_PRICE_UNITS` has no dry_bean and the profile publishes no unit, so `marketPriceUnit('dry_bean')` is `bu`; the catalog price and lots are `lb`. `sell_spot` converts the catalog price to the lot unit, but unit-checked readers fail closed to 0.
+- **Why it matters:** Latent trap for limit/quote paths.
+- **Exact fix:** Add `dry_bean: 'lb'` to `MARKET_PRICE_UNITS`.
+- **Positive regression:** a dry-bean limit order is no longer unit-rejected.
+- **Negative regression:** grain crops stay `bu`.
+
+---
+
+## DRY-07 - Catalog declares no pollination effect but the engine applies a 0.6 pollination sensitivity
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/bees.ts:634-660` (`CROP_POLLINATION`); `catalog/data/crops/dry_bean.json` (`pollination_effect: null`).
+- **Claim vs current source:** `pollinationSensitivity('dry_bean')` is 0.6 while the catalog flag is null; the catalog consistency check only compares the `pollination_dependent` flag with the effect, not the bees table.
+- **Why it matters:** `get_field_status.pollination` appears at flowering and hives change dry-bean yield up to +-9%, undocumented by the catalog.
+- **Exact fix:** Either publish a `pollination_effect` (e.g. `light`) with the flag, or set the bees-table sensitivity to 0 for dry_bean; add a cross-reference test.
+- **Positive regression:** the catalog and the engine agree on the sensitivity.
+- **Negative regression:** an unrelated crop's sensitivity is unchanged.
+
+---
+
+## DRY-08 - `get_field_status` has no generic next-enabling-tool for the crop
+
+- **Severity:** Low
+- **Location:** `src/farmbench/tools/registry/observability.ts:497-1222`.
+- **Claim vs current source:** Only block-specific hints exist.
+- **Why it matters:** Material agent friction for a text-only agent.
+- **Exact fix:** Add a derived `nextTool` per field row, validated through `validateRegisteredToolReference`.
+- **Positive regression:** a mature dry-bean row returns `harvest_field`.
+- **Negative regression:** no hint names an unregistered tool.
+
+---
+
+## DRY-09 - No dry-bean varieties exist in the engine or catalog
+
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/varieties.ts#VARIETIES`; `catalog/data/varieties/varieties.json`.
+- **Claim vs current source:** Neither table has a dry_bean row; `varietiesForCrop('dry_bean')` is empty.
+- **Why it matters:** No maturity/resistance/seed-cost trade-off can be chosen.
+- **Exact fix:** Add two provisional dry-bean varieties with catalog SKUs.
+- **Positive regression:** selecting a variety changes staged maturity and sensitivity.
+- **Negative regression:** a variety-less run keeps today's behavior.
+
+---
+
+## Shared positive regression scenarios
+
+- A full dry-bean year on a fixed seed completes: plant -> grow -> harvest in pounds -> dry -> store -> sell, with a balanced ledger and reconciling NAV.
+- Replaying the same seed and calls yields identical state hashes.
+- A second dry-bean crop in year 3 harvests a distinct year-stamped lot.
+
+## Shared negative regression scenarios
+
+- A caller price never changes dry-bean sale cash.
+- A preceding sunflower raises Sclerotinia pressure for the next dry bean; a preceding corn does not.
+- A 25% moisture lot pays zero and is not sold.

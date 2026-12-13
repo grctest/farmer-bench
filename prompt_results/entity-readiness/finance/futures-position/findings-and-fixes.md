@@ -1,100 +1,170 @@
-# Futures position - findings and fixes
+# Findings and fixes - futures position
 
-Counts (enhanced): **Critical 0, High 0, Medium 4, Low 2.** Original counts: Critical 0, High 0, Medium 2, Low 2. Every finding is source-verified against current `src/`. Runtime is not re-probed.
+Re-ranked from current source. Prior audit IDs are cross-checked; FUT-01 (standing-aware
+readout floor), FUT-02 (cross-year expiry deadline) and FUT-03 (underscore constants) are
+resolved in current code and are not re-reported as open.
 
----
-
-## FUT-01 - Margin call is not surfaced with its cure tool or on the deadline wall
-
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Symbols:** `src/farmbench/tools/registry/quotes.ts:691-698` (`get_futures_positions` returns `enablingTool: 'close_position'`); `src/farmbench/engine/observe-alerts.ts:3322` (`OPTION_MARGIN_CALL` mapped, no `MARGIN_CALL`); `src/farmbench/engine/observe-alerts.ts:583-590` (`namedDeadlines` publishes futures expiry only); `src/farmbench/engine/market-system.ts:1263-1275` (notice does carry `deposit_futures_margin`).
-- **Why it matters:** An agent that scans the position readout or the deadline wall can miss the 3-day cure window and be liquidated even though a cure tool exists. This is hidden state / material agent friction.
-- **Exact fix:** In `get_futures_positions`, set `enablingTool` to `deposit_futures_margin` when `position.marginCallDeadlineDay !== undefined`, else `close_position`. Add `MARGIN_CALL: 'deposit_futures_margin'` and `MARGIN_LIQUIDATION: 'get_futures_positions'` to the `noticeEnablingTool` map. In `namedDeadlines`, push a `futures_margin_call` deadline using `marginCallYearIndex`/`marginCallDeadlineDay` with `FUTURES_MARGIN_ENABLING_TOOL`.
-- **Positive regression:** Open a position, move the mark below maintenance at Night; assert the notice, the position row's `enablingTool`, and `namedDeadlines` all name `deposit_futures_margin` with the same absolute deadline; deposit enough margin and assert the deadline clears.
-- **Negative regression:** Deposit a token amount that leaves equity below the floor; assert the deadline does not restart and the readout still names the cure tool.
-
-Re-verified: `tools/registry/quotes.ts:691-698`, `engine/observe-alerts.ts:583-592`, `:3322` (source-verified) - the readout still hard-codes `close_position`, `namedDeadlines` still publishes only `futures_expiry`, and the notice-enabling map still has `OPTION_MARGIN_CALL` but no `MARGIN_CALL`/`MARGIN_LIQUIDATION`. The margin-call notice itself still carries `deposit_futures_margin` (`market-system.ts:1263-1274`).
+Counts: Critical 0, High 1, Medium 3, Low 3.
 
 ---
 
-## FUT-02 - Forced liquidation does not remember a default in reputation
+## FUT-04 - High - Same-day open/close/open reuses a futures position id
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Symbols:** `src/farmbench/engine/market-system.ts:1278-1312` (`enforceFuturesMaintenance` liquidation path); `src/farmbench/engine/reputation.ts:266` (`recordDefaultReputation` exists and is not called here).
-- **Why it matters:** The maintenance floor already reads broker standing (`market-system.ts:1110-1119`), but a liquidation never lowers it. Repeated defaults have no standing consequence, so the advertised reputation consequence is dead for this instrument.
-- **Exact fix:** After posting the liquidation entries, call the same standing update used by other defaults (e.g. `recordDefaultReputation(next, COUNTERPARTY.processor, Math.max(0, -unrealized))`) or an explicit `adjustReputation` hit, and assert the new score in the notice.
-- **Positive regression:** Force a liquidation; assert the processor standing score drops and the next maintenance floor is wider for the same mark.
-- **Negative regression:** A position that is cured before the deadline must leave standing unchanged.
+**Where:** `src/farmbench/tools/registry/markets.ts` `buy_futures`, id construction
+`FUT-${yearIndex}-${day}-${String((market.positions?.length ?? 0) + 1).padStart(3,'0')}`
+(line ~1202).
 
-Re-verified: `engine/market-system.ts:1278-1314`, `engine/reputation.ts:266-278` (source-verified) - the liquidation branch posts the settlement and a notice but never calls `recordDefaultReputation`/`adjustReputation`.
+**Why it matters:** the suffix is the live array length, not a sequence. Open A (001),
+open B (002), close A, open C -> C is 002, duplicating B. Consequences:
+`close_position` and `deposit_futures_margin` resolve the first matching id, so the second
+same-id position cannot be addressed directly; `postExchangeFee` is once-keyed
+`futures-exchange-fee:<id>:open`, so C's exchange fee is silently zero; and a later
+liquidation of both positions appends two `NOTICE-MARGIN-<id>` notices, which fails the
+notice-uniqueness invariant (`src/farmbench/engine/state/invariants.ts#assertUniqueIds`) and
+invalidates the state at the next phase boundary. Futures positions are not covered by
+`assertMarket`, so nothing catches the duplicate earlier.
 
----
+**Fix:** allocate the suffix from a monotonic authority. Either add
+`futuresIdSequence` to `MarketState` (like `workOrderIdSequence`) and increment it, or scan
+existing ids for the maximum numeric suffix and add one. Never derive identity from
+`positions.length`.
 
-## FUT-03 - `initialMarginCents` readout is hypothetical, not the posted margin
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Symbols:** `src/farmbench/tools/registry/quotes.ts:683-685`.
-- **Why it matters:** The row spreads the real `marginCents` but also publishes `initialMarginCents` recomputed at the current mark. After a mark move the two disagree, which can mislead an agent about how much margin it actually has.
-- **Exact fix:** Rename to `initialMarginAtMarkCents` (or compute at entry price) and keep `marginCents` as the posted figure; add a `marginBasis` label.
-- **Positive regression:** After an adverse mark move, assert `marginCents` equals the ledger margin and the hypothetical field is labelled as at-mark.
-- **Negative regression:** On the opening day the two values must be equal and consistently labelled.
-
-Re-verified: `tools/registry/quotes.ts:675-689` (source-verified) - `initialMarginCents` is still `round(mark * qty * 0.08)` beside the spread `marginCents`.
-
----
-
-## FUT-04 - Caller price arguments are silently ignored on `buy_futures`
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Symbols:** `src/farmbench/tools/registry/markets.ts:1056-1104`; compare `IGNORED_SALE_PRICE_ARGS` at `engine/markets.ts:156-168`.
-- **Why it matters:** The engine correctly refuses caller economics, but the agent gets no feedback that `priceCents`/`markCents` were discarded, unlike sale tools.
-- **Exact fix:** Collect any `IGNORED_SALE_PRICE_ARGS` present in `input` into `ignoredArgs` on the OK response (and on rejections where useful).
-- **Positive regression:** Call `buy_futures` with `priceCents`; assert the entry price equals the engine quote and `ignoredArgs` contains `priceCents`.
-- **Negative regression:** A call without price aliases must return no `ignoredArgs`.
-
-Re-verified: `tools/registry/markets.ts:1056-1186`, `engine/markets.ts:156-168` (source-verified) - the handler reads only `crop`, `deliveryDay`, `qty`/`quantityBu` and `side`; no price alias is read or reported.
+**Positive regression:** same day: open A, open B, close A, open C. Assert three distinct
+ids exist over time, C is closable and C's `feeCents` is > 0.
+**Negative regression:** after any open, assert `new Set(market.positions.map(p=>p.id)).size
+=== market.positions.length`; replay the same open twice and assert the second exchange fee
+posting is the only once-keyed suppression (same id, same side).
 
 ---
 
-## New findings (enhancement pass)
+## FUT-05 - Medium - Observation slice's maintenance floor disagrees with the settlement authority
 
-## NEW-01 - Margin-call deadline is not year-rolled, so the cure window shortens at year end
+**Where:** `src/farmbench/engine/observe-views.ts` market-positions slice (~lines 980-996).
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Symbols:** `src/farmbench/engine/market-system.ts:1242-1259` (`marginCallDeadlineDay: clock.day + FUTURES_MARGIN_CURE_DAYS`, `marginCallYearIndex: clock.yearIndex`; overdue when `clock.yearIndex !== position.marginCallYearIndex || clock.day >= position.marginCallDeadlineDay`).
-- **Why it matters:** `marginCallDeadlineDay` is a raw day-of-year and can exceed 365 (e.g. a call on day 364 sets 367). The overdue test treats **any** year-index change as overdue, so a call issued late in December is liquidated after 1-2 nights instead of the published 3 (`FUTURES_MARGIN_CURE_DAYS`). The readout and notice also display an impossible day (>365), contradicting stage 9's "absolute `marginCallYearIndex`" claim.
-- **Exact fix:** Convert to an absolute ordinal `callOrdinal = clock.yearIndex * 365 + clock.day`, store the deadline as a rolled `(marginCallYearIndex, marginCallDeadlineDay)` pair (`deadlineOrdinal = callOrdinal + FUTURES_MARGIN_CURE_DAYS`, then `yearIndex = floor((deadlineOrdinal - 1) / 365)`, `day = ((deadlineOrdinal - 1) % 365) + 1`), and compare ordinals in the overdue test. Keep the notice message on the rolled date.
-- **Positive regression:** Trigger a call on day 364 of year Y; assert the deadline is (Y+1, day 2), the readout shows it, and liquidation does not occur before that ordinal.
-- **Negative regression:** A mid-year call is unchanged: deadline day+3 in the same year, liquidation only at/after it.
+**Why it matters:** the slice computes
+`maintenanceFloor = round(entryPriceCents * quantityBu * FUTURES_MAINTENANCE_MARGIN_RATE)`
+and `marginCallRisk = marginCents + unrealizedCents < maintenanceFloor`. The Night pass and
+`get_futures_positions` use `futuresMaintenanceFloorCents(state, position, markCents)`, which
+prices the **current mark** and widens for low standing. The slice can therefore say
+"safe" while a call is imminent (or the reverse), and it never sees the standing uplift.
+The same row repeats the whole `margin` ledger balance as `marginAssetCents`, which can be
+read as that position's margin.
+
+**Fix:** call `futuresMaintenanceFloorCents(state, position, markCents)` for the floor;
+keep `marginAssetCents` as a top-level slice total (or label it `totalMarginAssetCents`)
+rather than per-position.
+
+**Positive regression:** low processor standing, mark far above entry, position below the
+standing-aware floor: slice `marginCallRisk` must be true.
+**Negative regression:** high standing, mark below entry, equity above the widened floor:
+slice `marginCallRisk` must be false and equal the `get_futures_positions` result for the
+same state.
 
 ---
 
-## NEW-02 - Futures position id reuses a sequence from the live position count
+## FUT-06 - Medium - Margin-call deadline is never cleared and can exceed day 365
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Symbols:** `src/farmbench/tools/registry/markets.ts:1135` (`FUT-<year>-<day>-<positions.length + 1>`); duplicate-prone consumers `tools/registry/markets.ts:1204-1206` (`findIndex` by id), `engine/market-system.ts:1143-1146`, `:1296-1299` (liquidation filters by id), `:1840-1848` (`settleExpiredFutures` filters by id set).
-- **Why it matters:** The sequence is the current array length, not a monotonic counter. Open A and B on day 10 (001, 002), close A (array length 1), open C -> C gets 002 again, so B and C coexist with the same id. Then: `settleExpiredFutures` removes **every** position with an expired id, silently deleting the unexpired twin without settling its margin (the margin ledger balance is left with no backing position); `close_position` and `deposit_futures_margin` address the first match, so the agent can close or cure the wrong position; liquidation/notice ids collide.
-- **Exact fix:** Use a persisted monotonic sequence (like `programsState.funds.emergency_micro_seq`) for position ids, or include a global counter, and add an invariant asserting position ids are unique.
-- **Positive regression:** Open A, open B, close A, open C on the same day; assert all live ids are distinct and expiring one position leaves the other intact with its margin.
-- **Negative regression:** Opening two positions without a close still yields 001 and 002, and close/deposit by id target exactly one position.
+**Where:** `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance` (~lines
+1379-1414).
+
+**Why it matters:** once a call is set, `equity >= floor` just `continue`s; the deadline
+stays on the position even after the mark recovers. If the mark later dips again after the
+old deadline, the position is liquidated immediately with no fresh cure window. Also
+`marginCallDeadlineDay = clock.day + FUTURES_MARGIN_CURE_DAYS` can be 366-368, and the
+notice says "deposit margin by day 367", which is not a valid crop-year day (the year-index
+comparison happens to make it overdue on the next year's first night, but the published
+instruction is wrong).
+
+**Fix:** when `equity >= floor`, strip `marginCallDeadlineDay` and `marginCallYearIndex`
+(the same `cleared` shape `depositFuturesMargin` already uses). Compute the deadline as an
+absolute ordinal `(yearIndex*365 + day + 3)` and wrap it back to `{yearIndex, day}` for both
+storage and the notice text. Optionally expose the call in `namedDeadlines`.
+
+**Positive regression:** call on day 10, mark recovers on day 11, dips again on day 20: a new
+call with deadline day 23 is issued.
+**Negative regression:** call on day 364: notice publishes year+1 day 2 (not day 367), and
+no liquidation happens before that day.
 
 ---
 
-## Enhancement pass summary
+## FUT-07 - Medium - Futures default is not remembered and the floor reads the wrong counterparty
 
-| ID | Disposition |
-|---|---|
-| FUT-01 | Confirmed - Medium; readout/map/deadline-wall gaps unchanged (`quotes.ts:696`, `observe-alerts.ts:3322`, `:583-592`) |
-| FUT-02 | Confirmed - Medium; liquidation still records no reputation/default consequence (`market-system.ts:1278-1314`) |
-| FUT-03 | Confirmed - Low; `initialMarginCents` still recomputed at the current mark (`quotes.ts:683-685`) |
-| FUT-04 | Confirmed - Low; price aliases still silently ignored (`markets.ts:1056-1186`) |
-| NEW-01 | New - Medium; margin-call deadline does not roll the year |
-| NEW-02 | New - Medium; position id sequence can duplicate after a close |
+**Where:** `src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents` (line
+~1253) and `#enforceFuturesMaintenance` liquidation branch (~line 1417);
+`src/farmbench/engine/reputation.ts#COUNTERPARTY`.
 
-Counts: 4 confirmed, 0 corrected, 0 invalidated, 2 new.
+**Why it matters:** there is no broker/exchange counterparty. The maintenance floor applies
+`getReputationScore(state, COUNTERPARTY.processor)` - the meat processor's standing - to a
+futures margin term. Conversely, when a forced liquidation realizes a loss beyond posted
+margin (an `accounts_payable` shortfall), no `recordDefaultReputation` call is made, so the
+default is not remembered anywhere. The value is persisted (not caller-forged), so this is a
+wrong-authority/incompleteness finding, not a trust-boundary break.
+
+**Fix:** add `broker: 'broker'` to `COUNTERPARTY`; use it in
+`futuresMaintenanceFloorCents`; on liquidation with `marginCents + unrealized < 0`, call
+`recordDefaultReputation(next, COUNTERPARTY.broker, -(marginCents + unrealized))` and store
+the result.
+
+**Positive regression:** broker standing 30 widens the floor versus standing 50; a
+liquidation with a 50,000c shortfall drops broker standing by 25 and the drop is persisted.
+**Negative regression:** a liquidation with no shortfall leaves broker standing unchanged;
+an unrelated processor sale does not change the futures floor.
+
+---
+
+## FUT-08 - Low - Legacy ornamental expiry strands margin on the ledger
+
+**Where:** `src/farmbench/engine/market-system.ts#settleExpiredFutures` (~lines 2014-2035
+and the final filter at ~2077-2086).
+
+**Why it matters:** the ornamental branch appends a rejection notice and `continue`s, but
+the position id is still in `expiredIds`, so the final filter removes it without releasing
+`marginCents`. The margin ledger asset remains forever (counted at par by NAV) while no
+position exists to close, deposit or liquidate. Current opens reject flowers, so this is a
+legacy-state path only.
+
+**Fix:** in the ornamental branch, post a balanced margin release (debit `cash`, credit
+`margin` for `position.marginCents`) and do not add the id to the removal set until that
+posting succeeds; or keep the position and re-notify rather than delete it.
+
+**Positive regression:** seed a legacy flower position with 10,000c margin: after expiry the
+margin account is 0 and cash increased by 10,000c.
+**Negative regression:** a bushel position settles exactly as today; a repeated Night does
+not post the release twice (once-key it).
+
+---
+
+## FUT-09 - Low - `marginFloorCents` is persisted but undeclared and unread
+
+**Where:** `src/farmbench/engine/market-system.ts#markFuturesToMarket` (~line 1983) writes
+`marginFloorCents`; `src/farmbench/engine/markets.ts#FuturesPosition` does not declare it and
+no reader consumes it (`get_futures_positions` recomputes the floor).
+
+**Why it matters:** a persisted field outside the type contract is invisible state that can
+drift from the recomputed authority and survive round trips unvalidated.
+
+**Fix:** either declare `marginFloorCents?: number` on `FuturesPosition` and read it (then
+assert it equals the recomputed floor in an invariant), or stop writing it in
+`markFuturesToMarket` and keep `futuresPositionMarks` as the read-only report.
+
+**Positive regression:** persisted floor equals `futuresMaintenanceFloorCents` for the same
+mark immediately after a Night.
+**Negative regression:** a corrupt persisted floor is rejected by an invariant (if kept) or
+absent from state (if removed); the readout still returns the correct floor.
+
+---
+
+## FUT-10 - Low - Observation row points at `buy_futures` for an open position
+
+**Where:** `src/farmbench/engine/observe-views.ts` (~line 999).
+
+**Why it matters:** for an existing position the actionable next tools are
+`close_position` or `deposit_futures_margin`; advertising `buy_futures` sends the agent to
+open more exposure instead of managing the existing one.
+
+**Fix:** `enablingTool: position.marginCallDeadlineDay !== undefined ?
+'deposit_futures_margin' : 'close_position'`.
+
+**Positive regression:** a position under a margin call reports `deposit_futures_margin`.
+**Negative regression:** a healthy position reports `close_position`; no row reports
+`buy_futures`.

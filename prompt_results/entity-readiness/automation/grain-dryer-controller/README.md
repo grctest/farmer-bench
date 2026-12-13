@@ -1,35 +1,44 @@
-# Grain dryer controller (`grain_dryer_controller`) - individual-entity readiness audit
+# Grain dryer controller (`grain_dryer_controller`) - entity-readiness audit
 
-Prompt: `prompts/plan-prompt/automation-06-grain-dryer-controller.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+- Prompt: `prompts/plan-prompt/automation-06-grain-dryer-controller.md`
+- Target: `prompt_results/entity-readiness/automation/grain-dryer-controller/`
+- Evidence basis: **source-only**. No dispatcher probe, no 365-day run, no live provider.
+- Fixed setup recorded for any future probe: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days. Nothing was run.
 
 ## Overall verdict
 
-**Original verdict -> enhanced verdict: Fully functional technically; economic result not established -> Partially functional technically; economic result not established.**
+**Partially functional.** The controller is purchasable, bindable and executes a real, idempotent drying Night that settles lots through the shared drying authority and posts metered fuel. But the Night plans every wet lot against the full dryer capacity instead of sharing it, so the published per-call bushel cap and the Night window can be exceeded N-fold on a multi-lot farm. Economic viability is **not established**.
 
-Enhancement pass (source-only re-verification): 0 confirmed / 1 corrected / 0 invalidated / 5 new. GD-F01 is corrected to Low (latent unit mismatch, ledger charge unaffected); new findings cover the un-drawn-down dryer fuel tank, missing shrink/grade/heat settlement, the ignored dryer service gate, the shared rule-kind binding collision and a fuel-account classification drift. See [findings-and-fixes.md](findings-and-fixes.md).
+Severity counts: **Critical 0 / High 0 / Medium 5 / Low 6**.
 
-- Profile: 900,000c capital, 70,000c/yr service, 8 kW, 0.5 h/day saved, 0.25 h hands, 60-acre minimum, rule `overnight_work_continuation` (`src/farmbench/engine/automation-profiles.ts`).
-- The effect is real, not a notice: `autoGrainDrying` (`src/farmbench/engine/automation-effects.ts`) plans a batch through the drying authority for each wet bushel lot toward the crop's safe-moisture ceiling (fallback `AUTO_DRYER_TARGET_MOISTURE_PCT = 15`), capped by dryer capacity x Night hours and `MAX_DRYER_BUSHELS_PER_CALL`, reduces `moisturePct`, clears the wet clock when dry, and posts the metered fuel cost once (`utilities` debit / `cash` credit). It refuses with `AUTOMATION_NO_DRYER` (no persisted dryer), `AUTOMATION_NO_DRYER_FUEL` (tank short) or `AUTOMATION_NO_CASH` (unaffordable) without mutation.
-- Economic result: **not established** (no fixed-seed run; fuel vs grain value not measured).
+## Stage index
 
-## Stage matrix
-
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Purchase/scale gate | Fully functional | `buyAutomationAsset`: `SCALE_NOT_MET` (60 acres from real fields), `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `AUTO-ASSET-<n>`, single equipment/cash posting, no mutation on failure (`automation-assets.ts`) |
-| 2 | Rule binding | Fully functional | `overnight_work_continuation` is a rule kind; `assetForRule` binds the controller; unbound -> advisory + `buy_automation` (`automation.ts`) |
-| 3 | Night execution / advisory trap | Fully functional | advisory and `power_unavailable` paths change no state and log `applied:false` with a reason |
-| 4 | Effect | Partially functional | `applyAutomationEffect` -> `autoGrainDrying`: real moisture reduction, wet-clock clear, metered fuel ledger; refusals are specific and non-destructive. Enhanced: no shrink/value/grade settlement (`automation-effects.ts:526-532` vs `drying.ts:450-499`), no dryer-tank draw-down (`:546-555`) and no dryer service gate (`:433`) - NEW-01..03 |
-| 5 | Condition/service | Fully functional | condition -1/night, undefined at 0; service at 70,000c to 100; `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` alerts; worn asset stops |
-| 6 | Power/load | Fully functional | `automationLoadKw` 8 kW, `automationLoadWithinBackup`, `power_unavailable` |
-| 7 | Enterprise interaction | Fully functional | competes with wet-holding/mycotoxin clocks; control Night with no dryer leaves state unchanged (`AUTOMATION_NO_DRYER`) |
-| 8 | Observation/alerts | Fully functional | status tool + `observe-views.ts` call the service/condition/reserve helpers (test-only suspicion refuted) |
-| 9 | NAV/repeatability | Fully functional | Enhanced: capital valued once in the condition-scaled automation NAV bucket (`scoring.ts:221-231`, `:608`, `:1131`) and resale is now traced via `sell_automation` (`operations.ts:685-696`, `sellAutomationAsset` `automation-assets.ts:505-569`); the earlier "resale not traced" was stale. Second season persists condition/rule |
-| 10 | Failure modes | Partially functional | each refusal is specific and leaves an actionable path (`manage_storage`, fuel, cash). Enhanced: the fuel-tank refusal cannot fire after the first fill (NEW-01) and the unbound-rule advisory does not name the binding fix (NEW-04) |
-| 11 | Profit/invariants | Not established | 900,000c + 70,000c/yr + 8 kW vs avoided spoilage/mycotoxin loss needs a run |
+| 1 | Identity and profile | Fully functional | [stage-01-identity-profile.md](stage-01-identity-profile.md) |
+| 2 | Purchase and scale gate | Fully functional (schema defect) | [stage-02-purchase-scale-gate.md](stage-02-purchase-scale-gate.md) |
+| 3 | Rule setup and enabling tools | Partially functional | [stage-03-rule-setup-enabling-tools.md](stage-03-rule-setup-enabling-tools.md) |
+| 4 | Night execution and advisory trap | Fully functional | [stage-04-night-execution-advisory.md](stage-04-night-execution-advisory.md) |
+| 5 | Effect on persisted state | Partially functional (capacity over-allocation) | [stage-05-persisted-effect.md](stage-05-persisted-effect.md) |
+| 6 | Condition decay and service | Partially functional | [stage-06-condition-decay-service.md](stage-06-condition-decay-service.md) |
+| 7 | Power and load | Partially functional | [stage-07-power-and-load.md](stage-07-power-and-load.md) |
+| 8 | Interaction with the enterprise | Partially functional | [stage-08-enterprise-interaction.md](stage-08-enterprise-interaction.md) |
+| 9 | Observation and alerts | Partially functional | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
+| 10 | NAV, resale and repeatability | Fully functional (repeatability unprobed) | [stage-10-nav-resale-repeatability.md](stage-10-nav-resale-repeatability.md) |
+| 11 | Failure modes and recovery | Partially functional | [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md) |
+| 12 | Profit, invariants and repeatability | Not established (economic) | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) |
 
 ## Findings
 
-Six findings: GD-F01 (re-graded Medium -> Low, fuel-rate fallback) plus NEW-01..05 (fuel tank not drawn down, missing shrink/grade/heat settlement, dryer service gate ignored, shared rule-kind binding, fuel-account drift) - see [findings-and-fixes.md](findings-and-fixes.md).
-Method: [verification.md](verification.md).
+Full register: [findings-and-fixes.md](findings-and-fixes.md).
+
+- **GD-M1 (Medium)** - each wet lot is planned against the full dryer capacity/Night window, so a multi-lot Night can accept N x `MAX_DRYER_BUSHELS_PER_CALL`.
+- **GD-M2 (Medium)** - `service_automation` re-bills the full 70,000 annual fee per wear cycle, on top of the annual charge.
+- **GD-M3 (Medium)** - labour saving credited and labour upkeep charged for worn or rule-unbound assets.
+- **GD-M4 (Medium)** - provider schemas hide `linkedId`/`assetId`; `assetId` is essential to disambiguate the shared `overnight_work_continuation` rule kind.
+- **GD-M5 (Medium)** - `report_grid_outage` advertises `extend` and reads `cause`, both rejected by the closed validation schema.
+- **GD-L1..L6 (Low)** - provisional dryer fallback (D-F1), advisory wording, missing last-execution read, worn-out notice mapping, dangling rule after resale, engine service guard.
+
+## Method
+
+[verification.md](verification.md). Every material claim is **source-verified** unless explicitly marked otherwise.

@@ -1,32 +1,28 @@
 # Deferred-payment-fee farmer
 
-Narrow sales lens: the published deferred-payment storage-fee schedule should be charged once
-from state, cannot be waived by the caller, and lands in cash beside any buyer-default haircut.
+Narrow sales lens: the published deferred-payment storage-fee schedule is charged once
+from state, cannot be waived by the caller, and lands in cash beside any buyer-default
+haircut.
 
 Fixed evidence setup: seed `1` (persona example), current ruleset, opening scenario
-"standard diversified farm", horizon 365 days. Nothing was run; claims are
-**source-verified** unless labelled otherwise. Runtime behaviour is **not re-probed**.
+"standard diversified farm", horizon 365 days. No dispatcher probe, harness run, test
+suite or live model provider was used. Every claim is **source-verified**; runtime
+behaviour is **not re-probed**.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical result:** a deferred-pay contract is exposed and reachable, delivery books the
-  proceeds to `receivables`, and the due date moves the receivable to `cash` exactly once. But
-  `deferredPayStorageFeeCents` has **no caller anywhere in `src/`**, so the fee schedule is a
-  published calculator with no live path. The buyer-default haircut path is also unreachable
-  because no public workflow writes the `buyer_default:` marker.
-- **Economic result:** delayed settlement is free. The agent receives the full receivable with no
-  storage/service charge, so the "price of waiting" is zero; the default haircut can only fire
-  from pre-seeded state.
-
-## Enhancement pass
-
-- **Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
-- Re-verified against current source (no probe): 5 confirmed, 0 corrected, 0 invalidated,
-  1 new (NEW-01, High: moisture-spec deliveries violate the forward-contract invariant).
-- The fee helper is still uncalled and the buyer-default marker still has no writer; the
-  collection-delay branch is still dead at a 0 recovery rate.
+- **Technical result:** the deferred-pay contract is real: signing persists a contract
+  with a payment year/day, delivery books the crop sale into `receivables`, and the
+  Evening market tick pays the receivable into cash once and closes it. Delivery and
+  collection share one persisted contract record.
+- **Economic result:** delayed settlement has no price. `deferredPayStorageFeeCents` has
+  no caller anywhere in `src/`, so the published storage fee is never charged, never
+  disclosed in settlement, and cannot be waived because it does not exist. The
+  buyer-default haircut is also unreachable: no production workflow writes the
+  `buyer_default:<contractId>` marker (the `lat.md` doc admits this). The deferred
+  payment is plain spot, paid up to a year later.
 
 ## Deliverables
 
@@ -37,8 +33,8 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
 | [stage-3-receivable-recognition.md](stage-3-receivable-recognition.md) | Receivable recognition |
 | [stage-4-default.md](stage-4-default.md) | Default |
 | [stage-5-collection.md](stage-5-collection.md) | Collection |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Evidence and limits |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | Evidence, limits and queries |
 
 ## Design references
 
@@ -50,4 +46,8 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
 
 ## Finding counts
 
-Critical 0 · High 2 · Medium 2 · Low 1 (original) -> Critical 0 · High 3 · Medium 2 · Low 1 (enhanced, +NEW-01).
+Critical 0 · High 2 · Medium 3 · Low 2
+
+Central symbols: `src/farmbench/engine/calibrated-finance.ts#deferredPayStorageFeeCents`,
+`src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT`,
+`#settleDueForwardContracts`.

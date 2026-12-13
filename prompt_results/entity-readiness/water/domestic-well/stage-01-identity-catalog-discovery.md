@@ -1,27 +1,37 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 - Identity, catalog and discovery
 
-**Verdict: Fully functional.** The `domestic_well` source is catalog-backed, validated, uniquely identified and visible to the agent.
+**Stage question:** Does `domestic_well` load once from the water catalog with its flow, limit, reliability, energy and tariff, and does `get_water_status` expose it and its drought behaviour?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Catalog row | well, 150 LPM, 25 ML/yr, 1.8 kWh/ML, 12¢/kWh, 92% reliability | `catalog/data/water/water.json:5-12` | source-verified |
-| Loader | bundled JSON → typed catalog | `catalog/water.ts:10` | source-verified |
-| Validator + duplicate-id guard | schema validate then Set-based duplicate rejection | `catalog/water.ts:17` | source-verified |
-| Lookup | `waterSourceById` | `catalog/water.ts:41` | source-verified |
-| Reliable flow | `clamp(reliability,0,1) × max_flow_lpm` = 138 LPM | `catalog/water.ts:49` | source-verified |
-| Drought availability | well: `1 − 0.25·severity` | `catalog/water.ts:63`, `:74` | source-verified |
-| Cost/ML | `volume × kWh/ML × ¢/kWh` | `catalog/water.ts:82` | source-verified |
-| Daily capacity | reliable flow × drought availability, rounded | `catalog/water.ts:101` | source-verified |
-| snake_case → `WaterSourceLike` | every field mapped | `tools/registry/water.ts:87-103` | source-verified |
-| Public read | `get_water_status` lists sources with reliability, availability, capacity and cost | `tools/registry/water.ts:111-241` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| `domestic_well` row: well, 150 LPM, 25 ML/yr, 1.8 kWh/ML, 12¢/kWh, 92% | `src/farmbench/catalog/data/water/water.json:12-21` | committed-artifact | confirmed |
+| Loader and duplicate-id guard | `src/farmbench/catalog/water.ts#loadWaterCatalog` (10-16), `#parseWaterCatalog` (19-36) | source-verified | confirmed |
+| Lookup by id | `#waterSourceById` (44-51) | source-verified | confirmed |
+| Reliable flow = clamp(reliability) × max flow = 0.92 × 150 = 138 LPM | `#waterSourceReliableFlowLpm` (54-63) | source-verified | confirmed |
+| Drought availability: well 1 − 0.25·severity; surface cutoff 0.35 + (1 − reliability)·0.5 | `#waterSourceDroughtAvailability` (70-90) | source-verified | confirmed |
+| Cost per volume = ML × kWh/ML × ¢/kWh | `#waterSourceCostCents` (93-104) | source-verified | confirmed |
+| Daily capacity basis used by status/advice | `#waterSourceDailyCapacityLpm` (116-127) | source-verified | confirmed |
+| `get_water_status` publishes per-field well capacity, pumped depth, drought, winterisation and burst | `src/farmbench/tools/registry/water.ts` (status handler 230-300) | source-verified | confirmed |
+| The catalog row maps onto `WaterSourceLike` without losing fields | `src/farmbench/tools/registry/water.ts#sourceToEngine` (90-110) | source-verified | confirmed |
 
 ## Trace
 
-Registration: `get_water_status` (order 103, domain `water`, phase `*`) in `waterToolEntries` (`tools/registry/water.ts:107`). Availability: core water domain, always provider-visible. Handler: reads persisted rights and the catalog, computes crop demand × stage weight, calls `selectWaterSource`, and returns per-source `reliabilityPct`, `droughtSeverity`, `availabilityFactor`, `reliableFlowLpm`, `capacityLpm`, `costCentsPerMl`, `recommended`. No state mutation. Persisted state: `state.water` echoed verbatim. Observation: source rows + recommendation/blocked reason. Ledger/NAV: none.
+`loadWaterCatalog` → validated sources → `waterSourceById('domestic_well')` → `get_water_status` projects fields with `wellCapacityMm`, pumped depth, winterisation, burst and energy cost.
 
-## Notes
+## Gaps
 
-- The 92% reliability is applied once when computing `reliableFlowLpm` (138) and once more via `capacityLpm`; both are the documented "reliable flow" basis, not a double-charge.
-- The full `IRRIGATION_STAGE_WEIGHTS` table is not returned here (DW-09); only the current stand's weight and peak stages.
+- None source-verified.

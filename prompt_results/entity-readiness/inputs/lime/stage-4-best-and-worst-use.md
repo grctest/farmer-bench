@@ -1,24 +1,30 @@
 # Stage 4: Best and worst use
 
-Entity `lime`. Setup: seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime **not re-probed**.
+Entity `lime`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
 | Gate | Finding | Class |
 |---|---|---|
-| Rate cap | `apply_lime` schema maximum 10 t/ac ([[../../../src/farmbench/tools/registry/field-work.ts]]:603-619); handler refuses outside (0,10] ([[../../../src/farmbench/tools/registry-work-order-lime.ts]]:62-76). | source-verified |
-| Agronomic ceiling | pH ≥ 7 is refused with `LIME_AGRONOMIC_WINDOW_CLOSED` (registry-work-order-lime.ts:166-172, 347-355). | source-verified |
-| Response shape | `applyLime` always moves toward 6.8, capped at a shift of 1 ([[../../../src/farmbench/engine/soil.ts]]:719-731), so liming cannot push pH above 6.8 from below. | source-verified |
-| Quality factor | `phQualityFactor` is 1 in [6,7] and falls to 0.7 at 5 or 8 (soil.ts:737-744). | source-verified |
-| Staleness | The lime staleness clock concerns soil-test age, not the lime application ([[../../../src/farmbench/engine/soil-grading.ts]]); it does not price a stale application. | source-verified |
-| Over-application penalty | None beyond the pH-7 ceiling; repeated applications each charge full price. | source-verified |
+| Best use | On an acid soil, lime moves pH toward 6.8, and `phQualityFactor` is 1 inside [6, 7] and falls to 0.7 at pH 5 (`src/farmbench/engine/soil.ts:715-744`). | source-verified |
+| Best use: incorporation | An explicit `incorporationPlanned: true` credits the full rate curve at once (`src/farmbench/engine/crop-operations.ts:753-761`). | source-verified |
+| Worst use: over-application | The order path refuses at pH ≥ 7 (`src/farmbench/tools/registry-work-order-lime.ts:169-175`); `applyLime` itself caps at 8.5 (soil.ts:729). | source-verified |
+| Worst use: stale | Untested lime older than the within-horizon window retains a 3 % grading drag through `limeStalenessYieldFactor` (`src/farmbench/engine/soil-grading.ts:443-510, 533-558`), applied at harvest (`src/farmbench/engine/crop-completion-harvest.ts:700`). | source-verified |
+| Waste | Applying lime above the sufficiency band is warned as "unlikely to pay" (`src/farmbench/tools/registry-work-order-lime.ts:210-215`), and the pH ceiling blocks the extreme. | source-verified |
+| Window | No seasonal lime window; only the phase gate and pH ceiling. | source-verified |
+| Observability | `get_nutrient_status` reports pH, lime status and sufficiency band (`src/farmbench/tools/registry/observability.ts:2558-2647`); field status reports staleness. | source-verified |
 
 ## Trace
 
-- Good use: pH 5.5 → apply 2 t/ac incorporated → pH 6.8 → `phQualityFactor` 1.
-- Bad use: pH 6.5 → apply 5 t/ac → pH 6.8, but most of the tonnage bought no additional pH; the order still costs the full ton value.
-- Observable: `expectedPhDelta` is shown before the tons are spent (registry-work-order-lime.ts:198-224).
+- Public tools: `apply_lime`, `get_nutrient_status`, `get_field_status`.
+- Engine mutation: pH (`src/farmbench/engine/soil.ts:715-731`), staleness stamp (`src/farmbench/engine/crop-operations.ts:785-799`).
+- Persisted state: `field.lime`, soil pH.
+- Observation/alert: sufficiency band (`src/farmbench/tools/registry/observability.ts:2564-2570`), staleness flag (`src/farmbench/engine/observe-alerts.ts:3220-3235, 3295`).
+
+## Findings
+
+- **L-4 (Low):** `applyLime` moves pH toward 6.8 in both directions, so a lime pass at pH 6.9 slightly *lowers* pH, even though the order gate allows anything below 7 (`src/farmbench/engine/soil.ts:723-730`; `src/farmbench/tools/registry-work-order-lime.ts:169-175`). The effect on quality is nil inside [6, 7], but the sign is wrong for a lime application.
 
 ## Stage verdict
 
-**Partial.** The ceiling prevents harmful over-liming, but there is no diminishing-return warning or waste penalty for liming a field already near 6.8.
+**Partial.** Good versus bad use does differ (pH correction versus staleness drag and blocked over-liming), but the worst-case over-application path is mostly bounded by the pH gate and the surface-credit shortfall from L-1 weakens the "best" path.

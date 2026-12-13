@@ -2,43 +2,46 @@
 
 Can the agent act on its forecast and realize a different sale price?
 
-**Verdict: Partially functional (agent-timing only; no engine binding).**
+**Verdict: Partially functional - timing is possible, but nothing binds a
+forecast to a sale.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Forecast effect on physics | none; description says so | `src/farmbench/tools/registry/info-economy.ts:1150-1151` |
-| Sale price authority | engine market quote | `src/farmbench/engine/markets.ts:763-814` |
-| Sale timing | agent chooses sale day/phase | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:132-275` |
-| Forecast -> sale binding | none found | (no caller of submissions in sale tools) |
-| Marketing plan target | stored but only coherence-scored | `src/farmbench/engine/marketing-plan.ts:181-328` |
+| Spot sale | `sellSpot`/`sellSpotLot` take a price argument gated by `priceIsStateDerived` | `src/farmbench/engine/markets.ts:787-820`, `:940-1000` |
+| Sale price authority | canonical lot quote unless the price is state-derived | `src/farmbench/engine/markets.ts:952-959` |
+| Marketing plan scoring | acreage match, sale-share sanity, strategy coherence - no forecast input | `src/farmbench/engine/marketing-plan.ts:256-329` |
+| Plan targets | `targetPriceCentsPerUnit` is stored and displayed only | `src/farmbench/engine/state/sensing-state.ts:60-72`, `src/farmbench/tools/registry/info-records.ts:125-140` |
+| Forecast consumers | calibration/value reads only | `src/farmbench/tools/registry/info-economy.ts:1282-1315`, `src/farmbench/tools/registry/info-value.ts:151-166` |
 
 ## Trace
 
-A price forecast is stored and later scored; it is never consumed by a sale
-handler. The agent can still act on its own forecast by choosing *when* to sell,
-and the market path moves day to day, so a well-timed sale realizes a different
-price. But the engine does not bind, reward or gate the sale on the forecast.
+The agent can time a sale: it reads a forecast, calls `get_forecast_calibration`,
+and chooses which day to sell. The market path is deterministic per seed, so a
+better forecast can genuinely lead to a better realized price through timing.
+But the engine does not connect the two: no sale reads the forecast, the
+marketing plan's target price, or the calibration score. There is no HTA/limit
+order that a forecast can populate, and no reward or penalty for accuracy.
 
 ## What works
 
-- Forecast intervals are real information the agent can use to time a sale.
-- Calibration gives feedback on accuracy.
+- Timing decisions are possible and the price the agent sells at is the
+  engine quote.
 
-## What is missing
+## What is broken
 
-- No mechanic turns forecast accuracy into a settlement difference: no fee
-  waiver, no contract priority, no bonus, no penalty. The economic loop is
-  entirely the agent's own decision quality (PF-3).
+- The documented "forecast-driven selling" loop is advisory-only: a perfect
+  forecast and a useless one settle identically for the same sale (PF-1).
+- The persisted forecast records never resolve, so the agent's own record of
+  outcomes stays empty (PF-2).
 
 ## Fix
 
-If forecast-driven selling is meant to be a scored mechanic, add a bounded
-sale-price adjustment (analogous to `adviceSalePriceMultiplier`) or a
-forecast-accuracy bonus/malus at settlement, gated on a verified submission for
-the sold crop/day.
+Add a forecast-bound resting order (or a plan target that the sale tool can
+execute) so a forecast can change the executed sale price; and resolve
+`state.forecasts` records at the close so the loop is auditable.
 
 ## Evidence class
 
-source-verified (absence of binding confirmed by rg over sale tools).
+source-verified.

@@ -1,31 +1,45 @@
 # Stage 8 - Settlement and evidence
 
-Fixed evidence: seed 42 (prompt suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days. Ledger delta: **not re-probed**.
-Status: **partially works**.
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV
+or buyer standing, or is the mechanic cosmetic?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1` plus the direct/specialty
+  sale loop twice (state-derived vs forged inputs), diffing cash, inventory, NAV and
+  standing.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
+  the posting code.
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Cash posted | `sellSpotLot` posts cash/crop_sales | `src/farmbench/tools/registry/market-channels.ts:1148` | source-verified |
-| Florist demand posts cash | `postLedgerEntry` cash debit / crop_sales credit | `src/farmbench/engine/flower-enterprise.ts:404` | source-verified |
-| Inventory debited | `sellSpotLot` consumes the lot; demand settlement rewrites leftover to cull | `src/farmbench/engine/flower-enterprise.ts:373` | source-verified |
-| Grade in price | `qualityAdjustedPriceCents` inside settlement | `src/farmbench/engine/market-sale-paths.ts:562` | source-verified |
-| Standing in price (twice) | see Stage 4 | `src/farmbench/tools/registry/market-channels.ts:1095`, `:1113` | source-verified |
-| 365-day evidence | would require a dispatcher probe | - | not re-probed |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/tools/registry/market-channels.ts` - direct settlement :1189-1235,
+  cash posting via `sellSpotLot` :1250+, standing write-back :1086-1118.
+- `src/farmbench/engine/flower-enterprise.ts:534-599` - graded settlement and cull of
+  leftovers.
+- `src/farmbench/tools/registry/markets-specialty.ts:1275-1327` (engine quote),
+  :1384-1417 (premium/shortfall), :1611-1649 and :1754-1822 (cash posting).
+- `src/farmbench/engine/crop-quality.ts:1240-1320` (Night decay writes grade, quantity and
+  value).
 
-A raw bunch sale prices `channelPrice` (standing premium) through the grade haircut and lot-value cap, then posts cash and consumes the lot. A florist-demand settlement prices each taken lot at its persisted grade and culls the unsold remainder. Both move cash and inventory together.
+## Verdict: works with caveats
 
-## What works
+Works:
 
-Grade truth reaches cash and inventory on both outlets.
+- Every flower outlet prices through `settledLotPriceCents` and posts a real ledger entry,
+  consuming inventory in the same call. Grade haircuts therefore reach cash: a florist_c
+  bunch settles at 78% of the quote and a cull at 35% (florist_direct would not accept it;
+  the cull channel applies its own -60% premium).
+- Standing is written back on the direct-channel sale, so a year of on-time deliveries
+  moves the price curve.
+- Night decay and cooler holding run on the same clock the sale reads (`state.clock`).
 
-## What is broken
+Caveats:
 
-Standing is over-weighted (F63-1); no 365-day ledger evidence was produced.
+- The specialty florist premium and the florist-demand settlement do not consume standing
+  (F63-04), so the standing effect is confined to direct channels.
+- A `_downgraded` grade prices at the 5% default, which is better than florist_c's 22%
+  (F63-01) - latent while the `contaminated` key stays schema-rejected.
+- No runtime run was made, so the direction of these effects across a real year is
+  asserted from source, not observed.
 
-## Fix
-
-Close F63-1, then probe two seeds: a `florist_a` lot must post more cash than a `florist_c` lot at equal bunches, and a high-standing buyer must match the single-multiplier formula.
+Findings: F63-01, F63-04.

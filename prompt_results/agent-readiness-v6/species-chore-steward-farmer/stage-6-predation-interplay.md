@@ -1,50 +1,21 @@
 # Stage 6 - Predation interplay
 
-Goal: trace the separate `manage_predation` opt-in and `advancePredationNight`;
-verify guardian walks change risk only through persisted state, and that a
-chore does not implicitly service predation controls.
+Does the separate `manage_predation` opt-in and `advancePredationNight` consume guardian-dog walks or predator controls only through persisted state, without a chore automatically registering or servicing predation?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Predation tool entries registered separately (`src/farmbench/tools/registry/predation.ts`) |
-| Reachable | Partial | Dog must first be opted into predation then walked then assigned (`predation.ts:304-345`) |
-| Executed | Pass | `registerPredation`, `assignGuardian`, `installPredatorControl`, `advancePredationNight` |
-| Effective | Pass | `predationRisk` consumes `assignedGuardianReduction` (`predation.ts:410-417`) |
-| Observable/recoverable | Partial | Yard-siting alert names repair/water and assignment but not the predation opt-in (`species-husbandry.ts:722-731`) |
-| Settled/durable | Pass | Walk stamp lives in `predation` and is cleared on kill (`predation.ts:752-759`) |
-| Repeatable/economical | Partial | Walk freshness decays over 30 days (`species-husbandry.ts:602`) |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- `registerPredation` creates the seam (`predation.ts:233-262`).
-- `performSpeciesChore(walk_guardian_dogs)` writes
-  `predation.guardianWalkYearIndex/Day` only if the dog already has a
-  `predation` seam (`species-husbandry.ts:465-481`).
-- `assignGuardian` requires a live, healthy dog with
-  `guardianWalkReduction(dog, clock) > 0` (`predation.ts:321-329`).
-- `guardianWalkReduction` reads the `predation` stamp, head, health and yard
-  siting (`species-husbandry.ts:590-634`).
-- `predationRisk` filters legacy `guardian_dog` controls and adds
-  `assignedGuardianReduction` (`predation.ts:400-417`).
-- `advancePredationNight` draws the kill and clears the walk stamp on a kill
-  (`predation.ts:666-824`).
+| Gate | Tool/state | Engine | Persisted | Observation | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Opt-in | `manage_predation action=register` | `registerPredation` | `herd.predation` | status lists registered herds | `src/farmbench/engine/predation.ts#registerPredation` | source-verified |
+| Controls | `manage_predation action=install` | `installPredatorControl` (priced; trap needs permit) | `predation.controls` | status | `#installPredatorControl` | source-verified |
+| Guardian assign | `manage_predation action=assign_guardian` | `assignGuardian`: dog must be live, fit, freshly walked; max 4 herds | `guardianHerdIds` | status | `#assignGuardian` | source-verified |
+| Walk | `perform_species_chore choreId=walk_guardian_dogs` | stamps `predation.guardianWalk*` on the dog and `speciesDetail` | see stage 4 | - | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` | source-verified |
+| Risk | `manage_predation action=risk`, Night | `predationRisk`: controls reduction (legacy `guardian_dog` controls filtered) plus `assignedGuardianReduction` from `guardianWalkReduction` | reads state | band and protection effect | `src/farmbench/engine/predation.ts#predationRisk`, `#assignedGuardianReduction` | source-verified |
+| Night | `advancePredationNight` | seeded kills/injuries -> death movements; guardian walk stamp cleared if a kill empties the dog herd | `herd.movements`, `predation.events` | predation alerts | `#advancePredationNight`, `src/farmbench/engine/species-husbandry.ts#withoutGuardianWalkStamp` | source-verified |
+| No auto-service | - | the chore never registers predation, installs a control or assigns a guardian | - | - | `#performSpeciesChore` | source-verified |
 
-## Re-check of the carried F1
+## Assessment
 
-The prior finding said the walk writes a `guardian_dog` control that
-`predationRisk` filters out. In current source `performSpeciesChore` writes no
-control at all; it writes the walk stamp. `predationRisk` filters only legacy
-controls (`predation.ts:400-405`). The walk is consumed by
-`assignedGuardianReduction` after `assignGuardian`, which is the documented
-design. So the described writer no longer exists and the item is **not
-re-reported as open**; the residual usability gap is recorded as S6-1 below.
-
-## Findings
-
-- S6-1 (Medium) Hidden prerequisite: a guardian dog that has not been opted
-  into predation can be walked forever but `guardianWalkReduction` returns 0,
-  so `assignGuardian` always returns `GUARDIAN_WALK_STALE`
-  (`predation.ts:327-329`). The yard-siting alert does not name
-  `manage_predation action=register` (`species-husbandry.ts:722-731`).
+The interplay is through persisted state only: a walk makes a dog assignable and raises its freshness-backed reduction; controls are separately installed and priced. The prior F1 claim that the walk writes a filtered `guardian_dog` control is **not reproducible** in current source. No finding at this stage.

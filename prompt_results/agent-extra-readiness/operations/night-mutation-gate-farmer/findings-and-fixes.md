@@ -1,126 +1,61 @@
-# Findings and fixes: night mutation gate
+# Findings and fixes
 
-Ranked by severity. All findings are source-verified; runtime is **not re-probed** (no
-dispatcher probe authorized).
+Severity-ranked, source-verified on this tree. No runtime probes were executed (source-only batch), so every finding cites a file/symbol pair and its live-caller chain instead of an observed dispatcher result.
 
-## F02-1 (Medium, source-verified; scope corrected) Dry-run preview of a mutating tool is refused at Night
+Counts: Critical 0 · High 0 · Medium 1 · Low 4.
 
-- File/symbol: `src/farmbench/runner/dispatcher.ts#invokeToolCore` night gate
-  (`dispatcher.ts:1153-1173`); preview owner `src/farmbench/tools/dry-run.ts#invokeDryRun`
-  (`dry-run.ts:27-57`).
-- Why: the Night gate rejects any non-read-only tool, and a `dry_run: true` call to a mutating
-  tool is still classified non-read-only (`isReadOnlyTool`, `registry-types.ts:128-131`).
-  `invokeDryRun` runs on a `structuredClone` and returns the original state, so it is safe at
-  Night, and `lat.md/simulation.md` documents that dry-run previews remain callable. Today the
-  preview is unreachable at Night.
-- Exact fix: compute `const previewOnly = asRecord(args)['dry_run'] === true;` before the gate
-  and add `&& !previewOnly` to the Night rejection condition (or fold `previewOnly` into
-  `rejectionRead`). The earlier `toolAcceptsDryRun` check (`dispatcher.ts:1119-1136`) already
-  guarantees only allowlisted tools reach this point.
-- Positive regression: at Night, `sell_grain` (dry-run domain) with `dry_run: true` returns a
-  preview envelope and `stateHash` is unchanged.
-- Negative regression: at Night, the same tool without `dry_run` is still `PHASE_NOT_ALLOWED`;
-  a dry-run on a tool that does not accept `dry_run` is still `VALIDATION_ERROR`.
-- Re-verified: the Night gate is still `src/farmbench/runner/dispatcher.ts:1153-1173` and
-  `invokeDryRun` is still `src/farmbench/tools/dry-run.ts:27-57` (source-verified).
-  `lat.md/simulation.md#Phase clock` still says dry-run previews remain callable at Night.
-- Scope correction: the same false refusal also happens inside a Reflection window.
-  `availableToolsForSession` filters all non-read-only tools out of the reflection menu
-  (`dispatcher.ts:512-529`) and the availability guard rejects the call (`dispatcher.ts:1208-1237`),
-  so a `dry_run` of a mutating tool is unreachable there too. The Night-only statement was
-  incomplete.
-- Fix assessment: Valid for Night, needs improvement overall. `!previewOnly` on the Night gate
-  does not help in reflection (that rejection is the availability filter, not the Night gate), and
-  a tool declared `M/A/E` is still rejected at `dispatcher.ts:1089-1103` regardless of `dry_run`.
-  Add the preview carve-out to both the Night gate and the reflection filter in
-  `availableToolsForSession`.
-- Extended negative regression: in reflection, a mutating tool without `dry_run` is still
-  rejected; at Night, a dry-run on a tool outside `DRY_RUN_DOMAINS` is still
-  `VALIDATION_ERROR` (`dispatcher.ts:1119-1136`).
+- [FB-02-01 - Dry-run previews are refused at Night (Medium)](#fb-02-01)
+- [FB-02-02 - Night tool list advertises mutations the gate rejects (Low)](#fb-02-02)
+- [FB-02-03 - Night guidance is only rendered in the Evening prompt (Low)](#fb-02-03)
+- [FB-02-04 - Alias-only tool names are published but unreachable through the dispatcher (Low)](#fb-02-04)
+- [FB-02-05 - A standard fixed-seed year produces no evidence for the Night gate (Low)](#fb-02-05)
 
-## F02-2 (Medium, source-verified) Mutating tools are advertised as available at Night
+## FB-02-01
 
-- File/symbol: `src/farmbench/tools/registry.ts#availableToolsForState`
-  (`registry.ts:747-771`) via `toolsForPhase` (`registry.ts:730-732`); envelope
-  `availableTools` at `dispatcher.ts:711` and `dispatcher.ts:1612-1636`.
-- Why: availability filters only by declared phase and state predicates. Most mutating tools are
-  declared `phase: '*'` (e.g. `src/farmbench/tools/registry/scheduler.ts:195`,
-  `field-work.ts:276`), so during Night the agent sees them as available even though
-  `invokeToolCore` will reject each with `PHASE_NOT_ALLOWED`. The agent's action menu
-  contradicts the gate.
-- Exact fix: in `availableToolsForSession` (or `availableToolsForState` when
-  `!isInteractivePhase(phase)`), exclude tools that are not read-only and are not
-  `end_phase`/`end_day`/`advance_one_day`, mirroring the Night gate.
-- Positive regression: at Night, `get_observation` and `end_phase` appear; `plant_field`
-  does not.
-- Negative regression: during Morning the full interactive list is unchanged.
-- Re-verified: `src/farmbench/tools/registry.ts:730-732,747-771` still filter only by
-  phase/state, and `availableTools` is stamped on every envelope at `dispatcher.ts:711`
-  (source-verified).
-- Fix assessment: Needs improvement. Put the filter in `availableToolsForSession`
-  (`dispatcher.ts:512-529`), which knows the session phase and reflection state, not in
-  `availableToolsForState`. Mirroring the Night gate's exemption list keeps `end_day`
-  advertised at Night even though it is always rejected outside reflection
-  (`dispatcher.ts:1329-1353`) - see NEW-01.
+**Dry-run previews are refused at Night.** Medium.
 
-## F02-3 (Medium, source-verified) Night recovery hint points at `advance_one_day`, which Night rejects
+- Where: `src/farmbench/runner/dispatcher.ts#invokeToolCore` Night gate (`:1164-1184`); `src/farmbench/tools/dry-run.ts#withDryRun`/`#invokeDryRun` (`:30-76`); `src/farmbench/tools/registry-types.ts#isReadOnlyTool` (`:121-133`); `src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS`/`#toolAcceptsDryRun` (`:218-236`).
+- Live-caller chain: provider -> `invokeTool` -> `invokeToolInternal` -> `invokeToolCore` -> Night gate -> (never reached) `tool.invoke` -> `withDryRun` -> `invokeDryRun`.
+- Why it is a defect: the lens and `lat.md/simulation.md#Phase clock` expect dry-run previews to survive Night because they run on cloned state. The gate classifies by `readOnly`, and the dry-run wrapper does not change it, so `buy_machine({dry_run: true})` returns `PHASE_NOT_ALLOWED`. The only dry-run special case, `advance_one_day` (`:1305-1317`), is itself unavailable at Night (`M/A/E`, `src/farmbench/tools/registry/labor.ts:879-892`). `invokeDryRun` is proven side-effect free (returns the original state), so allowing it would not weaken the gate.
+- Fix: in `invokeToolCore`, compute `previewOnly = asRecord(args)['dry_run'] === true && tool.acceptsDryRun === true` and allow it past the Night gate; keep the reflection filter if desired. Alternatively correct the doc and the lens, and update `tests/unit/agent-readiness-wave-h.test.ts:222-247` to match the chosen contract.
+- Evidence status: source-verified; not re-probed.
 
-- File/symbol: `src/farmbench/runner/dispatcher.ts:1097` (hint) vs `dispatcher.ts:1153-1173`
-  (gate).
-- Why: a phase-limited tool called out of phase is told to use `advance_one_day`, but at Night
-  `advance_one_day` is not exempt from the gate and is rejected. `end_phase` is the usable exit.
-- Exact fix: when `clockPhase === 'night'`, emit `enablingTool: 'end_phase'`; or exempt
-  `advance_one_day` in the Night gate.
-- Positive regression: at Night, calling a morning-only tool names `end_phase`, and `end_phase`
-  then succeeds.
-- Negative regression: during Morning the hint remains `advance_one_day` and that tool works.
-- Re-verified: the hint is still at `dispatcher.ts:1097` and the Night gate at `1153-1173`
-  (source-verified).
-- Correction: at Night, `advance_one_day` is rejected even earlier - `isToolAvailableInPhase`
-  refuses it because its declared phase is `M/A/E` (`src/farmbench/tools/registry/labor.ts:840-851`;
-  `src/farmbench/tools/registry-types.ts:152-163`; rejection at `dispatcher.ts:1089-1103`). So
-  "not exempt from the Night gate" is inaccurate.
-- Fix assessment: The hint fix (emit `end_phase` at Night) is valid; the alternative "exempt
-  `advance_one_day` in the Night gate" is the wrong target - it would still be refused by the
-  phase check. Note the doc guarantee that phase-advance tools remain callable at Night is
-  satisfied only by `end_phase`; `end_day` is rejected outside reflection.
+## FB-02-02
 
-## Checked and clear
+**Night tool list advertises mutations the gate rejects.** Low.
 
-- Batch bypass: each atomic call re-enters `invokeToolCore` (`dispatcher.ts:1708-1716`); no bypass.
-- Alias bypass: gate runs on the resolved tool before argument normalization
-  (`dispatcher.ts:1059,1272`); no bypass.
-- Read survival: read-only tools are exempt (`dispatcher.ts:1105,1157`).
+- Where: `src/farmbench/runner/dispatcher.ts#availableTools` (`:1632-1656`) and `#invokeToolCore` Night gate (`:1164-1184`); `src/farmbench/tools/registry.ts#availableToolsForState`/`#toolsForPhase` (`:930-984`).
+- Live-caller chain: `envelope`/`providerToolsForSession` -> `availableTools(session)` -> `availableToolsForSession` -> `availableToolsForState(state, 'night')` -> all `'*'`-phase tools (including mutating ones).
+- Why it is a defect: the agent is told a mutation tool is available at Night, then the gate refuses it. For an unattended agent this is a guaranteed dead end that burns context and can lock the call after three identical failures (`:1250-1266`).
+- Fix: filter the Night list with the gate predicate (`isReadOnlyTool(tool) || name === 'end_phase' || name === 'end_day'`), or annotate each entry with its Night block reason.
+- Evidence status: source-verified; not re-probed.
 
-## New findings (enhancement pass)
+## FB-02-03
 
-## NEW-01 - `end_day` is advertised at Night but is always rejected outside reflection (Low)
+**Night guidance is only rendered in the Evening prompt.** Low.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry.ts#availableToolsForState` (747-771);
-  `src/farmbench/tools/registry/clock.ts:110-124` (`end_day`, phase `*`);
-  `src/farmbench/runner/dispatcher.ts:1329-1353` (`NOT_IN_REFLECTION`).
-- **Live-caller chain:** envelope `availableTools` (`dispatcher.ts:711`) ->
-  `availableTools(session)` (`1612-1636`) -> `availableToolsForSession` (`512-529`) ->
-  `availableToolsForState` -> `toolsForPhase('night')`, which includes `end_day` because its
-  phase is `*`.
-- **Why:** Outside a reflection window every `end_day` call returns `NOT_IN_REFLECTION`, and the
-  rejection payload names `enablingTool: 'advance_one_day'`, which is itself unavailable at
-  Night. The agent is shown a tool that cannot succeed and is pointed at a second unavailable
-  tool.
-- **Exact fix:** In `availableToolsForSession`, hide `end_day` (and `reflect`) unless
-  `session.reflectionPhase` is true; in the `NOT_IN_REFLECTION` payload, name `end_phase` when
-  the clock is at Night.
-- **Positive regression scenario:** At Night outside reflection the tool list omits `end_day`;
-  inside a reflection window it includes it and `end_day` succeeds.
-- **Negative regression scenario:** Morning/afternoon/evening lists and the reflection list are
-  otherwise unchanged.
+- Where: `src/farmbench/providers/prompt.ts:632-637` (guarded by `clock.phase === 'evening'`); header at `:622`.
+- Live-caller chain: `runProviderDay` -> `buildDayPrompt` -> conditional line.
+- Why it is a defect: the only time an agent is prompted at Night is a forced/resumed Night session, and exactly then the "Night is passive ... commit before end_phase" guidance is absent. The agent sees `phase night` but not what resolves in Night or why mutations are refused.
+- Fix: render the advisory for `evening` or `night` (or move it into the phase-window metadata and render whenever `interactive === false`).
+- Evidence status: source-verified; not re-probed.
 
-## Enhancement pass summary
+## FB-02-04
 
-- F02-1: Corrected - confirmed at Night but the scope also covers Reflection; fix extended.
-- F02-2: Confirmed (fix location and exemption list improved).
-- F02-3: Confirmed (rejection owner corrected from the Night gate to the phase check).
-- NEW-01: New Low - `end_day` advertised where it cannot succeed.
-- Counts: 2 confirmed / 1 corrected / 0 invalidated / 1 new.
+**Alias-only tool names are published but unreachable through the dispatcher.** Low.
+
+- Where: `src/farmbench/tools/registry.ts#exportToolSchemas` (`:1052-1067`), `#ENV_ALIAS_TOOLS`/`#findTool` (`:865-907`), `#availableToolsForState` (`:955-984`); `src/farmbench/providers/prompt.ts#providerToolsForSession` (`:1062-1082`); `src/farmbench/runner/dispatcher.ts:1219-1248`.
+- Live-caller chain: `findTool(alias)` resolves the alias, but `invokeToolCore`'s availability check consults `availableTools`, which only contains `TOOL_REGISTRY` names - so an alias call is rejected before dispatch, and providers never see the alias because `providerToolsForSession` filters `exportToolSchemas` by `availableTools`.
+- Why it is a defect: a published alias mapping has no live session caller (the prompt's "published helper with no caller" rule). It is also the reason aliases cannot bypass the Night gate.
+- Fix: either register the aliases in the phase index/available set, or stop exporting alias schemas and document them as direct-engine-only. Keep the `readOnly: false` discipline for paid `get_*` reads (`get_advice`, `src/farmbench/tools/registry/info-advice.ts:238-244`).
+- Evidence status: source-verified; not re-probed.
+
+## FB-02-05
+
+**A standard fixed-seed year produces no evidence for the Night gate.** Low.
+
+- Where: `src/farmbench/providers/session.ts#runProviderDay` (`:1159-1171`); `src/farmbench/runner/phase-advance.ts#advanceInteractivePhase` (`:244-255`); transcript recording `src/farmbench/runner/dispatcher.ts:962-992`.
+- Live-caller chain: the evening `end_phase` advances Night -> Morning in one call, the day loop breaks on the day change, and the agent is never prompted in Night - so no Night call, no Night rejection, no transcript evidence in a standard year.
+- Why it is a defect: the gate is structural and correct, but the benchmark's own evidence (transcript/manifest) cannot show it held; only forced/resumed Night sessions and unit tests exercise it (`tests/unit/agent-readiness-wave-h.test.ts:222-247`, `tests/unit/runner/dispatcher-tool-matrix.test.ts:176-190`).
+- Fix: record per-attempt counters (calls/rejections by phase and code) in the manifest and add a forced-Night validity smoke attempt, or document that the gate is structural and not exercised by a standard year.
+- Evidence status: source-verified; not re-probed.

@@ -1,46 +1,52 @@
-# Potato planter (4-row) - individual-entity readiness audit
+# Entity audit: Potato planter (4-row) (`potato_planter_4row`)
 
-- **Entity:** `potato_planter_4row` - "Potato planter (4-row)", planter T2 `plant` tractor-mounted implement.
-- **Prompt:** `prompts/plan-prompt/equipment-28-potato-planter-4row.md`
-- **Evidence base:** direct reads of the current tree (catalog JSON, engine, tool registries), lat.md design intent, and the prompt's post-remediation notes.
-- **Evidence classes:** source-verified / committed-artifact / runtime-probed / historical. Nothing below is runtime-probed.
+Overall verdict: **Partially functional**.
 
-## Overall verdict
+Technical support: the planter is a real T2 tractor-drawn `plant` machine with a
+single catalog identity, a 28-day lead, cash/lease/used acquisition, a T2
+certification gate, an exact `[potato]` crop scope enforced at activation, a
+365-day planter calibration whose overdue error folds into the persisted stand,
+a seed-inventory buffer settled at dispatch, and the shared
+wear/service/repair/lay-up/resale machinery. Gaps: the order's published rate is
+the catalog ac/h before condition scaling, the six-night cold-exposure cap is
+absent and used NAV is far below the price. Economic viability: **not
+established** (source-only audit).
 
-**Partially functional** (technical support), **Not verifiable** (economic viability).
+## Scope and method
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (technical support); **Not verifiable -> Not verifiable** (economic viability).
+- Entity: `potato_planter_4row` ("Potato planter (4-row)"), T2, planter, tractor
+  mount, 150 hp required, 3 m, 3 ac/h, capability `plant`, crop scope
+  `[potato]`, purchase 2,600,000¢, used 1,365,000¢, lease 58,500¢/month,
+  28-day lead.
+- Evidence classes: **source-verified**, **committed-artifact**,
+  **historical**. **runtime-probed**: none.
+- Declared replay identity (recorded, not executed): seed
+  `farmer-bench-audit-potato-planter`, ruleset `standard`, opening scenario
+  `default`, horizon 365 days.
 
-The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/service/breakdown, repair, resale/auction/NAV and invariant paths are wired end to end for `potato_planter_4row`. The gaps are documented below: they are mostly partial mechanics and prompt drift rather than a broken core loop. A seeded 365-day run was not performed, so profitability and repeatability remain Not verifiable.
+## Stage index
 
-### Enhancement pass
+| # | Stage | Document | Verdict |
+|---|-------|----------|---------|
+| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
+| 2 | Acquisition: cash, lease, lead and used | stage-02-acquisition-cash-lease-lead-used.md | Functional (USED-BASIS) |
+| 3 | Work enabled, crop scope and compatibility | stage-03-work-enabled-crop-scope-compatibility.md | Functional (PLANTER-01) |
+| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
+| 5 | Settings and calibration | stage-05-settings-calibration.md | Functional |
+| 6 | Operation, capacity, buffers and refuel | stage-06-operation-capacity-buffers-refuel.md | Functional |
+| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
+| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
+| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
+| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Functional |
+| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
+| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
+| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
 
-Re-verified every finding against the current tree (no runtime probe, no `bun test`, no lat CLI): **5 confirmed, 0 corrected, 0 invalidated, 0 new**. All five cited symbols still exist at their cited locations. Shared machinery issues (cold wear multiplier, six-night cold cap, automatic Night lay-up) are the same canonical defects reported by the sprayer (S60-04), roller (RL-03, NEW-01) and other machinery entities; they must be fixed once in the shared helpers.
+Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Verification record: [verification.md](verification.md).
 
-## Stage matrix
+## Blockers
 
-| Stage | Verdict | One-line basis |
-|---|---|---|
-| 01 Identity, catalog and discovery | Fully functional | All catalog literals match the prompt (2,600,000 c, 1,365,000 c, 58,500 c, 28-day lead, 150 hp, 3 m, 3 ac/h, [potato]) - source-verified. |
-| 02 Acquisition: cash, lease, lead and used condition | Fully functional | Used price is the catalog used figure and arrives at condition 58 / 2000 h with a 0-day lead; new units keep the full purchase value until wear recomputes it. |
-| 03 Work enabled, crop scope and compatibility | Fully functional | The [potato] scope is a hard activation gate: an order on another crop returns CROP_SCOPE_MISMATCH even if the caller labels the field. |
-| 04 Best and worst field conditions | Fully functional | Mud, frozen and forced multipliers are bounded and source-verified. |
-| 05 Settings and calibration | Fully functional | The 2200 lb/ac potato seed-piece rate and null final-stand fraction are honoured; the canola-only finalStandFraction branch leaves potato at 1 (source-verified). |
-| 06 Operation, capacity, buffers and refuel | Fully functional | Seed consistency is checked against the catalog rate and the order factor; a mismatched unit or population factor throws rather than half-applying. |
-| 07 Wear, service and breakdown | Fully functional | The wear, service and hazard math is source-verified and matches the prompt formulas. |
-| 08 Repair and parts | Fully functional | Peak-season parts delay, express premium and yard discount are all state-derived, not caller-supplied. |
-| 09 Winter lay-up and cold start | Partially functional | The 8% per-night cap and the 0.25 summer-diesel penalty are source-verified. |
-| 10 Interaction with the crop and enterprise served | Fully functional | The planter error is consumed from the persisted calibration stamp, not a caller-supplied stand. |
-| 11 Resale, auction and NAV | Fully functional | A leased unit is refused a sale and directed to end_lease; a lien refuses until release_lien; a bound unit is refused MACHINE_IN_USE. |
-| 12 Failure modes and recovery | Fully functional | Each guard returns before any state mutation, and the rejection data names the next enabling tool. |
-| 13 Profit, invariants and repeatability | Not verifiable | Technical support is assessed from source; economic viability is Not verifiable without a seeded run. |
-
-## Top findings
-
-1. PP4-01 Low - Catalog working speed is null; 8 kph is a fallback, not a rating (src/farmbench/catalog/data/equipment.json (potato_planter_4row))
-2. PP4-02 Low - Published order rate is catalog ac/h; condition scaling is applied later in the scheduler (src/farmbench/engine/machinery.ts#machineWorkRateFactor (374))
-3. PP4-03 Low - Cold-season wear multiplier is 4, not the documented 2 (src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER (line 181))
-4. PP4-04 Low - Cold exposure has no hard six-night annual cap (src/farmbench/engine/machinery-system.ts#applyMachineColdExposure (2534))
-5. PP4-05 Low - Night auto-lay-up debits 8,500 c per machine without an explicit request (src/farmbench/engine/machinery-system.ts#applyMachineLayUp (2404, `automatic = true`))
-
-See `findings-and-fixes.md` and `verification.md`.
+- None that stop the planting loop in source.
+- Economic viability of the 4-row potato planter is unproven without a
+  fixed-seed 365-day run.

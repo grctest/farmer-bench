@@ -1,47 +1,67 @@
 # Findings and fixes
 
-Ranked by severity. Fixed setup: seed 42, current ruleset, opening scenario
-"standard diversified farm", horizon 365 days. Runtime not re-probed.
+Ranked by severity for the overtime-and-fatigue strategy. Evidence is
+source-read only; runtime behaviour was not re-probed.
 
-No original findings; the enhancement pass adds one Low latent finding (NEW-01).
+## F1 - MEDIUM - Night accrues the same duty hours twice and bypasses the 1.5x cap
 
-Traced behaviours, all state-derived:
+- **Where:** `src/farmbench/engine/labor-system.ts:778-797`,
+  `dailyLaborCycle` (`:172-204`), `updateWorkerDay`
+  (`src/farmbench/engine/labor.ts:171-191`).
+- **What:** at Night, `bookedHours = max(operatorHoursWorkedOnDay, rawHours)`
+  where `rawHours` includes the day-scoped duty hours. `dailyLaborCycle` then
+  adds fatigue (capped at 1.5x shift) and the overtime premium for
+  `bookedHours` to the worker. Immediately after, `updateWorkerDay` is called
+  again with `hoursWorked = rawHours` and adds uncapped fatigue and full pay for
+  the same hours. When duty hours set `bookedHours`, one day's hours are
+  counted twice, and the second accrual is not bounded by
+  `DAILY_SHIFT_CAP_MULTIPLIER`.
+- **Why it matters:** the documented 1.5x cap is not a hard cap on the Night
+  accrual, and a 20-hour duty day can add fatigue/pay for 20 hours after the
+  cycle already priced 12.
+- **Fix:** settle each hour once at Night - either use the `dailyLaborCycle`
+  result as the final worker state and skip the second `updateWorkerDay`, or
+  pass only the unbooked remainder
+  (`max(0, rawHours - operatorHoursWorkedOnDay(state, id, day))`).
 
-1. Fatigue accumulates from hours over 8 and is shed 12 points per Night;
-   availability requires `fatigue < 90` (`labor.ts:163-168,323,452-463`).
-2. Unreviewed critical work is withheld from pay (`labor.ts:351-449`).
-3. Onboarding inflates effective hours and reduces capacity while ramping
-   (`labour-ramp.ts:87-95`; `task-assignments.ts:923-936`; `capacity.ts:339`).
-4. The daily shift cap is enforced cumulatively per worker
-   (`task-assignments.ts:939-951`).
-5. A fatigued or unramped worker does not complete a qualified operation at
-   full effect: `planChore` scales work by skill/ramp and grades quality
-   (`task-assignments.ts:990-1004`).
+## F2 - LOW - crew slots ignore hired-hand fatigue
 
-## Summary
+- **Where:** `src/farmbench/engine/scheduler/capacity.ts:403-425`.
+- **What:** `fatigueMultiplier` is derived from `extendedSystems.wellbeing`
+  (the owner), not from hired `WorkerState.fatigue`. An exhausted hand still
+  contributes a full crew slot; only the dispatch gate
+  (`src/farmbench/engine/scheduler/index.ts:321-329`) refuses them.
+- **Fix:** derive the crew-hours factor from per-worker availability (or
+  document that the dispatch gate is the sole authority).
 
-Critical 0 · High 0 · Medium 0 · Low 1.
+## F3 - LOW - `schedulableCrewSlots` is fatigue-blind
 
-## New findings (enhancement pass)
+- **Where:** `src/farmbench/engine/scheduler/capacity.ts:700-713`.
+- **What:** the helper only subtracts one reserve slot; it never reads fatigue,
+  injury or time off. It is a capacity helper, not the availability authority.
+- **Fix:** rename or document it as a reserve-only helper, or fold the
+  availability-derived crew count into its input.
 
-### NEW-01 (Low) - Bee-chore availability helper fails open
+## F4 - INFO - onboarding drag is hours, not task effect
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/labor-system.ts#beeChoreWorkerAvailable` (`:183-192`).
-- **Why:** The helper returns `true` unconditionally after checking whether any worker is available, so a farm whose whole crew is exhausted, injured, ill, absent or on leave still reports the chore as available. The preceding `some(...)` result is discarded, making the first branch dead. There is no caller in `src/farmbench` today, so the bypass is latent rather than live, but any future bee-chore dispatch trusting this helper would skip the `workerAvailable` fatigue gate.
-- **Exact fix:** return the `some(...)` result; for an owner-only farm (no worker records) mirror `repair_machine` and gate on persisted owner wellbeing (`fatigue < 90`) instead of returning `true`.
-- **Positive regression:** all workers at fatigue 90 -> `false`; one rested worker -> `true`.
-- **Negative regression:** an owner-only farm with owner fatigue below 90 keeps the chore available (and is refused at 90), matching the repair path.
+- **Where:** `src/farmbench/engine/labour-ramp.ts:87-95`,
+  `src/farmbench/engine/scheduler/capacity.ts:367-390`.
+- **What:** the 1.25x ramp factor raises the crew hours a new hand consumes; it
+  does not scale down a completed operation's effect. A day-one hire with skill
+  >= `FIELD_WORK_MIN_SKILL` (0.5) runs the same per-order effect at extra crew
+  cost. This matches the documented `ONBOARDING_HOURS_MULTIPLIER` design but is
+  weaker than objective 5's "full effect" wording.
 
-## Enhancement pass summary
+## Verified paths (no finding)
 
-| Item | Disposition |
-| --- | --- |
-| NEW-01 | New (Low, latent; no live caller) |
-
-Traced behaviours 1-5 were re-verified unchanged at `labor.ts:163-168,323,452-463`,
-`labor.ts:351-449`, `labour-ramp.ts:87-95` + `task-assignments.ts:923-936` +
-`capacity.ts:339`, `task-assignments.ts:939-951`, and
-`task-assignments.ts:962,990-1004`. No original finding was corrected or
-invalidated.
+- Fatigue accumulation and the 90-point availability cutoff:
+  `src/farmbench/engine/labor.ts:163-168`, `:465-476`;
+  `src/farmbench/engine/scheduler/index.ts:321-327`.
+- Night recovery: `src/farmbench/engine/labor.ts:336`,
+  `src/farmbench/engine/labor-system.ts:104-113`, `:951-958`.
+- Critical-review withholding and release:
+  `src/farmbench/engine/labor.ts:364-441`,
+  `src/farmbench/engine/delegation.ts:227-426`, `:440-483`.
+- Daily 1.5x seam at dispatch:
+  `src/farmbench/engine/scheduler/index.ts:326-329`,
+  `src/farmbench/engine/labor.ts:562-610`.

@@ -1,76 +1,44 @@
-# Findings and fixes - 22 stone / bruise / rock ingestion
+# Findings and fixes - 22 stone-bruise / rock-ingestion
 
-## F22-1 - One rock ingestion can post two repair charges
+Severity is agent-readiness impact. Every finding cites a file/symbol chain; no runtime probe was run in this batch.
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/crop-completion-harvest.ts:267-320` (probabilistic
-  `8_500 * stoneLoad` repair plus condition loss when `damageCostCents > 0`) and
-  `:322-339` (unconditional `rockOutcome.damageCostCents` repair).
-- **Why it matters:** both blocks are triggered by the same `rockOutcome.damageCostCents > 0`
-  event. A single uncaught strike can debit repairs twice, over-penalising the agent and making
-  the documented repair cost hard to predict. The first block is additionally a separate
-  RNG-gated stone-bruise charge, so the two may be intentional - but the overlap is undocumented.
-- **Fix:** post one charge per cause. Either fold the stone-damage roll into
-  `rockIngestionOutcome` (one returned cost) or label the two postings distinctly and gate the
-  second on `damageCostCents` not already consumed.
-- **Positive regression:** one uncaught rock strike with stone load 2 posts exactly one repairs
-  entry and its sum equals the documented damage constant (plus any explicitly labelled wear).
-- **Negative regression:** an engaged rock trap posts zero repairs and zero downtime.
-- **Re-verified:** `crop-completion-harvest.ts:267-320` still posts `8_500 * max(1, stoneLoad)`
-  plus a condition loss gated on `rockOutcome.damageCostCents > 0` and an RNG roll, and
-  `:322-339` still posts `rockOutcome.damageCostCents` for the same outcome; both post
-  `repairs` debit / `cash` credit (source-verified). `rockIngestionOutcome` is
-  `harvest.ts:517-528` (25,000 c damage, 2 days downtime). Severity Medium retained: the
-  overlap can roughly double the documented 25,000 c bill on a stony field.
+## High
 
-## F22-2 - Stale prompt/doc reference to `crop-completion.ts` for stone and rock wiring
+### H1 - Rock-trap mitigation is unreachable
+- Evidence: `src/farmbench/engine/state/foundation-seams.ts#RockTrapState` (line 519) is read at `src/farmbench/engine/crop-completion-harvest.ts:858-865` via `harvestMachine?.rockTrap?.engaged` and via the `rockTrapEngaged` parameter threaded from `src/farmbench/engine/crop-completion.ts:1688,1786`. No tool, engine handler or scenario writer sets `engaged`; the three live callers (`src/farmbench/engine/scheduler/index.ts:2614`, `src/farmbench/engine/coop-system.ts:842`, `src/farmbench/tools/registry/machinery/hire-contractor.ts:973`) pass no `rockTrapEngaged`. `invariants-foundation.ts:373-380` only validates the shape.
+- Impact: a documented mitigation ("an engaged trap shrugs rock", `harvest.ts:512-516`) can never be bought or used. The agent's only real mitigation is stone picking.
+- Fix: add an `engage_rock_trap` tool (or a `configure_machine` option) that writes `machine.rockTrap.engaged`, expose it in machine status, and pass `harvestMachine.rockTrap.engaged` to settlement (already read). If intentionally unimplemented, delete the `rockTrapEngaged` parameter and effect field (`scheduler/work-orders.ts:233`) so the surface stops promising it.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/crop-completion.ts:1670`, `:1768` (only forwards
-  `rockTrapEngaged`) vs `src/farmbench/engine/crop-completion-harvest.ts:692-697`, `:857-873`.
-- **Why it matters:** an auditor or agent following the cited file sees no stone/rock call and may
-  wrongly conclude the helpers are dead.
-- **Fix:** update the reference in `lat.md`/prompt docs to `crop-completion-harvest.ts`.
-- **Positive regression:** documentation link resolves to the file that actually calls both helpers.
-- **Negative regression:** `lat check` flags a wiki link to a section that no longer owns the wiring.
-- **Re-verified:** `crop-completion.ts:1663-1671` still takes `rockTrapEngaged` as an argument and
-  `:1760-1769` forwards it to `applyHarvestCompletion`; the actual helper calls remain in
-  `crop-completion-harvest.ts:692-697` and `:857-864` (source-verified).
+## Medium
 
-## F22-3 - Stone dockage is not stored or itemised on the lot
+### M1 - Combined stone loss is double-counted but not disclosed
+- Evidence: quantity is multiplied by `(1 - stoneDockage)` at `crop-completion-harvest.ts:1315`; value is multiplied by `stoneQualityFactor` inside `soilGradingQualityFactor` at `crop-completion-harvest.ts:1251-1253` and `soil-grading.ts:555`. `stoneBruiseRiskPct` (`soil-grading.ts:383-394`) publishes only the value-side share.
+- Impact: potato at load 3 loses 18% quantity + 18% value (~32.8% gross) while the published risk says 18%. Pick decisions are biased against picking.
+- Fix: either apply the dock once, or publish `1 - (1 - stoneDockage) * stoneQualityFactor(load, cropId)` in `observe-views.ts` and document both legs.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/crop-completion-harvest.ts:1312-1322` (folded into
-  `harvestedQuantity`), no `stoneDockagePct` lot field.
-- **Why it matters:** the agent cannot attribute a lower yield to stone load vs other losses after
-  harvest, which hides the payoff of a picker pass.
-- **Fix:** write `stoneDockagePct` (and the stone load it came from) onto the harvested lot for
-  observation and settlement reporting.
-- **Positive regression:** a stony lot shows the same dockage share that reduced its quantity.
-- **Negative regression:** a clean field shows zero stone dockage.
-- **Re-verified:** `crop-completion-harvest.ts:1298-1322` builds the lot with
-  `harvestedQuantity` multiplied by `(1 - stoneDockage)` but no `stoneDockagePct` field; the
-  only stone-related lot inputs are `bruisePct`/`birdDamagePct` (source-verified absence).
+### M2 - Rock damage is billed without a bound machine
+- Evidence: contractor harvest synthesizes `machineId: 'CONTRACTOR'` (`tools/registry/machinery/hire-contractor.ts:960`); `applyHarvestDowntime` matches no machine (`harvest.ts:552-570`) while `crop-completion-harvest.ts:323-343` still posts 25,000 to `repairs`.
+- Impact: the farm pays cash but no downtime is charged to anyone; the penalty is inconsistent between owned and hired harvest.
+- Fix: skip the ingestion bill when no owned machine is bound, or charge a contractor availability/standing penalty through `bookContractor`.
 
-## New findings (enhancement pass)
+### M3 - Downtime state is not observable
+- Evidence: `applyHarvestDowntime` writes `outOfService`, `readyTick`, `partsStatus: 'ordered'`, `workshopJobId: 'ROCK-...'` (`harvest.ts:538-570`); `machineCapabilityVerdict` blocks on it (`machine-capability.ts:122`); `completeReadyRepairs` clears it (`machinery-system.ts:1071-1097`). Neither observation nor the shop status projects the `ROCK-` job.
+- Impact: the agent learns about the block only from a refused order.
+- Fix: publish `outOfService`, `readyTick` and `workshopJobId` in machine status, and register the rock job in `manage_shop`.
 
-None. The area was swept around the cited symbols (`stoneBruiseDockagePct`,
-`stoneDamageProbability`, `rockIngestionOutcome`, `applyHarvestDowntime`) and no additional
-defect met the evidence standard. Two things were examined and judged intentional:
-`stoneQualityFactor` feeds the per-unit value while `stoneDockage` feeds quantity, which
-`lat.md/enterprise-economics.md:57` documents as the class/compaction/stone yield fold plus a
-separate harvest dock; and `completeReadyRepairs` (`machinery-system.ts:1033-1059`) correctly
-clears the `outOfService`/`partsStatus`/`workshopJobId` seam once `readyTick` elapses.
+## Low
 
-## Enhancement pass summary
+### L1 - Two independent rock bills can stack
+- Evidence: `crop-completion-harvest.ts:268-322` (8,500 x load + condition loss) and `:323-343` (25,000) are separate blocks.
+- Impact: worst case on a load-3 root field is 25,000 + 25,500 plus condition loss - larger than either published constant implies.
+- Fix: document the intended worst case or make the bills exclusive.
 
-| ID | Disposition | Severity |
-|---|---|---|
-| F22-1 | Confirmed (double repair posting still live) | Medium |
-| F22-2 | Confirmed (stale file reference still in prompt/docs) | Low |
-| F22-3 | Confirmed (no stone dock field on the lot) | Low |
+### L2 - Stone load is a field scalar with no zone read
+- Evidence: `scenario.ts:713` seeds one load per field; zoned runs (`run-config.ts#SPATIAL_DEFAULTS`) have no per-zone stone surface.
+- Impact: a zoned root field gets one dock for all zones; the agent cannot target a pick at the stony zone.
+- Fix: either document the field-level simplification or add a zone-weighted stone load.
 
-Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. No Critical/High finding.
+### L3 - Harvest explain omits the quantity dock
+- Evidence: `observe-views.ts#harvestExplainView` (`observe-views.ts:2578-2617`) recomputes `soilGradingQualityFactor` only.
+- Impact: explain and settlement disagree on total stone loss.
+- Fix: add the quantity-side dock to the explain block from the same helper.

@@ -1,47 +1,19 @@
 # Stage 7 - Repair and parts
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Does `repair_machine` quote through `repairQuoteCents` and `repairNetNavCents`, with downtime of 2 or 4 days plus a parts delay of 0 in stock / 5 at peak / 2 otherwise, -1 express and -1 yard, floored at 1 day; does express cost 1.5x, yard half the cash with a parts lot and a skill >= 0.5 worker for 4 crew-hours; does NAV debit the true cost once; and is a burst pipe a repairable persisted consequence?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Repair quote from NAV basis, express x1.5 | `src/farmbench/engine/machinery.ts#repairQuoteCents`, `#dealerRepairQuoteCents`, `#REPAIR_EXPRESS_MULTIPLIER` | source-verified |
+| Downtime 2/4 days + parts delay, -1 express/yard, floor 1 | `#repairDowntimeDays`, `#repairPartsDelayDays`, `#isPeakRepairSeason` | source-verified |
+| Yard repair half quote + stocked part + skill gate | `#machineRepairQuote`; `src/farmbench/tools/registry/machinery-repair.ts` (`repair_machine`) | source-verified |
+| NAV debits once | `#repairValueGainCents`, `#repairNetNavCents`, `#repairCompletionKey`, `#applyIdempotentRepair` | source-verified |
+| Burst pipe is a persisted, repairable consequence | `src/farmbench/engine/water-rights.ts#burstPipeOutcome`, `#BURST_PIPE_REPAIR_COST_CENTS` (65,000), `#BURST_REPAIR_WINDOW_DAYS`; Night stamp in `src/farmbench/engine/agronomy-field-weather.ts`; repair path in `src/farmbench/engine/water-operations.ts` (`clearBurstWithContainment`) | source-verified |
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not verified | no runtime probe |
+## Notes
 
-## Evidence matrix
+- A missed winterisation stamps `burstUntilDay` and a repair work order with the 65,000 c bill from the same cost authority; containment posts a one-shot cleanup and clears the stamp (stage 8/11).
+- `repair_machine` prices the pivot; the burst repair is the field water system's own persisted path, not a notice.
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Parts delay 0/5/2 | `src/farmbench/engine/machinery.ts:980-986` (`repairPartsDelayDays`) | source-verified | Confirmed |
-| Downtime formula, floor 1 | `machinery.ts:994-1022` (`repairDowntimeDays`) | source-verified | Confirmed |
-| Express 1.5x | `machinery.ts:977` (`REPAIR_EXPRESS_MULTIPLIER`), `:1025-1037` | source-verified | Confirmed |
-| Yard vendor -1 day | `machinery.ts:1012-1021` | source-verified | Confirmed |
-| NAV net of repair | `machinery.ts:1082-1090` (`repairNetNavCents`) | source-verified | Confirmed |
-| Repair tool exposed | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | source-verified | Confirmed |
-| Burst is persisted on the field | `src/farmbench/engine/water-rights.ts:1022-1058` (`applyBurstToField`, `clearBurstFromField`) | source-verified | Confirmed |
-| Burst repair tool | `src/farmbench/tools/registry/infrastructure.ts:599` (`repair_burst_pipe`) | source-verified | Confirmed |
-
-## Full trace
-
-1. **Public tools** - `repair_machine`, `repair_burst_pipe`.
-2. **Schema** - `machineId`, `conditionGain`, `express`, `vendor`.
-3. **Handler** - `repairToolEntries`; burst repair clears the stamp.
-4. **Engine mutation** - condition gain, `readyTick`, parts status, burst clear.
-5. **Scheduler/Night** - `completeReadyRepairs` clears `outOfService` when ready.
-6. **Observation** - quote, net NAV, downtime days returned.
-7. **Ledger/NAV** - one `repairs`/`cash` posting (plus parts inventory credit).
-8. **Invariants** - condition bounded; `burstCostPosted` prevents double charge.
-
-## Source-verified specifics and gaps
-
-- The burst consequence is real state (`field.burstUntilDay`) that blocks irrigation (`PIPE_BURST_ACTIVE`) until `repair_burst_pipe` clears it, and the cost posts once.
-- A rejected repair debits nothing; the quote and condition change post in one ledger entry.
-- No gap found.

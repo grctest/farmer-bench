@@ -3,40 +3,51 @@
 Does `commodityReferenceMovePct` compute a seeded move from the actual evening
 close?
 
-**Verdict: Fully functional.**
+**Verdict: Functional, with a reference-base caveat.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Helper | `(market - base)/base * 100`, guarded | `src/farmbench/engine/input-market.ts:99-112` |
-| Market close | `stepMarketPrices` writes `pricesCents` on the evening phase | `src/farmbench/engine/markets.ts:498-572` |
-| Close idempotency | `lastClose` guard | `markets.ts:511-514` |
-| Profile base | `priceProfiles[crop].basePriceCents` | `markets.ts:62-74`, `:535-560` |
-| Purchase caller | corn price vs corn profile base | `input-market.ts:762-769` |
-| Quote-tool caller | same | `src/farmbench/tools/registry/markets.ts:1897-1904` |
-| Machinery caller | same | `src/farmbench/engine/machinery.ts:1348-1354` |
+| Helper | `(marketPrice - profileBase) / profileBase * 100`, guarded for non-finite/non-positive inputs | `src/farmbench/engine/input-market.ts:99-112` |
+| Live close | corn price from `state.market.pricesCents` | `src/farmbench/engine/input-market.ts:762-769`, `src/farmbench/tools/registry/markets.ts:2012-2019`, `src/farmbench/engine/machinery.ts:1514-1517` |
+| Evening close | `stepMarketPrices` only steps in the evening phase and records `lastClose` | `src/farmbench/engine/markets.ts:574-647` (`:586-587` phase gate, `:646` lastClose) |
+| Close history | `recordMarketClose` keeps one bounded record per day | `src/farmbench/engine/markets.ts:79-95`, caller `src/farmbench/engine/market-system.ts:516-522` |
+| Profile base | `DEFAULT_PRICE_PROFILES.corn.basePriceCents = 500` | `src/farmbench/engine/markets.ts:343-350` |
 
 ## Trace
 
-Each caller reads `state.market.pricesCents['corn']` and
-`state.market.priceProfiles['corn'].basePriceCents` and computes the percent
-deviation. The price is the recorded evening close, stepped once per day.
+The close is real and seeded: `stepMarketPrices` mean-reverts each crop toward
+`basePriceCents * seasonalMarketFactor(day)` with a common and a crop-specific
+normal shock drawn from the run seed, and `MarketState.pricesCents` is the
+latest close. `commodityReferenceMovePct` correctly reads that price rather
+than any caller input.
+
+The base is the caveat: the close is generated around the **seasonal target**
+(`basePriceCents * seasonalMarketFactor`), but the move is measured against
+the **unseasonal profile base**. `seasonalMarketFactor` spans roughly +4%
+pre-harvest premium to −10% harvest discount (`src/farmbench/engine/markets.ts:547-572`,
+constants at `:478-484`). At the opening, price equals profile base and the
+move is 0, but by harvest a flat market still reports about −10% and prices
+inputs down even though nothing "moved" beyond the calendar (MC-3).
 
 ## What works
 
-- The reference move is state-derived from the real close, not caller input.
-- Non-positive/missing values return 0 rather than throwing.
+- Real, seeded, evening-only close; no caller number enters the move.
+- Guards return 0 for a missing price or profile rather than inventing a move.
 
-## What is missing
+## What is broken
 
-- Only corn is used as the benchmark; there is no per-input commodity reference
-  (see findings MC-3). The move is a single scalar shared by every index.
+- The reported "commodity move" blends deterministic seasonality with the
+  stochastic deviation, so it is not a pure price signal. It also ignores the
+  calibrated FSA reference used elsewhere for the same crops (MC-5, Low).
 
 ## Fix
 
-Pass the relevant commodity id per price index (e.g. feed -> feed grain) into
-`commodityReferenceMovePct`, defaulting to corn.
+Compare the close with the seasonal target (`seasonalMarketFactor` of the same
+day) - or publish both `marketDeviationPct` and `seasonalFactor` separately -
+so the coupled term reflects market deviation only. Document which anchor is
+authoritative for coupling.
 
 ## Evidence class
 

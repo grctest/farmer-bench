@@ -1,57 +1,64 @@
-# Findings and fixes — solo do-it-yourself farmer
+# Findings and fixes - solo DIY farmer
 
-Ranked by severity. Counts: **Critical 0 · High 0 · Medium 0 · Low 3.**
+All findings are **source-verified** against the current tree. No dispatcher probe was run
+(runtime not re-probed); the fixed evidence setup would be seed `1`, current ruleset,
+"standard diversified farm", 365 days.
 
-Owner-only capacity is correctly derived (crew = `1 + employed`), so no phantom crew slot was found. The items below are localized readout/constant inconsistencies.
+Severity scale: Critical (core-loop blocker / state corruption / harness crash / money
+mint), High (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), Medium (partial mechanic, hidden state, material agent friction),
+Low (localized schema/document/helper drift).
 
----
+## F-SOLO-01 - The owner hour cap is a readout, not a binding gate; the Night ceiling is 18h
 
-## SOLO-A — `schedulableCrewSlots` can return a slot at zero productive hours
+- **Severity:** Medium (persona's defining constraint is not enforced)
+- **Location:** `src/farmbench/engine/scheduler/index.ts:1900-1935`
+  (`availableOperatorIds`), `src/farmbench/engine/scheduler/capacity.ts:567-585`
+  (`ownerHoursForState`), `src/farmbench/engine/labor.ts:488-491` (12h cap, 1.5x),
+  `src/farmbench/catalog/data/labour/labour.json:25`.
+- **Why it matters:** in Morning/Afternoon/Evening the owner is always bindable regardless of hours used; only Night checks a ceiling, and that ceiling is `cap x overtimeMultiplier = 18h`, treating a pay rate as an hours allowance. A solo run can book more than the published 12-hour day, so capacity is understated as a constraint.
+- **Fix:** check `ownerHoursUsed + HOURS_PER_ORDER_PHASE_TICK <= ownerHoursCap` in every phase; keep overtime as a pay band above the cap.
+- **Regression scenarios:**
+  - Positive: at 12 bound hours further binding is refused with an enabling tool (`end_phase`/`end_day`).
+  - Negative: a caller cannot change the cap or band.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` (`:635-648`) versus `#crewSlotsAfterReserves` (`:620-628`).
-- **Why:** With `reserveHoursPerDay > 0` the legacy helper returns `max(1, effectiveCrew - 1)`, so a solo owner (`effectiveCrew = 1`) always gets `1` slot even when the reserve has consumed all crew hours. The newer `crewSlotsAfterReserves` returns `slots = crewHours > 0 ? effectiveCrew : 0`, which can be `0`. The helper is exported on the public engine (`src/farmbench/public/engine.ts:797`) with no internal dispatch caller, so the two can silently disagree for external consumers.
-- **Fix:** Deprecate `schedulableCrewSlots` (or make it delegate to `crewSlotsAfterReserves` semantics) so the zero-hours case returns `0`.
-- **Positive regression:** Solo owner, reserve ≥ crew hours → both helpers return 0 slots.
-- **Negative regression:** Solo owner, reserve < crew hours → both helpers return 1 slot.
-- **Re-verified:** `capacity.ts:635-648` returns `Math.max(1, effectiveCrew - 1)` while
-  `crewSlotsAfterReserves` (`:620-628`) returns `0` at zero crew hours; `schedulableCrewSlots`
-  is still exported at `public/engine.ts:797` and `public/engine-operations.ts:142` with no
-  internal dispatch caller (source-verified). Confirmed.
+## F-SOLO-02 - Cancellation never books sunk cost (and would double-charge cash if fed)
 
----
+- **Severity:** Medium (documented recovery accounting is dead)
+- **Location:** `src/farmbench/engine/scheduler/carry-over.ts:641`, `:672-675`,
+  `:784-830` (`applyResumeCancel`); `src/farmbench/engine/scheduler/index.ts:2148-2157`.
+- **Why it matters:** `sunkCostPerAcre` is never supplied by any caller, so `sunkCostCents` is always 0 and every auto-cancel leaves the ledger untouched - the stage's "honest sunk costs" do not exist. If a rate were supplied, the posting (`losses` debit / `cash` credit) would charge cash again for cost already spent.
+- **Fix:** decide the intent. For an abandonment penalty, rename to `abandonPenaltyPerAcre`, feed it from the order's consumed inputs and post it once; for pure sunk cost, book no cash.
+- **Regression scenarios:**
+  - Positive: cancelling a stale order emits one notice and (if a penalty is intended) one bounded posting.
+  - Negative: no double cash charge for already-consumed inputs.
 
-## SOLO-B — A zero-machine farm still receives one machine slot
+## F-SOLO-03 - `advance_one_day` returns a `skippedDay` object on a normal full-day advance
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (`:374-377`) with `#DEFAULT_CAPACITY_RESOURCES` (`:78-82`).
-- **Why:** `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : base.machines` falls back to `base.machines = 1`. The surrounding comments state that crew and truck fallbacks are "never a phantom slot/floor", but a farm that owns no machine still gets one machine-hour of capacity. This may be an intended hand-tool baseline, but it is not stated as such and contradicts the stated fallback philosophy.
-- **Fix:** Either return `0` when a state is supplied with no machines, or rename/document `base.machines` as an explicit hand-tool allowance (e.g. `HAND_TOOL_MACHINE_SLOTS = 1`) with a test pinning the intent.
-- **Positive regression:** A state with zero machines reports `machines: 0` (if no hand-tool allowance is intended).
-- **Negative regression:** A state with one serviceable machine still reports `1`, and a grounded machine reports `0`.
-- **Re-verified (corrected):** the fallback still exists -- `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : base.machines` with `DEFAULT_CAPACITY_RESOURCES.machines = 1` (`capacity.ts:374-377`, `:78-82`) (source-verified). However, the current doc comment at `:321-324` now explicitly states "`base` is a fallback only when a farm owns no machines", so the "not stated as such" part of the finding is stale. The remaining issue is the un-pinned intent: keep the rename/test fix rather than changing the value blindly.
+- **Severity:** Low (misleading result naming)
+- **Location:** `src/farmbench/runner/dispatcher.ts:1432-1440`.
+- **Why it matters:** the field says a day was skipped when the tool deliberately advanced a full day; an agent may think it lost time.
+- **Fix:** rename to `advancedDay`/`dayAdvance` or omit it.
 
----
+## F-SOLO-04 - Duplicated `throw` in `phaseCapacity`
 
-## SOLO-C — Design-doc references in the audit contract point at archived files
+- **Severity:** Low (code drift)
+- **Location:** `src/farmbench/engine/scheduler/capacity.ts:500-510`.
+- **Why it matters:** the same validation throw appears twice; harmless but a lint/dead-code smell that could hide an intended different check.
+- **Fix:** delete the duplicate.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md` are absent; content lives in `latest_plans/archive/`.
-- **Why:** Following the prompt literally yields missing reads and risks treating archived status as current truth.
-- **Fix:** Restore current versions under `lat.md/` or update the prompt reference list and mark archive copies historical.
-- **Positive regression:** Every prompt-named path resolves.
-- **Negative regression:** A link checker flags the missing path.
-- **Re-verified:** a directory read of `lat.md/` shows no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or `navigation.md`; the archived copies exist at `latest_plans/archive/{agent-readiness,remediation-state,code-quality-improvements,navigation}.md` (source-verified). Confirmed.
+## Summary
 
-## Enhancement pass summary
-
-| ID | Severity | Disposition |
+| ID | Severity | Class |
 | --- | --- | --- |
-| SOLO-A | Low | Confirmed -- helper divergence still present (`capacity.ts:635-648` vs `:620-628`). |
-| SOLO-B | Low | Corrected -- fallback still present, but the comment at `capacity.ts:321-324` now documents it as intended; keep the pinning test/rename. |
-| SOLO-C | Low | Confirmed -- four prompt-named `lat.md/` files are absent; archived copies exist under `latest_plans/archive/`. |
+| F-SOLO-01 | Medium | owner cap not enforced / 18h band |
+| F-SOLO-02 | Medium | sunk cost never booked |
+| F-SOLO-03 | Low | misleading `skippedDay` |
+| F-SOLO-04 | Low | duplicate throw |
 
-Counts: confirmed 2, corrected 1, invalidated 0, new 0. No finding was superseded. Runtime remains not re-probed.
+Counts: Critical 0 · High 0 · Medium 2 · Low 2.
+
+## Technical vs economic result
+
+- **Technical support:** the solo loop is supported - owner-only capacity, phase cascade, wellbeing, resume/cancel and Night passes all exist and mostly behave. The defects are the non-binding hour cap and the dead sunk-cost path.
+- **Economic viability:** **not established**. No fixed-seed no-hire margin exists and the dated mixed reference is unprofitable on seeds 1-3 (prior SOLO-01 remains open).

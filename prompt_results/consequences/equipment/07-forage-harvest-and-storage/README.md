@@ -1,29 +1,44 @@
-# Forage harvest and storage consequence audit
+# Consequence audit — forage harvest and storage
 
-Scope: `baler_hay_equipment`, `forage_cutter`, `roller`, `mulcher` and the forage lots/storage they feed.
+Fresh source-first audit of `baler_hay_equipment`, `forage_cutter`, `roller` and
+`mulcher`, following cutting, raking and baling through moisture, heating, mold,
+feed refusal, cover termination, shared capacity, buyer/end-use refusal, ledger
+and NAV.
 
-Run identity: seed 42, `standard`, "standard diversified farm", 365 days (730 recommended for multi-season cover legacy), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed**; no probe authorized.
+## Run identity
 
-## Overall verdict: Partially functional -> Partially functional (enhanced)
+| Item | Value |
+|---|---|
+| Seed | `1` (seeds `2`/`3` declared, **not executed** — source-only) |
+| Ruleset | `standard` audit label; source forces `realism_v1` |
+| Opening scenario | [[src/farmbench/engine/scenario.ts#buildStartingState]]: **none of the four implements is in the opening fleet** (`equipment.json#starting_fleet`) |
+| Observability / detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for multi-season forage/cover legacy |
+| Runtime | **not re-probed**: no dispatcher probe authorized; no tests/lint/typecheck/`lat check`/providers |
 
-- Technical support: **Partially functional**. Forage mow/rake/bale work orders, cut-window gating, curing, storage rot, wet-bale combustion and testing are implemented and wired (`src/farmbench/engine/forage.ts`). Dust-cleanup recovery for combustion-spread structures is a dead helper (same as prompt 06 F1).
-- Economic result: **Partially functional / not re-probed**. Price/grade factors consume persisted lot truth, but no run was executed to confirm the 365/730-day economy.
+## Evidence classes
 
-## Enhancement pass
+**source-verified**, **committed-artifact**, **runtime-probed** (none),
+**historical** (prior reports only).
 
-Re-verified against current source (no runtime probe). Counts: 2 confirmed,
-0 corrected, 0 invalidated, 1 new. F1 is unchanged at `infrastructure-assets.ts:2103`
-(no caller) with the combustion Night pass live at `:3289`; F2 remains a coverage
-limit; NEW-01 records that repeated lab tests compound the RFV factor on
-`valueCentsPerKg` (`forage.ts:822-845`, `:1329-1382`).
+## Overall verdict
 
-## Evidence
+**Partially functional.**
 
-- Catalog ids present in `src/farmbench/catalog/data/equipment.json`: `baler_hay_equipment:385`, `roller:555`, `mulcher:582`, `forage_cutter:717`.
-- `forageCutWindow` (`src/farmbench/engine/forage.ts:1208`), `applyForageWorkOrderCompletion` (`:1223`), `advanceForageNight` (`:680`), `testForageLot` (`:1329`), `WET_BALING_SEVERE_MOISTURE_PCT` (`:157`), `FORAGE_COMBUSTION_MAX_LOSS_SHARE` (`:154`).
+- **Technical support:** forage cut/cure/rake/bale, moisture refusal, storage
+  capacity, nightly rot and combustion, wet-bale sale block, lab testing with
+  RFV revaluation, feed-cover tracking and emergency purchase, drought wither,
+  pasture acres, baler block requeue plus cost reversal, and implement wear are
+  wired. The baler's own condition/calibration is not the settlement input, the
+  dust/combustion cleanup is unreachable, and the machine spill seam has no
+  writer.
+- **Economic result:** forage quality and storage losses are priced and posted;
+  the baler-calibration debit is applied even after calibration, and emergency
+  feed can push cash negative.
 
-## Files
+## Caveats
 
-`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
-
-Caveats: no tests/lint/typecheck/lat/provider run; horizon nominal.
+- All four implements require acquisition (T1, 0–7 day lead) before the
+  baseline can cut, rake or bale; the opening herd and fields exist.
+- Prior run replaced; prior findings re-adjudicated in `findings-and-fixes.md`.

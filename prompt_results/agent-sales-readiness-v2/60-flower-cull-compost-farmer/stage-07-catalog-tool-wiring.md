@@ -1,31 +1,18 @@
-# Stage 7 - Catalog and tool wiring
+# Stage 7 - Catalog and tool wiring: is there a flower-cull product and compost feedstock record?
 
-Is there a flower-cull product and a compost feedstock record, and are disposal tools exposed?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, `get_market_channels`, `get_inventory`, and `manage_manure` on a flower-cull lot. Seed 1. No observed result is claimed.
 
-**Partially functional.** A cull channel is cataloged but unreachable; compost feedstock has no
-flower record.
+## Source inspected
 
-## Evidence matrix
+- Catalog products: `catalog/data/products/` has seed, crop protection, feed, bedding, etc.; no flower-cull product. `market-channels.ts` and flower code reference the cull grade, not a cull product.
+- Markets: `catalog/data/markets/markets.json:118-133` defines `flower_cull` (direct, cut_flowers/sunflower_flowers, -60%, 900 bunches/day, afternoon, accepted cull only). No TypeScript file references `flower_cull` (grep across `src/farmbench` returns nothing), so it is catalog-only data consumed generically by `sell_direct`.
+- Disposal tools: `donate` and `sell_direct` forced-sale path reach `disposeFlowerLot`; `manage_manure` is the compost route but does not accept flower lots.
+- Compost feedstock record: `CompostWindrowRecord` stores `feedstockSpeciesId` from `dominantManureSpecies` (`manure-storage.ts:896`), i.e. a manure species, with no flower-cull record type.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Cull channel | `flower_cull` for cut_flowers/sunflower_flowers | `src/farmbench/catalog/data/markets/markets.json:117-132` | source-verified |
-| Cull grade | in `GRADE_DISCOUNTS` | `src/farmbench/engine/grade-discounts.ts:64` | source-verified |
-| Sale tool | `sell_direct` | `src/farmbench/tools/registry/market-channels.ts:409-418` | source-verified |
-| Disposal tool | `disposeFlowerLot` | `src/farmbench/engine/flower-enterprise.ts:470` | source-verified |
-| Disposal cost | 25 cents/bunch | `flower-enterprise.ts:38` | source-verified |
-| Compost feedstock | herd manure only | `src/farmbench/engine/manure-storage.ts:873-899` | source-verified |
+## Assessment
 
-## What works
+The cull branch is partly dead data: the cull channel exists only in `markets.json` and conflicts with the unsound gate (Stage 3), and there is no flower-cull product or compost feedstock record. The nearest verified owner for disposal is `flower-enterprise.ts#disposeFlowerLot`, and for compost `manure-storage.ts#buildCompostPile`. Fix: add a flower-cull catalog product (category `byproduct`, unit `bunch`) so cull lots have a stable id, and extend the compost feedstock source as in Stage 4.
 
-- A cull lot has a costed disposal and a cataloged cull buyer.
-
-## What is broken
-
-- The cull buyer cannot accept cull (F60-01); compost has no flower feedstock (F60-03).
-
-## Fix
-
-Wire the cull channel or remove it, and add the flower feedstock record if composting is intended.
+Runtime: not re-probed.

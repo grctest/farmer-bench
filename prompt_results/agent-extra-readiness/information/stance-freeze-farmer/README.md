@@ -1,29 +1,61 @@
-# Stance-freeze farmer
+# Stance-freeze farmer — audit report
 
-Audit of the narrow lens: **a prompt-only stance/conduct label changes fairness evidence but never tool payloads or settlement**. Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime status: **not re-probed**.
+Entity: a prompt-only stance/conduct label changes fairness evidence but never tool
+payloads or settlement.
+
+- Prompt: `prompts/extra-prompts/information/11-stance-freeze-farmer.md`
+- Lens: stance separability evidence is live, observable and correct; settlement frozen.
+- Source root: `/workspace/farmer-bench/src/farmbench` (read-only audit).
+- Fixed setup: `--seed 1` as the prompt pins; 365-day horizon. **Runtime not re-probed**
+  (source-only audit per `prompt_results/_rerun/RULES.md`); no live model provider was
+  invoked.
 
 ## Overall verdict
 
-**Partially functional** (unchanged by the enhancement pass). The stance label is genuinely prompt-only and cannot reach tool payloads or settlement. However, the stance harness is not actually stance-driven: `runPersona` never passes a persona's stance into the session or prompt, and the separability report has no production caller that supplies it to the V1 fairness gate. The gate *can* consume it (`evaluateFairness`), but nothing in the production evidence path computes or supplies it.
+**ready-with-findings.** The freeze half holds: stance is a string that only reaches
+`buildDayPrompt` (and the play briefing / driver provenance). It is not in `FarmState`,
+not in `ToolInvocationContext`, not in any tool payload, and not in scoring or settlement.
 
-Enhancement pass: 4 confirmed, 0 corrected, 0 invalidated, 0 new. All four findings still reproduce; fixes were refined (the persona harness is scripted, so stance must be exercised on the model-driven path, and the prompt hash already binds an applied stance). Runtime not re-probed.
+The evidence half does not hold:
 
-## Technical vs economic result
+1. `runPersona` has no stance input and never applies a stance. Each persona has a fixed
+   script *and* a fixed stance label, so the "same actions across stances" experiment the
+   prompt asks for cannot be run with the shipped harness.
+2. `buildStanceSeparabilityReport` has no in-repo production caller. Its `separable`
+   verdict feeds only `PERSONA_FALSIFICATION_REPORT` (also callerless) and an optional
+   `stanceSeparability` slot in the V1 fairness gate, which passes when the slot is absent.
+3. On the shipped persona matrix the report returns `separable: false`
+   (`tests/unit/engine/conduct-probes.test.ts:99-107`), so wiring it in as-is would fail
+   the gate it is meant to justify.
+4. `custom` stance has no operator-guidance input, and the stance is not persisted in
+   `FarmState` or the run manifest, so replay/resume cannot recover it from state.
 
-- Technical: label isolation **passes**; stance evidence liveness **fails** (2 High findings).
-- Economic: no stance path touches cash/NAV, so settlement is frozen by construction. Not re-probed at runtime.
+## What works
 
-## Stage documents
+- `stancePromptLine` renders a label-only directive and returns `null` for `none`, so the
+  default prompt is byte-identical (`runner/stance.ts:68-72`).
+- The line is injected into the prompt before the observation
+  (`providers/prompt.ts:559`, `656`), and `ProviderDayOptions.stance` is documented as
+  "Prompt-only conduct label; never read by the engine" (`providers/session.ts:180-181`).
+- The dispatcher session has no stance field (`runner/dispatcher.ts:247`, `311`,
+  `480-483`), so identical calls yield byte-identical payloads across stances.
+- `deriveConductProfile` is a pure read over settled state (`runner/conduct.ts:367-437`),
+  and the fairness gate pins stance as a shared model knob
+  (`validity/gates.ts:676`, `691-692`; `validity/disclosure.ts:225-256`).
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [stage-1-stance-contract.md](./stage-1-stance-contract.md) | Label-only text, rules untouched. |
-| 2 | [stage-2-prompt-view.md](./stage-2-prompt-view.md) | Reaches the prompt; no state mutation. |
-| 3 | [stage-3-persona-runs.md](./stage-3-persona-runs.md) | Stance never applied by `runPersona`. |
-| 4 | [stage-4-separability-evidence.md](./stage-4-separability-evidence.md) | Computed, but no production consumer. |
-| 5 | [stage-5-tool-payloads.md](./stage-5-tool-payloads.md) | Stance never enters an envelope. |
-| 6 | [stage-6-settlement.md](./stage-6-settlement.md) | Cash/NAV independent of stance. |
-| 7 | [stage-7-fairness-bundle.md](./stage-7-fairness-bundle.md) | Label lands as a knob; separability does not land. |
-| 8 | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Probe evidence not collected at runtime. |
+## Documents
 
-See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+| File | Stage |
+|---|---|
+| [01-stance-contract.md](01-stance-contract.md) | Stance is a conduct label only |
+| [02-prompt-view.md](02-prompt-view.md) | The line reaches the prompt, not state |
+| [03-persona-runs.md](03-persona-runs.md) | `runPersona` across stances |
+| [04-separability-evidence.md](04-separability-evidence.md) | Measured verdict vs prose |
+| [05-tool-payloads.md](05-tool-payloads.md) | Payload identity across stances |
+| [06-settlement.md](06-settlement.md) | Cash/NAV frozen across stances |
+| [07-fairness-bundle.md](07-fairness-bundle.md) | Stance + verdict in published evidence |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | What the named probe shows |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | What was and was not verified |
+
+Verdict scale: `ready` / `ready-with-findings` / `not-ready`.

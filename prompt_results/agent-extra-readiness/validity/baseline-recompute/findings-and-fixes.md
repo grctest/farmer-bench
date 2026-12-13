@@ -1,62 +1,59 @@
-# Findings and fixes
+# Findings and fixes - baseline recompute
 
-Ranked. Counts: Critical 0, High 0, Medium 1, Low 3.
+All findings are **source-verified** static traces (including arithmetic on committed constants). No runtime probe was run.
 
-Enhancement pass: 3 confirmed (BASE-01..03), 1 corrected (BASE-04 scope), 0 invalidated, 0 new; counts unchanged.
+Summary: 0 Critical, 2 High, 2 Medium, 2 Low.
 
-## BASE-01 — Trust-based `evaluateBaselineReleaseGate` remains exported (Low)
+## High
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/validity/baselines.ts#evaluateBaselineReleaseGate` (210-237).
-- Re-verified: `baselines.ts:210-237` (source-verified); its only source caller is `evaluateRecomputedBaselineReleaseGate` (`:281`). `public/ops-validity.ts:12-16` exports `COMMITTED_BASELINE_GATE_INPUT`, `evaluateRecomputedBaselineReleaseGate` and `parseBaselineGateInput`, but not `evaluateBaselineReleaseGate`.
-- Why: it accepts supplied NAV values as truth. Its only production caller is the recompute gate (which passes verified NAV), but it is exported and could be imported directly. No public barrel exports it, so exposure is internal-only.
-- Exact fix: stop exporting it (make it module-private), or require a `verified: true` brand only the recompute gate can set.
-- Fix assessment: **Valid as written**; the brand should also cover the strict gate's `RecomputedBaselineOptions.recomputeSurvivalistNav` override, which lets a direct caller supply the "verified" heuristic NAV (the test at `tests/unit/validity/recompute.test.ts:241-250` does exactly that).
-- Improved fix: make `evaluateBaselineReleaseGate` module-private and give `evaluateRecomputedBaselineReleaseGate` a branded verified-input type. Keep the `recomputeSurvivalistNav` override behind a test-only parameter (e.g. require the `days`/override pair to be supplied together with an explicit `allowOverridesForTests` brand that the release script never sets).
-- Regression (positive): `evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT).pass === true` when hashes are current.
-- Regression (negative): a fabricated favorable input fails through the strict gate with a mismatch string.
+### BL-01 - The committed baseline evidence cannot pass its own beatability rule
 
-## BASE-02 — File-supplied baseline seeds are not bound to the committed seed set (Medium)
+- **Where:** `src/farmbench/validity/baselines.ts#COMMITTED_BASELINE_GATE_INPUT` (`:110-133`: `cash_out` NAV 17,243,161c, `survivalistNavBySeed['1']` 15,075,711c) -> `#evaluateBaselineReleaseGate` (`:226-230`, requires `heuristicNav > baseline.navCents`) <- `#evaluateRecomputedBaselineReleaseGate` (`:279-290`) <- `scripts/validity-gates.ts:620-628` (`--baseline committed`) <- `scripts/release.ts:144-149`.
+- **Why:** 15,075,711 <= 17,243,161, so the gate records `cash_out:1 heuristic ... <= baseline ...` and returns `pass: false`. If the re-run reproduces the committed survivalist NAV, beatability fails; if it differs by more than the 1-cent tolerance, `recomputeHeuristicNavs` (`:324-329`) reports a heuristic mismatch and also fails. The release baseline check is deterministically red.
+- **Fix:** regenerate the committed values from the current engine (`scripts/baseline-emit.ts`) and confirm the survivalist NAV beats both operator baselines; or change the beatability rule if beating cash-out is not intended.
+- **Positive regression scenario:** after regeneration, `evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)` returns `pass: true`.
+- **Negative regression scenario:** tampering a committed NAV still fails with an evidence mismatch.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/validity/baselines.ts#parseBaselineGateInput` (147-203); `scripts/validity-gates.ts:614-628`.
-- Re-verified: `baselines.ts:147-203` still returns whatever seeds the file names, and `scripts/validity-gates.ts:618-628` still feeds any `--baseline <file>` to the recompute gate (source-verified). `scripts/baseline-emit.ts:58-71` likewise accepts arbitrary `--seed`/`--days` and can validate them.
-- Why: `--baseline <file>` recomputes whatever seeds the file names. Because the baseline is re-run, the NAV is genuine for that seed, but a caller can pick a seed whose operator baseline is easy to beat. Only the literal `committed` input is seed-pinned.
-- Exact fix: compare supplied seeds against the committed seed set (or reject anything other than `committed`), e.g. require `seed ∈ {'1'}` and `driverId` rows to match `COMMITTED_BASELINE_GATE_INPUT`.
-- Fix assessment: **Valid as written**. `COMMITTED_BASELINE_GATE_INPUT` pins seed `'1'` for `null`, `cash_out` and the survivalist NAV (`baselines.ts:110-133`).
-- Regression (positive): a file reproducing the committed rows passes.
-- Regression (negative): a file with seed `'999'` (or an extra seed) fails with an explicit "seed not committed" failure.
+### BL-02 - Baseline recomputation is optional and outside the publication decision
 
-## BASE-03 — Heuristic finalHash is never verified (Low)
+- **Where:** `scripts/validity-gates.ts#runCollection` (`:616-628`, only when `--baseline` is passed) vs `src/farmbench/validity/gates.ts#ValidityGateId` (`:21-34`, no baseline gate) and `src/farmbench/cli.ts:45-46` (`validity`/`publish` have no baseline option).
+- **Why:** without `--baseline`, no baseline evidence is produced or checked; `validityReleaseReport` never sees it. `farmbench publish` can therefore approve with no baseline recomputation, and the only enforcement lives in an optional flag of a script.
+- **Fix:** add baseline evidence to `ValidityEvidence` and a mandatory gate (or extend V11), and expose it through the CLI.
+- **Positive regression scenario:** publication refuses when the baseline gate fails.
+- **Negative regression scenario:** a passing baseline gate does not change other gates.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/validity/baselines.ts#recomputeHeuristicNavs` (294-333).
-- Re-verified: `recomputeHeuristicNavs` (294-333) reads only `.navCents` from the survivalist run (`:312-315`) and `survivalistNavBySeed` carries only NAVs (`:110-112`, `:132`) (source-verified).
-- Why: only NAV is compared for the survivalist run; a run with the same NAV but a different terminal state would pass.
-- Exact fix: include `survivalistHashBySeed` in the committed input and compare `runLifecycleDriver(...).finalHash` exactly.
-- Fix assessment: **Valid as written**; `parseBaselineGateInput` must learn the new field and keep failing closed when it is absent.
-- Regression (positive): matching NAV and hash passes.
-- Regression (negative): matching NAV with a wrong hash fails.
+## Medium
 
-## BASE-04 — Inconsistent tolerance and overridable horizon (Low)
+### BL-03 - The plain baseline gate trusts supplied NAVs
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/validity/baselines.ts:104` (`HEURISTIC_NAV_TOLERANCE_CENTS`), `:252` (`days = options.days ?? 365`), `:266` (exact baseline NAV compare).
-- Re-verified: `HEURISTIC_NAV_TOLERANCE_CENTS = 1` at `:104`, `days = options.days ?? 365` at `:252`, exact operator compare at `:266`, tolerant heuristic compare at `:324-329` (source-verified).
-- Correction (enhancement pass): the committed artifact *does* record its horizon - `scripts/baseline-emit.ts:75-82` writes `days` - but `parseBaselineGateInput` (`baselines.ts:147-203`) discards unknown fields, so the gate never sees it, and `baseline-emit.ts:71` actively passes a CLI `{ days }` override. The defect is a discarded horizon, not an unrecorded one.
-- Why: operator NAV is exact while heuristic NAV gets 1 cent; and `days` can be overridden, so a baseline artifact could be validated on a non-365 horizon without that horizon being recorded in the committed input.
-- Exact fix: use one documented tolerance policy and pin `days` (record it in `COMMITTED_BASELINE_GATE_INPUT`; reject an override that differs).
-- Fix assessment: **Valid as written**; additionally, have `parseBaselineGateInput` carry the artifact's `days`/`seed` and compare them with the committed values instead of silently dropping them.
-- Regression (positive): 365-day committed input passes.
-- Regression (negative): `{ days: 30 }` fails unless the committed input declares 30.
+- **Where:** `src/farmbench/validity/baselines.ts#evaluateBaselineReleaseGate` (`:210-237`, reads `survivalistNavBySeed` directly).
+- **Why:** called with fabricated values it returns `pass: true`. Today its only production caller is the strict gate with `verifiedNav` (`:281`), but it is exported and its name does not warn future callers.
+- **Fix:** make it module-private or rename it to `evaluateSuppliedBaselineClaims` and require a branded verified-NAV type.
+- **Positive regression scenario:** a type error prevents passing raw parsed input.
+- **Negative regression scenario:** the strict gate still works.
 
-## Enhancement pass summary
+### BL-04 - The baseline emitter is unwired and two helpers have no live caller
 
-| Finding | Disposition |
-|---|---|
-| BASE-01 | Confirmed; fix valid, improved to cover the recompute override |
-| BASE-02 | Confirmed; fix valid |
-| BASE-03 | Confirmed; fix valid |
-| BASE-04 | Corrected (scope): horizon is recorded then discarded |
+- **Where:** `scripts/baseline-emit.ts` has no `package.json` entry (`package.json:33-35` lists only reference scripts); `docs/reference/committed-baselines.json` does not exist. `runOperatorBaselines` (`baselines.ts:31-50`) is called only there (`scripts/baseline-emit.ts:43`); `compareBaselines` (`:74-92`) has no caller outside its own module; `heuristicBeatsBaseline` is called only by `compareBaselines`.
+- **Why:** the committed constant has no regeneration/verification artifact, and `compareBaselines` is a published helper with no caller.
+- **Fix:** add `baseline:emit` to `package.json`, commit the artifact, and either use `compareBaselines` or delete it.
+- **Positive regression scenario:** `bun run baseline:emit --check docs/reference/committed-baselines.json` passes.
+- **Negative regression scenario:** a stale artifact fails.
 
-Evidence classes: all items source-verified with file:line; 0 runtime-probed, 0 committed-artifact, 0 historical. The baseline rerun was not re-probed.
+## Low
+
+### BL-05 - Parse accepts malformed hashes and duplicate baseline rows
+
+- **Where:** `src/farmbench/validity/baselines.ts#parseBaselineGateInput` (`:167-192`).
+- **Why:** `finalHash` only needs to be a string, `outcome` any string, and duplicate `(driverId, seed)` rows are accepted and re-run twice.
+- **Fix:** validate the hash/outcome domains and reject duplicates.
+- **Positive regression scenario:** `finalHash: 'x'` throws a named TypeError.
+- **Negative regression scenario:** the committed input parses.
+
+### BL-06 - Driver exceptions escape the release gate
+
+- **Where:** `src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate` (`:260-264,312-315`).
+- **Why:** a `runLifecycleDriver` throw rejects the promise instead of returning `pass: false` with a structured failure; the release step still exits nonzero, but the failure is not represented in the gate result.
+- **Fix:** catch per-driver errors and push them into `failures`.
+- **Positive regression scenario:** a forced driver error returns `pass: false`.
+- **Negative regression scenario:** a clean run is unchanged.

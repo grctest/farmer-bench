@@ -2,46 +2,38 @@
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+Source-only audit of `/workspace/farmer-bench` under the re-run rules: no tests, no check chain, no live provider, no runtime probe, no writes outside this target folder.
 
-- `src/farmbench/engine/contractor-capacity.ts`: `BASE_RATE_CENTS.till = 2500`, `PEAK_WEEK.till = 5`, `BASE_POOL_CREW_DAYS.till = 30`.
-- `src/farmbench/tools/registry/machinery/hire-contractor.ts`: no-till refusal (298), trafficability (310), `WO-CONTRACTOR-TILL` (1062), `applyFieldOperationCompletion` (1082), single ledger posting (~1085).
+Recorded setup for a future authorised probe (not executed): seed `42`, ruleset `realism_v1`, default standard-difficulty opening (`createRun`, standard diversified farm), horizon 365 days.
 
-## Not Verified
+## Evidence classes
 
-- Runtime dispatch, residue effects and reputation deltas.
-- Any economic outcome (no probe).
+- **source-verified** - all verdicts and findings.
+- **committed-artifact** - `lat.md` text and prior reports were read as dated evidence; `TL-09` is a documentation drift between `lat.md` and source.
+- **runtime-probed** - none; runtime behavior is **not re-probed**.
+- **historical** - re-derived. The prior "peak 6 for till" documentation is contradicted by source (5).
 
-## Enhancement pass
+## Sources read
 
-Re-verified against the current tree, source-only (no dispatcher probe; runtime not re-probed).
+- `lat.md/`: `machinery-labor.md`, `scheduler.md`, `simulation.md`, `crops.md`, `crop-operations.md`, `land-water.md`, `weather.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `architecture.md`.
+- `src/farmbench/engine/`: `contractor-capacity.ts`, `commercial-helpers.ts`, `coop-system.ts`, `labor-system.ts`, `reputation.ts`, `crop-operations.ts`, `soil.ts`, `tillage-policy.ts`, `observe-views.ts`, `observe-alerts.ts`, `observe.ts`, `scoring.ts`, `state/invariants-extra.ts`, `state/record-state.ts`.
+- `src/farmbench/tools/`: `registry/machinery.ts`, `registry/machinery/hire-contractor.ts`, `registry-work-orders.ts`, `registry.ts`, `input-schema-fallbacks.ts`.
+- `src/farmbench/runner/dispatcher.ts`.
 
-Re-verified (source-verified):
-- `src/farmbench/engine/contractor-capacity.ts:67,80,86,96,102` - `BASE_RATE_CENTS.till = 2500`, `PEAK_WEEK.till = 5`, 3-week spread, `BASE_POOL_CREW_DAYS.till = 30`, 25% cancellation; `src/farmbench/engine/commercial-helpers.ts:13,24-28` - 2.5x cap = 6,250c/acre.
-- `src/farmbench/tools/registry/machinery/hire-contractor.ts:298-309` - no-till refusal via `tillageSystemForbids` with `TILLAGE_SYSTEM_CONFLICT`; `:310-321` - `isTrafficable`/`soilTrafficabilityReason` refusal `FIELD_NOT_TRAFFICABLE`.
-- `hire-contractor.ts:1057-1084` - immediate till builds `WO-CONTRACTOR-TILL` (1062) and calls `applyFieldOperationCompletion` (1082); `src/farmbench/engine/coop-system.ts:865-876,1072-1134` - booked till applies the same completion at Night, skips no-till fields without charge, and defers/forfeits untrafficable fields.
-- `src/farmbench/engine/crop-operations.ts:1711-1800` - till completion moves residue, compaction and seedbed state.
-- `src/farmbench/engine/coop-system.ts:578-636` - 25% forfeiture and -3 standing; `:1248-1275` - +2 on honour.
+`lat search` returned no results; direct reads and `grep` were used.
 
-Corrected:
-- "9-week scan" -> eight-week booking horizon and scans (`contractor-capacity.ts:415`, `hire-contractor.ts:493-528`).
+## Arithmetic spot checks
 
-Queries used: `grep CONTRACTOR_SERVICES|hireContractorToolEntry|getContractorMarketToolEntry`, `grep nextWeekWithCapacity`, `grep nine-week|9-week|eight-week|8-week`, `grep PEAK_WEEK`, `grep tillageSystemForbids|isTrafficable`; reads of `contractor-capacity.ts`, `commercial-helpers.ts`, `hire-contractor.ts`, `coop-system.ts`, `crop-operations.ts`, `lat.md/machinery-labor.md`.
+- Ceiling: `2500 * 2.5 = 6250` c/acre.
+- Pool band: `round(30 * 0.85) = 26` to `round(30 * 1.15) = 35` crew-days.
+- Standing: 0 -> 0.8, 50 -> 1.0, 100 -> 1.2.
+- Hint/physical example: 5 free crew-days advertised as 6 at score 100.
 
-Evidence classes: 10 source-verified, 0 committed-artifact, 0 runtime-probed, 0 historical. Runtime not re-probed.
+## Environment limitations
 
-### NEW-01 (Low, source-verified) - lat.md publishes the wrong till peak week
+None. No EIO error occurred.
 
-- File/symbol: `lat.md/machinery-labor.md:79` vs `src/farmbench/engine/contractor-capacity.ts:80`.
-- Why: the doc says `6` for till/plant/drill; source has `plant: 6`, `drill: 6`, `till: 5`. An agent planning spring tillage from the docs expects the crunch one week later than the seeded bell curve.
-- Fix: change the lat.md sentence to name till separately (`5`) or link `PEAK_WEEK` instead of copying values.
-- Positive regression: a doc-consistency check asserts every published constant equals its source symbol.
-- Negative regression: changing `PEAK_WEEK.till` does not silently desynchronise the docs.
+## What this audit does not establish
 
-### NEW-02 (Low, source-verified) - contractor standing shifts the quoted rate, not only capacity
-
-- File/symbol: `src/farmbench/engine/contractor-capacity.ts#bookContractor` (`:381-400`), `#reputationAdjustedContractorCapacityPct` (`:499-514`); intent `lat.md/machinery-labor.md:81`.
-- Why: `remainingCapacityPct` is reputation-adjusted before `contractorQuotedRateCents` prices the booking, so score 0 pays more and score 100 less for the same physical week. The design says standing is a priority signal; the physical cap at `:385-395` bounds headcount only.
-- Fix: price from the physical `quote.remainingCapacityPct`; use the adjusted figure only for `availableCrewDays` (shared with custom-spraying and custom-trucking - one fix in `contractor-capacity.ts`/`machinery.ts#contractorMarketView`).
-- Positive regression: score 0/50/100 on one week -> identical `rateCents`, different available crew-days (0.8/1.0/1.2 of physical, capped).
-- Negative regression: score 100 cannot book more crew-days than the physical pool and score 0 is not charged above the published quote.
+- Runtime success.
+- Yield benefit of a hired till pass; no seeded run.

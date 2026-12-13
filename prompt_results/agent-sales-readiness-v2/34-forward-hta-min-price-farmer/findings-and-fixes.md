@@ -1,75 +1,94 @@
-# Findings and fixes — forward / HTA / min-price
+# Findings and fixes - 34 forward HTA min-price farmer
 
-All findings are source-verified; no runtime probe was run.
+Severity-ranked, source-verified findings. **No runtime probe was run in this batch.** See [verification.md](verification.md).
 
-## F34-1 (Medium) — HTA lock and basis lock fees are published but never charged
+Counts: **0 High, 5 Medium, 4 Low, 0 Critical.**
 
-- **Evidence class:** source-verified.
-- **Location:** `engine/calibrated-finance.ts:37-45`; `engine/marketing-contracts.ts:57-89`; `tools/registry/markets.ts:407-606`.
-- **Detail:** `CONTRACT_FEE_BANDS.htaLock` (2–4 c/bu) and `basisLock` (0–2 c/bu) appear in `contractFeeBandMenu`, observation (`observe-views.ts:1251`, `1400`) and advice truth (`market-advice.ts:262`, `270`), but `signForwardContract` and `priceHtaContract` never debit cash for them. Only the min-price fee is charged (`marketing-contracts.ts:604-636`).
-- **Why it matters:** the agent is told a fee applies and it never reduces cash; fee-band economics are misleading, and the HTA "lock" is free.
-- **Re-verified:** `htaLockFeeCentsPerBu` is referenced only at `market-advice.ts:270`, `marketing-contracts.ts:62` (menu) and `observe-views.ts:1251`; `basisLockFeeCentsPerBu` only at `market-advice.ts:262` and `marketing-contracts.ts:77`. `priceHtaContract` (`marketing-contracts.ts:706-809`) posts no ledger entry (source-verified).
-- **Exact fix:** charge `htaLockFeeCentsPerBu() * quantity` on `price_hta` (or at HTA signing) and `basisLockFeeCentsPerBu() * quantity` on basis signing, posting `marketing` debit / `cash` credit, with `INSUFFICIENT_FUNDS` on failure.
-- **Improved fix:** charge the HTA lock fee in `price_hta` only (the lock is the one-shot action at `marketing-contracts.ts:730-742`), not at HTA signing, so an unpriced HTA that never locks is not charged; charge the basis fee once at signing. Echo `feeCents` and `feeBandCentsPerBu` in the tool result, and do not re-charge on roll (`roll_forward_contract` already charges the separate `htaRoll` band). Cross-report note: this is the same root cause as report 36 F36-4; one canonical fix should own both to avoid charging the fee twice. Regression: basis 1,000 bu -> cash falls by `basisLockFeeCentsPerBu()*1000`; `price_hta` -> cash falls once; a second `price_hta` is refused before any fee; plain forward signing leaves cash unchanged.
-- **Positive regression:** seed 42, sign basis for 1,000 bu -> cash decreases by `basisLockFeeCentsPerBu()*1000`; `price_hta` on an HTA -> cash decreases by the HTA lock fee.
-- **Negative regression:** forward contract signing leaves cash unchanged (no lock fee).
+---
 
-## F34-2 (Low) — `deferredPayStorageFeeCents` has no caller
+## Medium
 
-- **Evidence class:** source-verified.
-- **Location:** `engine/calibrated-finance.ts:107-120`.
-- **Detail:** the helper is exported but referenced nowhere else in `src/farmbench` (`rg deferredPayStorageFeeCents` -> 1 hit).
-- **Why it matters:** deferred-pay storage economics are documented but not applied; a published helper with no live caller is a dead seam.
-- **Re-verified:** `deferredPayStorageFeeCents` has exactly one hit, its definition at `calibrated-finance.ts:107-120` (source-verified).
-- **Exact fix:** call it from `signForwardContract` for `deferred_pay` (or remove it from the published surface).
-- **Improved fix:** the original fix lacks the two inputs the helper needs. Derive `storageMonths` from `ceil((paymentYearIndex*365 + paymentDay - deliveryYearIndex*365 - deliveryDay)/30)` and `paymentAfterJan1` from the payment date falling after day 1 of its payment year, then charge the fee at collection in `settleDueForwardContracts` (where the receivable is paid), not at signing, and deduct it from `paidCents` with its own ledger line. Charging at signing would debit cash before the receivable exists and could double-count if the contract is never delivered. Regression: a deferred-pay contract paid after Jan 1 pays the full receivable; one paid before Jan 1 pays receivable minus `qty * months * 5c`; non-deferred contracts are unchanged.
-- **Positive regression:** deferred-pay contract with payment after Jan 1 charges zero storage; before Jan 1 charges `qty * months * 5c`.
-- **Negative regression:** non-deferred contracts are unaffected.
+### P34-01 - HTA and basis lock fees are published but never charged
 
-## F34-3 (Low) — Forward premium applies only to the plain `forward` variant
+- **Evidence class:** source-verified (live-caller chain plus scan).
+- **Evidence:** `contractFeeBandMenu` lists `hta_lock` and `basis_lock` (`src/farmbench/engine/marketing-contracts.ts:57-90`); observation quotes them (`src/farmbench/engine/observe-views.ts:1330-1335`). `priceHtaContract` posts no ledger entry (`marketing-contracts.ts:725-828`) and the basis branch of `signForwardContract` posts none (`:592-599`). A reference scan finds `htaLockFeeCentsPerBu` and `basisLockFeeCentsPerBu` only in the menu, advice, observation and calibration definitions. Only min-price signing (`:623-655`), roll (`src/farmbench/tools/registry/advanced-systems.ts:1360-1405`), cancel (`:1690-1755`) and force-majeure relief (`marketing-contracts.ts:1029-1049`) actually post fees.
+- **Why it matters:** the advertised fee bands overstate the cost of HTA/basis contracts and no ledger line records them.
+- **Exact fix:** post the lock fees at `price_hta` and basis signing behind once keys, or remove those menu rows and their observation entries.
+- **Positive regression:** pricing an HTA charges exactly one lock fee (or the menu omits it).
+- **Negative regression:** a second `price_hta` on the same contract is still refused.
 
-- **Evidence class:** source-verified.
-- **Location:** `marketing-contracts.ts:581-583`.
-- **Detail:** `FORWARD_PREMIUM_BPS` is folded into the offer price only when `type === 'forward'`; HTA, basis and min-price sign at raw spot (or a band around the raw offer).
-- **Why it matters:** the variants' notional and floor reference differ from the documented "forward offer" even though the offer menu is shared.
-- **Re-verified:** `priceCentsPerUnit = type === 'forward' ? offerPriceCents : spotPrice` (`marketing-contracts.ts:581-583`); min-price anchors its floor band to `offerPriceCents` (`marketing-contracts.ts:545`, `561-569`); basis stores `spotPrice` (`marketing-contracts.ts:580`) and settles at `deliverySpot + basisCentsPerUnit` (`marketing-contracts.ts:1090-1091`) (source-verified).
-- **Exact fix:** document explicitly, or use the same `offerPriceCents` reference for every variant's floor/basis band.
-- **Improved fix:** prefer documenting the difference. Changing the HTA signing reference would not change settlement (an unpriced HTA settles at `deliverySpot`, `marketing-contracts.ts:1088-1089`), while changing basis would not change its spread either; only min-price's stored floor reference is affected. If a code change is wanted, limit it to the min-price floor band anchor and leave HTA/basis as documented.
-- **Positive regression:** HTA and forward signed on the same day use the same reference quote.
-- **Negative regression:** basis spread still clamps to `FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu`.
+### P34-02 - Shortfall buyback payable is transient and its lien has no consumer
 
-## F34-4 (Low) — Severe-moisture rejection is treated as shortfall, not excused
+- **Evidence class:** source-verified (live-caller chain plus scan).
+- **Evidence:** the penalty posts `marketing` debit / `accounts_payable` credit and immediately `accounts_payable` debit / `cash` credit (`marketing-contracts.ts:1328-1372`). The scheduled `contract_buyback_lien` (`:1408-1423`) is never read or settled anywhere in `src/` (single reference at the writer), and `lienSaleGuard` reads pledged collateral applications, not scheduled items (`src/farmbench/engine/lender.ts`).
+- **Why it matters:** the notice claims the crop sales are liened, but no gate enforces it and no payable remains to plan around.
+- **Exact fix:** either keep the payable outstanding and retire it through a settlement tool with an enforced lien, or remove the payable/lien lines and state the buyback is paid immediately.
+- **Positive regression:** after a shortfall either an outstanding payable + enforced lien exists, or neither is recorded.
+- **Negative regression:** the cash buyback still posts once.
 
-- **Evidence class:** source-verified.
-- **Location:** `marketing-contracts.ts:1149-1167`, `1260-1268`.
-- **Detail:** lots above the elevator severe gate are skipped and count toward shortfall; only `maxMoisturePct` rejections are excused.
-- **Why it matters:** a buyer-side safety refusal is charged back to the seller. It may be intended, but it is undocumented in the prompt/design text.
-- **Re-verified:** the severe-gate `continue` at `marketing-contracts.ts:1149-1156` occurs before the `maxMoisturePct` bookkeeping at `1160-1167`; excusal is `min(quantity, moistureRejectedQuantity)` at `1260-1268` (source-verified). The skipped lot stays in inventory, so the shortfall buyback and lien are charged while the grain is still sellable elsewhere.
-- **Exact fix:** either document the distinction or excuse severe-gate refusals like contract-spec refusals.
-- **Improved fix:** document it (the code comment at `1157-1159` says the behaviour is deliberate) and, if excusing, add the severe-gate quantity to `moistureRejectedQuantity` so the excused bushels cannot also be sold under the same contract in a later tick. Regression: a severe-moisture lot yields zero shortfall when excused, and a genuinely undelivered quantity still produces the buyback payable and lien.
-- **Positive regression:** a lot at severe moisture + 1 produces zero shortfall if excused.
-- **Negative regression:** a genuinely undelivered quantity still produces the buyback payable.
+### P34-03 - Moisture rejection is unbounded and can zero `deliveredQuantity`
 
-## New findings (enhancement pass)
+- **Evidence class:** source-verified (live-caller chain plus arithmetic).
+- **Evidence:** `moistureRejectedQuantity += lot.quantity` for every wet lot (`marketing-contracts.ts:1199-1206`); `excusedQuantity = min(contract.quantity, moistureRejectedQuantity)` (`:1299-1302`); when shortfall is zero, `deliveredQuantity` is overwritten to `contract.quantity - excusedQuantity` (`:1303-1310`). A wet 1,000-bu lot against a 10-bu contract excuses it entirely; a later dry delivery is paid but `deliveredQuantity` becomes 0 while the receipt gross is positive.
+- **Why it matters:** `get_contract_settlement` and roll/cancel remaining-quantity reads (`advanced-systems.ts:1350-1353`, `:1676-1679`) see wrong delivered quantities.
+- **Exact fix:** bound rejected quantity to the remaining contract quantity and derive `deliveredQuantity` from paid deliveries instead of overwriting it.
+- **Positive regression:** a mixed wet/dry delivery records the paid quantity.
+- **Negative regression:** a fully wet delivery is still excused without a default.
 
-## NEW-01 (Low) — Scheduled `contract_buyback_lien` has no consumer and is invisible to the obligation wall
+### P34-04 - `sample`-grade lots bypass the contract price
 
-- **Evidence class:** source-verified.
-- **Location:** `marketing-contracts.ts:1369-1384` (lien scheduled); `finance/obligations-night.ts:52-57` (`PAYABLE_SCHEDULED_KINDS` omits it).
-- **Detail:** the shortfall path schedules `{ kind: 'contract_buyback_lien', amountCents: penaltyCents }`, but a repository-wide search finds no reader: the only match is the creation site. The buyback itself is already accrued and settled to cash (`marketing-contracts.ts:1289-1333`), so the scheduled item is inert. It is also not in `PAYABLE_SCHEDULED_KINDS`, so `upcomingObligationItems` never shows it.
-- **Why it matters:** the report and the notice advertise a crop-sale lien as a real consequence, but no system enforces or displays it; adding a consumer later would double-collect an already-paid buyback.
-- **Exact fix:** either remove the scheduled lien (the cash buyback is the enforcement) or give it one owner that blocks the liened crop's sale until released, keyed to the already-posted buyback so it cannot collect twice. Add it to the obligation read in the first case only if it is an unpaid obligation.
-- **Positive regression:** after a shortfall, a `get_upcoming_obligations` read shows either no lien or a lien with the same amount as the posted buyback, and selling the liened crop is blocked exactly once.
-- **Negative regression:** a no-shortfall contract schedules nothing and the obligation wall is unchanged.
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** settlement passes a state-derived price to `sellSpotLot` (`marketing-contracts.ts:1260-1278`), but `sellSpotLot` uses the elevator quote whenever `effectiveGradeForLot(lot) === 'sample'` (`src/farmbench/engine/markets.ts:1031-1038`). The contract stores the delivered quantity without recording the shortfall in price. `qualityAdjustedPriceCents` also uses the raw `lot.grade`, not the effective grade (`marketing-contracts.ts:1256-1259`).
+- **Why it matters:** a locked contract is not locked for sample lots, and the receipt does not disclose the override.
+- **Exact fix:** resolve the effective grade before pricing, and record the settled price and any override on the contract; or pass the contract price as `authoritativePriceCentsPerUnit` when the lock is meant to survive (documented anti-mint trade-off).
+- **Positive regression:** the contract's `settlementCents` equals the cash posted for a sample lot.
+- **Negative regression:** a caller price still cannot raise the payout.
 
-## Enhancement pass summary
+### P34-05 - Buyer nonpayment is unreachable and a checked-in test expects an unwritten marker
 
-| ID | Disposition | Severity | Evidence |
-|---|---|---|---|
-| F34-1 | Confirmed; fix improved (charge at lock, not signing; no double charge on roll) | Medium | `marketing-contracts.ts:62`, `77`, `706-809`; `market-advice.ts:262`, `270` |
-| F34-2 | Confirmed; fix improved (inputs and posting point) | Low | `calibrated-finance.ts:107-120` |
-| F34-3 | Confirmed; prefer documentation over a pricing change | Low | `marketing-contracts.ts:545`, `580-583`, `1088-1091` |
-| F34-4 | Confirmed; fix improved | Low | `marketing-contracts.ts:1149-1167`, `1260-1268` |
-| NEW-01 | New | Low | `marketing-contracts.ts:1369-1384`; `obligations-night.ts:52-57` |
+- **Evidence class:** source-verified (scan plus test source).
+- **Evidence:** the deferred-payment haircut reads `buyer_default:<contract>` (`marketing-contracts.ts:855-857`), but no production code writes that marker (reference scan across `src/`); `lat.md/marketing-channels.md` says buyer nonpayment is not yet reachable. `tests/unit/engine/p0-contracts-integrity.test.ts:139-170` expects a seller shortfall to write the marker, which the shortfall branch (`marketing-contracts.ts:1373-1448`) does not.
+- **Why it matters:** the buyer-default haircut, blacklist and appeal path are dead, and the test/source pair disagree.
+- **Exact fix:** either implement a buyer-nonpayment writer (and a way for it to occur) or remove the dead reads; reconcile the test expectation.
+- **Positive regression:** if kept, a buyer default produces exactly one marker, one haircut and one appeal path.
+- **Negative regression:** a seller shortfall does not blacklist the buyer.
 
-Counts: 4 confirmed, 0 corrected, 0 invalidated, 1 new. All claims source-verified; runtime not re-probed.
+---
+
+## Low
+
+### P34-06 - Forward premium covers only `forward` (and the min-price band)
+
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `FORWARD_PREMIUM_BPS` is applied in `forwardOfferPriceCents` (`marketing-contracts.ts:395-408`), used for `forward` and the min-price band centre (`:564-602`); `hta`, `basis` and `deferred_pay` sign at spot.
+- **Why it matters:** if the premium is meant to be a forward-family term, three variants miss it.
+- **Exact fix:** document the scope or apply it consistently.
+- **Positive regression:** the documented variants price the documented premium.
+- **Negative regression:** a caller price still cannot change the stored price.
+
+### P34-07 - `get_contract_terms` throws when a contract crop has no spot quote
+
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** each row calls `forwardOfferPriceCents(spotCents)` (`src/farmbench/tools/registry/quotes.ts:737-744`), which throws for a non-positive spot (`marketing-contracts.ts:396-400`).
+- **Why it matters:** one unquoted contract breaks the whole read tool.
+- **Exact fix:** return `offerCents: null` when spot is not positive.
+- **Positive regression:** the tool returns rows for an unquoted crop.
+- **Negative regression:** a quoted crop still shows the offer.
+
+### P34-08 - Receipt `grossCents` includes the penalty
+
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `grossCents: revenueCents + penaltyCents` while `netCents = revenueCents - penaltyCents` (`marketing-contracts.ts:1474-1484`).
+- **Why it matters:** the "gross" line is neither gross revenue nor a cost; it cannot be reconciled from the other receipt lines without knowing the penalty.
+- **Exact fix:** set `grossCents = revenueCents` and keep `penaltyCents` separate (the interface already has it).
+- **Positive regression:** `gross - penalty = net` on the receipt.
+- **Negative regression:** a no-shortfall receipt is unchanged.
+
+### P34-09 - No 365-day evidence for the four variants
+
+- **Evidence class:** source-verified (checked-in artifact plus test source).
+- **Evidence:** `docs/reference/scripted-year-baseline.json` (seed 1, 365 days) has no forward/HTA/basis/min-price mechanic scenario; the unit tests covering them were not run in this batch, and one (`p0-contracts-integrity`) conflicts with source (P34-05).
+- **Why it matters:** the prompt's full-season claim is not regression-protected.
+- **Exact fix:** add the probe described in [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) as a reference scenario.
+- **Positive regression:** the artifact records one contract per variant with its settled cash.
+- **Negative regression:** existing reference scenarios stay unchanged.

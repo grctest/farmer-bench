@@ -1,41 +1,75 @@
-# Verification
-
-## What was verified
-- All named symbols exist: `enableGreenhouseClimate`, `setGreenhouseClimate`, `advanceGreenhouseNight`, `scoutGreenhouse`, `greenhouseDiseaseFactor` (`engine/greenhouse-climate.ts`); `buildProtectedStructure`, `advanceProtectedNight`, `protectedYieldFactor`, `frostBufferC` (`engine/protected-cultivation.ts`); `raiseTransplants`, `useTransplantBatch` (`engine/transplants.ts`); `createPlantingWorkOrder` (`tools/registry-work-order-planting.ts:577`); `applyCropWorkOrderCompletion` (`engine/crop-completion.ts:1663`); `buildPostharvestLine`, `processHarvestLot`, `postharvestProduceGrade` (`engine/postharvest.ts`); `settledLotPriceCents` (`engine/market-sale-paths.ts:474`); `greenhouseToolEntries`, `cropAnimalExpansionToolEntries`, `marketChannelsToolEntries`, `specialtyMarketToolEntries`; `assertGreenhouseState` (`engine/state/invariants-extra.ts:1002`).
-- Night greenhouse pass runs on the climate seam and bills energy (`greenhouse-climate.ts:390-495`).
-- Sticky-card scouting is bounded by `MAX_STICKY_COUNT` (`greenhouse-climate.ts:547-549`).
-- `greenhouseDiseaseFactor` consumes sticky counts (GRH-03 resolved per notes) and `transplantAlerts` is published (GRH-05 resolved per notes); not re-reported.
-- Dead aggregated-energy guard (GRH-L1) and bare scout cooldown code (GRH-L2) read directly.
-
-## What was NOT verified
-- No 365-day run, dispatcher probe, `bun test`, check chain, model provider or lat CLI.
-- GRH-01 capital/energy repayment is unproven.
-- Runtime frost/quality effects and postharvest capacity settlement.
-- GRH-03/GRH-05 resolutions were taken from the prompt notes plus a symbol check, not a full re-trace.
-
-## rg queries used
-- `export (const|function) (enableGreenhouseClimate|setGreenhouseClimate|advanceGreenhouseNight|scoutGreenhouse|greenhouseDiseaseFactor)` over `engine/greenhouse-climate.ts`
-- `export (const|function) (buildProtectedStructure|advanceProtectedNight|protectedYieldFactor|frostBufferC)`
-- `export (const|function) (raiseTransplants|useTransplantBatch)`, `(buildPostharvestLine|processHarvestLot|postharvestProduceGrade)`
-- `export (const|function) (greenhouseToolEntries|cropAnimalExpansionToolEntries|marketChannelsToolEntries|specialtyMarketToolEntries)`
-- `assertGreenhouseState` over `engine/state/invariants-extra.ts`
-
-## Evidence summary
-- Source-verified: registry wiring, Night energy billing, dead guard, scout cooldown, bounded sticky counts.
-- Committed-artifact: none.
-- Runtime-probed: none.
-- Historical: GRH notes used only as leads.
+# Verification - greenhouse-specialty-crop-farmer
 
 ## Fixed setup
-seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime not re-probed.
 
-## Enhancement pass
+Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm"
+(standard difficulty, $100,000 opening capital), horizon 365 days. **Runtime not
+re-probed** (no dispatcher probe authorized). No test suite or full check chain was
+run, per the batch rules.
 
-Re-verified against current source:
+## Verified (source-verified)
 
-- GRH-01: `buildProtectedStructure`, `advanceGreenhouseNight`, `scoreFarmRun` exist; energy debits at `greenhouse-climate.ts:454-462` and `:486-491`. Kept High, needs-runtime (no committed fixed-seed fixture; economics cannot be settled from source).
-- GRH-L1: `greenhouse-climate.ts:477-493`; guard reads `state.ledger` (pre-loop) and matches a memo that is never written bare (`:457`, `:489`). Confirmed.
-- GRH-L2: `greenhouse-climate.ts:539-541`. Confirmed.
-- NEW-01: `chargeGreenhouseEnergy` returns unchanged when cash is short (`greenhouse-climate.ts:316-317`) - no payable, no notice.
+- Single `manage_greenhouse` entry (`src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`);
+  `get_protected_structure_status` and `get_postharvest_status` exist
+  (`crop-animal-expansion.ts:233,136`).
+- `advanceGreenhouseNight` is called unconditionally from the Night pass
+  (`src/farmbench/engine/labor-system.ts:557`), with no owner-only gating.
+- `advanceProtectedNight` is consulted by `runNightAutomations`
+  (`src/farmbench/engine/automation.ts:802`) and the two energy passes do not
+  double-charge (memo overlap check).
+- Structure capital posts to `equipment` and appends a NAV-bearing `structures`
+  record; ids are monotonic against live and ledger-memo ids
+  (`protected-cultivation.ts#buildProtectedStructure`, `#nextProtectedStructureId`).
+- `frostBufferC`/`protectedYieldFactor` are consumed by agronomy and water
+  operations (`agronomy.ts:1798,1829,2093`, `water-operations.ts:797`).
+- `assertGreenhouseState` bounds climate state (`invariants-extra.ts:1114`).
+- Transplants: structure/crop/cell/batch/cash gates, ready window, one-time batch
+  consumption, abandoned-planting restore, and transplant bonus consumed at crop
+  completion (`transplants.ts#raiseTransplants`, `#useTransplantBatch`;
+  `scheduler/index.ts:147,2380`; `crop-completion.ts:997`).
+- Postharvest: line capital, per-kind uniqueness, daily capacity from retained day
+  keys, partial intake, collision-safe `*-GRADED` ids, dated 7-day shelf life,
+  `postharvestProduceGrade` caps from lot truth, premium ledger, and a once-only
+  Night write-down (`postharvest.ts#buildPostharvestLine`, `#processHarvestLot`,
+  `#advancePostharvestNight`, `#postharvestProduceGrade`).
+- Direct and specialty outlets enforce channel, standing, certification, grade,
+  lot/unit and caller-price rules (`market-channels.ts#sell_direct`,
+  `markets-specialty.ts#settle_specialty_contract`).
+- No protected-cultivation enterprise margin symbol exists (exhaustive grep)
+  (GRH-01).
+- Energy/scout charges are silently skipped when cash is short (GRH-06).
 
-Could not re-verify: any runtime frost/quality/postharvest settlement, the 365-day margin, or dispatcher acceptance; no probe was authorized. Queries used: direct reads of `greenhouse-climate.ts` (`:100-330`, `:380-570`, `:570-723`), `tools/registry/greenhouse.ts`, and `grep` for `assertStateInvariants` for the invariant context. Evidence classes: source-verified for all enhancement claims; runtime-probed none; committed-artifact none; historical only the prompt's GRH notes.
+## Not verified
+
+- Any runtime outcome or profitability (not re-probed).
+- Whether a fixed-seed 365-day protected cycle repays structure and line capital.
+- Exact spray-window/REI behavior in a live work order (source-level owners only).
+- Year-boundary durability of climate seams and graded lots in a live run.
+
+## Queries used
+
+- `grep` for the named `greenhouse-climate.ts`, `protected-cultivation.ts`,
+  `transplants.ts`, `postharvest.ts` symbols and their callers.
+- `grep "name: 'manage_greenhouse'|get_protected_structure_status|get_postharvest_status"`
+  in `src/farmbench/tools`.
+- `grep protectedEnterprise|greenhouseEnterprise|protectedMargin|...` in
+  `src/farmbench`.
+- `python3` inspection of `input-schema-fallbacks.json` for the greenhouse,
+  transplant, postharvest and specialty tools.
+- Direct reads of `greenhouse-climate.ts`, `protected-cultivation.ts`,
+  `transplants.ts`, `postharvest.ts` (key regions), `registry/greenhouse.ts`,
+  `labor-system.ts` Night pass, `invariants-extra.ts#assertGreenhouseState`.
+
+## Environment
+
+Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
+`lat search` returned no results in this environment, so direct reads and `grep` were
+used.
+
+## Evidence summary
+
+The protected-cultivation stack is implemented end-to-end in source (structures,
+climate Night pass, disease settlement, transplants, postharvest, sale gates,
+invariants). The High gap is economic: no protected margin or capital-repayment
+view, and no fixed-seed run establishes viability. The Low gap is billing honesty
+when cash is short.

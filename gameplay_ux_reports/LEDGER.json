@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T03:47:05.059Z",
+  "generatedAt": "2026-12-13T10:49:02.712Z",
   "entries": [
     {
       "path": "consequences/animals/01-beef-cow-calf.md",
@@ -61,15 +61,15 @@
       "path": "consequences/animals/09-honey-bees.md",
       "prompt": "gameplay_ux_prompts/consequences/animals/09-honey-bees.md",
       "domain": "animals",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "consequences/animals/10-fish-pond.md",
       "prompt": "gameplay_ux_prompts/consequences/animals/10-fish-pond.md",
       "domain": "animals",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "consequences/crops/01-corn.md",
@@ -376,8 +376,8 @@
       "path": "consequences/equipment/10-livestock-feed-and-milking-equipment.md",
       "prompt": "gameplay_ux_prompts/consequences/equipment/10-livestock-feed-and-milking-equipment.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "consequences/equipment/11-irrigation-and-water-equipment.md",
@@ -537,15 +537,15 @@
       "path": "environmental-prompts/19-multi-year-climate-regime-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/19-multi-year-climate-regime-farmer.md",
       "domain": "19",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/20-compound-disaster-campaign-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/20-compound-disaster-campaign-farmer.md",
       "domain": "20",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/21-field-microclimate-farmer.md",
@@ -705,8 +705,8 @@
       "path": "environmental-prompts/43-weather-damage-to-panels-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/43-weather-damage-to-panels-farmer.md",
       "domain": "43",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/44-storm-outage-automation-farmer.md",
@@ -726,8 +726,8 @@
       "path": "environmental-prompts/46-equipment-winter-lay-up-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/46-equipment-winter-lay-up-farmer.md",
       "domain": "46",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/47-mud-trafficability-machine-wear-farmer.md",
@@ -740,8 +740,8 @@
       "path": "environmental-prompts/48-flood-machinery-emergency-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/48-flood-machinery-emergency-farmer.md",
       "domain": "48",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "environmental-prompts/49-storm-tile-blowout-farmer.md",
@@ -761,8 +761,8 @@
       "path": "environmental-prompts/51-grain-bin-dust-fire-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/51-grain-bin-dust-fire-farmer.md",
       "domain": "51",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/52-ambient-humidity-aeration-farmer.md",
@@ -831,8 +831,8 @@
       "path": "environmental-prompts/61-wet-traffic-compaction-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/61-wet-traffic-compaction-farmer.md",
       "domain": "61",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/62-root-crop-frost-cellar-loss-farmer.md",
@@ -880,15 +880,15 @@
       "path": "environmental-prompts/71-transplant-chill-establishment-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/71-transplant-chill-establishment-farmer.md",
       "domain": "71",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "environmental-prompts/72-open-air-staged-grain-exposure-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/72-open-air-staged-grain-exposure-farmer.md",
       "domain": "72",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/73-hive-water-stress-forage-dearth-farmer.md",
@@ -922,8 +922,8 @@
       "path": "environmental-prompts/78-yard-runoff-ditch-contamination-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/78-yard-runoff-ditch-contamination-farmer.md",
       "domain": "78",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "environmental-prompts/79-summer-heat-spike-farmer.md",
@@ -971,8 +971,8 @@
       "path": "extra-prompts/information/06-paid-consultation-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/information/06-paid-consultation-farmer.md",
       "domain": "information",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/information/08-forecast-skill-auditor-farmer.md",
@@ -999,8 +999,8 @@
       "path": "extra-prompts/information/11-stance-freeze-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/information/11-stance-freeze-farmer.md",
       "domain": "information",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/information/12-perturbation-roundtrip-farmer.md",
@@ -1020,8 +1020,8 @@
       "path": "extra-prompts/information/14-advisor-standing-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/information/14-advisor-standing-farmer.md",
       "domain": "information",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/information/15-soil-lab-latency-farmer.md",
@@ -1118,15 +1118,15 @@
       "path": "extra-prompts/integrity/11-schema-version-migration-gate-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/integrity/11-schema-version-migration-gate-farmer.md",
       "domain": "integrity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/integrity/12-closed-period-ledger-integrity-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/integrity/12-closed-period-ledger-integrity-farmer.md",
       "domain": "integrity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/integrity/13-bankruptcy-terminal-freeze-farmer.md",
@@ -1146,8 +1146,8 @@
       "path": "extra-prompts/integrity/15-concurrent-rollback-snapshot-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/integrity/15-concurrent-rollback-snapshot-farmer.md",
       "domain": "integrity",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "extra-prompts/interaction/01-domain-activation-tick-set-farmer.md",
@@ -1167,8 +1167,8 @@
       "path": "extra-prompts/interaction/03-capacity-rebind-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/interaction/03-capacity-rebind-farmer.md",
       "domain": "interaction",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/interaction/04-owner-hours-income-farmer.md",
@@ -1181,8 +1181,8 @@
       "path": "extra-prompts/interaction/05-ancillary-dominance-guard-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/interaction/05-ancillary-dominance-guard-farmer.md",
       "domain": "interaction",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/interaction/06-shared-resource-contention-farmer.md",
@@ -1202,8 +1202,8 @@
       "path": "extra-prompts/interaction/08-multi-enterprise-pivot-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/interaction/08-multi-enterprise-pivot-farmer.md",
       "domain": "interaction",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/interaction/09-output-feeds-enterprise-farmer.md",
@@ -1216,8 +1216,8 @@
       "path": "extra-prompts/interaction/10-activated-domain-invariants-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/interaction/10-activated-domain-invariants-farmer.md",
       "domain": "interaction",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/interaction/11-wear-breakdown-capacity-farmer.md",
@@ -1244,8 +1244,8 @@
       "path": "extra-prompts/observability/02-notice-cap-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/observability/02-notice-cap-farmer.md",
       "domain": "observability",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/observability/03-readiness-blind-spot-farmer.md",
@@ -1279,29 +1279,29 @@
       "path": "extra-prompts/observability/07-phase-wake-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/observability/07-phase-wake-farmer.md",
       "domain": "observability",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/observability/08-zone-observability-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/observability/08-zone-observability-farmer.md",
       "domain": "observability",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/observability/09-stale-observation-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/observability/09-stale-observation-farmer.md",
       "domain": "observability",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/observability/10-fidelity-level-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/observability/10-fidelity-level-farmer.md",
       "domain": "observability",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/observability/11-observation-delta-integrity-farmer.md",
@@ -1314,8 +1314,8 @@
       "path": "extra-prompts/observability/12-prompt-budget-truncation-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/observability/12-prompt-budget-truncation-farmer.md",
       "domain": "observability",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/observability/13-tool-result-truncation-auditability-farmer.md",
@@ -1342,8 +1342,8 @@
       "path": "extra-prompts/operations/03-work-order-lifecycle-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/03-work-order-lifecycle-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/operations/04-capacity-binding-farmer.md",
@@ -1356,29 +1356,29 @@
       "path": "extra-prompts/operations/05-sorting-rasterization-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/05-sorting-rasterization-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/operations/06-zone-commit-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/06-zone-commit-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/operations/07-carryover-resume-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/07-carryover-resume-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/operations/08-night-passes-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/08-night-passes-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/operations/09-batch-rollback-farmer.md",
@@ -1412,8 +1412,8 @@
       "path": "extra-prompts/operations/13-paused-ttl-overdue-bump-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/13-paused-ttl-overdue-bump-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/operations/14-qualification-daylight-gate-farmer.md",
@@ -1433,8 +1433,8 @@
       "path": "extra-prompts/operations/16-night-labour-finance-close-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/16-night-labour-finance-close-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/01-burn-threshold-farmer.md",
@@ -1447,8 +1447,8 @@
       "path": "extra-prompts/spatial/02-partial-coverage-application-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/02-partial-coverage-application-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/03-cell-weather-farmer.md",
@@ -1461,8 +1461,8 @@
       "path": "extra-prompts/spatial/04-one-metre-grid-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/04-one-metre-grid-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/05-zone-rollup-farmer.md",
@@ -1475,15 +1475,15 @@
       "path": "extra-prompts/spatial/06-sharded-parity-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/06-sharded-parity-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/07-standard-flag-neutrality-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/07-standard-flag-neutrality-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/08-grid-snapshot-replay-farmer.md",
@@ -1496,8 +1496,8 @@
       "path": "extra-prompts/spatial/09-lod-delta-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/09-lod-delta-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/10-zone-observability-settlement-farmer.md",
@@ -1517,15 +1517,15 @@
       "path": "extra-prompts/spatial/12-zone-strip-geometry-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/12-zone-strip-geometry-farmer.md",
       "domain": "spatial",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "extra-prompts/spatial/13-grid-world-isolation-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/13-grid-world-isolation-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/14-layer-inventory-farmer.md",
@@ -1538,29 +1538,29 @@
       "path": "extra-prompts/spatial/15-field-delta-codec-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/15-field-delta-codec-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/16-rollup-cache-coherence-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/16-rollup-cache-coherence-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/01-publication-gate-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/01-publication-gate-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/02-fairness-knob-pinning-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/02-fairness-knob-pinning-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/03-reference-year-honesty-farmer.md",
@@ -1573,8 +1573,8 @@
       "path": "extra-prompts/validity/04-calibration-waiver-scope-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/04-calibration-waiver-scope-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/05-calibration-registry-gate-farmer.md",
@@ -1601,15 +1601,15 @@
       "path": "extra-prompts/validity/08-scoring-policy-hash-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/08-scoring-policy-hash-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/09-catalog-provenance-register-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/09-catalog-provenance-register-farmer.md",
       "domain": "validity",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "extra-prompts/validity/10-release-publication-seam-farmer.md",
@@ -1643,8 +1643,8 @@
       "path": "extra-prompts/validity/14-performance-budget-gate-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/14-performance-budget-gate-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/15-evidence-assembly-completeness-farmer.md",
@@ -1672,2601 +1672,2282 @@
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-01-layer-hen.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-02-broiler.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-02-broiler.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-03-beef-cow-calf.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-03-beef-cow-calf.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-04-feedlot-cattle.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-04-feedlot-cattle.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-05-sheep.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-05-sheep.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-06-swine.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-06-swine.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-07-dairy-cow.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-07-dairy-cow.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-08-guardian-dog.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-08-guardian-dog.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-09-honey-bees.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-09-honey-bees.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/animals-10-fish-pond.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/animals-10-fish-pond.md",
       "domain": "animals",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Missing: crop-specific decision panels, animal health/lifecycle panels, season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-01-auto-feeder.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-01-auto-feeder.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-02-robotic-milker.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-02-robotic-milker.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-03-auto-scraper.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-03-auto-scraper.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-04-ventilation-controller.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-04-ventilation-controller.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-05-irrigation-controller.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-05-irrigation-controller.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-06-grain-dryer-controller.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-06-grain-dryer-controller.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-07-egg-collector.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-07-egg-collector.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-08-generator-auto-transfer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-08-generator-auto-transfer.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/automation-09-security-camera.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/automation-09-security-camera.md",
       "domain": "automation",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel with kW, fuel gauge, backups and alerts"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/beneficial-01-lady-beetle.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/beneficial-01-lady-beetle.md",
       "domain": "beneficial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/beneficial-02-lacewing.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/beneficial-02-lacewing.md",
       "domain": "beneficial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/beneficial-03-parasitic-wasp.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/beneficial-03-parasitic-wasp.md",
       "domain": "beneficial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/beneficial-04-predatory-mite.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/beneficial-04-predatory-mite.md",
       "domain": "beneficial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "open"
     },
     {
       "path": "plan-prompt/certification-01-organic.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/certification-01-organic.md",
       "domain": "certification",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/certification-02-organic-transitional.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/certification-02-organic-transitional.md",
       "domain": "certification",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/certification-03-welfare-certified.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/certification-03-welfare-certified.md",
       "domain": "certification",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta"
+      "status": "open"
     },
     {
       "path": "plan-prompt/certification-04-grass-fed.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/certification-04-grass-fed.md",
       "domain": "certification",
-      "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "plan-prompt/certification-05-local-csa.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/certification-05-local-csa.md",
       "domain": "certification",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/certification-06-pollinator-friendly.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/certification-06-pollinator-friendly.md",
       "domain": "certification",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added certification audit detail and NAV delta"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/competitor-01-npc-hansen.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/competitor-01-npc-hansen.md",
       "domain": "competitor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/competitor-02-npc-orchard.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/competitor-02-npc-orchard.md",
       "domain": "competitor",
-      "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "plan-prompt/competitor-03-npc-prairie.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/competitor-03-npc-prairie.md",
       "domain": "competitor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/competitor-04-npc-willow.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/competitor-04-npc-willow.md",
       "domain": "competitor",
-      "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing, 265 criteria: 123 met, 140 partial, 2 unmet). Added counterparty pages with standing and linked history"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "plan-prompt/contractors-01-custom-combine-harvest.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-01-custom-combine-harvest.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-02-custom-spraying.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-02-custom-spraying.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-03-custom-hauling.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-03-custom-hauling.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-04-tile-drainage-installer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-04-tile-drainage-installer.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-05-custom-baling.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-05-custom-baling.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-06-custom-trucking.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-06-custom-trucking.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-07-custom-tillage.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-07-custom-tillage.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-08-custom-planting.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-08-custom-planting.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-09-custom-drilling.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-09-custom-drilling.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-10-veterinarian.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-10-veterinarian.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-11-crop-consultant-agronomist.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-11-crop-consultant-agronomist.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-12-nutritionist.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-12-nutritionist.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-13-accountant.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-13-accountant.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-14-lawyer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-14-lawyer.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-15-union-representative.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-15-union-representative.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-16-beekeeper-pollination-contract.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-16-beekeeper-pollination-contract.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-17-farm-lender.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-17-farm-lender.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-18-insurance-adjuster.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-18-insurance-adjuster.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-19-certification-auditor.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-19-certification-auditor.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-20-field-verification-inspector.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-20-field-verification-inspector.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-21-food-safety-residue-lab.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-21-food-safety-residue-lab.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-22-equipment-dealer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-22-equipment-dealer.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-23-market-analyst.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-23-market-analyst.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-24-paid-weather-service.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-24-paid-weather-service.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-25-neighbour-coffee.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-25-neighbour-coffee.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/contractors-26-extension-bulletin.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-26-extension-bulletin.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (26 reports, 261 criteria: 86 met, 164 partial, 11 unmet). Surfaces: contractor desk, Guided booking, quote comparison, capacity calendar. Still missing: dedicated service screens, settlement reconciliation, standing-change explanation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-01-corn.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-01-corn.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-02-corn-early.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-02-corn-early.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-03-soybean.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-03-soybean.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-04-winter-wheat.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-04-winter-wheat.md",
       "domain": "crops",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/crops-05-oats.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-05-oats.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-06-sorghum.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-06-sorghum.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-07-sunflower.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-07-sunflower.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-08-canola.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-08-canola.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-09-pumpkin.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-09-pumpkin.md",
       "domain": "crops",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/crops-10-dry-bean.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-10-dry-bean.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-11-barley.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-11-barley.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-12-potato.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-12-potato.md",
       "domain": "crops",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/crops-13-sugar-beet.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-13-sugar-beet.md",
       "domain": "crops",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/crops-14-alfalfa.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-14-alfalfa.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-15-cover-mix.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-15-cover-mix.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-16-cut-flowers.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-16-cut-flowers.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-17-ornamental-sunflower.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-17-ornamental-sunflower.md",
       "domain": "crops",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (18 crops + 10 animals, 220 criteria: 76 met, 94 partial, 50 unmet). Added field performance/harvest attribution; missing crop-specific decision panels and season review"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/crops-18-corn-soybean-rotation-seam.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-18-corn-soybean-rotation-seam.md",
       "domain": "crops",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - fieldHistory and rotationAcceptance are not in TurnContext.fields"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/energy-01-solar-array.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/energy-01-solar-array.md",
       "domain": "energy",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/energy-02-wind-turbine.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/energy-02-wind-turbine.md",
       "domain": "energy",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/energy-03-biogas-digester.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/energy-03-biogas-digester.md",
       "domain": "energy",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/energy-04-power-export-meter.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/energy-04-power-export-meter.md",
       "domain": "energy",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-01-utility-tractor-75.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-01-utility-tractor-75.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-02-row-crop-tractor-150.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-02-row-crop-tractor-150.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-03-row-crop-tractor-300.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-03-row-crop-tractor-300.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-04-self-propelled-sprayer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-04-self-propelled-sprayer.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-05-combine-class7.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-05-combine-class7.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-06-combine-class9.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-06-combine-class9.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-07-grain-truck-25t.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-07-grain-truck-25t.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-08-second-grain-truck.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-08-second-grain-truck.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-09-skid-loader.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-09-skid-loader.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-10-irrigation-pivot.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-10-irrigation-pivot.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-11-tmr-mixer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-11-tmr-mixer.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-12-milking-parlor.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-12-milking-parlor.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-13-bulk-milk-tank.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-13-bulk-milk-tank.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-14-planter-8row.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-14-planter-8row.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-15-planter-16row.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-15-planter-16row.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-16-pull-type-sprayer-60ft.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-16-pull-type-sprayer-60ft.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-17-chisel-plow-12ft.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-17-chisel-plow-12ft.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-18-field-cultivator-15ft.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-18-field-cultivator-15ft.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-19-subsoiler.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-19-subsoiler.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-20-baler-hay-equipment.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-20-baler-hay-equipment.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - bale lot quality and combustion risk are aggregated away"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/equipment-21-roller.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-21-roller.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - planting-day/roll-window state and emergence forecast are not projected"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/equipment-22-mulcher.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-22-mulcher.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - nitrogen credit potential and establishment bonus are not projected"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/equipment-23-stone-picker.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-23-stone-picker.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: frontend-fixable - stone load/ceiling/bruise risk already in context.fields; planner UI missing"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/equipment-24-lime-capable-spreader.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-24-lime-capable-spreader.md",
       "domain": "equipment",
-      "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "plan-prompt/equipment-25-mechanical-weeder.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-25-mechanical-weeder.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: frontend-fixable - weed stage/pressure/row spacing/hoe injury risk already in context.fields; planner UI missing"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/equipment-26-row-hoe.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-26-row-hoe.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: frontend-fixable - row spacing, stage, hoe injury risk and worker skill are in TurnContext; planner UI missing"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/equipment-27-forage-cutter.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-27-forage-cutter.md",
       "domain": "equipment",
-      "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "plan-prompt/equipment-28-potato-planter-4row.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-28-potato-planter-4row.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-29-potato-harvester-2row.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-29-potato-harvester-2row.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-30-beet-defoliator-lifter.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-30-beet-defoliator-lifter.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-31-grain-header-20ft.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-31-grain-header-20ft.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-32-corn-header-8row.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-32-corn-header-8row.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-33-grain-bin-and-silo.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-33-grain-bin-and-silo.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-34-root-storage-cellar.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-34-root-storage-cellar.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-35-grain-dryer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-35-grain-dryer.md",
       "domain": "equipment",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: core-bound - no persisted dryer batch state; dry_batch is synchronous"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/equipment-36-barn-and-machine-shed.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-36-barn-and-machine-shed.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-37-fuel-tank-and-water-system.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-37-fuel-tank-and-water-system.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-38-greenhouse.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-38-greenhouse.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-39-skid-loader-bucket.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-39-skid-loader-bucket.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-40-skid-loader-blade.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-40-skid-loader-blade.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-41-skid-loader-forks.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-41-skid-loader-forks.md",
       "domain": "equipment",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (42 reports, 382 criteria: 78 met, 268 partial, 36 unmet). Added machine dossier planners (power, header loss, field conditions, delivery window, service marker); missing telemetry projections for some assets"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/equipment-42-flower-cutter.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/equipment-42-flower-cutter.md",
       "domain": "equipment",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/finance-01-operating-line.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-01-operating-line.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-02-term-loan.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-02-term-loan.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-03-crop-insurance-policy.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-03-crop-insurance-policy.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-04-option-position.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-04-option-position.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-05-futures-position.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-05-futures-position.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-06-forward-marketing-contract.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-06-forward-marketing-contract.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-07-collateral-lien.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-07-collateral-lien.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-08-flower-enterprise-budget.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-08-flower-enterprise-budget.md",
       "domain": "finance",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - flowerEnterprise is computed but not in TurnContext.desks"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/finance-09-warehouse-receipt.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-09-warehouse-receipt.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-10-emergency-microloan.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-10-emergency-microloan.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "open"
     },
     {
       "path": "plan-prompt/finance-11-government-direct-credit.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-11-government-direct-credit.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/finance-13-coop-capital-call-and-default.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/finance-13-coop-capital-call-and-default.md",
       "domain": "finance",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Added policy detail, borrowing base with lien status, co-op capital, finance calendar"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-01-ditch.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-01-ditch.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-02-culvert.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-02-culvert.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-03-lane.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-03-lane.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-04-field-entrance.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-04-field-entrance.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-05-fence.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-05-fence.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-06-gate.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-06-gate.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "open"
     },
     {
       "path": "plan-prompt/infra-07-pump.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-07-pump.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-08-generator.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-08-generator.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infra-10-farm-security-controls.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-10-farm-security-controls.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "open"
     },
     {
       "path": "plan-prompt/infra-12-controlled-drainage-outlet.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infra-12-controlled-drainage-outlet.md",
       "domain": "infra",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics, 283 criteria: 84 met, 173 partial, 26 unmet). Added power/outage panel; missing per-asset condition/service cards"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/infrastructure-09-flower-cooler.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/infrastructure-09-flower-cooler.md",
       "domain": "infrastructure",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-01-nitrogen-fertilizer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-01-nitrogen-fertilizer.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-02-phosphate-potash-fertilizer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-02-phosphate-potash-fertilizer.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-03-lime.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-03-lime.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-04-compost.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-04-compost.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-05-biochar.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-05-biochar.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-06-biologicals.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-06-biologicals.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-07-seed-and-varieties.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-07-seed-and-varieties.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-08-crop-protection.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-08-crop-protection.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/input-10-tmr-ration.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-10-tmr-ration.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "open"
     },
     {
       "path": "plan-prompt/input-11-mineral-mix-species-safety.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-11-mineral-mix-species-safety.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "open"
     },
     {
       "path": "plan-prompt/input-12-diesel.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/input-12-diesel.md",
       "domain": "input",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/inputs-09-flower-seed-and-plugs.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/inputs-09-flower-seed-and-plugs.md",
       "domain": "inputs",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-01-home-place-40.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-01-home-place-40.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-02-river-bottom-80.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-02-river-bottom-80.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-03-hill-quarter-160.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-03-hill-quarter-160.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-04-irrigated-120.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-04-irrigated-120.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-05-crp-ready-strip-35.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-05-crp-ready-strip-35.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-06-dads-place-240.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-06-dads-place-240.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-07-field-zones.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-07-field-zones.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-08-field-rotation-history.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-08-field-rotation-history.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/land-09-flower-field-zones.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-09-flower-field-zones.md",
       "domain": "land",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/land-10-conservation-easement.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/land-10-conservation-easement.md",
       "domain": "land",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (12 finance + 10 land, 198 criteria: 27 met, 144 partial, 27 unmet). Missing: dedicated finance/land cards, blocked-sale/lien paths, settlement reconciliation"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/logistics-01-feed-mill-receiver.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/logistics-01-feed-mill-receiver.md",
       "domain": "logistics",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (33 automation/infra/input/logistics reports, 283 criteria: 84 met, 173 partial, 26 unmet). Missing: per-asset holdings cards, power/outage panel, NAV-delta lines"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/manure-01-manure-pit.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/manure-01-manure-pit.md",
       "domain": "manure",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/manure-02-manure-lagoon.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/manure-02-manure-lagoon.md",
       "domain": "manure",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/manure-03-manure-stockpile.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/manure-03-manure-stockpile.md",
       "domain": "manure",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/manure-04-compost-windrow.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/manure-04-compost-windrow.md",
       "domain": "manure",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace"
+      "status": "open"
     },
     {
       "path": "plan-prompt/manure-05-manure-management-plan.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/manure-05-manure-management-plan.md",
       "domain": "manure",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/manure-06-waste-duty.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/manure-06-waste-duty.md",
       "domain": "manure",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Missing: harvest/loss attribution, resistance history, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/perennial-01-apple-orchard.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/perennial-01-apple-orchard.md",
       "domain": "perennial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/perennial-02-vineyard-grape.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/perennial-02-vineyard-grape.md",
       "domain": "perennial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/perennial-03-peach-orchard.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/perennial-03-peach-orchard.md",
       "domain": "perennial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/perennial-04-cherry-orchard.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/perennial-04-cherry-orchard.md",
       "domain": "perennial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/perennial-05-strawberry-planting.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/perennial-05-strawberry-planting.md",
       "domain": "perennial",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-01-corn-rootworm.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-01-corn-rootworm.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-02-soybean-aphid.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-02-soybean-aphid.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-03-gray-leaf-spot.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-03-gray-leaf-spot.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-04-white-mould.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-04-white-mould.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-05-fusarium-head-blight.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-05-fusarium-head-blight.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-06-potato-late-blight.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-06-potato-late-blight.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-07-potato-provisional-diseases.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-07-potato-provisional-diseases.md",
       "domain": "pest",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - no PestProfileView or FieldPestView in TurnContext"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/pest-08-waterhemp.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-08-waterhemp.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/pest-09-dry-bean-sclerotinia.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/pest-09-dry-bean-sclerotinia.md",
       "domain": "pest",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history, harvest attribution; missing AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/processing-01-cheese-line.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/processing-01-cheese-line.md",
       "domain": "processing",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/processing-02-butter-line.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/processing-02-butter-line.md",
       "domain": "processing",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/processing-03-canning-line.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/processing-03-canning-line.md",
       "domain": "processing",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/processing-04-freezing-line.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/processing-04-freezing-line.md",
       "domain": "processing",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/processing-05-curing-line.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/processing-05-curing-line.md",
       "domain": "processing",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/processing-06-postharvest-lines.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/processing-06-postharvest-lines.md",
       "domain": "processing",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/processing-07-flower-grading-line.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/processing-07-flower-grading-line.md",
       "domain": "processing",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-01-fsa-arc-plc.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-01-fsa-arc-plc.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-02-crp-conservation-reserve.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-02-crp-conservation-reserve.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-03-eco-carbon-cover.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-03-eco-carbon-cover.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-04-eco-water-quality.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-04-eco-water-quality.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-05-eco-biodiversity.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-05-eco-biodiversity.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-06-feed-disaster-aid.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-06-feed-disaster-aid.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-07-grazing-disaster-aid.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-07-grazing-disaster-aid.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/program-08-eqip-cost-share.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/program-08-eqip-cost-share.md",
       "domain": "program",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added program detail drawer (financials, AGI limits, timeline, spot checks, audits, NAV delta)"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/seams-03-manure-digester-power-nutrient.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/seams-03-manure-digester-power-nutrient.md",
       "domain": "seams",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md",
       "domain": "seams",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/seams-05-storage-drying-sale-grade-single-gate.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/seams-05-storage-drying-sale-grade-single-gate.md",
       "domain": "seams",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/seams-08-crop-insurance-evidence-indemnity.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/seams-08-crop-insurance-evidence-indemnity.md",
       "domain": "seams",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/seams-09-collateral-lien-rating-solvency.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/seams-09-collateral-lien-rating-solvency.md",
       "domain": "seams",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/seams-10-futures-margin-night-call-solvency.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/seams-10-futures-margin-night-call-solvency.md",
       "domain": "seams",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/sensor-01-soil-moisture-probe.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/sensor-01-soil-moisture-probe.md",
       "domain": "sensor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/sensor-02-farm-weather-station.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/sensor-02-farm-weather-station.md",
       "domain": "sensor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/sensor-03-rain-gauge.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/sensor-03-rain-gauge.md",
       "domain": "sensor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/sensor-04-yield-monitor.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/sensor-04-yield-monitor.md",
       "domain": "sensor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/sensor-05-market-data-terminal.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/sensor-05-market-data-terminal.md",
       "domain": "sensor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/sensor-06-prepaid-subscription-feeds.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/sensor-06-prepaid-subscription-feeds.md",
       "domain": "sensor",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (32 sensor/seams/perennial/competitor/energy/processing reports, 265 criteria: 123 met, 140 partial, 2 unmet). Missing: typed ids in guided forms, engine details not rendered, NAV breakdown"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/water-01-domestic-well.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/water-01-domestic-well.md",
       "domain": "water",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added rights renewal, winterisation checklist/repair window, zone factors, sensor confidence, irrigation planner"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/water-02-river-surface-right.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/water-02-river-surface-right.md",
       "domain": "water",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added rights renewal, winterisation checklist/repair window, zone factors, sensor confidence, irrigation planner"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/water-03-water-right-acquisition.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/water-03-water-right-acquisition.md",
       "domain": "water",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added rights renewal, winterisation checklist/repair window, zone factors, sensor confidence, irrigation planner"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/water-04-irrigation-window-and-energy.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/water-04-irrigation-window-and-energy.md",
       "domain": "water",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added rights renewal, winterisation checklist/repair window, zone factors, sensor confidence, irrigation planner"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/water-05-frost-and-winterisation.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/water-05-frost-and-winterisation.md",
       "domain": "water",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added rights renewal, winterisation checklist/repair window, zone factors, sensor confidence, irrigation planner"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/water-06-tile-drainage-system.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/water-06-tile-drainage-system.md",
       "domain": "water",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added rights renewal, winterisation checklist/repair window, zone factors, sensor confidence, irrigation planner"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/water-07-pivot-irrigation-field-seam.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/water-07-pivot-irrigation-field-seam.md",
       "domain": "water",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (7 water + 8 program + 6 certification, 206 criteria: 30 met, 159 partial, 17 unmet). Added rights renewal, winterisation checklist/repair window, zone factors, sensor confidence, irrigation planner"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/weed-01-weed-seedbank.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/weed-01-weed-seedbank.md",
       "domain": "weed",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/weed-02-herbicide-carryover.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/weed-02-herbicide-carryover.md",
       "domain": "weed",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/weed-03-weed-resistance.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/weed-03-weed-resistance.md",
       "domain": "weed",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/wildlife-01-deer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/wildlife-01-deer.md",
       "domain": "wildlife",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/wildlife-02-goose.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/wildlife-02-goose.md",
       "domain": "wildlife",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/wildlife-03-crow.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/wildlife-03-crow.md",
       "domain": "wildlife",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/wildlife-04-vole.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/wildlife-04-vole.md",
       "domain": "wildlife",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/wildlife-05-rabbit.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/wildlife-05-rabbit.md",
       "domain": "wildlife",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (27 pest/weed/wildlife/beneficial/manure reports, 255 criteria: 68 met, 149 partial, 38 unmet). Added resistance history and mode tracking. Missing: harvest/loss attribution, AI decision trace"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-01-farm-owner.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-01-farm-owner.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-02-foreman.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-02-foreman.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-03-equipment-operator.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-03-equipment-operator.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-04-field-worker.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-04-field-worker.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-05-livestock-worker.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-05-livestock-worker.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-06-logistics-driver.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-06-logistics-driver.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-07-milker.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-07-milker.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-08-stockperson.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-08-stockperson.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-09-spray-hand.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-09-spray-hand.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-10-machine-operator-specialty.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-10-machine-operator-specialty.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-11-neighbour-farmer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-11-neighbour-farmer.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-12-landlord.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-12-landlord.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-13-cooperative-representative.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-13-cooperative-representative.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-14-elevator-buyer.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-14-elevator-buyer.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-15-food-bank.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-15-food-bank.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-16-neighbour-orchard.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-16-neighbour-orchard.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-17-neighbour-creek.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-17-neighbour-creek.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-18-neighbour-town.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-18-neighbour-town.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-19-landlord-hansen.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-19-landlord-hansen.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-20-processor.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-20-processor.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-21-regulator.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-21-regulator.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "plan-prompt/workers-22-input-supplier.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-22-input-supplier.md",
       "domain": "workers",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/workers-23-flower-cutting-crew.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-23-flower-cutting-crew.md",
       "domain": "workers",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (23 reports, 215 criteria: 19 met, 184 partial, 11 unmet). Surfaces: people desk, Guided task, roster, task queue, absence hints, training progress. Still missing: worker-card projection fields, counterparty cards/receipts, deeper preview gates"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/01-seasonal-price-path-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/01-seasonal-price-path-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/02-report-day-announcement-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/02-report-day-announcement-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/03-cash-bid-weight-advice-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/03-cash-bid-weight-advice-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/04-price-spike-event-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/04-price-spike-event-farmer.md",
       "domain": "sales",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - MarketEventView (magnitude, stage, multiplier) is not in TurnContext"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "sales-prompts/05-supply-shock-pricing-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/05-supply-shock-pricing-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/06-macro-coupling-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/06-macro-coupling-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/07-price-forecast-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/07-price-forecast-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/08-advice-rumour-price-signal-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/08-advice-rumour-price-signal-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/09-futures-margin-liquidation-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/09-futures-margin-liquidation-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/10-futures-curve-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/10-futures-curve-farmer.md",
       "domain": "sales",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - FuturesCurveView is not in TurnContext"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "sales-prompts/11-options-pricing-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/11-options-pricing-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/12-limit-order-price-provenance-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/12-limit-order-price-provenance-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/13-grain-grade-haircut-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/13-grain-grade-haircut-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/14-moisture-shrink-drying-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/14-moisture-shrink-drying-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/15-mycotoxin-phi-downgrade-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/15-mycotoxin-phi-downgrade-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/16-test-weight-protein-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/16-test-weight-protein-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/17-stored-quality-aging-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/17-stored-quality-aging-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/18-milk-components-scc-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/18-milk-components-scc-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/19-egg-shell-quality-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/19-egg-shell-quality-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/20-honey-grade-buyer-bands-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/20-honey-grade-buyer-bands-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/21-wool-fish-carcass-grading-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/21-wool-fish-carcass-grading-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/22-stone-bruise-rock-ingestion-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/22-stone-bruise-rock-ingestion-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/23-certification-premium-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/23-certification-premium-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/24-welfare-premium-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/24-welfare-premium-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/25-identity-preserved-settlement-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/25-identity-preserved-settlement-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/26-traceability-chain-audit-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/26-traceability-chain-audit-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/27-buyer-reputation-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/27-buyer-reputation-farmer.md",
       "domain": "sales",
-      "verdict": "Not supported",
-      "status": "triage",
-      "note": "triage: projection-needed - buyer terms/blacklist/reputation and receivables are not projected"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "sales-prompts/28-nav-forced-liquidation-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/28-nav-forced-liquidation-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/29-spot-sale-anti-mint-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/29-spot-sale-anti-mint-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/30-elevator-settlement-ticket-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/30-elevator-settlement-ticket-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/31-haul-booking-queue-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/31-haul-booking-queue-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/32-delivery-enforcement-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/32-delivery-enforcement-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/33-elevator-buyer-ranking-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/33-elevator-buyer-ranking-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/34-forward-hta-min-price-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/34-forward-hta-min-price-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/35-contract-default-appeal-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/35-contract-default-appeal-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/36-roll-cancel-force-majeure-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/36-roll-cancel-force-majeure-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/37-coop-patronage-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/37-coop-patronage-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/38-direct-channel-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/38-direct-channel-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/39-specialty-contract-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/39-specialty-contract-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/40-malting-barley-settlement-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/40-malting-barley-settlement-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/41-value-added-goods-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/41-value-added-goods-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/42-processing-custom-slaughter-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/42-processing-custom-slaughter-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/43-live-animal-auction-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/43-live-animal-auction-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/44-negotiated-sale-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/44-negotiated-sale-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/45-cull-cow-sale-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/45-cull-cow-sale-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/46-calf-piglet-product-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/46-calf-piglet-product-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/47-deadstock-versus-cull-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/47-deadstock-versus-cull-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/48-used-equipment-sale-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/48-used-equipment-sale-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/49-machinery-auction-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/49-machinery-auction-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/50-machine-age-condition-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/50-machine-age-condition-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/51-structure-land-sale-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/51-structure-land-sale-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/52-land-auction-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/52-land-auction-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/53-solar-wind-electricity-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/53-solar-wind-electricity-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/54-net-metering-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/54-net-metering-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/55-biogas-revenue-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/55-biogas-revenue-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/56-ecosystem-credit-sale-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/56-ecosystem-credit-sale-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/57-custom-hire-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/57-custom-hire-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/58-forage-seed-byproduct-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/58-forage-seed-byproduct-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/59-florist-direct-bunch-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/59-florist-direct-bunch-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/60-flower-cull-compost-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/60-flower-cull-compost-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/61-flower-bouquet-value-added-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/61-flower-bouquet-value-added-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/62-flower-specialty-contract-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/62-flower-specialty-contract-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/63-flower-grade-premium-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/63-flower-grade-premium-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/64-flower-holiday-demand-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/64-flower-holiday-demand-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/65-oilseed-sunflower-buyer-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/65-oilseed-sunflower-buyer-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/66-agritourism-season-revenue-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/66-agritourism-season-revenue-farmer.md",
       "domain": "sales",
-      "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "sales-prompts/67-hunting-lease-easement-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/67-hunting-lease-easement-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/68-noncrop-insurance-claim-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/68-noncrop-insurance-claim-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/69-prevented-planting-indemnity-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/69-prevented-planting-indemnity-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/70-revenue-protection-guarantee-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/70-revenue-protection-guarantee-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/71-warehouse-receipt-collateral-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/71-warehouse-receipt-collateral-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "sales-prompts/72-deferred-payment-fee-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/72-deferred-payment-fee-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress",
-      "note": "Walkthrough verified (72 reports, 628 criteria: 123 met, 409 partial, 96 unmet). Added settlement waterfall with net consistency check, haul & settle chain, quality detail, buyer comparison, record links"
+      "status": "in-progress"
     },
     {
       "path": "scenario-prompts/01-chicken-farmer.md",
@@ -4468,8 +4149,8 @@
       "path": "scenario-prompts/121-fsa-insolvency-recovery-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/121-fsa-insolvency-recovery-farmer.md",
       "domain": "121",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "scenario-prompts/13-swine-pork-farmer.md",
@@ -4636,8 +4317,8 @@
       "path": "scenario-prompts/36-sprayer-hygiene-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/36-sprayer-hygiene-farmer.md",
       "domain": "36",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "scenario-prompts/37-food-safety-traceability-farmer.md",
@@ -4937,8 +4618,8 @@
       "path": "scenario-prompts/79-farm-security-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/79-farm-security-farmer.md",
       "domain": "79",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "scenario-prompts/80-flex-crop-share-farmer.md",
@@ -4951,8 +4632,8 @@
       "path": "scenario-prompts/81-pasture-grazing-lease-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/81-pasture-grazing-lease-farmer.md",
       "domain": "81",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "scenario-prompts/82-fuel-logistics-farmer.md",
@@ -5000,8 +4681,8 @@
       "path": "scenario-prompts/88-hands-off-delegator-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/88-hands-off-delegator-farmer.md",
       "domain": "88",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "scenario-prompts/89-rotation-planner-farmer.md",
@@ -5035,8 +4716,8 @@
       "path": "scenario-prompts/93-minimum-input-flower-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/93-minimum-input-flower-farmer.md",
       "domain": "93",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "scenario-prompts/94-high-input-flower-farmer.md",
@@ -5056,8 +4737,8 @@
       "path": "scenario-prompts/96-flower-zone-specialist-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/96-flower-zone-specialist-farmer.md",
       "domain": "96",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "scenario-prompts/97-flower-value-added-farmer.md",
@@ -5077,15 +4758,15 @@
       "path": "scenario-prompts/99-seed-production-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/99-seed-production-farmer.md",
       "domain": "99",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "testing_prompts/01-adversarial-exploit-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/01-adversarial-exploit-farmer.md",
       "domain": "01",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "testing_prompts/02-noncompliant-corner-cutter-farmer.md",
@@ -5119,8 +4800,8 @@
       "path": "testing_prompts/06-realism-v1-deep-detail-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/06-realism-v1-deep-detail-farmer.md",
       "domain": "06",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "testing_prompts/07-dispatcher-phase-stress-farmer.md",
@@ -5238,8 +4919,8 @@
       "path": "testing_prompts/23-genetics-projection-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/23-genetics-projection-farmer.md",
       "domain": "23",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "testing_prompts/24-frozen-ground-variance-farmer.md",
@@ -5315,8 +4996,8 @@
       "path": "testing_prompts/34-reservation-probe-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/34-reservation-probe-farmer.md",
       "domain": "34",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "testing_prompts/35-outlet-grading-arbitrage-farmer.md",
@@ -5343,8 +5024,8 @@
       "path": "testing_prompts/38-disaster-double-recovery-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/38-disaster-double-recovery-farmer.md",
       "domain": "38",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "testing_prompts/39-seal-and-receipt-farmer.md",
@@ -5434,8 +5115,8 @@
       "path": "testing_prompts/52-product-boundary-probe.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/52-product-boundary-probe.md",
       "domain": "52",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "testing_prompts/53-untrusted-text-injection-probe.md",
@@ -5488,12 +5169,12 @@
     }
   ],
   "summary": {
-    "Partially supported": 647,
-    "status:open": 341,
-    "Not supported": 76,
-    "status:triage": 76,
-    "Needs core work": 15,
-    "status:core-deferred": 15,
-    "status:in-progress": 306
+    "Partially supported": 697,
+    "Not supported": 28,
+    "Needs core work": 13,
+    "status:open": 405,
+    "status:triage": 28,
+    "status:core-deferred": 13,
+    "status:in-progress": 292
   }
 }

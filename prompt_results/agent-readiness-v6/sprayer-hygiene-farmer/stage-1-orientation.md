@@ -1,45 +1,36 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Read registered machines, residue, storage expiry, field contamination, REI/PHI,
-work windows and next enabling tools before loading or spraying.
-
-## Tools
-
-- `manage_sprayer action=status` (`M/A/E`) — `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`
-- `get_field_status` (`*`) — `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`
-- `get_spray_stop_status` (`*`) — `src/farmbench/tools/registry/observability.ts`
-- `get_notices` (`*`) — observe registry
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `manage_sprayer` is one entry (order 93.1, domain `field_work`, phase `M/A/E`) | source-verified |
-| Reachable | `status` action has no prerequisite beyond an optional machineId | source-verified |
-| Executed | `status` handler reads `hygieneFor`, `isSprayerMachineRegistered`, `contaminationFactor`, `storageEfficacyFactor` | source-verified |
-| Effective | Read-only projection of persisted hygiene state | source-verified |
-| Observable | Returns `enabled`, `registered`, `machines`, `rinsateRecords`, `pollinatorNotices`, contamination maps, `storage` with efficacy | source-verified |
-| Settled/durable | Reads `state.extendedSystems.sprayerHygiene` directly | source-verified |
-| Repeatable | Idempotent read | source-verified |
+| Tool | Phase | Registration | Exposes |
+|---|---|---|---|
+| `manage_sprayer action=status` | `M/A/E` | `src/farmbench/tools/registry/sprayer-hygiene.ts:44-282` | registration per machine, residue product, last cleanout, rinsate/notice counts, contamination by field and machine, storage expiry/efficacy (`:225-275`) |
+| `get_field_status` | `*` | `src/farmbench/tools/registry/observability.ts:500` | stand/stage, PHI/REI context, work windows, history |
+| `get_spray_stop_status` | `*` | field-work advisory entries (`src/farmbench/tools/registry/field-work-advisory.ts`) | stop rule, window and buffer readiness |
+| `get_notices` | `*` | observe/observability entries | pending notices including spray/hygiene alerts (`sprayerHygieneAlerts`, `sprayer-hygiene.ts:931`) |
 
-## Trace
+`manage_sprayer action=status` is phase `M/A/E`; the rest are `*`. Availability
+is filtered by `availableToolsForState` (`src/farmbench/tools/registry.ts:955-982`);
+none of these has a prerequisite.
 
-- **Tool/schema:** `manage_sprayer` in `src/farmbench/tools/registry/sprayer-hygiene.ts:26-256`.
-  Action selector accepts `action`/`verb`; machine selector accepts `machineId`/`machine_id`.
-- **Registration/availability:** single registry entry; phase `M/A/E`; no hidden state.
-- **Handler:** `status` case at `src/farmbench/tools/registry/sprayer-hygiene.ts:200-250`.
-- **Engine mutation:** none (read).
-- **Scheduler/Night caller:** none required.
-- **Persisted state/invariants:** `SprayerHygieneState` (`src/farmbench/engine/sprayer-hygiene.ts:107-119`),
-  asserted by `assertSprayerHygieneState` (`src/farmbench/engine/state/invariants-extra.ts`).
-- **Observation/alert:** `sprayerHygieneAlerts` (`src/farmbench/engine/sprayer-hygiene.ts:931-977`) emits
-  per-machine residue (medium), uncontained boom-spill (high) and expired-stock (medium) alerts.
-- **Ledger/NAV:** none.
+## Distinguishable before loading or spraying
 
-## Assessment
+- **Registered machines and residue:** status rows per machine
+  (`sprayer-hygiene.ts:237-241`) plus the changeover refusal
+  (`changeoverReason`, `:276-295`).
+- **Storage expiry:** per-record `expiryDay` and weighted `efficacy`
+  (`:264-272`, `:902-930`).
+- **Field contamination:** field and per-machine maps (`:244-263`).
+- **REI/PHI:** from the persisted spray effect and label data at the field/label
+  checks (`work-order-label-checks.ts`, `application-constraints.ts`).
+- **Work windows:** `assessWorkWindow` via `get_spray_stop_status`.
+- **Next enabling tools:** cleanout `manage_sprayer clean`, register
+  `manage_sprayer register`, and the label gates' enabling tools.
 
-Orientation is **partially functional**. Status is truthful about what is persisted,
-but because the per-machine contamination map can be silently dropped on
-re-registration (H-36-3) and storage efficacy is computed from unlinked storage lots
-(H-36-2), the status surface can report a clean machine or a storage factor that does
-not reflect what a spray will actually consume.
+## Stage verdict
+
+**Fully functional (source-verified).** Orientation is complete and does not
+trust caller data.

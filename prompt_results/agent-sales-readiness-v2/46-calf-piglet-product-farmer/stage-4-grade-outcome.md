@@ -1,23 +1,18 @@
-# Stage 4 — Grade outcome
+# Stage 4 - Grade outcome
 
-`gradeMultiplier`: does young-stock grade change the quote, and does it reach settlement?
+Question: `gradeMultiplier` - does young-stock grade change the quote, and does it reach settlement?
 
-## Evidence matrix
+## What works
 
-| Item | Symbol (file:line) | Class | Result |
-|---|---|---|---|
-| Grade multiplier | `market-sale-paths.ts#gradeMultiplier` | source-verified | Works |
-| Lot quality fold | `registry-livestock-sales.ts` `lotQualityMultiplier` (559-583) | source-verified | Works |
-| Product quality clamp | 575-583 (0.25..1.5) | source-verified | Works |
-| Applied to revenue | 1102-1109 (`productQualityMultiplier`) | source-verified | Works |
-| Caller grade ignored | 410-433 (`grade`, `netPriceMultiplier` ignored) | source-verified | Works |
+- A young-stock lot is graded at processing time. `send_to_processing` in `src/farmbench/tools/registry/animal-care.ts` computes `cullGrade = calfCullGrade({avgWeightKg, conditionScore, welfareScore, epds.marbling})` (`src/farmbench/engine/livestock-processing.ts#calfCullGrade`) and stamps it on the lot together with `processingQuality` (`animal-care.ts:1340-1450`).
+- The sale reads the worst persisted lot grade and hands it to the single lot-price authority: `worstGrade(lots.map(...))` -> `productGrade` -> `settledLotPriceCents({quantity, grade, marketPriceCentsPerUnit, basePriceCentsPerUnit})` (`registry-livestock-sales.ts:663-711`).
+- `settledLotPriceCents` applies the canonical grade haircut table (`src/farmbench/engine/market-sale-paths.ts`), which is derived from the same `GRADE_DISCOUNTS` object that backs `gradeMultiplier` (`market-sale-paths.ts:740-744`). A C-grade calf therefore settles below an A-grade calf.
 
-## Trace
+## What is broken or missing
 
-Each lot's settled grade (or processing-quality grade for meat-chicken) is folded to the minimum `gradeMultiplier`, clamped with honey/egg multipliers, and multiplied into base revenue. A caller-supplied `grade` is reported as ignored, never used.
+- No settlement defect: grade reaches cash. The nuance is that `gradeMultiplier` itself is not called on the beef-calf/piglet sale path - its live callers are wool, honey, sheep auction, bees storage and the calf pre-sale quote (`market-sale-paths.ts:740`; `animal-enterprises.ts:286`; `livestock-processing.ts:1096`). For young stock the equivalent discount is applied inside `settledLotPriceCents`. This is consistent pricing, not a dead helper, but the prompt's named symbol is not the young-stock authority.
+- A caller-supplied `grade` argument is ignored and echoed (`ignoredCallerArgs`, `registry-livestock-sales.ts:488-517`), so an agent cannot upgrade a lot by attestation.
 
-## Agent view
+## Fix
 
-- **Works:** grade moves cash, not just the response.
-- **Broken:** for `piglet` and `beef-calf` there is no processing-quality path analogous to meat-chicken, so the grade authority is the lot label; a label written by a non-authoritative source is not cross-checked.
-- **Fix:** stamp product grade at lot creation from herd/processing state, as meat-chicken does.
+No settlement fix. Optionally document the young-stock grade authority in `lat.md/livestock.md` as `settledLotPriceCents` rather than `gradeMultiplier` to avoid future audits mistaking the helper for the settlement path.

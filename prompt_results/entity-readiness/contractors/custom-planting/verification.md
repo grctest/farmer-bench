@@ -2,48 +2,38 @@
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+Source-only audit of `/workspace/farmer-bench` under the re-run rules: no tests, no check chain, no live provider, no runtime probe, no writes outside this target folder.
 
-- `src/farmbench/engine/contractor-capacity.ts`: `BASE_RATE_CENTS.plant = 3200`, `PEAK_WEEK.plant = 6`, `BASE_POOL_CREW_DAYS.plant = 30`.
-- `src/farmbench/tools/registry/machinery/hire-contractor.ts`: plant/drill enabling map (256-257) and `ENABLING_TOOL_REQUIRED` (264-267), booking return, single ledger posting (~1085).
+Recorded setup for a future authorised probe (not executed): seed `42`, ruleset `realism_v1`, default standard-difficulty opening (`createRun`, standard diversified farm), horizon 365 days.
 
-## Not verified
+## Evidence classes
 
-- Whether `plant_field` validates the returned booking id (PL-N1).
-- Runtime dispatch and reputation deltas.
-- Any economic outcome (no probe).
+- **source-verified** - all verdicts and findings.
+- **committed-artifact** - not used as authority; the previous contents of this folder were replaced.
+- **runtime-probed** - none; runtime behavior is **not re-probed**.
+- **historical** - re-derived. The prior "no High or Critical finding is open" note is not adopted: the shared no-drawdown defect and the uncalled parity authority are recorded as `PL-01` and `PL-08`.
 
-## Enhancement pass
+## Sources read
 
-Re-read against current source (read/grep only; no bash, no lat CLI, no dispatcher probe). All claims below are **source-verified**.
+- `lat.md/`: `machinery-labor.md`, `scheduler.md`, `simulation.md`, `crops.md`, `crop-operations.md`, `weather.md`, `land-water.md`, `catalog-domains.md`, `catalog.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `architecture.md`.
+- `src/farmbench/engine/`: `contractor-capacity.ts`, `commercial-helpers.ts`, `coop-system.ts`, `labor-system.ts`, `reputation.ts`, `crop-zones.ts`, `crop-completion.ts`, `application-constraints.ts`, `observe-views.ts`, `observe-alerts.ts`, `observe.ts`, `scoring.ts`, `state/invariants-extra.ts`, `state/record-state.ts`.
+- `src/farmbench/tools/`: `registry/machinery.ts`, `registry/machinery/hire-contractor.ts`, `registry-work-order-planting.ts`, `registry-work-orders.ts`, `registry/foundation.ts`, `registry.ts`, `input-schema-fallbacks.ts`.
+- `src/farmbench/runner/dispatcher.ts`.
 
-### What was re-verified
+`lat search` returned no results; direct reads and `grep` were used.
 
-- Published terms: `contractor-capacity.ts:60-102` - `plant` base 3200c, peak week 6, pool 30; ceiling `2.5x` = 8000c (`commercial-helpers.ts:13`, `16-29`); cancellation 25%. Confirmed.
-- Enabling rejection: `hire-contractor.ts:254-276` - immediate `plant`/`drill` returns `ENABLING_TOOL_REQUIRED` with `enablingTool: 'plant_field'` (corrected from the cited `256-285`).
-- Enabling action: `registry-work-order-planting.ts:1515-1518` requires seed inventory when a catalog is present; cold soil blocks at zero predicted germination (`1333-1372`); frost risk is a hard gate (`1443-1467`). Confirmed.
-- Booking hand-off (PL-N1): `contractorBookingForPlanting` (`registry-work-order-planting.ts:196-284`, called at `685`) validates booking kind/service/field/window/reuse and written terms; the id is persisted (`1329-1331`) and Night matches the exact order (`coop-system.ts:788-799`). Resolved positively.
-- Booking horizon: **8 weeks**, not 9 - `hire-contractor.ts:493`, `171`; `contractor-capacity.ts:415-417`; `machinery.ts:653`, `1927`. Corrected.
-- Ledger: one contractor posting (`hire-contractor.ts:1085-1097`; `coop-system.ts:1235-1247`). Confirmed.
-- Reputation deltas: `+2` at `hire-contractor.ts:1136-1150` and `coop-system.ts:1248-1275`; `-3` at `coop-system.ts:605-634`. Source-verified (runtime unprobed).
-- Distinction from `drill`: separate service ids, labels and pools; both map to the `plant` operation (`hire-contractor.ts:773-784`; `contractor-capacity.ts:20-99`). Confirmed.
+## Arithmetic spot checks
 
-### What could not be re-verified
+- Ceiling: `3200 * 2.5 = 8000` c/acre.
+- Pool band: `round(30 * 0.85) = 26` to `round(30 * 1.15) = 35` crew-days.
+- Standing: 0 -> 0.8, 50 -> 1.0, 100 -> 1.2.
+- Hint/physical example: 5 free crew-days advertised as 6 at score 100.
 
-- Runtime dispatch and end-to-end execution.
-- Any economic outcome (no seeded run).
-- Economic magnitude of the shared capacity-hint issue (NEW-02 in `custom-combine-harvest`).
+## Environment limitations
 
-### Queries used
+None. No EIO error occurred.
 
-- grep: `contractorSource|seeded_regional_market|npc_arena`, `contractorScore`, `cancellationPenaltyCents|contractorCancellationPenaltyCents`, `haul_load`, `publishedCustomJobOffers|Custom grain haul`.
-- read: `contractor-capacity.ts` (full), `hire-contractor.ts` (full), `commercial-helpers.ts`, `machinery.ts:400-510`, `620-700`, `1950-2016`, `registry-work-order-planting.ts:100-300`, `300-700`, `700-1520`, `coop-system.ts:555-890`, `observe-views.ts:3700-3830`, `lat.md/machinery-labor.md`.
+## What this audit does not establish
 
-### Evidence-class summary
-
-| Class | Count |
-|---|---|
-| source-verified | all enhancement claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 relied on |
+- Runtime success.
+- Whether a hired planting is economically better than owning a planter; no seeded run.

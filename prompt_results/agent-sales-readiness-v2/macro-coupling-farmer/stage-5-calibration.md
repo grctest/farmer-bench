@@ -3,43 +3,45 @@
 Does `FSA_CALIBRATED_REFERENCE_CENTS` provide a calibrated baseline that the
 coupling builds on?
 
-**Verdict: Not functional as a coupling baseline.** The table exists but is not
-on the coupling path.
+**Verdict: Not wired (Low authority-gap finding).**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Calibrated table | `FSA_CALIBRATED_REFERENCE_CENTS` | `src/farmbench/engine/calibrated-finance.ts:281` |
-| Users | FSA payment readout | `src/farmbench/engine/fsa.ts:103-104` |
-| | ARC/PLC benchmark | `src/farmbench/engine/programs.ts:286` |
-| | programs tool surface | `src/farmbench/tools/registry/programs.ts:185` |
-| Coupling reference | market profile base, not the calibrated table | `src/farmbench/engine/input-market.ts:762-769` |
-| | | `src/farmbench/tools/registry/markets.ts:1897-1904` |
-| | | `src/farmbench/engine/machinery.ts:1348-1354` |
+| FSA reference table | corn 442, soybean 1071, winter_wheat 635, oats 240 cents/bu | `src/farmbench/engine/calibrated-finance.ts:281-286` |
+| FSA program use | PLC/ARC reference lookup | `src/farmbench/engine/fsa.ts:103-104` |
+| Programs use | re-exported as `ARC_PLC_REFERENCE_CENTS` | `src/farmbench/engine/programs.ts:283` |
+| Tool use | re-exported in the programs registry | `src/farmbench/tools/registry/programs.ts:191` |
+| Coupling use | none - the coupling path reads only `priceProfiles['corn'].basePriceCents` | `src/farmbench/engine/input-market.ts:762-769` |
 
 ## Trace
 
-The coupling's commodity reference is `priceProfiles['corn'].basePriceCents`
-from the market state. `FSA_CALIBRATED_REFERENCE_CENTS` is imported only by the
-FSA/program modules. No coupling caller references it.
+The calibrated table is live for FSA/ARC/PLC payment math, but no coupling
+caller imports it. The coupling baseline is the market profile base
+(500 cents for corn), while the FSA reference is a program-payment price
+(442 cents). They are different authorities, so feeding the FSA value into
+the market move would make the coupled term non-zero at equilibrium
+(500 vs 442 would read as a +13% "rally"). That makes this a documentation
+gap, not a pricing break: `lat.md/enterprise-economics.md` describes FSA
+pricing without claiming the coupling uses it.
 
 ## What works
 
-- The calibrated reference is real and used for program payments.
+- The calibrated reference is consumed where it belongs (program payments).
 
 ## What is broken
 
-- The prompt's premise that the coupling builds on the calibrated baseline does
-  not hold. The coupling uses the market profile base, so the "calibrated
-  baseline" and the "coupling baseline" can diverge, making the macro move
-  inconsistent with the program reference price for the same crop.
+- Nothing functionally; the audit lens asked whether the coupling builds on
+  it and the answer is no. Two price anchors for the same crop exist with no
+  published explanation of which one governs which decision.
 
 ## Fix
 
-Resolve the coupling base through the same authority as the program readout
-(`FSA_CALIBRATED_REFERENCE_CENTS[crop]` when present, else the profile base), or
-document explicitly that coupling is anchored to the market profile base.
+Either document explicitly that input coupling is anchored to the market
+profile base (and why), or expose both anchors in the readout
+(`marketBaseCents`, `fsaReferenceCents`) so the agent can see the difference.
+Do not feed the FSA table into `commodityReferenceMovePct`.
 
 ## Evidence class
 

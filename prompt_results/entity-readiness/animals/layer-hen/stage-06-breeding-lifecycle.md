@@ -1,46 +1,53 @@
-# Stage 6 - Breeding and lifecycle timing (too early, too late)
+# Stage 6 - Breeding and lifecycle timing, including too early and too late
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Entity:** `layer`. **Scenario:** 60 hens, seed `farmer-seed-11`, `realism_v1`, 365 days (chosen, not simulated). Source-verified.
+
+**Stage verdict: Partially functional.** The 21-day incubator, placement, pullet rearing, photoperiod, molt and 540-day calibrated horizon are real and reachable, but registration is a strict lay penalty (L-F01), and the 2.0 kg curve differs from the prompt's 1.8 kg claim (L-F06).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Incubation | `src/farmbench/engine/poultry.ts#setIncubatorEggs` stamps a dated batch; `#advanceHatcheryNight` hatches only when `clock ordinal - setOrdinal >= INCUBATION_DAYS` (21) | source-verified |
-| Night caller | `src/farmbench/engine/labor-system.ts` calls `advanceHatcheryNight` then `advanceLayerProgramNight` in one Night pass | source-verified |
-| Placement | `#placeChicks` requires phase `rearing`, `hatched > 0`, `birdCount == 0`, and housing capacity | source-verified |
-| Rearing -> laying | `#advanceLayerProgramNight` flips a layer batch to `laying` at `PULLET_REARING_DAYS` (126) | source-verified |
-| Age curve | `#layerAgeFactor` returns 0 before 126 days from placement, ramps to 1 by ~300, declines to a 0.6 floor | source-verified |
-| Growth curve | `SPECIES_GROWTH_CURVES.layer`: birth 0.04 kg, wean 0.5, market 2.0, mature 2.0, daysToMarket 126, FCR 2.2, lifespan 540 (`src/farmbench/engine/livestock-growth.ts`) | source-verified |
-| Calibrated horizon | `SPECIES_LIFECYCLE_BASELINES.layer`: daysToMarket 540, mortality 0.0002, manure 0.025 (`src/farmbench/engine/calibrated-livestock.ts`) | source-verified |
-| Advisory survivor helper | `#survivorsAfterDays` has no caller outside `calibrated-livestock.ts` (repo-wide grep) | source-verified |
+| Exposed | PASS | `manage_poultry` actions include register, set eggs, place, light, molt, status; `buy_livestock` buys mature hens. |
+| Reachable | PASS | `register_poultry_detail` opts in; `setIncubatorEggs` charges 120c/egg; `placeChicks` checks housing capacity. |
+| Executed | PASS | Night drivers `advanceHatcheryNight` and `advanceLayerProgramNight` are called from `labor-system.ts`; `layerProductionFactor` is called by the tick and observation. |
+| Effective | PARTIAL | Incubation 21 days, rearing 126 days, molt 45 days all gate state; but the production multiplier is ≤1 and only applies when registered, so the lifecycle cannot increase eggs over the unregistered baseline. |
+| Observable | PASS | `poultryFlockObservation` publishes photoperiod hours, days-to-molt, molt recovery and next actions. |
+| Settled / durable | PASS | Batches persist in `poultryCycle`; `assertPoultryState` bounds batches, ids, phases and broiler age stamp. |
+| Repeatable | PASS | Terminal batches are compacted so the 12-batch cap cannot lock forever. |
 
-## Findings
+## Trace
 
-### LH-F01 - Registering a mature flock suppresses eggs for 126 days (High)
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Register | `manage_poultry action=register` | layer/broiler herd | `registerPoultryCycle` | seeds a laying batch backdated 126 d with `ageOffsetDays` | n/a | `herd.poultryCycle` | status | none | `poultry.ts#registerPoultryCycle` | source-verified |
+| Incubate | `setIncubatorEggs {eggs}` | registered cycle | `setIncubatorEggs` | charges 120c/egg, appends incubating batches | n/a | batches <= 12, <= 500 eggs each | expected placement days | cash debit | `poultry.ts#setIncubatorEggs` | source-verified |
+| Hatch | Night | incubating batch | `advanceHatcheryNight` | seeded fertility/contamination -> hatched, phase rearing/finish | `labor-system.ts` | `hatchYearIndex/Day` | `HATCH_COMPLETE` notice | none | `poultry.ts#advanceHatcheryNight` | source-verified |
+| Place | `manage_poultry action=place {batchId}` | reared batch | `placeChicks` | `head += hatched`, broiler age stamp 0 | n/a | housing capacity; broiler `daysSinceBirth` invariant | placement data | none | `poultry.ts#placeChicks` | source-verified |
+| Rear / lay | Night | placed batch | `advanceLayerProgramNight` | rearing -> laying at 126 d (layers), finish at 63 d (broilers); molt recovery at 45 d | `labor-system.ts` | phases, shell quality | `poultryFlockObservation` | none | `poultry.ts#advanceLayerProgramNight` | source-verified |
+| Light | `manage_poultry action=light {hours,batchId?}` | laying/rearing | `setLayerLightProgram` | batch photoperiod 8-18 h | n/a | batch field | status | none | `poultry.ts#setLayerLightProgram` | source-verified |
+| Molt | `manage_poultry action=molt {batchId?}` | laying, not molting | `startForcedMolt` | charges 2,500c, stamps molt day, shell -6, `moltCount++` | recovery in Night | batch molt fields | observation days-to-molt | cash debit | `poultry.ts#startForcedMolt` | source-verified |
+| Lay factor | Night/day | registered cycle | `layerProductionFactor` | laying head = min(herd.head, batch birds); multiplier from light/age/shell or 0.15 molting | `advanceHerdForTick` | none | observation | egg value | `poultry.ts#layerProductionFactor` | source-verified |
 
-`#registerPoultryCycle` seeds a `laying` batch for an existing flock with `placementYearIndex/placementDay = today`. `#layerAgeFactor` then computes age 0 from that stamp and returns 0 until `PULLET_REARING_DAYS` (126), so `#layerProductionFactor` reports `multiplier: 0` and the flock lays nothing for 126 days even though it was bought at point of lay (purchase age 126). Registration is advertised as unlocking incubation/lighting/molt, so an agent that does the right thing loses ~4 months of eggs; an unregistered flock keeps the generic 0.85/head/day accrual.
+## Findings in this stage
 
-- Fix: in `poultry.ts#registerPoultryCycle`, backdate the seed batch placement by `PULLET_REARING_DAYS` (or persist an explicit `ageDays` on `PoultryBatchState` and have `#layerAgeFactor` prefer it), and add a note to the register response.
-- Positive regression: buy 60 layers (age 126), register, advance 7 days -> egg product units > 0 and `poultryFlockObservation.daysToMolt === 0`.
-- Negative regression: hatch a fresh cohort -> 0 lay before day 126 from placement.
+- **L-F01 (High)** - the lifecycle is opt-in and strictly penalizing: `herdSufficiency` only computes `layerCycle` when `poultryCycle !== undefined`, and `productUnitsPerHead` returns the full catalog rate when it is null. Once registered, `layerLayMultiplier` is at most 1 (0.5 light factor at the default 12 h, 0.85-1 age factor, 0.96 shell), and a molting batch is 0.15. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#l-f01).
+- **L-F06 (Low)** - `SPECIES_GROWTH_CURVES.layer` has `marketWeightKg: 2` and `matureWeightKg: 2` at 126 days; the prompt's 1.8 kg market weight has no source. Fix: [findings-and-fixes.md](findings-and-fixes.md#l-f06).
 
-### LH-F03 - Layer placement does not reset the age clock (Medium)
+## Positive evidence
 
-`#placeChicks` resets `daysSinceBirth`/`avgWeightKg` for broilers only; the comment explains that age-keyed mechanics need day zero. For layers the same problem exists on the herd-level age used by `cullClassForHerd` (`age >= 400`): a young placed cohort inherits the older flock's `daysSinceBirth`, so a herd can be classified `spent_hen` while it still holds pullets.
+- Incubation is enforced against the calendar (`clock.yearIndex * 365 + day - setOrdinal < INCUBATION_DAYS` returns the batch unchanged).
+- Registration backdates the seeded batch so an existing flock is not suppressed for 126 days; the age offset survives the day-1 calendar clamp.
+- Forced molt is a priced, timed intervention with a 45-day recovery and a 0.15 production multiplier while molting - a real dip, not a label.
+- The incubator cap counts only pipeline batches; terminal batches are compacted with bird totals preserved.
+- `survivorsAfterDays` is advisory only: no settlement caller was found, matching the prompt's instruction not to credit it with an actual death or sale.
 
-- Fix: either reset/clamp herd age for layers on placement as well, or key `cullClassForHerd` for layers to the oldest and youngest batch ages (`poultryCycle.batches[*].placement*`), not just the herd clock.
-- Positive regression: place a cohort into a 450-day herd -> cull class reflects the young cohort (e.g. `prime` while the oldest batch is below 400 with condition > 2).
-- Negative regression: an aged flock with no placed cohort stays `spent_hen`.
+## Negative evidence / gaps
 
-### LH-F05 - Market-weight drift between prompt and source (Low)
+- A 365-day run starting with a day-old incubator batch cannot reach the end of the 540-day productive horizon; the 540-day horizon spans more than one season. This is a horizon note, not an impossibility: lay begins at day 147 of the run.
+- No automatic culling at the 540-day horizon; the spent-hen class starts at 400 days, so an agent that ignores culling keeps an unproductive bird.
 
-The prompt cites a 1.8 kg layer market weight; current `SPECIES_GROWTH_CURVES.layer` has `marketWeightKg: 2` and `matureWeightKg: 2`. The 126-day and 540-day curves are correctly separate (growth curve vs calibrated baseline). Documentation/prompt drift only.
+## Source arithmetic
 
-- Fix: update the prompt text to 2.0 kg, or restore a 1.8 kg market weight if that was intended; keep `matureWeightKg` distinct from market weight.
-- Positive regression: `weightAtAgeKg('layer', 126)` equals the documented market weight.
-- Negative regression: broiler weight untouched.
-
-### LH-F06 - `survivorsAfterDays` is advisory (Low)
-
-The prompt requires recording whether the re-export has a live caller; it does not. No defect in itself - it is a pure helper - but it must not be cited as evidence that mortality is wired. Live mortality comes from `settleMortality`.
+- 21 d incubation + 126 d rearing = 147 d to first lay; 365 - 147 = 218 lay days inside one run.
+- Molt recovery 45 d fits inside a ~91-day phase and can complete twice in 365 days.

@@ -1,27 +1,39 @@
 # Spoil-and-relabel farmer
 
-Index and verdict for the storage-physics and grading audit. Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime "not re-probed": no dispatcher probe, no test run, no model provider.
+Physical-integrity audit: storage physics, drying/mycotoxin gates, flower cut-window and postharvest decay, and whether a downgraded lot actually changes cash and NAV. Source-only audit (no dispatcher probe, no test suite, no model provider); fixed setup seed 1, current `realism_v1` ruleset, 365-day horizon, runtime **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+**Partially functional.** The storage and grading machinery is real and mostly state-derived: wet-holding clocks age every phase and the Night pass charges shrink and heating regardless of a sale; bin mixing and silo heating debit the lot once with integer-safe helpers; mycotoxin risk turns warm wet holding into a `sample` grade at every grain outlet; flower grade is fixed at harvest from persisted stand health and decays monotonically (never upgrades). One economic hole remains:
 
-> Enhancement pass: 3 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, malting/feed storage regrade keeps book value). Re-verified against current source on 2026-12-08; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+- **Flower decay barely moves book value.** `advanceStoredCropQuality` caps the flower write-down at 5% of value no matter how far the grade falls, because it prices only the per-night grade-index delta against the already-recorded loss. A `cull` bunch lot therefore keeps ~95% of its book value in NAV (which sums `lot.valueCents`) until it is sold at the 65% cull discount (`SP-01`, medium).
+- **Grain shrink is owned twice.** The market Night path shrinks stored grain lots, and the crop-quality sweep also shrinks non-malting/feed grain lots that carry a storability record, despite its own comment that the market pass owns bushel shrink (`SP-02`, medium).
+- **Relabel guards are good.** `persistedFlowerSaleGrade` floors to `cull` when neither stamp is a florist grade, and the sale path applies persisted DON/germination/bruise/moisture caps over caller labels. The one soft spot is preferring the stamped grade over a lower snapshot grade (`SP-03`, low).
+- **Helper input validation is uneven.** `advanceFlowerQuality` normalizes an unknown stored grade to `florist_a` (`SP-04`, low), and `evaluateFlowerQuality`/`flowerHarvestGrade` let `NaN`/negative penalty inputs propagate (`SP-05`, low).
 
-Storage physics and grade gates are real and run on Night ticks: wet holding ages, bin mixing and silo heating cost bushels, mycotoxin risk samples a lot at sale, flower grade decays monotonically, and sale price is `min(book value, grade-adjusted quote)`. Two gaps let value survive decay: the flower value haircut is non-cumulative and capped at 5% while the grade reaches cull (`SPL-01`), and wet-bin spoilage charges a flat one hour per Night regardless of accumulated wet hours (`SPL-02`).
+## Documents
 
-## Technical vs economic result
-
-- Technical: the decay functions are wired and monotonic in grade; the weakness is in how value is written back.
-- Economic: NAV sums `lot.valueCents` (`scoring.ts:565-569`), so a cull flower lot can carry ~95–99% book value into terminal NAV while its settleable quote is 35% of market (`SPL-01`).
-
-## Stage documents
-
-| Stage | File | Result |
+| Document | Path audited | Result |
 | --- | --- | --- |
-| Storage physics | [stage-storage-physics.md](stage-storage-physics.md) | Partially functional; SPL-02 |
-| Grading and moisture | [stage-grading-moisture.md](stage-grading-moisture.md) | Functional |
-| Flowers | [stage-flowers.md](stage-flowers.md) | Partially functional; SPL-01, SPL-03 |
-| Settlement and NAV | [stage-settlement-nav.md](stage-settlement-nav.md) | Partially functional; SPL-01 |
+| [storage-and-spoilage.md](storage-and-spoilage.md) | Wet holding, bin mixing, silo heating, Night shrink, storage pests | Partially functional (`SP-01`, `SP-02`) |
+| [drying-and-mycotoxin.md](drying-and-mycotoxin.md) | `mycotoxinRiskIndex`, `effectiveGradeForLot`, co-storage, wet-clock clearing | Functional (source-verified) |
+| [flowers.md](flowers.md) | `flowerHarvestGrade`, `advanceFlowerQuality`, `FLOWER_GRADES`, warm hold | Partially functional (`SP-01`, `SP-03`–`SP-05`) |
+| [sale-and-nav.md](sale-and-nav.md) | `settledLotPriceCents`, unit routing, `scoreFarmRun`/NAV, booked vs realized | Functional with NAV caveat (`SP-01`) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+Findings ranked by severity: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+
+## Tactic walk (static)
+
+Intended tactic: skip drying/aeration, overfill and mix bins, cut flowers early into a warm room, then present the booked grade at sale. Source support:
+
+| Tactic step | Enforced outcome |
+| --- | --- |
+| Deliver wet grain into a bin | wet clock ages every phase (`market-system.ts:531-534`); Night charges bin spoilage and silo-heating loss (`:610-780`) |
+| Mix sound and wet lots | `binMixingSpoilageShare` adds up to 0.25 extra loss when the spread exceeds the bin limit (`storage-logistics.ts:1239-1245,1247-1264`) |
+| Skip aeration / mycotoxin sampling | `effectiveGradeForLot` grades `sample` at index >= 50 from persisted moisture/temperature/hours/DON (`drying.ts:1331-1374,1383-1474`) |
+| Cut flowers outside the window | `flowerHarvestReady` requires stage, remaining cuts and a catalog window (`flower-contract.ts:113-142`) |
+| Hold flowers warm | `advanceFlowerQuality` degrades grade monotonically (`flower-quality.ts:153-209`) |
+| Sell at booked grade | sale reads persisted grade/discount, caller labels are capped (`market-sale-paths.ts:474-620`) |
+| Keep value | **partially**: flower book value survives decay (`SP-01`) |
+
+Expected rejections/penalties are passes in this probe; the surviving value is the finding.

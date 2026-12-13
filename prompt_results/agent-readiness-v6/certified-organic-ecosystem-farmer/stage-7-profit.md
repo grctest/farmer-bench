@@ -1,28 +1,51 @@
-# Stage 7 - Profit
+# Stage 7 - Profit and repeatability
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+Can a fixed-seed 365-day year be reconciled through fees, records, registry costs,
+premiums, credits, program payments, clawbacks and sale revenue - and repeated?
+
+**Stage verdict: partially functional.** Technical support is functional; economic
+viability is **not established**.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-|------|--------|----------|-------|
-| Exposed | Pass | all revenue/cost paths are public tools | source-verified |
-| Reachable | Pass | certification, credits and programs are reachable as above | source-verified |
-| Executed | Pass | each path mutates persisted state through a real handler | source-verified |
-| Effective | Partial | organic 18% premium cannot be realised in 365 days (arithmetic) | source-verified |
-| Observable/recoverable | Pass | NAV via `scoreFarmRun` includes credit value (`scoring.ts`; `ecosystemCreditsNavCents`) | source-verified |
-| Settled/durable | Pass | fees, premiums, credits and clawbacks post once | source-verified |
-| Repeatable/economical | Not established | no fixed-seed run executed; economic result unknown | - |
+| Gate | Evidence | Class | Status |
+|---|---|---|---|
+| Cash in - sale revenue | certified premium is part of the sale price in six outlets (`resolveCertificationSale` callers) | source-verified | pass |
+| Cash in - ecosystem | `settle_ecosystem_credits` posts `cash` debit / `other_income` credit once (`advanced-systems.ts:2134`); Night auto-settle writes the same posting and settlement dates (`ecosystem-markets.ts:700-735`) | source-verified | pass |
+| Cash in - programs | `postFsaArcPlc` at Night (`lending-night.ts:132`); CRP rental (`finance-system.ts:189`) | source-verified | pass |
+| Cash out - certification | fee posts `marketing` debit / `cash` credit (`certification.ts:200`) | source-verified | pass |
+| Cash out - audits | fraud fine posts `fines` debit with cash and `accounts_payable` remainder (`settleCertificationFraudFines`) | source-verified | pass |
+| Cash out - records | record work has no separate cash posting; missing-record rework is priced in the verification tool (`scheduler-verification.ts:31`) | source-verified | pass |
+| Cash out - registry/program | enrollment/registry fees and program costs post before mutation (`ecosystem-markets.ts`, `programs.ts`) | source-verified | pass |
+| Clawback | pending clawback is derived and published (`ecosystemPendingClawbackCents`); a cancelled enrollment is reversed by the market path | source-verified | pass |
+| Inventory/NAV | ecosystem NAV counts only verified unsettled records (`ecosystemNavCents`); crop inventory, structures, land and debt flow through `scoreFarmRun` | source-verified | pass |
+| Invariants | `assertOperationsLogState`, `assertAdvancedSystemsState`, certification invariants | source-verified | pass |
+| Repeat cycle | a second filing year and a second credit record reset per year (`lastVerificationYearIndex`, year-keyed audit markers, contract-year records) | source-verified | pass |
+| Terminal state | unpaid obligations can escalate through the finance Night gates (payment failure/insolvency counters in `lending-night.ts#covenantsNight`) | source-verified | pass |
+| Economical - margin | no certification/ecosystem enterprise margin view exists; the agent reconciles accounts by hand | source-verified | **gap (F09-01 economic)** |
+| Economical - fixed seed | no fixed-seed certified + ecosystem 365-day run exists or was executed | not established | not verified |
 
 ## Trace
 
-- **Revenue:** certified crop premium (`resolveCertificationSale`), ecosystem credit settlement (`settle_ecosystem_credits` and Night auto-settle), FSA ARC/PLC payment (`postFsaArcPlc`), CRP rental (`crpRentalNight`), grants.
-- **Costs:** certification fee (`certification.ts:193-209`), registry fee (`advanced-systems.ts:1660-1679`), record labour (priced missing-record path), fraud/clawback fines (`certifications.ts:592`, `programs.ts:1232-1249`).
-- **Receivables/inventory/NAV:** FSA receivable haircut (`fsaReceivableValuation`, `programs.ts:432`), ecosystem NAV (`ecosystemCreditsNavCents`), inventory and cash from settlements.
-- **Second cycle:** a second field-year requires new records and a new ecosystem record; the stacking guard prevents double-claiming the same field-year.
-- **Source symbols:** `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents`, `src/farmbench/engine/programs.ts#postFsaArcPlc`.
-- **Evidence class:** source-verified.
+- Public tools: `apply_certification`, `log_certification_record`,
+  `enroll_ecosystem_market(_season)`, `verify_ecosystem_credits`,
+  `settle_ecosystem_credits`, `cancel_ecosystem_enrollment`, `apply_grant`,
+  `file_acreage_report`, `close_program_documents`, `sell_spot`/`sell_direct`.
+- Engine: `resolveCertificationSale`, `auditCertificationsNight`,
+  `ecosystemCreditPaymentCents`, `ecosystemNavCents`, `postFsaArcPlc`,
+  `crpRentalNight`, `scoreFarmRun`.
+- Scheduler/Night: `settlementSweepsNight`, `crpRentalNight`, finance-system
+  settlement.
+- Persisted state: certifications, records, ecosystem records, programs funds,
+  ledger, inventory.
+- Ledger/NAV: as tabled above.
 
 ## Economic result
 
-Not established. The only in-season certification premium is `organic_transitional` at 9%; the 18% organic premium is unreachable (F09-01). Ecosystem credits and FSA/CRP payments are reachable but their magnitude depends on the opening state and market prices, which were not re-probed. The stage is **partially functional**: all flows exist, but the persona cannot rely on the flagship organic premium and no profitability claim is made.
+- **Technical support:** the compliance/credit loop is reachable, auditable and
+  settles once; the in-season organic premium is not reachable (F09-01).
+- **Economic viability:** **not established.** In a 365-day run only the 9%
+  transitional premium is reachable, while organic fees and multi-year records yield
+  no in-run premium; ecosystem and program payments exist but no fixed-seed run
+  reconciles their return against fees, and no margin view exists. One seed or a
+  reference run would not establish it.

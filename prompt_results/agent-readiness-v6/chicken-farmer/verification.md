@@ -1,71 +1,77 @@
-# Verification record — chicken farmer
+# Verification
+
+## Fixed evidence setup
+
+- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified
+  farm". Horizon: 365 days.
+- No dispatcher probe, harness run, `bun test`, full check chain or live model provider was
+  used. Runtime behaviour is **not re-probed**; every claim is **source-verified** from the
+  current tree.
+- No mount errors were encountered while reading this project.
 
 ## What was verified
 
-- `manage_poultry` is a single provider-visible registry entry with all six actions and both snake_case/camelCase required alternatives in the exported schema (`src/farmbench/tools/registry/poultry.ts:23-151`).
-- `advanceHatcheryNight` and `advanceLayerProgramNight` have live Night callers in `src/farmbench/engine/labor-system.ts:503-504`.
-- `layerProductionFactor` is consumed by the herd tick (`src/farmbench/engine/livestock-tick-helpers.ts:344-347`, `:542-550`).
-- The seeded-batch zero-lay defect (CHK-A) is derivable from `registerPoultryCycle` stamping placement at registration and `layerAgeFactor` returning 0 below 126 days.
-- `set_eggs` overcharge (CHK-B) is derivable from the planning loop cap versus the `totalEggs`-based charge.
-- Layer/broiler processing maps to `spent-hens`/`meat-chicken` (`src/farmbench/engine/animal-enterprises.ts:149-150`).
+- Poultry engine in full: `src/farmbench/engine/poultry.ts:1-1132` (constants, register,
+  incubator, hatch, place, light, molt, multipliers, floor eggs, Night programs, alerts,
+  observation, next actions).
+- Poultry tool: `src/farmbench/tools/registry/poultry.ts:1-279` (schema and every action).
+- Night wiring: `src/farmbench/engine/labor-system.ts:540-660` (domain pass order,
+  owner-only branch), `src/farmbench/engine/systems.ts:204`.
+- Production consumption: `src/farmbench/engine/livestock-tick-helpers.ts:470-560`;
+  `src/farmbench/engine/livestock-tick.ts:1540-1640`.
+- Acquisition: `src/farmbench/tools/livestock/registry-livestock-sales.ts:1854-2140`,
+  `:1660-1730` (caps), `:240-330` (egg sale stages).
+- Egg/sale path: `src/farmbench/tools/livestock/registry-livestock-sales.ts:477-780`;
+  `src/farmbench/engine/markets.ts:786-870`.
+- Health/breeding gates: `src/farmbench/engine/livestock-sale-gate.ts:100-200`, `:476`.
+- Housing and constants: `src/farmbench/engine/housing.ts:1-140`;
+  `src/farmbench/engine/livestock-constants.ts:27-70`.
+- Growth curves: `src/farmbench/engine/livestock-growth.ts:40-150`.
+- Catalog rows: `src/farmbench/catalog/data/animals/animals.json` (layer/broiler),
+  `src/farmbench/catalog/data/products/livestock.json` (eggs/meat-chicken/spent-hens).
+- Chores: `src/farmbench/tools/registry/species-husbandry.ts:25-90`;
+  `src/farmbench/engine/species-husbandry.ts:175-330`, `:800-950`;
+  capacity comparison `src/farmbench/tools/registry/animal-care.ts:420-510`.
+- Orientation surfaces: `src/farmbench/tools/registry/profit-levers.ts:1-80`;
+  `src/farmbench/engine/profit-opportunities.ts:170-173`, `:569-573`;
+  `src/farmbench/engine/observe.ts:3325`, `:3782`.
 
-## What was NOT verified
+## What could not be verified
 
-- No dispatcher probe, no model provider, no `bun test`, no check chain, no `lat` CLI (not installed). Runtime is **not re-probed**.
-- The full availability predicate table (`availableToolsForState`) for every poultry action.
-- End-to-end sale settlement and NAV across all outlets.
-- Persona economics: no fixed-seed layer/broiler-only margin exists (CHK-01 historical).
+- The actual seed-1 365-day chicken run: realized lay rate, mortality, egg grades, sale prices, cash and NAV. No runtime probe was authorized.
+- The full `manage_livestock` feed/water/collect handlers and the `process_livestock` payout internals were only read at their registration and key branches, not line by line.
+- The `get_herd_status` generated handler (no explicit invoke in the entry) was verified as registered only.
+- `run_herd_diagnostic` and `schedule_health_programme` were verified as registered; their poultry effects were not traced.
 
-## rg / grep queries used
+## Queries used
 
-- `layerProductionFactor|poultryCycle|advanceLayerProgramNight|advanceHatcheryNight` (src/farmbench)
-- `layerCycle` (src/farmbench)
-- `dozen|EGGS_PER|eggs.*12|spent-hens|meat-chicken` (src/farmbench, *.ts)
-- glob for `**/{agent-readiness,remediation-state,code-quality-improvements,navigation}.md`
+- `grep` over `src/farmbench` for `poultryToolEntries`, `registerPoultryCycle`,
+  `advanceHatcheryNight`, `advanceLayerProgramNight`, `layerProductionFactor`,
+  `createLaborSystem`, `layerLayMultiplier`, `layerAgeFactor`, `startForcedMolt`,
+  `floorEggDegradationFor`, `collectableEggUnits`, `broodinessSuppressionFor`,
+  `productUnitsPerHead`, `HERD_HOUSING_CAPS`, `HERD_CAPACITY_CAPS`,
+  `HERD_MIN_CAPACITY_CAPS`, `SPECIES_GROWTH_CURVES`, `buyLivestock`, `sellLivestockProduct`,
+  `speciesForLivestockProduct`, `livestockSaleGate`, `lienSaleGuard`,
+  `perform_species_chore`, `husbandry_task`, `process_livestock`, `send_to_processing`,
+  `sell_product`.
+- Direct reads of the cited files and of the listed `lat.md` sections.
+- `lat search` / `lat locate` returned no sections in this workspace during the run, so
+  direct reads and `grep` were used instead.
 
-## Evidence summary
+## Evidence-class summary
 
-| Class | Use |
-|---|---|
-| source-verified | registry/schema, Night callers, production multiplier, seeding bug, overcharge |
-| committed-artifact | `lat.md/livestock.md`, `lat.md/livestock-systems.md` design statements |
-| runtime-probed | none |
-| historical | CHK-01 open economic item |
+| Class | Count |
+| --- | --- |
+| source-verified | all 8 findings |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
 
-## Fixed setup
+## Notes on the prompt's "current implementation notes"
 
-Seed 42, current ruleset (`realism_v1`, `individual`), opening scenario "standard diversified farm", horizon 365 days.
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (read/grep only; no bash, no test run, no
-dispatcher, no model provider, no lat CLI):
-
-- CHK-A **confirmed**: seeded laying batch still placed at registration
-  (`poultry.ts:147-165`); `layerAgeFactor` still 0 below 126 days (`:486-504`),
-  consumed by `layerProductionFactor` (`:507-535`) and the tick
-  (`livestock-tick-helpers.ts:542-550`).
-- CHK-B **confirmed**: planning loop capped by `MAX_POULTRY_BATCHES`
-  (`poultry.ts:219-228`) but charge uses `totalEggs` (`:229`).
-- CHK-C **confirmed**: status calls `layerLayMultiplier(batch)` without a clock
-  (`registry/poultry.ts:249`) while the tick passes `clock`
-  (`livestock-tick-helpers.ts:344-347`); `layerAgeFactor` returns 1 without a
-  clock (`poultry.ts:490-496`).
-- CHK-D **confirmed**: the four names exist only under `latest_plans/archive/`,
-  not `lat.md/` (glob).
-- NEW-01 **added**: actionable poultry batch alerts (placement, hatch, molt,
-  shell, light) omit `enablingTool` although the alert type supports it and two
-  other poultry alerts set it (`poultry.ts:723-815`, `observe-views.ts:3414`).
-- Molt lifecycle re-checked: `moltDay` is cleared after `MOLT_RECOVERY_DAYS`
-  (`poultry.ts:667-683`), so the temporary 0.15 multiplier is not permanent.
-
-Grep/read queries used: `moltDay`; `poultryAlerts`; `advanceHatcheryNight`;
-`layerLayMultiplier|layerAgeFactor|layerProductionFactor`;
-`setIncubatorEggs|MAX_POULTRY_BATCHES`; glob for
-`**/{agent-readiness,remediation-state,code-quality-improvements,navigation}.md`
-and `latest_plans/archive/*.md`; direct reads of `poultry.ts` (register, set_eggs,
-hatchery, layer program, alerts), `registry/poultry.ts` status slice and
-`livestock-tick-helpers.ts` production slice.
-
-Evidence classes: every enhancement-pass claim is **source-verified**; no runtime
-evidence was produced. Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new.
+The prompt lists `poultryNextActions`, `poultryFlockObservation` and
+`procedureAdjustedSaleCents` as new symbols: all three exist
+(`src/farmbench/engine/poultry.ts:999`, `:1056`;
+`src/farmbench/engine/livestock-sale-gate.ts:151`). It also lists CHK-01 (no fixed-seed
+layer/broiler-only margin) as still open; this audit confirms that no fixed-seed margin
+exists and reports it in stage 8.

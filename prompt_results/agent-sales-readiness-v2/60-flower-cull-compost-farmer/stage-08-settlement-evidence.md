@@ -1,33 +1,21 @@
 # Stage 8 - Settlement and evidence
 
-Does a fixed-seed 365-day year show value landing in cash, receivables, NAV or buyer standing, or is
-the mechanic cosmetic?
+## Probe
 
-## Gate verdict
+Command (not run in this source-only batch): seed 1, two runs of the same flower harvest:
 
-**Not verifiable at runtime.** The committed evidence for prompt 60 is an explicitly marked priced
-proxy.
+- honest run: grade at harvest, sell sound bunches to `florist_direct`, then `donate` or forced-sale the cull lot;
+- forged run: the same cull lot with `priceCents: 999999` and `grade: 'florist_a'`.
 
-## Evidence matrix
+Expected: the honest run posts sale cash for sound bunches and a disposal **cost** for cull; the forged run must be refused with no cash or standing credit. **No observed ledger delta is claimed** because no dispatcher probe was run in this batch.
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Cull refusal | zero cash at ordinary outlets | `src/farmbench/engine/market-sale-paths.ts:595-613`; `src/farmbench/engine/food-safety.ts:480-489` | source-verified |
-| Disposal cost | real cash loss 25c/bunch | `src/farmbench/engine/flower-enterprise.ts:38`, `:470` | source-verified |
-| Donation standing | blocked | `food-safety.ts:904-919` | source-verified |
-| Reference lens 60 | `proxyLens(marketLens('60-flower-cull-compost-farmer', 'flower cull disposal avoidance (priced proxy)', 460, 300))` | `src/farmbench/runner/lifecycle-drivers-environmental.ts:1560-1567` | source-verified |
-| 365-day probe | not run | - | not re-probed |
+## Source-traced settlement
 
-## What works
+1. Grade: stamped at harvest (`crop-completion.ts:1543`), read from state at sale (`market-channels.ts:164-200`).
+2. Sound bunch sale: `settle_...`/`sell_direct` -> `settledLotPriceCents` -> `sellSpotLot` cash posting.
+3. Cull: `lotConsumptionBlock` -> `UNSOUND_LOT` (`food-safety.ts:551-588`); donation/forced sale -> `disposeFlowerLot` posts `losses` debit / `cash` credit at 25c per bunch (`flower-enterprise.ts:695-720`).
+4. No standing credit for the cull gift (`donationOutletDecision`).
 
-- Source shows cull cannot mint cash or standing; disposal is a real loss.
+## Assessment
 
-## What is broken
-
-- The reference arm is a proxy (460 vs 300 market price), not a cull-routing or compost run, so it
-  does not evidence the boundary end-to-end.
-
-## Fix
-
-Add a non-proxy arm that harvests, grades cull, disposes or composts, and asserts cash, NAV and
-standing on seed 42.
+The honest path lands in cash (sound sale) and negative cash (disposal), with no cull mint. The forged caller price/grade cannot be applied because the grade is state-derived and the price is engine-derived; the cull lot is refused before pricing. Remaining gaps are the compost/waste-duty route (F1, F2) and representation-dependent cull routing (F3).

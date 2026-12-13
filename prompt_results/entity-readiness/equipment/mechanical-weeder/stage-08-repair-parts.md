@@ -1,34 +1,30 @@
-# Stage 8 — Repair and parts
+# Stage 8: Repair and parts
 
-**Question:** Does the repair surface expose full/express/yard paths with an exact schema, consume nothing on rejection, and restore condition/hours to the quote?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial (prompt drift) | source-verified |
+Verdict: **Functional**.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Repair schema vendor/express/conditionGain | `repairToolEntries` `machinery-repair.ts:43` | source-verified | Pass |
-| Parts 0/5/2; downtime base 2 or 4 | `repairPartsDelayDays` `machinery.ts:980`; `repairDowntimeDays` `:994` | source-verified | Pass |
-| Express ×1.5, −1 day; yard half cash, −1 day | `repairQuoteCents` `:1025`; `machinery-repair.ts:277` | source-verified | **Drift** |
-| Yard skill ≥0.5, 4 crew-hours | `machinery-repair.ts:136`, `:30` | source-verified | Pass |
-| Rejection consumes nothing | early returns | source-verified | Pass |
-| Restored condition matches quote | `repairMachine` | source-verified | Pass |
+| Trace element | Evidence |
+|---|---|
+| Public tool/action | `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `:51-90`). |
+| Schema | `machineId`, `conditionGain` 1-100 default 20, `vendor` `dealer|yard`, `workerId`, `express`. |
+| Quote | `src/farmbench/engine/machinery.ts#repairQuoteCents` (`:1078-1090`); yard halves labour and adds stocked parts (`#machineRepairQuote`, `:1180-1229`). |
+| Downtime | `#repairDowntimeDays` (`:1047-1075`): 2/4 base, + 0/5/2 parts delay, −1 express, −1 yard, floor 1. |
+| Paths | Dealer, dealer express, yard (stocked parts, skill ≥ 0.5, 4 crew hours, half cash). |
+| Rejection safety | Gates before any write (`machinery-repair.ts:90-350`). |
+| Idempotency | `repairCompletionKey`, `applyIdempotentRepair`, once-keyed ledger. |
+| Persisted state | `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `workshopJobId`, `repairResumeWorkOrderIds`, `lastRepairKey`. |
+| Observation | `get_machinery_status` repair fields. |
+| Ledger / NAV | `repairs` debit, `cash` and `inventory` credits; NAV from condition. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-`repair_machine` → quote/downtime → `repairMachine` → out-of-service/readyTick → ledger → invariants.
+All three paths are reachable through one exact schema; a rejected quote
+consumes nothing; an accepted job restores the quoted condition after the
+quoted downtime. The brief's "parts at 0/5/2" is the downtime delay, not a
+parts price.
 
-## Specifics and gaps
+## Gaps
 
-- Prompt describes "2/4 days plus parts delay"; the current formula also subtracts a day for express and yard.
+None.

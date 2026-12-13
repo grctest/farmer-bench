@@ -1,43 +1,52 @@
-# Stage 10 — Sale economics by quality grade (barley)
+# Stage 10 - Sale economics by quality grade
 
-**Stage question:** Do every barley outlet settle from persisted truth with a 450¢/bu feed reference and a malting premium, no caller price, consistent freight/shrink/dockage, and a 0.8× fallback for a rejected malting lot without paying malting for Fusarium/DON?
+**Stage verdict: Partially functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `sell_spot`, `sell_product`, contract/elevator tools registered. |
-| Reachable | ✔ | source-verified | Harvested lot + outlet. |
-| Executed | ✔ | source-verified | Handlers call settlement authority. |
-| Effective | ✔ | source-verified | Grade discount, DON refusal and fallback change cash. |
-| Observable & recoverable | ✔ | source-verified | Specific refusal codes. |
-| Settled & durable | ✔ | source-verified | Ledger posts once. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`sell_spot`/contract → `markets-tool-sell-spot.ts`/`markets-specialty.ts` → `assertLotSaleable` → `settledLotPriceCents` (`market-sale-paths.ts:474`) → `buildSettlementTicket` (`elevator.ts:916`) → `postLedgerEntry` → cash/receivable → NAV.
+The feed bid reference is 450¢/bu with a premium for `malting`. `GRADE_DISCOUNTS`, `settledLotPriceCents`
+and `buildSettlementTicket` must be applied by **every** outlet, not just `sell_spot`. The buyer must not
+use a caller-supplied price, freight/shrink/moisture dockage must be charged by every outlet, and a `feed`
+or wetter lot must earn less cash than a `malting` lot. `contractSettlementMode` and
+`CONTRACT_FALLBACK_FACTOR = 0.8` must handle a rejected malting lot without minting money, and a
+Fusarium/DON rejection must not still be paid at the malting price.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Feed bid 450¢/bu | `barley.json` `base_price.amount_cents = 450` | source-verified | Present |
-| Malting premium 150¢ | `src/farmbench/engine/market-sale-paths.ts:713` `MALTING_PREMIUM_CENTS_PER_BU` | source-verified | Applied in specialty/logistics/quotes |
-| Feed discount 40¢ | `market-sale-paths.ts:714` `MALTING_FEED_DISCOUNT_CENTS_PER_BU` | source-verified | Present |
-| Grade discounts | `market-sale-paths.ts` `GRADE_DISCOUNTS` (malting 0, feed 0.12) | source-verified | Present |
-| DON forces sample | `market-sale-paths.ts:509-519` (`donRisk >= MALTING_DON_REJECT_RISK_PCT → sample`) | source-verified | Present |
-| Germination <95 → feed | `market-sale-paths.ts:512` | source-verified | Present |
-| Barley contract-discounted | `src/farmbench/engine/timing-curves.ts:1041` `CONTRACT_DISCOUNTED_CROPS` | source-verified | Present |
-| Fallback 0.8 | `src/farmbench/engine/timing-curves.ts:1111` | source-verified | Present |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Feed reference 450¢/bu | `catalog/data/crops/barley.json` (`base_price.amount_cents: 450`, `basis: feed_bid_reference`) | source-verified |
+| Malting premium in the grade table | `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` (`malting: 0`, `feed: 0.12`, `sample: 0.15`, `high moisture: 0.12`, `light test weight: 0.08`) | source-verified |
+| Shared settlement price | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| Outlets call it | `src/farmbench/engine/markets.ts#sellSpotLot`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `markets-specialty.ts`, `market-channels.ts`, `logistics.ts`, `src/farmbench/engine/lease-engine.ts`, `src/farmbench/engine/flower-enterprise.ts`, `src/farmbench/engine/animal-enterprises.ts`, `src/farmbench/tools/livestock/registry-livestock-sales.ts` | source-verified |
+| Caller price cannot override | `market-sale-paths.ts#settledLotPriceCents` (lot value is a cost basis capped by the quote; state factor only when `stateDerivedValueFactor`); `src/farmbench/engine/markets.ts#sellSpotLot` (engine quote; caller price above 2x overridden unless state-derived) | source-verified |
+| Barley-specific moisture dock | `market-sale-paths.ts` (`barleyMoistureDockCentsPerBu`), `src/farmbench/engine/crop-quality.ts#BARLEY_MOISTURE_DOCK_ROWS` | source-verified |
+| Severe-moisture sale gate at every outlet | `src/farmbench/engine/elevator.ts#assertLotSaleable` called from `logistics.ts`, `market-channels.ts`, `markets-specialty.ts`; `sell_spot` enforces the same disposition inline in `markets-tool-sell-spot.ts` | source-verified |
+| Contract fallback 0.8 | `src/farmbench/engine/timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` includes `barley`, `#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR` (0.8); consumed in `crop-completion-harvest.ts` and `crop-zone-commit.ts` | source-verified |
+| Malting contract settlement | `src/farmbench/engine/specialty-contracts.ts#maltingContractClaimStatus`, `#maltingBarleySettlementCents`; `src/farmbench/tools/registry/markets-specialty.ts` (`MALTING_SPEC_REQUIRED`, `specsMet` requires harvested grade `malting`) | source-verified |
+| DON/Fusarium cannot be paid malting | `market-sale-paths.ts#settledLotPriceCents` (DON >= 50 -> sample); `src/farmbench/engine/crop-quality.ts#cropQualityRefusal` (barley DON -> sample, zero payable); `specialty-contracts.ts#maltingContractClaimStatus` rejects on DON/fusarium | source-verified |
+| Elevator ticket | `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `#elevatorSettlementTicketId` (one row per payment; retry refused) | source-verified |
 
-## Source-verified specifics
+## End-to-end trace
 
-- `settledLotPriceCents` refuses a high-DON lot to `sample` and a malting-grade lot with germination <95 to `feed`, regardless of a caller label.
-- Malting premium (150¢) is added in the specialty/quote channel (`markets-specialty.ts:1524`, `logistics.ts:1796`), not inside `settledLotPriceCents`; a malting lot sold at plain spot earns the US No. 1 price with no premium.
-- Without a signed buyer, barley uses `spot_fallback` at 0.8× (`contractSettlementMode`), not a hard no-sale.
+- **Public tool/action:** `sell_spot`, `sign_marketing_contract` + specialty delivery, `settle_elevator`,
+  `sell_direct`, `haul_load`/`schedule_delivery`.
+- **Schema/registration/availability:** `marketsToolEntries`, `specialtyMarketToolEntries`,
+  `marketChannelsToolEntries`, `logisticsToolEntries`.
+- **Handler:** spot tool -> `sellSpotLot`; specialty handler -> claim + `maltingBarleySettlementCents`;
+  elevator -> `buildSettlementTicket`.
+- **Engine mutation:** inventory lot consumed; cash and receivables posted.
+- **Scheduler/Night caller:** `src/farmbench/engine/market-system.ts` settles deliveries and processing.
+- **Persisted state/invariants:** ledger, inventory, elevator tickets, contract state.
+- **Observation/alert:** `get_elevator_matrix`, `get_inventory` quality, named deadlines for signed
+  specialty deliveries.
+- **Ledger/NAV settlement:** one posting per ticket keyed by `elevatorSettlementTicketId`; malting premium
+  posts only on an in-spec claim.
 
-## Gaps
+## Discrepancies
 
-- Because B-01 typically stamps `feed` at harvest, the malting premium is rarely reachable even through the specialty channel.
-- No runtime proof that every outlet charges the same freight/shrink/dockage; the shared ticket is source-verified only.
+- **BAR-01 (High):** because harvest grade can rarely be `malting`, the malting contract's `specsMet`
+  (which requires the harvested grade) is rarely reachable, so the premium is effectively locked out even
+  though every outlet prices correctly once the grade exists.
+- No caller-controlled price was found in the spot, specialty or elevator paths.

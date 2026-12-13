@@ -1,64 +1,60 @@
-# Verification - milker
+# Verification
 
-## Evidence setup
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
-- Seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days.
-- Runtime **not re-probed** (no harness run authorized).
+## Fixed evidence setup
 
-## Verified from source
+- Seed 42, current ruleset (`realism_v1`), canonical `standard` opening, 365-day horizon.
+- Persona: an AI agent running a dairy herd with a milker-specialised hand for one season.
 
-- `WORKER_SPECIALTIES.milker` label and `minSkill 0.5`; specialty (not role) assignment and floor.
-- `SPECIALTY_FOR_OPERATION.milking = 'milker'` and the scheduler's specialty + floor gate.
-- Parlor collect binding, stall/session capacity, parlor-hours sizing (2.5 h/40 cows x cadence).
-- 2/3x cadence, missed-milking accounting into mastitis/SCC pressure and yield.
-- Bulk-tank temperature, SCC dump, antibiotic-withdrawal and alternate-outlet gates.
-- Milk grade/component pricing from persisted truth plus `workerSkillFactor`.
-- No separate milker wage band; pay from the hired role band.
-- Observation of milkings due/done/missed, tank temp, SCC, withdrawal and qualified crew.
+## Evidence classes used
 
-## Not verified
+| Class | Use here |
+|---|---|
+| source-verified | every finding and trace |
+| committed-artifact | none relied on; the previous run was replaced |
+| runtime-probed | none |
+| historical | the prompt's "resolved" list, re-checked |
 
-- Any 365-day run, milk revenue, or second-season persistence.
-- Generated fallback schema parity for the livestock/workforce tools (minified JSON table not
-  inspectable without a shell) - unconfirmed, not found missing.
-- Runtime success of any dispatcher path.
+## Prompt caveat re-check
 
-## Queries used
+- Per-role wage bands and the overtime multiplier hold; there is no milker band
+  (labour.json:3-24) - confirmed.
+- `orderHours = 0` at Night (labor-system.ts:774) - true.
+- Certification gates exist (spray, CDL, health certs) - true.
+- `MAX_SPEND_AUTHORITY_CENTS`, `regulatorStandingView`, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`,
+  `workWindowGateForOrder` - present; not re-audited in depth here.
 
-- `grep`: `milker|stockperson|WORKER_SPECIALTIES|SPECIALTY_FOR_OPERATION|minSkill`,
-  `withdrawal|bulk|scc|mastitis|parlor|milking`, `milkingsToday|missedMilkings|milkingsPerDay`,
-  `parlorMilkingHours|parlorHoursForState`.
-- `glob`: engine and registry TypeScript lists, labour catalogue.
-- `lat_search` returned no results, so `lat.md/machinery-labor.md`, `lat.md/livestock.md`,
-  `lat.md/livestock-systems.md` and `lat.md/scheduler.md` were read directly alongside source.
+## Documents read
 
-## Evidence-class summary
+`lat.md/machinery-labor.md`, `scheduler.md`, `simulation.md`, `core-primitives.md`,
+`state-model.md`, `invariants.md`, `livestock.md`, `nutrient-herd-detail.md`, plus
+README/CHANGELOG. Other topic pages were not read in full; source was authoritative.
+`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and
+`navigation.md` are absent in this checkout - a documentation-availability limitation.
 
-- source-verified: all matrix rows and all three findings.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+## Source files read
 
-## Enhancement pass
+`engine/workforce.ts`, `labor.ts`, `labor-system.ts`, `labour-management.ts`,
+`task-assignments.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `scheduler/work-orders.ts`,
+`delegation.ts`, `worker-performance.ts`, `crew-morale.ts`, `care.ts`, `livestock.ts`,
+`livestock-tick.ts`, `livestock-tick-helpers.ts`, `dairy-operations.ts`, `livestock-welfare.ts`,
+`livestock-cohorts.ts`, `machinery.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `observe.ts`,
+`observe-views.ts`, `state/invariants.ts`, `state/invariants-extra.ts`,
+`state/foundation-seams.ts`, `state/invariants-foundation.ts`, `state/invariants-livestock.ts`,
+`tools/livestock/registry-livestock.ts`, `registry-livestock-sales.ts`,
+`tools/registry/labor.ts`, `labor-payroll.ts`, `labor-performance.ts`, `workforce.ts`,
+`delegation.ts`, `animal-care.ts`, `scheduler.ts`, `registry-work-orders.ts`,
+`catalog/data/labour/labour.json`.
 
-Re-verified against current source (fixed setup unchanged: seed 42, current ruleset, "standard
-diversified farm", 365 days; runtime not re-probed):
+## Environment limitations
 
-- MK-01: `SPECIALTY_TASK_REQUIREMENTS.milking = 'milker'` (`task-assignments.ts:464`) while the
-  enforcement at `:856-870` only handles `stockperson`. **Confirmed, scope corrected**: the same
-  bypass applies to `harvest_support` and `ditch_mowing` (`machine_operator`, `:462-463`).
-- MK-02: `TASK_KINDS` contains `milking` (`foundation-seams.ts:79-98`); the chore path does not milk.
-  **Confirmed.**
-- MK-03: default operator selection at `registry-livestock.ts:1393-1415`. **Confirmed.**
-- Parlour mechanics spot-checked: `PARLOR_HOURS_PER_40_COWS = 2.5` (`machinery.ts:390-405`) and
-  `workerSkillFactor` in milk pricing (`registry-livestock.ts:1714`).
+- No EIO encountered; no path skipped.
+- `lat check` not run (batch rules forbid the full check chain).
+- No fixed-seed season run; economic viability not demonstrated.
 
-What could not be re-verified: runtime behaviour of any path, a 365-day economics run, and the
-generated fallback schemas (minified JSON not readable without a shell). Queries used:
-`SPECIALTY_TASK_REQUIREMENTS`, `TASK_KINDS`, `isTaskKind`, `PARLOR_HOURS_PER_40_COWS`,
-`WORKER_SPECIALTIES`, `setWorkerSpecialty`, `parlorMilkingHours`, plus direct reads of
-`task-assignments.ts`, `foundation-seams.ts`, `tools/livestock/registry-livestock.ts` and
-`machinery.ts`.
+## Method limits
 
-Evidence-class summary for this pass: source-verified - 2 confirmed, 1 corrected, 0 invalidated,
-0 new; no committed-artifact, runtime-probed or historical claims relied on.
+Source-only evidence establishes the defects above (e.g., the per-call hour inflation), not that a
+dispatcher path succeeds. No opening-scenario variant was compared.

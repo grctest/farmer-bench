@@ -1,45 +1,33 @@
-# Entity readiness: `market_terminal` installed sensor
+# Market-data terminal (`market_terminal`) readiness audit
 
-Audit of the single `market_terminal` row in `SENSOR_CATALOG` as a purchased, farm-wide
-terminal whose published accuracy reduces price-advice noise on covered reads rather than
-being a stored accuracy field nobody consults.
+Entity: the `market_terminal` row in `SENSOR_CATALOG` becomes one purchased, farm-wide terminal
+whose published 0.7 noise band reduces price-advice error on covered reads without becoming a price
+authority.
 
-- Prompt: `prompts/plan-prompt/sensor-05-market-data-terminal.md`
-- Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm",
-  horizon 365 days. Runtime behaviour **not re-probed**.
-- Overall verdict: **Partially functional**
-- Technical-support result: acquisition, farm-wide install, price-advice noise reduction,
-  observation and NAV settlement are wired; the same durability defects as other sensors
-  (no expiry on `state.sensors`, no pruning of `infoNetwork.sensors`) remain, and the
-  catalog authority is split.
-- Economic result: **Not verified**. Cost is 12000 cents and the benefit is a 0.7 noise factor on
-  price reads; no fixed-seed run was performed.
+**Overall verdict: Partially functional.**
 
-## Enhancement pass
+- Technical support: **Partially functional.** Acquisition, farm-wide install, duplicate guard,
+  noise reduction on price advice, bounded advice-led sale pricing and single NAV posting are live
+  and source-verified. A farm-wide terminal bought with a `fieldId` is silently dead for market
+  noise and blocks any replacement for its 1,825-day life; the quantity bypass, lifetime capacity
+  cap and bundled-catalog divergence are shared with the other sensor audits.
+- Economic result: **Not demonstrated.** 12,000¢ posts once and NAV carries the terminal at cost
+  (book-neutral), but the forced-liquidation basis halves it (`FORCED_LIQUIDATION_HAIRCUTS.sensors =
+  0.5`, `scoring.ts:1097`), a −6,000¢ forced-NAV hit; the payoff is a ≤1% bounded improvement to
+  advice-led sale quotes and is unmeasured.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+Fixed evidence setup: seed **42**, current ruleset, default opening scenario
+(`buildOpeningState`, `src/farmbench/engine/scenario.ts`), horizon **365 days**. Runtime behaviour is
+**not re-probed**; every claim is source-verified unless labelled otherwise.
 
-Counts: confirmed 8 · corrected 0 · invalidated 0 · new 0 (MT-01..MT-08 re-derived from current
-source). MT-02's NAV citation moved to `scoring.ts:234-240`. MT-01/MT-02/MT-04/MT-06 duplicate
-WST-13/WST-14/WST-15 and RG-11/RG-12/RG-14 - fix once in the shared sensor owner.
+Stage documents:
 
-## Documents
+- [stage-01-catalog-identity-acquisition.md](stage-01-catalog-identity-acquisition.md)
+- [stage-02-farm-wide-install.md](stage-02-farm-wide-install.md)
+- [stage-03-noise-reduction-authority.md](stage-03-noise-reduction-authority.md)
+- [stage-04-decision-reach.md](stage-04-decision-reach.md)
+- [stage-05-settlement-recurrence.md](stage-05-settlement-recurrence.md)
 
-| File | Stage |
-| --- | --- |
-| [stage-01-catalog-identity-acquisition.md](./stage-01-catalog-identity-acquisition.md) | Catalog identity and acquisition |
-| [stage-02-farm-wide-install.md](./stage-02-farm-wide-install.md) | Farm-wide install |
-| [stage-03-noise-reduction-authority.md](./stage-03-noise-reduction-authority.md) | Noise reduction authority |
-| [stage-04-decision-reach.md](./stage-04-decision-reach.md) | Decision reach |
-| [stage-05-settlement-recurrence.md](./stage-05-settlement-recurrence.md) | Settlement, recurrence and durability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](./verification.md) | What was verified, how, and what could not be |
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Key source symbols
-
-- `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG` (market_terminal at info-sensors.ts:83-94)
-- `src/farmbench/engine/info-sensors.ts#marketSensorMultiplier` (info-sensors.ts:242-247)
-- `src/farmbench/engine/info-sensors.ts#sensorResidualCents` (info-sensors.ts:254-266)
-- `src/farmbench/tools/registry/info-advice.ts` (`get_advice` :238; sensor multiplier :543-548; reported :772)
-- `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`buy_sensor` :273, `get_sensors` :412)
-- `src/farmbench/engine/scoring.ts#sensorCapitalCents` (scoring.ts:231-239)
+Finding counts: **0 Critical · 0 High · 4 Medium · 5 Low** (MT-01..MT-09).

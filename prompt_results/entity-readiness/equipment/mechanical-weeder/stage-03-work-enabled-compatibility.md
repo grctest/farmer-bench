@@ -1,34 +1,30 @@
-# Stage 3 — Work enabled and compatibility
+# Stage 3: Work enabled and compatibility
 
-**Question:** Is `weed` a real work order that binds a 75 hp tractor, charges 0.5 h attach + 8 kph travel, scales capacity by condition, and refuses double-booking?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Verdict: **Functional**.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| `weed` work-order operation | `scheduler/work-orders.ts:72` | source-verified | Pass |
-| 75 hp floor, specific rejection | `checkMachineConfigure` `machinery.ts:832` | source-verified | Pass |
-| Attach 0.5 h, travel 8 kph | `ATTACH_SWITCH_HOURS` `:761`; `SWITCH_TRAVEL_KMH` `:766` | source-verified | Pass |
-| Capacity from width/speed/efficiency | `registry-work-orders.ts:860`; `physics.ts:98` | source-verified | Pass |
-| Condition slows progress | `machineWorkRateFactor` `machinery.ts:374`; `scheduler/index.ts:1030` | source-verified | Pass |
-| Busy/grounded/laid-up refused | `registry-work-order-activation.ts:1044`, `:1340`, `:1354` | source-verified | Pass |
+| Trace element | Evidence |
+|---|---|
+| Public tool/action | `start_work_order` `operation: "weed"` (`src/farmbench/tools/registry/scheduler.ts:340-368`); `activate_work_order` (`:372`). |
+| Schema | Fallback arg schema; `operation`, `attachmentId`/`implementId`, `machineId`, `operatorId` are handler-read keys. |
+| Registration | `weed` in `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` (`:71`). |
+| Mounted-implement gate | `machineCapabilityVerdict` (`machine-capability.ts:556-585`): weed requires a mounted implement on a tractor with enough horsepower. |
+| Hp gate | Attachment `required_power_hp` 75 against the tractor's `power_hp` (`machine-capability.ts:785-805`); `checkMachineConfigure` enforces the same at attach (`machinery.ts:949-975`). |
+| Attach / travel | 0.5 h and 8 kph (`ATTACH_SWITCH_HOURS`, `SWITCH_TRAVEL_KMH`), persisted as `switchHoursPending`/`totalDistanceKm` and consumed before productive hours (`scheduler/index.ts:1084-1099`). |
+| Capacity | `createOperationWorkOrder` reads the 6.1 m row; `acres_per_hour` null so the geometric plan at 6.1 m and the published 6 kph fallback applies (`registry-work-orders.ts:950-995`). |
+| Operator | `operatorQualifiedForOperation`; `weed` maps to `machine_operator` (`scheduler/index.ts:262`); specialty + field skill floor + shift cap. |
+| Crew hours | `scheduler/capacity.ts#availableCrewHours`, `#schedulableCrewSlots`. |
+| Double-booking | Laid-up, past-lease, grounded, out-of-service and truck-double-booked refusals; per-tick re-validation (`scheduler/index.ts:1040-1060`). |
+| Persisted state | Order operation/field/machine/operator/zones/coverage/`switchHoursPending`. |
+| Observation | Proposed-order alerts naming `activate_work_order`; pause and refusal codes. |
+| Ledger / NAV | None in this stage. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-`start_work_order` → `createOperationWorkOrder` → `activate_work_order` → hp/capability gate → reserve/activate → switch hours → `advanceWorkOrder`.
+The order is real and requires a mounted weeder behind a tractor of at least 75 hp. A 75 hp utility tractor exactly meets it. Operator qualification, specialty and crew hours gate or queue the work with an activation path, and attach time is charged.
 
-## Specifics and gaps
+## Gaps
 
-- The weeder is tractor-mounted (`fuel_capacity_l: null`).
+None.

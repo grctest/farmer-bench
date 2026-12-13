@@ -1,36 +1,16 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8 - Cancellation, penalties and failure modes
 
-**Gate verdict: Partially functional** (BK-3: deposit silently forfeited).
+Verdict: **Fully functional** for cancellation (the deposit is reversed exactly once); BEE-03 covers the failure settlement.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Trace | Evidence |
 |---|---|---|
-| Cancel returns colonies | Pass | Contract removed and seams filtered (`registry-apiary-contracts.ts:297-316`). |
-| Cancel after window rejected | Pass | `POLLINATION_WINDOW_ELAPSED` at/after `endDay` or wrong year (`283-296`). |
-| Cancel after settle rejected | Pass | Non-accepted contract → validation error (`276-282`). |
-| Defined fee outcome | Fail | Reports `cancellationFeeCents: 0, feePolicy: 'none'` while the 25% deposit is neither refunded nor reported (`309-315`; deposit posted `438-509`). |
-| Specific rejection codes | Pass | `NOT_FOUND`, `VALIDATION_ERROR`, `POLLINATION_WINDOW_ELAPSED`, `STALE_OFFER`, `DUPLICATE_YEAR`, `OVER_CAPACITY`, `NO_LIVING_COLONIES`, `INSUFFICIENT_FUNDS`. |
-| No charge without placement/fallback | Pass | If not cancelled, Night settles as delivery or booking-fee-only with a note (`bees.ts:1649-1726`). |
-
-## Trace
-
-- **Tool / schema:** `manage_bees action=cancel_contract` with `contractId`.
-- **Handler:** pure state transform; no ledger reversal
-  (`registry-apiary-contracts.ts:265-317`).
-- **Engine mutation:** removes contract, removes seams for released colonies.
-- **Scheduler / Night:** cancelled contract never settles.
-- **Persisted state / invariants:** contract disappears; apiary seams valid.
-- **Observation / alert:** `CONTRACT_CANCELLED` payload names the colony IDs.
-- **Ledger / NAV:** the 25% posting remains: `cash` debit and `custom_work`
-  credit (`registry-apiary-contracts.ts:490-509`). Corrected in the enhancement
-  pass: a `cash` debit increases the cash asset (`ledger.ts:371-373`), so this is
-  an advance received, not a cash outflow, and it is not reversed on cancel.
-  Canonical F100-03.
-- **Source symbols:** `manageApiaryContracts`, `POLLINATION_BOOKING_FEE_SHARE`.
-- **Evidence class:** source-verified; runtime not re-probed.
-
-## Notes
-
-This is the core cancellation defect: an agent that cancels is told there is no
-fee but has already paid 25% of the quoted contract value. See BK-3.
+| Cancel returns colonies to on-farm contribution | seams for the contract's colonies are removed | source-verified: `src/farmbench/tools/livestock/registry-apiary-contracts.ts:286-300` |
+| Deposit reversed once | refund posts `custom_work` debit / cash credit under `pollinationDepositRefundOnceKey` | source-verified: `registry-apiary-contracts.ts:301-330`; `src/farmbench/engine/apiary-booking-fee.ts:36-48` |
+| Fee outcome defined and disclosed | payload reports `cancellationFeeCents: 0`, `feePolicy`, `refundedCents` | source-verified: `registry-apiary-contracts.ts:330-338` |
+| Cannot cancel after endDay | `POLLINATION_WINDOW_ELAPSED` | source-verified: `registry-apiary-contracts.ts:271-285` |
+| Cannot cancel a settled contract | `VALIDATION_ERROR` when status is not accepted | source-verified: `registry-apiary-contracts.ts:264-271` |
+| Rejection codes specific | `NOT_FOUND`, `POLLINATION_WINDOW_ELAPSED`, `VALIDATION_ERROR`, `NO_LIVING_COLONIES`, `OVER_CAPACITY`, `DUPLICATE_YEAR`, `STALE_OFFER` | source-verified: `registry-apiary-contracts.ts:212-581` |
+| No path charges without placing colonies or a fallback | the only charge is the 25% deposit, reversed on cancel; the failed-delivery fallback keeps it (BEE-03) | source-verified: `bees.ts:1780-1795` |
+| Colony loss reconciles contracts | a contract naming a lost colony is cancelled with a refund notice | source-verified: `bees.ts:990-1060` |

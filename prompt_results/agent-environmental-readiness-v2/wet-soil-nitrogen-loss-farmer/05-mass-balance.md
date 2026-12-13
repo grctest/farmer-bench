@@ -1,19 +1,41 @@
-# Stage 5 — Mass-balance reconciliation
+# Stage 5 - Mass-balance reconciliation
 
 Applied N minus uptake, export and losses versus the measured pool.
 
 ## What works
 
-- `nutrientMassBalance` has two overloads: a full `NutrientFlux` form and a scalar applied/uptake/leached form (`src/farmbench/engine/soil.ts:1001-1065`).
-- The assertion runs inside `updateSoilWithFlux` on every update: `assertNutrientMassBalance(soil, updatedSoil, nutrientFlux)` (`src/farmbench/engine/soil.ts:652`), so an unbalanced loss flux fails closed.
-- `postNitrogenProcessFlux` accumulates mineralized/denitrified/leached plus an event count onto `soil.nitrogenProcessLedger` (`:646-650`, `:1067-1110`).
+- `updateSoilWithFlux` calls `assertNutrientMassBalance` on every update
+  (`src/farmbench/engine/soil.ts:652`), which fails closed on any N/P/K
+  residual above 1e-6 kg/ha (`soil.ts:1114-1132`).
+  `source-verified` - the prompt's "assertion is now called inside" note is
+  confirmed.
+- `nutrientMassBalance` reconciles applied, uptake and losses for all three
+  nutrients and includes active organic N on both sides so mineralization
+  transfers cancel (`soil.ts:1000-1065`). `source-verified`.
+- The N process ledger accumulates mineralized, denitrified and leached totals
+  with a tick key so a repeated tick is not double-counted
+  (`soil.ts:1067-1112`), and the observation publishes the season totals
+  (`observability.ts:2721-2730`). `source-verified`.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **The balance read does not show the settled ledger.** `get_nitrogen_balance` recomputes today's denitrification/leaching from the current pool instead of reading `soil.nitrogenProcessLedger` (`src/farmbench/tools/registry/observability.ts:2639-2668`). The ledger is persisted but referenced nowhere in `observe-views.ts`, so the agent can never see cumulative mineralized/denitrified/leached for reconciliation. (Medium, F-4.)
-- **The read's anaerobic gate disagrees with the simulation.** The tool hardcodes `anaerobicGateOpen: wfps > 0.6` (`:2669`), while the live denitrification onset is `DENITRIFICATION_ONSET_WFPS = 0.5` (`src/farmbench/engine/soil.ts:453`). Between 0.5 and 0.6 WFPS denitrification is running but the read says the gate is closed. (High, F-2.)
-- The read uses drainage capacity rather than actual drainage (stage 4), so its leaching estimate is not the settled leaching.
+- Conservation is enforced per call, but the book is not reconcilable by the
+  agent end to end: the readout shows one daily-rate estimate
+  (`get_nitrogen_balance`), the ledger shows four-times-larger season totals
+  from the same rates, and applied N from fertiliser orders is only visible as
+  a pool change. There is no published equation tying opening pool + applied -
+  uptake - losses to the closing pool.
+- The observation's leaching estimate uses `effectiveDrainageCoefficientMmPerDay`
+  (a full day) while the tick leaches on actual quarter-day drainage
+  (`observability.ts:2706-2720` versus `soil.ts:605-610`), so the displayed
+  leaching cannot equal the ledger's.
+- Non-nitrate pools are published by `get_nutrient_status`
+  (`observability.ts:2639-2644`), but the `nutrientMassBalance` N residual
+  treats `nitrogenKgHa` and `activeOrganicNitrogenKgHa` together, so the tool
+  cannot show which pool absorbed a discrepancy.
 
-## What is live
+## Agent consequence
 
-Mass balance is enforced in settlement; the gap is in the read presented back to the agent.
+The engine cannot silently drain a pool - the assertion would throw - but the
+agent cannot audit the N budget it is shown. Reconciliation is internal, not
+agent-facing.

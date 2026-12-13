@@ -1,24 +1,29 @@
 # Stage 4 - Shelf life and spoilage
 
-`advanceProcessingNight` is called from the Night pass, ages finished batches, and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` once past shelf life.
+**Prompt claim.** Verify `advanceProcessingNight` (called from `labor-system.ts`) ages stock and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 90-day life, so an old lot visibly loses value.
+
+**Stage verdict: Present.**
 
 ## Evidence matrix
 
-| Gate | Tool/action | Symbol | Evidence | Result |
-|---|---|---|---|---|
-| Executed | Night caller | `advanceProcessingNight(next, clock)` | `src/farmbench/engine/labor-system.ts:500` | Pass |
-| Executed | expiry test | `now >= produced + shelfLifeDays` | `value-added-processing.ts:931-938` | Pass |
-| Effective | haircut | `valueCents * (1 - 0.6)` | `value-added-processing.ts:946-986` | Pass |
-| Settled | ledger | losses debit / inventory credit | `value-added-processing.ts:954-973` | Pass |
-| Durable | once-only | `!batch.spoiled` guard | `value-added-processing.ts:933-938` | Pass |
+| Requirement | Evidence | Class | Result |
+|---|---|---|---|
+| Spoilage share 0.6 | `value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` (`:295`) | source-verified | PASS |
+| Night caller | `labor-system.ts:546` | source-verified | PASS |
+| 90-day life from the batch | `profile.shelfLifeDays` (`:903-904`); curing 90 (`:136`) | source-verified | PASS |
+| Expiry from persisted production date | `producedYearIndex*365 + producedDay + shelfLifeDays` (`:1035-1041`) | source-verified | PASS |
+| One 60% haircut | `!batch.spoiled`; lot x 0.4; batch `spoiled: true` (`:1039-1041`, `:1089-1108`) | source-verified | PASS |
+| Cash-neutral write-down | `losses`/`inventory` (`:1058-1085`) | source-verified | PASS |
+| Sale blocked after expiry | `finishedGoodSaleGate` (`:533-548`) | source-verified | PASS |
+| Disposal | `disposeExpiredFinishedGood` (`:1141-1215`), once-keyed, requires spoiled (`:1157`) | source-verified | PASS |
+| Cure-deadline notice | `batch.kind === 'curing'` -> `VALUE_ADDED_CURE_DEADLINE` with due day (`:1114-1125`) | source-verified | PASS |
+| Settlement notice | `NOTICE-VALUE-ADDED-EXPIRED-<batch>` (`:1128-1136`) | source-verified | PASS |
+| Replay-safe notices | `recordNightNotice` (`:354-395`) | source-verified | PASS |
 
 ## Trace
 
-- `SHELF_LIFE_SPOILAGE_SHARE = 0.6` (`value-added-processing.ts:294`).
-- Expired batches are filtered by `producedYearIndex*365 + producedDay + shelfLifeDays` (`value-added-processing.ts:931-938`).
-- The write-down is cash-neutral (losses/inventory) and marks `spoiled: true` on the batch (`value-added-processing.ts:942-998`).
-- Batches whose output lot is gone are pruned by `activeProcessingBatches` before ageing (`value-added-processing.ts:524-534,932`).
+Night -> `advanceProcessingNight` -> active batches -> expired set -> one write-down -> lot value and batch flag -> cure-deadline (within 7 days) and settlement notices, mirrored to `state.scheduled` as non-payable deadlines. The cure-deadline branch is specific to the curing line and is covered by a committed test (`tests/unit/engine/enh-flower-night-notices.test.ts:118`, read not run).
 
-## Verdict
+## Findings
 
-Fully functional. An old curing lot loses 60% of book value exactly once, with a matching ledger entry.
+None. Complete and single-shot.

@@ -1,115 +1,107 @@
-# Findings and fixes: fuel-reserve-gating farmer
+# Findings and fixes - fuel reserve gating
 
-Ranked. No dispatcher probe was run.
+Ranked Critical / High / Medium / Low. Every finding is source-verified by
+`file:symbol` with its live-caller chain. No dispatcher probe was run in this
+batch (runtime not re-probed); the fixed-seed probe design is in
+`08-evidence-and-settlement.md`. Fixed setup for any future probe: `--seed 1`,
+standard realism ruleset, 365 days.
 
-## 12-F1 (High, source-verified): fractional yard shortfall can throw
+Counts: 0 Critical, 1 High, 2 Medium, 0 Low.
 
-- File/symbol: `fuelDeliveryCostCents` in
-  `src/farmbench/engine/fuel-pricing.ts:42-55` called from the yard refuel path
-  in `src/farmbench/tools/registry/machinery-logistics.ts:938-960`.
-- Live-caller chain: `refuel` tool handler
-  (machinery-logistics.ts:770) -> yard branch (938) ->
-  `fuelDeliveryCostCents(shortfall, dieselCentsPerL)` (960).
-- Evidence: the handler validates an integer `litres` (773-776) but computes
-  `fill = Math.min(litres, space)` where `space = capacity - tankBefore`
-  (846-862). Tank levels are persisted rounded to 2 decimals
-  (897-904, 984-991), so `space` and `shortfall = fill - fromYard` can be
-  fractional. `fuelDeliveryCostCents` rejects non-safe-integer litres with a
-  `RangeError` (fuel-pricing.ts:46-48). The same tool calls it before any
-  delivery is scheduled (960), so the tool throws instead of returning a coded
-  envelope.
-- Why: a routine refuel after a fractional burn can crash the tool call,
-  blocking the one recovery action the dry-tank gate points the agent to.
-- Exact fix: at the yard call site, round the delivery quantity before quoting,
-  e.g. `const shortfallL = Math.ceil(shortfall - 1e-9);` and pass `shortfallL`
-  to both `fuelDeliveryCostCents` and `scheduleFuelDelivery`; or relax the
-  helper to accept a finite non-negative number and round internally. Prefer
-  rounding at the call site so the published helper contract stays integer
-  litres.
-- Positive regression: tank 10.5 L of 200 L, request 500 L -> quote succeeds
-  for the rounded shortfall and a delivery is scheduled.
-- Negative regression: negative or NaN litres still returns `VALIDATION_ERROR`
-  at 773-776.
-- Re-verified: `fuel-pricing.ts:42-55` (RangeError at `:46-48`),
-  `machinery-logistics.ts:773-776`, `:846-862`, `:897-904`, `:960`, `:984-991`
-  (source-verified). Added precision: the uncaught throw is classified as
-  `HARNESS_ERROR` by the dispatcher (`runner/dispatcher.ts:1455-1473`), not
-  returned as a coded envelope.
+---
 
-## 12-F2 (Medium, source-verified): two fuel accounting tracks
+## FR-01 - Fuel is expensed twice: at refuel and again at work
 
-- File/symbol: `refuel` pump path
-  (`src/farmbench/tools/registry/machinery-logistics.ts:876-892`), yard path
-  (1001-1017), `fuelConsumptionPosting` (`src/farmbench/engine/machinery.ts:1243-1272`)
-  and `postWorkOrderCosts` (`src/farmbench/engine/scheduler/index.ts:1924-2001`).
-- Live-caller chain: `refuel` tool -> pump/yard ledger; `runScheduler`
-  (2375-2382) -> `postWorkOrderCosts` -> `fuelConsumptionPosting`
-  (1943-1946).
-- Evidence: buying fuel debits the expense account `fuel_expense` (882, 1007).
-  Burning it debits a different expense account `fuel` and credits the asset
-  `inventory` (machinery.ts:1269-1271; scheduler/index.ts:1964-1986). Both
-  `fuel` and `fuel_expense` are expense accounts (engine/ledger.ts:94-95). The
-  yard purchase already credited `inventory` once when it drew the yard stock
-  (1001-1017); the burn credits that same inventory asset a second time for
-  the same litres, while the pump purchase never debited inventory at all.
-- Why: the same litres are expensed at purchase and again at burn, and the
-  diesel inventory asset is credited without a matching purchase debit. NAV
-  and the income statement drift from the physical fuel.
-- Exact fix: pick one track. Recommended: at purchase, debit `inventory`
-  (asset) / credit cash or yard inventory; at burn, debit `fuel` / credit
-  `inventory`. That makes purchase capitalise and burn expense, and removes
-  `fuel_expense` from these paths. Keep `fuel_expense` only for non-burn uses
-  (e.g. dryer) or migrate them too.
-- Positive regression: buy 100 L, burn 100 L; `inventory` returns to its
-  starting level and `fuel` expense equals the delivered cost exactly once.
-- Negative regression: a burn with no on-board fuel regime still posts the
-  single cash-credit leg (scheduler/index.ts:1980-1981).
-- Re-verified: pump `machinery-logistics.ts:876-892`, yard `:1001-1017`,
-  `machinery.ts:1243-1273`, `scheduler/index.ts:1924-2002` (source-verified).
-  Delivery arrival debits `inventory`/credits `prepaid_expenses`
-  (`machinery-system.ts:1110-1127`), confirming the inventory asset is a real
-  account that the burn credits a second time.
+- **Severity:** High
+- **Evidence class:** source-verified
+- **Location:** yard refuel `src/farmbench/tools/registry/machinery-logistics.ts:1069-1070`,
+  `1122-1145` (fuel_expense debit / inventory credit); pump refuel `985-1035`;
+  work burn `src/farmbench/engine/scheduler/index.ts:2472-2500` ->
+  `postWorkOrderCosts` `2053-2130` -> `fuelConsumptionPosting`
+  `src/farmbench/engine/machinery.ts:1406-1436` (fuel debit / inventory credit);
+  account chart `engine/ledger.ts:94-95` (`fuel` and `fuel_expense` are both
+  expense accounts). Tests pinning each half:
+  `tests/unit/engine/p1-fuel-refuel.test.ts:39-52`,
+  `tests/unit/w3-fuel.test.ts:87-107`.
+- **Why:** the diesel lot value is expensed when it is drawn into the machine
+  tank, then the same litres are expensed again when the machine works. The
+  machine tank is not a ledger asset, so the first debit has no carry. The
+  inventory account is credited twice for one lot removal. The pump path
+  additionally credits inventory for fuel bought for cash.
+- **Exact fix:** settle once. Preferred: add a `fuel_in_tanks` asset account;
+  refuel debits it (crediting inventory or cash, plus the delivery fee to
+  cash), and work debits `fuel` / credits `fuel_in_tanks` for the applied
+  burn. Minimal alternative: drop the `fuel`/`inventory` entry from
+  `postWorkOrderCosts` (`scheduler/index.ts:2072-2115`) and keep fuel charging
+  at refuel only.
+- **Positive regression:** after one refuel and one work phase, total fuel
+  expense equals the delivered value of the litres burned, and the inventory
+  account changes exactly by the yard lot value removed.
+- **Negative regression:** refuel still clamps to tank capacity and still
+  charges the shortfall delivery; work still posts wear and still refuses a dry
+  machine.
 
-## NEW-01 (High, source-verified): pump refuel can post fractional cents
+---
 
-- File/symbol: pump branch of `refuel` in
-  `src/farmbench/tools/registry/machinery-logistics.ts:863-936`; cost at
-  `:864-865`; ledger posting `:876-892`; cash update `:912-914`; validation in
-  `src/farmbench/engine/ledger.ts#validateEntries` (`:565-568`).
-- Live-caller chain: `refuel` tool handler (`machinery-logistics.ts:770`) ->
-  pump branch (`:863`) -> `costCents = fill * (dieselCentsPerL + premium)`
-  (`:864-865`) -> `postLedgerEntry` (`:876`).
-- Evidence: `fill = Math.min(litres, space)` where `space = capacity - tankBefore`
-  (`:846-847`, `:860-862`) and `tankBefore` is persisted rounded to 2 decimals
-  after every burn/refuel (`machinery.ts:1412`, `machinery-logistics.ts:897-904`).
-  `costCents` is never rounded, and `postLedgerEntry` rejects any non-safe-integer
-  or non-positive amount (`ledger.ts:565-568`). A top-off such as
-  `space = 189.45 L` at 141 c/L yields `26712.45` cents: the posting throws a
-  `TypeError`, the dispatcher records it as `HARNESS_ERROR`
-  (`runner/dispatcher.ts:1455-1473`), and the tool returns a harness rejection
-  instead of refuelling. Even a near-integer float product (for example
-  `26522.999999999996`) fails the `Number.isSafeInteger` check. The same
-  fractional `costCents` would also leave `finance.cashCents` fractional at
-  `:912-914` if the posting did not throw first.
-- Why: the pump is one of the two recovery actions a dry-tank agent is pointed
-  at, so a routine top-off from a fractional tank can crash the call. This is the
-  same root class as 12-F1 on the yard quote path.
-- Exact fix: round once at the call site:
-  `const costCents = Math.round(fill * (dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L));`
-  and charge that integer; optionally assert `Number.isSafeInteger(costCents)`
-  before the cash check. Do not change `postLedgerEntry`'s integer contract.
-- Positive regression: tank 10.55 L of 200 L, pump 500 L -> an integer
-  `costCents` posts, the tank is capped at 200 L and cash stays an integer.
-- Negative regression: a whole-litre pump top-off posts exactly the same cents
-  as today, and `INSUFFICIENT_FUNDS` still fires before any posting.
+## FR-02 - A nearly dry tank still works one full phase; the charge exceeds the draw
 
-## Enhancement pass summary
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** gate `src/farmbench/engine/scheduler/machine-capability.ts:293-305`
+  (`<= FUEL_TANK_RESERVE_L`); draw cap
+  `src/farmbench/engine/machinery-system.ts:416-430` via
+  `engine/machinery.ts:1562-1582`; charge
+  `engine/scheduler/index.ts:2477-2495`; pause after the fact
+  `machinery-system.ts:598-606`; correct pattern
+  `tools/registry/inputs.ts:986-1025`.
+- **Why:** a tank at 5.1 L passes dispatch, the order progresses a full phase,
+  the scheduler posts the full theoretical burn, and the machinery pass then
+  caps the physical draw at 0.1 L and pauses. The ledger is charged litres that
+  were never burned, and the reserve floor does not actually gate the work.
+- **Exact fix:** gate progress on
+  `fuelTankL - requiredBurn > FUEL_TANK_RESERVE_L`, posting the refused order
+  with `FUEL_RESERVE_LOW`/`FUEL_EMPTY` and `enablingTool: 'refuel'`, and post
+  only the applied draw (mirror `inputs.ts:1002-1025`).
+- **Positive regression:** at 5.1 L with a 10 L requirement the order does not
+  progress and no fuel is charged; the agent gets a refuel refusal.
+- **Negative regression:** with a full tank the drawn and charged litres are
+  identical and the order progresses as today.
 
-- 12-F1: Confirmed - fractional yard shortfall still reaches the
-  integer-only `fuelDeliveryCostCents`.
-- 12-F2: Confirmed - purchase and burn still post parallel fuel expense tracks
-  against the same inventory asset.
-- NEW-01: Added - the pump path posts an unrounded fractional-cent amount into
-  the integer-only ledger.
-- Invalidated: none. Corrected: none.
-- Counts: confirmed 2, corrected 0, invalidated 0, new 1.
+---
+
+## FR-03 - Resume paths and `get_work_order_resume` are fuel-blind
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/scheduler.ts:1530-1549`
+  (`resumeContextFor`), `1161-1225` (`get_work_order_resume`), `1297-1440`
+  (`resume_work_order`); scheduler resume loops
+  `src/farmbench/engine/scheduler/index.ts:1710-1740`, `1796-1810`.
+- **Why:** the resume decision re-validates window, operator, field
+  trafficability and machine grounding but never the fuel tank, and the resume
+  readout has no fuel field. An order paused on `machine refuel - tank dry` can
+  be reported as resumable and resumed, then works another phase before the
+  machinery pass pauses it again (FR-02).
+- **Exact fix:** call `machineCapabilityVerdict` (which already returns
+  `FUEL_EMPTY` with `enablingTool: 'refuel'`) from `resumeContextFor` and from
+  both resume loops, and add `fuelTankL`, `reserveL`, `usableL`, `dry` and
+  `enablingTool` to the `get_work_order_resume` data.
+- **Positive regression:** a dry-tank pause reports `allowed: false` with `FUEL_EMPTY` and `refuel`.
+- **Negative regression:** a fuelled order's resume decision and telemetry are unchanged.
+
+---
+
+## Non-findings / verified sound
+
+- All named helpers have live callers: `machineFuelBurnL`
+  (`machinery-system.ts:416`, `941`; `scheduler/index.ts:2477`),
+  `refuelTank` (`machinery-logistics.ts:988`, `1103`),
+  `fuelDeliveryCostCents` (`machinery-logistics.ts:1052`, `1310`, `1411`;
+  `drying.ts:1053`; `power-system.ts:377`; `automation-effects.ts:677`;
+  `storage.ts:672`; `infrastructure.ts:761`),
+  `FUEL_TANK_RESERVE_L` (five consumers, stage 4).
+- The tank clamp is the shared `refuelTank` helper, not an inline duplicate.
+- Yard delivery prices come from state (`dieselQuoteCentsPerL`) and never from
+  caller arguments; winter grade comes from the drawn lots.
+- The fuel tank leak cost helper `postFuelTankLeakCostOnce`
+  (`fuel-pricing.ts:271`) is live at `machinery-system.ts:2226`.

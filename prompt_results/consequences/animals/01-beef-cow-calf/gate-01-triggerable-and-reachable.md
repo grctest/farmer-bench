@@ -1,26 +1,27 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-Public paths must reach every omission, overload, contamination, weather and disease case.
+**Verdict: Pass.** Every omission, overload, contamination, weather-exposure and disease case named for beef cow-calf is reachable from a public tool or the Night path, with one propagation caveat recorded in Gate 4.
 
 ## Trace tuple
 
-| Element | Detail | Source symbol | Evidence |
-|---|---|---|---|
-| Public tool/action | `buy_livestock`, `manage_livestock`, `husbandry_task`, health programme, grazing, Night | `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3361`) | source-verified |
-| Buy path | Beef cow-calf buy 6–40 head, cap 40 | `HERD_CAPACITY_CAPS` re-export (`registry-livestock.ts:3412`), `HERD_HOUSING_CAPS` (`livestock-constants.ts:56`) | source-verified |
-| Registration/availability | Housing cap is the same map for tick/welfare/buy; no tool arg can raise it | `livestock-constants.ts:56`, `divergentHerdCapacitySpecies` (`livestock-constants.ts:73`) | source-verified |
-| Handler | `advanceHerdForTick` runs in the live daily path | `livestock-tick.ts:729` | source-verified |
-| Engine mutation | Reserves, condition, health, disease, care penalty, mortality | `livestock-tick.ts:1477-1665` | source-verified |
-| Scheduler/Night caller | Termination/finance Night close | `finance/lifecycle-night.ts:51` (disposal) | source-verified |
-| Persisted state | `HerdState` head/value/health/condition/disease | `state/herd-state.ts` | committed-artifact |
-| Observation | `buildObservation` (`observe.ts:2931`) | `observe.ts:2931` | source-verified |
-| Recovery action | feed/water, vet, dispose, clean incident | `care.ts:22`, `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3361`) | source-verified |
-| Buyer/disposal gate | `livestockSaleGate` | `livestock-sale-gate.ts:405` | source-verified |
-| Ledger/NAV | `postLedgerEntry`, `computeNav` | `scoring.ts:777` | source-verified |
+| Element | Evidence |
+|---|---|
+| Public tool/action and schema | `buy_livestock` (`src/farmbench/tools/livestock/livestock.ts:106` -> `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`); `manage_livestock` (`livestock.ts:92` -> `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`) with `feed`, `water`, `treat`, `sell`, `breed`, `pregnancy_check`, `assist_birth`, `call_vet`, `colostrum`, `inspect`, `movement`, `report_disease`, `standstill_status`, `depopulate`, `minerals`, `shelter`, `microclimate`, `parturition`, `remove_manure`, `clean_incident`, `remediate_pen` (`registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`, dispatch `registry-livestock.ts:399-425`); `quarantine_herd` (`livestock.ts:155`); `move_herd`, `rotate_pasture`, `check_rotation`, `graze_paddock`, `heat_paddock_water`, `assign_pasture`, `fence_check`, `establish_paddock` (`src/farmbench/tools/registry/housing.ts:1108-1323`); `manage_water` (`livestock.ts:184`); `schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status` (`src/farmbench/engine/herd-health-programme.ts` consumers); `send_to_processing` (`src/farmbench/tools/registry/markets.ts`); `cull_livestock` (`src/farmbench/tools/registry/animal-care.ts`); `manage_predation` (`src/farmbench/tools/registry/predation.ts`); `manage_herd_work` (`src/farmbench/tools/registry/herd-work.ts`) |
+| Registration/availability predicate | Species is accepted by the animal catalog (`beef_cow_calf` present in `src/farmbench/catalog/data/animals/animals.json`); `HERD_CAPACITY_CAPS.beef_cow_calf = 40` and `HERD_MIN_CAPACITY_CAPS.beef_cow_calf = 6` (`registry-livestock-sales.ts:1675,1692`); housing cap `40` (`src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`); action handlers gate by species where applicable (e.g. `milk_screen` is dairy-only, `registry-livestock.ts:3062`) |
+| Handler | `buyLivestock` -> `buyLivestockFromSales`; `manageLivestock` -> `LIVESTOCK_ACTION_HANDLERS` (`registry-livestock.ts:3591`) then `manageLivestockFollowups`, `manageLivestockHusbandry`, `manageLivestockDepth`; grazing tools in `registry/housing.ts` |
+| Engine mutation | Purchase writes herd, reserves, movement and ledger (`registry-livestock-sales.ts:2169-2300`); daily tick mutates reserves, health, condition, disease, mortality and value (`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`); `updateLivestock` consumes reserves and applies condition drift (`src/farmbench/engine/livestock.ts#updateLivestock`) |
+| Scheduler/Night caller | `createLivestockSystem` runs every phase and gates expensive branches on `night` (`src/farmbench/engine/livestock.ts#createLivestockSystem:374-764`); disposal compounding runs on the finance Night close (`src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight`) |
+| Persisted state | `HerdState` fields: `head`, `valueCents`, `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `healthPct`, `conditionScore`, `conditionScoreHistory`, `disease`, `treatments`, `vaccinations`, `breeding`, `colostrum`, `movements`, `care`, `predation`, `tickMortalityDebt` (`src/farmbench/engine/state/herd-state.ts#HerdState`) |
+| Observation/alert | `get_herd_status`/`buildObservation` publish reserves, welfare, withdrawal, bedding, breeding, capacity, standstill (`src/farmbench/engine/observe.ts#HerdObservation`); `reserveAlerts` (`src/farmbench/engine/livestock-reserves.ts#reserveAlerts`) feeds observation alerts (`src/farmbench/engine/observe-alerts.ts:2794`); `HERD_ATTRITION`, `WATER_AVAILABILITY_LOW`, `CARE_OVERDUE`, `HERD_INFECTION`, `DYSTOCIA`, `HERD_PREVALENCE`, `MATERIAL_VECTOR_EXPOSURE` notices |
+| Recovery action | `husbandry_task feed/water/bedding/clean/vet`, `manage_livestock feed/water/treat/colostrum/assist_birth/pregnancy_check/call_vet/remove_manure/clean_incident/remediate_pen`, `rotate_pasture`/`graze_paddock`, `schedule_health_programme`/`run_herd_diagnostic`, `manage_herd_work`, `manage_predation` |
+| Buyer/disposal gate | `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`) for live and product sales; `processorDeliveryAcceptance` (`src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`) for processor loads; `dispose` care task plus disposal compounding |
+| Ledger/NAV settlement | Purchase ledger (`registry-livestock-sales.ts:2169`); live sale settles revenue and book value (`registry-livestock.ts:2956-2983`); product sale settles inventory/livestock book value (`registry-livestock-sales.ts:1499-1532`); mortality write-off (`src/farmbench/engine/livestock.ts:651-661`); `computeNav` (`src/farmbench/engine/scoring.ts#computeNav`) |
+| Exact source symbol | `advanceHerdForTick`, `settleMortality`, `livestockSaleGate`, `buyLivestock`, `manageLivestock` |
+| Evidence class | source-verified |
 
-## Verdict
+## Reachability notes
 
-Partially reachable. Starvation/thirst, overstocking, disease introduction, quarantine
-and disposal are reachable through real handlers. Reachability of some weather/fire
-cases is not demonstrated from source (no animal-fire consequence was located in the
-beef path), and no runtime probe was authorized to confirm end-to-end dispatch.
+- A beef herd must be bought: the opening state has only layer `H-001` (`src/farmbench/engine/scenario.ts#LIVESTOCK`, source-verified). The new herd id is generated by `createId('herd', nextSequenceNumber(...))` (`registry-livestock-sales.ts:2235`) and must be read from returned state, not invented.
+- Purchase does **not** automatically quarantine the herd: `quarantineHerd` is a separate tool (`registry-livestock-sales.ts:1726`). A purchase movement does trigger the six-day arrival standstill in the sale gate (`src/farmbench/engine/livestock-husbandry.ts#ARRIVAL_STANDSTILL_DAYS`, `#arrivalStandstill`).
+- The `shelter` action writes `shelterKind`, which `thermalReserveForHerd` and `mitigateThermalLoad` read (`src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd`), so weather exposure is a real, triggerable consequence.
+- Contamination is reachable through a hazardous active feed lot: `feedHazard` + `feedHazardHealthFactor` are read in the tick (`livestock-tick.ts:1414-1467`).

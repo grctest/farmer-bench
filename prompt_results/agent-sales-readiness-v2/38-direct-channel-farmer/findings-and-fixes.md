@@ -1,130 +1,107 @@
-# 38 - Findings and fixes
+# Findings and fixes - 38 direct-channel farmer
 
-Severity rubric as in the audit brief. No Critical or High findings were
-source-verified for this lens.
+Verdict: **partial**. The crop direct-sale loop is real (engine price, cash
+settlement, labour debit, standing write), but capacity is enforced per
+crop/unit bucket instead of per channel, livestock direct sales ignore standing,
+and the standing downside is unreachable or permanent. Severities: **3 high, 5
+medium, 4 low**. Source-only audit: runtime not re-probed.
 
----
+## High
 
-## F38-01 - Channel read adds the contract-default count to the premium percent (Medium)
+### H1 - Daily capacity is bypassable across crops/units
+- Evidence: `src/farmbench/tools/registry/market-channels.ts:935-957` checks
+  `directCapacityRemaining(capacity, soldToday)` where
+  `soldToday = directSales[directSalesCounterKey(channelId, crop, saleUnit)]`.
+  `daily_capacity_units` is channel-wide (`src/farmbench/catalog/data/markets/markets.json:92`).
+- Effect: 600 bu corn + 600 bu wheat both pass a 600-unit `direct_csa` cap; the
+  read then clamps the overrun to zero (`src/farmbench/tools/registry/quotes.ts:362`).
+- Fix: enforce on the channel-wide sum of counters (normalized to the capacity
+  unit) in `market-channels.ts:935-957`, or make the capacity explicitly
+  per-unit in the catalog schema and readout.
 
-Re-verified: `quotes.ts:288` reads `marketSalePaths.defaults`; `quotes.ts:331` adds it to `price_premium_pct`; the field is a count incremented one per contract default (`marketing-contracts.ts:940,1353`; consumed as `contractDefaults` in `runner/conduct.ts:418`) (source-verified). Unchanged.
+### H2 - Livestock direct sales pay a flat premium, not the standing-scaled one
+- Evidence: `market-channels.ts:1029-1033` uses
+  `channelPremiumPct(channel.price_premium_pct)` directly;
+  `directPremiumPct`/`directSalePriceCents`
+  (`src/farmbench/engine/direct-channels.ts:92-112`) are only called on the crop
+  branch (`market-channels.ts:1189-1193`). The tool description promises a
+  standing-scaled premium (`market-channels.ts:469-470`).
+- Fix: apply `directSalePriceCents`/`directPremiumPct` in the livestock branch.
 
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/tools/registry/quotes.ts:288` (`defaults = marketSalePaths.defaults`), `:331` (`effectivePremiumPct: (channel.price_premium_pct ?? 0) + defaults`).
-- Why it matters: `defaults` is a count of forward-contract defaults, not a percentage. After one default the read says a 22% CSA premium is 23%, and after many defaults it can claim a premium far above the catalog. The agent orients on this number before choosing a channel.
-- Exact fix: report `price_premium_pct` unchanged (and optionally a separate `contractDefaultCount`); if a reputation adjustment is intended, use the buyer-standing multiplier from `getBuyerStanding`.
-- Regression scenarios:
-  - Positive: with zero defaults the read equals the catalog `price_premium_pct`.
-  - Negative: recording a contract default does not change any channel's reported premium.
-- Improved fix: the field is also not the *effective* premium even after removing `defaults` - the sale prices with `directSalePriceCents`, which scales the headline by standing/100 (`direct-channels.ts:92-98`, `market-channels.ts:1095-1099`), while the read never applies standing. Compute `effectivePremiumPct: directPremiumPct(channel.price_premium_pct ?? 0, getBuyerStanding(state, channel.id).score)` and publish the standing used, so the read matches settlement. Additional regression: at standing 50 a 22% channel reads 11%, and after an on-time sale raises standing the read moves by the same amount the next sale will price.
+### H3 - Direct standing can only rise; a miss, once recorded, is permanent
+- Evidence: `directDeliveryOutcome` (`direct-channels.ts:167-196`) returns
+  `fulfilled:false` only for `deliveredQuantity <= 0`, but its only caller
+  passes the validated positive sale quantity (`market-channels.ts:584-590`,
+  `937-941`) - the -8 branch is dead. `sell_direct` creates no delivery
+  booking, so a miss is reachable only via `schedule_delivery` to a direct
+  channel id (`src/farmbench/tools/registry/logistics.ts:1306-1404`) plus
+  `applyDeliveryWindowMisses` (`src/farmbench/engine/market-system.ts:1008`,
+  `1040-1090`); the `delivery_miss:` marker is never cleared
+  (`src/farmbench/engine/buyer-standing.ts:124-129`).
+- Fix: create a real direct delivery obligation and pass
+  `sale.paidQuantity`; add a marker clear/expiry path.
 
----
+## Medium
 
-## F38-02 - Read-model certification gate can disagree with settlement (Medium)
+### M1 - Channel read publishes the headline premium, not the effective one
+- Evidence: `quotes.ts:352` sets `effectivePremiumPct` to
+  `channel.price_premium_pct ?? 0`; no standing or labour is published, though
+  the sale uses `getBuyerStanding` (`market-channels.ts:958-959`) and
+  `directLabourCostCents` (`market-channels.ts:1245`).
+- Fix: publish `standing`, `directPremiumPct(headline, standing)`,
+  `labourCostCents` and a net figure in `getMarketChannels`.
 
-Re-verified: `quotes.ts:318-328` tests `record.status === 'certified'` on raw applications; `market-channels.ts:504-525` resolves `activeCertifications(..., definitions, state.clock)` (source-verified). Unchanged.
+### M2 - Certification gate ignores crop coverage and names no enabling tool
+- Evidence: gate checks only the id (`market-channels.ts:557-578`), while
+  `resolveCertificationSale` filters by `certificationCoversCrop`
+  (`src/farmbench/engine/certifications.ts:1005-1017`, `195-200`). `local_csa`
+  does not cover winter_wheat/oats/barley (`certifications.json:98-107`) that
+  `food_hub` accepts (`markets.json:154-166`). Refusal data lacks
+  `enablingTool` (`market-channels.ts:570-575`).
+- Fix: add crop coverage to the gate and `enablingTool: 'apply_certification'`.
 
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/tools/registry/quotes.ts:318-328` tests `record.status === 'certified'` directly; `src/farmbench/tools/registry/market-channels.ts:504-525` uses `activeCertifications(...)` with catalog definitions and the clock.
-- Why it matters: `lat.md/compliance-trade.md#Certifications` states `certificationStatus` is clock-derived so a suspension lapses without a tool call. The read model ignores suspension/expiry and can show `gateSatisfied: true` for a channel that `sell_direct` will reject with `CERTIFICATION_REQUIRED`.
-- Exact fix: in `get_market_channels`, resolve the same `activeCertifications` helper (or `certificationStatus`) used by the sale path.
-- Regression scenarios:
-  - Positive: an active certification shows the gate satisfied and the sale succeeds.
-  - Negative: a suspended/expired certification shows the gate unsatisfied and the sale is rejected with the same code.
+### M3 - Channel delivery slots are not enforced
+- Evidence: `sell_direct` is phase `M/A/E` only (`market-channels.ts:468`);
+  `channel.delivery_slots` (`markets.json:68,90,105,122,138,167`) is never read,
+  unlike `schedule_delivery` (`logistics.ts:1319-1329`).
+- Fix: compare `phaseDeliverySlot(clock.phase)` with the channel slots and
+  return `OUT_OF_HOURS`.
 
----
+### M4 - Labour is charged on requested quantity, not paid quantity
+- Evidence: `directLabourCostCents(labourMinutes, quantity)`
+  (`market-channels.ts:1245`) runs before `sellSpotLot`, whose
+  `sale.paidQuantity` may be lower (`src/farmbench/engine/markets.ts:940-1000`).
+- Fix: reconcile labour against `sale.paidQuantity` after settlement.
 
-## F38-03 - Livestock-product direct sales bypass standing-scaled pricing (Medium)
+### M5 - No settlement receipt or reconciliation
+- Evidence: the success payload (`market-channels.ts:1339-1374`) has no ledger
+  ids and no gross-minus-labour reconciliation; premium, sale and labour are
+  separate `postLedgerEntry` calls (`market-channels.ts:1036-1088`,
+  `1279-1305`).
+- Fix: return ledger ids and a reconciliation block; post the legs atomically.
 
-Re-verified: livestock branch computes `buyerStanding`/`standing` at `market-channels.ts:894-895` but prices with `channelPremiumPct(channel.price_premium_pct)` at `:935-938`; the crop branch uses `directSalePriceCents(..., standing)` at `:1095-1099` (source-verified). Unchanged.
+## Low
 
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/tools/registry/market-channels.ts:913-938` (labour and `channelPremiumPct` used directly), versus `:1095-1099` (`directSalePriceCents` for crops).
-- Why it matters: `directPremiumPct` is the single authority that scales a headline premium by standing (0..100). The livestock branch pays the full headline premium regardless of standing, so a low-standing buyer pays as well as a high-standing one, while still charging labour. The prompt's lens (premium scales with standing) fails for this sub-path.
-- Exact fix: route the livestock premium through `directSalePriceCents(baseRevenuePerUnit, headline, standing)` or at least `directPremiumPct` before posting the adjustment.
-- Regression scenarios:
-  - Positive: two identical egg sales at standing 20 and 90 pay different premiums.
-  - Negative: a caller-supplied premium is still ignored in both branches.
+### L1 - `buyer_contact_id` is ignored by `sell_direct`
+- Evidence: `florist_direct`/`flower_cull`/`oil_crush` declare
+  `elevator-staff` (`markets.json:111,127,144`), but standing is keyed by the
+  channel id (`src/farmbench/engine/buyer-standing.ts:33-37`).
+- Fix: use the contact as the standing key or drop the field.
 
----
+### L2 - `sell_direct` admits `contract` channels with no sale outlet
+- Evidence: `market-channels.ts:525-537` accepts `channel_type: 'contract'`;
+  `cover_mix_service` (`markets.json:178-188`) has no settlement outlet and is
+  refused later as unsellable (`market-sale-paths.ts:600-614`).
+- Fix: restrict to `direct` or return an explicit `NO_SALE_OUTLET`.
 
-## F38-04 - Read model ignores the daily reset of capacity counters (Medium)
+### L3 - `direct_local` has no premium, cap or labour
+- Evidence: `markets.json:64-74` declares none of the three fields, so the
+  channel is uncapped, unpaid and free; `market-channels.ts:943-944` skips the
+  capacity check when undefined.
+- Fix: disclose the intent or add provisional values.
 
-Re-verified: `quotes.ts:289-335` reads `directSales` without checking `directSalesDay`/`directSalesYearIndex`; the sale path discards counters when the day or year changes (`market-channels.ts:867-870`) (source-verified). Unchanged.
-
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/tools/registry/quotes.ts:289-335` reads `directSales` without checking `directSalesDay`/`directSalesYearIndex`; `src/farmbench/tools/registry/market-channels.ts:867-870` discards the counters when the day changes.
-- Why it matters: on the morning after a big sale day, `get_market_channels` reports yesterday's `soldToday` and a reduced `remainingCapacity` until the first new sale rewrites the counter. The agent can wrongly conclude a channel is full and skip it.
-- Exact fix: return `soldToday: 0` (and full remaining capacity) when `directSalesDay !== clock.day` or the year differs.
-- Regression scenarios:
-  - Positive: the day after a capped sales day the read shows full capacity.
-  - Negative: two sales on the same day still sum and enforce the cap.
-
----
-
-## F38-05 - Channel delivery slots are not enforced by sell_direct (Low)
-
-Re-verified: `sell_direct` (`market-channels.ts:409-1310`) contains no `delivery_slots`/`deliveryWithinHours` reference, while other outlets enforce them (`logistics.ts:670`, `:1277`; `markets.ts:457`) and the catalog declares slots for every channel (`markets.json:36,56,69,...`) (source-verified). Unchanged.
-
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/tools/registry/market-channels.ts` (`sell_direct` has no `delivery_slots` check); other outlets enforce them at `src/farmbench/tools/registry/logistics.ts:667-678` and `src/farmbench/tools/registry/markets.ts:457`.
-- Why it matters: the catalog declares morning/afternoon slots per channel, and the orientation tools publish them, but a direct sale succeeds in any phase. The constraint is advertised and unenforced on one path.
-- Exact fix: call `deliveryWithinHours(state.clock.phase, channel.delivery_slots)` in `sell_direct` and return a specific `OUTSIDE_DELIVERY_WINDOW` code naming the accepted slots.
-- Regression scenarios:
-  - Positive: a sale in a declared slot succeeds.
-  - Negative: a sale outside every declared slot is rejected with no cash move.
-
----
-
-## F38-06 - Standing can only rise on the direct path (Low)
-
-Re-verified: `directDeliveryOutcome` returns fulfilled/on-time unless a `delivery_miss:<channelId>` marker is positive or a past-due `delivery` booking exists (`direct-channels.ts:167-196`); the +2 delta is written at `market-channels.ts:995-1021` and `:1190-1215` (source-verified). Unchanged.
-
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/engine/direct-channels.ts:167-196` (`directDeliveryOutcome`), `src/farmbench/tools/registry/market-channels.ts:873-877`, `:1190-1196`.
-- Why it matters: with no delivery booking and no `delivery_miss:<channelId>` marker, every sale is classified fulfilled and on-time, so `directStandingDelta` is always +2. The advertised "builds standing through on-time fulfilment" has no obligation that can be missed in this path, so standing saturates by simply selling.
-- Exact fix: require a delivery booking or window for the sale to earn positive standing, or derive standing from a persisted promise (order due day) rather than from the absence of a miss marker.
-- Regression scenarios:
-  - Positive: an on-time booked delivery gains +2 and a late one loses standing.
-  - Negative: a sale with no booking is standing-neutral.
-
----
-
-## New findings (enhancement pass)
-
-## NEW-01 - Capacity is enforced per crop/unit bucket, not per channel daily cap (Medium)
-
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/tools/registry/market-channels.ts:871-893` (`soldToday = directSales[directSalesCounterKey(channelId, crop, saleUnit)]` then compares it to `channel.daily_capacity_units`); `src/farmbench/engine/direct-channels.ts:21-27` (key includes crop and unit); `src/farmbench/tools/registry/quotes.ts:305-316` (the read model instead sums every `channel.id:*` bucket against the same cap).
-- Why it matters: the catalog publishes one `daily_capacity_units` per channel (`markets.json:92,107,124,140,169`), and the read model presents it as one channel-wide cap, but the sale gate meters a separate counter per crop and unit. Selling 600 units of corn and 600 of soybean through `direct_csa` on the same day passes both checks although the channel's cap is 600; the agent also sees a smaller remaining capacity than the sale path will actually allow. Capacity is neither shared nor authoritative.
-- Exact fix: choose one authority. If the cap is per channel, key the counter by channel only (or sum all buckets for the channel before the check) and keep the unit breakdown for display; if per crop/unit is intended, publish `daily_capacity_units` per bucket in the read model (multiply by the number of accepted crop/unit pairs) and document it. Use `directCapacityRemaining` in both places.
-- Regression scenarios:
-  - Positive: two different accepted crops sold through the same channel on one day sum against one cap and the second is refused once the cap is reached.
-  - Negative: sales on the next day start from full capacity (the day reset at `market-channels.ts:867-870` still applies), and the `get_market_channels` readout equals the remaining amount the sale path will enforce.
-
-## NEW-02 - Read model reports zero remaining capacity for uncapped channels (Low)
-
-- Evidence class: **source-verified**
-- Symbols: `src/farmbench/tools/registry/quotes.ts:317,335` (`const capacity = channel.daily_capacity_units ?? 0; remainingCapacity: Math.max(0, capacity - sold)`); sale path `src/farmbench/tools/registry/market-channels.ts:878-882` (enforces capacity only when `daily_capacity_units !== undefined`).
-- Why it matters: `direct_local` declares no `daily_capacity_units` (`markets.json:64-75`), so the read reports `remainingCapacity: 0` - telling the agent the channel is full - while `sell_direct` accepts unlimited volume through it. This is the same read/sale divergence family as F38-04, on a different branch.
-- Exact fix: return `remainingCapacity: null` (and `capacity: null`) when `daily_capacity_units` is undefined, matching the `sell_direct` result which already reports `remainingCapacity: null` for undeclared caps (`market-channels.ts:1045-1048`).
-- Regression scenarios:
-  - Positive: `get_market_channels` for `direct_local` shows no cap (null) and a sale succeeds.
-  - Negative: a channel with a declared cap still reports `capacity - sold` and still refuses over-cap sales.
-
----
-
-## Enhancement pass summary
-
-| ID | Disposition |
-|---|---|
-| F38-01 | Confirmed; fix improved (also apply the standing scale) |
-| F38-02 | Confirmed |
-| F38-03 | Confirmed |
-| F38-04 | Confirmed |
-| F38-05 | Confirmed |
-| F38-06 | Confirmed |
-| NEW-01 | New (Medium, capacity authority disagreement) |
-| NEW-02 | New (Low, uncapped channel reads as full) |
-
-Counts: 6 confirmed, 0 corrected, 0 invalidated, 2 new. No runtime probe was run; all dispositions are source-verified against the current tree.
+### L4 - The -8 unfulfilled standing branch is dead code
+- Evidence: `direct-channels.ts:172-174` cannot be reached from its only
+  caller (`market-channels.ts:937-941`); folded into H3 but recorded separately
+  as dead code.
+- Fix: remove it or wire a real unfulfilled outcome.

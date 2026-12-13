@@ -2,30 +2,45 @@
 
 Does `CONTRACT_FEE_BANDS` apply real, expiry-aware fees that reach cash?
 
+**Verdict: Partially functional - the bands are real but they are not the
+futures fee authority.**
+
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Fee bands exist | `CONTRACT_FEE_BANDS` `src/farmbench/engine/calibrated-finance.ts:37-45` | source-verified | Pass |
-| Bands cover futures/options | comment `calibrated-finance.ts:31-35` says they are out of scope | source-verified | **Fail** |
-| Bands are expiry-aware | keys are HTA/basis/min-price/deferred-pay only `:38-44` | source-verified | Fail |
-| Futures tools charge any fee | `src/farmbench/tools/registry/markets.ts:1047-1188`, `:1191-1265`; `advanced-systems.ts:1186-1330` | source-verified | Fail |
-| Contract fee bands reach cash elsewhere | `src/farmbench/engine/marketing-contracts.ts:1497`, `:1563` | source-verified | Pass (forward-family only) |
+| Element | Detail | Evidence |
+|---|---|---|
+| Contract fee bands | HTA lock 2-4c/bu, roll 3-5c, shortfall cancel 10-15c, basis 0-2c, min-price premium 15-30c, service 4c, DP storage 5c/bu/month | `src/farmbench/engine/calibrated-finance.ts:37-45` |
+| Band helpers | midpoints consumed by contract pricing | `src/farmbench/engine/calibrated-finance.ts:58-96` |
+| Contract fee posting | HTA lock/roll fees booked by marketing contracts | `src/farmbench/engine/marketing-contracts.ts:4`, `:62-68` |
+| Futures fee | `EXCHANGE_FEE_BPS = 1`, minimum 1 cent | `src/farmbench/engine/markets.ts:166-182` |
+| Futures fee posting | once-keyed per open/close/roll side | `src/farmbench/engine/markets.ts:184-206`, `src/farmbench/tools/registry/markets.ts:1242-1247` |
+| Published intent | each traded futures/option side pays the exchange fee; bands cover forward-family contracts | `lat.md/events-markets.md#Contracts and futures` |
 
 ## Trace
 
-- `CONTRACT_FEE_BANDS` is consumed by `htaRollFeeCentsPerBu`, `htaShortfallCancellationFeeCentsPerBu`, basis/min-price helpers and deferred-pay storage (`calibrated-finance.ts:58-120`).
-- `buy_futures`, `close_position`, `roll_futures` and `deposit_futures_margin` post only margin and P&L; no commission line.
-- The margin path posts `margin`/`cash`; the settlement path posts `cash`/`margin`/`marketing`/`other_income`/`accounts_payable`.
+`CONTRACT_FEE_BANDS` is not expiry-aware and does not price exchange-traded
+futures: it calibrates forward-family contract terms (HTA lock/roll, basis
+lock, min-price premium/service, deferred-pay storage) whose fees are posted by
+the contract tools. Futures and options pay `exchangeFeeCents(notional)`, a
+flat 1 bp with a 1-cent floor. Both reach cash through balanced postings, so
+the fee stage is live - just not through the constant the prompt suspected
+(FC-2, Low).
 
 ## What works
 
-Forward-family contract fees are calibrated and posted. The option premium/margin percentages are catalog values with register entries (`options-average-premium-pct`, `options-average-margin-pct`).
+- Real fees post to cash on every traded side, idempotent by `onceKey`.
+- The forward-family bands are consumed by contract pricing.
 
 ## What is broken
 
-No futures or option exchange/clearing fee exists, expiry-aware or otherwise, so the carry round trip has no friction. The prompt's stage is a genuine gap.
+- No expiry-dependent fee: a 30-day and a 270-day futures contract pay the
+  same rate on the same notional.
 
-## How to fix
+## Fix
 
-Add `futuresPerContract` and `optionPerContract` bands, charge them in the open/close/roll/settle handlers (balanced against `cash` and a fees account), and register the constants as provisional with calibration bands.
+If expiry-aware fees are intended, add a per-tenor band to the exchange fee and
+document it; otherwise record explicitly that futures fees are tenor-neutral.
+
+## Evidence class
+
+source-verified.

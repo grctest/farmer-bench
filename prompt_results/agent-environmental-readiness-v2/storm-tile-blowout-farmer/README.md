@@ -1,50 +1,49 @@
-# Storm-tile-blowout farmer — agentic readiness audit
+# Storm-tile-blowout farmer - agentic readiness audit (fresh run)
 
-Lens: storm-driven tile blowouts, drainage-capacity loss, repair, and waterway sediment.
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime: **not re-probed** (no dispatcher probe authorized). Evidence is source-verified and committed-artifact.
+Lens: whether storm-driven tile blowouts and erosion are live and consequential - drainage
+capacity kept intact through the public tool surface over a 365-day season - or advisory only.
+Source-first audit of `src/farmbench`; `lat.md/land-water.md`, `lat.md/weather.md`,
+`lat.md/crops.md`, `lat.md/tool-domains.md` and `lat.md/tool-catalog.md` read as design intent.
+Runtime behavior was **not re-probed** (no dispatcher/season run in this batch).
 
-## Overall verdict: Partially functional
+## Overall verdict
 
-The storm → blowout → capacity loss → repair loop is real and wired into the live agronomy tick and
-public tools. The economic and recovery loop is only partly closed: a repair restores tile condition
-and clears the blowout but **never restores the grassed waterway** that the blowout degraded, so
-erosion/sediment loss persists for the rest of the season, and the drainage status tool advertises a
-non-existent enabling tool for outlet work.
+**WORKABLE WITH SERIOUS CAVEATS.** Storms do raise a real, seeded blowout probability, a blowout
+really throttles effective drainage (15% of design), the Night agronomy pass really creates a
+priced repair work order, `repair_tile` really restores capacity and posts cash, and waterway
+sediment is settled into soil nutrients. The consequential weaknesses are that repair cash has
+two independent posting sites, that the waterway submodel is unreachable and never repaired,
+that tile age never contributes to risk, that the hazard is applied per day from a per-season
+curve, and that the only paired profit lens prices soil fertility rather than drainage integrity.
 
-- Technical result: live mutation and settlement exist for blowout (`applyTileBlowout`), capacity
-  (`effectiveDrainageCoefficientMmPerDay`), repair (`repair_tile`), night sediment debit, and
-  observation (`get_drainage_status`). The waterway-condition half of the blowout is not recoverable.
-- Economic result: repair is priced at 8% of per-acre install cost (consequential), but the long-run
-  waterway sediment cost is irreversible after a blowout, so the profit lens is asymmetric rather
-  than fully settled. Not re-probed.
+- Technical result: storm signal, blowout, repair and sediment are wired; orientation quotes a
+  different probability than the roll that fires.
+- Economic result: a blown tile is real capacity loss with a real repair bill, but the repair
+  treadmill is uncalibrated and can double-charge in an order race.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+## Stage documents
 
-### Enhancement pass
-
-Re-verified against current source: 2 findings confirmed, 1 corrected (F-49-L1: `manage_water` does exist as the livestock water tool; the drainage hint is wrong-domain rather than dangling), 0 invalidated, 1 new (NEW-01, Medium: the drainage status blowout probability uses regional weather without drought suppression, unlike the live per-field roll). No runtime probe; runtime not re-probed.
-
-## Stage index
-
-| Stage | Document | Verdict |
+| Stage | Document | Short result |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partial |
-| 2 Storm signal | [stage-2-storm-signal.md](stage-2-storm-signal.md) | Functional |
-| 3 Blowout | [stage-3-blowout.md](stage-3-blowout.md) | Functional |
-| 4 Repair | [stage-4-repair.md](stage-4-repair.md) | Partial |
-| 5 Nightly wiring | [stage-5-nightly-wiring.md](stage-5-nightly-wiring.md) | Functional |
-| 6 Sediment | [stage-6-sediment.md](stage-6-sediment.md) | Partial |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Drainage/sediment readable; quoted probability != roll |
+| 2 Storm signal | [stage-2-storm-signal.md](stage-2-storm-signal.md) | Real rain/wind scaling; per-day cadence from per-season curve |
+| 3 Blowout | [stage-3-blowout.md](stage-3-blowout.md) | Real capacity loss and queued order |
+| 4 Repair | [stage-4-repair.md](stage-4-repair.md) | Real cost/restore; two cash paths, no waterway repair |
+| 5 Nightly wiring | [stage-5-nightly-wiring.md](stage-5-nightly-wiring.md) | Live in agronomy + drainage Night pass; not phase-gated |
+| 6 Sediment | [stage-6-sediment.md](stage-6-sediment.md) | Settled into soil; tiled-only gate and unit mismatch |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Consequential but uncalibrated; lens is a proxy |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes.
-- [verification.md](verification.md) — what was verified, what was not, queries and evidence classes.
+See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 1,
+Medium 5, Low 3) and [verification.md](verification.md).
 
-## Finding counts
+## Primary evidence
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 2 (was 1; NEW-01 added) |
-| Low | 1 |
+- `src/farmbench/engine/tile-drainage.ts` - probability, blowout, repair, capacity, sediment.
+- `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField` and the
+  `settleFieldWeatherAndSoil` blowout block.
+- `src/farmbench/engine/agronomy.ts#createAgronomySystem` - sediment debit and Night settlement.
+- `src/farmbench/engine/automation.ts#advanceDrainageNight` - Night ponding, maintenance, decay.
+- `src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion` and
+  `src/farmbench/tools/registry/infrastructure.ts#repair_tile`.
+- `src/farmbench/engine/observe-alerts.ts` - blown-out tile alert (`repair_tile`).
+- `src/farmbench/tools/registry/observability.ts#getDrainageRisk`, `#getErosionStatus`.

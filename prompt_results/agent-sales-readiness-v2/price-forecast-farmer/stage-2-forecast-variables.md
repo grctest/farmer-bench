@@ -1,38 +1,46 @@
 # Stage 2 - Forecast variables
 
-Does `ForecastVariable` include a price variable, or only weather variables (the
-named suspect seam)?
+Does `ForecastVariable` actually include a price variable, or only weather
+variables?
 
-**Verdict: Fully functional.** The named suspect is stale.
+**Verdict: Functional - the named suspect seam is stale.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Union | `tMaxC`, `tMinC`, `precipMm`, `rainProbability`, `price` | `src/farmbench/engine/info-state.ts:128-133` |
-| Price predicate | `isPriceForecastVariable(v) === (v === 'price')` | `info-state.ts:169-171` |
-| Submission record | carries `subjectId` for price | `info-state.ts:136-148` |
-| Parser in tool | accepts the five names | `src/farmbench/tools/registry/info-economy.ts:239`, `:1161-1174` |
+| Forecast union | `'tMaxC' | 'tMinC' | 'precipMm' | 'rainProbability' | 'price'` | `src/farmbench/engine/info-state.ts:128-133` |
+| Price predicate | `isPriceForecastVariable` | `src/farmbench/engine/info-state.ts:169-171` |
+| Submission record | optional `subjectId`, `p10`, `p90` | `src/farmbench/engine/info-state.ts:135-148` |
+| Parser aliases | `market_price`, `crop_price`, `price_cents`, `priceCentsPerBu` | `src/farmbench/tools/registry/info-economy.ts:240-262` |
 
 ## Trace
 
-`ForecastVariable` is a five-member string union including `'price'`.
-`ForecastSubmission` adds an optional `subjectId` (crop commodity id) used only
-for price forecasts. Weather variables remain the other four.
+The union includes `price`, and a price submission must name a crop subject
+with a positive market quote (`isPriceForecastSubject`,
+`src/farmbench/engine/marketing-plan.ts:85-100`; tool check
+`src/farmbench/tools/registry/info-economy.ts:1192-1203`). `subjectId` names
+the crop commodity; `toForecastRecordState` preserves its unit
+(`src/farmbench/tools/registry/info-records.ts:142-180`).
+
+Note: a second, unrelated `ForecastVariable` type exists in
+`src/farmbench/engine/weather.ts:143` (`keyof WeatherForecast['confidence']`).
+It is a local weather type, not the marketing forecast union; import sites
+must use the `info-state` one (as `info-economy.ts` does).
 
 ## What works
 
-- A price variable genuinely exists and is parsed by the tool.
-- Weather variables are unchanged.
+- Price is a first-class forecast variable with a subject and an interval.
+- Weather variables remain available.
 
-## What is broken
+## What is missing
 
-- The prompt's premise is outdated. This is a documentation/stale-reference matter
-  only and is recorded as Low (PF-1).
+- Nothing for this stage.
 
 ## Fix
 
-Update the prompt/design note to say `ForecastVariable` already includes price.
+None; consider renaming the weather-local type to `WeatherForecastVariable` to
+remove the name collision.
 
 ## Evidence class
 

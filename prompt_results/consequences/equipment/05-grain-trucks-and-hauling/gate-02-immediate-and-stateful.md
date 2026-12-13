@@ -1,13 +1,27 @@
 # Gate 2 — Immediate and stateful
 
-| Field | Value |
+**Gate verdict: PASS for order/lot/receipt/freight state; FAIL for spill and trailer-bed records.**
+
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Engine symbols | `[[src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder]]`, `[[src/farmbench/engine/crop-haul.ts#recordedHaulDistanceKmBasis]]`, `[[src/farmbench/engine/machinery-system.ts#roadHaulBurnL]]` |
-| Persisted state | source lot quantity reduced, received lot `L-<order.id>-ELEV`, order `chargedDistanceKm`, truck `fuelTankL`/condition |
-| Observation | notices above |
+| Public tool / action | `haul_load`, `schedule_delivery`, `settle_elevator`, `refuel`, `calibrate_equipment`, `repair_machine`, `manage_shop`, `sell_machine` |
+| Registration / availability | [[src/farmbench/tools/registry/logistics.ts#logisticsToolEntries]], [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] |
+| Handler | `haul_load` handler; [[src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder]] |
+| Engine mutation | lot split/transfer, elevator ticket increment, handling-fee ledger, trailer-bed stamp, delivery-booking consumption |
+| Scheduler/Night caller | [[src/farmbench/engine/scheduler/index.ts#createSchedulerSystem]] haul/transport path; [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]] |
+| Persisted state | Source lot quantity/value; received lot `L-<order.id>-ELEV` with `storageStructureId`, quality/identity; `elevator.tickets`; `scheduled` delivery rows; `extendedSystems.trailerBeds`; truck condition/fuel/odometer/service/calibration |
+| Observation / alert | `PAYLOAD_EXCEEDED`, `GVW_BREACH`, `SPRING_FROST_AXLE_LIMIT`, `SLOT_REQUIRED`, `TRUCK_ALREADY_BOUND`, `TRAILER_CARRYOVER_BLOCKED`, `HAUL_QUANTITY_REDUCED`, `HAUL_SOURCE_UNAVAILABLE`, pest-gate code |
+| Recovery action | split load, clean trailer bed (missing), repair/refuel, second truck, `schedule_delivery`, custom haul |
+| Buyer / disposal gate | `settle_elevator` / market sale paths; [[src/farmbench/engine/machinery.ts#machineSaleQuoteCents]] |
+| Ledger / NAV | Freight `marketing`/cash at booking; handling fee `storage`/cash at receipt; lot enters inventory NAV |
 | Evidence class | source-verified |
 
-Assessment: passes. Receipt is single-shot (returns early if a receipt exists,
-`crop-haul.ts:470-471`); partial delivery is recorded with a reduced-quantity
-notice (`crop-haul.ts:494-508`); a blocked trailer bed leaves grain on farm and
-posts no fee (`crop-haul.ts:509-538`).
+## First persisted mutation
+
+`haul_load` creates and (usually) activates a haul work order and posts freight. On completion, `applyHaulWorkOrder` moves the bushels into the received elevator lot and posts the 3c/bu handling fee, once per deterministic receipt id.
+
+## Failures
+
+- No state records a haul spill or a registered trailer bed.

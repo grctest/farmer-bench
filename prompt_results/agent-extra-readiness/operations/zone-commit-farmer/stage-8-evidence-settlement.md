@@ -1,20 +1,28 @@
-# Stage 8: Evidence and settlement
+# Stage 8 - Evidence and settlement
 
 Does a fixed-seed 365-day year produce observable evidence that composition holds, or is it cosmetic?
 
-**Verdict: Not verifiable at runtime; source-verified for structure.** Runtime **not re-probed** (no dispatcher probe authorized; bash not used).
+## What works
 
-| Trace field | Evidence |
-|---|---|
-| Tool/schema | n/a |
-| Registration/availability | commit paths are live from `createSchedulerSystem` |
-| Handler | `applyZoneCompletion`, `applyZoneDECommit` |
-| Engine mutation | field scalars, zone soils/stands, inventory |
-| Scheduler/Night caller | advance loop `scheduler/index.ts:1056-1097` |
-| Persisted state/invariants | commit bits and zone state persisted |
-| Observation/alert | `ZONE_COMPLETE` effect only; no composed-multiplier readout |
-| Ledger/NAV | indirect via inventory/lots |
-| Source symbol | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` |
-| Evidence class | source-verified; runtime not re-probed |
+- Committed zones persist on the order (`committedZones`), the composed field scalars persist on the field, and both are in the canonical state and every snapshot/hash (`src/farmbench/engine/scheduler/work-orders.ts:1372-1384`; `src/farmbench/engine/scheduler/index.ts:1302-1318` region; `src/farmbench/persistence/run-store.ts#commitPhaseImpl`).
+- Each commit emits a `ZONE_COMPLETE` effect (`zone-commit.ts:85-89`) which flows through the scheduler's effect stream into notices, and the harvest log records zone harvests (`src/farmbench/engine/crop-zone-commit.ts:1187-1200`).
+- The state invariant gate validates work-order progress and zone progress bounds on validated states (`src/farmbench/engine/state/invariants.ts:836-880`; `work-orders.ts:1474-1478`).
 
-Source evidence shows the loop is real, not cosmetic: commits mutate persisted state and skip the whole-field duplicate. But no executed fixed-seed year was available to demonstrate that the composed field outcome matches the legacy whole-field outcome at 100% coverage. The headland-remainder arithmetic (stage 6) is provable without a probe; the D/E exactly-once claim is not.
+## What is broken or missing
+
+- **`FB-06-01` (High)** means the settled evidence is misleading: the order and field look fully harvested/committed while the grain lot is absent from inventory. A year's archive would show `harvestLog` entries with no matching inventory - a discrepancy no invariant currently checks.
+- No record ties a zone commit to the multiplier before/after, so composition evidence is only reconstructable by replaying the math (`FB-06-04`).
+- The `ZONE_COMPLETE` notice is transient and bounded; `committedZones` is only visible in raw orders.
+- Runtime behavior for a fixed-seed year was **not re-probed**.
+
+## How to fix
+
+- Add an invariant: for every harvest-work-order entry in `harvestLog`, a matching inventory lot (or an explicit sale/disposal record) exists; and `sum(zone acres committed) <= order.acres`.
+- Persist a compact zone-commit audit (`{orderId, zoneId, operation, factor, before, after, tick}`) in the phase-resolution payload.
+- Expose `committedZones` in the work-order observation.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/zone-commit.ts:85-89`; `src/farmbench/engine/scheduler/work-orders.ts:1372-1384,1474-1478`; `src/farmbench/engine/crop-zone-commit.ts:1187-1200`; `src/farmbench/engine/state/invariants.ts:836-880`; `src/farmbench/persistence/run-store.ts:1178-1235`.
+- `lat.md/scheduler.md#Coverage encoding and zone commits`; `lat.md/engine-support.md#Zone commits and spatial health`.
+- Runtime: not re-probed.

@@ -1,30 +1,36 @@
 # gray_leaf_spot entity audit
 
-Entity: `gray_leaf_spot` (disease, hosts corn / corn_early, 10/30 °C, 480
-degree-days, 12 h wetness threshold, 3,000¢/acre control, 0.65 efficacy,
-0.18 max loss).
+Entity: `gray_leaf_spot` (`src/farmbench/engine/pests.ts:377-391`) - disease, hosts corn/corn_early, 10/30 °C, 480 degree-days, leaf-wetness threshold 12 h, action 0.22, 3,000 c/acre control, 0.65 efficacy, 0.18 max loss, susceptible stages vegetative/flowering/grain_fill.
 
-Evidence setup: seed `42`, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime behaviour **not re-probed**.
-Source-only audit.
+## Fixed evidence setup
 
-## Overall verdict: Partially functional -> **Partially functional** (unchanged after the enhancement pass)
+- Seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm" (corn block), horizon 365 days.
+- Evidence classes: source-verified, committed-artifact, historical, runtime-probed (none).
+- Runtime behaviour **not re-probed**: no dispatcher probe, no app/provider, no test suite. See `verification.md`.
 
-Enhancement pass: 5 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01).
-See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+## Overall verdict
 
-- **Technical support: partially functional.** The wetness-driven infection
-  pressure is a live path into the stand and the harvest grade
-  (`diseaseSeverityYieldFactor` with the profile's max loss). The degree-day
-  pressure band is advisory-only; no beneficial targets this disease.
-- **Economic result: not established.** Not runtime-probed. The disease loss is
-  applied to the lot value, but 3,000¢/acre treatment economics and a 365-day
-  season outcome are not reconciled at runtime.
+**Partially functional.**
+
+- **Technical support: Partially functional.** Profile, weather-driven infection pressure persisted on the stand, disease yield factor at harvest, quality-path loss, same-mode resistance, threshold alert and spray gates are source-verified live. Defects: harvest disease loss can be priced with the wrong profile (Medium); degree-day band is advisory (Low); alert collapses guilds (Low); no corn fungicide window despite a three-stage disease (Low); profile cost is advisory (Low); pressure is a one-day value (Low).
+- **Economic result: Not established.** No fixed-seed season was run. Source arithmetic: at infection pressure 1 and 0.18 max loss a season-long infection costs up to 18% of yield, so a 3,000 c/acre spray can be justified; but infection pressure is weather-dependent and the harvest pricing defect can distort the settled value. One seed cannot establish profitability.
 
 ## Documents
-- [stage-01-03-identity-pressure-advisory.md](stage-01-03-identity-pressure-advisory.md)
-- [stage-04-06-settlement-treatment-loss.md](stage-04-06-settlement-treatment-loss.md)
-- [stage-07-08-resistance-beneficials.md](stage-07-08-resistance-beneficials.md)
-- [stage-09-11-observation-recovery-repeatability.md](stage-09-11-observation-recovery-repeatability.md)
+
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-pressure-infection.md](stage-02-pressure-infection.md)
+- [stage-03-advisory-only-trap.md](stage-03-advisory-only-trap.md)
+- [stage-04-live-settlement.md](stage-04-live-settlement.md)
+- [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md)
+- [stage-06-crop-loss-quality.md](stage-06-crop-loss-quality.md)
+- [stage-07-resistance.md](stage-07-resistance.md)
+- [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md)
+- [stage-09-observation-alerts.md](stage-09-observation-alerts.md)
+- [stage-10-failure-recovery.md](stage-10-failure-recovery.md)
+- [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
+
+## Finding counts
+
+Critical 0 | High 0 | Medium 1 | Low 5

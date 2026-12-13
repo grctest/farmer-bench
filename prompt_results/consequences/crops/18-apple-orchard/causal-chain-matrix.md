@@ -1,17 +1,18 @@
-# Causal-chain matrix — apple orchard
+# Causal-chain matrix — apple orchard block
 
-Run identity: seed 1, standard, 365-day horizon (730 for bearing/removal). Runtime not re-probed.
+Source-verified; runtime not re-probed. Dynamic ids are placeholders (`fieldId`, `PERENNIAL-<fieldId>`, `FRUIT-<fieldId>-<year>`).
 
-Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
----|---|---|---|---|---|---|---|---|---|---
-Baseline | Establish apple block, prune dormant, thin to 65 | Block + structure; stamps set | Age grows toward bearing (4 yr) | NAV structure | Stamps/history | n/a | Block view | No sale in horizon | One establishment posting | source-verified
-N1 Skip prune + over-thin a bearing block | Neglect | Factor ×0.85; overload term | Lower grade/yield | NAV | Stamps absent | Prune clears injury | Overdue alert | Lower value | One harvest | source-verified `:1286`, `:1288`
-N2 `plant_crop` apple / harvest juvenile | Bypass | Rejected non-catalog id / `NOT_BEARING` | None | n/a | n/a | Wait for bearing | Rejection | No lot | No posting | source-verified `:864`
-N3 Frost/winter exposure | Cold | `frostInjuryPct` persists | Factor ×(1−min(.5,injury/100)) | NAV | Persists | Prune clears | Hardiness provisional (-2 °C) | Lower | n/a | source-verified `:1294`; `water-rights.ts:1177`, `:1194`
-N4 Skip harvest a bearing year | No harvest | No lot; skipped marker | Yield-history gap | Biennial mean | Persists | Next-year harvest | Block view | No sale | No posting | source-verified `:928`
-N5 Move disease between blocks | Diseased block | `recordBlockDiseasePressure` | Successor host pressure | `orchard_replant` group | History on removal | n/a | Disease pct shown | n/a | n/a | source-verified `:702`, `:1225`, `crop-quality.ts:1635` (**prompt drift**)
-N6 Year rollover | Carry stamps/history/condition | Recomputed by year | No reset | NAV | Persists | n/a | Alerts | Same | Invariants | source-verified
-N7 Relabel/sell low-grade or liened, then remove | Bypass | Refusal / lien block | n/a | n/a | Lot | Dispose once; salvage at resale basis | Rejection | No cash mint | One exit | source-verified `:1055`, `:1058`, `:1213`
-P1 Prune, thin to target, harvest in bearing year | Care | Bounded factor | Published grade | NAV | History | Real cost | n/a | One lot | One posting | source-verified
-P2 Sell lien-clear and remove block | Exit | Cash + structure release | Residual history | Successor | History row | Salvage | n/a | Cash | One set | source-verified
-P3 `get_perennial_status` pre-commitment | Avoid juvenile block | Horizon warning | Capital preserved | n/a | n/a | None | Status tool | No fake sale | n/a | source-verified
+| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| P1 baseline: establish, full care, harvest at bearing | Establish year 0, prune/thin each year, harvest year 3+ | Block + structure, capital posted; care patches | Age factor rises toward bearing; quality factor ~0.9+ | Field history, structure NAV | Block persists | Prune/thin costs | View shows years-to-bearing | US No. 1/2 fruit lot | Balanced ledger each action | `establishBlock`, `perennialBlockFactor` |
+| N1 neglected prune | Skip a dormant season | Factor ×0.85 and prune alert | Lower grade/lb at harvest | Biennial history | Alert persists until pruned | Prune 24,000¢/ac | Medium/high alert with window | Lower fruit value | Care posting once per season | `perennialBlockFactor`, `perennialBlockAlerts` |
+| N2 neglected thin / late thin | Never thin, or attempt outside days 100–160 | Load stays 65 (target) or is rejected late | No bearing benefit or penalty from skipping; only overload above 65 is penalised | N/A | `cropLoadPct` persists | In-window thin 32,000¢/ac | Thin alert | Unchanged | Once-per-year guard | `thinFruit` (AP-01) |
+| N3 severe/repeated: frost injury | Cold Night below −2 °C | `frostInjuryPct` stamped | Factor ×(1 − min(0.5, injury/100)) | Yield/grade | Stamp persists | Dormant prune clears it | High alert at ≥50% | Lower grade | No ledger at stamp | `winterInjuryStampedField` (AP-05) |
+| N4 delayed harvest | Leave fruit on the tree past the season | No harvest record; alert after thin window | Next harvest backfills a `skipped` marker; biennial mean reads the gap | History | Gap persists | Harvest when bearing | Unharvested alert | No lot until harvested | No posting for the skip | `backfillSkippedYears` |
+| N5 refused grade | Harvest with factor < 0.7 | `sample` lot | Cannot sell anywhere | None | Grade persists on lot | Dispose 2,500¢ | Alert/view | Refused `QUALITY_REFUSED`; disposal only | `losses` debit once | `FRUIT_REFUSED_GRADES`, `sellPerennialFruitLot` |
+| N6 year-boundary carry | Bearing block crosses day 365 | Clock only | Bearing continues; history trimmed to 4 | Next season | Block and structure persist | Normal care | View | Normal | No reset | `advancePhase`, `MAX_BLOCK_YIELD_HISTORY` |
+| N7 removal and replant | `remove_perennial_block` then establish apple again | Salvage cash; history row with disease | Successor inherits disease pressure if any | orchard_replant host group | History row persists | Re-establish capital | Disease alert if >0 | New block | `cash`/`equipment` salvage | `orchardReplantSuccessorPressure` |
+| P2 prune clears injury | Prune after frost | Injury 0, last injury year stamped | Factor recovers | Grade | Stamp cleared | 24,000¢/ac | Frost alert clears | Better grade | One labor posting | `pruneBlock` |
+| P3 removal at resale | Remove a healthy worn block | Cash = structure resale | Block gone; field reusable | History | Removal year mark | Capital returned partially | View | No sale lot | `equipment` credit | `removeBlock` |
+| Cross-entity: strawberry/grain successor | Establish a different crop after removal | `rotationPathogenPressure` reads orchard_replant group | Successor management quality reduced | Successor crop | Four-season history | Choose non-host | Rotation view | Successor sale normal | Independent ledger | `ROTATION_PATHOGEN_HOST_GROUPS` |
+| Bypass: fake history or sale | `record_block_yield` advisory; relabel lot | Advisory entry stored but filtered from factor and harvest record; sale reads persisted lot | None | None | History bounded | N/A | Advisory flag | No extra cash | Advisory never counts | `recordBlockYield(advisory)` (AP-04) |

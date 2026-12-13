@@ -1,43 +1,37 @@
-# Stage 9 — Harvest execution and quality grading
+# Stage 09 - Harvest execution and quality grading
 
-**Stage question:** Does a dry-bean harvest bind a matched header and calibrated combine settings, price rotor loss, cracked grain, rock ingestion and header mismatch, persist integer pounds, a 60 lb/bu test weight, grade/dockage (splits, foreign matter), reconcile nutrient export and roll back rejected work?
+**Verdict: Partially functional.** The whole-field harvest grades dry beans with splits, foreign matter, shatter and nutrient export. One Medium finding: the zoned settlement - the default path - omits the Sclerotinia disease branch that the whole-field path applies (DRY-04).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | `harvest_field`, `configure_machine`, `manage_harvest` |
-| Reachable | PASS | source-verified | machine/header prerequisites reported |
-| Executed | PASS (source) | source-verified | completion mints one lot and posts costs |
-| Effective | PASS | source-verified | settings, header, rock, splits/FM, moisture drive value |
-| Observable & recoverable | PASS | source-verified | mismatch/rock outcomes and enabling tools |
-| Settled & durable | PASS | source-verified | lot and ledger persist |
-| Repeatable & economical | PARTIAL | source-verified | no run |
+A real harvest needs a matched grain header on a calibrated combine with settings inside their windows. `checkMachineConfigure`, `headerCoversCrop`, `COMBINE_SETTING_WINDOWS`, `combineRotorLossPct`, `crackedGrainDockPct`, `applyCombineLoss`, `headerMismatchOutcome` and `rockIngestionOutcome` must be wired. Integer pound quantities, 60 lb/bu, the severe gate near 22%, grade/dockage on the lot (splits/FM), reconciled nutrient export and rollback must hold.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| `checkMachineConfigure` | `engine/machinery.ts:832`; `tools/registry/machinery-configure.ts:225`; `registry-work-order-activation.ts:1482` | source-verified | PASS |
-| Combine setting windows | `engine/machinery.ts:1615-1622` (`COMBINE_SETTING_WINDOWS`) | source-verified | PASS |
-| Rotor loss / cracked dock | `engine/machinery.ts:1636` (`combineRotorLossPct`), `:1665` (`crackedGrainDockPct`); `machinery-system.ts:1510-1514` | source-verified | PASS |
-| Combine loss consumed at harvest | `engine/crop-completion-harvest.ts:800-856` (`combineLossFromSettings`, `isCombine`) | source-verified | PASS |
-| Header coverage / mismatch | `engine/scheduler/machine-capability.ts:94`, `:919`; `engine/harvest.ts:844` | source-verified | PASS |
-| Rock ingestion outcome | `engine/crop-completion-harvest.ts:857-878` | source-verified | PASS |
-| Integer pound lot quantity | `engine/harvest.ts:811-850` | source-verified | PASS |
-| Splits/FM persisted on the lot | `engine/crop-completion-harvest.ts` harvest report; `crop-quality.ts:2297-2305` | source-verified | PASS |
-| 60 lb/bu test weight band | `catalog/data/grain-handling.json`; `engine/crop-quality.ts` (`grainTestWeightBand`) | source-verified | PASS |
-| Nutrient export reconciles | `engine/crop-completion-harvest.ts:609` | source-verified | PASS |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Header scope | Live | `grain_header_20ft` includes `dry_bean`; `headerCoversCrop` / `headerMismatchOutcome` | source-verified |
+| Machine configuration | Live | `checkMachineConfigure` at configure/activation | source-verified |
+| Combine settings | Live | `combineLossFromSettings` against `COMBINE_SETTING_WINDOWS`; `applyCombineLoss` Night single writer | source-verified |
+| Cracked grain | Live | `crackedGrainDockPct`; > 8% cracked downgrades to `sample` | source-verified |
+| Rock ingestion | Live | `rockIngestionOutcome` (25,000 c + downtime without a trap) | source-verified |
+| Integer pound quantities | Live | `harvestToInventory` rounds and rejects unsafe integers; unit `lb` | source-verified |
+| 60 lb/bu | Live | `grainTestWeightBand('dry_bean')` = 60, stored and graded | source-verified |
+| Severe gate near 22% | Live | `cropQualityRefusal` dry_bean branch: moisture > `DRY_BEAN_SEVERE_MOISTURE_PCT` (22) -> zero payable; also a `sample` cap in `settledLotPriceCents` | source-verified |
+| Splits / foreign matter | Live | `dryBeanDockCentsPerLb` (moisture/splits/FM) applied in `settledLotPriceCents`; refusal shares in `cropQualityRefusal` | source-verified |
+| Grade/dockage persisted | Live | Lot grade, `harvestReport` (cracked, rotor loss, dockage) | source-verified |
+| Nutrient export | Live | `settleCropNutrientsAtHarvest` net export capped by the pool | source-verified |
+| Rejected work rolls back | Live | Dispatcher transaction; settlement fault recorded, no lot | source-verified |
+| Sclerotinia branch (whole field) | Live | `crop-completion-harvest.ts:1029` uses `dry_bean_sclerotinia`, the dry-bean window, protectant efficacy and `sclerotiniaTimingGrade` | source-verified |
+| Sclerotinia branch (zoned) | **Missing** | `settleZonedHarvest` branches only for `winter_wheat`/`barley`; dry bean gets no disease loss or timing grade (DRY-04) | source-verified |
+
+## Finding
+
+**DRY-04 (Medium) - zoned harvest settlement omits the Sclerotinia disease branch.** On the default zoned opening, dry bean's shared-pathogen disease loss and protectant timing grade are not priced, while the whole-field path applies them. A missed fungicide window is therefore free on the default path.
 
 ## Trace
 
-`harvest_field` → harvest work-order creation (window, machine capability/header) → `activate_work_order` binds machine/operator → completion → `applyCropWorkOrderCompletion` → `combineLossFromSettings`, `rockIngestionOutcome`, `headerMismatchOutcome`, Sclerotinia grade, over-N overlay, shatter → `harvestToInventory` + `settleCropNutrientsAtHarvest` → lot/field history/ledger → observation → NAV → invariants.
-
-## Source-verified specifics
-
-- Combine loss physics only apply when `isCombine` is true for the bound machine (`crop-completion-harvest.ts:800-845`).
-- Dockage is per bushel; for lb-denominated oilseeds it is converted back to the lot unit, but dry bean is not an oilseed, so its dockage uses the crop base price directly (`crop-completion-harvest.ts:839-856`).
-
-## Gaps
-
-- No dry-bean-specific defect was found in the harvest execution path itself. The downstream inability to dry/bin the resulting pound lot is recorded in stage 11 (DB-01/DB-02/DB-03).
+- Whole field: `harvest_field` -> `applyCropWorkOrderCompletion` -> `applyHarvestCompletion`.
+- Zoned: `applyZoneDECommit` -> `settleZonedHarvest` -> `harvestZone`.
+- Persisted: inventory lot, soil, field history, harvest summary.
+- Invariants: inventory id uniqueness, non-negative quantities, cash = ledger.

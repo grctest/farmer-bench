@@ -1,19 +1,20 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 - Immediate and stateful
 
-**Verdict: Pass (source-verified).**
+First material effect changes persisted implement condition, field stone load,
+weed seedbank/stage, crop injury, compaction or liability.
 
-| Field | Evidence |
+## First persisted mutations (source-verified)
+
+| Trigger | First mutation |
 |---|---|
-| Public tool / action | Completed `weed`/`stone_pick` order |
-| Handler | `applyFieldOperationCompletion` (`crop-operations.ts:1673-1709,1922-1945`) |
-| Engine mutation | `weedSeedbank` write; `sprayDamage` write; `stoneLoad` decrement; trample `yieldPotentialPerAcre * 0.97` |
-| Scheduler / Night caller | work-order completion |
-| Persisted state | `FieldState` scalars; machine condition |
-| Observation | resistance notice; harvest/stone views |
-| Recovery action | re-pass, repair |
-| Buyer / disposal gate | harvest reads `stoneLoad` |
-| Ledger / NAV | NAV via yield/condition |
-| Exact source symbol | `mechanicalSeedbankAfter`, `stone_pick` branch |
-| Evidence class | source-verified |
+| Stone-pick completion | `stoneLoad` -1 (bounded 0..3); 3% yield-potential trample on a young stand; compaction +0.05 saturated / +0.03 frozen; notice |
+| Weed completion (allowed) | `weedSeedbank` scaled by `mechanicalSeedbankAfter`; `sprayDamage` + timing injury; `weedResistance` stamp; notices |
+| Weed completion (rejected tool) | seedbank rises (seed spread) and stand damage booked; `WEED_TOOL_REJECTED` notice |
+| Zoned weed | `weedSeedbank` x zoneFactor(0.5, fraction) only |
+| Zoned stone pick | final zone only: `stoneLoad` -1 |
+| Harvest after unremoved stones | stone dockage on lot; seeded harvester repair + condition loss |
+| Machinery work | condition/wear/fuel persist |
 
-The first effect changes persisted seedbank, stone load, stand potential or condition, not a transient counter.
+## Verdict
+
+Whole-field paths are stateful. Zoned paths persist only a subset (F2).

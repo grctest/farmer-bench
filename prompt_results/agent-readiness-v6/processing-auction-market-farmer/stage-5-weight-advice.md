@@ -1,32 +1,19 @@
 # Stage 5 - Weight advice
 
-Does `manage_markets action=weight` support cattle/hog aliases and `weightKg`, change a real timing decision or stay clearly advisory, and never invent a price or bypass a gate?
+Does `manage_markets action=weight` support the cattle/hog species aliases and `weightKg`, change a real timing decision (or clearly advise), and never invent a price or bypass a gate?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `weight` branch in `marketRhythmToolEntries` |
-| Reachable | Pass | read-only |
-| Executed | Pass | `weightClassAdvice` |
-| Effective | **Advisory** | no sale pricing or gate consumes it |
-| Observable/recoverable | Pass | returns class/advice/targetKg |
-| Settled/durable | n/a | no state change |
-| Repeatable | Pass | pure |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `manage_markets action=weight` with species alias and optional `weightKg`.
-- **Registration/availability:** `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries` (`:181`).
-- **Handler:** weight branch.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** none.
-- **Persisted state/invariants:** reads herd weight only.
-- **Observation/alert:** result only.
-- **Ledger/NAV:** none.
-- **Source symbols:** `src/farmbench/engine/market-rhythm.ts#weightClassAdvice` (`:167-182`); `src/farmbench/tools/registry/market-rhythm.ts` (`:181-269`).
-- **Evidence class:** source-verified.
+| Gate | Tool/action | Engine | Persisted | Observation | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `manage_markets action=weight species weightKg` | `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries` | - | - | - | `src/farmbench/engine/market-rhythm.ts#weightClassAdvice` | source-verified |
+| Advice | - | `weightClassAdvice` returns weight class and timing advice from herd/avg weight | reads herd weight | informational result | - | same | source-verified |
+| Price invention | - | no price field in the advice result; no ledger mutation | - | - | - | same | source-verified |
+| Gate bypass | - | advice is a `markets` read path with no mutation; sale gates are only in the sale handlers | - | - | - | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Timing decision | - | the advice is advisory text; the sale handlers price weight class themselves (`processorWeightBounds`, `market-sale-paths.ts#qualityAdjustedPriceCents`) | - | - | - | `src/farmbench/engine/market-sale-paths.ts#qualityAdjustedPriceCents` | source-verified |
 
 ## Assessment
 
-Clearly advisory, which the prompt accepts. It supports cattle and hog only (other species return a reason), prefers persisted herd weight over a caller `weightKg`, and cannot set a price or bypass any gate. No finding beyond a Low note that it does not drive a timing decision.
+The advice is clearly advisory: it cannot set a price, mutate state or bypass a gate. It is not the settlement authority - the sale paths re-derive weight bounds and quality prices from state. No finding at this stage.

@@ -1,44 +1,24 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Can the agent see stock, quotes, supplier tiers, pending deliveries, ETAs, shocks
-and seed shortages *before* planting?
+Trace `get_input_market`, `get_observation`, and inventory reads: are stock, quotes, supplier tiers, pending deliveries, ETAs, shocks, and seed shortages visible before planting?
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `get_input_market` registered in `src/farmbench/tools/registry/market-input-read.ts`; `get_observation` in `src/farmbench/tools/registry/observe.ts` |
-| Reachable | Pass (source) | Read-only tools, no phase lock; `inputMarketObservation(state)` spread into the response at `market-input-read.ts:22` |
-| Executed | Pass (source) | `inputMarketObservation` in `src/farmbench/engine/input-market.ts:1570` |
-| Effective | Partial | Quotes/ETAs/notices are real state; supplier *tiers* are only visible indirectly through order results |
-| Observable/recoverable | Pass (source) | `seedShortageAlerts` name `order_input` as the enabling tool (`input-market.ts:1606`) |
-| Settled/durable | n/a | Read stage |
-| Repeatable/economical | n/a | Read stage |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `get_input_market` registered once in `src/farmbench/tools/registry/markets.ts` (`markets.ts:1995-2065`), domain `markets`, phase `*`; inventory is readable through the standard storage/observation reads. | source-verified |
+| Reachable | Pure read; no cash, inventory or enabling tool. | source-verified |
+| Executed | Handler maps the catalog products through `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` (`market-input-quote.ts:65-229`) and returns `activeShocks`, `marketStatus`, `ignoredArgs` and `inputMarketExtras` (`markets.ts:2019-2060`). | source-verified |
+| Effective | Every quote field is state-derived: `unitPriceCents` from base price x shock x macro x standing (`input-market.ts:119-143`; `market-input-quote.ts:88-140`), `available` from supplier standing and rationing (`:141-170`), `onHand`/`inTransit`/ETA from inventory and scheduled deliveries (`:183-228`). | source-verified |
+| Observable | Per product: name, category, unit, supplier, delivery mode, base price and provenance, unit price, standing multiplier, price-shock flag, strike flag, macro coupling readout, bulk tiers, discount, `capUnits`, `onHand`, `inTransit`, ETA day/tick, available, rationing pct, substitutes, shock ids (`market-input-quote.ts:195-228`). | source-verified |
+| Recoverable | Unknown ids never crash the read: quotes are per catalog product; declared filters the handler does not apply are echoed as `ignoredArgs` (`market-input-read.ts:11`, `markets.ts:2008-2010`). | source-verified |
 
 ## Trace
 
-- **Tool/schema.** `get_input_market` (`market-input-read.ts`) returns
-  `{ inputOrdersInTransitCents, scheduledInputOrders, seedShortageAlerts }`
-  (`src/farmbench/engine/input-market.ts:1560` `InputMarketObservation`).
-- **Registration/availability.** Read tool, no phase predicate.
-- **Handler.** `market-input-read.ts:22` spreads `inputMarketObservation(state)`.
-- **Engine mutation.** None (pure read).
-- **Scheduler/Night caller.** None required.
-- **Persisted state/invariants.** Reads `state.scheduled` (input deliveries),
-  `state.ledger` (prepaid exposure) and active plant work orders.
-- **Observation/alert.** In-transit prepaid cents `inputOrdersInTransitCents`
-  (`input-market.ts:1140`); one `SEED_INVENTORY_SHORTAGE` alert per active plant
-  order short of real seed (`input-market.ts:1599`).
-- **Ledger/NAV.** No settlement; prepaid exposure is the balance-sheet view of
-  cash already parked in `prepaid_expenses`.
-- **Source symbols.** `inputMarketObservation` (`input-market.ts:1570`),
-  `inputOrdersInTransitCents` (`input-market.ts:1140`).
-- **Evidence class.** source-verified.
-
-## Notes
-
-Supplier bulk-discount tiers and pending-delivery ETAs are not surfaced in this
-read slice; the agent learns the ETA from the `order_input` result (`etaTick`,
-`dueDay`). Shock awareness comes through notices (`SUPPLY_SHOCK_STARTED`,
-`INPUT_ETA_REVISED`) rather than an explicit pre-buy shock warning. That is a
-friction, not a blocker. Stage verdict: **source-supported, runtime not re-probed.**
+- `get_input_market` -> one quote per catalog product + active shocks + market rhythm/events.
+- Supplier tiers and discounts: `bulk_discounts` per supplier policy, tier chosen from available quantity (`market-input-quote.ts:171-180`).
+- Seed shortages: `available`, `rationingPct`, `substitutes`, `strikeExpected` and `shockIds` are visible before ordering.
+- Pending deliveries: `inTransit` and the earliest ETA come from `state.scheduled` input-delivery rows (`:183-194`).
+- Hidden state: the seeded strike/shock draws are previewed through flags (`strikeExpected`, `priceShockApplied`) using the same draw keys the order path uses, so the preview and the order agree for the same seed and day.

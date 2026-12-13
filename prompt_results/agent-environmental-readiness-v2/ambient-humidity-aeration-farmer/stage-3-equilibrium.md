@@ -1,41 +1,35 @@
-# Stage 3 — Equilibrium
+# Stage 3 - Equilibrium: does weather move grain moisture toward equilibrium?
 
-Do `aerationEquilibriumMoisturePct` / `aeratedMoisturePct` move grain moisture toward equilibrium from weather?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `manage_storage` aeration action |
-| Reachable | Yes | `storage.ts:1226-1244` |
-| Executed | Yes | `aerateGrainLot` calls both (`src/farmbench/engine/drying.ts:1751-1764`) |
-| Effective | Yes | exponential approach and lot moisture rewrite (`drying.ts:826-846`, `1808-1815`) |
-| Observable | Yes | `equilibriumMoisturePct`, resulting moisture in tool data |
-| Settled/durable | Yes | lot moisture/quantity/value persisted; fan cost ledgered (`drying.ts:1765-1777`) |
-| Repeatable/economical | Yes | fan cost 120 c/hour (`storage.ts:147`) |
-
-## Trace
-
-- `aerationEquilibriumMoisturePct = 4 + RH*0.18 + (20-temp)*0.02`, clamped 4..35
-  (`drying.ts:809-824`).
-- `aeratedMoisturePct = eq + (cur-eq)*exp(-rate*hours)` (`drying.ts:827-846`).
-- Air source: `storageAirForDay` derives temp/RH from weather and ignores caller overrides
-  (`storage-logistics.ts:276-309`); the tool echoes overrides as `ignoredArgs` (`storage.ts:1258-1269`).
-- Airflow is capped at 24 h/call (`drying.ts:282`, `1747-1750`).
-
-## What works
-
-This is the core of the lens and it is live: weather humidity sets equilibrium, aeration moves
-moisture toward it, fan cost is charged, and moisture/quantity/value are persisted. Caller-supplied
-air cannot mask the weather through the tool.
+- `aerationEquilibriumMoisturePct(airTemperatureC, relativeHumidityPct)` returns
+  `clamp(4 + RH*0.18 + (20 - T)*0.02, 4, 35)` - a real function of ambient air
+  (`src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`).
+- `aeratedMoisturePct` approaches that equilibrium exponentially:
+  `eq + (current - eq) * exp(-exchangeRatePerHour * airflowHours)`
+  (`src/farmbench/engine/drying.ts#aeratedMoisturePct`).
+- The aeration handler really mutates the lot: moisture moves toward equilibrium, the exchange
+  rate is engine-capped (`AERATION_EXCHANGE_RATE_PER_HOUR`), airflow is capped per call
+  (`AERATION_MAX_AIRFLOW_HOURS_PER_CALL`), fan power is charged through the ledger, grade and
+  value are repriced, and a lot dried to safe moisture loses its wet-holding clock
+  (`src/farmbench/engine/drying.ts#aerateGrainLot`,
+  `src/farmbench/tools/registry/storage.ts` aeration handler).
+- Caller-supplied air temperature, humidity, grain temperature and exchange rate are ignored and
+  echoed in `ignoredArgs` at the tool boundary.
 
 ## What is broken or missing
 
-The engine function `aerateGrainLot` itself still accepts caller air (`drying.ts:1712-1719`); the
-weather guarantee lives only in the tool wrapper. See F-52-L1.
+- **No crop-specific isotherm.** The equilibrium depends only on air T and RH; corn, soybean and
+  wheat share one curve. Real EMC differs by grain, and the catalog's grain-handling profiles are
+  not consulted here.
+- **Aeration can wet grain.** If ambient equilibrium exceeds lot moisture (humid day), the same
+  action raises moisture with no guard, refusal or warning - the fan cost is still charged and the
+  lot becomes more spoilage-prone. Nothing tells the agent this is a bad-air decision.
+- The engine function `aerateGrainLot` accepts caller air temperature/humidity and fan cost; today
+  the only caller derives them, but the contract does not enforce weather truth for future callers.
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`,
-`src/farmbench/engine/drying.ts#aeratedMoisturePct`,
-`src/farmbench/engine/drying.ts#aerateGrainLot`. Evidence class: source-verified.
+1. Use per-crop EMC curves from `grain-handling.json` (or a published isotherm table).
+2. Refuse or warn when `equilibrium > lot.moisturePct` (publish `wetting: true` and the projected moisture).
+3. Move the air derivation into `aerateGrainLot` itself (or require a state-derived air record) so no caller can invent weather.

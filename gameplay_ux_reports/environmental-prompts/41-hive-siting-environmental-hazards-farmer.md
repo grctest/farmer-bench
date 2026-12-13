@@ -4,116 +4,131 @@
 
 ## Verdict
 
-Not supported - the engine already scores hive siting hazards, drift exposure and neighbour proximity and publishes them through `assess_hive_siting` and the apiary observation, but the dashboard has no Apiary desk, site scout, site score card, drift card, relocation dialog or hive detail; apiary data reaches the player only as generic records in the Animals tab and one Apiary channel panel on the Neighbours desk.
+Partially supported - the new Apiary desk ships a per-hive Siting tab (placement, water stress, siting hazard, drift exposure, nearest-target distance, water litres, drift basis and an action slot) plus a hive detail with the same factors, but there is still no candidate-site scout, no per-hazard score breakdown, no relocation preview with move stress or timing, no wind uncertainty and no site-comparison recap.
 
 ## What the prompt asks for
 
 - Scout candidate sites with a score and a hazard breakdown, not one opaque number.
 - Show stock routes, sprayer traffic, water points and sensitive neighbours, each with its penalty.
-- Make distance to a sensitive neighbour visible and connect it to standing.
+- Make the nearest sensitive neighbour distance visible and connect it to standing.
 - Move hives deliberately: travel stress, timing, and the old site's hazards cleared or carried.
-- Show drift exposure at each site under the prevailing wind.
+- Show drift exposure per site under the prevailing wind, with uncertainty.
 - Connect hazards to colony strength and saleable honey.
 - Teach with a season recap that compares sites.
-- Guided Farm surfaces: Apiary desk site scout map, site score card, relocation dialog, hive detail, journal alerts.
-- Manual: `get_apiary_quality`, `get_field_status`, `manage_bees` place and reposition.
+- Guided Farm surfaces: Apiary desk site scout map, site score card, drift card, relocation dialog, hive detail, journal alerts.
+- Manual: `get_apiary_quality`, `get_field_status`, `manage_bees` place and reposition forms.
 - AI cockpit: apiary job view with site inputs, scores, the move call and its deltas.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Candidate sites with scores and hazard breakdown | no | partial | partial | `assess_hive_siting` computes the full assessment (`src/farmbench/tools/registry/quotes.ts:1164-1218`) but returns one aggregate factor, not per-hazard rows; it is not in the guided catalog (`src/_astro/src/game/action-catalog.ts` has no apiary entry) |
-| Hazard penalties for stock, sprayer, water, neighbours | partial | partial | partial | `assessHiveSiting` prices stock route, water point and sprayer adjacency with `hazardFactor`, `driftExposureFactor` and `neighbourDistanceKm` (`src/farmbench/engine/apiary-quality.ts:750-800`); the only UI trace is a text alert (`src/farmbench/engine/bees.ts:919-925`) read from the journal |
-| Neighbour distance connected to standing | no | partial | no | Nearest sensitive neighbour is computed for drift (`src/farmbench/engine/observe-views.ts:3715-3724`) and standing lives on the Neighbours desk (`src/_astro/src/components/game/neighbours-desk.tsx:285-290`), but nothing joins the two |
-| Deliberate relocation with stress and timing | no | partial | partial | `manage_bees` reposition settles cost and health loss (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:1225-1390`); `repositionCost` prices distance (`src/farmbench/engine/apiary-quality.ts:634-652`); no guided dialog previews it |
-| Drift exposure under prevailing wind | no | partial | no | `driftExposureForPlacement` is projected per colony (`src/farmbench/engine/observe-views.ts:3722-3745`) and returned by `get_apiary_quality` (`src/farmbench/tools/registry/foundation.ts:867`) but no component renders `driftGeometry` |
-| Hazards reduce colony strength or honey | partial | yes | partial | The bees tick applies the siting assessment to health and hive value (`src/farmbench/engine/bees.ts:1195-1210`); the player sees only the resulting alert, never the cause chain |
-| Journal hazard alert and post-move result | partial | n/a | n/a | `apiary:siting` alert text (`src/farmbench/engine/bees.ts:919-925`); move-stress notice from `withHiveMoveStressNotice` (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:1360`); journal categories have no apiary bucket (`src/_astro/src/game/language.ts:57-73`) |
-| Hive detail with current site and "hazard near" badge | no | partial | no | Apiary observation carries `placement`, `sitingHazardFactor`, `driftExposureFactor` and `buyerStanding` (`src/farmbench/engine/observe.ts:1383-1460`), but the Animals desk renders only the herd board (`src/_astro/src/components/game/animals-desk.tsx:46-48, 933-1000`) |
-| Season recap compares sites | no | no | no | `buildSeasonRecap` has no apiary or siting section; apiary is only summed into terminal livestock value (`src/_astro/src/game/season-recap.ts:149`) |
-| Site scout map with overlays and list alternative | no | n/a | n/a | No apiary map or list exists; the farm board has no apiary layer (`src/_astro/src/components/game/farm-board.tsx`) |
-| Accessibility: words plus numbers, units, list alternative, reduced motion | no | no | no | No apiary surface owns these; glossary has no drift or siting entry (`src/_astro/src/game/glossary.ts`) |
-| Empty state | no | n/a | n/a | No apiary surface owns one |
+| Apiary desk and hive list | yes | n/a | n/a | BEE tile `farm-board.tsx:324-361` opens the tab via `GameScreen.tsx:854-857`; tab registered `office-dialog.tsx:80-85,202`; desk `apiary-desk.tsx:861-951` |
+| Hive detail with current site and hazard factors | yes | partial | partial | Fact grid `apiary-desk.tsx:95-195` (placement, standing, siting hazard, drift exposure) and Siting cards `734-821`; Manual `get_apiary_quality` `foundation.ts:1123-1133` |
+| Candidate sites with a score and hazard breakdown | no | partial | partial | `assess_hive_siting` takes a site kind and returns one aggregate factor plus a code (`quotes.ts:1164-1196`, `apiary-quality.ts:750-802`); the desk has no candidate list |
+| Per-hazard rows for stock, sprayer, water, neighbours | partial | partial | partial | Engine prices one dominant hazard (`apiary-quality.ts:756-801`); the desk shows only `×factor` (`apiary-desk.tsx:766-798`), never the hazard name or its penalty |
+| Nearest sensitive neighbour distance | partial | partial | partial | Farm-wide nearest distance `observe-views.ts:3712-3721` shown per hive `apiary-desk.tsx:783-789`; buyer standing appears separately at `apiary-desk.tsx:168` |
+| Drift exposure under the prevailing wind | partial | partial | partial | Placement basis and factor `observe-views.ts:3722-3737`; the apiary drift readout has no wind fields `observe-views.ts:498-504`; `drift.exposureFactor` is parsed `apiary-plan.ts:199` but never rendered |
+| Deliberate relocation with stress and timing | partial | partial | partial | `manage_bees action:plan_move` `registry-apiary-upkeep.ts:168-245`; cost and health loss settle inside the tool `registry-livestock-bees-actions.ts:1294-1339`; no preview, and no settle-days field exists (`bees.ts:575-605`) |
+| Water point distance and setback | no | no | no | Only litres and a stressed chip `apiary-desk.tsx:791-796`, `apiary-plan.ts:276-279` |
+| Hazards reduce colony strength or honey | partial | yes | partial | Siting hazard scales nectar flow, forage weather and hive value `bees.ts:1256-1329,1544-1550`; the desk shows the resulting health and honey without the cause |
+| Journal hazard alert and post-move result | partial | n/a | n/a | `apiary:siting` alert `bees.ts:917-925`; move-stress notice `registry-livestock-bees-actions.ts:1360-1365`; no siting card with a verb |
+| Season recap compares sites | no | no | no | The recap money row only sums terminal apiary value `season-recap.ts:139-153` |
+| Site scout map with overlays and a list alternative | no | n/a | n/a | No hive pins or overlays; the farm board has only the BEE entry tile `farm-board.tsx:324-361` |
+| Accessibility: words plus numbers, units, list alternative, reduced motion | partial | n/a | n/a | Text chips, `dl` facts, km/L/kg units and "not published" fallbacks `apiary-desk.tsx:83-92,766-804`; no severity words and no siting glossary |
+| Empty state | yes | n/a | n/a | `apiary-desk.tsx:388-390` and `748-751` |
 
 Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
 
 ## Gaps
 
-- **No Apiary desk exists.** The Office tab list has no apiary tab; apiary records are swept into the Animals tab by a name regex (`src/_astro/src/components/game/office-dialog.tsx:69-80`).
-- **The Animals desk has no bee content.** It is a herd page, herd board, housing capacity and livestock records (`src/_astro/src/components/game/animals-desk.tsx:631-1098`); colonies have no card of their own.
-- **The one siting readout is a warning string.** `Apiary channel` on the Neighbours desk shows scalar apiary fields and up to six contracts (`src/_astro/src/components/game/neighbours-desk.tsx:630-665`); it never shows a site score or its components.
-- **The drift geometry is computed and dropped.** The observation builds `driftGeometry` with placement, nearest target, exposure factor and basis (`src/farmbench/engine/observe-views.ts:3722-3745`), and no component reads it.
-- **The siting assessment is not itemized for the player.** `assessHiveSiting` returns one hazard code and factor (`src/farmbench/engine/apiary-quality.ts:750-800`); the UI would need each component's contribution to show a worst row.
-- **Move stress has no preview.** Health loss, distance cost and settle days are settled inside the tool (`src/farmbench/engine/bees.ts:582`; `registry-livestock-bees-actions.ts:1300-1337`); the player cannot compare "move now" against "wait".
-- **The siting penalty is not connected to honey.** The alert says "costing N% of honey and hive value" (`src/farmbench/engine/bees.ts:919-925`) but no surface reconciles colony strength, honey kg and the site.
-- **No season comparison.** Nothing records days occupied per site or colony outcome per site (`src/_astro/src/game/season-recap.ts`).
-- **No teachable vocabulary.** The glossary defines Setback for manure or spray only (`src/_astro/src/game/glossary.ts:408-415`); drift, stand and forage radius are undefined.
+- **No candidate-site scout or site list.** The Siting tab only renders existing hives (`apiary-desk.tsx:734-821`); there is no "what if I sited here" surface at all.
+- **No site score card.** The desk shows a placement chip and two multipliers, never a total, component rows or a worst row (`apiary-desk.tsx:759-798`).
+- **The per-hazard breakdown is not published.** `assessHiveSiting` collapses stock, water and sprayer to one code and one `hazardFactor` (`apiary-quality.ts:750-802`); neighbour distance only scales proximity (`apiary-quality.ts:804-812`), so there is no fourth component to show.
+- **Nearest target is farm-wide, not per site.** One minimum across sensitive neighbours is computed and reused for every hive (`observe-views.ts:3712-3721,3730`), so the Siting card implies a per-hive distance it does not have.
+- **Drift basis is a fixed placement sentence.** It carries no wind direction, speed or uncertainty (`observe-views.ts:3728-3737,498-504`).
+- **Two different drift numbers, one basis.** The card shows `driftExposureFactor` (`apiary-desk.tsx:776-781`), the engine's spray-drift value (`bees.ts:1210-1222`), while the basis text explains the placement-based `driftGeometry`; `driftGeometry.exposureFactor` is parsed (`apiary-plan.ts:199`) and never rendered.
+- **The Siting tab action row is dead.** The `/place|move|repos|site/` filter (`apiary-desk.tsx:807-811`) never matches "manage_bees Manage bees", so the row prints "No apiary actions are available." (`apiary-desk.tsx:282-285`); the colony prefill (`apiary-desk.tsx:290-296`) is only reachable from the Hives detail (`apiary-desk.tsx:358`).
+- **No relocation dialog or preview.** Cost, hours, health loss and the stress notice are returned only after commit (`registry-livestock-bees-actions.ts:1294-1304,1333,1360-1365`).
+- **No days-to-settle or season-timing model exists**, so even a new dialog could not show it today (`bees.ts:575-605`).
+- **Siting hazard is not a need or tone.** `hiveNeeds` omits it (`apiary-plan.ts:353-408`), so a hive on a hazardous site can read "steady" and is excluded from `needsAttention` (`apiary-plan.ts:438`) and the BEE attention badge (`farm-board.tsx:349-358`).
+- **Hazard-to-honey causation is invisible.** Only the journal alert names the cost (`bees.ts:917-925`); the hive card shows health, honey and the factor without linking them.
+- **Water row shows litres, not the nearest water point or setback** (`apiary-desk.tsx:791-796`).
+- **Neighbour standing is not joined to the nearest target** - the two facts sit in different cards (`apiary-desk.tsx:168` vs `783-789`).
+- **No site history or recap.** The recap only sums terminal apiary value (`season-recap.ts:139-153`).
+- **No siting vocabulary.** The glossary defines Setback for manure or spray only (`glossary.ts:407-415`); drift, standoff and sensitive neighbour are undefined.
+- **Apiary records appear in both Animals and Apiary tabs** because the Animals kind regex still matches colony/apiary/hive/bee (`office-dialog.tsx:75-79` vs `80-85`, filter `332-337`).
+- **Placement choices are not explained.** Only yard, near_bloom and spray_adjacent are accepted (`bees.ts:175`, `registry-livestock-bees-actions.ts:119,1239`), and the form offers no site picker or standoff explanation (`BEE_DRIFT_STANDOFF_M` `bees.ts:197-201`).
 
 ## Proposed UX
 
-- **Apiary desk** (its own Office tab, or the first section of Animals when colonies exist): a colony list with health, honey kg, current site and a hazard chip. One layer down is the hive detail.
-- **Site scout map** with a list alternative: candidate pins scored, hive pins placed, and labelled overlay toggles for stock routes, sprayer routes, water points and sensitive neighbours. Overlays are keyboard toggleable and each carries a text legend.
-- **Site score card:** the total in words and number, then four component rows - stock, sprayer, water, neighbours - each with its own penalty and the worst row visually first. The card states that the score is a weighted estimate.
-- **Drift exposure card:** a wind rose with the prevailing direction, the colony's exposure factor and an uncertainty line for wind speed.
-- **Relocation dialog:** from and to sites, distance in km, move cost, colony health loss, days to settle, best-season note, and the score change. Confirm is a two-step commit because the move is expensive and stresses the colony.
-- **Hive detail:** current site, hazard badge, colony strength, honey kg, and a link to the site card.
-- **Journal hazard card:** "Hive H-1 is on the stock route: 25% honey and hive value at risk" with the enabling verb `Move hive`.
-- **Season recap section `Apiary sites`:** each site with days occupied, colony outcome and honey, plus one sentence of judgment.
-- **Empty state:** "No colonies yet. Place your first hive near bloom, away from sprayer routes and stock lanes."
-- **Primary flow:** notice the hazard chip -> open the hive -> read the score breakdown and drift -> open the relocation dialog -> compare stress and season timing -> confirm -> watch the colony settle -> read the recap.
+- **Two-part Siting tab:** a ranked site list above the hive cards, so the player can compare a candidate against the hive's current site without leaving the tab.
+- **Site score card:** the total in words and number ("Fair · 62/100 · weighted estimate"), then Stock, Sprayer, Water and Neighbours rows with each penalty, the worst row first, and a note that a single lethal row can be hidden by the average.
+- **Drift card per hive:** prevailing wind arrow, the placement standoff (yard 1200 m, near_bloom 450 m, spray_adjacent 90 m, `bees.ts:197-201`), the exposure factor, and an uncertainty line for wind speed and direction.
+- **Relocation dialog:** from and to sites, distance, hours and cost (`apiary-quality.ts:635-652`), health loss, settle days (once published), best-season note, before/after hazard, and a two-step confirm.
+- **Hazard badge on the hive card:** "Site hazard ×0.25 · sprayer" with a tone, added to `hiveNeeds` so it ranks beside water stress.
+- **Water row:** nearest water point distance and setback state; **neighbour row:** nearest sensitive neighbour kind, distance and buyer standing band in one line.
+- **Journal card:** "H-1 is on the sprayer route: 15% of honey and hive value at risk" with the `Move hive` verb, not a bare sentence.
+- **Season recap section `Apiary sites`:** site, days occupied, colony outcome, honey kg, and one judgment sentence per site.
+- **Better empty state:** "No hives to site yet. Place a hive near bloom, away from sprayer routes and stock lanes." - the current copy is close (`apiary-desk.tsx:748-751`).
+- **Primary flow:** notice the hazard chip -> open Siting -> read the score card and drift -> open relocation -> compare stress and season -> confirm -> watch the hive settle -> read the recap.
 
 ## Data and server needs
 
-- Type the apiary desk slice: it is currently `readonly apiary?: unknown` (`src/_elysia/app/src/protocol.ts:936`) filled generically in `buildDesks` (`src/_elysia/app/src/sessions/observation.ts:628`).
-- Persist or project the per-component siting assessment (stock, sprayer, water, neighbour) rather than only `sitingHazardFactor`; the engine computes the components in `assessHiveSiting` (`src/farmbench/engine/apiary-quality.ts:750-800`).
-- Expose `driftGeometry` and the nearest sensitive neighbour with its standing in the typed apiary view (`src/farmbench/engine/observe-views.ts:3715-3745`).
-- Add a move preview for `manage_bees action:reposition`: distance, cost, health loss and settle days before commit, reusing `repositionCost` (`src/farmbench/engine/apiary-quality.ts:634-652`) and `hiveMoveStress` (`src/farmbench/engine/bees.ts:582`).
-- Add the apiary verbs to the guided catalog (`manage_bees`, `assess_hive_siting`) so the Guided path is not a dead end; today the catalog has no apiary entry (`src/_astro/src/game/action-catalog.ts`).
-- For site history in the recap, the engine must retain occupancy per site; that is not in current state (`src/farmbench/engine/state` has only the apiary seam).
+- Type the apiary desk slice; it is still `readonly apiary?: unknown` (`protocol.ts:936`) filled generically in `buildDesks` (`observation.ts:628`).
+- Publish the per-component siting assessment rather than only code plus `hazardFactor` (`apiary-quality.ts:750-802`).
+- Compute nearest sensitive target per hive or site, not once per farm (`observe-views.ts:3712-3721`).
+- Add wind direction, wind speed and an uncertainty basis to `ApiaryDriftGeometryReadout` (`observe-views.ts:498-504`).
+- Add settle days and a move-preview projection, reusing `repositionCost` (`apiary-quality.ts:635-652`) and `hiveMoveStress` (`bees.ts:582-605`, which today returns only health loss).
+- Retain per-site occupancy history for the recap; no state carries it today.
+- Add guided catalog definitions for place, reposition and plan_move so the Siting tab has real labelled actions; `DEFINITIONS` has no apiary entry (`action-catalog.ts:1188-1265`) and `manage_bees` arrives only as a specialist fallback.
+- Expose the allowed site values and standoffs to the form (`bees.ts:175,197-201`; `registry-livestock-bees-actions.ts:119,1239`).
 
 ## Accessibility
 
-- Keyboard path: Animals/Apiary tab -> colony list -> hive detail -> site card -> relocation dialog -> confirm; focus returns to the hive row on close.
-- Scores are numbers plus words ("poor", "fair", "good"), never colour alone; the worst component carries an icon and its name.
-- Distances in m or km, wind in km/h, honey in kg; all figures use tabular numerals and estimates carry an `estimate` label.
-- The map has a list alternative of sites with their hazards, and every overlay is a labelled toggle.
-- Reduced motion: the map does not pan automatically and a relocation does not animate the pin.
-- Each site card has a screen-reader summary sentence built from the same numbers.
+- Keyboard path: Farm office -> Apiary tab -> Siting tab -> hive card -> action -> dialog; the tabs already expose `role=tablist/tab/tabpanel` with `aria-selected` and `aria-controls` (`apiary-desk.tsx:903-932`) and hive cards are buttons with `aria-pressed` (`apiary-desk.tsx:209-215`).
+- Factors need numbers plus words ("×0.25 · poor") and must never rely on tone colour; the chips carry text but severity is only implied by colour (`apiary-desk.tsx:49-55`).
+- Units stay explicit (km, L, kg, °C) with tabular numerals (`apiary-desk.tsx:84-90`); missing values keep the honest "not published" line (`apiary-desk.tsx:770-780`).
+- If a scout map is added it needs a list alternative and labelled overlay toggles; today there is no map to make inaccessible.
+- Reduced motion: the desk has no animation, so a future relocation pin or settle animation must degrade to final values.
+- Each site card needs a screen-reader summary sentence built from the same numbers, and "not published" must be announced as unavailable rather than skipped.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** bees forage within a radius, drink water, and are disturbed by livestock and sprays.
-- **Likely misconception:** "Any flat, sunny spot is a good apiary" - the score card's four components exist to show what actually matters.
-- **First success:** move one hive from a hazardous site to a clean one and watch the hazard chip clear and health tick up.
-- **Teaching order:** stock route -> sprayer route -> water -> neighbours -> drift -> relocation, each introduced when the player first has that hazard.
-- **Safe practice:** practice mode; placement is previewed and a move is reversible, so the first relocation is a lesson, not a loss.
+- **Prerequisites:** bees forage within a radius, drink water, are disturbed by livestock and sprays, and drift with the wind.
+- **Likely misconception:** "Any flat, sunny spot is a good apiary" - nothing on the desk contradicts it today, because there is no component breakdown.
+- **First success:** spot a hive with a high siting hazard, move it to a yard, and watch the factor clear.
+- **Teaching order:** water stress -> placement chip -> siting hazard -> drift -> nearest neighbour -> relocation; the Siting tab currently front-loads every factor at once.
+- **Safe practice:** practice mode; `plan_move` briefs a move and the dialog previews it before commit.
 
 ## Usability risks
 
-- **Trust risk: the single score hides a lethal component** - prevention: always show the breakdown and the worst row; recovery: the detail explains each component in plain words.
-- **Moving during the honey flow without noticing** - prevention: the dialog shows the season and recovery days before confirm; recovery: the hive card tracks the settling period.
-- **A stale site state after placement or a move** - prevention: the site card refreshes from the settled observation; recovery: re-open the hive detail, which re-reads the seam.
-- **Assuming a water point is a safe site** - prevention: the water row shows distance and the hazard it carries; recovery: the score card re-ranks the site after the move.
+- **Trust risk: "×0.25" with no hazard name hides which hazard is lethal** - prevention: name the hazard and show its row; recovery: the detail explains each component.
+- **Two drift numbers explained by one basis** - prevention: label one as spray drift and one as placement exposure, or merge them; recovery: the basis line names which number it explains.
+- **A dead action row in the Siting tab** - prevention: match "Manage bees" or add explicit Place and Move buttons; recovery: fall back to the Hives detail action.
+- **Moving during the honey flow without noticing** - prevention: show the season and settle days in the dialog; recovery: the hive card tracks the settling period.
+- **Assuming water litres mean water is safe** - prevention: show the water point distance and setback; recovery: re-rank the site after the move.
 
 ## Emotional experience and pacing
 
-- **Before:** a scout's curiosity - where would this colony live?
-- **During:** weighing trade-offs with a little protective worry as the score and the stress number disagree.
-- **After:** confidence when the score explains the gut feeling; a pang when a move stresses the colony.
-- **Peak and ending:** the peak is a hive settled at a clean site; the ending is the site comparison. Remove the feeling that siting is arbitrary.
+- **Before:** curiosity about where the colony should live.
+- **During:** weighing the factor, the drift basis and the neighbour distance with a little protective worry.
+- **After:** confidence when the numbers explain the gut feeling; a pang when the move costs colony health.
+- **Peak and ending:** the peak is a hive settled at a clean site; the ending is the site comparison. Remove the feeling that siting is arbitrary - a single unexplained multiplier brings it back.
 
 ## Juice and feedback moments
 
-- **Site scout reveals a hazard** (level 2): the overlay draws over the map and the score drops with the reason; reduced motion: overlay and number only; sound: none.
-- **Relocation completes** (level 2): the hive pin lands on the new site and the stress chip starts; reduced motion: pin only; sound: a truck door, opt-in.
-- **First calm week at the new site** (level 3): the colony card clears its hazard badge and strength ticks up; reduced motion: final values; sound: a soft bee hum, opt-in.
+- **Siting tab opens with a hive** (level 1): factor rows settle in as tabular numbers with a one-line basis; reduced motion: instant; sound: none.
+- **Hazard chip appears on a hive card** (level 2): the chip rises into the needs row and the BEE tile attention count increments; reduced motion: chip only; sound: none.
+- **Relocation completes** (level 2): the placement chip changes and the stress chip starts; reduced motion: final chip; sound: a truck door, opt-in.
+- **First calm week at the new site** (level 3): the hazard badge clears and health ticks up; reduced motion: final values; sound: a soft bee hum, opt-in.
 
 ## Open questions
 
-- Should the player see every hazard overlay from the start, or discover them by scouting?
-- How far should move stress go before relocating feels punishing?
-- Is a single score useful at all, or should siting always be a trade-off table?
+- Is one multiplicative factor more honest than a four-row score when the engine only prices one hazard at a time?
+- Should the nearest sensitive target be per hive, or is the farm-wide minimum the intended model?
+- How much health loss before relocation feels punishing rather than meaningful?
+- Should a scout map exist at all, or is a ranked site table the better Guided Farm surface?
 
 ## Acceptance criteria
 
@@ -126,9 +141,13 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] Relocation previews move stress and timing and clears the old site's hazards.
 - [ ] Hazards reduce colony strength or honey where the engine applies them.
 - [ ] The season recap compares site outcomes.
+- [ ] The Siting tab offers Place and Move actions with the colony prefilled.
+- [ ] A high siting hazard raises the hive's needs rank and the BEE attention count.
 
 ## Core dependencies (out of scope)
 
-- Siting penalties, drift deposition, sensitive-neighbour and water-setback checks, and colony drift exposure are engine-owned (`src/farmbench/engine/apiary-quality.ts:750-820`).
-- The site kind persisted by placement, and a full-season siting profit comparison, are engine work; the UI shows the site it is given.
-- Honey grade and settlement remain engine authority (`src/farmbench/engine/apiary-quality.ts` grading path).
+- Siting penalties, neighbour proximity, drift exposure and water-setback checks are engine-owned (`apiary-quality.ts:750-821`).
+- A true per-component assessment (stock, sprayer, water and neighbours as separate penalties) is engine output; today one code and one factor are produced (`apiary-quality.ts:750-802`).
+- Settle days, best-season timing and a move-preview projection are engine work (`hiveMoveStress` returns only health loss, `bees.ts:575-605`).
+- Per-site occupancy history for the recap is engine state that does not exist.
+- Honey grade and settlement remain engine authority (`apiary-quality.ts:691-743`).

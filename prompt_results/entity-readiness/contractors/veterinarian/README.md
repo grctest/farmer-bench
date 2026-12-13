@@ -1,52 +1,59 @@
 # Veterinarian (`vet`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-10-veterinarian.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**; no runtime probe. Fixed setup for any future probe: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.** (unchanged by the enhancement pass - see below)
+**Partially functional.**
 
-`SPECIALISTS.vet = { label: 'Veterinarian', costCents: 25_000, lagDays: 2, accuracy: 0.9, bias: 0.04, conflict: false }` (`src/farmbench/engine/consultation.ts:36-43`) - every prompt-cited term matches. The 25,000c is a base fee: `requestConsultation` prices the booking with `reputationServiceFeeMultiplier(getReputationScore(state, COUNTERPARTY.vet))` (`consultation.ts:400-411`), which is exactly 1.0 at the neutral score 50 (`reputation.ts:108-129`); the flat 25,000c holds only at neutral standing.
+- **Technical result: Partially functional.** The vet specialist, the paid consult with a two-day lag, the reply stream, the preventive programme, the scripted procedures and the real herd effects are all implemented and wired. The defects are in capacity durability (a lifetime 24-record cap that never resets), cancellation economics (the fee is always forfeited), and script pricing (a vet visit effectively costs 16,000c, and a same-day reissue charges again).
+- **Economic result: Not established.** No seeded 365-day run was executed; the 25,000c fee versus avoided herd loss is not measured from source.
 
-## Stage matrix
+Runtime behaviour: **not re-probed.**
 
-| # | Stage | Verdict | Evidence |
+## Index
+
+| Document | Section-3 stage |
+|---|---|
+| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | 1. Identity, service ID and discovery |
+| [stage-02-what-it-does.md](stage-02-what-it-does.md) | 2. What it does versus what it records |
+| [stage-03-lag-windows.md](stage-03-lag-windows.md) | 3. Lag windows and escalation |
+| [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | 4. Booking, lead time and capacity |
+| [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | 5. Pricing and reputation |
+| [stage-06-quality-gates.md](stage-06-quality-gates.md) | 6. Quality of service and enabling gates |
+| [stage-07-cancellation-failure.md](stage-07-cancellation-failure.md) | 7. Cancellation, penalties and failure modes |
+| [stage-08-interactions.md](stage-08-interactions.md) | 8. Fields, herds, machines and staff |
+| [stage-09-settlement-ledger-nav.md](stage-09-settlement-ledger-nav.md) | 9. Settlement and ledger/NAV |
+| [stage-10-standing-reputation.md](stage-10-standing-reputation.md) | 10. Standing and reputation |
+| [stage-11-observation.md](stage-11-observation.md) | 11. Observation and the next enabling tool |
+| [stage-12-preventive-economics.md](stage-12-preventive-economics.md) | 12. Preventive, diagnostic and reproductive economics |
+| [stage-13-profit-invariants.md](stage-13-profit-invariants.md) | 13. Profit, invariants and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](verification.md) | What was and was not verified |
+
+## Finding counts
+
+Critical 0 · High 0 · Medium 3 · Low 6. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Published terms checked against source
+
+| Term | Prompt | Source | Match |
 |---|---|---|---|
-| 1 | Specialist identity/discovery | Fully functional | `SPECIALISTS` table, `isSpecialistId`, `SPECIALIST_TOPICS`; `manage_consultation` tool |
-| 2 | Fee and lag | Fully functional | 25,000c base fee scaled by vet standing (1.0 at neutral); reply after `lagDays` through `advanceConsultationNight` (527) |
-| 3 | Accuracy/bias/conflict | Fully functional | 0.90 accuracy, 0.04 bias, no conflict; advice is confidence-scored suggestion, never hidden truth |
-| 4 | Topic scope | Fully functional | `health` topic for vet (`SPECIALIST_TOPICS`) |
-| 5 | Brief/capacity rules | Fully functional | `MAX_CONSULTATIONS = 24`, `MAX_CONSULTS_PER_SPECIALIST = 6`, `MIN_BRIEF_CHARS = 12`, brief-quality/projection floor `MIN_PROJECTION_QUALITY = 0.5` |
-| 6 | Staleness/duplicates | Fully functional | `STALE_ADVICE_DAYS = 90`, duplicate brief window 90 days; budget readouts count lifetime requests against the per-year cap (NEW-02, Low) |
-| 7 | Second opinion | Fully functional | `resolveSecondOpinion` (1007) reconciles agronomist/nutritionist replies; a vet `seek_second_opinion` is routed to `call_vet` (NEW-01, Low) |
-| 8 | Enabling tool | Fully functional | `consultEnablingTool` (1112) |
-| 9 | Profit/invariants | Not established | 25,000c advice vs avoided herd loss needs a seeded run |
+| Specialist id / label | `vet` / "Veterinarian" | `consultation.ts:35-43` (`SPECIALISTS.vet`) | yes |
+| Fee / lag | 25,000c / 2 days | `consultation.ts:36-43` | base fee yes; standing-scaled 23,750-26,250 (VET-05) |
+| Accuracy / bias / conflict | 0.90 / 0.04 / none | `consultation.ts:36-43` | yes |
+| Topic scope | `health` | `consultation.ts:158-167` (`SPECIALIST_TOPICS.vet`) | yes |
+| Brief / capacity rules | 24 / 6 / 12 chars / clamp | `consultation.ts:95-103,306-520` | yes (VET-01 for the lifetime cap) |
+| Suggestion set | investigate/treat/change_plan/seek_second_opinion/no_action | `consultation.ts:170-190` | yes |
+| `call_vet` fee | 8,000c flat | `src/farmbench/engine/livestock/call-vet.ts:14,43-53` | base yes; requires an 8,000c script first (VET-03) |
+| Pregnancy check | 1,500c | `registry-livestock-husbandry.ts:671-690` | yes |
+| Assist birth | 12,000c | `src/farmbench/engine/livestock-ration.ts:1331-1335` (`ASSIST_FEES_CENTS.vet`) | method-dependent: jack 3,000, vet 12,000, section 35,000 (VET-08) |
+| Euthanasia | 15,000c + 2,500c/head | `src/farmbench/tools/registry/animal-care.ts:1648-1655` | yes, both standing-scaled |
+| Sync protocols | 26,000-38,000c | `src/farmbench/engine/advanced-reproduction.ts:55-80` | yes |
+| Embryo transfer | 250,000c | `advanced-reproduction.ts:77` | yes |
+| Preventive diagnostics | 2,500/1,800/900/1,200/800 | `src/farmbench/engine/herd-health-programme.ts:20-56` (`HEALTH_TASKS`) | yes |
 
-## Findings
+## Design context read
 
-No material finding. The vet's advice is advisory by design; it never exposes hidden farm truth (the tool description says so and the deliverable shape is a suggestion).
-
-### NEW-01 (Low) - the vet can suggest `seek_second_opinion`, but only crop/nutrition consults can resolve a second opinion
-
-- **Severity:** Low (localized vocabulary/action mismatch)
-- **Evidence:** source-verified
-- **Location:** `src/farmbench/engine/consultation.ts:1019-1027` (`resolveSecondOpinion` precondition), `:573-575` (low confidence produces `seek_second_opinion`), `src/farmbench/tools/registry/consultation.ts:277-301` (`resolve_second_opinion` action)
-- **Why:** A vet reply with confidence below 0.6 carries the bounded suggestion `seek_second_opinion`, but `resolveSecondOpinion` accepts only `agronomist`/`crop` and `nutritionist`/`nutrition` records, so `manage_consultation action=resolve_second_opinion` on a vet consult returns `PRECONDITION_FAILED`. The health enabling tool routes to `manage_livestock action=call_vet` (`consultation.ts:1112-1113`), so the agent is not stranded - the suggestion name simply has no matching vet action.
-- **Fix:** Either accept vet/health records in `resolveSecondOpinion` (reconciling two vet replies) or suppress `seek_second_opinion` for the vet and emit an explicit `call_vet` suggestion/reason. Keep `consultEnablingTool` as the single mapping authority.
-- **Positive regression:** a low-confidence vet reply either resolves through a second vet reply or is never labelled `seek_second_opinion`; the enabling tool stays `call_vet`.
-- **Negative regression:** crop and nutrition second-opinion reconciliation is unchanged; no new fee is charged by resolution.
-
-### NEW-02 (Low) - per-specialist budget readout counts lifetime requests against a per-year cap
-
-- **Severity:** Low (agent friction, misleading readout)
-- **Evidence:** source-verified
-- **Location:** `src/farmbench/engine/consultation.ts:391-398` (cap is per `requestedYearIndex === clock.yearIndex`), `src/farmbench/tools/registry/consultation.ts:185-191` (`perSpecialistUsed` counts every retained request), `src/farmbench/engine/consultation.ts:1335-1346` (alert `perSpecialist`/`maxPerSpecialist`)
-- **Why:** Six vet consults in year 1 leave the status readout showing `perSpecialistUsed.vet = 6` against `maxPerSpecialist = 6` even though year 2 resets the cap. The agent can wrongly conclude the specialist is exhausted and skip a valid booking.
-- **Fix:** Count per-specialist usage for the current `clock.yearIndex` in both the status readout and `consultationAlerts`, and label the counter `perSpecialistThisYear`.
-- **Positive regression:** after six year-1 consults, year-2 status shows 0/6 and a booking succeeds; the lifetime 24 cap still displays separately.
-- **Negative regression:** the seventh consult in the same year is still rejected without a charge.
-
-## Enhancement pass
-
-Re-verification against the current tree (source-only, no runtime probe): 8 claims confirmed, 1 corrected (the 25,000c fee is state-priced by vet standing), 0 invalidated, 2 new Low findings (NEW-01, NEW-02). The overall verdict is unchanged because neither new finding is material. Details in [verification.md](verification.md).
+Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with emphasis on `information-programs.md#Professional consultations`, `livestock.md`, `livestock-systems.md#Disease and health`, `community-welfare.md#Animal care`, `community-welfare.md#Counterparty reputation`, `scheduler.md`, `simulation.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md` and `tools.md`. Semantic `lat search` was unavailable; navigation used direct reads.

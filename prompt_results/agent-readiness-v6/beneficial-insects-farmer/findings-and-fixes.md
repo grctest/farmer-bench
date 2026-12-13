@@ -1,70 +1,87 @@
-# Findings and fixes
+# Findings and fixes - beneficial-insects farmer
 
-Ranked by severity. Evidence is source-verified unless labelled otherwise. Runtime is not re-probed.
+Ranked, source-verified against current `src/farmbench`. No runtime probe.
 
-## High
+Counts: **Critical 0, High 0, Medium 2, Low 6**.
 
-### IC-61-1 - Release consumes a prepaid beneficial lot and still charges the full per-acre cash cost
+Prior-review note: the prompt's "still open" list names M-61-1 (settlement omits `activePestIds`) and L-61-2 (greenhouse counter never decays). At current source settlement now passes `[settledProfile.id]` (`src/farmbench/engine/agronomy.ts:1687-1692`) and the greenhouse counter is recomputed nightly from dated records (`src/farmbench/engine/greenhouse-climate.ts:402-403`, `:465-472`, `:497-524`), so neither is re-reported as open; both were confirmed addressed at their current symbol owner.
 
-- **Severity:** High (economically exploitable / wasted prepaid asset)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/beneficials.ts#releaseBeneficials`
-- **Why:** When `options.lotId` names a matching inventory lot, the handler decrements one unit (`159-171`, `202`, `223-233`) but still computes and posts `costCents = max(1, round(acres * costCentsPerAcre))` to `crop_protection`/cash (`172-201`). The beneficial products are real catalog inputs (`src/farmbench/catalog/data/products/bee_supply.json:65-124`). The agent pays for the lot at purchase and then pays the full release cost again.
-- **Exact fix:** When a matching lot is consumed, waive the input portion of the cash charge (keep any separately justified application labor), or price the release from the lot's own coverage and post only the incremental labor. Do not decrement a lot and charge its full per-acre input cost in the same call.
-- **Positive regression:** Buy one `beneficial:lady_beetle` lot, release with `lotId`: cash falls only by the application/labor component, and the lot quantity falls by one.
-- **Negative regression:** Release without a lot still posts the published per-acre cost, and an explicit `lotId` that does not match still returns `INSUFFICIENT_INVENTORY` before any ledger move.
-- **Corrected scope (source-verified):** the lot is consumed even when `lotId` is omitted - `lotIndex` matches any lot of the beneficial product (`src/farmbench/engine/beneficials.ts:160-164`) - so the double charge applies to every release while a matching lot exists, not only explicit-lot releases. `consumeBeneficialLot` also decrements quantity without pro-rating `valueCents` (`:223-233`), so inventory/NAV keeps the full value of a partly or fully consumed lot.
-- **Improved fix:** keep the documented auto-consumption of a matching lot (`lat.md/precision-agronomy.md:67`) but consume through `consumeInventoryQuantity` (prorates value and removes empty lots) and waive the input portion of the cash charge whenever a lot is consumed. Regression additions: after consuming the last unit, a lotId-less release succeeds at the cash price; a zero-quantity leftover lot never blocks the cash path; partial consumption leaves value proportional to the remaining quantity.
+---
 
 ## Medium
 
-### IC-61-2 - Only the dominant pest guild can be suppressed, and the advisory claims suppression without pressure
+### BI-01 - A lot-backed release charges cash and consumes the lot without writing down its value
 
-- **Severity:** Medium (partial mechanic / materially misleading)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/agronomy.ts#fieldPestSuppression`; `src/farmbench/tools/registry/field-work.ts#release_beneficials`
-- **Why:** Settlement passes `activePestIds = [settledProfile.id]` or `[]` (`src/farmbench/engine/agronomy.ts:1655-1660`). `cropRelevantBeneficialSuppression` then evaluates only that one guild. A release matched to a secondary guild that is present but not dominant returns 1 and changes nothing. Separately, the release response passes the profile's whole target list as `activePestIds` (`src/farmbench/tools/registry/field-work.ts:1756-1765`), so it can report a suppression below 1 even when none of those guilds is present.
-- **Exact fix:** Pass all active pest ids (or the full pressure set) from `pestPressureComponents` into `fieldPestSuppression`. For the release response, compute suppression only from guilds with positive pressure, and return `null`/1 with an explanatory field when none are present.
-- **Positive regression:** A field with a secondary present guild and a release targeting it shows a quality improvement; a field with no target pressure reports no suppression benefit.
-- **Negative regression:** A release targeting a non-present guild does not suppress an unrelated present guild, and the no-release factor remains exactly 1.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/beneficials.ts#releaseBeneficials` (`beneficials.ts:159-201`), `src/farmbench/engine/beneficials.ts#consumeBeneficialLot` (`:224-233`).
+- Why: when a `beneficial:<id>` inventory lot exists the handler still posts the full `acres * costCentsPerAcre` cash charge **and** decrements the lot quantity by one, leaving `valueCents` unchanged. The agent pays twice for one input, and NAV (which sums `lot.valueCents`, `src/farmbench/engine/scoring.ts:805-807`) keeps the value of a unit that no longer exists. The unit's per-unit value is silently inflated.
+- Exact fix: choose one charge. Either (a) consume the lot and write down its basis proportionally (`valueCents * (1 - 1/quantityBefore)`) with an inventory write-down ledger entry instead of a second cash charge, or (b) charge cash and never consume the lot. If both are intentional (lot as a delivery surcharge), publish the split and still write the lot down.
+- Positive regression: a 2-unit lot worth 3,600 c, one release -> exactly one total charge, lot left with 1 unit worth 1,800 c, NAV down by 1,800 c.
+- Negative regression: two releases on different fields cannot consume the same single unit, and cash plus NAV reduction can never exceed the lot basis plus the acreage fee once.
 
-Re-verified (source-verified): settlement still passes only `[settledProfile.id]` (`src/farmbench/engine/agronomy.ts:1655-1660`), and the release response still passes the profile's whole target list into `cropRelevantBeneficialSuppression` (`src/farmbench/tools/registry/field-work.ts:1759-1764`), which narrows to crop-relevant ids but performs no presence check (`engine/beneficials.ts:335-357`). The fix as written is valid.
+### BI-02 - Beneficials exist for only two pest guilds on eight field crops; the under-cover release is dead for typical greenhouse crops
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` (`beneficials.ts:24-57`), `#cropRelevantPestIds` (`:310-314`), `#beneficialTargetsCrop` (`:319-326`); `src/farmbench/engine/pests.ts#PEST_PROFILES` (`pests.ts:348-470`); `src/farmbench/tools/registry/greenhouse.ts:150-156`.
+- Why: every organism targets `soybean_aphid` and/or `corn_rootworm`; `PEST_PROFILES` names only corn, corn_early, soybean, winter_wheat, barley, potato, dry_bean and sunflower. On any other crop - including the vegetables a greenhouse normally grows - every release is refused `INCOMPATIBLE_BENEFICIAL`, so the advertised "release biologicals" under cover has no workable organism. The tool description does not disclose this crop limit.
+- Exact fix: add pest profiles (and matching beneficial targets) for protected-cultivation crops (e.g. tomato hornworm, greenhouse whitefly, spider mite) with provisional bands, or state the supported crops in the `release_beneficials`/`manage_greenhouse` descriptions and return the supported list in the incompatibility rejection data.
+- Positive regression: a greenhouse tomato stand with a whitefly pressure can release a targeting organism and the greenhouse disease/pest factor changes.
+- Negative regression: a crop with no published guild still returns `INCOMPATIBLE_BENEFICIAL` and charges nothing.
+
+---
 
 ## Low
 
-### IC-61-3 - Active release view reports suppression for only the first target pest
+### BI-03 - Suppression readouts disagree with settlement
 
-- **Severity:** Low (observability drift)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView`
-- **Why:** Each row lists all `targetPestIds` but computes `suppression` with `beneficialFieldFactor(field, clock, profile.targetPestIds[0])` (`272-276`). For lacewing, which targets soybean aphid and corn rootworm, the displayed suppression is always tied to soybean aphid even on a corn field where only corn rootworm is relevant.
-- **Exact fix:** Publish per-target suppression (a map keyed by pest id) or use the crop-relevant suppression authority for the field's current crop.
-- **Positive regression:** A lacewing release on corn reports corn-rootworm suppression, not soybean-aphid suppression.
-- **Negative regression:** A single-target lady-beetle release still reports its one target.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/field-work.ts:1781-1792` (passes `BENEFICIAL_PROFILES[beneficialId].targetPestIds` as `activePestIds`); `src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView` (`beneficials.ts:261-278`, `profile.targetPestIds[0]`).
+- Why: settlement narrows to the settled guild, so a release targeting a guild with no pressure can report suppression below 1 in the response while settlement applies 1. For multi-guild lacewing the status view describes only the first target.
+- Exact fix: pass the field's settled guild (`field.cropQuality?.settledPestProfileId`) or `[]` in the response, and publish a per-target map (or the minimum plus the target list) from `activeBeneficialReleaseView`.
+- Positive regression: no pressure -> response suppression 1, matching settlement.
+- Negative regression: active aphid pressure -> response equals the settlement value.
 
-Re-verified (source-verified): `activeBeneficialReleaseView` still computes `suppression` from `profile.targetPestIds[0]` (`src/farmbench/engine/beneficials.ts:272-276`).
+### BI-04 - `MIN_SUPPRESSION` never binds
 
-## New findings (enhancement pass)
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` (`beneficials.ts:66`), used at `:302` and `:382`.
+- Why: the strongest published efficacy is 0.4, so `max(0.4, 1 - 0.4) = 0.6`; the floor is unreachable and reads as a calibrated safety bound it is not.
+- Exact fix: either lower the floor to the real reachable value or document it as a future-cap constant; add a test that asserts the published max efficacy still maps above it.
+- Positive regression: with a hypothetical 0.7-efficacy organism the factor clamps to 0.4.
+- Negative regression: current profiles return 0.6-0.75 unchanged.
 
-### NEW-01 - An exhausted beneficial lot is left at zero quantity and blocks later releases
+### BI-05 - `manage_greenhouse` reads `lotId` but its recorded handler surface omits it
 
-- **Severity:** Medium (hidden state / material agent friction)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/beneficials.ts#releaseBeneficials` (160-171), `#consumeBeneficialLot` (223-233)
-- **Why:** consuming the last unit writes `quantity: 0` instead of removing the lot (`:231`). On the next release without an explicit `lotId`, `findIndex` matches that zero-quantity lot first (`:160-164`) and the `lot.quantity >= 1` guard rejects with `INSUFFICIENT_INVENTORY` (`:169-171`), even though the agent intended the normal cash path. No tool removes an inventory lot, so the product is permanently blocked for lotId-less releases; `valueCents` also stays at its pre-consumption value, overstating NAV.
-- **Exact fix:** remove lots that reach zero in `consumeBeneficialLot` (or filter `quantity >= 1` in the `findIndex`) and pro-rate `valueCents` on partial consumption; keep the documented auto-consumption of a matching lot but never let a spent lot block the cash path.
-- **Positive regression:** consume the last unit, then release the same beneficial without `lotId`: the release succeeds at the published cash cost and the zero lot is gone.
-- **Negative regression:** an explicit `lotId` naming an exhausted lot still returns `INSUFFICIENT_INVENTORY`, and a release with a valid lot still consumes exactly one unit.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/greenhouse.ts:192-201` (`stringArgAny(input,'lotId','lot_id')`); `src/farmbench/tools/input-schema-fallbacks.json` -> `manage_greenhouse` key list.
+- Why: under `FARMBENCH_STRICT_SCHEMAS=1`, `handlerArgSurfaceFor` uses only the recorded surface, so a legitimate `lotId` on `action=beneficials` is rejected as `unsupportedArgs` even though the handler honours it.
+- Exact fix: add `lotId`/`lot_id` to the recorded `manage_greenhouse` surface (or an audited `honoured` entry in `AUDITED_TOOL_ARG_KEYS`).
+- Positive regression: strict mode accepts `lotId` and consumes the lot.
+- Negative regression: an unknown extra key is still rejected.
 
-## Enhancement pass summary
+### BI-06 - The same invalid organism id returns different codes on the two release surfaces
 
-| Finding | Disposition |
-| --- | --- |
-| IC-61-1 | Corrected (scope broadened: auto-consumption without `lotId`; value not pro-rated) |
-| IC-61-2 | Confirmed (source-verified) |
-| IC-61-3 | Confirmed (source-verified) |
-| NEW-01 | New (Medium) |
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/field-work.ts:1737-1739` (`UNKNOWN_PRODUCT`); `src/farmbench/tools/registry/greenhouse.ts:142-148` (`VALIDATION_ERROR`).
+- Why: an agent retrying after a typo sees two different failure classes for one input error; neither rejection lists the valid ids.
+- Exact fix: share one validator and one code (prefer `VALIDATION_ERROR` with `{ field: 'beneficialId', supported: [...] }`) in both handlers.
+- Positive regression: both tools return the same code and the supported list for `ladybug`.
+- Negative regression: a valid id still proceeds to the crop gate.
 
-Counts: confirmed 2, corrected 1, invalidated 0, new 1.
+### BI-07 - Expired release records linger in field state
 
-Fix assessments: IC-61-1 needs improvement (Improved fix above); IC-61-2 valid as written; IC-61-3 valid as written; NEW-01 carries its own fix above.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/beneficials.ts#releaseBeneficials` (`beneficials.ts:203-204`: `beneficials: [...active, release]` prunes only on the next release); the spray path keeps expired records (`src/farmbench/engine/crop-operations.ts:1102-1119`); invariants check only the active cap (`src/farmbench/engine/state/invariants-extra.ts:468-496`).
+- Why: a field that stops releasing keeps every expired record forever; the array is unbounded over seasons, inflating snapshots, though the active-only cap means it never blocks gameplay.
+- Exact fix: prune inactive records during the Night pass or when reading (`activeBeneficialReleaseView` already filters), and add a retention bound like the greenhouse records.
+- Positive regression: after two seasons with no new release the array holds only active records.
+- Negative regression: an active release is never pruned early.
+
+### BI-08 - Under-cover release is priced on whole-field acres, not covered acres
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/greenhouse.ts:193-205` -> `src/farmbench/engine/beneficials.ts:172-175` (`field.acres`); `src/farmbench/engine/protected-cultivation.ts#protectedCoverAcres` (`protected-cultivation.ts:100-105`, covered acres 0.25-1 per structure).
+- Why: a greenhouse covering 1 acre of a 160-acre field is charged for 160 acres of release while the climate/IPM benefit applies only under cover. Other protected-structure economics are priced by covered footprint (`protectedStructureCostCents`, `:107-116`), so the pricing is inconsistent.
+- Exact fix: price the greenhouse release on `protectedCoverAcres(field)` (or explicitly document that the field release also suppresses field pests, in which case the whole-field price is intentional).
+- Positive regression: a 1-acre greenhouse release costs 1 x the per-acre band.
+- Negative regression: a bare field release still prices on full acres.

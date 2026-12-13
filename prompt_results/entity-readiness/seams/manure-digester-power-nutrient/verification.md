@@ -3,99 +3,91 @@
 ## Fixed evidence setup
 
 - Seed: **42**
-- Ruleset: **current** repository source
+- Ruleset: **current** repository source (`realism_v1` where configurable)
 - Opening scenario: **standard diversified farm**
 - Horizon: **365 days**
-- Runtime: **not re-probed** (no dispatcher probe; no model provider; no test run).
+- Runtime: **not re-probed** - no dispatcher probe, no test run, no model provider.
+
+## Design documents read
+
+All 57 non-test Markdown files directly under `lat.md/`, plus root `README.md`
+and `CHANGELOG.md`, with focus on `enterprise-economics.md` (Ancillary income,
+Diversified enterprises, Final energy settlement guards, Energy lifecycle),
+`crops.md` (Nutrients and fertilizer), `environmental-systems.md` (Manure
+storage and valorization), and `scoring.md`.
 
 ## What was verified (source-verified)
 
 - Tool registration, schemas and handlers for `build_digester`,
   `settle_biogas_revenue`, `apply_digestate`, `sell_power_export`,
-  `settle_power_export` in `src/farmbench/tools/registry/diversification.ts`.
+  `settle_power_export`, `get_enterprise_status` and `retire_enterprise` in
+  `src/farmbench/tools/registry/diversification.ts`.
+- Boundary plumbing: `providerVisibleTools`/`exportToolSchemas`
+  (`tools/registry.ts:986`, `:1052`), `availableToolsForState`
+  (`registry.ts:955-978`), `normalizeToolArgKeys`/`validateToolArgs`
+  (`runner/dispatcher.ts:1283-1300`), `invokeTool` (`dispatcher.ts:924-946`).
 - Engine chain in `src/farmbench/engine/diversified-enterprises.ts`
-  (`buildDigester:969`, `settleBiogasRevenue:1094`, `applyDigestate:1219`,
-  `digesterNavDeltaCents:927`, `byproductSaleGate:304`).
-- Shared nutrient writer `src/farmbench/engine/soil.ts:683-692`.
-- Lien guard `src/farmbench/engine/lender.ts:815-825` and its export-tool caller
-  `diversification.ts:83-96`.
-- NAV fold `src/farmbench/engine/scoring.ts` (`structureNavBasisCents:277`,
-  inventory `:565-573`, structures `:584-590`, obligations `:1274-1304`).
-- Metered export idempotency `src/farmbench/engine/power-system.ts:575-719`.
-- Manure N/P/K comparison `src/farmbench/engine/manure-application.ts:530-536`.
+  (`byproductSaleGate:304`, `digesterNavDeltaCents:1035`, `buildDigester:1078`,
+  `settleBiogasRevenue:1214`, `applyDigestate:1513`,
+  `retireDiversifiedEnterprise:1369`).
+- Shared nutrient writer `src/farmbench/engine/soil.ts:683-692` and
+  `applyNutrientFlux:747-788`.
+- Lien guard `src/farmbench/engine/lender.ts:846-873`, `:952-964`, and the
+  export-tool caller `diversification.ts:82-146`.
+- NAV fold `src/farmbench/engine/scoring.ts` (`collectRawSums:800-880`,
+  `structureNavBasisCents:454-462`, `outstandingObligationsCents:1575-1600`,
+  `computeNav:1063-1068`).
+- Metered export `src/farmbench/engine/power-system.ts:596-748`.
+- Manure comparison `src/farmbench/engine/manure-application.ts:135-195`,
+  `:500-546`.
+- Invariants `src/farmbench/engine/state/invariants-extra.ts:245-330` and the
+  absence of an inventory lot-id uniqueness check in
+  `src/farmbench/engine/state/invariants.ts`.
+- Inventory consumption by id `src/farmbench/engine/storage-logistics.ts:885-931`.
+- Collateral resolution `src/farmbench/engine/lender.ts:232-306`, `:710-746`.
 
 ## What could not be verified
 
-- The claim that *every* owned sale outlet enforces `byproductSaleGate`: only
-  `market-system.ts:1414`, `market-channels.ts:422` and
-  `markets-specialty.ts:912` were inspected. Other outlets were not exhaustively
-  enumerated.
 - Any runtime behaviour: whether a 365-day run reaches terminal state, whether
-  Night cadence actually regrades, whether the phase clock allows the sequence
-  in practice. Source-derived arithmetic can prove the NAV mismatch but cannot
-  prove a dispatcher path succeeds.
-- Full invariant behaviour of `assertDiversifiedState` (taken from
-  `lat.md/invariants.md:21`, not executed).
+  the phase clock allows the retire + rebuild sequence in practice, whether
+  Night systems run. Source-derived arithmetic proves the NAV and nutrient
+  mismatches but cannot prove a dispatcher path succeeds.
+- Exhaustive enumeration of every sale outlet for the digestate gate; the four
+  inspected paths plus contract delivery are listed in stage 3.
+- Full behaviour of `assertDiversifiedState` (read, not executed).
+- Profitability of the digester beyond one season: the 365-day horizon reaches
+  only `yearIndex` 0, so the second-year return is source-derived only.
 
 ## Commands / queries used
 
-`rg` was unavailable in this environment; equivalent searches used the provided
-grep tool and `grep -rn`:
+Searches with the provided grep tool and `grep -rn`/`sed` reads:
 
 ```text
-buildDigester|settleBiogasRevenue|applyDigestate|digesterNavDeltaCents|DIGESTATE_HANDLING_COST_CENTS_PER_KG|DIGESTER_MIN_HEAD
+buildDigester|settleBiogasRevenue|applyDigestate|digesterNavDeltaCents|DIGESTATE_|DIGESTER_|BIOGAS_
 byproductSaleGate
-DIGESTATE_PRODUCT_ID|'digestate'
-lienSaleGuard
-computeNav / collectRawSums / structureNavBasisCents
-applyNutrients
-settlePowerExportTool / powerExportLienBlock
-grep -o '"<tool>":\[[^]]*\]' src/farmbench/tools/input-schema-fallbacks.json
+lienSaleGuard|powerExportLienBlock|release_lien|pay_off_lien|pledgedSaleAllowed
+applyNutrients|applyNutrientFlux
+computeNav|structureNavBasisCents|outstandingObligationsCents
+settlePowerExport|powerExportQuoteCents|power-export-settlement
+consumeInventoryQuantity
+nextDiversifiedAssetId|biogasSettlementOnceKey|diversifiedLifecycleKey
+retireDiversifiedEnterprise|retire_enterprise
+assertDiversifiedState
 ```
+
+No `bun test`, no check chain, no dispatcher or model-provider run, no `lat check`
+(the brief forbids it and the batch rules forbid a full check chain).
 
 ## Evidence-class summary
 
 | Class | Use |
 |---|---|
-| source-verified | all stage facts and all six findings |
+| source-verified | all stage facts and all eight findings |
 | committed-artifact | none relied on |
 | runtime-probed | none |
-| historical | the CLN-01/SM-03 caveat was re-checked; SM-03-class NAV mismatch still present (F1) |
+| historical | the prompt's resolved notes (decommission NAV omission, handling-cost authority, metered-export lien gate) were re-checked against current source |
 
 ## lat.md
 
-No `lat.md/` change was made (the audit only produces reports). `lat check` was
-not run because the brief forbids running the lat CLI and it is not installed in
-this environment.
-
-## Enhancement pass
-
-Re-verified from current source (seed 42 setup unchanged; runtime not
-re-probed):
-
-- F1: `digesterNavDeltaCents` `diversified-enterprises.ts:927-933`; decommission
-  posting `:1013-1041`; NAV obligations `scoring.ts:1274-1304`; structure basis
-  `:1060-1070`.
-- F2: `diversified-enterprises.ts:1263-1266`, `:1296-1301`; manure comparison
-  `manure-application.ts:500-546`; writer `soil.ts:683-692`.
-- F3: handler `diversification.ts:385-420`; engine `:1219-1327`.
-- F4: handler `diversification.ts:362-378`; engine net `:1180`.
-- F5: `diversification.ts:525`, `:533`, `:539-542`.
-- F6: `diversified-enterprises.ts:1148-1176` (revenue posted before costs).
-
-Could not verify: any runtime behaviour (no probe), whether the digestate
-nutrient rate is calibrated against the manure path at runtime, and full
-`assertDiversifiedState` behaviour. Source-verified facts only.
-
-Queries/reads used: `grep` for
-`export function consumeInventoryQuantity`,
-`digesterNavDeltaCents`, `marginCallDeadlineDay` (other seam); direct reads of
-`diversified-enterprises.ts:250-339,900-1328`,
-`tools/registry/diversification.ts:60-129,320-429,500-579`,
-`soil.ts:660-719`, `manure-application.ts:500-559`,
-`storage-logistics.ts:840-919`, `power-system.ts:560-729`,
-`scoring.ts:265-294,595-734,1260-1319`. No bash, no test/harness/lat CLI run.
-
-Evidence-class summary for the enhancement pass: source-verified - all six
-re-verifications; committed-artifact - none; runtime-probed - none; historical -
-the original prompt's resolved notes (unchanged).
+No `lat.md/` change was made; this audit only writes reports inside its target
+folder.

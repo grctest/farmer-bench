@@ -1,47 +1,58 @@
-# The rotation-planner farmer
+# Rotation-planner farmer - agent-readiness audit
 
-Rotation architect: sequence multi-field, multi-season crop series to maximise
-diversity, dodge tight-rotation penalties, and keep every field acceptable.
+Entity: `prompts/scenario-prompts/89-rotation-planner-farmer.md`.
+Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
+No dispatcher probe was authorized; runtime behavior is **not re-probed**.
+Claims are **source-verified** unless labelled otherwise.
 
-## Overall verdict
+## Verdict
 
-**Partially functional -> Partially functional** (re-verified against current source; no
-change warranted).
+**Overall: Partially functional.**
 
-- **Technical result:** Field history, plan recording/readout, planting-time
-  rotation acceptance (opt-in strict), and live rotation quality/penalty
-  factors are wired. Gaps: the public `record_crop_plan` handler never forwards
-  `amend`; `rotationDiversityIndex` has no live production caller; several
-  zone/planting rotation helpers are advisory-only.
-- **Economic result:** **Not established.** No dispatcher probe was authorized;
-  runtime is not re-probed. Diverse vs tight sequences cannot be priced from
-  source alone.
+- **Technical support: partially functional.** History, acceptance scoring,
+  zoned penalties and daily quality are wired; the harvest continuous-corn
+  ceiling now receives its rotation context (prior R-02 resolved). But
+  rotation acceptance never refuses by default, the diversity index has no
+  live consumer, and the planting-time rotation quality path is dead.
+- **Economic result: not established.** No fixed-seed season was run.
 
-Setup for every claim: seed 42, current ruleset, "standard diversified farm",
-365 days.
+## Fixed setup
 
-## Stage index
+Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
+recorded; runtime not re-probed.
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (source) |
-| 2 Planning | [stage-2-planning.md](stage-2-planning.md) | Partially functional |
-| 3 Acceptance | [stage-3-acceptance.md](stage-3-acceptance.md) | Partially functional |
-| 4 Diversity | [stage-4-diversity.md](stage-4-diversity.md) | Partially functional |
-| 5 Penalties | [stage-5-penalties.md](stage-5-penalties.md) | Fully functional (source) |
-| 6 Amendment | [stage-6-amendment.md](stage-6-amendment.md) | Partially functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+## Documents
 
-## Findings
+| File | Stage |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | 1. Orientation |
+| [02-planning.md](02-planning.md) | 2. Planning |
+| [03-acceptance.md](03-acceptance.md) | 3. Acceptance |
+| [04-diversity.md](04-diversity.md) | 4. Diversity |
+| [05-penalties.md](05-penalties.md) | 5. Penalties |
+| [06-amendment.md](06-amendment.md) | 6. Amendment |
+| [07-profit.md](07-profit.md) | 7. Profit |
+| [findings-and-fixes.md](findings-and-fixes.md) | all |
+| [verification.md](verification.md) | method and limits |
 
-See [findings-and-fixes.md](findings-and-fixes.md): Medium R-01, R-06; Low
-R-07, R-08, R-09. R-02 was not reproduced.
+## Headline findings
 
-## Enhancement pass
-
-Verdict: `Partially functional -> Partially functional`. Counts: confirmed 5
-(R-01, R-06, R-07, R-08, R-09), corrected 0, invalidated 0, new 0; R-02 re-confirmed not
-reproducible. Runtime not re-probed. Note: the prompt's "Still open (High) R-01" and its
-`agronomy.ts:1507` reference are stale; current source shows advisory-by-default
-(Medium) and the live call at `agronomy.ts:2035`. See
-[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+- **High RP-01** (prior R-01, still open) - `rotationAcceptance` returns
+  `accepted: true` unless the caller opts into `policy: 'strict'`, which
+  `plant_field` passes only when the caller sets `rotationPolicy: strict`
+  (`field-history.ts:149-215`; `registry-work-order-planting.ts:1454-1475`).
+- **High RP-02** - `rotationDiversityIndex` has no live caller outside its own
+  advisory wrapper; diversity changes no quality, yield, or penalty
+  (`field-history.ts:218-251`; only a lens label elsewhere).
+- **Medium RP-03** - `plantingRotationQuality` is only called by
+  `withPlantingHistoryQuality`, which has no caller, so the planting-time
+  initial-quality penalty is dead (`field-history.ts:660-701`).
+- **Medium RP-04** - `rotationPenaltyForZone` has no caller; zone penalties are
+  live only through `zonedRotationPenaltyFactor` in the agronomy tick
+  (`crop-zones.ts:1524`; `agronomy.ts:1996`).
+- **Medium RP-05** - `latestCropPlan` ignores the year, so a prior year's
+  higher revision shadows this year's plan in `get_field_budget`
+  (`crop-plan.ts:373-387`; `field-work.ts:1919`).
+- **Resolved, not re-reported:** prior R-02 - both live harvest-ish calls pass
+  the rotation context (`crop-completion-harvest.ts:604-609`;
+  `observe-views.ts:2611-2616`).

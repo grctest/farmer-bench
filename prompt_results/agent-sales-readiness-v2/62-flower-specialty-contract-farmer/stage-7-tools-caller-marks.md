@@ -1,32 +1,41 @@
 # Stage 7 - Tools and caller marks
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works**.
+Are `specialtyMarketToolEntries` exposed and routed, and are forged caller identity marks
+rebuilt from state rather than trusted?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, call
+  `settle_specialty_contract` with forged `variety`, `grade`, `passedSpec`,
+  `priceCentsPerUnit`, `discountCents`, `cleanoutHoursLogged`, `offTypePct` and
+  `isolationDistanceM` and inspect `ignoredArgs`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Specialty tools registered | `...specialtyMarketToolEntries` | `src/farmbench/tools/registry.ts:167` | source-verified |
-| Entries exported | `specialtyMarketToolEntries` | `src/farmbench/tools/registry/markets-specialty.ts:368` | source-verified |
-| Sign tool | `sign_specialty_contract` | `src/farmbench/tools/registry/markets-specialty.ts:372` | source-verified |
-| Settle tool | `settle_specialty_contract` | `src/farmbench/tools/registry/markets-specialty.ts:811` | source-verified |
-| Caller programme label is not trusted | resolves from state identity before caller label | `src/farmbench/tools/registry/markets-specialty.ts:386` | source-verified |
-| Caller grade/variety ignored | appended to `ignoredArgs` | `src/farmbench/tools/registry/markets-specialty.ts:1358` | source-verified |
-| Caller price ignored | `priceCentsPerUnit` appended to `ignoredArgs` | `src/farmbench/tools/registry/markets-specialty.ts:1325` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/tools/registry.ts:82` (import) and `:171` (spread into the registry
+  list) - all six specialty tools are routed.
+- `markets-specialty.ts:368-1653` tool entries: `sign_specialty_contract` (31.5),
+  `file_specialty_document` (31.6), `sample_lot` (31.7), `record_isolation` (31.8),
+  `get_specialty_terms` (32), `settle_specialty_contract` (33).
+- Caller-mark handling: price :1328-1330; malting flag :1331-1338; discount
+  :1341-1351; identity marks :1369-1383; grade :1262-1271.
+- `input-schema-fallbacks.ts` entries for the extra args (:1150, :1664 and the
+  markets-specialty evidence rows at :529, :559).
 
-The tools are part of the registry and thus the dispatcher surface. The identity used at settlement is rebuilt by `deriveIdentityRecord` from state; caller arguments for programme, grade, variety, variety approval, cleanout hours, off-type, isolation and premium are echoed back as ignored and never applied.
+## Verdict: works
 
-## What works
+- All six tools are exposed through the single registry entry list and carry
+  `domain: 'markets'`, a phase and an `invoke`.
+- Caller price marks are never used: the price comes from
+  `settledLotPriceCents` (:1275-1327) with the engine market quote
+  (`marketPrice`, :1251-1253). A positive caller price is echoed as ignored
+  (:1328-1330).
+- Caller grade/variety/passedSpec/cleanout/offType/isolation marks are echoed as ignored
+  (:1369-1383); the grade is the persisted lot grade (:1262-1271).
+- A caller discount on the florist programme is forced to 0 (:1341-1349).
 
-Forged identity marks and price marks are reported, not trusted.
+Residual issue: `contractKind` remains a programme-selection authority when the lot or
+field carries any persisted identity (see stage 8). That is a programme-label trust
+problem, not a price mark problem; it is filed as F62-01.
 
-## What is broken
-
-Nothing functional. `deriveIdentityRecord` is module-private, so the prompt's citation of it as an exported symbol is stale (F62-5).
-
-## Fix
-
-None in code; correct the design reference.
+Findings: none at this stage beyond F62-01 (stage 8).

@@ -1,44 +1,31 @@
-# Label-compliant applicator farmer — audit index
+# Label-compliant applicator farmer - agent-readiness audit
 
-Narrow-strategy audit of the **label gate**: can an AI agent run a never-rejected spray program for a full 365-day season through the public tool surface, checking rate, crop, stage, buffer, drift, pollinator, re-entry and resistance rules before every application?
+Persona: a label lawyer whose edge is legality - rate, crop, stage, buffer, drift, pollinator, re-entry and resistance checked before any application leaves the tank.
 
-## Fixed evidence setup
+- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, opening fleet, layer herd `H-001`, 40-acre starting lease).
+- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime **not re-probed**.
 
-| Item | Value |
-| --- | --- |
-| Seed | 42 |
-| Ruleset | current source tree (no run config override) |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Runtime | **not re-probed** (no dispatcher probe authorized; no `bun test`, no check chain, no model provider, no lat CLI) |
+## Verdict
 
-Evidence labels: **source-verified** (file:line), **committed-artifact**, **runtime-probed**, **historical**. This audit is source-only; it can prove a defect or impossibility, not runtime success.
-
-## Overall verdict
-
-**Partially functional -> Partially functional** (unchanged by the enhancement pass).
-
-- **Technical support:** partially functional. Label data, per-zone gates, rejection pricing, REI closure and drift consequences exist and are wired, but the activation-time label re-check trusts caller timing values and the default label policy is stricter than the documented standard path.
-- **Economic viability:** **not verifiable** from source. No fixed-seed run was executed, so no claim is made that the label-clean program is profitable.
-
-## Enhancement pass
-
-Re-verified against current source: 5 original findings -> 4 confirmed, 1 corrected (L-D examples), 0 invalidated; 1 new finding (NEW-01, Medium: annual rate cap not reserved by queued orders). Verdict unchanged.
+- Overall: **Partially functional**.
+- Technical support: the label table, the pure checker, the whole-field and zoned gates, REI activation, PHI harvest pricing, drift complaints, resistance and settlement are all wired. But the buffer gate can be switched off by a caller-supplied `bufferM` (LA-1), the effective policy is strict-by-default while the published policy says otherwise (LA-2), per-zone stage checks use the field stage (LA-3), and the annual-rate cap can be beaten by booking two orders before either completes (LA-4).
+- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic: label cuts are mostly priced or refused without a direct cash fine at booking; the persona's edge is avoiding the priced consequences (sample-grade harvest, drift standing, resistance), which a run must measure.
 
 ## Document index
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 | [Orientation](stage-1-orientation.md) | Fully functional |
-| 2 | [Label table](stage-2-label-table.md) | Partially functional |
-| 3 | [Gate checks](stage-3-gate-checks.md) | Partially functional |
-| 4 | [Zone blocks](stage-4-zone-blocks.md) | Partially functional |
-| 5 | [Rejection taxonomy](stage-5-rejection-taxonomy.md) | Partially functional |
-| 6 | [Consequences](stage-6-consequences.md) | Partially functional |
-| 7 | [Profit and repeatability](stage-7-profit-repeatability.md) | Not verifiable |
-| — | [Findings and fixes](findings-and-fixes.md) | 5 -> 6 findings |
-| — | [Verification](verification.md) | source-only |
+| Document | Stage |
+| --- | --- |
+| `01-orientation.md` | 1 Orientation |
+| `02-label-table.md` | 2 Label table |
+| `03-gate-checks.md` | 3 Gate checks |
+| `04-zone-blocks.md` | 4 Zone blocks |
+| `05-rejection-taxonomy.md` | 5 Rejection taxonomy |
+| `06-consequences.md` | 6 Consequences |
+| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
+| `findings-and-fixes.md` | all |
+| `verification.md` | all |
 
-## Finding counts
+## Re-audit guard
 
-Critical 0 · High 1 · Medium 2 -> 3 · Low 2 (enhancement pass added NEW-01).
+- L-01 (High, prior: strict policy not derived) - **confirmed resolved at current source**: `src/farmbench/tools/work-order-label-checks.ts#strictLabelPolicy` reads `legal.labelPolicy`, then `runConfig.labelPolicy`, and ORs a per-call `strict` flag. New observation: with nothing configured it returns **true**, so standard runs are strict by default - the opposite of the documented opt-in (LA-2).
+- L-02 (High, prior: numeric caller values override state-derived `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `distanceToSensitiveM`) - **partially reproduced**: `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` now prefers the derived value for those four and uses the caller value only as a fallback. However `bufferM` is still caller-only with no engine floor, and the `spray_field` provider schema admits it (LA-1).

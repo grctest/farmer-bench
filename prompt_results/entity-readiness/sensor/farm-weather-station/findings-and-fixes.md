@@ -1,113 +1,99 @@
-# Findings and fixes — farm weather station
+# Findings and fixes
 
-Counts: **0 Critical · 3 High · 2 Medium · 2 Low**.
-
----
-
-## WST-10 · High · Farm-wide station can be silently field-bound
-
-- Evidence: **source-verified**
-- Where: `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`303-325`, `328`, `368-373`), `src/farmbench/engine/info-sensors.ts#createInstalledSensor` (`129-153`), `#weatherSensorMultiplier` (`234-239`), `#sensorNoiseMultiplier` (`195`).
-- Re-verified: `info-economy.ts:303-325` (field required only when `coverageAcres !== null`), `:328` (`fieldScope`), `:367-374` (install loop), `info-sensors.ts:122` (farm-wide returns true), `:195` (field-scoped skip), `:234-239` (farm-wide query passes `null`) (source-verified).
-- Why it matters: a farm-wide device (`coverageAcres: null`) does not require a field id, but accepts and stores one. `weatherSensorMultiplier` queries with `fieldId = null`, and `sensorNoiseMultiplier` skips any sensor whose stored `fieldId` is non-null. A station bought with `field_id` therefore stops improving weather forecasts, weather advice and imagery while still costing 65,000¢.
-- Exact fix: in `buy_sensor`, when `sensor.coverageAcres === null`, reject a non-empty `fieldId` with `VALIDATION_ERROR` (or ignore it and pass `null` to `createInstalledSensor`).
-- Positive regression: `buy_sensor { sensorId: 'farm_weather_station', fieldId: 'F1' }` returns `VALIDATION_ERROR` (or installs with `fieldId: null`) and `weatherSensorMultiplier` sees it.
-- Negative regression: `buy_sensor { sensorId: 'soil_moisture_probe', fieldId: 'F1' }` still installs field-bound; a station with no field id still works farm-wide.
+Seed 42, current ruleset, "standard diversified farm", 365-day horizon.
+Evidence is source-only; runtime behaviour is not re-probed.
+Counts: Critical 0 - High 0 - Medium 2 - Low 2.
 
 ---
 
-## WST-11 · High · Drift and accuracy never reach weather or moisture reads
+## WST-01 (Medium) - A farm-wide station bought with an optional field id is silently demoted to that field
 
-- Evidence: **source-verified**
-- Where: `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` (`185-202`), `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`187-189`), `#advanceSensorDriftNight` (`96-150`), `#sensorRecalibrationEffect` (`241-254`).
-- Why it matters: Night accrues drift on the station (it is in `RECALIBRABLE_SENSOR_KINDS`), and recalibration writes `drift`/`accuracy`, but `sensorNoiseMultiplier` multiplies the install-time `noiseMultiplier` and `moistureNoiseMultiplier` uses the published value with `?? accuracy` (unreachable). No read ever widens with drift, so servicing the station is pointless.
-- Exact fix: in both multipliers, derive `base` from the published/stored band and apply persisted drift, e.g. `const noise = clampUnit(base + (1 - base) * clampUnit(sensor.drift ?? 0))`; keep the 0.15 floor and the existing dedupe.
-- Positive regression: station with 30 nights of drift produces a wider forecast/advice band than a fresh station; recalibration narrows it.
-- Negative regression: `drift = 0` reproduces today's exact 0.5 band.
-- Re-verified: `info-sensors.ts:185-202` (`sensor.noiseMultiplier` at `:199`), `sensor-irrigation.ts:162-193` (`published ?? accuracy` at `:187-189`), Night caller `machinery-system.ts:685`, effect curve `sensor-irrigation.ts:241-254` (source-verified).
-- Improved fix: the proposed `sensor.drift` read does not compile as written - `sensorNoiseMultiplier` receives `InstalledSensor` (`info-sensors.ts:185-202`), which has no `drift` field; drift lives only on `SensorState` in `state.sensors`, advanced by `advanceSensorDriftNight` (`sensor-irrigation.ts:96-150`). Apply drift inside `moistureNoiseMultiplier` (it does receive `SensorState`), and for the weather/scouting paths either switch them to `state.sensors` or mirror the drifted accuracy into `info.sensors` once per Night. Do not add a second drift store. Regression: additionally assert that a farm-wide station with drift still widens `weatherSensorMultiplier` after the mapping change.
-
----
-
-## WST-12 · High · `recalibrate_sensor` is advertised but not registered
-
-- Evidence: **source-verified**
-- Where: `src/farmbench/engine/sensor-irrigation.ts#SENSOR_RECALIBRATION_ENABLING_TOOL` (`86`), notice `135-148`, `#recalibrateSensor` (`286-351`), `#sensorRecalibrationAction` (`371-391`); no `TOOL_REGISTRY` entry.
-- Why it matters: the drift notice names a tool that does not exist; the station's paid recovery is unreachable.
-- Exact fix: register `recalibrate_sensor` with schema `{ sensorId: string }` and a handler that calls `sensorRecalibrationAction(state, sensorId)?.recalibrate(state, clock)`, preserving `UNKNOWN_SENSOR | NOT_ACTIVE | UNSUPPORTED_KIND | INSUFFICIENT_FUNDS`.
-- Positive regression: drifted station → `recalibrate_sensor` debits 3,500¢, reduces drift, advice band narrows.
-- Negative regression: unknown id → `UNKNOWN_SENSOR`, no cash move; rain gauge → `UNSUPPORTED_KIND`.
-- Re-verified: `SENSOR_RECALIBRATION_ENABLING_TOOL` `sensor-irrigation.ts:86`, notice `:135-148`, `recalibrateSensor` `:286-351`, `sensorRecalibrationAction` `:371-391`, and no `recalibrate_sensor` entry anywhere under `src/farmbench/tools/` (source-verified).
-
----
-
-## WST-13 · Medium · Expired station stays active for advice and NAV
-
-- Evidence: **source-verified**
-- Where: `src/farmbench/tools/registry/info-records.ts#toSensorState` (`39-50`), `src/farmbench/engine/scoring.ts#sensorCapitalCents` (`234-240`), `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`162-193`), `src/farmbench/engine/info-sensors.ts#activeSensors` (`156-169`).
-- Why it matters: the 3,650-day lifetime is enforced only on `info.sensors`; `state.sensors.active` is set true once and never cleared, so after expiry the station still contributes to advice and NAV, and a replacement can be purchased and stack.
-- Exact fix: persist expiry on `SensorState` (or derive from install date + catalog life) and filter both readers; add a Night expiry pass or a derived predicate.
-- Positive regression: advance past day 3,650; station excluded from multipliers and NAV.
-- Negative regression: day 3,649 still included.
-- Re-verified: `toSensorState` `info-records.ts:39-50` (`active: true`), `sensorCapitalCents` `scoring.ts:234-240`, `activeSensors` `info-sensors.ts:156-169` (source-verified).
-- Fix collision: MT-02 (market-data-terminal) and RG-11 (rain-gauge) are the same root cause; implement once in the shared sensor owner with one regression suite.
+- Evidence: **source-verified**.
+- Location: `src/farmbench/tools/registry/info-economy.ts:304-325` (field id
+  accepted and persisted), `src/farmbench/engine/info-sensors.ts:117-127`
+  (farm-wide device accepts any field), `:193-201` (band skips a field-bound
+  sensor for farm-wide reads), `:234-239` (`weatherSensorMultiplier` passes
+  `fieldId = null`).
+- Why it matters: the station's `coverageAcres` is null, so no field id is
+  required - but if the agent supplies one (the schema admits `field_id`), the
+  installed record carries `fieldId`, and every farm-wide consumer
+  (forecast confidence, imagery noise, advice noise) filters it out with
+  `sensor.fieldId !== null && sensor.fieldId !== fieldId`. The purchase returns
+  `OK` with no warning and 65,000c buys a station that improves nothing
+  farm-wide.
+- Exact fix: refuse a field id for farm-wide devices (or ignore and echo it) in
+  `buy_sensor`, and normalise `createInstalledSensor` to `fieldId: null` when
+  `coverageAcres === null`.
+- Positive regression: buying the station with a `field_id` still yields a
+  farm-wide record and `weatherSensorMultiplier < 1`.
+- Negative regression: a field-bound probe bought with a field id still only
+  applies to that field.
 
 ---
 
-## WST-14 · Medium · `quantity > 1` bypasses duplicate guard and double counts
+## WST-02 (Medium) - Station drift accrues at Night but never reaches the band, and the advertised recalibration does not exist
 
-- Evidence: **source-verified**
-- Where: `src/farmbench/tools/registry/info-economy.ts` (`295-374`), `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor` (`171-182`), `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (`167-191`), `src/farmbench/engine/scoring.ts#sensorCapitalCents` (`234-240`).
-- Why it matters: the guard runs once, then up to ten stations are created. `sensorNoiseMultiplier` dedupes by `sensorId:fieldId`, but `moistureNoiseMultiplier` does not, so two stations give `0.5² = 0.25` on irrigation advice; NAV counts both records. The advertised "duplicate installs fail" is false for multi-unit calls.
-- Exact fix: check duplicates per generated unit (or reject `quantity > 1` for sensors), and dedupe `moistureNoiseMultiplier` by `${sensorId}:${fieldId ?? '*'}`.
-- Positive regression: second station in one call (or a later call) → `DUPLICATE_SENSOR`.
-- Negative regression: two different sensor kinds on the farm both apply.
-- Re-verified: `info-economy.ts:295-302` (quantity 1..10), `:329-342` (one duplicate check), `:367-374` (install loop), `info-sensors.ts:171-182`, `sensor-irrigation.ts:162-193` (no dedupe) (source-verified).
-- Fix collision: MT-06 (market-data-terminal) and RG-12 (rain-gauge) are the same root cause; one fix, one test.
-
----
-
-## WST-15 · Low · Purchase schema omits handler aliases
-
-- Evidence: **source-verified**
-- Where: `info-economy.ts:281`; generated `input-schema-fallbacks.json` `"buy_sensor"`; `registry-types.ts:274-351` (no `sensor_id`).
-- Why it matters: handler accepts `sensor`/`sensor_id`; the closed schema admits only `sensorId`.
-- Exact fix: add `buy_sensor: ['sensor','sensor_id']` to `CROSSFIX_HANDLER_ARG_KEYS` or read only `sensorId`.
-- Positive regression: `{ sensor: 'farm_weather_station' }` validates.
-- Negative regression: unknown id still `UNKNOWN_ID`.
-- Re-verified: handler aliases `info-economy.ts:281` (`stringArgAny(input,'sensorId','sensor','sensor_id')`) versus `TOOL_ARG_ALIASES` `registry-types.ts:274-351`, which has no `sensor`/`sensor_id` entry (source-verified).
-- Fix collision: MT-04 (market-data-terminal) and RG-14 (rain-gauge) are the same alias gap; fix the alias table once.
+- Evidence: **source-verified**.
+- Location: `src/farmbench/engine/sensor-irrigation.ts:96-150` (drift),
+  `:83-86` (`recalibrate_sensor` hint), `:286-340`, `:371-395` (unreachable
+  recovery), `src/farmbench/engine/info-sensors.ts:185-201` (band reads the
+  install-time noise, never the drifted mirror), `src/farmbench/engine/machinery-system.ts:690`
+  (Night caller).
+- Why it matters: `weather_station` is a recalibratable kind, so drift is
+  stamped nightly on `state.sensors`, and the notice tells the agent to use
+  `recalibrate_sensor` - a tool that is not registered anywhere. The info-seam
+  band reads `InstalledSensor.noiseMultiplier`, copied once at install, so the
+  drift can never widen it, and the implemented `recalibrateSensor` has no
+  caller. The station therefore has an accruing, unrecoverable, unread state.
+- Exact fix: map the drift mirror into the band
+  (`noise * (1 + drift * k)` clamped) and register a `recalibrate_sensor` tool
+  calling `sensorRecalibrationAction`.
+- Positive regression: after drift accrues the band widens; after the priced
+  recalibration it narrows and cash falls by 3,500c once.
+- Negative regression: a fresh station keeps the published 0.5.
 
 ---
 
-## WST-16 · Low · Stale prompt/doc references
+## WST-03 (Low) - Expired station still narrows irrigation advice
 
-- Evidence: **source-verified** / **committed-artifact**
-- Where: prompt `sensor-02-farm-weather-station.md` lines 7, 73; `lat.md/agent-readiness.md`, `remediation-state.md`, `plan-prompts.md`, `navigation.md` absent; `duplicateActiveSensor` is called at `info-economy.ts:330`.
-- Why it matters: the prompt says the duplicate helper has no caller; it does. The named implementation-map files do not exist.
-- Exact fix: correct the caveat and update the `lat.md` index references.
-- Positive regression: every path named by the prompt resolves.
-- Negative regression: a wrong path is reported missing.
-- Re-verified: `duplicateActiveSensor` is called at `info-economy.ts:330`; `lat.md/` has no `agent-readiness.md`, `remediation-state.md`, `plan-prompts.md` or `navigation.md` (glob of `lat.md/*.md`); `buildDayPrompt` `providers/prompt.ts:492` has no sensor reference (source-verified / committed-artifact).
+- Evidence: **source-verified**.
+- Location: `src/farmbench/engine/sensor-irrigation.ts:162-196`,
+  `src/farmbench/engine/state/sensing-state.ts:17-43`.
+- Why it matters: the `SensorState` mirror has no expiry and is never
+  deactivated, so `moistureNoiseMultiplier` keeps counting an expired
+  `weather_station` (and probes). The info-seam band is expiry-aware; this
+  consumer is not. Shared root with SMP-01 (soil-moisture probe audit).
+- Exact fix: carry expiry on the mirror and filter it in
+  `moistureNoiseMultiplier`.
+- Positive regression: an expired station no longer changes irrigation advice.
+- Negative regression: an unexpired station still does.
 
 ---
 
-## Resolved / not re-reported
+## WST-04 (Low) - `get_sensors` residual readout reports catalog cost for expired stations
 
-- WST-01: `publishedSensorNoiseMultiplier` is the shared published band consumed by advice (`sensor-irrigation.ts:187`).
-- WST-02/WST-03: station multiplier is live in advice, observation and imagery (`imagery.ts:171`, `observe.ts:536`, `info-advice.ts:545`); residual is at catalog cost.
-- Farm-wide acquisition with no field id works and forged id/price are rejected.
+- Evidence: **source-verified**.
+- Location: `src/farmbench/tools/registry/info-economy.ts:425-437` versus
+  `src/farmbench/engine/scoring.ts:385-405`.
+- Why it matters: `residualBySensorId` prices every record at
+  `sensorDefinition(...).costCents`, including lifetime-expired ones that NAV
+  carries at zero. An agent reading residual value is told an expired station is
+  still worth 65,000c.
+- Exact fix: reuse the NAV residual (lifetime-aware) for the readout, or label
+  the field `catalogCostCents`.
+- Positive regression: an expired station reports 0 residual.
+- Negative regression: an active station still reports 65,000c.
 
-## Enhancement pass summary
+---
 
-| Finding | Disposition |
-|---|---|
-| WST-10 | **Confirmed** - `info-economy.ts:303-374`, `info-sensors.ts:122,195,234-239`. |
-| WST-11 | **Confirmed** - drift is written on `state.sensors` but never read; fix needs improvement (multiplier sees `InstalledSensor`, not `SensorState`). |
-| WST-12 | **Confirmed** - `recalibrate_sensor` has no registry entry anywhere under `src/farmbench/tools/`. |
-| WST-13 | **Confirmed** - same root cause as MT-02/RG-11. |
-| WST-14 | **Confirmed** - same root cause as MT-06/RG-12. |
-| WST-15 | **Confirmed** - same root cause as MT-04/RG-14. |
-| WST-16 | **Confirmed** - prompt caveat and lat.md index are stale. |
+## Summary
 
-Counts: confirmed 7 · corrected 0 · invalidated 0 · new 0. Runtime not re-probed; all dispositions are source-verified.
+| id | severity | disposition |
+|---|---|---|
+| WST-01 | Medium | confirmed: farm-wide scope defeated by optional field id |
+| WST-02 | Medium | confirmed: drift unreachable by the band; recovery unregistered |
+| WST-03 | Low | shared root with SMP-01 |
+| WST-04 | Low | new in this run: residual readout ignores expiry |
+
+All findings are source-verified; none is runtime-probed. No source, test,
+catalog, configuration or `lat.md/` file was modified.

@@ -1,35 +1,23 @@
-# Stage 3 — Work enabled and compatibility
+# Stage 3: Work enabled and compatibility
 
-**Question:** Are `mulch` and `terminate_cover` real work orders that bind a 75 hp tractor, charge 0.5 h attach + 8 kph travel, derive 8 ac/h, and refuse double-booking?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Trace: `start_work_order` (`src/farmbench/tools/registry/scheduler.ts:336-363`)
+with `operation:'mulch'`/`'terminate_cover'` → `createOperationWorkOrder`
+(`src/farmbench/tools/registry-work-orders.ts`) → `configure_machine`
+(`src/farmbench/tools/registry/machinery-configure.ts:225`) →
+`checkMachineConfigure` (`src/farmbench/engine/machinery.ts:885`) →
+`activate_work_order` (`src/farmbench/tools/registry-work-order-activation.ts`) →
+`machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:124`)
+→ dispatch.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| `mulch`/`terminate_cover` in scheduler operations | `WORK_ORDER_OPERATIONS` `src/farmbench/engine/scheduler/work-orders.ts:72` (`terminate_cover` `:76`, `mulch` `:81`) | source-verified | Pass |
-| 8 ac/h published rate overrides width plan | `src/farmbench/tools/registry-work-orders.ts:987-995` | source-verified | Pass |
-| 75 hp floor with specific rejection | `checkMachineConfigure` `machinery.ts:832` | source-verified | Pass |
-| Attach 0.5 h, travel 8 kph | `ATTACH_SWITCH_HOURS` `:761`; `SWITCH_TRAVEL_KMH` `:766` | source-verified | Pass |
-| Operator qualification / crew hours bind or queue | `activateOperationWorkOrder` `registry-work-order-activation.ts` | source-verified | Pass |
-| Busy/grounded/laid-up cannot be double-booked | `registry-work-order-activation.ts:1044`, `:1340`, `:1354` | source-verified | Pass |
-
-## Trace
-
-`start_work_order`/`terminate_crop` → `createOperationWorkOrder` (`registry-work-orders.ts:386`) → `activate_work_order` → `activateOperationWorkOrder` → hp/capability gate → reserve/activate → switch hours → scheduler `advanceWorkOrder` (rate scaled by `machineWorkRateFactor` at `scheduler/index.ts:1030`).
-
-## Specifics and gaps
-
-- 8 ac/h is a catalog literal for the mulcher; the width-based plan is replaced by the published rate.
-- The mulcher must be the bound attachment for `mulch`; `terminate_cover` clears the same capability/hp gate but is then refused by the crop-scope check because the mulcher publishes `crop_scope: []` (NEW-01 in findings-and-fixes.md; `machine-capability.ts:519-556`, source-verified).
+| Claim | Source evidence | Observed | Class |
+|---|---|---|---|
+| Admits a 75 hp-class tractor with the 4.6 m mulcher | `machine-capability.ts:844-878`; `required_power_hp:75` | Under-75 hp → `IMPLEMENT_INCOMPATIBLE` with the hp reason | source-verified |
+| Rejects unmatched power unit | mounted-operation gate `machine-capability.ts:1074-1096`; `mulch`/`terminate_cover` require the attachment capability | Bare tractor refused `NO_CAPABLE_EQUIPMENT`/`IMPLEMENT_INCOMPATIBLE` | source-verified |
+| 0.5 h attach + 8 kph travel | `ATTACH_SWITCH_HOURS` `machinery.ts:814`; `SWITCH_TRAVEL_KMH` `819`; `FALLBACK_TRAVEL_SPEED_KMH` `835`; `machinery-configure.ts:622-640` | Matches | source-verified |
+| Operator qualification and crew-hours bind or queue | activation operator gate; `operatorQualifiedForOperation` (`src/farmbench/engine/scheduler/index.ts`) | Bound if free, else queued with activation hint | source-verified |
+| 8 ac/h capacity derived from width and rate factor | row `acres_per_hour:8` → `areaRateAcH`; `machineWorkRateFactor` multiplies productive hours (`scheduler/index.ts:1103-1106`) | Effective rate = 8 × condition factor × (1 − slip) | source-verified |
+| No double-booking of a committed/leased-out/grounded/laid-up mulcher | `MACHINE_BUSY` `registry-work-order-activation.ts:1033-1048`; lease/laid-up/grounded refusals `machine-capability.ts:160-198` | Yes | source-verified |

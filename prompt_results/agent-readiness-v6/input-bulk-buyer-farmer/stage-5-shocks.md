@@ -1,40 +1,23 @@
-# Stage 5 — Shocks
+# Stage 5 - Shocks
 
-Trace price shocks, strikes, rationing, revised ETAs, and inventory bridging
-without duplicate deliveries or caller-forged availability.
+Trace price shocks, strikes, rationing, revised ETAs, and inventory bridging without duplicate deliveries or caller-forged availability.
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Shock notices and order readouts |
-| Reachable | Pass (source) | Supply-shock system always assembled (`systems.ts:95-112`) |
-| Executed | Pass (source) | `advanceSupplyShocks` (`supply-shocks.ts:278`) |
-| Effective | Pass (source) | Rationing + price multiplier in `placeInputOrder` (`input-market.ts:727-758`) |
-| Observable/recoverable | Pass (source) | `SUPPLY_SHOCK_*`, `INPUT_ETA_REVISED`, `FUEL_RATIONED` |
-| Settled/durable | Pass (source) | Rationed orders refunded (`supply-shocks.ts:473-490`) |
-| Repeatable/economical | Not re-probed | Bridging value not measured |
+| Gate | Evidence | Class |
+|---|---|---|
+| Enabled | `src/farmbench/engine/systems.ts#catalogSystemOptions` creates the shock system for every run (`systems.ts:88-112`). |
+| Shock economics | `src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier`, `#rationedSupplyQuantity`, `#activeRationingShock` feed both quote and order (`input-market.ts:726-760`; `market-input-quote.ts:114-180`). |
+| Supplier shocks/strikes | `SUPPLIER_PRICE_SHOCK_PROBABILITY` 0.2 / `SUPPLIER_STRIKE_PROBABILITY` 0.15, drawn per supplier-day on the `markets` stream (`input-market.ts:86-92`, `:714-720`, `:787-800`); the quote previews the same draws (`market-input-quote.ts:100-140`). |
+| Revised ETA | A rationed fill appends `INPUT_ETA_REVISED` with the shock id (`src/farmbench/tools/registry/inputs.ts:430-470`); the Morning delivery pass catches up late rows with a notice (`input-market.ts:1100-1120`). |
+| Inventory bridging | Delivered lots are held in inventory; the persona rides a shock on stock (`INPUT_STOCK_CAPS` per order). Under active shocks the bounded carry charge applies (`src/farmbench/engine/finance-system.ts:64-113`). |
+| No duplicate deliveries | A strike/stock-out returns before scheduling; delivery asserts a unique lot id (`input-market.ts:714-760`, `:1064-1076`). |
+| No caller-forged availability | Caller stock is ignored; availability comes from engine stock, standing and rationing (`:676-690`). |
 
 ## Trace
 
-- **Handler.** Strike draw (`input-market.ts:706`), active-shock rationing
-  (727-739), shock price multiplier (751), seeded price shock (779-795).
-- **Engine mutation.** `advanceSupplyShocks` rolls/expires; `revalidateSupplyShockExposure`
-  reduces scheduled deliveries and refunds prepaid (`supply-shocks.ts:391`).
-- **Scheduler/Night caller.** `createSupplyShockSystem` in the standard set.
-- **Persisted state/invariants.** `state.supplyShocks.records`.
-- **Observation/alert.** `activeRationingShock` names the shock in the ETA notice
-  (`supply-shocks.ts:160`; `inputs.ts:444`).
-- **Ledger/NAV.** Refund cash debit / prepaid credit (`supply-shocks.ts:475`).
-- **Source symbols.** `createSupplyShockSystem`, `supplyShockPriceMultiplier`,
-  `rationedSupplyQuantity`, `activeRationingShock`.
-- **Evidence class.** source-verified.
-
-## Notes
-
-Inventory bridging is real: the agent holds stock bought before a shock and the
-shock only affects new quotes/orders and pending deliveries. Caller-supplied
-supplier stock is ignored (`input-market.ts:681-682`), so availability cannot be
-forged. Duplicate deliveries are prevented by unique scheduled ids and the
-duplicate-lot guard at delivery (`input-market.ts:1071`). Stage verdict:
-**implemented, runtime not re-probed.**
+- Active shock -> category rationing/price multiplier -> quote and order agree.
+- Exposed supplier strike draw -> `STOCK_OUT` with `strike: true`, no cash move; retry on another supplier or day.
+- Short fill -> revised ETA notice and reduced scheduled quantity at the reduced prepaid cost.

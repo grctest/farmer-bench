@@ -1,129 +1,50 @@
-# Findings and fixes — ledger-cash reconciliation
+# Findings and fixes (ranked)
 
-Ranked Critical / High / Medium / Low. Evidence classes: source-verified,
-committed-artifact, runtime-probed, historical. No runtime probe was run.
+Counts: **Critical 0, High 0, Medium 2, Low 3.** All findings are source-verified (file:line + live-caller chain); runtime was **not re-probed**.
 
-Counts: Critical 0, High 0, Medium 0, Low 3 (2 original + 1 enhancement-pass finding).
+## L-01 (Medium) Ledger aggregate rows are never reconciled to the posting journal
 
----
+- Evidence class: source-verified.
+- File/symbol: `src/farmbench/engine/ledger.ts#accountBalanceCents` (409-426), `#assertLedgerBalanced` (429-459), `#validateEntries` (604-623); `src/farmbench/engine/state/invariants.ts#assertLedger` (1137-1175); persisted read `snapshot-storage.ts#parseSnapshotRow` (328-350).
+- Why: `accountBalanceCents` - the value the cash-parity check compares against `finance.cashCents` (`invariants.ts:1139`) - reads the incrementally maintained `ledger.accounts[]` rows, never `ledger.postings`. `assertLedgerBalanced` checks only global and per-posting debit/credit sums. A forged snapshot whose `cash` row disagrees with its journal, with a compensating forged row so totals still balance, passes the hash check (a tamperer can recompute the unkeyed digest) and the hub. Entry-level rules (known account, unique account per posting, positive safe-integer amount) are not re-applied on read, and duplicate `onceKey`s are not rejected.
+- Exact fix: inside `assertLedgerBalanced`, recompute per-account debits/credits from `ledger.postings` and compare with `ledger.accounts`; export `validateEntries` as `validatePostingEntries` and run it for every posting; reject duplicate non-empty `onceKey`s; validate each posting's tick/day/phase against `clockAtTick` and `closedAtTick`.
+- Regression: positive - an account row disagreeing with the journal, a posting with a repeated or unknown account, a negative amount, or a duplicate `onceKey` each throws `TypeError`; negative - a writer-produced ledger (open and closed period) passes. Compatibility: old snapshots that passed the weaker check may now fail at restore; decide migrate-vs-grandfather first.
 
-## F-LC-01 — Receivables are not reconciled to deferred-pay contracts
+## L-02 (Medium) Operating line and aggregate debt are not reconciled; several finance fields unvalidated
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/state/invariants.ts#assertLedger`
-  (`1129-1167`); `src/farmbench/engine/marketing-contracts.ts:1233-1432`;
-  `src/farmbench/engine/finance/transfers-night.ts:256`.
-- **Live-caller chain:** `assertStateInvariants` → `assertLedger` →
-  `accountBalanceCents(ledger,'cash')` and `'term_loan'` only. Deferred-pay sale
-  posts `receivables` (`marketing-contracts.ts:1233`) and settlement moves it to
-  cash (`825-888`).
-- **Why:** cash equality holds trivially while a receivable exists because cash
-  is untouched. If a contract's `receivableCents` and the `receivables` account
-  drift (double settle, missed settle, manual posting), the hub does not notice;
-  only cash would later disagree if settlement posts cash.
-- **Re-verified:** still true at `invariants.ts:1129-1167` (source-verified).
-  `assertLedger` checks global balance, cash equality, posting-id/sequence
-  integrity and `term_loan` = sum of `termLoans` (`1158-1166`) only; no
-  receivables reconciliation exists in the hub or in any per-domain invariant.
-  Receivable writers re-confirmed: deferred-pay delivery `marketing-contracts.ts:1233`
-  (settled to cash at `843-877`), grant receipts `finance/transfers-night.ts:256`,
-  processing settlement `market-system.ts:1032`.
-- **Exact fix:** in `assertLedger`, add
-  `accountBalanceCents(state.ledger,'receivables') === sum(open contracts'
-  receivableCents)` (plus any non-contract receivable sources such as
-  livestock processing receivables, `market-system.ts:1032`), or introduce a
-  dedicated `assertReceivablesReconciled` called by the hub with an explicit
-  allow-list of receivable writers.
-- **Positive regression:** a deferred-pay contract with `receivableCents = 500`
-  and no other receivable → ledger `receivables` must be 500; a mismatch throws
-  `receivables ledger must equal open contract receivables`.
-- **Negative regression:** after settlement (`receivableCents = 0`, cash
-  credited), the check passes and cash still equals the ledger.
-- **Improved fix:** keep the dedicated `assertReceivablesReconciled` idea, but
-  derive the expected balance from an explicit writer allow-list instead of only
-  open contracts. A contract-only check would regress the other writers that the
-  original fix only hints at: grants (`transfers-night.ts:223-287`), processing
-  (`market-system.ts:1000-1032`), plus any FSA or land-enterprise receivable.
-  Enumerate writers with `grep "accountId: 'receivables'"` before landing. This
-  collides with receivables-related findings in the FSA, livestock-processing and
-  land-enterprise reports: the reconciliation owner must be defined once, or each
-  report's local fix will add a different expected-balance formula.
+- Evidence class: source-verified.
+- File/symbol: `src/farmbench/engine/state/invariants.ts#assertFinance` (1178-1233), `#assertLedger` (1166-1174); `src/farmbench/engine/state/finance-state.ts#FinanceState` (10-26).
+- Why: only `term_loan` is compared with `finance.termLoans`. `finance.operatingLineCents` is never compared with the `operating_loan` account, `finance.debtCents` with nothing; `taxPrepaidCents`, `taxLastFiled`, `taxAuditedYear` and `TermLoanState.microInterestChargedThroughDay` are unvalidated. A corrupted operating-line figure changes the credit ceiling and the interest sweep without any check.
+- Exact fix: require `accountBalanceCents(ledger,'operating_loan') === finance.operatingLineCents` and `finance.debtCents === finance.operatingLineCents + sum(termLoans.balanceCents)`; bound the optional tax/micro-interest fields as non-negative safe integers within the current day.
+- Regression: positive - operating-line/account mismatch, debt mismatch, `microInterestChargedThroughDay` in the future each throw; negative - opening state and state after `borrow_operating_line` pass.
 
----
+## L-03 (Low) Pre-Night tick postings are not hub-checked until Night close
 
-## F-LC-02 — Posting primitive does not assert the `finance.cashCents` mirror
+- Evidence class: source-verified.
+- File/symbol: `src/farmbench/engine/facade.ts#endPhase` (333-346); `src/farmbench/engine/tick.ts#runTick` (109-118); `FARMBENCH_VALIDATE_SUMMARY` (`tick.ts:17-18`); evening settlement `src/farmbench/engine/marketing-contracts.ts` (840-841).
+- Why: only the Night-close tick runs the full hub by default; the cheap `assertSummaryInvariants` (which includes the cash-parity check, `invariants.ts:214-244`) is environment-gated. A cash desync introduced by a morning/afternoon/evening system survives until Night, though the next agent tool call would also catch it.
+- Exact fix: call `assertSummaryInvariants` unconditionally in `runTick` before the optional full hub.
+- Regression: positive - a day tick corrupting cash/ledger equality is rejected immediately; negative - normal ticks and the tick-bench path pass.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/ledger.ts#postLedgerEntry`
-  (`147-257`); `src/farmbench/runner/dispatcher.ts:1518-1535`.
-- **Live-caller chain:** handler → `postLedgerEntry` → returns new ledger;
-  handler must separately set `finance.cashCents`; dispatcher then runs the hub.
-- **Why:** `postLedgerEntry` checks entry validity, balance and account
-  safe-integer totals, but not that `finance.cashCents` was updated to match.
-  A handler that forgets the mirror produces a valid ledger and a stale finance
-  cash field; the whole tool is then rejected at the dispatcher with
-  `INVARIANT_VIOLATION` instead of a targeted error at the posting site.
-- **Re-verified:** still true at `ledger.ts:147-257`; the function ends at
-  `assertLedgerBalanced(next)` (`255`) and never reads `state.finance`. The
-  dispatcher hub call remains at `dispatcher.ts:1518-1535`. Scope note:
-  `applyEffects` already mirrors cash for `post` effects (`effects.ts:127-141`)
-  and asserts the hub after each batch (`115`), so the gap is limited to direct
-  `postLedgerEntry` callers.
-- **Exact fix:** add a helper `postCashLedgerEntry(state, ...)` that returns
-  `{ ledger, finance: { ...finance, cashCents: accountBalanceCents(ledger,'cash') } }`,
-  or assert at the call site with a message naming the handler.
-- **Positive regression:** a handler that posts cash but forgets the mirror is
-  rejected before commit with a message naming the handler.
-- **Negative regression:** a handler that mirrors cash passes and commits.
+## L-04 (Low) Deferred-pay settlement runs in the evening phase, not the Night finance chain
 
----
+- Evidence class: source-verified.
+- File/symbol: `src/farmbench/engine/marketing-contracts.ts` (840-841 due-payment filter, 853-894 settlement); docs `lat.md/finance-night.md#Night finance internals`.
+- Why: the settlement only runs when `postingClock.phase === 'evening'`, while the persona and finance-night material describe Night settlement. Cash is read back from the ledger (`:889-894`), so reconciliation is unaffected - the mismatch is behavioral documentation, and a reader could wrongly conclude the Night chain owns it.
+- Exact fix: either move the pass into the Night composer or state the evening phase explicitly in `lat.md/finance-night.md`.
+- Regression: n/a (documentation) or a phase-level test asserting the settlement fires once per contract.
 
-## New findings (enhancement pass)
+## L-05 (Low) Arithmetic cash updates are safe only because no `onceKey` is used
 
-## NEW-01 (Low) - `operating_loan`/`accrued_interest` and `finance.debtCents` are not reconciled
+- Evidence class: source-verified.
+- File/symbol: `src/farmbench/engine/markets.ts` (1049-1050 vs the posting at 1067-1108); `src/farmbench/engine/crop-operations.ts` (1291); `src/farmbench/engine/water-rights.ts` (2032); `postLedgerEntry` once-key no-op (`ledger.ts:154-159`).
+- Why: `postLedgerEntry` returns the input ledger unchanged when a `onceKey` was already posted. A call site that updates `finance.cashCents` arithmetically (`old + delta`) instead of reading `accountBalanceCents` would then desync on replay. The three cited sites are correct today because none passes a `onceKey`; the pattern is one edit away from a silent bug (the hub would reject at the boundary, turning it into a tool failure rather than corruption).
+- Exact fix: read `accountBalanceCents(ledger,'cash')` after every posting; reserve arithmetic updates for non-cash fields.
+- Regression: positive - a test that posts with a pre-existing `onceKey` and asserts `cashCents` unchanged; negative - the normal sale path.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/state/invariants.ts#assertLedger`
-  (`1129-1167`); `src/farmbench/engine/finance.ts#borrowOperatingLine`
-  (`273-311`), `#repayOperatingLine` (`319-364`), `#accrueInterest` (`366-410`),
-  `#syncDebt` (`313-316`); consumers `src/farmbench/engine/credit.ts:153-155`,
-  `src/farmbench/engine/scoring.ts:1528,1565`.
-- **Live-caller chain:** tool handler → `borrow_operating_line` /
-  `repay_operating_line` / `release_lien` → `finance.debtCents` and the
-  `operating_loan`/`accrued_interest` ledger accounts; the hub's `assertLedger`
-  reads neither.
-- **Why:** the hub reconciles `term_loan` against `finance.termLoans`
-  (`1158-1166`) but never reconciles `operating_loan` or `accrued_interest`
-  against `finance.debtCents` - the counter that drives the credit-denial and
-  bankruptcy gates. `accrueInterest` posts to `accrued_interest` and increments
-  `debtCents` (`382-409`); borrow/repay move `operating_loan` and `debtCents`
-  together (`304-310`, `357-362`); `release_lien` pays the full `operating_loan`
-  balance and rewrites `debtCents` from it
-  (`tools/registry/finance-credit.ts:990-1042`). A missed bookkeeping update
-  keeps cash equality intact while the debt figure the gates read is wrong.
-- **Exact fix:** extend `assertLedger` with one documented formula, e.g.
-  `accountBalanceCents(ledger,'operating_loan') + accountBalanceCents(ledger,'accrued_interest') === state.finance.debtCents`,
-  after confirming every `debtCents` writer against the ledger; or make
-  `debtCents` a derived read of the liability accounts instead of a stored
-  counter.
-- **Positive regression:** post an operating-line draw but omit the `debtCents`
-  update → the hub throws a debt-reconciliation error naming the account.
-- **Negative regression:** draw, accrue interest, repay → the check passes and
-  cash equality still holds.
+## Verified strengths (no finding)
 
----
-
-## Enhancement pass summary
-
-| ID | Disposition |
-| --- | --- |
-| F-LC-01 | Confirmed (`invariants.ts:1129-1167`); fix improved with the full receivable-writer allow-list and cross-report collision note |
-| F-LC-02 | Confirmed (`ledger.ts:147-257`, `dispatcher.ts:1518-1535`); scope narrowed to direct `postLedgerEntry` callers |
-| NEW-01 | New Low: `operating_loan`/`accrued_interest`/`debtCents` unreconciled |
-
-Counts: confirmed 2, corrected 0, invalidated 0, superseded 0, needs-runtime 0,
-new 1. Fixed setup: seed 42, current ruleset, "standard diversified farm",
-365 days; runtime not re-probed.
+- Cash parity is checked on every hub invocation (`invariants.ts:1139`), and the hub runs on the dispatcher commit, tick, facade transitions and persisted reads.
+- `postLedgerEntry` rejects unbalanced, malformed and closed-period postings (`ledger.ts:147-181`).
+- Term-loan account parity and posting-id/sequence checks are real (`invariants.ts:1143-1175`).
+- The batch dispatcher rolls back the whole batch on a failed call (`dispatcher.ts:1748-1760`).

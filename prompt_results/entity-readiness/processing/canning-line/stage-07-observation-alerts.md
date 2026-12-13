@@ -1,25 +1,29 @@
 # Stage 7 - Observation and alerts
 
-Alerts disclose spoilage and pending expiry; the status tool lacks remaining capacity, computed age/days-to-expiry and a next tool for healthy finished lots.
+**Prompt claim.** Verify `get_value_added_status`, `buildObservation` and spoilage alerts disclose capacity, batches, age, shelf life and the next enabling tool (`process_value_added_batch`, a sale).
+
+**Stage verdict: Present, with readout gaps.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Status tool | read-only `*`, lines/batches/profiles | `tools/registry/value-added-processing.ts:151-207` | source-verified |
-| Price/revenue | per finished lot | `tools/registry/value-added-processing.ts:168-183` | source-verified |
-| Spoiled next tool | `dispose_expired_finished_good` | `tools/registry/value-added-processing.ts:184-189` | source-verified |
-| Remaining capacity | **absent** | `tools/registry/value-added-processing.ts:161-206` | source-verified |
-| Age / days-to-expiry | **absent** | `tools/registry/value-added-processing.ts:164-166` | source-verified |
-| Observation summary | counts only | `observe-alerts.ts:2028-2040`; `observe.ts:3501-3504` | source-verified |
-| Spoilage alert | enabling `get_value_added_status` | `observe-alerts.ts:1987-2005` | source-verified |
-| Pending-expiry alert | enabling `sell_direct`, age + days | `observe-alerts.ts:1961-2025` | source-verified |
-| Deadline bug | year rollover ignored | `observe-alerts.ts:2016` | source-verified |
+| Status tool exposed | `get_value_added_status` (`tools/registry/value-added-processing.ts:167-295`), phase `*`, read-only | source-verified | PASS |
+| Capacity | `capacityKgPerDay`, `usedTodayKg` (`:212-219`) | source-verified | PASS |
+| Batch age/shelf life | `ageDays`, `shelfLifeRemainingDays`, `spoilageSharePct` (`:180-199`) | source-verified | PASS |
+| Price/expected revenue | `salePriceCentsPerKg`, `expectedRevenueCents` (`:232-290`) | source-verified | PASS |
+| Spoiled lot next tool | `dispose_expired_finished_good` (`:270-275`) | source-verified | PASS |
+| Healthy lot next tool | absent | source-verified | GAP - CN-11 |
+| Source lineage on finished-lot row | absent | source-verified | GAP - CN-11 |
+| Observation section | `observe.ts:3954-3957` -> `valueAddedObservation` (`observe-alerts.ts:2188-2203`) | source-verified | PASS |
+| Spoilage alert | `valueAddedAlerts` (`observe-alerts.ts:2114-2186`) | source-verified | PASS |
+| Pending-expiry alert with valid deadline | 7-day window, `sell_direct`, wrapped crop-year deadline (`:2113`, `:2158-2181`) | source-verified | PASS |
+| Durable Night notices | `recordNightNotice` (`value-added-processing.ts:354-395`) | source-verified | PASS |
 
-## Note
+## Trace
 
-With a 365-day shelf life, the pending-expiry alert (7-day window) is unlikely to fire within one season either, so the alert path is largely unexercised for canning.
+`buildObservation` adds the value-added summary from persisted state each tick; alert ages are recomputed from batch production dates and shelf life. The detailed readout is `get_value_added_status`; Night writes durable warning/settlement notices. Healthy lots and idle capacity have no explicit next-tool hint, and finished-lot rows omit their source lot.
 
-## Stage verdict
+## Findings
 
-Partially functional.
+- CN-11 (Low): readout gaps.

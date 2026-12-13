@@ -1,45 +1,86 @@
-# Verification - CRP
+# Verification - CRP (`crp`)
 
-## Fixed evidence setup
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. No runtime probe was executed; runtime behaviour is **not re-probed**.
+How this audit was produced, what was and was not executed, and how each
+required stage is covered. No runtime probe was performed.
 
-## Verified (source-verified)
-- `enroll_crp` registration, eligibility (program_eligible + tenure), timely-report prerequisite, duplicate/conflict guards (`tools/registry/leases.ts:1958-2097`).
-- `crpRentalNight` live settlement, calibrated band rate, annual cap, `crp_paid:<year>` guard, breach fine/unenrolment, ledger posting (`finance/transfers-night.ts:289-457`; `finance-system.ts:189`).
-- CRP is not paid through `postFsaArcPlc` (`engine/programs.ts:1487-1498`).
-- `crpEnrollmentEffects` has a production caller (`leases.ts:2089`) but its effects are advisory.
-- Contract length 10-15 years is published but not persisted (`calibrated-finance.ts:362-363`; `observe.ts:1391-1394`).
-- No signup-window gate in `enroll_crp`; `SIGNUP_WINDOW_CLOSED` unreachable (`programs.ts:720-728`).
-- Owned-parcel planting block absent (`agronomy.ts:1253-1271`).
-- `programsState` not covered by `assertStateInvariants` (`state/invariants.ts:117-203`).
+## Environment
 
-## Not verified
-- Actual dispatcher outcome / payment amount for a fixed seed (no probe).
-- Second-season continuity (source only).
-- Whether a 365-day run reaches terminal state without harness faults.
+- Workspace: `/workspace/farmer-bench`. The mount was readable throughout; no
+  Input/output error (EIO) was encountered.
+- Target folder: `prompt_results/entity-readiness/programs/crp/`. The previous
+  run's files were replaced by this audit.
+- Nothing outside the target folder was written; no source, test, catalog,
+  configuration or `lat.md/` file was modified.
 
-## Commands / queries used
-- `grep -n "postFsaArcPlc|crpRentalNight|crp" src/farmbench/engine/finance/lending-night.ts src/farmbench/engine/finance/transfers-night.ts`
-- `grep -rn "crpEnrollmentEffects" src/`
-- `grep -rn "CRP_COVER|conservationRestriction|startsWith('crp:')" src/farmbench/tools/registry src/farmbench/engine`
-- `grep -n "baseAcres|programsState" src/farmbench/engine/state/invariants*.ts`
-- direct reads of the cited files.
+## Executed
 
-## Evidence-class summary
-- source-verified: all matrix rows.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+- Static reads of the source files listed in `README.md`.
+- Documentation reads: `lat.md/information-programs.md`,
+  `lat.md/compliance-trade.md`, `lat.md/land-water.md`,
+  `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`,
+  plus targeted sections of the other non-test `lat.md/` pages.
+- Committed artifacts read: `src/farmbench/catalog/data/parcels.json`,
+  `src/farmbench/catalog/data/land-auctions/auctions.json`.
+- Caller searches for `crpEnrollmentEffects`, `crpRentalNight`,
+  `crpContractYears`, `crpCatalogParcelEligible`, `allocateExtendedPrograms`,
+  `crpAnnualPaymentCents`, `crpPaymentDay`, `applyLeaseClawback`.
 
-## Result summary
-Overall: **Partially functional**. Findings: 0 Critical, 1 High, 3 Medium, 3 Low.
+## Not executed
 
-## Enhancement pass
+- `bun test`, the full check chain and `lat check` (out of scope for this
+  batch per RULES.md).
+- No dispatcher probe, no app run, no live model provider.
+- Stage 8 economics are hand arithmetic from constants and catalog data.
 
-Re-verified without a runtime probe. Re-checked in current source: (a) `enroll_crp` eligibility/tenure/acreage/duplicate/stacking and the absence of a signup gate (`leases.ts:1967-2097`); (b) the lease-only `CRP_COVER` restriction and the agronomy conservation-field set (`leases.ts:2064-2082`; `agronomy.ts:1253-1271`); (c) the Night rental, cap, breach fine/payable and year marker (`transfers-night.ts:299-457`); (d) the calibrated band/cap/term/payment day (`calibrated-finance.ts:289-424`); (e) the CRP readout and alert (`observe.ts:1376-1408`; `observe-alerts.ts:909-911`); (f) `crpEnrollmentEffects`/`crpEnrollmentGateCode` (`programs.ts:698-761`) and the `apply_grant` redirect (`tools/registry/programs.ts:274-298`); (g) `programsState` coverage in `assertStateInvariants` (`invariants.ts:117-203`; `types.ts:433`).
+## Evidence classes
 
-Could not re-verify: dispatcher outcomes, the actual seeded rental, second-season continuity and terminal-state safety (no probe authorized). Fixed setup remains seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+`source-verified`, `committed-artifact`, `historical`; no `runtime-probed`
+claim is made.
 
-Grep/read queries used this pass: `crpEnrollmentGateCode(`, `fsaSignupOpen|programSignupOpen|signupOpen`, `programsState`, `crpCatalogParcelEligible`, `gradedLotSaleGate`, plus direct reads of `tools/registry/leases.ts`, `engine/programs.ts`, `engine/finance/transfers-night.ts`, `engine/calibrated-finance.ts`, `tools/registry/observe.ts`, `engine/observe-alerts.ts`, `engine/agronomy.ts`, `engine/state/invariants.ts`, `engine/state/types.ts`, `tools/registry/programs.ts`.
+## Stage coverage
 
-Evidence-class summary for this pass: source-verified for every disposition; committed-artifact, runtime-probed and historical: none.
+| Prompt stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and terms | `stage-01-identity-and-terms.md` | identity present; term is readout metadata only |
+| 2 Eligibility and enrolment | `stage-02-eligibility-and-enrolment.md` | real parcel/acreage/stacking gates |
+| 3 Acreage, deadlines, records | `stage-03-acreage-deadlines-records.md` | acreage gate real; no day-30 window, payment day 275 not 215, no spot check |
+| 4 Payment computation | `stage-04-payment-computation.md` | rental live; effects helper advisory-only; `postFsaArcPlc` never pays CRP |
+| 5 Night posting and once-only | `stage-05-night-posting-and-once-only.md` | once per year; non-payment silent |
+| 6 Live path versus advisory | `stage-06-live-path-versus-advisory.md` | `crpEnrollmentEffects` has a live caller; `allocateExtendedPrograms` does not |
+| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | partial |
+| 8 Profit, invariants, repeatability | `stage-08-profit-invariants-repeatability.md` | repeatable; economics not established |
+
+## Historical leads re-derived from current source
+
+The previous run left a caveat that CR-01..CR-05 (provisional rate,
+acreage/deadline gates, unknown-parcel eligibility, once-guard readout) might
+still be open. Re-derived from current source without reusing the old text:
+
+- Provisional rate: the Night and `enroll_crp` now both use the calibrated
+  midpoint band via `crpAnnualPaymentCents`; the "provisional $150/acre"
+  concern does not apply to current source.
+- Acreage/deadline gates: the timely current-year report gate is enforced at
+  enrollment and the day-137 filing gate at filing; the FSA day-30 election and
+  day-215 payment deadlines are not CRP mechanics.
+- Unknown-parcel eligibility: `enroll_crp` rejects unheld or non-`program_eligible`
+  parcels with `PARCEL_NOT_PROGRAM_ELIGIBLE`.
+- Once-guard readout: the year marker plus per-parcel ledger once key exist; the
+  residual issue is the marker being set with zero payments (CR-06).
+
+## Independent checks performed
+
+- Duplicate registration: `enroll_crp`, `unenroll_crp` and `bid_on_land_auction`
+  appear once; the registry rejects duplicate names (`registry.ts:855`).
+- Caller-forged values: the rental rate, acres and cap are state-derived; the
+  auction price is caller-bid but bounded by cash and by the NAV min() guard.
+- Units: acres x cents/acre, integer cents via `Math.round`.
+- Idempotence: year marker plus per-parcel once key; breach fine once key.
+- Phase/horizon: enrollment `M/A/E`; the October sweep (day 275) and the
+  day-120..135 auction are both inside a 365-day year.
+
+## Overall verdict
+
+**Partially functional.** The live loop exists and settles once per year; the
+contract term, effects report, observation and cross-program compliance
+consequences are incomplete. Economics are attractive in source arithmetic but
+not established without a runtime probe.

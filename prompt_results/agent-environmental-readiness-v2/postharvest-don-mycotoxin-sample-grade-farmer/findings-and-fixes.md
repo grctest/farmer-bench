@@ -1,101 +1,103 @@
-# Findings and fixes - postharvest DON mycotoxin sample grade
+# Postharvest DON mycotoxin sample-grade farmer - findings and fixes
 
-Ranked by severity. Runtime was **not re-probed**; every finding is source-verified.
+Ranked Critical / High / Medium / Low. Every finding is **source-verified** against current `src/farmbench`; runtime was not re-probed (fixed setup for any future probe: `--seed 1`, current ruleset, "standard diversified farm", 365 days).
 
-Counts: Critical 0 / High 1 / Medium 2 / Low 1 (5 findings after the enhancement pass; original counts were Critical 0 / High 1 / Medium 1 / Low 1).
+Severity meaning: **Critical** = the loop cannot run or is unwinnable; **High** = the core lens mechanic is materially wrong or unreachable; **Medium** = partial, misleading or uncalibrated seam; **Low** = cosmetic, advisory or robustness.
 
----
+## Summary
 
-## MYC-01 - Mycotoxin index composed at a hardcoded 20 C and without the handling profile
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 0 | - |
+| High | 1 | F63-1 |
+| Medium | 4 | F63-2, F63-3, F63-4, F63-5 |
+| Low | 4 | F63-6, F63-7, F63-8, F63-9 |
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **File / symbol:**
-  - `src/farmbench/engine/observe-views.ts:805-815` (sales slice; literal `20`, no profile)
-  - `src/farmbench/engine/observe-views-slices.ts:316-321` (lot storage risk; literal `20`, no profile)
-  - `src/farmbench/tools/registry/market-channels.ts:135-143` (`directSaleEffectiveGrade`; literal `20`, no profile)
-- **Why:** settlement's authoritative index reads the lot's real bin temperature and handling profile - `ownMycotoxinRiskIndexForCoStorage` calls `mycotoxinRiskIndex(moisture, lotBinTemperatureC(lot), hours, { profile, donRiskPct })` (`drying.ts:1140-1160`) - and `effectiveGradeForLot` grades from that. The readouts/outlets above instead use a fixed 20 C. A cool-bin lot (e.g. 5 C) is shown *more* at risk than it is, and a hot-bin lot (e.g. 35 C) is shown *less* at risk, so the agent can make the wrong dry/isolate/sell decision while the underlying grade is computed differently. The readout also omits the crop's profile coefficient, so the same moisture/temperature/hours can differ from settlement.
-- **Exact fix:** replace the literal with `lotBinTemperatureC(lot)` (or the stored `lot.grainTemperatureC` when present) and pass the lot's handling profile: `{ profile: handlingProfile ?? null, donRiskPct: lot.donRiskPct }`. Reuse `ownMycotoxinRiskIndexForCoStorage(lot)` where the full lot is available so there is one composition authority.
-- **Regression scenario - positive:** a lot stored at 5 C with moisture 16% and 100 wet hours must show a strictly lower index than the same lot at 20 C after the fix, and it must equal the value settlement uses.
-- **Regression scenario - negative:** a lot at exactly 20 C with no profile must produce the identical value as before.
-- **Re-verified:** the three cited sites still pass literal `20` and no profile (`observe-views.ts:809-814`,
-  `observe-views-slices.ts:318-320`, `market-channels.ts:137-142`); the settlement authority
-  `ownMycotoxinRiskIndexForCoStorage` uses `lotBinTemperatureC(lot)` and the catalog profile
-  (`drying.ts:1144-1159`) and feeds `effectiveGradeForLot` (`drying.ts:1055-1063`) (source-verified).
+Prior-audit items re-checked: the advisory-only suspicion is **resolved** - the grade gate runs at every grain outlet and field DON composes into the index (`src/farmbench/engine/drying.ts:1371-1374`, `1465-1473`; `src/farmbench/engine/crop-quality.ts:1877-1892`). The old "equilibrium never reaches the grade gate" item is also **resolved**: `mycotoxinRiskContextForLot` now supplies `aerationEquilibriumTargetPct` (`src/farmbench/engine/drying.ts:1274-1298`, `1348-1356`). The prompt's remaining caveat is re-confirmed and extended: the sales readout and dockage preview compute the index at a hardcoded 20 C without the catalog profile while reporting the profile-aware grade (F63-1), and the shared gate falls back to 20 C for most lots (F63-2).
 
----
+## High
 
-## MYC-02 - Logistics risk read omits field DON and profile, contradicting the effective grade beside it
+### F63-1 - The sales readout prices the mycotoxin index on different inputs from the grade gate
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/tools/registry/logistics.ts:1673-1678` (`mycotoxinRiskIndex(moisturePct ?? 14, 20, wetHoldingHours)`), compared with `:1693` (`effectiveGradeForLot(lot)`).
-- **Why:** the same settlement block computes `suspect` from a bare 20 C index with neither the handling profile nor `donRiskPct`, then computes `effectiveGrade` from `effectiveGradeForLot`, which *does* fold field DON and the profile. A lot with high field DON can be reported not-suspect while its grade is `sample`, so the inspection recommendation and the reported `mycotoxinRisk` (`:2074-2076`) disagree with the grade that actually settles.
-- **Exact fix:** use `effectiveGradeForLot(lot)` as the single source for `suspect` (e.g. `suspect = effectiveGrade === 'sample'`), or call `ownMycotoxinRiskIndexForCoStorage(lot)` for the reported number. Do not recompute at 20 C.
-- **Regression scenario - positive:** a lot with `donRiskPct = 60` and cool dry storage must be flagged suspect and settle `sample` consistently after the fix.
-- **Regression scenario - negative:** a clean cool dry lot must remain not-suspect and keep its grade.
-- **Re-verified:** `mycotoxinRiskIndex(moisturePct ?? 14, 20, lot.wetHoldingHours ?? 0)` without context at
-  `logistics.ts:1673-1678`, `suspect` at `:1678`, `effectiveGradeForLot(lot)` at `:1693`, and the
-  reported `mycotoxinRisk`/`mycotoxinSuspect` at `:2074-2076` (source-verified).
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/observe-views.ts:888-896` (sales slice `mycotoxin`), `src/farmbench/engine/observe-views-slices.ts:316-321` (`elevatorDockagePreview.inspectionRecommended`); contrast `src/farmbench/engine/drying.ts:1561-1575` (`ownMycotoxinRiskIndexForCoStorage`), `src/farmbench/engine/food-safety.ts:278-281` (`lotBinTemperatureC`), `src/farmbench/tools/registry/logistics.ts:1717-1722`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts:587-601`, `src/farmbench/tools/registry/observability.ts:282-310`.
+- Why: the readout calls `mycotoxinRiskIndex(moisture, 20, wetHours, { donRiskPct })` - a literal 20 C and no handling profile - while the gate calls the same curve with `lotBinTemperatureC(lot)` and `mycotoxinRiskContextForLot(lot)` (catalog profile + DON + equilibrium). For a lighter-test-weight or lower-safe-moisture crop the gate coefficient is higher than the readout's, so a lot can be graded `sample` while `sampleGradeSuspected` is false; for an aerated cool bin the readout is pessimistic; a recorded hot bin reading is ignored. The agent is asked to make a DON/storage decision from a number that is not the decision rule.
+- Exact fix: extract one helper `mycotoxinRiskForLot(lot) = mycotoxinRiskIndex(lot.moisturePct, lotBinTemperatureC(lot), lot.wetHoldingHours ?? 0, mycotoxinRiskContextForLot(lot))` and use it in `observe-views.ts`, `observe-views-slices.ts`, `ownMycotoxinRiskIndexForCoStorage` and the `sell_spot` path. Publish `grainTemperatureC` alongside it.
+- Positive regression: for every lot, `readout.mycotoxinRiskIndex === Math.round(gate risk)` and `sampleGradeSuspected === (effectiveGradeForLot(lot) === 'sample')` whenever no other cap applies.
+- Negative regression: a lot with no moisture still publishes a null index.
 
----
+## Medium
 
-## MYC-03 - Three different neutral temperatures for a missing grain reading
+### F63-2 - No harvest-time grain temperature; three provisional temperatures disagree
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File / symbol:** `20` at `observe-views.ts:811`, `observe-views-slices.ts:318`, `market-channels.ts:139`, `logistics.ts:1675`; `25` at `drying.ts:1353`; `lot.grainTemperatureC ?? 25` at `observe-views-slices.ts:117,169`.
-- **Why:** when a lot has no recorded grain temperature the code assumes 20 C in some readers and 25 C in others. The same lot therefore reports two different mycotoxin indices depending on which view is opened, with no disclosure of the assumption.
-- **Exact fix:** export one `DEFAULT_GRAIN_TEMPERATURE_C` constant (pick the calibrated neutral, 20 C or 25 C, once) from `drying.ts` and use it at every fallback; include `assumedTemperatureC: true` in the row when the fallback fired.
-- **Regression scenario - positive:** a lot with `grainTemperatureC` undefined must report the same index in `get_observation` and `get_storage_status` after the fix.
-- **Regression scenario - negative:** a lot with an explicit reading must be unaffected.
-- **Re-verified:** all cited fallbacks exist as described - `20` at `observe-views.ts:811`,
-  `observe-views-slices.ts:318`, `market-channels.ts:139`, `logistics.ts:1675`; `25` default at
-  `drying.ts:1353`; `lot.grainTemperatureC ?? 25` at `observe-views-slices.ts:117,169`
-  (source-verified).
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/food-safety.ts:278-281` (20 C fallback), `src/farmbench/tools/registry/observability.ts:234`, `286` (25 C), `src/farmbench/engine/market-system.ts:573`, `670` (25 C); only writers: `src/farmbench/engine/storage-logistics.ts:93-113` (aeration), `src/farmbench/engine/bin-entry.ts:208-240` (bin entry).
+- Why: the index's temperature term is `max(0, T - 10)`. A freshly harvested lot has no recorded temperature, so the gate prices it at 20 C while the storage readout and Night heating assume 25 C - regardless of weather, season or crop. Warm wet holding cannot actually be warm until the agent aerates or enters the bin, a cold snap changes nothing, and the "cool dry bin" counterfactual measures the aeration action rather than the weather.
+- Exact fix: stamp `grainTemperatureC` at harvest from the stand/soil/air reading, update stored lots each Night from bin air, and route every surface through `lotBinTemperatureC` (delete the 25 C locals).
+- Positive regression: a lot harvested in a 30 C spell indexes higher than the same lot at 12 C, and a Night aeration lowers the next day's index.
+- Negative regression: a lot with an explicit `binTemperatureC` is unchanged.
 
-## New findings (enhancement pass)
+### F63-3 - `effectiveGradeForLot` fails open on a moisture-less hazardous lot while the spot cap fails closed
 
-## NEW-01 · Medium · `grainStorageRiskReadout` omits the handling profile and field DON, so the storage view can disagree with the grade gate beside it
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/drying.ts:1465-1466`, `1561-1564` (null index returns grade) vs `src/farmbench/engine/crop-quality.ts:2663-2668` (`failClosed`).
+- Why: the shared gate returns the persisted grade when moisture is missing, even with `donRiskPct` at 80 or wet-holding hours; `settlementGradeCapForLot` caps the same state to `sample`. Two sale paths disagree and the "authoritative" shared gate is the lenient one.
+- Exact fix: when `moisturePct` is absent and `(donRiskPct ?? 0) > 0 || (wetHoldingHours ?? 0) > 0`, use the spot path's 14% fallback for moisture (or return `sample`); keep the null-index behaviour only for lots with no hazard inputs.
+- Positive regression: a moisture-less lot with DON 80 grades `sample` at every outlet.
+- Negative regression: a clean produce lot with no moisture and no DON keeps its grade.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/engine/drying.ts#grainStorageRiskReadout:1366-1369`;
-  callers `src/farmbench/engine/observe-views-slices.ts:116-118` and `:167-170`.
-- **Why:** the readout calls `mycotoxinRiskIndex(moisturePct, grainTemperatureC, hours)` with no
-  context, so it drops both the catalog mould coefficient and `donRiskPct`. The storage view's
-  `sampleGradeSuspected` flag is derived from that partial index, while `effectiveGradeForLot`
-  (same view's sale path, and the gate itself) folds DON and the profile. A high-DON lot can show
-  a low storage risk and `sampleGradeSuspected: false` while its effective grade is `sample` -
-  the same fragmented composition authority as MYC-01/MYC-02 but at a site those findings do not
-  list. The readout also accepts only a `Pick` without `donRiskPct`, so the caller cannot supply
-  it today.
-- **Exact fix:** widen the input to include `donRiskPct` (and the profile inputs already used by
-  `ownMycotoxinRiskIndexForCoStorage`) and compute through
-  `ownMycotoxinRiskIndexForCoStorage(lot)` when the full lot is available, falling back to the
-  current curve only for non-lot diagnostics.
-- **Regression scenario - positive:** a lot with `donRiskPct = 60` reports a higher storage risk
-  index and `sampleGradeSuspected: true` after the fix, matching `effectiveGradeForLot`.
-- **Regression scenario - negative:** a clean lot with an explicit temperature keeps its current
-  index, and a produce lot still returns no grain risk.
+### F63-4 - Whole-field wheat harvest persists no field DON, the zoned path does
 
-## Enhancement pass summary
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-completion-harvest.ts:966-980` (`donRiskPct` set only under `if (crop.id === 'barley')`), `1326-1327`; contrast `src/farmbench/engine/crop-zone-commit.ts:472-533` (`winter_wheat` and `barley` both stamp), `1092-1094`.
+- Why: the Fusarium timing adjustment is computed for wheat on both paths, but only the zoned path persists it as `donRiskPct`. The same wheat crop enters storage with a DON floor when harvested in zones and without one when harvested whole-field, so the sample cap and malting-style refusal depend on harvest style rather than on the season's disease truth.
+- Exact fix: stamp `donRiskPct` for every crop whose `fusariumTimingAdjustment` runs, on both whole-field and zoned paths, from the same helper.
+- Positive regression: a wheat lot harvested whole-field after a high-pressure unsprayed head window carries the same `donRiskPct` as its zoned equivalent.
+- Negative regression: a dry, clean head window stamps no DON.
 
-- **Confirmed (3):** MYC-01, MYC-02, MYC-03.
-- **Corrected (0).**
-- **Invalidated (0).**
-- **New (1):** NEW-01.
-- Counts: confirmed/corrected/invalidated/new = 3/0/0/1.
+### F63-5 - `sell_spot`'s sample cap omits the co-storage contagion the shared gate applies
 
-<!-- closure-pass:start -->
-## Closure pass
+- Evidence class: source-verified.
+- Location: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:620-626` (`settlementGradeCapForLot`), `src/farmbench/engine/crop-quality.ts:2641-2678`; contrast `src/farmbench/engine/drying.ts:1465-1473`, `1482-1485`, `1541-1560` (`coStoredMycotoxinRisk`).
+- Why: `effectiveGradeForLot` raises a clean lot's risk by a bounded share of a wet co-stored mate (cap 25 points), while the spot cap prices only the lot's own risk. A co-stored lot can be `sample` in the quote/Night fill and pay a better grade at spot, so the two "authoritative" gates disagree by up to the contagion cap.
+- Exact fix: compute `spotGrade` from `effectiveGradeForLot` (or pass `coStoredMycotoxinRisk` into `settlementGradeCapForLot`) so all outlets share one risk.
+- Positive regression: a clean lot co-stored with a heating wet mate grades `sample` at spot exactly when the quote says so.
+- Negative regression: an isolated lot prices as today.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| MYC-01 | High | DUPLICATE | `prompt_results/agent-sales-readiness-v2/15-mycotoxin-phi-downgrade-farmer#F15-3` - same fragmented mycotoxin composition (also `consequences/cross-system/05-storage-cold-chain-and-quality-cascade#F-01` and `#NEW-01`); sites still pass literal 20 and no profile (`observe-views.ts:809-814`, `observe-views-slices.ts:318-320`, `market-channels.ts:137-142`). |
-| MYC-02 | Medium | OPEN | `logistics.ts:1673-1678` still computes `suspect` from a 20 C index with no profile or `donRiskPct`, while `:1693` grades the same lot via `effectiveGradeForLot`; no canonical duplicate found. |
-| MYC-03 | Low | OPEN | Fallbacks still disagree: 20 C at `observe-views.ts:811`, `observe-views-slices.ts:318`, `market-channels.ts:139`, `logistics.ts:1675`; 25 C at `drying.ts:1372` and `observe-views-slices.ts:117,169`. |
-| NEW-01 | Medium | DUPLICATE | `prompt_results/consequences/cross-system/05-storage-cold-chain-and-quality-cascade#F-01` - same `grainStorageRiskReadout` omission of profile/DON (`drying.ts:1385-1388`, `sampleGradeSuspected` at `:1431`). |
+## Low
 
-Counts: 4 dispositioned - 0 fixed, 2 duplicate, 0 by-design, 0 deferred, 2 open, 0 needs-runtime.
-<!-- closure-pass:end -->
+### F63-6 - The settlement ticket's mycotoxin dockage line has no production caller
+
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/elevator.ts:895` (input field), `958` (ticket line).
+- Why: `mycotoxinDockageCents` is declared and printed but never supplied by a handler. Today that is correct - the penalty reaches cash once through the grade price - but it is a ready-made double-charge seam for a future caller.
+- Exact fix: delete the field or document on it that the grade cap already prices mycotoxin, and add a test asserting no caller passes both a sample grade and a mycotoxin dockage.
+- Positive regression: the "sample penalty once" invariant is pinned by a test.
+- Negative regression: existing ticket shapes are unchanged.
+
+### F63-7 - The readouts omit the index inputs, so the agent cannot reconcile the number
+
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/observe-views.ts:904-948` (sales slice fields), `src/farmbench/tools/registry/observability.ts:305-360` (`get_storage_status` grain rows).
+- Why: `donRiskPct`, `grainTemperatureC` and the coefficient source (catalog profile or default) are not published beside the index, so an agent cannot tell why a lot is suspect or how to fix it. `get_storage_status` does publish the temperature basis but not DON or the profile.
+- Exact fix: publish `grainTemperatureC`, `donRiskPct` and a short `mycotoxinBasis` (profile crop id or `default`) beside the index.
+- Positive regression: every published index can be recomputed from published fields.
+- Negative regression: no extra keys for a lot with no moisture reading.
+
+### F63-8 - The sample cap is silently disabled for lots without a published test-weight band
+
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-quality.ts:2661-2668` (`suspect = band !== undefined && ...`), `2616-2632` (`publishedTestWeightBandForCrop` only reads grain/oilseed profiles).
+- Why: a lot whose crop has no grain/oilseed test-weight band is never capped by the index on the spot path, even at index 100. All grain/oilseed profiles publish a band, so this is a boundary for root/produce lots that reach bushel pricing paths rather than a grain-enterprise defect.
+- Exact fix: gate on the handling profile's existence rather than on a test-weight band, or use the default coefficient when the band is absent.
+- Positive regression: a non-grain lot with a high index is capped instead of silently passing.
+- Negative regression: every grain lot grades exactly as today.
+
+### F63-9 - NAV carries a refused/sample lot at full book value
+
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/scoring.ts:800-810` (inventory sums `lot.valueCents`), `1063-1069` (`computeNav`), `1084-1093` (forced-liquidation haircuts).
+- Why: the sample cap and the barley DON refusal are sale-time only; they never rewrite `valueCents`. A barley lot with DON >= 50 has no cash outlet (refused with zero payable, disposal cost only) yet still counts at full book value in NAV, so the score overstates a condemned lot.
+- Exact fix: persist the sample/refusal cap into the lot value at Night (or apply a sample haircut in `collectRawSums` for refused lots), so NAV and realizable cash agree.
+- Positive regression: a refused lot's NAV contribution drops to its disposal value.
+- Negative regression: a sound lot's NAV is unchanged.

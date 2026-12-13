@@ -1,6 +1,6 @@
 # Stage 11 — Storage: no grain storage, residue by condition
 
-**Stage question:** Does a cover mix stay out of grain storage (no harvest moisture, no 13–15% target, no rot rate), with residue return/decay modelled on the field, and are `safeStorageMoisture`/`mycotoxinRiskIndex`/`binMixingSpoilageShare`/`siloHeatingRisk` explicitly not applied to `cover_crop` class?
+**Stage question:** Does cover biomass stay out of grain bins, is residue return/decay modelled, and are grain moisture and self-heating rules explicitly not applied to `cover_crop` class?
 
 ## Gate verdicts
 
@@ -8,7 +8,7 @@
 |------|---------|----------------|
 | Exposed | Pass | source-verified |
 | Reachable | Pass | source-verified |
-| Executed | Partial | source-verified |
+| Executed | Pass | source-verified |
 | Effective | Partial | source-verified |
 | Observable & recoverable | Pass | source-verified |
 | Settled & durable | Pass | source-verified |
@@ -16,28 +16,23 @@
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Cover_crop handling row has no safe-storage band | `src/farmbench/catalog/data/grain-handling.json:340-358` | source-verified | confirmed |
-| `harvestToInventory` refuses cover_crop | `harvest.ts:811-816` | source-verified | confirmed |
-| Residue returned on termination | `crop-operations.ts:1450-1455`; `intercropping.ts:462-466` | source-verified | confirmed |
-| Residue fate helper is advisory | `soil.ts:960-970` | source-verified | advisory only |
-| `advanceStoredCropQuality` forage branch | `crop-quality.ts:1218`, `:1320` | source-verified | applies only to stored lots |
-| `safeStorageMoisture` generic | `drying.ts:93` | source-verified | not specifically gated off cover_crop |
-| `siloHeatingRisk` generic | `storage-logistics.ts:1018` | source-verified | not specifically gated off cover_crop |
-| **Forage bale stores cover_mix as hay** | `forage.ts:1114-1141` (storageQuality `handlingClass:'forage'`), `forage-constants.ts#FORAGE_STORAGE` | source-verified | **defect** |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Handling row has no safe-storage moisture, no test weight, zero-day harvest band | `src/farmbench/catalog/data/grain-handling.json` (cover_mix `cover_crop` row) | source-verified | confirmed |
+| `harvestToInventory` refuses cover_crop before any bin logic | `src/farmbench/engine/harvest.ts#harvestToInventory` (~813) | source-verified | confirmed |
+| Stored-quality shrink applies to real lots only | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | source-verified | confirmed |
+| Residue is persisted on the field | `src/farmbench/engine/crop-operations.ts#applyCoverTermination` (`residueKgHa`) | source-verified | confirmed |
+| Residue decays / feeds mineralisation | `src/farmbench/engine/soil.ts#dailyNitrogenMineralizationKgHa`, agronomy residue dynamics | source-verified | confirmed |
+| Mycotoxin / bin mixing / silo heating are lot-level and not reached | `src/farmbench/engine/crop-quality.ts` bin helpers; no cover lot exists | source-verified | confirmed |
+| **Forage bale path stores cover biomass as hay** | `src/farmbench/engine/forage.ts#baleForage` (forage storage occupancy), `#FORAGE_STORAGE` | source-verified | **defect (CM-01)** |
+| Residue fate (returned/removed) is expressible | `src/farmbench/engine/soil.ts#ResidueFate`; no tool threads it | source-verified | **advisory only (CM-12)** |
 
-## Full trace
+## Trace
 
-Termination → residueKgHa increases on the field → next crop reads residue/weed pressure. No inventory lot on the intended path. Defect path: bale → hay inventory lot with forage storageQuality → Night `advanceStoredCropQuality` → `sell_forage`.
-
-## Source-verified notes
-
-- By design the cover mix never enters a grain bin: its handling row has null safe-storage bands and the harvest-intake guard refuses `cover_crop`.
-- Residue on the surface is the modelled object; `residueKgHa` and `weedSeedbank` change at termination.
+Termination leaves residue on the field; the nightly agronomy pass decays residue and mineralises N through `dailyNitrogenMineralizationKgHa`; no inventory lot exists, so no bin, no moisture target and no rot clock is applied. This matches the design.
 
 ## Gaps
 
-- The helpers are generic and are not explicitly short-circuited for `cover_crop`; they simply never receive a cover lot on the intended path.
-- The forage bale path violates the intent by giving a cover_mix a stored hay lot (CM-HAY-H1).
+- The forage path puts cover biomass into hay storage and sale (CM-01).
+- `ResidueFate` (returned vs removed) has no live caller, so "incorporated residue changes N mineralisation" and "removed residue forfeits the credit" are not exercisable by an agent (CM-12, Medium).
 - No runtime probe.

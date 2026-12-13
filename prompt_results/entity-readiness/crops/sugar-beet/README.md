@@ -1,48 +1,51 @@
-# Sugar beet (`sugar_beet`) - individual-entity readiness audit
+# Sugar beet (`sugar_beet`) entity-readiness audit
 
-- **Entity:** `sugar_beet` ("Sugar beets"), field crop.
-- **Prompt:** `prompts/plan-prompt/crops-13-sugar-beet.md`
-- **Evidence base:** source-only against the current tree at `/workspace/farmer-bench`. No runtime probe was authorised or performed. Every runtime claim is marked **not re-probed**.
-- **Ruleset / horizon / seed:** `realism_v1` intent, 365-day phase clock. No fixed seed was executed; no profitability is asserted.
+Fresh source-first audit of the one sugar-beet field crop ("Sugar beets"). This folder replaces the earlier
+run; prior reports were used only as leads and every status was re-derived from current code.
 
-## Overall verdict
+## Verdict
 
-**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+- **Overall: Partially functional.**
+- **Technical support: partially functional.** Identity, catalog, contract gate, quality grading, clamp
+  storage with condition multipliers, crop-scoped lifter, mandatory plow, frost gate and shared settlement
+  are source-live. Remaining gaps: a persisted value factor above 1 cannot lift cash above the cooperative
+  quote (SGB-01), zoned sugar beet mints a bushel-unit lot the clamp refuses and uses a 5 C base instead of
+  the catalog 4.4 C (SGB-02), `deliver_to_coop` refuses tonne lots (SGB-03), and several Low drifts.
+- **Economic viability: not established.** No fixed-seed 365-day run was executed; the 35 t/ac x
+  4,800¢/t reference is paper gross, not realised revenue.
 
-Enhancement pass: 5 findings re-verified (5 confirmed / 0 corrected / 0 invalidated / 0 new). The five findings (SB-01, SBT-02, SBT-03, SBT-04, SBT-05) still reproduce against current source; only line ranges drifted. Details in `findings-and-fixes.md` (Enhancement pass summary) and `verification.md`.
+## Evidence basis
 
-- **Technical support:** sugar beet is catalogued, plantable through the shared agronomy path across 1,550 C-days at a 4 C gate, harvestable through the crop-scoped `beet_defoliator_lifter`, storable in a clamp with Night rot/frost handling, and saleable by sugar/tare grade. The sucrose/tare grading, 0.75-1.2 value factor, clamp-condition multipliers and mandatory plow are live. Gaps: the >1 value factor cannot lift cash (SB-01), the dedicated co-op delivery tool refuses tonne lots, and the market quote unit defaults to bushel.
-- **Economic viability:** **not established.** The 35 t/ac x 4,800 c/t reference is a paper gross. Sugar percentage, tare, clamp rot and the plow duty move the realised figure, but no fixed-seed run was executed.
+Source-only under the overnight batch rules: no dispatcher probe, no `bun test`, no full check chain, no
+live model provider. Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed** or
+**historical**; nothing claims runtime success. No seed/ruleset/scenario/horizon was exercised; the design
+scenario is the default `standard` ruleset, `buildStartingState` opening, 365-day horizon.
 
-## Stage matrix
+## Severity counts
 
-| Stage | Verdict | Notes |
-|---|---|---|
-| 01 Identity, catalog and discovery | Fully functional (technical) | `sugar_beet.json` loads; specialty/contract memberships; 55,000 seeds/ac, 0.65 stand. No sugar-beet specialty programme terms (SBT-04). |
-| 02 Site and soil | Fully functional (technical) | Rotation 3, pathogen pressure, plow obligation live; stone raises tare. |
-| 03 Nutrition | Fully functional (technical) | N reference 150; late N lowers sugar via `sugarBeetQuality`; uptake/settle live. |
-| 04 Weather and climate | Fully functional (technical) | GDD 4.4/30, 1,550 C-days, 4 C gate; crusting, water stress, frost clamp. |
-| 05 Management practices | Fully functional (technical) | `beet_defoliator_lifter` scoped; generic lifter adds 6 tare points. |
-| 06 Planting calendar | Fully functional (technical) | Mar 25-Apr 30, optimum Apr 1-20, day-130 void. |
-| 07 Growth and monitoring | Partially functional | Stand advances; sugar beet quality projected in field status; no sucrose trajectory during growth. |
-| 08 Harvest timing | Fully functional (technical) | Sep 20-Nov 15; sugar/tare from delay and water; clamp life 10-30 d. |
-| 09 Harvest execution and grading | Fully functional (technical) | Lifter scope; tare shrink; US No.1/No.2/sample; tonnes persisted. |
-| 10 Sale economics by grade | Partially functional | Shared settlement + fallback 0.8; value factor >1 cannot lift cash (SB-01); unit defaults to `bu` (SBT-03). |
-| 11 Storage | Partially functional | Clamp clock, condition multipliers, frost exposure; sucrose decay ignores storability (SBT-05). |
-| 12 Unsellable and failed output | Fully functional (technical) | 0.8 fallback, refusal codes, disposal, invariants. |
-| 13 Profit, invariants and repeatability | Not established | Rotation durable; no executed season. |
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 2 |
+| Medium | 1 |
+| Low | 4 |
 
-## Top findings
+## Deliverables
 
-1. **SB-01 (High)** - a persisted value factor above 1 cannot lift cash: the only `stateFactor > 1` branch in `settledLotPriceCents` requires `lot.settledValueFactor`, which harvest never persists. `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (~690-710); `src/farmbench/engine/crop-completion-harvest.ts:1358`.
-2. **SBT-02 (Medium, shared)** - `deliver_to_coop` is bushel-only; a tonne sugar-beet lot is refused and must use `sell_direct` on `coop_contract`. `src/farmbench/tools/registry/community.ts:508`.
-3. **SBT-03 (Medium)** - the market quote unit for `sugar_beet` defaults to `bu` although lots are `t`, and the fallback profile price is 600 c vs the catalog 4,800 c/t. `src/farmbench/engine/markets.ts:246,344`.
-4. **SBT-05 (Low)** - clamp sucrose/tare decay uses a fixed rate times clamp condition and ignores the harvest `storability` (0.55-0.95); only quantity loss consumes it. `src/farmbench/engine/crop-quality.ts:1540-1573`.
-5. **SBT-04 (Low)** - no `SPECIALTY_PROGRAMME_TERMS` entry for sugar beet although it is coop-only; programme paperwork is generic. `src/farmbench/engine/specialty-contracts.ts:684+`.
-
-## Files written
-
-- `README.md`
-- `stage-01-identity-catalog-discovery.md` ... `stage-13-profit-invariants-repeatability.md`
-- `findings-and-fixes.md`
-- `verification.md`
+| Document | Stage |
+|---|---|
+| [stage-01-identity-catalog-discovery.md](./stage-01-identity-catalog-discovery.md) | 1. Identity, catalog and discovery |
+| [stage-02-site-and-soil.md](./stage-02-site-and-soil.md) | 2. Site and soil |
+| [stage-03-nutrition.md](./stage-03-nutrition.md) | 3. Nutrition |
+| [stage-04-weather-and-climate.md](./stage-04-weather-and-climate.md) | 4. Weather and climate |
+| [stage-05-management-practices.md](./stage-05-management-practices.md) | 5. Management practices |
+| [stage-06-planting-calendar.md](./stage-06-planting-calendar.md) | 6. Planting calendar |
+| [stage-07-growth-and-monitoring.md](./stage-07-growth-and-monitoring.md) | 7. Growth and monitoring |
+| [stage-08-harvest-timing.md](./stage-08-harvest-timing.md) | 8. Harvest timing |
+| [stage-09-harvest-execution-and-grading.md](./stage-09-harvest-execution-and-grading.md) | 9. Harvest execution and grading |
+| [stage-10-sale-economics.md](./stage-10-sale-economics.md) | 10. Sale economics by grade |
+| [stage-11-storage.md](./stage-11-storage.md) | 11. Storage, rot and spoilage-to-price |
+| [stage-12-unsellable-output.md](./stage-12-unsellable-output.md) | 12. Unsellable and failed output |
+| [stage-13-profit-invariants-repeatability.md](./stage-13-profit-invariants-repeatability.md) | 13. Profit, invariants and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings with exact fixes and regression scenarios |
+| [verification.md](./verification.md) | What was checked, how, and what remains unproven |

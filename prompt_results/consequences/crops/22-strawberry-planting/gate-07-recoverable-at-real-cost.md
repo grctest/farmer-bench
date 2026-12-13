@@ -1,20 +1,17 @@
-# Gate 7 — Recoverable at real cost (strawberry planting)
+# Gate 7 — Recoverable at real cost
+
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
 ## Trace tuple
 
-| Element | Current source | Evidence | Verdict |
-|---|---|---|---|
-| Prune | Paid, windowed, annual; clears frost injury (`perennial-blocks.ts:431-475`) | source-verified | Pass |
-| Thin | Paid, windowed, annual (`478-521`) | source-verified | Pass |
-| Harvest | One real record/year; `ALREADY_HARVESTED` duplicate (`873-882`); `DUPLICATE_LOT` (`884-886`) | source-verified | Pass |
-| Sell | Book value with refusal and lien gates (`1001-1124`) | source-verified | Pass |
-| Remove | Releases structure, credits salvage (`1193-1272`) | source-verified | Pass |
-| Once-only guards | Year-index checks (`446-448,497-499`) | source-verified | Pass |
-| No free restoration | A second harvest cannot remove the haircut; lot tags are fixed at harvest (`947-963`) | source-verified | Pass |
-
-## Cost arithmetic (1 acre)
-Prune `12,000¢`; thin `18,000¢`; harvest 3 owner-hours; remove 2 owner-hours. Removal salvage
-after 12 months ≈ `0.94 × 600,000 = 564,000¢`.
-
-## Gate verdict
-**Pass.** Reachable, bounded, charged once; no action restores unhaircut value.
+| Element | Evidence |
+|---|---|
+| Public recovery actions | Dormant prune (clears injury), thin, removal, disposal |
+| Handler | `pruneBlock`, `thinFruit`, `removeBlock`, `disposePerennialFruitLot` |
+| Cost | Prune 12,000¢/ac; thin 18,000¢/ac; disposal 2,500¢ flat; removal returns resale |
+| Bounded once-only | Prune once per dormant season; thin once per year; disposal whole-lot |
+| Residual damage | Lost history/biennial state and missed windows are not restored |
+| Free-credit check | Same-year harvest + removal charges salvage |
+| Haircut recovery | No caller can remove the provisional haircut: `sellPerennialFruitLot` reads `lot.valueCents` and only reports the unhaircut value |
+| Exact source symbol | `pruneBlock`, `removeBlock`, `sellPerennialFruitLot` |
+| Evidence class | source-verified |

@@ -1,39 +1,54 @@
-# Schema-version migration gate farmer
+# Schema-version migration gate farmer - agentic readiness audit (re-run)
 
-Audit lens: **unsupported schema versions are rejected and forward-only migrations run before any snapshot read or commit**. Entity: an AI agent that runs a season, commits each phase, then opens the store at a legacy and a future version and attempts a snapshot read and a commit through each.
+Fresh audit of the current source for one narrow lens: **unsupported schema versions are
+rejected and forward-only migrations run before any snapshot read or commit**. Prompt:
+`prompts/extra-prompts/integrity/11-schema-version-migration-gate-farmer.md`. Output:
+`prompt_results/agent-extra-readiness/integrity/schema-version-migration-gate/`.
+Source-only audit: no dispatcher probe or season was run (runtime not re-probed).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.** Original verdict -> enhanced verdict: **unchanged** (Partially functional). The gate at store-open is real: writable opens run forward migrations and reject future versions; read-only opens reject both legacy and future versions. The remaining weakness is that the row-level readers (`parseSnapshotRow`, `readSnapshotImpl`) and `readSchemaVersion` itself carry no version assertion, so the v5 watermark is only indirectly enforced by the open path - and a future-version row is equally unchecked.
+**Pass with gaps.** Every store handle comes from `openRunStore`, which either migrates a
+writer forward or asserts the exact current version on a read-only handle, so no snapshot read
+or commit happens against a legacy or future schema through the typed API. Gaps: the migration
+table has no integrity assertion, the v5/v8 backfills bless unverified legacy state, v10 leaves
+historical rows without digests, migration tests skip versions 3 and 5-9, and WAL pragmas run
+before the future-version rejection. See `findings-and-fixes.md`
+(0 Critical, 0 High, 3 Medium, 3 Low).
 
-## Technical vs economic result
+## Technical result
 
-- Technical: version rejection works at `openRunStore`. Migration is forward-only and transactional. A null `state_hash` on a legacy row is accepted without a `>= 5` check.
-- Economic: an agent using the public store cannot read a pre-v5 row without migration; a lower-level caller holding a `Database` can.
+- `openRunStore` (`src/farmbench/persistence/run-store.ts:291-323`): read-only calls
+  `assertCurrentSchema` (`:305-307`, defined `:859-872`); read-write sets WAL/synchronous then
+  `migrate` (`:303-311`, defined `:821-856`).
+- `migrate` rejects `version > latestVersion` and applies each missing migration in a
+  transaction that bumps `PRAGMA user_version` in the same transaction.
+- `readSchemaVersion` is `PRAGMA user_version` through the statement cache
+  (`src/farmbench/persistence/snapshot-storage.ts:22-27`) and gates the watermark (`>= 5`) and
+  row-hash (`>= 10`) features (`:149`, `:163`).
+- `MIGRATIONS` latest version is 10 (`src/farmbench/persistence/migrations.ts:12-205`).
+- `assertStateInvariants` rejects `schemaVersion !== 1` (`engine/state/invariants.ts:122`,
+  `215`).
 
-## Documents
+## Economic result
 
-| Document | Stage |
-| --- | --- |
-| [stage-1-orientation.md](./stage-1-orientation.md) | Agent sees current and latest schema version |
-| [stage-2-version-read.md](./stage-2-version-read.md) | `readSchemaVersion` authoritative |
-| [stage-3-legacy-store.md](./stage-3-legacy-store.md) | Forward migrations before reads |
-| [stage-4-future-store.md](./stage-4-future-store.md) | Newer store rejected |
-| [stage-5-watermark-gate.md](./stage-5-watermark-gate.md) | v5 watermark only after migration |
-| [stage-6-snapshot-read.md](./stage-6-snapshot-read.md) | Every read entry point gated |
-| [stage-7-commit-gate.md](./stage-7-commit-gate.md) | Legacy/future store blocks commit |
-| [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Tests show migration-before-read |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings |
-| [verification.md](./verification.md) | What was and was not verified |
+This lens changes no settlement or profitability rule; no season was re-run.
 
-## Fixed evidence setup
+## Evidence and method
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**. Evidence classes: source-verified, committed-artifact, historical.
+- Evidence classes: source-verified (file:line), committed-artifact (tests).
+- No dispatcher probe was authorized. Fixed setup if run later: seed 1 season, then open the
+  store at versions 1..9 and 999 with `tests/unit/persistence/run-store.test.ts` style fixtures.
+- Design docs read: `lat.md/persistence-formats.md`, `lat.md/invariants.md`, plus root
+  `README.md`.
 
-## Enhancement pass
+## Document index
 
-Re-verified against current source (2026-12-07). Counts: confirmed 1,
-corrected 1, invalidated 0, new 1. FB11-M1 was corrected to note that
-`parseSnapshotRow` has no version bound at all (future rows too); NEW-01 records
-the v10 row-hash backfill gap, canonical ID F-06-1 in postcommit-immutability-farmer.
-Runtime not re-probed.
+| Stage | Doc |
+|---|---|
+| 1 Orientation, 2 Version read | [stage-01-02-orientation-and-version-read.md](stage-01-02-orientation-and-version-read.md) |
+| 3 Legacy-store probe, 4 Future-store probe | [stage-03-04-legacy-and-future-store.md](stage-03-04-legacy-and-future-store.md) |
+| 5 Watermark gate, 6 Snapshot read | [stage-05-06-watermark-and-snapshot-read.md](stage-05-06-watermark-and-snapshot-read.md) |
+| 7 Commit gate, 8 Evidence | [stage-07-08-commit-gate-and-evidence.md](stage-07-08-commit-gate-and-evidence.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification | [verification.md](verification.md) |

@@ -1,34 +1,26 @@
-# Stage 7 — Profit and boundary
+# Stage 7 - Profit and boundary
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Source symbol | Evidence class | Result |
-| --- | --- | --- | --- |
-| NAV bucket | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` (line 75) | source-verified | Stand value counted. |
-| Scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` (line 1208) | source-verified | `total.perennial += perennialStandValueCents(...)`. |
-| Detailed NAV | `src/farmbench/engine/scoring.ts#computeDetailedNav`; `src/farmbench/engine/state/nav.ts#detailedNavSync` | source-verified | Structure bucket vs stand valuation. |
-| Horizon disclosure | `perennial-blocks.ts#perennialBlockView` (1327-1367), `tools/registry/perennial-blocks.ts#get_perennial_status` (556-572) | source-verified | `yearsToBearing`, `paybackBeyondHorizon`. |
+| Gate | Result | Check | Detail | Source symbol | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| Bearing impossibility | Proven (arithmetic) | apple/grape/peach/cherry | `age = yearIndex - est + 1`; first bearing year = `est + bearingAge - 1`; horizon is one crop year (`PERENNIAL_RUN_HORIZON_YEARS = 1`). For est = year 0: apple year 3, grape/peach year 2, cherry year 4 - all after the scored year | `perennial-blocks.ts:111,986-993,1479` | source-verified arithmetic |
+| In-window option | Pass | strawberry | bearing age 1, first harvest in the establishment year after the establishment day; quality/training/care factors apply; provisional 50% haircut disclosed | `perennial-blocks.ts:184-232,968-1124` | source-verified |
+| Pre-commitment honesty | Pass | disclosure | `noMonetizationPath`, `inHorizonSaleOutlet`, `paybackBeyondHorizon` and the alert text state the boundary before capital | `tools/registry/perennial-blocks.ts:494-506,555-606`; `observe-alerts.ts:1033-1064` | source-verified |
+| Capital recovery | Pass | exit | removal returns the carried structure resale as cash; a same-year harvest zeroes it | `perennial-blocks.ts:1339-1467` | source-verified |
+| Cost reconciliation | Pass | within-year ledger | establishment debits `equipment`; care debits `labor`; sale credits `crop_sales`; disposal debits `losses`; removal credits `equipment` - each posted once | `perennial-blocks.ts:468-480,625-632,1208-1220,1296-1304,1423-1442` | source-verified |
+| Both NAV bases | Pass | holding and forced | block structure in the structures bucket (condition-scaled), fruit lots in inventory; forced-liquidation haircuts apply to structures/inventory | `src/farmbench/engine/scoring.ts:805-840,1085-1120,1270-1276` | source-verified |
+| Duplicate/missing NAV | Pass | one structure per block | deterministic `PERENNIAL-<fieldId>` id, removed with the block; no second valuation of the same block | `perennial-blocks.ts:274-277,481-488,1449-1451` | source-verified |
+| Terminal run | Not verified | 365-day run | no run executed | - | runtime not re-probed |
+| Profitability | Not established | - | only strawberry can produce revenue; the long-payback profiles are a documented dead end inside the year, not a hidden one | - | not executed |
 
-## Bearing-age arithmetic (proof of impossibility in-year)
+## Assessment
 
-For a block established in year 0: `age = 0 - 0 + 1 = 1`.
-`harvestBlock` refuses when `age < bearingAgeYears`. Apple 4, grape 3, peach 3,
-cherry 5 → all refuse. Strawberry 1 → allowed. With a 365-day horizon only year 0 is
-scored, so no harvest/sale of the four woody crops can occur in-window.
-
-## Trace
-
-- Establishment cost is carried as a NAV structure and recovered at exit by
-  depreciated resale, so the in-year P&L for the woody crops is establishment cost
-  minus care cost plus salvage, with no fruit revenue.
-- The horizon warning is disclosed before commitment, satisfying "deliberate
-  long-payback dead ends are a finding to report, not something to fix by changing
-  the horizon."
-
-## Verdict
-
-**Not verifiable** for profitability, and economically **negative in-year** for the
-four woody crops by construction (no revenue, costs incurred). Technical support for
-the block lifecycle is present. No runtime run; no persona-profitability claim.
+Technical support is real for establishment, care, harvest, sale and exit,
+and the boundary is disclosed. Economic viability for apple/grape/peach/cherry
+inside one scored year is **impossible by bearing age**, which is F17-01 and is
+reported, not "fixed" by moving the horizon. Strawberry is the only profile
+that can be profitable in-window, and that remains unproven without a run.

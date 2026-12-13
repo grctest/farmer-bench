@@ -1,26 +1,62 @@
-# Stage: winter spread and variance
+# Stage: winter spread rule and the self-attested variance
 
-Traces the winter ban and whether only state-issued variances count.
+Design intent: `lat.md/environmental-systems.md#Manure application` says the winter ban applies
+only to liquid manure from a CFO above 500 AU, that `manureVarianceActive` accepts only a
+state-issued `emergency_dnr_variance` stamped with the crop year, and that a caller boolean is
+ignored.
 
-## Evidence matrix
+## Scenario
 
-| Stage gate | Status | Evidence | Class |
-|---|---|---|---|
-| Exposed | Yes | `apply_manure` (`manure.ts:751-762`). | source-verified |
-| Reachable | Yes | Liquid CFO manure above 500 AU in the winter window (`manure.ts:460-462`). | source-verified |
-| Executed | Yes | `manureWinterSpreadAssessment` (`manure-application.ts:205-281`) from `manure.ts:481-488`. | source-verified |
-| Effective | Yes | Prohibited spread applies `0.5` efficacy and records `manure_window` (`manure.ts:489-497`). | source-verified |
-| Observable / recoverable | Partial | `winterRuleAssessment` returned (`manure.ts:737-739`); exemption has no in-run path. | source-verified |
-| Settled / durable | Yes | Application record persisted (`manure.ts:646-673`, `719-725`). | source-verified |
-| Repeatable / economical | Yes | Deterministic from day/weather/state. | source-verified |
+The agent spreads liquid manure on frozen ground in the winter window and passes
+`emergency_dnr_variance: true` (or `emergencyDnrVariance`) to `apply_manure`, expecting the ban's
+efficacy cut to be lifted.
 
-## Trace
+## Source chain (source-verified)
 
-- **Caller variance is inert:** `emergencyDnrVariance` boolean arg is pushed to `ignoredArgs` and not passed to the assessment (`manure.ts:470-476`); the assessment receives `manureVarianceActive(state, yearIndex)` only (`477-488`).
-- **State authority:** `manureVarianceActive` requires `kind === 'emergency_dnr_variance'` and matching `issuedYearIndex` (`manure-application.ts:183-193`).
-- **Ban windows:** snow-covered Dec 21–Apr 1, frozen Feb 1–Apr 1, liquid CFO above 500 AU (`manure-application.ts:134-160`, `234-280`).
-- **No writer:** `grep "manureVariances"` matches only type reads (`manure-application.ts:168-193`, `manure-storage.ts:54-55`, `1036`). No tool or engine function appends a variance.
+- Tool: `src/farmbench/tools/registry/manure.ts#applyManure` (tool entry `apply_manure`, order 19).
+  - `snow_cover_cm` and `ground_frozen` caller values are always echoed in `ignoredArgs`; snow
+    cover and frozen state are recomputed from `dailyWeather(seed, day)` and
+    `field.soil.temperatureC` (lines 459-477).
+  - The caller variance boolean is echoed in `ignoredArgs` only inside the calibrated branch
+    (lines 480-484).
+  - The exemption is read from state: `manureVarianceActive(state, state.clock.yearIndex)`
+    (lines 485-488).
+- Engine: `src/farmbench/engine/manure-application.ts#manureVarianceActive` matches a persisted
+  record with `kind === 'emergency_dnr_variance'` and `issuedYearIndex === yearIndex`.
+- Engine: `#manureWinterSpreadAssessment` marks the spread `prohibited` when the ground is
+  snow-covered (>= 10 cm) or frozen in the documented windows and no variance was supplied.
+- Tool consequence: when prohibited, `efficacyFactor *= 0.5` and one `manure_window` violation is
+  recorded; the spread still posts (free will with fines).
 
-## Result
+## Reachability gap (source-verified)
 
-A caller string cannot authorise a winter spread; only persisted state can. **The authority check is fully functional.** But the exemption is unreachable because state can never contain a variance (finding FGV-1, Medium).
+`extendedSystems.manureVariances` has readers (`manure-application.ts`, `manure-storage.ts`) and
+a declared type (`src/farmbench/engine/manure-storage.ts#ManureVarianceRecord`), but **no writer
+in `src/`**: no tool, event, Night pass or season path appends a variance. The only producers are
+tests that inject state directly (`tests/unit/manure-fixes-gates.test.ts`). The state-stamped
+exemption is therefore dead in normal play, and there is no enabling tool an agent could use.
+
+## Additional gaps (source-verified)
+
+- The snow-covered reason can never fire from the tool: the snow-cover proxy is `5` cm
+  (`precipMm > 0 && tMinC <= 0 ? 5 : 0`) while `MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm`
+  is `10`.
+- On non-calibrated applications the caller variance key is dropped without an `ignoredArgs`
+  echo, contrary to the ignored-argument policy.
+
+## Observed state changes
+
+- One manure application record (gross nutrients + `efficacyFactor`), scaled soil nutrients, a
+  drawn herd-pool/storage mass, and zero or more violation records.
+- No variance record is created by any caller path.
+
+## Rejection codes
+
+`VALIDATION_ERROR` for a non-boolean variance key, malformed `hours_to_incorporation`, unknown
+profile units or an invalid herd/field. There is no rejection that grants a variance.
+
+## Verdict
+
+- A caller string cannot lift the ban: **PASS**.
+- The lawful state variance exists but is unreachable: **FINDING** F1.
+- Snow-covered branch unreachable and silent ignore: **FINDINGS** F3/F4.

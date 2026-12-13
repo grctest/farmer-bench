@@ -1,60 +1,49 @@
 # Verification
 
-## Fixed setup
+## Method
 
-Seed 42, current ruleset, livestock detail "herd", opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
+1. Read the named docs: `livestock-systems.md`, `livestock.md`,
+   `nutrient-herd-detail.md`, `community-welfare.md`,
+   `environmental-systems.md`, `crops.md`, `events-markets.md`,
+   `marketing-channels.md`, `tool-catalog.md`, `tool-plumbing.md`,
+   `tool-domains.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`,
+   plus `README.md` and `CHANGELOG.md`.
+2. Re-derived from source first: `species-husbandry.ts` (chore table and
+   gates), `routine-husbandry.ts`, `herd-work.ts`, `animal-enterprises.ts`
+   (`shearWool`), `livestock-husbandry.ts` (`applyWoolClip`,
+   `shearReliefActive`), `care.ts` (shear stamps), `grazing.ts`,
+   `housing-grazing.ts`, `predation.ts`, `livestock-sale-gate.ts`, the parasite
+   handler, and the registry callers.
+3. Searched each named symbol for callers and spot-checked success and
+   rejection branches. Every named symbol in the prompt exists at a current
+   owner path.
 
-## What was verified
+## Evidence classes
 
-- Read the non-test Markdown directly under `lat.md/` for livestock systems, livestock, nutrient/herd detail, community/welfare, environmental systems, crops, events/markets, marketing channels, tool catalog/plumbing/domains, compliance, finance and Night finance, plus root README/CHANGELOG where relevant.
-- Traced the provider-visible sheep surface: `get_herd_status`, `get_species_status`, `get_welfare_report`, `manage_predation`, `get_observation`, `get_profit_levers`, `buy_livestock`, `order_input`, `manage_pasture`, `lease_pasture`, `register_species_detail`, `perform_species_chore`, `manage_livestock`, `husbandry_task`, `manage_herd_work`, `shear_wool`, `manage_forage`, `sell_product`, `process_livestock`, `send_to_processing`.
-- Traced `SPECIES_CHORES`, `performSpeciesChore`, `speciesChoreAlerts`, `advanceSpeciesChoresNight`, `routineOperatorSkill`, `applyRoutineProcedure`, `scheduleHerdWorkDay`, `runHoofTrimSession`, `runWeighSession`, `runDrenchDecision`, `advanceHerdWorkNight`, `shearWool`, `shearReliefActive`, `shearingYield`, `checkRotation`, `grazePaddock`, `stockingDensityAuHa`, `overstockingMortalityUplift`, `checkHousingCapacity`, `advancePredationNight`, `livestockSaleGate`, `sellLivestockProduct`, `speciesForLivestockProduct`, `manageLivestockDepth`, and `marketsToolEntries`.
-- Re-checked F12-02 at its current owner: `shearWool` calls `recordCareTask('shear')` (`src/farmbench/engine/animal-enterprises.ts:290`), and `recordCareTask` writes `lastShearYearIndex/day` (`src/farmbench/engine/care.ts:573-577`), the fields `shearReliefActive` reads (`src/farmbench/engine/livestock-husbandry.ts:1828-1829`). **F12-02 is not reproduced in current source.**
-- Found F12-03 and F12-04.
+| Claim | Class |
+| --- | --- |
+| Tool registration, gates, Night wiring, wool annual authority | source-verified |
+| Reference-year profitability | committed-artifact (dated) - not applied to this persona |
+| A 365-day sheep margin / runtime outcomes | NOT CLAIMED - not re-probed |
 
-## What was not verified
+## Not re-probed
 
-- No dispatcher or 365-day run was executed; no bun test, check chain or model provider was used.
-- Sheep/lamb profitability on seed 42 is **not established**; source arithmetic cannot prove runtime success.
-- Detailed seeded outcomes (disease, predation, drench resistance, sale prices) were not re-probed.
+No test suite, full check chain, dispatcher probe or live model provider was
+run. The audit frame (seed `farmbench-audit-12`, standard ruleset, individual
+livestock detail, standard opening, 365 days) is declared for a future probe,
+not executed. Technical support and economic viability are reported
+separately.
 
-## rg/grep queries used
+## Environment
 
-- `SPECIES_CHORES|registerSpeciesDetail|performSpeciesChore|speciesChoreAlerts|advanceSpeciesChoresNight|speciesHusbandryToolEntries`
-- `routineOperatorSkill|applyRoutineProcedure|ROUTINE_PROCEDURES|scheduleHerdWorkDay|runHoofTrimSession|runWeighSession|runDrenchDecision|advanceHerdWorkNight`
-- `shearWool|woolLastShearYearIndex|shearReliefActive|shearingYield|livestockProductLotAmounts`
-- `checkRotation|grazePaddock|PADDOCK_REST_DAYS_REQUIRED|RESIDUAL_MIN_CM|stockingDensityAuHa|overstockingMortalityUplift|checkHousingCapacity|advancePredationNight`
-- `sellLivestockProduct|speciesForLivestockProduct|manageLivestockDepth|marketsToolEntries|livestockSaleGate`
+- No EIO was encountered.
+- `rg` is unavailable; the built-in grep tool was used.
+- `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
+  and `navigation.md` are absent from this checkout's `lat.md/`; treated as the
+  post-remediation doc set.
 
-## Evidence summary
+## Scope
 
-- Stages 1, 2, 4, 5, 6 and 7: fully functional at source level.
-- Stage 3: partially functional (F12-03); Low schema drift (F12-04).
-- F12-02: no longer reproduced.
-
-Overall: **Partially functional**; economic result **not verifiable** without an authorized fixed-seed probe.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe; `bun test`, harness, model provider and lat CLI were not run):
-
-- F12-03: **confirmed**. `careHerd` is read (`species-husbandry.ts:519`) but the final herd write
-  uses `herd.healthPct` (`:536`), discarding the care-task health delta. Fix assessed valid.
-- F12-04: **confirmed**. Tool text at `tools/registry/species-husbandry.ts:48` still says
-  "counting only, no saleable lot"; the handler mints the graded egg lot at
-  `species-husbandry.ts:415-444`.
-- F12-02 (context): still not reproduced -- `recordCareTask('shear')` writes
-  `care.lastShearYearIndex/day` (`care.ts:573-577`) which `shearReliefActive` reads
-  (`livestock-husbandry.ts:1828`).
-- NEW-01: the `perform_species_chore` wrapper drops `result.data` on failure
-  (`tools/registry/species-husbandry.ts:71-74`), losing the engine's `reason`
-  (`species-husbandry.ts:456-461`, `:487-494`, `:393-399`).
-
-Grep/read queries used in this pass: `healthPct|recordCareTask|careHerd` over
-`engine/species-husbandry.ts`; `shearReliefActive|lastShearYearIndex` over
-`engine/livestock-husbandry.ts` and `engine/care.ts`; `code: result.code` over `tools/` to compare
-failure-data forwarding.
-
-Could not re-verify: seeded disease/predation/drench outcomes, sale prices and 365-day
-profitability (need a runtime probe). Evidence classes: all enhancement claims are
-**source-verified**.
+Agentic farming operations only; owner fatigue treated as an operational
+capacity constraint. No source, test, catalog, config or `lat.md/` file was
+modified.

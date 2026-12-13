@@ -1,44 +1,39 @@
-# Stage 3 — Stand kill
+# Stage 3 - Stand kill
 
-Does a frost event kill tender stands through a real factor that mutates the
-stand, not just a notice?
+Question: does a frost event kill tender stands through a real factor that mutates the stand, not just a notice?
+
+## Path
+
+`crop-kill-gates.ts#evaluateCropKillGates` (shared by whole-field agronomy and zone stands):
+
+- `frostKillGate` calls `timing-curves.ts#frostKillFactor(minTemp + protectedBuffer, hardiness, winterWheat)`.
+- `frostKillFactor` returns 1 at or above hardiness, else `max(0, 1 - gap/slope)` with slope 12 for hardened winter wheat and 2.2 otherwise.
+- `gradedFrostFactor` is the clamp; if it reaches 0 and no live guard is present, `killCause = 'frost'`.
+- The caller sets the stand to `failed` with `deathCause: 'frost'`, `dailyQuality: 0` and cumulative quality capped at 0.02.
 
 ## What works
 
-- `frostKillFactor` (`timing-curves.ts:248`) returns a graded survival factor
-  below the crop hardiness, using a 2.2 °C slope for tender tissue and a 12 °C
-  slope for hardened winter wheat.
-- `frostKillGate` (`agronomy.ts:834`) adds the protected buffer and calls it;
-  agronomy compares the result to 0 and, when it fails, sets
-  `failedStand = true, killCause = 'frost'` (`agronomy.ts:1842-1856`) which
-  rewrites the stand to `stage: 'failed'`, `dailyQuality: 0`,
-  `cumulativeQuality ≤ 0.02`. That is real state mutation, not a notice.
-- The kill uses field-local temperature: `frostKillMinC = min(localWeather.tMinC,
-  frostFloorC)` when frost is forecast, with the pocket offset clamped to
-  `[-5.5, -0.5] °C` (`agronomy-field-weather.ts:146-154`).
+- The kill is a real state mutation, not a notice: the stand fails and settles near zero.
+- The guarded-night exception is explicit (`guardedLastNight && frostSurvivalFactor > 0`).
+- The same gate serves whole-field and zoned stands, and the protected-structure buffer is passed (`frostBufferC(field) + FROST_GUARD_BUFFER_C` when guarded).
 
-## What is broken or missing for an AI agent
+## Problem - two hardiness tables (FC-04)
 
-- **The kill temperature and the gate temperature are different authorities.**
-  Kill uses the field-local frost floor; the planting and harvest gates use
-  regional `dailyWeather` (Stage 1/4). The agent can pass a gate and still be
-  killed, or vice versa.
-  The prompt's remaining [Critical] caveat about `frostHarvestGateForField`
-  packaging the buffer is now **stale for the buffer itself** (the harvest tools
-  pass `protectedBufferC: frostBufferC(field)`), but it points at a real issue:
-  the tools call `frostHarvestGate` directly rather than the parity-pinned
-  delegate `frostHarvestGateForField`, so `assertFrostHarvestGateParity` never
-  runs on the live path.
-- **Guarded survival is a multiplier, not a pass.** A protected stand still
-  gets `frostGuardSurvivalFactor` (≤0.85) applied to `thermalQuality`
-  (`agronomy.ts:1824-1841`), so protection cannot fully save a stand.
-- **Kill is binary at the stand level.** There is no partial stand loss; either
-  the factor is >0 and the stand continues or it is 0 and the stand fails.
+`crop-kill-gates.ts#hardinessThresholdC` (the kill authority) uses:
 
-## Fix
+- -5 C for winter_wheat, oats, barley, canola;
+- -8 C for alfalfa, cover_mix;
+- 0 C for everything else.
 
-1. Route the harvest tools through `frostHarvestGateForField` so parity is
-   asserted on the live path.
-2. Use one frost-temperature authority across kill and gates.
-3. Optionally model partial stand loss from the graded factor instead of a
-   binary fail.
+`water-rights.ts#FROST_CROP_HARDINESS_C` (the planting/harvest/protection authority) uses +2 C for pumpkin, dry bean, potato, early corn, sugar beet and flowers; -5 for oats/barley; -2 for orchard blocks; -1 for strawberry.
+
+So a pumpkin stand can survive to roughly -2.2 C in the kill path while it is gated at +2 C at planting, and canola/alfalfa are treated as hardy in the kill path but absent from the tender list. The prompt note that C-05 was only partly resolved is confirmed: the shared table exists and is exported, but the kill path still has its own switch.
+
+## Other notes
+
+- Mature stands are exempt from all kill gates, including frost.
+- The graded ramp (2.2 C slope for non-hardened tissue) means a frost just below hardiness only trims quality, and the stand dies only once the threshold is ~2.2 C below hardiness.
+
+## Stage verdict
+
+Real kill factor: yes. Consistent with the rest of the frost chain: no.

@@ -1,28 +1,31 @@
 # Invariant-violation probe
 
-Index and verdict for the fail-fast invariant audit. Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days; runtime "not re-probed" (no dispatcher probe authorized, no test run).
+Fail-fast audit of the single invariant gate: whether deliberately invalid farm state is attributed to exactly one subsystem instead of silently persisting. Source-only audit (no dispatcher probe, no test suite, no model provider); fixed setup seed 1, current `realism_v1` ruleset, 365-day horizon, runtime **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional.) The hub gate is real and broadly wired: `assertStateInvariants` is called from the tick, the dispatcher after each mutating call, the facade on start/restore, and persistence on snapshot read/write. Most per-domain validators exist and are structural. Two scheduler coverage gaps and three taxonomy/ledger-strength gaps remain, listed in `findings-and-fixes.md`.
+**Partially functional.** The hub is a real single entry point and is wired to the tick, the per-call dispatcher commit, the facade (create/restore/phase) and snapshot reads. Most domain validators are structural and attribute cleanly. Four families of gaps remain:
 
-## Enhancement pass
+1. `assertOrgHierarchy` validates a *healed* view of the hierarchy, so invalid persisted manager links are never rejected (`F-01`).
+2. `assertLedgerBalanced` checks only sums, not that account totals equal the posting journal; the operating-line balance is not reconciled (`F-02`, `F-03`).
+3. Work-order records are only partially validated; dangling references, stale bindings and unbounded ticks pass (`F-04`).
+4. Many optional numeric fields accept `NaN`/`Infinity` because they use comparison-only range checks; canonical JSON rejects non-finite numbers later, outside the owning subsystem (`F-05`).
 
-Re-verified against current source: 4 confirmed, 1 corrected, 0 invalidated, 1 new (`NEW-01`). The verdict is unchanged. `INV-03` is corrected: `assertDomainCapabilities` is unreachable for well-typed state and its proposed `TypeError` alternative would not change the harness classification. `INV-04`'s scope is extended (account totals are not reconciled against postings) and `INV-05`'s fix needs an explicit harness-fault decision. Runtime not re-probed.
+Lower-severity gaps: the domain-capability guard is tautological and throws an untyped `Error` (`F-06`), a post-handler invariant violation is reported as `VALIDATION_ERROR` rather than a harness fault (`F-07`), the catalog-reference reachability guard is not applied at per-call dispatch (`F-08`), and coverage validation still does not cross-check the mask against `doneAcres` or zone references (`F-09`).
 
-## Technical vs economic result
+## What was audited
 
-- Technical: the single-gate design is implemented and attributes most failures to one subsystem. The coverage validator does not fully enforce its own documented caps/overlap contract (`INV-01`, `INV-02`).
-- Economic: invariant failures do not silently corrupt money; `assertLedgerBalanced` is sound for writer-produced postings, but the invariant is weaker than the writer for corrupted persisted postings (`INV-04`). No economic exploit was demonstrated statically.
-
-## Stage documents
-
-| Stage | File | Result |
+| Document | Family | Result |
 | --- | --- | --- |
-| Hub gate and foundation/org | [stage-hub-and-foundation.md](stage-hub-and-foundation.md) | Functional; taxonomy finding INV-03 |
-| Scheduler coverage | [stage-scheduler-coverage.md](stage-scheduler-coverage.md) | Partially functional; INV-01, INV-02 |
-| Ledger and money | [stage-ledger-and-money.md](stage-ledger-and-money.md) | Functional for writers; INV-04 |
-| Livestock, environment, domains | [stage-livestock-environment-domains.md](stage-livestock-environment-domains.md) | Functional (source-verified) |
-| Recovery and transactions | [stage-recovery-and-transactions.md](stage-recovery-and-transactions.md) | Functional; taxonomy finding INV-05 |
+| [hub-and-foundation.md](hub-and-foundation.md) | Hub composition, clock/ids/finance/land, foundation seams, org hierarchy, active domains | Partially functional (`F-01`, `F-06`) |
+| [scheduler-and-coverage.md](scheduler-and-coverage.md) | Work orders, coverage masks, RLE fallback, resource bindings | Partially functional (`F-04`, `F-09`) |
+| [ledger-and-money.md](ledger-and-money.md) | Balanced ledger, cash/term-loan parity, money and unit primitives | Partially functional (`F-02`, `F-03`) |
+| [livestock-environment-and-manure.md](livestock-environment-and-manure.md) | Livestock/apiary, waste, manure, sensing/marketing/water, environmental/compliance seams | Functional with numeric-bound gaps (`F-05`) |
+| [advanced-seams-and-persistence.md](advanced-seams-and-persistence.md) | Advanced systems, `invariants-extra`, canonical/persistence boundary | Functional with numeric-bound gaps (`F-05`) |
+| [recovery-and-transactions.md](recovery-and-transactions.md) | Dispatcher rollback, batch transaction, phase advance, error taxonomy | Functional (`F-07`, `F-08`) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method and evidence: [verification.md](verification.md).
+Findings ranked by severity: [findings-and-fixes.md](findings-and-fixes.md). Method, evidence classes and what was not probed: [verification.md](verification.md).
+
+## Probe design (static)
+
+The intended probe (not executed) is the one in the task prompt: with `--seed 1`, drive legal-looking tool calls that push state toward impossible configurations and assert that each rejection names one subsystem. Because runtime probing is not authorized for this overnight run, each attempt below is audited from source: the guard that *should* fire, the code it throws, where the caller catches it, and whether the invalid state can survive.

@@ -1,37 +1,46 @@
-# Identity-preserved / malting-barley contract grower audit
+# Identity-preserved / malting-barley contract grower - agentic readiness audit
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", 365-day horizon. Source-only audit; runtime **not re-probed** (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Technical and economic results are reported separately.
 
-## Overall verdict
+- **Technical result:** the specialty/IP contract surface is registered, gated on persisted identity, settled at engine marks, and its delivery deadlines are now part of observations (source-verified). The prior Medium `F25-01` no longer reproduces: `namedDeadlines` now scans signed specialty contracts. No runtime probe was run.
+- **Economic result:** **Not verifiable** from source. No fixed-seed 365-day run was executed.
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged) The specialty/IP surface is broad and state-gated: contract signing, document filing, seed refuge, planting provenance, isolation/sampling, identity gates and settlement are registered tools, and settlement prices from engine state rather than caller marks. But the audit could not source-verify a full live season chain, and one documented observation defect is only partially resolved.
+## Audit header
 
-Enhancement pass: confirmed 2 · corrected 0 · invalidated 0 · new 1 (NEW-01: `SPEC-DELIVERY-` scheduled items are never cleaned at settlement). Runtime not re-probed.
-
-- Technical result: **Partially functional**.
-- Economic result: **Not established** (no fixed-seed 365-day run).
-
-## Findings summary
-
-| Severity | Count (original -> enhanced) |
+| Field | Value |
 | --- | --- |
-| Critical | 0 -> 0 |
-| High | 0 -> 0 |
-| Medium | 0 -> 0 |
-| Low | 2 -> 3 |
+| Prompt | `prompts/scenario-prompts/25-identity-preserved-contract-grain-farmer.md` |
+| Ruleset | `realism_v1` (sole ruleset) |
+| Opening scenario | Canonical standard opening |
+| Horizon | 365 crop days, 4 phases/day |
+| Seed | Fixed seed 1 designated; **no run executed** |
+| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
+| Evidence classes | `source-verified`; `committed-artifact` (prior F25-01 lead); no `runtime-probed` |
 
-See [findings-and-fixes.md](findings-and-fixes.md). The prompt's prior Medium F25-01 (specialty deadlines invisible) **no longer reproduces**: `namedDeadlines` now scans signed specialty contracts.
+## Documents
 
-## Stage index
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
+| [stage-2-contracting.md](stage-2-contracting.md) | Contracting |
+| [stage-3-seed.md](stage-3-seed.md) | Seed and refuge |
+| [stage-4-production.md](stage-4-production.md) | Production |
+| [stage-5-harvest-identity.md](stage-5-harvest-identity.md) | Harvest and identity |
+| [stage-6-settlement.md](stage-6-settlement.md) | Settlement and outlet parity |
+| [stage-7-profit.md](stage-7-profit.md) | Profit and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings, fixes, regressions |
+| [verification.md](verification.md) | Coverage and limitations |
 
-1. [Orientation](stage-1-orientation.md)
-2. [Contracting](stage-2-contracting.md)
-3. [Seed](stage-3-seed.md)
-4. [Production](stage-4-production.md)
-5. [Harvest and identity](stage-5-harvest-identity.md)
-6. [Settlement](stage-6-settlement.md)
-7. [Profit](stage-7-profit.md)
+## Severity summary
 
-## Evidence basis
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 0 open (prior F25-01 verified resolved) |
+| Low | 0 |
 
-Source read directly under `src/farmbench`; docs under `lat.md/` (non-test) plus README/CHANGELOG. No tests, check chain, provider or lat CLI were run.
+## Blockers
+
+- No runtime evidence: a fixed-seed public-dispatcher probe is needed to upgrade any stage from source-verified.
+- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.

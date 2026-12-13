@@ -1,25 +1,33 @@
-# Stage 4 — Source selection under drought
+# Stage 4 - Source selection under drought
 
-**Verdict: Fully functional for the domestic well.** Selection is deterministic and the well's drought cut is consistent between selection, status and settlement.
+**Stage question:** Does `selectWaterSource` filter on drought-adjusted annual limit and positive availability, sort deterministically, and expose the well cut to the agent?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Element | Detail | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Filter | `annual_limit_ml ≥ requiredMl`, drought availability > 0, optional daily LPM | `catalog/water.ts:137-144` | source-verified |
-| Sort | energy cost for required volume ↑, reliability ↓, id | `catalog/water.ts:145-151` | source-verified |
-| Well cut | `1 − 0.25·severity` (always > 0 for severity ≤ 1) | `catalog/water.ts:74` | source-verified |
-| Surface cutoff | `0.35 + (1 − reliability)·0.5`; 0 at/above cutoff | `catalog/water.ts:76-78` | source-verified |
-| Reclaimed cut | `1 − 0.1·severity` | `catalog/water.ts:75` | source-verified |
-| Severity source | active `drought` event magnitude (catalog severity `high` → 1) | `engine/water-rights.ts:307`, `engine/events.ts:486`, `:438` | source-verified |
-| Settlement drought | `wellCapacityMm` applies `1 − 0.25·severity` | `engine/water-rights.ts:294` | source-verified |
-| Visibility | `get_water_status` per-source `availabilityFactor`, `capacityLpm`, `recommended` | `tools/registry/water.ts:152-171` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Selection filters availability > 0 and `annual_limit × availability ≥ required`, plus optional daily LPM | `src/farmbench/catalog/water.ts#selectWaterSource` (130-172) | source-verified | confirmed |
+| Sort: cheapest delivered cost, then reliability desc, then id | `#selectWaterSource` (165-171) | source-verified | confirmed |
+| Well cut = 1 − 0.25·severity; reclaimed 1 − 0.1·severity; surface cutoff 0.35 + (1 − reliability)·0.5 | `#waterSourceDroughtAvailability` (70-90) | source-verified | confirmed |
+| Drought severity comes from the active event band | `src/farmbench/engine/water-rights.ts#droughtSeverityForState` (310-319) | source-verified | confirmed |
+| The drought-adjusted capacity is reported by buy and status | `src/farmbench/tools/registry/water.ts` (392-422, 230-300) | source-verified | confirmed |
 
 ## Trace
 
-The domestic well is never filtered out by drought (availability ∈ [0.75, 1]); a surface right is filtered out once severity ≥ 0.475. Determinism follows from the total order (cost, reliability, id). The agent sees the severity and each source's availability factor in `get_water_status`.
+Drought event → `droughtSeverityForState` → `selectWaterSource`/`waterSourceDroughtAvailability` → status and purchase readouts show the cut; settlement applies `wellCapacityMm` with the same severity.
 
-## Notes
+## Gaps
 
-- The well's settlement cut matches its selection cut, so for `domestic_well` this stage is fully functional.
-- Cross-source defect observed while tracing (reported under the surface/irrigation prompts, out of scope for this entity): `wellCapacityMm` applies the well's 25% cut to *every* source type, so a `river_surface_right` right that selection would treat as unavailable can still be pumped at 75% capacity during a severity-1 drought.
+- None source-verified.

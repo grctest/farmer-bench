@@ -1,49 +1,63 @@
-# Verification - ecosystem-credit stacking farmer
+# Verification - ecosystem-credit-stacking-farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+## Fixed setup
 
-## What was verified
+Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon
+365 days. **Runtime not re-probed** (no dispatcher probe authorized). No test suite or
+full check chain was run, per the batch rules.
 
-- `ecosystemPracticeEligible` (`ecosystem-markets.ts:107`), `ecosystemEvidenceValid` (`200`), `verifyEcosystemCreditsForYear` (`421`), `ecosystemCreditPaymentCents` (`761`), `ecosystemCreditsNavCents` (`581`), `ecosystemPermanenceClawback` (`784`) exist.
-- `programsToolEntries` and `advancedSystemsToolEntries` register the enrolment, verify, settle and cancel tools with no duplicate public name.
-- The three catalog programs use distinct practices and distinct required actions.
-- `expireEcosystemRecordsForState` is called from `compliance.ts:321`.
-- The cancellation ledger path does not cap cash and reports `cancelled: true` unconditionally.
+## Verified (source-verified)
 
-## What was not verified
+- Three ecosystem programs load from the catalog with distinct practices
+  (`catalog/data/ecosystem-markets/programs.json`).
+- `ecosystemPracticeEligible` requires exact practice and eligible crop
+  (`ecosystem-markets.ts:107`).
+- Per-practice required actions are distinct and enforced
+  (`catalog/ecosystem-markets.ts`; `verification.ts:604`).
+- Live verify tool binds evidence to field and filed log rows
+  (`advanced-systems.ts:2095`, `ecosystem-markets.ts:201`).
+- Once-per-year verification and programme-priced payment with no caller price
+  (`ecosystem-markets.ts:422,762`; `advanced-systems.ts:2058-2068`).
+- Settlement once via note/settled dates (`advanced-systems.ts:2134`;
+  `ecosystem-markets.ts:685,700-735`).
+- Permanence clawback posts a real fine with standing hit
+  (`ecosystemPermanenceClawback`, `programs.ts:1691`), NAV counts verified unsettled
+  records (`ecosystemCreditsNavCents`).
+- Season enrollment enforces duplicate/stacking guards; annual enrollment does not
+  (EC-01).
+- Evidence rows are not year-bound (EC-02).
+- Stacking conflict is start-year-keyed (EC-03).
+- Cancel on a non-verified record is an OK no-op (EC-04).
+- F101-01 is resolved (distinct required actions).
 
-- No `bun test`, dispatcher probe, check chain, model provider or lat CLI was run.
-- No fixed-seed season; credit revenue and clawback magnitudes were not measured at runtime.
-- The clawback-cash defect is proven from source flow, not executed.
+## Not verified
 
-## rg queries used
+- Any runtime outcome or profitability (not re-probed).
+- Whether credit stacking is profitable under a fixed seed.
+- Night auto-settlement and expiry in a live run.
+- Multi-year overlap behavior beyond the 365-day horizon.
 
-- `export function (verifyEcosystemCreditsFromState|ecosystemCreditPaymentCents|ecosystemPendingClawbackCents|expireEcosystemRecordsForState|ecosystemNavCents|ecosystemPracticeEligible|ecosystemEvidenceValid|verifyEcosystemCreditsForYear|requiredActionsForPractice|ecosystemPermanenceClawback|ecosystemCreditsNavCents)`
-- `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`
-- `enroll_ecosystem_market|verify_ecosystem_credits|settle_ecosystem_credits|cancel_ecosystem_enrollment|ecosystem`
-- `postFsaArcPlc|crpRentalNight|settlementSweepsNight|expireEcosystemRecordsForState`
+## Queries used
+
+- `grep` for `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`, `requiredActionsForPractice`,
+  `ecosystemPracticeEligible`, `ecosystemEvidenceValid`,
+  `verifyEcosystemCreditsForYear`, `ecosystemCreditPaymentCents`,
+  `ecosystemCreditsNavCents`, `ecosystemPermanenceClawback`,
+  `ecosystemStackingConflict`, `ecosystemEnrollmentDuplicate` and their callers.
+- `grep` for `name: 'enroll_ecosystem_market'|'enroll_ecosystem_market_season'|'verify_ecosystem_credits'|'settle_ecosystem_credits'|'cancel_ecosystem_enrollment'`.
+- Direct reads of `ecosystem-markets.ts` (eligibility, evidence, verification,
+  settlement, clawback, NAV), `catalog/ecosystem-markets.ts`, `verification.ts`
+  practice evidence, `advanced-systems.ts` enrollment/verify/settle, `programs.ts`
+  season enrollment/cancel.
+
+## Environment
+
+Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
+`lat search` returned no results in this environment, so direct reads and `grep` were
+used.
 
 ## Evidence summary
 
-| Claim | Class |
-|-------|-------|
-| Distinct practice -> action mapping | source-verified |
-| Evidence bound to state and operations log | source-verified |
-| Payment once per record-year at program price | source-verified |
-| Clawback posted without cash ceiling | source-verified |
-| Cancelled flag can disagree with record status | source-verified |
-| Economic viability | not established |
-
-## Enhancement pass
-
-Re-verified against current source (no runtime, no tests, no lat CLI):
-
-- F101-02: clawback still uncapped `fines`/`cash` (`programs.ts:1232-1249`); handler `yearsHeld` still lacks the day adjustment (`:1208-1211`) while `get_ecosystem_markets` previews the day-adjusted `ecosystemPendingClawbackCents` (`advanced-systems.ts:273-276`, `ecosystem-markets.ts:826-847`). Re-graded Medium -> High: an agent can cancel one day before the start anniversary, keep the verified credits and avoid the 2x clawback the preview shows. Fix improved: put the year math inside `ecosystemPermanenceClawback` (shared by both callers) rather than exporting and calling the helper from one site.
-- F101-03: `cancel_ecosystem_enrollment` still returns `OK`/`cancelled: true` unconditionally (`programs.ts:1268-1284`) although the record can stay `verified` (`ecosystem-markets.ts:610-620`). Confirmed Low.
-- F101-01 (prior High lead): confirmed resolved - `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` now maps the three practices to distinct actions (`catalog/ecosystem-markets.ts:20-26`). The prompt's still-open note is stale.
-
-Not re-verified: no fixed-seed run; credit revenue and clawback magnitudes unmeasured; no dispatcher probe.
-
-Queries/reads used: `grep requiredActionsForPractice|ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`, `grep ecosystemPendingClawbackCents`, `grep settlementQuoteCents`, `grep registryFeeCents` (`*.ts`); reads of `programs.ts:1180-1299`, `ecosystem-markets.ts:195-274,575-874`, `advanced-systems.ts:240-299,1615-1674,1788-1868`, `catalog/ecosystem-markets.ts:1-60`, `certifications.ts:590-629`, `scoring.ts:160-175`.
-
-Evidence-class summary: source-verified - F101-02 (corrected/re-graded), F101-03, F101-01 resolved; committed-artifact - none; runtime-probed - none.
+The credit enterprise is implemented with state-bound evidence, once-per-year payment,
+permanence clawback and NAV. The remaining defects are guard asymmetry between the two
+enrollment paths, non-year-bound evidence, and two latent multi-year/no-op issues.

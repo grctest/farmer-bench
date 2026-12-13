@@ -1,32 +1,23 @@
 # Stage 1 - Orientation
 
-Does `get_herd_status`, `get_welfare_report` and `get_observation` disclose procedure history, species eligibility, due follow-ups, operator qualifications and next actions?
+Trace `get_herd_status`, `get_welfare_report`, and `get_observation`: are procedure history, species eligibility, due follow-ups, operator qualifications, and next actions discoverable?
+
+Verdict: **Functional** with one blind spot (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Evidence | Class |
 |---|---|---|
-| Exposed | Pass | `get_herd_status` and `get_welfare_report` are registered (`src/farmbench/tools/registry/animal-care.ts:884`; livestock read tools in `src/farmbench/tools/livestock/livestock.ts`); `get_observation` is part of the observation surface. |
-| Reachable | Pass | Read tools are phase `*` and need only a livestock herd. |
-| Executed | Pass | Read-only handlers return persisted herd state. |
-| Effective | Partial | Procedure records and the sale multiplier are published (`src/farmbench/engine/observe.ts:519-525`), but `followUpDueDay` is never read. |
-| Observable/recoverable | Fail for follow-ups | No alert or status field exposes a due complication follow-up (see RP-02). |
-| Settled/durable | Pass | Reads only; no settlement. |
-| Repeatable | Pass | Pure reads. |
+| Exposed | `get_herd_status` (`src/farmbench/tools/registry/foundation.ts:135-170`), `get_welfare_report` (`src/farmbench/tools/registry/animal-care.ts:858-...`), `get_observation` - all reads, phase `*` or M/A/E. |
+| Reachable | No cash or prerequisite for reads. |
+| Executed | `herdStatus` publishes `procedures`-derived welfare pieces through `welfareIndex`/`procedureSaleMultiplier` and the herd row (`foundation.ts:283-560`); `get_welfare_report` returns `welfareIndex(state, herd)` from `src/farmbench/engine/livestock-welfare.ts:305`. |
+| Effective | `husbandryProcedureScore` reads the persisted procedure records over the last 365 days (`src/farmbench/engine/routine-husbandry.ts:187-200`). |
+| Observable | Welfare score, sale multiplier and herd alerts; species eligibility is implied by the procedure table but not enumerated in the status. |
+| Follow-ups | **Not discoverable**: `followUpDueDay` is written on a complication (`routine-husbandry.ts:296`) but no status, alert or tool reads it (RP-02). |
+| Operator qualifications | `get_machinery_status`/workforce reads expose worker specialties and certifications; the procedure error names `manage_workforce` or `train_worker`. |
 
 ## Trace
 
-- Public tool/action: `get_herd_status`, `get_welfare_report`, `get_observation`.
-- Registration/availability: livestock read group; `available` requires a herd.
-- Handler: read-only observation builders.
-- Engine mutation: none.
-- Scheduler/Night caller: none.
-- Persisted state/invariants: reads `HerdState.procedures`, `procedureSequence`.
-- Observation/alert: `procedureSaleMultiplier` is published from `herd.procedures` in `src/farmbench/engine/observe.ts:525`.
-- Ledger/NAV: none.
-- Source symbols: `src/farmbench/engine/observe.ts:519`, `src/farmbench/engine/livestock-welfare.ts#procedureSaleMultiplier`.
-- Evidence class: source-verified.
-
-## Notes
-
-Species eligibility is discoverable only indirectly: the procedure table and `procedureAllowsSpecies` live in `src/farmbench/engine/routine-husbandry.ts:39-115`, but the orientation tools do not list which procedures a herd's species can receive. Operator qualification is likewise not summarized in `get_herd_status`; the agent learns it from a rejection (`OPERATOR_NOT_QUALIFIED` with `enablingTool: manage_workforce`, `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1417-1418`). This is agent friction, not a broken loop.
+- `get_welfare_report {}` -> per-herd welfare index (housing, procedure score, health, handling).
+- `get_herd_status { herdId }` -> herd row including health, procedures influence and alerts.
+- Missing: a due-follow-up list for complications and an explicit per-species procedure eligibility list.

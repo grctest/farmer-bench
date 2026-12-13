@@ -1,42 +1,35 @@
-# Stage 9 – Harvest execution and quality grading
+# Stage 09 - Harvest execution and quality grading (`sorghum`)
 
-**Stage question:** Does a real sorghum harvest require a covering header, calibrated combine settings, apply combine loss/cracked-grain dock, persist grade and test weight, reconcile nutrient export, and roll back a rejected order?
+- **Verdict:** Partially functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** header whose scope covers sorghum (corn header lists it) on a calibrated combine inside `COMBINE_SETTING_WINDOWS`; `checkMachineConfigure`, `headerCoversCrop`, `combineLossFromSettings`, `crackedGrainDockPct`, `applyCombineLoss`, `headerMismatchOutcome`, `rockIngestionOutcome` wired; integer bushels, 56 lb/bu, 18% severe gate, grade/dockage persisted; nutrient export reconciled; rejected work rolls back; 110 bu/ac ceiling bounds; a header documented as covering sorghum is accepted.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – configure/harvest actions exposed | source-verified |
-| Reachable | Pass – header + combine + field conditions | source-verified |
-| Executed | Pass – completion applies losses and mints lot | source-verified |
-| Effective | Pass – settings, header, moisture change lot | source-verified |
-| Observable & recoverable | Pass – rejection codes, rollback | source-verified |
-| Settled & durable | Pass – lot and soil debit post once | source-verified |
-| Repeatable & economical | Pass | source-verified |
+The harvest should be machine-gated, with the corn header accepted for sorghum and a real graded lot produced.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Header covers sorghum | `machinery.ts:967`; `equipment.json:828` | SV | yes |
-| Header mismatch outcome | `harvest.ts:454`; called `harvest.ts:844` | SV | live |
-| Combine loss from settings | `harvest.ts:355`; called `crop-completion-harvest.ts:833` | SV | live |
-| Cracked-grain dock | `machinery.ts:1665`; `machinery-system.ts:1514` | SV | live |
-| Rock ingestion | `harvest.ts:517`; `crop-completion-harvest.ts:857` | SV | live |
-| `harvestToInventory` | `harvest.ts:811` | SV | mints lot |
-| Nutrient export reconciled | `crop-completion-harvest.ts:609` (`settleCropNutrientsAtHarvest`) | SV | live |
-| 110 bu/ac ceiling bounds lot | `biologicalYield` in `yield.ts` uses catalog ceiling | SV | bounded |
-| Rollback on rejection | rejection path returns state unchanged | SV | non-destructive |
+| Gate | Result | Evidence |
+|---|---|---|
+| Machine configuration | Pass | `src/farmbench/engine/machinery.ts#checkMachineConfigure` |
+| Header scope | Pass | `corn_header_8row.crop_scope` includes `sorghum` (`equipment.json` line 828); `#headerCoversCrop`; no mismatch penalty for a scoped header |
+| Combine loss | Pass | `src/farmbench/engine/harvest.ts#combineLossFromSettings`; once-writer `#hasCombineLossApplied` |
+| Rock ingestion | Pass | `#rockIngestionOutcome` (25,000c + 2 days downtime) |
+| Apply path | Pass | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` -> `applyHarvestCompletion` -> `harvestToInventory` |
+| Test weight / severe gate | Pass | `harvestTestWeightLbPerBu` (56), 18% catalog gate -> sample |
+| Nutrient export | Pass | `settleCropNutrientsAtHarvest` capped by soil pool |
+| Rollback | Pass | order validation before lot creation |
+| 110 bu/ac ceiling | Fail | no final clamp; establishment/seedbed/zone/variety factors can exceed 1 (`applyPlantCompletion`) |
 
 ## Trace
 
-`harvest` order → `checkMachineConfigure` (`machinery.ts:832`) + header scope → scheduled completion → `combineLossFromSettings` + `rockIngestionOutcome` → `harvestedYield(..., {fieldHistory, cropId})` (`crop-completion-harvest.ts:603`) → `harvestToInventory` mints integer bushels at 56 lb/bu → `settleCropNutrientsAtHarvest` debits soil → history written → ledger/observation.
+`harvest_field` -> `createHarvestWorkOrder`/`createZonedHarvestWorkOrder` -> scheduler (`checkMachineConfigure`, header) -> completion -> `applyHarvestCompletion` -> combine/rock/grade -> `harvestToInventory` -> lot -> sale.
 
-## Source-verified specifics
+## Findings
 
-- The 56 lb/bu test weight is used consistently for sorghum residue conversion (`crop-completion.ts:203`) and grade band (`crop-quality.ts:2734-2737`).
-- A sorghum lot cannot drift to a corn-like 60 lb/bu grade (`crop-quality.ts:2734-2737`).
+- SG-03 (Medium): the 110 bu/ac ceiling is not a hard maximum.
 
-## Gaps
+## Notes
 
-- Exact combine-setting loss arithmetic for sorghum was not numerically reproduced; the functions are shared machinery.
+Sorghum uses the corn header legitimately; this was source-verified in the equipment catalog and the header capability check. No runtime probe.

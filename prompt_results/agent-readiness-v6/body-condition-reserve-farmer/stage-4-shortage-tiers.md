@@ -1,47 +1,27 @@
-# Stage 4 — Shortage tiers
+# Stage 4 - Shortage tiers
 
-Trace sequential allocation, hunger/thirst tiers, cohort/individual attribution,
-condition drift and production loss from real shortfalls.
+Trace sequential allocation, hunger/thirst tiers, cohort/individual attribution, condition drift, and production loss from real shortfalls.
+
+Verdict: **Partial** - allocation and drift are live, tiers are not published to the agent (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `herdRationStatus` in `get_herd_status` (`foundation.ts:427`) |
-| Reachable | Pass (source) | Night tick allocates shares |
-| Executed | Pass (source) | `allocateProportionalShares` (`livestock-reserves.ts:548` alias), `tierHeadsNutrition` (551) |
-| Effective | Pass (source) | `conditionDrift` (`livestock-reserves.ts:138`) from real shortfall |
-| Observable/recoverable | **Fail** | `herdDetailNutritionStatus`/`nutritionShareAlerts` have no callers |
-| Settled/durable | Pass (source) | Drift persists on herd condition |
-| Repeatable/economical | Not re-probed | — |
+| Gate | Evidence | Class |
+|---|---|---|
+| Allocation | `src/farmbench/engine/livestock-reserves.ts#allocateProportionalShares` (`:496-548`) shares usable feed and water in proportion to per-head need, sorted by id; `allocateSequentialShares` is a deprecated alias (`:548`). |
+| Tiers | `hungerTierForShare` / `thirstTierForShare` (`:435-459`) with severe-share thresholds 0.5 (`:427-433`); `tierHeadsNutrition` (`:551-560`); `rollupCohortNutritionFlags` (`:565-610`) returns worst tier, hungry/thirsty heads, shares and id attribution. |
+| Cohort/individual attribution | `src/farmbench/engine/livestock-cohorts.ts#rollupCohortHungerThirst` (`:1935-1963`) rolls per-animal needs to cohorts; `byCohort` flags are produced by `rollupCohortsHungerThirst` (`livestock-reserves.ts:669-693`). |
+| Live caller of tiers | Only the Night notice: `src/farmbench/engine/livestock.ts:580-610` writes `HERD_HUNGER_THIRST` with hungry/thirsty head counts. `herdDetailNutritionStatus` / `nutritionShareAlerts` (`livestock-reserves.ts:840-891`) have **no production caller** in `src/` outside tests. |
+| Status disclosure | `get_herd_status` publishes reserve days, quality and simple alerts, but not worst hunger/thirst tier or affected heads (BC-02). |
+| Condition drift | `conditionDrift` (`:138-190`) subtracts feed/water shortfall, thermal, disease and deficiency from a +0.02 base, bounded 1-5.
+| Production loss | Feed/water sufficiency enters mortality (`dailyMortality`, `:196-270`) and condition; milk/egg/gain factors read health and condition elsewhere in the livestock tick. |
 
 ## Trace
 
-- **Tool/schema.** `get_herd_status` → `herdRationStatus`
-  (`livestock-ration.ts:1534`).
-- **Handler.** `evaluateRation` + `reserveQualityReport` → completeness and cover
-  days; per-head shares via `allocateProportionalShares`
-  (`livestock-reserves.ts:534-542`); tiers via `hungerTierForShare` (435) /
-  `thirstTierForShare` (445).
-- **Engine mutation.** `conditionDrift` and production loss in the Night tick.
-- **Scheduler/Night caller.** `advanceHerdForTick` → `settleMortality`.
-- **Persisted state/invariants.** Herd condition, health, reserves.
-- **Observation/alert.** Worst-tier alerts exist only in the uncalled
-  `nutritionShareAlerts` (`livestock-reserves.ts:867`).
-- **Ledger/NAV.** Production loss reduces output/NAV growth.
-- **Source symbols.** `rollupCohortNutritionFlags` (566),
-  `herdDetailNutritionStatus` (840), `nutritionShareAlerts` (867).
-- **Evidence class.** source-verified.
+- Night: needs per head -> proportional shares -> tiers -> flags -> notice (counts) -> condition drift -> mortality.
+- Status: days remaining only.
+- Attribution (`hungryIds`, `thirstyIds`, `byCohort`) is computed inside the rollup but never surfaced, so cohort/individual detail cannot tell the agent which animals starve first.
 
-## Finding
+## Defect
 
-**BC-02 (Medium, still open).** In standard detail the agent-facing
-`herdRationStatus` exposes only `rationComplete`, `completeness`,
-`feedDaysRemaining`, `waterDaysRemaining` and `gainPerKgFeed`
-(`livestock-ration.ts:1553-1564`). The functions that compute the worst hunger/
-thirst tier and affected/ hungry/ thirsty head counts
-(`herdDetailNutritionStatus`, `livestock-reserves.ts:840`) and turn them into
-alerts (`nutritionShareAlerts`, 867) have **no callers anywhere in
-`src/farmbench`** (grep returned only their definitions). The agent therefore
-sees cover days but not which tier is biting or how many head are affected.
-Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md#bc-02).
+- **BC-02 (Medium)**: the tier rollup is an engine helper with no public readout; the agent cannot see the worst tier or affected heads.

@@ -1,24 +1,32 @@
-# Stage 2 — Purchase and inventory
+# Stage 2: Purchase and inventory
 
-Goal: purchase debits cash once, adds integer units, enforces lead time; rejection posts nothing.
+Entities `crop protection SKUs`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Purchase tool | `order_input` (`registry/inputs.ts:158-488`) | source-verified |
-| Order engine | `input-market.ts:595-1023` | source-verified |
-| Positive integer quantity | `input-market.ts:616-622` | source-verified |
-| Supplier category check | `input-market.ts:623-633` | source-verified |
-| Lead time | `input-market.ts:654-659`, `:897-905` | source-verified |
-| Cash posted once | `input-market.ts:920-932` | source-verified |
-| Delivery to inventory | `input-market.ts:1048-1099` | source-verified |
-| Rejection leaves state | `input-market.ts:839-848` | source-verified |
+| Exposed | `order_input` is one `inputs` entry, phase `M/A/E` (`src/farmbench/tools/registry/inputs.ts:158-165`). | source-verified |
+| Integer units | `placeInputOrder` requires a positive safe-integer quantity (`src/farmbench/engine/input-market.ts:616-622`); products are priced per litre, so purchases are whole litres. | source-verified |
+| Cash debited once | One ledger entry: `prepaid_expenses` debit / `cash` credit (`:920-932`). | source-verified |
+| Rejected purchase posts nothing | Guards return the unchanged state before the ledger call (`:616-848`). | source-verified |
+| Inventory added | `deliverDueInputOrders` creates the litre lot and posts prepaid→inventory (`:1048-1133`). | source-verified |
+| Lead time | `coop_standard` is `next_morning` → one-day lead (`src/farmbench/catalog/data/products/manifest.json:48-60`; `:654-659`). | source-verified |
+| Cancellation | Non-seed orders refund the prepaid total (`:395-405`). | source-verified |
 
 ## Trace
 
-Chemical orders charge `prepaid_expenses`/`cash`, then deliver `inventory` with unit `L` on the due morning tick. Price comes from the catalog (with shock/index multipliers), never from the caller.
+- Public tools: `order_input`, `cancel_input_order`.
+- Handler: `placeInputOrder` (`src/farmbench/engine/input-market.ts:595`).
+- Engine mutation: ledger posting + `input_delivery` scheduled item (`:906-932`).
+- Scheduler/Night caller: `deliverDueInputOrders` on the Morning tick (`:1048-1052`).
+- Persisted state/invariants: `scheduled`, `inventory`, `ledger`; delivery checks lot-id uniqueness and completeness (`:1062-1075`).
+- Observation: `pendingInputs` with due day (`lat.md/tools.md#Observations`).
 
-## Assessment
+## Findings
 
-Purchase and inventory are correct and at-most-once. Stage verdict: **fully functional**.
+None at this stage.
+
+## Stage verdict
+
+**Pass.**

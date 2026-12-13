@@ -1,32 +1,62 @@
-# Stage 2 — Destination ranking
+# Stage 2 - Destination ranking
 
-`get_elevator_matrix` (`*`) for a real lot or crop/quantity; buyer eligibility, basis/premium, moisture disposition, drying/shrink, freight, shared receiving capacity, competitor bookings, rank arithmetic.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365.
+Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | `logistics.ts:799`, action `preview_haul_destinations` |
-| Reachable | pass | accepts `lotId` or `cropId` + bushels |
-| Executed | pass | `rankHaulDestinations` (`logistics.ts:442`) called at `:840` |
-| Effective | pass | `destinationRealizedPriceCents` (`elevator.ts:1307`) called at `:854`; ticket from `buildSettlementTicket` (`:866`) |
-| Observable/recoverable | partial | unknown `dest` silently falls back to the top rank (`:847-851`) |
-| Settled/durable | n/a | preview only |
-| Repeatable/economical | not re-probed | no runtime |
+| Trace field | Value |
+|---|---|
+| Tool | `get_elevator_matrix` (`src/farmbench/tools/registry/logistics.ts:801`) |
+| Schema | generated closed fallback; `lotId|lot_id`, `cropId|crop`, `bushels|quantityBu`, `dest|destination`, `moisturePct` |
+| Registration | exactly one entry in `logisticsToolEntries`; no other tool registers the name |
+| Availability | phase `*`, read-only |
+| Handler | `logistics.ts:815-935` |
+| Ranking engine | `rankHaulDestinations` (`logistics.ts:443-535`) -> `elevatorBuyerAlternatives` (`src/farmbench/engine/elevator.ts:619`) |
+| Realized price | `destinationRealizedPriceCents` (`elevator.ts:1276-1305`) |
+| Mutation | none |
+| Observation | `destinations[]` with net revenue, premium/basis per bu, discount, drying, transport, queue, accepted/deferred, remaining capacity |
 
-## Trace
+## What the ranking consumes
 
-- Tool/schema: read-only matrix.
-- Registration/availability: one entry.
-- Handler: `getElevatorMatrix` (`logistics.ts:796`).
-- Engine mutation: none.
-- Scheduler/Night caller: none.
-- Persisted state/invariants: reads market, scheduled, inventory.
-- Observation/alert: `rankedBuyerId`, `rankingBypassed`, `destinations[]` with `netRevenueCents`, `premiumCentsPerBu`, `basisCentsPerBu`, `discountCents`, `dryingCents`, `transportCostCents`, `queueWaitHours`, `acceptedTodayBu`, `deferredBu`, `remainingCapacityBu` (`:907-925`).
-- Ledger/NAV: none (preview).
-- Source symbols: `rankHaulDestinations` `logistics.ts:442`; `destinationRealizedPriceCents` `elevator.ts:1307`.
-- Evidence class: source-verified.
+- Market quote: `marketPrice(state.market, marketCrop(crop))`
+  (`logistics.ts:466-467`) - engine market, not caller.
+- Buyer terms: `engineBuyerTermsOverrides` (persisted overrides) merged with
+  `deriveBuyerTerms` (standing-derived basis at 2 cents per standing point over
+  70, plus catalog `price_premium_pct`) (`logistics.ts:356-390,468-473`).
+- Moisture/drying gates from the catalog profile (`logistics.ts:475-487`).
+- Competitor occupancy: `competitorQueueBuForDay` (`logistics.ts:290-297`) is
+  converted to a distance-weighted occupancy share in each buyer's `queuedBu`
+  (`logistics.ts:511-519`).
+- Channel eligibility: crop accepted, certification/capacity gate, and
+  `remainingReceivingBu >= quantityBu` (`logistics.ts:488-500`).
 
-The caller cannot inject basis/premium: the matrix derives them from the ranked offer. A caller-supplied `moisturePct` is always ignored (the lot's moisture or the catalog typical value wins), but `ignoredArgs` echoes it only when the lot has no moisture of its own (`:882-885`; see NEW-01).
+## Caller-price integrity
 
-Verdict: **Partially functional** (ranking works; unknown-destination handling is misleading, see P30-01).
+`rankHaulDestinations` accepts an `overrides` argument, but no live caller
+passes it (grep of the five call sites: `logistics.ts:842,1044,1567`,
+`markets-tool-sell-spot.ts:311`, `storage.ts:1969`). Basis/premium entering the
+ranking are engine/catalog/standing values only. `get_elevator_matrix` does not
+accept caller basis or premium arguments at all.
+
+## Tool truth
+
+There is no public `rank_haul_destinations` tool; ranking is exposed only as
+the read-only matrix. The same engine helper is used internally by `haul_load`,
+`settle_elevator`, `sell_spot` and storage overflow advice.
+
+## Verified defect
+
+- **E30-R1 (Medium):** the matrix's `remainingCapacityBu` and the ranking's
+  channel filter use `remainingReceivingBu` = capacity - farm scheduled
+  (`logistics.ts:155-170`), ignoring NPC bookings, while `schedule_delivery`
+  rejects when farm + NPC + requested > capacity
+  (`logistics.ts:1353-1385`) and `get_market_standing` reports capacity -
+  NPC - farm (`src/farmbench/engine/observe-views.ts:1520-1540`). The matrix can
+  rank and display a destination that cannot actually be booked.
+
+## Stage verdict
+
+**Partially functional.** Ranking arithmetic, buyer terms and queue pricing are
+real and caller-proof, but capacity truth is inconsistent across public
+readouts.

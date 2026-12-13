@@ -1,43 +1,25 @@
 # Stage 7 - Repair and parts
 
-## Stage question
+Verdict: **Fully functional** (source-verified).
 
-Does `repair_machine` quote through the engine helpers with 2/4-day downtime plus 0/5/2 parts delay, express 1.5x, yard half-price requiring parts and a skilled worker, and NAV debited once?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `repair_machine` registered once. |
-| Reachable | Pass | source-verified | Cash/parts/worker gates actionable. |
-| Executed | Pass | source-verified | Handler prices and schedules. |
-| Effective | Pass | source-verified | Condition/resale update; NAV nets cost. |
-| Observable & recoverable | Pass | source-verified | Quote + `readyTick`. |
-| Settled & durable | Pass | source-verified | Idempotency key. |
-| Repeatable & economical | Pass (technical) | source-verified | `applyIdempotentRepair`. |
+`repair_machine` quotes through `repairQuoteCents`/`repairNetNavCents`; downtime 2 or 4 days plus
+parts 0/5/2, -1 express, -1 yard, floor 1; express 1.5x; yard half cash plus a stocked part and a
+skill >= 0.5 worker for 4 crew-hours; NAV debits once.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Downtime | `src/farmbench/engine/machinery.ts:994-1022` | source-verified | Confirmed |
-| Parts 0/5/2 | `machinery.ts:980-986` | source-verified | Confirmed |
-| Express 1.5x | `machinery.ts:977,1025-1037` | source-verified | Confirmed |
-| Net NAV | `machinery.ts:1082-1090` | source-verified | Confirmed |
-| Idempotent | `machinery.ts:2410-2485` | source-verified | Wired |
+| Claim | Evidence | Class |
+|---|---|---|
+| Cash quote / express | `src/farmbench/engine/machinery.ts#repairQuoteCents` (1078-1096), `#REPAIR_EXPRESS_MULTIPLIER` (1030) | source-verified |
+| Net NAV | `#repairNetNavCents` (1135-1145) | source-verified |
+| Downtime | `#repairDowntimeDays` (1047-1076) | source-verified |
+| Parts delay | `#repairPartsDelayDays` (1033-1040), `#isPeakRepairSeason` (1042-1045) | source-verified |
+| Yard gates | `src/farmbench/tools/registry/machinery-repair.ts` 145-260; `#machineRepairQuote` (1180-1238) | source-verified |
+| Resume list | `#pausedWorkOrderIdsForMachine` (1239-1254); tool 301-315 | source-verified |
+| One posting | `partsCents + labourCents`; tool 428-489 | source-verified |
 
-## Full trace
+## Notes
 
-- Public tool: `repair_machine`.
-- Engine mutation: `applyIdempotentRepair` -> `withRecomputedResale`.
-- Scheduler/Night: `completeReadyRepairs` clears `outOfService`.
-- Observation: quote breakdown, `partsStatus`.
-- Ledger/NAV: one repairs/cash posting.
-
-## Source-verified specifics
-
-- Repair NAV gain uses the same haircut/hours basis as scoring, so a repair cannot mint NAV.
-
-## Gaps
-
-- None material.
+No defect found; a harvest breakdown lands in the peak parts window.

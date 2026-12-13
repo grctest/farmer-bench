@@ -1,46 +1,22 @@
-# Stage 9 - Interaction with storage/handling
+# Stage 9 - Interaction with storage/handling and the enterprise it serves
 
-## Stage question
+**Verdict: Fully functional** (source-verified).
 
-Does the truck link field, bin and elevator; does `storageCapacityAvailable` gate an over-full bin; do wet holding and `safeStorageMoisture` apply on arrival; does a 500 bu/h dryer at 0.02 gal/bu/point with heat damage only above 60 C reach persisted lot quality; does a bin/silo failure add 0.25 spoilage; and is `hire_contractor` hauling a genuine fallback with no grain from a haul that never ran?
+## Required trace
 
-## Gate verdicts
+| Element | Exact source symbol | Evidence |
+|---|---|---|
+| Bin free capacity gates an unload | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `#storedQuantityInStructure`; `src/farmbench/tools/registry/machinery-logistics.ts` (`unload_grain`, `TANK_CAPACITY`) | source-verified |
+| Elevator receiving resolves to the elevator structure | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` (`ELEVATOR_RECEIVING_STRUCTURE_ID`) | source-verified |
+| Handling fee posted per bushel | `src/farmbench/engine/elevator.ts#ELEVATOR_HANDLING_CENTS_PER_BU`, `#handlingFeeCents`; `applyHaulWorkOrder` (`storage`/`cash`) | source-verified |
+| Safe-storage moisture on arrival | `src/farmbench/engine/drying.ts#safeStorageMoisture` | source-verified |
+| Trailer carryover blocks a mixed load until cleanout | `src/farmbench/engine/crop-haul.ts#trailerCarryoverBlocked`, `#TRAILER_CARRYOVER_DOCK_RATE`, `#TRAILER_BED_CLEANOUT_COST_CENTS` | source-verified |
+| Pest-contaminated lot refused at haul | `src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate` | source-verified |
+| No grain arrives from a haul that never ran | `applyHaulWorkOrder` returns `HAUL_SOURCE_UNAVAILABLE` when the lot has no bushels and posts no received lot | source-verified |
+| Contractor hauling fallback | `src/farmbench/tools/registry/machinery.ts` (`get_contractor_market`), `src/farmbench/engine/equipment-acquisition.ts#contractorHireCents` | source-verified |
 
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `haul_load`, `store_grain`, dryer and contractor tools. |
-| Reachable | Pass | source-verified | Opening bin and dryer path. |
-| Executed | Pass | source-verified | Haul settles; storage/dryer mutate lots. |
-| Effective | Pass | source-verified | Moisture, spoilage and quality persist. |
-| Observable & recoverable | Pass | source-verified | `TANK_CAPACITY`, dryer notices. |
-| Settled & durable | Pass | source-verified | Persisted lot quality. |
-| Repeatable & economical | Pass (technical) | source-verified | Deterministic receipt id. |
+## Notes
 
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Bin capacity | `src/farmbench/engine/storage-logistics.ts:754`; `registry/storage.ts:922` | source-verified | Wired |
-| Safe moisture | `src/farmbench/engine/drying.ts:93`; `registry/storage.ts:1740` | source-verified | Wired |
-| Wet holding | `storage-logistics.ts:788` | source-verified | Wired |
-| Dryer capacity/heat damage | `drying.ts` dryer path; `registry/storage.ts` | source-verified | Wired |
-| Bin prep spoilage | `storage-logistics.ts:666` (`binPrepSpoilageMultiplier`) | source-verified | Wired |
-| Contractor fallback | `src/farmbench/engine/equipment-acquisition.ts:115` | source-verified | Wired |
-| Grain only from a real haul | `applyHaulWorkOrder` requires the lot | source-verified | Wired |
-
-## Full trace
-
-- Public tool: `haul_load`, `store_grain`, `manage_storage` (action `dry_batch`), `hire_contractor`.
-- Handler: haul settles into the elevator or bin; storage checks capacity and moisture.
-- Engine mutation: lot moisture/quality/structure.
-- Scheduler/Night: wet-holding clock and spoilage advance.
-- Observation: storage status and dryer notices.
-- Ledger/NAV: handling/drying fees; lot value.
-
-## Source-verified specifics
-
-- The dryer is a real bottleneck: a second truck can deliver faster than a 500 bu/h dryer processes wet grain, so the extra capital may not pay.
-
-## Gaps
-
-- `loadGrainHandlingCatalog` resolves crop handling profiles, not receiving assets.
+- The haul is single-shot per order: `haulReceiptLotId(order.id)` plus `hasHaulReceipt` make the received lot id the persisted idempotency key, so both completion paths cannot mint two tickets.
+- The received lot carries quality facts (moisture, test weight, grade, storage quality, heat damage, DON/Fusarium, germination, bruise/bird/sprout damage) so settlement prices the same grain that left the farm.
+- Dryer capacity and heat damage are audited under the grain-dryer entity; here the truck only depends on the receiving structure and the handling profile.

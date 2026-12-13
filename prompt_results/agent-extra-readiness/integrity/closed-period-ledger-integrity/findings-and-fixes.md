@@ -1,61 +1,115 @@
-# Findings and fixes - closed-period ledger integrity
+# Findings and fixes - closed-period ledger integrity (re-run)
 
-Ranked Critical / High / Medium / Low. Counts: Critical 0, High 1, Medium 1, Low 1.
+Fresh audit of current source. Ranked Critical/High/Medium/Low. Evidence class: source-verified
+(file:line) unless noted. No runtime probe was authorized by the re-run rules.
 
-## FB12-H1 - `close_period` immediately unseals the ledger, so post-close mutations are accepted
+Summary: Critical 0, High 1, Medium 0, Low 4.
 
-- Severity: High
-- Evidence class: source-verified
-- Re-verified: `finance-tax.ts:412` (marker guard), `:419-424` (`closePeriod` then `{ ...ledger, closed: false }`), `:426-432` (stores the unsealed ledger), `ledger.ts:160-164` (closed guard), `:502-549` (`closePeriod` returns `closed: true`), and `tests/unit/engine/ledger.test.ts:57-66` (helper-only test) - source-verified in the enhancement pass.
-- File/symbol: `src/farmbench/tools/registry/finance-tax.ts#close_period` (lines 419-428); `src/farmbench/engine/ledger.ts#closePeriod` (lines 502-549), `#postLedgerEntry` (lines 160-164)
-- Why: `closePeriod` correctly returns a ledger with `closed: true` and `closedAtTick`, and `postLedgerEntry` correctly refuses to post when `ledger.closed === true`. But the tool that is supposed to seal the period does `const postableLedger = { ...ledger, closed: false };` and stores `postableLedger` in state (`finance-tax.ts:424-428`). The only remaining protection is the `period_closed:${yearIndex}` string in `programsState.applications`, which prevents a second close but does not block any actual posting. Every subsequent cash, expense, loan or night-settlement posting therefore mutates the "closed" period. The unit test `tests/unit/engine/ledger.test.ts:57-66` passes because it exercises the helper directly and never the tool.
-- Exact fix: store the ledger with `closed: true` (remove the `postableLedger` reset). Then decide the operating policy: either (a) open the next period explicitly (a `open_period`/year-rollover that clears `closed` and resets income/expense accounts), or (b) keep posting to a separate open period while the closed one stays immutable. Add a tool-level regression test: invoke `close_period`, then invoke a posting tool, and assert the posting is rejected (or routed to the new period).
-- Positive regression scenario: close the period, then attempt `sell_crop`/`pay_expense`; expect a `PERIOD_CLOSED` rejection and an unchanged closed ledger.
-- Negative regression scenario: before closing, a normal sale posts and balances; after an explicit year rollover, postings succeed again in the new period.
-- Improved fix (enhancement pass): valid direction, but incomplete as written. Nothing in current source reopens a closed ledger - `ledger.closed` is only ever set to `true` (`ledger.ts:529,547`) and the sole `closed: false` is this tool (`finance-tax.ts:424`) - so storing `closed: true` without adding the reopen path in the same change would make every later posting throw `TypeError` from `postLedgerEntry`, including night settlement, turning the rest of the season into harness errors. Land the `open_period`/year-rollover (or the separate-open-period design) together with the seal, and add a regression that a posting after close is rejected with a structured envelope (not an uncaught `TypeError`) while night settlement after the reopen still succeeds.
+---
 
-## FB12-M1 - No persistent closed-period status is surfaced to the agent
+## LED-01 - `close_period` reopens the ledger immediately, so a closed period is mutable
 
-- Severity: Medium
-- Evidence class: source-verified
-- Re-verified: `finance-tax.ts:459-473` (`get_balance_sheet` returns only the balance-sheet report plus trial balance), `finance.ts:1078-1119` (`get_credit_status` is credit-only) - source-verified in the enhancement pass.
-- File/symbol: `src/farmbench/tools/registry/finance-tax.ts#get_balance_sheet` (459-473); `src/farmbench/tools/registry/finance.ts#get_credit_status` (1078+)
-- Why: After a close, the only signal is a transient `PERIOD_CLOSED` notice (`finance-tax.ts:433-443`). `get_balance_sheet` returns the balance sheet and trial balance but not `ledger.closed` or `closedAtTick`, and `get_credit_status` reports credit data only. Combined with FB12-H1 (the flag is cleared), an agent can never observe whether a period is sealed, nor confirm that a post-close mutation was rejected. The prompt's "observable/recoverable" gate fails.
-- Exact fix: add `periodStatus: { yearIndex, closed, closedAtTick, closedPeriods }` to `get_balance_sheet` (and the close response), and keep `closed: true` so the value is meaningful. If multiple periods are supported, persist a list of closed period watermarks.
-- Positive regression scenario: after closing year 0, `get_balance_sheet` reports `closed: true, closedAtTick` and a post-close attempt returns an error code the report reflects.
-- Negative regression scenario: before any close, the report shows `closed: false` and normal postings succeed.
+- **Severity:** High
+- **File/symbol:** `src/farmbench/tools/registry/finance-tax.ts#close_period`;
+  `src/farmbench/engine/ledger.ts#closePeriod`, `#postLedgerEntry`
+- **Live-caller chain:** `close_period` invoke (`finance-tax.ts:380-430`) -> `closePeriod`
+  (`:392`) -> `postLedgerEntry` (closing entries). The only live caller of `closePeriod` in
+  `src/farmbench` is this tool. Later postings from Night settlement and every finance tool call
+  `postLedgerEntry` with the returned ledger.
+- **Why:** `closePeriod` returns `closed: true` with `closedAtTick` (`ledger.ts:545-600`), and
+  `postLedgerEntry` rejects a closed ledger (`:160-164`). But the tool stores
+  `{ ...ledger, closed: false }` (`finance-tax.ts:397`, persisted `:399-401`), so the close
+  seals nothing; the `period_closed:<year>` marker only prevents a second close
+  (`:383-390`, `:402-405`). This contradicts `lat.md/finance.md:15` ("Closing a period freezes
+  further postings") and strands post-close income/expense outside retained earnings forever.
+- **Exact fix:** keep a watermark instead of resetting the boolean. For example, have
+  `postLedgerEntry` reject when `ledger.closedAtTick !== undefined && clock.ticks <= ledger.closedAtTick`,
+  have `closePeriod` record the watermark without preventing a later period, and stop clearing
+  `closed` in `close_period`. If the soft close is intended, return the sealed ledger in state
+  and start the next period on a fresh ledger carrying balances forward - and update
+  `lat.md/finance.md` to remove the freeze guarantee.
+- **Positive regression scenario:** a dispatcher test calls `close_period`, then a posting tool
+  at the same tick; the post is rejected (or lands in a new open period with a tick above the
+  watermark). A `postLedgerEntry` stamped at the closed tick throws.
+- **Negative regression scenario:** a posting at a later tick succeeds, Night settlement
+  continues, and `tests/unit/engine/ledger.test.ts:57-66` stays green.
 
-## FB12-L1 - Closed-period idempotency is keyed in the program-applications namespace
+---
 
-- Severity: Low
-- Evidence class: source-verified
-- Re-verified: `finance-tax.ts:410-417` (marker written into `programsState.applications`) and its consumers `finance.ts:1089-1094` (`creditRatingFromApplications`, `commercialDenialOnRecord` both scan the same array) - source-verified in the enhancement pass.
-- File/symbol: `src/farmbench/tools/registry/finance-tax.ts` lines 410-417
-- Why: The `period_closed:${yearIndex}` marker is pushed into `programsState.applications`, the same array used for real program participation and credit-rating inputs (e.g. `creditRatingFromApplications`, `commercialDenialOnRecord` in `finance.ts`). This couples ledger lifecycle to program bookkeeping and could confuse code that parses application strings.
-- Exact fix: move the marker to a dedicated ledger field (e.g. `closedPeriods: number[]` on `LedgerState`) or a dedicated state seam, and read that instead of scanning applications.
-- Positive regression scenario: a period closes once; a second close returns `ALREADY_CLOSED` based on the ledger field.
-- Negative regression scenario: unrelated program applications are not interpreted as period closures.
+## LED-02 - `get_balance_sheet` reports `closed: false` after a successful close
 
-## New findings (enhancement pass)
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/tools/registry/finance-tax.ts#get_balance_sheet`
+- **Why:** `periodStatus.closed` is `state.ledger.closed === true` (`finance-tax.ts:450-455`),
+  always false after `close_period` because of LED-01. The agent sees `closed: false` next to a
+  non-empty `closedPeriods` and a `close_period` response that only carried `closedAtTick`.
+- **Exact fix:** report the close from the persisted marker or watermark
+  (`closedPeriods.includes(yearIndex)` / `closedAtTick !== undefined`), and include
+  `closed: true` in the `close_period` response.
+- **Positive regression scenario:** after `close_period`, `periodStatus.closed` is true for that
+  year and the response contains `closed: true`.
+- **Negative regression scenario:** before any close both report false/empty and the trial
+  balance is unchanged.
 
-None. The close tool, the ledger guard, the reopen surface and the report consumers were re-read; no additional defect met the source-verified evidence standard.
+---
 
-## Enhancement pass summary
+## LED-03 - Duplicate once-key short-circuits before the closed check
 
-| Finding | Original | Disposition | Notes |
-| --- | --- | --- | --- |
-| FB12-H1 close_period unseals the ledger | High | Confirmed | Same lines; fix improved - a reopen path must ship with the seal or later postings throw. |
-| FB12-M1 no persistent closed status surfaced | Medium | Confirmed | `get_balance_sheet`/`get_credit_status` still omit `closed`/`closedAtTick`. |
-| FB12-L1 close marker in program applications | Low | Confirmed | Marker and its consumers unchanged. |
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/engine/ledger.ts#postLedgerEntry`
+- **Why:** the `onceKey` check (`ledger.ts:154-159`) returns before the `ledger.closed`
+  rejection (`:160-164`). A repeated once-keyed call against a closed ledger returns the closed
+  ledger as success, so callers cannot distinguish "already posted" from "posted now", and the
+  closed invariant is not uniformly enforced.
+- **Exact fix:** move the closed check before the `onceKey` check, or return a typed
+  `{ ledger, posted: false }` so callers see the no-op.
+- **Positive regression scenario:** a second once-keyed post against a closed ledger throws the
+  period-closed error.
+- **Negative regression scenario:** a second once-keyed post against an open ledger is still a
+  no-op with no duplicate posting.
 
-Counts: confirmed 3, corrected 0, invalidated 0, new 0. Overall verdict unchanged (**Partially functional**).
+---
 
-<!-- closure-pass:start -->
-## Closure pass
+## LED-04 - `closePeriod` can seal an unbalanced ledger without checking
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| FB12-H1 `close_period` immediately unseals the ledger | High | BY-DESIGN | `lat.md/tool-catalog.md:31` documents "keeping the ledger postable thereafter via an application marker"; `tools/registry/finance-tax.ts:397-401` stores `closed:false` and `engine/ledger.ts:502-549` has no reopen path. |
-| FB12-M1 no persistent closed-period status surfaced to the agent | Medium | OPEN | `tools/registry/finance-tax.ts:438-445` (`get_balance_sheet`) still omits `closed`/`closedAtTick`/closed periods and `tools/registry/finance.ts:1090-1119` (`get_credit_status`) is credit-only. |
-| FB12-L1 closed-period idempotency keyed in the program-applications namespace | Low | BY-DESIGN | `lat.md/tool-catalog.md:31` specifies an application marker; `tools/registry/finance-tax.ts:383-385,403` implement it, and `engine/credit.ts:457-475` only reads `credit_rating:` entries, so the marker is not misparsed. |
-<!-- closure-pass:end -->
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/engine/ledger.ts#closePeriod`
+- **Why:** with no income/expense balances it returns `{ ...ledger, closed: true, closedAtTick }`
+  (`ledger.ts:580-582`) without `assertLedgerBalanced`. A corrupt incoming ledger would be
+  sealed as-is; the posting path does assert.
+- **Exact fix:** call `assertLedgerBalanced(ledger)` at the start of `closePeriod` (or before the
+  no-entry return).
+- **Positive regression scenario:** closing a deliberately unbalanced ledger throws.
+- **Negative regression scenario:** closing a balanced ledger produces the same posting and
+  watermark.
+
+---
+
+## LED-05 - No test covers the tool-level post-close path
+
+- **Severity:** Low
+- **Evidence class:** committed-artifact
+- **File/symbol:** `tests/unit/engine/ledger.test.ts:57-66`;
+  `tests/property/engine/ledger.test.ts:100-140`;
+  `src/farmbench/tools/registry/finance-tax.ts#close_period`
+- **Why:** the tests exercise `closePeriod` + `postLedgerEntry` directly, where the seal holds.
+  Nothing tests the `close_period` tool, so the `closed: false` reset (LED-01) is invisible to
+  the suite.
+- **Exact fix:** add a dispatcher-level test: open a session, invoke `close_period`, then a
+  ledger-posting tool, and assert the intended outcome from LED-01.
+- **Positive regression scenario:** the test fails on current code because the post-close
+  posting is accepted.
+- **Negative regression scenario:** the existing ledger unit/property tests remain green.
+
+---
+
+## Confirmed good (not re-reported)
+
+- `postLedgerEntry` validates entries and asserts balance on every accepted posting
+  (`ledger.ts:146-256`, `604-623`).
+- `assertLedgerBalanced` has live callers: `ledger.ts:255`, `invariants.ts:1138`,
+  `scripted.ts:1380`, plus public exports.
+- `trialBalanceCents` feeds the agent-visible `close_period` and `get_balance_sheet` payloads
+  (`finance-tax.ts:428`, `455`).
+- Period close moves P&L into retained earnings without touching cash
+  (`tests/property/engine/ledger.test.ts:100-140`).

@@ -1,116 +1,100 @@
-# Findings and fixes
+# Findings and fixes - input bulk-buyer farmer
 
-Ranked Critical / High / Medium / Low. No Critical or High findings were
-source-verified. Runtime not re-probed.
+Ranked, source-verified against current `src/farmbench`. No runtime probe.
+
+Counts: **Critical 0, High 1, Medium 3, Low 4**.
+
+Prior-review note: IB-01 (shocks in standard) and IB-02 (inventory carry wired into the finance Night) were re-checked and hold (`src/farmbench/engine/systems.ts:88-112`; `src/farmbench/engine/finance-system.ts:64-113`, `:200`). IB-03 is **not** reproduced: `chemical_dealer` and `fuel_terminal` now publish non-empty `bulk_discounts` in `src/farmbench/catalog/data/products/manifest.json`. IB-04 and IB-05 are re-confirmed below as F-03 and F-07.
 
 ---
 
-## IB-03 (Medium -> Low)
+## High
 
-- **Severity:** Low (was Medium)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/catalog/data/products/manifest.json`
-  (`chemical_dealer` at line 80 with `"bulk_discounts": []` at 84; `fuel_terminal`
-  at 100 with `[]` at 104); consumed by
-  `src/farmbench/engine/input-market.ts#placeInputOrder` (tier lookup at 669).
-- **Why:** bulk chemical and bulk diesel buys through `order_input` receive no
-  supplier bulk discount, so the "buy in bulk" edge is missing for two of the
-  three input families the persona targets.
-- **Exact fix:** publish realistic `bulk_discounts` tiers for `chemical_dealer`
-  and `fuel_terminal` in `manifest.json` (e.g. 2% ≥ 500 units, 5% ≥ 1,000 units),
-  mirroring the yard-fuel tiers, and validate them through the existing
-  `products.ts:313` loop.
-- **Positive regression:** order ≥ 1,000 units of a chemical from
-  `chemical_dealer` → `discountCents > 0` and cost < gross.
-- **Negative regression:** order 1 unit → `discountCents === 0`.
+### F-01 - Delivered and ordered diesel is ungraded, so machines refuse to burn restocked yard fuel
 
-Re-verified: `manifest.json:80-88` (`chemical_dealer`, empty at 84) and `manifest.json:100-108` (`fuel_terminal`, empty at 104); tier selection at `src/farmbench/engine/input-market.ts:669-671` (source-verified).
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/machinery-logistics.ts#refuel` grade refusal (`machinery-logistics.ts:1040-1075`), `#persistedFuelGrade` (`:1450-1475`); `src/farmbench/engine/machinery-system.ts#deliverDueFuel` (`machinery-system.ts:1140-1210`); `src/farmbench/engine/input-market.ts#deliverDueInputOrders` (`input-market.ts:1080-1100`); `src/farmbench/engine/scenario.ts:611`.
+- Why: the only writer of `fuelGrade` on a diesel lot is the opening scenario (`fuelGrade: 'summer'`). Yard deliveries (`fuel_delivery`) and diesel bought through `order_input` are created as plain lots with no grade. `refuel` with a machine refuses to draw any ungraded lot, so after the opening graded stock is consumed the yard can never be used for machine refuelling again - the persona's "keep the yard tank full" strategy becomes a dead end, and a bulk winter blend cannot be obtained at all (only the elevator pump's caller-labelled winter purchase works).
+- Exact fix: stamp `fuelGrade` (and contamination) on every diesel lot created by delivery, using the ordered grade (default summer, winter when the pump/order specifies it), and let `order_input`/`refuel` accept and persist a winter grade. Alternatively, make the yard refuel path settle grade from the delivery record rather than refusing.
+- Positive regression: after burning the opening stock, a yard delivery of summer diesel can refuel a machine, and a winter delivery stamps `winterDiesel`.
+- Negative regression: a truly ungraded legacy lot is still refused with `enablingTool: 'get_inventory'`, and no caller label can winterise summer stock.
 
-Correction (severity and scope): the edge is not missing for two of the three families. `coop_standard` publishes 4%/7%/10% tiers at 10/25/50 units and also supplies `crop_protection` and `fertilizer` (`manifest.json:49-74`), and bulk diesel's primary yard path has its own 2%/5% tiers (`src/farmbench/engine/fuel-pricing.ts:15-18`). The gap is confined to orders routed through `chemical_dealer` and to `order_input` diesel from `fuel_terminal` - a catalog inconsistency, not a dead family-wide capability. The fix remains valid.
+---
 
-## IB-04
+## Medium
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/input-market.ts#placeInputOrder`
-  (call at 770-774), `#macroCouplingReadout` (69-83),
-  `#macroAdjustedUnitPriceCents` (119-142), `#MACRO_COUPLING_BETAS` (59-66).
-- **Why:** `energyMovePct` is never passed (defaults to 0) and the readout hard-
-  codes `energyMovePct: 0`, so the energy beta (diesel 0.6, fertilizer 0.25) never
-  affects a quote. The agent's macro timing signal is one-legged.
-- **Exact fix:** compute an energy move from `state.market` (or a published
-  energy index) and pass it into `macroAdjustedUnitPriceCents` at line 770; return
-  it from `macroCouplingReadout` instead of `0`.
-- **Positive regression:** with a +10% energy move, a diesel index quote is
-  higher than at 0%.
-- **Negative regression:** with a 0% energy move, the quote is unchanged from today.
+### F-02 - The winter-swap refuel charges fuel it never adds and stamps winter on a full summer tank
 
-Re-verified: `macroAdjustedUnitPriceCents` is called with three arguments at `src/farmbench/engine/input-market.ts:770-774` (the fourth defaults to 0 at `123`), and `macroCouplingReadout` returns literal `energyMovePct: 0` at `81` (source-verified).
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/machinery-logistics.ts:936-950` (`winterSwap`, `fill`), `:986-1000` (pump tank write), `:1060-1090` (yard tank write and winter stamp).
+- Why: when the tank is full, `winterSwap` charges `min(litres, capacity)` (pump) or draws up to that many litres from the yard, but writes `refuelTank(0, tankBefore, capacity) = tankBefore` - the tank contents are unchanged. It then sets `winterDiesel` and clears `coldStartRiskPct`, so a small purchase of winter stock grants full winter protection while the tank still holds summer fuel, and the purchased litres vanish.
+- Exact fix: on a winter swap, drain or account for the existing load first (credit its value or track a blend) and add only the winter litres actually purchased; stamp winter only for the share that is genuinely winter. At minimum, do not charge litres that are not added.
+- Positive regression: a 20 L winter swap on a full tank changes the tank by at most 20 L of accounted fuel and the winter stamp reflects the drawn share.
+- Negative regression: a normal partial refuel still adds exactly `min(litres, space)`.
 
-Correction (scope): the same omission exists in the shared diesel quoter `dieselQuoteCentsPerL` (`src/farmbench/engine/machinery.ts:1355-1359`), so the energy leg is dead for yard/`refuel` diesel as well, not only input orders.
+### F-03 - The energy leg of macro pricing never receives a move (IB-04)
 
-Improved fix: there is no energy ticker in `state.market` today - `commodityReferenceMovePct` reads only corn, and the source comments say the energy leg has no on-farm ticker (`src/farmbench/engine/input-market.ts:94-98`, `759-761`). Add one persisted energy reference (a catalog-published index series or a diesel-versus-base move) and a single `macroMovesFor(state)` helper consumed by both `placeInputOrder` and `dieselQuoteCentsPerL`; change `macroCouplingReadout` to take the applied `energyMovePct` as an argument so the readout cannot diverge from the quote. Additional regression: the readout echoes exactly the energy move the quote used on both the input and diesel paths.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents` (`input-market.ts:119-143`), `#macroCouplingReadout` (`:69-86`); callers `src/farmbench/tools/registry/market-input-quote.ts:120-140`, `src/farmbench/engine/machinery.ts:1511-1522`, `src/farmbench/engine/input-market.ts:1006`.
+- Why: `energyMovePct` defaults to 0 and no caller supplies it, so `MACRO_COUPLING_BETAS` energy terms (diesel 0.6, fertilizer 0.25, chemical 0.15) are inert and the readout advertises `energyMovePct: 0`. The "macro signal" the persona watches is half dead.
+- Exact fix: derive an energy reference move from state (e.g. a diesel/energy index in `state.market`) and pass it at every call site and in the readout; if no energy ticker exists yet, remove the energy beta from the readout so the agent sees no phantom signal.
+- Positive regression: an energy index move of +10% raises the diesel quote by the published 0.6 beta and the readout shows it.
+- Negative regression: with no energy reference the quote equals today's value.
 
-## IB-05
+### F-04 - Delivered fuel is floored at the 120 c/L fallback, so a macro dip never lowers the bulk price
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS`
-  (line 52), consumed at 112.
-- **Why:** `input_delivery` is excluded from the payable wall. Because input orders
-  are prepaid this is not a cash bug, but committed in-transit cash is then only
-  visible through `inputMarketObservation.inputOrdersInTransitCents`, so an agent
-  reading the obligations report can underestimate its committed cash.
-- **Exact fix:** either add a non-payable "committed in-transit" line to the
-  obligations report sourced from `inputOrdersInTransitCents`, or (if intended as
-  a payable) add `input_delivery` to `PAYABLE_SCHEDULED_KINDS`.
-- **Positive regression:** with a scheduled input delivery, the report shows the
-  committed amount.
-- **Negative regression:** with no scheduled input, the line is absent.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` (`fuel-pricing.ts:42-55`); `src/farmbench/tools/registry/machinery-logistics.ts:1300-1320`.
+- Why: `baseCentsPerL = max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)` discards a lower live quote. The persona's whole edge is buying on dips, but only upward moves (shocks) pass through. `scheduleFuelDelivery` also computes `discountCents = gross - cost` from a different base, so it can publish a negative discount.
+- Exact fix: use `dieselCentsPerL` directly (keeping the fallback only when it is undefined), and compute `grossCents`/`discountCents` from the same base as `costCents`.
+- Positive regression: a quote of 100 c/L delivers at a lower cost than at 120 c/L, and the reported discount is non-negative.
+- Negative regression: a shock-raised quote still raises the delivered cost.
 
-Re-verified: `PAYABLE_SCHEDULED_KINDS` at `src/farmbench/engine/finance/obligations-night.ts:52-57`, consumed at `112`; `input_delivery` is scheduled at `src/farmbench/engine/input-market.ts:906-919`; the in-transit helper is `1140-1144` (source-verified).
+---
 
-Fix assessment: needs improvement - the second alternative (adding `input_delivery` to `PAYABLE_SCHEDULED_KINDS`) would put an already-prepaid amount on the payable wall and double count it against `prepaid_expenses` (`input-market.ts:920-932`). Keep only the committed-in-transit line.
+## Low
 
-## IB-02 (resolved — do not re-report)
+### F-05 - Pump refuel updates cash by subtraction
 
-`inventoryCarryChargeNight` is wired into `createFinanceSystem`
-(`finance-system.ts:200`) and posts a bounded daily carry debit under active
-shocks. Confirmed at the current symbol; treat as resolved.
+- Evidence class: source-verified.
+- Exact location: `machinery-logistics.ts:1012-1020`.
+- Why: `cashCents: state.finance.cashCents - costCents` persists any cash/ledger drift; the yard path also subtracts for the delivery ledger.
+- Exact fix: `cashCents: accountBalanceCents(ledger, 'cash')` on both paths.
+- Positive regression: cash equals the ledger cash balance after a pump refuel.
+- Negative regression: an insufficient-funds call changes nothing.
 
-Re-verified: `src/farmbench/engine/finance-system.ts:64-113` (`INVENTORY_CARRY_RATE_PER_DAY = 0.0001`, cap 100,000 cents) and the call at `200` (source-verified).
+### F-06 - The 2,000 L yard cap can be exceeded through `order_input` diesel
 
-## New findings (enhancement pass)
+- Evidence class: source-verified.
+- Exact location: `machinery-logistics.ts:1221-1232` (`pendingFuelLitres` counts only `fuel_delivery`), `:1390-1400`; `input-market.ts:1080-1100`.
+- Why: diesel ordered through `order_input` arrives as an `input_delivery` lot that no yard-cap check counts, so on-hand yard diesel can pass 2,000 L.
+- Exact fix: count all diesel lots and all inbound diesel (both delivery kinds) in the capacity check, and clamp/reject deliveries that would overflow.
+- Positive regression: a yard at 1,900 L with 500 L inbound refuses a further 200 L order.
+- Negative regression: a delivery within capacity still arrives.
 
-## NEW-01 - Medium - source-verified
+### F-07 - `input_delivery` is absent from the payable wall (IB-05)
 
-**File/symbol:** `src/farmbench/engine/input-market.ts#placeInputOrder` (tier selection `669-671`; discount gate `803-811`).
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/finance/obligations-night.ts:57-62`, `:117-126`.
+- Why: upcoming prepaid input deliveries never appear in `upcomingObligationItems`. Since they are prepaid this is arguably correct for a payable list, but the agent loses one-read visibility of large scheduled arrivals and must query `get_input_market` instead.
+- Exact fix: either include `input_delivery` as informational rows labelled `prepaid` (no cash impact) or document the exclusion.
+- Positive regression: a 30-day horizon lists the scheduled input delivery as prepaid with its amount.
+- Negative regression: cash obligations are neither double-counted nor hidden.
 
-**Why:** The supplier tier is chosen from the *requested* `quantity`, but the discount is then zeroed unless the *fulfilled* quantity reaches that same tier's minimum (`803-805`). There is no fallback to a lower published tier. A partial fill (supplier stock cap at `675-680`, shock rationing at `727-739`) can therefore drop an order that still qualifies for a lower tier to a zero discount. With `coop_standard`'s 10/25/50-unit tiers, an order of 50 units filled with 20 loses the 4% tier it would have earned on a straight 20-unit order.
+### F-08 - Category caps bound one order, not on-hand plus incoming holdings
 
-**Exact fix:** After `fulfillable` is known, select the highest tier whose `minimum_units <= fulfillable` (e.g. `[...supplier.bulk_discounts].reverse().find((tier) => fulfillable >= tier.minimum_units)`), and use that tier for `bulkDiscountCents`. Keep the result echo of the applied tier so the agent sees why a partial fill changed the discount.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/input-market.ts:274-286`, `:675-690`; `src/farmbench/tools/registry/market-input-quote.ts:135-150`.
+- Why: repeated orders can hoard without limit while cash lasts, and `extendedSystems.inputMarket.stock` is one scalar shared across categories.
+- Exact fix: reject or reduce an order that would push delivered plus in-transit quantity over the category cap.
+- Positive regression: a second order above the cap is refused with `STOCK_CAP`.
+- Negative regression: a first order under the cap behaves as today.
 
-**Positive regression:** An order of 50 units partially filled with 20 still earns the 4% tier (`discountCents > 0`). **Negative regression:** A fill below the lowest tier minimum (9 units) earns no discount, and a full 50-unit fill still earns 10%.
+### F-08b - `order_input` declares `product_id` but reads only `product`/`item`
 
-## Summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 (IB-04, NEW-01) |
-| Low | 2 (IB-03, IB-05) |
-
-(Original summary: Medium 2 (IB-03, IB-04), Low 1 (IB-05). Enhancement pass: IB-03 corrected to Low; NEW-01 added at Medium.)
-
-## Enhancement pass summary
-
-| Finding | Disposition | Severity |
-| --- | --- | --- |
-| IB-03 | Corrected (severity Medium -> Low, scope narrowed) | Low |
-| IB-04 | Confirmed (scope extended to diesel quote) | Medium |
-| IB-05 | Confirmed (fix improved) | Low |
-| IB-02 | Confirmed resolved | - |
-| NEW-01 | New | Medium |
-
-Counts: confirmed 3, corrected 1, invalidated 0, new 1. Runtime not re-probed; all dispositions are source-verified.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/inputs.ts:169`; surface `src/farmbench/tools/input-schema-fallbacks.json`.
+- Why: a canonical `productId` call fails `UNKNOWN_ID` even though the schema declares the key.
+- Exact fix: read `product|item|productId|product_id`, or remove `product_id` from the surface.
+- Positive regression: `{ productId: 'diesel', quantity: 100 }` orders successfully.
+- Negative regression: an unknown id still returns `UNKNOWN_ID`.

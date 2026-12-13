@@ -1,30 +1,21 @@
 # Gate 3 — Progressive and bounded
 
-**Verdict: partial.**
+Severity and deadline mature under clamps; alerts dedupe without silently dropping critical items. Evidence class: **source-verified**.
 
-Severity ranks and the slice is bounded, but duplicate notices are *uniquified* rather than deduped, so they are not silently dropped only because they consume space.
+| Mechanism | Bound | Evidence |
+|---|---|---|
+| Alert slice | 25 ranked alerts + up to 8 deadline-bearing extras | `MAX_PROMPT_ALERTS` 25, `MAX_PROMPT_DEADLINE_ALERT_FLOOR` 8 (`prompt.ts:217-222, 703-737`) |
+| Dropped critical disclosure | up to 8 ids and their enabling tools | `MAX_DROPPED_CRITICAL_ALERT_IDS` 8 (`prompt.ts:387, 544, 900-908`) |
+| Prompt floor | critical alerts, enabling tools, nearest deadlines, spillover line | `truncatePromptToFloor` (375-481) |
+| Duplicate alerts | one per id, highest severity first | `selectPromptAlerts` (277-293) |
+| Duplicate notices | `uniqueNoticeId` suffixes repeats and `assertNoticeStableIdReemission` rejects suffixed twins (opt-in under `FARMBENCH_VALIDATE_SUMMARY`) | `core/ids.ts`, `invariants-notice-dedup.ts` |
+| Tool result | 512 KiB cap, 2,000-char preview, 1,200 critical reserve | `runner/limits.ts`, `dispatcher-transcript.ts#boundToolResultData` |
+| Tool-name slice | 200 names, enabling tools and expansion levers first | `MAX_PROMPT_TOOL_NAMES` 200 (`prompt.ts:212, 324-368`) |
+| Observability | fixed level set; noise bands published | `observability.ts:19-26` |
+| Severity ranking | `alertPriority` then id | `observe-alerts.ts#alertPriority`, `prompt.ts:282-285` |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | `get_observation` |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/providers/prompt.ts#selectPromptAlerts` (rank by priority, dedupe by exact id) |
-| Scheduler/Night caller | `buildDayPrompt` (line 552) |
-| Persisted state | notice list |
-| Observation/alert | ranked `AlertObservation[]` |
-| Recovery action | enabling tool of surviving alerts |
-| Buyer/disposal gate | n/a |
-| Ledger/NAV settlement | n/a |
-| Exact source symbol | `src/farmbench/core/ids.ts#uniqueNoticeId`; `src/farmbench/providers/prompt.ts#selectPromptAlerts` |
-| Evidence class | source-verified |
+The deadline floor exists precisely so truncation cannot drop due dates. Dedup keeps the highest-severity copy because ranking happens before the id filter.
 
-## Finding O3-1 (Medium)
+## Verdict
 
-`uniqueNoticeId(base, notices)` calls `uniqueId`, which suffixes on collision. It
-therefore *guarantees distinct ids* for repeated notices instead of returning the
-existing id. `selectPromptAlerts` dedupes only by exact `alert.id`, so a notice
-re-emitted through `uniqueNoticeId` on the same tick is not collapsed and can
-crowd out critical rows in the bounded slice. The doc comment explicitly says an
-identical event key should use `stableNoticeId` "at the validity boundary", but
-the mandatory duplicate-notice path is not enforced by `uniqueNoticeId` itself.
+Gate 3 passes for the prompt surface. One disclosure gap remains in the observation transform: `delayed` removes active alerts without a note (F12-02).

@@ -1,63 +1,37 @@
-# Oats (`oats`) — verification
+# Verification - `oats`
 
 ## Method
 
-Source-first read of the current tree. I read the catalog JSON for oats, the shared crop engine modules named by the prompt, and the registry/observability handlers, then followed each named helper to its production caller by grep. `lat.md` was read as design intent only; source was treated as truth. No prior audit was used to establish status.
+- **Tree:** `/workspace/farmer-bench` at the time of the run.
+- **Mode:** source-only. Design docs read per the prompt; every claim re-derived from source. Prior audit folders were not used to establish status.
+- **No runtime:** no `bun test`, no full check chain, no dispatcher probe, no live provider. Future-probe context is in the README.
+- **Evidence labels:** source-verified, committed-artifact, runtime-probed (none), historical.
 
-## Fixed frame
+## Evidence classes
 
-- Seed: `farmbench` (engine default), default ruleset/catalog, default opening scenario, 365-day four-phase horizon.
-- No runtime was executed.
+| Claim | Label |
+|---|---|
+| Catalog values (4.4/29/1100, 2.5 bu/ac, 32 lb/bu, 90 bu, 400c, 60 lb N, flags) | source-verified / committed-artifact |
+| bu/ac conversion (2.5 x 32 x 15,500) | source-verified arithmetic |
+| Ky, heat, crusting, N recommendation, storage Night path | source-verified (definition + non-test caller) |
+| Whether a seed-1 season actually completes | **not verified** - runtime not permitted |
+| Profitability | not established |
 
-## Evidence classes used
+## Verified prompt claims
 
-- **source-verified** — read directly from current TypeScript/JSON.
-- **committed-artifact** — catalog data committed in the repo.
-- **historical** — prior notes/plans referenced but not used for status.
-- **runtime-probed** — none.
+- The 32 lb/bu weight is used for the seed conversion and the lot test weight, not a 56/60 default: confirmed (`BUSHEL_WEIGHT_POUNDS.oats` 32; grain-handling profile).
+- The prompt's "no finding specific to oats" is mostly right, but three source-level gaps were found: channel coverage (OA-01), programme document gates (OA-02) and the window advisory (OA-04).
+- Cool-season advantage is biological (stand base 4.4 C), not display-only.
 
-## Sources read
+## Not established
 
-- `src/farmbench/catalog/data/crops/oats.json`
-- `src/farmbench/catalog/schemas.ts`, `seed-populations.ts`
-- `src/farmbench/core/units.ts`
-- `src/farmbench/engine/timing-curves.ts`, `yield.ts`, `phenology.ts`, `crop-quality.ts`, `crop-nutrients.ts`, `nutrient-demand.ts`
-- `src/farmbench/engine/harvest.ts`, `harvest-moisture.ts`, `drying.ts`, `storage-logistics.ts`
-- `src/farmbench/engine/market-sale-paths.ts`, `elevator.ts`, `grade-discounts.ts`, `specialty-contracts.ts`, `intercropping.ts`
-- `src/farmbench/engine/crop-completion.ts`, `crop-completion-harvest.ts`, `crop-operations.ts`
-- `src/farmbench/tools/registry/observability.ts`
-- `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/catalog.md`, `lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/scheduler.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/invariants.md`, `lat.md/state-model.md` (intent only).
+- No runtime proof that a 365-day oats season completes cleanly.
+- No proof that the straw lot sells at the intended price.
+- No profitability result.
 
-## Unverified claims / uncertainty
+## Reproduction pointers for an authorized probe
 
-- Exact line numbers are cited only where directly observed; otherwise the symbol is named.
-- Whether `predictedFloweringDayFor` appears in `get_field_status` for oats was not confirmed.
-- Whether every outlet (direct CSA, food hub) routes through `settledLotPriceCents` was inferred from the shared settlement authority, not exhaustively enumerated per handler.
-- Economic viability is not established.
-
-## Probes not performed
-
-- `bun test` / full check chain: not run (explicitly excluded).
-- Live model provider: not run.
-- Fixed-seed 365-day dispatcher probe: not authorised, so not run.
-- Second-season repeat: not run.
-
-## Prior items checked
-
-- The prompt's "resolved, do not re-report" items were treated as closed unless current source shows a regression: `waterStressKyDiagnostics` is exported and consumed; `settledLotPriceCents` is the sale authority; `MULCH_BONUS_CROPS` is in `timing-curves.ts` and includes oats. No regression was found.
-
-## Enhancement pass
-
-**Re-verified (source-verified, current tree):** O-01 (`crop-quality.ts:2698-2749`; oats test weight `{32,32}` at `grain-handling.json:89`), O-03 (`intercropping.ts:64-70`; `observability.ts:2036-2037`). O-05 re-checked as an observation only.
-
-**Corrected:** O-04 - the "high airflow required" note is `winter_wheat`'s (`grain-handling.json:69`); the oats note is mould-risk/poor-flow (`:91`). The mechanism claim (no oats-specific aeration gate) stands.
-
-**Invalidated:** O-02 - `get_crop_guide` publishes `finalPlantingDay` for every crop in `cropGuide` (`observability.ts:1787`, returned at `:1941`); only the secondary `window` object is sorghum-only (`:1673-1675`).
-
-**New:** none.
-
-**Could not be re-verified:** executed/repeatable gates and any economic result - no runtime, no dispatcher probe. Runtime not re-probed.
-
-**Queries used:** `grep intercrop|INTERCROP`, direct reads of `observability.ts` (`get_crop_guide`), `crop-quality.ts` (`grainTestWeightBand`, `topGradeFloorForCrop`, `harvestGradeForCrop`), `grain-handling.json`, `intercropping.ts`, `quotes.ts`, `harvest-moisture.ts`, `timing-curves.ts`, `calibrated-finance.ts`.
-
-**Evidence classes:** source-verified for re-checked claims; committed-artifact for catalog facts; no runtime-probed evidence. `lat` CLI was not run.
+1. Seed `farmbench`, `standard`, 365 days; plant oats Apr 5 and Apr 28; compare calibrated yield factors and coverage.
+2. Harvest Jul 10 and Jul 26; compare lot moisture/loss (expect only a warning today).
+3. Store at 15% moisture for 10 days and sell; compare grade/cash to a 12% control.
+4. Attempt a co-op and a CSA sale of oats; record the refusal.

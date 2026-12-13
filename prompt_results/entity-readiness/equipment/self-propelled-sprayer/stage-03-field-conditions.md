@@ -1,48 +1,39 @@
-# Stage 03 — Best and worst field conditions
+# Stage 3 - Best and worst field conditions
 
-## Stage question
+Verdict: **Partially functional** (SP-02, SP-03).
 
-Does the sprayer apply the mud/frost/forced wear multipliers, stop when grounded, debit 12 L/h from a 400 L tank, and treat high wind as a drift gate?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Night wear/fuel; drift tool |
-| Reachable | Pass | source-verified | Soil context; weather wind |
-| Executed | Pass | source-verified | Wear/fuel per order; drift at booking |
-| Effective | Pass | source-verified | Condition/fuel; drift refusal |
-| Observable & recoverable | Pass | source-verified | Status, notices, `get_drift_risk` |
-| Settled & durable | Pass | source-verified | Persisted |
-| Repeatable & economical | Pass | source-verified | Bounded |
+Wear is `min(5, hours x wearFactor x 0.1 x weatherMultiplier)` with cold wear 2 vs warm 0.5; mud >= 0.85
+is x2.5, frozen below 2 C x1.6, forced x1.5; high wind creates drift; grounding stops work; fuel
+debits 12 L/h from 400 L.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Mud ×2.5 | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` (`:172-216`) | source-verified | Confirmed |
-| Frost ×1.6 | `machinery.ts:174-179, 199-212` | source-verified | Confirmed |
-| Forced ×1.5 | `machinery.ts:186-189, 213-215` | source-verified | Confirmed |
-| Cold multiplier | `machinery.ts:181`; `src/farmbench/engine/machinery-system.ts:449-451` | source-verified | 4 / 0.5 |
-| Wear formula | `machinery.ts#applyMachineWear` (`:276-306`) | source-verified | Confirmed |
-| 12 L/h | `equipment.json:185`; `machinery-system.ts#fuelRateLPerHour` (`:770-790`) | source-verified | Confirmed |
-| 400 L tank | `equipment.json:189` | source-verified | Confirmed |
-| Fuel formula | `machinery.ts#machineFuelBurnL` (`:1458-1489`) | source-verified | Confirmed |
-| Reserve | `machinery.ts#fuelBurnAgainstReserve` (`:1399-1419`) | source-verified | 5 L |
-| Grounding | `machinery.ts:636, 705-707` | source-verified | <40 |
-| Drift tolerance | `src/farmbench/engine/application-constraints.ts:33, 43-70` | source-verified | 0.35 |
+| Claim | Evidence | Class |
+|---|---|---|
+| Wear formula | `src/farmbench/engine/machinery.ts#applyMachineWear` (301-341) | source-verified |
+| Weather multipliers | `#weatherWearMultiplier` (218-242); constants 198-214 | source-verified |
+| Cold wear factor | `src/farmbench/engine/machinery-system.ts` 454-455 (`freezing ? COLD_WEAR_MULTIPLIER : 0.5`); `COLD_WEAR_MULTIPLIER` = 4 (`machinery.ts` 206) | source-verified |
+| Grounding | `#machineGrounded` (758-761), `#GROUNDED_CONDITION` (689) | source-verified |
+| 12 L/h from catalog | `machinery-system.ts#fuelRateLPerHour` (775-794); catalog row; `#machineFuelBurnL` (1621-1652) | source-verified |
+| 400 L tank | catalog `fuel_capacity_l: 400`; `buy_machine` `catalogFuelStamp` | source-verified |
+| High wind drift gate | `src/farmbench/engine/application-constraints.ts#sprayDriftDecision` (43-70); consumed at `src/farmbench/tools/registry/field-work.ts` 391-410 | source-verified |
+| 5 L reserve | `#FUEL_TANK_RESERVE_L` (1461), `#fuelBurnAgainstReserve` (1562-1587) | source-verified |
 
-## Full trace
+## Findings
 
-- Tool: `spray_field`; work order.
-- Engine: Night wear/fuel; drift at booking.
-- Scheduler: `runTick`; activation gates.
-- Observation: status, drift readout.
-- Ledger / NAV: fuel post; resale recompute.
-- Invariants: bounded.
+### SP-02 (Low) - cold wear factor 4, not the brief's 2
+`COLD_WEAR_MULTIPLIER` = 4 (`machinery.ts` 206) vs 0.5 warm. Fix: reconcile/document.
+Positive regression: freezing pass matches the constant. Negative regression: warm wear stays 0.5.
 
-## Source-verified specifics and gaps
+### SP-03 (Medium) - no 6-exposure/year cap on cold soak
+`machinery-system.ts#applyMachineColdExposure` (2606-2700) only discounts later exposures; the
+brief's cap is not enforced. Fix: cap or document. Positive regression: the 7th exposure posts
+nothing. Negative regression: the first six post up to 8% each.
 
-- 400 L at 12 L/h ≈ 33 usable hours per tank.
-- Wind affects the drift gate rather than fuel/wear; high wind is refused with `get_drift_risk`.
-- No runtime probe.
+## Notes
+
+Full 400 L tank at 12 L/h is ~33.3 h. Mud adds 15% burn, frost 5%, forced work 10%. A high-wind
+spray is refused at the drift gate before any chemical is consumed, which is the correct
+fail-safe.

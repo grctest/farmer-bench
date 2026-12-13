@@ -1,102 +1,134 @@
-# Findings and fixes — layer hens and eggs
+# Findings and fixes - layer hens and eggs
 
-Counts: Critical 0 · High 0 · Medium 2 · Low 2.
+Severity-ranked. **Critical: 0, High: 0, Medium: 4, Low: 6.** Runtime was not re-probed; all findings are source-verified.
 
 ## Resolved since prior audit
 
-No prior audit artifacts exist under `prompt_results/consequences/animals/04-layer-hens-and-eggs/`
-(the directory was empty at start), so there is nothing to mark resolved or still-open.
+| Prior id | Disposition | Current evidence |
+|---|---|---|
+| F04-01 floor-egg degradation ignores coop temperature | **Still open** | `FLOOR_EGG_COOP_TEMP_C = 20` (`src/farmbench/engine/species-husbandry.ts:70`) is still passed to `floorEggNightPatch` (`:871-876`) instead of a persisted temperature; the warm term is `poultry.ts:746-748`. |
+| F04-02 cold-chain failure unobservable when `holdingTempC` is unstamped | **Still open** | `warm = (stored.holdingTempC ?? EGG_SAFE_STORAGE_TEMP_C) > EGG_SAFE_STORAGE_TEMP_C` (`species-husbandry.ts:1030-1032`); no egg-lot writer stamps `holdingTempC` (only crop/flower/root storage paths do). |
+| F04-03 stale `allocateSequentialShares` reference | **Still open** | Deprecated alias still at `src/farmbench/engine/livestock-reserves.ts:546-548`. |
+| F04-04 `eggChoreGrade` is module-private | **Still open** | `function eggChoreGrade` at `src/farmbench/engine/species-husbandry.ts:90`, not exported. |
 
----
+None is resolved by this run.
 
-## F04-01 — Floor-egg degradation ignores actual coop temperature
+## M-01 - Floor-egg aging ignores actual coop temperature
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/species-husbandry.ts#floorEggNightPatch:852-925` (constant passed at `:871`), `FLOOR_EGG_COOP_TEMP_C` (`:70`), consumer `src/farmbench/engine/poultry.ts#floorEggDegradationFor:731-766`.
+- **Caller chain:** Night -> `advanceSpeciesChoresNight:937` -> `floorEggNightPatch` -> `floorEggDegradationFor`.
+- **Persisted before/after:** `floorEggAgeDays`, `floorEggContaminationPct`, `productUnits` are written from a fixed 20 C regardless of the persisted `speciesDetail.brooderTempC`.
+- **Ledger/NAV effect:** indirect through lost egg units and lot value.
+- **Exact fix:** pass the herd's persisted brooder/coop temperature (`herd.speciesDetail?.brooderTempC`) or add a persisted `coopTempC` written by the ventilation path.
+- **Positive regression:** brooder 34 C, age floor eggs one night -> broken/contamination percentages strictly greater than at 20 C.
+- **Negative regression:** brooder absent or 20 C -> identical patch to today.
+
+## M-02 - Warm egg cold-chain branch is unreachable (no egg-lot `holdingTempC` writer)
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
-- **Exact file/symbol:** `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`
-  → `floorEggNightPatch` (:874) passes `FLOOR_EGG_COOP_TEMP_C` (constant `20`, :70);
-  consumed by `src/farmbench/engine/poultry.ts#floorEggDegradationFor` (:553, warm term :568-570).
-- **Why it matters:** the warm-weather acceleration branch is dead in practice: it is fed a
-  fixed 20 °C regardless of the persisted `speciesDetail.brooderTempC` or any coop
-  temperature. A hot coop therefore does not accelerate egg breakage/contamination, so the
-  advertised temperature consequence is not state-driven.
-- **Re-verified:** `FLOOR_EGG_COOP_TEMP_C = 20` (`species-husbandry.ts:70`, whose comment
-  says "no live thermometer is persisted") is passed at `:874`; the warm acceleration is
-  `WARM_WEATHER_ACCELERATION * clamp((temp - 15) / 25)` at `poultry.ts:568-570`
-  (source-verified). Both `herd.brooderTempC` and `herd.speciesDetail.brooderTempC` exist
-  as persisted seams (`state/herd-state.ts:79,314`), so the fix has a real source.
-- **Exact fix:** in `floorEggNightPatch`, replace the constant with the herd's live
-  temperature, e.g. `herd.speciesDetail?.brooderTempC ?? FLOOR_EGG_COOP_TEMP_C`, or add a
-  persisted `coopTempC` written by the brooder/ventilation path and pass it here.
-- **Positive regression:** set `brooderTempC = 34`, age floor eggs one night →
-  `floorEggBrokenPct`/`floorEggContaminationPct` strictly greater than at 20 °C.
-- **Negative regression:** at `brooderTempC = 20` (or absent), the patch equals today's
-  output exactly.
+- **File/symbol:** `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight:1030-1032`; egg lot creation `:416-443`.
+- **Caller chain:** Night egg-lot loop reads `storageQuality.holdingTempC`; the only writers are crop/flower/root storage handlers (`src/farmbench/tools/registry/storage.ts`, `crop-quality.ts`, `infrastructure-assets.ts`).
+- **Persisted before/after:** an egg lot has `storedYearIndex/storedDay` only; absence of `holdingTempC` is treated as safe, so a warm-stored lot is never haircut or spoiled.
+- **Ledger/NAV effect:** overstates egg lot value under warm storage.
+- **Exact fix:** stamp `holdingTempC` at egg-lot creation from the coop/storage temperature, or treat unknown as unknown and step the grade down instead of defaulting to safe.
+- **Positive regression:** lot stamped at 20 C, advance 7 nights -> grade `B` and `EGG_COLD_CHAIN` notice.
+- **Negative regression:** lot stamped at 5 C stays `A` until the 21-day stale step.
 
-## F04-02 — Cold-chain failure is unobservable when `holdingTempC` is unstamped
+## M-03 - Disposal compounding runs unconditionally while the design says it is opt-in
 
 - **Severity:** Medium
-- **Evidence class:** source-verified (corrected: no egg-lot writer stamps the field)
-- **Exact file/symbol:** `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`
-  egg-lot loop (:1030-1032): `warm = (stored.holdingTempC ?? EGG_SAFE_STORAGE_TEMP_C) > EGG_SAFE_STORAGE_TEMP_C`.
-- **Why it matters:** absence of a holding temperature is treated as safe, so a lot stored
-  warm but never stamped can never be haircut or spoiled. I could not verify in this
-  environment that any writer populates `storageQuality.holdingQuality`; if none does, the
-  `EGG_SAFE_STORAGE_TEMP_C` cold-chain gate is effectively unreachable for warm storage.
-- **Corrected (evidence completed):** no writer stamps `holdingTempC` on egg lots. The
-  egg lot created by `collect_eggs` writes only `storedYearIndex`/`storedDay`
-  (`species-husbandry.ts:438-441`); every `holdingTempC` writer is a crop/flower storage
-  path (`tools/registry/storage.ts:1337-1383,2456,2570`, `crop-quality.ts:906,1047`,
-  `infrastructure-assets.ts:354`). The only egg reader is `species-husbandry.ts:1031`,
-  so the warm branch is unreachable, not merely unproven. (source-verified)
-- **Exact fix:** stamp `holdingTempC` at lot creation (the egg warm/storage path) from real
-  storage or coop temperature; if genuinely unknown, treat it as unknown and downgrade rather
-  than defaulting to safe.
-- **Positive regression:** create a lot with `holdingTempC = 20`, advance 7 nights → grade `B`,
-  `EGG_COLD_CHAIN` notice.
-- **Negative regression:** lot stamped at 5 °C stays grade `A` until `EGG_STALE_DAYS`.
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/finance/lifecycle-night.ts:51`; `src/farmbench/engine/livestock-husbandry.ts:54,1674`.
+- **Caller chain:** Night finance composer -> `disposalCompoundingNight` -> `advanceDisposalCompounding`.
+- **Persisted before/after:** undisposed death -> `fines` debit, `cash`/`accounts_payable` credit, key settled, possible enteric disease.
+- **Ledger/NAV effect:** cash/payable and herd value.
+- **Exact fix:** guard on the persisted flag and publish the preview otherwise, or delete the dead flag and correct the doc. One shared owner across the animal audits.
+- **Positive regression:** flag unset -> no `fines` entry, preview positive.
+- **Negative regression:** flag set -> one keyed charge, no repeat.
 
-## F04-03 (Low, corrected) — Stale symbol reference `allocateSequentialShares`
+## M-04 - Multi-carcass compounding prices every death at the newest death's lateness
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock:1575-1580`; `#advanceDisposalCompounding:1683-1703`.
+- **Caller chain:** finance Night -> stale clock -> charge -> all keys settled.
+- **Persisted before/after:** deaths at ordinals 10 and 100 -> charge from 100, both keys marked.
+- **Ledger/NAV effect:** older carcass charge understated forever.
+- **Exact fix:** price each outstanding death by its own lateness and key; publish per-death preview.
+- **Positive regression:** 90-day-apart deaths -> oldest lateness priced, each key once.
+- **Negative regression:** single death unchanged.
+
+## L-01 - No age-driven shell-quality decay
 
 - **Severity:** Low
 - **Evidence class:** source-verified
-- **Exact file/symbol:** prompt/audit map cites `livestock-reserves.ts#allocateSequentialShares`;
-  the file exports both `allocateProportionalShares` (`src/farmbench/engine/livestock-reserves.ts:513`)
-  and `allocateSequentialShares` as a deprecated alias (`:546-548`).
-- **Correction:** the original claim "the file only exports allocateProportionalShares" and
-  "a stale name ... sends readers to a non-existent symbol" is wrong: the alias exists at
-  `livestock-reserves.ts:548` (`export const allocateSequentialShares = allocateProportionalShares`),
-  marked `@deprecated` at `:546-547`. The real issue is that the design map names a
-  deprecated alias whose behaviour is proportional, not id-ordered.
-- **Why it matters:** a reader trusting the old name expects id-order preference; the
-  implementation shares scarce feed/water pro-rata.
-- **Exact fix:** update the reference to `allocateProportionalShares`; keep the alias only
-  for compatibility.
-- **Positive regression:** grep for the cited symbol finds the live allocator.
-- **Negative regression:** a caller importing the old name still gets the proportional result.
+- **File/symbol:** `src/farmbench/engine/poultry.ts#layerLayMultiplier:642-655`; `advanceLayerProgramNight:845-860`.
+- **Caller chain:** Night layer program and daily production factor.
+- **Persisted before/after:** `shellQualityPct` stays at 96 for the flock's life except a forced molt (-6 then +4 recovery).
+- **Ledger/NAV effect:** egg grade cannot decay from a long lay cycle; only molt can move it.
+- **Exact fix:** decay shell quality with batch age on the published curve and let a molt recover it.
+- **Positive regression:** 400-day-old flock has shell below a fresh flock's.
+- **Negative regression:** fresh flock stays 96.
 
-## F04-04 — `eggChoreGrade` is module-private despite being a cited symbol
+## L-02 - `eggChoreGrade` is module-private despite being the settled grade authority
 
 - **Severity:** Low
 - **Evidence class:** source-verified
-- **Exact file/symbol:** `src/farmbench/engine/species-husbandry.ts#eggChoreGrade` (:90) is
-  declared `function eggChoreGrade(...)`, not `export function`.
-- **Why it matters:** it is the settled grade authority for egg lots, but it cannot be imported
-  or validated externally; docs that link it as a public symbol are misleading.
-- **Exact fix:** either `export` it, or update references to describe it as internal with
-  `performSpeciesChore` as the public entry point.
-- **Positive regression:** the grade for a flock with shell <80 is `B` and range housing is
-  `free-range A`.
-- **Negative regression:** a confinement flock with shell ≥80 grades `A`, not `free-range A`.
+- **File/symbol:** `src/farmbench/engine/species-husbandry.ts#eggChoreGrade:90`.
+- **Caller chain:** `performSpeciesChore:400`.
+- **Persisted before/after:** none; it cannot be imported or validated externally.
+- **Ledger/NAV effect:** none directly.
+- **Exact fix:** export it or document it as internal with `performSpeciesChore` as the public entry.
+- **Positive regression:** shell <80 -> grade `B`; range housing -> `free-range A`.
+- **Negative regression:** confinement shell >=80 -> `A`.
 
-## Enhancement pass summary
+## L-03 - Deprecated allocator alias remains the name used by design text
 
-| ID | Original severity | Disposition | Note |
-|---|---|---|---|
-| F04-01 | Medium | Confirmed | Constant 20 C at `species-husbandry.ts:70,874`; warm term `poultry.ts:568-570` |
-| F04-02 | Medium | Corrected | No egg-lot writer stamps `holdingTempC`; warm branch unreachable |
-| F04-03 | Low | Corrected | Alias exists (deprecated) at `livestock-reserves.ts:548` |
-| F04-04 | Low | Confirmed | `eggChoreGrade` private at `species-husbandry.ts:90` |
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/livestock-reserves.ts:546-548`.
+- **Caller chain:** none; the live call uses `allocateProportionalShares` at `:679`.
+- **Persisted before/after:** none.
+- **Ledger/NAV effect:** none.
+- **Exact fix:** update references; keep the alias for compatibility.
+- **Positive regression:** a shortfall shares the same coverage fraction across heads.
+- **Negative regression:** an old import still gets the proportional result.
 
-Counts: confirmed 2 / corrected 2 / invalidated 0 / new 0. Runtime was not re-probed;
-all dispositions are source-verified.
+## L-04 - Donation omits the herd withdrawal probe
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/tools/registry/community.ts:1461-1465`.
+- **Caller chain:** `donate` -> `lotConsumptionBlock` without `withdrawalActive`.
+- **Persisted before/after:** withdrawn egg lot donated; standing rises.
+- **Ledger/NAV effect:** no cash mint; standing neutralized in NAV.
+- **Exact fix:** pass the aggregate withdrawal or lot probe.
+- **Positive regression:** withdrawn lot -> residue hold refusal.
+- **Negative regression:** clean lot unchanged.
+
+## L-05 - Shared-water contact factor is unreachable
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/livestock-disease.ts#withinHerdContactFactor:48-64`; call `src/farmbench/engine/livestock-tick.ts:1108-1137`.
+- **Caller chain:** tick -> `advanceHerdDisease` without `sharedWater`.
+- **Persisted before/after:** prevalence grows as if water were shared.
+- **Ledger/NAV effect:** none directly.
+- **Exact fix:** pass a trough-layout flag or delete the dead parameter.
+- **Positive regression:** separate waterers -> 0.75 factor.
+- **Negative regression:** shared waterer unchanged.
+
+## L-06 - Per-head hunger/thirst tiers are never published
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/livestock-reserves.ts#herdDetailNutritionStatus:840`, `#nutritionShareAlerts:867`.
+- **Caller chain:** none in `src`.
+- **Persisted before/after:** no state change; observation omits the tier roll-up.
+- **Ledger/NAV effect:** none directly.
+- **Exact fix:** surface from herd observation and merge the alerts.
+- **Positive regression:** starving flock -> high severity alert with ids.
+- **Negative regression:** fed flock -> no alert.

@@ -1,38 +1,23 @@
-# Stage 6: Coverage cap
+# Stage 6 — Coverage cap
 
-Push a pass past `WORK_ORDER_MASK_CELL_CAP`: does coverage return null with a logged fallback rather than silently claiming full cover?
+Question: push a pass past `WORK_ORDER_MASK_CELL_CAP`; does coverage return null with a logged fallback rather than silently claiming full cover?
 
-Verdict: **Partially functional.**
+## Source evidence
 
-## Evidence matrix
+- `WORK_ORDER_MASK_CELL_CAP = 100_000` cells and `WORK_ORDER_MASK_RUN_CAP = 512` merged runs (`src/farmbench/engine/scheduler/work-orders.ts:888-890`).
+- `coverageGridForOrder` (`work-orders.ts:924-971`) synthesizes a square grid from `order.acres` at `order.coverage.cellM` (default 10) and returns `null` when `grid.cells > WORK_ORDER_MASK_CELL_CAP`.
+- In `advanceWorkOrder`, a `null` grid enters the else branch (`work-orders.ts:1294-1300`): it emits the stable note `[work-orders] mask cap exceeded; falling back to permille bands` through `onNote` and sets `doneRuns = permilleBandsForProgress(zones, zoneProgress)`.
+- The live scheduler passes a sink that turns the note into a `WORK_ORDER_MASK_FALLBACK` effect (`scheduler/index.ts:1112-1123`), and `applyEffects` commits `emit` effects as notices (`src/farmbench/engine/effects.ts:165-180`).
+- Over the run cap (`encoded.length > WORK_ORDER_MASK_RUN_CAP`) the same note fires and the same fallback is used (`work-orders.ts:1280-1285`).
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `WORK_ORDER_MASK_CELL_CAP` (`work-orders.ts:875`). |
-| Reachable | Yes | `coverageGridForOrder` (`:923-959`), `advanceWorkOrder` (`:1219-1272`). |
-| Executed | Yes | Every zoned advance. |
-| Effective | Partial | Returns `null` over the cap and falls back to permille bands; progress stays acres-exact. |
-| Observable/recoverable | Partial | `WORK_ORDER_MASK_FALLBACK` emitted to the effect stream (`scheduler/index.ts:1043-1049`). |
-| Settled/durable | Yes | `doneRuns` persisted (`work-orders.ts:1275-1291`). |
-| Repeatable/economical | Yes | Deterministic. |
+## The 1 m consequence
 
-## Per-stage trace
+At 1 m a field of `A` acres has about `A × 4046.86` cells. The cap is reached at ~24.7 acres. Most shipped fields are larger, so at 1 m the true mask path is unavailable and the permille fallback is the normal case, not an edge case.
 
-- Tool/schema: zoned work order.
-- Registration/availability: `coverageGridForOrder`.
-- Handler: synthesizes a square grid from `order.acres` at `order.coverage.cellM` (default 10) and returns null when `grid.cells > 100,000` (`:930-958`).
-- Engine mutation: `doneRuns` permille bands (`:1271`).
-- Scheduler/Night caller: `scheduler/index.ts:1038-1052`.
-- Persisted state/invariants: `assertCoverageInvariants` (`:1292`).
-- Observation/alert: effect `WORK_ORDER_MASK_FALLBACK`.
-- Ledger/NAV: none.
-- Source symbol: `engine/scheduler/work-orders.ts#coverageGridForOrder`.
-- Evidence class: source-verified; no probe.
+Also, the cap is checked against the synthetic square grid, not the field's real geometry, unless `coverageGeometryFromFieldEnabled` is passed with geometry (`work-orders.ts:1234-1250`); live `advanceWorkOrder` callers do not pass `coverageOptions` (`scheduler/index.ts:1112`), so the check is approximate.
 
-## Arithmetic for 1 m
+## Assessment
 
-`cellM` is 1 only if the caller passes it; `planForZoneRequest` defaults to 10 (`registry-work-order-zones.ts:257-260`). For 40 acres at 1 m: area = 161,874 m², square side ≈ 402.3 m, so `cells ≈ 162,409 > 100,000` → **null**. The 1 m mask is usable only up to ≈24.7 acres. The opening field is 40 acres, so a 1 m coverage request always falls back.
+It does not silently claim full cover: progress stays acres-exact, runs fall back to permille bands and the note is emitted. But at 1 m the degradation is the default, not an exception.
 
-## Leak check
-
-The fallback does not claim full cover: `doneAcres` and `zoneProgress` remain authoritative and `doneRuns` are permille bands derived from progress (`:1202`, `:1271`). So "silently claiming full cover" does not happen. The cap is a honest fallback, but it makes the 1 m mask unreachable.
+Runtime behavior: **not re-probed**.

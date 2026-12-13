@@ -1,35 +1,63 @@
 # Custom tillage (`till`) - individual-entity readiness audit
 
 Prompt: `prompts/plan-prompt/contractors-07-custom-tillage.md`
-Evidence base: **source-only**; no runtime probe. Ruleset `realism_v1`, 365-day horizon.
+Evidence base: **source-only**. No runtime probe. Recorded setup for a future probe: seed `42`, ruleset `realism_v1`, default standard-difficulty opening (`createRun`, standard diversified farm), horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.** (Enhancement pass: verdict unchanged - 9 confirmed, 1 corrected, 0 invalidated, 2 new.)
+**Partially functional** (technical support). **Economic result: not established.**
 
-Published terms match source: `BASE_RATE_CENTS.till = 2500`, `PEAK_WEEK.till = 5`, `BASE_POOL_CREW_DAYS.till = 30`, 2.5x ceiling (6,250c/acre), 25% cancellation (`src/farmbench/engine/contractor-capacity.ts`).
+The service is exposed once, discoverable, phase-gated, capacity-bounded, and performs a real field operation through `applyFieldOperationCompletion` on both the immediate and booked paths. No-till fields are refused at hire time and skipped without charge at Night; frozen/saturated fields are refused or deferred. Findings:
+
+- `TL-01` (High) - immediate hires never persist crew-day drawdown, so the contested spring pool cannot starve from the agent's own immediate use.
+- `TL-02` (Medium) - the hired till order carries no `till_soil` effect data (depth/passes), so seedbed quality is never stamped and the pass runs the bare default branch, unlike the direct work-order path.
+- `TL-03` (Medium) - published next-week hints can exceed bookable capacity at trusted standing.
+- `TL-04` (Medium) - an unaffordable forfeiture escapes the 25% cash penalty.
+- `TL-09` (Low) - `lat.md` publishes peak week 6 for till while the source owns 5.
+
+## Published terms (source-verified)
+
+| Term | Value | Source |
+|---|---|---|
+| Service id | `till` | `src/farmbench/engine/contractor-capacity.ts:32-42` |
+| Display label | Custom tillage | `src/farmbench/engine/contractor-capacity.ts:45-57` |
+| Base rate | 2,500c/acre | `src/farmbench/engine/contractor-capacity.ts:60-70` |
+| Peak week | 5 | `src/farmbench/engine/contractor-capacity.ts:73-83` |
+| Season spread | 3 weeks | `src/farmbench/engine/contractor-capacity.ts:86` |
+| Base pool | 30 crew-days/week | `src/farmbench/engine/contractor-capacity.ts:89-99` |
+| Ceiling | 2.5x = 6,250c/acre | `src/farmbench/engine/commercial-helpers.ts:13-29` |
+| Cancellation | 25% of locked cost | `src/farmbench/engine/contractor-capacity.ts:102`; `src/farmbench/engine/coop-system.ts:559-572` |
 
 ## Stage matrix
 
-| # | Stage | Verdict | Evidence |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Service discovery | Fully functional | service id + "Custom tillage" |
-| 2 | Real field operation | Fully functional | `WO-CONTRACTOR-TILL` (line 1062) -> `applyFieldOperationCompletion` (1082) |
-| 3 | No-till refusal | Fully functional | `tillageSystemForbids(field,'till')` rejects (line 298) rather than accepting a paid booking |
-| 4 | Trafficability gate | Fully functional | `isTrafficable(field.soil)` rejects wet fields (line 310) |
-| 5 | Capacity windows | Fully functional | peak week 5 (spring), 3-week spread, 30 crew-days |
-| 6 | Booking/lead time | Fully functional | 8-week scan/horizon (`src/farmbench/engine/contractor-capacity.ts:415`, `src/farmbench/tools/registry/machinery/hire-contractor.ts:493-528`) - the "9-week scan" was stale; integer acres validated then whole-field acres settled (`hire-contractor.ts:339-362`) |
-| 7 | Pricing/reputation | Fully functional | 2,500 x share curve, 6,250 cap (`src/farmbench/engine/commercial-helpers.ts:16-29`); standing also shifts the quoted rate via the adjusted remaining share (NEW-02) |
-| 8 | Cancellation/failure | Fully functional | 25% penalty, -3 standing |
-| 9 | Profit/invariants | Not established | needs a run |
+| 1 | Identity, service id and discovery | Fully functional | [01-identity-and-discovery.md](01-identity-and-discovery.md) |
+| 2 | Real effect vs record | Partially functional (`TL-02`) | [02-real-effect-vs-record.md](02-real-effect-vs-record.md) |
+| 3 | Seasonal capacity windows | Partially functional (`TL-01`) | [03-seasonal-capacity-windows.md](03-seasonal-capacity-windows.md) |
+| 4 | Booking, lead time and capacity | Partially functional (`TL-01`, `TL-03`, `TL-05`) | [04-booking-lead-time-and-capacity.md](04-booking-lead-time-and-capacity.md) |
+| 5 | Pricing, rate curve and reputation | Fully functional (Low `TL-06`) | [05-pricing-rate-curve-and-reputation.md](05-pricing-rate-curve-and-reputation.md) |
+| 6 | Quality and enabling-tool gates | Partially functional (`TL-02`, Low `TL-10`) | [06-quality-and-enabling-tool-gates.md](06-quality-and-enabling-tool-gates.md) |
+| 7 | Cancellation, penalties and failures | Fully functional (Medium `TL-04`) | [07-cancellation-penalties-and-failures.md](07-cancellation-penalties-and-failures.md) |
+| 8 | Field, herd, machine and staff interaction | Fully functional (Low `TL-08`) | [08-field-herd-machine-staff-interaction.md](08-field-herd-machine-staff-interaction.md) |
+| 9 | Settlement and NAV | Fully functional | [09-settlement-and-nav.md](09-settlement-and-nav.md) |
+| 10 | Standing and reputation | Fully functional | [10-standing-and-reputation.md](10-standing-and-reputation.md) |
+| 11 | Observation and next enabling tool | Partially functional (`TL-07`, `TL-09`) | [11-observation-and-next-tool.md](11-observation-and-next-tool.md) |
+| 12 | Profit, invariants and repeatability | Not verifiable source-only | [12-profit-invariants-and-repeatability.md](12-profit-invariants-and-repeatability.md) |
 
-## Findings
+## Findings summary
 
-No material finding. The no-till and trafficability refusals are the important guard paths and both are live at source.
+| ID | Severity | Summary |
+|---|---|---|
+| TL-01 | High | Immediate hires do not draw the physical pool. |
+| TL-02 | Medium | Hired till runs without `till_soil` effect data; no seedbed quality stamp. |
+| TL-03 | Medium | Published next-week hint exceeds bookable capacity at trusted standing. |
+| TL-04 | Medium | Unaffordable forfeiture avoids the 25% cash penalty. |
+| TL-05 | Low | Documented 9-week scan is an 8-week horizon. |
+| TL-06 | Low | Standing indirectly lowers the rate. |
+| TL-07 | Low | Observation booking capacity omits `yearIndex`. |
+| TL-08 | Low | `contractorSpec.startDay` persisted but undeclared. |
+| TL-09 | Low | `lat.md` peak-week documentation says 6 for till; source is 5. |
+| TL-10 | Low | A till settlement fault surfaces a `plant_field` notice. |
 
-Enhancement pass - new findings (full evidence, fixes and regression scenarios in [verification.md](verification.md)):
-
-- **NEW-01 (Low, source-verified)** - published documentation drift: `lat.md/machinery-labor.md:79` still says peak week `6` for till/plant/drill, while `src/farmbench/engine/contractor-capacity.ts:80` owns `PEAK_WEEK.till = 5` (plant/drill are 6). The report's week-5 claim is correct against source; the agent-facing doc is stale.
-- **NEW-02 (Low, source-verified)** - contractor standing shifts the quoted rate as well as capacity: the rate is priced from the reputation-adjusted remaining share (`contractor-capacity.ts:381-400`), contradicting the published capacity-only model (`lat.md/machinery-labor.md:81`). Shared with custom-spraying and custom-trucking; fix once in the shared helper.
-
-Method: [verification.md](verification.md).
+Full evidence: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

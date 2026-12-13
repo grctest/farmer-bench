@@ -2,48 +2,45 @@
 
 ## Method
 
-Source-first audit of the current `/workspace/farmer-bench` tree. No runtime probe, no `bun test`, no full check chain, no live model provider. The `lat` CLI was not installed, so `lat.md/` was read directly and `grep` was used for lookups. Every prompt citation was re-derived with glob/grep/read before being used; where a cited symbol had been renamed or split (e.g. `stageForStandGdd`, `advanceCropStandTick`, `canonicalPollinationFactor`, `settledLotPriceCents`), the current location was found and used.
+Source-only audit of the current `/workspace/farmer-bench` tree, run under the overnight re-run rules: workspace `/workspace/farmer-bench` only, no permission requests, no full test suite or check chain, no app/dispatcher probes, no live model provider, no source/test/catalog/config/lat.md edits. Every finding was re-derived from current source with grep/read; prior reports were not used to establish status.
 
-Recorded probe context for a future authorised run: seed `farmbench`, ruleset `standard`, opening `buildStartingState(catalog)` (one 40-acre field with default zones), horizon 365 days.
+## Recorded context for any future evidence run
 
-## Sources read
+| Input | Value |
+|---|---|
+| Seed | `farmbench` (fixed) |
+| Ruleset | `realism_v1` (the sole ruleset; no switch exists) |
+| Opening scenario | canonical opening via `buildStartingState` (40-acre starting lease, zones and 1 m grid enabled) |
+| Horizon | 365 days / 1,460 ticks |
+| Detail | individual livestock, spatial zones enabled |
+| Driver | scripted or AI, as authorized by the operator |
 
-- `lat.md/`: `crops.md`, `crop-operations.md`, `catalog-domains.md`, `core-primitives.md`, `flowers.md`, `tool-domains.md` (targeted), plus `AGENTS.md`.
-- Catalog: `catalog/data/crops/sunflower.json`, `grain-handling.json`, `products/seed.json`, `equipment.json`, `markets/markets.json`; `catalog/schemas.ts`, `catalog/crops.ts`, `catalog/seed-populations.ts`.
-- Engine: `timing-curves.ts`, `yield.ts`, `crop-quality.ts`, `phenology.ts`, `bees.ts`, `agronomy.ts`, `agronomy-field-weather.ts`, `crop-completion.ts`, `crop-completion-harvest.ts`, `harvest.ts`, `harvest-moisture.ts`, `drying.ts`, `storage-logistics.ts`, `market-sale-paths.ts`, `elevator.ts`, `markets.ts`, `market-system.ts`, `specialty-contracts.ts`, `crop-zones.ts`, `crop-zone-commit.ts`, `scheduler/index.ts`, `scenario.ts`, `calibrated-finance.ts`, `nutrient-demand.ts`, `nutrient-recommendations.ts`, `field-history.ts`.
-- Tools/state: `tools/registry/observability.ts`, `tools/registry/markets-tool-sell-spot.ts`, `tools/registry/markets-specialty.ts`, `tools/registry/storage.ts`, `tools/registry-work-order-planting.ts`, `state/invariants.ts`.
+None of these were executed. The values are recorded so a later probe is reproducible.
 
 ## Evidence classes
 
-- **source-verified:** read directly from the current tree in this session.
-- **committed-artifact:** committed JSON/lat docs - used, but dated evidence, not proof of today's behaviour.
-- **runtime-probed:** none.
-- **historical:** prior audit conclusions - not used to establish current status.
+- **source-verified** - read directly from the current source (function, constant, call site).
+- **committed-artifact** - a checked-in artifact (e.g. `docs/reference/scripted-year-baseline.json`).
+- **runtime-probed** - executed evidence. **None in this audit.**
+- **historical** - a prior report or note, used only as a lead, never as current status.
 
-## Enhancement pass
+## What was checked
 
-Re-verification against the current tree, source-only.
+- Catalog identity and flags (`sunflower.json`, `CROP_IDS`, seed population, variety rows, grain-handling profile, specialty programme, market channels).
+- Every prompt-named symbol was located and its callers inspected: catalog, phenology, timing curves, yield, nutrients, harvest, moisture, drying, storage, sale paths, registry, observation, tick, ledger, scoring, invariants.
+- Whole-field and zoned harvest settlement were compared branch by branch.
+- Unit chain: lb stand -> lb lot -> c/lb quote -> lb<->bu conversions only where genuinely required.
+- Prior-run claims were discarded and re-tested: the old zoned-harvest Critical and the zone lot-id collision no longer reproduce in current source, while the final-stand and replant-trigger gaps still do.
 
-- **Re-verified:** every SUF finding: `crop-zone-commit.ts:488-500` and `crop-zones.ts:1071-1155` (zoned harvest bypass, null moisture, default test weight, lot id), `crop-completion.ts:1006-1010` (canola-only stand fraction), `REPLANT_TRIGGERS` (no sunflower), `seed.json:102-116` + `crop-valuation.ts:26-43` (seed-cost authorities), `markets.ts:318-322` (2,000 fallback), `yield.ts:203,266-271` + `sunflower.json:70` (Ky vs catalog peak), `crop-completion-harvest.ts:1312-1321` (no ceiling clamp), `storage-logistics.ts:1048` (uncalled helper).
-- **Could not be re-verified:** runtime behaviour (payment, loss, yield, second-season replay) - no run was executed. Fixed setup if authorised: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
-- **Queries used:** `grep settledValueFactor|stateFactor`, reads of `crop-zones.ts`, `crop-zone-commit.ts`, `crop-completion.ts`, `yield.ts`, `markets.ts`, `timing-curves.ts`, `storage-logistics.ts`, `sunflower.json`, `seed.json`; grep for `siloHeatingRiskLots`.
-- **Evidence-class summary:** source-verified for all ten findings (SUF-09's impact is needs-runtime); committed-artifact for catalog values; no runtime-probed claim. Two line ranges were refreshed (SUF-02, SUF-05); no severity or claim changed.
+## What was not verified
 
-## Unverified claims / uncertainty
+- No runtime behavior was probed: reachability of every tool path under a real dispatcher session, the actual fixed-seed economics, and the interaction of Night passes are **not re-probed**.
+- The exact numeric effect of a full sunflower year (profit, NAV) is not claimed.
+- Weather-realized maturity for a Jun 15 planting is a source-arithmetic feasibility argument only.
+- Queue/capacity blocking of the pound-as-bushel haul path is argued from constants and code, not observed.
 
-- Exact line ranges inside large functions (e.g. `contractSettlementMode` region) were cross-checked where cited; symbol-level references are used where a precise line could not be confirmed.
-- Whether the paid-hive boost is economically justified is unresolved (hive fee not reconciled against the +7.5% cap).
-- Whether the 2,200 lb/ac ceiling can actually be exceeded in a run depends on factors that can exceed 1 only in some soil/variety combinations; recorded as a Low finding, not proven.
+## Unverified claims kept out of the findings
 
-## Probes not performed
-
-- No fixed-seed 365-day sunflower run.
-- No public-dispatcher probe.
-- No `bun test` / check chain.
-- No live model provider.
-- No second-season replay (the zoned lot-id collision is source-derived, not observed).
-
-## Prior items checked
-
-- The prompt's "Resolved" list (water-stress diagnostics live, caller-controlled sale pricing fixed, `MULCH_BONUS_CROPS` consumed at harvest, pollination response live via `bees.ts` and harvest) was checked against current source and is consistent - `MULCH_BONUS_CROPS` includes sunflower and is consumed at `crop-completion.ts:977-997`; pollination is computed at flowering (`agronomy.ts:1345-1356`) and fed to the stand (`:2047`). None of these were re-reported as open.
-- The shared Sclerotinia host group with dry bean is source-verified (`crop-quality.ts:1624-1630`), not just catalog text.
+- Suspected failed-lot mispricing in `identityPreservedSettlementCents` for pound lots: the failed-spec branch is unreachable from the live specialty handler (identity-gate failure returns before settlement), so it was not reported.
+- A caller-supplied programme label bypassing identity gates: gates read a persisted record, and the handler echoes caller labels; not reported.
+- Bee/hive double-counting between the flowering growth term and the harvest value term: both are documented shared-helper gates; the combined magnitude is a design choice, not proven drift, so it is noted rather than filed.

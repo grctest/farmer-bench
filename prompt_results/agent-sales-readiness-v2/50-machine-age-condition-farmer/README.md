@@ -1,34 +1,38 @@
 # 50 - The machine-age-condition farmer
 
-## Entity
-Agent that logs engine hours, repairs a used machine, rechecks full-condition
-value and age depreciation, and sells it to see whether repair spend is
-recovered in NAV.
+Narrow sales lens: **hours proxy for age and stable full-condition value; check whether repairs compound NAV**. This audit traces machine age, condition, depreciation, repair and NAV aggregation for a repair-and-resale agent.
 
-## Overall verdict: **Fully functional**
-- **Technical support: Fully functional.** Age, condition, hours and repair all
-  reach NAV and sale quotes through live callers.
-- **Economic result: Functional.** Repairs do compound NAV because the
-  machinery bucket uses condition-scaled `resaleValueCents`, not purchase cost.
-  Recovery is haircut-scaled (25% haircut plus hours/age wear), so a repair
-  priced on the full basis is only partially recovered in holding NAV.
+## Verdict
 
-## Stage index
-- [stage-1-2-orientation-age.md](stage-1-2-orientation-age.md) - orientation and age proxy
-- [stage-3-4-depreciation-condition.md](stage-3-4-depreciation-condition.md) - depreciation and condition baseline
-- [stage-5-6-repair-nav.md](stage-5-6-repair-nav.md) - repair effect and NAV aggregation
-- [stage-7-8-sale-evidence.md](stage-7-8-sale-evidence.md) - sale settlement and evidence
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**PASS WITH FINDINGS** - age and condition are live inputs to both the sale quote and auction hammer, and repairs do move persisted condition and resale. One Medium (opening-fleet NAV re-basing makes repair spend unrecoverable) and two Low issues remain.
 
-## key conclusion on the suspected seam
-The prompt's suspected seam ("`collectRawSums` uses purchase cost, so repairs
-never compound NAV") is **false** in current source: `scoring.ts:574-577` sums
-`machine.resaleValueCents`, which `withRecomputedResale` rewrites on every
-condition change (`machinery.ts:541-554`).
+- Technical result: `machineAgeYears` (hours/1000) is the fallback for `machineAgeYearsAt` (calendar); `AUCTION_AGE_DEPRECIATION_PER_YEAR` (4%) is consumed by the auction hammer; `fullConditionValueCents` is a stable basis across condition writes; `collectRawSums` prices machinery from `resaleValueCents`.
+- Economic result: **not established** - no dispatcher probe or fixed-seed year was authorized. Runtime not re-probed.
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days;
-runtime **not re-probed**.
+## Documents
 
-## Enhancement pass
-Verdict unchanged: **Fully functional** -> **Fully functional**. Re-verified: 3 confirmed (AC-0 no-defect, AC-3, AC-4), 2 corrected (AC-1 scope: the `asOf` omission spans almost every condition write and NAV reads the stamped value rather than recomputing; AC-2 stale line numbers), 0 invalidated, 0 new. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| Stage | Document |
+|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Age proxy | [stage-2-age-proxy.md](stage-2-age-proxy.md) |
+| 3 Depreciation | [stage-3-depreciation.md](stage-3-depreciation.md) |
+| 4 Condition baseline | [stage-4-condition-baseline.md](stage-4-condition-baseline.md) |
+| 5 Repair effect | [stage-5-repair-effect.md](stage-5-repair-effect.md) |
+| 6 NAV aggregation | [stage-6-nav-aggregation.md](stage-6-nav-aggregation.md) |
+| 7 Sale settlement | [stage-7-sale-settlement.md](stage-7-sale-settlement.md) |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification | [verification.md](verification.md) |
+
+## Finding counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
+
+## Design docs used
+
+`lat.md/machinery-labor.md` (wear, acquisition and auctions), `lat.md/scoring.md` (NAV buckets, machinery NAV-vs-quote split), `lat.md/validity.md` (publication gates), `README.md`.

@@ -1,22 +1,29 @@
 # Gate 5 — Persistent
 
-**Verdict: pass.**
+Residual grade, hold, residue debit, wear/replacement history and liability markers survive documented boundaries. Evidence class: **source-verified**; the 730-day replay is **not re-probed**.
 
-Residual grade, hold, residue debit, wear/replacement history and liability markers survive documented boundaries.
+| Residual | Stored on | Cleared by | Survives year 365 |
+|---|---|---|---|
+| Treatment history and withdrawal | herd `treatments[]`, individuals | nothing (elapsed ticks only unblock) | yes |
+| Per-head `withdrawalUntilDay` | individual | time | yes (absolute day stamp) |
+| Machine residue record | sprayer hygiene | cleanout / legal rinsate | yes until cleaned |
+| Field/machine contamination | sprayer hygiene maps | clean recomputes; never silently zeroed | yes |
+| Rinsate records | hygiene state (bounded 24) | never deleted | yes |
+| Machine condition/hours/wear | machine | paid repair/service | yes |
+| Repair job history, parts lines | shop | completion only marks complete | yes |
+| Perennial yield history, injury, disease pressure | block | paid care | yes |
+| Field history (unharvested markers, rotation) | field history | new seasons push into a 4-season window | yes, bounded |
+| Graded/finished-good shelf life | lot/batch | expiry + disposal | yes |
+| Residue test result | lot | lot removal only | yes |
+| Insurance claim markers | funds | year-scoped keys; prior postings stay | yes |
+| Custom-work settled marker | funds | never | yes |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | sale/status reads; repair, treat, dry |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `drying.ts#effectiveGradeForLot` (persisted refusal/bruise/chilling cap the grade); `market-sale-paths.ts#settledLotPriceCents` (lot-carried quality overrides the label); `sprayer-hygiene.ts#contaminationFactor`; `water-rights.ts#burstActive` (absolute ordinal) |
-| Scheduler/Night caller | Night clocks |
-| Persisted state | lot grade/moisture/donRisk/germination, contamination maps, burst stamp, treatments, block history |
-| Observation/alert | residue/hold notices |
-| Recovery action | clean, re-sample, repair, dispose |
-| Buyer/disposal gate | same persisted truth at every outlet |
-| Ledger/NAV settlement | residue NAV bucket |
-| Exact source symbol | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Evidence class | source-verified |
+No source branch clears these on `yearIndex` change; the only year-scoped resets are capacity/claim keys (new allowance), not a clearing of history.
 
-Notes: a caller grade label cannot clear a persisted refusal (`effectiveGradeForLot` returns `sample` on `refusalReason`).
+## Year-boundary case R-YEAR
+
+Baseline: a herd mid-withdrawal, a machine with residual wear and an open job, a failed residue lot, a perennial block with injury, a custom-work settled marker. Trigger: `end_day` into the next year. Immediate effect: clock increments. Delayed effect: withdrawal counts down; nothing resets. Spread: same gates. Persistence: all stamps remain; `settledLotPriceCents`, `computeNav`, `environmentalQualityBreakdown` and `assertStateInvariants` read the same fields. Recovery: unchanged tools. Settlement: same ledger. Verdict: pass.
+
+## Verdict
+
+Gate 5 passes.

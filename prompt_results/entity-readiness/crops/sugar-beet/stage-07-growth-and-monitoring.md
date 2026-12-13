@@ -1,47 +1,38 @@
-# Stage 07 - Growth and monitoring (sugar beet)
+# Stage 7 - Growth and monitoring
 
-**Stage question:** Does the stand advance across 1,550 GDD, is daily quality stage-gated, and does `get_field_status` publish population, stage, predicted root bulking, water/N stress, sugar trajectory and the next enabling tool?
+**Stage verdict: Fully functional (source-verified) on the whole-field path.**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_field_status`, `get_observation`. |
-| Reachable | Pass | source-verified | Phase `'*'`. |
-| Executed | Pass | source-verified | Agronomy advances stand. |
-| Effective | Pass | source-verified | Stage gates quality. |
-| Observable & recoverable | Partial | source-verified | Sugar quality projected at field status; no live sucrose trajectory field found. |
-| Settled & durable | Pass | source-verified | Stand/daily quality persist. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+Stages run planted -> emergence -> vegetative -> root bulking -> mature across 1,550 GDD. Stand creation,
+GDD advance, stage ladder, climate advance, effective GDD and photoperiod must work; `dailyQualityProduct`
+must be stage-gated; `get_field_status` must publish population, stage, predicted root bulking, water/N
+stress and the next enabling tool. A missing sucrose trajectory is a real finding.
 
 ## Evidence matrix
 
-- Stand: `phenology.ts#createCropStand`; advance `#gddForDay`, `#stageForGdd`, `#advanceStandDayWithClimate`, `#effectiveGddForDay`, `#photoperiodFactor`.
-- Stage bands: `phenology.ts:805` sugar beet `[0.19,0.2,0.16,0.16,0.15,0.14]`.
-- Stage-gated daily quality: `phenology.ts#dailyQualityProduct`.
-- Field status sugar quality: `tools/registry/observability.ts:952-965` calls `sugarBeetQuality` from persisted state.
-- Water/N stress diagnostics: `agronomy.ts#waterStressKyDiagnostics` published in `observe-alerts.ts` and `observability.ts`.
-- Predicted flowering/bolting: `phenology.ts#predictedFloweringDayFor` (advisory).
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Stand creation / GDD / stages | `src/farmbench/engine/phenology.ts#createCropStand`, `#gddForDay`, `#stageForGdd`, `#stageForStandGdd`, `#advanceStandDayWithClimate`, `#effectiveGddForDay` | source-verified |
+| Per-tick advance | `src/farmbench/engine/agronomy.ts#createAgronomySystem` -> `advanceCropStandTick`, `quarterlyCropGdd` | source-verified |
+| Photoperiod | `agronomy.ts#photoperiodResponseClassForStand` -> `day_neutral` for sugar beet; `phenology.ts#photoperiodFactor` not applied | source-verified |
+| Stage-gated quality | `phenology.ts#dailyQualityProduct` from `advanceCropStandTick` | source-verified |
+| Sucrose/tare trajectory published | `src/farmbench/tools/registry/observability.ts#getFieldStatus` -> `sugarBeetQuality` (`sugarContentPct`, `tarePct`, `grade`, `valueFactor`, `rootBulkingStage: 'grain_fill'`) | source-verified |
+| Water stress readout | `agronomy.ts#waterStressKyDiagnostics` consumed by observation/view/tool | source-verified |
+| Zoned stand basis | `src/farmbench/engine/crop-zones.ts#ZONE_GDD_BASE_C.sugar_beet = 5` vs catalog 4.4 | source-verified (SGB-02) |
 
 ## End-to-end trace
 
-1. **Tool** - `get_field_status`.
-2. **Schema** - field id.
-3. **Handler** - observe-views projection.
-4. **Engine mutation** - none (read); stand advanced in tick.
-5. **Scheduler/Night** - `createAgronomySystem` per tick.
-6. **Observation** - stage, population, stress, sugar/tare projection, next enabling tool.
-7. **Ledger/NAV** - `crop-valuation.ts#growingCropValueCents`.
-8. **Invariants** - quality clamped `[0,1]`.
+- **Public tool/action:** `get_field_status`, `get_observation`, `get_crop_guide`.
+- **Schema/registration/availability:** `observabilityToolEntries`, `observeToolEntries`; phase `*`.
+- **Handler:** `getFieldStatus`, `buildObservation`.
+- **Engine mutation:** stand GDD/stage/quality.
+- **Scheduler/Night caller:** agronomy per phase; quality day closes at Night.
+- **Persisted state/invariants:** `CropStand`; `assertStateInvariants`.
+- **Observation/alert:** sugar/tare/grade projection, water stress, next tool.
+- **Ledger/NAV settlement:** growing-crop value.
 
-## Source-verified specifics
+## Discrepancies
 
-- `sugarBeetQuality` at field status uses the same function as harvest (`observability.ts:952-965`), so the projection and settlement share one curve.
-- Daily quality is a geometric product, so one failed stress channel drags the stand.
-
-## Gaps
-
-- **Medium-ish (recorded, not a separate finding):** the prompt asks for a sucrose trajectory *during* growth; the source exposes a current-quality projection, not an accumulating sucrose curve. The agent sees a snapshot, not a trend. This is a real observation gap but bounded.
-- No probe of stage transitions across 1,550 GDD.
+- **SGB-02 (High):** zoned sugar beet uses a 5 C GDD base instead of the catalog 4.4 C (whole-field path uses the catalog).

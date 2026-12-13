@@ -1,52 +1,53 @@
-# Self-propelled sprayer — entity readiness audit
+# Self-propelled sprayer (`sprayer_self_propelled`) - individual-entity readiness audit
 
-- Entity: `sprayer_self_propelled` machine "Self-propelled sprayer"
-- Prompt: `prompts/plan-prompt/equipment-04-self-propelled-sprayer.md`
-- Repo root: `/workspace/farmer-bench`
-- Evidence base: direct source and catalog reads; `lat.md` as design intent. No test run, check chain, model provider or dispatcher probe.
-- Persona record for arithmetic: seed `1`, ruleset `standard`, opening scenario `realism`, horizon 365 days. No run executed.
+Prompt: `prompts/plan-prompt/equipment-04-self-propelled-sprayer.md`
+Evidence base: **source-only**. No runtime probe, no test suite, no live model provider.
+Seed `sp-audit-2026`, ruleset `realism_v1`, standard opening scenario, 365-day horizon.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional** (unchanged after re-verification).
+**Partially functional.**
 
-### Enhancement pass
+The T3 sprayer loads once, is gated behind `equipment_training`, is acquirable at three prices with
+a real 35-day new-unit lead, binds only to spray-capable work behind the `sprayer_applicator` +
+`wps_handler` gates, is stopped by the drift gate before chemical is consumed, wears, burns 12 L/h
+from 400 L, services, repairs, lays up with a real sprayer drain, auctions and scores. The gaps are
+calibration/economic honesty: used NAV far below the used price, no annual cold-exposure cap, RTK
+overlap only in the overdue branch, service inflating NAV beyond cost, and over-application not
+drawing the extra chemical from inventory.
 
-All 7 original findings re-derived from current source and confirmed (7 confirmed / 0 corrected / 0 invalidated / 0 new). No verdict change: the technical loop is broadly wired, and the cold-exposure cap (High), automatic Night lay-up spend (Medium) and NAV-at-mint overstatement (Medium) remain. Runtime not re-probed.
-
-- **Technical support:** the catalog identity (`spray` + `transport_machine`), T3 certification gate, 35-day lead with horizon guard, delivery gating, drift/label gates, applicator + WPS certification gate, 180-day sprayer calibration with real crop_protection waste and a drift notice, 12 L/h / 400 L fuel, wear, service, breakdown, repair, sprayer-aware lay-up, sale and auction are wired. Gaps: the cold-exposure annual cap is absent, the Night lay-up spends without request, NAV at mint exceeds the sale quote, and the 35-day lead plus two certifications make reachability a real scheduling constraint.
-- **Economic viability:** **not established.** No fixed-seed run. This is a 140,000¢-class machine whose value depends on timely passes; chemical waste and missed windows are the main economic risks.
+Technical support: **partial**. Economic viability: **not established** (no fixed-seed run).
 
 ## Stage matrix
 
-| # | Stage | Verdict |
-|---|-------|---------|
-| 01 | Identity, catalog and acquisition | Fully functional (conditional on T3 certification; 35-day lead) |
-| 02 | Work enabled and compatibility | Fully functional |
-| 03 | Best/worst field conditions | Fully functional |
-| 04 | Settings and calibration | Fully functional |
-| 05 | Operation, capacity, buffers, refuelling | Fully functional |
-| 06 | Wear, service and breakdown | Fully functional |
-| 07 | Repair and parts | Fully functional |
-| 08 | Winter lay-up and cold start | Partially functional |
-| 09 | Interaction with the enterprise served | Fully functional |
-| 10 | Resale, auction and NAV | Partially functional |
-| 11 | Failure modes and recovery | Fully functional |
-| 12 | Profit, invariants and repeatability | Not verifiable (economic) / partially functional (technical) |
+| # | Stage | Verdict | Primary findings |
+|---|---|---|---|
+| 1 | Identity, catalog, acquisition | Fully functional | SP-01 |
+| 2 | Work enabled and compatibility | Fully functional | SP-10 |
+| 3 | Best/worst field conditions | Partially functional | SP-02, SP-03 |
+| 4 | Settings and calibration | Partially functional | SP-05 |
+| 5 | Operation, capacity, refuelling | Fully functional | SP-04 |
+| 6 | Wear, service, breakdown | Fully functional | SP-08 |
+| 7 | Repair and parts | Fully functional | - |
+| 8 | Winter lay-up and cold start | Partially functional | SP-03 |
+| 9 | Enterprise interaction | Fully functional | SP-06 |
+| 10 | Resale, auction, NAV | Fully functional | SP-01 |
+| 11 | Failure modes and recovery | Fully functional | - |
+| 12 | Profit, invariants, repeatability | Not established | SP-04, SP-05 |
 
-## Top findings
+Findings: **0 Critical, 0 High, 5 Medium, 4 Low** - [findings-and-fixes.md](findings-and-fixes.md).
 
-1. **SPS-01 (High) — Cold-exposure annual cap is not implemented.** `src/farmbench/engine/machinery-system.ts:2534-2593`.
-2. **SPS-02 (Medium) — Automatic Night lay-up spends 8,500¢ without request or funds check.** `src/farmbench/engine/machinery-system.ts:2404-2474`.
-3. **SPS-03 (Medium) — New-machine NAV is stamped at cost while the sale quote is 25% lower.** `src/farmbench/tools/registry/machinery.ts:1147-1181`, `src/farmbench/engine/machinery.ts:565-580`.
-4. **SPS-04 (Medium) — Acquisition needs T3 certification and a 35-day lead; the usable order window ends on day 330.** `src/farmbench/engine/equipment-acquisition.ts:38-50`, `src/farmbench/tools/registry/machinery.ts:959-974`.
-5. **SPS-05 (Low) — Prompt cites module-private Night functions as exports.** `src/farmbench/engine/machinery-system.ts:1166,2323,2404,2614`.
-6. **SPS-06 (Low) — `dieselQuoteCentsPerL` is in machinery, not fuel-pricing.** `src/farmbench/engine/machinery.ts:1329`.
+## Stage documents
 
-## Deliverables
-
-`stage-01-…` through `stage-12-…`, `findings-and-fixes.md`, `verification.md`.
-
-## Scope
-
-Only the sprayer and the systems its work depends on (certifications, chemicals, drift, calibration, contractor fallback). Sprayer-applicator and WPS-handler certifications are capacity gates, not an operator-management simulation.
+1. [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+2. [stage-02-compatibility.md](stage-02-compatibility.md)
+3. [stage-03-field-conditions.md](stage-03-field-conditions.md)
+4. [stage-04-calibration.md](stage-04-calibration.md)
+5. [stage-05-operation-refuelling.md](stage-05-operation-refuelling.md)
+6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
+7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
+8. [stage-08-layup-cold-start.md](stage-08-layup-cold-start.md)
+9. [stage-09-enterprise-interaction.md](stage-09-enterprise-interaction.md)
+10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
+11. [stage-11-failure-recovery.md](stage-11-failure-recovery.md)
+12. [stage-12-profit-invariants.md](stage-12-profit-invariants.md)

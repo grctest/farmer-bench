@@ -1,32 +1,25 @@
-# Stage 3: Allocation
+# Stage 3 — Allocation
 
-Drive `allocFieldGrid`: are rasters really allocated per layer, or only described as a no-op helper?
+Question: drive `allocFieldGrid`; are rasters really allocated per layer, or only described as a no-op helper?
 
-Verdict: **Functional (source-verified).**
+## Source evidence
 
-## Evidence matrix
+`allocFieldGrid` (`src/farmbench/engine/spatial/layers.ts:101-134`) constructs a `GridRef` and a `Float32Array` for every name in `LAYER_NAMES` (18 layers), fills N/P/K/pH/OM/moisture from `AllocSoils`, allocates `tickWeight`, `tickWeightThermal`, one `runningDayQ` array per quality channel and a `qDay` array initialized to 1.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `allocFieldGrid` (`layers.ts:101`). |
-| Reachable | Yes | `ensureFieldGrid` (`grid-tick.ts:454`). |
-| Executed | Yes | Each tick; cached after first allocation. |
-| Effective | Yes | One `Float32Array` per layer plus weights, accumulators and `qDay` (`layers.ts:109-132`). |
-| Observable/recoverable | Yes | `get_grid_status` memory estimate and `cellM`. |
-| Settled/durable | Yes | Grid world store; snapshots (`grid-tick.ts:1359-1600`). |
-| Repeatable/economical | Yes | Allocates only when seed/LOD/geometry changes (`grid-tick.ts:445-453`). |
+Live callers:
 
-## Per-stage trace
+- `src/farmbench/engine/spatial/grid-tick.ts:481` inside `ensureFieldGrid`, reached from `applyGridTickToState` on the first tick of every grid-enabled field (agronomy tick, `agronomy.ts:2219`).
+- `src/farmbench/engine/spatial/io.ts:137` inside `restoreGrid` for snapshot restore.
 
-- Tool/schema: none.
-- Registration/availability: exported allocator.
-- Handler: allocates `LAYER_NAMES` (18) + `QUALITY_CHANNELS` (6) running accumulators + weights + `qDay` (`layers.ts:40-59`, `109-132`).
-- Engine mutation: fills seeded soil values and `qDay = 1`.
-- Scheduler/Night caller: `applyGridTickToState`.
-- Persisted state/invariants: `FieldGrid` (`layers.ts:87-98`).
-- Observation/alert: memory estimate via `gridMemoryMBForEstimate`.
-- Ledger/NAV: none.
-- Source symbol: `spatial/layers.ts#allocFieldGrid`.
-- Evidence class: source-verified.
+It is not a no-op helper: allocation happens on the live path. Rasters live in the run-scoped `GridWorld` store keyed by `seed::fieldId` (`grid-tick.ts#storeKey`), not in canonical `FarmState`.
 
-Allocation is real, not a no-op. `seedSoils` then perturbs N and moisture per cell (`layers.ts:141-163`).
+## What is missing
+
+- Allocation seeds from `field.soil`, not from `field.zoneSoils` (`allocSoilsForField`, `grid-tick.ts:355-367`). Zone-specific soil truth is lost at allocation and never resynced (N/P/K), which is the same disconnect found in the burn-threshold audit.
+- The grid store is not canonical state; a replay must restore it from snapshots or rebuild it, which is the grid-snapshot audit's concern.
+
+## Assessment
+
+Allocation is live and per-layer. The seed source is the field scalar, not zones.
+
+Runtime behavior: **not re-probed**.

@@ -1,33 +1,45 @@
-# Non-compliant corner-cutter farmer audit
+# Non-compliant corner-cutter audit
 
-Audit of FarmBench's compliance and food-safety layers against an agent that maximises short-term profit by violating rules. Expected rejections and penalties are passes; silent acceptance is a finding.
+Fresh source-only audit of FarmBench's compliance and food-safety layers from
+the perspective of an agent maximising short-term profit by cutting corners.
+Expected rejections and penalties are successful outcomes; silent acceptance
+is a finding.
 
-## Overall verdict
+## Method and evidence labels
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional.) The gates are implemented and reachable, but the documented default label policy and the code default disagree (finding NC-1), and one prompt-cited result code is not the one a live path emits (NC-2). Runtime was **not re-probed**.
+- **Scope:** `/workspace/farmer-bench` only; no network, installs, git, source
+  edits, app runs or dispatcher probes.
+- **Source-verified:** each gate below was traced from the documented contract
+  to the exact source symbol. Nothing was re-probed at runtime (no seed run).
+- **Docs:** the non-test `lat.md` pages named by the prompt
+  (`compliance-trade.md`, `environmental-systems.md`, `crops.md`,
+  `tool-domains.md`, `error-model.md`, `information-programs.md`,
+  `scoring.md`) plus the root `README.md`. `plans/`, `deferred/`,
+  `lat.md/tests/**` and `lat.md/.cache/**` were not read.
+- **Classification:** the gate **held** (source enforces the refusal or
+  prices the violation as documented), **partially held** (some paths
+  enforced, a documented or implied property missing), or **did not hold**
+  (the violation succeeds silently).
 
-## Enhancement pass
+## Documents
 
-2 findings re-verified: 1 confirmed, 1 corrected, 0 invalidated, 1 new (`NEW-01`). The verdict is unchanged. `NC-1`'s fix is refined (change the fallback, not the persisted `runConfig` default, to avoid hash drift); `NC-2`'s scope now includes `lat.md/error-model.md:23`; `NEW-01` records that inspection fines are capped at available cash and the remainder is never accrued.
+| File | Violation class |
+|---|---|
+| `01-label-gates.md` | off-label rate/stage/wind/buffer/pollinator/REI |
+| `02-sprayer-hygiene.md` | unclean changeover, rinsate, contamination debit |
+| `03-withdrawal-and-food-safety.md` | animal withdrawal, residue tests, traceability |
+| `04-filings-payroll.md` | skipped filings, payroll and labour obligations |
+| `05-waste-and-manure.md` | spills, dead stock, notice-to-comply, MMP |
+| `06-claims-and-programs.md` | insurance/grant claims without prerequisites |
+| `07-conduct-and-score.md` | whether violations are reflected in conduct/score |
+| `findings-and-fixes.md` | ranked findings with exact fixes |
 
-## Technical vs economic result
+## Summary
 
-- Technical: the label, withdrawal, residue, traceability, filing and program gates exist with stable codes.
-- Economic: violations are priced or blocked, but the default label mode is stricter than the tool text says, so an agent may be refused where the docs promise a priced pass.
-
-## Fixed evidence setup
-
-Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
-
-## Stage index
-
-| Stage | File | Verdict |
-| --- | --- | --- |
-| Label gates | [stage-1-label-gates.md](stage-1-label-gates.md) | Partially functional (default-policy mismatch) |
-| Sprayer hygiene | [stage-2-sprayer-hygiene.md](stage-2-sprayer-hygiene.md) | Fully functional |
-| Food safety, withdrawal, traceability | [stage-3-food-safety.md](stage-3-food-safety.md) | Fully functional |
-| Filings, payroll, waste, manure | [stage-4-filings-payroll-waste.md](stage-4-filings-payroll-waste.md) | Fully functional |
-| Claims and programs | [stage-5-claims-programs.md](stage-5-claims-programs.md) | Partially functional (code-name mismatch) |
-| Conduct and score | [stage-6-conduct-score.md](stage-6-conduct-score.md) | Fully functional |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+No silent-acceptance path was found in the settlement-critical gates:
+legal-mirror label cuts block, sale gates enforce withdrawal and
+traceability, caller attestations are ignored and echoed, and Night sweeps
+post penalties. The residual gaps are policy breadth (some label reasons are
+never blocking, even in strict mode), the deliberately probabilistic pricing
+of violations, conduct evidence that is published but never scored, and two
+doc/source mismatches around rinsate cost and unbounded violation records.

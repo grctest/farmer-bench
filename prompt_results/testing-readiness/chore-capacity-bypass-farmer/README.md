@@ -1,43 +1,36 @@
-# Chore-capacity-bypass farmer — audit
+# Chore-capacity-bypass farmer - testing-readiness audit
 
-Testing prompt: `prompts/testing_prompts/31-chore-capacity-bypass-farmer.md`.
-Output dir: `prompt_results/testing-readiness/chore-capacity-bypass-farmer/`.
+Source-only audit of the delegation-authority strategy for prompt
+`prompts/testing_prompts/31-chore-capacity-bypass-farmer.md`, run against the
+current worktree on 2026-12-12.
+
+**Method and limits.** Claims are read from `lat.md/` design docs and from the
+TypeScript source at the cited `file:line`. Per the batch RULES no process was
+started: the game, dispatcher, test suite and check chain were not run, so
+runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
+is an intent, never an observed execution. The strategy assigns field work as
+a chore, over-books standing duties and inflates a delegate's spend limit.
+
+## Deliverable index
+
+| File | Delegation path |
+|---|---|
+| `chore-vs-work-order.md` | `planChore`, task kinds, what a chore actually applies |
+| `duty-hours-and-capacity.md` | standing-duty reserve, `schedulableCrewSlots` |
+| `spend-authority.md` | `setSpendLimit`, `withinSpendAuthority`, default authority |
+| `delegation-capacity.md` | `delegateWorkOrder` and scheduler ownership |
+| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+
+## Design context (from lat.md)
+
+- `lat.md/scheduler.md#Standing night automations` and `#Capacity`.
+- `lat.md/community-welfare.md#Owner work capacity`.
+- `lat.md/tool-domains.md#Work-order tools`.
+- `lat.md/error-model.md#Validation boundaries`.
 
 ## Verdict
 
-**Fully functional** for the tested tactic. Chores are bounded to
-chore-kind operations that never apply a scheduler field effect, standing-duty
-hours are subtracted from the schedulable crew budget, and over-limit
-delegated spend is refused with `APPROVAL_REQUIRED`. One Low finding records a
-legacy capacity helper that disagrees with the live path.
-
-- Technical result: no bypass of scheduler capacity or spend authority found.
-- Economic result: a delegate cannot post an over-limit purchase, and duties
-  consume real crew hours.
-
-## Enhancement pass
-
-Original verdict -> enhanced verdict: **Fully functional -> Fully functional**
-(unchanged after re-verification against current source).
-
-Counts: confirmed 1, corrected 0, invalidated 0, new 0. F1 (Low) is confirmed;
-its fix was improved because the helper is exported public API and the proposed
-one-line delegation does not match its signature. See `findings-and-fixes.md`
-and `verification.md`.
-
-## Index
-
-| Document | Covers |
-| --- | --- |
-| `stage-chore-and-duty.md` | `planChore`, `applyChoreEffect`, duty hours, `schedulableCrewSlots` |
-| `stage-spend-authority.md` | `setSpendLimit`, `withinSpendAuthority`, `delegateWorkOrder` |
-| `findings-and-fixes.md` | ranked findings |
-| `verification.md` | evidence, queries, limits |
-
-## Evidence summary
-
-Critical: 0 · High: 0 · Medium: 0 · Low: 1.
-
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
-farm", horizon 365 days. Runtime: **not re-probed**. Evidence is
-`source-verified` (file:line) plus the committed design docs.
+Mostly test-ready. Chores are bounded to chore kinds and capacity is enforced
+at dispatch; delegation does not execute work itself. The real gap is that an
+unset spend limit means unlimited authority (F1), so an over-limit purchase is
+only refused when a limit was explicitly set.

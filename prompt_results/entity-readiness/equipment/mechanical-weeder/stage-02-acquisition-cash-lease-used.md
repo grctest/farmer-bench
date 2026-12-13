@@ -1,34 +1,33 @@
-# Stage 2 — Acquisition: cash, lease and used condition
+# Stage 2: Acquisition: cash, lease and used condition
 
-**Question:** Does buy debit 900,000¢ once and refuse a double purchase, does lease charge 20,250¢ with a zero-day lead, and does used 58 / 2,000 h lower rate and raise hazard?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Not re-probed | — |
+Verdict: **Functional**, with finding **USED-BASIS** (used NAV under half the paid price).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Buy debits catalog price once | `buy_machine` `registry/machinery.ts:820`, `:884`, `:1253` | source-verified | Pass |
-| Unique asset; second purchase refused | `nextMachineId`; `DUPLICATE_EQUIPMENT` | source-verified | Pass |
-| Lease 20,250¢ + 11 scheduled | `lease_machine` `:1653`; `leaseMachineCostCents` `equipment-acquisition.ts:107` | source-verified | Pass |
-| Zero-day lead | `lead_time_days: 0`; `equipmentLeadTimeDays` `machinery.ts:652` | source-verified | Pass |
-| Used lowers rate, raises hazard | `USED_MACHINE_CONDITION` `:639`; `machineWorkRateFactor` `:374`; `breakdownHazard` `:317` | source-verified | Pass |
-| Ledger + invariants balance | `applyEffects`; `assertStateInvariants` | source-verified | Pass |
+| Trace element | Evidence |
+|---|---|
+| Public tool/action | `buy_machine`, `lease_machine` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`). |
+| Schema | Handler-read fallback schema; `recommendationId` admitted via `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (COMMON-06 resolved). |
+| Engine | `src/farmbench/engine/equipment-acquisition.ts#buyMachine`; `#leaseMachineCostCents`. |
+| Cash | One `equipment`/`cash` posting of 900,000¢ (new), then `buyMachine(..., {cashAlreadyPosted:true})`. |
+| Duplicate guard | `duplicateEquipmentAcquisition` → `DUPLICATE_EQUIPMENT` (`machinery.ts:980`, `:1767`). |
+| Lead | Catalog 0, so `leadTimeDays` is 0 and the machine is yard-immediate; lease observes the same 0. |
+| Used | Condition 58, 2,000 h, price 472,500¢; `machineWorkRateFactor(58) = 0.86`; `breakdownHazard` rises with condition. |
+| Invariants | `assertStateInvariants` on post-invoke state in `src/farmbench/runner/dispatcher.ts`. |
+| Observation | `get_machinery_status` resale/book/sale quotes and lease fields. |
+| Ledger / NAV | Balanced; leased kit is zero NAV. |
+| Evidence class | source-verified. |
 
-## Trace
+## Assessment
 
-`buy_machine`/`lease_machine` → catalog → ledger → `buyMachine` → machine record → scoring.
+The purchase debits once, creates a unique asset and refuses a second identical one; leasing charges 20,250¢ and schedules the remaining months with no equity. Used condition genuinely lowers the work rate and raises breakdown risk.
 
-## Specifics and gaps
+## Gap: used NAV basis
 
-- Leased weeder has `resaleValueCents: 0`.
+Used price 472,500¢, but NAV is
+`appraisalResaleCents({appraisalCents: 900,000 × 0.58 = 522,000,
+engineHours: 2000, ageYears: 2, haircutPct: 0.25})` = `522,000 × 0.5 × 0.75` =
+**195,750¢** (`src/farmbench/engine/machinery.ts#realisticResaleValueCents`,
+`src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`): a
+276,750¢ immediate loss. See
+[findings-and-fixes.md](findings-and-fixes.md#used-basis-used-weeder-nav-is-under-half-its-price).

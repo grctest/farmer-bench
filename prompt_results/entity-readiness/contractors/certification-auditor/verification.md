@@ -1,47 +1,28 @@
-# Verification - certification auditor
+# Verification
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+- Source-only audit under `prompt_results/_rerun/RULES.md`: no test suite, no check chain, no dispatcher probe, no live model provider.
+- Docs read: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; certification-relevant: `compliance-trade.md`, `provenance-integrity.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `catalog-loaders.md`, `providers.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scheduler.md`, `scoring.md`, `invariants.md`.
+- Source read: `engine/certifications.ts` (full), `tools/registry/certification.ts` (full), `tools/registry/compliance.ts` (reinstate_certification), `catalog/data/certifications/certifications.json`, `engine/scoring.ts` (certification NAV), `engine/state/invariants-extra.ts#assertCertifications`, `engine/finance/lending-night.ts` (Night audit caller), `engine/observe-alerts.ts` (certification alerts), the six `resolveCertificationSale` call sites.
+- Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. **Not executed.**
 
-- Catalog `src/farmbench/catalog/data/certifications/certifications.json`: premiums 18/9/8/10/12/6, per-acre fees 3000/1500/1500/1200/800/1000, records 1/2/1/1/1/1, audit odds 25/35/20/20/10/15, transition years 3/0/0/0/0/0.
-- Engine `src/farmbench/engine/certifications.ts`: `certificationAuditFires` (556), `auditCertificationsNight` (674), `certificationRecordsComplete` (522), `suspendCertification` (856), `reinstateCertification` (900), `resolveCertificationSale` (965).
-- No `hire_inspector` tool exists in the tool registry groups read (`lat.md/tool-catalog.md`).
+## Evidence classes used
 
-## Not verified
+- source-verified: every material claim in this audit.
+- committed-artifact / runtime-probed / historical: none used to establish current status.
 
-- Runtime audit outcomes and suspension flows (no probe).
-- The prompt's transition-year claims (they conflict with the catalog - CA-F01).
+## What was not verified
 
-## Enhancement pass
+- Runtime audit draws and sale behaviour (not re-probed).
+- Economic viability (no fixed-seed run).
+- Multi-year transition memory across an actual year boundary (read in source: `startedAt`/`certifiedAt` persist; not run).
 
-Re-verified source-only against the current tree (no runtime probe, no test
-runner, no `lat` CLI). Fixed setup for any runtime claim: seed 42, current
-ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+## Notes on prompt premises
 
-- **Re-verified:** `certifications.json` (six rows: transition 3/0/0/0/0/0,
-  audit odds 25/35/20/20/10/15, premiums 18/9/8/10/12/6, fees
-  3000/1500/1500/1200/800/1000, records 1/2/1/1/1/1);
-  `certifications.ts#certificationRecordsComplete` (522),
-  `#certificationAuditFires` (556), `#auditCertificationsNight` (674),
-  `#suspendCertification` (856), `#reinstateCertification` (900),
-  `#resolveCertificationSale` (965), `#certificationPremiumPct` (223-266),
-  `#certificationNightAuditKey` (578-583); Night caller
-  `finance/lending-night.ts:147`; `compliance.ts:961-1064`
-  (`reinstate_certification` fee).
-- **CA-F01:** confirmed - the prompt says pollinator_friendly 2,
-  welfare_certified 1 and grass_fed 1; the catalog has 0 for all three.
-- **Prompt caveats:** no bookable inspector confirmed; "nightly marker
-  re-draws daily" not reproduced (one Night draw per application-year,
-  `certifications.ts:702-709`); `local_csa` outlet requirement is documented
-  (`certifications.ts:243-251`).
-- **Could not verify:** runtime audit/suspension outcomes, certified-sale
-  dispatch, and NAV/scoring treatment. No runtime probe authorized.
-- **Queries used:** `grep` for
-  `reinstate_certification|reinstateCertification|certificationReinstatementFeeCents`,
-  `grep` for `certificationAuditFires|auditCertificationsNight|certificationRecordsComplete|suspendCertification|reinstateCertification|resolveCertificationSale`,
-  `grep` for `hire_inspector|inspector`, and direct reads of the catalog and
-  the cited engine/tool ranges.
-- **Evidence summary:** source-verified for every statement above;
-  committed-artifact none; runtime-probed none; historical none used.
+- Transition years in the prompt (welfare 1, grass_fed 1, pollinator 2) do not match the current catalog (0/0/0). The catalog is the authority (CERT-06).
+- The prompt's per-acre and premium numbers match the catalog (3000/1500/1500/1200/800/1000 and 18/9/8/10/12/6), and audit probabilities match (25/35/20/20/10/15).
 
+## Environment
+
+- Workspace readable throughout; no EIO retry or skipped path.

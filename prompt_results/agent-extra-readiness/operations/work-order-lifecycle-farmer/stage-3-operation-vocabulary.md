@@ -1,32 +1,25 @@
-# Stage 3: Operation vocabulary
+# Stage 3 - Operation vocabulary
 
 Is `WORK_ORDER_OPERATIONS` the complete set accepted by tools?
 
-## Evidence matrix
+## What works
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Public barrels |
-| Reachable | Yes | Tool registry + invariants |
-| Executed | Yes | Validated on create/activate |
-| Effective | Yes | Unknown operation rejected |
-| Observable | Yes | Order operation in views |
-| Settled | Yes | Persisted |
-| Repeatable | Yes | Frozen tuple |
+- `WORK_ORDER_OPERATIONS` (`src/farmbench/engine/scheduler/work-orders.ts:70-100`) is the typed union `WorkOrderOperation` (`:103`) used by `WorkOrderState.operation` and every creator, so TS rejects an operation outside the list at compile time.
+- The generic `start_work_order` tool validates the caller's operation against the list at runtime (`src/farmbench/tools/registry-work-orders.ts:475`), returning a validation error instead of minting an unknown order.
+- The invariant gate rejects persisted orders whose operation is outside the list (`src/farmbench/engine/state/invariants.ts:839-841`).
+- Specialized creators use the same vocabulary: `till`, `plant`, `fertilize`, `spray`, `irrigate_run`, `harvest`, `haul`, `construct`, `verify_field`, `winterise_irrigation`, `mow_forage`, `cut_flowers`, `milking`, etc. A scan of operation literals in the tree found only members of the list.
 
-## Trace
+## What is broken or missing
 
-- Definition: `WORK_ORDER_OPERATIONS` (till, plant, fertilize, spray, weed, terminate_cover,
-  irrigate_run, harvest, unload_grain, roll, mulch, stone_pick, bale_straw, haul,
-  transport_machine, construct, custom_hire, winterise_irrigation, verify_field, mow_forage,
-  rake_forage, bale_forage, cut_flowers, milking, store_grain, draw_grain)
-  (`src/farmbench/engine/scheduler/work-orders.ts:70-100`).
-- Tool-side acceptance: `registry-work-orders.ts:475` rejects operations outside the tuple.
-- Invariant: `invariants.ts:832` rejects persisted orders with unknown operations.
-- Coverage view: `observe-views.ts:3113` filters qualified operations from the same tuple.
-- Source symbol: `WORK_ORDER_OPERATIONS` (`work-orders.ts:70`).
-- Evidence class: source-verified.
+- Two operations are deliberately reserved with no minting tool today: `store_grain` and `draw_grain` (`work-orders.ts:95-99`). The comment says storage tools reject capacity failures instead of minting a queue-backed order. That is a documented reservation, not a defect, but it means the vocabulary is a superset of what any tool can create.
+- Completeness in the other direction is only enforced by types plus the two runtime checks; a creator that receives an untyped operation (from tool args) without going through `start_work_order` could pass an arbitrary string. The specialized creators read fixed literals, so no such path was found.
 
-## Verdict
+## How to fix
 
-Functional. One tuple is shared by tools, invariants and views.
+- No fix required. Optional: add a single `isWorkOrderOperation(value): value is WorkOrderOperation` guard and use it in every creator that reads an operation from caller args, so the runtime check is not unique to `start_work_order`.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/work-orders.ts:70-103`; `src/farmbench/tools/registry-work-orders.ts:475`; `src/farmbench/engine/state/invariants.ts:839-841`.
+- `lat.md/scheduler.md#Work orders`.
+- Runtime: not re-probed.

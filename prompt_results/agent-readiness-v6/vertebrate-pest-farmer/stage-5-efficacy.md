@@ -1,31 +1,28 @@
 # Stage 5 - Efficacy
 
-Trace control decay and stage-weighted vertebrate damage through crop quality and harvest.
+Trace control decay and stage-weighted damage through crop quality and harvest; verify a control suppresses only existing loss and never creates damage.
+
+Verdict: **Functional** mechanically, with a hidden driver (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `controlEfficacy`, `wildlifeDamageRemainingForSpecies` and `wildlifeFieldFactor` are exported. |
-| Reachable | Pass | Active controls on a planted field. |
-| Executed | Pass | Agronomy passes `wildlifeFieldFactor` into `fieldPestQuality`. |
-| Effective | Pass | Controls reduce the damage share; they never add damage. |
-| Observable/recoverable | Pass | Status publishes control efficacy and field damage factor. |
-| Settled/durable | Pass | Efficacy is elapsed-time derived; no mutable counter to corrupt. |
-| Repeatable/economical | Partial | Controls expire; reinstall is possible but payback is not guaranteed. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | Settlement consumes persisted `field.wildlife`; no separate tool. | source-verified |
+| Executed | `src/farmbench/engine/wildlife.ts#controlEfficacy` (`:274-296`) decays `efficacy - elapsed * habituationPerDay` and returns 0 past `persistenceDays`. `#wildlifeDamageRemainingForSpecies` (`:412-432`) takes the best single control, never stacking. `#wildlifeFieldFactor` (`:506-533`) sums `pressure * damagePerAnimalDay * remaining` over vulnerable species, caps at 0.18 and returns 1 when the seam is absent. | source-verified |
+| Effective | The factor is passed as the `wildlifeFactor` argument of `src/farmbench/engine/agronomy.ts#fieldPestQuality` (`agronomy.ts:1693`), where `withWildlife(q) = clamp(q * wildlifeFactor)` (`:1035-1036`), and the result feeds stand cumulative quality and harvest. | source-verified |
+| Suppression only | `remaining` is in [0,1] and multiplies damage; with no controls it is 1 (full damage), with a control it only reduces the existing sum. A control targeting a species with zero pressure can never create damage (`:541-543` skip). | source-verified |
+| Stage-weighted | Damage only accrues while `wildlifeVulnerableOnDay` is true (planted stand, run-day window around the species peak, `:488-504`). | source-verified |
+| Hidden driver | The pressure used is `wildlifePressure(seed, clock, field)` (`:523`), the hidden seeded truth, not the agent's sighting. The observation publishes only a noisy estimate or null when stale (`src/farmbench/engine/observe-alerts.ts:3486-3524`). | source-verified |
+| Durable | The factor is recomputed each tick from records and the clock; controls expire without mutation. | source-verified |
 
 ## Trace
 
-- **Tool/schema:** no separate efficacy tool; `get_wildlife_status` reads it.
-- **Registration/availability:** agronomy system assembled in `src/farmbench/engine/systems.ts:187`.
-- **Handler/engine mutation:** `controlEfficacy` returns 0 past persistence, else `max(0, efficacy - elapsed * habituationPerDay)` (`src/farmbench/engine/wildlife.ts:273-293`). `wildlifeDamageRemainingForSpecies` takes the best single remaining share, never stacking controls (`412-431`). `wildlifeFieldFactor` returns 1 with no seam or no planted stand; otherwise sums species pressure * damage per animal-day * remaining, gated by vulnerability and economic threshold, capped at 0.18 (`506-532`).
-- **Scheduler/Night caller:** per-tick agronomy.
-- **Persisted state/invariants:** reads controls and observation seam; no new state.
-- **Observation/alert:** `get_wildlife_status` publishes each control's efficacy and payback decision (`src/farmbench/tools/registry/wildlife.ts:232-260`).
-- **Ledger/NAV:** indirect through yield and crop value.
-- **Source symbol:** `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor`; `#controlEfficacy`; `#wildlifeDamageRemainingForSpecies`.
-- **Evidence class:** source-verified.
+- Per tick: hidden pressure per species -> vulnerable check -> economic pressure floor (`economicThresholdForSpecies`) -> remaining control efficacy -> damage sum -> cap -> factor -> pest quality -> cumulative quality -> harvest value.
+- No seam: exact factor 1.
+- Seam with stale sighting: damage still accrues; comment at `wildlife.ts:145-148` states this explicitly.
+- Sunflower bird exposure: `birdDamagePctForExposure` (`:449-463`) is the same helper harvest and observation use, with netting efficacy read from `wildlifeDamageRemainingForSpecies(field,'crow')`.
 
-## Stage result
+## Notes
 
-Efficacy is correctly bounded and control-only: two controls do not stack below the best single efficacy, and an absent seam returns exactly 1. Damage still follows hidden seeded pressure once the seam exists (IC-62-1).
+- The aggregate damage factor is published (`get_wildlife_status.fieldDamageFactor`), so the total loss share is inferable as `1 - factor`; the per-species pressure behind it is not (W-01).

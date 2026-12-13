@@ -1,40 +1,35 @@
-# Stage 12 – Unsellable and failed output
+# Stage 12 - Unsellable and failed output (`sorghum`)
 
-**Stage question:** When a sorghum lot fails the 18% severe gate, draws sample grade, loses a contract or is rejected, is there a defined fallback (spot haircut, contract fallback, drying, feed/manure, hard stop) that never mints cash or sells a lot twice?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** 18% severe gate, sample on mycotoxin/sprout, contract quality failure, elevator rejection; fallback spot haircut, 0.8 contract fallback, drying/reconditioning, feed/manure diversion, hard stop not cash mint; `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `mycotoxinRiskIndex`, `grainGradeAfterStorageDays`, residue/traceability holds, `assertStateInvariants`; a drought-stressed or frost-killed crop must not mint phantom inventory.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – sell/dry/dispose paths | source-verified |
-| Reachable | Pass – any lot state reaches a decision | source-verified |
-| Executed | Pass – refusal matrix runs before ticket | source-verified |
-| Effective | Pass – severe moisture → sample; no cash mint | source-verified |
-| Observable & recoverable | Pass – refusal reason and disposal surfaced | source-verified |
-| Settled & durable | Pass – invariants hold after refusal | source-verified |
-| Repeatable & economical | Pass – no double sale (stand cleared) | source-verified |
+A bad sorghum lot must be refused, discounted or diverted, never minted into cash.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Severe moisture → sample grade | `market-sale-paths.ts:474-520` (`settledLotPriceCents`) | SV | enforced |
-| Crop refusal matrix | `crop-quality.ts:cropQualityRefusal`; consumed in `settledLotPriceCents` | SV | hard refusal pays zero |
-| Contract fallback factor 0.8 | `timing-curves.ts:1111`; re-exported `market-sale-paths.ts:339` | SV | 0.8 |
-| Contract settlement mode | `crop-completion-harvest.ts:736-742`; `contractSettlementMode` | SV | persisted |
-| Unsellable disposal | `food-safety.ts` (`refusedLotDisposal`); `UNSELLABLE_CROP_CODE` | SV | defined |
-| Invariants | `state/invariants.ts:117` (`assertStateInvariants`) | SV | live |
-| No double credit | soybean-style stand clear; sorghum lot removed on sale | SV | non-destructive |
+| Gate | Result | Evidence |
+|---|---|---|
+| Severe moisture gate | Pass | 18% catalog gate; `settledLotPriceCents` -> sample; elevator Night close `ELEVATOR_REJECTED` with `manage_storage`/`dry_batch` |
+| Sample on mycotoxin | Pass | `mycotoxinRiskIndex` >= 50 -> sample via `effectiveGradeForLot` |
+| Contract fallback | Pass (path exists) | `src/farmbench/engine/timing-curves.ts#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR` 0.8. Sorghum is not in `CONTRACT_DISCOUNTED_CROPS`, so the generic harvest fallback does not apply to it; the specialty tool's premium branch requires a persisted contract instead |
+| Zero-pay refusal | Pass | `src/farmbench/engine/crop-quality.ts#cropQualityRefusal`, `src/farmbench/engine/market-sale-paths.ts#saleRefusalFor`, `#CROP_QUALITY_REFUSED_CODE` |
+| No value floor | Pass | `settledLotPriceCents` zeroes an unsellable/unquoted lot even with a book value |
+| Residue / traceability | Pass | PHI violation -> sample; spray records; storage pest gate |
+| Invariants | Pass | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Replay keys | Pass | Elevator ticket id, harvest summary key, drying batch keys |
+| Failed crop mints nothing | Pass | harvest requires `stage === 'mature'`; failed stands are terminated, not harvested |
 
 ## Trace
 
-Sale attempt → `settledLotPriceCents` resolves severe moisture/mycotoxin/refusal → if refused, returns zero or disposal route (no cash) → `assertStateInvariants` after the action → observation publishes `contractSettlementMode: 'spot_fallback'` when relevant (`observe.ts:473`).
+Sale -> `settledLotPriceCents` refusal/downgrade -> refusal envelope (no ledger posting) -> repair (`manage_storage`, `dry_batch`, `sample_lot`) -> retry. Failed stand -> termination -> no lot.
 
-## Source-verified specifics
+## Findings
 
-- A caller grade label cannot clear a persisted refusal; severe moisture above 18% forces sample grade inside `settledLotPriceCents`.
-- `CONTRACT_FALLBACK_FACTOR = 0.8` is the documented haircut when no buyer is signed.
+No sorghum-specific unsellable defect was found. SG-07 (programme scope) is the one identity weakness at the sale path.
 
-## Gaps
+## Notes
 
-- Feed/manure diversion magnitude and the exact hard-stop path were read at the function level, not executed.
+No runtime probe.

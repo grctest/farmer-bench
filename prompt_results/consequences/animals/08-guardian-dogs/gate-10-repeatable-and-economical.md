@@ -1,16 +1,23 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-A second season/working-dog cycle must reach terminal state without harness faults; guard paths
-fail safely; support cost is separate from economic viability.
+**Verdict: pass with caveats (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Second cycle | Walk stamp is overwritten each chore; freshness re-earned; assignment persists; a replacement dog is a new herd record (registry-livestock-sales.ts:2056-2120). |
-| Fail-safe | Bad yard fails closed to 0 deterrence (species-husbandry.ts:617-632); empty dog cannot be walked (453-461) or assigned (predation.ts:321-323); risk clamped (429-432). |
-| Bounds | Events 24, controls 8, guardian refs 4 (predation.ts:114-121); bedding floors at 40 (681-684). |
-| Economics | No dog revenue; costs are feed, chores (800/12,000/400c), controls, disposal and liability. Benefit is avoided predation loss only. |
+## Repeatability
 
-## Verdict: Partially functional
-The cycle repeats and paths fail safe, but the range-yard trap (G1) can strand a purchased dog
-permanently, and the liability mapping (G2) misprices owner risk. Economic viability is supportable
-only as avoided-loss insurance.
+- The working-dog cycle repeats: buy (cap 4) → register predation seam → walk (7-day chore) → yard repair/water → assign → protect → injury/death → dispose → replace. No harness fault was found on this path.
+- Terminal state: a dog herd can die to zero head; the predation kill path clears the walk stamp; disposal clears the carcass clock; replacement is a paid purchase.
+- Guard paths fail closed: cap `WORKING_DOG_LIMIT_EXCEEDED`, assignment `GUARDIAN_NOT_LIVE`/`GUARDIAN_UNHEALTHY`/`GUARDIAN_WALK_STALE`, yard chores `PRECONDITION_FAILED`, walk on empty herd `PRECONDITION_FAILED`.
+- Records bounded: predation events 24, controls 8, assignment ids 4, incidents 8, movements 256.
+
+## Economics (source-derived, not measured)
+
+- No saleable output. Costs: purchase 40000c, feed 0.5 kg/head/day of `cattle-grain`, walk 800c/7d, yard repair 12000c, water 400c, controls 8000–35000c, disposal 400–1800c.
+- Benefit is avoided predation loss on protected herds: each dog contributes up to `0.55` multiplicative risk reduction at full freshness/health/yard; risk is capped at `0.2`/night. Support cost is separate from viability; no profitability claim is made, and no seeded run was executed.
+- Bite liability is capped per day, but the readout/poster mismatch (GD-02) means the projected figure is not a settlement guarantee.
+
+## Multi-year memory
+
+- Walk freshness decays to zero in 30 days, so a dog left unworked across a year boundary cannot retain deterrence; the assignment id persists but contributes zero. Health, yard, assignment and predation history persist across rollover (730-day horizon relevant for the 730-day control-efficacy floor).
+- No silent year-boundary reset of dog health, care ages, walk stamps, yard, assignments, predation history, debt or liability was found.
+
+Evidence class: source-verified; no runtime probe.

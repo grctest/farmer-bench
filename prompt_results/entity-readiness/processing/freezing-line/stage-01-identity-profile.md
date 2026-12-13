@@ -1,29 +1,29 @@
 # Stage 1 - Identity and line profile
 
-The `freezing` line exists once in `PROCESSING_LINES` with the published profile, is bounded by the six-line cap, and `get_value_added_status` publishes the profile from state.
+**Prompt claim.** The line is `freezing` (Freezing, 5,600,000c capital, 300 kg/day, 0.97 yield, 180-day shelf life, 1,500c/kg). Verify `PROCESSING_LINES`/`POSTHARVEST_LINES` load `freezing`, `MAX_PROCESSING_LINES = 6` bounds records, and `get_value_added_status` exposes the profile from state.
+
+**Stage verdict: Present.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Exposed | `freezing`: capital 5,600,000, capacity 300, yield 0.97, shelf 180, price 1,500, input `produce` | `src/farmbench/engine/value-added-processing.ts:105-127` | source-verified |
-| Exposed | one `build_processing_line` entry | `tools/registry/value-added-processing.ts:74-94` | source-verified |
-| Exposed | status tool returns `profiles` | `tools/registry/value-added-processing.ts:151-207` | source-verified |
-| Reachable | no prerequisite; phase `M/A/E` | `tools/registry.ts:747-771` | source-verified |
-| Bounded | `MAX_PROCESSING_LINES = 6` | `value-added-processing.ts:288`, `:555-557` | source-verified |
-| Invariant | cap and known kind | `state/invariants-extra.ts:846-868` | source-verified |
+| `freezing` is a published processing line | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` (`value-added-processing.ts:106-128`) | source-verified | PASS - capital 5,600,000, capacity 300, labour 6, energy 480, yield 0.97, shelf life 180, register 1,500 |
+| Input family | `inputProductId: 'produce'` with eight aliases (`:115-126`), mapped by `rawInputProductId` (`:247-256`) | source-verified | PASS |
+| Closed vocabulary | `#isProcessingLineId` (`:473-475`) | source-verified | PASS |
+| `POSTHARVEST_LINES` loads `freezing` | `postharvest.ts:45-102` | source-verified | NOT APPLICABLE - value-added line, not post-harvest |
+| Six-line cap | `#MAX_PROCESSING_LINES` (`:289`), enforced `:660-662` | source-verified | PASS |
+| Batch cap 24 | `#MAX_PROCESSING_BATCHES` (`:292`), enforced `:800-802` | source-verified | PASS |
+| One registry entry per tool | `tools/registry/value-added-processing.ts:85-316` | source-verified | PASS |
+| Provider-visible, not placeholder | `registry.ts:1031-1035` | source-verified | PASS |
+| Correct phase/domain | `field_work` M/A/E; `markets` M/A/E | source-verified | PASS |
+| Status exposes the profile | `get_value_added_status` (`tools/registry/value-added-processing.ts:200-295`) | source-verified | PASS |
 
 ## Trace
 
-- Public tools: `build_processing_line`, `process_value_added_batch`, `get_value_added_status`, `dispose_expired_finished_good`.
-- Handler: `buildProcessingLine` validates kind (`value-added-processing.ts:547-548`).
-- Persisted state: `extendedSystems.valueAdded.lines`.
-- Observation: status returns lines/batches/profiles.
+`PROCESSING_LINES.freezing` is a compile-time constant; `finishedGoodPriceCentsPerKg('processed_freezing')` returns 1,500 (`:207-215`). The status tool is phase `*`, read-only and argument-free, reading the persisted seam and clock. No `available(state)` predicate exists on the entries, so only phase gates availability.
 
-## Premise drift
+## Findings
 
-`POSTHARVEST_LINES` (`postharvest.ts:45-101`) does not contain `freezing`; separate families. F-FREEZING-11.
-
-## Stage verdict
-
-Fully functional.
+- FZ-04 (grade `frozen` missing from the discount table; stage 5).
+- FZ-11 (status readout gaps; stage 7).

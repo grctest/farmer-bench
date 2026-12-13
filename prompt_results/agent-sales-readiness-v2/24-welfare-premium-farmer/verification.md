@@ -1,68 +1,31 @@
 # Verification - 24 welfare premium
 
-## Fixed evidence setup
+## Method
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-No dispatcher probe or live model provider was run; runtime behaviour is **not re-probed**.
+Source-only audit. No app run, no dispatcher probe, no model provider, no full test suite or check chain (batch rules). Claims are file/symbol traces; runtime behaviour is "not re-probed".
 
-## What was verified
+## Sources read
 
-- `welfarePremiumMultiplier` is defined and consumed at settlement, transport and observation.
-- `WELFARE_MINIMUM_STANDARD` (=50) is enforced at processor delivery and cull health.
-- `sellLivestockProduct` rejects caller price args and ignores caller grade/quality labels.
-- The welfare-adjusted revenue is posted to the ledger with inventory relief and standing update.
+- `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md` (Animal care), `README.md`.
+- `src/farmbench/engine/livestock-welfare.ts`, `livestock-processing.ts`, `livestock-constants.ts`, `livestock-health.ts`, `care.ts`, `livestock-value.ts`, `observe.ts`, `observe-alerts.ts`, `certifications.ts`, `routine-husbandry.ts`.
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts`, `registry-livestock-depth.ts`, `registry-livestock.ts`, `src/farmbench/tools/registry/animal-care.ts`, `markets.ts`, `market-channels.ts`, `labor.ts`.
 
-## What could not be verified
+## Checks that passed (source trace)
 
-- The realised seed-1 welfare premium across a full year (no probe authorized).
-- Catalog product prices were not read directly.
+- `welfarePremiumMultiplier` has live settlement callers in product sales and processor payouts (stage 3).
+- `WELFARE_MINIMUM_STANDARD` is enforced at processor delivery, acceptance, transport, broiler grade and certification (stage 5).
+- `processorDeliveryAcceptance` both rejects and reprices; `sellLivestockProduct` rejects caller price arguments (stages 6-7).
+- Care tasks mutate the welfare components they claim to (stage 2).
 
-## Queries used
+## Checks that failed
 
-- `rg 'welfarePremiumMultiplier|WELFARE_MINIMUM_STANDARD|sellLivestockProduct' src/farmbench`
-- `rg 'deliveryAcceptance\.|priceMultiplier' src/farmbench/tools/registry/markets.ts`
-- `rg 'welfareScore|welfare:|premiumMultiplier' src/farmbench/tools/registry/observe.ts`
+- Published 8% premium unreachable; 65 boundary pays zero (M1).
+- Welfare priced at sale time for non-meat products (M2).
+- Near-flat sub-floor penalty vs processor rejection (M3).
 
-## Evidence-class summary
+## Environment limitations
 
-source-verified: all technical claims. committed-artifact: none. runtime-probed: none.
-historical: none.
+- No runtime probe: fixed-seed welfare values and dollars were not measured.
+- `lat search` returned no results; sections were found by reading `lat.md/` and source directly.
 
-## Enhancement pass
-
-Re-verified this pass against current source (no bun test, harness, dispatcher probe or lat
-CLI):
-
-- `welfarePremiumMultiplier` (`livestock-welfare.ts:77-93`) and `welfareBand` (`:67-74`) -
-  reproduced; constants `WELFARE_PREMIUM_FLOOR = 65` (`:27`) and
-  `WELFARE_MINIMUM_STANDARD = 50` (`livestock-constants.ts:7`, re-exported `livestock-welfare.ts:24`).
-- Product sale multiplier (`registry-livestock-sales.ts:953-954`) folded into revenue
-  (`:1102-1109`) - reproduced.
-- Transport settlement applies the welfare premium once (`livestock-processing.ts:1136-1141`);
-  processor acceptance builds `priceMultiplier` (`:1000-1016`) but `markets.ts:1712-1719` does
-  not apply it; under/over-weight is refused (`:976-977`, `markets.ts:1649-1662`); the depth
-  outlet only divides out the welfare term (`registry-livestock-depth.ts:764-766`) - F24-1
-  corrected to Low.
-- Processor delivery floor (`livestock-processing.ts:973-974`, `:481`), pickup outcome
-  (`livestock-health.ts:398-454`) and depth floor (`registry-livestock-depth.ts:582-594`) -
-  reproduced; the pickup path is a welfare refusal risk, not a cull reason.
-- Observation view (`observe-alerts.ts:3099-3105`) publishes score/band/multiplier/eligible only
-  - F24-3 reproduced.
-- Processed-lot welfare authority (`registry-livestock-sales.ts:926-954`): the frozen
-  `processingQuality.welfareScore` is used only when no live herd of the species exists -
-  NEW-01.
-
-What could not be re-verified: the realised seed-1 welfare premium across a full year (no
-dispatcher probe authorized). Runtime remains **not re-probed** (fixed setup would be seed 42,
-standard diversified farm, 365 days).
-
-Queries used in this pass:
-
-- `rg 'welfarePremiumMultiplier|WELFARE_MINIMUM_STANDARD|sellLivestockProduct' src/farmbench`
-- `rg 'deliveryAcceptance\.|priceMultiplier' src/farmbench/tools/registry/markets.ts`
-- `rg 'welfareScore|welfare:|premiumMultiplier' src/farmbench/tools/registry/observe.ts`
-- `rg 'quarantin|withdrawal|clinicalSick|isClinicallySick' src/farmbench/tools/registry/markets.ts`
-- `rg 'WELFARE_MINIMUM_STANDARD' src/farmbench`
-
-Evidence-class summary for the pass: source-verified - all dispositions; committed-artifact -
-none; runtime-probed - none; historical - none.
+No workspace I/O errors were encountered on the paths read.

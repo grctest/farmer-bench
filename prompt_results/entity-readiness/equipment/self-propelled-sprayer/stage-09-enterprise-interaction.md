@@ -1,44 +1,27 @@
-# Stage 09 — Interaction with the enterprise it serves
+# Stage 9 - Interaction with the enterprise it serves
 
-## Stage question
+Verdict: **Fully functional**; one brief drift (SP-06).
 
-Is the sprayer's calibration state visible through observations, is `hire_contractor` a genuine fallback when it is out of service, and does a blocked pass fail safe rather than applying chemical for free?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Status/observe; contractor |
-| Reachable | Pass | source-verified | Contractor capacity |
-| Executed | Pass | source-verified | Observation and booking |
-| Effective | Pass | source-verified | Calibration notice visible; contractor applies product |
-| Observable & recoverable | Pass | source-verified | `SPRAYER_UNCALIBRATED` names `calibrate_equipment` |
-| Settled & durable | Pass | source-verified | Persisted |
-| Repeatable & economical | Pass | source-verified | No free chemical |
+The sprayer is the capacity behind crop protection; calibration failures post to `crop_protection`
+and the uncalibrated state publishes a drift notice; `buildObservation` and work-order binding make
+that state visible; `hire_contractor` is a genuine fallback; a blocked pass fails safe rather than
+applying chemical for free.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Status exposes calibration | `src/farmbench/tools/registry/machinery.ts:770` | source-verified | `calibrationDays` |
-| Notice enabling tool | `src/farmbench/engine/observe-alerts.ts:3276` | source-verified | `calibrate_equipment` |
-| Contractor spraying | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` (`:193`) | source-verified | Immediate pass needs productId + rate; shared settlement consumes product |
-| Contractor availability | `src/farmbench/tools/registry.ts:763-765` | source-verified | External labour predicate |
-| Blocked pass fails closed | `src/farmbench/tools/registry/field-work.ts:365-403` | source-verified | Returns before chemical consumption |
-| Spray cap gate | `src/farmbench/engine/scheduler/machine-capability.ts:1006-1021` | source-verified | `NO_CAPABLE_EQUIPMENT` |
+| Claim | Evidence | Class |
+|---|---|---|
+| Capacity behind crop protection | spray work orders bind the sprayer as the working machine (`src/farmbench/tools/registry-work-order-activation.ts`; `machinery-system.ts#workingMachineId`) | source-verified |
+| Calibration waste posts to crop_protection | `machinery-system.ts` 1306-1330 | source-verified |
+| Drift notice published | `SPRAYER_UNCALIBRATED` notice (1332-1340); observe view `src/farmbench/engine/observe-views.ts` 3124 (`sprayDriftDecision`) | source-verified |
+| Contractor fallback | `hire_contractor` (`src/farmbench/tools/registry/machinery.ts`, re-exported `registry.ts` 129-133); `src/farmbench/engine/custom-job-market.ts` | source-verified |
+| Blocked pass fails safe | drift gate returns `PRECONDITION_FAILED` before chemical consumption (`field-work.ts` 391-410); uncertified operator blocks activation (369-397) | source-verified |
+| Storage capacity is not sprayer capacity | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (775-780) | source-verified |
 
-## Full trace
+## Finding SP-06 (Low)
 
-- Tool: `spray_field`, `hire_contractor`, `get_machinery_status`.
-- Handler: gates → booking; contractor booking.
-- Engine: spray settlement; contractor settlement.
-- Scheduler: activation.
-- Observation: drift, calibration, queue.
-- Ledger / NAV: product and cash.
-- Invariants: order/effect state.
-
-## Source-verified specifics and gaps
-
-- Unlike transport, the contractor fallback for spraying is genuine: an immediate spraying hire with `productId` and `rateLPerAcre` uses the shared settlement and consumes inventory.
-- A blocked spray returns before consuming chemical.
-- No runtime probe.
+The brief's `storageCapacityAvailable` expectation does not apply: it is a stored-volume helper,
+not a machinery-capacity view. The sprayer's real contribution is work-order binding and
+`transport_machine`. No source defect; correct the brief.

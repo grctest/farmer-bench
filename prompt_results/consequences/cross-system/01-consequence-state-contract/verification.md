@@ -1,39 +1,39 @@
 # Verification
 
 ## Method
-Source-first review of `src/farmbench/engine/state/*`, `care.ts`, `drying.ts`, `livestock-tick-helpers.ts`,
-`livestock-reserves.ts`, `livestock-sale-gate.ts`, `food-safety.ts`, `ledger.ts`, `scoring.ts`,
-`invariants.ts`, `observe-alerts.ts`, `scheduler/carry-over.ts`. Non-test `lat.md/` was consulted for
-design intent; `plans/` and old prompt text were not used for current status.
+
+Source-only audit of the current checkout (`/workspace/farmer-bench`, git HEAD `688b1b415` at audit time). No test, lint, typecheck, `lat check`, dispatcher probe or live provider was run. Every statement below is source-verified or committed-artifact; no runtime claim is made.
+
+## Authorized probe evidence
+
+None. No fixed-seed public-dispatcher probe was authorized for this batch, so runtime behaviour is **not re-probed** and is marked so wherever it would otherwise be implied.
 
 ## Source-derived checks
-| # | Check | Result |
-|---|---|---|
-| 1 | Every contract surface field has a declared type | Pass — `HerdState`, `FieldState`, `InventoryLotState`, `HealthEpisodeState`, `NoticeState` |
-| 2 | Severity bounded | Pass — `healthPct` 0..100 invariant; `compaction` 0..1; mycotoxin 0..100 |
-| 3 | Integer settlement | Pass — `settleMortality` integer head loss; `postLedgerEntry` `assertSafeInteger` |
-| 4 | Absolute ordinals for persistence | Pass — care stamps, `heatDamageApplied`, `serviceCreditPostedYearIndex`, `startedYearIndex` |
-| 5 | Exactly-once | **Gap** — bounded `recentTasks` ring (F2) |
-| 6 | Single refusal authority | Pass — `LIVESTOCK_SALE_GATE_CODES`, `SharedConsumptionOutlet` |
-| 7 | Balanced ledger | Pass — `postLedgerEntry` rejects unbalanced |
-| 8 | Invariant hub on read/tick | Pass — `assertStateInvariants` (+ `assertSummaryInvariants`) |
-| 9 | Snapshot re-verification | Pass — `writeSnapshotImpl`/`parseSnapshotRow` documented in `provenance-integrity` |
-| 10 | Caller attestation discarded | Pass at the gate layer — `callerAttestationIgnoredArgs` / `CALLER_ATTESTATION_ARG_KEYS` referenced by contract; see prompt 02/03 for outlet detail |
 
-## Replay / year-boundary assertions
-- Care stamps and lot heat-damage stamps are absolute ordinals, so a day-365 rollover does not reset them.
-- `scoreFarmRun` selects holding vs forced basis from resolved outcome, never from a caller label.
-- `postLedgerEntry` is idempotent under `onceKey` and rejects post-close writes.
+| Check | Method | Result |
+|---|---|---|
+| Contract anchors exist | `grep` for exported symbols in `src/farmbench` | All present: `HerdState`, `FieldState`, `InventoryLotState`, `HealthEpisodeState`, `NoticeState`, `lotConsumptionBlock`, `livestockSaleGate`, `effectiveGradeForLot`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `namedDeadlines`, `noticeEnablingTool`, `herdDecisionProjection`, `assertStateInvariants`, `assertFieldChemicalState`, `writeSnapshotImpl`, `parseSnapshotRow` |
+| Cause identity has writers and readers | `grep` per field | `InventoryLotState.sourceHerdId`/`origin` written at harvest/processing and read by `food-safety.ts:112`; `HealthEpisodeState.herdId`/`materialLotId` written by `livestock-movements.ts` and read by the sale gate; `HerdState.movements` written by movement tools and read by `persistedZoneDistanceMiles` |
+| Progression is bounded | read helpers plus invariant hub | `assertFieldChemicalState` bounds soil pressures 0..1; `assertLivestock` bounds `healthPct` 0..100; `advanceWetHoldingClocks` rejects non-finite growth |
+| Persistence stamps are absolute | read state seams | `NoticeState.yearIndex`, `FieldState.serviceCreditPostedYearIndex`, `InventoryLotState.heatDamageApplied`, `HealthEpisodeState.startedYearIndex`, `InventoryLotState.lotHoldUntilTick` |
+| Buyer gates share authority | `grep` call sites | `lotConsumptionBlock` at `markets-tool-sell-spot.ts:420`, `market-channels.ts:893`, `markets.ts:737`, `insurance.ts:114` (via shared outlet), `community.ts:294,423`, `dairy-operations.ts:945`, `market-system.ts:1540` (grade/hold/quarantine) |
+| Caller attestation is ignored | read constants | `CALLER_ATTESTATION_ARG_KEYS` (`tool-validation.ts:77-99`) covers grade/moisture/health/price; `callerAttestationIgnoredArgs` (`:102-105`) echoes |
+| Ledger posts once | read `postLedgerEntry` | Closed-period throw, balanced-entry check, monotone `POST-<n>` id, `onceKey` short-circuit |
+| Snapshot digest binds state | read `snapshot-storage.ts` | `writeSnapshotImpl` hashes canonical state/ledger/events; `parseSnapshotRow` recomputes and rejects mismatch |
+| Deterministic ordering | read `tick.ts` | `CANONICAL_SYSTEM_ORDER` fixed; `assertSameSystemSet` rejects subset/extra; duplicate/out-of-order rejected |
+| Implementation-map docs | directory listing of `lat.md/` | `tool-catalog.md`, `tool-plumbing.md`, `tools.md` exist; `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` absent (F5) |
+| Caller distance field call sites | `grep -rn distanceToInfectedPremisesMiles src tests` | Interface (`livestock-sale-gate.ts:290`) and precedence use (`:610`); no production caller; tests only under `tests/unit/entity-readiness/` |
+| Care ring bound | read `care.ts` | `MAX_CARE_TASK_RECORDS = 20` (`:169`), slice (`:579`), guards (`:480`, `:500`) |
+
+## Replay and year-boundary assertions (source-derived, not executed)
+
+- Seeds 2/3: deterministic system order plus seeded draws imply the same state graph; no replay was run.
+- 730 days: absolute day/year ordinals (`DAYS_PER_CROP_YEAR` arithmetic in `daysUntilYearDay`, `absoluteRunDay`) keep deadlines and stamps meaningful across the second year; no replay was run.
+- `realism_v1` zone/grid seams were not exercised; the contract audit treats them as optional extensions validated by `invariants-advanced-systems.ts`.
 
 ## Explicit non-re-probed statements
-- **Runtime not re-probed.** No seed-1/2/3 run, no 730-day run, no `realism_v1` run, and no public-dispatcher probe was executed (none authorized).
-- No tests, lint, typecheck, `lat check`, full checks or live providers were run.
-- Gate 10 is therefore **Not verifiable**, not passed.
 
-## Enhancement pass
-- **Re-verified (source-verified)**: `livestock-sale-gate.ts#persistedZoneDistanceMiles` `:385-398` and zone blocks `:541-580`; `care.ts#MAX_CARE_TASK_RECORDS` `:169`, claim guards `:480-511`, slice `:579`; `care.ts#careStatus` `:402-453`; `care.ts#daysSince` `:712-719`.
-- **Re-verified (committed-artifact)**: `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are all absent; `tool-catalog.md`, `tool-plumbing.md`, `tools.md` exist.
-- **New**: caller distance at `livestock-sale-gate.ts:284,538-540` overrides persisted zone distance; no live caller passes it (grep).
-- **Could not be re-verified**: runtime behaviour (no probe authorized).
-- **Queries used**: grep `persistedZoneDistanceMiles|MAX_CARE_TASK_RECORDS|careTaskClaimedThisTick|careTaskClaimedThisDay|function daysSince|careStatus` over `src/farmbench/engine`; grep `distanceToInfectedPremisesMiles` over `src/farmbench`; reads of `care.ts:300-729`, `livestock-sale-gate.ts:225-599`, `ledger.ts:140-249`, `livestock-reserves.ts:190-284`, `drying.ts:910-959`, `observe-alerts.ts:485-529`; directory listing and per-file glob of `lat.md/`.
-- **Evidence-class summary**: source-verified for every re-checked claim; committed-artifact for the documentation-absence check; no runtime-probed claims. The original verdict stands.
+- No dispatcher call, no tool invocation and no provider call was made.
+- No test suite, lint, typecheck or `lat check` was run (batch rules).
+- Findings F1–F5 are static source findings; their runtime impact (e.g. an actual double cash post through the care ring) is inferred from code, not observed.
+- The economic results are source conclusions from the ledger/NAV fold, not measured run outcomes.

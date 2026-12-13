@@ -1,44 +1,55 @@
-# Seasonal-hiring farmer — audit index
+# Seasonal-hiring farmer - agent-readiness audit
 
-Narrow-strategy audit of **labour-market timing**: can an AI agent hire into depth, ride onboarding ramps, protect morale and settle payroll on time around planting/harvest peaks for a full 365-day season through the public tool surface?
+Entity: `prompts/scenario-prompts/87-seasonal-hiring-farmer.md`.
+Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
+No dispatcher probe was authorized; runtime behavior is **not re-probed**.
+Claims are **source-verified** unless labelled otherwise.
 
-## Fixed evidence setup
+## Verdict
 
-| Item | Value |
+**Overall: Partially functional.**
+
+- **Technical support: partially functional.** The hire market, wage bands,
+  ramp, morale/quit pass, payroll and comp are live and mostly
+  state-derived. But a caller-declared season phase prices hiring instead of
+  the clock, no-show odds remain caller-authored without a market ceiling,
+  and the Night emergency resolver posts no loss or overtime cash.
+- **Economic result: not established.** No fixed-seed season was run.
+
+## Fixed setup
+
+Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
+recorded; runtime not re-probed.
+
+## Documents
+
+| File | Stage |
 | --- | --- |
-| Seed | 42 |
-| Ruleset | current source tree |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Runtime | **not re-probed** (no dispatcher probe authorized; no `bun test`, check chain, model provider or lat CLI) |
+| [01-orientation.md](01-orientation.md) | 1. Orientation |
+| [02-market-timing.md](02-market-timing.md) | 2. Market timing |
+| [03-onboarding.md](03-onboarding.md) | 3. Onboarding |
+| [04-morale-retention.md](04-morale-retention.md) | 4. Morale and retention |
+| [05-payroll.md](05-payroll.md) | 5. Payroll |
+| [06-emergencies.md](06-emergencies.md) | 6. Emergencies |
+| [07-profit.md](07-profit.md) | 7. Profit |
+| [findings-and-fixes.md](findings-and-fixes.md) | all |
+| [verification.md](verification.md) | method and limits |
 
-Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
+## Headline findings
 
-## Overall verdict
-
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
-
-- **Technical support:** partially functional. Hiring, ramp, morale, payroll and comp are wired and bounded, but declared reliability/no-show are caller-authored without a market ceiling, the Night emergency resolver settles no cost or loss, and the reserve bond is not actually escrowed.
-- **Economic viability:** **not verifiable** from source; no fixed-seed run was executed.
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (source-only; runtime not re-probed): 3 confirmed (H-A, H-B, H-C), 1 corrected (H-02: it also misses the index-present skill bypass and the false `seasonPhase` `ignoredArgs` echo), 0 invalidated, 1 new (NEW-01, High: declared skill bypasses the market ceiling when `index` is supplied). H-01 remains resolved - the Night resolver caller exists at `labor-system.ts:523`. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Document index
-
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 | [Orientation](stage-1-orientation.md) | Fully functional |
-| 2 | [Market timing](stage-2-market-timing.md) | Partially functional |
-| 3 | [Onboarding](stage-3-onboarding.md) | Fully functional |
-| 4 | [Morale and retention](stage-4-morale-retention.md) | Partially functional |
-| 5 | [Payroll](stage-5-payroll.md) | Fully functional |
-| 6 | [Emergencies](stage-6-emergencies.md) | Partially functional |
-| 7 | [Profit](stage-7-profit.md) | Not verifiable |
-| — | [Findings and fixes](findings-and-fixes.md) | 5 findings |
-| — | [Verification](verification.md) | source-only |
-
-## Finding counts
-
-Critical 0 · High 3 · Medium 2 · Low 0.
+- **High SH-01** - `hire_worker` prices surge, pool size and the candidate
+  from a caller-declared `seasonPhase` instead of the clock, and echoes that
+  phase in `ignoredArgs` even though it was used
+  (`tools/registry/labor.ts:362-400, 600-608, 673-696`).
+- **High SH-02** (prior H-02, still open) - with no candidate index, a caller
+  may declare `noShowProb` as low as 0 independently of reliability
+  (`labor.ts:527-578`).
+- **High SH-03** (prior H-01, only partly closed) - a Night caller for
+  `resolveNightEmergency` now exists (`labor-system.ts:570`), but it posts no
+  overtime cash and applies none of the uncovered losses; the public tool
+  does both (`labor.ts:1663-1872`).
+- **Medium SH-04** - the public resolver trusts caller `wageCentsPerHour` and
+  `hoursNeeded` and has no once-key, so a cheap call can clear a covered
+  emergency and repeats duplicate the notice id.
+- **Medium SH-05** - a candidate `index` outside the pool is silently
+  clamped instead of refused (`labor.ts:383-390`).

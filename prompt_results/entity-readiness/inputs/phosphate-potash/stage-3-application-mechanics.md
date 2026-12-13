@@ -1,31 +1,35 @@
 # Stage 3: Application mechanics
 
-Entity `fertilizer-p2o5` / `fertilizer-k2o`. Setup: seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime **not re-probed**.
+Entities `fertilizer-p2o5` / `fertilizer-k2o`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
 | Gate | Finding | Class |
 |---|---|---|
-| Exposed | `fertilise_field` schema via `schemaWithExtraArgs` ([[../../../src/farmbench/tools/registry/field-work.ts]]:568-585). | source-verified |
-| Executed | Completion routes `fertilize_soil` to `applyFertilizerWorkOrder` ([[../../../src/farmbench/engine/crop-operations.ts]]:448). | source-verified |
-| Conversion | P branch `p2o5KgHaToElementalPKgHa(rateKgHa)` ([[../../../src/farmbench/engine/fertilizer.ts]]:80-82); K branch likewise (fertilizer.ts:83-84); P/K ignore the N retention factor by design (fertilizer.ts:74-84). | source-verified |
-| Pool mutation | `applyNutrients` → `applyNutrientFlux` adds to `phosphorusKgHa`/`potassiumKgHa` ([[../../../src/farmbench/engine/soil.ts]]:683-692, 747-788). | source-verified |
-| Runoff thresholds | `PHOSPHORUS_RUNOFF_THRESHOLD_KGHA = 12`, `POTASSIUM_RUNOFF_THRESHOLD_KGHA = 90` (soil.ts:1355, 1357); loss above the band is 2% of excess × transport (soil.ts:1420-1456). | source-verified |
-| Runoff caller | `runoffForField` is called in the agronomy weather pass ([[../../../src/farmbench/engine/agronomy-field-weather.ts]]:358) and automation ([[../../../src/farmbench/engine/automation.ts]]:299). | source-verified |
-| Inventory consumed | Completion consumes `rate × acres` lb and posts fertilizer/inventory (crop-operations.ts:474-480, 546-565). | source-verified |
+| Exposed | One `fertilise_field` entry, order 16, phase `M/A/E` (`src/farmbench/tools/registry/field-work.ts:585-603`). | source-verified |
+| Reachable | Rate finite/positive or a planned zone prescription (`src/farmbench/tools/registry-work-orders.ts:1248-1298`); acres ≤ field acres (`:1536-1562`); inventory net of reservations covers `rate × acres` (`:1603-1629`); per-product cap 300 lb/ac for P₂O₅ and K₂O (`src/farmbench/engine/nutrient-timing.ts:458-475`; `src/farmbench/tools/registry-work-orders.ts:1304-1320`). | source-verified |
+| Executed | Scheduler `fertilize` routes to `createFertilizerWorkOrder` (`src/farmbench/tools/registry/scheduler.ts:355-357`); completion dispatches to `applyFertilizerWorkOrder` (`src/farmbench/engine/crop-completion.ts:1703-1705`). | source-verified |
+| Effective P | `p2o5KgHaToElementalPKgHa` multiplies by `P2O5_TO_P` (`src/farmbench/engine/soil.ts:830-833`), then `applyNutrients` writes the pool (`:683-692, 747-788`). | source-verified |
+| Effective K | `k2oKgHaToElementalKKgHa` multiplies by `K2O_TO_K` (`src/farmbench/engine/soil.ts:835-837`), same pool write. | source-verified |
+| Inventory consumed | `rate × acres` lb consumed and expensed at book value (`src/farmbench/engine/crop-operations.ts:557-563, 598-617, 804-849`). | source-verified |
+| Uptake curve | `applyCropNutrientUptake` draws P/K demand through the beta CDF and removes at most the pool; sufficiency is `uptake/potential` (`src/farmbench/engine/crop-nutrients.ts:226-275`; `src/farmbench/engine/nutrient-demand.ts#nutrientDemandForGddInterval`). | source-verified |
+| Runoff | Above the published thresholds P 12 / K 90 kg/ha, runoff removes excess × 0.02 × transport (capped at 8 % of the pool) in the agronomy weather pass (`src/farmbench/engine/soil.ts:1355-1357, 1420-1456`; caller `src/farmbench/engine/agronomy-field-weather.ts:350-383`). | source-verified |
+| Persisted record | Dated application record with product, rate, acres, year/day (`src/farmbench/engine/crop-operations.ts:780-799`). | source-verified |
 
 ## Trace
 
-- Public action: `fertilise_field` (field-work.ts:571).
-- Handler: `createFertilizerWorkOrder` ([[../../../src/farmbench/tools/registry-work-orders.ts]]:1190).
-- Engine mutation: soil P/K pools (soil.ts:747-788); P stratification updated only for `fertilizer-p2o5` (crop-operations.ts:618-626).
-- Scheduler/Night: activation or queue at registry-work-orders.ts:1676-1679; runoff settles in the agronomy pass.
-- Observation: P/K runoff readout ([[../../../src/farmbench/engine/observe-views.ts]]:2197).
+- Public tool: `fertilise_field` (`src/farmbench/tools/registry/field-work.ts:588`).
+- Handler: `createFertilizerWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1190`).
+- Engine mutation: `applyFertilizerWorkOrder` → `applyNutrients` (`src/farmbench/engine/crop-operations.ts:531-582`); runoff losses via `applyNutrientFlux` (`src/farmbench/engine/agronomy-field-weather.ts:350-383`).
+- Scheduler/Night caller: `maybeActivateCropWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1676-1679`); agronomy per-tick pass.
+- Persisted state/invariants: soil pools, `fertilizerApplications`; `assertNutrientMassBalance` (`src/farmbench/engine/soil.ts:652`).
+- Observation: field status soil P/K and runoff rows (see stage 6).
+- Ledger/NAV: application expense posted at completion; remaining inventory stays in NAV.
 
 ## Findings
 
-- **PK-1 (Medium):** runoff is zero on an unmanaged field. `runoffForField` returns `{0,0}` unless the field has a crop stand, residue, or an erosion record (soil.ts:1392-1397). A pre-plant P/K application to a bare field therefore cannot exhibit the documented runoff loss until a stand or residue exists.
+None specific to this stage: both nutrients genuinely mutate persisted soil at the published lb/ac → elemental kg/ha conversion, and the runoff threshold is live in settlement. The runoff reachability and display issues are recorded in stages 4 and 6.
 
 ## Stage verdict
 
-**Partial.** Application genuinely moves elemental P/K into the soil and the threshold runoff path is live, but its loss term is gated to managed fields.
+**Pass.**

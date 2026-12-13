@@ -1,299 +1,105 @@
-# Wind turbine site — findings and fixes
+# Findings and fixes - wind turbine
 
-Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, -03, -07, -09, -10 are genuinely shared with solar because they live in the same engine symbols; per-entity wind evidence is given.
+Evidence base: current source at `/workspace/farmer-bench/src/farmbench`; no runtime probe was performed (unattended batch, source-only). Statuses were re-derived from today's code; prior-run ids are kept only where the same defect still exists.
 
----
+Severity: Critical / High / Medium / Low as defined by the prompt.
 
-## EN-WIN-01
+## Open findings
 
-**Title:** Export settlement gates on `powerAvailable`, not a live grid.
+### EN-WIN-01 - Conversion accepts already-occupied fields (Medium)
 
-**Severity:** High.
+- **Where:** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (guards 651-660); `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` (760).
+- **Symptom:** Only `cropStand` and `energyUse` are refused. A field with `perennialBlock`, `enterpriseUse: 'conservation_easement'`, a fish pond, an active pasture lease, `intercrop` or `protectedStructure` converts, keeping the other enterprise's records and NAV while the turbine also earns; the conservation-easement enrollment also accepts an energy field afterwards.
+- **Fix:** refuse `FIELD_OCCUPIED` with a per-seam reason and enabling tool in `convertFieldToEnergy`; add `field.energyUse === undefined` to the land-enterprise field filter and pasture assignment.
+- **Regression:** positive - a clean empty field still converts and NAV moves by `resale - capital - liability`; negative - a field with a perennial block returns `FIELD_OCCUPIED` and leaves ledger/cash/structures/fields identical, and enrolling an energy field pays nothing.
 
-**Location:** `src/farmbench/engine/power-system.ts#settlePowerExport` (line 624); `#powerAvailable` (215-224).
+### EN-WIN-02 - Staged conversion blocks the whole field (Medium)
 
-**Prompt/code claims:** "a grid-down meter must not mint export cash"; the comment says an export needs a live grid.
+- **Where:** `diversified-enterprises.ts:741-749`, `:789`; `src/farmbench/engine/agronomy.ts:1302`.
+- **Symptom:** `acres < field.acres` earns on staged acres but writes whole-field `energyUse`, stopping all cropping; the result only says `staged: true`.
+- **Fix:** refuse partial conversion until partial land use is modelled, or persist `energyUse.acres` and skip only committed acres in agronomy.
+- **Regression:** positive - 1 acre converted on a 40-acre field leaves 39 acres plantable; negative - a staged request that is not supported returns a specific code, posts nothing and leaves the field fully croppable, while a full conversion still succeeds.
 
-**Actual source:** `powerAvailable` is true during an outage when an automatic-transfer generator with fuel covers the automation load, so a wind-sourced meter balance can settle while `gridUp === false`. Committed test F-03 uses `generatorKw: 0` and misses this case.
+### EN-WIN-03 - Settlement not tied to ownership time; no deadline alert (Medium)
 
-**Why it matters:** Pays cash for a physically impossible grid export; violates an explicit gate.
+- **Where:** `diversified-enterprises.ts:883-889`, `:915-919`; `diversification.ts:270-273`.
+- **Symptom:** The 365-day wind mean is always a full weather year regardless of `installedDay`, and the floor is not pro-rated, so a day-364 conversion collects a full annual contract immediately and again next year. No Night caller and no year-end notice exist; a skipped year is silently forfeited because the next settlement keys only the current year.
+- **Fix:** derive the summation window and floor from days owned (or refuse settlement until a full year elapsed) and add a year-end deadline notice/opportunity naming `settle_energy_contracts`.
+- **Regression:** positive - a day-200 conversion settles 166 days with a pro-rated floor and a year-end notice appears; negative - a day-364 conversion cannot collect a full contract in year 0 and a same-year second settlement is still `ALREADY_SETTLED` with no posting.
 
-**Fix:** Return `GRID_DOWN` when `power.gridUp === false`, independent of generator state.
+### EN-WIN-04 - Export meter is a standing receivable with no prompt (Medium)
 
-**Positive regression:** `{gridUp:false, generatorKw:20, generatorFuelL:100, autoTransfer:true}`, meter 1000 → `GRID_DOWN`, no post.
+- **Where:** `src/farmbench/engine/power-system.ts#settlePowerExport`; `observe-views.ts:1346-1357`; `operations.ts:874`.
+- **Symptom:** Metered export kWh is cashed only by an explicit second tool call; there is no Night settlement and no deadline/alert, so half the revenue can stand for a whole run.
+- **Fix:** raise an actionable notice when `exportMeterKwh > 0` naming `sell_power_export` with the quoted credit (again at year end), or settle the meter on the last Night of the year while the grid is up.
+- **Regression:** positive - a positive meter produces a notice with the enabling tool and the credit, cleared by settlement; negative - an empty meter or a grid-down state produces no settlement and no cash.
 
-**Negative regression:** `gridUp:true` → 8,000¢ posted once, meter zeroed, second call `NO_POWER_EXPORT`.
+### EN-WIN-05 - Published wind economics exceed the metered physics (Medium)
 
-Re-verified: `power-system.ts:624`; `powerAvailable` 215-224 (source-verified). Same canonical issue as PE-01/EN-SOL-01.
+- **Where:** `ENERGY_ECONOMICS.wind` (`diversified-enterprises.ts:93`), `ENERGY_METER_PROFILES.wind` (`:104`), `windResourceMultiplier` (`:146-149`), `windSeasonMeanMs` (`:152-165`), `dailyWeather` wind draw (`weather.ts:429-435`).
+- **Symptom:** 160,000c/acre at 8c/kWh needs ~18,400 kWh, i.e. multiplier ~1.0 at 6 m/s mean wind. The daily generator's expected mean is ~3.5-4 m/s (plus convective gust), giving ~0.58-0.67 and ~88,000-98,000c/acre, so the advertised payback (8.75 yr) is roughly half the source-arithmetic expectation (~14-16 yr). The linear mean multiplier also ignores the cubic power curve.
+- **Fix:** recalibrate `ENERGY_ECONOMICS.wind`/the reference wind or the generator's wind distribution, or document the catalog figure as a nameplate ceiling rather than expected revenue; consider a cubic or Weibull-based resource curve in `windResourceMultiplier`.
+- **Regression:** positive - a fixed-seed season's mean wind and metered gross reconcile to the published annual revenue within a stated band; negative - a low-wind year cannot pay more than the arithmetic ceiling `18,396 x multiplier x 8`.
 
----
+### EN-WIN-06 - Conversion `navDeltaCents` mixes revenue into an asset delta (Low)
 
-## EN-WIN-02
+- **Where:** `energyNavDeltaCentsPerAcre` (`:384-400`), used at `:791`; compare `digesterNavDeltaCents` (`:1035-1042`).
+- **Symptom:** `resale + annualRevenue - capital - decommission` = -540,000c/acre, while `computeNav` moves by -700,000c/acre. The digester quote uses a different method.
+- **Fix:** report the measured `computeNav` difference or rename to a season-margin field and use one method for both.
+- **Regression:** positive - `data.navDeltaCents` equals the `computeNav` difference; negative - a test rejects the revenue-inclusive figure.
 
-**Title:** Contracted floor is non-monotonic in generation.
+### EN-WIN-07 - Capacity factor does not reach NAV (Low)
 
-**Severity:** Medium.
+- **Where:** `energyCapacityFactor` (`:123-126`); `scoring.ts:603-611`, `:1225-1236`; status row `diversification.ts:476-504`.
+- **Symptom:** Generation derates linearly with condition, NAV prices the resale basis; status publishes `conditionFactor` beside NAV fields as if it priced the asset. The applied regime multiplier is also absent from status before settlement (WI-02 observability).
+- **Fix:** split `generationConditionFactor` from `navConditionBasis` in status and document the separation (or share one curve); publish the prospective wind multiplier from the season mean.
+- **Regression:** positive - status shows both factors with distinct labels and NAV equals recorded resale; negative - NAV applies no second capacity-factor write-down.
 
-**Location:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (822-828).
+### EN-WIN-08 - `energyExport` digester disjunct is dead (Low)
 
-**Prompt/code claims:** A 40% contracted floor protects a weak resource year.
+- **Where:** `observe-views.ts:1346-1357`; `digesterNavDeltaCents` (`:1035-1042`).
+- **Symptom:** `digesterNavDeltaCents()` is exactly 0, so `> 0` never holds; a digester-only farm gets no energy export slice.
+- **Fix:** gate on the digester record's presence or delete the disjunct.
+- **Regression:** positive - a digester-only farm gets the slice; negative - a farm with neither meter nor digester gets none.
 
-**Actual source:** `contractedShare` defaults to 1 at zero generation (floor = 0.4 × annualRevenue) but is ≈0.5 for any positive generation (floor ≈ 0.2 × annualRevenue); 1 kWh rounds export to 1 and leaves a zero floor. A dead site can out-earn a barely-working one.
+### EN-WIN-09 - `site` alias admitted but never read (Low)
 
-**Why it matters:** Inverted economic signal at the failure boundary.
+- **Where:** `src/farmbench/tools/input-schema-fallbacks.ts:98`.
+- **Symptom:** `convert_field_to_energy: ['technology','site']`, but the handler reads `fieldId`/`field_id` only and echoes nothing; contradicts the documented alias policy.
+- **Fix:** replace `site` with `fieldId`/`field_id` or read and echo `site`.
+- **Regression:** positive - the handler surface no longer claims `site` and `field_id` still converts; negative - a call with only `site` is rejected instead of silently converting nothing.
 
-**Fix:** Make the floor generation-independent, e.g. `round(annualRevenue × 0.4 × (1 − ENERGY_GRID_EXPORT_SHARE))`, or floor `contractedShare` at `1 − ENERGY_GRID_EXPORT_SHARE`.
+### EN-WIN-10 - Duplicated clear-sky constant; nominal catalog price authority (Low)
 
-**Positive regression:** Revenue is non-decreasing across condition factors 0, 0.001, 0.01, 1.
+- **Where:** `diversified-enterprises.ts:804` vs `weather.ts:354`; `power-system.ts:68-86`.
+- **Symptom:** The "shared" clear-sky mean is copy-pasted; `catalogPowerPrices` has no production caller supplying a catalog.
+- **Fix:** export/import one constant; thread a catalog or document the defaults as the only authority.
+- **Regression:** positive - one constant moves both; negative - no second copy to drift.
 
-**Negative regression:** A strong wind year still earns `contractedKwh × 8` above the floor.
+### EN-WIN-11 - Rejection guidance and status fields incomplete (Low)
 
-Re-verified: `diversified-enterprises.ts:820-828` (source-verified). 1 acre wind at zero generation pays a 64,000¢ floor; a tiny positive generation pays ≈32,000¢ or 0.
+- **Where:** `diversified-enterprises.ts:662-664`, `:870-878`, `:994`, `:1022`; `power-system.ts:695-704`.
+- **Symptom:** The 20-site cap names no enabling tool; `ALREADY_SETTLED` gives no next-year hint; `data.conditionFactor` reports only the first site; `lastSettledSolarMjTotal` is stamped on wind sites; `NO_POWER_EXPORT` does not name the empty meter; `get_power_status` advertises the alias instead of the canonical tool.
+- **Fix:** add `enablingTool: 'retire_enterprise'`, `nextYearIndex`, per-site factors, solar-only stamping, `reason: 'meter_empty'`, and the canonical tool name.
+- **Regression:** positive - each refusal carries the next step and a two-site settlement returns two factors; negative - no posted amount or code changes.
 
----
+### EN-WIN-12 - Missing weather defaults to the reference multiplier; reconversion blocked by stale once keys (Low)
 
-## EN-WIN-03
+- **Where:** `windSeasonMeanMs` (`:152-165`, returns 6 when no readings); `diversifiedLifecycleKey` (`:448-450`), `nextDiversifiedAssetId` (`:486-499`), replay guard (`:704-712`).
+- **Symptom:** If no day resolves, the mean is the 6 m/s reference and the site settles at multiplier 1.0 instead of the 0.4 floor - failing open. Separately, after `retire_enterprise` clears all sites the id allocator restarts at `ENERGY-<year>-1`, so a same-day reconversion with the same acreage collides with the retired asset's once keys and is refused `ALREADY_CONVERTED` although no live site exists.
+- **Fix:** return 0 (or a fail-closed floor) when there are no readings; include a persisted installation ordinal/high-water mark in the lifecycle key so a new installation cannot collide with a retired one.
+- **Regression:** positive - no weather yields the floor, and convert -> retire -> convert on the same day succeeds and posts once; negative - replaying the same conversion still refuses with no extra posting.
 
-**Title:** Conversion does not refuse a field with a perennial block, pond or other enterprise use.
+## Re-derived as resolved in current source (not open)
 
-**Severity:** Medium.
+| Prior item | Current evidence |
+|---|---|
+| WI-01 retirement left the payable / `energyUse` | `retireDiversifiedEnterprise` discharges each asset once under a once key, refuses when cash + proceeds cannot cover, clears `energyUse` and removes site records (`:1398-1510`). |
+| WI-R3 wind multiplier not persisted/bounded | `lastSettledWindMultiplier` persisted (`:995-997`) and invariant-bounded 0..2 (`invariants-extra.ts:285-288`). |
+| Export settlement gated on `powerAvailable` | `settlePowerExport` refuses `!gridUp` regardless of generator (`power-system.ts:661-671`). |
+| Contracted-floor non-monotonicity | `max(floorCents, contractedKwh x price)` (`:926-929`). |
+| Disposal proceeds double condition factor | `diversifiedDisposalProceedsCents` returns resale once (`:425-432`). |
 
-**Location:** `#convertFieldToEnergy` (583-592).
+## Note on WI-02
 
-**Prompt/code claims:** Converted field's crop NAV removed without double counting.
-
-**Actual source:** Only `cropStand` and `energyUse` are checked; `perennialBlock`, fish pond and `enterpriseUse` are not.
-
-**Why it matters:** Two NAV-bearing enterprises on one field; overstated NAV.
-
-**Fix:** Reject `FIELD_OCCUPIED` when those seams are present.
-
-**Positive regression:** Field with a perennial block → specific rejection, state unchanged.
-
-**Negative regression:** Empty field still converts.
-
-Re-verified: `diversified-enterprises.ts:583-592` (source-verified); other builders already use `FIELD_OCCUPIED` (`perennial-blocks.ts:353`, `transplants.ts:385`).
-
----
-
-## EN-WIN-04
-
-**Title:** WI-02: wind regime multipliers are applied indirectly and the applied regime multiplier is not disclosed.
-
-**Severity:** Medium.
-
-**Location:** `src/farmbench/engine/weather.ts#applyClimateRegime` (1327/1335/1343/1350), `#REGIME_SOLAR_WIND` (2035-2038), `src/farmbench/tools/registry/operations.ts#get_power_status`.
-
-**Prompt/code claims:** Regime multipliers should observably change wind generation.
-
-**Actual source:** The multipliers are applied to `windMs` inside `weatherForRunDay`; settlement averages those wind speeds and persists `lastSettledWindMultiplier`, but no status tool reports the regime contribution or the pre-settlement expected multiplier. `get_enterprise_status` shows today's `windMs` and the post-settlement resource multiplier only.
-
-**Why it matters:** The agent cannot see why generation changed until after settling; this is the documented WI-02 caveat.
-
-**Fix:** Publish the resolved regime and its `windMultiplier` (and the season mean) in `get_enterprise_status.energyWeather` or `get_power_status`.
-
-**Positive regression:** Status before settlement shows regime kind and applied wind multiplier.
-
-**Negative regression:** After settlement, `lastSettledWindMultiplier` still equals the clamp of the computed resource multiplier.
-
-Re-verified: `get_power_status` (`operations.ts:858-889`) has no wind fields; `energySiteStatus` (`diversification.ts:477-505`) exposes only today's `windMs` and the post-settlement `lastSettledWindMultiplier` (source-verified). See NEW-01 for the split regime authority behind the applied multiplier.
-
----
-
-## EN-WIN-05
-
-**Title:** Settlement and export are manual-only with no deadline alert.
-
-**Severity:** Medium.
-
-**Location:** `#settleEnergyContracts` has no caller outside `diversification.ts`; no energy alert in `observe-alerts.ts`.
-
-**Prompt/code claims:** A 365-day operational loop; the prompt exists to surface a standing claim that never settles.
-
-**Actual source:** Only agent calls settle; no Night/system caller and no unsettled-contract or pending-export alert.
-
-**Why it matters:** A converted wind site can earn nothing for a whole season silently.
-
-**Fix:** Add a year-end Night settlement or a deadline alert naming `settle_energy_contracts`/`settle_power_export`.
-
-**Positive regression:** Unsettled site → alert with enabling tool.
-
-**Negative regression:** Settled site → no alert.
-
-Re-verified: `settleEnergyContracts` has no caller outside `tools/registry/diversification.ts`; no energy/export deadline in `observe-alerts.ts` (source-verified).
-
----
-
-## EN-WIN-06
-
-**Title:** `navDeltaCents` does not equal the NAV change.
-
-**Severity:** Low.
-
-**Location:** `#energyNavDeltaCentsPerAcre` (384-400), used at line 710 and in status (diversification.ts 460).
-
-**Prompt/code claims:** Capacity factor and decommission reach NAV once.
-
-**Actual source:** The helper counts one year of revenue as an asset. 1 acre wind: helper −540,000¢ vs `computeNav` change −700,000¢.
-
-**Why it matters:** Misleads investment decisions. Same class as SO-02.
-
-**Fix:** Compute from the structure basis and payable, or remove the field.
-
-**Positive regression:** Helper equals `computeNav(after) − computeNav(before)`.
-
-**Negative regression:** Condition damage lowers both consistently.
-
-Re-verified: `energyNavDeltaCentsPerAcre` (`diversified-enterprises.ts:384-400`) (source-verified). 1 acre wind: 840,000 + 160,000 − 1,400,000 − 140,000 = −540,000¢ versus a real NAV change of −700,000¢.
-
----
-
-## EN-WIN-07
-
-**Title:** Export meter fields are not validated by invariants.
-
-**Severity:** Low.
-
-**Location:** `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState` (350-363).
-
-**Prompt/code claims:** Invariants survive the tick and year boundary.
-
-**Actual source:** Only outage days, generator kW and fuel are checked; meter kWh/totals/sequences are not.
-
-**Why it matters:** A corrupted meter or sequence could re-open a paid balance.
-
-**Fix:** Require non-negative safe integers and `lastExportSequence <= exportCreditSequence`.
-
-**Positive regression:** `exportMeterKwh: -1` is rejected.
-
-**Negative regression:** A normal settled state passes.
-
-Re-verified: `invariants-extra.ts:350-363` (source-verified); `assertDiversifiedState` 284-287 bounds `lastSettledWindMultiplier` but no `PowerState` meter field.
-
----
-
-## EN-WIN-08
-
-**Title:** Always-on `energyExport` observation slice and misrouted digester-only opportunity.
-
-**Severity:** Low.
-
-**Location:** `src/farmbench/engine/observe-views.ts` (1268); `profit-opportunities.ts` (636-641, 941-945).
-
-**Prompt/code claims:** Observations should show relevant state and the correct next tool.
-
-**Actual source:** `digesterNavDeltaCents()` is constant 200,000, so the slice always appears; a digester-only farm is pointed at `settle_energy_contracts`.
-
-**Why it matters:** Agent friction; the advertised tool returns `NO_ENERGY_SITES`/`NO_POWER_EXPORT`.
-
-**Fix:** Gate on real state; route a digester-only case to `settle_biogas_revenue`.
-
-**Positive regression:** Empty farm → no slice.
-
-**Negative regression:** Metered farm → slice with the correct quote.
-
-Re-verified: `observe-views.ts:1267-1277`; `digesterNavDeltaCents()` constant 200,000 (`diversified-enterprises.ts:927-933`); `profit-opportunities.ts:941-945` (source-verified).
-
----
-
-## EN-WIN-09
-
-**Title:** Energy divestiture realizes no resale proceeds while NAV carries them.
-
-**Severity:** Medium.
-
-**Location:** `src/farmbench/tools/registry/diversification.ts#retire_enterprise` (energy 699-771; digester 773-865).
-
-**Prompt/code claims:** NAV carries 60% resale; retirement disposes of the enterprise.
-
-**Actual source:** Energy branch posts no proceeds; digester branch posts `diversifiedDisposalProceedsCents`.
-
-**Why it matters:** The resale asset is unrecoverable; divestment destroys value.
-
-**Fix:** Post `diversifiedDisposalProceedsCents` for each site as the digester branch does.
-
-**Positive regression:** Full-condition retirement credits 60% of capital.
-
-**Negative regression:** Zero-condition site credits nothing; payable discharged once.
-
-Re-verified: `diversification.ts:699-772` (energy, no proceeds) versus `:773-865` (digester, proceeds at `:780-819`) (source-verified).
-
-**Improved fix:** Do not copy `diversifiedDisposalProceedsCents` unchanged - it double-applies condition (`diversified-enterprises.ts:419-431` times `machinery.ts:521-533`; canonical write-up in solar-array NEW-01). Use `structure.resaleValueCents` directly. Otherwise a half-condition site would credit 15% of capital instead of 30%.
-
----
-
-## EN-WIN-10
-
-**Title:** Staged conversion occupies the whole field.
-
-**Severity:** Medium.
-
-**Location:** `#convertFieldToEnergy` (660-668) vs `#energyConversionQuote` (186-190).
-
-**Prompt/code claims:** `acres` supports staging (`data.staged`).
-
-**Actual source:** `energyUse` is field-wide with no acreage, so all acres stop cropping while only staged acres earn.
-
-**Why it matters:** Hidden loss of productive acreage.
-
-**Fix:** Represent energy use per zone/acreage, or refuse partial conversion.
-
-**Positive regression:** Partial conversion leaves the rest plantable (or is refused).
-
-**Negative regression:** Full-field conversion unchanged.
-
----
-
-## New findings (enhancement pass)
-
-## NEW-01
-
-**Title:** Two regime-weather authorities disagree: the legacy path omits the heat wind multiplier, and the persisted path rescales the published multipliers by regime severity.
-
-**Severity:** Medium.
-
-**Evidence class:** source-verified.
-
-**Exact location:** `src/farmbench/engine/weather.ts#applyClimateRegime` (1309-1354; heat branch 1337-1343 has no `windMs` line), `#applyClimateRegimeState` (1871-1925; `appliedWind = 1 + ((regime.windMultiplier ?? 1) − 1) × severity` at 1889), `#REGIME_SOLAR_WIND` (2028-2040; heat wind 0.9), `#resolveWeatherForDay` (1952-1977; path chosen by `state.climate?.regime === undefined`), regime severity roll 0.6-1.0 (1168-1172).
-
-**What current source actually does:** When `state.climate.regime` is absent, `applyClimateRegime` applies hardcoded exact multipliers but never applies the heat wind factor (0.9). When a regime is persisted, `applyClimateRegimeState` applies the table values scaled by severity, so a heat regime at severity 0.8 yields 0.92, not the published 0.9, and a drought yields 1.04, not 1.05. The same wind input therefore produces different generation depending on whether a climate record exists.
-
-**Why it matters:** The published multiplier table is not the authority for what runs, and the agent cannot predict the season multiplier from status. This is the mechanism behind the WI-02 observability caveat (EN-WIN-04).
-
-**Fix:** Collapse both callers onto one authority: always call `applyClimateRegimeState` with a kind-derived default regime record when none is persisted, and publish the resolved `solarMultiplier`/`windMultiplier` (and severity) in `get_enterprise_status.energyWeather` or `get_power_status`. Add a table test that each kind produces its published nominal multiplier at severity 1 on both paths.
-
-**Positive regression scenario:** With no persisted regime and resolved kind `heat`, `windMs` equals `dailyWeather.windMs × 0.9` (currently ×1).
-
-**Negative regression scenario:** A `neutral` regime leaves `windMs` unchanged on both paths, and a persisted wet regime at severity 1 still applies 1.2.
-
----
-
-## Enhancement pass summary
-
-| ID | Original severity | Disposition |
-|---|---|---|
-| EN-WIN-01 | High | Confirmed - `power-system.ts:624`, `powerAvailable` 215-224 |
-| EN-WIN-02 | Medium | Confirmed - `diversified-enterprises.ts:820-828` |
-| EN-WIN-03 | Medium | Confirmed - `diversified-enterprises.ts:583-592` |
-| EN-WIN-04 | Medium | Confirmed - regime multiplier not disclosed (`operations.ts:858-889`, `diversification.ts:477-505`); see NEW-01 |
-| EN-WIN-05 | Medium | Confirmed - no Night caller; no deadline alert |
-| EN-WIN-06 | Low | Confirmed - `energyNavDeltaCentsPerAcre` 384-400 |
-| EN-WIN-07 | Low | Confirmed - `invariants-extra.ts:350-363` |
-| EN-WIN-08 | Low | Confirmed - `observe-views.ts:1267-1277`, `profit-opportunities.ts:941-945` |
-| EN-WIN-09 | Medium | Confirmed - `diversification.ts:699-772` vs `:773-865`; fix improved |
-| EN-WIN-10 | Medium | Confirmed - quote 186-190 vs field write 660-668 |
-| NEW-01 | Medium | New - split regime authority (legacy vs persisted path) |
-
-Counts: 10 confirmed / 0 corrected / 0 invalidated / 1 new. Fix assessments: EN-WIN-09 needs improvement (the shared proceeds helper double-applies condition); all others are valid as written, but EN-WIN-01 is the same canonical fix as PE-01/EN-SOL-01 and must land once in `power-system.ts`. No runtime probe was performed; all dispositions are source-verified.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+The regime-multiplier half is re-derived here as EN-WIN-07 (observability) and as part of EN-WIN-05 (calibration). It is not a broken path: the multiplier does reach settlement through the daily wind mean.

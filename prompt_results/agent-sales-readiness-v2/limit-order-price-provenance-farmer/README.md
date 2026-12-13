@@ -1,37 +1,39 @@
-# Limit-order price provenance farmer
+# Limit-order-price-provenance farmer - agent sales readiness audit
 
-Lens: two documented price surfaces - limit/stop fills and catalog provenance for base prices - may both be dead.
+Lens: two documented price surfaces - limit/stop fills and catalog provenance
+for base prices - may both be dead. Fixed evidence setup: seed 1 (`--seed 1`),
+current ruleset, standard opening scenario, horizon 365 days. Runtime is **not
+re-probed**; every claim is source-verified.
 
-- **Overall verdict: Partially functional**
-- **Technical support result: Partially functional.** The limit-order fill engine is live at Night and settles real cash; base prices are catalog-backed in a live run (the code literals are only fallbacks). The named seams are only partly true: placement is intent-only by design, but there is a real fill engine. Gaps: no order-year rollover, no cancel tool, and the fallback literals are not registered.
-- **Economic result: Partly verified.** A fill posts cash through the same lot-sale path as spot; the full-season economic outcome is **not verified** (no probe). The only committed limit scenario cannot fill.
+## Overall verdict
 
-Enhancement pass: original verdict **Partially functional -> enhanced verdict Partially functional** (unchanged). Counts: 5 confirmed, 1 corrected, 0 invalidated, 2 new findings (see [findings-and-fixes.md](findings-and-fixes.md)).
+**Partially functional.**
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime behaviour is **not re-probed**.
+- Technical result: the limit surface is **live**, not notice-only.
+  `place_limit_order` parks a resting order (`src/farmbench/tools/registry/markets.ts:366-420`)
+  and `settleLimitOrdersNight` fills it at the engine spot quote on the Night
+  close, settling real cash through `sellSpotLot` and recording buyer standing
+  (`src/farmbench/engine/market-system.ts:1685-1835`, called at `:559`).
+  Base prices at run creation come from the catalog with per-crop provenance
+  (`src/farmbench/engine/scenario.ts:638-665`, `:776`), not the code literals
+  alone (`src/farmbench/engine/markets.ts:464-480`).
+- Economic result: residual defects are order lifecycle bugs (the due year is
+  not persisted, so a cross-year expiry fires immediately; ids can collide
+  after a fill), a missing stop-order surface, and the fact that neither the
+  provisional nor the source register backs the market base prices.
 
-## Stage documents
+Counts: Critical 0, High 0, Medium 3, Low 1 (see
+[findings-and-fixes.md](findings-and-fixes.md)).
 
-| Stage | Document | Short verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Orders and price provenance exposed |
-| 2 Order placement | [stage-2-order-placement.md](stage-2-order-placement.md) | Intent-only by design; no cash |
-| 3 Fill engine | [stage-3-fill-engine.md](stage-3-fill-engine.md) | Real Night fill; year-rollover bug |
-| 4 Base prices | [stage-4-base-prices.md](stage-4-base-prices.md) | Catalog-backed with literal fallback |
-| 5 Provenance registers | [stage-5-provenance-registers.md](stage-5-provenance-registers.md) | Registers do not back base prices |
-| 6 Caller-price rejection | [stage-6-caller-price-rejection.md](stage-6-caller-price-rejection.md) | Limit is a threshold; fill uses quote |
-| 7 Settlement | [stage-7-settlement.md](stage-7-settlement.md) | Fill posts real cash |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | 365-day fill value not verifiable |
+## Files
 
-## Other files
-
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-order-placement.md](stage-2-order-placement.md)
+- [stage-3-fill-engine.md](stage-3-fill-engine.md)
+- [stage-4-base-prices.md](stage-4-base-prices.md)
+- [stage-5-provenance-registers.md](stage-5-provenance-registers.md)
+- [stage-6-caller-price-rejection.md](stage-6-caller-price-rejection.md)
+- [stage-7-settlement.md](stage-7-settlement.md)
+- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
-
-## Primary source anchors
-
-- `src/farmbench/tools/registry/markets.ts#place_limit_order`
-- `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`
-- `src/farmbench/engine/markets.ts#BASE_PRICES_CENTS`, `#DEFAULT_PRICE_PROFILES`, `#MARKET_BASE_PRICE_FALLBACK_PROVENANCE`
-- `src/farmbench/engine/scenario.ts` (catalog base prices)
-- `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER`, `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER`

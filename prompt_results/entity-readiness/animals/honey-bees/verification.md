@@ -2,30 +2,35 @@
 
 ## Method
 
-Source-first audit of the current tree. Verified in this session:
+Source-first audit of the current working tree under `/workspace/farmer-bench`. Findings were formed from `src/` and the catalogs before any prior `agent-readiness*/` or `code-quality*/` report was consulted. `lat.md/` sections were read for design intent (`livestock`, `livestock-systems`, `catalog*`, `persistence*`, `state-seams`, `crops`, `weather`, `environmental-systems`, `scheduler`, `machinery-labor`, `marketing-channels`, `events-markets`, `finance*`, `compliance-trade`, `tool-*`, `enterprise-economics`, `scoring`, `invariants`), plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish status.
 
-- `buyLivestock` rejects `bees` with `USE_APIARY_TOOL` and points at `manage_bees action=establish`.
-- `src/farmbench/catalog/data/apiary/apiary.json`: max 30 colonies, 25,000c hive value, population 20,000, health 80, mite 0.1, nectar 60-240 at 0.08 kg/day, mite growth 0.001, mortality 0.0005, winter feed 15 kg, treatment day 42, withdrawal 14 days.
-- Varroa peak day 190 and brood spread constants (`src/farmbench/engine/apiary-quality.ts`); `WINTER_RISK_MITE_THRESHOLD`, starvation penalty/grace, pollination sensitivity table, settlement risk factors (`src/farmbench/engine/bees.ts`).
-- `honeyTradeBlocked` shared by honey outlets; evening-phase harvest; `splitGate`; `NON_ANIMAL_LIVESTOCK_PRODUCTS`; `APIARY_CHORE_PHASE_CAP`.
-- Scoring sums colony `valueCents`.
+## Evidence classes used
 
-## Not verified
+- **source-verified** - read directly in the current source/catalog; this is the class of every material claim in this audit.
+- **committed-artifact** - not used as proof of current behaviour.
+- **runtime-probed** - none.
+- **historical** - prior audit text only, never used to establish status.
 
-- Exact honey-grade thresholds (HB-F02) and pollination weights (HB-F03).
-- Any runtime or economic outcome (no probe).
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited and nothing was inferred from unreadable files.
+## Recorded run configuration
 
-## Enhancement pass
+No run was executed. If one is executed later, record: seed 1, ruleset `realism_v1`, opening scenario with an apiary, horizon 365 days. No dispatcher probe was authorised, so every execution claim above is source-derived and marked "not re-probed".
 
-Re-verified in current source this pass:
+## What was traced
 
-- HB-F01 (corrected): `APIARY_CHORE_PHASE_CAP = 8` (`apiary-gates.ts:31`); per-colony counter and once-per-phase overtime `registry-livestock-bees.ts:63-166`; `apiaryChoreOvertimeCost`/`apiaryChoreOvertimeOnceKey` `apiary-quality.ts:1035-1047`; 30-colony cap `apiary.json:8`.
-- HB-F02 (invalidated): moisture/purity thresholds `apiary-quality.ts:151-159`; multipliers `:164-169`; smoke onset `:51` and downgrade `:160-163`; consumed `registry-apiary-harvest.ts:258`, `registry-livestock-sales.ts:199`.
-- HB-F03 (invalidated): sensitivity bands `bees.ts:603-609`; crop map `:626-647`; potato catalog row `src/farmbench/catalog/data/crops/potato.json:71` (`pollination_effect: null`).
+- Registry: one `manage_bees` entry (`apiary.ts#apiaryToolEntries`) and one `get_bee_treatment_guard` entry (`bees.ts#beesToolEntries`); `invokeApiaryTool` routing; `availableToolsForState` has no apiary predicate/prerequisite on these tools.
+- Engine: `bees.ts` (`updateColony`, `createApiarySystem`, `deriveSplitReady`, `deriveWinterRisk`, `consumeColonyWater`, `hiveMoveStress`, `pollinationFactor`, `effectiveHives`, `rentedHivesForField`, `forageWeatherFactor`, `apiaryBloomActive`, `disposeColony`, `sellHiveColony`), `apiary-quality.ts`, `apiary-gates.ts`, `bees-winter-storage.ts`, `apiary-booking-fee.ts`.
+- Tools: `registry-livestock-bees.ts`, `registry-livestock-bees-actions.ts`, `registry-livestock-bees-storage.ts`, `registry-apiary-harvest.ts`, `registry-apiary-upkeep.ts`, `registry-apiary-contracts.ts`, `livestock.ts`, `registry-livestock-sales.ts`.
+- Seams: `agronomy.ts`/`agronomy-field-weather.ts`/`phenology.ts` (pollination), `food-safety.ts` (sale hold), `scoring.ts` (NAV), `state/invariants*.ts`, `observe-views.ts`, `active-domains.ts`, `systems.ts`, `tick.ts`, `core/calendar.ts`, `labor-system.ts`, `predation.ts`, `care.ts`.
+- Caller checks: `lastSplitTick`, `splitRecoveryUntilTick`, `deriveSplitReady`, `pollination_fee_cents_per_colony`, `lastWaterActionId`, `springSurvivors`, `pollinationFactor`, `effectiveHives`, `forageWeatherFactor`, `driftExposureForPlacement`.
 
-Grep/read queries used (repository-wide): `APIARY_CHORE_PHASE_CAP|POLLINATION_EFFECT_SENSITIVITY`, `honeyGrade\(|honeyGradeFromHiveState\(|apiaryStorageQuality\(`, `honeyTradeBlocked`, `pollination_effect`, plus direct reads of `apiary.json`, `apiary-gates.ts`, `apiary-quality.ts`, `bees.ts`, `registry-livestock-bees.ts`, `registry-apiary-harvest.ts`, `potato.json`.
+## Not re-probed
 
-Could not re-verify: any runtime apiary outcome, overwintering result or profitability - no dispatcher probe is authorised; runtime not re-probed.
+- No `bun test`, no full `bun run check`, no `lat check` chain.
+- No app run, dispatcher probe, scheduler probe or live model provider.
+- Weather draws, RNG rolls (queen failure, winter loss, drift) and the fixed-seed economics were not executed; the arithmetic in stage 13 is from catalog constants and the source formulas.
 
-Evidence-class summary for the enhancement pass: source-verified for all finding dispositions; no committed-artifact or runtime-probed evidence was added.
+## Limitations
+
+- Source-derived arithmetic can prove an impossibility (e.g. the bloom-window shift), but cannot prove a dispatcher path succeeds.
+- The engine is large and shared; this audit focused on the honey-bee path and the seams it depends on. A helper that appears uncalled was searched across `src/farmbench`.
+- The economic result is unestablished: no fixed-seed apiary year was run.

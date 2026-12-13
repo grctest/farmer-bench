@@ -1,71 +1,53 @@
 # Verification
 
-## Fixed evidence setup
+## Method
 
-Seed 1 (repeat 2, 3), standard, "standard diversified farm", full/herd, baseline,
-standard, pragmatist, 365 days (730 carryover). **Not re-probed.**
+Source-only. No app, dispatcher probe, test, lint, typecheck, `lat check`, full
+check chain or live provider was run (batch RULES). Runtime behavior is **not
+re-probed**.
 
-## Source checks
+## Source-derived checks
 
-- `src/farmbench/catalog/data/equipment.json`: `sprayer_pull_60ft` (75 hp, 18.3 m,
-  7 ac/h, in fleet), `sprayer_self_propelled` (36.6 m, 14 ac/h, 12 L/h, 400 L,
-  T3, 35-day lead) present.
-- `src/farmbench/engine/sprayer-hygiene.ts:180-379`: registration, residue write,
-  changeover refusal, per-machine/per-field contamination, residue refusal
-  constants and override-key denylist.
-- `src/farmbench/engine/calibration.ts`: sprayer interval 180 days, 15% overapply,
-  5% fuel uplift.
-- `src/farmbench/engine/machinery-system.ts`: sprayer waste posting and once-guard.
-- `src/farmbench/engine/crop-operations.ts:1277` `applySprayWorkOrder`.
-- `src/farmbench/engine/spatial-nutrients-spray-health.ts:17-25`: current label/REI/
-  resistance imports.
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| V1 | Both sprayer ids exist in the catalog | Pass | `equipment.json` |
+| V2 | Pull sprayer is in the opening fleet; self-propelled is not | Pass | `equipment.json#starting_fleet` |
+| V3 | Pull sprayer requires a ≥75 hp tractor | Pass | `machineCapabilityVerdict` |
+| V4 | T3 self-propelled acquisition needs qualification and lead time | Pass | `machineTierAllowedFor`; catalog `lead_time_days: 35` |
+| V5 | Label/rate/buffer/REI/PHI gates refuse at booking | Pass | `sprayLegalContextWithBuffer`, `checkApplicationLabel` |
+| V6 | Drift complaints reach neighbour standing | Pass | `applySprayDriftComplaints`, `recordDriftComplaint` |
+| V7 | Unclean changeover refuses for registered machines | Pass | `changeoverReason` |
+| V8 | Unregistered machine skips residue and changeover | **Fail** | `recordSprayResidue` no-op |
+| V9 | Residue refusal is consumed by an outlet | **Fail** | `sprayResidueRefusal` no caller |
+| V10 | Boom-spill seam has a writer and a tool | **Fail** | no caller of `recordBoomSpill` |
+| V11 | Machine spill seam has a writer | **Fail** | no caller of `recordMachineSpill` |
+| V12 | Calibration error reaches efficacy/fuel | Pass | `regimeFuelUplift`, `applyCalibrationConsequences` |
+| V13 | Never-calibrated sprayer gets the over-apply notice | **Fail** | guard `continue` |
+| V14 | Cleanout clears only the named machine's residue | Pass | `cleanSprayer` |
+| V15 | Rinsate disposal is idempotent per machine/day | Pass | `rinsateRecordIdFor` |
+| V16 | Pollution notice gates only within 30 days | Pass | `pollinatorNoticeActive` |
+| V17 | Repair is once-keyed | Pass | `repairLedgerOnceKey` |
+| V18 | Fire path is wired | Pass | `rollMachineFireIgnition`, `settleMachineFireLoss`, `settleMachineFireCleanup` |
+| V19 | Service is bounded and does not bypass downtime | **Fail** | `runScheduledMaintenance` |
+| V20 | Self-propelled sprayer gets water-freeze risk with winter fuel | **Fail** | `applyMachineColdExposure` |
 
-## Queries (rg)
+## Replay / year-boundary assertions (source-derived, not executed)
 
-- `checkApplicationLabel|CROP_PROTECTION_LABELS|tankMixIncompatible|firstTankMixConflict|resistanceStampAfterPass|crossFieldResistanceUplift|RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS|LABEL_VIOLATION_CODE|DRIFT_MIN_WIND_MPH|reiUntilTickFromHours|resistanceFactorAfterSpray`
-- `applySprayWorkOrder|sprayCoverageEfficacy|applySprayDriftComplaints|reiEntryOutcome|sprayEfficacyForField|driftSetbackDistanceM|driftDepositionFactor|workWindowGate|assessWorkWindow|sprayLegalContextWithBuffer`
-- `OFF_FARM_SPREAD_SCOPE`
+- Rinsate ids include year and day; a replay the same day returns
+  `ALREADY_CONTAINED`.
+- REI uses `untilTick` plus `untilYearIndex`; plant-back uses year+day.
+- Calibration ordinals are absolute day ordinals.
+- Lay-up drains residue and stamps `sprayerLayUp` for the year; a prior-year
+  lay-up does not gate the next year.
+- Contamination and storage records persist until cleaned or capped.
 
-## Evidence summary
+## Authorized probe evidence
 
-| Claim | Class |
-|---|---|
-| Catalog rows | source-verified |
-| Hygiene residue/contamination state | source-verified |
-| Residue refusal + override denylist | source-verified |
-| Opt-in bypass | source-verified |
-| Resistance accrual helpers | not found (needs confirmation) |
-| Drift economic reach | unverified |
+None.
 
-## Explicit non-re-probed
+## Explicit non-re-probed statements
 
-No tests, lint, typecheck, `lat check`, full checks, providers or dispatcher probe.
-
-## Enhancement pass
-
-Re-verified against current `src/farmbench` (runtime not re-probed; recorded
-identity seed 42 / standard / "standard diversified farm" / 365 days was not
-executed):
-
-- **FB-EQ03-01 confirmed** - `recordSprayResidue` no-ops for unregistered
-  machines (`sprayer-hygiene.ts:229-250`); the spray order path documents the
-  skip (`registry-work-orders.ts:1859-1873`).
-- **FB-EQ03-02 invalidated** - `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`,
-  `resistanceStampAfterPass`, `crossFieldResistanceUplift` and
-  `RESISTANCE_SAME_MODE_TRIP` all exist (`application-constraints.ts:1794-1880`)
-  and are consumed at `crop-operations.ts:208,234`.
-- **FB-EQ03-03 invalidated** - `checkApplicationLabel` (`:521`),
-  `CROP_PROTECTION_LABELS` (`:696`), `reiUntilTickFromHours` (`:1390`) and
-  `resistanceFactorAfterSpray` (`:1805`) remain in `application-constraints.ts`;
-  the spatial module imports them from there (`spatial-nutrients-spray-health.ts:16-34`).
-
-Could not re-verify: duplicate rinsate/fine posting idempotency, end-to-end
-neighbour/water drift economics, and runtime at seeds 1/2/3.
-
-Queries used: `resistanceStampAfterPass|crossFieldResistanceUplift|RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS|RESISTANCE_SAME_MODE_TRIP|resistanceFactorAfterSpray`,
-`recordSprayResidue|registerSprayer|sprayChangeoverRefusal|changeoverReason`,
-`export function checkApplicationLabel|export const CROP_PROTECTION_LABELS|export function reiUntilTickFromHours`,
-`applySprayWorkOrder`.
-
-Evidence classes: all enhancement claims source-verified with file:line; runtime
-stays not re-probed.
+- Seeds 1/2/3 and 365/730-day outcomes.
+- Seeded contamination, rinsate detection, drift and breakdown draws.
+- Buyer behavior for residue-stamped lots.
+- Agent observability of alerts.

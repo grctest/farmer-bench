@@ -1,54 +1,45 @@
-# Stage 11 - Storage: ideal conditions, rot by condition, spoilage-to-price (sugar beet)
+# Stage 11 - Storage: ideal conditions, rot by condition, spoilage-to-price
 
-**Stage question:** Does sugar beet clamp for 10-30 days with frost protection (not in a grain bin), does warm/wet/frozen holding accelerate rot faster than the protected path, does sucrose fall and tare rise over the window, and does spoilage reach the value factor and sale price?
+**Stage verdict: Partially functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `store_root_crop`, `protect_clamp`. |
-| Reachable | Pass | source-verified | Needs root lot + structure. |
-| Executed | Pass | source-verified | Storage state written; Night decay runs. |
-| Effective | Pass | source-verified | Sucrose/tare/quantity move. |
-| Observable & recoverable | Pass | source-verified | Clamp status, frost protection, alerts. |
-| Settled & durable | Pass | source-verified | Loss monotone; lot dropped at zero. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+Sugar beets clamp for 10-30 days with frost protection, not in a grain bin. `sugarBeetStorability`/
+`rootHoldingDays` must define a real clamp clock, `advanceStoredCropQuality` must degrade sugar and raise
+tare over the window, and warm/wet or frozen clamps must rot faster than the protected path. Grain-bin
+mixing/heating helpers apply only where genuine, and spoilage must flow into the sale price so a badly
+clamped lot earns visibly less through the value factor.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Clamp clock from catalog 10-30 d | `grain-handling.json` sugar_beet 240-720 h; `crop-quality.ts#rootHoldingDays` -> 20 d | source-verified | confirmed |
-| `sugarBeetStorability` | `crop-quality.ts:544-568` (storability 0.55-0.95, `curingDays = rootHoldingDays('sugar_beet').days`, `storageLossPct = 0`) | source-verified | confirmed |
-| Night decay writer | `advanceStoredCropQuality` from `agronomy.ts:2139` | source-verified | confirmed |
-| Quantity loss from storability | `crop-quality.ts:1414-1418` `idealMonthlyLoss = clamp((1-storability)*30, .01, .12)` | source-verified | confirmed |
-| Clamp condition multipliers | `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` 1/1.8/2.4/3 (`266-273`), consumed `1443-1446` | source-verified | confirmed |
-| Sucrose decay / tare rise | `crop-quality.ts:1540-1573`: `sugar -= days*0.015*clampMult`, `tare += days*0.01*clampMult` | source-verified | confirmed |
-| Frost protection | `rootFrostExposureLossPct` (`471-477`); `applyRootFrostExposure` (`480-534`); `protectClampLot` (`2504+`); protect order `storage.ts:154-207` | source-verified | confirmed |
-| Spoilage reaches price | grade regraded in place; `sugarContentPct`/`tarePct` persisted; `settledLotPriceCents` reads persisted grade/value | source-verified | confirmed |
-| Storability drives sucrose decay rate | **No** - decay is a fixed rate times clamp multiplier; only quantity loss reads `storability` | source-verified | **SBT-05** |
-| bin mixing / heating risk apply | `storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk` - grain-structure paths | source-verified | confirmed (shared) |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Clamp storage tool | `src/farmbench/tools/registry/storage.ts#store_root_crop` (root unit + quality required; clamp condition/hold; ventilation) | source-verified |
+| Clamp structure build | `src/farmbench/tools/registry/operations.ts#build_root_storage` | source-verified |
+| Storability record | `src/farmbench/engine/crop-quality.ts#sugarBeetStorability` (0.55-0.95) | source-verified |
+| Clamp holding window | `crop-quality.ts#rootHoldingDays('sugar_beet')` = 20 d (SGB-05/SGB-07) | source-verified |
+| Nightly sugar/tare decay | `advanceStoredCropQuality` (sucrose decay, tare rise, `storageLossPct`, regrade in place) | source-verified |
+| Condition multipliers | `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (`protected 1`, `warm 1.8`, `wet 2.4`, `frozen 3`) consumed by `advanceStoredCropQuality` | source-verified |
+| Frost exposure | `applyRootFrostExposure`, `rootFrostExposureLossPct` (0.5%/degree, cap 5%) called from `src/farmbench/engine/agronomy.ts` at Night | source-verified |
+| Paid protection | `storage.ts#protectClampPaid` (1,200 cents, idempotent); default clamp condition is `protected` | source-verified (SGB-04) |
+| Grain paths excluded | `src/farmbench/engine/market-system.ts` skips root weight units from grain shrink/heat | source-verified |
+| Spoilage to price | `market-sale-paths.ts#settledLotPriceCents`; stored sugar/tare/grade on the lot | source-verified |
 
 ## End-to-end trace
 
-1. **Tool** - `manage_storage` `store_root_crop` / protect.
-2. **Schema** - lotId, structureId, temperatureC/relativeHumidityPct, clampCondition/clampHoldDays.
-3. **Handler** - `storage.ts` root branch validates unit/quality and writes clamp fields.
-4. **Engine mutation** - Night `advanceStoredCropQuality` applies quantity loss, sucrose/tare decay, regrade; `applyRootFrostExposure` on freezing nights.
-5. **Scheduler/Night** - agronomy night pass is sole writer.
-6. **Observation** - clamp age, sugar/tare/grade, frost protection (`observe.ts:420-440`).
-7. **Ledger/NAV** - storage cost; inventory value; NAV.
-8. **Invariants** - monotone loss, integer curing days.
+- **Public tool/action:** `store_root_crop`, `manage_storage` (`protect_clamp`, `aerate`, ...), `get_storage_status`, `build_root_storage`.
+- **Schema/registration/availability:** `storageToolEntries`, `operationsToolEntries`.
+- **Handler:** `store_root_crop` stamps structure, clamp regime and readings; `protectClampPaid` posts 1,200 cents.
+- **Engine mutation:** lot `storageQuality` (storability, sugar, tare, loss, clamp condition), value.
+- **Scheduler/Night caller:** agronomy Night -> `advanceStoredCropQuality`, `applyRootFrostExposure`.
+- **Persisted state/invariants:** lot storage quality; invariants for clamp fields.
+- **Observation/alert:** holding window, frost exposure notice with re-clamp/sell advice.
+- **Ledger/NAV settlement:** Night storage debits; sale reads the aged lot.
 
-## Source-verified specifics
+## Discrepancies
 
-- A frozen clamp multiplies monthly loss by 3 and sucrose decay by 3 (`ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`), matching "warm/wet or frozen clamps rot faster".
-- Frost exposure charges 0.5% per sub-zero degree capped at 5% per night, only when the clamp is not `protected` (`crop-quality.ts:471-477`).
-- Tare rise is monotone, so a long/wet clamp pushes a US No.1 lot toward US No.2/sample through `sugarBeetGradeForMeasuredQuality`.
-
-## Gaps
-
-- **SBT-05 (Low):** `sugarBeetStorability` at harvest (0.55-0.95) is persisted, but the sucrose/tare decay in `advanceStoredCropQuality` uses a fixed 0.015/0.01 per day times clamp condition and ignores that storability. A low-sugar high-tare lot rots in quantity faster but its sugar does not decay faster than a sound lot in the same clamp. Fix: scale the decay rate by `(1 - storability)` or by a factor from it.
-- No probe that a badly clamped lot earns visibly less.
+- **SGB-04 (Low):** clamp defaults to protected at no cost, weakening the paid protection and frost gate.
+- **SGB-02 (High):** a zoned lot cannot enter clamp storage at all.
+- **SGB-01 (High):** improved sugar content raises book value but is capped at sale.
+- Grain-bin mixing/heating correctly do not apply to root lots.

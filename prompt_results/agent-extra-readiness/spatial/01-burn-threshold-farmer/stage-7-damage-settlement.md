@@ -1,32 +1,30 @@
-# Stage 7: Damage settlement
+# Stage 7 — Damage settlement
 
-Does a burned or spray-damaged cell reduce `qDayRollup` quality, yield or NAV in the same seeded run?
+Question: does a burned or spray-damaged cell reduce `qDayRollup` quality, yield or NAV in the same seeded run?
 
-Verdict: **Functional (source-verified), not runtime-probed.**
+## What works (the grid quality chain)
 
-## Evidence matrix
+1. M/A/E: `updateDirtyChunks` samples per cell `waterQuality`, `nutrientQuality` (from `nutrientCellTick`, which includes burn), `thermalQuality`, `pestQuality`, `physicalQuality` (hail and `damage01`), `managementQuality` and accumulates them with `accumulateQualityTick` (`grid-tick.ts:850-925`).
+2. Night: `closeNightChunks` closes each dirty cell with `closeDayCell` and rolls up `qDayRollup` by zone and acres-weighted field mean (`grid-tick.ts:1070`).
+3. State seam: `qualityFields[field.id] = { qDay, qDayByZone, ... }` → `state.gridQuality` (`grid-tick.ts:1355-1362`).
+4. Settlement: `gridQualityFactorFor` (`grid-tick.ts:232-247`) multiplies `cumulativeQuality` and `biologicalYieldPerAcre` at whole-field harvest (`src/farmbench/engine/crop-completion-harvest.ts:426-440`) and flower-cut harvest (`src/farmbench/engine/crop-completion.ts:1412-1425`).
+5. NAV: `zoneCropValues` (`src/farmbench/engine/realism/zone-nav.ts#zoneCropValues`) multiplies zone crop value by `qDayByZone` and is consumed by `cropAssetValues` in `scoreFarmRun` (`src/farmbench/engine/scoring.ts:1498-1505`).
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Partial | Quality is read through `gridQualityFactorFor` (`grid-tick.ts:230`). |
-| Reachable | Yes | Callers in crop completion/harvest and zone NAV. |
-| Executed | Yes | `crop-completion.ts:1415`; `crop-completion-harvest.ts:426`; `zone-nav.ts:38-68`. |
-| Effective | Yes | Multiplies harvest quality and yield and zone valuation. |
-| Observable/recoverable | Partial | Reflected in yield/NAV results; no per-cell readout. |
-| Settled/durable | Yes | `gridQuality` is persisted on state (`grid-tick.ts:208-217`, `1274-1276`). |
-| Repeatable/economical | Yes | Deterministic seeded tick. |
+So a burned cell *can* reduce qDay, yield and NAV. The chain is real.
 
-## Per-stage trace
+## What is broken
 
-- Tool/schema: harvest / valuation reads.
-- Registration/availability: `gridQuality` optional extended seam.
-- Handler: `gridQualityFactorFor(state, field.id)` (`crop-completion-harvest.ts:426`).
-- Engine mutation: harvest stand quality scaled by factor (`crop-completion-harvest.ts:427-442`).
-- Scheduler/Night caller: Night close writes `qDayByZone`/`qDay`.
-- Persisted state/invariants: `GridQualityField` (`grid-tick.ts:199-206`).
-- Observation/alert: `get_grid_status` `fieldQDay`/`qDayByZone`.
-- Ledger/NAV: `zoneCropValues` multiplies zone stand value by `qDayByZone` (`zone-nav.ts:54-68`).
-- Source symbol: `spatial/grid-tick.ts#gridQualityFactorFor`, `realism/zone-nav.ts#zoneCropValues`.
-- Evidence class: source-verified; no dispatcher probe run.
+- The burn that reaches that chain can only come from opening soil N and uptake, never from an agent application: fertilizer writes `zoneSoils`, not the raster (`crop-zone-commit.ts#writeZonePlots`), and the rasters are seeded once (`grid-tick.ts:356,481`).
+- Spray damage never reaches it: `layers.sprayDeposit` is only ever written from its own prior value (`grid-tick.ts:856-863`), and zone `sprayDamage` is not in `qDay` or `gridQuality`.
+- `qDayForCell` (the documented per-cell close) is dead; the live close is `closeDayCell` (`spatial/kernels.ts#closeDayCell`). The two must not drift.
+- `qDayRollup` averages over all zone cells. Cells never worked keep `qDay` at its initial 1 (`layers.ts:129`), so a damaged half-zone is averaged with a pristine half and its penalty is halved. The denominator is the zone footprint, not worked area.
 
-Settlement is real: a low seeded `qDay` does reduce realized yield and NAV. The gap is causal: the burn that produces it cannot be produced by the agent's application.
+## What is correct
+
+The acres weighting across zones is correct (`weightedQualitySum / totalZoneAcres`, default 1 for empty input), and sensitivities are validated to sum to 1 in `closeDayCell`/`qDayForCell`.
+
+## Assessment
+
+Settlement plumbing works; the damage inputs that the lens cares about do not reach it. NAV movement from a burn cannot be demonstrated from an agent application in the current source.
+
+Runtime behavior: **not re-probed**.

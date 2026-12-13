@@ -1,19 +1,61 @@
-# Guardian dog (`guardian_dog`) - individual-entity readiness audit
+# Guardian dog entity audit (source-only)
 
-Prompt: `prompts/plan-prompt/animals-08-guardian-dog.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+Audit of FarmBench's `guardian_dog` working animal ("Guardian dog") as one
+end-to-end protective asset. Ruleset: `realism_v1` (the only mode). Recorded
+persona: seed `7`, default opening scenario, 365-day horizon, up to 4 working dogs
+guarding livestock/poultry enterprises. No seed was run: runtime behavior is **not
+re-probed** (no dispatcher probe, no live model provider, no full test suite, per
+the re-run rules).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.** (Original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged.)
+- **Overall: Partially functional.**
+- **Technical support: partial.** The dog is catalogued at 40,000 c/head with a
+  4-head species cap, the guardian-walk chore and yard siting are live, and the
+  predation seam is real: `predationRisk` consumes assigned, freshly walked, healthy
+  dogs, and a dead or stale dog contributes zero. The no-sale identity is not
+  enforced (the auction outlet pays cash at book value) and the persisted
+  `workingAnimal` flag has no reader.
+- **Economic viability: not verified.** Whether 4 dogs at 160,000 c plus walks and
+  feed beat the avoided predation loss needs a fixed-seed paired run; none was
+  executed. The seam changes a real loss figure in source, but the magnitude is
+  unproven.
 
-- Technical support: 4-dog limit with a specific buy-side code, no ration/growth/reproduction entries by design, walk stamp and health/head factors feeding a real predation-risk reduction, assignment gate that rejects dead/sick dogs, no product mapping, manure accounting. The predation seam is real, not a notice.
-- Economic result: **not established.** No fixed-seed zero-dog vs dog comparison was run; the 40,000c/head cost against avoided losses cannot be settled from source.
+## Finding counts
 
-### Enhancement pass
+| Severity | Count |
+|---|---|
+| Critical | 1 |
+| High | 0 |
+| Medium | 1 |
+| Low | 7 |
 
-Re-verified against current source: 3 findings -> 1 confirmed, 1 corrected, 1 invalidated, 2 new. GD-F02 is corrected (a dog sale settles OK at 0c/head, not a specific rejection) and GD-F03 is resolved (calibrated baseline exists). Two new findings: the walk needs the dog's own registered predation seam (Medium), and `walk_guardian_dogs` is outside `CARE_TASK_SPECS` (Low). No runtime probe.
+The Critical row is the brief-mandated classification for any cash path that pays
+for a dog (GD-04); economically the path recovers book value rather than minting
+unbounded money - see the finding for the exact bound.
 
-Stage docs: [01](stage-01-identity-acquisition.md) · [02](stage-02-housing-siting.md) · [03](stage-03-ration-nutrition.md) · [04](stage-04-weather-thermal.md) · [05](stage-05-health-biosecurity.md) · [06](stage-06-lifecycle-none.md) · [07](stage-07-daily-chores.md) · [08](stage-08-products-none.md) · [09](stage-09-sale-cull.md) · [10](stage-10-manure-byproducts.md) · [11](stage-11-death-disposal.md) · [12](stage-12-profit-predation-seam.md)
+## Stage index
 
-Findings: 5 entries after the enhancement pass (original 3 Low; 2 new: 1 Medium + 1 Low). Open after re-verification: 1 Medium + 3 Low; GD-F03 invalidated - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+| # | Stage | Document | Status |
+|---|---|---|---|
+| 1 | Identity, catalog and acquisition | [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md) | Fully functional (source) |
+| 2 | Housing and siting | [stage-02-housing-siting.md](stage-02-housing-siting.md) | Partially functional |
+| 3 | Ration and nutrition | [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md) | Fully functional (source) |
+| 4 | Weather and thermal | [stage-04-weather-thermal.md](stage-04-weather-thermal.md) | Partially functional |
+| 5 | Health and biosecurity | [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md) | Partially functional |
+| 6 | Lifecycle timing (none by design) | [stage-06-lifecycle.md](stage-06-lifecycle.md) | Fully functional (absence enforced) |
+| 7 | Daily chores | [stage-07-daily-chores.md](stage-07-daily-chores.md) | Partially functional |
+| 8 | Products and grading (none by design) | [stage-08-products-grading.md](stage-08-products-grading.md) | Partially functional (auction leak) |
+| 9 | Sell, cull and price (not applicable) | [stage-09-sale-cull.md](stage-09-sale-cull.md) | Not functional (auction pays) |
+| 10 | Byproducts and manure | [stage-10-manure-byproducts.md](stage-10-manure-byproducts.md) | Fully functional (source) |
+| 11 | Death, disposal, disease failure | [stage-11-death-disposal.md](stage-11-death-disposal.md) | Partially functional |
+| 12 | Profit, invariants, repeatability, predation proof | [stage-12-profit-predation.md](stage-12-profit-predation.md) | Not verifiable (economic); predation seam source-verified |
+
+Findings are ranked in [findings-and-fixes.md](findings-and-fixes.md); method and
+limits are in [verification.md](verification.md).
+
+## Evidence classes
+
+Every material claim is **source-verified**, **committed-artifact**,
+**runtime-probed** (none here) or **historical**. Source-derived reasoning can
+prove a gap; it cannot prove a dispatcher path succeeds.

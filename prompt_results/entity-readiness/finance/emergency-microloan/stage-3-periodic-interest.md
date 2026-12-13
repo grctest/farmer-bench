@@ -1,28 +1,43 @@
-# Stage 3 — Periodic interest
+# Stage 3 - Periodic interest
 
-**Stage verdict: partially functional.**
-
-Interest is charged once per 10-day period (not per Night) at a fixed engine rate, but it is charged on the **growing balance**, so it compounds instead of remaining a flat period charge on principal.
-
-## Evidence matrix
-
-| Gate | Evidence |
-|---|---|
-| Exposed | No public accrual tool; Night-internal. |
-| Reachable | `interestAccrualNight` runs every Night and calls `accrueEmergencyMicroInterest` (`lending-night.ts:99-102`). |
-| Executed | `accrueEmergencyMicroInterest` (`engine/finance.ts:530-593`). |
-| Effective | Charges when `absoluteDay >= microInterestChargedThroughDay + 10` (`finance.ts:548-555`); interest = `round(balanceCents * 0.08 * 1)` (`finance.ts:556`, `credit.ts:361-371`); `microInterestChargedThroughDay` is stamped to the current day (`finance.ts:558-561`). Rate `0.08` (`credit.ts:132`), period `10` (`credit.ts:135`). |
-| Observable | Interest posts to `interest` (debit) and `term_loan` (credit) (`finance.ts:572-589`); loan balance grows and `get_lender_status` shows it (`registry/finance.ts:1465-1471`). |
-| Settled | One balanced posting per charged period, capitalized into the term loan. |
-| Repeatable | Period guard prevents same-period double charge, including across Night retries. |
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
 ## Trace
 
-- Night caller: `lending-night.ts:101`.
-- Engine mutation: `balanceCents += interest`, `microInterestChargedThroughDay = absoluteDay` (`finance.ts:556-560`).
-- Persisted state: `TermLoanState.microInterestChargedThroughDay` (`state/finance-state.ts:37`).
-- Ledger: `interest` debit / `term_loan` credit (`finance.ts:577-586`).
+`lending-night.ts#interestAccrualNight` calls
+`finance.ts#accrueEmergencyMicroInterest(next, clock)` before `serviceDueTermLoans`.
 
-## Assessment
+For each loan with the micro prefix that is not default-settled:
+- `absoluteDay = yearIndex*365 + day`;
+- `chargedThrough = loan.microInterestChargedThroughDay ?? dueOrdinal - 10`;
+- if `absoluteDay < chargedThrough + 10`, skip (once per 10-day period, not per tick);
+- else charge `emergencyMicroLoanInterestCents(balance, 1) =
+  round(balance * 0.08 * 1)`, add it to `balanceCents`, stamp
+  `microInterestChargedThroughDay = absoluteDay`, and post one balanced entry
+  (`interest` debit / `term_loan` credit).
 
-The "once per period, not per tick, not caller rate" gates pass. The flat-rate gate fails economically: `emergencyMicroLoanInterestCents(principal, periods)` is written as simple interest (`credit.ts:371`), but the live caller passes the already-capitalized balance, so each period charges 8% of principal plus prior interest. Finding EM-02 (High).
+The draw stamps `microInterestChargedThroughDay` at the draw day, so the first charge lands ten
+days later. Caller rates cannot enter: there is no rate argument, and the rate is the
+constant `EMERGENCY_MICRO_PERIOD_PCT = 0.08` over `EMERGENCY_MICRO_PERIOD_DAYS = 10`.
+
+## Rate disclosure - EM-05
+
+The loan row is issued with `annualInterestBps: 0` (`requestEmergencyMicro` ->
+`issueTermLoan`), and the tool echoes `annualInterestBpsPosted: 0`. The true charge is 8%
+per 10 days (292% annual equivalent, published as `annualEquivalentPct`). Any downstream
+reader that prices the loan from `annualInterestBps` (credit/lender readouts, refinance,
+covenant or report code) sees a zero-rate loan. `accrueTermLoanInterest` would also compute
+zero for it if the micro pass did not exist.
+
+## Evidence matrix
+
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Once per 10-day period | `accrueEmergencyMicroInterest` 589-606 | source-verified |
+| Flat rate, no caller input | `credit.ts` constants; function signature | source-verified |
+| Balanced posting | `applyEffects` post entries | source-verified |
+| Loan row rate is zero | `annualInterestBps: 0` at issue; `annualInterestBpsPosted: 0` | source-verified |
+
+## Verdict
+
+Partially functional: the period charge is correct and live, but the persisted rate authority is wrong (EM-05).

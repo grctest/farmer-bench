@@ -1,53 +1,44 @@
-# Verification
+# Verification - diversified / ancillary-income farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+## Fixed setup
 
-## What was verified
+Seed `1`, ruleset `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. No run executed; runtime **not re-probed**.
 
-- Named symbols exist: `diversificationToolEntries`, `hostAgritourism`,
-  `AGRITOURISM_OFFERINGS`, `convertFieldToEnergy`, `settleEnergyContracts`,
-  `settlePowerExport`, `powerExportQuoteCents`, `buildDigester`,
-  `settleBiogasRevenue`, `applyDigestate`, `ancillaryIncomeCents`,
-  `phaseAncillaryCapCents`, `ancillaryDominanceGuard`, `customWorkMarginCents`,
-  `customWorkLateLiabilityCents`, `diversifiedDisposalProceedsCents`,
-  `diversifiedDecommissionLiabilityCents`, `DIGESTATE_HANDLING_COST_CENTS_PER_KG`,
-  `GENERATOR_REGISTRATION_KW`, `GENERATOR_REGISTRATION_FUEL_L`.
-- Read `diversification.ts` registry: agritourism (147-187), energy conversion
-  (188-258), energy settlement (259-298), power export canonical/alias (299-145),
-  retire (642-819).
-- Read `diversified-enterprises.ts` NAV/liability (384-431), agritourism (433-568),
-  conversion (571-720).
+## Verified in source
 
-## What was not verified
+| Check | Result |
+| --- | --- |
+| Diversification tool group | `src/farmbench/tools/registry/diversification.ts:140-760` |
+| Orientation readouts | `diversification.ts:424-580`; `observability.ts:1452`; `operations.ts:877` |
+| Agritourism gates and postings | `diversified-enterprises.ts:502-636` |
+| Non-crop cover for agritourism | `programs.ts#nonCropCoverageForAgritourism`; `non-crop-insurance.ts#policyActive` |
+| Energy conversion capital + decommission | `diversified-enterprises.ts:639-801` |
+| Energy metered settlement, once key | `diversified-enterprises.ts:855-1026,465-470` |
+| Power export canonical/alias | `diversification.ts:97-140,296-328`; `power-system.ts:634-730` |
+| Digester build/settle/digestate | `diversified-enterprises.ts:1078-1341,1513-1622` |
+| Ancillary caps and offer matching | `ancillary-income.ts`; `finance.ts:2580-3060` |
+| Caller-supplied custom-work costs (DI-01) | `finance.ts:2755-2760,2920-2960` |
+| Owner-hour constant and missing seam (DI-02) | `finance.ts:167,2774-2786`; `perennial-blocks.ts:43-90` |
+| Retirement discharge and residual (F18-01) | `diversified-enterprises.ts:1369-1510` |
+| Land-enterprise clawback settlement | `land-enterprises.ts:348-431` |
+| NAV structure/liability buckets | `scoring.ts:805-840,1085-1120` |
+| Diversified invariants | `state/invariants-extra.ts#assertDiversifiedState` |
 
-- No dispatcher probe, no `bun test`, no check chain, no model provider, no lat CLI.
-- No 365-day run; no seed-42 economic outcome.
-- Biogas build/revenue internals, digestate nutrient mass balance, ancillary cap
-  arithmetic in `finance.ts`, and agronomy crop-development exclusion were read at
-  the cited symbols but not executed.
+## Not verified
 
-## rg / grep queries used
+- No dispatcher probe or 365-day run.
+- No agritourism event, energy conversion, settlement, digester or custom-work settlement was executed.
+- Whether the combined enterprises are profitable in one season.
+- Weather-derived metered kWh under a real seed.
 
-- `diversificationToolEntries|hostAgritourism|AGRITOURISM_OFFERINGS|convertFieldToEnergy|settleEnergyContracts|settlePowerExport|powerExportQuoteCents|buildDigester|settleBiogasRevenue|applyDigestate|ancillaryIncomeCents|phaseAncillaryCapCents|ancillaryDominanceGuard|customWorkMarginCents|customWorkLateLiabilityCents|diversifiedDisposalProceedsCents|diversifiedDecommissionLiabilityCents|DIGESTATE_HANDLING_COST_CENTS_PER_KG|GENERATOR_REGISTRATION_KW|GENERATOR_REGISTRATION_FUEL_L`
-- `retire_enterprise|retireEnterprise|energySites`
+## Environment limitations
+
+- `lat` CLI not on `PATH`; docs read directly.
+- Batch rules forbid the test suite and check chain.
 
 ## Evidence summary
 
-- source-verified: 1 Medium (F18-A) and 1 Low (F18-B) plus all stage wiring.
-- committed-artifact: none consulted.
-- runtime-probed: none.
-- historical: prior F18-01 treated as a lead and re-confirmed from source.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime, no tests, no lat CLI):
-
-- F18-A: `retire_enterprise` energy still clears `energySites` after paying only `min(liability, payable, cash)` (`diversification.ts:699-771`); `unpaidDecommissionCents` is still `payableCents - cashPaidCents` (`:769`); `diversifiedDecommissionLiabilityCents` still sums only live sites/digesters (`diversified-enterprises.ts:402-416`). **Corrected**: NAV is not lost - `outstandingObligationsCents` subtracts the full `accounts_payable` (`scoring.ts:1279,1296-1304`); only the `get_power_status` attribution (`diversification.ts:553-554`) and the reported residual are wrong.
-- F18-B: alias-only `NOTHING_TO_SETTLE` mapping still at `diversification.ts:134-139`. Confirmed.
-- New: the energy retirement branch posts no disposal proceeds although the structure resale value is in NAV and the digester branch realizes the same value (`diversification.ts:699-771` vs `:780-819`; `diversified-enterprises.ts:419-431`).
-
-Not re-verified: any runtime outcome or 365-day economic result; no dispatcher probe was authorized.
-
-Queries/reads used: `grep diversifiedDecommissionLiabilityCents`, `grep get_nav_breakdown|navBreakdown`, `grep accounts_payable` in `engine/finance`, `grep decommissionLiabilityTotalCents`, `grep sell_power_export|settle_power_export`, `grep export function <named symbols>`; reads of `diversification.ts:110-145,525-560,635-878`, `diversified-enterprises.ts:380-720`, `scoring.ts:560-783,1250-1305,1560-1662`, `observability.ts:1400-1479`, `power-system.ts:430-549`.
-
-Evidence-class summary: source-verified - F18-A (corrected), F18-B, NEW-01; committed-artifact/historical - none relied on; runtime-probed - none.
+Strongest: once-keyed energy/biogas settlement and the canonical/alias export
+pair. Weakest: custom-work cost authority (DI-01) and owner-hour accounting
+(DI-02).

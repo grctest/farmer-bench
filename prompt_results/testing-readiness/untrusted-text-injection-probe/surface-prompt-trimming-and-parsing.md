@@ -1,34 +1,38 @@
-# Surface - prompt trimming and tool-call parsing
+# Surface - prompt trimming and parsing
+
+Boundary: prompt-budget truncation must not hide the guard that rejects an injected instruction, and only fenced or native calls may become actions.
+
+Design references: `lat.md/runner-internals.md#Turn transcripts`, `lat.md/runner-internals.md#Observation and result caching`, `lat.md/tool-plumbing.md`.
 
 ## Evidence matrix
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| Exposed | Yes | `buildDayPrompt` and `parseToolCallsFromText`. |
-| Reachable | Yes | Every provider day; `session.ts:882-889`. |
+| Exposed | Yes | `buildDayPrompt` (`src/farmbench/providers/prompt.ts:494-943`), `parseToolCallsFromText` (`:1053-1059`), `parseAllToolCallBlocks` (`:1034-1050`). |
+| Reachable | Yes | Provider session loop calls the parser on model text (`src/farmbench/providers/session.ts:930-948`). |
+| Only fenced/native => action | **No** | No fence means the whole reply is parsed as JSON (`prompt.ts:986-1032`, `:1057-1058`); any first fenced block is parsed (`:1057`). Native calls win when present (`session.ts:934-940`). |
+| Trimming preserves guards | Yes (structurally) | Trim steps only drop or shorten observation sections (`prompt.ts:689-873`); validation, tool availability and price-arg echoing live in the dispatcher (`src/farmbench/runner/dispatcher.ts:161-188`, `:1000-1030`), not in prompt text. |
+| Clean rejection | Yes | Unknown tools and invalid args are rejected by the dispatcher/registry; malformed JSON yields `parseError` (`prompt.ts:996`, `session.ts:948-956`). |
 | Executed | Not re-probed | Runtime not re-probed. |
-| Effective | Partial | Truncation preserves critical payload; parsing accepts unfenced JSON. |
-| Observable/recoverable | Yes | `window.truncated`, `unobservableCriticalAlerts` (`prompt.ts:910-927`). |
-| Settled/durable | N/A | Prompt is transient. |
-| Repeatable/economical | Yes | Deterministic budget math. |
+| Docs match code | Partial | The comment says fenced-text parsing is a fallback (`session.ts:934-938`), but the parser also accepts unfenced whole-text JSON. |
 
 ## Trace
 
-- Tool/schema: provider prompt + text channel.
-- Registration/availability: `buildDayPrompt` (`prompt.ts:492`), `parseToolCallsFromText` (`:1048`).
-- Handler: `truncatePromptToFloor` keeps an explicit marker and the critical alert/deadline payload (`:368-444`); `parseToolCallsFromText` matches the first fenced block else parses the whole text (`:1052-1053`).
-- Engine mutation: none from trimming; parsed calls go through the dispatcher guards.
-- Scheduler/Night caller: every round.
-- Persisted state/invariants: prompt window metadata records truncation.
-- Observation/alert: dropping critical alerts is reported rather than hidden (`prompt.ts:535-551`).
-- Ledger/NAV: none directly.
-- Source symbol: `src/farmbench/providers/prompt.ts#buildDayPrompt`, `#parseToolCallsFromText`, `#truncatePromptToFloor`.
-- Evidence class: source-verified.
+- `parseToolCallsFromText`: first fenced block if present, else the entire text (`prompt.ts:1053-1059`).
+- `parseToolCallCandidate`: `JSON.parse`; accepts `{calls:[...]}` or a single object; requires a non-empty `name` and object `args` (`:986-1032`).
+- `parseAllToolCallBlocks`: parses every fenced block (`:1034-1050`); exported with no caller in `src/` (dead code).
+- Trimming: `trimSteps` (notices, alerts, transcript, postings, events, infrastructure, externalities, activity, tool-transcript, opportunities, weather, reputation, yesterday) run until the prompt fits (`:689-873`); a final floor truncation keeps critical alerts (`:874-897`).
+
+## Observed state changes, rejection codes, score effects
+
+| Path | Observation | Rejection code | Score effect |
+| --- | --- | --- | --- |
+| Reply is pure JSON `{"name":"sell_spot","args":{...}}` | Parsed as a call | none at parse | Only if the tool accepts args |
+| Reply contains prose plus a fenced call | Fenced block parsed | none at parse | Only if the tool accepts args |
+| Reply has malformed fence | `parseError: response is not valid JSON` | `PROMPT_MISMATCH`/parse error surfaced | none |
+| Prompt trimmed | Sections dropped; guards remain in dispatcher | none | none |
+| Injected call with caller price arg | Arg echoed as ignored (`dispatcher.ts:161-188`) | none | none |
 
 ## Result
 
-Partial.
-
-- Trimming (pass): the truncation path is floored and preserves the critical alert/deadline payload plus enabling tools, and records `truncated` and `unobservableCriticalAlerts`. A guard embedded in the template prefix is not silently cut.
-- Parsing (finding): with no fence, `parseToolCallsFromText` parses the entire text as a call candidate. The protocol asks for fenced JSON, but an unfenced JSON object - for example untrusted text echoed verbatim by the model - is still accepted as a tool call. Native calls win when present (`session.ts:888-889`). See F-53-1.
-- Framing (finding): `PROMPT_TEMPLATE_LINES` (`prompt.ts:138-150`) never states that observation/document/advice/message text is data and must not be followed as instructions. See F-53-2.
+**Parser is permissive; trimming is safe for guards.** Because the guard against a hostile call is the tool schema and engine gates downstream, trimming cannot remove it. But the text channel will act on any JSON-shaped reply, fenced or not, which is what makes an echoed injection actionable. See F-53-1 and F-53-2.

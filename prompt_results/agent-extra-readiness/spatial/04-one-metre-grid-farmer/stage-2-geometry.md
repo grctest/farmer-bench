@@ -1,40 +1,26 @@
-# Stage 2: Geometry
+# Stage 2 — Geometry
 
-Drive `createGridRef` for a 1 m field: do rows, cols and `CHUNK_CELLS` yield the expected raster count?
+Question: drive `createGridRef` for a 1 m field; do rows, cols and `CHUNK_CELLS` yield the expected raster count?
 
-Verdict: **Functional (source-verified).**
+## Source evidence
 
-## Evidence matrix
+- `CHUNK_CELLS = 64` (`src/farmbench/engine/spatial/grid.ts:17`).
+- `gridGeometryFor(widthM, heightM, cellM)` (`grid.ts:50-85`) validates positive finite dimensions and `cellM ∈ {1,5,10}`, then:
+  - `cols = max(1, ceil(widthM / cellM))`
+  - `rows = max(1, ceil(heightM / cellM))`
+  - `cells = rows * cols`
+  - `chunkCols = ceil(cols / 64)`, `chunkRows = ceil(rows / 64)`, `chunks = chunkRows * chunkCols`
+- `createGridRef` (`grid.ts:86-105`) wraps that result with `fieldId` and `cellM`.
+- `chunkCellRange` (`grid.ts:184-191`) clamps edge chunks to the remaining rows/cols, so the last chunk may be short.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `createGridRef` (`grid.ts:86`). |
-| Reachable | Yes | `buildGridRefForField` (`scenario.ts:511-539`), `allocFieldGrid` (`layers.ts:108`). |
-| Executed | Yes | Scenario build and allocation. |
-| Effective | Yes | Integer geometry. |
-| Observable/recoverable | Yes | `cells`, `chunks`, `rows`, `cols` exposed. |
-| Settled/durable | Yes | Stored on `field.gridRef`. |
-| Repeatable/economical | Yes | Pure integer math. |
+Example: a 200 m × 200 m field at 1 m → 200 × 200 = 40,000 cells, 4 × 4 = 16 chunks of 2,500 cells each. A 40-acre field (~404.7 m square) → 405 × 405 = 164,025 cells, 7 × 7 = 49 chunks, with short edge chunks.
 
-## Per-stage trace
+## What is missing
 
-- Tool/schema: none.
-- Registration/availability: exported constructor.
-- Handler: `gridGeometryFor` (`grid.ts:50-83`).
-- Engine mutation: none.
-- Scheduler/Night caller: `ensureFieldGrid`.
-- Persisted state/invariants: `invariants-advanced-systems.ts:316-329`.
-- Observation/alert: `get_grid_status`.
-- Ledger/NAV: none.
-- Source symbol: `spatial/grid.ts#createGridRef`.
-- Evidence class: source-verified; no probe run.
+- Nothing structural. The only caveat is that `cells` is a full rectangle, so non-rectangular fields over-count area (headland cells are included in rollups and in the zone-strip mapping).
 
-## Arithmetic for the opening field
+## Assessment
 
-Field F-001: `widthM` 200, `lengthM` 809 (`scenario.ts:706-707`), 40 acres. At `cellM = 1`:
+Geometry is a single authority used by allocation, LOD estimates, persistence and scenario `gridRef` construction (`lat.md/spatial-internals.md#Cell addressing and hashing`). Correct by inspection; not probed.
 
-- `cols = ceil(200/1) = 200`, `rows = ceil(809/1) = 809`, `cells = 161,800`.
-- `chunkCols = ceil(200/64) = 4`, `chunkRows = ceil(809/64) = 13`, `chunks = 52`.
-- `CHUNK_CELLS = 64` (`grid.ts:17`); a chunk holds up to 4,096 cells.
-
-This is the expected raster count. LOD estimate: `27 layers × 161,800 × 4 B = 17,474,400 B ≈ 16.7 MB`, below the 256 MB cap, so the 1 m decision is kept (`grid-tick.ts:429-452`).
+Runtime behavior: **not re-probed**.

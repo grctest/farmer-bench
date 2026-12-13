@@ -1,28 +1,27 @@
 # Stage 3 - Reserve derivation
 
-Is `overheadReserveHoursForState` deducted from every phase's usable hours?
+`src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState` (`capacity.ts:533`).
 
-## Evidence matrix
+## Live caller chain
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `overheadReserveHours` in the capacity payload. |
-| Reachable | Yes | Via `resolveOverheadReserveHours`. |
-| Executed | Yes | Scheduler and tool both call it. |
-| Effective | Partial | Deducted, but always with the non-peak season phase. |
-| Observable | Yes | Reported over the tool. |
-| Settled/durable | N/A | Derived per tick. |
-| Repeatable | Yes | Deterministic. |
+- `capacity.ts#resolveOverheadReserveHours` (`:746`) -> uses it when no explicit override (`:764`), adding chore hours when enabled.
+- `src/farmbench/engine/scheduler/index.ts#runScheduler` -> `resolveOverheadReserveHours(state, effectiveResources)` (`index.ts:734`) -> `crewSlotsAfterReserves` (`:735-741`) -> `crewHoursBudget`/`bookingCrewSlots` used by the dispatch loop.
+- `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` -> `resolveOverheadReserveHours` (`:212`) and `overheadReserveHoursForState` (`:283`).
+- `src/farmbench/engine/herd-work.ts:223-226` for intensive herd work.
+- Public barrel re-exports (`public/engine.ts:664`, `public/engine-operations.ts:137`) for external callers.
 
-## Trace
+## Is it deducted from every phase's usable hours?
 
-- **Definition:** `capacity.ts#overheadReserveHoursForState(state, phase = 'field')` (488-519). It sums `overheadReserveHours({ phase, workerCount, assetCount, livestockHead })`, standing duties, subtracts automation net savings, floors at `MIN_OVERHEAD_RESERVE_HOURS_PER_DAY` (0.5).
-- **Season multiplier:** `engine/upkeep.ts#overheadReserveHours` (84-103) applies `PEAK_PHASE_MULTIPLIER` (1.5) when `phase` is `planting`, `harvest` or `calving` (`PEAK_UPKEEP_PHASES`, 66-70).
-- **Live callers:** `capacity.ts#capacityWithChoreReserve` (672), `#resolveOverheadReserveHours` (698), `tools/registry/scheduler.ts` 284, `engine/scheduler/index.ts` 758 (through `resolveOverheadReserveHours`). None passes a season phase.
-- **Deduction:** `availableCrewHours(capacity, reserve)` (572-584) apportions by window; `crewSlotsAfterReserves` (620-628) then returns slots.
-- **Source symbol:** `src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState`.
-- **Evidence class:** source-verified.
+Yes, once. `availableCrewHours(capacity, reservePerDay)` subtracts `reservePhaseShareHours(reservePerDay, windowHours)` = reserve * window/24 (`capacity.ts:616-630`, `:602-614`), and `crewHoursAfterReserves` additionally removes roster claim and parlor hours (`:635-652`). `crewSlotsAfterReserves` collapses slots to 0 only when no productive hours remain (`:685-693`). The scheduler comment at `index.ts:728-733` states explicitly that this is the one place the reserve is charged and the field-hour window is not reduced a second time.
 
-## Result
+## Derivation inputs
 
-Partial. The reserve is deducted from usable crew hours in every phase window (`reservePhaseShareHours`, 557-569), but the peak-season multiplier documented in `lat.md/machinery-labor.md#Hiring, morale, and comp` ("multiplied by 1.5 in planting, harvest and calving") never applies to the live reserve because no caller supplies the current season phase (finding F11-1).
+`capacity.ts:533-563`: worker count (owner + employed), asset count (machines + structures), livestock head, rostered duty hours, minus net automation labour savings, floored at `MIN_OVERHEAD_RESERVE_HOURS_PER_DAY = 0.5` (`:526`). A phase argument lets callers derive a phase-specific figure; the scheduler uses the default `'field'`.
+
+## What works
+
+The reserve is state-derived, never caller-supplied by default, has a positive floor, and the same derived figure binds dispatch and is published to the agent. This matches `lat.md/scheduler.md#Capacity`.
+
+## What is missing
+
+Nothing found in this stage; the chore reserve is opt-in (`state.runConfig?.choreReserveEnabled ?? FARMBENCH_CHORE_RESERVE=1`, `capacity.ts:760-765`) and is surfaced by the tool as `choreReservationEnabled`.

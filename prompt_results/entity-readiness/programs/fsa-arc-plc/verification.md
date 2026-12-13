@@ -1,97 +1,81 @@
-# Verification - FSA ARC/PLC
+# Verification - FSA ARC/PLC (`arc_plc`)
 
-## Fixed evidence setup
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. No runtime probe was executed (not authorized); runtime behaviour is marked **not re-probed**.
+How this audit was produced, what was and was not executed, and how each
+required stage is covered. No runtime probe was performed.
 
-## Verified (source-verified)
-- Constants: AGI 90,000,000c, payment limit 12,500,000c, base-acre factor 85%, ARC guarantee 86%, ARC max 10%, enrolment basis day 30, acreage day 137, payment day 215, spot tolerance 5% (`engine/programs.ts:123-127`, `297-305`, `899`).
-- `fsaEligibility` and `fsaEligibilityForState` gates (`programs.ts:327-359`, `1027-1063`).
-- `arcPaymentCents`, `plcPaymentCents` integer-cent math (`programs.ts:371-420`).
-- `postFsaArcPlc` Night call and once-per-year guard (`lending-night.ts:142`; `programs.ts:1484-1672`).
-- Spot-check and document-closure withholds (`programs.ts:1538-1576`).
-- `apply_grant` ARC/PLC handler and non-destructive rejection paths (`registry/programs.ts:700-941`).
-- `get_programs` readout (`registry/observe.ts:1301-1413`).
-- `crpEnrollmentEffects` production caller (`registry/leases.ts:2089`); `allocateExtendedPrograms` advisory-only.
-- `programsState` absent from `assertStateInvariants` (`state/invariants.ts:117-205`).
+## Environment
 
-## Not verified
-- Actual dispatcher/settlement outcome for a fixed seed (no probe).
-- Second-season end-to-end behaviour (source only).
-- Whether a 365-day run reaches terminal state without harness faults.
+- Workspace: `/workspace/farmer-bench`. The workspace mount was readable
+  throughout; no Input/output error (EIO) was encountered on any path used.
+- Target folder: `prompt_results/entity-readiness/programs/fsa-arc-plc/`. The
+  previous run's files were replaced by this audit.
+- Nothing outside the target folder was written; no source, test, catalog,
+  configuration or `lat.md/` file was modified.
 
-## Commands / queries used
-- `grep -n "FSA_AGI_CEILING_CENTS|...|postFsaArcPlc" src/farmbench/engine/programs.ts`
-- `grep -n "postFsaArcPlc|crp" src/farmbench/engine/finance/lending-night.ts`
-- `grep -rn "crpEnrollmentEffects|allocateExtendedPrograms" src/`
-- `grep -rn "baseAcres" src/farmbench --include=*.ts`
-- direct reads of the files cited above.
+## Executed
 
-## Evidence-class summary
-- source-verified: all matrix rows.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+- Static source reads of the files listed in `README.md`.
+- Documentation reads: `lat.md/information-programs.md`,
+  `lat.md/compliance-trade.md`, `lat.md/finance-night.md`,
+  `lat.md/scoring.md`, `lat.md/tool-catalog.md`, plus targeted sections of the
+  other non-test `lat.md/` pages relevant to programs, compliance and finance.
+- Committed test and catalog data read as artifacts:
+  `tests/unit/engine/fsa-arc-plc-night.test.ts` and
+  `src/farmbench/catalog/data/crops/{corn,soybean,winter_wheat}.json`.
+- Caller searches for every named helper
+  (`postFsaArcPlc`, `crpEnrollmentEffects`, `allocateExtendedPrograms`,
+  `fsaReceivableValuation`, `fsaEligibility`, `arcPaymentCents`,
+  `plcPaymentCents`).
 
-## Result summary
-Overall: **Partially functional**. Technical support is largely present; economic behaviour is caller-influenceable and bounded. Findings: 0 Critical, 2 High, 2 Medium, 3 Low.
+## Not executed
 
-## Enhancement pass
+- `bun test`, the full check chain and `lat check` are out of scope for this
+  batch (RULES.md).
+- No dispatcher probe, no app run, no live model provider.
+- The source-derived payment figures in stages 4 and 8 were computed by hand
+  from constants and committed catalog prices; they are not runtime results.
 
-Re-read the whole report set, the prompt `prompts/plan-prompt/program-01-fsa-arc-plc.md`,
-`lat.md/information-programs.md`, `lat.md/finance-night.md`, and the synthesis
-verification/conflict/overlooked/root-cause documents, then re-derived every finding
-from current source.
+## Evidence classes
 
-### Re-verified (source-verified)
+- **source-verified** - read in the current source tree.
+- **committed-artifact** - catalog JSON, committed tests.
+- **historical** - prior audit claims, used only as leads.
+- **runtime-probed** - none in this audit.
+- Every material claim is labelled; no claim asserts that a dispatcher path
+  succeeds at runtime.
 
-- `src/farmbench/engine/programs.ts`: constants `:122-127`, `:296-307`;
-  `fsaEligibility:327-359`; `plcPaymentCents:371-389`; `arcPaymentCents:400-420`;
-  `fsaReceivableValuation:431-463`; `fsaEligibilityForState:1027-1063` (AGI proxy
-  `:1055-1058`); `validateArcBenchmarkAgainstState:1364-1388`;
-  `recordArcBenchmark:1406-1463`; `postFsaArcPlc:1484-1672` (once guard `:1503-1504`,
-  spot check `:1538-1558`, closure `:1560-1576`, pricing `:1577-1626`, ledger
-  `:1633-1656`); `acreageSpotCheck:1675-1723`.
-- `src/farmbench/tools/registry/finance-filings.ts:204-297` (`record_arc_benchmark`,
-  caller price `:243-245`).
-- `src/farmbench/tools/registry/observe.ts:1298-1414` (`get_programs`, FSA entries
-  `:1313-1375`, enabling tools `:1369-1373`).
-- `src/farmbench/tools/registry/programs.ts:260-269`, `:690-943` (`apply_grant`
-  ARC/PLC branch; AGI proxy `:216-221`; eligibility `:780-810`; acreage gate
-  `:842-913`), `:1297-1334` (`close_program_documents`).
-- `src/farmbench/tools/registry/finance.ts:1545-1644` (`get_fsa_payment` readout,
-  `payable: false` `:1607`).
-- `src/farmbench/engine/fsa.ts:63-188` (`fsaPaymentReadout`).
+## Stage coverage
 
-### Queries used
+| Prompt stage | Document | Verdict |
+|---|---|---|
+| 1 Identity and terms | `stage-01-identity-and-terms.md` | present; constants live but not exposed |
+| 2 Eligibility and enrolment | `stage-02-eligibility-and-enrolment.md` | present; AGI/base/conservation gates live, payment limit is not an enrolment gate |
+| 3 Acreage, deadlines, records | `stage-03-acreage-deadlines-records.md` | present and enforced |
+| 4 Payment computation | `stage-04-payment-computation.md` | present; price caller-controlled, cap per crop |
+| 5 Night posting and once-only | `stage-05-night-posting-and-once-only.md` | present; double guard, per-crop cap |
+| 6 Live path versus advisory | `stage-06-live-path-versus-advisory.md` | `postFsaArcPlc` live; `allocateExtendedPrograms` uncalled; `crpEnrollmentEffects` called by `enroll_crp` |
+| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | partial |
+| 8 Profit, invariants, repeatability | `stage-08-profit-invariants-repeatability.md` | technically repeatable; economics not established |
 
-- `fsaReceivableValuation` over `src/farmbench` (callers: the readout, the
-  `postFsaArcPlc` notice, and public re-exports - no scoring/NAV caller).
-- `arcPaymentCents\(|plcPaymentCents\(` over `src/farmbench` (shared by
-  `fsaPaymentReadout` and `postFsaArcPlc`; any limit fix must cover both).
-- `\.aph\b|aph:` over `src/farmbench` (`scenario.ts:790` seeds APH for the three FSA
-  crops).
-- `export function marketPrice` and reads of `markets.ts:414-454`, `:574-577`
-  (missing quotes fall back to 0, but the seeded profiles supply the three crops).
-- `kind: 'crp_planting'|ComplianceViolation|violation.kind` (conservation gate scope).
-- `grep` failures on `src/farmbench` as a whole were caused by an oversized ripgrep
-  record; searches were narrowed to subdirectories and `*.ts`.
+## Independent checks performed
 
-### Could not re-verify
+- Duplicate registration: `apply_grant`, `get_programs`, `close_program_documents`,
+  `record_arc_benchmark`, `file_acreage_report` and `get_fsa_payment` each appear
+  exactly once; the registry rejects duplicate names (`registry.ts:855`).
+- Schema parity: `apply_grant`'s closed schema admits `programId`, `answers`,
+  `filedAcres` and the audited extras; `record_arc_benchmark` admits `price`
+  and `yields`.
+- Caller-forged values: no tool argument sets the ARC/PLC payment itself; the
+  benchmark price is the one caller-controlled economic input (FA-01).
+- Units and integers: yields in bu/acre, prices in whole cents, payments
+  rounded to integer cents.
+- Idempotence: acreage re-filing is idempotent; settlement is guarded by a
+  year marker and a ledger once key.
+- Phase/horizon boundaries: election day 1-30 (or 259-345 signup), acreage
+  day 137, payment Night 215, all inside a 365-day year.
 
-- Runtime posting, the once-per-year payment, and second-season persistence: runtime
-  not re-probed. Source arithmetic proves the per-crop cap accumulation, not a runtime
-  payout.
-- Whether the provider schema admits every election argument: the full check chain was
-  not run.
+## Overall verdict
 
-### Evidence-class summary (enhancement)
-
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all 7 findings and stage gates |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-Dispositions: FA-P1-01 confirmed, FA-P1-02 confirmed, FA-P1-03 confirmed,
-FA-P1-04 confirmed, FA-P1-05 confirmed, FA-P1-06 corrected, FA-P1-07 confirmed.
+**Partially functional.** Technical support is largely present in source with
+the defects above; the economic result is not established without a runtime
+probe.

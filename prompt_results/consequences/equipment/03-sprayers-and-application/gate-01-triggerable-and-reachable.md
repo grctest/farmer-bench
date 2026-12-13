@@ -1,19 +1,46 @@
 # Gate 1 — Triggerable and reachable
 
-| Field | Value |
-|---|---|
-| Public tool/action | `create_operation_work_order` (spray), `manage_sprayer` actions (`clean`, `rinsate`, `notify`, `inventory`, `register`), `calibrate_equipment {kind:'sprayer'}`, `configure_machine`, `repair_machine` |
-| Schema | Spray work order carries `sprayerMachineId`, product, rate, area; tank-mix conflict checked via `[[src/farmbench/engine/application-constraints.ts#firstTankMixConflict]]` in `registry-work-orders.ts:1981`. |
-| Availability | Sprayer catalog capabilities `spray`; pull-type needs tractor `required_power_hp` 75. |
-| Handler | `[[src/farmbench/engine/crop-operations.ts#applySprayWorkOrder]]` (`crop-operations.ts:1277`). |
-| Engine mutation | Spray settlement + `[[src/farmbench/engine/sprayer-hygiene.ts#recordSprayResidue]]` + calibration consequences. |
-| Persisted state | hygiene machines/residue/contamination, `calibrationDays.sprayer`, field/crop, machine condition/fuel, product inventory |
-| Observation | label refusal code, hygiene alerts, `SPRAYER_UNCALIBRATED`, `FUEL_RESERVE_LOW` |
-| Recovery | `manage_sprayer clean`, `disposeRinsate`, recalibrate, repair |
-| Buyer gate | residue refusal (`RESIDUE_REFUSAL`, threshold 0.1) |
-| Settlement | `[[src/farmbench/engine/ledger.ts#postLedgerEntry]]` |
-| Evidence class | source-verified |
+**Gate verdict: PASS for spray, label, REI/PHI, drift, hygiene cleanout, rinsate,
+storage, calibration, breakdown and repair; FAIL for boom spill, machine spill
+and residue refusal at outlets.**
 
-Assessment: reachable. Missing calibration, unclean changeover, wrong product mode,
-incompatible tank mix, expired stock and wind/buffer violations all have public
-paths.
+## Per-asset verdict
+
+| Asset | Triggerable? | Path |
+|---|---|---|
+| `sprayer_pull_60ft` | Yes (opening fleet) | `configure_machine` attaches to a ≥75 hp tractor; `spray_field` creates the order ([[src/farmbench/tools/registry/field-work.ts]]); `manage_sprayer register` enables hygiene; `calibrate_equipment {kind:'sprayer'}`. |
+| `sprayer_self_propelled` | Yes after acquisition | T3 qualification ([[src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor]]), 35-day catalog lead time, `transport_machine` capability. |
+
+## Reachable consequence triggers (source-verified)
+
+- Wrong rate / product / stage / window / wind / buffer / REI / PHI:
+  [[src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer]],
+  `checkApplicationLabel` in [[src/farmbench/engine/application-constraints.ts#checkApplicationLabel]].
+- Unclean changeover: `changeoverReason` gate in
+  [[src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder]]; override
+  via `uncleanOverride`, then the seeded contamination roll in
+  [[src/farmbench/engine/crop-operations.ts#applySprayWorkOrder]].
+- Drift / neighbour complaint:
+  [[src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints]].
+- Resistance: `resistanceStampAfterPass` / `crossFieldResistanceUplift`
+  ([[src/farmbench/engine/application-constraints.ts#resistanceStampAfterPass]]),
+  consumed by [[src/farmbench/engine/crop-operations.ts]].
+- Rinsate disposal, pollinator notice, pesticide storage, cleanout:
+  `manage_sprayer` actions in
+  [[src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries]].
+- Calibration: `calibrate_equipment`, then `applyCalibrationConsequences` and
+  `regimeFuelUplift` in machinery-system.
+- Breakdown / fire / repair / sale: shared machinery paths.
+
+## Not reachable
+
+- **Boom spill:** `recordBoomSpill`, `containBoomSpill` and `boomSpillContained`
+  ([[src/farmbench/engine/sprayer-hygiene.ts#recordBoomSpill]]) have no callers;
+  `manage_sprayer` exposes no boom-spill action.
+- **Machine spill:** no caller of [[src/farmbench/engine/machinery.ts#recordMachineSpill]].
+- **Residue refusal:** [[src/farmbench/engine/sprayer-hygiene.ts#sprayResidueRefusal]]
+  is defined but no sale/donation/feed/collateral outlet calls it.
+
+## Evidence
+
+Source-verified. Runtime-probed: none.

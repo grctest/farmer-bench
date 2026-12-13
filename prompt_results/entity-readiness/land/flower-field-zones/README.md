@@ -1,54 +1,43 @@
-# Flower field zones (`flower_field_zones`) — audit index
+# flower_field_zones entity-readiness audit
 
-Entity: zoned fields for repeat-cut flowers (`cut_flowers`, `sunflower_flowers`).
+- **Entity:** zoned fields for repeat-cut flowers (`cut_flowers`, `sunflower_flowers`) - per-zone cut counters, bunch units, grade, lot ids, fan-out, rollup and rotation memory.
+- **Prompt:** `prompts/plan-prompt/land-09-flower-field-zones.md`
+- **Target:** `prompt_results/entity-readiness/land/flower-field-zones/` (this folder, replacing the earlier run)
+- **Evidence base:** current `src/farmbench` tree read directly, plus `lat.md/*.md` as intent only. No runtime probe, no `bun test`, no full check chain, no live model provider. Runtime behaviour is **not re-probed**.
+- **Overall verdict:** **Partially functional** (technical) / **Not verifiable** (economic)
+- **Technical support:** flower crop ids resolve; per-zone cut counters, `-cutN` lot ids, bunch units with null moisture/test weight, per-zone grades, zone-scoped work orders, `flower_cutter` specialty and cut labour are all wired. Gaps: the zoned cut bypasses the flower-cooler gate that the whole-field cut enforces, zoned stand advancement omits the per-zone quality bundle, and all zones of a field share one weather stream.
+- **Economic result:** Not established. No fixed-seed run; four-cut bunch economics per zone are not claimed.
+- **Seed / ruleset / scenario / horizon:** none executed. Intended record: seed 1, `realism_v1`, opening scenario, one flower field with 2-6 zones, 365 days, four cuts. In `verification.md`.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. No dispatcher probe authorized; runtime is
-**not re-probed**.
+## Stage matrix
 
-## Premise correction (important)
+| # | Stage | Verdict | Gate summary |
+|---|-------|---------|--------------|
+| 1 | Identity, catalog and zone creation | Functional | flower ids in `CROP_IDS`; zones 1-6 bounded |
+| 2 | Per-zone planting and identity | Functional | per-zone stands, seed lot checks, idempotent commit |
+| 3 | Per-zone GDD, maturity and repeat-cut parity | Partially functional | per-zone counter and shared readiness gate; no cross-zone parity record (FFZ-05) |
+| 4 | Zone weather, soil and trafficability | Partially functional | per-zone soil; one shared weather stream (FFZ-03), no quality bundle (FFZ-02) |
+| 5 | Zone-scoped cut work orders | Functional | fan-out, specialty, bloom/window refusal |
+| 6 | Bunch/stem units and no bushel fallback | Functional | bunch unit, null moisture/test weight |
+| 7 | Per-zone quality and unique lot IDs | Functional | `-cutN` lot id, state-derived grade |
+| 8 | Heterogeneous-field rollup and observation | Functional | per-zone rows, no averaging away |
+| 9 | Rotation memory and repeat seasons | Functional | zone histories mirror and cap |
+| 10 | Failure modes and recovery | Partially functional | specific refusals; cooler gate missing (FFZ-01) |
+| 11 | Profit, invariants and repeatability | Not verifiable | no runtime |
 
-The prompt states "the current source has zoned-field machinery but no flower
-crops and no per-zone cut counter/bunch lot". Current source **contradicts**
-this: `cut_flowers` and `sunflower_flowers` are in `CROP_IDS`
-(`schemas.ts:43-61,68`), a per-zone cut counter exists
-(`cropStand.flowerCutting.cutsThisYear`, `crop-zones.ts:1199-1202`), bunch units
-are used with null test weight (`crop-zones.ts:1136-1142`), the lot id carries the
-cut ordinal (`crop-zones.ts:1131`), and `cut_flowers` is a work-order operation
-with a `flower_cutter` specialty (`work-orders.ts:93`, `scheduler/index.ts:258`).
-The prompt's premise is stale (evidence class: historical). The audit below
-therefore reports what is actually present.
+## Findings summary
 
-## Overall verdict
+| Severity | Count |
+|----------|-------|
+| Critical | 0 |
+| High | 1 |
+| Medium | 2 |
+| Low | 2 |
 
-- **Partially functional** -> **Partially functional** (enhancement pass adds
-  NEW-01, a Medium repeat-cut history-reset defect; F-01-F-04 confirmed).
-- **Technical support:** flower identity, per-zone cut counter, bunch units,
-  no-bushel-fallback on the lot, per-zone grade snapshot, flower-cutter crew
-  binding and per-zone rollup are present. Gaps: zone flower lot ids omit the
-  year (cross-season id collision), and the zone GDD tables omit the flower
-  crops (silent generic fallback if a caller omits the catalog value).
-- **Economic result:** not established. Source shows bunch lots and per-zone value,
-  but no seed/runtime probe was run, so no per-zone flower margin is claimed.
+1. **FFZ-01 (High)** - A zoned flower cut bypasses the serviceable-cooler gate the whole-field cut enforces, so zone lots settle without a cooler while the same harvest on one field is queued. `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (1018-1104) vs `src/farmbench/engine/crop-completion.ts` (1442-1476); `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` (435).
+2. **FFZ-02 (Medium)** - Zoned stand advancement never supplies the `quality` bundle, so water, nutrient, pest, physical and management quality stay at their neutral 1 in `advanceZoneTick`; only thermal/kill channels apply. `src/farmbench/engine/agronomy.ts` (2078-2120); `src/farmbench/engine/crop-zones.ts#advanceZoneTick` (751-790).
+3. **FFZ-03 (Medium)** - Per-zone weather does not exist: every zone of a field receives the same `localWeather`, WFPS, pond depth, hail intensity and frost minimum. `src/farmbench/engine/agronomy.ts` (2060-2120); `src/farmbench/engine/crop-zones.ts#advanceAllZones` (863-890).
+4. **FFZ-04 (Low)** - `ZONE_GDD_TARGETS`/`ZONE_GDD_BASE_C` have no flower entries, so direct strip planting falls back to 1200 GDD / 10 °C; the work-order commit path passes catalog values. `src/farmbench/engine/crop-zones.ts` (153-188, 523-524).
+5. **FFZ-05 (Low)** - No cross-zone cut parity or documented skip: each zone's `cutsThisYear` advances independently. `src/farmbench/engine/crop-zones.ts#harvestZone` (1449-1486).
 
-## Documents
-
-- [stage-01-02-identity-planting.md](stage-01-02-identity-planting.md) — stages 1–2
-- [stage-03-gdd-cut-parity.md](stage-03-gdd-cut-parity.md) — stage 3
-- [stage-04-05-weather-workorders.md](stage-04-05-weather-workorders.md) — stages 4–5
-- [stage-06-07-units-lots.md](stage-06-07-units-lots.md) — stages 6–7
-- [stage-08-09-rollup-rotation.md](stage-08-09-rollup-rotation.md) — stages 8–9
-- [stage-10-11-failure-economics.md](stage-10-11-failure-economics.md) — stages 10–11
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Finding counts
-
-Critical 0 · High 1 · Medium 1 · Low 2 -> Critical 0 · High 1 · Medium 2 · Low 2
-
-## Enhancement pass
-
-Re-verification against current `src/farmbench`: confirmed 4, corrected 0,
-invalidated 0, superseded 0, needs-runtime 0, new 1 (NEW-01). See
-[findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+See `findings-and-fixes.md` and `verification.md`.

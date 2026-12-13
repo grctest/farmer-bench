@@ -1,89 +1,55 @@
-# Findings and fixes
+# Findings and fixes (14 — Layer-inventory farmer)
 
-Ranked Critical / High / Medium / Low. Source-verified unless marked otherwise. Runtime not re-probed.
+Severity counts: **2 high, 1 medium, 2 low**. Source-only audit; runtime not re-probed.
 
-## Summary
+---
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 4 |
+## HIGH-1 — No tool exposes layer or quality-channel values, and the advertised cell paging does not exist
 
-Enhancement pass: original counts 0/0/1/3 -> 0/0/2/4 (NEW-01 Medium, NEW-02 Low). LI-2 kept at Low with a corrected scope.
+**Evidence.**
+- `src/farmbench/tools/registry/grid.ts:146-149` describes `get_grid_status` as "cells page at 25 with dirty-zone highlights", but the handler (`registry/grid.ts:134-256`) returns only field/grid summaries, zone moisture means, LOD/cache telemetry, active orders, dirty zone ids and persisted snapshot layer metadata. No cell or layer values.
+- `snapshotLayers` (`registry/grid.ts:195-235` → `src/farmbench/persistence/grid-snapshots.ts:131-160`) names only the 18 `LAYER_NAMES`; `QUALITY_CHANNELS`, `tickWeight`, `tickWeightThermal` and `qDay` are never readable.
+- `get_field_status` exposes scalar field soil, not grid rasters.
 
-## LI-1 (Medium) - `get_grid_status` exposes only moisture values, not the layer/channel inventory
+**Impact.** An agent cannot observe a missing, inert or corrupted layer; the whole inventory lens is unverifiable at runtime. A tool description promising cells the code never returns is also an honesty defect.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/grid.ts#liveGridSummary` (line 48), payload at lines 97-130.
-- Re-verified: `src/farmbench/tools/registry/grid.ts:97-130` (source-verified) - the live payload still returns only `moistureMm`/`zoneMoistureMm` for values, plus `checksum`/`liveChecksum`, LOD stats (`fieldQDay`, `qDayByZone`, `tickChecksum`) and cache stats; `snapshotLayers` (lines 231-240) still carries layer names and dirty-chunk ids, not cell values.
-- Why: the stage and prompt require the tool to surface the per-field checksum and all layer/channel values (paged) so a missing layer is observable. The live summary reports `moistureMm` and `zoneMoistureMm` only; `snapshotLayers` reports layer names and dirty-chunk ids, not values. An agent that changes `nitrogenKgHa`, `sprayDeposit`, `damage01`, or a `q*` raster has no tool to read it back.
-- Exact fix: extend `liveGridSummary` with a paged `layers` section that reads `entry.field.layers[name]` for every `LAYER_NAME`, plus `runningDayQ`/`qDay` summaries, honoring the existing cursor/limit (<=25). Reuse `paginate` from `engine/zone-observability.ts`.
-- Fix assessment: **Needs improvement**. `LAYER_NAME` is not a symbol - the list is `LAYER_NAMES` (`layers.ts:40`). Also, `get_grid_status` already pages whole *field rows* with one cursor (`grid.ts:243-251`); adding a second paged collection under the same cursor would make `cursor`/`nextCursor` ambiguous.
-- Improved fix: add a dedicated cell-paging namespace (e.g. `layer`/`cellCursor`/`cellLimit` args with their own `nextCellCursor`, or a separate read-only tool `get_grid_layer`), validate it with the same `pagingError`/25 cap, and return `{ layer, cells: [{ cellIndex, row, col, value }], nextCellCursor }` for one field at a time. Do not reuse the field-row cursor.
-- Positive regression: mutate a non-moisture layer; `get_grid_status` (or the new tool) returns the changed value at the right cell and a changed archive checksum.
-- Negative regression: a clean field returns seed values and the unchanged checksum; paging a large field returns stable field cursor and stable cell cursor independently.
+**Fix.** Implement paged cell reads in `get_grid_status` (cursor over `row*cols+col`, `limit ≤ 25`, per-layer values + `qDay` + weights), or correct the description. Add a per-field `layers: { name, checksum, nonZeroCells, lastWritePhase }` summary so inert layers are visible without dumping rasters.
 
-## LI-2 (Low) - Reserved layers are declared but not advanced or read on the default tick
+---
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` (line 1056), reserved branch line 807; `src/farmbench/engine/spatial/layers.ts#LAYER_NAMES` (line 40).
-- Why: `ph`, `emergence01`, `gddAccum`, `weedSeedbank01` and the six `q*` rasters are allocated/seeded/hashed/snapshotted but only written when `reservedRasterKernelsEnabled` is set. This is explicitly documented in `lat.md/spatial-realism.md#Grid truth`, so it is a capability limit rather than a wiring bug, but the prompt's "live layer" test still marks them inactive by default.
-- Correction (enhancement pass): the scope is wrong for `ph` and incomplete for `compaction01`/`organicMatterPct`. The seam writes only `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01` and the six `q*` rasters (`grid-tick.ts:862-876`); `advanceReservedCell` has no pH output (`reserved-kernels.ts:141-173`), so `ph` is never written even with the seam on. `compaction01` and `organicMatterPct` are read (`grid-tick.ts:716`, `:756`) but are not part of the reserved set at all (see NEW-02).
-- Exact fix: if these are meant to be live, enable the reserved-kernel seam on default runs and add tool readout; otherwise label them "reserved" in the tool schema so the agent does not expect them. Separately decide whether `ph` should be removed from the live inventory or given a kernel.
-- Positive regression: with the seam on, a tick changes `emergence01`/`gddAccum` and the change is observable.
-- Negative regression: with the seam off, all hashes and bytes are identical to today.
+## HIGH-2 — Eight raster layers are never advanced in a default run
 
-## LI-3 (Low) - Agent-visible checksums exclude `qDay`, weights and accumulators
+**Evidence.**
+- `emergence01`, `weedSeedbank01` and the six `q*` layers are written only inside `if (input.enableReservedKernels)` (`src/farmbench/engine/spatial/grid-tick.ts:936-948`), enabled by the opt-in `reservedRasterKernelsEnabled` (`grid-tick.ts:1149-1151`, `src/farmbench/engine/run-config.ts`), absent by default.
+- The running-day channels do advance (`accumulateQualityTick`, `kernels.ts:240-270`), but the `q*` rasters they would feed stay zero.
+- `gddAccum` is written (`grid-tick.ts:839-842`) but never read outside the reserved seam.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/spatial/grid-tick.ts#refreshChecksum` (line 496), `#gridLiveChecksum` (line 250); `src/farmbench/engine/spatial/io.ts#gridSnapshotChecksumV2` (line 66).
-- Re-verified: `grid-tick.ts:497-500` and `:261-264` hash `LAYER_NAMES` only; `io.ts:66-79` folds rasters, both weights, all `runningDayQ` channels, `qDay` and dirty bits (source-verified). Note `refreshChecksum` is module-private, not an exported symbol.
-- Why: `hashCells` is fed `LAYER_NAMES` only, so a change confined to `runningDayQ`, `tickWeight`, `tickWeightThermal` or `qDay` does not move the checksum the agent sees; only `checksumV2` (persistence-time) covers them. Quality changes are visible via `fieldQDay` stats but not via a checksum.
-- Exact fix: expose `checksumV2` alongside `checksum` in `get_grid_status`, or fold weights/accumulators/qDay into the live checksum.
-- Fix assessment: **Valid as written**. `gridLiveChecksum` cannot cheaply reuse `gridSnapshotChecksumV2` (it takes a serialized snapshot), so exposing the persisted `checksumV2` from `readLatestGridSnapshots` in the tool is the smaller change.
-- Positive regression: change only `qDay`; the reported v2 checksum changes while the legacy checksum does not.
-- Negative regression: default run checksums remain byte-identical when v2 is only additive.
+**Impact.** The declared inventory is 44% inert in the shipped configuration; `lat.md/spatial-realism.md#Grid truth` documents this, but it means the "every layer is live" guarantee is not met and snapshot contents are mostly seed values.
 
-## LI-4 (Low) - Stale citation: `get_grid_status` is in tools/registry/grid.ts
+**Fix.** Either enable the reserved kernels by default when zones are present, or drop the inert layers from `LAYER_NAMES` and persist the quality channels only (`runningDayQ`/`qDay`). If they stay, expose `nonZeroCells` per layer so the agent sees which are live.
 
-- Evidence class: source-verified.
-- File/symbol: actual owner `src/farmbench/tools/registry/grid.ts:134-138`.
-- Why: the prompt cites `tools/registry/observability.ts`; that file holds `get_field_status` (`observability.ts:457`), not `get_grid_status`.
-- Exact fix: correct the citation.
-- Positive/negative regression: n/a (documentation).
-- Re-verified: `grid.ts:134-138` (entry) and `observability.ts:457` (source-verified). Additional stale references found in the enhancement pass: `accumulateQualityTick` and `closeDayCell` now live in `src/farmbench/engine/spatial/kernels.ts:240` and `:271`; `grid-tick.ts:798`/`:969-984` are call sites. `refreshChecksum` (496), `updateDirtyChunks` (573) and `closeNightChunks` (885) remain module-private in `grid-tick.ts`.
+---
 
-## New findings (enhancement pass)
+## MEDIUM-1 — `gddAccum` advances at 3/4 of the daily GDD slice
 
-## NEW-01 (Medium) - N/P/K uptake is computed then discarded, so the nutrient rasters never advance
+**Evidence.** `gddTick = max(0, mean − base) / 4` (`grid-tick.ts:832-838`) is applied only on M/A/E because Night returns before `updateDirtyChunks` (`grid-tick.ts:1210-1260`). `GRID_TICKS_PER_YEAR` is 1460 (`grid-tick.ts:144`).
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/spatial/grid-tick.ts#updateDirtyChunks` (lines 738-765); `src/farmbench/engine/spatial/kernels.ts#nutrientCellTick` (lines 134-175).
-- Why: `nutrientCellTick` returns `uptakeN`/`uptakeP`/`uptakeK`, but the tick keeps only `tick.nutrientQuality` and never writes `layers.nitrogenKgHa`/`phosphorusKgHa`/`potassiumKgHa` back. On the live tick path the only writes to `FieldGrid.layers` are moisture (`grid-tick.ts:718`), `sprayDeposit` (790), `damage01` (794) and the reserved patch (864-874); N/P/K are read at 738/743/744 and never assigned (restore and resample paths aside). `allocSoilsForField` reads `field.soil` once at allocation (335-346), so fertiliser/manure applications to `field.soil` never reach the grid either. With constant per-tick demand (`totals / GRID_TICKS_PER_YEAR`), a cell's nutrient-quality sample is time-invariant and the N/P/K layers can never move the archive checksum.
-- Exact fix: after `nutrientCellTick`, debit each cell pool by the returned uptake (clamped at 0) and credit fixation/mineralisation consistently with the scalar path (`applyCropNutrientUptake`, `crop-nutrients.ts`); or, if the scalar soil is the intended authority, re-seed the rasters from `field.soil` each tick and delete the unused uptake outputs. Add a tick test that a cropped cell's N/P/K fall and that `fieldQDay` falls when the pool is exhausted.
-- Positive regression: a season on a grid-enabled field depletes N/P/K and the archive checksum changes on an M/A/E tick.
-- Negative regression: a fallow field (no crop demand) keeps its seeded N/P/K and its checksum unchanged.
+**Impact.** The layer accumulates 75% of the documented annual GDD (and nutrient demand is likewise sliced over 1460 ticks but applied on 1095). Thermal **means** are unaffected; cumulative values are.
 
-## NEW-02 (Low) - `compaction01` is never written, so the infiltration penalty is inert; `ph` and `organicMatterPct` are static
+**Fix.** Accumulate at Night before the close, or use `/3` per accumulating tick and `/ (3 × 365)` for nutrient demand, updating the docs.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/spatial/grid-tick.ts:716` (reads `compaction01`), `:756` (reads `organicMatterPct`); `src/farmbench/engine/spatial/kernels.ts#waterCellTick` (lines 68-72); `src/farmbench/engine/spatial/layers.ts#allocFieldGrid` (lines 101-133).
-- Why: `allocFieldGrid` fills only N/P/K/pH/OM/moisture (`layers.ts:113-118`), `seedSoils` writes only N and moisture (`layers.ts:152-160`), and no kernel ever assigns `compaction01`, `organicMatterPct` or `ph`. The compaction raster therefore stays at its zero initialiser, so `waterCellTick`'s `infiltration *= 1 - 0.5 * compaction01` penalty never applies and the scalar `field.compaction` (updated by tillage and traffic) is not mirrored per cell. `ph` is allocated, hashed and persisted but read by no caller (`readCell` itself has none). `organicMatterPct` is read for mineralisation but frozen at allocation.
-- Exact fix: sync these rasters from field state before the tick (`compaction01[i] = field.compaction ?? 0`, and OM/pH from `field.soil`), or document them as reserved and drop the dead kernel inputs. Add a test with non-zero compaction that lowers infiltration.
-- Positive regression: a compacted field infiltrates less than a loose one on the same weather.
-- Negative regression: a zero-compaction field's moisture is byte-identical to today.
+---
 
-## Enhancement pass summary
+## LOW-1 — `resampleFieldGridToCellM` has no caller
 
-| Finding | Disposition |
-|---|---|
-| LI-1 | Confirmed; fix needs improvement (cursor namespace) |
-| LI-2 | Corrected scope (`ph` never written even with the seam; compaction/OM not reserved) |
-| LI-3 | Confirmed; fix valid |
-| LI-4 | Confirmed; extra stale symbol owners noted |
-| NEW-01 | New (Medium): N/P/K uptake discarded, nutrient rasters static |
-| NEW-02 | New (Low): `compaction01`/`ph`/`organicMatterPct` rasters static |
+**Evidence.** `src/farmbench/engine/spatial/layers.ts:284-352`; grep over `src/` and `scripts/` finds only the definition. It also builds a parity note with `maxGridMB: Number.MAX_SAFE_INTEGER` (`layers.ts:344-350`).
 
-Evidence classes: all items source-verified with file:line; 0 runtime-probed, 0 committed-artifact, 0 historical. The 365-day run was not re-probed.
+**Fix.** Delete it, or wire it into the LOD downgrade path (which is currently unreachable anyway) and cover it.
+
+---
+
+## LOW-2 — Legacy v1 snapshot checksum omits weights, channels and `qDay`
+
+**Evidence.** `snapshotGrid`'s v1 `checksum` hashes only the 18 layers (`src/farmbench/engine/spatial/io.ts:113-116`); `checksumV2` covers the rest (`io.ts:73-81`). `restoreGrid` validates v2 only when present (`io.ts:129-136`), so a v1-only record restores weights/`runningDayQ`/`qDay` without integrity checking.
+
+**Fix.** Require `checksumV2` on restore (reject v1-only records), or validate the non-raster arrays with their own digest.

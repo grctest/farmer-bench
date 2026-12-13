@@ -1,48 +1,41 @@
-# Verification
+# Verification - 36 roll cancel force majeure farmer
 
-## Fixed evidence setup
+## Verdict
 
-- Seed: 42 (audit brief; prompt suggests `--seed 1`).
-- Ruleset: current repository.
-- Opening scenario: "standard diversified farm".
-- Horizon: 365 days.
-- Nothing was executed. No dispatcher probe, harness or model provider.
+**Functional with material defects** - 1 High, 4 Medium, 2 Low, 0 Critical. All findings are source-verified; none is a runtime observation from this batch.
 
-## Verified (source-verified)
+## Evidence classes used
 
-- All three tools are registered in `advancedSystemsToolEntries` (`advanced-systems.ts:2554-2562`).
-- `contractRollOutcome`, `contractCancelOutcome` and `forceMajeureClaimStatus` each have a live tool caller (`advanced-systems.ts:1088`, `1380`, `1522`; `quotes.ts:737`).
-- Roll posts the published fee and re-prices the contract (`advanced-systems.ts:1103-1152`).
-- Cancel uses engine spot + shortfall adder and nets the fee (`marketing-contracts.ts:1584-1594`; `advanced-systems.ts:1394-1434`).
-- Force-majeure claim ignores caller booleans and denies without recorded evidence (`advanced-systems.ts:1509-1538`).
-- No writer exists for the evidence the claim needs (`rg fileForceMajeureRecord|file_force_majeure`; `rg SAFETY_INSPECTION|safety_inspection`).
-- The sign-then-cancel arithmetic follows from `offer = spot*1.045` and `net = contracted - (spot+15) - fee`.
+| Class | Meaning |
+| --- | --- |
+| Source-verified (chain) | `file.ts#symbol` plus the live-caller chain. |
+| Source-verified (scan) | Single-pass reference scan over `src/**/*.ts`. |
+| Test source | A checked-in test read as evidence of intent, never executed. |
+| Checked-in artifact | `docs/reference/scripted-year-baseline.json`, read as text, not regenerated. |
 
-## Not verified
+## What was read
 
-- Any runtime path, probe comparison or full-season result (harness not run). The arbitrage is an arithmetic consequence, not an executed trade.
+- Design docs: `README.md`; `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/scoring.md`.
+- Source: `src/farmbench/tools/registry/advanced-systems.ts` (roll/cancel/claim tools), `src/farmbench/engine/marketing-contracts.ts` (full), `src/farmbench/engine/marketing-plan.ts` (excused terms), `src/farmbench/engine/info-state.ts` (excused statuses), `src/farmbench/engine/calibrated-finance.ts` (fee bands), `src/farmbench/engine/market-system.ts` (delivery and relief settlement), `src/farmbench/tools/registry/quotes.ts` (contract reads), `src/farmbench/tools/registry/compliance.ts` (force-majeure file/read), `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts`.
+- Tests read as evidence (not run): `tests/unit/engine/enh-slice-09.test.ts`, `tests/unit/engine/enh-slice-09b.test.ts`, `tests/unit/tools/wave-b-coop-hedging-fixes.test.ts`, `tests/unit/w4-marketing.test.ts`, `tests/unit/engine/p0-contracts-integrity.test.ts`.
 
-## Queries used
+The non-test `lat.md` corpus is about 1.15 MB; this audit read the focus docs and directly relevant sections of the others, and grepped all of them for roll/cancel/force-majeure references. No claim depends on an unread document.
 
-`rg` scoped to `src/farmbench`: `contractRollOutcome|contractCancelOutcome|forceMajeureClaimStatus|CONTRACT_FEE_BANDS|roll_forward_contract|cancel_forward_contract|claim_force_majeure`; `fileForceMajeureRecord|file_force_majeure`; `SAFETY_INSPECTION|safety_inspection`; `rollForwardContractTool|cancelForwardContractTool|claimForceMajeureTool`; `advancedSystemsToolEntries`.
+## What was deliberately not done (batch rules)
 
-## Evidence-class summary
+- No test runner, no single test file.
+- No dispatcher probe, app start or live model provider.
+- No `lat check` or full check chain. `lat search` returned no results (no embedding key configured); direct reads were used.
+- No source, test, catalog, configuration or `lat.md/` edit.
+- No EIO path errors occurred.
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+## Runtime status
 
-## Enhancement pass
+The three tools are **not re-probed**. Unit tests cover them but were not executed; the checked-in 365-day baseline has no roll/cancel/force-majeure scenario. [stage-07-dispatcher-probe.md](stage-07-dispatcher-probe.md) lists the assertions a future `--seed 1` probe should make.
 
-Re-verified against current source: tool registration (`advanced-systems.ts:2554-2577`), roll pricing and posting (`advanced-systems.ts:1039-1184`), cancel pricing and posting (`advanced-systems.ts:1338-1481`), claim gating (`advanced-systems.ts:1483-1574`), roll/cancel/claim helpers (`marketing-contracts.ts:1480-1638`), force-majeure filing (`marketing-contracts.ts:225-294`; `compliance.ts:750-861`), safety inspection (`safety.ts:230-360`; `labor.ts:2099-2214`), and the read-side claim preview (`quotes.ts:715-755`).
+## Reproducing the findings without running the game
 
-Corrected: F36-3 (Medium -> Low; the fee is returned in the tool result). Invalidated: F36-1 (the evidence tools exist). New: NEW-01 (HTA re-lock via roll). Confirmed: F36-2, F36-4 (canonical F34-1), F36-5.
-
-Could not be re-verified: any executed trade, probe comparison or 365-day result; the arbitrage remains an arithmetic consequence (source arithmetic may prove an impossibility, never a runtime success). No dispatcher probe was authorized (runtime not re-probed).
-
-Queries used in this pass: `contractRollOutcome|contractCancelOutcome|forceMajeureClaimStatus|CONTRACT_FEE_BANDS|roll_forward_contract|cancel_forward_contract|claim_force_majeure`, `fileForceMajeureRecord|file_force_majeure`, `SAFETY_INSPECTION_DONE|safety_inspection_done`, `completeSafetyInspection|scheduleSafetyInspection`, plus reads of `advanced-systems.ts`, `marketing-contracts.ts`, `calibrated-finance.ts`, `compliance.ts`, `safety.ts`, `labor.ts`, `quotes.ts` and `market-system.ts`.
-
-Evidence-class summary for the pass: source-verified for every material claim; 0 committed-artifact, 0 runtime-probed, 0 historical.
+1. Read `roll_forward_contract` (`advanced-systems.ts:1307-1468`) and compare the written price (`:1426-1431`) with `structuredPayoffCents` (`:1457-1464`) and the min-price settlement rule (`marketing-contracts.ts:1131-1132`).
+2. Read `cancel_forward_contract` (`advanced-systems.ts:1653-1822`) and `contractCancelOutcome` (`marketing-contracts.ts:1588-1641`).
+3. Read `claim_force_majeure` (`advanced-systems.ts:1824-1915`) and the force-majeure writer/readers (`marketing-contracts.ts:239-301`; `market-system.ts` scan).
+4. Scan `state.forceMajeure` writes to confirm the record is never cleared.

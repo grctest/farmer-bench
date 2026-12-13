@@ -1,18 +1,19 @@
-# Stage 1 - Catalog identity
+# Stage 1 — Catalog identity
 
-**Verdict: Fully functional.**
+**Result: Functional.**
 
 ## Evidence matrix
 
-| Item | Evidence |
-| --- | --- |
-| One control catalog | `SECURITY_CONTROLS` (lighting, alarm, lock, gps_tracker) with cost, coverage, power need, persistence - `src/farmbench/engine/farm-security.ts:22-51` (source-verified) |
-| Bounded count | `MAX_SECURITY_CONTROLS = 12` - `farm-security.ts:57` (source-verified) |
-| Caller-declared control rejected | `isSecurityControlId` uses `Object.hasOwn`; registry returns `UNKNOWN_PRODUCT` - `farm-security.ts:109-111`; `src/farmbench/tools/registry/farm-security.ts:32-34` (source-verified) |
-| Site validation | `isValidSecuritySite` only accepts `yard`, a structure, field or land parcel - `farm-security.ts:113-121` (source-verified) |
-| Tool exposed | `install_security_control` - `registry/farm-security.ts:20-61` (source-verified) |
+| Gate | Detail | Source | Evidence |
+| --- | --- | --- | --- |
+| Control catalog | `SECURITY_CONTROLS` has exactly four entries: lighting 180,000c (0.2, powered), alarm 260,000c (0.28, powered), lock 45,000c (0.12), GPS tracker 120,000c (0.22); each 365-day persistence | `src/farmbench/engine/farm-security.ts:21-51` | source-verified |
+| Closed id set | `SecurityControlId = keyof typeof SECURITY_CONTROLS`; `isSecurityControlId` uses `Object.hasOwn` | `src/farmbench/engine/farm-security.ts:53-54`, `:108-111` | source-verified |
+| Caller-declared control rejected | the install tool validates the id and returns `UNKNOWN_PRODUCT` | `src/farmbench/tools/registry/farm-security.ts:28-34` | source-verified |
+| Record caps | `MAX_SECURITY_CONTROLS = 12`, `MAX_SECURITY_ALARMS = 12` | `src/farmbench/engine/farm-security.ts:56-60` | source-verified |
+| Invariant | `assertSecurityState` bounds both collections, unique ids, known control ids, non-empty sites, condition 0–100, day 1–365, boolean investigated | `src/farmbench/engine/state/invariants-extra.ts:1719-1756`; hub `src/farmbench/engine/state/invariants.ts:151` | source-verified |
+| Tool family | one registry entry each for install, patrol, alarm raise, alarm investigate and status; no placeholder | `src/farmbench/tools/registry/farm-security.ts:18-139` | source-verified |
+| Provider schema | generated fallback includes `siteId`, `controlId`, `alarmId` for the relevant tools | `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME` via `raw.tools`) | source-verified |
 
 ## Trace
 
-`install_security_control` -> `isSecurityControlId` -> `installSecurityControl`. The
-catalog is closed; a caller cannot invent a control id or a site.
+`farmSecurityToolEntries` registers the five `operations`-domain tools (orders 96.1–96.5). The catalog is the only control authority: the handler rejects any string that is not a published id, and the engine repeats the guard. No caller price, coverage or persistence is accepted.

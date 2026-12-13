@@ -1,33 +1,25 @@
-# Stage 4 - Field blocking and work gating
+# Stage 4: Field blocking and work gating
 
-Verdict: **fully functional** for blocking; gate scoping inconsistency noted.
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
+Runtime not re-probed; source-verified.
 
-## Evidence matrix
+| Concern | Symbol | file:line | Evidence |
+|---|---|---|---|
+| Predicate | `infrastructureBlocksField`: failed asset of a drainage kind (`ditch`, `culvert`, `lane`, `field_entrance`) with matching or no field scope | `src/farmbench/engine/infrastructure-assets.ts:1249-1261`; kinds `src/farmbench/engine/infrastructure-service.ts:180-185` | source-verified |
+| Kind list | `failedInfrastructureKinds` returns every failed kind on the field | `infrastructure-assets.ts:1236-1247` | source-verified |
+| Gate explanation | `infrastructureFieldGate` returns code, failed ids, kinds, scope and `repair_infrastructure_asset` | `infrastructure-service.ts:319-355` | source-verified |
+| Scheduler active pass | pauses orders with reason "field blocked by ... asset(s) ..." | `src/farmbench/engine/scheduler/index.ts:959-985` | source-verified |
+| Scheduler queued/dispatch | skips blocked fields | `scheduler/index.ts:1237`, `:1726-1732`, `:1805` | source-verified |
+| Irrigation order gate | failed wells/pumps refuse irrigation; failed access kinds block the order | `src/farmbench/tools/registry/field-work-irrigation-gates.ts:46-66` | source-verified |
+| Housing/pasture | `validatePastureAssignment` refuses any failed kind with `PASTURE_ASSET_FAILED` + repair tool | `src/farmbench/engine/housing.ts:588-603` | source-verified |
 
-| Element | Surface / symbol | Evidence | Result |
-| --- | --- | --- | --- |
-| Predicate | `infrastructureBlocksField` filters `failed===true` AND `DRAINAGE_ASSET_KINDS` AND (field match or unscoped) - infrastructure-assets.ts:1216-1226 | source-verified | pass |
-| Kind membership | `ditch` in `DRAINAGE_ASSET_KINDS` - infrastructure-service.ts:180-185 | source-verified | pass |
-| Structured gate | `infrastructureFieldGate` names ids, kinds, scope, enablingTool - infrastructure-service.ts:319-344 | source-verified | pass |
-| Scheduler block | active/queued/resume paths - scheduler/index.ts:890-914,1157,1627,1707 | source-verified | pass |
-| Specific rejection | `FIELD_BLOCKED_BY_DITCH` code and reason naming assets - infrastructure-service.ts:333; scheduler/index.ts:899-914 | source-verified | pass |
-| Clears on repair | predicate reads `failed` which repair sets false - infrastructure-assets.ts:976-979 | source-verified | pass |
-| Housing consumer | `validatePastureAssignment` -> `failedInfrastructureKinds` - housing.ts:498-530 | source-verified | partial |
-| Irrigation consumer | `assertIrrigationOrderGates` - field-work-irrigation-gates.ts:46-65 | source-verified | pass |
+The rejection is specific, names the asset ids and kinds, and clears when the
+asset is repaired (the service derate is recomputed on every inventory
+mutation, `infrastructure-service.ts:265-290`).
 
-## Trace
+**INF-03 (Low):** the pasture validator uses `failedInfrastructureKinds`
+without filtering to access kinds, so a failed grain bin or well on the field
+also blocks pasture assignment. Fail-safe, but overbroad; either filter to
+`drainage`/fence/gate kinds or document the conservative rule.
 
-A failed ditch either scoped to field F or unscoped blocks every work-order
-dispatch and resume for F, and the pause carries a specific code with the failed
-asset ids/kinds plus `repair_infrastructure_asset`. Pasture assignment and
-irrigation booking consult the same failure state. Because the predicate is
-derived from the persisted `failed` flag, repairing the asset reopens the field
-with no extra bookkeeping.
-
-## Notes
-
-- `failedInfrastructureKinds` (used by the housing/pasture gate) does **not**
-  restrict to access/drainage kinds, unlike `infrastructureBlocksField`. An
-  unrelated failed `grain_bin`/`silo` (both are unscoped opening assets) blocks
-  pasture on every field, and the housing gate returns enabling tool
-  `repair_infrastructure` (not a registered tool name). See F-DITCH-4.
+Stage verdict: **fully functional** with INF-03.

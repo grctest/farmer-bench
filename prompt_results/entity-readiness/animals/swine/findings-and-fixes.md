@@ -1,69 +1,118 @@
 # Findings and fixes - swine
 
-No runtime probe was run; all findings are source-verified.
+Severity: **Critical** (core-loop blocker, state corruption, harness crash, money mint),
+**High** (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), **Medium** (partial mechanic, hidden state, material agent
+friction), **Low** (localized schema/document/helper drift).
 
-| ID | Severity | One line |
-|---|---|---|
-| SW-F02 | Medium | Farrowing resets the herd age clock to 0 |
-| SW-F04 | Medium | Facility capacities (1,000/2,400/3,500) dwarf the 100-head species cap, so capacity never distinguishes them |
-| SW-F05 | Medium | Herd-level head/age abstraction mixes sows, finishers and piglets; no swine invariant |
-| SW-F03 | Low | Stale `createLivestockSystem` citation |
-| SW-F06 | Low | Disposal work path (rendering/burial/composting) not traced this session |
+Totals: 1 High, 7 Medium, 6 Low. All are source-verified; none was runtime-probed.
 
-## SW-F02 (Medium, corrected) - Age clock
+---
 
-- Where: `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (`daysSinceBirth: 0`).
-- Fix: separate dam age from newborn age.
-- Positive regression: a 950-day sow still reports aged-sow status after farrowing.
-- Negative regression: colostrum window unchanged.
-- Re-verified: `src/farmbench/engine/livestock-breeding.ts:328-343` resets `daysSinceBirth` to 0 on every completed gestation (all species), while `lastFarrowing*` is stamped for swine at `:336-341` (source-verified).
-- Correction / added impact: the reset is not only a cull-class problem. The breed handler enforces the 160-day farrowing interval from `lastFarrowing*` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:295-319`) but then requires `BREEDING_WINDOWS.sow.minAgeDays = 240` from `daysSinceBirth` (`:320-371`, `livestock-breeding.ts:46`), so a sow cannot actually be rebred until 240 days after farrowing - the published 160-day interval is unreachable. If `avgWeightKg` is absent the growth read also restarts at birth weight (`livestock-tick.ts:549-553`).
-- Improved fix: split the fields (`damAgeDays` kept, `newbornAgeDays` on the cohort/detail seam) or make both the rebreeding and readiness gates prefer days-since-parturition for dams; keep the 240-day floor for never-bred animals.
+## High
 
-## SW-F04 - Facility capacity
+### SW-H1 - A reportable ASF/PRRS lock is cleared early by a paid vet visit
+- **Where:** `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` (calls `clearHerdDisease`), `src/farmbench/engine/livestock-disease.ts#clearHerdDisease`, `src/farmbench/tools/registry/animal-care.ts#issue_vet_script` entry.
+- **What:** `report_disease asf|prrs` persists `quarantined`, a 3-mile `standstillRadiusMiles` and a 30-day `daysRemaining`. Nothing refuses a vet script or vet visit for that herd, and `clearHerdDisease` removes the whole record, so an 8,000 c visit ends the lock, radius and quarantine immediately.
+- **Exact fix:** in `clearHerdDisease` (or at the vet handler) keep reportable orders (`asf`, `prrs`, `high_path_ai`) until `daysRemaining` reaches 0; return a refusal naming `depopulate`.
+- **Positive regression:** `call_vet` on an ASF herd returns a refusal and the standstill/radius remain.
+- **Negative regression:** `call_vet` on a respiratory infection still clears it and heals.
 
-- Where: `src/farmbench/catalog/data/animals/animals.json` swine facilities vs `HERD_CAPACITY_CAPS.swine`.
-- Fix: align facility capacities with the species cap or scale the cap per facility.
-- Positive regression: nursery vs finisher capacities differ meaningfully for a 100-head pen.
-- Negative regression: over-cap purchase still rejected.
-- Re-verified: `animals.json:169-205` design capacities 1,000 / 2,400 / 3,500; `HERD_CAPACITY_CAPS.swine = 100` (`registry-livestock-sales.ts:1500-1509`) and `HERD_HOUSING_CAPS.swine = 100` (`livestock-constants.ts:56-65`) (source-verified). The species cap is checked before the structure branch (`registry-livestock-sales.ts:1735-1781`), so the facility capacity never binds.
+---
 
-## SW-F05 - Herd abstractions
+## Medium
 
-- Where: `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd`.
-- Fix: cohort-level ages; invariant that cohort head sums to herd head.
-- Positive regression: mixed herd reports per-cohort classes.
-- Negative regression: single-cohort herd unchanged.
-- Re-verified: `src/farmbench/engine/livestock-cohorts.ts:1553-1595` reads herd-level age, condition, health and breeding status. Generic cohort validation exists (`src/farmbench/engine/state/invariants-advanced-systems.ts:332-349`) but nothing reconciles cohort head with `herd.head`. Added detail: `sowHead` is written at purchase (`registry-livestock-sales.ts:1804-1805`, `:2027-2032`, `:2060-2062`) and bounded by the invariant (`invariants-livestock.ts:336-342`), but no engine consumer reads it - the sow/finisher distinction never reaches breeding or culling (source-verified).
+### SW-M1 - Every swine purchase stamps up to 8 sows
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (`sowHeadForPurchase` when `breedingSpecies === 'sow'`).
+- **What:** a finisher-only purchase looks like a breeding herd (`sowHead = min(8, head)`), can breed, and the sow cap is a role field rather than a distinct animal class.
+- **Exact fix:** stamp sows only for an explicit breeding purchase (or a separate sow entry); default finishers to `sowHead: 0`.
+- **Positive regression:** buying 100 finishers reports 0 sows and `breed` refuses.
+- **Negative regression:** a breeding purchase still clamps at 8.
 
-## SW-F03 (Low, corrected) - Stale citation
+### SW-M2 - Facility stage is descriptive, not enforced
+- **Where:** `animals.json` swine facilities; `src/farmbench/tools/registry/housing.ts` facility lookup; `buy_livestock` facility binding.
+- **What:** `nursery_15_to_55_lb` vs `finisher_over_55_lb` is ignored; any swine herd binds any facility, and design capacities (1,000-3,500) dwarf the 100-head species cap.
+- **Exact fix:** gate binding on herd age/weight stage against the facility stage (or delete `stage` from the catalog row).
+- **Positive regression:** a 7 kg weaner cannot bind a finisher barn.
+- **Negative regression:** a 120 kg hog binds the finisher.
 
-- Where: prompt section 1.
-- Fix: point to `registry-livestock-sales.ts#buyLivestock`.
-- Correction (source-verified): `createLivestockSystem` is not stale or missing - it exists at `src/farmbench/engine/livestock.ts:368` and is registered as the daily tick system at `src/farmbench/engine/systems.ts:194`. The prompt cites it for herd creation, which is the wrong owner; `buyLivestock` creates the herd. The fix target is right, the premise is not.
+### SW-M3 - The mycotoxin hazard table never matches a catalog lot
+- **Where:** `src/farmbench/engine/livestock-depth.ts#feedHazard`; callers `livestock-tick.ts:1421` and `livestock-movements.ts:567` pass `lot.productId`; `livestock-health.ts#feedHazardHealthFactor` called with `(4|2, 1)`.
+- **What:** the table keys on `moldy grain`, `urea`, `whole cottonseed`, `nitrate-rich forage`, none of which is a product id, so DON/moldy-grain caps never fire from real lots; and both hazard levels clamp the health factor to 0, so medium equals high.
+- **Exact fix:** key the hazard table on product ids or lot contamination kind, and pass a real tolerance so medium and high differ.
+- **Positive regression:** a moldy-assay grain lot is capped and loses health gradually.
+- **Negative regression:** a clean lot keeps factor 1.
 
-## [INVALIDATED] SW-F06 - Disposal path
+### SW-M4 - Piglet weaning floor is 2.45 kg, not 7 kg
+- **Where:** `src/farmbench/engine/livestock-growth.ts#weanEligibility` (`weanWeightKg * WEAN_MIN_WEIGHT_SHARE` = 7 x 0.35).
+- **What:** the documented 7 kg wean weight is reduced to a 35 % floor.
+- **Exact fix:** for swine use the species wean weight directly (or publish the 35 % floor as intent).
+- **Positive regression:** a 3 kg piglet is refused.
+- **Negative regression:** a 7 kg piglet weans.
 
-- Where: mortality path (not fully traced).
-- Fix: verify and, if absent, add a disposal action with cost; keep the deadstock sale rejection.
-- Positive regression: dead animal cannot be sold but can be disposed at a cost.
-- Negative regression: live animal is unaffected.
-- Invalidated (source-verified): the disposal work path exists. `animal_care` exposes a `dispose` task (`src/farmbench/tools/registry/animal-care.ts:683-711`, listed at `:1710`), and mortality records a `dispose` care task (`registry-livestock.ts:2958`). Missed disposal compounds nightly with a geometric charge, neighbour-standing loss and an enteric outbreak risk (`src/farmbench/engine/livestock-husbandry.ts:1524-1638`, notice at `:1788`). The deadstock sale rejection remains in place (`livestock-sale-gate.ts:609-619`).
+### SW-M5 - The ASF/PRRS radius fails open for a second swine herd
+- **Where:** `src/farmbench/engine/livestock-sale-gate.ts#persistedZoneDistanceMiles` and the `isAvianFlockSpecies` fail-closed branch in `#livestockSaleGate`.
+- **What:** distance resolves to 0 only for the same premises or a recorded movement; another swine herd with its own `PREM-<id>` is not blocked by the 3-mile ASF order.
+- **Exact fix:** for a swine reportable order, treat an unresolved distance as inside the radius (or resolve all herds on the farm to distance 0).
+- **Positive regression:** the second swine herd is refused with `STANDSTILL_BLOCK`.
+- **Negative regression:** unrelated species are unchanged.
 
-## New findings (enhancement pass)
+### SW-M6 - A mature sow cannot re-breed at the 160-day interval
+- **Where:** `registry-livestock-husbandry.ts#breedLivestock` (age from `daysSinceBirth`), `livestock-breeding.ts#advanceHerdGestation` (resets it), `BREEDING_WINDOWS.sow.minAgeDays=240`.
+- **What:** after farrowing the 240-day age floor overrides the 5-day wait and 160-day target, so the next litter is delayed beyond the published interval.
+- **Exact fix:** keep parity/mature age separate from the newborn clock, or apply the age floor only to never-bred sows.
+- **Positive regression:** a sow 165 days post-farrowing breeds.
+- **Negative regression:** a gilt under 240 days is refused.
 
-None. SW-F02's added rebreeding consequence and SW-F05's `sowHead` detail were folded into the existing findings rather than padded into new IDs.
+### SW-M7 - Buy-to-finish is structurally unprofitable at the anchors (economic calibration)
+- **Where:** `animals.json` swine `purchase_price_cents_per_head` (30,000); `products/livestock.json` pork (75 c/lb); `SPECIES_GROWTH_CURVES.swine.marketWeightKg` (140).
+- **What:** 140 kg = 308.6 lb x 75 c = 23,149 c, below the 30,000 c purchase before feed; a 5,000 c piglet finished on ~9,000 c feed can clear. The loop the prompt describes (buy stock, finish, sell) loses money by construction.
+- **Exact fix:** recalibrate the pork anchor or the purchase price, or publish that swine economics require farrow-to-finish.
+- **Positive regression:** a bought finisher can at least break even at market weight.
+- **Negative regression:** a bred piglet's margin is unchanged.
 
-## Enhancement pass summary
+---
 
-| ID | Disposition |
-|---|---|
-| SW-F02 | Corrected (Medium) - rebreeding interval consequence added |
-| SW-F04 | Confirmed (Medium) |
-| SW-F05 | Confirmed (Medium) - `sowHead` unread detail added |
-| SW-F03 | Corrected (Low) - the cited symbol exists; wrong owner |
-| SW-F06 | Invalidated - disposal task and compounding exist |
+## Low
 
-Counts: confirmed 2, corrected 2, invalidated 1, new 0.
+### SW-L1 - Advisory reproduction curve uses the wrong maturity gate
+- **Where:** `livestock-growth.ts#advanceReproduction` (`ageDays >= curve.gestationDays` = 114).
+- **What:** a 115-day gilt is "mature" in the advisory curve vs 240 days live.
+- **Exact fix:** read `BREEDING_WINDOWS` for the age floor.
+- **Positive regression:** the advisory gate reports 240 for sows.
+- **Negative regression:** the sow/cow advisory gates keep their published values.
 
-Fix collision check: SW-F02's dam-age/newborn-age split is the same helper change as sheep NEW-01 (`advanceHerdGestation` is shared) and must be implemented once. SW-F05's cohort-head invariant is the same proposal as sheep SH-F02.
+### SW-L2 - `get_livestock_guide` is dairy-only
+- **Where:** `src/farmbench/tools/livestock/livestock.ts#livestockGuide`.
+- **What:** a swine buyer gets no pre-purchase swine card (density, 8 L water, heat onset, four-part ration).
+- **Exact fix:** parameterise by `species` and publish the swine card.
+- **Positive regression:** `species:swine` returns swine facts.
+- **Negative regression:** the dairy guide is unchanged.
+
+### SW-L3 - No proactive swine heat alert
+- **Where:** `src/farmbench/engine/observe-alerts.ts`.
+- **What:** heat is only a generic forecast band; no alert names ventilation/water before a heat wave.
+- **Exact fix:** add a swine heat alert above `HEAT_BANDS.intakeOnsetC` naming `microclimate` and `water`.
+- **Positive regression:** the alert appears before the heat wave.
+- **Negative regression:** no alert in moderate weather.
+
+### SW-L4 - No ventilation-check chore
+- **Where:** `care.ts#CARE_TASK_SPECS`; `species-husbandry.ts#SPECIES_CHORES`.
+- **What:** ventilation is a paid setting, not a daily chore.
+- **Exact fix:** add a `ventilation_check` care task that reads/refreshes airflow and charges its hours.
+- **Positive regression:** the chore appears in `get_herd_status`.
+- **Negative regression:** other species unchanged.
+
+### SW-L5 - A `head` argument is silently ignored on non-pickup product sales
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (`ignoredHeadArgs`, head removal only on pickup).
+- **What:** a caller supplying `head` without pickup gets no head removed and no `ignoredArgs` echo.
+- **Exact fix:** echo `head`/`headCount` when no removal occurs, or refuse the argument.
+- **Positive regression:** the caller sees the value was discarded.
+- **Negative regression:** the pickup path is unchanged.
+
+### SW-L6 - No swine-specific fixed-seed reference
+- **Where:** `docs/reference/scripted-year-baseline.json`.
+- **What:** repeatability and economics are unproven for this entity.
+- **Exact fix:** add a swine careful-vs-neglect lens to the reference harness.
+- **Positive regression:** a published swine NAV delta.
+- **Negative regression:** the no-op seed is unchanged.

@@ -1,20 +1,20 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-Public `manage_bees`, work-order/spray and Night paths must reach starvation, mite, dearth, queen,
-drift and contract cases.
+**Verdict: pass (source-verified).** Every starvation, mite, dearth, queen, drift and contract case named by the prompt has a public path.
 
-| Trace item | Evidence |
-|---|---|
-| Public tool | `manage_bees` (tools/livestock/apiary.ts:46) with actions dispatched in registry-livestock-bees*.ts / registry-apiary-*.ts. |
-| Establish / split | `allocateColonyId` (apiary-gates.ts:48), establish writer (registry-livestock-bees.ts:300), split (registry-livestock-bees-actions.ts:1025, 1097). |
-| Harvest / sale | registry-apiary-harvest.ts (grade at 249-258, 410-411); hive sale/dispose (registry-livestock-bees.ts:224-225). |
-| Contracts | `manageApiaryContracts` (registry-apiary-contracts.ts); booking fee share at 439. |
-| Engine mutation | `updateColony` (bees.ts:418-447), `settleApiaryWinterAndStorage` (bees-winter-storage.ts:14-144). |
-| Scheduler/Night | Apiary night settlement is called from the livestock/system tick (bees.ts `createApiarySystem`, 971+). |
-| Persisted / invariants | `ApiaryState` (bees.ts:256-315), `apiaryColonyHighWater` (apiary-gates.ts:8-13). |
-| Observation | `apiaryAlerts` (bees.ts:844+), `get_apiary_quality` (tools/registry/foundation.ts). |
+| Case | Public tool/action and schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery action | Buyer/disposal gate | Ledger/NAV settlement | Exact source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Establish colony | `manage_bees action=establish` | apiary count < `max_colonies` 30 | `registry-livestock-bees-actions.ts` | colony row `B-<n>`, value, seams | Night colony tick | `ApiaryState` | apiary status | keep | n/a | hive capital debit/cash | `apiary-gates.ts#allocateColonyId`, `#withColonyHighWater`; cap check :1047 | source-verified |
+| Feed / water | `manage_bees action=feed\|water` | supply inventory; worker available | bees actions | syrup reserve, water reserve, chores | `settleApiaryWinterAndStorage` | reserves, chore counts | feed ETA / alerts | refill | none | feed expense/inventory; haul cost | `bees.ts#consumeColonyWater`, `#colonyWaterHaulCostCents` | source-verified |
+| Mite treatment | `manage_bees action=treat_mites` | hive count, cash, worker | bees actions | `miteTreatment`, withdrawal, mite level | `updateColony` each tick | treatment seam | alerts | repeat per 42-day course | harvest withdrawal gate | dose cost/cash | `bees.ts#MITE_HEALTH_DEBIT_PER_TICK`; `bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD` | source-verified |
+| Split | `manage_bees action=split` | `splitGate`: queenright, ≥10000 pop, health ≥50, no withdrawal, ≥5 kg syrup, season | bees actions | daughter colony `B-<n>` and split | Night | two colonies, high-water | split readiness | wait/feed | none | none | `apiary-gates.ts#splitGate`, `#SPLIT_MIN_HEALTH_PCT` | source-verified |
+| Requeen | `manage_bees action=requeen` | cash, colony exists | bees actions | `queenStatus`, `requeenUntilTick`, recovery cap | Night queen recovery | queen seam | apiary alerts | wait recovery 25 days | none | cost/cash | `apiary.json` queen values; `bees.ts#updateColony` | source-verified |
+| Reposition | `manage_bees action=reposition` | placement valid; stand plan | bees actions | `placement`, `placementFactor`, move stress | Night | placement seam | drift/siting alerts | move back | n/a | move cost/cash | `bees.ts#hiveMoveStress` | source-verified |
+| Pollination contract | `manage_bees action=offers\|accept_contract\|cancel_contract` | offer exists, colonies delivered | `registry-apiary-contracts.ts#manageApiaryContracts` | contract record, deposit, settlement | Night settlement | `apiaryContracts` | contract alerts | deliver/cancel | bloom-spray evidence | deposit/fee once-keys | `apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` | source-verified |
+| Harvest honey | `harvest_apiary_honey` | once per apiary day, withdrawal clear, capacity | `registry-apiary-harvest.ts#harvestApiaryHoney` | honey lot, storage fields, last harvest stamp | Night storage | inventory lot + apiary seam | withdrawal/storage notices | harvest after withdrawal | buyer channel gate on sale | inventory asset; labor cost | `apiary-quality.ts#harvestCapacity`, `#apiaryStorageQuality` | source-verified |
+| Sell honey | `sell_product product=honey_extracted` | lot exists, buyer channel | `registry-livestock-sales.ts#sellLivestockProduct` | lot removed, cash | none | inventory | grade/standing in receipt | alternate buyer | `buyerChannelGate` | cash/livestock_sales | `apiary-quality.ts#buyerChannelGate` | source-verified |
+| Sell hive | `manage_bees action=sell_hive` | live colony, not distressed, not reserved | `bees.ts#sellHiveColony` (:2101) | colony removed, cash | none | apiary | return grade | n/a | no product | cash/apiary credit | `bees.ts#sellHiveColony` | source-verified |
+| Dispose colony | `manage_bees action=dispose_colony` | colony exists, not reserved | `bees.ts#disposeColony` (:2037) | colony removed, losses write-off | none | apiary | return grade | n/a | dead-colony exit | losses/apiary | `bees.ts#disposeColony` | source-verified |
+| Drift / spray | spray work order + placement | apiary exists; field applied | engine `beeDriftExposureFactor`; observation `driftExposureForPlacement` | `driftExposureFactor`, health loss, taint | Night | seam | apiary alerts, beekeeper fallout notice | reposition | contract dock | standing hit | `bees.ts#beeDriftExposureFactor` (:204) | source-verified |
 
-## Verdict: Partially functional
-The establish, split, harvest, contract, upkeep, sell-hive and dispose paths are reachable and wired.
-Exhaustive per-action enumeration of every `manage_bees` branch was not performed, so completeness of
-all advertised actions is not asserted. No dead core loop was found on the traced paths.
+Helpers without callers are not counted; `pollinationContribution` and the calibrated bloom projections are advisory where the live path uses `effectiveHives`/`pollinationFactor`.

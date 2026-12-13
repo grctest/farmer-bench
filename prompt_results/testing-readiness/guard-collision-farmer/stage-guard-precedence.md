@@ -1,57 +1,38 @@
 # Stage: guard precedence
 
-Which guard wins when several conditions are true on one call.
+Design intent: `lat.md/runner-internals.md#Guards, limits, and validation` publishes one ordered guard contract for both execution paths. The prompt asks that all four guards fire on one call rather than one short-circuiting silently.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Round budget | tool call | `maxRoundsForPhase` | `invokeToolCore` early return | none | Night phase rounds | none | `ROUND_BUDGET_EXHAUSTED` | none | `src/farmbench/runner/dispatcher.ts:1006-1019` | source-verified |
-| Payload size | args JSON | `MAX_ARGS_BYTES`=64 KiB | early return | none | none | none | `PAYLOAD_TOO_LARGE` | none | `dispatcher.ts:1037-1050`; `runner/limits.ts:10` | source-verified |
-| Unknown tool | tool name | `findTool` | 3-strike then `UNKNOWN_TOOL` | none | none | `failureCounts`, `lockedCalls` | `LIMIT_REACHED`/`UNKNOWN_TOOL` | none | `dispatcher.ts:1059-1087` | source-verified |
-| Declared phase | tool def | `isToolAvailableInPhase` | early return | none | none | none | `PHASE_NOT_ALLOWED` | none | `dispatcher.ts:1089-1103` | source-verified |
-| Night gate | clock phase | `isInteractivePhase` | early return | none | Night | none | `PHASE_NOT_ALLOWED` | none | `dispatcher.ts:1153-1173` | source-verified |
-| Prerequisite | tool def | `hasDomain` | early return | none | none | none | `TOOL_NOT_AVAILABLE` | none | `dispatcher.ts:1175-1194` | source-verified |
-| Bankruptcy | farm state | `bankruptcyReason` + `isTerminatedCallBlocked` | early return | none | none | none | `BANKRUPT` | none | `dispatcher.ts:1196-1206`; `invoke-guards.ts:18-20` | source-verified |
-| Phase lock / limit | session | `lockedCalls` | early return | none | none | `lockedCalls` | `LIMIT_REACHED` | none | `dispatcher.ts:1244,1316,1366` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | Rejections return a `ToolEnvelope` with a code. |
+| Reachable | Yes | `invokeToolCore` runs on every tool call (`src/farmbench/runner/dispatcher.ts:1008`). |
+| Executed | Yes | each guard branch returns before the next check (`:1017-1266`). |
+| Effective | Yes | one code wins deterministically. |
+| Observable/recoverable | Yes | envelopes carry context (`phase`, `roundsUsed`, `maxRounds`, `lockedUntilPhase`, `reason`). |
+| Settled/durable | N/A | no state mutation on rejection. |
+| Repeatable/economical | Yes | pure ordering. |
 
-## Trace
+## Implemented order (source)
 
-The documented order (`lat.md/runner-internals.md:29`, mirrored in
-`invoke-guards.ts:3-9`) is:
+1. `ROUND_BUDGET_EXHAUSTED` (`:1017-1030`) - except `end_phase`/`end_day`.
+2. `VALIDATION_ERROR` for non-JSON args (`:1032-1047`).
+3. `PAYLOAD_TOO_LARGE` (`:1048-1061`).
+4. `UNKNOWN_TOOL`, or `LIMIT_REACHED` on the third identical unknown call (`:1070-1098`).
+5. `PHASE_NOT_ALLOWED` against the tool's declared phase (`:1100-1114`).
+6. `EXTERNAL_LABOR_DISABLED` (`:1116-1129`).
+7. `VALIDATION_ERROR` for unsupported `dry_run` / `undefined` args (`:1130-1162`).
+8. `PHASE_NOT_ALLOWED` for non-interactive Night (`:1164-1184`).
+9. `TOOL_NOT_AVAILABLE` for a missing prerequisite domain (`:1186-1205`).
+10. `BANKRUPT` for non-`get_`/non-`reflect` calls (`:1207-1217`).
+11. `PHASE_NOT_ALLOWED`/`NO_CREW` for session availability (`:1219-1248`).
+12. `LIMIT_REACHED` failure lock (`:1250-1266`).
 
-`ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED`
+## Published contract
 
-The order actually executed by `invokeToolCore` is:
+`src/farmbench/runner/invoke-guards.ts:3-9` says: `ROUND_BUDGET_EXHAUSTED → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED`.
 
-1. `ROUND_BUDGET_EXHAUSTED` (1006)
-2. JSON-not-serializable `VALIDATION_ERROR` (1021)
-3. `PAYLOAD_TOO_LARGE` (1037)
-4. `UNKNOWN_TOOL` / unknown-tool 3-strike `LIMIT_REACHED` (1059)
-5. `PHASE_NOT_ALLOWED` for the tool's declared phase (1089)
-6. `EXTERNAL_LABOR_DISABLED` (1106)
-7. `dry_run` `VALIDATION_ERROR` (1119)
-8. undefined-arg `VALIDATION_ERROR` (1137)
-9. `PHASE_NOT_ALLOWED` for the non-interactive Night clock (1153)
-10. `TOOL_NOT_AVAILABLE` prerequisite (1175)
-11. `BANKRUPT` (1196)
-12. `PHASE_NOT_ALLOWED`/`NO_CREW` when the tool is not in the available set (1208)
-13. `LIMIT_REACHED` for locked/failed calls (1244+)
+## Notes
 
-Consequences for the collision state described in the prompt (budget spent,
-unknown tool, bankrupt, Night):
-
-- If the round budget is already spent, the call returns
-  `ROUND_BUDGET_EXHAUSTED` and no other guard is evaluated.
-- If the name is unknown, `UNKNOWN_TOOL` (or `LIMIT_REACHED` on the third
-  identical attempt) wins before any phase/bankrupt check.
-- If the name is known, a mutation tool at Night returns `PHASE_NOT_ALLOWED`
-  *before* the bankruptcy check, so `BANKRUPT` is unreachable for that call.
-  This directly contradicts the documented `BANKRUPT → PHASE_NOT_ALLOWED`
-  ordering.
-
-## Conclusion
-
-Partially functional. Exactly one guard wins by design; the winner is stable
-and deterministic, but the documented precedence is wrong for
-`PHASE_NOT_ALLOWED` versus `BANKRUPT` and `TOOL_NOT_AVAILABLE`.
+The code runs both phase checks before `TOOL_NOT_AVAILABLE` and `BANKRUPT`, so on a bankrupt farm at Night a known mutation tool returns `PHASE_NOT_ALLOWED`, never `BANKRUPT`. This is F47-1. The guards are also first-match returns by design, so "all four fire" is not the implemented model (F47-2).

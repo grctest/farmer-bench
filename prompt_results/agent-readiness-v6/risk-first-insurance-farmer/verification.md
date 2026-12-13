@@ -1,72 +1,49 @@
-# Verification
+# Verification - risk-first / insurance farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+## Fixed setup
 
-## What was verified
+Seed `1`, ruleset `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. No run executed; runtime **not re-probed**.
 
-- Every named symbol in the prompt exists at its cited owner (grep over
-  `src/farmbench`), including `insuranceToolEntries`, `disasterAidToolEntries`,
-  `programsToolEntries`, `emergencyResponseToolEntries`, `createInsurancePolicy`,
-  `indemnityCentsFromPolicy`, `settleDuePreventedPlanting`, `insuranceAppealDecision`,
-  `INCIDENT_PLAYBOOKS`, `advanceIncidentsNight`, `MAX_UNMITIGATED_LOSSES`,
-  `evaluateDisasterAid`, `evaluateExtendedProgram`, `liquidationPriority`,
-  `debtDischarge`, `bankruptcyReason`, `terminalSettlementPayout`.
-- Insurance registry read end to end (insurance.ts, 1375 lines): caller APH/price/
-  subsidy/premium-rate are ignored; claim documents are state-derived; loss and
-  report days are validated; non-crop loss must be incident/event/book-value backed.
-- Emergency-response engine read end to end (emergency-response.ts, 814 lines):
-  bounded incidents, duplicate response rejection, 1.5× escalation cost, Night loss
-  posting capped at 4 with deadline-key dedupe, alerts without loss-count.
-- Night callers confirmed: `lending-night.ts:126` (prevented planting),
-  `insurance-night.ts:268,310` (indemnity/readiness), `labor-system.ts:498`
-  (incidents).
+## Verified in source
 
-## What was not verified
+| Check | Result |
+| --- | --- |
+| Tool groups registered | `insurance.ts`, `disaster-aid.ts`, `programs.ts`, `emergency-response.ts`, `finance.ts`, `observe.ts` |
+| Enrollment derives APH and premium from state/catalog | `tools/registry/insurance.ts:290-380`; `insurance-engine.ts:352-361,436-482` |
+| Policy calendar persisted on the policy | `insurance-engine.ts#policyDeadlineDay` |
+| Acreage report deadline and idempotency | `tools/registry/finance.ts:1810-1985` |
+| Sales-closing filing due day vs enrollment day | `compliance-system.ts:65-73` vs `calibrated-finance.ts:216-225` (INS-01) |
+| Coverage void consumes that filing | `insurance-engine.ts:1188-1226`; `finance/insurance-night.ts:277-309` |
+| Premium billed with once marker | `finance/insurance-night.ts:56-128` |
+| Indemnity settled once at day 365 | `finance/insurance-night.ts:131-377` |
+| Claim documents state-derived | `insurance-engine.ts:1059-1141` (F16-01) |
+| Loss day caller hint | `tools/registry/insurance.ts:520-560`; `insurance-engine.ts:1095-1141` (INS-02) |
+| Appeal deadline and denial lookup | `insurance-engine.ts:830-880,968-1028` (INS-03) |
+| Non-crop encode/decode, lapse context, payout caps | `non-crop-insurance.ts:90-237,415-520` |
+| Incident playbooks, once keys, capped losses | `emergency-response.ts:40-170,361-731` |
+| Incident alert payload | `emergency-response.ts:734-760` (F16-02) |
+| Disaster aid state linkage | `disaster-aid.ts:363-480` |
+| Upkeep deferral consequences | `engine/upkeep.ts:180-240` |
+| Compliance penalty sweep | `engine/compliance.ts:300-360` |
+| Liquidation priority and debt discharge | `engine/fsa.ts:214-290`; `scoring.ts#terminalSettlementPayout` |
+| Bankruptcy gate stops mutation | `scoring.ts#bankruptcyReason`; `facade.ts:340-342` |
 
-- No dispatcher probe, no `bun test`, no check chain, no model provider, no lat CLI.
-- No 365-day run; no seed-42 economic outcome; no proof that `invokeTool` routes a
-  specific call successfully at runtime.
-- Full non-crop coinsurance/lapse arithmetic and disaster-aid eligibility were
-  spot-read, not exhaustively traced.
+## Not verified
 
-## rg / grep queries used
+- No dispatcher probe and no 365-day run: no terminal solvency or profit.
+- Whether the day-15/day-74 mismatch actually bites in a normal play depends
+  on when an agent enrolls; the source proves the mismatch, not the frequency.
+- Incident recurrence timing and appeal outcomes were read, not executed.
+- Economic result under a shock-heavy seed is unknown.
 
-- `insuranceToolEntries|disasterAidToolEntries|programsToolEntries|emergencyResponseToolEntries`
-- `createInsurancePolicy|indemnityCents|...|settleDuePreventedPlanting`
-- `INCIDENT_PLAYBOOKS|openIncident|respondToIncident|advanceIncidentsNight|incidentAlerts|MAX_UNMITIGATED_LOSSES`
-- `evaluateDisasterAid|evaluateExtendedProgram|acreageReportKey|liquidationPriority|debtDischarge|bankruptcyReason|terminalSettlementPayout`
+## Environment limitations
+
+- `lat` CLI unavailable on `PATH`; design docs read directly.
+- Batch rules forbid the test suite and check chain.
 
 ## Evidence summary
 
-- source-verified: 1 Low finding (F16-A) plus all stage wiring.
-- committed-artifact: none consulted.
-- runtime-probed: none.
-- historical: prior note F16-02 treated as a lead only.
-
-## Enhancement pass
-
-Re-verified against current source (all **source-verified**; runtime not re-probed):
-
-- **F16-A:** `emergency-response.ts#advanceIncidentsNight` (556-650) still posts one
-  loss per deadline window (dedupe `:601-604`, cap `:595-596`, increment `:633`) and
-  `#incidentAlerts` (653-679) still omits `lossCount`/`lossPosted`/`lastLossAbsoluteDay`/
-  cumulative cents. Fix valid as written; the optional `get_incident_status` exposure
-  is already satisfied because the tool returns raw incidents
-  (`tools/registry/emergency-response.ts:111`).
-- **Resolved claims re-checked:** `indemnityCents` (`insurance-engine.ts:254`),
-  `indemnityCentsFromPolicy` (`:264`), `settleDuePreventedPlanting` (`:447`) with
-  dedupe (`:398-430`, `:461-548`) and Night caller `finance/lending-night.ts:126`;
-  `insuranceAppealDecision` (`insurance-engine.ts:553`); `claimNoticeMet` /
-  `claimPayoutCents` / `resolveNonCropLoss` (`non-crop-insurance.ts:103,120,669`);
-  `liquidationPriority`/`debtDischarge` (`fsa.ts:214,229`); `bankruptcyReason`/
-  `terminalSettlementPayout` (`scoring.ts:1516,1430`).
-- **Minor stale reference (not material):** stage-5 cites `nonCropSettledClaimKey`
-  at "line 1243-1259"; `:1243` is the call site in `tools/registry/insurance.ts`, the
-  definition is `engine/non-crop-insurance.ts:378`.
-
-Could not re-verify: runtime claim/settlement behaviour, 365-day survival and
-profitability, and full non-crop coinsurance arithmetic (no dispatcher probe
-authorized).
-
-Evidence-class summary for this pass: source-verified for every re-checked claim;
-committed-artifact 0; runtime-probed 0; historical = F16-02 carried note.
+Strongest: once-keyed settlement across every cash leg and the state-derived
+claim documents. Weakest: deadline consistency (INS-01) and the year-boundary
+appeal (INS-03).

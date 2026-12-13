@@ -1,41 +1,39 @@
-# Stage 2 — Storm signal
+# Stage 2 - Storm signal: does a storm raise real blowout risk?
 
-Do `stormTileBlowoutProbability` / `tileBlowoutProbability` make a storm raise real blowout risk?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_drainage_status.blowoutProbability` (`src/farmbench/tools/registry/infrastructure.ts:936-953`) |
-| Reachable | Yes | same tool, phase `*` |
-| Executed | Yes | `stormTileBlowoutProbability` called with day rain and wind (`infrastructure.ts:938-952`) |
-| Effective | Yes | storm intensity multiplies base risk (`src/farmbench/engine/tile-drainage.ts:532-555`) |
-| Observable | Yes | numeric probability per field |
-| Settled/durable | Yes (roll is live; the tool's displayed number does not drive it) | `blowoutProbabilityForField` → roll (`src/farmbench/engine/agronomy-field-weather.ts:177-190`); the status tool calls `stormTileBlowoutProbability` directly with regional weather (`infrastructure.ts:938-952`) — see NEW-01 |
-| Repeatable/economical | Yes | deterministic from seed/day |
-
-## Trace
-
-- `tileBlowoffProbability` base: `0.01 + rainPush*0.1 + slopePush*0.04 + conditionPenalty*0.2 +
-  agePenalty + outlet + controlPush`, clamped 0..0.9 (`tile-drainage.ts:486-509`).
-- `stormTileBlowoutProbability` computes `stormIntensity = max(min(1, rain/25), min(1, (wind-8)/12))`
-  and returns `base * (1 + stormIntensity*1.4)`, clamped to 0.95 (`tile-drainage.ts:532-555`).
-- Live per-field wrapper `blowoutProbabilityForField` returns 0 when no tile is installed, and uses
-  the storm function when `storm === true` (`agronomy-field-weather.ts:70-98`).
-- The nightly/tick roll calls it with `storm: true` and local rain/wind (`agronomy-field-weather.ts:177-190`).
-
-## What works
-
-A heavy-rain or high-wind day meaningfully raises the probability (up to 2.4× the base), and that
-probability is exactly what the seeded `uniform` roll is compared against. This is a real signal,
-not a notice.
+- `tileBlowoutProbability` composes base 0.01 with rain (`min(1, rainMm/120) * 0.1`), slope
+  (`min(1, slopePct/15) * 0.04`), condition penalty (up to 0.2), age penalty (up to 0.35), a
+  blocked-outlet term (0.08) and a controlled-outlet term, clamped to 0.9
+  (`src/farmbench/engine/tile-drainage.ts#tileBlowoutProbability`).
+- `stormTileBlowoutProbability` multiplies the base by `1 + stormIntensity * 1.4`, where
+  `stormIntensity = max(min(1, rainMm/25), min(1, max(0, windMs-8)/12))`, clamped to 0.95
+  (`#stormTileBlowoutProbability`). Heavy rain or high wind therefore does raise risk.
+- The Night roll uses field-local rain/wind from `weatherForField` and the storm formula, and is
+  suppressed under drought (`rainMm: drought ? 0 : localWeather.precipMm`)
+  (`src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`).
+- Tile age and condition feed the curve in principle, and condition decays annually via
+  `decayTileCondition` in the drainage Night pass
+  (`src/farmbench/engine/automation.ts#advanceDrainageNight`).
 
 ## What is broken or missing
 
-None found. Ordinary days collapse to the base rate because `stormIntensity` is 0 without rain or
-wind, so the `storm: true` flag does not fabricate a storm.
+- **Per-day cadence from a per-season curve.** The function is documented as "probability per wet
+  season", but the agronomy system runs `AGRONOMY_TICKS_PER_DAY` (4) times per day and the block is
+  not phase-gated. The roll is day-keyed (`year*365+day`), so all four phases compare the same
+  draw against four probabilities: the effective daily hazard is the phase maximum, not one
+  season-scaled value. With a wet day and a degraded tile that max can approach the 0.95 clamp.
+- **Age never contributes.** `yearsSinceInstall` is accepted and priced but no production caller
+  supplies it (`blowoutProbabilityForField` omits it; both status tools omit it), so the term is
+  always 0 even for an old, decayed system.
+- No tie to the `storm` event state: risk comes only from the weather numbers, so a recorded storm
+  with modest local rain is not treated as a storm.
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/tile-drainage.ts#stormTileBlowoutProbability`,
-`src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`. Evidence class: source-verified.
+1. Make the hazard cadence explicit: gate the roll to Night (once per day) or divide the per-tick
+   probability by the tick count, and document the daily hazard.
+2. Derive `yearsSinceInstall` from the install or `lastTileInspectionYear` and pass it from every
+   caller.
+3. Feed active storm events into `stormIntensity` (or into `windMs`) so a recorded storm is a
+   storm regardless of the local gauge.

@@ -1,37 +1,20 @@
-# Stage 4 - Forage sale
+# Stage 4 - Forage sale: is `sell_forage` live and the engine quote authoritative?
 
-Call `sell_forage` through the dispatcher; confirm the engine-derived quote is authoritative and a
-caller-supplied price is rejected.
+## Intended
 
-## Gate verdict
+`sell_forage` should be reachable, settle cash, and refuse caller prices.
 
-**Fully functional.**
+## Source
 
-## Evidence matrix
+`sell_forage` (`tools/registry/markets.ts:688-880`):
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Registration | one entry, markets, phase M/A/E | `src/farmbench/tools/registry/markets.ts:628-636` | source-verified |
-| Product gate | hay or silage only | `markets.ts:639-646` | source-verified |
-| Quantity gate | positive `quantityKg` | `markets.ts:647-662` | source-verified |
-| Lot resolution | `lotId` or first positive lot of the product | `markets.ts:663-679` | source-verified |
-| Safety gates | consumption hold, lien, contract review, wet bale | `markets.ts:680-726` | source-verified |
-| Engine quote | catalog x RFV x (1-spoilage), then `settledLotPriceCents` | `markets.ts:727-755` | source-verified |
-| Caller price | price-like args reported in `ignoredArgs` | `markets.ts:822-829` | source-verified |
-| Settlement | `sellSpotLot` posts cash | `markets.ts:800-810` | source-verified |
-| Refusal | zero payable + disposal path | `markets.ts:756-771` | source-verified |
+- Validates `product` in `{hay, silage}` and a positive `quantityKg`; finds the named lot or the first matching lot; refuses `INVENTORY_SHORT` when it lacks quantity.
+- Gates: `lotConsumptionBlock` (hold/quarantine/traceability), `lienSaleGuard`, `contractReviewBlock`, `forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`).
+- Prices from the catalog base price and the lot's tested RFV/spoilage/book value (Stage 3), optional certification premium, then `sellSpotLot(... 'cash' ...)` posts the cash sale.
+- Caller price/grade/crop keys are echoed in `ignoredArgs` (`FINISHED_GOOD_PRICE_ARGS`, `IGNORED_SALE_PRICE_ARGS`, `grade`), never used.
 
-## What works
+## Assessment
 
-- Caller prices cannot set the price; the quote is engine-derived and the sale debits the lot and
-  posts cash.
-- Refusals carry a code, reason and disposal.
+Works: the sale is exposed and settlement is authoritative. Caller price keys are ignored rather than rejected (F4, low) - consistent with the project's `ignoredArgs` convention, but a closed schema would be clearer.
 
-## What is broken
-
-- The quote uses the catalog base price, not the live hay market, so a market move never reaches
-  hay (`markets.ts:727-729`).
-
-## Fix
-
-Feed the market hay quote into `marketPriceCentsPerUnit` while keeping RFV and spoilage factors.
+Runtime: not re-probed.

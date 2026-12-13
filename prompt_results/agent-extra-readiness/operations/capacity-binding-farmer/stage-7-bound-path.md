@@ -1,37 +1,29 @@
-# Stage 7: Bound path
+# Stage 7 - Bound path
 
 Does an activated order deduct seed exactly once at the right moment?
 
-## Evidence matrix
+## What works
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Planting tool + scheduler |
-| Reachable | Yes | Slot available |
-| Executed | Yes | Consume on bind |
-| Effective | Yes | Inventory decremented once |
-| Observable | Yes | `seedSource`, `seedCostCents` |
-| Settled | Yes | `seedSettled` stamped |
-| Repeatable | Yes | Deterministic |
+- **Settlement moment:** seed moves only after the order holds a real machine/operator slot. The planting tool consumes inventory after `isBoundWorkOrder(result)` (`src/farmbench/tools/registry-work-order-planting.ts:1600-1625`), then posts the seed expense and marks the order settled (`:1660-1690`). The scheduler does the same only for queued orders it has just reserved+activated (`src/farmbench/engine/scheduler/index.ts:1415-1475`).
+- **Exactly once, three ways:**
+  1. Persisted work-order-id guard in `consumeSeedInventoryForPlantOrder` (`src/farmbench/engine/input-market.ts:1490-1510+`): a retry or second activation of the same order cannot consume again.
+  2. `seedSettled: true` stamped on the effect (`registry-work-order-planting.ts:1471-1474`; scheduler `:1471-1474`), and the scheduler skips settled orders (`:1417-1421`).
+  3. The tool and scheduler paths are mutually exclusive: a bound tool activation settles before the scheduler ever sees it; a queued order is settled by the scheduler on binding.
+- **Ledger consistency:** when real seed lots are consumed, inventory is drawn down and the ledger debits `seed` / credits `inventory`; the legacy path credits `cash` (`registry-work-order-planting.ts:504-553`). The scheduler posts the same choice based on `seedValueCents` (`scheduler/index.ts:1450-1467`).
+- **Operation is real, not notice-only:** the bound order is persisted active with machine/operator bindings (`registry-work-order-activation.ts:1093-1150`) and progresses through `advanceWorkOrder` in later ticks.
 
-## Trace
+## What is broken or missing
 
-- Tool bind path: `consumeSeedInventoryForPlantOrder` only when `isBoundWorkOrder`
-  (`registry-work-order-planting.ts:1569-1583`), then `postPlantingSeedExpense`
-  (`registry-work-order-planting.ts:1621-1630`) and `markPlantingSeedSettled`
-  (`registry-work-order-planting.ts:1640`, helper at `181`).
-- Scheduler promotion path: consumes only when
-  `planting.seedSettlementRequired === true && planting.seedSettled !== true`
-  (`src/farmbench/engine/scheduler/index.ts:1327-1331`), consuming at `1334-1357` and stamping
-  `seedSettled: true` at `1382-1385`.
-- Single-settlement guard: the `seedSettled` flag prevents the two paths from double-charging;
-  see LOW F04-3 for the reliance on a boolean.
-- Shortage: a failed consume leaves the order queued with `SEED_INVENTORY_SHORTFALL`
-  (`scheduler/index.ts:1346-1355`).
-- Source symbol: `consumeSeedInventoryForPlantOrder` (planting module), `runScheduler`
-  (`scheduler/index.ts`).
-- Evidence class: source-verified.
+- **`FB-04-04` (Low): seed spent at binding is not reversed when the order is cancelled before any work.** `cancel_work_order` calls `cancelWorkOrder` (`src/farmbench/tools/registry/scheduler.ts:486-532`), which releases bindings but leaves the seed expense and the consumed lot gone; `reverseWorkOrderCosts` covers fuel/wear only (`src/farmbench/engine/scheduler/index.ts:2042+`). The same holds for the stale-pause auto-cancel (`:2285-2350`). The documented guarantee (seed not spent before a slot) still holds - the slot existed - but the seed is stranded with no crop, which the persona would flag economically.
+- The settled cost is not written back to the order (`stage 4`), so the bound order's `seedExpenseCents` can disagree with the ledger.
 
-## Verdict
+## How to fix
 
-Functional. Seed is deducted once, at bind, with a shortage path that keeps the order queued.
+- On cancellation of a plant order with `seedSettled` and no field effect yet, restore the consumed seed lot(s) and reverse the seed ledger entry (or explicitly document sunk seed as intended and surface it in the cancel response).
+- Stamp the settled seed value on the order.
+
+## Evidence
+
+- `src/farmbench/tools/registry-work-order-planting.ts:106-110,1471-1474,1600-1690`; `src/farmbench/engine/scheduler/index.ts:1415-1475,2042+ ,2285-2350`; `src/farmbench/engine/input-market.ts:1490-1530`; `src/farmbench/tools/registry/scheduler.ts:486-532`; `src/farmbench/tools/registry-work-order-activation.ts:1093-1150`.
+- `lat.md/scheduler.md#Work orders`.
+- Runtime: not re-probed.

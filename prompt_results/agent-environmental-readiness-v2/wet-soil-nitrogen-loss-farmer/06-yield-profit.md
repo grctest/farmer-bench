@@ -1,19 +1,26 @@
-# Stage 6 — Yield and profit
+# Stage 6 - Yield and profit
 
 Does a fixed-seed 365-day year reward keeping N out of loss pathways?
 
-## What works
+## Evidence
 
-- N sufficiency and pH drive yield through `nutrientSufficiency` / `phQualityFactor` ([[crops#Soil]]), and N losses reduce the pool the crop can draw from.
-- Denitrification and leaching are real pool reductions in settlement, so a wet year with a poor N program should yield less.
-- `get_corn_mrtn_n_rate_band` and the sufficiency rows give the agent a rate reference (`src/farmbench/tools/registry/observability.ts:2612-2613`).
-
-## What is broken or missing for an AI agent
-
-- **The persona profit lens is a starting-pool proxy.** `wet-soil-nitrogen-loss-farmer` is a `soilLens` that patches nitrate 80/5 and ammonium 15 with arms `['retained', 'leached']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:796-802`). It sets initial pools rather than driving rainfall, drainage or application timing, so the NAV delta is a starting-nitrate difference, not a measure of keeping N out of loss pathways. (Medium, F-3.)
-- Because wet-spring retention is not state-derived (F-1), the scored season cannot reward timing an application around a wet spring.
-- The published reference year is unprofitable on seeds 1–3 (`README.md`).
+- `committed-artifact`: the published scripted-year reference is unprofitable
+  on seeds 1-3 (`README.md`; `docs/reference/scripted-year-baseline.json`).
+- `source-verified`: lost nitrate is a real pool loss, and the pool feeds
+  `nutrientSufficiency` for crop quality (`lat.md/crops.md#Soil`) and the
+  `environmentalQualityBreakdown` NAV bucket
+  (`src/farmbench/engine/scoring.ts:613-661`). Keeping N in the root zone is
+  therefore rewarded in both yield quality and NAV.
+- `source-verified`: because denitrification and mineralization run four
+  times per day and tile drainage can run at four times its design rate, the
+  N budget the agent sees is not the N budget that settles; the sign of the
+  net bias depends on the field (over-loss versus over-mineralization).
+- `not re-probed`: no seed was run, so there is no measured profit delta
+  between a loss-aware and a loss-blind N program.
 
 ## Verdict
 
-The N-loss physics is live, but neither the application-timing edge nor the persona's profit attribution currently depends on it. The year rewards starting with more nitrate, not managing loss.
+Inconclusive. The coupling from N loss to yield and NAV exists, so the lens is
+consequential, but the quarter-day scaling errors make the agent's plan
+unreliable and the reference year is unprofitable. A fixed-seed comparison
+should wait until findings H-1 and H-2 are fixed.

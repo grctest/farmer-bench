@@ -1,25 +1,46 @@
-# Stage 4 — Termination
+# Stage 4 - Termination
 
-Does termination apply the 0.2 clawback and clear the field, and is a missed duty observable?
+Does termination apply the 0.2 clawback and clear the field, and is a missed duty
+observable?
 
-**Result: works.**
+- Probe command (intended): `bun run farmbench smoke --seed 1`, enroll, immediately
+  terminate, then enroll and terminate again on the same field, reading cash after each
+  call; separately, enroll and let the duty due day pass without honouring it.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured.
+- `src/farmbench/engine/land-enterprises.ts#terminateLandEnterprise` :348-431,
+  `#enrollLandEnterprise` :174-299, `#sweepExpiredLandEnterprises` :302-338,
+  `#advanceLandEnterpriseNight` :498-607,
+  `#honourLandEnterpriseDuty` :433-496.
+- `src/farmbench/engine/events.ts:1237` - Night caller of `advanceLandEnterpriseNight`.
+- Caller `src/farmbench/tools/registry/land-enterprises.ts:64-93`.
 
-## Evidence matrix
+## Verdict: mint defect
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| Early exit claws back 20% of the annual payment | `EARLY_EXIT_CLAWBACK_SHARE`, `terminateLandEnterprise` | src/farmbench/engine/land-enterprises.ts:113, 353-375 | source-verified |
-| Termination clears `enterpriseUse` and `enrolledAcres` | field cleanup | src/farmbench/engine/land-enterprises.ts:377-388 | source-verified |
-| Clawback posted to the enterprise account, cash reduced | ledger entry | src/farmbench/engine/land-enterprises.ts:359-375, 395-398 | source-verified |
-| Missed duty is marked breached and clawed back at Night | `advanceLandEnterpriseNight` | src/farmbench/engine/land-enterprises.ts:474-562 | source-verified |
-| Night pass is actually invoked | events.ts | src/farmbench/engine/events.ts:1228 | source-verified |
-| Duty is observable/actionable before it breaches | `landEnterpriseAlerts` + `honour_land_enterprise_duty` | src/farmbench/engine/land-enterprises.ts:565-602; src/farmbench/tools/registry/land-enterprises.ts:94-122 | source-verified |
+Works:
 
-## Trace notes
+- Termination books the full 0.2 clawback against the enterprise account, credits cash
+  for what it can and carries the rest to `accounts_payable` (:360-400) - it never
+  forgives or blocks the exit.
+- A missed duty is observable: the Night pass marks it breached, posts the clawback and a
+  `LAND_ENTERPRISE_BREACH` notice (:504-607), and the status alert turns `high`
+  (:610-647). Honouring a duty before its due day is refused after the deadline
+  (`DUTY_OVERDUE`, :451-454).
 
-Termination repays the published 20% share and frees the field. A duty left unhonoured past its due day is visible in alerts (medium severity, enabling tool named), and at Night it is marked breached with a clawback notice. Honouring the duty before the due day avoids the clawback.
+Broken (F67-01):
+
+- Termination deletes the enrollment (:401-413), and enrollment only rejects a field
+  with an active enrollment (:193-200). Nothing records that the field was already paid
+  this year, and the payment once key uses the enrollment id, which increments per
+  enrollment (:209-211, :274-280). An agent can therefore loop
+  enroll -> terminate -> enroll on the same field, keeping 80% of the prorated annual
+  payment each cycle with no cap.
+
+Fix: persist a per-field-year payment marker (or a cooldown) and refuse re-enrollment
+after termination in the same year; alternatively claw back the full payment on an exit
+inside a minimum holding period.
+
+Findings: F67-01.

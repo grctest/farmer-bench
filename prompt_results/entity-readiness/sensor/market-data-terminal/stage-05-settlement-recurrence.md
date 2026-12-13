@@ -1,37 +1,40 @@
-# Stage 5 - Settlement, recurrence and durability
+# Stage 5 — Settlement and recurrence
 
-Purchase posts one cash expense, `sensorResidualCents` prices the device once in NAV, and the
-terminal persists through the year boundary without becoming a price authority.
+The purchase posts one cash expense, the terminal reaches NAV once at its catalog price (no mint),
+and it persists through the year boundary without becoming a price authority. The purchase slot
+does not recur indefinitely.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:line) | Evidence class |
-| --- | --- | --- | --- |
-| Settled - one expense | Pass | `payCash`, info-economy.ts:375-380; info-common.ts:55-81 | source-verified |
-| Settled - NAV once | Pass | `sensorCapitalCents` sums active residuals, scoring.ts:231-239 | source-verified |
-| NAV neutral | Pass | market_terminal -> `SensorState.kind 'imagery'` (info-records.ts:34-35) -> `sensorResidualCents('imagery')` = market_terminal 12000 = cost (info-sensors.ts:261, :265) | source-verified |
-| Durable - persists | Pass | `state.sensors` + `infoNetwork.sensors` in `FarmState`; `assertSensors` | source-verified |
-| Durable - expiry | **Fail** | `SensorState` has no expiry and stays `active: true`, info-records.ts:39-50; no Night deactivation; `infoNetwork.sensors` never pruned | source-verified |
-| Year boundary | Partial | advice benefit stops at `info` expiry; NAV residual continues from `state.sensors` | source-verified |
-| Not a price authority | Pass | terminal only multiplies noise; truth stays internal, info-advice.ts:596-601 | source-verified |
-| Repeatable | Partial | capacity leak after expiry (MT-01) | source-verified |
+| Item | Exact source symbol | Evidence |
+|---|---|---|
+| One cash posting | `payCash(..., 'equipment')` (`info-economy.ts:377-382`) → one ledger pair, cash from ledger (`info-common.ts:55-82`) | source-verified |
+| Residual | `sensorResidualCents('imagery') = market_terminal 12,000¢` (`info-sensors.ts:254-266`) | source-verified |
+| NAV once | `sensorCapitalCents` prices each active `state.sensors` entry at catalog cost until 1,825 days, then drops it (`scoring.ts:385-407`); no other bucket counts sensors | source-verified |
+| Forced haircut | `sensors: 0.5` (`scoring.ts:1097`) in `assembleNav` (`918-940`); holding basis 1 (`RAW_HAIRCUTS`, `1116+`) | source-verified |
+| Year boundary | no reset/prune of either sensor array; expiry derived from dates | source-verified |
+| Not a price authority | the terminal only scales advice noise; market truth is `marketPrice` (`info-advice.ts:516-540`); sale adjustment is capped at 100 bps (`market-advice.ts:68`, `526-536`) | source-verified |
+| Capacity | lifetime `MAX_SENSORS` (`info-economy.ts:344-350`); no disposal tool | source-verified |
 
 ## Trace
 
-- Public tool/action: `buy_sensor` (info-economy.ts:273).
-- Registration/availability: phase `*`.
-- Handler: info-economy.ts:279-406.
-- Engine mutation: `payCash` (info-common.ts:55-81), sensor mirrors (info-economy.ts:381-392).
-- Scheduler/Night: no sensor-expiry job.
-- Persisted state/invariants: `state.sensors`, `infoNetwork.sensors`.
-- Observation/alert: `get_sensors` expired list, info-economy.ts:426-428.
-- Ledger/NAV: `equipment` debit / `cash` credit; NAV `sensorCapitalCents`.
-- Symbols: `payCash`, `sensorCapitalCents`, `sensorResidualCents`, `toSensorState`.
-- Evidence class: source-verified; runtime not re-probed.
+- Public action: `buy_sensor` → `OK`.
+- Engine mutation: ledger + both sensor arrays.
+- Scheduler/Night: no recurring billing for the terminal.
+- Persisted state/invariants: ledger, `info.sensors`, `state.sensors`.
+- Observation: `get_sensors` residual; NAV bucket `sensors`.
+- Ledger/NAV: 12,000¢ once; +12,000 book / +6,000 forced while active.
+- Evidence: source-verified.
 
-## Notes
+## Findings
 
-The residual equals the purchase price, so acquisition cannot mint NAV. The durability defect is
-the un-expiring `state.sensors` mirror and the un-pruned `infoNetwork.sensors` array (MT-01,
-MT-02). The `imagery` -> `market_terminal` residual mapping is the only thing that makes the
-terminal's NAV correct; it is fragile and undocumented (MT-03).
+- **MT-02 (Medium, shared with stage 2):** recurrence is capped for life by the unpruned 40-slot
+  pool.
+- **MT-09 (Low, economic note):** the forced-liquidation basis loses 6,000¢ on purchase (cash
+  −12,000, sensor bucket +6,000); the holding basis is neutral. Payback depends on the unmeasured,
+  capped advice improvement.
+
+## Verdict
+
+**Partially functional.** Settlement is single, mint-free and not a price authority; recurrence is
+incomplete and the economic result is not demonstrated.

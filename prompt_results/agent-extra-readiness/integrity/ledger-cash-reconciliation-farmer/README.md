@@ -1,70 +1,31 @@
-# Ledger-cash reconciliation farmer
+# Ledger-cash reconciliation farmer audit
 
-Audit of FarmBench under one lens: `ledger` cash always equals
-`finance.cashCents` after any posting. Evidence setup: seed 42, current ruleset,
-opening scenario "standard diversified farm", horizon 365 days. Runtime status:
-**not re-probed** (no dispatcher probe was authorized); findings are
-source-verified.
+Agentic-readiness audit of FarmBench through one lens: **ledger cash always equals `finance.cashCents` after any posting**. Source-only audit of the current `realism_v1` tree; fixed setup seed 1, 365-day horizon. Runtime was **not re-probed** (no dispatcher probe, no test suite, no model provider) per the overnight re-run rules, so findings cite file/symbol pairs with live-caller chains rather than observed runs.
 
 ## Overall verdict
 
-**Fully functional for the cash-equality lens.** Original verdict -> enhanced
-verdict: **unchanged** (Fully functional). Every posting path posts a
-balanced double-entry pair, every handler that posts derives
-`finance.cashCents` from `accountBalanceCents(ledger, 'cash')`, and the invariant
-hub asserts equality at every tool commit and Night close. Three Low gaps remain
-in the surrounding reconciliation (receivables are not tied to deferred-pay
-contracts, the posting primitive itself does not assert the cash mirror, and
-the operating-line/accrued-interest balances are not tied to
-`finance.debtCents`).
+**Partially functional.** The equality check itself is live and enforced: `src/farmbench/engine/state/invariants.ts#assertLedger` compares `accountBalanceCents(ledger,'cash')` with `finance.cashCents` and runs from the hub on every tool commit, every Night-close tick and every persisted read. The weak points are that the ledger's `accounts[]` aggregate rows are never reconciled against the posting journal they summarize, and that operating-line/debt figures are not reconciled to their accounts.
 
-Technical result: cash equality is live, enforced and fail-fast. Economic
-result: not assessed at runtime; no source evidence that reconciliation blocks a
-profitable year.
+Counts: **Critical 0, High 0, Medium 2, Low 3** (see [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Findings summary
+## Stage documents
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 3 |
+| Stage | Document | Result |
+| --- | --- | --- |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Functional |
+| 2. Spot cash posting | [02-spot-cash-posting.md](02-spot-cash-posting.md) | Functional |
+| 3. Receivable posting | [03-receivable-posting.md](03-receivable-posting.md) | Functional (doc nuance `L-04`) |
+| 4. Deferred pay and term loans | [04-deferred-pay-and-term-loans.md](04-deferred-pay-and-term-loans.md) | Functional (`L-02`) |
+| 5. Night reconciliation | [05-night-reconciliation.md](05-night-reconciliation.md) | Functional (`L-03`) |
+| 6. Balance computation | [06-balance-computation.md](06-balance-computation.md) | Weak aggregate authority (`L-01`) |
+| 7. Hub assertion | [07-hub-assertion.md](07-hub-assertion.md) | Functional |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Source-verified; runtime not re-probed |
 
-See `findings-and-fixes.md`.
+Method and limits: [verification.md](verification.md).
 
-## Enhancement pass
+## Key call graph (source-verified)
 
-Re-verified against current source (2026-12-07). Counts: confirmed 2,
-corrected 0, invalidated 0, new 1 (NEW-01). Both original findings still hold at
-their cited symbols; the receivables fix was improved to cover every receivable
-writer, and one new Low covers the unreconciled operating-line debt counter.
-Runtime not re-probed.
-
-## Stage index
-
-1. [Orientation](stage-1-orientation.md)
-2. [Spot cash posting](stage-2-spot-cash-posting.md)
-3. [Receivable posting](stage-3-receivable-posting.md)
-4. [Deferred pay and term loans](stage-4-deferred-pay-term-loans.md)
-5. [Night reconciliation](stage-5-night-reconciliation.md)
-6. [Balance computation](stage-6-balance-computation.md)
-7. [Hub assertion](stage-7-hub-assertion.md)
-8. [Evidence and settlement](stage-8-evidence-settlement.md)
-
-## Primary sources
-
-- `lat.md/finance.md#Ledger`, `lat.md/finance-night.md`,
-  `lat.md/invariants.md#Invariant hub`, `lat.md/validity.md`.
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`,
-  `#accountBalanceCents`, `#assertLedgerBalanced`.
-- `src/farmbench/engine/state/invariants.ts#assertLedger` (`1129-1167`),
-  `#assertSummaryInvariants` (`205-236`).
-- `src/farmbench/engine/markets.ts:861-964`,
-  `src/farmbench/engine/marketing-contracts.ts:1233-1432`,
-  `src/farmbench/engine/finance/transfers-night.ts:256`.
-
-## What was not done
-
-No `bun test`, no check chain, no model provider, no lat CLI, no dispatcher
-probe.
+- `postLedgerEntry` (`src/farmbench/engine/ledger.ts:147-257`) is the only journal writer; it validates entries, requires a balanced posting and calls `assertLedgerBalanced(next)` at `:255`.
+- `assertLedgerBalanced` (`ledger.ts:429-459`) is called from `postLedgerEntry` and from the hub via `assertLedger` (`invariants.ts:1138`). The scripted runner also calls it at `src/farmbench/runner/scripted.ts:1380`.
+- `accountBalanceCents` (`ledger.ts:409-426`) reads the aggregate `ledger.accounts[]` row - it does not sum `ledger.postings`.
+- `assertLedger` also checks cash parity, unique posting ids, monotonic `nextPostingSequence`, and `term_loan` parity with `finance.termLoans` (`invariants.ts:1137-1175`).

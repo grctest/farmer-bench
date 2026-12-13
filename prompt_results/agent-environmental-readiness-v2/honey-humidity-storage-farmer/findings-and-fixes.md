@@ -1,89 +1,87 @@
-# Findings and fixes
+# Findings and fixes - honey humidity storage
 
-Severity-ranked. Counts after enhancement: Critical 0, High 0, Medium 2, Low 3.
+Ranked Critical / High / Medium / Low. All findings are **source-verified**;
+no runtime probe was performed.
 
----
-
-## F35-01 [Medium] Storage action broadcasts one free caller-set climate to all colonies
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage` (`:33-64`).
-- **Why:** `tempC`, `humidityPct` and `days` are read from the caller and written to every apiary entry (`state.apiary.map`). No cooling/heating infrastructure, capacity or cash cost gates the choice, so an agent can assert ideal cool/dry storage and erase the warm-humid grade penalty for free. One climate also applies to all colonies regardless of where their hives or storage are.
-- **Exact fix:** Derive storage climate from installed storage assets plus weather (like the nightly roll), accept caller input only as a bounded offset, and key storage per apiary/site rather than a single farm-wide value. If a caller override is retained, charge an energy cost through the ledger proportional to `|ambient - setpoint|`.
-- **Positive regression scenario:** Setting 5 °C storage on a 30 °C day posts an energy debit and preserves grade A.
-- **Negative regression scenario:** Default (no asset, no override) storage tracks ambient and grades down in a humid summer as today.
-- Re-verified: `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts:33-39` (caller climate), `:57-64` (`state.apiary.map` applies it to every entry); the only ledger charge is carryover storage economics (`:80-113`), not a climate-choice cost (source-verified).
+Summary: 0 Critical, 1 High, 2 Medium, 2 Low.
 
 ---
 
-## F35-02 [Low] Storage alert and storage action disagree on default climate
+## F35-01 (High) - Storage tool regrades and revalues honey lots from caller-supplied climate
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/observe-alerts.ts:2369-2370` (`?? 15`, `?? 60`) vs `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts:33-37` (`?? 20`, `?? 55`).
-- **Why:** When storage fields are unset, the observation projects risk with 15 °C/60% while the action uses 20 °C/55%. The agent can be warned under one assumption and act under another.
-- **Exact fix:** Export named defaults (`DEFAULT_STORAGE_TEMP_C`, `DEFAULT_STORAGE_HUMIDITY_PCT`) from `apiary-quality.ts` and use them in both the alert and the action.
-- **Positive regression scenario:** With unset storage, alert and action report identical temp/humidity.
-- **Negative regression scenario:** Explicit stored values still win in both.
-- Re-verified: `src/farmbench/engine/observe-alerts.ts:2369-2370` (`?? 15`, `?? 60`) versus `registry-livestock-bees-storage.ts:33-37` (`?? 20`, `?? 55`) (source-verified). The same alert also reads stale field names; see `NEW-01`.
+- Evidence class: source-verified.
+- Location: `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage`
+  (23-77); routed at `registry-livestock-bees.ts` (260-261); grade consumed at
+  sale by `src/farmbench/engine/drying.ts#effectiveGradeForLot` (1383-1400)
+  and `src/farmbench/engine/markets.ts#spotQuoteForLot` (852-874).
+- Why: `tempC`, `humidityPct` and `days` are read from tool arguments with
+  defaults from the colony (33-39), fed to `dryStorageSuitability` and
+  `apiaryStorageQuality` (43-56), then every `honey_extracted` lot is regraded
+  and revalued by that result (66-77). The weather-derived persisted climate
+  written by the nightly settlement (`bees-winter-storage.ts` 107-118) is
+  overwritten without a check. Defaults alone (20 C, 55%, 180 days, moisture
+  17.5) can grade A, so a lot can be uplifted from C to A and sold at the
+  higher price. This is caller authority over a settled quality, not a quote.
+- Exact fix: make `manageBeesStorage` read persisted `storageTempC`,
+  `storageHumidityPct` and `storageDays` and ignore/echo caller climate, or
+  clamp caller values to the persisted state; regrade lots only from the
+  persisted settlement values.
+- Positive regression: a caller passing `tempC: 5, humidityPct: 30` while the
+  persisted state is 32 C / 80% does not raise the lot grade.
+- Negative regression: with the persisted state unchanged the stored grade and
+  lot value are unchanged.
 
----
+## F35-02 (Medium) - One storage climate is broadcast to every colony and lot
 
-## F35-03 (Low) [CORRECTED] - `honeyGrade` ignores temperature and humidity
+- Evidence class: source-verified.
+- Location: `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts`
+  (57-77).
+- Why: the same `tempC`/`humidityPct`/`days` and the same `stored.grade` are
+  written to every apiary entry and every honey lot. A colony with its own
+  cooler, or a lot harvested on a different day, cannot be managed separately;
+  a single bad input downgrades all lots.
+- Exact fix: key storage records by colony (and lot id for inventory),
+  defaulting each to its own persisted values.
+- Positive regression: storing one colony cool does not change another's
+  grade.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/apiary-quality.ts#honeyGrade` (`:128-180`); harvest caller `src/farmbench/tools/livestock/registry-apiary-harvest.ts:257-264`.
-- **Why:** Grade from `honeyGrade` depends only on moisture, purity, crystallization, residue and smoke. Warm/humid downgrade exists only in `apiaryStorageQuality`/`dryStorageSuitability`. The harvest lot grade passes only the crystallization component of storage, so a warm/humid storage loss is not reflected until a later storage action or Night roll.
-- **Correction (enhancement pass):** the function-level claim is confirmed (`honeyGrade` has no temperature/humidity input), but the harvest-path claim is wrong in the current tree: `harvestApiaryHoney` also computes `storageQualityForEntry` with the full `apiaryStorageQuality` and folds the stored grades and price multipliers into the lot (`registry-apiary-harvest.ts:248-284`). So warm/humid loss IS reflected at harvest, and the severity stays Low. What remains is that other `honeyGrade` callers (`apiary-quality.ts:703`; `observe.ts:582`) still see no storage climate.
-- **Exact fix:** where `honeyGrade` is called outside `apiaryStorageQuality` for a stored lot, grade the lot through `apiaryStorageQuality` (moisture, purity, smoke, stored temp/humidity/days) rather than `honeyGrade`.
-- **Positive regression scenario:** A lot held at 30 °C/70% for 120 days harvests at the downgraded grade.
-- **Negative regression scenario:** A cool dry lot keeps grade A.
+## F35-03 (Medium) - Storage days ratchet all year and moisture/purity latch on first tick
 
----
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`
+  (309-336) and `#dryStorageSuitability` (281-294);
+  `src/farmbench/engine/bees-winter-storage.ts` (118-122); write-back
+  `src/farmbench/engine/bees.ts` (1537-1538).
+- Why: `storageDays` increments to 365 and is never reset per harvest or lot,
+  and loss scales with `sqrt(days)`, so late-season honey carries the whole
+  year's exposure. `honeyMoisturePct` and `honeyFloralPurityPct` are derived
+  with `??` and persisted, so after the first tick they never reflect later
+  humidity or bloom.
+- Exact fix: reset/window `storageDays` when a lot is harvested or when
+  conditions materially change, and derive moisture/purity from the current
+  rolling climate rather than latching.
+- Positive regression: honey harvested late in a dry year grades from the
+  current climate, not the cumulative year.
 
-## F35-04 [Low] Storage action bypasses weather between Night rolls
+## F35-04 (Low) - Residue read references a nonexistent apiary field
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts:33-39`; weather-driven roll `src/farmbench/engine/bees-winter-storage.ts:107-115`.
-- **Why:** Weather does reach storage each Night (`advanceHoneyStorage` with `wx.relativeHumidityPct`/`wx.tMaxC`), but the action path uses caller/persisted values and never reads weather, so an agent can overwrite the weather-driven climate and the next Night only averages it back slowly (`apiary-quality.ts:322-335`).
-- **Exact fix:** Have the action read the current day's weather and clamp the requested climate to what passive storage can achieve, or fold the weather average in immediately.
-- **Positive regression scenario:** A humid day raises the storage humidity even if the caller passed a dry value.
-- **Negative regression scenario:** Cool dry days keep storage humidity low.
-- Re-verified: the action (`registry-livestock-bees-storage.ts:33-39`) never reads weather; the Night roll passes `wx.relativeHumidityPct`/`wx.tMaxC` into `advanceHoneyStorage` (`bees-winter-storage.ts:107-115`), whose running average dilutes a manual override over `days` (`apiary-quality.ts:322-335`) (source-verified).
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/food-safety.ts#honeyResidueViolationActive`
+  (986-993); real field `ApiaryState.colony.chemicalResidueViolation`
+  (`bees.ts` 117).
+- Why: `entry.chemicalResidueViolation` does not exist on `ApiaryState`; only
+  the second check (`entry.colony?.chemicalResidueViolation`) can fire. The
+  dead read suggests two authorities where there is one.
+- Exact fix: delete the apiary-level check and keep the colony field.
+- Positive regression: the same residue violation still blocks, and a clean
+  apiary still passes.
 
-## Note on the prompt's explicit gap
+## F35-05 (Low) - Honey product note says no grade degradation is modeled
 
-The prompt asks to confirm whether `relativeHumidityForDay` ever reaches `dryStorageSuitability`/`honeyGrade`. It does reach `apiaryStorageQuality` through the nightly roll (`bees-winter-storage.ts:107-130`), so the "weather has no effect" hypothesis is **not** confirmed. The remaining real gap is the action-path bypass above.
-
-## New findings (enhancement pass)
-
-## NEW-01 [Medium] The apiary storage alert reads field names that `ApiaryState` does not have
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/observe-alerts.ts#apiaryStorageAlerts` (`:2353-2386`) versus `src/farmbench/engine/bees.ts#ApiaryState` (`:256-315`).
-- **Why:** The alert casts each colony to a view reading `moisturePct`, `floralPurityPct` and `storedDays`. `ApiaryState` persists `honeyMoisturePct`, `honeyFloralPurityPct` and `storageDays` instead, so those reads are always `undefined` and the alert grades every colony from the defaults 18% moisture / 90% purity / 0 days. It can therefore report a taint grade and `settlementInput: true` that do not reflect the stored honey, and it never sees the persisted warm/humid downgrade. (The same alert's `storageTempC`/`storageHumidityPct` reads are correct names, which is why F35-02 only found the default mismatch.)
-- **Exact fix:** read `honeyMoisturePct`, `honeyFloralPurityPct` and `storageDays` from `ApiaryState` (drop the `as unknown as` view and type the input against the persisted state), and share the default constants with the storage action per F35-02.
-- **Positive regression:** a colony persisted with 22% moisture and 70% purity alerts at the same grade the storage action and Night roll compute.
-- **Negative regression:** a colony with ideal persisted values still alerts grade A and posts no medium severity.
-
-## Enhancement pass summary
-
-- `F35-01` - Confirmed (Medium). Re-derived at `registry-livestock-bees-storage.ts:33-64`, `:80-113`.
-- `F35-02` - Confirmed (Low). Re-derived at `observe-alerts.ts:2369-2370` and `registry-livestock-bees-storage.ts:33-37`.
-- `F35-03` - Corrected (Low): `honeyGrade` still ignores storage climate, but the harvest lot does apply the full `apiaryStorageQuality` (`registry-apiary-harvest.ts:248-284`); the original "not reflected until later" scope was wrong.
-- `F35-04` - Confirmed (Low). Re-derived at `registry-livestock-bees-storage.ts:33-39`, `bees-winter-storage.ts:107-115`, `apiary-quality.ts:322-335`.
-- `NEW-01` - New (Medium): stale field names in `apiaryStorageAlerts`.
-- Proposed fixes: `F35-01`, `F35-02`, `F35-04` and `NEW-01` fixes are valid as written; `NEW-01` and `F35-02` should land together because both touch the same defaults. `F35-01` must not remove the caller override without keeping the Night roll's persisted climate as the fallback (it feeds `F35-04` and the harvest grade read). No collision with another assigned report in this batch.
-- Runtime: not re-probed (no dispatcher probe authorized).
-- Counts: **3 confirmed, 1 corrected, 0 invalidated, 1 new**.
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F35-01 | Medium | OPEN | `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts:33-39` still takes caller climate and `:57-64` broadcasts it to every colony with no infrastructure or energy gate; no register fix. |
-| F35-02 | Low | OPEN | `src/farmbench/engine/observe-alerts.ts:2369-2370` still defaults 15 °C/60% versus 20 °C/55% in `registry-livestock-bees-storage.ts:33-37`; no register fix. |
-| F35-03 | Low | OPEN | `src/farmbench/engine/apiary-quality.ts:128-134` honeyGrade still has no storage-climate input; harvest is corrected (`registry-apiary-harvest.ts:248-284`) but `observe.ts:574-587` still grades from nonexistent fields; no register fix. |
-| F35-04 | Low | OPEN | The storage action (`registry-livestock-bees-storage.ts:33-39`) still never reads weather while the Night roll does (`bees-winter-storage.ts:107-115`); no register fix. |
-| NEW-01 | Medium | OPEN | `src/farmbench/engine/observe-alerts.ts:2356-2372` still reads `moisturePct`/`floralPurityPct`/`storedDays`; `ApiaryState` (`bees.ts:256-315`) persists `honeyMoisturePct`/`honeyFloralPurityPct`/`storageDays`; no register fix. |
-<!-- closure-pass:end -->
+- Evidence class: source-verified.
+- Location: `src/farmbench/catalog/data/products/livestock.json` (`honey_extracted`
+  row, notes) versus `src/farmbench/engine/apiary-quality.ts#apiaryStorageQuality`
+  (338-392) and `#advanceHoneyStorage` (309-336).
+- Why: the catalog says "no grade degradation is modeled", but storage
+  temperature/humidity/days do degrade the stored grade and price multiplier.
+- Exact fix: update the note to name `apiaryStorageQuality` and its drivers.

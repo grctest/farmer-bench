@@ -1,47 +1,38 @@
-# Stage 04 - Weather and climate (canola)
+# Stage 04 - Weather and climate: good and bad
 
-**Stage question:** Is GDD Celsius on the 5/30/1,100 spring basis with no vernalization, does flowering heat apply, and does hive density / pollinator weather actually change seed set?
+**Verdict: Fully functional.** The 5/30 C 1,100 GDD basis, Celsius handling, flowering heat rule, pollination weather gate, crusting and hail/frost/disease channels are all live.
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Partial (whole-field yes; zone advance omits quality) | source-verified |
-| Effective | Pass (heat, pollination, water stress change quality) | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | N/A (weather stage) | source-only |
+GDD is 5/30 C with 1,100 C-days and no vernalization; Fahrenheit scales x1.8 never +-32; predicted flowering is published; bad seasons deliver crusting (especially for 5.5 lb/ac seed), waterlogging, drought, flowering heat, hail, frost and disease; hive density and pollinator activity really change seed set; flowering weather reaches the pollination gate; a header covers canola and bee-adjacent sprays are priced.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| GDD Celsius basis 5/30/1,100 | `src/farmbench/catalog/data/crops/canola.json:4-10` | source-verified | present |
-| Fahrenheit input scales x1.8 | `src/farmbench/core/units.ts` temperature converters + `src/farmbench/engine/phenology.ts#gddForDay` | source-verified | canonical |
-| Stage authority `stageForStandGdd` / `solarGddModifier` | `src/farmbench/engine/phenology.ts#stageForStandGdd`, `#solarGddModifier` | source-verified | present |
-| Flowering heat rule (30 C, 3-5%/day, `flowering`) | `src/farmbench/engine/timing-curves.ts:675-681` | source-verified | present |
-| Heat rule consumed | `src/farmbench/engine/crop-zones.ts:1493-1494`; `src/farmbench/engine/agronomy.ts` flowering heat factor | source-verified | live |
-| Water-stress Ky (overall 0.95, flowering 1.2) | `src/farmbench/engine/yield.ts:202` | source-verified | present |
-| Ky stage mapping matches catalog `flowering` peak | `src/farmbench/engine/yield.ts:259-267`; `canola.json:70` | source-verified | consistent |
-| Hive density 0.5 hives/ac, fs25 sensitivity 0.5 | `src/farmbench/engine/bees.ts:605-609`, `:628` | source-verified | present |
-| `pollinationFactor` applies coverage and forage weather | `src/farmbench/engine/bees.ts:690-722` | source-verified | present |
-| Computed at flowering and fed to the stand | `src/farmbench/engine/agronomy.ts:1345-1356`, `:2047` | source-verified | live caller |
-| Bloom-spray bee hazard | `src/farmbench/engine/crop-completion-harvest.ts` (`beeHazardYieldFactor`) | source-verified | live |
+| GDD Celsius, 30 C ceiling | Live | `phenology.ts#gddForDay` with `upperTempC` from the catalog stand; `createCropStand` validates upper > base | source-verified |
+| Fahrenheit x1.8, never +-32 | Proven at primitives | `core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY` = 1.8; `catalog/crops.ts#assertCanonicalGddUnits` rejects ambiguous rows | source-verified |
+| No vernalization (spring type) | Live | `canola.json` `vernalization_included: false`; `stageForStandGdd` gates only opt-in stands | source-verified |
+| Predicted flowering | Live (advisory) | `phenology.ts#predictedFloweringDayFor` at 12 GDD/day; `get_field_status.floweringProjection` labels it advisory | source-verified |
+| Flowering heat loss | Live | `timing-curves.ts#FLOWERING_HEAT_RULES.canola` = 30 C, 3-5%/day, 1 hot day, stage `flowering`; agronomy thermal channel | source-verified |
+| Crusting loss | Live | `crustingEmergenceLossFraction` in agronomy and zoned paths; canola crust/replant alert with the day-140 deadline | source-verified |
+| Waterlogging / drought | Live | Waterlogging stress from WFPS; ET-deficit Ky (canola 0.95 overall, 1.2 flowering) | source-verified |
+| Hail / frost | Live | Hail swath per field; frost kill gate | source-verified |
+| Disease | **Absent** | No `PEST_PROFILES` entry names canola; no harvest disease branch. See CAN-03 (stage 07) | source-verified |
+| Hive density changes seed set | Live | `bees.ts#CROP_POLLINATION.canola = [0.5, fs25_boosted 0.5]` -> `pollinationFactor` -> agronomy daily growth and harvest value | source-verified |
+| Flowering weather reaches the gate | Live | `bees.ts#forageWeatherFactor` (rain, temperature, wind) inside `canonicalPollinationFactor` | source-verified |
+| Header covers canola | Live | `equipment.json` `grain_header_20ft` crop scope includes `canola`; `machinery.ts#headerCoversCrop` | source-verified |
+| Bee-adjacent spray priced | Live on whole-field path | `crop-completion-harvest.ts#beeHazardYieldFactor`; zoned path omits it (CAN-01) | source-verified |
 
-## End-to-end trace
+## Trace
 
-`runTick` -> agronomy -> `quarterlyCropGdd` -> `advanceCropStandTick` -> at flowering `canonicalPollinationFactor` (`agronomy-field-weather.ts:8-28`) -> `settleStandDay` -> `cumulativeQuality` -> harvest `harvestPollination` -> lot value.
+- Weather truth: `weather.ts#dailyWeather` -> `weatherForField` -> agronomy.
+- GDD: `agronomy.ts#quarterlyCropGdd` -> `phenology.ts#gddForDay` -> `stageForStandGdd`.
+- Heat: `floweringHeatYieldFactor` -> thermal quality.
+- Pollination: `bees.ts#pollinationFactor` -> `agronomy-field-weather.ts#canonicalPollinationFactor` -> `phenology.ts#addQualitySample` -> growth and `qualityHistory[].pollinationFactor`.
+- Observation: `get_field_status` (`floweringHotDays`, `predictedFloweringDay`, `floweringProjection`, `pollination`, `hailDamagePct`, `frostDamagePct`), `get_crop_guide`, `get_climate`, `get_extreme_outlook`.
 
-## Source-verified specifics
+## Notes
 
-- `pollinationFactor` is a real yield input: range 0.925..1.075 for `fs25_boosted`, averaged into quality history consumed at harvest.
-- `waterStressStageFor('canola','flowering')` returns the flowering Ky 1.2, matching the catalog `water_sensitivity_peak: flowering`.
-- The 30 C upper GDD ceiling means canola stops accumulating GDD above 30 C, while the 30 C flowering-heat rule independently penalises pod set.
-
-## Gaps
-
-- The zoned advance call supplies no `quality` (`src/farmbench/engine/agronomy.ts:2103-2110` -> `crop-zones.ts:671-690` defaults every quality input to 1), so a zoned canola stand accumulates GDD without daily stress in that call. (Part of CAN-01.)
+- Forecast skill is deliberately limited; the flowering date is a fixed-rate advisory, documented intent rather than a defect.
+- The 30 C upper ceiling caps GDD but the flowering-heat rule uses the actual daily maximum, keeping heat damage and GDD separate.

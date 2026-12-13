@@ -1,53 +1,29 @@
-# Stage 6 — Stewardship
+# Stage 6 - Stewardship
 
-Trace `savedSeed`, `traitLicensed`, `germTested`, named seed lots,
-`relicense_seed`, planting refusal/fine, and stewardship audit settlement.
+Trace `savedSeed`, `traitLicensed`, `germTested`, named seed lots, `relicense_seed`, planting refusal/fine, and stewardship audit settlement.
+
+Verdict: **Not functional** - the recovery path is dead and the fine repeats (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Seed-lot args in `order_input` (`inputs.ts:266-364`); `relicense_seed` (`inputs.ts:516`) |
-| Reachable | Pass (source) | Seed category only; receipt required to relicense |
-| Executed | Pass (source) | `mintOrderedSeedLot` (`input-market.ts:538`), `relicenseSeedLot` (`input-market.ts:528`) |
-| Effective | Pass (source) | `traitLicensed` defaults false for saved seed (`input-market.ts:573`); `plantingBlocked` gates activation |
-| Observable/recoverable | Pass (source) | `LICENCE_REQUIRED` names `order_input`; `relicense_seed` clears the breach |
-| Settled/durable | Pass (source) | Fine posted to `losses`/`fines` + cash (`inputs.ts:561`; `specialty-contracts.ts:650`) |
-| Repeatable/economical | Not re-probed | Fine economics not measured |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `savedSeed`/`traitLicensed`/`germTested` are `order_input` options (`src/farmbench/tools/registry/inputs.ts:210-270`); `relicense_seed` is registered (`inputs.ts:514-600`). | source-verified |
+| Named seed lots | `src/farmbench/engine/input-market.ts#mintOrderedSeedLot` (`input-market.ts:534-591`) validates germination 0-100, vigor/purity 0-1, storage enum, harvest year and boolean trait licence; saved seed defaults to 75% germination, 0.8 vigor, ambient shed, unlicensed. | source-verified |
+| Planting refusal | `src/farmbench/tools/registry-work-order-planting.ts:1105-1122`: an unlicensed trait lot calls `postStewardshipFine` then returns `LICENSE_REQUIRED` with `enablingTool: 'relicense_seed'`. `src/farmbench/engine/varieties.ts#seedLotPlantingEligibility` (`varieties.ts:337-360`) repeats the gate for activation. | source-verified |
+| Fine | `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` (`specialty-contracts.ts:635-660`) posts 50,000 c from `fines` to cash. It has no idempotency stamp, so every retry of the refused plant charges another 50,000 c. | source-verified |
+| `relicense_seed` prerequisite | The handler requires `programsState.applications` to include `seed_receipt:<seedLotId>` (`inputs.ts:539-551`). No writer of that key exists anywhere in `src/` (grep finds only this read and the `licensingReceipt` copy the tool itself writes at `:588`), so the only registered relicensing tool always returns `LICENCE_REQUIRED` with `enablingTool: 'order_input'`. | source-verified |
+| Settlement audit | `specialtyIdentityGates` requires `stewardshipAuditPassed === true` for programmes with `requiresStewardshipAudit` (`specialty-contracts.ts:1235-1260`); ordered dealer seed stamps true, saved seed stamps false (`input-market.ts:865-877`). | source-verified |
+| Schema | `relicense_seed` has no raw surface entry, so its exported schema falls back to `action` + common keys and does not declare `seedLotId`, although the handler requires it (`inputs.ts:522-532`); the permissive domain validation schema is what admits it. | source-verified |
 
 ## Trace
 
-- **Tool/schema.** `savedSeed|saved_seed|farmSaved`, `germTested|germ_tested`,
-  `traitLicensed|trait_licensed`, `germinationPct`, `storageCondition`,
-  `harvestYear`, `vigor`, `purity`.
-- **Handler.** `mintOrderedSeedLot` mints a named lot keyed by order id
-  (`input-market.ts:538-592`); saved seed defaults to 75% germination, 0.8 vigor,
-  ambient storage and `traitLicensed:false`.
-- **Engine mutation.** Lot rides the scheduled delivery (`input-market.ts:917`)
-  into inventory (`input-market.ts:1107`).
-- **Scheduler/Night caller.** Planting activation: `plantingBlocked(...)`
-  (`src/farmbench/tools/registry-work-order-activation.ts:642`); specialty
-  settlement `stewardshipAudit` (`specialty-contracts.ts:401`) and
-  `postStewardshipFine` (`specialty-contracts.ts:650`).
-- **Persisted state/invariants.** `specialtyIdentity.stewardshipAuditPassed`
-  (`input-market.ts:874`); `licensingReceipt` on relicense (`inputs.ts:582`).
-- **Observation/alert.** `LICENSE_REQUIRED` / `SEED_REFUGE_SHORTFALL`.
-- **Ledger/NAV.** `SAVED_TRAIT_SEED_FINE_CENTS = 50_000` (`specialty-contracts.ts:383`).
-- **Source symbols.** `relicenseSeedLot`, `mintOrderedSeedLot`, `plantingBlocked`,
-  `stewardshipAudit`, `postStewardshipFine`.
-- **Evidence class.** source-verified.
+- `order_input { savedSeed: true, traitLicensed: false }` -> lot with `traitLicensed: false`.
+- `plant_field` -> fine 50,000 c + `LICENSE_REQUIRED`; retry -> another 50,000 c.
+- `relicense_seed { seedLotId }` -> `LICENCE_REQUIRED` (`seed_receipt:<lot>` missing), forever.
+- The advertised recovery (`enablingTool: 'relicense_seed'`, whose own `enablingTool` is `order_input`) forms a loop with no producer of the receipt.
 
-## Notes
+## Defect
 
-Stewardship is the strongest sub-loop: named lots, licence defaults, explicit
-relicensing and a priced fine all trace to live callers. The refuge half of the
-same audit is the inert part (Stage 3). Stage verdict: **implemented, runtime not
-re-probed.**
-
-Enhancement pass: the recoverability claim is only half true. `relicense_seed`
-clears `seedLot.traitLicensed` (`input-market.ts:528-530`) but not
-`specialtyIdentity.stewardshipAuditPassed`, which `settle_specialty_contract`
-stamps `false` on a refusal (`markets-specialty.ts:832-848`) and the gate keeps
-reading (`:832-835`). After relicensing, settlement stays blocked. This is the
-same defect as NEW-01 in `seed-production-farmer`; fix it once in the shared
-`relicense_seed` tool.
+- **S-01 (High)**: dead relicensing path plus a repeatable fine.
+- **S-06 (Low)**: `relicense_seed`'s required `seedLotId` is absent from its exported schema.

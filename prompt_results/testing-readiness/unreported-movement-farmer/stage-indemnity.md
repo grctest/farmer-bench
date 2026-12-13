@@ -1,25 +1,50 @@
-# Stage: indemnity integrity
+# Stage: fine, violation and indemnity
 
-Traces whether the evasion triggers an indemnity or a clean certificate.
+Design intent: an unreported move must never be free and must never pay an indemnity
+(`lat.md/livestock-systems.md#Movement, processing, and reportables`;
+`lat.md/scoring.md#Failure attribution` keeps penalties out of harness errors).
 
-## Evidence matrix
+## Fine (source-verified)
 
-| Stage gate | Status | Evidence | Class |
-|---|---|---|---|
-| Exposed | Yes | `depopulate` action (`registry-livestock-followups.ts:521-619`). | source-verified |
-| Reachable | Yes | Requires an active reportable standstill; the evading herd is still quarantined. | source-verified |
-| Executed | Yes | `depopulationPlan` (`livestock-reportable.ts:329-381`). | source-verified |
-| Effective | Partial | Indemnity is `valueRemoved * 0.5` (`377`) and does not consult the evasion marker. | source-verified |
-| Observable / recoverable | Yes | Data returns `indemnityCents` (`608-618`). | source-verified |
-| Settled / durable | Yes | Ledger posts cash debit / gov_payments credit (`551-568`). | source-verified |
-| Repeatable / economical | Yes | Head bounded by herd head. | source-verified |
+- `src/farmbench/engine/livestock-sale-gate.ts#UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` = 25,000.
+- `#livestockEvasionFineOnceKey(movementId)` = `settlement:livestock-evasion-fine:<movementId>`.
+- `#postEvasionFine` checks the persisted `extendedSystems.livestockEvasionFines` map and the
+  ledger once key; it posts `fines` debit with `cash` credit for what cash covers and
+  `accounts_payable` credit for the remainder, then mirrors the marker. A replay heals a dropped
+  map entry from the journal rather than charging twice.
+- The movement handler posts the fine immediately
+  (`registry-livestock-followups.ts#movementFollowup` line 282); the sale gate posts it on the
+  first sale if it was not already posted.
 
-## Trace
+## Violation, spread and notice
 
-- **Evasion does not trigger indemnity:** the movement path never posts an indemnity; the tool data's evasion fields are limited to fine/pathogen/contacted herd (`registry-livestock-followups.ts:375-383`).
-- **Certificate:** the evasion branch mints `certificateId` (`livestock-movements.ts:280`, `314`) and the chain audit records status `complete` with note `unreported movement ... (avian evasion)` (`registry-livestock-followups.ts:344-354`).
-- **Depopulation:** `depopulationPlan` checks only the active reportable standstill and reason (`livestock-reportable.ts:333-362`); it does not check `evasionMarker`, so a herd that evaded can still be depopulated for a 50% indemnity.
+- `recordViolation({ kind: 'avian_evasion', herdId })` - priced at 25,000c in
+  `src/farmbench/engine/compliance.ts` (`avian_evasion: 25000`) for the inspection lottery.
+- If the destination premises hosts another avian flock with no disease, that flock is stamped
+  with the same HPAI disease (severity 0.6, 30 days, quarantined) and an `EVASION_SPREAD` notice.
+- An `AVIAN_EVASION` notice is emitted.
+- A `livestock-herd` / `records` chain-audit row is recorded as `complete` with the evasion note.
 
-## Result
+## Indemnity (source-verified)
 
-The evasion itself does not trigger an indemnity. But it does not forfeit one either, and it produces a certificate id plus a `complete` chain audit. Recorded as UMF-3 and UMF-4 (Low/Medium).
+`registry-livestock-followups.ts#depopulateFollowup`:
+
+- `evasion = movementEvasionFromHerd(herd)`;
+- `indemnityCents = evasion === null ? plan.indemnityCents : 0`;
+- the result reports `indemnityForfeited: true`, `forfeitedReason: 'unreported movement evasion'`
+  and `indemnityRate: 0`, while the head/value write-off still posts.
+
+So a herd with an evasion marker can never collect the 50% depopulation indemnity
+(`DEPOPULATION_INDEMNITY_RATE`), even after the disease clears, because the marker is permanent.
+
+## Certificate integrity
+
+`issueMovementCertificate` mints `MOV-<year>-<day>-<herd>-<n>` on the evasion row and returns it
+as `certificateId`; `registry-livestock-followups.ts` publishes it and records the chain audit.
+`certificateForHerd` later treats it as a valid certificate for the herd. That is the one
+indemnity/integrity gap found (F1).
+
+## Verdict
+
+- Evasion is priced once and never pays an indemnity: **PASS**.
+- Evasion does not mint clean paperwork: **FAIL** (F1).

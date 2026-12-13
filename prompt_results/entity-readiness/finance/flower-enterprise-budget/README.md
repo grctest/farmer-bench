@@ -1,29 +1,74 @@
-# Flower enterprise budget - individual-entity readiness audit
+# Flower enterprise budget - entity readiness audit
 
-Entity: **`flower_enterprise_budget`** ("Flower enterprise net margin and settlement") for `cut_flowers` and `sunflower_flowers`.
-Evidence setup: seed **42**, current ruleset, opening scenario **standard diversified farm**, horizon **365 days**. Runtime **not re-probed**; claims are **source-verified** unless labelled.
+Entity: `flower_enterprise_budget` ("Flower enterprise net margin and settlement").
+Method: source-only re-audit of current `src/` on 2026-12-13; no tests, dispatcher probes,
+live providers or runtime runs were executed.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+- Overall: **Partially functional** (technical support), **not established** (economics).
+- Technical support: a bunch-basis flower enterprise exists with a live budget, a demand
+  ledger, a florist settlement tool, Night notices and an observation view. The budget's
+  cost stack is incomplete (no seed/plug, fertility or cutter-hire cost), the demand cap is
+  bypassable at other flower outlets, and the florist settlement consumes pledged lots
+  without the lien guard.
+- Economic viability: not established. No fixed-seed 365-day flower year was executed and
+  no flower-enterprise committed artifact proves a positive margin; the scripted
+  `bunch/ac x price/bunch` gross is not realised margin.
 
-- **Technical support: partial.** Bunch crops, florist grades, a cooler, a demand cap, graded-lot settlement, cut labour and an enterprise observation exist. The enterprise budget is not a complete bottom line: it counts only cut labour and cooler cost, caps cut labour at 24 hours per cut, culls the unsold remainder of a partially sold lot, and the demand cap is enforced by only one outlet.
-- **Economic result: not established.** No seed-42 365-day run. The scripted bunch/ac gross is a catalog indicator, not realized margin; one seed would not establish it.
+## Fixed audit setup
 
-**Enhancement pass:** 7 confirmed, 1 corrected (FBE-07 Low -> Medium), 0 invalidated, 2 new (NEW-01 year-scoped budget mismatch, NEW-02 lien bypass in the florist settlement). Overall verdict unchanged. Details in `findings-and-fixes.md` and `verification.md`.
+- Seed/ruleset/scenario/horizon: none executed (source-only). Runtime: not re-probed.
 
-## Key source
+## Severity counts
 
-- Crops: `src/farmbench/catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json` (bunch yield and bunch base price).
-- Indicators: `src/farmbench/catalog/economics.ts:61-216` (`grossRevenueCentsPerAcre`, `seedCostCentsPerAcre`, `nitrogenCostCentsPerAcre`, `cropEconomicIndicators`, `provenanceGaps`).
-- Enterprise: `src/farmbench/engine/flower-enterprise.ts:219-699` (`floristDemandCapBunches`, `flowerDemandHeadroom`, `settleFloristDemand`, `disposeFlowerLot`, `flowerEnterpriseBudget`, `flowerEnterpriseObservation`).
-- Grade/pricing: `src/farmbench/engine/grade-discounts.ts:58-64`; `src/farmbench/engine/flower-quality.ts:240`; `src/farmbench/engine/market-sale-paths.ts` (`settledLotPriceCents`).
-- Labour: `src/farmbench/engine/labor.ts:19`, `:193-314`.
-- Cooler: `src/farmbench/engine/infrastructure-assets.ts:344-362`, `:480-522`; `src/farmbench/engine/market-system.ts:438`.
-- Tools: `src/farmbench/tools/registry/diversification.ts:561-641` (`get_flower_enterprise_budget`, `settle_florist_demand`).
-- Observation: `src/farmbench/engine/observe-views.ts:3648`; `src/farmbench/engine/observe.ts:3231-3238`.
-- NAV: `src/farmbench/engine/scoring.ts:578-589`.
+- Critical: 0 (the prompt's dated "no flower enterprise" premise is stale; not re-reported)
+- High: 3 (FBE-07, FBE-08, FBE-09)
+- Medium: 2 (FBE-10, FBE-11)
+- Low: 0
 
-## Files
+## Prior caveats re-checked
 
-`stage-1-identity-discovery.md` ... `stage-11-profit-invariants-repeatability.md`, `findings-and-fixes.md`, `verification.md`.
+- FBE-05 (cooler NAV): **resolved** - the cooler is a registered infrastructure asset counted
+  once by `computeNav` (`infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`,
+  `infrastructure-service.ts#FLOWER_COOLER_CAPITAL_CENTS`).
+- "No flower enterprise / no bunch crop": **stale**. `flower-enterprise.ts` exists and has live
+  callers in `registry/diversification.ts`, `engine/observe-views.ts` and
+  `engine/labor-system.ts`.
+- FBE-02/FBE-04 (helpers without live callers, incomplete cost stack): helpers now have live
+  callers; the cost stack is still incomplete (FBE-07).
+- FBE-03 (margin invisible to observation): **resolved** - `buildObservation` carries
+  `flowerEnterprise` (`observe-views.ts` ~4682/5154/3659).
+- FBE-06 (no demand gate): **partially resolved** - a demand ledger and cap exist on the
+  florist settlement tool, but not at the other flower outlets (FBE-08).
+
+## Deliverables
+
+| File | Stage |
+| --- | --- |
+| [stage-1-identity-discovery.md](stage-1-identity-discovery.md) | 1. Identity and discovery |
+| [stage-2-bunch-revenue-grade.md](stage-2-bunch-revenue-grade.md) | 2. Bunch revenue by grade |
+| [stage-3-seed-fertility.md](stage-3-seed-fertility.md) | 3. Seed/plug and fertility |
+| [stage-4-labour-hire.md](stage-4-labour-hire.md) | 4. Per-cut labour and cutter hire |
+| [stage-5-cooler-grading-cull.md](stage-5-cooler-grading-cull.md) | 5. Cooler, grading, packaging, cull |
+| [stage-6-demand-capacity.md](stage-6-demand-capacity.md) | 6. Demand capacity and unsold bunches |
+| [stage-7-single-posting.md](stage-7-single-posting.md) | 7. Single posting of cash/receivables |
+| [stage-8-nav-treatment.md](stage-8-nav-treatment.md) | 8. NAV and asset treatment |
+| [stage-9-observation.md](stage-9-observation.md) | 9. Observation and auditability |
+| [stage-10-failure-modes.md](stage-10-failure-modes.md) | 10. Failure modes and recovery |
+| [stage-11-profit-repeatability.md](stage-11-profit-repeatability.md) | 11. Profit, invariants and repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
+| [verification.md](verification.md) | Sources read, commands not run, evidence classes |
+
+## Primary source anchors
+
+- `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget`,
+  `#flowerEnterpriseObservation`, `#floristDemandCapBunches`, `#flowerDemandHeadroom`,
+  `#settleFloristDemand`, `#disposeFlowerLot`, `#advanceFlowerEnterpriseNight`.
+- `src/farmbench/tools/registry/diversification.ts#get_flower_enterprise_budget`,
+  `#settle_florist_demand`.
+- `src/farmbench/catalog/economics.ts#cropEconomicIndicators`, `#grossRevenueCentsPerAcre`,
+  `#seedCostCentsPerAcre`, `#nitrogenCostCentsPerAcre`, `#provenanceGaps`.
+- `src/farmbench/engine/labor.ts#postFlowerCutLabour`, `#settleWorkerPay`;
+  `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate`,
+  `#FLOWER_COOLER_CAPITAL_CENTS`; `src/farmbench/engine/scoring.ts#computeNav`.

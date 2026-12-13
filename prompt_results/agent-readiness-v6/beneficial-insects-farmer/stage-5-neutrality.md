@@ -1,31 +1,22 @@
 # Stage 5 - Neutrality
 
-Verify no-release fields, expired releases, winter/year rollover and absent greenhouse seams stay neutral and replay-stable.
+Verify fields without releases, expired releases, winter/year rollover, and absent greenhouse seams remain neutral and replay-stable.
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Same agronomy and observation surfaces. |
-| Reachable | Pass | Any field without releases exercises the neutral path. |
-| Executed | Pass | `isActiveBeneficialRelease` filters by year/day; suppression returns 1 with no active match. |
-| Effective | Pass | No-release factor is exactly 1; no non-target suppression. |
-| Observable/recoverable | Pass | Expired releases are absent from the active view. |
-| Settled/durable | Pass | Year-indexed expiry means no carry across the year boundary. |
-| Repeatable/economical | N/A | Neutral path. |
+| Case | Source evidence | Result |
+|---|---|---|
+| No releases at all | `beneficialFieldFactor` (`beneficials.ts:283-303`) returns `1` when no active release matches; `cropRelevantBeneficialSuppression` starts at `1` and only takes minima with per-guild factors (`:335-357`); `beneficialSuppression` returns `1` when `strongest === 0` (`:380-382`). | Exact 1. |
+| Release targets a non-settled guild | With `activePestIds = [settledProfile.id]`, a guild outside the list narrows to empty and returns `1` (`:342-344`). | Exact 1. |
+| Expired release | `isActiveBeneficialRelease` requires `clock.day <= untilDay` and the same `releasedYearIndex` (`:78-87`); expired records are filtered before any math. | Exact 1. |
+| Winter/year rollover | Same predicate: a prior-year record is inactive on day 1 of the next year; the cap counts active only, so the prior season cannot block a new one (`:152-158`). | Fresh season. |
+| No greenhouse seam | `greenhouseSettlementDiseaseFactor` is only called when `field.greenhouseClimate !== undefined` (`agronomy.ts:1694-1700`), otherwise the disease factor is exactly 1. `advanceGreenhouseNight` skips fields without the seam (`greenhouse-climate.ts:398-400`). | Exact 1. |
+| No wildlife seam | Not this persona; the wildlife factor is a separate trailing multiplier (`agronomy.ts:1693`). | Unchanged. |
+| Replay stability | Pressure draws come from seeded streams; release records are plain dated data with deterministic ids from `uniquePrefixedId('BEN', taken)` over fields in state order (`src/farmbench/core/ids.ts:259-263`). | Deterministic. |
 
-## Trace
+## Notes
 
-- **Tool/schema:** no tool; agronomy and field observation.
-- **Registration/availability:** same live system.
-- **Handler/engine mutation:** `isActiveBeneficialRelease` requires the same `yearIndex`, `day >= releasedDay` and `day <= untilDay` (`src/farmbench/engine/beneficials.ts:76-87`). `beneficialSuppression` returns 1 when no active release matches (`365-383`). `cropRelevantBeneficialSuppression` returns 1 for no relevant guild or no release (`335-357`).
-- **Scheduler/Night caller:** per-tick agronomy.
-- **Persisted state/invariants:** expired records may remain stored until the next release prunes them, but they never count as active.
-- **Observation/alert:** `activeBeneficialReleaseView` filters by the same predicate (`src/farmbench/engine/beneficials.ts:261-263`).
-- **Ledger/NAV:** no move on the neutral path.
-- **Source symbol:** `src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease`; `#beneficialSuppression`.
-- **Evidence class:** source-verified.
-
-## Stage result
-
-Neutrality is fully functional: no release gives exactly 1, expired or earlier-year releases do not suppress, and non-target guilds are untouched.
+- No hidden global state: the factor is a pure function of the field records and the clock.
+- A run without releases is bit-identical to the pre-beneficial engine, which is the documented design intent (`src/farmbench/engine/beneficials.ts:1-9`, `lat.md/precision-agronomy.md#Beneficial insects`).

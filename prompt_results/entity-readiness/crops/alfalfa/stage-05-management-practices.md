@@ -1,44 +1,39 @@
-# Stage 5 — Management practices: best and worst
+# Stage 5 - Management practices: best and worst
 
-**Stage question:** Does each alfalfa intervention change persisted state, are blocked orders recoverable, and is the forage cutter enforced as a crop-scoped machine rather than any generic mower/combine?
+**Stage verdict: Partially functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+Best practice is a prepared seedbed at 17.5 lb/ac with a 0.5 stand fraction, correct depth and inoculation, a pH-correct field, scouting, cuts timed before rain with a forage cutter, and hay conditioned to 14-16% without wet baling. Worst practice is planting wet/frozen, forcing an untrafficable field, an out-of-calibration cutter, cutting into rain, or wet baling at 22%+. Each intervention must persist, blocked work must be recoverable, and the forage cutter must be enforced as a crop-scoped machine rather than any generic mower.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Establishment factor applied at planting | `src/farmbench/engine/crop-completion.ts:1051` (`alfalfaEstablishmentFactor`), definition `crop-quality.ts:571` | source-verified | confirmed |
-| Planting fitness from population, seedbed water, date | `crop-quality.ts:571-589` | source-verified | confirmed |
-| Header/implement crop scope enforced | `src/farmbench/tools/registry-work-order-harvest.ts:459-477`; `src/farmbench/tools/registry/machinery-configure.ts:207` (`headerCoversCrop`) | source-verified | confirmed |
-| Wet-baling hard rejection ≥ severe gate (22%) | `src/farmbench/engine/forage.ts:922` (`WET_BALING_COMBUSTION_RISK`) | source-verified | confirmed |
-| Blocked bale keeps the windrow and returns a resumable notice | `src/farmbench/engine/forage.ts:1169` (`forageBaleBlockedNotice`) | source-verified | confirmed |
-| Cutter/baler calibration affects bale quality | `src/farmbench/engine/forage.ts:1260-1275` (`balerCalibrationLossPct`) | source-verified | confirmed |
-| Forage path one cut per field-year | `src/farmbench/engine/forage.ts:415` (`forageCutBlockReason`) | source-verified | limitation |
-| Replant work-order path | `src/farmbench/tools/registry-work-order-planting.ts` replant handling | source-verified | confirmed (not exhaustively traced) |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Seedbed / downforce | `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor` | source-verified |
+| Seeding depth for alfalfa | `src/farmbench/engine/timing-curves.ts` (`alfalfa: { optimalIn: 0.5, lossPerIn: 0.3 }`) | source-verified |
+| Establishment factor at planting | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor`; consumed in `src/farmbench/engine/crop-completion.ts:1049` | source-verified |
+| Mower scope on `mow_forage` | `src/farmbench/engine/scheduler/machine-capability.ts` (crop-scope check at the `mow_forage`/`harvest` branch); `catalog/data/equipment.json` `forage_cutter` (mower, capabilities `harvest`/`mow_forage`/`rake_forage`, scope `['alfalfa','cover_mix']`) | source-verified |
+| Normal harvest scope bypass | `machine-capability.ts` (`scopeEntry?.crop_scope` empty is unrestricted; only header/specialist checked as effective implement) | source-verified (ALF-06) |
+| Wet baling refusal | `src/farmbench/engine/forage.ts#baleForage` (`WET_BALING_COMBUSTION_RISK` at `WET_BALING_SEVERE_MOISTURE_PCT` = alfalfa severe 22); `#advanceForageNight` combustion draw | source-verified |
+| Rain on cut | `advanceForageNight` windrow rain hits; `baleForage` `foragePriceFactor` |
+| Recoverable blocked work | `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`, `#autoResumeDecision`; activation view | source-verified |
+| Interventions persist | `crop-completion.ts`, `crop-operations.ts` | source-verified |
 
-## Full trace
+## End-to-end trace
 
-`plant_crop`/`manage_forage`/`harvest_field` → work order (`createOperationWorkOrder`) → machine/operator binding (`scheduler`) → completion (`applyForageWorkOrderCompletion`, `forage.ts:1223`, or harvest completion) → field/stand mutation → ledger (fuel, baling, storage) → Night (`advanceForageNight`, `forage.ts:680`, called from `labor-system.ts:502`) → notices/observations.
+- **Public tool/action:** `plant_field`, `create_work_order` (`mow_forage`, `rake_forage`, `bale_forage`), `manage_forage`, `harvest_field`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`, `schedulerToolEntries`.
+- **Handler:** `applyPlantCompletion`; `crop-operations.ts` `mow_forage` -> `beginForageCut`; `baleForage`.
+- **Engine mutation:** stand, windrow, hay lots, storage, cash.
+- **Scheduler/Night caller:** scheduler dispatch; `advanceForageNight`.
+- **Persisted state/invariants:** stand, forage seam (windrows/lots capped at 24), lots.
+- **Observation/alert:** forage alerts; activation view; work-window codes.
+- **Ledger/NAV settlement:** bale value into inventory; haul/sale posts.
 
-## Source-verified specifics
+## Discrepancies
 
-- A wet bale at or above 22% is refused at baling and again at sale (`forageLotSaleBlockReason`), so wet baling is a hard rejection, not a silent acceptance.
-- A failed bale returns a structured `FORAGE_BALE_BLOCKED` notice with `resumable:true`, so the windrow is not lost.
-- The forage cutter is crop-scoped through `headerCoversCrop`, so a generic combine header does not silently cover alfalfa.
-
-## Gaps
-
-- **One cut per field-year** in the bale loop (see Stage 8 / AF-ALF-H1).
-- Replant economics (`replantEconomics`) were not traced end to end.
-- No runtime probe.
+- **ALF-02 (High):** one forage cut per field per crop-year.
+- **ALF-06 (Medium):** a combine can still harvest alfalfa through the plain harvest path.
+- Wet baling at/above 22% is a hard refusal, satisfying that guard.

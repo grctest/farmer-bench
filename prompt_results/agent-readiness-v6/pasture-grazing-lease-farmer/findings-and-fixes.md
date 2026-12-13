@@ -1,75 +1,62 @@
-# Findings and fixes
+# Findings and fixes - pasture and grazing-lease farmer
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+All findings **source-verified**; no runtime probe. Re-audit guard in `README.md`.
 
-## F-81-1 (Medium) — AUM-to-acre conversion is identity, so per-AUM pricing equals per-acre
+## New findings
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/lease-engine.ts#GRAZING_ACRES_PER_AUM` (line 94), consumed by `clampAnimalUnitMonths` (line 141) and the per-AUM grazing band (lines 104-105).
-- **Re-verified:** `lease-engine.ts:94,103-106,141` (source-verified) - the constant is still 1, so AUM and acre bases still price identically.
-- **Why:** `GRAZING_ACRES_PER_AUM = 1`. An animal-unit-month is treated as exactly one acre, so `lease_pasture`'s two advertised bases (per acre vs per AUM) price identically, and the AUM capacity clamp is just the acre count. The persona's central edge — AUM math distinct from acreage — collapses to acreage. This is a source arithmetic equivalence, not a runtime claim.
-- **Exact fix:** set `GRAZING_ACRES_PER_AUM` from forage demand (e.g. AU forage requirement ÷ seasonal usable kg/ha) or make it a published input to `grazingLeaseCents`; keep `clampAnimalUnitMonths` using the same constant and expose it in the per-AUM quote.
-- **Positive regression:** lease the same field once by acres and once by the equivalent AUM at the same per-unit rate; the two annual rents must differ whenever the conversion is not 1, and the AUM basis must record the converted acres.
-- **Negative regression:** supplying both bases still returns the "not both" `VALIDATION_ERROR`.
+### PG-1 - Medium - pasture intake is demand-limited and sequential while stocking density is aggregate
 
-## F-81-2 (Low) — `lease_pasture` echoes honored rate inputs as `ignoredArgs`
+`src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` walks fields in order and debits each until the quarterly need is met, while `src/farmbench/engine/livestock-tick.ts:1280-1327` divides animal units by **all** grazeable pasture acres. A herd whose need is met from the first field is never charged against the rest, yet adding acres still lowers the density (and its condition/mortality penalty). Prior F1 confirmed with this nuance (not literally "only the first field").
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/leases.ts#lease_pasture` (lines 1210-1214, 1430-1435).
-- **Re-verified:** `leases.ts:1210-1214` (source-verified) - `rateCentsPerAcre`, `rateCentsPerAum` and `animalUnitMonths` are still listed in `ignoredArgs` while all three feed the quote (`:1218-1291`).
-- **Why:** `ignoredArgs` includes `rateCentsPerAcre`, `rateCentsPerAum` and `animalUnitMonths` whenever supplied, although all three feed the quote. The result misleads the agent into thinking its pricing inputs were discarded.
-- **Exact fix:** only list inputs actually discarded, or rename to `appliedArgs` for the honored values.
-- **Positive regression:** a per-AUM call returns the AUM-priced rent and does not name `rateCentsPerAum`/`animalUnitMonths` in `ignoredArgs`.
-- **Negative regression:** a call with both bases still fails validation unchanged.
+- Fix: either allocate intake proportionally across grazeable fields (`allocateProportionalShares` already exists for reserves) so every counted acre also feeds, or measure density over the fields actually grazed.
+- Positive regression: with two fields the intake is split in proportion to standing forage and the density denominator equals the grazed acres.
+- Negative regression: one field behaves exactly as before.
 
-## F-81-3 (Low) — Current implementation-map documents cited by the prompt are absent
+### PG-2 - Low - `lease_pasture` discards caller values without an echo
 
-- **Evidence class:** source-verified (filesystem).
-- **File/symbol:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`.
-- **Re-verified:** none of these four files exists in the current `lat.md/` listing (source-verified filesystem); `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` do exist.
-- **Why:** the prompt names these as the current map, but none exists in this checkout, so prior status is historical only.
-- **Exact fix:** restore the documents or update the prompt's map list.
-- **Positive regression:** `lat locate "remediation state"` resolves.
-- **Negative regression:** a missing doc is not treated as evidence of currency.
+`leases.ts:1331` clamps caller per-acre/per-AUM rates and overrides caller `acres` with the bound field's acres, but always returns `ignoredArgs: []`.
 
-## New findings (enhancement pass)
+- Fix: echo replaced keys with the engine value.
+- Positive regression: an out-of-band rate returns `ignoredArgs: ['rateCentsPerAcre']` plus the clamped rate.
+- Negative regression: in-band values apply unchanged.
 
-## NEW-01 (Critical) — `establish_paddock` creates caller-priced forage that grazing converts into NAV-valued feed reserve
+### PG-4 - Medium - a bound-field pasture lease assigns the whole field
 
-- **Evidence class:** source-verified (source arithmetic proves the mint; no runtime probe).
-- **File/symbol:** `src/farmbench/tools/registry/housing.ts#establish_paddock` tool (`:1053-1113`); `src/farmbench/engine/housing.ts#creditGrazedIntake` (`:533-554`); credit callers `tools/registry/housing.ts:640` (`rotate_pasture`) and `:828` (`graze_paddock`); `src/farmbench/engine/livestock-reserves.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG` (`:64`); `src/farmbench/engine/scoring.ts#collectRawSums` (`:570-572`).
-- **Why:** `establish_paddock` accepts caller `acres` and `forageKgHa` (capped at `PASTURE_FORAGE_CEILING_KG_HA` = 4,000) with no cash cost, no seed purchase, no owner hours and no binding to a pasture field - it only checks that paddock acres do not exceed total farm acres (`engine/housing.ts:454-464`). `rotate_pasture`/`graze_paddock` then call `creditGrazedIntake`, which adds the eaten kilograms to `feedReserveKg` and values them at 30 c/kg in `feedReserveValueCents`; `collectRawSums` sums that value into inventory for NAV. A 100-acre paddock holds 100 × 0.404686 × 4,000 ≈ 161,874 kg ≈ 4.86M cents of created value before any cost (source arithmetic, not a runtime claim). The same class exists on a smaller scale in `assign_pasture`, which seeds `forageKgHa` at 1,200 for free when the field has none (`tools/registry/housing.ts:956-963`).
-- **Exact fix:** establish a paddock only from real pasture: require a pasture field/lease source and debit its `forageKgHa` (or charge a seed/establishment cost), persist a paid basis; make `creditGrazedIntake` cap the credited value by the forage actually debited from a persisted field or paddock and never exceed the herd's real feed need; remove the free 1,200 kg/ha seeding in `assign_pasture` (require the field to already carry forage or buy seed).
-- **Positive regression:** establishing a paddock with no pasture source is refused (or creates zero forage); after grazing, `feedReserveValueCents` rises by no more than the value of forage removed from the field/paddock.
-- **Negative regression:** a paddock that already has persisted forage still grazes and credits normally, and a herd's NAV does not increase from a graze beyond the debited forage value.
+`lease_pasture` sets `const acres = boundField.acres` and `pastureAcres: Math.min(field.acres, acres)`, so a caller request of 10 acres on a 40-acre field assigns 40 acres to pasture (and prices 40). The `acres` bound only rejects values above the field.
 
-## NEW-02 (Medium) — `lease_pasture` prices caller acres/AUM beyond the bound field while recording the field's acres
+- Fix: use the validated caller acres for the field stamp and the rent, with the field as a capacity ceiling.
+- Positive regression: `fieldId=F-001, acres=10` on a 40-acre field leaves `pastureAcres: 10` and prices 10 acres.
+- Negative regression: `acres=41` still returns `CAPACITY_EXCEEDED`.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/leases.ts#lease_pasture` (`:1242-1270` pricing inputs, `:1280-1291` rent, `:1355-1361` recorded agreement).
-- **Why:** with a bound `fieldId`, `acres` is forced to `boundField.acres` (`:1270`) and the pasture assignment validator only ever sees that bound acreage (`:1310-1314`), but `annualRentCents` is computed by `grazingLeaseCents` from the caller's `rawAcres` (`:1280-1281`) or from a `boundedAum` clamped against `max(quotedAcres, boundField.acres)` (`:1242-1268`). A caller can therefore lease a 100-acre field while paying rent on 1,000 caller acres or 1,000 AUM, and the recorded `annualRentCentsPerAcre` is then clamped independently (`:1358-1360`), so the agreement's per-acre rate, annual rent and acres disagree.
-- **Exact fix:** when a field is bound, price only from `boundField.acres` (ignore/reject larger caller acres or AUM with `CAPACITY_EXCEEDED`), and derive `annualRentCentsPerAcre` from `annualRentCents / acres` without a second independent clamp (or reject when the band clamp would change it).
-- **Positive regression:** `lease_pasture` on a 100-acre field with `acres: 1000` either fails `CAPACITY_EXCEEDED` or records 100 acres with rent exactly 100 × rate; `annualRentCents / acres` equals the recorded per-acre rate.
-- **Negative regression:** an unbound lease with 1,000 caller acres still materializes a 1,000-acre field and prices it as before; per-AUM leases within field capacity are unchanged.
+### PG-5 - Medium - vacated-paddock rest is credited 7 days per rotation move
 
-## Enhancement pass summary
+`housing.ts#restHousingPaddock` calls `restPaddockGrowth(..., { days: 7, ... })` on every `rotate_pasture`, and `grazing.ts#advancePaddocksNight` adds another day each Night. With daily moves, `restDays` grows about 8 per calendar day, so the 21-day rest gate is satisfied after ~3 days and parasite load decays as if a week passed per move (0.95^7 each).
 
-- F-81-1: **Confirmed** (Medium) - `GRAZING_ACRES_PER_AUM = 1` unchanged.
-- F-81-2: **Confirmed** (Low) - honored rate inputs still echoed as `ignoredArgs`.
-- F-81-3: **Confirmed** (Low) - the four named lat.md map files are absent in this checkout.
-- NEW-01: **New** (Critical) - free caller-priced paddock forage credited into NAV-valued feed reserve.
-- NEW-02: **New** (Medium) - rent priced on caller acres/AUM beyond the bound field.
-- Stage-3/verification correction: `establish_paddock` **does** exist as a public tool (`tools/registry/housing.ts:1053`); the original "no public paddock-creation tool" claim was wrong.
-- Invalidated: none.
+- Fix: rest by elapsed calendar days only (1/day), or book the move's own day.
+- Positive regression: after a move on day 10, re-entry is refused until day 31.
+- Negative regression: a Night with no moves still adds exactly one rest day.
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+### PG-6 - Medium - no paddock removal or disposal path
 
-Related fixes have been implemented in source since this report was written:
+`establishPaddockResult` caps paddocks at 64 (`RECORD_CAP_EXCEEDED`) and no registered tool removes or retires a paddock (registry search: only establish/rotate/graze/rest/heater). The cap is terminal, with no way to recover a slot and no salvage value.
 
-- `FIX-PADDOCK` - Paddock forage/value derived from engine state, not caller price. Source: `engine/housing.ts; tools/registry/housing.ts`. Test: `tests/unit/engine/enh-paddock-pricing.test.ts`.
+- Fix: add a `remove_paddock`/`dispose_paddock` action that returns standing forage to a field and retires the record, with an invariant for references.
+- Positive regression: establishing a 65th paddock after removal succeeds.
+- Negative regression: removing a paddock with a herd inside is refused.
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+### PG-7 - Low - `heat_paddock_water` is a permanent one-time purchase
+
+`housing.ts#invokeHeatPaddockWater` charges 2,500 cents once (utilities/cash) and sets `waterHeated: true` forever; there is no annual upkeep, expiry, or asset condition. A heater is therefore free after year one and invisible in NAV.
+
+- Fix: model an annual upkeep or an asset with condition, or document the one-time simplification in the published band.
+- Positive regression: the heater appears in NAV or draws an annual cost.
+- Negative regression: a second call returns `alreadyHeated` and charges nothing.
+
+## Severity summary
+
+| Severity | Count | Ids |
+| --- | --- | --- |
+| Critical | 0 | - |
+| High | 0 | - |
+| Medium | 4 | PG-1, PG-4, PG-5, PG-6 |
+| Low | 2 | PG-2, PG-7 |

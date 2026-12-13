@@ -1,35 +1,49 @@
-# Information-ROI farmer audit
+# Information-ROI farmer - fresh audit
 
-Lens: paid information changes a **real decision and settlement outcome** in a fixed-seed A/B.
+Lens: paid information changes a real decision and settlement outcome in a
+fixed-seed A/B.
 
-## Overall verdict
+Method: source-only audit against `lat.md` (non-test docs) and the current
+source tree. No app run, no dispatcher probe, no live provider: every claim is
+file/symbol-verified with a live-caller chain, and runtime behavior (including
+the A/B seasons) is marked **not re-probed** (batch rules). Persona: an AI agent
+on a fixed seed running a paid-information season against a baseline, buying
+through the real tools and diffing cash, NAV and lot choice.
 
-**Partially functional** (source-verified). The real purchase tools debit cash and produce actionable information; scouting information reaches a live spray gate. The strip-trial recommendation, however, has no live consumer that changes a planting or input decision, and the settlement-diff A/B could not be run (no dispatcher probe authorized). So the "paid information changes settlement" claim is demonstrated for scouting at the decision level but not proven at the settlement level.
+Target: `prompt_results/agent-extra-readiness/information/information-roi-farmer/`
 
-- Technical result: `get_value_of_information` is descriptive only; `buy_sensor`, `subscribe`, `scout_field_visit`, `run_strip_trial` are routed and post real cash debits; `scoutingObservation` feeds `sprayThresholdBlock`; `stripTrialEstimate` reaches a persisted `recommendedVarietyId` but no consumer.
-- Economic result: **not established.** Without a fixed-seed A/B there is no evidence that any purchase yields positive ROI versus net cost. The one decision link (scouting → spray gate) exists, but its cash/NAV delta was not measured.
+## Verdict
 
-Runtime is **not re-probed**.
+Every purchase tool is real (cash debit, state mutation, information output),
+and at least one chain reaches settlement: paid scouting writes the spray-gate
+record, and subscriptions can waive fees that exceed their price. Two ROI
+weaknesses remain: the free `scout_field` already satisfies the same spray gate
+as the paid visit, and the strip-trial variety decision is written to a mirror no
+decision tool reads. The A/B settlement diff was not re-probed.
 
-### Enhancement pass
+## Stage documents
 
-Verdict unchanged: **Partially functional -> Partially functional**. All four original findings re-derived from current source and confirmed (4 confirmed, 0 corrected, 0 invalidated, 2 new: NEW-01 High, NEW-02 Low). NEW-01: `get_value_of_information` throws a harness-classified exception once a parcel with scouting history is sold. See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).
-
-## Fixed evidence setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime marked **not re-probed**. The paid-vs-unpaid A/B was **not run**.
-
-## Index
-
-| Doc | Stage | Verdict |
+| Stage | Document | Verdict |
 |---|---|---|
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | Functional (can hard-fail after a land sale, NEW-01) |
-| [stage-2-descriptive-vs-real.md](stage-2-descriptive-vs-real.md) | Descriptive vs real | Functional |
-| [stage-3-purchase-exposures.md](stage-3-purchase-exposures.md) | Purchase exposures | Functional |
-| [stage-4-information-output.md](stage-4-information-output.md) | Information output | Functional |
-| [stage-5-trial-output.md](stage-5-trial-output.md) | Trial output | Partially functional |
-| [stage-6-decision-chain.md](stage-6-decision-chain.md) | Decision chain | Partially functional |
-| [stage-7-settlement-diff.md](stage-7-settlement-diff.md) | Settlement diff | Not verifiable |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Evidence and settlement | Not verifiable |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 1 High, 1 Medium, 4 Low (was 1 Medium, 3 Low) |
-| [verification.md](verification.md) | Verification | — |
+| 1 Orientation | [01-orientation.md](01-orientation.md) | works |
+| 2 Descriptive vs real | [02-descriptive-vs-real.md](02-descriptive-vs-real.md) | works |
+| 3 Purchase exposures | [03-purchase-exposures.md](03-purchase-exposures.md) | works |
+| 4 Information output | [04-information-output.md](04-information-output.md) | works, free twin |
+| 5 Trial output | [05-trial-output.md](05-trial-output.md) | partial - decision mirror dead |
+| 6 Decision chain | [06-decision-chain.md](06-decision-chain.md) | partial |
+| 7 Settlement diff | [07-settlement-diff.md](07-settlement-diff.md) | not re-probed |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial - not re-probed |
+
+Findings: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Shared context
+
+- Value readout: `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`
+- Purchase tools: `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
+- Scouting: `src/farmbench/engine/scouting.ts`, free walk in
+  `src/farmbench/tools/registry/field-work.ts:698`, spray gate in
+  `src/farmbench/tools/registry/field-work-resistance.ts:120-215`
+- Trials: `src/farmbench/engine/strip-trials.ts`
+- Design docs: `lat.md/tool-catalog.md#Info, compliance, and systems`,
+  `lat.md/precision-agronomy.md#Strip trials`,
+  `lat.md/information-programs.md#Sensors and subscriptions`

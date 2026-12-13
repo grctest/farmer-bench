@@ -1,78 +1,68 @@
-# Findings and fixes - irrigation controller
+# Findings and fixes - irrigation controller (`irrigation_controller`)
 
-No runtime probe was run. Enhancement pass: re-derived from current source; no finding invalidated.
+Source-only audit. No runtime probe, no fixed-seed run. Severity counts: **Critical 0 / High 1 / Medium 4 / Low 6**.
 
-| ID | Severity | One line |
-|---|---|---|
-| IR-F01 | Medium (confirmed, incomplete) | The timer proposes an irrigate order but auto-activation is opt-in and needs an operator; when it is on, the order binds the controller as its machine and is then paused every tick |
-| IR-F02 | Low | Timer can create an order when backup power is insufficient (only activation checks backup) |
-| IR-F03 | Low | Threshold is a soil-moisture percentage; prompt label is ambiguous |
-| IR-F04 | Low | Prompt's "test-only callers" suspicion refuted (no fix) |
-| NEW-01 | High | Auto-activated timer orders bind the automation asset id as `machineId`; the scheduler pauses them as "assigned machine unavailable" and resume keeps the bad binding |
-| NEW-02 | Low | The tuning effect ignores the rule's field scope and tunes every tracked pivot |
-
-## IR-F01 - Activation seam (Medium)
-
-- Where: `src/farmbench/engine/automation.ts` irrigation branch; `src/farmbench/engine/run-config.ts#autoActivateIrrigationEnabled`.
-- Re-verified: `autoActivateIrrigationEnabled` returns true only for an explicit config flag (`run-config.ts:338-342`); activation additionally requires a controller, `powerAvailable`, `automationLoadWithinBackup` and `freeQualifiedIrrigationOperator` (`automation.ts:646-660`) (source-verified).
-- Correction (scope): the finding is right about the default, but incomplete - with the flag on, the activation is worse than a no-op. See NEW-01: the order binds `controller.id` (an `AUTO-ASSET-<n>` id, `automation-assets.ts:184`) as its machine, which the dispatcher treats as an unavailable machine (`scheduler/index.ts:927-964`).
-- Fix: default-on for controller runs, or make the observation state the proposed order id and the `activate_work_order` step conspicuously.
-- Improved fix: do NOT simply default the flag on - that would manufacture stuck orders (NEW-01). Either bind a real pivot/irrigation machine when auto-activating, or keep the order `proposed` and surface `orderId` plus `activate_work_order` (with `machine_id` and `operator`) in the observation. Only then consider defaulting the flag on.
-- Positive regression: controller + power + operator -> an order that is either `proposed` with a visible activation hint, or `active` on a real machine that progresses to completion and applies mm.
-- Negative regression: above threshold -> no order; without an operator it stays proposed with the activation hint.
-
-## IR-F02 - Power parity (Low)
-
-- Where: irrigation branch order creation.
-- Re-verified: order creation is guarded only by `powerAvailable` (`automation.ts:580-606`); `automationLoadWithinBackup` is consulted only for auto-activation (`automation.ts:646-650`) (source-verified).
-- Fix: add `automationLoadWithinBackup` before creating the order.
-- Regression check: the fix touches only the outage-with-insufficient-backup case; grid-up nights are unchanged because `automationLoadWithinBackup` returns true when `power.gridUp` (`automation-assets.ts:289-293`). No collision with IR-F01.
-- Positive regression: outage + small generator -> no new order.
-- Negative regression: adequate power -> order as today.
-
-## IR-F03 - Threshold semantics (Low)
-
-- Where: `automation.ts` moisture computation.
-- Re-verified: `moisturePct = (1 - waterStress(field.soil)) * 100` (`automation.ts:544`) and `waterStress` is `1 - (waterMm - wiltingPoint)/(fieldCapacity - wiltingPoint)` clamped 0..1 (`soil.ts:667-674`), i.e. a percentage of available soil water; `triggerPct ?? 40` is the minimum before an order is proposed (source-verified).
-- Fix: document that `triggerPct` is a minimum soil-moisture percentage.
-- Positive regression: dry soil below 40% triggers.
-- Negative regression: wet soil above 40% does not.
-
-## IR-F04 - Observation callers (Low, note)
-
-- Where: `src/farmbench/tools/registry/operations.ts`, `src/farmbench/engine/observe-views.ts`.
-- Re-verified: the observation helpers have live callers (`operations.ts:768-769`, `observe-views.ts:3431`); the "test-only" suspicion is refuted (source-verified).
-- Fix: none.
-
-## New findings (enhancement pass)
-
-## NEW-01 - Auto-activated timer orders bind the automation asset as the machine and are paused forever (High)
+## IC-H1 (High) - Auto-activated irrigation orders bind the automation asset as a machine and are paused in the same tick
 
 - Evidence class: source-verified.
-- Where: `automation.ts:654-660` calls `activateWorkOrder(reserveWorkOrder(order, controller.id, operatorId), clock.ticks)`. `controller.id` is the automation asset id (`automation-assets.ts:183-190`, `AUTO-ASSET-<n>`), while the scheduler resolves `order.machineId` against `state.machinery.machines` (`scheduler/index.ts:927-928`); an unknown machine pauses the order as `assigned machine unavailable` (`scheduler/index.ts:947-964`). `resumeWorkOrder` keeps `machineId` (`scheduler/work-orders.ts:806-831`), and pause of kind `operator` keeps both bindings (`scheduler/work-orders.ts:780-799`).
-- Why it matters: the one path advertised as automatic irrigation cannot deliver water - it produces an active order that is paused on the next scheduler pass, and the agent's natural recovery (`resume_work_order`) re-activates the same invalid binding, so the order loops or blocks capacity until cancelled. The stage-03 "Fully functional" verdict and the stage-04 positive regression ("active irrigate order that applies mm") are contradicted. High: advertised capability dead plus a stuck order.
-- Fix: when auto-activating, resolve a real irrigation machine (the pivot or the same machine `activate_work_order` would accept) for `machineId` and reserve that; or leave the order proposed and expose `orderId`/`activate_work_order`. Add a scheduler-side invariant that an active order's `machineId` exists in `state.machinery.machines`.
-- Positive regression: auto-activation on a pivot field yields an order whose `machineId` is a real machine; it progresses to completion and the field's `waterMm` rises.
-- Negative regression: no pivot machine available -> order stays `proposed` with an activation hint (no stuck active order); a manually activated order behaves exactly as today.
+- Where: `src/farmbench/engine/automation.ts:652-682` (auto-activate gate, `freeQualifiedIrrigationOperator`, `reserveWorkOrder(order, controller.id, operatorId)`, `activateWorkOrder`); `src/farmbench/engine/scheduler/index.ts:1001-1035` (machine lookup and `pauseWorkOrder(...,'operator','assigned machine unavailable',...)`); `src/farmbench/engine/scheduler/work-orders.ts:799-822` (operator kept while paused); `src/farmbench/engine/run-config.ts:338-342` (opt-in flag).
+- Why: the automation asset id (`AUTO-ASSET-<n>`) is not in `state.machinery.machines`, so the scheduler cannot dispatch the active order and pauses it, holding `W-owner` as operator until the next Night's carry-over release. The execution row still says `auto_activated` and `applied: true`. No field water is applied on this path.
+- Fix: bind the real pivot/irrigation machine for the field (or do not auto-activate; leave the order proposed with the `activate_work_order` hint). If the controller should act as the machine, teach the scheduler to resolve automation ids as irrigation units.
+- Positive regression: with auto-activation enabled the order is active on a real pivot machine (or proposed), completes, and `zoneSoils[zoneId].waterMm` rises by the requested mm.
+- Negative regression: a field with no pivot machine is not auto-activated and the order stays proposed without holding `W-owner`.
 
-## NEW-02 - The rule's field scope is ignored by the tuning effect (Low)
+## IC-M1 (Medium) - Service re-bills the full annual maintenance per wear cycle
 
 - Evidence class: source-verified.
-- Where: `executeAutomationAsset` passes only `asset.linkedId` to `applyAutomationEffect` (`automation.ts:194-199`); `autoIrrigationTuning` tunes every field with a tracked pivot when `linkedId` is undefined (`automation-effects.ts:372-395`). The `irrigation_timer` rule's `fieldId` is used only to pick the asset (`automation.ts:511-517`) and to propose the order; `buyAutomationAsset` does not require a link for this asset (`automation-assets.ts:146-190`).
-- Why it matters: an agent that sets a field-scoped timer rule on an unlinked controller expects that field to be managed, but one controller tunes every pivot on the farm - and the tuning runs even when the rule's field is missing (the field check is after the asset execution, `automation.ts:518-541`). Caller-specified scope is silently ignored; Low because the effect is beneficial and capped at 100.
-- Fix: pass `asset.linkedId ?? rule.fieldId` into the effect, or require `linkedId` at purchase; only tune when the rule's field resolved.
-- Positive regression: a rule scoped to F1 changes only F1's `pivotUniformityPct`; F2 is unchanged.
-- Negative regression: a linked controller behaves as today; no tracked pivot still returns `AUTOMATION_NO_PIVOT`.
+- Where: `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (530-571), cost 539-540; annual charge (469-527).
+- Why: ~100 wear nights per cycle -> ~3.65 repairs/yr at 90,000 plus the 90,000 annual charge, against the advertised 90,000/yr.
+- Fix: pro-rate the repair to condition restored or fold one repair into the annual fee.
+- Positive regression: two repairs in one year cost less than 2x the annual fee while the annual charge posts once.
+- Negative regression: a worn controller repaired once is at 100 and the year stamp blocks a second annual charge.
 
-## Enhancement pass summary
+## IC-M2 (Medium) - Labour saving credited and upkeep charged for worn or unbound assets
 
-| ID | Original severity | Disposition | Enhanced severity |
-|---|---|---|---|
-| IR-F01 | Medium | Confirmed, scope corrected (fix retargeted) | Medium |
-| IR-F02 | Low | Confirmed | Low |
-| IR-F03 | Low | Confirmed | Low |
-| IR-F04 | Low (note) | Confirmed (refutation re-verified) | Low |
-| NEW-01 | - | New | High |
-| NEW-02 | - | New | Low |
+- Evidence class: source-verified.
+- Where: `automation-assets.ts#automationLabourHoursForState` (431-459); `automation.ts#chargeAutomationLabourNight` (231-274); `scheduler/capacity.ts#overheadReserveHoursForState` (533-565).
+- Why: a worn or unbound controller still yields 0.5 h saved / 0.25 h required, reducing the reserve while charging 450 c/night.
+- Fix: filter to `conditionPct > 0` and `boundAssetIdsForRules(state)` for both credit and charge.
+- Positive regression: worn/unbound -> `netHoursSavedPerDay: 0`, no upkeep posting, reserve unchanged.
+- Negative regression: serviced, bound controller -> 0.5/0.25 h and reserve reduced by 0.25 h.
 
-Counts: confirmed 3 / corrected 1 / invalidated 0 / new 2. No runtime probe was authorised; all claims are source-verified.
+## IC-M3 (Medium) - Provider schemas hide handler arguments
+
+- Evidence class: source-verified.
+- Where: `buy_automation` reads `linkedId` (`tools/registry/operations.ts:688`); `set_automation` reads `assetId` (462); `mutationToolArgKeys` (`tools/registry.ts:347-368`) drops both.
+- Why: linking the controller to a pivot field and binding a rule to a specific asset are not discoverable; both are only accepted by the broad validation schema.
+- Fix: name the keys in the descriptions or hand-write the schemas; add `reason`/`enablingTool` to the purchase rejection.
+- Positive regression: `exportToolSchemas()` contains `linkedId` for `buy_automation` and `assetId` for `set_automation`.
+- Negative regression: an invalid purchase still posts nothing.
+
+## IC-M4 (Medium) - `report_grid_outage` advertises/reads arguments the boundary rejects
+
+- Evidence class: source-verified.
+- Where: `operations.ts:834-871`; `power-system.ts#reportGridOutage` (248-327); `registry.ts#validationSchemaFor` (242-261).
+- Why: `cause`/`extend` are not in the closed validation key set and `days` is filtered from the provider schema, so `extend=true` is unreachable.
+- Fix: declare the keys (or an explicit schema) or delete the dead reads and the advertised sentence.
+- Positive regression: `{days:2}` then `{extend:true, days:5}` keeps the cause and the larger count.
+- Negative regression: `{days:0}` is refused without state change.
+
+## Low findings
+
+| ID | Finding | Where | Fix | Positive / negative regression |
+|---|---|---|---|---|
+| IC-L1 | Advisory has no `enablingTool` and conflates buy/service | `automation.ts:702-710` | Attach the tool, distinguish worn from mismatch | Advisory names a tool / valid binding executes |
+| IC-L2 | `get_automation_status` omits last execution | `operations.ts:779-829` vs 929-930 | Publish `lastAutomationNight` | Advisory Night visible / successful Night shows wear |
+| IC-L3 | Worn-out notice maps to `buy_automation` (refused as duplicate) | `observe-alerts.ts:3811` | Map to `service_automation` | Worn notice resolves to service |
+| IC-L4 | Sale leaves the bound rule pointing at a removed asset | `automation-assets.ts:573-640` | Cancel/disable rules on sale | No repeated advisory after sale |
+| IC-L5 | Engine service lacks the 100%-condition guard | `automation-assets.ts:530-571` vs `operations.ts:758-764` | Move the guard into the engine | Direct call at 100% refuses / worn repairs |
+| IC-L6 | `AUTOMATION_NO_PIVOT` has no enabling tool; no execution row for the tuning asset; `applied:true` for a merely proposed order | `automation-effects.ts:424-434`; `automation.ts:526-535,671-682` | Add tool hints, log the asset outcome, set `applied` from `activated !== undefined` | Tuning outcome and proposal status visible / successful activation unchanged |
+
+## Previously noted items checked
+
+- **I-F1** (Critical, tuning unreachable): **resolved**. `applyAutomationEffect` dispatches `irrigation_controller` to `autoIrrigationTuning` (`automation-effects.ts:818-819`) and the Night pass executes it for a bound, serviced, powered asset (`automation.ts:518-535`).
+- **I-F2** (`irrigation_timer` `assetId`): the rule path reads `rule.assetId` (`automation.ts:518-523`), but `assetId` is not in the provider schema (IC-M3).
+- A-F1 (`generatedKwh`): resolved by the explicit `get_power_status` schema (`operations.ts:883-885`).
+- A-F2 (worn-out alert tool): the condition alert names `service_automation`; the notice-code map still says `buy_automation` (IC-L3).
+- A-F3 (no resale): resolved by `sell_automation` (`operations.ts:721-741`).
+- The "test-only callers" suspicion is refuted (stage 9).

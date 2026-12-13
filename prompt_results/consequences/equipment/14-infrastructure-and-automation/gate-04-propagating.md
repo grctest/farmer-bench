@@ -1,19 +1,23 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
 
-**Verdict: Pass for fields, water, power, automation; Fail for fence→predation (source-verified).**
+Real callers reach fields, livestock, crops, water, power loads, automation
+rules, neighbours and shared capacity.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Failed drainage/pump/generator; blocked outlet; drifted sensor |
-| Handler | `drainageAssetServiceFactor` (`infrastructure-service.ts:212`), `pumpDependentOrdersGate` (`infrastructure-assets.ts:2587`), `powerAvailable` (`power-system.ts:215`), `sensorIrrigationAdvice` (`sensor-irrigation.ts:197`) |
-| Engine mutation | tile coefficient derate; irrigation/stock-water block; automation stop; advice error |
-| Scheduler / Night caller | Night automation and machinery ticks |
-| Persisted state | field factors, power, drift |
-| Observation | notices name ids and recovery |
-| Recovery action | repair/service |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | repair/energy |
-| Exact source symbol | `drainageAssetServiceFactor`, `pumpDependentOrdersGate` |
-| Evidence class | source-verified |
+## Verified propagation (source-verified)
 
-Fields, crops, livestock water, milking/cooling, power loads and shared crew capacity are reached. `predationRisk` is not reached from fence failure (F14-1).
+- **Drainage -> fields/crops:** tile drainage derate, ponding, waterlogging and yields.
+- **Access failure -> field work:** blocked orders and lost windows.
+- **Pump -> irrigation/water/milking:** shared gate blocks dependent orders; a dairy tank loses cooling in an outage.
+- **Power -> automation loads:** `powerAvailable` ANDs at Night automation gating (`automation.ts:519`).
+- **Runoff -> neighbours/water:** persisted stamps with spread field ids and off-farm scope policy.
+- **Energy sites -> NAV/export:** metered settlement and decommission liability.
+- **Fence/gate -> theft:** `farm-security.ts` consumes `infrastructureKindFactor`.
+- **Shared capacity:** orders consume crew/machine slots.
+
+## Gap
+
+Fence/gate failure does not propagate to predation (F1).
+
+## Verdict
+
+Propagation is real except the enclosure-to-predation link.

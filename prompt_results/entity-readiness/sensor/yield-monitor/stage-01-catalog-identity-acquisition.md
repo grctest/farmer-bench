@@ -1,46 +1,48 @@
-# Stage 1 - Catalog identity and acquisition
+# Stage 1 — Catalog identity and acquisition
 
-The `yield_monitor` catalog row is exposed through `get_sensors` and `buy_sensor`; the
-purchase price comes from the catalog, and an unknown id is rejected without charging.
+The `yield_monitor` row is exposed through `get_sensors` and `buy_sensor`, and both its id and price
+are catalog-owned. The identity drift is between the engine catalog and the bundled data catalog.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:line) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed - exactly one entry | Pass | `SENSOR_CATALOG` `yield_monitor` row, info-sensors.ts:59-70; registry throws on duplicate tool names, registry.ts:645-651 | source-verified |
-| Exposed - correct phase/domain | Pass | `buy_sensor`/`get_sensors` domain `observe`, phase `*`, info-economy.ts:274-277, :413-415 | source-verified |
-| Exposed - provider-visible | Pass | entries are non-placeholder, info-economy.ts:269-447; `providerVisibleTools` = non-placeholder, registry.ts:769-771 | source-verified |
-| Exposed - schema admits args | Partial | fallback schema admits `sensorId`,`fieldId`,`field_id`,`quantity`; handler also reads `sensor`,`sensor_id` (info-economy.ts:281) which are neither in the schema nor in `TOOL_ARG_ALIASES` (registry-types.ts:287-356) | source-verified |
-| Reachable | Pass (state-gated only) | phase `*`; no `available`/`prerequisite`; cash + owner-hours checks in handler, info-economy.ts:350-365 | source-verified |
-| Executed - id validation | Pass | `sensorDefinition` throws on unknown id, caught to `UNKNOWN_ID` with available list, info-economy.ts:282-294; info-sensors.ts:108-114 | source-verified |
-| Executed - price not caller-forged | Pass | `costCents = sensor.costCents * quantity`, info-economy.ts:350; no price argument is read | source-verified |
-| Effective - state mutates | Pass | appends `InstalledSensor[]` and `SensorState[]`, info-economy.ts:381-392 | source-verified |
-| Observable | Pass | `get_sensors` returns `catalogue`, active, expired and residual map, info-economy.ts:424-443 | source-verified |
-| Settled | Pass | `payCash(..., 'equipment')` posts one debit/credit pair, info-economy.ts:375-380; info-common.ts:55-81 | source-verified |
-| Repeatable - duplicate guard | Pass with gap | `DUPLICATE_SENSOR` via `duplicateActiveSensor`, info-economy.ts:329-342; but checked once per call while `quantity` may be >1 (info-economy.ts:295-302, :367-374) | source-verified |
+| Item | Exact source symbol | Evidence |
+|---|---|---|
+| Catalog row | `SENSOR_CATALOG` `src/farmbench/engine/info-sensors.ts:59-70`: cost 42,000¢, 2 owner-hours, 120 acres, 3,650-day life, 0.6 multiplier, kind `field_sensor` | source-verified |
+| Lookup authority | `SENSOR_BY_ID` `info-sensors.ts:97-99`; `sensorDefinition` `108-114` | source-verified |
+| Single registry entry | `infoEconomyToolEntries` `src/farmbench/tools/registry/info-economy.ts:270-448`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:851-858`) | source-verified |
+| Provider visibility | `providerVisibleTools` = `nonPlaceholderTools` (`registry.ts:986-988`); no `placeholder` flag on either tool | source-verified |
+| Phase/domain/availability | `domain: 'observe'`, `phase: '*'` (`info-economy.ts:275-277`, `415-417`); no `available`/`prerequisite` predicate, so `availableToolsForState` (`registry.ts:955-979`) always admits them | source-verified |
+| Caller id | `sensorDefinition(sensorId)` with `UNKNOWN_ID` + published list on failure (`info-economy.ts:282-295`) | source-verified |
+| Caller price | `costCents = sensor.costCents * quantity` (`info-economy.ts:351`); no price argument is read | source-verified |
+| Schema | `tools.buy_sensor` in `src/farmbench/tools/input-schema-fallbacks.json` admits `sensorId`, `fieldId`, `field_id`, `quantity`; checked by `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:286-357`) | source-verified |
+| Listing | `get_sensors` (`info-economy.ts:414-448`) publishes catalogue + `catalogAuthority` | source-verified |
+| Second catalog | `catalog/data/sensors/sensors.json` via `loadSensorCatalog` (`src/farmbench/catalog/sensors.ts:12-15`), exported by `src/farmbench/public/catalog.ts:133` | source-verified |
 
 ## Trace
 
-- Public tool/schema: `buy_sensor` (info-economy.ts:273); fallback closed schema generated from
-  `input-schema-fallbacks.json#tools.buy_sensor` (`action`,`sensorId`,`fieldId`,`field_id`,
-  `quantity`, plus common keys). `get_sensors` (info-economy.ts:412) takes no entity args.
-- Registration/availability: `infoEconomyToolEntries` is spread into `orderedTools`
-  (registry.ts:141); no availability predicate; phase `*`.
-- Handler: info-economy.ts:279-406.
-- Engine mutation: `createInstalledSensor` (info-sensors.ts:129-153) plus `toSensorState`
-  (info-records.ts:28-51).
-- Scheduler/Night: none for acquisition.
-- Persisted state/invariants: `state.sensors` and `extendedSystems.infoNetwork.sensors`;
-  `assertSensors` (invariants-sensing-marketing-water.ts:84-...).
-- Observation/alert: `get_sensors` catalogue and residual map.
-- Ledger/NAV: `payCash` debits `equipment`, credits `cash`; the residual is later scored
-  (see stage 5).
-- Exact symbols: `SENSOR_CATALOG`, `sensorDefinition`, `createInstalledSensor`,
-  `toSensorState`, `infoEconomyToolEntries`.
-- Evidence class: source-verified for all rows; runtime not re-probed.
+- Public action: `buy_sensor {sensorId:'yield_monitor', fieldId}`; `get_sensors {}`.
+- Registration: `info-economy.ts:271-410`; `get_sensors` re-named `list_sensors` in
+  `info-value.ts:46-56` (distinct name).
+- Dispatcher: `invokeTool` → `invokeToolCore` → `normalizeToolArgKeys` → `validateToolArgs`
+  (`src/farmbench/runner/dispatcher.ts:924-947`, `1008`, `1284-1305`).
+- Handler: `info-economy.ts:280-408`.
+- Engine mutation / Night / persisted state: none at lookup.
+- Observation: full `SENSOR_CATALOG` in `get_sensors`.
+- Ledger/NAV: on success only (stage 5).
+- Evidence: source-verified.
 
-## Notes
+## Findings
 
-The catalog is the sole price authority for the purchase path, so a caller cannot forge the id
-or the price. The alias mismatch (`sensor`/`sensor_id`) is a Low schema-drift issue recorded in
-[findings-and-fixes.md](./findings-and-fixes.md#ym-04).
+- **YM-05 (Medium):** the bundled public catalog (`catalog/data/sensors/sensors.json`) prices the
+  yield monitor at 220,000¢ with `coverage_acres: 0` (farm-wide) while the engine authority prices
+  it 42,000¢ with 120 covered acres and requires a field. Both surfaces are public
+  (`public/catalog.ts:133`; `get_sensors` `catalogAuthority`). An agent reading the data catalog
+  sees a different device at five times the price.
+- **YM-06 (Low):** `buy_sensor` accepts `sensor`/`sensor_id` (`info-economy.ts:282`) but
+  `TOOL_ARG_ALIASES` has no sensor entry (`registry-types.ts`) and the schema declares only
+  `sensorId`, so those aliases fail boundary validation.
+
+## Verdict
+
+**Fully functional for identity and acquisition**, with a Medium provenance divergence (YM-05) and
+a Low alias drift (YM-06). Forged ids return `UNKNOWN_ID`; there is no price argument to forge.

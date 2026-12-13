@@ -1,84 +1,59 @@
 # Findings and fixes
 
 ## Resolved since prior audit
-No prior audit exists for this prompt id (`prompt_results/consequences/cross-system/04-...` was absent
-before this run). Nothing to resolve or re-open.
+
+The older run in this folder was read from git history as historical evidence and re-checked in current source:
+
+| Prior id | Status | Current evidence |
+|---|---|---|
+| F1 processor acceptance trusts caller booleans | **Still open** | [[src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance]] (`:964-1024`) still takes disease booleans; both call sites gate first (`markets.ts:1505`, `registry-livestock-depth.ts:528`) (now F2, Low). |
+| F2 control-zone/standstill distance | **Still open** | [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]] `:610`, `:641-655` (now F1, Medium). |
+| F3 honey hold covers only `honey_extracted` | **Invalidated** | `honey_extracted` is the only saleable hive product id, and every traced outlet consults [[src/farmbench/engine/food-safety.ts#apiarySaleBlocked]]; retained as a hardening note, not a finding. |
+| F4 disease countdown has no year stamp | **Still open (Low)** | `HerdDiseaseState.daysRemaining` is relative (`herd-care-state.ts:77-88`); single decrement at `livestock-disease.ts:212`, clear at `:256-258` (now F3). |
+| F5 implementation-map docs absent | **Still open (coverage caveat)** | The four documents are absent from `lat.md/`; reported in README coverage caveats. |
+| NEW-01 partial-cash evasion fine forgiven | **Resolved** | [[src/farmbench/engine/livestock-sale-gate.ts#postEvasionFine]] now posts the unpaid remainder to `accounts_payable` (`livestock-sale-gate.ts:391-411`) behind the once key, so a low-cash evasion is a real liability, not a closed marker. |
+
+One finding (F1) is carried from the shared gate; no new defect was added.
 
 ## Critical
+
 None.
 
 ## High
+
 None.
 
 ## Medium
 
-### F1 (Medium -> Low) — Processor acceptance trusts caller booleans instead of persisted disease/withdrawal truth
-- **Where**: `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` (`:964-999`).
-- **Caller chain**: processor delivery handler → `processorDeliveryAcceptance`.
-- **Persisted before/after**: the helper reads no herd/state id; `clinicalSick`, `quarantined`, `withdrawalActive` are arguments.
-- **Ledger/NAV effect**: a stale argument can accept a quarantined or withdrawing animal, removing head and posting processor cash; NAV falls less than it should.
-- **Evidence class**: source-verified.
-- **Fix**: take the authoritative `LivestockSaleGateResult` (or `HerdState`) and derive the booleans internally; refuse when the gate result is absent or `allowed=false`.
-- **Positive regression**: herd with active withdrawal → refused, head unchanged, no cash.
-- **Negative regression**: clean herd → accepted exactly once, slot ledger increments once.
-- **Correction (Medium -> Low)**: both call sites run the authoritative `livestockSaleGate` first and return on `!allowed` (`tools/registry/markets.ts:1419` before `:1636`; `tools/livestock/registry-livestock-depth.ts:517` before `:654`), and neither passes `clinicalSick`/`quarantined`/`withdrawalActive`, so the helper's disease checks cannot decide a live sale. The defect is a weaker helper contract (defense-in-depth drift), not a processor-cash mint. Re-verified `livestock-processing.ts:964-1024` (source-verified). Same issue as `03 F2`.
+### F1 — Control-zone/standstill distance can come from a caller and is skipped for unresolved non-avian herds
 
-### F2 — Control-zone/standstill hop depends on caller distance for unlinked, non-avian herds
-- **Where**: `src/farmbench/engine/livestock-sale-gate.ts#persistedZoneDistanceMiles` (`:385-398`), consumed at `:537-580`.
-- **Caller chain**: `livestockSaleGate` → `persistedZoneDistanceMiles` → zone checks.
-- **Persisted before/after**: no write; distance from `premisesId`/`movements` or caller.
-- **Ledger/NAV effect**: an in-zone non-avian animal can be sold despite an active HPAI zone.
-- **Evidence class**: source-verified.
-- **Fix**: persist premises geolocation; block all species when an active zone exists and distance is unresolved.
-- **Positive regression**: unlinked cow herd near an active zone → CONTROL_ZONE_BLOCK.
-- **Negative regression**: linked same-premises herd → blocked; distant herd → OK.
-- **Re-verified**: `persistedZoneDistanceMiles` (`:385-398`) and blocks (`:541-580`) (source-verified). Same shared-gate fix as `01 F1` / `03 F1`; the caller-distance override is `01 NEW-01`.
+- **Where**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]] (`livestock-sale-gate.ts:290` input, `:456` persisted resolver, `:610` precedence, `:641-655` avian-only fallback).
+- **Caller chain**: `livestockSaleGate` → distance → [[src/farmbench/engine/livestock-reportable.ts#insideStandstillRadius]]/[[src/farmbench/engine/livestock-reportable.ts#insideControlZone]].
+- **Persisted before/after**: no write; `premisesId`/`movements` give distance, but the caller value wins when supplied and the zone check is skipped when distance is unresolved and the species is not avian.
+- **Ledger/NAV effect**: an in-zone animal can be sold, understating quarantine liability and overstating NAV.
+- **Evidence class**: source-verified. No production caller supplies the distance field (tests only under `tests/unit/entity-readiness/`), so the override is latent; the skip is live.
+- **Fix**: derive distance from persisted state only; delete the caller field or use it only when persisted distance is `undefined`. Block all species with `CONTROL_ZONE_BLOCK` when a zone exists and distance is unresolved.
+- **Positive regression**: linked premises 2 mi from an HPAI herd → blocked with zone days; caller distance 30 → still blocked.
+- **Negative regression**: 30 mi away → sale proceeds; no zone → unchanged.
 
 ## Low
 
-### [INVALIDATED] F3 — Honey hold covers only `honey_extracted`
-- **Where**: `src/farmbench/engine/food-safety.ts#apiarySaleBlocked` (`:954-969`) returns `false` for any other product id; `livestock-sale-gate.ts#livestockLotWithdrawalBlock` (`:237-238`) also exempts `honey_extracted`.
-- **Detail**: if comb honey, beeswax or other hive products are saleable ids, they bypass the apiary withdrawal/residue hold.
-- **Evidence class**: source-verified (scope of the check); full product id list not enumerated in this pass.
-- **Fix**: gate every hive-derived product id, or centralise hive-product ids in one set read by both gates.
-- **Positive regression**: comb honey during withdrawal → refused.
-- **Negative regression**: clean extracted honey → saleable.
-- **Reason**: `honey_extracted` is the only hive-derived product id in the catalog (`src/farmbench/catalog/data/products/livestock.json:21`; `animals/animals.json:157` lists only `honey_extracted` and `pollination`), and every traced honey outlet consults `apiarySaleBlocked` (`registry-livestock-sales.ts:464`, `apiary.ts:34`, `registry-apiary-harvest.ts:40`, `community.ts:399`). There is no other saleable hive product to bypass the hold, so this is not a current defect; keep it as a hardening note if new hive products are catalogued.
+### F2 — Processor acceptance helper trusts caller booleans
 
-### F4 (Low, corrected) — Herd disease countdown has no year stamp of its own
-- **Where**: `src/farmbench/engine/state/herd-care-state.ts#HerdDiseaseState` (`:77-88`).
-- **Detail**: `daysRemaining` is relative; year-boundary survival relies on the Night decrement and on the paired `HealthEpisodeState.startedYearIndex`. Not proven to survive a rollover without double-decrement or silent clear.
-- **Evidence class**: source-verified (shape); boundary behaviour unverified.
-- **Fix**: pair the countdown with an absolute `untilYearIndex`/`untilDay` (or assert the episode link) and add an invariant.
-- **Positive regression**: disease carried across day 365 keeps `daysRemaining` monotone and quarantine active.
-- **Negative regression**: cured herd → quarantine cleared.
-- **Correction**: `daysRemaining` is decremented exactly once per disease pass (`livestock-disease.ts:212`) and the disease is cleared only at `<= 0` (`:256-258`); nothing resets it on day-365 rollover, so the "double-decrement or silent clear" concern is not supported by source. The residual gap is auditability only (no absolute until stamp), which keeps severity at Low. `HerdDiseaseState` shape re-verified at `herd-care-state.ts:77-88` (source-verified).
+- **Where**: [[src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance]] (`:964-1024`).
+- **Caller chain**: delivery handlers at `markets.ts:1722` and `registry-livestock-depth.ts:676`, both after a successful `livestockSaleGate`.
+- **Persisted before/after**: no write; the helper reads only arguments.
+- **Ledger/NAV effect**: latent only. A future caller could pass stale booleans and mint processor cash.
+- **Evidence class**: source-verified (defense-in-depth drift).
+- **Fix**: require the gate result or `HerdState` and derive the booleans; refuse when the gate is absent or `allowed=false`.
+- **Positive regression**: withdrawing herd → refused, head unchanged.
+- **Negative regression**: clean herd → accepted once.
 
-### F5 — Implementation-map documents named by the contract are absent
-- **Where**: `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`.
-- **Evidence class**: committed-artifact.
-- **Fix**: restore them or update the contract's map.
-- **Positive regression**: `lat check` resolves links.
-- **Negative regression**: n/a.
-- **Re-verified**: all four files are absent from `lat.md/` (directory listing plus per-file glob); `tool-catalog.md`, `tool-plumbing.md` and `tools.md` exist.
+### F3 — Disease countdown has no absolute until stamp
 
-## New findings (enhancement pass)
-
-### NEW-01 (Medium) — Partial-cash evasion fine is permanently forgiven and marked paid
-- **Where**: `src/farmbench/engine/livestock-sale-gate.ts#postEvasionFine` (`:327-383`), cash cap at `:344-347`, evasion marker at `:368-378`.
-- **Caller chain**: `livestockSaleGate` (`:678`) and `tools/livestock/registry-livestock-followups.ts:272` → `postEvasionFine`.
-- **Persisted before/after**: the fine is `min(UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25_000, cash)` (`:88,344-347`); after posting, `extendedSystems.livestockEvasionFines[movementId] = true` (`:368-378`) records the evasion as settled, so the unpaid remainder can never be charged again.
-- **Ledger/NAV effect**: an agent that keeps cash low pays a fraction of the $250 biosecurity fine and the debt is closed permanently; the ledger understates the penalty.
-- **Evidence class**: source-verified.
-- **Fix**: post the unpaid remainder to `accounts_payable` (as `finance/insurance-night.ts:223` and `lease-engine.ts:1524-1560` already do), or defer the marker until the full fine is settled.
-- **Positive regression**: cash 1_000 with a 25_000 evasion fine → cash 0, payable 24_000, marker set once.
-- **Negative regression**: cash >= 25_000 → cash debited 25_000, payable 0, retry posts nothing.
-
-## Enhancement pass summary
-- F1 Corrected (Medium -> Low) — sale gate precedes both call sites; shared with `03 F2`.
-- F2 Confirmed (source-verified) — shared with `01 F1` / `03 F1`.
-- F3 Invalidated — `honey_extracted` is the only hive product id; all traced outlets use the apiary gate.
-- F4 Corrected (year-boundary risk unsupported; auditability note remains; Low).
-- F5 Confirmed (all four implementation-map docs absent).
-- NEW-01 added (Medium).
-- Counts: 2 confirmed / 2 corrected / 1 invalidated / 1 new.
+- **Where**: [[src/farmbench/engine/state/herd-care-state.ts#HerdDiseaseState]] (`:77-88`).
+- **Detail**: `daysRemaining` is relative; the absolute anchor is the paired `HealthEpisodeState.startedYearIndex`. Source shows one decrement per pass (`livestock-disease.ts:212`) and clear at ≤ 0 (`:256-258`), so no double-decrement or silent clear is supported; the gap is auditability.
+- **Evidence class**: source-verified (shape); boundary behaviour reasoned, not replayed.
+- **Fix**: add `untilYearIndex`/`untilDay` or assert the episode link, plus an invariant.
+- **Positive regression**: disease across day 365 keeps a monotone countdown and quarantine.
+- **Negative regression**: cured herd clears quarantine.

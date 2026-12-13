@@ -1,24 +1,17 @@
 # Stage 6 - System wiring
 
-Does `createSchedulerSystem` wire these gates into the live scheduling pass?
+`src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (`index.ts:2207`).
 
-## Evidence matrix
+## Wiring verified
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | Tick system factory. |
-| Registration/availability | `createSchedulerSystem` at `src/farmbench/engine/scheduler/index.ts:2079`; registered first among farm systems in `createStandardSystems` (`src/farmbench/engine/systems.ts:171-185`). |
-| Handler | The system derives capacity once, runs Night automations/carry-over, then `runScheduler`. |
-| Engine mutation | Yes - work-order dispatch, progress, pause, resume, fuel/wear posting. |
-| Scheduler/Night caller | The tick pipeline calls the system each phase; the four-phase clock supplies `completedClock`. |
-| Persisted state/invariants | `runScheduler` ends with `assertStateInvariants` (`src/farmbench/engine/scheduler/index.ts:1460`). |
-| Observation/alert | Effects streamed into notices. |
-| Ledger/NAV | Fuel and wear posted by the system; sunk costs on cancels. |
-| Source symbol | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`. |
-| Evidence class | source-verified. |
+- The system is named `scheduler` (`:2211`) and is registered in the standard system set (`src/farmbench/engine/systems.ts:172-181`).
+- Per tick it derives `resources` once (`capacityResourcesForState`, `:2219-2223`), optionally adds chore reserve (`:2224-2232`), computes `capacity = phaseCapacity(completedClock, resources)` (`:2233`), runs Night automations (`:2234-2241`), the paused/overdue carry-over pass (`:2268-2418`), and finally `runScheduler(working, capacity.fieldHours, completedClock, resources, ...)` (`:2451-2460`).
+- `runScheduler` is where `operatorQualifiedForOperation`, `selectNextQueuedOrder`, truck slots, crew-hour budget and reserve all bind (`:734-742`, `:1228-1350`, `:1627-1830`).
 
-## Trace
+## What works
 
-The factory is the real entry point, and it calls `operatorQualifiedForOperation` in all binding paths described above. Capacity is derived once per tick so dispatch, reserve hold and `get_action_capacity` agree. The system is part of the standard system set, not a test-only helper.
+The gates are wired into the live tick, not a parallel readout: the same `capacity.fieldHours` and `bookingCrewSlots` used by the capacity tool bind dispatch (comments at `:728-733`, `:2214-2218`).
 
-This stage is functional.
+## What is missing
+
+- No wiring defect found. The only asymmetry is between the dispatch qualification gate and the booking tool's extra owner-wellbeing gate (F2 in [findings-and-fixes.md](findings-and-fixes.md)).

@@ -1,31 +1,22 @@
-# Stage 3 — Seed
+# Stage 3 - Seed
 
-Tools: `order_input` (`M/A/E`) with refuge args, `relicense_seed` (`M/A/E`). Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Ordering catalog seed with refuge declarations, licensing, delivery timing and persisted seed identity. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | Refuge aliases accepted (`refugeAcres`/`refuge_acres`/`refuge`, `refugeTotalAcres`/`refuge_total`) | source-verified | `src/farmbench/tools/registry/inputs.ts:291-332` |
-| Reachable | Seed order; next-morning delivery; licensing | source-verified | `src/farmbench/engine/input-market.ts#deliverDueInputOrders:1048` |
-| Executed | `refugeOrderGate` validates acres; `seedOrderRefugeCheck` at order | source-verified | `input-market.ts#refugeOrderGate:1250`, `#seedOrderRefugeCheck:328` |
-| Effective | Persisted seed identity outranks caller attestation; attested refuge echoed as ignored when persisted | source-verified | `input-market.ts:1269-1285` |
-| Observable/recoverable | Shortage alert names `order_input`; licence failure names `relicense_seed` | source-verified | `lat.md/marketing-channels.md#In-transit exposure and refuge terms`; `registry-work-order-planting.ts:1077` |
-| Settled/durable | Seed lot persisted; delivery scheduled | source-verified (design) | `input-market.ts#deliverDueInputOrders` |
-| Repeatable/economical | Re-ordering possible; economics unproven | not re-probed | — |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Exposed | `order_input` and `relicense_seed` registered once | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`relicense_seed` at `:516`) | source-verified | Pass |
+| Catalog seed | `seed-potato`/`seed-sugar_beet` style products exist in the seed catalog with units; specialty seed SKUs come from the input catalog | `src/farmbench/catalog/data/products/seed.json` | source-verified | Pass |
+| Refuge gate | `refugeOrderGate` echoes caller `refugeAcres`/`refugeTotalAcres` as `ignoredArgs`, checks the persisted refuge seam against `REQUIRED_REFUGE_PCT` (20%), and returns `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` with `order_input` as enabling tool | `src/farmbench/engine/input-market.ts#refugeOrderGate`, `#REQUIRED_REFUGE_PCT` | source-verified | Pass |
+| Refuge advisory | `seedOrderRefugeCheck` reports `refugeChecked`/`refugeCompliant` and a `SEED_REFUGE_SHORTFALL` notice without gating the sale | `input-market.ts#seedOrderRefugeCheck` | source-verified | Pass |
+| Delivery | Inputs deliver next morning; `deliverDueInputOrders` moves paid orders into inventory; planting before delivery is `NEEDS_INPUT_DELIVERY` | `input-market.ts#deliverDueInputOrders` | source-verified | Pass |
+| Seed identity | Planting requires real seed inventory and resolves the seed lot from state, so a caller attestation cannot replace persisted identity | `input-market.ts#requireSeedInventoryForPlantOrder`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | source-verified | Pass |
+| Saved-trait licensing | A saved-trait seed is blocked/fined through `stewardshipAudit`; `relicense_seed` is the recovery tool | `src/farmbench/engine/specialty-contracts.ts#stewardshipAudit`; `inputs.ts:516` | source-verified | Pass |
+| Schema aliases | `refugeAcres`/`refugeTotalAcres` aliases are expressible through the fallback schema table | `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `#fallbackArgKeysFor` | source-verified | Pass |
+| Rejections | Insufficient cash, refuge shortfall and delivery-not-arrived are specific codes with unchanged state | `inputsToolEntries`; `refugeOrderGate` | source-verified | Pass |
 
-## Trace
+## Notes
 
-- **Tool/schema:** `order_input` accepts product, quantity, refuge aliases; `relicense_seed` recovers a blocked seed lot.
-- **Registration/availability:** phase `M/A/E`.
-- **Handler:** `inputsToolEntries` → `placeInputOrder`/refuge gate.
-- **Engine mutation:** input order scheduled, then seed inventory credited on delivery.
-- **Scheduler/Night caller:** delivery at the morning tick of the due day.
-- **Persisted state/invariants:** seed lot with trait licence/refuge identity.
-- **Observation/alert:** seed-shortage alert with required/available quantities.
-- **Ledger/NAV:** prepaid cash posted at order.
-- **Source symbol:** `src/farmbench/engine/input-market.ts#refugeOrderGate`, `#seedOrderRefugeCheck`, `#deliverDueInputOrders`, `#requireSeedInventoryForPlantOrder`.
-
-## Verdict
-
-Technically functional on read evidence: refuge aliases are expressible and persisted identity is preferred over attestations.
+- Caller refuge declarations are attestations: the gate reads the persisted refuge seam and echoes the caller values, so a caller cannot claim compliance (source-verified).
+- Seed is consumed only after delivery and at planting/work-order completion, not at order time (source-verified).

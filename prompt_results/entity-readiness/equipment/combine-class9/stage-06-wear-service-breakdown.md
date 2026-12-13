@@ -1,44 +1,28 @@
 # Stage 6 - Wear, service and breakdown
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with C9-04 on service valuation.
 
-Does service trigger at 100 h or 500 km, maintenance cost 2% + 12,000 c, `breakdownHazard` match the formula capped at 0.6 under neglect/cold, and a harvest breakdown set `outOfService` for 2 days (5 if < 20) pausing orders with `schedule_maintenance` recovery - made worse by the 35-day replacement lead?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Basis |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `schedule_maintenance`, `repair_machine` registered. |
-| Reachable | Pass | source-verified | Any machine when due. |
-| Executed | Pass | source-verified | Night roll + scheduled service. |
-| Effective | Pass | source-verified | Breakdown pauses; resale drops; service resets. |
-| Observable & recoverable | Pass | source-verified | Status fields; `readyTick`. |
-| Settled & durable | Pass | source-verified | Persisted. |
-| Repeatable & economical | Pass (technical) | source-verified | Deterministic. |
+100 h / 500 km service; 2% + 12,000c; `breakdownHazard` capped .25 and .6 combined; a harvest
+breakdown sets `outOfService`, 2/5-day readiness, pauses bound orders; `schedule_maintenance`
+recovers, made worse by the 35-day replacement lead.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|---|---|---|---|
-| 100 h / 500 km | `src/farmbench/engine/machinery.ts:252,642,257,730` | source-verified | Confirmed |
-| 2% + 12,000 c | `machinery.ts:253-254,267-273` | source-verified | Confirmed |
-| Hazard formula | `machinery.ts:317-327` | source-verified | Confirmed |
-| Cap 0.6 | `machinery-system.ts:447` | source-verified | Wired |
-| 2 / 5 day readiness | `machinery-system.ts:503-506` | source-verified | Wired |
-| Replacement lead 35 | `equipment.json:246` | committed-artifact | Confirmed |
+| Claim | Evidence | Class |
+|---|---|---|
+| Intervals | `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` (277), `#machineHoursUntilService` (282-290), `#MACHINE_SERVICE_DISTANCE_KM` (695), `#machineServiceOverdue` (783-797) | source-verified |
+| Cost | `#machineMaintenanceCostCents` (292-299) | source-verified |
+| Hazard/caps | `#breakdownHazard` (342-360); `#machineBreakdownProbability` (362-382) | source-verified |
+| Readiness | `src/farmbench/engine/machinery-system.ts` 495-515 | source-verified |
+| Orders pause | 550-570 | source-verified |
+| Night service | 679-681; `#runScheduledMaintenance` (2707-2800) | source-verified |
 
-## Full trace
+## Finding C9-04 (Medium)
 
-- Public tool: `schedule_maintenance`, `repair_machine`.
-- Engine mutation: Night roll writes `outOfService`, `readyTick`, `partsStatus`; `runScheduledMaintenance` resets clocks.
-- Scheduler/Night: order pause (`machinery-system.ts:559-573`).
-- Observation: `MACHINE_GROUNDED`, status.
-- Ledger/NAV: service debit; wear reduces resale.
-
-## Source-verified specifics
-
-- A 35-day replacement lead means a breakdown in a compressed harvest cannot be covered by a new unit; the agent must repair or hire.
-
-## Gaps
-
-- None material.
+Scheduled service restores condition to 100 for `2% of value + 12,000c` (`runScheduledMaintenance`
+2750, 2776-2799). A used class-9 at 12,600,000c pays 264,000c while condition 58 -> 100 adds
+`24,000,000 x 0.42 = 10,080,000c` to the appraisal numerator before factors. NAV-based scoring and
+credit can be gamed. Fix: price service from the condition-gain repair basis or cap restored
+condition. Positive regression: NAV gain <= posted cost. Negative regression: clocks still reset.

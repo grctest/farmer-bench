@@ -1,16 +1,15 @@
-# Gate 4 — Propagating
+# Gate 4 — Propagating (cover mix)
 
-Run identity: seed 1, standard, 730-day horizon. Runtime not re-probed.
+Verdict: **Pass on follower-field effects; gap on weed escape** (source-verified).
 
-| Spread path | Mechanism | Evidence |
-|---|---|---|
-| Follower quality | +2% legume/cover predecessor credit | `crop-quality.ts:664` |
-| Rotation pathogen pressure | `refinedRotationQualityFactor` × pathogen term | `crop-quality.ts:672` |
-| Weed escape | `advanceWeedSeedbank` raises `weedSeedbank`; follower weed pressure reads it | `agronomy.ts:1425`, `crop-quality.ts:1715` |
-| Soil N | `applyNutrients` on termination | `intercropping.ts:465` |
-| Service credit | Ledger `other_income` | `crop-operations.ts:1479` |
+Real couplers:
 
-**Gap (Medium):** the `terminate_intercrop` path (`intercropping.ts:432`) banks
-N and residue but does not post the 5,000¢/ac service credit, which lives only in
-the whole-field cover-stand completion (`crop-operations.ts:1465`). See C-01.
-**Verdict: partially pass.**
+- Rotation quality: `refinedRotationQualityFactor` multiplies `×1.02` when the successor is rotation-credit-eligible and the last crop was `cover_mix` (`src/farmbench/engine/crop-quality.ts:665-668`; eligibility `rotationQualityCreditEligibleSuccessor` at `:633`).
+- Weed pressure: `rotationWeedPressure` subtracts `0.05` when the previous crop was `cover_mix` (`crop-quality.ts:1727`), reaching the follower's quality factor at `:672-673`.
+- Soil N: termination N enters `field.soil.nitrogenKgHa` via `applyNutrients`; the next crop's `nitrogenStressFactor` reads the soil pool.
+- Shared labour: grazing debits cash/labour through `pay(...,'labor')` in the same ledger the rest of the farm uses; herd feed reserve is a shared resource.
+
+Gap: there is no weed-escape propagation from a cover left standing or terminated after seed set. `advanceWeedSeedbank` exists but has no caller that passes `escaped: true` for a cover stand; the whole-field termination only applies a suppression multiplier. So `N2`/`N3` cannot raise the follower's `weedSeedbank` in current source.
+
+Exact source symbols: `refinedRotationQualityFactor`, `rotationWeedPressure`, `rotationQualityCreditEligibleSuccessor`, `applyNutrients`, `advanceWeedSeedbank`.
+Evidence class: source-verified.

@@ -1,83 +1,70 @@
-# Verification — sprayer-hygiene farmer
-
-## What was verified
-
-- Registry exposure and schema/alias parity for `manage_sprayer` and `spray_field` by
-  reading `src/farmbench/tools/registry/sprayer-hygiene.ts`,
-  `src/farmbench/tools/registry/field-work.ts`,
-  `src/farmbench/tools/input-schema-fallbacks.ts:242`,
-  `src/farmbench/tools/registry.ts:285`.
-- Engine behaviour of `registerSprayer`, `cleanSprayer`, `disposeRinsate`,
-  `notifyPollinators`, `inventoryPesticide`, `storageEfficacyFactor`,
-  `contaminationFactor`, `recordContamination` by reading
-  `src/farmbench/engine/sprayer-hygiene.ts` in full.
-- Booking gate and label authority by reading
-  `src/farmbench/tools/registry-work-orders.ts:1830-2176`,
-  `src/farmbench/tools/work-order-label-checks.ts`,
-  `src/farmbench/engine/application-constraints.ts:521-649,696-840`.
-- Settlement/consumption paths by reading
-  `src/farmbench/engine/crop-operations.ts:960-1318` and
-  `src/farmbench/engine/agronomy-spray-efficacy.ts`.
-- Caller search for `recordContamination|recordSprayResidue|sprayEfficacyMultiplier|pollinatorNoticeActive|contaminationFactor|sprayChangeoverRefusal|sprayResidueRefusal`
-  (31 matches) and `uncleanOverride` (6 matches).
-
-## What was NOT verified
-
-- Runtime behaviour of any dispatcher path (not re-probed; no operator authorization).
-- 365-day season outcome, profitability, and a second changeover/spray cycle.
-- Night inspection lottery outcome magnitudes.
-- Whether `storage.quantityL` is ever decremented elsewhere: no writer was found besides
-  `registerSprayer`/`inventoryPesticide`; conclusions about H-36-2 rest on that search.
-
-## rg queries used
-
-- `recordContamination|recordSprayResidue|sprayEfficacyMultiplier|pollinatorNoticeActive|contaminationFactor|sprayChangeoverRefusal|sprayResidueRefusal`
-- `uncleanOverride`
-- `manage_sprayer|'spray_field'|spray_field:`
-
-## Evidence summary
-
-| Class | Count |
-|---|---|
-| source-verified | all findings (H-36-1, H-36-2, H-36-3, M-36-3, M-36-4, M-36-5, L-36-6) |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | notes only (open findings H-36-1, H-36-2, M-36-3 carried from the prompt) |
+# Verification - sprayer-hygiene farmer
 
 ## Fixed setup
 
-seed 42, current ruleset, opening scenario `standard diversified farm`, horizon 365 days,
-runtime **not re-probed**.
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed**; no dispatcher probe authorized.
 
-## Enhancement pass
+## What was verified (source-verified)
 
-Re-verified against the current tree (source-verified only; runtime not
-re-probed):
+- Registry/schema/dispatch path (`registry.ts`, `dispatcher.ts`,
+  `tool-validation.ts`, `registry-types.ts`).
+- `sprayerHygieneToolEntries` and `manage_sprayer` (full read), including
+  `registerSprayer`, `recordSprayResidue`, `changeoverReason`,
+  `sprayChangeoverRefusal`, `cleanSprayer`, `disposeRinsate`,
+  `recordContamination`, `contaminationFactor`, `notifyPollinators`,
+  `pollinatorNoticeActive`, `inventoryPesticide`, `storageEfficacyFactor`,
+  `sprayEfficacyMultiplier`, `sprayerHygieneAlerts`, `drainSprayerForLayUp`.
+- Work-order gate/completion: `createSprayWorkOrder`, `applySprayWorkOrder`,
+  `sprayEfficacyForField`, `agronomy.ts` call site.
+- Label/resistance: `CROP_PROTECTION_LABELS`, `checkApplicationLabel`,
+  `LABEL_VIOLATION_CODE`, `CROP_STAGE_LADDER`, `stageAllowed`,
+  `DRIFT_MIN_WIND_MPH`, `bufferMet`, `reiUntilTickFromHours`,
+  `resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP`, `sprayThresholdBlock`,
+  `applySprayLabelChecks`, `checkZoneSprayBlocks`, `checkStandardSprayBlocks`,
+  `BLOCKING_LABEL_REASONS`, `isBlockingLabelReason`.
+- Drift/complaints/Night: `driftDepositionFactor`, `driftComplaintRisk`,
+  `recordNeighbourComplaint`, `adjustNeighbourStanding`,
+  `applySprayDriftComplaints`, `inspectionLotteryNight`.
+- Observation/durability: `buildObservation`, `assertSprayerHygieneState`,
+  `assertStateInvariants`, `computeNav`, `scoreFarmRun`.
 
-- `src/farmbench/engine/sprayer-hygiene.ts` in full: `PRODUCT_MODE`
-  (`:18-29`), `registerSprayer` (`:192-226`), `recordSprayResidue`
-  (`:229-250`), `changeoverReason` (`:276-289`), `recordContamination`
-  (`:296-336`), `contaminationFactor` (`:343-357`), `cleanSprayer`
-  (`:589-645`), `disposeRinsate` (`:699-772`), `notifyPollinators`
-  (`:775-805`), `inventoryPesticide` (`:808-864`), `pollinatorNoticeActive`
-  (`:867-883`), `sprayEfficacyMultiplier` (`:886-900`), `storageEfficacyFactor`
-  (`:902-928`), `sprayerHygieneAlerts` (`:931-977`).
-- `src/farmbench/engine/agronomy-spray-efficacy.ts` in full (read path omits
-  the machine id); `src/farmbench/engine/crop-operations.ts:940-1034`
-  (settlement passes `boundMachineId`, pollinator consumer `:1011-1021`).
-- `src/farmbench/tools/registry-work-orders.ts:1970-2029` (inventory
-  reservation from `state.inventory` only).
-- `src/farmbench/tools/registry/sprayer-hygiene.ts:40-256` (action handler,
-  register code mapping `:46-64`, status projection `:200-250`).
-- Design docs read: `lat.md/compliance-trade.md#Sprayer hygiene and
-  changeover` (`:91-105`).
+## What was not verified
 
-What could not be re-verified: runtime behaviour of any dispatcher path, the
-365-day season outcome and profitability, and the Night inspection lottery
-magnitudes. Read/grep queries used: `storage:`, `quantityL` (record-size
-limited), `sprayEfficacyForField`, `pollinatorNoticeActive`,
-`notifyPollinators`, `storageEfficacyFactor`, `contaminationFactor`,
-`boomSpills`, `registerSprayer`.
+- No runtime probe, no 365-day run, no tests (batch rules forbid the full suite).
+- `application-constraints.ts` and `community.ts` were read around the cited symbols, not in full.
+- `inspectionLotteryNight` was read via its call site and header, not line by line.
+- Persona profitability: **not established**.
+- `lat check` was not run: batch rules forbid the full check chain and the
+  `lat` binary is not installed here.
 
-Evidence-class summary: 8 findings (7 original + 1 new), all
-source-verified; 0 committed-artifact, 0 runtime-probed, 0 historical.
+## Queries used
+
+- grep `recordContamination|contaminationFactor|sprayChangeoverRefusal|changeoverReason|recordSprayResidue`
+- grep `sprayEfficacyMultiplier|sprayEfficacyForField`
+- grep `EXPIRED_LOT_MARKER|productExpiryDay|expiryDay:`
+- grep `resistanceFactorAfterSpray|RESISTANCE_SAME_MODE_TRIP|sprayThresholdBlock`
+- grep `driftDepositionFactor|driftComplaintRisk|recordNeighbourComplaint|adjustNeighbourStanding|applySprayDriftComplaints|inspectionLotteryNight`
+- python read of `input-schema-fallbacks.json` for `manage_sprayer` keys
+- reads: `sprayer-hygiene.ts` (engine, full), `registry/sprayer-hygiene.ts`
+  (full), `crop-operations.ts:1030-1080,1320-1370`,
+  `registry-work-orders.ts:1790-2040`, `agronomy-spray-efficacy.ts` (full),
+  `work-order-label-checks.ts:1-320`, `community.ts:640-700`,
+  `input-market.ts:1040-1120`.
+
+## Evidence summary
+
+| Claim | Class |
+|---|---|
+| Registration validated against owned delivered machine | source-verified |
+| Changeover gate only for registered machines (S36-R3) | source-verified |
+| Rinsate disposal idempotent, bounded, priced | source-verified |
+| Apiary id unvalidated, notice coverage (S36-R1) | source-verified |
+| Storage record unlinked from sprayed inventory (S36-R2) | source-verified |
+| Year-boundary truncation (S36-R4) | source-verified |
+| Label checker non-climate weather (S36-R5) | source-verified |
+| Drift/complaint/Night chain live | source-verified |
+| Persona profitability | not established |

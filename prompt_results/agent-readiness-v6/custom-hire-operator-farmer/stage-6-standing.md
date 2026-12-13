@@ -1,36 +1,23 @@
-# Stage 6 — Standing
+# Stage 6 - Standing
 
-Compare `get_reputation`/`get_community` before and after timely, late, failed and cancelled work; trace `adjustReputation`, neighbour standing, contractor price/terms and future quotes. Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Standing and reputation before/after timely, late, failed and cancelled work, and whether penalties have a durable standing effect. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | Reputation/community read tools and standing-mutating paths registered | source-verified | `community.ts:406,475`; `reputation.ts#adjustReputation:205` |
-| Reachable | Standing changes on custom-work outcomes | source-verified | `custom-job-market.ts:425-427`; `finance.ts#applyCustomWorkStandingHit:200` |
-| Executed | `customJobStanding` and `recordCustomWorkSale` mutate standing/ledger | source-verified | `custom-job-market.ts#customJobStanding`; `finance.ts#recordCustomWorkSale:246` |
-| Effective | Reputation feeds price and terms multipliers | source-verified | `reputation.ts#reputationPriceMultiplier:109`, `#reputationTermsMultiplier:115` |
-| Observable/recoverable | Standing delta observable via read tools after the action | source-verified (design) | `community.ts` |
-| Settled/durable | Standing persists on the community seam | source-verified | `lat.md/state-seams.md` |
-| Repeatable/economical | Higher standing should improve future terms | source-verified (multiplier exists) / not re-probed | `reputation.ts` |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Sale reputation | A settled custom job adjusts neighbour standing and counterparty reputation from the job outcome; a clean job is favourable, late/failed applies a hit of at least 1 (days late + failure) | `src/farmbench/engine/custom-job-market.ts#customJobStanding`; `src/farmbench/engine/community.ts#adjustNeighbourStanding`; `src/farmbench/engine/reputation.ts#adjustReputation` | source-verified | Pass |
+| Custom-work standing hit | `applyCustomWorkStandingHit` is a live finance helper applied when custom work is late/failed | `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit` (`:200`) | source-verified | Pass |
+| Sale record | `recordCustomWorkSale` records the sale against the counterparty | `finance.ts#recordCustomWorkSale` (`:246`) | source-verified | Pass |
+| Price/terms effect | Reputation price multiplier (0.95..1.05) and terms multiplier (0.9..1.1) are consumed by sale/credit/consultation paths | `reputation.ts#reputationPriceMultiplier`, `#reputationTermsMultiplier`; `market-sale-paths.ts:621`; `credit.ts:779` | source-verified | Pass |
+| Future quotes | Custom-job quotes report contractor buyer standing, and booking capacity uses the same score | `custom-job-market.ts:307`; `#customJobFieldEffect` (`:157`) | source-verified | Pass |
+| Cancellation | `cancel_contractor_booking` charges the 25% penalty and is surfaced with its consequence in observation | `contractor-capacity.ts#cancellationPenaltyFromCostCents`; `observe-alerts.ts:2686-2701` | source-verified | Pass |
+| Regulator | `regulatorStandingView` reports regulator standing separately from financial standing in observation | `reputation.ts#regulatorStandingView` (`:507`); `observe-views.ts:5170` | source-verified | Pass |
+| Community/water | `waterSetbackGate` is a neighbour-standing consequence at the community seam | `community.ts#waterSetbackGate` (`:742`) | source-verified | Pass |
+| Observability | `get_reputation` and `get_community` expose the post-change graph and standing; observation carries alerts | `community.ts:417,486`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
+| Penalty parity | Every priced penalty inspected (late liability, failed-job liability, cancellation penalty) is accompanied by a standing or capacity consequence; no penalty-only path was established | `custom-job-market.ts:416-427`; `contractor-capacity.ts` | source-verified | Pass |
 
-## Trace
+## Notes
 
-- **Tool/schema:** read + accept/cancel/hire.
-- **Registration/availability:** reads `*`; mutations `M/A/E`.
-- **Handler:** `customJobStanding`, `applyCustomWorkStandingHit`.
-- **Engine mutation:** reputation/neighbour standing.
-- **Scheduler/Night caller:** settlement adjustments.
-- **Persisted state/invariants:** reputation records.
-- **Observation/alert:** `get_reputation` next enabling tool.
-- **Ledger/NAV:** standing hits can pair with a cash/liability posting.
-- **Source symbol:** `src/farmbench/engine/reputation.ts#adjustReputation`, `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit`.
-
-## Defects
-
-- **F26-03 (High):** because `daysLate`/`completed` are caller-supplied, the standing hit is also caller-controlled (a caller can report a clean, on-time job every time). See findings.
-- A cancelled contractor booking posts a penalty; whether the durable standing effect always accompanies it was not source-verified.
-
-## Verdict
-
-Partially functional: standing mechanisms exist and feed multipliers, but their inputs are caller-declared on the custom-job path.
+- Standing changes are state-backed and read back by the same tools the agent used before the job, so the loop is observable (source-verified).
+- A cancelled booking's penalty does not itself adjust reputation in the inspected path; it is a cash penalty with a capacity release. Recorded as an observation, not a finding, because cancellation is an intended exit.

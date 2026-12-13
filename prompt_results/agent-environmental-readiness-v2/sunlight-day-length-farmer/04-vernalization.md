@@ -1,52 +1,48 @@
-# Stage 4 — Vernalization
+# Stage 4 - Vernalization
 
-Do winter/requirement crops accumulate vernalization days and gate stem
-extension until satisfied?
+Do winter/requirement crops accumulate vernalization hours and gate stem extension until
+satisfied?
 
-## What is supposed to happen
+**Status: the gate works; the payoff is unreachable in a one-year run (L-1).**
 
-`lat.md/crops.md` → "Crop development": winter crops accumulate chilling hours
-and remain vegetative until the requirement is met; a warm autumn should be
-diagnosable rather than a silent stall.
+## Source trace
 
-## What the code does
-
-- `src/farmbench/engine/phenology.ts#vernalizationProgress(chillingHours, required)`
-  returns `clamp(chillingHours/required, 0, 1)`.
-- `src/farmbench/engine/phenology.ts#vernalizationSatisfied` gates on `>= 1`.
-- `src/farmbench/engine/phenology.ts#stageForStandGdd` (lines 588-613) returns
-  `'vegetative'` when a vernalizing stand is not satisfied and the GDD ladder
-  would otherwise report flowering/grain_fill/mature.
-- Chilling hours accumulate on the night tick in
-  `src/farmbench/engine/agronomy.ts#createAgronomySystem` (vernalizationHoursDelta
-  at ~1996-2003), full rate below `CHILLING_SOIL_TEMP_C = 7`, else 0.15.
-- Required hours: `src/farmbench/engine/agronomy.ts#WINTER_WHEAT_CHILLING_HOURS = 600`
-  and `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS = 600`.
+- Requirement: `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`
+  (600) and `src/farmbench/engine/agronomy.ts#WINTER_WHEAT_CHILLING_HOURS` (same value).
+- Accumulation: on Night ticks the agronomy pass credits
+  `nightChillHoursForSoilTemp` - 24 h when soil is below
+  `chill-photoperiod.ts#CHILLING_SOIL_TEMP_C` (7 C), otherwise
+  `24 * WARM_NIGHT_CHILL_SHARE` (0.15, i.e. 3.6 h). The value is persisted on
+  `stand.vernalizationHours` and is irreversible per the comment in
+  `agronomy.ts#chillingHoursSincePlanting`.
+- Progress: `phenology.ts#vernalizationProgress` clamps `hours / required` to 0..1;
+  `#vernalizationSatisfied` is true at 1.
+- Gate: `phenology.ts#stageForStandGdd` maps a candidate stage back to `vegetative`
+  while vernalization is unsatisfied and the candidate is flowering, grain fill or
+  mature. `effectiveGddForDay` also multiplies thermal GDD by the progress fraction,
+  so an unsatisfied winter crop accumulates only the vernalized share.
+- Observation: the field block publishes `vernalizationFraction`.
+- Fallback: `agronomy.ts#chillingHoursSincePlanting` is an elapsed-day proxy using
+  today's soil temperature, used only when `vernalizationHours` is undefined
+  (`??`, and 0 is defined, so modern stands never use it).
 
 ## What works
 
-- The gate is real: a winter stand cannot report flowering/maturity until
-  `vernalizationSatisfied`, and field status publishes the progress so a warm
-  autumn is diagnosable (`lat.md/phenology` via `crops.md`).
-- The persisted counter takes over from the elapsed-day proxy once night ticks
-  have run.
+- Chill is persisted daily, warm nights count less, and the flowering/maturity gate is
+  enforced in one place.
+- A warm autumn shows as a stalled stand with a diagnosable fraction rather than an
+  unexplained label.
 
-## Gaps for an AI agent
+## Gap (L-1)
 
-- **Duplicate constant.** `600` is defined twice (`agronomy.ts:256`,
-  `phenology.ts:134`). The Sync comment acknowledges it, but a change to one
-  silently desynchronizes the gate from the accumulation (finding S-04).
-- **No per-tick stage cap.** GDD keeps accruing while the stand is held at
-  `vegetative`; once chilling is satisfied, `stageForStandGdd` returns the
-  GDD-ladder stage directly, so a stand can skip from vegetative to grain_fill
-  or mature in a single tick, bypassing stage-sensitive stresses (heat, pest,
-  water Ky) that only apply in the intermediate stages (finding S-05).
-- Vernalization only applies to the `long_day` response class
-  (agronomy.ts:1143-1169), so a winter crop typed otherwise never accrues.
+Winter wheat is the only crop with `vernalization_included: true`. Its catalog
+planting window is Aug 25-Oct 5 and its harvest window is Jul 5-20 with
+`year_offset: 1` (`src/farmbench/catalog/data/crops/winter_wheat.json`), and its GDD
+target is 1650. A season that starts on Jan 1 and ends Dec 31 can plant it in the
+fall but never reaches next July's harvest. The vernalization and photoperiod gates
+are therefore observable but cannot pay off inside the scored horizon, and there is no
+light-driven counterfactual test that would show what the gate is worth.
 
-## Fix direction
+## Verdict
 
-- Import the single `VERNALIZATION_REQUIRED_CHILLING_HOURS` in agronomy instead
-  of redefining `WINTER_WHEAT_CHILLING_HOURS`.
-- Advance at most one stage per tick when the gate opens, or apply the missed
-  stage-sensitive stresses retroactively.
+Functional gate, unreachable payoff. See L-1 for the horizon fix.

@@ -1,25 +1,37 @@
 # Stage 7 - Observation and alerts
 
-## Verdict: partially functional
+The observation and alert surfaces must disclose capacity, due dates, fines and the next enabling tool.
 
-The MMP readiness observation and the overdue alert disclose cadence and
-penalty, but the alert clears once the penalty is posted while the fee remains
-unpaid.
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Surface | Payload | Enabling tool | Source | Evidence |
-| --- | --- | --- | --- | --- |
-| `observe.ts` manure readiness | `planFiled`, `annualUpdateDue`, `annualUpdateOverdue`, `overduePenaltyCents`, record count | `get_mmp_status` | `observe.ts:2823-2863` | source-verified |
-| `manure:mmp_overdue` alert | overdue years + penalty | `file_report` | `manure-storage.ts:1180-1189` | source-verified |
-| `MMP_ANNUAL_UPDATE_LATE` notice | penalty per year | `file_report` | `observe-alerts.ts:3359` | source-verified |
-| `manage_manure action:status` | `mmpCadence` view | n/a | `registry/manure-storage.ts:166` | source-verified |
+| Gate | Status | Evidence class | Exact source evidence |
+| --- | --- | --- | --- |
+| Capacity and freeboard alerts | Pass | source-verified | `manureAlerts` near-capacity and freeboard rows with `enablingTool: manage_manure` (`src/farmbench/engine/manure-storage.ts:1150-1213`) |
+| MMP overdue alert with fine amount | Pass | source-verified | `mmpCadenceView` alert names years, cents and `file_report` (`:1224-1243`) |
+| Cured/turn-due compost alerts | Pass | source-verified | `:1245-1266` |
+| Waste collection due | Pass | source-verified | `src/farmbench/engine/waste-system.ts#wasteCollectionDue`; `get_waste_status` (`src/farmbench/tools/registry/operations.ts:71-...`) |
+| Observation integration | Pass | source-verified | `src/farmbench/engine/observe.ts#buildObservation`; manure alerts enter the tail via `src/farmbench/engine/observe-views.ts:4406` |
+| Deadlines in the observation | Pass | source-verified | Compliance rows from `src/farmbench/engine/compliance.ts#complianceRequirements` (`lat.md/compliance-trade.md#Compliance filings`) |
+| Notice to enabling tool mapping | Pass | source-verified | `src/farmbench/engine/observe-alerts.ts:3907-3909` (MMP/construction -> `file_report`) |
+| Caller-supplied schedule cannot replace authority | Pass | source-verified | `get_waste_status` discloses the persisted `lastCollectionDay` authority (`lat.md/environmental-systems.md#Waste handling`) |
 
-## Trace
+## Full trace
 
-- `mmpCadenceView` excludes a due year once `mmp_penalized:<year>` is present
-  (`manure-storage.ts:1277`), so after the Night penalty the alert disappears
-  even though `lastAnnualFeePaidYearIndex` is unchanged -> MP-03.
-- `get_mmp_status` explicitly reports `externalSubmission: 'not_performed'` and
-  `filingWorkflow: 'simulation_recorded_unverified'`, so the agent is told the
-  filing is simulated.
+- **Public tool/action:** `get_observation`, `get_mmp_status`, `get_waste_status`, `manage_manure` status.
+- **Handler:** observation builders and status entries.
+- **Mutation:** none (read).
+- **Night caller:** the observation is rebuilt each round; alerts derive from persisted state.
+- **Observation:** manure capacity/freeboard/reconciliation, MMP overdue, compost rows.
+- **Ledger effect:** none.
+- **Source symbols:** `manureAlerts`, `mmpCadenceView`, `wasteCollectionDue`, `buildObservation`.
+- **Evidence class:** source-verified.
+
+## Analysis
+
+Every alert row in this entity carries a severity and an enabling tool, and the overdue MMP row publishes the money at stake. The alert set is derived from persisted state, so it survives ticks and cannot be spoofed by a caller.
+
+## Stage findings
+
+None.

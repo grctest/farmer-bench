@@ -1,7 +1,24 @@
-# Gate 9 — Settled and durable
+# Gate 9 - Settled and durable
 
-Verdict: **Partially verified**.
+Feed/milk removal, repair, dump, receivables, liabilities and NAV post once and
+survive snapshots, replay and year rollover.
 
-Milk settlement and dump losses are computed by `milkSettlementValueCents`/`dumpedMilkLossCents` (`src/farmbench/engine/dairy-operations.ts`) and posted through the ledger; repair posts one `repairs`/`cash` entry (`tools/registry/machinery-repair.ts:346-372`). NAV is `computeNav` (`engine/scoring.ts:777`).
+## Once-only evidence (source-verified)
 
-Duplicate scheduler completion / replay idempotency for milk and health was not traced; no double-post is proven or disproven.
+- Balanced ledger postings with monotonic ids; once keys for fire/spill/repair.
+- TMR lot id derives from year/day/posting count; component inventory is removed
+  with proportional value once per mix.
+- Full tank dump posts once at Night with a per-herd/day notice id.
+- Parlour calibration notice id is per year/day.
+- Milk sale consumes the lot once through `consumeInventoryQuantity`.
+- Withdrawal and treatment records gate sale once until expiry.
+
+## Not verified
+
+Replay and year-boundary identity were not executed. Source once-key design
+present; a fixed-seed replay of mix -> feed -> collect -> dump is recommended
+before ranking.
+
+## Verdict
+
+Source-level single-posting holds. Runtime: not re-probed.

@@ -1,38 +1,52 @@
-# The phase-wake farmer
+# Phase-wake audit
 
-Audit of the narrow slice: **multi-day sleep wakes only for configured critical alerts.**
+Prompt source: `prompts/extra-prompts/observability/07-phase-wake-farmer.md`.
+Lens: multi-day sleep wakes only for configured critical alerts, and the quiet
+day hint never claims quiet while a warning is present.
 
-- Prompt: `prompts/extra-prompts/observability/07-phase-wake-farmer.md`
-- Fixed setup: seed 42 (probe would use `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe; no `bun test`/check chain/`lat` CLI). Evidence is source-verified.
+## Method
 
-## Overall verdict
+Source-only audit. Per `prompt_results/_rerun/RULES.md` no app run, dispatcher
+probe, live provider, test suite or full check chain was executed; findings
+cite `file#symbol` with their caller chain and runtime behaviour is marked
+**not re-probed**. Docs read: non-test `lat.md` only
+(`runner-internals.md#Phase control and reflection`,
+`engine-support.md#Zones and spatial readers`) plus `README.md`.
 
-**Partially functional.** The wake helpers are live and correctly consulted by the multi-day sleep path: `interrupt:'critical'` wakes for critical zone/pen alerts or an active withdrawal, `interrupt:'none'` never wakes, and single-phase sleeps never consult the list. The gaps are breadth: the `critical` interrupt covers only zone/pen/withdrawal alerts, and `quietDayHint` only inspects zone alerts, so a high-severity non-zone alert can coexist with a "Quiet day" hint.
+## Verdict
 
-**Enhancement pass:** original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new. The corrected finding is F07-3 (the canonical terminal-status constant moved to `observe-views.ts:31` and now has a third copy in `phase-advance.ts:32`); the new finding is NEW-01 (`wake_in_days: 1` is advertised as a one-day sleep but is a single phase advance). Runtime not re-probed.
+PASS WITH FINDINGS. The wake path is live and correctly wired: the sleep tool
+previews wake triggers, `advanceSleepDays` consults the same helpers at the
+start and at each morning, `interrupt: 'none'` never wakes, single-phase
+advances never consult the list, and bankruptcy wakes. The narrowness is the
+problem: only zone/pen/withdrawal alerts can wake, the withdrawal alert fires
+on treatment records that may be long expired, and `quietDayHint` only looks at
+zone alerts and near deadlines.
 
-## Technical vs economic result
+Severity counts: **3 Medium, 2 Low** (5 findings).
 
-- **Technical:** wake wiring is real, not cosmetic; the filter is narrower than an agent would infer from "critical".
-- **Economic:** out of scope for this lens; not re-probed.
+## Documents
 
-## Document index
+| File | Stage |
+| --- | --- |
+| `stage-01-tool-exposure.md` | 1. Tool exposure |
+| `stage-02-critical-ids.md` | 2. Critical ids |
+| `stage-03-zone-wake-alerts.md` | 3. Zone wake alerts |
+| `stage-04-wake-decision.md` | 4. Wake decision |
+| `stage-05-interrupt-modes.md` | 5. Interrupt modes |
+| `stage-06-quiet-hint.md` | 6. Quiet hint |
+| `stage-07-action.md` | 7. Action |
+| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
+| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
+| `verification.md` | Evidence trail and environment limitations |
 
-| File | Stage (prompt §3) |
-|---|---|
-| [stage-01-tool-exposure.md](./stage-01-tool-exposure.md) | 1 Tool exposure |
-| [stage-02-critical-ids.md](./stage-02-critical-ids.md) | 2 Critical ids |
-| [stage-03-zone-wake-alerts.md](./stage-03-zone-wake-alerts.md) | 3 Zone wake alerts |
-| [stage-04-wake-decision.md](./stage-04-wake-decision.md) | 4 Wake decision |
-| [stage-05-interrupt-modes.md](./stage-05-interrupt-modes.md) | 5 Interrupt modes |
-| [stage-06-quiet-hint.md](./stage-06-quiet-hint.md) | 6 Quiet hint |
-| [stage-07-action.md](./stage-07-action.md) | 7 Action |
-| [stage-08-evidence-settlement.md](./stage-08-evidence-settlement.md) | 8 Evidence and settlement |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings |
-| [verification.md](./verification.md) | Evidence, queries, limits |
+## Key source anchors
 
-## Design sources
-
-- `lat.md/runner-internals.md#Phase control and reflection` (lines 15-21): `parseSleepRequest`, `criticalAlertIds`, `MAX_END_DAY_TRANSITIONS`.
-- `lat.md/engine-support.md#Zones and spatial readers` (lines 67-73): `shouldWakeEarlyForAlerts` and `quietDayHint` semantics.
+- `src/farmbench/runner/phase-controller.ts#criticalAlertIds` (line 73),
+  `#parseSleepRequest` (line 53), `#MAX_END_DAY_TRANSITIONS` (line 26)
+- `src/farmbench/engine/realism/zone-observation.ts#criticalWakeAlerts`
+  (line 89), `#shouldWakeEarlyForAlerts` (line 98), `#quietDayHint` (line 111)
+- `src/farmbench/runner/phase-advance.ts#advanceSleepDays` (line 294)
+- `src/farmbench/tools/registry/clock.ts` (sleep tool, preview at 66-90; hint at
+  98-105)
+- `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` (line 544)

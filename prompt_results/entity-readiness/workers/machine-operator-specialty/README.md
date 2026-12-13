@@ -1,28 +1,32 @@
-# Machine operator (`machine_operator`) audit index
+# Machine operator specialty readiness audit
 
-**Entity:** `machine_operator` production specialty ("Field and harvest machinery").
-**Overall verdict:** Partially functional -> Partially functional (enhancement pass: verdict retained; basis corrected).
-**Technical support:** Partially functional. The specialty, the operation mapping, the
-qualification predicate, engine-hour service intervals, cold-start wear/upset, lay-up state, fuel
-reserve gates, header/crop-scope checks and combine-setting loss all exist and are consumed.
-Correction: the scheduler grounds machines below condition 40 via `machineGrounded`
-(`GROUNDED_CONDITION = 40`), and overdue service is a hard `DUE_SERVICE` binding gate; the two
-original Medium/Low findings claiming otherwise are invalidated. One Medium defect remains: the
-generic `assign_task` path enforces the specialty only for `stockperson` (NEW-01).
-**Economic result:** Not verifiable from source alone. No fixed-seed 365-day run was performed
-(runtime not re-probed).
-**Enhancement pass:** 3 original findings re-checked: 1 confirmed, 0 corrected, 2 invalidated
-(MO-01, MO-03), 1 new (NEW-01, Medium). See
-[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
+Entity: the `machine_operator` production specialty ("Field and harvest machinery", `minSkill
+0.6`) - the field and harvest capacity of a hired worker: operation mapping, machine binding,
+engine hours and service, condition and grounding, cold start and lay-up, fuel reserve,
+trafficability, combine/header setup, and contractor fallback.
 
-**Evidence setup:** seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. No dispatcher probe was authorized.
+**Overall verdict: Fully functional** (technical support). Economic result **not
+demonstrated**.
 
-## Files
-- [stage-identity-and-qualification.md](stage-identity-and-qualification.md) — stages 1, 3
-- [stage-assignment-and-scheduling.md](stage-assignment-and-scheduling.md) — stages 2, 4, 5
-- [stage-workforce-and-safety.md](stage-workforce-and-safety.md) — stages 6, 7, 8
-- [stage-machine-discipline.md](stage-machine-discipline.md) — stages 9, 10, 11
-- [stage-contractor-failures-economics.md](stage-contractor-failures-economics.md) — stages 12, 13
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- Technical support: **Fully functional.** The specialty is the single gate for every mapped
+  operation, the shared `machineCapabilityVerdict` refuses grounded, laid-up, cold, dry, overdue,
+  undelivered and wrong-field machines with specific codes and enabling tools, engine hours and
+  100 h service are persisted, combine settings and header scope persist real harvest loss, and a
+  rejected activation consumes no fuel or engine hours.
+- Economic result: **Not demonstrated.** No fixed-seed 365-day season was run.
+
+Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
+**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
+
+Stages: [01](stage-01-identity-reachability.md) · [02](stage-02-best-worst-conditions.md) ·
+[03](stage-03-skill-qualification-training.md) · [04](stage-04-scheduling-capacity-fatigue.md) ·
+[05](stage-05-task-assignment-review-delegation.md) · [06](stage-06-payroll-morale-retention.md) ·
+[07](stage-07-safety-ppe-health.md) · [08](stage-08-performance-coaching-autonomy.md) ·
+[09](stage-09-engine-hours-service-condition.md) ·
+[10](stage-10-cold-start-layup-fuel-trafficability.md) ·
+[11](stage-11-combine-header-losses.md) · [12](stage-12-contractor-fallback.md) ·
+[13](stage-13-failures-economics-invariants.md)
+
+Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+Finding counts: **0 Critical · 0 High · 0 Medium · 5 Low** (MO-01..MO-05).

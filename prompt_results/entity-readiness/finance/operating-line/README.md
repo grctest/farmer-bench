@@ -1,29 +1,44 @@
-# Operating line of credit — FarmBench entity audit
+# Operating line of credit - individual-entity audit (fresh run)
 
-**Entity:** `operating line` (Operating line, a revolving short-term credit line).
-**Overall verdict:** **Partially functional** -> **Partially functional** (enhancement pass; verdict unchanged)
-**Technical support:** Partially functional — draw, repay, Night interest accrual, day-275 rollover, covenant checks, lien/pledge gates, standing pricing and default memory are wired in current source. Observation of the line position itself and the interest bookkeeping are incomplete (see findings). The enhancement pass also found a permanent `no_new_debt` covenant marker and an inaccurate repayment echo.
-**Economic result:** **Not evidenced.** No fixed-seed run was executed (a dispatcher probe is not authorized here), so no profitability claim is made. Only source-derived structure was checked.
-**Runtime:** not re-probed.
+Entity: `operating line` - revolving short-term credit line (opening tier cap
+5,000,000c, prime 8.0%, emergency micro cap 500,000c). Prompt:
+`prompts/plan-prompt/finance-01-operating-line.md`.
 
-**Enhancement pass:** 4 confirmed / 1 corrected / 0 invalidated / 2 new (all source-verified).
+## Verdict
 
-## Fixed evidence setup
+- Overall: **Partially functional**.
+- Technical support: **Partial** - draws, repayments, nightly interest, the
+  day-275 rollover, covenants, lien gates, standing-priced terms, observation and
+  NAV are live. The status tool does not publish the line's own borrowing rate,
+  the Night cash-cover draw ignores the persisted lender package ceiling that the
+  draw tool enforces, and a zero-effect repayment reports OK.
+- Economic result: **Not established** - no fixed-seed 365-day run was executed
+  (source-only audit; runtime not re-probed).
 
-- Seed **42**, current ruleset, opening scenario **"standard diversified farm"**, horizon **365 days**.
-- Evidence is **source-verified** unless labelled otherwise. No `bun test`, check chain, model provider, lat CLI or harness was run.
-- Semantic doc search was not used; design docs were read directly.
+## Persona record
 
-## Files
+| Item | Value |
+| --- | --- |
+| Seed | `audit-ol-1` (framing only; no run) |
+| Ruleset | `standard` |
+| Opening scenario | default opening: 40-acre lease, operating line 5,000,000c, debt 0, cash from `STARTING_CASH_CENTS` |
+| Horizon | 365 days |
 
-- [stage-1-3-terms-opening-pricing.md](stage-1-3-terms-opening-pricing.md) — identity/terms, opening & eligibility, pricing math.
-- [stage-4-6-nightly-gates-standing.md](stage-4-6-nightly-gates-standing.md) — Nightly life/deadlines, cross-instrument gates, reputation.
-- [stage-7-9-observation-failure-repeatability.md](stage-7-9-observation-failure-repeatability.md) — observation/alerts, failure modes, invariants & repeatability.
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios.
-- [verification.md](verification.md) — what was verified, what was not, queries, evidence-class summary.
+## Stage index
 
-## Shape of the instrument (source-verified)
+| # | Stage | Document | Verdict |
+| --- | --- | --- | --- |
+| 1 | Identity and terms | [stage-01-identity-terms.md](stage-01-identity-terms.md) | Partial |
+| 2 | Opening and eligibility | [stage-02-opening-eligibility.md](stage-02-opening-eligibility.md) | Pass |
+| 3 | Pricing and settlement math | [stage-03-pricing-settlement.md](stage-03-pricing-settlement.md) | Partial |
+| 4 | Nightly life and deadlines | [stage-04-nightly-life-deadlines.md](stage-04-nightly-life-deadlines.md) | Partial |
+| 5 | Cross-instrument gates | [stage-05-cross-instrument-gates.md](stage-05-cross-instrument-gates.md) | Pass |
+| 6 | Reputation and standing | [stage-06-reputation-standing.md](stage-06-reputation-standing.md) | Pass |
+| 7 | Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Partial |
+| 8 | Failure modes and recovery | [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md) | Partial |
+| 9 | Profit, invariants and repeatability | [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md) | Not verifiable |
 
-- The line is not opened by a tool. `operatingLineCents` is part of the opening finance state and is only changed by the day-275 rollover freeze (`lender.ts:1126`). Drawing is `borrow_operating_line` (`tools/registry/finance.ts:329`) → `borrowOperatingLine` (`engine/finance.ts:273`); repayment is `repay_operating_line` (`tools/registry/finance.ts:437`) → `repayOperatingLine` (`engine/finance.ts:319`).
-- Night pricing is `interestAccrualNight` (`engine/finance/lending-night.ts:71`): prime `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:783`) + rating spread + step-up + package spread, scaled by a lender-standing factor, then `accrueInterest` (`finance.ts:367`).
-- Covenants, rollover, overdraft distress and failure finalization are the Night tail `covenantsNight` (`lending-night.ts:162`).
+## Findings
+
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High,
+2 Medium, 2 Low. Method: [verification.md](verification.md).

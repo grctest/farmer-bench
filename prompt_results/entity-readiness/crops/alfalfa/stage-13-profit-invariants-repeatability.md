@@ -1,42 +1,39 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13 - Profit, invariants and repeatability
 
-**Stage question:** Can a fixed-seed 365-day alfalfa year be reconciled through seed, inputs, four graded cuts, receivables, inventory and NAV, with stand-age decay durable across seasons and guard paths failing safely?
+**Stage verdict: Partially functional technically; economic viability not established.**
+**Evidence basis:** source-only; runtime **not re-probed**. No fixed-seed 365-day run was executed.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Not verifiable | — |
-| Effective | Not verifiable | — |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass (invariants exist) | source-verified |
-| Repeatable & economical | Not verifiable | — |
+Reconcile a fixed-seed alfalfa year through seed (17.5 lb/ac), lime, P/K, crop protection, fuel, baling, freight, insurance and custom work, then through four graded cuts, receivables, inventory and NAV. The 6 t/ac x 15,000¢/t reference is a paper gross. Grade, rain damage, bale moisture and stand age must move the realised figure. A second and third season must prove `alfalfaStandAgeFactor` decay, the perennial stand persisting and the +2% rotation bonus to the following crop are durable, then guard paths must fail safely (late seeding, rain on the windrow, wet baling, aged stand).
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Tick pipeline | `src/farmbench/engine/tick.ts#runTick` | source-verified | confirmed |
-| Observation build | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | confirmed |
-| Ledger posting | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | confirmed |
-| Scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | confirmed |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
-| NAV helpers | `src/farmbench/engine/scoring-nav-helpers.ts` | source-verified | confirmed |
-| Paper gross 6 t/ac × 15,000¢/t = 90,000¢/ac | `alfalfa.json` | source-verified | paper only (not realised) |
-| Stand-age decay durable across years | `crop-quality.ts:592` | source-verified | logic confirmed, not run |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Reference is an illustration | `catalog/data/crops/alfalfa.json` (`6 t/ac`, `15000`, `spot_reference`) | source-verified |
+| Costs post | seed/fertiliser consumption, fuel/wear (`src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`), baling labour, haul, insurance, storage | source-verified |
+| Graded cuts and sale | `market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/forage.ts#baleForage` | source-verified |
+| NAV/scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` | source-verified |
+| Invariants across tick/year | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/tick.ts#runTick` | source-verified |
+| Perennial stand persists | perennial valuation branch in `crop-completion-harvest.ts`; four-year expiry in `crop-completion.ts:1818` | source-verified |
+| Stand-age decay | `crop-quality.ts#alfalfaStandAgeFactor` (-8%/yr, floor 0.65) | source-verified |
+| +2% rotation bonus to successor | `crop-quality.ts#refinedRotationQualityFactor`; reaches the successor's cumulative quality | source-verified |
+| Guard paths fail safely | late seeding (`finalPlantingCoverage`), rain on windrow (`advanceForageNight`), wet baling (`WET_BALING_COMBUSTION_RISK`), aged stand (factor + expiry) | source-verified |
+| Bankruptcy gate | `src/farmbench/engine/scoring.ts#bankruptcyReason` | source-verified |
 
-## Full trace
+## End-to-end trace
 
-`runTick` → agronomy Night → stand advance + storage decay → ledger charges → scoring/NAV → invariants. A full year would additionally route planting, cutting and sales through the dispatcher.
+- **Public tool/action:** the full season surface (`order_input`, `plant_field`, `manage_forage`, `harvest_field`, sale tools, `end_day`/`end_phase`).
+- **Schema/registration/availability:** per-domain groups; phase gating in `src/farmbench/tools/registry.ts#availableToolsForState`.
+- **Handler:** `invokeTool` dispatch.
+- **Engine mutation:** field, inventory, ledger, finance.
+- **Scheduler/Night caller:** `src/farmbench/engine/tick.ts#runTick`; scheduler, market and finance systems.
+- **Persisted state/invariants:** full `FarmState`.
+- **Observation/alert:** `buildObservation`.
+- **Ledger/NAV settlement:** `postLedgerEntry`; NAV in `scoreFarmRun`.
 
-## Source-verified specifics
+## Discrepancies and limits
 
-- The scoring/NAV and invariant machinery exists and includes inventory and liabilities.
-- Source arithmetic shows grade/rain/moisture/stand-age all move the realised figure away from the 6 t/ac × price paper gross.
-
-## Gaps
-
-- **No fixed-seed run was performed** (explicitly forbidden by the task), so technical repeatability and economic viability are **not verifiable**. This is the honest verdict, not a failure of the entity.
-- The 15,000¢/t catalog reference vs 20,000¢/t prompt reference changes the paper gross; see AF-ALF-L1.
+- **ALF-01/ALF-02** mean the four-cut annual assumption in `perennialStandValueCents` and yield division is not realizable; **ALF-03** over-penalizes aged stands. Economic claims are premature.
+- No run was executed, so no profitability, multi-season or terminal-state claim is made.

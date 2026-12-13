@@ -1,41 +1,46 @@
-# Stage 2 — Field conversion and structure
+# Stage 2 - Field conversion and structure
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does `convertFieldToEnergy` refuse an occupied field, post capital and the 10% decommission liability, create the structure with the `energyUse` seam, and post nothing on failure?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | One entry; schema admits `wind` via the enum. |
-| Reachable | Pass | source-verified | Handler guards only. |
-| Executed | Pass | source-verified | Synchronous posts and writes. |
-| Effective | Pass | source-verified | Field seam and structure written. |
-| Observable | Pass | source-verified | Rejections name recovery tools; site visible in status. |
-| Settled & durable | Pass | source-verified | Persisted on field, structures and diversified state. |
-| Repeatable | Pass | source-verified | Repeat → `ALREADY_CONVERTED`. |
+Does `convertFieldToEnergy` for `wind` refuse an occupied field, post capital and the 10% liability once, create the structure and `energyUse`, and leave state untouched on failure?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Crop-stand guard | `#convertFieldToEnergy` 583-589 | source-verified | `FIELD_HAS_CROP` + `terminate_crop`. |
-| Energy-use guard | 590-592 | source-verified | `ALREADY_CONVERTED`. |
-| Cap guard | 593-596 | source-verified | `RECORD_CAP_EXCEEDED`. |
-| Capital post | 619-627 | source-verified | equipment debit / cash credit. |
-| Decommission 10% | 616-618, 628-644 | source-verified | losses / accounts_payable. |
-| Structure | 675-685 | source-verified | resale 60% capital; capacity in acres. |
-| `energyUse` seam | 660-668 | source-verified | Whole field. |
-| No post on failure | guards precede the first ledger call | source-verified | Confirmed. |
-| Occupancy completeness | only `cropStand` and `energyUse` | source-verified | **Gap:** perennial/pond/enterprise not checked. |
-| Staging | quote clamps acres; seam is whole-field | source-verified | **Gap:** whole field consumed. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `convert_field_to_energy` (`markets`, `M/A/E`), order 131 (`diversification.ts:188`). |
+| Schema | Closed hand-written schema: `technology`, `fieldId`/`field_id`, `acres`, `dry_run` (`:199-227`). |
+| Handler | `:228-255`; `acres` forwarded only when a finite number. |
+| Engine | `convertFieldToEnergy` (`diversified-enterprises.ts:639-801`). Guards: `cropStand` -> `FIELD_HAS_CROP` + `terminate_crop` (`:651`); `energyUse` -> `ALREADY_CONVERTED` (`:658`); cap (`:662`); cash -> `INSUFFICIENT_FUNDS` + `borrow_operating_line` (`:668`); once-key replay (`:704-712`). |
+| Postings | Capital `equipment`/`cash` under `energy-capital:<lifecycle>` (`:713-722`); decommission `losses`/`accounts_payable` = `round(capital x 0.1)` under `decommission-book:<lifecycle>` (`:723-740`). Wind 1 acre: capital 1,400,000c, liability 140,000c, structure resale 840,000c. |
+| Persisted state | `field.energyUse` (`:741-749`); structure `{ id, capacity: acres, capacityUnit: 'acres', condition: 100, resaleValueCents: 840,000 }` (`:756-766`); site row with `capacityKw = round(acres x 6)`, `performanceRatio: 0.35` (`:687-701`). |
+| Invariants | `assertDiversifiedState`: cap, field exists, capacity <= 10,000 kW, PR <= 1, non-negative meter fields (`invariants-extra.ts:245-302`). |
+| Observation | `get_enterprise_status` site rows; energy profit lever. |
+| Ledger / NAV | Two balanced postings; cash re-derived from the ledger; structure and payable reach NAV (stage 7). |
+| Exact symbols | `convertFieldToEnergy`, `energyConversionQuote`, `DIVERSIFIED_DECOMMISSION_SHARE`, `nextDiversifiedAssetId`, `decommissionBookingOnceKey`. |
 
 ## Trace
 
-`convert_field_to_energy` → schema → handler → `convertFieldToEnergy` → guards → quote → two ledger entries → `EnergySite` + `structures[]` + `field.energyUse` → `assertStateInvariants` (`assertDiversifiedState`).
+1. `energyConversionQuote` clamps `acres` to `[1, fieldAcres]` (`:186-193`) and derives capital/revenue from the catalog.
+2. All refusals precede postings; a refusal returns the original state.
+3. On success the field seam, structure and site are written together; agronomy skips crop development on `energyUse` (`agronomy.ts:1302`).
+4. A second conversion of the same field is refused by `energyUse`; a ledger replay is refused by the once keys.
 
-## Source-verified specifics and gaps
+## What holds
 
-- Same code path as solar, so the same two conversion gaps apply to wind: incomplete occupancy guard (EN-WIN-03) and whole-field staged conversion.
-- Failed conversions return before any ledger post; repeat calls are rejected, never double-charged.
+- Once-only capital and liability postings; balanced ledger.
+- Replay-safe, non-destructive refusals.
+- Real structure seam that NAV and the sale guard both see (`structures.ts:119-128`).
+
+## Gaps
+
+- Occupancy is under-guarded: `perennialBlock`, `enterpriseUse`, fish pond, pasture lease, `intercrop`, `protectedStructure` are not checked, and `enroll_land_enterprise` accepts energy fields (`land-enterprises.ts:760`). EN-WIN-01.
+- Staged conversion (`acres` < field size) still writes whole-field `energyUse`. EN-WIN-02.
+- Reconversion after divestiture can collide with retired once keys (EN-WIN-12).
+
+## Finding links
+
+EN-WIN-01 (Medium), EN-WIN-02 (Medium), EN-WIN-12 (Low).

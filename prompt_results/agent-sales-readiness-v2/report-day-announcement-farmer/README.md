@@ -1,49 +1,29 @@
-# Report-day-announcement farmer audit
+# Report-day-announcement farmer readiness
 
-Entity: an AI agent playing a full 365-day FarmBench season whose only edge is
-trading the four fixed market-report days (bounded seeded price steps).
+Lens: four fixed report days with bounded price steps should give the agent a tradable announcement effect.
 
-Fixed evidence setup: seed `42`, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
+Fixed evidence setup (recorded, never executed in this audit): seed `42` (the prompt suggests `--seed 1`; `42` is kept for batch consistency), ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime is **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional -> Partially functional** (headline unchanged; `F02-1` and `F02-5` were
-re-graded, `F02-4` was invalidated and one new Low finding was added).
+**Fully functional** (technical support) with Low findings; **economic result not verifiable** from source alone.
 
-## Enhancement pass
-
-Re-verified every finding against current source (no runtime probe; seed 42 setup kept as
-historical context). Counts: **confirmed 2 / corrected 2 / invalidated 1 / new 1**.
-`F02-1` High -> Medium (the report step is capturable for a full day, not dead), `F02-5`
-Medium -> Low (documentation gap, not a broken mechanic), `F02-4` invalidated (the alert filter
-and message compute the same year-anchored difference). New: `NEW-01` (the Night report step
-overwrites the report day's recorded evening close). See `findings-and-fixes.md`.
-
-- Technical result: the four reports are published, the bounded step is
-  seeded and deterministic, `enableMarketRhythm` is a reachable tool action
-  *and* is stamped automatically by `createSession`, and `advanceMarketRhythmNight`
-  has a live Night caller in `createFinanceSystem`.
-- Economic result: weak. The report step is written into `pricesCents` only.
-  The next evening close recomputes from `basePricesCents` and discards it, so
-  the "announcement effect" does not persist in the price path. It is a transient
-  overlay: tradable for about a day through `M/A/E` outlets, not a persistent
-  announcement.
+- **Technical support: Fully functional.** The four report days, bounded seeded steps, Night application into both the quoted and base prices, session-default enabling, observation and the engine-quote sale chain all exist in source. The remaining findings are timing/observability/evidence polish, not a broken loop.
+- **Economic result: Not verifiable from source alone.** No run was executed, so realized report-day proceeds are unproven.
 
 ## Files
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-rhythm-enabling.md](stage-2-rhythm-enabling.md)
-- [stage-3-report-schedule.md](stage-3-report-schedule.md)
-- [stage-4-bounded-step.md](stage-4-bounded-step.md)
-- [stage-5-nightly-advance.md](stage-5-nightly-advance.md)
-- [stage-6-finance-path.md](stage-6-finance-path.md)
-- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
-- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- [stage-1-orientation.md](./stage-1-orientation.md)
+- [stage-2-rhythm-enabling.md](./stage-2-rhythm-enabling.md)
+- [stage-3-report-schedule.md](./stage-3-report-schedule.md)
+- [stage-4-bounded-step.md](./stage-4-bounded-step.md)
+- [stage-5-nightly-advance.md](./stage-5-nightly-advance.md)
+- [stage-6-finance-path.md](./stage-6-finance-path.md)
+- [stage-7-caller-price-rejection.md](./stage-7-caller-price-rejection.md)
+- [stage-8-settlement-evidence.md](./stage-8-settlement-evidence.md)
+- [findings-and-fixes.md](./findings-and-fixes.md)
+- [verification.md](./verification.md)
 
-## Design docs consulted
+## Finding summary
 
-`lat.md/events-markets.md`, `lat.md/information-programs.md`,
-`lat.md/marketing-channels.md`, `README.md`.
+Critical 0 / High 0 / Medium 0 / Low 5 (F02-2, F02-5, NEW-01, RD-04, RD-05). F02-1 and F02-3 are resolved in current source; F02-4 remains invalidated and is not re-reported.

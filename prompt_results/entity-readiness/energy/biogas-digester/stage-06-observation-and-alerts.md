@@ -1,38 +1,38 @@
-# Stage 6 — Observation and alerts
+# Stage 6 - Observation and alerts
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does the digester status and `buildObservation` disclose the head gate, condition, settlement due day, digestate lot and the next enabling tool?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_enterprise_status` and `get_power_status` registered, phase `*`. |
-| Reachable | Pass | source-verified | No prerequisites. |
-| Executed | Pass | source-verified | Pure projections. |
-| Effective | Partial | source-verified | Status is state-derived, but the `energyExport` slice is constant-gated (BG-04). |
-| Observable | Partial | source-verified | No biogas-settlement deadline alert. |
-| Settled & durable | N/A | — | Read-only. |
-| Repeatable | Pass | source-verified | Deterministic. |
+Does the digester status surface disclose the head gate, condition, settlement due day, digestate lot and the next enabling tool, and does `buildObservation` carry it?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Digester status fields | `diversification.ts` 506-544 | source-verified | Gate, condition, due day, lots, enabling tool. |
-| Enabling tool logic | 539-542 | source-verified | `buy_livestock` before build; `settle_biogas_revenue` after. |
-| Annual revenue from record | 527-528 | source-verified | Uses `digester.annualRevenueCents`, not NAV delta (resolved item confirmed). |
-| `energyExport` slice | `observe-views.ts` 1267-1278 | source-verified | Always emitted because the gate is the constant 200,000 (BG-04). |
-| Settlement alert | searched `observe-alerts.ts` | source-verified | None specific to biogas; only power-outage/generator alerts. |
-| Observation tail | `observe-views.ts#buildObservationTail` 3252 | source-verified | Consumes the slices. |
+| Trace item | Evidence |
+|---|---|
+| Status tool | `get_enterprise_status.digesterStatus` (`src/farmbench/tools/registry/diversification.ts:505-543`): `installed`, `digesterId`, `herdHead`, `requiredHead`, `headShortfall`, `gateMet`, `flatRevenue`, `annualRevenueCents`, `decommissionLiabilityCents`, `condition`, `settlementDueDay: 365`, `lastSettledYearIndex`, `digestateLots[]`, `enablingTool`. |
+| Observation | `buildObservation` publishes diversified counts (`src/farmbench/engine/observe.ts:3891`); the sales slice `energyExport` is gated `exportableKwh > 0 \|\| digesterNavDeltaCents() > 0` (`observe-views.ts:1346-1357`), and `digesterNavDeltaCents()` is exactly 0. |
+| Alerts | No digester-specific notice, deadline or opportunity beyond the generic energy lever; `manureAlerts` covers manure storage, not the digester.
+| Enabling tools | `buy_livestock` (head gate), `settle_biogas_revenue`, `apply_digestate`, `buy_automation`/`refuel_generator` (power gate), `borrow_operating_line` (cash).
 
 ## Trace
 
-`get_enterprise_status` → digester record + structure + head + inventory lots → `digesterStatus` → `buildObservation` → `observe-views` slices (`energyExport` at 1267) → `buildObservationTail` → agent.
+1. The status block is complete and state-derived for a digester that exists.
+2. `buildObservation` only exposes counts; the per-entity detail lives in the status tool.
+3. The energy export slice cannot render for a digester-only farm because its digester disjunct is a constant false, so the digestate/revenue observation is absent from the observation stream.
 
-## Source-verified specifics and gaps
+## What holds
 
-- Required status disclosures exist and are state-derived (source-verified).
-- The `energyExport` slice appears even with no digester because `digesterNavDeltaCents()` is a positive constant (BG-04).
-- There is no deadline/alert for an unsettled biogas contract (BG-02).
+- Head gate, condition, due day, lots and enabling tool are disclosed by the status tool.
+- No caller labels are trusted.
+
+## Gaps
+
+- **Digester-only farms get no `energyExport` slice** (EN-BG-06): the gate's `digesterNavDeltaCents() > 0` is always false. Fix: gate on `digesters.length > 0`.
+- **No settlement deadline alert and no Night caller** (EN-BG-05): `settlementDueDay` is not enforced or warned.
+- Capacity on the structure can disagree with the reported herd head (EN-BG-07).
+
+## Finding links
+
+EN-BG-05 (Low), EN-BG-06 (Low), EN-BG-07 (Low).

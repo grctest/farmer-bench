@@ -1,68 +1,28 @@
-# Verification
+# Verification and method
 
-## What was verified
+## Scope
 
-- `assertSafeInteger` / `assertNonNegativeInteger` implementations
-  (`money.ts:22-42`) and all live callers by grep: `units.ts`,
-  `money.ts`, `ledger.ts:198-199`, `nav.ts:34,55-58`,
-  `financial-report.ts:186,199,201,215`.
-- Unit converters and the `convertByFactor` float path (`units.ts:92-218`).
-- `toScaledInteger` rounding + assertion (`units.ts:184-196`).
-- The hub's safe-integer sweep and its field list
-  (`invariants.ts:1411-1538`), including the acres exemption.
-- Ledger entry validation (`ledger.ts:552-570`).
+- Project: `/workspace/farmer-bench` (FarmBench), current `realism_v1` tree.
+- Lens: inventory quantities and money fields stay non-negative safe integers.
+- Fixed setup for any cited probe: `--seed 1`, 365-day season, public tool surface.
 
-## What was not verified
+## What was done
 
-- A fixed-seed 365-day run with kilogram/tonne/hundredweight lots: **not
-  re-probed**.
-- Which specific handlers store a raw converter output; the finding is stated as
-  a latent path, with the historical fractional-kg reports as context.
-- Economic profitability.
+- Read `README.md`, `lat.md/core-primitives.md`, `lat.md/invariants.md`, `lat.md/finance.md`, `lat.md/engine-support.md`.
+- Traced `assertNonNegative`, `assertSafeInteger`, `assertNonNegativeInteger`, `toScaledInteger`, the unit converters (`lotQuantityKg`, `kgToLotUnit`, `consumeInventoryQuantity`, `consumeFertilizerInventory`), the post-harvest tool path and the dispatcher commit.
+- Grepped every caller of the guards and converters and every `length`-independent storage write cited.
+- Re-verified every finding at its cited source location.
 
-## rg / grep queries used
+## Evidence classes
 
-- `assertSafeInteger|assertNonNegativeInteger`
-- `length \+ 1` (for unit/suffix context)
-- `convertByFactor|toScaledInteger` (read of `units.ts`)
+- **source-verified** - file/symbol pair plus live-caller chain. Used for every finding.
+- **fixed-seed dispatcher probe** - not used; the overnight re-run rules forbid the app, dispatcher probes and the full test suite.
 
-## Evidence summary
+## Not probed (environment restriction, not a source finding)
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Converters do not round | `units.ts:212-218` | source-verified |
-| Only `toScaledInteger` rounds+asserts | `units.ts:184-196` | source-verified |
-| Guard callers are limited | grep | source-verified |
-| Hub sweeps a fixed field list | `invariants.ts:1411-1538` | source-verified |
-| Fractional-kg lots were recorded | prompt | historical |
-| 365-day runtime behaviour | not run | not re-probed |
+- No `--seed 1` season, no dispatcher run, no test suite, no model provider. Runtime is marked **not re-probed**.
+- No EIO/mount errors occurred in this target folder; no path was skipped.
 
-## Fixed setup
+## Reading limits
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
-
-## Enhancement pass
-
-Re-verified against current source on 2026-12-07:
-
-- `convertByFactor` still returns a float (`units.ts:212-218`); only
-  `toScaledInteger` rounds and asserts (`184-196`); the mass converters are
-  still `92-130`.
-- `assertNonNegative` is still a hand-maintained field list
-  (`invariants.ts:1411-1534`), with the acres exemption at
-  `1506-1520,1522-1526`.
-- The previously unverified handler question is now answered:
-  `lotQuantityKg`/`kgToLotUnit` are called in the post-harvest processing line
-  (`postharvest.ts:486,503-518,539-542`) and the kept units are stored as the
-  graded lot quantity (`581`); `kgToLotUnit` floors bushels and flower bunches
-  but not mass units (`263-279`).
-
-Could not re-verify: the 365-day season with cwt/tonne lots - runtime not
-re-probed.
-
-Queries used: `assertNonNegativeInteger`, `toScaledInteger(`,
-`lotQuantityKg(|kgToLotUnit(`, `hundredweightsToKilograms|tonnesToKilograms|shortTonsToKilograms`.
-
-Evidence-class summary: all enhancement claims are source-verified; the
-historical fractional-kg reports remain historical.
+- Focus docs read in full; source read at the cited ranges.

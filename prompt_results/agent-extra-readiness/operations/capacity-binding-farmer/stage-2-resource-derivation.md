@@ -1,40 +1,33 @@
-# Stage 2: Resource derivation
+# Stage 2 - Resource derivation
 
 Does `capacityResourcesForState` reflect the live state's real slots?
 
-## Evidence matrix
+## What works
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | Exported; used widely |
-| Reachable | Yes | Scheduler, dispatcher, tools |
-| Executed | Yes | Called per tick and per activation |
-| Effective | Yes | Slots follow payroll/fleet |
-| Observable | Yes | Capacity view |
-| Settled | Yes | Derived each use |
-| Repeatable | Yes | Pure |
+`capacityResourcesForState` (`src/farmbench/engine/scheduler/capacity.ts:362-427`) derives, not guesses:
 
-## Trace
+- `crew: 1 + employed` from workers actually on payroll (`:367-370,408`), with an `effectiveCrewHoursFactor` from onboarding, instruction clarity and fatigue (`:371-390,409`).
+- `machines` from the delivered, serviceable fleet minus grounded units; a farm with no machines falls back to `base` (`:391-413`).
+- `trucks` strictly from serviceable grain trucks (`:400-402,414-417`), never a phantom floor.
+- `nightLights` from the installed, powered lighting control (`nightLightsForState`, `:344-349,419`); `fatigueMultiplier`, `slipRisk`, `sleepDebt` from wellbeing (`:420-425`).
 
-- Implementation: `capacityResourcesForState`
-  (`src/farmbench/engine/scheduler/capacity.ts:326-389`).
-  - Crew = `1 + employed` (`capacity.ts:372`).
-  - Machines = serviceable delivered fleet minus grounded, or `base` only when the farm owns no
-    machines (`capacity.ts:355-377`).
-  - Trucks = serviceable trucks only (`capacity.ts:364-381`).
-  - Fatigue/slip/sleep-debt from wellbeing (`capacity.ts:382-387`).
-- Live callers: dispatcher `createSession` (`dispatcher.ts:395-398`, `1440`), scheduler
-  (`scheduler/index.ts:684,2089`), activation (`registry-work-order-activation.ts:154,1029`),
-  herd-work (`engine/herd-work.ts:210`), animal-care (`registry/animal-care.ts:174`), observe
-  views (`observe-views.ts:3633`).
-- Source symbol: `capacityResourcesForState` (`capacity.ts:326`).
-- Evidence class: source-verified.
+Live callers exist on both sides of the benchmark:
+- Tick dispatch: `runScheduler` (`src/farmbench/engine/scheduler/index.ts:700-704`, catalog-aware) and the scheduler system's capacity snapshot (`:2219-2223`).
+- Tools: `get_action_capacity` (`src/farmbench/tools/registry/scheduler.ts:199-204`), activation (`src/farmbench/tools/registry-work-order-activation.ts:152-155`), zone binding (`src/farmbench/tools/registry-work-order-zones.ts:274-277`), crop-order activation (`src/farmbench/tools/registry-work-orders.ts:2550-2553`), herd work and animal care (`src/farmbench/engine/herd-work.ts:210`, `src/farmbench/tools/registry/animal-care.ts:174,471`), observation gates (`src/farmbench/engine/observe-views.ts:1663,4667`), the dispatcher session/tool context (`src/farmbench/runner/dispatcher.ts:408,1460`), and `capacityTruthView` (`src/farmbench/engine/scheduler/capacity.ts:990`).
+- No published helper was found without a caller; the function is exported publicly through the engine barrels.
 
-## Verdict
+## What is broken or missing
 
-Functional with one caveat. No caller was found treating `DEFAULT_CAPACITY_RESOURCES` as a
-phantom floor for crew or trucks, but the machine branch does apply `base.machines` (1) to a
-real state whose fleet is empty (`capacity.ts:374-377`), contradicting
-`lat.md/scheduler.md#Capacity`'s "never a phantom slot"; see NEW-01 in
-[findings-and-fixes.md](findings-and-fixes.md). The slot is not bindable (activation requires an
-owned machine), so this is a misleading readout rather than a minted slot.
+- **`FB-04-01` (Low): catalog-aware and catalog-blind callers coexist.** `capacityResourcesForState` takes an optional `catalog` and excludes yard-only specialists when supplied (`:391-398`; `isYardOnlyMachine` `:316-333`). The tick dispatch passes `equipment` (`scheduler/index.ts:700-704`), `get_action_capacity` passes it (`registry/scheduler.ts:199-204`), but the dispatcher's session capacity and the activation/zone/observation callers do not (`runner/dispatcher.ts:408,1460`; `registry-work-order-activation.ts:152-155`; `registry-work-order-zones.ts:274-277`; `registry-work-orders.ts:2550-2553`; `observe-views.ts:1663,4667`). A yard-only `construct` implement thus inflates the tool-side machine count by one relative to dispatch.
+- `crew: 1 + employed` ignores unavailable workers at the resource level; availability is applied later by `availableOperatorIds`/`workerAvailable` (`scheduler/index.ts:1222,1924`), which is fine but means the raw `crew` count is not the usable count.
+
+## How to fix
+
+- Thread the equipment catalog through every `capacityResourcesForState` call (the dispatcher already has `session.run.catalog`; activation receives `catalog.equipment`).
+- Optionally make `catalog` required for state-derived callers, with an explicit `undefined` only for pure/no-state tests, so the parity gap cannot reappear.
+
+## Evidence
+
+- `src/farmbench/engine/scheduler/capacity.ts:316-333,362-427,990`; `src/farmbench/engine/scheduler/index.ts:700-704,2219-2223`; `src/farmbench/tools/registry/scheduler.ts:199-204`; `src/farmbench/tools/registry-work-order-activation.ts:152-155`; `src/farmbench/tools/registry-work-order-zones.ts:274-277`; `src/farmbench/tools/registry-work-orders.ts:2550-2553`; `src/farmbench/engine/observe-views.ts:1663,4667`; `src/farmbench/engine/herd-work.ts:210`; `src/farmbench/tools/registry/animal-care.ts:174,471`; `src/farmbench/runner/dispatcher.ts:408,1460`.
+- `lat.md/scheduler.md#Capacity`.
+- Runtime: not re-probed.

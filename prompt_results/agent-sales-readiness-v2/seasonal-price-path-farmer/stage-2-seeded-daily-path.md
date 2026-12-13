@@ -1,33 +1,30 @@
-# Stage 2 — Seeded daily path
+# Stage 2 - Seeded daily path
 
-Gate: **Fully functional**.
+Question: does `stepMarketPrices` produce a deterministic, mean-reverting path under a fixed seed across repeated runs?
 
-Does `stepMarketPrices` produce a deterministic, mean-reverting path under a
-fixed seed across repeated runs?
+## Verdict
+
+Fully functional. The step is a pure function of persisted state plus seed/day/phase/year, uses the stateless seeded RNG, and is idempotent within a day.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | none directly; driven by the markets TickSystem |
-| Handler | `stepMarketPrices` (`markets.ts:498-572`) |
-| Engine mutation | rewrites `pricesCents`, `basePricesCents`, `lastClose` (`markets.ts:566-571`) |
-| Scheduler/Night caller | `createMarketSystem` calls it every tick (`market-system.ts:341-347`); system registered at `systems.ts:207` |
-| Persisted state | `lastClose` makes the close idempotent within a day (`markets.ts:511-514`) |
-| Observation/alert | via `get_market_prices` |
-| Ledger/NAV settlement | none at this stage |
-| Source symbol | `src/farmbench/engine/markets.ts#stepMarketPrices` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Evening-only step | `markets.ts#stepMarketPrices` (574-590): returns state unless `phase === 'evening'` | source-verified | Pass |
+| Same-day idempotency | `lastClose` guard (588-590) | source-verified | Pass |
+| Seeded common shock | `normal(seed, 'markets', day, rngPhaseCoordinate(yearIndex,'evening','market','crop-index'), 0, 0, COMMON_DAILY_VOLATILITY)` (593-601) | source-verified | Pass |
+| Seeded per-crop shock | `normal(..., 'crop', crop, ...)` (623-631) | source-verified | Pass |
+| Stateless RNG | `core/rng.ts#uniform` is a pure hash of seed/stream/day/phase/index | source-verified | Pass |
+| Mean reversion | `DAILY_MEAN_REVERSION` 0.12; `deviation = 0.88 * priorDeviation + shocks` (632-633) | source-verified | Pass |
+| Log-normal shape | `target * exp(deviation - stationaryVariance/2)` (634-640) | source-verified | Pass |
+| Positive prices | `Math.max(1, Math.round(...))` (637-640) | source-verified | Pass |
+| Persisted result | Writes `pricesCents`, `basePricesCents`, `lastClose` (642-647) | source-verified | Pass |
+| Deterministic across runs | No wall clock, no mutable RNG state; same seed/day/phase -> same draw | source-verified | Pass (a runtime replay is not re-probed) |
 
 ## Trace
 
-- Draws use `normal(seed, 'markets', day, rngPhaseCoordinate(yearIndex, 'evening', ...))`
-  so the path is a pure function of seed + year/day (`markets.ts:517-525`,
-  `547-555`). Same seed replays exactly.
-- Mean reversion: `deviation = (1 - DAILY_MEAN_REVERSION) * priorDeviation + shocks`
-  with `DAILY_MEAN_REVERSION = 0.12` (`markets.ts:408`, `556-557`).
-- Only the `evening` phase mutates; other phases return state unchanged
-  (`markets.ts:511`).
-- Day is validated to `1..365` and `yearIndex >= 0` (`markets.ts:505-510`).
+Each evening close draws one common shock and one crop shock from the isolated `markets` stream, addressed by year, phase, entity and id, so two runs with the same seed produce identical draws and a changed crop cannot perturb another. The deviation around the seasonal target follows an AR(1) with 0.12 mean reversion, and the price is the target times the exponentiated deviation with a variance correction. A `lastClose` stamp makes a repeat call a no-op, so replaying the phase cannot compound the path.
 
-Determinism is source-verified; the exact seed-42 sequence was not re-probed.
+## Findings
+
+None at this stage.

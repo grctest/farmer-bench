@@ -1,46 +1,48 @@
-# Stage 2 - Install and binding
+# Stage 2 — Install and binding
 
-`createInstalledSensor` binds one monitor to one real field with a generated unique id;
-duplicate and unbound installs fail non-destructively.
+`createInstalledSensor` binds the monitor to one real field with a unique id, and unbound or
+duplicate installs fail non-destructively. The duplicate guard is quantity-bypassable.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:line) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `buy_sensor` schema admits `fieldId`/`field_id`, input-schema-fallbacks.json tools.buy_sensor | source-verified |
-| Reachable - field required | Pass | field devices require a field assignment, info-economy.ts:304-313 | source-verified |
-| Reachable - field must exist | Pass | `UNKNOWN_FIELD` when not found, info-economy.ts:314-325 | source-verified |
-| Executed - binding | Pass | `sensorAppliesToField` + `createInstalledSensor`, info-sensors.ts:117-153; called info-economy.ts:367-374 | source-verified |
-| Executed - unique id | Pass | id template includes year, day and running index, info-economy.ts:369 | source-verified |
-| Executed - duplicate | Pass (per call) | `duplicateActiveSensor` -> `DUPLICATE_SENSOR`, info-economy.ts:329-342; info-sensors.ts:171-182 | source-verified |
-| Effective - farm check | Partial | `createInstalledSensor` is called without `farm` (info-economy.ts:368-373), so `sensorAppliesToField` returns true for any non-null field (info-sensors.ts:122-125); the handler's own lookup is the real guard | source-verified |
-| Observable - rejection | Pass | specific codes `VALIDATION_ERROR`/`UNKNOWN_FIELD`/`DUPLICATE_SENSOR`/`LIMIT_REACHED`, state returned unchanged | source-verified |
-| Settled | Pass | cash and owner hours charged only after all guards, info-economy.ts:361-380 | source-verified |
-| Repeatable - capacity | Partial | `MAX_SENSORS` counts `(info.sensors ?? []).length`, including expired rows that are never pruned, info-economy.ts:343-349; info-sensors.ts:156-169 | source-verified |
+| Item | Exact source symbol | Evidence |
+|---|---|---|
+| Field requirement | `sensorAppliesToField` `info-sensors.ts:117-126` (coverage 120 ⇒ field required) | source-verified |
+| Handler pre-check | `VALIDATION_ERROR {field:'field_id'}` (`info-economy.ts:305-314`) | source-verified |
+| Real field | `state.fields.find`; `UNKNOWN_FIELD` before cash (`info-economy.ts:315-326`) | source-verified |
+| Bound record | `createInstalledSensor` `info-sensors.ts:129-153` (expiry = install + 3,650 days) | source-verified |
+| Unique id | `SEN-yield_monitor-<year>-<day>-<n>` (`info-economy.ts:369-376`), monotonic append-only counter | source-verified |
+| Duplicate guard | `duplicateActiveSensor` `info-sensors.ts:171-182` called at `info-economy.ts:330-343` | source-verified |
+| Capacity | `MAX_SENSORS = 40` (`info-economy.ts:111`, `344-350`) | source-verified |
+| Cash/hours errors | `INSUFFICIENT_FUNDS` (`352-362`); `NO_OPERATOR` (`363-367`, `116-131`) | source-verified |
+| Mirror | `toSensorState` maps a non-rain-gauge field device to `yield_monitor` kind (`info-records.ts:36-38`); written to `state.sensors` and `info.sensors` (`info-economy.ts:383-394`) | source-verified |
+| Invariant | `SENSOR_KINDS` includes `yield_monitor` (`invariants-sensing-marketing-water.ts:20-28`); `assertSensors` covers `state.sensors` (`84-126`) but not `info.sensors` | source-verified |
 
 ## Trace
 
-- Public tool/action: `buy_sensor` (info-economy.ts:273).
-- Registration/availability: phase `*`, domain `observe`, no predicate.
-- Handler: info-economy.ts:279-406.
-- Engine mutation: `createInstalledSensor` (info-sensors.ts:129-153); mirrors written at
-  info-economy.ts:381-392.
-- Scheduler/Night: none.
-- Persisted state/invariants: `info.sensors` (expiry-bearing `InstalledSensor`) and
-  `state.sensors` (expiry-less `SensorState`); `assertSensors` bounds both arrays.
-- Observation/alert: `get_sensors` `expired` list, info-economy.ts:426-428.
-- Ledger/NAV: see stage 5.
-- Symbols: `createInstalledSensor`, `sensorAppliesToField`, `duplicateActiveSensor`,
-  `toSensorState`.
-- Evidence class: source-verified; runtime not re-probed.
+- Public action: `buy_sensor {sensorId:'yield_monitor', fieldId, quantity}`.
+- Handler: `info-economy.ts:280-408`.
+- Engine mutation: append to both sensor arrays; owner hours via `addOwnerHours`.
+- Scheduler/Night: no aging, disposal or pruning of installed monitors.
+- Persisted state: `info.sensors`, `state.sensors`.
+- Observation: `get_sensors` active/expired lists.
+- Ledger/NAV: cash debit (stage 5).
+- Evidence: source-verified.
 
-## Notes
+## Findings
 
-Duplicate installs are now guarded in `buy_sensor` (info-economy.ts:329-342), so the prompt's
-"no live caller" caveat for `duplicateActiveSensor` is stale. Two residual defects remain:
+- **YM-03 (Medium):** `duplicateActiveSensor` runs once before the `quantity` loop
+  (`info-economy.ts:330-343` vs `369-376`), so `quantity: 2` installs two active monitors on one
+  field; `sensorNoiseMultiplier` dedupes by sensorId+field (`info-sensors.ts:192-200`) so the second
+  unit adds no precision while consuming cash, hours and NAV capacity.
+- **YM-04 (Medium):** `MAX_SENSORS` counts expired records forever (append-only `info.sensors`, no
+  disposal tool), so the 40-slot pool is permanently consumed by dead devices.
+- **YM-07 (Low):** `info.sensors` is outside invariant coverage (`assertInfoNetworkExtendedState`
+  validates subscriptions/advice reads only, `invariants-sensing-marketing-water.ts:579-620`).
+- **YM-08 (Low):** `addOwnerHours` silently no-ops without an `extendedSystems.wellbeing` record
+  (`info-common.ts:39-51`) while the handler still reports `ownerHours` (`info-economy.ts:402`).
 
-1. The duplicate check runs once before a `quantity`-sized install loop, so `quantity: 2` installs
-   two identical field monitors in one call. Noise does not stack (`sensorNoiseMultiplier` keys on
-   `sensorId:fieldId`, info-sensors.ts:192-199), but slots and NAV rows are consumed (YM-06).
-2. Expired `info.sensors` rows are never removed, so lifetime-expired devices permanently occupy
-   the 40-slot budget (YM-01).
+## Verdict
+
+**Partially functional.** Real-field binding and unique ids pass; the duplicate guard (YM-03) and
+capacity durability (YM-04) do not.

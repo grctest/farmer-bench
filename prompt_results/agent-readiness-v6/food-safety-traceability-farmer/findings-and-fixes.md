@@ -1,105 +1,81 @@
-# Findings and fixes — food-safety/traceability farmer
+# Findings and fixes - food-safety and traceability
 
-Fixed setup for every regression: seed 42, current ruleset, opening scenario
-`standard diversified farm`, horizon 365 days. No runtime probe was authorized; all
-findings are **source-verified**.
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material friction), **Low** (localized schema/document/helper drift).
 
----
+## FS-01 - High - Withdrawal probe fails open for raw products with no species mapping and no lineage
 
-## H-37-1 (High, source-verified) — Lineage-specific withdrawal can be missed or over-applied
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/food-safety.ts#matchingWithdrawalActive` (`food-safety.ts:77-102`), reading `PRODUCT_RESIDUE_SPECIES` (`food-safety.ts:34`).
+- **Why:** with no `sourceHerdIds`, a raw product scans only herds whose species is in `PRODUCT_RESIDUE_SPECIES[productId] ?? []`; an unmapped id yields an empty set and `false` even while a treated animal's withdrawal runs. `processed_*` with no lineage also returns `false` at `:90`. Callers that pass no lineage: the aggregate in `livestockResidueTest` (`livestock-sale-gate.ts:197-201`), `get_food_safety_status` (`w3-read-tools.ts:466-472`), `sell_product` aggregate (`registry-livestock-sales.ts:787`) and `sell_spot` aggregate (`markets.ts:1021`). This is H-37-1 re-derived at its current owner.
+- **Fix:** in `matchingWithdrawalActive`, treat an empty species mapping for an animal-derived product as a traceability failure rather than a pass (fail closed), and derive candidate herds from the lot's origin chain (`lotSourceHerdIds`) at every sale outlet; keep crop-only products exempt.
+- **Positive regression:** treat a dairy cow (`mastitis-antibiotic`, 96 ticks), sell a raw product whose id is absent from `PRODUCT_RESIDUE_SPECIES` from a lot with no lineage, assert the sale is rejected (`WITHDRAWAL_ACTIVE`/`TRACEABILITY_INCOMPLETE`).
+- **Negative regression:** a crop-only product with no herds is not blocked by the cattle treatment.
 
-- **File/symbol:** `src/farmbench/engine/food-safety.ts#matchingWithdrawalActive` (75-100);
-  consumers `#residueTestAcrossLots` (299-350), `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate`
-  (434-469), `#gradedLotSaleGate` (345-371), `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.
-- **Why:** for a raw product with no `sourceHerdIds`, the check falls back to
-  *species-wide* (`:91-99`): it can block a clean lot because an unrelated same-species herd
-  is in withdrawal (false positive), and when a lot names one herd id that is not the
-  treated herd (commingled or stale lineage) it checks only that herd and misses the
-  treated one (false negative). For `processed_*` products with no source ids it returns
-  `false` (`:87-90`), so a post-processing treatment is missed unless the source lot
-  carried a `sourceHerdId`. `residueTestAcrossLots` also accepts a single
-  `withdrawalActive` boolean applied to every lot when `withdrawalActiveForLot` is not
-  supplied, which cannot be correct for a multi-lot sale.
-- **Exact fix:** resolve `sourceHerdIds` via `lotSourceHerdIds` for every lot and never fall
-  back to species-wide for a lot that has lineage; when lineage is missing, treat it as a
-  traceability failure (surface it, don't silently pass). Require `withdrawalActiveForLot`
-  in `residueTestAcrossLots` or compute it per lot.
-- **Positive regression:** treat herd A; sell a lot from clean herd B (with B's source id)
-  → sale not blocked by A's withdrawal.
-- **Negative regression:** treat herd A; sell a commingled lot naming herd B but containing A's
-  product → must block (current code misses this).
-- **Re-verified:** `matchingWithdrawalActive` is still at `food-safety.ts:75-100` with the species fallback at `:94-99` and the processed-product early `false` at `:87-90`; `residueTestAcrossLots` still falls back to one boolean at `:326-327` (source-verified). One more caller instance: the read-only residue readout `tools/registry/quotes.ts:828-839` passes no `withdrawalActiveForLot`, so its preview can disagree with the sale gate for multi-lot sales.
-- **Fix assessment:** Valid as written. `livestockLotWithdrawalBlock` (`tools/livestock/registry-livestock-sales.ts:675-688`) already blocks raw lineage products before the residue draw, so the fix should extend that path, not duplicate it.
+## FS-02 - Medium - Alternate consumption outlets pass no withdrawal truth to the shared lot gate
 
----
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/community.ts` donation (`community.ts:1449-1452`) and neighbour-sale path via `src/farmbench/engine/community.ts#sharedOutletLotBlock` (`community.ts:424-436`); `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` (`food-safety.ts:882-904`).
+- **Why:** `lotConsumptionBlock` prices treatment withdrawal only when the caller supplies `withdrawalActive`; the donation/neighbour callers do not, so the residue draw is computed with `withdrawalActive: false`. A milk or egg lot from a herd inside withdrawal can be donated or neighbour-sold while every cash outlet refuses it. Grade/hold/quarantine parity still holds.
+- **Fix:** in `sharedOutletLotBlock`, derive `withdrawalActive` per lot with `lotWithdrawalProbe(state.livestock, lot, clock.ticks, state.inventory)` (falling back to `matchingWithdrawalActive`) and pass it into `lotConsumptionBlock`; do the same in the donation handler.
+- **Positive regression:** treat a cow, donate its milk lot, expect `RESIDUE_HOLD_ACTIVE` (or a withdrawal block) and no donation receipt.
+- **Negative regression:** after the withdrawal expires, the same donation succeeds and grants standing once.
 
-## M-37-A (Medium, source-verified) — Inherited withdrawal is a processing-time snapshot
+## FS-03 - Medium - Residue fine is silently skipped when cash is short (no payable)
 
-- **File/symbol:** `src/farmbench/engine/value-added-processing.ts#sourceWithdrawalUntilTick`
-  (414-431), `#finishedGoodSaleGate` (457-467).
-- **Why:** `sourceWithdrawalUntilTick` is computed once at processing and stored on the
-  batch. A treatment started *after* processing is caught only through
-  `matchingWithdrawalActive`, which needs a resolvable source herd id; if the source lot
-  has none, the post-processing treatment is not seen.
-- **Exact fix:** at sale, always re-derive source herd ids from the source lot chain and run
-  `matchingWithdrawalActive`; if lineage is missing, refuse with `TRACEABILITY_INCOMPLETE`.
-- **Positive regression:** process clean milk, then treat the source herd, then sell → `WITHDRAWAL_ACTIVE`.
-- **Negative regression:** process milk from herd A, treat herd B → sale not blocked.
-- **Re-verified:** `sourceWithdrawalUntilTick` is still at `value-added-processing.ts:414-431` and `finishedGoodSaleGate` still checks the stored tick at `:457-467` (source-verified). The gate re-derives only `sourceLot.sourceHerdId`, not `lotSourceHerdIds(sourceLot, state.inventory)` (`:450-456`), so the fix's "always re-derive from the source lot chain" is the right target.
-- **Fix assessment:** Valid as written.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:847-867`; mirrored in `src/farmbench/tools/registry/food-safety-residue-lab.ts:196-210`.
+- **Why:** the fine posts only when `cashCents >= fineCents`. A farm that keeps cash below 30,000 cents takes the residue rejection (and the violation) but pays nothing; the penalty is avoidable by spending, and no `accounts_payable` obligation is created. `postEvasionFine` (`livestock-sale-gate.ts:391-412`) shows the intended shape: cash up to available, payable for the rest.
+- **Fix:** post `fines` debit for the full `fineCents` with `cash` credit `min(fineCents, cash)` and `accounts_payable` credit for the remainder, under the same once-key.
+- **Positive regression:** cash 10,000, failed residue (30,000): expect fines debit 30,000, cash credit 10,000, payable credit 20,000, once.
+- **Negative regression:** cash 40,000: fines debit 30,000, cash credit 30,000, no payable; a retry posts nothing.
 
----
+## FS-04 - Low - Treatment ids collide within one tick
 
-## M-37-B (Medium, source-verified) — Traceability satisfied by an arbitrary origin string
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/livestock-health.ts#recordTreatment` (`livestock-health.ts:165`), called without an id suffix by `treatLivestock` (`registry-livestock-husbandry.ts:1096-1102`).
+- **Why:** the id is `TRT-<groupId>-<startedTick>`. Ticks advance per phase, not per tool call, so two treatments of one herd in one phase (different products or animals) produce duplicate ids; `treatmentPrecision` keeps only the last while `treatments` retains duplicates, making `blockingTreatmentId` ambiguous.
+- **Fix:** pass `idSuffix` from `treatLivestock` (for example the count of existing treatments + 1) or make `recordTreatment` allocate a unique id against the herd's existing records.
+- **Positive regression:** two `treat` calls in one phase yield two distinct treatment ids and both appear in `get_food_safety_status`.
+- **Negative regression:** one treatment keeps the legacy `TRT-<group>-<tick>` shape.
 
-- **File/symbol:** `src/farmbench/engine/food-safety.ts#traceabilityComplete` (382-405).
-- **Why:** an `origin` object is accepted when *any* of its values is a non-empty string
-  (`:399-403`). A lot with `origin: { note: "x" }` is "traceable", so the
-  `TRACEABILITY_INCOMPLETE` gate and foreign-matter risk can be bypassed by a cosmetic origin.
-- **Exact fix:** require a typed origin reference (a known seed lot, harvest report, herd id
-  or `processedFromLotId` that resolves in inventory), not an arbitrary string value.
-- **Positive regression:** origin naming a real herd/seed lot → traceable.
-- **Negative regression:** `origin: { note: "x" }` → not traceable (currently passes).
-- **Re-verified:** `traceabilityComplete` is still at `food-safety.ts:382-405`; the any-string origin acceptance is at `:399-403` (source-verified).
-- **Improved fix:** stage the tightening. `traceabilityComplete` is shared by the residue draw (`:328`), the consumption gate (`:826`) and `finishedGoodSaleGate` (`value-added-processing.ts:444`), and it also accepts a bare `origin` string (`:398`). First enumerate every origin shape actually written by harvest/postharvest/processing, then require a typed origin only for shapes that exist; keep the legacy string acceptance behind a documented deprecation until save-state migration is covered, otherwise existing traceable grain lots could start failing `TRACEABILITY_INCOMPLETE`.
+## FS-05 - Low - Unlisted treatment product accepts a caller-chosen zero withdrawal
 
----
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision` (`livestock-husbandry.ts:1238-1247`) with `treatLivestock`'s label floor (`registry-livestock-husbandry.ts:1044-1064`).
+- **Why:** an unlisted product returns `withdrawalTicks = requested ?? 48`, and `labelWithdrawalTicks` is 0 when no rule matches, so `withdrawalTicks: 0` is accepted. A treatment can be recorded with no withdrawal clock by naming a product the table does not know.
+- **Fix:** floor unlisted products at the published default (48 ticks) and reject a requested withdrawal below it with `WITHDRAWAL_TOO_SHORT`.
+- **Positive regression:** `treat` with product `mystery-antibiotic`, `withdrawalTicks: 0` is rejected or recorded at 48.
+- **Negative regression:** `withdrawalTicks: 60` is accepted and the sale stays blocked for 60 ticks.
 
-## [INVALIDATED] M-37-C (Medium, needs caller confirmation) — Ordinary work completion may not be auto-logged
+## FS-06 - Low - `residueTestOutcome` accepts an unused `clock`
 
-- **File/symbol:** `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder`,
-  `#withAutoRecordedWorkOrders`; `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`.
-- **Why:** the prompt explicitly warns not to assume these have a live caller. If scheduler
-  completion does not wrap `withAutoRecordedWorkOrders`, then a records-first agent must
-  file every entry manually and any "gap closure" promise is misleading.
-- **Invalidated:** the caller confirmation succeeds. `withAutoRecordedWorkOrders` is imported and called at `src/farmbench/tools/registry/scheduler.ts:1118` (verify-tool completion), and `recordCompletedWorkOrder` is called for every completed order at `src/farmbench/engine/scheduler/index.ts:2343-2346` (source-verified). Auto-logging is wired, so no defect remains.
-- **Exact fix:** none needed; keep the two regression scenarios below as guard tests.
-- **Positive regression:** complete a recordable work order via scheduler → an operations-log entry appears.
-- **Negative regression:** a non-recordable order → no entry.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/food-safety.ts#residueTestOutcome` (`food-safety.ts:200-269`).
+- **Why:** `clock` is part of the input type but never read, suggesting a time-dependent draw that does not exist.
+- **Fix:** remove `clock` from the input type and every call site, or use it in the draw coordinate if time-dependence was intended.
+- **Positive regression:** typecheck after removal; outcomes for a fixed lot are unchanged.
+- **Negative regression:** a test asserting the stable coordinate still returns the same result across phases.
 
----
+## FS-07 - Low - Implementation-map documents named by the prompt are absent
 
-## L-37-D (Low, source-verified) — Read-only lot gate cannot itself reflect withdrawal
+- **Evidence class:** source-verified (directory listing of `lat.md/`).
+- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` do not exist.
+- **Why:** stale navigation makes an agent assume a current remediation map that is no longer published.
+- **Fix:** restore the maps or update the scenario prompts to point at `lat.md/compliance-trade.md`, `lat.md/livestock-systems.md` and `lat.md/tool-catalog.md`.
+- **Positive regression:** every `lat.md/...` path in the prompt resolves on disk.
+- **Negative regression:** removing a referenced map fails the prompt-lint check.
 
-- **File/symbol:** `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` (816-857; originally cited 833-855).
-- **Why:** the residue test is called with `withdrawalActive: false` (`:845`), so the
-  lot-level gate alone never raises residue risk for withdrawal; correctness depends on
-  every caller also running a withdrawal gate. If any outlet forgets, a lot could pass.
-- **Exact fix:** accept an optional `withdrawalActive` in `lotConsumptionBlock` options and
-  pass the per-lot withdrawal probe; or document the invariant and assert it.
-- **Positive regression:** a lot under withdrawal is blocked at the lot gate.
-- **Negative regression:** a clean lot is not blocked.
-- **Re-verified:** `lotConsumptionBlock` is at `food-safety.ts:816-857` and still passes `withdrawalActive: false` to `residueTestOutcome` at `:845` (source-verified).
-- **Fix assessment:** Valid as written; every shared outlet already funnels through `sharedOutletLotBlock` (`food-safety.ts:904`), so a per-lot probe option would not create a second gate.
+## FS-08 - Low - Raw-product residue outcomes are not persisted to the lot
 
-## Enhancement pass summary
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:809-826` (no `withPersistedResidueResults`) versus `src/farmbench/tools/registry/markets.ts:1046` and `src/farmbench/tools/registry/food-safety-residue-lab.ts:146`.
+- **Why:** the same seeded test is persisted at two outlets and not at the main livestock-product outlet, so the `residueComplianceCents` NAV bucket (`scoring.ts:590-596`) and later readouts do not see it. The draw is deterministic, so no re-roll occurs.
+- **Fix:** apply `withPersistedResidueResults(state, residueOutcome)` before settlement in `sellLivestockProduct`, as the spot path does.
+- **Positive regression:** a failing test on a milk lot leaves `residueTestResult` on the lot and the NAV bucket reflects the write-down.
+- **Negative regression:** a passing test adds the bounded credit once; a retry does not duplicate it.
 
-| Finding | Disposition |
-|---|---|
-| H-37-1 | Confirmed (High); fix valid, strengthened with the `quotes.ts` caller instance |
-| M-37-A | Confirmed (Medium); fix valid |
-| M-37-B | Confirmed (Medium); fix improved with a staged-migration requirement |
-| M-37-C | Invalidated (auto-logging has live callers at `scheduler.ts:1118`, `scheduler/index.ts:2345`) |
-| L-37-D | Confirmed (Low); fix valid |
+## Notes
 
-Counts: 4 confirmed, 0 corrected, 1 invalidated, 0 new. Original verdict **Partially functional** -> enhanced **Partially functional** (unchanged; H-37-1 remains High).
+- No Critical finding: no money mint or state corruption was established. The fine-evasion gap (FS-03) loses revenue to the treasury, it does not mint cash.
+- M-37-3 and L-37-4 are treated as resolved per the brief and re-checked by source (see README).
+- All runtime behaviour is marked not re-probed: this unattended batch ran no app, dispatcher probe or model provider.

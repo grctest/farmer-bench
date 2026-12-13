@@ -1,40 +1,26 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11: Failure modes and recovery
 
-**Stage question:** Are underpowered tractor, no-till/policy refusal, wet/frozen field, missing operator, grounded/broken subsoiler, failed cold start, rejected repair, an uneconomic fuel bill and failed auction specific and non-destructive, with disclosed recovery?
-
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Verdict: **Functional**. Refusals are coded, non-destructive and name recovery.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Failure | Code / source | Destructive? | Recovery |
 |---|---|---|---|
-| Underpowered -> hp reason | `engine/machinery.ts:885-900` | source-verified | true |
-| No-till -> `TILLAGE_SYSTEM_CONFLICT` | `tools/registry-work-orders.ts:531-540` | source-verified | true |
-| No-till lacks `enablingTool` | same | source-verified | gap |
-| Deep settings -> `INVALID_TILL_SETTINGS` with bounds | `tools/registry-work-orders.ts:835-847` | source-verified | true |
-| Missing operator -> `NO_OPERATOR` | `registry-work-order-activation.ts:182` | source-verified | true |
-| Grounded/broken -> `MACHINE_OUT_OF_SERVICE` | `registry-work-order-activation.ts:200-212` | source-verified | true |
-| Rejected repair debits nothing | `machinery-repair.ts:47` | source-verified | true |
-| Failed auction -> `not_sold` then relist | `machinery-auction.ts` | source-verified | true |
+| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` `src/farmbench/engine/machinery.ts:949-963`; `machine-capability.ts:870-880` | No | Bind a ≥150 hp tractor |
+| No-till / policy refusal | `TILLAGE_SYSTEM_CONFLICT` `src/farmbench/tools/registry-work-orders.ts:531-541` | No | Change field system or field |
+| Invalid depth/spacing | `INVALID_TILL_SETTINGS` `registry-work-orders.ts:797-830` | No order | Use 5–60 cm / 15–120 cm |
+| Wet field | `FIELD_NOT_TRAFFICABLE` (field-work gate) | No order | Dry out, or `trafficOverride:true` |
+| Frozen field | pause `frozen_ground` + `FROZEN_GROUND` `machinery-system.ts:300-310, 539-548, 634-645` | Order paused | Resume after thaw |
+| Missing operator | activation gate; `OPERATOR_EXHAUSTED` on resume (`src/farmbench/engine/scheduler/carry-over.ts`) | No | Hire/assign or wait |
+| Grounded/broken subsoiler | `MACHINE_OUT_OF_SERVICE` `machine-capability.ts:124-131, 186-197`; pause `machinery-system.ts:567-578`; structural notice `658-670` | Order paused | `repair_machine` / `schedule_maintenance` |
+| Failed cold start | `COLD_START_REFUSED` `machine-capability.ts:286-300` | No | `refuel` winter diesel / thaw |
+| Rejected repair | `VALIDATION_ERROR`/`NO_OPERATOR` `machinery-repair.ts:136-260` | No | Fix args or assign a hand |
+| Uneconomic fuel bill | no refusal; the ledger shows the cost and the agent can stop the order (`cancel_work_order`) | Cash spent only on progressed work | Cancel / defer to a drier window |
+| Failed auction | reserve not met `machinery.ts:2091`; relist fee `machinery-auction.ts:364` | Machine retained | Relist or sell elsewhere |
 
-## Trace
+## Recovery integrity
 
-Guards run before order append or `applyEffects`; rejection returns the input state. `INVALID_TILL_SETTINGS` returns the bounds so the agent can correct the values. `buildObservation` surfaces machinery alerts with `enablingTool`.
-
-## Specifics and gaps
-
-- No-till refusal lacks an explicit enabling tool (SS-04).
-- The deep-argument names are not advertised by the `start_work_order` schema description; an agent must discover them from validation errors (SS-01).
-- Retry creates a new order id, so no double-rip or double-fuel.
+- No double fuel/rip on retry: fuel/wear are charged per progressed tick; a
+  refused order has no progress and settlement is order-id keyed.
+- Repair retries are once-keyed (`repairCompletionKey`).
+- No rejected order changes soil or mints cash: gates precede creation.

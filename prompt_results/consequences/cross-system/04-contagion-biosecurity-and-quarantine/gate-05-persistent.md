@@ -1,30 +1,29 @@
-# Gate 5 — Persistent
+# Gate 05 — Persistent
 
-**Verdict: Partially functional (source-verified).**
-
-Episode, standstill, withdrawal and residue survive their boundaries through absolute ticks and
-year stamps; the herd disease countdown's year-boundary handling is asserted but not fully proven.
+Episode, standstill, quarantine, withdrawal, residue and hold survive their documented boundaries.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `manage_livestock`, `sell_product` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | treatment records; lot `residueTestResult`/`lotHoldUntilTick` |
-| Scheduler / Night caller | `runTick` |
-| Persisted state | `HealthEpisodeState.startedYearIndex`, `TreatmentRecord.startedTick`, `InventoryLotState.lotHoldUntilTick` |
-| Observation / alert | `namedDeadlines` |
-| Recovery action | treatment / re-test |
-| Buyer / disposal gate | withdrawal + hold |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Exact source symbol | `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
-| Evidence class | source-verified |
 
-## Notes
-- Absolute stamps (`startedYearIndex`, tick-based withdrawal, lot hold tick) survive day-365 rollover.
-- `HerdDiseaseState.daysRemaining` is a relative countdown with no year stamp of its own
-  (`herd-care-state.ts:77-88`); its year-boundary survival depends on the Night decrement and on the
-  paired `HealthEpisodeState`. This is a **documented gap** (see `verification.md`), not a proven failure.
-- `residueTestResult` is replay-stable (persisted outcome), so a retry reads the same result
-  (`storage-state.ts:175-187`).
+- **Public tool/action and schema**: `end_phase`, rollover, delayed sale.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: [[src/farmbench/engine/facade.ts#endPhase]].
+- **Engine mutation**: clock advance.
+- **Scheduler/Night caller**: `clock` slot.
+- **Persisted state**: `HealthEpisodeState.startedYearIndex`, `HerdState.quarantineUntilDay`, withdrawal records, `InventoryLotState.lotHoldUntilTick`, `residueTestResult`, `HerdState.milkHoldUntilTick`.
+- **Observation/alert**: deadlines with cross-year `daysUntil`.
+- **Recovery action**: n/a.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
+- **Exact source symbols**: `daysUntilYearDay` (`observe-alerts.ts:493-501`), [[src/farmbench/engine/state/record-state.ts#NoticeState]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+- Episodes, quarantine day, hold ticks and residue results are absolute or persisted booleans/objects, not phase-local.
+- Withdrawal length is carried by the treatment record with dates, so it survives rollover until elapsed.
+- `NoticeState.yearIndex` prevents a prior-year notice from reading as current (`observe-alerts.ts:3763`).
+- `HerdDiseaseState.daysRemaining` is relative but decremented once and never reset at rollover; the absolute anchor is the paired episode `startedYearIndex` (F3 auditability note).
+
+No silent reset was found. No replay was executed.
+
+**Result: PASS.**

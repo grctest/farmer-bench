@@ -1,36 +1,48 @@
-# Stage 6 — Damage settlement
+# Stage 6 - Damage settlement: is flood damage applied to equipment and stores, and in NAV?
 
-Flood damage must reach equipment and cold stores and show in NAV.
+## What works (source-verified)
 
-## Evidence matrix
+- `applyFloodAssetExposure` writes real condition loss to machines, structures and infrastructure
+  assets (`src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`). Machines
+  recompute `resaleValueCents` from the full-condition basis; structures go through
+  `applyStructureConditionWrite`; assets stamp `failedAssetStamp` at the published threshold.
+- NAV coupling is real: `scoring.ts` sums machinery and structures at their resale basis
+  (`src/farmbench/engine/scoring.ts#computeNav`, machinery/structures buckets), so a condition
+  write moves NAV.
+- Damage is bounded and replay-safe: at most `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (15%) per event id,
+  extra runoff budget up to `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT` (10%), and
+  `lastFloodDamageEventId` prevents a second charge for the same event.
+- A `FLOOD_ASSET_DAMAGE` notice names the count of exposed assets and the enabling tool.
+- A paired counterfactual lens exists: `machineLens('flood-machinery-emergency-farmer',
+  'machine condition + resale', SOUND, WORN, ['recovered','submerged'])`
+  (`src/farmbench/runner/lifecycle-drivers-environmental.ts`), so condition -> NAV is priced.
 
-| Check | Result | Evidence |
-|---|---|---|
-| Caller | Night, active flood AND open flood incident | `src/farmbench/engine/events.ts:1197-1218` |
-| Damage helper | `applyFloodAssetExposure` | `src/farmbench/engine/infrastructure-assets.ts:1641-1836` |
-| Max damage | 15% condition (+ up to 10% runoff) | `:124-128,1652-1663` |
-| Machines | Condition/resale loss, `lastFloodDamageEventId` | `:1665-1697`
-| Structures | Condition loss, `cause: 'flood'` | `:1698-1755`
-| Cold store damage | 0.5x exposure factor | `:1713-1721`
-| Cold store protection | Still damaged by 0.5 of exposure | `:1722-1745`
-| One-shot | Returns if `lastFloodDamageEventId === eventId` | `:1680-1682,1726-1728,1772-1774`
-| Protection consumed | Cleared in the same night | `:1666-1679,1699-1712,1758-1771`
-| Notice | `FLOOD_ASSET_DAMAGE` | `:1814-1831`
-| Evidence class | source-verified | |
+## What is broken or missing
 
-## Per-stage trace
+- **Protection lasts one night.** `floodProtectedThroughDay`/`floodProtectedYearIndex` are written
+  by `protectAssetsFromFlood` and immediately destructured away on the next exposure night; no
+  code compares them to the clock (grep finds only writes and clears). A multi-day flood clears
+  protection after the first night, and a sandbag taken on a later day protects nothing until the
+  next event.
+- **Cold-store factors are effectively unreachable and asymmetric.** `coldStore` is only set by
+  `check_cold_chain`; a cold store takes half damage, and a protected cold store still takes half
+  of the remainder (`COLD_STORE_FLOOD_DAMAGE_FACTOR` 0.5, `COLD_STORE_FLOOD_PROTECTION_FACTOR`
+  0.5). `coldStoreDamagedIds` is returned but discarded by the caller, so no observation or
+  settlement reads it.
+- **No contents loss.** Only structure condition falls; there is no cold-chain or stored-product
+  loss when a cold store is damaged.
+- **Machine location is a proxy.** The exposure field id comes from the last work order bound to
+  the machine, so a machine that was never scheduled is priced on the farm-wide default and a
+  machine's real flood location is not tracked (`exposurePctFor(machineFieldId)`).
+- Exposure stops once the incident escalates (Stage 5).
 
-- **Tool/schema:** damage is observed through condition and alerts; mitigation via `protect_flood_assets`.
-- **Registration/availability:** events system always present (`createStandardSystems`).
-- **Handler:** maps every machine/structure/asset.
-- **Engine mutation:** condition, resale, storm damage, flood stamps.
-- **Scheduler/Night caller:** `events.ts:1197-1218`.
-- **Persisted state/invariants:** condition clamped at 0.
-- **Observation/alert:** `FLOOD_ASSET_DAMAGE` -> `protect_flood_assets`.
-- **Ledger/NAV:** resale and structure value fall, reducing NAV; no direct cash post.
-- **Source symbol file:line:** `src/farmbench/engine/infrastructure-assets.ts:1641-1836`.
-- **Evidence class:** source-verified.
+## How to fix
 
-## Verdict
-
-**Partially functional.** Damage is real and settled into NAV, but each asset is charged at most once per flood event, protection lasts one night, and cold-store damage is only reachable if a power-outage action previously flagged a structure (F1/F2/F5).
+1. Honour the protection stamp: keep protection while
+   `clock.yearIndex === floodProtectedYearIndex && clock.day <= floodProtectedThroughDay`, and
+   charge each flood night up to the event expiry instead of once per event id.
+2. Set `coldStore` from structure type/construction, let protection remove the remaining cold
+   store exposure, and consume `coldStoreDamagedIds` in a cold-chain contents loss (milk, eggs,
+   produce) or an observation at minimum.
+3. Store a real machine location (field/yard) and use it for exposure.
+4. Extend the event gate to escalated incidents (Stage 5).

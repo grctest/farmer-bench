@@ -1,35 +1,24 @@
-# Stage 6: Sale
+# Stage 6 - Sale
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
-
-Goal: `sell_forage` for `hay`/`silage`; verify lot selection, quantity units, catalog price, tested-RFV adjustment, caller-price rejection, lien gate, inventory consumption and cash posting. `sell_spot` is not assumed to handle hay.
+Selling hay or silage through `sell_forage` (not `sell_spot`), with lot selection, RFV adjustment, lien and hold gates. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
+| Gate | Detail | Source symbol | Evidence | Verdict |
 | --- | --- | --- | --- | --- |
-| Exposed | `sell_forage` | `markets.ts:631` | source-verified | pass |
-| Effective | provenance crop preferred | `markets.ts:772-778` | source-verified | pass |
-| Effective | RFV adjustment | `markets.ts:733-754` | source-verified | pass |
-| Effective | caller price ignored | `markets.ts:636`, `797-799` | source-verified | pass |
-| Effective | lien gate | `lienSaleGuard` (`markets.ts:695-705`) | source-verified | pass |
-| Settled | inventory consumed once | `sellSpotLot` (`markets.ts:800-810`) | source-verified | pass |
-| Observable | wet-bale block | `forageLotSaleBlockReason` (`markets.ts:719-726`) | source-verified | pass |
-| Effective | lot selection without `lotId` | `markets.ts:664-668` | source-verified | **defect H-03** |
+| Exposed | `sell_forage` registered once in the markets group (order 51.9, `M/A/E`) | `src/farmbench/tools/registry/markets.ts:686-693` | source-verified | Pass |
+| Product gate | Only `hay` or `silage` accepted; anything else returns `VALIDATION_ERROR` with the reason | `markets.ts:696-703` | source-verified | Pass |
+| Lot selection | Chooses by `lotId`/`inventoryLotId`, else the first positive lot with the matching product; a mismatched product or short quantity returns `INVENTORY_SHORT` | `markets.ts:720-736` | source-verified | Pass |
+| Quantity units | Quantity is kilograms (`quantityKg` or `quantity`), matching the kg hay/silage lots | `markets.ts:704-713` | source-verified | Pass |
+| Price | Catalog product base price, scaled by tested RFV (clamped 0.6..1.2) and spoilage share, then by the settlement stage; caller price keys are echoed in `ignoredArgs` and never read | `markets.ts:784-812,884-892`; `#settledLotPriceCents` | source-verified | Pass |
+| Certification | Certification coverage and premium resolve from the lot's **persisted** `storageQuality.cropId` when present; a conflicting caller `cropId` is echoed in `ignoredArgs` | `markets.ts:829-852` | source-verified | Pass (prior F23-01 resolved) |
+| Hold gates | Lot consumption block (withdrawal/hold/traceability) and wet-bale combustion risk are checked before any sale | `markets.ts:737-751,776-783`; `#lotConsumptionBlock`; `#forageLotSaleBlockReason` | source-verified | Pass |
+| Lien gate | `lienSaleGuard` over program applications; a blocked sale writes the covenant marker and returns `SALE_REQUIRES_LIEN_RELEASE` | `markets.ts:752-762`; `src/farmbench/engine/lender.ts#lienSaleGuard` | source-verified | Pass |
+| Inventory consumption | Settlement goes through `sellSpotLot`, which consumes the sold quantity and posts one balanced cash entry; no second feed ledger is invented | `markets.ts:857-872`; `src/farmbench/engine/market-sale-paths.ts#sellSpotLot`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` | source-verified | Pass |
+| Rejections | Specific codes (`INVENTORY_SHORT`, hold code, `SALE_REQUIRES_LIEN_RELEASE`, `WET_BALING_COMBUSTION_RISK`) with unchanged state | `markets.ts:731-783` | source-verified | Pass |
+| Observable | Result reports product, lot id, kg, price/kg, revenue and certification premium; entries link to farm records | `markets.ts:873-893` | source-verified | Pass |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** `sell_forage` takes `product` (`hay|silage`), `quantityKg`/`quantity`, optional `lotId` (`markets.ts:639-651`).
-- **Registration/availability:** markets domain, phase `M/A/E` (`markets.ts:634`).
-- **Handler:** validates product, quantity and lot (`639-679`); checks holds (`680-694`), lien (`695-705`), contract review (`706-718`) and wet-baling risk (`719-726`).
-- **Engine mutation:** `sellSpotLot` consumes the lot and credits cash (`800-810`).
-- **Scheduler/Night caller:** none required for sale.
-- **Persisted state/invariants:** inventory quantity decreases exactly once.
-- **Observation/alert:** specific rejection codes (`INVENTORY_SHORT`, `SALE_REQUIRES_LIEN_RELEASE`, `WET_BALING_COMBUSTION_RISK`).
-- **Ledger/NAV:** cash posts once; NAV drops by the sold lot value.
-- **Source symbol**: `sellSpotLot` (`markets.ts:800`).
-- **Evidence class:** source-verified.
-
-## Result
-
-The sale prices from catalog + tested RFV + spoilage and ignores caller prices. The previously cited F23-01 (caller cropId used for certification) does **not** reproduce: provenance is preferred (`772-778`). One Low lot-selection issue remains (H-03).
+- The prior High finding F23-01 is **resolved in current source**: provenance is preferred over the caller crop, and the caller value is disclosed. The prompt's "still open" note is stale (committed-artifact lead contradicted by source).
+- `sell_spot` is not the hay outlet; the raw-crop redirect steers bushel-only lots elsewhere, and hay sells through `sell_forage` (source-verified).

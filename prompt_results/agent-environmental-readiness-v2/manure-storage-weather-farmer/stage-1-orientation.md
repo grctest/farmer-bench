@@ -1,45 +1,63 @@
 # Stage 1 - Orientation
 
-Question: does status expose design capacity, freeboard, fill fraction, MMP cadence and turn-due state?
+Does status expose design capacity, freeboard, fill fraction, MMP cadence and turn-due state?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Tool exists and registered | Yes, `manage_manure` | `src/farmbench/tools/registry.ts:162`; `src/farmbench/tools/registry/manure-storage.ts:85` | source-verified |
-| Design capacity | Yes, `capacityKg` per facility | `src/farmbench/tools/registry/manure-storage.ts:137-152` | source-verified |
-| Freeboard | Yes, `freeboardKg` | `src/farmbench/tools/registry/manure-storage.ts:147-150` | source-verified |
-| Fill fraction | Yes | `src/farmbench/tools/registry/manure-storage.ts:143-146` | source-verified |
-| Days to full | Yes | `src/farmbench/tools/registry/manure-storage.ts:151` | source-verified |
-| MMP cadence | Yes, full `mmpCadenceView` | `src/farmbench/tools/registry/manure-storage.ts:166`; `src/farmbench/engine/manure-storage.ts:1233-1293` | source-verified |
-| Turn-due state | Yes, `turnDue` ids and windrow `turnCount`/`cured` | `src/farmbench/tools/registry/manure-storage.ts:154-169` | source-verified |
-| Alerts | Ids only, not messages/severity | `src/farmbench/tools/registry/manure-storage.ts:170` | source-verified |
-| Facility condition / overflow marks / mass ledger | Not exposed | `src/farmbench/engine/manure-storage.ts:117-123,164-178` | source-verified |
-| Daily generation vs Night fill are labelled | Yes, two estimators | `src/farmbench/tools/registry/manure-storage.ts:130-136` | source-verified |
+| Tool / read | Location | Phase |
+| --- | --- | --- |
+| `manage_manure action=status` | `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` (order 19.1) | `M/A/E` |
+| Observation `manureReadiness` | `src/farmbench/engine/observe.ts#manureReadinessObservation` | every round |
+| `get_mmp_status` / `get_manure_applications` | `registry/manure.ts` / `registry/observe.ts` | `*` |
+| `manureAlerts` | `src/farmbench/engine/manure-storage.ts#manureAlerts` | observation tail |
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** `manage_manure`, phase `M/A/E`, actions register/status/haul/sell/pile/turn/apply (`src/farmbench/tools/registry/manure-storage.ts:81-283`).
-- **Registration / availability:** `manureStorageToolEntries` (`registry.ts:162`).
-- **Handler:** `status` branch (`manure-storage.ts:124-173`).
-- **Engine mutation:** none for status.
-- **Scheduler / Night caller:** not applicable for the read.
-- **Persisted state / invariants:** reads `extendedSystems.manureStorage` (`src/farmbench/engine/manure-storage.ts:172-185`).
-- **Observation / alert:** `manureAlerts` (`:1127-1214`), MMP cadence alert (`:1180-1189`).
-- **Ledger / NAV:** none for the read.
-- **Source symbol:** `manureStorageToolEntries` (`src/farmbench/tools/registry/manure-storage.ts:81`), `mmpCadenceView` (`src/farmbench/engine/manure-storage.ts:1233`).
-- **Evidence class:** source-verified.
+`lat.md/environmental-systems.md#Manure storage and valorization`: the optional seam tracks
+physical fill volume, export and on-farm composting; `manureAlerts` surfaces reconciliation,
+freeboard, MMP cadence and turn-due state. `lat.md/environmental-systems.md#Manure
+management`: MMP status is the AU/permit authority.
+
+## Source trace
+
+- `status` returns `dailyGenerationKg` (calibrated per-head) and `nightFillKg` (herd-pool
+  delta) with explicit estimator labels, per facility `capacityKg`, `levelKg`, `fillFraction`,
+  `freeboardKg`, `daysToFull`; windrows (`feedstockKg`, `turnCount`, `temperatureC`,
+  `cured`); haul counts and limits; `mmpCadence` (`mmpCadenceView`); `turnDue` ids; and
+  `alerts` as **ids only**.
+- `manureReadinessObservation` publishes MMP due/overdue/penalty, storage fill percent and
+  days-to-full with enabling tools, application records and the storage/application tools.
+- `manureAlerts` emits near-capacity (>=80% or <=7 days), freeboard, reconciliation, MMP
+  overdue, cured-windrow and turn-due alerts with enabling tools.
+- `daysToFull` allocates the daily fill by headroom share, matching the Night split.
 
 ## What works
 
-The agent can see capacity, level, fill fraction, freeboard, days-to-full, windrow turn/cure state, this-year vs total hauls against the 24 cap, and full MMP cadence (plan filed, anniversary day, due/overdue years, quoted penalty). Two generation estimators are explicitly labelled so status is not mistaken for settlement.
+- Capacity, level, fill fraction, freeboard and days-to-full are state-derived and match the
+  Night allocation.
+- MMP cadence is live: due/overdue/unpaid years and the penalty quote are computed from
+  persisted plan filings and posted penalty markers (`mmpCadenceView`).
+- Turn-due is exposed both as ids and in the observation alerts.
+- The two generation figures are published side by side with their bases (resolved).
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-- Alerts are published only as ids, so the agent cannot read severity or the message without guessing from the id.
-- Facility `conditionPct`, overflow marks and the mass ledger are not surfaced; the agent cannot audit the mass balance from the tool.
+1. **Status returns alert ids only (Medium).** `alerts: alerts.map(a => a.id)` gives the
+   agent `manure:full:<id>` strings without messages or enabling tools, while the
+   observation carries the full alerts. The prompt's caveat names this.
+2. **Mass ledger and variances are not exposed (Low).** `massLedger` (filled/applied/hauled/
+   windrowFeed/clampLoss) and `extendedSystems.manureVariances` are persisted but absent from
+   status, so the agent cannot reconcile mass or see whether a variance is active.
+3. **Facility condition is not shown (Low).** `conditionPct` is persisted (and prices NAV)
+   but never displayed, and nothing ever wears it.
+4. **Reconciliation alert is permanent noise (Low).** It fires whenever `fillKg > 0` and
+   `storageKg > 0`, which is nearly every day after generation.
+5. **Overflow fine is invisible until it posts (Low).** Status shows fill but not the
+   published overflow fine per kind (`MANURE_STORAGE_KINDS[kind].overflowFineCents`).
 
-## Fixes
+## How to fix
 
-- Return full alert objects (id, severity, message, enabling tool) instead of ids.
-- Publish `conditionPct`, `overflowMarked` and the mass ledger in status so export/apply reconciliation is visible.
+- Return alert objects (id, message, severity, enablingTool) or at least map ids to messages in `status`.
+- Publish `massLedger`, `manureVariances` and `conditionPct` in status.
+- Only fire the reconciliation alert when the delta exceeds a tolerance.
+- Show the overflow fine schedule with the fill row.

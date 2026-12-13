@@ -1,27 +1,46 @@
-# Specialist-consultant second-opinion farmer - FarmBench audit
+# Specialist-consultant second-opinion farmer - agent-readiness audit
 
-Narrow strategy: routinely buy specialist consultations, resolve conflicting second opinions, and route decisions through contract-review and union-advice gates.
+Source-only audit of FarmBench for the narrow strategy: routinely buy specialist
+consultations, resolve conflicting second opinions, and route decisions through
+contract-review and union-advice gates. Runtime behavior was **not re-probed**
+(no dispatcher probe, no live model provider, no test suite) per the batch rules;
+every claim below is **source-verified** unless explicitly labelled otherwise.
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behavior was **not re-probed**.
+## Audit frame (declared, not executed)
 
-## Overall verdict: Partially functional
+- Seed: `farmbench-audit-111` (fixed audit frame; no run executed)
+- Ruleset: `standard`
+- Opening scenario: standard opening farm (`buildStartingState`)
+- Horizon: 365 days / four phases per day
+- Livestock detail: not applicable (no run executed)
 
-(original verdict -> enhanced verdict: Partially functional -> Partially functional)
+Because no run was executed, this audit makes no profitability claim for the
+strategy. It establishes only what current source exposes, reaches and settles.
 
-Technical result: booking, fee posting, delayed bounded replies, freshness, contract-review and union-payroll gates are live. Economic result: the two-reply reconciliation path is unreachable from the public surface, and the contract gate is global rather than scoped to the contract being sold.
+## Index
 
-Enhancement pass: 3 confirmed, 0 corrected, 0 invalidated, 0 new. The verdict is unchanged.
+| Document | Section-3 stage | Verdict |
+| --- | --- | --- |
+| [01-booking.md](01-booking.md) | Booking | Partially functional |
+| [02-reply.md](02-reply.md) | Reply | Fully functional (advisory) |
+| [03-second-opinion.md](03-second-opinion.md) | Second opinion | Partially functional |
+| [04-sale-gate.md](04-sale-gate.md) | Sale gate | Partially functional |
+| [05-payroll-gate.md](05-payroll-gate.md) | Payroll gate | Partially functional |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | F111-01, F111-04 (Medium); F111-02, F111-03, F111-05 (Low) |
+| [verification.md](verification.md) | Method, evidence classes, limits | - |
 
-## Documents
+## Overall verdict
 
-- [stage-1-booking.md](stage-1-booking.md)
-- [stage-2-reply.md](stage-2-reply.md)
-- [stage-3-second-opinion.md](stage-3-second-opinion.md)
-- [stage-4-sale-gate.md](stage-4-sale-gate.md)
-- [stage-5-payroll-gate.md](stage-5-payroll-gate.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**Partially functional.** The consultation loop is real and live: booking
+charges a state-priced fee, Night resolves a bounded confidence-scored reply,
+and the sale/payroll gates are wired into live handlers. Two seams remain
+narrow: second-opinion reconciliation is limited to two specialist/topic pairs
+and falls back to a free bulletin source, and the contract-review gate is not
+enforced on every sale outlet.
 
-## Finding counts
+## Prior-report handling
 
-Critical 0 - High 0 - Medium 2 - Low 1.
+The prompt's "Current implementation notes" preserve F111-01 (open) and
+F111-02 (alias visibility). Both were re-derived from current source first;
+F111-02 is now largely resolved (alias is in `exportToolSchemas`) while
+F111-01 is narrowed but still open. No finding was copied without re-checking.

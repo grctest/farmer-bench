@@ -1,74 +1,98 @@
-# Findings and fixes - 32
+# Findings and fixes - 32 delivery enforcement farmer
 
-Severity counts: **Critical 0, High 1, Medium 2, Low 1.**
+Severity-ranked, source-verified findings. **No runtime probe was run in this batch.** See [verification.md](verification.md).
 
-Enhanced counts: **Critical 0, High 1, Medium 3 (2 original + 1 new), Low 1.** Dispositions: 4 confirmed, 0 corrected, 0 invalidated, 1 new.
+Counts: **1 High, 5 Medium, 3 Low, 0 Critical.**
 
-Summary: the delivery-required gate is real but is bypassed in the default standard run by a duplicate local helper; the setting is not observable, the rejection is not actionable, and an unknown lotId also skips the gate.
+---
 
-## D32-1 - Default standard run silently settles direct, bypassing the delivery mandate (High)
+## High
 
-- **Evidence class:** source-verified (source-derived conclusion; not runtime-probed).
-- **Where:** `sellSpotToolEntries` [[src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries]] `hasDeliveryInfrastructure` 83-97 and gate 284-289; `deliveryEnforcementEnabled` [[src/farmbench/engine/market-system.ts#deliveryEnforcementEnabled]] 253-284 (line 262 returns true for `standard`); standard scenario [[src/farmbench/engine/scenario.ts]] line 764 (`configId: 'standard'`) with no elevator/`marketSalePaths` (796-811).
-- **Why it matters:** the run-level rule says delivery is mandatory, but `sell_spot` has its own copy of the gate that does not recognize `configId === 'standard'`, so `enforceDelivery` is false and cash posts at the offer with no booking or haul. The agent is never told delivery was required. This is the exact "run-level seam" the lens targets.
-- **Exact fix:** delete `hasDeliveryInfrastructure` and set `const enforceDelivery = effectiveDeliveryEnforcement(state, input['enforceDelivery']);` (logistics.ts:280-286) at markets-tool-sell-spot.ts:284-289. If the local helper must stay, add `if (state.configId === 'standard') return true;` to it and keep it in sync with `deliveryEnforcementEnabled`.
-- **Positive regression:** in a default seed-42 standard run, `sell_spot` on an undelivered lot returns `DELIVERY_REQUIRED` (or schedules a haul) and cash is unchanged until `settle_elevator`.
-- **Negative regression:** a run with no delivery infrastructure and a non-standard config, where `deliveryEnforcementEnabled` is false, still settles direct.
+### H32-01 - `sell_spot` uses a weaker private flag than `deliveryEnforcementEnabled`; `scheduleHaul` is silently dropped
 
-Re-verified: `deliveryEnforcementEnabled` market-system.ts:253-284 returns true for `standard` at 262; scenario.ts:762-811 builds `configId: 'standard'` with `extendedSystems` containing only `wellbeing` (no elevator, no `marketSalePaths`); `hasDeliveryInfrastructure` markets-tool-sell-spot.ts:83-97 still omits the `standard` check and drives the gate at 284-289. (source-verified)
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `deliveryEnforcementEnabled` returns true for `configId === 'standard'` (`src/farmbench/engine/market-system.ts:282`), and the starting state is `standard` with no elevator (`src/farmbench/engine/scenario.ts:764`). `sell_spot` instead reads the private `hasDeliveryInfrastructure` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:85-105`, `:288-290`), which lacks that rule, and forces `enforceDelivery = false` (`:291-293`). The `scheduleHaul` read is inside the skipped branch (`:343-346`) and is not echoed in `ignoredArgs` (`:108-121`, `:853-858`).
+- **Why it matters:** the default `--seed 1` run settles grain sales directly and never evaluates `DELIVERY_REQUIRED`, ranking or queue, while the engine and docs say standard runs are delivery-required. `scheduleHaul: true` appears accepted but does nothing. The checked-in tests only cover runs with an injected `elevator` seam (`tests/unit/sales-tails-delivery.test.ts:31-45`, `tests/unit/engine/physical-delivery-hauling.test.ts:62-68`).
+- **Exact fix:** use `effectiveDeliveryEnforcement(state, input.enforceDelivery)` as the only gate (or add the `standard` rule to `hasDeliveryInfrastructure` and document the no-infrastructure exception); echo `scheduleHaul` in `ignoredArgs` whenever it did not take effect.
+- **Positive regression:** a fresh standard run with a lot and `scheduleHaul: true` creates a booking or returns `DELIVERY_REQUIRED` with an enabling tool, and never settles direct.
+- **Negative regression:** `enforceDelivery: false` still cannot disable enforcement once infrastructure exists.
 
-## D32-2 - Delivery enforcement is not exposed in observation (Medium)
+---
 
-- **Evidence class:** source-verified.
-- **Where:** observe.ts logistics block 288-299 (counts + `enablingTool: 'schedule_delivery'`); no `deliveryEnforcement` field anywhere in observation (grep).
-- **Why it matters:** stage 1 asks whether the agent can see the run-level setting and buyer delivery requirement; it cannot, so it must guess whether to book a haul.
-- **Exact fix:** add `deliveryEnforcementEnabled: effectiveDeliveryEnforcement(state)` and, per ranked buyer, `deliveryRequired` to the logistics observation; point it at `get_elevator_matrix`/`schedule_delivery`.
-- **Positive regression:** observation reports `deliveryEnforcementEnabled: true` for a standard run and `false` for a legacy non-delivery run.
-- **Negative regression:** the added field does not change any existing observation key.
+## Medium
 
-Re-verified: observe.ts:288-299 still publishes only queued/paused/pending counts and `enablingTool: 'schedule_delivery'`; a grep for `deliveryEnforcement|enforceDelivery` in observe.ts finds no observation field. (source-verified)
+### M32-01 - `settle_elevator` is not the only settlement path for a delivered lot
 
-## D32-3 - `DELIVERY_REQUIRED` rejection is not actionable (Medium)
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `sell_spot` treats a lot in `elevator` storage as delivered (`markets-tool-sell-spot.ts:338-341`) and sells it directly (`:750-779`); `tests/unit/engine/physical-delivery-hauling.test.ts:83-104` expects `OK` and cash. `settle_elevator` alone runs the receiving inspection reveal, bin-mixing grade step, persisted receipt and ticket reconciliation (`logistics.ts:1679-1750`, `:1443-1473`, `:1988-2015`).
+- **Why it matters:** an agent can avoid the ticket-only downgrades and evidence by selling the delivered lot through `sell_spot`, and the same lot can produce two different settlement records.
+- **Exact fix:** route delivered-lot spot sales through the elevator ticket, share the reveal/mixing/receipt helpers, or document the two paths and their economics explicitly.
+- **Positive regression:** one delivered lot has one settlement authority and one receipt.
+- **Negative regression:** the direct lot sale still works for non-elevator channels.
 
-- **Evidence class:** source-verified.
-- **Where:** markets-tool-sell-spot.ts:344-355 returns `{ crop, lotId, quantity, destination, reason }` with no `enablingTool`/`nextTool`.
-- **Why it matters:** the agent is refused but not told to call `schedule_delivery` then `haul_load` then `settle_elevator`. Compare the better `settle_elevator` rejection (logistics.ts:1475-1499) which supplies `enablingTool` and `nextTool`.
-- **Exact fix:** add `enablingTool: 'schedule_delivery'` and `nextTool: 'haul_load'` (and optionally `settlementTool: 'settle_elevator'`) to the rejection data.
-- **Positive regression:** the rejection names a tool that, when called, books the required delivery.
-- **Negative regression:** the refusal still leaves state unchanged.
+### M32-02 - The `scheduleHaul` haul charges no freight
 
-Re-verified: markets-tool-sell-spot.ts:343-356 still returns crop/lotId/quantity/destination/reason only; the settle_elevator comparison at logistics.ts:1475-1499 still carries `enablingTool: 'haul_load'` and `nextTool: 'activate_work_order'`. (source-verified)
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `scheduleHaulBooking` (`logistics.ts:608-796`) creates/activates the haul work order and booking but posts no freight; freight is posted only in the `haul_load` handler (`logistics.ts:1238-1254`). `sell_spot` calls it at `markets-tool-sell-spot.ts:361-368` and contains no freight reference; `applyHaulWorkOrder` posts only handling (`crop-haul.ts:563-572`).
+- **Why it matters:** the enforced sale path can move grain for free while `haul_load` charges 185 c/km per load.
+- **Exact fix:** post the same `freightCostCents` in `scheduleHaulBooking` or route the booking through the haul handler's posting.
+- **Positive regression:** the same load costs the same freight from either entry tool.
+- **Negative regression:** no freight posts twice for one order.
 
-## D32-4 - Enforced spot sale can settle cash without `settle_elevator` (Low)
+### M32-03 - `DELIVERY_REQUIRED` has no structured enabling tool
 
-- **Evidence class:** source-verified.
-- **Where:** markets-tool-sell-spot.ts:722-744 settles via `sellSpotLot` whenever the lot is already at the elevator/destination (334-337), even with `enforceDelivery` true.
-- **Why it matters:** the prompt expects `settle_elevator` to be the only settlement path when enforcement is on; an already-delivered lot bypasses it (and its inspection/ticket/replay guard).
-- **Exact fix:** when `enforceDelivery` is true, route already-delivered lots to `settle_elevator` semantics (or return a `nextTool: 'settle_elevator'` notice) instead of posting cash in `sell_spot`.
-- **Positive regression:** with enforcement on, an at-elevator lot returns a settlement redirect and cash posts only through `settle_elevator`.
-- **Negative regression:** with enforcement off, the direct `sell_spot` settlement is unchanged.
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** the refusal data is `{ crop, lotId, quantity, destination, reason }` (`markets-tool-sell-spot.ts:351-358`); other logistics refusals carry `enablingTool`/`nextTool` (e.g. `logistics.ts:1085-1095`, `:1516-1540`).
+- **Why it matters:** the persona expects the rejection to name the logistics tool; the agent must parse prose.
+- **Exact fix:** add `enablingTool: 'schedule_delivery'`, `nextTool: 'haul_load'` and the delivery slots/day.
+- **Positive regression:** the refusal carries the structured fields.
+- **Negative regression:** state stays unchanged.
 
-Re-verified: delivered detection at markets-tool-sell-spot.ts:334-337 and the direct `sellSpotLot`/`sellSpot` settle at 722-744 still run regardless of `enforceDelivery`. (source-verified)
+### M32-04 - Enforcement is not observable before acting
 
-**Improved fix:** do not silently swap the pricing engine - `sell_spot` prices through `spotQuoteForLot` (markets.ts:763-848) while `settle_elevator` prices through the ticket (logistics.ts:1930-1967), so a redirect can change proceeds. Better: (a) document that an already-delivered lot may settle at the engine spot quote through `sell_spot` while `settle_elevator` is the ticket/inspection path, or (b) return a `nextTool: 'settle_elevator'` rejection that includes a ticket preview (price, shrink, dockage) and moves no cash. Regression scenario: with enforcement on, an at-elevator lot either discloses `settlementPath: 'sell_spot'` in the result or is redirected with cash unchanged; with enforcement off, the direct settlement is byte-identical to today.
+- **Evidence class:** source-verified (scan plus live-caller chain).
+- **Evidence:** no reference to `deliveryEnforcement`, `enforceDelivery` or `deliveryRequired` in `observe*.ts`/`observe-views*.ts`; the flag is only echoed in `haul_load`/`settle_elevator`/`sell_spot` results (`logistics.ts:1274-1277`, `:2057-2060`; `markets-tool-sell-spot.ts:945`).
+- **Why it matters:** the agent cannot tell a delivery-required run from a direct one before committing a sale.
+- **Exact fix:** add an enforcement/slot readout to the sales or elevator observation slice and a read tool.
+- **Positive regression:** observation reports enforced true/false and its source for both run shapes.
+- **Negative regression:** observation stays read-only.
 
-## New findings (enhancement pass)
+### M32-05 - Standing is recorded under several keys and scores
 
-## NEW-01 - Unknown lotId skips the delivery gate and settles an undelivered lot (Medium)
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** miss key `rankedBuyerId ?? productId ?? 'elevator'` (`market-system.ts:1049`, `:1073`); sale key = destination (`logistics.ts:1945`); final quote key = `COUNTERPARTY.elevator` (`markets.ts:852-875`, `:1013-1025`); matrix basis uses raw delivery standing (`logistics.ts:362-391`); price uses blended standing (`buyer-standing.ts:104-155`) plus a second terms multiplier (`logistics.ts:1808-1811`).
+- **Why it matters:** a cross-run standing comparison depends on the key/score chosen, and a miss on one key may be invisible on another.
+- **Exact fix:** one standing key and one score per buyer across miss, ranking, quote, block, record and negotiation.
+- **Positive regression:** one miss changes exactly the standing the next quote reads.
+- **Negative regression:** blacklisted buyers are still refused before pricing.
 
-- **Evidence class:** source-verified.
-- **Where:** [[src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries]] markets-tool-sell-spot.ts:142-151 (a named lot that does not exist is never rejected), 290-305 (`preflightLot` is `undefined`), 334-338 (the delivered check requires `preflightLot !== undefined`), 400-412 (`lot` is `undefined`), 722-744 (`sellSpot` settles the first matching lot).
-- **Why it matters:** with `enforceDelivery` true, a non-existent `lotId` makes the `DELIVERY_REQUIRED`/schedule-haul branch unreachable; the handler then sells a different, possibly undelivered lot directly. Cash posts in `sell_spot` and the lot never passes through `settle_elevator`'s inspection, ticket and replay guard.
-- **Exact fix:** reject a non-empty `lotId`/`lot_id` that resolves to no inventory lot with `UNKNOWN_LOT` (plus `enablingTool: 'get_inventory'` or `sell_spot`) before any enforcement or pricing logic; or resolve one `requestedLot` variable and refuse when the caller named an id that does not exist. Never fall through to `sellSpot` after an id was supplied.
-- **Positive regression:** enforced run, `sell_spot { crop: 'corn', lotId: 'does-not-exist', quantity: 10 }` returns `UNKNOWN_LOT` with cash and inventory unchanged.
-- **Negative regression:** an omitted lotId still resolves a lot normally, and a valid but undelivered lot still returns `DELIVERY_REQUIRED`.
-- **Cross-report:** same root cause as NEW-01 in 29-spot-sale-anti-mint-farmer (where it also breaks the reported-price/lot link); fix once in the shared handler.
+---
 
-## Enhancement pass summary
+## Low
 
-- D32-1: **Confirmed** (High) - standard run is `configId: 'standard'`, no elevator state, and the local gate omits the standard rule.
-- D32-2: **Confirmed** (Medium) - no enforcement field in observation.
-- D32-3: **Confirmed** (Medium) - `DELIVERY_REQUIRED` payload lacks `enablingTool`/`nextTool`.
-- D32-4: **Confirmed** (Low), fix improved - the redirect must not silently change the pricing engine.
-- NEW-01: **New** (Medium) - unknown lotId bypasses enforcement and settles a different lot.
-- Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new.
+### L32-06 - The `scheduleHaul` booking bypasses receiving hours
+
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `sell_spot` passes `allowOutOfHours = true` (`markets-tool-sell-spot.ts:361-368`; `logistics.ts:615`), while `schedule_delivery` refuses `OUT_OF_HOURS` (`logistics.ts:1317-1333`) and `spot_elevator` receives morning/afternoon (`src/farmbench/catalog/data/markets/markets.json`).
+- **Why it matters:** an evening sale can book a same-day delivery after the window closed, exposing the agent to a miss.
+- **Exact fix:** apply the same receiving-hours gate on both entry points or document the exemption.
+- **Positive regression:** an out-of-hours booking is refused identically from both tools.
+- **Negative regression:** in-hours bookings still succeed.
+
+### L32-07 - `sell_spot`'s missed-window standing branch is dead
+
+- **Evidence class:** source-verified (live-caller chain).
+- **Evidence:** `dueDay`/`dueYearIndex` are set to the current clock immediately before `deliveryWindowMissed` (`markets-tool-sell-spot.ts:852-867`), so `daysLate` is always 0 and the standing branch (`:875-901`) never runs.
+- **Why it matters:** the per-sale late penalty is unreachable; only the Night pass prices misses.
+- **Exact fix:** read the booking's due day or the persisted miss marker, or delete the branch.
+- **Positive regression:** selling against a past-due booking lowers standing once.
+- **Negative regression:** an on-time sale leaves standing unchanged.
+
+### L32-08 - No two-run or 365-day evidence
+
+- **Evidence class:** source-verified (checked-in artifact plus script source).
+- **Evidence:** `docs/reference/scripted-year-baseline.json` (seed 1, 365 days) asserts no enforced-versus-direct comparison; its spot sales pass `scheduleHaul` in a run with no opening elevator (`src/farmbench/runner/scripted.ts:829-834`). Unit tests inject an `elevator` seam (`tests/unit/sales-tails-delivery.test.ts:31-45`).
+- **Why it matters:** the seam's outcome change is not regression-protected.
+- **Exact fix:** add a same-seed two-run reference scenario recording cash, receivables, NAV and standing deltas.
+- **Positive regression:** the artifact shows the enforced run refusing direct settlement and the default run settling direct.
+- **Negative regression:** existing reference scenarios stay unchanged.

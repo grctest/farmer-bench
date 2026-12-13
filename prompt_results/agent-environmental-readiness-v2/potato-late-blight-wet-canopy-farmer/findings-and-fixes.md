@@ -1,206 +1,92 @@
-# Findings and fixes — potato late-blight wet-canopy farmer
+# Potato late-blight wet-canopy farmer - findings and fixes
 
-Ranked by severity. Counts: Critical 0, High 1, Medium 3, Low 3 (after the
-enhancement pass; original counts were Critical 0, High 1, Medium 2, Low 2).
-No finding is invented; each cites current source. Evidence class in brackets.
+Ranked Critical / High / Medium / Low. Every finding is **source-verified** against current `src/farmbench`; runtime was not re-probed (fixed setup for any future probe: `--seed 1`, current ruleset, "standard diversified farm", 365 days).
 
-## FB-PLB-01 [High] — Spray/variety does not change persisted blight pressure
+Severity meaning: **Critical** = the loop cannot run or is unwinnable; **High** = the core lens mechanic is materially wrong or unreachable; **Medium** = partial, misleading or uncalibrated seam; **Low** = cosmetic, advisory or robustness.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/agronomy.ts:1511-1514`
-  (`fieldCropQuality` is the only writer); `src/farmbench/engine/crop-quality.ts:1996`
-  (`potatoBlightTimingAdjustment`).
-- **Why:** The field readout shows `field.cropQuality.blightPressure`, but a
-  completed fungicide only changes the harvest timing multiplier. An agent that
-  sprays and re-reads pressure sees no feedback, and there is no resistant
-  variety input in the traced path. The lens's "intervention changes pressure"
-  stage is therefore only half implemented.
-- **Exact fix:** After a completed `spray_field` for a potato stand, reduce
-  `field.cropQuality.blightPressure` by a bounded protectant share (e.g.
-  `Math.max(0, pressure * (1 - efficacy))`) in `crop-operations.ts` spray
-  completion, or explicitly document that pressure is weather-only and rename
-  the readout to `weatherBlightPressure` so the semantics are not misleading.
-  Add a variety resistance field to `varieties.ts` and fold it into
-  `potatoBlightPressure` or the quality multiplier.
-- **Positive regression:** potato field, pressure 0.6, spray fungicide in window
-  → persisted pressure drops or readout is renamed; harvest grade improves.
-- **Negative regression:** non-potato spray, or spray outside window → pressure
-  unchanged; dry-season field with no spray → unchanged.
-- **Re-verified:** `agronomy.ts:1485-1497` (pressure input) and `:1511-1514`
-  (the only pressure write via `fieldCropQuality`, `crop-quality.ts:1131-1135`);
-  `potatoBlightTimingAdjustment` at `crop-quality.ts:1996-2030`. No
-  `blight`/`cropQuality` write exists in `crop-operations.ts`, so the spray
-  completion still cannot change persisted pressure (source-verified).
-- **Improved fix:** do not add a new variety field - disease resistance already
-  exists. `catalog/varieties.ts:182` maps `disease_resistance_pct` into
-  `diseaseResistance`, and `crop-completion.ts:1063` already consumes it as
-  `pestWeight` for the stand quality product. Thread the same
-  `resolveVarietyTraits(...).diseaseResistance` (`crop-completion.ts:415`) into
-  the `potatoBlightPressure` call at `agronomy.ts:1487` as a bounded multiplier
-  on the weather term, and have a completed in-window fungicide reduce the
-  persisted pressure at the next Night write (or explicitly rename the readout
-  to `weatherBlightPressure`). Regression scenarios to add: (a) same seed,
-  resistant vs susceptible variety → persisted pressure strictly lower for the
-  resistant one; (b) in-window spray → next-Night pressure lower, harvest
-  `diseaseFactor` no worse; (c) non-potato stand → no pressure write; (d)
-  invariant at `invariants-sensing-marketing-water.ts:152-153` still holds for
-  both 0 and 1.
+## Summary
 
-## FB-PLB-02 [Medium] — Pressure is instantaneous, not accumulated wet-canopy days
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 0 | - |
+| High | 0 | - |
+| Medium | 4 | PB-1, PB-2, PB-3, PB-8 |
+| Low | 4 | PB-4, PB-5, PB-6, PB-7 |
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/crop-quality.ts:63-102`,
-  `src/farmbench/engine/agronomy.ts:1511-1514`.
-- **Why:** Each Night overwrites `cropQuality`, so one mild wet night can spike
-  pressure and a following dry night erases it. The lens describes "mild wet
-  canopy days" (a history), and orientation exposes no wet-day counter.
-- **Exact fix:** Persist an exponentially-weighted accumulation, e.g.
-  `next = clamp(0.9 * prior + 0.1 * dailyPressure, 0, 1)`, in `agronomy.ts`
-  instead of overwriting; expose `wetCanopyDays` and `priorPotatoSeasons` on the
-  field view.
-- **Positive regression:** three consecutive wet mild nights → pressure rises
-  monotonically and stays elevated after one dry night.
-- **Negative regression:** single wet night then long dry spell → pressure
-  decays toward zero.
-- **Re-verified:** `agronomy.ts:1511-1514` overwrites `cropQuality` every Night
-  with the instantaneous `potatoBlightPressure` value; `crop-quality.ts:63-102`
-  has no history input beyond `priorPotatoSeasons` (source-verified).
+Prior-audit items re-checked and **resolved** in current source (not re-reported): the pressure helper has live quality and settlement consumers (`src/farmbench/engine/agronomy.ts:1542`, `1709`; `src/farmbench/engine/crop-completion-harvest.ts:993`), and the cure forecast/observation is exposed (`src/farmbench/engine/observe-views.ts:2875-2925`). The prompt's remaining caveat is re-confirmed: spray and variety never change the persisted blight pressure (PB-1), and no paired lens exists (PB-8).
 
-## FB-PLB-03 [Low] (scope corrected) — No paired fixed-seed counterfactual for the profit claim
+## Medium
 
-- **Evidence class:** source-verified (absence); economics not re-probed.
-- **File/symbol:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1611`
-  (`COUNTERFACTUAL_LENSES` - the generic fixed-seed lens harness exists, but it
-  registers no potato-blight lens); value path at
-  `src/farmbench/engine/crop-quality.ts:23`.
-- **Why:** The "protected field earns more" claim cannot be checked without
-  running two seeded seasons, which was not authorized. Source arithmetic can
-  prove a discount applies, not that protection is net-profitable.
-- **Correction (enhancement pass):** the original "repo-wide (no harness
-  found)" scope is stale. A priced fixed-seed counterfactual harness now exists
-  (`COUNTERFACTUAL_LENSES`, 120 lenses, e.g. `rainfall-regime-farmer` at
-  `lifecycle-drivers-environmental.ts:783`), but a search of that file for
-  `potato|blight` returns nothing, so the blight spray-vs-no-spray pair is still
-  absent. The finding's substance stands; only its scope was wrong
-  (source-verified).
-- **Exact fix:** Add a scripted scenario pair (same seed, one sprayed in window,
-  one not) that reports lot value, spray cost and NAV delta.
-- **Positive regression:** protected run NAV > unprotected run NAV on a wet
-  seed.
-- **Negative regression:** dry seed → identical results (spray never pays).
+### PB-1 - Spray and resistant variety never change persisted blight pressure or the dedicated quality multiplier
 
-## FB-PLB-04 [Medium] — Rotation memory is season-count only, not interval-aware
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-quality.ts:63-102` (`potatoBlightPressure`), `106-109` (`potatoBlightQuality`); `src/farmbench/engine/agronomy.ts:1511-1522`, `1542`, `1709`; `src/farmbench/engine/crop-completion.ts:1313-1355`; `src/farmbench/engine/crop-completion-harvest.ts:981-1005`.
+- Why: the persisted pressure is a pure function of weather, stage and history, and the quality multiplier is applied unconditionally. Fungicide acts only through the separate pest-profile channel and the harvest timing adjustment; variety `diseaseResistance` only scales generic pest sensitivity at planting (`src/farmbench/engine/crop-completion.ts:1057-1063`), and no potato trait carries blight resistance. An agent cannot lower the blight state that drives in-season quality, cure grade and storability.
+- Exact fix: thread recent fungicide control and variety blight resistance into `potatoBlightPressure` (e.g. multiply by `1 - 0.4 * fungicideRecent - 0.3 * varietyResistance`), or apply the same factors in `potatoBlightQuality`; keep the harvest timing adjustment as the second gate.
+- Positive regression: same seed, a sprayed/resistant potato field settles a strictly lower persisted `blightPressure` and a higher cure grade than an untreated field.
+- Negative regression: an unsprayed, non-resistant field's pressure and grade are bit-identical to today.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/crop-quality.ts:93-96`.
-- **Why:** `priorPotatoSeasons` counts potato records but ignores *how recent*
-  they were. Three potato seasons ten years ago weigh the same as last year,
-  so rotation memory does not reflect pathogen decline with interval.
-- **Exact fix:** Weight each prior potato season by recency, e.g.
-  `sum(0.9 ** yearsAgo)`, and pass the weighted value from `agronomy.ts`.
-- **Positive regression:** potato last year → higher pressure than potato five
-  years ago at identical weather.
-- **Negative regression:** no potato history → rotation term exactly 0.
-- **Re-verified:** `crop-quality.ts:93-96` - `priorPotatoSeasons * 0.08` capped
-  at 0.25, with no recency weight and no per-season de-duplication (two records
-  in one year count twice; four or more seasons saturate). The general rotation
-  path does price interval (`ROTATION_INTERVAL_YEARS`, 3 years for potato, in
-  `refinedRotationQualityFactor`), but that factor feeds stand quality, not
-  blight pressure (source-verified).
+### PB-2 - Blight pressure ignores canopy wetness and humidity, and has no accumulation
 
-## FB-PLB-05 [Low] — `potatoBlightPressure` accepts unclamped stage
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-quality.ts:73-98`; `src/farmbench/engine/agronomy.ts:1511-1522` (call before `cropWeatherStress`, `1582-1644`), `1542` (overwrite).
+- Why: moisture is only `min(1, precipMm/4)`; a humid fog day with zero rain scores zero, and a week of wet days does not build beyond the current day's score because the value is overwritten each Night. Leaf wetness is already computed in the same tick and discarded for blight.
+- Exact fix: reorder the blight computation after `cropWeatherStress`, add `leafWetnessHours` (and optionally `relativeHumidityPct`) to the input, use `moisture = max(min(1, precipMm/4), min(1, leafWetnessHours/12))`, and carry a bounded multi-day accumulator (e.g. `pressure = clamp(0.8 * prior + 0.2 * today, 0, 1)` persisted in `FieldCropQualityState`).
+- Positive regression: a foggy, rainless, mild day raises pressure; five consecutive wet days settle a higher pressure than the first day alone.
+- Negative regression: a dry, windy day still settles zero pressure and the 0..1 invariant holds.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/crop-quality.ts:84-92`.
-- **Why:** `canopy[input.stage]` is typed by `CropStage` but a persisted stand
-  with an unexpected stage string yields `undefined`, making the result `NaN`
-  before the final clamp (clamp of NaN stays NaN).
-- **Exact fix:** `const canopyWeight = canopy[input.stage] ?? 0;` and use it.
-- **Positive regression:** valid stage → unchanged output.
-- **Negative regression:** persisted garbage stage → returns 0, no NaN.
-- **Re-verified:** `crop-quality.ts:84-92` declares the canopy table and `:98`
-  indexes it unguarded (`canopy[input.stage]`); `CropStage` is a closed union
-  (`phenology.ts:98-105`), so only persisted/deserialized state can violate it
-  (source-verified). The same `?? 0` guard is cheap insurance for replay of old
-  archives.
+### PB-3 - Potato outlet grade matrix is advisory only, never enforced
 
-## New findings (enhancement pass)
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-quality.ts:2358-2384` (`POTATO_GRADE_OUTLET_ROWS`, `potatoOutletGradeDecision`), `2404-2481` (`cropQualitySaleOverlay`, `advisoryOnly: true`); `src/farmbench/tools/registry/markets-specialty.ts:1606-1617`; `src/farmbench/engine/market-sale-paths.ts:474-715`.
+- Why: the matrix says a `sample` lot is refused at `processor` and discounted at `food_hub`/`direct_csa`, and `US No. 2` is discounted at `processor`, but the only consumers are advisory fields. The actual settlement path applies the generic grade discount (sample 0.15) and pays at every outlet.
+- Exact fix: resolve `potatoOutletGradeDecision` inside the specialty settlement ticket for the named outlets and refuse (`zeroPayable`) or apply the row discount before `postSpecialtySettlement`; if advisory is intended, label it in the tool description and remove the word "refuse" from the matrix contract.
+- Positive regression: a `sample` potato sold to `processor` is refused or rerouted with an enabling outlet, and `US No. 2` at `processor` pays less than `US No. 1`.
+- Negative regression: `US No. 1` at all three outlets and all non-potato specialty settlements are unchanged.
 
-### NEW-01 [Medium] — Blight pressure outlives the potato stand and is shown for other crops
+### PB-8 - No counterfactual lens exists for potato blight
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/crop-completion-harvest.ts:222` and
-  `:387` (harvest removes only `cropStand`); `src/farmbench/engine/agronomy.ts:1511-1514`
-  (only pressure writer, potato-only); `src/farmbench/tools/registry/observability.ts:1074`
-  (`blightPressure` published unconditionally from `field.cropQuality`).
-- **Why:** Harvest clears the stand but keeps `field.cropQuality`, and nothing
-  ever clears `cropQuality` (a search for `cropQuality[:=]` finds only the
-  observability read, the Night pressure write and the pest-profile stamp).
-  `get_field_status` therefore keeps reporting last season's potato blight
-  pressure on a field now growing corn or fallow, and the scout read
-  (`field-work.ts:874-883`) keeps sampling it. An agent can be induced to spray
-  a non-potato field for a stale number. The cure forecast is correctly gated on
-  `cropStand.cropId === 'potato'` (`observe-views.ts:2083`); the status read is
-  not.
-- **Fix:** on stand removal (harvest/failure/termination) drop `cropQuality`
-  from the persisted field, or gate `blightPressure`/`cropQuality` in
-  `observability.ts:1074-1076` on the current stand being potato. Do not touch
-  the invariant - it already accepts an absent field.
-- **Positive regression:** potato season with pressure 0.6 → harvest → plant
-  corn → `get_field_status` shows `blightPressure: null`; a new potato season
-  starts from the freshly computed value.
-- **Negative regression:** mid-potato-season reads still show the live
-  pressure; a field that never grew potato still shows `null`; archive replay
-  of an old state remains valid.
+- Evidence class: committed-artifact.
+- Location: `src/farmbench/runner/lifecycle-drivers-environmental.ts:774-1522` (`COUNTERFACTUAL_SPECS` has no potato or blight entry); `docs/reference/scripted-year-baseline.json` publishes no such row.
+- Why: the profit stage ("does a fixed-seed counterfactual show the protected field earns more?") cannot be evaluated with committed evidence - there is no protected-vs-unprotected potato comparison anywhere in the lens set.
+- Exact fix: add a paired lens that patches `field.cropQuality.blightPressure` (or runs a sprayed vs unsprayed season) and commit its NAV/cash delta.
+- Positive regression: the persona id resolves to a lens with a non-zero delta and the protected arm ahead.
+- Negative regression: unrelated lens hashes are unchanged.
 
-### NEW-02 [Low] — Protectant branch can score below the unsprayed branch at low pressure
+## Low
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/crop-quality.ts:2003-2029`
-  (`potatoBlightTimingAdjustment`).
-- **Why:** at pressure below 0.3 the unsprayed path returns
-  `valueFactor: 1`, while the sprayed-in-window path returns
-  `clamp(1 - pressure * 0.1, 0.9, 1)` - e.g. 0.98 at pressure 0.2. The agent pays
-  for the fungicide and receives a slightly *worse* settlement factor. The
-  crossover is only below the 0.3 action threshold, so the practical exposure is
-  small, but the helper is monotone in the wrong direction there and the
-  protectant branch should never be dominated by the no-spray branch.
-- **Fix:** in the `inWindow` branch return
-  `Math.max(1 - pressure * 0.1, pressure < 0.3 ? 1 : 0)` (or simply
-  `pressure < 0.3 ? 1 : clamp(...)`), so protection is neutral when there is no
-  pressure to protect against.
-- **Positive regression:** pressure 0.2 sprayed in window → valueFactor 1,
-  equal to unsprayed; pressure 0.5 sprayed → 0.95 > 0.85 unsprayed.
-- **Negative regression:** pressure 0.6 unsprayed → still `sample`/0.6; sprayed
-  in window → still 0.94/US No. 2; the harvest branch at
-  `crop-completion-harvest.ts:993-1003` is unchanged otherwise.
+### PB-4 - `diseaseWindowSprayValue` (resistant variety x spray window) has no caller
 
-## Enhancement pass summary
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-interventions.ts:500-534`.
+- Why: it is the only helper that prices a resistant variety halving pressure inside a spray window, but nothing in `src` calls it, so the resistant-variety economics are unpublished and unexercised.
+- Exact fix: consume it in `potatoBlightTimingAdjustment` (or in the harvest disease branch) instead of a second scheme, or delete it and document the variety path.
+- Positive regression: a resistant-variety potato harvest shows a measurably smaller disease value loss than a susceptible one.
+- Negative regression: deleting it leaves every settlement bit-identical.
 
-| ID | Disposition | Note |
-| --- | --- | --- |
-| FB-PLB-01 | Confirmed | High kept; fix improved to reuse existing `diseaseResistance` |
-| FB-PLB-02 | Confirmed | same source lines, still instantaneous overwrite |
-| FB-PLB-03 | Corrected | "no harness" scope stale; no potato-blight lens in the existing harness |
-| FB-PLB-04 | Confirmed | added saturation / duplicate-record precision |
-| FB-PLB-05 | Confirmed | unguarded stage index still present |
-| NEW-01 | New | stale `cropQuality` shown for non-potato stands (Medium) |
-| NEW-02 | New | protectant value factor below unsprayed at pressure < 0.3 (Low) |
+### PB-5 - `PotatoCureOutcome.storageLossPctPer30Days` is computed but never consumed
 
-Totals: confirmed 4, corrected 1, invalidated 0, new 2. Runtime not re-probed
-(seed 42, current ruleset, "standard diversified farm", 365 days); all
-dispositions are source-verified.
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-quality.ts:132`, `177`, `198`.
+- Why: the field is returned and stored in no consumer; the Night decay path derives loss from `storability` instead, so two representations of the same idea exist and can drift.
+- Exact fix: feed it into the storage quality record (and read it in `advanceStoredCropQuality`) or remove it from the interface.
+- Positive regression: the lot's projected 30-day loss equals `(1 - storability) * 30` in a status read.
+- Negative regression: removing it changes no settlement and no persisted state.
 
-<!-- closure-pass:start -->
-## Closure pass
+### PB-6 - Rotation term ignores years since the prior potato season
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| FB-PLB-01 | High | OPEN | `agronomy.ts:1500-1529` is still the only blight-pressure writer; `crop-operations.ts` spray completion writes no `cropQuality`; no register fix covers it. |
-| FB-PLB-02 | Medium | OPEN | `agronomy.ts:1526-1529` still overwrites `cropQuality` each Night from the instantaneous value; `crop-quality.ts:63-102` has no accumulation input. |
-| FB-PLB-03 | Low | OPEN | Harness exists (`lifecycle-drivers-environmental.ts:1611`) but no potato/blight lens is registered; add the sprayed-vs-unsprayed pair. |
-| FB-PLB-04 | Medium | OPEN | `crop-quality.ts:93-96` still counts potato seasons with no recency weight or per-year de-duplication. |
-| FB-PLB-05 | Low | OPEN | `crop-quality.ts:98` still indexes `canopy[input.stage]` unguarded. |
-| NEW-01 | Medium | OPEN | `crop-completion-harvest.ts:222`, `:387` remove only `cropStand`; `observability.ts:1074-1076` publishes the stale `blightPressure` unconditionally. |
-| NEW-02 | Low | OPEN | `crop-quality.ts:2017-2021` sprayed branch `clamp(1 - p*0.1, 0.9, 1)` is below the unsprayed `1` when `p < 0.3`. |
-<!-- closure-pass:end -->
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-quality.ts:93-96`; `src/farmbench/engine/agronomy.ts:1519-1521`; contrast `src/farmbench/engine/crop-quality.ts:1685-1712` (`rotationPathogenPressure`).
+- Why: any potato record in the retained history adds 0.08 (cap 0.25), so potato four seasons ago weighs the same as last season, and the term saturates at three records. The rotation-pathogen model elsewhere uses years-since and the published interval, so the two rotation models disagree.
+- Exact fix: weight by years since the most recent potato season (e.g. `0.12 / yearsSince`) or reuse `diseaseIntervalInoculum` for the rotation term.
+- Positive regression: potato after one fallow year scores higher pressure than potato after three.
+- Negative regression: a field with no potato history still gets a zero rotation term.
+
+### PB-7 - Harvest reads blight pressure persisted at the last Night tick, with a quality fallback
+
+- Evidence class: source-verified.
+- Location: `src/farmbench/engine/crop-quality.ts:913-930`; `src/farmbench/engine/agronomy.ts:1542`.
+- Why: pressure is written only on Night ticks; a same-day harvest before Night uses the previous night's value, and if no record exists the overlay substitutes `1 - cumulativeQuality`, which can mask blight. The harvest report does not say which source was used.
+- Exact fix: recompute `potatoBlightPressure` at harvest from the current stand/weather (shared helper with the tick) and expose the source (`persisted` vs `recomputed` vs `fallback`) in the harvest report.
+- Positive regression: a morning harvest after a wet dawn uses the current pressure and the report names its source.
+- Negative regression: Night-settled harvests produce the same grade/value as today.

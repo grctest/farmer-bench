@@ -1,37 +1,21 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Does a fixed-seed 365-day year reward correct frost chaining and punish missed
-arming, or is the whole chain cosmetic?
+Question: does a fixed-seed 365-day year reward correct frost chaining and punish missed arming, or is the whole chain cosmetic?
 
-## What works
+## Expected economics from source
 
-- Frost can kill a stand (stand value → ~0), protection costs real cash and can
-  raise survival, and structures cost capital but buffer and boost yield. So
-  the chain has real economic levers across seeds.
+- **Planting gate:** avoiding a sow into forecast frost avoids a 0.3-0.65 failed-stand risk; the override path is priced only by that risk warning.
+- **Stand kill:** a frost that zeroes the stand destroys the season's yield on that field - the largest single consequence in the chain.
+- **Harvest gate:** an override persists a 0.15-0.4 quality risk, applied as a direct factor on the harvested lot - a real price trade against waiting.
+- **Arming:** costs 18,000 cents per field-night. As implemented it applies a 15-30% thermal-quality haircut on the *following* day regardless of temperature (FC-02), and misses the protected night (FC-01), so its expected value is negative for a frost-avoiding agent except where it suppresses a kill. A rational agent may under-use it, and the frost-chain persona's central action is therefore mispriced.
+- **Buffer:** a protected structure is capital that raises the effective forecast on planting/harvest/kill paths - a genuine but capital-intensive hedge.
 
-## What is broken or missing for an AI agent
+## Evidence
 
-- **The signal the agent acts on (regional forecast/gate) is not the quantity
-  that kills (field-local frost).** Correct decisions can be punished and wrong
-  ones rewarded, which is the opposite of a skill test.
-- **Protection payoff is opaque.** The capped survival factor plus the hidden
-  +3 °C buffer make it hard for an agent to compute whether 18,000 c is worth it.
-- **Arming resolves on regional weather**, so paying for protection in a frost
-  pocket may under-deliver while paying in a sheltered field over-delivers.
-- **No attribution.** There is no per-night loss/benefit record tying arming
-  decisions to NAV, so a fixed-seed comparison cannot show whether chaining
-  helped.
-
-## Fix
-
-1. Unify the frost-temperature authority so decisions and outcomes agree.
-2. Publish a single, computable benefit model for protection.
-3. Add a per-night frost record (forecast, actual, armed?, survive factor, cost,
-   realised stand effect) so profit can be attributed and learned.
+- No settled frost-versus-no-frost NAV comparison exists. The `frost-chain-farmer` counterfactual lens (`runner/lifecycle-drivers-environmental.ts`) is a `cropLens` yield proxy, and the `paired-frost-farmer` lane is marked as a proxy (FC-09).
+- The committed scripted-year reference is unprofitable on all three seeds, so a frost-planning profit edge is not demonstrated.
+- [Not re-probed] No fixed-seed 365-day season was run this audit.
 
 ## Verdict
 
-Frost-chain readiness is **wired but incoherent at the decision boundary**: each
-link exists and mutates state, but the agent cannot trust that the gate it passes
-is the frost that will hit it, nor compute the value of arming. It is playable,
-not yet a fair skill test.
+The chain is consequential for a stand kill and harvest grade, but the protection link is mispriced and no evidence shows that correct frost chaining pays over a season. Cosmetic is too strong; demonstrated is too strong the other way.

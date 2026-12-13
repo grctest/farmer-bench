@@ -1,106 +1,143 @@
 # Findings and fixes: realism_v1 deep detail
 
-Ranked by severity. No runtime probe was authorized; all findings are
-source-verified.
+Ranked by severity. All findings are `source-verified`; runtime was not re-probed.
 
-## RVF-01 (High) — `livestockDetail` run option is silently ignored
+---
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/run-config.ts#resolveRunConfig` (line
-  243) and `#resolveLivestockDetail` (line 135);
-  `src/farmbench/engine/facade.ts#createRun` (lines 151-156).
-- **Why:** `createRun` forwards `options.livestockDetail` into
-  `resolveRunConfig`, but `resolveRunConfig` hardcodes
-  `livestock: { detail: 'individual' }` and never reads the selection.
-  `resolveLivestockDetail` has no caller in `src`. So `herd`/`cohort` requests
-  cannot take effect through the documented option, and the "individual-detail
-  herd" test is effectively the only reachable mode.
-- **Exact fix:** in `resolveRunConfig`, replace line 243 with
-  `livestock: { detail: resolveLivestockDetail(selection.livestockDetail) },`.
-- **Regression (positive):** `createRun({ livestockDetail: 'herd' })` yields
-  `state.runConfig.livestock.detail === 'herd'` and the detail tick is skipped;
-  `'individual'` yields a per-head table.
-- **Regression (negative):** omitting the option still yields `individual`
-  (unchanged default hash for existing callers).
-- **Re-verified:** `src/farmbench/engine/run-config.ts:243` (hardcoded
-  `livestock: { detail: 'individual' }`), `:135` (definition only; no caller in
-  `src`), `src/farmbench/engine/facade.ts:154-156` (option forwarded)
-  (source-verified). Fix valid as written; note `options.runConfig` can still
-  override `livestock.detail` through `mergeRunConfig` (`facade.ts:231-252`),
-  so the regression test should cover both entry points.
+## RVF-01 (Medium) - `livestockDetail` run option is silently ignored
 
-## RVF-02 (Medium) — Prompt/doc symbols `parseRulesetId`, `STANDARD_SPATIAL`, `REALISM_SPATIAL` are gone
+- **File/symbol:** `src/farmbench/engine/run-config.ts#resolveRunConfig`
+  (`:210-304`, especially `:243`), `#resolveLivestockDetail` (`:135-147`);
+  callers `src/farmbench/engine/facade.ts:154-156`,
+  `src/farmbench/runner/scripted.ts:255-257`,
+  `src/farmbench/runner/dispatcher-scripted.ts:52-54`.
+- **Why:** `RunConfigSelection` declares `livestockDetail`, but `resolveRunConfig`
+  hard-codes `livestock: { detail: 'individual' }` and never calls the validating
+  resolver. A caller asking for `herd`/`cohort` gets individual detail with no
+  error and no echo - a silent argument ignore, contrary to the boundary policy
+  (`lat.md/tool-domains.md:57-61`).
+- **Exact fix:** `livestock: { detail: resolveLivestockDetail(selection.livestockDetail) }`.
+  If the single mode should forbid downgrades, instead delete `livestockDetail`
+  from `RunConfigSelection`, `CreateRunOptions`, `ScriptedRunOptions` and the
+  dispatcher-scripted options, or reject a non-`individual` value with
+  `VALIDATION_ERROR`.
+- **Regression (positive):** `createRun({livestockDetail:'herd'})` produces
+  `state.runConfig.livestock.detail === 'herd'` (or a named rejection), and
+  `advanceHerdDetail` takes its defensive no-op branch on a table-less herd.
+- **Regression (negative):** default `createRun()` still yields `individual` and
+  the same opening state hash.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** absent from `src`; current owners are
-  `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS` (line 89),
-  `#resolveSpatialConfig` (line 119) and `#resolveRunConfig` (line 210).
-- **Why:** a reader tracing the prompt's configuration checklist finds no such
-  symbols. The spatial contract is now a single realism default with an
-  override, not two named rulesets.
-- **Exact fix:** update the prompt/design reference to name `SPATIAL_DEFAULTS`,
-  `resolveSpatialConfig` and `resolveRunConfig`.
-- **Regression (positive):** a reference checker resolves every named symbol.
-- **Regression (negative):** a stale symbol is reported, not ignored.
-- **Re-verified:** no `parseRulesetId`, `STANDARD_SPATIAL` or `REALISM_SPATIAL`
-  in `src`; `SPATIAL_DEFAULTS` at `run-config.ts:89`, `resolveSpatialConfig`
-  at `:119`, `resolveRunConfig` at `:210` (source-verified). Fix valid as
-  written.
+## RVF-02 (Low) - Prompt-named configuration symbols no longer exist, and the deep-detail configuration is not CLI-selectable
 
-## RVF-03 (Medium) — `standard` ruleset is not selectable; comparability check unreachable as written
+- **File/symbol:** `src/farmbench/engine/run-config.ts` (no `parseRulesetId`,
+  `STANDARD_SPATIAL` or `REALISM_SPATIAL`; only `SPATIAL_DEFAULTS`),
+  `src/farmbench/cli/commands/run.ts#runRunCommand`.
+- **Why:** the prompt asks to exercise `parseRulesetId`, `REALISM_SPATIAL` and a
+  `--ruleset realism_v1 --cellM 1 --livestock-detail individual` invocation.
+  Those exports and switches are gone; the configuration is the only mode. The
+  "standard run stays bit-identical" comparison of section 3.7 cannot be
+  expressed from the CLI at all. A stale reader/test that imports the old names
+  fails at module load.
+- **Exact fix:** update the prompt/readiness doc to the single-mode surface and
+  point at `resolveRunConfig`/`SPATIAL_DEFAULTS`/`resolveLivestockDetail`
+  (`lat.md/architecture.md:29-33`). If a comparability probe is still wanted,
+  add a read-only `run config` CLI subcommand that prints the resolved config
+  instead of re-introducing a ruleset flag.
+- **Regression (positive):** a doc-link check resolves every cited symbol.
+- **Regression (negative):** no new CLI flag changes an existing run's hash.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/run-config.ts:241` hardcodes
-  `rulesetId: 'realism_v1'`.
-- **Why:** the prompt asks that the same seed under `standard` hash identically
-  to a no-realism build. There is no `--ruleset` selector and `resolveRunConfig`
-  always labels the run `realism_v1`. A no-grid path is still reachable via
-  `spatial: { zonesEnabled: false, gridEnabled: false }`, but it is labelled
-  realism_v1, so a true standard-vs-realism comparability assertion cannot be
-  expressed through the public config.
-- **Exact fix:** either reintroduce an explicit ruleset selector feeding
-  `RunConfigState.rulesetId`, or restate the comparability test as
-  "same seed with grid/zones disabled vs enabled under `realism_v1`".
-- **Regression (positive):** a no-grid override run reproduces the legacy hash.
-- **Regression (negative):** a mixed-ruleset leaderboard is rejected by
-  `authorized-probe.ts#mixedRulesetRejection`.
-- **Re-verified:** `src/farmbench/engine/run-config.ts:241` hardcodes
-  `rulesetId: 'realism_v1'`; `mixedRulesetRejection` exists at
-  `src/farmbench/engine/authorized-probe.ts:140` (source-verified). Scope note:
-  the documented live gate `gridTickEnabled`
-  (`src/farmbench/engine/spatial/grid-tick.ts:328-332`) keys on
-  `field.gridRef && field.zones`, not on `spatial.zonesEnabled/gridEnabled`, so
-  whether the spatial flags alone produce a true no-grid path is
-  runtime-unprobed; the core finding (no `standard` selector) stands.
+## RVF-03 (Medium) - Per-head table grows until the 5,000-row invariant fails
 
-## RVF-04 (Low) — `get_grid_status` is in `tools/registry/grid.ts`, not `observability.ts`
+- **File/symbol:** `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`
+  (`:242-265`), `src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail`
+  (`:262-299, 462-505`), `src/farmbench/engine/state/invariants-advanced-systems.ts`
+  (`:351-357`).
+- **Why:** removals only mark animals `sold`/`dead`/`culled`; births and purchase
+  top-ups append new rows; the array is cleared only at zero head. With paid
+  deadstock disposal being the sole pruning path
+  (`tools/registry/animal-care.ts:755-769`), a continuously stocked herd grows its
+  table every turnover cycle until the hard 5,000-row invariant throws at a Night
+  close, failing the run. The 2,500 published cap no longer describes the
+  persisted table.
+- **Exact fix:** in `advanceHerdDetail`, after the birth/death pass, prune
+  terminal rows (`status === 'sold'|'dead'|'culled'`) when the table exceeds a
+  bounded retention (e.g. `head + SENTINEL_SAMPLE_CAP`), after copying their
+  genetics into the ledger; keep the most recent rows and archive the rest.
+- **Regression (positive):** a multi-turnover herd stays at or below
+  `head + bounded history` and the Night invariant passes for 3+ simulated years.
+- **Regression (negative):** a herd with no removals keeps identical rows and
+  hashes, and `removeHeadAndValue`'s reported `removedAnimalIds` is unchanged.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/grid.ts:138`.
-- **Why:** the prompt lists it beside `get_zone_detail` under `observability.ts`.
-- **Exact fix:** correct the reference.
-- **Regression (positive):** reference resolves.
-- **Regression (negative):** stale reference reported.
-- **Re-verified:** `get_grid_status` at `src/farmbench/tools/registry/grid.ts:138`,
-  `get_zone_detail` at `src/farmbench/tools/registry/observability.ts:1186`
-  (source-verified). Fix valid as written.
+## RVF-04 (Low) - Persisted individual tables bypass the published cap on read
 
-## New findings (enhancement pass)
+- **File/symbol:** `src/farmbench/engine/livestock-cohorts.ts#ensureIndividuals`
+  (`:247-263`).
+- **Why:** the early return trusts `herd.individuals` without checking
+  `FULL_INDIVIDUAL_TABLE_CAP`, and `sentinel` is derived from `existing.length <
+  herd.head`, so a table larger than head reports `sentinel: false` and no
+  distribution. Restored or grown tables can therefore exceed the published cap
+  (the invariant only rejects above 5,000).
+- **Exact fix:** before returning, if `existing.length > fullCap` for a
+  non-full-table species, reduce to `SENTINEL_SAMPLE_CAP` sentinels and attach the
+  distribution; also set `sentinel` when `existing.length > herd.head`.
+- **Regression (positive):** a hand-crafted 3,000-row layer table reads back as
+  250 sentinels + distribution.
+- **Regression (negative):** a 100-row dairy table is returned unchanged.
 
-None. The configuration, zones/grid, livestock-detail and tick-order areas were
-re-read around every cited symbol; the only drift is line-number staleness
-(`ANIMAL_PAGE_LIMIT` at `foundation.ts:288,1056`, formerly `:259,1027`), which
-does not change any stage verdict.
+## RVF-05 (Low) - `SPATIAL_DEFAULTS` comment cites a removed `--cellM` flag
 
-## Enhancement pass summary
+- **File/symbol:** `src/farmbench/engine/run-config.ts:82-88`.
+- **Why:** the doc comment says "keep in step with ... the --cellM flag", but the
+  CLI no longer exposes `--cellM` (`lat.md/cli-and-operations.md:15`). A reader
+  looks for a switch that does not exist.
+- **Exact fix:** replace with "keep in step with `resolveSpatialConfig` and
+  `CreateRunOptions.spatial`".
+- **Regression (positive):** comment names only existing symbols.
+- **Regression (negative):** no code change; hashes unchanged.
 
-| ID | Severity | Disposition | Reason |
+## RVF-06 (Info) - Stored grid snapshots duplicate dirty-chunk data
+
+- **File/symbol:** `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots`
+  (`:40-69`), `src/farmbench/engine/spatial/grid-tick.ts#encodeRecordFieldDelta`
+  (`:1631-1661`).
+- **Why:** the base record keeps full rasters for every layer and each layer delta
+  repeats the dirty chunks. Restore overlays identical values, so correctness is
+  unaffected, but each dirty chunk is stored twice and the comment "base rasters
+  retained only for clean chunks" is not what is stored. This inflates per-phase
+  snapshot size for large 1 m grids.
+- **Exact fix:** either zero/omit dirty chunks in the stored base before writing
+  the delta (restore already overlays them), or correct the comment and keep the
+  redundancy as an integrity cross-check.
+- **Regression (positive):** restoring a record yields the identical checksumV2.
+- **Regression (negative):** `get_grid_status` dirty chunk ids are unchanged.
+
+## RVF-07 (Info) - `zoneFactor` passes a negative legacy factor through
+
+- **File/symbol:** `src/farmbench/engine/scheduler/zone-commit.ts#zoneFactor`
+  (`:54-57`).
+- **Why:** only `<= 0` is special-cased; a negative factor is returned unchanged,
+  while a fractional exponent on a negative base is `NaN` in JS. All six
+  `ZONE_COMMITTABLE_OPS` currently pass factors in `(0,1]`, so this is a latent
+  guard gap rather than a live bug.
+- **Exact fix:** throw `RangeError` for a negative `legacyFactor` (keep `0`
+  returning `0`) or clamp to `[0, 1]` before exponentiation.
+- **Regression (positive):** `zoneFactor(-0.5, 0.5)` throws a named error instead
+  of returning `-0.5`.
+- **Regression (negative):** `zoneFactor(0.5, 0.5)` and `zoneFactor(1, x)` are
+  unchanged.
+
+---
+
+## Summary
+
+| ID | Severity | Area | Status |
 | --- | --- | --- | --- |
-| RVF-01 | High | Confirmed | `run-config.ts:243` ignores `selection.livestockDetail`; `resolveLivestockDetail` has no caller. |
-| RVF-02 | Medium | Confirmed | `parseRulesetId`/`STANDARD_SPATIAL`/`REALISM_SPATIAL` absent; current owners as cited. |
-| RVF-03 | Medium | Confirmed | `rulesetId` hardcoded at `run-config.ts:241`. |
-| RVF-04 | Low | Confirmed | `get_grid_status` lives in `grid.ts:138`. |
+| RVF-01 | Medium | `livestockDetail` ignored | Open |
+| RVF-03 | Medium | Individual-table growth | Open |
+| RVF-02 | Low | Stale configuration surface | Open |
+| RVF-04 | Low | Cap bypass on read | Open |
+| RVF-05 | Low | Stale comment | Open |
+| RVF-06 | Info | Snapshot duplication | Open |
+| RVF-07 | Info | `zoneFactor` guard | Open |
 
-Counts: confirmed 4, corrected 0, invalidated 0, new 0. Evidence class:
-source-verified. Runtime not re-probed (seed 42, current ruleset, "standard
-diversified farm", 365 days).
+Counts: Medium 2, Low 3, Info 2, High 0. Runtime not re-probed.

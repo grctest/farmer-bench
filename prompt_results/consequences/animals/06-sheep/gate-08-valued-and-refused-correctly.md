@@ -1,15 +1,33 @@
 # Gate 8 — Valued and refused correctly
 
-Verdict: **Partial**.
+**Verdict: pass for live/meat outlets; partial for wool (source-verified).**
 
-| Trace field | Value |
-|---|---|
-| Wool grade | `woolGradeForHerd` (animal-enterprises.ts:43) delegates to `fleeceConditionGrade(herd, ordinal, false)` (livestock-husbandry.ts:1978) → `A`/`B`/`C`; value `lb × 113c × gradeMultiplier(grade)` (:285-289). |
-| Wool lot | `WOOL-<year>-<herd>`, `productId:'wool'`, `grade`, `valueCents` (:304-313). No `origin`/`storageQuality` metadata. |
-| Lamb/cull carcass | `sheepCarcassGradeForHerd` (livestock-processing.ts:427): `processing` if quarantined; demerits for condition<2.5/health<80, condition<2/health<70/weight≤0, and `lame_ewe` cull class (:419-423). |
-| Withdrawal | enforced by sale gate `withdrawalTicksRemaining` (`lat.md/livestock-systems.md:27`), not by the carcass grade itself. |
-| Auction / processor | `auctionSale` (livestock-processing.ts:677), `processorDeliveryAcceptance` (:964). |
-| Relabel bypass | no caller grade parameter on `shearWool`/`sheepCarcassGradeForHerd`; grade is state-derived. **source-verified** |
-| Evidence class | **source-verified**. |
+## One truth, many outlets
 
-Wool is graded once at shear; a later worsening of fleece condition cannot downgrade the stored lot (see findings).
+| Truth | Outlets | Behaviour | Source |
+|---|---|---|---|
+| Withdrawal / quarantine / standstill / clinical sickness | `sell_product`, `sell_livestock`, auction, processor delivery, `send_to_processing`, `cull_livestock` | all call `livestockSaleGate` before removing head or cash; refusals publish stable codes | `livestock-sale-gate.ts#livestockSaleGate`; `LIVESTOCK_SALE_GATE_CODES` |
+| Enabling tool | every gate refusal | `livestockSaleEnablingTool(code)` resolves a tool/action | `livestock-sale-gate.ts#livestockSaleEnablingTool` (:123) |
+| Sheep carcass grade | auction, processor delivery, processing, cull quote | `sheepCarcassGradeForHerd` from persisted condition/health/quarantine/cull class; caller grade/weight args reported ignored | `livestock-processing.ts#sheepCarcassGradeForHerd` (:427); `registry-livestock-depth.ts`:402-410, :650-651; `tools/registry/markets.ts`:1642-1686 |
+| Welfare | processor floor `50`, live sale discount, premium `65+` up to `8%` | `WELFARE_MINIMUM_STANDARD`, `welfarePremiumMultiplier`, `processorDeliveryAcceptance` | `livestock-welfare.ts`; `livestock-processing.ts#processorDeliveryAcceptance` (:964) |
+| Wool lot grade | `sell_product product=wool` | catalog base `113c/lb` × `gradeMultiplier(lot.grade)`; caller price args ignored (`PRODUCT_PRICE_ARGS`) | `registry-livestock-sales.ts#sellLivestockProduct`; `market-sale-paths.ts#gradeMultiplier` |
+| Lamb/pork lot grade | `sell_product` | settled lot grade is worst-of declared/state grade; welfare premium per source herd | `registry-livestock-sales.ts`:620-700 |
+| Lot quarantine / feed safety | every product sale | `lotFoodSafetyBlock` refuses `LOT_QUARANTINED`/`FEED_SAFETY_HOLD` | `livestock-sale-gate.ts#lotFoodSafetyBlock` |
+| Residue test | every product sale | `livestockResidueTest` across all lots with withdrawal provenance | `livestock-sale-gate.ts#livestockResidueTest` |
+
+## Wool specifics
+
+- Fleece pricing is graded, not fleece-blind: `fleeceConditionGrade` returns
+  `worst(health band, fleece-age band, moisture taint)` and the lot is stamped with that
+  grade at shearing; the sale reads the lot grade.
+- Idempotent shearing: `applyWoolClip` refuses a second clip in the same crop year and a
+  replayed legacy state by lot-id; it consumes the collectable wool bucket.
+- Clip-history preservation: the lot id is deterministic `WOOL-<year>-<herdId>`, so a
+  relabel or a retry cannot mint a second lot for the same year.
+- Gap: there is no post-shear re-grade and no storage-quality stamp, so a contaminated or
+  damp clip cannot be refused at the wool outlet (finding F-02). The only refusal on wool
+  is the shared lot food-safety/withdrawal path, which does not look at fleece condition.
+- Caller-supplied wool grade is not honoured: the shear handlers derive it; the collect
+  path re-derives it from the herd.
+
+Evidence class: source-verified; no runtime probe.

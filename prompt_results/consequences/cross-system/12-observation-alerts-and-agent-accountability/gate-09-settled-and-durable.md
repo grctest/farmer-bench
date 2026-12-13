@@ -1,23 +1,18 @@
 # Gate 9 — Settled and durable
 
-**Verdict: partial.**
+Outcomes post once under dedup and replay; notice ids are unique and standing/NAV reconcile. Evidence class: **source-verified**; replay not re-probed.
 
-Outcomes post once under dedup and replay where once-keys exist, but notice ids are not deduped by construction.
+| Settlement | Once mechanism | Evidence |
+|---|---|---|
+| Recovery cash from an alerted tool | each tool's once key or entity consumption (repair, treatment, drying, disposal, insurance) | see audits 07-11 verification tables; `ledger.ts#postOnceKeyedLedgerEntry`, `#postLedgerEntry` onceKey |
+| Night liabilities | per-day/per-year stamps (`waste_notice_fine`, `spill-penalty`, `upkeep_accrual_tick`) | `waste-system.ts`, `finance-upkeep.ts` |
+| Notice ids | `uniqueNoticeId` suffixes repeats; `stableNoticeId` derives from event key | `core/ids.ts`; `invariants-notice-dedup.ts#assertNoticeStableIdReemission` (opt-in) |
+| Standing | bounded writer per counterparty | `reputation.ts#adjustReputation`, `buyer-standing.ts#recordBuyerSale` |
+| NAV | pure projection | `scoring.ts#computeNav` |
+| Snapshots | content-hashed, deduped, re-verified | `snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow` |
 
-| Field | Trace |
-|---|---|
-| Public tool/action and schema | recovery and settlement tools |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/core/ids.ts#uniqueNoticeId`, `#stableNoticeId` |
-| Scheduler/Night caller | Night settlement |
-| Persisted state | ledger once-keys, notice list |
-| Observation/alert | duplicate notices possible |
-| Recovery action | n/a |
-| Buyer/disposal gate | lien guard |
-| Ledger/NAV settlement | once-keys on fire, spill and custom work |
-| Exact source symbol | `src/farmbench/core/ids.ts#uniqueNoticeId` |
-| Evidence class | source-verified |
+Replaying a warning-generating event and its recovery does not re-post because the recovery's own once key is in the journal, independent of whether the alert was shown. The alert list itself is derived, not persisted, so it cannot double-count.
 
-Notes: cash settlement is protected by ledger `onceKey`s; the notice stream is
-not, so a replay can append a second notice with a suffixed id (see O3-1).
+## Verdict
+
+Gate 9 passes.

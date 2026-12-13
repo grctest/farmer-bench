@@ -1,58 +1,48 @@
-# Collateral and lien - verification
+# Verification - collateral and lien release
 
-## Evidence setup
+Date: 2026-12-13. Workspace: `/workspace/farmer-bench`. Source-only audit.
 
-- Seed: **42**; Ruleset: **current**; Opening scenario: **standard diversified farm**; Horizon: **365 days**.
-- Runtime: **not re-probed**. No dispatcher probe authorized; no test runner, provider or lat CLI was run.
+## What was done
 
-## Verified in source
+- Read the design map: `lat.md/finance.md`, `lat.md/finance-night.md`,
+  `lat.md/information-programs.md`, `lat.md/events-markets.md`, `lat.md/scoring.md`,
+  `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+  `lat.md/tools.md`, `lat.md/tool-plumbing.md`.
+- Read current source: `src/farmbench/engine/lender.ts` (constants, collateral eligibility,
+  warehouse receipts, pledge/payoff/release markers, the lien guard, covenant inputs/check,
+  rollover, guarantee pricing, readout extras); `src/farmbench/tools/registry/finance-credit.ts`
+  (`pledge_collateral`, `release_lien`, `pay_off_lien`, `record_warehouse_receipt`, the
+  `record_*` aliases); `src/farmbench/tools/registry/finance.ts` (`get_lender_status`);
+  `src/farmbench/tools/registry.ts`, `registry-types.ts`, `input-schema-fallbacks.ts`,
+  `registry/schema-extras.ts`; `src/farmbench/engine/credit.ts` (covenant markers);
+  `src/farmbench/engine/markets.ts` (`sellSpotLot`); `src/farmbench/engine/community.ts`
+  (`neighbourSaleBlock`); `src/farmbench/engine/finance/lending-night.ts`;
+  `src/farmbench/engine/scoring.ts`; `src/farmbench/engine/buyer-standing.ts`;
+  `src/farmbench/engine/reputation.ts`; `src/farmbench/engine/state/invariants.ts`.
+- Enumerated every `lienSaleGuard`/`lienSaleStatusForLot`/`fishLienSaleGuard` call site and
+  every `sellSpotLot` caller with grep.
+- Re-checked LIEN-01..04 against current code.
 
-- Covenant names, thresholds, check day, cure window: `engine/lender.ts:76-100`.
-- Lien guard and sale decision: `engine/lender.ts:815-867`.
-- Marker prefixes and idempotent pledge/release: `engine/lender.ts:564-573`, `:631-706`, `:783-791`.
-- Warehouse receipt gate: `engine/lender.ts:156-170`; `tools/registry/finance-credit.ts:774-794`.
-- Pledge/release tools and payoff gate: `finance-credit.ts:747-899`.
-- Alias tools: `finance-credit.ts:1336-1359`.
-- Lender readout and whatIf: `tools/registry/finance.ts:1261-1434`.
-- Covenant deadline: `finance.ts:240`; `engine/observe-alerts.ts:976`.
-- Guarantee pricing: `engine/lender.ts:1182-1233`; live caller `finance-credit.ts:399`.
-- Sale sites: `rg 'lienSaleGuard\('` -> 17 direct + fish wrapper.
+## What was not run
 
-## Not verified
+- No test suite or check chain (`bun test`, `vitest`, `check-all`, `lat check`).
+- No dispatcher probe, app run or live model provider.
+- No fixed-seed 365-day season.
+- No source, test, catalog, configuration or `lat.md/` file was modified.
 
-- Exhaustiveness of guarded sale outlets (grep cannot prove a non-caller).
-- Seed-42 365-day run, terminal state and profitability (not run).
-- Whether the `whatIf` fields are consumed elsewhere as if recorded (downstream consumer search incomplete).
+## Evidence classes used
 
-## Queries used
+- **source-verified**: current `src/` reads (all findings and stage claims).
+- **committed-artifact**: none used.
+- **runtime-probed**: none (not re-probed).
+- **historical**: prior LIEN-01..04 ids for cross-checking.
 
-`rg`: `lienSaleGuard\(|fishLienSaleGuard\(`; `LENDER_COVENANTS|COVENANT_THRESHOLDS|COVENANT_CHECK_DAY|GUARANTEE_FEE_BPS|hasWarehouseReceipt|warehouseReceiptKey`; `record_collateral_pledge|record_lien_release`; `rateBps|LenderReadoutExtras|guaranteePct`.
+## Environment
 
-## Evidence-class summary
+- No Input/output (EIO) errors; all paths read successfully.
+- `rg` is not installed; the built-in search and `grep` were used.
 
-| Class | Notes |
-|---|---|
-| source-verified | all technical claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | prompt LIEN-01..04 used as leads; LIEN-01 confirmed resolved, LIEN-02 and LIEN-04 re-confirmed, LIEN-03 enumeration updated |
+## Limits
 
-## Verdict
-
-**Partially functional.** Technical support partial; economics not established.
-
-## Enhancement pass
-
-Re-verified every LIEN finding against the current tree. Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days; **runtime not re-probed** (no bun test, harness, provider or lat CLI was run).
-
-- LIEN-A1 confirmed: `engine/lender.ts:824` returns `pay_off_lien`; `observe-alerts.ts:3281` maps the code to `release_lien`; `finance-credit.ts:889-898` refuses release with `PAYOFF_REQUIRED`.
-- LIEN-A2 corrected: caller `rating`/`guaranteePct`/`baseRateBps` feed `lenderReadoutExtras` (`finance.ts:1355-1364`) and surface as top-level `rating`, `standingBand`, `guarantee` (`:1422-1424`, `:1462-1464`); caller `tierCapCents`/`day` surface in `lineLimit`, `rollover`, `reviewWindowOpen`. Top-level `rateBps` (`:1474-1478`) is persisted-derived. Severity unchanged.
-- LIEN-L1 confirmed: no `record_collateral_pledge`/`record_lien_release` keys in `tools/input-schema-fallbacks.ts`.
-- LIEN-L2 confirmed: 17 direct `lienSaleGuard(` sites plus `fishLienSaleGuard` at `crop-animal-expansion.ts:674`.
-- NEW-01 (High): a pledge marker is permanent and payoff/release artifacts are not cleared on re-pledge (`lender.ts:631-651`, `:692-706`, `:766-784`, `:815-825`), so a released id can be re-pledged and sold without a new payoff.
-
-Not settled from source: whether any production flow actually re-pledges a previously released id (the defect is in the marker lifecycle, not in a caller); the seed-42 365-day run and profitability (not run).
-
-Queries used: `lienSaleGuard\(|fishLienSaleGuard\(`; `SALE_REQUIRES_LIEN_RELEASE`; `record_collateral_pledge|record_lien_release`; direct reads of `engine/lender.ts`, `tools/registry/finance-credit.ts`, `tools/registry/finance.ts`, `engine/observe-alerts.ts`.
-
-Evidence-class summary: source-verified 5 dispositions (3 confirmed, 1 corrected, 1 new); committed-artifact 0; runtime-probed 0; historical 0.
+- The bypass finding (LIEN-05) is established by the absence of a guard call on the path between the handler entry and the inventory/cash mutation, not by a live invocation.
+- No runtime success is claimed. Economic viability is not established.

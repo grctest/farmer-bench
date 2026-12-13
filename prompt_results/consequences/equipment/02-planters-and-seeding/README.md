@@ -1,51 +1,46 @@
 # Consequence audit — planters and seeding
 
-Scope: `planter_8row`, `planter_16row`, `potato_planter_4row`; shared seed,
-tractor, field and finance systems only as coupling paths.
+Fresh source-first audit of `planter_8row`, `planter_16row` and
+`potato_planter_4row`, plus shared tractor/seed/field coupling.
 
 ## Run identity
 
-Seed 1 (repeat 2, 3), ruleset standard, opening scenario "standard diversified
-farm", observability full, livestock detail herd, perturbation baseline,
-difficulty standard, stance pragmatist, horizon 365 days (730 for year-boundary
-claims). **Runtime not re-probed.**
+| Item | Value |
+|---|---|
+| Seed | `1` (seeds `2`/`3` declared, **not executed** — source-only) |
+| Ruleset | `standard` audit label; source forces `realism_v1` in `resolveRunConfig` |
+| Opening scenario | [[src/farmbench/engine/scenario.ts#buildStartingState]]; 40 leased acres, `F-001` |
+| Observability / detail | `full` / `herd` (source default detail `individual`) |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for year-boundary claims |
+| Runtime | **not re-probed**: no dispatcher probe authorized, no tests/lint/typecheck/`lat check`/providers (batch RULES) |
 
-## Overall verdict: Partially functional
+## Evidence classes
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional**.
+**source-verified** (current `src/farmbench/**`), **committed-artifact** (catalog
+JSON / `lat.md`), **runtime-probed** (none), **historical** (prior reports only,
+never proof).
 
-Enhancement pass: 3 findings re-derived - 2 confirmed, 0 corrected, 1
-invalidated (FB-EQ02-01: the contamination reader and exit gate now exist), 1
-new (NEW-01: no producer stamps `SeedLotState.contamination` and the exit gate
-has no outlet caller). Runtime was not re-probed.
+## Overall verdict
 
-Technical support: planting is reachable and stateful. Planter calibration
-overdue drives a 12% population error notice and an uneven-emergence penalty
-(`planterSeedErrorPct`, `unevenEmergencePenaltyPct`), the planter enters the same
-wear/breakdown/repair loop as tractors, and seed-lot planting eligibility is
-enforced at order time (`seedLotPlantingEligibility`). Planting windows, frost
-stand failure, crusting emergence loss and replant triggers all exist as named
-functions.
+**Partially functional.**
 
-Economic result: the contamination consequence advertised by the prompt and by
-`lat.md/machinery-labor.md` is only half live. `seedLotContaminationShare` now
-feeds `seedLotEstablishmentFactor` at planting (`crop-completion.ts:256`, callers
-`:852` and `crop-zone-commit.ts:267`), and `seedLotExitGate` exists
-(`crop-completion.ts:305`), but no game path ever stamps
-`SeedLotState.contamination` and the exit gate has no outlet caller (NEW-01).
-Seed contamination therefore still cannot arise end-to-end.
-
-## Files
-
-- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
-- `causal-chain-matrix.md`
-- `findings-and-fixes.md`
-- `verification.md`
+- **Technical support:** the planting order, seed-inventory gate, queued-to-active
+  seed settlement, stand creation, population/depth/down-force penalties,
+  planter-calibration seed error, compaction, wear/breakdown/repair and crop
+  valuation are wired. Two advertised seams are dead end-to-end: seed-lot
+  contamination (no producer, no outlet consumer) and planter implement cleaning
+  (tool unregistered, fouling helpers uncalled).
+- **Economic result:** planting economics are bounded and priced, but an active
+  order cancelled after dispatch loses its seed with no crop and no reversal,
+  and the specialist potato planter is dominated by the unrestricted 8-row.
 
 ## Coverage caveats
 
-- `planter_8row` is in the opening fleet; `planter_16row` and
-  `potato_planter_4row` are catalog-only (purchase; lead 21 / 28 days).
-- I verified the calibration, machinery-loop and seed-eligibility paths; I did
-  not re-read every line of `crop-completion.ts` or `timing-curves.ts`.
+- Only `planter_8row` is in the opening fleet (condition 65, no engine hours,
+  no calibration stamp). `planter_16row` (T2, 21-day lead) and
+  `potato_planter_4row` (T2, 28-day lead) require acquisition and
+  `equipment_training` qualification.
+- `potato_planter_4row` is referenced by no source file outside the catalog; its
+  only runtime distinction is `crop_scope: ['potato']` in the shared verdict.
+- Prior run replaced; its findings re-adjudicated in `findings-and-fixes.md`.

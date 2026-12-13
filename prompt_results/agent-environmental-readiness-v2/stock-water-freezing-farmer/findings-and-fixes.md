@@ -1,145 +1,248 @@
-# Findings and fixes
+# Findings and fixes - stock water freezing (fresh audit)
 
-Severity-ranked. Each finding names the exact file and symbol.
+Ranked High / Medium / Low. Every finding is source-verified at file/symbol
+level in the current tree. No runtime probe, dispatcher probe or live model
+provider was run for this audit (RULES.md), so no finding claims a runtime
+outcome. The earlier run in this folder was re-read; each prior item is carried
+only where it still reproduces, and new items are marked NEW.
 
-Counts: **High 4 · Medium 4 · Low 4** (original) -> **High 4 · Medium 5 · Low 4** after the enhancement pass (NEW-01).
+Summary: **3 High, 4 Medium, 3 Low**.
 
-## High
+## SWF-01 - Rotation refusals become harness errors because their codes are unregistered
 
-### F-H1 — Ice-breaking stock-water round charges but never thaws
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/grazing.ts#GRAZING_ERRORS` (`grazing.ts:63-67`),
+  `src/farmbench/tools/registry/housing.ts` (`housing.ts:707-718`,
+  `817-844`, `895-906`), `src/farmbench/tools/tool-codes.ts` (only `FENCE_DOWN`
+  at `tool-codes.ts:513`; `requireToolResultCode` at `884-889`),
+  `src/farmbench/runner/dispatcher.ts` (`1485-1508`)
+- Why: `checkRotation` returns `WATER_FROZEN` and `PASTURE_REST_REQUIRED`, but
+  only `FENCE_DOWN` is registered. The dispatcher turns an unregistered
+  handler code into `HARNESS_ERROR` with `harness: true`, and
+  `requireToolResultCode` throws on the same code in the envelope. A normal
+  "too soon to re-enter" or "water is frozen" refusal is scored as a
+  programming fault, not an agent decision.
+- Exact fix: register `WATER_FROZEN` and `PASTURE_REST_REQUIRED` (preferably
+  all of `GRAZING_ERRORS`) in `TOOL_RESULT_CODES` and
+  `DOMAIN_REJECTION_CODES`, and add `enablingTool` (`manage_water_ops` for
+  frozen water, `end_phase`/rest for the rest gate) to the housing handler
+  data.
+- Regression, positive: a rotation onto a frozen or under-rested paddock
+  returns a domain rejection with an enabling tool and does not increment the
+  harness-fault count.
+- Regression, negative: `FENCE_DOWN` keeps its status, and a valid rotation
+  still returns `OK` with the grazed paddock mutation.
 
-- Where: [[src/farmbench/engine/water-operations.ts#checkStockWater]]
-- What: when `frozen >= 0.25` the round pays `STOCK_WATER_ICE_BREAKING_CENTS` and pushes a `STOCK_WATER_FROZEN` notice, but leaves `frozenFraction`, `herd.waterQuality` and `stockWaterClearDay` untouched. The trough stays frozen; the agent paid 600 c for a notice.
-- Fix: after ice-breaking, write a thawed record (e.g. lower the recorded `frozenFraction`, set `waterQuality.heated` for the day, or set `stockWaterClearDay = clock.day`) so the tick and `stockWaterOutage` observe the recovery.
-- Re-verified: `src/farmbench/engine/water-operations.ts:528-597` (source-verified) - the paid branch only posts the ledger entry and notice; `livestock` is updated only when `clear` (`:584-588`).
+## SWF-02 - Three heating authorities disagree; the paid round and paddock heat do not reach the tick
 
-### F-H2 — No proactive frozen-water alert; observation reports freeze at 10 C
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd`
+  (`livestock-tick.ts:809-817`; `retainedWaterQuality` at `316-324`),
+  `src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd`
+  (`206-216`), `src/farmbench/engine/water-operations.ts#stockWaterHeated`
+  (`167-182`), `src/farmbench/engine/livestock-husbandry.ts#effectiveWaterHeated`
+  (`727-737`), `src/farmbench/engine/livestock.ts` (`541-542`),
+  `src/farmbench/engine/water-operations.ts#checkStockWater` (`571-614`)
+- Why: `checkStockWater` stamps `stockWaterClearDay` and `stockWaterHeated`
+  honours it, and any heated paddock heats every herd in `waterSystemStatus`.
+  But the live tick's predicate is only
+  `herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id)`.
+  The 600-cent ice-breaking round and a heated paddock therefore do not raise
+  the night's drinkable share, production or survival - while rotation already
+  treats the paddock as heated. `effectiveWaterHeated` exists but is called
+  only by the husbandry advisory and the winter-ration tool, not the tick.
+- Exact fix: make the tick consume one authority. Pass `state`, `clock.day` and
+  the seed into `thermalReserveForHerd`/`waterAvailabilityForHerd` and use
+  `waterSystemStatus(state, herd, seed, day).heaterEffective`, or extend
+  `effectiveWaterHeated` with the clear-day ordinal and call it. Replace the
+  "any paddock" branch with a paddock-to-herd lookup.
+- Regression, positive: a paid clear round on a frozen day restores the same
+  water share as a heater for that day, and a heated paddock suppresses freeze
+  in both rotation and tick.
+- Regression, negative: without a round or heater the share stays frozen, and
+  the round's cost is still charged once.
 
-- Where: [[src/farmbench/engine/water-operations.ts#waterOpsAlerts]], [[src/farmbench/engine/livestock-reserves.ts#reserveAlerts]], [[src/farmbench/engine/observe-alerts.ts#herdDecisionProjection]] (`RESERVE_REPORT_INPUT`, `DEFAULT_ALERT_T_MIN_C`)
-- What: `waterOpsAlerts` only replays past trough checks. `reserveAlerts` fires the frozen alert only when a real `tMinC` is supplied, and the observation path passes `DEFAULT_ALERT_T_MIN_C = 10`, so the alert is silent on freezing nights.
-- Fix: pass the seeded, regime-aware `runWx.tMinC` into the reserve report and add a forecast-driven alert when the next-day `tMinC <= 0` and the herd is unheated, with `enablingTool: 'manage_water_ops'`.
-- Re-verified: `src/farmbench/engine/water-operations.ts:1005-1041`, `src/farmbench/engine/livestock-reserves.ts:722-773`, `src/farmbench/engine/observe-alerts.ts:2485-2489,2637,3079-3086` (source-verified) - `reserveAlerts(state)` is called with no `tMinC`, `RESERVE_REPORT_INPUT.tMinC = DEFAULT_ALERT_T_MIN_C = 10`, and `waterOpsAlerts` iterates only `frostArms` and `troughChecks.slice(-3)`.
+## SWF-03 - The reserve projection is pinned at 10 C and no freeze window is forecast
 
-### F-H3 — `thaw` cannot clear a stock-water outage
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/observe-alerts.ts#RESERVE_REPORT_INPUT`
+  (`2642-2646`), `#herdDecisionProjection` (`3627-3634`),
+  `#domainObservationAlerts` freeze alert (`1657-1665`),
+  `src/farmbench/engine/livestock-reserves.ts#DEFAULT_ALERT_T_MIN_C` (`722`)
+- Why: the observation's reserve report is built with `tMinC: 10`, so
+  `frozenWaterFraction` is always 0 and the report's "water frozen" /
+  "water under one day" branches are unreachable from `get_observation`; only
+  `get_herd_status` passes real weather (`foundation.ts:351-371`). The only
+  frozen-water alerts are the post-night `water:freeze` (from what the night
+  wrote) and `waterOpsAlerts` over checks the agent already ran. No cold/freeze
+  window is forecast ahead, unlike the feedlot heat window
+  (`observe-alerts.ts:1636-1655`), even though the fraction is deterministic in
+  `tMinC`.
+- Exact fix: thread `weatherForStateRead(...).tMinC` into
+  `RESERVE_REPORT_INPUT`, and add a forecast look-ahead alert when the next
+  day's `tMinC` crosses 0 C with `enablingTool: manage_water_ops`. Keep the
+  post-night alert as the realised backstop.
+- Regression, positive: a -10 C forecast raises "water frozen" with the
+  enabling tool before the night tick; a heated herd stays quiet.
+- Regression, negative: mild days stay quiet, and the realised `water:freeze`
+  alert still fires after a hard night.
 
-- Where: [[src/farmbench/engine/livestock-husbandry.ts#stockWaterOutage]], [[src/farmbench/tools/livestock/registry-livestock.ts]] water action `thaw`
-- What: `stockWaterOutage` returns true whenever the latest trough check is `!clear` and `stockWaterClearDay !== day`, ignoring `waterQuality.heated` that `thaw` sets. After thawing, the outage persists and the filling/other water actions stay blocked.
-- Fix: have `stockWaterOutage` consult the effective heater/frozen state (or clear the stale trough check on thaw), not only the historical check row.
-- Re-verified: `src/farmbench/engine/livestock-husbandry.ts:1893-1913` and `src/farmbench/tools/livestock/registry-livestock.ts:2247-2309` (source-verified) - `thaw` sets `waterQuality.heated: true` and `frozenFraction: 0` but never `stockWaterClearDay`, and the outage branch reads only the latest check plus `stockWaterClearDay`.
+## SWF-04 - Freeze-to-usable share has two formulas and the report ignores tested quality
 
-### F-H4 — Rotation gate cannot see a forecast freeze and defaults to 10 C
-
-- Where: [[src/farmbench/tools/registry/housing.ts]] `paddockTMinC` (`:68-82`), call sites of [[src/farmbench/engine/grazing.ts#checkRotation]]
-- What: `paddockTMinC` ignores a caller `tMinC` (echoed as `ignoredArgs`, `housing.ts:611-614`) and returns `...?.tMinC ?? 10`. A failed weather read disables the `WATER_FROZEN` gate, and an agent cannot test a planned move against a forecast cold night.
-- Fix: accept a bounded forecast day/`tMinC` override (or read `weatherForStateRead` for the target day) and never fall back to a positive temperature that masks a freeze.
-- Re-verified: `src/farmbench/tools/registry/housing.ts:68-82,610-614` (source-verified) - `paddockTMinC` resolves the current day through `weatherForStateRead` (`:75-80`), still ignores a caller `tMinC` (echoed as `ignoredArgs`) and still falls back to `?? 10`; there is no forecast-day override.
-
-## Medium
-
-### F-M1 — Freeze computed from non-regime-aware weather in tools
-
-- Where: [[src/farmbench/engine/water-operations.ts#waterSystemStatus]], [[src/farmbench/engine/water-operations.ts#checkStockWater]] (`dailyWeather`)
-- What: the tick uses regime-aware `runWx`, but these tools call `dailyWeather(seed, day)` directly, so under a non-neutral climate regime the tool's frozen share differs from actual intake loss.
-- Fix: use `weatherForStateRead({ seed, climate, yearIndex, day })` consistently.
-- Re-verified: `src/farmbench/engine/water-operations.ts:264-267,537` vs `src/farmbench/engine/livestock.ts:400-405` (source-verified) - the tick uses `weatherForRunDay` (regime-aware), the tools use `dailyWeather`.
-
-### F-M2 — Two usable-water formulas
-
-- Where: [[src/farmbench/engine/livestock-reserves.ts#reserveQualityReport]], [[src/farmbench/engine/grazing.ts#paddockWaterShare]] vs [[src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd]]
-- What: the tick uses `1 - frozen`, but the report and paddock use `1 - frozen * 0.9`. The report overstates drinkable water relative to the tick.
-- Fix: export one `drinkableWaterShare(tMinC, heated)` and call it everywhere.
-- Re-verified: `src/farmbench/engine/livestock-reserves.ts:325`, `src/farmbench/engine/grazing.ts:496` vs `src/farmbench/engine/livestock-tick-helpers.ts:208-216` (source-verified).
-
-### F-M3 — Two heater authorities disagree
-
-- Where: [[src/farmbench/engine/water-operations.ts#checkStockWater]] vs [[src/farmbench/engine/water-operations.ts#waterSystemStatus]]
-- What: `checkStockWater` reads only `heatedTroughs`; `waterSystemStatus` also reads `herd.waterQuality.heated` and `stockWaterClearDay`. The same herd can be "heated" in one and "frozen" in the other.
-- Fix: share a single `heaterEffective(state, herd, day)` helper.
-- Improved fix: a shared helper already exists - `effectiveWaterHeated({ herd, housing, waterOps })` (`src/farmbench/engine/livestock-husbandry.ts:728-738`) covers `herd.waterQuality.heated`, housing paddock heaters and `waterOps.heatedTroughs`. Use it in both `checkStockWater` and `waterSystemStatus` instead of the hand-rolled tests, and decide explicitly whether `stockWaterClearDay === day` (a same-day thaw marker, not a heater) should count; if kept, document it. Regression scenarios: a herd with `waterQuality.heated` but no `heatedTroughs` entry reads heated in both; a herd with only a housing paddock heater reads heated in both; an unheated herd reads frozen in both.
-- Re-verified: `src/farmbench/engine/water-operations.ts:260-263,538` (source-verified) - the two heater tests still differ, and `effectiveWaterHeated` has no caller in this file.
-
-### F-M4 — `waterSystemStatus` legacy branch ignores freeze
-
-- Where: [[src/farmbench/engine/water-operations.ts#waterSystemStatus]]
-- What: with no `water_system` structure and no failed pump, `supplyL` returns the raw reserve without applying `freezeFraction`. The contract says a frozen system stops stock water, but on this state it does not, so the `STOCK_WATER_FROZEN` notice never fires.
-- Fix: always apply `(1 - freezeFraction)` to `supplyL`.
-- Re-verified: `src/farmbench/engine/water-operations.ts:277-284` (source-verified) - the no-structure/no-failed-pump branch returns `reserve` unchanged; the freeze fraction is computed at `:264-267` but not applied.
-
-## Low
-
-### F-L1 — Rotation thresholds inconsistent and undocumented
-
-- Where: [[src/farmbench/engine/grazing.ts#checkRotation]] (`frozen >= 0.5` refusal) vs [[src/farmbench/engine/grazing.ts#paddockWaterShare]] (`0.9` discount)
-- Fix: define one freeze-threshold constant and document it in [[land-water#Water operations]].
-- Re-verified: `src/farmbench/engine/grazing.ts:470-477,489-497` (source-verified) - refusal at `frozen >= 0.5`; the share still discounts `frozen * 0.9` with no shared constant.
-
-### F-L2 — `grazePaddock` scales forage demand by water share
-
-- Where: [[src/farmbench/engine/grazing.ts#grazePaddock]]
-- What: a frozen trough reduces eaten forage silently; no thirst tier or mortality is produced here, so the welfare cost is invisible.
-- Fix: surface the resulting thirst tier and feed it to the reserve/condition path.
-- Re-verified: `src/farmbench/engine/grazing.ts:261-273,292-307` (source-verified) - demand is multiplied by `waterShare` and `GrazeResult` carries only `paddock`, `intakeKg`, `demandKg`, `overgrazed`.
-
-### F-L3 — Notice names a nonexistent tool
-
-- Where: [[src/farmbench/engine/water-operations.ts#checkStockWater]] and [[src/farmbench/engine/livestock-tick.ts#herdHasTickReserves]]
-- What: messages say "use heat_trough or thaw"; no `heat_trough` tool exists.
-- Fix: name `manage_water_ops` (action `heater`) and `manage_livestock` (water action `thaw`).
-- Re-verified: `src/farmbench/engine/water-operations.ts:573` and `src/farmbench/engine/livestock-tick.ts:439` (source-verified) - `heat_trough` appears nowhere in the registry; the heater lives in `manage_water_ops` action `heater` (`tools/registry/water-operations.ts:180-208`).
-
-### F-L4 — `setDrainageBlocked` is a state no-op
-
-- Where: [[src/farmbench/engine/water-operations.ts#setDrainageBlocked]]
-- What: it returns `ok: true` with the unchanged state; the registry compensates by writing through `setOutletBlocked`. A direct engine caller believes it blocked the outlet.
-- Fix: either mutate through `setOutletBlocked` inside the function or return a code that says the caller must apply it.
-- Re-verified: `src/farmbench/engine/water-operations.ts:677-700` and `src/farmbench/tools/registry/water-operations.ts:271-308` (source-verified).
-
----
-
-## New findings (enhancement pass)
-
-### NEW-01 - Trough check hides frozen state (and is fully silent when cash is short)
 - Severity: Medium
 - Evidence class: source-verified
-- File/symbol: `src/farmbench/tools/registry/water-operations.ts` action `trough` (`:165-179`), `src/farmbench/engine/water-operations.ts#checkStockWater` (`:549-575`)
-- Why: `checkStockWater` returns `clear`, `frozenFraction` and `costCents`, but the registry action returns only `{ id }` on success, so the agent cannot tell a frozen trough from a clear one or what it paid. Worse, the `STOCK_WATER_FROZEN` notice is only pushed when ice-breaking was actually charged (`paid !== state`); with insufficient cash the frozen trough produces `code: OK`, no notice and no state change. The only later cue is `waterOpsAlerts` replaying the persisted check.
-- Fix: return the full `result.data` from the registry action, and always raise the frozen notice (stating that ice-breaking was not charged) or return an explicit `INSUFFICIENT_FUNDS` code instead of `OK`.
-- Positive regression: a frozen trough with zero cash returns `OK` with `clear: false` and the frozen fraction, plus a notice, and posts no cost.
-- Negative regression: a clear trough returns `clear: true`, posts no cost and raises no notice.
+- Where: `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport`
+  (`316-327`), `src/farmbench/engine/grazing.ts#paddockWaterShare`
+  (`489-497`), `src/farmbench/engine/water-operations.ts#waterSystemStatus`
+  (`300-306`), `src/farmbench/tools/livestock/registry-livestock.ts` water
+  test (`2180-2204`)
+- Why: the report and paddock read keep `1 - frozen * 0.9` usable (10% at full
+  freeze), while the status gate and the tick deliver `1 - frozen` (0 at full
+  freeze). The report also ignores the tested `qualityScore`, nitrate and
+  salinity that the tick consumes. In addition, `manage_livestock water
+  action:test` accepts caller `nitratePpm`/`salinityPpt` (defaults 12 ppm /
+  0.4 ppt) and writes the derived quality into state, so the quality that
+  drives mortality can be asserted rather than derived.
+- Exact fix: export one
+  `usableWaterShare({ tMinC, heated, qualityScore })` from
+  `livestock-reserves.ts` and call it from `reserveQualityReport`,
+  `paddockWaterShare`, `waterSystemStatus` and the tick. Keep the 0.9 discount
+  only if documented as a separate intake curve. Derive water-test analytes
+  from persisted state (or mark them echoed).
+- Regression, positive: observation, rotation gate and tick agree on drinkable
+  litres for the same weather, heater and quality state.
+- Regression, negative: an unheated trough at -15 C still reports 0 usable in
+  the gate, and a heated trough still reports full supply.
 
-## Enhancement pass summary
+## SWF-05 - Heater economics are degenerate: sticky heat, no operating cost, no removal, no pruning
 
-- F-H1 Confirmed (water-operations.ts:528-597).
-- F-H2 Confirmed (water-operations.ts:1005-1041; observe-alerts.ts:2485-2489,2637,3079-3086).
-- F-H3 Confirmed (livestock-husbandry.ts:1893-1913; registry-livestock.ts:2247-2309).
-- F-H4 Confirmed (housing.ts:68-82,610-614; ignored caller tMinC and `?? 10` remain, no forecast override).
-- F-M1 Confirmed (water-operations.ts:264-267,537 vs livestock.ts:400-405).
-- F-M2 Confirmed (livestock-reserves.ts:325; grazing.ts:496; livestock-tick-helpers.ts:208-216).
-- F-M3 Confirmed; improved fix: use the existing `effectiveWaterHeated` helper (livestock-husbandry.ts:728-738).
-- F-M4 Confirmed (water-operations.ts:277-284).
-- F-L1 Confirmed (grazing.ts:470-477,489-497).
-- F-L2 Confirmed (grazing.ts:261-273,292-307).
-- F-L3 Confirmed (water-operations.ts:573; livestock-tick.ts:439).
-- F-L4 Confirmed (water-operations.ts:677-700; registry water-operations.ts:271-308).
-- NEW-01 New Medium: trough check hides frozen state and is silent when cash is short.
-- Counts: confirmed 12, corrected 0, invalidated 0, new 1.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/water-operations.ts#installTroughHeater`
+  (`514-547`), `src/farmbench/tools/livestock/registry-livestock.ts` thaw
+  (`2293-2331`), `src/farmbench/engine/livestock-tick.ts` (`316-324`),
+  `src/farmbench/engine/state/invariants-extra.ts` (`1218`)
+- Why: `waterQuality.heated` is never cleared. A 1,800-cent thaw sets it true,
+  a fill carrying the declared `heated` argument sets it true, and the nightly
+  tick preserves it while rewriting only `frozenFraction`. That is permanent
+  freeze immunity, cheaper than the 3,500-cent heater. The heater has no
+  recurring energy or maintenance cost, cannot be uninstalled, and
+  `heatedTroughs` is append-only, so sold or dead herds keep slots until the
+  16-slot cap.
+- Exact fix: make `heated` day-scoped (or expire it at the next night) for thaw
+  and fill; charge a published nightly/annual utilities amount per active
+  heated trough; add an `uninstall` action that frees the slot; filter
+  `heatedTroughs` against live `state.livestock` ids on read/write.
+- Regression, positive: heater payback depends on weather and herd value
+  rather than being free after one cheap action.
+- Regression, negative: an existing heater keeps working for a live herd, and
+  no new RNG stream is introduced.
 
-<!-- closure-pass:start -->
-## Closure pass
+## SWF-06 - Trough round and water-system status use a different weather read than the tick
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-H1 | High | OPEN | `water-operations.ts:549-597`: the paid ice-breaking branch still posts only the ledger entry and notice; `stockWaterClearDay` is written only when `clear` (`:584-588`), so the trough stays frozen. No register fix. |
-| F-H2 | High | OPEN | `observe-alerts.ts:2485-2489` still sets `RESERVE_REPORT_INPUT.tMinC = DEFAULT_ALERT_T_MIN_C = 10`, `reserveAlerts(state)` is called without `tMinC` (`:2637`), and `waterOpsAlerts` replays only frost arms plus `troughChecks.slice(-3)` (`water-operations.ts:1005-1041`). |
-| F-H3 | High | OPEN | `livestock-husbandry.ts:1893-1913` still reads only the latest trough check plus `stockWaterClearDay`; `thaw` (`tools/livestock/registry-livestock.ts:2254-2316`) sets `waterQuality.heated`/`frozenFraction` but never the clear day. |
-| F-H4 | High | OPEN | `paddockTMinC` (`tools/registry/housing.ts:73-87`) still ignores a caller `tMinC` (echoed via `ignoredTMinC` at `:699-702,712`) and falls back to `?? 10`; no forecast-day override. |
-| F-M1 | Medium | OPEN | Tools still call `dailyWeather` (`water-operations.ts:264-265,537`) while the tick uses regime-aware `weatherForRunDay` (`livestock.ts:400-405`). No register fix. |
-| F-M2 | Medium | OPEN | Two usable-water formulas remain: `1 - frozen * 0.9` at `livestock-reserves.ts:321-325` and `grazing.ts:496`, versus `1 - frozen` at `livestock-tick-helpers.ts:208-216`. |
-| F-M3 | Medium | OPEN | Heater authorities still differ: `water-operations.ts:260-263` honours herd water quality and clear day, `:538` reads only `heatedTroughs`; `effectiveWaterHeated` (`livestock-husbandry.ts:728-738`) still has no caller there. |
-| F-M4 | Medium | OPEN | `water-operations.ts:278-284`: with no `water_system` structure and no failed pump, `supplyL` is the raw reserve; `freezeFraction` (`:264-267`) is not applied. No register fix. |
-| F-L1 | Low | OPEN | `grazing.ts:470-477` refuses at `frozen >= 0.5` while `:489-497` discounts by `1 - frozen * 0.9`; no shared constant and no `land-water#Water operations` documentation of the thresholds. |
-| F-L2 | Low | OPEN | `grazing.ts:261-273` still multiplies forage demand by `waterShare`, and `GrazeResult` (`:292-307`) still carries no thirst tier or welfare signal. |
-| F-L3 | Low | OPEN | `water-operations.ts:573` and `livestock-tick.ts:439` still say "use heat_trough or thaw"; no `heat_trough` tool exists (heater is `manage_water_ops` action `heater`, `tools/registry/water-operations.ts:180-208`). |
-| F-L4 | Low | BY-DESIGN | `tools/registry/water-operations.ts:286-287` documents that `setDrainageBlocked` only locates/validates the field and the pure tile helper is the single writer; the registry applies `setOutletBlocked` itself (`:288-298`). Residual: a direct engine caller gets `ok: true` with unchanged state (`water-operations.ts:695-699`). |
-| NEW-01 | Medium | OPEN | The registry `trough` action still returns only `{ id }` (`tools/registry/water-operations.ts:165-179`), and `checkStockWater` pushes the frozen notice only when ice-breaking was charged (`water-operations.ts:549-575`), so a frozen trough with short cash is silent. |
-<!-- closure-pass:end -->
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/water-operations.ts#waterSystemStatus`
+  (`286-289`), `#checkStockWater` (`559-561`), `src/farmbench/engine/livestock.ts`
+  (`400-406`), `src/farmbench/engine/weather.ts#weatherForStateRead`
+  (`lat.md/weather.md#Daily weather`)
+- Why: the tick reads `weatherForRunDay`, which applies the persisted climate
+  regime's temperature delta. The trough round and the water-system status call
+  raw `dailyWeather(seed, day)`, which knows nothing about the regime or year.
+  On a regime-shifted day the frozen fraction shown to the agent (and the
+  ice-breaking charge) can differ from the fraction the night settles.
+- Exact fix: pass `state.climate` and `state.clock.yearIndex` into
+  `waterSystemStatus`/`checkStockWater` and resolve temperature through
+  `weatherForStateRead`, exactly as `paddockTMinC` already does.
+- Regression, positive: the same day/heater state yields one `tMinC` and one
+  frozen fraction across the round, the status read, the rotation read and the
+  tick.
+- Regression, negative: neutral-regime days are unchanged.
+
+## SWF-07 - `waterFreezeFraction` jumps at exactly 0 C and makes 0 C count as frozen
+
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction`
+  (`102-112`), `src/farmbench/engine/water-operations.ts#checkStockWater`
+  (`561-562`)
+- Why: at exactly 0 C the curve returns 0.25 while at 0.1 C it returns 0.
+  `checkStockWater` uses `clear = frozen < 0.25`, so exactly 0 C is treated as
+  frozen: it posts a frozen notice and charges ice-breaking at the freezing
+  point. The rotation refusal crosses 0.5 at -2.5 C for the same curve.
+- Exact fix: make the band continuous, e.g.
+  `tMinC < 0 ? min(1, (-tMinC / 5) * 0.5 + 0.25) : 0`, and treat
+  `frozen <= 0.25` as clear in `checkStockWater`.
+- Regression, positive: no cliff at the freezing point, and a 0 C round is
+  clear.
+- Regression, negative: values at or below -5 C are unchanged.
+
+## SWF-08 - Rotation weather fallback treats an unavailable read as a warm day
+
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/tools/registry/housing.ts#paddockTMinC` (`73-87`)
+- Why: `weatherForStateRead(...)?.tMinC ?? 10` silently disables the
+  frozen-water refusal when the weather read is unavailable, and a
+  caller-supplied `tMinC` is ignored (echoed in `ignoredArgs`), so the agent
+  cannot correct it.
+- Exact fix: fail closed with an explicit `WEATHER_UNAVAILABLE` code and an
+  enabling tool, or surface the assumption in tool data instead of defaulting
+  to thaw.
+- Regression, positive: a missing weather read cannot authorize entry onto a
+  frozen paddock.
+- Regression, negative: normal seeded runs resolve a temperature and behave
+  exactly as today.
+
+## SWF-09 - Trough-check history compares day-of-year only, so checks go stale across years
+
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-husbandry.ts#stockWaterOutage`
+  (`1881-1901`), `src/farmbench/engine/water-operations.ts#StockWaterRecord`
+  (`96-103`)
+- Why: `StockWaterRecord` stores `day` but no `yearIndex`, and
+  `stockWaterOutage` filters `entry.day <= day` and compares
+  `herd.stockWaterClearDay !== day`. In year 2 the same day-of-year can
+  resurrect a year-old frozen check (blocking fills) or a year-old clear stamp
+  (spuriously clearing the outage).
+- Exact fix: persist `yearIndex` on `StockWaterRecord` and on
+  `stockWaterClearDay` (or a crop-day ordinal), and compare ordinals everywhere
+  the round, the outage gate and the tick read them.
+- Regression, positive: a stale check from a previous year no longer gates or
+  clears the current day.
+- Regression, negative: same-year rounds behave exactly as today.
+
+## NEW - Default herds carry no waterQuality record
+
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/scenario.ts` (`236`), `src/farmbench/engine/observe-views.ts`
+  (`3572-3594`), `src/farmbench/engine/livestock-tick.ts` (`316-324`),
+  `src/farmbench/engine/livestock-tick-helpers.ts` (`217`)
+- Why: starting herds get `waterReserveL: 0` but no `waterQuality`, so the
+  observation omits `frozenFraction`, `drinkableWaterL`, `heaterEffective` and
+  the `water:freeze`/`WATER_AVAILABILITY_LOW` notices, while the tick still cuts
+  intake by the freeze fraction. The agent is blind to a loss that is being
+  applied.
+- Exact fix: initialize `waterQuality` (quality 1, frozen 0, heated false) for
+  every herd at scenario build, or make the notices and observation project
+  from the computed availability when the record is absent.
+- Regression, positive: a fresh herd shows its freeze share and receives the
+  low-availability notice on a cold night.
+- Regression, negative: herds that already have a record are unchanged.
+
+## Prior-run reconciliation
+
+The earlier run's nine findings were re-checked against current source: SWF-01
+to SWF-09 above all still reproduce (SWF-02's shared authority exists but does
+not reach the tick, so it is not resolved). The prompt's "current
+implementation notes" claim that the rotation tool defaults `tMinC` to 10 and
+that there is no proactive frozen-water alert: the rotation default survives
+only as the `?? 10` fallback (SWF-08, since `paddockTMinC` now reads weather),
+and a post-night `water:freeze` alert does exist (`observe-alerts.ts:1657-1665`)
+but no forecast-driven one does (SWF-03). The new waterQuality-absence item is
+added above.

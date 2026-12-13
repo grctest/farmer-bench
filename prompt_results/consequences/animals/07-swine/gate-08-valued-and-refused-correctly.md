@@ -1,13 +1,21 @@
 # Gate 8 — Valued and refused correctly
 
-Verdict: **Partial** (grade and gate disagree on withdrawal/clinical sickness).
+**Verdict: pass at the outlets, partial in the grade helper (source-verified).**
 
-| Trace field | Value |
-|---|---|
-| Pork grade | `swineCarcassGrade` (livestock-processing.ts:357): quarantined → `processing`; demerits for condition<2.5/health<85, condition<2/health<70/weight≤0, and weight<0.8×market; ≥2 → `C`, 1 → `B`, else `A` (:374-378). |
-| Processor gate | `processorDeliveryAcceptance` (:964) refuses clinical sickness (:968-970), quarantine (:971), **withdrawal** (:972), welfare <50 (:973), weight bounds and slot capacity (:976-998). |
-| Grade/gate mismatch | `swineCarcassGradeForHerd` (:382-390) passes only `quarantined`; a withdrawn or clinically sick pig can still grade `A`. |
-| Caller label | `grade: input.carcassGrade ?? 'A'` (:1022). |
-| Welfare floor | `DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD` (:481). |
-| Cull/auction | `cullSettlementCents` (:589), `auctionSale` (:677). |
-| Evidence class | **source-verified**. |
+| Truth | Outlets | Behaviour | Source |
+|---|---|---|---|
+| Withdrawal / quarantine / standstill / clinical sickness | `sell_product`, live sale, auction, processor delivery, cull, `send_to_processing` | every outlet calls `livestockSaleGate` first; stable refusal codes | `livestock-sale-gate.ts#livestockSaleGate` |
+| Enabling tool | every refusal | `livestockSaleEnablingTool(code)` | `livestock-sale-gate.ts` (:123) |
+| Pork carcass grade | auction, processor delivery, cull quote, markets processing | `swineCarcassGradeForHerd` from persisted weight/condition/health/quarantine; caller grade/weight reported ignored | `livestock-processing.ts#swineCarcassGradeForHerd` (:382); `registry-livestock-depth.ts`; `markets.ts` |
+| Welfare | processor floor 50, live-sale discount/premium | `WELFARE_MINIMUM_STANDARD`; `welfarePremiumMultiplier`; `processorDeliveryAcceptance` | `livestock-welfare.ts`; `livestock-processing.ts#processorDeliveryAcceptance` (:964) |
+| Processor capacity | processor delivery | persisted slot ledger refuses over-capacity before head removal | `livestock-processing.ts#withProcessorSlotBooking`; `#processorDailyCapacity` |
+| Lot food safety / residue | product sales | `lotFoodSafetyBlock`, `livestockResidueTest` | `livestock-sale-gate.ts#lotFoodSafetyBlock`, `#livestockResidueTest` |
+| Piglet product lot | `sell_product product=piglet` | mapped to swine; welfare premium per herd; lot grade from settled lot | `registry-livestock-sales.ts#speciesForLivestockProduct` (:139) |
+
+## Seams
+
+- `swineCarcassGrade`/`ForHerd` consume only `quarantined`, `weight`, `condition`, `health`; they do **not** read withdrawal, `clinicalSick` or welfare, while `processorDeliveryAcceptance` refuses withdrawal and clinical sickness and enforces the welfare floor. A withdrawn pig can therefore be graded `A` for pricing while delivery is refused (F-SW-02).
+- `processorDeliveryAcceptance` still accepts `carcassGrade` from its input and echoes it (`grade: input.carcassGrade ?? 'A'`). Live callers pass state-derived grades and the multiplier does not use it, but the contract is caller-influenceable (F-SW-03).
+- Aliases (`swine_finish`, `pig`, `hog`) are label variants; normalization reaches the same herd and the same gates (`calibrated-livestock.ts`:108,123).
+
+Evidence class: source-verified; no runtime probe.

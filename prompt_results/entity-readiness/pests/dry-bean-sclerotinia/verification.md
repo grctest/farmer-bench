@@ -1,76 +1,37 @@
 # Verification - dry bean sclerotinia
 
-## Fixed evidence setup
+## Method
 
-- Seed: 42
-- Ruleset: current
-- Opening scenario: standard diversified farm
-- Horizon: 365 days
-- Runtime behaviour: **not re-probed**. No `bun test`, harness probe, model
-  provider or lat CLI was run.
+- Source-only audit. Evidence setup: seed 42, `realism_v1` (`src/farmbench/engine/run-config.ts:241`), standard diversified farm, 365-day horizon.
+- Docs: non-test Markdown directly under `lat.md/`, `README.md`, `CHANGELOG.md`. No `plans/` or `deferred/` status.
+- No full test suite, check chain, dispatcher probe or live model provider. Runtime **not re-probed**.
+- All claims source-verified; none runtime-probed.
 
-## What was verified
+## Independently re-derived prior claims
 
-- `dry_bean_sclerotinia` profile fields, hosts and susceptible stages.
-- `crop-zones#cropWeatherStress` profile selection and
-  `diseaseInfectionPressure`.
-- `withStandTelemetry` merge semantics and the agronomy telemetry payload.
-- The dry-bean/sunflower harvest branch: `sclerotiniaDiseasePressure`,
-  `diseaseSeverityYieldFactor`, protectant credit, timing grade and the
-  `settledValueFactor` product.
-- Alerts and spray window: `crop:head_rot:*`, `cropSprayWindowAlert`,
-  `CROP_SPRAY_WINDOWS.dry_bean`.
-- Production callers of every named advisory/settlement helper, resistance and
-  beneficial/wildlife paths.
+| Prior item | Re-derived | Current status |
+|---|---|---|
+| Sticky persisted pressure | Yes: `agronomy.ts:1934-1936`, `crop-zones.ts:1817-1828` | Open (DS-2, Medium) |
+| 3,200¢/acre not charged | Yes: `agronomy.ts:773-815`, `crop-operations.ts:932-971` | Open (DS-3, Medium) |
+| Sunflower window aliasing | Yes: `pests.ts:1237-1282`, `crop-completion-harvest.ts:1034-1044` | Open (DS-4, Low) |
+| Harvest pest economics skipped at mature | No: `profileForCropState` honours `persistedProfileId` (`pests.ts:543`) and the harvest branch passes it (`crop-completion-harvest.ts:1232-1241`) | Resolved |
+| Missing wetness = full wetness | Yes: `pests.ts:581-588` | Open (DS-5, Low) |
 
-## What could not be verified
+## New in this pass
 
-- Runtime success of any dispatcher path (not probed).
-- Entity profitability over 365 days (one seed, no runtime; control cost is not
-  charged from state).
-- Invariant survival across the year boundary.
+- DS-1: the default zoned harvest path has no sclerotinia branch (`crop-zone-commit.ts:306-533`), while the whole-field path does (`crop-completion-harvest.ts:1029-1074`) and is skipped for zoned orders (`scheduler/index.ts:2599-2631`).
+- DS-6: no beneficial targets the guild.
 
-## Queries / reads used
+## Prompt premises re-checked
 
-- Grep: `advancePestPressure|diseaseInfectionPressure|sclerotiniaDiseasePressure|pestSettlementEconomics|pestObservationAlerts|profileForCropState|pestWeatherGrowthFactor|pestSettledValueFactor|pestCropValueCentsPerAcre|pestAdvisoryPressure`
-- Grep: `pestDailyGrowth|pestDegreeDayPressure|pestLossBand|projectResistanceTrajectory|pestTreatmentDecision|economicThresholdPressure`
-- Grep: `infectionPressure|leafWetnessHours`
-- Grep: `pestTreatmentChargeCents|weedSpeciesTreatmentChargeCents|ledgerRecordsWeedCharge|weedChargeMemo`
-- Direct reads: `engine/pests.ts`, `engine/crop-completion-harvest.ts`,
-  `engine/crop-zones.ts`, `engine/agronomy.ts`, `engine/observe-alerts.ts`,
-  `engine/beneficials.ts`, `engine/application-constraints.ts`,
-  `engine/phenology.ts`, `tools/registry/field-work.ts`,
-  `tools/registry/field-work-advisory.ts`, `tools/registry/field-work-resistance.ts`,
-  `tools/registry/info-economy.ts`, `tools/registry-work-orders.ts`,
-  `lat.md/precision-agronomy.md`.
+- "`crop-completion.ts#sclerotiniaDiseasePressure`": the symbol is in `pests.ts:569`, called from `crop-completion-harvest.ts:1049` (DS-5).
+- "`pestLossBand` has no production caller": stale; `pestSettlementEconomics` consumes it (`pests.ts:730`).
 
-## Evidence-class summary
+## Environment limitations
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+None. No EIO was observed.
 
-## Enhancement pass
+## Not checked
 
-Re-verified against current source (no runtime re-probe): profile and hosts
-(`pests.ts:489-503`), telemetry stickiness (`agronomy.ts:1973-1975`,
-`crop-zones.ts:1534-1545`), harvest sclerotinia settlement and timing
-(`crop-completion-harvest.ts:1029-1073`), head-rot and window alerts
-(`observe-alerts.ts:1259-1299`), profile treatment charge
-(`agronomy.ts:770-812`, `pests.ts:304-312`), wetness fallback
-(`pests.ts:569-590`), and sunflower readouts (`observability.ts:658-667`,
-`:2818-2830`).
-
-Not re-verified: any dispatcher/runtime outcome, 365-day economics or
-year-boundary invariants; no probe was authorised.
-
-Queries/reads used: grep `dry_bean_sclerotinia`,
-`infectionPressure|leafWetnessHours`, `weedCompletionCharges|pestTreatmentChargeCents`,
-`CROP_SPRAY_WINDOWS`, `settledPestProfileId`, `sclerotiniaPressure`; direct
-reads of the cited ranges.
-
-Evidence-class summary: source-verified for all enhancement dispositions; 0
-committed-artifact, 0 runtime-probed, 0 historical.
+- No fixed-seed run: profitability, terminal state and second-season persistence unverified.
+- Dispatcher schema parity asserted from registry source only.

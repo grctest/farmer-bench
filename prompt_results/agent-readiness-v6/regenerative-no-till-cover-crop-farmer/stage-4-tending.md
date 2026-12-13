@@ -1,33 +1,24 @@
-# Stage 4: Tending
+# Stage 4 - Tending
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
-
-Goal: scout/spray/fertilise/irrigate, and trace amendment uptake/water factors, slow N release, cover competition and work-window gates. `graze_cover_crop` is out of scope for this persona.
+Scouting, spraying, fertilising, irrigation and amendment status. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
+| Gate | Detail | Source symbol | Evidence | Verdict |
 | --- | --- | --- | --- | --- |
-| Effective | amendment uptake | `amendmentUptakeFactor` (`soil-amendments.ts:478`) used `agronomy.ts:1762` | source-verified | pass |
-| Effective | amendment water | `amendmentWaterFactor` (`soil-amendments.ts:494`) used `agronomy.ts:2008` | source-verified | pass |
-| Effective | slow N release | `amendmentNitrogenCreditPerTick` (`crop-nutrients.ts:42`) used `agronomy.ts:1363` | source-verified | pass |
-| Effective | cover competition | `intercropFactor` (`intercropping.ts:499`) used `agronomy.ts:1764` | source-verified | pass |
-| Executed | nutrient uptake | `applyCropNutrientUptake` (`crop-nutrients.ts:192`) | source-verified | pass |
-| Effective | neutral absent state | factors default to 1 with no amendment (`soil-amendments.ts:478-515`) | source-verified | pass |
+| Exposed | `scout_field` (field_work, `*`), `spray_field` (`M/A/E`), `fertilise_field` (`M/A/E`), `irrigate_field` (`M/A/E`), `get_amendment_status` (`*`, read-only) each registered once | `field-work.ts:369,469,588,698`; `soil-amendments.ts:85` | source-verified | Pass |
+| Reachable | Actions are `M/A/E` and available from opening; field existence and capability gates return specific domain codes | `#fieldWorkToolEntries` | source-verified | Pass |
+| Executed | Operations route to the real handlers that create or complete work orders; completion flows through `applyCropWorkOrderCompletion` / `applyFieldOperationCompletion` | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | Pass |
+| Work window | Scheduler and labour both gate orders through `workWindowGateForOrder`, so spray/fertilise/irrigate respect weather windows and night-work rules | `src/farmbench/engine/scheduler/index.ts:628-630`; `src/farmbench/engine/labor-system.ts:591`; `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | source-verified | Pass |
+| Label gates | Spray tickets are evaluated by `applySprayLabelChecks`; per-zone blocks added by `checkZoneSprayBlocks`; the default blocking set is PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED, with strict mode adding stage, pollinator, rate/annual cap, RUP certification, wind, drift, rainfast and inversion | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#BLOCKING_LABEL_REASONS`, `#STRICT_BLOCKING_LABEL_REASONS` | source-verified | Pass |
+| Effective - amendment uptake | Active amendments multiply the crop nutrient uptake factor, clamped by `MAX_AMENDMENT_UPTAKE_FACTOR` | `src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor`; `src/farmbench/engine/agronomy.ts:1795` | source-verified | Pass |
+| Effective - amendment water | Active amendments raise the water-holding factor by a bounded uplift (max +0.3) | `soil-amendments.ts#amendmentWaterFactor`; `agronomy.ts:1969` | source-verified | Pass |
+| Effective - slow N | Amendment nitrogen credit is applied per tick through `amendmentNitrogenCreditPerTick`, sourced from `amendmentNitrogenCredit` | `src/farmbench/engine/crop-nutrients.ts#amendmentNitrogenCreditPerTick`; `agronomy.ts:1391` | source-verified | Pass |
+| Effective - cover competition | A standing companion multiplies the quality path by `intercropFactor` (competition only in the first 60 days, floor from the profile) | `src/farmbench/engine/intercropping.ts#intercropFactor`; `agronomy.ts:1797` | source-verified | Pass |
+| Observable | Pest/decision projections are labelled advisory vs persisted; amendment status reports factors; resistance feedback is published after a pass | `lat.md/tools.md#Observations`; `soil-amendments.ts:85` | source-verified | Pass |
+| Rejections | Label/window refusals are domain codes with reasons, not harness errors; a refused order leaves state unchanged | `work-order-label-checks.ts`; `src/farmbench/engine/tool-codes` taxonomy | source-verified | Pass |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field` are registered in field-work domains.
-- **Registration/availability:** work-window and label gates apply in the handlers.
-- **Handler:** nutrient application routes through `applyNutrients` (`soil.ts`) and `applyCropNutrientUptake` (`crop-nutrients.ts:192`).
-- **Engine mutation:** amendment factors multiply uptake and water demand each tick (`agronomy.ts:1762-1764`, `2008`).
-- **Scheduler/Night caller:** agronomy tick.
-- **Persisted state/invariants:** soil nutrient pools are checked by the nutrient-pool flux invariant.
-- **Observation/alert:** amendment status exposes the same factors the engine uses (`soil-amendments.ts:69-71`).
-- **Ledger/NAV:** input cost posts once on application.
-- **Source symbol:** `amendmentUptakeFactor` (`soil-amendments.ts:478`).
-- **Evidence class:** source-verified.
-
-## Result
-
-Amendment and cover effects reach the agronomy engine rather than only a readout. `graze_cover_crop` is not required by this persona. No defect in the traced scope. Not re-probed at runtime.
+- `graze_cover_crop` exists but is out of scope for this no-livestock persona; nothing in this stage requires it (source-verified entries).
+- The amendment factors are consumed by the same agronomy tick that settles uptake, so they are not a display-only overlay (source-verified).

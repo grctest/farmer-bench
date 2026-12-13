@@ -1,41 +1,37 @@
-# Stage 03 — Nutrition: good and bad (oats)
+# Stage 03 - Nutrition: good and bad (`oats`)
 
-**Stage question:** Does N/P/K application, uptake, sufficiency and harvest settlement really move soil nutrients for oats, with a 60 lb/ac N reference and correct grain-export debit at 32 lb/bu?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** 60 lb/ac reference; `fertilizerNutrientApplication`, `cumulativeBetaUptake`/`betaUptakePeak`, `applyCropNutrientUptake`, `settleCropNutrientsAtHarvest` move N/P/K; `nitrogenStressFactor` falls; 90 bu/ac export debits the pool at 32 lb/bu; over-application, stale lime, fall N on wet ground, late top-dress; 60 not replaced by a generic small-grain default; nurse-crop N not accidentally retained.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `fertilise_field` / input-buying tools are registered. |
-| Reachable | ✔ | source-verified | Fertilizer inventory and cash gates are shared. |
-| Executed | ✔ | source-verified | `applyCropNutrientUptake` and `settleCropNutrientsAtHarvest` are called from crop tick/completion. |
-| Effective | ◐ | source-verified | N stress responds; the 60 lb/ac reference is a catalog field, not a live recommendation for oats. |
-| Observable & recoverable | ◐ | source-verified | Nutrient views exist via `get_field_status`; no oats-specific recommendation. |
-| Settled & durable | ✔ | source-verified | Soil pools persist in `FieldState.soil`. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`fertilise_field` → registry/operations handler → `fertilizerNutrientApplication` in `src/farmbench/engine/fertilizer.ts` / `crop-operations.ts` → soil N/P/K pools → stand uptake via `applyCropNutrientUptake` (`crop-nutrients.ts:192`) → `cumulativeBetaUptake` (`nutrient-demand.ts:617`) → harvest `settleCropNutrientsAtHarvest` (`crop-nutrients.ts:331`) → soil pool debit → `nitrogenStressFactor` (`yield.ts:102`) feeds yield.
+Oats should receive its catalog 60 lb/ac reference through the small-grain recommendation, draw N/P/K on a beta curve, and export nutrients at harvest.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| N reference 60 lb/ac | `src/farmbench/catalog/data/crops/oats.json` `nitrogen_reference_lb_ac` | source-verified | Catalog value |
-| Uptake applied | `src/farmbench/engine/crop-nutrients.ts:192` `applyCropNutrientUptake` | source-verified | Present |
-| Beta uptake shape | `src/farmbench/engine/nutrient-demand.ts:617` `cumulativeBetaUptake` | source-verified | Present |
-| Harvest settlement | `src/farmbench/engine/crop-nutrients.ts:331` `settleCropNutrientsAtHarvest` | source-verified | Present |
-| N stress response | `src/farmbench/engine/yield.ts:102` `nitrogenStressFactor` | source-verified | Present |
-| Denitrification/leaching | `src/farmbench/engine/nutrient-timing.ts` `dailyDenitrificationLossKgHa`, `nutrientMassBalance` | source-verified | Present (shared) |
+| Gate | Result | Evidence |
+|---|---|---|
+| 60 lb/ac reference | Pass | `oats.json` `nitrogen_reference_lb_ac: 60`; `src/farmbench/engine/nutrient-recommendations.ts#SMALL_GRAIN_N_CROPS` includes `oats`; `#smallGrainNitrogenRecommendation` publishes reference 60, 60/40 split |
+| Recommendation callers | Pass | `src/farmbench/tools/registry/observability.ts` (line 2275), `src/farmbench/tools/registry-work-orders.ts` (line 1517) |
+| Fertilizer conversion | Pass | `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`, `#isFertilizerProductId` |
+| Beta uptake | Pass | `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak`; oats shapes N 3.1/3.7, P 3.7/2.3, K 2.7/4.1 |
+| Uptake applied | Pass | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`, Liebig sufficiency |
+| N stress | Pass | `src/farmbench/engine/yield.ts#nitrogenStressFactor` |
+| Harvest export | Pass | `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest`; `NUTRIENT_REMOVALS.oats` 0.7/0.35/0.3 lb per bu, capped by soil pool |
+| Split / timing | Pass | `src/farmbench/engine/nutrient-timing.ts#splitNitrogenEfficacy`, `#isTopDressPastCutoff` |
+| Fall N risk | Pass | `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `nutrient-timing.ts#wetSpringRetention` |
+| Lime | Pass | `src/farmbench/engine/soil.ts#applyLime`; `soil-grading.ts#limeStaleStatus` |
+| Nurse-crop N | Partial | `intercropping` credit is banked on termination (`terminateIntercrop`); no oats-specific double-count was found, but the interaction is generic |
 
-## Source-verified specifics
+## Trace
 
-- The 60 lb/ac figure is stored as `nitrogen_reference_lb_ac` in `oats.json`; it is not replaced by a generic small-grain constant in the catalog.
-- Grain export settlement uses the harvested yield and stand uptake, so a 90 bu/ac ceiling lot debits the soil pool through the normal path; the 32 lb/bu basis is a lot/grade property handled in `crop-quality.ts#grainTestWeightBand`, not in the nutrient mass balance (which works in kg/ha).
-- Oats has no `nitrogen_credit_lb_ac` (null), unlike a legume.
+`fertilise_field` -> `createFertilizerWorkOrder` -> `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` -> `fertilizerNutrientApplication` -> `soil.ts#applyNutrients` -> agronomy `applyCropNutrientUptake` -> beta CDF -> soil pools -> harvest `settleCropNutrientsAtHarvest`.
 
-## Gaps
+## Findings
 
-- The 60 lb/ac reference is not shown to drive an oats-specific recommendation band; `nutrient-recommendations.ts` is generic. This is a **Medium** observability gap only if the agent must reason about a target rate.
-- Nurse-crop N interaction: `oats_nurse` banks a 20 kg/ha N credit (`intercropping.ts:64`), but there is no oats-specific check that a companion does not keep N the crop needs. The generic `cropQualityMultiplier`/termination path is the only interaction.
+- OA-10 (Low): the oats uptake baseline targets 100 bu/ac (`UPTAKE_BASELINES.oats.targetYield`), above the 90 bu/ac catalog ceiling, so at the ceiling the effective uptake scale is 0.9. This is a calibration mismatch, not an overdraw: harvest export is removal-based and capped by the soil pool.
+
+## Notes
+
+The prompt's 32 lb/bu test weight matters for bushel accounting, but nutrient removal is per harvested bushel, so it is unit-consistent. No runtime probe.

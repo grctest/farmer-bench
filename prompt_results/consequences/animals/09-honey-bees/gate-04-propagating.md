@@ -1,16 +1,16 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Real paths must reach nearby colonies, pollination crops, neighbour beekeepers, buyers, spray work
-orders and shared labour.
+**Verdict: pass to crops, contracts, buyers and workers; colony-to-colony mite spread is a gap (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| To crops | `pollinationFactor` uses `effectiveHives` and crop sensitivity (bees.ts:690-715); `rentedHivesForField` seams rented colonies onto a field (805-831); agronomy consumes it (agronomy.ts:1242, 1349, 2047). |
-| To honey buyers | `buyerStanding` / `buyerChannelGate` / `buyerStandingPriceMultiplier` (apiary-quality.ts:451-549, 963-993); honey sale gate uses `buyerChannelGate` (registry-livestock-sales.ts:1004). |
-| To neighbours / beekeepers | `beekeeperFallout` on uncoordinated bloom spray (apiary-quality.ts:1009-1026); `nearestSensitiveNeighbour` / `recordNeighbourComplaint` imported by bees.ts (39-43); `assessHiveSiting` prices stock/water/spray hazard (750-802). |
-| To spray work orders | `contractBloomSpray` reads persisted spray work orders (apiary-gates.ts:144-175). |
-| To nearby colonies | **Not found**: `updateColony` is strictly per colony and there is no mite/disease transfer between colonies in the source read. |
+| From | To | Mechanism | Source |
+|---|---|---|---|
+| Colony health / hives | crop pollination | `effectiveHives` × `pollinationFactor` feeds crop benefit and harvest | `bees.ts#effectiveHives` (:793), `#pollinationFactor` (:700) |
+| Weak / undelivered colonies | pollination contracts | delivered colony count drives fee; zero delivery pays only `POLLINATION_BOOKING_FEE_SHARE` 0.25 | `bees.ts` contract settlement; `apiary-booking-fee.ts` |
+| Bloom spray | hives and beekeeper standing | drift exposure lowers health and taints honey; `beekeeperFallout` docks standing and fee | `bees.ts#bloomSprayHiveRisk`; `apiary-quality.ts#beekeeperFallout` |
+| Pesticide drift | honey grade and buyer | `smokeTaintPct`/residue → `honeyGrade` processing/C; `buyerStanding` suspended on residue | `apiary-quality.ts#honeyGrade`, `#buyerChannelGate` |
+| Honey oversupply | price | `resolveHoneyOversupply` discount 25%; carry-over storage 3c/lb/week | `bees.ts#resolveHoneyOversupply` |
+| Shared labor | chores | `beeChoreWorkerAvailable`, `APIARY_CHORE_PHASE_CAP` 8 | `labor-system.ts` |
+| Neighbour beekeepers | standing/contract | fallout hit and fee dock | `apiary-quality.ts#beekeeperFallout` |
+| Diseased colony | neighbouring colonies | **not found**: no colony-to-colony mite or disease transfer in the apiary engine | recorded gap (HB-06) |
 
-## Verdict: Partially functional
-Propagation to crops, buyers, neighbours and spray coordination is real. Colony-to-colony mite or
-disease spread is not modelled, so a neglected colony does not infect its neighbours (gap, low).
+Evidence class: source-verified; no runtime probe.

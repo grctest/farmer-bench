@@ -1,33 +1,30 @@
 # Stage 4 - Embryo transfer
 
-Does `transfer_embryo` handle donor/recipient schema aliases, compatible owned herds, an open recipient, cost, seeded success and records on both sides?
+Does `transfer_embryo` admit donor/recipient schema aliases, require compatible owned herds and an open recipient, charge a cost, roll a seeded success, and record on both sides?
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Registered (`src/farmbench/tools/registry/advanced-reproduction.ts:46-87`); handler accepts `donorHerdId`/`donor_id`/`donorId` and `recipientHerdId`/`recipient_id`/`recipientId` (`:57-68`), and the fallback schema now admits them (`input-schema-fallbacks.ts:253-266,287-315`; aliases `registry-types.ts:325-326`). AR-01 re-checked and invalidated. |
-| Reachable | Pass | Requires two distinct existing herds of the same breedable species and an open recipient (`src/farmbench/engine/advanced-reproduction.ts:368-393`). |
-| Executed | Pass | Handler calls `transferEmbryo` (`tools/registry/advanced-reproduction.ts:71-77`). |
-| Effective | Pass | Cost posts; seeded success sets `breeding` and `embryoDonorGenetics` on the recipient (`engine/advanced-reproduction.ts:408-452`). |
-| Observable/recoverable | Pass | `VALIDATION_ERROR`, `UNKNOWN_HERD`, `WRONG_SPECIES`, `FEEDLOT_NOT_BREEDABLE`, `BREEDING_NOT_READY`, `INSUFFICIENT_FUNDS`. |
-| Settled/durable | Pass | Unique id `ET-${yearIndex}-${day}-${recipientHerdId}-${globalTransfers+1}` (`:413`). |
-| Repeatable | Partial | Transfer records are unbounded and appended only to the recipient (AR-03). |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- Public tool/action: `transfer_embryo`.
-- Exact schema: donor/recipient ids (see AR-01).
-- Registration/availability: `advancedReproductionToolEntries`.
-- Handler: invoke -> `transferEmbryo`.
-- Engine mutation: recipient `advancedReproduction.transfers`, `breeding`, `embryoDonorGenetics`; donor genetics stamped from the persisted ledger (`:336-358`).
-- Scheduler/Night caller: parturition forecast row is `forecastOnly`; real birth is `breeding.daysBred` (`:453-477`).
-- Persisted state/invariants: transfer record; `assertExpansionState` validates fields but not a length cap (`src/farmbench/engine/state/invariants-extra.ts:607-625`).
-- Observation/alert: status tool.
-- Ledger/NAV: `veterinary` debit / `cash` credit 250,000 cents.
-- Source symbols: `#transferEmbryo`, `#EMBRYO_TRANSFER_SUCCESS`.
-- Evidence class: source-verified.
+| Gate | Tool/action and schema | Handler | Engine | Seed/stream | Persisted | Ledger | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Exposed | `transfer_embryo` with `donorHerdId/donor_id/donorId`, `recipientHerdId/recipient_id/recipientId` | `advancedReproductionToolEntries` order 94.91 | inline | - | - | - | `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries` | source-verified |
+| Schema keys | provider schema canonicalizes to `donorHerdId`, `recipientHerdId` (plus common `donor_id`/`recipient_id`) | - | - | - | - | - | `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (via `REPRODUCTION_HANDLER_ARG_KEYS`), `src/farmbench/tools/registry.ts#fallbackInputSchema`/`mutationToolArgKeys` | source-verified |
+| Aliases | `donor_id -> donorId`, `recipient_id -> recipientId`, `donorId -> donorHerdId`, `recipientId -> recipientHerdId` | - | `normalizeToolArgKeys` mirrors, never deletes | - | - | - | `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys` | source-verified |
+| Distinct herds | - | `donorHerdId === recipientHerdId` -> `VALIDATION_ERROR` | - | - | - | - | `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` | source-verified |
+| Owned/compatible | - | both herds must exist; `breedable(donor) === breedable(recipient) !== null`; feedlot rejected | - | - | - | - | same | source-verified |
+| Recipient open | - | refuses when `recipient.breeding.status !== 'open'` | - | - | - | - | same | source-verified |
+| Readiness | - | **no age/condition check** (unlike `scheduleSyncProtocol`) | - | - | - | - | same | source-verified |
+| Cost | - | `EMBRYO_TRANSFER_COST_CENTS` = 250,000, `pay` posts veterinary/cash | - | - | - | balanced | `#EMBRYO_TRANSFER_COST_CENTS` | source-verified |
+| Success | - | `uniform(seed,'breeding.conception', clock.day, rngPhaseCoordinate(year,'night','embryo_transfer', donor:recipient), 0) < EMBRYO_TRANSFER_SUCCESS` (0.5) | `breeding.conception` | - | - | same | `#EMBRYO_TRANSFER_SUCCESS` | source-verified |
+| Records | - | recipient gets an `EmbryoTransferRecord` with donor genetics; on success `breeding=bred`, `embryoDonorGenetics` stamped; calf path consumes it (`src/farmbench/engine/livestock-cohorts.ts` line ~1415) | - | - | `herd.advancedReproduction.transfers`, `herd.breeding`, `herd.embryoDonorGenetics` | - | same, `src/farmbench/engine/state/herd-state.ts#EmbryoTransferRecord` | source-verified |
+| Unique id | - | `ET-${yearIndex}-${day}-${recipientHerdId}-${globalTransfers+1}` | - | - | - | - | same | source-verified |
+| Invariants | - | transfer day 1..365, boolean success; **no cap and no id-uniqueness check for transfers** | - | - | `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | - | same | source-verified |
 
-## Notes
+## Findings
 
-The donor receives no transfer record; only the recipient's list grows. The forecast parturition row also uses `Math.min(365, ...)` for `dueDay` while keeping the current `dueYearIndex`, so a transfer late in the year projects a due date far earlier than one gestation.
+- **F3 (Medium): the recipient is not checked for breeding readiness.** `transferEmbryo` only requires an open (or absent) breeding status; a day-old calf or an animal below `BREEDING_WINDOWS.minAgeDays`/condition can receive an embryo. Fix: reuse `isBreedingReady(recipient)` before charging.
+- **F4 (Medium): transfers are unbounded and the donor side keeps no record.** There is no cap check in `transferEmbryo` and no transfer cap in `assertExpansionState` (`FOUNDATION_BOUNDS` has `maxSyncProtocols` only), so the per-herd `transfers` array grows without bound over a season; the paid flush is recorded only as a recipient-side row plus a donor genetics stamp. Fix: add `maxEmbryoTransfers` to `FOUNDATION_BOUNDS`, enforce it in `transferEmbryo`, validate it in `assertExpansionState`, and record the donor side (or document that the donor is read-only).
+- **F5 (Low): prior AR-01 is no longer reproducible, but the donor argument survives narrowing by accident.** `protocolId`/`protocol_id`, `donorHerdId` and `recipientHerdId` are now present in `TOOL_ARG_KEYS_BY_NAME` and in the closed validation key set (`VALIDATION_ARG_KEYS`). `donorHerdId` is kept by `mutationToolArgKeys` only because the shared word "herd" appears in the description; a future description edit would silently drop it. Fix: give `transfer_embryo` a hand-written schema with explicit `donorHerdId`/`recipientHerdId` properties.
+- **F6 (Low): the parturition forecast row is clamped to day 365 in the same year.** `dueDay: Math.min(365, clock.day + gestationDays)` with `dueYearIndex: clock.yearIndex` compresses any transfer after day ~82 (cow, 283 days) into a same-year day-365 due date. It is `forecastOnly` and the real birth uses `breeding.daysBred`, so the impact is observability only. Fix: roll the due date into the next year (`dueYearIndex + 1`, remainder day) instead of clamping.
+- Prior AR-02 (aiDay clamped) is **not reproducible** at `scheduleSyncProtocol` (F7 in findings).

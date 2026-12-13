@@ -1,31 +1,43 @@
-# Stage 4 — Sale guard
+# Stage 4 - Sale guard
 
-**Stage verdict: fully functional at the audited sale outlets; partially functional as a global lien lock.**
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
-`lienSaleGuard` returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool:'pay_off_lien'`, and the spot outlet resolves the persisted lot id before checking, so a forged release argument cannot pass. Non-sale consumption paths are not guarded (WR-02).
+## The guard
+
+`lienSaleGuard(applications, id)` -> `lienSaleDecision` -> `pledgedSaleAllowed(pledged,
+released)`. A pledged, unreleased id returns
+`{allowed:false, code:'SALE_REQUIRES_LIEN_RELEASE', reason:'lender is co-payee on pledged
+proceeds'}` with `enablingTool: 'release_lien'` when a payoff exists, else `'pay_off_lien'`.
+A forged `released` argument is impossible: the guard takes only applications and the id and
+reads the markers itself. `lienSaleStatusForLot` exposes the same decision.
+
+## Outlet coverage
+
+Guarded (grep): `sell_spot`, `settle_elevator`, `sell_direct` (product and settlement lots),
+`settle_specialty_contract`, `sell_forage`, `sell_product` (honey), `place_limit_order`
+fill, forward delivery, machinery/equipment auctions and sales, structures, leases,
+diversification, manure, perennial blocks, fish sales.
+
+Unguarded consumers of the same stored-grain inventory:
+- `deliver_to_coop` (`registry/community.ts` ~726) - a bushel grain sale;
+- `trade_with_neighbour` (`registry/community.ts` ~1096);
+- `settle_negotiated_sale` (`registry/advanced-systems.ts` ~732);
+- `donate` (`registry/community.ts` ~1470);
+- crop-share lease settlement (`engine/lease-engine.ts` ~1333).
+
+A pledged stored-grain lot can therefore be sold through those paths with no release. This
+is WR-06 (High) in `findings-and-fixes.md`; the storage precondition is WR-05. Also
+`sell_product` for honey checks the product key, not the lot id (WR-07).
 
 ## Evidence matrix
 
-| Gate | Evidence |
-|---|---|
-| Exposed | Guard is an engine helper; sale tools are registry entries (spot `markets-tool-sell-spot.ts`, elevator `logistics.ts:1448`, forward contracts `marketing-contracts.ts:1129`, market system `market-system.ts:1425`). |
-| Reachable | Every listed outlet calls the guard before cash movement. Spot runs the lien block before pricing and posting (`markets-tool-sell-spot.ts:216-246`). |
-| Executed | `lienSaleGuard` `lender.ts:815-825` → `pledgedSaleAllowed` `lender.ts:855-867`. |
-| Effective | Pledged and not released → refused. Release marker `lien_release:<id>` is the only consent. Forged caller args: the guard reads only persisted applications, never input. |
-| Observable | Spot returns `{crop, lotId, reason, enablingTool}` (`markets-tool-sell-spot.ts:235-244`). Elevator/markets return `enablingTool:'release_lien'` or the guard's tool. |
-| Settled | Refusal returns the original state; no cash or inventory change. |
-| Repeatable | Pure predicate; repeated calls stable. |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Guard decision is state-only | `lender.ts#lienSaleDecision` | source-verified |
+| Many outlets guarded | grep enumeration | source-verified |
+| Five consumers unguarded | `sellSpotLot` / inventory callers | source-verified |
+| Product-key guard can miss a lot pledge | `registry/markets.ts` ~992 | source-verified |
 
-## Trace
+## Verdict
 
-- Public tool/action: `sell_spot` (and other sale outlets).
-- Availability: standard market tool.
-- Handler: spot resolves `requestedLot` to a recorded lot id, falls back to the first matching crop lot, then checks `[...new Set([resolvedLotId, crop])]` (`markets-tool-sell-spot.ts:218-232`).
-- Engine mutation on success: normal sale settlement; on refusal none.
-- Persisted state: reads `programsState.applications` (`pledge`/`release` markers).
-- Observation/alert: refusal data names `enablingTool`.
-- Ledger/NAV: no posting on refusal.
-
-## Assessment
-
-The guard is enforced at the audited outlets and spot checks both the lot id and the crop key, so the prompt caveat "crop-key fallback can miss a pledged lot" (WR-03) does not reproduce at the spot outlet. WR-03's remaining real part is the missing `enablingTool` on the bare `pledgedSaleAllowed` return (`lender.ts:855-867`); `lienSaleGuard` adds it (`lender.ts:824`). Internal consumption paths bypass the guard entirely (finding WR-02).
+Partially functional: the guard is hard where it is called, but it is not a property of the sale primitive.

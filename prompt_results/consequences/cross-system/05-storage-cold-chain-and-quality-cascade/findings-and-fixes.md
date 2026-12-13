@@ -1,103 +1,56 @@
-# Findings and fixes — storage, cold chain and quality cascade
-
-Ranked Critical / High / Medium / Low. No Critical or High finding was established from source.
+# Findings and fixes
 
 ## Resolved since prior audit
 
-No prior `prompt_results/consequences/cross-system/05-storage-cold-chain-and-quality-cascade/`
-report exists in this workspace, so there is nothing to mark resolved or still-open. Per-product
-prior audits under `prompt_results/consequences/{animals,crops}/` are historical only and were
-not treated as current truth.
+The older run in this folder was read from git history as historical evidence and re-checked in current source:
 
-## F-01 (Medium, corrected scope) — Pre-sale storage readout computes a different mycotoxin index than the sale gate
+| Prior id | Status | Current evidence |
+|---|---|---|
+| F-01 pre-sale readout uses a different mycotoxin index than the sale gate | **Partly resolved, still open (narrowed)** | [[src/farmbench/engine/drying.ts#grainStorageRiskReadout]] now builds its context with [[src/farmbench/engine/drying.ts#mycotoxinRiskContextForLot]] (`drying.ts:1780-1791`), so catalog profile, field DON and aeration equilibrium match the gate. It still does not apply the co-storage uplift that `effectiveGradeForLot` applies (`drying.ts:1465-1473`), so a clean lot beside a heating mate can read safer than the gate (now F1). |
+| F-02 next-day spoilage readout omits bin-prep multiplier | **Still open** | `nextDayLoss = wetBinSpoilageBu(lot.quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR)` (`drying.ts:1801-1804`) uses the default prep multiplier and the wet-bin branch only, while [[src/farmbench/engine/drying.ts#grainNightShrinkLoss]] dispatches branches (`:333-379`) (now F2). |
+| NEW-01 dockage/inspection readout uses a third mycotoxin formula | **Still open** | `mycotoxinRiskIndex(lot.moisturePct, 20, lot.wetHoldingHours ?? 0, { donRiskPct })` at `observe-views-slices.ts:316-321`, no catalog profile (now F3). |
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/drying.ts#grainStorageRiskReadout` (line 1369:
-  `mycotoxinRiskIndex(moisturePct, grainTemperatureC, hours)`) versus
-  `src/farmbench/engine/drying.ts#ownMycotoxinRiskIndexForCoStorage` (lines 1148-1158), which
-  passes the catalog handling profile, `lotBinTemperatureC(lot)` and `donRiskPct`, and
-  `#effectiveGradeForLot` (lines 1055-1063), which grades `sample` at
-  `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`.
-- **Why it matters:** the operator-facing readout (`preSaleStorageRiskView`, surfaced by
-  `observability.ts:340`) and the buyer-facing gate disagree. For a mold-prone crop (for
-  example oats with a lighter test weight, which raises the profile coefficient) or a lot with
-  a stamped field DON risk, the readout can report `sampleGradeSuspected: false` while
-  `effectiveGradeForLot` returns `sample` at settlement. The readout also defaults the grain
-  temperature to 25 C instead of the lot's persisted `grainTemperatureC`.
-- **Enhancement correction (source-verified):** the divergence is wider than stated. The
-  readout also omits the co-storage contagion uplift the gate applies
-  (`coStoredMycotoxinRisk`, `drying.ts:1059-1063`), so a clean lot beside a heating mate can
-  show `sampleGradeSuspected: false` while the gate grades it `sample`. The `get_storage_status`
-  tool also passes ambient `airTemperatureC` into `preSaleStorageRiskView`
-  (`tools/registry/observability.ts:340`), not the lot's `binTemperatureC`/`grainTemperatureC`;
-  the 25 C default applies only to the observation slices
-  (`observe-views-slices.ts:117,169`). Re-verified: `drying.ts:1369` versus `:1148-1158` and
-  `:1055-1063` (source-verified).
-- **Exact fix:** in `grainStorageRiskReadout`, resolve the same `grainHandlingCatalog` profile
-  for `lot.productId`, pass `{ profile, donRiskPct }` into `mycotoxinRiskIndex`, and default
-  `grainTemperatureC` to `lotBinTemperatureC(lot)` when the lot carries bin temperature. Apply
-  `coStoredMycotoxinRisk` to the readout index before the threshold test, and have every caller
-  pass the lot's bin temperature. Keep one shared helper so the readout and the gate cannot
-  drift.
-- **Positive regression:** an oats lot at 16% moisture, 30 C and 40 wet hours → readout index
-  and `sampleGradeSuspected` equal the value `effectiveGradeForLot` uses; for a lot with
-  `donRiskPct` above the malting reject band, the readout flags suspicion.
-- **Negative regression:** a dry, cool, clean corn lot → readout stays `dry_safe` with
-  `sampleGradeSuspected: false`, and the sale gate returns its premium grade; no false alarm.
+No prior finding is fully resolved; the shared-context half of F-01 is now implemented.
 
-## F-02 (Low, partly invalidated) — Next-day spoilage readout omits the bin-prep and storage-sensitive multipliers
+## Critical
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/drying.ts#grainStorageRiskReadout` (lines 1373-1384)
-  calls `wetBinSpoilageBu(lot.quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR)` with the default
-  prep multiplier, whereas the Night path (`#grainNightShrinkLoss`, lines 346-357, called from
-  `market-system.ts:561`) applies `prepMultiplier` and `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER`.
-- **Why it matters:** `nextDaySpoilagePct` understates the actual next-night loss in a neglected
-  or vermin-exposed bin and for a `storage_sensitive` crop, so the readout can look safer than
-  the settlement.
-- **Enhancement correction (source-verified):** the storage-sensitive half is now
-  implemented: `grainStorageRiskReadout` applies `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER`
-  (`drying.ts:1381`) and `preSaleStorageRiskView` resolves the catalog flag through its
-  callback (`drying.ts:1422-1433`, `observability.ts:340-346`). The remaining defect is the
-  bin-prep multiplier (still the default 1 at `drying.ts:1376`) plus a branch mismatch: the
-  readout always uses the wet-bin 24 h curve, while `grainNightShrinkLoss` dispatches
-  staged-outdoor, wet-bin, neglected and prepped branches (`drying.ts:333-379`).
-  Re-verified: `drying.ts:1373-1384` versus `:346-357` (source-verified).
-- **Exact fix:** pass the structure's `binPrepSpoilageMultiplier` and the crop's storage-sensitive
-  flag into `grainStorageRiskReadout` (or reuse `grainNightShrinkLoss` for the one-day estimate).
-- **Positive regression:** neglected bin, storage-sensitive crop → readout next-day spoilage
-  matches the one-night `grainNightShrinkLoss` loss within rounding.
-- **Negative regression:** prepped, ordinary bin → readout unchanged from today's baseline.
+None.
 
-## New findings (enhancement pass)
+## High
 
-### NEW-01 — Dockage/inspection readout uses a third mycotoxin formula
+None.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/observe-views-slices.ts:316-321` computes
-  `mycotoxinRiskIndex(lot.moisturePct, 20, lot.wetHoldingHours ?? 0, { donRiskPct: lot.donRiskPct })`
-  with a hard-coded 20 C and no catalog handling profile, then compares it with
-  `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` to set `inspectionRecommended` (`:326-329`).
-- **Why it matters:** this is a third, independent mycotoxin authority besides the storage
-  readout (`drying.ts:1369`) and the sale gate (`drying.ts:1148-1158`). A warm lot (bin
-  temperature above 20 C) or a mould-prone crop is under-scored here, so the inspection
-  recommendation can disagree with both the storage readout and the grade the buyer applies.
-- **Exact fix:** replace the inline call with `ownMycotoxinRiskIndexForCoStorage(lot)` (or a
-  shared `lotMycotoxinRiskIndex` helper) so all three readouts derive from one function.
-- **Positive regression:** a 16%-moisture oats lot at 30 C with 40 wet hours →
-  `inspectionRecommended` uses the same index as `effectiveGradeForLot`.
-- **Negative regression:** a dry, cool corn lot → risk 0 and no inspection recommendation,
-  as today.
+## Medium
 
-## Enhancement pass summary
+### F1 — Pre-sale storage readout omits the co-storage mycotoxin uplift the sale gate applies
 
-| Finding | Disposition |
-|---|---|
-| F-01 | Corrected (scope extended; Medium) |
-| F-02 | Corrected (storage-sensitive half invalidated; Low) |
-| NEW-01 | New (Low) |
+- **Where**: [[src/farmbench/engine/drying.ts#grainStorageRiskReadout]] (`drying.ts:1794-1840`) versus [[src/farmbench/engine/drying.ts#effectiveGradeForLot]] (`:1465-1473`) and [[src/farmbench/engine/drying.ts#coStoredMycotoxinRisk]] (`:1541`).
+- **Caller chain**: `get_storage_status` → [[src/farmbench/engine/drying.ts#preSaleStorageRiskView]] (`drying.ts:1850-1860`; caller `observability.ts:291`) → `grainStorageRiskReadout`; sale → `effectiveGradeForLot`.
+- **Persisted before/after**: no write; both are reads. The readout's input type has no co-stored mate risk indexes, so it cannot see the mates the gate sees.
+- **Ledger/NAV effect**: none directly; an operator trusting `sampleGradeSuspected: false` may hold a lot that the buyer will grade `sample`, realizing a larger discount later.
+- **Evidence class**: source-verified.
+- **Fix**: give the readout the same co-stored mate indexes (or call one shared `lotMycotoxinRiskIndex(lot, mates)` helper used by both) so advisory and gate cannot drift.
+- **Positive regression**: clean corn lot stored beside a high-risk mate → readout index and `sampleGradeSuspected` equal the gate's.
+- **Negative regression**: dry, cool, isolated lot → `dry_safe`, `sampleGradeSuspected: false`, gate premium.
 
-Counts: 0 confirmed, 2 corrected, 0 invalidated, 1 new.
+## Low
+
+### F2 — Next-day spoilage readout omits the bin-prep multiplier and night branch dispatch
+
+- **Where**: [[src/farmbench/engine/drying.ts#grainStorageRiskReadout]] (`drying.ts:1801-1812`) versus [[src/farmbench/engine/drying.ts#grainNightShrinkLoss]] (`:333-379`) with `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER` (`:613`) and the storage-sensitive branch (`:746`).
+- **Detail**: the readout always estimates 24 h of the wet-bin curve with the default prep multiplier; the Night path chooses staged-outdoor, wet-bin, neglected or prepped branches.
+- **Ledger/NAV effect**: none directly; `nextDaySpoilagePct` can understate the Night loss.
+- **Evidence class**: source-verified.
+- **Fix**: pass the structure's `binPrepSpoilageMultiplier` into the readout, or reuse `grainNightShrinkLoss` for the one-day estimate.
+- **Positive regression**: neglected, storage-sensitive bin → readout matches one-night Night loss within rounding.
+- **Negative regression**: prepped, ordinary bin → unchanged baseline.
+
+### F3 — Dockage/inspection readout uses a third mycotoxin formula
+
+- **Where**: `src/farmbench/engine/observe-views-slices.ts:316-329`.
+- **Detail**: hard-coded 20 C and no catalog handling profile, compared to `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`.
+- **Ledger/NAV effect**: none directly; `inspectionRecommended` can miss a warm or mould-prone lot.
+- **Evidence class**: source-verified.
+- **Fix**: call the shared `lotMycotoxinRiskIndex` helper (or `ownMycotoxinRiskIndexForCoStorage`) instead of the inline curve.
+- **Positive regression**: 16% oats at 30 C with 40 wet hours → same index as the sale gate.
+- **Negative regression**: dry, cool corn → risk 0, no inspection recommendation.

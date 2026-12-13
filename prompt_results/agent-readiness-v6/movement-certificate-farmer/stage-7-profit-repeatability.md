@@ -1,32 +1,20 @@
 # Stage 7 - Profit and repeatability
 
-Can multiple documented moves and legal sales complete within 365 days, does bounded history keep the certificate a later sale needs, and is the persona technically supported versus economically viable?
+Can multiple documented moves and legal sales complete within 365 days, and does bounded history not erase the certificate needed by a later sale?
 
-## Evidence matrix
+Evidence class: **source-verified mechanics only**. **No 365-day run was executed**; no seed, NAV or profitability claim. Economic viability: **not established**.
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | movement + sale tools |
-| Reachable | Pass | gate/certificate path |
-| Executed | Pass | handlers live |
-| Effective | **Not established** | no runtime probe |
-| Observable/recoverable | Pass | paging + status |
-| Settled/durable | Pass | cap retains earliest purchase row |
-| Repeatable/economical | **Not established** | no 365-day run |
+## Source-verified mechanics
 
-## Trace
-
-- **Tool/schema:** movement, sale, processing, product sale.
-- **Registration/availability:** as stages 2-6.
-- **Handler:** as stages 2-6.
-- **Engine mutation:** movement append + ledger.
-- **Scheduler/Night caller:** settlement.
-- **Persisted state/invariants:** movement cap and high-water ids.
-- **Observation/alert:** movement pages.
-- **Ledger/NAV:** `scoreFarmRun`.
-- **Source symbols:** `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`, `#appendHerdMovement`; `src/farmbench/engine/livestock-sale-gate.ts#certificateForHerd` (owner `livestock-movements.ts`).
-- **Evidence class:** source-verified mechanics; economics **not re-probed**.
+| Question | Answer | Exact symbol |
+| --- | --- | --- |
+| Does the certificate survive trimming? | Yes: `purchaseOnFile` persists the earliest purchase date/certificate; `certificateForHerd` falls back to it when no purchase row remains | `src/farmbench/engine/livestock-movements.ts#certificateForHerd`, `#appendHerdMovement` |
+| Is the movement history bounded? | Yes, 256 rows with pagination - but the pinning can exceed it (F1) | `#HERD_MOVEMENT_CAP`, `#movementPage`, `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` |
+| Are moves repeatable? | Yes: each permit appends a row with a high-water certificate id; head is not moved by a permit, so sales remain the head authority | `#issueMovementCertificate` |
+| Is a sale blocked until documented? | Yes: `CERTIFICATE_REQUIRED` when a purchase is on file without a certificate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Does paperwork change economics? | Indirectly: it unblocks sales; the permit itself has no fee | - |
+| Does verification prove the paperwork? | No: stored flags/work orders only (F3) | `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor` |
 
 ## Assessment
 
-Technical retention is handled: the earliest purchase row survives trimming, so a later sale can still prove its prerequisite. Economic viability of the compliant-mover persona is **not established** without a run. MV-02 means the audit credit cannot be earned from movement evidence alone.
+The technical loop is supported and repeatable in source. The economic ceiling is set by how many head can be sold, and a 365-day run could hit the F1 invariant crash after enough movements on a purchased herd. No profitability conclusion follows from source; a fixed-seed 365-day `realism_v1` run with `individual` detail would be required.

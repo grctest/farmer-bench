@@ -1,19 +1,22 @@
-# Gate 7 — Recoverable at real cost
+# Gate 7 - Recoverable at real cost
 
-**Verdict: Pass (source-verified).**
+Inspection, repair, clearing, service, replacement and decommission are
+reachable, bounded and charged once without erasing history.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | `repair_infrastructure_asset`, `repair_structure`, outlet clearing, `serviceAutomationAsset`, sensor replacement/recalibration, energy build/retire |
-| Handler | `repairInfrastructureAsset` (`infrastructure-assets.ts:964`), `serviceAutomationAsset` (`automation-assets.ts:462`), `recalibrateSensor` (`sensor-irrigation.ts:286`) |
-| Engine mutation | condition restored toward 100; drift reduced; `assetServiceFactor` restored |
-| Scheduler / Night caller | ledger posting |
-| Persisted state | repaired condition, reduced drift, retained history |
-| Observation | result data with costs |
-| Recovery action | listed above |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | repairs/maintenance debit, cash credit |
-| Exact source symbol | `repairInfrastructureAsset`, `recalibrateSensor` |
-| Evidence class | source-verified |
+## Verified (source-verified)
 
-Recovery is bounded and priced; recalibration writes drift toward zero but never fully erases it (`SENSOR_RECALIBRATION_DRIFT_RETAINED_SHARE = 0.25`, `:51`), preserving history.
+- `repair_infrastructure_asset` (cash or construct-work-order path), `repair_structure`, `repair_tile`.
+- Outlet clearing/blocking through `manage_water_ops`.
+- `serviceAutomationAsset`, `buysAutomation`/`sell_automation`, `chargeAutomationAnnualMaintenance` once per asset-year.
+- `refuel_generator`, `service_cooler`, generator replacement/installation.
+- `retire_enterprise` discharges decommission liability once.
+- Repair does not erase failed history except through the documented clear.
+
+## Gaps
+
+- Sensor recalibration has no reachable tool (F4).
+- Predation stops forever after 24 events with no reset (F2).
+
+## Verdict
+
+Recovery is reachable and priced except sensor recalibration.

@@ -1,70 +1,59 @@
-# Neighbour-farmer verification
+# Verification
+
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
 ## Fixed evidence setup
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- No dispatcher probe was run; runtime behaviour is **not re-probed**.
 
-## What was verified (source-verified)
-- `neighbour-hansen`: kind farm, 160 acres, crop corn, 0.8 km, north, standing 50
-  (`neighbours.json:5-14`).
-- `createNeighbourState`, `findNeighbour`, `communityStandingBand`,
-  `communityStandingMultiplier`, `communityTermsMultiplier` (`community.ts`).
-- `adjustNeighbourStanding` bounded 0..100 and persisted (`community.ts:570`).
-- `recordNeighbourComplaint`, `driftComplaintRisk`, `recordDriftComplaint` (`community.ts`).
-- `COUNTERPARTY` contents (`reputation.ts:18-42`).
-- `share_equipment`/`return_equipment` persist a loan, machine `onLoanTo`, condition and fee
-  (`tools/registry/community.ts:1137,1267`).
-- `trade_with_neighbour`, `donate`, `file_complaint`, `respond_to_complaint` are registered
-  (`tools/registry/community.ts`).
-- Unified farm + NPC elevator queue (`elevator.ts:1385-1410`).
-- `waterSetbackGate` (`community.ts:704`).
+- Seed 42, current ruleset (`realism_v1`), canonical `standard` opening, 365-day horizon.
+- Persona: an AI agent managing the Hansen relationship for one season.
 
-## What could not be verified
-- Any named `npc-hansen` entity (it does not exist).
-- That neighbour standing directly gates elevator slots.
-- Runtime success of any trade/complaint path.
-- Economic viability and year-boundary durability.
-- `counterpartyKind` in `negotiation.ts` (stale symbol).
+## Evidence classes used
 
-## Queries used (rg patterns via the grep tool)
-- `neighbour-hansen|npc-hansen|Hansen`
-- `COUNTERPARTY|neg-landlord-standard|landlord|counterpartyKind|negotiationToolEntries`
-- `trade_with_neighbour|lend_equipment|borrow_equipment|file_complaint|respond_to_complaint|donate`
-- `lend|borrow|equipment`
-- `npc|NPC|competitor|Competitor` in `competitor-arena.ts`
+| Class | Use here |
+|---|---|
+| source-verified | every finding and trace |
+| committed-artifact | none relied on; the previous run was replaced |
+| runtime-probed | none |
+| historical | the prompt's "resolved" list, re-checked |
 
-## Evidence-class summary
-- source-verified: NF-01..NF-04 and the stage matrices above.
-- committed-artifact: none relied upon.
-- runtime-probed: none.
-- historical: none relied upon.
+## Prompt caveat re-check
 
-## Enhancement pass
+- NF-01/NF-02 (elevator queue public; `communityTermsMultiplier` applied by `trade_with_neighbour`) -
+  the queue is public (`unifiedReceivingQueue`) and the multiplier is applied
+  (registry/community.ts:171-181, 925-1050). Those older ids are reused as this audit's own ids for
+  different findings, so the old ids are noted here as historically resolved.
+- Standing authorities named (`lenderStandingTermFactor`, `regulatorStandingView`) - not re-audited here.
+- `waterSetbackGate` "live for siting" - it is a readout only (NF-06).
 
-Re-verified against current source (no run, no dispatcher, no lat CLI):
+## Documents read
 
-- NF-01 invalidated: `src/farmbench/catalog/data/competitors/competitors.json:5-17` defines
-  `npc-hansen` with exactly the documented attributes; `src/farmbench/engine/competitor-arena.ts:57-101`
-  materializes each competitor; `src/farmbench/engine/negotiation.ts:39` classifies `npc-` as
-  `npc_farm`. The committed test `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts:238`
-  asserts a default run contains it.
-- NF-02 corrected to Low: `COUNTERPARTY` still has no neighbour key
-  (`src/farmbench/engine/reputation.ts:18-42`), but `neighbour:<id>` records are seeded at opening
-  (`src/farmbench/engine/scenario.ts:806-810`) and resolved by `get_reputation`
-  (`src/farmbench/tools/registry/community.ts:421-447`).
-- NF-03 invalidated: `counterpartyKind` is exported at `src/farmbench/engine/negotiation.ts:31-66`.
-- NF-04 confirmed: `share_equipment` / `return_equipment` at `src/farmbench/tools/registry/community.ts:1137`, `:1267`.
-- NEW-01: `recordNeighbourComplaint` (`src/farmbench/engine/community.ts:625-642`) never mirrors
-  `neighbour:<id>`; additional callers in `bees.ts:1801-1811` and `livestock-husbandry.ts:1732-1736`.
-- NEW-02: `share_equipment` credits +5 standing at lend (`src/farmbench/tools/registry/community.ts:1240-1245`);
-  `return_equipment` (`:1322-1339`) has no standing or due-day check and no Night consumer exists for `communityEquipmentLoans`.
+`lat.md/community-welfare.md` was not read in full; `machinery-labor.md`,
+`scheduler.md`, `simulation.md`, `core-primitives.md`, `state-model.md`, `invariants.md`,
+`livestock.md`, `nutrient-herd-detail.md` and README/CHANGELOG were read. Current behaviour was
+re-derived from source, which is authoritative. `agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md` and `navigation.md` are absent in this checkout - a
+documentation-availability limitation.
 
-Could not re-verify: runtime behaviour, elevator slot contention at runtime, second season, 365-day terminal state, relationship profitability. Runtime not re-probed.
+## Source files read
 
-Queries used: grep `npc-hansen|npc_hansen`, `counterpartyKind`, `mirrorNeighbourStanding|recordCommunityReputation`,
-`recordNeighbourComplaint|recordComplaint(`, `communityEquipmentLoans`, `onLoanTo`; direct reads of the cited files.
+`engine/community.ts`, `competitor-arena.ts`, `reputation.ts`, `negotiation.ts`,
+`elevator.ts`, `crop-interventions.ts`, `application-constraints.ts`, `sprayer-hygiene.ts`,
+`bees.ts`, `task-assignments.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`,
+`delegation.ts`, `ledger.ts`, `scoring.ts`, `tick.ts`, `observe.ts`, `observe-views.ts`,
+`state/invariants.ts`, `state/invariants-community.ts`, `state/invariants-advanced-systems.ts`,
+`tools/registry/community.ts`, `tools/registry/logistics.ts`,
+`tools/registry/foundation.ts`, `catalog/community.ts`,
+`catalog/data/community/neighbours.json`, `catalog/data/competitors/competitors.json`,
+`runner/competitors.ts`.
 
-Evidence-class summary: source-verified for all material claims above; committed-artifact for the unit-test reference; runtime-probed 0; historical 0.
+## Environment limitations
+
+- No EIO encountered; no path skipped.
+- `lat check` not run (batch rules forbid the full check chain).
+- No fixed-seed season run; economic viability not demonstrated.
+
+## Method limits
+
+Source-only evidence establishes the defects above, not that a dispatcher path succeeds. No
+opening-scenario variant was compared.

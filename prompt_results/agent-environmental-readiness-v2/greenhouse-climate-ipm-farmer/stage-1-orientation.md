@@ -1,44 +1,68 @@
 # Stage 1 - Orientation
 
-Question: does status expose the current mode, inside humidity, controller fault and energy rate?
+Does status expose the current mode, inside humidity, controller fault and energy rate?
 
-## Evidence matrix
+## Public surface
 
-| Check | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Tool exists and is registered | Yes | `src/farmbench/tools/registry.ts:134`, `src/farmbench/tools/registry/greenhouse.ts:44` | source-verified |
-| Status action exposed | Yes, `manage_greenhouse action=status` | `src/farmbench/tools/registry/greenhouse.ts:214-277` | source-verified |
-| Mode exposed | Yes (`mode`, `setpointC`) | `src/farmbench/tools/registry/greenhouse.ts:226-228` | source-verified |
-| Inside humidity exposed | Yes (`humidityPct`, `targetHumidityPct`) | `src/farmbench/tools/registry/greenhouse.ts:228-229` | source-verified |
-| Controller fault exposed | Yes (`fault`, plus `nextTool` service hint) | `src/farmbench/tools/registry/greenhouse.ts:233,242-247` | source-verified |
-| Energy rate exposed | No - neither mode rate nor the weather multiplier appears in status or the field view | `src/farmbench/tools/registry/greenhouse.ts:218-253`; `src/farmbench/engine/observe-views.ts:2299-2321` | source-verified |
-| Field observation duplicates climate | Partial (no `fault`, no energy) | `src/farmbench/engine/observe-views.ts:2299-2321` | source-verified |
-| Base structure energy visible | Yes only as catalog `energyCentsPerNight` | `src/farmbench/engine/protected-cultivation.ts:16-53`; `src/farmbench/tools/registry/crop-animal-expansion.ts:239-246` | source-verified |
+| Tool / read | Location | Phase |
+| --- | --- | --- |
+| `build_protected_structure` | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (order 144) | `M/A/E` |
+| `get_protected_structure_status` | same (order 145) | `*` |
+| `manage_greenhouse action=status` | `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries` (order 110.1) | `M/A/E` |
+| Field observation `greenhouse` block | `src/farmbench/engine/observe-views.ts` (field slice) | every round |
+| `greenhouseAlerts` in the observation tail | `observe-views.ts` (`...greenhouseAlerts(state)`) | every round |
 
-## Per-stage trace
+## What the design docs promise
 
-- **Tool / schema:** `manage_greenhouse`, domain `field_work`, phase `M/A/E`; args `action`, `fieldId`, `mode`, `setpointC`, `targetHumidityPct` (`src/farmbench/tools/registry/greenhouse.ts:40-59`).
-- **Registration / availability:** included in the ordered registry (`src/farmbench/tools/registry.ts:134`), so it is on the public surface from day 0.
-- **Handler:** `status` branch builds one row per field that already carries `greenhouseClimate` (`src/farmbench/tools/registry/greenhouse.ts:219-253`).
-- **Engine mutation:** none (read-only).
-- **Scheduler / Night caller:** not applicable; status is a daytime read.
-- **Persisted state / invariants:** reads `FieldState.greenhouseClimate` (`src/farmbench/engine/state/field-state.ts:57`), bounded by `assertGreenhouseState` (`src/farmbench/engine/state/invariants-extra.ts:1002`).
-- **Observation / alert:** `alerts` is only the id list from `greenhouseAlerts` (`src/farmbench/tools/registry/greenhouse.ts:267`); the full alert objects also reach the farm observation (`src/farmbench/engine/observe-views.ts:3419`).
-- **Ledger / NAV:** none.
-- **Source symbol:** `greenhouseToolEntries` (`src/farmbench/tools/registry/greenhouse.ts:40`), `greenhouseAlerts` (`src/farmbench/engine/greenhouse-climate.ts:665`).
-- **Evidence class:** source-verified.
+`lat.md/crops.md#Greenhouse climate and IPM`: the seam opts a protected field in, chooses
+vent/heat/closed, integrates outside weather and charges mode-scaled energy; tools are
+`manage_greenhouse`; the nightly call runs in the shared Night pass; `CLIMATE_ENERGY_CENTS` is
+400/2,400/800; `MOLD_HUMIDITY_THRESHOLD` is 78%; a controller fault hits 0.4% of seam-nights,
+lasts seven days and costs 2,500 cents to service; sticky counts are bounded at 40 and scouting
+costs 1,000 cents.
+
+## Source trace
+
+- `manage_greenhouse status` returns per field: `coveredAcres`, `mode`, `setpointC`,
+  `humidityPct`, `targetHumidityPct`, `degreeHours`, `stickyCount`, `beneficialReleases`,
+  `fault`, `diseaseFactor` (weather-blended bare curve) and `nextTool`; plus transplant
+  batches, alert ids and transplant alerts (`registry/greenhouse.ts`).
+- `get_protected_structure_status` lists installed structures and the full
+  `PROTECTED_STRUCTURES` profile table (capital, covered acres, yield multiplier, energy per
+  night, season extension).
+- The field observation publishes `humidityPct`, `mode`, `setpointC`, `targetHumidityPct`,
+  `degreeHours`, `stickyCount`, `beneficialReleases`, `diseaseFactor` (stored-humidity curve)
+  and `enablingTool` (`observe-views.ts`).
+- `greenhouseAlerts` publishes high humidity (no tool), controller fault (service tool),
+  sticky threshold (beneficials tool) and overdue scouting (no tool).
 
 ## What works
 
-Mode, setpoint, humidity, target humidity, degree-hours, sticky count, release count, fault and a computed disease factor are all readable, and the fault row carries an actionable `nextTool`.
+- Mode, measured humidity, degree-hours, sticky count, active releases and the fault object
+  are all state-derived reads; nothing is caller-supplied.
+- The structure profile table (including per-night energy by structure kind) is readable
+  before building, and the field observation exposes the same persisted climate record.
 
-## What is broken or missing for an agent
+## What is broken or missing for an AI agent
 
-1. The dominant nightly cost is not observable: the agent sees neither `CLIMATE_ENERGY_CENTS` per mode (`src/farmbench/engine/greenhouse-climate.ts:21-25`) nor the weather multiplier (`greenhouseEnergyFactorForDay`, line 292), so it cannot compare heat vs vent economics before choosing.
-2. The field-level observation omits the controller fault, so an agent that only reads `get_field_status` misses the high-severity fault alert that `manage_greenhouse status` shows.
-3. `status` returns an empty `fields` list before a structure is built and climate enabled, without a next-step hint; the agent must discover `build_protected_structure` then `manage_greenhouse action=enable` from the catalog on its own.
+1. **No energy rate in status (Medium).** The stage asks for the energy rate, but
+   `manage_greenhouse status` exposes neither `CLIMATE_ENERGY_CENTS` nor the weather-scaled
+   nightly charge (`greenhouseEnergyFactorForDay`), and the 78% mould threshold is not shown
+   either. `get_protected_structure_status` shows the structure's base energy, not the climate
+   mode's. The agent can only learn the cost from the ledger after the Night.
+2. **Three disease numbers (Medium).** Status uses `greenhouseDiseaseFactorForDay` (stored
+   humidity blended with outside RH), the field observation uses the bare
+   `greenhouseDiseaseFactor` (stored humidity only), and settlement uses
+   `greenhouseSettlementDiseaseFactor` (blend + heat carry). They disagree and none is
+   labelled.
+3. **Fault shown after expiry (Low).** `status` prints `fault` verbatim; it is cleared only on
+   the next Night pass (`activeFault` is ordinal-bounded but the status read does not use it).
 
-## Fixes
+## How to fix
 
-- Add `energyRateCents` (mode rate x the current day's weather factor) and `modeEnergyCents` to each status row, and mirror `fault` into the field observation block.
-- When no field carries a seam, return `nextTool: 'build_protected_structure'` or `manage_greenhouse action=enable` with the required prerequisite.
+- Add `energyCents: CLIMATE_ENERGY_CENTS`, `energyFactorNow: greenhouseEnergyFactorForDay(seed,
+  day, climate)`, `moldThresholdPct: MOLD_HUMIDITY_THRESHOLD` and `humidityAlert` to the status
+  field rows.
+- Publish one labelled disease factor (the settlement one) in both status and observation, or
+  label each read with its basis.
+- Use `activeFault(climate, ordinal)` in the status projection.

@@ -1,35 +1,37 @@
-# Stage 08 - Winter lay-up and cold start
+# Stage 8: Winter lay-up and cold start
 
-**Stage question:** Does lay-up charge 8,500 c and persist; does cold-start risk give 0.25; is exposure capped 8%/night and 6 nights/year; does a failed start recover; is residual boom chemical/water handled by a real drain or cleanout?
+Verdict: **Partial**. Lay-up, boom drain and the 0.25 cold-start risk are real;
+the six-night annual cold-exposure cap is not implemented, and the sprayer
+lay-up branch keys on an equipment-id substring.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+Trace: `lay_up_machine` (`src/farmbench/tools/registry/machinery-logistics.ts`) /
+Night `applyMachineLayUp` (`src/farmbench/engine/machinery-system.ts:2476-2599`)
+→ `sprayerLayUp` stamp + `drainSprayerForLayUp`
+(`src/farmbench/engine/sprayer-hygiene.ts:654-696`) → cold exposure
+`applyMachineColdExposure` (`machinery-system.ts:2606-2704`) →
+`machineColdExposureLossPct` (`src/farmbench/engine/machinery.ts:1688-1705`) →
+`coldStartFailureRisk` (`machinery.ts:1657-1663`).
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Lay-up 8,500 and state | `src/farmbench/engine/machinery-system.ts` (2318, 2404-2527) | source-verified | Confirmed |
-| Sprayer lay-up records drain/segregation | same (2487-2495) | source-verified | Confirmed |
-| Drain keyed to id substring | same (2450-2451, 2487) | source-verified | Gap |
-| Cold-start 0.25 | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (1494-1500) | source-verified | Confirmed |
-| 8%/night cap | `#machineColdExposureLossPct` (1525-1542) | source-verified | Confirmed |
-| No 6-night cap | `machinery-system.ts#applyMachineColdExposure` (2534-2605) | source-verified | Gap |
+| Lay-up 8,500¢, persists across year | `MACHINE_LAY_UP_COST_CENTS` `machinery-system.ts:2390`; `layUpYearIndex`/`layUpThroughYearIndex` `2556-2558`; protection `2423-2433` | Matches | source-verified |
+| Cold-start 0.25 on summer diesel in a freeze | `COLD_START_UPSET_PCT` `machinery.ts:1654`; `coldStartFailureRisk` `1657-1663` | Matches | source-verified |
+| Exposure capped 8%/night | `machinery.ts:1700-1704` | Matches | source-verified |
+| Capped 6 nights/year | searched `coldExposure`, `MAX_COLD` | Absent; decay `1/(1+0.25×count)` floor 0.1 (`machinery-system.ts:2667-2675`) | source-verified (absence) |
+| Residual chemical/water handled at lay-up | `drainSprayerForLayUp` `sprayer-hygiene.ts:654-696`; stamp `machinery-system.ts:2559-2567` | Registered sprayer residue is drained, segregation stamped, `SPRAYER_BOOM_DRAINED` notice; carrier water is not tracked |
+| Failed cold start recoverable | `COLD_START_REFUSED` `enablingTool:'refuel'` `machine-capability.ts:286-300`; `FUEL_GELLING_RISK` `machinery-system.ts:2291-2341` | Winter fuel/thaw clears | source-verified |
+| Sprayer lay-up is catalog-derived | `machine.equipmentId?.includes('sprayer')` `machinery-system.ts:2523, 2559` | String-substring, not catalog kind | source-verified |
 
-## Trace
+## Findings
 
-`lay_up_machine`/Night -> shed -> 8,500 c -> `laidUp` + `sprayerLayUp` if id includes `sprayer` -> `drainSprayerForLayUp` when residue exists.
-
-## Source-verified specifics and gaps
-
-- For `sprayer_pull_60ft` the id does include `sprayer`, so the drain currently fires; the mechanism is fragile because it depends on the id substring rather than a catalog capability (S60-02).
-- No six-night ceiling and no discrete failed-restart recovery (shared).
+- **COLD-EXPOSURE-CAP** (Medium): no six-night annual cap; only per-night and
+  decay bounds. Fix: enforce a persisted yearly count. Positive: the 7th
+  freezing night charges nothing. Negative: the 6th still charges.
+- **DRAIN-ID** (Low): the sprayer lay-up/drain branch is keyed to an id
+  substring (`includes('sprayer')`) instead of `catalog.kind === 'sprayer'`, so a
+  renamed equipment id would silently skip the drain. Fix: resolve the catalog
+  kind through the registered equipment view. Positive: a sprayer row drains
+  regardless of id. Negative: a non-sprayer whose id contains "sprayer" does not
+  get sprayer treatment.

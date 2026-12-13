@@ -1,32 +1,37 @@
-# Stage 2 — Stop rules
+# Stage 2 - Stop rules: does rain or wind genuinely trigger a mid-job stop?
 
-Do rain or wind genuinely trigger a stop? `weatherForSprayStop`, `sprayStopBreach`.
+## What works (source-verified)
 
-## Evidence matrix
+- `weatherForSprayStop` reads the day's weather, derives per-field conditions with
+  `fieldWeather`, and returns wind in kph (`windMs * 3.6`) and precipitation in mm
+  (`src/farmbench/engine/spray-ticket-terms.ts#weatherForSprayStop`).
+- `sprayStopBreach` compares those observations against the ticket's `windKphMax` and `rainRisk`
+  and returns `breached` plus the named reasons `wind`/`rain`
+  (`src/farmbench/engine/spray-ticket-terms.ts#sprayStopBreach`).
+- Under `ticketPolicy: strict` the scheduler evaluates the rule while the order is active and
+  pauses it with `STOP_RULE_BREACHED`, an enabling tool `reschedule`, and a message to raise the
+  cutoff or resume (`src/farmbench/engine/scheduler/index.ts#strictStopRuleBreach`,
+  `#pauseOnStopRuleBreach`).
+- Without a stop rule the ticket is treated as unconstrained by the breach check, and strict
+  ticket completeness can flag the missing cutoff (`scoreSprayTicketInstruction`).
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `stopRule` accepted by spray work-order creation and by `get_spray_stop_status` |
-| Reachable | Yes | optional ticket field parsed by `extractSprayTicketFields` |
-| Executed | Yes | compared at completion and at dispatch |
-| Effective | Yes | breach changes state (violation, complaint, notice, cash) |
-| Observable | Yes | `get_spray_stop_status` + `STOP_RULE_BREACHED` emission |
-| Settled | Yes | breach priced in stage 3 |
-| Repeatable | Yes | seeded weather is deterministic per seed/day/field |
+## What is broken or missing
 
-## Trace
+- **Regime-blind weather.** `weatherForSprayStop` calls `dailyWeather(seed, day)` directly and
+  `fieldWeather` without a microclimate profile. `dailyWeather` is the neutral generator; the
+  live field weather is resolved by the climate-aware `weatherForStateRead`/`weatherForField`
+  (see `lat.md/weather.md`). The stop comparison can therefore disagree with the rain and wind
+  the field actually experiences.
+- **No mid-job stop by default.** The pause path requires `strictTicketPolicy`, which only exists
+  when the agent asks for `ticketPolicy: strict`; a normal spray runs to completion and is priced
+  afterward (Stage 5).
+- The stop rule is evaluated at order time and completion, not continuously, so a gust between
+  ticks is invisible.
 
-- Tool/schema: `stopRule` is one of `SPRAY_TICKET_PRECISION_FIELDS` (`src/farmbench/engine/spray-ticket-terms.ts:35`), parsed by `parseSprayStopRule` (`:437`) through `extractSprayTicketFields` (`:528`) and written into the work-order effect data by `sprayTicketEffectFields` (`:574`).
-- Registration/availability: the spray work-order tool path in `src/farmbench/tools/registry-work-orders.ts`.
-- Handler: `weatherForSprayStop` reads field weather from `dailyWeather` + `fieldWeather` and converts m/s to kph (`src/farmbench/engine/spray-ticket-terms.ts:247`). `sprayStopBreach` flags `wind` when `windKph > windKphMax` and `rain` when `precipMm > rainRisk` (`:262`).
-- Engine mutation: none in these two functions (pure comparison).
-- Scheduler/Night caller: `strictStopRuleBreach` in the scheduler calls both (`src/farmbench/engine/scheduler/index.ts:639`) and `pauseOnStopRuleBreach` pauses the order (`:998`, `:1310`) when `strictTicketPolicy === true`.
-- Persisted state/invariants: the ticket cutoff lives on the work order's `effectData.stopRule`.
-- Observation/alert: scheduler emits `STOP_RULE_BREACHED` with `reschedule` as the enabling tool (`src/farmbench/engine/scheduler/index.ts:1001`).
-- Ledger/NAV: none at this stage.
-- Source symbols: `src/farmbench/engine/spray-ticket-terms.ts:247`, `:262`, `:437`; `src/farmbench/engine/scheduler/index.ts:627`.
-- Evidence class: `source-verified`.
+## How to fix
 
-## Notes
-
-The comparison is at day granularity: `precipMm` is the day's total and wind is the day's field wind, so a stop is "today exceeded the cutoff", not "the pass was rained on at hour H". That is a defensible simplification but means a short shower after a completed pass does not itself breach (Low; see stage 6). Wind cutoff is in kph while labels elsewhere use mph (`DRIFT_MIN_WIND_MPH`), an agent-facing unit mismatch worth noting.
+1. Route `weatherForSprayStop` through the same regime-aware resolver used by agronomy, with the
+   field's microclimate profile and year index.
+2. Make stop-rule enforcement the default for any ticket with a cutoff (pause on breach), or
+   clearly state that stops are opt-in.
+3. Evaluate the rule at each phase tick for active orders.

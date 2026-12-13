@@ -1,30 +1,31 @@
 # Stage 6 - Lot value cap
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works**.
+Does `settledLotPriceCents` keep a booked lot value as a cost basis that can only reduce,
+never exceed, the graded engine quote?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, sell a florist_c lot whose
+  booked `valueCents` is far above the graded quote and compare payable with the quote.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Book value is a cost basis | payable = `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` | `src/farmbench/engine/market-sale-paths.ts:687` | source-verified |
-| Zero quote cannot be lifted | unsellable refusal before value logic | `src/farmbench/engine/market-sale-paths.ts:597` | source-verified |
-| State-only value factor exception | capped at 1.2 and only when `stateDerivedValueFactor` | `src/farmbench/engine/market-sale-paths.ts:682` | source-verified |
-| Direct sale passes lot value and grade | `valueCents`, `grade` | `src/farmbench/tools/registry/market-channels.ts:1100` | source-verified |
-| Florist demand passes lot value and grade | `bookValueCents`, `grade` | `src/farmbench/engine/flower-enterprise.ts:352` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` :474-710, especially
+  :674-700 (settled value branch) and :702-709 (market-grade branch).
+- `src/farmbench/engine/flower-enterprise.ts:541-557` (book value prorated by take).
 
-`settledLotPriceCents` computes the graded engine quote and the lot's per-unit booked value. When a booked value exists it pays the lesser of the two (unless a state-derived sugar-beet factor applies). No caller argument can set either side.
+## Verdict: works
 
-## What works
+- When a lot value resolves to a per-unit figure, the payable is
+  `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` (:690) unless the value
+  factor is explicitly state-derived (:682-689). A caller cannot set either side.
+- A zero/unsellable quote cannot be lifted by a booked value: the unsellable guard
+  (:597-613) refuses before the value branch.
+- The flower-demand settlement computes book value per taken bunch
+  (`valueCents / lot.quantity * take`) and hands it to the same authority, so a premium
+  book value cannot outrun the graded quote.
+- Grade-adjusted market price is the floor for the direct channel and the specialty path.
 
-A stale or inflated booked value can only reduce, never exceed, the graded quote.
+No defect found in this stage.
 
-## What is broken
-
-Nothing.
-
-## Fix
-
-None.
+Findings: none.

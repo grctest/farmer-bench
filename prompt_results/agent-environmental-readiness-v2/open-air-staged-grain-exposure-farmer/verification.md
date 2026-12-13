@@ -1,75 +1,34 @@
 # Verification
 
-## Fixed setup
+## Method
 
-- Seed: `42`
-- Ruleset: current single ruleset (`realism_v1`)
-- Opening scenario: `standard diversified farm`
-- Horizon: `365` days
-- Runtime: **not re-probed**. No dispatcher probe was authorized and no model provider, test suite, check chain or lat CLI was run.
+- Source-only audit of `/workspace/farmer-bench` at the current checkout. No game run, no
+  dispatcher probe, no live model provider, no test suite and no full check chain.
+- Design intent read from `lat.md/crops.md`, `lat.md/machinery-labor.md`,
+  `lat.md/weather.md`, `lat.md/finance.md` and `README.md`.
+- Every finding is traced to a file and symbol. Runtime behavior is **not re-probed**.
 
-## What was verified
+## Checks performed
 
-- The Night shrink block is live in `createMarketSystem` and only runs in the Night phase (`src/farmbench/engine/market-system.ts:436-567`).
-- `grainNightShrinkLoss` is the single shrink formula called by that block, and `openAirExposureLossBu` is reached through its staged branch (`src/farmbench/engine/drying.ts:333-344`, `388-419`).
-- The uncovered and vermin multipliers are exported constants of `1.5` and `1.4` (`src/farmbench/engine/drying.ts:201-204`); the only live call passes both.
-- The wet-holding clock advances by real phase hours (`src/farmbench/engine/storage-logistics.ts:788-838`; `src/farmbench/engine/market-system.ts:413-417`) while the wet-bin loss call uses one hour (`src/farmbench/engine/drying.ts:346-357`).
-- A staged lot is excluded from `grainStorageView` because that view filters on `storageStructureId` (`src/farmbench/engine/observe-views-slices.ts:159-170`).
-- Loss is written to lot quantity/value, posted as `losses` debit / `inventory` credit, and NAV reads the reduced lot value (`src/farmbench/engine/market-system.ts:579-643`; `src/farmbench/engine/scoring.ts:565-569`).
-- `store_grain` is the only staging mutation and it only assigns a structure id; `manage_storage` has no cover/uncover action (`src/farmbench/tools/registry/storage.ts:1593-1601`, `1810-1875`).
-
-## What was not verified
-
-- No 365-day run, dispatcher call, or fixed-seed rain-night versus covered/promptly binned profit comparison was executed.
-- No runtime claim about the exact loss delta, NAV delta, or stage verdict beyond source reachability.
-- No test suite or check chain was run, per the audit brief.
-
-## rg queries used
-
-- `grainNightShrinkLoss|stagedOutdoor|openAirExposureLossBu|OPEN_AIR_UNCOVERED_MULTIPLIER|OPEN_AIR_VERMIN_MULTIPLIER|WET_BIN_SPOILAGE_RATE_PER_HOUR`
-- `wetHoldingHours|wetHoldingLimitHours|storageStructureId|staged`
-- `tarp|covered|coverMultiplier|verminMultiplier|stagedLot|staging`
-- `preSaleStorageRiskView|grainStorageRiskReadout|storageRisk|wetHolding|staged`
-- `storageLossCents|heatingLossCents`
-- `export function binPrepSpoilageMultiplier|export const BIN_PREP_MULTIPLIER|export function advanceWetHoldingClocks|export function storageDecayBu|export function binSpoilageLossBu|export function grainQualityDecayBu|export function siloHeatingRisk|export function binMixingSpoilageShare`
-- `export function grainGradeAfterAging|export function settlementGradeAfterStorage|export function grainGradeAfterStorageDays`
-- `## Hauling and storage|## Valuation and moisture|wet|storage|shrink`
-
-## Evidence summary
-
-- `source-verified`: 5 findings (2 High, 2 Medium, 1 Low).
-- `committed-artifact`: not used.
-- `runtime-probed`: none.
-- `historical`: none.
-
-## Evidence classes by stage
-
-| Stage | Class |
+| Check | Result |
 |---|---|
-| 1 Orientation | source-verified |
-| 2 Exposure | source-verified |
-| 3 Wet bin | source-verified |
-| 4 Night writer | source-verified |
-| 5 Profit | not verifiable; no runtime probe |
+| `openAirExposureLossBu` is called on a production path | Yes: `grainNightShrinkLoss` <- market Night pass |
+| Uncovered/vermin multipliers reach the loss | Yes, as constants 1.5 and 1.4 |
+| Multipliers come from persisted stage state | No: no cover/vermin state exists (OAS-01) |
+| Covering or vermin-control tool exists | No (OAS-01) |
+| Rain affects staged loss | No (OAS-02) |
+| Wet-bin rate applies per hour | Yes for stored lots; staged branch bypasses it (OAS-03) |
+| Night writer posts the loss once | Yes, one `losses`/`inventory` posting per Night when > 0 |
+| Night writer regrades the lot | Yes: aged grade and settlement grade stamped |
+| NAV agrees with the shrink | Yes: inventory value is rewritten before `computeNav` |
+| Agent readout agrees with the Night writer | No (OAS-04) |
+| Staged lots are visible and labelled | No (OAS-01/OAS-04) |
+| Covered vs uncovered counterfactual exists | No (OAS-07) |
 
-## Enhancement pass
+## Not verified
 
-Re-verified the 5 findings against current `src/farmbench`; no runtime, provider,
-test suite or lat CLI was run.
-
-- **Re-verified:** ENV72-H1 (`drying.ts:202-204`, `333-344`; no cover state or
-  action), ENV72-H2 (`drying.ts:333-357`; `storage-logistics.ts:806-832`;
-  `market-system.ts:413-417`), ENV72-M1 (`drying.ts:285`, `346-357`),
-  ENV72-M2 (`drying.ts:296-302`), ENV72-L1 (`observe-views-slices.ts:159-170`;
-  `observe.ts:1315-1337`).
-- **Corrected citations (not findings):** `manage_storage` is `storage.ts:1810-1864`
-  and `store_grain` `1866-1875`; the old `1593-1601` reference now points at
-  `estimateStorage`'s allowed-action list.
-- **Could not be re-verified:** the fixed-seed rain-night versus covered/promptly
-  binned profit counterfactual (no covered arm, no runtime probe) - runtime not
-  re-probed under seed 42, current ruleset, "standard diversified farm", 365 days.
-- **Queries used:** `grep grainNightShrinkLossBase|stagedOutdoor|OPEN_AIR_*|WET_BIN_SPOILAGE_RATE_PER_HOUR`
-  and `grep tarp|stagingCover|coverMultiplier|stagedLot|stagingBait` in
-  `src/farmbench`, plus reads of `drying.ts`, `market-system.ts`,
-  `storage-logistics.ts`, `storage.ts`, `observe-views-slices.ts`, `observe.ts`.
-- **Summary:** confirmed 5, corrected 0, invalidated 0, new 0.
+- Exact bushel and cash delta for a rain night versus a covered/bin night (needs two
+  controlled arms).
+- Whether a replay/resume of the Night phase can double-post the shrink (no runtime
+  probe).
+- Any end-to-end claim about the harvest-to-storage flow in a live season.

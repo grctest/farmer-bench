@@ -1,86 +1,170 @@
 # Findings and fixes
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime "not re-probed"; all findings below are source-verified.
+Severity scale: **High** = an agent can make a wrong irreversible decision now;
+**Medium** = guarantee is unverified or the policy is inconsistent; **Low** = latent or
+cosmetic inconsistency. Every finding cites a source symbol and its live-caller chain; no
+runtime probe was executed (`prompt_results/_rerun/RULES.md`).
 
-## F-10-01 (Medium, source-verified) — `delayed` leaves `noticeCount` stale
+## F1 (High) — `delayed` hides live alerts and keeps expired ones
 
-- File/symbol: `src/farmbench/runner/observability.ts#applyObservability` (delayed branch `:213-240`); count contract `src/farmbench/engine/observe.ts:1984`.
-- Why: the `delayed` branch filters `observation.notices` but spreads the original observation, so `noticeCount` still reports the pre-filter count. The `missing` branch does recompute it (`observability.ts:265`). An agent comparing the count with the list sees a phantom backlog, and delta logic (`observationDelta`, `observe.ts:3623-3625`) can report a false change.
-- Re-verified: `observability.ts:213-240` spreads `...observation` at `:217` and only replaces `notices` at `:218-220`; the missing branch sets `noticeCount: notices.length` at `:265` (source-verified).
-- Improved fix: in the delayed branch compute `const notices = observation.notices.filter(...)` and return `{ ...observation, notices, noticeCount: notices.length, ... }`. Extend the same correction to the sibling derived counts: `noticesDropped` and `actionableNotices` (`observe.ts:2015-2017`) are emitted (`:3257-3258`) and are left stale in both the `delayed` and `missing` branches, and `observationDelta` also diffs `noticesDropped` (`:3626-3634`).
-- Regression: positive — for a delayed observation with 3 notices, 1 from today, `observation.notices.length === observation.noticeCount === 2` and `noticesDropped`/`actionableNotices` match the filtered list. Negative — a hidden current-day notice must not still be counted.
+**Evidence.** `runner/observability.ts#applyObservability` (lines 226-230) keeps an alert
+when `expiresAtTick === undefined || expiresAtTick <= observation.tick`. Live alerts
+(`expiresAtTick > tick`) are removed; expired alerts remain and carry no staleness marker
+(`engine/observe.ts#AlertObservation` has no `expired` flag). Caller chain:
+`providers/prompt.ts#buildDayPrompt` → `applyObservability`; and
+`runner/dispatcher-transcript.ts#observationWithSessionContext` → `applyObservability` for
+`get_observation`.
 
-## F-10-02 (Low, source-verified) — `full` level emits no `observability.reportKey`
+**Impact.** At the `delayed` level an agent loses exactly the alarms that still need
+action (incidents with deadlines, work-order alerts) while seeing stale ones as if current.
+`providers/prompt.ts:537-553` records the hidden critical alerts only in the
+`PromptWindow` metadata, which is not part of the prompt text.
 
-- File/symbol: `src/farmbench/runner/observability.ts#applyObservability` (`:190` early return vs `:194`/`:204`/`:233`/`:268`).
-- Why: `observabilityReportKey` exists to group results by fidelity without exposing the seed, but `full` returns before the key is computed, so full-fidelity artifacts cannot be grouped or distinguished from "no fidelity metadata".
-- Re-verified: early return at `:190`; `reportKey` computed at `:194` and attached at `:204`, `:233`, `:268` (source-verified).
-- Improved fix: export the key through a side channel (e.g. a helper the runner calls when it records the artifact) rather than attaching `observability` to the full observation. Attaching `{ level: 'full', reportKey, notes: [] }` would change every full-fidelity prompt body and any consumer that branches on `observability === undefined`, breaking prompt goldens; if that option is chosen it needs a golden refresh and an explicit opt-in.
-- Regression: positive — `applyObservability(obs, {level:'full', seed:'s'})` still returns the identical object, and the runner-side key equals the hash of `full:s`. Negative — the prompt body must remain byte-identical for `full`.
+**Fix.** In `applyObservability`, for `delayed` filter by record age (e.g. keep alerts whose
+creation/deadline day is before today) instead of by expiry inversion, keep unexpired
+critical alerts with a `delayed: true` label on `AlertObservation`, and add
+`expired?: boolean` when an alert is past `expiresAtTick` so stale rows are self-describing.
+Add a unit case in `tests/unit/runner/agent-surface.test.ts` asserting a live alert survives
+and an expired one is labelled.
 
-## F-10-03 (Low, source-verified, documented) — read-tool payloads are fidelity-projected
+## F2 (High) — Two divergent fidelity policies for the same level
 
-- File/symbol: `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` (`:72-80`).
-- Why: the strict lens "payloads identical at every fidelity" is not met for read-only tools: their data is projected through `applyAgentObservability`. This is the documented contract (`lat.md/providers.md:43`), not a state leak, but it means a payload diff across levels is expected and must not be treated as canonical divergence.
-- Re-verified: `dispatcher-transcript.ts:71-80` projects non-`get_observation` reads; the contract is stated in `lat.md/providers.md:43` (source-verified; doc claim committed-artifact).
-- Exact fix: none required for correctness; if byte-identical payloads are desired, gate projection behind an explicit option. Otherwise document that only mutation payloads and canonical state are invariant.
-- Regression: positive — canonical `FarmRun.state` hash is identical across levels for the same calls. Negative — a read tool's projected payload may differ; it must never write to state.
+**Evidence.** `runner/observability.ts#applyObservability` and
+`#applyAgentObservability` implement different semantics:
 
-## F-10-04 (Low, source-verified) — two projection paths disagree on what `missing` hides
+| Level | `applyObservability` (get_observation/prompt) | `applyAgentObservability` (other reads) |
+|---|---|---|
+| delayed | filters alerts by expiry; clears postings/events | leaves alerts; strips current-day notices/postings/events/transcript/activity |
+| missing | drops fields/herds/workOrders/notices only | drops any array under `MISSING_RECORD_KEYS`, including alerts, inventory, deadlines |
+| noisy | transforms fields/herds + ambiguous alert | scales only `NOISY_NUMERIC_KEYS` object values |
 
-- File/symbol: `src/farmbench/runner/observability.ts#applyObservability` (`:242-274`) vs `#applyAgentObservability` (`:292-315`, `:399-407`).
-- Why: `get_observation` at `missing` keeps `alerts`/`deadlines`, while generic read tools at `missing` may drop arrays named `alerts`/`deadlines`. The same level therefore hides different information depending on which read path an agent uses.
-- Re-verified: `MISSING_RECORD_KEYS` includes `alerts` and `deadlines` (`observability.ts:292-315`), the generic filter applies them (`:397-408`), and `get_observation` uses `applyObservability` (`dispatcher-transcript.ts:91`) whose missing branch touches only fields/herds/workOrders/notices (`observability.ts:242-274`) (source-verified).
-- Exact fix: share one record-key policy (e.g. pass `MISSING_RECORD_KEYS` minus `alerts`/`deadlines` for the observation path, or add them to the observation transform) and document the chosen policy.
-- Regression: positive — for the same underlying data, `get_observation` and a generic read agree on which record categories can vanish at `missing`. Negative — memory entries/sections remain protected.
+Callers: `providers/prompt.ts#buildDayPrompt`, `runner/dispatcher-transcript.ts#observationWithSessionContext`,
+`runner/play.ts#playBriefing`. The doc comment at `observability.ts:338-340` claims the
+generic path uses "the same deterministic observability policy".
 
-## F-10-05 (Low, source-verified) — no withheld-critical record in the `get_observation` payload at `delayed`
+**Impact.** The same agent at the same level gets contradictory views depending on which
+read tool it uses (e.g. alerts visible in `get_observation`, gone in another read at
+`missing`), which undermines the fidelity model and can change decisions.
 
-- File/symbol: `src/farmbench/providers/prompt.ts#buildDayPrompt` (`:535-551`) vs `src/farmbench/runner/dispatcher-transcript.ts:91-94`.
-- Why: the prompt window lists critical alerts hidden by fidelity with their enabling tools, but the `get_observation` tool result does not, so an agent that reads observation through the tool at `delayed` cannot see that a critical alert was withheld.
-- Re-verified: `unobservableCriticalAlerts` is computed at `prompt.ts:535-551` from `rawObservation` minus visible ids; the `get_observation` path (`dispatcher-transcript.ts:91-94`) only calls `applyObservability` (source-verified).
-- Exact fix: reuse the `unobservableCriticalAlerts` computation in `observationWithSessionContext` and attach it to the projected observation (or its `observability` metadata).
-- Regression: positive — a future-expiry critical alert absent at `delayed` appears in the withheld list with `enablingTool`. Negative — the visible alert list is unchanged.
+**Fix.** Extract one policy core (level → per-record-class decision: noise magnitude,
+delay predicate, missing draw) and have both entry points consume it, differing only in
+schema adaptation (main observation fields vs arbitrary JSON leaves). Pin the shared table
+with a unit test that runs both transforms at each level over one fixture and asserts the
+per-class outcomes agree.
 
-## Counts
+## F3 (Medium) — Fidelity knobs in run config are dead records
 
-- Critical: 0
-- High: 0
-- Medium: 1 (F-10-01)
-- Low: 5 (F-10-02 through F-10-05, NEW-01)
+**Evidence.** `engine/run-config.ts#resolveRunConfig` writes `noisePct`, `delayHours`,
+`missingRecordPct` and `ambiguousAlertPct` into `FarmState.runConfig`
+(`engine/state/advanced-systems-state.ts:51-54`), and
+`engine/state/invariants-advanced-systems.ts:425-428` validates them. No reader exists:
+`applyObservability` uses hardcoded magnitudes (0.08 water, 0.03 GDD, 3 health points,
+0.2 missing, 0.5 ambiguity at `observability.ts:104-158`, `168`) and `applyAgentObservability`
+uses its own table (`NOISY_NUMERIC_KEYS`, `MISSING_RECORD_KEYS`). `delayHours` and the
+delayed-level `ambiguousAlertPct` are never used at all.
 
-## New findings (enhancement pass)
+**Impact.** Scenario/catalog configuration cannot tune fidelity; the persisted values
+imply a control that does not exist, and the docs' published bands are hardcoded rather
+than configured.
 
-## NEW-01 - Low - `missing` omits records per tick, so `mode:'delta'` reports phantom changes
+**Fix.** Thread the resolved run config into `ObservabilityOptions` (the dispatcher already
+has `session.run.state.runConfig` at `runner/dispatcher.ts:480-483`) and use
+`missingRecordPct/100`, `ambiguousAlertPct/100`, `noisePct/100` and `delayHours` in the
+transforms; or delete the fields and their invariant checks if hardcoding is intended.
+Add a test that two configs with different percentages produce different transforms.
 
-- Severity: **Low**
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/runner/observability.ts:87-94` `observationKey`, `:152-159` `withoutRecord`; `src/farmbench/runner/dispatcher-transcript.ts:95-97` delta baseline; `src/farmbench/engine/observe.ts:3592-3608` `observationDelta`.
-- Why: the `missing` omission draw is keyed by `baseKey`, which includes `observation.tick` (`observability.ts:87-94`, used at `:158`). Two `get_observation({mode:'delta'})` calls at different ticks therefore omit different records even when the farm has not changed, and `observationDelta` reports those records as added/removed. At `missing` the delta view is not a state diff but a diff of two independent random omissions, which can send an agent after a field that was merely omitted.
-- Exact fix: key the omission draw on run seed, level and record id only (no tick/date), so the omitted set is stable for the life of a record; or compute the delta on the unprojected observations and apply fidelity afterwards.
-- Positive regression scenario: at `missing`, two consecutive delta calls with no intervening state change return no `changes` entries for fields/herds/work orders.
-- Negative regression scenario: at `full`, the delta output is unchanged, and a real state change still appears in both modes.
+## F4 (Medium) — No cross-level equivalence evidence; `missing` is unreachable via run config
 
-## Enhancement pass summary
+**Evidence.** No test compares canonical state across levels; `tests/unit/runner/agent-surface.test.ts:171-210`
+only checks determinism. `runner/scenario-library.ts:789-792` maps `missing` → `full`;
+`engine/state/invariants-advanced-systems.ts:425-428` allows only three levels in run
+config; `runner/results.ts:216-223` cannot represent `missing` in provenance. `missing` is
+reachable only through `createSession` options (`runner/dispatcher.ts:480-483`) or provider
+day options.
 
-- F-10-01 - confirmed; scope corrected (sibling derived counts) and fix improved.
-- F-10-02 - confirmed; fix needs improvement (attaching metadata to `full` changes prompt goldens).
-- F-10-03 - confirmed; fix valid.
-- F-10-04 - confirmed; fix valid.
-- F-10-05 - confirmed; fix valid.
-- NEW-01 - added (Low, source-verified).
-- Citation correction in `verification.md`: `play.ts:179` calls `applyAgentObservability`, not `applyObservability`.
-- Runtime: not re-probed; no dispatcher probe was authorized.
+**Impact.** The central guarantee of this lens ("identical calls, identical canonical
+state") is asserted by code structure but never demonstrated; `missing` cannot be part of a
+persisted benchmark run even though it is a published level.
 
-<!-- closure-pass:start -->
-## Closure pass
+**Fix.** Add a scripted dispatcher test that runs one fixed call script at each of the four
+levels and asserts equal cash/NAV and equal `stateHash` after normalizing `runConfig`.
+Either admit `missing` to run config/provenance unions or remove it from
+`OBSERVABILITY_LEVELS` and the provider options so the published surface matches reality.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| F-10-01 | Medium | OPEN | `runner/observability.ts:213-239` still spreads the observation and filters only `notices`; `noticeCount`, `noticesDropped` and `actionableNotices` stay stale (the `missing` branch sets only `noticeCount` at `:265`). |
-| F-10-02 | Low | OPEN | `runner/observability.ts:190` still returns early for `full`, before `reportKey` is computed at `:194`. |
-| F-10-03 | Low | BY-DESIGN lat.md/providers.md:43 | The doc states read projection is intentional: `applyAgentObservability` is "applied only to reads by the dispatcher - canonical state is never included or mutated"; projection code at `runner/dispatcher-transcript.ts:71-80`. |
-| F-10-04 | Low | OPEN | `MISSING_RECORD_KEYS` still includes `alerts`/`deadlines` (`runner/observability.ts:292-315`) for generic reads, while `get_observation` uses `applyObservability` (`dispatcher-transcript.ts:91`) whose missing branch (`observability.ts:242-274`) leaves them intact. |
-| F-10-05 | Low | OPEN | `unobservableCriticalAlerts` is still prompt-only (`providers/prompt.ts:536-553`); the `get_observation` path (`dispatcher-transcript.ts:91-94`) still attaches nothing. |
-| NEW-01 | Low | OPEN | `observationKey` still includes `observation.tick` (`runner/observability.ts:87-94`) and feeds the omission draw (`:158,193`), so `missing` omissions vary per tick and `observationDelta` (`engine/observe.ts:3592-3608`) reports phantom changes. |
-<!-- closure-pass:end -->
+## F5 (Medium) — Paid `get_advice` bypasses fidelity entirely
+
+**Evidence.** `tools/registry/info-advice.ts:243` sets `readOnly: false`; `isReadOnlyTool`
+honours it (`tools/registry-types.ts:128-131`); the dispatcher projects only read-only
+results (`runner/dispatcher-transcript.ts:70`). The payload of this paid read is therefore
+identical at `full`, `noisy`, `delayed` and `missing`.
+
+**Impact.** The one read an agent pays cash for is exempt from the information-quality
+model, so at low fidelity it is a full-truth oracle; conversely a policy that intends
+"paid info is exact" is nowhere documented as an exemption.
+
+**Fix.** Keep the cash charge as a mutation but project the advice content fields through
+`applyAgentObservability` before returning them (or split the envelope into
+`{charge, read}` and project `read`), and document the exemption in
+`lat.md/providers.md#Fidelity and perturbation`.
+
+## F6 (Medium) — `missing` leaves dependent fields pointing at dropped records
+
+**Evidence.** `applyObservability` recomputes `fieldCount`, `workOrderIds`,
+`workOrderCount`, `noticeCount` (`observability.ts:256-274`) but not `noticesDropped`,
+`actionableNotices`, `settlementBasis.persistedIds`, `advisoryProjection.herdIds/fieldIds`
+or `advisoryProjection.forecastFieldIds` (`engine/observe.ts:2312-2339`). `alerts` may also
+name dropped work orders.
+
+**Impact.** At `missing` the agent sees internally inconsistent ids/counts, which is exactly
+the kind of quiet mismatch that causes a bad lookup or a missed deadline.
+
+**Fix.** After filtering, recompute every count/derived field from the retained lists (or
+strip the dependent ids with an explicit `droppedIds` disclosure). Add an invariant-style
+unit test: every id referenced by a count/basis field at `missing` exists in the retained
+records.
+
+## F7 (Low) — Generic projection keeps stale totals and freezes its draws
+
+**Evidence.** `applyAgentObservability`'s root note admits "sibling totals remain as
+originally reported" (`observability.ts:455-461`). Its key is `${seed}:${context.key}`
+without day/tick (`observability.ts:399-405`, `418-423`), so the same record is dropped (or
+scaled) identically on every day, unlike `applyObservability`, whose `baseKey` includes
+date/tick (`observability.ts:87-95`).
+
+**Impact.** Long-horizon averaging cannot reduce the noise bias, and a missing record never
+reappears, which may be intended ("per id") but is inconsistent with the main path and
+undisclosed in the payload.
+
+**Fix.** Include the observation clock in the projection key (pass `yearIndex/day/tick`
+from the dispatcher, which already passes `currentDay/currentYearIndex`), and either
+recompute totals or rename them (`reportedTotal`) so the staleness is explicit.
+
+## F8 (Low) — `toolViewFor` ignores explicit `readOnly: false`
+
+**Evidence.** `tools/registry.ts#toolViewFor` (line 1019) computes
+`readOnly: tool.readOnly === true || tool.name.startsWith('get_')`, so `get_advice` is
+reported read-only in `ToolView`, contradicting `isReadOnlyTool`
+(`tools/registry-types.ts:128-131`) used by the dispatcher and reflection gate.
+
+**Impact.** Latent: the only in-repo consumer checks the length of `toolViews()`
+(`tests/unit/zz-todo-v3-contracts.test.ts:155`), but any external consumer (e.g. a UI that
+uses `readOnly` to allow reflection calls) would mis-gate the paid read.
+
+**Fix.** Use `isReadOnlyTool(tool)` inside `toolViewFor`, and add a parity assertion between
+`toolViews().readOnly` and `isReadOnlyTool` for every registered tool.
+
+## F9 (Low) — `delayed` does not withhold current-day transcript
+
+**Evidence.** `applyObservability`'s delayed branch clears only `activity.postings` and
+`activity.events` (`observability.ts:221-225`), while the dispatcher adds today's transcript
+to `activity.transcript` immediately before the transform
+(`runner/dispatcher-transcript.ts:83-94`). `CURRENT_DAY_KEYS` in the sibling transform
+includes `transcript` (`observability.ts:283-289`).
+
+**Impact.** Under `delayed` the agent still sees the current day's tool transcript, which
+the "delayed by one day" model says should be withheld; this is a small hidden-truth leak
+(tool outcomes of the current day) rather than a state leak.
+
+**Fix.** Add `transcript` to the delayed branch's cleared activity fields (or filter
+entries by day), and align the docs' delayed description in
+`lat.md/providers.md#Fidelity and perturbation`.

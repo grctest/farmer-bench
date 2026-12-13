@@ -1,37 +1,39 @@
-# Reference-year honesty readiness audit
+# Reference-year honesty - fresh audit
 
-Lens: whether reference-year artifacts are recomputed from committed seeds (finalHash, outcome, NAV, profit, harvested-lot counts), checked for drift, and deliberately enforce no profitability floor.
+- Prompt: `prompts/extra-prompts/validity/03-reference-year-honesty-farmer.md`
+- Output: `prompt_results/agent-extra-readiness/validity/reference-year-honesty/`
+- Evidence mode: **source-verified + committed-artifact**. Per the re-run rules no app, dispatcher probe, full suite or live provider was run; runtime behaviour is "not re-probed".
 
-## Overall verdict
+## Verdict
 
-**Partially functional -> Partially functional** (unchanged; re-verification confirmed every original finding and added one Low).
+The drift check is honest for the fields it compares: a fresh dispatcher run recomputes `finalHash`, `outcome`, opening/terminal NAV, profit and harvested-lot counts for seeds 1-3, and mismatched numeric fields fail even when the `profitable` boolean is consistent. The suspected "boolean-only" seam is **not present**. There is deliberately no profitability floor on being unprofitable - all three committed seeds are unprofitable and pass - only a floor on claiming `profitable: true` with profit below one cent (and the reverse under-report).
 
-> **Enhancement pass:** 5 original findings re-verified: 5 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Low). The drift check still compares every numeric/hash field and there is still no profitability floor; the open gaps remain unvalidated artifact parsing, the self-attested V5 record, and the drift verdict not feeding publication.
+The gaps are coverage and wiring: the reference-year check does not emit the V5 `ReferencePolicyEvidence` that the mandatory publication gate consumes (V5 still trusts a caller-supplied `viable` boolean); artifact metadata and several recorded scenario fields are never compared; the published mechanic bands are never enforced; and the harvested-lot field is a constant zero in the committed artifact.
 
-- Technical result: the recomputation and drift check are real. `computeReferenceAttempts` is the single source of recomputed numbers (`scripts/reference-year-common.ts:21-59`) and is called by both generation (`scripts/reference-year.ts:24`) and checking (`scripts/check-reference-year.ts:116-119`). The suspected seam "only the `profitable` boolean is compared" was **not confirmed**: `check-reference-year.ts` compares `finalHash`, `profitable`, `outcome`, `openingNavCents`, `terminalNavCents`, `profitCents` and `harvestedCropLots` field by field (`scripts/check-reference-year.ts:186-229`). There is deliberately no profitability floor: `PUBLISHED_PROFITABILITY_FLOOR_CENTS` is 1 cent and only checks that the `profitable` flag agrees with the profit sign (`check-reference-year.ts:25-26`, `160-175`); all three committed seeds are unprofitable.
-- The real gaps are (a) the committed artifact is parsed without validation, (b) V5 `ReferencePolicyEvidence` is self-attested and disconnected from the reference year, and (c) the drift verdict is a release-script step, not a validity gate or part of `farmbench publish`. The enhancement pass adds (d) partial mode trusting the artifact's own `years` as its run horizon (NEW-01).
-- Economic result: **not re-probed** (fixed setup: seed 42, standard diversified farm, 365 days). Committed reference: −23,045,970 / −27,508,202 / −16,597,981 cents.
+## Severity counts
 
-## Stage index
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 1 |
+| Medium | 4 |
+| Low | 4 |
 
-| Stage | Document | Verdict |
+## Documents
+
+| Document | Prompt stage | Purpose |
 |---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Fully functional |
-| 2. Reference run | `stage-2-reference-run.md` | Fully functional |
-| 3. Artifact read | `stage-3-artifact-read.md` | Partially functional |
-| 4. Independent recompute | `stage-4-independent-recompute.md` | Fully functional |
-| 5. Drift check | `stage-5-drift-check.md` | Fully functional |
-| 6. Boolean-only probe | `stage-6-boolean-only-probe.md` | Fully functional |
-| 7. Profitability-floor probe | `stage-7-profitability-floor-probe.md` | Fully functional |
-| 8. Evidence and settlement | `stage-8-evidence-settlement.md` | Not verifiable |
+| [01-orientation.md](01-orientation.md) | 1 | Artifact fields that must be recomputed |
+| [02-reference-run.md](02-reference-run.md) | 2 | `scripts/reference-year.ts` generation |
+| [03-artifact-read.md](03-artifact-read.md) | 3 | `readReferenceArtifact` validation |
+| [04-independent-recompute.md](04-independent-recompute.md) | 4 | `computeReferenceAttempts` from the seed |
+| [05-drift-check.md](05-drift-check.md) | 5 | Exactly which fields are compared |
+| [06-boolean-only-probe.md](06-boolean-only-probe.md) | 6 | Mismatched numbers with a consistent boolean |
+| [07-profitability-floor-probe.md](07-profitability-floor-probe.md) | 7 | Unprofitable year and the floor semantics |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 | Is the pass/fail observable and gating |
+| [findings-and-fixes.md](findings-and-fixes.md) | - | Severity-ranked findings with exact fixes |
 
-Findings: `findings-and-fixes.md` (0 High, 3 Medium, 3 Low). Method: `verification.md`.
+## Technical vs economic result
 
-## Source map
-
-- Generator: `scripts/reference-year.ts`
-- Shared recompute/read: `scripts/reference-year-common.ts`
-- Drift check: `scripts/check-reference-year.ts`
-- Release wiring: `scripts/release.ts`, `scripts/validity-gates.ts`
-- Gate type: `src/farmbench/validity/gates.ts#ReferencePolicyEvidence`
-- Docs: `lat.md/validity-evidence.md`, `lat.md/validity.md`, `lat.md/scripts-and-tooling.md`
+- Technical: the recomputation and drift comparison are real and gating; the V5 gate is not fed by them.
+- Economic: the reference year is unprofitable by design and no profitability floor rejects it; this is benchmark-instrument machinery, not a farm-economy conclusion.

@@ -1,18 +1,36 @@
-# Stage 6 — Seasonal outcome
+# Stage 6 - Seasonal outcome
 
-Yield and marketing settlement should reflect the realized water regime, not just the forecast.
+Do yield and marketing settlement reflect the realized water regime, not just
+the forecast?
 
 ## What works
 
-- Yield responds to realized ET deficits and waterlogging through the agronomy tick (`src/farmbench/engine/agronomy.ts`), not to the forecast.
-- Soil water is advanced from realized precipitation and et0 each quarter-day (`src/farmbench/engine/soil.ts:518-566`), so a wet or dry regime propagates into growth.
-- Marketing settlement reads realized harvested lots through the engine quote chain ([[crops#Engine-authoritative settlement]]).
+- Realized weather feeds the agronomy tick, not the forecast: soil water flux,
+  ET deficit, waterlogging and crop quality read `localWeather` from
+  `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`;
+  `lat.md/weather.md#Field weather and soil settlement`). `source-verified`.
+- Harvest settlement prices the accumulated quality history and the stand's
+  population/yield terms (`lat.md/crops.md#Yield and harvest`;
+  `src/farmbench/engine/crop-completion-harvest.ts`). `source-verified`.
+- Marketing settlement is engine-authoritative and independent of caller
+  price claims (`lat.md/crops.md#Engine-authoritative settlement`;
+  `src/farmbench/engine/markets.ts#spotQuoteForLot`). `source-verified`.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- There is no end-of-season reconciliation that compares realized precipitation to the anchor and attributes yield to the regime. The gap is visible daily but never closed into an outcome statement, so the agent cannot learn whether its regime read was right.
-- The forecast uncertainty is not scored back to the agent: `forecastIntervalCoverage` exists (`src/farmbench/engine/weather.ts`, [[weather#Forecasts]]) but is not surfaced in the climate read, so forecast skill is invisible.
+- **The profit/environment lens for rainfall is a generic soil proxy.**
+  `environmentalQualityBreakdown` prices soil N/P/K sufficiency, compaction,
+  stone and neighbour standing (`src/farmbench/engine/scoring.ts:603-729`);
+  it has no rainfall-regime, runoff or water-balance term. So the scoring
+  surface cannot distinguish a well-managed rainfall year from a poorly
+  managed one except through the soil pools that the regime happens to move.
+  `source-verified`.
+- The crop-yield effect of the regime is mediated by water stress and
+  waterlogging only; there is no explicit "rainfall regime" yield factor or
+  benchmark ledger for realized precipitation vs anchor. `source-verified`.
 
-## What is live
+## Agent consequence
 
-The realized path, not the forecast, is what settles yield and sales; the forecast is correctly advisory.
+Realized rain does reach yield through soil water and stress, and lots settle
+at engine quotes. But the scored outcome does not attribute anything to the
+rainfall regime, so the agent's regime skill is only weakly rewarded.

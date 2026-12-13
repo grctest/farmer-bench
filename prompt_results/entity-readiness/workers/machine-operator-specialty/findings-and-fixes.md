@@ -1,111 +1,53 @@
-# Machine-operator findings
+# Findings and fixes - machine operator specialty
 
-Ranked Critical / High / Medium / Low. No Critical or High findings were established from source.
+All findings **source-verified** (seed 42, current ruleset, canonical opening, 365-day horizon; no
+runtime probe). Summary: **0 Critical · 0 High · 0 Medium · 5 Low**.
 
-## [INVALIDATED] MO-01 — Scheduler grounds machines at condition 0, not "below 40"
+The qualification, machine-capability, service, cold/fuel, combine and header loops are all live and
+consequential; the findings are localized drift.
 
-- **Invalidated (enhancement pass):** `machineGrounded` is `condition < GROUNDED_CONDITION` with
-  `GROUNDED_CONDITION = 40` (`src/farmbench/engine/machinery.ts:636,705-706`), and it is consumed at
-  `src/farmbench/engine/scheduler/machine-capability.ts:185` and
-  `src/farmbench/engine/scheduler/index.ts:1631,1711`; a machine at condition 1-39 is refused, not dispatchable.
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/scheduler/machine-capability.ts:122` (and
-  `src/farmbench/engine/scheduler/index.ts:949,1629,1709`) test `machine.condition <= 0 ||
-  machine.outOfService === true`. The only `< 40` gate is the loader-safety gate
-  (`src/farmbench/engine/labor.ts:684`).
-- **Why it matters:** the audit premise and persona state that condition below 40 grounds a
-  machine. In current source a machine at condition 1–39 still binds and runs for general work,
-  so an agent reasoning from the documented premise will over-estimate the protection and may
-  dispatch a nearly-worn machine. Either the docs are wrong or the intended 40-floor is not
-  enforced outside the loader path.
-- **Fix:** either publish the true grounding threshold (`<= 0`) in docs, or apply
-  `MACHINE_MIN_SERVICEABLE_CONDITION = 40` consistently in `machineCapabilityGate` and the
-  scheduler binding checks, keeping the loader gate as a stricter special case.
-- **Positive regression:** a machine at condition 39 is refused at binding with a specific
-  `GROUNDED`/`CONDITION_TOO_LOW` code and an `repair_machine` enabling tool.
-- **Negative regression:** a machine at condition 41 binds normally, and a condition-0 machine is
-  always refused.
+---
 
-## MO-02 — Stale citation: American-spelling `labor-management.ts`
+## MO-01 (Low) - Operator skill does not modulate breakdown or wear
 
-- **Severity:** Low (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `src/farmbench/engine/labour-management.ts` is the only hiring module on disk
-  (`hireWorker:22`, `hireMarketCandidate:717`); the American spelling appears only in prompt text
-  (`prompts/plan-prompt/workers-10-machine-operator-specialty.md:78`), never in `src/` (enhancement pass).
-- **File/symbol:** the only hiring module on disk is
-  `src/farmbench/engine/labour-management.ts` (`hireWorker:22`, `hireMarketCandidate:717`).
-- **Why it matters:** documentation drift; following the old path finds nothing.
-- **Fix:** update references to the British-spelling module and state it is the single live hiring
-  authority.
-- **Positive regression:** docs resolve to `labour-management.ts`.
-- **Negative regression:** no duplicate `labor-management.ts` is introduced.
+- Evidence: `machineBreakdownProbability`/`breakdownHazard` read machine state, regime, neglect
+  ledger and PPE only (machinery-system.ts:400-470); no worker skill input. Skill reaches settled
+  value through `workerSkillFactor` (crop-completion-harvest.ts:1263).
+- Impact: a low-skill operator incurs a lower grade but not more breakdowns, unlike the prompt's
+  "reduces the losses a low-skill one incurs" for machine failure.
+- Fix: pass `workerSkillFactor(state, order.operatorId)` into `breakdownHazard` (or a `operatorFactor`
+  parameter) in `machinery-system.ts`.
+- Positive regression: the same machine breaks more often with a 0.6-skill operator than a 1.5 one.
+  Negative regression: a no-catalog owner run is bit-identical.
 
-## [INVALIDATED] MO-03 — Overdue service is not proven to hard-block binding
+## MO-02 (Low) - Contractor fallback is advisory, not automatic
 
-- **Invalidated (enhancement pass):** `machineServiceOverdue(machine)` is a hard pre-bind refusal in
-  `machineCapabilityVerdict`: `DUE_SERVICE` with `enablingTool: 'schedule_maintenance'`
-  (`src/farmbench/engine/scheduler/machine-capability.ts:246-256`; the 100 h / 500 km predicate is
-  `src/farmbench/engine/machinery.ts:730-738`), and the Night pass auto-services overdue machines
-  (`src/farmbench/engine/machinery-system.ts:2614-2645`).
-- **Severity:** Low
-- **Evidence:** source-verified (symbols) / not re-probed (behaviour)
-- **File/symbol:** `MACHINE_SERVICE_INTERVAL_HOURS` (`machinery.ts:252`) drives hours-to-service
-  arithmetic (`machinery.ts:262,751,2018`), but I found no binding check keyed on overdue service
-  alone; the effective guard is condition decay.
-- **Why it matters:** the premise says "overdue service raises breakdown risk or blocks binding".
-  Breakdown risk via condition is plausible, but a hard block was not established.
-- **Fix:** if a block is intended, add an explicit overdue-service gate to `machineCapabilityGate`
-  returning `SERVICE_OVERDUE` with a `service_machine` enabling tool; otherwise document that
-  service is advisory and only condition grounds a machine.
-- **Positive regression:** at 100 h past service a machine returns `SERVICE_OVERDUE` before binding.
-- **Negative regression:** a freshly serviced machine binds without the code.
+- Evidence: scheduler/index.ts:1354-1378 emits `CAPACITY_SHORTFALL` with `hire_contractor`; the order
+  stays queued. Contractor booking/settlement lives in `hire-contractor.ts` and
+  `settleDueContractorBookings`.
+- Fix: optionally auto-route a queued order to a contractor when a priced quote is available,
+  or document the manual path as intended in the notice text.
+- Positive regression: a config-enabled run books the contractor and the work completes.
+  Negative regression: with no contractor capacity the order stays queued.
 
-## Not reported as defects (verified present)
-- `WORKER_SPECIALTIES.machine_operator` minSkill 0.6 (`workforce.ts:32`).
-- Full operation mapping (`scheduler/index.ts:241-262`).
-- `COLD_WEAR_MULTIPLIER=4`, `COLD_START_UPSET_PCT=0.25` (`machinery.ts:181,1491`).
-- `headerCoversCrop` (`machinery.ts:967`).
-- `FUEL_RESERVE_LOW` alert (`machinery.ts:1363`).
-- Capability gate codes `COLD_START_REFUSED`/`MACHINE_LAID_UP`/`FUEL_EMPTY`
-  (`scheduler/machine-capability.ts:275`).
+## MO-03 (Low) - The specialty lives on the worker seam and is role-free
 
-## New findings (enhancement pass)
+- Evidence: [[src/farmbench/engine/state/foundation-seams.ts#WorkerSeamState]] (376-451);
+  `setWorkerSpecialty` has no role check (workforce.ts:959-980).
+- Fix: bind specialties to compatible roles (or document the seam as canonical).
+- Positive regression: a role-incompatible assignment is refused. Negative regression: a livestock hand gets `machine_operator` when intended.
 
-## NEW-01 — `assign_task` enforces the specialty only for `stockperson`
+## MO-04 (Low) - Hire-market and wage-band drift
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/task-assignments.ts:852-870` (gate fires only when
-  `requiredSpecialty === 'stockperson'`), `:453-465`
-  (`SPECIALTY_TASK_REQUIREMENTS.harvest_support = 'machine_operator'`,
-  `ditch_mowing = 'machine_operator'`), `src/farmbench/engine/foundation-seams.ts:79-98`
-  (`TASK_KINDS` contains both), `src/farmbench/tools/registry/labor.ts:1101-1127` (`assign_task`
-  accepts any `isTaskKind`).
-- **Why it matters:** an agent can book a hand with no `machine_operator` specialty on
-  `assign_task kind=harvest_support` or `ditch_mowing`, even though the same kind is mapped to that
-  specialty in `SPECIALTY_TASK_REQUIREMENTS`. The qualification gate therefore depends on which
-  entry point is used (work order vs generic chore), and the specialty's `minSkill 0.6` floor is not
-  applied on the chore path. The same root cause is milker MK-01 (`milking` bypass).
-- **Fix:** generalise the check to `requiredSpecialty !== undefined &&
-  assignedSpecialty !== requiredSpecialty`, keeping the spray certification branch
-  (`:871-892`) as the stricter path; fix it once in `planChore` so the milker report shares it.
-- **Positive regression:** a non-specialist is refused `harvest_support` and `ditch_mowing` with
-  `OPERATOR_NOT_QUALIFIED` and `enablingTool: manage_workforce`.
-- **Negative regression:** a `machine_operator` at skill 0.6 is accepted, and `spray` still requires
-  both applicator certificates in addition to the specialty.
+- Evidence: `hireMarketCandidate` is role-agnostic (labour-management.ts:717-770); `pay_bonus` raises can exceed the band (labor.ts:2017-2053; task-assignments.ts:613-630).
+- Fix: key the market draw by role; clamp raises to the band.
+- Positive regression: different roles see different asks; a raise past 3,200 is clamped.
+  Negative regression: a within-band raise applies exactly.
 
-## Enhancement pass summary
+## MO-05 (Low) - Night standing-duty hours escape the daily band
 
-- MO-01 - **invalidated** (Medium): grounding below condition 40 is enforced through
-  `machineGrounded` (`machinery.ts:636,705-706`; `machine-capability.ts:185`;
-  `scheduler/index.ts:1631,1711`).
-- MO-02 - **confirmed** (Low): `labour-management.ts` is the only hiring module.
-- MO-03 - **invalidated** (Low): `DUE_SERVICE` is a hard binding gate
-  (`machine-capability.ts:246-256`).
-- NEW-01 - **new** (Medium): `assign_task` specialty gate only covers `stockperson`
-  (`task-assignments.ts:852-870`).
-- Corrected stage claims: combine setting-window consumers and persisted harvest loss are
-  source-verified (`crop-completion-harvest.ts:790-849`), not committed-artifact only; stage 8
-  coaching exists (`worker-performance.ts:132-188`). No runtime probe was performed.
+- Evidence: labor-system.ts:774-793 (`bookedHours = max(...)`), no `workerWithinDailyShiftCap` in
+  `advanceStandingDuties`, double fatigue, and a double overtime premium when duty hours exceed the shift.
+- Fix: sum the day, cap at 1.5x shift, price straight and overtime once, write fatigue once.
+- Positive regression: 8 order hours + 4 duty hours caps at 12. Negative regression: stacked duties
+  report `excessHoursIgnored` without extra pay.

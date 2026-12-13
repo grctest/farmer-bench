@@ -1,62 +1,62 @@
-# Barley (`barley`) — FarmBench individual-entity readiness audit
+# Barley (`barley`) entity-readiness audit
 
-- **Entity:** `barley` field crop, display name `Barley (spring type)`.
-- **Prompt:** `prompts/plan-prompt/crops-11-barley.md`.
-- **Output folder:** `prompt_results/entity-readiness/crops/barley/`.
-- **Evidence base:** current TypeScript under `src/farmbench` plus catalog JSON, read directly. `lat.md` design docs were read as intent; source is treated as truth. No prior audit established status.
-- **Fixed frame:** seed `farmbench` (engine default), default ruleset/catalog, default opening scenario, 365-day four-phase horizon. No runtime was executed; runtime claims are **not re-probed**.
+Fresh source-first audit of the one barley field crop ("Barley (spring type)"). This folder replaces the
+earlier run; prior reports were used only as leads and every status below was re-derived from current code.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+- **Overall: Partially functional.**
+- **Technical support: partially functional.** Identity, soil, weather, planting calendar, growth, harvest
+  execution, storage and sale gates are source-live. The dual malting/feed loop is materially incomplete:
+  malting moisture is judged on field harvest moisture and is never restored after drying, germination
+  comes from the planted seed lot, and the harvest protein record exists only when an in-season N pass was
+  applied to a standing barley stand (BAR-01..BAR-03).
+- **Economic viability: not established.** No fixed-seed 365-day run was executed. The catalog's
+  95 bu/ac × 450¢/bu figure is a stale feed-bid illustration, not realised revenue, and it says nothing
+  about the malting premium, protein overshoot, moisture dock or storage spoilage.
 
-- **Technical support:** the barley identity, 90 lb/ac seed, dual malting/feed market, N→protein conversion, malting quality gate and storage/DON chain are present and source-wired. However the malting grade is decided on field harvest moisture (typically 16–20%) against a 13.5% storage limit before drying, which makes malting grade effectively unreachable for a normally-timed harvest (B-01). Germination is taken from the seed lot rather than the harvested grain (B-02), and protein is only recorded on N fertilize passes (B-03).
-- **Economic viability:** **not established.** The catalog's 95 bu/ac × 450¢/bu (~$427/ac) is a stale illustration, not realised revenue; no fixed-seed run was performed.
+## Evidence basis
 
-## Stage matrix
+Source-only audit. No dispatcher probe, no `bun test`, no full check chain and no live model provider were
+run (operator rules for the overnight batch). Every material claim is labelled **source-verified**,
+**committed-artifact**, **runtime-probed** or **historical**; nothing here claims runtime success. No seed,
+ruleset, opening scenario or horizon was exercised because no run was executed; the design scenario the
+stages describe is the default `standard` ruleset, the `buildStartingState` opening scenario and a 365-day
+horizon.
 
-| # | Stage | Verdict | Headline |
-|---|-------|---------|----------|
-| 01 | Identity, catalog and discovery | Partially functional | Identity and 90 lb/ac resolve; `fs25_reference` provenance is labelled; final-planting day is now surfaced by `get_crop_guide` (B-05 invalidated). |
-| 02 | Site and soil | Partially functional | Shared soil/rotation pressure path; Fusarium host group present; no barley-specific display proof. |
-| 03 | Nutrition | Partially functional | N/P/K uptake wired; `barleyProteinPctFromNitrogen` only recorded on fertilize passes. |
-| 04 | Weather and climate | Partially functional | 4/28/1100 GDD, small-grain Ky, crusting/heat/frost helpers; Fusarium humidity gate not verified. |
-| 05 | Management practices | Partially functional | Interventions mutate state; mulch bonus and straw residue generic. |
-| 06 | Planting calendar | Functional (source) | Mar 20–Apr 25, optimum Mar 25–Apr 10, 4 °C gate, final day 125, replant trigger. |
-| 07 | Growth and monitoring | Partially functional | Phenology advances; protein projection exists via observability; not probed. |
-| 08 | Harvest timing | Partially functional | 16–20% typical, 15% severe gate, 48 lb/bu; drydown/discount wired. |
-| 09 | Harvest execution and grading | **Not functional for malting** | Malting is graded on field moisture >13.5% → feed before drying (B-01). |
-| 10 | Sale economics | Partially functional | Grade discounts and 0.8× fallback apply; malting premium only on contract channel. |
-| 11 | Storage and spoilage | Partially functional | Night shrink/spoilage/DON wired; 48 lb/bu profile drives coefficient. |
-| 12 | Unsellable and failed output | Partially functional | Feed fallback and refusal codes; DON rejection cannot pay malting. |
-| 13 | Profit, invariants and repeatability | Not verifiable | Requires a fixed-seed run. |
+## Severity counts
 
-## Top findings
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 1 |
+| Medium | 4 |
+| Low | 4 |
 
-- **B-01 (High)** Malting barley is graded at harvest using field moisture (`harvestMoisturePct`, typically 16–20%) against the 13.5% malting limit, and the resulting `feed` grade is baked into the lot before drying; drying cannot restore `malting`. `src/farmbench/engine/crop-completion-harvest.ts:773`.
-- **B-02 (Medium)** Malting germination is `resolvedSeedGerminationPct` of the planted seed lot, not the harvested grain's germination. `src/farmbench/engine/crop-completion-harvest.ts:755`, `src/farmbench/engine/crop-completion.ts:380`.
-- **B-03 (Medium)** Protein is only recorded when N is applied to a barley stand (`isNitrogen && field.cropStand?.cropId === 'barley'`); pre-plant N or adequate soil N without a fertilize pass leaves `proteinInputs` undefined and forces feed at a 0.7 value factor. `src/farmbench/engine/crop-operations.ts:573`, `src/farmbench/engine/crop-completion-harvest.ts:790`.
-- **B-04 (Medium)** Barley test-weight grade floor is `base−2 = 46 lb/bu`, below the published 48 lb/bu band. `src/farmbench/engine/crop-quality.ts#grainTestWeightBand`.
-- **[INVALIDATED] B-05 (Low)** ~~`get_crop_guide` does not publish barley's day-125 final-planting deadline.~~ Current source publishes `finalPlantingDay` for every crop (`src/farmbench/tools/registry/observability.ts:1787`).
+## Deliverables
 
-## Documents
+| Document | Stage |
+|---|---|
+| [stage-01-identity-catalog-discovery.md](./stage-01-identity-catalog-discovery.md) | 1. Identity, catalog and discovery |
+| [stage-02-site-and-soil.md](./stage-02-site-and-soil.md) | 2. Site and soil |
+| [stage-03-nutrition.md](./stage-03-nutrition.md) | 3. Nutrition |
+| [stage-04-weather-and-climate.md](./stage-04-weather-and-climate.md) | 4. Weather and climate |
+| [stage-05-management-practices.md](./stage-05-management-practices.md) | 5. Management practices |
+| [stage-06-planting-calendar.md](./stage-06-planting-calendar.md) | 6. Planting calendar |
+| [stage-07-growth-and-monitoring.md](./stage-07-growth-and-monitoring.md) | 7. Growth and monitoring |
+| [stage-08-harvest-timing.md](./stage-08-harvest-timing.md) | 8. Harvest timing |
+| [stage-09-harvest-execution-and-grading.md](./stage-09-harvest-execution-and-grading.md) | 9. Harvest execution and quality grading |
+| [stage-10-sale-economics.md](./stage-10-sale-economics.md) | 10. Sale economics by quality grade |
+| [stage-11-storage.md](./stage-11-storage.md) | 11. Storage, rot and spoilage-to-price |
+| [stage-12-unsellable-output.md](./stage-12-unsellable-output.md) | 12. Unsellable and failed output |
+| [stage-13-profit-invariants-repeatability.md](./stage-13-profit-invariants-repeatability.md) | 13. Profit, invariants and repeatability |
+| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings with exact fixes and regression scenarios |
+| [verification.md](./verification.md) | What was checked, how, and what remains unproven |
 
-- `stage-01-identity-catalog-discovery.md`
-- `stage-02-site-and-soil.md`
-- `stage-03-nutrition.md`
-- `stage-04-weather-and-climate.md`
-- `stage-05-management-practices.md`
-- `stage-06-planting-calendar.md`
-- `stage-07-growth-and-monitoring.md`
-- `stage-08-harvest-timing.md`
-- `stage-09-harvest-execution-and-grading.md`
-- `stage-10-sale-economics.md`
-- `stage-11-storage.md`
-- `stage-12-unsellable-output.md`
-- `stage-13-profit-invariants-repeatability.md`
-- `findings-and-fixes.md`
-- `verification.md`
+## Key source files
 
-## Enhancement pass
-
-Verdict unchanged: **Partially functional** (technical) / economic viability not established. Re-verification against current source: 6 confirmed / 0 corrected / 1 invalidated / 0 new. B-05 is invalidated because `get_crop_guide` now publishes `finalPlantingDay` for every crop (`observability.ts:1787`); B-01/B-02/B-03/B-04/B-06 were re-confirmed at their current lines, with the B-01 and B-04 fixes tightened for regression safety. Runtime not re-probed.
+- `src/farmbench/catalog/data/crops/barley.json`, `src/farmbench/catalog/data/grain-handling.json`
+- `src/farmbench/engine/crop-quality.ts`, `crop-nutrients.ts`, `crop-completion-harvest.ts`, `harvest.ts`,
+  `harvest-moisture.ts`, `drying.ts`, `storage-logistics.ts`, `market-sale-paths.ts`
+- `src/farmbench/engine/timing-curves.ts`, `phenology.ts`, `yield.ts`, `specialty-contracts.ts`
+- `tests/unit/entity-readiness/crops-barley.test.ts` (committed-artifact only; not executed here)

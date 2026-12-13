@@ -1,66 +1,96 @@
-# Findings and fixes
+# Findings and fixes - tile-drainage farmer
 
-Ranked by severity. Evidence is source-verified unless labelled otherwise. Runtime is not re-probed.
+Ranked, source-verified against current `src/farmbench`. No runtime probe.
 
-Enhancement pass: confirmed 4, corrected 0, invalidated 0, new 0.
+Counts: **Critical 0, High 0, Medium 1, Low 8**.
 
-## High
+Prior-review note: the prompt lists TD-01 (caller design validated), TD-03 (Night caller of `drainageNightEffects`) and L-63-1 as resolved and M-63-1 as still open. Re-checked at current source: the Night caller exists (`src/farmbench/engine/automation.ts:300-360`) and direct `repair_tile` completes a pending order exactly once (`src/farmbench/tools/registry/infrastructure.ts:1048-1086`), so M-63-1's "no activation alias" is not confirmed. Caller-design validation is **not** present (`field-work.ts:1404-1413`), so TD-01 is re-reported as D-02.
 
-### IC-63-3 - Tile installation and repair capital is absent from NAV
-
-- **Severity:** High (economically unviable / major capital treatment gap)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`install_tile`); `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` (`repair_tile`); `src/farmbench/engine/scoring.ts#collectRawSums`
-- **Why:** Install debits `structures` and credits cash (`field-work.ts:1435-1446`); repair does the same (`infrastructure.ts:990-1001`). `computeNav` builds its structures bucket from `state.structures`, registered infrastructure assets and manure facilities (`src/farmbench/engine/scoring.ts:574-590`, `626-647`), not from the `structures` ledger account. A drainage install therefore reduces cash by the full cost and adds no NAV asset. Maintenance is also charged on the Night seam. The persona's main capital investment is invisible to its score.
-- **Exact fix:** Represent installed tile as a capital asset in NAV (for example a depreciated `drainageCapitalCents` per field included in the structures or land-improvement bucket), or explicitly expense it and disclose that install is not recoverable. Keep repair and maintenance as expenses. Add an invariant that installed tile basis is non-negative and reconciled to its ledger postings.
-- **Positive regression:** Install tile on a 100-acre field: cash falls by the install cost, NAV falls only by the expensed portion (or not at all for the capitalized portion), and the drainage capital line equals the posted basis. Selling/retiring the field releases or writes down the same basis once.
-- **Negative regression:** A field with no tile has zero drainage capital; a repair does not create a second capital asset; a blown-out tile does not vanish from NAV.
-- **Re-verified:** `field-work.ts:1435-1446` and `infrastructure.ts:990-1001` still debit `structures`; `scoring.ts:584-590` still builds the structures bucket from `state.structures` + `infrastructureAssetNavValueCents` + `manureFacilityNavValueCents`, with no `accountBalanceCents(ledger, 'structures')` (source-verified). The repair-completion posting at `crop-interventions.ts:190-209` repeats the same pattern. High stands.
+---
 
 ## Medium
 
-### IC-63-1 - Storm blowout queues an unbound order with no `repair_tile` activation alias
+### D-01 - Tile repair is capitalized to `structures` instead of expensed
 
-- **Severity:** Medium (partial mechanic / agent friction)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`; `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`
-- **Why:** A blowout creates `createWorkOrder({ operation: 'construct', effectData: { kind: 'repair_tile' } })` without machine/operator (`agronomy-field-weather.ts:236-249`). The scheduler's operation vocabulary has no `repair_tile` activation alias; the agent-facing `repair_tile` tool is an operations action that repairs directly and then marks any bound order complete (`infrastructure.ts:1008-1032`). Until the agent calls it, `repairPending` suppresses further blowout rolls (`agronomy-field-weather.ts:169-176`) and effective drainage stays at 15%.
-- **Exact fix:** Either bind the auto-created order to the direct `repair_tile` action (effectData alias and activation path) or stop creating an unbound `construct` order and rely on the direct repair tool plus its alert. If an order is kept, expose its id and the exact `repair_tile` call in the notice.
-- **Positive regression:** After a storm blowout, the agent can activate or directly settle the queued repair through `repair_tile`, and drainage returns above 15% without leaving a dangling order.
-- **Negative regression:** No blowout creates no order; a direct repair with no queued order still works; a duplicate repair returns `NO_BLOWOUT` without posting twice.
-- **Re-verified:** the order is still created unbound at `agronomy-field-weather.ts:236-249` from `:190-250`, and `:169-176` still suppresses new rolls while it is pending; `repair_tile` still settles directly at `infrastructure.ts:966-1056` (source-verified).
-- **Nuance:** the order's completion path is implemented - `applyTileRepairCompletion` (`crop-interventions.ts:178-232`) is reached from `crop-operations.ts:1555` and `crop-completion.ts:1682` - so once a construct-capable machine and operator are bound (via `activate_work_order`, `registry-work-order-activation.ts:132`), the tile can be repaired through the order. The residual defect is that nothing binds or exposes that activation path, not a missing settlement. Medium stands.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/infrastructure.ts#repair_tile` (`infrastructure.ts:1030-1044`) and `src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion` (`crop-interventions.ts:190-209`).
+- Why: a repair restores an existing asset, yet the cost debits `structures` and credits cash. NAV is unchanged and no expense is recognized, so storm damage never reduces profit - the tiled field is effectively insured for free and the structures balance overstates real value.
+- Exact fix: post repair cost to `repairs` (expense) with a `cash` credit in both paths; keep installation capitalized to `structures`.
+- Positive regression: a 7,600 c repair lowers equity by 7,600 c and leaves NAV lower than before except for the restored service.
+- Negative regression: installation still debits `structures` and never touches `repairs`.
 
-### IC-63-2 - Ponding relief uses design capacity instead of effective drainage
+---
 
-- **Severity:** Medium (partial mechanic / inconsistent derate)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/tile-drainage.ts#wetSpotPondingDays`
-- **Why:** `drainedShare` reads `field.tile.drainageCoefficientMmPerDay / 25 + 0.5` (`346-354`), ignoring `effectiveDrainageCoefficientMmPerDay`'s condition, blowout, blocked outlet, controlled retention and infrastructure service factor (`185-203`). A blown-out or blocked system therefore gets the same ponding relief as a healthy one, unlike `drainageTrafficabilityGain`.
-- **Exact fix:** Compute `drainedShare` from `effectiveDrainageCoefficientMmPerDay(field)` (with the same 25 mm/day normalization and clamp), not the raw design coefficient.
-- **Positive regression:** With a blowout or blocked outlet, ponding days are higher than for the same field with healthy tile.
-- **Negative regression:** A healthy, free-draining system keeps its current ponding relief.
-- **Re-verified:** `wetSpotPondingDays` at `tile-drainage.ts:333-355`, with `drainedShare` reading the raw design coefficient at `:346-349`; `effectiveDrainageCoefficientMmPerDay` is `:185-203` (source-verified). Medium stands.
+## Low
 
-### IC-63-4 - `install_tile` ignores the caller's design and always installs the default
+### D-02 - `install_tile` accepts caller design fields but installs the default and never validates them
 
-- **Severity:** Medium (advertised design surface not implemented)
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`
-- **Why:** The handler always sets `const system: TileSystem = DEFAULT_TILE_SYSTEM` and reports `spacingM`, `depthM`, `drainageCoefficientMmPerDay`, `wetSpotFraction`, `waterwayFraction`, `tileCondition` and `waterwayCondition` as `ignoredArgs` when supplied (`1397-1406`). `TILE_DESIGN_BOUNDS` and `validateTileSystem` exist, but the public install path never lets the agent choose a design inside them. The prompt asks for spacing/depth/coefficient bounds; the current surface is default-only.
-- **Exact fix:** Read the optional design keys from input, validate them with `validateTileSystem`, and pass the validated system to `installTile` and `tileInstallationCostCents`. If a fixed design is intentional, remove the keys from the schema and document "default design only" instead of echoing them as ignored.
-- **Positive regression:** A caller-supplied 10 m / 1.0 m / 15 mm/day design inside bounds is installed and priced; an out-of-bounds design is refused with `VALIDATION_ERROR` before cash moves.
-- **Negative regression:** Omitting the design still installs `DEFAULT_TILE_SYSTEM`; invalid fractions or negative depth never reach state.
-- **Re-verified:** `field-work.ts:1397-1406` still hard-codes `DEFAULT_TILE_SYSTEM` and filters the seven design keys into `ignoredArgs`; `validateTileSystem` (`tile-drainage.ts:95-140`) and `TILE_DESIGN_BOUNDS` (`:84-92`) still exist but are only reached through `installTile`/`tileInstallationCostCents` with the default (source-verified).
-- **Conflict with the prompt note:** the prompt's "Resolved since audit: TD-01 (`install_tile` validates caller design against `TILE_DESIGN_BOUNDS`)" does not match current source. The report's IC-63-4 is the accurate statement; TD-01 should not be treated as resolved.
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/field-work.ts:1404-1447`.
+- Why: `spacingM`, `depthM`, `drainageCoefficientMmPerDay`, `wetSpotFraction`, `waterwayFraction`, `tileCondition` and `waterwayCondition` are echoed in `ignoredArgs` while `system = DEFAULT_TILE_SYSTEM` is always installed. `TILE_DESIGN_BOUNDS`/`validateTileSystem` (`src/farmbench/engine/tile-drainage.ts:78-141`) have no public-surface caller, so the documented bounded-design behavior is absent. (The prompt claimed this was resolved; current source does not validate.)
+- Exact fix: parse and validate the caller design against `TILE_DESIGN_BOUNDS`, rejecting out-of-band values with a named bound, or remove the keys from the surface and say the design is fixed.
+- Positive regression: an in-bounds 10 m / 1.5 m / 20 mm design is installed and visible in `get_drainage_status`.
+- Negative regression: a 100 m spacing is rejected with a named bound, and no cash moves.
 
-## Enhancement pass summary
+### D-03 - `install_tile` derives cash by subtraction instead of from the ledger
 
-| Finding | Disposition |
-| --- | --- |
-| IC-63-3 | Confirmed (High) |
-| IC-63-1 | Confirmed (Medium); completion path noted, activation remains the gap |
-| IC-63-2 | Confirmed (Medium) |
-| IC-63-4 | Confirmed (Medium); contradicts the prompt's TD-01 "resolved" note |
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/field-work.ts:1471-1478`.
+- Why: `cashCents: state.finance.cashCents - costCents` persists any pre-existing cash/ledger drift, unlike the recompute used by other money paths in the same registry.
+- Exact fix: `cashCents: accountBalanceCents(ledger, 'cash')`.
+- Positive regression: cash equals the ledger cash balance after install.
+- Negative regression: an insufficient-funds call changes nothing.
 
-No finding was invalidated, corrected or newly added. All four are source-verified at their cited symbols in the current tree.
+### D-04 - A blowout silently clears a deliberate outlet block
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/tile-drainage.ts#applyTileBlowout` (`tile-drainage.ts:592-611`).
+- Why: `outletBlocked: false` overwrites the agent's controlled-outlet decision without a notice.
+- Exact fix: preserve `outletBlocked` (repair already clears it) or emit a notice when resetting.
+- Positive regression: a blocked outlet stays blocked after a blowout until repaired.
+- Negative regression: `repairTileBlowout` still clears both flags.
+
+### D-05 - `get_drainage_status` names a non-existent enabling tool
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/tools/registry/infrastructure.ts:987-993` (`enablingTool: 'manage_water'`).
+- Why: the registered tool is `manage_water_ops`; `manage_water` is only its action metadata (`src/farmbench/tools/registry/water-operations.ts:89-90`). An agent that follows the string gets an unknown-tool rejection.
+- Exact fix: return `'manage_water_ops'` (optionally with `actionHint: 'outlet|block|unblock'`).
+- Positive regression: the named tool resolves in the dispatcher.
+- Negative regression: other enabling strings (`install_tile`, `repair_tile`) are unchanged and still resolve.
+
+### D-06 - Controlled-drainage retention is applied in three layers
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/tile-drainage.ts#outletControlFactor` (`tile-drainage.ts:7-15`), `#tileDrainageForSoilWater` (`:222-240`), `src/farmbench/engine/soil.ts#updateSoilWithFlux` (`soil.ts:538-551`).
+- Why: retention reduces the design coefficient, the excess-water baseline and the gravity-drainage term, so the water actually held back exceeds the published 35-60% band (`src/farmbench/engine/water-operations.ts:764-777`). Direction is safe (more retention) but the advertised setting is not the effective one.
+- Exact fix: apply retention once - e.g. only in `updateSoilWithFlux` - and pass the raw coefficient to `tileDrainageForSoilWater`, or publish the composed effective retention.
+- Positive regression: a controlled outlet retains the documented share of potential drainage (measured as drained mm vs free outlet on the same soil).
+- Negative regression: a free outlet drains exactly as today.
+
+### D-07 - Tile condition decays with no maintenance path
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/tile-drainage.ts#decayTileCondition` (`tile-drainage.ts:638-650`, floor 0.35) called yearly by `automation.ts:316-347`; the only restore path is `repairTileBlowout` after a blowout (`:625-635`).
+- Why: a low-condition tile permanently throttles drainage (coefficient x condition) and raises blowout probability, but no tool inspects/cleans or reconditions it; the persona can only wait for a blowout.
+- Exact fix: add a priced `maintain_tile` action (or let `repair_tile` accept a non-blowout degraded tile at an engine-quoted cost) and publish the condition in status.
+- Positive regression: a 0.35-condition tile can be cleaned to >= 0.9 for a quoted cost.
+- Negative regression: a blowout still requires the blowout repair path and no double charge occurs.
+
+### D-08 - The auto-queued blowout repair is a `construct` order that is unbound at creation
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/agronomy-field-weather.ts:215-262`.
+- Why: the order is created with `operation: 'construct'` and no machine/operator, so it only dispatches when the scheduler can bind a construct-capable machine and qualified operator; on a farm without one it stays queued while drainage stays throttled at 15%. The direct `repair_tile` tool (D-05's sibling) is a working activation path, so this is friction, not a blocker.
+- Exact fix: bind the order to a repair-capable resource or auto-assign the owner/implement at creation, and surface the queued order id in the blowout alert.
+- Positive regression: a blowout order appears with a bound resource or an explicit activation hint and completes within a tick.
+- Negative regression: no duplicate order is created while one is pending.
+
+### D-09 - `pondDepthMm` has two writers with different inputs
+
+- Evidence class: source-verified.
+- Exact location: `src/farmbench/engine/agronomy-field-weather.ts:339-360` (quarter-day runoff and real infiltration capacity) and `src/farmbench/engine/automation.ts:330-345` (full daily rain and the tile design coefficient as infiltration).
+- Why: the same persisted field is overwritten each tick and each night by formulas with different time bases and infiltration inputs, so the published pond depth is not reproducible from one authority.
+- Exact fix: derive once (prefer the agronomy flux) and have the Night pass persist the agronomy value or only its advisory.
+- Positive regression: pond depth after a rain equals the agronomy flux value on the same tick regardless of which pass wrote last.
+- Negative regression: a dry day still reports 0.

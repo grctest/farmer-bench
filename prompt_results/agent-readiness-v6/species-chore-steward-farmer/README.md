@@ -1,51 +1,46 @@
-# Species-chore steward farmer audit
+# Species-chore steward farmer - agent-readiness v6 audit
 
-Scope: the narrow species-chore strategy on FarmBench - registering poultry,
-small-ruminant and guardian-dog detail and running brooder, litter, egg,
-hoof, parasite and walk chores through the public tool surface over a
-365-day season. Evidence was gathered source-first from `src/farmbench`.
+Target: `prompt_results/agent-readiness-v6/species-chore-steward-farmer/`
+Prompt: `prompts/scenario-prompts/76-species-chore-steward-farmer.md`
+Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
+Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
 
-- Technical support: the poultry and small-ruminant chore loop is live and
-  persists real state (litter, brooder, egg lots, care stamps, health). The
-  guardian-dog seam is reachable but has a hidden prerequisite, and the
-  advertised "any registered species" mortality pickup only works for the
-  three detail kinds.
-- Economic viability: **not established**. No fixed-seed 365-day run was
-  executed (runtime not re-probed), and the chores are pure cash outlays
-  whose return depends on egg pricing and avoided health loss. Neither
-  generic reference profitability nor seed 1 proves this persona.
+Registration, the chore tool surface, Night decay and egg-lot booking are live. `mortality_pickup` charges cash but performs no disposal, and chore intervals are not enforced at execution.
 
-## Enhancement pass
+## Severity counts
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially
-functional** (unchanged). Re-verified against current source: 7 findings
-confirmed, 0 corrected, 0 invalidated, 2 new (`NEW-01` mortality_pickup has no
-mortality effect; `NEW-02` mortality daily guard keyed on `lastChoreId`).
-Runtime remains **not re-probed**.
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 1 |
+| Medium | 1 |
+| Low | 2 |
 
-## Evidence and setup
+## Documents
 
-- Seed 42, current ruleset, opening scenario "standard diversified farm",
-  horizon 365 days. Runtime behavior marked **not re-probed** (no
-  dispatcher probe was authorized).
-- Labels: **source-verified** (file:line), **committed-artifact**,
-  **runtime-probed** (none), **historical**.
-
-## Stage documents
-
-| Stage | Document | Result |
+| Document | Stage | Findings |
 | --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Registration | [stage-2-registration.md](stage-2-registration.md) | Functional |
-| 3 Chore execution | [stage-3-chore-execution.md](stage-3-chore-execution.md) | Partially functional |
-| 4 State effects | [stage-4-state-effects.md](stage-4-state-effects.md) | Functional for poultry/ruminant |
-| 5 Alerts and Night | [stage-5-alerts-and-night.md](stage-5-alerts-and-night.md) | Partially functional |
-| 6 Predation interplay | [stage-6-predation-interplay.md](stage-6-predation-interplay.md) | Partially functional |
-| 7 Profit and repeatability | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Not verifiable (economic) |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
+| [stage-2-registration.md](stage-2-registration.md) | Registration | - |
+| [stage-3-chore-execution.md](stage-3-chore-execution.md) | Chore execution | F1, F2 |
+| [stage-4-state-effects.md](stage-4-state-effects.md) | State effects | F1, F3 |
+| [stage-5-alerts-night.md](stage-5-alerts-night.md) | Alerts and Night effects | F2, F4 |
+| [stage-6-predation-interplay.md](stage-6-predation-interplay.md) | Predation interplay | - |
+| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit and repeatability | F1, F2 |
+| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
+| [verification.md](verification.md) | method, evidence classes, limits | - |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md).
-Verification: [verification.md](verification.md).
+## Prior-finding status
+
+| Prior id | Claim | Status |
+| --- | --- | --- |
+| F1 (prior, High) | The walk writes a `guardian_dog` control that `predationRisk` filters out; only `assignedGuardianReduction` consumes the walk | **Not reproducible**: `performSpeciesChore` writes no predator control; it stamps the dog's own `predation.guardianWalk*` and `speciesDetail.lastGuardianWalk*`, and `src/farmbench/engine/predation.ts#assignedGuardianReduction` consumes `guardianWalkReduction`. The legacy `guardian_dog` control filter is intentional (comment at `predation.ts` lines 404-408). |
+| Six 2026-11-27 findings | Unspecified in the prompt | Re-derived from source; the ones I could reconstruct are recorded as F1-F4 below. |
+
+## Evidence classes
+
+**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.

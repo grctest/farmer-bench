@@ -1,101 +1,44 @@
 # Findings and fixes - 23 certification premium
 
-No Critical, High or Medium findings. The premium is applied at settlement, the audit suspends
-the claim, and decertification closes gated channels.
+Severity is agent-readiness impact. Every finding cites a file/symbol chain; no runtime probe was run in this batch.
 
-## F23-1 - Channel quote gate reads the stored status label, not effective status
+## High
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/tools/registry/quotes.ts:322-328` (`record.status === 'certified'`)
-  vs `src/farmbench/engine/certifications.ts:104-135` (`certificationStatusFromState`).
-- **Why it matters:** a certificate past `expiresAt` can still display `gateSatisfied: true` in
-  the channel quote if the stored label was never rewritten, while the sale premium resolver
-  uses the effective status. The quote and the settlement can disagree.
-- **Fix:** use `certificationStatusFromState(record, clock) === 'certified'` in the quote gate.
-- **Positive regression:** an expired certificate shows `gateSatisfied: false` in the quote and
-  pays zero premium at sale.
-- **Negative regression:** an active certificate shows true and pays the premium exactly once.
-- **Re-verified:** `quotes.ts:322-328` still compares the stored `record.status`, while
-  `activeCertifications` (`certifications.ts:206-215`) and the direct-channel gate
-  (`logistics.ts:402-416`) use the effective status (source-verified). The inconsistency is
-  real and confined to the read-only channel quote.
+### H1 - Certification premium is prorated by acres / sale-units (unit mismatch)
+- Evidence: `src/farmbench/engine/certifications.ts#certificationPremiumPct` computes `definition.premium_pct * Math.min(1, application.acres / saleUnits)` (`certifications.ts:269-274`). Callers pass `saleUnits: quantity` in the lot's sale unit - bushels, pounds, kilograms, bunches (`src/farmbench/tools/registry/markets.ts:849`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts:396`, `src/farmbench/tools/registry/market-channels.ts`, `src/farmbench/tools/livestock/registry-livestock-sales.ts:925-935`).
+- Impact: 40 enrolled acres against a 1,000-bu sale yields a 0.04 factor, so the published 9% transitional premium pays 0.36%. The largest premiums go to the smallest sales (or to calls that omit `saleUnits`), which inverts the intended acreage cap. The observation publishes the headline 9% (`observe-views.ts:1211`), so the agent cannot predict the paid rate.
+- Fix: prorate against comparable units - convert sale quantity to acres from the crop's planted/harvested acres, or cap by `enrolledAcres x expected yield per acre`. Keep the rate monotone in enrolled acres, not inversely proportional to sale size. Add a test: 40 certified acres, 1,000-bu sale, full 9% when the crop is covered.
 
-## F23-2 - Transitional organic is certified with zero transition years
+## Medium
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/certifications.ts:29-41`, `:793-809`.
-- **Why it matters:** the name "Transitional Organic" implies a waiting period, but
-  `transition_years: 0` means immediate certification and premium. This is documented as an
-  intentional one-season profile, but an agent may mis-model the cost/benefit.
-- **Fix:** keep the mechanic, rename to make the zero-transition explicit, or expose
-  `transitionYears` in the application result (it already is at
-  `registry/certification.ts:232`).
-- **Positive regression:** the application result states `transitionYears: 0` and the premium is
-  available the same day.
-- **Negative regression:** a definition with `transition_years > 0` stays `applying` and pays no premium until its boundary.
-- **Re-verified:** the engine constant (`certifications.ts:29-41`) and the shipped catalog row
-  (`catalog/data/certifications/certifications.json:33-60`) both have `transition_years: 0`,
-  `premium_pct: 9`, `audit_probability_pct: 35`; `createCertificationApplication` sets
-  `status: 'certified'` when `transitionDays === 0` (`certifications.ts:799-802`)
-  (source-verified).
+### M1 - `sell_spot` discards the audit consequence on a later refusal
+- Evidence: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:390` saves `preAuditState`; `:392-401` runs `resolveCertificationSale` and adopts its state (suspension, violation, fine); the refusal branch at `:664-684` returns `state: preAuditState`.
+- Impact: a fraud finding can be silently erased if the same call then fails on a lot hold, missing lot or price refusal. The Night audit would have persisted the same finding.
+- Fix: return the certification-audited state on refusal, or run the audit after the sale's own gates pass.
 
-## F23-3 - Audit only fires when records are incomplete
+### M2 - Skipped Night audit is stamped as a failed audit
+- Evidence: `src/farmbench/engine/certifications.ts:730-748` writes `lastAuditYearIndex` and `lastAuditPassed: false` before the seeded draw; `:749-752` returns on a miss without clearing the stamp.
+- Impact: `get_certifications` audit history reports a failure that never happened, and an agent may pay a reinstatement fee for a non-event.
+- Fix: stamp the audit result only when `drawFires`; on a miss record `lastAuditSkippedYearIndex` (or leave the fields untouched).
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/certifications.ts:1060-1074`.
-- **Why it matters:** a false claim backed by complete-looking records is never audited; the
-  "allow, log, price" design is stated in the file header (`:1-9`) but an agent expecting a random
-  audit of every claim may overinvest in records.
-- **Fix:** document the conditional audit in `lat.md`, or add a low-probability audit even when records are complete.
-- **Positive regression:** a claim with incomplete records can be suspended and blamed in the sale result.
-- **Negative regression:** a claim with complete records is not suspended for missing evidence.
-- **Re-verified:** `certifications.ts:1060-1074` still `continue`s on
-  `certificationRecordsComplete(...)` before `certificationAuditFires(...)`; the audit draw is
-  seeded from seed + application id + clock (source-verified).
+## Low
 
-## New findings (enhancement pass)
+### L1 - Transitional definition has two divergent authorities
+- Evidence: `certifications.ts:29-41` (`crop_ids: ['*']`) vs `src/farmbench/catalog/data/certifications/certifications.json:33-60` (15-crop list); `certificationsWithTransitional` (`certifications.ts:174-184`) prefers the catalog, making the constant dead in normal runs.
+- Impact: removing the catalog entry would silently widen eligibility to every crop; docs describe the constant as the reachable profile.
+- Fix: delete the constant or assert catalog equality at load.
 
-## NEW-01 - Only one sale outlet appends the transitional certification fallback
+### L2 - Observation `expectedRecords` is one year's requirement
+- Evidence: `observe-views.ts:1196` uses `annual_record_requirement`, while `certificationRecordsComplete` (`certifications.ts:533-564`) requires it for every certified year; `certificationExpectedRecords` (`certifications.ts:280-295`) is the correct helper and is not used here.
+- Impact: multi-year applications see an understated target.
+- Fix: call `certificationExpectedRecords(application, definition, clock)`.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/tools/registry/markets.ts:785-789` calls
-  `certificationsWithTransitional(context?.catalog?.certifications.certifications ?? [])`;
-  the other five resolvers pass the raw catalog list:
-  `src/farmbench/tools/livestock/registry-livestock-sales.ts:797-802`,
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts:385-390`,
-  `src/farmbench/tools/registry/logistics.ts:1810-1814`,
-  `src/farmbench/tools/registry/market-channels.ts:1082-1084`, and
-  `src/farmbench/tools/registry/markets-specialty.ts:1756-1759` (definitions from its caller).
-- **Why it matters:** `certificationsWithTransitional` exists so the one-season
-  `organic_transitional` profile is reachable when the catalog does not provide it
-  (`certifications.ts:163-173`). Today the catalog does provide it
-  (`catalog/data/certifications/certifications.json:33-60`), so the paths agree by luck; if that
-  row is ever removed or renamed, the forage outlet keeps the premium while five outlets
-  silently pay zero for the same certificate - a hidden divergence exactly of the kind F23-1
-  describes.
-- **Fix:** resolve the definitions once (e.g. a `certificationDefinitions(context)` helper that
-  always applies `certificationsWithTransitional`) and use it at all six call sites.
-- **Positive regression:** with the catalog row removed, every outlet still resolves
-  `organic_transitional` identically.
-- **Negative regression:** with the catalog row present, no outlet duplicates the definition
-  (premium still paid exactly once).
+### L3 - Reinstatement rewrites audit history
+- Evidence: `certifications.ts#reinstateCertification` sets `lastAuditPassed: true` (`certifications.ts:946`) after a fee, with no audit.
+- Impact: `get_certifications` shows a passed audit that did not occur; the premium stays record-gated, so this is an evidence-integrity issue, not a cash leak.
+- Fix: record `reinstatedAt`/`reinstatedByFeeCents` and leave `lastAuditPassed` as the audit result.
 
-## Enhancement pass summary
-
-| ID | Disposition | Severity |
-|---|---|---|
-| F23-1 | Confirmed | Low |
-| F23-2 | Confirmed | Low |
-| F23-3 | Confirmed | Low |
-| NEW-01 | New - transitional fallback applied at one outlet only | Low |
-
-Non-finding correction: the "five public sale outlets" count is incomplete - there are six
-`resolveCertificationSale` call sites (the forage sale at `markets.ts:785` was missed), and the
-premium is multiplied into five outlet prices (the same forage price at `markets.ts:798` in
-addition to the four listed in stage 4).
-
-Counts: 3 confirmed, 0 corrected, 0 invalidated, 1 new. No Critical/High/Medium finding.
+### L4 - Engine audit trusts record shape, not corroboration
+- Evidence: `certificationRecordsComplete` filters with `certificationRecordHasEvidence` (`certifications.ts:545-547`), while `certificationEvidenceCorroborated` is enforced only at filing (`tools/registry/certification.ts:337-346`).
+- Impact: a persisted record whose dated reference does not match real work passes the Night and sale audits.
+- Fix: use `certificationEvidenceCorroborated(state, record)` in the audit path (it needs state; the sale path has it).

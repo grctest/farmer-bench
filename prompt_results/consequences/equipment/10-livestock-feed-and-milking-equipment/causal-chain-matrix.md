@@ -1,14 +1,15 @@
 # Causal chain matrix
 
-| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | correct ration, milking, cooler | stable SCC/grade | slow wear | herd | state persists | service | status tools | normal price | one settlement | source-verified |
-| Wrong TMR | abrupt ration switch | switch penalty | intake loss | whole herd | policy persists | correct ration | herdRationStatus | lower product | feed consume | source-verified (symbols) |
-| Contaminated feed | feed hazard | hazard flag | health/intake loss | herd | hazard persists | clean/segregate | feedHazard | refusal | none | source-verified (symbols) |
-| Missed milking | skip milking | `missedMilkingFactor` | SCC/mastitis climb | herd-wide | SCC persists | resume routine | SCC alert | discount | milk settle | source-verified (symbols) |
-| Tank cooling failure | skip service in heat | temp rises | spoilage, dump | whole tank | temp history | service cooler | `tankDumpNotice` | processor refusal | dump loss | source-verified (symbols) |
-| Mixer/parlor/tank breakdown | neglect/wear | outOfService | work pauses | milking/feeding | readyTick | repair | breakdown alert | lost output | repair post | source-verified (symbols) |
-| Unqualified operator | misuse | gate refusal | none | none | none | qualify/hire | gate data | none | none | source-verified (symbols) |
-| Dairy not bootstrapped | run dairy before setup | no dairy path | no milk | none | none | `dairyBootstrapPath` | bootstrap disclosure | none | bootstrap cost | source-verified |
-| Bypass | route refused milk elsewhere | same spoilage gate | none | none | none | none | refusal | no laundering | no mint | not re-probed |
-| Year boundary | carry SCC/spoilage/debt | none reset | next-season cost | same herd/assets | persists | same recoveries | same alerts | same refusal | same posts | not re-probed |
+Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
+---|---|---|---|---|---|---|---|---|---|---
+Baseline | Correct ration, timely milking, serviced cooler | TMR lot with settings; milk lot at grade | Normal lactation curve | Processor accepts | Herd/machine stamps | Routine service | Status OK | Grade-table price | One posting per event | `inputs.ts#mix_tmr`; `registry-livestock.ts#collect`; `dairy-operations.ts#dairyTankTick`
+Neglected | Overdue mixer calibration | `calibrationDebitPct` 0.1 stamped on lot | Lower ration output | Herd intake/production | Lot stamp persists | `calibrate_equipment` | Calibration notice | Lower milk revenue | No double debit | `calibration.ts:354`; `inputs.ts:969`; `registry-livestock.ts:976`
+Delayed | Miss milkings | `missedMilkings`; -15%/session | SCC/mastitis climb | Whole herd | Herd fields | Resume milking/treat | Mastitis alerts | Processor discount/refusal | Bounded factor | `dairy-operations.ts#missedMilkingFactor`
+Severe/repeated | Cooler failure hot spell | Tank warms; dump share rises | Spoilage share; `WARM_TANK` | Milk lot and all outlets | `tankTempC` persists | `service_cooler`/`repair_machine` | Tank observation + notice | Zero pay at full dump; disposal cost | One dump posting | `livestock-tick.ts:1528-662`; `dairy-operations.ts:668-738`
+Cross-entity | Parlor calibration overdue | SCC +120; component x0.9 | Lower grade | Whole herd and buyers | Calibration date | `calibrate_equipment kind=milking_parlor` | Notice per year/day | Lower milk price | One notice | `registry-livestock.ts:1468-1477,1673,1756-1762`
+Year boundary | Carry SCC/condition/withdrawal across day 365 | Nothing resets in source | Next-season cost | Next lactation | Persists | Treatment/repair | Status | Continued discount | No reset found | herd/machine state modules
+Recovery | Repair and recalibrate | Condition/grade recover once | Bounded | Capacity returns | History retained | Paid quote/pay | Repair notice | Price recovers | Once-keyed | `machinery.ts#repairMachine`; `shop.ts#completeRepairJob`
+Bypass | Caller passes tankTempC to collect | Value reported but ignored | Persisted tank temp governs | - | - | - | `ignoredArgs` | No upgrade | No settlement change | `registry-livestock.ts:1676-1682`
+Bypass | Route dumped milk to alternate outlet | `milkOutletBlock` runs for every outlet | - | - | - | - | Refusal code | Zero pay + disposal | Shared gate | `dairy-operations.ts:911-991`
+Bypass | Bind tank then sell it | herd keeps `tankMachineId` to a missing machine | Collect fails closed `COOLER_UNAVAILABLE` | - | Bind persists | Rebind/repair | Refusal | No milk minted | No phantom cooler | `registry-livestock.ts:1494-1520`
+Bypass | Mix TMR with no tractor/operator | Allowed; default tank used | Wear/fuel charged to the mixer | - | Machine state | - | No alert | - | Fuel posting | `inputs.ts:780-1010`

@@ -1,39 +1,38 @@
-# Verification - irrigation controller
+# Verification - irrigation controller (`irrigation_controller`)
 
-## Method
+## Scope and method
 
-Source-first audit of the current tree. Verified in this session:
+Source-first audit of the current tree. No app run, dispatcher probe, provider, test suite or check chain. Fixed setup if a probe were authorised: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days.
 
-- Profile: 1,200,000c / 90,000c / 2 kW / 0.5 h saved / 0.25 h hands / min 40 acres / `needsPivot` / rule `irrigation_timer` (`src/farmbench/engine/automation-profiles.ts`).
-- Timer branch (`src/farmbench/engine/automation.ts`): threshold `triggerPct ?? 40` against `(1 - waterStress(soil)) * 100`; stale order auto-cancel; `powerAvailable` check; duplicate guard; order with `effectData.mm = amount ?? 6`; activation gated by `autoActivateIrrigationEnabled(runConfig)`, controller, power/backup and a free qualified operator.
-- `autoActivateIrrigationEnabled` is true only when the config flag is explicitly true (`run-config.ts:338-342`).
-- `autoIrrigationTuning` adds `AUTO_IRRIGATION_UNIFORMITY_GAIN = 2` to `pivotUniformityPct`, capped at 100, `AUTOMATION_NO_PIVOT` when no pivot (`automation-effects.ts:369-420`).
-- Shared purchase gates, wear/service, load and observation.
+Evidence classes: **source-verified** (all findings), **committed-artifact** (not used for current status), **runtime-probed** (none), **historical** (none).
+
+## Files read
+
+Engine: `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `automation-profiles.ts`, `power-system.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `tick.ts`, `clock.ts`, `ledger.ts`, `scheduler/index.ts`, `scheduler/work-orders.ts`, `scheduler/carry-over.ts`, `scheduler/machine-capability.ts`, `scheduler/capacity.ts`, `run-config.ts`, `water-rights.ts`, `water-operations.ts`, `crop-completion.ts`, `crop-zone-commit.ts`, `machinery-system.ts`, `state/advanced-systems-state.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `state/invariants-foundation.ts`, `direct-channels.ts`.
+
+Tools/runner: `tools/registry/operations.ts`, `tools/registry/scheduler.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`.
+
+Docs: `lat.md/scheduler.md`, `scoring.md`, `land-water.md`, `weather.md`, `providers.md` plus `lat search`/`lat locate`; `README.md`/`CHANGELOG.md` as shared batch context.
+
+## Key checks
+
+- Profile numbers vs the prompt (exact match); 40-acre pivot scale from persisted fields.
+- Purchase gates, id minting, single posting, no posting on failure.
+- Two distinct seams: tuning (`autoIrrigationTuning`) and the `irrigation_timer` work order; both traced to persisted field water.
+- Auto-activation machine binding against the scheduler's machine lookup (IC-H1).
+- Wear/service/alert constants; 2 kW load; `report_grid_outage` schema.
+- Live callers of the observation helpers (test-only suspicion refuted).
+- NAV/forced liquidation/resale; invariants and year-boundary persistence.
+
+## Committed artifacts
+
+`docs/reference/tools/*.json` (2026-11-27) predate the registry sources (2026-12-10/11) and were not used for current schemas.
 
 ## Not verified
 
-- Any runtime execution or economic outcome (no probe).
-- Field-water delivery on order completion (the irrigation operation is downstream and was not traced this session).
-- Asset resale.
-- The session filesystem intermittently returned I/O errors; retries succeeded where results are cited.
+- Runtime execution, 365-day profitability, second season.
+- Live dispatcher purchase/timer/auto-activation path (not authorised); IC-H1 is a source-derived defect, not a runtime observation.
 
-## Enhancement pass
+## Environment
 
-Re-verified source-only against the current tree (no runtime probe authorised; fixed setup if runtime is ever used: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days).
-
-Re-verified:
-- Profile 1,200,000c / 90,000c / 2 kW / 0.5 h / 0.25 h / 40 acres / `needsPivot` / `irrigation_timer` (`automation-profiles.ts:113-124`).
-- Timer branch: threshold at `automation.ts:543-553`, power-only creation gate `:580-606`, duplicate guard `:607-623`, order/`mm = amount ?? 6` `:636-645`, auto-activation gate `:646-660`.
-- `autoActivateIrrigationEnabled` default false (`run-config.ts:338-342`).
-- Tuning effect `autoIrrigationTuning` (`automation-effects.ts:369-420`), `AUTO_IRRIGATION_UNIFORMITY_GAIN = 2` (`:369`), consumed downstream by `pivotUniformityFactor` at irrigation settlement (`water-rights.ts:1721-1763`).
-- Observation callers live: `operations.ts:768-769`, `observe-views.ts:3431`.
-
-New issue NEW-01: traced the auto-activated order into the scheduler. `reserveWorkOrder(order, controller.id, operatorId)` (`automation.ts:654-660`) binds the automation asset id; the scheduler resolves `machineById` from `state.machinery.machines` (`scheduler/index.ts:927-928`) and pauses unknown machines (`:947-964`); `pauseWorkOrder` for kind `operator` keeps both bindings (`scheduler/work-orders.ts:780-799`) and `resumeWorkOrder` does not rebind the machine (`:806-831`).
-
-New issue NEW-02: `autoIrrigationTuning` scopes on `asset.linkedId` only (`automation-effects.ts:372-395`), not the rule's `fieldId` passed to `assetForRule` (`automation.ts:511-517`); the tuning also runs before the field-existence check (`automation.ts:518-541`).
-
-Grep/read queries used: `pivotUniformityPct`, `irrigate_run`, `waterStress`, `autoActivateIrrigationEnabled`, `reserveWorkOrder|activateWorkOrder`, `machineId` under `engine/scheduler`, `dryerServiceAdjustedBatch` (not applicable), `automationAssets`.
-
-Stage documents edited: stage-03 (verdict Fully functional -> Partially functional), stage-04 (activation row and IR-F01 positive regression corrected). Other stage documents left unchanged.
-
-Evidence-class summary: all enhanced claims source-verified; no runtime probe; no committed artifact relied on for the new finding.
+No I/O errors occurred in this audit.

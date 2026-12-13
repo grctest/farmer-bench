@@ -1,16 +1,16 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Health, care ages, walk stamps, yard, assignments, predation history and mortality debt must
-survive documented boundaries.
+**Verdict: pass (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Stamped state | `predation.guardianWalkYearIndex/Day` (herd-state augmentation, species-husbandry.ts:33-41), `yardSiting` (herd-state.ts:242), `guardianHerdIds` (390), `predation.events` (382), care `recentTasks` (herd.care). |
-| Boundary arithmetic | Freshness uses absolute `yearIndex*365+day` (species-husbandry.ts:595-601), so a year rollover neither resets nor refreshes a stamp. |
-| Debt | Predation deaths become `death` movements; paired disposal (`pairedDisposalClear`, predation.ts:184-193) keeps undisposed deaths counted across ticks. |
-| Invariants | `assertPredationState` validates events/controls/disposal/hygiene/walk/guardian refs (invariants-livestock.ts:181-247). |
-| Reset check | No code path resets walk stamps, yard or assignments at year rollover; replacement purchase creates a new herd record and does not copy a prior dog's walk (registry-livestock-sales.ts:2056-2120). |
+| State | Carrier | Boundary behaviour | Source |
+|---|---|---|---|
+| Dog health / head | `HerdState.healthPct/head` | no year reset | `livestock-tick.ts#finalizeHerdTick` |
+| Care ages | `care.last*` + `yearIndex` | absolute ordinal | `care.ts#clockOrdinal`, `#careStatus` |
+| Walk stamps | `speciesDetail.lastGuardianWalk*`, `predation.guardianWalk*` | absolute year/day; freshness decays over 30 days | `species-husbandry.ts#guardianWalkReduction` |
+| Yard siting | `HerdState.yardSiting` | persists until repair/water rewrites it | `species-husbandry.ts` |
+| Guardian assignments | `predation.guardianHerdIds` | persists; dead ids are not pruned | `predation.ts#assignGuardian` |
+| Predation history | `predation.events/controls/bedding/pestCount` | capped 24 / 8 | `predation.ts` |
+| Mortality debt | `tickMortalityDebt` | fractional carry | `livestock-tick-helpers.ts#settleMortality` |
+| Liabilities | ledger losses account + notices | persists; no year reset | `wellbeing-system.ts#postGuardianDogLiability` |
 
-## Verdict: Fully functional
-State is stored as persisted ordinals and bounded records with no year-boundary reset observed. A
-replacement dog starts without the prior dog's protection.
+Laundering: replacing a dog with a new purchase starts a new `HerdState` with its own yard/walk record, but the old dog's assignment ids remain on the protected herd until pruned, so a replacement does not automatically restore protection (correct fail-closed direction) and cannot erase a posted liability (the ledger is append-only). Evidence class: source-verified; no runtime probe.

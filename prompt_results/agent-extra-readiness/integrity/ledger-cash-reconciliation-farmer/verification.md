@@ -1,69 +1,27 @@
-# Verification
+# Verification and method
 
-## What was verified
+## Scope
 
-- `accountBalanceCents` is the single ledger-sum authority (`ledger.ts:357-374`).
-- `postLedgerEntry` validates entries, balances the posting and re-checks the
-  whole ledger (`ledger.ts:147-257`).
-- The hub's `assertLedger` checks global balance, cash equality and term-loan
-  equality (`invariants.ts:1129-1167`), and is reached from
-  `assertStateInvariants` (`160`).
-- Hub callers at tool commit (`dispatcher.ts:1520`), Night (`facade.ts:337`) and
-  persisted read (`snapshot-storage.ts:344`).
-- Deferred-pay posting to `receivables` (`marketing-contracts.ts:1233`) and
-  settlement to cash (`825-888`); Night receivables transfer
-  (`transfers-night.ts:256`).
-- Negative-revenue safeguard for receivables (`markets.ts:955`).
+- Project: `/workspace/farmer-bench` (FarmBench), current `realism_v1` tree.
+- Lens: ledger cash equals `finance.cashCents` after any posting.
+- Fixed setup for any cited probe: `--seed 1`, 365-day season, public tool surface.
 
-## What was not verified
+## What was done
 
-- A fixed-seed 365-day run and any dispatcher probe: **not re-probed**.
-- Whether every receivable writer is covered by a future reconciliation check.
-- Economic profitability.
+- Read `README.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/validity.md`, `lat.md/invariants.md`, `lat.md/state-model.md` and `lat.md/error-model.md`.
+- Traced `postLedgerEntry`, `assertLedgerBalanced`, `accountBalanceCents`, `assertLedger`/`assertFinance`, the dispatcher commit, the tick cadence, the batch path, and the deferred-pay / processing-receivable / term-loan settlement paths.
+- Re-verified every finding at its cited source location.
 
-## rg / grep queries used
+## Evidence classes
 
-- `assertLedgerBalanced|accountBalanceCents`
-- `receivables|deferred_pay|receivableCents`
-- `assertStateInvariants|assertSummaryInvariants`
+- **source-verified** - file/symbol pair plus live-caller chain, proven by reading the code. Used for every finding.
+- **fixed-seed dispatcher probe** - the prompt's alternative evidence class. Not used: the overnight re-run rules forbid the app, dispatcher probes and the full test suite.
 
-## Evidence summary
+## Not probed (environment restriction, not a source finding)
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Cash equality enforced in hub | `invariants.ts:1131-1133` | source-verified |
-| Term loans reconciled | `invariants.ts:1158-1166` | source-verified |
-| Receivables not reconciled | `invariants.ts:1129-1167` | source-verified |
-| Deferred pay posts receivable | `marketing-contracts.ts:1233` | source-verified |
-| 365-day runtime behaviour | not run | not re-probed |
+- No `--seed 1` dispatcher run, no 365-day execution, no test suite, no model provider. Runtime is marked **not re-probed**.
+- No EIO/mount errors occurred in this target folder; no path was skipped.
 
-## Fixed setup
+## Reading limits
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
-
-## Enhancement pass
-
-Re-verified against current source on 2026-12-07:
-
-- `assertLedger` still checks only global balance, cash equality, posting ids
-  and `term_loan` (`invariants.ts:1129-1167`); no receivables or
-  operating-line reconciliation exists.
-- Deferred-pay delivery still posts `receivables` (`marketing-contracts.ts:1233`)
-  and settlement still debits cash and credits receivables
-  (`marketing-contracts.ts:843-877`).
-- `postLedgerEntry` still ends at `assertLedgerBalanced` with no finance mirror
-  (`ledger.ts:147-257`); `applyEffects` mirrors cash for `post` effects
-  (`effects.ts:127-141`).
-- The hub is still called at tool commit (`dispatcher.ts:1518-1535`), Night
-  (`facade.ts:337`) and persisted read (`snapshot-storage.ts:344`).
-- Receivables writers re-confirmed: grants (`transfers-night.ts:256`) and
-  processing (`market-system.ts:1032`).
-- Stage-3's settlement leg direction was corrected (debit cash, credit
-  receivables).
-
-Queries used: `assertLedger|assertStateInvariants`, `receivables`,
-`postLedgerEntry`, `operatingLineCents|debtCents`, `syncDebt`.
-
-Evidence-class summary: all enhancement claims are source-verified; the
-365-day runtime behaviour remains not re-probed.
+- Focus docs were read in full. Large source files were read at the cited ranges only.

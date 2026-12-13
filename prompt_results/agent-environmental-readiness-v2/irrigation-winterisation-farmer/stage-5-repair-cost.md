@@ -1,37 +1,33 @@
-# Stage 5 — Repair cost
+# Stage 5 - Repair cost: is the repair really charged and settled?
 
-Is `BURST_PIPE_REPAIR_COST_CENTS` really charged and settled?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `burstRepairCostCents` in status (`infrastructure.ts:550`) |
-| Reachable | Yes | Night settlement and `repair_burst_pipe` |
-| Executed | Yes | `settleAgronomyCharges` posts the burst ledger entry (`src/farmbench/engine/agronomy-charges.ts:29-63`) |
-| Effective | Yes | 65,000 c debited to `repairs`, cash credited (`agronomy-charges.ts:47-62`) |
-| Observable | Yes | ledger + notice |
-| Settled/durable | Yes | balanced double entry; `burstCostPosted` prevents double charge (`infrastructure.ts:631-665`) |
-| Repeatable/economical | Yes | once per burst |
-
-## Trace
-
-- `BURST_PIPE_REPAIR_COST_CENTS = 65_000` (`water-rights.ts:941`).
-- Night: `settleAgronomyCharges` maps records through `burstPipeOutcome` (or the stored cost) and sums
-  via `totalBurstRepairCostCents` (`agronomy-charges.ts:29-43`).
-- Repair tool: if the Night already posted (`burstCostPosted === true`) it clears the stamp without a
-  second charge; otherwise it posts the same engine-derived cost (`infrastructure.ts:631-689`).
-
-## What works
-
-The repair bill is genuinely charged, once, from a single cost authority, and the double-charge guard
-is explicit in both the Night marker and the tool.
+- The Night burst bill is posted by `settleAgronomyCharges` as a repairs debit / cash credit,
+  keyed `settlement:burst-irrigation-repair:<fieldId>:<yearIndex>` so it cannot double-post
+  (`src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges`,
+  `#burstIrrigationRepairOnceKey`).
+- `repair_burst_pipe` (operations, M/A/E) checks the stamp, refuses when nothing is stamped
+  (`NO_IRRIGATION_NEEDED`), charges the same engine-derived 65,000c only when the Night has not
+  already posted it (`burstCostPosted`), and clears the stamp and marker via
+  `clearBurstFromField` (`src/farmbench/tools/registry/infrastructure.ts`,
+  `src/farmbench/engine/water-rights.ts#clearBurstFromField`).
+- Insufficient cash is refused with `borrow_operating_line` as the enabling tool.
 
 ## What is broken or missing
 
-None found.
+- The repair amount is a constant, recomputed from `burstPipeOutcome(winterised:false,
+  overdue:true, coldSnap:true)` rather than from the field's system - so it is always exactly the
+  flat bill even when the actual burst was a smaller system.
+- The Night posting is not cash-gated: `postOnceKeyedLedgerEntry` posts even if cash is short, so
+  the farm can go cash-negative and `repair_burst_pipe`'s `INSUFFICIENT_FUNDS` branch is
+  unreachable in the normal path (the marker is already set).
+- The ledger debit goes to `repairs` (an expense) while tile repair goes to `structures` - two
+  repair classes with different accounting for comparable work.
 
-## Source symbols
+## How to fix
 
-`src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges`,
-`src/farmbench/tools/registry/infrastructure.ts#repair_burst_pipe`. Evidence class: source-verified.
+1. Quote the repair from the field's system (acres, pivot/well/drip) and pass it through the
+   Night record and the tool.
+2. Either cash-gate the Night posting (record an uncovered obligation) or document that the bill
+   is allowed to overdraw.
+3. Standardize the repair accounting class across irrigation and drainage repairs.

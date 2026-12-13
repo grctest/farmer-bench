@@ -1,15 +1,28 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-Verdict: **Pass** (clamped arithmetic), calibration caveat noted.
+Litter decay, heat loss, FCR loss, mortality and disposal charge accrue under
+clamps with integer head and cash.
 
-| Trace field | Value |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Handler | `livestock-reserves.ts#dailyMortality` (:196), `#conditionDrift` (:138); `species-husbandry.ts#advanceSpeciesChoresNight` (:928). |
-| Engine mutation | mortality rate accrues from feed/water/condition/health/thermal/crowding/disease (:214-239); litter decays per night (:953). |
-| Bounds | `healthPct` clamped 0..100 (:1007); condition clamped 1..5 (`conditionDrift`:182); mortality returns integer head loss. |
-| Ration phases | `BROILER_PHASES` starter ≤21, grower ≤42, finisher (livestock-ration.ts:113-117). |
-| Heat / FCR | `heatIntakeFactor` (:925), `rationSwitchPenalty` (:460), calibrated FCR (`lat.md/livestock-systems.md:57`). |
-| Evidence class | **source-verified** for clamps and phases; calibration **committed-artifact**. |
+| Public tool/action and schema | Night tick; `manage_livestock`; `perform_species_chore`; `manage_predation` |
+| Registration/availability predicate | Stocked broiler herd; optional predation/species-detail seams |
+| Handler | `advanceHerdForTick`, `advanceSpeciesChoresNight`, `advanceDisposalCompounding` |
+| Engine mutation | Litter `-2`/night (floor 0) and `-2` health below 40%; brooder health `-1` out of 24-35 C; ammonia `AMMONIA_HEALTH_PENALTY` 0.5 and `AMMONIA_MORTALITY_RATE` 0.0002 above 25 ppm; heat factor floor 0.35; `conditionDrift`/`dailyMortality` clamps; `settleMortality` debt clamp `[-0.999, 0.999]`; survival/health clamps 0..100 |
+| Scheduler/Night caller | `runNightDomainPasses`; finance Night close |
+| Persisted state | `healthPct`, `conditionScore`, `tickMortalityDebt`, `head`, `movements`, `speciesDetail.litterConditionPct`, `predation.beddingConditionPct`, `disposalCompoundedMovementIds` |
+| Observation/alert | `SPECIES_CHORE_MISSED`, `CARE_OVERDUE`, `DISPOSAL_COMPOUND`, `HERD_ATTRITION` |
+| Recovery action | manage_litter, mortality_pickup/dispose, ventilation, microclimate |
+| Buyer/disposal gate | Dead-stock disposal before sale of dead stock; disposal gate blocks dead animals |
+| Ledger/NAV settlement | Mortality disposal fines post `fines`/`cash`/`accounts_payable`; herd value written down proportionally |
+| Exact source symbol | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge`, `#advanceDisposalCompounding`; `src/farmbench/engine/livestock-reserves.ts#dailyMortality` |
+| Evidence class | source-verified |
 
-The FCR bands inside `meatChickenGrade` (2.2/2.6) are labelled "provisional" in source
-(livestock-processing.ts:919-926) — see findings.
+## Assessment
+
+**Pass.** Every loss leg is clamped and monotone; disposal compounding is capped at
+`DISPOSAL_COMPOUND_CAP_CENTS` and guarded by a single-writer movement key. Note the
+litter and ammonia tracks are independent (M4), so the progressive litter decay the
+chore addresses is not the one ammonia prices.

@@ -1,27 +1,45 @@
-# Subscription-timeliness farmer
+# Subscription-timeliness farmer - fresh audit
 
-Lens: subscriptions buy real fidelity and timeliness, not just better-looking metadata.
+Lens: subscriptions buy real fidelity and timeliness, not just better-looking
+metadata.
 
-## Overall verdict
+Method: source-only audit against `lat.md` (non-test docs) and the current
+source tree. No app run, no dispatcher probe, no live provider: every claim is
+file/symbol-verified with a live-caller chain, and runtime behavior is marked
+**not re-probed** (batch rules). Persona: an AI agent on a fixed seed that
+subscribes, pays visit costs and compares noise, lag and delivered values before
+and after.
 
-**Fully functional** for the audited loop (unchanged by the enhancement pass). `subscribe` is a real prepaid cash debit, active records persist and are filtered by expiry, covered sources get a genuinely waived visit fee, `advisedLagDays` shortens both the delivery day and the staleness noise, `adviceSubscriptionMultiplier` and `scoutingSubscriptionMultiplier` tighten the actual reading noise, and a fresher price signal can move a spot sale inside the published cap. Two Low findings concern misleading metadata (the combined `noiseMultiplier` headline is not the per-source number advice uses, and `weather_premium` changes forecast detail rather than noise). Evidence is source-verified only; the fixed-seed A/B was not re-probed.
+Target: `prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer/`
 
-Enhancement pass: 2 confirmed, 1 corrected (F2's scope - the multiplier also reaches scouting), 0 invalidated, 0 new. The overall verdict stands. Runtime not re-probed.
+## Verdict
 
-- Technical result: purchase, persistence, fidelity, timeliness, cost waiver and a decision path are all live.
-- Economic result: the subscription is a prepaid cost with a real advice-timeliness payoff, not a cosmetic label. Not re-probed at runtime.
+Subscription fidelity and timeliness are live: the noise multiplier, lag
+reduction and fee waiver all reach real reads and the cash debit is real. Two
+metadata inaccuracies remain (a zero-cost source is labelled
+"coveredBySubscription" with no subscription, and the subscribe response quotes
+an expiry one day later than the stored one). No truth is revealed.
 
-## Stage index
+## Stage documents
 
-1. [Orientation](./stage-1-orientation.md)
-2. [Tool exposure](./stage-2-tool-exposure.md)
-3. [Fidelity effect](./stage-3-fidelity-effect.md)
-4. [Timeliness](./stage-4-timeliness.md)
-5. [Reading delivery](./stage-5-reading-delivery.md)
-6. [Cost settlement](./stage-6-cost-settlement.md)
-7. [Decision effect](./stage-7-decision-effect.md)
-8. [Evidence and settlement](./stage-8-evidence-and-settlement.md)
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | works |
+| 2 Tool exposure | [02-tool-exposure.md](02-tool-exposure.md) | works |
+| 3 Fidelity effect | [03-fidelity-effect.md](03-fidelity-effect.md) | works |
+| 4 Timeliness | [04-timeliness.md](04-timeliness.md) | works |
+| 5 Reading delivery | [05-reading-delivery.md](05-reading-delivery.md) | works |
+| 6 Cost settlement | [06-cost-settlement.md](06-cost-settlement.md) | works |
+| 7 Decision effect | [07-decision-effect.md](07-decision-effect.md) | works |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial - not re-probed |
 
-Plus [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md).
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+## Shared context
+
+- Subscription engine: `src/farmbench/engine/info-subscriptions.ts`
+- Tools: `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
+  (`subscribe`, `get_subscriptions`, `scout_field_visit`)
+- Advice consumer: `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`
+- Observation projection: `src/farmbench/engine/observe.ts#buildObservation`
+- Design doc: `lat.md/information-programs.md#Sensors and subscriptions`

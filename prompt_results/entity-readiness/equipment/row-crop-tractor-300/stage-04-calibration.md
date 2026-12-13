@@ -1,46 +1,26 @@
-# Stage 04 — Settings and calibration
+# Stage 4 - Settings and calibration
 
-## Stage question
+Verdict: **Fully functional**, with one Low notice overclaim (RT3-07).
 
-Can the agent calibrate tyres and a paired implement, does an overdue paired implement change a persisted outcome, and does configure record the implement?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `calibrate_equipment` |
-| Reachable | Pass | source-verified | Applicable kinds from catalog kind |
-| Executed | Pass | source-verified | Stamp and worker hours |
-| Effective | Pass | source-verified | Overdue planter changes stand; tyres change burn |
-| Observable & recoverable | Pass | source-verified | Notices |
-| Settled & durable | Pass | source-verified | Stamp persisted |
-| Repeatable & economical | Pass | source-verified | Re-arms |
+`calibrate_equipment` resets the clock; overdue paired-implement calibration changes a persisted
+outcome; `configure_machine` records the chosen implement from state, not a caller label.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Kinds/intervals | `src/farmbench/engine/calibration.ts:47-60, 84-99` | source-verified | planter 365, tyres 365 |
-| Applicable | `src/farmbench/tools/registry/machinery-logistics.ts:92-105` | source-verified | tractor/planter |
-| Stamp | `machinery-logistics.ts:271-303` | source-verified | Confirmed |
-| Planter outcome | `src/farmbench/engine/crop-completion.ts:909-941` | source-verified | Population/quality |
-| Seed error | `calibration.ts#planterSeedErrorPct` (`:335-338`) | source-verified | Confirmed |
-| Emergence | `calibration.ts#unevenEmergencePenaltyPct` (`:205-211`) | source-verified | Confirmed |
-| Overlap | `calibration.ts#overlapWastePct` (`:359-362`) | source-verified | Spray/RTK |
-| Tyre burn | `calibration.ts#tyreFuelUpliftPct` (`:364-371`) | source-verified | 8% |
-| Notice | `src/farmbench/engine/machinery-system.ts:1264-1277, 1401-1411` | source-verified | Confirmed |
-| Configure persists | `src/farmbench/tools/registry/machinery-configure.ts:514-560` | source-verified | Confirmed |
+| Claim | Evidence | Class |
+|---|---|---|
+| Tractor routine = tyres | `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` (60-105), `tractor: ['tyres']` | source-verified |
+| Tyre interval 365 | `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` (84-100) | source-verified |
+| Clock resets | `calibrate_equipment` (115-300); `calibrationOverdue` (173-190) | source-verified |
+| Overdue tyres 8% burn uplift | `machinery-system.ts#regimeFuelUplift` (1002-1030); `calibration.ts#tyreFuelUpliftPct` (363-366) | source-verified |
+| Paired planter/combine consequences | `machinery-system.ts#applyCalibrationConsequences` (1234-1500); `planterSeedErrorPct`, `unevenEmergencePenaltyPct` (`calibration.ts` 205), `overlapWastePct` (359) | source-verified |
+| Configure stores resolved ids | `machinery-configure.ts` 225 | source-verified |
 
-## Full trace
+## Finding RT3-07 (Low)
 
-- Tool: `calibrate_equipment`, `configure_machine`.
-- Handler: applicability, gates, stamp.
-- Engine: calibration consequences at Night; crop completion consumes planter stamp.
-- Observation: status/notices.
-- Ledger / NAV: labour pay only.
-- Invariants: stamp map.
-
-## Source-verified specifics and gaps
-
-- A 300 hp tractor is most likely paired with a large planter; the same 365-day planter clock applies regardless of tractor power.
-- No runtime probe.
+The `TYRES_UNCALIBRATED` notice claims "compaction risk" (`machinery-system.ts` 1473-1483) but
+only the fuel uplift is applied. Fix: remove the clause or apply bounded compaction. Positive
+regression: the notice lists only applied effects. Negative regression: overdue tyres still raise
+burn 8%.

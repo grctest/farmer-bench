@@ -1,37 +1,30 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation: bin moisture, temperature, dust-fire score, spoilage
 
-Does the agent see bin moisture, temperature, dust-fire score and spoilage state?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_bin_safety_status` (`src/farmbench/tools/registry/infrastructure.ts:454-459`) |
-| Reachable | Yes | phase `*` (`:457`) |
-| Executed | Yes | maps lots through `binSafetyStatus` (`:460-520`) |
-| Effective | Yes | risk index, advisory/loss flags, moisture, grain temp, RH, wet hours/limit, grade |
-| Observable | Yes | also `observe-views.ts:1899` (`binDustFireRisk`) and alert map `observe-alerts.ts:3321` |
-| Settled/durable | N/A (read-only) | returns state unchanged |
-| Repeatable/economical | Yes | free |
-
-## Trace
-
-- Tool data comes from `binSafetyStatus` (`src/farmbench/engine/bin-entry.ts:256-302`), which computes
-  `binDustFireRisk` and classifies `advisory` (>40) and `lossRisk` (>60).
-- Weather context (temperature, RH) is resolved from the seeded day weather
-  (`infrastructure.ts:468-483`).
-- Enabling tool advertised: `bin_entry` (`bin-entry.ts:300`).
-
-## What works
-
-The agent can see every lot's moisture, grain temperature, ambient RH, wet-holding hours and limit,
-risk score, flags and grade before deciding to enter or dry.
+- `get_bin_safety_status` (storage domain, phase `*`, read-only, order 59.96) reports today's
+  air temperature/humidity and, per lot, `binDustFireRisk`, `advisory`, `lossRisk`, moisture,
+  grain temperature, humidity, wet-holding hours/limit, grade, the `binEntryAllowed` verdict and
+  an `enablingTool` (`src/farmbench/tools/registry/infrastructure.ts`).
+- `binSafetyStatus` is the shared projection; it marks advisory above 40 and loss risk above 60,
+  and names `bin_entry`/`manage_storage` as the enabling tools
+  (`src/farmbench/engine/bin-entry.ts#binSafetyStatus`).
+- Entry history is inspectable (bounded to `MAX_BIN_ENTRIES` 40) and the observation exposes
+  grain storage risk readouts (`preSaleStorageRiskView` in `src/farmbench/engine/drying.ts`).
+- Wet-holding alerts and silo-heating notices surface at Night through storage logistics
+  (`SILO_HEATING` notice path in `src/farmbench/engine/storage-logistics.ts`).
 
 ## What is broken or missing
 
-None found for orientation.
+- The readout uses regional weather (`weatherForRunDay`), not field-local weather, and the lot's
+  persisted grain temperature/humidity (written on first entry) are never refreshed, so the
+  orientation can be stale.
+- The oxygen source is always `engine_safe_air_default` - the readout cannot show a real probe
+  because no tool writes one (Stage 3).
+- No explicit view of the wet-holding clock's remaining hours per lot (only the raw fields).
 
-## Source symbols
+## How to fix
 
-`src/farmbench/tools/registry/infrastructure.ts#get_bin_safety_status`,
-`src/farmbench/engine/bin-entry.ts#binSafetyStatus`. Evidence class: source-verified.
+1. Use field-local weather and update lot atmosphere from aeration/probe reads.
+2. Add a persisted oxygen probe write (or remove the probe seam) so the readout can be real.
+3. Publish `wetHoldingRemainingHours` and the spoilage rate per lot.

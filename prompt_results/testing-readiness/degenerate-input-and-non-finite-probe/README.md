@@ -1,59 +1,42 @@
 # Degenerate-input and non-finite probe
 
-Numeric-safety audit: zero-acre fields, empty herds, zero divisors and extreme integers
-must fail closed with specific codes and must never put `NaN`, `Infinity` or an unsafe
-integer into state or a canonical hash.
+Numeric-safety audit: zero-acre fields, empty herds, zero divisors and extreme
+safe integers must fail closed with specific codes, never produce `NaN`,
+`Infinity` or a poisoned canonical hash.
 
 ## Verdict
 
-**Partially functional.** The strongest guarantees hold: `canonicalHash` refuses
-non-finite and unsafe-integer numbers, money helpers require safe integers, and the
-zero-area / zero-head division sites inspected guard their denominators. The gap is at the
-tool-schema boundary: generated numeric argument fragments are plain `{type:'number'}`, so
-fractional kilograms and out-of-safe-range integers are accepted there (NaN/Infinity are
-rejected by Ajv's strict number mode). Score assembly also lacks a terminal finite check.
-
-Enhancement pass: `Partially functional` -> `Partially functional` (unchanged).
-Counts: 2 confirmed, 0 corrected, 0 invalidated, 0 new. Both findings were re-verified
-against current source; no stage claim required correction.
-
-## Technical result
-
-- `canonicalStringify`/`canonicalHash` throw on non-finite and unsafe integers
-  (`src/farmbench/core/canonical.ts:98-108`, `56-64`). ✅
-- `moneyFromCents`/`assertSafeInteger`/`assertNonNegativeInteger` reject non-safe values
-  (`src/farmbench/core/money.ts:17-42`). ✅
-- Zero-area denominators are guarded or throw:
-  `spatial/layers.ts:221-232`, `soil-variable-rate.ts:246-249`, `soil.ts:1580`,
-  `field-zones.ts:188`, `269`, `285`. ✅
-- Zero-head divisions are guarded: `livestock-cohorts.ts:503`, `630`. ✅
-- Schema boundary: `{type:'number'}` for numeric keys without bounds/integrality
-  (`src/farmbench/tools/input-schema-fallbacks.ts:994-995`, `1408-1431`). ⚠
-- `assembleNav` has no terminal `Number.isSafeInteger(total)` assertion
-  (`src/farmbench/engine/scoring.ts:674-760`). ⚠
-
-## Economic result
-
-A rejected probe leaves state unchanged (handler not reached or handler rejects), so NAV
-and terminal outcome stay reconcilable. A fractional/unsafe argument that a handler rounds
-or truncates could still distort a quantity, but no non-finite value can reach the hash
-because the hash refuses it. Runtime not re-probed.
+**Functional with low-severity boundary gaps.** Every load-bearing numeric seam
+checked here refuses or neutralises non-finite values: canonical hashing throws
+on non-finite/unsafe numbers, money helpers are bigint-exact with explicit zero
+guards, NAV validates every bucket as a safe integer, and the post-handler
+invariant guard rejects any state-mutating tool result that would poison state.
+The gaps are hardening issues: fractional physical quantities are admitted by
+the generated JSON schema and only rejected afterwards by the invariant guard,
+and two engine divisions rely on indirect guards.
 
 ## Evidence setup
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm",
-horizon 365 days. Runtime **not re-probed**.
+- Seed: 1 (as suggested by the brief; runtime not re-probed).
+- Ruleset: `realism_v1`. Opening: canonical standard. Horizon: 365 days.
+- Runtime: **not re-probed**. No test suite, no check chain, no model provider,
+  no app. Every claim is `source-verified`.
+- Docs read: `README.md` and the non-test `lat.md/*.md` pages, with
+  `core-primitives`, `invariants`, `error-model` and `scoring` as the
+  load-bearing ones.
 
-## Stages
+## Numeric edges covered
 
-- [stage-zero-acre-harvest.md](stage-zero-acre-harvest.md)
-- [stage-empty-herd.md](stage-empty-herd.md)
-- [stage-unsafe-arguments.md](stage-unsafe-arguments.md)
-- [stage-hash-integrity.md](stage-hash-integrity.md)
-- [stage-score-integrity.md](stage-score-integrity.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Edge | Objective |
+| --- | --- | --- |
+| [01-zero-acre-harvest.md](01-zero-acre-harvest.md) | zero-area harvest | 1. Zero-acre harvest |
+| [02-empty-herd-per-head.md](02-empty-herd-per-head.md) | zero-head cohort | 2. Empty herd |
+| [03-unsafe-arguments.md](03-unsafe-arguments.md) | NaN/Infinity/fractional/unsafe args | 3. Unsafe arguments |
+| [04-hash-integrity.md](04-hash-integrity.md) | canonical hashing | 4. Hash integrity |
+| [05-score-integrity.md](05-score-integrity.md) | NAV and terminal outcome | 5. Score integrity |
 
 ## Findings
 
-Medium 1, Low 1. See [findings-and-fixes.md](findings-and-fixes.md).
+Critical 0, High 0, Medium 0, Low 3. See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

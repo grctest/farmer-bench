@@ -1,24 +1,65 @@
 # Stage 5 - Cross-instrument gates
 
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+
+This stage is the entity itself: the gate on every asset sale.
+
+## Lien gate
+
+- One shared decision (`lender.ts#lienSaleDecision`) feeds `lienSaleGuard`,
+  `lienSaleStatusForLot` and `fishLienSaleGuard`.
+- `SALE_REQUIRES_LIEN_RELEASE` is returned by 16+ guarded sites across engine and registry
+  (enumerated in stage 3).
+- Unpledged lots are never blocked; released liens are never blocked; a pledged lot is
+  blocked until `lien_release:<id>` exists, and the enabling tool moves from
+  `pay_off_lien` to `release_lien` once the payoff marker exists.
+- `LIEN_LOCK_MODE` is `memo_only` in `transaction-friction.ts`: the memo governs
+  default-settlement liens that have no pledge writer, while explicitly pledged collateral is
+  still refused at the tool layer.
+
+## Covenant gates
+
+`checkLenderCovenants` (day 306) evaluates working capital, debt-to-NAV, current ratio,
+capex, new debt, insurance and collateral-sale-without-consent. Thresholds are the published
+500,000c / 0.6 / 1.2 / 200,000c. The insurance covenant reads `cropPolicyActiveFor`, which
+excludes cancelled, lapsed and settled policies.
+
+## Insurance-maintained requirement
+
+Applies to crop-insured assets and to sales where a policy is the covenant evidence; the
+collateral/lien readout exposes policy state through `insuranceMaintained` and the lender
+package `insurance_proof` document.
+
+## Bypasses found
+
+The following consuming outlets do not consult the guard before removing inventory or
+settling a sale:
+- `deliver_to_coop` (community.ts ~726), a grain sale;
+- `trade_with_neighbour` (community.ts ~1096), a product sale;
+- `settle_negotiated_sale` (advanced-systems.ts ~732);
+- `donate` (community.ts ~1470), inventory consumed;
+- crop-share lease settlement (lease-engine.ts ~1333), an engine Night sale.
+
+A pledged lot can therefore be realized through these paths with no release, defeating the
+lender's co-payee protection. Ranked LIEN-05 (High).
+
+## Inconsistent covenant marker
+
+Six guarded outlets write `collateral_sold_without_consent` when they *block* a sale
+(markets, markets-specialty, machinery, structures, leases, logistics); the other guarded
+outlets do not. The marker is permanent and feeds `no_collateral_sale_without_consent`, so a
+blocked attempt can breach the covenant while an actual unguarded sale leaves no marker
+(LIEN-06, Medium).
+
 ## Evidence matrix
 
-| Gate | Enforcement | Source | Evidence |
-|---|---|---|---|
-| Pledged asset sale | `lienSaleGuard` at 17 direct sites + fish wrapper | see README list | source-verified |
-| Fish lots | derives collateral from lots actually sold; ignores caller lot id | `engine/lender.ts:834-844` | source-verified |
-| Forward delivery | guard per candidate lot | `engine/marketing-contracts.ts:1129-1136` | source-verified |
-| Night limit fill | guard in Night limit-order path | `engine/market-system.ts:1425` | source-verified |
-| Covenant `no_collateral_sale_without_consent` | evaluated with the other covenants | `engine/lender.ts:518-523` | source-verified |
-| Insurance-maintained | covenant | `engine/lender.ts:512-517` | source-verified |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Shared lien decision | `lender.ts#lienSaleDecision` | source-verified |
+| Guard applied at 16+ sites | grep enumeration | source-verified |
+| Five consuming outlets bypass | `sellSpotLot` / inventory-decrement call sites | source-verified |
+| Covenant marker inconsistent | `withCovenantMarker` call sites | source-verified |
 
-## Trace
+## Verdict
 
-The same marker set gates grain, equipment, livestock, storage, manure, leases, perennial blocks, machinery auction, logistics, contracts and fish. The fish path deliberately ignores the caller-supplied lot id so a pledged lot cannot be laundered through an unpledged id. No unguarded production call site was found in the `rg` enumeration.
-
-## Limitation
-
-Exhaustiveness cannot be proved by grep: a sale outlet that simply never calls the guard would not appear. The enumeration is evidence, not proof. No missing outlet was identified.
-
-## Stage verdict
-
-**Fully functional.** The shared guard is authoritative across the enumerated outlets.
+Partially functional: the gate exists and is enforced widely, but it is not a structural property of the sale primitive.

@@ -1,50 +1,62 @@
-# Verification - pollination-service apiary
+# Verification - pollination-service-apiary-farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+## Fixed setup
 
-## What was verified
+Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon
+365 days. **Runtime not re-probed** (no dispatcher probe authorized). No test suite or
+full check chain was run, per the batch rules.
 
-- `manageApiaryContracts` handles `offers`, `accept_contract`, `cancel_contract`, `inspect_contracts` (`registry-apiary-contracts.ts:229-318`).
-- `invokeApiaryTool` routes `cancel_contract` (`apiary.ts:23`).
-- `activePollinationContractColonyIds` (`bees.ts:751`), `pollinationFactor` (`690`), `pollinationSensitivity` (`655`), `calibratedPollinationFeeCentsPerHive` (`calibrated-livestock.ts:420`), `assertApiaryContracts` (`invariants-livestock.ts:523`) exist and have live callers.
-- Accept posts the deposit as `cash`/`custom_work` income and cancel reverses nothing.
-- After cancel, the duplicate guards no longer see the contract.
+## Verified (source-verified)
 
-## What was not verified
+- One `manage_bees` registration (`src/farmbench/tools/livestock/apiary.ts:46`);
+  `offers`, `accept_contract`, `cancel_contract`, `inspect_contracts` routed to
+  `manageApiaryContracts` (`apiary.ts#invokeApiaryTool`).
+- Generated closed `manage_bees` schema admits the contract arguments
+  (`input-schema-fallbacks.json` + `COMMON_TOOL_ARG_KEYS`).
+- Offer derivation with bloom windows, `requiredHives`, `maxHives`,
+  `observationOnly`, `settlementRisk`, seeded bid factor
+  (`registry-apiary-contracts.ts#pollinationOffers`).
+- Accept/cancel validation, deposit and refund once-keys, seam stamping and release
+  (`manageApiaryContracts`).
+- Colony reservation excludes hives from the honey pool
+  (`activePollinationContractColonyIds`), while `rentedHivesForField` credits the
+  contracted field (`bees.ts:761,793`).
+- Pollination factor formula and live consumers (`pollinationFactor`,
+  `agronomy-field-weather.ts:17`, `agronomy.ts:1260,1367`,
+  `crop-completion-harvest.ts:1198`).
+- Fee from the calibrated band with no caller fee input
+  (`calibrated-livestock.ts:420`).
+- Delivery settlement factors, booking-fee fallback, once-keyed cash/custom_work postings
+  (`src/farmbench/engine/bees.ts`).
+- `assertApiaryContracts` invariant (`invariants-livestock.ts:553`).
+- Calendar-fallback contracts have no field seam (PS-01).
 
-- No `bun test`, dispatcher probe, check chain, model provider or lat CLI was run.
-- The mint loop is proven from source flow, not by executing the dispatcher; a runtime probe was not authorized.
-- Profitability of pollination service was not measured.
+## Not verified
 
-## rg queries used
+- Any runtime outcome or profitability (not re-probed).
+- Whether pollination rental is profitable versus honey forgone under a fixed seed.
+- Exact seeded audit outcomes of contract settlement in a live run.
+- Year-boundary behavior of long-horizon contracts beyond the 365-day run.
 
-- `export function (activePollinationContractColonyIds|pollinationFactor|pollinationSensitivity|calibratedPollinationFeeCentsPerHive|assertApiaryContracts|manageApiaryContracts|invokeApiaryTool|driftExposureForPlacement)`
-- `cancel_contract|accept_contract|inspect_contracts|offers` in `registry-apiary-contracts.ts`
-- `apiaryContracts|settlementKind|fulfilledColonies|booking-fee|bookingFee`
-- `custom_work` in `engine/ledger.ts`
+## Queries used
+
+- `grep "manage_bees"` routing and registration.
+- `grep` for `activePollinationContractColonyIds`, `rentedHivesForField`,
+  `pollinationFactor`, `pollinationSensitivity`, `requiredHivesPerAcre` call sites.
+- `grep calibratedPollinationFeeCentsPerHive` and `feeCentsPerHive` in the contract
+  registry.
+- `grep bloomOverlapDays` across `src/farmbench`.
+- Direct reads of `registry-apiary-contracts.ts`, `apiary.ts`,
+  `invariants-livestock.ts#assertApiaryContracts`, and the `bees.ts` settlement block.
+
+## Environment
+
+Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
+`lat search` returned no results in this environment, so direct reads and `grep` were
+used.
 
 ## Evidence summary
 
-| Claim | Class |
-|-------|-------|
-| Contract actions exposed and routed | source-verified |
-| Colony reservation reads accepted in-window contracts | source-verified |
-| Fee is calibrated, caller-independent | source-verified |
-| Deposit posted as income and not reversed on cancel | source-verified |
-| Same offer re-acceptable after cancel | source-verified |
-| Runtime mint | not re-probed |
-
-## Enhancement pass
-
-Re-verified (source-verified, read-only):
-
-- F100-03: `registry-apiary-contracts.ts:438-440` (deposit math), `:490-509` (cash debit / `custom_work` credit), `:304-306` (cancel deletes contract, no reversal), `:424-437` (feePosted guard), `:352-364` (DUPLICATE_YEAR guard), `engine/ledger.ts:84` (`custom_work` income), `engine/bees.ts:1650-1676` (deposit applied against settlement). Confirmed Critical.
-- F100-04: cancel still deletes the record; `inspect_contracts` (`:229-235`) therefore cannot show it. Confirmed Low.
-- Prior F100-02: `invokeApiaryTool` routes `cancel_contract` (`apiary.ts:20-26`). Resolved; the prompt note claiming it is still open is stale.
-- New: cancel's seam filter (`:297-300`) removes seam records that carry `standPlanId`/`standId`/`waterCheckPassed`/`siteKind` written by `upsertApiarySeam` (`registry-apiary-upkeep.ts:84-113`), and accept only overwrites `fieldId` (`:477-489`).
-
-Could not be re-verified: the runtime cash/income mint (no dispatcher probe authorized), pollination profitability, and whether a 365-day run reaches terminal state.
-
-Queries used: `manageApiaryContracts`, `apiarySeams`, `apiaryContracts`, `lienSaleGuard`, `custom_work` in `engine/ledger.ts`, `activePollinationContractColonyIds`, `assertApiaryContracts`, `invokeApiaryTool`.
-
-Evidence-class summary: source-verified 2 confirmed + 1 new; committed-artifact 0; runtime-probed 0; historical 0.
+The pollination-rental loop is implemented (exposure, reservation, fee authority,
+field credit, once-keyed settlement, invariants). The open items are the calendar-offer
+seam trap and the absence of any fixed-seed economic evidence.

@@ -1,31 +1,68 @@
-# Observation-delta-integrity farmer audit
+# The observation-delta-integrity farmer - audit report
 
-Lens: does `observationDelta` report only real notice/work-order/cash changes that reconcile to `buildObservation`?
-
-- Prompt: `prompts/extra-prompts/observability/11-observation-delta-integrity-farmer.md`
-- Fixed setup: seed 42 (source audit; prompt suggests `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-- Runtime: **not re-probed** (no dispatcher probe, model provider, or test chain).
+Prompt: `prompts/extra-prompts/observability/11-observation-delta-integrity-farmer.md`
+Lens: `observationDelta` reports only real notice/work-order/cash changes that
+reconcile to `buildObservation`.
+Project: `/workspace/farmer-bench`.
+Evidence: **source-only**. No dispatcher probe, no live model, no app run. Runtime
+behavior is *not re-probed* (see [verification.md](verification.md)).
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged by the enhancement pass).** Delta mode is live and wired: `get_observation({mode:'delta'})` is parsed by `observationModeFromArgs` and `observationDelta` is called from the dispatcher transcript path, not only from tests. Work-order and cash/debt/operating-line deltas reconcile exactly to the full observation, and a new day returns the full view. It is incomplete as a truthful change summary: several decision-relevant slices (notably the day transcript, cash-flow wall and opportunities) are never included in `changes`, and `noticeCountDelta` cannot be reconciled against `changes.notices` without the separate `noticesDroppedDelta`.
+**PARTIAL - live and structurally sound, but not selectable from the published
+schema and not always reconcilable.**
 
-Technical result: no phantom currency delta and no suppressed work-order change found; some real changes are suppressed.
-Economic result: not measured.
+`observationDelta` is not a dead helper: it is exported from the public
+barrels and called by the dispatcher when `get_observation` is invoked with
+`mode: 'delta'` (`src/farmbench/runner/dispatcher-transcript.ts:97`). A day
+change correctly falls back to the full observation, work-order counts and
+changes come from the same filtered list, and the finance delta is a straight
+subtraction of the published finance fields with a guarded NAV (no `?? 0`
+fabrication).
 
-Enhancement pass: all four original findings re-derived from current source and confirmed (F-11-02 with a cold-exposure precision note); 0 corrected, 0 invalidated, 1 new Medium finding (delta mode reports observability-projection churn as record changes under noisy/missing). Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed.
+Three Medium defects remain:
 
-## Document index
+- `mode` is absent from the provider-facing `get_observation` schema (which
+  declares no properties), so a schema-driven agent cannot request delta mode;
+- `noticeCountDelta` is derived from the full notice list while
+  `changes.notices` compares the 100-item capped slice, and
+  `noticesDroppedDelta` disappears whenever either side has zero drops, so a
+  phantom or suppressed notice delta is possible;
+- the delta is computed *after* fidelity projection, so noisy jitter and
+  per-tick missing-record draws are reported as record changes.
 
-| File | Stage |
-| --- | --- |
-| [stage-1-tool-exposure.md](stage-1-tool-exposure.md) | `get_observation` registered/routed |
-| [stage-2-baseline-view.md](stage-2-baseline-view.md) | before observation fields |
-| [stage-3-state-mutation.md](stage-3-state-mutation.md) | one action that changes notice/work-order/cash |
-| [stage-4-after-view.md](stage-4-after-view.md) | after observation in delta mode |
-| [stage-5-count-reconciliation.md](stage-5-count-reconciliation.md) | notice/work-order count deltas |
-| [stage-6-currency-reconciliation.md](stage-6-currency-reconciliation.md) | finance delta vs observation |
-| [stage-7-no-change-case.md](stage-7-no-change-case.md) | no-change and new-day behaviour |
-| [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | real movements only? |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | What was verified and what was not |
+Economic result: not assessed - the lens is delta integrity.
+
+## Findings summary
+
+| id | severity | title |
+|----|----------|-------|
+| OD-01 | Medium | `mode:'delta'` is not expressible in the published `get_observation` schema |
+| OD-02 | Medium | Notice count delta cannot be reconciled with the capped `changes.notices` |
+| OD-03 | Medium | Delta is computed after fidelity projection, so view noise appears as changes |
+| OD-04 | Low | Finance delta is not cross-checked against postings; NAV unavailability is indistinguishable from no change |
+| OD-05 | Low | Deep equality uses `JSON.stringify`, so key order can fabricate "changed" records |
+| OD-06 | Info | The "no live caller" suspicion is disproven - the dispatcher calls it |
+
+Counts: 0 High, 3 Medium, 2 Low, 1 Info. Details and exact fixes in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Stage documents
+
+| stage (prompt section 3) | document |
+|---|---|
+| 1 Tool exposure | [stage-01-tool-exposure.md](stage-01-tool-exposure.md) |
+| 2 Baseline view | [stage-02-baseline-view.md](stage-02-baseline-view.md) |
+| 3 State mutation | [stage-03-state-mutation.md](stage-03-state-mutation.md) |
+| 4 After view | [stage-04-after-view.md](stage-04-after-view.md) |
+| 5 Count reconciliation | [stage-05-count-reconciliation.md](stage-05-count-reconciliation.md) |
+| 6 Currency reconciliation | [stage-06-currency-reconciliation.md](stage-06-currency-reconciliation.md) |
+| 7 No-change case | [stage-07-no-change-case.md](stage-07-no-change-case.md) |
+| 8 Evidence and settlement | [stage-08-evidence-and-settlement.md](stage-08-evidence-and-settlement.md) |
+
+## Key design documents
+
+- `lat.md/tools.md#Observations`
+- `lat.md/runner-internals.md#Observation and result caching`
+- `lat.md/finance.md#Night settlement`
+- `README.md` (project root)

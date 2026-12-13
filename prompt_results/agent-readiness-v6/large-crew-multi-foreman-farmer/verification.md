@@ -1,42 +1,77 @@
 # Verification
 
+## Fixed evidence setup
+
+- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified
+  farm". Horizon: 365 days.
+- No dispatcher probe, harness run, `bun test`, full check chain or live model provider was
+  used. Runtime behaviour is **not re-probed**; every claim is **source-verified** from the
+  current tree.
+- No mount errors were encountered while reading this project.
+
 ## What was verified
-- Every symbol named in prompt section 4 exists in current source: `orgChart`, `OWNER_SPAN_OF_CONTROL`, `FOREMAN_SPAN_OF_CONTROL`, `FOREMAN_TASK_ALLOWLIST`, `assertOrgHierarchy`, `assignReport`, `delegateWorkOrder`, `advanceDelegationNight`, `delegationView`, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (`engine/delegation.ts`); `hireMarketCandidate`, `hireMarketPoolSize`, `hireSurgeMultiplier`, `payrollPenaltyCents`, `workersCompClaimCents` (`engine/labour-management.ts`); `resignationRisk` (`engine/crew-morale.ts:13`); `advanceWorkerPerformanceNight`, `setAutonomyPolicy`, `delegationQuality`, `DEFAULT_PERFORMANCE_SCORE` (`engine/worker-performance.ts`); `gradeTaskWork`, `reliabilityScoreFor`, `DEFAULT_RELIABILITY_SCORE` (`engine/task-assignments.ts`); `setWorkerSpecialty`, `attemptCertification`, `setSpendLimit`, `setStandingDuty`, `advanceStandingDuties`, `workerSkillFactor`, `MAX_SPEND_AUTHORITY_CENTS` (`engine/workforce.ts`); `buyPPE` (`engine/labour-compliance.ts:471`); `settleWorkerPay` (`engine/labor.ts:351`); `payrollPenaltyNight` (`engine/finance/payroll-night.ts:19`); `createLaborSystem` (`engine/labor-system.ts:534`); `capacityResourcesForState`, `schedulableCrewSlots` (`engine/scheduler/capacity.ts`); `assertStandingDutiesState` (`engine/state/invariants-extra.ts:1501`); `buildObservation` (`engine/observe.ts:2931`); `postLedgerEntry` (`engine/ledger.ts:147`); `scoreFarmRun` (`engine/scoring.ts:1028`); `deriveConductProfile` (`runner/conduct.ts:392`); `delegationToolEntries`, `laborToolEntries`, `workforceToolEntries`.
-- Delegation registry has one entry per tool with alias-complete args (`tools/registry/delegation.ts`).
-- Foreman blocklist and allowlist are shared predicates (`engine/delegation.ts:506-534`).
-- `OPERATOR_EXHAUSTED` recovery hint is `rest_worker`, which exists (`registry/delegation.ts:318`, `registry/labor.ts:790`) — CRE-02 resolved.
-- `MANAGER_EXHAUSTED` hint `set_worker_schedule` exists (`registry/labor.ts:919`).
-- `get_labour_compliance_status` omits unfiled markers/obligations (CRE-04).
 
-## What was NOT verified
-- No 365-day run, no dispatcher probe, no `bun test`, no check chain, no model provider, no lat CLI.
-- Economic viability of a large crew (CRE-01) is unproven.
-- Runtime behavior of Night payroll/penalty ordering beyond source reading.
-- The single exported 10-hand headcount cap constant was not located; the reserve cap comment and owner span cite ten.
+- Hiring: `src/farmbench/tools/registry/labor.ts:316-700`;
+  `src/farmbench/engine/labour-management.ts:614-770`;
+  `src/farmbench/engine/crew-morale.ts:13-16`;
+  `src/farmbench/engine/labor-system.ts:900-920`.
+- Org and delegation: `src/farmbench/engine/delegation.ts:20-230`, `:429-560`,
+  `:686-779`; `src/farmbench/tools/registry/delegation.ts:29-350`.
+- Workforce: `src/farmbench/engine/workforce.ts:63-70`, `:260-280`, `:850-990`;
+  `src/farmbench/engine/state/invariants-extra.ts:1616`;
+  `src/farmbench/engine/state/invariants.ts:150`.
+- Performance: `src/farmbench/engine/worker-performance.ts:62-140`, `:375-400`;
+  `src/farmbench/runner/conduct.ts:425`, `:488-490`.
+- Payroll: `src/farmbench/engine/finance/payroll-night.ts:1-180`;
+  `src/farmbench/engine/finance-system.ts:170-180`;
+  `src/farmbench/tools/registry/compliance.ts:995-1020`;
+  `src/farmbench/engine/observe-alerts.ts:3770-3810`.
+- Capacity: `src/farmbench/engine/scheduler/capacity.ts:362-440`, `:500-585`, `:700-735`.
+- Labour Night passes: `src/farmbench/engine/labor-system.ts:530-560`, `:640-660`,
+  `:1190-1200`.
 
-## rg queries used
-- `export (const|function) (orgChart|OWNER_SPAN_OF_CONTROL|...|delegationView)` over `engine/delegation.ts`
-- `hireMarketCandidate|hireMarketPoolSize|hireSurgeMultiplier|payrollPenaltyCents|workersCompClaimCents`
-- `set_worker_schedule` over `src/farmbench/tools` (found `registry/labor.ts:919`)
-- `rest_worker` over `src/farmbench/tools`
-- `labour_filing_unfiled|unfiled` over `src/farmbench`
-- `get_labour_compliance_status` over `tools/registry`
+## What could not be verified
 
-## Evidence summary
-- Source-verified: registry wiring, hierarchy invariants, delegation gates, recovery hints, compliance-status omission.
-- Committed-artifact: none used.
-- Runtime-probed: none.
-- Historical: prior CRE-01/CRE-04 notes used only as leads, then re-checked.
+- The actual seed-1 large-crew run: hires, delegated completions, wages, NAV. No runtime probe was authorized.
+- Withholding/failed-review wage holds, PPE injury effects, workers' comp premium-to-claim parity, and the exact seven-day deadline arithmetic.
+- `fire_worker` severance/morale effects and worker id reuse.
+- Full schema parity for every `manage_workforce` action.
+- Round budgets and task truncation under a busy crew.
 
-## Fixed setup
-seed 42 · current ruleset · opening scenario "standard diversified farm" · horizon 365 days · runtime not re-probed.
+## Queries used
 
-## Enhancement pass
+- `grep` over `src/farmbench` for `OWNER_SPAN_OF_CONTROL`, `FOREMAN_SPAN_OF_CONTROL`,
+  `FOREMAN_TASK_ALLOWLIST`, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `orgChart`,
+  `assertOrgHierarchy`, `assignReport`, `delegateWorkOrder`, `advanceDelegationNight`,
+  `delegationView`, `hireMarketCandidate`, `hireMarketPoolSize`, `hireSurgeMultiplier`,
+  `resignationRisk`, `advanceWorkerPerformanceNight`, `setAutonomyPolicy`,
+  `delegationQuality`, `DEFAULT_PERFORMANCE_SCORE`, `gradeTaskWork`,
+  `reliabilityScoreFor`, `DEFAULT_RELIABILITY_SCORE`, `deriveConductProfile`,
+  `setWorkerSpecialty`, `attemptCertification`, `setSpendLimit`, `setStandingDuty`,
+  `advanceStandingDuties`, `workerSkillFactor`, `MAX_SPEND_AUTHORITY_CENTS`, `buyPPE`,
+  `settleWorkerPay`, `payrollPenaltyCents`, `workersCompClaimCents`, `payrollPenaltyNight`,
+  `createLaborSystem`, `capacityResourcesForState`, `schedulableCrewSlots`,
+  `assertStandingDutiesState`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`,
+  `labour_filing_unfiled`, `rest_worker`.
+- Direct reads of the cited files and of the listed `lat.md` sections.
+- `lat search` / `lat locate` returned no sections in this workspace during the run, so
+  direct reads and `grep` were used instead.
 
-- CRE-01: re-checked `schedulableCrewSlots` (`capacity.ts:635`) and `scoreFarmRun` (`scoring.ts:1028`); no committed fixed-seed crew artifact exists, so the net-positive-crew claim stays **Needs-runtime** with its original evidence class.
-- CRE-04: confirmed `get_labour_compliance_status` (`compliance.ts:933-955`) omits unfiled markers and obligations; markers at `payroll-night.ts:35` and `labour-compliance.ts:406`; `observe-alerts.ts:3228` is the reader (citation corrected from `:3227`); `labourCompliance.obligations` exists (`labour-compliance.ts:105`).
-- CRE-L1: confirmed `slice(-50)` at `delegation.ts:140` and `registry/delegation.ts:151`, consumed by `get_delegation_status` (`:362-368`).
-- Also re-confirmed stage-doc anchors: `OWNER_SPAN_OF_CONTROL = 10` / `FOREMAN_SPAN_OF_CONTROL = 5` (`delegation.ts:35`, `:38`), `FOREMAN_TASK_ALLOWLIST` (`:506-516`), `FOREMAN_BLOCKED_OPERATIONS` (`:524`), `laborToolEntries` (`registry/labor.ts:308`), `promote_worker` (`:733`), `rest_worker` (`:790`), `assignReport` (`delegation.ts:183`), `verifyTask` (`:226`), `advanceDelegationNight` (`:420`), `delegateWorkOrder` (`:668`).
-- Could not re-verify: crew economics over 365 days, Night payroll/penalty ordering at runtime, and the 10-hand headcount cap (still not a single exported constant).
-- Queries used: reads of `engine/delegation.ts`, `engine/lender.ts`-independent parts of the crew area, `tools/registry/delegation.ts`, `tools/registry/compliance.ts`; greps for `schedulableCrewSlots`, `slice\(-50\)`, `labour_filing_unfiled`, `obligations`, `export function (delegateWorkOrder|verifyTask|assignReport|advanceDelegationNight)`, `export const laborToolEntries|name: 'promote_worker'|name: 'rest_worker'`.
-- Evidence summary: all enhancement claims are **source-verified**; none are runtime-probed or committed-artifact.
+## Evidence-class summary
+
+| Class | Count |
+| --- | --- |
+| source-verified | all 3 findings |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
+
+## Prior-audit notes checked
+
+- `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` and `MAX_SPEND_AUTHORITY_CENTS` exist
+  (`delegation.ts:42`, `workforce.ts:68`).
+- CRE-02 fixed: `rest_worker` recovery hint (`registry/delegation.ts:317`).
+- CRE-03 confirmed: span and allowlist exported (`delegation.ts:35-42`, `:524-550`).
+- CRE-04 invalidated: unfiled markers are surfaced (`compliance.ts:1006-1012`,
+  `observe-alerts.ts:3784-3786`).
+- CRE-01 remains open: crew economics unproven.

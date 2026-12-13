@@ -1,47 +1,68 @@
-# Verification
-
-## What was verified
-- All named symbols exist: `infoEconomyToolEntries`, `sensorNoiseMultiplier`, `subscriptionNoiseMultiplier`, `adviceObservation`, `infoAdviceToolEntries`, `infoValueToolEntries`, `publishedSensorNoiseMultiplier`; `createSoilTestRecord`, `soilTestResultAvailable`, `addSoilTestBusinessDays`, `interpolateSoilTestIdw`; `buildManagementZones`, `variableRatePrescription`; `fieldWorkToolEntries`, `variableRateApply`; `orderImagery`, `applyImageryPrescription`, `imageryAlerts`; `irrigationZoneIds`, `setVariableIrrigation`, `settleVariableIrrigation`; `sensorIrrigationAdvice`; `releaseBeneficials`, `beneficialFieldFactor`; `installWildlifeControl`, `wildlifeFieldFactor`; `advancePestPressure`; `checkApplicationLabel`, `sprayDriftDecision`; `createStripTrialRecord`, `stripTrialEstimate`, `STRIP_TRIAL_MIN_YEARS`, `stripTrialAlerts`, `stripTrialYearReady`; `noticeEnablingTool`.
-- Strip-trial decision path read directly: confidence thresholds (`strip-trials.ts:226-231`) and decision guard (`:251-257`) prove 1- and 2-year trials cannot produce a recommendation (F08-01).
-- Noise multipliers are consumed only by observation/advice paths (F08-02).
-- `sprayDriftDecision` is exported twice (F08-L2).
-
-## What was NOT verified
-- No 365-day run, dispatcher probe, `bun test`, check chain, model provider or lat CLI.
-- Whether information spending pays (economic result) is unproven.
-- Imagery/VRI runtime settlement and the `NO_MANAGEMENT_ZONES` message text.
-- Prior F08 notes were used only as leads and re-checked where possible.
-
-## rg queries used
-- `export (const|function) (infoEconomyToolEntries|sensorNoiseMultiplier|subscriptionNoiseMultiplier|adviceObservation|infoAdviceToolEntries|infoValueToolEntries|publishedSensorNoiseMultiplier)` over `src/farmbench`
-- `export (const|function) (createSoilTestRecord|soilTestResultAvailable|addSoilTestBusinessDays|interpolateSoilTestIdw)`
-- `export (const|function) (buildManagementZones|variableRatePrescription)`
-- `export (const|function) (orderImagery|applyImageryPrescription|imageryAlerts)`
-- `export (const|function) (irrigationZoneIds|setVariableIrrigation|settleVariableIrrigation)`
-- `export (const|function) (releaseBeneficials|beneficialFieldFactor|installWildlifeControl|wildlifeFieldFactor|advancePestPressure|checkApplicationLabel|sprayDriftDecision)`
-- `export (const|function) (createStripTrialRecord|stripTrialEstimate|STRIP_TRIAL_MIN_YEARS|stripTrialAlerts|stripTrialYearReady)`
-- `sensorNoiseMultiplier|publishedSensorNoiseMultiplier` and `subscriptionNoiseMultiplier` over `src/farmbench`
-
-## Evidence summary
-- Source-verified: registry wiring, strip-trial confidence math, noise consumer trace, duplicate export.
-- Committed-artifact: none.
-- Runtime-probed: none.
-- Historical: F08 notes used only as leads.
+# Verification - precision-agronomy-farmer
 
 ## Fixed setup
-seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime not re-probed.
 
-## Enhancement pass
+Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon
+365 days. **Runtime not re-probed** (no dispatcher probe authorized). No test suite or
+full check chain was run, per the batch rules.
 
-Re-verified (source-verified):
+## Verified (source-verified)
 
-- F08-01: `strip-trials.ts:33-35`, `:226-231`, `:251-257`, `:196`, `:39-46`; variety validation `info-economy.ts:848-887`. The decision path is unreachable for 1- and 2-year trials and the empty-trial `nextResultYearIndex` is one year late.
-- F08-02: `sensorNoiseMultiplier`/`subscriptionNoiseMultiplier` consumers are `info-economy.ts:568,642,946-952`, `observe.ts:3036` and `sensor-irrigation.ts:187`; no settlement or sale path consumes them.
-- F08-L2: `sprayDriftDecision` is exported from both `application-constraints.ts:43` and `community.ts:787`.
-- `NO_MANAGEMENT_ZONES` (`imagery.ts:292-302`) does name `enablingTool: 'soil_test'` with `samplingMode: 'precision_grid'`, so the stage-ground-truth expectation holds (the original verification said it was unchecked).
+- Exactly one registration for every persona tool: `buy_sensor`, `get_sensors`,
+  `list_sensors`, `subscribe`, `get_subscriptions`, `manage_consultation`,
+  `scout_field`, `scout_field_visit`, `soil_test`, `order_imagery`,
+  `get_imagery_status`, `apply_imagery_prescription`, `set_variable_irrigation`,
+  `schedule_irrigation`, `schedule_fertigation`, `release_beneficials`,
+  `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`,
+  `run_strip_trial`, `get_trial_results`, `get_strip_trials`,
+  `get_value_of_information`, `get_advice`, `get_zone_detail`, `get_climate`
+  (registration grep).
+- Sensor/subscription catalogs, expiry, duplicate guards, and noise multipliers feed
+  scouting, trials and moisture advice (`info-sensors.ts`, `info-subscriptions.ts`,
+  `info-economy.ts:646,949`, `sensor-irrigation.ts:187`).
+- Soil tests create dated results, grid interpolation is published, management zones
+  and prescriptions are built and persisted, and `variable_rate_apply` audits plans
+  (`soil-test.ts`, `field-zones.ts:314`, `soil-variable-rate.ts:216,525`,
+  `observability-variable-rate.ts:20`).
+- Imagery is noisy and bounded, expires, and prescriptions are refused when stale or
+  zone-less with `NO_MANAGEMENT_ZONES` naming `soil_test` + `precision_grid`
+  (`imagery.ts#orderImagery`, `#applyImageryPrescription`).
+- VRI settlement is per zone and consumed by irrigation settlement
+  (`variable-irrigation.ts`, `water-rights.ts:1835-1920`).
+- Caller VRI factors up to 1.5 are not normalised against the charged pass (PA-03).
+- Beneficial and wildlife controls have live trailing agronomy callers
+  (`agronomy.ts:1693`, `beneficials.ts:275`), bounded records and efficacy decay.
+- Strip trials settle at Night (`finance-system.ts:201`), but a 1-year trial cannot
+  reach a decision because `confidence` requires 3 seasons (F08-01).
+- `get_value_of_information` is descriptive only (F08-02).
 
-Could not be re-verified: information-spend profitability, trial runtime settlement, and any 365-day outcome - no dispatcher probe or model provider was run.
+## Not verified
 
-Queries used: `sensorNoiseMultiplier|subscriptionNoiseMultiplier|publishedSensorNoiseMultiplier`, `export function sprayDriftDecision`, `STRIP_TRIAL_MIN_YEARS`, `NO_MANAGEMENT_ZONES`.
+- Any runtime outcome or profitability (not re-probed).
+- Whether information spending pays in a fixed-seed 365-day run (no run exists).
+- Live work-order activation timing for irrigation/fertigation.
+- Year-boundary behavior of sensor expiry and trial settlement in a live run.
 
-Evidence-class summary: source-verified 3 confirmed; committed-artifact 0; runtime-probed 0; historical 0.
+## Queries used
+
+- Registration grep for every persona tool name.
+- `grep` for the named `strip-trials.ts`, `info-sensors.ts`, `info-subscriptions.ts`,
+  `soil-variable-rate.ts`, `imagery.ts`, `variable-irrigation.ts`,
+  `sensor-irrigation.ts`, `beneficials.ts`, `wildlife.ts` symbols and their callers.
+- `grep settleStripTrialsNight` and `settleSoilTestNitrateCredits` call sites.
+- Direct reads of `strip-trials.ts`, `info-sensors.ts`, `imagery.ts`,
+  `variable-irrigation.ts`, `postharvest.ts` (key regions), `info-value.ts`,
+  `water-rights.ts` irrigation settlement.
+
+## Environment
+
+Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
+`lat search` returned no results in this environment, so direct reads and `grep` were
+used.
+
+## Evidence summary
+
+The information economy is mechanically implemented and observable, with one
+caller-trust defect (PA-03), one decision dead-end (F08-01), and an unresolved
+question of whether any information spend can be shown to pay (F08-02). Economic
+viability is not established.

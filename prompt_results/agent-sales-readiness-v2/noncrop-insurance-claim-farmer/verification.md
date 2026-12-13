@@ -1,45 +1,58 @@
-# Verification — noncrop-insurance-claim farmer
+# Verification - noncrop-insurance-claim-farmer
 
 ## Fixed evidence setup
 
-- Seed: 42 (shared brief; prompt example `--seed 1`). Current ruleset. Opening scenario "standard diversified farm". Horizon 365 days.
-- **No dispatcher probe was run**; runtime behaviour marked **not re-probed**.
+- Seed: `1` (fixed seed of record). No run was made under the source-only batch rules.
+- Ruleset: current working tree at `/workspace/farmer-bench`.
+- Horizon for the intended probe: 365 days.
+- Runtime statements are "not re-probed"; no runtime ledger delta is claimed.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- Encode/decode/find round-trip (src/farmbench/engine/non-crop-insurance.ts:415-508).
-- Coinsurance helpers and the 80% constant (src/farmbench/engine/non-crop-insurance.ts:35-97).
-- Notice window (src/farmbench/engine/non-crop-insurance.ts:100-117).
-- Payout assembly (src/farmbench/engine/non-crop-insurance.ts:120-151).
-- Loss derivation incl. asset fallback (src/farmbench/engine/non-crop-insurance.ts:598-698).
-- Enrollment terms (src/farmbench/tools/registry/insurance.ts:1026-1102).
-- Read and claim tools (src/farmbench/tools/registry/insurance.ts:900-1024, 1144-1374).
-- Event magnitude/loss (src/farmbench/engine/events-breadth.ts:56-149).
-- Night premium caller (src/farmbench/engine/finance/lending-night.ts:127).
+- Policy encode/decode and terms: `src/farmbench/engine/non-crop-insurance.ts:354,
+  :415-496`.
+- Coinsurance and payout math: `non-crop-insurance.ts:35-97, :120-151, :613-629`.
+- Notice window: `non-crop-insurance.ts:100-117`; `insurance.ts:134-173`.
+- Loss derivation and bounds: `non-crop-insurance.ts:632-732`;
+  `src/farmbench/engine/events-breadth.ts:56-77, :128-149`.
+- Incident record shape: `src/farmbench/engine/emergency-response.ts:306-322`.
+- Claim settlement and duplicate guard: `src/farmbench/tools/registry/insurance.ts
+  :1446-1685`; `non-crop-insurance.ts:378-401`.
+- Premium/lapse Night driver: `non-crop-insurance.ts:767-812`;
+  `src/farmbench/engine/finance/lending-night.ts:117`.
+- Enrollment and read tools: `insurance.ts:1119-1250, :1270-1399`.
 
-## Not verified
+## What could not be verified
 
-- Exact cash/NAV delta over a 365-day run (no probe).
-- Whether an event/incident is guaranteed to occur in a given seed so that a claim is reachable end-to-end without the asset fallback.
+- Any cash delta or duplicate payout over a 365-day run: dispatcher probes are forbidden
+  in this batch.
+- Whether an incident linked to an event can actually be claimed twice: read from the key
+  construction and argument surface, not executed.
+- Second-seed direction stability: the logic is seed-independent, but no run was made.
 
-## Queries used
+## Commands/queries used
 
-- `claimPayoutCents|claimNoticeMet|coinsurancePenaltyFactor|deriveNonCropLossCents|resolveNonCropLoss|settleDueNonCropPremiums|nonCropPolicyStatus|eventMagnitude|eventLossCents`
-- `settleDueNonCropPremiums` (confirmed the Night caller in `finance/lending-night.ts` after a directory-wide grep missed it)
-- `coinssurance`-related reads of `non-crop-insurance.ts`
-
-The environment's directory-wide grep returned incomplete results for some patterns; the "not called" claim for `coinsurancePenaltyFactor` rests on reading both the status helper and the payout chain, not on grep alone.
+- `read` of the source files and line ranges above.
+- Content searches over `src/farmbench` for
+  `claim_non_crop_loss|claimPayoutCents|resolveNonCropLoss|isNonCropClaimSettled|
+  nonCropSettledClaimKey|deriveNonCropLossCents`, `settleDueNonCropPremiums`,
+  `function nonCropObservedLoss`, `interface IncidentState`, `eventMagnitude`.
+- `read` of `lat.md/enterprise-economics.md`, `lat.md/information-programs.md`,
+  `lat.md/finance-night.md`, `lat.md/events-markets.md`, `lat.md/finance.md`,
+  `lat.md/tool-catalog.md` (relevant sections) and the project `README.md`.
 
 ## Evidence-class summary
 
-- source-verified: all material claims.
+- source-verified: 4 findings (F68-01 .. F68-04).
+- committed-artifact: none.
 - runtime-probed: none.
+- historical: none.
 
-## Enhancement pass
+## Environment limitations
 
-- Re-verified from current source: encode/decode/find and the settled-claim key (src/farmbench/engine/non-crop-insurance.ts:378-508), coinsurance/notice/payout helpers (:35-151), asset value and loss derivation (:574-698), premium Night pass (:734-831), status helper (:846-883), read/claim/enroll tools (src/farmbench/tools/registry/insurance.ts:912-1024, 1035-1101, 1153-1374), Night caller (src/farmbench/engine/finance/lending-night.ts:127).
-- New: NEW-01 (enrollment accepts unclaimable terms; the lifecycle driver enrolls carried=0) - source-verified at registry/insurance.ts:1051-1066, non-crop-insurance.ts:140-149, runner/lifecycle-drivers.ts:1081-1084.
-- Fixes improved: F68-2 (penalty must reach payout for existing policies) and F68-4 (private accessor; settled key).
-- Could not verify: any 365-day cash/NAV delta and whether a given seed produces a claimable event (no dispatcher probe; runtime not re-probed).
-- Queries used: grep for `coinsurancePenaltyFactor`, `nonCropPolicyStatus`, `settleDueNonCropPremiums`, `enroll_non_crop_policy|carriedCents`; reads of the listed source and stage files.
-- Evidence-class summary: source-verified for all re-checked and new claims; runtime-probed none.
+- The `lat` CLI/MCP is rooted at the session working directory and did not resolve
+  FarmerBench sections; the FarmerBench `lat.md` files were read directly instead.
+- No `lat check` was run (forbidden by the batch rules and out of scope for this read-only
+  audit).
+- No source, test, catalog, configuration or `lat.md` file was modified; all writes are
+  confined to this directory.

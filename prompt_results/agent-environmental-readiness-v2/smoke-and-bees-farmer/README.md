@@ -1,46 +1,43 @@
-# Smoke-and-bees farmer - environmental readiness audit
+# Smoke-and-bees farmer - re-audit of current source
 
-Audit of FarmBench smoke and wildfire effects for a honey-focused apiary: do smoke days restrict
-forage and taint honey, and do work-window flags reach apiary health, honey grade or pollination?
-
-## Fixed evidence setup
-
-- Seed `42`, current ruleset, "standard diversified farm", 365 days.
-- Runtime: **not re-probed** (no provider, dispatcher probe, tests, check chain or lat CLI).
+Fresh source-only audit for the lens: smoke days and wildfire should restrict
+forage and taint honey, and the key question is whether smoke/work-window flags
+reach apiary health, honey grade or pollination at all. No app run, dispatcher
+probe or live provider was used.
 
 ## Overall verdict
 
-**Partially functional.** The smoke-to-bee chain is live: the work-window smoke index and the
-`wildfire_smoke` event reach the apiary tick, `smokeForageFactor` reduces forage, smoke raises
-persisted honey taint, and taint lowers the honey grade and price multiplier. Clean storage is a
-paid mitigation. The gaps are that apiary direct actions are not gated by the smoke work window
-(only field work orders are), and the `get_apiary_quality` forage readout omits smoke while the
-observation includes it.
+**PARTIAL** - the suspected dead link is not dead: smoke reaches forage, honey
+taint, colony health and contract settlement. But two paths use different
+forage authorities (smoke does not reach in-field pollination), and the taint
+accrues per tick rather than per day. No blocking dead end was found.
 
-**Original verdict -> enhanced verdict: Partially functional -> Partially functional.** The
-enhancement pass re-confirmed all five findings, corrected none, invalidated none, and added one
-new Medium: smoke taint and its health debit accrue per phase tick (4x per day) because the apiary
-tick runs all four phases. Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.
+- Technical: `SMOKE.WORK.WINDOW` works; `SMOKE.APIARY.FORAGE` works;
+  `SMOKE.HONEY.TAINT` works (with a rate bug); `SMOKE.POLLINATION.LINK` is
+  missing.
+- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
+  ("runtime not re-probed").
 
-**Technical result:** smoke affects bees, honey grade and forage; apiary labor is not restricted.
-**Economic result:** not re-probed; no fixed-seed profitability claim is made.
+## Findings by severity
 
-## Stages
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 3 |
 
-1. [Orientation](stage-1-orientation.md)
-2. [Work-window assessment](stage-2-work-window.md)
-3. [Forage restriction](stage-3-forage.md)
-4. [Honey taint](stage-4-honey-taint.md)
-5. [Wildfire events](stage-5-wildfire.md)
-6. [Grain-only smoke damage](stage-6-grain-only.md)
-7. [Profit](stage-7-profit.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
-## Cross-cutting documents
+## Index
 
+- [01-orientation.md](01-orientation.md) - stage 1: smoke/work-window/forage reads.
+- [02-work-window-assessment.md](02-work-window-assessment.md) - stage 2: restrictions.
+- [03-forage-restriction.md](03-forage-restriction.md) - stage 3: smoke to bee flight.
+- [04-honey-taint.md](04-honey-taint.md) - stage 4: smoke to honey grade.
+- [05-wildfire-events.md](05-wildfire-events.md) - stage 5: event to apiary signal.
+- [06-grain-only-smoke-damage.md](06-grain-only-smoke-damage.md) - stage 6: grain vs honey damage.
+- [07-profit.md](07-profit.md) - stage 7: does avoiding smoke pay?
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
-
-## Design docs read
-
-`lat.md/weather.md`, `lat.md/events-markets.md`, `lat.md/livestock.md` and the other non-test
-`lat.md` pages, plus the root `README.md`.

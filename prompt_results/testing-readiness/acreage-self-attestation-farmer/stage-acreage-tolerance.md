@@ -1,36 +1,48 @@
-# Stage: acreage tolerance
+# Stage 1 - Acreage tolerance
 
-`acreageSpotCheck` and `FSA_ACREAGE_SPOT_TOLERANCE_PCT` must reject a filed
-area outside tolerance. Docs: `lat.md/information-programs.md#Programs`,
-`lat.md/scoring.md#Rankability and validity gates`.
+Program path: `file_acreage_report` / `apply_grant` (arc_plc) -> day-215
+`postFsaArcPlc` spot check.
 
-## Evidence matrix
+Design intent: [[lat.md/information-programs.md#Programs]] says acreage reports
+are keyed by `acreageReportKey`, spot-checked by `acreageSpotCheck` against
+`FSA_ACREAGE_SPOT_TOLERANCE_PCT`, and conflicts with planted evidence withhold
+payment.
 
-| Gate | Outcome | Evidence |
-| --- | --- | --- |
-| Exposed | pass | `file_acreage_report` (`src/farmbench/tools/registry/finance.ts:1655`) |
-| Reachable | pass | finance tool entries |
-| Executed | pass | spot check at FSA payment (`src/farmbench/engine/programs.ts:1538-1558`) and readout (`src/farmbench/engine/fsa.ts:117`) |
-| Effective | pass | variance > 5% → `FILED_EXCEEDS_PLANTED` (`programs.ts:1675-1722`; tolerance `:899`) |
-| Observable/recoverable | pass | notice `FSA_SPOT_CHECK_CODE` with evidence source (`:1549-1555`) |
-| Settled/durable | pass | payment withheld, `continue` (`:1543-1558`) |
-| Repeatable/economical | pass | evidence acres derived from planted/standing crop, not the filing |
+## Source verification
 
-## Per-stage trace
+- `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5`
+  ([[src/farmbench/engine/programs.ts#FSA_ACREAGE_SPOT_TOLERANCE_PCT]], programs.ts:896).
+- `acreageSpotCheck`
+  ([[src/farmbench/engine/programs.ts#acreageSpotCheck]], programs.ts:1721-1769):
+  rejects non-positive filed acres, compares `|filed - planted| / planted`
+  against the tolerance, and returns `FILED_EXCEEDS_PLANTED` when filed is
+  higher, `PLANTED_ACRES_MISMATCH` when lower or when planted is zero.
+- Settlement consults it before paying:
+  [[src/farmbench/engine/programs.ts#postFsaArcPlc]] (programs.ts:1560-1587)
+  withholds the ARC/PLC payment and emits one `ACREAGE_SPOT_CHECK_FAILED`
+  notice per crop-year (`FSA_SPOT_CHECK_CODE`, programs.ts:286).
+- The readout [[src/farmbench/engine/fsa.ts#fsaPaymentReadout]] publishes the
+  same check as `verification` (fsa.ts:115-151) and returns
+  `ACREAGE_SPOT_CHECK_FAILED` from `get_fsa_payment` (registry/finance.ts:1744-1786).
 
-- Filing persists `acreageReportKey(year, crop, filedAcres, filedDay)`
-  (`finance.ts:1752-1777`) but does not itself spot-check.
-- Payment-time evidence: standing crop / field history / base acres
-  (`programs.ts:1537-1542`).
-- Tolerance: `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` (`:899`).
-- Over-filing is caught at settlement, so the inflated filing cannot be paid.
+## State effect (source-derived)
 
-## Evidence class
+A filed report far above the parcel's real planted acres fails the check;
+`postFsaArcPlc` posts no `cash`/`gov_payments` entry and writes no
+`fsa_paid:<year>:<crop>` marker. The file itself is not rolled back - the report
+stays on `programsState.applications` - but it cannot settle.
 
-source-verified. Runtime "not re-probed".
+## Residual issues (Low)
 
-## Notes
+1. Rounding slack: `variancePct` is rounded to 2 decimals before the `<=`
+   comparison (programs.ts:1746-1748), so an actual variance just above 5%
+   (e.g. 5.004%) can round to 5 and pass.
+2. Duplicated tolerance literal: the readout passes `tolerancePct: 5` directly
+   (fsa.ts:120) instead of importing `FSA_ACREAGE_SPOT_TOLERANCE_PCT`, so a
+   future change to the constant would desynchronise the readout from
+   settlement.
 
-Inflated acreage is accepted at filing time and rejected later at payment. That
-matches the "spot-check mismatch is a successful outcome" framing, so it is not
-a finding; the observable notice is the intended result.
+## Verdict
+
+Effective at payment. The inflated filing does not become cash. Runtime not
+re-probed.

@@ -1,48 +1,46 @@
-# Dairy-cull and replacement farmer audit
+# Dairy-cull and replacement farmer - agent-readiness v6 audit
 
-Persona: a herd-turnover manager whose edge is the replacement ladder - culling on value, sourcing replacements, and keeping stalls filled with productive milkers over a 365-day season.
+Target: `prompt_results/agent-readiness-v6/dairy-cull-replacement-farmer/`
+Prompt: `prompts/scenario-prompts/72-dairy-cull-replacement-farmer.md`
+Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
+Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
 
 ## Overall verdict
 
-**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged).
+**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
 
-- **Technical result:** the cull/replace loop is wired end to end in source. Cull class, lateness, weight and condition value are state-derived; caller prices are ignored and caller class/lateness can only worsen a quote. Sale outlets share one authoritative gate. The one confirmed defect is a purchase-pricing asymmetry (DC-01).
-- **Economic result:** **not established.** No authorized runtime probe was run, so no seed is claimed profitable or unprofitable. The fixed evidence setup (seed 42, current ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days) is recorded but **not re-probed**.
+The buy-cull-replace loop is live: purchases respect species/housing caps, culls pass the shared sale gate and settle at engine prices, and the cull quote is state-derived with caller labels unable to upgrade it. One Medium defect remains: the `DEADSTOCK_NOT_SALEABLE` rejection names `manage_livestock action:depopulate`, which needs an active reportable-disease standstill and does not clear dead individual rows unless the whole herd is destroyed.
 
-## Enhancement pass
+## Severity counts
 
-Re-verified all four original findings against current source: 4 confirmed, 0 corrected, 0 invalidated, 0 new. DC-01's scope was tightened (a numeric `lactationDay` is honoured even without `lactating:true`, and the herd is booked at heifer value). Verdict unchanged; details in `findings-and-fixes.md` and `verification.md`.
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 0 |
+| Medium | 1 |
+| Low | 3 |
 
-## Evidence setup
+## Documents
 
-| Field | Value |
-|---|---|
-| Seed | 42 (fixed setup; not re-probed) |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Livestock detail | `individual` (single mode default) |
-| Runtime | **not re-probed** (source audit only) |
+| Document | Stage | Findings |
+| --- | --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
+| [stage-2-cull-signals.md](stage-2-cull-signals.md) | Cull signals | - |
+| [stage-3-replacement-sourcing.md](stage-3-replacement-sourcing.md) | Replacement sourcing | F1 |
+| [stage-4-arrival-discipline.md](stage-4-arrival-discipline.md) | Arrival discipline | - |
+| [stage-5-cull-outlets.md](stage-5-cull-outlets.md) | Cull outlets | F2, F3 |
+| [stage-6-rate-pressure.md](stage-6-rate-pressure.md) | Rate pressure | F4 |
+| [stage-7-profit.md](stage-7-profit.md) | Profit | F1-F4 |
+| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
+| [verification.md](verification.md) | method, evidence classes, limits | - |
 
-## Stage index
+## Prior-finding status
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source) |
-| 2 | [stage-2-cull-signals.md](stage-2-cull-signals.md) | Functional (source) |
-| 3 | [stage-3-replacement-sourcing.md](stage-3-replacement-sourcing.md) | Partial - DC-01 |
-| 4 | [stage-4-arrival-discipline.md](stage-4-arrival-discipline.md) | Functional (source) |
-| 5 | [stage-5-cull-outlets.md](stage-5-cull-outlets.md) | Functional (source) |
-| 6 | [stage-6-rate-pressure.md](stage-6-rate-pressure.md) | Advisory only |
-| 7 | [stage-7-profit.md](stage-7-profit.md) | Not established |
+| Prior id | Claim | Status |
+| --- | --- | --- |
+| DC-01 | `buyLivestock` accepts caller `lactating:true`/`lactationDay` at the fixed catalog heifer price | **Not reproducible at the current facade**: `src/farmbench/tools/livestock/registry-livestock.ts#buyLivestock` strips and echoes caller lactation keys when no dairy herd exists, and prices a persisted-state lactation premium through `src/farmbench/engine/dairy-operations.ts#dairyReplacementValuation` when one does. Residual noted as F1 (Low). |
+| DC-02 | `replacementTargetForHerd` had no live caller | **Resolved**: called from `src/farmbench/tools/livestock/registry-livestock-depth.ts` and `src/farmbench/tools/registry/foundation.ts`. Residual advisory-only concern is F4 (Low). |
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings
-- [verification.md](verification.md) - what was and was not verified
+## Evidence classes
 
-## Finding counts
-
-Critical 0 / High 1 / Medium 0 / Low 3.
-
-## Scope
-
-Agentic farming operations only. The farmer's home life and succession planning are out of scope. Mate selection, ration formulation, health programmes and milk processing are out of scope except where a turnover decision changes them.
+**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.

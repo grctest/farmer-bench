@@ -1,72 +1,55 @@
 # Verification
 
-## Fixed setup
+## Evidence setup
 
-Seed 1 and seed 2, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime
-**not re-probed** (no dispatcher probe authorized; no provider, test runner, check chain or `lat` CLI was run).
+- Seeds: 1 and 2. Ruleset: `realism_v1`. Opening: canonical standard.
+  Horizon: 365 days.
+- Runtime: **not re-probed**. No `bun test`, no check chain, no model provider.
+  Evidence class: `source-verified` only.
+- No file outside this target folder was modified.
 
-## What was verified (source-verified)
+## What was verified (source)
 
-- One `GridWorld` (and thus one `RollupCache`) per session:
-  [[src/farmbench/runner/dispatcher.ts#createSession]] line 399; [[src/farmbench/engine/spatial/grid-tick.ts#createGridWorld]].
-- Unique cache scope and scope-prefixed zone key:
-  [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache]],
-  [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#zoneKeyFor]].
-- Dirty invalidation at the end of every grid tick:
-  [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]] lines 1269-1272.
-- Session snapshot restore clears the roll-up entries:
-  [[src/farmbench/runner/session-snapshot.ts]] line 147.
-- Per-session dispatcher caches (`snapshotCache`, `toolNameCache`, `idempotency`) and stateless
-  [[src/farmbench/core/canonical.ts#canonicalHash]].
-- Pure archive comparison: [[src/farmbench/validity/bundles.ts#compareRunArchives]],
-  [[src/farmbench/validity/bundles.ts#detectAdapterDrift]].
+- Per-world grid truth and cache: `spatial/grid-tick.ts#createGridWorld:310-318`,
+  `resolveStore:324-329`; `parallel/rollup-cache.ts#createRollupCache:57-77`,
+  `zoneKeyFor:138-164`, `cachedZoneMean:166-182`, `gridIdentityFor:124-136`.
+- Dirty invalidation: `grid-tick.ts:1352-1356`,
+  `scheduler/index.ts:1169`, `rollup-cache.ts#markRollupDirty:92-101`,
+  `#notifyZoneCommits:223-229`.
+- Session caches: `runner/dispatcher.ts:547-556`, `660-690`, `1635-1665`;
+  `runner/session-commit.ts:27-59`, `session-snapshot.ts:54-63`.
+- Registry memoization: `catalog/loader.ts:145`, `182-198`, `202-219`, `324`;
+  `catalog/validate.ts:20`; `runner/tool-validation.ts:51`;
+  `tools/input-schema-fallbacks.ts:688`, `701-718`;
+  `engine/enabling-tool-integrity.ts:93-131`; `engine/facade.ts:42`, `319-329`;
+  `persistence/statement-cache.ts`.
+- RNG caches: `core/rng.ts:126`, `140-199`, `174`, `201-257`, eviction
+  `245-252`.
+- Canonical cache: `core/canonical.ts:16`, `39-46`, `120-131`.
+- The shared global: `engine/machinery-system.ts:129-141`, `264`, `896-917`.
+- Unpruned registry: `rollup-cache.ts:49-54`, `71-78`.
+- Unbounded promise cache: `runner/scenario-library.ts:849-865`.
 
-## What was NOT verified
+## What was not verified
 
-- No interleaved two-session run was executed; isolation is proven from source structure, not observed values.
-- Actual hash equality for identical seeds and divergence for different seeds (needs a run).
-- Behavior across worker threads (each thread has its own module instance; not exercised).
+- No two sessions were run interleaved at runtime; isolation conclusions come
+  from key construction and object ownership.
+- The equipment-view overwrite was not observed; it follows from the global
+  write at system construction and the catalog-keyed system cache.
+- No memory growth was measured.
 
-## rg / grep queries used
+## Search queries used
 
-- `globalRollupCache|cachedZoneMean|cachedFieldRollup|markRollupDirty|notifyZoneCommits|createRollupCache|rollupCache`
-  over `src/farmbench` (`*.ts`) -> 40 matches.
-- `createGridWorld|gridWorld:` in `src/farmbench/runner` -> dispatcher.ts:399.
-- `Cache|cache` in `src/farmbench/runner/dispatcher.ts` -> 85 matches (all per-session or identity-keyed).
-- `cachedFieldRollup` -> definition only (no caller).
+- `rg -n "^let |^const .*new Map|^const .*new Set|new WeakMap" src/farmbench/engine src/farmbench/runner src/farmbench/core src/farmbench/tools src/farmbench/persistence src/farmbench/catalog`
+- `rg -n "globalRollupCache|cachedZoneMean\\(" src/farmbench`
+- `rg -n "markRollupDirty|notifyZoneCommits" src/farmbench`
+- `rg -n "activeEquipmentView|registerEquipmentView" src/farmbench`
+- `rg -n "Cache\\b" src/farmbench/engine src/farmbench/runner src/farmbench/core`
+- `rg -n "structuredClone|catalogHash" src/farmbench/engine/facade.ts`
 
 ## Evidence summary
 
-| Claim | Class | Location |
-|---|---|---|
-| Per-session grid world | source-verified | dispatcher.ts:399 |
-| Unique scope in key | source-verified | rollup-cache.ts:117-125 |
-| Every-tick invalidation | source-verified | grid-tick.ts:1269 |
-| Restore clears cache | source-verified | session-snapshot.ts:147 |
-| Global singleton fixed scope | source-verified | rollup-cache.ts:188 |
-| Process-wide invalidation | source-verified | rollup-cache.ts:196-200 |
-| Pure archive comparison | source-verified | bundles.ts:29 |
-
-No committed-artifact or runtime-probed evidence was available for this prompt.
-
-## Enhancement pass
-
-- Re-verified: per-session `GridWorld` (`dispatcher.ts:399,1446-1447`), unique scope and
-  key shape (`rollup-cache.ts:54-67,117-125`), global singleton (`rollup-cache.ts:188`),
-  process-wide `notifyZoneCommits` (`rollup-cache.ts:196-200`; caller
-  `scheduler/index.ts:1096`), unpruned WeakRef registry (`rollup-cache.ts:49,65,70-77`),
-  every-tick invalidation (`grid-tick.ts:1269-1272`), batch restore cache clear
-  (`session-snapshot.ts:145-150`).
-- Newly verified: `lastGridTickStats` is module-global (`grid-tick.ts:274,1273`) and is
-  read into `get_grid_status` output (`grid.ts:95,104-120`) - NEW-01.
-- Corrected: `cachedFieldRollup` is exercised by
-  `tests/unit/parallel-rollup-cache.test.ts:16,97,108`, not "only in its own module";
-  it still has no production caller.
-- Improved fix: CS-2 requires threading `rollupCache` through
-  `SchedulerSystemOptions` (`scheduler/index.ts:2069-2076`) from
-  `createStandardSystems` (`systems.ts:172-184`), because the scheduler has no session
-  reference (`scheduler/index.ts:190-195`).
-- Not re-verified: an actual interleaved two-session run, hash equality/divergence, or
-  worker-thread behavior. Runtime not re-probed.
-- Evidence classes: source-verified only. Counts: confirmed 4, corrected 1,
-  invalidated 0, new 1.
+All seed-scoped caches are correctly keyed and bounded; grid truth and roll-up
+means are per world. One catalog-scoped mutable global is shared across sessions,
+plus two legacy/registry growth issues and one unbounded promise cache.
+Verdict: **Mostly isolated** - Medium 1, Low 3.

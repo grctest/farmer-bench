@@ -1,32 +1,29 @@
 # Stage 6 - Postharvest interaction
 
-Raw-lot quality reaches the cheese batch only through the consumed lot's booked value; the finished grade is the fixed line profile, not the raw lot's grade. The postharvest processing window is a capacity-ledger retention window, not a gate on feeding a batch.
+**Prompt claim.** Verify the raw lot's quality and any postharvest line (`wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7`) feed the batch rather than a caller label.
+
+**Stage verdict: Partial - the raw lot's value feeds the batch, its quality does not; the postharvest chain is not applicable to a milk input.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Raw quality reaches batch | output value = consumed lot value + cost; consumed value is the lot's persisted `valueCents` | `value-added-processing.md` stage 3; `value-added-processing.ts:761-773` | source-verified |
-| Raw grade reaches batch | **not propagated**: output grade is `profile.grade` (`artisan`) for non-flower lots | `value-added-processing.ts:844-850` | source-verified |
-| Postharvest lines | separate family `wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, `flower_grading` | `src/farmbench/engine/postharvest.ts:45-101` | source-verified |
-| Graded raw lot accepted | graded crop lot keeps its crop `productId`, so it maps to `produce` and is accepted by canning/freezing; cheese/butter need `milk` | `value-added-processing.ts:246-255`, `:644-653` | source-verified |
-| Postharvest premium | graded lot books the packhouse premium into `valueCents`, which flows into the batch | `postharvest.ts` `processHarvestLot`; `value-added-processing.ts:764-773` | source-verified |
-| Processing window | `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` used only to prune `processedKg` day keys | `postharvest.ts:167`, `:294-321` | source-verified |
-| Window is not a batch gate | `processValueAddedBatch` never reads the window or the postharvest seam | `value-added-processing.ts:619-915` | source-verified |
-| NAV once | line counted once via structures; finished lot via inventory | `scoring.ts:565-590` | source-verified |
+| Postharvest line ids are published | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES` (`:45-102`) | source-verified | PASS (exists) |
+| Processing window is 7 days for capacity counters | `#POSTHARVEST_PROCESSING_WINDOW_DAYS` (`:167`), used by `pruneProcessedDays` (`:294-330`) | source-verified | PASS |
+| Graded lots carry a dated life | `#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` (`:185`), stamped at `:590-593` | source-verified | PASS - a separate 7-day shelf life from the 7-day capacity window |
+| A postharvest line can pre-process milk | `flower_grading` requires a flower lot (`:445-447`); other lines accept weight units through `lotQuantityKg` (`:448-452`) | source-verified | NOT APPLICABLE - milk is a livestock product, not a harvested crop lot; the cheese batch consumes the raw milk lot directly |
+| Raw lot quality feeds the batch | `processValueAddedBatch` reads quantity, unit, productId, valueCents, source herd - never `grade`, `milkFatPct`, `milkProteinPct`, `scc` or `netPriceMultiplier` (`value-added-processing.ts:735-782`, `:890-910`) | source-verified | FAIL - CL-04 |
+| Raw lot value feeds the batch | `consumedValueCents` from `source.valueCents` (`:868-877`) | source-verified | PASS |
+| Caller label cannot feed the batch | tool echoes `grade`/price keys as ignored (`tools/registry/value-added-processing.ts:149-154`) | source-verified | PASS |
+| Graded postharvest lots cannot be re-processed by the bench | `processHarvestLot` refuses `gradedAtYearIndex`/`sourceLotId`/`processedFromLotId` (`postharvest.ts:452-470`) | source-verified | PASS |
 
 ## Trace
 
-- Interaction path: postharvest lines grade a crop lot (`processHarvestLot`), increasing its persisted value; a later `process_value_added_batch` consumes that lot and capitalises its value into the finished lot.
-- For cheese specifically, the raw input is `milk`, which comes from the dairy enterprise, not from a postharvest line. Postharvest lines only matter for produce-based lines (canning, freezing) or as a general quality source.
-- Observation: lineage rows link source lot to output lot (`observe.ts:2622-2648`).
-- Persisted state: `processedFromLotId` on the finished lot (`value-added-processing.ts:854`).
+For cheese the only in-scope interaction is the raw lot that the batch draws. A milk lot is minted by `manage_livestock collect` with `unit: 'kg'` (`registry-livestock.ts:1596-1606`, `:1921-1932`) and carries persisted milk quality (`grade`, `milkFatPct`, `milkProteinPct`, `scc`, `netPriceMultiplier`, `:2028-2065`). `processValueAddedBatch` ignores every one of those fields: the finished lot's grade is always `PROCESSING_LINES.cheese.grade` = `artisan` (`value-added-processing.ts:949-954`), and the register price is flat 8,500c/kg. Two milks of materially different quality therefore produce identical finished goods at identical prices; only the input cost differs (and the input cost itself is booked at catalog value, not at the component/SCC-adjusted settlement value, `registry-livestock.ts:1775-1781`).
+
+The postharvest chain (`wash_pack` ...) applies to harvested produce and ornamental lots, not to milk, so its quality premiums cannot reach a cheese batch. It is documented here for completeness only.
 
 ## Findings
 
-- **F-CHEESE-03 (Medium):** raw grade/quality is not carried to the finished lot. A graded `A` raw lot and an ungraded raw lot of equal value produce identical `artisan` cheese; only value differs. If the design intends grade to propagate, `processValueAddedBatch` should derive the finished grade from `source.grade`/storage quality rather than `profile.grade`.
-- **F-CHEESE-05 (Low):** the prompt's premise that `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` gates batch input is inaccurate; it is the `processedKg` retention window (`postharvest.ts:162-177`, `:294-321`).
-
-## Stage verdict
-
-Partially functional: value-based interaction is real; grade-based interaction is absent; the window premise is wrong.
+- CL-04 (Medium): raw-lot milk quality is not propagated to the finished lot or its price.
+- CL-09 (Low): raw lots carry `origin.herdId`, not `sourceHerdId`; `lotSourceHerdIds` exists but is unused by the processing path.

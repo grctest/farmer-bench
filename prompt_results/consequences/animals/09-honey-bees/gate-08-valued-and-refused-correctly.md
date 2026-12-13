@@ -1,18 +1,18 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Honey and hive outlets must consume the same grade, taint, residue, withdrawal and standing truth;
-no premium relabel or weaker outlet bypass.
+**Verdict: partial (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Honey grading | `honeyGrade` (apiper-quality.ts:128-180) -> A/B/C/processing multipliers 1/0.9/0.72/0.4; smoke taint and residue drive processing/C. `honeyGradeFromHiveState` derives from persisted state, not caller labels (691-709). |
-| Declared grade never trusted | Sale handler uses state grade; a caller `honeyGrade` label may only lower it (registry-livestock-sales.ts:194-206). |
-| Buyer gate | `buyerChannelGate` suspends sale on `suspended` standing (apiary-quality.ts:963-993); used by honey sale (registry-livestock-sales.ts:1004). |
-| Withdrawal | `livestockLotWithdrawalBlock` explicitly skips honey_extracted (livestock-sale-gate.ts:238), so apiary withdrawal is enforced by the apiary harvest/treatment path instead. |
-| Hive sale | `sellHiveColony` refuses population 0 and health < 50 (distressed) but prices at raw book value (bees.ts:1952-1988). |
-| Relabel bypass | Caller-declared grade cannot raise the lot; see above. |
+| Truth | Outlets | Behaviour | Source |
+|---|---|---|---|
+| Honey grade (A/B/C/processing) | honey sale | `GRADE_MULTIPLIERS` (A 1, B 0.9, C 0.72, processing 0.4) via `gradeMultiplier`, catalog base price | `apiary-quality.ts#honeyGrade`; `market-sale-paths.ts#gradeMultiplier` |
+| Residue violation | honey grade and buyer standing | grade `processing`; suspended standing blocks every channel | `honeyGrade`; `buyerChannelGate` |
+| Smoke taint | honey grade | ≥25% → processing; A→C above 8; A→B above 0; B→C above 8 | `honeyGrade` |
+| Moisture / purity | honey grade | A ≤18.6 & purity ≥90; B ≤20 & ≥80; C ≤22; else processing | `honeyGrade` |
+| Buyer standing | honey channel | premium/discount multiplier; suspended → `BUYER_SUSPENDED` | `apiary-quality.ts#buyerStandingPriceMultiplier`, `#buyerChannelGate` |
+| Channel capacity | honey channel | `BUYER_CHANNEL_CAP` partial-clears the lot | `buyerChannelGate` |
+| Honey withdrawal | harvest | harvest refused while `honeyWithdrawalUntilTick` is in the future | `registry-apiary-harvest.ts` (:101-120) |
+| Hive grade / taint / residue / queen / standing / withdrawal | hive sale | **not consumed**: sale pays full `entry.valueCents` if population > 0 and health ≥ 50 | `bees.ts#sellHiveColony` (:2101-2169) |
+| Dead colony | hive sale / disposal | sale refused `NO_LIVE_COLONY`; disposal writes off value | `bees.ts#disposeColony` (:2037) |
+| Reserved colony | both exits | `CONTRACT_REVIEW_REQUIRED` with cancel enabling tool | `bees.ts#disposeColony`, `#sellHiveColony` |
 
-## Verdict: Partially functional
-Honey outlets share one persisted grade/standing truth and reject caller grade inflation. The hive
-outlet does not consume taint/mite/residue in its price (B1), so a premium relabel of a colony is
-possible through resale even though the honey path is guarded.
+The gap: hive resale bypasses the honey grade, taint, residue, queen, buyer-standing and withdrawal truth (HB-01). Every other outlet consumes the same graded honey truth. Evidence class: source-verified; no runtime probe.

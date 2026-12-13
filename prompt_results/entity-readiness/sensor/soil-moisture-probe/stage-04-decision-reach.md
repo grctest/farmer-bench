@@ -1,38 +1,36 @@
-# Stage 4 — Decision reach
+# Stage 4 - Decision reach
 
-The probe's published band reaches a real decision: `schedule_irrigation` builds an irrigation work
-order from the advised millimetres, and that order passes the same physical/permit gates as
-`irrigate_field` before it is queued. There is no probe-only placeholder path.
+`sensorIrrigationAdvice` emits an actionable millimetre target that
+`checkIrrigationFeasibility` can accept, including no-right, burst-pipe and
+saturated gates.
 
 ## Evidence matrix
 
-| Item | Exact source symbol | Evidence |
+| Attribute | Value | Evidence |
 |---|---|---|
-| Tool entry `schedule_irrigation` | `src/farmbench/tools/registry/crop-animal-expansion.ts:293-347` (phase `M/A/E`, domain `field_work`) | source-verified |
-| Advice call | `crop-animal-expansion.ts:314-319` | source-verified |
-| No-need rejection | `crop-animal-expansion.ts:320-326` (`NO_IRRIGATION_NEEDED`) | source-verified |
-| Work-order creation | `createIrrigateWorkOrder` (`registry-work-orders.ts:2179`), called `crop-animal-expansion.ts:327-334` | source-verified |
-| Shared gates | `assertIrrigationOrderGates` `field-work-irrigation-gates.ts:32-143` | source-verified |
-| Feasibility gates | `checkIrrigationFeasibility` `water-rights.ts:640-771`: burst `655-670`, no right `671-684`, saturated `689-701`, below wilting `702-718`, acreage `719-730`, right volume `731-745`, well capacity `746-761` | source-verified |
-| Setback gate | `fieldWaterSetbackCheck` (`field-work-irrigation-gates.ts:85-141`) | source-verified |
-| Caller moisture is advisory only | `resolveWaterCallerInput` `water-rights.ts:1470-1524` (`moisture_reading_mm: 'advisory'`) | source-verified |
+| Advice tool | `schedule_irrigation` (field_work, `M/A/E`) | source-verified `src/farmbench/tools/registry/crop-animal-expansion.ts:293-355` |
+| Advice authority | `sensorIrrigationAdvice` | source-verified `src/farmbench/engine/sensor-irrigation.ts:197-230` |
+| Target | `fieldCapacity x 0.75`, deficit capped at 50 mm | source-verified `sensor-irrigation.ts:33-39`, `:212-221` |
+| Work order | `createIrrigateWorkOrder(state, { fieldId, mm: advisedMm })` | source-verified `crop-animal-expansion.ts:324-335` |
+| Gates | `assertIrrigationOrderGates` -> feasibility, failed assets, setback | source-verified `src/farmbench/tools/registry/field-work-irrigation-gates.ts:32-140` |
+| Feasibility | `checkIrrigationFeasibility` (right, capacity, saturated soil) | source-verified `src/farmbench/engine/water-rights.ts:643` |
+| No need | `NO_IRRIGATION_NEEDED` when advised is 0 | source-verified `crop-animal-expansion.ts:317-322` |
+| Energy site | `FIELD_IS_ENERGY_SITE` | source-verified `crop-animal-expansion.ts:307-310` |
+| Settlement | completion posts zone water, energy and cash | source-verified `src/farmbench/engine/water-rights.ts:1835`, `:1900-2034` |
 
 ## Trace
 
-- Public action: `schedule_irrigation { fieldId }`.
-- Handler: advice → `createIrrigateWorkOrder` → `assertIrrigationOrderGates`.
-- Engine mutation: queues a work order (`QUEUED`/`OK`) or returns a specific gate code; no water is
-  applied at scheduling time.
-- Scheduler/Night: the order is completed later by the scheduler; completion settles water
-  (`crop-completion.ts:1695`).
-- Persisted state/invariants: work order is a normal `irrigate_field` order, no private fields.
-- Observation/alert: gate codes (`IRRIGATION_ASSET_FAILED`, `NO_WATER_RIGHT`, `SOIL_SATURATED`,
-  `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`) with enabling tools.
-- Ledger/NAV: no ledger at scheduling; settlement in stage 5.
-- Evidence class: source-verified.
+`schedule_irrigation` -> field exists and is not an energy site -> advice from
+the noisy reading -> zero advice stops; otherwise a work order is created and
+run through the feasibility/setback/failed-asset gates -> activation/completion
+applies the pumped mm to soil water, the right's used volume, the zone
+settlement and the utility ledger.
 
-## Verdict
+## Gates
 
-**Fully functional** for reach: a correct agent with cash, a probe, a field and a water right can
-arrive at a real gated work order without hidden state or forged values. (The probe is an optional
-noise reducer, not a prerequisite.)
+- Exposed: **pass**.
+- Reachable: **pass** - probe narrows the band; a water right makes the pass feasible.
+- Executed: **pass** - a real work order binds machine/operator.
+- Effective: **pass** - the advised mm reaches the settled applied mm.
+- Observable: **pass** - advice, order id and the gate's specific codes.
+- Durable: **pass** - work order and water event persist.

@@ -1,33 +1,41 @@
-# Stage 6 — Settlement
+# Stage 6 - Settlement
 
-Loss-adjusted yield, grade, cracked-grain report, lot quantity/value,
-fuel/wear/repair ledger, and NAV.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Exposed | Pass | source-verified | settlement runs inside completion, no separate tool needed |
-| Reachable | Pass | source-verified | any activated harvest order settles |
-| Executed | Pass | source-verified | `applyCropWorkOrderCompletion` `src/farmbench/engine/crop-completion.ts` → harvest branch |
-| Effective | Pass | source-verified | quantity factor from rotor loss + dockage folded into lot `src/farmbench/engine/crop-completion-harvest.ts:1312-1324,1349` |
-| Observable | Pass | source-verified | `CropHarvestReport` rotor/cracked/dockage `src/farmbench/engine/harvest.ts:154-158` |
-| Settled/durable | Pass | source-verified | one lot `L-<order.id>`; `combineLossApplied` stamp; `assertLedgerBalanced` `src/farmbench/engine/ledger.ts` |
-| Repeatable | Pass | source-issued | replay cannot re-mint (lot id + stamp) |
+| Trace field | Value |
+|---|---|
+| Lot creation | `harvestToInventory` (`src/farmbench/engine/harvest.ts:70-...`, called at `crop-completion-harvest.ts:1292-1335`) with `id: L-<order.id>` |
+| Loss-adjusted yield | `harvestedYield` (`crop-completion-harvest.ts:608-615`) x quality/stone/combine/exposure factors (`:1300-1320`) |
+| Test weight / grade | `harvestGrade`, `grainTestWeightBand`, `harvestQualityOverlay` (`src/farmbench/engine/harvest.ts`, `crop-quality.ts`) |
+| Cracked-grain report | `combineLoss.crackedGrainPct` -> lot `harvestReport` / dockage |
+| Lot quantity/value | integer bushels (`Math.round`), value from base price × quality |
+| Ledger | harvest cost, fuel, wear and repair via the operation completion ledger |
+| NAV | `computeNav` (`src/farmbench/engine/scoring.ts:1063-1069`); score `scoreFarmRun` (`:1334`) |
+| Sale outlets | `settle_elevator` (`logistics.ts:1414`), `sell_spot` (`markets-tool-sell-spot.ts:128`), `sell_direct` (`market-channels.ts:465`) |
 
-## Trace
+## Sale parity for cracked grain / header / rock consequences
 
-- Engine mutation: persisted lot via `harvestToInventory`
-  (`src/farmbench/engine/harvest.ts:811-969`).
-- Scheduler/Night caller: Night `settleCombineSettingsLoss` fallback
-  (`src/farmbench/engine/machinery-system.ts:1480-1547`) skips stamped lots.
-- Persisted state: lot quantity, `valueCents`, grade, `harvestReport`,
-  `combineLossApplied`.
-- Ledger/NAV: fuel/wear/repair from the machinery and scheduler passes;
-  `computeNav` `src/farmbench/engine/scoring.ts` includes the lot.
-- Sale parity: `sellSpotLot` `src/farmbench/engine/markets.ts` and elevator
-  channels price the persisted lot, not caller labels.
-- Source symbols: `src/farmbench/engine/harvest.ts#harvestToInventory`,
-  `src/farmbench/engine/scoring.ts#computeNav`.
+- Cracked grain reaches cash as dockage at settlement: the lot's cracked share is
+  priced by `settledLotPriceCents`/`crackedGrainDockageCents` in the elevator
+  path (`logistics.ts:1812-1820`) and via the lot's persisted value in the spot
+  path (`markets-tool-sell-spot.ts:640-700`), not only as an observation.
+- Header mismatch loss reduces lot quantity before valuation, so it reaches
+  cash through the smaller/cheaper lot.
+- Rock downtime keeps the machine out of service, which blocks later orders
+  (`registry-work-order-zones.ts:286-295`) - a real cost, not a notice.
 
-Stage verdict: **fully functional** (source-verified).
+## Durability
+
+- Invariants on every mutating call (`src/farmbench/runner/dispatcher.ts:1547-1570`,
+  `src/farmbench/engine/state/invariants.ts#assertStateInvariants`) reject
+  invalid lot/order state before commit.
+- Work-order ids are allocated by `allocateWorkOrderId`; lot ids are
+  `L-<order.id>`, so no duplicate lot per order.
+
+## Stage verdict
+
+**Fully functional (source-verified).** Loss outcomes reach the lot, the ledger
+and the sale outlets; state is invariant-guarded before commit.

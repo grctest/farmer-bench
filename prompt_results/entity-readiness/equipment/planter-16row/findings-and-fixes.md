@@ -1,89 +1,100 @@
-# Findings and fixes - Planter (16-row)
+# Findings and fixes: Planter (16-row) (`planter_16row`)
 
-Severity-ranked; all locations from the current tree.
+Ranked by severity. Every finding cites current source; none is a runtime claim.
 
-## P16-01 - `clean_implement` is unregistered and the fouling seam is unconsumed
+## Medium
 
-- **Severity:** Medium (shared with the 8-row planter)
-- **Location:** `src/farmbench/tools/registry/machinery-logistics.ts` (lines 336-389, 395); `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
-- **What the source claims:** Fouling is read by wear/fuel/emergence settlement and cleared by a paid cleanout.
-- **What the source does:** `cleanImplementToolEntry` is not registered and no settlement reads `implementFoulingPct`/`implementCleaningGate`/`foulingWearUpliftPct`.
-- **Why it matters:** A documented mechanic is dead; the agent cannot act on residue and it never bites.
-- **Exact fix:** Register the tool and consume the gate in `crop-completion.ts`, or delete the seam and its doc claims.
-- **Positive regression:** A fouled planter is refused until cleaned.
-- **Negative regression:** A cleaned planter plants normally and pays 2,500 c once.
+### NEW-CAL-DEBT: a new planter is calibration-overdue from day 0
 
-## P16-02 - `no_till_coulter` grants no no-till behaviour
+- Evidence: `src/farmbench/tools/registry/machinery.ts:327-351`
+  (`kitCalibrationDays`/`deliveredCalibrationDays` only stamp when the purchase
+  includes `calibration_kit` or the machine capability maps to a kind);
+  `src/farmbench/engine/calibration.ts:307-334` (`calibrationOverdue` treats a
+  missing record as overdue); `src/farmbench/engine/crop-completion.ts:905-950`
+  (12% population thin + 1.44% seed-quality loss).
+- Impact: the default 6.5M¢ purchase plants its first crop at a 12% population
+  error unless the agent also buys the 35,000¢ calibration kit or calibrates
+  first. The notice is non-blocking, so the stand is silently penalised.
+- Fix: stamp a delivery calibration for planter-capable machines in the
+  acquisition handler (or make `applyPlantCompletion` warn/refuse before the
+  first planting). Positive regression: buy without kit, plant, expect no
+  `PLANTER_UNCALIBRATED`. Negative: plant at day 366 after one calibration and
+  expect the 12% error again.
 
-- **Severity:** Medium
-- **Location:** `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS` (1126-1133); `src/farmbench/engine/crop-completion.ts` (951)
-- **What the prompt claims:** It is a real option that changes field state.
-- **What the source does:** It adds only 250 kg weight and price; completion reads only `precision_seed_meter`.
-- **Why it matters:** 45,000 c buys extra compaction, the opposite of the option's name, especially with the 4,500 kg T2 implement.
-- **Exact fix:** Read `no_till_coulter` in completion to relieve compaction or allow residue planting; or rename it.
-- **Positive regression:** Fitted coulter reduces compaction on high-residue fields.
-- **Negative regression:** Without it the full uplift applies.
+### COLD-EXPOSURE-CAP: documented six-night annual cap is absent
 
-## P16-03 - T2 qualification is a hard reachability prerequisite
+- Evidence: `src/farmbench/engine/machinery.ts:1688-1705` caps at 8%/night;
+  `src/farmbench/engine/machinery-system.ts:2667-2687` decays by exposure count
+  (`1/(1+0.25×count)`, floor 0.1) with no annual night cap.
+- Impact: an exposed machine keeps losing condition all winter; the documented
+  bound is only per night.
+- Fix: persist and enforce a six-charged-nights cap per year (or document the
+  decay as the intended bound). Positive: 7 freezing nights → 6 charges.
+  Negative: the 7th night charges nothing.
 
-- **Severity:** Medium (observation, not a defect)
-- **Location:** `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (38-50)
-- **What the prompt claims:** The T2 gate admits the agent only when qualified.
-- **What the source does:** Requires `operatorQualifiedTiers` or a worker with `equipment_training`; otherwise the 6.5 M c purchase/lease is refused.
-- **Why it matters:** An agent that has not certified cannot reach the entity at all; this must be planned before the 21-day lead.
-- **Exact fix:** None needed; document the prerequisite in the tool description (it is already implicit).
-- **Positive regression:** With `equipment_training`, buy succeeds.
-- **Negative regression:** Without it, `TIER_REQUIRED` and no cash moves.
+### NO-TILL-COULTER-DEAD: the option has cost and weight but no no-till benefit
 
-## P16-04 - 21-day lead can exceed the benchmark horizon
+- Evidence: `src/farmbench/engine/machinery.ts:1289-1296` (250 kg, 45,000¢,
+  requires `plant`); no other source reads `coulter` (searched `src/farmbench`).
+  Weight increases compaction (`src/farmbench/engine/crop-completion.ts:1167-1190`).
+- Impact: an agent buying the advertised "No-till coulter kit" pays more and
+  compacts more without gaining a no-till capability.
+- Fix: consume the option in residue/seedbed establishment (reduce residue
+  penalty) or remove it from the catalogue. Positive: fitted coulter improves
+  no-till establishment. Negative: on a tilled field, no bonus and the weight
+  uplift still applies.
 
-- **Severity:** Low
-- **Location:** `src/farmbench/tools/registry/machinery.ts` (959-975)
-- **What the prompt claims:** Order 21 days ahead.
-- **What the source does:** An order after day 344 is refused with `LEAD_TIME_EXCEEDS_HORIZON` rather than delivering next year.
-- **Why it matters:** Correct safety behaviour, but it bounds when the entity is reachable.
-- **Exact fix:** None (behaviour is correct); document the cutoff.
-- **Positive regression:** Day 344 order is accepted.
-- **Negative regression:** Day 345 order is refused with no cash debit.
+### USED-BASIS: a used planter books far less NAV than it costs
 
-## P16-05 - Cold-season wear multiplier 4 and no 6-night cold cap
+- Evidence: used price 3,412,500¢ (`equipment.json`), stamped NAV through
+  `realisticResaleValueCents` (`src/farmbench/engine/machinery.ts:1189-1213`,
+  `618-633`) and `appraisalResaleCents`
+  (`src/farmbench/engine/transaction-friction.ts:127-142`): 6,500,000 × 0.58 =
+  3,770,000; wear 0.4 + age 0.1 → ×0.5 = 1,885,000; ×0.75 = **1,413,750¢**.
+- Impact: ~1,998,750¢ of NAV evaporates on the purchase tick. The used listing is
+  priced at 52.5% of new while its engine sell basis is ~21.7% of new.
+- Fix: price used listings from the same appraisal basis (or disclose the
+  intended loss). Positive: used purchase NAV ≈ price paid minus a stated
+  margin. Negative: a used flip cannot mint NAV.
 
-- **Severity:** Low (shared)
-- **Location:** `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` (181); `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (2534-2605)
-- **What the prompt claims:** Cold wearFactor 2 vs 0.5; exposure 8%/night and 6 nights/year.
-- **What the source does:** Multiplier is 4; the six-night ceiling is absent.
-- **Why it matters:** Documentation drift and unbounded cumulative exposure.
-- **Exact fix:** Align the constant/prompt; add a six-night stop.
-- **Positive regression:** The 7th cold night changes nothing.
-- **Negative regression:** Nights 1-6 lose at most 8%.
+## Low
 
-## New findings (enhancement pass)
+### COLD-WEAR-VALUE: the prompt says cold wearFactor 2; source says 4
 
-### NEW-01 (Medium) - `calibration_kit` is a no-op (shared)
+- Evidence: `COLD_WEAR_MULTIPLIER` `src/farmbench/engine/machinery.ts:206` = 4;
+  applied `src/farmbench/engine/machinery-system.ts:454-456` against 0.5 mild.
+- Fix: correct documentation or intentionally retune. Regression: 1 h frozen
+  work → wear = h × 4 × 0.1 × weather multiplier.
 
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/tools/registry/machinery.ts:1223-1233`, `:323-347`; `src/farmbench/engine/machinery.ts:1160-1165`.
-- **What the source does:** the purchase stamp is `kitCalibrationDays(...) ?? deliveredCalibrationDays(...)`, and the first is just the second behind an option check, so buying the 35,000¢ kit changes nothing for a planter (only 30 kg extra weight). The lease path stamps no calibration at all.
-- **Why it matters / fix / regressions:** same root cause and fix as `planter-8row` NEW-01 (canonical). Shared helper - fix once centrally; do not apply a per-planter patch.
+### SEED-BUFFER-CLAIM: no 9 ac/h seed buffer exists
 
-### NEW-02 (Medium) - `TYRES_UNCALIBRATED` is emitted for the planter but cannot be cleared (shared)
+- Evidence: seed is a whole-order quantity consumed at activation
+  (`src/farmbench/engine/scheduler/index.ts:1419-1448`); no per-hour buffer in
+  the planting or input-market paths.
+- Fix: document the real seam, or add an explicit hopper-capacity model.
 
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/machinery-system.ts:1401-1411`; `src/farmbench/tools/registry/machinery-logistics.ts:99`, `:149-163`; `src/farmbench/tools/registry/machinery.ts:1223-1233`.
-- **What the source does:** the tyre notice branch is unconditional, and a bought 16-row planter is stamped `planter`, so `overdue('tyres')` fires every pass while `calibrate_equipment {kind:'tyres'}` is refused with `CALIBRATION_NOT_APPLICABLE` (the planter mapping is `['planter']`).
-- **Why it matters / fix / regressions:** same root cause and fix as `planter-8row` NEW-02 (canonical); shared with `potato-harvester-2row`. Fix the mapping/notice once centrally.
+### GROUNDED-CONFLATION: machine condition is not field trafficability
 
-## Enhancement pass summary
+- Evidence: `machineGrounded`/`GROUNDED_CONDITION`
+  (`src/farmbench/engine/machinery.ts:689, 758`) gate machine condition; the
+  field gates are `FIELD_NOT_TRAFFICABLE`
+  (`src/farmbench/tools/registry-work-order-planting.ts:834-842`) and the frozen
+  pause (`src/farmbench/engine/machinery-system.ts:300-310`).
+- Fix: align the audit prose; no engine change needed.
 
-| ID | Original severity | Disposition | Enhanced severity |
-|---|---|---|---|
-| P16-01 | Medium | Confirmed | Medium |
-| P16-02 | Medium | Confirmed | Medium |
-| P16-03 | Medium | Confirmed | Medium |
-| P16-04 | Low | Confirmed | Low |
-| P16-05 | Low | Confirmed | Low |
-| NEW-01 | - | New (shared canonical: planter-8row NEW-01) | Medium |
-| NEW-02 | - | New (shared canonical: planter-8row NEW-02) | Medium |
+## Stage verdict summary
 
-Counts: confirmed 5, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 2.
-No runtime probe was performed; every disposition above is source-verified.
+| Stage | Verdict |
+|---|---|
+| 1 Identity/acquisition | Functional |
+| 2 Compatibility | Functional |
+| 3 Field conditions | Functional |
+| 4 Calibration | Partial (NEW-CAL-DEBT) |
+| 5 Capacity/buffers | Partial (SEED-BUFFER-CLAIM) |
+| 6 Wear/service | Functional (COLD-WEAR-VALUE) |
+| 7 Repair | Functional |
+| 8 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
+| 9 Crop interaction | Functional (NO-TILL-COULTER-DEAD) |
+| 10 Resale/NAV | Functional (USED-BASIS) |
+| 11 Failure/recovery | Functional |
+| 12 Profit/repeatability | Not verifiable |

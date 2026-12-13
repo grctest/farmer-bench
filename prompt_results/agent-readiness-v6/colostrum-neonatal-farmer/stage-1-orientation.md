@@ -1,34 +1,22 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Are due births, calving dates, dystocia risk, newborns, colostrum reserve/window
-and mineral deficiencies visible before the window closes?
+Trace `get_herd_status` and `get_observation`: are due births, calving dates, dystocia risk, newborns, colostrum reserve/window, and mineral deficiencies visible before the window closes?
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | `get_herd_status` (`foundation.ts:136`), `get_observation` |
-| Reachable | Pass (source) | Read tools |
-| Executed | Pass (source) | `herdStatus` (`foundation.ts:254`) |
-| Effective | Pass (source) | `colostrum`, `minerals`, dystocia risk fields published |
-| Observable/recoverable | Pass (source) | `windowOpen`, `ageDays`, `reserveL`, `calvesFed/Missed`, `newborns` |
-| Settled/durable | n/a | Read stage |
-| Repeatable/economical | n/a | — |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `get_herd_status` registered once (`src/farmbench/tools/registry/foundation.ts:135-170`), domain `livestock`, phase `*`, read only. |
+| Reachable | Pure read with optional `herd_id`, `detail`, `cursor`, `limit`; no cash or prerequisite. |
+| Executed | `herdStatus` (`foundation.ts:283-560`) publishes per herd: `colostrum` (window open, reserve, newborns, fed, age), `minerals` (`mineralStatus`, state-derived), `dystociaRisk` (dam-side severity and reasons), `breeding` status/days bred, `daysOpen`, `care`, `reserves`, `bcsTrend`, `withdrawal` and alerts. |
+| Effective | Colostrum status comes from `src/farmbench/engine/livestock-nutrition.ts#colostrumStatus` (`livestock-nutrition.ts:351-372`) over the persisted birth stamp and reserve; dystocia risk from `damSideDystociaRisk(herd)`; minerals from `mineralStatus` (`:187-207`). |
+| Observable | Alerts include `COLOSTRUM_WINDOW_OPEN` (with un-fed count and reserve, enabling `give_colostrum`), `CALVING_RISK` (enabling `manage_livestock`, requires `assist_birth`), `WITHDRAWAL_ACTIVE` and reserve alerts (`foundation.ts:500-540`). |
+| Recoverable | Unknown herd id returns an empty list rather than crashing; the smaller `get_observation` block carries herd summaries. |
 
 ## Trace
 
-- **Tool/schema.** `get_herd_status(detail=herd|cohort|individual, ...)`.
-- **Handler.** `herdStatus` builds `colostrum = colostrumStatus(herd, clock)`
-  (`foundation.ts:364`), `minerals = mineralStatus(herd, clock)` (419) and
-  `dystociaRisk = damSideDystociaRisk(herd)` (359).
-- **Engine mutation.** None.
-- **Scheduler/Night caller.** None.
-- **Persisted state/invariants.** Reads `herd.colostrum`, `herd.minerals`.
-- **Observation/alert.** Colostrum/mineral status; `give_colostrum` named when a
-  window is open (`foundation.ts:485`).
-- **Ledger/NAV.** No settlement.
-- **Source symbols.** `colostrumStatus` (`livestock-nutrition.ts:351`),
-  `mineralStatus` (186), `damSideDystociaRisk`.
-- **Evidence class.** source-verified.
-
-Stage verdict: **source-supported, runtime not re-probed.**
+- `get_herd_status {}` -> every herd row.
+- `get_herd_status { herdId }` -> one row.
+- The agent can see a due birth (`breeding.daysBred` vs gestation in the breeding window), the newborn count, the reserve, and whether the window is open before calling `give_colostrum`.

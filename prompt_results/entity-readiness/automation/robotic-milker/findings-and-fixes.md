@@ -1,66 +1,66 @@
-# Findings and fixes - robotic milker
+# Findings and fixes - robotic milker (`robotic_milker`)
 
-No runtime probe was run. Enhancement pass: all three original findings re-derived from current source; none invalidated.
+Source-only audit. No runtime probe, no fixed-seed run. Severity counts: **Critical 0 / High 0 / Medium 5 / Low 7**.
 
-| ID | Severity | One line |
-|---|---|---|
-| RM-F01 | Low | Prompt's "set_milking unreachable" seam-gap premise is stale |
-| RM-F02 | Low | Wear is 1 point/night regardless of 6 kW load or hours |
-| RM-F03 | Low | "Test-only callers" suspicion refuted (no fix) |
-| NEW-01 | Medium | The rule's `herdId` is never propagated to the milker effect; an unlinked milker stamps every dairy herd |
-| NEW-02 | Low | The `lastMilkDay` stamp without a milk lot suppresses the bulk-tank spoilage clock at sale |
-
-## RM-F01 - Rule reachability (Low)
-
-- Where: `src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS` (includes `set_milking`) vs the prompt stage 3.
-- Re-verified: `set_milking` is in `AUTOMATION_RULE_KINDS` (`advanced-systems-state.ts:371-378`), `set_automation` validates it (`operations.ts:369-376`) and `runNightAutomations` executes the bound asset (`automation.ts:682-739`) (source-verified). The prompt premise is stale; the finding stands.
-- Fix: update the prompt/notes; no code change.
-- Positive regression: a `set_milking` rule executes with a serviced powered milker.
-- Negative regression: without an asset it stays advisory and state is unchanged.
-
-## RM-F02 - Wear model (Low)
-
-- Where: `src/farmbench/engine/automation-assets.ts#useAutomationAsset`.
-- Re-verified: wear is exactly `conditionPct - 1` per executed night (`automation-assets.ts:246-269`), with no load or hours term (source-verified).
-- Fix (optional): scale wear by `powerKw`/hours.
-- Improved fix caution: `useAutomationAsset` is shared by every automation kind; scaling inside it would change wear for all assets and collide with every other automation report. If pursued, add an explicit per-profile wear rate (e.g. `wearPerNight` in `AUTOMATION_ASSET_PROFILES`) and consume it here, leaving the default at 1.
-- Positive regression: the milker wears faster than a low-load asset on the same schedule.
-- Negative regression: no execution -> no wear; every other asset keeps its current 1/night when its profile has no wear rate.
-
-## RM-F03 - Observation callers (Low, note)
-
-- Where: `src/farmbench/tools/registry/operations.ts`, `src/farmbench/engine/observe-views.ts`.
-- Re-verified: live callers exist (`operations.ts:768-769`, `observe-views.ts:3431`); the suspicion is refuted (source-verified).
-- Fix: none; record as resolved.
-
-## New findings (enhancement pass)
-
-## NEW-01 - The rule's `herdId` never reaches the milker effect (Medium)
+## RM-M1 (Medium) - The milker stamps non-productive herds and always counts as applied
 
 - Evidence class: source-verified.
-- Where: `executeAutomationAsset` calls `applyAutomationEffect(state, asset.kind, clock, asset.linkedId)` (`automation.ts:194-199`) - the rule's `herdId`/`fieldId` is used only to select the asset in `assetForRule` (`automation-assets.ts:313-328`), and `autoMilking` scopes on `linkedId` alone (`automation-effects.ts:262-272`). `buyAutomationAsset` does not require `linkedId` for the milker (`automation-assets.ts:146-190`) and `set_automation` requires `herdId` only for `auto_feeder` (`operations.ts:427-433`).
-- Why it matters: an agent that sets `set_milking` with `herdId: H1` on an unlinked milker expects H1 to be milked, but the Night effect stamps `missedMilkings: 0`, `lastMilkDay`, `lastMilkYear` on every dairy herd (`scopedHerds` with `linkedId === undefined`). Caller-specified scope is silently ignored (RC3 class), and the one physical milker has no head capacity limit. The same propagation pattern affects other asset effects that ignore rule scope.
-- Fix: pass the rule's scope into the effect (`applyAutomationEffect(..., asset.linkedId ?? rule.herdId ?? rule.fieldId)`) or require `linkedId` at purchase for milker/feeder-class assets; add a capacity cap per milker if one unit should not serve unlimited herds.
-- Positive regression: `set_milking herdId=H1` on an unlinked milker changes only H1 (H2's `missedMilkings`/`lastMilkDay` unchanged).
-- Negative regression: a linked milker behaves exactly as today; no dairy herd means no state change and no wear.
+- Where: `src/farmbench/engine/automation-effects.ts#autoMilking` (297-336), stamp at 315-328; `src/farmbench/engine/automation.ts#executeAutomationAsset` `didWork` (188-222).
+- Why: every dairy herd is stamped, including dry cows (`dairyDryOffDue`) and head 0; the `map` always builds a new state, so `effect.state !== state` is true and the asset wears even when no milking is possible. This is the current form of RM-03.
+- Fix: scope to `head > 0` and not dry, and return the input state when no herd changed (mirror `autoVentilation`, 388-390).
+- Positive regression: a dry or zero-head herd is untouched and condition is unchanged.
+- Negative regression: a lactating herd still gets `missedMilkings: 0` and full yield.
 
-## NEW-02 - The `lastMilkDay` stamp suppresses the bulk-tank spoilage clock (Low)
+## RM-M2 (Medium) - Service re-bills the full annual maintenance per wear cycle
 
 - Evidence class: source-verified.
-- Where: `autoMilking` writes `lastMilkDay`/`lastMilkYear` without creating a milk lot (`automation-effects.ts:273-286`). Milk settlement derives `daysUncollected` from the newest dairy herd's `lastMilkDay` (`tools/livestock/registry-livestock-sales.ts:1132-1147`) and feeds it to `milkSpoilageShare`, which raises the dumped share with hours uncollected in a warm tank (`dairy-operations.ts:579-595`).
-- Why it matters: `lastMilkDay` is used as "when milk last entered the tank", but the robot stamps it every night even when no milk was collected. Old milk sitting in a warm tank is then priced as fresh - a hidden-state discount of a real loss. Narrow but real; Low.
-- Fix: track the tank's fill timestamp separately (a tank state field set only by a milk-collecting action) and use that for `daysUncollected`; keep `lastMilkDay` for the milking clock.
-- Positive regression: milk collected on day 1, robot only stamping afterwards, warm tank sold on day 5 -> spoilage uses day 1, not day 5.
-- Negative regression: with no milk in the tank, spoilage stays 0; the missed-milking reset behaves as today.
+- Where: `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (530-571), cost 539-540; annual charge `#chargeAutomationAnnualMaintenance` (469-527).
+- Why: one wear point per working Night means ~3.65 repairs/year at 900,000 each plus the 900,000 annual charge: ~4.19M/year against the advertised 900,000/year.
+- Fix: pro-rate the repair to condition restored or fold one repair into the annual fee.
+- Positive regression: two repairs in one year cost less than 2x the annual fee while the annual charge posts once.
+- Negative regression: a worn milker repaired once is back to 100 and the year stamp still blocks a second annual charge.
 
-## Enhancement pass summary
+## RM-M3 (Medium) - Labour saving credited and upkeep charged for worn or unbound assets
 
-| ID | Original severity | Disposition | Enhanced severity |
-|---|---|---|---|
-| RM-F01 | Low | Confirmed | Low |
-| RM-F02 | Low | Confirmed (fix improved with collision warning) | Low |
-| RM-F03 | Low (note) | Confirmed (refutation re-verified) | Low |
-| NEW-01 | - | New | Medium |
-| NEW-02 | - | New | Low |
+- Evidence class: source-verified.
+- Where: `automation-assets.ts#automationLabourHoursForState` (431-459); `automation.ts#chargeAutomationLabourNight` (231-274); `scheduler/capacity.ts#overheadReserveHoursForState` (533-565).
+- Why: a worn or rule-unbound milker still returns 4 h saved / 1.5 h required, reducing the reserve by 2.5 h while charging 2,700 c/night.
+- Fix: filter to `conditionPct > 0` and `boundAssetIdsForRules(state)` for both the credit and the charge.
+- Positive regression: worn/unbound -> `netHoursSavedPerDay: 0`, no upkeep posting, reserve unchanged.
+- Negative regression: serviced, bound milker -> 4/1.5 h and reserve reduced by 2.5 h.
 
-Counts: confirmed 3 / corrected 0 / invalidated 0 / new 2. No runtime probe was authorised; all claims are source-verified.
+## RM-M4 (Medium) - Provider schemas hide handler arguments
+
+- Evidence class: source-verified.
+- Where: `buy_automation` reads `linkedId` (`operations.ts:688`); `set_automation` reads `assetId` (`operations.ts:462`); `mutationToolArgKeys` (`registry.ts:347-368`) drops both from the provider schema.
+- Why: linking a robot to one dairy herd and binding a rule to one asset are not discoverable; the keys are only accepted by the broad validation schema.
+- Fix: name both in the tool descriptions or hand-write the schemas; add `reason`/`enablingTool` to the purchase rejection.
+- Positive regression: `exportToolSchemas()` contains `linkedId` for `buy_automation` and `assetId` for `set_automation`.
+- Negative regression: an invalid purchase still posts nothing.
+
+## RM-M5 (Medium) - `report_grid_outage` advertises/reads arguments the boundary rejects
+
+- Evidence class: source-verified.
+- Where: `operations.ts:834-871`; `power-system.ts#reportGridOutage` (248-327); `registry.ts#validationSchemaFor` (242-261).
+- Why: `cause` and `extend` are not in the closed validation key set and `days` is filtered out of the provider schema, so `extend=true` can never be used.
+- Fix: declare the keys (or an explicit schema) or remove the dead reads and the advertised sentence.
+- Positive regression: `{days:2}` then `{extend:true, days:5}` keeps the cause and the larger remaining count.
+- Negative regression: `{days:0}` is refused without state change.
+
+## Low findings
+
+| ID | Finding | Where | Fix | Positive / negative regression |
+|---|---|---|---|---|
+| RM-L1 | Unlinked milker stamps every dairy herd and no tool explains the scope | `automation-effects.ts:81-90,309-313` | Document the scope or require `linkedId` | Scope shown in status / linked milker still scoped |
+| RM-L2 | Collect gate treats the robot as a parlor substitute without power, while Night requires power but not condition | `registry-livestock.ts:1285`; `automation.ts:688-728` | One predicate for both gates | Unpowered robot refuses collect / powered robot allows it |
+| RM-L3 | Advisory has no `enablingTool` and conflates buy/service | `automation.ts:702-710` | Attach the tool, distinguish worn from herd mismatch | Advisory names a tool / valid binding executes |
+| RM-L4 | Worn-out notice maps to `buy_automation` (refused as duplicate) | `observe-alerts.ts:3811` | Map to `service_automation` | Worn notice resolves to service |
+| RM-L5 | Sale leaves the bound rule pointing at a removed asset | `automation-assets.ts:573-640` | Cancel/disable rules on sale | No repeated advisory after sale |
+| RM-L6 | Engine service lacks the 100%-condition guard | `automation-assets.ts:530-571` vs `operations.ts:758-764` | Move the guard into the engine | Direct call at 100% refuses / worn repairs |
+| RM-L7 | `get_automation_status` omits last execution | `operations.ts:779-829` vs 929-930 | Publish `lastAutomationNight` | Advisory Night visible in status |
+
+## Prior caveats checked
+
+- **RM-01** (no `set_milking` rule authority): **resolved**. `AUTOMATION_RULE_KINDS` includes it (`advanced-systems-state.ts:374-381`), `set_automation` validates it (`operations.ts:415-421`) and `runNightAutomations` executes it (`automation.ts:685-747`).
+- **RM-02** (effect is a stamp, not a milk-production change): **confirmed as a documented limitation, not an overclaim**. The tool says stamp-only (`operations.ts:806-810`); the stamp feeds `missedMilkingFactor` and mastitis risk (`livestock-tick.ts:1027-1044`; `livestock-tick-helpers.ts:525`).
+- **RM-03** (`applied` counts no-ops): **reproduced** as RM-M1.

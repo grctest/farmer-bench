@@ -1,112 +1,119 @@
-# Findings and fixes
+# Findings and fixes - partial delivery
 
-Ranked by severity.
-
----
-
-## F19-1 (Medium) — Livestock auction/cull sale skips the blacklist block
-
-- **Evidence class:** source-verified
-- **File/symbol:** cull sale in `src/farmbench/tools/livestock/registry-livestock.ts`
-  (`getBuyerStanding(state, 'livestock_buyer')` at line 2759; price built at
-  2725-2745); absent `buyerStandingBlock` (defined `engine/buyer-standing.ts:148-155`)
-- **Why:** every other examined sale outlet calls `buyerStandingBlock` before
-  pricing (`market-channels.ts:436`, `markets-tool-sell-spot.ts:322`,
-  `logistics.ts:1513`, `markets.ts:1315`). The cull sale reads the buyer's
-  standing only to pick the auction commission band and then quotes and settles.
-  A blacklisted `livestock_buyer` therefore receives a quoted sale instead of
-  `BUYER_SUSPENDED`, defeating the structural refusal.
-- **Exact fix:** immediately after resolving `buyerStanding` (line 2759), or
-  before computing `priceCentsPerHead`, add:
-  `const standingBlock = buyerStandingBlock(state, 'livestock_buyer');`
-  `if (standingBlock !== null) return { state, code: standingBlock.code, data: { enablingTool: standingBlock.enablingTool } };`
-  and import `buyerStandingBlock` from `../../engine/buyer-standing.ts`.
-- **Positive regression:** with `livestock_buyer` blacklisted, the cull sale
-  returns `BUYER_SUSPENDED` with `enablingTool: appeal_contract_default` and no
-  head or cash moves.
-- **Negative regression:** with normal standing, the sale settles and the
-  commission band is unchanged.
-- **Re-verified:** `registry-livestock.ts:2759` and `buyer-standing.ts:148-155`
-  (source-verified); the comparative call sites at `market-channels.ts:436`,
-  `markets-tool-sell-spot.ts:322`, `logistics.ts:1513` and `markets.ts:1315`
-  are still current.
-- **Improved fix:** the block must run before `priceCentsPerHead` is computed
-  (`registry-livestock.ts:2740-2745`), not merely after the standing read at
-  `:2759`, so a suspended buyer never has a quote built. Close the parallel
-  live-head outlet too: `cull_livestock` (`animal-care.ts:1044`, after
-  `liveHeadSaleGateBlock`) settles without any buyer-standing read. Regression
-  scenarios: the original two, plus `cull_livestock` with a blacklisted
-  `livestock_buyer` returns `BUYER_SUSPENDED` and moves no head or cash.
+Ranked by severity; source-confirmed, runtime not re-probed.
+Summary: **1 medium-high, 2 medium, 2 low**.
 
 ---
 
-## F19-2 (Low) — Non-integer head is a harness fault, not a typed rejection
+## F1 - MEDIUM-HIGH - `animalIds` subset narrows individual withdrawal while the product draw is herd-wide
 
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`
-  (lines 147-149); classifier `src/farmbench/tools/tool-codes.ts#classifyToolError`
-  (lines 942-955)
-- **Why:** a fractional or negative head throws a raw `RangeError`, which the
-  boundary classifies as `HARNESS_ERROR` (`harness: true`). That fails the
-  attempt as a programming fault instead of returning a typed, non-destructive
-  agent rejection. Most handlers pre-validate with `Number.isSafeInteger`, so
-  reachability depends on the caller, but the boundary behaviour is wrong for
-  agent-controlled input.
-- **Exact fix:** in `removeHeadAndValue`, throw `ToolInputError` (a
-  `FarmBenchValidationError`) instead of `RangeError` for the caller-input
-  checks (`head removal must be a non-negative integer`, `herd head is invalid`,
-  `animal ids must be unique...`), or validate head as an integer in each handler
-  before calling it.
-- **Positive regression:** calling a live-head outlet with `head: 1.5` returns
-  `VALIDATION_ERROR` with `harness: false` and no state change.
-- **Negative regression:** an internal conservation failure still surfaces as a
-  fault (that is a genuine programming error), and a valid integer sale is unchanged.
-- **Re-verified:** `livestock-value.ts:147-149` and `tool-codes.ts:942-955`
-  (source-verified); `classifyToolError` still documents raw `RangeError` as a
-  harness fault.
-- **Improved fix:** prefer boundary validation in the handler that accepts head
-  (already the pattern at `markets.ts:1329` and `animal-care.ts:1009`) over
-  changing `removeHeadAndValue`'s internal `RangeError` contract. If the engine
-  check is kept, throw `ToolInputError` only for the caller-input branch
-  (`livestock-value.ts:147-149`) and leave herd-state corruption
-  (`:150-152`) as `RangeError`.
+**Evidence.** The dairy milk path first runs
+`checkLivestockSaleAllowed(herd.id, herd.treatments, tick)` without ids
+(`src/farmbench/tools/livestock/registry-livestock.ts:1631-1655`), then
+`saleGateForHerd(herd, treatments, tick, rawIds)` with the caller's ids
+(lines 1659-1668). Inside `saleGateForHerd`
+(`src/farmbench/engine/livestock-cohorts.ts:1861-1873`) individual withdrawal is
+checked only for listed ids, and animal-scoped group records are skipped when
+they do not overlap the listed ids (lines 1828-1841). Copper poisoning stamps
+individuals only and appends no herd treatment record when individuals exist
+(`src/farmbench/engine/livestock-nutrition.ts:791-819`), so the first check
+passes. The milk draw is then the herd bucket
+(`registry-livestock.ts:1779-1798`), not a per-cow quantity.
 
----
+**Fix.**
+- `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`: when
+  `animalIds` is supplied, still evaluate **every** active individual under
+  withdrawal; if any unlisted animal is blocked, either refuse the sale or
+  return the list so the caller can restrict the physical draw.
+- `src/farmbench/tools/livestock/registry-livestock.ts` (milk path): compute
+  `stockUnits` from the selected animals only, or require that the selection
+  covers all cows contributing to the tank.
+- `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning`: always
+  append the herd-level treatment record alongside individual stamps.
 
-## F19-3 (Low) — Stale source-symbol references in the design docs
+**Positive scenario.** Selling only genuinely untreated cows, with the tank
+restricted to their milk, succeeds.
 
-- **Evidence class:** source-verified
-- **File/symbol:** `lat.md/scoring.md` cites
-  `[[src/farmbench/engine/livestock-value.ts#apportionHead]]`, but `apportionHead`
-  is module-local, not exported (`livestock-value.ts:61`); the prompt's
-  `reputation.ts#buyerStanding` resolves to `apiary-quality.ts:497` instead.
-- **Why:** a stale/mislocated symbol reference misleads readers and fails
-  source-link validation.
-- **Exact fix:** export `apportionHead` (or change the doc reference to the
-  exported `removeHeadAndValue`), and point the `buyerStanding` reference at
-  `engine/apiary-quality.ts#buyerStanding` (or at `engine/buyer-standing.ts#getBuyerStanding`
-  for the sale authority).
-- **Positive regression:** `lat check` resolves every named symbol.
-- **Negative regression:** no runtime change; docs still point at the right owner.
-- **Re-verified:** `apportionHead` is still module-local at
-  `livestock-value.ts:61`; `apiary-quality.ts:497` is the apiary
-  `buyerStanding` and `reputation.ts` has no `buyerStanding`.
-- **Improved fix:** change `lat.md/scoring.md` to link
-  `[[src/farmbench/engine/livestock-value.ts#removeHeadAndValue]]` (do not
-  export an internal helper for a doc link) and point the prompt's
-  `reputation.ts#buyerStanding` reference at
-  `[[src/farmbench/engine/buyer-standing.ts#getBuyerStanding]]`. The apiary
-  `buyerStanding` is a separate honey-contract authority, not the sale
-  standing accessor.
+**Negative scenario.** `animalIds` listing clean cows while a copper-stamped cow
+is under withdrawal returns `WITHDRAWAL_ACTIVE` and collects/dumps no milk.
 
 ---
 
-## Enhancement pass summary
+## F2 - MEDIUM - movement certificate ignores individual withdrawal fields
 
-| Finding | Disposition |
-| --- | --- |
-| F19-1 | Confirmed (Medium); fix improved |
-| F19-2 | Confirmed (Low); fix improved |
-| F19-3 | Confirmed (Low); fix improved |
+**Evidence.** `issueMovementCertificate`
+(`src/farmbench/engine/livestock-movements.ts:253-271`) checks withdrawal with
+`checkLivestockSaleAllowed(herd.id, herd.treatments ?? [], currentTick)`. That
+function only walks `TreatmentRecord[]` (`livestock-health.ts:201-245`) and
+never reads `individuals[].withdrawalUntilYearIndex/Day`
+(`livestock-cohorts.ts:741-752`).
 
-Counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new.
+**Fix.** In `issueMovementCertificate`, run the same individual-aware check as
+`saleGateForHerd` with no id subset (or fold individual withdrawal into
+`checkLivestockSaleAllowed`).
+
+**Positive scenario.** A herd with no active withdrawal gets a certificate.
+
+**Negative scenario.** A herd with only individual withdrawal stamps is
+refused with the withdrawal reason and no movement row is appended.
+
+---
+
+## F3 - MEDIUM - residue probe ignores individual withdrawals
+
+**Evidence.** `matchingWithdrawalActive`
+(`src/farmbench/engine/food-safety.ts:77-102`) and `lotWithdrawalProbe`
+(lines 138-160) call `herdWithdrawalActive` (lines 61-69), which reads only
+`herd.treatments`. Individual stamps are invisible, so residue risk is
+understated for copper-style exposures.
+
+**Fix.** Have `herdWithdrawalActive` also consider active individuals'
+`withdrawalUntil` fields (max of both sources), keeping the species-wide
+fallback unchanged.
+
+**Positive scenario.** A herd with a group treatment still raises residue risk.
+
+**Negative scenario.** A herd with only individual stamps still raises residue
+risk and blocks the lot.
+
+---
+
+## F4 - LOW - blacklist predicate runs after standing multipliers are computed
+
+**Evidence.** `getBuyerStanding` computes `priceMultiplier`/`termsMultiplier`
+(`src/farmbench/engine/buyer-standing.ts:143-148`) before
+`buyerStandingBlock` is consulted (lines 163-176). Outlets call
+`getBuyerStanding` and then `buyerStandingBlock` (e.g.
+`src/farmbench/tools/registry/logistics.ts:1553-1554`,
+`src/farmbench/tools/registry/markets.ts:1400-1401`).
+
+**Fix.** Evaluate the persisted blacklist list/band first (a cheap
+`isBuyerBlacklisted` predicate) and only then compute multipliers; keep the
+existing `BUYER_SUSPENDED` envelope.
+
+**Positive scenario.** A non-blacklisted buyer is priced as today.
+
+**Negative scenario.** A blacklisted buyer returns `BUYER_SUSPENDED` with no
+multiplier/quote in the payload.
+
+---
+
+## F5 - LOW - unreported standstill evasion defers the fine to a later sale
+
+**Evidence.** `issueMovementCertificate`
+(`src/farmbench/engine/livestock-movements.ts:298-358`) allows an `unreported`
+HPAI move while under standstill, appends an evasion marker and returns
+`allowed: true`. The 25,000c fine is posted only when a sale gate later reads
+`movementEvasionFromHerd` (`livestock-sale-gate.ts:745-746`,
+`UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` line 94). A herd moved and never sold
+never pays; the standstill order itself stays on the herd
+(`orderStandstill`, `livestock-reportable.ts:201-269`,
+`REPORTABLE_STANDSTILL_DAYS` 30).
+
+**Fix.** Post the evasion fine at the movement that creates the marker (or add a
+standing obligation), keeping the once-key so a later sale cannot double-charge.
+
+**Positive scenario.** A lawful move under no standstill is free.
+
+**Negative scenario.** An unreported HPAI-standstill move is recorded and fined
+once, regardless of whether the herd is later sold.

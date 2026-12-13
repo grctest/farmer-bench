@@ -1,38 +1,29 @@
-# Stage 09 — Interaction with the crop enterprise it serves
+# Stage 9: Interaction with the crop enterprise it serves
 
-**Stage question:** Is the till-to-field loop real (persisted residue, compaction, seedbed), does clearing a failed stand remove it and permit replant, and does a no-till field refuse the order?
+Verdict: **Functional**. The till pass writes real soil, residue, compaction,
+weed and seedbed state and clears a failed stand.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `till` order completes → `applyFieldOperationCompletion`
+(`src/farmbench/engine/crop-operations.ts:1585`) → till branch
+(`1823-2025`) → persisted `FieldState` (`residueKgHa`, `compaction`,
+`deepCompaction`, `rootingDepthCm`, `weedSeedbank`, `seedbedQuality`,
+`phosphorusStratification`, `lime`, `lastTillage*`) → later planting reads the
+seedbed/compaction.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Failed stand removed and compaction/deep state written | `engine/crop-operations.ts:1846-1875` | source-verified | true |
-| Residue, compaction, weed seedbank, phosphorus persisted | `engine/crop-operations.ts:1876-1905` | source-verified | true |
-| No-till forbids `till` | `engine/tillage-policy.ts:75-83` | source-verified | true |
-| Create-time refusal `TILLAGE_SYSTEM_CONFLICT` | `tools/registry-work-orders.ts:531-540` | source-verified | true |
-| Invariant re-asserts policy | `engine/state/invariants-extra.ts:1874` | source-verified | true |
-| Worn plow relieves less (condition factor) | `engine/crop-operations.ts:1760-1788` | source-verified | true |
-| Replant after stand failure | `tools/registry/scheduler.ts:964` (replant path) | source-verified | true |
+| Till-to-field loop is not record-only | `crop-operations.ts:1878-2025` | Residue, compaction, organic matter, weed seedbank, P stratification, seedbed stamp all written | source-verified |
+| Failed stand is removed, replant allowed | `crop-operations.ts:1966-1990` | `cropStand` destructured away for `stage === 'failed'`; field updated; a new plant order then succeeds | source-verified |
+| No-till field refuses till | `tillage-policy.ts:81-110`; `registry-work-orders.ts:531-541`; invariant `invariants-extra.ts:2056` | `TILLAGE_SYSTEM_CONFLICT` | source-verified |
+| Residue credit/loss reaches field history | `crop-operations.ts:1965, 2008` write `residueKgHa` on the field; `fieldHistory` records crop-years (`src/farmbench/engine/field-history.ts`) | Residue changes field state but is not written into `fieldHistory` | source-verified (partial) |
+| Condition 60 slower than 90 | `machineWorkRateFactor` `machinery.ts:427-434`; `scheduler/index.ts:1103-1106` | ≈0.867 at 60 vs 1.0 at 90 | source-verified |
+| Depth changes the result | `tillPassQuality` `crop-operations.ts:1573-1577` | Deeper/more passes → more incorporation and relief | source-verified |
+| Lime incorporation is real | `crop-operations.ts:1941-1960` | `applied_pending_incorporation` → `incorporated`, pH rises | source-verified |
 
-## Trace
+## Notes
 
-`start_work_order(operation='till')` -> field found -> no-till policy check -> order -> scheduler completes -> `applyFieldOperationCompletion` till branch -> if `cropStand.stage === 'failed'` the stand is deleted and residue/soil/compaction written -> `replant` path can then create a new planting order -> persisted field -> later crop reads `deepCompaction`/`rootingDepthCm` in soil grading.
-
-## Specifics and gaps
-
-- A till pass on a non-failed stand does not delete the stand; it only writes soil/residue/seedbed, which is correct.
-- No-till refusal is non-destructive: no order is appended and no soil changes.
+- The prompt's "residue credit or loss reaches field history" is only partly
+  true: residue is field state; `fieldHistory` is a crop-year series. No finding
+  beyond a documentation nuance (Low).

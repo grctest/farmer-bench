@@ -1,106 +1,46 @@
 # Findings and fixes - 24 welfare premium
 
-## F24-1 (Medium -> Low) - Processor acceptance price multiplier is discarded at the markets outlet
+Severity is agent-readiness impact. Every finding cites a file/symbol chain; no runtime probe was run in this batch.
 
-- **Severity:** Low (was Medium)
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/livestock-processing.ts:1000-1016` (builds
-  `priceMultiplier`), `src/farmbench/tools/registry/markets.ts:1636-1648` (only `accepted` and
-  `reasons` used), `:1712-1727` (payout from transport welfare and standing). Consumed only at
-  `src/farmbench/tools/livestock/registry-livestock-depth.ts:765`.
-- **Why it matters:** the weight penalty (and the acceptance-level welfare term) never reaches
-  cash at the main processor outlet. Welfare still prices through the transport multiplier, but
-  an under/over-weight accepted animal is not docked as the acceptance function claims.
-- **Fix:** apply `deliveryAcceptance.priceMultiplier` to `welfareAdjustedPayoutCents`, or delete
-  the field and document that transport welfare is the only pricing authority.
-- **Positive regression:** an over-weight accepted load pays less than an in-band load with the same welfare/head.
-- **Negative regression:** an in-band load is not docked twice (multiplier applied exactly once).
-- **Re-verified:** `livestock-processing.ts:1015-1019` still returns the multiplier;
-  `markets.ts:1712-1719` still settles on transport x standing; the acceptance value is only
-  echoed at `markets.ts:1860-1866` (source-verified).
-- **[INVALIDATED] "an under/over-weight accepted animal is not docked":** under/over-weight
-  produces `underweight`/`overweight` reasons (`livestock-processing.ts:976-977`), so the load
-  is refused at `markets.ts:1649-1662`; the weight penalty (`:1000-1011`) is unreachable when
-  accepted.
-- **Correction (Medium -> Low):** the welfare term is already paid once by
-  `processorTransportSettlement` (`livestock-processing.ts:1136-1141`, called at
-  `markets.ts:1692-1698`), so the original fix is a **Wrong target**: applying
-  `deliveryAcceptance.priceMultiplier` would double-count welfare. The depth outlet's
-  `acceptance.priceMultiplier / welfarePremiumMultiplier(welfare.score)` at
-  `registry-livestock-depth.ts:764-766` is effectively a (vacuous) weight-penalty read, not an
-  independent welfare payment.
-  **Cross-report collision:** report 21's F21-2 proposes the identical fix; applying both would
-  double-count welfare twice over. Resolve once, in the shared `processorDeliveryAcceptance`
-  owner, per synthesis `02-cross-report-conflicts.md` §5.
-  **Improved fix:** split the result into `welfarePremium` and `weightPenalty` (or return only
-  `weightPenalty`), apply welfare at exactly one place, and add a contract test that the
-  processor payout equals base x transport x standing once.
+## Medium
 
-## F24-2 - "Minimum standard" is not a hard gate on direct product sales
+### M1 - Published 8% premium is unreachable and the 65 boundary pays nothing
+- Evidence: component maxima in `src/farmbench/engine/livestock-welfare.ts#herdWelfare` (`livestock-welfare.ts:96-227`) sum to 98 (space 25 + housing 20 + health 20 + bedding 10 + SCC 10 + care 10 + procedure 3), so `welfarePremiumMultiplier` (`:77-93`) peaks at `1 + (33/35)*0.08 = 1.0754`. `welfareBand(65)` is `good` (`:70-71`) while the multiplier at 65 is exactly 1.
+- Impact: an agent planning against `WELFARE_MAX_PREMIUM` overestimates by 0.5 points, and a "good" band at 65 earns nothing.
+- Fix: normalize the component maxima to 100 (or divide `premiumShare` by the achievable maximum) and start the premium at the same score as the `good` band.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/livestock-welfare.ts:79-83` (sub-50 discount) vs
-  `src/farmbench/engine/livestock-processing.ts:973-974` and
-  `src/farmbench/engine/livestock-health.ts:420` (hard gates).
-- **Why it matters:** a herd at score 20 can still sell product directly at a 0.94x price; the
-  minimum standard only refuses processor delivery and drives a cull reason. If the intent is a
-  farm-wide minimum, the direct outlet leaks it.
-- **Fix:** if intended, document the discount-not-refusal design; if not, refuse direct sale below
-  `WELFARE_MINIMUM_STANDARD` with a specific code.
-- **Positive regression:** a sub-50 herd is refused (or explicitly discounted) consistently across outlets.
-- **Negative regression:** a herd at 50+ is not refused and pays the correct band multiplier.
-- **Re-verified:** `livestock-welfare.ts:79-83` still returns 0.9..1.0 below 50 and
-  `registry-livestock-sales.ts:953-954` still multiplies it into revenue without refusing
-  (source-verified).
-- **Correction (semantics, severity unchanged):** `livestock-health.ts:420`/`:451` is
-  `processorPickupOutcome` - a sub-50 score raises a missed-truck `WELFARE_REFUSAL` risk, not a
-  "cull reason". The depth outlet also hard-refuses at `registry-livestock-depth.ts:582-594`
-  (`DELIVERY_REJECTED`), so the hard gate applies at two delivery outlets, not one.
+### M2 - Product welfare is priced at sale time, not production time
+- Evidence: `src/farmbench/tools/livestock/registry-livestock-sales.ts:1068-1085` derives `welfareScore` from the herds' current `herdWelfare` for milk, eggs and other products; only meat-chicken uses the carried `processingQuality.welfareScore` (`:1056-1064`).
+- Impact: an agent can produce under poor welfare, then spend on care just before selling and collect the premium on the whole lot; the reverse also punishes a lot produced under good welfare. The premium is a timing game rather than a production signal.
+- Fix: stamp the welfare score on the lot when the product is collected/processed and settle on that stamp for every product, as meat-chicken already does.
 
-## F24-3 - The 65/50 thresholds are not surfaced in observation
+### M3 - Below-50 penalty is nearly flat while processors reject
+- Evidence: `welfarePremiumMultiplier` returns `0.9 + score/50*0.1` below 50 (`livestock-welfare.ts:79-84`), so score 49 pays 0.998 (0.2% haircut); `processorDeliveryAcceptance` rejects below 50 outright (`livestock-processing.ts:973-975`).
+- Impact: the same score is nearly full price at a product outlet and unsellable at a processor. The band boundary is a cliff disguised as a smooth curve.
+- Fix: either steepen the sub-floor ramp (documented), or publish the processor floor separately from the product price band so an agent can see both discontinuities.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/observe-alerts.ts:3077-3104` (score/band/multiplier/eligible only);
-  constants at `livestock-welfare.ts:27` and `livestock-constants.ts:7`.
-- **Why it matters:** the agent must reverse-engineer the thresholds from the multiplier to plan care spend.
-- **Fix:** publish `premiumFloor: 65` and `minimumStandard: 50` alongside the welfare view.
-- **Positive regression:** observation states the two thresholds and the current band they imply.
-- **Negative regression:** a caller-supplied threshold override is ignored.
-- **Re-verified:** `observe-alerts.ts:3099-3105` still publishes only
-  `score`/`band`/`premiumMultiplier`/`eligible`; the band names imply 85/65/50/30 but the
-  premium floor and minimum standard are not stated as numbers (source-verified).
+## Low
 
-## New findings (enhancement pass)
+### L1 - The 65 and 50 thresholds are not published
+- Evidence: `get_welfare_report` returns `score`, `band`, `meetsMinimumStandard`, `premiumMultiplier` (`src/farmbench/tools/registry/animal-care.ts:858-900`) but not the constants (`livestock-welfare.ts:27-30`; `livestock-constants.ts:7`).
+- Fix: include `premiumFloor`, `minimumStandard` and `maxPremiumPct` in the report and the herd welfare block (`observe-alerts.ts:3648-3654`).
 
-## NEW-01 - Frozen processing-time welfare is overridden by any live herd of the same species
+### L2 - Farm-wide standard is reported, not enforced
+- Evidence: `src/farmbench/tools/livestock/registry-livestock-depth.ts:594-596` computes `farmCompliant = farmMeetsWelfareStandard(state)` but the rejection at `:604` tests only the delivered herd's score; the comment says both are gated.
+- Fix: enforce it or correct the comment, and surface `belowStandardCount` in observation.
 
-- **Severity:** Low
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:926-954`.
-- **Why it matters:** the comment at `:926-928` says a processed meat lot's carried
-  processing-time welfare score "is the authority so a low-welfare batch cannot regain the
-  premium simply by being processed before sale". The code only uses that frozen score when
-  `welfareHerds.length === 0`; if the agent keeps any live herd of the same species (e.g. a
-  replacement broiler flock), `welfareScore` is recomputed from the live herd and the processed
-  lot's snapshot is ignored. A low-welfare batch can therefore regain the premium, which is the
-  exact outcome the comment says must not happen.
-- **Fix:** for lots that carry `processingQuality`, price welfare from the lot snapshot
-  (`Math.min` across the sold lots) first; consult live herds only for products without a
-  lot-carried score (milk, eggs, wool).
-- **Positive regression:** selling a low-welfare processed batch while an unrelated healthy
-  herd is alive pays the batch's snapshot multiplier, not the live herd's.
-- **Negative regression:** milk/egg/wool sales keep using current herd welfare, and a processed
-  batch with no lot snapshot still falls back to live herds (or neutral).
+### L3 - Two different multipliers share a welfare label
+- Evidence: `src/farmbench/tools/registry/markets.ts:1971-1972` reports `welfareMultiplier: deliveryAcceptance.priceMultiplier` (includes weight penalty) and `publishedWelfareMultiplier: welfarePremiumMultiplier(score)` (pure curve).
+- Fix: rename to `welfareWeightAdjustedMultiplier` and `publishedWelfareMultiplier`, and report the actually applied `transportPayoutMultiplier`.
 
-## Enhancement pass summary
+### L4 - No same-named tool for `sellLivestockProduct`
+- Evidence: `sellLivestockProduct` (`registry-livestock-sales.ts:477`) is called from `sell_spot` (`markets.ts:1049`) and the direct channel (`market-channels.ts:1018`); no tool is named after it.
+- Fix: document the route in the tool description or add an alias action.
 
-| ID | Disposition | Severity |
-|---|---|---|
-| F24-1 | Corrected (Medium -> Low; weight-penalty claim invalidated; fix wrong target, collides with 21/F21-2) | Low |
-| F24-2 | Confirmed (semantic correction: pickup refusal, not cull reason; depth outlet also gates) | Low |
-| F24-3 | Confirmed | Low |
-| NEW-01 | New - processed-lot welfare snapshot overridden by live herd | Low |
+### L5 - Care-unreachable components are not disclosed
+- Evidence: `herdWelfare` scores space/housing/facilities from structures and defaults (`livestock-welfare.ts:105-141`); care tasks cannot move them.
+- Fix: return per-component `maxPoints` and `reachableByCare` so an agent knows what husbandry can fix.
 
-Counts: 2 confirmed, 1 corrected, 0 invalidated, 1 new. No Critical/High finding.
+### L6 - No welfare line in reports and no violation on a plain below-floor rejection
+- Evidence: the premium is embedded in `settlementStageMultiplier` (`registry-livestock-sales.ts:1236-1241`) and the processor payout (`markets.ts:1798-1805`); a below-floor delivery rejection in `registry-livestock-depth.ts:604-616` returns state unchanged, while a transport violation records one (`livestock-welfare.ts:296-302`).
+- Fix: add `welfarePremiumCents` to sale responses and a per-herd yearly accumulator, and record a welfare violation on every below-floor rejection.

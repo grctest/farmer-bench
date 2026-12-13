@@ -1,32 +1,25 @@
 # Stage 5 - Cull outlets
 
-Do `cull_livestock`, `manage_livestock action=sell|auction|processor_delivery`, `send_to_processing`, `process_livestock` and `sell_product` share capacity, commission, bid, receivable, inventory and sale-gate rules?
+Do `cull_livestock`, `manage_livestock action=sell|auction|processor_delivery`, `send_to_processing`, `process_livestock` and `sell_product` share slot capacity, fees, bid spreads, receivables, inventory lots and sale-gate parity?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | each outlet has one registry entry |
-| Reachable | Pass | capacity/cash/gate prerequisites checked before settlement |
-| Executed | Pass | real handlers dispatch to engine settlement helpers |
-| Effective | Pass | fees/spreads/prices are engine-derived, not caller-supplied |
-| Observable/recoverable | Pass | rejections (`NO_DELIVERY_SLOT`, `AUCTION_UNSOLD`, gate codes) are non-destructive |
-| Settled/durable | Pass | cash/receivable/inventory post once |
-| Repeatable | Pass | slots are a persisted ledger |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `cull_livestock`; `manage_livestock action=sell|auction|processor_delivery`; `send_to_processing` (`species`, integer `headCount`, optional `herdId`, `pickupDay`); `process_livestock`; `sell_product`.
-- **Registration/availability:** `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.
-- **Handler:** auction path `manageLivestockDepth` -> `auctionSale`; processor path `send_to_processing`/`processor_delivery` -> `withProcessorSlotBooking`; product path `sellLivestockProduct`.
-- **Engine mutation:** `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (single proportional write-down), `src/farmbench/engine/livestock-processing.ts#withProcessorSlotBooking` (persisted slot ledger), `postLedgerEntry`.
-- **Scheduler/Night caller:** `src/farmbench/engine/market-system.ts#settleDueProcessing` is called on Night at `market-system.ts:437`; scheduled pickups clear on the due date.
-- **Persisted state/invariants:** processor slot ledger keyed by `processorSlotLedgerKey`; scheduled receivable items; inventory lots with `processedLotProvenance`.
-- **Observation/alert:** `get_processor_queue` and observation project remaining slots and pickup risk.
-- **Ledger/NAV:** `cullSettlementCents` (`commission + yardage`, shrink as spread, payout multiplier applied once) is the single breakdown every outlet reports; `removeHeadAndValue` throws unless `valueRemoved + remaining == startingValue`.
-- **Source symbols:** `src/farmbench/engine/livestock-processing.ts#auctionFeeSchedule`, `#AUCTION_BID_SPREAD_FRACTION` (0.16), `#processorDeliverySlots`, `#DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD` (500), `#processorDailyCapacity`, `#processorPickupFromSale`, `#auctionSale`, `#cullSettlementCents`, `#processorTransportSettlement`.
-- **Evidence class:** source-verified.
+| Outlet | Tool | Gate | Payout | Fees / spread | Persisted | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Direct cull | `cull_livestock` | `liveHeadSaleGateBlock` | `defaultCullPriceCentsPerHead` (engine weight/condition; caller price echoed) | transport welfare multiplier, no caller transport | head removed, genetics retired, movement `sale` | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified |
+| Live sale | `manage_livestock action=sell` | same gate + cull class/lateness | `cullQuoteForHerd` -> curve -> procedure + welfare multipliers | - | head removed | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` | source-verified |
+| Auction | `manage_livestock action=auction` | same gate | `auctionBidsAtSpread(AUCTION_BID_SPREAD_FRACTION)` | `auctionFeeSchedule` commission bps + yardage + shrink | auction listing seam | `src/farmbench/engine/livestock-processing.ts#auctionFeeSchedule`, `#AUCTION_BID_SPREAD_FRACTION` | source-verified |
+| Processor delivery | `manage_livestock action=processor_delivery` / `send_to_processing` | same gate | `processorPickupFromSale` | slots (`processorDeliverySlots`, default 500 head/day) | processor queue, receivables | `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots`, `#DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD`, `#processorPickupFromSale` | source-verified |
+| Process | `process_livestock` | herd exists, carcass path | processed lot value | processing cost | inventory lot `processed_*` | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified |
+| Product sale | `sell_product` | lot food-safety/withdrawal gate | catalog price | - | inventory -> cash | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestockProduct` | source-verified |
+| Deadstock block | every live outlet | `DEADSTOCK_NOT_SALEABLE` | - | - | dead individuals | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Deadstock hint | rejection data | `enablingTool: manage_livestock action:depopulate` | - | - | - | `#livestockSaleEnablingTool` | source-verified |
+| Depopulate | `manage_livestock action=depopulate` | `depopulationPlan` requires an **active reportable-disease standstill** plus a reason | indemnity (rate x value) and write-off | - | head removed; dead individuals kept unless the herd is fully removed | `src/farmbench/engine/livestock-reportable.ts#depopulationPlan`, `src/farmbench/tools/livestock/registry-livestock-followups.ts#depopulateFollowup` | source-verified |
 
-## Assessment
+## Findings
 
-Fully functional at the settlement seam. Auction reserve is `0.85` of book value and shrink `2.5%`, both engine-owned; caller bid/reserve/commission/shrink values are echoed as ignored. `send_to_processing` now reads `herdId` (`markets.ts:1328,1356-1398`) so a specific pen can be routed; without it the handler keeps the documented first-eligible-herd compatibility behaviour. Processor capacity is a persisted per-processor slot ledger and is checked before head/value removal.
+- **F2 (Medium): the deadstock rejection names an unusable remedy.** `DEADSTOCK_NOT_SALEABLE` points to `manage_livestock action:depopulate`, but depopulation requires an active reportable-disease standstill and (for a partial depopulation) leaves dead individual rows in place, so the gate stays closed. The actual remedy is `husbandry_task task=dispose` (which retires dead rows). Fix: return `husbandry_task action:dispose` (or `manage_predation action=dispose` for registered herds) from `livestockSaleEnablingTool`.
+- **F3 (Low): no pre-trade quote for `cull_livestock`.** The published cull quote is explicitly for the sell outlet, while `cull_livestock` settles at a different formula (`defaultCullPriceCentsPerHead`, no cull-class curve, procedure or welfare adjustment), so the agent cannot compare that outlet before acting. Fix: expose the same read quote with an outlet label for the direct cull.
+- Correct: auction commission/shrink/spread and processor slots are engine-derived; caller economics are ignored/echoed; every outlet goes through the shared gate, so no live outlet can move a dead animal.

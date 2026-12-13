@@ -1,111 +1,103 @@
 # Findings and fixes - canola
 
-All findings are **source-verified** against the current tree. No runtime probe was performed. Severity: Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), Low (localized schema/document/helper drift).
+All findings are **source-verified** against the current `/workspace/farmer-bench` tree. No runtime probe was performed. Severity: Critical / High / Medium / Low as defined in the prompt.
+
+Counts: 0 Critical, 0 High, 4 Medium, 3 Low.
 
 ---
 
-## CAN-01 - Default zoned harvest bypasses canola moisture/grade/shatter/nutrient settlement
-
-- **Severity:** Critical
-- **Location:** `src/farmbench/engine/crop-zone-commit.ts:483-500`; `src/farmbench/engine/crop-zones.ts:1076-1094`; `src/farmbench/engine/scheduler/index.ts:2449-2512`
-- **Claim vs current source:** The design settles moisture, grade, shatter and nutrient export at harvest. The default opening attaches zones (`src/farmbench/engine/scenario.ts:720-745`); for zoned D/E orders the scheduler fans out to `applyZoneDECommit` and skips `applyCropWorkOrderCompletion` (`scheduler/index.ts:2455-2512`). `applyZoneDECommit` calls `harvestZone` with no `moisturePct`, `combineLossPct` or `testWeight` and never calls `settleCropNutrientsAtHarvest` (`crop-zone-commit.ts:488-497`; `crop-zones.ts:1082-1094`).
-- **Why it matters:** On the default path a canola lot is minted without real harvest moisture, moisture-coupled loss or a soil-nutrient debit. The full settlement in `crop-completion-harvest.ts` is not exercised for the default opening.
-- **Exact fix:** In `applyZoneDECommit`, derive and pass `moisturePct`, `combineLossPct`, `testWeight` into `harvestZone`, and reconcile nutrient export after minting; or route zoned harvest through `applyCropWorkOrderCompletion` per zone.
-- **Positive regression:** harvest canola at 12% moisture on a zoned field; the lot carries 12%, a 50 lb/bu test weight, moisture-coupled loss and a soil N/P/K debit equal to the whole-field path.
-- **Negative regression:** a dry 8% lot is not docked, and replay does not double-debit.
-- **Improved fix:** Also make the zoned grade thresholds crop-aware before passing an oilseed test weight: `crop-zones.ts:1116-1125` hard-codes `testWeight < 54` -> `light test weight` and `harvestGrade(moisture ?? 13.5, testWeight)`. A correct 50 lb/bu canola input would therefore be graded `light test weight` on every zone lot. Use `grainTestWeightBand`/`topGradeFloorForCrop` for the floor and pass the real moisture instead of the 13.5 default.
-- **Re-verified:** `crop-zone-commit.ts:488-500` (no moisture/loss/weight args); `crop-zones.ts:1071-1092` (defaults `combineLossPct ?? 0`, `testWeight ?? 54 + 6*quality`, `moisturePct ?? null`); no `settleCropNutrientsAtHarvest` import in `crop-zone-commit.ts`; `scheduler/index.ts:2459-2484` (source-verified).
-
----
-
-## CAN-02 - Zone harvest lot id has no year and collides on a repeat crop
-
-- **Severity:** High
-- **Location:** `src/farmbench/engine/crop-zones.ts:1131`; `src/farmbench/engine/state/invariants.ts:1271`, `:1404-1408`
-- **Claim vs current source:** The lot id is `L-${fieldId}-${zoneId}-${cropId}` with no year. The invariant sweep rejects duplicate inventory ids (`invariants.ts:1271`, throws at `:1406`).
-- **Why it matters:** A second canola crop on the same zone (year 3 after the interval, or an unsold prior lot) duplicates the id and can fail the second season.
-- **Exact fix:** Add `yearIndex` (and a sequence if needed) to the id at `crop-zones.ts:1126`.
-- **Positive regression:** canola harvested on Z-01 in year 0 and year 2 coexists; invariants pass.
-- **Negative regression:** ids remain stable within a year so replay is idempotent.
-- **Re-verified:** `crop-zones.ts:1131` - id is `L-<field>-<zone>-<crop>[-cutN]` (the `-cutN` suffix exists for multi-cut crops but carries no year); `invariants.ts:1270-1273` and `:1404-1408` (throw at `:1406`). Line drift only (1126 -> 1131). (source-verified)
-
----
-
-## CAN-03 - Zone harvest stamps a grain test weight instead of the 50 lb/bu oilseed profile
+## CAN-01 - Zoned harvest settlement omits the pollination value factor
 
 - **Severity:** Medium
-- **Location:** `src/farmbench/engine/crop-zones.ts:1089-1094`, `1132-1147`; `src/farmbench/core/units.ts:36`
-- **Claim vs current source:** `harvestZone` defaults `testWeight` to `54 + 6 x quality` when the caller supplies none. Canola's oilseed profile is 50 lb/bu and is only consulted in `grainTestWeightBand` on the whole-field path (`crop-quality.ts:2714-2728`).
-- **Why it matters:** A canola lot persists 54-60 lb/bu instead of ~50, skewing bin-capacity conversion and test-weight displays.
-- **Exact fix:** Pass the oilseed-band test weight from `applyZoneDECommit`, or have `harvestZone` call `grainTestWeightBand`/`harvestTestWeightLbPerBu`.
-- **Positive regression:** a zoned canola lot shows ~50 lb/bu.
-- **Negative regression:** a grain crop on the same path keeps its grain band.
-- **Improved fix:** Do not pass 50 lb/bu alone - the zone grade check at `crop-zones.ts:1120` treats anything under 54 as `light test weight`. Change that floor to the crop band (`topGradeFloorForCrop`/`grainTestWeightBand(...).minTestWeightLbPerBu`) in the same change, and cover barley (48), oats (32) and sunflower (28-32) on the zone path.
-- **Re-verified:** `crop-zones.ts:1089-1091` (default), `:1120` (hard 54 floor), `:1132-1147` (persisted lot); `units.ts:29-37` (`canola: 50`); `crop-quality.ts:2698-2749` (oilseed branch at `:2714-2728`). (source-verified)
+- **Location:** `src/farmbench/engine/crop-zone-commit.ts:250-690` (`settleZonedHarvest`), especially `:640-660` (`valueFactor`).
+- **Claim vs current source:** The whole-field harvest (`crop-completion-harvest.ts:1199`, `:1254`) applies `canonicalPollinationFactor` and multiplies it (plus `beeHazardYieldFactor`) into the settled value. The zoned settlement composes `valueFactor = quality x disease x sprout x overN x contract` with no pollination term and no bee hazard.
+- **Why it matters:** The default opening fields carry zones, so canola's `fs25_boosted` pollination response is silently absent on the default path: buying or placing hives does not lift the harvested value, and a bloom insecticide with hives is not penalised there.
+- **Exact fix:** In `settleZonedHarvest`, compute `canonicalPollinationFactor` with the same effective hive count (`effectiveHives` + `rentedHivesForField`) and local weather as the whole-field path, multiply it into `valueFactor`, and fold in `beeHazardYieldFactor` when an insecticide was applied at flowering with foraging colonies.
+- **Positive regression:** with 20 hives on a flowering 40-acre canola zone, the zoned lot's value factor equals the whole-field path's for the same stand.
+- **Negative regression:** a zone with no hives and no bloom spray keeps its current factor.
 
 ---
 
-## CAN-04 - Canola pod-shatter loss is not applied on the zoned harvest path
+## CAN-02 - No hive-rental path for a grower without an apiary; owned hives are not field-scoped
 
 - **Severity:** Medium
-- **Location:** `src/farmbench/engine/crop-quality.ts:2079-2090` (`canolaShatterPct`); `src/farmbench/engine/crop-zone-commit.ts:488-500`
-- **Claim vs current source:** `canolaShatterPct` is consumed only in the whole-field overlay (`crop-completion-harvest.ts:1123`). The zoned harvest does not compute it, so a delayed canola harvest loses no quantity or grade-ceiling on the default path.
-- **Why it matters:** The defining small-seed harvest risk is silent on the default path.
-- **Exact fix:** Compute `canolaShatterPct` from `daysDelayed`/wet nights inside `applyZoneDECommit` and apply it to the zone lot quantity/grade.
-- **Positive regression:** a canola zone harvested 10 days late loses quantity and caps at US No. 2 when shatter >= 20%.
-- **Negative regression:** an on-time harvest loses nothing.
-- **Correction (enhancement pass):** The consumer list was incomplete. `canolaShatterPct` is also read by the observation alert at `src/farmbench/engine/observe-alerts.ts:1328` (imported at `:55`), in addition to `crop-completion-harvest.ts:1123`. The core claim - no shatter on the zoned harvest path - is unchanged.
-- **Re-verified:** `crop-quality.ts:2079-2090` (`CANOLA_SHATTER_MAX_PCT = 25`); `crop-completion-harvest.ts:1123-1127`; `observe-alerts.ts:55,1328`; `crop-zone-commit.ts:488-500` (source-verified).
+- **Location:** `src/farmbench/tools/livestock/registry-apiary-contracts.ts:59-180` (`pollinationOffers`); `src/farmbench/engine/bees.ts:793-837` (`effectiveHives`, `rentedHivesForField`).
+- **Claim vs current source:** `pollinationOffers` returns no offers when the farm has no live colonies (`maxHives === 0`), and no tool sells hive service. `effectiveHives` counts every farm colony for every field; only contracted colonies are mapped to a field through `apiarySeams`.
+- **Why it matters:** A canola-only agent cannot arrange pollination at all, and an apiary owner gets identical hive credit on every field regardless of placement.
+- **Exact fix:** Add a hive-rental booking (cash debit, field-scoped hive credit) or allow a crop owner to accept pollination offers backed by NPC colonies; scope owned-hive credit to colonies assigned near/on the field.
+- **Positive regression:** a grower without an apiary pays for 20 hives at bloom and sees the pollination factor rise; a hive on field A no longer lifts field B.
+- **Negative regression:** without payment/hives the factor is neutral; the owner's colonies still count once.
 
 ---
 
-## CAN-05 - No-catalog market fallback for canola is 1,800, not 1,050c/bu
+## CAN-03 - Canola has no pest/disease profile
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/pests.ts:349-500` (`PEST_PROFILES`); `:1250-1291` (`CROP_SPRAY_WINDOWS`).
+- **Claim vs current source:** No profile names `canola`; `profileForCropState('canola', ...)` returns undefined; there is no canola harvest disease branch or canola spray window.
+- **Why it matters:** Sclerotinia stem rot, blackleg and flea beetle - the crop's defining disease/insect risks - never occur. Pest quality stays neutral, no pest alerts fire, and a fungicide/insecticide decision has no disease target. This is a material coverage gap for an entity audit whose prompt asks about the weather/disease that makes or breaks the crop.
+- **Exact fix:** Add a provisional canola disease profile (Sclerotinia stem rot, flowering-susceptible) and a canola spray window mirroring dry bean's protectant timing, plus a harvest disease branch reusing `sclerotiniaDiseasePressure`/`sclerotiniaTimingGrade`; tag magnitudes `estimate/low`.
+- **Positive regression:** a wet flowering canola field raises a `spray_field` alert and an unsprayed stand loses grade at harvest.
+- **Negative regression:** a dry, uninfected field keeps quality 1 and no alert.
+
+---
+
+## CAN-04 - `canola_oil` oil-quality/FFA spec is declared but not gated
+
+- **Severity:** Medium
+- **Location:** `src/farmbench/engine/specialty-contracts.ts:920-950` (`canola_oil` terms); `:1194-1265` (`specialtyIdentityGates`); `src/farmbench/tools/registry/markets-specialty.ts:1100-1240`.
+- **Claim vs current source:** The programme requires an `oil_quality_spec` document and states oil/free-fatty-acid results must be inside the buyer band, but no code reads an oil or FFA value; gates cover approved SKU, isolation, cleanout, off-type, refuge and audit only.
+- **Why it matters:** The specialty oil premium can be earned on identity paperwork alone, without the quality evidence the programme advertises.
+- **Exact fix:** Add an `oilQualityMet` gate fed by persisted lot/lab evidence (oil and FFA percentages from a record, never a caller argument), require the `oil_quality_spec` document, and refuse with `IDENTITY_GATES_FAILED` when it is missing or out of band.
+- **Positive regression:** an in-band lot passes and earns the premium.
+- **Negative regression:** an out-of-band lot fails, and a caller-supplied oil value is ignored/echoed.
+
+---
+
+## CAN-05 - Three provisional seed-cost authorities disagree by ~1.4-1.6x
 
 - **Severity:** Low
-- **Location:** `src/farmbench/engine/markets.ts:323-326`
-- **Claim vs current source:** `DEFAULT_PRICE_PROFILES.canola.basePriceCents` is 1,800 while the catalog is 1,050. Live runs override from the catalog (`scenario.ts:637-644`).
-- **Why it matters:** Fallback/no-catalog paths quote canola ~71% high; live runs are unaffected.
-- **Exact fix:** Set the fallback to 1,050 or derive fallbacks from the catalog.
-- **Positive regression:** a fallback market quotes canola at 1,050.
-- **Negative regression:** grain fallbacks are unchanged.
-- **Re-verified:** `markets.ts:323-327` (`basePriceCents: 1_800`); `catalog/data/crops/canola.json:64-68` (`amount_cents: 1050`) (source-verified).
+- **Location:** `catalog/data/products/seed.json` (`seed-canola` 850 c/lb); `src/farmbench/engine/varieties.ts:161-186` (6,400/7,600 c/ac); `src/farmbench/catalog/economics.ts` (`FLOOR_PRICED_SEED_COST_SHARE`).
+- **Claim vs current source:** At 5.5 lb/ac the SKU is 4,675 c/ac, the variety rows are 6,400/7,600 c/ac and the 10%-of-gross floor is ~6,300 c/ac. All are `estimate/low`.
+- **Why it matters:** The purchase path charges the SKU, so advisory reads quote a materially different seed bill (7.4% vs 10-12% of gross).
+- **Exact fix:** Calibrate one per-acre seed cost and have the variety rows and economics floor read it; until then, publish the SKU per-acre cost beside the variety cost in `get_crop_guide`.
+- **Positive regression:** a 5.5 lb/ac planting charges exactly the published per-acre cost and the guide quotes it.
+- **Negative regression:** an unpriced seed still falls back to the 10% floor.
 
 ---
 
-## CAN-06 - `siloHeatingRiskLots` has no production caller
+## CAN-06 - `get_field_status` has no generic next-enabling-tool for the annual crop lifecycle
 
 - **Severity:** Low
-- **Location:** `src/farmbench/engine/storage-logistics.ts:1048-1073`
-- **Claim vs current source:** The per-lot helper is exported but only `siloHeatingRisk` is called (`drying.ts:1372`, `market-system.ts:553`).
-- **Why it matters:** A helper with no live caller is not an implemented loop; the list-level readout may be dead. The oilseed heating gate itself is still live, so impact is low.
-- **Exact fix:** Call `siloHeatingRiskLots` from the Night storage pass or the storage readout, or delete it.
-- **Positive regression:** the Night pass reports the same at-risk set the helper computes.
-- **Negative regression:** no second heating penalty is applied.
-- **Re-verified:** `storage-logistics.ts:1048-1073` (definition) and `:1102` (only a doc-comment reference to a proposed event row); no other reference to `siloHeatingRiskLots` in `src/` (source-verified).
+- **Location:** `src/farmbench/tools/registry/observability.ts:497-1222` (`getFieldStatus`).
+- **Claim vs current source:** Only block-specific hints exist; there is no lifecycle `nextTool`.
+- **Why it matters:** A text-only agent must infer the next action from stage and alerts.
+- **Exact fix:** Add a derived `nextTool` per field row (`plant_field`, `spray_field`, `fertilise_field`, `manage_bees`, `harvest_field`, `terminate_crop`) validated through `validateRegisteredToolReference`.
+- **Positive regression:** a mature canola row returns `harvest_field`; a flowering row with a pollination deficit returns `manage_bees`.
+- **Negative regression:** a bare field returns `plant_field` and no hint names an unregistered tool.
 
 ---
 
-## Enhancement pass summary
+## CAN-07 - Canola and sunflower both host Sclerotinia in reality but share no pathogen host group
 
-| ID | Disposition |
-|---|---|
-| CAN-01 | Confirmed (Critical); fix extended to cover the crop-aware test-weight floor |
-| CAN-02 | Confirmed (High); line refreshed 1126 -> 1131 |
-| CAN-03 | Confirmed (Medium); fix extended to cover the hard 54 lb/bu grade floor |
-| CAN-04 | Corrected (Medium): an additional live consumer exists (`observe-alerts.ts:1328`); zoned-path gap unchanged |
-| CAN-05 | Confirmed (Low) |
-| CAN-06 | Confirmed (Low) |
+- **Severity:** Low
+- **Location:** `src/farmbench/engine/crop-quality.ts:1608-1646` (`ROTATION_PATHOGEN_HOST_GROUPS`).
+- **Claim vs current source:** `sunflower`, `dry_bean`, `sunflower_flowers` and `cut_flowers` map to `sclerotinia`; `canola` is absent, so rotation pressure after canola is same-crop-only and a sunflower-canola rotation gets no shared-inoculum penalty.
+- **Why it matters:** The shared Sclerotinia pressure the engine models for sunflower/dry bean is not extended to canola, understating rotation risk for a real canola disease.
+- **Exact fix:** Decide explicitly: either add `canola: 'sclerotinia'` (and a matching harvest branch) or document that canola's Sclerotinia is deliberately unmodelled. If added, keep `ROTATION_INTERVAL_YEARS.canola = 2`.
+- **Positive regression:** after a sunflower crop, a canola crop reports non-zero `rotationPathogenPressure`.
+- **Negative regression:** a canola-after-corn field reports zero shared pressure.
 
-Counts: 5 confirmed / 1 corrected / 0 invalidated / 0 new. No new canola-specific defect was found beyond the CAN-03/CAN-01 fix collisions; no speculative findings were added.
+---
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+## Shared positive regression scenarios
 
-Related fixes have been implemented in source since this report was written:
+- A full canola year on a fixed seed completes: plant -> grow -> harvest in bushels -> store -> dry -> sell, with a balanced ledger and reconciling NAV.
+- Replaying the same seed and calls yields identical state hashes.
+- A second canola crop in year 3 harvests a distinct year-stamped zoned lot.
 
-- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+## Shared negative regression scenarios
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- A caller price never changes canola sale cash.
+- A preceding soybean/alfalfa/cover mix never adds the legume N credit or the +2% rotation quality credit to canola.
+- An ornamental bunch cannot enter the grain header or elevator.

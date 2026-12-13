@@ -1,47 +1,44 @@
 # Stage 5 - Health and biosecurity: best and worst
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Entity:** `layer`. **Scenario:** 60 hens, seed `farmer-seed-11`, `realism_v1`, 365 days (chosen, not simulated). Source-verified.
+
+**Stage verdict: Partially functional.** Treatment, withdrawal, disease progression, welfare, vet fees and HPAI reporting/depopulation indemnity are live; a natural HPAI infection exists under `realism_v1` but does not itself create the control zone or depopulation chain (L-F04).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Treatment + withdrawal | `src/farmbench/engine/livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`; sale gate consumes the persisted treatments (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`) | source-verified |
-| Disease progression | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` called in the Night pass; pathogen pool, density/ventilation risk, vaccination coverage | source-verified |
-| Natural poultry HPAI | `POULTRY_HPAI_ANNUAL_RISK = 0.001`, `POULTRY_HPAI_SPECIES = ['layer','broiler']` drawn in `livestock-disease.ts` when `poultryHpaiDrawEnabled` is true; `src/farmbench/engine/livestock-tick.ts` passes `poultryHpaiDrawEnabled: true` | source-verified |
-| Control zone | `CALIBRATED_DISEASE_RESPONSE.poultryHpai = { depopulate: true, controlZoneMiles: 6.2, indemnityApplies: true }` (`src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_DISEASE_RESPONSE`); `insideControlZone` (`src/farmbench/engine/livestock-reportable.ts#insideControlZone`) is consumed by the sale gate | source-verified |
-| Depopulation + indemnity | `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` derives `valueRemovedCents` and applies `DEPOPULATION_INDEMNITY_RATE`; refuses without a standstill/order or a reason | source-verified |
-| Vet call | `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` (module exists in the current tree), registered through the livestock husbandry tools | source-verified |
-| Welfare | `src/farmbench/engine/livestock-welfare.ts#herdWelfare` reflects bedding, condition and health | source-verified |
+| Exposed | PASS | `manage_livestock` actions `treat`, `call_vet`, `report_disease`, `standstill_status`, `depopulate`, `manage_feed_safety`; `schedule_health_programme` / `run_herd_diagnostic`. |
+| Reachable | PASS | Vet call and treatment are direct chores; report/depopulate require an owned herd and a positive head/reason. |
+| Executed | PASS | `recordTreatment` persists a course; `advanceHerdDisease` progresses/creates disease; `orderStandstill` persists quarantine and control zone; `depopulateFollowup` removes head and posts indemnity. |
+| Effective | PASS | `withdrawalTicksRemaining` blocks egg and spent-hen sales through the unified sale gate; HPAI blocks movement and pays indemnity on removed book value.
+| Observable | PASS | Withdrawal cause view, `MILK_HOLD`, `QUARANTINE_BLOCK` with pathogen, `standstill_status`, depopulation notice.
+| Settled / durable | PASS | Treatments, disease and standstill persist; indemnity is once per depopulation call on removed value.
+| Repeatable | PASS | Diseases can recur; treatments can be repeated after withdrawal.
 
 ## Trace
 
-Infection (natural draw or `report_disease`) -> `advanceHerdDisease` -> herd `disease` state -> sale gate + welfare + mortality. Reportable order -> standstill, control zone stamped on `herd.disease` -> depopulation via `depopulationPlan` -> indemnity posted from the removed animal value, not a caller figure.
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Treat | `manage_livestock action=treat {product,doseMlPerHead,route,withdrawalTicks}` | livestock owned | husbandry treat handler | `recordTreatment` appended | n/a | `herd.treatments[]` | `withdrawal` in detail view | vet/product cost | `livestock-health.ts#recordTreatment` | source-verified |
+| Withdrawal gate | any livestock sale | sale paths | `livestockSaleGate` -> `checkLivestockSaleAllowed` | refuses sale | n/a | reads `startedTick + withdrawalTicks` | countdown + cause | none | `livestock-health.ts#withdrawalTicksRemaining` | source-verified |
+| Disease | Night | every herd | `advanceHerdDisease` | stamps disease, quarantine, prevalence; natural HPAI draw under `poultryHpaiDrawEnabled` | `advanceHerdForTick` | `herd.disease` | herd status, notices | none | `livestock-disease.ts#advanceHerdDisease` | source-verified |
+| Report HPAI | `manage_livestock action=report_disease {pathogen,severity}` | livestock owned | `reportDiseaseFollowup` | `orderStandstill` -> `controlZoneMiles` 6.2 | n/a | `herd.disease.controlZoneMiles` | standstill status | none | `livestock-reportable.ts#orderStandstill` | source-verified |
+| Depopulate | `manage_livestock action=depopulate {head or all, reason}` | reportable standstill active | `depopulateFollowup` | `removeHeadAndValue`, write-off, indemnity | n/a | herd removed / reduced | `DEPOPULATION_ORDER` notice | cash debit / gov_payments credit at `DEPOPULATION_INDEMNITY_RATE` of removed value | `registry-livestock-followups.ts#depopulateFollowup`; `livestock-reportable.ts#depopulationPlan` | source-verified |
+| Vet | `manage_livestock action=call_vet` | livestock owned | `callVetLivestock` | fee from posted ledger cash | n/a | care ledger `vet` | result | vet/cash entry | `registry-livestock-husbandry.ts#callVetLivestock` | source-verified |
+| Welfare | Night | every herd | `herdWelfare` | score/band/premium | `advanceHerdForTick` + sale | health, bedding, space | `welfare.band` | premium at sale | `livestock-welfare.ts#herdWelfare` | source-verified |
 
-## Findings
+## Findings in this stage
 
-### LH-F07 - Documentation drift around the natural poultry HPAI draw (Low)
+- **L-F04 (Medium)** - `advanceHerdDisease` can stamp natural HPAI on a layer when `poultryHpaiDrawEnabled` is true (realism_v1 passes true), but the natural infection carries no `controlZoneMiles` and cannot be depopulated until an explicit `report_disease high_path_ai` order. The prompt's "no natural poultry draw" note is stale, while "HPAI catastrophe is operator-ordered" remains true. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#l-f04).
 
-`src/farmbench/engine/livestock-reportable.ts#insideControlZone`'s comment says the module "deliberately does NOT introduce a natural poultry HPAI draw", but `livestock-disease.ts` now draws `POULTRY_HPAI_ANNUAL_RISK` for layer/broiler and `livestock-tick.ts` enables it. The prompt's closing caveat ("L-F1 is still open ... no natural poultry draw") is therefore stale; the mechanic is now present.
+## Positive evidence
 
-- Fix: update the `insideControlZone` comment (and any stale prompt text) to point at `livestock-disease.ts#POULTRY_HPAI_ANNUAL_RISK`.
-- Positive regression: with `poultryHpaiDrawEnabled: true` and a fixed seed that draws below the daily HPAI risk, a layer herd gets `pathogen: 'high_path_ai'`, `quarantined: true`.
-- Negative regression: broiler draw disabled -> no HPAI state appears across 365 days.
+- Withdrawal is one chain: the sale gate reads the longest outstanding course; the observation layer only names the cause and converts ticks to days.
+- Depopulation indemnity is computed from `valueRemovedCents` (source truth), not a caller label, and `indemnityRate` is reported as ignored if supplied.
+- A depopulated herd is removed or reduced before any further lay or sale; `assertLivestock` validates treatment records.
 
-### LH-F08b - Natural HPAI does not itself order depopulation (Medium)
+## Negative evidence / gaps
 
-The natural draw creates a 14-day quarantined disease state (severity 0.6), but `depopulationPlan` requires an active reportable standstill/order and a recorded reason. Nothing in the draw path calls `orderStandstill`; the agent (or an event) must report it. The prompt's "confirm it triggers depopulation, a control zone and an indemnity" is only satisfied after an explicit order.
-
-- Fix: in `livestock-tick.ts` where the HPAI infection is returned, also invoke the reportable-order helper (or surface a high-severity notice with the enabling tool) so an HPAI-positive flock gets a standstill/control zone deterministically.
-- Positive regression: HPAI drawn -> same-phase notice with `enablingTool` and a persisted order; control zone blocks sale.
-- Negative regression: no HPAI -> no order, no zone.
-
-Enhancement-pass correction (source-verified): the natural HPAI state (`livestock-disease.ts:323-337`) already blocks sale via `herdQuarantined` (`livestock-sale-gate.ts:465-474`) and already satisfies `depopulationPlan`'s standstill test, because `standstillStatus` derives active/reportable from the persisted disease (`livestock-reportable.ts:285-309`, `:329-351`) once a reason is supplied. What is missing is the explicit order that stamps `controlZoneMiles`/`standstillRadiusMiles` - `orderStandstill` is the only writer (`livestock-reportable.ts:200-269`). The fix should target the control-zone order, not depopulation eligibility.
-
-### LH-F09 - Egg collection ignores active withdrawal (Low)
-
-`collectLivestock` only runs the withdrawal gate for dairy milk (`src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`, milk-only block). Eggs from a medicated flock are collected into a lot; the sale gate blocks the sale afterwards, so there is no premium leak, but a contaminated lot is created and lingers. The prompt requires the sale block (met) and non-premium shipping (met by the gate).
-
-- Fix: apply `checkLivestockSaleAllowed` to the egg collect path as well, returning `WITHDRAWAL_BLOCKED` with the treatment id, or stamp `withdrawalActive: true` on the egg lot for the sale gate.
-- Positive regression: treat a hen with a 21-day withdrawal, collect eggs -> rejected or lot stamped.
-- Negative regression: no treatment -> collect unchanged.
+- Natural HPAI does not persist the control zone or trigger depopulation by itself; an agent must recognize the infection and issue the report. No alert was found that names `report_disease` for the natural draw (observation is the herd disease status).
+- Layer vaccination against HPAI is not modelled as effective in the standstill path; vaccination coverage reduces generic disease risk only.

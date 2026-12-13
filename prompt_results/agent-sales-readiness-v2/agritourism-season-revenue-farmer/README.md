@@ -1,25 +1,31 @@
-# Agritourism-season-revenue farmer — audit index
+# Agritourism season revenue farmer audit
 
-Narrow sales lens: seasonal offerings, headcount gating, the non-crop policy requirement, standing-scaled gross and separate labour postings produce real agritourism cash.
+Lens: seasonal offerings, headcount gating, the non-crop policy requirement,
+standing-scaled gross and separate labour postings produce real agritourism cash.
+Source-only audit of the current working tree; no dispatcher probe was run (batch rules
+forbid it), so findings cite file/symbol pairs with their live-caller chains.
 
-- **Overall verdict: Partially functional** (enhancement pass: Partially functional -> Partially functional, unchanged)
-- **Technical result:** `offer_agritourism` is a real, gated, ledger-posting action with separate revenue and labour entries and a standing effect.
-- **Economic result:** revenue is real and standing-scaled; the weak seams are the insurance gate (any active non-crop policy unlocks unlimited headcount) and owner-hour accounting (agritourism keeps a private 8h cap that is not reconciled with the farm-wide owner-hour budget).
+- Fixed seed for the intended probe: `--seed 1` (not executed).
+- Intended probe command: `bun run farmbench smoke --seed 1`, then
+  `offer_agritourism {offeringId: "u_pick", heads: 60}` in and out of season, with and
+  without an enrolled non-crop policy, followed by `get_enterprise_status`.
+- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
 
-Evidence setup (not re-probed): seed 42 (shared brief; prompt example `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+## Verdict
 
-## Enhancement pass
+**Partial - the agritourism action is real, gated and posts cash, but standing is a forked
+curve and the insurance gate can read a lapsed policy as active.** Offerings, season,
+headcount caps, separate revenue/labour postings and event records all work.
+Severity counts: High 0 / Medium 2 / Low 2.
 
-Re-verified against current source (no runtime probe): 4 original findings -> 4 confirmed, 0 corrected, 0 invalidated; 2 new findings. The new ones are a lifetime 40-event record cap that permanently disables agritourism after enough events (Medium) and an unreachable `standingFactor` clamp band (Low). Verdict unchanged.
+## Index
 
-## Links
+| Stage | Document | Verdict |
+| --- | --- | --- |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | advisory-only (gates not fully disclosed) |
+| 2 Gates | [stage-2-gates.md](stage-2-gates.md) | works with a policy-lapse caveat |
+| 3 Engine-authoritative gross | [stage-3-engine-gross.md](stage-3-engine-gross.md) | advisory-only (forked standing curve) |
+| 4 Separate postings | [stage-4-separate-postings.md](stage-4-separate-postings.md) | works |
+| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | works with caveats (not re-probed) |
 
-- [Stage 1 — Orientation](./stage-1-orientation.md)
-- [Stage 2 — Gates](./stage-2-gates.md)
-- [Stage 3 — Engine-authoritative gross](./stage-3-engine-gross.md)
-- [Stage 4 — Separate postings](./stage-4-separate-postings.md)
-- [Stage 5 — Outcome](./stage-5-outcome.md)
-- [Findings and fixes](./findings-and-fixes.md)
-- [Verification](./verification.md)
-
-Finding counts: Critical 0 · High 0 · Medium 2 · Low 2 (enhanced: Critical 0 · High 0 · Medium 3 · Low 3).
+Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,28 +1,87 @@
 # Stage 3 - Pricing and settlement math
 
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+
+## The guard
+
+`lienSaleGuard(applications, collateralId)` -> `lienSaleDecision` -> `pledgedSaleAllowed(
+isCollateralPledged, hasLienRelease)`:
+
+- unpledged or released: `{allowed:true}`;
+- pledged without release: `{allowed:false, code:'SALE_REQUIRES_LIEN_RELEASE', reason:
+  'lender is co-payee on pledged proceeds'}`, with `enablingTool` `release_lien` when a payoff
+  exists, else `pay_off_lien`.
+
+`lienSaleStatusForLot` exposes the same decision as `pledged`, `payoffReady`,
+`releaseRequired`, `saleBlocked`, `code` and `enablingTool`, so badge and refusal cannot
+disagree. `fishLienSaleGuard` derives the ids from the sold fish lots, ignoring the caller's
+lot id.
+
+## Enumerated call sites (grep of `lienSaleGuard|fishLienSaleGuard|lienSaleStatusForLot`)
+
+Guarded: `engine/market-system.ts` (limit fill), `engine/marketing-contracts.ts` (forward
+delivery), `engine/perennial-blocks.ts` (x2), `tools/registry/diversification.ts`,
+`tools/registry/leases.ts`, `tools/registry/logistics.ts` (`settle_elevator`),
+`tools/registry/machinery-auction.ts` (x2), `tools/registry/machinery.ts`,
+`tools/registry/manure.ts`, `tools/registry/market-channels.ts` (x4: `sell_direct` product
+lots and settlement lots), `tools/registry/markets-specialty.ts`,
+`tools/registry/markets-tool-sell-spot.ts` (`sell_spot`), `tools/registry/markets.ts` (x3:
+finished-good outlet, `sell_forage`, `sell_product` honey), `tools/registry/structures.ts`,
+`tools/registry/crop-animal-expansion.ts` (`fishLienSaleGuard`).
+
+That is 16 distinct tool/engine sites plus the shared helper - consistent with the prompt's
+"17 guarded sale outlets" claim. It is not exhaustive of every consuming outlet:
+
+Unguarded consumers of the single sale primitive `sellSpotLot` (or equivalent inventory
+consumption):
+- `tools/registry/community.ts` `deliver_to_coop` (~726);
+- `tools/registry/community.ts` `trade_with_neighbour` (~1096);
+- `tools/registry/advanced-systems.ts` `settle_negotiated_sale` (~732);
+- `tools/registry/community.ts` `donate` (inventory decremented directly, ~1470);
+- `engine/lease-engine.ts` crop-share Night settlement (~1333).
+
+`lat.md/finance.md` states that "Spot, elevator, direct, livestock-product, donation and
+forced-sale disposal paths ask the query"; the donation claim is false for the current
+`donate` handler. See LIEN-05.
+
+## Pricing of collateral value
+
+`resolveCollateralValueCents` uses the asset's recorded resale value for machines/structures
+and the collateral-outlet decision for receipted lots; `eligibleCollateralFromState` sums
+receipted grain, livestock with an animal tag, prepaid inputs, insured growing crop and owned
+land equity; `collateralAdvanceCents` applies the advance rate. All integer cents, bounded
+non-negative.
+
+## Pledge/release math
+
+- Pledge: `recordCollateralPledge` is idempotent; `deriveCollateralFunds` values only active
+  pledges; headroom = min(pledged headroom, pledged value).
+- Payoff: pays `accountBalanceCents(ledger,'operating_loan')` principal; `syncDebt`
+  reconciles `finance.debtCents`.
+- Release: throws if unpledged or unpaid; the tool maps that to `NOT_PLEDGED` /
+  `PAYOFF_REQUIRED`.
+- Guarantee: `guaranteePricingCents` = guaranteed portion x 150 bps and rate discount
+  proportional to coverage, with bounded inputs.
+
+## Schema parity
+
+The canonical finance alias table (`input-schema-fallbacks.ts#CROSS_CUTTING_HANDLER_ARG_KEYS`)
+admits `loanId`/`loan_id`, `rating`, `primePct`, `guaranteePct`, `downPaymentPct`, `consent`
+and `salesClosingDay`/`acreageReportDay`/`premiumDueDay` for the tools that read them
+(`request_credit`, `file_lender_package`, `enroll_insurance`, `borrow_operating_line`,
+`refinance_loan`). The JSON-generated common vocabulary flattens the same keys into most
+tools, so `record_warehouse_receipt` can pass `lot_id`/`lotId`.
+
 ## Evidence matrix
 
-| Item | Detail | Source | Evidence |
-|---|---|---|---|
-| Guard | `lienSaleGuard(applications, collateralId)` | `engine/lender.ts:815-825` | source-verified |
-| Decision | pledged and not released -> `SALE_REQUIRES_LIEN_RELEASE` | `engine/lender.ts:855-867` | source-verified |
-| Guard enabling tool | `pay_off_lien` | `engine/lender.ts:824` | source-verified |
-| Release tool | `release_lien`, refused unless payoff artifact exists | `tools/registry/finance-credit.ts:863-899` | source-verified |
-| Payoff artifact | `hasLienPayoff` / `recordLienPayoff` | `engine/lender.ts:683-706` | source-verified |
-| Direct sale call sites | 17 (listed in README), plus fish wrapper at `crop-animal-expansion.ts:674` | grep `lienSaleGuard\(` | source-verified |
-| Shared market guard | `tools/registry/markets.ts:176`, `:695`, `:929` | source-verified |
-| Alias names | `record_collateral_pledge`, `record_lien_release` registered and forward | `finance-credit.ts:1336-1359` | source-verified |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| One shared guard decision | `lender.ts#lienSaleDecision` | source-verified |
+| 16+ guarded sites | grep enumeration above | source-verified |
+| 5 consuming outlets bypass | `sellSpotLot` callers with no guard | source-verified |
+| Alias schema keys present | `input-schema-fallbacks.ts` 134-192, 1216-1250 | source-verified |
 
-## Trace
+## Verdict
 
-The guard is a pure function of the applications marker set: a pledge marker without a release marker blocks the sale. Release requires a payoff marker first. Every enumerated outlet returns the specific code and a non-destructive state. Caller-supplied collateral values are ignored.
-
-## Gaps
-
-1. The notice-enabling map sends `SALE_REQUIRES_LIEN_RELEASE` to `release_lien` (`observe-alerts.ts:3281`), but the guard and `release_lien` itself say the first step is `pay_off_lien` (`finance-credit.ts:889-898`). The agent is pointed at a tool that will refuse.
-2. Alias tools have no fallback arg keys (`input-schema-fallbacks.ts` has no `record_collateral_pledge`/`record_lien_release` entries).
-3. **NEW-01 (High):** the trace above ("a pledge marker without a release marker blocks the sale") is false after a release: pledge markers are never removed and release/payoff artifacts are permanent, so re-pledging the same id leaves the old release in place and `lienSaleGuard` allows the sale (`engine/lender.ts:631-651`, `:692-706`, `:766-784`, `:815-825`; `finance-credit.ts:811-829`).
-
-## Stage verdict
-
-**Partially functional.** The guard and payoff-gated release are correct; the remediation pointer and alias schema are not.
+Partially functional: the guard math is correct and single-sourced, but it is not enforced at
+every consuming outlet (LIEN-05).

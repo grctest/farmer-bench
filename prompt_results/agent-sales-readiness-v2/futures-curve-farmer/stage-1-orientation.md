@@ -1,33 +1,43 @@
 # Stage 1 - Orientation
 
-Can the agent see contract expiries and curve quotes before entering a futures position?
+Can the agent see contract expiries and any curve quotes before entering a
+futures position?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Curve read tool is registered | `get_futures_curve` `src/farmbench/tools/registry/quotes.ts:143-206` | source-verified | Pass |
-| Curve covers multiple delivery days | defaults `[30, 60, 90, 120, 180, 270]` `quotes.ts:172-193` | source-verified | Pass |
-| Spot is shown beside the curve | `quotes.ts:194-203` | source-verified | Pass |
-| Open positions with expiries are shown | `get_futures_positions` `quotes.ts:653-701` | source-verified | Pass |
-| Curve's delivery year matches `buy_futures` | `quotes.ts:190-191` vs `src/farmbench/tools/registry/markets.ts:1071-1074` | source-verified | Fail |
+| Element | Detail | Evidence |
+|---|---|---|
+| Curve tool | `get_futures_curve` (`*`, read-only) returns term-structure quotes | `src/farmbench/tools/registry/quotes.ts:147-200` |
+| Default tenors | 30, 60, 90, 120, 180, 270 days, or caller `deliveryDays` | `src/farmbench/tools/registry/quotes.ts:180-190` |
+| Spot reference | `spotCents: marketPrice(...)` alongside the rows | `src/farmbench/tools/registry/quotes.ts:196-199` |
+| Hedge entry | `buy_futures` takes `deliveryDay` and reports the quote source | `src/farmbench/tools/registry/markets.ts:1113-1256` |
+| Position book | `positions` with expiry and marks in market state | `src/farmbench/engine/markets.ts:60-70`, `:97-125` |
+| Design intent | deferred quotes accrue carry and use the same term-structure quote as entry | `lat.md/events-markets.md#Contracts and futures` |
 
 ## Trace
 
-- Public tool: `get_futures_curve` (`domain: markets`, phase `*`, read-only), `get_futures_positions` (phase `*`, read-only).
-- Availability: phase-only filtering (`src/farmbench/tools/registry.ts:747-770`).
-- Handler: `futuresQuoteCents(market, crop, deliveryDay, clock.day, clock.yearIndex, clock.yearIndex)`.
-- Observation: `marketPositions.futures[]` in `src/farmbench/engine/observe-views.ts:883-952`.
-- Ledger: none (read-only).
+The agent can call `get_futures_curve` for a crop, compare near and deferred
+tenors against the spot row, and then open a hedge at a chosen `deliveryDay`.
+Open positions expose their expiry and nightly mark. No curve read mutates
+state.
 
 ## What works
 
-The agent can compare near and deferred quotes and see the spot close before trading.
+- Curve quotes are readable before entry, with an enabling tool link.
+- Flower crops are refused with a named code rather than priced per bunch.
 
-## What is broken
+## What is missing
 
-`get_futures_curve` always passes the current year as the delivery year. `buy_futures` bumps a delivery day earlier than today into the next year. For a near-past day the displayed quote and the tradeable contract differ. The output also omits `deliveryYearIndex`.
+- Each curve row carries `crop`, `deliveryDay` and `quoteCents` but not the
+  contract year, so a delivery day behind today (next year's contract) is
+  indistinguishable from this year's in the payload (FC-3, Low).
 
-## How to fix
+## Fix
 
-Compute `quoteExpiryYearIndex` once in `buy_futures` and reuse it in the curve read; echo it in each row.
+Add `deliveryYearIndex` to each curve row.
+
+## Evidence class
+
+source-verified.

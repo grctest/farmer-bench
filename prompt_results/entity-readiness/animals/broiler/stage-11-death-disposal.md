@@ -1,21 +1,39 @@
 # Stage 11 - Death, disposal and disease failure
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Entity:** `broiler`. **Scenario:** seed `farmer-seed-12`, `realism_v1`, 300 chicks, 365 days (chosen, not simulated). Source-verified.
+
+**Stage verdict: Fully functional.** Routine mortality (0.0007/day, rising near market) settles through one path, HPAI depopulation removes the batch and pays indemnity from source truth once, and invariants cover poultry state.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Baseline mortality | `SPECIES_LIFECYCLE_BASELINES.broiler.dailyMortalityRate = 0.0007` consumed by `settleMortality` (`src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`) | source-verified |
-| Head removal | herd `head` decremented in the tick; death movements recorded | source-verified |
-| Depopulation | `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` removes the herd and pays indemnity from removed value | source-verified |
-| Deadstock | `DEADSTOCK_NOT_SALEABLE` shared by `manage_livestock` and `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` | source-verified |
-| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` -> `invariants-livestock.ts` + `manure-invariants.ts`; poultry batch shape is validated (`invariants-livestock.ts:261-295`) but no rule cross-checks batch counts against herd head | source-verified |
+| Exposed | PASS | Depopulate action, disposal chores, deadstock sale refusal.
+| Reachable | PASS | Ordinary mortality automatic; depopulation needs a reportable standstill.
+| Executed | PASS | `settleMortality`, `removeHeadAndValue`, `depopulateFollowup`.
+| Effective | PASS | Dead head leaves herd and saleable output; depopulated herd reduced/removed; control zone blocks.
+| Observable | PASS | Death rows, `DEPOPULATION_ORDER`, deadstock codes.
+| Settled / durable | PASS | Write-off and indemnity post once.
+| Repeatable | PASS | Further deaths; another herd can be depopulated.
 
-## Findings
+## Trace
 
-- BR-F05 (batch counts, stage 6) also applies here.
-- BR-F02 (HPAI order, stage 5) also applies.
-- BR-F07: a `finish` batch with 0 head remains in `poultryCycle.batches`; `layerProductionFactor` clamps on live head so no eggs/meat are minted, but no invariant prunes empty batches.
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Mortality | engine | every herd | `settleMortality` | head loss + debt; cohort rate 0.0007 x near-market 1.3 | `advanceHerdForTick` | `head`, `tickMortalityDebt` | death movement | write-off | `livestock-tick-helpers.ts#settleMortality`; `livestock-health.ts#cohortDailyMortalityRate` | source-verified |
+| Depopulate | `depopulate` | reportable standstill | `depopulateFollowup` | removal, write-off, indemnity | n/a | herd | notice | cash/gov_payments | `registry-livestock-followups.ts#depopulateFollowup` | source-verified |
+| Invariants | boundary | always | `assertStateInvariants` | throws on invalid poultry/broiler state | n/a | state | harness error | n/a | `state/invariants.ts#assertStateInvariants` | source-verified |
 
-**Enhancement pass correction:** the original matrix row said "no poultry batch rule". A poultry batch rule does exist (`invariants-livestock.ts:261-295`: unique ids, phase/kind enums, non-negative counts, `hatched <= eggsSet`, placed-broiler age stamp); the missing rule is specifically `sum(batch.birdCount) <= herd.head` and pruning of empty `finish` rows.
+## Findings in this stage
+
+None specific. (HPAI natural-draw split: B-F03, stage 5.)
+
+## Positive evidence
+
+- Cohort mortality rises 1.3x near market, so holding a market-ready batch is not free even before feed waste.
+- A depopulated batch cannot keep gaining or be sold: head is removed in the same operation.
+- `assertPoultryState` fails closed on a placed broiler without an age stamp, which is exactly the B-F02 corruption guard at the invariant level (it does not catch an *incorrect* stamp, only a missing one).
+
+## Negative evidence / gaps
+
+- The invariant cannot detect an age stamp that belongs to a different cohort (B-F02).

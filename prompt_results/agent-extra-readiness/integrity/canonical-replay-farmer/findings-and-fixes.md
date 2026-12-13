@@ -1,95 +1,120 @@
-# Findings and fixes - canonical replay
+# Findings and fixes - canonical replay farmer (re-run)
 
-Ranked Critical / High / Medium / Low. Counts: Critical 0, High 1, Medium 1, Low 1 (enhancement pass: Critical 0, High 1, Medium 4, Low 1).
+Fresh audit of current source. Ranked Critical/High/Medium/Low. Evidence class: source-verified
+(file:line) unless noted. No runtime probe was authorized by the re-run rules.
 
-## FB10-H1 - Two divergent state-hash definitions make replay-resume equality always false
+Summary: Critical 0, High 0, Medium 1, Low 5.
 
-- Severity: High
-- Evidence class: source-verified
-- Re-verified: `snapshot-storage.ts:72-73`, `run-store.ts:905-906`, `replay.ts:249-252`, `facade.ts:447-449`, `run-manifest.ts:62,115`, and the snapshot tamper check `snapshot-storage.ts:335-341` - source-verified in the enhancement pass; the definitions still diverge by the `farmbench-canonical-json-v1\0` prefix.
-- File/symbol: `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (lines 72-73); `src/farmbench/persistence/run-store.ts#writeOpeningImpl` (lines 905-906); `src/farmbench/cli/commands/replay.ts` (lines 249-252); `src/farmbench/engine/facade.ts#stateHash` (lines 447-449)
-- Why: persisted snapshot and opening hashes are `sha256HexUtf8(canonicalStringify(state))` - a bare SHA-256 of the JSON. The facade `stateHash` and the manifest use `canonicalHash(state)`, which hashes `farmbench-canonical-json-v1\0` + the same JSON. The replay-resume check computes `resumedStateHash = stateHash(...)` (prefixed) and compares it to `target.stateHash` read from `state_snapshot.state_hash` (unprefixed). Since the inputs differ by the domain prefix, the two digests are never equal for the same state. The comment at `snapshot-storage.ts:69-71` even claims the stored digest is `canonicalHash`, which is false. Result: `equal` is always false and `--strict` replay always fails, even for a correct replay.
-- Exact fix: use `canonicalHash(state)` for `state_hash` in `writeSnapshotImpl`, `writeOpeningImpl`, and the v5/legacy backfill; or, if the bare digest must stay for backward compatibility, compare like-for-like in `replay.ts` by hashing the resumed state with `sha256HexUtf8(canonicalStringify(...))` against the stored value. Prefer one shared `stateDigest()` helper used by both layers.
-- Positive regression scenario: run a fixed seed, persist snapshots, replay to a target tick; expect `resumedStateHash === target.stateHash` and `equal: true`.
-- Negative regression scenario: mutate one persisted snapshot row's `state_json`; expect `STATE_HASH_MISMATCH` on read and `equal: false`.
-- Improved fix (enhancement pass): a forward migration is mandatory if the stored digest changes. `parseSnapshotRow` verifies rows with the bare digest (`snapshot-storage.ts:335-341`) and the v5/v8 backfills write it (`run-store.ts:963,990`), so changing only the writers makes every existing store fail `STATE_HASH_MISMATCH` on read. Either (a) keep the bare digest for stored rows and compare like-for-like in `replay.ts` (lowest risk), or (b) bump the schema version, re-hash snapshot/opening rows in one migration, and update the parser in the same commit. Do not touch `events.row_hash`, which has its own bare-digest domain (`run-store.ts:891`). **Cross-report collision**: `writeSnapshotImpl` is the same function FB09-H1 proposes to change (insert a catalog-reference guard) - coordinate both edits to one function.
+---
 
-## FB10-M1 - Replay timeline carries no frame hashes and is not bound to the manifest
+## CR-01 - Replay frame diff uses holding NAV for bankrupt terminal frames
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/runner/replay-cursor.ts#buildFullReplayTimeline` (lines 319-336)
-- Re-verified / scope correction: `buildFullReplayTimeline` is still a merge-only timeline (`replay-cursor.ts:319-336`, source-verified). However, the `--frames` cursor path does expose a per-frame `stateHash` (`replay-cursor.ts:16-23,92-99`; printed at `cli/commands/replay.ts:82`), taken from the stored bare snapshot digest. The precise statement is therefore "no frame digest is bound to, or checked against, the sealed manifest" - not "no frame digests exist". Severity stays Medium because nothing verifies the frames.
-- Why: the function merges day logs, events and transcript into a sorted timeline. It does not attach the snapshot `stateHash` per frame, does not re-execute, and is not compared to the sealed manifest anywhere. The prompt's guarantee "replay frames stay bit-identical" therefore has no enforcing code - the timeline will look identical even if the underlying state diverged, because it only reflects recorded artifacts.
-- Exact fix: accept the persisted snapshot hashes (from `readSnapshotStates`) and emit a `stateHash` on each frame; add a verifier that compares the frame hashes to the manifest/opening hash before a replay is considered valid.
-- Positive regression scenario: a correct replay yields frame hashes equal to the recorded snapshot hashes.
-- Negative regression scenario: a tampered day-log payload changes the frame digest and fails verification.
+- **Severity:** Medium
+- **File/symbol:** `src/farmbench/runner/replay-cursor.ts#diffFrames`, `#FrameDiff`
+- **Live-caller chain:** `openReplayCursor` (`replay-cursor.ts:75-102`) builds frames from
+  `RunStore.readSnapshotStates` (`run-store.ts:592-617`) -> `parseSnapshotRow`
+  (`snapshot-storage.ts:321-350`); `diffFramesWithToolCalls` (`replay-cursor.ts:258-276`) and
+  the replay CLI (`cli/commands/replay.ts:19,69,135`) consume the diff.
+- **Why:** `navDeltaCents` is always `computeNav(to.state).total - computeNav(from.state).total`
+  (`replay-cursor.ts:184-188`). Terminal snapshots and scoring use the forced-liquidation basis
+  when bankrupt (`src/farmbench/engine/scoring.ts:1326-1351`;
+  `src/farmbench/engine/facade.ts:399-406`), and `FrameDiff` carries no basis label
+  (`replay-cursor.ts:54-71`), so a bankrupt frame's NAV move is attributed on the wrong basis.
+- **Exact fix:** select the basis per state (`isBankrupt(s) ? forcedLiquidationNav(s) :
+  computeNav(s).total`), use it for both frames, and add `navBasis: 'holding' | 'forced'` to
+  `FrameDiff`.
+- **Positive regression scenario:** a bankrupt terminal frame reports a forced-basis delta equal
+  to the difference of the snapshot NAVs, labelled `forced`.
+- **Negative regression scenario:** a solvent frame keeps its current holding delta bit-for-bit.
 
-## FB10-L1 - Snapshot persistence comment misstates the hash algorithm
+---
 
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/persistence/snapshot-storage.ts` lines 69-71
-- Why: the comment says "canonicalHash = sha256 over the canonical string", but the code calls `sha256HexUtf8(stateJson)` with no version prefix. This actively misleads readers about the FB10-H1 divergence.
-- Exact fix: correct the comment, or better, change the code to actually call `canonicalHash` (see FB10-H1).
-- Positive regression scenario: stored hash equals `canonicalHash(state)`.
-- Negative regression scenario: existing migrated rows are re-hashed by a forward migration, not silently reinterpreted.
-- Re-verified / scope extension: the same misstatement appears at `snapshot-storage.ts:321-327` ("Recomputing the canonical hash is the tamper check"), where the code actually recomputes `sha256HexUtf8(canonicalStringify(state))` at `:335`. Correct both comments in the same change.
+## CR-02 - `canonicalHashCached` has no production caller and a doc claims otherwise
 
-## New findings (enhancement pass)
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/core/canonical.ts#canonicalHashCached`;
+  `src/farmbench/engine/facade.ts#stateHash`; `lat.md/persistence.md:31`
+- **Why:** grep over `src/farmbench` finds only the definition (`canonical.ts:72-77`); its only
+  consumer is `tests/unit/zz-todo-v3-contracts.test.ts:1060-1084`. `stateHash` calls uncached
+  `canonicalHash` (`facade.ts:447-449`), while `lat.md/persistence.md:31` says the "identity-keyed
+  subtree cache stays valid". A published helper with no caller is a defect under this lens.
+- **Exact fix:** either wire `stateHash` to `canonicalHashCached` (if the immutability contract
+  is intended) or delete it and correct the doc.
+- **Positive regression scenario:** a test asserts `stateHash(state) === canonicalHash(state)`
+  and that every exported canonical helper has a caller.
+- **Negative regression scenario:** `canonicalStringifyCached` keeps its live caller
+  (`runner/reflection.ts:59`), and cached/uncached bytes stay identical under
+  `FARMBENCH_VERIFY_CACHE=1`.
 
-### NEW-01 - Replay resume with `--until-day` before the newest snapshot compares different points in time
+---
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/cli/commands/replay.ts:216` (`resumeAt = snapshots.at(-1)`), `:234-240` (target selection), `:249-252`
-- Why: the resume session always starts from the **newest** snapshot, but the baseline is the last snapshot with `clock.day <= untilDay`. When `untilDay` predates the newest snapshot, `targetTick < resumeAt.tick`, the advance loop is skipped, and the newest state's hash is compared with the older target's stored hash - a guaranteed mismatch even after the hash-domain bug in FB10-H1 is fixed. There is no validation that `untilDay` is at or after the resume point.
-- Exact fix: resolve `target` first and set `resumeAt` to the last snapshot at or before the target tick (or reject `untilDay` earlier than the newest snapshot with a clear error). Only advance forward from the chosen resume point.
-- Positive regression scenario: `replay --resume --until-day <day earlier than the newest snapshot>` on a consistent store reports `equal:true` after FB10-H1 is fixed, with `advancedPhases` covering exactly the target segment.
-- Negative regression scenario: `--until-day` beyond the newest snapshot still resumes from the newest snapshot, advances, and reports the correct comparison.
+## CR-03 - Envelope state hash duplicates the canonical hash formula
 
-### NEW-02 - Replay resume discards rejected `end_phase` envelopes and silently truncates at 100000 phases
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/runner/dispatcher.ts#envelopeStateHash`
+- **Why:** it rebuilds `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringify(state)}`
+  and hashes it (`dispatcher.ts:648-652`) instead of calling `canonicalHash`/`stateHash`. It is
+  byte-identical today (`canonical.ts:56-64`, `sha256HexUtf8` at `:79-81`) but two copies of the
+  domain string must change together.
+- **Exact fix:** `return canonicalHash(state);` keeping the comment about avoiding the cached
+  stringifier.
+- **Positive regression scenario:** a test asserts
+  `envelopeStateHash(state) === canonicalHash(state)`.
+- **Negative regression scenario:** envelope hashes on existing runs are unchanged.
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/cli/commands/replay.ts:241-248`
-- Why: `await invokeTool(session, 'end_phase')` returns an envelope that is never inspected. After bankruptcy `end_phase` is rejected by the terminal guard (`runner/invoke-guards.ts:18-20`; `runner/dispatcher.ts:1196-1206`), so resuming a bankrupt run spins the full 100000-iteration cap before printing a hash result; a `LIMIT_REACHED` failure lock has the same effect. The cap exit is silent, so the output looks like a normal (unequal) replay rather than an aborted one.
-- Exact fix: stop on a non-accepted envelope, surface its `code`/`reason` (and treat `BANKRUPT` as a terminal status), and return an error if the cap is reached before `targetTick`.
-- Positive regression scenario: resuming a bankrupt run returns quickly with an explicit `bankrupt` status instead of `advancedPhases: 100000`.
-- Negative regression scenario: a healthy resume reaches `targetTick` and still reports `equal:true`.
+---
 
-### NEW-03 - Strict replay verdict ignores the grid checksum it computes
+## CR-04 - Manifest bytes are not reproducible because of `createdAt`
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/cli/commands/replay.ts:233`, `:252`, `:265-266`, `:274`
-- Why: `restoredChecksum` and `resumedChecksum` are computed and printed, but `equal` compares only the state hashes and the strict exit is `strictEnabled && !equal` (`:274`). A replay whose spatial grid diverges while the state hash matches still passes `--strict`, so the "bit-identical" gate does not cover a persisted component of the run.
-- Exact fix: add a `gridEqual = restoredChecksum === resumedChecksum` field and include it in the strict verdict (keep `equal` for the state hash or rename the combined result).
-- Positive regression scenario: a tampered grid snapshot yields `gridEqual:false` and `--strict` exits non-zero even when the state hash matches.
-- Negative regression scenario: a faithful replay with matching grid still exits 0.
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/persistence/run-manifest.ts#writeRunManifest`, `#RunManifest`
+- **Why:** `createdAt: new Date().toISOString()` (`run-manifest.ts:64`) makes two deterministic
+  runs of one seed produce different `manifest.json` bytes. Every sealed field is reproducible;
+  the file is not, and the stage-6 lens asks for a byte-for-byte comparison.
+- **Exact fix:** derive the timestamp from the run (opening clock or a committed season
+  timestamp) or move `createdAt` to a sidecar so the sealed manifest is byte-reproducible.
+- **Positive regression scenario:** writing the manifest twice for one state yields identical
+  bytes.
+- **Negative regression scenario:** `verifyRunManifest` still accepts existing manifests with a
+  wall-clock `createdAt`.
 
-## Enhancement pass summary
+---
 
-| Finding | Original | Disposition | Notes |
-| --- | --- | --- | --- |
-| FB10-H1 divergent state-hash definitions | High | Confirmed | Still always-false for a persisted target; fix improved (migration + parser; collides with FB09-H1 in `writeSnapshotImpl`). |
-| FB10-M1 timeline frames not bound to manifest | Medium | Corrected (scope) | `--frames` cursor does carry stored per-frame hashes; no digest is bound to the manifest. |
-| FB10-L1 misleading hash comment | Low | Corrected (scope) | Same misstatement also at `snapshot-storage.ts:321-327`. |
-| NEW-01 until-day before newest snapshot | Medium | New | Compares different ticks. |
-| NEW-02 ignored end_phase rejection / silent cap | Medium | New | Bankrupt resume spins to 100000. |
-| NEW-03 strict verdict ignores grid checksum | Medium | New | Grid divergence passes `--strict`. |
+## CR-05 - Domain-validity branch is not isolated by a test
 
-Counts: confirmed 1, corrected 2, invalidated 0, new 3. Overall verdict unchanged (**Partially functional**).
+- **Severity:** Low
+- **Evidence class:** committed-artifact
+- **File/symbol:** `tests/unit/persistence/run-manifest.test.ts:30-36`;
+  `src/farmbench/persistence/run-manifest.ts:77-94`
+- **Why:** the tampered state sets `finance.cashCents = 0`, which both breaks invariants and
+  changes the canonical hash; removing the `assertStateInvariants` call would keep the test
+  green through the hash check.
+- **Exact fix:** write a manifest for an invalid state with a matching `stateHash` (or stub the
+  hash), then assert `verifyRunManifest` returns `false` for the invariant reason.
+- **Positive regression scenario:** the new test fails if the invariant call is removed.
+- **Negative regression scenario:** the untampered state still verifies `true`.
 
-<!-- closure-pass:start -->
-## Closure pass
+---
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| FB10-H1 two divergent state-hash definitions | High | OPEN | `persistence/snapshot-storage.ts:72-73` and `persistence/run-store.ts:905-906` still write the bare digest while `replay.ts:249-252` compares it to the prefixed `stateHash` (`engine/facade.ts:447-449`). No register fix. |
-| FB10-M1 replay timeline carries no manifest-bound frame hashes | Medium | OPEN | `runner/replay-cursor.ts:319-336` still merges recorded artifacts only; no frame digest is bound to or checked against the sealed manifest. |
-| FB10-L1 hash comments misstate the algorithm | Low | OPEN | `persistence/snapshot-storage.ts:69-71` still says canonicalHash while `:73` and `:335` use `sha256HexUtf8`; the same misstatement remains at `:321-327`. |
-| NEW-01 `--until-day` before the newest snapshot compares different ticks | Medium | OPEN | `cli/commands/replay.ts:216` resumes from the newest snapshot while `:234-239` may select an older target; no ordering validation exists. |
-| NEW-02 rejected `end_phase` envelopes ignored; silent 100000-phase cap | Medium | OPEN | `cli/commands/replay.ts:242-248` discards the `invokeTool` envelope and exits the cap silently. |
-| NEW-03 strict replay verdict ignores the grid checksum | Medium | OPEN | `cli/commands/replay.ts:233,265` compute the checksums but `:252,274` decide on state hashes only. |
-<!-- closure-pass:end -->
+## CR-06 - Tool calls are attributed to two adjacent replay frame diffs at a shared tick
+
+- **Severity:** Low
+- **File/symbol:** `src/farmbench/runner/replay-cursor.ts#diffFramesWithToolCalls`
+- **Why:** the filter is `ref.tick >= from.tick && ref.tick <= to.tick` (`replay-cursor.ts:262-264`).
+  Adjacent diffs share a boundary tick (`to.tick` of one equals `from.tick` of the next), so a
+  provider turn stamped at that tick is listed in both `intervalToolCalls` arrays.
+- **Exact fix:** attribute a turn to the interval that ended at its tick:
+  `ref.tick > from.tick && ref.tick <= to.tick` (with the opening frame handled explicitly).
+- **Positive regression scenario:** a turn at a shared tick appears exactly once across adjacent diffs.
+- **Negative regression scenario:** all other interval attributions are unchanged.
+
+---
+
+## Confirmed good (do not re-report)
+
+- `stateHash` delegates directly to `canonicalHash` (`facade.ts:447-449`) - no divergent path.
+- `verifyRunManifest` checks domain validity before the hash (`run-manifest.ts:77-94`).
+- Replay frames are hash- and invariant-verified on read (`snapshot-storage.ts:321-350`).
+- `buildFullReplayTimeline` is deterministic, read-only and has a live caller
+  (`replay-cursor.ts:319-343`; `cli/commands/timeline.ts:83`).
+- Archive manifests are verified by rebuild (`persistence/archive.ts:250-257`).

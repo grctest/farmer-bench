@@ -1,30 +1,24 @@
 # Stage 1 - Orientation
 
-Do observations surface deadlines and any active three-strike locks before the agent acts?
+Before acting, the agent reads `get_observation` (`src/farmbench/tools/registry/observe.ts:337`), which returns `src/farmbench/engine/observe.ts#buildObservation` (`observe.ts:3336`), plus the dispatcher-attached round/lock telemetry.
 
-## Evidence matrix
+## Deadlines
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Partial | Deadlines: yes. Active locks: only in `get_observation` telemetry. |
-| Reachable | Yes | `get_observation` (`dispatcher.ts`, 1539-1545). |
-| Executed | Yes | Provider loop calls it. |
-| Effective | Yes | `deadlines` assembled into the observation (`observe.ts`, 3520). |
-| Observable | Partial | `phaseLocks` attached only by `withObservationRounds` (`tool-codes.ts`, 121-143). |
-| Settled/durable | N/A | Read-only. |
-| Repeatable | Yes | Deterministic state read. |
+- `Observation.deadlines: DeadlineObservation[]` (`observe.ts:2870`) carries `id`, `kind`, `dueYearIndex`, `dueDay`, `daysUntil`, `amountCents`, optional `enablingTool`, late-planting `lateTiers`, `replantTool`, `severity` and `affectedIds` (`observe.ts:1759-1780`).
+- Named deadlines are built from persisted state in `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (`observe-alerts.ts:512`): open/pending contracts, plus other named seams. Each `enablingTool` is validated with `validateRegisteredToolReference` (`src/farmbench/engine/enabling-tool-integrity.ts:158`) and dropped when it does not resolve, so the agent is never pointed at a nonexistent tool.
+- The forced-window deadline is validated the same way in `buildObservation` (`observe.ts:3588-3607`).
+- Payables/obligations use a short horizon while contracts and filings use a wider one (comment at `observe-alerts.ts:499-507`), matching `lat.md/tools.md#Observations`.
 
-## Trace
+## Active locks
 
-- **Tool/schema:** `get_observation`; deadlines grouped in `observe-views.ts#buildAlertDeadlineSections` (3251, 3459-3475).
-- **Registration/availability:** observe domain, phase `'*'`.
-- **Handler:** `buildObservation` (`observe.ts`, 2485 `deadlines`, 2993, 3520).
-- **Engine mutation:** none.
-- **Observation/alert:** `deadlines` includes obligations, scheduled items, named deadlines on a bounded horizon (`NAMED_DEADLINE_HORIZON_DAYS`, `NEAR_TERM_DEADLINE_DAYS`), plus forced-window deadlines (3163-3185).
-- **Ledger/NAV:** envelope only.
-- **Source symbol:** `src/farmbench/engine/observe.ts#buildObservation`.
-- **Evidence class:** source-verified.
+- `get_observation` is the only read that receives lock state: `withObservationRounds` (`src/farmbench/tools/tool-codes.ts:122`) is attached in `dispatcher.ts:1559-1564` with `sessionOperatorTelemetry(session).phaseLocks` (`dispatcher.ts:589-641`).
+- Each `PhaseLockView` reports `tool`, `failureCount`, `clearingPhase` and `expectedRecoveryTick` (`tool-codes.ts:113-118`), computed by `phaseLockRecovery` (`dispatcher.ts:150-159`).
 
-## Result
+## What works
 
-Partial. Deadlines are surfaced with enabling tools and persisted-id tracking. Active three-strike locks are not part of the briefing; the agent sees them only if it calls `get_observation`, which merges `sessionOperatorTelemetry().phaseLocks` (`dispatcher.ts`, 597-618; `tool-codes.ts`, 139-141). Finding F10-3.
+Orientation surfaces both deadline and lock state before the agent acts; enabling tools are registry-validated.
+
+## What is missing
+
+- Lock state is only on `get_observation`; other reads do not show it. Acceptable, but the agent must remember to ask.
+- The documented `rest_until_fit` tool is absent from the registry - finding F2 in [findings-and-fixes.md](findings-and-fixes.md).

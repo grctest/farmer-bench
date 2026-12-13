@@ -1,42 +1,34 @@
-# Stage 6 – Planting calendar: right, too early, too late
+# Stage 06 - Planting calendar: right, too early, too late (`sorghum`)
 
-**Stage question:** Is the May 15–Jul 5 window with May 25–Jun 20 optimum and day-170 final planting applied, and is a Jul 5 planting with 1,300 GDD able to mature before frost?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** window May 15 - Jul 5, optimum May 25 - Jun 20; final planting day 170; `PLANTING_SLOPES` late-spring/early-summer optimum; `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`, `soilTemperatureGate`, `finalPlantingCoverage`/`FINAL_PLANTING_VOID_FACTOR` live; replant rebinds; prevented planting uses day 170; a Jul 5 planting with 1,300 GDD can mature before frost (verify or report).
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass – planting tool exposes window | source-verified |
-| Reachable | Pass – commit allowed in window | source-verified |
-| Executed | Pass – soil-temperature gate and slopes run | source-verified |
-| Effective | Pass – late planting lowers yield and voids coverage | source-verified |
-| Observable & recoverable | Pass – frost/soil-temp warnings and override | source-verified |
-| Settled & durable | Pass – final-planting void factor settled | source-verified |
-| Repeatable & economical | Pass – replant and prevented-planting paths | source-verified |
+Sorghum should be plantable from mid-May to early July, gated at 12 C soil, penalised after the calibrated optimum, and void after day 170.
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Window May 15–Jul 5, optimum May 25–Jun 20 | `sorghum.json:11-31` | SV | as documented |
-| PLANTING_SLOPES sorghum optimum day 145, −0.6%/day late | `timing-curves.ts:73-77` | SV | matches |
-| Calibrated window 145–171, 12 °C soil gate, 0.6%/day after 172 | `timing-curves.ts:375-379` | SV | authoritative |
-| Calibrated factor used at settlement | `crop-completion.ts:828` (`calibratedPlantingYieldFactor`) | SV | live |
-| Legacy slope still used | `crop-completion.ts:831` (`plantingDateYieldFactor`) | SV | live (non-calibrated crops) |
-| Soil temperature gate | `crop-zones.ts:362` | SV | live |
-| Final planting day 170 | `timing-curves.ts:960` (`NON_RMA_FINAL_PLANTING_DAYS.sorghum`) | SV | day 170 |
-| Coverage void factor | `crop-completion.ts:838,843` (`finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`) | SV | applied |
-| Replant window | `REPLANT_TRIGGERS` via `replantTriggered` (`timing-curves.ts`) | SV | present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Catalog window | Pass | `sorghum.json` May 15 - Jul 5, optimal May 25 - Jun 20 |
+| Legacy slope | Pass | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.sorghum` optimum day 145, 0.003 early / 0.006 late, 12 C gate |
+| Calibrated tiers | Pass | `#CALIBRATED_PLANTING_WINDOWS.sorghum` optimal 145-171, -0.6%/day after 172; `#calibratedPlantingYieldFactor`, `#calibratedPlantingSoilTempGate` |
+| Soil temperature gate | Pass | `#soilTemperatureGate` (12 C) |
+| Final planting / void | Pass | `#FINAL_PLANTING_DAYS.sorghum` = 170 (`NON_RMA_FINAL_PLANTING_DAYS`); `#finalPlantingCoverage` -> `void_uninsured`; `#FINAL_PLANTING_VOID_FACTOR` 0.7 |
+| Prevented planting | Pass | Insurance paths read the same table |
+| Replant | Pass | scheduler `-R` order + `applyPlantCompletion` replant acceptance |
+| Jul 5 planting can mature | Not established | 1,300 GDD from run day ~127 with a 38 C upper cut; source arithmetic suggests roughly 70-90 warm-season days, which lands inside the Sep 15 - Oct 31 window in a normal year, but frost timing is seed-dependent and no run was made |
 
 ## Trace
 
-`plant_crop` → frost/soil-temp assessment (`crop-zones.ts:362`) → `calibratedPlantingYieldFactor('sorghum', janDay)` (or legacy slope) → stand seeded at 70,000 seeds/ac × 0.85 final stand → final-planting coverage check against day 170 → stand established → `predictedFloweringDay` → harvest window.
+`plant_field` -> `createPlantingWorkOrder` -> `plantingWindowsForCrop` -> `calibratedPlantingYieldFactor` -> `applyPlantCompletion` -> stand. Insurance: `enroll_insurance`/`claim_prevented_planting`.
 
-## Source-verified specifics
+## Findings
 
-- Optimum day 145 = May 25; late tier begins day 172 (Jun 21), consistent with the catalog optimum ending Jun 20.
-- A Jul 5 plant (day 186) is inside the window but past day 170, so it is committable free will that voids coverage and takes the −0.6%/day late penalty.
+No source-level planting-calendar defect. The Jul 5 maturity question is a run-time question I did not run; it is reported as not established rather than asserted.
 
-## Gaps
+## Notes
 
-- "Jul 5 + 1,300 GDD reaches maturity before first frost" is a horizon-dependent arithmetic claim I did not run; it depends on the chosen seed's weather year. Not re-probed.
+The final planting day (Jun 19) sits inside the catalog window (ends Jul 5), which is the normal RMA late-planting structure. No runtime probe.

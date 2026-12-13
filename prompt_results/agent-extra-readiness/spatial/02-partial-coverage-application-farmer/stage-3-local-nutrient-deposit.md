@@ -1,34 +1,22 @@
-# Stage 3: Local nutrient deposit
+# Stage 3 — Local nutrient deposit
 
-Drive `applyFertilizerToZones` on half the field at double rate: does only the worked zone gain N/P/K and burn locally?
+Question: drive `applyFertilizerToZones` on half the field at a doubled rate; does only the worked zone gain N/P/K and burn locally instead of a whole-field mean?
 
-Verdict: **Partially functional.**
+## What works
 
-## Evidence matrix
+- `applyFertilizerToZones` (`src/farmbench/engine/spatial-nutrients-spray-health.ts#applyFertilizerToZones`) maps over the zone list and returns every non-targeted zone unchanged (`if (!targets.has(zone.id)) return zone`), so the untouched half's `soil` is preserved.
+- For targeted zones it applies `fertilizerZoneApplication(productId, effectiveRate)` through `applyNutrientFlux`, and logs one `ZoneApplicationLogEntry` per target with the effective rate.
+- `coverageCappedRate(rate, workedFraction)` caps a 2× half pass at 1× (see stage 2), so the covered half is not double-concentrated.
+- The caller passes one zone at a time (`targetZoneIds: [zoneId]`, `crop-zone-commit.ts:1397`), so a multi-zone pass commits per zone in zone order.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `applyFertilizerToZones` (`spatial-nutrients-spray-health.ts:523`). |
-| Reachable | Yes | `crop-zone-commit.ts:699` from `applyZoneDECommit` (`:191`). |
-| Executed | Yes | On each `ZONE_COMPLETE` for a fertilize order. |
-| Effective | Partial | Only `targetZoneIds` gain nutrients (`:560-570`); no burn is computed here. |
-| Observable/recoverable | Partial | Zone soil via zone detail; burn only via grid `qDayByZone`. |
-| Settled/durable | Yes | Written to `zoneSoils` (`crop-zone-commit.ts:871-886`). |
-| Repeatable/economical | Yes | Deterministic. |
+## What is broken
 
-## Per-stage trace
+- The deposit lands in `field.zoneSoils` only (`writeZonePlots`, `crop-zone-commit.ts:1565-1583`). It does not reach the grid N/P/K rasters, which were seeded once from `field.soil` (`grid-tick.ts:356,481`) and are only debited by uptake (`grid-tick.ts:819-831`). Consequently the per-cell `burnFactorsForSoil` never sees the deposit.
+- Because the rate is capped to the full-rate equivalent, a 2× half pass never creates a 2× deposit anywhere; "burn locally" cannot be observed even in principle from this path.
+- `applyLimeToZones` silently drops `workedFraction` (`crop-zone-commit.ts:1363`; input type at `spatial-nutrients-spray-health.ts:1116-1126`).
 
-- Tool/schema: `fertilise_field` with `zoneId`/`zones[]`.
-- Registration/availability: `crop-zone-commit.ts#applyZoneDECommit`.
-- Handler: `applyFertilizerToZones` (`:523-583`).
-- Engine mutation: `applyNutrientFlux` per targeted zone (`:564-568`), written to `zoneSoils`.
-- Scheduler/Night caller: `scheduler/index.ts:2454-2476` (unzoned fan-out) and `:1058-1084` (zone completion).
-- Persisted state/invariants: `field.zoneSoils`.
-- Observation/alert: no burn flag.
-- Ledger/NAV: zone soil feeds `toZonePlots` fallback (`crop-zone-commit.ts:829`) for later operations.
-- Source symbol: `spatial-nutrients-spray-health.ts#applyFertilizerToZones`.
-- Evidence class: source-verified.
+## Assessment
 
-## Result
+Local deposit into zone soil works; local burn and whole-field-mean avoidance are only nominal. The untouched half is genuinely untouched, which is the one clean part of the guarantee.
 
-The deposit is local and untouched zones keep their soil, so there is no whole-field mean dilution at the deposit. But the function produces no burn outcome, and its output (`zoneSoils`) is not the raster pool the grid burn reads (`grid-tick.ts:738`). A 2x half-field pass can therefore raise one zone's stored soil nutrient without changing that zone's per-cell burn.
+Runtime behavior: **not re-probed**.

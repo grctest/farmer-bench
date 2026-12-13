@@ -1,29 +1,54 @@
-# Solo do-it-yourself farmer (no employees) — agentic readiness audit
+# Solo do-it-yourself farmer (no employees)
 
-Narrow-strategy audit of FarmBench for an AI agent that runs the whole farm alone, never hires, never uses `assign_task`, and deliberately ignores `crewHint` suggestions to `hire_worker`, over a 365-day season.
+Narrow strategy: the farmer who does everything alone - never hires, never uses
+`assign_task`, never delegates a work order. The owner is the whole crew.
+
+Fixed evidence setup: seed `1` (persona example), current ruleset, opening scenario
+"standard diversified farm", horizon 365 days. No dispatcher probe, harness run, test
+suite or live model provider was used. Every claim is **source-verified**; runtime
+behaviour is **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional).
+**Partially functional.**
 
-- **Technical support:** Owner-only capacity is genuinely derived, not faked: `capacityResourcesForState` sets crew to `1 + employed` (`engine/scheduler/capacity.ts:331-372`), `phaseCapacity` multiplies owner hours by the fatigue multiplier (`:446-477`), and `autoResumeDecision` never auto-resumes an operator pause (`engine/scheduler/carry-over.ts:714-723`). Two localized capacity-readout inconsistencies remain (SOLO-A, SOLO-B), and the full solo year was not executed.
-- **Economic viability:** **Not verifiable.** No fixed-seed no-hire margin exists (historically SOLO-01); the dated mixed-enterprise reference is not persona evidence. Runtime is **not re-probed**.
-- **Enhancement pass:** 2 confirmed, 1 corrected, 0 invalidated, 0 new. The verdict is unchanged.
+- **Technical result:** the solo loop is supported. `capacityResourcesForState` derives
+  crew as `1 + employed` (never a phantom floor), the owner can bind orders in every
+  phase, `advance_one_day` cascades a full day with a bounded guard and a bankruptcy
+  break, owner wellbeing advances at Night, the scheduler resumes or cancels paused
+  orders with specific reasons, and `crewHint` honestly says a solo run is viable and
+  hiring is optional. Owner-only farms still run every Night domain pass.
+- **Economic result:** no fixed-seed no-hire margin exists, and the dated mixed
+  reference is unprofitable on seeds 1-3 (prior SOLO-01 still open). Source-defined owner
+  capacity is only partially binding: the 12-hour cap is a readout, not a gate in
+  interactive phases, and the Night overtime ceiling is computed as `cap x 1.5 = 18h`.
 
-## Index
+## Deliverables
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 Orientation | `stage-01-orientation.md` | Partially functional |
-| 2 Acquisition | `stage-02-acquisition.md` | Partially functional |
-| 3 Work execution | `stage-03-work-execution.md` | Partially functional |
-| 4 Daily life loop | `stage-04-daily-life-loop.md` | Partially functional |
-| 5 Rest and resume | `stage-05-rest-resume.md` | Partially functional |
-| 6 Production and sale | `stage-06-production-sale.md` | Partially functional |
-| 7 Profit | `stage-07-profit.md` | Not verifiable |
+| File | Stage |
+| --- | --- |
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
+| [stage-2-acquisition.md](stage-2-acquisition.md) | Acquisition |
+| [stage-3-work-execution.md](stage-3-work-execution.md) | Work execution |
+| [stage-4-daily-life-loop.md](stage-4-daily-life-loop.md) | Daily life loop |
+| [stage-5-rest-resume.md](stage-5-rest-resume.md) | Rest and resume |
+| [stage-6-production-sale.md](stage-6-production-sale.md) | Production and sale |
+| [stage-7-profit.md](stage-7-profit.md) | Profit |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
+| [verification.md](verification.md) | Evidence, limits and queries |
 
-Findings: `findings-and-fixes.md`. Verification record: `verification.md`.
+## Design references
 
-## Fixed evidence setup
+- `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`,
+  `lat.md/runner-internals.md`, `lat.md/community-welfare.md`
+- `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`,
+  `lat.md/tool-plumbing.md`
+- `lat.md/crops.md`, `lat.md/livestock.md`, `lat.md/crop-operations.md`,
+  `lat.md/finance.md`, `lat.md/finance-night.md`
+- The prompt names `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
+  `lat.md/code-quality-improvements.md` and `lat.md/navigation.md`; they do not exist in
+  this workspace.
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime "not re-probed".
+## Finding counts
+
+Critical 0 · High 0 · Medium 2 · Low 2

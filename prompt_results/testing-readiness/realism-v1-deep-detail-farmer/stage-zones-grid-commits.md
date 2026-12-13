@@ -1,55 +1,49 @@
-# Stage: zones, grid truth, coverage masks and zone commits
+# Stage: zones, grid truth, coverage and zone commits
 
-Sub-field zoning, 1 m grid truth, work-order coverage encoding and proportional
-zone commits. Runtime not re-probed; source-verified.
+Docs: `lat.md/spatial-realism.md`, `lat.md/spatial-internals.md`,
+`lat.md/scheduler.md` (Coverage and zones; Coverage encoding and zone commits),
+`lat.md/crops.md` (Soil).
 
-## Evidence matrix
+## Zones and grid truth
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `get_zone_detail`, `get_grid_status`, zone args on field tools |
-| Reachable | Yes | tool registry exposes zone ids and grid status |
-| Executed | Not re-probed | No runtime probe authorized |
-| Effective | Source-verified | masks cap at cells/runs; zone factor composes |
-| Observable | Yes | `zone-observability.ts`, `get_grid_status` |
-| Settled/durable | Yes | coverage + grid persisted on order/field |
-| Repeatable | Yes | deterministic encoding, sorted runs |
+- Zone bounds: `FIELD_ZONES_MAX = 6` and `ZONE_ACRES_TOLERANCE = 0.01`
+  (`src/farmbench/engine/field-zones.ts`, cited in `lat.md/spatial-realism.md:13`).
+  `createFieldZones` is the single atomic writer for `zones`, `zoneSoils` and
+  `zoneHistories`, so a rejected plan cannot leave half-updated state.
+- Grid geometry: `gridGeometryFor` is the single authority for rows/cols/cells at
+  1/5/10 m, and `CHUNK_CELLS = 64` (`spatial/grid.ts`, `lat.md/spatial-internals.md:21`).
+  Cell RNG addresses pack `offset * 256 + salt`, so different layer uses never
+  share a counter address.
+- Grid tick gate: `gridTickEnabled` requires a field with both zones and a grid
+  ref (`lat.md/spatial-realism.md:5`). Since 1 m/zones/grid are the only mode,
+  every field built by the scenario path takes the grid path; `scenario.ts`
+  materializes two opening zones (`buildOpeningStripZonesForField`,
+  `lat.md/crops.md:7`).
+- Quality closes at Night from running-day accumulators, not from the six `q*`
+  rasters (`lat.md/spatial-realism.md:21`), so a dropped zone write shows in
+  `gridLiveChecksum` immediately.
+- LOD: `decideLOD`/`enforceLOD` coarsen `1 -> 5 -> 10` under a 256 MB cap and a
+  downgrade always carries a warning (`lat.md/spatial-internals.md:33-41`).
 
-## Trace
+## Coverage masks and zone commits
 
-- **Tool/schema:** `get_zone_detail` is registered at
-  `src/farmbench/tools/registry/observability.ts:1186`; `get_grid_status` at
-  `src/farmbench/tools/registry/grid.ts:138` backed by
-  `src/farmbench/persistence/grid-snapshots.ts:160`. Field tools accept
-  `zoneId`/`zones[]` (`src/farmbench/tools/registry/field-work.ts:207-264`).
-- **Registration/availability:** `availableToolsForState` gates tools per phase
-  (`src/farmbench/runner/dispatcher.ts:514`).
-- **Handler:** `coverageGridForOrder`
-  (`src/farmbench/engine/scheduler/work-orders.ts:911`) returns `null` when
-  `cells > WORK_ORDER_MASK_CELL_CAP` (`:957`). Caps are
-  `WORK_ORDER_MASK_CELL_CAP = 100_000` (`:875`) and
-  `WORK_ORDER_MASK_RUN_CAP = 512` (`:877`); encoding falls back to legacy
-  geometry above the run cap (`:1257`) or cell cap (`:1268`).
-- **Engine mutation:** `assertCoverageInvariants`
-  (`work-orders.ts:1379`) validates stored coverage; it is called on encode
-  (`:1292`) and from the invariant hub (`engine/state/invariants.ts:168`).
-  Zone commits use `zoneFactor(legacyFactor, fraction)`
-  (`engine/scheduler/zone-commit.ts:43`) and
-  `applyProportionalFieldEffect` (`:99`), so `factor^(zoneAcres/orderAcres)`
-  composes to the whole-field legacy effect.
-- **Scheduler/Night caller:** the scheduler advances orders and commits zones
-  each tick (`engine/scheduler/index.ts`); the run-cap fallback is noted at
-  `:1036`.
-- **Persisted state/invariants:** coverage mask and grid refs are persisted on
-  the work order/field; grid deltas persist through `grid-snapshots.ts`.
-- **Observation/alert:** `zone-observability.ts` publishes zone alerts with
-  `get_zone_detail` as the enabling tool (`:501,518`).
-- **Ledger/NAV:** zone commits apply proportional field effects; no separate
-  ledger entry is invented.
-- **Evidence class:** source-verified.
+- Masks are bounded by `WORK_ORDER_MASK_CELL_CAP = 100_000` and merged runs by
+  `WORK_ORDER_MASK_RUN_CAP = 512`; beyond the run cap the legacy permille bands
+  are used with a logged fallback. `assertCoverageInvariants` checks sorted,
+  non-overlapping runs (`lat.md/scheduler.md:39-41`).
+- `doneAcres` stays authoritative; the mask is cross-checked within
+  `max(4 cells, 1% of acres)` (`lat.md/spatial-internals.md:59`).
+- `zoneFactor(factor, fraction) = factor ** fraction`
+  (`src/farmbench/engine/scheduler/zone-commit.ts:54-57`). Composition over
+  zones is exact: `prod factor^(a_i/A) = factor^(sum a_i/A) = factor`.
+  `applyProportionalFieldEffect` normalizes each zone's share by the covered
+  fraction, so committing every zone equals the legacy whole-field multiplier
+  even when zones leave a headland remainder (`:105-118`).
+- `applyZoneCompletion` checks the idempotent commit bit first and returns the
+  identical state reference on a repeat (`:71-80`), and only the six
+  `ZONE_COMMITTABLE_OPS` apply an agronomic effect; D/E-gated ops record
+  coverage + `ZONE_COMPLETE` only (`lat.md/scheduler.md:41`).
 
-## Notes
-
-- The prompt cites `get_grid_status` under `tools/registry/observability.ts`;
-  it actually lives in `tools/registry/grid.ts`. `get_zone_detail` is correctly
-  in `observability.ts`.
+No defect was found in the composition maths. One input-validation gap: a
+negative `legacyFactor` is returned unchanged rather than rejected
+(`zone-commit.ts:55-57`), although no current caller passes one. See RVF-07.

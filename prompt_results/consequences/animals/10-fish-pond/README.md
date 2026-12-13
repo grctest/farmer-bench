@@ -1,47 +1,56 @@
-# Fish pond consequence audit
+# Consequence audit - fish pond
 
-## Scope
-The **non-catalog** bounded enterprise implemented in `engine/animal-enterprises.ts`: inventory
-product id `fish`, work-order `cropId: 'fish'`, generated pond ids `POND-<yearIndex>-<n>` and lot ids
-`FISH-<pondId>-<year>-<day>`. `fish` is **not** an `ANIMAL_ID` (`ANIMAL_IDS`/`ClosedAnimalIdSchema`
-reject it). Audited: build/stock/care/aerate/treat/repair, Night growth/mortality/water/oxygen/disease,
-harvest, sale and lien guard. No source, tests, catalogs, config or `lat.md/` were modified.
+Fresh audit of the bounded, non-catalog aquaculture enterprise implemented in
+`src/farmbench/engine/animal-enterprises.ts` (inventory product `fish`, work-order
+`cropId: 'fish'`). `fish` is **not** an `ANIMAL_ID`: there is no fish species row,
+no animal herd, and no fish entry in `CULL_PRODUCT_BY_SPECIES`. Pond ids are
+generated (`POND-<yearIndex>-<n>`) and fish lot ids are
+`FISH-<pondId>-<year>-<day>`, so none are invented here. Prior audits in this
+folder were read only as historical leads and are re-adjudicated.
 
-## Run identity (fixed evidence setup)
-- seed `42`, ruleset `standard`, opening scenario "standard diversified farm", horizon `365` days
-  (730 for pond carry-over), observability `full`, livestock detail `herd`, perturbation `baseline`,
-  difficulty `standard`, stance `pragmatist`.
-- **Runtime not re-probed.** No dispatcher probe was authorized.
+## Run identity
 
-## Evidence classes used
-source-verified (all claims); committed-artifact none; runtime-probed none; historical none relied on.
+| Field | Value |
+|---|---|
+| Seed | `1` (repeats `2`, `3` specified; no runtime draws made) |
+| Ruleset | `standard` |
+| Opening scenario | standard diversified farm; ponds are built on owned fields |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 days for pond carry-over |
+| Runtime | **not re-probed** - no dispatcher probe, test, lint, typecheck, `lat check` or provider was run |
+
+## Evidence classes
+
+- **source-verified** - read in current source (`file#symbol`).
+- **committed-artifact** - `lat.md/` and catalog JSON.
+- **runtime-probed** - none.
+- **historical** - prior audit text only.
 
 ## Overall verdict
-**Partially functional.**
 
-**Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
+**Partially functional.** Technical support: build, stock, care, aerate, treat,
+repair, harvest (behind an active work order), sell (behind the fish lien guard),
+the dissolved-oxygen alert and the disease-pressure alert are all implemented and
+wired. Economic result: the fish price is a registered provisional estimate, the
+harvest mints inventory without relieving the stocking basis, and grade-C lots
+have no lawful outlet, so a bad cycle can strand capital. Two structural seams
+remain cosmetic: pond condition does not affect production, and the status readout
+reports water demand as delivered.
 
-**Enhancement pass:** nine findings re-verified against current source - 6 confirmed, 2 corrected,
-1 invalidated, 1 new. F1 is invalidated: the `sell_fish` handler now calls `fishLienSaleGuard`
-(crop-animal-expansion.ts:674-684). Runtime not re-probed.
-
-- **Technical support: partially functional.** The pond loop is real and wired: capital structure,
-  stocking caps, Night mortality/growth/water/oxygen/disease, paid aeration/treatment/repair, harvest
-  work order, lot grading and sale all have live callers. Two defects remain: grade-C fish lots are
-  refused everywhere with no lawful disposal outlet; and the fish-outlet refusal readout omits
-  harvested grade-C lots. (Original text also listed the lien guard as never called - now
-  invalidated; the guard is called by the `sell_fish` tool.)
-- **Economic result: functional but thin.** `FISH_CENTS_PER_LB = 500` (provisional, catalog-bound),
-  capital `400,000c/acre`, fingerling 200c + feed 100c each. A healthy cycle can clear a margin, but
-  per-Night structure wear (2-10 condition points) can consume much of the capital basis over one
-  120-day grow-out and requires paid repair. (Enhancement pass: repair is priced per pond, not per
-  acre - up to 40,000c for 100 points, roughly 10% of a 1-acre pond's capital - so the erosion is
-  smaller than the original wording implies; see corrected F4.)
-
-## Coverage caveats
-- Non-catalog identity: `fish` exists only as an enterprise/product id; no catalog animal, species or
-  honey-style buyer gate applies.
-- No probe: exact survival, revenue and 730-day outcomes are source-derived arithmetic.
+Severity counts: Critical 0 - High 0 - Medium 5 - Low 6.
 
 ## Files
-`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+
+`gate-01-triggerable-and-reachable.md` ... `gate-10-repeatable-and-economical.md`,
+`causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+
+## Coverage caveats
+
+- `fish` is an enterprise/product id; no catalog animal, grade vocabulary or
+  species husbandry applies. The fish grade table `FISH_GRADE_MULTIPLIER`
+  (A 1.1, B 1.0, C 0.85) is distinct from the general `GRADE_MULTIPLIERS`.
+- No fish processing, donation or disposal outlet exists; donation fails lot
+  traceability for fish lots (no origin fields).
+- The mass-mortality marker is persisted but has no sale/delivery consumer.
+- Runtime pond outcomes over 365/730 days are source-derived only.

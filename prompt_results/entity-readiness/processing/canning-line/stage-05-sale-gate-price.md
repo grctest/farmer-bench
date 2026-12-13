@@ -1,37 +1,38 @@
 # Stage 5 - Sale gate and price authority
 
-Every outlet enforces the finished-good gate and ignores caller prices, but `sell_product` pays the 1,200 ¢/kg register while `sell_direct` is capped at book value; the processing tool redirects canning output to `sell_direct`.
+**Prompt claim.** Verify `finishedGoodPriceCentsPerKg` (1,200c/kg) and `finishedGoodSaleGate` are the only authority, that `sell_direct` and `sell_product` accept `processed_*` lots and ignore caller prices, and that every outlet enforces the same gate.
+
+**Stage verdict: Partial - shared gate, different payable price.**
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol (file:line) | Class |
+| Requirement | Evidence | Class | Result |
 |---|---|---|---|
-| Price register | 1,200 ¢/kg for `processed_canning` | `value-added-processing.ts:103`, `:206-214` | source-verified |
-| Gate | spoilage + traceability + withdrawal | `value-added-processing.ts:434-469` | source-verified |
-| Gate parity | all outlets call the gate | `market-channels.ts:809-827`; `markets.ts:203-214`; `markets-specialty.ts:966-984`; `market-system.ts:1475-1487`; `community.ts:437-451` | source-verified |
-| Caller price ignored | price args echoed | `market-channels.ts:857-865`; `markets.ts:130-138`, `:868-873` | source-verified |
-| Product settlement | `sellSpotLot` at register, 2× anti-mint cap | `markets.ts:215-231`; `engine/markets.ts:942-950` | source-verified |
-| Direct settlement | `min(bookPerKg, register)`, then channel/standing | `market-channels.ts:1100-1137`; `market-sale-paths.ts:633-700` | source-verified |
-| Redirect | canning/freezing output hints `sell_direct` | `tools/registry/value-added-processing.ts:129-132` | source-verified |
-| First-lot selection | `sell_product` picks first matching lot | `markets.ts:170-175` | source-verified |
+| One price authority | `value-added-processing.ts#finishedGoodPriceCentsPerKg` (`:207-215`) -> 1,200 | source-verified | PASS |
+| One sale gate | `#finishedGoodSaleGate` (`:533-574`) | source-verified | PASS |
+| Gate at `sell_direct` | `market-channels.ts:873-889` | source-verified | PASS |
+| Gate at `sell_product` | `markets.ts:228-239` | source-verified | PASS |
+| Gate at elevator/logistics | `market-system.ts:1611-1623` | source-verified | PASS |
+| Gate at specialty/community | `markets-specialty.ts:970`, `community.ts:437-457` | source-verified | PASS |
+| `sell_direct` accepts finished goods | `market-channels.ts:514`, `:540-548` | source-verified | PASS |
+| `sell_product` accepts finished goods | `markets.ts:914-940`; availability `registry.ts:955-977` | source-verified | PASS |
+| Caller price ignored | `market-channels.ts:920-930`; `markets.ts:930-945` | source-verified | PASS |
+| Same payable price at both outlets | `sell_product` register (`markets.ts:246-262`) vs `sell_direct` `min(book, quote)` (`market-sale-paths.ts:666-690`) | source-verified | FAIL - CN-02 |
+| Grade priced by the table | `preserved` missing -> 5% default (`grade-discounts.ts:26-90`) | source-verified | FAIL - CN-04 |
+| Lien gate on resolved lot | `market-channels.ts:813-825`; `markets.ts:197-201` | source-verified | PASS |
 
-## Trace
+## Outlet comparison (source-derived, 1 kg canned goods, book 762.7c/kg named labour)
 
-- Outlets: `sell_direct` (`market-channels.ts:412`), `sell_product` (`markets.ts:838`).
-- Availability: `sell_product` enabled by value-added inventory (`tools/registry.ts:734-770`).
-- Settlement: `sellSpotLot` posts cash + `crop_sales` (`markets.ts:965-997`).
+| Outlet | Price authority | Payable |
+|---|---|---|
+| `sell_product` | register 1,200c/kg | 1,200c/kg |
+| `sell_direct` | `min(762.7, 1,200 x 0.95 x (1+p) x s/100)` | 762.7c/kg - exactly cost, at any premium |
+| elevator/spot | no finished-good quote | not an outlet |
 
-## Key findings
+The direct outlet's advertised premium is structurally swallowed for canning because book value is far below the register.
 
-**F-CANNING-01 (High) - outlet price disparity.** Per kg raw produce consumed (r = raw ¢/kg, illustrative r = 20):
-- processing cost = 14 × 25/60 + 310 = 315.83 ¢/kg
-- book per finished kg = (315.83 + r)/0.9 ≈ 373 ¢
-- `sell_direct` payable ≈ 373 ¢/kg vs `sell_product` 1,200 ¢/kg
+## Findings
 
-At 240 kg/day (216 kg output): product gross ≈ 259,200 ¢/day; direct gross ≈ 80,590 ¢/day.
-
-**F-CANNING-03 (Medium) - redirect steers to the lower outlet.** `tools/registry/value-added-processing.ts:129-132` returns `redirect: ['sell_direct']` for canning, yet direct is the outlet that caps at book. The hint points away from the register price.
-
-## Stage verdict
-
-Partially functional.
+- CN-02 (High): direct-channel settlement capped at book value.
+- CN-04 (Medium): `preserved` grade gets the 5% unknown-grade haircut.
+- CN-09 (Low): `sell_direct` schema admits `product_id`; handler reads `crop`/`cropId` only.

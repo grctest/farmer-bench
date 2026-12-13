@@ -1,42 +1,36 @@
-# Stage 7 — Growth and monitoring
+# Stage 07 - Growth and monitoring
 
-**Stage question:** Do dry-bean stands advance through planted → emergence → vegetative → flowering → pod fill → mature, and does the agent see population, stage, predicted flowering, water/N stress, disease pressure and the next enabling tool?
+**Verdict: Partially functional.** The whole-field stand lifecycle and Sclerotinia readout are live, but zoned stands - the default opening - advance without any daily quality channel (DRY-03), and the field read has no generic next-tool hint (DRY-08).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | field status, crop guide, zone detail |
-| Reachable | PASS | source-verified | stand on planted fields |
-| Executed | PASS (source) | source-verified | `advanceStandDayWithClimate` in agronomy |
-| Effective | PASS | source-verified | GDD/stage/quality persist |
-| Observable & recoverable | PASS | source-verified | stage, flowering projection, Sclerotinia pressure, stress, enabling tools |
-| Settled & durable | PASS | source-verified | stand and quality history persist |
-| Repeatable & economical | PARTIAL | source-verified | no run |
+Stages planted -> emergence -> vegetative -> flowering -> pod fill -> mature. The stand helpers must advance it; `dailyQualityProduct` must be stage-gated; `get_field_status` must publish population, stage, predicted flowering, water/nitrogen stress, disease pressure and the next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| `createCropStand` | `engine/phenology.ts:374` | source-verified | PASS |
-| `gddForDay` | `engine/phenology.ts:439` | source-verified | PASS |
-| `stageForGdd` / `stageForStandGdd` | `engine/phenology.ts:465`, `:588` | source-verified | PASS |
-| Climate advance + effective GDD | `engine/phenology.ts:1129`, `:1064`; caller `agronomy.ts:1157` | source-verified | PASS |
-| Photoperiod factor | `engine/phenology.ts:1011`, `:1086` | source-verified | PASS |
-| Stage-gated daily quality | `engine/phenology.ts:740`, `:701`, `:967` | source-verified | PASS |
-| Pod-fill alias to grain_fill | `tools/registry/observability.ts:1985`; `lat.md/tool-domains.md:29` | source-verified | PASS |
-| Predicted flowering published | `engine/observability.ts:675-685` | source-verified | PASS |
-| Sclerotinia pressure published | `engine/observability.ts:650-670` | source-verified | PASS |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Stage ladder | Live | `stageForGdd`/`stageForStandGdd`; `get_crop_guide` publishes stages and the `pod fill -> grain_fill` alias | source-verified |
+| Stand advance | Live | `createCropStand`, `advanceCropStandTick`, `advanceStandDayWithClimate` | source-verified |
+| Effective GDD | Live | `effectiveGddForDay`; dry bean is day-neutral so photoperiod is neutral | source-verified |
+| Daily quality (whole field) | Live | Agronomy supplies all six channels (no pollination flag, though the engine has a 0.6 dry-bean hive sensitivity - DRY-07) | source-verified |
+| Daily quality (zoned) | **Bypassed** | `agronomy.ts:2078-2120` calls `advanceAllZones(...)` with no `quality`; `advanceZoneTick` defaults every channel to 1 (DRY-03) | source-verified |
+| `get_field_status` population/stage | Live | `crop.stage`, `gddAccrued`, `emergedPlantsPerAcre`, `targetPlantsPerAcre` | source-verified |
+| Predicted flowering | Live (advisory) | `predictedFloweringDay` + `floweringProjection` | source-verified |
+| Disease pressure | Live | `infectionPressure`, `leafWetnessHours`, `sclerotiniaPressure` (dry bean is the one crop whose pressure is published) | source-verified |
+| Water/nitrogen stress | Partial | ET demand/actual/deficit and `cropQuality`; soil N; Ky stage published through telemetry for dry bean | source-verified |
+| Next enabling tool | Partial | Block-specific hints only (DRY-08) | source-verified |
+
+## Findings
+
+**DRY-03 (Medium) - zoned stand growth bypasses every daily quality channel.** `advanceAllZones` is called without `quality`, so water, nutrient, pest, management and pollination channels default to 1; only frost/heat kill gates and GDD apply. The default opening is zoned, so dry bean's drought, nutrient, pest, rotation and Sclerotinia-surrogate stresses never reduce zoned yield.
+
+**DRY-08 (Low) - no generic next-enabling-tool.** `getFieldStatus` publishes enabling tools only inside selected blocks.
 
 ## Trace
 
-Night agronomy tick → `gddForDay`/`effectiveGddForDay` → `advanceCropStandTick`/`advanceStandDayWithClimate` → stand `gddAccrued`, `stage`, `cumulativeQuality`, `predictedFloweringDay`, `infectionPressure`, `leafWetnessHours` → `get_field_status` → observation rows → no ledger → stand invariants.
-
-## Source-verified specifics
-
-- Dry bean uses the generic stage ladder; `pod fill` is a presentation alias of `grain_fill` and never rewrites the canonical stage.
-- The flowering projection is advisory, based on a fixed 12 GDD/day (`observability.ts:677-685`).
-
-## Gaps
-
-- Flowering heat does not affect the stand because no `FLOWERING_HEAT_RULES.dry_bean` exists (recorded in stage 4/DB-05); the monitoring row therefore shows `floweringHotDays` only if some other path sets it.
+- Whole field: agronomy -> `advanceFieldCrop` -> `advanceStandDayWithClimate` (with quality).
+- Zones: agronomy -> `advanceAllZones` -> `advanceZoneTick` (no quality).
+- Persisted: `field.cropStand`, `field.zones[].cropStand`; sensitivities sum to 1 (invariant hub).
+- Observation: `get_field_status`, `get_crop_guide`.
+- NAV: `crop-valuation.ts#growingCropValueCents`, zone NAV through `zoneCropValues`.

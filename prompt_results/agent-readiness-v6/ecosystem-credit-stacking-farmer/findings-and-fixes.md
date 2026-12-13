@@ -1,56 +1,98 @@
-# Findings and fixes - ecosystem-credit stacking farmer
+# Findings and fixes - ecosystem-credit-stacking-farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+All findings are **source-verified** against current source (no runtime probe
+authorized).
 
-Ranked: Critical, High, Medium, Low.
+## Summary
 
-## F101-02 (Medium -> High) - Clawback can drive cash negative, and years-held ignores the day offset
+Critical 0 - High 0 - Medium 2 - Low 2
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/programs.ts` `cancel_ecosystem_enrollment` (`1208-1249`), `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback`, `#ecosystemYearsHeld`
-- **Why:** the clawback ledger entry debits `fines` and credits `cash` for the full `clawbackCents` without checking available cash or carrying a payable (`programs.ts:1232-1249`). Other fine paths cap the cash payment and book the remainder to `accounts_payable` (e.g. `certifications.ts:600-624`, `transfers-night.ts:344-386`). Also `yearsHeld` is `yearIndex - startedYearIndex` (`programs.ts:1208-1211`), ignoring the day-of-year adjustment that `ecosystemYearsHeld` applies (`ecosystem-markets.ts:826-833`), so the permanence test can differ depending on which path is used.
-- **Exact fix:** Use `ecosystemYearsHeld(record, state.clock)` for `yearsHeld`, and split the clawback like the other fine paths: pay `min(max(0, cash), clawback)` from cash and credit the remainder to `accounts_payable`.
-- **Positive regression scenario:** verify a record, set cash below the clawback, cancel; assert cash never goes negative and the unpaid remainder appears in `accounts_payable`.
-- **Negative regression scenario:** cancel one day before the permanence anniversary with a day-adjusted yearsHeld; assert the permanence breach is applied consistently with `ecosystemPendingClawbackCents`.
-- **Re-verified:** the clawback still posts the full amount to `fines`/`cash` with no cash cap or payable (`programs.ts:1232-1249`), and the handler still computes `yearsHeld = max(0, yearIndex - startedYearIndex)` (`programs.ts:1208-1211`) while the status tool previews `ecosystemPendingClawbackCents` with the day-adjusted `ecosystemYearsHeld` (`advanced-systems.ts:273-276`; `ecosystem-markets.ts:826-847`). (source-verified)
-- **Severity re-grade (Medium -> High):** the day-offset mismatch is economically exploitable, not just inconsistent. Cancelling on a day before the start anniversary makes the handler see one more year held than the preview does: a permanence breach that `get_ecosystem_markets` reports as pending is not charged, the record stays `verified` with its credits, and the 2x clawback is avoided. The cash-negative half is a consistency issue (the tool description says the clawback is "paid from cash"), so it alone would stay Medium; the exploit carries the High.
-- **Fix assessment:** **Needs improvement.** `ecosystemYearsHeld` is currently private (`ecosystem-markets.ts:826`), so the fix requires exporting it (or moving the year math into `ecosystemPermanenceClawback` itself so every caller is correct by construction - preferred, because `ecosystemPendingClawbackCents` and the cancel handler then cannot drift again). The payable split is optional if cash-negative is intended; if applied, mirror `certifications.ts:592-626` exactly.
+| ID | Rank | Title |
+|---|---|---|
+| EC-01 | Medium | Annual enrollment skips the duplicate/stacking guards the season path enforces |
+| EC-02 | Medium | Practice evidence is not year-bound |
+| EC-03 | Low | Stacking conflict keys on start year only, so overlapping multi-year records can double-claim a field-year |
+| EC-04 | Low | Cancelling a non-verified enrollment returns OK but cancels nothing |
 
-## F101-03 - Cancellation reports success even when the record is not cancelled
+## EC-01 (Medium): annual enrollment skips the duplicate/stacking guards the season path enforces
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/programs.ts` `cancel_ecosystem_enrollment`
-- **Why:** the tool always returns `code: 'OK'` and `cancelled: true` (`programs.ts:1268-1275`), but `cancelEcosystemEnrollmentRecord` leaves the record `verified` with its credits intact when there is no permanence breach and `reversalPct` is 0 (`ecosystem-markets.ts:612-620,807-810`). The reported result disagrees with the persisted state.
-- **Exact fix:** set `cancelled: cancellation.record.status === 'cancelled'` and return a distinct code (e.g. `NOTHING_TO_CANCEL`) when the record remains verified.
-- **Positive regression scenario:** cancel a record with a permanence breach; assert `cancelled: true` and the record is `cancelled`.
-- **Negative regression scenario:** cancel a record held past permanence with no reversal; assert `cancelled: false` and the record stays verified.
-- **Re-verified:** the tool still returns `code: 'OK'` and `cancelled: true` unconditionally (`programs.ts:1268-1284`), while `cancelEcosystemEnrollmentRecord` keeps the original status when the clawback is not a cancellation (`ecosystem-markets.ts:610-620`). (source-verified)
-- **Fix assessment:** **Valid as written** - return the persisted status, and use a distinct code such as `NOTHING_TO_CANCEL`.
+- **Evidence:** source-verified. `enroll_ecosystem_market`
+  (`src/farmbench/tools/registry/advanced-systems.ts:1920`) checks field/practice
+  eligibility only; it never calls `ecosystemEnrollmentDuplicate`,
+  `ecosystemStackingConflict` or a record-id uniqueness check before posting the
+  registry fee. `enroll_ecosystem_market_season`
+  (`src/farmbench/tools/registry/programs.ts:1560-1600`) checks record-id
+  uniqueness, `ALREADY_ENROLLED` and `PROGRAM_CONFLICT` before charging.
+- **Where:** `advanced-systems.ts` `enroll_ecosystem_market` invoke.
+- **Why:** an agent using the annual path can pay a registry fee for a duplicate or
+  conflicting record and only be rejected at verification, with no refund; two
+  public enrollment paths behave differently for the same state.
+- **Fix:** move the shared guard (record-id uniqueness, `ecosystemEnrollmentDuplicate`,
+  `ecosystemStackingConflict`) into `ecosystemEnrollmentRecord` or a shared
+  `assertEcosystemEnrollmentAllowed(state, program, fieldId, practice, yearIndex)`
+  called by both tools before the ledger posting.
+- **Positive regression:** a second annual enrollment for the same program/field/year
+  returns `ALREADY_ENROLLED` and posts no fee; a second program on the same field/year
+  returns `PROGRAM_CONFLICT`.
+- **Negative regression:** a new program on a different field, or the same program in
+  the next year, still enrolls and posts exactly one fee.
 
-## Resolved / not findings
+## EC-02 (Medium): practice evidence is not year-bound
 
-- **Prior F101-01 resolved:** the three practices now require distinct actions (`catalog/ecosystem-markets.ts:20-26`: `cover_crop: ['plant']`, `nutrient_management: ['fertilize']`, `habitat_strip: ['plant','terminate']`). The scenario prompt's "Still open (High): F101-01" note is stale; current source confirms the fix. (source-verified)
-- `ecosystemEvidenceValid` is state-bound on the live verify path (`ecosystem-markets.ts:217-225`).
-- Payment uses the program price only (`ecosystem-markets.ts:761-769`).
-- Cross-program duplicate is blocked per field-year (`ecosystem-markets.ts:287-298,534-547`).
+- **Evidence:** source-verified. `ecosystemEvidenceValid`
+  (`src/farmbench/engine/ecosystem-markets.ts:201`) accepts operations-log rows matching
+  `filedByAgent`, `action` and `targetId`, but never compares their `yearIndex`/`day`
+  with the record or verification year; `evaluatePracticeEvidence`
+  (`src/farmbench/engine/verification.ts:604`) filters on field and action only.
+- **Where:** `ecosystem-markets.ts#ecosystemEvidenceValid`,
+  `verification.ts#evaluatePracticeEvidence`.
+- **Why:** a plant/fertilize action filed in year 0 can substantiate the annual
+  verification of the same record in year 1+, so a practice need not be repeated in
+  the year it is claimed.
+- **Fix:** pass the claimed program-year into `ecosystemEvidenceValid` and require
+  each matching log row's `yearIndex` to equal it (or fall inside the record's year
+  window); publish the year on the evidence row result.
+- **Positive regression:** a record verified for year 1 with only year-0 log actions
+  is rejected with `stale_practice_evidence`.
+- **Negative regression:** a year-1 log action verifies year 1 once, and the same row
+  cannot verify year 2.
 
-## Enhancement pass summary
+## EC-03 (Low): stacking conflict keys on start year only
 
-- F101-02: Corrected - both halves reproduced, severity re-graded Medium -> High because the day-offset mismatch lets an agent avoid a pending 2x clawback while keeping the credits. Fix: needs improvement (make the year math shared inside `ecosystemPermanenceClawback`).
-- F101-03: Confirmed at `programs.ts:1268-1284` vs `ecosystem-markets.ts:610-620`. Fix: valid as written.
-- F101-01 (prior lead): Confirmed resolved at `catalog/ecosystem-markets.ts:20-26`; not counted as a new finding.
-- Counts: confirmed 1, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 0.
+- **Evidence:** source-verified. `ecosystemStackingConflict` compares
+  `record.startedYearIndex === yearIndex` for active records
+  (`ecosystem-markets.ts:288`). A record started in year 0 with a 5-year contract is
+  not seen when a second program starts on the same field in year 1, so both can verify
+  in year 1.
+- **Where:** `ecosystem-markets.ts#ecosystemStackingConflict`.
+- **Why:** in multi-year runs the same field-year could be paid by two programs. It
+  cannot happen inside the fixed 365-day horizon because all records start in year 0.
+- **Fix:** treat a record as occupying its field while `startedYearIndex <= yearIndex
+  <= endsYearIndex` (status active), rather than only the start year.
+- **Positive regression:** a year-1 enrollment on a field with an active 5-year year-0
+  record is rejected `PROGRAM_CONFLICT`.
+- **Negative regression:** the same field re-enrolls after the first record expires.
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
+## EC-04 (Low): cancelling a non-verified enrollment returns OK but cancels nothing
 
-Related fixes have been implemented in source since this report was written:
+- **Evidence:** source-verified. `cancelEcosystemEnrollmentRecord` keeps the record's
+  status unless the clawback status is `cancelled`, and `ecosystemPermanenceClawback`
+  returns status `verified` for a non-verified record; the tool then returns
+  `OK` with `cancelled: false` (`programs.ts:1691-1780`).
+- **Where:** `programs.ts` cancel handler; `ecosystem-markets.ts#cancelEcosystemEnrollmentRecord`.
+- **Why:** an agent trying to release an enrolled (not yet verified) record sees OK but
+  the record stays active and keeps occupying the field-year.
+- **Fix:** for a non-verified record either cancel it (status `cancelled`, release the
+  field-year) or return a specific `NOT_CANCELLABLE_AFTER_VERIFICATION` code instead
+  of OK.
+- **Positive regression:** cancelling an enrolled record sets status `cancelled` and
+  frees the field-year for a new enrollment.
+- **Negative regression:** cancelling a verified record still posts the clawback and
+  marks it cancelled.
 
-- `FIX-ECO-CLAWBACK` - Eco clawback caps at cash, accrues payable, day-adjusted years-held. Source: `engine/ecosystem-markets.ts; tools/registry/programs.ts; engine/land-enterprises.ts`. Test: `tests/unit/engine/enh-eco-clawback.test.ts`.
+## Prior finding re-checked (resolved)
 
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- **F101-01 resolved:** `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`
+  (`src/farmbench/catalog/ecosystem-markets.ts`) now maps the three catalog practices
+  to distinct action sets (`['plant']`, `['fertilize']`, `['plant','terminate']`), so
+  one filed action cannot earn all three credits.

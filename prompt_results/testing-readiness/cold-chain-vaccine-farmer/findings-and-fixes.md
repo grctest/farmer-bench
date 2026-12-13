@@ -1,47 +1,178 @@
-# Findings and fixes: cold-chain vaccine farmer
+# Findings and fixes - cold-chain vaccine farmer
 
-Ranked by severity. No finding is invented; each cites source.
+Ranked by severity. Each fix names the exact file/symbol and the regression scenarios that should
+hold afterwards. Runtime behavior is **not re-probed**; findings are source-derived.
 
-## CCV-1 (Medium, source-verified) — Ineffective vaccination is recorded and reported as coverage
+---
 
-- **File/symbol:** `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` (`270-288`, `333-355`), `#healthProgrammeCoverage` (`488-499`), `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries` (`get_herd_health_status`, `156-161`).
-- **Why:** The cold-chain roll decides whether `vaccinateHerd` is called, but the task record is set `status: 'complete'` with `result` from an unrelated draw (`draw < 0.85 ? 1 : 0`). `get_herd_health_status` returns that record and a coverage percentage that counts it, and never returns `vaccineEfficacy`, `vaccineEffective` or `herd.vaccinations`. An agent can see "complete / result 1 / coverage 100" after a failed cold-chain roll that wrote no vaccination.
-- **Exact fix:** Persist the cold-chain outcome on `HealthTaskRecord` (e.g. `vaccineEffective?: boolean; vaccineEfficacy?: number`) and set `status` to a distinct value (or `result` to the efficacy-scaled value) when the roll fails. Surface `vaccineEfficacy`, `vaccineEffective` and the live `vaccinations` count in `get_herd_health_status`, and exclude ineffective vaccinations from `healthProgrammeCoverage`.
-- **Positive regression:** An outage long enough to push efficacy below the roll leaves no vaccination record, the task is not counted as coverage, and status shows the degraded efficacy.
-- **Negative regression:** A fully effective vaccination still writes one record, counts once in coverage, and status shows full efficacy.
-- **Re-verified:** still true. The task record is stamped `status: 'complete'` with the independent `draw < 0.85 ? 1 : 0` result at `herd-health-programme.ts:269-281`, the cold-chain roll and `vaccinateHerd` guard are at `:333-355`, `healthProgrammeCoverage` counts complete-in-date tasks at `:488-499`, and `get_herd_health_status` still returns only `tasks`/`due`/`coveragePct` (`herd-health.ts:156-161`). `lat.md/livestock-systems.md:219` claims the status readout reads the same efficacy number - it does not. Additional no-record path: `vaccinateHerd` no-ops when the same pathogen was dosed within `VACCINATION_MIN_INTERVAL_DAYS` (`livestock-disease.ts:369-376`, constant `30` at `:79`), yet the task is still marked complete and the veterinary cost is still posted (`herd-health-programme.ts:364-380`). (source-verified)
+## F1 - HIGH - A failed cold-chain vaccination still counts as coverage and defers re-vaccination for a year
 
-## CCV-2 (Low, source-verified) — No recovery path for fridge excursions
+**Evidence**
 
-- **File/symbol:** `src/farmbench/engine/herd-work.ts#checkVaccineFridge` (`577`), `HerdWorkState.fridgeExcursions` (`81`).
-- **Why:** `fridgeExcursions` is only incremented; no code decrements or resets it, and no tool services or replaces the fridge/vaccine. At ten excursions efficacy is permanently zero for the rest of the run.
-- **Exact fix:** Add a paid service/replace action (e.g. on `manage_herd_work`) that resets `fridgeExcursions` or replaces the vaccine lot, posting a cost, and expose it in `herdWorkAlerts` when efficacy is degraded.
-- **Positive regression:** After servicing, a subsequent excursion count starts lower and efficacy recovers.
-- **Negative regression:** Without servicing, efficacy stays monotone non-increasing.
-- **Re-verified:** still true. `checkVaccineFridge` (`herd-work.ts:560-581`) only increments at `:577`; a grep of `fridgeExcursions` across `src/farmbench` finds the declaration (`:81`), the default (`:113`), that increment and the invariant bound (`invariants-extra.ts:952`) - no decrement or reset. `fridgeTempC` does return to target once power is back (`:568-570`), but the excursion count does not. (source-verified)
+- `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` marks the
+  `HealthTaskRecord` `status: 'complete'` with `lastDoneYearIndex/Day = today` whether or not
+  `coldChainRoll < efficacy`.
+- `src/farmbench/engine/herd-health-programme.ts#healthProgrammeCoverage` and
+  `src/farmbench/engine/livestock-disease.ts#programmeCoveragePct` count any complete, in-date task
+  as done. `advanceHerdDisease` turns that into `programmeMultiplier = 0.5`
+  (`src/farmbench/engine/livestock-health.ts#healthCoverageRiskFactor`).
+- `recordCareTask(..., 'vaccinate', ...)` also grants the care spec's `healthDelta: 1`.
+- No vaccination record is written, so immunity coverage is 0, but the agent-facing
+  `coveragePct` is 100 and the annual due date is reset.
 
-## CCV-3 (Low, source-verified) — Vaccination invariants are absent
+This is the "free coverage flag" the prompt defines as a finding.
 
-- **File/symbol:** `src/farmbench/engine/state/invariants-extra.ts#assertHerdWorkState` (`949-955`); `src/farmbench/engine/state/herd-state.ts#HerdState` (`280-281`).
-- **Why:** The herd-work invariant validates the fridge bounds but nothing validates `HerdState.vaccinations` (count, expiry ordering, efficacy range). Coverage is derived, so this cannot mint a free flag, but a malformed record list would go undetected until it is read.
-- **Exact fix:** Add an invariant that each vaccination record has a known pathogen, `0 <= efficacy <= 1`, and expiry not before issue, and that the list is bounded to five.
-- **Positive regression:** A valid record list passes.
-- **Negative regression:** An injected record with `efficacy > 1` or expiry before issue fails validation.
-- **Re-verified:** still true. `HerdState.vaccinations` is only declared (`herd-state.ts:280-281`); a grep of `vaccinations` under `src/farmbench/engine/state` finds no validator. `assertHerdWorkState` checks only fridge bounds (`invariants-extra.ts:949-955`). The write path already clamps efficacy (`boundedEfficacy`, `livestock-disease.ts:92-94,383`) and slices to five (`:387`), so this stays defense-in-depth. (source-verified)
+**Fix**
 
-## NEW-01 (Medium, source-verified) - Per-herd status returns farm-wide programme coverage
+1. `src/farmbench/engine/state/herd-state.ts#HealthTaskRecord`: add optional
+   `vaccineEffective?: boolean` (and `vaccineEfficacy?: number`).
+2. `herd-health-programme.ts#runHealthDiagnostic`: stamp those fields from `vaccineData` on the
+   `updated` task. When `kind === 'vaccinate' && !effective`, keep the task due (do not advance the
+   interval): set `status: 'scheduled'`, `dueYearIndex/dueDay` to the current clock and omit
+   `lastDoneYearIndex/Day`, so the agent can retry rather than waiting 365 days.
+3. `livestock-disease.ts#programmeTaskCounts` and `herd-health-programme.ts#healthProgrammeCoverage`:
+   count a `vaccinate` task as done only when `task.vaccineEffective !== false`.
+4. `src/farmbench/engine/care.ts#recordCareTask`: accept an optional
+   `{ healthDelta?: number }`; pass `0` from `runHealthDiagnostic` when the cold-chain roll failed
+   (the handling still stamps the care ledger, but no health is credited for an ineffective dose).
+5. `src/farmbench/engine/state/invariants-extra.ts` (health-task loop around line 595): validate
+   `vaccineEffective` is boolean and `vaccineEfficacy` is finite in 0..1.
 
-- **File/symbol:** `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries` (`get_herd_health_status`, `146-163`), `src/farmbench/engine/herd-health-programme.ts#healthProgrammeCoverage` (`488-499`).
-- **Why:** `get_herd_health_status` is scoped to one `herdId` (it filters `due` by that herd), but `coveragePct` comes from `healthProgrammeCoverage(state)`, which loops over every herd. A herd with no completed tasks can therefore report 100% because a different herd is covered, inviting the agent to skip vaccination for an unprotected herd.
-- **Exact fix:** add a per-herd coverage helper (same complete-and-in-date rule) and return it from `get_herd_health_status`; keep the farm-wide number as a separate `farmCoveragePct` field if it is still needed.
-- **Positive regression:** two herds, one fully covered and one not - each herd's status shows its own coverage (100 and 0), and the farm figure is 50.
-- **Negative regression:** a single-herd farm's `coveragePct` is unchanged.
+**Regression scenarios**
 
-## Enhancement pass summary
+- Positive: with `fridgeExcursions = 10`, `run_herd_diagnostic kind=vaccinate` returns
+  `vaccineEffective: false`, writes no `herd.vaccinations` row, leaves the task due (so a second
+  call is allowed), leaves `coveragePct` below 100 for that herd, and does not raise `healthPct`.
+- Negative: a sound fridge (`efficacy = 1`) still writes one record with `efficacy = 1`, marks the
+  task complete, and counts 100% coverage; a fatal error if a failed dose ever increments
+  `coveragePct` or `healthPct`.
 
-- Confirmed: CCV-1 (Medium), CCV-2 (Low), CCV-3 (Low).
-- Corrected: none (CCV-1 scope extended with the 30-day no-op path and the `lat.md:219` mismatch).
-- Invalidated: none.
-- New: NEW-01 (Medium).
-- Evidence classes: all source-verified; runtime not re-probed.
-- Stale references located: `herdWorkAlerts` is `herd-work.ts:600-643` (fridge alert at `632-641`); the foundation status no longer exposes excursions - only `tools/registry/herd-work.ts:232-233` does - so `stage-cold-chain.md`'s `foundation.ts:362` citation was corrected in place.
+---
+
+## F2 - MEDIUM - Direct-care vaccination stores full efficacy after a degraded cold-chain pass
+
+**Evidence**
+
+- `src/farmbench/tools/registry/animal-care.ts` line 619 calls
+  `vaccinateHerd(candidate, pathogen, state.clock)` with no efficacy argument.
+- `src/farmbench/engine/livestock-disease.ts#vaccinateHerd` defaults `efficacy = 1` and persists it.
+- `vaccinationCoverageFor` credits `0.25 * storedEfficacy`, so a dose administered at efficacy 0.3
+  still books 0.25 coverage instead of 0.075.
+
+**Fix**
+
+`animal-care.ts` line 619: `vaccinateHerd(candidate, vaccinatedPathogen ?? 'respiratory', state.clock, efficacy)`
+using the `efficacy` already computed at line 602.
+
+**Regression scenarios**
+
+- Positive: with `fridgeExcursions = 6` (efficacy 0.4) and a passing roll, the stored record has
+  `efficacy = 0.4` and `vaccinationCoverageFor` returns 0.1 per dose.
+- Negative: with no herd-work seam (efficacy 1), the stored record is unchanged at `efficacy = 1`
+  and coverage is 0.25.
+
+---
+
+## F3 - LOW - `get_herd_health_status` reports farm-wide coverage for a single-herd query
+
+**Evidence**
+
+- Tool description (`src/farmbench/tools/registry/herd-health.ts` lines 142-143): "Report one
+  herd's ... programme coverage".
+- Implementation line 160: `coveragePct: healthProgrammeCoverage(state)` iterates every herd, while
+  `src/farmbench/engine/livestock-disease.ts#programmeCoveragePct(herd, clock)` is the per-herd
+  helper used by the disease model.
+
+An unhealthy herd can be masked by other herds' completed tasks, or penalized by them.
+
+**Fix**
+
+In `herd-health.ts` line 160 use
+`coveragePct: herd === undefined ? 0 : (programmeCoveragePct(herd, state.clock) ?? 100)`
+(import from `livestock-disease.ts`); optionally keep the farm-wide number under a distinct
+`farmCoveragePct` key.
+
+**Regression scenarios**
+
+- Positive: two herds, one with a complete task and one with none - each status call returns its
+  own value (null-task herd reported as 100 by the documented empty-programme convention, the
+  other 100 only if its task is in date).
+- Negative: a herd with a failed vaccination must not report 100 merely because a different herd
+  has completed tasks.
+
+---
+
+## F4 - LOW - Cold-chain failure is not persisted or surfaced after the call
+
+**Evidence**
+
+- `HealthTaskRecord` has no cold-chain field; the `HEALTH_DIAGNOSTIC` notice message
+  (`herd-health-programme.ts` line 390) prints only `result`.
+- `vaccineEffective` exists only in the immediate tool response.
+
+A later observer cannot tell a failed dose from a successful one without re-deriving efficacy
+from the fridge counter, and the counter may have changed since.
+
+**Fix**
+
+Persist `vaccineEffective`/`vaccineEfficacy` on the task (F1) and add a distinct notice
+`VACCINE_COLD_CHAIN_FAILED` with `enablingTool: 'manage_herd_work'` when the roll fails; include
+`vaccineEffective` in `get_herd_health_status` task rows.
+
+**Regression scenarios**
+
+- Positive: after a failed dose, `get_herd_health_status` shows `vaccineEffective: false` and one
+  `VACCINE_COLD_CHAIN_FAILED` notice exists.
+- Negative: a successful dose emits no failure notice and shows `vaccineEffective: true`.
+
+---
+
+## F5 - LOW - No recovery path once excursions accumulate
+
+**Evidence**
+
+- `src/farmbench/engine/herd-work.ts` exposes only `schedule`, `weigh`, `trim`, `drench` and
+  `status` through `manage_herd_work`; nothing resets `fridgeExcursions`.
+- `checkVaccineFridge` resets `fridgeTempC` to 4..6 when power returns, but the excursion count is
+  monotone, so efficacy never recovers.
+
+This may be intended (degraded vaccine stock is a successful outcome), but it is not documented as
+irreversible and there is no priced restock.
+
+**Fix**
+
+Either document irreversibility in `lat.md/livestock-systems.md#Herd-work days#Vaccine efficacy
+after fridge excursions`, or add a priced `manage_herd_work action=service_fridge` handler that
+requires `powerAvailable(state)`, charges a vaccine-restock cost, and resets
+`fridgeExcursions` to 0 with `fridgeTempC = VACCINE_FRIDGE_TARGET_C`.
+
+**Regression scenarios**
+
+- Positive: after a service action with power on, `vaccineEfficacy` is 1 and a vaccination can
+  succeed again.
+- Negative: the service action is refused while unpowered, and no caller argument can reset
+  excursions without the paid action.
+
+---
+
+## F6 - INFO - Short outages are invisible to the fridge because the outage clock advances first
+
+**Evidence**
+
+- `src/farmbench/engine/automation.ts` line 806 (`advancePowerNight`) runs in the `scheduler`
+  system, before `src/farmbench/engine/labor-system.ts#runNightDomainPasses` calls
+  `advanceHerdWorkNight`.
+- A 1-day outage is already `gridUp: true` when the fridge is checked; a 2-day outage warms only
+  to 8 C, below the 9 C threshold.
+
+**Fix (optional)**
+
+Capture the completed day's power verdict before `advancePowerNight` (for example a
+`powerWasAvailableToday` scratch value passed into the labor Night context) and use it in
+`checkVaccineFridge`, or document that only outages of three or more days affect the cold chain.
+
+**Regression scenarios**
+
+- Positive: a documented 3-day outage produces at least one excursion and efficacy below 1.
+- Negative: no outage produces zero excursions; a powered farm with no seam returns state by
+  reference.

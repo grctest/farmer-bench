@@ -1,24 +1,42 @@
-# Stage 5 — Outcome
+# Stage 5 - Outcome
 
 Does a fixed-seed year show non-zero cash, NAV and standing with no repeat-day mint?
 
-**Result: works (repeat-day bounded by caps, not by an explicit guard).**
+- Probe command (intended): `bun run farmbench smoke --seed 1` plus a season of hosted
+  events, diffing cash, NAV, neighbour standing and event records between the honest and
+  forged runs.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
+  the posting code.
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured (not re-probed).
+- `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` :579-636.
+- `src/farmbench/engine/community.ts#adjustNeighbourStanding` and
+  `#averageCommunityStanding` :362-372.
+- `src/farmbench/tools/registry/diversification.ts:421-560`.
+- `src/farmbench/engine/state/invariants-extra.ts:249` - event cap validation.
 
-## Evidence matrix
+## Verdict: works with caveats
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| Cash updated from the posted ledger balance | `accountBalanceCents(ledger, 'cash')` | src/farmbench/engine/diversified-enterprises.ts:558-561 | source-verified |
-| Standing adjusted and persisted | `adjustNeighbourStanding` | src/farmbench/engine/diversified-enterprises.ts:537-542 | source-verified |
-| Event recorded with revenue and labour | `AgritourismEvent` | src/farmbench/engine/diversified-enterprises.ts:543-551, 564 | source-verified |
-| Repeat calls same day bounded by head/hour caps and record cap | caps + `MAX_AGRITOURISM_EVENTS` | src/farmbench/engine/diversified-enterprises.ts:480-499 | source-verified |
-| Cash affordability checked before labour | `INSUFFICIENT_FUNDS` | src/farmbench/engine/diversified-enterprises.ts:508-510 | source-verified |
+Works:
 
-## Trace notes
+- Cash moves by `revenue - labour` per event through real ledger entries, and NAV moves
+  through cash.
+- Standing moves by the offering's `standingDelta` on the host neighbour
+  (`adjustNeighbourStanding`, :605-610), so community standing is a real outcome.
+- Daily heads/owner-hour caps and the 40-event cap bound repeats, and the events are
+  persisted with ids, so a repeat day cannot mint unbounded cash (the day's cap binds).
+- There is no once-key on the posting, but the aggregate caps are the bound; replay is not
+  a free mint past them.
 
-Each event posts real cash (revenue minus labour) and moves standing, so the year is not cosmetic. Repeat-day minting is bounded by the daily head/hour caps and the 40-event record cap rather than by a per-day idempotency key; that is an economic bound, not a correctness guard. The affordability check compares cash to the labour cost *before* the revenue is credited, so a farm with low cash is refused even though the event would net positive (minor friction).
+Caveats:
+
+- The standing that scales revenue is the forked `neighbours[0]` curve (F66-01), so the
+  realized gross and the standing outcome can disagree with the published community
+  multiplier.
+- The insurance gate can treat a lapsed policy as active (F66-02).
+- No runtime run was made, so the year's realized P&L is asserted from source, not
+  observed.
+
+Findings: F66-01, F66-02.

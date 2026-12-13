@@ -1,21 +1,46 @@
-# Stage 3 — Appeal overrides
+# Stage 3 - Appeal overrides
 
-Requirement: `insuranceAppealDecision` must ignore caller amount and date keys.
+Claim path: `appeal_insurance_denial` -> `insuranceAppealDecision`.
 
-## Evidence matrix
+Design intent: [[lat.md/information-programs.md#Insurance]] - an appeal inside
+the 60-day evidence window with outcomes `not_denied`, `late`,
+`insufficient_evidence`, `accepted`; caller amount/date/evidence overrides are
+ignored.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `appeal_insurance_denial`, phase `M/A/E` (`src/farmbench/tools/registry/insurance.ts:753-899`) | source-verified |
-| Reachable | Requires a persisted denial for the policy/year (`insurance.ts:772-786`) | source-verified |
-| Executed | `insuranceAppealDecision` is called with denial-derived values only (`insurance.ts:813-825`) | source-verified |
-| Effective | Caller `deniedCents`, `denied`, `lossDay`, `appealDay`, `evidenceComplete`, `yearIndex`, `windowDays` are listed in `ignoredArgs` (`insurance.ts:833-842`) | source-verified |
-| Observable | Result echoes `ignoredArgs` and `claimId` (`insurance.ts:892-898`) | source-verified |
-| Settled/durable | One grant per claim: `insuranceAppealAlreadyGranted` blocks a second appeal (`insurance-engine.ts:741-750`; `insurance.ts:799-810`); grant posts one ledger entry (`insurance.ts:850-890`) | source-verified |
-| Repeatable/economical | Caller `claimId` may only narrow to an existing denial; an unknown id is ignored and reported (`insurance.ts:776-786, 841`) | source-verified |
+## Source verification
 
-## Trace
+- `insuranceAppealDecision`
+  ([[src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision]],
+  insurance-engine.ts:830-880) rejects a negative amount, computes
+  `deadlineDay = lossDay + windowDays`, and returns `not_denied`, `late`,
+  `insufficient_evidence` or `accepted` with `paidCents = round(deniedCents)`.
+- The tool (registry/insurance.ts:948-1108) resolves the denial from persisted
+  notices through
+  [[src/farmbench/engine/insurance-engine.ts#findInsuranceClaimDenial]]
+  (insurance-engine.ts:968-1015); a caller `claimId` can only narrow to an
+  existing denial. It supplies engine-derived `lossDay`, `denialDay`,
+  `appealDay` and `evidenceComplete` (:1015-1026) and echoes caller
+  `deniedCents`, `denied`, `lossDay`, `appealDay`, `evidenceComplete`,
+  `yearIndex`, `windowDays` in `ignoredArgs` (:1034-1043). A grant posts
+  `cash`/`other_income` once and a unique `INSURANCE_APPEAL_GRANTED` notice
+  (:1056-1106).
 
-`insuranceAppealDecision` (`insurance-engine.ts:553-603`) takes only typed, already-resolved inputs and derives the deadline (`lossDay + windowDays`), lateness, evidence and payout from them. The registry never forwards raw caller amount or date keys into it: it builds the call from `findInsuranceClaimDenial` (persisted denial) and the live clock (`insurance.ts:813-825`). A caller that supplies `deniedCents`, `lossDay` or `appealDay` sees them echoed in `ignoredArgs`, not applied.
+## State effect (source-derived)
 
-No finding: this stage is fully functional.
+Caller overrides never change `deadlineDay` or `paidCents`. A late or
+evidence-less appeal returns `APPEAL_DENIED` and posts nothing.
+
+## Reachability gap (see F-37-1)
+
+The denial notice is only written by year-end settlement
+([[src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight]],
+insurance-night.ts:287, :322), on the last Night of the crop year, while the
+appeal window is `lossDay + 60` and the denial lookup is filtered to the
+current `yearIndex` (insurance-engine.ts:976-987). A loss before about day 305
+is therefore unappealable, and after the year rollover the prior-year denial is
+not found at all.
+
+## Verdict
+
+Effective on the override property; the remedy itself is barely reachable.
+Runtime not re-probed.

@@ -1,35 +1,40 @@
 # Stage 3 - Initial margin
 
-Does `FUTURES_INITIAL_MARGIN_RATE` actually debit cash when a position opens via `buy_futures`?
+Does `FUTURES_INITIAL_MARGIN_RATE` actually debit cash when a position opens
+via `buy_futures`?
+
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Initial rate is 8% | `FUTURES_INITIAL_MARGIN_RATE` `src/farmbench/engine/markets.ts:124-126` | source-verified | Pass |
-| Margin is 8% of engine notional | `src/farmbench/tools/registry/markets.ts:1111-1115` | source-verified | Pass |
-| Cash sufficiency is checked | `src/farmbench/tools/registry/markets.ts:1116-1122` | source-verified | Pass |
-| Cash is debited, margin credited | `postLedgerEntry` `src/farmbench/tools/registry/markets.ts:1149-1165` | source-verified | Pass |
-| Entry price is engine-derived | `futuresQuoteCents` `src/farmbench/tools/registry/markets.ts:1083-1090` | source-verified | Pass |
+| Element | Detail | Evidence |
+|---|---|---|
+| Rate | `FUTURES_INITIAL_MARGIN_RATE = 0.08` | `src/farmbench/engine/markets.ts:127` |
+| Margin amount | `max(1, round(notional * rate))` | `src/farmbench/tools/registry/markets.ts:1173-1177` |
+| Affordability | refuses when cash < margin + fee, points at the operating line | `src/farmbench/tools/registry/markets.ts:1178-1187` |
+| Posting | margin debit / cash credit | `src/farmbench/tools/registry/markets.ts:1226-1241` |
+| Fee | exchange fee posted separately | `src/farmbench/tools/registry/markets.ts:1242-1247`, `src/farmbench/engine/markets.ts:176-206` |
+| NAV | margin is an asset at par in both bases | `src/farmbench/engine/scoring.ts:159`, `:1099` |
 
 ## Trace
 
-- Public tool: `buy_futures` (`domain: markets`, phase `M/A/E`), schema admits `crop`, `qty`/`quantityBu`, `side`, `deliveryDay`.
-- Handler: `src/farmbench/tools/registry/markets.ts:1047-1188`.
-- Engine mutation: appends a `FuturesPosition` to `MarketState.positions` (`:1174-1177`).
-- Persisted state: `marginCents` on the position and the `margin` ledger asset.
-- Ledger: debit `margin`, credit `cash` for the margin (balanced pair).
-- Observation: `get_futures_positions` reports `initialMarginCents`.
-- NAV: cash falls, margin asset rises, NAV unchanged.
+Opening a position moves cash into the `margin` account (NAV-neutral) and
+charges a fee (NAV-reducing). The size is derived from the engine term-structure
+quote and the requested quantity, never from a caller price.
 
 ## What works
 
-The debit is real, cash-gated and balanced. The rate is a live authority, not a doc-only constant.
+- Real, balanced cash debit with an upfront affordability check.
+- Margin asset is recognised by NAV so equity is not lost in translation.
 
-## What is broken
+## What is missing
 
-No exchange commission, clearing fee or margin interest is charged. `CONTRACT_FEE_BANDS` explicitly excludes exchange-traded futures and options (`src/farmbench/engine/calibrated-finance.ts:31-45`). The margin constants are also not registered in `PROVISIONAL_REGISTER` or `SOURCE_REGISTER`, so their provisional status is not machine-tracked.
+- Nothing for this stage.
 
-## How to fix
+## Fix
 
-Add a futures fee band and register the 8%/6% margin rates (and carry/convergence) as provisional constants bound to calibration bands. Keep the balanced margin pair unchanged.
+None.
+
+## Evidence class
+
+source-verified.

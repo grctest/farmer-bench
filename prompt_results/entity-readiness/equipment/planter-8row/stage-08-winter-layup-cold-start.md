@@ -1,35 +1,20 @@
-# Stage 08 - Winter lay-up and cold start
+# Stage 8 - Winter lay-up and cold start
 
-**Stage question:** Does `applyMachineLayUp` charge 8,500 c and persist off-season state; does `coldStartFailureRisk` give 0.25 in a freeze on summer diesel; is exposure capped at 8%/night and 6 nights/year; does a failed cold start have an actionable recovery; can an early-season calibration not run while laid up or frozen?
+**Verdict: Partially functional** (source-verified).
 
-## Gate verdicts
+## Required trace
 
-| Gate | Verdict | Evidence class |
+| Element | Exact source symbol | Evidence |
 |---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Partial | source-verified |
-| Observable & recoverable | Partial | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+| Lay-up 8,500 c, one ledger line | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS`; `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` | source-verified |
+| Night lay-up pass | `#applyMachineLayUp` in `#createMachinerySystem` | source-verified |
+| Laid-up state persists across the year boundary | `layUpYearIndex`, `layUpThroughYearIndex`; `#machineLaidUpForYear` | source-verified |
+| Cold-start risk 0.25 | `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `#COLD_START_UPSET_PCT` | source-verified |
+| Cold exposure up to 8%/night, persisted | `#machineColdExposureLossPct`; `#applyMachineColdExposure` | source-verified |
+| Calibration blocked while laid up or freezing | `src/farmbench/tools/registry/machinery-logistics.ts` (`calibrate_equipment` description and gate: laid-up machine or freezing day cannot be calibrated) | source-verified |
 
-## Evidence matrix
+## Findings
 
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Lay-up 8,500 c and state | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (2318), `#applyMachineLayUp` (2404-2527) | source-verified | Confirmed |
-| Tool path with explicit codes | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (1391-1529) | source-verified | Confirmed |
-| Cold-start risk 0.25 | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (1494-1500) | source-verified | Confirmed |
-| 8%/night cap | `#machineColdExposureLossPct` (1525-1542) | source-verified | Confirmed |
-| No 6-night annual cap | `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (2534-2605) | source-verified | Gap |
-| Calibration blocked when laid up / frozen | `src/farmbench/tools/registry/machinery-logistics.ts` lines 165-204 | source-verified | Confirmed |
-
-## Trace
-
-`lay_up_machine` or Night -> shed check -> 8,500 c -> `laidUp`. Freezing night -> cold exposure loss. `calibrate_equipment` -> MACHINE_LAID_UP / FROZEN_GROUND gates.
-
-## Source-verified specifics and gaps
-
-- Lay-up and the freeze/laid-up calibration gates are live (source-verified).
-- No six-night ceiling and no discrete failed-restart event with recovery (Low/Medium).
+- **PL-F05 (Low)**: no hard six-night annual cap; loss attenuates with `coldExposureCount`.
+- **PL-F06 (Low)**: `applyMachineLayUp` hard-codes `automatic = true`, making its `layUpRequested` branch unreachable.
+- A laid-up planter is excluded from work and from calibration, so the off-season state is real.

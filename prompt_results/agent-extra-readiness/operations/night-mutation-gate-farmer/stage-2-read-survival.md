@@ -1,31 +1,26 @@
-# Stage 2: Read survival
+# Stage 2 - Read survival
 
-Do observation/read tools still return state during Night?
+Do observation and read tools still return state during Night?
 
-## Evidence matrix
+## What works
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Yes | `get_*` tools, `readOnly` tools |
-| Reachable | Yes | Any phase |
-| Executed | Yes | Night gate exempts read-only |
-| Effective | Yes | Handler runs, state returned |
-| Observable | Yes | Envelope data |
-| Settled | n/a | Read-only |
-| Repeatable | Yes | Pure projections |
+- The Night gate exempts read-only tools: `invokeToolCore` rejects only when `!isReadOnlyTool(tool)` (`src/farmbench/runner/dispatcher.ts:1164-1184`). `isReadOnlyTool` is true for an explicit `readOnly: true` or a `get_*` name unless the tool declares `readOnly: false` (`src/farmbench/tools/registry-types.ts:121-133`).
+- Read tools are overwhelmingly phase `'*'` or `'N'`, so `isToolAvailableInPhase` also admits them at Night (`src/farmbench/tools/registry-types.ts:134-163`). The one Night-only tool is the read-only `get_night_resume_plan` (`phase: 'N'`, `readOnly: true`, `src/farmbench/tools/registry/scheduler.ts:1463-1510`).
+- `get_observation` (phase `'*'`) is read-only and returns the full observation at Night, including the phase itself and the Night resume plan when registered.
+- Read tools do not charge rounds in reflection, and at Night the round budget is disabled anyway (`maxRounds: 0`), so reads are not budgeted out (`src/farmbench/runner/dispatcher.ts:1015-1030,1250-1266`).
 
-## Trace
+## What is broken or missing
 
-- Classification: `isReadOnlyTool` returns true for `readOnly === true` or a `get_*` prefix,
-  unless `readOnly === false` (`src/farmbench/tools/registry-types.ts:128-131`).
-- Night gate: `!rejectionRead` is required to reject; reads set `rejectionRead = true`, so they
-  are skipped by the gate (`src/farmbench/runner/dispatcher.ts:1105,1153-1173`).
-- Paid `get_*` mutations: an explicit `readOnly: false` keeps them gated (comment at
-  `registry-types.ts:123-127`), so "read" is not a blanket bypass.
-- Source symbol: `isReadOnlyTool` (`registry-types.ts:128`), night gate
-  (`dispatcher.ts:1153`).
-- Evidence class: source-verified.
+- A read-only tool can still be refused at Night for a *different* reason - missing prerequisite domain, not in the session's available set, or an exhausted reflection window - and the gate runs before those checks, so a Night rejection may report the Night reason where a more specific reason exists. This is a message-quality issue, not a survival failure.
+- `get_night_resume_plan` has no enabling hint from the observation unless the agent lists available tools; there is no `enablingTool` pointing at it in the resume path (the tool itself publishes `enablingTool: 'get_work_order_resume'` inside its data, `src/farmbench/tools/registry/scheduler.ts:1494-1500`).
 
-## Verdict
+## How to fix
 
-Functional. Reads survive Night, and the read-only classification is not spoofable by name alone.
+- No gate fix needed for reads. Optionally move the Night gate after the prerequisite/availability checks so the most specific rejection wins, and add an `enablingTool: 'get_night_resume_plan'` hint to paused-order observations at Night.
+
+## Evidence
+
+- `src/farmbench/runner/dispatcher.ts:1164-1184,1015-1030`.
+- `src/farmbench/tools/registry-types.ts:121-163`; `src/farmbench/tools/registry/scheduler.ts:1463-1510`.
+- `lat.md/simulation.md#Phase clock`.
+- Runtime: not re-probed.

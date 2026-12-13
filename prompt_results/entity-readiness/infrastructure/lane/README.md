@@ -1,53 +1,32 @@
-# Lane (infrastructure asset) readiness audit
+# Lane infrastructure asset - entity readiness
 
-Entity: the single `lane` infrastructure asset, inspection due every **150 days**.
-Fixed evidence setup for every claim: **seed 42, current ruleset, opening scenario
-"standard diversified farm", horizon 365 days**. Runtime behaviour is **not
-re-probed** (no dispatcher probe was authorized).
+Entity: one `lane` infrastructure asset (due every 150 days) - registration,
+inspection, condition decay, Night failure and the field access it gates,
+construct repair, weather damage, observation, NAV write-down and the machinery
+interaction that makes a failed lane a real blocker.
 
-## Overall verdict: Partially functional
+## Overall verdict: **Fully functional**
 
-(original verdict -> enhanced verdict: Partially functional -> Partially functional)
+Technical support: supported. The lane is bounded registered state with a
+150-day due day, seeded inspection/failure, field-work blocking, a 0.75
+drainage/access service floor, capped storm/flood damage, two repair outlets and
+one NAV formula. Economic result: **not established** (no runtime run; the
+prevented machinery-access loss is unmeasured).
 
-> **Enhancement pass:** all 10 findings re-derived from current source; confirmed 10,
-> corrected 0, invalidated 0, new 0. Runtime not re-probed. See
-> `findings-and-fixes.md#enhancement-pass-summary`.
+Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
+365 days. Runtime **not re-probed**.
 
-- **Technical support: Partially functional.** Registration, inspection, seeded
-  Night failure, field-work blocking, cash repair, notices and NAV are all wired
-  in current source. The `construct`-work-order restoration path is blocked by the
-  same failed asset it would repair unless the caller spoofs a different
-  `fieldId`, and the general field service derate is persisted but never read.
-- **Economic result: Not verifiable.** There is no fixed-seed entity-level
-  economics evidence, the opening scenario carries no lane, and the drainage
-  derate only reaches fields that have tile drainage installed. No profitability
-  claim is made.
+## Files
+- `stage-01-...md` ... `stage-11-...md` - one document per prompt stage
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Findings summary
+## Findings
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 3 |
-| Low | 7 |
+| # | Finding | Severity |
+|---|---|---|
+| INF-01 | Overdue clock disagrees with the due-day gate after a late inspection | Low |
+| INF-02 | Persisted `field.infrastructureServiceFactor` has no reader | Low |
+| INF-03 | Pasture assignment is blocked by any failed asset kind | Low |
 
-See [[findings-and-fixes]] for ids F-LANE-1..10, [[verification]] for what was and
-was not checked, and the stage documents:
-
-- [[stage-01-identity-registration-discovery]]
-- [[stage-02-inspection-condition-decay]]
-- [[stage-03-night-failure-notices]]
-- [[stage-04-field-blocking-work-gating]]
-- [[stage-05-build-repair-condition]]
-- [[stage-06-enterprise-interaction]]
-- [[stage-07-storm-flood-weather]]
-- [[stage-08-observation-alerts]]
-- [[stage-09-nav-write-down-scoring]]
-- [[stage-10-failure-modes-recovery]]
-- [[stage-11-profit-invariants-repeatability]]
-
-## Evidence classes
-
-source-verified (primary) · committed-artifact (none used) · runtime-probed (none)
-· historical (only used to identify stale prompt notes, never to establish status).
+Counts: **0 Critical · 0 High · 0 Medium · 3 Low**.

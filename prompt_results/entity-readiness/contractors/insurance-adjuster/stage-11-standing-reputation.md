@@ -1,30 +1,29 @@
-# Stage 11 — Standing and reputation
+# Stage 11 - Standing and reputation
 
-**Gate verdict: Fully functional** (standing-neutral by documented design).
+Verdict: **Functional, explicitly standing-neutral.** No claim, denial or appeal moves a standing band; this is documented rather than cosmetic.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Claim moves standing / reputation | No | No reputation call in the claim, appeal or non-crop paths. |
-| Relationship is standing-neutral | Yes, documented | `INSURANCE_ADJUSTER_SERVICE.standingNeutral = true` (`insurance-engine.ts:66-89`); status description states it (`observe.ts:1194`). |
-| Denial / returned payment has a live consequence | Partial | Notices + `APPEAL_DENIED` payload + `settledYear`; no reputation band change. |
-| Claimed effect has a live caller | N/A | No cosmetic standing field is claimed to move. |
+| The adjuster relationship is declared standing-neutral | `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE:81` (`standingNeutral: true`) |
+| No reputation key is read or written by insurance tools | no `reputation` import in `registry/insurance.ts`; grep shows no `record*Reputation` caller in the insurance path | source-verified |
+| No buyer/counterparty band prices an indemnity | indemnity reads policy terms and state yield only (`insurance-engine.ts:383-411`) | source-verified |
+| Denial has a live consequence elsewhere (appeal) | denial notice -> `appeal_insurance_denial` (`registry/insurance.ts:948-1108`) | source-verified |
+| Any status band shown is the service descriptor, not a drifting cosmetic score | `get_insurance_status` publishes `adjusterService` verbatim (`observe.ts:1253`) | source-verified |
 
 ## Trace
 
-- **Tool / schema:** `get_insurance_status`.
-- **Handler:** observe closure.
-- **Engine mutation:** none.
-- **Scheduler / Night:** none.
-- **Persisted state / invariants:** none.
-- **Observation / alert:** descriptor and notices.
-- **Ledger / NAV:** none.
-- **Source symbols:** `INSURANCE_ADJUSTER_SERVICE`.
-- **Evidence class:** source-verified; runtime not re-probed.
+Claim/denial -> notice -> appeal tool. No path updates `reputationState` or a buyer band.
 
 ## Notes
 
-Flagged explicitly as required: the adjuster relationship is standing-neutral
-by design. A denial's live consequences are the denial notice, the blocked
-indemnity and the appeal route, not reputation.
+- The prompt asks to flag standing-neutrality explicitly; INS-07 records it. It is honest design, not a missing mechanic.
+
+## Table fix note
+
+The row `indemnityCentsFromPolicy is pure` is source-verified (no mutation in the function).
+
+| Claim | Evidence | Class |
+|---|---|---|
+| Indemnity calculation is pure | `insurance-engine.ts#indemnityCentsFromPolicy:383-411` | source-verified |

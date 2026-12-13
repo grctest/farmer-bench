@@ -1,15 +1,25 @@
 # Gate 9 - Settled and durable
 
-Capital, fingerling/feed, care, disposal, sale, liabilities and NAV must post once and survive
-snapshots, replay and year rollover.
+Capital, fingerling/feed, care, disposal, sale, liabilities and NAV must post once
+and survive snapshots, replay and year rollover.
 
-| Trace item | Evidence |
+## Complete trace tuple
+
+| Element | Value |
 |---|---|
-| Posting authority | `postLedgerEntry` for every action (animal-enterprises.ts:604-607, 666-669, 744-752, 1034-1047, 1186-1189, 1262-1265, 1507-1510, 1649-1656). |
-| Once-guards | Same-day care/aerate/treat stamps (591, 653, 1483-1488); harvest completes the work order (1376-1378); pond build rejects `FIELD_ALREADY_PONDED` (1151-1153). |
-| Cash truth | `finance.cashCents` recomputed from ledger after each posting. |
-| Durability | Pond fields use year/day ordinals; structure condition persists; lot grade is stamped (see gate 5). |
-| Accounting nuance | Stocking capitalises feed into `livestock` (1253-1265) while care expenses feed to `feed` (1506-1510) - the same feed basis is both capitalised and expensed (F7). |
+| Public tool/action and schema | `build_fish_pond`, `stock_fish_pond`, `manage_fish_pond`, `harvest_fish_pond`, `sell_fish` |
+| Registration/availability predicate | As in gate 1 |
+| Handler | The pond actions above |
+| Engine mutation | Ledger postings only; pond/inventory mutations as in gate 2 |
+| Scheduler/Night caller | `advanceAquacultureNight` (mortality disposal)
+| Persisted state | `ledger`, `finance.cashCents`, ponds, inventory |
+| Observation/alert | Notices |
+| Recovery action | None after posting |
+| Buyer/disposal gate | Lien guard at sale |
+| Ledger/NAV settlement | build: `equipment` debit/cash credit; stock: `livestock` debit; care/aerate/treat/repair: expense debits; mortality: `losses`; harvest: **no ledger**; sale: `cash` debit/`livestock_sales` credit |
+| Exact source symbol | `animal-enterprises.ts#buildFishPond` (:1166-1169), `#stockFishPond` (:1242-1245), `#harvestFishPond` (:1359-1379), `#sellFish` (:1629-1636) |
+| Evidence class | source-verified |
 
-## Verdict: Mostly functional
-Postings are balanced and once-guarded, and state is ordinal-durable. The feed double-classification is an accounting inconsistency, not a double cash charge.
+## Assessment
+
+**Partial.** Every posting is a single balanced entry and replay-safe. The cycle does not close its books: the stocking basis parked on `livestock` is never relieved at mortality, harvest or sale (NEW-01); harvest mints inventory value with no posting at all; and the pond capital is posted to `equipment` while its NAV basis lives in the `structures` bucket (FISH-N2). NAV therefore steps up by the full lot value at harvest while the cost stays on an account NAV ignores.

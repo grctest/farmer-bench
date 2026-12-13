@@ -1,54 +1,42 @@
-# Stage 04 - Weather and climate: good and bad (sugar beet)
+# Stage 4 - Weather and climate: good and bad
 
-**Stage question:** Does sugar beet grow on its 4.4/30 C GDD basis to 1,550 C-days, gate on 4 C soil, suffer crusting, waterlogging, ET deficit, heat, hail and early hard frost before Nov 15, and are defoliation and frost protection real gates rather than notices?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | Observation / field status. |
-| Reachable | Pass | source-verified | Phase `'*'`. |
-| Executed | Pass | source-verified | Weather advances stand daily. |
-| Effective | Pass | source-verified | Stress reaches quality/yield. |
-| Observable & recoverable | Pass | source-verified | Alerts and clamp status. |
-| Settled & durable | Pass | source-verified | Daily quality persists. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+GDD 4.4/30 C with 1,550 C-days and no vernalization; a 4 C soil gate. Good seasons are long, cool-to-moderate
+with steady moisture; bad ones bring crusting, waterlogging/root rot, ET deficit, heat, hail and early hard
+frost before Nov 15. GDD is Celsius with Fahrenheit scaled x1.8. A forecast showing frost before completion
+must change the decision, and defoliator scheduling/frost protection must be real gates.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| GDD 4.4/30, 1,550 | `sugar_beet.json:4-11`; `crop-zones.ts:149` | source-verified | confirmed |
-| Daily GDD | `phenology.ts#gddForDay` | source-verified | confirmed |
-| Stage from GDD | `#stageForGdd`, `#stageForStandGdd` | source-verified | confirmed |
-| Stand advances | `#advanceStandDayWithClimate`, `#effectiveGddForDay`, `#photoperiodFactor` | source-verified | confirmed |
-| Soil-temp gate 4 C | `timing-curves.ts:409-418` `PLANTING_SLOPES.sugar_beet.minSoilTempC`; `#soilTemperatureGate` | source-verified | confirmed |
-| Crusting | `timing-curves.ts#crustingEmergenceLossFraction`, `#crustingStandFactor`, `#replantTriggered`, `#replantEconomics` | source-verified | confirmed |
-| Water stress (live) | `yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor` (sugar beet Ky 1.00 in calibration) | source-verified | confirmed |
-| Heat/frost | `agronomy.ts` thermal quality `heatStressFactor`/`frostStressFactor` | source-required | confirmed |
-| Frost protection for clamp | `crop-quality.ts#rootFrostExposureLossPct`; `#protectClampLot` | source-verified | confirmed |
-| Water sensitivity peak midsummer canopy | `sugar_beet.json:73-74` | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| GDD basis, no vernalization | `catalog/data/crops/sugar_beet.json`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` -> `phenology.ts#createCropStand` | source-verified |
+| Celsius / x1.8 | `src/farmbench/core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY`, `#fahrenheitDaysToCelsiusDays` | source-verified |
+| 4 C gate | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.sugar_beet.minSoilTempC = 4`, `#CALIBRATED_PLANTING_WINDOWS.sugar_beet.minSoilTempC = 4`, `#calibratedPlantingSoilTempGate` | source-verified |
+| Crusting / replant | `timing-curves.ts#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#crustingStandFactor`; `#REPLANT_TRIGGERS.sugar_beet`, `#replantTriggered`, `#replantFeasibleForDay` | source-verified |
+| Waterlogging / rot | `src/farmbench/engine/soil.ts#waterStress`, `#isTrafficable`; `src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor` | source-verified |
+| ET deficit | `src/farmbench/engine/yield.ts#WATER_STRESS_KY.sugar_beet` (1.0), `#waterStressCropIdFor`, `#etDeficitYieldFactor` | source-verified |
+| Hail | `src/farmbench/engine/weather.ts#hailDamageForField` | source-verified |
+| Heat / frost harvest gate | `src/farmbench/engine/weather.ts#frostHarvestGate` invoked from `src/farmbench/tools/registry-work-order-harvest.ts`; `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C.sugar_beet = 2`, `#FROST_TENDER_CROPS` | source-verified |
+| Frost-protection action | `src/farmbench/engine/water-rights.ts#frostProtectionGate`, `#frostProtectionOutcome`; `src/farmbench/engine/water-operations.ts#armFrostProtection`, `#advanceWaterOpsNight` | source-verified |
+| Bolting | none modeled | source-verified (SGB-06) |
 
 ## End-to-end trace
 
-1. **Tool** - `get_field_status` / `get_observation`; `spray_field`, `manage_storage`.
-2. **Schema** - weather reads, orders.
-3. **Handler** - field projection; spray/storage handlers.
-4. **Engine mutation** - daily advance; frost exposure at Night.
-5. **Scheduler/Night** - nightly weather passes.
-6. **Observation** - stage, stress, clamp status.
-7. **Ledger/NAV** - spray/storage costs.
-8. **Invariants** - quality clamped `[0,1]`.
+- **Public tool/action:** `plant_field`, `harvest_field`, `manage_water_ops` (frost arm); reads `get_field_status`, `get_weather_forecast`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`, `waterOpsToolEntries`.
+- **Handler:** `applyPlantCompletion`; `createHarvestWorkOrder` frost gate; `advanceWaterOpsNight`.
+- **Engine mutation:** GDD/stage/quality, crust loss, frost quality risk; frost protection state.
+- **Scheduler/Night caller:** agronomy; water operations Night.
+- **Persisted state/invariants:** stand, water ops state.
+- **Observation/alert:** frost gate, forecast bands, frost-protection alerts.
+- **Ledger/NAV settlement:** protection cost 18,000 cents; harvest losses into lot value.
 
-## Source-verified specifics
+## Discrepancies
 
-- Sugar beet's upper GDD bound is 30 C and base 4.4 C, giving the second-highest thermal requirement in the catalog (1,550 C-days).
-- No `CROP_SPRAY_WINDOWS` entry exists for sugar beet (`pests.ts:1250-1280` covers dry_bean, barley, potato). The prompt asks for defoliator scheduling and frost protection as gates; frost protection is a storage-order gate (`protectClampLot`), while defoliation is folded into the `beet_defoliator_lifter` harvest rather than a separate spray window. This is a modelling choice, recorded, not a crash.
-- `predictedFloweringDayFor` is a generic projection; sugar beet has no bolt-heat analogue field located. Recorded as uncertainty.
-
-## Gaps
-
-- No probe that early hard frost ends the harvest or that a frozen clamp rots faster (source shows the multipliers).
-- Fahrenheit x1.8 documented, not executed.
+- **SGB-06 (Low):** early-planting frost bolting risk is documented in the slope comment but not modeled.
+- Frost at harvest is a real gate requiring an explicit override, not a notice.

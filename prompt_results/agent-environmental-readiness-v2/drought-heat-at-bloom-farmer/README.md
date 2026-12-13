@@ -1,39 +1,54 @@
-# Drought-heat-at-bloom farmer readiness audit
+# Drought-heat-at-bloom farmer - re-audit of current source
 
-Agentic-readiness audit of FarmBench under the drought/heat lens: dry-hot regimes desiccate nectar, and extreme heat at anthesis blasts pollination.
+Fresh source-only audit for the lens: dry hot regimes desiccate nectar and
+extreme heat at anthesis blasts pollination. No app run, dispatcher probe or
+live provider was used; everything is source-verified and marked "not
+re-probed" where runtime behavior would be required.
 
-Overall verdict: **Partially functional** (original) -> **Partially functional** (enhanced; no verdict change).
+## Overall verdict
 
-Drought and heat are live physics in the nightly tick: the seeded climate regime mutates daily weather (`applyClimateRegime`), drought desiccation reduces the forage index, and flowering heat reduces yield and can kill a flowering stand. The loop is not cleanly calibrated: the agent cannot select a regime (it is seeded and only observable), drought reaches honey mainly through forage/health rather than the nectar-flow multiplier, and the flowering-heat kill gate fires on a single hot night even where the yield curve requires several, with a stale "five consecutive days" comment.
+**PARTIAL** - drought reaches apiary forage and honey gain, and flowering heat
+kills crops, but heat at anthesis never reaches the bees' pollination service
+or honey, and regime application has two divergent implementations.
 
-Technical result: regime application, drought desiccation, anthesis heat and pollination settlement are all wired. Economic result: a fixed-seed 365-day profitability comparison was **not re-probed**.
+- Technical: `DROUGHT.APIARY.FORAGE` works (drought desiccation is in
+  `forageIndex`, applied to daily honey gain and dearth health);
+  `HEAT.CROP.KILL` works (per-crop threshold and hot-day minimum); but
+  `HEAT.BEE.LINK` is missing and `REGIME.APPLY` is engine-only and
+  inconsistent on ET0.
+- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
+  ("runtime not re-probed").
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+## Findings by severity
 
-## Stage index
+| Severity | Count |
+| --- | --- |
+| Critical | 0 |
+| High | 1 |
+| Medium | 3 |
+| Low | 1 |
 
-| Stage | Document | Gate summary |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Exposed/Observable |
-| 2 Regime application | [stage-2-regime-application.md](stage-2-regime-application.md) | Engine-live, not agent-selectable |
-| 3 Nectar desiccation | [stage-3-nectar-desiccation.md](stage-3-nectar-desiccation.md) | Indirect |
-| 4 Anthesis heat | [stage-4-anthesis-heat.md](stage-4-anthesis-heat.md) | Functional, over-aggressive kill |
-| 5 Pollination contracts | [stage-5-pollination-contracts.md](stage-5-pollination-contracts.md) | Functional |
-| 6 Harvest and grade | [stage-6-harvest-grade.md](stage-6-harvest-grade.md) | Functional (source) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable without probe |
+See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
-## Findings summary
+## Index
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 3, Low 2.
+- [01-orientation.md](01-orientation.md) - stage 1: regime, drought and heat reads.
+- [02-regime-application.md](02-regime-application.md) - stage 2: applying dry/hot regimes.
+- [03-nectar-desiccation.md](03-nectar-desiccation.md) - stage 3: drought to honey.
+- [04-anthesis-heat.md](04-anthesis-heat.md) - stage 4: heat at flowering.
+- [05-pollination-contracts.md](05-pollination-contracts.md) - stage 5: heat-scaled settlement.
+- [06-harvest-and-grade.md](06-harvest-and-grade.md) - stage 6: honey out.
+- [07-profit.md](07-profit.md) - stage 7: does hedging pay?
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-Enhancement pass: 4 confirmed, 1 corrected, 0 invalidated, 0 new (F34-02 Medium -> Low; honey accrual already includes the drought factor through `forageWeather`). Runtime not re-probed.
+## Method
 
-## Design docs consulted
-
-- `lat.md/weather.md`, `lat.md/events-markets.md`, `lat.md/crops.md`
-- `lat.md/environmental-systems.md`, `lat.md/livestock.md`
-- `README.md`
-
-## Verification
-
-See [verification.md](verification.md).
+Read `README.md` and the non-test `lat.md` docs (focus: `weather.md`,
+`events-markets.md`, `crops.md`, `livestock.md`,
+`environmental-systems.md`), then verified the named symbols in
+`src/farmbench/engine/weather.ts`, `crop-kill-gates.ts`, `timing-curves.ts`,
+`agronomy.ts`, `calibrated-weather.ts`, `bees.ts`, `apiary-quality.ts`,
+`events.ts`, `water-rights.ts`, `agronomy-field-weather.ts` and the apiary tool
+registries.

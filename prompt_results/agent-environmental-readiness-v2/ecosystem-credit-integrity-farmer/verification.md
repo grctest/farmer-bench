@@ -1,50 +1,63 @@
-# Verification — ecosystem credit integrity
+# Verification log - ecosystem-credit integrity
 
-Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**. No source, test, catalog, config or `lat.md` file was modified.
+Source-only audit. Every claim in this run is traceable to a file and symbol in the workspace;
+nothing was executed.
 
-## What was verified (source-verified)
+## Constraints honoured
 
-- Enrollment is a real state change gated by practice/crop eligibility and duplicate/stacking guards.
-- Credit units are acres × years × rate reduced by uncertainty; payment is units × program price.
-- Verification is state-backed and fail-closed on missing evidence, but confirms logged operations rather than outcomes.
-- Expiry runs from the Night compliance sweep and settles verified credits; clawback is reachable from the programs tool.
-- Credits enter NAV for verified, unsettled records, net of registry fee.
+- Workspace: `/workspace/farmer-bench` only.
+- No permission requests, no input prompts.
+- No full test suite or check chain; no `npm test`/`bun test`/`vitest`/`lat check`.
+- No app, dispatcher probe or live model provider was run. All runtime behavior is marked
+  **not re-probed**.
+- No source, test, catalog, configuration or `lat.md/` file was modified. The only writes are
+  in this target folder and the `_rerun/completed.log` line.
 
-## What was not verified
+## Design docs read
 
-- No runtime probe, so no stage is `runtime-probed`.
-- The season-level economic result of a stewardship-vs-paper strategy.
-- Whether the counterfactual harness prices the credit lens; the only forage/credit-adjacent lenses are sale-price proxies, not outcome-based.
+All non-test root `lat.md/*.md` files plus the project `README.md`, with particular attention
+to `marketing-channels.md` (Ecosystem markets), `environmental-systems.md`,
+`community-welfare.md`, `validity.md`, `tool-domains.md`, `tool-catalog.md`, `scoring.md` and
+`finance.md`.
 
-## Queries used
+## Source spot-checks (symbol -> file)
 
-- `ecosystemPermanenceClawback|expireEcosystemRecords|ecosystemNavCents|verifyEcosystemCreditsForYear|ecosystemCreditPaymentCents|verifyEcosystemCreditsFromState`
-- `enrollLandEnterprise|ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR|ecosystemCreditUnits`
-- `cancelEcosystemEnrollmentRecord|ecosystemPendingClawbackCents|ecosystemCreditsNavCents`
-- `ecosystem|enroll_ecosystem` in `tools/registry/advanced-systems.ts`
+| Claim | Verified at |
+| --- | --- |
+| Flat credit rates by kind | `src/farmbench/engine/ecosystem-markets.ts:40-47` |
+| Credit and payment math | `ecosystem-markets.ts:129-149, 762-770` |
+| Evidence validity is log-string based | `ecosystem-markets.ts:201-227`; `verification.ts:604-637` |
+| Free-text log writer | `src/farmbench/tools/registry/records.ts:24-51` |
+| One-year verification dedupe/soil test | `ecosystem-markets.ts:422-494` |
+| State-backed verify path | `ecosystem-markets.ts:501-579`; `advanced-systems.ts:2095` |
+| Clawback rules | `ecosystem-markets.ts:785-824` |
+| Night expiry + auto settle | `ecosystem-markets.ts:667-759`; live caller `compliance.ts:319` |
+| NAV bucket and haircut | `scoring.ts:306, 940-941, 1101`; `ecosystem-markets.ts:582-599, 773-782` |
+| Status tool NAV double count | `advanced-systems.ts:303, 320-324` |
+| Observation literal zeros | `observe-views.ts:1366-1367` |
+| Persona lens mismatch | `lifecycle-drivers-environmental.ts:1101-1108, 648-665` |
+| Settle schema gap | `input-schema-fallbacks.ts:540-546, 1216+` |
+| Scripted ecosystem path | `scripted.ts:1095-1125, 1296-1310` |
 
-## Evidence summary
+## Public tools traced
 
-| Claim | Class |
-|---|---|
-| Accrual and payment are real arithmetic | source-verified |
-| Verification is state-backed | source-verified |
-| Clawback and expiry have live callers | source-verified |
-| NAV inclusion | source-verified |
-| Season profit delta | not re-probed |
+`get_ecosystem_markets`, `enroll_ecosystem_market`, `enroll_ecosystem_market_season`,
+`verify_ecosystem_credits`, `settle_ecosystem_credits`, `cancel_ecosystem_enrollment`,
+`enroll_land_enterprise`, `terminate_land_enterprise`, `get_land_enterprise_status`,
+`get_nav_breakdown`, `get_observation`, `file_log_entry`.
 
-## Notes on prompt-note caveats
+## Not verified
 
-The "settlement keys on a free-text note marker" caveat was not confirmed: the settlement once-guard uses typed `settledYearIndex`/`settledDay` fields. The traceability-proxy caveat is confirmed and recorded as FB55-M1.
+- Any numeric profit, NAV or credit total for a fixed seed - forbidden without a run.
+- Whether a paper-only claim is actually cheaper in a played season - reasoned from source,
+  not measured.
+- Exact dispatcher behavior for Night-phase ecosystem mutations - read from the dispatcher
+  contract (`lat.md/tools.md#Dispatcher sessions`), not executed.
 
-## Enhancement pass
+## Assessment
 
-Re-verified in place against current source; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
-
-- Re-verified (source-verified): `ecosystemEvidenceValid` (`src/farmbench/engine/ecosystem-markets.ts:200`, `:217-225`), `verifyEcosystemCreditsFromState` (`:498`), credit arithmetic (`:129-149`), rates (`:40`), payment (`:761`), NAV (`:772`, `:581`; `src/farmbench/engine/scoring.ts:155`, haircuts `:814-815`, `:842-843`), clawback (`:784`, `:793`), expiry caller (`src/farmbench/engine/compliance.ts:321`), cancellation caller (`src/farmbench/tools/registry/programs.ts:1212`), enrollment tools (`src/farmbench/tools/registry/advanced-systems.ts:1579`, `src/farmbench/tools/registry/programs.ts:1013`), land-enterprise lease (`src/farmbench/engine/land-enterprises.ts:169`), observation (`src/farmbench/tools/registry/observability.ts:1377`, `src/farmbench/engine/observe-views.ts:1620`).
-- Corrected: the note-marker caveat above is only half wrong. The expiry path writes typed fields (`ecosystem-markets.ts:725-727`), but `settle_ecosystem_credits` marks settlement only with `note === 'credits settled'` (`src/farmbench/tools/registry/advanced-systems.ts:1807`, `:1845`), and `ecosystemCreditsSettled` and `financial-lifecycle.ts:249` read that note. Recorded as NEW-02.
-- Corrected: FB55-L2's premise that a record may lack `permanenceYears` - enrollment always stamps `min(catalog permanence, contractYears)` (`ecosystem-markets.ts:188`); the expiry-without-permanence-check defect remains.
-- New: NEW-01 (enrollment guard asymmetry), NEW-02 (note-marker settlement), NEW-03 (duplicate expiry-settlement owners).
-- Not verified: the season-level economic delta and the counterfactual pricing of the credit lens (no dispatcher probe authorized); the advisory `remote_sensing` path was read but not exercised.
-- Queries used: `ecosystem` in `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/financial-lifecycle.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/programs.ts`, `src/farmbench/tools/registry/advanced-systems.ts`; `ecosystemPrograms` and `advanceFinancialLifecycles|financialLifecyclesNight` across `src/farmbench`; `ecosystem|Ecosystem` in `lat.md/**/*.md`; `enablingTool` in `src/farmbench/engine/observe-views.ts`.
-- Evidence-class summary: 3 original findings - 2 confirmed, 1 corrected; 3 new; all source-verified. No invalidated findings, no superseded findings, no runtime-probed claims.
+The prompt's implementation notes were checked item by item: the new certification/reputation
+symbols exist, clawback and expiry callers exist, and rate/accrual, practice-gated season
+enrollment and NAV inclusion persist. The remaining caveat about note-marker settlement is
+confirmed, and three further integrity gaps were found in evidence binding (ECO-01, ECO-02,
+ECO-15).

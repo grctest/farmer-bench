@@ -1,87 +1,75 @@
-# Findings and fixes - milker
+# Findings and fixes - milker specialty
 
-All findings are **source-verified** in the current tree.
+All findings **source-verified** (seed 42, current ruleset, canonical opening, 365-day horizon; no
+runtime probe). Summary: **0 Critical · 0 High · 2 Medium · 4 Low**.
 
-## MK-01 (Medium, scope corrected) - `milking` chore binding does not enforce the milker specialty
+---
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/task-assignments.ts:453-465`
-  (`milking: 'milker'`), `:852-870` (the specialty check only fires when
-  `requiredSpecialty === 'stockperson'`), `src/farmbench/tools/registry/labor.ts:1101-1127`
-  (`assign_task` accepts any `isTaskKind`, including `milking`).
-- **Why it matters:** the collect path and the scheduler correctly require a `milker` at
-  `minSkill 0.5` (`registry-livestock.ts:1323-1361`, `scheduler/index.ts:261`, `:330-358`), but the
-  generic chore path only enforces the specialty for stockperson. So a worker with no milker
-  specialty can be booked on `assign_task kind=milking`; the gate is inconsistent depending on
-  which entry point the agent uses.
-- **Scope correction (enhancement pass, source-verified):** `milking` is not the only bypassed
-  specialty. `SPECIALTY_TASK_REQUIREMENTS` also maps `harvest_support` and `ditch_mowing` to
-  `machine_operator` (`task-assignments.ts:462-463`), and those chores skip the same check at
-  `:856-870`. The same root cause is reported as NEW-01 in
-  `machine-operator-specialty`; one shared fix in `planChore` covers both reports.
-- **Exact fix:** generalise the check in `planChore` from
-  `requiredSpecialty === 'stockperson' && assignedSpecialty !== requiredSpecialty` to
-  `requiredSpecialty !== undefined && assignedSpecialty !== requiredSpecialty` (leaving the spray
-  certification branch intact), or remove `milking` from the assignable task kinds (see MK-02).
-- **Improved fix (enhancement pass):** the generalised check also changes `harvest_support` and
-  `ditch_mowing` (`machine_operator`) behaviour, so coordinate with `machine-operator-specialty`
-  NEW-01; keep the `spray`/`spray_guard` certification branch (`task-assignments.ts:871-892`) as
-  the stricter path for spray. Regression scenario: a non-specialist is refused for
-  `kind=harvest_support` with `enablingTool: manage_workforce` too.
-- **Positive regression:** a non-milker is refused `OPERATOR_NOT_QUALIFIED` for `kind=milking`
-  with `enablingTool: manage_workforce`, same as the collect path.
-- **Negative regression:** a worker holding the `milker` specialty at skill 0.5 is accepted.
+## MILK-01 (Medium) - Specialty persists on the seam, not `WorkerState`, and any role may hold it
 
-## MK-02 - `assign_task kind=milking` is an accepted but non-milking chore kind
+- Evidence: [[src/farmbench/engine/state/foundation-seams.ts#WorkerSeamState]] `specialty`
+  (376-451); [[src/farmbench/engine/workforce.ts#setWorkerSpecialty]] checks only employment, the
+  specialty id and the skill floor (959-980). `WorkerRole` has no milker
+  (labour-management.ts:124-130).
+- Impact: the audited field is not on `WorkerState`, and a `field` or `logistics` hand at 1,500-1,700 c/hr
+  can milk exactly as a `livestock` hand. The specialty is not tied to the livestock identity.
+- Fix: either move/alias specialty into `WorkerState` (or document the seam as the canonical
+  location), and add a `SPECIALTY_ALLOWED_ROLES` check in `setWorkerSpecialty` that admits
+  `milker` only for `livestock`.
+- Positive regression: assigning `milker` to a `field` hand is refused with `ROLE_INCOMPATIBLE`.
+  Negative regression: a `livestock` hand at skill 0.5 succeeds and the seam records it.
 
-- **Severity:** Low (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `TASK_KINDS` includes `milking` (`foundation-seams.ts:79-98`), the
-  `TASK_KIND_SPECS.milking` entry exists (`task-assignments.ts:151-156`), and `planChore` touches no
-  herd, parlor, tank or milk inventory (enhancement pass).
-- **Where:** `src/farmbench/tools/registry/labor.ts:1097-1127` (description lists no `milking`, yet
-  `isTaskKind` accepts it), `src/farmbench/engine/task-assignments.ts:151-156`
-  (`TASK_KIND_SPECS.milking`).
-- **Why it matters:** the kind exists in `TASK_KIND_SPECS` and passes validation, but the assign
-  path only records a chore ticket; it does not touch a herd, the parlor, the bulk tank or milk
-  inventory. The real milking loop is `manage_livestock collect`. An agent can believe it milked
-  the herd and get no milk.
-- **Exact fix:** remove `milking` from the assignable `TaskKind` surface (or return a specific
-  `USE_MANAGE_LIVESTOCK` code with `enablingTool: manage_livestock`) and keep the parlour loop on
-  the collect path.
-- **Positive regression:** `assign_task kind=milking` is refused with a pointer to
-  `manage_livestock collect`.
-- **Negative regression:** `night_check`/`lambing_watch` remain assignable and still drive night
-  cover and exposure.
+## MILK-02 (Medium) - Each collect charges the whole day's parlor hours
 
-## MK-03 - Default operator selection refuses owner milking when a non-milker crew exists
+- Evidence: registry-livestock.ts:1313 `milkingHours = parlorMilkingHours(herd.head,
+  herd.milkingsPerDay ?? 2)`; [[src/farmbench/engine/machinery.ts#parlorMilkingHours]] (451-458)
+  multiplies by `milkingsPerDay`; the hours are charged to the daily seam and the parlor wear
+  (registry-livestock.ts:1820-1836, 1855-1868).
+- Impact: with 40 cows at 2x, one session costs 5 h instead of 2.5 h; two sessions cost 10 h
+  instead of 5, inflating wages/fatigue and hitting the shift cap. The same over-charge drives
+  liner wear.
+- Fix: price one session (`parlorMilkingHours(head, 1)`) per collect in registry-livestock.ts, or
+  derive the remaining sessions from `milkingsToday` before charging.
+- Positive regression: 40 cows, 2x, two collects -> 2.5 h each, 5 h total on the seam.
+  Negative regression: a 12-cow herd charges 0.75 h per session.
 
-- **Severity:** Low (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `registry-livestock.ts:1393-1415` (enhancement pass) - with no `workerId` and at
-  least one employed worker, `chosenWorkerId = readyIds[0] ?? null` and a null is rejected; the owner
-  is only used when `employedWorkers.length === 0` or when explicitly named (`:1347-1348`).
-- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts:1393-1415`.
-- **Why it matters:** when `workerId` is omitted and at least one worker is employed but none is a
-  qualified milker, collect returns `SPECIALTY_REQUIRED`/`WORKER_UNAVAILABLE` instead of falling
-  back to the owner, who is exempt when explicitly named (`:1347-1348`). A farm that hired an
-  unrelated field hand is blocked from milking until the agent discovers the explicit
-  `workerId: W-owner` workaround.
-- **Exact fix:** when no hired milker is ready, fall back to the owner (or include the owner in the
-  default candidate order) and report the chosen operator in `data`; keep the specialty refusal
-  when the agent explicitly names an unqualified hired worker.
-- **Positive regression:** with only a non-milker hired hand, an unnamed-operator collect succeeds as the owner.
-- **Negative regression:** explicitly naming the non-milker is still refused with
-  `SPECIALTY_REQUIRED`.
+## MILK-03 (Low) - The parlor stall/session gate does not match the cows milked
 
-## Enhancement pass summary
+- Evidence: `requestedCows = milkedCowIds === undefined ? 1 : milkedCowIds.length` and
+  `sessionCows` compared with stalls (registry-livestock.ts:1310-1360), while the call draws the
+  whole herd milk bucket.
+- Impact: a 40-cow herd fits a 6-stall parlor in one call, and `milkingsToday` counts calls, not
+  cows.
+- Fix: compare the cows actually milked (or `herd.head`) with stalls, or split the bucket per cow.
+- Positive regression: milking 40 cows on a 6-stall parlor is refused or queued.
+  Negative regression: 6 cows succeed.
 
-- MK-01 - **corrected** (Medium, scope): the same specialty-gate bypass also affects
-  `harvest_support` and `ditch_mowing` for `machine_operator` (`task-assignments.ts:462-463,856-870`).
-- MK-02 - **confirmed** (Low). `foundation-seams.ts:79-98`, `task-assignments.ts:151-156`.
-- MK-03 - **confirmed** (Low). `registry-livestock.ts:1393-1415`.
-- No finding was invalidated and no new defect was established. No runtime probe was performed;
-  all dispositions are source-verified.
-- Fix collision checked: MK-01's generalised specialty check is the same fix as
-  `machine-operator-specialty` NEW-01; it must be made once in `planChore`.
+## MILK-04 (Low) - The owner is refused by default once any worker is employed
+
+- Evidence: registry-livestock.ts:1425-1450 - with `employedWorkers.length > 0` and no ready
+  milker, collect returns `SPECIALTY_REQUIRED`/`WORKER_UNAVAILABLE`, while an explicit
+  `workerId: 'W-owner'` skips the specialty branch (1408-1424).
+- Fix: fall back to the owner when no ready milker exists, or state the explicit owner id in the rejection.
+- Positive regression: a farm with one field hand can milk as owner without naming the id.
+  Negative regression: an exhausted owner is still refused.
+
+## MILK-05 (Low) - The `milking` work-order operation is a shell
+
+- Evidence: `milking` is in `WORK_ORDER_OPERATIONS` (scheduler/work-orders.ts:70-100) and reachable
+  from `start_work_order` (registry/scheduler.ts:361), but `createOperationWorkOrder` requires a
+  field (registry-work-orders.ts:475-480) and no completion effect handles `milking`
+  (no reference in crop-completion modules). `SPECIALTY_TASK_REQUIREMENTS.milking`
+  (task-assignments.ts:455) is unreachable because `assign_task` refuses the kind
+  (task-assignments.ts:905-925).
+- Fix: remove `milking` from `WORK_ORDER_OPERATIONS`, or implement a parlor-scoped order with a
+  real effect and route the collect through it.
+- Positive regression: a milking order is either refused as unsupported or produces milk.
+  Negative regression: an unrelated field order is unchanged.
+
+## MILK-06 (Low) - No milker branch in the exam-pass formula
+
+- Evidence: [[src/farmbench/engine/workforce.ts#certExamPassProbability]] (981-997) branches on
+  spray and stockperson only; the milker inherits 0.5 by coincidence.
+- Fix: add an explicit milker branch (or a per-specialty table).
+- Positive regression: changing the stockperson floor does not move the milker's probability.
+  Negative regression: the milker's probability stays 0.7 at skill 0.5.

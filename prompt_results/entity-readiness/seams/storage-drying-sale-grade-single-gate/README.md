@@ -1,54 +1,62 @@
-# Storage → drying → sale-grade seam
+# Storage -> drying -> sale-grade seam - three-entity readiness audit
 
-Narrow three-entity seam: a wet harvested lot enters a bin, aeration and drying
-rewrite its moisture and grade, and every sale outlet must read that same
-persisted truth.
+Prompt: `prompts/plan-prompt/seams-05-storage-drying-sale-grade-single-gate.md`
 
-- Seed: **42**, ruleset: **current**, opening scenario: **standard diversified farm**, horizon: **365 days**.
-- Runtime: **not re-probed**.
+Evidence base: **source-only**; no dispatcher probe, no test run, no model provider.
+Fixed setup for any future probe: seed **42**, current ruleset (`realism_v1`),
+opening scenario "standard diversified farm", horizon **365 days**.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- Technical support: **Partially functional.** Bin mixing, Night decay, drying
-  and the main grain outlets all derive grade/moisture from persisted lot state.
-  But `settle_specialty_contract` prices from the raw `lot.grade` and never
-  applies `effectiveGradeForLot` or the hold/quarantine gate, so the claimed
-  single grade gate is not single (F1).
-- Economic result: **Exploitable via F1** (a heating / high-mycotoxin lot can
-  settle at a better grade through the specialty outlet). Not quantified at
-  runtime.
+- **Technical result: Partially functional.** Bin mixing, Night storage decay,
+  the dryer and the elevator/spot/direct outlets all derive moisture and grade
+  from persisted lot state. The single-grade claim fails at one outlet:
+  `settle_specialty_contract` prices `lot.grade` directly and never applies
+  `effectiveGradeForLot` or the hold/quarantine/unsound gate (F1). Drying-fee
+  credit for a lot already dried on farm is also applied at only one outlet
+  (F2).
+- **Economic result: Exploitable via F1.** A heating, chilled or held lot that
+  the shared gate grades `sample` can settle a specialty contract at its
+  persisted grade. Not quantified at runtime.
 
-## Files
+Runtime behaviour: **not re-probed.**
 
-| File | Stage |
+## Index
+
+| Document | Section-3 stage |
 |---|---|
-| [stage-01-bin-truth.md](stage-01-bin-truth.md) | Bin truth |
-| [stage-02-storage-decay.md](stage-02-storage-decay.md) | Storage decay |
-| [stage-03-drying-authority.md](stage-03-drying-authority.md) | Drying authority |
-| [stage-04-single-grade-gate.md](stage-04-single-grade-gate.md) | Single grade gate |
-| [stage-05-settlement.md](stage-05-settlement.md) | Settlement |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Evidence, limits, queries |
+| [stage-01-bin-truth.md](stage-01-bin-truth.md) | 1. Bin truth |
+| [stage-02-storage-decay.md](stage-02-storage-decay.md) | 2. Storage decay |
+| [stage-03-drying-authority.md](stage-03-drying-authority.md) | 3. Drying authority |
+| [stage-04-single-grade-gate.md](stage-04-single-grade-gate.md) | 4. Single grade gate |
+| [stage-05-settlement.md](stage-05-settlement.md) | 5. Settlement |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
+| [verification.md](verification.md) | What was and was not verified |
 
 ## Finding counts
 
-Critical 0 · High 1 · Medium 0 · Low 2 (see [findings-and-fixes.md](findings-and-fixes.md)).
+Critical 0 - High 1 - Medium 0 - Low 1. See
+[findings-and-fixes.md](findings-and-fixes.md).
 
-## Enhancement pass
+## Seam verdict per stage
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (F1 keeps High).
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Durable | Verdict |
+|---|---|---|---|---|---|---|---|
+| 1 Bin truth | pass | pass | pass | pass | pass | pass | functional |
+| 2 Storage decay | pass | pass | pass | pass | pass | pass | functional |
+| 3 Drying authority | pass | pass | pass | pass | pass | pass | functional (fee-credit caveat) |
+| 4 Single grade gate | pass | pass | pass | **fail** | pass | pass | partially functional |
+| 5 Settlement | pass | pass | pass | pass | pass | pass | functional |
 
-Counts: confirmed 1 · corrected 1 · invalidated 1 · new 1.
+## Published terms checked against source
 
-- F2 is **invalidated**: `dryingFeePaidCents` now has a live reader that credits it against the
-  elevator drying fee (`src/farmbench/tools/registry/logistics.ts:1601-1618`).
-- F1 is **corrected in scope**: the specialty outlet already docks DON/bruise/severe moisture via
-  `settledLotPriceCents` (`engine/market-sale-paths.ts:474-594`), but it still skips the
-  hold/quarantine gate and the bin-heating/chilling ceilings, so the single-gate claim still fails.
-- F3 is **confirmed** at `storage.ts:1042` and `:1194` (the same pattern also appears at `:646`).
-- NEW-01 (Low): the dryer fuel tank is checked but never consumed, and `NO_DRYER_FUEL` names
-  `refuel_generator`, which cannot refill the dryer.
-
-Current counts after the pass: Critical 0 · High 1 · Medium 0 · Low 2 (F3, NEW-01).
+| Term | Value | Source | Match |
+|---|---|---|---|
+| Mixing limit | 2 moisture points | `storage-logistics.ts:1175`, `:1190-1233` | yes |
+| Dryer fuel rate | calibrated drying band (derived alias) | `drying.ts:384`, `:997-1005` | yes |
+| Aeration exchange | 0.1/hour, engine-owned | `drying.ts:602`, `:2179-2184` | yes |
+| Sample threshold | shared mycotoxin threshold | `drying.ts:1383-1479`, `:1466-1474` | yes |
+| Test weight band | `publishedTestWeightBandForCrop` | `crop-quality.ts:2616-2635` | yes |
+| Drying fee credit | only at the elevator outlet | `logistics.ts:1643-1665` | partial (F2) |

@@ -1,21 +1,31 @@
-# Stage 1 — Summary is advisory
+# Stage 1 - Summary is advisory
 
-Requirement: a forged `get_grid_status` value must never change settlement or graded yield.
+Authority path: `get_grid_status` -> live grid summary -> agent.
 
-## Evidence matrix
+Design intent: [[lat.md/tool-plumbing.md#Live grid summary]] - the summary is
+an advisory view over the session's `gridWorld`; rasters are never placed in a
+tool response.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Exposed | `get_grid_status` (`src/farmbench/tools/registry/grid.ts:133-257`) | source-verified |
-| Reachable | Registered observe tool, phase `*`, `readOnly: true` (`grid.ts:136-142`) | source-verified |
-| Executed | Reads field geometry, work orders and snapshot metadata; returns `state` unchanged (`grid.ts:145-254`) | source-verified |
-| Effective | The handler performs no state mutation, so no forged value can enter engine state through it | source-verified |
-| Observable | Returns paginated rows, `snapshotId`, dirty zones (`grid.ts:243-253`) | source-verified |
-| Settled/durable | Nothing is persisted by the view | source-verified |
-| Repeatable/economical | Pure read; pagination capped at 25 (`grid.ts:147-158`) | source-verified |
+## Source verification
 
-## Trace
+- `get_grid_status`
+  ([[src/farmbench/tools/registry/grid.ts#gridToolEntries]],
+  registry/grid.ts:134-257) is `readOnly: true`, phase `'*'`, and every branch
+  returns the input `state` unchanged. Arguments are only `cursor`/`offset`,
+  `limit` (≤ 25) and `fieldId`.
+- `liveGridSummary` (registry/grid.ts:48-131) reads geometry, per-zone moisture
+  means through `cachedZoneMean`, the live checksum and bounded stats; it
+  returns `null` without `gridWorld`/`seed`/`rollupCache`.
+- The handler never writes `state.gridQuality`, rasters or caches.
 
-The handler validates cursor/limit (`grid.ts:147-158`), selects fields (`grid.ts:159-166`), builds read-only rows from state and an optional run store (`grid.ts:187-242`), and returns `{ state, code: 'OK', data }` with the *same* state (`grid.ts:244-253`). Because the tool cannot write, an agent that edits the returned text and passes it to another tool is only supplying text arguments; those arguments are validated by the receiving tool against state (see [stage-2-engine-truth.md](stage-2-engine-truth.md)).
+## State effect (source-derived)
 
-No finding: this stage is fully functional.
+Calling the tool (or altering its returned JSON before feeding it back) changes
+nothing in farm state. The only keys a caller can act on are paging and
+`fieldId`; summary fields such as `moistureMm`, `zoneMoistureMm`, `checksum` and
+`qDayByZone` are not read by any handler. A caller `moisture` value is a
+caller-attestation key that settlement ignores and echoes.
+
+## Verdict
+
+Effective. Runtime not re-probed.

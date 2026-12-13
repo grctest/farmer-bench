@@ -1,99 +1,41 @@
-# Verification - waste duty (`waste duty`)
+# Verification - waste duty
 
 ## Fixed evidence setup
 
-- Seed: 42
-- Ruleset: current ruleset in `src/farmbench`
-- Opening scenario: "standard diversified farm" (`configId: 'standard'`)
-- Horizon: 365 days
+- Seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**.
+- Runtime **not re-probed**: no dispatcher probe, no test suite, no check chain, no live model provider (no operator authorization in this batch).
 
-## What was verified (source-verified)
+## Verified (source-verified)
 
-- 11 duty kinds, regulation linkage, and a per-duty price table
-  (`waste-system.ts:92-122,758-810`).
-- `WASTE_COLLECTION_INTERVAL_DAYS = 7`, `DEAD_STOCK_DEADLINE_MIN/MAX_HOURS =
-  24/72`, `NOTICE_TO_COMPLY_DAYS = 14`, `WASTE_SPILL_BASE_PENALTY_CENTS = 500`,
-  per-tick liability cap 50,000.
-- `advanceWasteNightTick` is called from `finance/lending-night.ts:181`;
-  `wasteInspectionOutcome` is called from `automation.ts:436` and the Night tick.
-- Polluted-rider premium (10 % of cap) and activation are live; the rider is
-  honoured in the Night tick but not the automation inspection path.
-- Duty charges post through the balanced ledger with idempotency stamps.
+- 11 duty kinds and the 500c base penalty (`src/farmbench/engine/waste-system.ts:44`, `91-103`).
+- Per-duty costs are charged to cash (`waste-system.ts:109-197`; `src/farmbench/tools/registry/operations.ts:225-230`, `363-377`).
+- Weekly cadence, 24/72 h dead-stock window and 14-day notice (`waste-system.ts:41`, `47`, `72-74`, `396-420`).
+- Night pass is called from `src/farmbench/engine/finance/lending-night.ts:171`.
+- Inspection outcome is called from `src/farmbench/engine/automation.ts:447` and the Night pass (`waste-system.ts:683`).
+- The Night spill loop can post up to 50,000c per spill-year with an once key, but the rider cap is subtracted in full on each computation and never consumed (`waste-system.ts:299-333`, `519-585`, `902-947`).
+- The dead-stock check uses the 0.5 midpoint (`waste-system.ts:662`) while the husbandry path derives real severity (`src/farmbench/engine/livestock-husbandry.ts:1502`, `1581`).
+- The Night pass posts fines directly while automation uses `payOrAccrue` (`waste-system.ts:533-555`, `602-619`; `automation.ts:455-472`).
+- `manureStorageSafe` and `manureReconciliation` have production callers (`src/farmbench/engine/manure-storage.ts:567`, `713`, `1199`, `1214`; `src/farmbench/tools/registry/manure.ts:623`; `src/farmbench/tools/registry/manure-storage.ts:135`).
+- `apply_manure` mutates field nutrients under state-derived gates and models no machinery/labour/cost (`src/farmbench/tools/registry/manure.ts:326-490`, `840-852`).
 
-## What could not be verified
+## Not verified
 
-- Runtime behaviour of any Night path - **not re-probed**.
-- A fixed-seed 365-day duty/fine reconciliation.
-- Whether the one-time overflow fine and one-time rider premium match design
-  intent (recorded as characteristics, not defects).
+- Runtime behaviour of collection, spill, rider or inspection.
+- Economic return of the duty programme.
+- Second-season persistence.
 
-## Commands / queries used
+## Queries used
 
-Searches for `WASTE_`, `advanceWasteNightTick`, `wasteInspectionOutcome`,
-`pollutionLiabilityCents`, `pollutionRider`, `deadStockConditionSeverity`,
-`chargeWasteDuty`, `nextCollectionDay`; direct reads of `waste-system.ts`,
-`automation.ts`, `lending-night.ts`, `registry/operations.ts`,
-`registry/manure.ts`, `observe-alerts.ts`.
+- `grep` over `src/farmbench` for: `wasteInspectionOutcome`, `collect_waste`, `contain_spill`, `get_waste_status`, `manureStorageSafe`, `manureReconciliation`, `deadStockConditionSeverity`, `deadStockDeadlineHours`, `pollutionRider`, `POLLUTION_RIDER`, `payOrAccrue`, `WASTE_DUTY_REGULATIONS`, `wasteLiabilityStamp`.
+- Direct reads of `waste-system.ts`, `tools/registry/operations.ts`, `automation.ts`, `manure-storage.ts`, `tools/registry/manure.ts`, `lending-night.ts`, `livestock-husbandry.ts`.
 
 ## Evidence-class summary
 
-- source-verified: all findings and stage claims.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+| Class | Count |
+| --- | --- |
+| source-verified | WD-01..WD-06 and the provenance half of WD-07 |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
 
-## Enhancement pass
-
-Re-read the current tree under `src/farmbench` at every cited symbol using
-read/grep/glob only, with no project code executed: no `bun test`, no harness,
-no model provider, no dispatcher probe, no lat CLI.
-
-### Re-verified (source-verified)
-
-- WD-01: `automation.ts:436-443` (no rider) versus `waste-system.ts:502-508`
-  (finance path passes it); `lat.md/environmental-systems.md:29` documents it.
-- WD-02: `waste-system.ts:262-267,500-505,532`; the year-keyed stamp also
-  re-posts the same spill in the next crop year.
-- WD-03: `automation.ts:444-447`.
-- WD-04: `waste-system.ts:86,100,118,634-659,794-797`;
-  `operations.ts:199-204,329-336`.
-- WD-05: `operations.ts:73-100,114-142`.
-- WD-06: `waste-system.ts:640-659`; `deadStockConditionSeverity` live elsewhere
-  (`livestock-husbandry.ts:1503,1582`, `predation.ts:619`,
-  `observe-views.ts:1087`).
-- WD-07: `waste-system.ts:135-147`; public barrels only (`public/engine.ts:627`,
-  `public/engine-operations.ts:245`).
-- WD-08: `waste-system.ts:758-810`; `manure-storage.ts:89-93`;
-  `manure-application.ts:37-66`.
-- WD-09: `operations.ts:278`; `waste-system.ts:245-255`;
-  `invariants-waste.ts:45` requires the stored marker.
-- NEW-01: `automation.ts:400-488` with `scheduler/index.ts:2100-2103` versus
-  `waste-system.ts:496-532`.
-- NEW-02: `waste-system.ts:857-887,890-904`; `registry/manure.ts:773-831`.
-- NEW-03: `waste-system.ts:457-464`; `automation.ts:410-413`;
-  `operations.ts:103-119`; only `collect_waste` writes
-  `lastCollectionYearIndex` (`operations.ts:195`).
-
-### What could not be verified
-
-- Runtime behaviour of any Night path: **runtime not re-probed** (fixed setup
-  would be seed 42, current ruleset, "standard diversified farm", 365 days).
-- A fixed-seed 365-day duty/fine reconciliation.
-
-### Queries used
-
-grep: `WASTE_`, `advanceWasteNightTick|advanceWasteInspectionNight|runNightAutomations`,
-`wasteInspectionOutcome`, `pollutionLiabilityCents|pollutionRider`,
-`deadStockConditionSeverity|nextCollectionDay`, `chargeWasteDuty`,
-`lastCollectionYearIndex`, `'manure_storage'`, `conditionPct`. Direct reads:
-`waste-system.ts`, `automation.ts`, `lending-night.ts`,
-`scheduler/index.ts`, `registry/operations.ts`, `registry/manure.ts`,
-`registry/manure-storage.ts`, `invariants-waste.ts`,
-`lat.md/environmental-systems.md`.
-
-### Evidence-class summary
-
-- source-verified: every re-verified finding and the three new findings.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: none relied on.
+WD-07's economic claim is **needs-runtime**. The prompt's "`manureStorageSafe`/`manureReconciliation` appear to have no production callers" is **stale** (both are called in production paths).

@@ -1,38 +1,39 @@
 # Stage 3 - Fill engine
 
-Is there a live caller that fills a resting limit or stop order against the daily close?
+Is there any live caller that fills a resting limit or stop order against the
+daily close?
+
+**Verdict: Functional for limit orders; stop orders absent.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| A Night fill engine exists | `settleLimitOrdersNight` `src/farmbench/engine/market-system.ts:1548-1717` | source-verified | Pass |
-| It runs in the Night pipeline | `market-system.ts:443` | source-verified | Pass |
-| It prices from the engine quote | `spotQuoteForLot` `market-system.ts:1604-1608` | source-verified | Pass |
-| It fills when the quote crosses the limit | `market-system.ts:1628-1635` | source-verified | Pass |
-| It settles through the real sale path | `sellSpotLot` `market-system.ts:1659-1671` | source-verified | Pass |
-| It rejects gated lots with enabling tools | `limitOrderFillHandling` `market-system.ts:1425-1536` | source-verified | Pass |
-| It honours a due year | `dueYearIndex ?? clock.yearIndex` `market-system.ts:1609-1612` | source-verified | Fail for cross-year orders |
-| Unnamed orders pick a deterministic lot | `market-system.ts:1591-1600` | source-verified | Risky (first saleable lot) |
+| Element | Detail | Evidence |
+|---|---|---|
+| Engine | `settleLimitOrdersNight` | `src/farmbench/engine/market-system.ts:1685-1835` |
+| Caller | Night branch of the market system | `src/farmbench/engine/market-system.ts:559` |
+| Fill gate | lot exists, handling passes, qty > 0, limit > 0, `quoteCents >= limitCents` | `src/farmbench/engine/market-system.ts:1762-1769` |
+| Quote | `spotQuoteForLot(..., COUNTERPARTY.elevator)` per lot | `src/farmbench/engine/market-system.ts:1738-1742` |
+| Crossing threshold | caller limit is only compared, never the settled price | `src/farmbench/engine/market-system.ts:1794-1803` |
+| Expiry | unfilled orders expire at the due Night with a notice | `src/farmbench/engine/market-system.ts:1816-1826` |
+| Stop orders | none | `src/farmbench/engine/market-system.ts` has no stop branch |
 
 ## Trace
 
-- Caller: `createMarketSystem` update, Night phase (`market-system.ts:436-445`).
-- Selection: named lot, else first saleable lot of `productId`, else the first saleable lot of any crop.
-- Gates: bushel-only, lien, buyer standing, specialty identity, finished-good, severe moisture; drying and shrink terms.
-- Settlement: `sellSpotLot(..., quoteCents, ..., 'cash')` then `recordBuyerSale`.
-- Notice: `LIMIT_ORDER_FILLED` or `LIMIT_ORDER_EXPIRED`.
-- Removal: the item is removed on fill or on due day.
+The fill engine is real and runs every Night: it resolves a saleable bushel lot (respecting crop-share and haul reservations), computes the authoritative spot quote, and fills when the quote crosses the limit. The caller's price is a threshold, not the settlement price - the sale posts at `quoteCents`. Unfilled orders that reach the due day are removed with an `LIMIT_ORDER_EXPIRED` notice. There is no stop/stop-limit path.
 
 ## What works
 
-The fill engine is real and reuses the spot lot settlement, so a limit fill posts cash exactly like a spot sale. It is not a notice-only surface.
+- Limit orders genuinely fill and settle.
+- Ornamental and blocked lots are rejected at the queue head with a notice.
 
 ## What is broken
 
-1. `place_limit_order` never sets `dueYearIndex`, so an order placed on day 350 for day 10 is immediately "due" (10 <= 350) and expires that night instead of resting into next year.
-2. With no product or lot named, an order can sell the first saleable lot of an unrelated crop.
+- No stop orders (LO-3).
 
-## How to fix
+## Fix
 
-Persist `dueYearIndex` at placement; require either `productId` or `inventoryLotId`, or restrict the fallback to the order's declared crop.
+Add a `stop_order` kind with an inverse crossing rule (`quote <= stop` for a sell) and the same Night settlement.
+
+## Evidence class
+
+source-verified.

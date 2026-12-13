@@ -1,39 +1,45 @@
-# realism_v1 deep-detail farmer
+# realism_v1 deep-detail farmer - fresh audit
 
-Audit of the opt-in realism stack under sustained use: 1 m grid truth, zones,
-zone commits, and individual-detail livestock.
+Source-only audit of the opt-in-style `realism_v1` stack under sustained agent use:
+sub-field zones, 1 m grid truth, individual livestock detail, zone commits and grid
+snapshots. Evidence class: `source-verified`. Runtime was **not re-probed** (no
+test suite, dispatcher probe or model provider).
+
+Grounding documents: `lat.md/architecture.md`, `lat.md/spatial-realism.md`,
+`lat.md/spatial-internals.md`, `lat.md/scheduler.md`, `lat.md/livestock.md`,
+`lat.md/nutrient-herd-detail.md`, `lat.md/state-model.md`, `lat.md/persistence.md`,
+`lat.md/simulation.md`, `lat.md/tools.md`.
 
 ## Verdict
 
-**Partially functional** -> **Partially functional** (enhanced verdict unchanged; source-verified, runtime not re-probed).
+**Largely functional, with reachability gaps.** The tick order and its divergence
+guard, zone-commit composition, coverage invariants, grid checksum/restore chain and
+sentinel livestock caps are implemented and internally consistent. The main gaps are
+that the per-head table is never pruned and can grow into the 5,000-row invariant, the
+`livestockDetail` run option is silently ignored, and the prompt's ruleset/cell-size/
+detail switches no longer exist on the CLI because there is only one mode.
 
-### Enhancement pass
+## Severity counts
 
-Re-verified against current source: 4 confirmed, 0 corrected, 0 invalidated, 0 new. RVF-01 still reproduces (`run-config.ts:243` hardcodes `individual`; `resolveLivestockDetail` has no caller; `facade.ts:154-156` forwards the option), RVF-02/03/04 still reproduce. Only line drift found: the `ANIMAL_PAGE_LIMIT` citation in the livestock stage moved from `foundation.ts:259,1027` to `:288,1056`.
-
-The grid, zone-commit, coverage-mask and individual-livestock machinery is
-implemented with documented caps and a canonical tick-order guard. However, the
-public configuration surface has drifted: the ruleset is hardcoded to
-`realism_v1`, `resolveLivestockDetail` is never called, and a caller-supplied
-`livestockDetail` is silently ignored by `resolveRunConfig`. The prompt's
-`parseRulesetId` / `STANDARD_SPATIAL` / `REALISM_SPATIAL` symbols no longer exist.
-
-- Technical result: realism mechanics are present and bounded; configuration
-  selection is partially broken/stale.
-- Economic result: not re-probed; no NAV comparison was run.
+| Severity | Count |
+| --- | --- |
+| High | 0 |
+| Medium | 2 |
+| Low | 3 |
+| Info | 2 |
 
 ## Documents
 
 | File | Area |
 | --- | --- |
-| [stage-configuration-comparability.md](stage-configuration-comparability.md) | Ruleset/spatial/livestock config, comparability |
+| [stage-configuration-comparability.md](stage-configuration-comparability.md) | `parseRulesetId`-era surface, `SPATIAL_DEFAULTS`, `resolveLivestockDetail`, comparability |
 | [stage-zones-grid-commits.md](stage-zones-grid-commits.md) | Zones, grid truth, coverage masks, zone commits |
-| [stage-livestock-detail.md](stage-livestock-detail.md) | Individual detail, SEIR, EPDs, caps, paging |
-| [stage-tick-order-persistence.md](stage-tick-order-persistence.md) | Canonical order, divergence guard, grid snapshots |
+| [stage-livestock-detail.md](stage-livestock-detail.md) | Individual/cohort detail, SEIR, EPDs, caps, invariants |
+| [stage-tick-order-persistence.md](stage-tick-order-persistence.md) | Canonical order, divergence guard, grid snapshots and replay |
 | [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regressions |
-| [verification.md](verification.md) | What was verified, what was not, queries, fixed setup |
+| [verification.md](verification.md) | Verified / not verified, queries, setup |
 
 ## Fixed evidence setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days, runtime **not re-probed**.
+Seed 1, single shipped ruleset, `cellM: 1`, `livestock.detail: individual`,
+365-day attempt. No live run; every claim traced to source.

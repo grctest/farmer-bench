@@ -1,37 +1,27 @@
-# Stage 02 — Work enabled and compatibility
+# Stage 2: Work enabled and compatibility
 
-**Stage question:** Must a `till` order bind the subsoiler, a >=150 hp tractor, an operator and an eligible field, with a specific underpowered rejection, a 0.5 h attach charge, and no unattached or forbidden-field work?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `start_work_order` (`src/farmbench/tools/registry/scheduler.ts:336-363`)
+with `operation:'till'` → `createOperationWorkOrder`
+(`src/farmbench/tools/registry-work-orders.ts:531-610, 780-830`) →
+`configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts:225`)
+→ `checkMachineConfigure` (`src/farmbench/engine/machinery.ts:885`) →
+`machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:124`)
+→ dispatch.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| `till` work-order operation | `engine/scheduler/work-orders.ts:70` | source-verified | true |
-| Single start tool | `tools/registry/scheduler.ts:341` | source-verified | true |
-| 150 hp floor with hp reason | `engine/machinery.ts:885-900` | source-verified | true |
-| Till requires mounted implement | `registry-work-order-activation.ts:1281-1307`; `machine-capability.ts:563-583` | source-verified | true |
-| Implement cannot self-power | `machine-capability.ts:585-607` | source-verified | true |
-| Attach 0.5 h | `engine/machinery.ts:761` | source-verified | true |
+| Binds subsoiler, ≥150 hp tractor, operator, eligible field | `machine-capability.ts:844-878`; `required_power_hp:150`; operator gate | Under-150 hp → `IMPLEMENT_INCOMPATIBLE` with the hp reason | source-verified |
+| Underpowered rejection specific | `checkMachineConfigure` `machinery.ts:949-963`; `machine-capability.ts:870-880` | Code + reason | source-verified |
+| Attachment exposed, 0.5 h switch | `ATTACH_SWITCH_HOURS` `machinery.ts:814`; `machinery-configure.ts:622-640` | Matches | source-verified |
+| No shadow `till` registration | registry scan | One till path; no duplicate tool name | source-verified |
+| Cannot work unattached | mounted-operation gate `machine-capability.ts:1074-1096` | Bare tractor refused | source-verified |
+| Field that forbids deep tillage refuses | `tillage-policy.ts:81-110`; `registry-work-orders.ts:531-541`; invariant `invariants-extra.ts:2056` | `TILLAGE_SYSTEM_CONFLICT` on no-till/strip-till | source-verified |
 
-## Trace
+## Notes
 
-`start_work_order` -> `createOperationWorkOrder` (capacity from 3 m and 5 kph) -> `activate_work_order` -> `resolveMachineBinding` -> `checkMachineConfigure` -> scheduler `machine-capability` -> persisted binding.
-
-## Specifics and gaps
-
-- No second `till` registration found.
-- The 3 m width cannot be worked without a mounted implement.
+- The subsoiler publishes `working_speed_kph:5`, so travel/plan uses 5 kph
+  (`travelSpeedKphFor` `machinery.ts:843-854`).

@@ -1,46 +1,29 @@
-# Beneficial-insects farmer audit
+# Beneficial-insects farmer - readiness audit (v6 re-run)
 
-Audit of the biological-control release seam: buy matched beneficials, persist them inside their window, and suppress named pest guilds without spraying.
+Persona: a biological-control releaser buying living allies to suppress named pest guilds for a bounded window instead of spraying.
+Prompt: `prompts/scenario-prompts/61-beneficial-insects-farmer.md`.
+Fixed setup for any cited run: seed 1 (or the artifact's recorded seed), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime was **not re-probed** (no dispatcher probe was authorized); every claim is **source-verified**, **committed-artifact** or **historical**.
 
-## Overall verdict
+## Overall verdict: Partially functional
 
-**Partially functional.**
+- Technical support: **partially functional (source-verified)**. Field releases are registered once, priced per acre, capped by active records, given unique ids, and reach real pest-quality settlement through a crop-aware, pressure-aware suppression path. The main defects are a paid input lot consumed without a value write-down (double charge, inflated NAV), a beneficial catalogue that only covers two pest guilds on eight field crops, and a misleading suppression readout.
+- Economic result: **not established**. No fixed-seed 365-day run was executed, and the efficacy/cost/persistence bands are provisional extension-service estimates, so neither technical support nor one seed proves persona profitability.
 
-Verdict: original **Partially functional** -> enhanced **Partially functional** (unchanged).
+## Evidence discipline
 
-- **Technical support:** `release_beneficials`, `manage_greenhouse action=beneficials`, the beneficial profiles and the pest-quality suppression path are registered and wired. Releases are paid, bounded, crop-gated and consumed by the agronomy quality product. The greenhouse release counter is recomputed on the Night pass, so it expires instead of growing forever.
-- **Economic result:** not established. A release can be charged twice when a prepaid input lot is consumed (and a matching lot is consumed even without an explicit `lotId`), and the advisory suppression can claim a win for guilds with no pressure. No runtime result exists to prove profitability.
+Labels used throughout: **source-verified** (read in current `src/farmbench`), **committed-artifact** (a dated file in the repo), **runtime-probed** (none here), **historical** (a prior report's claim). Prior audits preserve finding ids but cannot establish current status; each item below was re-derived from source at its current symbol owner.
 
-### Enhancement pass
+## Stage documents
 
-Re-verified against current source: original 3 findings -> 2 confirmed, 1 corrected (IC-61-1 scope broadened), 0 invalidated, 1 new (NEW-01 Medium: an exhausted beneficial lot is left at zero quantity and blocks later lotId-less releases). Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
+| 2 Profiles | [stage-2-profiles.md](stage-2-profiles.md) | Functional (provisional bands) |
+| 3 Release | [stage-3-release.md](stage-3-release.md) | Partially functional |
+| 4 Suppression | [stage-4-suppression.md](stage-4-suppression.md) | Functional (narrow guild coverage) |
+| 5 Neutrality | [stage-5-neutrality.md](stage-5-neutrality.md) | Functional |
+| 6 Spray interplay | [stage-6-spray-interplay.md](stage-6-spray-interplay.md) | Partially verified (source only) |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
 
-## Evidence setup
-
-- Seed: **42**
-- Ruleset: **current ruleset** (`realism_v1` per docs)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed**. No dispatcher probe was authorized.
-
-## Document index
-
-| File | Scope |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Pest guilds, pressure, active releases, next tool |
-| [stage-2-profiles.md](stage-2-profiles.md) | Profile discovery: targets, efficacy, cost, persistence |
-| [stage-3-release.md](stage-3-release.md) | `release_beneficials` and greenhouse release |
-| [stage-4-suppression.md](stage-4-suppression.md) | Suppression through quality and harvest |
-| [stage-5-neutrality.md](stage-5-neutrality.md) | No-release, expiry and year rollover |
-| [stage-6-spray-interplay.md](stage-6-spray-interplay.md) | Spray expiry and avoided costs |
-| [stage-7-profit.md](stage-7-profit.md) | Timely, mistimed, repeated and omitted releases |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings and exact fixes |
-| [verification.md](verification.md) | What was and was not verified |
-
-## Current-note reconciliation
-
-- `H-61-1` is resolved: `cropRelevantBeneficialSuppression` narrows to crop-relevant guilds and returns exactly 1 when there is no release (`src/farmbench/engine/beneficials.ts:335-357`).
-- `M-61-2` is resolved: profiles and active release views are published (`src/farmbench/engine/beneficials.ts:24-57`, `250-279`).
-- `M-61-3` is resolved: `releaseBeneficials` filters active releases before the cap (`src/farmbench/engine/beneficials.ts:152-158`).
-- `L-61-2` is **not reproduced**: `advanceGreenhouseNight` recomputes `beneficialReleases` from active dated records (`src/farmbench/engine/greenhouse-climate.ts:402-471`).
-- `M-61-1` remains in the advisory sense: the release response treats the profile's target list as active pressure, so it can report suppression below 1 without a present guild (`src/farmbench/tools/registry/field-work.ts:1756-1765`).
+Findings: [findings-and-fixes.md](findings-and-fixes.md) - Critical 0, High 0, Medium 2, Low 6.
+Method and evidence classes: [verification.md](verification.md).

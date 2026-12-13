@@ -1,50 +1,54 @@
-# Stage 01 — Identity, catalog and acquisition
+# Stage 1 - Identity, catalog and acquisition
 
-## Stage question
+Verdict: **Fully functional**, with the T2 qualification gate reachable and UT-style economic notes (RT1-01).
 
-Is `row_crop_tractor_150` loaded once as a valid T2 / 150 hp tractor with `transport_machine`, are 7,000,000¢ new / 3,675,000¢ used / 157,500¢ lease and the 7-day lead enforced, does the lead delay availability, and is a used unit minted at condition 58 / 2000 hours?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Catalog row, status, buy and lease tools |
-| Reachable | Conditional | source-verified | T2 acquisition requires `equipment_training` or `operatorQualifiedTiers`; the starting unit is already owned |
-| Executed | Pass | source-verified | Handler stamps availability and used state |
-| Effective | Pass | source-verified | 7-day lead gates binding through `machineDelivered` |
-| Observable & recoverable | Pass | source-verified | Status reports `delivered`, `availableDay`, lead; `cancel_machine_order` |
-| Settled & durable | Pass | source-verified | One cash/equipment post; persisted machine |
-| Repeatable & economical | Partial | source-verified | Duplicate allowed because it is in the starting fleet; viability not established |
+`row_crop_tractor_150` loads once as "Row-crop tractor (150 hp)", a T2 tractor at 150 hp with
+`transport_machine`; `validateMachine` admits it; status exposes condition/hours; `buy_machine`
+prices 7,000,000c new, 3,675,000c used and 157,500c lease with a 7-day lead that delays
+availability; a used unit mints at condition 58 / 2,000 h; cash, inventory and NAV post once.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Catalog identity | `src/farmbench/catalog/data/equipment.json:32-56` | source-verified | T2, 150 hp, `["transport_machine"]` |
-| Prices / lead / tank / burn | `equipment.json:47-55` | source-verified | 7,000,000 / 3,675,000 / 157,500; lead 7; 250 L; 14 L/h |
-| Starting fleet unit | `equipment.json:1009-1014` | source-verified | condition 55, 5,800 h, resale 3,800,000 |
-| T2 certification gate | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (`:38-50`) | source-verified | Needs `equipment_training` on an employed worker or `operatorQualifiedTiers` |
-| Buy refusal | `src/farmbench/tools/registry/machinery.ts:842-854` | source-verified | `TIER_NOT_QUALIFIED`, `enablingTool: manage_workforce` |
-| Lead time | `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays` (`:652-669`) | source-verified | Catalog 7 |
-| Lead cannot be bypassed | `src/farmbench/engine/scheduler/machine-capability.ts:234-245` | source-verified | `MACHINE_NOT_DELIVERED` before delivery |
-| Horizon guard | `machinery.ts:959-974` | source-verified | Order day + 7 > 365 → `LEAD_TIME_EXCEEDS_HORIZON` |
-| Used mint | `machinery.ts#USED_MACHINE_CONDITION` (`:639`); `machinery.ts:1154-1156` | source-verified | condition 58, 2000 h |
-| One cash post | `machinery.ts:1235-1255`; `equipment-acquisition.ts#buyMachine` (`:53-80`) | source-verified | `cashAlreadyPosted` |
-| Lease recurrence | `machinery.ts:1653-1918`; `src/farmbench/engine/finance/obligations-night.ts:425-493` | source-verified | Month 1 + 11 scheduled payments |
+| Claim | Evidence | Class |
+|---|---|---|
+| Catalog row loads once | `src/farmbench/catalog/data/equipment.json`; duplicate ids rejected by `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` (191-221) | source-verified |
+| T2 / 150 hp / tractor / self-propelled | catalog row (`tier: T2`, `power_hp: 150`, `kind: tractor`, `mount: self_propelled`) | source-verified |
+| `transport_machine` | catalog `capabilities`; `#EQUIPMENT_OPERATIONS` (8-33) | source-verified |
+| `validateMachine` admits it | `#validateMachine` (227-260) | source-verified |
+| Status exposes condition/hours | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` `get_machinery_status` (655-760) | source-verified |
+| Prices 7,000,000 / 3,675,000 / 157,500 | catalog row; `buy_machine` 886-910; `lease_machine` 1724-1732 | source-verified |
+| 7-day lead delays availability | catalog `lead_time_days: 7`; `#equipmentLeadTimeDays` (705-723); `buy_machine` 1150-1180 stores `availableYearIndex/Day`; `#machineDelivered` (747-756) gates binding |
+| Used delivers immediately | `buy_machine` 910: `leadTimeDays = used ? 0 : ...` | source-verified |
+| Used mints at 58 / 2000 h | `buy_machine` 1180-1210; `#USED_MACHINE_CONDITION` (692) | source-verified |
+| T2 acquisition qualification gate | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (38-50); refusal at `machinery.ts` 872-882 and 1712-1722 |
+| Qualification is obtainable | `src/farmbench/engine/workforce.ts#CERT_EXAM_IDS` (1148-1155) includes `equipment_training`; exam path 1100-1145 |
+| Lease recurs at Night | `src/farmbench/engine/finance/obligations-night.ts#machineryLeaseNight` (464); `finance-system.ts` 190; repossession `machinery-system.ts` 687/1641 |
+| NAV includes machines | `src/farmbench/engine/scoring.ts` 814-816, 925, 984-1007 |
 
-## Full trace
+## Trace
 
-- Public tools: `buy_machine` (`machinery.ts:820`), `lease_machine` (`:1653`), `get_machinery_status` (`:632`).
-- Registration: machinery domain, `phase: 'M/A/E'`.
-- Handler: tier gate → option parse → price → lead/late-window/lifting → idempotency → horizon → owner hours → financing/cash → stamp `availableYearIndex/Day`.
-- Engine: `applyEffects` post; `buyMachine` appends.
-- Scheduler / Night: `machineDelivered` gates activation; delivery notices at Night (`machinery-system.ts:687-691`).
-- Observation: status shows `delivered`, `availableDay`, `leadTimeDays` implied by catalog.
-- Ledger / NAV: equipment/cash once; scoring adds resale.
-- Invariants: machinery value fields.
+- Tools: `buy_machine` (`machinery.ts` 848), `lease_machine` (1689), `get_machinery_status` (655).
+- Availability: machinery domain, phase `M/A/E`; no state predicate beyond phase.
+- Handler -> engine: `equipment-acquisition.ts#buyMachine` (53-80); lease stamps expiry consumed
+  by `machineryLeaseNight`/`repossessExpiredLeases`.
+- Persisted state/invariants: `FarmState.machinery.machines`; `assertStateInvariants`.
+- Observation: status tool; ledger/NAV: cash debit and the machinery NAV bucket.
 
-## Source-verified specifics and gaps
+## Finding RT1-01 (Medium) - used NAV basis
 
-- **RC150-04:** no starting worker carries `equipment_training` in the shipped labour catalog, so buying or leasing a second 150 hp tractor is refused until the agent certifies a worker. The starting unit is usable regardless.
-- The used unit is minted at the catalog used price with condition 58 and 2000 hours, not a caller value.
-- The 7-day lead is real and cannot be bypassed; late orders are refused rather than silently arriving next year.
+At condition 58 / 2000 h the used unit costs 3,675,000c but its day-0 NAV basis is
+`7,000,000 x 0.58 x (1 - 0.4 - 0.1) x 0.75 = 1,522,500c` (same `appraisalResaleCents` chain as
+`src/farmbench/engine/transaction-friction.ts` 127-142), a ~2,152,500c immediate NAV loss.
+Fix: price used units from the hours/haircut basis plus a dealer margin, or mint a consistent
+condition. Owner: `src/farmbench/engine/machinery.ts#realisticResaleValueCents`,
+`src/farmbench/tools/registry/machinery.ts#buy_machine`.
+Positive regression: day-0 NAV within the documented margin of the price. Negative regression:
+leased kit keeps NAV 0.
+
+## Notes
+
+Unlike the 75 hp machine, the T2 tractor is not acquirable until the farm holds `equipment_training`
+(worker cert or `operatorQualifiedTiers`). The refusal names the exact enabling tool/action and the
+cert is a real exam, so this is an actionable gate, not hidden state.

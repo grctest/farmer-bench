@@ -1,34 +1,53 @@
 # Stage 4 - Delivery slots
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **dead/missing at settlement** (slot is validated at signing only; F62-1).
+Does a booked `ContractDeliverySlot` bind the florist delivery to a real due day, with
+`contractPricingType` driving the settlement variant?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, sign with
+  `deliverySlot: "morning", deliveryDay: 160`, then settle on day 100 and again on day
+  161 in the "afternoon" slot and diff the ledger.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). The diff below is a source
+  trace, not a run.
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Slot validated at signing | must be in the programme's published slots | `src/farmbench/tools/registry/markets-specialty.ts:425` | source-verified |
-| Slot persisted on the contract | `deliverySlot: rawSlot` | `src/farmbench/tools/registry/markets-specialty.ts:498` | source-verified |
-| Due day persisted | `deliveryDay`, `deliveryYearIndex` | `src/farmbench/tools/registry/markets-specialty.ts:504` | source-verified |
-| Delivery booking created | scheduled `SPEC-DELIVERY-${contract.id}` | `src/farmbench/tools/registry/markets-specialty.ts:518` | source-verified |
-| Booking carries no quantity | `amountCents: null`, no `quantity` | `src/farmbench/tools/registry/markets-specialty.ts:527` | source-verified |
-| Miss detector requires quantity | `(item.quantity ?? 0) > 1e-9` | `src/farmbench/engine/market-system.ts:896` | source-verified |
-| Settlement never reads due day | settlement computes shortfall only from `committedQuantity` | `src/farmbench/tools/registry/markets-specialty.ts:1390` | source-verified |
-| Cleanup prefix mismatch | removes `SPEC-DELIV-`, booking is `SPEC-DELIVERY-` | `src/farmbench/tools/registry/markets-specialty.ts:1845` | source-verified |
-| Pricing variant exists on forward contracts | `contractPricingType` | `src/farmbench/engine/markets.ts:180` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `sign_specialty_contract` (`markets-specialty.ts:414-443` slot validation, :461-467
+  due day/year, :492-517 contract fields, :518-535 scheduled booking).
+- `settle_specialty_contract` - no read of `contract.deliverySlot` or
+  `contract.deliveryDay` anywhere in :826-1650 (verified by search: only
+  `specialtyContractDeadlines` :102-126 and `observe-alerts.ts:577-594` read them).
+- `postSpecialtySettlement` cleanup at :1859-1871.
+- `applyDeliveryWindowMisses` (`market-system.ts:1026-1134`, filter :1030-1033).
 
-At signing a slot is range-checked and must be one of `morning`/`afternoon`, the due day is stored, and a scheduled delivery item is appended. At settlement the tool consumes a slot reservation only if the caller passes `buyer` and `deliverySlot` again; otherwise it is a walk-in. The contract's stored slot and due day are never consulted. The scheduled item has no quantity, so the nightly miss detector ignores it, and the cleanup string does not match its id, so it is never removed.
+## Verdict: dead/missing
 
-## What works
+Works:
 
-The slot is a real published vocabulary and an arbitrary slot is rejected at signing.
+- Signing validates the slot against the published list (`morning`/`afternoon`) and
+  rejects arbitrary slots with `VALIDATION_ERROR` and `acceptedSlots` (:427-443).
+- The due day and year are persisted and surfaced as a deadline.
 
-## What is broken
+Broken:
 
-The booked slot has no settlement or standing effect, and the delivery booking leaks (F62-1).
+- The booked slot and due day never gate settlement. A florist lot can be settled on any
+  day, before or after the due day, in no slot at all, and still receive the full 18c
+  premium; `contract.deliverySlot` is written but never read by any settlement path.
+- The booking created at signing (`SPEC-DELIVERY-<contractId>`, :518-535) is never
+  removed: `postSpecialtySettlement` removes only ids with the `SPEC-DELIV-` prefix
+  (:1863), and `SPEC-DELIVERY-` does not start with `SPEC-DELIV-` (the next character is
+  `E`, not `-`). The scheduled list grows for the life of the run.
+- The miss detector requires `item.quantity > 1e-9` (market-system.ts:1030-1033); the
+  signing booking has no `quantity`, so a missed florist window never lowers standing or
+  posts the 8c/bu delivery-miss penalty that ordinary haul bookings get.
 
-## Fix
+Fix:
 
-At settlement, require the contract's `deliverySlot` and compare `state.clock` against `deliveryDay/deliveryYearIndex`; apply a late/missed penalty (or forfeit the premium) when outside the window, and remove the scheduled item by exact id. Regression: a delivery one day late pays less than an on-time delivery of the same bunch count; a full-quantity delivery on the due day pays the full premium.
+- At settlement, require the contract's `deliverySlot` and a clock day inside the due
+  window (or an explicit late tolerance); otherwise forfeit the premium and book the
+  shortfall.
+- Clear the `SPEC-DELIVERY-` booking on settlement (prefix match) and give it a
+  quantity so `applyDeliveryWindowMisses` can price a missed window, or add a
+  contract-aware miss handler.
+
+Findings: F62-02, F62-03.

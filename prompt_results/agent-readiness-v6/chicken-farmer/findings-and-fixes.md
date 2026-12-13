@@ -1,104 +1,144 @@
-# Findings and fixes — chicken farmer
+# Findings and fixes - chicken farmer
 
-Ranked by severity. Counts: **Critical 0 · High 1 · Medium 2 · Low 2.**
+All findings are **source-verified** against the current tree. No dispatcher probe was run
+(runtime not re-probed); the fixed evidence setup would be seed `1`, current ruleset,
+"standard diversified farm", 365 days.
 
----
+Severity scale: Critical (core-loop blocker / state corruption / harness crash / money
+mint), High (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), Medium (partial mechanic, hidden state, material agent friction),
+Low (localized schema/document/helper drift).
 
-## CHK-A — Registering an already-laying flock suppresses egg output for 126 days
+## F-CHK-01 - Forced molt is a pure cost: no lay reset, no boost
 
-- **Severity:** High
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/poultry.ts#registerPoultryCycle` (seed batch `:147-165`) → `src/farmbench/engine/poultry.ts#layerAgeFactor` (`:486-504`) → `src/farmbench/engine/livestock-tick-helpers.ts#dailyProductUnitsFor` (`:542-550`)
-- **Why:** `registerPoultryCycle` seeds a `phase: 'laying'` batch but stamps `placementYearIndex/placementDay` with the registration day. `layerAgeFactor` returns `0` while `ageDays < PULLET_REARING_DAYS` (126). `dailyProductUnitsFor` multiplies daily egg units by `layerCycle.multiplier`, which is therefore `0` for the first 126 days after opting in. The comment on `registerPoultryCycle` says it seeds a starting laying batch for an already-stocked herd, so the zero is contrary to intent.
-- **Fix:** In `registerPoultryCycle`, seed the batch with a placement stamp offset back by `PULLET_REARING_DAYS` (or add a `mature: true` flag on `PoultryBatchState` and short-circuit `layerAgeFactor` to `1` for it). Prefer the explicit flag so the age readout stays truthful.
-- **Positive regression:** On day 10, register a 100-head layer herd with no prior cycle; after the next Night tick, egg accrual is > 0 and the batch reports a non-zero lay multiplier.
-- **Negative regression:** A batch created through `set_eggs` → `place` in rearing phase still has multiplier `0` until it reaches 126 days of age.
+- **Severity:** High (advertised capability is net-negative)
+- **Location:** `src/farmbench/engine/poultry.ts:587-639` (`startForcedMolt`),
+  `:642-655` (`layerLayMultiplier`), `:662-682` (`layerAgeFactor`),
+  `:703-708` (0.15 molt multiplier), `:814-863` (`advanceLayerProgramNight` recovery),
+  `src/farmbench/tools/registry/poultry.ts:227-243` (tool).
+- **Why it matters:** molt charges 2,500c, drops shell quality by 6, multiplies production
+  by 0.15 for 45 days, then restores only +4 shell. The age curve is keyed to placement and
+  is never reset, so post-molt lay is exactly the pre-molt age curve (slightly worse on
+  shell). There is no economic reason to molt; the alert "egg output is suppressed until
+  recovery" is the only documented effect and recovery means "back to the declining
+  curve".
+- **Fix:** persist a molt reset (e.g. `moltLayResetDay`) and have `layerAgeFactor` restart
+  from the post-recovery point, or apply a bounded post-molt multiplier > 1. Otherwise
+  remove the action and its cost.
+- **Regression scenarios:**
+  - Positive: after molt recovery a flock's lay multiplier is at least its pre-molt value
+    and the molt cost is repaid within the horizon.
+  - Negative: a batch already molting cannot molt again; molt without cash returns
+    `INSUFFICIENT_FUNDS` and mutates nothing.
 
-Re-verified: `registerPoultryCycle` still stamps the seeded laying batch with
-the registration clock (`poultry.ts:147-165`) and `layerAgeFactor` still
-returns 0 below `PULLET_REARING_DAYS` (`:486-504`), consumed through
-`layerProductionFactor` (`:507-535`) by the tick. Fix assessment: valid as
-written; the explicit `mature` flag is the better option because a back-dated
-placement stamp would falsify the published age.
+## F-CHK-02 - Registering the layer program can only reduce egg output
 
-## CHK-B — `set_eggs` charges for eggs it never plans when batches are near the cap
+- **Severity:** High (the opt-in upgrade is economically dominated by the baseline)
+- **Location:** `src/farmbench/engine/livestock-tick-helpers.ts:472-560`
+  (`productUnitsPerHead` layer branch), `src/farmbench/engine/poultry.ts:685-713`
+  (`layerProductionFactor`), `:642-655`.
+- **Why it matters:** an unregistered layer herd accrues the catalog 0.85 units/head/day
+  unmodified. A registered herd multiplies it by `min(1, layingHead/head) x light x shell x
+  age`, whose maximum is about `1 x 1 x 0.96 x 1 = 0.96`. Registration therefore always
+  loses at least 4% of production (more as the flock ages or molts) while adding molt costs
+  and hatchery overhead. The advertised lifecycle management has no upside.
+- **Fix:** rebalance the base curve so the program can exceed the baseline (e.g. lower
+  `daily_product_units_per_head` and let the multiplier reach >1 with good light/age), or
+  add a program bonus.
+- **Regression scenarios:**
+  - Positive: a well-managed registered flock out-produces an unregistered flock with the
+    same head over 30 days.
+  - Negative: a flock with no laying batch produces zero through the program, not the
+    baseline.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/poultry.ts#setIncubatorEggs` (`:206-232`, cost at `:243`)
-- **Why:** The hard rejection only fires when `cycle.batches.length >= MAX_POULTRY_BATCHES`. The planning loop stops at `MAX_POULTRY_BATCHES` total batches, but `costCents = totalEggs * HATCHING_EGG_COST_CENTS` charges for every requested egg. With e.g. 6 existing batches and 3500 eggs requested (≤ 500×12), only 6×500 = 3000 eggs are planned while 3500 are charged.
-- **Fix:** Compute `plannedEggs` first, then either reject with `VALIDATION_ERROR` when `plannedEggs` sum `< totalEggs`, or charge `plannedEggs.reduce((a,b)=>a+b,0) * HATCHING_EGG_COST_CENTS`. Return the planned count in `data` either way.
-- **Positive regression:** Seed 6 batches, request 3500 eggs → charge equals planned eggs × 120 (or the call is refused with a capacity payload) and `batchesPlanned` matches the charged eggs.
-- **Negative regression:** Seed 0 batches, request 500 eggs → charge 60 000 cents and one batch.
+## F-CHK-03 - `perform_species_chore` bypasses crew capacity while `husbandry_task` binds it
 
-Re-verified: the planning loop is still capped by `MAX_POULTRY_BATCHES`
-(`poultry.ts:219-228`) while `costCents = totalEggs * HATCHING_EGG_COST_CENTS`
-(`:229`); `batchesPlanned` is already returned (`:253`). Fix assessment: valid
-as written; charging the planned sum is the less disruptive option (the reject
-alternative would change an otherwise-accepted call).
+- **Severity:** Medium (two chore surfaces disagree on labor accounting)
+- **Location:** `src/farmbench/tools/registry/species-husbandry.ts:43-77`
+  (`perform_species_chore`: qualification only) vs
+  `src/farmbench/tools/registry/animal-care.ts:424-500` (`husbandry_task`: operator hours,
+  daily shift cap, phase crew hours).
+- **Why it matters:** with one qualified operator an agent can perform unlimited chores per
+  phase (limited only by cash and per-chore de-duplication), while the sibling chore tool
+  refuses when crew hours run out. Owner hours are unpriced in `husbandry_task` but still
+  occupy a slot; `perform_species_chore` occupies nothing.
+- **Fix:** route `perform_species_chore` through the same `bindChoreCapacity` helper, or
+  document and test the free-chore exception.
+- **Regression scenarios:**
+  - Positive: a chore succeeds only while phase crew hours remain.
+  - Negative: exhausting crew hours blocks both chore tools equally.
 
-## CHK-C — `manage_poultry status` reports a lay multiplier that disagrees with the tick
+## F-CHK-04 - `manage_poultry status` reports a lay multiplier computed without the clock
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/poultry.ts:249` calling `layerLayMultiplier(batch)` without the clock, versus `src/farmbench/engine/livestock-tick-helpers.ts:344-347` passing `clock`.
-- **Why:** `layerAgeFactor` returns `1` when no clock is supplied. Status therefore shows the mature-baseline multiplier for a young or freshly seeded batch whose real tick multiplier is lower (or zero). The agent sees production that does not occur.
-- **Fix:** Pass `state.clock` into `layerLayMultiplier` in the status handler and include `ageDays`/`mature` in the payload.
-- **Positive regression:** For a day-10 seeded batch, `status.layMultiplier` equals the value used by the tick (0).
-- **Negative regression:** For a mature batch both values remain equal and non-zero.
+- **Severity:** Medium (misleading observability)
+- **Location:** `src/farmbench/tools/registry/poultry.ts:265`
+  (`layMultiplier: layerLayMultiplier(batch)`), `src/farmbench/engine/poultry.ts:662-672`
+  (no clock -> age factor 1).
+- **Why it matters:** the status readout shows the mature-age multiplier for a juvenile or
+  senescent flock, so an agent cannot use it to decide on placement, molt or culling.
+- **Fix:** pass `state.clock` and expose the age factor and shell factor separately.
+- **Regression scenarios:**
+  - Positive: status matches the multiplier the tick applies on the same day.
+  - Negative: a 10-day-old placed cohort reports zero lay.
 
-Re-verified: `registry/poultry.ts:249` still calls `layerLayMultiplier(batch)`
-with no clock while the tick calls `layerProductionFactor(herd, clock)`
-(`livestock-tick-helpers.ts:344-347`). Fix assessment: valid as written.
+## F-CHK-05 - The egg "sell" next action names the wrong tool
 
-## CHK-D — Design-doc references in the audit contract point at archived files
+- **Severity:** Medium (agent follows a dead end)
+- **Location:** `src/farmbench/engine/poultry.ts:1121-1129` (`enablingTool:
+  'manage_livestock action=sell'`), `src/farmbench/tools/livestock/registry-livestock.ts`
+  (`sell: sellLivestock`, live animals only), `src/farmbench/tools/registry/markets.ts:900`
+  (`sell_product`).
+- **Why it matters:** eggs in inventory cannot be sold with `manage_livestock sell`; the
+  guidance sends the agent to the live-animal outlet instead of `sell_product` or a direct
+  channel.
+- **Fix:** emit `sell_product` (or `get_market_channels`) for the egg-in-store action.
+- **Regression scenarios:**
+  - Positive: following the action sells the egg lot.
+  - Negative: no live animal is sold when the agent intends eggs.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md` do not exist; the content lives in `latest_plans/archive/`.
-- **Why:** The scenario prompt tells the auditor to treat these as the current implementation map under `lat.md/`. Following them literally yields missing-file reads and risks using archived status as current truth.
-- **Fix:** Restore/refresh current versions under `lat.md/` or update the prompt reference list to the actual current location and mark archived copies as historical.
-- **Positive regression:** Every path named in the prompt resolves to an existing file.
-- **Negative regression:** A link checker flags `lat.md/agent-readiness.md` as missing.
+## F-CHK-06 - `manage_poultry place` drops the engine's enabling tool
 
-Re-verified: the four names still resolve only under
-`latest_plans/archive/` (glob), not under `lat.md/`. Fix assessment: valid;
-this is documentation drift against the audit contract, not a game defect.
+- **Severity:** Low (recovery hint lost)
+- **Location:** `src/farmbench/tools/registry/poultry.ts:184-199`;
+  `src/farmbench/engine/poultry.ts:484-494`.
+- **Why it matters:** when no coop exists, the engine returns `enablingTool:
+  'create_housing'`, but the registry reconstructs `{state, code, data}` and loses it, so the
+  failure does not tell the agent how to recover (only the separate alert does).
+- **Fix:** spread the engine result (`...result`) into the tool result.
 
----
+## F-CHK-07 - `collect_eggs` description contradicts the implementation
 
-## New findings (enhancement pass)
+- **Severity:** Low (documentation drift)
+- **Location:** `src/farmbench/tools/registry/species-husbandry.ts:43-77`;
+  `src/farmbench/engine/species-husbandry.ts:192-198`, `:380-470`.
+- **Why it matters:** the description says "counting only, no saleable lot", but the chore
+  books a graded, origin-stamped egg lot that can be sold.
+- **Fix:** correct the description.
 
-## NEW-01
+## F-CHK-08 - Starter water is free while starter feed is charged
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/poultry.ts#poultryAlerts` (723-815);
-  surfaced by `src/farmbench/engine/observe-views.ts` (3414).
-- **Why:** the alert type supports `enablingTool` (723-736) and two alerts set
-  it (housing 742-749, eggs-per-batch 758-765), but the actionable batch alerts
-  - chicks need placement (774-779), incubator batch due to hatch (780-789),
-  forced molt (790-798), low shell quality (799-806) and sub-stimulatory light
-  (807-814) - omit it. The prompt requires alerts to disclose the next enabling
-  tool; here the action is only inside prose, so an agent parsing structured
-  observation must regex the message while other domains give a field.
-- **Exact fix:** add `enablingTool: 'manage_poultry'` (and the concrete action,
-  where the alert type allows it) to each actionable poultry batch alert, as the
-  housing and eggs-per-batch alerts already do.
-- **Positive regression:** a rearing batch with `hatched > 0, birdCount === 0`
-  produces an observation alert with
-  `enablingTool: 'manage_poultry'` and the placement action.
-- **Negative regression:** alerts that already carry `enablingTool` keep the same
-  value and ids; a healthy mature laying batch still produces no alert.
+- **Severity:** Low (localized pricing inconsistency)
+- **Location:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:2040-2062`,
+  `:2244-2248`.
+- **Why it matters:** `starterWaterL` is written onto the herd but only the feed share enters `totalCostCents`, so the same three-day reserve is priced for feed and unpriced for water.
+- **Fix:** charge water at a published basis or document it as free.
 
-## Enhancement pass summary
+## Summary
 
-| Finding | Disposition | Evidence |
+| ID | Severity | Class |
 | --- | --- | --- |
-| CHK-A | Confirmed | `poultry.ts:147-165,486-504,507-535` |
-| CHK-B | Confirmed | `poultry.ts:219-229` |
-| CHK-C | Confirmed | `registry/poultry.ts:249`; `livestock-tick-helpers.ts:344-347` |
-| CHK-D | Confirmed | glob: names exist only under `latest_plans/archive/` |
-| NEW-01 | New | `poultry.ts:723-815`; `observe-views.ts:3414` |
+| F-CHK-01 | High | molt is net-negative |
+| F-CHK-02 | High | registration can only reduce output |
+| F-CHK-03 | Medium | chore labor bypass |
+| F-CHK-04 | Medium | status lay multiplier wrong |
+| F-CHK-05 | Medium | wrong egg sale enabling tool |
+| F-CHK-06 | Low | place drops enabling tool |
+| F-CHK-07 | Low | collect_eggs description |
+| F-CHK-08 | Low | free starter water |
 
-Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed.
+Counts: Critical 0 · High 2 · Medium 3 · Low 3.
+
+## Technical vs economic result
+
+- **Technical support:** the acquisition, care, production, sale and Night wiring are real and persisted; the main defects are the two economically inverted layer upgrades and two readout/tool-guidance errors.
+- **Economic viability:** the catalog-constant enterprise margin is positive for layers (about 1,837c/day per 100 head) and broilers (about 118,530c per 300-head cycle), but no fixed-seed run proves persona profitability, and the opening scenario's fixed obligations are not covered by the narrow lens.

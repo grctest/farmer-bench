@@ -1,39 +1,35 @@
-# 12 — The zone-strip-geometry farmer
+# 12 — Zone-strip geometry farmer (agentic-readiness audit)
 
-Lens: uneven zone acreage maps to proportional cell strips with correct headland exclusion and
-zero-row neutrality.
+Lens: **uneven zone acreage maps to proportional cell strips with correct headland exclusion and zero-row neutrality** for a 365-day, fixed-seed (`--seed 1`) AI farmer.
 
-- **Overall verdict: Fully functional (original verdict -> enhanced verdict: Fully functional, unchanged).** `zoneStripsForField` apportions full-width row strips by
-  acreage with largest-remainder rounding, leaves leftover rows at the tail as headland, and
-  returns `[]` for a zone rounded to zero rows. Cell addressing is `row * cols + col` and is
-  consumed by both the Night close and `get_grid_status`. One Low caveat remains in the rollup
-  weighting of zero-row zones.
-- **Technical result:** geometry is proportional, non-overlapping and headland-safe.
-- **Economic result:** correct strip weights keep per-zone quality and NAV honest; no fixed-seed
-  probe was run to price it.
+Audit mode: **source-only** (per `_rerun/RULES.md`). The prompt suggests `bun run farmbench smoke` plus two test files as probes; the batch rules forbid runtime probes and test/check chains, so none were run. Runtime behavior is **not re-probed**; findings cite file/symbol pairs and live-caller chains.
 
-## Evidence setup
+## Verdict
 
-Seed 42 (audit contract; prompt suggests `--seed 1`), current ruleset, standard diversified farm,
-365 days. **Runtime not re-probed**; `bun test` probes from the prompt were not executed.
+**Partial.** `zoneStripsForField` is arithmetically sound: rows are apportioned by acreage with largest-remainder rounding, the last zone cannot absorb headland, leftover rows are left unassigned at the tail, and a zero-row zone returns `[]` and rolls up neutrally (1) without crashing. It is also live: `closeNightChunks` and `get_grid_status` both consume it.
+
+The blocking problem is the **axis**: zone quality indexing splits the field into full-width **row bands**, while work-order coverage and zone progress use **column slices** ("zones split width, share length", `coverageColumnSlices`). The same zone therefore maps to different cells in the two subsystems, so per-zone `q_day`, nutrient and moisture means are attributed to the wrong cells.
+
+Severity counts: **1 high, 1 medium, 2 low** (see `findings-and-fixes.md`).
 
 ## Documents
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Proportional mapping | [stage-2-proportional-mapping.md](stage-2-proportional-mapping.md) | Functional |
-| 3 Last-zone remainder | [stage-3-last-zone-remainder.md](stage-3-last-zone-remainder.md) | Functional (largest-remainder, not last-zone) |
-| 4 Headland exclusion | [stage-4-headland-exclusion.md](stage-4-headland-exclusion.md) | Functional |
-| 5 Zero-row neutrality | [stage-5-zero-row-neutrality.md](stage-5-zero-row-neutrality.md) | Functional (Low caveat) |
-| 6 Cell addressing | [stage-6-cell-addressing.md](stage-6-cell-addressing.md) | Functional |
-| 7 Live caller | [stage-7-live-caller.md](stage-7-live-caller.md) | Functional |
-| 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Functional |
+| Stage | Document |
+|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) |
+| 2. Proportional mapping | [02-proportional-mapping.md](02-proportional-mapping.md) |
+| 3. Last-zone remainder | [03-last-zone-remainder.md](03-last-zone-remainder.md) |
+| 4. Headland exclusion | [04-headland-exclusion.md](04-headland-exclusion.md) |
+| 5. Zero-row neutrality | [05-zero-row-neutrality.md](05-zero-row-neutrality.md) |
+| 6. Cell addressing | [06-cell-addressing.md](06-cell-addressing.md) |
+| 7. Live caller | [07-live-caller.md](07-live-caller.md) |
+| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification notes | [verification.md](verification.md) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Evidence log: [verification.md](verification.md).
+## Design context used
 
-## Enhancement pass
-
-Re-verified against current source (no runtime probe). Counts: **5 confirmed, 0 corrected,
-0 invalidated, 1 new** (NEW-01: `cachedFieldRollup` is documented but has no caller). The
-overall verdict is unchanged.
+- `lat.md/spatial-realism.md#Field zones`
+- `lat.md/spatial-internals.md#Cell addressing and hashing`
+- `lat.md/engine-support.md#Zones and spatial readers`
+- `README.md`

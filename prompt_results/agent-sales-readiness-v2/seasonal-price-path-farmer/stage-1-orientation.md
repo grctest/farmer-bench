@@ -1,32 +1,27 @@
-# Stage 1 — Orientation
+# Stage 1 - Orientation
 
-Gate: **Fully functional** (minor observability gap noted).
+Question: does a price-observation tool expose the seeded price path and current evening close before any sale is attempted?
 
-Does a price-observation tool expose the seeded price path and current evening
-close before any sale?
+## Verdict
+
+Fully functional. `get_market_prices` returns the persisted `MarketState`: current closes, seasonal profiles (peak days), last close, bounded close history and base-price provenance. The agent can compute the seasonal factor from the published profile before selling.
 
 ## Evidence matrix
 
-| Item | Value |
-|---|---|
-| Public tool/action | `get_market_prices` (`observe.ts:884-897`), phase `*` |
-| Registration/availability | observe domain tool entry, always available |
-| Handler | returns `state.market ?? createMarketState()` (`observe.ts:892-896`) |
-| Engine mutation | none (read-only) |
-| Scheduler/Night caller | n/a |
-| Persisted state | full `MarketState`: `pricesCents`, `priceProfiles`, `lastClose`, `basePricesCents`, `spikeMultiplier`, `priceProvenance`, `closeHistory` (`markets.ts:61-75`) |
-| Observation/alert | the whole market object is the payload |
-| Ledger/NAV settlement | none |
-| Source symbol | `src/farmbench/tools/registry/observe.ts#get_market_prices` |
-| Evidence | source-verified |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Price observation tool | `src/farmbench/tools/registry/observe.ts` `get_market_prices` (lines 886-895), phase `*`, returns `state.market ?? createMarketState()` | source-verified | Pass |
+| Current closes visible | `MarketState.pricesCents` (`markets.ts:63-74`) | source-verified | Pass |
+| Seasonal profile visible | `MarketState.priceProfiles` (peak days, optional unit) | source-verified | Pass |
+| Current evening close visible | `MarketState.lastClose` (`{yearIndex, day}`) | source-verified | Pass |
+| Price history visible | `MarketState.closeHistory`, bounded by `MARKET_CLOSE_HISTORY_LIMIT` and written by `markets.ts#recordMarketClose` (79-96) from `market-system.ts:516` | source-verified | Pass |
+| Provenance visible | `MarketState.priceProvenance` from `scenario.ts:646-665` | source-verified | Pass |
+| Derived seasonal context | Not published - the payload is the raw state; the agent must recompute `seasonalMarketFactor` and scan profiles | source-verified | Missing (F01-3, Low) |
 
 ## Trace
 
-The agent can read the current close (`pricesCents` + `lastClose`) and the
-seasonal profile (each profile carries `preHarvestPeakDay` and
-`harvestPeakDay`, `markets.ts:39-51`) at any phase before selling. That is
-enough to orient on the seeded path and the pulse days.
+`get_market_prices` is a read-only observe entry available in every phase with no availability predicate. It forwards the whole persisted market object, so the agent sees the seeded closes, the profiles that drive the pulses, the last close stamp and the retained close history. The one friction is that it exposes raw state rather than an interpreted view: there is no `seasonalFactorToday`, `nextPeakDay` or `daysToNextPeak`, so an agent must apply the published Gaussian formula itself. That is a usability gap, not a correctness one.
 
-Gap (Low): no field reports the *current* seasonal factor or days-to-next-peak;
-the agent must recompute it from `priceProfiles` and the clock. See
-`findings-and-fixes.md#F01-3`.
+## Findings
+
+- **F01-3 (Low)** - no derived seasonal context on the price tool. See [findings-and-fixes.md](./findings-and-fixes.md#f01-3).

@@ -1,25 +1,48 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Whether the 365-day year rewards coordinated harvests and punishes starved
-combines, overlapping crews, late cancellations, and straw mistakes.
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. Mechanics source-verified; **economics not
+established**.
 
-## Evidence matrix
+## Reward channels (source-verified)
 
-| Gate | Result | Evidence class | Symbol / file:line |
-| --- | --- | --- | --- |
-| Rewards coordination | Partial | source-verified | crew booking enables hand harvest `src/farmbench/tools/registry-work-order-harvest.ts:175-188` |
-| Punishes starved combine | **Fail** | source-verified | no throughput/yield effect (`starvationRisk` alert-only) |
-| Punishes overlapping crews | Partial | source-verified | overlap checked only within `manage_harvest` records (`harvest-logistics.ts:140-148`) |
-| Punishes late cancellation | Pass | source-verified | `contractor-capacity.ts:456-476` |
-| Punishes straw mistakes | **Fail** | source-verified | straw fate unconsumed |
-| Second cycle | Not verified | — | no runtime probe |
-| Terminal ledger/NAV/invariants | Not verified at runtime | source-verified invariants | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+- Contractor capacity priority rises with standing
+  (`contractor-capacity.ts:390-430,499`).
+- A booked crew window enables the hand-harvest order to run
+  (`registry-work-order-harvest.ts:579-608`).
+- Timely contractor bookings settle at Night without forfeiture
+  (`coop-system.ts:967-...`).
 
-## Separation
+## Penalty channels (source-verified)
 
-- Technical: mixed; two of the persona's three edges (carts, straw) do not
-  affect production.
-- Economic: unknown; not established by source or one seed.
+- Crew booking cash (`harvest-logistics.ts:161-173`) plus a second labour charge
+  at completion (`crop-completion.ts:1629-1646`).
+- Cancellation forfeiture 25% (`contractor-capacity.ts:472-487`).
+- Expired/missed bookings forfeit and lose standing
+  (`coop-system.ts:1000-1080`).
+- Cart starvation only alerts - it neither saves nor costs yield
+  (`harvest-logistics.ts:226-241`).
+- Straw fate has no economic consequence (`stage 5`).
 
-Stage verdict: **not verifiable** economically; **partially functional**
-technically.
+## Repeat and durability
+
+- A second season is structurally available; records persist in
+  `extendedSystems.harvestLogistics` (and the year-less crew record then causes
+  the H33-R3 overlap/gate drift).
+- `computeNav` (`src/farmbench/engine/scoring.ts:1063-1069`) and `scoreFarmRun`
+  (`:1334`) settle the run; `assertHarvestLogisticsState`
+  (`invariants-extra.ts:1077`) guards records.
+- No runtime evidence of a completed second cycle exists in this re-run.
+
+## Why profitability is not concluded
+
+Source proves the cost channels are real; it cannot prove a 365-day
+coordination policy earns positive returns. Two of the three coordination
+levers (carts, straw) have no economic effect at all, which narrows the
+persona's edge to crew/contractor timing. Seed-1 or reference-farm profit would
+not establish this persona.
+
+## Stage verdict
+
+**Not verifiable (economics).** Technical support is partial; persona
+profitability is unproven.

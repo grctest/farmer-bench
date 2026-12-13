@@ -1,108 +1,64 @@
 # Verification - `feed_disaster`
 
-## Fixed evidence setup
+How this audit was produced and what was not executed. No runtime probe was
+performed.
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365
-days. No dispatcher probe, no test run, no provider.
+## Environment
 
-## Commands / queries used
+- Workspace: `/workspace/farmer-bench`, readable throughout; no EIO.
+- Target folder: `prompt_results/entity-readiness/programs/feed-disaster-aid/`.
+  The previous run's files were replaced by this audit.
+- Nothing outside the target folder was written.
 
-`rg` is unavailable here; the built-in content-search tool and direct reads were used.
-Patterns: `evaluateDisasterAid|recordAidFiling|claim_disaster_aid|file_disaster_aid_documents|get_disaster_aid_status`,
-`grantReceiptsNight|grant_payment`, `programStackingAllowed|programStackingConflict`,
-`DISASTER_AID_RATES_CENTS|DISASTER_AID_POOLS_CENTS`.
+## Executed
 
-Reads: `src/farmbench/engine/disaster-aid.ts` (full),
-`src/farmbench/tools/registry/disaster-aid.ts` (full),
-`src/farmbench/tools/registry/quotes.ts:885-926`,
-`src/farmbench/tools/registry/logistics.ts:2109-2191`,
-`src/farmbench/tools/registry/programs.ts:40-163,260-560`,
-`src/farmbench/engine/finance/transfers-night.ts:215-290`,
-`src/farmbench/engine/non-crop-insurance.ts:103-117`.
+Static reads of `src/farmbench/engine/disaster-aid.ts`,
+`src/farmbench/tools/registry/disaster-aid.ts`,
+`src/farmbench/tools/registry/logistics.ts`,
+`src/farmbench/tools/registry/programs.ts`,
+`src/farmbench/tools/registry/quotes.ts`,
+`src/farmbench/engine/finance/transfers-night.ts`,
+`src/farmbench/engine/non-crop-insurance.ts` and
+`src/farmbench/catalog/data/events/events.json`.
+Caller searches for `feed_disaster`, `recordAidFiling`, `grantReceiptsNight`
+and the rate/pool tables.
 
-## Verified
+## Not executed
 
-- Event linkage, 30-day notice, document ids, acre cap and pool cap are on the claim
-  path (`disaster-aid.ts:355-511`).
-- `apply_grant` explicitly refuses feed/grazing aid (`programs.ts:299-315`) - FD-01 from
-  the prior audit is resolved in current source.
-- Dedupe via `disasterAidDedupeKey` returns `ALREADY_FILED` (`disaster-aid.ts:235-248`).
-- Night settlement pays the scheduled grant once (`transfers-night.ts:224-287`).
+- `bun test`, the check chain and `lat check` (out of scope per RULES.md).
+- No dispatcher probe, app run or live model provider. Whether seed 42 triggers
+  a qualifying forage disaster event is not established.
 
-## Not verified
+## Stage coverage
 
-- Whether a fixed-seed run produces an eligible event within 365 days (runtime not
-  re-probed).
-- Whether the generated provider schema admits every claim argument (full check chain
-  not run).
-- Actual pool exhaustion behaviour over a season.
+| Prompt stage | Document | Verdict |
+|---|---|---|
+| 1 Program identity | `stage-01-program-identity.md` | one definition, no caller rate |
+| 2 Loss authority | `stage-02-loss-authority.md` | event and acreage are state-bound |
+| 3 Documents and notice | `stage-03-documents-and-notice.md` | notice enforced at claim, not filing |
+| 4 Lag and dedupe | `stage-04-lag-and-dedupe.md` | claims deduped; filings replaceable; lag clamped |
+| 5 Payment and cap | `stage-05-payment-and-cap.md` | pool and recovery caps live, bucket bypass |
 
-## Evidence-class summary
+## Prior-caveat disposition
 
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all stage gates and findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+FD-01 (ungated second `apply_grant` feed-aid authority) is **resolved in current
+source**: `apply_grant` redirects `feed_disaster`/`grazing_disaster` to
+`claim_disaster_aid` (`registry/programs.ts:542-558`) and no other writer of
+`funds['feed_disaster']` exists.
 
-## Enhancement pass
+## Independent checks
 
-Re-read the whole report set, the prompt `prompts/plan-prompt/program-06-feed-disaster-aid.md`,
-`lat.md/information-programs.md`, `lat.md/finance-night.md`, and the synthesis
-verification/conflict/overlooked/root-cause documents, then re-derived every finding
-from current source.
+- Duplicate registration: one definition, one filing tool, one claim tool, one status tool.
+- Caller-forged values: rate, pool, acres and loss day are all taken from state at the claim; the filing is the weak link (FD-01).
+- Units: acres x cents/acre, integer cents.
+- Idempotence: claim dedupe key; grant receipt once key.
+- Invariants: the receivable and scheduled item survive the state invariant
+  check after the claim (`runner/dispatcher.ts:1540`).
+- Repeatability: per event/field/year caps; the pool is run-long.
 
-### Re-verified (source-verified)
+## Overall verdict
 
-- `src/farmbench/engine/disaster-aid.ts` full file: `disasterRecoveryKey:156-162`,
-  `disasterRecoveryPaidCents:193-211`, `insuredRecoveryCentsForEvent:165-191`,
-  `farmAcreageForAid:110-119`, `aidRequiredDocuments:217-221`,
-  `disasterAidStatus:249-316`, `evaluateDisasterAid:355-511` (lag clamp at `:507`,
-  notice at `:374-384`, recovery cap at `:457-480`, payment at `:482-506`).
-- `src/farmbench/tools/registry/disaster-aid.ts` full file:
-  `disasterAidDedupeKey:71-78`, `disasterProgramPrerequisites:43-68`,
-  `reportedDay` read `:112`, evaluate call `:157-171`, dedupe `:235-248`, ledger
-  `:249-265`, due-year derivation `:266-268`, bucket write `:278-284`.
-- `src/farmbench/tools/registry/logistics.ts:2109-2191` (filing tool, required
-  documents `:2168-2177`).
-- `src/farmbench/tools/registry/quotes.ts:893-926` (kind coercion `:905-906`).
-- `src/farmbench/tools/registry/programs.ts:74-127` (`DISASTER_PROGRAMS`),
-  `:299-315` (`apply_grant` feed/grazing redirect), `:415-418` (raw due day pattern),
-  `:1297-1320` (`close_program_documents` consumes `DISASTER_PROGRAMS`).
-- `src/farmbench/engine/non-crop-insurance.ts:99-117` (`claimNoticeMet`).
-- `src/farmbench/engine/finance/transfers-night.ts:223-287` (`grantReceiptsNight`).
-
-### Queries used
-
-- `dueYearIndex` over `src/farmbench/engine` and `src/farmbench/tools/registry/programs.ts`
-  (located the raw-day pattern at `tools/registry/programs.ts:415-418`).
-- `disasterRecoveryKey|disasterAidDedupeKey|disasterRecoveryPaidCents` over
-  `src/farmbench` (proved the dedupe helper lives in the tool registry, and the
-  `apply_grant` writer at `programs.ts:353-363` shares the key).
-- `reportedDay` over `src/farmbench/tools/registry` and `src/farmbench/engine`
-  (proved no clock cross-check on the disaster path, unlike insurance `:489`, `:923`,
-  `:1221`).
-- `DISASTER_PROGRAMS` within `tools/registry/programs.ts` (proved the definition is
-  still consumed by `close_program_documents`).
-- `grep` failures on `src/farmbench` as a whole were caused by an oversized ripgrep
-  record; searches were narrowed to subdirectories and `*.ts`.
-
-### Could not re-verify
-
-- Runtime payment/lag behaviour, pool exhaustion, and event generation for the fixed
-  seed: runtime not re-probed. Source arithmetic proves the year-end truncation and the
-  double-count, not a runtime outcome.
-- Provider schema acceptance of every claim argument: the full check chain was not run.
-
-### Evidence-class summary (enhancement)
-
-| Class | Count of material claims |
-| --- | --- |
-| source-verified | all 8 findings (6 original + 2 new) and stage gates |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-Dispositions: FD-01 corrected, FD-02 confirmed, FD-03 confirmed, FD-04 confirmed,
-FD-05 corrected, FD-06 confirmed, NEW-01 new, NEW-02 new.
+**Partially functional.** The filing-bound claim, cap and lag path is real; the
+mutable filing and notice laundering, the lag clamp and the bucket bypass are
+material defects. Economics are bounded by a provisional rate and a depleting
+pool and are not established without a runtime probe.

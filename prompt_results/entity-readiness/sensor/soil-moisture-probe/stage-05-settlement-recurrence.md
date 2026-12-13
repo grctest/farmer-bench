@@ -1,38 +1,40 @@
-# Stage 5 — Settlement and recurrence
+# Stage 5 - Settlement and recurrence
 
-Irrigation completion settles per zone, charges the pumped volume to the water right and posts the
-electricity expense once. The probe purchase is also counted once in NAV, but the sensor never
-leaves the active set, so an expired probe keeps both its advice benefit and its NAV residual.
+`settleVariableIrrigation` posts zone water and energy once, persists through
+the tick and year boundary, and survives NAV and invariants.
 
 ## Evidence matrix
 
-| Item | Exact source symbol | Evidence |
+| Attribute | Value | Evidence |
 |---|---|---|
-| Completion dispatch | `crop-completion.ts:1695` → `applyIrrigateCompletion` | source-verified |
-| Per-zone settlement | `settleVariableIrrigation` `variable-irrigation.ts:100-124`; applied `water-rights.ts:1749-1763` | source-verified |
-| Zone settlement persisted | `withIrrigationSettlement` `variable-irrigation.ts:127-132`; `water-rights.ts:1832-1851` | source-verified |
-| Right usage + event | `water-rights.ts:1792-1815` (`usedMl`, `IRR-${order.id}`) | source-verified |
-| Energy expense posted once per completion | `water-rights.ts:1930-1946` (`utilities` debit / `cash` credit) | source-verified |
-| Failure paths are non-destructive | burst `water-rights.ts:1616-1631`; no/expired right `1639-1665`; capacity clamp notice `1686-1707` | source-verified |
-| NAV residual once | `sensorCapitalCents` `scoring.ts:234-240`, consumed `scoring.ts:609`, haircut `scoring.ts:693`/`811` | source-verified |
-| Expiry not applied to `state.sensors` | `active` set true at install (`info-records.ts:49`); no code sets it false (no `active: false` for sensors in `src`); expiry only checked by `activeSensors` on `info.sensors` (`info-sensors.ts:156-169`) | source-verified |
-| Re-purchase after expiry | `duplicateActiveSensor` sees expiry via `info.sensors`, so a new probe can be bought while the old `state.sensors` entry remains active | source-verified |
+| Settlement authority | `settleVariableIrrigation(field, appliedMm)` | source-verified `src/farmbench/engine/variable-irrigation.ts:100-124` |
+| Settlement caller | irrigation completion in water rights | source-verified `src/farmbench/engine/water-rights.ts:1835`
+| Zone rows | per-zone effective mm and soil water | source-verified `water-rights.ts:1901-1925`, `variable-irrigation.ts:100-124` |
+| Water event | `IRR-<orderId>` with volume, kWh and cost | source-verified `water-rights.ts:1884-1899` |
+| Right usage | `usedMl` incremented by pumped volume | source-verified `water-rights.ts:1878-1883` |
+| Cash | utilities debit / cash credit, once per order completion | source-verified `water-rights.ts:2017-2034` |
+| Cash update | `withNotice.finance.cashCents - costCents` instead of the ledger balance | source-verified `water-rights.ts:2030-2033` |
+| Event cap | bounded irrigation-event history | source-verified `water-rights.ts:94`, `:1892-1898`
+| NAV | sensors count once; water rights residual once | source-verified `src/farmbench/engine/scoring.ts:385-405`, `:417-436`, `:849-851` |
+| Invariants | sensor drift in the unit interval is validated | source-verified `src/farmbench/engine/state/invariants-sensing-marketing-water.ts:103` |
 
 ## Trace
 
-- Public action: `schedule_irrigation` → work order completes → `applyIrrigateCompletion`.
-- Handler: scheduler/crop-completion, not the agent.
-- Engine mutation: soil water, zone settlement, right `usedMl`, irrigation event, notices.
-- Scheduler/Night: completion path; drift Night also runs (`machinery-system.ts:685`).
-- Persisted state/invariants: `water`, `fields`, `workOrders`, `notices`, `ledger`, `finance`.
-- Observation/alert: capacity clamp, over-application, pivot uniformity, caller-input-ignored notices.
-- Ledger/NAV: electricity once; sensor residual once per active record with 0.5 haircut.
-- Evidence class: source-verified.
+Order completion -> pumped volume, energy and cost from the right, well and
+acres -> `settleVariableIrrigation` distributes effective mm per zone -> soil
+water raised, right usage incremented, irrigation event appended -> utility cost
+posted to the ledger once per completed order -> field/zone/water state persisted.
 
-## Verdict
+## Gates
 
-**Partially functional.** The water/energy settlement and NAV-once posting are real. Durability
-across the device lifetime fails: expiry is not reflected in `state.sensors`, so advice and NAV
-overstate the asset after `lifetimeDays` (SMP-03, Medium). No explicit once-only guard exists inside
-`applyIrrigateCompletion`; it relies on the work-order status transition (Low, noted in
-verification.md, not filed as a finding because no reachable double-completion path was proven).
+- Exposed: **pass** - reached through the work order.
+- Reachable: **pass**.
+- Executed: **pass** - one event and one ledger post per completed order.
+- Effective: **pass** - the sensor-advised mm is the applied mm; settlement reads
+  persisted soil water, not the caller's moisture.
+- Observable: **pass** - the event and notices disclose volume, energy, cost and
+  waste.
+- Durable: **pass** - event history is capped but persisted; the year boundary
+  does not reset the lot or sensor.
+- Repeatable: **pass** with a Low drift (SMP-05): the cash field is decremented
+  directly rather than read from the posted ledger balance.

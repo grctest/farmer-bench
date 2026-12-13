@@ -1,26 +1,19 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year show only qualified, non-fatigued, daylight operators in settled work?
+## Is the gate in settled work or advisory?
 
-## Evidence matrix
+Source evidence that bindings settle only through the gates:
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | No dedicated tool; evidence is persisted work-order and worker state plus notices. |
-| Registration/availability | Scheduler is in the standard system set (`src/farmbench/engine/systems.ts:171-185`). |
-| Handler | Binding mutations are real state transitions, not notices. |
-| Engine mutation | `reserveWorkOrder`/`activateWorkOrder`/`resumeWorkOrder` write operator ids. |
-| Scheduler/Night caller | Every phase tick. |
-| Persisted state/invariants | `assertStateInvariants` at the end of `runScheduler` (`src/farmbench/engine/scheduler/index.ts:1460`). |
-| Observation/alert | `resumeTelemetry`, `WORK_ORDER_PAUSED`, capacity notices. |
-| Ledger/NAV | Fuel/wear/cancel postings. |
-| Source symbol | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`; `#applyResumeDecisionPlan`. |
-| Evidence class | source-verified; runtime not re-probed. |
+- An order becomes active only via `reserveWorkOrder` + `activateWorkOrder` after `operatorQualifiedForOperation` and `availableSlotsFor` succeed (`src/farmbench/engine/scheduler/index.ts:1253-1350`).
+- Progress posts fuel/wear/ledger costs only for `result.progressed` orders (`index.ts:2462-2500`), which are exactly the bound-and-worked ones.
+- Operator hours are recorded against the absolute day (`recordOperatorHoursWorked`, `index.ts:1520-1535`), so the daily band is settlement-visible.
+- Pauses are persisted status writes (`pauseWorkOrder`, `work-orders.ts:799-822`) and are surfaced in the observation (`carryoverObservation`, `observe.ts:3130-3160`).
 
-## Trace
+## What is not proven here
 
-For dispatch and tool paths, source shows an illegal operator cannot be written into a binding. The Night resume plan is the exception (finding F14-1) - it can bind an operator without the daylight/work-window gate - so the claim "only qualified, non-fatigued, daylight operators in settled work" is not fully established. Qualification and fatigue still hold there, because `applyResumeDecisionPlan` calls `operatorQualifiedForOperation`.
+- No fixed-seed 365-day run was executed in this batch; the claim that a whole season settles with only legal bindings is **not re-probed**. It rests on the call graph above.
+- The ordering of systems (scheduler before machinery, `systems.ts:171-181`) means a repair resume happens after the scheduler in the same tick; this is covered in the paused-TTL audit, not re-probed here.
 
-A fixed-seed year would settle these into the work-order list and replay deterministically (canonical hash + golden/reference checks, `README.md:3,47`), but this audit did not execute it and cannot report realized counts.
+## Verdict
 
-This stage is partially functional.
+The gates are functional and observable, not cosmetic. The open items are the owner-gate asymmetry (F2), the stale owner-eligibility claims in docs (F1), the coarse daylight readout (F3) and the phase-length prefilter (F4).

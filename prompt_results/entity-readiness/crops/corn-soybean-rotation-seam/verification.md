@@ -1,45 +1,40 @@
-# Verification – corn/soybean rotation seam
+# Verification - corn -> soybean rotation seam
 
 ## Method
 
-Source-first audit. I read the prompt in full, grepped `lat.md` for rotation/carry-over sections, then located every named symbol with `grep` and checked its production callers before grading. No `bun test`, no full check chain, no model provider, no `lat` CLI (not installed), no runtime probe.
+Source-first audit of the current tree per the prompt contract:
 
-## Sources read
+1. Read the relevant non-test `lat.md/` sections (`crops.md` crop quality/rotation memory, `land-water.md` crop history and rotation, `nutrient-herd-detail.md` timing and retention, `plan-prompts.md` crop entities, `entity-readiness-implementation.md`).
+2. Traced the public tool surface (`plant_field` and harvest completion in `src/farmbench/tools/registry-work-order-planting.ts`) -> handler -> engine helpers -> scheduler -> persisted `FieldState` -> observation -> invariants.
+3. Read exact source: `src/farmbench/engine/field-history.ts` (whole), `src/farmbench/engine/yield.ts:30-90,325-390`, `src/farmbench/engine/crop-nutrients.ts:220-420`, `src/farmbench/engine/nutrient-demand.ts:510-560`, `src/farmbench/engine/crop-completion-harvest.ts:140-175,580-700`, `src/farmbench/engine/crop-completion.ts:1490-1570`, `src/farmbench/engine/crop-operations.ts:1470-1500`, `src/farmbench/engine/crop-zone-commit.ts:200-300,610-640`, `src/farmbench/engine/crop-quality.ts:1635-1700`, `src/farmbench/engine/state/field-state.ts:115-170,430-445`, `src/farmbench/engine/state/invariants-extra.ts:2130-2200`, `src/farmbench/tools/registry-work-order-planting.ts:1440-1490`, `src/farmbench/tools/registry-work-orders.ts:120-145`, `src/farmbench/engine/observe-views.ts:2500-2530`, `src/farmbench/catalog/data/crops/soybean.json`.
 
-- Prompt: `prompts/plan-prompt/crops-18-corn-soybean-rotation-seam.md`
-- Source: `engine/field-history.ts`, `engine/crop-quality.ts`, `engine/yield.ts`, `engine/crop-nutrients.ts`, `engine/nutrient-demand.ts`, `engine/crop-completion-harvest.ts`, `engine/crop-completion.ts`, `engine/crop-zones.ts`, `engine/agronomy.ts`, `engine/timing-curves.ts`, `tools/registry-work-order-planting.ts`, `engine/state/invariants.ts`, `engine/ledger.ts`, `catalog/data/crops/soybean.json`, `catalog/data/crops/corn.json`
-- Docs: `lat.md/crops.md` (rotation memory section)
+## Persona / evidence parameters
 
-## Evidence classes used
+| Parameter | Value |
+|---|---|
+| Seed | 42 (recorded; not executed) |
+| Ruleset | `realism_v1` (`src/farmbench/runner/run-provenance.ts:67`) |
+| Opening scenario | `standard` (`src/farmbench/runner/difficulty.ts:44`) |
+| Horizon | 365 days |
+| Runtime probe | **not re-probed** |
 
-- **source-verified** – read directly in current source.
-- **committed-artifact** – none relied upon.
-- **runtime-probed** – none.
-- **historical** – prior prompt caveats (CS-01/CS-02/CS-03), treated as dated.
+## Evidence classes
 
-## Unverified claims
+All material claims are **source-verified**; the double-count and saturation statements are source-derived arithmetic.
 
-- That corn→soy→corn is economically positive and durable across two full cycles.
-- Whether growth-time fixation and the harvest residue credit double-count soybean N (SEAM-01).
-- Exact multi-season soil N trajectory.
+## Stale prior caveat
 
-## Probes not performed
+The batch prompt's "remaining caveat" says CS-01 is "continuous-corn 5/10/15% penalty has no live harvest caller". That is **not reproducible**: `harvestedYield` is called with the rotation context from the harvest settlement (`src/farmbench/engine/crop-completion-harvest.ts:604-609`) and `continuousCornYieldFactor` is reached through `continuousCornFactorForHistory` (`src/farmbench/engine/yield.ts:64-70`). The continuous-corn ladder is live. CS-01 in this report is assigned to the separate dead establishment-quality path.
 
-- No `bun test`, no check chain, no model provider, no public-dispatcher probe, no `lat` CLI, no `lat check`.
+## Query log (read/grep only)
 
-## Prior items checked
+`withFieldHistory`, `withFieldHistoryOncePerCropYear`, `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance`, `plantingRotationQuality`, `withPlantingHistoryQuality`, `initialQuality`, `continuousCornYieldFactor`, `consecutiveCornSeasons`, `continuousCornFactorForHistory`, `harvestedYield`, `settleCropNutrientsAtHarvest`, `cropNitrogenFixationFraction`, `legumeNCreditForCrop`, `nitrogen_credit_lb_ac`, `ROTATION_INTERVAL_YEARS`, `rotationPolicy`.
 
-- **CS-01** (continuous-corn penalty has no live harvest caller) – **resolved in current source**: `crop-completion-harvest.ts:603-608` passes rotation context to `harvestedYield` (`yield.ts:75-90`).
-- **CS-02** (no absolute legume bonus) – still a design gap: the bonus is a relative interval/consecutive penalty and a +2% predecessor credit, not an absolute soybean establishment bonus.
-- **CS-03** (dedupe helper has no external caller) – `withFieldHistoryOncePerCropYear` has live callers at `crop-completion.ts:1562` and `crop-operations.ts:1438`; the once-per-year guard `hasHistoryRecordForCropYear` is used at `crop-completion-harvest.ts:159`. The "no external caller" caveat is stale for these helpers, though `plantingRotationQuality` remains dead (SEAM-02).
-- "`withFieldHistory` bounds history to four rows" – confirmed (`field-history.ts:23-40`).
-- "`FINAL_PLANTING_DAYS` merges canonical RMA profiles" – confirmed (`timing-curves.ts:940-980`).
+## Not verified
 
-## Enhancement pass
+- Any runtime replay of corn -> soybean -> corn -> soybean, actual yield outcomes, or profitability.
+- Whether a normal agent discovers `rotationPolicy: 'strict'`.
 
-Re-verification against the current tree on 2026-12-08. No runtime probe was authorised or performed.
+## Counts
 
-- **What was re-verified:** all three findings. SEAM-01: `settleCropNutrientsAtHarvest` still special-cases only `alfalfa` for fixation (`crop-nutrients.ts:346-347`), while the soybean residue credit is still applied separately (`crop-completion-harvest.ts:621-640`). SEAM-02: `plantingRotationQuality`/`withPlantingHistoryQuality` still have no caller outside `field-history.ts` (`:644`, `:669`). SEAM-03: `harvestedYield` still prices continuous corn when rotation context is supplied (`yield.ts:62-86`) and harvest still supplies it (`crop-completion-harvest.ts:603-608`), so the prompt caveat is indeed stale.
-- **What could not be re-verified:** whether growth-time fixation and the residue credit double-count soybean N (still needs a fixed-seed multi-season run or an invariant test); all runtime and economic outcomes.
-- **Queries used:** `grep plantingRotationQuality|withPlantingHistoryQuality`, direct reads of `crop-nutrients.ts:330-413`, `crop-completion-harvest.ts:595-649` and `yield.ts:45-94`.
-- **Evidence classes:** source-verified for every disposition; none runtime-probed.
+Critical 0, High 1, Medium 0, Low 2. Overall **Partially functional**; economics **not established**.

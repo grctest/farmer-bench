@@ -1,23 +1,54 @@
 # Gate 2 — Immediate and stateful
 
-**Verdict: pass.**
+First damage changes persisted state and the observation reads that same truth. Evidence class: **source-verified**.
 
-The first damage changes persisted state and the observation reads that same truth.
+## Trace tuples
 
-| Field | Trace |
+### O-WD withdrawal
+
+| Field | Value |
 |---|---|
-| Public tool/action and schema | domain action tools; `get_observation` |
-| Registration/availability predicate | `#availableToolsForState` |
-| Handler | `invokeTool` |
-| Engine mutation | domain engine writes (e.g. `machinery-system.ts`, `sprayer-hygiene.ts`, `livestock-health.ts`) |
-| Scheduler/Night caller | Night damage passes |
-| Persisted state | the written entity field |
-| Observation/alert | `buildObservation` derives the alert from the persisted field |
-| Recovery action | named enabling tool |
-| Buyer/disposal gate | sale gate reads the same field |
-| Ledger/NAV settlement | posting tied to the same event |
-| Exact source symbol | `src/farmbench/engine/observe.ts#buildObservation`, `#observationDelta` |
-| Evidence class | source-verified |
+| Public tool | `manage_livestock treat` |
+| Handler | `registry-livestock-husbandry.ts` |
+| Engine mutation | treatment row + per-head `withdrawalUntilDay` |
+| Observation | herd detail `withdrawal` from `herdWithdrawalClocks`; alert enabling tool `manage_livestock action:treat` |
+| Persisted state | `HerdState.treatments[]`, individuals |
+| Recovery | wait; no tool shortens |
+| Sale gate | `saleGateForHerd` / `livestockSaleGate` |
+| Ledger / NAV | veterinary debit / cash credit |
+| Exact symbol | `livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining` |
 
-Notes: alerts are derived from state, not from a separate mutable alert store, so
-they cannot disagree with settlement about the damage.
+### O-FORCED forced window
+
+| Field | Value |
+|---|---|
+| Handler | `src/farmbench/engine/scoring.ts#forcedWindowDeadline` |
+| Engine mutation | none (read-only observability) |
+| Observation | published in `buildObservation` (`observe.ts:3591`) as a deadline with severity `high` when a terminal reason exists |
+| Persisted state | derived from finance counters and NAV; nothing written |
+| Recovery | `sell_spot` (the advertised tool) and other sales |
+| Exact symbol | `scoring.ts:1859-1906` |
+
+### O-TRUNC truncation
+
+| Field | Value |
+|---|---|
+| Handler | `providers/prompt.ts#buildDayPrompt` trim steps |
+| Engine mutation | none |
+| Observation window | `PromptWindow` reports `alertsDropped`, `criticalAlertsDropped`, `droppedCriticalAlertIds`, `droppedDeadlineAlertIds`, `droppedCriticalEnablingTools`, `unobservableCriticalAlerts`, `truncated` |
+| Floor | `truncatePromptToFloor` re-injects critical alerts, enabling tools, nearest deadlines |
+| Exact symbol | `prompt.ts:375-481, 689-943` |
+
+### O-OBS observability transform
+
+| Field | Value |
+|---|---|
+| Handler | `runner/observability.ts#applyObservability` |
+| Engine mutation | none (pure copy) |
+| Effects | `noisy`: scaled field/herd readings + ambiguous alert; `delayed`: current-day notices/postings/events withheld and active alerts filtered; `missing`: 20% of fields/herds/work orders/notices dropped with corrected counts |
+| Disclosure | `observability.notes[]` |
+| Exact symbol | `observability.ts:185-275` |
+
+## Verdict
+
+Gate 2 passes: each disclosure derives from persisted state and each transform is a pure copy with a disclosed report key.

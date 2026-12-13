@@ -1,114 +1,176 @@
-# Findings and fixes — seasonal-predation farmer
+# Findings and fixes - seasonal predation
 
-Severity-ranked with exact file/symbol fixes.
+Fresh source-only audit. Every finding is source-verified at file/symbol level
+in the current tree. No runtime probe, dispatcher probe or live model provider
+was run (RULES.md), so no finding claims a runtime outcome. Carried items were
+re-checked against current source.
 
-## Summary
+Summary: **1 High, 4 Medium, 3 Low**.
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 7 |
+## P30-H1 - A predation kill removes head but not book value or a write-off
 
-Enhanced counts after the enhancement pass (original: Medium 2, Low 3). M1 was downgraded to Low and NEW-01..NEW-04 were added; see the summary at the end.
+- Severity: High
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/predation.ts#advancePredationNight` kill branch
+  (`968-990`); `src/farmbench/engine/livestock.ts#createLivestockSystem`
+  (`554-570`, write-down only for its own tick losses);
+  `src/farmbench/engine/livestock-value.ts#livestockWriteOffEntries`;
+  `src/farmbench/engine/systems.ts` (`194` livestock vs `204` labor, with
+  `labor-system.ts:552` calling the predation pass)
+- Why: the Night predation pass runs after the livestock tick in the same
+  Night. The kill branch sets `head: remaining` but never touches `valueCents`
+  and posts no ledger entry. The next tick's `headLost` compares already-reduced
+  head, so it never catches up. `livestockNavValueCents` keeps the dead
+  animal's value; a later sale removes all remaining value as sale book value,
+  turning the kill into sales margin instead of a loss.
+- Exact fix: in the kill branch, remove head and value together
+  (`removeHeadAndValue(updated, head)`), accumulate the removed value, and post
+  `livestockWriteOffEntries(removedValueCents)` through `postLedgerEntry` with
+  the returned ledger, or persist a `pendingPredationWriteOffCents` the next
+  livestock tick settles. Do not touch the injury branch.
+- Regression, positive: a herd with 10 head and `valueCents: 100_000` suffers a
+  Night kill; afterwards head is 9, value 90_000, and a 10_000-cent
+  `losses`/`livestock` pair posts; NAV and the balance sheet fall by 10_000.
+- Regression, negative: an injury-only or stress-only Night leaves
+  `valueCents` and the ledger byte-identical, and a herd with no predation seam
+  is unchanged.
 
-## Medium
+## P30-M1 - The risk readout is phase-dependent, not the nightly probability
 
-M1 is kept in this section for continuity but was re-graded to Low in the enhancement pass; the current Medium findings are M2 and NEW-01.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/predation.ts#predationRisk` (`372-438`, draw at
+  `384-390`); readout at `predationRiskView` (`668`) with `state.clock`; Night
+  draw in `#advancePredationNight` (`925`)
+- Why: the per-predator draw is keyed on `clock.phase`, and pressure is
+  `0.7 + draw * 0.6`. A morning observation draws a different value than the
+  Night pass, so the displayed band can be up to about 2x off the probability
+  actually drawn that night for the same herd and day.
+- Exact fix: make the draw phase-independent (fixed coordinate such as
+  `'night'`, or year/day only), or have the view synthesize a Night clock.
+- Regression, positive: for a fixed seed, herd and day, the morning risk read
+  equals the probability used by that Night's draw.
+- Regression, negative: controls/guardian/bedding still reduce the displayed
+  value, and different days still give different bands.
 
-### M1 (Medium -> Low) — Two divergent risk projections
+## P30-M2 - Two `predationRiskBand` readouts disagree
 
-- **Where:** `src/farmbench/tools/registry/foundation.ts` (`predationRiskBand`, derived from `herd.predation.events.length`) vs `src/farmbench/engine/predation.ts#predationRiskView` / `#predationRisk` (modelled forward probability).
-- **Problem:** The observation band is retrospective (past events) while the tool reports forward risk. Before any loss, observation says `low` during peak season; the two can invert after several lucky events. An agent planning on observation under-guards.
-- **Fix:** Make `predationRiskBand` call `predationRisk(seed, herd, clock, state)` and band on `nightlyRiskPct` (e.g. `<1% low, <5% medium, else high`), and include `daysToPeak`. Keep the realized-event count as a separate `predationHistory` field, not the risk band. Add a unit test that a peak-season herd with no events is not `low`.
-- **Correction (enhancement pass):** The *herd observation* half is now resolved: `src/farmbench/engine/observe-views.ts:2657-2669` derives `predationRiskBand` from `predationRiskView(...).nightlyRiskPct` (>=2 high, >=1 medium) and publishes `daysToPeak` plus `historicalEvents` separately, exactly as the fix proposed. The remaining divergence is only in the `manage_livestock` herd-status readout: `src/farmbench/tools/registry/foundation.ts:638-643` still bands on `herd.predation?.events.length` (>=3 high, >=1 medium, else low), so an unregistered herd (which `fox_raid` can still hit) and a peak-season herd with no events both read `low` there. Severity lowered because the primary observation path the original finding cited is fixed and the residual is one secondary readout.
-- **Improved fix:** Reuse `predationRiskView` in `herdStatus` instead of re-deriving a band (one authority, same cut points), and return an explicit `unregistered`/`none` band rather than `low` for herds without a predation seam, because `applyFoxRaid` applies to unregistered ranging poultry. Keep `historicalEvents` as its own field. Regression: peak-season registered herd with zero events is not `low`; an unregistered ranging layer flock is not reported `low`; `manage_livestock` and `manage_predation action=risk` agree for every registered herd; the payload shape for other herds is unchanged.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/observe-views.ts` (`3658`, model band, high
+  >= 2%, medium >= 1%) versus `src/farmbench/tools/registry/foundation.ts#herdStatus`
+  (`667-672`, event-count band, >= 3 high, >= 1 medium)
+- Why: the same field name carries different meanings. A herd at 2.5% model
+  risk with no history shows `high` in `get_observation` but `low` in
+  `get_herd_status`; a fully controlled herd with three historical events shows
+  `high` in `get_herd_status` but `low` in `get_observation`.
+- Exact fix: in `get_herd_status`, derive the band from `predationRiskView` (or
+  the `predationRiskBand` helper) and publish `historicalEvents` as its own
+  field.
+- Regression, positive: a herd with three past events but zero current risk
+  reports the low/current band in both tools while `historicalEvents` is 3.
+- Regression, negative: a herd without a predation seam emits neither band nor
+  history fields.
 
-### M2 — Realised loss is not attributed in observation
+## P30-M3 - Hygiene credit for disease introduction is floored at 1
 
-- **Where:** `src/farmbench/engine/predation.ts#advancePredationNight` (event records `head`/`kind` only); herd observation in `src/farmbench/engine/observe.ts`.
-- **Problem:** The agent can see events but not head or value lost, so the cost of inaction is invisible without diffing head manually.
-- **Fix:** Accumulate `seasonHeadLost` and `seasonValueLostCents` on `HerdPredationState` (using herd NAV per head at event time) and surface them on the herd observation and in `manage_predation action: 'status'`. Also raise the event ledger entry's severity in `predationAlerts`.
-- **Re-verified:** `src/farmbench/engine/predation.ts:726-737` still records only `head`/`kind` per event; grep for `seasonHeadLost|seasonValueLost|valueLostCents` in `src/farmbench` returns nothing, and `src/farmbench/engine/observe-views.ts:2667-2668` exposes only `daysToPeak` and `historicalEvents`. (source-verified)
-- **Fix assessment:** Valid as written, but it creates a second authority for head lost (the event list already stores `head` per kill). Prefer deriving the totals from `events` and adding per-event `valueCents` captured at kill time; if a running total is persisted instead, add it to `assertPredationState` bounds (`src/farmbench/engine/state/invariants-livestock.ts:181-247`). Regression: a herd with two historical kills reports the same season total before and after a save/load; a fresh herd reports 0; no total exceeds herd value at the time of the kills.
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/predation.ts#predationIntroductionMultiplier`
+  (`1056-1077`) -> `src/farmbench/engine/livestock-tick.ts` (`1110-1140`) ->
+  `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (`294`)
+- Why: clean bedding, zero pests, no carcasses and render disposal can produce
+  a multiplier below 1, but the disease path clamps it with
+  `Math.max(1, input.introductionMultiplier ?? 1)`. Hygiene can therefore only
+  increase disease risk (up to 2x), never reduce it - half the promised
+  predator/hygiene-to-disease feedback is inert.
+- Exact fix: clamp only the neighbour-pressure product at 1 and apply the
+  hygiene multiplier in `[0.75, 2]` directly:
+  `annualRisk * clamp(hygieneMultiplier, 0.75, 2)`.
+- Regression, positive: two otherwise identical herds, one with bedding 100 /
+  pests 0 / render and one at baseline, give a lower annual risk for the clean
+  herd.
+- Regression, negative: a neglected herd (bedding 40, pests 8, uncollected
+  carcasses) still gets a multiplier above 1 and higher risk, and a herd
+  without a seam stays byte-identical.
 
-## Low
+## P30-M4 - The event cap permanently disables Night predation
 
-### L1 — Predation Night pass owned by the labor system
+- Severity: Medium
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/predation.ts#MAX_PREDATION_EVENTS` (`118`) and
+  `#advancePredationNight` (`922-924`); validation cap in
+  `src/farmbench/engine/state/invariants-livestock.ts#assertPredationState`
+- Why: events are never pruned or reset per year. Once a long-lived herd
+  records 24 events, the Night pass skips it forever, while `predationRiskView`
+  keeps advertising live risk. The economic and narrative consequence silently
+  stops.
+- Exact fix: keep a rolling window
+  (`events: [...current.events, event].slice(-MAX_PREDATION_EVENTS)`) or prune
+  events older than the current year before the cap check; the invariant cap
+  can stay.
+- Regression, positive: a herd with 24 events records a 25th and the oldest is
+  dropped, so the draw stays live.
+- Regression, negative: below the cap, event order and ids are unchanged.
 
-- **Where:** `src/farmbench/engine/labor-system.ts` (`advancePredationNight(next, seed)`).
-- **Problem:** Ownership is surprising and fragile; disabling/reordering labor silently stops predation.
-- **Fix:** Invoke `advancePredationNight` from the livestock (or a dedicated predation) system in `CANONICAL_SYSTEM_ORDER`, or document the labor ownership explicitly in `lat.md/livestock-systems.md`.
-- **Re-verified:** `src/farmbench/engine/labor-system.ts:505` still calls `advancePredationNight(next, seed)` inside `runNightDomainPasses`. (source-verified) Note `lat.md/machinery-labor.md` already documents that all nightly domain passes are collected in this shared helper, so the ownership is documented; the fragility is that the pass is absent from `CANONICAL_SYSTEM_ORDER` (`src/farmbench/engine/tick.ts:33-50`).
+## P30-L1 - Realized loss is persisted but never published
 
-### L2 — Two parallel predation models with inconsistent species coverage
+- Severity: Low
+- Evidence class: source-verified
+- Where: computed at `src/farmbench/engine/livestock-tick.ts` (`846-876`) and
+  persisted at `1754-1756` (`predationLossCents`, `realizedLossCents`,
+  `thermalFactor`); no reader in `src/farmbench` (only the notice message at
+  `916-927`)
+- Why: the agent gets one transient notice but no queryable attribution, and
+  non-Night ticks overwrite the fields with 0, so a morning read cannot see
+  last night's loss.
+- Exact fix: publish the fields in `get_herd_status` and the herd observation
+  block, and only overwrite them on Night ticks (carry the last Night value
+  otherwise).
+- Regression, positive: after a Night with a fox raid the status shows the
+  attributed cents until the next Night.
+- Regression, negative: a Night with no loss shows 0 and a herd without a seam
+  shows no fields.
 
-- **Where:** `src/farmbench/engine/livestock-tick-helpers.ts#applyFoxRaid` (poultry-only, `fox_raid` event) vs `src/farmbench/engine/predation.ts#advancePredationNight` (any registered herd).
-- **Problem:** Controls bought for one model do not reduce risk in the other; species coverage differs.
-- **Fix:** Route the `fox_raid` event through `predationRisk` (e.g. multiply risk for the event) instead of a separate take-share path, or make `applyFoxRaid` honour installed predator controls and document the split.
-- **Re-verified:** `src/farmbench/engine/livestock-tick-helpers.ts:32-78` still only checks species `layer`/`broiler`, `housing === 'range'` and `predatorProofed`; it never reads `herd.predation.controls` or `guardianHerdIds`. `FOX_RAID_TAKE_SHARE` is `0.03` (`src/farmbench/engine/housing-grazing.ts:288`). (source-verified)
-- **Improved fix:** Do not simply route `fox_raid` through `predationRisk` in addition to `advancePredationNight`: a registered herd would then pay two independent predation draws on the same night. Make the two paths mutually exclusive per herd (if `herd.predation !== undefined`, fold the fox raid into the predation event draw or skip `applyFoxRaid`), and have the unregistered fox path honour the same `predatorProofed`/housing gates it already uses plus the shared control helper. Regression: a registered herd with `electric_fence` loses no extra head to a `fox_raid` night; an unregistered ranged flock keeps its 3% raid; confined flocks remain untouched; no herd loses head twice in one night. This fix touches `applyFoxRaid`, which the poultry reports also depend on, so coordinate it with the poultry ownership of `FOX_RAID_TAKE_SHARE`.
+## P30-L2 - `recordedKillHead` can never observe the predation pass
 
-### L3 — `daysToPeak` not wrapped to next year
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/livestock-tick.ts` (`846-858`); system order
+  `src/farmbench/engine/systems.ts` (`194`/`204`);
+  `src/farmbench/engine/labor-system.ts` (`552`)
+- Why: the tick counts kill events stamped with today's day, but today's
+  predation events are written later in the same tick by the labor Night pass,
+  so the count is always zero. It is dead reconciliation code, and the
+  attributed predation loss covers only fox raids.
+- Exact fix: move attribution into `advancePredationNight`, or read events
+  stamped with the previous day's ordinal in the tick.
+- Regression, positive: a kill on day N appears in the attributed loss read on
+  day N+1.
+- Regression, negative: no events gives zero attribution.
 
-- **Where:** `src/farmbench/engine/predation.ts#predationRiskView` (`daysToPeak: profile.peakDay - state.clock.day`).
-- **Problem:** Negative after the peak, misleading in the off-season.
-- **Fix:** `const raw = profile.peakDay - state.clock.day; const daysToPeak = ((raw % 365) + 365) % 365;`.
-- **Re-verified:** `src/farmbench/engine/predation.ts:466` still computes `daysToPeak: profile.peakDay - state.clock.day`. (source-verified) The same unwrapped value is republished at `src/farmbench/engine/observe-views.ts:2667`, so the fix should be applied once in `predationRiskView`. Regression: day 100 with a fox peak at 90 reports 355 (next peak), not -10; day 90 reports 0.
+## P30-L3 - Duplicate identical controls stack without a guard
 
-## New findings (enhancement pass)
+- Severity: Low
+- Evidence class: source-verified
+- Where: `src/farmbench/engine/predation.ts#installPredatorControl`
+  (`703-753`, no uniqueness check) and efficacy combination (`406-413`,
+  `1 - (1 - e)^n`)
+- Why: installing `electric_fence` eight times costs 280,000 cents and drives
+  control reduction to ~99.98%, with no removal path; the record cap then
+  blocks other control types.
+- Exact fix: reject an already-present `controlId` with `ALREADY_INSTALLED`
+  (charging nothing), or cap the combined reduction per control type; add a
+  removal action.
+- Regression, positive: a second `electric_fence` install returns
+  `ALREADY_INSTALLED` and charges nothing.
+- Regression, negative: installing a different control (e.g. `lighting`) still
+  stacks multiplicatively.
 
-### NEW-01 [Medium] — `HERD_ATTRITION` realized-loss notice re-counts every historical kill each night
+## Prior-run reconciliation
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/livestock-tick.ts:845-853` (`recordedKillHead`), `:911-925` (notice).
-- **Why:** `recordedKillHead` sums `event.head` over *all* retained kill events in `herd.predation.events` (up to the 24-event cap) and adds that to tonight's fox loss every Night. After one kill, every subsequent night reports the same past kill again as "realized loss", and once the event cap is reached the phantom number is permanent. The notice is agent-visible and is the only attributed predation-loss readout, so it systematically overstates predation cost and can mislead control decisions. It does not post money (verified: `realizedLossCents` is only used in the notice and returned on the herd), so this is a misleading-readout defect, not a ledger error.
-- **Fix:** Compute tonight's predation loss from tonight's event only: compare the event slice appended this tick (or diff `events.length` before/after) instead of summing history; or store a per-event `settledYearIndex/settledDay` and filter to `clock.yearIndex/day`. Regression: positive - one kill on day 10 yields a non-zero notice on day 10 and zero predation component on day 11 unless another event fires; negative - a herd with 5 historical kills and no new event reports predation 0 while the heat/parasite components are unchanged.
-
-### NEW-02 [Low] — Hygiene-overdue alert is not year-aware
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/predation.ts:899-909`; `lastHygieneDay` is a bare day-of-year (`src/farmbench/engine/state/herd-state.ts:394`, written at `predation.ts:597`).
-- **Why:** `const overdue = state.clock.day - current.lastHygieneDay - 14` compares day-of-year values across a year boundary. If the last hygiene round was on day 350, then on year+1 day 5 the expression is `5 - 350 - 14 = -359`, so the alert stays silent until day 365 of the next year (nearly a full year), even though 20 days have elapsed. Bedding/pest alerts still fire independently, but the dedicated overdue nudge is effectively lost around every year boundary.
-- **Fix:** Persist `lastHygieneYearIndex` alongside `lastHygieneDay` (or store an absolute ordinal) and diff absolute ordinals. Regression: positive - hygiene on year 0 day 350 raises "20 days overdue" on year 1 day 5; negative - hygiene today raises no alert and same-year behaviour is unchanged.
-
-### NEW-03 [Low] — Fox-raid losses bypass the death-movement ledger
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/livestock-tick-helpers.ts:49-50` (`applyFoxRaid` reduces head) and `src/farmbench/engine/livestock-tick.ts:1810-1821` (`deaths = headAfterFox - updated.head`).
-- **Why:** `headAfterFox` is already net of the fox take before the overnight death movement is computed, so foxes remove head without any `death` movement. The predation seam records its kills as death movements (`src/farmbench/engine/predation.ts:742-751`), and the code comment says death bookkeeping is unconditional so carcasses stay visible to the disposal clock. Fox-taken poultry therefore never feed `deadStockDisposalGate` or the carcass-attractant term, and the movement ledger under-reports losses for unregistered ranged flocks.
-- **Fix:** Record the fox take as a `death` movement (or a distinct `predation` movement that the disposal gate counts) before applying `headAfterFox`, reusing `appendHerdMovement`. Regression: positive - a fox raid on a ranged layer flock appends one death movement of the taken head and the disposal gate sees it; negative - a confined flock and a proofed flock append nothing, and the `HERD_ATTRITION` head delta is unchanged.
-
-### NEW-04 [Low] — Paid hygiene round can leave more pests than it found
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/predation.ts:590-597` (`checkBarnHygiene`).
-- **Why:** `pestCount: Math.max(0, Math.floor(pestDraw * 6))` is a fresh seeded uniform, not a reduction of the current count. A barn with 0 pests can be charged for a hygiene round and end with up to 5, which then raises the `predation:pests` alert and the disease-introduction multiplier (`predation.ts:890-898`, `:831-841`). This is already described in `stage-4-housing-hygiene.md` but was missing from this register. Impact is bounded (each pest adds 1% to disease introduction), so Low rather than the stage's Medium.
-- **Fix:** Make the round monotone: `pestCount: Math.max(0, Math.min(current.pestCount ?? 0, Math.floor(pestDraw * 6)))` or `Math.max(0, (current.pestCount ?? 0) - 2 - floor(pestDraw*2))`. Regression: positive - a 5-pest barn ends with 0-3 after a round; negative - bedding is still restored to 95, the care ledger is still posted, and a 0-pest barn cannot gain pests from cleaning.
-
-## Enhancement pass summary
-
-- M1 - **Corrected** (Medium -> Low): observation band fixed in `observe-views.ts:2657-2669`; residual event-count band at `foundation.ts:638-643`.
-- M2 - **Confirmed** (Medium): no season head/value attribution in source.
-- L1 - **Confirmed** (Low): pass still owned by `labor-system.ts:505`.
-- L2 - **Confirmed** (Low): `applyFoxRaid` still disjoint from the predation seam.
-- L3 - **Confirmed** (Low): `daysToPeak` still unwrapped.
-- NEW-01..NEW-04 - **New**, as above.
-- Invalidated: none. Superseded: none. Needs-runtime: none for these findings; the profit counterfactual remains runtime-not-re-probed (see verification.md).
-
-<!-- closure-pass:start -->
-## Closure pass
-
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| M1 | Low | OPEN | `foundation.ts:667-672` still bands `predationRiskBand` on `herd.predation.events.length`; the observation band is modelled but this secondary readout diverges. No register fix. |
-| M2 | Medium | OPEN | `predation.ts:726-737` still records only `head`/`kind` per event; no season head/value attribution in source. No register fix. |
-| L1 | Low | BY-DESIGN | `lat.md/machinery-labor.md` (Labor): all nightly domain passes, including predation, are collected in the shared helper and run on owner-only farms; implemented at `labor-system.ts:486-505`. |
-| L2 | Low | OPEN | `livestock-tick-helpers.ts:32-78` fox path still reads only species/housing/`predatorProofed`, never predation controls or guardians. No register fix. |
-| L3 | Low | OPEN | `predation.ts:466` still computes `daysToPeak: profile.peakDay - state.clock.day` without wrapping. No register fix. |
-| NEW-01 | Medium | OPEN | `livestock-tick.ts:845-853` still sums every retained kill event into each night's `predationLossCents`. No register fix. |
-| NEW-02 | Low | OPEN | `predation.ts:899-909` still diffs bare day-of-year `lastHygieneDay` (`herd-state.ts:394`), silent across a year boundary. No register fix. |
-| NEW-03 | Low | OPEN | `livestock-tick-helpers.ts:49-50` removes fox head before `livestock-tick.ts:1810` computes `deaths`, so no death movement is appended. No register fix. |
-| NEW-04 | Low | OPEN | `predation.ts:590-596` still overwrites `pestCount` with a fresh seeded draw instead of reducing the current count. No register fix. |
-<!-- closure-pass:end -->
+The earlier run's eight findings were re-checked: P30-H1 and P30-M1 to P30-M4
+and P30-L1 to P30-L3 all still reproduce. The prompt's "resolved" note is
+accurate for the seasonal band (both the Night draw and the readout consume
+`PREDATOR_PROFILES` season) and for movement records on kills, but the kill
+value settlement and the two divergent risk projections remain open.

@@ -1,41 +1,48 @@
 # Findings and fixes
 
-No Critical or High findings. The bearing-age and refuge seams are honest; the fish price fallback is the material gap.
+Ranked by severity. Evidence class for every finding: **source-verified** (direct file reads). Runtime not re-probed. No finding changes NAV or the score formula by itself.
 
-## F-52-1 - Medium - Fish price keeps an engine fallback for a catalog-governed constant
+Summary: Critical 0 / High 0 / Medium 2 / Low 3.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/animal-enterprises.ts#fishProvisionalPrice` (`:80-107`), `#FISH_CENTS_PER_LB` (`:64`).
-- Why: `lat.md/marketing-channels.md:151` says the catalog is the single runtime authority, and the row exists at `src/farmbench/catalog/provisional.ts:829`. Yet if the row is missing or invalid, the function returns the hard-coded 500 c/lb instead of refusing. A convenient number silently survives the removal of its authority, which is the exact failure the product-boundary probe looks for.
-- Exact fix: delete the `FISH_CENTS_PER_LB` fallback branch; when the `fish-cents-per-lb` row is absent or invalid, return a typed unavailable result (for example `{ code: 'CATALOG_UNAVAILABLE', constantId }`) and have `sell_fish`/harvest map it to a specific tool code. Keep the constant only as a test fixture if needed, not as a runtime default. Update `marketing-channels.md:151` in the same change.
-- Positive regression scenario: remove the catalog row in a test; `fishProvisionalPrice()` refuses with `CATALOG_UNAVAILABLE` and no cash moves.
-- Negative regression scenario: with the row present, price is 500 and `source === 'catalog'`; sale proceeds are unchanged.
-- Correction (enhancement pass): the fallback is real, but the "docs say the catalog is the single runtime authority" premise is wrong. `lat.md/marketing-channels.md:149` says "The fish price has one catalog-backed authority in a normal run, with the engine fallback used only when no valid provisional row resolves", and `:151` explicitly describes returning `FISH_CENTS_PER_LB` (500 c/lb) tagged `source: 'provisional'`. This is a probe-requirement violation (no fallback for a catalog-governed price), not a doc/code mismatch. Fix is valid as written but must also rewrite that documented paragraph, and the comment at `animal-enterprises.ts:66-70` ("used only until the catalog entry lands") is now stale because the row has landed (`catalog/provisional.ts:829`).
-- Re-verified: `src/farmbench/engine/animal-enterprises.ts:86-106` (source-verified); catalog row `src/farmbench/catalog/provisional.ts:829`; doc `lat.md/marketing-channels.md:149-151`.
+## F-52-1 - Medium - Fish price still has an engine fallback and a public constant
 
-## F-52-2 - Low - No fixed-cost calibration seam and no explicit refusal
+- Files/symbols: `src/farmbench/engine/animal-enterprises.ts#FISH_CENTS_PER_LB` (64), `#fishProvisionalPrice` (80-107); `src/farmbench/public/engine.ts:930`; `src/farmbench/catalog/provisional.ts` `fish-cents-per-lb` (827-836).
+- Why: the catalog is declared the single price authority, yet a missing or unparseable catalog entry silently returns 500 cents/lb with `source: 'provisional'`. A catalog recalibration or removal would be ignored with no error, and external callers can read the engine constant directly.
+- Exact fix: delete `FISH_CENTS_PER_LB` from the engine (and from `public/engine.ts`), and make `fishProvisionalPrice` throw a typed `RangeError`/`FarmBenchError` (or return an explicit unavailable code consumed by `sellFish`) when the catalog entry is absent or invalid. Keep the value only in `PROVISIONAL_REGISTER`.
+- Positive scenario: removing the catalog entry makes fish pricing fail loudly, not at 500.
+- Negative scenario: with the catalog entry present, the quoted price and settlement are unchanged.
 
-- Evidence class: source-verified (absence).
-- File/symbol: `src/farmbench/engine/` (no `fixedCost` symbol).
-- Why: the probe asks for a fixed-cost calibration; nothing exists. No invented number is returned (good), but there is no named tool or `NOT_IMPLEMENTED` response to make the absence legible. `tool-codes.ts` already publishes `NOT_IMPLEMENTED` (`:351`) and `UNSUPPORTED` (`:474`).
-- Exact fix: document the seam as a product decision in a surviving design doc and, if a read tool is the intended interface, return `{ code: 'NOT_IMPLEMENTED', data: { seam: 'fixed-cost-calibration' } }`.
-- Positive regression scenario: request returns `NOT_IMPLEMENTED`, not a number.
-- Negative regression scenario: unrelated cost tools keep their current outputs.
-- Re-verified: no `fixedCost|fixed_cost|FIXED_COST` match under `src/farmbench` (grep, source-verified); `NOT_IMPLEMENTED` at `src/farmbench/tools/tool-codes.ts:351`, `UNSUPPORTED` at `:474`. Fix is valid as written.
+## F-52-2 - Medium - Refuge gate trusts a maximum attested acreage, not planted refuge
 
-## F-52-3 - Medium - Prompt cites two design docs that do not exist
+- Files/symbols: `src/farmbench/engine/input-market.ts#persistedRefugeAcres` (1206-1243), `#refugeOrderGate` (1250-1330); consumers `input-market.ts:635-651`, `src/farmbench/tools/registry-work-order-planting.ts:1556-1595`, `src/farmbench/tools/registry/inputs.ts:326-330`.
+- Why: acreage is taken as the maximum over `specialtyIdentity` on lots, scheduled items and all fields. One identity attesting `refugeAcres == refugeTotalAcres` satisfies the 20% rule for every order and planting of that product, whether or not refuge was planted. The docs describe this as the "planted refuge share" (`input-market.ts:324-330`, `lat.md/tools.md:51`).
+- Exact fix: derive refuge from planted state (fields/lots carrying a refuge designation and their acres) rather than a caller-persisted maximum; or, if attestation is intended, rename it (`attestedRefugeAcres`), cap it by the field's actual planted acres, disclose it in `refugeTerms`, and update the docs to say "attested".
+- Positive scenario: an attestation with no matching refuge planting does not unlock ordering.
+- Negative scenario: a genuinely planted 20% refuge passes.
 
-- Evidence class: source-verified.
-- File/symbol: `lat.md/v6-remediation.md#Product-decision boundaries`, `lat.md/agent-readiness.md#Final remediation pass`.
-- Why: neither file is present in `lat.md/`. The surviving relevant docs are `lat.md/crops.md#Orchard and perennial husbandry`, `lat.md/design-decisions.md#Evidence over claims`, `lat.md/marketing-channels.md` and `lat.md/scoring.md#NAV and outcomes`.
-- Exact fix: repoint the prompt/test spec to the surviving sections or restore the documents if they were removed by mistake.
-- Positive regression scenario: every cited section resolves.
-- Negative regression scenario: an invalid section still fails resolution.
-- Re-verified: `lat.md/` contains neither `v6-remediation.md` nor `agent-readiness.md` (glob of `lat.md/*.md`, source-verified). Fix is valid as written; repointing is preferable to restoring unless the prompt is meant to be frozen.
+## F-52-3 - Low - Multi-year perennial profile values are unregistered plan estimates
 
-## New findings (enhancement pass)
+- Files/symbols: `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (113-200), `#FAST_BEARING_PERENNIAL_PROVISIONAL` (202-214); `src/farmbench/catalog/provisional.ts`; `lat.md/crops.md:103-105`.
+- Why: only strawberry has a provisional register entry and disclosure. Apple/grape/peach/cherry bearing ages (4/3/3/5), establishment costs, yield-at-bearing and prices are plain constants that drive the bearing gate, horizon payback alert and NAV. They are disclosed by `get_perennial_profiles`, but not registered as unverified constants, so an agent sees them as settled facts.
+- Exact fix: register each multi-year profile's bearing age, yield and price as provisional constants (or one `perennial-multi-year-profile` entry) and attach the same `provisional` disclosure to every profile, not only strawberry.
+- Positive scenario: every profile reports its evidence status.
+- Negative scenario: a sourced profile drops the provisional tag.
 
-None. All four probe seams were re-read (`perennial-blocks.ts:85-171,178-185,864,1354`; `animal-enterprises.ts:64,86-106`; `input-market.ts:1250-1330`; `specialty-contracts.ts:416-431`; `tool-codes.ts:351,474`) and no additional invented constant or silent-success path was found beyond F-52-1.
+## F-52-4 - Low - `yearsToBearing` has two meanings in the agent-facing surface
+
+- Files/symbols: `src/farmbench/tools/registry/perennial-blocks.ts#get_perennial_profiles` (line 498: full `profile.bearingAgeYears`), `#get_perennial_status` (538-541: remaining years), `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` (1557: remaining years).
+- Why: the same field name reports total years-to-bearing in the profile catalog and remaining years in block status. An agent comparing them can mis-plan care or harvest.
+- Exact fix: rename the profile field to `bearingAgeYears` (it already is the age) and keep `yearsToBearing` for remaining years only; or label both explicitly (`bearingAgeYearsTotal`, `yearsRemainingToBearing`).
+- Positive scenario: the two readouts are unambiguous.
+- Negative scenario: no numeric behavior changes.
+
+## F-52-5 - Low - One global provisional harvest-cost rate with no per-crop calibration
+
+- Files/symbols: `src/farmbench/engine/crop-valuation.ts#PROVISIONAL_HARVEST_COST_RATE` (5-15); call sites `src/farmbench/engine/crop-completion.ts:1150-1155`, `src/farmbench/engine/crop-zones.ts:465-471`, `src/farmbench/tools/registry/profit-levers.ts:50-56`.
+- Why: a single 20% of reference price is applied to every crop and region as harvest cost. It is honestly documented and deliberately not tuned, but it is a calibration placeholder presented in tool arithmetic without a per-crop provenance field.
+- Exact fix: move the rate into catalog economics per crop (with a provisional band and source-register entry), or surface `harvestCostBasis: 'provisional-20pct'` alongside the computed value so callers can tell it is uncalibrated.
+- Positive scenario: each crop's harvest-cost basis is traceable.
+- Negative scenario: the default 20% keeps current numbers bit-identical.
 
 ## Summary
 
@@ -44,14 +51,6 @@ None. All four probe seams were re-read (`perennial-blocks.ts:85-171,178-185,864
 | Critical | 0 |
 | High | 0 |
 | Medium | 2 |
-| Low | 1 |
+| Low | 3 |
 
-## Enhancement pass summary
-
-| ID | Severity | Disposition | Reason |
-| --- | --- | --- | --- |
-| F-52-1 | Medium | Corrected | Fallback confirmed at `animal-enterprises.ts:86-106`; the "docs say single authority" premise is wrong (`marketing-channels.md:149-151` documents it). |
-| F-52-2 | Low | Confirmed | No fixed-cost symbol exists; `NOT_IMPLEMENTED`/`UNSUPPORTED` codes exist at `tool-codes.ts:351,474`. |
-| F-52-3 | Medium | Confirmed | `lat.md/v6-remediation.md` and `lat.md/agent-readiness.md` are absent. |
-
-Counts: confirmed 2, corrected 1, invalidated 0, new 0. All evidence is source-verified; runtime was not re-probed (seed 42, current ruleset, "standard diversified farm", 365-day horizon).
+Fix collisions: F-52-1 touches the fish engine, public barrel and catalog register; F-52-2 touches refuge derivation and two tool paths; F-52-3 and F-52-4 touch the perennial registry/tool view and could land together; F-52-5 touches catalog economics and three call sites.

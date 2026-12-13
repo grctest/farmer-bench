@@ -1,34 +1,20 @@
-# Stage 1: Orientation
+# Stage 1 - Orientation
 
-Fixed setup: seed 42, `realism_v1`, standard diversified farm opening, 365-day horizon. Runtime: **not re-probed**.
+Grounding before hay work: eligible crops, windrows/lots, cure advice, weather and levers. Evidence **source-verified**; runtime not re-probed.
 
-Goal: read eligible crop/storage bands, current windrows/lots, cure advice, alerts and capacity prerequisites.
+Audit header: ruleset `realism_v1`, canonical standard opening, 365-day horizon, fixed seed 1 designated, no run executed.
 
 ## Evidence matrix
 
-| Gate | Public surface | Source symbol (file:line) | Evidence | Status |
-| --- | --- | --- | --- | --- |
-| Exposed | `manage_forage action=status` | `registry-work-order-forage.ts:38`, status branch `261-372` | source-verified | pass |
-| Exposed | `get_field_status` | `observability.ts:460` | source-verified | pass |
-| Exposed | `get_weather_forecast` | `observe.ts:496` | source-verified | pass |
-| Exposed | `get_profit_levers` | `profit-levers.ts:21` | source-verified | pass |
-| Effective | crop bands | `FORAGE_CROPS` (`forage.ts:80`), exported `registry-work-order-forage.ts:349-358` | source-verified | pass |
-| Effective | storage bands | `FORAGE_STORAGE` (`forage-constants.ts:7`), exported `360-367` | source-verified | pass |
-| Effective | cover days | `forageCoverDays` (`forage.ts:1462`) used `registry-work-order-forage.ts:333` | source-verified | pass |
+| Tool / action | Registration | Availability | Handler behaviour | Evidence | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `manage_forage action=status` | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` (order 25, `field_work`, phase `M/A/E`) | always advertised | Reads the forage seam: windrows, stored lots, cover days and budget from persisted state | `forageToolEntries`; `src/farmbench/engine/forage.ts#forageCoverDays` | Functional read |
+| `get_field_status` | `src/farmbench/tools/registry/observability.ts:500` (`observe`, `*`) | always advertised | Per-field stand, soil and history projection | `#observabilityToolEntries` | Functional read |
+| `get_weather_forecast` | `src/farmbench/tools/registry/observe.ts:496` (`observe`, `*`) | always advertised | Seeded forecast with a published skill band, used for curing/work-window decisions | `#observeToolEntries`; `lat.md/weather.md` | Functional read |
+| `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21` | always advertised | Read-only lever list with prerequisite tools | `#profitLeversToolEntries` | Functional read |
 
-## Per-stage trace
+## Notes
 
-- **Tool/schema:** one `manage_forage` entry (`registry-work-order-forage.ts:38`) with actions `schedule|test|budget|status`.
-- **Registration/availability:** field_work domain, phase `M/A/E` (`registry-work-order-forage.ts:41`).
-- **Handler:** the status branch projects windrows, lots, cut window, pending tests, emergency feed lots, budget and alerts (`261-372`).
-- **Engine mutation:** none for `status`.
-- **Scheduler/Night caller:** none for `status`.
-- **Persisted state/invariants:** reads `forageFor(state)` (`262`), validated by `assertForageState` (`invariants-extra.ts:1408`).
-- **Observation/alert:** moisture-band advice and alerts are included per windrow (`285-300`, `347`).
-- **Ledger/NAV:** available kg and cover days are read; stored lots are ordinary inventory rows.
-- **Source symbol:** `forageCoverDays` (`forage.ts:1462`).
-- **Evidence class:** source-verified.
-
-## Result
-
-The orientation surface exposes the actual crop/storage bands and current windrows/lots. No defect in the traced scope. Not re-probed at runtime.
+- `manage_forage` is the single forage entry; there is no shadow `mow`/`bale` tool (source-verified: one entry in `forageToolEntries`).
+- Orientation is read-only; none of these tools mutates state (source-verified handlers).
+- The eligible crop set is small: `FORAGE_CROPS` contains `alfalfa` and `cover_mix` only (`forage.ts:80-103`), so orientation should not assume a broad hay-crop list.

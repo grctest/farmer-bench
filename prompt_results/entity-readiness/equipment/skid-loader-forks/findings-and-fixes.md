@@ -1,94 +1,68 @@
-# Findings and fixes — skid loader pallet forks
+# Findings and fixes - skid loader pallet forks
 
-Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
-365 days. Runtime not re-probed.
+Fresh source audit. Ids are this run's. Severity per the prompt rubric.
 
-## FRK-02 (Medium) Attachment is functionally redundant with the base loader
+## EQ-C1 - Critical - Construct condition gain is not priced by work performed
 
-- Evidence class: source-verified.
-- Exact symbols: `ATTACHMENT_CONSTRUCT_SUITABILITY`
-  (`application-constraints.ts:1993-2000`): `skid_loader` is suitable for
-  `['grade','dig','lift','carry']`, `skid_loader_forks` only `['lift','carry']`.
-- Re-verified: `application-constraints.ts:1996-1999` (source-verified) - the
-  base `skid_loader` row still grants lift/carry at `:1999`, so the forks add no
-  capability the base loader lacks; the catalog `suitableConstructTasks` rows
-  (`equipment.json:432`, `:519`) agree with the table.
-- Why it matters: the base loader already lifts and carries, so the 165000¢
-  forks add no capability.
-- Exact fix: remove `skid_loader` from the suitability map (or restrict it) so
-  material handling requires the forks.
-- Positive regression: a `lift` order with only the base loader is refused;
-  binding the forks succeeds.
-- Negative regression: a `grade` order with the forks is still refused.
+- Evidence: `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+  accepts any `acres` in `(0, field.acres]`;
+  `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`
+  grants the full `#CONSTRUCT_CONDITION_GAIN_PCT` (10) without reading acres,
+  hours or materials; `src/farmbench/tools/registry/structures.ts#sell_structure`
+  cashes the condition-scaled resale.
+- Fix: scale the gain by completed work or charge proportional materials; keep
+  NAV and the sale quote on one basis.
+- Regression (positive): a full-field construct with a delivered loader raises
+  barn condition by 10 and posts the matching cost.
+- Regression (negative): a 0.1-acre construct cannot raise condition by 10 or
+  net a positive construct-then-sell cash gain.
 
-## FRK-03 (Medium, Needs-runtime) Configure-before-bind friction
+## EQ-H1 - High - Forks suitability/overload/operator gate unreachable
 
-- Evidence class: historical (post-remediation note; not re-probed).
-- Exact symbols: `configure_machine` (`machinery-configure.ts:37`),
-  activation gate (`machine-capability.ts:111`).
-- Re-verified (source-verified, partial): the activation gate is now
-  `src/farmbench/engine/scheduler/machine-capability.ts:111`
-  (`machineCapabilityVerdict`); `activate_work_order` reads an explicit
-  `attachmentId`/`attachment_id` binding (`registry-work-order-activation.ts:1268-1275`)
-  and stamps it through `checkMachineConfigure` (`:1482-1510`), while the rendered
-  prompt signature still advertises only `['id','machineId','operatorId']`
-  (`providers/prompt.ts:187`). Whether the closed fallback schema admits the
-  attachment key cannot be settled from source without the dispatcher, so the
-  original evidence class is kept. The old path `engine/machine-capability.ts`
-  is stale.
-- Why it matters: an order started before configuration is refused at
-  activation, costing extra days.
-- Exact fix: carry the intended attachment on `start_work_order` and
-  auto-configure at activation, or refuse at start with a `configure_machine`
-  next step.
-- Positive regression: start-with-attachment then activate succeeds.
-- Negative regression: activate without a configured attachment returns a
-  specific code naming `configure_machine`.
+- Evidence: `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
+  runs the loader gate only for `constructEffect?.subTask !== undefined`
+  (line 440); `src/farmbench/engine/scheduler/work-orders.ts:365` declares
+  `subTask` with no writer; `actualLoadT` (line 652) has no caller.
+- Fix: stamp validated `subTask`/`actualLoadT` from `start_work_order` in
+  `src/farmbench/tools/registry-work-orders.ts`.
+- Regression (positive): `subTask: 'lift'` with forks records `loaderDiagnostics`.
+- Regression (negative): `subTask: 'grade'` with forks is refused
+  `WRONG_ATTACHMENT`.
 
-## FRK-04 (Medium) Construction economics are not evidenced
+## EQ-H2 - High - Construct capability checked against the whole catalog
 
-- Evidence class: committed-artifact / arithmetic.
-- Exact symbols: provenance `estimate/low` (`equipment.json:520-523`);
-  `applyStructureConstruction` uplift (`infrastructure-assets.ts:1508`).
-- Re-verified: `equipment.json:520-523` still reads `estimate`/`low`;
-  `applyStructureConstruction` is at `infrastructure-assets.ts:1439` with the
-  resale `uplift` computed at `:1508` (source-verified).
-- Why it matters: nothing calibrated compares handling value with the 165000¢
-  price, fuel and service.
-- Exact fix: calibrate a per-sub-task construction value and add a fixed-seed
-  benchmark.
-- Positive regression: a seeded year with the forks shows positive net value.
-- Negative regression: idle forks show negative net value.
+- Evidence: `machineCapabilityVerdict` builds `fleetCaps` from every catalog row
+  (lines ~365-375), so any bound machine passes `construct`.
+- Fix: require the bound machine/attachment capability.
+- Regression (positive): loader + forks binds.
+- Regression (negative): bare utility tractor refused `NO_CAPABLE_EQUIPMENT`.
 
-## FRK-01 (Low) Attachment has no fuel tank of its own
+## EQ-M1 - Medium - Unowned attachment label satisfies configuration/scoping
 
-- Evidence class: source-verified.
-- Exact symbols: `equipment.json:509`, `:525`;
-  `defaultFuelCapacityL` (`machinery.ts:1448`).
-- Re-verified: `equipment.json:509` (`fuel_l_per_hour: null`) and `:525`
-  (`fuel_capacity_l: null`); `defaultFuelCapacityL` is at `machinery.ts:1440`
-  with the `loader: 70` case at `:1448-1449` (source-verified).
-- Why it matters: fuel is debited from the loader power unit, not the forks;
-  the prompt's 70 L / 5 L/h attachment claim is not source-verified.
-- Exact fix: document the implement-burns-via-power-unit rule, or give the
-  forks a tank if they are meant to be self-powered.
-- Positive regression: the loader tank drains on a forks job.
-- Negative regression: the forks row has no independent tank.
+- Evidence: `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
+  stamps the id without ownership; `machineCapabilityVerdict` matches
+  `requiredAttachmentId` against it without a fleet record. Explicit
+  `attachmentId` at activation is ownership-checked
+  (`src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding`).
+- Fix: require an owned record or mark the stamp preview-only.
+- Regression (positive): owned forks configure.
+- Regression (negative): unowned forks + scoped order refused with `buy_machine`.
 
-## No High or Critical finding
+## EQ-M2 - Medium - Loader attachments receive a phantom 70 L tank
 
-The catalog entry, construct gate, idempotent completion, wear, repair, sale
-and NAV are live in current source.
+- Evidence: `src/farmbench/tools/registry/machinery.ts#loaderFuelStamp` +
+  `src/farmbench/engine/machinery.ts#defaultFuelCapacityL('loader') = 70`,
+  though the catalog row is `fuel_capacity_l: null`; fuel draw is power-unit-only
+  in `src/farmbench/engine/machinery-system.ts#createMachinerySystem`.
+- Fix: stamp a tank only from a positive catalog capacity.
+- Regression (positive): loader refuels and starts in winter.
+- Regression (negative): forks `refuel` refused and no fuel-based cold-start risk.
 
-## Enhancement pass summary
+## EQ-L1 - Low - Observation omits hours, service due and attachment state
 
-| ID | Disposition |
-|---|---|
-| FRK-01 | Confirmed (Low) - `equipment.json:509,525`; `machinery.ts:1440-1455` |
-| FRK-02 | Confirmed (Medium) - `application-constraints.ts:1996-1999` |
-| FRK-03 | Needs-runtime - path corrected to `engine/scheduler/machine-capability.ts:111`; activation now accepts an explicit attachment binding (`registry-work-order-activation.ts:1268-1275`, `:1482-1510`) |
-| FRK-04 | Confirmed (Medium) - `equipment.json:520-523`; `infrastructure-assets.ts:1439,1508` |
-| New | None established from source |
-
-Counts: confirmed 3, corrected 1 (FRK-03 path/scope), invalidated 0, new 0.
-Runtime not re-probed; economics not established.
+- Evidence: `src/farmbench/engine/observe-views.ts#projectInfrastructureView`
+  omits `engineHours`, `hoursUntilService`, `serviceDue`, `attachmentId`,
+  `configure`; `get_machinery_status` publishes them.
+- Fix: add them and `enablingTool: 'schedule_maintenance'` when overdue.
+- Regression (positive): overdue forks show `serviceDue: true` with the tool.
+- Regression (negative): serviced forks show none.

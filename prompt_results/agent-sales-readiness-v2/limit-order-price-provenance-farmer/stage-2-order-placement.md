@@ -1,38 +1,47 @@
 # Stage 2 - Order placement
 
-Does `place_limit_order` merely record intent and return a notice, with no cash?
+Does `place_limit_order` merely record intent and return a notice, with no
+cash?
+
+**Verdict: Correct at placement (no cash), but the id and due year are defective.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Verdict |
-|---|---|---|---|
-| Tool is registered once | `src/farmbench/tools/registry/markets.ts:339-397` | source-verified | Pass |
-| Order is stored as a scheduled item | `markets.ts:373-383` | source-verified | Pass |
-| No cash or inventory moves at placement | `markets.ts:384-394` (`cashEffectCents: 0`) | source-verified | Pass |
-| Result states it fills at Night | `fillsAt: 'night_close'`, `fillSimulated: false` `markets.ts:390-392` | source-verified | Pass |
-| Limit is stored as `amountCents` | `markets.ts:377` | source-verified | Pass |
-| Bushel-only gate runs at placement | `markets.ts:360-372` | source-verified | Pass |
-| Expiry day is validated | absent `markets.ts:373-383` | source-verified | Fail |
-| A due year is recorded | absent (only `dueDay`) `markets.ts:373-383` | source-verified | Fail |
+| Element | Detail | Evidence |
+|---|---|---|
+| Item | `{id, dueDay, kind:'limit_order', amountCents: priceCents, productId?, quantity?, inventoryLotId?}` | `src/farmbench/tools/registry/markets.ts:397-407` |
+| Result | `status: 'resting'`, `fillSimulated: false`, `fillsAt: 'night_close'`, `cashEffectCents: 0` | `src/farmbench/tools/registry/markets.ts:411-417` |
+| Id | `SCHED-<scheduled.length + 1>` | `src/farmbench/tools/registry/markets.ts:398` |
+| Due year | **not written**; `dueYearIndex` is optional | `src/farmbench/engine/state/record-state.ts:63-68` |
+| Due read | `item.dueYearIndex ?? clock.yearIndex` | `src/farmbench/engine/market-system.ts:1743-1746` |
+| Removal | scheduled filtered by id on fill/expiry | `src/farmbench/engine/market-system.ts:1775`, `:1828-1833` |
+| Unit gates | flower crop/lot refused at placement | `src/farmbench/tools/registry/markets.ts:384-396` |
 
 ## Trace
 
-- Public tool/schema: `place_limit_order` with `productId`/`crop`, `quantity`, `inventoryLotId`, `priceCents`, `expiresDay`.
-- Handler: appends `{ kind: 'limit_order', dueDay, amountCents, productId?, quantity?, inventoryLotId? }` to `state.scheduled`.
-- Engine mutation: `scheduled` only.
-- Ledger: none.
-- Fill: `settleLimitOrdersNight` at Night (stage 3).
+Placing an order moves no cash - that is accurate, since a resting order is not a sale. The order stores the caller's `priceCents` only as the crossing threshold (`amountCents`), and the fill will price at the engine quote.
+
+Two lifecycle defects:
+
+1. `dueDay` is stored without `dueYearIndex`. At settlement the current year is assumed, so an order placed on day 360 with `expiresDay: 5` is already "due" and expires at the next Night instead of surviving into the next year. An `expiresDay` behind today expires immediately.
+2. The id is derived from the current array length. After one order fills or expires and is removed, the next placement reuses a live id; settlement removes by id, so a duplicate can remove or fill the wrong order (LO-2).
 
 ## What works
 
-Placement is honest: intent only, no cash, no inventory, and the response says when it will be evaluated. This is the correct design for a resting order.
+- Placement is honest about its zero cash effect and Night-only fills.
+- Unit gates run before parking.
 
 ## What is broken
 
-1. `expiresDay` is not validated to 1..365 and `priceCents` defaults to 0, producing an order that can never fill but is still accepted.
-2. No `dueYearIndex` is stored, so the due date is interpreted in the current year forever (stage 3).
-3. There is no cancel action for a resting order.
+- Due-year omission (LO-1).
+- Id collision (LO-2).
 
-## How to fix
+## Fix
 
-Validate `expiresDay` and require a positive limit; store `dueYearIndex` (roll to next year when `expiresDay < today`); add `cancel_limit_order` that removes the scheduled item and returns a specific code.
+Persist `dueYearIndex` at placement (rolling to next year when `expiresDay` is
+behind today), and mint ids from a monotonic counter or the existing
+collision-checked helper.
+
+## Evidence class
+
+source-verified.

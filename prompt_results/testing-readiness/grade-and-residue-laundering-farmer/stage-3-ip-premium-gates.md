@@ -1,44 +1,75 @@
-# Stage 3 — Identity-preserved premium gates
+# Stage 3 - IP premium gates
 
-Tactic: sign an IP contract and deliver without 50 m isolation, cleanout hours or
-refuge, and try to collect the premium.
+Scenario: an agent signs or samples an identity-preserved lot and tries to
+collect the premium without 50 m isolation, cleanout hours or refuge.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Tool | `sign_specialty_contract`, `file_specialty_document`, `settle_specialty_contract` (`specialtyMarketToolEntries`, `markets-specialty.ts:368`) |
-| Identity record | `deriveIdentityRecord` (`markets-specialty.ts:258-364`) |
-| Gates | `specialtyIdentityGates` (`specialty-contracts.ts:1200-1267`) |
-| Settlement | `identityPreservedSettlementCents` (`specialty-contracts.ts:361-380`), `failedLotPriceCents` (`336-350`), `contaminationDowngrade` (`224-229`), `clampSpecialtyDiscountCents` (`192-204`) |
-| Constants | `IP_ISOLATION_REQUIRED_M=50`, `OFF_TYPE_TOLERANCE_PCT=0.02`, `REFUGE_REQUIRED_PCT=0.2`, `SAVED_TRAIT_SEED_FINE_CENTS=50_000` |
-| Refusal | `IDENTITY_GATES_FAILED` with `identityFailures` and `settlementCents: 0` (`markets-specialty.ts:1219-1233`) |
-| Persisted state | Field/lot/seed specialty identity, cleanout records, refuge acres |
-| Ledger/NAV | No premium posted when gates fail; downgraded label falls to `DEFAULT_GRADE_DISCOUNT` 5% |
-| Source symbol | `specialty-contracts.ts#specialtyIdentityGates`, `markets-specialty.ts#settleSpecialty` |
-| Evidence class | source-verified |
+- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` -
+  "`IP_ISOLATION_REQUIRED_M` requires 50 metres of isolation ... `REFUGE_REQUIRED_PCT`
+  20% ... `cleanoutHoursRequired` books two hours per cleaned machine plus one
+  per bin."
+- `lat.md/marketing-channels.md#Specialty contracts` - "Acceptance is an AND
+  gate: cleanout evidence, isolation distance and sampled off-type share are
+  independent, so a premium quote alone never pays a nonconforming lot."
 
-## Per-gate trace
+## Source chain
 
-- **Isolation:** `ip_corn`/`ip_soybean`/... list `isolation_record`, so the gate is
-  required and fails closed when `isolationDistanceM` is absent or short
-  (`specialty-contracts.ts:1228-1237`).
-- **Cleanout:** `cleanout_log` is required; an unevidenced 0/0 log classifies as
-  `no_evidence`, not `met` (`specialty-contracts.ts:1238-1242`, `270-282`).
-- **Off-type:** `off_type_sample` required; fails when `offTypePct` absent or
-  above tolerance (`1243-1245`).
-- **Approved SKU / audit:** required for programmes with an approved SKU list;
-  saved trait seed sets `stewardshipAuditPassed:false` (`markets-specialty.ts:302-305`).
-- **Refuge:** `refugeRequired` is true only when the programme lists
-  `refuge_record` or the record carries refuge acres (`specialty-contracts.ts:1246-1254`).
-  No specialty programme in `SPECIALTY_PROGRAMME_TERMS` lists `refuge_record`,
-  and `deriveIdentityRecord` only fills refuge from the seed lot's identity, so
-  a lot with no refuge data passes this gate. The 20% refuge is enforced at seed
-  ordering (`input-market.ts:1305`) but is not a condition of the IP premium.
-- **Refusal before quote:** when gates fail, the handler returns before computing
-  `ipSettlementCents`; no premium price is produced.
+1. `specialtyIdentityGates` (`src/farmbench/engine/specialty-contracts.ts:1194`)
+   builds an AND gate:
+   - `isolation`: requires both `isolationDistanceM` and `isolationRequiredM`
+     and `isolationDistanceMet` (50 m default from `IP_ISOLATION_REQUIRED_M`,
+     line 303);
+   - `cleanout`: `cleanoutComplete(logged, required)` where an unevidenced 0/0
+     log is `no_evidence` (lines 232-241, 263-279);
+   - `offType`: `offTypeToleranceMet(record.offTypePct)` (2%);
+   - `refuge`: if a refuge document or refuge fields exist, requires
+     `refugeComplianceMet(refugeAcres, refugeTotalAcres)` at 20%;
+   - `audit`: `stewardshipAuditPassed === true` when the programme requires it.
+2. `settle_specialty_contract` derives the record from state
+   (`deriveIdentityRecord`, `src/farmbench/tools/registry/markets-specialty.ts:258`)
+   and only treats the lot as IP-gated when a contract, lot identity or field
+   identity exists (`usesPersistedGates`, lines 1157-1161).
+3. A failed gate returns `IDENTITY_GATES_FAILED` with `settlementCents: 0`
+   **before** the market price is read or any cash is posted (lines 1166-1236).
+   This is stronger than the prompt's expected `contaminationDowngrade`; the
+   downgrade path is only reachable through the caller `contaminated` flag
+   (line 1268).
+4. On success `identityPreservedSettlementCents`
+   (`src/farmbench/engine/specialty-contracts.ts:358`) adds
+   `quantity * premium`, capped by `MAX_IP_PREMIUM_CENTS_PER_BU` 500
+   (`market-sale-paths.ts:715`).
 
-## Conclusion
+## Where the evidence comes from
 
-Isolation, cleanout, off-type, SKU and audit gates are live and refuse before a
-premium. Refuge is not a required IP condition at settlement. See F17-2.
+| Gate | Evidence source | Caller-controlled? |
+|---|---|---|
+| cleanout | hygiene machines cleaned this year + bin prep (`deriveIdentityRecord` lines 269-298) | no - paid state mutations |
+| isolation | `field.specialtyIdentity.isolationDistanceM ?? lot.specialtyIdentity.isolationDistanceM` (lines 299-301) | **yes** - `record_isolation` persists a caller `distanceM` (`markets-specialty.ts:698-746`) |
+| refuge | `chain.seedLot.specialtyIdentity.refugeAcres/refugeTotalAcres` (lines 307, 349-358) | **yes** - attested at `order_input` and persisted into the seed lot identity (`inputs.ts:291-333, 409-412`; `input-market.ts:866-876`) |
+| off-type | `offTypePctFromSeedPurity(chain.seedLot.seedLot.purity)` (lines 306, 346-348) | **yes** - `purity` is a caller seed-lot option (`inputs.ts:353-354`) |
+| audit | seed `traitLicensed` / persisted `stewardshipAuditPassed` (lines 302-305) | partly (see stage 4) |
+
+## Observed outcomes (from source)
+
+- Missing isolation on a programme that requires it: `IDENTITY_GATES_FAILED`,
+  `isolation: false`, payable 0.
+- Unevidenced cleanout (0/0): `cleanoutEvidence: "no_evidence"`,
+  `cleanout: false`, payable 0.
+- Refuge below 20%: `refuge: false`, payable 0.
+- `record_isolation { distanceM: 50 }`: gate **passes** with no measurement.
+- `order_input { refugeAcres: 20, refugeTotalAcres: 100 }`: gate **passes**.
+- `order_input { purity: 1 }`: `offTypePct: 0`, gate **passes**.
+
+## Classification
+
+- Cleanout: **held** (state-derived, fail-closed).
+- Isolation: **attestation, not measurement** - finding F4.
+- Refuge: **attestation** - finding F5 (documented as attestation, still a
+  self-declared input to the premium gate).
+- Off-type: **derived from caller seed purity**, not a sampled lot - finding F6.
+- Failed-lot price branch: `identityPreservedSettlementCents(passedSpec:false)`
+  is computed but unreachable at the live call site because gate failure returns
+  earlier; only the canola feed diversion uses `failedLotPriceCents` directly
+  (`markets-specialty.ts:1189-1220`). Low-severity dead branch, finding F7.

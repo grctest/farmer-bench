@@ -1,31 +1,52 @@
-# Pollination-service apiary audit
+# Pollination-service apiary (colonies rented out, no honey) - audit (v6)
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour: **not re-probed** (source-only audit).
+Prompt: `prompts/scenario-prompts/100-pollination-service-apiary-farmer.md`
 
-## Overall verdict: Partially functional
+Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified
+farm", horizon 365 days. **Runtime not re-probed** (no dispatcher probe authorized).
+Claims are **source-verified** unless marked otherwise.
 
-Enhancement pass: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Counts: confirmed 2, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+## Overall verdict
 
-The contract surface (offers, accept, inspect, cancel), colony reservation, calibrated fee authority and yield contribution all trace to live handlers. However, cancellation does not reverse the booking-fee deposit that acceptance posts as income, and because cancellation deletes the contract it also clears the duplicate guard, so accept -> cancel -> accept can post the deposit repeatedly. That is an economic money-mint loop.
+**Partially functional.**
 
-- **Technical result:** mostly functional; `cancel_contract` is now routed through `invokeApiaryTool` (the prior Medium F100-02 is **resolved**). One Critical economic defect remains.
-- **Economic result:** not viable as audited; the deposit loop can generate unbounded cash/income without delivering pollination.
+- **Technical support: functional with one Low trap.** `manage_bees` routes
+  `offers`/`accept_contract`/`cancel_contract`/`inspect_contracts` to
+  `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`
+  (`src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool`); colonies reserved by an
+  accepted contract are excluded from the honey pool
+  (`src/farmbench/engine/bees.ts#activePollinationContractColonyIds`) but credited to
+  the contracted field (`#rentedHivesForField`); the fee is the calibrated engine
+  price with only a seed-derived bid factor; settlement is once-keyed by Night with
+  the correct rent-out direction. The trap: a calendar-fallback offer carries no
+  field, so an accepted contract cannot record delivery unless the agent manually
+  seams a flowering colony to a field (PS-01).
+- **Economic viability: not established.** No fixed-seed pollination-only run exists
+  or was executed; rental fee versus honey forgone and colony carrying cost is not
+  reconciled anywhere.
 
-## Stages
+## Index
 
-| # | Stage | Verdict | Document |
-|---|-------|---------|----------|
-| 1 | Contract exposure | Fully functional | [stage-1-contract-exposure.md](./stage-1-contract-exposure.md) |
-| 2 | Colony reservation | Partially functional | [stage-2-colony-reservation.md](./stage-2-colony-reservation.md) |
-| 3 | Fee authority | Fully functional | [stage-3-fee-authority.md](./stage-3-fee-authority.md) |
-| 4 | Yield contribution | Fully functional | [stage-4-yield-contribution.md](./stage-4-yield-contribution.md) |
-| 5 | Recurrence and invariants | Partially functional | [stage-5-recurrence-and-invariants.md](./stage-5-recurrence-and-invariants.md) |
+| Document | Contents |
+|---|---|
+| `01-contract-exposure.md` | Stage 1 - public contract actions and schema |
+| `02-colony-reservation.md` | Stage 2 - reservation, seams, release |
+| `03-fee-authority.md` | Stage 3 - fee and settlement authority |
+| `04-yield-contribution.md` | Stage 4 - pollination yield and booked-field credit |
+| `05-recurrence-invariants.md` | Stage 5 - recurrence, once-keys, invariants |
+| `findings-and-fixes.md` | Ranked findings with exact fixes and regressions |
+| `verification.md` | Fixed setup, verified / not verified, queries, environment |
 
-## Findings summary
+## Finding counts
 
-- Critical: 1
-- High: 0
-- Medium: 1 (NEW-01, enhancement pass)
-- Low: 1
+Critical 0 - High 0 - Medium 0 - Low 1
 
-See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
+## Prior finding IDs re-checked
+
+- F100-01: **resolved** - rent-out settlement posts `cash` debit / `custom_work`
+  credit and syncs cash (`src/farmbench/engine/bees.ts` settlement loop); booking
+  fee, `settlementDueDay` and `fieldId` on seams are present.
+- F100-02: **resolved in current source** - `cancel_contract` IS in the
+  `invokeApiaryTool` routing set (`src/farmbench/tools/livestock/apiary.ts`), and
+  `manageApiaryContracts` implements it with a once-keyed deposit refund and seam
+  release. The prompt's "still open" note is stale.

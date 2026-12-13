@@ -1,55 +1,42 @@
-# Heat-dome-extreme farmer — agentic readiness audit
+# Heat-dome-extreme farmer - audit index
 
-Audit of whether a **catalogued multi-day heat dome** works end-to-end through
-FarmBench's public tool surface over a full 365-day season: trigger bands,
-return intervals, impact bands, compounding and settlement.
+Lens: a catalogued multi-day heat dome (trigger bands, return intervals, impact bands) end to end through the public tool surface over a 365-day season. Workspace: `/workspace/farmer-bench`, current tree. Prompt: `prompts/environmental-prompts/13-heat-dome-extreme-farmer.md`.
 
-Persona: an AI agent playing one seeded season, reading the climate/event
-outlook, knowing the dome's trigger bands and return interval, and staging
-planting so sensitive flowering windows avoid the heat. Edge = surviving and
-exploiting the extreme, not fertility, irrigation hardware or marketing.
+Evidence discipline: source-only audit. No app run, dispatcher probe, test suite or model provider was used. Every "works"/"broken" claim below is source-verified (`file:line` via symbol) or read from a committed artifact; runtime behavior is marked **not re-probed**.
 
-## Design references
+## Overall verdict
 
-- `lat.md/events-markets.md` — Events, Event magnitude and breadth.
-- `lat.md/weather.md` — Daily weather, Climate regimes, Calibrated extremes.
-- `lat.md/validity.md` — Publication gates, calibration bands.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — event/observation tools.
+**Partial.** The dome is catalogued, observable, publicly armable, and its flowering impact reaches the daily quality product. But the dome has no physical heat footprint (`tMaxUpliftC` is publish-only), its severity band never scales the applied loss, duplicate dome records stack, the livestock/apiary bands are dead, and there is no settled dome-versus-baseline profit evidence. The calibrated 1-in-6 figure is an *arming* rate, not the realized event rate.
 
-## Stage documents
+## What works
 
-| # | Stage | Document |
-|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) |
-| 2 | Catalog and probability | [02-catalog-and-probability.md](02-catalog-and-probability.md) |
-| 3 | Trigger | [03-trigger.md](03-trigger.md) |
-| 4 | Impact bands | [04-impact-bands.md](04-impact-bands.md) |
-| 5 | Compounding | [05-compounding.md](05-compounding.md) |
-| 6 | Settlement | [06-settlement.md](06-settlement.md) |
-| 7 | Profit | [07-profit.md](07-profit.md) |
+- Catalog entry and return interval: `heat_dome` is in `events.json` at `annual_probability` 0.1667 and `CALIBRATED_EXTREMES` publishes a 1-in-6 return interval (`calibrated-weather.ts#extremeAnnualProbability` = 1/6).
+- Public arming: `arm_disaster_campaign` with `eventId: heat_dome` stages a dome on a future day through `events.ts#armCatalogEvent` (no retainer for the single-event path).
+- Observable before impact: `get_extreme_outlook` publishes enabled/armed/streak/trigger and, on request, the declared-vs-live trigger basis; `get_observation` publishes a `heatDome` block; `get_events` returns recorded events with stages.
+- Streak-based trigger: the Night tick arms on `hotDayStreak >= HEAT_DOME_REQUIRED_HOT_DAYS` (5) at 32 C, using regime-aware weather.
+- Flowering impact is real state: `impactBandMidpoint` multiplies the flowering heat factor inside `evaluateCropKillGates`, which flows into `thermalQuality` and the persisted daily-quality product (whole-field and zoned).
+- Per-crop flowering heat-kill is decoupled from the dome constant (reads `FLOWERING_HEAT_RULES`/`floweringHeatMinimumHotDays`).
 
-## Findings
+## What is broken or missing
 
-Severity-ranked findings and exact file/symbol-level fixes are in
-[findings-and-fixes.md](findings-and-fixes.md).
-Verification method and limits: [verification.md](verification.md).
+- `tMaxUpliftC` is never consumed outside the outlook tool, so a dome does not raise temperature anywhere.
+- The applied dome loss is the fixed midpoint 0.075 for every severity; `EVENT_MAGNITUDES.heat_dome` (0.7-1.3) and campaign `rawSeverity` never reach crop stress.
+- No active-dome guard: consecutive qualifying nights create overlapping dome records that inflate hazard counts and compound factors.
+- `livestockHeatMortality` and the catalog `affected_systems` livestock/apiary claims have no consumer.
+- No forage disaster aid for `heat_dome` (generic `heat_wave` is eligible).
+- The `heat_dome_response` driver only raises `shockFrequencyMultiplier`, which the heat-dome branch bypasses, so the driver does not raise dome probability.
+- The compound-event notice id is phase-less, so two compound notices in one day collide with the notice-uniqueness invariant.
 
-## Headline verdict
+## Index
 
-**Partially ready -> Partially ready (unchanged).** The dome is catalogued, has
-a published return interval and a live seeded trigger, and its per-day
-pollination loss reaches flowering yield. But the live trigger is a **single
-32 °C day** (`HEAT_DOME_REQUIRED_HOT_DAYS = 1`) rather than the declared
-35 °C × 5 July days, the event **re-arms every qualifying night** without
-de-duplication, its `tMaxUpliftC` is never applied to weather, and the
-observation surface can report `armed: false` while the engine has the dome
-enabled. A planner can therefore neither trust the outlook nor meaningfully
-steer around a multi-day event.
+- [01-orientation.md](01-orientation.md) - what the agent can read about the dome before impact.
+- [02-catalog-and-probability.md](02-catalog-and-probability.md) - catalog entry, return interval, arming draw.
+- [03-trigger.md](03-trigger.md) - the streak gate, Night event creation, public arming.
+- [04-impact-bands.md](04-impact-bands.md) - what magnitude/severity bands actually do to stress.
+- [05-compounding.md](05-compounding.md) - overlap with other hazards and the compound factor.
+- [06-settlement.md](06-settlement.md) - bushels, revenue, insurance and disaster assistance.
+- [07-profit.md](07-profit.md) - whether planning around the dome pays.
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact fixes and regressions.
+- [verification.md](verification.md) - what was verified, what was not, and how.
 
-## Enhancement pass
-
-Re-verified against current source: 8 confirmed, 2 corrected (H-06 scope,
-H-10 citation/tolerance), 0 invalidated, 2 new (NEW-01 staged-warning gap,
-NEW-02 `get_extreme_outlook` field mixing). The verdict is unchanged: every
-original defect still reproduces, and the documented five-hot-day gate in
-`lat.md/events-markets.md` strengthens H-01.
+Finding counts: High 5, Medium 5, Low 5.

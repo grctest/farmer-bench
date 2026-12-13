@@ -1,23 +1,32 @@
-# Stage 2 — Purchase and inventory
+# Stage 2: Purchase and inventory
 
-Goal: buying a biological debits cash once, adds integer acre-units, honours lead time; a rejected order posts nothing.
+Entities `mycorrhizal_inoculant` / `seed_treatment`. Setup: seed 42 · current ruleset (`realism_v1`) · "standard diversified farm" · 365 days · runtime **not re-probed**.
 
 ## Evidence matrix
 
-| Item | Symbol (file:line) | Evidence |
+| Gate | Finding | Class |
 |---|---|---|
-| Purchase tool | `order_input` (`registry/inputs.ts:158-488`) | source-verified |
-| Order engine | `input-market.ts:595-1023` `placeInputOrder` | source-verified |
-| Integer quantity required | `input-market.ts:616-622` | source-verified |
-| Cash posted once | `input-market.ts:920-932` | source-verified |
-| Delivery to inventory | `input-market.ts:1048-1099` | source-verified |
-| Rejected purchase leaves state | `input-market.ts:839-848` | source-verified |
-| Apply consumes inventory? | Yes for a full-coverage lot (`consumeAmendmentInventory`, `soil-amendments.ts:113-155`, used at `:279-289`); the handler passes no `requireInventory`/`inventoryLotId` (`registry/soil-amendments.ts:34-39`), so a partial lot is ignored | source-verified (enhancement pass) |
+| Exposed | `order_input` is one `inputs` entry, phase `M/A/E` (`src/farmbench/tools/registry/inputs.ts:158-165`). | source-verified |
+| Integer units | `placeInputOrder` requires a positive safe-integer quantity (`src/farmbench/engine/input-market.ts:616-622`); both are priced per acre-unit, so purchases are whole acre-units. | source-verified |
+| Cash debited once | One ledger entry: `prepaid_expenses` debit / `cash` credit (`src/farmbench/engine/input-market.ts:920-932`). | source-verified |
+| Rejected purchase posts nothing | Guards return the unchanged state before the ledger call (`:616-848`). | source-verified |
+| Inventory added | `deliverDueInputOrders` creates an `acre` lot and posts prepaid→inventory (`:1048-1133`). | source-verified |
+| Lead time | `coop_standard` is `next_morning` → one-day lead (`src/farmbench/catalog/data/products/manifest.json:48-60`; `src/farmbench/engine/input-market.ts:654-659`). | source-verified |
+| Cancellation | Non-seed orders refund the prepaid total (`src/farmbench/engine/input-market.ts:395-405`). | source-verified |
 
 ## Trace
 
-Orders charge `prepaid_expenses`/`cash` and arrive on the due morning tick into `inventory` with unit `acre`. `apply_soil_amendment` consumes such a lot when it covers `field.acres` (`soil-amendments.ts:279-292`); a partial lot is left untouched and the full cash price is charged (`:154`, `:293-300`).
+- Public tools: `order_input`, `cancel_input_order`.
+- Handler: `placeInputOrder` (`src/farmbench/engine/input-market.ts:595`).
+- Engine mutation: ledger posting + `input_delivery` scheduled item (`:906-932`).
+- Scheduler/Night caller: `deliverDueInputOrders` on the Morning tick (`:1048-1052`).
+- Persisted state/invariants: `scheduled`, `inventory`, `ledger`; delivery checks lot-id uniqueness and completeness (`:1062-1075`).
+- Observation: `pendingInputs` with due day (`lat.md/tools.md#Observations`).
 
-## Assessment
+## Findings
 
-Purchase is correct. Full-coverage inventory is consumed; the remaining defects are the ignored partial lot and the implicit inventory-vs-cash choice (**NEW-01, Medium**). The original **BI-01 ("never consumed", High)** is invalidated as stated. Stage verdict: purchase **fully functional**, application-from-inventory **partially functional**.
+None at this stage.
+
+## Stage verdict
+
+**Pass.**

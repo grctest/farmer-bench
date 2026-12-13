@@ -1,55 +1,29 @@
-# Verification
+# Verification and method
 
-## What was verified
+## Scope
 
-- Hub entry point and full delegation order: `invariants.ts:117-203`.
-- Live callers of `assertStateInvariants`: `dispatcher.ts:1520`,
-  `facade.ts:218,278,337`, `tick.ts:117`, `snapshot-storage.ts:344`,
-  `run-manifest.ts:84`, `verify-run.ts:28`, `effects.ts:115`,
-  `scheduler/index.ts:1460`, `scenario.ts:826`.
-- `assertSummaryInvariants` caller: `tick.ts:109-115`, gated by
-  `FARMBENCH_VALIDATE_SUMMARY`.
-- Canonical envelope helpers: no production caller (grep over
-  `src/farmbench` matches only `model-canonical.ts` and `authority-map.ts`).
-- Persisted read path: `parsePersistedState` → digest → hub
-  (`snapshot-storage.ts:328-349`).
-- Fail-fast conversion to a tool rejection: `dispatcher.ts:1518-1535`.
+- Project: `/workspace/farmer-bench` (FarmBench), current `realism_v1` tree.
+- Lens: the fail-fast invariant hub at every mutation boundary.
+- Fixed setup for any cited probe: `--seed 1`, 365-day season, public tool surface.
 
-## What was not verified
+## What was done
 
-- A fixed-seed 365-day run and any dispatcher probe: **not re-probed** (no
-  execution authorized).
-- Whether every one of the ~70 delegated validators is individually correct.
-- Economic profitability of a season.
+- Read `README.md`, `lat.md/invariants.md`, `lat.md/state-model.md`, `lat.md/error-model.md`, `lat.md/engine-support.md` (the focus docs), plus the repo's prior static audit `prompt_results/testing-readiness/invariant-violation-probe/` for hypotheses.
+- Traced every `assertStateInvariants` caller in `src/` (grep + source reading), the dispatcher commit gate, the tick/facade validate decision, the effects and scheduler commits, the persisted-read path, and the canonical envelope helpers.
+- Re-verified each finding at its cited source location before recording it; prior-audit claims that could not be re-verified were not copied.
 
-## rg / grep queries used
+## Evidence classes
 
-- `assertStateInvariants|assertSummaryInvariants` over `src/farmbench/**/*.ts`.
-- `toCanonical|parseCanonicalEnvelope|roundTripCanonical|encodeCanonical|hashCanonical`.
-- `assertLedgerBalanced|accountBalanceCents`.
-- `uniqueNoticeId|stableNoticeId|nextSequenceNumber|uniquePrefixedId|nextSequenceAfter`.
-- `assertSafeInteger|assertNonNegativeInteger`.
-- `length \+ 1|length\+1|\.length \+ 1`.
+- **source-verified** - a file/symbol pair with its live-caller chain, proven by reading the code. This is the only evidence class used for findings in this run.
+- **fixed-seed dispatcher probe** - the prompt's alternative evidence class. Not used: the overnight re-run rules forbid running the app, dispatcher probes or the full test suite.
 
-## Evidence summary
+## Not probed (environment restriction, not a source finding)
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Hub gates tool commits | `dispatcher.ts:1518-1535` | source-verified |
-| Hub gates Night close | `facade.ts:333-338` | source-verified |
-| Hub gates persisted reads | `snapshot-storage.ts:343-348` | source-verified |
-| Summary tier dormant by default | `tick.ts:17-18,109-115` | source-verified |
-| Typed envelope unwired | grep + `canonical.ts` | source-verified |
-| 365-day runtime behaviour | not run | not re-probed |
+- No `--seed 1` dispatcher run, no 365-day season execution, no test suite, no live model provider.
+- Runtime behavior is marked **not re-probed** throughout; claims about runtime are limited to what the source provably does (e.g. a thrown `TypeError` propagates, a rejected envelope is returned without committing).
+- No EIO/mount errors were encountered while reading or writing this target folder. No path was skipped.
 
-## Fixed setup
+## Reading limits
 
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days. Runtime: not re-probed.
-
-## Enhancement pass
-
-- **Re-verified against current source**: hub entry and delegation (`invariants.ts:117-203`, summary tier `:206-219`); tool boundary (`dispatcher.ts:1518-1535`); Night cadence (`facade.ts:333-339`, `tick.ts:116-118`); summary gate (`tick.ts:17-18,109-115`); persisted read (`snapshot-storage.ts:328-350`); canonical codec and its internal-only callers (`canonical.ts:17-67`, `model-canonical.ts:49-77`); authority classification (`authority-map.ts:119-126`).
-- **Could not re-verify**: no fixed-seed 365-day run, no dispatcher probe, no `bun test`, no provider, no lat CLI. Runtime **not re-probed**.
-- **Queries used**: grep `toCanonical|parseCanonicalEnvelope`, `roundTripCanonical|encodeCanonical|hashCanonical`, `toModelCanonical|encodeModel|hashModel|roundTripModel`, `clock.day|DAYS_PER_CROP_YEAR`; reads of `tick.ts`, `facade.ts` (runTick region), `dispatcher.ts:1500-1535`, `snapshot-storage.ts:315-350`, `canonical.ts`, `model-canonical.ts`, `authority-map.ts:110-139`.
-- **Evidence classes**: all enhancement claims source-verified; no new committed-artifact or runtime-probed claims.
+- `lat.md` focus docs were read in full; the remaining non-test `lat.md` files were consulted only where a stage needed them (all were readable).
+- Source files were read at the cited line ranges; where a file is large (e.g. `invariants.ts`, 1746 lines), only the hub composition and the cited validators were read in full.

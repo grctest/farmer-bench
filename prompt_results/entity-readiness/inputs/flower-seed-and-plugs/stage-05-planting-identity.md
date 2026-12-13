@@ -1,22 +1,38 @@
-# Stage 5: Planting identity — no cross-crop alias
+# Stage 5 - Planting identity: no cross-crop alias
+
+The seed lot must bind to the intended crop so an oilseed sunflower lot cannot plant ornamental sunflowers and no generic lot can plant a flower crop.
+
+**Verdict: Fully functional for seed SKUs (source-verified); plugs are unusable rather than aliased.**
 
 ## Evidence matrix
 
-| Gate | Observation | Symbol (file:line) | Evidence class |
+| Gate | Status | Evidence class | Exact source evidence |
 | --- | --- | --- | --- |
-| Seed product for plant order | `seedProductIdForCrop(cropId) = seed-${cropId}` | `engine/input-market.ts:1371-1373` | source-verified |
-| Lot matching | by explicit `seedLotId`, else unit, else `productId` / `productId::variant` | `input-market.ts:1376-1390` | source-verified |
-| Plant-order gate | `requireSeedInventoryForPlantOrder` (insufficient → `INSUFFICIENT_INVENTORY`, enabling `order_input`) | `input-market.ts:1418-1480` | source-verified |
-| Once-only consumption | `consumeSeedInventoryForPlantOrder`, work-order id persisted on `inputMarketSeedConsumption` | `input-market.ts:1486-1545` | source-verified |
-| Planting calls the gate | `registry-work-order-planting.ts:1516, 1574, 2101` | source-verified |
-| Refuge gate | `refugeOrderGate`, `REFUGE_ENABLING_TOOL='order_input'` | `input-market.ts:1154-1330` | source-verified |
-| Relicense | `relicenseSeedLot` returns new record with `traitLicensed: true` | `input-market.ts:528-530` | source-verified |
-| Bushel alias table | `SEED_BUSHEL_CROP` does not include flower ids | `seed-populations.ts:89-98` | source-verified |
+| Required product is crop-scoped | Pass | source-verified | `seedProductIdForCrop(cropId) = seed-${cropId}` (`src/farmbench/engine/input-market.ts:1371-1373`) |
+| Lots are matched by that id (or `::variety`) | Pass | source-verified | `seedLotsForPlantOrder:1376-1390`; `requireSeedInventoryForPlantOrder:1418-1480` |
+| A mismatched lot is refused | Pass | source-verified | `src/farmbench/tools/registry-work-order-planting.ts:1137-1150` returns `VALIDATION_ERROR` with `reason: seed lot is not <product> seed` |
+| Oilseed sunflower cannot plant ornamental sunflower | Pass | source-verified | `seed-sunflower` vs `seed-sunflower_flowers` are distinct ids; no alias table maps them |
+| No bushel/water-stress alias collapse | Pass | source-verified | `SEED_BUSHEL_CROP` has no flower entry (`src/farmbench/catalog/seed-populations.ts:195-199`); `waterStressCropIdFor` keeps `cut_flowers`/`sunflower_flowers` distinct from `sunflower` (`src/farmbench/engine/yield.ts:222-235`) |
+| Refuge gate is crop-scoped | Pass | source-verified | `src/farmbench/engine/input-market.ts#refugeOrderGate`, `#REFUGE_ENABLING_TOOL`; strict check at `registry-work-order-planting.ts:1556-1598` |
+| Relicensing is identity-bound | Partial | source-verified | `#relicenseSeedLot:528-530` flips `traitLicensed` on any lot; nothing checks flower crop identity |
+| Plug lot can plant its crop | **Fail** | source-verified | The gate only matches `seed-<cropId>`; `plug-cut_flowers` never matches, and the transplant system (`src/farmbench/engine/transplants.ts`) never reads plug inventory |
 
-Cross-crop aliasing is prevented for the three sunflower-ish identities because the plant-order seed product is derived from the canonical crop id (`seed-sunflower`, `seed-sunflower_flowers`, `seed-cut_flowers`) and the lot is matched on that exact `productId` (or `productId::variety`). An oilseed `seed-sunflower` lot cannot satisfy a `sunflower_flowers` plant order, and vice versa. `SEED_BUSHEL_CROP` is not extended to the flower ids, so bushel seed-count logic is not substituted for flowers.
+## Full trace
 
-The explicit-`seedLotId` fast path inside `seedLotsForPlantOrder` (`input-market.ts:1383`) skips product-id and unit checks. Correction from the enhancement pass: the whole-field `plant` handler independently rejects a named lot whose `productId` is not `seed-<crop>`/`seed-<crop>::<variety>` (`registry-work-order-planting.ts:1098-1111`), so a plug lot cannot be consumed there. The zoned planting handler has no equivalent check (`registry-work-order-planting.ts:2064-2066,2088-2102,2119-2128`), so a named plug lot (unit `cell`) or an oilseed `seed-sunflower` lot can be consumed 1:1 as seed for a flower crop on that path (NEW-01). Without an explicit id, a plug lot never matches because its product is `plug-cut_flowers`, not `seed-cut_flowers`, and its unit `cell` ≠ `seeds`.
+- **Public tool:** `plant_field`/`create_plant_work_order`; `relicense_seed`; `raise_transplants`.
+- **Handler:** `registry-work-order-planting.ts:880-1674`.
+- **Mutation:** seed lot consumption (`input-market.ts#consumeSeedInventoryForPlantOrder:1486-1545`) and the persisted consumption key (`inputMarketSeedConsumption.workOrderIds`).
+- **Night caller:** work-order completion (`applyCropWorkOrderCompletion`).
+- **Observation:** `SEED_INVENTORY_SHORTAGE` alert (`input-market.ts:1547-1600`).
+- **Ledger effect:** seed expense at `postPlantingSeedExpense` (`registry-work-order-planting.ts:1655-1664`).
+- **Source symbols:** `seedProductIdForCrop`, `requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder`, `isSeedProductId`, `relicenseSeedLot`, `waterStressCropIdFor`.
+- **Evidence class:** source-verified.
 
-No silent alias exists between the flower crops themselves through the normal matching path; the defects are the plug SKU unit/identity gap and the named-lot bypass in the zoned handler.
+## Analysis
 
-**Stage 5 verdict: Partially functional.** Seed SKUs are identity-bound and safe on the whole-field path; the zoned path accepts an arbitrary named lot, and plug lots have no unit conversion.
+For ordinary seed SKUs the identity gate is exactly right: the required product id is derived from the crop, the lot must match it, and the three sunflower identities never alias. The plug is not aliased - it is simply excluded, which is the safer failure but leaves the advertised plug SKU with no planting loop at all. Relicensing is generic, which is stage 7's concern.
+
+## Stage findings
+
+- **FLW-01 (High):** plug lots cannot enter the crop-scoped planting gate.
+- **FLW-03 (Medium, shared with stage 7):** relicensing has no flower identity rule.

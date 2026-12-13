@@ -1,32 +1,20 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 - Settlement and evidence: does the value land?
 
-Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer
-standing, or is the mechanic cosmetic?
+## Source-traced value flow
 
-## Gate verdict
+1. Hay cut/bale: work-order completion writes forage lots and inventory (`forage.ts:1223+`, `crop-quality.ts`).
+2. Storage: nightly spoilage/combustion consumes inventory and posts balanced losses (`forage.ts:680-860`).
+3. RFV test: cash expense to `crop_protection` (`forage.ts:1329-1385`), then a seeded revaluation of the lot after 3 days.
+4. Sale: `sell_forage` posts cash for the consumed lot at the engine price (RFV/spoilage/book value + certification premium).
+5. Seed: purchase only, with a forfeitable deposit; no sale outlet.
+6. Byproducts: real lots sold through `sell_product`/specialty/Night fills/bulk lots.
 
-**Not verifiable at runtime.** The committed sale paths are single-step hay sales, not a 365-day
-forage enterprise run.
+The value lands in cash and inventory; it is not notice-only.
 
-## Evidence matrix
+## Fixed-seed evidence
 
-| Trace item | Finding | Source symbol | Evidence |
-|---|---|---|---|
-| Hay cash | real ledger posting | `src/farmbench/tools/registry/markets.ts:800-810` | source-verified |
-| RFV effect | inventory value + sale price | `src/farmbench/engine/forage.ts:826-844`; `markets.ts:733`, `:747-753` | source-verified |
-| Scripted sale | seeds a hay lot, calls `sell_forage` once | `src/farmbench/runner/scripted.ts:1285-1304` | source-verified |
-| Reference lens 58 | hay sale counterfactual | `src/farmbench/runner/lifecycle-drivers-environmental.ts:1512-1521` | source-verified |
-| 365-day custom path | not run | - | not re-probed |
+The prompt asks for a `--seed 1` 365-day probe. This batch is source-only, so no probe was run and no observed transcript is claimed; runtime is **not re-probed**. A reproducible probe would be: seed 1, bale hay, `manage_forage action=test`, wait 3 days, compare `manage_forage status` RFV and `sell_forage` revenue against an untested lot, and attempt to sell a seed lot (expect `NOT_SELLABLE` with `enablingTool: order_input`).
 
-## What works
+## Assessment
 
-- The mechanic is not cosmetic: RFV changes both book value and payable price.
-
-## What is broken
-
-- No committed full-season evidence exercises cut -> cure -> test -> sell; the scripted scenario is
-  one sale of a pre-seeded lot.
-
-## Fix
-
-Add a season-length forage scenario and assert cash, NAV and RFV deltas on seed 42.
+All value paths are source-traced and real. The one medium finding is discoverability: the `sell_forage_byproduct` opportunity points seed/byproduct holders at `sell_forage`, which cannot settle them (F1).

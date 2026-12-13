@@ -1,14 +1,17 @@
 # Gate 6 — Observable and actionable
 
-Run identity: seed 1, standard, full observability. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
 
-| Alert / status | Content | Evidence |
-|---|---|---|
-| Block view | age, years-to-bearing, crop load, stand health, disease, last prune/thin, next tool | `perennialBlockView` `:1327` |
-| Overdue care | `perennial:<kind>:<fieldId>` with expected window, next open day, enabling tool, severity (late >30 d) | `perennialBlockAlerts` `:1394`; surfaced at `observe-views.ts:3401` |
-| Status tool | `get_perennial_status` (years-to-bearing, horizon payback warning) | `tools/registry/perennial-blocks.ts` |
-| Profiles | `get_perennial_profiles` | same |
+## Trace tuple
 
-Alerts disclose ids, windows and enabling tools. **Verdict: pass (source-verified).**
-Enhancement pass caveats: `nextTool` ignores bearing age and advertises harvest on a juvenile block (NEW-05);
-`nextOpenYearIndex` is one year late for wrap dormant windows (NEW-06).
+| Element | Evidence |
+|---|---|
+| Public tool/action | `get_perennial_status`, `get_perennial_profiles`, field status |
+| Handler | `perennialBlockAlerts`, `perennialBlockView` (`src/farmbench/engine/perennial-blocks.ts`) |
+| What is disclosed | Prune overdue (medium/high after 30 late days) with window and next open day; thin overdue (low/medium); winter injury percentage with `prune_perennial_block`; disease percentage with `remove_perennial_block`; unharvested bearing year after thin window with `harvest_perennial_block` |
+| Enabling tool integrity | All four enabling tools are registered in `perennialBlockToolEntries` |
+| View fields | `ageYears`, `yearsToBearing`, `horizonYears`, `bearsWithinHorizon`, `cropLoadPct`, `standHealthPct`, `diseasePressurePct`, `lastPruneYearIndex`, `lastThinYearIndex`, `nextTool`, `nextHarvestYearIndex` |
+| Exact source symbol | `perennialBlockView`, `perennialBlockAlerts` |
+| Evidence class | source-verified |
+
+Alerts name ids, severity, windows and enabling tools in time for the agent to act.

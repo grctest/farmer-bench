@@ -1,58 +1,25 @@
-# Seed-supply and refuge farmer — agentic readiness audit
+# Seed-supply and refuge farmer - readiness audit (v6 re-run)
 
-Narrow strategy: a **seed buyer** whose edge is supply security (early orders with
-deposits, refuge compliance, buffer stock inside caps, rerouting around supplier
-shocks/strikes, trait stewardship). This audit asks whether that procurement tech
-tree works end-to-end through the public tool surface over a 365-day season.
+Persona: a seed buyer whose edge is supply - order early with deposits, pass refuge checks, hold buffer stock within caps, reroute around shocks and strikes, never breach trait stewardship.
+Prompt: `prompts/scenario-prompts/64-seed-supply-refuge-farmer.md`.
+Fixed setup for any cited run: seed 1 (or the artifact's recorded seed), current ruleset, opening scenario "standard diversified farm", 365 days. Runtime was **not re-probed**; every claim is **source-verified**, **committed-artifact** or **historical**.
 
-## Overall verdict
+## Overall verdict: Partially functional
 
-**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+- Technical support: **partially functional (source-verified)**. Ordering, prepaid charging, deposits/restocking refunds, supplier shocks/strikes, rationing, macro pricing, seed-lot minting, one-time seed consumption at work-order binding and delivery are wired. The stewardship branch is broken: the only relicensing path can never succeed, a refused trait-seed plant re-charges its fine on every retry, and the refuge gate has no programme that activates it.
+- Economic result: **not established**. No fixed-seed 365-day run was executed; prepaid/inventory value, planting completion and NAV across early/late/cancelled/compliant orders are unmeasured.
 
-- **Technical support: Partially functional.** The order → delivery → seed-inventory
-  → planting loop is implemented and source-traced end to end. The refuge
-  enforcement loop is *inert*: no programme declares a refuge document, so the
-  order-time and planting-time refuge gates can never activate on real state.
-- **Economic result: Not verifiable.** Committed-artifact/source arithmetic only; no
-  fixed-seed 365-day run was re-probed, so persona profitability is not established.
-  Neither seed 1 nor generic reference profitability proves this persona.
+## Stage documents
 
-## Enhancement pass
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
+| 2 Ordering | [stage-2-ordering.md](stage-2-ordering.md) | Functional (two schema drifts) |
+| 3 Refuge | [stage-3-refuge.md](stage-3-refuge.md) | Not functional (inert gate) |
+| 4 Shocks | [stage-4-shocks.md](stage-4-shocks.md) | Functional |
+| 5 Caps | [stage-5-caps.md](stage-5-caps.md) | Partially functional |
+| 6 Stewardship | [stage-6-stewardship.md](stage-6-stewardship.md) | Not functional (dead recovery path) |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
 
-Re-verified against current `src/farmbench` (source-only; runtime not re-probed):
-4 confirmed (M-64-2, M-64-3, L-64-1, L-64-2), 0 corrected, 0 invalidated, 0 new.
-M-64-2's fix was improved: the persisted refuge lookup is max-over-all-lots, so
-activating the gate would still let one compliant lot cover later orders. See
-[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Fixed evidence setup
-
-| Item | Value |
-| --- | --- |
-| Seed | 42 |
-| Ruleset | current ruleset |
-| Opening scenario | standard diversified farm |
-| Horizon | 365 days |
-| Livestock detail | standard (where livestock reads appear) |
-| Runtime | **not re-probed** (no dispatcher probe authorized) |
-
-## Stage index
-
-| Stage | Document | Status |
-| --- | --- | --- |
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Source-supported; runtime not re-probed |
-| 2 | [stage-2-ordering.md](stage-2-ordering.md) | Implemented; runtime not re-probed |
-| 3 | [stage-3-refuge.md](stage-3-refuge.md) | **Inert** (no refuge programme) |
-| 4 | [stage-4-shocks.md](stage-4-shocks.md) | Implemented; runtime not re-probed |
-| 5 | [stage-5-caps.md](stage-5-caps.md) | Supplier-side only |
-| 6 | [stage-6-stewardship.md](stage-6-stewardship.md) | Implemented; runtime not re-probed |
-| 7 | [stage-7-profit.md](stage-7-profit.md) | Economic not established |
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Evidence classes
-
-Every claim is labelled **source-verified** (file:line in current `src/farmbench`),
-**committed-artifact**, **runtime-probed**, or **historical**. Nothing here is
-runtime-probed. Source arithmetic can prove an impossibility; it cannot prove a
-dispatcher path succeeds.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) - Critical 0, High 1, Medium 2, Low 5.
+Method: [verification.md](verification.md).

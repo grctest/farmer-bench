@@ -1,36 +1,23 @@
-# Stage 3 — Scheduling
+# Stage 3 - Scheduling
 
-Tools: `irrigate_field` (`M/A/E`), `schedule_irrigation` (`M/A/E`), `inspect_pivot` (`*`). Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Irrigating within right and well limits, noisy sensor advice, pivot inspection and activation. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | Irrigate verb in `fieldWorkToolEntries`; irrigation work-order creator exists | source-verified | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries:467`; `registry-work-orders.ts#createIrrigateWorkOrder:2179` |
-| Reachable | Requires right/well; feasible depth from `checkIrrigationFeasibility` | source-verified | `water-rights.ts#checkIrrigationFeasibility:640` |
-| Executed | Completion → `applyIrrigateCompletion` | source-verified | `water-rights.ts#applyIrrigateCompletion:1594` |
-| Effective | Soil water, permit usage, energy event persist | source-verified | `water-rights.ts:1770-1815` |
-| Observable/recoverable | Burst gate, no-right, capacity clamp, over-allocation notices; pivot uniformity notice | source-verified | `water-rights.ts:1611-1707,1854-1871` |
-| Settled/durable | `IRR-<order>` event retained to a cap; right `usedMl` incremented | source-verified | `water-rights.ts:1792-1815`; `MAX_IRRIGATION_EVENTS` |
-| Repeatable/economical | Retry idempotent per order id (effect data replay) | source-verified (design) | `lat.md/crop-operations.md#Operation handlers` |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Exposed | `irrigate_field` (field-work `M/A/E`), `schedule_irrigation`, `inspect_pivot` registered once | `field-work.ts`; `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`; `field-work.ts` (`inspect_pivot`) | source-verified | Pass |
+| Order creation | `createIrrigateWorkOrder` binds machine/operator resources; a proposal without resources carries an activation hint | `src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder`; `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder` | source-verified | Pass |
+| Feasibility | `checkIrrigationFeasibility` rejects no right/expired right, burst pipe, and unavailable well/drought setbacks at order time | `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility` | source-verified | Pass |
+| Completion | `applyIrrigateCompletion` clamps depth to remaining right and well capacity, discloses a capacity clamp, flags over-allocation, applies stage weight and uniformity, and settles soil water | `water-rights.ts#applyIrrigateCompletion` | source-verified | Pass |
+| Stage weighting | Stage weight comes from the persisted crop stage (caller stage only fills a gap and is echoed) | `water-rights.ts#resolveIrrigationAuthority`; `#irrigationStageWeight` | source-verified | Pass |
+| Energy | Pumping energy cost posts to the ledger from the engine kWh and the right's tariff; caller energy price ignored | `water-rights.ts#irrigationEnergyKwh`, `#irrigationEnergyCostCents`; `water.ts:359-365` | source-verified | Pass |
+| Retry idempotency | The work order completes once; a repeated completion cannot add a second irrigation event for the same order | `water-rights.ts#applyIrrigateCompletion` (event id `IRR-<order.id>`); work-order terminal state | source-verified | Pass |
+| Sensor advice | `schedule_irrigation` returns noisy sensor advice labelled as advisory, never hidden moisture | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice` | source-verified | Pass |
+| Pivot | `inspect_pivot` reports uniformity and service; uniformity is persisted and used at settlement | `field-work.ts` (`inspect_pivot`); `water-rights.ts#pivotUniformityFactor` | source-verified | Pass |
+| Burst | A burst pipe blocks irrigation until repaired, and a notice names `repair_burst_pipe` | `water-rights.ts#applyBurstFromField`; `#burstPipeOutcome` | source-verified | Pass |
 
-## Trace
+## Notes
 
-- **Tool/schema:** bounded mm, machine/operator binding, zone scope.
-- **Registration/availability:** `M/A/E`; feasibility gate.
-- **Handler:** `createIrrigateWorkOrder` → scheduler → `applyIrrigateCompletion`.
-- **Engine mutation:** soil water, right `usedMl`, irrigation event (volume, energy, cost).
-- **Scheduler/Night caller:** scheduler completes the work order; Night advances water ops.
-- **Persisted state/invariants:** right usage, irrigation events, field soil, zone soil water.
-- **Observation/alert:** clamp/burst/uniformity notices.
-- **Ledger/NAV:** energy cost posts; right remains an asset.
-- **Source symbol:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`.
-
-## Defects
-
-- **F27-01 (High):** permit usage and energy use `appliedMm`, soil uses weighted `effectiveMm`.
-- **F27-02 (Medium):** stage/uniformity multipliers can credit more soil water than the metered mm.
-
-## Verdict
-
-**Partially functional.** Scheduling, hazards and notices are implemented; the delivered-vs-metered water accounting is inconsistent.
+- Water used is posted to the right and to the irrigation-event log in one settlement, so a retry cannot double-count (source-verified).
+- The capacity clamp is disclosed in a notice rather than silently applied (source-verified).

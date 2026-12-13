@@ -1,86 +1,60 @@
-# Landlord findings
+# Findings and fixes - landlord
 
-Ranked Critical / High / Medium / Low. No Critical or High findings were established from source.
-
-## LL-01 — Prompt premise "no named landlord ID exists" is false
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/engine/lease-shared.ts:11` `NAMED_LANDLORD_ID = 'landlord-hansen'`;
-  `src/farmbench/catalog/data/community/landlords.json:5-8` row
-  `{ id:'landlord-hansen', name:'Hansen Family Farm Lessor', acres:40 }`;
-  `src/farmbench/engine/reputation.ts:173` `landlordReputationKey` resolves the abstract key to it.
-- **Why it matters:** the audit brief says to critically confirm the absence of a named landlord and
-  to flag it as a material reachability gap. Current source ships a named lessor, so reporting the
-  gap would be a false finding. The real state is better than the premise.
-- **Fix:** correct the audit brief/docs to state that `landlord-hansen` is the named lessor and that
-  `COUNTERPARTY.landlord` resolves to it via `landlordReputationKey`.
-- **Positive regression:** `get_reputation` for the landlord resolves to the `landlord-hansen` row
-  when a lease names it.
-- **Negative regression:** with no leases, the abstract `landlord` key still resolves and never
-  throws.
-- Re-verified: `lease-shared.ts:11`; `catalog/data/community/landlords.json:5-8`; `reputation.ts:173-186` (source-verified).
-
-## LL-02 — Exact negotiation profile confirmed (not a defect)
-- **Severity:** n/a (verified)
-- **Evidence:** source-verified
-- **File/symbol:** `src/farmbench/catalog/data/negotiation/profiles.json:35-48`:
-  `max_rounds:5`, `initial_concession_pct:1`, `per_round_concession_pct:1`,
-  `relationship_weight_pct:35`, `reservation_spread_pct:8`, `expiry_days:14`,
-  `counterparty_kind:'landlord'`.
-- **Why it matters:** the prompt's stage-4 parameters are correct in current source.
-- Re-verified: `profiles.json:34-48` - all seven documented values match (source-verified).
-
-## LL-03 (Low, corrected) — Lease-form differentiation not fully verified
-- **Severity:** Low
-- **Evidence:** source-verified (fixed/flex/crop-share) / not re-verified (grazing)
-- **File/symbol:** `src/farmbench/engine/lease-engine.ts:505-585` distinguishes fixed, flex and
-  crop-share; a distinct pasture/grazing form affecting land state was not traced.
-- **Why it matters:** the prompt claims all four forms are distinct and settle differently.
-- **Fix:** either confirm and document the grazing form's land-state settlement, or correct the docs
-  to the forms actually implemented.
-- **Positive regression:** a grazing lease produces a different settled amount and land state than
-  fixed cash rent on the same field.
-- **Negative regression:** two lease forms on identical inputs cannot collapse to the same cash amount.
-- **Correction (enhancement pass):** grazing was traced. `lease_pasture` (`src/farmbench/tools/registry/leases.ts:1195-1384`) is a distinct selectable lease form priced per acre or per AUM (`grazingLeaseCents`), binds `pastureFieldId`, and sets `pastureAcres`/`forageKgHa` on the field (`:1374-1383`). Cash settlement intentionally shares the fixed branch (`src/farmbench/engine/lease-engine.ts:44-48`, `:557-562`), but the `annualRentCents` handed to it is already the grazing per-AUM/per-acre price, so forms do not collapse to the same amount. The remaining gap is only that grazing settlement has no outcome beyond the priced rent. Severity stays Low.
-
-## Verified, not defects
-- `COUNTERPARTY.landlord` (`reputation.ts:29`), `landlordReputationKey` (`reputation.ts:173`),
-  `landlordStandingDelta` (`lease-shared.ts:52`), `leaseRentMultiplier` (`lease-engine.ts:686`),
-  notice day 185 (`lease-shared.ts:14`).
+All findings **source-verified** (seed 42, current ruleset, canonical opening, 365-day horizon; no
+runtime probe). Summary: **0 Critical · 0 High · 2 Medium · 3 Low**.
 
 ---
 
-## New findings (enhancement pass)
+## LL-01 (Low) - The audit contract's "no named landlord ID" premise is stale
 
-## NEW-01 (Medium) Renewal standing delta is a cash-solvency proxy, not rent-payment conduct
+- Evidence: `landlord-hansen` exists in catalog/data/community/landlords.json:3-8, is loaded by
+  [[src/farmbench/catalog/community.ts#loadCommunityCatalog]] (9-66), is the default lessor in
+  `create_lease` (registry/leases.ts:452-465), and is the key resolved by
+  [[src/farmbench/engine/reputation.ts#landlordReputationKey]] (165-189).
+- Impact: a reader of the prompt would conclude the lessor is abstract when it is named.
+- Fix: update the audit contract / docs to state the named lessor exists; no source change.
+- Positive regression: a lease with no `landlordId` shows `landlord-hansen` on the agreement.
+  Negative regression: an unknown id is refused `UNKNOWN_LANDLORD`.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Exact location:** `renewLeasesOnNoticeDay` calls `landlordStandingDelta(next.finance.cashCents >= 0, !agreement.terminated)` (`src/farmbench/engine/lease-engine.ts:1424-1429`). Terminated leases are skipped at `:1405-1406`, so the second argument is always `true`; the result is `+1` whenever cash is non-negative and `0` otherwise, never `-1` (`src/farmbench/engine/lease-shared.ts:52-59`). Actual rent shortfalls post a payable and dock `-4` in the Night rent pass (`src/farmbench/engine/finance/obligations-night.ts:352-418`).
-- **Why it matters:** landlord standing at renewal follows the day-185 cash balance, not whether rent was paid. A tenant who short-paid both installments (payable posted) but holds non-negative cash still earns the `+1` renewal bonus, while a tenant with a temporary negative balance and a clean rent record earns nothing. The `paidOnTime`/`fulfilledLeaseObligations` parameters receive values they were not designed for, and the documented `-1` branch is unreachable at renewal.
-- **Exact fix:** derive `paidOnTime` from the absence of uncovered `lease_rent:<leaseId>:<day>` obligations/payables for that lease and `fulfilledLeaseObligations` from the lease's real compliance state (not `!terminated`), or move the `landlordStandingDelta` call into the rent pass where the shortfall is known.
-- **Regression scenarios:**
-  - *Positive:* a lease with an unpaid installment gets `0` or `-1` at renewal even while cash is positive.
-  - *Negative:* a lease with both installments paid on time and no conservation breach still gets `+1`.
-- **Cross-report note:** the same shared path is recorded canonically as `landlord-hansen` NEW-01; fix once in `lease-engine.ts`.
+## LL-02 (Medium) - Grazing and crop-share forms lose their defining terms in `create_lease`
 
-## Fix assessments (enhancement pass)
+- Evidence: `create_lease` writes `createLeaseAgreement({ structure, ... })` with no
+  `animalUnitMonths`, `rateCentsPerAum` or `pastureFieldId`, and always adds a plantable crop field
+  (registry/leases.ts:466-535); [[src/farmbench/engine/lease-engine.ts#leaseStructureSettlement]]
+  returns the annual rent for both `fixed` and `grazing` (566-572); the crop-share share is not a
+  lease field and settlement uses the global 50/50 (`CROP_SHARE_FIFTY_FIFTY_PCT`, 1287-1310).
+- Impact: choosing `grazing` or `crop_share` at the public tool yields the fixed-rent behaviour with
+  a different label.
+- Fix: in `create_lease`, branch on structure - for `grazing` require AUMs and set
+  `animalUnitMonths`/`rateCentsPerAum`/`pastureFieldId` (no crop field; a pasture field instead),
+  and for `crop_share` persist `landlordSharePct` on the agreement and read it in `settleDueCropShare`.
+- Positive regression: a grazing lease charges AUMs x rate and creates a pasture; a 50/50 crop-share
+  and a 40/60 crop-share settle differently. Negative regression: a fixed lease is unchanged.
 
-- LL-01: Valid as written (documentation correction only; the code already ships the named lessor).
-- LL-02: No fix needed (verified, not a defect).
-- LL-03: Already implemented for grazing (`lease_pasture`); the remaining action is documenting it,
-  not adding a form.
-- NEW-01: Valid as written; fix once in the shared `lease-engine.ts` path (collides with
-  `landlord-hansen` NEW-01 - one fix serves both reports).
+## LL-03 (Medium) - The landlord's accept/counter/refuse is made by the agent
 
-## Enhancement pass summary
+- Evidence: `decide_rent_renegotiation` takes a caller `decision` (`accept`/`refuse`) and applies it
+  (registry/land-auctions.ts:789-865); the Night sweep only expires pending requests
+  (`expireRentRenegotiations`, lease-engine.ts:1812-1846). No seeded landlord decision exists.
+- Impact: a rent cut is self-approved - the counterparty has no autonomy, so standing only gates the
+  size of the discount the agent grants itself.
+- Fix: on `negotiate_lease`, resolve a seeded landlord counter-offer in the Night pass from standing
+  (accept/counter/refuse with the 8% reservation spread) and make `decide_rent_renegotiation` the
+  agent's response to that offer, not both sides.
+- Positive regression: low standing gets a refusal or a smaller counter; high standing gets the
+  full discount. Negative regression: the deadline still expires the request.
 
-| Finding | Disposition |
-|---|---|
-| LL-01 | Confirmed (Medium) - named lessor exists; prompt premise false |
-| LL-02 | Confirmed (verified, not a defect) - `profiles.json:34-48` |
-| LL-03 | Corrected (Low) - grazing form traced to `lease_pasture` |
-| NEW-01 | New (Medium) - renewal standing delta proxy; canonical entry `landlord-hansen` NEW-01 |
+## LL-04 (Low) - A negotiated lease is always `fixed`
 
-Counts: **confirmed 2 / corrected 1 / invalidated 0 / new 1**. Runtime not re-probed; all
-dispositions are source-verified.
+- Evidence: `settle_negotiated_lease` calls `createLeaseAgreement({ ..., structure: 'fixed', ... })`
+  (registry/leases.ts:640-660); the negotiation session has no structure field.
+- Fix: carry the chosen structure on the session (or a tool argument) and pass it through.
+- Positive regression: a negotiated crop-share lease persists `structure: 'crop_share'`.
+  Negative regression: the default stays `fixed`.
+
+## LL-05 (Low) - Named lessor identity is cosmetic
+
+- Evidence: the `landlords.json` row has only `id`, `name`, `acres`; the negotiation profile is selected globally by `counterparty_kind` (advanced-systems.ts:370-380; profiles.json:35).
+- Impact: `landlord-hansen` and the abstract `landlord` key behave identically.
+- Fix: allow per-lessor profile/pricing overrides keyed by landlord id, or document the single global profile.
+- Positive regression: two lessors can offer different profiles. Negative regression: the default remains `neg-landlord-standard`.

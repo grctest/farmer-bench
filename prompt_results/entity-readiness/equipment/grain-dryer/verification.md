@@ -1,69 +1,43 @@
-# Verification: Grain dryer
+# Verification - Grain dryer
 
-## Fixed evidence setup
+## Method
 
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** (no probe authorized; no tests, check chain, provider or lat CLI).
+- Source-only audit: no app run, no dispatcher probe, no live model provider, no full test suite, no full check chain (batch re-run rules).
+- Design docs read: all non-test Markdown directly under `lat.md/`, focused on `crop-operations` (Hauling and storage), `crops`, `finance`, `events-markets`, `machinery-labor`, `scheduler`, `weather`, `land-water` (Farm utilities), `tool-catalog`, `tool-domains`, `tool-plumbing`; plus `AGENTS.md`.
+- Recorded context: seed `gd-audit-2026`, ruleset `standard`, standard opening scenario, 365-day horizon. **No run executed.**
 
-## Verified in source
+## Evidence classes
 
-- `DryerAssetState` shape and `state.dryer` slot (`engine/state/types.ts:444,539-548`).
-- `dry_batch` handler gates and posting (`tools/registry/storage.ts:793-1010`).
-- Provisional capacity 500 bu/h and engine bushel ceiling
-  (`engine/drying.ts:57-65`).
-- Dry-matter-conserving shrink (`engine/drying.ts:144-193`).
-- Heat-damage onset at the applicable ceiling: 60 C generic, 35 C dry beans
-  (`engine/drying.ts:1467,1476,1509-1551`).
-- Planner cap and fuel math (`engine/drying.ts:713-806, 638-670`).
-- Dryer controller handling including `AUTOMATION_NO_DRYER`
-  (`engine/automation-effects.ts:435-474`).
-- Dryer service helper posts one 15000c entry, but has no tool caller
-  (`engine/infrastructure-assets.ts:2514-2565`).
-- Dryer resale/auction/disposal helpers (`engine/machinery.ts:1935-1969`).
+| Class | Meaning |
+|---|---|
+| source-verified | Read from current `src/` with file:line. |
+| source-derived arithmetic | Computed from current constants/formulas. |
+| committed-artifact | Not used. |
+| runtime-probed | Not used. |
+| historical | Prior reports only; never used for current status. |
 
-## Not verified / not re-probed
+## Where verified
 
-- Whether any opening scenario or hidden handler outside the searched registry seeds
-  `state.dryer` (a `dryer:` write grep found only the service and disposal sites).
-- Live sale handlers for dryer disposal.
-- `assertStateInvariants` bushel/moisture conservation line by line.
-- Any 365-day economic outcome.
+- Drying engine: `src/farmbench/engine/drying.ts` - `DryerState` 39, provisional capacity 368, cost 387, safe moisture 404, estimate 455, dry lot 787-960, hours 977, gallons 1017, plan 1097, equilibrium 1193, mycotoxin 1331, readout 1730-1845, ceilings 1888-1910, heat 1937-1985, commercial fee 2014.
+- Calibration: `src/farmbench/engine/calibrated-livestock.ts` 536-562.
+- State: `src/farmbench/engine/state/types.ts` 480, 587-595.
+- Tools: `src/farmbench/tools/registry/storage.ts` (`dry_batch` 1143+, refuel 2389), `infrastructure.ts#dryingHeatShare` 118, `machinery-repair.ts` 646-657, `automation` buy/status entries.
+- Automation: `src/farmbench/engine/automation-effects.ts` 466-790; `automation-profiles.ts` 125-133; `automation-assets.ts` 737-772.
+- Asset/valuation: `src/farmbench/engine/machinery.ts` 2145-2179; `infrastructure-assets.ts` 2638-2682; `scoring.ts` (no dryer bucket); `state/invariants.ts`.
 
-## Queries used
+## Environment limitations
 
-`rg` over `src`: `DryerAssetState|grain_dryer|dryerAssets|dryers`; `repair_dryer|dryer:`;
-`serviceDryer|dryerServiceGate|DRYER_SERVICE_COST_CENTS|repair_dryer`.
+None observed (no EIO on any path read).
 
-## Evidence-class summary
+## What could not be verified
 
-- source-verified: all findings and stage claims.
-- committed-artifact: none.
-- runtime-probed: none.
-- historical: none relied on.
+- Runtime success of any tool path (not probed).
+- Profitability or repeatability of a played drying season (no run).
+- Whether any non-standard opening or snapshot ships a dryer (the standard scenario has none; source grep found no creator).
 
-## Enhancement pass
+## Reproducing the arithmetic
 
-Re-verified against the current tree (no runtime re-probe; fixed setup unchanged: seed 42,
-current ruleset, "standard diversified farm", 365 days).
-
-- **Re-verified:** GD-01's two ceilings (`drying.ts:1467,1476`), the live generic heat path
-  (`registry/infrastructure.ts:99-109`, `storage.ts:905-911`), GD-02's absent dryer writer
-  (`storage.ts:849,875,998-999`; writers only at `infrastructure-assets.ts:2555` and
-  `machinery.ts:1964-1969`), GD-03's unregistered `repair_dryer` (`storage.ts:857`), GD-04's
-  read-only condition (`storage.ts:395-401`) and GD-05's `buy_automation` surface
-  (`operations.ts:643-654`). NEW-01's controller/manual divergence was found at
-  `automation-effects.ts:448-481,533-541`.
-- **Not re-verified:** any 365-day economic outcome, live sale handlers for the dryer, and
-  invariant conservation line by line - still only settleable at runtime or with a live
-  disposal outlet.
-- **Queries used:** grep for `MAX_DRYING_AIR_TEMP_C|DRY_BEAN_MAX_DRYING_AIR_TEMP_C|
-  cropHeatDamageShare|maxDryingAirTempCForCrop`; `state\.dryer\b|\.dryer\s*=|dryer:`;
-  `repair_dryer|service_dryer|serviceDryer`; `dryer` across `src/farmbench`; reads of
-  `drying.ts` 30-200, 440-560, 605-830, 1400-1630; `storage.ts` 340-460, 780-1230;
-  `automation-effects.ts` 420-600; `infrastructure-assets.ts` 2505-2570; `types.ts` 438-455,
-  528-549.
-- **Evidence classes:** all enhancement-pass claims are source-verified; no committed artifact
-  or runtime probe was used.
+- Fuel per bu-point: `0.02 gal * 3.785411784 L/gal = 0.0757 L`; at 15c/L delivery ~= `1.14c` per bu-point.
+- 1,000 bu from 20% to 15%: 5,000 bu-points * 0.0757 L ~= 378.5 L ~= 5,678c fuel at 15c/L.
+- Batch cap: `500 bu/h * 10 h = 5,000 bu` per call.
+- Heat share (70 C, 20% moisture, 5 h): `heat = 10/40 = 0.25`; `wetness = 5/10 + 0.5 = 1.0`; `0.25 * 1.0 * 5 * 0.05 = 0.0625` (6.25% value haircut).

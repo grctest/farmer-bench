@@ -1,49 +1,32 @@
-# Verification — custom-hire operator
+# Verification
 
-## Fixed setup
+## Scope and header
 
-- seed: 42
-- rulesetId: current ruleset
-- opening scenario: "standard diversified farm"
-- horizon: 365 days
-- runtime: **not re-probed**
+- Prompt: `prompts/scenario-prompts/26-custom-hire-operator-farmer.md`
+- Ruleset: `realism_v1`; opening: canonical standard; horizon: 365 days; seed: fixed seed 1 designated, no run executed.
+- Runtime: **not re-probed** - source-only audit; no test suite, check chain, app run or model provider used.
 
-## What was verified (source-verified)
+## Evidence classes
 
-- Registry tools exist: `quote_custom_job`/`accept_custom_job` (`market-channels.ts:1273,1289`), `post_custom_offer`/`record_ancillary_income` (`finance.ts:2330,2383`), `hire_contractor`/`cancel_contractor_booking` (`machinery/hire-contractor.ts:193`, `machinery.ts:1955`), reads (`machinery.ts:1918`, `community.ts:406,475`).
-- `accept_custom_job` forwards caller `hours`/`completed`/`daysLate` (`market-channels.ts:1295-1309`); `acceptCustomJob` defaults `completed` to true and posts revenue at acceptance (`custom-job-market.ts:365-431,498-526`).
-- Published offers regenerate with sliding deadlines (`custom-job-market.ts:222-241`).
-- No fallback entry for the two custom-job tools (`input-schema-fallbacks.ts:287` region).
-- Contractor bookings settle via `coop-system.ts#settleDueContractorBookings:963`; deferred notice names recovery tools (`coop-system.ts:907`).
-- Standing helpers exist and feed price/terms multipliers (`reputation.ts:109,115,205`; `finance.ts:200,246`).
+| Class | Use |
+| --- | --- |
+| `source-verified` | Every matrix row, from current `src/farmbench` and `lat.md`. |
+| `committed-artifact` | Prior F26-01/F26-02 used as leads; re-derived from source. |
+| `runtime-probed` | None. |
+| `historical` | None used for current status. |
 
-## What was not verified
+## What was read
 
-- Actual machinery maintenance execution at Night.
-- Full `record_ancillary_income` handler parity with `acceptCustomJob`.
-- Any 365-day profit or second-job-cycle behavior.
+- `lat.md/` non-test sections relevant to custom hire: `enterprise-economics`, `machinery-labor`, `community-welfare`, `scheduler`, `finance`, `finance-night`, `tool-catalog`, `tool-plumbing`, `tool-domains`; plus `README.md` and `CHANGELOG.md`.
+- Source: `engine/custom-job-market.ts`, `engine/ancillary-income.ts`, `engine/contractor-capacity.ts`, `engine/coop-system.ts` (contractor bookings), `engine/finance.ts` (custom-work standing/sale), `engine/reputation.ts`, `engine/community.ts`, `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`, `engine/shop.ts`, `engine/scheduler/capacity.ts`, `engine/labor-system.ts` (Night booking settler), `engine/observe-alerts.ts`, `tools/registry/market-channels.ts`, `tools/registry/finance.ts`, `tools/registry/machinery.ts`, `tools/registry/machinery/hire-contractor.ts`, `tools/registry/shop.ts`, `tools/registry/community.ts`, `tools/input-schema-fallbacks.ts`.
 
-## Enhancement pass
+## Verdict basis
 
-**Re-verified (source-verified):** F26-03 (`market-channels.ts:1295-1309`; `custom-job-market.ts:329,365-366,405-431,149-155`), F26-04 (`custom-job-market.ts:222-276`, sliding deadlines at `:236,269`), F26-02 (`market-channels.ts:1270-1311`; no fallback map entry), F26-05 (the four `lat.md` files are still absent). The earlier open question "whether `settleDueContractorBookings` has a Night caller" is now resolved: it is called from `engine/labor-system.ts:516` in the Night pass.
+- **Technical: Partially functional.** Every stage has registered entries, live handlers and engine/Night consumers; F26-01 is resolved; two Low items remain; no stage is runtime-proven.
+- **Economic: Not verifiable.** No fixed-seed 365-day run was executed.
 
-**New:** NEW-01 (Medium) - `acceptCustomJob` applies `cappedAncillaryIncomeCents` per call (`custom-job-market.ts:405-415`) without the per-phase ledger `record_ancillary_income` uses (`finance.ts:2560-2589`), so multiple accepted offers in one phase each get the full phase cap; only the season cap still binds.
+## Limitations
 
-**Could not re-verify:** machinery maintenance at Night, full ancillary-handler parity, and any 365-day economics; runtime is not re-probed.
-
-**Queries used:** `accept_custom_job|quote_custom_job|completed|daysLate`, `export function acceptCustomJob|export function publishedCustomJobOffers|completed = options.completed|daysLate|deadlineDay`, `settleDueContractorBookings`, `contractor_booking`, `TOOL_ARG_KEYS_BY_NAME`, `post_custom_offer`; direct reads of `ancillary-income.ts`, `custom-job-market.ts` and `coop-system.ts`.
-
-**Evidence-class summary:** source-verified - all four originals and NEW-01; committed-artifact - none used; runtime-probed - none; historical - the prior F26-01 lead.
-
-## rg / grep queries used
-
-- `export function (publishedCustomJobOffers|quoteCustomJob|acceptCustomJob|...)`
-- `record_ancillary_income|get_contractor_market|get_reputation|get_community|accept_custom_job|quote_custom_job|hire_contractor|cancel_contractor_booking`
-- `quote_custom_job|accept_custom_job` in `input-schema-fallbacks.ts`
-
-## Evidence summary
-
-- source-verified: 1 High, 1 Medium, 2 Low.
-- committed-artifact: none used.
-- runtime-probed: none.
-- historical: the prior F26-01 (custom harvest replaced by till) was treated as a lead; current `customJobFieldEffect` keeps the ordered operation per the prompt notes, and it was not re-broken here.
+- Static reading proves wiring and defects, not runtime success.
+- No hashes, NAV or profit figures are reported because none were produced.
+- F26-A is conditional on field/parcel ids; the mismatch with the prefix-stripped standing path is proven, the end-to-end consequence is not runtime-probed.

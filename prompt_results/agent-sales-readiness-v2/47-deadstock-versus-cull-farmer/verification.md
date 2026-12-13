@@ -1,35 +1,28 @@
-# Verification — 47 deadstock-versus-cull farmer
+# Verification - 47 deadstock-versus-cull farmer
 
-## Fixed evidence setup
-- Seed: 42; ruleset: current (`realism_v1` baseline); opening scenario: "standard diversified farm"; horizon: 365 days.
-- Runtime **not re-probed**.
+## Method
 
-## Verified (source-verified)
-- `deadStockConditionSeverity`, `deadStockDeadlineHours`, `deadStockCompliance` exist and are consumed at three sites: predation gate, observation, Night waste inspection.
-- Night inspection charges cash once per due day; disposal compounding charges geometrically and seeds an outbreak (`staleDisposalClock`).
-- `manage_predation action=dispose` is the real disposal action, priced and method-validated.
-- Deadstock sale is explicitly refused (`DEADSTOCK_NOT_SALEABLE`) in both the sale and cull outlets with no cash posting.
-- The disposal observation's enabling tool is `manage_livestock`, which has no dispose action.
+Source-only audit of `/workspace/farmer-bench` under the batch rules: no app run, no dispatcher probe, no live model provider, no test suite. Runtime behavior is marked "not re-probed".
 
-## Not verified
-- 365-day cash/NAV split between cull revenue and deadstock cost (harness not run).
-- Whether an aggregate herd can actually reach a sale with undisposed death movements (F47-4 is source-reasoned, not runtime-probed).
+## What was verified (source)
 
-## Queries used
-- `deadStockDeadlineHours|deadStockCompliance|deadStock|deadstock`
-- `dispose|deadStockDisposalGate|DEADSTOCK` under `src/farmbench/tools`
-- `saleGateForHerd`, `arrivalStandstill`
+- Deadstock clock: `deadStockConditionSeverity`, `deadStockDeadlineHours`, `deadStockCompliance` (`src/farmbench/engine/waste-system.ts:341-380`); callers in `src/farmbench/engine/livestock-husbandry.ts:1506,1572-1600,1670-1780`, `src/farmbench/engine/predation.ts:849`, `src/farmbench/engine/observe-views.ts:1170-1176`, `src/farmbench/engine/waste-system.ts:651-700`.
+- Sale gate: `livestockSaleGate`/`saleGateForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1720-1790`; `src/farmbench/engine/livestock-sale-gate.ts:673-688`), `liveHeadSaleGateBlock` (`src/farmbench/tools/livestock/registry-livestock.ts:2640-2690`), scoped dead-id check (2849-2870).
+- Disposal: `manage_livestock action:dispose` (`src/farmbench/tools/registry/animal-care.ts:657-775`), feed-safety disposal (`registry-livestock-followups.ts:1339-1380`).
+- Cull sale: `sellLivestock` (`registry-livestock.ts:2720-3040`), dispatch at `src/farmbench/tools/livestock/livestock.ts:88-110`.
+- Observation: disposal and cull slices (`observe-views.ts:1120-1190`).
 
-## Evidence-class summary
-source-verified: F47-1..F47-4. runtime-probed: none. committed-artifact: none. historical: none.
+## What was not verified
 
-## Enhancement pass
+- No fixed-seed 365-day run, no dispatcher invocation, no cash/NAV/standing measurement. **Runtime not re-probed.**
 
-Re-verified every finding against the current tree (no harness, provider or lat CLI run; no dispatcher probe authorised).
+## Evidence summary
 
-- **Re-verified:** `observe-views.ts:1075-1106` (disposal slice, `enablingTool` at 1101); `tools/registry/predation.ts:98-121` (dispose); `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3361-3392`); `deadStockConditionSeverity`/`deadStockDeadlineHours`/`deadStockCompliance` (`waste-system.ts:318-357`, constants 24-72 at 73-75); Night inspection (`:641`); `engine/predation.ts#deadStockDisposalGate` (613-651); sale-gate dead check (`livestock-sale-gate.ts:602-619`); `pairedDisposalClear` (`care.ts:725-744`).
-- **Corrected:** none of the finding verdicts; F47-2's gate path clarified to `engine/predation.ts`.
-- **New:** NEW-01 - the observation's `disposed` flag uses the latest death, not per-death pairing (`observe-views.ts:1080-1086`).
-- **Could not verify:** whether an aggregate herd can actually reach a sale with undisposed death movements (F47-4), and 365-day cash/NAV (harness not run; runtime not re-probed).
-- **Queries used:** `deadStockDisposalGate|deadStockCompliance|deadStockDeadlineHours|deadStockConditionSeverity|pairedDisposalClear|staleDisposalClock`; `dispose|DEADSTOCK`; `MANAGE_LIVESTOCK_ACTIONS`; `gateContext`.
-- **Evidence classes:** source-verified: F47-1..F47-3, NEW-01; F47-4 source-reasoned. committed-artifact: none. runtime-probed: none. historical: none.
+| Claim | Evidence | Label |
+|---|---|---|
+| Deadstock blocks sale explicitly | livestock-sale-gate.ts:673-688; registry-livestock.ts:2849-2870 | source-verified |
+| Disposal settles cost and late fine | animal-care.ts:720-760 | source-verified |
+| Night compounding posts charge + standing + outbreak | livestock-husbandry.ts:1670-1780 | source-verified |
+| Caller cull price ignored, not rejected | registry-livestock.ts:2742-2754 | source-verified |
+| Inspection uses fixed 0.5 severity | waste-system.ts:662 | source-verified |
+| Fixed-seed outcome | none executed | runtime not re-probed |

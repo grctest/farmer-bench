@@ -1,23 +1,34 @@
-# Stage 10 — Observation and alerts
+# Stage 10 - Observation and alerts
 
-**Verdict: Partially functional.** Most state is disclosed, but the advertised energy tariff is wrong and the full stage-weight table is hidden.
+**Stage question:** Do the status and observation surfaces disclose the right's limit, remaining litres, drought cut, winterisation due and the next enabling tool, with no hidden scarcity?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Surface | Discloses | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| `get_water_status` | rights limit/remaining, per-source reliability/drought/availability/capacity/cost, recommendation or blocked reason, per-field window advice, winterisation, burst and repair deadline | `tools/registry/water.ts:111-241` | source-verified |
-| `irrigationWindowAdvice` | current weight, in-peak flag, peak stages | `engine/water-rights.ts:863` | source-verified |
-| `fieldWaterBudgetView` | rights/used/remaining ML, well LPM, last irrigation, window advice, winterisation, priority advisory | `engine/water-rights.ts:2026`; `tools/registry/observability.ts:597` | source-verified |
-| `buildObservation` | field water budget fields | `engine/observe.ts:969`, `:3082`; `engine/observe-alerts.ts:3004` | source-verified |
-| Winterisation/burst alerts | due day, daysUntil, burst active/until, enabling tool | `tools/registry/infrastructure.ts:563-590` | source-verified |
-| Priority advisory | seniority + curtailment risk from persisted `priorityYear` | `engine/water-rights.ts:1993` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| `get_water_status` publishes per-field capacity, pumped depth, window advice, winterisation, burst, budget | `src/farmbench/tools/registry/water.ts` (230-300) | source-verified | confirmed |
+| Window advice names peak stages and weights | `water-rights.ts#irrigationWindowAdvice` (877-905) | source-verified | confirmed |
+| Field budget view lists rights, used ML, well capacity and advice | `#fieldWaterBudgetView` (2118-...); caller `src/farmbench/tools/registry/observability.ts` (637) | source-verified | confirmed |
+| Decision projection maps rejection codes to sentences | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#WATER_REJECTION_SENTENCES` | source-verified | confirmed |
+| Winterisation and burst are surfaced in status and notices | `src/farmbench/tools/registry/water.ts` (280-296); `agronomy-field-weather.ts` (293-301) | source-verified | confirmed |
+| Notices and near-term deadlines are bounded | `src/farmbench/engine/observe-views.ts#MAX_OBSERVED_NOTICES` (31), `#NEAR_TERM_DEADLINE_DAYS` (34) | source-verified | confirmed |
 
 ## Trace
 
-The agent can read the right's remaining litres, the drought severity and per-source availability, the current stage weight, and the winterisation/burst state with the next enabling tool. Hidden scarcity would be a high-severity friction finding; here scarcity is disclosed.
+`get_water_status` → field rows → `buildObservation` → water budget and alerts → agent sees limit, cut, deadline and enabling tool.
 
-## Findings
+## Gaps
 
-- **DW-03 (Medium):** `costCentsPerMl` understates the settled energy cost by the 0.65 efficiency divisor.
-- **DW-09 (Low):** the full stage-weight table is not exposed; only the current stand's weight/peak stages are.
+- None source-verified. The prompt's note that `fieldWaterBudgetView` has no production caller is stale (DW-03).

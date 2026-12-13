@@ -1,10 +1,16 @@
 # Gate 10 — Repeatable and economical
 
-Run identity: seed 1 (2, 3), standard, 730-day horizon. Runtime not re-probed.
+**Verdict: Partially met.** Source-verified; runtime not re-probed.
 
-- Three cuts/year (`sunflower_flowers.json:6`), stand resets per cut (`crop-completion.ts:1577`).
-- Second season allowed with sclerotinia rotation pressure (`crop-quality.ts:1626`).
-- Guard paths fail safely: out-of-window/exhausted → refusal (`crop-completion.ts:1397`); no cooler → queued (`:1447`); cull → refused (`flower-enterprise.ts:328`).
-- Support cost separate: seed, 8 labour h/ac (`labor.ts:21`), hive, cooler energy.
+## Trace tuple
 
-A 365-day run reaches terminal state. **Verdict: pass (source-verified; not re-probed).**
+| Element | Evidence |
+|---|---|
+| Public tool/action | Second-season planting and three cuts; settlement; rollover |
+| Handler | `createFlowerCuttingState`, `flowerCutCycleForYear`, `applyFlowerHarvestCompletion` |
+| Second season terminal state | Yes for a fully cut stand (third cut clears it and writes history). An unfinished one-year stand is not expired and renews (OS-01) |
+| Guard paths | Cut outside window/after three cuts refused at booking and completion; hold without cooler or over capacity refused; settlement above cap refused |
+| Support cost vs viability | Seed, cut labour with PPE, cooler capital/energy, disposal; seeded demand cap (120–480 bunches) is far below the 5,400-bunch/ac ceiling, so commercial volume needs the direct channels |
+| Harness faults | None found |
+| Exact source symbol | `flowerHarvestReady`, `flowerCutCycleForYear` |
+| Evidence class | source-verified |

@@ -1,39 +1,47 @@
-# Stage 6 - Breeding and lifecycle timing (too early, too late)
+# Stage 6 - Breeding and lifecycle timing, including too early and too late
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Entity:** `broiler`. **Scenario:** seed `farmer-seed-12`, `realism_v1`, 300 chicks, 365 days (chosen, not simulated). Source-verified.
+
+**Stage verdict: Partially functional.** The 21-day hatchery seam, 63-day grow-out to 3.5 kg and the sale maturity gate are real, but overlapping batches share one herd age/weight clock that a new placement resets and a removal does not adjust (B-F02), and `weightAtAgeKg` jumps past day 63 (B-F04).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Incubation | `src/farmbench/engine/poultry.ts#setIncubatorEggs`; `#advanceHatcheryNight` hatches only after 21 days; `#placeChicks` requires `rearing` + hatched | source-verified |
-| Grow-out transition | `#advanceLayerProgramNight` flips broiler batches from `rearing` to `finish` at `BROILER_GROWOUT_DAYS` (63) | source-verified |
-| Growth curve | `SPECIES_GROWTH_CURVES.broiler`: 0.04 -> 3.5 kg by `daysToMarket` 63, FCR 1.8, lifespan 63 (`src/farmbench/engine/livestock-growth.ts#weightAtAgeKg` reaches market weight exactly at 63 by construction) | source-verified |
-| Calibrated baseline | `SPECIES_LIFECYCLE_BASELINES.broiler`: 63 d, FCR 1.8, mortality 0.0007, manure 0.03 (`src/farmbench/engine/calibrated-livestock.ts`) | source-verified |
-| Age clock on placement | `#placeChicks` resets `daysSinceBirth`/`avgWeightKg` for broilers (explicit comment) | source-verified |
-| Batch reuse | `#setIncubatorEggs` allows up to `MAX_POULTRY_BATCHES` (12) x 500 eggs per incubator; a second batch is possible after the first is placed | source-verified |
-| Horizon | 21 + 63 = 84 days per batch; up to four batches fit a 365-day horizon | source-verified arithmetic |
+| Exposed | PASS | `manage_poultry` register/set/place/status; `buy_livestock` direct purchase. |
+| Reachable | PASS | Registration, egg cost, housing capacity; broiler placement does not require a rearing phase beyond hatch. |
+| Executed | PARTIAL | `advanceHatcheryNight` and `advanceLayerProgramNight` run from `labor-system.ts`; per-batch age is not persisted - only a herd maximum. |
+| Effective | PARTIAL | 21-day incubation enforced; 63-day finish; 3.5 kg market on the curve; but a second batch inherits the first batch's herd clock.
+| Observable | PASS | `poultryFlockObservation` batch/rearing state, days-to-molt, next actions; `IMMATURE_BATCH` with days/kg remaining.
+| Settled / durable | PASS | Batches and herd stamps persist; `assertPoultryState` requires an age stamp for placed broiler batches.
+| Repeatable | PARTIAL | A second batch is accepted, but it corrupts the first batch's herd-level age/weight.
 
-## Findings
+## Trace
 
-### BR-F04 - `finish` batches keep living birds and feed costs (Medium)
+| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Incubate | `setIncubatorEggs {eggs}` | registered cycle | `setIncubatorEggs` | 120c/egg, batches | n/a | <= 12 batches, <= 500 eggs | expected placement | cash debit | `poultry.ts#setIncubatorEggs` | source-verified |
+| Hatch | Night | incubating | `advanceHatcheryNight` | fertility/contamination -> hatched | `labor-system.ts` | hatch stamps | `HATCH_COMPLETE` | none | `poultry.ts#advanceHatcheryNight` | source-verified |
+| Place | `manage_poultry action=place` | reared batch | `placeChicks` | `head += hatched`; **broiler: `daysSinceBirth = 0`, `avgWeightKg = weightAtAge(0)` for the whole herd** | n/a | housing capacity; broiler age invariant | placement data | none | `poultry.ts#placeChicks` | source-verified |
+| Grow | Night | placed batch | `advanceLayerProgramNight` | rearing -> finish at 63 d; **herd `daysSinceBirth` = max placed cohort age** | `labor-system.ts` | phase, shell | observation | none | `poultry.ts#advanceLayerProgramNight` | source-verified |
+| Gain | Night | every herd | `cohortGrowthPotentialKg` | weight gain capped at 3.5 kg | `advanceHerdForTick` | `avgWeightKg` | cohort status | none | `livestock-health.ts#cohortGrowthPotentialKg` | source-verified |
+| Maturity | sale | broiler outlet | `livestockSaleGate` | `IMMATURE_BATCH` until 63 d and 90% weight | n/a | age/weight | days/kg remaining | none | `livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Late sale | sale | broiler outlet | same | `lateSaleFeedWaste` after 63 + late window | n/a | n/a | flag | late discount | `livestock-processing.ts#applyLateSaleDiscountCents` | source-verified |
 
-`#advanceLayerProgramNight` moves a broiler batch to `finish` at 63 days but leaves `birdCount` and herd head untouched: nothing auto-sells or stops feed/water need. `cullClassForHerd` marks the herd `ready` at >= 85% market weight, but an agent that ignores the alert keeps paying maintenance for finished birds with no further gain (weight caps at market weight). That matches "too-late sale wastes feed", so it is arguably intended - but there is no explicit rejection or costing note when a `finish` batch is still housed, and the batch is not marked sale-ready in the batch state.
+## Findings in this stage
 
-- Fix: mark `PoultryBatchState.phase = 'finish'` with a `readyToSell` flag and surface it in `poultryNextActions`; optionally add a holding-cost notice. Keep the manual sale.
-- Positive regression: after 63 days the next-actions list contains a sell/process hint with the enabling tool.
-- Negative regression: a rearing batch does not advertise a sale.
+- **B-F02 (High)** - `placeChicks` overwrites the herd-level `daysSinceBirth` and `avgWeightKg` for every batch in the herd, while `advanceLayerProgramNight` restores age from the oldest cohort but never restores weight. `removeHeadAndValue` reduces head/value but leaves `avgWeightKg` unchanged. Overlapping batches therefore corrupt growth, ration phase and market weight. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#b-f02).
+- **B-F04 (Medium)** - `weightAtAgeKg('broiler', 64)` jumps to the 4.2 kg mature weight because `lifespanDays` equals `daysToMarket` (63), while the live tick caps gain at 3.5 kg. Fix and regressions: [findings-and-fixes.md](findings-and-fixes.md#b-f04).
 
-### BR-F05 - Batch bird counts not reconciled with herd head (Medium, shared with LH-F10)
+## Positive evidence
 
-Mortality reduces `herd.head` but not `poultryCycle.batches[*].birdCount`, and no poultry invariant exists in `src/farmbench/engine/state/invariants-livestock.ts`.
+- Incubation is calendar-enforced; a batch cannot hatch early.
+- `placeChicks` refuses `NOT_READY`, `ALREADY_CONTAINED` and housing overflow, and the broiler age stamp is required by the invariant.
+- The 63-day market target is on the growth curve (`marketWeightKg 3.5`, `daysToMarket 63`) and the sale gate enforces a 63-day/90%-weight minimum for non-live outlets.
+- A late sale is priced through `applyLateSaleDiscountCents`, not just a warning.
 
-**Enhancement pass correction:** a poultry batch invariant does exist (`invariants-livestock.ts:261-295`), and sale/depopulation paths reapportion counts via `withUpdatedBatchCounts` inside `removeHeadAndValue` (`livestock-value.ts:91-134`). The gap is the mortality path plus the missing `sum(batch.birdCount) <= herd.head` cross-check.
+## Negative evidence / gaps
 
-- Fix: decrement batch counts in the tick and add a `sum(birdCount) <= head` invariant.
-- Positive regression: 5% mortality -> batch count follows.
-- Negative regression: placement increments both once.
-
-### NEW-01 - Multi-batch age conflation (Medium, enhancement pass)
-
-`poultry.ts:687-717` sets the herd `daysSinceBirth` to the oldest placed broiler batch, so a younger concurrent batch inherits the older batch's ration phase (`livestock-husbandry.ts:329-343`) and growth reads (`livestock-tick.ts:549-553`). See `findings-and-fixes.md#NEW-01`. Fix: keep per-batch age for phase/ration checks or one herd per batch.
+- **Source arithmetic:** a batch bought/placed on day 0 reaches 3.5 kg at day 63; five batches fit in 365 days (5 x 63 = 315) with 50 days of slack. The horizon is not a constraint.
+- The herd-level clock cannot represent two broiler cohorts of different ages (B-F02).
+- `weightAtAgeKg` and the live gain cap disagree after day 63 (B-F04).

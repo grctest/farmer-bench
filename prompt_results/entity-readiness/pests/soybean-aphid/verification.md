@@ -1,70 +1,23 @@
-# Verification: soybean_aphid
+# soybean_aphid - verification record
 
-## Fixed evidence setup
-- Seed: 42
-- Ruleset: current
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime behaviour: **not re-probed**.
+## Setup
 
-## Verified (source-verified)
-- `PEST_PROFILES.soybean_aphid` values and host/stage gating (`pests.ts:363-376`).
-- Live seeded insect pressure via `advancePestPressure` (`agronomy.ts:922-954`).
-- `pestQ` into stand quality (`agronomy.ts:2026`).
-- Beneficial targets/live suppression (`beneficials.ts:26-35`, `:335-383`).
-- Same-mode resistance live (`application-constraints.ts:1805`, `agronomy.ts:617-723`).
-- Spray gate (`field-work-resistance.ts:120-265`).
-- Threshold alert (`pests.ts:634-699`, `observe-views.ts:3428`).
-- Harvest settlement branch and pressure source (`crop-completion-harvest.ts:1234-1295`).
+- Workspace `/workspace/farmer-bench` only; seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+- Runtime behaviour **not re-probed**: no dispatcher probe, app run or model provider; no `bun test` or full check chain (batch rules).
 
-## Not verified
-- Economic viability of a 365-day aphid season.
-- Runtime dispatcher success.
-- Second-season resistance carryover effect on profit.
+## Evidence classes
 
-## Evidence-class summary
-- source-verified: all architecture and defect claims above.
-- committed-artifact: none relied upon.
-- runtime-probed: none.
-- historical: none relied upon for current status.
+- **source-verified** for stage claims and findings.
+- **committed-artifact** for `lat.md` intent (`precision-agronomy.md:47-59`).
+- **historical** for the older soybean-aphid run, read as a lead before replacement.
+- **runtime-probed**: none.
 
-## Queries used
-- `rg -n "soybean_aphid" src/farmbench --include=*.ts`
-- `rg -n "<symbol>" src/farmbench --include=*.ts` for the pest helper symbols.
-- `rg -n "settledPestProfileId" src/farmbench --include=*.ts`
-- `rg -n "resistanceFactorAfterSpray|fieldMoaResistance" src/farmbench --include=*.ts`
+## Sources read
 
-## Enhancement pass
+Design docs: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md` (the four prompt-named docs absent from this checkout are noted in the goose verification and apply here).
 
-Re-verified against current source:
+Source: `src/farmbench/engine/pests.ts`, `agronomy.ts`, `phenology.ts`, `crop-zones.ts`, `crop-completion-harvest.ts`, `crop-valuation.ts`, `yield.ts`, `beneficials.ts`, `application-constraints.ts`, `spatial-nutrients-spray-health.ts`, `observe-alerts.ts`, `observe-views.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `tools/registry/field-work.ts`, `tools/registry/field-work-advisory.ts`, `tools/registry-work-orders.ts`, `tools/work-order-label-checks.ts`, `tools/input-schema-fallbacks.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`.
 
-- Profile and host/stage gate: `pests.ts:363-376`, `:547-553`.
-- Live pressure and quality: `pestPressureComponents` (`agronomy.ts:873-981`),
-  `fieldPestQuality` (`:984-1090`), `pestQ` into the quality product
-  (`:2026`), telemetry write (`:1973-1974`).
-- Settlement: `crop-completion-harvest.ts:1004-1028` (soybean infection
-  branch), `:1235-1253` (settlement profile and value factor), `:1280-1289`
-  (`pestEconomics`), `:1463-1469` (stored on the lot), persisted id
-  `agronomy.ts:2059-2073`.
-- Alert surfaces: `pestObservationAlerts` (`pests.ts:634-699`), published at
-  `observe-views.ts:3428`; forecast (`observe-alerts.ts:1916-1957`).
-- Beneficials/wildlife/resistance: `beneficials.ts:24-57`, `:283-357`,
-  `wildlife.ts:322-339`, `:506-532`, `agronomy.ts:617-726`, `:1653-1661`,
-  `application-constraints.ts:1793-1826`,
-  `spatial-nutrients-spray-health.ts:861`, `state/invariants.ts:637`.
+## Checks and limits
 
-What changed: NEW-01 was added - `pestObservationAlerts` does not filter
-scouting history by focus, so nutrient/moisture/stand paid visits (which also
-record a `pressure`, `info-records.ts:54-85`) can raise a pest spray alert.
-The five original findings were confirmed.
-
-Queries used (grep/read only): the symbol greps above plus
-`toScoutingObservationState|appendFieldScoutingObservation`,
-`pestScoutingAccumulatedPressure|pestObservationAlerts`, and
-`weedCompletionCharges|pestTreatmentChargeCents`.
-
-Evidence-class summary for this pass: source-verified for every claim;
-committed-artifact 0; runtime-probed 0 (runtime not re-probed); historical 0.
-
-Could not verify: runtime dispatcher success, 365-day terminal state and
-economic viability - SA-M1 blocks a trustworthy profit figure.
+Read-only inspection and arithmetic; only this target folder was written. No runtime evidence; the economic note is an upper bound, not a seed run. No EIO encountered.

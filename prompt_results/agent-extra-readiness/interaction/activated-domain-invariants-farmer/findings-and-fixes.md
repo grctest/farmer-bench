@@ -1,86 +1,128 @@
-# Findings and fixes: activated-domain invariants farmer
+# Findings and fixes - activated-domain invariants
 
-Ranked. No dispatcher probe was run.
+Ranked Critical / High / Medium / Low. Every finding is source-verified by
+`file:symbol` with its live-caller chain. No dispatcher probe was run in this
+batch (runtime not re-probed); the fixed-seed probe design is in
+`08-evidence-and-settlement.md`. Fixed setup for any future probe: `--seed 1`,
+standard realism ruleset, 365 days.
 
-## 10-F1 (Medium -> Low): night automations are not domain-conditional
+Counts: 0 Critical, 0 High, 1 Medium, 4 Low.
 
-- File/symbol: `runNightAutomations` in `src/farmbench/engine/automation.ts:492`.
-- Live-caller chain: scheduler Night branch
-  (engine/scheduler/index.ts:2100-2107) -> `runNightAutomations`.
-- Evidence: the function never imports or calls `activeDomains`; it runs fixed
-  general passes (infrastructure, drainage, waste, maintenance, labour) and
-  then only the player's `automation.rules`/assets (501-783). Active apiary,
-  bees, manure and aquaculture therefore have no domain-specific effect inside
-  this seam.
-- Why: a domain can be stored in state, validated and offered, yet the
-  standing-night automation contract does not react to it unless a matching
-  asset was bought.
-- Exact fix: pass the active-domain set (or `state`) into a per-domain hook
-  table in `runNightAutomations`, e.g.
-  `for (const domain of activeDomains(next)) nightDomainHooks[domain]?.(next, clock)`,
-  with hooks for apiary/bees, manure and aquaculture that call their existing
-  night advances. Keep hooks no-op when the domain is inactive.
-- Positive regression: activating a fish pond yields an aquaculture night
-  execution entry (`applied: true`) in `lastAutomationNight.executions`.
-- Negative regression: a farm with no ponds yields no aquaculture entry and
-  byte-identical state.
-- Corrected scope (source-verified): the observation is true, but the implied defect is not. Domain-specific Night advances are owned by the domain systems, not this seam: manure storage runs in `engine/finance-system.ts:197-198`, aquaculture in `engine/systems.ts:124`, forage, predation and species chores in `engine/labor-system.ts:502,505,514`, and the apiary system is registered at `engine/systems.ts:16`. `runNightAutomations` is the player automation-rule/asset seam by design, so the absence of an `activeDomains` branch does not leave an active domain without a Night effect. Severity Medium -> Low.
-- Fix assessment: **Wrong target.** Adding hooks that call the same night advances would double-apply them. If the goal is agent visibility, surface the existing per-domain Night summaries from their owning systems instead of adding a second call site.
+---
 
-## 10-F2 (Low, source-verified): capability map omits `farm` and `bees`
+## AD-01 - No standing-automation seam for apiary, bees or aquaculture
 
-- File/symbol: `domainCapabilityMap` in
-  `src/farmbench/engine/active-domains.ts:49-107`.
-- Live-caller chain: `buildObservation` (engine/observe.ts:3241) and
-  `assertDomainCapabilities` (active-domains.ts:110-118).
-- Evidence: `activeDomains` can return `farm` (always, line 12) and `bees`
-  (with apiary, line 17), but the map has no rows for either.
-- Why: `assertDomainCapabilities` can never detect a misconfigured `bees`
-  domain; the observation also under-reports capabilities for an active
-  domain.
-- Exact fix: add `farm` and `bees` rows. For `bees`, use
-  `present: Array.isArray(state.apiary)` and note that colony depth is
-  validated through the apiary invariants.
-- Positive regression: an apiary state yields capability rows for both
-  `apiary` and `bees`.
-- Negative regression: no apiary yields `bees.enabled === false`.
-- Re-verified: `active-domains.ts:11-35,49-107` (source-verified); the map still has no `farm` or `bees` row, and `assertDomainCapabilities` is live from `engine/facade.ts:220,280,338` as well as the observation. The map also carries a non-domain `extendedSystems` row, which is harmless.
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** rule kinds `src/farmbench/engine/state/advanced-systems-state.ts:374-381`;
+  asset profiles `src/farmbench/engine/automation-profiles.ts:65-177`;
+  runner `src/farmbench/engine/automation.ts:498-560`; live caller
+  `src/farmbench/engine/scheduler/index.ts:2236-2240`; apiary system
+  `src/farmbench/engine/bees.ts:1066-...` (only phase branch at `1174`);
+  aquaculture night pass `src/farmbench/engine/animal-enterprises.ts:807-812`.
+- **Why:** the closed rule-kind set and asset profiles cover fields, livestock
+  housing, storage, security and power only. `runNightAutomations` therefore
+  can never act on a hive or a pond: those domains activate in state, but the
+  automation slice of the coverage matrix is empty. Aquaculture has a real
+  night pass (inside its tick system), apiary has no night-specific behaviour
+  at all.
+- **Exact fix:** either add `apiary_feeder` and `pond_aerator` asset kinds with
+  profiles, rule kinds and `applyAutomationEffect` cases, or state the limit in
+  `lat.md/scheduler.md:76-84` and in the domain docs so the guarantee is not
+  implied.
+- **Positive regression:** with an apiary feeder asset + enabled rule, a night
+  tick emits `AUTOMATION_EXECUTED` for the hive and feeds it once.
+- **Negative regression:** with no rule, no asset, or no power, the night state
+  is byte-identical to today's `no_enabled_rule`/`power_unavailable` notes.
 
-## 10-F3 (Low, source-verified): manure has no opportunity entry
+---
 
-- File/symbol: `PROFIT_OPPORTUNITIES` in
-  `src/farmbench/engine/profit-opportunities.ts:22-413` and
-  `AVAILABILITY_CASE_IDS` (415-479).
-- Live-caller chain: `visibleProfitOpportunities` (924) -> provider prompt
-  (providers/prompt.ts:355).
-- Evidence: there is a `pond` entry for aquaculture (316-320) but no
-  manure-specific lever, even though `manure` is a real active domain
-  (active-domains.ts:25-30).
-- Why: an agent activating manure management sees no actionable opportunity for
-  it.
-- Exact fix: add a `manure` opportunity (for example "Apply stored manure to a
-  field") with its registered tool, plus a matching `opportunityAvailable`
-  case and `AVAILABILITY_CASE_IDS` entry (the coverage assertion at line 500
-  will enforce both).
-- Positive regression: filing an MMP makes the manure opportunity visible.
-- Negative regression: no MMP hides it.
-- Re-verified: `profit-opportunities.ts:22-413,415-479,481-500` (source-verified). The catalog still has no manure id, and `assertOpportunityAvailabilityCoverage()` still makes an entry and its availability case inseparable.
+## AD-02 - `farm` and `bees` are published domains with no capability entry
 
-## NEW-01 (Low) Manure storage does not activate the manure domain
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/active-domains.ts:11-37` (publishes both)
+  vs `49-108` (no rows); readers `engine/observe.ts:3668-3669`,
+  `engine/observe-alerts.ts:1723`, `engine/facade.ts:220`, `280`, `338`.
+- **Why:** the capability map is presented as the enabled/present report for
+  every active domain, but two published domains have no row, so an agent cannot
+  distinguish "no capability concept" from "capability disabled".
+- **Exact fix:** add `farm` (enabled always, present always) and `bees`
+  (enabled from `activeDomains`, present from `Array.isArray(state.apiary)`)
+  rows, or stop publishing those names from `activeDomains`.
+- **Positive regression:** after establishing bees, both `apiary` and `bees`
+  rows report enabled and present.
+- **Negative regression:** with no apiary both rows are disabled and no other
+  row changes.
 
-- Evidence class: `source-verified`.
-- File/symbol: `src/farmbench/engine/active-domains.ts#activeDomains` (25-30); `domainCapabilityMap` (79-86).
-- Why: the manure domain is reported only when an MMP has been filed (`compliance.manureManagementPlan.initialFiledAt`). A farm can own manure storage facilities, haul manure and cure compost below the MMP threshold (`extendedSystems.manureStorage`) while `activeDomains` omits `manure` and the capability row says `enabled: false`. The agent therefore cannot see a real, operating domain, and any future domain-conditional validation or automation would skip it.
-- Fix: treat `state.extendedSystems?.manureStorage !== undefined` (or a non-empty facility/haul set) as evidence of the manure domain in both `activeDomains` and `domainCapabilityMap`, keeping the MMP as an additional note rather than the only trigger.
-- Regression: positive — building a manure storage facility reports the `manure` domain without an MMP. Negative — a farm with neither storage nor an MMP still reports no manure domain.
+---
 
-## Enhancement pass summary
+## AD-03 - `assertDomainCapabilities` cannot detect the failure it documents
 
-| ID | Disposition |
-|---|---|
-| 10-F1 | Corrected (Medium -> Low; scope and fix corrected) |
-| 10-F2 | Confirmed |
-| 10-F3 | Confirmed |
-| NEW-01 | New |
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/active-domains.ts:110-118` vs the rows at
+  `49-108`; doc `lat.md/state-model.md:41-45`.
+- **Why:** for each row, `enabled` and `present` derive from the same state
+  expression (for example `has('apiary')` and `Array.isArray(state.apiary)` both
+  key on `state.apiary`), so the assertion only fires on a malformed seam, not
+  on "a dependent system runs without its domain" as documented.
+- **Exact fix:** either reword the doc to "detects a malformed domain seam", or
+  compare the enabled domain set against the actual assembled tick systems
+  (`assertSameSystemSet`) so a system running without its domain is detectable.
+- **Positive regression:** a state with `apiary` removed but the apiary system
+  assembled fails with a named domain.
+- **Negative regression:** a healthy state still passes.
 
-Totals: 2 confirmed, 1 corrected, 0 invalidated, 1 new. All evidence is `source-verified`; runtime was not re-probed. Overall verdict: Partially functional, now resting only on Low-severity coverage gaps.
+---
+
+## AD-04 - No manure opportunity lever
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/profit-opportunities.ts:20-370`
+  (catalog has no manure/MMP id; `grep manure` is empty); domain activation
+  `src/farmbench/engine/active-domains.ts:26`.
+- **Why:** a domain can be active while having no entry on the opportunity
+  axis, which the prompt defines as a coverage gap.
+- **Exact fix:** add a lever such as
+  `{ id: 'manure_plan', label: 'File or update the manure management plan', tool: 'file_report', requires: 'an AU-threshold herd' }`
+  with availability keyed on `manureManagementStatus`/`state.livestock`, and add
+  matching availability/relevance cases (the load-time assertions enforce this).
+- **Positive regression:** with a herd over the threshold the lever is visible
+  and its enabling tool resolves.
+- **Negative regression:** ids, order and availability of existing levers are
+  unchanged.
+
+---
+
+## AD-05 - Only the `livestock` domain gates tools
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry.ts:967`, `974`;
+  `src/farmbench/runner/dispatcher.ts:1188`; the only tool-level prerequisite
+  value is `livestock` (for example `tools/livestock/livestock.ts:99`,
+  `tools/registry/animal-care.ts:349`).
+- **Why:** activating apiary, bees, machinery, storage, manure or aquaculture
+  changes the published domain set but no tool availability, so domain coverage
+  is display-and-invariant only for those domains - a metric that cannot change
+  a decision.
+- **Exact fix:** attach real `prerequisite` values to the enterprise tools
+  (apiary, machinery, manure, aquaculture) or re-scope `activeDomains` as a
+  display projection in `lat.md/state-model.md:41-45`.
+- **Positive regression (if gated):** apiary tools disappear when the last
+  colony is sold.
+- **Negative regression (if re-scoped):** no tool availability changes.
+
+---
+
+## Non-findings / verified sound
+
+- `assertStateInvariants` is unconditional and validates every real domain
+  (`invariants.ts:122-211`); domains activated mid-season are checked on the
+  next boundary.
+- `visibleProfitOpportunities` recomputes from live state and is called by
+  observation, prompt and `get_profit_levers` (`1031-1048`).
+- `runNightAutomations` is live at night and executes only serviced, powered,
+  rule-bound assets (`automation.ts:498-560`).

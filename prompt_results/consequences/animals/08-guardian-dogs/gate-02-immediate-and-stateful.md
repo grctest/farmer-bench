@@ -1,17 +1,17 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-The first material effect must change persisted state, not a notice.
+**Verdict: pass (source-verified).**
 
-| Trace item | Evidence |
-|---|---|
-| Public tool | `perform_species_chore choreId=walk_guardian_dogs` / `repair_yard` / `water_yard`; `manage_predation action=assign_guardian`; Night. |
-| Handler | `performSpeciesChore` (species-husbandry.ts:453-518), `assignGuardian` (predation.ts:304-345). |
-| First persisted effect | Walk writes `speciesDetail.lastGuardianWalk{YearIndex,Day}` and `predation.guardianWalk{YearIndex,Day}` (species-husbandry.ts:463-480); repair rewrites `yardSiting` (496-503); water rewrites `yardSiting.water` + `waterReserveL` (508-516); assign appends `guardianHerdIds` (337-343). |
-| Night effect | Predation kill decrements `head`, appends a `death` movement, and clears the walk stamp at head 0 (predation.ts:742-759); injury debits `healthPct` by 5 (761-766); bedding/pest drift each Night (679-694). |
-| Persisted / invariants | `assertPredationState` rejects a walk stamp on an empty herd (invariants-livestock.ts:225-237) and bounds `guardianHerdIds` by `WORKING_DOG_CAP` (238-245). |
-| Ledger | Chore cost posted labor/cash (species-husbandry.ts:538-554); controls/disposal posted via `pay` (predation.ts:210-230). |
+| Trigger | First material mutation | Exact source symbol | Persistence site |
+|---|---|---|---|
+| Buy dog | herd row + `workingAnimal` + `yardSiting` | `registry-livestock-sales.ts`:2259-2268 | `HerdState` |
+| Walk | `speciesDetail.lastGuardianWalkYearIndex/Day`, `+1` health; predation walk stamp only when the seam exists | `species-husbandry.ts#performSpeciesChore` (:453-481) | `speciesDetail`, optional `predation` |
+| Yard repair | `yardSiting.secured/sheltered` true; water preserved or reserve-derived | `species-husbandry.ts` (:482-503) | `yardSiting` |
+| Yard water | `waterReserveL += 40`, `yardSiting.water = true`, water care stamp | `species-husbandry.ts` (:504-517) | reserves, yard, care |
+| Assign | `predation.guardianHerdIds` appended | `predation.ts#assignGuardian` | assignment ids |
+| Predation kill | event + death movement + head down; empty dog herd loses walk stamp | `predation.ts#advancePredationNight` (:892-1009) | events, movements, head, predation |
+| Bite liability | losses debit / cash credit | `wellbeing-system.ts#postGuardianDogLiability` | ledger |
+| Neglect | care ages and `healthPenaltyPerDay` | `care.ts#careStatus` | derived from care ledger |
+| Stale walk | freshness decays from the stamp; deterrence falls | `species-husbandry.ts#guardianWalkReduction` (:590-634) | derived |
 
-## Verdict: Fully functional
-Every first effect lands in persisted herd state (yard flags, walk stamps, assignment ids, head,
-health, bedding/pest), and the empty-herd walk invariant is enforced by both Night kill and daily
-mortality paths.
+Every row changes persisted state or a derived-from-persisted value; no trigger mutates only a notice. Evidence class: source-verified; no runtime probe.

@@ -1,27 +1,46 @@
-# Stage 5 — Default
+# Stage 5 - Default
 
-**Stage verdict: partially functional.**
+Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
 
-`applyCoopCallDefault` writes equity down once, adds a debt key and docks standing once per call id. The debt key is not a ledger liability or NAV input. Correction (enhancement pass): a repayment path exists via `pay_coop_call` (`registry/finance.ts:2244-2325`), which settles the current year's marker; the marker is year-scoped, so a default not repaid before rollover is stranded (NEW-01).
+## `applyCoopCallDefault`
+
+On an item with `deferrals > COOP_CALL_DEFERRAL_CAP` (`settleOverdueCoopCalls`):
+- default key `coop_call_default:<clock.yearIndex>:<item.id>`; if already present, only removes the item (idempotent);
+- equity penalty `capitalCallCents(coop.equityCents, 0.05)` capped by the `coop_equity` ledger balance;
+- balanced posting `losses` debit / `coop_equity` credit for the penalty;
+- `coop.equityCents` reduced by the posted amount;
+- funds key `coop_call_default_cents:<clock.yearIndex> += item.amountCents`;
+- item removed;
+- `COOP_CALL_DEFAULT` notice;
+- neighbour standing and `COUNTERPARTY.coopContract` reputation each docked
+  `COOP_CALL_DEFAULT_STANDING_PENALTY = 10`.
+
+## Recovery
+
+`pay_coop_call` pays the funds debt from cash, restores `coop.equityCents`, and posts
+`coop_equity` debit / `cash` credit. Standing is not restored (documented).
+
+## Findings
+
+- **COOP-07**: the default debt is a funds memo, not a ledger liability, so NAV ignores it
+  until paid; the equity write-down (5% of equity) is the only booked loss.
+- **COOP-08**: `pay_coop_call` reads only `coop_call_default_cents:<current year>` and takes
+  no argument, so a default carried into the next crop year can never be paid;
+  `settleOverdueCoopCalls` also ignores the item's due date and stamps the default with the
+  current year, so a future-year call can be defaulted early and attributed to the wrong
+  year.
 
 ## Evidence matrix
 
-| Gate | Evidence |
-|---|---|
-| Exposed | No direct tool; reached through `settleOverdueCoopCalls` in Night (`coop-system.ts:283-299`, `lending-night.ts:130`). |
-| Reachable | Call with deferrals `> 3` (`coop-system.ts:291`). |
-| Executed | `applyCoopCallDefault` (`coop-system.ts:195-275`). |
-| Effective | Default key `coop_call_default:<year>:<id>` guards once (`:203-209`); write-down `min(ledger coop_equity, 5% of equity)` (`:210-217`, `COOP_CALL_DEFAULT_EQUITY_PCT` from `coop.ts`); debt key accumulates `item.amountCents` (`:233-238`); equity reduced (`:246-248`). |
-| Observable | `COOP_CALL_DEFAULT` notice (`coop-system.ts:251-261`); `coopDefaultExposure.debtCents` (`:311-336`, exposed at `registry/finance.ts:988-1004`). |
-| Settled | Balanced `losses` debit / `coop_equity` credit (`coop-system.ts:218-232`). |
-| Repeatable | Same item id defaults once; a repeated pass removes the item and returns. |
+| Claim | Evidence | Class |
+| --- | --- | --- |
+| Once-only default by key | `#applyCoopCallDefault` 203-209 | source-verified |
+| Capped equity write-down | 210-232 | source-verified |
+| Standing/reputation hit | 263-274 | source-verified |
+| Debt is a funds memo | 233-238; `#coopCallDebtKey` | source-verified |
+| Debt is year-scoped | `pay_coop_call` 2496-2500 | source-verified |
 
-## Trace
+## Verdict
 
-- Standing: `adjustNeighbourStanding(..., -COOP_CALL_DEFAULT_STANDING_PENALTY)` and `adjustReputation(COUNTERPARTY.coopContract, -penalty)` (`coop-system.ts:263-274`).
-- Debt key readers: `coopDefaultExposure`, the finance status tool and `pay_coop_call` (`registry/finance.ts:2262`); no scoring caller (`grep` for `coop_call_default_cents`).
-- Ledger/NAV: write-down hits equity and losses; the recoverable debt is outside the ledger and NAV until `pay_coop_call` posts `coop_equity` debit / `cash` credit.
-
-## Assessment
-
-The write-down is bounded and once-only. The unscored debt marker is COOP-04 (Medium, corrected: repayable via `pay_coop_call`); its year-scoped key is NEW-01 (Medium).
+Partially functional: the default is applied once with equity and standing consequences, but
+the defaulted obligation is off-ledger and can be stranded at the year boundary.

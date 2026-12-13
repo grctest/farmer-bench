@@ -1,31 +1,40 @@
 # Stage 6 - Unsold perishability
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works** (the prompt's cited symbols are adjacent, not the raw-lot owner; F64-4).
+Does an unsold flower lot actually spoil or write down after the holiday, or does
+`SHELF_LIFE_SPOILAGE_SHARE` / the graded-lot expiry gate never fire?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, hold a harvested bunch lot
+  uncooled for 20 days and a processed bouquet past its shelf life, then diff inventory
+  quantity, value and the ledger against the holiday sale run.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Raw flower decay branch | `handlingClass === ornamental` -> `advanceFlowerQuality` | `src/farmbench/engine/crop-quality.ts:1232` | source-verified |
-| Vase-life and grade decay | remaining vase life falls, grade only moves down | `src/farmbench/engine/flower-quality.ts:153` | source-verified |
-| Quantity and value shrink | `quantity * keep`, `valueCents * keep` | `src/farmbench/engine/crop-quality.ts:1310` | source-verified |
-| Nightly caller | `advanceStoredCropQuality(...)` from the agronomy night pass | `src/farmbench/engine/agronomy.ts:2139` | source-verified |
-| Cull floor at sale | `persistedFlowerSaleGrade` floors to cull | `src/farmbench/engine/flower-quality.ts:240` | source-verified |
-| Finished-good spoilage (different owner) | `SHELF_LIFE_SPOILAGE_SHARE`, `advanceProcessingNight` | `src/farmbench/engine/value-added-processing.ts:294`, `:925` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` :1218-1320 - flower
+  branch :1228-1320 (vase-life decay, grade downgrade, quantity and value write-down);
+  caller `src/farmbench/engine/agronomy.ts:2150`.
+- `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` :153-209.
+- `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` :295,
+  `#gradedLotSaleGate` :444-475, `#advanceProcessingNight` :1029-1110; caller
+  `src/farmbench/engine/labor-system.ts:546`.
+- `src/farmbench/engine/crop-completion-harvest.ts:1480` - `storedYearIndex` stamped at
+  harvest, which starts the decay clock.
+- `src/farmbench/tools/registry/market-channels.ts:760-776` - cooler gate on the sale.
 
-Each Night the stored flower lot decays by vase life under its holding temperature, humidity and cooler spoilage factor. Grade is downgraded monotonically, and the lot quantity and value are reduced by the applied storage loss. A fully expired lot becomes `cull`, which the premium florist channel refuses and only the cull outlet or paid disposal can clear.
+## Verdict: works
 
-## What works
+- Raw bunch lots: the Night agronomy pass decays vase life from the persisted snapshot,
+  downgrades the grade monotonically and writes down **quantity** (bunch lots only) and
+  `valueCents` by the same factor. A passed holiday really costs inventory and NAV.
+- Processed flower goods: `advanceProcessingNight` marks expired batches spoiled, cuts
+  the lot value by 60% (`SHELF_LIFE_SPOILAGE_SHARE`) and posts a cash-neutral
+  inventory/loss write-down, so the ledger and NAV agree.
+- `gradedLotSaleGate` refuses a spoiled graded lot with `EXPIRED_PRODUCT` at the sale
+  outlet, so the written-down lot cannot be sold as fresh.
+- The flower cooler gate (`flowerCoolingGate`) makes an uncooled/failed-cooler sale fail
+  with an enabling tool instead of silently paying premium.
 
-Unsold bunches are not silently retained at full value; they decay, shrink and downgrade, and a cull cannot mint florist revenue.
+No defect found in this stage.
 
-## What is broken
-
-Nothing functional. The prompt names `SHELF_LIFE_SPOILAGE_SHARE`/`gradedLotSaleGate`, which govern finished/graded goods, as the raw-lot owner; the actual owner is `advanceStoredCropQuality` (F64-4).
-
-## Fix
-
-None in code; correct the design reference.
+Findings: none.

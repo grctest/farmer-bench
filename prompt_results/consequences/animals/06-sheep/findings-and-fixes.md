@@ -1,131 +1,126 @@
 # Findings and fixes — sheep
 
-Counts: Critical 0 · High 0 · Medium 1 · Low 2.
+Counts (this run): **Critical 0 · High 0 · Medium 2 · Low 3.**
 
-Enhancement-pass counts (current source): Critical 0 · High 1 · Medium 1 · Low 2
-(confirmed 2 · corrected 1 · invalidated 0 · new 1).
+Evidence classes: source-verified unless stated. No finding is based on a runtime probe.
 
 ## Resolved since prior audit
 
-No prior audit artifacts exist in this output directory (it was empty at start).
+The prior run in this folder reported `S-01`, `S-02`, `S-03` and `NEW-01`. Each is
+re-checked against current source:
+
+| Prior id | Disposition | Current evidence |
+|---|---|---|
+| NEW-01 (High) — one clip becomes two wool lots | **Resolved** | `livestock-husbandry.ts#applyWoolClip` (:2037) is now the single clip authority: it refuses `ALREADY_SHEARED` by year and by deterministic `WOOL-<year>-<herdId>` lot id, and consumes `productUnits` / `productUnitsByProductId.wool` into the lot. Both producers delegate: `animal-enterprises.ts#shearWool` (:268-297) and the `husbandry_task shear` block in `tools/registry/animal-care.ts` (:629-642). `manage_livestock action:collect product:wool` therefore finds no bucket left after a shear. |
+| S-01 (Medium) — wool lot lacks storage/provenance metadata | **Still open (partially addressed)** | `applyWoolClip` now stamps `origin: { herdId, day, yearIndex }` (:2107-2111), but no `storageQuality` is written and there is no Night wool-aging pass. See F-02. |
+| S-02 (Low) — wool price is a provisional constant | **Still open** | `animal-enterprises.ts#WOOL_CENTS_PER_LB` = `113` remains a literal used for clip book value; the catalog `wool` row (`catalog/data/products/livestock.json`) also carries `113` with `provenance.confidence: low`. See F-04. |
+| S-03 (Low) — moisture taint hard-coded off | **Still open** | `animal-enterprises.ts#woolGradeForHerd` (:43-49) still calls `fleeceConditionGrade(herd, ordinal, false)`. See F-03. |
+
+The prior report also said `care.ts` was unreadable; it is readable in this environment and
+was audited (no defect found in `careStatus`).
 
 ---
 
-## S-01 (Medium) — Wool clip is graded once at shear and carries no storage/provenance metadata
+## F-01 (Medium) — Copper deaths at the minerals path remove herd head/value without a livestock write-off
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **Exact file/symbol:** `src/farmbench/engine/animal-enterprises.ts#shearWool`
-  (:268); lot construction at :304-313 (`id`, `productId`, `quantity`, `unit`,
-  `valueCents`, `grade` only).
-- **Why it matters:** the egg path stamps `origin` and `storageQuality` and can step a
-  lot's grade down on warm/stale storage (`species-husbandry.ts:1018-1063`), but the
-  wool lot carries neither. A clip stored wet or contaminated after shearing keeps its
-  shearing-day grade and value forever, so post-shear degradation and buyer refusal on
-  storage grounds cannot occur.
-- **Exact fix:** stamp `origin: { herdId, yearIndex, day }` and `storageQuality: { storedYearIndex, storedDay }`
-  on the wool lot, and add a Night wool-storage pass that steps the grade down (never up)
-  from persisted moisture/condition, mirroring the egg cold-chain loop.
+- **Severity:** Medium (ledger/asset divergence; cash and NAV are not inflated).
+- **Evidence class:** source-verified.
+- **Exact file/symbol:** `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning`
+  (herd-level branch :792-818, per-head branch :820-885) reduces `herd.head` and
+  `herd.valueCents` directly. The caller `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup`
+  (:750-833) posts only the veterinary expense. The Night mortality wrapper that posts
+  `livestockWriteOffEntries` is `src/farmbench/engine/livestock.ts` (:554-568, :651-661) and
+  only sees value changes produced inside the tick.
+- **Why it matters:** `livestock` is a real ledger asset account
+  (`ledger.ts` chart :70). After a tool-path copper kill the account still carries the dead
+  animals' book value while `HerdState.valueCents` has dropped, so the balance sheet and the
+  herd state disagree. `state/invariants.ts` only asserts double-entry balance (:1138), so
+  the drift is silent.
+- **Exact fix:** in `mineralsFollowup` (or inside `applyCopperPoisoning` returning the removed
+  value), compute `valueRemovedCents = before.valueCents - after.valueCents` and add
+  `livestockWriteOffEntries(valueRemovedCents)` to the same `postLedgerEntry` as the vet cost
+  (or a second balanced entry with memo `Copper mortality write-off: <herdId>`). Do not post
+  a sale-margin leg; this is a loss, not a sale.
+- **Positive regression:** sheep at 40 head, dose 2 kg `mineral-mix`; expect the `livestock`
+  ledger balance to fall by exactly the herd `valueCents` drop and the entry to balance.
+- **Negative regression:** a dose of `sheep-mineral` posts no copper treatment and no
+  write-off; herd value and ledger are unchanged apart from the inventory transfer.
+
+## F-02 (Medium) — Wool lots have no storage quality, no post-shear re-grade and no wool-store incident
+
+- **Severity:** Medium.
+- **Evidence class:** source-verified.
+- **Exact file/symbol:** `src/farmbench/engine/livestock-husbandry.ts#applyWoolClip`
+  (:2037-2121) builds the lot with `id/productId/quantity/unit/valueCents/grade/origin`
+  only. `src/farmbench/engine/animal-enterprises.ts#woolGradeForHerd` (:43-49) grades once
+  at shearing. The egg analogue is `species-husbandry.ts#advanceSpeciesChoresNight`
+  (:1018-1063), which steps egg grades down on warm/long storage. The herd fire/spill seam
+  (`species-husbandry.ts#registerHerdIncident`) covers `sheep` in `HERD_INCIDENT_SPECIES`
+  but not the wool inventory lot.
+- **Why it matters:** a clip stored damp, muddy or contaminated keeps its shearing-day
+  grade and value forever, so post-shear degradation and buyer refusal on storage grounds
+  cannot happen. A wool-store fire/spill has no wool consequence at all.
+- **Exact fix:** stamp `storageQuality: { storedYearIndex, storedDay, holdingTempC? }` on
+  the lot; add a Night pass (alongside the egg cold-chain loop) that steps the wool grade
+  down (never up) from persisted moisture/condition and rewrites `valueCents` to
+  `quantity × base × gradeMultiplier`; extend the incident seam with a wool-store lot
+  write-down or document explicitly that wool storage is not modelled.
 - **Positive regression:** shear a `B` clip, store it damp for the documented window →
-  grade steps to `C` and `valueCents` is repriced at sale.
+  grade steps to `C` and the sale multiplier drops.
 - **Negative regression:** a dry, promptly sold clip keeps `B` and its original value.
 
-Re-verified: `animal-enterprises.ts:268-317` (source-verified); egg cold chain at
-`species-husbandry.ts:1018-1063`. **Improved fix:** there are two wool-lot producers, not one -
-`husbandry_task shear` (`tools/registry/animal-care.ts:625-667`) also appends
-`WOOL-<year>-<herdId>` with the same minimal fields. Apply the metadata/aging fix to both, or
-consolidate them into one owner first (see NEW-01). Sale-side note: revenue is
-`catalog wool base_price x quantity x gradeMultiplier(lot.grade)`
-(`registry-livestock-sales.ts:559-583,1102-1109`), so the persisted `grade` is the only
-post-shear quality signal the buyer sees; `valueCents` is book value only.
+## F-03 (Low) — Moisture taint is hard-coded off in wool grading
 
-## S-02 (Low, corrected) — Wool price is a provisional constant
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **Exact file/symbol:** `src/farmbench/engine/animal-enterprises.ts#WOOL_CENTS_PER_LB`
-  (:31), commented "Published wool yield and price (provisional)" (:29).
-- **Why it matters:** the wool outlet's entire economic value rests on an uncalibrated
-  constant, so wool profitability is unverified rather than measured.
-- **Exact fix:** bind wool price to the catalog provisional-register (as fish price does
-  via `fishProvisionalPrice`) and publish `constantId`/limitation on the readout.
-- **Positive regression:** catalog override changes the settled wool value.
-- **Negative regression:** absent an override the fallback 113c is used and disclosed as provisional.
-
-**Correction (enhancement pass):** `WOOL_CENTS_PER_LB` (`animal-enterprises.ts:31`) prices the
-clip's **book value** at shear (`:287-289`, and `animal-care.ts:636-638`), not the sale. The wool
-sale settles from the catalog `wool` base price times quantity and the lot-grade multiplier
-(`registry-livestock-sales.ts:559-583,1102-1109`), then removes the lot's book value. So the
-constant is an inventory-valuation authority, and the "entire economic value" wording is
-over-scoped; the proposed provisional-register binding is still valid and should cover both
-shear producers plus the catalog sale price.
-
-## S-03 (Low) — Moisture taint is hard-coded off in wool grading
-
-- **Severity:** Low
-- **Evidence class:** source-verified
+- **Severity:** Low.
+- **Evidence class:** source-verified.
 - **Exact file/symbol:** `src/farmbench/engine/animal-enterprises.ts#woolGradeForHerd`
-  (:43-49): `fleeceConditionGrade(herd, ordinal, false)`.
-- **Why it matters:** wet fleece damage is never priced directly at the wool outlet; the
-  code comment argues health already absorbed it, but that is an indirect and unverified
-  channel. A wet clip can therefore grade higher than its condition warrants.
-- **Exact fix:** derive the moisture flag from persisted fleece/weather state instead of a
-  literal `false`, and let `fleeceConditionGrade` cap the grade when it is set.
-- **Positive regression:** a flock with wet-fleece state grades at most `B`.
-- **Negative regression:** a dry flock grades by health alone, unchanged.
+  (:43-49), literal `false` third argument to `fleeceConditionGrade`.
+- **Why it matters:** the taint branch in `livestock-husbandry.ts#fleeceConditionGrade`
+  (:1984-1990) drops A→B and B→C and is live code, but no sheep caller passes `true`, so wet
+  fleece damage is priced only indirectly through health.
+- **Exact fix:** derive the flag from persisted state (e.g. recent precipitation while the
+  fleece was unshorn plus paddock/pen wetness) and pass it to `fleeceConditionGrade`.
+- **Positive regression:** a flock carrying the wet-fleece marker grades at most `B`.
+- **Negative regression:** a dry flock's grade is unchanged.
 
-Re-verified: `animal-enterprises.ts:43-49`; `fleeceConditionGrade` taint ladder at
-`livestock-husbandry.ts:1978-2003` (source-verified). The taint branch is live code -
-`moistureTaint` drops A→B and B→C - but no caller passes true for sheep wool.
+## F-04 (Low) — Wool price basis is a provisional constant duplicated by the catalog
 
-## Resolved / still-open
-None to report (no prior audit present).
+- **Severity:** Low.
+- **Evidence class:** source-verified.
+- **Exact file/symbol:** `src/farmbench/engine/animal-enterprises.ts#WOOL_CENTS_PER_LB`
+  (:31); catalog `wool` row in `src/farmbench/catalog/data/products/livestock.json`
+  (`base_price.amount_cents: 113`, `provenance.confidence: low`).
+- **Why it matters:** the clip's book value and the sale base price are two copies of an
+  uncalibrated number; a catalog change would silently diverge from the book value.
+- **Exact fix:** bind the book-value price to the catalog provisional register (as
+  `fishProvisionalPrice` does) or read the catalog `wool` base price through one reader, and
+  publish `constantId`/limitation on the readout.
+- **Positive regression:** a catalog override changes both book value and settled price.
+- **Negative regression:** with no override the `113c` fallback is used and disclosed.
 
----
+## F-05 (Low) — Nightly copper dose uses the whole mineral reserve, not the copper lot quantity
 
-## New findings (enhancement pass)
+- **Severity:** Low.
+- **Evidence class:** source-verified.
+- **Exact file/symbol:** `src/farmbench/engine/livestock-nutrition.ts#applyNightlyCopperDose`
+  (:913-947), `quantityKg = herd.minerals?.inventoryKg ?? 0` (:936).
+- **Why it matters:** severity is `doseMgPerHead / 50`; if a flock holds copper-free
+  `sheep-mineral` reserve while its active feed lot is a copper lot, the reserve inflates the
+  modelled dose, deaths and withdrawal beyond what was actually consumed.
+- **Exact fix:** carry the copper-bearing quantity consumed from the feed lot (or the dose
+  stamp's lot quantity) on the dose key/state and use that in `assessCopperPoisoning`,
+  keeping `herd.minerals.inventoryKg` for the mineral-balance readout only.
+- **Positive regression:** a flock with 10 kg sheep-mineral reserve plus 0.5 kg cattle
+  mineral doses computes severity from 0.5 kg.
+- **Negative regression:** with no other mineral reserve the current dose is unchanged.
 
-## NEW-01 (High) — `husbandry_task shear` mints both a wool lot and a collectable wool bucket, so one clip can become two lots
+## Enhancement summary
 
-- **Severity:** High (economic double-credit; not a harness crash)
-- **Evidence class:** source-verified
-- **Exact file/symbol:** `src/farmbench/tools/registry/animal-care.ts` shear block
-  (:625-667): appends `WOOL-<year>-<herdId>` to `inventory` (:641-651) **and** adds
-  `woolLb` to `productUnits` and `productUnitsByProductId.wool` (:652-666).
-  `src/farmbench/tools/livestock/registry-livestock.ts#DAILY_COLLECT_PRODUCTS` lists
-  `sheep: ['wool']` (:425-429); `resolveProductUnitDraw` (:448-475) and the collect
-  handler (:1887-1993) then mint a second `wool` lot from that bucket with a fresh
-  `origin` and a re-derived grade (`woolGradeForHerd` at :1955-1957).
-- **Why it matters:** one annual clip creates two saleable wool lots. The second lot also
-  re-grades at collection time: right after shearing `daysSinceShear` is 0, so a clip that
-  was stamped `C` at shear can be collected as `A`. Book value lands in `inventory` with a
-  `livestock_sales` credit for each lot (`registry-livestock.ts:1758-1771`), inflating both
-  inventory and the sales account. The two shear owners also diverge:
-  `animal-enterprises.ts#shearWool` (:268-317) does **not** touch `productUnits`.
-- **Exact fix:** make one authority own wool. Either (a) drop the `productUnits` /
-  `productUnitsByProductId` update from the care-task shear path and keep the inventory lot,
-  or (b) drop the lot from the shear path and let `collect product=wool` be the only mint.
-  In both cases keep `woolLastShearYearIndex` as the once-per-year gate and delete the
-  `sheep: ['wool']` collect entry if wool is no longer bucket-accrued. Also reconcile the two
-  shear implementations (care task vs `shearWool`) into one.
-- **Positive regression:** shear once, then `manage_livestock action:collect product=wool` -
-  expect zero collectable units and exactly one `WOOL-<year>-<herd>` lot; a second shear
-  returns `ALREADY_SHEARED`.
-- **Negative regression:** an unshorn flock with genuine nightly wool accrual (if any is
-  intended) can still collect its bucket exactly once; egg collection for layers is
-  unaffected.
-
-## Enhancement pass summary
-
-| ID | Disposition | Evidence |
+| Id | Disposition | Evidence |
 |---|---|---|
-| S-01 | Confirmed (fix improved) | `animal-enterprises.ts:268-317`; `species-husbandry.ts:1018-1063`; second producer `animal-care.ts:625-667` |
-| S-02 | Corrected (scope) | `animal-enterprises.ts:29-31,287-289`; `registry-livestock-sales.ts:1102-1109` |
-| S-03 | Confirmed | `animal-enterprises.ts:43-49`; `livestock-husbandry.ts:1978-2003` |
-| NEW-01 | New (High) | `animal-care.ts:625-667`; `registry-livestock.ts:425-429,448-494,1887-1993` |
-
-No finding was invalidated. The carcass-grade/gate mismatch noted for swine (P-02 in
-07-swine) also applies to sheep (`sheepCarcassGradeForHerd` passes only `quarantined`,
-`livestock-processing.ts:427-436`); it is a latent seam because `livestockSaleGate` refuses
-withdrawn or clinically sick animals before any outlet prices them, so it was not raised as a
-separate new finding here. Runtime remains not re-probed.
+| NEW-01 | Resolved | source-verified |
+| S-01 | Still open → F-02 | source-verified |
+| S-02 | Still open → F-04 | source-verified |
+| S-03 | Still open → F-03 | source-verified |
+| F-01 | New | source-verified |
+| F-05 | New | source-verified |

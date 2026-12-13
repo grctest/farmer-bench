@@ -1,34 +1,29 @@
-# Stage 09 - Interaction with crops and storage
+# Stage 9 - Interaction with crops, livestock and storage
 
-**Stage question:** Do delivered lots carry crop identity, moisture, grade and this header's loss; are bin capacity/moisture/entry gated; and is the mismatch a real loss that cannot be recovered by relabelling?
+Verdict: **Fully functional** (source-verified). Finding GH-08 (Low, prompt drift).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
-
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Class | Verdict |
-|---|---|---|---|
-| Loss debited as integer bushels on the lot | src/farmbench/engine/machinery-system.ts#applyCombineLoss (1449); harvest.ts#combineLossFromSettings (355) | source-verified | Confirmed |
-| Bin capacity gates the lot | src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable (754); crop-completion-harvest.ts BIN_FULL preflight | source-verified | Confirmed |
-| Wet grain entry gated and wet-holding clock starts | src/farmbench/engine/drying.ts#binEntryAllowed; storage-logistics.ts#advanceWetHoldingClocks (788) | source-verified | Confirmed |
-| Mismatch on soybean: 18% loss applied when acknowledged, order refused otherwise | src/farmbench/engine/harvest.ts#headerMismatchOutcome (454); registry-work-order-harvest.ts headerMismatchAtOrder (485); harvest.ts harvestToInventory (843) | source-verified | Confirmed |
-| Loss cannot be recovered by relabelling the lot | src/farmbench/engine/harvest.ts#harvestToInventory headerMismatch stamp | source-verified | Confirmed |
+Harvested lots carry crop identity, moisture, grade and this header's loss; header/settings losses are integer bushels on the right lot; wet/unsafe grain is gated by bin capacity and holding clocks; and the defining case - this header on soybeans - is a real 18% loss reaching the lot and sale price, applied once, observable, and not recoverable by relabelling the lot as corn.
 
 ## Trace
 
-harvest -> header compatibility -> (refuse | acknowledged) -> effectData.headerMismatch -> harvestToInventory -> 18% quantity haircut + dockage -> bin. -> observation (buildObservation) -> ledger/NAV (postLedgerEntry, scoreFarmRun) -> invariants (assertStateInvariants)
+| Element | Evidence | Class |
+|---|---|---|
+| Loss on lot | `src/farmbench/engine/crop-completion-harvest.ts` 820-870; `src/farmbench/engine/machinery-system.ts#applyCombineLoss` 1521-1625 (once-stamped) | source-verified |
+| Identity/moisture/grade | `harvestToInventory` (`harvest.ts` 806-950) carries `cropId` from the stand, moisture, grade, test weight, protein, harvest report | source-verified |
+| Soybean mismatch | `#HEADER_MISMATCH_LOSS_PCT` 18 (`harvest.ts` 437), dockage rate 0.05, `#headerMismatchOutcome` 454-469; applied to lot quantity/value in `harvestToInventory` 843-850; order creation refuses unless `mismatchOverride`, which stamps `headerMismatch` on the order | source-verified |
+| No relabel | Lot `cropId` is the stand's crop, not a caller label; `harvestToInventory` has no argument that changes it | source-verified |
+| Applied once | Single lot `L-<order.id>`; `combineLossApplied` stamp; harvest completion keyed by order id | source-verified |
+| Observable | `COMBINE_SETTINGS_LOSS` notice; harvest report and lot grade/moisture readable by status tools | source-verified |
+| Bin capacity | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` 775-780, `#storedQuantityInStructure` 783-792; `storageIntakeRuleReadout` publishes `STORAGE_FULL`/`UNSAFE_STORAGE` | source-verified |
+| Wet holding | `#advanceWetHoldingClocks` 809+; `siloHeatingRisk` | source-verified |
 
-## Source-verified specifics and gaps
+## GH-08 (Low): prompt says `binEntryAllowed` gates a wet/unsafe lot; it is a human-entry procedure
 
-- The soybean mismatch is not a mere warning: the order is refused by default, and if acknowledged the 18% field loss is applied to the lot quantity through `headerMismatchOutcome`.
-- The loss is stamped on the lot and applied once; the lot carries its crop identity.
+`src/farmbench/engine/drying.ts#binEntryAllowed` (1865) is a confined-space worker-entry check; `lat.md/machinery-labor.md` 27 and 31 state it never decides lot intake. Intake is gated by capacity and `UNSAFE_STORAGE`. Fix: documentation - correct the prompt. Positive regression: a full bin refuses intake while entry safety may be true. Negative: a crusted bin refuses entry without by itself refusing intake.
+
+## Notes
+
+- The soybean mismatch is a real economic loss, not a notice: it reduces both the lot quantity and the per-unit value by the dockage formula.
+- Livestock consume the same inventory lots; no parallel ration ledger duplicates a bushel.

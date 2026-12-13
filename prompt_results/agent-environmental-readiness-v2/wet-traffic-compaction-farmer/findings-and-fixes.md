@@ -1,64 +1,92 @@
-# Findings and fixes - wet-traffic compaction
+# Findings and fixes
 
-Ranked by severity. Runtime was **not re-probed**; every finding is source-verified.
+Severity-ranked findings for the wet-traffic compaction lens. All are source-verified against
+current `src/`; none is a runtime claim (no run was executed). Counts: **Critical 0, High 0,
+Medium 8, Low 4 (12)**.
 
-Counts: Critical 0 / High 0 / Medium 1 / Low 2.
+## Medium
 
----
+### C1 - The compaction "wet" threshold sits above the trafficability ceiling
+Where: `soil-grading.ts#compactionUplift`, `crop-operations.ts#compactionAfterPass`,
+`soil.ts#TRAFFICABILITY_MAX_WFPS` (0.75) / `#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION`
+(0.85).
+Why: the wet terms require WFPS > 0.85, but a field is already untrafficable at WFPS 0.75 or
+PAW 0.85. A forced pass on wet-but-below-0.85 ground is priced dry (0.04 weight term, no wet
+base, no +0.15).
+Fix: key the wet terms on the trafficability limit (or PAW-based wetness), or publish why the
+bands differ.
 
-## WTC-01 (Medium; scope corrected) - Order-time compaction uplift reads static saturation, not live WFPS
+### C2 - Zoned tillage commits never write compaction
+Where: `scheduler/zone-commit.ts#applyProportionalFieldEffect` (till case has no compaction),
+vs `crop-operations.ts` whole-field till.
+Why: on the default zoned field a zoned till pass neither adds nor relieves compaction; only a
+whole-field till does. Planting is unaffected because it uses the whole-field hook.
+Fix: apply the same `compactionAfterPass`/retention model proportionally per committed zone.
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/engine/crop-operations.ts:1715-1718` (`applyFieldOperationCompletion`, till branch); `src/farmbench/engine/crop-completion.ts:1187-1204` (`applyPlantCompletion`).
-- **Why:** `compactionUplift` prefers live water-filled pore space and only falls back to static saturation (`soil-grading.ts:107`). Both work-order writers pass `saturation: field.soil.saturation` and never pass `waterFilledPoreSpace`, so the wetness term is the static fraction even though the engine already computes dynamic WFPS (`soil.ts#waterFilledPoreSpace`, used at harvest settlement `crop-completion-harvest.ts:731`). A field that is wet by dynamic WFPS but below the 0.85 static threshold gets no wet uplift (under-charge); a field with high static saturation but low live WFPS is over-charged.
-- **Exact fix:** at both call sites compute `const wfps = dynamicWaterFilledPoreSpace(field.soil);` and pass `waterFilledPoreSpace: wfps` alongside `saturation: field.soil.saturation`. Leave `compactionUplift`'s fallback unchanged so callers without a live reading stay correct.
-- **Regression scenario - positive:** seed where a field is at dynamic WFPS > 0.85 but static saturation <= 0.85; a heavy till pass must now produce a strictly larger `field.compaction` delta than before the fix.
-- **Regression scenario - negative:** a dry field (WFPS <= 0.85) must produce the identical compaction as before, and a controlled-traffic lane must still halve the uplift.
-- Re-verified: both writers still pass only `saturation` (`crop-operations.ts:1715-1718`, `crop-completion.ts:1187-1204`), `compactionUplift` still prefers `waterFilledPoreSpace` (`soil-grading.ts:107`), and harvest settlement still passes live WFPS (`crop-completion-harvest.ts:731`) (source-verified). Scope was incomplete: the flat `+0.15` wet base is also keyed on static `saturation > 0.85` at `crop-operations.ts:1719-1722` and `crop-completion.ts:1205-1210`, so fixing only the `compactionUplift` argument leaves half the wet penalty on the static value.
-- Improved fix: compute `const wfps = dynamicWaterFilledPoreSpace(field.soil)` once per writer and use it for both the `compactionUplift` argument and the `+0.15` wet-base test (`wfps > 0.85`), keeping `saturation` only as the documented fallback inside `compactionUplift`. Regression: a wet-by-WFPS/dry-by-saturation field gains the wet base and the uplift together; a dry field loses both; the lane halving is unchanged.
+### C3 - Stone pick and mulch use static saturation
+Where: `crop-operations.ts` (`field.soil.saturation > 0.85` for `stone_pick` and `mulch`).
+Why: live WFPS is ignored, so stored water below saturation earns no wet penalty (the
+prompt's caveat, still true for these operations).
+Fix: use `dynamicWaterFilledPoreSpace(field.soil)` like the till/plant paths.
 
----
+### C4 - Unconditional nightly compaction relief
+Where: `agronomy.ts` (`compaction × 0.999` on every non-saturated Night).
+Why: ~30% per year decays for free regardless of freeze-thaw, temperature or biology, so
+compaction is not permanent until relief is earned; the decay is invisible to the agent.
+Fix: gate on a real freeze-thaw/biological condition, publish the projected decay, or remove it.
 
-## WTC-02 - Settlement re-applies a machine-free wet uplift on already-persisted compaction
+### C5 - Compaction does not degrade trafficability
+Where: `soil.ts#soilTrafficabilityReason` (reads PAW/WFPS only).
+Why: the lens says compaction degrades trafficability, but a compacted field is exactly as drivable
+as a loose one.
+Fix: tighten the trafficability allowance as compaction rises.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/engine/soil-grading.ts:536-543` (`soilGradingQualityFactor`).
-- **Why:** the persisted `field.compaction` already contains the pass uplift from Stage 3 and the Night relief. `soilGradingQualityFactor` adds a second `compactionUplift({saturation, waterFilledPoreSpace})` with no implement weight, tyre pressure or traffic lane, so whenever compaction > 0 and WFPS is known it adds a flat `0.02` wet base independent of the machine that actually caused the compaction. The consequence is a small double count and a lane-blind settlement term.
-- **Exact fix:** either (a) remove the `wetUplift` fold and read `input.compaction` directly, or (b) thread the same machine inputs (`implementWeightKg`, `tyrePressureKpa`, `trafficLaneId`) into `SoilGradingQualityInput` so the settlement term matches the write. Option (a) is the smaller change and keeps one authority.
-- **Regression scenario - positive:** a field with persisted compaction 0.2 and WFPS 0.9 must settle at the compaction-only factor after the fix, not 0.2 + 0.02.
-- **Regression scenario - negative:** a field with compaction 0 must be unchanged (wetUplift is already gated on `compaction > 0`).
-- Re-verified: `soilGradingQualityFactor` still re-applies `compactionUplift({saturation, waterFilledPoreSpace})` with no machine inputs (`soil-grading.ts:536-543`), and harvest settlement is the caller that supplies live WFPS (`crop-completion-harvest.ts:731-732`) (source-verified).
+### C6 - Compaction does not reduce infiltration in the scalar soil-water path
+Where: `soil.ts#updateSoilWithFlux` (texture `infiltrationCapacityMm`) vs
+`spatial/kernels.ts#waterCellTick` (`infiltration *= 1 - 0.5 × compaction01`).
+Why: only the grid raster penalizes infiltration; the scalar path that feeds field moisture,
+trafficability and work windows does not.
+Fix: apply a compaction-adjusted infiltration capacity in the scalar path.
 
----
+### C7 - No compaction projection at decision time
+Where: `registry/observability.ts` (`get_field_status`), `registry-work-orders.ts`
+(`trafficOverride` response).
+Why: the current compaction is shown but not the uplift or yield factor of a planned wet pass,
+so the "wait vs force" decision has no numbers.
+Fix: project `wetBase`, `uplift`, resulting compaction and `compactionYieldFactor` for the bound
+implement.
 
-## WTC-03 - Work-order trafficability gate reads a persisted flag that can be stale
+### C8 - Only soil-engaging passes compact
+Where: compaction writes exist only in `crop-operations.ts` (till, stone_pick, mulch) and
+`crop-completion.ts` (plant).
+Why: harvest, spray, fertilize and haul passes - including the heaviest combine/truck traffic -
+add no compaction even when forced onto wet ground. This matches the prompt's tillage/planting
+verification scope but leaves the most damaging traffic unmodeled.
+Fix: charge a bounded traffic compaction for machine passes, especially when `trafficOverride`
+is set.
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File / symbol:** `src/farmbench/tools/registry-work-orders.ts:653-657`.
-- **Why:** the gate passes `field.trafficable || trafficOverride`, a boolean written by the last agronomy tick (`agronomy.ts:1412-1506`), rather than evaluating `isTrafficable(field.soil)` at order time. `get_field_status` exposes `trafficableAsOf` precisely because the value can lag. Between ticks (e.g. rain immediately after the agronomy pass) an order can be accepted on a field that is now too wet.
-- **Exact fix:** gate on live soil truth - `isTrafficable(field.soil) || trafficOverride` - or refuse when `trafficableSourceTick` is older than `state.clock.ticks` and require a fresh read. Keep `trafficOverride` as the explicit escape hatch.
-- **Regression scenario - positive:** with `field.trafficable === true` but `field.soil` now saturated, a till order must be refused after the fix.
-- **Regression scenario - negative:** a genuinely trafficable field with a matching tick must still accept the order; `trafficOverride` must still bypass.
-- Re-verified: the gate still passes `field.trafficable || trafficOverride` (`registry-work-orders.ts:653-657`), while `isTrafficable(field.soil)` is available at `soil.ts:677-679` (source-verified).
+## Low
 
-## Enhancement pass summary
+### L1 - `soil.ts#compactionFactor` is dead
+The exported bulk-density helper has no caller. Fix: wire it into soil init/reporting or remove it.
 
-- WTC-01: corrected (scope widened to the flat wet base at both writers; heading typo WFPD -> WFPS).
-- WTC-02: confirmed.
-- WTC-03: confirmed.
-- No new findings: the neighbouring source was re-read and the remaining wet-base/double-count issues reduce to WTC-01/WTC-02.
-- Fix collisions: none with other reports; WTC-01 and WTC-02 both touch wetness folds but at different authorities (write vs settlement), and applying both keeps one persisted authority.
-- Runtime not re-probed; all evidence is source-verified.
+### L2 - Compaction writes are unattributed
+No notice or order stamp records which pass added or relieved compaction. Fix: emit a
+`COMPACTION_ADDED`/`RELIEVED` notice with delta, implement and wetness.
 
-<!-- closure-pass:start -->
-## Closure pass
+### L3 - Deep-rip relief and freeze-thaw are opaque
+The deep relief is one-shot per order with no recorded amount, and the Night relief is not
+weather-gated. Fix: record relief on the order/field and gate the decay.
 
-| Finding | Severity | Disposition | Evidence / canonical |
-| --- | --- | --- | --- |
-| WTC-01 | Medium | OPEN | Both writers still pass only `saturation` (`src/farmbench/engine/crop-operations.ts:1715-1722`, `src/farmbench/engine/crop-completion.ts:1187-1210`) though `compactionUplift` prefers `waterFilledPoreSpace` (`src/farmbench/engine/soil-grading.ts:107`); harvest settlement already passes live WFPS (`src/farmbench/engine/crop-completion-harvest.ts:731`). |
-| WTC-02 | Low | OPEN | `soilGradingQualityFactor` still re-adds a machine-free `compactionUplift` wet uplift (`src/farmbench/engine/soil-grading.ts:536-543`) on top of the persisted compaction. |
-| WTC-03 | Low | OPEN | The order gate still uses `field.trafficable \|\| trafficOverride` (`src/farmbench/tools/registry-work-orders.ts:653-657`) rather than `isTrafficable(field.soil)` (`src/farmbench/engine/soil.ts:677-679`). |
-<!-- closure-pass:end -->
+### L4 - No compaction-only paired lens
+`compaction_stone` changes compaction and stone together; `PAIRED_ENVIRONMENTAL_LENSES` has no
+compaction entry. Fix: add a compaction-only pair.
+
+## Severity summary
+
+| Severity | Count | Ids |
+| --- | --- | --- |
+| Critical | 0 | - |
+| High | 0 | - |
+| Medium | 8 | C1-C8 |
+| Low | 4 | L1-L4 |

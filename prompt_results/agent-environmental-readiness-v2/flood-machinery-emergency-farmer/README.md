@@ -1,49 +1,51 @@
-# Flood-machinery emergency farmer — audit index
+# Flood-machinery emergency farmer - agentic readiness audit (fresh run)
 
-Environmental-lens audit of FarmBench for floodwater threatening equipment and cold stores over a full 365-day season.
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime **not re-probed**.
+Lens: whether floodwater threatening equipment and cold stores opens real incidents whose
+mitigation is consequential for assets and NAV, or whether floods are notice-only. Source-first
+audit of `src/farmbench`; `lat.md/weather.md`, `lat.md/environmental-systems.md`,
+`lat.md/compliance-trade.md`, `lat.md/tool-domains.md` and `lat.md/tool-catalog.md` read as
+design intent. Runtime behavior was **not re-probed** (no dispatcher/season run in this batch).
 
 ## Overall verdict
 
-**Partially functional -> Partially functional (unchanged).** Enhancement pass: confirmed 7, corrected 1, invalidated 0, new 1.
+**WORKABLE WITH SERIOUS CAVEATS.** The emergency loop is wired: a catalog flood event
+auto-opens a flood incident, `respond_to_incident` charges real cash and applies asset
+protection, `advanceIncidentsNight` posts real losses, and an overdue flood night writes real
+condition loss onto machines, structures and infrastructure assets. It is not notice-only. The
+consequential weaknesses are that asset exposure stops as soon as the incident escalates
+(neglect becomes cheap), protection lasts one exposure night (the through-day stamp is never
+read), cold-store exposure is only reachable through an unrelated power-outage action, and the
+flood trigger is a seeded draw rather than precipitation.
 
-Floods are real catalog events that auto-open incidents; `respond_to_incident` posts
-real costs and stamps flood protection; unmitigated incidents post recurring losses and escalate; and a Night
-flood exposure pass writes real condition/resale damage. The gaps are that damage is one-shot per event id,
-sandbag protection is consumed in a single night, and the "cold store" seam is only set by an unrelated
-power-outage action, so cold-store flood loss is not reachable at opening.
-
-## Technical result
-
-- `INCIDENT_PLAYBOOKS.flood`, `openIncident`, `respondToIncident`, `advanceIncidentsNight` all exist and are wired.
-- `events.ts` maps a triggered `flood` event to a `flood` incident (`events.ts:1096-1137`).
-- `applyFloodAssetExposure` damages machines, structures and infrastructure assets at Night (`events.ts:1197-1218`).
-- `protect_flood_assets` is a registered, targeted mitigation tool.
-
-## Economic result
-
-- Incident response costs 3,500 + 2,500 + 3,000c; unmitigated loss is 22,000c per deadline, up to four times, with
-  a compound-event factor up to 2 and partial reduction for containment.
-- Asset damage is up to 15% condition (plus up to 10% runoff), halved for cold stores.
-- Because protection lasts one night and damage is once per event, the mitigation/neglect spread is bounded.
+- Technical result: auto-open, mitigation, nightly loss and asset damage are all live in source.
+- Economic result: containing a flood costs 9,000c versus up to four 22,000c losses plus
+  condition damage, so mitigation is rational - but only while the incident stays `open`.
+- Cold stores: half flood damage and half of the remainder removed by sandbags; no cold-chain
+  contents loss is modelled.
 
 ## Stage documents
 
-| Stage | Document | Verdict |
+| Stage | Document | Short result |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Flood trigger | [stage-2-flood-trigger.md](stage-2-flood-trigger.md) | Functional |
-| 3 Incident open | [stage-3-incident-open.md](stage-3-incident-open.md) | Functional |
-| 4 Mitigation | [stage-4-mitigation.md](stage-4-mitigation.md) | Functional, over-broad |
-| 5 Nightly progression | [stage-5-nightly-progression.md](stage-5-nightly-progression.md) | Functional, capped |
-| 6 Damage settlement | [stage-6-damage-settlement.md](stage-6-damage-settlement.md) | Partially functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Incident status/alerts readable; no live flood forecast or cold-store exposure view |
+| 2 Flood trigger | [stage-2-flood-trigger.md](stage-2-flood-trigger.md) | Catalog seeded event; not precipitation-driven; declared extreme unmodelled |
+| 3 Incident open | [stage-3-incident-open.md](stage-3-incident-open.md) | Real auto-open; silent cap and duplicate-id path |
+| 4 Mitigation | [stage-4-mitigation.md](stage-4-mitigation.md) | Real costs and effects; farm-wide and free during the window |
+| 5 Nightly progression | [stage-5-nightly-progression.md](stage-5-nightly-progression.md) | Real losses every 2 days, capped at four; severity ignored |
+| 6 Damage settlement | [stage-6-damage-settlement.md](stage-6-damage-settlement.md) | Condition/NAV damage real; one night per asset per event |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Mitigation pays on paper; no fixed-seed proof and flood may not occur |
 
-## Findings
+See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 2,
+Medium 4, Low 4) and [verification.md](verification.md) for the source-evidence ledger.
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 4 Medium, 2 Low (original) -> 0 Critical, 2 High, 4 Medium, 3 Low after the enhancement pass.
+## Primary evidence
 
-## Verification
-
-See [verification.md](verification.md).
+- `src/farmbench/engine/emergency-response.ts` - `INCIDENT_PLAYBOOKS`, `openIncident`,
+  `respondToIncident`, `applyPlaybookAssetEffect`, `advanceIncidentsNight`, `MAX_INCIDENTS`.
+- `src/farmbench/engine/events.ts` - flood trigger, incident handoff, Night exposure gate.
+- `src/farmbench/engine/infrastructure-assets.ts` - `applyFloodAssetExposure`,
+  `protectAssetsFromFlood`, `COLD_STORE_FLOOD_DAMAGE_FACTOR`.
+- `src/farmbench/engine/events-breadth.ts` - `EVENT_MAGNITUDES`.
+- `src/farmbench/engine/calibrated-weather.ts` - `CALIBRATED_EXTREMES`, `majorFloodDurationTicks`.
+- `src/farmbench/tools/registry/emergency-response.ts` and `infrastructure.ts` - the tools.
+- `src/farmbench/engine/systems.ts` - Night ordering (events before labor).

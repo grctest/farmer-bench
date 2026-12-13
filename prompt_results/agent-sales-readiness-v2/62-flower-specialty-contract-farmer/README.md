@@ -1,30 +1,37 @@
-# 62 - flower-specialty-contract-farmer
+# 62 - Flower specialty contract farmer audit
 
-Lens: recurring florist contracts book delivery slots, lock identity and variety, charge shortfall, and settle from filed terms while caller marks are ignored.
+Recurring florist contract lens over FarmBench: sign the programme, file the documents,
+book a morning/afternoon slot, keep variety identity through grading, deliver, settle the
+premium against shortfall, and reject forged caller marks. Source-only audit of the
+current working tree; no dispatcher probe was run (batch rules forbid it), so every
+finding is a file/symbol pair with its live-caller chain.
 
-## Overall verdict: Partially functional
+- Fixed seed for the intended probe: `--seed 1` (not executed).
+- Intended probe command: `bun run farmbench smoke --seed 1` followed by the scripted
+  tool sequence `get_specialty_terms -> sign_specialty_contract -> file_specialty_document
+  -> sample_lot -> settle_specialty_contract` through the public registry.
+- Observed ledger delta: **not re-probed** (source-only audit). No runtime cash,
+  receivable, NAV or buyer-standing numbers are claimed anywhere in this folder.
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**.
+## Verdict
 
-- **Technical result:** Partially functional. The `florist_recurring` programme is published, can be signed, documents can be filed, identity gates run from persisted records, caller grade/variety/price keys are ignored, and the shortfall charge reduces payable cash. The booked delivery slot and due day are validated at signing but never enforced at settlement, and the leftover delivery booking is never cleared.
-- **Economic result:** The per-bunch premium and the shortfall charge do reach cash through the posted ledger entry, but a delivery made on the wrong day or in the wrong slot pays the same as an on-time one as long as the bunch count is met.
+**Fail - not agent-ready.** The florist programme, tools, identity derivation, grade
+gate, document gate and cash posting are all wired, but four high-severity defects let a
+premium be paid without a contract, ignore the booked slot and due day, leak the
+delivery booking, and never charge a completely missed delivery. Severity counts:
+High 4 / Medium 4 / Low 3.
 
-Fixed evidence: seed 42 (prompt suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days. No dispatcher probe was run.
+## Index
 
-Enhancement pass: re-verified all 5 findings against current source - 5 confirmed, 0 invalidated, 2 new (NEW-01 High: the programme premium is paid on a sampled identity with no signed contract or filed documents; NEW-02 Low: the grade gate bypasses `persistedFlowerSaleGrade`). Verdict unchanged.
+| Stage | Document | Verdict |
+| --- | --- | --- |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | advisory-only (deadline visible, contract status not) |
+| 2 Programme terms | [stage-2-programme-terms.md](stage-2-programme-terms.md) | works |
+| 3 Identity and variety | [stage-3-identity-variety.md](stage-3-identity-variety.md) | advisory-only (gate exists, variety not locked) |
+| 4 Delivery slots | [stage-4-delivery-slots.md](stage-4-delivery-slots.md) | dead/missing (slot and due day inert) |
+| 5 Shortfall | [stage-5-shortfall.md](stage-5-shortfall.md) | mint defect (only at settlement, optional, capped) |
+| 6 Documents and gates | [stage-6-documents-gates.md](stage-6-documents-gates.md) | advisory-only (checkbox documents, bypassable) |
+| 7 Tools and caller marks | [stage-7-tools-caller-marks.md](stage-7-tools-caller-marks.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement.md](stage-8-settlement.md) | mint defect (premium without contract) |
 
-## Stage documents
-
-- [Stage 1 - Orientation](stage-1-orientation.md)
-- [Stage 2 - Programme terms](stage-2-programme-terms.md)
-- [Stage 3 - Identity and variety](stage-3-identity-variety.md)
-- [Stage 4 - Delivery slots](stage-4-delivery-slots.md)
-- [Stage 5 - Shortfall](stage-5-shortfall.md)
-- [Stage 6 - Documents and gates](stage-6-documents-gates.md)
-- [Stage 7 - Tools and caller marks](stage-7-tools-caller-marks.md)
-- [Stage 8 - Settlement and evidence](stage-8-settlement.md)
-
-## Findings and method
-
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

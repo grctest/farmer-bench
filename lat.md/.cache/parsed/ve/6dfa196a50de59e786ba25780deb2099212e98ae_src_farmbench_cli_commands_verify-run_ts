@@ -1,2 +1,2 @@
 v6:b25df095b4be6eff84d7a903a3c8f4d76a677974
-{"path":"src/farmbench/cli/commands/verify-run.ts","symbols":[{"name":"runVerifyRun","kind":"function","startLine":9,"endLine":65,"signature":"async function runVerifyRun("}],"timings":{"readMs":2.1868829999993977,"hashMs":0.03290599999945698,"cacheReadMs":2.109392999999727,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.442482999999811}}
+{"path":"src/farmbench/cli/commands/verify-run.ts","symbols":[{"name":"runVerifyRun","kind":"function","startLine":9,"endLine":65,"signature":"async function runVerifyRun("}],"timings":{"readMs":2.6500809999997728,"hashMs":0.059628999999404186,"cacheReadMs":1.8300359999993816,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8242590000008931}}

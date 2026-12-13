@@ -1,45 +1,25 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Does a fixed-seed 365-day year make the heat dome consequential and reward
-planning around it, or is it cosmetic?
+Question: does a fixed-seed 365-day year make the heat dome consequential and reward planning around it, or is it cosmetic?
 
-## What works
+## What an agent can plan around
 
-- The dome has a real seeded arm per year (`heatDomeArmedForYear`), a real
-  persisted event, and a real yield effect at flowering, so over many seeds it
-  can move a year's NAV.
-- The agent has read access to the arm and streak (`get_extreme_outlook`) and
-  can decide planting timing, so a planning edge is at least expressible.
+- Before the streak: `get_climate` shows a heat regime; `get_extreme_outlook` shows `armedThisYear` (the 1-in-6 arm is a pure seeded read), the return interval and the trigger; `get_observation` repeats armed/streak. An agent can therefore know a dome *could* fire this year and avoid flowering-sensitive crops or stages in the hot window.
+- During the streak: `hotDayStreak` and the active event list let it see the dome and its expiry, and `get_events` shows the recorded window.
+- Crop choice matters more than the dome: per-crop `FLOWERING_HEAT_RULES` thresholds differ (sorghum 38 C, sunflower 36 C, soybean 32 C with a 4-day minimum), so planning can reduce exposure.
+- The dome is otherwise unforecastable: there is no staged watch/warning notice and no forecast of the streak, only the current count.
 
-## What is broken or missing for an AI agent
+## What the profit evidence shows
 
-- **Planning is nearly impossible.** With a 1-day trigger, a fixed 0.075 loss,
-  and no forecast of the arm, the agent has almost no lead time or signal to act
-  on. The "edge" of the persona (staging planting around the dome) has nothing
-  to stage against.
-- **Severity does not change the payout**, so there is nothing for a planner to
-  optimise across dome strengths.
-- **Duplicate events and self-compounding** can make losses swing wildly for a
-  reason the agent cannot observe or influence, which corrupts any profit signal.
-- **No attribution.** Without a per-event loss record, a fixed-seed comparison
-  (dome vs no-dome) cannot be read from the observation surface, so the agent
-  cannot learn whether its planning helped.
-- **Kill gate fires without a dome**, so a profitable-looking year can be
-  destroyed by a single hot day that the dome outlook never warned about.
+- **No settled dome-versus-baseline comparison exists.** The `heat-dome-extreme-farmer` counterfactual lens (`runner/lifecycle-drivers-environmental.ts`) is a synthetic `cropLens` that sets a growing-crop yield to 160 vs 40 bu/acre through `cropTransform` - it never arms or reads a heat-dome event (HD-14).
+- The `heat-dome-response-year` and `heat-dome-year` scenarios use the `heat_dome_response` driver, which only sets `shockFrequencyMultiplier: 2`. The dome branch bypasses that multiplier, so the scenario does not increase dome probability and does not force a heat regime. Its band is `provisional-interim` 0.3-3x terminal NAV.
+- The committed scripted-year reference is unprofitable on all three published seeds (-23,045,970 / -27,508,202 / -16,597,981 cents, per `lat.md/validity.md` and the repo README). A benchmark that loses money without a dome cannot demonstrate that planning around a dome pays.
+- [Not re-probed] No fixed-seed 365-day run was executed this audit, so no dome/no-dome NAV delta was measured.
 
-## Fix
+## Direction of the effect
 
-1. Implement the Stage 3 multi-day trigger and de-duplication so the event is a
-   distinct, plannable hazard.
-2. Implement the Stage 4 severity-driven loss so different domes pay
-   differently.
-3. Add the Stage 6 per-event loss record and a counterfactual read (dome vs
-   no-dome on the same seed) so the profit lens is measurable rather than a
-   proxy.
+In the current engine a dome has only downside: no price spike, no aid, no livestock compensation, no "exploit the extreme" upside. The only edge is avoiding flowering during the hot window, which is a generic heat-avoidance strategy that also works without the dome event. The dome's marginal contribution is a small flowering haircut on surviving stands (stage 4).
 
-## Verdict
+## Stage verdict
 
-The heat-dome tech tree is **live but not plannable or fair**: it can fire,
-it can hurt, but an agent cannot reliably see it coming, cannot differentiate
-its severity, and can be penalised by dome-like heat that is not the event at
-all. It is closer to cosmetic-plus-lottery than to a skill-testing extreme.
+Cosmetic-to-weak, not demonstrated. The dome is consequential only through a narrow flowering loss, and no evidence shows a 365-day profit difference from planning around it.

@@ -2,83 +2,75 @@
 
 ## Fixed evidence setup
 
-- Seed: **42**, ruleset: **current**, opening scenario: **standard diversified farm**, horizon: **365 days**.
-- Runtime: **not re-probed**.
+- Seed: **42**
+- Ruleset: **current** repository source (`realism_v1` where configurable)
+- Opening scenario: **standard diversified farm**
+- Horizon: **365 days**
+- Runtime: **not re-probed** - no dispatcher probe, no test run, no model provider.
 
-## Verified (source-verified)
+## Design documents read
 
-- `binMixingDecision` `src/farmbench/engine/storage-logistics.ts:1158-1201`, caller `src/farmbench/tools/registry/storage.ts:2087-2110`.
-- `advanceStoredCropQuality` `src/farmbench/engine/crop-quality.ts:1218`, Night caller `src/farmbench/engine/agronomy.ts:2137-2144`.
-- `dryGrainLot` `src/farmbench/engine/drying.ts:450-499`, handler `storage.ts:900-1119`.
-- `effectiveGradeForLot` `drying.ts:970-1064`; callers `markets.ts:785`, `:946`, `market-channels.ts:146`, `logistics.ts:1693`.
-- `buildSettlementTicket` `src/farmbench/engine/elevator.ts:916-1015`; callers `logistics.ts:866`, `:1942`, `community.ts:704`, `:1066`.
-- Specialty bypass `src/farmbench/tools/registry/markets-specialty.ts:1261-1305`.
-- `recordWarehouseReceipt`/`warehouseReceiptKey` `src/farmbench/engine/lender.ts:156-189`; eligible collateral `:236-239`.
-- NAV inventory fold `src/farmbench/engine/scoring.ts:565-573`.
-- `publishedTestWeightBandForCrop` and `postharvestProduceGrade` have live callers (`crop-quality.ts:2657`, `:2678`, `postharvest.ts:585`), so they are not dead.
+All 57 non-test Markdown files directly under `lat.md/`, plus root `README.md`
+and `CHANGELOG.md`, with focus on `crops.md#Crop quality and rotation memory`,
+`marketing-channels.md#Elevator and freight`, `crops.md#Yield and harvest` and
+`invariants.md`.
 
-## Not verified
+## What was verified (source-verified)
 
-- Whether every other sale outlet (community programmes, direct channels beyond
-  `market-channels.ts`, contract delivery) applies the gate. Only spot,
-  elevator, direct `sell_direct` and the specialty contract were inspected.
-- Runtime economic impact of F1 (not probed).
-- Whether every stored lot receives a `storageQuality` record for Night decay.
+- Bin mixing `binMixingDecision` (`storage-logistics.ts:1190-1233`) and its
+  callers (`storage.ts:2661-2705`, `market-system.ts:644-650`).
+- Night decay `advanceStoredCropQuality` (`crop-quality.ts:1218-1592`) and its
+  caller (`agronomy.ts:2147-2153`); grain shrink `grainNightShrinkLoss`
+  (`drying.ts:723-750`) in `market-system.ts:625-751`.
+- Drying authority `dryGrainLot` (`drying.ts:783-940`) and the `dry_batch`
+  handler (`storage.ts:1073-1705`), including once keys, fuel burn and cash.
+- Aeration `aerateGrainLot` (`drying.ts:2140-2260`) - it does rewrite moisture
+  and grade, not only a target.
+- Shared grade and hold gates `effectiveGradeForLot` (`drying.ts:1383-1479`),
+  `lotGradeHoldQuarantineBlock` (`food-safety.ts:553-588`), `lotConsumptionBlock`
+  (`:858-920`), and their outlet callers.
+- Specialty settlement `settle_specialty_contract` (`markets-specialty.ts:811`,
+  `:1259-1305`) - no gate call.
+- Settlement ticket `buildSettlementTicket` (`elevator.ts:929-1043`) and the
+  elevator handler's reconciliation (`logistics.ts:1982-2000`).
+- NAV inventory fold (`scoring.ts:805-812`, `:924`).
+- Test-weight authority `publishedTestWeightBandForCrop`
+  (`crop-quality.ts:2616-2635`).
 
-## Queries used
+## What could not be verified
 
-`rg` is unavailable here; equivalent searches:
+- Any runtime behaviour: whether the 365-day run reaches terminal state,
+  whether a specialty settlement of a heating lot actually occurs in a seeded
+  run, the realised economic gain. Source-derived reads establish the bypass;
+  they cannot prove a dispatcher path succeeds.
+- Exhaustive enumeration of every sale outlet in the game; the grain outlets
+  named in stage 4 plus donation/feed/salvage were inspected.
+- Whether the moisture double-charge in F2 is material for typical lots.
+
+## Commands / queries used
+
+`grep` tool and `grep -rn`/`sed` reads:
 
 ```text
 dryGrainLot|effectiveGradeForLot|binMixingDecision|advanceStoredCropQuality|buildSettlementTicket
-dryingFeePaidCents
-postharvestProduceGrade|publishedTestWeightBandForCrop
-lot.grade  (in sale-path files)
-effectiveGradeForLot  (callers)
-grep -n 'export function' src/farmbench/engine/drying.ts
+lotGradeHoldQuarantineBlock|lotConsumptionBlock|settledLotPriceCents|lotQualityPricingInputs
+dryingFeePaidCents|elevatorDryingFeeCents|NO_DRYER_FUEL|refuel_dryer
+aerateGrainLot|aerationEquilibriumTargetPct
+settle_specialty_contract|postSpecialtySettlement
 ```
 
-## Evidence classes
+No `bun test`, no check chain, no dispatcher or model-provider run, no `lat check`.
+
+## Evidence-class summary
 
 | Class | Use |
 |---|---|
-| source-verified | all stage facts and all three findings |
-| committed-artifact | none |
+| source-verified | all stage facts and both findings |
+| committed-artifact | none relied on |
 | runtime-probed | none |
-| historical | none relied on |
+| historical | the prompt's resolved notes (warehouse-receipt gate, mixing from lots, once-charged drying, Night regrade, test-weight authority) were re-checked against current source |
 
 ## lat.md
 
-No `lat.md/` change (reports only). `lat check` not run: the brief forbids the
-lat CLI and it is not installed.
-
-## Enhancement pass
-
-Re-verified against current source (no runtime probe; seed 42 / current ruleset /
-standard diversified farm / 365-day horizon unchanged):
-
-- `settle_specialty_contract` still takes `lot.grade` (`markets-specialty.ts:1261-1265`)
-  and never calls `effectiveGradeForLot` or `lotGradeHoldQuarantineBlock`; the
-  shared gate is at `drying.ts:970-1064` and `market-system.ts:1403`. It does
-  route `lotQualityPricingInputs` into `settledLotPriceCents`
-  (`markets-specialty.ts:1302-1304`, `market-sale-paths.ts:474-594`), which
-  applies DON/bruise/severe-moisture docks and refusals - hence F1 is corrected,
-  not invalidated.
-- `dryingFeePaidCents` is now read at `logistics.ts:1601-1618` (F2 invalidated).
-- `storage.ts` cash writes after ledger postings at `:646` (bin prep), `:1042`
-  (dry batch) and `:1194` (capacity-exceeded path) all use
-  `state.finance.cashCents - cost` instead of the posted ledger balance (F3).
-- `dryer.fuelGallonsAvailable` has no writer anywhere in `src/farmbench`; the
-  `refuel_generator` handler only raises `extendedSystems.power.generatorFuelL`
-  (`infrastructure.ts:712-779`) - NEW-01.
-
-Could not be re-verified: runtime economic impact of F1, and whether a heating
-lot actually reaches the specialty outlet with a premium contract (needs a
-dispatcher run). Queries used (read/grep only): `settle_specialty_contract`,
-`effectiveGradeForLot`, `lotGradeHoldQuarantineBlock`, `dryingFeePaidCents`,
-`fuelGallonsAvailable`, `cashCents: state.finance.cashCents -`,
-`lotQualityPricingInputs`, `saleConditionProvenance`.
-
-Evidence-class summary: source-verified - F1 correction, F2 invalidation, F3
-confirmation, NEW-01. committed-artifact - none. runtime-probed - none.
-historical - the original finding text, kept in place.
+No `lat.md/` change was made; this audit only writes reports inside its target
+folder.

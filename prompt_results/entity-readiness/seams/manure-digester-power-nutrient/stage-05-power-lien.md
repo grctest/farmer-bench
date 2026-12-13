@@ -1,42 +1,56 @@
-# Stage 5 — Power export and lien gate
+# Stage 5 - Power export and lien gate
 
 Metered power export settles once at the state tariff, and the lien gate blocks
-settlement while the energy site (or the export meter) is pledged, naming the
+settlement while the export meter or an energy site is pledged, naming a
 release tool.
 
 ## Evidence matrix
 
 | Attribute | Value | Evidence |
 |---|---|---|
-| Public tools | `sell_power_export` (canonical), `settle_power_export` (alias) | source-verified `diversification.ts:302-321` |
-| Schema | admits `exportKwh`, `priceCents`, `tariffCentsPerKwh` — all ignored | source-verified `input-schema-fallbacks.json`, `diversification.ts:107-109` |
-| Handler | shared `settlePowerExportTool(state, args, alias)` | source-verified `diversification.ts:100-145` |
-| Quote | `powerExportQuoteCents` from `exportMeterKwh` and catalog tariff | source-verified `src/farmbench/engine/power-system.ts:575-595` |
-| Lien gate | `powerExportLienBlock` over `power_export` + every energy-site id | source-verified `diversification.ts:83-96` |
-| Guard | `lienSaleGuard(applications, collateralId)` | source-verified `src/farmbench/engine/lender.ts:815-825` |
-| Block result | `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool: release_lien` | source-verified `diversification.ts:119-125`, `:92-95` |
-| Settlement | `settlePowerExport`; no caller price/kWh | source-verified `power-system.ts:598-719` |
-| Idempotency | sequence-based `ALREADY_SETTLED` | source-verified `power-system.ts:635-655` |
-| Persist | meter reset, exported total, last year/day/sequence | source-verified `power-system.ts:679-707` |
-| No-export | `NO_POWER_EXPORT`, `enablingTool: settle_energy_contracts` | source-verified `power-system.ts:656-665` |
+| Public tools | `sell_power_export` (canonical, order 132.4) and `settle_power_export` (alias, 132.5) | source-verified `diversification.ts:299-322` |
+| Schema | admits `exportKwh`, `priceCents`, `tariffCentsPerKwh` - all ignored and echoed | source-verified `input-schema-fallbacks.json`, `diversification.ts:106-108` |
+| Handler | shared `settlePowerExportTool(state, args, alias)` | source-verified `diversification.ts:98-146` |
+| Quote | `powerExportQuoteCents` from `exportMeterKwh` and catalog tariff | source-verified `src/farmbench/engine/power-system.ts:596-614` |
+| Lien gate | `powerExportLienBlock` over `power_export` + every converted energy-site id | source-verified `diversification.ts:82-96` (`:87-90`) |
+| Guard | `lienSaleGuard` -> `lienSaleDecision` -> `pledgedSaleAllowed` | source-verified `src/farmbench/engine/lender.ts:846-873`, `:952-964` |
+| Guard result | `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool` `pay_off_lien` or `release_lien` | source-verified `lender.ts:858-873` |
+| Tool result | `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'release_lien'` (hardcoded) | source-verified `diversification.ts:92-95`, `:118-125` |
+| Settlement | `settlePowerExport`; no caller price/kWh | source-verified `power-system.ts:634-760` |
+| Grid gate | `GRID_DOWN` with `enablingTool: get_power_status` | source-verified `power-system.ts:661-671` |
+| Idempotency | once key `power-export-settlement:<year>:<sequence>` + last sequence -> `ALREADY_SETTLED` | source-verified `power-system.ts:619-623`, `:672-694` |
+| No-export | `NO_POWER_EXPORT`, `enablingTool: settle_energy_contracts` | source-verified `power-system.ts:695-704` |
+| Persist | meter zeroed, exported total, last year/day/sequence | source-verified `power-system.ts:736-748` |
+| Meter fill | `creditPowerExportMeter` from `settleEnergyContracts` | source-verified `diversified-enterprises.ts:1008-1011`, `power-system.ts:524-565` |
+| Recovery | `pay_off_lien` then `release_lien` on the collateral id | source-verified `src/farmbench/tools/registry/finance-credit.ts:891-984` (`release_lien`), `:991-1120` (`pay_off_lien`) |
 
 ## Trace
 
-Both names route to `settlePowerExportTool` (`:100`). It computes a state quote
-(`:106`), records ignored caller args (`:107-109`), checks the lien gate
-(`:110`) and returns the block before touching cash (`:119-125`). Otherwise
-`settlePowerExport` posts cash/other_income at the meter tariff
-(`power-system.ts:666-677`), zeroes the export meter and stamps the sequence
-(`:689-707`). The energy-contract settlement that fills the meter is
-`settleEnergyContracts` (`diversified-enterprises.ts:908` credits the meter via
-`creditPowerExportMeter`).
+Both names route to `settlePowerExportTool` (`diversification.ts:98-146`). It
+computes the state quote (`:105`), records ignored caller args (`:106-108`),
+checks the lien gate (`:109`) and returns the block before touching cash
+(`:118-125`). Otherwise `settlePowerExport` requires a live grid
+(`power-system.ts:661-671`), refuses a replay (`:672-694`) and a zero meter
+(`:695-704`), posts cash/other_income at the meter tariff (`:705-758`), zeroes
+the meter and stamps the sequence (`:736-748`). The meter is filled only by
+`settleEnergyContracts` (`diversified-enterprises.ts:1008-1011`);
+`creditStandalonePowerSurplus` has no posting caller.
 
 ## Gates
 
-- Exposed: **pass** (two names, one engine; alias documented).
-- Reachable: **pass** (requires grid up and meter kWh > 0).
-- Executed: **pass** (single settlement per sequence).
-- Effective: **pass** (tariff from catalog; caller price/kWh ignored).
-- Observable: **pass** (`get_power_status` for grid, `get_enterprise_status` for site status).
-- Gate consistency: **pass** — the lien check covers the meter id and each site id (`:88`), matching the doc at `enterprise-economics.md:69`.
-- Minor ordering nit: the lien check runs before the no-export check, so a pledged meter with zero kWh returns `SALE_REQUIRES_LIEN_RELEASE` instead of `NO_POWER_EXPORT` (Low; not separately filed).
+- Exposed: **pass** - two names, one engine, the alias is documented.
+- Reachable: **pass** - requires a converted energy site (or external meter credit), grid up, meter kWh > 0.
+- Executed: **pass** - one settlement per meter credit sequence.
+- Effective: **pass** - tariff from catalog; caller price and kWh ignored.
+- Observable: **partial** (F6) - the block always advertises `release_lien`,
+  while the guard's own answer is `pay_off_lien` until a payoff artifact is
+  posted (`lender.ts:866-872`). The agent is sent to a tool that answers
+  `PAYOFF_REQUIRED` with `enablingTool: pay_off_lien`
+  (`finance-credit.ts:927-936`).
+- Gate consistency: **pass** - the check covers the meter id and each site id
+  (`diversification.ts:87-88`), matching `enterprise-economics.md:69`.
+- Minor ordering nit: the lien check runs before the grid/no-export checks, so
+  a pledged meter with zero kWh answers `SALE_REQUIRES_LIEN_RELEASE` instead of
+  `NO_POWER_EXPORT` (Low; folded into F6).
+- Durable: **pass** - meter reset and sequence stamp survive the tick; the once
+  key survives the year boundary (year is part of the key).

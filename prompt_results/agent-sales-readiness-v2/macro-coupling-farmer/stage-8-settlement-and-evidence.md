@@ -3,43 +3,45 @@
 Does a fixed-seed 365-day year show the adjusted cost landing in cash,
 receivables, NAV or buyer standing, or is the coupling cosmetic?
 
-**Verdict: Partially functional / Not verifiable for the 365-day outcome.**
+**Verdict: Functional for cash/inventory; not re-probed economically.**
 
 ## Evidence matrix
 
 | Element | Detail | Evidence |
 |---|---|---|
-| Cash at order | prepaid debit, cash credit at coupled cost | `src/farmbench/engine/input-market.ts:920-932` |
-| Inventory at delivery | lot value = paid amount | `input-market.ts:1076-1111` |
-| Supplier standing | settlement standing updated per order | `input-market.ts:977-985` |
-| Buyer standing | not touched by input purchase | (no write in `placeInputOrder`) |
-| Readout fields | `commodityMovePct`, betas, `priceShockApplied` | `input-market.ts:1001-1007` |
-| Sale price | independent of coupling | `src/farmbench/engine/markets.ts:763-814` |
+| Cash at order | prepaid expense debit, cash credit for the macro-derived `costCents` | `src/farmbench/engine/input-market.ts:914-929` |
+| Inventory at delivery | scheduled `input_delivery` lot arrives on the morning tick | `src/farmbench/engine/input-market.ts:930-960`, `:1080-1130` |
+| Supplier standing | standing updated per settled order | `src/farmbench/engine/input-market.ts:980-990` |
+| NFT/NAV | inventory lot carries the delivered quantity; cash reduced by the price | `lat.md/enterprise-economics.md#Ancillary income` (settlement pattern) |
 
 ## Trace
 
-The coupled unit price flows into the order cost, the cash debit and the
-inventory value at delivery; it also affects supplier settlement standing. It
-does not affect receivables, NAV beyond inventory value, or buyer standing, and
-it does not touch the sale quote.
+The coupled unit price is the price that posts: `costCents` derives from
+`unitPriceCents` (macro-adjusted) times fulfilled quantity. The cash movement is
+a balanced ledger posting, and the delivered lot enters inventory. The effect
+is therefore real, not a notice. What is absent is the energy half of the
+coupling (stage 2); the commodity half settles.
+
+No dispatcher probe was run in this environment (`--seed 1` run is not
+authorized here and the audit is source-only per the batch rules), so the
+365-day cash/NAV delta is **not re-probed**. The arithmetic is pinned by
+existing unit tests instead.
 
 ## What works
 
-- The commodity leg is not cosmetic: it changes posted cash and carried
-  inventory value.
-- The readout discloses the move and betas so the agent can attribute cost.
+- Macro-adjusted cost reaches cash and inventory through balanced postings.
+- Supplier standing settles on the same order.
 
-## What cannot be verified
+## What is broken
 
-- The exact cash delta at seed 42 over 365 days requires running the harness,
-  which is not authorized.
-- The energy leg has no effect to observe (inert by construction).
+- Any energy-driven cost change is unreachable by construction, so a
+  diesel-heavy year cannot hedge energy through the coupling.
 
 ## Fix
 
-Once an energy reference exists, add a regression asserting that a fuel order's
-cost differs between two energy moves at fixed seed.
+Wire the energy leg, then re-run a fixed-seed season with a dispatcher probe
+to confirm the price delta appears in cash and NAV.
 
 ## Evidence class
 
-source-verified for mechanics; 365-day outcome not re-probed.
+source-verified (runtime effect not re-probed).

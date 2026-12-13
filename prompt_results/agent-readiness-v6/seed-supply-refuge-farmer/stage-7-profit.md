@@ -1,42 +1,26 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Compare early, late, short, cancelled and compliant orders through planting
-completion, harvest, crop sale gates, prepaid/inventory value, cash and NAV.
+Compare early, late, short, cancelled, and compliant orders through planting completion, harvest, crop sale gates, prepaid/inventory value, cash, and NAV.
+
+Verdict: **Not established** (source-verified economics only; no run).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Order/plant/sale tools registered |
-| Reachable | Pass (source) | Cash gate at order; seed-inventory gate at plant |
-| Executed | Partial | Order, delivery and seed consumption traced; full harvest/sale path not re-probed |
-| Effective | Partial | Inventory value carries the paid cost; NAV consumes inventory |
-| Observable/recoverable | Pass (source) | `INSUFFICIENT_INVENTORY` names `order_input` (`input-market.ts:1465`) |
-| Settled/durable | Pass (source) | Prepaid → inventory once; duplicate lot id rejected (`input-market.ts:1071`) |
-| Repeatable/economical | **Not established** | No 365-day fixed-seed run |
+| Gate | Evidence | Class |
+|---|---|---|
+| Order cost | Prepaid total at order time (unit price x fillable - discount, or saved-seed share) posted from cash to `prepaid_expenses` (`src/farmbench/engine/input-market.ts:900-930`). | source-verified |
+| Delivery | Prepaid moves to inventory at the Morning pass; the lot value equals the paid amount (`:1080-1100`), so NAV is preserved across the move. | source-verified |
+| Early vs late | Forward `deliveryDay` schedules a future delivery (same or earlier day rolls to next year, `:920-950`); lead time is 1/3/7 days by supplier delivery mode (`:703-710`). Early buys lock price and stock; late buys risk a stock-out or strike but avoid storage. | source-verified |
+| Short fill | `PARTIAL_FILL` schedules only the filled quantity at the filled cost (`:1010-1015`); no refund is owed because only the fill is charged. | source-verified |
+| Cancel | Refund `amount - seed restocking fee` and a supplier-standing dock (`:390-490`). | source-verified |
+| Planting completion | Seed is consumed once at work-order binding; a queued order keeps its seed (`src/farmbench/tools/registry-work-order-planting.ts:1580-1610`). | source-verified |
+| Harvest/sale | Standard crop settlement and sale chain; no seed-supply specific gate except the specialty identity gate (refuge/stewardship) which can forfeit a premium. | source-verified |
+| Terminal 365-day state | No run executed. | not verified |
 
-## Trace
+## Sketch (source-derived, not a run)
 
-- **Tool/schema.** `order_input`, plant work order, crop sale tools.
-- **Handler/mutation.** Order prepays; delivery converts prepaid to inventory
-  (`input-market.ts:1076`); planting consumes the gated seed once and records the
-  work-order id (`consumeSeedInventoryForPlantOrder`, `input-market.ts:1486`;
-  called from `scheduler/index.ts:1334` and `registry-work-order-planting.ts:1574`).
-- **Scheduler/Night caller.** `runScheduler` activates plant orders; seed
-  shortage is alerted via `inputMarketObservation`.
-- **Persisted state/invariants.** `inputMarketSeedConsumption.workOrderIds`
-  prevents double consumption (`input-market.ts:1494`).
-- **Observation/alert.** Shortage alert cites required vs available seed.
-- **Ledger/NAV.** Inventory at cost; `scoreFarmRun` consumes inventory value into
-  NAV (see `lat.md/scoring.md`).
-- **Source symbols.** `consumeSeedInventoryForPlantOrder`,
-  `requireSeedInventoryForPlantOrder`, `deliverDueInputOrders`.
-- **Evidence class.** source-verified for the accounting skeleton.
+A seed order's prepaid value is conserved into inventory; the profit edge is timing (price shock 25% on 20% of orders, strike 15% on exposed suppliers) and avoiding the 50,000 c stewardship fine. With the fine repeatable, an unlucky retry loop can dwarf any procurement saving.
 
-## Result
+## What a run would need
 
-**Technical:** the money path (prepay → inventory → single seed consumption →
-NAV) is coherent in source. **Economic:** not established. A source-only audit
-cannot claim the persona is profitable over 365 days; no dispatcher run was
-authorized. Early vs late vs short ordering changes cash timing and shock
-exposure, but their net effect is unmeasured.
+Seed 1, current ruleset, "standard diversified farm", 365 days, four arms: early order with forward delivery, day-of-need order, cancelled-and-reordered, and a saved-seed arm. Metrics: cash, prepaid, inventory, NAV, planted acres, harvest value, fines paid, supplier standing.

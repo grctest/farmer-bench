@@ -1,74 +1,35 @@
-# Verification — peach orchard
+# Verification — peach orchard block
 
-## Run identity
-seed `42` (repeat 1/2/3), ruleset `standard`, opening scenario "standard diversified farm",
-observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`,
-stance `pragmatist`, horizon `365` days (`730` for bearing/removal), `realism_v1` only for weather
-seams.
+## Method
 
-## Verified (source-verified)
-- `peach` profile: label Peach orchard, 800 chill, dormancy 350–60, thin 90–150, bearing 3,
-  biennial 0.12, target 60, establishment 1,500,000¢/ac, prune 22,000¢/ac, thin 30,000¢/ac,
-  15,000 lb/ac at 50¢/lb (`src/farmbench/engine/perennial-blocks.ts:118-133`).
-- `peach` absent from `CROP_IDS` (`src/farmbench/catalog/schemas.ts:43-61`).
-- Tool surface, phases, aliases, required alternatives (`src/farmbench/tools/registry/perennial-blocks.ts:137-589`,
-  `src/farmbench/tools/registry.ts:374-379`).
-- Factor terms, penalties, biennial rule, clamp (`perennial-blocks.ts:1275-1318`).
-- Bearing gate, lot valuation (`850-990`); sale/refusal/lien/disposal (`1001-1190`).
-- Removal salvage basis (`1193-1272`); monthly structure wear (`src/farmbench/engine/finance/structure-wear-night.ts:21-31`).
-- Frost hardiness `-2°C`, provisional list (`src/farmbench/engine/water-rights.ts:1179,1196`).
-- Host group `peach: 'orchard_replant'` (`src/farmbench/engine/crop-quality.ts:1636`).
-- Alert fields and severity (`perennial-blocks.ts:1395-1518`).
+Source-only. No tests, lint, typecheck, `lat check`, dispatcher probe or provider was run (RULES.md). Context reused: `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/scoring.md`, `lat.md/environmental-systems.md` plus the perennial engine/tool sources. Seeds and the 730-day horizon are declarations, not executed runs.
 
-## Not verified
-- Any runtime path: **runtime behaviour not re-probed**. No probe, test, lint, typecheck,
-  `lat check`, full check or provider was run.
-- Whether the opening scenario has a free field, sufficient cash, or the wellbeing seam that
-  makes the owner-hour cap enforced rather than advisory
-  (`src/farmbench/tools/registry/perennial-blocks.ts:42-64,89-107`).
-- The exact seed-42 noise term (`perennial-blocks.ts:1309-1316`); lot values omit noise.
+## Source-derived checks
 
-## Queries used
-`rg`/grep: `FROST_CROP_HARDINESS_C|FROST_HARDINESS_PROVISIONAL_CROP_IDS`,
-`ROTATION_PATHOGEN_HOST_GROUPS|perennialBlockHealthFactor`,
-`winterInjuryStampedField|recordBlockDiseasePressure|recordBlockSkippedYear|perennialBlockAlerts|orchardReplantSuccessorPressure`,
-`frostHarvestGateForField`, `perennialBlock|establish_perennial_block|harvest_perennial_block`,
-`availableToolsForState|isToolAvailableInPhase`, `applyStructureConditionWrite`,
-`perennial:|structures:`. File reads as for the grape audit with `lat.md/crops.md:85-95`.
+| Check | Result | Evidence |
+|---|---|---|
+| `peach` is a perennial profile, not a catalog crop | Pass | `PERENNIAL_PROFILES`, `isPerennialCropId`; `CROP_IDS` |
+| Facts 800 chill, dormant 350–60, thin 90–150, bearing 3, biennial 0.12, load 60, 1.5M¢/ac, 22,000/30,000¢/ac, 15,000 lb at 50¢ | Pass | `PERENNIAL_PROFILES.peach` |
+| Establishment capital once + structure | Pass | `establishBlock` |
+| Wrap-aware prune season, once-per-season | Pass | `careSeasonStartYear`, `pruneBlock` |
+| Missed prune/overload penalties | Pass | `perennialBlockFactor` |
+| Thin improves bearing | Fail (PE-01) | no below-target benefit |
+| Injury persists; prune clears | Pass | `winterInjuryStampedField`, `pruneBlock` |
+| Disease accrues in life | Fail (PE-03) | no caller |
+| Advisory rows neutral | Fail (PE-04) | `recordBlockYield` slice |
+| Harvest once/year, unique lot, skipped backfill | Pass | `harvestBlock`, `backfillSkippedYears` |
+| Refusal/disposal/lien/unit guards | Pass | `sellPerennialFruitLot` |
+| Removal salvage | Pass | `removeBlock` |
+| Owner-hour cap | Pass when wellbeing exists | `perennialCapacityGate` |
 
-## Evidence-class summary
-| Class | Material claims |
-|---|---|
-| source-verified | all findings and gate verdicts |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | prompt premises only (stale host-group/disease premises) |
+## Replay and year-boundary assertions
 
-## Year-boundary assertions
-- Year-keyed care stamps persist and re-alert in the next year.
-- Structure condition `-0.5` per 30 days → condition 94, resale ≈94% after 365 days.
-- No source reset of history, age, condition or frost injury at day 365/730.
-- Skipped-harvest marker is **not** durable without a later harvest (PEACH-M1).
+- Same-year re-harvest refused by field mark and lot id; re-established block cannot harvest twice.
+- Re-removal refuses `NO_PERENNIAL_BLOCK`.
+- Day-365 rollover changes only the clock; block, resale, history and marks persist; skipped years are backfilled.
 
-## Enhancement pass (2026-12-08)
+## Explicit non-re-probed statements
 
-### Re-verified against current source
-- All seven original findings still hold at their current owners: `recordBlockSkippedYear` (`perennial-blocks.ts:773-815`) and `recordBlockDiseasePressure` (`:702-724`) still have no caller (grep: definition only); prune term `:1286`; removal posting `:1236-1248`; NAV buckets `scoring.ts:584-590,798-820`; instant-sale basis `:280-284`.
-- `winterInjuryStampedField` (`:672-689`) is called from `agronomy.ts:1315-1320` - frost stamping is live.
-- Host group `peach: 'orchard_replant'` at `crop-quality.ts:1636`; hardiness `water-rights.ts:1179`, provisional list `:1196`.
-- New issues re-derived: `sell_structure` occupancy (`registry/structures.ts:51-119`), zero-amount removal posting (`perennial-blocks.ts:1213,1236-1248`; `ledger.ts:565-569`), lien guard absence, crop-load writer inventory, `nextTool`, wrap-window `nextOpenYearIndex`.
-
-### Could not verify
-- Any runtime path: **runtime behaviour not re-probed** (no dispatcher probe authorized; no tests/lint/typecheck/lat CLI/providers run).
-- The exact seed-42 noise draw (`perennial-blocks.ts:1309-1316`); lot values omit noise.
-
-### Queries used (read/grep/glob only)
-`recordBlockSkippedYear`, `recordBlockDiseasePressure`, `winterInjuryStampedField`, `recordBlockWinterInjury`, `orchardReplantSuccessorPressure`, `perennialBlockHealthFactor`, `blockStructureId`, `cropLoadPct`, `lastPruneYearIndex|lastThinYearIndex`, `nextOpenYearIndex`, `sell_structure`, `structureNavBasisCents|perennial:`, `perennialBlock` in `crop-completion.ts` and `field-work.ts`; reads of `perennial-blocks.ts` (full), `registry/perennial-blocks.ts` (full), `crop-quality.ts:1600-1712,2515-2559`, `water-rights.ts:1155-1209`, `agronomy.ts:1290-1344,1745-1784`, `scoring.ts:255-395,560-769,770-839,1180-1239`, `structures.ts:40-299`, `ledger.ts:100-229,540-570`, `machinery.ts:455-554`, `structure-wear-night.ts`, `clock.ts`, `field-state.ts:150-330`, `invariants-extra.ts:460-529`, `schemas.ts:30-69`, `observe-alerts.ts:995-1049,3028-3052`, `field-work.ts:265-319`, `lender.ts:760-859`.
-
-### Evidence-class summary (enhancement pass)
-| Class | Material claims |
-|---|---|
-| source-verified | all dispositions and new findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 relied on |
+- Dispatcher success is source-traced only.
+- Bearing trajectories, seeded noise and structure wear were not simulated.
+- No authorized fixed-seed probe was available; no `runtime-probed` claim is made.

@@ -1,38 +1,34 @@
-# Stage 4 — Incident response
+# Stage 4 - Incident response
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
 Tools: `open_incident`, `respond_to_incident`, `get_incident_status`.
+Engine: `INCIDENT_PLAYBOOKS`, `openIncident`, `respondToIncident`,
+`advanceIncidentsNight`, `incidentAlerts`
+(`src/farmbench/engine/emergency-response.ts`).
 
 ## Evidence matrix
 
-| Gate | Source symbol | Evidence class | Result |
-| --- | --- | --- | --- |
-| Playbooks | `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` | source-verified | Published kinds with actions, costs, deadlines. |
-| Registration | `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` | source-verified | Open/respond/status entries; action ids sourced from the playbook. |
-| Open handler | `src/farmbench/engine/emergency-response.ts#openIncident` | source-verified | Bounded by `MAX_INCIDENTS`, emits notice, returns enabling tool. |
-| Respond handler | `src/farmbench/engine/emergency-response.ts#respondToIncident` | source-verified | Charges cash, posts `repairs`/`cash`, applies asset effect. |
-| Duplicate response | same (lines 443-445) | source-verified | Repeated action → `PRECONDITION_FAILED`. |
-| Escalation cost | same (lines 441-442) | source-verified | Late actions cost 1.5×. |
-| Night caller | `src/farmbench/engine/labor-system.ts:498` → `advanceIncidentsNight` | source-verified | Overdue incidents post unmitigated loss. |
-| Loss cap | `MAX_UNMITIGATED_LOSSES` (line 162), `advanceIncidentsNight` (lines 589-638) | source-verified | Max 4 losses; one per deadline window; `lossDeadlineKeys` dedupes. |
-| Alerts | `src/farmbench/engine/emergency-response.ts#incidentAlerts` | source-verified | Open/escalated incidents surfaced with remaining actions. |
-| Invariants | `src/farmbench/engine/state/invariants-extra.ts` | source-verified | Incident records bounded. |
+| Gate | Result | Detail | Source symbol | Evidence |
+| --- | --- | --- | --- | --- |
+| Exposed | Pass | three entries registered once, phases as declared | `tools/registry/emergency-response.ts:23,47,100` | source-verified |
+| Reachable | Pass | a playbook is looked up by kind (`UNKNOWN_ID` otherwise); incident cap `MAX_INCIDENTS` returns `RECORD_CAP_EXCEEDED` | `emergency-response.ts:361-391` | source-verified |
+| Executed | Pass | each playbook action is validated against the playbook (`VALIDATION_ERROR`), duplicates refused (`PRECONDITION_FAILED`), and the action cap enforced | `emergency-response.ts:440-462` | source-verified |
+| Settled | Pass | each action charges once through a ledger once key (`incidentResponseOnceKey`); a dropped record heals from the journal instead of double charging; late response after escalation costs 1.5x | `emergency-response.ts:428-520` | source-verified |
+| Effective | Pass | actions apply real asset effects (`applyPlaybookAssetEffect`) and mark the incident `contained` when every playbook action is done | `emergency-response.ts:493-545` | source-verified |
+| Effective | Pass | unmitigated loss posts once per deadline key at Night, with containment reducing the loss up to 75% and event compounding up to 2x; capped at `MAX_UNMITIGATED_LOSSES = 4` | `emergency-response.ts:166,607-731` | source-verified |
+| Observable | Partial | `get_incident_status` returns raw incident records (loss count, last loss day, deadline keys) and containment rate, but the alert message exposes neither the loss count nor the next loss deadline (F16-02) | `emergency-response.ts:734-786`; `tools/registry/emergency-response.ts:100-120` | source-verified |
+| Recoverable | Pass | a response is accepted on an escalated incident (at 1.5x) and returns it to `open`/`contained`, so escalation is not a dead end | `emergency-response.ts:450-499` | source-verified |
 
-## Trace
+## F16-02 current status
 
-- Exposed: exactly one entry per action; `respond_to_incident` rejects unknown action ids.
-- Reachable: `openIncident` returns `remainingActions` and `enablingTool: respond_to_incident`.
-- Executed: `respondToIncident` mutates `extendedSystems.incidents`, posts ledger, updates cash.
-- Effective: containment fraction reduces the Night loss (`1 - containment*0.75`).
-- Observable/recoverable: alerts show status and remaining actions; escalation is
-  charged at 1.5× but actions remain allowed while `escalated`.
-- Settled: one ledger posting per deadline key; capped at 4.
-- **Gap (Low):** `incidentAlerts` does not expose `lossCount` or the posted loss
-  total, so after the first escalation the agent cannot tell from alerts how many
-  unmitigated losses have been charged. The ledger does recur per deadline window.
+Prior finding: "advanceIncidentsNight charges one unmitigated loss then
+escalates, so later-night recurrence is not observable."
 
-## Verdict
-
-**Partially functional (source-supported).** Response and loss posting work; loss
-recurrence observability is weak (F16-A, Low). Runtime not re-probed.
+Current source: recurrence is charged every `deadlineDays` beyond the last
+loss until four losses, and `lossCount`/`lastLossDay`/`lossDeadlineKeys` are
+persisted and returned by `get_incident_status`. What remains is that
+`incidentAlerts` reports only the original `openedDay + deadlineDays` and no
+loss count, so an agent reading alerts alone cannot time the next charge.
+Kept **Low** with that narrower statement.

@@ -1,32 +1,22 @@
-# Stage 6: Weather coupling
+# Stage 6 — Weather coupling
 
-Do field weather and downwind drift shift which cells receive the local spray, and does a hail day change the observed outcome?
+Question: do field weather and downwind drift shift which cells receive the local spray, and does a hail day change the observed outcome?
 
-Verdict: **Not functional for zone applications; partially functional in the grid tick.**
+## What works
 
-## Evidence matrix
+- `cellDelta` (`src/farmbench/engine/spatial/weather-field.ts#cellDelta`) produces per-cell `precipFactor`, `tempDeltaC`, `hailSwath01` and `driftExposure01`, all keyed on the `weather` stream by `(seed, day, chunk phase, cell salt)`.
+- `hailSwathForDay` (`weather-field.ts#hailSwathForDay`) draws one seeded band per field/day and `cellDelta` falls off linearly from its centre; `grid-tick.ts` applies `(1 - 0.5 * hailSwath01)` to `physicalQuality` (`grid-tick.ts:868-870`).
+- `driftExposure01` is consumed by the grid tick's spray kernel as `driftRetention: 1 - delta.driftExposure01` (`grid-tick.ts:861,899`).
+- The zone spray path has `sprayDriftTransport` (`spatial-nutrients-spray-health.ts:601`) which derives drift loss from wind, boom height, droplet class and receptor distance.
 
-| Gate | Status | Evidence |
-| --- | --- | --- |
-| Exposed | Yes | `sprayDriftTransport` (`:601`), `cellDelta` drift mask (`weather-field.ts:265-287`). |
-| Reachable | Zone path no | `applySprayToZones` only builds drift transport when `windMs` is supplied (`:827-835`), and `crop-zone-commit.ts:730-739` supplies none. |
-| Executed | Grid only | `grid-tick.ts:686-706`, `:788`. |
-| Effective | No | `sprayDeposit` raster is only written by the tick from its own prior value; no tool writes it. |
-| Observable/recoverable | No | No drift readout to the agent. |
-| Settled/durable | n/a | Drift has no settled effect. |
-| Repeatable/economical | Yes | Seeded draws. |
+## What is broken
 
-## Per-stage trace
+- In the live zone spray commit, `applySprayToZones` is called with neither `windMs` nor `driftLossFactor`, so `sprayDriftTransport` is not used. The downwind shift never changes which zone cells receive deposit.
+- The grid's `driftExposure01` multiplies `rateVsLabel: sprayBefore`, but `layers.sprayDeposit` is never seeded by a spray application, so drift has no observable effect on damage in a fresh run (it can only decay a restored deposit).
+- Hail affects `physicalQuality` on the grid, which is real, but it is not coupled to a spray application's local outcome.
 
-- Tool/schema: spray work order; grid weather.
-- Registration/availability: `sprayDriftTransport`.
-- Handler: `applySprayToZones`.
-- Engine mutation: none from weather on the zone application.
-- Scheduler/Night caller: `updateDirtyChunks`.
-- Persisted state/invariants: `layers.sprayDeposit`.
-- Observation/alert: none.
-- Ledger/NAV: none.
-- Source symbol: `spatial-nutrients-spray-health.ts#sprayDriftTransport`, `spatial/weather-field.ts#cellDelta`.
-- Evidence class: source-verified.
+## Assessment
 
-Wind speed is available in the weather system but is not threaded into the zone spray. Hail only changes the grid physical-quality channel (`grid-tick.ts:795-797`), not the zone application. So a hail day cannot change the observed outcome of a half-field spray.
+Weather is genuinely per-cell and deterministic, and hail does reach physical quality. Drift exposure is wired to a kernel whose input is dead; spray weather coupling to the zone application path is absent.
+
+Runtime behavior: **not re-probed**.

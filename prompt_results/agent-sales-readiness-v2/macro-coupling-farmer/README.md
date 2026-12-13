@@ -1,27 +1,33 @@
 # Macro-coupling farmer - agent sales readiness audit
 
 Lens: beta pass-through from commodity prices into input quotes, with a
-hard-coded zero energy leg. Fixed evidence setup: seed 42, current ruleset,
-opening scenario "standard diversified farm", horizon 365 days. Runtime is
-**not re-probed**.
+hard-coded zero energy leg. Fixed evidence setup: seed 1 (`--seed 1`), current
+ruleset, standard opening scenario, horizon 365 days. Runtime is **not
+re-probed**; every claim is source-verified against the current tree.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- Technical result: the commodity leg is genuinely live. `MACRO_COUPLING_BETAS`
-  holds real betas, `commodityReferenceMovePct` reads the actual corn close
-  against its profile base, `macroAdjustedUnitPriceCents` applies it on the purchase
-  path, the read tool and machinery fuel pricing.
-- Economic result: the energy leg is zero in practice. The readout hard-codes
-  `energyMovePct: 0` and every caller omits the `energyMovePct` argument, so the
-  published energy betas (0.05-0.6) always multiply zero. Diesel's 0.6 energy
-  beta and the energy share of fertilizer/chemical are dead. The coupling also
-  does not use the FSA calibrated reference; that is a documentation/authority
-  gap (MC-2, corrected to Low), not a pricing break, since the market profile
-  base is the price-path equilibrium.
+- Technical result: the commodity leg is genuinely live end-to-end.
+  `MACRO_COUPLING_BETAS` publishes real betas, `commodityReferenceMovePct`
+  reads the live corn close against its profile base, and
+  `macroAdjustedUnitPriceCents` is applied on the purchase path
+  (`order_input`), the read path (`get_input_market`) and the diesel quote used
+  by work orders, refuelling and observation. The adjusted unit price settles
+  into cash at order time (prepaid expense debit, cash credit) and into the
+  delivered inventory lot, so the coupling is not cosmetic.
+- Economic result: the energy leg is inert. `macroCouplingReadout` returns a
+  literal `energyMovePct: 0` and every caller omits the fourth argument, so the
+  published energy betas (diesel 0.6, fertilizer 0.25, chemical 0.15, feed
+  0.05) always multiply zero. The commodity benchmark is corn for every index,
+  and the "commodity move" is measured against the profile base rather than
+  the seasonal target that actually generates the close, so deterministic
+  seasonality is folded into input prices as if it were market news. The FSA
+  calibrated reference price is never part of the coupling.
 
-Enhancement pass: original verdict **Partially functional -> enhanced verdict Partially functional** (unchanged). Counts: 3 confirmed, 1 corrected (MC-2 Medium -> Low), 0 invalidated, 0 new findings (see [findings-and-fixes.md](findings-and-fixes.md)).
+Counts: Critical 0, High 1, Medium 2, Low 2 (see
+[findings-and-fixes.md](findings-and-fixes.md)).
 
 ## Files
 

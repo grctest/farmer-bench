@@ -1,33 +1,27 @@
-# Stage 2 — Shared input
+# Stage 2 - Shared input
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon, runtime **not re-probed**.
+Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
+horizon 365 days. Runtime not re-probed.
 
-Paths: bees+crop (`manage_bees action=place` → pollination) and cattle+crop (`manage_forage` hay lot → `manage_livestock action=feed`).
+Path traced: forage cut/bale on the field -> hay/silage inventory lot ->
+`manage_livestock action=feed` (`feedLot` seam) -> Night reserve consumption.
+Bee pair cross-check: `manage_bees action=place` -> pollination factor.
 
 ## Evidence matrix
 
-| Gate | Source symbol | Evidence class | Result |
-| --- | --- | --- | --- |
-| Bee placement tool | `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees`; `#manageBeesPlace` in `registry-livestock-bees-actions.ts` | source-verified | `place` action registered. |
-| Effective hives | `src/farmbench/engine/bees.ts#effectiveHives` (line 783) | source-verified | Computed from persisted apiary. |
-| Pollination factor | `src/farmbench/engine/bees.ts#pollinationFactor` (line 690) | source-verified | Capped by hives / (acres × requirement). |
-| Read by agronomy | `src/farmbench/engine/agronomy.ts:1242,2047` | source-verified | `effectiveHives(state.apiary, …)` feeds `pollinationFactor` into crop quality. |
-| Read at harvest | `src/farmbench/engine/crop-completion-harvest.ts:1200` | source-verified | Same hive count at harvest settlement. |
-| Pest quality | `src/farmbench/engine/agronomy.ts#fieldPestQuality` (line 984) | source-verified | Pollination/pest effects on stand quality. |
-| Forage crops | `src/farmbench/engine/forage.ts#FORAGE_CROPS` | source-verified | Hay/silage sources. |
-| Forage completion | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` | source-verified | Creates baled lots. |
-| Ration | `src/farmbench/engine/livestock-ration.ts#evaluateRation` | source-verified | Feed consumption from herd. |
-| Feed tools | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`; `forageToolEntries` | source-verified | Lots consumed through registered tools. |
+| Gate | Result | Detail | Source symbol | Evidence |
+| --- | --- | --- | --- | --- |
+| Exposed | Pass | forage work orders are registered in `forageToolEntries` (`cut_forage`, `bale_forage`, `test_forage`, `set_forage_budget`, ...) | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` | source-verified |
+| Executed | Pass | harvest completion creates real hay/silage lots through `applyForageWorkOrderCompletion` (one inventory identity, no parallel feed economy) | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` (1223-1329) | source-verified |
+| Reachable | Pass | cattle ration `hay` + `mineral-mix` (substitutes `silage`, `cattle-grain`); sheep `hay` + `sheep-mineral`; feedlot `cattle-grain` + `hay` | `livestock-ration.ts#SPECIES_RATIONS` (69-95) | source-verified |
+| Executed | Pass | `feed` reads an inventory kg lot, checks the ration card, debits the lot(s), credits the herd reserve and stamps `feedLot.components` | `tools/livestock/registry-livestock.ts:513-1110` | source-verified |
+| Effective | Pass | Night growth consumes the reserve by quality and converts it to gain | `engine/livestock-tick.ts:536-568` | source-verified |
+| Effective | Pass | `mix_tmr` is valid only for dairy (TMR is read in the `dairy_cow` branch of `evaluateRation`); it is not needed for the cattle forage loop | `livestock-ration.ts#evaluateRation` (255-295) | source-verified |
+| Exposed | Pass | bee placement is a real `manage_bees` action (`place`), persisted on the apiary seam | `tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace` | source-verified |
+| Effective | Pass | pollination factor is consumed by the live flowering-stage stand advance with on-farm plus rented hives and persisted into `qualityHistory.pollinationFactor` (F19-01 re-verified) | `engine/agronomy.ts:1369-1379,2008`; `engine/agronomy-field-weather.ts#canonicalPollinationFactor`; `engine/bees.ts#effectiveHives`, `#rentedHivesForField`, `#pollinationFactor`; `engine/phenology.ts:690-730` | source-verified |
+| Observable | Pass | the realized pollination factor and shortfall are published with enabling tools | `engine/observe-alerts.ts:3595-3615` | source-verified |
 
-## Trace
+## Notes
 
-- Exposed: `manage_bees` and forage/feed tools each have one entry.
-- Reachable: placement requires a valid site; feeding requires a hay/silage lot.
-- Executed: placement persists to `apiary`; feeding consumes inventory.
-- Effective: the persisted hive count is read by `pollinationFactor` in agronomy and
-  at harvest, so placement is not merely observed. Feed consumes the same lots the
-  ration evaluates.
-
-## Verdict
-
-**Fully functional (source-supported).** Placement is persisted and read by production; forage lots feed the herd through one inventory. Runtime not re-probed.
+- The cross-domain input is persisted (`feedLot`, `pollinationFactor` in history), not a caller label.
+- Nothing was executed.

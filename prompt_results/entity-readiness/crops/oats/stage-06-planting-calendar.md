@@ -1,42 +1,34 @@
-# Stage 06 — Planting calendar: right, too early, too late (oats)
+# Stage 06 - Planting calendar: right, too early, too late (`oats`)
 
-**Stage question:** Are the Mar 20 – Apr 25 window, Apr 1–15 optimum, 4 °C soil-temperature gate, day-120 final planting date, early/late yield slopes and replant path live for oats?
+- **Verdict:** Fully functional
+- **Evidence class:** source-verified; runtime **not re-probed**.
+- **Prompt contract:** window Mar 20 - Apr 25, optimum Apr 1-15; final planting day 120; `PLANTING_SLOPES` early-spring optimum; `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`, `soilTemperatureGate`/`calibratedPlantingSoilTempGate`, `finalPlantingCoverage`/`FINAL_PLANTING_VOID_FACTOR` live; replant rebinds resources; prevented planting uses day 120; bu/ac seed debited on plant and replant.
 
-## Gate verdicts
+## Claimed behaviour
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | ✔ | source-verified | `plant_crop` is registered; guide publishes the window. |
-| Reachable | ✔ | source-verified | Planting requires seed inventory and a field. |
-| Executed | ✔ | source-verified | `createCropStand` runs on plant completion; replant is a work order. |
-| Effective | ✔ | source-verified | Slopes, soil-temp gate and final-planting coverage are consumed. |
-| Observable & recoverable | ✔ | source-verified | Guide/status publish the window; replant triggers exist. |
-| Settled & durable | ✔ | source-verified | Stand persists. |
-| Repeatable & economical | ? | not re-probed | No runtime. |
-
-## Trace
-
-`plant_crop` → `registry-work-order-planting.ts` → `createCropStand` (`phenology.ts:374`) → `plantingDateYieldFactor` / `calibratedPlantingYieldFactor` (`timing-curves.ts:173/433`) → `soilTemperatureGate` (`timing-curves.ts:212`) → `finalPlantingCoverage` (`timing-curves.ts:1019`) → stand state → `get_crop_guide` window.
+Oats should be plantable in early spring, gated by a 4 C soil temperature, penalised after the spring optimum, and void after day 120.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Window Mar 20–Apr 25 | `oats.json` `planting.window` | source-verified | Present |
-| Optimum Apr 1–15 | `oats.json` `planting.optimal_window` | source-verified | Present |
-| Slope optimal day 100 (Apr 10) | `src/farmbench/engine/timing-curves.ts:67` `PLANTING_SLOPES.oats` | source-verified | Present |
-| 4 °C soil gate | `PLANTING_SLOPES.oats.minSoilTempC = 4` (`timing-curves.ts:71`) | source-verified | Present |
-| Final planting day 120 | `src/farmbench/engine/timing-curves.ts:958` `NON_RMA_FINAL_PLANTING_DAYS.oats = 120` | source-verified | Present |
-| Void factor 0.7 | `src/farmbench/engine/timing-curves.ts:1032` `FINAL_PLANTING_VOID_FACTOR` | source-verified | Present |
-| Replant target/threshold | `src/farmbench/engine/timing-curves.ts:535` `REPLANT_TRIGGERS.oats` | source-verified | Present |
+| Gate | Result | Evidence |
+|---|---|---|
+| Catalog window | Pass | `oats.json` Mar 20 - Apr 25, optimal Apr 1-15 |
+| Legacy slope | Pass | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.oats` optimum day 100 (Apr 10), 0.002 early / 0.005 late, 4 C gate |
+| Calibrated tiers | Pass | `#CALIBRATED_PLANTING_WINDOWS.spring_grain` optimal 91-115 (Apr 1-25), -1%/day after day 122 (May 2); `#calibratedPlantingCropForCrop('oats')` -> `spring_grain`; `#calibratedPlantingYieldFactor`, `#calibratedPlantingSoilTempGate` |
+| Soil temperature gate | Pass | `#soilTemperatureGate` (4 C) |
+| Final planting / void | Pass | `#FINAL_PLANTING_DAYS.oats` = 120 (`NON_RMA_FINAL_PLANTING_DAYS`); `#finalPlantingCoverage` -> `void_uninsured`; `#FINAL_PLANTING_VOID_FACTOR` 0.7 |
+| Prevented planting | Pass | Insurance paths read the same `FINAL_PLANTING_DAYS` |
+| Replant | Pass | scheduler `-R` order + `applyPlantCompletion` replant acceptance |
+| Seed debited | Pass | `postPlantingSeedExpense`; bu/ac lot conversion via `seedRateSeedsPerAcre` |
 
-## Source-verified specifics
+## Trace
 
-- `PLANTING_SLOPES.oats` = `{ optimalDay: 100, lossPerDayEarly: 0.002, lossPerDayLate: 0.005, minSoilTempC: 4 }`; the late slope is 2.5× the early slope, matching the "too-late compresses the season" intent.
-- `REPLANT_TRIGGERS.oats.deadlineDay = 130` is derived from the 2.5 bu/ac rate (comment at `timing-curves.ts:533`).
-- `finalPlantingCoverage` returns `void_uninsured` past day 120 without an override, priced at `FINAL_PLANTING_VOID_FACTOR = 0.7`.
+`plant_field` -> `createPlantingWorkOrder` -> `plantingWindowsForCrop` -> `calibratedPlantingYieldFactor` -> `applyPlantCompletion` -> stand. Insurance: `enroll_insurance`/`claim_prevented_planting` read `FINAL_PLANTING_DAYS`.
 
-## Gaps
+## Findings
 
-- ~~**O-02:** The day-120 deadline is not printed by `get_crop_guide` (only sorghum gets `finalPlantingDay`), so the agent must know it from the guide's window or discover it by refusal.~~ **Invalidated in the enhancement pass:** `cropGuide.finalPlantingDay` is populated for every crop (`observability.ts:1787`); only the secondary `window` object keeps the sorghum-only branch.
-- No oats-specific test confirms replant rebinds seed/labour/machine rather than producing a notice; the shared `replantFeasible` path is present (`timing-curves.ts:835`).
+- OA-07 (Low): the day-120 final planting date (Apr 30) is five days after the catalog planting window closes (Apr 25). A crop planted Apr 26-30 is outside the published window but still insured; the two calendars should agree or the gap should be documented.
+
+## Notes
+
+`plantingWindowsForCrop` displays the catalog optimum while the calibrated spring-grain tiers price the late season. No runtime probe.

@@ -2,100 +2,56 @@
 
 ## Fixed setup
 
-Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
-365 days. **Runtime: not re-probed.** No tests, check chain, provider or lat CLI
-were run, and no dispatcher probe was authorized.
+Seed 1, single shipped ruleset, `cellM: 1`, zones and grid on, livestock detail
+`individual`, one 365-day attempt.
 
-## What was verified (source-verified)
+**Runtime: not re-probed.** No test suite, check chain, dispatcher probe, model
+provider or `lat check` was run.
 
-- `resolveSpatialConfig` validates cell size and defaults to 1 m zones+grid
-  (`run-config.ts:119-131`).
-- `resolveRunConfig` hardcodes `rulesetId: 'realism_v1'` and
-  `livestock.detail: 'individual'` (`run-config.ts:241-243`), ignoring
-  `selection.livestockDetail`.
-- `resolveLivestockDetail` exists but has no caller in `src`.
-- `parseRulesetId`, `STANDARD_SPATIAL`, `REALISM_SPATIAL` do not exist in `src`.
-- `CANONICAL_SYSTEM_ORDER` and `runTick` enforce set and order
-  (`engine/tick.ts:33-50,87,127`).
-- Work-order masks cap at 100k cells / 512 runs with legacy fallback
-  (`scheduler/work-orders.ts:875,877,1257,1268`) and validate coverage
-  (`:1379`).
-- Zone commit factor composes proportionally
-  (`scheduler/zone-commit.ts:43,99`).
-- Livestock caps are 2,500 / 250 / 50
-  (`livestock-cohorts.ts:66,68,72`) with sentinel sampling above the cap.
-- Grid snapshots persist and replay (`persistence/grid-snapshots.ts`,
-  `persistence/snapshot-storage.ts:103`, `cli/commands/replay.ts:231`).
-- `get_zone_detail` is in `observability.ts:1186`; `get_grid_status` is in
-  `grid.ts:138`.
+## Verified in source
 
-## What was not verified
+| Claim | Evidence |
+| --- | --- |
+| One ruleset; no selector | `engine/run-config.ts:23-53, 210-304`; `lat.md/architecture.md:29-33` |
+| 1 m / zones / grid defaults | `engine/run-config.ts:89-93, 119-131` |
+| `livestockDetail` ignored | `engine/run-config.ts:135-147, 243`; callers `facade.ts:154-156`, `runner/scripted.ts:255-257` |
+| Canonical 16-slot order | `engine/tick.ts:33-50` |
+| Divergence guard by name | `engine/tick.ts:87-120, 127-163` |
+| Zone factor composes to legacy | `scheduler/zone-commit.ts:54-57, 105-118` |
+| Idempotent zone commit | `scheduler/zone-commit.ts:71-80` |
+| Mask caps and invariants | `lat.md/scheduler.md:33-41`; `scheduler/work-orders.ts` |
+| Per-head caps | `engine/livestock-cohorts.ts:65-81, 96-104, 238-...` |
+| Head draws year-addressed | `engine/livestock-cohorts.ts:134-159` |
+| No pruning of terminal rows | `engine/livestock-value.ts:242-265`; `engine/livestock-detail-tick.ts:262-299, 462-505`; `tools/registry/animal-care.ts:755-769` |
+| 5,000-row invariant | `engine/state/invariants-advanced-systems.ts:351-357` |
+| Grid snapshot hash verify + checksumV2 | `persistence/grid-snapshots.ts:40-114, 163-202, 228-267` |
+| Grid delta decode geometry checks | `engine/spatial/grid-tick.ts:1664-1695` |
+| NAV single branch | `engine/realism/zone-nav.ts:20-73` |
+| Wake/quiet helpers pure | `engine/realism/zone-observation.ts:40-136` |
 
-- No live realism run, so no hash comparison between grid on/off, no replay of
-  grid deltas, and no measured NAV within the ruleset.
-- No evidence that zone commits numerically equal the legacy whole-field effect
-  at runtime (only that the formula is implemented).
-- No evidence of observation size bounding under a large individual herd.
+## Not verified
+
+- No live season with `--years`/zone workloads, so no end-to-end hash compared
+  across modes (and no standard mode exists to compare against).
+- No runtime measurement of when the 5,000-row invariant would trip (depends on
+  turnover; source-only reasoning).
+- No LOD downgrade or shard-parity probe.
+- No grid delta round-trip executed; only the codec and checksum path were read.
 
 ## Queries used
 
-- `grep` over `src/farmbench` for `parseRulesetId|REALISM_SPATIAL|STANDARD_SPATIAL|resolveLivestockDetail|CANONICAL_SYSTEM_ORDER|assertSameSystemSet|runTick`.
-- `grep` for `WORK_ORDER_MASK_CELL_CAP|WORK_ORDER_MASK_RUN_CAP|assertCoverageInvariants|coverageGridForOrder|zoneFactor|applyProportionalFieldEffect`.
-- `grep` for `ensureIndividuals|advanceAnimalsSeir|pedigreeInbreedingPct|expressEpd|FULL_INDIVIDUAL_TABLE_CAP|SENTINEL_SAMPLE_CAP|ANIMAL_PAGE_LIMIT|advanceHerdDetail`.
-- `grep` for `get_zone_detail|get_grid_status|grid-snapshots`.
-- Full reads of `engine/run-config.ts`, `engine/tick.ts`, `engine/facade.ts` (config section).
+- `grep` over `lat.md` for `realism|zones|grid|cohort|sentinel|CANONICAL_SYSTEM_ORDER|zone commit`.
+- `grep` over `src/farmbench` for `parseRulesetId|STANDARD_SPATIAL|REALISM_SPATIAL|resolveLivestockDetail|livestockDetail|CANONICAL_SYSTEM_ORDER|assertSameSystemSet|zoneFactor|applyProportionalFieldEffect|FULL_INDIVIDUAL_TABLE_CAP|SENTINEL_SAMPLE_CAP|ANIMAL_PAGE_LIMIT|encodeRecordFieldDelta|restoreGridSnapshotsForReplay|getGridStatus|getZoneDetail`.
+- Targeted reads: `run-config.ts`, `tick.ts`, `zone-commit.ts`, `livestock-cohorts.ts`,
+  `livestock-detail-tick.ts`, `livestock-value.ts`, `invariants-advanced-systems.ts`,
+  `grid-snapshots.ts`, `grid-tick.ts` (delta region), `realism/zone-nav.ts`,
+  `realism/zone-observation.ts`, `zone-fanout.ts`, `observability.ts` (zone detail),
+  `grid.ts` tool.
 
 ## Evidence summary
 
-Realism mechanics are present and bounded. The configuration layer is the weak
-point: livestock detail selection is dead, ruleset selection is hardcoded, and
-several prompt symbols are stale.
-
-## Enhancement pass
-
-Re-verified by direct file reads against the current tree:
-
-- `run-config.ts`: `SPATIAL_DEFAULTS` `:89-93`, `resolveSpatialConfig`
-  `:119-131` (validates 1/5/10), `resolveLivestockDetail` `:135-147` (only
-  definition; no caller), `resolveRunConfig` `:210` with `rulesetId:
-  'realism_v1'` `:241` and `livestock: { detail: 'individual' }` `:243`,
-  `applyRunConfigToState` `:413`.
-- `facade.ts`: `CreateRunOptions extends RunConfigSelection` `:96`,
-  `createRun` forwards `livestockDetail` `:154-156`, `mergeRunConfig` `:231`,
-  `assertStateInvariants` `:218`.
-- `tick.ts`: `CANONICAL_SYSTEM_ORDER` `:33-50` (16 slots), `runTick` `:87`,
-  clock advance `:102-105`, `validateSystemOrder` `:97,144`,
-  `assertSameSystemSet` `:127-141`, invariant re-run `:116-118`.
-- `work-orders.ts`: caps `:875,877`, `coverageGridForOrder` `:911`, cell-cap
-  `null` `:957`, run/cell fallbacks `:1257,1268`, `assertCoverageInvariants`
-  `:1379`, encode-time call `:1292`; invariant-hub call
-  `engine/state/invariants.ts:168`.
-- `zone-commit.ts`: `zoneFactor` `:43`, `applyProportionalFieldEffect` `:99`.
-- Livestock: `ensureIndividuals` `livestock-cohorts.ts:233`, SEIR `:537`,
-  `expressEpd` `:1014`, caps `:66,68,72`, sentinel `:266-270`;
-  `advanceHerdDetail` `livestock-detail-tick.ts:221`; herd-mode skip
-  `livestock-tick.ts:1865-1876`; `pedigreeInbreedingPct`
-  `livestock-genetics.ts:467`.
-- Persistence: `persistGridSnapshots` `snapshot-storage.ts:104`, replay reads
-  `cli/commands/replay.ts:231,355`, `getGridStatus`
-  `persistence/grid-snapshots.ts:160-161`.
-
-Corrected: none of the four findings. Stale references recorded: the
-`ANIMAL_PAGE_LIMIT` citation is now `tools/registry/foundation.ts:288,1056`
-(was `:259,1027`); the stage doc was updated. `resolveRunConfig`'s
-`zonesEnabled/gridEnabled` flags: the live gate `gridTickEnabled`
-(`spatial/grid-tick.ts:328-332`) keys on field data, so the flags' runtime
-effect remains unproven.
-
-Not re-verified: any runtime hash comparison (grid on/off), replay of grid
-deltas, NAV comparability, or observation-size bounding under a large herd.
-
-Queries used: `resolveLivestockDetail|parseRulesetId|STANDARD_SPATIAL|REALISM_SPATIAL|SPATIAL_DEFAULTS|resolveSpatialConfig`;
-`livestockDetail`; `FULL_INDIVIDUAL_TABLE_CAP|SENTINEL_SAMPLE_CAP|ANIMAL_PAGE_LIMIT`;
-`ensureIndividuals`; `persistGridSnapshots`; `advanceHerdDetail`;
-`WORK_ORDER_MASK_CELL_CAP|WORK_ORDER_MASK_RUN_CAP|assertCoverageInvariants|coverageGridForOrder|zoneFactor|applyProportionalFieldEffect`;
-`mixedRulesetRejection`.
-
-Evidence-class summary: all enhancement evidence is source-verified with
-file:line. No committed-artifact or runtime-probed evidence was added. Runtime
-not re-probed.
+The realism stack's determinism and persistence chain is coherent. The failures
+are in the boundary around it: an accepted-but-ignored detail option, an
+unbounded per-head table facing a hard invariant, a cap that is not enforced on
+read, and documentation that still references the retired standard/realism
+selector.

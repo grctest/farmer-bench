@@ -1,95 +1,43 @@
-# Findings and fixes — milk-components-SCC farmer
+# Findings and fixes - milk components / SCC
 
-No Critical or High findings: the component/SCC/spoilage chain is live end to end.
+Severity: **High** = wrong money or blocked loop; **Medium** = conflicting gates or a hidden decision input; **Low** = latent/reporting. Evidence is source-level with live-caller chains; no runtime probe was run (rerun rules).
 
-## F18-1 SCC limit is hard-coded at the sale (Low)
+## F-18-01 - Medium - Two cold-chain gates disagree; the graded tank-dump discount is unreachable at sale
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:900`
-  (`sccLimit: 400`) vs `src/farmbench/engine/dairy-operations.ts#MILK_SCC_THRESHOLDS`
-  (`limit: 400`, line 1029-1033).
-- **Why it matters:** two authorities for the same limit can drift; the calibrated rejection
-  threshold is 750k while the sale gate refuses at 400k, which is intentional but undocumented
-  at the call site.
-- **Fix:** pass `MILK_SCC_THRESHOLDS.limit` and add a comment that the sale gate is stricter
-  than the calibrated rejection band.
-- **Regression (positive):** a herd at 450k SCC is refused with `SCC_DUMPED`.
-- **Regression (negative):** a herd at 150k SCC settles with the premium-band SCC discount.
-- **Re-verified:** `registry-livestock-sales.ts:900` and the collect gate
-  `registry-livestock.ts:1663` both pass the literal `400`, while
-  `MILK_SCC_THRESHOLDS.limit = 400` lives at `dairy-operations.ts:1029-1033` (source-verified).
-  The scope is two call sites, not one.
+**Evidence.** `src/farmbench/engine/dairy-operations.ts#milkOutletBlock` (911-991) allows a sale with `payableMultiplier = netMultiplier * (1 - dumpShare)` while `dumpShare < 1`. `src/farmbench/tools/livestock/registry-livestock-sales.ts:1020-1055` then calls `milkAndBlock` with the same `tankTempC`, and `src/farmbench/engine/dairy-operations.ts#tankCoolingOk` (179-184) blocks the sale above 4 C. `tankDumpShare` (642-655) is only positive above 4 C, so the discount lines at `registry-livestock-sales.ts:1271-1300` can only execute with a zero share.
 
-## F18-2 Grade is a label, not a price term (Low)
+**Impact.** The documented graded cold-chain loss is dead code; the real policy is binary at 4 C. An agent reading the outlet gate (which says "allowed, partly payable") is contradicted by the handler (which refuses).
 
-- **Evidence class:** source-verified.
-- **Where:** `dairy-operations.ts#milkGrade:614-637`, sale `registry-livestock-sales.ts:1094-1099, 1471-1472`.
-- **Why it matters:** the agent-visible `milkGrade` adds no settlement effect; an agent could
-  over-optimize the label. It is documented as pure labeling, so this is disclosure, not a bug.
-- **Fix:** keep the label but add `gradeHasNoPriceEffect: true` (or similar) to the sale data so
-  the agent is not misled.
-- **Regression (positive):** utility-grade milk prices at the same multiplier the grade reports.
-- **Regression (negative):** premium-grade milk prices strictly above utility for equal volume.
-- **Re-verified:** grade is computed at `registry-livestock-sales.ts:1092-1099` (fallback) and
-  echoed at `:1466-1472`, while revenue uses only `netMultiplier` at `:1113-1117`
-  (source-verified).
+**Fix.** Pick one policy: keep only the >=9 C block and let the graded shares price warm milk, or keep the >4 C block and remove the graded lines. Never have two gates in one handler.
 
-## F18-3 SCC adjustment is non-monotone above 500k (Low)
+## F-18-02 - Medium - Milk components and the settlement multiplier are invisible before sale
 
-- **Evidence class:** source-verified.
-- **Where:** `calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt:298-315`.
-- **Why it matters:** 500k-749k cells/mL get zero adjustment, same as 100k-350k, so the curve
-  is not monotone. It is masked today by the 400k sale gate.
-- **Fix:** extend the penalty band to the rejection threshold, or document the dead zone.
-- **Regression (positive):** 600k SCC yields a smaller multiplier than 200k SCC.
-- **Regression (negative):** 50k SCC keeps the premium adjustment.
-- **Re-verified:** `calibrated-livestock.ts:282-316`; the 500k-750k fall-through returns
-  `adjustmentCentsPerCwt: 0` at `:315` (source-verified).
+**Evidence.** Milk lots persist `milkFatPct`, `milkProteinPct`, `scc`, `grade`, `netPriceMultiplier` (`src/farmbench/tools/livestock/registry-livestock.ts:2015-2027`), and settlement reads them (`registry-livestock-sales.ts:1177-1191`, `1254-1265`). The saleable-lot observation (`src/farmbench/engine/observe-views.ts:860-951`) publishes none of them, and `get_dairy_status` (`src/farmbench/tools/registry/animal-care.ts:2282-2337`) publishes SCC/mastitis/tank but not fat/protein/multiplier.
 
-## F18-4 Spoilage hours are whole days only (Low)
+**Impact.** The agent cannot reconcile the milk check or compare outlets before selling; the whole component edge is only visible after settlement.
 
-- **Evidence class:** source-verified.
-- **Where:** `registry-livestock-sales.ts:1132-1152` (`daysUncollected * 24`),
-  `dairy-operations.ts#milkSpoilageShare:579-595`.
-- **Why it matters:** a same-day warm-tank break contributes no spoilage from this term; only
-  `tankDumpShare` prices it. The Cold-chain lesson is partly discounted.
-- **Fix:** track tank warm-hours (or hours since collection) rather than days since last milk.
-- **Regression (positive):** 8 warm hours at 7 C reduces revenue by a positive spoilage share.
-- **Regression (negative):** a tank held at 3 C for the same hours has zero spoilage.
-- **Re-verified:** `milkSpoilageShare` has exactly one caller,
-  `registry-livestock-sales.ts:1148-1152`, fed by `daysUncollected * 24` (`:1139-1151`);
-  `milkSpoilageShare` itself is hours-based (`dairy-operations.ts:579-595`)
-  (source-verified).
+**Fix.** Project the persisted lot fields into the saleable-lot slice and add `deriveMilkComponents` output plus `netMultiplier` to `get_dairy_status`.
 
-## [INVALIDATED] F18-5 Worker skill never reaches the milk price (Medium)
+## F-18-03 - Low - Milk grade labels live in `lot.grade` and would take the default haircut on a generic path
 
-- **Evidence class:** source-verified.
-- **Where:** `dairy-operations.ts#milkComponentPricing:1232-1235` accepts `skillFactor`, but the
-  sale caller `registry-livestock-sales.ts:1074-1080` supplies none, so it is always 1.
-- **Why it matters:** the documented "persisted bound worker seam" is never bound on the live
-  sale path; milking skill is a modeled input with no economic effect.
-- **Fix:** resolve the assigned milker's skill from persisted worker state and pass it, or
-  remove the parameter from the sale-facing wrapper.
-- **Regression (positive):** a high-skill milker yields a net multiplier above a low-skill one
-  for identical components.
-- **Regression (negative):** no assigned worker leaves the multiplier unchanged (1.0).
+**Evidence.** `milkGrade` returns `premium`/`standard`/`utility` (`dairy-operations.ts:757-780`); they are not rows in `GRADE_DISCOUNTS` (`grade-discounts.ts`), whose fallback is `DEFAULT_GRADE_DISCOUNT` 0.05. The milk sale guards this by setting `productGrade = null` (`registry-livestock-sales.ts:681-693`).
 
-Invalidated: the skill seam *is* bound on the live path - `registry-livestock.ts:1710-1715`
-passes `skillFactor: workerSkillFactor(state, boundMilker)` at collection, and the resulting
-`netPriceMultiplier` is persisted on the milk lot (`registry-livestock.ts:1985`), which the sale
-reads as lot truth at `registry-livestock-sales.ts:1046-1058, 309-335`. Only the sale-side
-fallback re-derivation (`:1074-1080`) omits it, and that branch is skipped whenever a collected
-lot exists. Milking skill therefore does reach the price; the original Medium is withdrawn.
+**Impact.** Correct today, but any outlet that reads the grade generically would clip 5% from every milk lot and treat all three grades alike.
 
-## Enhancement pass summary
+**Fix.** Store the milk grade in a dedicated field, or add the three labels to `GRADE_DISCOUNTS` at 0.
 
-| Finding | Disposition |
-|---|---|
-| F18-1 | Confirmed Low; scope extended to the second hard-coded `400` at `registry-livestock.ts:1663`. |
-| F18-2 | Confirmed Low; re-verified at `registry-livestock-sales.ts:1092-1099, 1113-1117, 1466-1472`. |
-| F18-3 | Confirmed Low; re-verified at `calibrated-livestock.ts:282-316`. |
-| F18-4 | Confirmed Low; sole spoilage caller re-verified at `registry-livestock-sales.ts:1139-1152`. |
-| F18-5 | Invalidated: skill is applied at collection and travels on the lot's frozen multiplier. |
+## F-18-04 - Low - Spoilage is priced from whole days uncollected, not warm-tank hours
 
-Counts: 4 confirmed, 0 corrected, 1 invalidated, 0 new. No finding was superseded and no
-runtime probe was run.
+**Evidence.** `registry-livestock-sales.ts:1280-1300` computes `daysUncollected` from `herd.lastMilkDay` and calls `milkSpoilageShare(tankTempC, daysUncollected * 24)`; `dairy-operations.ts#milkSpoilageShare` (722-738) needs hours.
+
+**Impact.** A tank that has been warm for most of a day but was milked today shows zero spoilage; only `dumpShare` applies.
+
+**Fix.** Persist warm-tank hours on the herd and pass them directly.
+
+## F-18-05 - Low - `milkAndBlock` is a gate, not a two-product helper (audit-record correction)
+
+**Evidence.** `dairy-operations.ts#milkAndBlock` (786-840) returns `{milkKg, dumpedKg, somaticCellCount, saleBlocked, blockReason}`; callers are gates (`registry-livestock.ts:1683`, `registry-livestock-sales.ts:1020`, `livestock-cohorts.ts:1108`). The second dairy outputs are `PROCESSING_LINES.cheese`/`butter` (`value-added-processing.ts:57-83`).
+
+**Impact.** None in code; the stage prompt's "milk and block" premise is a naming misread and should not be recorded as a missing product.
+
+**Fix.** None - documentation note only.

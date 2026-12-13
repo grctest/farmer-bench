@@ -1,25 +1,34 @@
-# Stage 11 — Ledger, NAV and settlement
+# Stage 11 - Ledger, NAV and settlement
 
-**Verdict: Partially functional.** Posting is once-only and integer-cents, and denied irrigation posts no cash; NAV understates the right.
+**Stage question:** Do the Night water-ops pass, irrigation completion and repair tools charge integer litres and cents once, post nothing on denial, and contribute the right to NAV correctly?
+
+## Gate verdicts
+
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Not verifiable | - |
 
 ## Evidence matrix
 
-| Path | Posting | Symbol (file:line) | Evidence |
-|---|---|---|---|
-| Buy right | debit `land`, credit `cash`; cash decremented once | `tools/registry/water.ts:389-406` | source-verified |
-| Irrigate completion | debit `utilities`, credit `cash` by `costCents`; only when `costCents > 0` | `engine/water-rights.ts:1929-1946` | source-verified |
-| Denied irrigation | burst/no-right/zero-depth return without ledger | `engine/water-rights.ts:1616-1720` | source-verified |
-| Integer quantities | `volumeMl` from integer-safe litres, `costCents` safe integer | `engine/water-rights.ts:1770`, `:800` | source-verified |
-| Burst repair | Night posts once; repair tool clears only | `engine/agronomy-charges.ts:44-63`; `tools/registry/infrastructure.ts:634-680` | source-verified |
-| Winterisation | 6,000¢ posted once by the work-order tool | `tools/registry-work-orders.ts:2340-2398` | source-verified |
-| Water ops | frost/trough/pivot/heater charges via `pay` | `engine/water-operations.ts:299` | source-verified |
-| NAV | `acres × 1,000¢` per right, flat | `engine/scoring.ts:243` | source-verified |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Irrigation completion posts integer cents and records an event | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (1670-1900); `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | confirmed |
+| A burst or absent right fails the order without posting cash | `#applyIrrigateCompletion` (1692-1742) | source-verified | confirmed |
+| Capacity/limit clamps are disclosed with a notice | `#applyIrrigateCompletion` (1760-1800) | source-verified | confirmed |
+| Water right capital is a NAV asset | `src/farmbench/engine/scoring.ts#waterRightCapitalCents` (waterRights bucket 850, 938) | source-verified | confirmed |
+| Water-ops Night resolves frost arms, stock water, pivot service and outlet settings | `src/farmbench/engine/water-operations.ts#advanceWaterOpsNight` (440+) | source-verified | confirmed |
+| Purchase posts land debit and cash credit once | `src/farmbench/tools/registry/water.ts` (455-476) | source-verified | confirmed |
 
 ## Trace
 
-Each successful action posts exactly one balanced entry and updates `finance.cashCents` from the same amount. A refused action leaves ledger and cash untouched. The right's NAV contribution is a fixed per-acre residual, so it does not reflect the limit, capacity, tariff or remaining term the agent paid for.
+`irrigate_field` → order → completion → clamp → soil water + event → energy ledger → cash. `manage_water_ops` → Night → frost/trough/pivot/outlet effects → notices. Right purchase → land asset + cash. NAV reads the water-right capital.
 
-## Findings
+## Gaps
 
-- **DW-07 (Low):** NAV water-right capital ignores source, limit and expiry.
-- **DW-02 (High, upstream):** the allocation reset lets the same purchased right be drawn twice within a year, which distorts any economic reconciliation even though each individual posting is once-only.
+- None source-verified.

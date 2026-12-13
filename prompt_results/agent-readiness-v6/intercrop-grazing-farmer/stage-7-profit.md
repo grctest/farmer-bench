@@ -1,37 +1,34 @@
 # Stage 7 - Profit
 
-Reconcile seed, grazing labor, feed value, manure/N, competition, termination timing, yield and NAV across repeated cycles and a year boundary.
+Goal: reconcile companion seed, grazing labor, feed value, manure/nutrient return, competition, termination timing, yield and NAV; repeat plant-graze-terminate cycles and cross a year boundary. Technical support and economic viability are separate.
 
-## Evidence matrix
+## Fixed setup
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | All four intercrop tools are registered. |
-| Reachable | Pass | Opening diversified farm has fields and (for grazing) livestock domains; not runtime-probed. |
-| Executed | Pass | Source paths exist for plant, graze, terminate and status. |
-| Effective | Partial | Feed/manure/N move, but the graze mass is area-inflated and cover forage does not regrow. |
-| Observable/recoverable | Partial | Alerts and status exist; some enabling-tool advice is wrong. |
-| Settled/durable | Pass | Ledger and persisted field/herd state exist; year-aware age math exists. |
-| Repeatable/economical | Not established | Repeat cycles are allowed, but the economics are dominated by a source-proven mint. |
+Seed `1`, `realism_v1`, canonical opening, 365-day horizon. No probe run: runtime not re-probed, no seed-level profit claimed.
 
-## Reconciliation
+## Evidence matrix (technical support)
 
-- **Companion seed:** `acres * seedCostCentsPerAcre`, posted to seed/cash (`src/farmbench/engine/intercropping.ts:182-207`).
-- **Grazing labor:** `consumedKgHa * 0.4` cents, not area- or hour-based (`345`).
-- **Feed value:** `consumedKgHa * acresToHectares(acres) * 30` cents (`397-406`). This is the dominant term and is area-inflated (IC-60-1).
-- **Manure/N:** herd manure is `manureKgHa * areaHa`; soil N is `manureKgHa * 0.02` per ha (`365-385`, `407-408`). The two are not on one unit basis.
-- **Competition:** `intercropFactor` multiplies daily quality for ages 0..60 inclusive (`498-512`).
-- **Termination:** fixed profile N plus 60% residue; sets forage to zero (`432-480`).
-- **Yield/NAV:** competition reaches daily quality; feed value reaches NAV inventory; termination N reaches the soil pool. No runtime result exists to prove a season profit.
+| Effect | Settlement symbol | Result | Class |
+|---|---|---|---|
+| Companion seed | `plantIntercrop` -> `pay(seed)` (`src/farmbench/engine/intercropping.ts:168-196`) | cash out 1,900-4,600c/ac | source-verified |
+| Grazing labour | `pay(labor)` at 0.4c per consumed kg/ha (`:341-344`, `:409-415`) | small cash out | source-verified |
+| Feed value | `feedReserveValueCents` at 30c/kg (`:395-408`) | NAV asset, consumed as feed | source-verified |
+| Manure/nutrient return | N applied at 2% of manure (`:382-387`) | soil N up | source-verified |
+| Competition | `intercropFactor` 0.6-0.97 for 60 days (`:496-514`) | cash-crop quality drag | source-verified |
+| Termination | profile N credit + 0.6x residue (`:463-480`) | nutrient/residue return | source-verified |
+| Yield | `src/farmbench/engine/yield.ts#yieldPotential` and harvest settlement | production | source-verified |
+| NAV | `src/farmbench/engine/scoring.ts#computeNav` (feed reserve included) | asset marks | source-verified |
+| Year boundary | absolute-day ordinals for age/rest/termination (`:455-462`, `:275-291`) | survives rollover | source-verified |
+| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | field/herd shapes validated | source-verified |
 
-## Repeatability and year boundary
+## Repeat cycle
 
-- Age math is year-aware: `(yearIndex difference * 365) + day difference` (`src/farmbench/engine/intercropping.ts:150-154`, `446-449`, `491-495`).
-- After termination, `plantIntercrop` permits a new companion on the same field because the guard only rejects an unterminated seam (`176-181`). A 30-day cycle can therefore repeat the full N credit within one crop year (IC-60-5).
-- Releases/records are per-field and bounded at eight grazing records; there is no Night regrowth to make a second graze meaningful after a full take (IC-60-2).
+Plant -> graze (21-day rest, 8 records) -> terminate -> replant is repeatable within a year and across the year boundary because ages and rest use absolute ordinals. No runtime evidence proves a second full cycle completes without a harness fault; **not re-probed**.
 
-## Result
+## Economic viability
 
-- **Technical support:** partial. The seam is real and the tools mutate state; regrowth and some recovery reads are incomplete.
-- **Economic viability:** not established. The area-inflated feed credit makes any apparent profitability untrustworthy, and the fixed 30 cents/kg reserve value is a NAV credit for a few cents of labor.
-- **Runtime:** not re-probed under seed 42, current ruleset, standard diversified farm, 365 days.
+Source-derived: seed 1,900-4,600c/ac, labor ~0.4c/kg/ha, competition 3-40% for 60 days, return from grazed feed (currently area-inflated, F-60-01) and N credit 20-70 kg/ha. Because the feed credit is inflated, any source-derived profit would be an artifact; a corrected model's profitability is **not established** and requires an authorized fixed-seed run.
+
+## Verdict
+
+Technical support: wired with a Critical credit defect (source-verified). Economic result: **not established**.

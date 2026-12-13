@@ -1,40 +1,37 @@
-# Stage 1 — Identity and metering authority
+# Stage 1 - Identity and metering authority
 
-## Stage question
+**Verdict: Fully functional** (with the "no purchasable meter" claim confirmed).
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Is there no `power export` conversion technology or purchasable meter asset, and are `POWER_EXPORT_CENTS_PER_KWH`, `POWER_BUY_CENTS_PER_KWH`, `ENERGY_GRID_EXPORT_SHARE`, `creditPowerExportMeter`, `powerExportQuoteCents` and `settlePowerExport` real in `power-system.ts`, with status exposing the metered balance from state?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `sell_power_export` and alias registered once each; status tools registered. |
-| Reachable | Pass | source-verified | No prerequisite; the meter is state on `extendedSystems.power`. |
-| Executed | Pass | source-verified | `settlePowerExport` is the shared engine for both tool names. |
-| Effective | Pass | source-verified | Quote/settle read `exportMeterKwh`. |
-| Observable | Pass | source-verified | `get_power_status` returns the `power` record and `exportQuote`. |
-| Settled & durable | Pass | source-verified | Meter and totals persist on `PowerState`. |
-| Repeatable | Pass | source-verified | Sequence guard. |
+Is there any "power export" field-conversion site or purchasable meter asset, and are the tariff/share constants and the meter-reading helpers real?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| No `power export` technology | `src/farmbench/engine/diversified-enterprises.ts#ENERGY_TECHNOLOGIES` line 80 | source-verified | Only `solar`, `wind`. |
-| No meter asset kind | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` 161-175 | source-verified | No meter. |
-| Export price 8¢ | `power-system.ts#POWER_EXPORT_CENTS_PER_KWH` line 52 | source-verified | Exact. |
-| Buy price 8¢ | `#POWER_BUY_CENTS_PER_KWH` line 55 | source-verified | Exact. |
-| Export share 0.5 | `diversified-enterprises.ts#ENERGY_GRID_EXPORT_SHARE` line 284 | source-verified | Exact. |
-| Meter credit helper | `#creditPowerExportMeter` 503-544 | source-verified | Adds rounded kWh, bumps sequence. |
-| Quote helper | `#powerExportQuoteCents` 575-595 | source-verified | State meter × tariff. |
-| Settlement helper | `#settlePowerExport` 598-719 | source-verified | Posts once. |
-| Status exposes balance | `operations.ts#get_power_status` 858-889 | source-verified | `power` includes `exportMeterKwh`; `exportQuote` repeats it. |
+| Trace item | Evidence |
+|---|---|
+| Claim under test | The meter is a converted field or a purchasable asset. |
+| Finding | **Withdrawn/absent.** `ENERGY_TECHNOLOGIES = ['solar','wind']` (`src/farmbench/engine/diversified-enterprises.ts:82`); no tool buys or converts a meter. `power_export` appears only as a collateral id in `powerExportLienBlock` (`src/farmbench/tools/registry/diversification.ts:82-95`). |
+| Constants | `POWER_EXPORT_CENTS_PER_KWH = 8`, `POWER_BUY_CENTS_PER_KWH = 8` (`src/farmbench/engine/power-system.ts:56`, `:59`), `ENERGY_GRID_EXPORT_SHARE = 0.5` (`diversified-enterprises.ts:284`). |
+| State | `PowerState` meter fields on `extendedSystems.power` (`power-system.ts:28-53`). |
+| Helpers | `creditPowerExportMeter` (`:524`), `powerExportQuoteCents` (`:596`), `settlePowerExport` (`:634`). |
+| Observation | `get_power_status` (`src/farmbench/tools/registry/operations.ts:874-944`) publishes `exportQuote`, grid share, due day; `get_enterprise_status` publishes the per-site rows and export share (`diversification.ts:476-504`). |
+| Invariants | Meter fields bounded and non-negative, sequence ordering (`invariants-extra.ts:351-391`). |
+| Exact symbols | `POWER_EXPORT_CENTS_PER_KWH`, `POWER_BUY_CENTS_PER_KWH`, `ENERGY_GRID_EXPORT_SHARE`, `creditPowerExportMeter`, `powerExportQuoteCents`, `settlePowerExport`. |
 
 ## Trace
 
-`get_power_status` → `state.extendedSystems.power` → `powerExportQuoteCents(state)` → `catalogPowerPrices` → published 8¢/8¢ defaults → `data.exportQuote`, `data.gridExportShare`, `data.settlementDueDay`, `data.lastExportDay`.
+1. The only writers of the meter are `creditPowerExportMeter` (called by the energy settlement) and `settlePowerExport` (zeroes it on payout).
+2. `get_power_status` reads the meter through `powerExportQuoteCents`, never from caller input.
+3. No conversion path or catalog entry names `power export` as a technology; a claim otherwise is the finding, and none was found in source.
 
-## Source-verified specifics and gaps
+## What holds
 
-- The meter is financial state, never a field conversion or a purchasable asset (source-verified).
-- No gap in this stage.
+- The meter is financial state, not an asset that can be bought.
+- The constants are published and used.
+- Reads are state-derived.
+
+## Gaps
+
+None for this stage. (The tariff's catalog authority is nominal - EN-PE-06.)

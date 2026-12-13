@@ -1,33 +1,44 @@
-# Robotic milker (`robotic_milker`) - individual-entity readiness audit
+# Robotic milker (`robotic_milker`) - entity-readiness audit
 
-Prompt: `prompts/plan-prompt/automation-02-robotic-milker.md`
-Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `realism_v1`, 365-day horizon, no seed simulated.
+- Prompt: `prompts/plan-prompt/automation-02-robotic-milker.md`
+- Target: `prompt_results/entity-readiness/automation/robotic-milker/`
+- Evidence basis: **source-only**. No dispatcher probe, no 365-day run, no live provider.
+- Fixed setup recorded for any future probe: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days. Nothing was run.
 
 ## Overall verdict
 
-**Original verdict -> enhanced verdict: Fully functional technically; economic result not established -> Partially functional technically; economic result not established.**
+**Partially functional** for technical support. The `set_milking` rule is a real member of `AUTOMATION_RULE_KINDS` in current source (the prompt's stage-3 text is stale), the milker is purchasable and scale-gated, and the Night effect persists herd stamps consumed by the milk-yield and mastitis formulas. The effect is stamp-only by design and the automation does not mint a milk lot; cash-out stays behind the gated `collect` path. Economic viability is **not established** and source arithmetic is strongly negative at the published repair price.
 
-Enhancement pass (source-only): 3 confirmed / 0 corrected / 0 invalidated / 2 new. The stamp-only seam is confirmed, but the rule's `herdId` is never propagated to the effect (an unlinked milker stamps every dairy herd - NEW-01), and the `lastMilkDay` stamp without a milk lot suppresses the bulk-tank spoilage clock (NEW-02).
-
-- The asset is real: 18,000,000c capital, 900,000c/yr maintenance, 6 kW, 4 h/day saved, 1.5 h/day still required, 40-head minimum, dairy-only, `set_milking` rule (`AUTOMATION_ASSET_PROFILES.robotic_milker`).
-- Purchase gates, monotonic ids, equipment/cash posting, Night rule binding, power gating, condition/service and observation are shared with the auto feeder (verified there) and apply here.
-- The effect is a **stamp-only seam, honestly reported**: `autoMilking` sets `missedMilkings: 0`, `lastMilkDay/Year` and mints no milk lot. The stamp is consequential because missed milkings cut next-day yield 15% each (`missedMilkingFactor`), and milk still requires the gated collect path.
-- The prompt's stage-3 premise (that `set_milking` is not a rule kind) is **stale**: it is a member of `AUTOMATION_RULE_KINDS` and reaches the milker through the rule-bound path.
+Severity counts: **Critical 0 / High 0 / Medium 5 / Low 7**.
 
 ## Stage index
 
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Purchase and scale gate | Fully functional | [stage-01-purchase-scale.md](stage-01-purchase-scale.md) |
-| 2 | Rule setup and enabling tools | Fully functional | [stage-02-rule-binding.md](stage-02-rule-binding.md) |
-| 3 | Night execution and advisory trap | Fully functional | [stage-03-night-execution.md](stage-03-night-execution.md) |
-| 4 | Effect on persisted state | Fully functional (stamp-only, honest) | [stage-04-effect.md](stage-04-effect.md) |
-| 5 | Condition decay and service | Fully functional | [stage-05-condition-service.md](stage-05-condition-service.md) |
-| 6 | Power and load | Fully functional | [stage-06-power.md](stage-06-power.md) |
-| 7 | Interaction with the enterprise | Fully functional | [stage-07-enterprise.md](stage-07-enterprise.md) |
-| 8 | Observation and alerts | Fully functional | [stage-08-observation.md](stage-08-observation.md) |
-| 9 | NAV, resale, repeatability | Fully functional | [stage-09-nav-repeatability.md](stage-09-nav-repeatability.md) |
-| 10 | Failure modes and recovery | Fully functional | [stage-10-failure-modes.md](stage-10-failure-modes.md) |
-| 11 | Profit and invariants | Not established (economic) | [stage-11-profit.md](stage-11-profit.md) |
+| 1 | Identity and profile | Fully functional | [stage-01-identity-profile.md](stage-01-identity-profile.md) |
+| 2 | Purchase and scale gate | Fully functional (schema defect) | [stage-02-purchase-scale-gate.md](stage-02-purchase-scale-gate.md) |
+| 3 | Rule setup and enabling tools | Fully functional (RM-01 resolved) | [stage-03-rule-setup-enabling-tools.md](stage-03-rule-setup-enabling-tools.md) |
+| 4 | Night execution and advisory trap | Fully functional | [stage-04-night-execution-advisory.md](stage-04-night-execution-advisory.md) |
+| 5 | Effect on persisted state | Partially functional (stamp-only, honest) | [stage-05-persisted-effect.md](stage-05-persisted-effect.md) |
+| 6 | Condition decay and service | Partially functional | [stage-06-condition-decay-service.md](stage-06-condition-decay-service.md) |
+| 7 | Power and load | Partially functional | [stage-07-power-and-load.md](stage-07-power-and-load.md) |
+| 8 | Interaction with the enterprise | Partially functional | [stage-08-enterprise-interaction.md](stage-08-enterprise-interaction.md) |
+| 9 | Observation and alerts | Partially functional | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
+| 10 | NAV, resale and repeatability | Fully functional (repeatability unprobed) | [stage-10-nav-resale-repeatability.md](stage-10-nav-resale-repeatability.md) |
+| 11 | Failure modes and recovery | Partially functional | [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md) |
+| 12 | Profit, invariants and repeatability | Not established (economic) | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) |
 
-Findings: 5 (0 Critical, 0 High, 1 Medium, 4 Low) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+## Findings
+
+Full register: [findings-and-fixes.md](findings-and-fixes.md).
+
+- **RM-M1 (Medium)** - the milker stamps dry/zero-head herds and always returns a new state, so `applied` is true and condition wears even when no milking is possible.
+- **RM-M2 (Medium)** - `service_automation` re-bills the full 900,000 annual fee per wear cycle, on top of the annual charge.
+- **RM-M3 (Medium)** - labour saving credited and labour upkeep charged for worn or rule-unbound assets.
+- **RM-M4 (Medium)** - provider schemas hide `linkedId` (`buy_automation`) and `assetId` (`set_automation`).
+- **RM-M5 (Medium)** - `report_grid_outage` advertises `extend` and reads `cause`, both rejected by the closed validation schema.
+- **RM-L1..L7 (Low)** - unlinked milker scope, collect-gate vs Night-gate mismatch, advisory wording, worn-out notice mapping, dangling rule after resale, engine service guard, missing last-execution read.
+
+## Method
+
+[verification.md](verification.md). Every material claim is labelled **source-verified**, **committed-artifact**, **runtime-probed** (none) or **historical** (none used for current status).

@@ -1,37 +1,45 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13: Profit, invariants and repeatability
 
-**Question:** Can a fixed-seed 365-day run reconcile purchase/lease, diesel, attach/travel, service, breakdowns, parts, lay-up and resale against the stone/bruise damage actually booked, and does a second season persist?
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | **Not verifiable** | not re-probed |
+Verdict: **Not verifiable** (source-only; no fixed-seed 365-day run executed).
 
 ## Evidence matrix
 
-| Claim | Location | Class | Verdict |
-|-------|----------|-------|---------|
-| Tick drives orders/Night | `tick.ts:87` | source-verified | Pass |
-| Ledger posts once | `ledger.ts:147` | source-verified | Pass |
-| Invariants on post-invoke state | `state/invariants.ts:117` | source-verified | Pass |
-| Score includes assets | `scoring.ts:1028` | source-verified | Pass |
-| Stone/bruise benefit booked | `crop-quality.ts:854`; `stoneBruiseRiskPct` `soil-grading.ts:383` | source-verified | Partial |
-| Profitability | — | **not re-probed** | Unproven |
+| Trace element | Evidence |
+|---|---|
+| Acquisition | `buy_machine` / `lease_machine` balanced postings (stage 2). |
+| Operating cost | Diesel at delivered price (`fuelConsumptionPosting`, `machinery.ts:1406-1436`); wear/service (`applyMachineWear`, `runScheduledMaintenance`); repair (`machineRepairQuote`); lay-up 8,500¢/machine-year. |
+| Revenue channel | Avoided stone dockage at harvest (`crop-completion-harvest.ts:690-710`, `:1315`), avoided harvester stone strike (`:269-315`), avoided NAV drag (`scoring.ts:644-655`). |
+| Persistence across years | `state.machinery.machines` persists condition/hours/service stamps; `field.stoneLoad` persists on the field; lease expiry and lay-up year stamps roll with `state.clock.yearIndex`. |
+| Invariants | `assertStateInvariants` on post-invoke state; `invokeBatch` rollback. |
+| Repeat pass | `stone_pick` removes one class per pass; the ceiling gate stops further passes at or below the crop ceiling (`registry-work-orders.ts:516-529`). |
+| Evidence class | source-verified for the paths; **no runtime or economic evidence**. |
 
-## Reconciliation sketch (source-derived)
+## Source-derived decision identity (no numbers asserted)
 
-- Capital 1,500,000¢ / 787,500¢ used / 33,750¢ lease-month.
-- Operating: tractor diesel, service (2% + 12,000¢), repairs, 8,500¢ lay-up.
-- Benefit: lower stone load → lower potato bruise overlay/dockage at harvest; trample penalty when working a young stand.
-- No P&L is asserted; catalog economics are `estimate`/`low`.
+For a stone-sensitive crop, the marginal benefit of one pass is
 
-## Specifics and gaps
+`(stoneBruiseDockagePct(load) − stoneBruiseDockagePct(load−1)) ×
+stoneDockageSensitivityForCrop(crop) × crop value per acre`
 
-- Technical path source-verified; economic result not established.
+plus avoided strike probability × repair, plus the NAV sub-bucket delta. The
+variable cost is `(burn L/h ÷ 3 ac/h) × delivered ¢/L` plus wear/service
+amortisation, plus the 3% stand-yield reduction if the pass tramples a young
+stand. Break-even acres = `capital ÷ (benefit per acre − variable cost per
+acre)`. The source supplies every factor; only a seeded run supplies the
+weather, prices and field loads that make it a number.
+
+## Assessment
+
+The source establishes the mechanics and the persistence seams, but the brief
+requires a fixed-seed 365-day reconciliation and a second-season repeat. Neither
+was executed (no test suite, no dispatcher probe, no provider). Generic
+reference profitability and one seed are explicitly not accepted as proof, so
+economic viability stays **not established**. Technical support is established
+stage by stage in documents 1-12.
+
+## Gaps
+
+- Needs a fixed-seed run with a recorded seed, ruleset, scenario and horizon to
+  price the picker against the dockage it avoids.
+- Needs a second season to prove condition, hours, service and stone memory
+  survive the year boundary in practice rather than only in source.

@@ -1,91 +1,147 @@
-# Findings and fixes
+# Findings and fixes - aquaculture / fish-pond farmer
 
-Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime not re-probed.
+Severity: Critical (core-loop blocker, corruption, crash, money mint), High
+(advertised capability dead, materially misleading, exploitable, major
+compliance gap), Medium (partial mechanic, hidden state, material friction),
+Low (localized schema/document/helper drift).
 
-Counts: Critical 0, High 0, Medium 2, Low 1.
-Enhanced counts: Critical 0, High 0, Medium 3, Low 3 (confirmed 2 / corrected 1 / invalidated 0 / new 3).
-
----
-
-## F14-04 (Medium) - `sell_fish` cannot target a lot; sale is FIFO
-
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/crop-animal-expansion.ts:668-697`, `src/farmbench/engine/animal-enterprises.ts#sellFish` (1574).
-- Why: the handler takes only `quantityLb`; the caller `lotId` is documented as ignored. Lots are consumed in array order (`1606-1647`), so an agent cannot choose to sell a lower-grade or older lot first, and grade/value of the sale depend on array order rather than intent. The original claim that value is not bound to the persisted lot is no longer true (`perLb = lot.valueCents/lot.quantity`, `1615-1618`).
-- Exact fix: accept an optional `lotId` in `sellFish` and restrict consumption to that lot (validating it is a fish lb lot), falling back to FIFO only when omitted; keep the lien guard over all lots.
-- Positive regression: given two fish lots of different grade, `sell_fish lotId=<B>` consumes B and credits B's value.
-- Negative regression: an unknown or non-fish `lotId` is rejected without consuming inventory; omitting `lotId` still sells FIFO.
-
-Re-verified: `src/farmbench/engine/animal-enterprises.ts#sellFish` (1574-1671): the handler takes no `lotId`, the FIFO loop is `1606-1647`, and `perLb = lot.valueCents / lot.quantity` is `1615-1618` (source-verified). The prompt note that `lotId` is used for `lienSaleGuard` is stale: `fishLienSaleGuard` takes no lot id and checks every fish lot (`engine/lender.ts:834-844`), and the registry ignores the caller lot id (`tools/registry/crop-animal-expansion.ts:668-697`, comment `:670-673`). The fix as written is valid.
+Counts: **Medium 3, Low 2**, plus an unranked economic note. No Critical or
+High finding was established in source.
 
 ---
 
-## F14-07 (Medium -> Low) - one dead fish lot blocks every fish sale
+## AQ-01 (Medium) - Harvest order can complete without harvesting the pond
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/animal-enterprises.ts:1586-1599`.
-- Why: before checking the requested quantity, the handler refuses if **any** fish lot has `quantity <= 0` or grade `dead`. A single dead lot therefore makes all healthy fish unsaleable, and the suggested enabling tool (`harvest_fish_pond`) does not clear the dead lot. This is a material agent dead-end.
-- Exact fix: filter dead/zero lots out of the saleable set (or skip them) and only refuse when the requested quantity cannot be met from saleable lots; expose the dead quantity separately.
-- Positive regression: with one dead lot and one healthy lot, a sale of healthy pounds succeeds and leaves the dead lot untouched.
-- Negative regression: requesting more pounds than the healthy lots hold still returns `INSUFFICIENT_INVENTORY`.
+**Evidence class:** source-verified.
 
-Correction (source-verified): the guard is real (`animal-enterprises.ts:1586-1599`) but latent. No current producer stamps a fish lot grade `dead` or leaves a zero-quantity fish lot: harvest grades only A/B/C (`:1356-1366`) and `sellFish` removes fully consumed lots (`:1640`). It can only trigger from persisted/legacy state, so the reachable friction is Low; the wrong enabling hint (`harvest_fish_pond` does not clear a dead lot) remains valid.
+`createFishHarvestWorkOrder` creates an ordinary harvest order
+(`src/farmbench/engine/animal-enterprises.ts:763-804`). The scheduler
+progresses it by hours and coverage (`src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder`,
+1148-1190) but deliberately skips crop settlement for fish
+(`isFishHarvest`, `src/farmbench/engine/scheduler/index.ts:2596-2605`), so a
+completed order leaves the pond unharvested. `harvestFishPond` then requires
+`order.status === 'active'` (`animal-enterprises.ts:1306-1324`) and points at
+`activate_work_order`, which cannot reactivate a completed order. The agent
+must book a fresh order.
+
+**Fix:** settle the pond inside the scheduler's completion branch for fish
+orders (call `harvestFishPond` with the completed order id), or mark fish
+harvest orders tool-completed only (exclude them from scheduler progression),
+or let `harvestFishPond` accept a completed order of the right field and
+operation and refuse only if a lot was already minted for it.
+
+**Positive regression:** activate a fish order, tick to completion, and assert
+the pond was harvested exactly once with one fish lot minted.
+**Negative regression:** a fish order completed with no harvest still refuses
+`harvest_fish_pond` without minting a lot (current behavior), and no double
+harvest occurs when the tool and the scheduler both settle.
 
 ---
 
-## F14-08 (Low) - wrong enabling tool on fingerling cap rejection
+## AQ-02 (Medium) - Grade-C fish lot has no lawful exit
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/animal-enterprises.ts:1246-1251`.
-- Why: `FINGERLING_CAP_EXCEEDED` returns `enablingTool: 'build_fish_pond'`, but building another pond is not the remedy for over-stocking an existing pond; the agent should lower the fingerling count.
-- Exact fix: return an enabling hint of `stock_fish_pond` with the per-acre cap in `details`, or omit `enablingTool`.
-- Positive regression: the rejection includes `maxFingerlings` and does not send the agent to build.
-- Negative regression: a valid fingerling count still stocks successfully.
+**Evidence class:** source-verified.
 
-Re-verified: `animal-enterprises.ts:1246-1252` still returns `FINGERLING_CAP_EXCEEDED` with `enablingTool: 'build_fish_pond'`; the fix as written is valid (source-verified).
+`fishLotConsumptionBlock` refuses a lot stamped grade `C` as `UNSOUND_LOT`
+with `enablingTool: 'manage_fish_pond'`
+(`src/farmbench/engine/animal-enterprises.ts:1538-1551`), and `sellFish`
+is the sole fish outlet (`crop-animal-expansion.ts:656-696`). No disposal
+tool accepts fish lots (only eggs, finished goods, carcasses and predation
+dead stock have disposal paths). `manage_fish_pond` acts on ponds, not on
+harvested lots, so the named enabling tool cannot clear the block. A harvest
+at pond health below 70 (`fishGrade` -> C, lines 142-145, 365-372) therefore
+creates a permanently unsellable inventory lot that still counts in NAV.
+
+**Fix:** add a zero-value disposal action for unsound fish lots (write-off
+plus `LOT_DISPOSAL_COST_CENTS`, once-keyed) or let the C lot settle at its
+`FISH_GRADE_MULTIPLIER` 0.85 price instead of a hard block. Do not leave the
+enabling tool pointing at a pond action.
+
+**Positive regression:** a C-grade lot can be either disposed (cash-neutral
+write-off with a posted disposal cost) or sold at the C price, and the pond
+is unaffected.
+**Negative regression:** a dead-grade lot is still refused, and the shared
+food-safety block still wins for an expired or contaminated lot.
 
 ---
 
-## New findings (enhancement pass)
+## AQ-03 (Medium, preserves F14-04) - `sell_fish` is not lot-bound
 
-## NEW-01 (Medium) - C-grade fish lots are permanently unsaleable and undisposable
+**Evidence class:** source-verified.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/animal-enterprises.ts#fishLotConsumptionBlock` (1566-1570), `#sellFish` (1606-1610), `#harvestFishPond` (1356-1366, 1403-1461), `#careForFishPond` (1469-1479).
-- Why: any fish lot graded `C` aborts the sale with `UNSOUND_LOT` and `enablingTool: 'manage_fish_pond'` (`1566-1570`, applied per lot at `1608-1610`). After harvest the pond has no fingerlings, so `manage_fish_pond` returns `POND_NOT_STOCKED` (`1477-1479`) and cannot change a grade already stamped on the lot. Early harvest (growth < 60 days) or harvest at health < 70 stamps `C` (`1356-1366`), so the advertised "early harvest grades lower" path creates inventory no outlet accepts - `sell_fish` is the sole fish outlet (`crop-animal-expansion.ts:666-667`) and there is no generic inventory-disposal tool. A C lot also aborts the FIFO loop before healthy pounds when reached first (`1606-1610`), so lot order decides whether a healthy sale succeeds.
-- Exact fix: either refuse harvest when the resulting grade would be `C` (with an enabling hint to care for the pond first), or add a lawful disposal/downgrade outlet for C fish and make the sale loop skip blocked lots instead of aborting when healthy pounds can satisfy the request. Do not point at `manage_fish_pond` for an already-harvested lot.
-- Positive regression: an early harvest that would grade C is refused before the pond is cleared, or the C lot can be disposed of at a posted cost; a sale of healthy pounds succeeds while a C lot is present.
-- Negative regression: A/B lots still price and sell exactly as before, and C fish never enters the food-sale path.
+Current status differs from the prior report's mechanism: the `sell_fish`
+tool does not read `lotId` at all (`crop-animal-expansion.ts:665-686`; its own
+comment says the caller lot id is ignored). The lien guard checks every fish
+lot (`src/farmbench/engine/lender.ts#fishLienSaleGuard`, 928-948), and
+`sellFish` draws FIFO by quantity over all fish lots
+(`animal-enterprises.ts:1553-1627`). Each consumed lot still prices from its
+own persisted value and grade, and the payable is capped by the grade-adjusted
+engine quote (`market-sale-paths.ts:559-700`), so this is a selection/agency
+gap, not a value mint. An agent cannot choose which lot to sell, and a pledged
+lot blocks the entire sale even when the requested pounds would come from an
+unpledged lot.
 
-## NEW-02 (Medium) - Harvested ponds keep stale stocking coordinates, so a fresh cycle can be stocked out of season
+**Fix:** accept `lotId` (and `lot_id`) and draw from that lot only, validating
+it exists, is a fish lb lot, and passes the lien and grade gates; keep the
+all-lots guard as a fallback when no lot is named.
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/animal-enterprises.ts#harvestFishPond` (1406-1429), `#pondActionInSeason` (453-463), `#stockFishPond` (1232-1241), `#fishPondStatus` (395-400).
-- Why: harvest's destructure clears fingerlings, growth, health and the care/water/disease fields but not `stockedYearIndex`/`stockedDay` (`1406-1429`). `pondActionInSeason` treats a pond whose `stockedYearIndex` is an earlier year as a legal carry-over before day 60 (`457-462`), and `stockFishPond` consults it after the `ALREADY_STOCKED` check (`1232-1241`). A pond harvested in year N and restocked in January of N+1 therefore passes the season gate even though the published window is days 60-330 (`lifecycle-chains.ts:318-322`). The stale coordinates also make `fishPondStatus.daysGrowing` grow for an empty pond (`395-400`).
-- Exact fix: clear `stockedYearIndex`/`stockedDay` (and the matured fields) in the harvest destructure, or apply the carry-over exception only when the pond still has fingerlings.
-- Positive regression: after harvest, `stock_fish_pond` in January returns `OUT_OF_SEASON`, while a genuinely still-stocked pond can still be harvested before day 60.
-- Negative regression: restocking inside days 60-330 works unchanged.
+**Positive regression:** with two fish lots (different grades), selling by
+lot id consumes exactly that lot and leaves the other untouched.
+**Negative regression:** a named pledged lot is refused, a named C lot is
+refused, and an unnamed sale still cannot exceed total fish lb.
 
-## NEW-03 (Low) - Night pond notices name unregistered tools
+---
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight` (1060, 1066).
-- Why: `POND_OXYGEN_ALERT` tells the agent to "aerate (aerate_fish_pond)" and `POND_DISEASE_ALERT` to "treat (treat_fish_pond)", but neither tool exists; the registered action is `manage_fish_pond` with `action=aerate|treat` (`crop-animal-expansion.ts:742-747, 757-776`). The observation alerts use the correct form (`observe-alerts.ts:1838-1856`).
-- Exact fix: name `manage_fish_pond action=aerate` / `action=treat` in the notice text (or omit the tool name and let `noticeEnablingTool` supply it).
-- Positive regression: the notice text names a tool that exists in `TOOL_REGISTRY`.
-- Negative regression: notice codes and trigger thresholds are unchanged.
+## AQ-04 (Low) - Restock keeps stale per-cycle pond state; mass-mortality stamp has no reader
 
-## Enhancement pass summary
+**Evidence class:** source-verified.
 
-| Finding | Disposition |
-| --- | --- |
-| F14-04 | Confirmed (source-verified; prompt lien-guard note stale) |
-| F14-07 | Corrected: Medium -> Low (latent guard, no current producer) |
-| F14-08 | Confirmed (source-verified) |
-| NEW-01 | New (Medium) |
-| NEW-02 | New (Medium) |
-| NEW-03 | New (Low) |
+`stockFishPond` resets fingerlings, stocked stamps, growth, health, survival,
+care stamps and ration (`src/farmbench/engine/animal-enterprises.ts:1246-1262`)
+but keeps `oxygenPct`, `diseasePressurePct`, `conditionPct`,
+`worstNightDeaths*` and `residueLb` from the previous cycle. The
+mass-mortality stamp (`worstNightDeaths*`, written at lines 969-980) is
+described as read "by the sale guard and the agent readout" but no source
+reader exists (grep finds only the pond writer and the harvest clear).
 
-Counts: confirmed 2, corrected 1, invalidated 0, new 3.
+**Fix:** clear per-cycle operational fields on stocking (or document them as
+pond-lifetime and surface them in `get_fish_pond_status`), and either consume
+the mass-mortality stamp in a sale guard/readout or drop the comment claim.
 
-Fix assessments: F14-04 valid as written; F14-07 valid as written; F14-08 valid as written; NEW-01/NEW-02/NEW-03 carry their own fixes above.
+**Positive regression:** restock after a bad cycle starts at 100% oxygen,
+0 disease pressure and no worst-death carry-over.
+**Negative regression:** `assertExpansionState` still bounds health, survival,
+growth and residue after restock.
+
+---
+
+## AQ-05 (Low) - Harvest completion leaks machine/operator bindings
+
+**Evidence class:** source-verified.
+
+`harvestFishPond` marks the work order complete with
+`{...entry, status: 'complete'}` (`animal-enterprises.ts:1356-1358`) instead
+of `completeWorkOrder` (`src/farmbench/engine/scheduler/work-orders.ts:1482-1492`),
+which releases `machineId`/`operatorId` and stamps `lastMachineId`. The
+completed order keeps both bindings. The invariant only requires bindings on
+`active`/`reserved` orders (`state/invariants.ts:851-861`), so this is
+inconsistent state rather than a crash.
+
+**Fix:** release bindings explicitly in the harvest completion patch (or add a
+force-complete helper that does not require 100% progress but does release
+bindings).
+
+**Positive regression:** after a tool harvest, the order is complete with
+`machineId`/`operatorId` null and `lastMachineId` set.
+**Negative regression:** the machine can immediately take another order and no
+double-binding error is raised for the completed one.
+
+---
+
+## Economic note (unranked)
+
+One stocked acre at provisional anchors earns at most 412,500 c (grade A) but
+costs 400,000 c capital plus 150,000 c stocking plus care, so the first cycle
+loses money even at perfect survival; a second cycle in the same season is
+what can turn a profit, and the 40% survival floor is loss-making. This is
+source-derived arithmetic on provisional prices, not a run result.

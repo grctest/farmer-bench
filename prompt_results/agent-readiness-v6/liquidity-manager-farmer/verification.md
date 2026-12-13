@@ -1,83 +1,70 @@
-# Verification (V34)
+# Verification - liquidity-manager farmer
 
 ## Fixed setup
 
-- seed `42`, current ruleset, opening scenario `standard diversified farm`,
-  horizon `365` days.
-- Runtime: **not re-probed**.
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed**; no dispatcher probe authorized.
 
-## Verified (source-verified)
+## What was verified (source-verified)
 
-- Obligation, NAV, financial-report, credit, lender and profit-lever reads are
-  registered and phase `*` (`src/farmbench/tools/registry/finance.ts:947,1078,1261`;
-  `observability.ts:1409`; `observe.ts:634`; `profit-levers.ts:21`).
-- `get_credit_status` gates caller overrides behind `whatIf` (V34-01 resolved,
-  `finance.ts:1134-1165`).
-- `project_cash_flow` is explicitly payables-only
-  (`finance.ts:1018-1019,1061-1062`).
-- `get_lender_status` what-if uses a different vocabulary and has no
-  hand-written schema (`finance.ts:1266-1337`).
-- Debt mutation/servicing symbols exist: `borrowOperatingLine` (`finance.ts:273`),
-  `repayOperatingLine` (`:319`), `accrueInterest` (`:367`), `issueTermLoan`
-  (`:413`), `serviceDueTermLoans` (`:596`), `syncDebt` (`:314`).
-- Lender symbols exist: `LENDER_COVENANTS` (`lender.ts:76`), `COVENANT_THRESHOLDS`
-  (`:90`), `checkLenderCovenants` (`:972`), `covenantRemedy` (`:540`),
-  `borrowingBaseCents` (`:338`), `eligibleCollateralCents` (`:313`),
-  `lienSaleGuard` (`:815`).
+- Registry/schema/dispatch path (`registry.ts`, `dispatcher.ts`,
+  `tool-validation.ts`, `registry-types.ts`).
+- Tools: `get_upcoming_obligations`, `get_nav_breakdown`, `get_financial_report`,
+  `get_credit_status`, `get_lender_status`, `get_profit_levers`,
+  `project_cash_flow`, `borrow_operating_line`, `request_credit`,
+  `request_emergency_micro`, `repay_operating_line`, `refinance_loan`,
+  `file_lender_package`, `pledge_collateral`, `release_lien`.
+- Debt/servicing: `borrowOperatingLine`, `repayOperatingLine`, `issueTermLoan`,
+  `accrueInterest`, `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`,
+  `serviceDueTermLoans`, `syncDebt`, `requestEmergencyMicro`.
+- Credit authority: `creditDecision`, `creditProductAvailable`, `creditRateBps`,
+  `EMERGENCY_MICRO_LOAN_CAP_CENTS`, `applyOverdraftDistress`,
+  `emergencyMicroDistressReason`, `lenderStandingTermFactor`,
+  `CALIBRATED_LENDERS`, `commercialDenialReason`.
+- Covenants: `LENDER_COVENANTS`, `COVENANT_THRESHOLDS`, `checkLenderCovenants`,
+  `covenantRemedy`, `borrowingBaseCents`, `eligibleCollateralCents`,
+  `recordCollateralPledge`, `recordLienRelease`, `lienSaleGuard`,
+  `warehouseReceiptKey`.
+- Night/reports: `createFinanceSystem`, `interestAccrualNight`,
+  `settlementSweepsNight`, `covenantsNight`, `upcomingObligationItems`,
+  `buildCashFlowReport`.
+- Ledger/NAV/terminal: `postLedgerEntry`, `assertLedgerBalanced`, `computeNav`,
+  `scoreFarmRun`, `bankruptcyReason`, `assertStateInvariants`.
 
-## Not verified
+## What was not verified
 
-- No dispatcher call, no 365-day solvency run, no bankruptcy terminal, no second
-  tight-window cycle. Economic viability unproven.
-- Whether generated fallback schemas admit every `get_lender_status` what-if key
-  (the fallback JSON was not machine-searchable under the no-bash constraint).
+- No runtime probe, no 365-day run, no tests (batch rules forbid the full suite).
+- Truncation priority for cash warnings was checked at the builder level only.
+- `credit.ts` was read at its exported decision/distress functions, not in full.
+- Persona profitability: **not established**.
+- `lat check` was not run: batch rules forbid the full check chain and the
+  `lat` binary is not installed here.
 
 ## Queries used
 
-- `grep` for the stage-3 read/mutation tool names in `src/farmbench/tools`
-- `grep` for finance/lender/credit exports
-- direct reads of `finance.ts` tool blocks and `finance.ts` engine functions
+- grep `borrowOperatingLine|repayOperatingLine|issueTermLoan|accrueTermLoanInterest|accrueEmergencyMicroInterest|serviceDueTermLoans|syncDebt`
+- grep `emergencyMicroDistressReason|lenderStandingTermFactor|warehouseReceiptKey|creditDecision|creditProductAvailable|creditRateBps|applyOverdraftDistress|commercialDenialReason`
+- grep `covenantRemedy|recordCollateralPledge|recordLienRelease|eligibleCollateralCents|borrowingBaseCents|checkLenderCovenants`
+- grep `lender_consent:new_debt|COVENANT_NEW_DEBT_MARKER`
+- reads: `finance.ts:260-740,1010-1640`, `finance-credit.ts:150-460`,
+  `lending-night.ts:60-200`, `credit.ts:90-160,250-330,560-700,730-810`,
+  `lender.ts:300-350,530-560,630-680,790-940,1060-1140`,
+  `calibrated-finance.ts:540-600`, `observability.ts:1452-1520`,
+  `observe.ts:630-650`.
 
 ## Evidence summary
 
-Source-verified only. V34-01 re-derived resolved; V34-02 and V34-03 re-derived
-as open Medium; two additional Low findings derived from source.
-
-## Enhancement pass
-
-Re-verified against current source (read/grep only; no dispatcher probe, no
-runtime, no `lat` CLI):
-
-- V34-01: `get_credit_status` gates caller overrides behind `whatIf` and echoes
-  them in `ignoredArgs` otherwise (`src/farmbench/tools/registry/finance.ts:1134-1168`).
-  Confirmed resolved.
-- M2: `project_cash_flow` computes `projectedBalanceCents = cashCents −
-  obligations.totalCents` and returns `receivablesModeled: false`
-  (`finance.ts:1053-1069`). Confirmed.
-- M1: `get_lender_status` has no hand-written `inputSchema`
-  (`finance.ts:1261-1266`); its what-if branch also reads `day` and
-  `openBreaches` (`:1315,1321-1324`). Corrected scope.
-- L1: the non-what-if echo is only `CREDIT_RATE_TENOR_ARG_KEYS` minus
-  `baseRateBps` (`:1274-1276`), returned as `ignoredArgs` (`:1493`).
-  Confirmed; `baseRateBps` is never echoed.
-- L2: `decision` uses the hypothetical `product`/`rating` (`:1182-1187`) while
-  top-level `rateBps` uses the authoritative pair (`:1213-1217`). Confirmed.
-- NEW-01: what-if `covenantBreached` uses
-  `covenantBreached(debtCents, ebitdaCents ?? 0, maxRatio ?? 8)` (`:1310-1314`)
-  instead of the recorded `covenantResults` (`lender.ts:469`); with `ebitda` 0
-  the check collapses to `debt > 0` (`lender.ts:443`).
-
-Could not verify: whether the generated fallback schema
-(`src/farmbench/tools/input-schema-fallbacks.json`, one minified line) admits
-every what-if key (`tierCapCents`, `guaranteedAmountCents`, `baseRateBps`).
-
-Queries used in this pass: `grep` for `get_credit_status|get_lender_status|
-project_cash_flow` under `src/farmbench/tools/registry`; `grep` for
-`covenantInputsFromState|covenantBreached`; `grep` for `fallbackArgKeysFor`,
-`VALIDATION_ARG_KEYS`, `ALL_TOOL_ARG_KEYS`; reads of `registry/finance.ts:940-1569`,
-`engine/finance.ts:260-720`, `engine/lender.ts:420-499,920-961`,
-`tools/registry.ts:120-273,420-441,560-640` and
-`tools/input-schema-fallbacks.ts:120-199,600-790,960-992`.
-
-Evidence classes: source-verified only. No committed artifact or runtime
-evidence was used; economic viability remains unproved.
+| Claim | Class |
+|---|---|
+| All treasury tools registered once, phase-correct | source-verified |
+| Caller rating/rate/amount overrides ignored or whatIf-gated | source-verified |
+| Night accrual/service/draw order live | source-verified |
+| Term-loan default once per loan | source-verified |
+| Lender consent marker persists forever (L34-R2) | source-verified |
+| Projection payables-only (L34-R1) | source-verified |
+| What-if surface drift (L34-R3) | source-verified |
+| Both NAV bases exposed | source-verified |
+| Persona profitability | not established |

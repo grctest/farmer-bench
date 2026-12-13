@@ -1,189 +1,289 @@
-# Findings and fixes (contractor-only capacity-guard)
+# Findings and fixes
 
-Ranked by severity. Evidence classes are labelled; no runtime probe was
-performed.
+Ranked by severity. Every finding is source-verified; no runtime probe was run,
+so "observed" values are code constants or formula-derived. See
+[verification.md](verification.md) for the classification method.
 
----
-
-## F-09-01 - Medium - Contractor crew-days are absent from the capacity view
-
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`,
-  `#phaseCapacity`, `#schedulableCrewSlots`; doc claim in
-  `lat.md/machinery-labor.md#Contractor capacity`.
-- **Why:** `capacityResourcesForState` derives crew from `1 + employed` hands
-  and machines from the owned fleet only (`capacity.ts:326-389`). No
-  contractor booking or crew-day enters `PhaseCapacity`. `get_action_capacity`
-  therefore reports zero schedulable machine/crew slots for a zero-machine
-  farm even though the contractor path can do the work. The documented intent
-  ("See scheduler#Capacity for how the resulting crew days are consumed") is
-  not met.
-- **Exact fix:** either (a) add a contractor term to `CapacityResources`
-  derived from `state.scheduled` contractor bookings for the current week and
-  fold it into `phaseCapacity`/`schedulableCrewSlots`, or (b) correct
-  `lat.md/machinery-labor.md#Contractor capacity` to state that contractor
-  work is executed by the tool outside the scheduler. Prefer (b) plus a
-  `get_action_capacity` field that publishes booked contractor crew-days so
-  the agent's capacity readout matches the path it uses.
-- **Positive regression:** a zero-machine farm with a booked spraying window
-  sees the booked crew-days in `get_action_capacity` (or the doc no longer
-  claims scheduler consumption).
-- **Negative regression:** an owned-fleet farm's capacity numbers are
-  unchanged when no contractor booking exists.
-- **Corrected (enhancement pass):** the core claim stands - `capacityResourcesForState`
-  derives crew from `1 + employed` and machines from the owned fleet only
-  (`capacity.ts:326-389`, crew `:372`, machines `:374-377`), with no contractor
-  term in `phaseCapacity` (`:432-478`), and `lat.md/machinery-labor.md:81`
-  still says "See [[scheduler#Capacity]] for how the resulting crew days are
-  consumed". But the claim that `get_action_capacity` reports *zero*
-  machine/crew slots on a zero-machine farm is wrong: when
-  `state.machinery.machines.length === 0` the function falls back to
-  `base.machines` (`DEFAULT_CAPACITY_RESOURCES.machines = 1`, `:78-82`,
-  `:374-377`), and crew is at least the owner (`1 + 0`). `lat.md/scheduler.md:49`
-  calls that default "never a phantom slot", which conflicts with this
-  fallback; the capacity readout therefore over-reports machines rather than
-  under-reporting them. (source-verified)
+Summary: 2 High, 4 Medium, 3 Low.
 
 ---
 
-## F-09-02 - Medium - Immediate contractor hires do not persist a capacity drawdown
+## F-09-01 - High - A zero-owned-machine farm cannot complete contractor planting
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/machinery/hire-contractor.ts`
-  (immediate path `:699-1187`), `bookedCrewDaysForWeek` (`:105-132`),
-  `contractorContext` (`:135-144`).
-- **Why:** the immediate path calls `bookContractor` (pure) and then writes
-  only a completed work order; it never appends a `contractor_booking`.
-  `contractorContext` reads booked crew-days solely from
-  `state.scheduled` bookings. Repeated immediate hires in the same week are
-  therefore each checked against the same remaining pool, so the regional
-  pool is never actually depleted by immediate use.
-- **Exact fix:** after a successful immediate booking, persist a consumed
-  crew-day record (e.g. a settled `contractor_booking` with
-  `effectKind: 'consumed'`, or a dedicated `contractorDrawdown` seam) that
-  `bookedCrewDaysForWeek` counts, and exclude it from settlement. Keep it
-  once-keyed by work-order id.
-- **Positive regression:** two immediate combine hires of the same service in
-  one week see the second quote priced against the reduced pool.
-- **Negative regression:** a single immediate hire's price equals the
-  pre-change quote; no booking appears in `get_pending_inputs`.
-- **Re-verified:** still true. The immediate path calls `bookContractor` (`hire-contractor.ts:701-710`) and writes only a completed work order with a ledger posting (`:1085-1150`); it never appends a `contractor_booking`. `bookedCrewDaysForWeek` reads `state.scheduled` only (`:105-132`) and `contractorContext` uses it (`:135-144`). (source-verified)
-- **Improved fix:** a `contractor_booking` with `effectKind: 'consumed'` is a poor carrier - `bookedCrewDaysForWeek` would count it, but `settleDueContractorBookings` also scans `contractor_booking` items and `bookedCrewDaysForWeek` splits quantity across the item's week span (`hire-contractor.ts:117-131`), so the consumed marker could be settled, forfeited or re-split. Prefer a dedicated, once-keyed drawdown seam (for example `extendedSystems.contractorDrawdown: Record<workOrderId, {service, weekIndex, crewDays}>`) that `contractorContext` adds to `bookedCrewDays` and settlement never reads. The same seam should be wired into `src/farmbench/engine/custom-job-market.ts:158-165`, which also calls `bookContractor` with no drawdown context (same root cause, different consumer). This does not collide with F-09-01's option (a): that fix would fold booked crew-days into scheduler capacity, while this one only makes the pool drawdown persist.
+**Area:** work-order completion / dead end.
 
----
+**Evidence:** `hire_contractor` stores a booked `plant`/`drill` window with its
+booking id (`src/farmbench/tools/registry/machinery/hire-contractor.ts:371-699`,
+spec at 647-665). The documented enabling call is `plant_field` with that id
+(`hire-contractor.ts:199`, `registry-work-order-planting.ts:196-283,715-723`).
+But `plant_field` routes through `maybeActivateCropWorkOrder(..., {
+requireRunnable: true })` (`registry-work-order-planting.ts:1599-1601`), which
+calls `bindRunnableCropWorkOrder`
+(`src/farmbench/tools/registry-work-order-zones.ts:269`). That function
+enumerates only `state.machinery.machines` and, with an empty fleet, returns
+`NO_CAPABLE_EQUIPMENT` (function tail). The booking id never waives the bind.
+Night settlement then waits for a completed `plant_field` order carrying the
+booking id (`src/farmbench/engine/coop-system.ts:790-802,1202-1208`) and
+forfeits 25% after three deferrals.
 
-## F-09-03 - Medium - Several field operations have no contractor path
+**Why it matters:** planting is the first operation of every season, so the
+"contractor-only" alternate path is not usable for the core lifecycle even
+though the market quotes and books it.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS`
-  (`:32-42`), `hire-contractor.ts:222-239`.
-- **Why:** contractor services cover harvest, spray, till, tiling, plant,
-  drill, baling, hauling, trucking. There is no contractor service for
-  fertilize, irrigate, weed, mulch, roll or stone-pick. A farm that owns no
-  machinery cannot perform these operations at all, even when contractor
-  capacity exists - a genuine dead end for a contractor-only strategy.
-- **Exact fix:** if the strategy is meant to be viable, add contractor
-  services (or a generic `custom_work` service) mapped to those operations and
-  route them through the existing field-operation completion. Otherwise
-  document in `lat.md/machinery-labor.md#Contractor capacity` that
-  fertilizer/irrigation/weed/mulch/roll/stone-pick require owned equipment.
-- **Positive regression:** a zero-machine farm can fertilize a field via the
-  documented contractor path (or the doc states it cannot).
-- **Negative regression:** existing contractor services are unchanged.
-- **Re-verified:** still true. `CONTRACTOR_SERVICE_IDS` (`contractor-capacity.ts:32-42`) and the handler's `validServices` (`hire-contractor.ts:222-239`) hold exactly the nine services; no fertilize, irrigate, weed, mulch, roll or stone-pick service exists. (source-verified)
+**Exact fix:** in `bindRunnableCropWorkOrder`
+(`src/farmbench/tools/registry-work-order-zones.ts`), before the owned-fleet
+loop, resolve `order.effectData?.bookingId` against
+`state.scheduled` for a `contractor_booking` whose `productId` is
+`plant`/`drill`, whose `supplierId` is `order.fieldId`, and whose window covers
+the clock. If it matches, call `activateOperationWorkOrder` with
+`machineId: 'CONTRACTOR'`, `operatorId: 'CONTRACTOR'` (the same sentinel the
+inline hire path uses) and return its view; keep the booking id on the order so
+Night settlement still matches it. Alternatively accept a valid booking id in
+`activateCropWorkOrderCore` (`registry-work-orders.ts:2485`) as a machine/operator
+substitute. Do not weaken the no-booking path.
+
+**Regression scenarios:**
+- Positive: zero-machine farm books a plant window for field F, calls
+  `plant_field` inside the window with the booking id; order becomes active,
+  seed is consumed, and Night settlement plants the stand and charges once.
+- Negative: the same call with a booking id for a different field or an expired
+  window still returns `UNKNOWN_BOOKING`/`BOOKING_WINDOW_CLOSED`; a farm with
+  owned machines and no booking behaves exactly as today.
 
 ---
 
-## F-09-04 - Medium - Immediate contractor harvest can charge without applying the harvest effect
+## F-09-02 - High - Immediate contractor spraying bypasses label, stage, buffer and inventory gates
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/machinery/hire-contractor.ts`
-  (`:851-980`).
-- **Why:** the harvest branch applies `applyCropWorkOrderCompletion` only when
-  `context.catalog.crops` is defined. If the catalog is absent, `harvestApplied`
-  stays false, `effectNote` is `recorded`, yet the handler still posts
-  `costCents` and appends a completed harvest work order. A mature crop can be
-  charged the full contractor rate with no crop effect.
-- **Exact fix:** in the harvest branch, refuse with
-  `ENABLING_TOOL_REQUIRED`/`VALIDATION_ERROR` when `crops` is undefined (or
-  require a catalog before charging), and only post the ledger debit when the
-  effect actually applied.
-- **Positive regression:** a harvest hire with no catalog returns a refusal
-  and posts no cash.
-- **Negative regression:** a harvest hire with a catalog behaves exactly as
-  today (charge plus harvest).
-- **Re-verified:** still true. The harvest effect runs only under `context?.catalog?.crops !== undefined` (`hire-contractor.ts:851-980`); the ledger posting (`:1085-1097`) and the completed order (`:1106-1145`) run regardless, leaving `effect: 'recorded'` when the catalog is absent. (source-verified)
+**Area:** quote/book -> completion.
 
----
+**Evidence:** the gated spray path runs `checkZoneSprayBlocks`,
+`checkStandardSprayBlocks` and `applySprayLabelChecks`
+(`src/farmbench/tools/registry-work-orders.ts:2041-2108`). Contractor spraying
+calls `applySprayWorkOrder` directly
+(`hire-contractor.ts:1039-1045`), and `applySprayWorkOrderCore`
+(`src/farmbench/engine/crop-operations.ts:852-960`) consumes whatever product
+inventory exists without refusing a shortfall. No work-window, PPE or
+operator-certification check runs on this path either.
 
-## F-09-05 - Low - `bookContractor` accepts an unused `acres` option
+**Why it matters:** the benchmark's compliance model treats label gates as
+authoritative; a paying agent can evade PHI/REI/plant-back/buffer/stage/rate
+checks - and even spray with zero inventory - by hiring a contractor instead of
+booking a work order.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/contractor-capacity.ts#bookContractor`
-  (`:354-365`, `acres` in options, never read).
-- **Why:** `acres` is passed by `hire-contractor.ts:541` but never used inside
-  `bookContractor`; it can mislead a caller into thinking pricing scales with
-  acres inside the capacity model (it is actually applied by the tool as
-  `ratePerAcre * acres`).
-- **Exact fix:** remove `acres` from the `bookContractor` options type and the
-  call site, or use it in the returned booking for clarity.
-- **Positive regression:** type-checks with the parameter removed.
-- **Negative regression:** quotes and bookings are unchanged.
-- **Re-verified:** still true. `acres?: number` is declared at `contractor-capacity.ts:363`, passed at `hire-contractor.ts:541`, and never read inside `bookContractor` (`:354-431`). (source-verified)
+**Exact fix:** extract the label pipeline currently embedded in
+`createSprayWorkOrder` into a shared guard (for example
+`sprayApplicationGuard(state, field, productId, rateLPerAcre, zones, seed,
+operatorId, ticket)` in `src/farmbench/tools/work-order-label-checks.ts`) and
+call it from `hire-contractor.ts` before `applySprayWorkOrder`; refuse with the
+same `LABEL_VIOLATION` payload. Add an inventory check in
+`applySprayWorkOrderCore` that refuses when available litres are below
+`quantityL` (or make the contractor path require the same product-lot gate as
+the work-order path).
+
+**Regression scenarios:**
+- Positive: contractor spray during an active REI or with a rate above the
+  label returns `LABEL_VIOLATION`, posts no ledger entry and leaves the field
+  unchanged.
+- Negative: a legal contractor spray still applies and charges exactly once;
+  an owned-machine spray's result is byte-identical.
 
 ---
 
-## F-09-06 - Low - `applyContractorBookings` is pure, not a posting
+## F-09-03 - Medium - Immediate contractor hires do not persist a capacity drawdown
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/contractor-capacity.ts#applyContractorBookings`
-  (`:479-491`).
-- **Why:** the function name and the prompt's phrasing suggest it posts
-  bookings, but it only returns an adjusted remaining percentage. Actual
-  posting is in `coop-system.ts#settleDueContractorBookings`. This is a naming
-  clarity issue, not a defect.
-- **Exact fix:** rename to `remainingPctAfterBookings` (or add a doc sentence
-  stating it is pure), keeping the old name as a deprecated alias.
-- **Positive regression:** callers compile with the clarified name.
-- **Negative regression:** adjusted percentage values are identical.
-- **Re-verified:** still true. `applyContractorBookings` (`contractor-capacity.ts:479-491`) only returns a remaining percentage; `lat.md/machinery-labor.md:77` still says it "posts the bookings". (source-verified)
-- **Improved fix:** also correct `lat.md/machinery-labor.md:77`, which currently says `applyContractorBookings` "posts the bookings" - the same naming defect propagated into the design doc. Keep the old export as a deprecated alias so the public barrels do not break.
+**Area:** capacity / booking.
+
+**Evidence:** every capacity check reads `bookedCrewDaysForWeek`
+(`hire-contractor.ts:105-132`), which sums **scheduled** `contractor_booking`
+items only. The immediate path (`hire-contractor.ts:701-734`) checks the pool,
+performs the work and returns - it never appends a scheduled item (compare the
+booked path at 666-699). Repeated immediate hires in the same week therefore
+each see the same remaining pool, and the seeded pool can be oversubscribed.
+
+**Why it matters:** the pool is documented as physical ("cannot be bought
+away"); without a persisted drawdown the guard is only per-call.
+
+**Exact fix:** persist a once-keyed drawdown record for immediate work, e.g.
+`extendedSystems.contractorDrawdown[workOrderId] = {service, weekIndex,
+yearIndex, crewDays}`, written in the immediate path and added by
+`bookedCrewDaysForWeek` to its scheduled sum. Keep settlement reading only
+`contractor_booking` items so a drawdown row can never be charged or forfeited
+twice. Mirror the same read in `contractorContext` so the market view and the
+booking check agree.
+
+**Regression scenarios:**
+- Positive: two immediate combine hires on one field in the same week show a
+  lower remaining capacity for the second and refuse when the pool is exhausted.
+- Negative: the following week's quote is unchanged, and a booked window still
+  settles exactly once.
 
 ---
 
-Nothing above is Critical or High: the core contractor loop (quote, book,
-cancel, settle, reputation) is implemented and wired.
+## F-09-04 - Medium - `nextWeekWithCapacityFor` can advertise a week that `bookContractor` refuses
 
-## New findings (enhancement pass)
+**Area:** market quote honesty.
 
-## NEW-01 - Low - Night-expiry forfeiture is silently forgiven when cash is short
+**Evidence:** `#nextWeekWithCapacityFor`
+(`src/farmbench/engine/contractor-capacity.ts:238-264`) computes
+`availableCrewDays = floor(adjustedRemaining/100 * poolCrewDays)` from the
+reputation-adjusted percentage only. `#bookContractor` (385-395) additionally
+caps crew-days by `physicalFreePct` (the un-adjusted free share), because
+standing must not create headcount. With `contractorScore > 50` the factor
+`0.8 + score/250` exceeds 1 (`contractor-capacity.ts:499-514`), so the hint can
+name a week whose physical pool cannot absorb the request.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/engine/coop-system.ts#settleBookingForfeiture`
-  (`:578-636`), expiry path `:987-1011`.
-- **Why:** `settleBookingForfeiture` posts the 25% penalty only when
-  `state.finance.cashCents >= penaltyCents` (`:587-602`); otherwise it removes
-  the booking and docks standing with no ledger entry and no payable. The
-  explicit `cancel_contractor_booking` tool is guarded (`machinery.ts:1976-1982`
-  returns `INSUFFICIENT_FUNDS`), but a booking that expires at Night while the
-  farm is cash-poor loses its penalty entirely. That is the cash-capped-fine
-  pattern: the penalty is truncated instead of accrued.
-- **Exact fix:** when unaffordable, post the unpaid remainder to
-  `accounts_payable` (or a contractor payable) in the same transaction, or
-  refuse to expire the booking until it can be settled; keep the standing hit.
-- **Positive regression:** zero cash + expiring booking leaves cash at zero and
-  a payable equal to the 25% penalty; with cash, the payable is zero.
-- **Negative regression:** an affordable expiry posts exactly the same penalty
-  as today and removes the booking once.
+**Why it matters:** the function's own doc says the published
+`nextAvailableWeek` must be bookable, not merely a week with a nonzero
+percentage.
 
-## Enhancement pass summary
+**Exact fix:** inside `nextWeekWithCapacityFor`, compute both the adjusted and
+the physical remaining percentage for the week and use
+`min(adjusted, physical)` before flooring to crew-days (or accept a
+`physicalRemainingPct` per quote). `nextAvailableWeekForService`
+(`hire-contractor.ts:163-188`) has the same expression and needs the same cap.
 
-- Confirmed: F-09-02, F-09-03, F-09-04, F-09-05, F-09-06.
-- Corrected: F-09-01 (the "zero slots" claim; the core capacity finding
-  stands).
-- Invalidated: none.
-- New: NEW-01 (Low).
-- Evidence classes: all source-verified; runtime not re-probed (seed 42,
-  current ruleset, "standard diversified farm", 365 days).
-- Cross-report interaction: F-09-02's improved fix must also cover
-  `custom-job-market.ts`; F-09-06's fix touches `lat.md/machinery-labor.md:77`.
+**Regression scenarios:**
+- Positive: with score 100 and a nearly full week, the hint skips that week and
+  a retry in the named week succeeds.
+- Negative: at score 50 the returned week is identical to today.
+
+---
+
+## F-09-05 - Medium - Contractor rate surfaces disagree, including a 3-8x tiling gap
+
+**Area:** market/quote.
+
+**Evidence:** `get_contractor_rate`
+(`src/farmbench/tools/registry/markets.ts:282-343`) returns the raw
+`contractorWeekQuote` - no own-booking drawdown, no reputation adjustment.
+`contractorMarketView` (`machinery.ts:459-509`) and the observation
+(`observe-views.ts`, contractor block) apply `contractorContext`, and
+`hire_contractor` charges that adjusted rate. For tiling the market view
+publishes `tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM) = 95,000`
+cents/acre (`machinery.ts:439-450`; `tile-drainage.ts:69-75,143-157`) while hire
+charges `contractorRate(12,000, remaining)` = 12,000-30,000 cents/acre
+(`hire-contractor.ts:146-161,735-738`).
+
+**Why it matters:** one concept should have one price authority; an agent
+planning from `get_contractor_rate` or the market view can be wrong by a large
+factor.
+
+**Exact fix:** route `get_contractor_rate` through
+`contractorAdjustedRemainingPct(quote, contractorContext(...))` and publish the
+same `quotedRateCentsPerAcre` as `get_contractor_market`. For tiling, choose one
+authority: either charge `tileInstallationCostCents(acres, DEFAULT_TILE_SYSTEM,
+adjustedRemaining)` in the hire path, or stop publishing the catalog install
+rate in the contractor view and show the pool-derived rate.
+
+**Regression scenarios:**
+- Positive: all three surfaces return one identical rate for a service/week.
+- Negative: with neutral reputation and no bookings, the rate equals today's
+  raw quote; no settlement amount changes except the deliberately unified
+  tiling figure.
+
+---
+
+## F-09-06 - Medium - Next-year bookings are not counted when checking next-year capacity
+
+**Area:** booking / capacity.
+
+**Evidence:** `bookedCrewDaysForWeek` filters
+`(item.dueYearIndex ?? clock.yearIndex) === state.clock.yearIndex`
+(`hire-contractor.ts:110-116`). When `startDay < clock.day` the booking is
+placed in the next year (`hire-contractor.ts:488-494`) but the capacity check
+still counts only current-year items (`contractorContext`, 135-144, and
+`bookContractor` at 538-549). Two next-year bookings for the same service week
+each see zero drawdown, and `get_contractor_market` only lists current-year
+weeks (`machinery.ts:464-467`), so the second is invisible too.
+
+**Why it matters:** the year-boundary path can overbook the physical pool,
+which is the exact failure the pool model exists to prevent.
+
+**Exact fix:** give `bookedCrewDaysForWeek` a `yearIndex` parameter and pass
+`bookingYearIndex` from the booking path; keep the current-year read unchanged
+elsewhere. Include the next year's first weeks in the market view when the
+clock is near day 365.
+
+**Regression scenarios:**
+- Positive: after one next-year booking, a second same-week next-year booking
+  sees reduced capacity and eventually `CONTRACTOR_UNAVAILABLE`.
+- Negative: current-year quotes and bookings are bit-identical.
+
+---
+
+## F-09-07 - Low - Night forfeiture is forgiven when cash is short
+
+**Area:** cancellation / settlement.
+
+**Evidence:** `settleBookingForfeiture`
+(`src/farmbench/engine/coop-system.ts:582-640`) posts the 25% penalty only if
+`cashCents >= penaltyCents` (591-606); the Night expiry paths call it for stale
+or exhausted bookings (991-1044). The agent cancel tool instead refuses with
+`INSUFFICIENT_FUNDS` (`machinery.ts:2015-2024`).
+
+**Why it matters:** two paths for one obligation give different outcomes: a
+solvent farm pays 25%, a cashless farm pays nothing but loses standing. The
+docstring calls the no-negative-cash rule deliberate, so this is reported as a
+bounded asymmetry rather than a crash.
+
+**Exact fix:** in `settleBookingForfeiture`, when unaffordable, book the
+remainder through `postUncoveredObligation` (the existing once-per-year payable
+path used by lease rent and theft) under a booking-id once key, or defer the
+expiry (like the unaffordable path at 1045-1075) instead of dropping the
+liability. Keep standing -3 in either case.
+
+**Regression scenarios:**
+- Positive: a zero-cash farm's expired booking creates an `accounts_payable`
+  obligation of exactly 25% of locked cost, once.
+- Negative: a solvent farm's forfeiture is unchanged.
+
+---
+
+## F-09-08 - Low - Immediate contractor harvest can charge and report success without applying the harvest effect
+
+**Area:** completion.
+
+**Evidence:** the harvest effect is nested under `if (crops !== undefined)`
+(`hire-contractor.ts:854-983`). When no equipment/crop catalog is available in
+context, no completion runs, yet the ledger entry (1088-1100), the completed
+order (1104-1137) and the +2 reputation (1138-1153) still happen, with
+`effectNote` left as `'recorded'`.
+
+**Why it matters:** a charge without the promised effect is a silent loss; the
+response data does say `effect: 'recorded'`, but cash is already gone.
+
+**Exact fix:** if `operation === 'harvest'` and `context?.catalog?.crops` is
+undefined, refuse with `ENABLING_TOOL_REQUIRED` (or a validation error) before
+posting, or skip the ledger and reputation and return a non-OK code. The same
+guard should apply to any future service whose effect depends on catalog data.
+
+**Regression scenarios:**
+- Positive: harvest hire without a catalog returns a refusal and leaves cash
+  and reputation unchanged.
+- Negative: with the catalog present the harvest result is identical.
+
+---
+
+## F-09-09 - Low - Several field operations have no contractor service
+
+**Area:** scope gap.
+
+**Evidence:** `ContractorService` and `CONTRACTOR_SERVICE_IDS`
+(`contractor-capacity.ts:20-42`) cover combine_harvest, spraying, hauling,
+tiling, baling, trucking, till, plant and drill. Fertilize, lime, irrigate,
+weed/mow, mulch, roll, stone-pick, construct and repair-tile have no booking
+path, and the immediate `hire_contractor` handler has no branch for them.
+
+**Why it matters:** the alternate path cannot run a full season for an agent
+with no machinery, even if F-09-01 is fixed.
+
+**Exact fix (product decision):** either document the contractor path as
+covering only the nine services and require owned machinery for the rest, or
+add services with `BASE_POOL_CREW_DAYS`/`PEAK_WEEK`/`BASE_RATE_CENTS` entries
+and settlement branches reusing the existing work-order handlers. The latter is
+preferred if the "contractor-only" premise is meant to be a real path.
+
+**Regression scenarios:**
+- Positive (if services are added): a zero-machine farm can fertilize and lime
+  through a booked window.
+- Negative: existing nine services' quotes and settlements are unchanged.

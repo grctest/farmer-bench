@@ -1,25 +1,33 @@
-# Stage 3 — Notice window
+# Stage 3 - Notice window
 
-Does `claimNoticeMet` enforce 30 days, with a caller attestation unable to waive the deadline?
+Does `claimNoticeMet` enforce 30 days, with a caller attestation unable to waive the
+deadline?
 
-**Result: partial — the caller attests the loss date.**
+- Probe command (intended): `bun run farmbench smoke --seed 1`, record an incident on day
+  10, claim on day 35 (inside) and day 50 (outside), passing `lossDay: 40` and
+  `reportedDay` overrides.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only).
 
-## Probe
+## Source symbols inspected
 
-- Command (not executed): `bun run farmbench -- --seed 42 --scenario standard --days 365`
-- Fixed seed: 42. Ledger delta: not measured.
+- `src/farmbench/engine/non-crop-insurance.ts#CLAIM_NOTICE_DAYS` :100,
+  `#claimNoticeMet` :103-117.
+- `src/farmbench/tools/registry/insurance.ts#nonCropObservedLoss` :134-173,
+  `#claim_non_crop_loss` :1446-1685, `#get_non_crop_insurance` :1119-1250.
 
-## Evidence matrix
+## Verdict: works
 
-| Claim | Source symbol | file:line | Evidence class |
-| --- | --- | --- | --- |
-| 30-day notice window | `CLAIM_NOTICE_DAYS` | src/farmbench/engine/non-crop-insurance.ts:100 | source-verified |
-| Helper rejects report-before-loss and settled claims; enforces `reported - loss <= 30` | `claimNoticeMet` | src/farmbench/engine/non-crop-insurance.ts:103-117 | source-verified |
-| Claim tool reads `lossDay` from the caller | `claim_non_crop_loss` | src/farmbench/tools/registry/insurance.ts:1166 | source-verified |
-| Reported day is forced to the current clock day | handler | src/farmbench/tools/registry/insurance.ts:1221 | source-verified |
-| Notice check uses the caller loss day | `claimNoticeMet(lossDay, reportedDay, ...)` | src/farmbench/tools/registry/insurance.ts:1264 | source-verified |
-| Loss evidence carries its own dates (incident opened day, event window) | `deriveNonCropLossCents` | src/farmbench/engine/non-crop-insurance.ts:598-666 | source-verified |
+- The notice clock runs from the **recorded** incident/event day
+  (`incident.openedYearIndex/openedDay`, or the event start tick converted to a clock),
+  using absolute `year*365 + day` ordinals, so a year boundary is handled.
+- A caller `lossDay` is echoed in `ignoredArgs`, never used; a caller `reportedDay` is
+  validated (must equal the current day) and also echoed. Both claim paths derive
+  `noticeMet` from state.
+- `claimNoticeMet` refuses a claim reported before the loss and one older than 30 days;
+  `alreadySettled` short-circuits to false.
+- A late claim returns `CLAIM_DENIED` with `noticeDays: 30` and a named reason.
 
-## Trace notes
+No defect found in this stage.
 
-The reported day is correctly pinned to today, but the loss day is caller-supplied and only bounded to `1..today`. An agent with a real loss 40 days ago can pass `lossDay = today`, and `claimNoticeMet` returns true. The incident/event records already carry authoritative dates that could be used instead. See F68-3.
+Findings: none.

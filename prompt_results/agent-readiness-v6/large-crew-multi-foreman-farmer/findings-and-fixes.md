@@ -1,42 +1,72 @@
-# Findings and fixes
+# Findings and fixes - large crew with multiple foremen
 
-Ranked Critical / High / Medium / Low. Setup: seed 42, current ruleset, "standard diversified farm", 365 days, runtime not re-probed.
+All findings are **source-verified** against the current tree. No dispatcher probe was run
+(runtime not re-probed); the fixed evidence setup would be seed `1`, current ruleset,
+"standard diversified farm", 365 days.
 
-## CRE-01 (High) — Crew economics unproven
-- Evidence class: source-verified absence / historical.
-- File/symbol: `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots`, `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-- Why: The prompt's own notes flag crew economics as unproven. Source proves hands add capacity (`capacity.ts:635`), but nothing proves the added wages/hiring/comp/compliance cost is repaid. No committed fixed-seed 365-day crew artifact exists in this audit.
-- Re-verified: `schedulableCrewSlots` still exists (`capacity.ts:635`) and `scoreFarmRun` (`scoring.ts:1028`); no committed fixed-seed crew artifact was found in the workspace. Disposition: **Needs-runtime** - source cannot settle net-positive crew economics, so the original evidence class is kept.
-- Exact fix: Add a committed fixed-seed (42) 365-day crew fixture that records payroll, hiring, comp, compliance and completed work, and assert `scoreFarmRun` NAV delta is positive for a foreman-led team; publish it in `lat.md/agent-readiness.md`.
-- Positive regression: a seeded run with 2 foremen + 8 hands completes delegated work, settles payroll, and ends with NAV above the solo baseline.
-- Negative regression: a run with the same crew but no delegated work must show NAV below the solo baseline (costs without output).
+Severity scale: Critical (core-loop blocker / state corruption / harness crash / money
+mint), High (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), Medium (partial mechanic, hidden state, material agent friction),
+Low (localized schema/document/helper drift).
 
-## CRE-04 (Medium) — Compliance status hides charged unfiled penalties
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/compliance.ts#get_labour_compliance_status` (data block `:933-955`); markers written at `src/farmbench/engine/finance/payroll-night.ts:35` and `src/farmbench/engine/labour-compliance.ts:406`.
-- Why: Night charges `labour_filing_unfiled:<year>:<id>` penalties and records them in `programsState.applications` / `compliance.obligations`, but the status tool returns only requirements, filings, ppe, allocation, hazard factor and liability previews. An agent polling status cannot see penalties already charged (only `observe-alerts.ts:3227` exposes the markers).
-- Re-verified: `get_labour_compliance_status` data still omits the markers and obligations (`compliance.ts:933-955`); markers are written at `payroll-night.ts:35` and `labour-compliance.ts:406`; `observe-alerts.ts` reads them at `:3228` (original citation `:3227` is off by one). `state.extendedSystems.labourCompliance.obligations` exists (`labour-compliance.ts:105`), so the proposed fix is valid (source-verified).
-- Exact fix: In `get_labour_compliance_status`, add `unfiledMarkers: (state.programsState?.applications ?? []).filter(m => m.startsWith('labour_filing_unfiled:'))` and `obligations: state.extendedSystems?.labourCompliance?.obligations ?? []`.
-- Positive regression: after an overdue unfiled year, status lists the marker and charged cents; filing the requirement clears it.
-- Negative regression: a filed requirement must never appear as an unfiled marker.
+## F-CRE-01 - A foreman can delegate work to any hand, not just their own team
 
-## CRE-L1 (Medium) — Status views truncate delegated tasks to the last 50
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/delegation.ts#delegationView` (`:140`), `src/farmbench/tools/registry/delegation.ts#get_task_queue` (`:151`), `#get_delegation_status` (`:362`).
-- Why: `slice(-50)` keeps only the newest 50 tasks. On a large crew with many completed tickets, older still-open tasks can silently disappear from every status surface, so the owner may miss an unreviewed critical task before Night fails it closed.
-- Exact fix: Filter to non-terminal tasks before slicing, or return all open tasks plus the last 50 terminal ones: `.filter(t => t.status !== 'verified' && t.status !== 'done').concat(terminal.slice(-50))`.
-- Positive regression: 60 tasks where an old open task exists still returns that task.
-- Negative regression: terminal history remains bounded to 50 entries.
-- Re-verified: `delegationView` still slices `-50` (`delegation.ts:140`), `get_task_queue` filters by the requested status and then slices `-50` (`registry/delegation.ts:145-151`), and `get_delegation_status` maps `view.tasks` (`:362-368`) - so all three surfaces share the truncation (source-verified). Fix is valid as written; it should be applied in `delegationView` so every consumer inherits it.
+- **Severity:** Medium (hierarchy is advisory at the point of authority)
+- **Location:** `src/farmbench/engine/delegation.ts:686-779` (`delegateWorkOrder`),
+  `:184-230` (`assignReport`), `:109-129` (`orgChart`).
+- **Why it matters:** the handler checks that the *manager* is a supervisor, that the worker is employed/rested/qualified and that both have spend authority - but never that `managerFor(workerId) === managerId`. A foreman can command another foreman's hands (or another foreman), so the two-team structure the persona is built around is not enforced. There is also no delegation-depth limit.
+- **Fix:** require the hand to be a direct report of the delegating manager (owner exempt), and refuse delegating to a foreman (or cap depth).
+- **Regression scenarios:**
+  - Positive: a foreman delegates a feeding chore to their own hand; the order queues and completes.
+  - Negative: a foreman delegating to another team's hand returns a specific refusal (e.g. `NOT_YOUR_REPORT`).
 
-## Enhancement pass summary
+## F-CRE-02 - `verify_task` silently defaults the reviewer to the task's foreman
 
-Re-derived against current source (no runtime; seed 42 / current ruleset / "standard diversified farm" / 365 days not executed).
+- **Severity:** Medium (owner review can be wrongly refused)
+- **Location:** `src/farmbench/tools/registry/delegation.ts:69-118`
+  (`managerReviewer` / `reviewerId` resolution), `src/farmbench/engine/delegation.ts:225-360`
+  (`verifyTask`).
+- **Why it matters:** when `reviewerId` is omitted, a task managed by a foreman is reviewed *as that foreman*, so an owner call can return `AUTONOMY_POLICY_BLOCKED` or `MANAGER_EXHAUSTED` even though the owner is unconditionally allowed to review. The caller must discover and pass an explicit owner id.
+- **Fix:** default the reviewer to the calling role (owner), or require `reviewerId`; never silently substitute the manager.
+- **Regression scenarios:**
+  - Positive: an owner verifies a foreman-managed task with no policy and no explicit id.
+  - Negative: a foreman without an autonomy grant is still refused.
 
-| Finding | Disposition | Evidence |
-|---|---|---|
-| CRE-01 | Needs-runtime (kept, High) | `capacity.ts:635`, `scoring.ts:1028`; no committed run artifact |
-| CRE-04 | Confirmed (marker read line corrected to `observe-alerts.ts:3228`) | `compliance.ts:933-955`, `payroll-night.ts:35`, `labour-compliance.ts:406`, `:105` |
-| CRE-L1 | Confirmed | `delegation.ts:140`, `registry/delegation.ts:151`, `:362` |
+## F-CRE-03 - `verify_task` treats any outcome string other than "bad" as "ok"
 
-Counts: 2 confirmed, 0 corrected, 0 invalidated, 0 new; 1 needs-runtime (CRE-01). No proposed fix was found to regress another consumer; CRE-L1's fix belongs in the shared `delegationView`.
+- **Severity:** Low (typo verifies work)
+- **Location:** `src/farmbench/tools/registry/delegation.ts:80-82`.
+- **Why it matters:** `outcome` is not validated against the advertised enum, so `"baad"`, `"fail"` or a missing value silently approves.
+- **Fix:** reject anything outside `{ok, bad}` with `VALIDATION_ERROR`.
+- **Regression scenarios:**
+  - Positive: `ok` and `bad` record their outcomes.
+  - Negative: an unknown outcome is refused and changes nothing.
+
+## Prior finding disposition
+
+- **CRE-02** (worker-specific `rest_worker` recovery on `OPERATOR_EXHAUSTED`): **confirmed
+  fixed** - `src/farmbench/tools/registry/delegation.ts:317` returns `rest_worker`, and the
+  tool is registered at `src/farmbench/tools/registry/labor.ts:830`.
+- **CRE-03** (`spanLimit`/`foremanAllowlist` published): **confirmed** - span constants and
+  allowlist are exported (`delegation.ts:35-42`, `:524-550`).
+- **CRE-04** (unfiled penalty markers not surfaced): **invalidated by current source** -
+  the markers are published in `get_labour_compliance_status`
+  (`src/farmbench/tools/registry/compliance.ts:1006-1012`) and in the labour observation
+  (`src/farmbench/engine/observe-alerts.ts:3784-3786`).
+- **CRE-01** (crew economics unproven): **confirmed open** - no fixed-seed crew margin
+  exists; the reference economies are unprofitable.
+
+## Summary
+
+| ID | Severity | Class |
+| --- | --- | --- |
+| F-CRE-01 | Medium | cross-team delegation |
+| F-CRE-02 | Medium | reviewer default |
+| F-CRE-03 | Low | lenient outcome parse |
+
+Counts: Critical 0 · High 0 · Medium 2 · Low 1. Prior CRE-04 invalidated.
+
+## Technical vs economic result
+
+- **Technical support:** the hierarchy, workforce levers, delegation gates, Night fail-closed, payroll penalties and capacity effects are real and persisted. The defects are the unenforced team boundary and the reviewer default.
+- **Economic viability:** **not established**. Crew economics remain unproven (CRE-01): wages are real cash while no run shows the added output covers them.

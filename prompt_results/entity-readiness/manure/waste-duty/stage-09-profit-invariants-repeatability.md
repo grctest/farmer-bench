@@ -1,28 +1,37 @@
 # Stage 9 - Profit, invariants and repeatability
 
-## Verdict: partially functional
+A fixed-seed year must reconcile facility cost, hauling, fees and fines against nutrients returned, and a second season must prove mass balance and due dates persist.
 
-Duty costs and rider premiums post through the balanced ledger and idempotency
-stamps make repeats safe, but the under-charging and one-time rider economics are
-not reconciled, and no 365-day run was executed.
+**Verdict: Partial (source-level); economics not verifiable.**
 
 ## Evidence matrix
 
-| Gate | Subject | Mechanism | Source | Evidence |
-| --- | --- | --- | --- | --- |
-| Settled | duty cost | `chargeWasteDuty` posts utilities debit / cash credit | `waste-system.ts:172-190` | source-verified |
-| Settled | spill liability | fines debit / cash credit | `waste-system.ts:509-531` | source-verified |
-| Settled | rider premium | 10 % of cap, insurance debit / cash credit | `waste-system.ts:857-865`; `registry/manure.ts:792-831` | source-verified |
-| Partial | rider cover | honored in Night tick, ignored in automation inspection | `waste-system.ts:502-508`; `automation.ts:436-443` | source-verified |
-| Not verified | profit | duty costs + fines vs avoided liability | n/a | not re-probed |
+| Gate | Status | Evidence class | Exact source evidence |
+| --- | --- | --- | --- |
+| Mass balance persisted | Pass | source-verified | `src/farmbench/engine/manure-storage.ts:677-690`, baseline `:696` |
+| Charges are once-keyed | Partial | source-verified | Spill and notice fines use once keys (`src/farmbench/engine/waste-system.ts:545`, `618`); `collect_waste` duty has no once key (`src/farmbench/tools/registry/operations.ts:225-230`)
+| Rider liability is bounded | **No** | source-verified | `#pollutionLiabilityCents:902-916` subtracts the full cap on every computation; the persisted rider has no consumed/remaining field (`:919-947`) |
+| Invariants validate the seam | Pass | source-verified | `src/farmbench/engine/state/invariants-waste.ts`; `#assertStateInvariants` in `src/farmbench/engine/state/invariants.ts` |
+| Year-boundary durability | Pass (structural) | source-verified | Waste records and markers are persisted `FarmState`; year-indexed markers isolate seasons (`waste-system.ts:489`, `598`, `695`) |
+| Second-season repeatability | Not evidenced | needs-runtime | No multi-season artifact |
+| Profitability | Not evidenced | needs-runtime | Provisional duty costs; no fixed-seed run |
 
-## Trace
+## Full trace
 
-- The pollution rider is a one-time premium for a persistent cap; there is no
-  renewal or expiry. The cap is also never consumed - it is deducted from every
-  penalty invocation - so one premium buys unbounded aggregate cover -> NEW-02
-  (Medium) in the enhancement pass.
-- `activate_pollution_rider` rejects a second purchase (`ALREADY_ACTIVE`) and
-  requires cash >= premium.
-- Economic viability is **not established**: no fixed-seed 365-day run was
-  executed, and one seed would not establish entity profitability.
+- **Public tool/action:** the full loop `collect_waste`/`contain_spill` -> Night sweep -> status.
+- **Handler:** `operations.ts`, `waste-system.ts`.
+- **Mutation:** waste state, riders, ledger.
+- **Night caller:** `lending-night.ts:171`; automation path.
+- **Observation:** `get_waste_status`, `get_spill_status`, NAV breakdown.
+- **Ledger effect:** duties, fines, rider premium.
+- **Source symbols:** `pollutionLiabilityCents`, `wasteNightLiabilityAccrualCents`, `computeNav`, `scoreFarmRun`.
+- **Evidence class:** source-verified for structure; needs-runtime for profit.
+
+## Analysis
+
+State is durable and markers are year-scoped, so a second season would not corrupt identity. Profit cannot be claimed from source, and the rider defect means the liability side of the economics is not even bounded as intended.
+
+## Stage findings
+
+- **WD-01 (High):** the rider cap is not consumed.
+- **WD-07 (Low):** profitability and repeatability are not evidenced.

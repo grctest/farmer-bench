@@ -1,36 +1,42 @@
-# Potato late blight — stages 1–2: identity/profile and pressure/infection model
+# Stages 1-2 - Identity and pressure model (potato late blight)
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day horizon. Runtime: **not re-probed**.
+Fixed setup: seed 42, `realism_v1`, standard diversified farm, 365-day horizon. Runtime: **not re-probed**. All rows source-verified.
 
-## Stage 1 — Identity and profile
+## Stage 1 - Identity and profile
 
-**Verdict: fully functional (source-verified).** Profile values correct; the first-match potato path is deterministic and favours late blight over the provisional PVY/blackleg entries.
+| Gate | Evidence | Result |
+|---|---|---|
+| Exactly one registry entry | `src/farmbench/engine/pests.ts:422` inside `PEST_PROFILES` (`pests.ts:348`) | Pass |
+| Kind and host | `kind: 'disease'`, `cropIds: ['potato']` (`pests.ts:425-426`) | Pass |
+| Thermal band / threshold | `baseTempC: 7.2`, `upperTempC: 29`, `degreeDayThreshold: 320` (`pests.ts:427-429`) | Pass |
+| Wetness / economics / loss | `leafWetnessThresholdHours: 10`, `actionThreshold: 0.15`, `treatmentCostCentsPerAcre: 4200`, `treatmentEfficacy: 0.7`, `maxYieldLossPct: 0.5` (`pests.ts:430-434`) | Pass |
+| Stage gate | `susceptibleStages: ['vegetative','flowering','grain_fill']` (`pests.ts:435`); `grain_fill` is the documented tuber-bulking alias (`observability.ts:1988`) | Pass (doc drift only, PB-2) |
+| First-match determinism | `profileForCropState` iterates `Object.values(PEST_PROFILES)` in insertion order and replaces only on a strictly greater pressure (`pests.ts:535-559`). `potato_late_blight` is declared at `:422` before `potato_pvy` (`:442`) and `potato_blackleg` (`:457`); all three are disease profiles scored on the same `components.disease`, so the tie keeps late blight. | Pass |
+| Provisional shadowing at emergence | PVY lists `emergence` (`pests.ts:454`); late blight does not, so at emergence a scouting card with `includeProvisional` can name PVY, which never settles | PB-5 |
+| Scouting exposure | `scout_field` (`field-work.ts:698`) -> `pestProfileForCrop` (`field-work-advisory.ts:97`) -> profile; numbers from `pestEpidemiologyAdvice` (`field-work-advisory.ts:116`) | Pass |
 
-| Gate | Evidence | Source symbol | Class |
-|---|---|---|---|
-| Exactly one registry entry | single key `potato_late_blight` | `src/farmbench/engine/pests.ts:422` | source-verified |
-| Kind / host | `kind:'disease'`, `cropIds:['potato']` | `pests.ts:425-426` | source-verified |
-| Temperature band | `baseTempC:7.2`, `upperTempC:29` | `pests.ts:427-428` | source-verified |
-| Degree-days | `degreeDayThreshold:320` | `pests.ts:429` | source-verified |
-| Wetness | `leafWetnessThresholdHours:10` | `pests.ts:430` | source-verified |
-| Economics | `treatmentCostCentsPerAcre:4200`, `treatmentEfficacy:0.7`, `maxYieldLossPct:0.5` | `pests.ts:432-434` | source-verified |
-| Stage gate | `susceptibleStages:['vegetative','flowering','grain_fill']` | `pests.ts:435` | source-verified |
-| Not provisional | no `provisional` flag; PVY/blackleg are provisional and appended after | `pests.ts:422-472` | source-verified |
-| First-match determinism | `profileForCropState` iterates insertion order and replaces only on strictly greater pressure (`pressure > chosenPressure`), so ties keep the earlier (late blight) profile; provisional excluded unless requested | `pests.ts:537-560` | source-verified |
-| Scouting exposes profile | `pestProfileForCrop` (includes provisional) → `profileForCropState` | `field-work-advisory.ts:97-113` | source-verified |
+## Stage 2 - Pressure and infection model
 
-Note (finding PB-5): scouting passes `includeProvisional:true`, so at `emergence` (where late blight is not susceptible but PVY is) the scout can name `potato_pvy` while settlement uses late blight. Not a settlement defect, but a naming mismatch between surfaces.
+The generic math is identical to the shared pest engine:
 
-## Stage 2 — Pressure and infection model
+```
+pestDegreeDaysForDay(base, upper, tMin, tMax)  pests.ts:749
+leafWetnessHours(precip, tMin, tMax, humidity)  pests.ts:777
+diseaseInfectionPressure = thermal * wetness * canopy * (0.6 + 0.4*inoculum)  pests.ts:869
+  thermal = clamp(dd / 320, 0, 1); wetness = clamp((wetHours - 5) / 10, 0, 1)
+```
 
-**Verdict: fully functional for the math (source-verified); but see PB-1 for which model settles.**
+| Check | Evidence | Result |
+|---|---|---|
+| Bounded | `pests.ts:898-901` clamps to 0..1; temperature inputs clamped to the band at `:768-770` | Pass |
+| Seeded | No RNG; seeded weather plus persisted stand state; field hash at `agronomy.ts:887-892` | Pass (deterministic) |
+| Live profile-based infection | `cropWeatherStress` (`crop-zones.ts:1861`) selects the profile at `:1931` and calls `diseaseInfectionPressure` at `:1947` with canopy by stage (`:1850-1858`) | Pass |
+| Live potato-specific pressure | `potatoBlightPressure` (`crop-quality.ts:63-102`) uses a mean-temperature envelope (10-30 °C), `precipMm/4`, stage canopy and rotation. It does **not** use degree days, leaf wetness, `diseaseInfectionPressure` or the profile. | PB-1 |
+| Dew-driven infection | `leafWetnessHours` credits dew (`pests.ts:799-800`), but `potatoBlightPressure` sees only rain (`crop-quality.ts:83`), so a humid rainless canopy gives zero moisture in the cure model | NEW-B |
+| Night persistence | `cropQuality: fieldCropQuality('potato', blightPressure)` written only at Night (`agronomy.ts:1539-1542`) | Pass, but replaces the record (NEW-01) |
 
-| Gate | Evidence | Source symbol | Class |
-|---|---|---|---|
-| Degree-day accrual | base/upper clamp, mean minus base | `pests.ts:749` | source-verified |
-| Leaf wetness | rain `min(24, precip*2.5)`, dew `min(10, max(0,12-tMin)*hum*1.5)` | `pests.ts:797-801` | source-verified |
-| Infection pressure | `thermal*wetness*canopy*(0.6+0.4*inoculum)`, wetness relative to 10 h | `pests.ts:869-902` | source-verified |
-| Weather caller | `cropWeatherStress` | `crop-zones.ts:1617-1658` | source-verified |
-| Bounded / deterministic | clamp 0..1; no RNG in helpers | `pests.ts:898-901` | source-verified |
+Arithmetic illustration (source-derived): 8 mm rain with mean 20 °C gives `potatoBlightPressure = 0.75 * 1 * 1 * canopy` (0.75 at flowering, 0.68 at grain fill); with 0 mm rain the moisture term is 0 and only rotation (< 0.25) survives, regardless of dew hours.
 
-**Second, parallel model.** Potato harvest does not use this infection pressure as its primary driver; it uses `potatoBlightPressure` (`src/farmbench/engine/crop-quality.ts:63`), which computes `(0.75*temperature*moisture + rotation)*canopy` from mean temperature (10–30 °C envelope), `precipMm/4` moisture, stage canopy and prior potato seasons. It does **not** read `PEST_PROFILES.potato_late_blight` (no 320 DD, no 10 h wetness threshold). This is the core structural finding (PB-1).
+## Verdict for stages 1-2
+
+Identity and the generic profile pressure are correct and deterministic; the potato settlement pressure is a second, profile-independent model (PB-1) that ignores dew (NEW-B).

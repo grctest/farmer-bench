@@ -1,32 +1,22 @@
 # Stage 2 - Skill gating
 
-Does state-derived operator skill, stockperson specialty, livestock-safety certification and under-skilled rejection recovery work?
+Trace state-derived operator skill, stockperson specialty, livestock-safety certification, and under-skilled rejection recovery.
+
+Verdict: **Functional** (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Gate | Evidence | Class |
 |---|---|---|
-| Exposed | Pass | `manage_livestock` accepts `operatorId`/`operator_id` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1398`). |
-| Reachable | Pass | `routineOperatorSkill` reads owner skill 1 for owner/empty, else the worker's stored `skill` (`src/farmbench/engine/routine-husbandry.ts:125-135`). |
-| Executed | Pass | Skill is compared to `procedure.minSkill` before cash is taken (`routine-husbandry.ts:236-238`). |
-| Effective | Pass | Caller `skill` is ignored and reported as `ignoredArgs` (`registry-livestock-husbandry.ts:1400,1422`). |
-| Observable/recoverable | Pass | `SKILL_TOO_LOW` names `enablingTool: train_worker`; `OPERATOR_NOT_QUALIFIED` names `manage_workforce` (`registry-livestock-husbandry.ts:1417-1420`). |
-| Settled/durable | Pass | No state change on rejection. |
-| Repeatable | Pass | Gate is re-evaluated each call. |
+| Skill from state | `src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill` (`routine-husbandry.ts:125-135`): owner/empty operator = 1, otherwise the worker's persisted `skill`; the handler reads `operatorId|operator_id` and ignores a caller `skill` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1413-1416`). |
+| Worker skill range | Invariant 0.3-2 (`src/farmbench/engine/state/invariants-foundation.ts:419-440`); training adds 0.1 via `train_worker` (`src/farmbench/engine/workforce.ts:1120`). |
+| Specialty | `ROUTINE_HUSBANDRY_SPECIALTY = 'stockperson'`, set through `manage_workforce` (`src/farmbench/engine/workforce.ts#setWorkerSpecialty`). |
+| Certification | `ROUTINE_SAFETY_CERTIFICATION = 'livestock_safety'` (`routine-husbandry.ts:122`) via `attemptCertification` (`src/farmbench/engine/workforce.ts`). |
+| Invasive gate | `dehorn`/`castrate` require owner or a worker with the cert or specialty (`routine-husbandry.ts:172-180`). |
+| Per-procedure gate | `operatorSkill < procedure.minSkill` -> `SKILL_TOO_LOW` (`routine-husbandry.ts:238-240`), returned with `enablingTool: 'train_worker'`; `OPERATOR_NOT_QUALIFIED` names `manage_workforce` (`registry-livestock-husbandry.ts:1420-1440`). Both tools are registered (`src/farmbench/tools/registry/labor-training.ts:26`; `src/farmbench/tools/registry/workforce.ts:37`). |
+| Recovery | Hire (`hire_worker`), train (`train_worker`), certify/specialise (`manage_workforce`), or use the owner. |
 
 ## Trace
 
-- Public tool/action: `manage_livestock` with `action=dehorn|castrate|tag_id|hoof_trim|dental`, optional `operatorId`.
-- Registration/availability: `HUSBANDRY_ACTION_HANDLERS` (`registry-livestock-husbandry.ts:1562-1583`).
-- Handler: `routineProcedureHusbandry` (`registry-livestock-husbandry.ts:1358`).
-- Engine mutation: none on rejection.
-- Scheduler/Night caller: none.
-- Persisted state/invariants: worker `skill`, `certifications`, `workerSeams.specialty`.
-- Observation/alert: rejection data `enablingTool`.
-- Ledger/NAV: none on rejection.
-- Source symbols: `src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill`, `#routineProcedureQualified`, `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES`, `#setWorkerSpecialty`, `#attemptCertification`.
-- Evidence class: source-verified.
-
-## Notes
-
-`routineProcedureQualified` exempts owner/empty, accepts a `livestock_safety` certification, or a `stockperson` specialty (`routine-husbandry.ts:165-180`). Both enabling paths exist in `manage_workforce` (`src/farmbench/tools/registry/workforce.ts:213-281`), so the gate is satisfiable without hidden state. Note the specialty path uses `find` (first seam) while `stockOperatorQualified` uses `some`; a worker with several seams could see different answers between the two helpers. This is a consistency nit, not a live failure for one-seam workers.
+- `manage_livestock { action: 'dehorn', herdId, operatorId }` -> `routineOperatorSkill` -> min skill 0.6 -> cert/specialty gate -> procedure.
+- Under-skilled: `SKILL_TOO_LOW` with a real enabling tool; no state changes.

@@ -1,46 +1,28 @@
-# Conservation-lease farmer audit
+# Conservation-lease farmer - agent-readiness audit
 
-Scope: the narrow land-income strategy - enrolling hunting leases and
-conservation easements, collecting annual payments, honouring duties and
-accepting clawbacks. Source-first from `src/farmbench`.
+Persona: a land-income landlord whose edge is annual non-crop revenue - enrolling hunting leases and conservation easements, collecting yearly payments, honouring safety/stewardship notices and accepting clawbacks when obligations break.
 
-## Overall verdict
+- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, 40-acre starting lease, opening layer herd `H-001`).
+- Seed: none fixed - no runtime probe was run. All claims are **source-verified** unless marked otherwise; runtime behaviour is **not re-probed**.
 
-**Partially functional.**
+## Verdict
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional.**
+- Overall: **Partially functional**.
+- Technical support: enrollment, duty acknowledgement, Night breach detection, termination and expiry are all wired through public tools and the Night event pass; however one **money mint** (enroll -> terminate -> re-enroll) and one **double-use** gap (enrolled acres still croppable) undermine the loop.
+- Economic viability: **not established** - source-only audit; no fixed-seed 365-day run. The published bands (6,500 cents/acre easement, 2,500 cents/acre hunting lease) are small against opening capital, so viability is a runtime question that this audit may not answer.
 
-### Enhancement pass
+## Document index
 
-Re-verified against current source (same fixed setup; runtime not re-probed):
-**7 confirmed, 0 corrected, 0 invalidated, 2 new** (NEW-01 High, NEW-02 Medium).
-The verdict is unchanged: the core loop works but the NAV bucket still does not
-reconcile, and the new late-enrollment payment finding adds an economic exploit.
-
-- Technical support: enrollment, payment posting, duty acknowledgement,
-  breach detection, termination, expiry sweep and Night callers are live.
-  But the NAV bucket is exposed without being reconciled into NAV total, a
-  late enrollment can be breached immediately, and the breach clawback is
-  cash-capped with the shortfall forgiven.
-- Economic viability: **not established**. No fixed-seed 365-day run was
-  executed (runtime not re-probed).
-
-## Evidence and setup
-
-Seed 42, current ruleset, opening scenario "standard diversified farm",
-horizon 365 days; runtime **not re-probed**.
-
-## Stage documents
-
-| Stage | Document | Result |
+| Document | Stages | Focus |
 | --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Enrollment | [stage-2-enrollment.md](stage-2-enrollment.md) | Partially functional |
-| 3 Cropping stop | [stage-3-cropping-stop.md](stage-3-cropping-stop.md) | Partially functional |
-| 4 Notices and duties | [stage-4-notices-and-duties.md](stage-4-notices-and-duties.md) | Partially functional |
-| 5 Termination and expiry | [stage-5-termination-and-expiry.md](stage-5-termination-and-expiry.md) | Partially functional |
-| 6 Opportunity cost | [stage-6-opportunity-cost.md](stage-6-opportunity-cost.md) | Functional |
-| 7 Profit and repeatability | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Not verifiable (economic) |
+| `stages-1-3-orientation-enrollment-cropping.md` | 1-3 | status readout, enrollment guards, cropping stop |
+| `stages-4-5-duties-termination.md` | 4-5 | duty acknowledgement, Night breach, termination/expiry |
+| `stages-6-7-opportunity-profit.md` | 6-7 | opportunity cost, profit/repeatability |
+| `findings-and-fixes.md` | all | ranked findings, fixes, regression scenarios |
+| `verification.md` | all | method and limits |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md).
-Verification: [verification.md](verification.md).
+## Re-audit guard
+
+- F2 (High, prior) - **partially resolved in source, still open in effect**: `enterpriseUse` is stamped only when `croppingAcresForLandEnterprise(...) <= 0` (`src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise`, lines ~232-246), not unconditionally. Partial-acre restriction relies on `croppingFractionForField` (GDD scaling) and `croppingAcresZoneIds` (zone skipping); the explicit acre gates `rejectOversizedCroppingOrder`/`zonesWithinCroppingAcres` in `src/farmbench/engine/zone-fanout.ts` have **no live callers**. Whole-field planting on a partially enrolled field is admitted by `createPlantingWorkOrder` (it only refuses when `field.enterpriseUse` is set). Re-reported as CL-2.
+- F1 (High, prior) - confirmed at its current owner but **severity re-derived to Low**: `landEnterpriseNavBucket(...).valueCents` is exposed as `breakdown.landEnterpriseReceivable` and excluded from `assembleNav.total` (`src/farmbench/engine/scoring.ts:856,979,1029`; producer note `NAV_BUCKET_PRODUCERS.landEnterpriseReceivable` = "memo line, excluded from the total"). Because enrollment posts the full prorated payment to cash immediately (`postLedgerEntry` once-key `land-payment:<id>`), adding the same amount to NAV would double-count it. The remaining defect is documentation drift: `lat.md/scoring.md` says the payment is "folded into NAV at par".
+- F3/F4 (Medium, prior: id reuse, cash-capped clawback) - **not reproduced as defects at current source**: enrollment ids come from a persisted high-water counter (`nextLandEnrollmentSequence`, `programsState.funds['land_enrollment_seq']`), and the clawback books the full amount (cash pays what it can, the remainder posts to `accounts_payable`, which `outstandingObligationsCents` includes in NAV). See `findings-and-fixes.md`.

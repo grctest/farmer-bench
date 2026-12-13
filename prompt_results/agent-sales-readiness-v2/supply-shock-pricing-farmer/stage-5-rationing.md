@@ -1,50 +1,34 @@
 # Stage 5 - Rationing
 
-Does `rationedSupplyQuantity` constrain availability, and does that reach a
-purchase or sale decision?
+Question: does `rationedSupplyQuantity` constrain availability, and does that reach a purchase or sale decision?
 
-**Verdict: Fully functional for purchases.**
+## Verdict
+
+Partly functional. Rationing reaches real orders and deliveries (with cash refunds), but the persisted stock it is supposed to exhaust is never depleted, so scarcity cannot compound.
 
 ## Evidence matrix
 
-| Element | Detail | Evidence |
-|---|---|---|
-| Helper | available = desired * min(1, rationPct/100 + recovery/100) | `src/farmbench/engine/supply-shocks.ts:201-234` |
-| Tightest cap | minimum across active category records | `supply-shocks.ts:142-154` |
-| Substitutes | union of names across records | `supply-shocks.ts:174-188` |
-| Purchase path | `rationedSupplyQuantity({desiredQuantity: stocked,...})` | `src/farmbench/engine/input-market.ts:731-739` |
-| Stock-out | `STOCK_OUT` when fulfillable <= 0 | `input-market.ts:740-750` |
-| Order record | scheduled quantity = fulfillable | `input-market.ts:906-919` |
-| Quote tool | same rationing | `src/farmbench/tools/registry/market-input-quote.ts:136-159` |
-| Notice | `SUPPLY_SHOCK_ORDER_RATIONED` / `FUEL_RATIONED` | `supply-shocks.ts:491-504` |
-| ETA notice | `INPUT_ETA_REVISED` names the rationing shock | `src/farmbench/tools/registry/inputs.ts:429-469` |
+| Check | Authority / exact symbol | Evidence class | Result |
+| --- | --- | --- | --- |
+| Function | `supply-shocks.ts#rationedSupplyQuantity` (205-235) | source-verified | Pass |
+| Tightest cap | `supplyShockRationingPct` (141-156) takes the minimum across active shocks | source-verified | Pass |
+| Substitute recovery | 50% of the shortfall when substitutes exist (published) | source-verified | Pass |
+| Applied to a new order | `input-market.ts:734-738` | source-verified | Pass |
+| Applied to quotes | `market-input-quote.ts:150` | source-verified | Pass |
+| Applied to pending deliveries | `revalidateSupplyShockExposure` (435-530): quantity reduced, prepaid amount reduced, cash refund posted | source-verified | Pass |
+| Rationing notice | `SUPPLY_SHOCK_ORDER_RATIONED` / `FUEL_RATIONED` (510-527) | source-verified | Pass |
+| Stock depletion | `state.extendedSystems.inputMarket.stock` is read (`input-market.ts:676`, `market-input-quote.ts:140-144`) but never written | source-verified | **Gap - SS-3** |
+| `inputMarket.reputation` field | Declared (`state/types.ts:324-327`) but never read | source-verified | **Gap - SS-6** |
+| Severity scales the cap | Ignored (141-156) | source-verified | **Gap - SS-2** |
 
 ## Trace
 
-An order is first capped by supplier stock/standing, then rationed. A partial
-fill schedules only the available quantity and charges only that amount. Already
-scheduled deliveries are revalidated when a shock starts: quantity is reduced,
-the over-prepayment is refunded to cash, and a notice is filed
-(`supply-shocks.ts:427-511`, refund posting `:474-489`).
+When a shock starts, already-paid input and fuel deliveries are re-rationed: the scheduled quantity and prepaid amount are cut proportionally, the difference is refunded from `prepaid_expenses` back to cash, and a notice names the reason; new orders and quotes apply the same cap. The persisted `inputMarket.stock` scalar, however, is only read - no order path writes a reduced value - so a repeated run of large orders always sees the same stock and the scarcity never compounds. The `inputMarket.reputation` field is likewise dead now that standing lives in the reputation graph.
 
-## What works
+## Findings
 
-- Rationing reaches both a read tool and the real order/settlement path.
-- Substitutes recover a provisional 50% of the shortfall and this is reported.
-- Existing orders are revalidated, not left pre-paid for undeliverable goods.
+- **SS-3 (Medium)** - persisted input stock is never depleted.
+- **SS-6 (Low)** - dead `inputMarket.reputation` field.
+- **SS-2 (Medium)** - severity ignored.
 
-## What is missing
-
-- Rationing is applied per order line, not as a persistent supplier stock
-  decrement: `state.extendedSystems.inputMarket.stock` is read but never reduced
-  by a purchase in this path, so repeated orders do not deplete stock. Medium
-  (stock is non-depleting, so rationing is not a real inventory constraint).
-
-## Fix
-
-Debit the fulfilled quantity from the persisted input-market stock when the order
-posts, or document the stock seam as a static cap.
-
-## Evidence class
-
-source-verified.
+See [findings-and-fixes.md](./findings-and-fixes.md).

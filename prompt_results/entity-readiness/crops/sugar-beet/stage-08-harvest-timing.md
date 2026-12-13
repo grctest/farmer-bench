@@ -1,49 +1,40 @@
-# Stage 08 - Harvest timing: right, too early, too late (sugar beet)
+# Stage 8 - Harvest timing: right, too early, too late
 
-**Stage question:** Does the Sep 20-Nov 15 window price early (low sucrose, high tare, immature roots) and late (freeze, rot, breakage, mud) lifts, is root moisture consumed on a root-grade path, and does a frost-before-completion forecast change the decision rather than only appear as a notice?
+**Stage verdict: Fully functional (source-verified) on the whole-field path.**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-**Evidence class:** source-verified. Runtime: not re-probed.
+## Intended reality
 
-## Seven gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | `get_field_status`, `harvest_field`. |
-| Reachable | Pass | source-verified | Machine + mature crop. |
-| Executed | Pass | source-verified | Harvest settles. |
-| Effective | Pass | source-verified | Delay/water move sugar/tare. |
-| Observable & recoverable | Pass | source-verified | Sugar quality projection; frost gate. |
-| Settled & durable | Pass | source-verified | Grade/shear persists on lot. |
-| Repeatable & economical | Partial | source-verified | No executed season. |
+The harvest window is Sep 20-Nov 15 with 75% root moisture and a 10-30 day clamp holding life under frost
+protection. Too early means low sucrose, high tare and immature roots; too late means freeze injury, rot,
+breakage and mud. The moisture helpers must be consumed where a root-grade path applies, sugar 11-21% and
+tare 4-20% must be published before the agent books the lifter, and a forecast showing frost before
+completion must change the decision, not just appear as a notice.
 
 ## Evidence matrix
 
-- Window Sep 20-Nov 15: `sugar_beet.json:42-52`.
-- Root moisture: `harvest-moisture.ts#estimateFieldHarvestMoisturePct`; catalog root profile 75%.
-- Moisture discount: `harvest.ts#moistureDiscountCents`.
-- Quality vs delay/water/N: `sugarBeetQuality` (`crop-quality.ts:320-352`) - sugar falls `0.05/day` after 14 delayed days, tare rises `0.15/day` after 10.
-- Clamp holding window 240-720 h: `grain-handling.json`; `rootHoldingDays('sugar_beet')` = 20.
-- Frost gate: `weather.ts#frostHarvestGate`; `water-rights.ts#frostHarvestGateForField`.
-- Early/low-sugar grade: `sugarBeetGradeForMeasuredQuality` (US No.1 >=16% sugar, <=10% tare; US No.2 >=14%/14%).
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Harvest window | `catalog/data/crops/sugar_beet.json` (Sep 20-Nov 15) | source-verified |
+| Clamp holding life | `catalog/data/grain-handling.json` sugar beet (240-720 h); `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (20 d), `#sugarBeetStorability` (`curingDays`) | source-verified |
+| No grain-moisture mispricing | `src/farmbench/engine/crop-completion.ts#estimateHarvestMoisture` returns null for non-grain/oilseed/hay/produce classes, so the grain ladder is skipped | source-verified |
+| Moisture helpers live | `harvest-moisture.ts#moistureCoupledHarvestLossPct`; `harvest.ts#drydownMoisture`, `#moistureDiscountCents` (settlement preview / elevator) | source-verified |
+| Quality published pre-harvest | `getFieldStatus` `sugarBeetQuality` | source-verified |
+| Frost gate changes the decision | `src/farmbench/engine/weather.ts#frostHarvestGate` called at harvest booking (`src/farmbench/tools/registry-work-order-harvest.ts`), requires an override for sugar beet | source-verified |
+| Early / late quality | `crop-quality.ts#sugarBeetQuality` (`daysDelayed` raises tare and lowers sugar), `#sugarBeetStorability` | source-verified |
 
 ## End-to-end trace
 
-1. **Tool** - `harvest_field`.
-2. **Schema** - field/machine/settings.
-3. **Handler** - `createHarvestWorkOrder`.
-4. **Engine mutation** - harvest overlay sugar/tare -> grade/value/quantity.
-5. **Scheduler/Night** - activation binds lifter.
-6. **Observation** - sugar quality, frost gate.
-7. **Ledger/NAV** - harvest costs; lot value.
-8. **Invariants** - unit/quantity/value safe integers.
+- **Public tool/action:** `harvest_field` (requires `beet_defoliator_lifter`), `get_field_status`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`; root-crop machine gate; frost override.
+- **Handler:** `createHarvestWorkOrder` -> `applyHarvestCompletion`.
+- **Engine mutation:** stand retired; lot minted (`t`, grade, `storageQuality` with sugar/tare/storability).
+- **Scheduler/Night caller:** scheduler completion; agronomy Night clamp decay.
+- **Persisted state/invariants:** lot quality, harvest report, plow marker.
+- **Observation/alert:** sugar/tare projection, frost gate.
+- **Ledger/NAV settlement:** harvest cost; lot value.
 
-## Source-verified specifics
+## Discrepancies
 
-- Quantity shrinks by tare: `quantityFactor = 1 - sugar.tarePct/100` (`crop-quality.ts:966`), so soil on roots is directly deducted.
-- Sugar beet value factor ranges 0.75-1.2 from sugar/tare (`crop-quality.ts:297-308`).
-- `lifterBreakagePct` is recorded in the harvest report for sugar beet (`crop-completion-harvest.ts:1150` area), and a non-scoped lifter adds 6 tare points.
-
-## Gaps
-
-- No probe that a frost forecast blocks or changes the harvest. Source has the gate; whether the *decision* changes is behavioural and unproven.
-- No drydown forecast field located for sugar beet.
+- **SGB-07 (Low):** the 10-30 day clamp window is averaged to 20 days.
+- **SGB-06 (Low):** no bolting response.

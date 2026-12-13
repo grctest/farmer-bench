@@ -1,68 +1,64 @@
-# Verification - logistics driver
+# Verification
 
-## Evidence setup
+Audit type: source-only, unattended. No app run, dispatcher probe, test suite, full check chain or
+live model provider was executed. Runtime behaviour is **not re-probed**.
 
-- Seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days.
-- Runtime **not re-probed** (no harness run authorized; `bun test`, check chain, provider and lat
-  CLI forbidden by the audit brief).
+## Fixed evidence setup
 
-## Verified from source
+- Seed 42, current ruleset (`realism_v1`), canonical `standard` opening, 365-day horizon.
+- Persona: an AI agent hiring logistics drivers to move grain from bin to buyer.
 
-- `logistics` role and its distinct `1700-3000` c/hr band; out-of-band wage rejection.
-- Skill floor (`HAUL_MIN_SKILL = 0.5`), `cdlGateForHaul`, and the 150-mile farm exemption.
-- 25-short-ton payload, 80,000 lb GVW, Feb-Apr 15,000 lb axle limit, with specific codes.
-- Elevator queue throughput/idle cost and its settlement posting; 5 L fuel reserve alert.
-- Per-diem is absent from `src/` (not simulated, no hidden line).
-- Payroll once, comp premium, injury/quit, haul review, observation of CDL/exemption/queued hauls.
+## Evidence classes used
 
-## Not verified
+| Class | Use here |
+|---|---|
+| source-verified | every finding and trace |
+| committed-artifact | none relied on; the previous run was replaced |
+| runtime-probed | none |
+| historical | the prompt's "resolved" list, re-checked |
 
-- Any 365-day run, driver profitability, second-season persistence.
-- CONTRACTOR hauling economics (out of scope and deliberately not merged).
-- Generated fallback schema parity for logistics-domain tools (minified JSON table not
-  inspectable without a shell) - unconfirmed, not found missing.
+## Prompt caveat re-check
 
-## Enhancement pass
+- Per-role wage bands: `ROLE_WAGE_BAND` (labour-management.ts:139-145) - true.
+- Overtime multiplier: catalog `owner_operator.overtime_multiplier` - true.
+- `orderHours = 0` at Night: labor-system.ts:774 - true.
+- Certification gates: spray certs and the CDL gate exist - true, but the CDL branch is
+  unreachable (LOG-02).
+- `MAX_SPEND_AUTHORITY_CENTS`: workforce.ts:68 - present.
+- `regulatorStandingView`, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`: not re-audited here.
+- `workWindowGateForOrder`: used by the labour Night pass (labor-system.ts:590-598).
 
-Re-verified against current source (fixed setup unchanged: seed 42, current ruleset, "standard
-diversified farm", 365 days; runtime not re-probed):
+## Documents read
 
-- LG-01: `SPECIALTY_FOR_OPERATION.haul/transport_machine = 'machine_operator'`
-  (`scheduler/index.ts:249-250`) and the specialty refusal at `:344-358`. **Confirmed.**
-- LG-02: `DEFAULT_BUSHEL_WEIGHT_LB = 56` is used at `scheduler/index.ts:452`, `crop-haul.ts:407,416`,
-  `registry-work-order-activation.ts:590,594` and `observe-views.ts:3006`, while `elevator.ts:42`
-  documents 60 lb/bu for soybeans. **Confirmed, scope corrected.**
-- LG-03: `AXLE_FROST_LIMIT` (`scheduler/index.ts:471`) vs `SPRING_FROST_AXLE_LIMIT`
-  (`crop-haul.ts:436`). **Confirmed.**
-- LG-04: owner fallback at `logistics.ts:1144-1146`. **Confirmed.**
-- The previously unverified 5 L reserve question is now settled from source:
-  `scheduler/machine-capability.ts:285-300` returns `FUEL_EMPTY` at `tank <= FUEL_TANK_RESERVE_L`
-  before binding. The stage-2 "floor/alert only" claim was corrected.
+`lat.md/machinery-labor.md`, `scheduler.md`, `simulation.md`, `core-primitives.md`,
+`state-model.md`, `invariants.md`, `livestock.md`, `nutrient-herd-detail.md` (the last two for the
+shared labour/herd section), plus the README/CHANGELOG. The remaining topic pages
+(`crop-operations.md`, `marketing-channels.md`, `events-markets.md`, `land-water.md`,
+`spatial-realism.md`, `compliance-trade.md`, `finance*.md`, `tool-*.md`, `tools.md`,
+`catalog-domains.md`, `glossary.md`) were not read in full; current behaviour was re-derived from
+source, which is authoritative. `agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md` and `navigation.md` are absent in this checkout - a
+documentation-availability limitation, not a source finding.
 
-What could not be re-verified: runtime behaviour of any dispatch path, a 365-day economics run,
-second-season persistence, and the generated fallback schemas (minified JSON not readable without a
-shell). Queries used: `FUEL_TANK_RESERVE_L`, `DEFAULT_BUSHEL_WEIGHT_LB`, `haulComplianceVerdict`,
-`haulLoadGate`, `machineCapabilityVerdict`, `SPECIALTY_FOR_OPERATION`, `cdlGateForHaul`,
-`machineServiceOverdue`, plus direct reads of `scheduler/index.ts`, `scheduler/machine-capability.ts`,
-`crop-haul.ts`, `elevator.ts`, `registry-work-order-activation.ts`, `tools/registry/logistics.ts`
-and `observe-views.ts`.
+## Source files read
 
-Evidence-class summary for this pass: source-verified - 3 confirmed, 1 corrected, 0 invalidated,
-0 new; no committed-artifact, runtime-probed or historical claims relied on.
+`engine/labor.ts`, `labor-system.ts`, `labour-management.ts`, `workforce.ts`, `task-assignments.ts`,
+`scheduler/index.ts`, `scheduler/capacity.ts`, `safety.ts`, `calibrated-livestock.ts`,
+`crop-haul.ts`, `elevator.ts`, `machinery.ts`, `machinery-system.ts`, `storage-logistics.ts`,
+`delegation.ts`, `worker-performance.ts`, `crew-morale.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`,
+`observe.ts`, `observe-views.ts`, `state/invariants.ts`, `state/invariants-foundation.ts`,
+`state/foundation-seams.ts`, `tools/registry/labor.ts`, `labor-payroll.ts`,
+`labor-performance.ts`, `workforce.ts`, `delegation.ts`, `logistics.ts`,
+`markets-tool-sell-spot.ts`, `registry-work-orders.ts`, `registry-work-order-activation.ts`,
+`catalog/data/labour/labour.json`, `catalog/data/equipment.json`, `core/units.ts`.
 
-## Queries used
+## Environment limitations
 
-- `grep`: `cdlGateForHaul|FARM_CDL_EXEMPT_MILES|HAUL_MIN_SKILL|payload_tons|grossVehicleWeightLb|axleLimitLb`,
-  `queueIdleCostCents|elevatorQueueCost|FUEL_TANK_RESERVE_L|perDiem|per_diem|per-diem`,
-  `haulComplianceVerdict|haulLoadGate`, `specialty|assignees|intervalDays`.
-- `glob`: registry and engine TypeScript lists, labour catalogue JSON.
-- `lat_search` returned no results, so docs were read directly (`lat.md/scheduler.md`,
-  `lat.md/machinery-labor.md`, `lat.md/core-primitives.md`-adjacent source comments,
-  `lat.md/spatial-realism.md` references) alongside source.
+- No EIO encountered; no path skipped.
+- `lat check` not run (batch rules forbid the full check chain).
+- No fixed-seed season run; economic viability not demonstrated.
 
-## Evidence-class summary
+## Method limits
 
-- source-verified: all matrix rows and all four findings.
-- committed-artifact: none relied on.
-- runtime-probed: none.
-- historical: none relied on.
+Source-only evidence proves defects and impossibilities (LOG-01's wrong test weight, LOG-02's
+unreachable CDL), not that a dispatcher path succeeds. No opening-scenario variant was compared.

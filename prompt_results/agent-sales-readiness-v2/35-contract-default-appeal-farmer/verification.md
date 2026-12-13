@@ -1,48 +1,41 @@
-# Verification
+# Verification - 35 contract default appeal farmer
 
-## Fixed evidence setup
+## Verdict
 
-- Seed: 42 (audit brief; prompt suggests `--seed 1`).
-- Ruleset: current repository.
-- Opening scenario: "standard diversified farm".
-- Horizon: 365 days.
-- Nothing was executed. No dispatcher probe, harness or model provider.
+**Not reachable end-to-end without injected state** - 1 High, 4 Medium, 2 Low, 0 Critical. All findings are source-verified; none is a runtime observation from this batch.
 
-## Verified (source-verified)
+## Evidence classes used
 
-- Haircut applied on deferred-pay settlement (`marketing-contracts.ts:839-869`); constants at `148`, `156`, `163`.
-- `buyer_default:` has no writer (`rg "buyer_default:"` -> definition `152` and reader `183`/`837` only).
-- Blacklist is appended only in the gated buyer-default branch (`941-945`); consumers `479-491`, `buyer-standing.ts:140`.
-- `recordDefaultReputation` is called on shortfall and on the unreachable buyer branch (`999`, `1364`; `reputation.ts:266-278`).
-- `appeal_contract_default` exists, requires blacklist and evidence, charges 25,000c, restores on grant (`market-channels.ts:218-382`).
-- `file_force_majeure` is not registered; `fileForceMajeureRecord` has no caller (`rg fileForceMajeureRecord|file_force_majeure` -> 1 hit, a string at `market-channels.ts:253`).
-- `SAFETY_INSPECTION_DONE` / `safety_inspection_done:` have no writer.
+| Class | Meaning |
+| --- | --- |
+| Source-verified (chain) | `file.ts#symbol` plus the live-caller chain. |
+| Source-verified (scan) | Single-pass reference scan over `src/**/*.ts`. |
+| Test source | A checked-in test read as evidence of intent, never executed. |
+| Checked-in artifact | `docs/reference/scripted-year-baseline.json`, read as text, not regenerated. |
 
-## Not verified
+## What was read
 
-- Any full-season outcome or probe comparison (harness not run).
+- Design docs: `README.md`; `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md`, `lat.md/finance.md`, `lat.md/scoring.md`.
+- Source: `src/farmbench/engine/marketing-contracts.ts` (full), `src/farmbench/tools/registry/market-channels.ts` (`appeal_contract_default`, `get_market_standing`), `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/buyer-standing.ts`, `src/farmbench/engine/markets.ts` (`sellSpotLot`), `src/farmbench/engine/market-system.ts` (settlement call and delivery misses), `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/quotes.ts` (`get_contract_terms`, `get_contract_settlement`), `src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts`.
+- Tests read as evidence (not run): `tests/unit/engine/p0-contracts-integrity.test.ts`, `tests/unit/engine/markets-lien-buyer-default.test.ts`, `tests/unit/engine/markets-finance.test.ts`, `tests/unit/sales-tails-contracts.test.ts`.
 
-## Queries used
+The non-test `lat.md` corpus is about 1.15 MB; this audit read the focus docs and directly relevant sections of the others and grepped all of them for default/appeal/standing references. No claim depends on an unread document.
 
-`rg` scoped to `src/farmbench`: `settleDueCollections|buyerDefaultKey|recordDefaultReputation|BUYER_DEFAULT_HAIRCUT_PCT|BUYER_DEFAULT_COLLECTION_DELAY_DAYS|BUYER_DEFAULT_COLLECTION_RECOVERY_PCT`; `blacklistedBuyers`; `buyer_default:`; `fileForceMajeureRecord|file_force_majeure`; `SAFETY_INSPECTION|safety_inspection`; `blacklist|BUYER_DEFAULT|forceMajeure|counterpartyStanding|reputation` in `observe*.ts`.
+## What was deliberately not done (batch rules)
 
-## Evidence-class summary
+- No test runner, no single test file.
+- No dispatcher probe, app start or live model provider.
+- No `lat check` or full check chain. `lat search` returned no results (no embedding key configured); direct reads were used.
+- No source, test, catalog, configuration or `lat.md/` edit.
+- No EIO path errors occurred.
 
-| Class | Count |
-|---|---|
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+## Runtime status
 
-## Enhancement pass
+The default-and-appeal loop is **not re-probed** and, per Q35-01, cannot occur in a real run without a marker no production code writes. The unit tests that exercise it inject the marker and were not executed. [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) lists the acceptance criteria for a future probe.
 
-Re-verified against current source: `buyerDefaultKey` writers/readers (`marketing-contracts.ts:151-152`, `183`, `301-313`, `837`, `941-945`), the deferred-payment haircut branch (`834-1000`), collection scheduling and settlement (`163`, `316-364`, `909-929`), blacklist consumers (`479-491`, `buyer-standing.ts:140`), the appeal handler (`market-channels.ts:218-405`), the evidence gate (`marketing-contracts.ts:174-189`), safety inspection (`safety.ts:230-360`; `labor.ts:2099-2214`), force majeure (`marketing-contracts.ts:225-294`; `compliance.ts:750-861`), and observation (`observe-views.ts:1379-1415`).
+## Reproducing the findings without running the game
 
-Corrected: F35-4 (the marker is observable in observation; only collections are hidden; Medium -> Low). Invalidated: F35-2 (`file_force_majeure` and the safety-inspection tools exist and write the evidence). New: NEW-01 (cross-buyer appeal evidence). Confirmed: F35-1, F35-3, F35-5.
-
-Could not be re-verified: any 365-day outcome or dispatcher probe; no probe was authorized (runtime not re-probed).
-
-Queries used in this pass: `buyer_default|buyerDefaultKey`, `fileForceMajeureRecord|file_force_majeure`, `SAFETY_INSPECTION_DONE|safety_inspection_done`, `blacklistedBuyers`, `completeSafetyInspection|scheduleSafetyInspection`, `kind === 'collection'|COLLECTION_PENDING|'collection'`, plus reads of `marketing-contracts.ts`, `market-channels.ts`, `safety.ts`, `compliance.ts`, `labor.ts`, `observe-views.ts` and `obligations-night.ts`.
-
-Evidence-class summary for the pass: source-verified for every material claim; 0 committed-artifact, 0 runtime-probed, 0 historical.
+1. Scan `src/**/*.ts` for `buyer_default` writes: only readers, the clear helper and the key builder exist (Q35-01).
+2. Read the due-payment branch (`marketing-contracts.ts:840-1021`) and `settleDueCollections` (`:323-371`).
+3. Read `appeal_contract_default` (`market-channels.ts:263-436`), especially the hardcoded `granted` and the fee.
+4. Read `buyerStandingBlock` (`buyer-standing.ts:130-176`) and `restoreDefaultReputation` (`marketing-contracts.ts:195-225`).

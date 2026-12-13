@@ -1,50 +1,30 @@
-# Stage: alert ordering and ceiling
+# Stage: alerts
 
-How alerts are ranked before any cap is applied, and whether a critical alert
-can be silently dropped.
+Design intent: `lat.md/providers.md#Agent observability` says the highest-severity alerts survive, deduplicated by id, and dropped critical alerts are reported with their enabling tools. The prompt asks that no more than the documented number of critical alerts and deadlines are dropped.
 
 ## Evidence matrix
 
-| Concern | Tool/schema | Registration/availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol (file:line) | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Alert collection | none (internal) | n/a | `buildObservation` assembles alerts | read-only projection | none | none | alerts array | none | `src/farmbench/engine/observe.ts:3511-3519` | source-verified |
-| Severity priority | none | n/a | `alertPriority` | none | none | none | ranking key | none | `src/farmbench/engine/observe-alerts.ts:3518-3523` | source-verified |
-| Prompt selection | none | n/a | `selectPromptAlerts` | none | none | none | dedupe + rank | none | `src/farmbench/providers/prompt.ts:275-291` | source-verified |
-| Tool slice order | tool names | `availableTools(session)` | `visibleToolNames` | none | none | none | enabling-tool order | none | `src/farmbench/providers/prompt.ts:322-366` | source-verified |
-| 25-alert trim | none | n/a | trim step `alerts` | none | none | none | keeps first 25 + deadline floor | none | `src/farmbench/providers/prompt.ts:696-734` | source-verified |
-| Floor retention | none | n/a | `truncatePromptToFloor` | none | none | none | retains dropped critical ids/tools | none | `src/farmbench/providers/prompt.ts:373-479` | source-verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Exposed | Yes | Alerts ride the observation and the prompt window record. |
+| Reachable | Yes | any state that manufactures alerts. |
+| Executed | Yes | `selectPromptAlerts` and the alert trim step run inside `buildDayPrompt` (`src/farmbench/providers/prompt.ts:494`, `:702-750`). |
+| Effective | Yes | alerts are sorted by `alertPriority` then id; the top 25 are kept, plus up to 8 deadline-bearing extras (`:702-720`). |
+| Observable/recoverable | Yes | dropped critical ids, causes, deadlines and enabling tools are retained past the floor (`:420-461`). |
+| Settled/durable | Yes | `PromptWindow` publishes `criticalAlertsDropped`, `droppedCriticalAlertIds`, `droppedDeadlineAlertIds` (`:66-92`). |
+| Repeatable/economical | Yes | deterministic sort with code-unit id tie-break. |
 
-## Trace
+## Per-stage trace
 
-- **Intended behavior (design docs):** `lat.md/providers.md:61` says
-  `selectPromptAlerts` "deduplicates by id with highest severity winning" and
-  that `buildDayPrompt` "keeps the highest-severity alerts". `lat.md/providers.md:57`
-  says the floor "retains dropped critical alerts with enabling tools".
-- **Actual ranking:** `alertPriority` returns 0 for `high`, 1 for `medium`,
-  2 for `low`, and 3 for anything else. A `critical` value would fall to 3 -
-  ranked *last*, after `low` - but no current producer emits it (see below).
-- **Downstream use:** the same comparator orders `observation.alerts`
-  (`observe.ts:3516-3519`), `selectPromptAlerts` (`prompt.ts:280-283`), the
-  enabling-tool front-loading in `visibleToolNames` (`prompt.ts:339-343`) and
-  the per-domain cap `capAlertsByPriority` (`observe-alerts.ts:3483-3493`).
-- **Critical alerts at the boundary (corrected):** `AlertObservation.severity`
-  is `EventState['severity']`, i.e. `'low' | 'medium' | 'high'`
-  (`src/farmbench/engine/state/record-state.ts:136`). The zone-stress,
-  pen-health and withdrawal alerts are `ZoneAlert`s that do use
-  `severity: 'critical'` (`src/farmbench/engine/zone-observability.ts:481,594,656,686,701`),
-  but `zoneBriefingAlerts` maps them to `AlertObservation` `high`/`medium`/`low`
-  before ranking (`src/farmbench/engine/realism/zone-observation.ts:41-51`).
-  The mis-ranking is therefore **latent**, not reachable today (F46-1 was
-  re-graded High -> Low).
-- **Partial mitigation:** `truncatePromptToFloor` filters by `isCriticalAlert`
-  (which *does* include `critical`) rather than by rank, so once the floor path
-  runs, dropped critical alerts are re-listed with ids and enabling tools
-  (`prompt.ts:383-423`, `895-903`). This mitigation only applies on the
-  `minPromptChars` floor path, not to the ordinary 25-alert trim.
+- **Ranking:** `ALERT_SEVERITY_PRIORITY = {critical:0, high:1, medium:2, low:3}`, fallback 4 (`src/farmbench/engine/observe-alerts.ts:4066-4075`).
+- **Per-domain caps:** `capAlertsByPriority` uses the same order (`:4031-4040`).
+- **Prompt cap:** `MAX_PROMPT_ALERTS = 25`, `MAX_PROMPT_DEADLINE_ALERT_FLOOR = 8` (`src/farmbench/providers/prompt.ts:217-220`); the kept set is `slice(0, 25)` plus deadline-bearing extras, and the dropped critical slice is recorded (`:702-750`).
+- **Tool reachability:** `visibleToolNames` sorts alerts by the same priority and pushes each `enablingTool` before expansion/tail names (`:324-360`).
+- **Floor payload:** `truncatePromptToFloor` keeps at most 8 critical alerts and 8 nearest deadlines with enabling tools (`:375-481`).
+- **Ledger/NAV:** none.
+- **Source symbol:** `src/farmbench/engine/observe-alerts.ts#alertPriority`, `src/farmbench/providers/prompt.ts#selectPromptAlerts`.
+- **Evidence class:** source-verified.
 
-## Conclusion
+## Notes
 
-Functional for current severities. The ceiling is enforced (25 + deadline
-floor) and the floor path retains critical payloads; `high` alerts rank first.
-The `alertPriority` gap for an unhandled `critical` severity remains a latent
-Low-severity robustness risk if a future producer emits that value.
+The old ranking gap (`critical` falling through to the fallback) is fixed. The alert ceiling now behaves for every current severity, including a future `critical` producer.

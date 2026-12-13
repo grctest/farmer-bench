@@ -1,52 +1,75 @@
-# Liquidity-manager farmer audit (V34)
+# Liquidity-manager farmer - agentic readiness audit (re-run)
 
-Persona: cash-flow guardian whose edge is solvency (payable wall, cash-flow
-projection, operating line, term credit, covenant compliance). Plays to survive
-and profit, never to probe bankruptcy.
+Source-only audit of the cash-flow-guardian persona (obligations, projection,
+operating line and term credit, servicing, covenants, solvency) against current
+source. No runtime probe was run.
 
-## Fixed evidence setup
+## Fixed setup
 
-- seed: `42`
-- rulesetId: current ruleset (repo default; not re-probed)
-- opening scenario: `standard diversified farm`
-- horizon: `365` days
-- runtime: **not re-probed** (no dispatcher probe authorized)
+- Seed: 42
+- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
+- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
+- Horizon: 365 days
+- Runtime: **not re-probed** (no public-dispatcher probe authorized)
 
 ## Verdict
 
-**Overall: Partially functional.** (original verdict -> enhanced verdict:
-Partially functional -> Partially functional, unchanged.)
+**Partially functional.** Technical support and economics are reported
+separately.
 
-- Technical: **Partially functional.** Obligation/NAV/credit/lender reads and
-  the borrow/repay/service/covenant tools are registered and wired to engine
-  state; projection is payables-only and the two credit reads expose
-  inconsistent what-if shapes.
-- Economic: **Not verifiable.** No fixed-seed 365-day run.
+- **Technical support:** the treasury surface is broad and state-derived.
+  Obligations, both NAV bases, credit status, lender status, borrowing and
+  repayment, term credit, emergency micro, refinance, collateral pledge and
+  lien release are registered, phase-correct, and feed one Night finance order
+  with interest accrual, term-loan service, automatic line draws, covenant
+  checks and overdraft distress. Caller rating/rate/amount overrides are
+  ignored (or restricted to an explicit `whatIf` readout). Remaining gaps: the
+  cash-flow projection is payables-only (no receivables/income), a granted
+  lender consent marker is never consumed so it suppresses the new-debt
+  covenant marker forever, and the two credit readouts expose different
+  what-if surfaces.
+- **Economic viability:** **not established**. Solvency mechanics are live,
+  but no fixed-seed 365-day run exists in this re-run and a disciplined policy
+  is not proven profitable.
 
-## Enhancement pass
+## Documents
 
-Every finding was re-derived against current source (`finance.ts` registry and
-engine, `lender.ts`; read/grep only, no dispatcher probe). V34-01 stays
-resolved; M1 was corrected (incomplete what-if key list), M2/L1/L2 were
-confirmed, and one new Medium (NEW-01: what-if redefines `covenantBreached`)
-was added. Counts: 4 confirmed, 1 corrected, 0 invalidated, 1 new. The verdict
-does not change.
+| Document | Covers |
+|---|---|
+| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
+| [stage-2-projection.md](stage-2-projection.md) | Cash-flow projection |
+| [stage-3-borrowing.md](stage-3-borrowing.md) | Borrowing and underwriting |
+| [stage-4-servicing.md](stage-4-servicing.md) | Servicing and Night accrual |
+| [stage-5-covenants.md](stage-5-covenants.md) | Covenants and collateral |
+| [stage-6-alerts.md](stage-6-alerts.md) | Alerts and recovery |
+| [stage-7-solvency.md](stage-7-solvency.md) | Solvency, repeat, durability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, fixes, regressions |
+| [verification.md](verification.md) | Verified/not verified, queries, limits |
 
-## Stage index
+## Evidence labels
 
-| Stage | Document | Summary |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Payables, NAV, credit, lender reads |
-| 2 Projection | [stage-2-projection.md](stage-2-projection.md) | Payables-only projection |
-| 3 Borrowing | [stage-3-borrowing.md](stage-3-borrowing.md) | Line/term/micro underwriting |
-| 4 Servicing | [stage-4-servicing.md](stage-4-servicing.md) | Repay, refinance, Night accrual |
-| 5 Covenants | [stage-5-covenants.md](stage-5-covenants.md) | Package, collateral, liens |
-| 6 Alerts | [stage-6-alerts.md](stage-6-alerts.md) | Observation warnings |
-| 7 Solvency | [stage-7-solvency.md](stage-7-solvency.md) | 365-day solvency unproved |
+`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. Every
+claim here is `source-verified` unless stated otherwise.
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) ·
-Method: [verification.md](verification.md)
+## Prior-finding status re-derived from source
 
-## Counts
+- V34-01 (`get_credit_status` caller overrides) - **substantially resolved**:
+  overrides are honoured only under `whatIf: true` and are echoed in
+  `ignoredArgs` otherwise (`src/farmbench/tools/registry/finance.ts:1231-1277`).
+- V34-02 (lender/credit what-if shape differs) - **still open, Low**: 
+  `get_lender_status` what-if accepts `guaranteePct`,
+  `guaranteedAmountCents`, `baseRateBps`, `tierCapCents`, `filedDocuments` and
+  `openBreaches` (`finance.ts:1448-1499`) that `get_credit_status` does not;
+  both label the result `hypothetical`.
+- V34-03 (payables-only projection) - **still open, Medium**:
+  `project_cash_flow` reports `receivablesModeled: false` and
+  `basis: CASH_FLOW_PROJECTION_BASIS` (`finance.ts:1076-1138`).
 
-- Critical 0, High 0, Medium 3 (was 2; +NEW-01), Low 2.
+## Severity counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 1 |

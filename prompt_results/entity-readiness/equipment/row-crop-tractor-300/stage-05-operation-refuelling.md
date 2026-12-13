@@ -1,45 +1,33 @@
-# Stage 05 — Operation, capacity, buffers and refuelling
+# Stage 5 - Operation, capacity, buffers and refuelling
 
-## Stage question
+Verdict: **Fully functional** (source-verified), with the F-EQ-03 speed caveat (RT3-04).
 
-Does the 300 hp tractor burn 26 L/h from a 500 L tank, refuel from the yard tank with the published price rules, and gate a dry tank?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | `refuel` |
-| Reachable | Pass | source-verified | Yard/pump |
-| Executed | Pass | source-verified | Handler mutates |
-| Effective | Pass | source-verified | State-derived quote |
-| Observable & recoverable | Pass | source-verified | Alerts |
-| Settled & durable | Pass | source-verified | One post |
-| Repeatable & economical | Pass | source-verified | Integers |
+26 L/h from a 500 L tank; `refuel` from the 2000 L yard tank with a 5 L reserve; 120c/L + 15c/L
+delivery, bulk 2% at 500 L and 5% at 1000 L, elevator +20c/L; a mid-job outage gates work with an
+actionable path; integer litres/cents and no caller price.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| 500 L / 26 L/h | `src/farmbench/catalog/data/equipment.json:77,82` | source-verified | Confirmed |
-| Refuel | `src/farmbench/tools/registry/machinery-logistics.ts#refuel` (`:764`) | source-verified | Confirmed |
-| Diesel quote | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` (`:1329-1360`) | source-verified | 120¢ fallback |
-| Bulk/delivery | `src/farmbench/engine/fuel-pricing.ts:15-55` | source-verified | 2%/5%, +15¢ |
-| Elevator premium | `machinery.ts:1295` | source-verified | +20¢ |
-| Yard tank | `machinery.ts:1292` | source-verified | 2,000 L |
-| Reserve | `machinery.ts:1298` | source-verified | 5 L |
-| Dry pause | `machinery-system.ts:514-520, 591-600`; `scheduler/machine-capability.ts:285-299` | source-verified | `FUEL_EMPTY` |
+| Claim | Evidence | Class |
+|---|---|---|
+| 26 L/h / 500 L | catalog row; `machinery-system.ts#fuelRateLPerHour` (775-794); `machinery.ts#machineFuelBurnL` (1621-1652) | source-verified |
+| Reserve and dry stall | `#FUEL_TANK_RESERVE_L` (1461), `#fuelBurnAgainstReserve` (1562-1587); pause 590-600 | source-verified |
+| Yard tank | `#YARD_TANK_CAPACITY_L` (1455); `machinery-logistics.ts` 1030-1060 | source-verified |
+| Diesel quote | `src/farmbench/engine/fuel-pricing.ts` 21-23; `machinery.ts#dieselQuoteCentsPerL` (1492-1524) | source-verified |
+| Bulk tiers | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` (15-18), `#fuelBulkDiscountRate` (26-34) | source-verified |
+| Elevator premium | `machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` (1458) | source-verified |
+| No caller price | no price argument in the refuel schema; quote from catalog/state | source-verified |
 
-## Full trace
+## Finding RT3-04 (Medium, retained F-EQ-03)
 
-- Tool: `refuel`.
-- Handler: quote → capacity → source → post → tank.
-- Engine: Night fuel draw.
-- Scheduler: empty tank gate.
-- Observation: status.
-- Ledger / NAV: fuel expense/inventory.
-- Invariants: bounded tank.
+The catalog 30 kph rating governs attachment/header switch travel (`machinery.ts#travelSpeedKphFor`
+843-860; `checkMachineConfigure` 975-984), not field-work duration (implement-governed,
+`src/farmbench/engine/physics.ts#wearHours`). Fix: use the catalog speed in field time or publish
+the narrower scope. Positive regression: a 0.5 h switch at 30 kph charges 15 km. Negative
+regression: field duration stays implement-governed.
 
-## Source-verified specifics and gaps
+## Notes
 
-- 500 L at 26 L/h ≈ 19 usable hours; the largest tank and burn in the tractor family.
-- No runtime probe.
+Full-tank endurance ~19.2 h (500/26), ~19 h usable.

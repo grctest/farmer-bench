@@ -1,34 +1,54 @@
 # Stage 1 — Catalog identity and acquisition
 
-One catalog row, one id, one price. `get_sensors`/`buy_sensor` are provider-visible, phase `*`, no
-availability predicate; a forged id returns `UNKNOWN_ID` and no caller price is read.
+The `rain_gauge` catalog row is exposed through `get_sensors` and `buy_sensor`, and a caller can
+neither forge its id nor its price. The only identity drift is between the engine catalog and the
+separately bundled data catalog.
 
 ## Evidence matrix
 
 | Item | Exact source symbol | Evidence |
 |---|---|---|
-| Catalog row `rain_gauge`, kind `field_sensor`, 18,000¢, 80 acres, 1,825 days, noise 0.72 | `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG` (`info-sensors.ts:35-46`) | source-verified |
-| Closed id authority | `SENSOR_BY_ID` `97-99`; `sensorDefinition` `108-114` | source-verified |
-| Read/purchase entries | `info-economy.ts#infoEconomyToolEntries` `269-447` | source-verified |
-| Registration/visibility | `registry.ts:141`; `providerVisibleTools` `778-780`; `exportToolSchemas` `844` | source-verified |
-| Availability | `phase: '*'`, no `available`/`prerequisite` (`info-economy.ts:276`, `415`); `availableToolsForState` `registry.ts:747-771` | source-verified |
-| Forged id | `info-economy.ts:281-294` | source-verified |
-| Price | `sensor.costCents * quantity` (`info-economy.ts:350`) | source-verified |
-| Cash | `payCash(... 'equipment')` (`info-economy.ts:375-380`) | source-verified |
+| Catalog row | `SENSOR_CATALOG` `src/farmbench/engine/info-sensors.ts:34-95`; rain gauge at `36-46` (cost 18,000¢, 1 owner-hour, 80 acres, 1,825-day life, 0.72 multiplier) | source-verified |
+| Lookup authority | `SENSOR_BY_ID` `info-sensors.ts:97-99`; `sensorDefinition` `108-114` throws `RangeError` for unknown ids | source-verified |
+| Single registry entry | `infoEconomyToolEntries` `src/farmbench/tools/registry/info-economy.ts:270-448`; `TOOL_REGISTRY` uniqueness asserted by `TOOL_BY_NAME` construction throwing on duplicates (`registry.ts:851-858`) | source-verified |
+| Provider visibility | `providerVisibleTools` = `nonPlaceholderTools` (`registry.ts:986-988`); neither entry sets `placeholder` | source-verified |
+| Phase / domain | `domain: 'observe'`, `phase: '*'` (`info-economy.ts:275-277`, `415-417`) | source-verified |
+| Availability | `availableToolsForState` (`registry.ts:955-979`) filters only on `available`/`prerequisite`/labour gates; neither tool declares them, so both are reachable in every state | source-verified |
+| Caller id | `buy_sensor` reads `sensorId|sensor|sensor_id`, resolves through `sensorDefinition`, returns `UNKNOWN_ID` with the published id list on failure (`info-economy.ts:280-295`) | source-verified |
+| Caller price | No price argument is read: `costCents = sensor.costCents * quantity` from the catalog (`info-economy.ts:351`); `payCash` debits exactly that (`377-382`) | source-verified |
+| Schema boundary | generated fallback schema admits `sensorId`, `fieldId`, `field_id`, `quantity` (`src/farmbench/tools/input-schema-fallbacks.json` `tools.buy_sensor`); validation in `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:286-357`) | source-verified |
+| Listing | `get_sensors` returns active, expired, catalogue and `catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG'` (`info-economy.ts:414-448`) | source-verified |
+| Second catalog | `loadSensorCatalog` `src/farmbench/catalog/sensors.ts:12-15` reads `catalog/data/sensors/sensors.json`, exported through `src/farmbench/public/catalog.ts:133` | source-verified |
 
 ## Trace
 
-- Public action: `buy_sensor { sensorId: 'rain_gauge', fieldId, quantity? }`; `get_sensors {}`.
-- Handler: `infoEconomyToolEntries` order 79 / 79.5.
-- Engine mutation: catalog lookup, field check, duplicate check, cash and 1 h owner time, append to
-  both sensor lists (`info-economy.ts:326-392`).
-- Scheduler/Night: none for acquisition.
-- Persisted/invariants: bounded to 40 sensors; `assertSensors`.
-- Observation: `get_sensors` lists active/expired/catalogue/residual.
-- Ledger/NAV: equipment expense; residual stage 5.
+- Public action: `buy_sensor {sensorId:'rain_gauge', fieldId}` and `get_sensors {}`.
+- Registration: one entry each at `info-economy.ts:271-410` and `411-449`; `get_sensors` is re-named
+  as `list_sensors` in `info-value.ts:46-56` (a distinct name, not a duplicate registration).
+- Dispatcher: `invokeTool` → `invokeToolCore` → `normalizeToolArgKeys` → `validateToolArgs`
+  (`src/farmbench/runner/dispatcher.ts:924-947`, `1008`, `1284-1305`).
+- Handler: `info-economy.ts:280-408`.
+- Engine mutation: none at catalog lookup; state mutation happens in stage 2.
+- Scheduler/Night: none.
+- Persisted state/invariants: none at this stage.
+- Observation: `get_sensors` catalogue is the full `SENSOR_CATALOG`.
+- Ledger/NAV: `payCash(..., 'equipment')` debit and cash credit on success (stage 5).
 - Evidence: source-verified.
+
+## Findings
+
+- **RG-06 (Medium):** the bundled public catalog `src/farmbench/catalog/data/sensors/sensors.json`
+  has no `rain_gauge` row and prices overlapping devices differently from the authority
+  `buy_sensor` debits: soil moisture probe 45,000¢ vs 24,000¢, weather station 180,000¢ vs 65,000¢,
+  yield monitor 220,000¢ vs 42,000¢. Both are exported (`public/catalog.ts:133` re-exports
+  `loadSensorCatalog`; `get_sensors` publishes `SENSOR_CATALOG`). An agent reading the public
+  catalog sees a different hardware market than the one it can buy from.
+- **RG-05 (Low):** the handler accepts `sensor`/`sensor_id` (and `field`/`field_id`) aliases
+  (`info-economy.ts:282`, `304`) but `TOOL_ARG_ALIASES` has no sensor entry
+  (`src/farmbench/tools/registry-types.ts`) and the generated schema only declares `sensorId` and
+  `fieldId|field_id`, so `sensor_id` is rejected at the boundary as an unsupported argument.
 
 ## Verdict
 
-**Fully functional** for identity, exposure, reachability and forged-id/price rejection. Low alias
-gap RG-14.
+**Fully functional for identity and acquisition**, with a Medium provenance divergence (RG-06) and a
+Low alias drift (RG-05). Forged ids fail with `UNKNOWN_ID`; a forged price cannot be expressed.

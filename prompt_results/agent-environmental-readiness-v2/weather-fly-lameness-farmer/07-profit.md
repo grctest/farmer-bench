@@ -1,18 +1,50 @@
-# Stage 7 — Profit
+# Stage 7 - Profit
 
-Does a fixed-seed 365-day year reward shearing and hygiene and punish fly/lameness
-through health and condition loss, or is it cosmetic?
+Does a fixed-seed 365-day year reward shearing and hygiene and punish
+fly/lameness through health and condition loss, or is it cosmetic?
 
-## What works
+Source-only: no season was run for this audit (RULES.md), so this is a
+mechanics argument, not a measured P&L.
 
-- Fly and lameness penalties reduce health and add mortality, which reaches profit through condition, yield and head loss. Shearing gives real heat and fly relief within its window, so timing it before the hot months pays.
-- Footbaths clear the wet-month penalty for the interval, so they are priced and useful.
+## What reaches the P&L
 
-## What is broken or missing
+- Fly-season penalties add health loss and species mortality for ruminants
+  (`livestock-husbandry.ts:889-903`), and mortality settles through
+  `settleMortality` in the Night tick.
+- A stale footbath in the wet adds 0.25 health/day
+  (`livestock-husbandry.ts:904-918`), and cull-level lameness adds 0.25/day
+  (`LAMENESS_HEALTH_PENALTY`).
+- Shearing pays wool value and relieves heat intake and fly mortality
+  (`livestock-husbandry.ts:896-902`, `1806-1826`).
+- Paid actions have real costs: footbath 1,000, hygiene 1,200 plus care,
+  remediation 3,500.
 
-- Hygiene spend has no fly/lameness payoff, so that part of the strategy is profit-neutral or negative. The footbath's side effect of materialising a programme can turn a helpful action into a net penalty for a previously unmanaged herd.
-- The dead `SHEAR_HEAT_RECOVERY_SHARE` is a duplicate authority: the live sheep recovery share is 0.5 in `SPECIES_HEAT_RECOVERY_SHARE` (`livestock-ration.ts:983-991`), so today's payoff matches the published number, but the two constants can drift and an agent reading only the shearing constant cannot see which one governs.
+## What is cosmetic or mispriced
 
-## How to fix
+1. **One footbath mutes the fly hazard.** A 1,000-cent footbath removes the
+   fly-strike penalty and mortality (stage 2) without any fly control, so the
+   optimization is "buy the wrong thing once", not "manage the season".
+2. **Hygiene is unpaid in the lens.** Barn hygiene costs cash but changes no
+   fly or lameness penalty (stage 3), so it cannot improve the score it is
+   advertised against.
+3. **Shear relief is season-blind.** A flat 120-day window can cover a season
+   it should not (stage 4).
+4. **The husbandry counterfactual is a static herd patch.**
+   `runner/lifecycle-drivers-environmental.ts` registers
+   `weather-fly-lameness-farmer` through `herdLens` with `HEALTHY` vs `WEAK`
+   patches; it shows the value seam, not a 365-day managed-vs-unmanaged run.
 
-Close F-H1, F-H2 and F-M1, then re-baseline a fixed-seed reference year to confirm a husbandry-managed herd out-earns an unmanaged one. See findings and fixes.
+## Verdict
+
+The pressure is live and costly, but the management levers are not reliably
+connected: the cheapest action suppresses the hazard, the hygiene action does
+not reach it, and the shear window is season-blind. The year does not yet
+reward good weather-driven husbandry.
+
+## Fixes
+
+- Fix the programme hazard gating (stage 2).
+- Wire bedding/pest state into lameness and discipline (stage 3).
+- Make shear relief season-aware (stage 4).
+- Add a fixed-seed reference season asserting the signed NAV difference
+  between a managed and an unmanaged herd.

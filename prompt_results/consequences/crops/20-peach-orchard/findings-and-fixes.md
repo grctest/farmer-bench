@@ -1,157 +1,56 @@
-# Findings and fixes — peach orchard
+# Findings and fixes — peach orchard block
 
-Counts: **0 Critical, 0 High, 3 Medium, 4 Low.**
-Enhancement pass: one High was subsequently source-verified (NEW-01), so the enhanced totals are **0 Critical, 1 High, 5 Medium, 6 Low** (5 new findings included).
+Run identity: seed 1, `standard`, `full`, 365 days (730 for bearing/removal). Runtime **not re-probed**; all findings are **source-verified**.
 
 ## Resolved since prior audit
-No prior `prompt_results/` artifacts exist here. Prompt premises reconciled:
-- "`ROTATION_PATHOGEN_HOST_GROUPS` has no `peach`" → **resolved**: `peach: 'orchard_replant'`
-  (`src/farmbench/engine/crop-quality.ts:1636`).
-- "no disease state exists in `perennial-blocks.ts`" → **resolved**: `diseasePressurePct` exists
-  and is consumed (`src/farmbench/engine/perennial-blocks.ts:54-61,1297-1299`).
 
-## PEACH-M1 (Medium, confirmed) — Skipped-year marker has no live writer
-- **Severity:** Medium. **Evidence:** source-verified.
-- **Symbol:** `recordBlockSkippedYear` (`src/farmbench/engine/perennial-blocks.ts:773-815`);
-  `backfillSkippedYears` (`822-847`).
-- **Why:** exported but never called; markers only appear at a later harvest, so a permanently
-  skipped bearing year leaves no durable history (Gate 5, N4).
-- **Fix:** call it at season/year rollover for bearing blocks with no real record, keeping the
-  collision guards.
-- **Positive regression:** establish peach, reach a bearing year, skip harvest, roll over;
-  assert `{year, score:0, skipped:true}` in `yieldHistory` and exclusion from the biennial mean.
-  **Negative regression:** harvest the year; assert no skip marker and a no-op call.
-- Re-verified: `recordBlockSkippedYear` (`perennial-blocks.ts:773-815`) still has no caller (grep: definition only); `backfillSkippedYears` `:822-847` runs only inside `harvestBlock` `:919-936` (source-verified). Fix valid; run at rollover before the year index advances.
+| Prior lead | Status | Evidence |
+|---|---|---|
+| Peach must not be an annual `CROP_IDS` crop | Resolved | `grape`/`peach` etc. only in `PERENNIAL_PROFILES`; `isPerennialCropId` |
+| No caller bearing/yield override | Resolved | Derived from block state |
+| Capital exit must not refund undepreciated cost | Resolved | `removeBlock` carried resale + same-year charge |
+| Advisory yield must not fake biennial history | Partially resolved | Factor filters advisory, history still bounded-shared (PE-04) |
 
-## PEACH-M2 (Medium, confirmed) — Disease-pressure writer has no live caller
-- **Severity:** Medium. **Evidence:** source-verified.
-- **Symbol:** `recordBlockDiseasePressure` (`src/farmbench/engine/perennial-blocks.ts:702-724`);
-  `perennialBlockHealthFactor` (`src/farmbench/engine/crop-quality.ts:2534-2540`).
-- **Why:** disease is consumed and carried to replant but never raised by the tick, so N5 is not
-  reachable from a clean farm.
-- **Fix:** wire a bounded increment from an agronomy/rotation event (beside
-  `agronomy.ts:1310-1320`) or document opening-state-only disease.
-- **Positive regression:** seed `diseasePressurePct: 50`; assert health term `0.925`, `high`
-  disease alert, and removal records 50. **Negative regression:** clean block; assert no alert,
-  health `1.000`, successor pressure `0`.
-- Re-verified: `recordBlockDiseasePressure` (`perennial-blocks.ts:702-724`) has no caller (grep: definition only); `perennialBlockHealthFactor` `crop-quality.ts:2534-2540` (health 0.5 → 0.925) (source-verified). Establishment can still inherit disease via `orchardReplantSuccessorPressure` (`:363-366`), so wire the in-season increment without duplicating that path.
+## Open findings (severity-ranked)
 
-## PEACH-M3 (Medium, confirmed) — Establishment outside the dormant window carries automatic ×0.85
-- **Severity:** Medium. **Evidence:** source-verified (arithmetic).
-- **Symbol:** prune term (`src/farmbench/engine/perennial-blocks.ts:1286`); window guard
-  (`443-448`); peach dormancy `350–60` (`122-123`).
-- **Why:** a block established in the growing season cannot be pruned yet is penalized all year,
-  with no first-year caveat in the profile disclosure.
-- **Fix:** waive the penalty in the establishment year before the first dormant window, or
-  disclose `firstPruneWindow`.
-- **Positive regression:** establish day 200; assert ×0.85 and prune alert `nextOpenDay: 350`.
-  **Negative regression:** establish day 20, prune; assert no ×0.85.
-- Re-verified: prune term `perennial-blocks.ts:1286`; window guard `:443-448`; peach dormancy `350-60` `:121-122` (source-verified). Scope note: in-horizon peach harvest is impossible anyway (bearing is year 2), so this affects the published factor/status, not a 365-day lot.
-
-## PEACH-L1 (Low, confirmed) — Removal does not reconcile the removed asset basis
-- **Severity:** Low. **Evidence:** source-verified.
-- **Symbol:** `removeBlock` posting (`src/farmbench/engine/perennial-blocks.ts:1236-1248`).
-- **Why:** establishment debits equipment by full cost (`388-400`); removal credits only
-  salvage, leaving a residual debit with no loss line. NAV is unaffected.
-- **Fix:** post a loss for `basis - salvage` so the asset account clears.
-- **Positive regression:** establish then remove; assert zero block equipment balance and a loss
-  line. **Negative regression:** retry removal; assert `NO_PERENNIAL_BLOCK`, no second posting.
-- Re-verified: establishment `equipment` debit `perennial-blocks.ts:388-400`; removal credits only salvage `:1236-1248` (source-verified).
-- **Improved fix:** credit `equipment` for the residual `cost basis - salvage` against a `losses` debit in the same posting, and key the regression to the block's memo because `equipment` is shared. Do not use structure resale as the loss basis - it belongs to the `structures` account.
-
-## PEACH-L2 (Low, confirmed) — Block NAV is priced in the structures bucket
-- **Severity:** Low. **Evidence:** source-verified.
-- **Symbol:** structure creation (`perennial-blocks.ts:401-408`); NAV (`scoring.ts:584-590`);
-  haircuts (`798-820`).
-- **Why:** `PERENNIAL-<fieldId>` is a `structures[]` row, so forced liquidation uses `0.5`, not
-  the `perennial: 0.85` bucket. Conservative but inconsistent, and makes removal at holding
-  resale relatively attractive.
-- **Fix:** classify block structures into the perennial NAV bucket or document the intent.
-- **Positive regression:** terminal NAV with a block reports the documented bucket and haircut.
-  **Negative regression:** no block leaves the perennial bucket unchanged.
-- Re-verified: structure `perennial-blocks.ts:401-408`; NAV `scoring.ts:584-590`; haircuts `structures: 0.5` vs `perennial: 0.85` `:798-820` (source-verified). Precision: at condition 94 the holding NAV share is ≈0.94 of basis, the forced mark ≈0.44, and removal pays ≈0.94 cash - the discrepancy is larger than the original text implies.
-
-## PEACH-L3 (Low, confirmed) — No cold-chain seam for fruit lots (documented limitation)
-- **Severity:** Low. **Evidence:** source-verified.
-- **Symbol:** `FRUIT_INSTANT_SALE_BASIS` (`perennial-blocks.ts:280-284`); sale (`1001-1124`).
-- **Why:** holding warm/long cannot change settlement; explicit instant-sale design.
-- **Fix:** none unless cold storage is wanted; then route through the cooler-held path with a
-  persisted holding stamp.
-- **Positive regression:** sell fresh lot at book value. **Negative regression:** relabel as
-  cooled; assert `INSTANT_SALE_ONLY`.
-- Re-verified: instant-sale basis `perennial-blocks.ts:280-284`; relabel guard `:1049-1051`; sale `:1001-1124` (source-verified). No fix required.
-
-## PEACH-L4 (Low, confirmed) — Disposal accepts any perennial fruit lot
-- **Severity:** Low. **Evidence:** source-verified.
-- **Symbol:** `disposePerennialFruitLot` (`perennial-blocks.ts:1133-1190`).
-- **Why:** documented as the refusal exit but does not require a refused grade; an agent can pay
-  `2,500¢` to destroy a sound lot. Mints nothing.
-- **Fix:** require a refused grade or an explicit `force` flag.
-- **Positive regression:** dispose a `sample` lot; assert loss and removal. **Negative
-  regression:** dispose a US No.1 lot; assert rejection and no ledger move.
-- Re-verified: `disposePerennialFruitLot` (`perennial-blocks.ts:1133-1190`) still lacks a refused-grade check; flat `2_500¢` cost `:309` (source-verified). Fix valid.
-
-## New findings (enhancement pass)
-
-### NEW-01 (High) — Block NAV structure is sellable while the block stays live, and removal then throws
+### PE-01 — The mandated annual thin has no bearing benefit (Medium)
 - **Evidence class:** source-verified.
-- **Location:** structure created as `PERENNIAL-<fieldId>` (`src/farmbench/engine/perennial-blocks.ts:246-248,401-408`); salvage read `:1213`; removal posting `:1236-1248`; `structureInUse` (`src/farmbench/tools/registry/structures.ts:51-119`) has no block check; `sell_structure` handler `:137-299`; ledger rejects non-positive amounts (`src/farmbench/engine/ledger.ts:552-570`, amount check `:565-569`).
-- **Why it matters:** `sell_structure` accepts the block's `PERENNIAL-<fieldId>` structure because occupancy only checks inventory, fuel deliveries, herds, laid-up machines and work orders. The block stays on the field (and keeps bearing) after its NAV-bearing structure has been converted to cash. A following `remove_perennial_block` finds no structure, computes `salvageValueCents = 0` (`:1213`), and calls `postLedgerEntry` with a zero amount, which throws `TypeError` - an uncaught handler throw / harness error rather than a coded refusal.
-- **Fix:** treat `field.perennialBlock` as structure occupancy in `structureInUse` (reason `structure belongs to a perennial block`, enabling tool `remove_perennial_block`), and make `removeBlock` refuse a missing structure or skip the posting when `salvageValueCents <= 0`.
-- **Positive regression:** establish a peach block, then `sell_structure` with `structureId: PERENNIAL-<fieldId>` → `PRECONDITION_FAILED` naming the block; then `remove_perennial_block` → OK with a positive salvage posting.
-- **Negative regression:** `remove_perennial_block` first, then `sell_structure` on the same id → `UNKNOWN_STRUCTURE`; a fully depreciated structure (`resaleValueCents = 0`) removed → OK, no ledger entry, no throw.
+- **Location:** `src/farmbench/engine/perennial-blocks.ts#thinFruit`; `#perennialBlockFactor` penalises only load above the 60% target. A block starts at 60.
+- **Caller chain:** `thin_perennial_fruit` → `thinFruit` → `applyBlockWork` (30,000¢/ac).
+- **Persisted before/after:** load 60 → 50; factor unchanged.
+- **Exact fix:** reward the in-window thin at target or remove it from the mandatory matrix; keep the overload penalty.
+- **Positive regression:** thin at 60 → factor ≥ unthinned. **Negative regression:** thin at 90 → penalty unchanged.
 
-### NEW-02 (Medium) — Removal bypasses the lien sale guard
+### PE-02 — Fruit lots have no holding-time or cold-chain consequence (Medium)
 - **Evidence class:** source-verified.
-- **Location:** `removeBlock` (`perennial-blocks.ts:1193-1272`, no `lienSaleGuard`); contrast `sell_structure` (`structures.ts:176-190`) and `sellPerennialFruitLot` (`perennial-blocks.ts:1058-1061`); guard contract (`src/farmbench/engine/lender.ts:807-825`).
-- **Why it matters:** a lien pledged against the block's structure id can be cashed out through `remove_perennial_block`, which pays salvage to the farmer and deletes the collateral without the `SALE_REQUIRES_LIEN_RELEASE` check every other sale outlet applies.
-- **Fix:** call `lienSaleGuard(state.programsState?.applications ?? [], blockStructureId(fieldId))` in `removeBlock` before the posting and return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'pay_off_lien'` when refused.
-- **Positive regression:** pledge `PERENNIAL-<fieldId>` as collateral; `remove_perennial_block` → refused; pay off/release the lien → removal OK.
-- **Negative regression:** an unpledged block removes exactly as today with one salvage posting.
+- **Location:** `FRUIT_INSTANT_SALE_BASIS`; no cooler or elapsed-time read in `sellPerennialFruitLot`; no storage-quality branch for fruit.
+- **Exact fix:** add bounded holding decay or document instant-sale as an accepted limitation in the care matrix.
+- **Positive regression:** warm hold → lower value/refusal. **Negative regression:** instant sale unchanged.
 
-### NEW-03 (Medium) — Thinning has no beneficial path; a skipped thin is consequence-free at the seeded load
+### PE-03 — Disease pressure cannot accrue during the block's life (Medium)
 - **Evidence class:** source-verified.
-- **Location:** `establishBlock` seeds `cropLoadPct = targetCropLoadPct` (`perennial-blocks.ts:375`); overload penalty only when `load > target` (`:1287-1290`); `thinFruit` is the only other writer (`:478-521`, `:517`); no other `cropLoadPct` writer in `src/farmbench`.
-- **Why it matters:** crop load never rises on its own, so the overload penalty can only be self-inflicted and thinning at or below target changes nothing. The prompt's "overload / skip thinning" failure class has no natural trigger, and the mandated annual thin is a paid no-op unless the agent first raises the load itself.
-- **Fix:** model natural load growth per bearing year (fruit set) so in-window thinning to target removes a real penalty, or add a bounded fruit-size/quality benefit for lower load; otherwise document load as a pure agent-set parameter and drop the overload expectation.
-- **Positive regression:** a bearing block left unthinned with load above target shows the published overload term; an in-window thin to target recovers exactly that term while paying the care cost.
-- **Negative regression:** thinning to 0 yields no bonus above the clamp and never mints value; skipping thin at target leaves the factor unchanged.
+- **Location:** `recordBlockDiseasePressure` has no caller outside `perennial-blocks.ts`.
+- **Exact fix:** stamp from a live source or drop the dormant field from the matrix.
+- **Positive regression:** damp season raises disease. **Negative regression:** clean block stays 0.
 
-### NEW-04 (Low) — `nextTool` advertises harvest on a juvenile block
+### PE-04 — Advisory yield rows can evict real biennial history (Low)
 - **Evidence class:** source-verified.
-- **Location:** `perennialBlockView` (`perennial-blocks.ts:1360-1365`), `yearsToBearing` (`:1354`), harvest gate (`:863-864`); published as `enablingTool` (`src/farmbench/engine/observe-alerts.ts:3034-3046`).
-- **Why it matters:** after prune and thin in year 0, `nextTool` becomes `harvest_perennial_block` even though the block is juvenile and that tool returns `NOT_BEARING`. The enabling tool contradicts `yearsToBearing`.
-- **Fix:** include bearing state in `nextTool` (publish harvest only when `yearsToBearing === 0`, otherwise a wait/status hint).
-- **Positive regression:** juvenile block with care done → `nextTool !== 'harvest_perennial_block'`; harvest still returns `NOT_BEARING`.
-- **Negative regression:** bearing block with care done → `nextTool === 'harvest_perennial_block'`; harvest succeeds.
+- **Location:** `recordBlockYield` uses `slice(-MAX_BLOCK_YIELD_HISTORY)` without the skipped-first trimming used by `boundedYieldHistory`.
+- **Exact fix:** trim advisory rows before real ones.
+- **Positive regression:** advisory never changes the biennial factor. **Negative regression:** real history unchanged.
 
-### NEW-05 (Low) — `nextOpenYearIndex` is one year late for wrap dormant windows
+### PE-05 — No forecast-based frost alert before injury (Low)
 - **Evidence class:** source-verified.
-- **Location:** `perennialBlockAlerts` (`perennial-blocks.ts:1436`, `:1451`, `:1474`), `daysPastWindow` (`:1386-1392`), clock year boundary (`src/farmbench/engine/clock.ts:99-131`).
-- **Why it matters:** for a wrap window such as peach prune 350-60, at day 200 the window reopens at day 350 of the *same* `yearIndex`, but `late > 0` forces `yearIndex + 1`. A prune then would stamp the current year, so the alert makes the agent wait a year too long. The formula is correct only for non-wrap windows (e.g. thin).
-- **Fix:** derive the next opening ordinal from day arithmetic (`day < startDay ? yearIndex : yearIndex + 1`) instead of `late > 0`.
-- **Positive regression:** at day 200 the prune alert shows `nextOpenDay: 350` and `nextOpenYearIndex === clock.yearIndex`.
-- **Negative regression:** after the thin window (non-wrap), `nextOpenYearIndex` remains the following year.
+- **Location:** injury is stamped on the cold Night; alerts report afterwards.
+- **Exact fix:** forecast risk alert with provisional hardiness disclosure.
+- **Positive regression:** −4 °C forecast → alert. **Negative regression:** +2 °C → none.
 
-## Enhancement pass summary
-Counts: 7 confirmed / 0 corrected / 0 invalidated / 5 new.
-- **Confirmed:** PEACH-M1, PEACH-M2, PEACH-M3, PEACH-L1, PEACH-L2, PEACH-L3, PEACH-L4.
-- **Corrected:** none (M3 scope and L2 magnitude annotated; no severity change).
-- **Invalidated:** none.
-- **Superseded:** none.
-- **Needs-runtime:** none - every disposition is source-settled.
-- **New:** NEW-01 (High), NEW-02 (Medium), NEW-03 (Medium), NEW-04 (Low), NEW-05 (Low).
-- Fix assessment: M1 valid (run before the year index advances); M2 valid (do not duplicate the establishment successor path); M3 valid; L1 needs improvement (shared `equipment` account - see Improved fix); L2 valid; L3 none required; L4 valid.
-- Collision: all fixes touch shared perennial-block code also covered by 18-apple-orchard, 19-grape-vineyard and 21-cherry-orchard - apply once.
+## Non-findings (verified correct)
 
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-PERENNIAL-NAV` - Perennial block structure not sellable while live; lien/harvest guards. Source: `engine/perennial-blocks.ts; tools/registry/structures.ts`. Test: `tests/unit/engine/enh-perennial-block-sale.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- Not a catalog crop; annual paths cannot accept `peach`.
+- Juvenile refusal with horizon disclosure.
+- Missed prune and overload penalties, clamped factor.
+- Owner-hour cap when wellbeing exists.
+- Harvest once per field-year, unique lot, skipped backfill.
+- `sample` refused everywhere with paid disposal; lien/unit guards.
+- Removal returns carried resale only; same-year harvest cancels salvage.

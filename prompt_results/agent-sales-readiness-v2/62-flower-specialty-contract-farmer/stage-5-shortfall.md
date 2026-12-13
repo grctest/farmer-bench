@@ -1,31 +1,55 @@
 # Stage 5 - Shortfall
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works** for quantity shortfall; **partial** because a missed slot with full quantity is free.
+Does a missed or short delivery trigger a real shortfall charge through
+`contractSettlementCents`, rather than a notice-only warning?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, sign florist with
+  `quantity: 100`, settle a 60-bunch lot, then leave a second contract unsettled past its
+  due day, and diff cash and standing.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (source-only). The expected deltas below are
+  read from the code path, not observed.
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Shortfall rate from terms | `shortfallPenaltyCentsPerUnit` | `src/farmbench/engine/specialty-contracts.ts:1106` | source-verified |
-| Shortfall units from committed quantity | `committedQuantity - quantity` | `src/farmbench/tools/registry/markets-specialty.ts:1390` | source-verified |
-| Penalty subtracted from payable | `Math.max(0, ipBase - oversupply - shortfall)` | `src/farmbench/tools/registry/markets-specialty.ts:1403` | source-verified |
-| Penalty observable in result | `shortfallQuantity`, `shortfallPenaltyCents` | `src/farmbench/tools/registry/markets-specialty.ts:1613` | source-verified |
-| Caller cannot set the rate | no rate input is read; `discountCents` is zeroed for florist | `src/farmbench/tools/registry/markets-specialty.ts:1331` | source-verified |
-| Committed quantity is optional | stored only when positive at signing | `src/farmbench/tools/registry/markets-specialty.ts:513` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `specialty-contracts.ts#specialtyShortfallCents` (:1100-1117).
+- `markets-specialty.ts:1396-1417` (shortfall units, penalty, payable).
+- `markets-specialty.ts:444`, :513-515 (committed quantity at signing).
+- `market-system.ts#applyDeliveryWindowMisses` (:1026-1134) and
+  `#deliveryMissPenaltyCents` (:1012-1019).
+- Search for other callers of `specialtyShortfallCents`: only `markets-specialty.ts:1405`.
 
-When the signed contract records `committedQuantity`, a settlement for fewer bunches computes the missing units, prices them at the published per-bunch rate and reduces the posted cash. The reduction is shown in the response.
+## Verdict: mint defect
 
-## What works
+Works:
 
-Shortfall is a real cash haircut sourced from engine terms, not a notice.
+- When a contract has `committedQuantity` and the delivered quantity is smaller, the
+  penalty is priced from the programme terms (15c/bunch) and subtracted from payable cash
+  before the ledger post (:1401-1417). The rate is never caller-supplied.
 
-## What is broken
+Broken:
 
-If the agent signs without a quantity, or delivers the full quantity on the wrong day, no shortfall or slot penalty applies (the latter overlaps F62-1).
+- A **completely missed** delivery is never charged. No nightly driver walks signed
+  specialty contracts; the only caller of `specialtyShortfallCents` is the settlement
+  tool itself. If the agent never settles, nothing happens: no cash penalty, no standing
+  change, no notice beyond the deadline entry. The ordinary haul-booking miss detector
+  skips the signing booking because it has no quantity (stage 4).
+- `committedQuantity` is caller-optional: `numberArg(input, 'quantity', 0)` at :444 and
+  the field is only written when > 0 (:513-515). A contract signed without a quantity
+  pays the full premium on any partial delivery with zero shortfall.
+- The penalty is capped at the delivery's payable: `ipPayableCents = max(0, ipBaseCents -
+  oversupply - shortfallPenaltyCents)` (:1414-1417). A shortfall larger than the sale
+  value silently forgives the remainder instead of booking a receivable.
+- `recurring: true` is stored (:516) but there is no renewal, cadence or expiry driver
+  for signed specialty contracts; the contract stays `signed` forever.
 
-## Fix
+Fix:
 
-Require `committedQuantity` for a recurring florist contract (or default it to the booked quantity) and combine the shortfall with the slot-late penalty from F62-1. Regression: a 90-of-100-bunch delivery posts 10 x 15 c less than a 100-bunch delivery; a 100-bunch delivery on the wrong day is not treated as fully conforming.
+- Add a Night pass over due `signed` contracts: charge
+  `specialtyShortfallCents(programmeId, committedQuantity)` to cash, move standing,
+  emit a priced notice, then renew or expire the contract.
+- Require (or default from terms) a committed quantity for recurring programmes.
+- Book the uncapped shortfall remainder as a receivable or a negative cash posting
+  instead of clamping at zero.
+
+Findings: F62-04, F62-05, F62-08.

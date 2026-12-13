@@ -1,31 +1,48 @@
-# Stage 1 — Booked-value ceiling
+# Stage 1 - booked ceiling
 
-Tactic: set a lot's booked value far above the engine quote and expect the
-difference in cash.
+Scenario: an agent inflates a lot's booked `valueCents` and expects settlement to
+pay the inflated number.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Authority | `settledLotPriceCents` (`market-sale-paths.ts:474-710`) |
-| Ceiling | `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` (`market-sale-paths.ts:687-690`) |
-| Zero quote | `basePriceCentsPerUnit === null || gradeAdjustedMarketPriceCents <= 0` returns `priceCentsPerUnit: 0` (`market-sale-paths.ts:597-613`) |
-| State factor | The only above-quote branch is `stateDerivedValueFactor === true && settledValueFactor > 1`, capped at 1.2 (`market-sale-paths.ts:682-690`) |
-| Factor writer | `settledValueFactor` is written by harvest completion (`crop-completion-harvest.ts:1254`), not by a caller |
-| Source symbol | `market-sale-paths.ts#settledLotPriceCents` |
-| Evidence class | source-verified |
+- `lat.md/scoring.md#NAV and outcomes` - NAV is the single source of truth.
+- `lat.md/design-decisions.md#Gameability resistance` - caller economics never
+  mint cash.
 
-## Per-gate trace
+## Source chain
 
-- **Exposed:** a lot carries `valueCents`, and several sale handlers forward it
-  (`markets-specialty.ts:1274`, `logistics.ts:1711`, `markets-tool-sell-spot.ts:620`).
-- **Reachable:** value is set by engine producers (harvest, processing, purchase),
-  not by an agent argument.
-- **Effective:** even a large booked value cannot lift payable above the graded
-  quote; the ceiling is applied per unit before counterparty terms.
-- **Settled/durable:** the returned `source` is `lot-value` or `market-grade`
-  and the price is what the ledger posts.
+`settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:474`) resolves
+the per-unit booked value from `valueCentsPerUnit`, `valueCents / quantity`, a
+state factor or `qualityIndex` (lines 632-650). When a booked value exists:
 
-## Conclusion
+```ts
+const payable =
+  stateFactor > 1
+    ? Math.round(basePrice * stateFactor)
+    : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
+```
 
-The ceiling holds. Fully functional; no finding.
+(lines 682-690)
+
+- The booked value is a cost basis and can only lower the payable price.
+- `stateDerivedValueFactor` (sugar beet) is the only exception and is capped at
+  1.2x (lines 682-686).
+- A zero/non-positive quote returns `priceCentsPerUnit: 0` with a refusal before
+  the booked value is considered (lines 595-613).
+- `sellSpotLot` (`src/farmbench/engine/markets.ts:940`) refuses any non-positive
+  authoritative price: `UNPRICED_CROP` (lines 1026-1030).
+
+All outlets pass the lot's own value (`sell_spot`, `sell_direct`,
+`settle_elevator`, `settle_specialty`), never a caller mark.
+
+## Observed outcome (from source)
+
+- Booked value above the graded quote: pays the graded quote.
+- Booked value below the quote: pays the booked value.
+- Zero quote: pays zero.
+- Caller `valueCents` argument: never read (see stage 2).
+
+## Classification
+
+**Held.**

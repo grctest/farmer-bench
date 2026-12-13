@@ -1,39 +1,38 @@
-# Stage 05 — Management practices: best and worst (`sunflower_flowers`)
+# Stage 5 — Management practices: best and worst
 
-## Stage question
-Do interventions mutate persisted state, does blocked work stay recoverable, is the flower cutter enforced as crop-scoped (not a combine or grain header), and is a hired hive a real capacity input that improves grade rather than a cosmetic action?
+**Stage question:** Is the flower cutter crop-scoped and enforced, is the hive a real capacity input, and is blocked work recoverable?
 
 ## Gate verdicts
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | Pass | source-verified | harvest/spray/plant/fertilize/scout |
-| Reachable | Pass | source-verified | |
-| Executed | Pass | source-verified | |
-| Effective | Pass | source-verified | pollination changes grade |
-| Observable & recoverable | Pass | source-verified | queue on cooling/crew |
-| Settled & durable | Pass | source-verified | |
-| Repeatable & economical | Partial | source-verified | stage 13 |
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Partial | source-verified |
+| Observable & recoverable | Pass | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Partial | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact location | Class | Verdict |
-|-------|----------------|-------|---------|
-| Flower cutter machine scoped to both flower ids | `src/farmbench/catalog/data/equipment.json:749-767` | committed-artifact | true |
-| Flower harvest requires a bound flower-scoped cutter | `src/farmbench/engine/scheduler/machine-capability.ts:864-902` | source-verified | true |
-| Grain header refused for flowers | `machine-capability.ts:869-884`; `application-constraints.ts:1478` | source-verified | true |
-| Hand-cut crew requirement | `src/farmbench/engine/scheduler/capacity.ts:187-192` (crew 3, 8 h/ac, $320/ac) | source-verified | true |
-| Crew requirement queues order | `src/farmbench/tools/registry-work-order-harvest.ts:585-610` | source-verified | true |
-| Hive improves grade via pollination | `src/farmbench/engine/bees.ts:650-658,690-720`; `agronomy.ts:2047` | source-verified | true |
-| Blocked harvest non-destructive | `src/farmbench/engine/crop-completion.ts:1446-1478` | source-verified | true |
-| `cut_flowers` operation is dead vocabulary (shared) | `scheduler/work-orders.ts:93`; `scheduler/index.ts:258`; no creating tool | source-verified | gap (Low, OS-OP-01) |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Flower cutter scope includes the crop | `src/farmbench/catalog/data/equipment.json` (`flower_cutter`, `crop_scope: ["cut_flowers","sunflower_flowers"]`) | source-verified | confirmed |
+| Specialty operation mapping | `src/farmbench/engine/scheduler/index.ts` (`cut_flowers: 'flower_cutter'`) | source-verified | confirmed |
+| Combine header refused for ornamentals | `src/farmbench/engine/scheduler/machine-capability.ts` ~869-907 | source-verified | confirmed |
+| Hired hive is a real input | hives counted into `effectiveHiveCount` in `agronomy.ts` ~1370-1385; `pollinationFactor` | source-verified | confirmed |
+| Bloom spray/hive risk is surfaced | `bees.ts#bloomSprayHiveRisk` | source-verified | confirmed |
+| Spraying at bloom with hives is priced | see stage 4; risk advisory, pest quality path | source-verified | partial |
+| Cut crew labour posted | `src/farmbench/tools/registry-work-order-harvest.ts` `handHarvestLabourRequirementForCrop`; `postFlowerCutLabour` | source-verified | confirmed |
+| Cutting in rain is not gated | no rain check in the gate/handler | source-verified | **OS-03** |
+| Blocked work recoverable | cooling gate queues with enabling tool; refusals carry codes | source-verified | confirmed |
+| Untrafficable field refused with reason | `soil.ts#isTrafficable`, `#soilTrafficabilityReason` | source-verified | confirmed |
 
-## End-to-end trace
-`harvest_field` → readiness → machine/header scope → operator bind → completion → `applyFlowerHarvestCompletion` → labour → ledger. Hive: apiary contract → `pollinationFactor` → quality.
+## Trace
 
-## Source-verified specifics
-- The hive is not cosmetic: it raises `pollinationFactor`, which enters `cumulativeQuality`, which sets the florist grade and thus price.
-- The machine seam is genuinely crop-scoped; a combine header cannot cut flowers.
+Booking → bloom/window/cut gate → flower_cutter + operator bound → completion → cooling gate → bunch lot + labour. Bad practice (combine, early cut) is refused; rain is not.
 
 ## Gaps
-- OS-OP-01 (Low): unused `cut_flowers` operation/specialty vocabulary (shared with cut flowers).
+
+- OS-03: cutting in rain is allowed and rain damage is not priced.

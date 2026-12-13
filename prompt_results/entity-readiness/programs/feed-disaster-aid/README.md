@@ -1,53 +1,70 @@
-# Entity audit: government program `feed_disaster`
+# Feed disaster aid (`feed_disaster`) readiness audit
 
-Narrow-entity audit of the feed disaster-aid program and its filing-bound payment path,
-source-first, with no runtime probe.
+Entity: `feed_disaster` - event-linked feed disaster aid with a state-backed
+loss filing, a 30-day notice window, a 45-day payment lag and a shared pool.
+Scope: program identity, loss authority, documents and notice, lag and dedupe,
+payment and cap.
 
-- **Fixed evidence setup**: seed 42, current ruleset, opening scenario "standard
-  diversified farm", horizon 365 days.
-- **Runtime behaviour**: *not re-probed*. All claims are **source-verified** unless
-  labelled otherwise.
+## Evidence setup
+
+- Seed 42, ruleset `standard`, opening scenario "standard diversified farm",
+  horizon 365 days, persona: an AI agent auditing this one entity through the
+  public tool surface.
+- **No runtime probe was performed.** Claims are `source-verified`,
+  `committed-artifact`, `historical`, or explicitly source-derived arithmetic.
+- A qualifying forage disaster event (`drought`, `flood`, `winter_storm`,
+  `forage_failure`, `heat_wave`, `cold_snap` in
+  `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS`) must be active
+  in the run; whether a given seed triggers one is **not re-probed**.
+- The previous run's folder contents were replaced by this audit.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support**: the live path is `file_disaster_aid_documents` ->
-  `claim_disaster_aid`, which is event-linked, notice-window checked, document checked,
-  acre- and pool-capped, deduped per event/field/year, and settled by
-  `grantReceiptsNight` from a receivable. `apply_grant` no longer pays feed aid (it
-  returns `UNSUPPORTED`), so the earlier ungated authority (FD-01) is resolved in current
-  source. Remaining defects: the shared recovery cap and dedupe key use a caller-chosen
-  `fieldId`, the 45-day lag is truncated at year end, the status tool hides events until
-  a filing exists, the filing tool demands more documents than the claim requires, and
-  the 30-day notice is checked against a caller-supplied `reportedDay` rather than the
-  clock (NEW-01).
-- **Economic result**: pays `acres × 12,000 c` (provisional) bounded by a 3,000,000 c
-  feed pool and a shared per-event recovery cap; the payment is real, once per key, but
-  the key scoping lets the same loss be recovered under two keys.
+Separate results:
 
-## Enhancement pass
+- **Technical support:** the claim path is real and state-bound: the filing
+  tool anchors event, loss day, acres and documents; `evaluateDisasterAid`
+  requires the event to cover the loss day, applies the 30-day notice, the
+  document set, farm acreage, the recovery cap (including settled insurance)
+  and the shared pool; the payment posts as a receivable and is settled to cash
+  by `grantReceiptsNight` on the due day. The `apply_grant` feed-aid redirect
+  closes the old second authority (FD-01 of the prior audit). Gaps: a second
+  filing silently replaces the first and lets a late loss become timely by
+  moving `lossDay`; the 30-day window is checked only at claim, not at filing;
+  the 45-day lag is clamped to day 365; the recovery cap and dedupe can be
+  bypassed by mixing a farm-wide claim with field claims; `get_disaster_aid_status`
+  hides active events until a complete filing exists. Runtime behavior is **not
+  re-probed**.
+- **Economic result:** the feed rate is 12,000c/acre against a 3,000,000c pool,
+  bounded per event+field by `acres x 12,000` less prior aid and insurance.
+  These are provisional constants (`DISASTER_AID_RATES_CENTS` comment says
+  "awaiting source calibration"). Actual profitability is **not re-probed**.
 
-Re-verified against current source (no runtime probe): verdict unchanged
-(Partially functional -> Partially functional). Counts: **4 confirmed, 2 corrected,
-0 invalidated, 2 new**. See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+## Gate summary
 
-## Stage documents
-
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Program identity | [stage-1-program-identity.md](stage-1-program-identity.md) | Fully functional |
-| 2 Loss authority | [stage-2-loss-authority.md](stage-2-loss-authority.md) | Partially functional |
-| 3 Documents and notice | [stage-3-documents-and-notice.md](stage-3-documents-and-notice.md) | Partially functional |
-| 4 Lag and dedupe | [stage-4-lag-and-dedupe.md](stage-4-lag-and-dedupe.md) | Partially functional |
-| 5 Payment and cap | [stage-5-payment-and-cap.md](stage-5-payment-and-cap.md) | Partially functional |
+| Gate | Status | Basis |
+|---|---|---|
+| Exposed | Pass | one filing tool, one claim tool, one status tool, one definition |
+| Reachable | Pass with state prerequisite | needs an active forage disaster event and prerequisites |
+| Executed | Pass | real filing, evaluation, receivable, scheduled receipt |
+| Effective | Partial | notice laundering, lag clamp, cap bucket bypass |
+| Observable and recoverable | Partial | status hides unfiled events; rejection codes are specific |
+| Settled and durable | Pass with note | receivable -> cash once at Night on the due day |
+| Repeatable and economical | Partial | per event/field/year caps; pool depletes for the run |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 2 High,
-4 Medium, 2 Low** (enhanced; originally 0 Critical, 1 High, 3 Medium, 2 Low).
+Counts: **Critical 0 - High 1 - Medium 3 - Low 3** (7 findings).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Verification
+## Files
 
-See [verification.md](verification.md).
+- `stage-01-program-identity.md`
+- `stage-02-loss-authority.md`
+- `stage-03-documents-and-notice.md`
+- `stage-04-lag-and-dedupe.md`
+- `stage-05-payment-and-cap.md`
+- `findings-and-fixes.md`
+- `verification.md`

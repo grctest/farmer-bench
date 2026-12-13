@@ -1,32 +1,27 @@
 # Stage 6 - Gate call check
 
-Does the report or release path actually call the validity release report, or bypass it?
+Question: does the report or release path actually call the validity release report, or bypass it?
 
-## Evidence matrix
+## Caller census
 
-| Field | Result |
-|---|---|
-| Tool/schema | `validityReleaseReport` (`gates.ts:559`). |
-| Registration/availability | Called by `evaluatePublicationGate` (`publish-gate.ts:66`), `validity-gates.ts` (`:144`, `:379`, `:665`) and `production-verifiers` consumers. |
-| Handler | Evaluates V1-V13 and requires every gate to pass (`gates.ts:563-567`). |
-| Engine mutation | None. |
-| Scheduler/Night caller | Release validity step + publish CLI. |
-| Persisted state/invariants | `dist/validity-evidence-collection.json.publishable`. |
-| Observation/alert | Non-zero exit on failure. |
-| Ledger/NAV | None. |
-| Source symbol | `src/farmbench/validity/gates.ts#validityReleaseReport` |
-| Evidence class | source-verified |
+`validityReleaseReport` (`src/farmbench/validity/gates.ts:559-566`) is called from:
 
-## Trace
+- `src/farmbench/validity/publish-gate.ts:66` - the `publish`/`validity` command (`src/farmbench/cli.ts:276`).
+- `src/farmbench/validity/evidence.ts:379` (`validityEvidenceComplete`) and `:390` (`missingEvidenceSections`).
+- `scripts/validity-gates.ts:144`, `:379`, `:665` - the release workflow's validity step.
 
-The release path does call `validityReleaseReport` - both in the collection script and in the
-publish command - so the prompt's "reports never call validityReleaseReport" premise holds
-only for the **season report** writer, not for the release workflow. Within the season report
-path there is no call at all: `buildSeasonReport` accepts a precomputed report and the CLI
-does not compute one. Additionally, `writeSeasonReport` lets a caller-supplied `release`
-override the report's own stored `validity` (`reports.ts:321`), so a passing override can mask
-a failing stored report.
+It is **not** called from `src/farmbench/season/reports.ts` or `src/farmbench/season/cli.ts`. The season report path bypasses it; the release workflow (stage 2) calls it through a separate command over a separate evidence file.
 
-## Result
+## What works
 
-Partially functional. Findings RPS-01 (High), RPS-02 (Medium).
+`evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:47-92`) requires `report.publishable && verifiersSatisfied && evidenceComplete && !strictProfileFailed`, and `validityEvidenceComplete` (`evidence.ts:374-383`) requires all mandatory gate ids when `requireAllGates` is the default `true`. `MANDATORY_GATE_IDS` includes V1-V9 and V13 (`gates.ts:287-298`).
+
+## What is broken
+
+The report seam and the publication seam are two disconnected pipelines. A season report can be written and its leaderboard persisted with no call to `validityReleaseReport`; publication of the *evidence file* is gated, publication of the *season report* is not. The prompt's lens ("a season report cannot be published without V1-V9") is only satisfied for the evidence-file path.
+
+## Fix
+
+Wire `validityReleaseReport` into the season report write (compute it from the season's own evidence), so both paths share one gate.
+
+Runtime: not re-probed.

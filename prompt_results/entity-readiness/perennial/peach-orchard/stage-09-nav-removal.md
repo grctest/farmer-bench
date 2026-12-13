@@ -1,14 +1,45 @@
-# Stage: NAV, value and removal
+# Stage 09 - NAV, value and removal
 
-Verdict: **Partially functional**
+Verdict: **Partially functional**. Establishment value, NAV, wear, removal salvage, single posting and the structure-sale gate agree in source, but the published `structures` NAV bucket carries the full-condition basis while removal credits worn resale (M-05). One Low: no block<->structure invariant (L-05).
 
-The block is a NAV-bearing structure and removal is the capital exit, with defensive gaps.
+## Evidence matrix
 
-| Claim | Source symbol | Gate | Evidence |
-|---|---|---|---|
-| value = max(1, round(acres*est*costFactor)) | `#perennialBlockValueCents` (251-264) | Settled | source-verified |
-| structure contributes to `computeNav` at resale (basis plus condition write-down; after monthly wear condition < 100 and `fullResaleValueCents` is stamped) | `scoring.ts#computeNav` (584-592), `#structureNavBasisCents` (279-287), `#structureWriteDownCents` (290-305), `environmentalQualityBreakdown` (364-372) | Settled | source-verified |
-| removal credits structure resale once | `#removeBlock` (1193-1268) | Settled | source-verified |
-| no age term in salvage | 1210-1213 | Settled | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | `remove_perennial_block` (`registry/perennial-blocks.ts:437`), order 150.7 (`:435`); status salvage (`:544-547`). |
+| Reachable | pass | Needs a block and structure. |
+| Executed | pass | `removeBlock` (`perennial-blocks.ts:1339-1467`): structure (`:1352-1364`), lien (`:1365-1382`), salvage (`:1383-1396`), history (`:1397-1422`), posting (`:1423-1442`), filter (`:1449-1451`). |
+| Effective | pass | `perennialBlockValueCents` (`:280-293`); structure resale `:487`; `computeNav` `scoring.ts:824-830`. |
+| Observable | pass | Removal data (`:1457-1466`); status salvage (`registry/perennial-blocks.ts:544-547`). |
+| Settled | pass | One cash/equipment posting for positive salvage (`:1423-1442`); zero posts nothing; cash re-read (`:1452-1455`); structure removed once (`:1449-1451`). |
+| Repeatable | pass | Same-year replant guard (`:1418-1421`, `:419-424`); establishment-year harvest charge (`:1387-1396`). |
 
-Trace: establishment capitalises 1,500,000c/ac into `equipment` and a structure with resale equal to that cost. Enhancement correction (source-verified): the structure does not stay at condition 100 - `structuresWearNight` decrements every structure 0.5/month and rewrites its resale via `applyStructureConditionWrite` (`finance/structure-wear-night.ts:24-32`, `machinery.ts:521-533`, called from `finance-system.ts:173`), which also stamps `fullResaleValueCents`. `computeNav` therefore adds the full basis (`scoring.ts:277-283`) and nets the condition write-down in `environmentalQualityBreakdown` (`:286-299,364-372`), so NAV tracks the worn resale. `remove_perennial_block` deletes exactly `PERENNIAL-<fieldId>`, appends a bounded field-history row, credits cash and debits equipment by `structure.resaleValueCents`, and returns `salvageBasis: 'structure-resale'`. There is no age term: the prompt's premise of a documented age-based salvage claim was searched for in lat.md/README/CHANGELOG and is not present, so it is not reproducible and is not reported as a source defect. The original L-08 claim that no code wears `PERENNIAL-` structures is invalidated by the wear path above: salvage is the wear-adjusted resale, not always the undepreciated establishment value. If the structure is missing, removal silently credits 0 and no invariant ties block presence to structure presence (finding L-04).
+## Trace
+
+- Value: `perennialBlockValueCents` (`:280-293`); peach 1,500,000c/acre (`:157`).
+- Structure: `blockStructureId` (`:275-277`), `:481-488`.
+- NAV: `scoring.ts:449-481`, `:824-830`, `:1063-1069`, `:1116-1138`.
+- Wear: `structure-wear-night.ts:15-53`; `machinery.ts:574-586`.
+- Removal: `perennial-blocks.ts:1339-1467`, salvage `:1386`.
+- Sale gate: `registry/structures.ts:56-82`.
+- Invariants: `invariants-extra.ts:197-203`, `:513-529`.
+
+## M-05 confirmed at bucket level (the NAV basis/resale caveat)
+
+- `collectRawSums` prices the `structures` bucket with `structureNavBasisCents` (`scoring.ts:824-830`), which returns `fullResaleValueCents` when stamped (`:453-460`).
+- `environmentalQualityBreakdown` adds `structureWriteDownCents = resale - full` to a separate bucket (`scoring.ts:607-611`, `:462-481`).
+- `remove_perennial_block` credits worn `structure.resaleValueCents` (`perennial-blocks.ts:1386`).
+- Consequence: `computeNav(...).total` reconciles to resale, so total NAV is not overstated; but a consumer reading the published `structures` component alone sees the undepreciated basis while the block status reports worn salvage. The mismatch is real at bucket level (M-05).
+
+## Checked and cleared
+
+- **Age-based salvage**: not reproduced; no age term (`:1387-1396`), registry says "(no age adjustment)" (`registry/perennial-blocks.ts:441-442`); no doc claim found.
+
+## Findings
+
+- **M-05** (Medium): full-basis structures bucket vs worn removal salvage.
+- **L-05** (Low): missing block<->structure invariant.
+
+## Not verified
+
+- Runtime NAV numbers: **runtime not re-probed**.

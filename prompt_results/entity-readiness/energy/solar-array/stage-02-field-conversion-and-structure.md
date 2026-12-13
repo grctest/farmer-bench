@@ -1,44 +1,49 @@
-# Stage 2 — Field conversion and structure
+# Stage 2 - Field conversion and structure
 
-## Stage question
+**Verdict: Partially functional.**
+**Evidence class: source-verified.** No runtime probe was performed.
 
-Does `convertFieldToEnergy` refuse an occupied field, post the capital and the 10% decommission liability, create a structure with the `energyUse` seam, stay safe on repeat calls, and post nothing on failure?
+## Question
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|---|---|---|---|
-| Exposed | Pass | source-verified | One registry entry, hand-written schema with `technology`, `fieldId`/`field_id`, `acres`, `dry_run`. |
-| Reachable | Pass | source-verified | No state predicate beyond the handler guards; phase `M/A/E`. |
-| Executed | Pass | source-verified | Synchronous ledger posts and state write. |
-| Effective | Pass | source-verified | `field.energyUse` set; structure added; site record added. |
-| Observable | Pass | source-verified | Enables `terminate_crop`/`borrow_operating_line` on rejection; site visible in status. |
-| Settled & durable | Pass | source-verified | Persisted on the field, structures and diversified state. |
-| Repeatable | Pass | source-verified | Second call returns `ALREADY_CONVERTED` without posting. |
+Does `convertFieldToEnergy` refuse an occupied field, post capital and the 10% decommission liability exactly once, create the structure and `energyUse` seam, and leave state untouched on failure?
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
-|---|---|---|---|
-| Refuses a field with a crop stand | `#convertFieldToEnergy` lines 583-589 (`FIELD_HAS_CROP`, `enablingTool: terminate_crop`) | source-verified | Confirmed. |
-| Refuses another energy use | lines 590-592 (`ALREADY_CONVERTED`) | source-verified | Confirmed. |
-| Refuses the 20-site cap | lines 593-596 (`RECORD_CAP_EXCEEDED`) | source-verified | Confirmed. |
-| Capital posted to equipment/cash | lines 619-627 | source-verified | Balanced entry. |
-| Decommission 10% posted | lines 616-618, 628-644 (`DIVERSIFIED_DECOMMISSION_SHARE = 0.1`, line 270) | source-verified | Debits losses, credits accounts_payable. |
-| Structure created | lines 675-685 | source-verified | `condition: 100`, resale = 60% capital, `capacityUnit: 'acres'`. |
-| `energyUse` seam written | lines 660-668 | source-verified | Field keeps id and acres; only `energyUse` is added. |
-| Failed conversion posts nothing | guards return before the first `postLedgerEntry` (lines 583-614) | source-verified | Confirmed by control flow. |
-| Insufficient cash names a recovery tool | lines 600-614 (`borrow_operating_line`) | source-verified | Confirmed. |
-| Occupancy guard is complete | only `cropStand` and `energyUse` checked | source-verified | **Gap:** `perennialBlock`, fish pond and `enterpriseUse` are not checked. |
-| Staged conversion is acreage-aware | `energyConversionQuote` clamps `acres` (lines 186-190), but `energyUse` is whole-field | source-verified | **Gap:** whole field is taken out of cropping. |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action | `convert_field_to_energy` (`markets`, `M/A/E`), order 131 (`src/farmbench/tools/registry/diversification.ts:188`). |
+| Exact schema | Hand-written closed schema (`additionalProperties:false`): `technology` (required, enum), `fieldId`/`field_id` (one required through `allOf/anyOf`), `acres` (number), `dry_run` (`diversification.ts:199-227`). |
+| Availability | No `available` predicate, no prerequisite domain; phase-gated only. |
+| Handler | `diversification.ts:228-255`; validates technology, forwards `acres` only when it is a finite number. |
+| Engine mutation | `convertFieldToEnergy` (`src/farmbench/engine/diversified-enterprises.ts:639`). Guards `field.cropStand` (`FIELD_HAS_CROP`, `enablingTool: terminate_crop`, `:651`) and `field.energyUse` (`ALREADY_CONVERTED`, `:658`); cap (`RECORD_CAP_EXCEEDED`, `:662`); cash (`INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line`, `:668`); once-key replay guard (`:704-712`). |
+| Postings | Capital: debit `equipment` / credit `cash`, once key `energy-capital:<lifecycle>` (`:713-722`). Decommission: debit `losses` / credit `accounts_payable` for `round(capital x 0.1)`, once key `decommission-book:<lifecycle>` (`:723-740`). |
+| Persisted state | `fields[index].energyUse = { technology, installedYearIndex, installedDay }` (`:741-749`); `structures[]` gains `{ id: site.id, capacity: acres, capacityUnit: 'acres', condition: 100, resaleValueCents: round(capital x 0.6) }` (`:756-766`); `energySites` gains the site (`:772-778`). |
+| Invariants | `assertDiversifiedState` checks caps, field existence, non-negative meter values, capacity <= 10,000 kW, PR <= 1 (`invariants-extra.ts:245-302`). |
+| Observation / alert | `get_enterprise_status` site rows; `profit-opportunities` energy lever. |
+| Ledger / NAV | Two balanced postings, cash re-derived with `accountBalanceCents`; structure and payable both reach `computeNav` (stage 7). |
+| Exact source symbols | `convertFieldToEnergy`, `energyConversionQuote`, `ENERGY_MIN_STAGE_ACRES`, `DIVERSIFIED_DECOMMISSION_SHARE`, `nextDiversifiedAssetId`, `diversifiedLifecycleKey`, `decommissionBookingOnceKey`. |
 
 ## Trace
 
-`convert_field_to_energy` (diversification.ts order 131) → schema `required:['technology']` + `allOf` fieldId/field_id alternative → handler `stringArgAny(technology)` → `isEnergyTechnology` → `convertFieldToEnergy(state, fieldId, technology, clock, acres)` → guards (`UNKNOWN_FIELD`, `FIELD_HAS_CROP`, `ALREADY_CONVERTED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`) → `energyConversionQuote` → two ledger postings → `EnergySite` + `structures[]` + field `energyUse` → dispatcher `assertStateInvariants` → `assertDiversifiedState` (stage 10).
+1. The quote clamps the request: `convertedAcres = min(fieldAcres, max(1, round(acres)))` (`:187-190`), so a negative or zero request still buys 1 acre and an oversized request clamps to the field.
+2. Capital and annual revenue are derived from `ENERGY_ECONOMICS`, never from the caller (`:183-201`).
+3. Cash is checked **before** any posting; the once-key replay guard is also checked before any posting. A second call on the same field is refused earlier by `energyUse`.
+4. On success the site id is allocated from a per-year high-water mark (`nextDiversifiedAssetId`, `:486-499`), so retiring a record cannot make a new site reuse a live id.
+5. The field keeps its soil, drainage, lease and other seams; only `energyUse` is added. Agronomy then skips crop development for that field (`src/farmbench/engine/agronomy.ts:1302`).
 
-## Source-verified specifics and gaps
+## What holds
 
-- Conversion is idempotent-safe: a repeat is a specific rejection, never a second capital post.
-- `energyUse` is honoured by planting, transplants, perennials, housing, protected cultivation and work-order creation, so the field genuinely stops cropping (`agronomy.ts:1277`, `:2086`; `transplants.ts:384`; `perennial-blocks.ts:349`; `housing.ts:526`; `registry-work-orders.ts:528`).
-- Gap: the field can already carry `perennialBlock`, a fish pond or `enterpriseUse`; conversion does not refuse those, so their NAV persists alongside the new energy structure (finding EN-SOL-03).
-- Gap: a partial (`acres`-limited) conversion still marks the whole field as an energy site (finding EN-SOL-04).
+- Conversion is replay-safe: a second call is refused (`ALREADY_CONVERTED`), and a replayed ledger once key is refused before postings.
+- A failed conversion posts nothing: every refusal path returns the original `state`.
+- Capital, liability, structure and field seam are written together in one returned state, and the ledger balances.
+- The structure is the NAV asset for the site, and `sell_structure` refuses it while the site exists (`src/farmbench/tools/registry/structures.ts:119-128`).
+
+## Gaps
+
+- **Only two occupancy guards.** A field with `perennialBlock`, `enterpriseUse` (conservation easement), a fish pond, pasture/lease assignment, `intercrop`, or `protectedStructure` is converted, and the other enterprise's records/NAV remain. The reverse direction is also open: `enroll_land_enterprise` accepts a field whose only filter is `enterpriseUse === undefined` (`src/farmbench/engine/land-enterprises.ts:760`), so an energy field can be enrolled in a conservation easement afterwards. See EN-SOL-01.
+- **Staged conversion blocks the whole field.** `energyUse` is whole-field even when `convertedAcres < field.acres`; the response only reports `staged: true` (`:789`). See EN-SOL-02.
+- `INSUFFICIENT_FUNDS` reports `maxLineCents: state.finance.operatingLineCents` (the limit, not available credit) - minor guidance drift, folded into EN-SOL-10.
+
+## Finding links
+
+EN-SOL-01 (Medium), EN-SOL-02 (Medium), EN-SOL-11 (Low).

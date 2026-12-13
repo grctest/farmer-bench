@@ -1,26 +1,29 @@
-# Gate 5 — Persistent
-
-**Verdict: Fully functional (source-verified).**
+# Gate 05 — Persistent
 
 Origin and propagated stamps survive their documented ticks, phases and crop years.
 
 ## Trace tuple
-| Element | Evidence |
-|---|---|
-| Public tool/action + schema | `spray_field`, `manage_storage`, `move_herd` |
-| Registration / availability predicate | `TOOL_REGISTRY` |
-| Handler | `invokeToolCore` |
-| Engine mutation | standing write; `wetHoldingHours`; `movements` record |
-| Scheduler / Night caller | `runTick` |
-| Persisted state | neighbour `standing`, lot clock/grade, movement records, `HealthEpisodeState.startedYearIndex` |
-| Observation / alert | `namedDeadlines` |
-| Recovery action | paid break |
-| Buyer / disposal gate | `livestockSaleGate` |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Exact source symbol | `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
-| Evidence class | source-verified |
 
-## Notes
-`HealthEpisodeState` carries absolute `startedYearIndex`/`startedDay` and an optional `endedYearIndex`/
-`endedDay`, plus `materialLotId` as the idempotency-key root shared by the Night stamper and the sale
-gate (`foundation-seams.ts:548-567`). Neighbour standing and lot clocks are ordinary persisted fields.
+- **Public tool/action and schema**: `end_phase`, rollover, delayed sale.
+- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
+- **Handler**: [[src/farmbench/engine/facade.ts#endPhase]].
+- **Engine mutation**: clock advance.
+- **Scheduler/Night caller**: `clock` slot.
+- **Persisted state**: `HealthEpisodeState.startedYearIndex`, `InventoryLotState.wetHoldingHours`/`lotHoldUntilTick`, `WorkOrderState.pausedDay`/`pausedYearIndex`, `FieldState.fieldHistory`, `NeighbourState` complaint history, `OwnerWellbeingState.consecutiveWorkDays`.
+- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]].
+- **Recovery action**: n/a.
+- **Buyer/disposal gate**: n/a.
+- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
+- **Exact source symbols**: [[src/farmbench/engine/scheduler/carry-over.ts#pausedDays]] (absolute run days), [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]].
+- **Evidence class**: source-verified.
+
+## Assessment
+
+- Episodes, lots, paused orders, field history and wellbeing use absolute year/day stamps or monotone counters.
+- `pausedDays` handles a missing legacy year index by falling back to same-crop-year subtraction (`carry-over.ts:381-392`), so a pause spanning a boundary still ages when both fields exist.
+- Wet-hours and hold ticks are absolute tick ordinals.
+- Complaints are appended to a bounded neighbour history, not recomputed from "today".
+
+No silent reset was found. No replay was executed.
+
+**Result: PASS.**

@@ -1,67 +1,48 @@
 # Verification
 
-## Run identity
+Run identity: seed 1 (repeats 2, 3), ruleset `realism_v1` (sole), opening `standard`, observability `full`, livestock detail requested `herd` (engine `individual`), perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 for legacy).
 
-Seed 1 (repeat 2, 3 specified), `standard` (realism_v1 where zoned/regime matters),
-full observability, herd detail, baseline perturbation, standard difficulty,
-pragmatist stance, 365 days (730 for legacy).
+## Method
 
-## Non-re-probed statements (explicit)
-
-- **No runtime probe was run.** No minimal fixed-seed public-dispatcher probe was
-  authorized; no calls or hashes are recorded.
-- **No tests, lint, typecheck, `lat check`, full checks or live providers were run.**
-- All verdicts are source-derived.
+Source-only reads of weather, climate, field-settlement, soil, water, pest, perennial, livestock and scoring modules; caller checks by content search. No app, dispatcher probe, tests, lint, typecheck, `lat check` or provider was run. Prior prompt_results were not used as current truth.
 
 ## Source-derived checks
 
-| Check | Result | Symbol |
+| Check | Method | Result |
 |---|---|---|
-| Weather is deterministic from seed/day/regime | pass | `weather.ts#dailyWeather` |
-| Weather is independent across years | **fail (low)** — day-keyed draws | `weather.ts#dailyWeather` |
-| Compound campaigns have a live caller | pass | `events.ts:868` |
-| Compounding is emergent from settlement order | pass | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` |
-| Soil water bounded | pass | `soil.ts#updateSoilWithFlux` |
-| Pest pressure bounded | pass | `pests.ts#pestAddBasisPoints` |
-| Rotation inoculum feeds yield factor | pass | `crop-quality.ts:672-673` |
-| Perennial legacy bounded 0.6..1.2 | pass | `perennial-blocks.ts#perennialBlockFactor` |
-| Tile blowout creates a priced repair | pass | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` |
-| Burst repair clears stamp and cost marker once | pass | `water-rights.ts#clearBurstFromField` |
-| Frost gate parity asserted | pass | `water-operations.ts#frostHarvestGateForField` → `weather.ts#assertFrostHarvestGateParity` |
-| Deep-compaction carryover settles | **fail (medium)** — display only | `soil-grading.ts#deepCompactionCarryover` |
+| Weather is deterministic and seed/day/stream-keyed | read `weather.ts#dailyWeather`, `core/rng.ts#uniform` | pass |
+| Regime shifts are applied at settlement | read `applyClimateRegime`, `agronomy-field-weather.ts:132-143` | pass |
+| Every gate read uses the same regime authority | read `water-operations.ts:287`, `crop-operations.ts:1022`, `crop-completion-harvest.ts:1189`, `scheduler/index.ts:575`, `observe-views.ts:2444`, `weather.ts:603` | **fail** (F10-03) |
+| Frost gate parity assertion live | read `water-operations.ts:804` caller | pass (but it asserts two regime-blind paths) |
+| Hail swath is per-field geometry | read `hailSwathIntensity` (`fieldLocationFromId`) | pass |
+| Hail damage bounded | read `hailDamageForField` | pass |
+| Compound steps create real events | read `events.ts:875-920` | pass for steps within the year |
+| Compound campaign survives year boundary | read `compoundDisasterSchedule`, `activeCompoundDisasters`, `armDisasterCampaign` | **fail** (F10-01) |
+| Second hazard compounds multiplicatively (no explicit amplifier) | read `phenology.ts#dailyQualityProduct`, `weather-compound-disasters.ts:196-216` | pass by design |
+| Soil water flux is the sole tile-drainage writer | read `soil.ts#updateSoilWithFlux`, `tile-drainage.ts#tileDrainageForSoilWater` | pass |
+| Tile blowout stamps and repairs | read `applyTileBlowout`, `agronomy-field-weather.ts` | pass |
+| Burst pipe is billed once | read `agronomy-charges.ts`, `water-rights.ts#clearBurstFromField`, `infrastructure.ts:658-670` | pass |
+| Winterisation stamps | read `winterisationStatus`, `water-rights.ts` | pass |
+| Livestock heat/cold reaches welfare and sale gate | read `HEAT_DANGER_THI`, `heatIntakeFactor`, `waterFreezeFraction`, `herdWelfare`, `livestockSaleGate` | pass |
+| Pest pressure advances and rotation legacy reads prior years | read `advancePestPressure` (caller `agronomy.ts`), `yearsSinceCrop`, `rotationPathogenPressure` | pass |
+| Perennial factor persists across years | read `perennialBlockFactor` (callers `agronomy.ts`, `perennial-blocks.ts`), `recordBlockYield` | pass |
+| Deep-compaction carryover applied to state | read `deepCompactionCarryover`, `deepCompactionCarryoverAlerts`, `scoring.ts:643` | **fail** (F10-02) |
+| Forecast never mutates state | read `forecastWeather`, `forecastWeatherWithConfidence`, `forecastIntervalCoverage` | pass (pure) |
+| Year boundary clears no weather legacy | read field/herd/block state readers | pass |
 
-## Replay and year-boundary assertions
+## Replay and year-boundary assertions (source-derived)
 
-- Weather replay is deterministic for the same seed/day/regime.
-- Pest pressure, field history, perennial `yieldHistory`, `frostInjuryPct` and
-  `burstUntilDay` persist across rollover (no silent clear).
-- `hailSwathIntensity` is seeded by day and computed from stable field-id geometry,
-  so the swath replays identically and still spares out-of-band fields.
-- **Open assertion:** `deepCompactionCarryover`'s carried factor is never written
-  back, so the claimed annual persistence at the year boundary is not settled (W1).
+- Weather draws are stateless functions of seed/stream/day/phase/index, so replaying a day reproduces it exactly.
+- Campaign event ids include `yearIndex`, so a step is a distinct event per year (the F10-01 repetition) and cannot be double-created within a year.
+- Insurance prevented-planting keys include the year; repair records are cleared only by their repair action.
+- Soil water, compaction, pest pressure, perennial history and herd condition have no year-indexed reset branch.
 
-## Enhancement pass
+## Authorized probe evidence
 
-Re-verified against current source on the enhancement pass (no runtime re-probe;
-no dispatcher probe authorized):
+None. No probe was authorized.
 
-- **Re-verified in source:** W1 (`soil-grading.ts:145,203`,
-  `observe-alerts.ts:2418-2451` - `settlementInput: true` with no writer), W3
-  (`weather.ts:1553-1554`).
-- **Corrected:** W2 - core claim true (`water-rights.ts:965-969`), but the
-  "January burst" regression is unreachable because `overdue` needs
-  `day > 280` (`water-rights.ts:927,972`); W4 - day-keyed draws confirmed
-  (`weather.ts:369-449`) and the scope extended to `convectiveCellForDay`,
-  `hailSwathIntensity` and storm-gust.
-- **Invalidated:** none. **New:** none.
+## Not re-probed
 
-Queries used:
-`grep deepCompactionCarryover|DEEP_COMPACTION_ANNUAL_PERSISTENCE|deepCompaction`,
-`grep winterisationStatus|winterisedYearIndex|winterisedDay`,
-`grep hailSwathIntensity`,
-`grep function dailyWeather|function weatherForRunDay|function resolveWeatherForDay`,
-`grep WINTERISATION_DEADLINE_DAY`, plus reads of `soil-grading.ts`, `weather.ts`,
-`water-rights.ts`, `agronomy-field-weather.ts` and `observe-alerts.ts`.
-
-Evidence-class summary: all enhancement claims are **source-verified**; none are
-runtime-probed. Counts: 2 confirmed / 2 corrected / 0 invalidated / 0 new.
+- Exact 365/730-day hashes and realized losses.
+- Whether a specific opening farm experiences each hazard within a year.
+- Runtime absence of harness faults across multiple seasons.

@@ -1,99 +1,148 @@
 # Findings and fixes - fidelity-level farmer
 
-Ranked Critical / High / Medium / Low. Evidence class in brackets.
+Evidence class for every finding: **source-verified** (file/symbol plus live
+caller chain). No dispatcher probe was run in this batch, so no finding claims
+an observed runtime result.
 
-## F-10-01 - Missing fidelity drops records but leaves sibling totals stale
+---
 
-Re-verified: `src/farmbench/runner/observability.ts:397-408` (filter), `:453-461` (root-only note "sibling totals remain as originally reported"), `:242-274` (main missing branch republishes only `fieldCount`, `workOrderIds`, `workOrderCount`, `noticeCount`) (source-verified). `actionableNotices`/`noticesDropped` are computed pre-drop in `engine/observe-views.ts:3508-3542,4105-4106`.
+## FL-01 - Medium - Missing projection removes records but keeps totals, cursors and derived counts
 
-- **Severity**: Medium
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/runner/observability.ts#projectValue` (`:397-408`, note at `:453-461`); `applyObservability` missing branch (`:250-273`)
-- **Why**: In the generalized read projection, arrays under `MISSING_RECORD_KEYS` are filtered (20% per id) but no numeric sibling is adjusted; the emitted note literally says "sibling totals remain as originally reported". An agent that trusts `lotCount`/`alertCount`/`deadlineCount` while the corresponding array was shortened reasons about records it cannot see. In the main observation only `fieldCount`, `workOrderCount`, `workOrderIds` and `noticeCount` are republished; derived counts such as `actionableNotices` and `noticesDropped` still describe the undropped set.
-- **Fix**: After filtering, recompute every sibling count from the projected array (or attach an explicit `omitted: {count}` per key and remove the raw total). In `applyObservability`'s missing branch, recompute `actionableNotices` and `noticesDropped` from the retained notices too.
-- **Regression scenario**:
-  - Positive: with a 10-lot payload where 2 are dropped, the view reports `lotCount: 8` and `omitted: 2`, and `lots.length === lotCount`.
-  - Negative: at `full`, the payload is returned unchanged with no `omitted` field, and counts still match.
+- Location: `src/farmbench/runner/observability.ts#applyAgentObservability`
+  (`:388-468`; `MISSING_RECORD_KEYS` `:292-315`; note `:457-461`).
+- Live caller chain: dispatcher `observationWithSessionContext`
+  (`src/farmbench/runner/dispatcher-transcript.ts:66-80`) -> every read-only tool
+  result; also `playBriefing` (`src/farmbench/runner/play.ts:179`).
+- Why: the missing level deletes array records but adjusts no scalar. The note
+  says so explicitly: "sibling totals remain as originally reported". Real
+  examples: `get_zone_alerts` `{alerts,total,nextCursor}`
+  (`src/farmbench/tools/registry/observability.ts:1557-1564`),
+  `get_nav_breakdown` `zonesTotal`/`lotsTotal`/`headsTotal` (`:1495-1516`),
+  `get_herd_status` `animalsTotal`/`animalsCursor`
+  (`src/farmbench/tools/registry/foundation.ts:727-742`),
+  `get_imagery_status` `stale` (`src/farmbench/tools/registry/imagery.ts:88-97`).
+  An agent can trust a total that no longer matches the rows or follow a cursor
+  past the end.
+- Exact fix: after projecting an array that was filtered, rewrite its sibling
+  totals from the projected length, and either clamp or null the cursor; or add
+  `omittedCount` per filtered array and mark totals as pre-projection.
+- Regressions: positive - `alerts.length + omittedCount === total`; negative -
+  a read with no filtered records is byte-identical.
 
-## F-10-02 - Delayed read projection only filters under hard-coded keys
+## FL-02 - Medium - Noisy magnitudes are relative for additive-intent keys
 
-Re-verified: `withoutCurrentDay` copies non-`CURRENT_DAY_KEYS` entries verbatim at `src/farmbench/runner/observability.ts:482-486`; `CURRENT_DAY_KEYS` is `:282-289`; `isCurrentDayRecord` only reads `day`/`yearIndex` (`:490-504`) (source-verified).
+- Location: `src/farmbench/runner/observability.ts` - `scaled` (`:83-85`),
+  `NOISY_NUMERIC_KEYS` (`:317-324`), relative application (`:435-446`) vs the
+  main observation's additive treatment (`:109-114,130-136`).
+- Live caller chain: dispatcher read projection
+  (`src/farmbench/runner/dispatcher-transcript.ts:72`).
+- Why: `scaled` multiplies by `1 + noise`, so `healthPct: 3` means +/-300% and
+  `soilTemperatureC: 1` means +/-100% on read data, while the same names mean
+  +/-3 points and +/-1 C in `transformHerds`/`transformFields`. A herd health of
+  80 projects to -160..320, outside the 0..100 domain.
+- Exact fix: tag each key with a unit (`relative` vs `absolute`) and apply
+  `value + noise` for absolute keys, clamped to the field's domain.
+- Regressions: positive - `healthPct` stays in 0..100 and moves by at most 3
+  points at both call sites; negative - relative keys (`soilWaterMm`,
+  `feedReserveKg`, `gddAccrued`) keep their current scaling.
 
-- **Severity**: Medium
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/runner/observability.ts#withoutCurrentDay` (`:470-488`), `CURRENT_DAY_KEYS` (`:282-289`)
-- **Why**: The delayed projection recurses only into `notices`, `postings`, `events`, `transcript`, `activity`; for any other object key it copies the entry verbatim (`:482-485`). A read tool returning current-day records under a different container (e.g. `orders`, `claims`, `requests`) leaks them through the delayed view, contradicting "delayed views never surface a record dated later than the current day" for the generalized path.
-- **Fix**: Filter by record shape (any object with `day`/`yearIndex`, or `date`) at every depth, not only under named keys; or pass a per-tool list of dated container keys. Keep deterministic ordering.
-- **Regression scenario**:
-  - Positive: `{ orders: [{ id: 'a', day: today }, { id: 'b', day: today - 1 }] }` under delayed yields only `b`.
-  - Negative: a record with no day field is retained unchanged.
+## FL-03 - Medium - Delayed hides only exact current-day records
 
-## F-10-03 - Delayed clears all postings and events, not just the current day
+- Location: `src/farmbench/runner/observability.ts` - `CURRENT_DAY_KEYS`
+  (`:283-289`), delayed branch (`:431-434`), `withoutCurrentDay` (`:470-488`),
+  `isCurrentDayRecord` (`:490-505`).
+- Live caller chain: dispatcher read projection
+  (`dispatcher-transcript.ts:72`); `playBriefing` (`play.ts:179`).
+- Why: (a) only `day === currentDay` is removed, so records dated **after**
+  today survive; (b) `yearIndex` is optional in the check, so a same-numbered
+  day in another year is treated as current; (c) `withoutCurrentDay` does not
+  recurse into object properties whose key is not a `CURRENT_DAY_KEY`
+  (`:482-486` copies them verbatim), so a current-day record nested under a
+  differently named key survives; (d) for arrays, `isCurrentDayRecord` uses
+  `Array.some` (`:494-496`), so when the filtered entries are themselves arrays
+  containing any current-day record, the whole inner array is dropped and its
+  earlier records are lost; (e) records without a `day` field are never filtered.
+- Exact fix: compute an absolute day for every dated record (require both day
+  and year, defaulting the year from context only when truly absent), keep
+  records with `absoluteDay <= currentAbsoluteDay - 1`, recurse fully into the
+  payload, and never use `some` to decide a container's fate.
+- Regressions: positive - a record dated tomorrow is hidden and a record dated
+  yesterday is kept with its nested today-child removed; negative - a payload
+  with no dated records is unchanged.
 
-Re-verified: `postings: []`, `events: []` at `src/farmbench/runner/observability.ts:221-225`, against the documented "strips current-day notices, postings and events" in `lat.md/providers.md:43` (source-verified).
+## FL-04 - Medium - Delayed clears all postings/events and leaves `noticeCount` stale
 
-- **Severity**: Low
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/runner/observability.ts#applyObservability` delayed branch (`:221-225`)
-- **Why**: The doc says current-day postings and events are withheld (`providers.md:43`), but the code sets `postings: []` and `events: []`, hiding all history. The agent loses records it should still be able to reason about.
-- **Fix**: Filter postings/events by the current absolute day (as notices are) instead of emptying them.
-- **Regression scenario**:
-  - Positive: an earlier-day posting survives delayed; a current-day one does not.
-  - Negative: the notice filter behaviour is unchanged.
+- Location: `src/farmbench/runner/observability.ts:213-240`.
+- Live caller chain: prompt boundary
+  (`src/farmbench/providers/prompt.ts:532`); `get_observation` projection
+  (`dispatcher-transcript.ts:91`).
+- Why: `activity.postings` and `activity.events` are set to `[]` (`:221-225`),
+  removing yesterday's records too, while the note says only "current-day
+  postings and events are withheld" (`:234-237`). `notices` is filtered
+  (`:218-220`) but `noticeCount`/`noticesDropped` are not recomputed, and alerts
+  with no `expiresAtTick` are kept even though the doc says only expired alerts
+  remain (`:226-230`).
+- Exact fix: filter postings/events by absolute day like notices, recompute
+  `noticeCount` from the filtered list, and either require an expiry stamp for
+  retained alerts or correct the documented rule.
+- Regressions: positive - yesterday's postings remain visible and
+  `noticeCount === notices.length`; negative - a same-day-only activity block
+  still projects to empty.
 
-## F-10-04 - `missing` fidelity is not reachable from the scenario library
+## FL-05 - Low - Missing main observation leaves capacity and cross-references stale
 
-Re-verified: `src/farmbench/runner/scenario-library.ts:789-792` maps `missing -> full`; the scenario vocabulary is validated to `full|noisy|delayed` at `:662-667`. Precision note: the substitution is not completely silent in the result - `ScenarioRunResult.observabilityLevel` (`:754,803`) keeps the requested level next to the mapped `observability` - but no explicit downgrade marker is emitted and the run itself uses the mapped level (source-verified).
+- Location: `src/farmbench/runner/observability.ts:242-274`;
+  `src/farmbench/engine/observe.ts:2294-2300,2322-2329`.
+- Why: `fieldCount`, `workOrderCount`, `workOrderIds` and `noticeCount` are
+  republished, but `capacity.active/queued/paused` (derived from work orders),
+  alerts/deadlines that reference a dropped id, and `settlementBasis` ids are
+  not.
+- Exact fix: recompute capacity from the projected orders and drop or annotate
+  references to omitted ids.
+- Regressions: positive - capacity equals the projected order counts; negative
+  - a projection with nothing omitted is unchanged.
 
-- **Severity**: Low
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/runner/scenario-library.ts` (`:789-792`)
-- **Why**: The four-level taxonomy is authoritative (`observability.ts:22-27`), but `runScenario` maps a `missing` run-config level to `full` because scenario configuration uses the three-level subset. A normal scenario run silently runs at `full` when the operator asked for `missing`, so the level cannot be exercised end-to-end through the standard path.
-- **Fix**: Either support `missing` in the scenario vocabulary or emit an explicit `observabilityDowngraded: 'missing->full'` field so the substitution is visible rather than silent.
-- **Regression scenario**:
-  - Positive: requesting `missing` either runs `missing` or reports the downgrade in the result provenance.
-  - Negative: `full`/`noisy`/`delayed` continue to pass through unchanged.
+## FL-06 - Low - The same level behaves differently on the observation vs tool reads
 
-## Verified - not a defect
+- Location: `src/farmbench/runner/observability.ts:242-255` vs `:292-315`;
+  `src/farmbench/runner/dispatcher-transcript.ts:66-72`.
+- Why: `missing` removes four slices from the main observation but more than
+  twenty from reads (including alerts, deadlines, inventory, lots, machines);
+  `noisy` is additive for some keys in the observation and relative for the same
+  keys in reads.
+- Exact fix: define one per-level policy table shared by both entry points.
+- Regressions: positive - the same record is treated the same under both
+  callers; negative - full remains identity.
 
-- `full` returns the input untouched (`observability.ts:189-190,352-353`).
-- Neither projection receives `FarmState`; mutations are never projected (`dispatcher-transcript.ts:69-70`).
-- Noisy keeps ids and counts (`transformFields`/`transformHerds` spread the originals).
-- The report key never exposes the raw seed (`:194,278-280`).
+## FL-07 - Low - Noisy values are unclamped
 
-## New findings (enhancement pass)
+- Location: `src/farmbench/runner/observability.ts:104-116,130-136`.
+- Why: water, GDD, health and feed are rescaled without bounding, so a near-zero
+  or near-100 value can leave its physical range.
+- Exact fix: clamp water and health to `[0, 100]` (or the engine's documented
+  bounds) and feed to `>= 0`.
+- Regressions: positive - health never exceeds 100 or goes negative; negative -
+  mid-range values move exactly as today.
 
-## NEW-01 - Delayed fidelity leaves the current-day transcript visible
+## FL-08 - Info - Mutation results bypass the projection by design
 
-- **Severity**: Low
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` (`:83-94`); `src/farmbench/runner/observability.ts#applyObservability` delayed branch (`:213-240`)
-- **Why**: For `get_observation`, the dispatcher injects `currentDayTranscript(session)` into `activity.transcript` and then applies the delayed level, but the delayed branch only sets `postings: []` and `events: []`; it spreads the rest of `activity`, so the current-day transcript survives. `currentDayTranscript` returns only entries from the current day (`dispatcher-transcript.ts:26-43`), and the generalized projection already treats `transcript` as a current-day key (`observability.ts:282-289`). Delayed therefore still surfaces current-day records on the main observation path, contrary to its own delay semantics.
-- **Fix**: In the delayed branch, also filter or empty `activity.transcript` (e.g. drop entries at the current tick/day, or omit it entirely like postings/events). Keep it present for `full`.
-- **Regression scenario**:
-  - Positive: under delayed, a transcript entry recorded today is absent from `activity.transcript`, while an earlier-day entry (if one were retained) is kept; under `full` both are present.
-  - Negative: notices/postings/events filtering is unchanged, and the dispatch-level read projection (`CURRENT_DAY_KEYS` includes `transcript`) keeps its current behaviour.
+- Location: `src/farmbench/runner/dispatcher-transcript.ts:64-72`.
+- Why: only `isReadOnlyTool(tool)` results are projected, so a mutation that
+  echoes state is shown at full fidelity under any level. This matches the
+  documented "applied only to reads" policy but limits what the level
+  guarantees.
+- Exact fix (if desired): project mutation *readouts* too, leaving the mutation
+  itself untouched.
+- Regressions: positive - action readouts obey the level; negative - settlement
+  is unchanged.
 
-## NEW-02 - Delayed day arithmetic hard-codes 365 instead of `DAYS_PER_CROP_YEAR`
+## FL-09 - Info - The `full` level carries no observability metadata or report key
 
-- **Severity**: Low
-- **Evidence class**: source-verified
-- **File/symbol**: `src/farmbench/runner/observability.ts#applyObservability` delayed branch (`:214-219`); `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR` (`:12`)
-- **Why**: `currentAbsoluteDay` and the notice cutoff use the literal `365`, while the canonical calendar length is `DAYS_PER_CROP_YEAR` (365 today, exported through `runner/limits.ts:31` and used by `dispatcher.ts:481` and `dispatcher-transcript.ts:33`). The values agree today, so behaviour is correct, but a calendar change would silently misclassify notices as current-day/earlier in delayed views.
-- **Fix**: Import `DAYS_PER_CROP_YEAR` from `core/calendar.ts` and use it in both expressions.
-- **Regression scenario**:
-  - Positive: with the current calendar the delayed notice filter produces exactly the same output as today (same seed/observation), and a same-day notice is still hidden while an earlier-day notice is kept across a year boundary.
-  - Negative: `full`/`noisy`/`missing` outputs are unchanged, and no other consumer of `DAYS_PER_CROP_YEAR` changes behaviour.
-
-## Enhancement pass summary
-
-| Finding | Disposition |
-| --- | --- |
-| F-10-01 | Confirmed (source-verified at current lines) |
-| F-10-02 | Confirmed (source-verified at current lines) |
-| F-10-03 | Confirmed (source-verified at current lines) |
-| F-10-04 | Confirmed with precision note (requested level retained in `observabilityLevel`) |
-| NEW-01 | New - Low - delayed leaks current-day transcript |
-| NEW-02 | New - Low - hard-coded 365 day arithmetic |
-
-Counts: 4 confirmed / 0 corrected / 0 invalidated / 2 new. No fix was found to regress another consumer; NEW-01's fix touches only the delayed branch of the main observation and does not affect the generalized read projection. Runtime not re-probed.
+- Location: `src/farmbench/runner/observability.ts:189-190,194,278-280`.
+- Why: `full` returns the input reference before `reportKey` is computed, so
+  reports cannot group full-fidelity runs by key. This follows from the
+  documented identity guarantee.
+- Exact fix: attach the metadata on a copy only when a caller explicitly asks
+  for it, keeping the default identity.
+- Regressions: positive - a caller can group all four levels; negative - the
+  default `full` path still returns the same reference.

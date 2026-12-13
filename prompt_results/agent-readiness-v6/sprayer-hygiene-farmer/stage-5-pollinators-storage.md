@@ -1,47 +1,48 @@
-# Stage 5 — Pollinators and storage
+# Stage 5 - Pollinators and storage
 
-Trace field/apiary notice identity, 30-day validity, storage expiry/efficacy, alerts,
-and how notices modify bloom-spray outcomes.
-
-## Tools
-
-- `manage_sprayer action=notify` / `inventory` / `status` (`M/A/E`)
-- Engine: `#notifyPollinators`, `#pollinatorNoticeActive`, `#storageEfficacyFactor`,
-  `#sprayEfficacyMultiplier`
-- Consumers: `src/farmbench/engine/crop-operations.ts:1011-1021`,
-  `src/farmbench/engine/bees.ts:1114,1608`
+Fixed setup: seed 42, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365
+days. Runtime not re-probed. All claims source-verified.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | actions handled in `manage_sprayer` | source-verified |
-| Reachable | notify requires an existing hygiene seam and a real field | source-verified |
-| Executed | notice appended without apiary validation | source-verified |
-| Effective | `pollinatorNoticeActive` suppresses the bloom-without-notice efficacy cut | source-verified |
-| Observable | `status.pollinatorNotices`; storage efficacy per product | source-verified |
-| Settled/durable | notices/storage persisted; not pruned except by cap | source-verified |
-| Repeatable | cap 12 notices / 24 storage; notice id uses list length | source-verified |
+| Trace field | Value |
+|---|---|
+| Tools | `manage_sprayer action=notify` / `inventory` / `status` (`src/farmbench/tools/registry/sprayer-hygiene.ts:142-173,174-209,225-275`) |
+| Phase | `M/A/E` |
+| Engine | `notifyPollinators` (`src/farmbench/engine/sprayer-hygiene.ts:775-806`), `pollinatorNoticeActive` (`:867-884`), `inventoryPesticide` (`:808-865`), `storageEfficacyFactor` (`:902-929`) |
+| Notice identity | `POLL-<year>-<day>-<field>-<n>`, fields `fieldId`, `apiaryId`, date (`:797-806`) |
+| Validity | 30 days (`POLLINATOR_NOTICE_VALID_DAYS`, `:47,872-884`) |
+| Bloom-spray effect | `bloomWithoutNotice` multiplies efficacy by 0.9 (`src/farmbench/engine/crop-operations.ts:1068-1078`) |
+| Storage | expiry day/year, quantity, efficacy half-life 180 days (`:43,912-929`) |
 
-## Trace
+## Findings
 
-- **Field check:** `notifyPollinators` validates `fieldId` against `state.fields`
-  (`sprayer-hygiene.ts:783-785`).
-- **Apiary identity:** **no validation** of `apiaryId` exists in `notifyPollinators`, and
-  `pollinatorNoticeActive` filters only on `fieldId` and date (`:867-883`). An unknown
-  apiary therefore counts as coverage → **H-36-1**.
-- **30-day validity:** `pollinatorNoticeActive` requires `notice.yearIndex === clock.yearIndex`
-  and `now - noticeOrdinal <= 30`. Because of the yearIndex equality, a notice filed on day
-  350 expires at day 365 rather than lasting 30 days → **M-36-5**.
-- **Bloom-spray outcome:** at settlement, `bloomWithoutNotice` multiplies efficacy by 0.9
-  (`crop-operations.ts:1016-1021`); bees.ts uses the same helper for hive-risk paths.
-- **Storage expiry:** `inventoryPesticide` clamps expiry to day 365 of the current year →
-  **M-36-4**.
-- **Storage efficacy:** `storageEfficacyFactor` (`:902-928`) weights stored lots by
-  quantity; it is applied to every spray of that product irrespective of which inventory
-  lot is consumed → **H-36-2**.
+### S36-R1 (High) - apiary notice coverage is invented
 
-## Assessment
+`notifyPollinators` validates that the field exists (`:783-786`) but never that
+`apiaryId` names a real apiary. `pollinatorNoticeActive` matches on field and
+date only (`:872-884`), ignoring `apiaryId`. A notice filed for a nonexistent
+apiary therefore counts as bloom-spray coverage. (Prior H-36-1, re-derived.)
 
-**Partially functional.** Apiary identity is unverified and both notice and storage
-expiry break at the year boundary; storage efficacy is decoupled from the lot sprayed.
+### S36-R2 (High) - stored pesticide is unlinked from real inventory
+
+`inventoryPesticide` creates its own storage record; sprays consume
+`state.inventory` lots (`registry-work-orders.ts:1988-2020`) which carry no
+expiry day (`src/farmbench/engine/input-market.ts:1102-1112`). Storage efficacy is
+therefore opt-in and can never reflect the stock actually being sprayed; the
+quantity and shelf life are caller-authored (`registry/sprayer-hygiene.ts:176-177`).
+(Prior H-36-2; the price half is now catalog-derived.)
+
+### S36-R4 (Low) - storage and notice arithmetic truncate at the year boundary
+
+`expiryDay = Math.min(365, day + shelfLifeDays)` with `expiryYearIndex` fixed to
+the storage year (`sprayer-hygiene.ts:841-847`) discards any shelf life that
+would fall in the next year, and `pollinatorNoticeActive` requires
+`notice.yearIndex === clock.yearIndex` (`:875`), so a notice filed late in
+December expires on 1 January instead of after 30 days. (Prompt item: storage
+quantity/expiry arithmetic across year rollover.)
+
+## Stage verdict
+
+**Partially functional.** The mechanics exist but coverage and expiry truth are
+not anchored to real entities or to the year boundary.

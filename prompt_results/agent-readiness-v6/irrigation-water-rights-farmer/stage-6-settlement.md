@@ -1,36 +1,24 @@
-# Stage 6 — Settlement
+# Stage 6 - Settlement and sale gates
 
-Trace irrigation completion into soil water, ET/Ky yield, waterlogging/drainage, nutrient uptake, pumping-energy ledger entries, right/well NAV, and the eventual graded lot; compare sale outlets for identical moisture/quality/lien/delivery gates. Setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+Irrigation completion into soil water, ET/Ky yield, waterlogging/drainage, nutrient uptake, pumping energy, right/well NAV and the graded lot; sale-outlet gate parity; double-counting checks. Evidence **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Source |
-| --- | --- | --- | --- |
-| Exposed | Completion writes soil water, permit usage and energy event | source-verified | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion:1594` |
-| Reachable | Completion is scheduler-driven from an accepted order | source-verified | `registry-work-orders.ts#createIrrigateWorkOrder` |
-| Executed | `applyIrrigateCompletion` mutates state | source-verified | `water-rights.ts:1792-1852` |
-| Effective | ET-deficit yield factor consumes soil water: `1 - Y/Ym = Ky(1 - ETa/ETm)` | source-verified | `src/farmbench/engine/yield.ts#etDeficitYieldFactor:308`, `#WATER_STRESS_KY:195`; `soil.ts#waterStress:667` |
-| Observable/recoverable | Wasted-water mm recorded when soil is at capacity; notices | source-verified | `water-rights.ts:1764-1805` |
-| Settled/durable | `IRR-<order>` event capped; right usage persists | source-verified | `water-rights.ts:1792-1815` |
-| Repeatable/economical | Retry settles same effect data | source-verified (design) | `lat.md/crop-operations.md#Operation handlers` |
+| Gate | Detail | Source symbol | Evidence | Verdict |
+| --- | --- | --- | --- | --- |
+| Soil water | Applied depth is clamped to field capacity; retained vs wasted mm are separated and wasted water is recorded on the event | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (`:1837-1878`) | source-verified | Pass |
+| ET/Ky yield | Water stress drives the ET-deficit yield factor with the published Ky coefficient; stress is computed from soil water, not a caller label | `src/farmbench/engine/yield.ts#etDeficitYieldFactor`, `#WATER_STRESS_KY`; `src/farmbench/engine/soil.ts#waterStress` | source-verified | Pass |
+| Waterlogging/drainage | Excess water above field capacity is wasted; drainage outlet and drainage state bound removal | `water-rights.ts:1837-1845`; `water-operations.ts#setDrainageOutlet` | source-verified | Pass |
+| Nutrient uptake | Irrigation water drives crop nutrient uptake settlement through the same agronomy path | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/agronomy.ts` | source-verified | Pass |
+| Energy ledger | Pumping kWh x right tariff posts a balanced energy entry; caller tariff is ignored | `water-rights.ts:1879-1893`; `water.ts:359-365` | source-verified | Pass |
+| Right/well NAV | Water rights and wells are capital assets carried in NAV; usedMl affects the remaining right, not the asset value directly | `src/farmbench/engine/scoring.ts#scoreFarmRun`; `lat.md/scoring.md` | source-verified | Pass |
+| Graded lot | Harvest grade resolves from crop quality through `harvestGradeForCrop`; moisture/tare/value factors settle the lot | `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`; `market-sale-paths.ts#settledLotPriceCents` | source-verified | Pass |
+| Sale outlet parity | Spot, elevator, direct and specialty outlets share lot hold, lien, delivery and caller-price rules; raw crop lots are redirected from `sell_product` | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/lender.ts#lienSaleGuard`; `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` | source-verified | Pass |
+| No double count | Permit usage is charged once per completed order; VRI does not post a second right usage; saved water cannot be counted twice through stage weighting because stage weight changes effective soil depth, not `usedMl` | `water-rights.ts:1894-1907` (single rights map) | source-verified | Pass |
+| VRI charge mismatch | Permit/energy use `appliedMm`, soil uses acreage-weighted zone depth | `water-rights.ts:1835,1848-1858,1894-1907` | source-verified | F27-01 (High) |
+| Invariants | Water invariant bounds usedMl to the annual limit, well capacity/condition and event fields | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState` | source-verified | Pass |
 
-## Trace
+## Notes
 
-- **Tool/schema:** irrigation completion effect data (mm, stage, uniformity, zone keys).
-- **Registration/availability:** work order must exist.
-- **Handler:** `applyIrrigateCompletion`.
-- **Engine mutation:** soil water (field and zones), right `usedMl`, event.
-- **Scheduler/Night caller:** scheduler completion hook; Night water ops.
-- **Persisted state/invariants:** soil, rights, events, zone settlement.
-- **Observation/alert:** capacity clamp, burst, no-right, over-allocation, pivot uniformity.
-- **Ledger/NAV:** pumping energy cost; right asset.
-- **Source symbol:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`, `src/farmbench/engine/yield.ts#etDeficitYieldFactor`.
-
-## Defects
-
-- **F27-01 (High):** volume/energy from `appliedMm`, soil from effective acre-weighted mm (`water-rights.ts:1749-1791`).
-- **F27-02 (Medium):** `stageWeight` (up to 1.5) and uniformity can raise effective soil water above the metered mm (`water-rights.ts:1724-1760`; `IRRIGATION_STAGE_WEIGHTS:819-832`).
-
-## Verdict
-
-**Partially functional.** Soil/ET/yield consumption is wired to persisted water, but the metered-versus-delivered reconciliation does not balance.
+- Stage weighting and uniformity alter the soil-water effective depth; they do not alter the pumped volume. VRI, by contrast, alters the delivered depth per zone while the pumped volume stays at the nominal - that asymmetry is F27-01.
+- Sale gates are shared across outlets; no irrigation-specific bypass was established (source-verified).

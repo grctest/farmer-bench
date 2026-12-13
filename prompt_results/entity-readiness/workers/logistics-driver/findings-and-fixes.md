@@ -1,102 +1,107 @@
 # Findings and fixes - logistics driver
 
-All findings are **source-verified** in the current tree.
+All findings are **source-verified** (seed 42, current ruleset, canonical opening, 365-day horizon;
+no runtime probe). Summary: **0 Critical · 0 High · 4 Medium · 5 Low**.
 
-## LG-01 - The `logistics` role is not the authority for driving; `machine_operator` is
+---
 
-- **Severity:** Medium (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `src/farmbench/engine/scheduler/index.ts:241-262` still maps `haul` and
-  `transport_machine` to `machine_operator`, and `:344-358` refuses any other specialty; the role
-  string is never read for hauling (enhancement pass).
-- **Where:** `src/farmbench/engine/scheduler/index.ts:249` (`haul: 'machine_operator'`,
-  `transport_machine: 'machine_operator'`), `:330-358` (specialty refusal),
-  `src/farmbench/engine/labour-management.ts:139-145` (`ROLE_WAGE_BAND`).
-- **Why it matters:** hiring a `logistics` worker selects a wage band and a label, but the driver
-  gate never reads the role. A `logistics` hand with no `machine_operator` specialty is refused a
-  haul (`operatorQualifiedForOperation` returns false), while any `machine_operator` hand can drive
-  regardless of role. The advertised driver role is therefore economically and operationally
-  nominal, and an agent that hires one and expects it to haul is blocked.
-- **Exact fix:** give driving its own published specialty (e.g. `driver`, `minSkill 0.5`) and map
-  `haul`/`transport_machine` to it, or in `operatorQualifiedForOperation` accept
-  `worker.role === 'logistics'` for those two operations in addition to `machine_operator`. Keep
-  the `HAUL_MIN_SKILL` and CDL gates unchanged.
-- **Positive regression:** hire `role=logistics`, assign no other specialty, name the driver on a
-  legal haul -> activation succeeds (subject to CDL/exemption/weight).
-- **Negative regression:** a non-driver hand with no haul specialty must still be refused with
-  `OPERATOR_NOT_QUALIFIED`/`REGULATORY_BLOCK` and an enabling tool.
+## LOG-01 (Medium) - Every haul weight gate weighs bushels at 56 lb/bu
 
-## LG-02 (Medium, scope corrected) - Haul weight compliance uses 56 lb/bu for every crop, understating soybeans
+- Evidence: `DEFAULT_BUSHEL_WEIGHT_LB = 56` ([[src/farmbench/engine/elevator.ts]] 40) is used by
+  `haulComplianceVerdict` (scheduler/index.ts:461), `haulLoadGate` (crop-haul.ts:423), the
+  activation frost check (registry-work-order-activation.ts:588-590) and `truckCapacityBu`
+  (elevator.ts:88-95). The per-crop table [[src/farmbench/core/units.ts#BUSHEL_WEIGHT_POUNDS]]
+  (29-45) is not read by any of them.
+- Impact: soybean and wheat loads are 60 lb/bu in fact, so a load that passes the 15,000 lb
+  frost-axle check can really be ~16,000 lb/axle and ~7% over the 25-ton payload; barley/oats are
+  refused early. The safety gate is numerically wrong per crop.
+- Fix: thread the lot's crop test weight into `haulComplianceVerdict`, `haulLoadGate`, the
+  activation axle check and `truckCapacityBu` (read `BUSHEL_WEIGHT_POUNDS[crop]`, default 56). Add
+  `bushelWeightLb` to `HaulComplianceVerdict.data` so the basis is visible.
+- Positive regression: a 800 bu wheat haul (48,000 lb) is refused by the frost-axle gate in March
+  while the same 800 bu of corn is allowed. Negative regression: a 700 bu soybean haul passes and
+  reports `bushelWeightLb: 60`.
 
-- **Severity:** Medium
-- **Evidence:** source-verified
-- **Where:** `src/farmbench/engine/scheduler/index.ts:452` (`grossLb = ceil(bushels * DEFAULT_BUSHEL_WEIGHT_LB)`),
-  `src/farmbench/engine/crop-haul.ts:407,416` (`payloadBu` and `loadLb` from `DEFAULT_BUSHEL_WEIGHT_LB`),
-  `src/farmbench/tools/registry-work-order-activation.ts:590,594` (activation axle pre-check and
-  max-bushel hint), `src/farmbench/engine/elevator.ts:42-43` (comment: "Corn test weight; soybean
-  loads use 60 lb/bu in the same published rule"), `:33-41` (25-ton payload).
-- **Why it matters:** soybeans weigh 60 lb/bu, but every compliance gate converts at 56. A 25-short-ton
-  payload is 50,000 lb = 892 bu at 56 lb but only 833 bu at 60 lb. A soybean load of ~880 bu passes
-  the payload gate at 56 lb (49,280 lb) while it is really 52,800 lb, exceeding the truck payload.
-  The GVW/axle checks are understated by the same ~7%, so an unsafe soybean haul is accepted.
-- **Scope correction (enhancement pass):** the original named two gates. The same 56 lb/bu
-  conversion also drives the activation axle pre-check and its `maxBu` recovery hint
-  (`registry-work-order-activation.ts:590,594`) and the haul weight shown in observation
-  (`observe-views.ts:3006`). A fix applied only to `scheduler/index.ts` and `crop-haul.ts` would
-  leave activation and the agent-visible estimate disagreeing with the corrected gates.
-- **Exact fix:** derive bushel weight from the hauled product (corn 56, soybeans 60, others from the
-  catalog test weight) and pass it into both `haulLoadGate` and `haulComplianceVerdict`; keep the
-  single shared constant as the fallback only.
-- **Improved fix (enhancement pass):** thread the same per-product test weight through
-  `registry-work-order-activation.ts:584-610` (axle pre-check and `maxBu` hint) and
-  `observe-views.ts:3006` (displayed haul weight), or expose one `bushelWeightLbFor(productId)`
-  authority that all four call sites consume. Regression scenario: for soybeans the load gate,
-  activation gate and observation must all report the same 60 lb/bu gross weight.
-- **Positive regression:** ~880 bu of soybeans is refused `PAYLOAD_EXCEEDED` (or GVW/axle) at
-  60 lb/bu.
-- **Negative regression:** the same bushels of corn at 56 lb/bu still pass when under the payload.
+## LOG-02 (Medium) - The CDL requirement is unreachable
 
-## LG-03 - Two axle-frost rejection codes for the same limit
+- Evidence: `HAUL_DISTANCE_KM` is 12-42 km (task-assignments.ts:207-215; registry/logistics.ts:196-224),
+  the co-op reads a neighbour distance, and unknown destinations fall back to 18 km. 42 km is
+  26.1 miles against `FARM_CDL_EXEMPT_MILES = 150` (task-assignments.ts:215). No live caller writes a
+  smaller `cdlExemptMiles` (reads only: scheduler/index.ts:391, registry-work-order-activation.ts:556-559;
+  the hire argument is discarded at labor.ts:588-596). `cdl` remains an exam in
+  [[src/farmbench/engine/workforce.ts#CERT_EXAM_IDS]] (1148-1156).
+- Impact: a driver can spend 6,000 c on a CDL that no reachable haul ever requires; the "out-of-exemption
+  haul" worst case cannot be produced by an agent.
+- Fix: add at least one long-haul destination (e.g., a terminal or processor beyond 150 miles) to
+  `HAUL_DISTANCE_KM` and `HAUL_DISTANCE_KM` in both modules, or remove `cdl` from the exam list and
+  document the exemption as always sufficient. Prefer the data change: one destination row plus its
+  receiving capacity.
+- Positive regression: hauling to the far terminal without a CDL is refused `REGULATORY_BLOCK`
+  and with an earned `cdl` is allowed. Negative regression: elevator hauls still pass with no CDL.
 
-- **Severity:** Low (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `AXLE_FROST_LIMIT` at `scheduler/index.ts:471` and `SPRING_FROST_AXLE_LIMIT` at
-  `crop-haul.ts:436`; the shared union `HaulComplianceCode` still omits the crop-haul code
-  (`scheduler/index.ts:398-402`) (enhancement pass).
-- **Where:** `src/farmbench/engine/scheduler/index.ts:471` (`AXLE_FROST_LIMIT`) versus
-  `src/farmbench/engine/crop-haul.ts:436` (`SPRING_FROST_AXLE_LIMIT`).
-- **Why it matters:** the same Feb-Apr 15,000 lb axle rule reports different codes depending on
-  whether the refusal comes from `haul_load` or from activation/dispatch. An agent matching on one
-  code misses the other and cannot write a single recovery rule.
-- **Exact fix:** define one shared `HaulComplianceCode` union (the scheduler already exports one at
-  `scheduler/index.ts:397-402`) and have `crop-haul.ts` return the shared code.
-- **Positive regression:** both entry points return the same axle code for the same overload.
-- **Negative regression:** no path returns a second, synonymous axle code.
+## LOG-03 (Medium) - Elevator queue wait is not driver time
 
-## LG-04 - `haul_load` defaults the operator to the owner even when a logistics driver is on payroll
+- Evidence: `elevatorQueueCost`/`queueIdleCostCents` are computed in the haul action and only
+  returned (`queueWaitHours`, `queueIdleCents`) - registry/logistics.ts:1113-1116, 1288 - with no
+  ledger post. The spot-sale path does post the idle fee (markets-tool-sell-spot.ts:823-840). No
+  caller feeds `queueWaitHours` into `recordOperatorHoursWorked` or the shift cap, and
+  `elevatorQueueWaitMinutes` (storage-logistics.ts:766) has no production caller.
+- Impact: a queued truck delays no receivable and costs no driver hours in the haul path; the
+  prompt's "queue wait consumes real time" is only a cash fee on one sale path.
+- Fix: in the haul handler, post `queueIdleCents` through `postLedgerEntry` (marketing/cash) the
+  way the spot path does, and charge `queueWaitHours` to the bound driver's day seam
+  (`recordOperatorHoursWorked`) before activation; expose `queueWaitHours`/`queuePosition` in
+  `queuedHauls`.
+- Positive regression: a 2,000 bu queued elevator adds the idle fee to the ledger and 2 h to the
+  driver's day. Negative regression: an empty queue adds zero.
 
-- **Severity:** Low (confirmed)
-- **Evidence:** source-verified
-- **Re-verified:** `src/farmbench/tools/registry/logistics.ts:1144-1146` still falls back to
-  `'W-owner'` when no operator is named; the owner is exempt from specialty gates
-  (`scheduler/index.ts:285-301`), so the driver is bypassed by default (enhancement pass).
-- **Where:** `src/farmbench/tools/registry/logistics.ts:1144-1147`.
-- **Why it matters:** `operatorId` falls back to `W-owner`. The hired driver is only used if the caller names them, so the driver's wage band and specialty gating are bypassed by default and the owner absorbs the hours. The role exists but is not in the default loop.
-- **Exact fix:** when `operatorId` is omitted, auto-select an available qualified driver before falling back to the owner, and echo the chosen id in `data`.
-- **Positive regression:** with an idle qualified driver, an unnamed-operator haul binds that driver (and the logistics band prices the hours).
-- **Negative regression:** with no qualified driver, the haul still falls back to the owner and does not silently bind an unqualified hand.
+## LOG-04 (Medium) - The `logistics` role has no logistics capability
 
-## Enhancement pass summary
+- Evidence: hauling is gated on the `machine_operator` specialty (SPECIALTY_FOR_OPERATION,
+  scheduler/index.ts:249-271, floor 0.6) plus `HAUL_MIN_SKILL = 0.5` (198). `role` is read only for
+  foreman checks and readouts (delegation.ts:63; scheduler/index.ts:315; worker-performance.ts:210);
+  there is no logistics-specific specialty in [[src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES]]
+  (39-48).
+- Impact: any `field` hand with `machine_operator` drives exactly as well as a `logistics` driver, and the 0.5 haul floor is dominated by the 0.6 specialty floor. The audited role is a wage label.
+- Fix: either add a `driver`/`logistics` specialty with its own operations map, or bind specialties to roles with a `SPECIALTY_ALLOWED_ROLES` check in `setWorkerSpecialty`, or document the role as a wage band only and remove `HAUL_MIN_SKILL` in favour of the specialty floor.
+- Positive regression: a `field` hand cannot receive `machine_operator` haul authority. Negative regression: a `logistics` hand with `machine_operator` binds a haul.
 
-- LG-01 - **confirmed** (Medium). `scheduler/index.ts:241-262`, `:344-358`.
-- LG-02 - **corrected** (Medium, scope): the 56 lb/bu conversion also governs
-  `registry-work-order-activation.ts:590,594` and `observe-views.ts:3006`, not only the two cited
-  gates.
-- LG-03 - **confirmed** (Low). `scheduler/index.ts:471`, `crop-haul.ts:436`.
-- LG-04 - **confirmed** (Low). `logistics.ts:1144-1146`.
-- No finding was invalidated and no new defect was established in this area. No runtime probe was
-  performed; all dispositions are source-verified.
-- Fix collision checked: LG-01's proposal to introduce a `driver` specialty would change
-  `SPECIALTY_FOR_OPERATION.haul`, which `machine-operator-specialty` relies on; both reports should
-  share one decision. LG-02's per-product bushel weight is a shared constant change; no other
-  report proposes a conflicting value.
+## LOG-05 (Low) - GVW ignores truck tare; activation clamps bushels before the axle check
+
+- Evidence: [[src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict]] compares
+  `bushels * 56` with 80,000 lb (461-480); the truck itself weighs tens of thousands of pounds. The
+  activation frost check uses `Math.min(order.effectData.bushels, truckCapacityBu())`
+  (registry-work-order-activation.ts:588-590).
+- Impact: the GVW check is never binding once the 25-ton payload gate exists, and the axle gate
+  can check a smaller load than the order carries (masked today because the axle gate is stricter).
+- Fix: carry a published truck tare and compare `tareLb + loadLb` to GVW; use the real bushels in the axle check.
+- Positive regression: a 1,000 bu corn load on a 25-ton truck is refused by payload and the GVW math shows tare + load. Negative regression: 700 bu passes with the same basis.
+
+## LOG-06 (Low) - Activation specialty rejection omits the enabling tool
+
+- Evidence: registry-work-order-activation.ts:474-490 returns `SPECIALTY_REQUIRED` or
+  `INSUFFICIENT_SKILL` without `enablingTool`, while the spray branch (432-455) supplies
+  `manage_workforce`.
+- Fix: add `enablingTool: 'manage_workforce'` (specialty) / `'train_worker'` (skill) to both data objects.
+- Positive regression: the rejection data names the tool. Negative regression: the accepted path is unchanged.
+
+## LOG-07 (Low) - Late delivery affects performance only through a manager review
+
+- Evidence: [[src/farmbench/engine/worker-performance.ts]] `applyPendingHaulReviews` (338-366)
+  folds only `seam.haulReview`, written by `verifyTask` (delegation.ts:230-300).
+- Fix: in `advanceWorkerPerformanceNight`, fold a completed haul with a late/overdue stamp as a bad sample when no review exists.
+- Positive regression: a late delivery lowers the EWMA without a review. Negative regression: an on-time haul leaves it unchanged.
+
+## LOG-08 (Low) - Hire-market candidates are role-agnostic
+
+- Evidence: [[src/farmbench/engine/labour-management.ts#hireMarketCandidate]] (717-770) draws from
+  seed/season/week/slot only; the ask is clamped into the role band at hire (labor.ts:461-476).
+- Fix: include the role in the RNG coordinate in `hireMarketCandidate` and `hireMarketPoolSize`.
+- Positive regression: two roles in one week see different asks. Negative regression: one role/index stays deterministic.
+
+## LOG-09 (Low) - Wage band enforced only at hire
+
+- Evidence: `pay_bonus` writes the raised wage with only positivity checks (labor.ts:2017-2053;
+  task-assignments.ts:613-630); `WAGE_OUT_OF_BAND` exists only in `hire_worker` (487-496).
+- Fix: clamp or refuse a raise past the role band in `pay_bonus`, echoing the band.
+- Positive regression: a raise past 3,000 is clamped with `ignoredArgs`. Negative regression: a raise inside the band applies exactly.

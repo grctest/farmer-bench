@@ -1,30 +1,32 @@
 # Stage 1 - Orientation
 
-Fixed evidence: seed 42, current ruleset, 365 days. Ledger delta: **not re-probed**.
-Status: **works** (pulse days are implicit in the profile, not labelled as holidays).
+Does a price-observation tool expose the seeded price path, the current evening close and
+the holiday pulse days before any sale is attempted?
 
-## Evidence matrix
+- Probe command (intended): `bun run farmbench smoke --seed 1`, then `get_market_prices`
+  and `manage_markets {action: "bid", crop: "cut_flowers"}`.
+- Fixed seed: `--seed 1`.
+- Observed ledger delta: **not re-probed** (read-only path; source-only audit).
 
-| Gate | Evidence | Source symbol | Class |
-| --- | --- | --- | --- |
-| Price observation tool | `get_market_prices` returns the market state | `src/farmbench/tools/registry/observe.ts:887` | source-verified |
-| Price path state | `pricesCents`, `priceProfiles`, `lastClose` | `src/farmbench/engine/markets.ts:414` | source-verified |
-| Current close | `marketPrice(state, crop)` | `src/farmbench/engine/markets.ts:575` | source-verified |
-| Profile peak days visible | `preHarvestPeakDay`/`harvestPeakDay` in the profile | `src/farmbench/engine/markets.ts:471` | source-verified |
-| Flower units | `MARKET_PRICE_UNITS` maps flower ids to `bunch` | `src/farmbench/engine/markets.ts:254` | source-verified |
+## Source symbols inspected
 
-## Trace
+- `src/farmbench/tools/registry/observe.ts#get_market_prices` :886-897 - returns the whole
+  `MarketState` (`pricesCents`, `priceProfiles`, `priceProvenance`, `lastClose`).
+- `src/farmbench/tools/registry/market-rhythm.ts#manage_markets` :44-140 - `bid` branch.
+- `src/farmbench/engine/markets.ts#marketPrice` :651-653,
+  `#marketPriceProvenance` :536-544.
 
-`get_market_prices` returns the whole `MarketState`, including the per-crop price map, the seasonal profile (with peak days) and the last close. An agent can therefore see the current close and infer the pulse days from `preHarvestPeakDay`, though no field names them as holidays.
+## Verdict: works
 
-## What works
+- `get_market_prices` exposes the seeded path as `pricesCents`, the evening close as
+  `lastClose`, the seasonal profile (including `preHarvestPeakDay`/`harvestPeakDay`) as
+  `priceProfiles`, and the quote provenance per crop. An agent can read the holiday peak
+  days and the current close before selling.
+- `marketPrice` reads the same `pricesCents` the evening step writes, so the observed
+  quote is the settlement quote.
 
-The current close and the seasonal parameters are observable before any sale.
+Minor navigation gap: `manage_markets action=bid crop=cut_flowers` returns
+`NON_BUSHEL_LOT` through `bushelOnlyCropBlock` (`market-rhythm.ts:87-106`) even though a
+per-bunch close exists; the agent must use `get_market_prices` instead. Filed as F64-03.
 
-## What is broken
-
-There is no explicit "holiday demand calendar" readout; the agent must interpret peak days. Low friction, not ranked separately.
-
-## Fix
-
-Add a `seasonalPeaks` view (crop, peak day, expected factor) to the market readout.
+Findings: F64-03.

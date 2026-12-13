@@ -1,27 +1,35 @@
 # Carryover-resume farmer audit
 
-Narrow lens: paused and overdue orders follow bounded resume and cancel rules across a 365-day season.
+Narrow lens: paused and overdue orders follow bounded resume and cancel rules - are those rules live, observable and correct?
 
 - Prompt: `prompts/extra-prompts/operations/07-carryover-resume-farmer.md`
-- Source: `src/farmbench/engine/scheduler/carry-over.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/tools/registry/scheduler.ts`
-- Design doc: `lat.md/scheduler.md#Carry-over and resume`
-- Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
+- Declared setup for the persona walk: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon; the persona pauses orders, sets resume conditions, lets days pass, and checks the machine-hold and overdue bounds and generic-cancel bypasses.
+- Runtime: **not re-probed** (source-only batch; no dispatcher probe executed).
+- Design docs read: `lat.md/scheduler.md#Carry-over and resume`, `lat.md/scheduler.md#Scheduling loop`, `lat.md/scheduler.md#Work orders`, `README.md`.
 
-## Overall verdict: **Partially functional**
+## Overall verdict: **Bounds are real and enforced; bookkeeping and edge cases diverge**
 
-Resume gating is real: `autoResumeDecision` is invoked by the night plan, the weather-resume pass, and four tool paths, and `resumeConditionsMet` gates it. The bounds are enforced but have off-by-one and duplicate-comparator drift, and the generic cancel tool can cancel a paused order without the resume decision's parity.
+`MACHINE_HOLD_DAYS`, `AUTO_CANCEL_PAUSED_DAYS`, `OVERDUE_AUTO_CANCEL_DAYS` and `OVERDUE_BUMP_CAP` are concrete numbers with live enforcement in the Night pass, and `autoResumeDecision` gates every resume entry point (Night, activate, resume, plan). Resume conditions persist on the order, are parsed strictly and are checked against observed state. The gaps are: the Night stale-cancel path re-derives the pause cap instead of the documented single comparator and bypasses the resume-decision bookkeeping; the priced sunk-cost field has no caller; the machine-hold remaining-days readout is a day ahead of the actual release; `set_resume_conditions` mutates terminal orders; and an operator-pause auto-resume exists that the docs deny.
 
 ### Technical result
-- Conditions persist and are validated against a closed set: functional.
-- Resume decision gates every automatic resume path: functional.
-- Generic cancel bypasses parity/sunk-cost: Medium.
-- Overdue cancel and machine hold use strict `>` versus documented day counts: Low.
-- Night stale-cancel duplicates the "single" comparator: Low.
+
+- Paused orders, conditions, age visible: **verified** (`carryoverObservation`).
+- `setResumeConditions` persists: **verified** (with terminal-order gap `FB-07-04`).
+- `resumeConditionsMet` gates auto-resume: **verified** (observed state supplied on live paths).
+- `autoResumeDecision` used by every resume path: **verified** (Night, tools, plan).
+- `MACHINE_HOLD_DAYS` honored: **verified as a retention bound; readout off by one** (`FB-07-03`).
+- `OVERDUE_AUTO_CANCEL_DAYS` honored: **verified** (Night pass).
+- Generic cancel / Night pass bypass the decision: **partly confirmed** (`FB-07-01`).
+- Doc's "single comparator" claim: **false** (`FB-07-01`).
+- Priced cancellation: **advisory-only** (`FB-07-02`).
+- Operator pauses never auto-resumed: **false for machine breakdown** (`FB-07-05`).
 
 ### Economic result
-Not a profitability audit. A one-day difference in cancellation and the skipped sunk-cost booking can change cash and losses by small amounts, but no fixed-seed measurement was made.
+
+Not a profitability audit; `FB-07-02` means the documented sunk-cost booking never happens, so no cash is affected - the mechanism is inert.
 
 ## Stage index
+
 1. [Orientation](stage-1-orientation.md)
 2. [Set conditions](stage-2-set-conditions.md)
 3. [Condition check](stage-3-condition-check.md)
@@ -33,11 +41,4 @@ Not a profitability audit. A one-day difference in cancellation and the skipped 
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification: [verification.md](verification.md)
 
-## Enhancement pass
-
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional**. All five
-findings were re-derived from current source; no dispatcher probe is authorized, so runtime
-remains **not re-probed**. Counts: **5 confirmed / 0 corrected / 0 invalidated / 1 new**
-(NEW-01, Low: the Night stale-cancel pre-empts the resume decision's sunk-cost cancel at the
-21-day cap, so the ledger outcome depends on which path fires first). The finding set is now
-Medium 1 / Low 5.
+Finding counts: Critical 0 · High 0 · Medium 0 · Low 5.

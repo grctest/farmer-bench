@@ -1,24 +1,21 @@
 # Stage 5 - Use
 
-Does `useAutomationAsset` record use and charge wear once per night?
+`src/farmbench/engine/automation-assets.ts#useAutomationAsset` (`automation-assets.ts:249-272`).
 
-## Evidence matrix
+## Behaviour
 
-| Dimension | Result |
-|---|---|
-| Tool/schema | Internal engine function. |
-| Registration/availability | `src/farmbench/engine/automation-assets.ts:246-269`. |
-| Handler | Finds the asset; refuses missing or `conditionPct <= 0`; returns a new asset list with `conditionPct - 1`. |
-| Engine mutation | Decrements condition by one. |
-| Scheduler/Night caller | Called only from `executeAutomationAsset` (`src/farmbench/engine/automation.ts:214-217`), which is called once per asset per Night by the `wornAssets` guard. |
-| Persisted state/invariants | Condition is clamped implicitly by the `<= 0` refusal; it cannot go negative through this path. |
-| Observation/alert | Condition and service-due alerts. |
-| Ledger/NAV | No direct posting; maintenance is a separate charge. |
-| Source symbol | `src/farmbench/engine/automation-assets.ts#useAutomationAsset`; `src/farmbench/engine/automation.ts#executeAutomationAsset`. |
-| Evidence class | source-verified. |
+- Returns `undefined` when the asset list or the asset is missing, or `conditionPct <= 0`.
+- Otherwise returns a new asset list with exactly `conditionPct - 1` for that asset and the updated state.
 
-## Trace
+## Is wear charged once, not per call?
 
-Use is charged at most once per asset per Night: the rules loop adds an asset to `wornAssets` after executing it, later rules on the same asset report `asset_already_executed_tonight`, and the assets loop skips anything already worn (`src/farmbench/engine/automation.ts:721-732`, `747-776`). `executeAutomationAsset` charges wear only when the effect did real work; an idle-but-serviced asset keeps its condition, which matches the documented "each executed night wears the asset".
+The only caller is `executeAutomationAsset` (`src/farmbench/engine/automation.ts:188-222`), which calls it exactly once per executed asset and only when `didWork` is true (`:217-220`). `runNightAutomations` records every executed asset id in the per-night `wornAssets` set (`automation.ts:514`, `:524-528`, `:730-741`, `:757-785`) and refuses to execute the same asset twice (`:730-741` rule pass, `:757-785` continuous pass). So one asset gets at most one wear point per Night pass.
 
-This stage is functional.
+## What works
+
+Wear is bounded by the once-per-night set rather than by the number of rules or the number of effect notes; an idle asset keeps its condition (`automation.ts:181-187` comment, verified by the `didWork` guard).
+
+## What is missing
+
+- Wear is a flat -1 for every kind, with no profile wear rate (F4).
+- Notice-only effects (security camera when powered, generator standby during an outage) still count as `didWork` and consume a wear point (`automation.ts:207-216`), which is the documented cost of a running asset but worth noting for the agent (F3).

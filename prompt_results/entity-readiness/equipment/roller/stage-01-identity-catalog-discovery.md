@@ -1,38 +1,22 @@
-# Stage 01 — Identity, catalog and discovery
+# Stage 1: Identity, catalog and discovery
 
-**Stage question:** Does `roller` resolve exactly once with class `roller` T1, 75 hp, 6.1 m, sole operation `roll`, 700000¢/367500¢/15750¢ and zero-day lead, exposed through provider-visible tools without a shadow registration?
+Verdict: **Functional**.
 
-**Evidence base:** source-verified. No runtime probe.
-
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `parseEquipmentCatalog` (`src/farmbench/catalog/equipment.ts:191`) →
+`TOOL_REGISTRY`/`providerVisibleTools` (`src/farmbench/tools/registry.ts:986`) →
+`get_machinery_status` `equipmentCatalog` projection
+(`src/farmbench/tools/registry/machinery.ts:690-712`) → `buy_machine` reads the
+same row.
 
 ## Evidence matrix
 
-| Claim | Location | Evidence class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| One row, kind `roller`, T1, 75 hp, 6.1 m, `["roll"]`, lead 0 | `src/farmbench/catalog/data/equipment.json:554-578` | source-verified | true |
-| Prices 700,000 / 367,500 / 15,750 | same row | source-verified | true |
-| `roll` is a published equipment operation | `src/farmbench/catalog/equipment.ts:8-30` | source-verified | true |
-| `roller` is a published kind | `src/farmbench/catalog/equipment.ts:39-57` | source-verified | true |
-| Duplicate ids rejected at load | `src/farmbench/catalog/equipment.ts:198-204` | source-verified | true |
-| Catalog row projected through `get_machinery_status` | `src/farmbench/tools/registry/machinery.ts:681-690` | source-verified | true |
-
-## Trace
-
-`get_machinery_status` (`machinery.ts:632`) -> `equipmentCatalog` projection includes `equipmentId`, `kind`, `tier`, prices, `powerRequirementHp`, `workingWidthM`, `capabilities` -> agent discovers `roller` -> `buy_machine`/`lease_machine`.
-
-## Specifics and gaps
-
-- No second catalog entry or shadow registration for `roller` was found.
-- T1 is not silently upgraded; `required_power_hp` is 75.
-- The three price figures are consumed by acquisition/lease/disposal, not inert text (stage 02/11).
+| One `roller` entry, name `Roller` | `src/farmbench/catalog/data/equipment.json`; duplicate-id guard `equipment.ts:197-204` | Exactly one | source-verified |
+| Class `roller`, T1, 75 hp, 6.1 m, `roll` | row `kind/tier/required_power_hp/working_width_m/capabilities`; `EQUIPMENT_OPERATIONS` `equipment.ts:8` | Matches; `roll` is a real operation, not a stub | source-verified |
+| Cash 700,000¢, secondary 367,500¢, lease/hire 15,750¢ | row `purchase_price_cents`/`used_price_cents`/`lease_cents_per_month` | Matches (367,500 = 52.5% of new) | source-verified |
+| Zero-day lead | row `lead_time_days:0`; `equipmentLeadTimeDays` `src/farmbench/engine/machinery.ts:705-722` | Immediate | source-verified |
+| Machinery status names the implement | `get_machinery_status` projects `equipmentId`, `kind`, `tier`, width, speed, ac/h, prices, capabilities (`machinery.ts:690-712`) | Yes, not collapsed into an alias | source-verified |
+| Prices are consumed, not inert | purchase `machinery.ts:907-911`; used `906-911`; lease `leaseMachineCostCents` `src/farmbench/engine/equipment-acquisition.ts:107` | Yes | source-verified |
+| No second entry / shadow registration | duplicate-id guard; registry scan | No duplicate tool name | source-verified |
+| T1/75 hp not silently upgraded | catalog row is the authority in `capacityResourcesForState` and `machineCapabilityVerdict` | Yes | source-verified |

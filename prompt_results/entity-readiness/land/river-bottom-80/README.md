@@ -1,48 +1,45 @@
-# river_bottom_80 entity audit
+# river_bottom_80 entity-readiness audit
 
-Audit of the single parcel `river_bottom_80` (80 acres, soil class A,
-`flood_risk`, purchase price 520,000¢/acre, no starting lease) end to end in the
-FarmBench simulation.
+- **Entity:** `river_bottom_80` parcel - 80 ac, soil class A, feature `flood_risk`, 520,000¢/ac purchase price, no starting lease (`src/farmbench/catalog/data/parcels.json`)
+- **Prompt:** `prompts/plan-prompt/land-02-river-bottom-80.md`
+- **Target:** `prompt_results/entity-readiness/land/river-bottom-80/` (this folder, replacing the earlier run)
+- **Evidence base:** current `src/farmbench` tree read directly, plus `lat.md/*.md` as intent only. No runtime probe, no `bun test`, no full check chain, no live model provider.
+- **Overall verdict:** **Partially functional** (technical) / **Not verifiable** (economic)
+- **Technical support:** Identity, acquisition, lease, soil, history, zones, tile drainage, auction, observation and lien-guarded sale exist. The main gaps: a field acquired through `buy_land` or the auction does not carry its `flood_risk` feature, so flood setbacks and water-service readouts silently fall back to generic values; and the rent-lot row can publish a rent that is not the bid gate.
+- **Economic result:** Not established. Purchase 80 × 520,000 = 41,600,000¢ + 2% closing, while the rent-lot engine reserve is ~17,805¢/ac (520,000 × 0.032 × 1.07) and the catalog rent is 28,000¢/ac - three different prices for the same ground. No fixed-seed run.
+- **Runtime:** `not re-probed` everywhere.
+- **Seed / ruleset / scenario / horizon:** none executed; recorded in `verification.md`.
 
-Fixed evidence setup: **seed 42**, **current ruleset**, opening scenario
-**"standard diversified farm"**, horizon **365 days**. Runtime behaviour is
-**not re-probed** (source-only audit; see `verification.md`).
+## Stage matrix
 
-## Verdict
+| # | Stage | Verdict | Gate summary |
+|---|-------|---------|--------------|
+| 1 | Identity, catalog, discovery | Functional | loads once, A class, flood_risk, 520,000¢/ac |
+| 2 | Acquisition and tenure | Partially functional | buy/auction settle, but features not carried to the new field |
+| 3 | Lease terms and renewal | Functional | notice 185, installments [1,215], 14-day renegotiation |
+| 4 | Soil state and quality | Functional | A-class soil and 8,000¢/ac NAV basis |
+| 5 | Field condition and trafficability | Partially functional | flood_risk setback 8 m only if the field carries the feature |
+| 6 | Crop history and rotation memory | Functional | four-season bounded history |
+| 7 | Spatial zones and per-zone truth | Functional | zones materialise on acquired fields |
+| 8 | Drainage and water interaction | Functional | tile install/repair against flood-prone water state |
+| 9 | Auction and neighbour competition | Partially functional | deterministic bids; rent vs reserve authority split |
+| 10 | Observation and alerts | Functional | flood-risk flag shown from the catalog |
+| 11 | Sale, capital gain and lien | Partially functional | lien guard; bounded revaluation |
+| 12 | Profit, invariants and repeatability | Not verifiable | no runtime |
 
-| Dimension | Result |
-| --- | --- |
-| Overall | **Partially functional** |
-| Technical support | Catalog identity, soil, history, zones, drainage, observation and the rent auction are wired. But `flood_risk` is only a setback/advisory label, and the only affordable acquisition path at opening is **financing**, which corrupts the ledger/term-loan invariant and leaves the debt after sale. |
-| Economic viability | **Not established.** 80 ac × 520,000¢ = 41,600,000¢ (+832,000¢ closing) exceeds the 10,000,000¢ opening cash, so a cash purchase is impossible in year 1. Financed purchase needs an 8,486,400¢ down payment (80% LTV floor), which fits cash but trips the invariant defect. Engine rent reserve is ~17,805¢/ac (~1,424,400¢/yr), not the catalog 28,000¢/ac. |
+## Findings summary
 
-## Enhancement pass
+| Severity | Count |
+|----------|-------|
+| Critical | 0 |
+| High | 0 |
+| Medium | 3 |
+| Low | 2 |
 
-Re-verified every finding against current `src/farmbench` (same fixed setup;
-runtime not re-probed): **6 confirmed / 1 corrected / 0 invalidated / 0 new**.
-RB-03 is corrected (a timely notice does terminate; only a missed notice
-auto-renews, without penalty terms). RB-01 remains Critical and shares the
-canonical root cause `HP-01`; RB-04 remains Critical (the same sale-lot mint was
-re-graded to Critical in home-place-40 as `HP-05`). Details in
-`findings-and-fixes.md`.
+1. **RB-01 (Medium)** - `flood_risk` is not copied onto fields created by `buy_land`/auction, so `distanceToWaterM` is 60 m instead of 8 m and the field-side flood alert is skipped; only catalog-fallback displays still show it. `src/farmbench/tools/registry/leases.ts#buy_land`; `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel`; `src/farmbench/engine/scenario.ts#parcelSetbackDistances`; `src/farmbench/engine/observe-alerts.ts` (~3336).
+2. **RB-02 (Medium)** - The rent lot publishes 28,000¢/ac while the bid gate for this priced parcel is the ~17,805¢/ac engine reserve (higher at a high commodity cycle, lower at 0.6). `src/farmbench/tools/registry/land-auctions.ts`; `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre`.
+3. **RB-03 (Medium)** - `flood_risk` itself only changes setback distances and an advisory message; no flood-specific waterlogging/yield multiplier is keyed to the feature (flooding is weather-driven). `src/farmbench/engine/scenario.ts#parcelSetbackDistances`; `src/farmbench/tools/registry/observability.ts` (~607-612).
+4. **RB-04 (Low)** - Documented dead helpers have advisory callers. `src/farmbench/tools/registry/leases.ts`; `src/farmbench/tools/registry/observability.ts`.
+5. **RB-05 (Low)** - Private constants cited as public; `LEASE_AUCTION_PRICING` is the authority. `src/farmbench/engine/lease-engine.ts`.
 
-## Index
-
-- [stage-01-03-identity-acquisition-lease.md](stage-01-03-identity-acquisition-lease.md)
-- [stage-04-07-soil-condition-history-zones.md](stage-04-07-soil-condition-history-zones.md)
-- [stage-08-10-drainage-auction-observation.md](stage-08-10-drainage-auction-observation.md)
-- [stage-11-12-sale-profit-repeatability.md](stage-11-12-sale-profit-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Entity facts (source-verified)
-
-- Catalog row: `src/farmbench/catalog/data/parcels.json:19-27` (80 ac, A,
-  `flood_risk`, `starting_lease: false`, rent `null`, purchase 520,000¢/ac).
-- `flood_risk` consumers: `scenario.ts:458` and `water-rights.ts:1419` set
-  `distanceToWaterM = 8`; `observability.ts:567-572` publishes `floodRisk` and a
-  caution note; `land-auctions.ts:190-197` publishes the flag. No consumer
-  changes waterlogging, ponding, trafficability, blowout probability or yield.
-- A-class soil maps to `silt_loam` on lease/auction field creation
-  (`tools/registry/leases.ts:116-120`) and `slopePctForField` returns 1%
-  (`soil.ts:1359-1366`).
+See `findings-and-fixes.md` and `verification.md`.

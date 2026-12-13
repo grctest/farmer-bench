@@ -2,31 +2,18 @@
 
 Can the agent discover sale-ready head, withdrawal/quarantine/standstill clocks, remaining processor capacity, transport welfare and weight-class timing before committing stock?
 
-## Evidence matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `get_observation`, `get_herd_status`, `get_processor_queue`, `get_livestock_movements`, `manage_markets action=weight` registered |
-| Reachable | Pass | reads, no phase lock |
-| Executed | Pass | live engine readers |
-| Effective | Pass | values derived from persisted state |
-| Observable/recoverable | Pass | these are the observation paths |
-| Settled/durable | n/a | read-only |
-| Repeatable | Pass | paginated, deterministic |
+Evidence class: **source-verified**. Runtime **not re-probed**.
 
 ## Trace
 
-- **Tool/schema:** `manage_markets action=weight` accepts species aliases and optional `weightKg`; herd status pages 25 rows, movements page 50.
-- **Registration/availability:** `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`; `foundation.ts#foundationToolEntries`.
-- **Handler:** `weight` branch resolves persisted herd weight (`herd.avgWeightKg`) or caller `weightKg`, then `weightClassAdvice`.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** n/a.
-- **Persisted state/invariants:** herd weight, movements, processor slot ledger.
-- **Observation/alert:** `buildObservation` plus `observe-views.ts`.
-- **Ledger/NAV:** none.
-- **Source symbols:** `src/farmbench/engine/market-rhythm.ts#weightClassAdvice` (`:167`); `src/farmbench/tools/registry/market-rhythm.ts` (`:181-269`); `src/farmbench/engine/observe.ts#buildObservation`.
-- **Evidence class:** source-verified.
+| Gate | Public tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Herd/head/gates | `get_herd_status herd_id detail cursor limit` | `foundation.ts` order 1, phase `*` | herd view | none | - | herd fields | head, health, withdrawal, standstill, quarantine, market weight | none | `src/farmbench/tools/registry/foundation.ts` | source-verified |
+| Processor queue | `get_processor_queue` | `markets.ts#marketsToolEntries`, description "remaining daily slot capacity used by send_to_processing" | inline | none | - | `scheduled` processing items, slot ledger | queue and remaining capacity | receivables summary | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified |
+| Movements | `get_livestock_movements` | movement-read entry | inline | none | - | `herd.movements` | movement history and certificates | - | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified |
+| Weight advice | `manage_markets action=weight` | `market-rhythm.ts#marketRhythmToolEntries` | `weightClassAdvice` | none | - | reads herd weight/age | advice only | - | `src/farmbench/engine/market-rhythm.ts#weightClassAdvice` | source-verified |
+| Observation | `get_observation` | `observe.ts#observeToolEntries` order 0 | `buildObservation` | none | - | - | sales slices (culls, disposal, auctions, processor), herd alerts, deadlines | none | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts` | source-verified |
 
 ## Assessment
 
-Supported. The agent can read gate clocks through herd/movement status and remaining capacity through the processor queue before committing head. Weight advice is distinctly advisory (see stage 5).
+The needed reads exist and are provider-visible. Capacity is discoverable before booking. No finding at this stage.

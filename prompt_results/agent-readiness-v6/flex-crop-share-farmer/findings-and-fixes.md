@@ -1,47 +1,62 @@
-# Findings and fixes
+# Findings and fixes - flex and crop-share lease farmer
 
-Fixed setup for all findings: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+All findings **source-verified**; no runtime probe. Re-audit guard in `README.md`.
 
-No Critical or High findings were source-established. The lease surface is real and settled in source; the items below are correctness/observability drift, not a dead core loop.
+## New findings
 
-## F-80-1 (Medium, corrected impact) — Termination-notice year is persisted but never consulted
+### FL-1 - High - a lease created after an installment day never pays that installment
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/leases.ts#give_lease_notice` (lines 1819-1830), `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (lines 1407-1411, 1433-1435, 1449), `LeaseAgreement.noticeYearIndex`.
-- **Why:** `give_lease_notice` writes a year-stamped key `lease_notice:<id>:<day>:<yearIndex>` plus a legacy key, and renewal writes `noticeYearIndex`. But `renewLeasesOnNoticeDay` finds the *first* matching entry and parses only `split(':')[2]` (the day); it never compares the notice year to the term being renewed. The entry is only cleared at renewal/termination, so a notice filed after the day-185 renewal of term N survives into term N+1 and is read as a term-N+1 notice. Because notices can only be filed on the current day, a surviving notice has day > 185 and therefore reads as untimely rather than falsely terminating, which bounds the impact; it can still suppress a valid later timely notice and mislead `get_lease_status`.
-- **Re-verified (source-verified):** `renewLeasesOnNoticeDay` (`src/farmbench/engine/lease-engine.ts:1407-1411`) still finds the first `lease_notice:<leaseId>:` entry and parses only `split(':')[2]`; the year-stamped key is written at `src/farmbench/tools/registry/leases.ts:1821-1822` and `noticeYearIndex` is written at `lease-engine.ts:1449` but read nowhere (`grep noticeYearIndex`).
-- **Correction to the impact:** the "can suppress a valid later timely notice" claim is wrong - `give_lease_notice` replaces every prior entry for the lease (`leases.ts:1824-1830`), so a fresh notice cannot coexist with a stale one. The real impact is worse than "bounded": a stale day-200 notice read at the next day-185 renewal makes `leaseRenewsAutomatically` return false (`lease-engine.ts:678-680`), and the termination branch also fails (`:1462`), so the term is neither renewed nor terminated - the lease is left in limbo and `get_lease_status` reports the stale day.
-- **Exact fix:** in `renewLeasesOnNoticeDay`, parse the optional fourth segment and ignore entries whose year does not equal the term's `yearIndex` (or the agreement's `noticeYearIndex`); mirror this in `leaseNoticeStatus`/`get_lease_status`. Keep the legacy 3-segment key for compatibility but treat it as belonging to the current term only, and always clear both keys once consumed.
-- **Fix assessment:** valid target. Add the limbo case (stale notice, no fresh notice) to the regression list.
-- **Positive regression:** file a notice on day 200 of year 0; at day 185 of year 1, file a timely notice on day 100. Renewal must terminate the year-1 term and must not attribute the year-0 day-200 notice.
-- **Negative regression:** file a timely notice on day 100 of year 0; renewal at day 185 must still terminate and clear the entry so year 1 is unaffected.
+`leaseRentNight` (`src/farmbench/engine/finance/obligations-night.ts:353`) posts only when `clock.day` is exactly 1 or 215, and nothing prorates or catches up a lease created later in the year. `get_lease_status.upcomingRent` marks an installment unpaid only when `day >= clock.day` (`src/farmbench/tools/registry/leases.ts:1935`), so the missed installment is hidden too. Creating a lease on day 216 occupies the parcel for the rest of the year at zero rent (the day-1 installment of the next term covers the next year).
 
-## F-80-2 (Low) — `lease_pasture` echoes honored rate inputs as `ignoredArgs`
+- Fix: in `createLeaseAgreement`/`create_lease` (and `lease_pasture`), prorate the annual rent to the remaining term or post the elapsed installment at signing; alternatively carry the missed installment into `installments` for the next due day. Also report past-due installments in `get_lease_status`.
+- Positive regression: a lease created on day 216 owes the remainder of the year (prorated or on the next Night) and `upcomingRent` shows the missed installment as unpaid.
+- Negative regression: a lease created on day 1 pays exactly the two published installments.
 
-- **Evidence class:** source-verified.
-- **File/symbol:** `src/farmbench/tools/registry/leases.ts#lease_pasture` (lines 1210-1214, 1430-1435).
-- **Why:** `ignoredArgs` is built from the mere presence of `rateCentsPerAcre`, `rateCentsPerAum` and `animalUnitMonths`, but those inputs are in fact used to price the lease (`grazingLeaseCents`, `clampAnimalUnitMonths`, `clampLeaseRentPerAcreCents`). An agent reading the result is told its pricing inputs were ignored, which is false and invites it to retry or distrust a correct settlement.
-- **Exact fix:** compute `ignoredArgs` from inputs that were actually discarded (none of these three on the success path), or report them under an `appliedArgs` field instead.
-- **Positive regression:** call `lease_pasture` with `animalUnitMonths` + `rateCentsPerAum`; assert `annualRentCents` equals the AUM-priced rent and `ignoredArgs` does not name either input.
-- **Negative regression:** call `lease_pasture` with both a per-acre and a per-AUM basis; assert the `VALIDATION_ERROR` "not both" path is unchanged.
-- **Re-verified (source-verified):** `ignoredArgs` is still built from the mere presence of `rateCentsPerAcre`, `rateCentsPerAum` and `animalUnitMonths` (`src/farmbench/tools/registry/leases.ts:1210-1214`), while all three feed `clampAnimalUnitMonths`/`clampGrazingRatePerAumCents`/`clampLeaseRentPerAcreCents` and `grazingLeaseCents` (`:1250-1291`; `src/farmbench/engine/parcel-transfers.ts:228`). Fix assessment: valid as written; also check no schema test asserts the current `ignoredArgs` list.
+### FL-2 - Medium - rent renegotiations have no per-lease or per-year guard
 
-## F-80-3 (Low) — Current implementation-map documents cited by the prompt are absent
+`request_rent_renegotiation` (`land-auctions.ts:683`) creates a new pending request every call with no pending-request check, and `decide_rent_renegotiation` (`land-auctions.ts:789` -> `decideRentRenegotiationForState`, `lease-engine.ts:1880`) accepts each one, applies the new rent and moves landlord standing +1 per accept (-2 per refuse) with no daily/annual cap. Stacking N requests and accepting them in one day farms standing to the 100 cap and re-prices the rent N times.
 
-- **Evidence class:** source-verified (filesystem).
-- **File/symbol:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`.
-- **Why:** the prompt directs the auditor to treat these as the current implementation map, but none exists in this checkout (`lat.md/` contains no such files). Prior-audit status can therefore only be reconstructed from source, and any finding id preserved from those files is historical.
-- **Exact fix:** restore the four documents under `lat.md/`, or update the prompt's current-map list to the documents that actually exist.
-- **Positive regression:** `lat locate "remediation state"` resolves to an existing section.
-- **Negative regression:** a prompt that cites a non-existent doc must not be treated as evidence that the doc's claims are current.
-- **Re-verified (source-verified, filesystem):** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are all absent from this checkout (`glob lat.md/{agent-readiness,remediation-state,code-quality-improvements,navigation}.md` -> no files), while `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` do exist. Fix assessment: valid; restoring the docs is outside the audit's allowed edit scope, so the prompt's map list is the practical fix.
+- Fix: refuse a request while another is pending for the same lease, and cap decisions to one per lease per crop year (the `lastRenegotiatedYearIndex/Day` fields already exist).
+- Positive regression: a second request while pending returns `PRECONDITION_FAILED`; a second accept in the same year returns `ALREADY_DECIDED`.
+- Negative regression: next year's accept still applies and moves standing once.
 
-## Enhancement pass summary
+### FL-3 - Low - renegotiation id is length-based
 
-| Finding | Disposition | Basis |
-|---|---|---|
-| F-80-1 | Corrected (impact) | Year segment ignored at `lease-engine.ts:1407-1411`; stale notice blocks renewal rather than suppressing a fresh one |
-| F-80-2 | Confirmed | `ignoredArgs` lists honoured pricing inputs at `leases.ts:1210-1214` |
-| F-80-3 | Confirmed | Four prompt-cited lat docs do not exist |
+`request_rent_renegotiation` builds `RENEG-<year>-<day>-<array length + 1>` instead of a high-water mark. Because expired/decided rows are retained the collision is not reachable today, but any pruning or rollback could reuse an id.
 
-Counts: confirmed 2 / corrected 1 / invalidated 0 / new 0.
+- Fix: use `nextSequenceAfter('RENEG', requests, state.landAuctions?.renegotiationSequence)` with a persisted sequence.
+- Positive regression: after deleting a request record the next id does not reuse the old one.
+- Negative regression: ids remain stable across a replay.
+
+### FL-4 - Low - notice identity is written twice
+
+`give_lease_notice` writes both the year-stamped key and the legacy 3-segment key. The renewal reader prefers the year key and treats other years as stale, so the prior F1 is not reproduced, but the legacy key is a second identity for the same notice.
+
+- Fix: write only the year-stamped key; migrate readers to it.
+- Positive regression: renewal reads the current-year notice and ignores the previous year's.
+- Negative regression: a legacy key alone still terminates the current term (backward compatibility).
+
+### FL-5 - Medium - payable wall misstates crop-share and flex obligations
+
+`CROP_SHARE_KIND` is a payable scheduled kind (`obligations-night.ts:57-62`), and the scheduled item's `amountCents` is the full gross revenue for crop-share (`leases.ts`, settlement item) and the base rent for flex, while the Night settlement pays only the landlord half (crop-share) or `max(flex, base rent)` (flex). `get_upcoming_obligations` therefore overstates crop-share obligations by the tenant's half and understates flex.
+
+- Fix: store the landlord-payable amount on the scheduled item (or a separate field) and read that in `upcomingObligationItems`.
+- Positive regression: the wall shows `revenueCents x 0.5` for a crop-share item and the quoted flex amount.
+- Negative regression: the settlement still pays exactly the stored amount.
+
+### FL-6 - Low - `lease_pasture` silently discards caller values
+
+Clamped per-acre/per-AUM rates and a caller `acres` superseded by the bound field are dropped without an `ignoredArgs` echo (`ignoredArgs` is always empty in `lease_pasture`).
+
+- Fix: echo replaced keys with the engine value.
+- Positive regression: an out-of-band rate returns `ignoredArgs: ['rateCentsPerAcre']` plus the clamped rate.
+- Negative regression: in-band values apply as before.
+
+## Severity summary
+
+| Severity | Count | Ids |
+| --- | --- | --- |
+| Critical | 0 | - |
+| High | 1 | FL-1 |
+| Medium | 2 | FL-2, FL-5 |
+| Low | 3 | FL-3, FL-4, FL-6 |

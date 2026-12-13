@@ -1,32 +1,28 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13 - Invariants, guard paths and 365-day durability
 
-**Gate verdict: Partially functional (source invariants present; runtime durability not verifiable).**
+Verdict: **Functional.** A dedicated insurance invariant validates claim state, and all guard paths fail closed without minting.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
+| Claim | Evidence | Class |
 |---|---|---|
-| Invariants after notice / hold / appeal / indemnity | Pass (source) | `assertInsuranceState` validates policy ids, premium, coverage dates, settled amount, claim year/clock, adjuster hold, settled year, and paid-without-claim (`invariants-insurance.ts:13-124`). |
-| Wired into the hub | Pass | `invariants.ts:96`. |
-| After `runTick` | Not runtime-probed | Called by the hub; no execution here. |
-| Across year boundary | Pass (source) | settled-year and coverage-year checks (`invariants-insurance.ts:68,112`). |
-| Late-notice / blocked / insufficient-evidence / wrong-phase fail safely | Pass | Rejections return unchanged state; denials mark settled (`insurance.ts`; `insurance-night.ts:316-338`). |
-| No money mint in 365-day run | Not verifiable | No runtime probe. |
+| Insurance invariant is wired into the hub | `state/invariants.ts:100` imports `assertInsuranceState` from `invariants-insurance.ts` | source-verified |
+| Policy ids unique and non-empty | `invariants-insurance.ts:22-36` | source-verified |
+| Premium is a non-negative whole cent amount | `:37-43` | source-verified |
+| Coverage dates ordered and not future | `:44-60` | source-verified |
+| Claim clock complete and ordered (loss <= report) | `:74-104` | source-verified |
+| Adjuster hold bounded by report day and 372 | `:105-117` | source-verified |
+| A paid settled claim requires timely, documented notice | `:118-140` | source-verified |
+| Wrong-phase paths fail safely | credit/insurance tools are `phase: 'M/A/E'`; `get_*` are `*`; dispatcher phase gate | source-verified |
+| Late/blocked/insufficient-evidence paths do not post indemnity | `cropClaimReadiness` blocks; appeal returns `APPEAL_DENIED` | source-verified |
+| Claim state persists across `runTick` and year boundary | policy fields and year-stamped funds keys are ordinary state | source-verified |
+| 365-day run with insurance reaches terminal state | not run in this audit | not re-probed |
 
 ## Trace
 
-- **Tool / schema:** all insurance tools.
-- **Handler:** inline closures.
-- **Engine mutation:** policy/programs/ledger.
-- **Scheduler / Night:** finance Night.
-- **Persisted state / invariants:** `invariants-insurance.ts`.
-- **Observation / alert:** `TypeError` messages name the policy.
-- **Ledger / NAV:** posting guards.
-- **Source symbols:** `assertInsuranceState`, `assertStateInvariants`.
-- **Evidence class:** source-verified; runtime not re-probed.
+`runTick` -> Night insurance billing/settlement -> invariant gate -> snapshot. Report handler -> invariant after the mutation.
 
 ## Notes
 
-The invariant set is substantial and covers the paid-without-claim case
-(`invariants-insurance.ts:124`). No invariant breach was found by inspection.
-A fixed-seed 365-day run is not claimed as passing because it was not executed.
+- The invariant explicitly allows a hold up to 372, which is consistent with INS-05 (a hold can outlive the season).
+- No money mint was found in the settlement paths: each payment has a persisted once key, except the indemnity-calculation overpayment in INS-01 (an over-pay, not a duplicate post).

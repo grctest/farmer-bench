@@ -1,48 +1,59 @@
-# Findings and fixes - value-added + direct-marketing farmer
+# Findings and fixes - value-added-direct-marketing-farmer
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+All findings are **source-verified** against current source (no runtime probe
+authorized).
 
-Ranked: Critical, High, Medium, Low.
+## Summary
 
-## F10-02 - Shelf-life spoilage is applied only in the Night pass
+Critical 0 - High 1 - Medium 0 - Low 0
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight`, `#finishedGoodSaleGate`
-- **Why:** `finishedGoodSaleGate` blocks a lot when `batch.spoiled === true` (`value-added-processing.ts:443`), but `spoiled` is only set by `advanceProcessingNight`, which runs in the Night domain pass (`engine/labor-system.ts:500`). A finished lot whose shelf life ends during the day remains saleable until Night runs.
-- **Exact fix:** In `finishedGoodSaleGate`, also compute expiry from `producedYearIndex * 365 + producedDay + shelfLifeDays` against `clock` and return `EXPIRED_PRODUCT` when the lot is past it; keep the Night haircut for the ledger write-down.
-- **Positive regression scenario:** produce a batch, advance to exactly its shelf-life day, attempt a sale before Night, assert `EXPIRED_PRODUCT`.
-- **Negative regression scenario:** produce a batch, advance one day short of shelf life, sell before Night, assert OK.
-- Re-verified: `value-added-processing.ts:443` (gate tests only the persisted `spoiled` flag), `:931-938` (spoilage is set only when `now >= producedYearIndex * 365 + producedDay + shelfLifeDays`, inside the Night pass), `labor-system.ts:500` (Night caller). Source-verified.
-- Fix assessment: Valid as written. The expiry arithmetic already exists at `:931-938`; mirroring it in the gate (which already receives `clock`) closes the day-time sale window without changing the one-time write-down.
+| ID | Rank | Title |
+|---|---|---|
+| VA-04 | High | Selling a processing/postharvest line's structure leaves the line and its capacity live |
 
-## Resolved / not findings
+## VA-04 (High): selling a processing/postharvest line's structure leaves the line and its capacity live
 
-- **F10-01 (prior High) resolved:** `finishedGoodSaleGate` now returns `FinishedGoodSaleBlockWithSpoilage` including `EXPIRED_PRODUCT` (`value-added-processing.ts:40-42,443`), and the specialty outlet rejects any non-null block (`markets-specialty.ts:967-983`).
+- **Evidence:** source-verified.
+  `src/farmbench/engine/value-added-processing.ts#buildProcessingLine` and
+  `src/farmbench/engine/postharvest.ts#buildPostharvestLine` record each line both in
+  `extendedSystems.valueAdded.lines` / `extendedSystems.postharvest.lines` and as a
+  `structures` row with the same id. `src/farmbench/tools/registry/structures.ts#sell_structure`
+  removes the structure, un-files herd/machine references and calls
+  `clearProtectedStructureSeams`, but never removes the value-added or postharvest
+  line. `structureInUse` (`structures.ts:56`) does not treat those lines as
+  occupancy, so the sale is allowed. `processValueAddedBatch` and
+  `processHarvestLot` read only the line lists, not `structures`.
+- **Where:** `src/farmbench/tools/registry/structures.ts#structureInUse`,
+  `sell_structure` invoke; `value-added-processing.ts#processValueAddedBatch`;
+  `postharvest.ts#processHarvestLot`; `value-added-processing.ts#buildProcessingLine`;
+  `postharvest.ts#buildPostharvestLine`.
+- **Why:** the agent recovers nearly all of the line's capital (resale basis scaled by
+  condition, minus 3% auction and transport) while keeping the full daily capacity,
+  so processing profit can be earned without owning the line - an economically
+  exploitable accounting hole that also misreports NAV.
+- **Fix:** in `structureInUse`, return `inUse: true` with
+  `enablingTool: 'decommission_processing_line'` when the id matches a value-added or
+  postharvest line (or, if the sale is meant to be allowed, remove the matching line
+  and refuse while any batch or processed-kg counter is active); add an invariant that
+  every value-added/postharvest line id has a matching structure. Mirror the
+  protected-cultivation cleanup pattern.
+- **Positive regression:** selling a cheese-line structure is refused with
+  `PRECONDITION_FAILED` and the decommission tool, and after decommissioning (a new,
+  priced action) the line no longer appears in `get_value_added_status` and
+  `process_value_added_batch` returns `UNKNOWN_ID`.
+- **Negative regression:** a structure unrelated to any line still sells normally, and
+  a line whose structure exists cannot be sold while a batch output lot is active.
+
+## Prior finding re-checked (resolved)
+
+- **F10-01 resolved in current source:** `finishedGoodSaleGate`
+  (`value-added-processing.ts:533`) returns `EXPIRED_PRODUCT` for a spoiled batch or a
+  lot past its batch shelf life, and it is called by every finished-good outlet:
+  `markets-specialty.ts:970`, `market-channels.ts:874`, `markets.ts:228`,
+  `market-system.ts:1613`, `community.ts:451`. The published return type is
+  `FinishedGoodSaleBlockWithSpoilage` (`value-added-processing.ts:41`). The prompt's
+  "still open" note is stale.
 - `record_isolation` has a live writer in `markets-specialty.ts`.
-- `processValueAddedBatch` rejects a duplicate/consumed lot (no double-mint) and the shelf-life write-down is cash-neutral and one-time.
-- Caller `grade`/`price`/`valueCents` are reported as `ignoredArgs` and never reach the output lot (`value-added-processing.ts:133-138,772-773`).
-- Re-verified resolved claims: `markets-specialty.ts:966-984` (processed-lot gate rejects any non-null block); the gate is also enforced at `markets.ts:203`, `market-channels.ts:810` and `market-system.ts:1476`; the one-time write-down guard is `value-added-processing.ts:933-938,942-996`.
-
-## Enhancement pass summary
-
-| ID | Original severity | Disposition | Evidence |
-| --- | --- | --- | --- |
-| F10-02 | Low | Confirmed | `value-added-processing.ts:443`, `:931-938`; `labor-system.ts:500` |
-| F10-01 (prior) | High | Confirmed resolved | `value-added-processing.ts:443`; `markets-specialty.ts:966-984` |
-| record_isolation writer | - | Confirmed | `markets-specialty.ts` |
-| one-time cash-neutral write-down | - | Confirmed | `value-added-processing.ts:942-996` |
-
-Counts: confirmed 1 finding (plus the resolved-claim checks), corrected 0, invalidated 0, new 0. Runtime not re-probed; every disposition is source-verified.
-
-<!-- implementation-progress:start -->
-## Implementation progress (updated)
-
-Related fixes have been implemented in source since this report was written:
-
-- `FIX-FUTURES-MARK` - Futures mark uses the entry quote (single price authority). Source: `engine/markets.ts; tools/registry/markets.ts; engine/market-system.ts`. Test: `tests/unit/engine/enh-futures-mark.test.ts`.
-
-Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
-if a residual gap remains, narrow the finding to that gap. Full register:
-`prompt_results/_synthesis/06-implementation-register.md`.
-<!-- implementation-progress:end -->
+- `advanceProcessingNight` posts a cash-neutral `losses`/`inventory` write-down.
+- No `DUPLICATE_BATCH` code exists in current source; active-batch cap and the
+  monotonic `VAL-BATCH` sequence provide uniqueness.

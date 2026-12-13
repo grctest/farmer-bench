@@ -1,45 +1,25 @@
-# Stage 09 — Interaction with the enterprise it serves
+# Stage 9 - Interaction with the enterprise it serves
 
-## Stage question
+Verdict: **Fully functional for work binding**; one brief drift (RT3-06).
 
-Is the 300 hp tractor real capacity for T3 work and transport, is `hire_contractor` a genuine fallback, and does a grounded machine fail safe?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Tools |
-| Reachable | Pass | source-verified | Operator skill/cert |
-| Executed | Pass | source-verified | Capability verdict |
-| Effective | Partial | source-verified | Haul contractor recorded-only |
-| Observable & recoverable | Pass | source-verified | Codes |
-| Settled & durable | Pass | source-verified | Persisted |
-| Repeatable & economical | Partial | source-verified | No free completion |
+The tractor powers T3 implements and provides `transport_machine`; storage capacity and work-order
+binding see it as capacity; `hire_contractor` is a genuine fallback; a tractor-dependent job fails
+safe when grounded.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| Bound capability | `src/farmbench/engine/scheduler/machine-capability.ts:1006-1021` | source-verified | Confirmed |
-| Haul skill | `machine-capability.ts:376-384`; `scheduler/index.ts:189` | source-verified | ≥0.5 |
-| Double booking | `src/farmbench/engine/scheduler/capacity.ts:249` | source-verified | Refused |
-| Out-of-service | `machine-capability.ts:122-127` | source-verified | Fails closed |
-| Storage helper | `src/farmbench/engine/storage-logistics.ts:754-759` | source-verified | Structure only |
-| Contractor | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` (`:193`) | source-verified | Haul recorded-only |
-| Availability | `src/farmbench/tools/registry.ts:763-765` | source-verified | Predicate |
+| Claim | Evidence | Class |
+|---|---|---|
+| Bound as power unit | `src/farmbench/tools/registry-work-order-activation.ts` 1482+; `machinery-system.ts#workingMachineId` | source-verified |
+| `transport_machine` | `src/farmbench/engine/scheduler/index.ts` 259, 296, 385, 517; `machine-capability.ts` 771, 1013-1058 | source-verified |
+| Storage capacity is not tractor capacity | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (775-780) | source-verified |
+| Contractor fallback | `hire_contractor` (`machinery.ts`; re-exported `registry.ts` 129-133); `custom-job-market.ts` | source-verified |
+| Grounded fails safe | `machinery-system.ts` 550-570; no progress hours -> no completion | source-verified |
 
-## Full trace
+## Finding RT3-06 (Low)
 
-- Tool: work-order activation; contractor.
-- Handler: capability verdict.
-- Engine: grain movement; contractor cost.
-- Scheduler: progress.
-- Observation: capacity.
-- Ledger / NAV: grain/expense.
-- Invariants: single binding.
-
-## Source-verified specifics and gaps
-
-- **RC300-08 (Medium):** contractor hauling is not a genuine substitute for the tractor's transport role.
-- A grounded 300 hp tractor fails closed.
-- No runtime probe.
+`storageCapacityAvailable` is a stored-volume helper, not a machinery-capacity view; the tractor's
+real contribution is work-order binding and `transport_machine`. No source defect - correct the
+brief.

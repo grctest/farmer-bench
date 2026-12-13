@@ -1,46 +1,37 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6 - Planting calendar: right, too early, too late
 
-**Stage question:** Is the Aug 10 – Sep 10 window, the 250 final-planting day, the 5 °C soil gate, and the void-coverage factor real and consumed for a `per_cut` crop, with no invented optimum?
+**Stage verdict: Fully functional (source-verified), with one Low insurance gap.**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
+The window is Aug 10-Sep 10 with no published optimum; the RMA final planting day is 250. The slope should show how a `per_cut` crop uses one planting entry: too early into hot dry soil gives poor establishment, too late misses the fall root-reserve window and raises winterkill. The planting factor, soil gate, coverage and 0.7 void factor must be live, a replant must rebind seed/labour/machine, and insurance prevented-planting must use the same calendar.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Window Aug 10 – Sep 10 | `src/farmbench/catalog/data/crops/alfalfa.json` `planting.window`; validated `catalog/crops.ts:113` (`validateDateWindow`) | source-verified | confirmed |
-| No published optimum | `alfalfa.json` `optimal_window:null`; guard `crops.ts:121` | source-verified | confirmed |
-| Planting slopes for `per_cut` alfalfa | `src/farmbench/engine/timing-curves.ts:134` | source-verified | confirmed |
-| `plantingDateYieldFactor` consumed | `src/farmbench/engine/timing-curves.ts:173` | source-verified | confirmed |
-| Calibrated variant | `src/farmbench/engine/timing-curves.ts:433` (`calibratedPlantingYieldFactor`) | source-verified | confirmed |
-| Soil-temperature gate 5 °C | `timing-curves.ts:134`, `:212` | source-verified | confirmed |
-| Final planting day 250 | `timing-curves.ts:965` | source-verified | confirmed |
-| `finalPlantingCoverage` live | `timing-curves.ts:1018` | source-verified | confirmed |
-| `FINAL_PLANTING_VOID_FACTOR = 0.7` | `timing-curves.ts:1032` | source-verified | confirmed |
-| Establishment factor penalises late seeding | `crop-quality.ts:584-588` (`lateFactor` past day 250) | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Catalog window | `catalog/data/crops/alfalfa.json` (Aug 10-Sep 10, `optimal_window: null`) | source-verified |
+| Final planting day 250 | `src/farmbench/engine/timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.alfalfa = 250`, `#FINAL_PLANTING_DAYS`, `#finalPlantingDayForCrop` | source-verified |
+| Void factor 0.7 | `timing-curves.ts#FINAL_PLANTING_VOID_FACTOR`; `src/farmbench/engine/crop-completion.ts` (`lateInsuranceFactor`) | source-verified |
+| Slope | `timing-curves.ts#PLANTING_SLOPES.alfalfa` (optimalDay 237 = Aug 25, 0.001 early / 0.004 late, 5 C), `#plantingDateYieldFactor` | source-verified |
+| No calibrated window | `timing-curves.ts#calibratedPlantingCropForCrop('alfalfa')` returns null, so the slope path applies | source-verified |
+| Establishment factor | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor` -> `crop-completion.ts:1049` | source-verified |
+| Replant | `timing-curves.ts#REPLANT_TRIGGERS` has no alfalfa row; `get_replant_advice` reports no trigger | source-verified |
+| Insurance calendar | `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy` (final planting day only for RMA-profiled crops), `#preventedPlantingClaimKey` | source-verified (ALF-11) |
 
-## Full trace
+## End-to-end trace
 
-`plant_crop` → `registry-work-order-planting.ts` → `plantingDateYieldFactor` + `calibratedPlantingYieldFactor` + `soilTemperatureGate` → `finalPlantingCoverage`/`FINAL_PLANTING_VOID_FACTOR` (fitness penalty) → `alfalfaEstablishmentFactor` (`crop-completion.ts:1051`) → stand `plantingFitness` → yield/quality.
+- **Public tool/action:** `plant_field`, `get_planting_advice`, `create_work_order`, `file_insurance_claim`.
+- **Schema/registration/availability:** `fieldWorkToolEntries`.
+- **Handler:** `createPlantingWorkOrder` -> `applyPlantCompletion`.
+- **Engine mutation:** stand, planting fitness, establishment factor.
+- **Scheduler/Night caller:** agronomy.
+- **Persisted state/invariants:** `CropStand`, history.
+- **Observation/alert:** planting window; late-planting warning.
+- **Ledger/NAV settlement:** seed consumed; void coverage at 0.7.
 
-## Source-verified specifics
+## Discrepancies
 
-- Too-early seeding into hot/dry soil is penalised by the water term in `alfalfaEstablishmentFactor` (`water < 0.3 => 0.55 + water`).
-- Too-late seeding past day 250 both loses the final-planting coverage and takes the `lateFactor` establishment haircut, representing winterkill risk.
-- Because `per_cut` is paired with `harvest.kind === 'months'`, the planting guard at `registry-work-order-planting.ts:664` accepts alfalfa and rejects a `per_cut` crop without a months harvest.
-
-## Gaps
-
-- Insurance prevented-planting wiring was not exhaustively traced for alfalfa.
-- Replant work order rebinding seed/labour/machine was not traced end to end.
-- No runtime probe.
+- **ALF-11 (Low):** the day-250 date is advisory for alfalfa; no RMA profile backs a prevented-planting claim.
+- No alfalfa replant trigger exists; the stand is perennial and replant is a terminate-and-replant decision through the normal plant tool.

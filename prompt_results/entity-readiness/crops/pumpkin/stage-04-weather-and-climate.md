@@ -1,48 +1,37 @@
-# Stage 4 — Weather and climate: good and bad
+# Stage 04 - Weather and climate: good and bad
 
-**Stage question:** Do pumpkin GDD (10/32 °C, 1,100 °C-days), the soil-temperature gate, crusting, waterlogging, ET deficit, flowering heat, hail, frost and humidity/leaf wetness actually reach pumpkin yield, quality and alerts?
+**Verdict: Partially functional.** GDD, the 32 C upper ceiling, crusting/replant, flowering heat, hail and frost are live, and the pollination response is the strongest in the catalog. One Medium finding: pumpkin has no `WATER_STRESS_KY` entry, so the calibrated ET-deficit path never applies (PUM-03).
 
-## Gate verdicts
+## Claim under test
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | PASS | source-verified | weather and field tools registered |
-| Reachable | PASS | source-verified | daily weather is exogenous state |
-| Executed | PASS (source) | source-verified | agronomy pass advances GDD and stress |
-| Effective | PARTIAL | source-verified | most stresses live; pumpkin has no Ky ET entry and no spray window |
-| Observable & recoverable | PARTIAL | source-verified | frost/flowering forecast published; no drydown forecast |
-| Settled & durable | PASS | source-verified | stress persists in stand telemetry |
-| Repeatable & economical | PARTIAL | source-verified | deterministic by seed; no run executed |
+GDD basis 10/32 C with 1,100 C-days and no vernalization; 10 C soil gate; good seasons warm with rain at flowering and fruit fill; bad seasons deliver crusting (`CRUSTING_EMERGENCE`, `crustingEmergenceLossFraction`, deprecated `crustingStandFactor` alias, `replantTriggered`, `replantEconomics`), waterlogging, dryland ET deficit through `WATER_STRESS_KY`/`waterStressFactor`, flowering heat, hail and a hard frost before the Oct 1-20 window ends. Fahrenheit must scale x1.8; `predictedFloweringDayFor` must publish a date; smoke/humidity/leaf wetness must reach a real gate.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| GDD basis and target | `src/farmbench/catalog/data/crops/pumpkin.json` (`gdd.base_c 10`, `upper_c 32`, `to_maturity_c_days 1100`) | source-verified | PASS |
-| Fahrenheit degree-days scale by 1.8 (no ±32) | `src/farmbench/core/units.ts:168-180` (`GDD_FAHRENHEIT_PER_CELSIUS_DAY`) | source-verified | PASS |
-| Soil-temperature gate | `src/farmbench/engine/timing-curves.ts:126-133`, `:212` (`soilTemperatureGate`) | source-verified | PASS at 12 °C (prompt says 10 °C) |
-| Post-plant crusting curve | `src/farmbench/engine/timing-curves.ts` (`crustingEmergenceLossFraction`, `crustingStandFactor`) | source-verified | PASS |
-| Replant trigger for pumpkin | `src/farmbench/engine/timing-curves.ts:550-554` (`REPLANT_TRIGGERS.pumpkin`) | source-verified | PASS |
-| Flowering heat rule | `src/farmbench/engine/timing-curves.ts:666-672`, `crop-zones.ts:1490-1491` | source-verified | PASS |
-| Waterlogging stress | `src/farmbench/engine/yield.ts` (`waterloggingStressFactor`, onset 0.55 WFPS) | source-verified | PASS |
-| ET-deficit Ky path for pumpkin | `src/farmbench/engine/yield.ts:195-215` (no `pumpkin` key), `:225-245` (`waterStressCropIdFor` has no pumpkin), `agronomy.ts:1944-1956` | source-verified | **GAP** |
-| Frost escape projection published | `src/farmbench/engine/observability.ts:854-866`, `phenology.ts:60-95` | source-verified | PASS |
-| Predicted flowering published | `src/farmbench/engine/observability.ts:675-680`, `phenology.ts:23-50` | source-verified | PASS |
-| Pumpkin spray/disease window | `src/farmbench/engine/pests.ts:1250-1282` (no pumpkin entry) | source-verified | **GAP** |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| GDD Celsius, 32 C ceiling | Live | `phenology.ts#gddForDay` with the catalog upper; validated > base | source-verified |
+| Fahrenheit x1.8 | Proven at primitives | `core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY` = 1.8; catalog GDD unit assertion | source-verified |
+| No vernalization | Live | `pumpkin.json` `vernalization_included: false` | source-verified |
+| Soil-temperature gate | Live, 12 C | `PLANTING_SLOPES.pumpkin.minSoilTempC = 12`; no calibrated window for pumpkin. The prompt/GDD base is 10 C (PUM-10) | source-verified |
+| Predicted flowering | Live (advisory) | `predictedFloweringDayFor` at 12 GDD/day; `get_field_status.floweringProjection` advisory | source-verified |
+| Crusting + replant | Live | `crustingEmergenceLossFraction` in agronomy and zones; `REPLANT_TRIGGERS.pumpkin` exists; `replantEconomics` priced; `get_planting_advice` surfaces it | source-verified |
+| Waterlogging | Live | WFPS-based waterlogging stress and kill gates | source-verified |
+| Drought / ET deficit | **Legacy fallback only** | `WATER_STRESS_KY` has no `pumpkin` key; `waterStressCropIdFor('pumpkin')` returns undefined, so `etWaterQualityCounterfactual` returns the legacy soil-water quality and the Ky diagnostic is omitted (PUM-03) | source-verified |
+| Flowering heat | Live | `FLOWERING_HEAT_RULES.pumpkin` = 32 C, 3%/day, 2 hot days; agronomy thermal channel | source-verified |
+| Hail | Live | `hailSwathForDay`, hail quality factor | source-verified |
+| Frost | Live | Frost kill gate; harvest frost gate; `pumpkinFrostInjuryPct` at harvest | source-verified |
+| Pollination weather gate | Live | `forageWeatherFactor` (rain/temp/wind) -> `pollinationFactor`, with the strongest 1.0 sensitivity | source-verified |
+| Smoke / humidity / leaf wetness | Live | Work windows smoke index; `leafWetnessHours` feeds `sclerotiniaDiseasePressure` (for the crops that use it) and pest pressure; humidity reaches the greenhouse/co-storage paths | source-verified |
+
+## Finding
+
+**PUM-03 (Medium) - no `WATER_STRESS_KY` entry for pumpkin.** `WATER_STRESS_KY` and `waterStressCropIdFor` omit pumpkin, so the crop's water channel is `min(legacy soil-water stress, legacy)` rather than the calibrated `1 - Y/Ym = Ky (1 - ETa/ETm)` relation used for corn, soybean, sunflower, canola and others. `waterStressKyDiagnostics('pumpkin', ...)` returns `ky: 0` with `kyStageFallback: true`, and the field telemetry omits `waterStressKyStage`/`etDeficitFactor`. The catalog declares `water_sensitivity_peak: "fruit set"`, so a calibrated Ky stage has a clear intended key. Exact fix in `findings-and-fixes.md`.
 
 ## Trace
 
-Seeded `dailyWeather` → agronomy per-tick pass (`gddForDay`, `effectiveGddForDay`, `advanceCropStandTick`) → stand `gddAccrued`, `stage`, stress telemetry (`crustLossPct`, `hailDamagePct`, `frostDamagePct`, `floweringHotDays`) → harvest quality overlay (frost injury, immature grade) → value/quantity factors → observation rows → no direct ledger posting → stand invariants.
-
-## Source-verified specifics
-
-- Pumpkin is in `FLOWERING_HEAT_RULES` at a 32 °C threshold, 3%/day loss, requiring two hot days (`timing-curves.ts:666-672`).
-- Frost injury is a named pumpkin share with a grade ceiling (`crop-quality.ts:2117-2140`), consumed at harvest (`crop-completion-harvest.ts:678-686`).
-- Replant threshold is 2,678 plants/ac against a 4,463 target, deadline day 155 (`timing-curves.ts:550-554`).
-
-## Gaps
-
-1. **No pumpkin entry in `WATER_STRESS_KY`.** `waterStressCropIdFor('pumpkin')` returns `undefined`, so `etWaterQualityFactor` returns the legacy generic water quality for both rainfed and irrigated cases and `waterStressKyDiagnostics` reports `ky: 0, kyStageFallback: true`. The catalog declares `water_sensitivity_peak: fruit set`, but no calibrated Ky stage consumes it. (Medium, PK-03.)
-2. **No pumpkin `CROP_SPRAY_WINDOWS` rule.** Humidity and leaf-wetness hours feed generic infection pressure but no pumpkin fungicide window or spray alert exists. (Medium, PK-05.)
-3. **No drydown/moisture forecast in `get_field_status`.** Frost risk is published; projected harvest moisture is not (see stage 8). (Medium, PK-04.) **Enhancement pass:** `predictedHarvestMoisture` is now published (`observability.ts:1151-1160`), but for produce it is the catalog fruit-water band, not a weather-driven drydown (`w3-read-tools.ts:147-164`); the gap is narrowed to "no weather response".
-4. The prompt's 10 °C soil gate is stale: the published gate is 12 °C and is explicitly registered as a warm-cucurbit gate (`timing-curves.ts:126-133`, `work-order-planning.ts:238-243`). (Low, PK-07.)
+- Weather: `dailyWeather` -> `weatherForField` -> agronomy.
+- GDD: `quarterlyCropGdd` -> `gddForDay` -> `stageForStandGdd`.
+- Heat/frost: kill gates and thermal quality.
+- Pollination: `pollinationFactor` -> `canonicalPollinationFactor` -> daily growth and `qualityHistory`.
+- Observation: `get_field_status`, `get_crop_guide`, `get_observation` ET diagnostics.

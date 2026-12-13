@@ -1,60 +1,67 @@
-# Findings and fixes - egg collector
+# Findings and fixes - egg collector (`egg_collector`)
 
-No runtime probe was run.
+Source-only audit. No runtime probe, no fixed-seed run. Severity counts: **Critical 0 / High 0 / Medium 5 / Low 6**.
 
-| ID | Severity | One line |
-|---|---|---|
-| EG-F01 | Medium | Automated egg lot is always grade A (or contaminated); shell-quality grade is bypassed |
-| EG-F02 | Low | Automated egg lot carries no `origin`/herd traceability stamp |
-
-## EG-F01 - Shell-quality grade bypass (Medium)
-
-- Where: `src/farmbench/engine/automation-effects.ts#autoEggCollection` sets `grade: contaminated ? 'contaminated' : 'A'`, while the manual path uses `eggLotGrade(herd, state)` (`src/farmbench/tools/livestock/registry-livestock.ts`) which returns `B` when the laying flock's shell quality is below 80 and distinguishes `free-range A`.
-- Impact: a flock with poor shell quality (a real persisted state that the manual path prices down) books premium-grade eggs through the collector. Sale still applies `eggShellQualityMultiplier` from the lot grade, so the automation is strictly more valuable than the manual collect for the same flock - an economic asymmetry.
-- Fix: compute the grade with the same `eggLotGrade` authority (extract it to the engine if the tool layer owns it), and keep the contamination/quarantine override.
-- Positive regression: shell quality 70 -> auto lot grade `B` with the same price multiplier as a manual lot.
-- Negative regression: healthy shell quality 96 -> `A`/`free-range A` exactly as manual.
-
-Re-verified: `src/farmbench/engine/automation-effects.ts:227-243` (auto lot) vs `src/farmbench/tools/livestock/registry-livestock.ts:1135-1156,1958-1973` (manual grade) (source-verified).
-
-Corrected scope: the sale path applies `eggShellQualityMultiplier(state)` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:225-274,557-558`), which already prices the live flock's shell quality and any stored lot grade, and separately applies `gradeMultiplier(lot.grade)` (`:559-583`). The automated lot is therefore not fully unpriced for poor shells - it loses the extra lot-label discount a manual `B` lot carries. The `free-range A` label is informational only (0 discount in `src/farmbench/engine/grade-discounts.ts:37`), so the priced asymmetry is the B/C discount, real but narrower than "premium-grade eggs" implies.
-
-Improved fix: move the shell/housing grade computation into a shared engine helper (it currently lives only in the tool layer at `registry-livestock.ts#eggLotGrade`) and call it from both `autoEggCollection` and `collectLivestock`; keep the contamination/quarantine override. Positive regression: shell quality 70 -> auto and manual lots both grade `B` and settle at the same multiplier. Negative regression: shell quality 96 in range housing -> both `free-range A`.
-
-## EG-F02 - Missing origin stamp (Low)
-
-- Where: same lot constructor: manual lots carry `origin: { herdId, day, yearIndex }`; the automated lot does not.
-- Impact: traceability (recall, food-safety source) is weaker for automated lots.
-- Fix: stamp `origin` with the contributing herd ids (or a synthetic `AUTO-EGG` origin naming the day's herds).
-- Positive regression: an automated lot can be traced to its herd(s) like a manual lot.
-- Negative regression: no change to quantities or value.
-
-Re-verified: automated lot at `src/farmbench/engine/automation-effects.ts:227-243` has no `origin`; manual lot stamps `origin: { herdId, day, yearIndex }` at `src/farmbench/tools/livestock/registry-livestock.ts:1988-1992` (source-verified).
-
-## New findings (enhancement pass)
-
-### NEW-01 (Medium) - The shared `AUTO-EGG-<year>-<day>` lot id makes a second collector a no-op
+## EG-M1 (Medium) - A contaminated egg lot is quarantined but has no lawful cure
 
 - Evidence class: source-verified.
-- Where: `src/farmbench/engine/automation-effects.ts#autoEggCollection` lines 171-174 (`lotId = AUTO-EGG-${clock.yearIndex}-${clock.day}`; if any lot with that id exists, return unchanged).
-- Why: assets run sequentially in one Night pass (`src/farmbench/engine/automation.ts:745-783`), so with two collectors linked to two layer herds the first creates the day's lot and the second sees the id and returns `{ state, notes: [] }`. The second herd's eggs are not collected that night and stay on the floor to degrade; the second asset also reports `applied: false` and skips wear. The guard is meant to stop double production from one house, not to serialize different houses.
-- Fix: scope the id to the asset/herd (`AUTO-EGG-${linkedId ?? 'all'}-${year}-${day}`) or merge into the existing lot (quantity/value add, grade = worst, contamination OR). Positive regression: two collectors on two layer herds in one Night -> both herds' `productUnits` fall and both lots exist (or one merged lot holds the sum). Negative regression: one collector still creates exactly one lot and a second run in the same day is still a no-op.
+- Where: `src/farmbench/engine/automation-effects.ts#autoEggCollection` (188-295), contaminated lot at 277-280; `src/farmbench/engine/food-safety.ts#eggLotContaminationShare` (514-531), `#lotGradeHoldQuarantineBlock` (553-588), `#disposeContaminatedEggs` (779-785); `src/farmbench/tools/registry/markets-specialty.ts#sample_lot` (625-692).
+- Why: the collector marks the lot `grade: 'contaminated'`, `quarantined: true`, `hazardAssay: 'contaminated'`, but never stamps `eggContaminationPct` (the field the egg contamination authority reads). The sale gate blocks the lot as quarantined and points to `sample_lot`, which is a specialty identity tool that cannot clear a food-safety quarantine; `dispose_contaminated_eggs` refuses `LOT_NOT_CONTAMINATED`. The lot's value stays in NAV and `livestock_sales` revenue was already posted.
+- Fix: stamp `eggContaminationPct` (or `storageQuality.eggContaminationPct`) from the same herd share used for the `contaminated` flag, and make the quarantine block for egg lots name `dispose_contaminated_eggs`. Consider recognizing revenue only for the saleable portion.
+- Positive regression: a contaminated collection creates a lot with `eggContaminationPct > 0`; `dispose_contaminated_eggs` accepts it and removes it at the posted cost.
+- Negative regression: a clean collection creates a grade-A lot with no quarantine that sells normally; a second collector the same day is a no-op.
 
-### NEW-02 (Medium) - An unlinked collector ignores the rule's herd scope and collects from every layer herd
+## EG-M2 (Medium) - Provider schemas hide handler arguments
 
 - Evidence class: source-verified.
-- Where: `src/farmbench/engine/automation.ts:730-738` passes only the asset to `executeAutomationAsset`; `src/farmbench/engine/automation-effects.ts#scopedHerds` lines 63-73 filters only by the asset's `linkedId`; `buyAutomationAsset` requires `linkedId` only for `auto_feeder` (`src/farmbench/engine/automation-assets.ts:154-156`); the tool description says rules are scoped to one herd (`src/farmbench/tools/registry/operations.ts:366`).
-- Why: an egg collector bought without `linkedId` (allowed) and bound to a rule naming herd A still collects from every layer herd, because the rule's `herdId` selects the asset but is never passed to the effect. The same mechanism lets an unlinked scraper clean every pen. Hidden scope: the agent believes it acted on one herd.
-- Fix: pass the rule's `herdId`/`fieldId` into `applyAutomationEffect` as a scope (preferring it over or intersecting with `asset.linkedId`), or require a `linkedId` at purchase for herd-scoped asset kinds. Positive regression: rule on herd A with an unlinked collector -> only herd A's `productUnits` change. Negative regression: a collector explicitly linked to herd B still collects only B.
-- Shared: same mechanism as the auto-scraper report's rule-scope note; fix once in the Night caller.
+- Where: `buy_automation` reads `linkedId` (`tools/registry/operations.ts:688`); `set_automation` reads `assetId` (462); `mutationToolArgKeys` (`tools/registry.ts:347-368`) drops both.
+- Why: `assetId` is the only way to disambiguate the shared `overnight_work_continuation` rule kind among scraper, dryer and collector; neither key is visible to the provider.
+- Fix: name the keys in the descriptions or hand-write the schemas; add `reason`/`enablingTool` to the purchase rejection.
+- Positive regression: `exportToolSchemas()` contains `linkedId` for `buy_automation` and `assetId` for `set_automation`.
+- Negative regression: an invalid purchase still posts nothing.
 
-## Enhancement pass summary
+## EG-M3 (Medium) - Service re-bills the full annual maintenance per wear cycle
 
-Counts: **1 confirmed / 1 corrected / 0 invalidated / 2 new**.
+- Evidence class: source-verified.
+- Where: `automation-assets.ts#serviceAutomationAsset` (530-571), cost 539-540; annual charge (469-527).
+- Why: ~100 wear nights per cycle -> ~3.65 repairs/yr at 200,000 plus the 200,000 annual charge, against the advertised 200,000/yr.
+- Fix: pro-rate the repair to condition restored or fold one repair into the annual fee.
+- Positive regression: two repairs in one year cost less than 2x the annual fee while the annual charge posts once.
+- Negative regression: a worn collector repaired once is at 100 and the year stamp blocks a second annual charge.
 
-| Disposition | Item |
-|---|---|
-| Confirmed | EG-F02 (missing origin) |
-| Corrected | EG-F01 - mechanism confirmed, but the sale multiplier already includes live flock shell quality; improved fix extracts the grade authority to the engine |
-| Invalidated | none |
-| New | NEW-01 shared daily egg-lot id, NEW-02 rule herd scope ignored by an unlinked asset |
+## EG-M4 (Medium) - Labour saving credited and upkeep charged for worn or unbound assets
+
+- Evidence class: source-verified.
+- Where: `automation-assets.ts#automationLabourHoursForState` (431-459); `automation.ts#chargeAutomationLabourNight` (231-274); `scheduler/capacity.ts#overheadReserveHoursForState` (533-565).
+- Why: a worn or unbound collector still yields 1.25 h saved / 0.5 h required, reducing the reserve while charging 900 c/night.
+- Fix: filter to `conditionPct > 0` and `boundAssetIdsForRules(state)` for both credit and charge.
+- Positive regression: worn/unbound -> `netHoursSavedPerDay: 0`, no upkeep posting, reserve unchanged.
+- Negative regression: serviced, bound collector -> 1.25/0.5 h and reserve reduced by 0.75 h.
+
+## EG-M5 (Medium) - `report_grid_outage` advertises/reads arguments the boundary rejects
+
+- Evidence class: source-verified.
+- Where: `operations.ts:834-871`; `power-system.ts#reportGridOutage` (248-327); `registry.ts#validationSchemaFor` (242-261).
+- Why: `cause`/`extend` are not in the closed validation key set and `days` is filtered from the provider schema, so `extend=true` is unreachable.
+- Fix: declare the keys (or an explicit schema) or delete the dead reads and the advertised sentence.
+- Positive regression: `{days:2}` then `{extend:true, days:5}` keeps the cause and the larger count.
+- Negative regression: `{days:0}` is refused without state change.
+
+## Low findings
+
+| ID | Finding | Where | Fix | Positive / negative regression |
+|---|---|---|---|---|
+| EG-L1 | Advisory has no `enablingTool` and conflates buy/service | `automation.ts:702-710` | Attach the tool, distinguish worn from mismatch | Advisory names a tool / valid binding executes |
+| EG-L2 | `get_automation_status` omits last execution | `operations.ts:779-829` vs 929-930 | Publish `lastAutomationNight` | Advisory Night visible / successful Night shows wear |
+| EG-L3 | Worn-out notice maps to `buy_automation` (refused as duplicate) | `observe-alerts.ts:3811` | Map to `service_automation` | Worn notice resolves to service |
+| EG-L4 | Sale leaves the bound rule pointing at a removed asset | `automation-assets.ts:573-640` | Cancel/disable rules on sale | No repeated advisory after sale |
+| EG-L5 | Engine service lacks the 100%-condition guard | `automation-assets.ts:530-571` vs `operations.ts:758-764` | Move the guard into the engine | Direct call at 100% refuses / worn repairs |
+| EG-L6 | Unlinked collector applies to every layer herd; no-layer Night is silent | `automation-effects.ts:81-90,198` | Document the scope; add a no-op note | Scope shown and note emitted / linked collector stays scoped |
+
+## Previously noted items checked
+
+- E-F1 (hard-coded 320 c/dozen): resolved - `EGG_CENTS_PER_DOZEN` reads the products catalog with a 320 fallback (`automation-effects.ts:69-72`).
+- A-F1 (schema): the tool schemas are closed and generated, but the `linkedId`/`assetId` gap remains (EG-M2).
+- A-F2 (worn-out alert tool): the condition alert names `service_automation`; the notice-code map still says `buy_automation` (EG-L3).
+- A-F3 (no resale): resolved by `sell_automation` (`operations.ts:721-741`).
+- The "test-only callers" suspicion is refuted (stage 9).

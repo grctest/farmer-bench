@@ -1,23 +1,43 @@
 # Stage 9 - Profit, invariants and repeatability
 
-## Verdict: partially functional
+**Verdict: Partially functional.**
+**Evidence class: source-verified arithmetic; no runtime probe was performed.**
 
-Mass and caps are invariant-checked and the amendment record is durable, but a
-profit reconciliation and a second-season replay were not executed, and the
-turn-labour economics are incomplete.
+## Question
+
+Can a fixed-seed compost year be reconciled through facility cost, hauling, fees and fines against nutrients returned, and does a second season preserve mass balance and due dates?
 
 ## Evidence matrix
 
-| Gate | Subject | Mechanism | Source | Evidence |
-| --- | --- | --- | --- | --- |
-| Settled | feedstock mass | `windrowFeedKg` ledger >= sum of windrow feedstock | `manure-invariants.ts` (windrow reconciliation) | source-verified |
-| Settled | caps | windrows <= 12 | `manure-invariants.ts` | source-verified |
-| Settled | amendment record | persisted with `durationDays`, `untilYearIndex`, capped `untilDay` | `soil-amendments.ts:301-317` | source-verified |
-| Partial | turn labour | booked at turn, charged only at cure | `manure-storage.ts:652-667,952-956` | source-verified |
-| Not verified | profit | cash amendment + cure labour vs nutrients returned | n/a | not re-probed |
+| Trace item | Evidence |
+|---|---|
+| Host facility cost | `capacityKg x 0.4/0.8/1.2` by kind (`manure-storage.ts:317-339`); NAV `cost x condition`. |
+| Feedstock | Drawn from the host facility (`:897-906`); finished 55%, lost 45% (`:920-921`). |
+| Labour | Turns 1.5 h each + cure 2 h, paid at `COMPOST_LABOUR_CENTS_PER_HOUR` at cure (`:652-667`). |
+| Application | `applySoilAmendment('compost')` price/window plus gated nutrients (`:1005-1128`). |
+| Invariants | Mass conservation; windrow feedstock reconciliation (`state/manure-invariants.ts:322-360`). |
+| Year boundary | Windrows age by absolute day across years; host facility and ledger persist. |
+| Exact symbols | `buildCompostPile`, `turnCompost`, `applyFinishedCompost`, `assertManureStorageMassConservation`. |
 
-## Trace
+## Reconciliation (arithmetic example, 1,000 kg feedstock)
 
-- The amendment record keeps a capped expiry stamp (<= 730) plus the authored `durationDays`, so a long-persistence amendment applied late in the year is not silently shortened (`soil-amendments.ts:179-197,301-317`).
-- Turn labour accumulates in `windrow.labourHours` and is charged once at cure; a windrow abandoned before cure never pays its turn labour -> CW-05.
-- Economic viability is **not established**; no fixed-seed 365-day run was executed and one seed would not establish entity profitability anyway.
+- Feedstock 1,000 kg -> finished 550 kg, lost 450 kg.
+- Turns: 3 x 1.5 h = 4.5 h; cure 2 h; total 6.5 h x loaded wage = labour cents at cure.
+- Application: amendment cost for the field acres plus N/P/K from 550 kg scaled by efficacy.
+- Nutrient value is not monetised, so the net is not a profit figure.
+
+## What holds
+
+- Mass is conserved and reconciled.
+- Labour and amendment costs are published and once-only in their own paths.
+- A second season is reachable (windrows age across the year, records persist).
+
+## Gaps
+
+- Turn labour is deferred/double-counted (MNP-CMP-02).
+- The provider schema blocks the actions (MNP-CMP-01).
+- Economics are not established: no seed run, and nutrient return is not valued.
+
+## Finding links
+
+MNP-CMP-01 (High), MNP-CMP-02 (Medium).

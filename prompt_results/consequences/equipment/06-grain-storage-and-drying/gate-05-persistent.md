@@ -1,14 +1,29 @@
 # Gate 5 — Persistent
 
-Verdict: **Pass**, with a year-stamp caveat.
+**Gate verdict: PARTIAL.** Moisture, grade, wet clocks, prep stamps, failed flags and losses persist; the dust refusal persists irreversibly because its reset is unreachable.
 
-| State | Persistence rule | Symbol | Evidence |
-|---|---|---|---|
-| Wet clocks | `wetHoldingHours` accumulates across phases, cleared only when dried/aerated below safe moisture | `advanceWetHoldingClocks` (`engine/storage-logistics.ts:788`), `clearWetClockIfDry` (`engine/drying.ts:119`) | source-verified |
-| Prep stamp | only prices the year it was written; stale/cross-year reads 1.0 | `binPrepStampMatchesYear` (`engine/storage-logistics.ts:633`) | source-verified |
-| Failed flags | asset `failed` + `failedYearIndex`/`failedDay` persist | `applyStorageExplosion` (`engine/infrastructure-assets.ts:2280`) | source-verified |
-| Pest contamination | sticky until paid bait | `pestContaminated` (`engine/storage-logistics.ts:465`), `baitStoragePests` (`:510`) | source-verified |
-| Grade aging | `lastMarketGradeAgeOrdinal` survives | `engine/market-system.ts:619` | source-verified |
-| Receivables/liability | ledger accounts persist to NAV | `postLedgerEntry`, `computeNav` (`engine/scoring.ts:777`) | source-verified |
+## Survives (source-verified)
 
-Caveat: prep freshness is deliberately cross-year-invalidated, so a bin prepped near year end must be re-prepped in the next crop year. That is a designed gate, not a reset of spoilage/grade/failure state.
+| State | Persistence |
+|---|---|
+| Lot moisture, quantity, value, grade, `wetHoldingHours`/limit, grain temperature/humidity, storageQuality, co-storage risk indexes | Persisted on inventory lots |
+| Structure condition, `stormDamagePct`, `cause`, infrastructure link | Persisted |
+| Infra asset condition, `failed`, due stamps, `lastDustSweep*` | Persisted |
+| Bin prep stamp (year/day), pest population/baited stamp | Persisted |
+| Drying batches and once-keys | Persisted in `dryingBatches` and the journal |
+| Aeration metadata and equilibrium target | Persisted on the lot |
+
+## Resets / gaps
+
+- **P6-01:** dust load has no public reset; a refused bin remains refused across years.
+- **P6-02:** a persisted dryer at condition 0/out-of-service has no service action.
+- Drying is a bounded paid reset of moisture and storage-loss share.
+- Prep freshness expires (180 days) rather than resetting silently.
+
+## Year-boundary assertion (730-day, source-derived)
+
+Wet clocks, grade, prep/inspection stamps, failed flags, pest population, dust load and co-storage indexes are ordinary persisted fields; no year-rollover reset was found. Receipts and losses live in the journal. Carryover lots keep the same truth into the next crop year.
+
+## Evidence
+
+Source-verified. 730-day execution: **not re-probed**.

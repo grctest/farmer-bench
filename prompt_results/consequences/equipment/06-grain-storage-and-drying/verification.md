@@ -1,61 +1,47 @@
 # Verification
 
-## Run identity
+## Method
 
-seed 42, ruleset `standard`, "standard diversified farm", 365 days, observability full, livestock detail herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed**; no dispatcher probe authorized.
+Source-only. No app, dispatcher probe, test, lint, typecheck, `lat check`, full
+check chain or live provider was run (batch RULES). Runtime is **not re-probed**.
 
-## What was verified (source-verified)
+## Source-derived checks
 
-- Read `engine/drying.ts` (1,839 lines), `engine/storage-logistics.ts` (1,300), `engine/market-system.ts:380-659`, `engine/infrastructure-assets.ts` (storage sections), `tools/registry/storage.ts` (2,744), `tools/registry/infrastructure.ts`, `tools/registry/machinery-repair.ts`, `engine/elevator.ts`, `engine/scoring.ts`, `engine/scenario.ts:119-226`.
-- Night caller chain: `advanceWetHoldingClocks` → `grainNightShrinkLoss` → `siloHeatingLossBu` → `settlementGradeAfterStorage` → `applyCoStoredRiskIndexesNight` → loss postings (`engine/market-system.ts:415-649`).
-- Night tail: `applyStorageExplosion` → `applyStorageCombustionNight` → `advanceStoragePestsNight` (`engine/infrastructure-assets.ts:3277-3291`).
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| V1 | Opening hopper bin is a 1,000 bu structure at condition 70 | Pass | [[src/farmbench/engine/scenario.ts#buildStartingState]] |
+| V2 | `grain_bin` and `silo` are infrastructure assets with due days 160/210 | Pass | scenario `OPENING_INFRASTRUCTURE`, `infrastructureDueDay` |
+| V3 | There is no dryer catalog id among the 36 machines | Pass | `equipment.json` |
+| V4 | Wet-holding clocks advance each phase | Pass | `advanceWetHoldingClocks` in market-system |
+| V5 | Prep multiplier is read at Night | Pass | `binPrepSpoilageMultiplier` in market-system |
+| V6 | Failed bin raises spoilage and refuses new stores | Pass | `failedStorageSpoilageFactor`, `store_grain` |
+| V7 | Mixing spread is priced/docked | Pass | `binMixingSpreadPct`, `settlementGradeAfterStorage` |
+| V8 | Pest growth is bounded and baited with a stamp | Pass | `advanceStoragePestsNight`, `baitStoragePests` |
+| V9 | Dust refusal gates entry | Pass | `storageDustStatus`, `binEntryAllowed` |
+| V10 | Explosion applies bounded lot/structure/liability loss | Pass | `applyStorageExplosion` |
+| V11 | Dust sweep can be recorded | **Fail** | `cleanStorageStructure` no caller |
+| V12 | Dryer service/derate is reachable | **Fail** | `serviceDryer`, `dryerServiceAdjustedBatch` no callers |
+| V13 | Drying is capacity-limited and once-keyed | Pass | `planDryerBatch`, `dryerBatchOnceKey`, `dryerBatchFeeOnceKey` |
+| V14 | Drying clears the wet clock and loss share | Pass | `dryGrainLot` |
+| V15 | Caller moisture/grade/capacity labels are ignored | Pass | storage tool handlers |
+| V16 | Co-storage risk is refreshed and isolation is priced | Pass | `applyCoStoredRiskIndexesNight`, `CO_STORAGE_ISOLATION_COST_CENTS` |
+| V17 | Entry safety is enforced from state inputs | Pass | `performBinEntry`, `resolveBinEntrySafety` |
+| V18 | Heat damage above the ceiling is reachable from public tools | Guard-only | `effectiveDryingAirTempC` default 60 |
 
-## What could not be verified
+## Replay / year-boundary assertions (source-derived, not executed)
 
-- No run was executed; the 365-day terminal state and second-season repeatability are source-derived only.
-- No dispatcher probe; tool reachability is inferred from registry entries, not observed.
-- Economic magnitudes (fuel, fees, losses) are read from constants/formulas, not realized.
+- Drying batch ids are deterministic and once-keyed; a replay returns `replayed`.
+- Night decay is a pure state function; replay from a snapshot reproduces rather than compounds.
+- Wet clocks, grade, prep/inspection stamps, failed flags, pest population and co-storage indexes have no year-rollover reset found.
+- Explosion draws use the `events` stream with a structure-specific coordinate.
 
-## Queries used (grep patterns)
+## Authorized probe evidence
 
-- `grainNightShrinkLoss|advanceWetHoldingClocks|advanceStoragePestsNight|applyCoStoredRiskIndexesNight|advanceStoredCropQuality|failedStorageSpoilageFactor|applyStorageCombustionNight|applyStorageExplosion`
-- `authorizeStorageEntry|serviceDryer|dryerServiceAdjustedBatch|cleanStorageStructure|performBinEntry|binEntryAllowed`
-- `clean_storage|service_dryer|dryer_service|authorize_storage_entry|repair_dryer`
+None.
 
-## Evidence-class summary
+## Explicit non-re-probed statements
 
-source-verified: all matrix rows. runtime-probed: none. historical: none relied upon.
-
-## Enhancement pass
-
-Re-verified in this pass (source-verified, no runtime probe):
-
-- `infrastructure-assets.ts:2009-2093` (`authorizeStorageEntry`), `:2103`
-  (`cleanStorageStructure`), `:2399-2505` (`dryerServiceAdjustedBatch`),
-  `:2514-2560` (`serviceDryer`), `:3281` (`applyStorageExplosion` Night caller).
-- `bin-entry.ts:173-253`: `performBinEntry` calls `binEntryAllowed` directly.
-- `storage.ts:849-858` (`DRYER_BROKEN` / `repair_dryer`), `:897-950` (registry
-  heat authority then `dryGrainLot` without `dryingTempC`), `:998-999` and
-  `:1101-1102` (dryer-only fuel cost), `:994`/`:1097` (`refuel_generator`).
-- `drying.ts:450-603` (dry-bean heat seam keyed on `dryingTempC`),
-  `:1437` (`binEntryAllowed`), `:1494-1502` (`effectiveDryingAirTempC`).
-- `infrastructure.ts:699-779`: `refuel_generator` raises
-  `power.generatorFuelL` only.
-- `scenario.ts:119-168`: opening structures have no dryer.
-- `state/types.ts:443-444, 531-539`: `dryer` is optional; no constructor exists
-  in `src/` (grep `DryerAssetState|buyDryer|acquireDryer|withDryerDisposed`),
-  only reads plus `serviceDryer` and the resale/auction/disposal helpers
-  (`machinery.ts:1935, 1953, 1964`); unit tests construct it directly.
-
-Could not re-verify: economic magnitudes and second-season behaviour without a
-run; no dispatcher probe is authorized.
-
-Queries used: `cleanStorageStructure|serviceDryer|dryerServiceAdjustedBatch|authorizeStorageEntry`,
-`repair_dryer|DRYER_BROKEN`, `fuelCostCents|dryerFuelCostCents`,
-`performBinEntry|binEntryAllowed`, `dryGrainLot|heatDamageApplied|dryingTempC`,
-`DryerAssetState|buyDryer|acquireDryer|disposeDryer|purchaseDryer`,
-`refuel_generator`, `applyStorageExplosion|storageDustStatus`.
-
-Evidence-class summary: all enhancement claims source-verified; runtime not
-re-probed (seed 42, standard ruleset, "standard diversified farm", 365 days as
-recorded in the report).
+- Seeds 1/2/3 and 365/730-day outcomes.
+- Seeded explosion, pest, heating and mixing draws.
+- Buyer behavior for spoiled or contaminated lots.
+- Agent observability of the notices.

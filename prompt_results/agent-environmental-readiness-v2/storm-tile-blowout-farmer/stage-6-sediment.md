@@ -1,50 +1,41 @@
-# Stage 6 — Sediment
+# Stage 6 - Sediment: are erosion losses settled with real consequences?
 
-Are erosion/waterway losses (`waterwaySedimentLossKgHa`) settled with real consequences?
+## What works (source-verified)
 
-## Evidence matrix
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Partial | computed in observability (`src/farmbench/tools/registry/observability.ts:2437`); not in `get_drainage_status` |
-| Reachable | Yes | live agronomy path |
-| Executed | Yes | `waterwaySedimentLossForField` called when managed and tiled (`src/farmbench/engine/agronomy.ts:1460-1467`) |
-| Effective | Yes | added to erosion loss and debited from soil at Night (`agronomy.ts:1468-1484`) |
-| Observable | Partial | waterway condition visible; kg/ha loss not in drainage status |
-| Settled/durable | Yes | `applyErosionSoilDebit` writes soil state (`agronomy.ts:1478-1483`) |
-| Repeatable/economical | Yes | per-night debit |
-
-## Trace
-
-- `waterwaySedimentLossKgHa` = `min(5000, rain*slope*2*(1 - fraction*condition))` (`src/farmbench/engine/tile-drainage.ts:618-636`).
-- `waterwaySedimentLossForField` routes conveyance: `loss * (1 - 0.25*conveyance)` (`tile-drainage.ts:643-658`).
-- Settlement: `erosionLossKgHa = erosionRateKgHa + waterwaySedimentKgHa`; at Night
-  `nightlySoilLossKgHa = erosionLossKgHa / 365`, then `applyErosionSoilDebit(soil, nightly, 2, lossFraction)`
-  (`agronomy.ts:1468-1484`).
-- Persisted: `soil: erodedSoil` is written into the field (`agronomy.ts:1505`).
-
-## What works
-
-Sediment loss is not cosmetic: it is folded into the erosion stock and debited from soil each Night,
-which feeds yield drag through the soil model. The conveyance share means a healthier waterway loses
-less.
+- `waterwaySedimentLossKgHa` prices sediment from rain, slope, waterway fraction and condition,
+  capped at 5,000 kg/ha (`src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossKgHa`), and
+  `waterwaySedimentLossForField` routes the conveyance share so a maintained waterway loses less
+  (`#waterwaySedimentLossForField`).
+- The agronomy tick adds the waterway term to the erosion rate for managed fields and, at Night,
+  debits the soil through `applyErosionSoilDebit` (organic matter, nitrate N, P, K) with the
+  persisted `erosionLossKgHa` written back to the field
+  (`src/farmbench/engine/agronomy.ts#createAgronomySystem`,
+  `src/farmbench/engine/soil.ts#applyErosionSoilDebit`). The crop stand also accrues
+  `soilLostKgHa`, so the loss is visible.
+- `get_erosion_status` exposes season soil loss, P/K runoff and waterway sediment to the agent.
+- A paired lens prices the soil side: `soilLens('storm-tile-blowout-farmer', 'soil.N/P/K',
+  FERTILE, DEPLETED, ['drained', 'blown-out'])`
+  (`src/farmbench/runner/lifecycle-drivers-environmental.ts`).
 
 ## What is broken or missing
 
-- Only managed fields **with tile installed** compute waterway sediment (`agronomy.ts:1460-1461`);
-  an un-tiled field with a degraded waterway contributes no waterway sediment term.
-- Because repair never restores `waterwayCondition` (F-49-H1), the sediment term stays elevated for
-  the rest of the run after a blowout.
-- The agent cannot read the kg/ha figure from the drainage tool.
+- **Sediment only settles on tiled fields.** The waterway term is computed only when
+  `drainage?.tileInstalled === true`; a field with a configured waterway and no tile never pays
+  waterway sediment loss, so erosion is tied to an unrelated drainage investment.
+- **Unit mismatch.** `waterwaySedimentLossKgHa` is computed from the same day's runoff (a daily
+  quantity) but is added to an annual erosion rate and then divided by 365 before settling
+  (`nightlySoilLossKgHa = erosionLossKgHa / 365`), understating (or mis-scaling) the waterway
+  contribution by roughly two orders of magnitude.
+- The settled magnitude is tiny in practice: `lossFraction = min(0.002,
+  nightlySoilLossKgHa / 100_000)`, so the nutrient debit is a small fraction of a percent per
+  night unless the loss is extreme.
+- The waterway condition that drives the loss can never be maintained or restored (Stage 4), so
+  the curve only degrades.
 
-See finding F-49-M1.
+## How to fix
 
-## Fix
-
-Compute waterway sediment for any managed field with `waterwayFraction > 0`, and expose the value in
-`get_drainage_status`. Restore waterway condition on repair (F-49-H1).
-
-## Source symbols
-
-`src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossForField`,
-`src/farmbench/engine/agronomy.ts:1460`. Evidence class: source-verified.
+1. Settle waterway sediment whenever a waterway fraction exists, independent of `tileInstalled`.
+2. Use one time basis: either treat the waterway loss as annual (use annual runoff) or settle it
+   directly as a daily loss without dividing by 365.
+3. Publish the settled kg/ha and nutrient debit so an agent can see the consequence.
+4. Add waterway maintenance (Stage 4).

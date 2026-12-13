@@ -1,19 +1,24 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 - Immediate and stateful
 
-**Verdict: Pass (source-verified).**
+First material effect changes persisted structure/asset condition, stored
+lots, fuel reserve/grade, power state, shelter/capacity or liability.
 
-| Field | Evidence |
+## First persisted mutations (source-verified)
+
+| Trigger | First mutation |
 |---|---|
-| Public tool / action | Storm/flood events; fuel delivery; outage report; structure repair |
-| Handler | `applyStructureWeatherDamage` (`infrastructure-assets.ts:1233`), `applyFloodAssetExposure` (`:1641`), `applyYardTankLeak` (`machinery-system.ts:2130`), `reportGridOutage` (`power-system.ts:227`) |
-| Engine mutation | structure `condition`/`resaleValueCents`; asset `conditionPct`; diesel lot `quantity`/`valueCents`; `power.gridUp`/`outageDaysRemaining` |
-| Scheduler / Night caller | `events.ts:1183`, `advancePowerNight`, `applyYardTankLeak` |
-| Persisted state | `StructureState`, `infrastructure.assets`, inventory diesel lot, `extendedSystems.power` |
-| Observation | `STRUCTURE_STORM_DAMAGE` (`:1356`), `FUEL_TANK_LEAK` (`machinery-system.ts:2181`) |
-| Recovery action | `repair_structure`, `repair_infrastructure_asset`, `refuel_generator` |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV | NAV follows `resaleValueCents` / lot `valueCents` |
-| Exact source symbol | `applyStructureWeatherDamage` |
-| Evidence class | source-verified |
+| Storm/flood | structure/asset `condition`, `resaleValueCents`, accumulated `stormDamagePct`, event stamp |
+| Structure wear | condition down every 30 days |
+| Failed bin | linked asset `failed`; stored lot spoilage multiplier rises at Night |
+| Fuel leak | diesel lot quantity down, tank condition, containment+cleanup ledger once per tank/year/day |
+| Contaminated/wrong-grade fuel | lot quality stamp; burn uplift; outlet gate refusal |
+| Grid outage | power seam `gridUp: false`, `outageDaysRemaining` bounded; generator fuel drawn nightly |
+| Greenhouse fault | climate seam fault window and residual debit |
+| Protected energy | utilities/cash posting when affordable |
+| Repair | structure condition up, resale recomputed, `stormDamagePct` scaled down |
+| Sale | structure removed, references cleared, cash/structures/income postings |
 
-First material effect changes persisted condition, stored quantity, fuel reserve or power state, not just a counter.
+## Verdict
+
+Every reachable trigger mutates persisted state. The protected-energy skip
+(F2) leaves no record, which is the defect.

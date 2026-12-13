@@ -1,41 +1,30 @@
-# 58 - The forage-seed-byproduct farmer
+# Forage-seed-byproduct farmer audit (prompt 58)
 
-Lens: hay priced by tested RFV, while seed has no revenue path and byproducts have no dedicated
-sale outlet.
+Narrow lens: hay priced by tested RFV while seed has no revenue path.
+
+Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed*. Findings cite file/symbol pairs and live-caller chains.
 
 ## Verdict
 
-**Partially functional -> Partially functional (unchanged after re-verification).**
+**Works with findings.** `sell_forage` is a live tool, hay/silage lots are real inventory, RFV testing costs cash, resolves after a 3-day turnaround, revalues the lot and changes the settled price (clamped 0.6..1.2). Seed is deliberately buy-only: `byproductSaleGate` returns `NOT_SELLABLE` for seed with `enablingTool: order_input`. Byproducts have live outlets through the lot-sale gates. The main defect is an opportunity hint that advertises seed/byproduct sales through `sell_forage`, which cannot settle them.
 
-- Technical support: **partial**. Hay cut/bale/store/test/sell is wired and RFV really changes
-  value and payable price. Seed is a buy-only input with an explicit `NOT_SELLABLE` gate, and there
-  is no byproduct sale branch. Re-testing a lot is a no-op spend.
-- Economic result: **hay value flow is real; seed/byproduct value flow does not exist.** No
-  phantom revenue was found, but the "sell seed and byproducts" half of the persona has no outlet.
+Severity counts: **0 high, 1 medium, 3 low** (plus 1 informational).
 
-### Enhancement pass
+## Stage documents
 
-Counts: **3 confirmed / 2 corrected / 0 invalidated / 1 new** (5 original findings re-derived from
-current source; no runtime probe). F58-01 was corrected and downgraded: resolved tests are dropped
-each Night (`forage.ts:868`), so the persistent stale-test claim is wrong; same-night duplicate
-tests waste a fee instead. F58-03's guarded-outlet list was widened (Night fills now enforce the
-gate). NEW-01 records that RFV revaluation compounds on the already-revalued value. See
-[[findings-and-fixes.md]] and [[verification.md]].
+| Stage | Document |
+| --- | --- |
+| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
+| 2 Storage | [stage-02-storage.md](stage-02-storage.md) |
+| 3 RFV test | [stage-03-rfv-test.md](stage-03-rfv-test.md) |
+| 4 Forage sale | [stage-04-forage-sale.md](stage-04-forage-sale.md) |
+| 5 Seed path | [stage-05-seed-path.md](stage-05-seed-path.md) |
+| 6 Byproduct path | [stage-06-byproduct-path.md](stage-06-byproduct-path.md) |
+| 7 Settlement ticket | [stage-07-settlement-ticket.md](stage-07-settlement-ticket.md) |
+| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
 
-## Evidence basis
+Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-Seed 42, current ruleset, "standard diversified farm", 365 days. No probe was authorized, so runtime
-behaviour is **not re-probed**. See [[verification.md]].
+## Grounding
 
-## Files
-
-- [[stage-01-orientation.md]]
-- [[stage-02-storage.md]]
-- [[stage-03-rfv-test.md]]
-- [[stage-04-forage-sale.md]]
-- [[stage-05-seed-path.md]]
-- [[stage-06-byproduct-path.md]]
-- [[stage-07-settlement-ticket.md]]
-- [[stage-08-settlement-evidence.md]]
-- [[findings-and-fixes.md]]
-- [[verification.md]]
+Design docs: `README.md`, `lat.md/marketing-channels.md`, `lat.md/crops.md#Forage enterprise`, `lat.md/catalog-domains.md`, `lat.md/livestock-systems.md` (forage test turnaround). Source roots: `src/farmbench/engine/forage.ts`, `forage-constants.ts`, `tools/registry/markets.ts` (`sell_forage`), `tools/registry-work-order-forage.ts`, `tools/livestock/registry-livestock-sales.ts`, `engine/input-market.ts`, `engine/diversified-enterprises.ts#byproductSaleGate`, `engine/profit-opportunities.ts`, `engine/observe*.ts`.

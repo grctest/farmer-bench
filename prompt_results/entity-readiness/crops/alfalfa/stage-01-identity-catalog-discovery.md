@@ -1,47 +1,39 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 - Identity, catalog and discovery
 
-**Stage question:** Is `alfalfa` a single, discoverable catalog entity with the published GDD basis, harvest months, null N fields, seed rate, stand fraction and hay moisture profile?
+**Stage verdict: Fully functional (source-verified).**
+**Evidence basis:** source-only; runtime **not re-probed**.
 
-## Gate verdicts
+## Intended reality
 
-| Gate | Verdict | Evidence class |
-|------|---------|----------------|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass (catalog load) | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | n/a (identity stage) | — |
-| Repeatable & economical | n/a | — |
+Catalog id `alfalfa`, display name `Alfalfa (perennial forage)`, GDD basis `per_cut` at 5/30 C with 1,000
+C-days, harvest months [5, 6, 8, 9] as four cuts, null N credit and null N reference, final planting day 250,
+`SPECIALTY_CROP_IDS` membership, 17.5 lb/ac seed at a 0.5 stand fraction and 25 L/ha, and a hay profile of
+20-30% harvest moisture, 14-16% ideal, 15-18% safe and 22% severe.
 
 ## Evidence matrix
 
-| Claim | Exact file:line / symbol | Evidence class | Verdict |
-|-------|-------------------------|----------------|---------|
-| Catalog row exists with id `alfalfa`, name "Alfalfa (perennial forage)" | `src/farmbench/catalog/data/crops/alfalfa.json:2-3` | source-verified | confirmed |
-| GDD base 5 °C, upper 30 °C, 1,000 °C-days, basis `per_cut` | `alfalfa.json` `gdd` block | source-verified | confirmed |
-| Harvest months [5,6,8,9] | `alfalfa.json` `harvest.months` | source-verified | confirmed |
-| N credit and N reference both null | `alfalfa.json` `nitrogen_credit_lb_ac:null`, `nitrogen_reference_lb_ac:null` | source-verified | confirmed |
-| Seed rate 17.5 lb/ac, stand fraction 0.5, fs25 25 L/ha | `alfalfa.json` `planting` block | source-verified | confirmed |
-| `CROP_IDS` includes `alfalfa` | `src/farmbench/catalog/schemas.ts:57` | source-verified | confirmed |
-| Specialty membership live | `src/farmbench/catalog/crops.ts:221` (`SPECIALTY_CROP_IDS`), consumed at `src/farmbench/tools/registry/observability.ts:1801` (`isSpecialtyCrop`) | source-verified | confirmed |
-| Seed population row 200,000 seeds/lb | `src/farmbench/catalog/seed-populations.ts:69` | source-verified | confirmed |
-| `loadCropCatalog` loads one JSON per crop and validates | `src/farmbench/catalog/crops.ts:22` | source-verified | confirmed |
-| `get_crop_guide` publishes gdd, harvest months, N fields, seed rates | `src/farmbench/tools/registry/observability.ts:1745-1770` | source-verified | confirmed |
-| `get_field_status` publishes per-cut stages | `src/farmbench/tools/registry/observability.ts:1950-1970` | source-verified | confirmed |
-| Base price 15,000¢/t | `alfalfa.json` `base_price.amount_cents` | source-verified | drift vs prompt 20,000¢/t |
-| Hay moisture profile 20–30 harvest / 14–16 ideal / 15–18 safe / 22 severe | `src/farmbench/catalog/data/grain-handling.json:204-224` | source-verified | confirmed |
+| Claim | Source symbol | Evidence |
+|---|---|---|
+| Catalog id/name/GDD/N fields | `catalog/data/crops/alfalfa.json`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` | source-verified |
+| Harvest months published | `alfalfa.json` (`harvest.kind: months`, `[5,6,8,9]`); `src/farmbench/tools/registry/observability.ts#getCropGuide` (`harvestMonths`) | source-verified |
+| Null N credit and reference | `alfalfa.json` (`nitrogen_credit_lb_ac: null`, `nitrogen_reference_lb_ac: null`) | source-verified |
+| Final planting day 250 | `src/farmbench/engine/timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.alfalfa = 250`, `#finalPlantingDayForCrop` | source-verified |
+| Specialty membership | `src/farmbench/catalog/crops.ts#SPECIALTY_CROP_IDS` includes `alfalfa` | source-verified |
+| Seed population | `alfalfa.json` (17.5 lb/ac, 0.5 stand, 25 L/ha FS25 reference); `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` (200,000 seeds/lb -> 3,500,000 planted; band 1.5-6M; accepted) | source-verified |
+| Hay profile | `catalog/data/grain-handling.json` alfalfa (20-30 typical, 14-16 ideal, 15-18 safe, 22 severe, 72-120 h holding) | source-verified |
+| Specialty terms | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`premium_alfalfa`) | source-verified |
+| Discovery | `get_crop_guide`, `get_field_status` | source-verified |
 
-## Full trace (identity)
+## End-to-end trace
 
-public tool `get_crop_guide` → `CropIdSchema`/`CROP_IDS` (`schemas.ts`) → `loadCropCatalog` (`crops.ts:22`) → `findCropDefinition` → observability handler (`observability.ts:1745`) → response fields (`gdd`, `harvestMonths`, `nitrogenCreditLbAc`, `seedRates`). No engine mutation; read-only.
+- **Public tool/action:** `get_crop_guide`, `get_field_status` (observe, phase `*`).
+- **Schema/registration/availability:** `observabilityToolEntries`.
+- **Handler:** `getCropGuide` -> `findCropDefinition`; `getFieldStatus` -> stand reads.
+- **Engine mutation / scheduler / Night:** none (read-only).
+- **Observation/alert:** window, stages, harvest months, stand age, expected cuts.
+- **Ledger/NAV settlement:** none.
 
-## Source-verified specifics
+## Discrepancies
 
-- `per_cut` is a first-class GDD basis in `schemas.ts:215` and is required to be paired with a `cutting` plan only for flower crops (`crops.ts:163`); alfalfa is a non-flower perennial and passes the planting guard at `src/farmbench/tools/registry-work-order-planting.ts:664` (`per_cut` requires `harvest.kind === 'months'`).
-- `final_planting_days` for alfalfa is 250 (`src/farmbench/engine/timing-curves.ts:965`).
-
-## Gaps
-
-- Catalog price (15,000¢/t) differs from the prompt reference (20,000¢/t) — see AF-ALF-L1.
-- No runtime confirmation that `get_crop_guide` returns the row in a live session.
+- **ALF-08 (Low):** the catalog price is 15,000¢/t while the documentation says 20,000.
+- The four harvest months are published but not enforced (ALF-07).

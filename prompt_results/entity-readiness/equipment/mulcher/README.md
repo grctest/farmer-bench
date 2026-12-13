@@ -1,42 +1,48 @@
-# Mulcher (`mulcher`) — entity readiness audit
+# Entity audit: Mulcher (`mulcher`)
 
-- **Entity:** `mulcher` ("Mulcher"), T1 tractor implement, 75 hp, 4.6 m, 8 ac/h, `mulch` + `terminate_cover`.
-- **Prompt:** `prompts/plan-prompt/equipment-22-mulcher.md`
-- **Evidence base:** current source at `/workspace/farmer-bench`, design docs under `lat.md/`. No `lat` CLI, no `bun test`, no provider, no dispatcher probe.
-- **Recorded scenario:** seed `entity-audit-mulcher-01`, ruleset `standard`, opening "T1 farm: 75 hp tractor, 80 ac field with a cover stand, machine shed", horizon 365 days (year 2 for persistence). Runtime **not re-probed**.
+Overall verdict: **Partially functional**.
+Technical support: the mulcher is a real T1 tractor-drawn implement with two
+operations. `terminate_cover` removes the cover stand, banks biomass nitrogen,
+returns residue, records field history and pays a bounded ecological credit; the
+`mulch` pass incorporates residue and adds a planting establishment bonus when
+timed before tillage. Gaps: the mulcher calibration kind exists but its residue
+debit has no settlement consumer, the six-night cold-exposure cap is absent, and
+the cold-wear constant differs from the brief. Economic viability: **not
+established** (source-only audit).
 
-## Overall verdict
+## Scope and method
 
-**Original verdict -> enhanced verdict:** Partially functional (technical), economic viability not established -> **Partially functional** (technical; `terminate_cover` is refused for this implement by the crop-scope gate - NEW-01), **economic viability not established**.
+- Entity: `mulcher`, 4.6 m, 8 ac/h, 75 hp requirement, `mulch` +
+  `terminate_cover`, T1, zero-day lead.
+- Evidence classes: **source-verified**, **committed-artifact**,
+  **runtime-probed** (none), **historical**.
+- Declared replay identity (not executed): seed `farmer-bench-audit-mulcher`,
+  ruleset `standard`, opening scenario `default` (40-acre starting lease),
+  horizon 365 days.
 
-The mulcher is a real catalog implement with two operations. Acquisition, work-order binding, capacity, fuel, wear, service, repair, lay-up and auction use the shared, live machinery loop. `terminate_cover` banks cover biomass N and residue and `mulch`-before-till earns an establishment bonus at sowing. Its calibration kind is registered but its consequence is unwired, and the `mulch` operation itself only scales residue/compaction.
+## Stage index
 
-**Enhancement pass:** 4 confirmed, 1 corrected (MULCHER-05 Medium -> Low), 0 invalidated, 2 new (NEW-01 High, NEW-02 Medium). The main new result is that the mulcher's empty catalog `crop_scope` makes `terminate_cover` fail `CROP_SCOPE_MISMATCH` on any field with a `cropStand`; see `findings-and-fixes.md`.
+| # | Stage | Document | Verdict |
+|---|-------|----------|---------|
+| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
+| 2 | Acquisition: cash, lease, used condition | stage-02-acquisition-cash-lease-used.md | Functional |
+| 3 | Work enabled and compatibility | stage-03-work-enabled-compatibility.md | Functional |
+| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
+| 5 | Settings, calibration | stage-05-settings-calibration.md | Partial (MULCHER-M-01) |
+| 6 | Operation, capacity, buffers, refuel | stage-06-operation-capacity-buffers-refuel.md | Functional |
+| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
+| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
+| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
+| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Functional |
+| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
+| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
+| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
 
-## Stage matrix
+Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Verification record: [verification.md](verification.md).
 
-| # | Stage | Verdict |
-|---|-------|---------|
-| 1 | Identity, catalog and discovery | Pass |
-| 2 | Acquisition: cash, lease and used condition | Pass |
-| 3 | Work enabled and compatibility | Pass |
-| 4 | Best and worst field conditions | Pass |
-| 5 | Settings, calibration | Partial (MULCHER-M-01) |
-| 6 | Operation, capacity, buffers and refuel | Pass |
-| 7 | Wear, service and breakdown | Pass |
-| 8 | Repair and parts | Pass (prompt drift) |
-| 9 | Winter lay-up and cold start | Partial |
-| 10 | Interaction with the crop and enterprise served | Pass |
-| 11 | Resale, auction and NAV | Pass (MULCHER-05 corrected: sale is hours-aware; display field only) |
-| 12 | Failure modes and recovery | Pass |
-| 13 | Profit, invariants and repeatability | Not verifiable |
+## Blockers
 
-## Top findings
-
-- **MULCHER-M-01 (Medium):** `mulcherCalibrationLossPct` has no production caller; no bad-setting disclosure for the mulcher.
-- **MULCHER-02 (Low):** `calibrationKindsForMachine` gives the mulcher only `mulcher`, not the generic tyre interval the prompt describes.
-- **MULCHER-03 (Low):** cold wear multiplier is 4, not the prompt's 2.
-- **MULCHER-04 (Low):** operation tools come from `start_work_order`/`terminate_crop`, not `machineryToolEntries`.
-- **MULCHER-05 (Medium -> Low):** `resaleValueAtCondition` ignores engine hours, but the private sale settles through the hours-aware `realisticResaleValueCents`; only display fields use the hours-blind helper.
-
-See `findings-and-fixes.md` and `verification.md`.
+- None that stop the mulch/terminate loop in source.
+- Economic viability (N credit and residue return vs. fuel, wear and used basis)
+  is unproven without a fixed-seed run.

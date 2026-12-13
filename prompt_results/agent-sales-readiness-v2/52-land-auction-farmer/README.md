@@ -1,37 +1,38 @@
 # 52 - The land-auction farmer
 
-## Entity
-Agent that reads a land auction, derives a reserve from soil and commodity
-cycle, inspects deterministic neighbour bids, submits a sealed bid and checks
-the clearing result against cash and parcel state.
+Narrow sales lens: **reserve from soil and commodity cycle with deterministic neighbour bids and sealed-bid clearing**. This audit traces whether an agent can read land auction lots, derive a reserve, see neighbour competition, submit a bid, and have clearing mutate cash and parcel/lease state.
 
-## Overall verdict: **Fully functional**
-- **Technical support: Fully functional.** `get_land_auctions`,
-  `bid_on_land_auction` and the rent-renegotiation pair are all registered;
-  the bid tool runs the reserve gate, neighbour clearing and settlement.
-- **Economic result: Functional, with unit ambiguity.** Reserve from
-  soil/cycle only gates rent/renewal lots; sale lots use the catalog reserve.
-  `bidCents` means per-acre for rent but total cents for a sale.
+## Verdict
 
-## Premise check (the prompt premise is stale)
-- "The tool registry may expose only `get_land_auctions` with no live settle
-  route" - **false**: `landAuctionsToolEntries` contains `get_land_auctions`,
-  `bid_on_land_auction`, `request_rent_renegotiation` and
-  `decide_rent_renegotiation` (`land-auctions.ts:119,236,602,708`; registered
-  `registry.ts:202`).
-- "`settleLeaseAuction` clears at a flat price" - **false**: it consumes
-  `neighbourAuctionBids` (`lease-engine.ts:887-952`).
+**PASS WITH FINDINGS** - the auction is live end-to-end: `get_land_auctions` and `bid_on_land_auction` are dispatched, bids clear against deterministic neighbour bids, and wins post cash and parcel/lease state. Two Medium issues (sale-lot reserve gate ignores the soil/cycle quote; sealed bids are retriable with neighbour bids returned) and two Low issues remain.
 
-## Stage index
-- [stage-1-2-orientation-tools.md](stage-1-2-orientation-tools.md)
-- [stage-3-4-reserve-neighbour.md](stage-3-4-reserve-neighbour.md)
-- [stage-5-6-clearing-caller-price.md](stage-5-6-clearing-caller-price.md)
-- [stage-7-8-reserve-failure-evidence.md](stage-7-8-reserve-failure-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- Technical result: reserve = purchase price x cap rate x soil multiplier x commodity cycle for rent lots; sale lots gate on the catalog reserve while the engine quote is reported. Neighbour bids are a pure function of reserve, cycle, standing, distance and a stable appetite hash. Below-reserve bids are rejected with no state mutation; wins buy the parcel with cash or add a lease + parcel + field.
+- Economic result: **not established** - no dispatcher probe or fixed-seed year was authorized. Runtime not re-probed.
 
-Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days;
-runtime **not re-probed**.
+## Documents
 
-## Enhancement pass
-Verdict unchanged: **Fully functional** -> **Fully functional**. Re-verified: 4 confirmed (LA-1, LA-3, LA-4, LA-5), 1 corrected (LA-2 - sale lots gate on the catalog reserve and the two tools disagree on `engine*CentsPerAcre` semantics), 0 invalidated, 2 new (NEW-01 catalog land lots never reach `buildObservation`; NEW-02 not-yet-open lots are labelled `open`). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| Stage | Document |
+|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Auction tools | [stage-2-auction-tools.md](stage-2-auction-tools.md) |
+| 3 Reserve derivation | [stage-3-reserve-derivation.md](stage-3-reserve-derivation.md) |
+| 4 Neighbour bids | [stage-4-neighbour-bids.md](stage-4-neighbour-bids.md) |
+| 5 Sealed-bid clearing | [stage-5-sealed-bid-clearing.md](stage-5-sealed-bid-clearing.md) |
+| 6 Caller price | [stage-6-caller-price.md](stage-6-caller-price.md) |
+| 7 Reserve failure | [stage-7-reserve-failure.md](stage-7-reserve-failure.md) |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
+| Verification | [verification.md](verification.md) |
+
+## Finding counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 2 |
+
+## Design docs used
+
+`lat.md/land-water.md`, `lat.md/events-markets.md`, `lat.md/catalog-domains.md`, `README.md`.

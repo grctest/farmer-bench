@@ -1,60 +1,68 @@
 # Findings and fixes
 
-Ranked by severity. Runtime not re-probed.
-
-## Critical
-
-None.
-
-## High
-
-None.
+Severity counts: **1 Medium, 4 Low** (5 findings). Source-verified only; no
+dispatcher probe was run in this batch (`verification.md`).
 
 ## Medium
 
-### OR-01: only one persona-critical opportunity can ever be visible
+### O-01 - Rotation is possible but neither guaranteed nor tested
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/observe.ts#selectObservedOpportunities` (`observe.ts:644-664`), `PERSONA_CRITICAL_OPPORTUNITY_IDS` (`observe.ts:106-119`), `PERSONA_CRITICAL_OPPORTUNITY_SLOTS` (`observe.ts:122`).
-- Why: `rest` is built by excluding every critical id (`651-653`), and only `critical.slice(0, reserved)` with `reserved <= 1` is prepended (`660-661`). The set has twelve ids, so eleven critical sell-side levers can never appear regardless of relevance. The comment claims they are protected from being crowded out, but they are crowded out by the reserve design itself.
-- Re-verified: `observe.ts:644-664` still matches; `PERSONA_CRITICAL_OPPORTUNITY_IDS` has twelve entries (`observe.ts:106-119`) and `PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1` (`observe.ts:122`). (source-verified)
-- Exact fix: guarantee a minimum number of critical slots (e.g. 3) and merge the remaining critical items into `rest` before slicing, or select the top `MAX_OBSERVED_OPPORTUNITIES` by relevance after forcing at least one critical.
-- Improved fix: prefer the second option, but force only a critical with positive relevance. `specialty_sale` can be `available` with relevance 0 (a barley/programme lot that is not malting grade: `profit-opportunities.ts:516-525` vs `874-875`), so the single reserved slot can be spent on a zero-relevance row and prepended ahead of a relevance-30 lever. Raising the slot count to 3 (the first option) would amplify that. `selectObservedOpportunities` already accepts `reservedCriticalSlots` (`observe.ts:646,654-655`) but no caller passes it, so a tuning-only change is possible without a signature change.
-- Regression addition: a state with `specialty_sale` available at relevance 0 and `bees` at 35 must not show `specialty_sale` ahead of `bees`.
-- Positive regression: when `sell_spot` (28) and `hedge_futures` (25) both outrank the eighth generic lever, both appear.
-- Negative regression: with no critical lever available the output is the same as today.
-
-### OR-02: returned opportunities are not in descending relevance order
-
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/observe.ts#selectObservedOpportunities` (`observe.ts:660-663`).
-- Why: the reserved critical row is prepended, then seven `rest` rows follow. A `rest` row with relevance 35 (e.g. newly active `bees`) is placed after a critical row with relevance 20. `lat.md/tools.md` documents selection "by descending relevance", so the observation order contradicts the contract and can mislead an agent that reads the list as priority order.
-- Re-verified: prepend-then-append is still `observe.ts:660-663`; `sell_ecosystem_credits` still returns relevance 20 with no verified record (`profit-opportunities.ts:900-905`) while `bees` returns 35 with an apiary (`817-818`). (source-verified)
-- Exact fix: choose the retained set first, then re-sort the retained rows by `(relevance desc, catalog index)` before returning.
-- Positive regression: the returned list is monotonically non-increasing in relevance for any state.
-- Negative regression: the retained set is unchanged where no critical lever exists.
+- **Evidence:** `src/farmbench/engine/profit-opportunities.ts#assertOpportunityRelevanceCoverage`
+  (lines 1009-1028) only asserts that each lever id has a relevance case.
+  `engine/observe.ts#selectObservedOpportunities` (647-667) keeps the top eight
+  after relevance sorting. No test references the selection function or the cap
+  (content search over `tests/`).
+- **Caller chain:** `profit-opportunities.ts#visibleProfitOpportunities:1031-1066`
+  -> `observe-views.ts:4679` -> `observe.ts:647-667` -> `Observation.opportunities`.
+- **Impact:** the doc claim "no lever is permanently starved"
+  (`lat.md/tools.md:31`) is not enforced. A newly active domain's lever can stay
+  below the permanently high-relevance levers (`crop` is a constant 30,
+  `safety_training` 24 with any herd/worker, ...) for the whole season.
+- **Fix:** add a rotation test over a pivot state (activate a domain and assert
+  its lever enters the eight), or enforce fairness explicitly (e.g. a
+  least-recently-shown tie-break per session or a per-family reserved slot), and
+  correct the doc claim if starvation remains possible.
 
 ## Low
 
-### OR-03: opportunity truncation is silent
+### O-02 - Reserved persona lever is hoisted ahead of relevance order
 
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/observe.ts#Observation.opportunities` (`observe.ts:1934`).
-- Why: the slice keeps at most 8 of a much larger catalog, but the observation exposes no `opportunitiesDropped` or total. An agent cannot tell that rotation is hiding levers unless it separately calls `get_profit_levers`.
-- Re-verified: `Observation.opportunities` (`observe.ts:1934`) still has no count/dropped sibling, and grep finds no `opportunitiesDropped`/`opportunityCount` anywhere under `src/farmbench`; the notices precedent (`noticeCount`/`noticesDropped`) is at `observe.ts:1984,2013-2017`. (source-verified)
-- Exact fix: add `opportunityCount` and `opportunitiesDropped` beside the list (the pattern already used for notices, `observe.ts:1984-2015`).
-- Positive regression: with 20 available levers, `opportunities.length === 8`, `opportunityCount === 20`, `opportunitiesDropped === 12`.
-- Negative regression: with 8 or fewer, `opportunitiesDropped` is omitted.
+- **Evidence:** `observe.ts:651-666` puts `critical.slice(0, reserved)` before
+  the relevance-sorted `rest`; `tools.md:31` describes descending relevance with
+  a reserved slot.
+- **Fix:** keep the global relevance order and reserve the slot only as a
+  fallback when no critical lever is already in the top eight.
 
-## Enhancement pass summary
+### O-03 - `domains` is not the rotation trigger
 
-| ID | Original | Disposition | Evidence |
-| --- | --- | --- | --- |
-| OR-01 | Medium | Confirmed (fix improved) | `observe.ts:644-664`, `106-119`, `122`; `profit-opportunities.ts:516-525,874-875` |
-| OR-02 | Medium | Confirmed | `observe.ts:660-663`; `profit-opportunities.ts:817-818,900-905` |
-| OR-03 | Low | Confirmed | `observe.ts:1934`, `1984`, `2013-2017` |
+- **Evidence:** `profit-opportunities.ts` never imports `activeDomains` or
+  `hasDomain`; relevance reads state seams directly (748-960).
+  `active-domains.ts:11-35` is a separate, narrower list.
+- **Fix:** either derive relevance from the domain list (and complete the list)
+  or restate `state-model.md#Active domains` as an index rather than the
+  rotation mechanism.
 
-Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. All evidence is source-verified; runtime not re-probed.
+### O-04 - Zero-relevance available levers fill unused slots
+
+- **Evidence:** `observe.ts:647-667` slices `rest` without a relevance filter;
+  `profit-opportunities.ts:1031-1066` does not filter zero relevance.
+- **Fix:** filter `relevance > 0` (or mark such rows `dormant: true`) before
+  filling the slice.
+
+### O-05 - Levers with unvalidated tools are dropped silently
+
+- **Evidence:** `profit-opportunities.ts:1050-1060` and `observe.ts:3641-3655`
+  return `[]` when validation fails.
+- **Fix:** keep the row with a fallback enabling tool or emit a
+  `PROFIT_LEVER_UNRESOLVED` notice naming the lever id.
+
+## Verified negatives (suspicions that did not reproduce)
+
+- The documented count matches the source: `tools.md:31` says up to eight and
+  `MAX_OBSERVED_OPPORTUNITIES = 8` (`observe.ts:102`). The suspected "doc says
+  four" is false in this tree.
+- The slice is not a fixed leading catalog slice: it is relevance-sorted and
+  availability-filtered (`profit-opportunities.ts:1031-1066`), so rotation to a
+  newly active domain is possible.
+- `get_profit_levers` does publish the full validated list rather than the
+  truncated observation slice (`tools/registry/profit-levers.ts:34`).

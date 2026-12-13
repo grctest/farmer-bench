@@ -1,35 +1,22 @@
 # Stage 11 - Failure modes and recovery
 
-**Stage question:** For underpowered tractor, untrafficable/frozen field, empty seed, overdue calibration, grounded/broken planter, failed cold start, rejected repair and failed auction: is each code specific and non-destructive; does `buildObservation` disclose the next tool; does a retry rebind without double-charging/planting; does no rejected order create a stand or cash?
+**Verdict: Fully functional** (source-verified code paths).
 
-## Gate verdicts
+## Enumerated failure modes
 
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Partial | source-verified |
-
-## Evidence matrix
-
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Mode | Code | Recovery | Evidence |
 |---|---|---|---|
-| Underpowered rejected with configure tool | `src/farmbench/tools/registry-work-orders.ts` lines 2556-2600 | source-verified | Confirmed |
-| Frozen/laid-up calibration rejected | `src/farmbench/tools/registry/machinery-logistics.ts` lines 165-204 | source-verified | Confirmed |
-| Out-of-service refused | `src/farmbench/tools/registry/scheduler.ts` line 738 | source-verified | Confirmed |
-| Repair rejections non-destructive | `src/farmbench/tools/registry/machinery-repair.ts` early returns | source-verified | Confirmed |
-| Auction reserve failure | `src/farmbench/engine/machinery.ts#auctionMeetsReserve` (1881-1895) | source-verified | Confirmed |
-| Rejected order removed / no stand minted | `registry-work-orders.ts` lines 2564-2600 (CROP_SCOPE refusal drops proposal) | source-verified | Confirmed |
+| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` (hp reason) | bigger tractor | `src/farmbench/engine/machinery.ts#checkMachineConfigure` |
+| Untrafficable/frozen field | trafficability/frost rejection | reschedule | field-work gates; `#weatherWearMultiplier` |
+| Empty seed | seed inventory rejection | buy seed | `src/farmbench/tools/registry-work-orders.ts` |
+| Overdue calibration | `PLANTER_UNCALIBRATED`, stand penalty | `calibrate_equipment` | `src/farmbench/engine/machinery-system.ts`; `observe-alerts.ts` |
+| Grounded/broken planter | `NO_CAPABLE_EQUIPMENT` / out-of-service | `repair_machine` | activation gates |
+| Cold start | `coldStartRiskPct` | winter-grade `refuel` / `lay_up_machine` | `#coldStartFailureRisk` |
+| Rejected repair | early code, no debit | fix and retry | `src/farmbench/tools/registry/machinery-repair.ts` |
+| Failed auction | reserve not met | `relist_machine_auction` | `src/farmbench/tools/registry/machinery-auction.ts` |
 
-## Trace
+## Notes
 
-Each failure returns a typed code before mutation; capability/power failures cite `configure_machine`; capacity failures stay queued.
-
-## Source-verified specifics and gaps
-
-- Codes are specific and non-destructive (source-verified).
-- There is no discrete failed-cold-start recovery path (shared, see stage 08).
+- Rejections happen before the completion effect, so a rejected order creates no stand and posts no seed or cash.
+- A retry rebinds the tractor, seed and operator from state; the stand is written once at completion.
+- No failure path was exercised at runtime.

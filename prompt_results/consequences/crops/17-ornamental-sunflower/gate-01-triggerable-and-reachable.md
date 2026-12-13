@@ -1,15 +1,22 @@
 # Gate 1 — Triggerable and reachable
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+**Verdict: Met.** Source-verified; runtime not re-probed.
+
+## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Plant `sunflower_flowers` | Catalog days 121–166 (`src/farmbench/catalog/data/crops/sunflower_flowers.json:23`); planting tool |
-| Cut windows | Three windows Jul/Aug/Sep 5–25 (`sunflower_flowers.json:9`) |
-| Cut gate | `flowerHarvestReady` → `flowerCutWindowAllows` (`flower-contract.ts:130`, `:113`) |
-| Cut settlement | `applyFlowerHarvestCompletion` (`crop-completion.ts:1368`) |
-| Cooler gate | `flowerCoolingGate` → `COOLING_REQUIRED_CODE` (`crop-completion.ts:1445`) |
-| Pollination | `fs25_boosted` (`sunflower_flowers.json:50`; `bees.ts:646`) |
-| Sell | `settle_florist_demand` (`flower-enterprise.ts:259`) |
+| Public tool/action and schema | `plant_crop`, `irrigate_field`, `harvest_crop` (flower branch), `hold_flowers`, `settle_florist_demand`, `dispose_florist_lot`, direct-channel sales |
+| Registration/availability predicate | Flower tools in `src/farmbench/tools/registry/diversification.ts` and `src/farmbench/tools/registry/storage.ts`; harvest booking in `src/farmbench/tools/registry-work-order-harvest.ts` |
+| Handler | `applyFlowerHarvestCompletion` (`src/farmbench/engine/crop-completion.ts`), `holdFlowers`, `settleFloristDemand`, `disposeFlowerLot` |
+| Engine mutation | `flowerCutting.cutsThisYear`, inventory bunch lots, `storageQuality.flowerQuality`, demand settlements, ledger |
+| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts` for harvest; `advanceStoredCropQuality` and cooler cost during Night |
+| Persisted state | Stand cut cycle, field history, lot grade/quality, demand rows, cooler stamps |
+| Observation/alert | `flowerEnterpriseObservation`, expiry notices, cooler gate codes, `get_field_status` |
+| Recovery action | `hold_flowers`, cooler build/repair, irrigation/N, hive, settlement, disposal |
+| Buyer/disposal gate | `florist_direct` (a/b/c), `flower_cull` (cull), `settle_florist_demand` cap, paid disposal |
+| Ledger/NAV settlement | Cut labour, cooler energy, sale, disposal via `postLedgerEntry`; `computeNav` |
+| Exact source symbol | `flowerHarvestReady`, `applyFlowerHarvestCompletion`, `settleFloristDemand` |
+| Evidence class | source-verified |
 
-All required failures reach a public path. **Verdict: pass (source-verified).**
+All scope-matrix omissions (missed cut, warm hold, no cooler, cap, cull) are reachable through a public action; configuration-only helpers were not counted.

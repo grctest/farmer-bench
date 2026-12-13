@@ -1,48 +1,33 @@
-# Stage 09 — Interaction with the enterprise it serves
+# Stage 9 - Interaction with the enterprise it serves
 
-## Stage question
+Verdict: **Fully functional for work binding**; the brief's storage-capacity claim is a documentation drift (UT-06).
 
-Is the utility tractor seen as real capacity by work-order binding and storage, is `hire_contractor` a genuine fallback when it is out of service, and does a tractor-dependent job fail safe rather than complete for free when grounded?
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class | Note |
-|------|---------|----------------|------|
-| Exposed | Pass | source-verified | Transport work-order tools and `hire_contractor` registered |
-| Reachable | Pass | source-verified | Needs an operator with skill ≥ 0.5 for haul/transport |
-| Executed | Pass | source-verified | `machineCapabilityVerdict` checks the bound machine's own capabilities |
-| Effective | Partial | source-verified | Binding is real; contractor fallback for hauling/trucking is recorded-only |
-| Observable & recoverable | Pass | source-verified | Refusals name `configure_machine`, `repair_machine`, `refuel`, etc. |
-| Settled & durable | Pass | source-verified | Bound orders and grain movement persist |
-| Repeatable & economical | Partial | source-verified | No free completion; fallback is not equivalent for grain movement |
+The tractor powers T1 implements and provides `transport_machine` to the storage/handling chain;
+`storageCapacityAvailable` and work-order binding see the tractor as real capacity;
+`hire_contractor` is a genuine fallback when it is out of service; a tractor-dependent job fails
+safe rather than completing for free when the machine is grounded.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Evidence class | Verdict |
-|-------|--------------------------|----------------|---------|
-| `transport_machine` is a capability-gated operation | `src/farmbench/engine/scheduler/machine-capability.ts:1006-1021` | source-verified | Bound machine must carry it |
-| Tractor carries it | `src/farmbench/catalog/data/equipment.json:23` | source-verified | Confirmed |
-| Haul/transport operator skill floor | `machine-capability.ts:376-384`; `HAUL_MIN_SKILL` (`scheduler/index.ts:189`) | source-verified | Skill ≥ 0.5 plus CDL gate |
-| Double-booking refusal | `src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal` (`:249-...`) | source-verified | One live haul/transport order per machine |
-| Grounded/out-of-service refusal | `machine-capability.ts:122-127, 200-233` | source-verified | No free completion |
-| Storage capacity helper | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (`:754-759`) | source-verified | Pure `capacity - used`; it does not consume tractor capacity |
-| Contractor fallback | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` (`:193`) | source-verified | Real field effect for harvest/spray/till; hauling/trucking recorded-only |
-| Contractor availability | `src/farmbench/tools/registry.ts:763-765`; `externalLaborAllowed` | source-verified | Hidden when external labour is disallowed |
+| Claim | Evidence | Class |
+|---|---|---|
+| Tractor is bound as the power unit | `src/farmbench/tools/registry-work-order-activation.ts` 1482+ resolves the bound power unit and attachment; `src/farmbench/engine/machinery-system.ts#workingMachineId` | source-verified |
+| `transport_machine` operation | `src/farmbench/engine/scheduler/index.ts` 259, 296, 385, 517; `machine-capability.ts` 771, 1013-1058 | source-verified |
+| Storage capacity is not tractor capacity | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (775-780) is `capacity - used` for stored lots; it does not read machinery | source-verified |
+| Contractor fallback | `hire_contractor` tool entry (`src/farmbench/tools/registry/machinery.ts`, exported via `registry.ts` 129-133) and `src/farmbench/engine/custom-job-market.ts` | source-verified |
+| Grounded job fails safe | activation refuses a grounded/undelivered unit; Night pauses bound orders (`machinery-system.ts` 550-570) rather than completing them | source-verified |
+| No free completion | completion is keyed by the order and requires progress hours (`lastProgressHours`); a paused order has none | source-verified |
 
-## Full trace
+## Finding UT-06 (Low)
 
-- Public tool: `activate_work_order` / scheduler dispatch for transport; `hire_contractor`.
-- Schema / registration: machinery domain; contractor tool has an `available` predicate.
-- Handler: activation resolves the bound machine and calls `machineCapabilityVerdict`.
-- Engine mutation: grain moves on a completed transport order; contractor bookings write crew-days and a locked cost.
-- Scheduler / Night: work-order progress and completion.
-- Observation: `get_action_capacity`, contractor market quotes in `get_machinery_status`.
-- Ledger / NAV: grain inventory and contractor expense; no tractor-specific asset change.
-- Invariants: bound orders cannot share one machine.
+The brief asks whether `storageCapacityAvailable` sees the tractor as capacity. It does not: that
+helper is about stored-lot volume, and the tractor's real capacity contribution is work-order
+power-unit binding (and `transport_machine`). No code defect - the brief's mental model is off.
+Fix: correct the brief; no source change.
 
-## Source-verified specifics and gaps
+## Notes
 
-- `storageCapacityAvailable` is a storage-structure arithmetic helper; it does not "see the tractor". The tractor's capacity role is entirely through work-order binding. That part of the prompt is a conceptual overstatement, not a code defect.
-- **UT-08 (Medium):** for hauling/trucking the contractor tool explicitly moves no grain; a contractor is therefore not a genuine fallback for the tractor's `transport_machine` role. It is a genuine fallback for spray/till/harvest.
-- A grounded or out-of-service tractor fails closed with `MACHINE_OUT_OF_SERVICE`; there is no path that completes the job for free.
-- No runtime probe was performed.
+A grounded tractor is observably refused with `MACHINE_GROUNDED` / a paused order and an
+actionable repair tool, and the contractor market remains a priced substitute.

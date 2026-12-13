@@ -1,39 +1,39 @@
-# Stage 07 — Growth, monitoring and the four-cut stand (`cut_flowers`)
+# Stage 7 — Growth, monitoring and the four-cut stand
 
-## Stage question
-Do stand creation, GDD, stage, climate advance, photoperiod and stage fractions advance to `flowering` on each cycle, and does `get_field_status` publish population, cut number, stage, GDD-to-next-cut, predicted flowering day, stress and next enabling tool? Does the stand regrow after a cut?
+**Stage question:** Do the stand helpers advance to `flowering` on each cycle, does the stand regrow after each cut, and does field status publish the cut counter, next bloom date and stresses?
 
 ## Gate verdicts
 
-| Gate | Verdict | Evidence class | Basis |
-|------|---------|----------------|-------|
-| Exposed | Pass | source-verified | `get_field_status` |
-| Reachable | Pass | source-verified | any planted field |
-| Executed | Pass | source-verified | Night tick advances stand |
-| Effective | Pass | source-verified | stage/gdd persist and change |
-| Observable & recoverable | Pass | source-verified | flowerCutting block published |
-| Settled & durable | Pass | source-verified | stand persists across tick |
-| Repeatable & economical | Pass | source-verified | regrow branch retains stand |
+| Gate | Verdict | Evidence class |
+|------|---------|----------------|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable & recoverable | Partial | source-verified |
+| Settled & durable | Pass | source-verified |
+| Repeatable & economical | Partial | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact location | Class | Verdict |
-|-------|----------------|-------|---------|
-| Stand creation with flower ledger | `src/farmbench/engine/crop-completion.ts:1084-1146` | source-verified | true |
-| Stage advance | `src/farmbench/engine/phenology.ts:608-700` (`advanceCropStandTick`) | source-verified | true |
-| Stress weights for flowers | `src/farmbench/engine/phenology.ts:812-813` | source-verified | true |
-| Field status publishes cut counter, expected cuts, GDD-to-next-cut, enabling tool | `src/farmbench/tools/registry/observability.ts:685-699` | source-verified | true |
-| Field status publishes predicted flowering day | `observability.ts:674-683` | source-verified | true |
-| Zoned view publishes cut counter | `src/farmbench/engine/observe-views.ts:1998-2004` | source-verified | true |
-| Stand regrows after non-final cut | `crop-completion.ts:1572-1589` (stage reset to `planted`, gdd 0, cut ledger +1) | source-verified | true |
-| Final cut clears stand | `crop-completion.ts:1560-1571` | source-verified | true |
+| Claim | Exact file/symbol | Evidence class | Verdict |
+|-------|-------------------|----------------|---------|
+| Stand creation | `src/farmbench/engine/phenology.ts#createCropStand` | source-verified | confirmed |
+| GDD/stage advance | `#gddForDay`, `#stageForGdd`, `#stageForStandGdd`, `#advanceStandDayWithClimate` | source-verified | confirmed |
+| Effective GDD and photoperiod | `#effectiveGddForDay`, `#photoperiodFactor` | source-verified | confirmed |
+| Stage fractions include flowering | `#STAGE_GDD_FRACTIONS` | source-verified | confirmed |
+| Regrowth after cut: stand retained with GDD reset | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (non-final branch: stage `planted`, `gddAccrued: 0`, `flowerCutting.cutsThisYear + 1`) | source-verified | confirmed |
+| Final cut removes the stand | same function (final branch) | source-verified | confirmed |
+| Cut counter published | `src/farmbench/tools/registry/observability.ts` ~725-740 (`flowerCutting.cutsThisYear`, `expectedCutsPerYear`, `gddToNextCut`, `enablingTool`) | source-verified | confirmed |
+| Next bloom date recomputed after a cut | `predictedFloweringDay` is not updated in the reset branch | source-verified | **CF-05 (Medium)** |
+| Water/nitrogen stress published | `get_field_status` stress fields; `etDeficitFactor` | source-verified | confirmed |
+| Per-cut GDD target resets each cut | `gddTarget` unchanged, `gddAccrued` reset to 0 | source-verified | confirmed |
 
-## End-to-end trace
-`plant_crop` → `createCropStand` → Night `advanceStandDayWithClimate` → `effectiveGddForDay` → `advanceCropStandTick` → `stageForStandGdd` → `predictedFloweringDayFor` → `get_field_status` (`observability.ts:460`) → agent books cut when ready → regrow.
+## Trace
 
-## Source-verified specifics
-- The prompt's CF-04 caveat ("cut counter absent from field status") is **no longer true** in current source; the counter is published at `observability.ts:685-699`. Recorded as a resolved prior item, not a finding.
-- `gddToNextCut` is computed as `gddTarget - gddAccrued`, which after a cut reset correctly represents the next cycle.
+Plant → GDD accrual to the flowering stage fraction → cut gate opens in a window → cut → stand reset (same `gddTarget`, zero accrued, cut counter incremented) → next cycle. The counter is persisted and year-rolled by `flowerCutCycleForYear`.
 
 ## Gaps
-- Stem-length / bloom-quality outlook is not published in field status (carried to stage 08).
+
+- CF-05: stale `predictedFloweringDay` after the first cut means the agent's "next bloom" read is wrong (Medium). `gddToNextCut` is correct, which mitigates it.
+- No runtime probe.

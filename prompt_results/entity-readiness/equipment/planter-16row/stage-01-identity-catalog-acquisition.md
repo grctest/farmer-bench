@@ -1,35 +1,31 @@
-# Stage 01 - Identity, catalog and acquisition
+# Stage 1: Identity, catalog and acquisition
 
-**Stage question:** Does `planter_16row` resolve once as a planter T2 `plant` implement with 6,500,000 / 3,412,500 / 146,250 c and a 21-day lead; does a used purchase arrive at 58/2000 h; do `buyMachine`/lease debit cash once and activate after the lead; does the T2 tier gate admit only a qualified agent; can a lease become a free permanent asset?
+Verdict: **Functional**.
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | Pass | source-verified |
+Trace: `buy_machine`/`lease_machine` (machinery domain) → catalog row
+`planter_16row` → `machineTierAllowedFor` → `buyMachine` / lease handler →
+`applyEffects` equipment/cash posting → persisted `MachineState` in
+`state.machinery.machines` → `machineDelivered` gates binding →
+`MACHINE_DELIVERED` Night notice → NAV through `scoreFarmRun`.
 
 ## Evidence matrix
 
-| Claim | Exact file:line or symbol | Class | Verdict |
+| Claim | Source evidence | Observed | Class |
 |---|---|---|---|
-| Catalog 6,500,000 / 3,412,500 / 146,250 c, lead 21, 150 hp, 12.2 m, 9 ac/h | `src/farmbench/catalog/data/equipment.json` (planter_16row) | source-verified | Confirmed |
-| T2 tier gate | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (lines 38-50); `src/farmbench/tools/registry/machinery.ts` lines 842-848, 1675-1681 | source-verified | Confirmed |
-| Used 58 / 2000 h | `machinery.ts` lines 1154-1156 | source-verified | Confirmed |
-| Lead stamped and horizon-checked | `machinery.ts` lines 959-975, 1214-1222 | source-verified | Confirmed |
-| Lease expiry removes machine | `src/farmbench/engine/machinery-system.ts#repossessExpiredLeases` (1569-1610) | source-verified | Confirmed |
+| Catalog id `planter_16row`, name "Planter (16-row)" | `src/farmbench/catalog/data/equipment.json`; `parseEquipmentCatalog` `src/farmbench/catalog/equipment.ts:191` | Exactly one row; duplicate ids rejected at `equipment.ts:197-204` | source-verified |
+| Planter T2 implement with `plant` | `EQUIPMENT_OPERATIONS` `equipment.ts:8`; row `capabilities:["plant"]`, `tier:"T2"`, `kind:"planter"`, `mount:"tractor"` | Matches | source-verified |
+| New price 6,500,000¢ | row `purchase_price_cents`; charged at `src/farmbench/tools/registry/machinery.ts:907-911` | Matches | source-verified |
+| Used price 3,412,500¢ | row `used_price_cents`; `machinery.ts:906-911` | Matches (52.5% of new) | source-verified |
+| Lease 146,250¢/month | row `lease_cents_per_month`; `leaseMachineCostCents` `src/farmbench/engine/equipment-acquisition.ts:107` | Matches | source-verified |
+| 21-day lead for new | row `lead_time_days:21`; `equipmentLeadTimeDays` `src/farmbench/engine/machinery.ts:705` | 21; used is 0 days (`machinery.ts:910`) | source-verified |
+| Used arrives condition 58, 2,000 h | `USED_MACHINE_CONDITION` `machinery.ts:692`; `machinery.ts:1186-1200` | condition 58, engineHours 2000, lastServiceEngineHours 2000 | source-verified |
+| T2 admission only when qualified | `machineTierAllowedFor` `equipment-acquisition.ts:48`; refusals `TIER_NOT_QUALIFIED` at `machinery.ts:870`, `machinery.ts:1711` | Needs `equipment_training` certification or a persisted tier stamp | source-verified |
+| Cash debited once | `applyEffects` equipment/cash post `machinery.ts:1267-1285`; `buyMachine(...,{cashAlreadyPosted:true})` `equipment-acquisition.ts:72`; replay marker `machinery.ts:941-959`; `duplicateEquipmentAcquisition` | One posting; repeat order replays as `idempotentReplay` | source-verified |
+| Used listing immediate, new waits | `machinery.ts:910`, `availableYearIndex/availableDay` `machinery.ts:1246-1252`; `machineDelivered` `machinery.ts:747`; delivery notice `src/farmbench/engine/machinery-system.ts:2267` | Matches; a lead past day 365 is refused `LEAD_TIME_EXCEEDS_HORIZON` (`machinery.ts:975-988`) | source-verified |
+| Lease never becomes free asset | `lease_machine` expiry stamps; `repossessExpiredLeases` `machinery-system.ts:1641`; capability refusal `src/farmbench/engine/scheduler/machine-capability.ts:160-181` | Expired lease is refused for binding and removed at Night | source-verified |
 
-## Trace
+## Notes
 
-`buy_machine`/`lease_machine` -> tier gate (`equipment_training` cert or `operatorQualifiedTiers`) -> cash/loan -> `availableOrdinal = today + 21` -> machine record -> ledger -> `buyMachine`.
-
-## Source-verified specifics and gaps
-
-- All catalog numbers match the prompt (source-verified).
-- The T2 gate is a genuine reachability prerequisite: an unqualified agent is refused before cash moves (source-verified).
-- A 21-day order placed after day 344 is refused by the horizon check (correct behaviour, Low note).
+- The 150 hp tractor is itself T2 (`row_crop_tractor_150`), so the same
+  `equipment_training` gate applies to both units.
+- No runtime purchase was executed; cash arithmetic is source-derived.

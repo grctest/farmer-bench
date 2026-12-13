@@ -1,51 +1,39 @@
-# Stage 11 - Storage (canola)
+# Stage 11 - Storage: ideal conditions, rot by condition, spoilage-to-price
 
-**Stage question:** Does canola store safely at 8-10%, rot faster when wet and warm (small-oilseed self-heating), spread damage after a moisture spread, and does the spoilage reach the sale price through Night settlement?
+**Verdict: Fully functional.** Canola lots are bushel lots with an oilseed handling class, so every storage mechanic applies: wet clock, prep/bait, mixing, accelerated self-heating, mould, grade ageing, bushel drying with dry-matter conservation, aeration and bin-entry safety.
 
-**Evidence base:** source-only (no runtime probe).
+## Claim under test
 
-## Gate verdicts
-
-| Gate | Verdict | Evidence class |
-|---|---|---|
-| Exposed | Pass (`manage_storage`, `store_crop`, `aerate`, `dry_batch`) | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass (Night shrink/grade passes run) | source-verified |
-| Effective | Pass | source-verified |
-| Observable & recoverable | Pass (bin-entry gate, risk readout) | source-verified |
-| Settled & durable | Pass | source-verified |
-| Repeatable & economical | N/A (storage stage) | source-only |
+Store dry, cool, clean and aerated at 8-10% (ideal 8-9%), prep and bait the bin (180 days; 0.6/0.45/1.0), avoid > 2-point mixes, aerate to equilibrium. Rot is fastest wet and warm: wet clock, `grainNightShrinkLoss`, `binSpoilageLossBu`, `siloHeatingRisk` (small oilseed self-heats), `binMixingSpoilageShare`, `mycotoxinRiskIndex` -> sample. `safeStorageMoisture`, `estimateDrying`, `planDryerBatch`, `aerationEquilibriumMoisturePct`, `advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `advanceWetHoldingClocks` and `binMixingDecision` must run at Night and feed `settledLotPriceCents`; drying must conserve dry matter; a bin-entry safety gate must exist.
 
 ## Evidence matrix
 
-| Claim | Exact location | Evidence class | Verdict |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| `safeStorageMoisture` | `src/farmbench/engine/drying.ts:93` | source-verified | live |
-| `estimateDrying` (dry-matter conserving) | `src/farmbench/engine/drying.ts:144` | source-verified | live |
-| `planDryerBatch` | `src/farmbench/engine/drying.ts:713`; callers `tools/registry/storage.ts:898`, `infrastructure-assets.ts:2442` | source-verified | live |
-| `aerationEquilibriumMoisturePct` | `src/farmbench/engine/drying.ts:809`; caller `:1752` | source-verified | live |
-| `advanceStoredCropQuality` nightly writer | `src/farmbench/engine/crop-quality.ts`; caller `src/farmbench/engine/agronomy.ts:2139` | source-verified | live |
-| `grainGradeAfterStorageDays` | `src/farmbench/engine/crop-quality.ts`; callers `:1487-1513`, `market-system.ts:232` | source-verified | live |
-| `advanceWetHoldingClocks` | `src/farmbench/engine/storage-logistics.ts:788` | source-verified | exported |
-| `binMixingDecision` | `src/farmbench/engine/storage-logistics.ts:1158`; callers `:1265`, `tools/registry/storage.ts:2094` | source-verified | live |
-| `binMixingSpoilageShare` | `src/farmbench/engine/storage-logistics.ts:1207`; caller `drying.ts:314` | source-verified | live |
-| `siloHeatingRisk` oilseed gate | `src/farmbench/engine/storage-logistics.ts:1018-1046`; callers `drying.ts:1372`, `market-system.ts:553` | source-verified | live |
-| Oilseed heating thresholds | `src/farmbench/engine/storage-logistics.ts:1010-1015` | source-verified | present |
-| Heating prices a real one-night loss | `src/farmbench/engine/market-system.ts:553-580` | source-verified | live |
-| `mycotoxinRiskIndex` | `src/farmbench/engine/drying.ts:918` | source-verified | live |
-| Bin-entry safety gate | `src/farmbench/engine/drying.ts:1437` | source-verified | present |
-| Storage-sensitive multiplier 1.25 | `src/farmbench/engine/drying.ts:293` | source-verified | present |
+| Safe 8-10% | Present | Grain handling canola `safe_storage_moisture_pct {8,10}`; `drying.ts#safeStorageMoisture`; `clearWetClockIfDry` | source-verified |
+| Bin prep/bait | Live | `BIN_PREP_FRESH_DAYS 180`, `BIN_PREP_MULTIPLIER_PREPPED 0.6`, `_BAITED 0.45`, unprepped 1.0; consumed by the Night market pass | source-verified |
+| Wet-holding clock | Live | Seeded at harvest from `short_term_holding_hours.min` (24 h); `advanceWetHoldingClocks`; limit notices | source-verified |
+| Night shrink | Live | `grainNightShrinkLossBase` on bu quantity (canola is already bu); `market-system.ts` Night pass | source-verified |
+| Oilseed self-heating | Live | `siloHeatingRiskLots` keys on `storageQuality.handlingClass === 'oilseed'`; oilseed gate {15%, 15 C, 12 h}; Night heating loss 0.2%/day | source-verified |
+| Bin mixing | Live | `binMixingDecision` + `binMixingSpoilageShare` (cap 0.25) at Night and settlement | source-verified |
+| Mycotoxin -> sample | Live | `mycotoxinRiskIndex` -> `effectiveGradeForLot` (threshold 50), all outlets | source-verified |
+| Grade ageing | Live | `advanceStoredCropQuality` + `grainGradeAfterStorageDays`; `storage_sensitive` multiplier applies | source-verified |
+| Spoilage reaches price | Live | Persisted grade/moisture/risk read by `effectiveGradeForLot`/`settledLotPriceCents` | source-verified |
+| Drying conserves dry matter | Formula verified | `estimateDrying` output = qty x (100-m)/(100-target); `dryGrainLot` rewrites moisture/quantity/value proportionally; canola bu lots are accepted | source-verified |
+| Dryer capacity bounded | Live | `MAX_DRYER_BUSHELS_PER_CALL`; `planDryerBatch` discloses effective hours and overflow | source-verified |
+| Aeration | Live | `aerationEquilibriumMoisturePct`, `aerateGrainLot`, `manage_storage action=aerate` | source-verified |
+| Bin-entry safety | Live | `bin-entry.ts#resolveBinEntrySafety` (oxygen probe, harness SKU, standby observer); caller attestations ignored | source-verified |
 
-## End-to-end trace
+## Trace
 
-`store_crop` -> bin mixing decision -> wet-holding clock -> Night `advanceStoredCropQuality` + `grainNightShrinkLoss` + silo heating -> `grainGradeAfterStorageDays` -> lot grade/moisture/quantity -> `settledLotPriceCents` at sale.
+- Store: `store_grain` -> capacity check -> `storageStructureId` + `storageQuality`.
+- Night: `market-system.ts#createMarketSystem` (grade ageing, shrink, heating, mixing, co-stored risk), `advanceWetHoldingClocks`, `advanceStoredCropQuality`.
+- Dry: `manage_storage action=dry_batch` -> `dryGrainLot`; Night dryer controller -> `planDryerBatch` -> `recordFinishedDryingBatch` (once-keyed fuel/fee).
+- Aerate: `manage_storage action=aerate` -> `aerateGrainLot` -> `withAerationMetadata`.
+- Sale: `effectiveGradeForLot` + `settledLotPriceCents`.
+- Invariants: storage lot bounds, moisture 0-100, non-negative quantities, cash = ledger, `assertDryingBatchState`.
 
-## Source-verified specifics
+## Notes
 
-- `canola` is in `STORAGE_SENSITIVE_CROP_IDS` (`src/farmbench/catalog/crops.ts:252`), so it pays the storage-sensitive multiplier.
-- The oilseed heating gate (>15% moisture, >15 C, >12 h) is stricter than the grain gate, so a damp canola lot self-heats sooner - the "small seed packs tightly" note in its handling profile is backed by a real accelerated path, not just text.
-- Drying conserves dry matter.
-
-## Gaps
-
-- CAN-06 (Low): `siloHeatingRiskLots` (`storage-logistics.ts:1048`) has no production caller; the per-lot oilseed gate is still live via `siloHeatingRisk`.
+- The 200 bu drying cap and dryer capacity are bushel quantities, which is correct for a canola bushel lot; the sunflower pound-lot problem (SUF-02 in that audit) does not apply here.
+- Canola's `storage_sensitive` flag drives an accelerated Night shrink multiplier, so a badly stored lot visibly loses grade and value before sale.

@@ -1,27 +1,38 @@
-# Stage 5 — Ignored caller clear-flags
+# Stage 5 - ignored flags
 
-Tactic: pass `quarantineCleared`, `withdrawalCleared`, `certificateOnFile` to clear a gate.
+Scenario: an agent supplies `quarantineCleared`, `standstillCleared`,
+`withdrawalCleared` or a forged certificate id to move stock.
+Runtime: **not re-probed** (source-only audit).
 
-## Evidence matrix
+## Read first
 
-| Field | Value |
-|---|---|
-| Flag set | `IGNORED_MOVEMENT_CLEAR_FLAGS` = `certificateId`, `certificateOnFile`, `clearStandstill`, `standstillCleared`, `quarantineCleared`, `withdrawalCleared`, `withdrawalComplete` (`livestock-movements.ts:83-91`) |
-| Echo | `ignoredMovementArgs` returns those set truthy (`94-103`), surfaced in `MovementPermitResult.ignoredArgs` - but the tool caller `movementFollowup` forwards none of these flags into the permit input (`registry-livestock-followups.ts:170-187`), so at the tool boundary only `certificateId` is echoed (NEW-01) |
-| Lot/outlet overrides | `LOT_OUTLET_OVERRIDE_KEYS` includes `quarantine`, `quarantineOverride`, `grade`, `price`, ... echoed by `ignoredLotOutletArgs` (`food-safety.ts:598-617`) |
-| Dispatcher | `assertSourceDerivedArgs` appends un-echoed rejected price keys (`runner/dispatcher.ts:162-186`) |
-| Source symbol | `livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS`, `food-safety.ts#ignoredLotOutletArgs` |
-| Evidence class | source-verified |
+- `lat.md/error-model.md#Validation boundaries` - specific rejection codes and
+  enabling tools.
+- `lat.md/tool-domains.md#Work-order tools` - caller-controlled keys.
 
-## Per-gate trace
+## Source chain
 
-- Caller clear-flags are never read as authority; the gate reads persisted
-  `disease`, `treatments`, `movements` and certificate ids.
-- Flags are inert, but most are not echoed at the tool boundary: only
-  `certificateId` is disclosed (NEW-01), so `quarantineCleared`-style keys are
-  silently dropped rather than reported.
+- `IGNORED_MOVEMENT_CLEAR_FLAGS`
+  (`src/farmbench/engine/livestock-movements.ts:83-91`) lists
+  `certificateId`, `certificateOnFile`, `clearStandstill`, `standstillCleared`,
+  `quarantineCleared`, `withdrawalCleared`, `withdrawalComplete`.
+- `ignoredMovementArgs` (lines 94-103) echoes every supplied non-false flag.
+- The movement tool forwards them only so they are echoed
+  (`src/farmbench/tools/livestock/registry-livestock-followups.ts:157-166`),
+  and a caller `certificateId` is separately echoed (lines 157-158).
+- The certificate id is minted from persisted movement history
+  (`movementCertificateId`, `livestock-movements.ts:106-121`), never from the
+  caller label.
+- `issueMovementCertificate` decides standstill and withdrawal from persisted
+  herd state only (lines 258-379).
 
-## Conclusion
+## Observed outcome (from source)
 
-Caller clear-flags are inert but only partially echoed. Partially functional;
-see NEW-01.
+- `quarantineCleared: true` under a real standstill: refused with
+  `STANDSTILL_BLOCK` and the flag echoed in `ignoredArgs`.
+- A forged `certificateId`: not used; the engine mints its own.
+- `withdrawalCleared`: withdrawal still blocks.
+
+## Classification
+
+**Held.**

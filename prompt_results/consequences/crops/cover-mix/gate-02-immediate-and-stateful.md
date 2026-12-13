@@ -1,14 +1,18 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 — Immediate and stateful (cover mix)
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass** (source-verified).
 
-| Failure | Immediate persisted effect | Evidence |
-|---|---|---|
-| Interseed | `field.intercrop` record + `forageKgHa` raised, seed cost posted | `intercropping.ts:190`, `:201` |
-| Terminate | soil N applied, residue raised, `forageKgHa = 0`, `terminatedYearIndex` set | `intercropping.ts:461` |
-| Cover-stand completion | N applied, residue, `weedSeedbank ×= 0.85`, history row | `crop-operations.ts:1446`, `:1457` |
-| Service credit | cash debit / other_income credit once per field-year | `crop-operations.ts:1479` |
-| Premature graze | preconditions deny (age/biomass/herd) | `intercropping.ts#grazeCoverCrop`, `MIN_COVER_FORAGE_KG_HA` `:102` |
-| Attempted sale | null price → no cash | `cover_mix.json:50` |
+| Trace element | Evidence |
+|---|---|
+| Public tool/action | `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `terminate_cover` work order. |
+| Handler | `plantIntercrop` (`intercropping.ts:162`), `grazeCoverCrop` (`:255`), `terminateIntercrop` (`:432`), `applyCoverTermination` (`crop-operations.ts:1439`). |
+| First persisted mutation | Plant: `field.intercrop = { companionId:'cover_mix', plantedYearIndex, plantedDay, grazing:[] }` and `forageKgHa += 6178`. Graze: `forageKgHa` reduced to paddock residual, `coverGrazingPaddock`, grazing record, herd `feedReserveKg`/`manureKg`, soil N `manureKgHa*0.02`. Terminate: `soil` N credit, `residueKgHa += biomass*0.6`, `forageKgHa = 0`, `intercrop.terminatedYearIndex/Day`. |
+| Engine mutation | All above are immutable-copy field/state replacements, not notices. |
+| Persisted state | See gate 1 field list; every effect lands in `FarmState`. |
+| Observation/alert | `intercropAlerts`/`get_intercrop_status` read the same persisted fields. |
+| Ledger/NAV settlement | Seed/labour debit and cash credit via `postLedgerEntry`; service credit only on whole-field termination. |
+| Buyer/disposal gate | Not reached at this stage. |
+| Exact source symbol | `plantIntercrop`, `grazeCoverCrop`, `terminateIntercrop`, `applyCoverTermination`. |
+| Evidence class | source-verified. |
 
-All effects mutate persisted field/soil/ledger state. **Verdict: pass (source-verified).**
+No helper, constant or profile string was counted as an effect: the first material change for each trigger is a persisted field/soil/inventory mutation. The one exception is the *absence* of a window check: `plantIntercrop` records no rejection or penalty for seeding outside Sep 1–Oct 5, so the omitted-window scenario changes state exactly like an in-window plant.

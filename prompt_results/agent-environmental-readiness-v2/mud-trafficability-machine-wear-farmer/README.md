@@ -1,55 +1,44 @@
-# Mud-trafficability machine-wear farmer — audit index
+# Mud-trafficability machine-wear farmer - audit index
 
-Environmental-lens audit of FarmBench for mud, frost, field access and machine wear over a full 365-day season.
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
-Runtime **not re-probed**.
+Lens: mud, frost and machine wear - when saturated or frozen soil blocks fieldwork, and whether pushing through wears machines down, over a 365-day season.
+
+Prompt: `prompts/environmental-prompts/47-mud-trafficability-machine-wear-farmer.md`
+Target: `prompt_results/agent-environmental-readiness-v2/mud-trafficability-machine-wear-farmer/`
 
 ## Overall verdict
 
-**Partially functional.** Trafficability is computed from live soil (frozen at <2 C, saturated at the
-available-water/WFPS ceilings), the scheduler pauses work on an unfit field, and muddy/frozen/cold work applies
-real wear and fuel multipliers. Weaknesses are that the work-window assessment defaults to trafficable when no
-field is supplied, the scheduler trusts a cached boolean, and the shipped climate makes the *wet* threshold
-rarely binding, so most blocks are freeze-driven rather than mud-driven.
+**Real gates, inconsistent authorities.** `soilTrafficabilityReason` distinguishes `frozen` and `saturated` from live soil; agronomy refreshes a cached `field.trafficable`; the scheduler and several tools pause on that boolean; the machinery pass pauses frozen (not saturated) orders on live soil and applies 2.5x mud / 1.6x frozen / 4x cold wear plus a terrain fuel uplift. The gaps are that the scheduler reads the cache before agronomy refreshes it in the same tick, saturated ground is taxed but never paused, the wear pass's mud test uses a different soil metric than the trafficability gate, and cash wear posting disagrees with condition wear. The persona lens is a static compaction patch with an inert machine half - no 365-day mud run exists.
 
-## Technical result
+## Severity counts
 
-- `soilTrafficabilityReason` / `isTrafficable` are real and reason-specific (`frozen` / `saturated` / `trafficable`).
-- `field.trafficable` is written each agronomy tick from live soil plus active flood (`agronomy.ts:1412-1416`).
-- `runScheduler` pauses active orders on `!field.trafficable` unless `trafficOverride` (`scheduler/index.ts:886-925`).
-- `applyMachineWear` applies mud 2.5x, frozen 1.6x, forced 1.5x, and the cold-season 4x factor.
+Critical 0 - High 1 - Medium 5 - Low 2 (8 findings, see [findings-and-fixes.md](findings-and-fixes.md)).
 
-## Economic result
+## Evidence classes
 
-- Blocked work defers rather than destroying value; forced work is priced with extra wear and fuel.
-- The wet ceiling is rarely crossed in the shipped seed profiles, so the mud edge is mostly theoretical while
-  frost is live.
+- **source-verified**: read directly in `src/` or a committed artifact; exact file/symbol cited.
+- **not re-probed**: no app run, dispatcher probe, test suite or model provider. Fixed setup if runtime were used: seed 1, current single ruleset, standard opening, 365 days.
 
-## Stage documents
+## Index
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Trafficability | [stage-2-trafficability.md](stage-2-trafficability.md) | Functional, calibration caveat |
-| 3 Work windows | [stage-3-work-windows.md](stage-3-work-windows.md) | Partially functional |
-| 4 Scheduling | [stage-4-scheduling.md](stage-4-scheduling.md) | Functional, cached input |
-| 5 Wear and fuel | [stage-5-wear-and-fuel.md](stage-5-wear-and-fuel.md) | Functional |
-| 6 Consequence | [stage-6-consequence.md](stage-6-consequence.md) | Functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+- [01-orientation.md](01-orientation.md) - stage 1: soil moisture, frozen state and trafficability visible?
+- [02-trafficability.md](02-trafficability.md) - stage 2: is the block real and reason-specific?
+- [03-work-windows.md](03-work-windows.md) - stage 3: do fit conditions gate the window?
+- [04-scheduling.md](04-scheduling.md) - stage 4: does the scheduler refuse or reschedule blocked work?
+- [05-wear-fuel.md](05-wear-fuel.md) - stage 5: do muddy/frozen conditions add wear and fuel?
+- [06-consequence.md](06-consequence.md) - stage 6: breakdowns, delays and costs.
+- [07-profit.md](07-profit.md) - stage 7: does a fixed-seed year reward patience?
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings and exact fixes.
+- [verification.md](verification.md) - method, what passed, what was not re-probed.
 
-## Findings
+## Resolved / confirmed since the matching audit (re-verified in source)
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 2 Low as filed;
-the enhancement pass added 1 Low (NEW-01), for 0/2/3/3.
+- Harvest work windows close on trafficability and `workWindowOperationForOrder` routes every operation (`src/farmbench/engine/work-windows.ts:331-350`; `src/farmbench/tools/registry-work-orders.ts:653`).
+- The frozen Night pause consults live soil (`src/farmbench/engine/machinery-system.ts:283-310`).
+- Trafficability is reason-specific from live soil: `frozen` below 2 C, `saturated` at PAW fraction 0.85 or WFPS 0.75 (`src/farmbench/engine/soil.ts:402-410,464-474`).
+- Weather-driven wear and fuel uplift are real: `weatherWearMultiplier` (2.5 mud / 1.6 frozen / override 1.5) and `terrainFuelUplift` (`src/farmbench/engine/machinery.ts:195-260`).
 
-## Enhancement pass
+## Still open
 
-Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
-Re-derived against current `src/farmbench`: 6 findings confirmed, 1 corrected (F5 evidence, kept
-Needs-runtime), 0 invalidated, 1 new (NEW-01, Low). The block/pause/wear loop is still live; the
-permissive default, cached scheduler input and frozen-only Night pause are still present. Runtime
-not re-probed. See [verification.md](verification.md#enhancement-pass).
-
-## Verification
-
-See [verification.md](verification.md).
+- [MT-01] The scheduler gates on the cached `field.trafficable`, refreshed later in the same tick by agronomy.
+- [MT-02] Saturated ground is never paused by the wear pass (frozen only).
+- [MT-06] The persona profit lens is a static compaction patch; its machine-wear half is inert.

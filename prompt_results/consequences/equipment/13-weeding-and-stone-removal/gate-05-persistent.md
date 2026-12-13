@@ -1,22 +1,21 @@
-# Gate 5 — Persistent
+# Gate 5 - Persistent
 
-**Verdict: Pass (source-verified).**
+Stone load, seedbank, resistance, compaction, wear, debt and damaged output
+survive documented ticks/phases/years.
 
-| Field | Evidence |
-|---|---|
-| Public tool / action | Any pass across ticks/phases/years |
-| Handler | `FieldState` scalars (`state/field-state.ts:184` etc.) |
-| Engine mutation | none reset seedbank/stone/compaction/resistance at rollover |
-| Scheduler / Night caller | year rollover |
-| Persisted state | `weedSeedbank`, `stoneLoad`, `compaction`, resistance stamps, machine condition |
-| Observation | status/scouting |
-| Recovery action | treatment/repair |
-| Buyer / disposal gate | resale by condition |
-| Ledger / NAV | no silent reset |
-| Exact source symbol | `FieldState` |
-| Evidence class | source-verified |
+## Evidence (source-verified)
 
-Multi-season pressure is explicitly projected (`projectWeedSeedbank`, `deepCompactionCarryover`), not cleared.
+- `field.stoneLoad`, `weedSeedbank`, `weedResistance`, `compaction`,
+  `sprayDamage` persist on field state; validated by the invariant hub
+  (`assertFieldChemicalState` bounds seedbank, carryover and resistance 0..1).
+- Machine condition/hours/calibration persist.
+- Harvest lots persist grade, bruise and storage quality.
+- Year boundary: nothing clears seedbank, stone load, compaction or resistance
+  in source; `weedResistance` resets its same-mode streak at year boundaries
+  (resistance helper), not its accumulated factor.
+- Multi-season seedbank is projected by `projectWeedSeedbank` (advisory).
+- No 730-day replay was executed.
 
-## Caveat
-Weed species lines are not persisted (F13-2), so only the scalar survives.
+## Verdict
+
+Persistent in source; runtime multi-season not re-probed.

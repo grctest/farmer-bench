@@ -1,48 +1,57 @@
 # Stage 9 - Profit, invariants and repeatability
 
-The line and its stock are NAV-bearing, persist across ticks and the year boundary, and settle once per event. The economics are positive but modest, and depend strongly on which sale outlet is used; nothing here was runtime-probed.
+**Prompt claim.** Reconcile a fixed-seed year for `cheese` through 9,000,000c capital, processing labour, spoilage and the 8,500c/kg sale, repeat a second season to prove lines and stock persist, and report technical support and economics separately.
 
-## Evidence matrix
+**Stage verdict: Partial - technically repeatable, economically not viable at the published register under the stated labour unit.**
 
-| Gate | Evidence | Source symbol (file:line) | Class |
-|---|---|---|---|
-| Capital | 9,000,000 ¢ | `value-added-processing.ts:58` | source-verified |
-| NAV includes the line once | structures sum | `scoring.ts:584-590` | source-verified |
-| NAV includes finished stock | inventory `valueCents` | `scoring.ts:565-569` | source-verified |
-| NAV includes liabilities | debt and obligations | `scoring.ts:618-640` | source-verified |
-| Persistence | `extendedSystems` serialized as opaque record; inventory/structures serialized | `src/farmbench/persistence/persisted-json.ts:128-150` | source-verified |
-| Year-boundary durability | expiry uses ordinal `yearIndex*365+day` | `value-added-processing.md` stage 4; `value-added-processing.ts:931-938` | source-verified |
-| Post once | spoilage write-down guarded by `!spoiled`; disposal keyed `postOnceKeyedLedgerEntry` | `value-added-processing.ts:933-940`, `:1043-1050` | source-verified |
-| Repeat season | batch high-water `batchSequence` retained when sold batches are pruned | `value-added-processing.ts:475-477`, `:780-784` | source-verified |
+## Economic reconciliation (source-derived arithmetic, not a run)
 
-## Profit arithmetic (source-derived, not runtime-probed)
+Basis: 1 kg of raw milk at the catalog price 42c/lb = 92.594c/kg (`catalog/data/products/livestock.json:67-79`). Labour rate `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25` (`value-added-processing.ts:404`), 18 min/kg (`:61`), energy 420c/kg (`:62`), yield 0.11 (`:63`), register 8,500c/kg (`:68`).
 
-Per kg raw milk consumed, r = raw milk ¢/kg (illustrative r = 92.6 from the 42 ¢/lb catalog quote):
-
-| Item | Formula | Value |
+| Component (per kg milk) | As shipped (`/60` at `:847-852`) | As the constant is named (per minute) |
 |---|---|---|
-| labour | 18 × 25/60 | 7.5 |
-| energy | 420 | 420 |
-| total cost | labour + energy | 427.5 |
-| output kg | 1 × 0.11 | 0.11 |
-| book value per output kg | (427.5 + r)/0.11 | ~4,728 |
-| sell_product price | register | 8,500 |
-| sell_direct price | min(book, register) | ~4,728 |
+| Raw input | 92.594 | 92.594 |
+| Labour | 7.500 | 450.000 |
+| Energy | 420.000 | 420.000 |
+| Total cost | 520.094 | 962.594 |
+| Revenue (0.11 x 8,500) | 935.000 | 935.000 |
+| Net | **+414.906** | **-27.594** |
+| Net per kg of cheese | +3,771.9 | -250.9 |
+| Net per day at 120 kg capacity | +49,788.7 | -3,311.3 |
+| Break-even register price | 4,728.1c/kg | 8,750.9c/kg |
 
-At full capacity (120 kg/day input, 13.2 kg output):
-- `sell_product` gross ~112,200 ¢/day, cash cost ~62,412 ¢/day, margin ~49,788 ¢/day, simple payback ~181 days on capital.
-- `sell_direct` gross ~62,412 ¢/day (recovers raw value + cost), margin over cash ~11,112 ¢/day, simple payback ~810 days.
+The shipped charge contradicts the constant's name and the sibling convention (`DIRECT_LABOUR_CENTS_PER_HOUR = 1,800` is explicitly per hour and divides by 60, `direct-channels.ts`); 25c/min is $15/h. See CL-01.
 
-These are one-seed, arithmetic-only figures with an assumed raw value; the brief forbids treating them as entity profitability. The direction (sell_product >> sell_direct) is robust to r because direct is capped at book value while product pays the register.
+Outlets change the result even at the shipped rate:
 
-## Invariants
+| Outlet | Shipped labour | Named labour |
+|---|---|---|
+| `sell_product` (register 8,500) | +49,788.7c/day | -3,311.3c/day |
+| `sell_direct` (min(book, channel quote), CL-02) | 0 margin - book is the ceiling (book 4,728.1c/kg < 8,075c quote at 5% haircut and no premium) | -8,921c/day (pays 8,075c/kg vs book 8,750.9c/kg) |
 
-`assertValueAddedState` validates caps, line-kind validity, batch produced-day range and shelf life, but does not check batch-id uniqueness, `batchSequence` monotonicity against batches, output-lot existence, or that a spoiled batch's lot value equals the haircut (`invariants-extra.ts:846-880`). See F-CHEESE-07 (Low).
+Capital recovery at 9,000,000c: 180.8 days at the shipped `sell_product` rate (full capacity, no spoilage, no idle days), never at the named rate. One seed or one arithmetic case does not establish entity profitability; these are transformation margins only, excluding the cost of the dairy herd that produces the milk.
 
-## Second season
+Spoilage: a batch unsold for 60 days loses 60% of its book value once (`SHELF_LIFE_SPOILAGE_SHARE`), then can only be disposed of at `LOT_DISPOSAL_COST_CENTS`; at the shipped margin a 60-day idle period costs more than one day of margin per batch.
 
-Because `batchSequence` and `lines` persist and `ALREADY_INSTALLED` blocks a rebuild, a second season reuses the installed line and keeps minting unique batch ids.
+## Invariants and durability
 
-## Stage verdict
+| Requirement | Evidence | Class | Result |
+|---|---|---|---|
+| State invariants run each tick | `src/farmbench/engine/tick.ts#runTick` -> `assertStateInvariants` (`invariants.ts:152`) -> `assertValueAddedState` (`invariants-extra.ts:941-993`) | source-verified | PASS |
+| Caps, id uniqueness, day/shelf-life bounds, sequence high-water | `invariants-extra.ts:944-993` | source-verified | PASS |
+| Batch references a real line and lot | not checked | source-verified | GAP - CL-11 |
+| Cash reconciles to ledger | `buildProcessingLine` and `processValueAddedBatch` recompute `cashCents` from `accountBalanceCents` (`:698-701`, `:962-965`) | source-verified | PASS |
+| NAV counts the line once | `scoring.ts:824-831` (structures) | source-verified | PASS |
+| Persists across tick/phase/year | lines/batches/sequence live on `extendedSystems.valueAdded`, which no year-boundary pass clears | source-verified | PASS (no reset found) |
+| Second season reuses the line | day capacity key resets by `processedDayKey`; line stays owned | source-verified | PASS |
+| Sold batches pruned without id reuse | `activeProcessingBatches` (`:629-639`), `batchSequence` retained (`:971`) | source-verified | PASS |
 
-Partially functional: technical durability is strong; economics are outlet-dependent and unprobed.
+## Repeatability
+
+A second cycle is structurally supported: the line record, structures entry and `batchSequence` persist; capacity is day-keyed, so day 366 starts at zero; a second raw lot can be processed on the same line with a higher batch id. Whether a fixed-seed 365-day run reaches a terminal state without harness faults is **not re-probed** in this audit.
+
+## Findings
+
+- CL-01 (High): labour unit defect changes the line's economic sign.
+- CL-02 (High): direct outlet caps revenue at book value.
+- CL-11 (Low): `assertValueAddedState` does not validate batch-to-line/lot references or processed-kg capacity.
